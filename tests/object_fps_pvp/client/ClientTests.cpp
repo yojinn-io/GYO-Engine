@@ -13610,15 +13610,29 @@ TEST_CASE("client: the performance overlay's GPU lines: the name alone, the driv
 // own Client on its first leg and the other Client (the world tests' client World, user 2) following as the test says.
 namespace {
 
+// The other Client's World, on the leg first, is built again on the leg its World says (world::LegFollow::moveTo: told the
+// Match's World was replaced and that World's leg, WorldLeg), as a Client that follows does. told: what it was told.
+void OtherFollows(Setup& setup, const std::shared_ptr<const PW::GameContent>& content, const Leg first, const std::size_t teamRules,
+                  const std::shared_ptr<LegsTold>& told) {
+    const auto leg = std::make_shared<Leg>(first);
+    setup.other = BuildClient(content, std::make_shared<N::MemoryLink>(setup.second.second), 2, [c = setup.clock] { return *c; }, first.arena, teamRules,
+                              NotingLegs(told), first.stage, LegOf(leg));
+    setup.afterOtherFrame = [&setup, content, leg] {
+        const PW::LegFollow* follow = GameWorld(*setup.other).Resource<PW::LegFollow>();
+        if (follow == nullptr || !follow->moveTo) return;
+        const std::optional<Leg> next = LegNamed(*content, *follow->moveTo);
+        REQUIRE(next.has_value());
+        *leg = *next;
+        REQUIRE(static_cast<bool>(setup.other->ReplaceWorld("Game", {})));
+    };
+}
+
 // A multiplayer game on the first leg of an expedition of the test's own (the shipped safehouse, then the leg next, then
 // the safehouse again; survival: each sets off alone), its save as
-// MultiSave() in directory. The Match's program moves on after each of its frames; the other Client's World is built
-// again on the leg its World says (world::LegFollow::moveTo: told the Match's World was replaced and that World's leg,
-// WorldLeg), as a Client that follows does.
+// MultiSave() in directory. The Match's program moves on after each of its frames; the other Client follows (OtherFollows).
 struct LegsGame {
     std::shared_ptr<const PW::GameContent> content;
     std::shared_ptr<PW::ExpeditionProgress> progress;
-    std::shared_ptr<Leg> otherLeg = std::make_shared<Leg>(Leg{SafehouseArena(), SafehouseStage()});
     // What the other Client was told.
     std::shared_ptr<LegsTold> otherTold = std::make_shared<LegsTold>();
     std::unique_ptr<Setup> setup;
@@ -13633,17 +13647,8 @@ struct LegsGame {
                                             HandInMatch()(options);
                                             options.expedition = progress;
                                         });
-        setup->other = BuildClient(content, std::make_shared<N::MemoryLink>(setup->second.second), 2, [c = setup->clock] { return *c; },
-                                   SafehouseArena(), Survival(), NotingLegs(otherTold), SafehouseStage(), LegOf(otherLeg));
+        OtherFollows(*setup, content, Leg{SafehouseArena(), SafehouseStage()}, Survival(), otherTold);
         setup->afterMatchFrame = [this] { REQUIRE(static_cast<bool>(PW::MoveOnToNextLeg(*setup->match, *content, *progress))); };
-        setup->afterOtherFrame = [this] {
-            const PW::LegFollow* follow = GameWorld(*setup->other).Resource<PW::LegFollow>();
-            if (follow == nullptr || !follow->moveTo) return;
-            const std::optional<Leg> next = LegNamed(*content, *follow->moveTo);
-            REQUIRE(next.has_value());
-            *otherLeg = *next;
-            REQUIRE(static_cast<bool>(setup->other->ReplaceWorld("Game", {})));
-        };
     }
     K::World& Match() { return GameWorld(*setup->match); }
     // The connection the Client holds: its id and the handshake's salt (a new connection has another salt; the id may
@@ -15210,6 +15215,13 @@ TEST_CASE("client: hideout: in a Match, with a team: an author's own safehouse i
                     options.expedition = progress;
                 });
     setup.afterMatchFrame = [&] { REQUIRE(static_cast<bool>(PW::MoveOnToNextLeg(*setup.match, content, *progress))); };
+    OtherFollows(setup, hideout.game, Leg{*content.FindArena("hideout"), *content.FindStage("hideout")}, *content.FindTeamRules("cooperation"),
+                 std::make_shared<LegsTold>());
+    // The raid begins once both are ready.
+    PW::PlayerInput ready;
+    ready.present = 1;
+    ready.Hold(PW::kHoldReady, true);
+    setup.otherInput = ready;
     setup.Shown();
     UseHideout(setup, GameWorld(*setup.match), PW::OwnPlayer(setup.Sim()), path);
     GameWorld(*setup.match).ResourceMut<PW::LegEnd>()->ended = true;
