@@ -62,7 +62,7 @@ const FieldTable<PortalShell>& ShellTable() {
             .Raw("opening", &PortalShell::opening, {"入口の幅と高さ", "Opening"}, &ReadOpening)
             .Color("color", &PortalShell::color, {"色", "Color"}, {0.16, 0.27, 0.45})
             .Integer("to", &PortalShell::to, {"行き先の部屋", "Leads to"}, 951, {.min = 1, .max = kMaxSceneObjectId},
-                     "to is not the id of an object");
+                     "is not the id of an object");
     return table;
 }
 
