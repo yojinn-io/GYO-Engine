@@ -308,6 +308,25 @@ Result<std::string> Documents::Copy(const Entry& from, const std::string_view id
     return path;
 }
 
+Result<void> Documents::BeginDrag(const std::string& path) {
+    GYO_ASSERT(!IsDragged());
+    const auto document = OpenOne(path);
+    if (!document) return Base::Err(document.error());
+    (*document)->file.BeginDrag();
+    dragged_ = path;
+    return {};
+}
+
+void Documents::EndDrag() {
+    if (IsDragged()) documents_.at(std::exchange(dragged_, {})).file.EndDrag();
+}
+
+void Documents::CancelDrag() {
+    if (!IsDragged()) return;
+    documents_.at(std::exchange(dragged_, {})).file.CancelDrag();
+    Derive();
+}
+
 bool Documents::CanUndo(const std::string& path) const {
     const auto open = documents_.find(path);
     return open != documents_.end() && open->second.file.CanUndo();
@@ -335,7 +354,7 @@ bool Documents::Redo(const std::string& path) {
 std::vector<std::string> Documents::Unkept() const {
     std::vector<std::string> paths;
     for (const auto& [path, document] : documents_) {
-        const bool isKept = document.kept ? *document.kept == document.file.StepNumber() : IsDone(path, document);
+        const bool isKept = document.kept ? document.file.IsAt(*document.kept) : IsDone(path, document);
         if (!isKept && !IsTakenBack(path)) paths.push_back(path);
     }
     return paths;
@@ -358,6 +377,7 @@ std::vector<Candidate> Documents::Changed() const {
 }
 
 Result<std::vector<SaveRequest>> Documents::BeginSave() {
+    GYO_ASSERT(!IsDragged()); // what is written would be of no step
     std::vector<SaveRequest> requests;
     for (auto& [path, document] : documents_) {
         if (!IsDone(path, document)) {

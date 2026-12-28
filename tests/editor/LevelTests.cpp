@@ -838,6 +838,24 @@ TEST_CASE("a value is set, put into a group and taken out; a kind the descriptio
     CHECK(level.Remove(990).has_value());
 }
 
+TEST_CASE("a value in one of the cases of a thing is set, and none that the case does not have") {
+    const auto root = MakeTown("level-set-case");
+    std::string description = ReadFile(kContract / "description.json");
+    const std::string raw = R"({"name": "content", "type": "raw", "label": {"ja": "中身", "en": "Contents"}})";
+    REQUIRE(description.find(raw) != std::string::npos);
+    description.replace(description.find(raw), raw.size(), R"({"name": "content", "type": "one_of", "label": {"ja": "中身", "en": "Contents"}, "fields": [], "cases": [
+          {"by": "table", "label": {"ja": "表", "en": "A table"}, "fields": [{"name": "table", "type": "reference", "label": {"ja": "表", "en": "Table"}, "list": "loot_tables"}]},
+          {"by": "rounds", "label": {"ja": "弾", "en": "Rounds"}, "fields": [{"name": "rounds", "type": "integer", "label": {"ja": "弾", "en": "Rounds"}, "min": 0}]}]})");
+    WriteFile(root / "games/object_fps_pvp/editor/description.json", description);
+    WriteFile(ContentFolder(root) / kPath, R"({"version": 1, "objects": [{"id": 201, "set": "pickups", "data": {"at": [2, 1, 3], "yaw": 0, "content": {"table": "rare"}}}]})");
+    Session session = Open(root);
+    REQUIRE(session.level.Set(201, "content.table", "\"crate\"").has_value());
+    CHECK(Data(session.level, 201).find(R"("content":{"table":"crate"})") != std::string::npos);
+    CHECK_FALSE(session.level.Set(201, "content.slots", "5").has_value());
+    REQUIRE(session.level.Set(201, "content", R"({"rounds": 5})").has_value());
+    CHECK(session.level.Set(201, "content.rounds", "6").has_value());
+}
+
 TEST_CASE("the command line does one thing to a map, saves it through the game's check and says how it went") {
     const auto root = MakeTown("level-commands");
     WriteFile(root / "build/target/_build/core/content/object_fps_pvp/bake.json",

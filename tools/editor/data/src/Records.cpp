@@ -59,12 +59,6 @@ const Words& AllWords() {
     return words;
 }
 
-std::string WithId(std::string pattern, const std::string_view id) {
-    constexpr std::string_view kPlace = "{id}";
-    for (std::size_t at = pattern.find(kPlace); at != std::string::npos; at = pattern.find(kPlace, at + id.size())) pattern.replace(at, kPlace.size(), id);
-    return pattern;
-}
-
 Records Records::Read(std::shared_ptr<const Project> project) {
     Records all(std::move(project));
     all.Derive();
@@ -246,6 +240,21 @@ Problems Records::WrongInScene(const std::string_view scene) const {
         }
     });
     return wrong;
+}
+
+std::optional<Records::Thing> Records::ThingAt(const std::string_view scene, const std::uint64_t id) const {
+    const auto file = files_.find(scene);
+    if (file == files_.end() || !file->second.content) return std::nullopt;
+    const auto things = detail::RequireArray(file->second.content->Data(), "objects", "");
+    if (!things) return std::nullopt;
+    for (const Json::Value value : *things) {
+        const auto thing = value.AsObject();
+        const auto its = thing ? detail::RequireUint(*thing, "id", "") : Result<std::uint64_t>(Base::Err(detail::Invalid("not an object", "")));
+        const Kind* const kind = its && *its == id ? project_->description.FindKind(detail::StringOr(*thing, "set")) : nullptr;
+        const auto data = kind != nullptr ? thing->Find("data") : std::nullopt;
+        if (data) return Thing{kind, *data};
+    }
+    return std::nullopt;
 }
 
 std::vector<std::string> Records::NamedIn(const std::string_view path, const std::optional<std::uint64_t> object,

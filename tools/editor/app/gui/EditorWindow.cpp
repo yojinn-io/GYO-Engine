@@ -183,7 +183,7 @@ void EditorWindow::Show(const bool data) {
 }
 
 void EditorWindow::GoTo(const Problem& problem) {
-    if (data_ && data_->GoTo(problem.path)) return Show(true);
+    if (data_ && data_->GoTo(problem.path, problem.member)) return Show(true);
     if (map_ && map_->GoTo(problem)) {
         showsProperties_ = true; // what is wrong is at the field
         return Show(false);
@@ -757,7 +757,7 @@ void EditorWindow::DrawPlaces(const gui::Speech& speech, Frame& frame) {
                           showsData_ ? ImGuiWindowFlags_None : ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
         if (wanted_) wanted_->said = true; // the data's page has nothing to say of it
         if (showsData_) {
-            data_->DrawPage(speech);
+            if (const auto use = data_->DrawPage(speech)) GoTo({.path = use->path, .object = use->object, .member = use->member});
         } else if (wanted_) {
             ImGui::TextUnformatted(speech("level.loading").c_str());
         } else if (map_) {
@@ -769,7 +769,7 @@ void EditorWindow::DrawPlaces(const gui::Speech& speech, Frame& frame) {
         ImGui::EndChild();
         if (ImGui::TableNextColumn()) {
             ImGui::BeginChild("properties", {0, height}, ImGuiChildFlags_AlwaysUseWindowPadding);
-            if (map_) map_->DrawProperties(speech);
+            if (map_) map_->DrawProperties(speech, data_ ? data_->Referred() : gui::Referred{});
             ImGui::EndChild();
         }
         ImGui::EndTable();

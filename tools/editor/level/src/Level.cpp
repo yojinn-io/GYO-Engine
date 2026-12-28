@@ -262,7 +262,7 @@ Result<void> Level::Set(const std::uint64_t id, const std::string_view field, co
     if (!object) return Base::Err(object.error());
     const Kind* kind = project_->description.FindKind((*object)->Kind());
     if (kind == nullptr) return Base::Err(UnknownOne("the game's description has no such kind", (*object)->Kind()));
-    const Field* known = kind->FindField(field);
+    const Field* known = FindField(kind->fields, *(*object)->Root().AsObject()->Find("data"), field);
     if (known == nullptr) return Base::Err(UnknownOne("the kind has no such field", std::string(field)));
     if (known->type == FieldType::Raw) return Base::Err(UnknownOne("the editor does not know what the field holds", std::string(field)));
     const auto given = Json::Parse(value);

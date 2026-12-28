@@ -28,6 +28,8 @@ public:
     [[nodiscard]] static Documents Open(std::shared_ptr<const Project> project, Workspace workspace);
 
     [[nodiscard]] const Records& All() const noexcept { return all_; }
+    // As the game's files have them.
+    [[nodiscard]] const Records& OnDisk() const noexcept { return disk_; }
     // What the editor itself finds in them, a file no catalog has too.
     [[nodiscard]] Problems Check() const;
     // The drafts that were not taken up: one that cannot be read stays as it is, and one whose file has changed since is
@@ -53,6 +55,13 @@ public:
     // A new record that says what this one does, under an id of its own. It is a step of its kind's index: Undo there takes
     // it back, and Redo brings it again with what was changed in it since. Its content path.
     [[nodiscard]] Result<std::string> Copy(const Entry& from, std::string_view id);
+
+    // The changes of that file from here to EndDrag are one step, or none after CancelDrag. One at a time; it is not saved
+    // before it has ended.
+    [[nodiscard]] Result<void> BeginDrag(const std::string& path);
+    void EndDrag();
+    void CancelDrag();
+    [[nodiscard]] bool IsDragged() const noexcept { return !dragged_.empty(); }
 
     // Of a record or an index, by its content path.
     [[nodiscard]] bool CanUndo(const std::string& path) const;
@@ -116,6 +125,7 @@ private:
     std::optional<GYO::Engine::Asset::Content> catalogs_;
     std::map<std::string, Document, std::less<>> documents_;
     Problems draftsLeft_;
+    std::string dragged_; // the file; empty: none
 };
 
 } // namespace editor::data

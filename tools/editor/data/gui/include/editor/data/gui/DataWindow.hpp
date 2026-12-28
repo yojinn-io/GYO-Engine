@@ -1,10 +1,14 @@
 #pragma once
 
 #include "editor/data/Operations.hpp"
+#include "editor/foundation/gui/Fields.hpp"
 #include "editor/foundation/gui/Look.hpp"
+
+#include "engine/json/Writer.hpp"
 
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <map>
 #include <memory>
 #include <optional>
@@ -34,7 +38,8 @@ public:
     void Saved(const PendingSave::Outcomes& outcomes);
 
     void DrawList(const editor::gui::Speech& speech);
-    void DrawPage(const editor::gui::Speech& speech);
+    // Where the author clicked to go, if it is a map's: that is not this workspace's to show.
+    [[nodiscard]] std::optional<Use> DrawPage(const editor::gui::Speech& speech);
     // The one the author clicked; none otherwise. Good until the next change. saysWhyNot: also why the game said nothing.
     [[nodiscard]] const Problem* DrawProblems(const editor::gui::Speech& speech, bool saysWhyNot) const;
     [[nodiscard]] static std::vector<editor::gui::Hint> Hints(const editor::gui::Speech& speech);
@@ -48,8 +53,8 @@ public:
 
     // Whether a file is one of this workspace: a record, or the index of a kind.
     [[nodiscard]] bool Has(std::string_view path) const;
-    // Shows that record, or the kind of that index. False, and nothing is done, for another file.
-    bool GoTo(std::string_view path);
+    // Shows that record, at that member of it, or the kind of that index. False, and nothing is done, for another file.
+    bool GoTo(std::string_view path, std::string member = {});
     // Its path, for GoTo.
     [[nodiscard]] const std::string& Place() const;
     // What was looked at before and after; one that is no more is left out.
@@ -59,6 +64,8 @@ public:
     [[nodiscard]] bool CanGoOn() const { return Next(kOn).has_value(); }
 
     [[nodiscard]] const Documents& Document() const noexcept { return session_.documents; }
+    // The records as they are here, for the fields that name them; good until the next change.
+    [[nodiscard]] editor::gui::Referred Referred() const;
     // Where all of it is kept.
     [[nodiscard]] KeptIn WhereKept() const noexcept { return kept_; }
     // The editor's and the game's.
@@ -75,6 +82,11 @@ private:
     };
 
     void Changed();
+    // Changes the record by an operation. Why it could not; empty: it is changed.
+    [[nodiscard]] std::string Do(std::string_view operation, const Entry& entry, const std::function<void(GYO::Engine::Json::Writer&)>& arguments);
+    // The entry is a copy: a change makes others in its place.
+    void Apply(Entry entry, const editor::gui::FieldEdits& edits);
+    void EndEdit();
     [[nodiscard]] const RecordKind* IndexOf(std::string_view path) const;
     [[nodiscard]] const Entry* Shown() const { return Document().All().EntryAt(visited_[at_].path); }
     [[nodiscard]] const RecordKind& ShownKind() const { return *Document().All().Kinds().FindRecord(visited_[at_].kind); }
@@ -87,7 +99,9 @@ private:
     [[nodiscard]] bool IsFound(const Entry& entry) const;
 
     void DrawNotice(const editor::gui::Speech& speech);
-    void DrawRecord(const editor::gui::Speech& speech, const Entry& entry);
+    [[nodiscard]] std::optional<Use> DrawRecord(const editor::gui::Speech& speech, const Entry& entry);
+    // The one that is clicked.
+    [[nodiscard]] std::optional<Use> DrawUses(const editor::gui::Speech& speech, const Entry& entry) const;
     void DrawKind(const editor::gui::Speech& speech, const RecordKind& kind);
     // Whether one was made: the entry is no more then.
     [[nodiscard]] bool DrawCopy(const editor::gui::Speech& speech, const Entry& entry);
@@ -116,6 +130,8 @@ private:
     std::vector<Visit> visited_;
     std::size_t at_ = 0;
     bool reveal_ = true; // in the list
+    std::string revealField_; // on the page
+    std::string editing_; // the file whose value is being typed or dragged; empty: none
     std::map<std::string, Copies, std::less<>> copies_; // by the index
     std::string filter_;
     std::string newId_;
@@ -124,6 +140,7 @@ private:
     // Said until the next change.
     std::optional<PendingSave::Outcomes> saved_;
     std::string notSaved_; // why
+    std::string notChanged_; // why
 };
 
 } // namespace editor::data::gui

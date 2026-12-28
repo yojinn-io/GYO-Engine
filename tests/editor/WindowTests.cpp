@@ -2118,7 +2118,7 @@ TEST_CASE("the button takes back what is being typed; the keys do nothing to a m
     CHECK(Data(user, 801) != before);
 }
 
-TEST_CASE("what the editor only shows is not started again, and what is wrong in it is said at it") {
+TEST_CASE("what is one of several is not started again, and what is wrong in it is said at it") {
     const auto root = MakeTown("window-only-shown");
     const std::string raw = R"({"name": "content", "type": "raw", "label": {"ja": "中身", "en": "Contents"}})";
     std::string description = ReadFile(kContract / "description.json");
@@ -2144,13 +2144,15 @@ TEST_CASE("what the editor only shows is not started again, and what is wrong in
     CHECK(Says(above));
     CHECK(said.find(above) == said.rfind(above));
     CHECK_FALSE(Says("設定する"));
-    choose({201, 202});
-    CHECK_FALSE(Says("設定する"));
-    choose({202});
+    user.Activate({"properties", "201", "content", "table", "##value"});
+    user.Activate({"##Combo_00", "###rare"});
+    CHECK(Data(user, 201).find(R"("content":{"table":"rare"})") != std::string::npos);
+    CHECK_FALSE(Says("###field.go")); // the data has no records of these
+    choose({201, 202}); // the one that has nothing starts, and the other keeps what it has
     CHECK(Says("設定する"));
-    user.Activate({"properties", "202", "content", "###field.fill"});
+    user.Activate({"properties", "201", "content", "###field.fill"});
     CHECK(Data(user, 202).find(R"("content":{"table":"crate"})") != std::string::npos);
-    CHECK(Data(user, 201).find(R"("content":{"table":"gone"})") != std::string::npos);
+    CHECK(Data(user, 201).find(R"("content":{"table":"rare"})") != std::string::npos);
 }
 
 TEST_CASE("a problem of another map's thing is not this map's; one of this map's is shown at its field") {
@@ -3750,4 +3752,166 @@ TEST_CASE("a draft of data that is put aside is said among the problems, whereve
     WriteFile(ContentFolder(root) / "asset_catalog.json", ReadFile(ContentFolder(root) / "asset_catalog.json") + "\n");
     user.Until([&] { return DataOf(user).Has("loot/more.json"); });
     CHECK(DataOf(user).Place() == "loot/kit.json");
+}
+
+namespace {
+
+// A window on that record.
+struct OnRecord final {
+    OnRecord(const fs::path& root, std::string at) : user(root, ProjectFolder(root)), path(std::move(at)) {
+        user.Settle();
+        user.Window().Show(true);
+        Go(path);
+    }
+    void Go(const std::string& to) {
+        path = to;
+        REQUIRE(DataOf(user).GoTo(path));
+        user.Settle();
+    }
+    [[nodiscard]] Widget At(const Widget& within) const {
+        Widget widget{"page", path};
+        widget.insert(widget.end(), within.begin(), within.end());
+        return widget;
+    }
+    void Press(const Widget& within) {
+        user.Activate(At(within));
+        user.Settle();
+    }
+    void Pick(const Widget& within, const std::string& choice) {
+        user.Activate(At(within));
+        user.Activate({"##Combo_00", "###" + choice});
+        user.Settle();
+    }
+    [[nodiscard]] std::string Text() {
+        const data::Entry* const entry = user.Window().Data()->Document().All().EntryAt(path);
+        REQUIRE(entry != nullptr);
+        return entry->content->Text();
+    }
+    [[nodiscard]] bool Holds(const std::string& text) { return Text().find(text) != std::string::npos; }
+
+    User user;
+    std::string path;
+};
+
+} // namespace
+
+TEST_CASE("a record's rows change it: a range, a row more and one less, another case, and what goes with a reference") {
+    const auto root = MakeTownWithData("window-record-rows");
+    OnRecord on(root, "loot/crate.json");
+    const std::string before = on.Text();
+    const Widget entry{"pools", "0", "entries", "0"};
+    const auto in = [&](const std::string& part, const std::string& last) { return Widget{"pools", "0", "entries", "0", part, last}; };
+    on.user.MoveOver(on.At({"pools", "0", "rolls", "##most"}));
+    on.user.Enter(on.At({"pools", "0", "rolls", "##most"}), "12");
+    on.user.Tap(KeyCode::Enter);
+    CHECK(on.Holds(R"("rolls":[1,12])"));
+    CHECK(DataOf(on.user).WhereKept() == KeptIn::Nowhere);
+    on.user.Command(KeyCode::Z); // two digits, one step
+    CHECK(on.Text() == before);
+    CHECK_FALSE(DataOf(on.user).CanUndo());
+
+    on.Pick(in("item", "##value"), "nailer");
+    CHECK(on.Holds(R"("item":"nailer","rounds":[0,0]})"));
+    CHECK_FALSE(on.Holds("[10,40]"));
+    on.user.Command(KeyCode::Z); // it all went together
+    CHECK(on.Text() == before);
+
+    on.Pick({"pools", "0", "entries", "0", "##case"}, "nothing");
+    CHECK(on.Holds(R"({"weight":60,"nothing":true})"));
+    on.Pick({"pools", "0", "entries", "0", "##case"}, "table");
+    CHECK(on.Holds(R"({"weight":60,"table":"kit"})"));
+    on.Press({"pools", "0", "entries", "0", "###field.back"});
+    CHECK(on.Holds(R"({"weight":60,"item":"nails","count":[10,40]})"));
+    CHECK_FALSE(Says("元の値に戻す"));
+
+    on.Press({"pools", "0", "entries", "###field.add"});
+    CHECK(DataOf(on.user).Document().ChancesOf(on.path, "pools[0].entries").value().size() == 5);
+    CHECK(DataOf(on.user).Document().ChancesOf(on.path, "pools[0].entries").value()[4] == doctest::Approx(0.1).epsilon(1e-2));
+    on.Press({"pools", "0", "entries", "4", "###field.remove"});
+    CHECK(DataOf(on.user).Document().ChancesOf(on.path, "pools[0].entries").value()[0] == doctest::Approx(0.6));
+    on.Press({"pools", "0", "entries", "3", "###field.remove"});
+    CHECK(DataOf(on.user).Document().ChancesOf(on.path, "pools[0].entries").value()[0] == doctest::Approx(0.75));
+}
+
+TEST_CASE("a record's line has its text changed and keeps its id; a list that need not be there comes and goes; its id is only shown") {
+    const auto root = MakeTownWithData("window-record-line");
+    OnRecord on(root, "items/nails/item.json");
+    on.user.Enter(on.At({"name", "##value"}), "鉄の釘");
+    on.user.Tap(KeyCode::Enter);
+    on.user.Settle();
+    CHECK(on.Holds(R"("name":{"line":"item.nails.name","text":"鉄の釘"})"));
+    CHECK(Says("鉄の釘"));
+    CHECK(Says("nails"));
+    on.Press({"container", "###field.fill"});
+    CHECK(on.Holds(R"("container":[{"name":"slot_1","kind":"pack"}])"));
+    on.Press({"container", "###field.add"});
+    CHECK(on.Holds(R"({"name":"slot_1","kind":"pack"},{"name":"slot_1","kind":"pack"}])"));
+    CHECK(Says("枠 2")); // where the two are the same
+    on.Press({"container", "###field.take_out"});
+    CHECK_FALSE(on.Holds("container"));
+    // One of many is found by a part of its name, and one goes to what it names and back.
+    on.Go("items/nailer/item.json");
+    on.Press({"weapon", "###field.go"});
+    CHECK(DataOf(on.user).Place() == "weapons/nailer/weapon.json");
+    DataOf(on.user).GoBack();
+    on.user.Settle();
+    CHECK(DataOf(on.user).Place() == "items/nailer/item.json");
+}
+
+TEST_CASE("one of many records is found by a part of its name") {
+    const auto root = MakeTownWithData("window-record-find");
+    OnRecord on(root, "loot/crate.json");
+    on.user.Activate(on.At({"pools", "0", "entries", "2", "item", "##value"}));
+    on.user.Settle();
+    CHECK(Says("ネイラー  nailer"));
+    on.user.Type("ネイ");
+    on.user.Settle();
+    on.user.Tap(KeyCode::Enter);
+    on.user.Settle();
+    CHECK(on.Holds(R"({"weight":5,"item":"nailer","rounds":[0,0]})"));
+}
+
+TEST_CASE("a record says who uses it, and a click goes there, to a map's thing too") {
+    const auto root = MakeTownWithData("window-record-uses");
+    OnRecord on(root, "loot/kit.json");
+    CHECK(Says("使っている所：3"));
+    CHECK(Says("ドロップ表  crate  くじ 1 / 出るもの 2 / ドロップ表"));
+    CHECK(Says("マップ  town  "));
+    const auto uses = DataOf(on.user).Document().All().UsesOf(*DataOf(on.user).Document().All().EntryAt("loot/kit.json"));
+    REQUIRE(uses.size() == 3);
+    const auto press = [&](const auto& is) {
+        const auto use = std::ranges::find_if(uses, is);
+        REQUIRE(use != uses.end());
+        on.user.Activate({"page", "###use" + std::to_string(use - uses.begin())});
+        on.user.Settle();
+    };
+    press([](const data::Use& use) { return use.path == "loot/crate.json"; });
+    CHECK(DataOf(on.user).Place() == "loot/crate.json");
+    on.Go("loot/kit.json");
+    press([](const data::Use& use) { return use.path == "scenes/bare.json"; });
+    CHECK_FALSE(on.user.Window().ShowsData());
+    CHECK(on.user.Map().Document().Map().id == "bare");
+    CHECK(on.user.Map().Chosen() == Ids{803});
+    on.user.Window().Show(true);
+    on.Go("items/pack/item.json");
+    on.Go("weapons/nailer/weapon.json");
+    CHECK(Says("使っている所：1"));
+}
+
+TEST_CASE("what is being typed is saved, and given up, with the rest of the record as it was") {
+    const auto root = MakeTownWithData("window-record-typing");
+    BuildGameWithData(root);
+    OnRecord on(root, "loot/crate.json");
+    const std::string before = on.Text();
+    on.user.Enter(on.At({"pools", "0", "rolls", "##most"}), "7");
+    CHECK(on.Holds(R"("rolls":[1,7])"));
+    on.user.Tap(KeyCode::Escape);
+    CHECK(on.Text() == before);
+    CHECK(DataOf(on.user).WhereKept() == KeptIn::File);
+    on.user.Enter(on.At({"pools", "0", "rolls", "##most"}), "8");
+    on.user.Command(KeyCode::S);
+    on.user.Until([&] { return !on.user.Window().Saving(); });
+    on.user.Settle();
+    CHECK(DataOf(on.user).WhereKept() == KeptIn::File);
+    CHECK(ReadFile(ContentFolder(root) / "loot/crate.json").find("[1, 8]") != std::string::npos);
 }

@@ -148,6 +148,35 @@ TEST_CASE("a field is set where a problem names it, whatever is written there, a
     CHECK(open.Set("items/nails/item.json", "stack", "null").has_value());
 }
 
+TEST_CASE("what is typed is one step back however often it changed, and none when it is given up") {
+    const DataGame project("documents-drag");
+    Session session = project.Open();
+    Documents& open = session.documents;
+    const auto crate = [&] { return Need(open.Find("loot_tables", "crate")).content->Text(); };
+    const std::string before = crate();
+    CHECK_FALSE(open.BeginDrag("loot/gone.json").has_value());
+    CHECK_FALSE(open.IsDragged());
+    REQUIRE(open.BeginDrag(kCrate).has_value());
+    REQUIRE(open.Set(kCrate, "pools[0].rolls", "[1, 4]").has_value());
+    CHECK(open.Unkept() == Said{kCrate});
+    REQUIRE(open.Set(kCrate, "pools[0].rolls", "[1, 40]").has_value());
+    open.EndDrag();
+    CHECK_FALSE(open.IsDragged());
+    const std::string after = crate();
+    CHECK(open.Undo(kCrate));
+    CHECK(crate() == before);
+    CHECK_FALSE(open.CanUndo(kCrate));
+    CHECK(open.Redo(kCrate));
+    CHECK(crate() == after);
+    REQUIRE(open.BeginDrag(kCrate).has_value());
+    REQUIRE(open.Set(kCrate, "pools[0].rolls", "[1, 5]").has_value());
+    open.CancelDrag();
+    CHECK(crate() == after);
+    CHECK(open.OnDisk().EntryAt(kCrate)->content->Text() == before);
+    open.CancelDrag(); // of nothing
+    open.EndDrag();
+}
+
 TEST_CASE("chances are those asked for, also after a step back, and what is taken out gives back what it took") {
     const DataGame project("documents-chances");
     Session session = project.Open();
