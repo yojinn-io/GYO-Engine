@@ -53,6 +53,36 @@ private:
     std::vector<std::string> paths_;
 };
 
+// Both lists are there only when the game has something to say in them, and an older game does not know them.
+Result<void> ReadUnread(const Json::ObjectView& root, std::vector<CheckAnswer::Unread>& unread) {
+    if (!root.Find("unread")) return {};
+    const auto all = detail::RequireArray(root, "unread", "");
+    if (!all) return Base::Err(all.error());
+    for (const Json::Value value : *all) {
+        const auto object = value.AsObject();
+        if (!object) return Base::Err(detail::Invalid("not an object", "unread"));
+        CheckAnswer::Unread one{detail::StringOr(*object, "path"), {}, detail::StringOr(*object, "because")};
+        if (auto read = detail::Optional(*object, "object", "unread", one.object); !read) return Base::Err(std::move(read).error());
+        if (!Asset::IsRelativeContentPath(one.path) || !Asset::IsRelativeContentPath(one.because)) {
+            return Base::Err(detail::Invalid("does not say which file, or because of which", "unread"));
+        }
+        unread.push_back(std::move(one));
+    }
+    return {};
+}
+
+Result<void> ReadUnlisted(const Json::ObjectView& root, std::vector<std::string>& unlisted) {
+    if (!root.Find("unlisted")) return {};
+    const auto all = detail::RequireArray(root, "unlisted", "");
+    if (!all) return Base::Err(all.error());
+    for (const Json::Value value : *all) {
+        const auto path = value.AsString();
+        if (!path || !Asset::IsRelativeContentPath(*path)) return Base::Err(detail::Invalid("not a content path", "unlisted"));
+        unlisted.emplace_back(*path);
+    }
+    return {};
+}
+
 // Runs inspect with the arguments; the text it wrote to answer.
 Result<std::string> Ask(const GameBuild& build, std::vector<std::string> arguments, const std::string& answer) {
     const auto program = build.Inspect();
@@ -215,19 +245,28 @@ Result<CheckAnswer> ParseCheckAnswer(const std::string_view text) {
         }
         answer.problems.push_back(std::move(problem));
     }
+    if (auto read = ReadUnread(root, answer.unread); !read) return Base::Err(std::move(read).error());
+    if (auto read = ReadUnlisted(root, answer.unlisted); !read) return Base::Err(std::move(read).error());
     return answer;
 }
 
-Result<CheckAnswer> CheckGame(const GameBuild& build, const std::string& content, const Candidate& candidate,
+Result<CheckAnswer> CheckGame(const GameBuild& build, const std::string& content, const std::vector<Candidate>& candidates,
                               const std::string& workFolder) {
     // Checks may overlap, when an earlier one ran past its limit.
     const std::string files = workFolder + "/" + UniqueName() + "-";
-    const std::string text = files + "candidate.json";
     const std::string question = files + "check.json";
     const std::string answer = files + "answer.json";
-    const Litter litter({text, question, answer});
-    if (auto written = WriteTextReplacing(text, candidate.text); !written) return Base::Err(std::move(written).error());
-    if (auto written = WriteTextReplacing(question, WriteCheckRequest({content, {{candidate.path, text}}})); !written) {
+    CheckRequest request{content, {}};
+    std::vector<std::string> made{question, answer};
+    for (const Candidate& candidate : candidates) {
+        made.push_back(files + "candidate-" + std::to_string(request.replace.size()) + ".json");
+        request.replace.push_back({candidate.path, made.back()});
+    }
+    const Litter litter(std::move(made));
+    for (std::size_t at = 0; at < candidates.size(); ++at) {
+        if (auto written = WriteTextReplacing(request.replace[at].file, candidates[at].text); !written) return Base::Err(std::move(written).error());
+    }
+    if (auto written = WriteTextReplacing(question, WriteCheckRequest(request)); !written) {
         return Base::Err(std::move(written).error());
     }
     const auto said = Ask(build, {"check", question, answer}, answer);
