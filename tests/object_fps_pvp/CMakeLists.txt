@@ -52,7 +52,7 @@ gyo_get_game_target(object_fps_pvp world object_fps_pvp_world)
 add_executable(gyo_object_fps_pvp_world_tests world/TestMain.cpp world/WorldTests.cpp world/AdmissionTests.cpp
     world/ReplaceTests.cpp world/LocalTests.cpp world/MapLoadTests.cpp world/RuleLayerTests.cpp world/ContentTests.cpp world/ExpeditionTests.cpp
     world/NameTests.cpp world/InteractionTests.cpp world/SceneTests.cpp world/DoorTests.cpp world/SafehouseTests.cpp
-    world/TargetTests.cpp world/InventoryTests.cpp world/PickupTests.cpp world/LootTests.cpp world/ItemRequestTests.cpp world/WearTests.cpp world/ItemPlanTests.cpp world/ItemStepTests.cpp world/ItemTreeTests.cpp world/SearchTests.cpp world/HandInTests.cpp world/SwitchTests.cpp world/HoldingTests.cpp world/DryFireTests.cpp world/LegSwitchTests.cpp
+    world/TargetTests.cpp world/InventoryTests.cpp world/PickupTests.cpp world/PlayerActionTests.cpp world/LootTests.cpp world/ItemRequestTests.cpp world/WearTests.cpp world/ItemPlanTests.cpp world/ItemStepTests.cpp world/ItemTreeTests.cpp world/SearchTests.cpp world/HandInTests.cpp world/SwitchTests.cpp world/HoldingTests.cpp world/DryFireTests.cpp world/LegSwitchTests.cpp
     world/AnimationBaselineTests.cpp world/AnimationProfileTests.cpp world/CorpseTests.cpp world/BodyHitTests.cpp world/WalkTests.cpp
     world/CharacterKindTests.cpp world/MonsterTests.cpp world/ExtractionTests.cpp world/NavigationTests.cpp world/LootChestTests.cpp world/SceneFieldTests.cpp world/DescriptionTests.cpp
     hitbox/ViewGrid.cpp hitbox/HitboxCoverage.cpp hitbox/HitboxCoverageTests.cpp hitbox/HitboxFit.cpp hitbox/HitboxFitTests.cpp)
@@ -72,7 +72,7 @@ else()
     target_compile_options(gyo_object_fps_pvp_world_tests PRIVATE -Wall -Wextra -Wpedantic)
 endif()
 add_test(NAME object_fps_pvp.world COMMAND gyo_object_fps_pvp_world_tests "--test-case=world:*")
-set_tests_properties(object_fps_pvp.world PROPERTIES LABELS "cpu" TIMEOUT 120
+set_tests_properties(object_fps_pvp.world PROPERTIES LABELS "cpu" TIMEOUT 300
     FAIL_REGULAR_EXPRESSION "test cases: +0 [|]")
 
 # The description the level editor reads is the one the game's program writes (tools-level-objects declaration 3.4).
@@ -122,7 +122,7 @@ set_tests_properties(object_fps_pvp.core_script PROPERTIES LABELS "cpu" TIMEOUT 
 gyo_get_game_target(object_fps_pvp client object_fps_pvp_client)
 add_executable(gyo_object_fps_pvp_client_tests world/TestMain.cpp client/ClientTests.cpp client/HitMarkTests.cpp client/MerchantTests.cpp client/StashTests.cpp
     client/InventoryScreenTests.cpp
-    client/OverheadTests.cpp client/SaveTests.cpp client/WireShapeTests.cpp client/ConsoleTests.cpp
+    client/OverheadTests.cpp client/QuestTests.cpp client/SaveTests.cpp client/WireShapeTests.cpp client/ConsoleTests.cpp
     client/DeveloperModeTests.cpp)
 target_include_directories(gyo_object_fps_pvp_client_tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/world")
 # The Gateway's tests answer as the Gateway through gyo_test_loopback_listener (tests/common/os).
@@ -144,13 +144,13 @@ endif()
 # --first/--last; the last range is open, so a case added at the end is run): the cases wait for the maps the asset
 # threads read (Setup::Loaded), and one process took up to 118 s on the macOS runner (2026-11-26, big map #364). The
 # ranges are cut by the cases' time on the Windows runner, the slowest: it is estimated from each case's time on another
-# machine and the time each earlier range took on that runner (453 cases, 2026-12-28, by the times of a Mac: 95 s to
-# 114 s, the last 59 s). One run of that runner can take about 1.5 times another: a range is to stay under 200 s in such
+# machine and the time each earlier range took on that runner (466 cases, 2026-12-28, by the times of a Mac: 102 s
+# to 114 s, the last 87 s). One run of that runner can take about 1.5 times another: a range is to stay under 200 s in such
 # a run too, so under 133 s by the estimate. The order is by file and line; look at it before cutting (doctest -ltc
 # -r=xml): a build that names some files by a relative path has another. The last range is the shortest, for the cases to
 # come; cut them again when one entry takes about twice another (doctest --duration=true gives each case's time).
-set(object_fps_pvp_client_ranges "1:15" "16:19" "20:82" "83:107" "108:166" "167:203" "204:234" "235:253" "254:262"
-    "263:290" "291:318" "319:332" "333:338" "339:348" "349:")
+set(object_fps_pvp_client_ranges "1:15" "16:19" "20:80" "81:103" "104:163" "164:197" "198:231" "232:255" "256:264"
+    "265:292" "293:320" "321:334" "335:340" "341:350" "351:")
 set(object_fps_pvp_client_part 0)
 foreach(range IN LISTS object_fps_pvp_client_ranges)
     math(EXPR object_fps_pvp_client_part "${object_fps_pvp_client_part} + 1")

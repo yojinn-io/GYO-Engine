@@ -74,8 +74,8 @@
     "port-declaration 4"
    ],
    "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
-   "find": "trigger && now >= timing.nextShotTick) {\n                    if (rounds > 0) {",
-   "replace": "trigger) {\n                    if (rounds > 0) {",
+   "find": "trigger && now >= timing.nextShotTick && may(PlayerAction::Fire)) {\n                    if (rounds > 0) {",
+   "replace": "trigger && may(PlayerAction::Fire)) {\n                    if (rounds > 0) {",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: a shot hits*",
    "expect": "the cooldown holds the next"
@@ -2013,7 +2013,7 @@
     "game-flow-declaration 4 (segment 4)"
    ],
    "file": "games/object_fps_pvp/src/world/Sight.cpp",
-   "find": "    return info.phase == MatchPhase::Playing && tick >= info.startTick ? input : none;",
+   "find": "    return IsPlaying(info, tick) ? input : none;",
    "replace": "    return info.phase == MatchPhase::Playing || tick >= 0 ? input : none;",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: before the start*",
@@ -2064,9 +2064,9 @@
    "guards": [
     "game-flow-declaration 4 (segment 4)"
    ],
-   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
-   "find": "    players.ForEach([&](const K::EntityId id, const PlayerInput& given, K::Mut<PlayerCombat> cell) {\n        const PlayerInput& input = Playable(given, *info, now);",
-   "replace": "    players.ForEach([&](const K::EntityId id, const PlayerInput& given, K::Mut<PlayerCombat> cell) {\n        const PlayerInput& input = given;\n        static_cast<void>(info);",
+   "file": "games/object_fps_pvp/src/world/PlayerActions.cpp",
+   "find": "RefuseIf(!asked.playing, ItemRefusal::NotPlaying)",
+   "replace": "RefuseIf(!asked.playing && asked.action != PlayerAction::Fire, ItemRefusal::NotPlaying)",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: before the start*",
    "expect": "pvp-start-no-shot"
@@ -6362,7 +6362,7 @@
     "inventory-i1-declaration 7.2"
    ],
    "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
-   "find": "            if (steering && trigger && now >= timing.nextShotTick) Fire(timing, combat, wielded->rules, now, step);",
+   "find": "            if (steering && trigger && now >= timing.nextShotTick && may(PlayerAction::Fire)) Fire(timing, combat, wielded->rules, now, step);",
    "replace": "            static_cast<void>(steering);\n            static_cast<void>(trigger);",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: a weapon without a magazine*",
@@ -9361,8 +9361,8 @@
     "sound-fill-declaration 5.2"
    ],
    "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
-   "find": "                } else if (trigger && now >= timing.nextShotTick) {\n                    if (rounds > 0) {",
-   "replace": "                } else if (trigger) {\n                    if (rounds > 0 && now >= timing.nextShotTick) {",
+   "find": "                } else if (trigger && now >= timing.nextShotTick && may(PlayerAction::Fire)) {\n                    if (rounds > 0) {",
+   "replace": "                } else if (trigger && may(PlayerAction::Fire)) {\n                    if (rounds > 0 && now >= timing.nextShotTick) {",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: dry fire*",
    "expect": "dry-after-cooldown"
@@ -11669,8 +11669,8 @@
    "id": "pvp-i4d-save-v1-refused",
    "what": "a version 1 save is not read",
    "file": "games/object_fps_pvp/include/object_fps_pvp/client/Save.hpp",
-   "find": "inline constexpr GYO::Engine::SaveVersion::Policy kSaveVersion{2, 1};",
-   "replace": "inline constexpr GYO::Engine::SaveVersion::Policy kSaveVersion{2, 2};",
+   "find": "inline constexpr GYO::Engine::SaveVersion::Policy kSaveVersion{3, 1};",
+   "replace": "inline constexpr GYO::Engine::SaveVersion::Policy kSaveVersion{3, 2};",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: save: a version 1 save reads*",
    "expect": "pvp\\-i4d\\-save\\-v1",
@@ -15084,8 +15084,8 @@
     "inventory-i4-search-declaration 4.1"
    ],
    "file": "games/object_fps_pvp/src/world/MoveItems.cpp",
-   "find": "    if (step.itemStep.SearchedTree(used.target) == nullptr) {\n",
-   "replace": "    if (step.itemStep.SearchedTree(used.target) == nullptr || step.itemStep.OnGroundNow(used.target) != nullptr) {\n",
+   "find": "            const bool holder = itemStep.SearchedTree(used->target) != nullptr;\n",
+   "replace": "            const bool holder = itemStep.SearchedTree(used->target) != nullptr && itemStep.OnGroundNow(used->target) == nullptr;\n",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: search: E at a pack*",
    "expect": "pvp-i4s-e-picks"
@@ -18251,13 +18251,13 @@
   },
   {
    "id": "pvp-wear-fires",
-   "what": "a weapon worn fires and reloads",
+   "what": "a weapon worn fires",
    "guards": [
     "pvp-safehouse-body-declaration J7"
    ],
-   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
-   "find": "        } else if (rules->tables.entry.Wears()) {\n",
-   "replace": "        } else if (false) {\n",
+   "file": "games/object_fps_pvp/src/world/PlayerActions.cpp",
+   "find": "return asked.weapon->magazine ? RefuseWorn(asked) : std::nullopt;",
+   "replace": "return asked.weapon->magazine ? std::nullopt : RefuseWorn(asked);",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: wear: in the safehouse no shot*",
    "expect": "pvp\\-wear\\-no\\-fire"
@@ -18268,9 +18268,9 @@
    "guards": [
     "pvp-safehouse-body-declaration J7"
    ],
-   "file": "games/object_fps_pvp/src/world/MoveItems.cpp",
-   "find": "            } else if (worn) {\n",
-   "replace": "            } else if (false) {\n",
+   "file": "games/object_fps_pvp/src/world/PlayerActions.cpp",
+   "find": "{ActionSet({PlayerAction::Move, PlayerAction::Reload}), RefuseWorn}",
+   "replace": "{ActionSet({PlayerAction::Reload}), RefuseWorn}",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: wear: in the safehouse no shot*",
    "expect": "pvp\\-wear\\-no\\-request"
@@ -18281,9 +18281,9 @@
    "guards": [
     "pvp-safehouse-body-declaration J7"
    ],
-   "file": "games/object_fps_pvp/src/world/MoveItems.cpp",
-   "find": "        if (!worn) {\n",
-   "replace": "        if (true) {\n",
+   "file": "games/object_fps_pvp/src/world/PlayerActions.cpp",
+   "find": "ActionSet({PlayerAction::Drop, PlayerAction::PickUp, PlayerAction::Search})",
+   "replace": "ActionSet({PlayerAction::Drop, PlayerAction::Search})",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: wear: in the safehouse nothing on the ground*",
    "expect": "pvp\\-wear\\-no\\-pickup"
@@ -18300,6 +18300,227 @@
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: wear: in the safehouse nothing on the ground*",
    "expect": "pvp\\-wear\\-respawn"
+  },
+  {
+   "id": "pvp-act-not-first",
+   "what": "a rule after the one that refuses gives the reason",
+   "guards": [
+    "pvp-stage-item-rules-declaration 2.2"
+   ],
+   "file": "games/object_fps_pvp/src/world/PlayerActions.cpp",
+   "find": "    for (const ActionRule& rule : rules) {\n        if ((rule.actions & ActionSet({asked.action})) == 0) continue;\n        if (const std::optional<ItemRefusal> refused = rule.refuses(asked)) return refused;\n    }\n    return std::nullopt;",
+   "replace": "    std::optional<ItemRefusal> last;\n    for (const ActionRule& rule : rules) {\n        if ((rule.actions & ActionSet({asked.action})) == 0) continue;\n        if (const std::optional<ItemRefusal> refused = rule.refuses(asked)) last = refused;\n    }\n    return last;",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: player actions: the rules are asked in order*",
+   "expect": "pvp-act-first"
+  },
+  {
+   "id": "pvp-act-stage-first",
+   "what": "the stage's rules are asked before what holds in every game",
+   "guards": [
+    "pvp-stage-item-rules-declaration 2.2"
+   ],
+   "file": "games/object_fps_pvp/src/world/PlayerActions.cpp",
+   "find": "    if (const std::optional<ItemRefusal> refused = FirstRefusal(kAlways, asked)) return refused;\n    return FirstRefusal(asked.rules.actionRules, asked);",
+   "replace": "    if (const std::optional<ItemRefusal> refused = FirstRefusal(asked.rules.actionRules, asked)) return refused;\n    return FirstRefusal(kAlways, asked);",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: player actions: the rules are asked in order*",
+   "expect": "pvp-act-always"
+  },
+  {
+   "id": "pvp-act-any-action",
+   "what": "a rule is asked of every action",
+   "guards": [
+    "pvp-stage-item-rules-declaration 2.1"
+   ],
+   "file": "games/object_fps_pvp/src/world/PlayerActions.cpp",
+   "find": "        if ((rule.actions & ActionSet({asked.action})) == 0) continue;\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: player actions: the rules are asked in order*",
+   "expect": "pvp-act-own"
+  },
+  {
+   "id": "pvp-act-always-unasked",
+   "what": "what holds in every game is not asked",
+   "guards": [
+    "pvp-stage-item-rules-declaration 2.4"
+   ],
+   "file": "games/object_fps_pvp/src/world/PlayerActions.cpp",
+   "find": "    if (const std::optional<ItemRefusal> refused = FirstRefusal(kAlways, asked)) return refused;\n",
+   "replace": "    static_cast<void>(kAlways);\n",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: player actions: with no rule of the stage*",
+   "expect": "pvp-act-always"
+  },
+  {
+   "id": "pvp-act-stage-unasked",
+   "what": "the stage's rules are not asked",
+   "guards": [
+    "pvp-stage-item-rules-declaration 2.4"
+   ],
+   "file": "games/object_fps_pvp/src/world/PlayerActions.cpp",
+   "find": "    return FirstRefusal(asked.rules.actionRules, asked);\n",
+   "replace": "    return std::nullopt;\n",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: player actions: in a Match a rule only the test has*",
+   "expect": "pvp-act-added-drop"
+  },
+  {
+   "id": "pvp-act-fists-silent",
+   "what": "the fists do not punch where the save's items are worn",
+   "guards": [
+    "pvp-stage-item-rules-declaration 2.7"
+   ],
+   "file": "games/object_fps_pvp/src/world/PlayerActions.cpp",
+   "find": "return asked.weapon->magazine ? RefuseWorn(asked) : std::nullopt;",
+   "replace": "return RefuseWorn(asked);",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: player actions: the shipped rules answer*",
+   "expect": "pvp-act-table-fists"
+  },
+  {
+   "id": "pvp-act-reload-unasked",
+   "what": "a reload begins without asking the rules",
+   "guards": [
+    "pvp-stage-item-rules-declaration 2.1"
+   ],
+   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
+   "find": " || !may(PlayerAction::Reload)) return false;",
+   "replace": ") return false;",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: player actions: with no rule of the stage*",
+   "expect": "pvp-act-always-match"
+  },
+  {
+   "id": "pvp-act-fire-unasked",
+   "what": "a gun fires without asking the rules",
+   "guards": [
+    "pvp-stage-item-rules-declaration 2.1"
+   ],
+   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
+   "find": "                } else if (trigger && now >= timing.nextShotTick && may(PlayerAction::Fire)) {",
+   "replace": "                } else if (trigger && now >= timing.nextShotTick) {",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: player actions: in a Match a rule only the test has*",
+   "expect": "pvp-act-added-fire"
+  },
+  {
+   "id": "pvp-act-fire-itemless",
+   "what": "the rules are not told which gun fires",
+   "guards": [
+    "pvp-stage-item-rules-declaration 2.1"
+   ],
+   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
+   "find": ".item = items.Get<Item>(wielded->state), ",
+   "replace": ".item = nullptr, ",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: player actions: a Client that has the rule too*",
+   "expect": "pvp-act-predict"
+  },
+  {
+   "id": "pvp-act-use-unasked",
+   "what": "E asks no rule",
+   "guards": [
+    "pvp-stage-item-rules-declaration 2.1"
+   ],
+   "file": "games/object_fps_pvp/src/world/MoveItems.cpp",
+   "find": "            if (!mayAt(holder ? PlayerAction::Search : PlayerAction::PickUp, used->target)) continue;\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: player actions: E at an item on the ground*",
+   "expect": "pvp-act-pickup-item"
+  },
+  {
+   "id": "pvp-act-search-as-pickup",
+   "what": "E at a pack is asked about as a pickup",
+   "guards": [
+    "pvp-stage-item-rules-declaration 2.1"
+   ],
+   "file": "games/object_fps_pvp/src/world/MoveItems.cpp",
+   "find": "mayAt(holder ? PlayerAction::Search : PlayerAction::PickUp, used->target)",
+   "replace": "mayAt(PlayerAction::PickUp, used->target)",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: player actions: at a pack on the ground*",
+   "expect": "pvp-act-search"
+  },
+  {
+   "id": "pvp-act-pickup-unasked",
+   "what": "E held at a pack asks no rule",
+   "guards": [
+    "pvp-stage-item-rules-declaration 2.1"
+   ],
+   "file": "games/object_fps_pvp/src/world/MoveItems.cpp",
+   "find": "            if (mayAt(PlayerAction::PickUp, asked->target)) PickUp(",
+   "replace": "            PickUp(",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: player actions: at a pack on the ground*",
+   "expect": "pvp-act-pickup"
+  },
+  {
+   "id": "pvp-act-split-as-drop",
+   "what": "a split is asked about as a drop",
+   "guards": [
+    "pvp-stage-item-rules-declaration 2.1"
+   ],
+   "file": "games/object_fps_pvp/src/world/MoveItems.cpp",
+   "find": "    case ItemOpKind::Move:\n    case ItemOpKind::Split: return PlayerAction::Move;\n    case ItemOpKind::Drop: return PlayerAction::Drop;",
+   "replace": "    case ItemOpKind::Move: return PlayerAction::Move;\n    case ItemOpKind::Split:\n    case ItemOpKind::Drop: return PlayerAction::Drop;",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: player actions: with no rule of the stage*",
+   "expect": "pvp-act-always-match"
+  },
+  {
+   "id": "pvp-act-request-itemless",
+   "what": "the rules are not told which item a request names",
+   "guards": [
+    "pvp-stage-item-rules-declaration 2.1"
+   ],
+   "file": "games/object_fps_pvp/src/world/MoveItems.cpp",
+   "find": "    if (const HeldEntry* entry = own.Find(item)) return &entry->item;\n",
+   "replace": "    if (own.Find(item) != nullptr) return nullptr;\n",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: player actions: in a Match a rule only the test has*",
+   "expect": "pvp-act-added-drop"
+  },
+  {
+   "id": "pvp-act-fists-unasked",
+   "what": "a punch asks no rule",
+   "guards": [
+    "pvp-stage-item-rules-declaration 2.1"
+   ],
+   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
+   "find": "trigger && now >= timing.nextShotTick && may(PlayerAction::Fire)) Fire(",
+   "replace": "trigger && now >= timing.nextShotTick) Fire(",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: player actions: the fists ask too*",
+   "expect": "pvp-act-fists"
+  },
+  {
+   "id": "pvp-act-searched-itemless",
+   "what": "the rules are not told which item of the holder searched a request names",
+   "guards": [
+    "pvp-stage-item-rules-declaration 2.1"
+   ],
+   "file": "games/object_fps_pvp/src/world/MoveItems.cpp",
+   "find": "    const HeldEntry* entry = searched->Find(item);\n    return entry != nullptr ? &entry->item : nullptr;",
+   "replace": "    return nullptr;",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: player actions: out of the pack searched*",
+   "expect": "pvp-act-searched"
+  },
+  {
+   "id": "pvp-act-hidden-told",
+   "what": "a rule judges an item not revealed to the player, and its reason tells what it is",
+   "guards": [
+    "pvp-stage-item-rules-declaration 2.1"
+   ],
+   "file": "games/object_fps_pvp/src/world/MoveItems.cpp",
+   "find": "if (searched == nullptr || !step.players.Get<Revealed>(actor)->Has(searched->Root(), item)) return nullptr;",
+   "replace": "if (searched == nullptr) return nullptr;",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: player actions: out of the pack searched*",
+   "expect": "pvp-act-hidden"
   },
   {
    "id": "pvp-wear-rounds-seen",
@@ -20037,8 +20258,8 @@
     "pvp-corpse-open-declaration 5"
    ],
    "file": "games/object_fps_pvp/src/world/MoveItems.cpp",
-   "find": "    if (step.itemStep.SearchedTree(used.target) == nullptr) {\n",
-   "replace": "    if (step.itemStep.SearchedTree(used.target) == nullptr || step.players.Get<Searching>(used.actor)->holder == used.target) {\n",
+   "find": "            const bool holder = itemStep.SearchedTree(used->target) != nullptr;\n",
+   "replace": "            const bool holder = itemStep.SearchedTree(used->target) != nullptr && players.Get<Searching>(actor)->holder != used->target;\n",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: search: E at the pack searched*",
    "expect": "pvp\\-open\\-e\\-never\\-picks"
@@ -20050,8 +20271,8 @@
     "pvp-corpse-open-declaration 5"
    ],
    "file": "games/object_fps_pvp/src/world/MoveItems.cpp",
-   "find": "                if (itemStep.SearchedTree(asked->target) != nullptr) PickUp(step, tree, asked->actor, asked->target, asked->tick);\n",
-   "replace": "                static_cast<void>(asked);\n",
+   "find": "            if (mayAt(PlayerAction::PickUp, asked->target)) PickUp(step, tree, asked->actor, asked->target, asked->tick);\n",
+   "replace": "",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: search: E at the pack searched*",
    "expect": "pvp\\-open\\-pickup"
@@ -20063,8 +20284,8 @@
     "pvp-corpse-open-declaration 5"
    ],
    "file": "games/object_fps_pvp/src/world/MoveItems.cpp",
-   "find": "                if (itemStep.SearchedTree(asked->target) != nullptr) PickUp(",
-   "replace": "                PickUp(",
+   "find": "            if (itemStep.SearchedTree(asked->target) == nullptr) continue;\n",
+   "replace": "",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: search: E at the pack searched*",
    "expect": "pvp\\-open\\-pickup\\-container"
@@ -24345,472 +24566,251 @@
    "expect": "mb\\-point\\-digest"
   },
   {
-   "id": "mb-client-turn-not-blended",
-   "what": "a monster turns a confirmed step at a time",
+   "id": "qc-load-duplicate-id",
+   "what": "two quests of one id are read",
    "guards": [
-    "pvp-monster-body-declaration 4.2, 4.6"
+    "quest-core declaration 5.1 C1"
    ],
-   "file": "games/object_fps_pvp/src/client/RemoteView.cpp",
-   "find": "    out.body.yaw = blended.yaw;\n",
+   "file": "games/object_fps_pvp/src/client/Quests.cpp",
+   "find": "if (content.Find(quest->id) != nullptr) {",
+   "replace": "if (false) {",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: quests: a file that may not be read is not*",
+   "expect": "qc\\-load\\-errors"
+  },
+  {
+   "id": "qc-load-same-item-twice",
+   "what": "two objectives asking for one item are read",
+   "guards": [
+    "quest-core declaration 5.1 C1"
+   ],
+   "file": "games/object_fps_pvp/src/client/Quests.cpp",
+   "find": "if (other.item == read.item) throw",
+   "replace": "if (false) throw",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: quests: a file that may not be read is not*",
+   "expect": "qc\\-load\\-errors"
+  },
+  {
+   "id": "qc-load-after-cycle",
+   "what": "quests each after the other are read",
+   "guards": [
+    "quest-core declaration 5.1 C1"
+   ],
+   "file": "games/object_fps_pvp/src/client/Quests.cpp",
+   "find": "if (before[i] == quest.id) return",
+   "replace": "if (false) return",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: quests: a file that may not be read is not*",
+   "expect": "qc\\-load\\-errors"
+  },
+  {
+   "id": "qc-take-locked",
+   "what": "a locked quest is accepted",
+   "guards": [
+    "quest-core declaration 5.1 C3"
+   ],
+   "file": "games/object_fps_pvp/src/client/Quests.cpp",
+   "find": "    if (IsLocked(save, quest)) return QuestRefusal::Locked;\n",
    "replace": "",
    "target": "gyo_object_fps_pvp_client_tests",
-   "cases": "client: monsters: a monster that moves*",
-   "expect": "mb-client-turn"
+   "cases": "client: quests: a quest is locked until*",
+   "expect": "qc\\-accept\\-refused"
   },
   {
-   "id": "mb-client-place-not-blended",
-   "what": "a monster moves a confirmed step at a time",
+   "id": "qc-count-skips-contents",
+   "what": "what is inside a container does not count",
    "guards": [
-    "pvp-monster-body-declaration 4.2, 4.6"
+    "quest-core declaration 5.1 C4"
    ],
-   "file": "games/object_fps_pvp/src/client/RemoteView.cpp",
-   "find": "    out.body.feet = blended.feet;\n",
+   "file": "games/object_fps_pvp/src/client/Quests.cpp",
+   "find": "pieces += PiecesOf(tables, item, id) + PiecesIn(tables, item.contents, id);",
+   "replace": "pieces += PiecesOf(tables, item, id);",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: quests: a delivery takes the carried items first*,client: quests: over a thousand deliveries*",
+   "expect": "qc\\-(deliver|conserved)"
+  },
+  {
+   "id": "qc-take-stash-first",
+   "what": "the stash's items are taken before the carried",
+   "guards": [
+    "quest-core declaration 5.1 C4"
+   ],
+   "file": "games/object_fps_pvp/src/client/Quests.cpp",
+   "find": "    TakePieces(tables, save.carried, quest.objectives, left);\n    TakePieces(tables, save.stash, quest.objectives, left);\n",
+   "replace": "    TakePieces(tables, save.stash, quest.objectives, left);\n    TakePieces(tables, save.carried, quest.objectives, left);\n",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: quests: a delivery takes the carried items first*",
+   "expect": "qc\\-take\\-order"
+  },
+  {
+   "id": "qc-stack-taken-whole",
+   "what": "a stack of more than is asked for goes whole",
+   "guards": [
+    "quest-core declaration 5.1 C4, C7"
+   ],
+   "file": "games/object_fps_pvp/src/client/Quests.cpp",
+   "find": "if (taken != 0 && taken == pieces) {",
+   "replace": "if (taken != 0) {",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: quests: a delivery takes the carried items first*,client: quests: over a thousand deliveries*",
+   "expect": "qc\\-(take\\-order|conserved)"
+  },
+  {
+   "id": "qc-full-container-given",
+   "what": "a container with something in it counts and is taken",
+   "guards": [
+    "quest-core declaration 5.1 C5"
+   ],
+   "file": "games/object_fps_pvp/src/client/Quests.cpp",
+   "find": "if (item.item != id || !item.contents.empty()) return 0;",
+   "replace": "if (item.item != id) return 0;",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: quests: a container with something in it does not count*",
+   "expect": "qc\\-full\\-container"
+  },
+  {
+   "id": "qc-emptied-container-given",
+   "what": "a container is judged after what is inside it was taken",
+   "guards": [
+    "quest-core declaration 5.1 C5"
+   ],
+   "file": "games/object_fps_pvp/src/client/Quests.cpp",
+   "find": "        std::uint32_t pieces = 0;\n        std::uint32_t taken = 0;\n",
+   "replace": "        TakePieces(tables, item->contents, objectives, left);\n        std::uint32_t pieces = 0;\n        std::uint32_t taken = 0;\n",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: quests: a container is not handed over for*",
+   "expect": "qc\\-emptied\\-container"
+  },
+  {
+   "id": "qc-short-still-given",
+   "what": "a delivery of less than is asked for is done",
+   "guards": [
+    "quest-core declaration 5.1 C6"
+   ],
+   "file": "games/object_fps_pvp/src/client/Quests.cpp",
+   "find": "    if (!AllThere(quest, HaveOf(quest, save, tables))) return QuestRefusal::Short;\n",
    "replace": "",
    "target": "gyo_object_fps_pvp_client_tests",
-   "cases": "client: monsters: a monster that moves*",
-   "expect": "mb-client-smooth"
+   "cases": "client: quests: a quest is locked until*",
+   "expect": "qc\\-deliver\\-refused"
   },
   {
-   "id": "mb-client-never-gone",
-   "what": "a monster that left the Sim World stays at the Client",
+   "id": "qc-deliver-not-done",
+   "what": "a delivered quest is not done",
    "guards": [
-    "pvp-monster-body-declaration 4.2, 4.6"
+    "quest-core declaration 5.1 C6"
    ],
-   "file": "games/object_fps_pvp/src/client/MonsterView.cpp",
-   "find": "if (!pictured.contains(id) && !history.goneAt) history.goneAt = at;",
-   "replace": "if (!pictured.contains(id) && !history.goneAt && id == 0) history.goneAt = at;",
-   "target": "gyo_object_fps_pvp_client_tests",
-   "cases": "client: monsters: a monster is at the Client*",
-   "expect": "mb-client-gone"
-  },
-  {
-   "id": "mb-client-solo-no-tick",
-   "what": "a monster of a World that confirms nothing is of tick 0",
-   "guards": [
-    "pvp-monster-body-declaration 4.2, 4.6"
-   ],
-   "file": "games/object_fps_pvp/src/client/MonsterView.cpp",
-   "find": "snapshot.view.latestConfirmed.value_or(snapshot.view.tick)",
-   "replace": "snapshot.view.latestConfirmed.value_or(0)",
-   "target": "gyo_object_fps_pvp_client_tests",
-   "cases": "client: monsters: the single player*",
-   "expect": "mb-client-solo"
-  },
-  {
-   "id": "mb-client-health-first",
-   "what": "a monster keeps the health it was first shown with",
-   "guards": [
-    "pvp-monster-body-declaration 4.2, 4.6"
-   ],
-   "file": "games/object_fps_pvp/src/client/MonsterView.cpp",
-   "find": "        write(it->first, healths, shown.health);\n",
-   "replace": "        if (!healths.Contains(it->first)) write(it->first, healths, shown.health);\n",
-   "target": "gyo_object_fps_pvp_client_tests",
-   "cases": "client: monsters: a monster is at the Client*",
-   "expect": "mb-client-health"
-  },
-  {
-   "id": "mb-client-kill-any-killer",
-   "what": "whoever killed the monster, the kill is the shooter's",
-   "guards": [
-    "pvp-monster-body-declaration 10.1 K12"
-   ],
-   "file": "games/object_fps_pvp/src/client/HitMarks.cpp",
-   "find": " && monster->killer == shooter;",
-   "replace": ";",
-   "target": "gyo_object_fps_pvp_client_tests",
-   "cases": "client: hit marks: a monster*",
-   "expect": "mb-kill-monster-killer"
-  },
-  {
-   "id": "mb-client-kill-any-tick",
-   "what": "a monster that died later is this shot's kill",
-   "guards": [
-    "pvp-monster-body-declaration 10.1 K12"
-   ],
-   "file": "games/object_fps_pvp/src/client/HitMarks.cpp",
-   "find": "monster->deathTick != 0 && monster->deathTick == shot.tick",
-   "replace": "monster->deathTick != 0",
-   "target": "gyo_object_fps_pvp_client_tests",
-   "cases": "client: hit marks: a monster*",
-   "expect": "mb-kill-monster-tick"
-  },
-  {
-   "id": "mb-client-kill-unasked",
-   "what": "a killed monster does not turn the marker",
-   "guards": [
-    "pvp-monster-body-declaration 10.1 K12"
-   ],
-   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
-   "find": ", monsters.Get<PW::MonsterHealth>(h.marked->target))",
-   "replace": ", monsters.Get<PW::MonsterHealth>(0))",
-   "target": "gyo_object_fps_pvp_client_tests",
-   "cases": "client: monsters: an own shot at*",
-   "expect": "mb-client-kill"
-  },
-  {
-   "id": "mb-client-critical-players",
-   "what": "only a player's weak part shows the head colour",
-   "guards": [
-    "pvp-monster-body-declaration 10.1 K12"
-   ],
-   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
-   "find": "        const PW::CharacterKindId* kind = kinds.Get<PW::CharacterKindId>(of.target);\n",
-   "replace": "        const PW::CharacterKindId* kind = victims.Contains(of.target) ? kinds.Get<PW::CharacterKindId>(of.target) : nullptr;\n",
-   "target": "gyo_object_fps_pvp_client_tests",
-   "cases": "client: monsters: an own shot at*",
-   "expect": "mb-client-critical"
-  },
-  {
-   "id": "mb-client-hit-silent",
-   "what": "a hit on a monster is not heard",
-   "guards": [
-    "pvp-monster-body-declaration 10.1 K12"
-   ],
-   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
-   "find": "                        heardAt(present::SoundCue::HitConfirmed, monster->feet + Math::Vec3{0.0F, 0.5F * height, 0.0F});\n",
-   "replace": "                        if (height < 0.0F) heardAt(present::SoundCue::HitConfirmed, monster->feet);\n",
-   "target": "gyo_object_fps_pvp_client_tests",
-   "cases": "client: monsters: an own hit*",
-   "expect": "mb-client-hit-sound"
-  },
-  {
-   "id": "mb-client-aim-through",
-   "what": "the crosshair rests on what is behind a monster",
-   "guards": [
-    "pvp-monster-body-declaration 10.1 K12"
-   ],
-   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
-   "find": "bodies.push_back(AimShape{shape, id});",
-   "replace": "if (id == 0) bodies.push_back(AimShape{shape, id});",
-   "target": "gyo_object_fps_pvp_client_tests",
-   "cases": "client: monsters: a monster in front*",
-   "expect": "mb-client-aim"
-  },
-  {
-   "id": "mb-look-range-open",
-   "what": "a shade past its range is read",
-   "guards": [
-    "pvp-monster-body-declaration 10.1 K12"
-   ],
-   "file": "games/object_fps_pvp/src/present/BlockBodies.cpp",
-   "find": "number < 0 || number > most",
-   "replace": "number < -1000",
-   "target": "gyo_object_fps_pvp_logic_tests",
-   "cases": "PvP block bodies: the shipped*",
-   "expect": "mb-look-refused"
-  },
-  {
-   "id": "mb-look-omitted-silent",
-   "what": "a part not written is not told",
-   "guards": [
-    "pvp-monster-body-declaration 10.1 K12"
-   ],
-   "file": "games/object_fps_pvp/src/present/BlockBodies.cpp",
-   "find": "    if (!settings.dead) lines",
-   "replace": "    if (settings.dead) lines",
-   "target": "gyo_object_fps_pvp_logic_tests",
-   "cases": "PvP block bodies: a part*",
-   "expect": "mb-look-omitted"
-  },
-  {
-   "id": "mb-look-faces-flat",
-   "what": "every face is of the same shade",
-   "guards": [
-    "pvp-monster-body-declaration 10.1 K12"
-   ],
-   "file": "games/object_fps_pvp/src/present/BlockBodies.cpp",
-   "find": "return std::clamp((value + (1.0F - value) * lighten) * shade * dead",
-   "replace": "return std::clamp((value + (1.0F - value) * lighten) * (shade > 0.0F ? 1.0F : 0.0F) * dead",
-   "target": "gyo_object_fps_pvp_logic_tests",
-   "cases": "PvP block bodies: each face*",
-   "expect": "mb-look-faces"
-  },
-  {
-   "id": "mb-look-hit-ever",
-   "what": "a body once hit stays light",
-   "guards": [
-    "pvp-monster-body-declaration 10.1 K12"
-   ],
-   "file": "games/object_fps_pvp/src/present/BlockBodies.cpp",
-   "find": "nowSeconds - *lastHurt < settings.hit->seconds",
-   "replace": "nowSeconds >= *lastHurt",
-   "target": "gyo_object_fps_pvp_logic_tests",
-   "cases": "PvP block bodies: a body looks hit*",
-   "expect": "mb-look-hit-seconds"
-  },
-  {
-   "id": "mb-look-dead-late",
-   "what": "a dead body still looks hit",
-   "guards": [
-    "pvp-monster-body-declaration 10.1 K12"
-   ],
-   "file": "games/object_fps_pvp/src/present/BlockBodies.cpp",
-   "find": "    if (!alive) return BlockLook::Dead;\n    return settings.hit && lastHurt && nowSeconds - *lastHurt < settings.hit->seconds ? BlockLook::Hit : BlockLook::Whole;",
-   "replace": "    if (settings.hit && lastHurt && nowSeconds - *lastHurt < settings.hit->seconds) return BlockLook::Hit;\n    return alive ? BlockLook::Whole : BlockLook::Dead;",
-   "target": "gyo_object_fps_pvp_logic_tests",
-   "cases": "PvP block bodies: a body looks hit*",
-   "expect": "mb-look-dead-over-hit"
-  },
-  {
-   "id": "mb-client-one-color",
-   "what": "every box has the first part's colour",
-   "guards": [
-    "pvp-monster-body-declaration 10.1 K12"
-   ],
-   "file": "games/object_fps_pvp/src/client/MonsterView.cpp",
-   "find": "kind.blocks[sim::IndexOf(definition.part)]",
-   "replace": "kind.blocks[0]",
-   "target": "gyo_object_fps_pvp_client_tests",
-   "cases": "client: monsters: a monster is drawn*",
-   "expect": "mb-client-color"
-  },
-  {
-   "id": "mb-client-boxes-at-feet",
-   "what": "the boxes stand at the monster's feet, not at its shapes",
-   "guards": [
-    "pvp-monster-body-declaration 10.1 K12"
-   ],
-   "file": "games/object_fps_pvp/src/client/MonsterView.cpp",
-   "find": "T::Transform{placed[shape].a, placed[shape].box->rotation}",
-   "replace": "T::Transform{body.feet, placed[shape].box->rotation}",
-   "target": "gyo_object_fps_pvp_client_tests",
-   "cases": "client: monsters: a monster is drawn*",
-   "expect": "mb-client-drawn"
-  },
-  {
-   "id": "mb-client-hurt-unseen",
-   "what": "a monster that lost health does not lighten",
-   "guards": [
-    "pvp-monster-body-declaration 10.1 K12"
-   ],
-   "file": "games/object_fps_pvp/src/client/MonsterView.cpp",
-   "find": "if (health.hp < seen.hp) seen.hurtAt = now;",
-   "replace": "if (health.hp > seen.hp) seen.hurtAt = now;",
-   "target": "gyo_object_fps_pvp_client_tests",
-   "cases": "client: monsters: a monster is drawn*",
-   "expect": "mb-client-lit"
-  },
-  {
-   "id": "mb-client-look-first",
-   "what": "a box keeps the look it was made in",
-   "guards": [
-    "pvp-monster-body-declaration 10.1 K12"
-   ],
-   "file": "games/object_fps_pvp/src/client/MonsterView.cpp",
-   "find": "if (mesh.Read().image != image) mesh.Get().image = image;",
-   "replace": "if (mesh.Read().image != image && which.of == 0) mesh.Get().image = image;",
-   "target": "gyo_object_fps_pvp_client_tests",
-   "cases": "client: monsters: a monster is drawn*",
-   "expect": "mb-client-(lit|dark)"
-  },
-  {
-   "id": "mb-client-boxes-stay",
-   "what": "the boxes of a monster that is gone stay",
-   "guards": [
-    "pvp-monster-body-declaration 10.1 K12"
-   ],
-   "file": "games/object_fps_pvp/src/client/MonsterView.cpp",
-   "find": "            despawn.Entity(part);\n",
-   "replace": "            if (which.of == 0) despawn.Entity(part);\n",
-   "target": "gyo_object_fps_pvp_client_tests",
-   "cases": "client: monsters: a monster is drawn*",
-   "expect": "mb-client-boxes-gone"
-  },
-  {
-   "id": "mb-client-bar-of-dead",
-   "what": "a dead monster keeps its bar",
-   "guards": [
-    "pvp-monster-body-declaration 10.1 K12"
-   ],
-   "file": "games/object_fps_pvp/src/client/MonsterView.cpp",
-   "find": "        if (!health.Alive() || kind.blocks.empty()) {\n",
-   "replace": "        if (kind.blocks.empty()) {\n",
-   "target": "gyo_object_fps_pvp_client_tests",
-   "cases": "client: monsters: a monster is drawn*",
-   "expect": "mb-client-bar-dead"
-  },
-  {
-   "id": "mb-client-bar-full",
-   "what": "a monster's bar is always full",
-   "guards": [
-    "pvp-monster-body-declaration 10.1 K12"
-   ],
-   "file": "games/object_fps_pvp/src/client/MonsterView.cpp",
-   "find": "present::HealthFraction(health.hp, kind.stats.maximumHp)",
-   "replace": "present::HealthFraction(kind.stats.maximumHp, kind.stats.maximumHp)",
-   "target": "gyo_object_fps_pvp_client_tests",
-   "cases": "client: monsters: a monster is drawn*",
-   "expect": "mb-client-bar"
-  },
-  {
-   "id": "mb-client-half-boxes",
-   "what": "a box is half as large as the shape a shot is judged by",
-   "guards": [
-    "pvp-monster-body-declaration 10.1 K12"
-   ],
-   "file": "games/object_fps_pvp/src/client/MonsterView.cpp",
-   "find": "BoxModel(definition.half * 2.0F, ",
-   "replace": "BoxModel(definition.half, ",
-   "target": "gyo_object_fps_pvp_client_tests",
-   "cases": "client: monsters: a monster is drawn*",
-   "expect": "mb-client-box-size"
-  },
-  {
-   "id": "mb-client-one-pixel",
-   "what": "every face of a box shows the first face's pixel",
-   "guards": [
-    "pvp-monster-body-declaration 10.1 K12"
-   ],
-   "file": "games/object_fps_pvp/src/client/BoxModel.cpp",
-   "find": "(static_cast<float>(face.which) + 0.5F)",
-   "replace": "(static_cast<float>(face.which) * 0.0F + 0.5F)",
-   "target": "gyo_object_fps_pvp_client_tests",
-   "cases": "client: monsters: a monster is drawn*",
-   "expect": "mb-client-face-pixel"
-  },
-  {
-   "id": "mb-client-health-early",
-   "what": "a monster is shown hurt as soon as the snapshot came, not on the timeline",
-   "guards": [
-    "pvp-monster-body-declaration 10.1 K12"
-   ],
-   "file": "games/object_fps_pvp/src/client/MonsterView.cpp",
-   "find": "write(it->first, healths, shown.health);",
-   "replace": "write(it->first, healths, it->second.samples.back().health);",
-   "target": "gyo_object_fps_pvp_client_tests",
-   "cases": "client: monsters: a monster hurt by*",
-   "expect": "mb-client-same-timeline"
-  },
-  {
-   "id": "mb-client-foreign-kind-drawn",
-   "what": "a kind with a model is placed as if it had none: its shapes hang on no pose",
-   "guards": [
-    "pvp-monster-body-declaration 4.5"
-   ],
-   "file": "games/object_fps_pvp/src/client/MonsterView.cpp",
-   "find": "    if (kind.blocks.empty()) return {};\n",
+   "file": "games/object_fps_pvp/src/client/Quests.cpp",
+   "find": "    kept->done = true;\n",
    "replace": "",
    "target": "gyo_object_fps_pvp_client_tests",
-   "cases": "client: monsters: a monster of a kind*",
-   "expect": "a shape on a bone is placed from a posed body"
+   "cases": "client: quests: a quest is locked until*,client: quests: a delivery takes the carried items first*",
+   "expect": "qc\\-(deliver|state)"
   },
   {
-   "id": "mb-client-foreign-kind-bar",
-   "what": "a bar hangs over a monster that is not drawn",
+   "id": "qc-save-version-always-3",
+   "what": "a save without quests is version 3",
    "guards": [
-    "pvp-monster-body-declaration 4.5"
+    "quest-core declaration 5.1 C8"
    ],
-   "file": "games/object_fps_pvp/src/client/MonsterView.cpp",
-   "find": "        if (!health.Alive() || kind.blocks.empty()) {\n",
-   "replace": "        if (!health.Alive()) {\n",
+   "file": "games/object_fps_pvp/src/client/Save.cpp",
+   "find": "writer.Uint(save.quests.empty() ? kContainersSince : kQuestsSince);",
+   "replace": "writer.Uint(kQuestsSince);",
    "target": "gyo_object_fps_pvp_client_tests",
-   "cases": "client: monsters: a monster of a kind*",
-   "expect": "mb-client-foreign-kind"
+   "cases": "client: save: quests are kept*",
+   "expect": "qc\\-save\\-version"
   },
   {
-   "id": "mb-client-one-kind-drawn",
-   "what": "a kind is drawn with the boxes of the first kind drawn",
+   "id": "qc-save-quests-written-as-2",
+   "what": "a save with quests is version 2: an older build reads it and writes it without them",
    "guards": [
-    "pvp-monster-body-declaration 10.1 K13"
+    "quest-core declaration 5.1 C8"
    ],
-   "file": "games/object_fps_pvp/src/client/MonsterView.cpp",
-   "find": "auto drawn = kept.shapes.find({kindId.value, shape});\n            if (drawn == kept.shapes.end()) drawn = kept.shapes.emplace(std::pair{kindId.value, shape}, ",
-   "replace": "auto drawn = kept.shapes.find({std::uint8_t{0}, shape});\n            if (drawn == kept.shapes.end()) drawn = kept.shapes.emplace(std::pair{std::uint8_t{0}, shape}, ",
+   "file": "games/object_fps_pvp/src/client/Save.cpp",
+   "find": "writer.Uint(save.quests.empty() ? kContainersSince : kQuestsSince);",
+   "replace": "writer.Uint(kContainersSince);",
    "target": "gyo_object_fps_pvp_client_tests",
-   "cases": "client: monsters: another kind*",
-   "expect": "mb-client-(second-kind|two-kinds)"
+   "cases": "client: save: quests are kept*",
+   "expect": "qc\\-save\\-(version|round\\-trip)"
   },
   {
-   "id": "mb-client-dead-aim",
-   "what": "a dead monster holds the crosshair",
+   "id": "qc-save-quests-in-v2",
+   "what": "quests in a version 2 save are read",
    "guards": [
-    "pvp-monster-body-declaration 10.1 K12"
+    "quest-core declaration 5.1 C9"
    ],
-   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
-   "find": "        if (!health.Alive()) return;\n        for (const character::HitShape& shape : MonsterShapes(",
-   "replace": "        for (const character::HitShape& shape : MonsterShapes(",
+   "file": "games/object_fps_pvp/src/client/Save.cpp",
+   "find": "if (version < kQuestsSince) throw",
+   "replace": "if (false) throw",
    "target": "gyo_object_fps_pvp_client_tests",
-   "cases": "client: monsters: a monster in front*",
-   "expect": "mb-client-aim-dead"
+   "cases": "client: save: quests are kept*",
+   "expect": "qc\\-save\\-refused"
   },
   {
-   "id": "mb-client-first-seen-hit",
-   "what": "a monster first seen hurt lights up",
+   "id": "qc-save-same-quest-twice",
+   "what": "a quest twice in the save is read",
    "guards": [
-    "pvp-monster-body-declaration 10.1 K12"
+    "quest-core declaration 5.1 C9"
    ],
-   "file": "games/object_fps_pvp/src/client/MonsterView.cpp",
-   "find": "MonsterPictures::Seen{health.hp, std::nullopt}",
-   "replace": "MonsterPictures::Seen{health.hp + 1, std::nullopt}",
+   "file": "games/object_fps_pvp/src/client/Save.cpp",
+   "find": "        if (twice) throw std::runtime_error(\"quests has '\" + quest.id + \"' twice\");\n",
+   "replace": "        (void)twice;\n",
    "target": "gyo_object_fps_pvp_client_tests",
-   "cases": "client: monsters: a monster first seen*",
-   "expect": "mb-client-first-seen"
+   "cases": "client: save: quests are kept*",
+   "expect": "qc\\-save\\-refused"
   },
   {
-   "id": "mb-look-hit-of-no-time",
-   "what": "a hit part of no time is read",
+   "id": "qc-save-unknown-quest-dropped",
+   "what": "accepting a quest drops the others not done",
    "guards": [
-    "pvp-monster-body-declaration 4.6"
+    "quest-core declaration 5.1 C10"
    ],
-   "file": "games/object_fps_pvp/src/present/BlockBodies.cpp",
-   "find": "settings.hit->seconds <= 0",
-   "replace": "settings.hit->seconds < 0",
-   "target": "gyo_object_fps_pvp_logic_tests",
-   "cases": "PvP block bodies: the shipped*",
-   "expect": "mb-look-refused"
-  },
-  {
-   "id": "mb-training-once",
-   "what": "the training ground's monster comes once",
-   "guards": [
-    "pvp-monster-body-declaration 5"
-   ],
-   "file": "assets/object_fps_pvp/scenes/pvp_arena.json",
-   "find": "\"spawn\": \"hooded_spirit\",\n                \"respawn\": { \"seconds\": 5.0 } } }",
-   "replace": "\"spawn\": \"hooded_spirit\" } }",
-   "target": "gyo_object_fps_pvp_world_tests",
-   "cases": "world: monsters: the shipped training*",
-   "expect": "mb-training"
-  },
-  {
-   "id": "mb-capsule-side-narrow",
-   "what": "a box beside a body's middle stands out of the capsule around it",
-   "guards": [
-    "pvp-monster-body-declaration 10.1 K9"
-   ],
-   "file": "games/object_fps_pvp/src/character/CharacterDefinition.cpp",
-   "find": "std::abs(box.offset.x) + box.half.x",
-   "replace": "std::abs(box.offset.x) - box.half.x",
-   "target": "gyo_object_fps_pvp_world_tests",
-   "cases": "world: monsters: a ray meets the same*",
-   "expect": "mb\\-capsule"
-  },
-  {
-   "id": "mb-body-same-by-x",
-   "what": "two bodies of one x are the same",
-   "guards": [
-    "pvp-monster-body-declaration 10.1 K8"
-   ],
-   "file": "games/object_fps_pvp/include/object_fps_pvp/world/Monsters.hpp",
-   "find": "return a.feet.x == b.feet.x && a.feet.y == b.feet.y",
-   "replace": "return a.feet.x == b.feet.x || a.feet.y == b.feet.y",
-   "target": "gyo_object_fps_pvp_world_tests",
-   "cases": "world: monsters: two bodies are the same*",
-   "expect": "mb\\-body\\-same"
-  },
-  {
-   "id": "mb-client-box-turned",
-   "what": "a box's front faces look inward: a light would fall on it from behind",
-   "guards": [
-    "model MD-6"
-   ],
-   "file": "games/object_fps_pvp/src/client/BoxModel.cpp",
-   "find": "{0U, 2U, 1U, 0U, 3U, 2U}",
-   "replace": "{0U, 1U, 2U, 0U, 2U, 3U}",
+   "file": "games/object_fps_pvp/src/client/Quests.cpp",
+   "find": "    save.quests.push_back(SaveQuest{quest.id, false});\n",
+   "replace": "    std::erase_if(save.quests, [](const SaveQuest& other) { return !other.done; });\n    save.quests.push_back(SaveQuest{quest.id, false});\n",
    "target": "gyo_object_fps_pvp_client_tests",
-   "cases": "client: monsters: a monster is drawn as the boxes*",
-   "expect": "mb-client-box-front"
+   "cases": "client: quests: done to the save*",
+   "expect": "qc\\-in\\-save"
+  },
+  {
+   "id": "qc-stash-unsettled",
+   "what": "the stash page moves a carried list that is in a Match",
+   "guards": [
+    "quest-core declaration 5.1 C11, C12"
+   ],
+   "file": "games/object_fps_pvp/src/client/Stash.cpp",
+   "find": "moved = Unsettled(save) ? Refused(save, StashRefusalCode::Unsettled) : move(save);",
+   "replace": "moved = move(save);",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: stash: while the carried list is handed in without a receipt*,client: multiplayer: a receipt that could not be written*",
+   "expect": "qc\\-unsettled\\-(stash|conserved)"
+  },
+  {
+   "id": "qc-solo-unsettled",
+   "what": "a single player's game takes a carried list that is in a Match",
+   "guards": [
+    "quest-core declaration 5.1 C11, C12"
+   ],
+   "file": "games/object_fps_pvp/src/client/SoloScreen.cpp",
+   "find": "    if (Unsettled(*save)) return Base::Err(SaveFailure::Make(SaveFailureCode::Unsettled, savePath));\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: single player: while a multiplayer game's hand-in has no receipt*",
+   "expect": "qc\\-unsettled\\-solo"
+  },
+  {
+   "id": "qc-deliver-unsettled",
+   "what": "a delivery takes from a carried list that is in a Match",
+   "guards": [
+    "quest-core declaration 5.1 C12"
+   ],
+   "file": "games/object_fps_pvp/src/client/Quests.cpp",
+   "find": "    if (Unsettled(save)) return QuestRefusal::Unsettled;\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: quests: done to the save*",
+   "expect": "qc\\-unsettled\\-deliver"
   }
  ]
 }

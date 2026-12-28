@@ -632,15 +632,16 @@ K::SystemResult SwitchWeapons(K::Query<K::Read<PlayerInput>, K::Read<PlayerComba
 // and when it ends takes what the magazine lacks from those stacks, in slot order (as many as there are). The trigger
 // is the press of Fire, or for an automatic weapon Fire held too (it keeps firing on the cooldown); a press on an empty
 // magazine, when it could fire, is a click (PlayerCombat::lastDryTick). A weapon without a magazine fires on its cooldown
-// alone and does not reload.
+// alone and does not reload. Whether the player may fire or begin a reload is JudgeAction's: before the start it may not.
 K::SystemResult UseWeapons(K::Query<K::Read<PlayerInput>, K::Write<PlayerCombat>> players, ActiveQuery active, HeldQuery held,
                            ItemQuery items, K::Query<K::Write<Magazine>> magazines, K::Query<K::Write<WeaponTiming>> timings,
                            K::Query<K::Write<Stack>> stacks, K::Res<GameRules> rules, K::Res<MatchInfo> info, K::Res<WT::Tick> tick,
                            K::Res<WT::ActiveTime> time) {
     const std::uint64_t now = tick->value;
     const std::uint64_t step = StepNanos(*time);
-    players.ForEach([&](const K::EntityId id, const PlayerInput& given, K::Mut<PlayerCombat> cell) {
-        const PlayerInput& input = Playable(given, *info, now);
+    const bool playing = IsPlaying(*info, now);
+    players.ForEach([&](const K::EntityId id, const PlayerInput& input, K::Mut<PlayerCombat> cell) {
+        // Not even a reload under way ends for the dead.
         if (cell.Read().life != sim::LifeState::Alive) return;
         const std::optional<Wielded> wielded = WieldedBy(*rules, active, held, items, id);
         if (!wielded) return;
@@ -651,11 +652,12 @@ K::SystemResult UseWeapons(K::Query<K::Read<PlayerInput>, K::Write<PlayerCombat>
         const ActiveItem* hand = active.Get<ActiveItem>(id);
         const bool steering = input.present != 0 && hand != nullptr && hand->Ready(now);
         const bool trigger = input.Pressed(kPressFire) || (wielded->rules.automatic && input.Held(kHoldFire));
+        const auto may = [&](const PlayerAction action) {
+            return !JudgeAction({.action = action, .rules = *rules, .playing = playing, .alive = true,
+                                 .item = items.Get<Item>(wielded->state), .weapon = &wielded->rules});
+        };
         if (!wielded->rules.magazine) {
-            if (steering && trigger && now >= timing.nextShotTick) Fire(timing, combat, wielded->rules, now, step);
-        } else if (rules->tables.entry.Wears()) {
-            // The rounds worn are a copy of the save's: none is fired, clicked for or reloaded.
-            return;
+            if (steering && trigger && now >= timing.nextShotTick && may(PlayerAction::Fire)) Fire(timing, combat, wielded->rules, now, step);
         } else if (auto magazineCell = magazines.GetMut<Magazine>(wielded->state)) {
             const sim::MagazineRules& magazine = *wielded->rules.magazine;
             std::uint32_t rounds = magazineCell.Read().rounds;
@@ -676,14 +678,14 @@ K::SystemResult UseWeapons(K::Query<K::Read<PlayerInput>, K::Write<PlayerCombat>
             }
             if (steering && timing.reloadEndTick == 0) {
                 const auto startsReload = [&] {
-                    if (!input.Pressed(kPressReload) || rounds >= magazine.capacity) return false;
+                    if (!input.Pressed(kPressReload) || rounds >= magazine.capacity || !may(PlayerAction::Reload)) return false;
                     const auto stacksOf = carried();
                     return std::any_of(stacksOf.begin(), stacksOf.end(),
                                        [&](const K::EntityId found) { return stacks.Get<Stack>(found)->count > 0; });
                 };
                 if (startsReload()) {
                     timing.reloadEndTick = now + sim::TicksFor(magazine.reloadSeconds, step);
-                } else if (trigger && now >= timing.nextShotTick) {
+                } else if (trigger && now >= timing.nextShotTick && may(PlayerAction::Fire)) {
                     if (rounds > 0) {
                         --rounds;
                         Fire(timing, combat, wielded->rules, now, step);

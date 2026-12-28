@@ -13,6 +13,8 @@ Owner：AssetBuilder 卡（工具）。程式：`tools/asset_builder/`（核心�
 ```text
 GYO::Base、GYO::Asset、GYO::Shell、GYO::Json（PUBLIC）
 GYO::Audio、GYO::Model、GYO::IO、GYO::OS（PRIVATE） ◄── gyo_asset_builder_core ◄── gyo_asset_builder
+                                                          │
+GYO::Base、GYO::Asset、GYO::Json  ◄── gyo_asset_builder_registration（登記的計畫，不寫檔；別的工具可以單獨連結）
 ```
 
 - 讀的檔：`content.json`、它列的 catalog、catalog 列的檔、`asset_build.json`、產生紀錄 `asset_build.outputs.json`、清單每一筆的 `source`（中間文件，不在 catalog，Q-AB-2）、轉換器參數指的檔（`sound_settings`、`weapons`、`character`），以及 `import` 的 `--file`（可在內容根外，只讀）。寫的檔：內容根裡的輸出與匯入的檔、catalog、產生紀錄；刪的檔：產生紀錄記著、`build` 不再產生的輸出。catalog 的格式與規則是 asset 的（`ReadContent`、`ParseCatalog`、`ResolveReferencePath`）；聲音與模型照遊戲的讀法查，用 audio 的 `WavLoader`、model 的 `FbxLoader`。
