@@ -58,8 +58,7 @@ const Table<LootTable>& LootFields() {
                 return *found;
             });
         const auto entry = Table<LootEntry>()
-                               .Integer("weight", &LootEntry::weight, {"重み", "Weight"}, 1, {.min = 1.0, .max = kMaxLootWeight},
-                                        "is not a whole number from 1 to " + std::to_string(kMaxLootWeight))
+                               .Integer("weight", &LootEntry::weight, {"重み", "Weight"}, 1, {.min = 1.0, .max = kMaxLootWeight})
                                .Case("item", &LootEntry::gives, {"アイテム", "An item"}, ItemContentFields<LootItem, LootFileTables>())
                                .Case("table", &LootEntry::gives, {"別のドロップ表", "Another table"}, other)
                                .Case("nothing", &LootEntry::gives, {"何も出ない", "Nothing"},

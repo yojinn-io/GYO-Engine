@@ -49,6 +49,9 @@ namespace Math = GYO::Engine::Math;
 // data-contract.zh-Hant.md 2).
 enum class FieldType : std::uint8_t { Number, Integer, Angle, Boolean, Text, Choice, Position, Size, Color, Reference, Group, Raw, List, Line, Id, Span, OneOf, Mark };
 
+// The greatest whole number of 32 bits, as a bound of a range.
+inline constexpr double kMostUnsigned32 = 4'294'967'295.0;
+
 // The numbers a field takes: from min to max, both included, above a number, and not 0; each only when said. A bound is
 // taken as the field's own type: a float is compared with the float nearest to it, so a bound written in seven digits is
 // the float it stands for.
@@ -298,11 +301,12 @@ public:
     FieldTable& Angle(std::string name, Member Fields::*member, Words label, NumberSpec spec = {}) {
         return AddNumber(FieldType::Angle, std::move(name), member, std::move(label), std::move(spec));
     }
-    // A whole number (std::int64_t, or std::uint32_t for one that is never negative); it always has a refusal, its range
-    // being its own.
+    // A whole number (std::int64_t, or std::uint32_t for one that is never negative). refusal: what is said behind its name
+    // outside its range; empty: the range.
     template <typename Member>
-    FieldTable& Integer(std::string name, Member Fields::*member, Words label, const std::int64_t initial, FieldRange range, std::string refusal) {
+    FieldTable& Integer(std::string name, Member Fields::*member, Words label, const std::int64_t initial, FieldRange range, std::string refusal = {}) {
         using Value = FieldValue<Member>;
+        GYO_ASSERT((!refusal.empty() || (range.min && range.max && !range.above && !range.nonzero)) && "what the range does not say needs its refusal");
         static_assert(std::is_same_v<Value, std::int64_t> || std::is_same_v<Value, std::uint32_t>);
         return Add({.name = std::move(name), .type = FieldType::Integer, .label = std::move(label), .initial = initial, .range = range}, member,
                    [range, refusal = std::move(refusal)](const Json::Value& value, const std::string& at, const Tables&) {
@@ -415,6 +419,11 @@ public:
     template <typename Member, typename Element>
     FieldTable& List(std::string name, Member Fields::*member, Words label, FieldElement<Element, Tables> of, ListSpec spec) {
         static_assert(std::is_same_v<FieldValue<Member>, std::vector<Element>>);
+        GYO_ASSERT((spec.unique.empty() || std::any_of(of.note.fields.begin(), of.note.fields.end(),
+                                                       [&](const FieldNote& field) {
+                                                           return field.name == spec.unique && (field.type == FieldType::Text || field.type == FieldType::Id);
+                                                       })) &&
+                   "no two have the same text or id field of each");
         FieldNote note{.name = std::move(name), .type = FieldType::List, .label = std::move(label), .of = {std::move(of.note)}, .unique = spec.unique,
                        .chances = spec.chances};
         if (spec.min) note.range.min = static_cast<double>(*spec.min);
@@ -569,6 +578,11 @@ private:
             }
             if (entry.has && !written && !entry.note.optional) throw FieldRefused(at, at + " is missing");
             if (entry.note.optional && !written) continue;
+            if (!written) {
+                // In which object: one of a list's is not told by the name alone.
+                const std::string in = under.empty() ? std::string() : " in " + under.substr(0, under.size() - 1);
+                throw FieldRefused(at, "missing member " + entry.note.name + in);
+            }
             RefusingAt(at, [&] { entry.read(Member(data, entry.note.name), at, tables, read); });
         }
         for (const FieldsRule& rule : rules_) {

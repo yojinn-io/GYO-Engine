@@ -225,6 +225,7 @@ TEST_CASE("PvP weapons: each thing a weapon file may not say is refused, naming 
         {WeaponText{.automatic = R"("true")"}, "automatic"},
         {WeaponText{.shotDamage = R"("25")"}, "shot_damage"},
         {WeaponText{.shotDamage = "25.0005"}, "shot_damage is not a whole number of milli-points"},
+        {WeaponText{.shotDamage = "0.043000000000000003"}, "shot_damage is not a whole number of milli-points"},  // times 1000 it is 43
         {WeaponText{.shotDamage = "-1"}, "shot_damage is not a whole number of milli-points"},
         {WeaponText{.maximumShotDamage = "4294967.296"}, "maximum_shot_damage is not a whole number of milli-points"},
         {WeaponText{.shotRange = "0"}, "shot_range is not a finite positive number"},
@@ -399,6 +400,7 @@ TEST_CASE("PvP items: each thing an item file may not say is refused, naming it"
         {ItemText{.weapon = "", .container = R"(["pack_1"])"}, "container[0]"},
         {ItemText{.weapon = "", .container = R"([{"name": "pack_1"}])"}, "missing member kind"},
         {ItemText{.weapon = "", .container = R"([{"kind": "pack"}])"}, "missing member name"},
+        {ItemText{.weapon = "", .container = R"([{"name": "pack_1", "kind": "pack"}, {"kind": "pack"}])"}, "missing member name in container[1]"},
         {ItemText{.weapon = "", .container = R"([{"name": "pack_1", "kind": "pack", "size": 2}])"}, "size"},
         {ItemText{.weapon = "", .container = R"([{"name": "pack_1", "kind": "pack", "wield": true}])"}, "container[0] takes no 'wield'"},
         {ItemText{.weapon = "", .container = R"([{"name": "pack_1", "kind": "pack", "wear": true}])"}, "container[0] takes no 'wear'"},
@@ -540,13 +542,12 @@ TEST_CASE("PvP weapons and items: a file's every member reads to the bit as it d
 TEST_CASE("PvP weapons and items: a member the game has no use for is passed by where it always was, and changes nothing read") {
     std::string error;
     const auto weapon = [&error](const std::string& root, const std::string& rules, const std::string& magazine) {
-        return ParseWeapon(R"({"version": 2, )" + root + R"("rules": {)" + rules + R"("shot_damage": 0.043000000000000003, "maximum_shot_damage": 2,
+        return ParseWeapon(R"({"version": 2, )" + root + R"("rules": {)" + rules + R"("shot_damage": 1, "maximum_shot_damage": 2,
             "shot_range": 3, "cooldown_seconds": 4, "hide_seconds": 5, "draw_seconds": 6, "automatic": false, "magazine": {)" + magazine +
                                R"("capacity": 7, "reload_seconds": 8, "caliber": "c"}}, "viewmodel": "v"})", error);
     };
     const auto plain = weapon("", "", "");
-    REQUIRE_MESSAGE(plain.has_value(), "[pvp-read-kept] one step off a milli-point: " << error);
-    CHECK_MESSAGE(plain->rules.shotDamage == 43U, "[pvp-read-kept] one step off a milli-point: " << plain->rules.shotDamage);
+    REQUIRE_MESSAGE(plain.has_value(), error);
     const std::string other = R"("note": {"by": [1, null]}, )";
     CHECK_MESSAGE(weapon(other, "", "") == plain, "[pvp-other-member] the weapon's " << error);
     CHECK_MESSAGE(weapon("", other, "") == plain, "[pvp-other-member] the rules' " << error);

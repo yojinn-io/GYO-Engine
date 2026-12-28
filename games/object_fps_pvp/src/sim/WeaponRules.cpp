@@ -14,11 +14,9 @@ namespace {
 template <typename Fields>
 using Table = data::FieldTable<Fields, data::NoTables>;
 
-constexpr double kMost32 = 4'294'967'295.0;
-
 // A damage, in points: at most three decimals, so whole milli-points.
 data::NumberSpec Points(const double initial) {
-    return {.range = {.min = 0.0, .max = kMost32 / 1000.0}, .initial = initial,
+    return {.range = {.min = 0.0, .max = data::kMostUnsigned32 / 1000.0}, .initial = initial,
             .refusal = "is not a whole number of milli-points from 0 to 2^32 - 1", .decimals = 3};
 }
 // A span of time, as a double.
@@ -32,8 +30,7 @@ constexpr auto kAnyOther = [](std::string_view, const GYO::Engine::Json::Value&)
 const Table<WeaponDefinition>& WeaponTable() {
     static const Table<WeaponDefinition> table = [] {
         const auto magazine = Table<MagazineRules>()
-                                  .Integer("capacity", &MagazineRules::capacity, {"弾数", "Capacity"}, 10, {.min = 1.0, .max = kMost32},
-                                           "is not a whole number from 1 to 2^32 - 1")
+                                  .Integer("capacity", &MagazineRules::capacity, {"弾数", "Capacity"}, 10, {.min = 1.0, .max = data::kMostUnsigned32})
                                   .Number("reload_seconds", &MagazineRules::reloadSeconds, {"リロードの時間", "Reload time"},
                                           Seconds(1.5))
                                   .Text("caliber", &MagazineRules::caliber, {"口径", "Caliber"},

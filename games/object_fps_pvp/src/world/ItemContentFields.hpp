@@ -24,7 +24,6 @@ namespace object_fps_pvp::world {
 template <typename Content, typename Tables>
 [[nodiscard]] data::FieldTable<Content, Tables> ItemContentFields() {
     constexpr bool spans = std::is_same_v<decltype(Content::rounds), LootRange>;
-    constexpr double most32 = 4'294'967'295.0;
     const auto magazine = [](const Content& read, const Tables& tables) {
         const sim::WeaponRules* weapon = BaseWeaponRules(tables.items, Item{read.definition});
         return weapon != nullptr && weapon->magazine.has_value();
@@ -52,7 +51,7 @@ template <typename Content, typename Tables>
                          return *definition;
                      });
     const auto number = [&](const char* name, auto member, data::Words label, const std::int64_t least, const std::string& refusal) {
-        const data::FieldRange range{.min = static_cast<double>(least), .max = most32};
+        const data::FieldRange range{.min = static_cast<double>(least), .max = data::kMostUnsigned32};
         if constexpr (spans) {
             fields.Span(name, member, std::move(label), {.range = range, .initial = {least, least}, .refusal = refusal});
         } else {

@@ -13,6 +13,12 @@ template <typename Value>
            (!range.above || value > static_cast<Value>(*range.above)) && (!range.nonzero || value != Value{0});
 }
 
+// Thrown of a whole number outside its range: what the field says of it, else the range itself.
+[[noreturn]] void RefuseWhole(const FieldRange& range, const std::string& refusal, const std::string& at) {
+    const auto bound = [](const double value) { return value == kMostUnsigned32 ? std::string("2^32 - 1") : std::to_string(static_cast<std::int64_t>(value)); };
+    throw std::runtime_error(at + " " + (!refusal.empty() ? refusal : "is not a whole number from " + bound(*range.min) + " to " + bound(*range.max)));
+}
+
 } // namespace
 
 void OnlyFields(const Json::ObjectView& data, const std::vector<std::string_view>& names, const std::string_view what, const std::string& under) {
@@ -42,16 +48,14 @@ double ReadDoubleField(const FieldRange& range, const std::string& refusal, cons
 
 std::int64_t ReadIntegerField(const FieldRange& range, const std::string& refusal, const Json::Value& value, const std::string& at) {
     const std::int64_t number = Integer(value, at);
-    if (!InRange(range, number)) throw std::runtime_error(at + " " + refusal);
+    if (!InRange(range, number)) RefuseWhole(range, refusal, at);
     return number;
 }
 
 std::uint32_t ReadUnsignedField(const FieldRange& range, const std::string& refusal, const Json::Value& value, const std::string& at) {
     // A fraction or a negative one is a number out of range, not a kind of its own.
     const auto number = value.AsUint64();
-    if (!number || number.value() > std::numeric_limits<std::uint32_t>::max() || !InRange(range, number.value())) {
-        throw std::runtime_error(at + " " + refusal);
-    }
+    if (!number || number.value() > std::numeric_limits<std::uint32_t>::max() || !InRange(range, number.value())) RefuseWhole(range, refusal, at);
     return static_cast<std::uint32_t>(number.value());
 }
 
@@ -60,12 +64,10 @@ std::uint32_t ReadDecimalField(const FieldRange& range, const int decimals, cons
     if (!std::isfinite(number) || !InRange(range, number)) throw std::runtime_error(at + " " + refusal);
     double unit = 1.0;
     for (int i = 0; i < decimals; ++i) unit *= 10.0;
-    // number * unit is off a whole number for many a number of so many decimals (16.1 * 1000), so the number is asked too.
-    const double scaled = number * unit;
-    const double units = std::round(scaled);
-    if ((units != scaled && units / unit != number) || units < 0.0 || units > std::numeric_limits<std::uint32_t>::max()) {
-        throw std::runtime_error(at + " " + refusal);
-    }
+    // Asked of the number, as the editor asks it (the data contract, 2): number * unit is off a whole number for many a
+    // number of so many decimals (16.1 * 1000), and on one for a number a step beside them.
+    const double units = std::round(number * unit);
+    if (units / unit != number || units < 0.0 || units > std::numeric_limits<std::uint32_t>::max()) throw std::runtime_error(at + " " + refusal);
     return static_cast<std::uint32_t>(units);
 }
 

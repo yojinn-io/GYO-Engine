@@ -63,8 +63,7 @@ const Table<ItemFields>& ItemTable() {
             .List("slots", &ItemFields::slots, {"入る場所", "Slots it goes in"}, data::TextElement<data::NoTables>({"場所の種類", "Kind of slot"}, kindFrom("pocket")),
                   {.min = 1, .refusal = "names no kind"})
             .FileReference("weapon", &ItemFields::weapon, {"武器", "Weapon"}, WeaponFiles())
-            .Integer("stack", &ItemFields::stack, {"重ねられる数", "Stack"}, 1, {.min = 1.0, .max = 4'294'967'295.0},
-                     "is not a whole number from 1 to 2^32 - 1")
+            .Integer("stack", &ItemFields::stack, {"重ねられる数", "Stack"}, 1, {.min = 1.0, .max = data::kMostUnsigned32})
             .Group("ammo", &ItemFields::ammo, {"弾薬", "Ammunition"},
                    Table<AmmoFields>().Text("caliber", &AmmoFields::caliber, {"口径", "Caliber"},
                                             {.notEmpty = true, .maxBytes = kMaxCaliberBytes, .initial = "nail"})

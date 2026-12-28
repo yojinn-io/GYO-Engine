@@ -23,6 +23,7 @@
 #include <functional>
 #include <map>
 #include <optional>
+#include <set>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -273,6 +274,8 @@ std::string ListOf(const Json::ObjectView& list, const std::size_t count, const 
 struct Tried final {
     std::string value;
     bool taken = false;
+    // The name of the object (none: "") a member the description does not list was put in.
+    std::optional<std::string> unlistedIn = std::nullopt;
 };
 
 // A step off a bound that a float still sees.
@@ -336,7 +339,8 @@ std::vector<Tried> ValuesOf(const Json::ObjectView& field, const std::map<std::s
 // that the table gives. LootTests and PickupTests have those.
 bool GreatestIsTheGames(const std::string& name) { return name == "rolls" || name == "rounds" || name == "count"; }
 
-std::vector<Tried> GroupsOf(const FieldList& fields, const std::map<std::string, std::string>& raw) {
+// object: its name, or none.
+std::vector<Tried> GroupsOf(const FieldList& fields, const std::map<std::string, std::string>& raw, const std::string& object = {}) {
     // Where a when walks through a reference: what is there is another with each thing it may name.
     std::string from;
     for (const Json::ObjectView& field : fields) {
@@ -354,7 +358,7 @@ std::vector<Tried> GroupsOf(const FieldList& fields, const std::map<std::string,
     std::vector<Tried> tried{{"1", false}};
     for (const Data& whole : wholes) {
         tried.push_back({Written(whole), true});
-        tried.push_back({Written(With(whole, std::string(kUnlisted), "1")), false});
+        tried.push_back({Written(With(whole, std::string(kUnlisted), "1")), false, object});
         for (const Json::ObjectView& field : fields) {
             const std::string name = Text(field, "name");
             Data with = whole;
@@ -371,7 +375,7 @@ std::vector<Tried> GroupsOf(const FieldList& fields, const std::map<std::string,
             const std::string greatest = GreatestIsTheGames(name) ? Number(Bound(field, "max").value(), true) : "";
             for (const Tried& value : ValuesOf(field, raw)) {
                 if (value.taken && !greatest.empty() && value.value.find(greatest) != std::string::npos) continue;
-                tried.push_back({Written(With(with, name, value.value)), value.taken});
+                tried.push_back({Written(With(with, name, value.value)), value.taken, value.unlistedIn});
             }
         }
     }
@@ -427,7 +431,7 @@ std::vector<Tried> ListsOf(const Json::ObjectView& list, const std::map<std::str
     std::string before = ListOf(list, std::max<std::size_t>(least, 1), raw);
     before.pop_back();
     if (!most || *most > static_cast<double>(least)) {
-        for (const Tried& value : ValuesOf(of, raw)) tried.push_back({before + ", " + value.value + "]", value.taken});
+        for (const Tried& value : ValuesOf(of, raw)) tried.push_back({before + ", " + value.value + "]", value.taken, value.unlistedIn});
         if (list.Find("unique")) tried.push_back({before + ", " + LastOf(list, 0, "") + "]", false});
     }
     return tried;
@@ -468,7 +472,7 @@ std::vector<Tried> ValuesOf(const Json::ObjectView& field, const std::map<std::s
     if (type == "position") return ThreeOf({{-1e4, true}, {1e4, true}});
     if (type == "size") return ThreeOf({{0.0, false}, {Off(0.0, 1.0), true}, {1e4, true}});
     if (type == "color") return ThreeOf({{0.0, true}, {1.0, true}, {Off(0.0, -1.0), false}, {Off(1.0, 1.0), false}});
-    if (type == "group") return GroupsOf(Fields(field), raw);
+    if (type == "group") return GroupsOf(Fields(field), raw, field.Find("name") ? Text(field, "name") : std::string());
     if (type == "one_of") return CasesOf(field, raw);
     if (type == "span") return SpansOf(field);
     if (type == "mark") return {{"true", true}, {"false", false}, {"1", false}};
@@ -549,25 +553,28 @@ TEST_CASE("world: description: what it says a field may be is what the game take
 TEST_CASE("world: description: what it says a file of the content may be is what the game takes") {
     namespace PS = object_fps_pvp::sim;
     // By the kind of file: its version, which is the game's own to write, what only the game knows of its raw fields, and
-    // whether every reader of it takes a text.
+    // whether every reader of it takes a text. Where the game takes more than the description says, since it always has
+    // (InventoryRulesTests, "a member the game has no use for"): a member not listed, in the objects of others; and wield
+    // and wear of a slot inside an item, when false. The editor leaves them as they are.
     struct File final {
         int version = 0;
         std::map<std::string, std::string> raw;
+        std::set<std::string> others;
         std::function<bool(const std::string&, std::string&)> read;
     };
     const OwnTables tables = ListedTables();
     const std::map<std::string, File> files{
-        {"weapons", {2, {{"viewmodel", R"("viewmodel/a.json")"}}, [](const std::string& text, std::string& error) { return PS::ParseWeapon(text, error).has_value(); }}},
-        {"items", {4, {}, [](const std::string& text, std::string& error) {
+        {"weapons", {2, {{"viewmodel", R"("viewmodel/a.json")"}}, {"weapons", "rules", "magazine"}, [](const std::string& text, std::string& error) { return PS::ParseWeapon(text, error).has_value(); }}},
+        {"items", {4, {}, {"ammo"}, [](const std::string& text, std::string& error) {
              const bool item = PS::ParseItem(text, error).has_value();
              std::string other;
              CHECK_MESSAGE(PS::ParseItemLook(text, other).has_value() == item, "[pvp-description-readers] " << text << ": " << error << other);
              return item;
          }}},
-        {"loot_tables", {1, {}, [&](const std::string& text, std::string& error) {
+        {"loot_tables", {1, {}, {}, [&](const std::string& text, std::string& error) {
              return PW::ParseLootTable(text, tables.Named().items, tables.loot, error).has_value();
          }}},
-        {"merchants", {1, {}, [&](const std::string& text, std::string& error) {
+        {"merchants", {1, {}, {}, [&](const std::string& text, std::string& error) {
              return PW::ParseMerchant(text, tables.Named().items, error).has_value();
          }}},
     };
@@ -575,18 +582,14 @@ TEST_CASE("world: description: what it says a file of the content may be is what
         const std::string name = Text(record, "name");
         const auto file = files.find(name);
         REQUIRE_MESSAGE(file != files.end(), "the test has no reader of " << name);
-        for (const Tried& tried : GroupsOf(Fields(record), file->second.raw)) {
-            // Where the game takes more than the description says, since it always has (tools-data declaration 4.2; each is
-            // held by InventoryRulesTests, "a member the game has no use for"): a member not listed, in a weapon but for its
-            // third_person and in ammo; wield and wear of a slot inside an item, when false; a damage one step of a double
-            // off a milli-point. The editor leaves the first two as they are, and never writes the last.
-            if (tried.value.find(kUnlisted) != std::string::npos) continue;
+        for (const Tried& tried : GroupsOf(Fields(record), file->second.raw, name)) {
+            const bool other = tried.unlistedIn && file->second.others.contains(*tried.unlistedIn);
             std::string text = tried.value;
             if (text.front() == '{') text.insert(1, "\"version\": " + std::to_string(file->second.version) + ", ");
             std::string error;
             const bool taken = file->second.read(text, error);
-            CHECK_MESSAGE(taken == tried.taken, "[pvp-description-range] " << name << " " << text << ": the description says "
-                                                                          << std::string(tried.taken ? "taken" : "refused") << "; the game: " << (taken ? std::string("taken") : error));
+            CHECK_MESSAGE(taken == (tried.taken || other), "[pvp-description-range] " << name << " " << text << ": the description says "
+                                                                          << std::string(tried.taken || other ? "taken" : "refused") << "; the game: " << (taken ? std::string("taken") : error));
         }
     }
 }
