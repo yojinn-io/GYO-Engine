@@ -209,7 +209,7 @@ System（都在公開的 set `UiSet`）：
 4. `LayoutUi`（`PostUpdate`，`after` 相機的 `UpdateSet`）：外觀或指標預設不可用（`Usable()` 假）時每個根都不排、相機記成沒有（元素的 `UiComputedNode` 寫成 `shown = false`、`stack` 是空的；沒畫的元素不在版面裡，第 9 節的命中也不會打到它）。每個根的相機與視區、字型加進 `UiText`、`Ui::LayoutUiNodes`（上面的同一幀查詢）的結果——位置寫進各元素的 `UiComputedNode`（沒排進的寫成 `shown = false`），讀值寫進 `UiNodeReads`（列裡的元素讀它那一列的項目），排進的元素照繪製順序寫進 `UiRootState::stack`，被略過的寫進 `UiRootState::skipped`。讀值只解一次：量大小與繪製用同一份（Bevy 的 text measure 與 text draw 讀同一個 `Text`）。
 5. `ComposeUi`（`PostUpdate`，`after` `LayoutUi`）：`LayoutUi` 沒給相機的根不畫（`shown = false`、繪製清單是空的；外觀沒讀好也走這裡，把關只有 `LayoutUi` 一處）。照 `UiRootState::stack` 讀元素實體畫（`ComposeUiNodes`；每個元素帶 picking 的 hover 與「被按著且指標在上面」，合一的畫布不帶 hover），畫完 `shown = !failure`（字形在這裡點陣化進圖集）；有文字框在編輯時寫 `TextInputRequest`（開、矩形），編輯結束時寫一次關。
    **沿用**：輸入都沒變的根，`LayoutUi` 保留 `stack`、`skipped` 與元素的 `UiComputedNode`、`UiNodeReads`，`ComposeUi` 保留繪製清單（UI-20）。以一個根為單位，任一項不同就整個根重算；上次用的輸入記在 `world_ui` 自己的 Resource `UiReuse`（不公開）。
-   - 版面看：文件、畫布、binding 的值（不看改動戳記，每幀寫同樣的值也沿用）、視區大小、`UiText` 與它的 `FontRevision()`、元素的樹（`SyncUiNodesForLayout` 記下的寫入編號）；上一幀沒畫出來或失敗的根一律重排。
+   - 版面看：文件、畫布、binding 的值（不看改動戳記，每幀寫同樣的值也沿用）、視區大小、`UiText` 與它的 `FontRevision()`、元素的樹（`SyncUiNodesForLayout` 記下的改動戳記與 `Children` 的寫入編號）；上一幀沒畫出來或失敗的根一律重排。
    - 繪製另外看：外觀、焦點與它顯不顯示、按下的元素、指標停在根裡、有元素在編輯、上次畫了停留／按住／編輯中的元素、`stack` 裡的元素少了元件或 `UiNode` 被改寫。這個根這一幀重排了也重畫。
    - 相機、視區的位置與倍率、字型的加入、貼圖的查詢照樣每幀做。清單的列只在 binding 的值或樹變了才對齊。`acceptsInput` 假、也沒有編輯中欄位的根，`UpdateUi` 不呼叫 `InteractUiNodes`。
 6. 錯誤：分兩種，**System 都不回錯誤**（回錯誤會讓 World 壞，O-11；這只是「這份文件或這個元素沒做成」，E2）。
@@ -286,7 +286,7 @@ System（都在公開的 set `UiSet`）：
 | UI-17 | v8：顏色屬性的來源三選一（具名色、`select`、值來源），layout 一次解析，畫、互動、同一幀的查詢都用同一份結果；值來源只讀宣告為 `color` 的 binding 或清單欄位，`color` 不當 `select` 的鍵、不當數值與布林，驗證與執行期都檢查；顏色與文字的 `select` 可依這一列的 `boolean` 清單欄位挑；v1～v7 寫了 v8 的寫法是 `UnsupportedVersion`，原本寫成名字的欄位寫名字時寫回仍是名字 | 測試 `[ui-v8-*]` |
 | UI-18 | v9 的框（`radius`、`border`）與 `slice` 畫在元素的矩形裡，不影響排版；外邊與邊框寬度是整數像素，寫了大於 0 的邊框，元素放得下時在任何倍率下至少 1 px、同寬的邊畫出來同寬；沒寫的元素畫法不變。命中照畫出來的圓角，裁切仍是矩形。v1～v8 寫了 v9 的欄位是 `UnsupportedVersion` | 測試 `[ui-v9-*]`、`[ui-frame-*]`、`[ui-slice*]`、`[ui-slider-value]`、`[gp-ui-*]` |
 | UI-19 | v10 的錨點可以讀值來源：超出 [0,1] 的值夾回來、`anchor_max` 不小於 `anchor_min`，都不是失敗；非有限值只略過那個元素。依內容決定大小的軸，不計入在那一軸讀錨點的子元素。沒寫的元素排法不變；v1～v9 寫了是 `UnsupportedVersion` | 測試 `[ui-v10-*]`、`[ui-anchor-*]` |
-| UI-20 | `UiComputedNode`、`UiNodeReads`、`UiRootState` 只有 `world_ui` 寫，元素的樹也沒有在 `SyncUiNodesForLayout` 與 `LayoutUi` 之間被改時，沿用的一幀，`UiRootState` 的繪製清單與 `skipped`、每個元素的 `UiComputedNode` 與 `UiNodeReads`，和重算的結果相同 | 測試 `[ui-reuse-*]` |
+| UI-20 | `UiComputedNode`、`UiNodeReads`、`UiRootState` 只有 `world_ui` 寫，元素的樹也沒有在 `SyncUiNodesForLayout` 與 `LayoutUi` 之間被改時，除了只差 `0` 與 `-0` 的 binding 值，沿用的一幀，`UiRootState` 的繪製清單與 `skipped`、每個元素的 `UiComputedNode` 與 `UiNodeReads`，和重算的結果相同 | 測試 `[ui-reuse-*]` |
 
 ## Replacement Criteria
 
@@ -388,7 +388,7 @@ blocker 0、should 5、nit 8。報告在主 checkout `build/evidence/gyo2-sdl-u/
 - 同一份文件換畫布或重新生成時焦點框會顯示（`focusVisible` 設回真），用滑鼠的人熱重載也會看到焦點框。
 - 按在這一幀被 binding 藏起的元素上：對那個根不是「按在別處」（它收到了按下），編輯不結束；P4 前會結束。
 - 外觀的字串欄（`ellipsis`、`ellipsis_fallback`）只拒控制字元；空字串照收（畫出來的樣子沒有測試）。
-- `SyncUiNodes*` 每幀仍掃一次所有元素，比寫入編號（一份 UI 的元素數十個）；列只在 binding 的值或樹變了才對齊。
+- `SyncUiNodes*` 每幀仍掃一次所有元素，比改動戳記與 `Children` 的寫入編號（一份 UI 的元素數十個）；列只在 binding 的值或樹變了才對齊。
 - 別的程式改了或拿掉 `UiComputedNode`、`UiNodeReads`、`UiRootState` 的內容，沿用的幀不會恢復（UI-20 的前提）。
 - binding 比值時 `0` 和 `-0` 算相同，印出來是「0」和「-0」：只有這個差別的改動不重畫。
 - 在 `SyncUiNodesForLayout` 之後、`LayoutUi` 之前（插在 `UiSet` 中間，或同一個 stage 沒有排順序）改元素的樹，版面下一幀才重排，會自己補上：刪掉的元素當幀就不畫；改寫了 `UiNode` 的當幀照舊版面重畫；搬動、加元素下一幀才看得到（那個根當幀因為別的輸入重排時，當幀就生效）。排在 `UiSet` 之前的（例如 `Update`）當幀生效。`LayoutUi` 與 `ComposeUi` 之間的刪除與改寫也畫在當幀，搬動在這裡本來就是下一幀。和 Bevy 相同（`bevy_ui/src/lib.rs:193-202`：排版的 System 依序跑，之後的改動等下一幀）；使用者 2026-12-28 核准，原話「照建議」。
