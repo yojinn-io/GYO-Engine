@@ -27,8 +27,10 @@
 #include "object_fps_pvp/world/Interaction.hpp"
 #include "object_fps_pvp/world/ItemTree.hpp"
 #include "object_fps_pvp/world/LootChests.hpp"
+#include "object_fps_pvp/world/Monsters.hpp"
 #include "object_fps_pvp/world/NetChannels.hpp"
 #include "object_fps_pvp/world/RoundEnd.hpp"
+#include "object_fps_pvp/world/Scene.hpp"
 #include "object_fps_pvp/world/Targets.hpp"
 #include "object_fps_pvp/world/WearItems.hpp"
 
@@ -280,6 +282,70 @@ struct TempDirectory final {
         std::filesystem::remove_all(path, ignored);
     }
     [[nodiscard]] std::string Utf8() const { return path.generic_string(); }
+};
+
+std::string FileText(const std::string& path) {
+    std::ifstream in(path, std::ios::binary);
+    std::ostringstream text;
+    text << in.rdbuf();
+    return text.str();
+}
+
+// A content root of the test's own, a copy of the shipped one to add to: the Client's assets are read from it while this
+// lives.
+struct TestContentRoot {
+    TempDirectory root;
+    TestContentRoot() {
+        std::filesystem::copy(PVP_CONTENT_ROOT, root.path, std::filesystem::copy_options::recursive);
+        setupContentRoot = root.Utf8();
+    }
+    ~TestContentRoot() { setupContentRoot.reset(); }
+    TestContentRoot(const TestContentRoot&) = delete;
+    TestContentRoot& operator=(const TestContentRoot&) = delete;
+    // An entry put first in its catalog (a JSON object).
+    void Catalog(const std::string& entry) const {
+        std::string catalog = FileText((root.path / "asset_catalog.json").string());
+        const std::string assets = "\"assets\": [";
+        const std::size_t entries = catalog.find(assets);
+        REQUIRE(entries != std::string::npos);
+        catalog.insert(entries + assets.size(), entry + ", ");
+        Write("asset_catalog.json", catalog);
+    }
+    void Write(const std::string& path, const std::string& text) const {
+        std::filesystem::create_directories((root.path / path).parent_path());
+        std::ofstream out(root.path / path, std::ios::binary);
+        out << text;
+    }
+};
+
+// The lines of the log that start so (without that start) while it lives; one at a time.
+struct LogNotes {
+    static inline std::mutex mutex;
+    static inline std::string start;
+    static inline std::vector<std::string> lines;
+    GYO::Engine::Base::LogHandler before;
+    explicit LogNotes(std::string startsWith) {
+        {
+            const std::lock_guard lock(mutex);
+            start = std::move(startsWith);
+            lines.clear();
+        }
+        before = GYO::Engine::Base::SetLogHandler([](const GYO::Engine::Base::LogMessage& message) noexcept {
+            const std::lock_guard lock(mutex);
+            if (message.text.starts_with(start)) lines.emplace_back(message.text.substr(start.size()));
+        });
+    }
+    ~LogNotes() { GYO::Engine::Base::SetLogHandler(before); }
+    LogNotes(const LogNotes&) = delete;
+    LogNotes& operator=(const LogNotes&) = delete;
+    [[nodiscard]] std::string Last() const {
+        const std::lock_guard lock(mutex);
+        return lines.empty() ? std::string() : lines.back();
+    }
+    [[nodiscard]] std::vector<std::string> Lines() const {
+        const std::lock_guard lock(mutex);
+        return lines;
+    }
 };
 
 // The shipped client/client.json (its hand-in seconds: a multiplayer game hands in by them).
@@ -1102,7 +1168,7 @@ TEST_CASE("client: an own shot that hits shows the hit marker, in the head colou
         K::World& match = GameWorld(*setup.match);
         PW::ShotRecord record;
         record.tick = TickOf(match);
-        record.kind = sim::ShotHitKind::Player;
+        record.kind = sim::ShotHitKind::Body;
         record.target = rival;
         record.part = part;
         record.damage = 1;
@@ -1163,7 +1229,7 @@ TEST_CASE("client: an own shot that kills turns the hit marker into the kill's c
         const std::uint64_t tick = TickOf(match);
         PW::ShotRecord record;
         record.tick = tick;
-        record.kind = sim::ShotHitKind::Player;
+        record.kind = sim::ShotHitKind::Body;
         record.target = rival;
         record.part = part;
         record.damage = 1;
@@ -1272,7 +1338,7 @@ TEST_CASE("client: an own hit sounds at the target: heard near, not across the b
         K::World& match = GameWorld(*setup.match);
         PW::ShotRecord record;
         record.tick = TickOf(match);
-        record.kind = sim::ShotHitKind::Player;
+        record.kind = sim::ShotHitKind::Body;
         record.target = rival;
         record.part = PartNamed("body");
         record.damage = 1;
@@ -1315,7 +1381,7 @@ TEST_CASE("client: a cue the sound settings do not write is not played, and the 
         match.GetMut<PW::PlayerCombat>(own)->lastShotTick = TickOf(match);
         PW::ShotRecord record;
         record.tick = TickOf(match);
-        record.kind = sim::ShotHitKind::Player;
+        record.kind = sim::ShotHitKind::Body;
         record.target = rival;
         record.part = PartNamed("body");
         record.damage = 1;
@@ -3737,6 +3803,28 @@ struct StartScreen {
     }
     bool Generating() { return setup->client->Generating("Frame"); }
 };
+
+// The Setups made while this lives run their asset jobs on jobs.
+struct AssetJobsOn final {
+    explicit AssetJobsOn(GYO::Engine::Asset::AssetExecutor& jobs) { setupAssetJobs = &jobs; }
+    ~AssetJobsOn() { setupAssetJobs = nullptr; }
+    AssetJobsOn(const AssetJobsOn&) = delete;
+    AssetJobsOn& operator=(const AssetJobsOn&) = delete;
+};
+
+// Where the screens' font is in the Client's Frame World.
+GYO::Engine::Asset::AssetState FontState(Setup& setup) {
+    const auto font = setup.Client().ResourceMut<WA::AssetRequests>()->Load<GYO::Engine::Text::FontData>(GYO::Engine::Asset::AssetId(std::string(PC::kUiFont)));
+    return setup.Client().Resource<WA::AssetView>()->State(font);
+}
+
+// Whether the screen drew any words in its last frame.
+bool DrawsWords(Setup& setup) {
+    const auto* state = setup.Client().Get<GYO::Engine::Ui::UiRootState>(setup.Root());
+    return state != nullptr && std::ranges::any_of(state->drawList.commands, [](const auto& command) {
+               return std::holds_alternative<GYO::Engine::Ui::UiGlyphDraw>(command);
+           });
+}
 } // namespace
 
 TEST_CASE("client: the start screen loads the content under the boot logo, then the menu once the logo has faded") {
@@ -3760,15 +3848,14 @@ TEST_CASE("client: the start screen loads the content under the boot logo, then 
     CHECK(setup.Client().Get<GYO::Engine::Ui::UiRoot>(setup.Root())->canvas == "menu");
 }
 
-TEST_CASE("client: without a boot logo the start screen goes on as soon as the content is in") {
+TEST_CASE("client: without a boot logo the start screen goes on as soon as the content and the font are in") {
     GatedLoad load;
     load.open->store(true);
     BL::BootLogoOptions off;
     off.enabled = false;
     StartScreen screen(load, off);
     Setup& setup = *screen.setup;
-    for (int i = 0; i < 2000 && setup.content->game == nullptr; ++i) setup.Frames(1);
-    REQUIRE(setup.content->game != nullptr);
+    REQUIRE(FramesUntil(setup, [&] { return setup.content->game != nullptr && FontState(setup) == GYO::Engine::Asset::AssetState::Loaded; }, 2000));
     setup.Frames(3);
     CHECK_MESSAGE(setup.Screen().screen == PC::Screen::Menu, "[pvp-splash-no-logo] the menu once loaded");
 }
@@ -3794,44 +3881,84 @@ TEST_CASE("client: content that does not load closes the window from the start s
     for (int i = 0; i < 2000 && setup.Notes().content.empty(); ++i) setup.Frames(1);
     CHECK_MESSAGE(setup.Notes().content == "rules/movement_rules.json: missing", "[pvp-splash-error] why, for the program to log");
     CHECK_MESSAGE(setup.Client().Resource<W::WindowRequest>()->close, "[pvp-splash-close] the window closes");
+    // Past the logo and its fade: it goes on only once generation has ended.
+    REQUIRE(FramesUntil(setup, [&] { return !screen.Generating(); }));
     setup.Frames(5);
     CHECK_MESSAGE(setup.Screen().screen == PC::Screen::Splash, "[pvp-splash-stays] no screen that needs the content");
 }
 
-namespace {
-// What a job submits (a document's font, once the document is read) comes late, as on a busy machine.
-class LateDependencies final : public GYO::Engine::Asset::AssetExecutor {
-public:
-    explicit LateDependencies(GYO::Engine::Asset::AssetExecutor& threads) : threads_(threads) {}
-    void Submit(Job job) override {
-        threads_.Submit([late = inJob_, job = std::move(job)] {
-            if (late) std::this_thread::sleep_for(std::chrono::milliseconds(200));
-            inJob_ = true;
-            job();
-            inJob_ = false;
-        });
-    }
-
-private:
-    static inline thread_local bool inJob_ = false;
-    GYO::Engine::Asset::AssetExecutor& threads_;
-};
-} // namespace
-
 // A case that looks at what is drawn read a page without its words on a busy runner: it had waited for the layout alone.
 TEST_CASE("client: a screen the tests waited for has its words, however late its font") {
-    auto started = GYO::Engine::Threads::WorkerPool::Start({.name = "late assets", .threadCount = 2});
-    REQUIRE(static_cast<bool>(started));
-    GYO::Engine::Threads::WorkerPool pool = std::move(started).value();
-    WA::WorkerPoolExecutor threads(pool);
-    LateDependencies late(threads);
-    setupAssetJobs = &late;
+    HeldJobs assets;
+    const AssetJobsOn held(assets);
     Setup setup(1, 4, 0, PC::ScreenChange{});
-    setupAssetJobs = nullptr;
+    // The font is the first the World asks for (every screen's part comes first): the others run, it stays.
+    REQUIRE(FramesUntil(setup, [&] {
+        while (assets.Waiting() > 1) assets.RunAt(assets.Waiting() - 1);
+        const auto* state = setup.Client().Get<GYO::Engine::Ui::UiRootState>(setup.Root());
+        return state != nullptr && state->shown;
+    }, 2000));
+    REQUIRE_MESSAGE(!DrawsWords(setup), "the premise: laid out, its font not there");
+    // The font loads only once Load has run some frames, with the page laid out from the first.
+    setup.afterMatchFrame = [&assets, frames = 0]() mutable {
+        if (++frames >= 5) assets.RunOne();
+    };
     setup.Load();
-    const auto& drawn = setup.Client().Get<GYO::Engine::Ui::UiRootState>(setup.Root())->drawList.commands;
-    CHECK_MESSAGE(std::ranges::any_of(drawn, [](const auto& command) { return std::holds_alternative<GYO::Engine::Ui::UiGlyphDraw>(command); }),
-                  "[pvp-test-load-words]");
+    CHECK_MESSAGE(DrawsWords(setup), "[pvp-test-load-words]");
+}
+
+// The menu's first frames were its boxes without their words, until the font had loaded.
+TEST_CASE("client: the start screen waits for the screens' font: the menu has its words from its first frame") {
+    GatedLoad load;
+    load.open->store(true);
+    BL::BootLogoOptions off;
+    off.enabled = false;
+    HeldJobs assets;
+    const AssetJobsOn held(assets);
+    StartScreen screen(load, off);
+    Setup& setup = *screen.setup;
+    for (int i = 0; i < 2000 && setup.content->game == nullptr; ++i) setup.Frames(1);
+    REQUIRE(setup.content->game != nullptr);
+    setup.Frames(20);
+    CHECK_MESSAGE((setup.Screen().screen == PC::Screen::Splash && screen.Generating()), "[pvp-splash-wait-font] the content is in, the font is not");
+    for (int i = 0; i < 200 && setup.Screen().screen == PC::Screen::Splash; ++i) {
+        while (assets.RunOne()) {}
+        setup.Frames(1);
+    }
+    REQUIRE(setup.Screen().screen == PC::Screen::Menu);
+    // With no job run since: the font is the one the start screen loaded.
+    setup.Frames(3);
+    CHECK_MESSAGE(FontState(setup) == GYO::Engine::Asset::AssetState::Loaded, "[pvp-splash-font-kept] the menu's World has it loaded");
+    for (int i = 0; i < 200 && !CanvasShown(setup, "menu"); ++i) {
+        while (assets.RunOne()) {}
+        setup.Frames(1);
+    }
+    REQUIRE(CanvasShown(setup, "menu"));
+    CHECK_MESSAGE(DrawsWords(setup), "[pvp-splash-wait-font] the menu's first frame has its words");
+}
+
+// Waited for until it is there alone, such a font would leave the player at a black window.
+TEST_CASE("client: a font that does not load does not hold the start screen") {
+    for (const bool missing : {false, true}) {
+        const TestContentRoot content;
+        const std::string file = "fonts/BIZUDPGothic-Regular.ttf";
+        REQUIRE(std::filesystem::exists(content.root.path / file));
+        if (missing) {
+            std::filesystem::remove(content.root.path / file);
+        } else {
+            content.Write(file, "not a font");
+        }
+        const LogNotes notes("the screens' font did not load: ");
+        GatedLoad load;
+        load.open->store(true);
+        BL::BootLogoOptions off;
+        off.enabled = false;
+        StartScreen screen(load, off);
+        Setup& setup = *screen.setup;
+        for (int i = 0; i < 2000 && setup.Screen().screen == PC::Screen::Splash; ++i) setup.Frames(1);
+        CHECK_MESSAGE(setup.Screen().screen == PC::Screen::Menu, "[pvp-splash-font-failed] " << std::string(missing ? "no file" : "not a font"));
+        CHECK_MESSAGE(notes.Lines().size() == 1, "[pvp-splash-font-told] the log says so once");
+    }
 }
 
 TEST_CASE("client: the menu goes to the lobby and back; the Render World stays and is told of each new Frame World") {
@@ -4032,13 +4159,6 @@ void EvacuateSolo(Setup& setup) {
     REQUIRE_MESSAGE(setup.Screen().screen == PC::Screen::Menu, "evacuated: " << setup.Screen().status);
 }
 
-std::string FileText(const std::string& path) {
-    std::ifstream in(path, std::ios::binary);
-    std::ostringstream text;
-    text << in.rdbuf();
-    return text.str();
-}
-
 // A save whose carried list has the Nailer, a stack and an entry the entry refuses (no such item).
 PC::PlayerSave EnteringSave() {
     PC::PlayerSave save;
@@ -4128,6 +4248,48 @@ TEST_CASE("client: single player: refused entries that cannot be moved to the st
                   "[sv-solo-stash-retried] " << FileText(path));
     CHECK_MESSAGE(save->stash == (std::vector<PC::StashedItem>{{"nail_ammo", 0, 5}, {"ghost", 0, 0}}),
                   "[sv-solo-stash-retried] " << FileText(path));
+}
+
+// What a single player's game brings back replaces the carried list, and the receipt of the multiplayer game still open
+// would then empty it (quest-core declaration 2.6).
+TEST_CASE("client: single player: while a multiplayer game's hand-in has no receipt in the save, no game takes the carried list") {
+    TempDirectory directory;
+    const std::string path = PC::SavePath(directory.Utf8());
+    PC::PlayerSave save = EnteringSave();
+    save.entry = PC::SaveEntry{7, 9, 1, PC::EntryAddress{"127.0.0.1:40000"}, std::nullopt, false};
+    // The field takes the carried list; as shipped, the training ground reads nothing of it and the safehouse shows a copy.
+    bool takes = true;
+    bool enters = false;
+    std::string map = "pvp_training_v1";
+    SUBCASE("handed in, no receipt") {}
+    SUBCASE("handed in, no receipt: a stage that takes nothing") {
+        takes = false;
+        enters = true;
+    }
+    SUBCASE("handed in, no receipt: the safehouse") {
+        takes = false;
+        enters = true;
+        map = "safehouse_team";
+    }
+    SUBCASE("the receipt written") {
+        save.entry->received = true;
+        enters = true;
+    }
+    REQUIRE(PC::WriteSave(path, save).has_value());
+    const std::string before = FileText(path);
+    Setup setup(1, 4, 0, PC::ScreenChange{}, directory.Utf8(), std::nullopt, {}, 0, {}, nullptr, takes ? AllOnField() : ShippedContent());
+    setup.Load();
+    setup.Press(I::KeyCode::Enter);  // シングルプレイ
+    REQUIRE(setup.Screen().screen == PC::Screen::SoloRoom);
+    setup.Load();
+    ChooseMap(setup, map);
+    setup.Press(I::KeyCode::Enter);  // 開始
+    setup.Frames(2);
+    CHECK_MESSAGE((setup.Screen().screen == PC::Screen::SoloGame) == enters, "[qc-unsettled-solo] " << setup.Binding("status"));
+    if (!enters) {
+        CHECK_MESSAGE(setup.Binding("status") == "前の対戦の持ち物がまだ確定していません。ゲームを起動し直してください", "[qc-unsettled-solo] " << setup.Binding("status"));
+        CHECK_MESSAGE(FileText(path) == before, "[qc-unsettled-solo] the save as it was");
+    }
 }
 
 TEST_CASE("client: training: a single player's game on the training stage reads and writes nothing of the save") {
@@ -6090,35 +6252,6 @@ std::string CarriedRows(const std::string& primary, const std::string& pocket1, 
            "][所持品 4|" + pocket4 + "][所持品 5|][所持品 6|]";
 }
 
-// The lines of the log that start so (without that start) while it lives; one at a time.
-struct LogNotes {
-    static inline std::mutex mutex;
-    static inline std::string start;
-    static inline std::vector<std::string> lines;
-    GYO::Engine::Base::LogHandler before;
-    explicit LogNotes(std::string startsWith) {
-        {
-            const std::lock_guard lock(mutex);
-            start = std::move(startsWith);
-            lines.clear();
-        }
-        before = GYO::Engine::Base::SetLogHandler([](const GYO::Engine::Base::LogMessage& message) noexcept {
-            const std::lock_guard lock(mutex);
-            if (message.text.starts_with(start)) lines.emplace_back(message.text.substr(start.size()));
-        });
-    }
-    ~LogNotes() { GYO::Engine::Base::SetLogHandler(before); }
-    LogNotes(const LogNotes&) = delete;
-    LogNotes& operator=(const LogNotes&) = delete;
-    [[nodiscard]] std::string Last() const {
-        const std::lock_guard lock(mutex);
-        return lines.empty() ? std::string() : lines.back();
-    }
-    [[nodiscard]] std::vector<std::string> Lines() const {
-        const std::lock_guard lock(mutex);
-        return lines;
-    }
-};
 // The pages' lines ("items: ...").
 struct ItemNotes final : LogNotes {
     ItemNotes() : LogNotes("items: ") {}
@@ -6660,8 +6793,9 @@ TEST_CASE("client: inventory: a corpse searched shows its character's slots and 
     setup.Frame();
     setup.Next().keys.push_back(Key(I::KeyCode::E, I::ButtonState::Released));
     REQUIRE(FramesUntil(setup, [&] { return match.Get<PW::Searching>(own)->holder == corpse; }));
-    REQUIRE(FramesUntil(setup, [&] { return match.Get<PW::Revealed>(own)->Has(corpse, nails); }, 400));
+    // Before what is revealed: with no page opened the Client ends the search, and nothing would be.
     REQUIRE_MESSAGE(FramesUntil(setup, [&] { return CanvasShown(setup, "inventory"); }, 400), "[pvp-i4u-search-corpse] its page opens");
+    REQUIRE(FramesUntil(setup, [&] { return match.Get<PW::Revealed>(own)->Has(corpse, nails); }, 400));
     REQUIRE_MESSAGE(FramesUntil(setup, [&] { return RowsOf(setup, "inv_opened").find("釘 ×25") != std::string::npos; }, 400),
                     "[pvp-i4u-search-corpse] what was revealed: " << RowsOf(setup, "inv_opened"));
     const std::string searched = RowsOf(setup, "inv_opened");
@@ -8443,7 +8577,7 @@ TEST_CASE("client: overhead: the other player hit many times still has no health
         match.GetMut<PW::PlayerCombat>(rival)->hp -= 20'000;
         PW::ShotRecord record;
         record.tick = TickOf(match);
-        record.kind = sim::ShotHitKind::Player;
+        record.kind = sim::ShotHitKind::Body;
         record.target = rival;
         record.part = PartNamed("body");
         record.damage = 20'000;
@@ -9155,6 +9289,411 @@ TEST_CASE("client: overhead: what is drawn hides a name: a shut door, a target; 
     CHECK_MESSAGE(!NameShows(client, PartsOf(client, rival).name), "[pvp-overhead-target-hides] a target stands between");
 }
 
+// The monsters at the Client (monster-body declaration 10.1, K11 and K12): the Match's, shown on the other players'
+// timeline, with the own shots' marker and sound, and K13: another kind as its own data says. pvp_arena with one
+// hooded spirit, made tall enough for a level look to meet its core (its body 2.4 m, its core at the eye's height), or
+// with one totem, a kind of the tests' own.
+namespace {
+
+constexpr GYO::Engine::Math::Vec3 kMonsterAt{2.5F, 0.0F, 12.0F};
+
+// beside: another spawn, five metres to its side (empty: none).
+std::shared_ptr<const PW::GameContent> MonsterContent(const std::string& spawn, const std::string& beside = {}) {
+    const ContentFolder folder;
+    folder.Kind("hooded_spirit", R"({"version": 9, "body": {"height": 2.4, "radius": 0.5, "eye_height": 1.6},
+        "health": {"maximum_hp": 150, "parts": [{"name": "body", "permille": 1000}, {"name": "core", "permille": 2000, "critical": true}]},
+        "remains_seconds": 1, "blocks": {"body": [0.2, 0.2, 0.3], "core": [1, 0.4, 0]}})",
+                R"({"version": 2, "shapes": [
+        {"part": "body", "kind": "box", "offset": [0, 1.2, 0], "half": [0.5, 1.2, 0.5]},
+        {"part": "core", "kind": "box", "offset": [0, 1.6, 0.5], "half": [0.15, 0.15, 0.1]}]})");
+    folder.Kind("totem", R"({"version": 9, "body": {"height": 2.6, "radius": 0.3, "eye_height": 1.6},
+        "health": {"maximum_hp": 400, "parts": [{"name": "base", "permille": 500}, {"name": "mask", "permille": 1000, "critical": true},
+            {"name": "crown", "permille": 0}]},
+        "remains_seconds": 1, "blocks": {"base": [0, 0.5, 0], "mask": [0.5, 0.5, 0.5], "crown": [0.5, 0.5, 0]}})",
+                R"({"version": 2, "shapes": [
+        {"part": "base", "kind": "box", "offset": [0, 0.6, 0], "half": [0.3, 0.6, 0.3]},
+        {"part": "mask", "kind": "box", "offset": [0, 1.6, 0], "half": [0.3, 0.4, 0.3]},
+        {"part": "crown", "kind": "box", "offset": [0, 2.3, 0], "half": [0.2, 0.3, 0.2]}]})");
+    folder.Write("characters/characters.json", R"({"version": 1, "player": "player", "characters": ["player", "hooded_spirit", "totem"]})");
+    folder.Write("spawns/totem.json", R"({"version": 1, "id": "totem", "character": "totem"})");
+    folder.Write("spawns/spawns.json", R"({"version": 1, "spawns": ["hooded_spirit.json", "totem.json"]})");
+    std::string error;
+    auto loaded = PW::LoadGameContent(folder.root.string(), error);
+    REQUIRE_MESSAGE(loaded.has_value(), error);
+    auto copy = std::make_shared<PW::GameContent>(*ShippedContent());
+    copy->characters = std::move(loaded->characters);
+    copy->characterDigest = loaded->characterDigest;
+    copy->monsterSpawns = std::move(loaded->monsterSpawns);
+    std::string objects = R"({"id": 701, "set": "monsters", "data": {
+        "at": [2.5, 0, 12], "yaw": 3.14159265, "spawn": ")" + spawn + R"(", "respawn": {"seconds": 2}}})";
+    if (!beside.empty()) objects += R"(, {"id": 702, "set": "monsters", "data": {"at": [7.5, 0, 12], "yaw": 3.14159265, "spawn": ")" + beside + R"("}})";
+    auto scene = PW::ParseScene(R"({"version": 1, "id": "room", "objects": [)" + objects + "]}",
+                                copy->kinds, PW::SceneTables{PW::ItemTables{copy->weapons, copy->items}, copy->loot, copy->monsterSpawns}, error);
+    REQUIRE_MESSAGE(scene.has_value(), error);
+    copy->scenes.at(0) = std::move(*scene);
+    return copy;
+}
+std::shared_ptr<const PW::GameContent> WithMonster() {
+    static const std::shared_ptr<const PW::GameContent> content = MonsterContent("hooded_spirit");
+    return content;
+}
+// The one monster of a World (0: none).
+K::EntityId MonsterOf(K::World& world) {
+    const auto ids = world.Keys<PW::MonsterHealth>();
+    return ids.empty() ? K::EntityId{0} : *ids.begin();
+}
+// The own player three metres before the monster, its look level at it.
+struct MonsterSetup final {
+    Setup setup;
+    K::EntityId monster = 0;
+    K::EntityId own = 0;
+    explicit MonsterSetup(std::shared_ptr<const PW::GameContent> content = WithMonster())
+        : setup(1, 4, 0, std::nullopt, {}, std::nullopt, {}, 0, {}, nullptr, std::move(content)) {
+        setup.Shown();
+        StandBefore(setup, kMonsterAt, 3.0F);
+        own = PW::OwnPlayer(setup.Sim());
+        monster = MonsterOf(Match());
+        REQUIRE(monster != 0);
+        REQUIRE(FramesUntil(setup, [&] { return setup.Client().Get<PW::MonsterHealth>(monster) != nullptr; }));
+    }
+    K::World& Match() { return GameWorld(*setup.match); }
+    // A click; the marker's colours seen while the Match's judgement reaches the Client.
+    std::vector<R::Color8> Click(const int frames = 40, const std::function<void()>& eachFrame = {}) {
+        std::vector<R::Color8> seen;
+        I::MouseButtonInput click;
+        click.button = I::MouseButton::Left;
+        click.position = {640.0F, 360.0F};
+        for (int i = 0; i < frames; ++i) {
+            if (i < 2) {
+                click.state = i == 0 ? I::ButtonState::Pressed : I::ButtonState::Released;
+                setup.Next().buttons.push_back(click);
+            }
+            setup.Frame();
+            if (const auto color = HitMarkerColor(setup.Client())) seen.push_back(*color);
+            if (eachFrame) eachFrame();
+        }
+        return seen;
+    }
+    bool Saw(const std::vector<R::Color8>& seen, const std::array<float, 3>& rgb) const {
+        const auto byte = [](const float v) { return static_cast<std::uint8_t>(std::lround(v * 255.0F)); };
+        return std::any_of(seen.begin(), seen.end(),
+                           [&](const R::Color8& c) { return c.r == byte(rgb[0]) && c.g == byte(rgb[1]) && c.b == byte(rgb[2]); });
+    }
+};
+
+// The boxes a monster standing about `at` is drawn as: the meshes with a picture of six pixels in a row, the lowest first.
+std::vector<K::EntityId> BoxesOf(K::World& client, const GYO::Engine::Math::Vec3 at = kMonsterAt) {
+    std::vector<K::EntityId> found;
+    for (const K::EntityId id : client.Keys<R::Mesh3d>()) {
+        const auto* image = std::get_if<std::shared_ptr<const GYO::Engine::Image::ImageData>>(&client.Get<R::Mesh3d>(id)->image);
+        if (image != nullptr && *image != nullptr && (*image)->Width() == 6U && (*image)->Height() == 1U &&
+            std::abs(client.Get<T::Transform>(id)->translation.x - at.x) < 2.0F) {
+            found.push_back(id);
+        }
+    }
+    std::sort(found.begin(), found.end(), [&](const K::EntityId a, const K::EntityId b) {
+        return client.Get<T::Transform>(a)->translation.y < client.Get<T::Transform>(b)->translation.y;
+    });
+    return found;
+}
+using Rgb = std::array<std::uint8_t, 3>;
+Rgb FaceOf(K::World& client, const K::EntityId box, const std::size_t face) {
+    const auto pixels = std::get<std::shared_ptr<const GYO::Engine::Image::ImageData>>(client.Get<R::Mesh3d>(box)->image)->Pixels();
+    return {pixels[face * 4], pixels[face * 4 + 1], pixels[face * 4 + 2]};
+}
+// The colour a part's face should have in a look.
+Rgb FaceColor(const Setup& setup, const GYO::Engine::Math::Vec3& color, const object_fps_pvp::present::BlockLook look, const std::size_t face) {
+    const GYO::Engine::Math::Vec3 c = object_fps_pvp::present::BlockFaceColors(color, look, setup.presentation->blockBodies)[face];
+    const auto byte = [](const float v) { return static_cast<std::uint8_t>(std::lround(v * 255.0F)); };
+    return {byte(c.x), byte(c.y), byte(c.z)};
+}
+const std::vector<GYO::Engine::Math::Vec3>& ColorsOf(K::World& client, const K::EntityId monster) {
+    return PW::KindOf(*client.Resource<PW::GameRules>(), *client.Get<PW::CharacterKindId>(monster)).blocks;
+}
+
+} // namespace
+
+TEST_CASE("client: monsters: a monster is at the Client as the Match has it, hurt, dead, gone, and the next one") {
+    MonsterSetup game;
+    Setup& setup = game.setup;
+    K::World& client = setup.Client();
+    REQUIRE(client.Get<PW::CharacterKindId>(game.monster) != nullptr);
+    CHECK_MESSAGE(*client.Get<PW::CharacterKindId>(game.monster) == *game.Match().Get<PW::CharacterKindId>(game.monster), "[mb-client-kind]");
+    CHECK_MESSAGE(*client.Get<PW::MonsterBody>(game.monster) == *game.Match().Get<PW::MonsterBody>(game.monster), "[mb-client-body]");
+    CHECK_MESSAGE(client.Get<PW::MonsterHealth>(game.monster)->hp == 150'000U, "[mb-client-health]");
+    game.Match().GetMut<PW::MonsterHealth>(game.monster)->hp = 60'000;
+    setup.Frames(20);
+    CHECK_MESSAGE(client.Get<PW::MonsterHealth>(game.monster)->hp == 60'000U, "[mb-client-health] hurt");
+    // Dead: it stays its second, then goes, at the Client a little after the Sim World's.
+    game.Match().GetMut<PW::MonsterHealth>(game.monster)->hp = 0;
+    game.Match().GetMut<PW::MonsterHealth>(game.monster)->deathTick = TickOf(game.Match());
+    setup.Frames(20);
+    REQUIRE(client.Get<PW::MonsterHealth>(game.monster) != nullptr);
+    CHECK_MESSAGE(!client.Get<PW::MonsterHealth>(game.monster)->Alive(), "[mb-client-dead]");
+    int simGone = -1, frameGone = -1;
+    for (int i = 0; i < 90 && frameGone < 0; ++i) {
+        setup.Frame();
+        if (simGone < 0 && !setup.Sim().Alive(game.monster)) simGone = i;
+        if (!client.Alive(game.monster)) frameGone = i;
+    }
+    CHECK_MESSAGE((simGone >= 0 && frameGone > simGone), "[mb-client-gone] sim " << simGone << ", frame " << frameGone);
+    // The next one, another entity, whole.
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return MonsterOf(client) != 0; }), "[mb-client-next]");
+    CHECK(MonsterOf(client) != game.monster);
+    CHECK_MESSAGE(client.Get<PW::MonsterHealth>(MonsterOf(client))->hp == 150'000U, "[mb-client-next] whole");
+}
+
+TEST_CASE("client: monsters: a monster is drawn as the boxes a shot is judged by, lighter when hurt, dark when dead; its bar shows once hit") {
+    MonsterSetup game;
+    Setup& setup = game.setup;
+    K::World& client = setup.Client();
+    using object_fps_pvp::present::BlockLook;
+    const std::vector<K::EntityId> boxes = BoxesOf(client);
+    REQUIRE_MESSAGE(boxes.size() == 2U, "[mb-client-drawn] one box a shape: " << boxes.size());
+    const K::EntityId body = boxes[0], core = boxes[1];
+    const GYO::Engine::Math::Vec3 bodyColor = ColorsOf(client, game.monster)[0], coreColor = ColorsOf(client, game.monster)[1];
+    // It faces the player (-Z): the core stands 0.5 m before its middle, at 1.6 m.
+    const GYO::Engine::Math::Vec3 at = client.Get<T::Transform>(core)->translation;
+    CHECK_MESSAGE(GYO::Engine::Math::Distance(at, kMonsterAt + GYO::Engine::Math::Vec3{0.0F, 1.6F, -0.5F}) < 0.001F, "[mb-client-drawn]");
+    const auto& box = std::get<std::shared_ptr<const GYO::Engine::Model::ModelData>>(client.Get<R::Mesh3d>(body)->model)->meshes.at(0);
+    float low = 0.0F, high = 0.0F;
+    // Each face shows its own pixel of the picture (present::BoxFace's order).
+    const std::array<GYO::Engine::Math::Vec3, 6> normals{{{1, 0, 0}, {-1, 0, 0}, {0, 1, 0}, {0, -1, 0}, {0, 0, 1}, {0, 0, -1}}};
+    for (std::size_t i = 0; i < box.positions.size(); ++i) {
+        low = std::min(low, box.positions[i].y);
+        high = std::max(high, box.positions[i].y);
+        const auto same = [&](const GYO::Engine::Math::Vec3& normal) { return GYO::Engine::Math::Distance(normal, box.normals[i]) < 0.001F; };
+        const auto face = static_cast<std::size_t>(std::find_if(normals.begin(), normals.end(), same) - normals.begin());
+        CHECK_MESSAGE(box.uvs[i].x * 6.0F == doctest::Approx(static_cast<float>(face) + 0.5F), "[mb-client-face-pixel] face " << face);
+    }
+    CHECK_MESSAGE((low == doctest::Approx(-1.2F) && high == doctest::Approx(1.2F)), "[mb-client-box-size] " << low << " to " << high);
+    // Its front faces look outward: the way three corners turn is against the normal (Mesh::indices).
+    REQUIRE(box.indices.size() == 36U);
+    for (std::size_t i = 0; i < box.indices.size(); i += 3) {
+        const GYO::Engine::Math::Vec3 a = box.positions[box.indices[i]];
+        const GYO::Engine::Math::Vec3 turn = GYO::Engine::Math::Cross(box.positions[box.indices[i + 1]] - a, box.positions[box.indices[i + 2]] - a);
+        CHECK_MESSAGE(GYO::Engine::Math::Dot(turn, box.normals[box.indices[i]]) < 0.0F, "[mb-client-box-front] triangle " << i / 3);
+    }
+    CHECK_MESSAGE(FaceOf(client, core, 4) == FaceColor(setup, coreColor, BlockLook::Whole, 4), "[mb-client-color] the core's own");
+    CHECK_MESSAGE(FaceOf(client, body, 0) == FaceColor(setup, bodyColor, BlockLook::Whole, 0), "[mb-client-color] the body's own");
+    // Not hit yet: no bar.
+    const auto* label = client.Get<PC::Overhead>(game.monster);
+    REQUIRE_MESSAGE(label != nullptr, "[mb-client-bar]");
+    CHECK(label->label.empty());
+    CHECK_MESSAGE(label->anchor.y > 2.4F, "[mb-client-bar] over its top");
+    const LabelParts parts = PartsOf(client, game.monster);
+    REQUIRE(parts.bar != 0);
+    CHECK(client.Get<R::Shape2d>(parts.bar)->vertices.empty());
+    // The own shot hurts it.
+    bool lit = false;
+    const auto watch = [&] { lit = lit || FaceOf(client, body, 0) == FaceColor(setup, bodyColor, BlockLook::Hit, 0); };
+    game.Click(40, watch);
+    const std::uint32_t left = game.Match().Get<PW::MonsterHealth>(game.monster)->hp;
+    REQUIRE(left < 150'000U);
+    CHECK_MESSAGE(lit, "[mb-client-lit]");
+    CHECK_MESSAGE(FaceOf(client, body, 0) == FaceColor(setup, bodyColor, BlockLook::Whole, 0), "[mb-client-lit] only a moment");
+    const auto width = FillWidth(*client.Get<R::Shape2d>(parts.bar));
+    REQUIRE_MESSAGE(width.has_value(), "[mb-client-bar] hit: it shows");
+    const auto& bar = *setup.presentation->overhead.label->bar;
+    CHECK_MESSAGE(*width == doctest::Approx(bar.widthPixels * static_cast<float>(left) / 150'000.0F).epsilon(0.02), "[mb-client-bar] " << *width);
+    // Dead: dark and without a bar where it stood, then gone with its boxes.
+    game.Match().GetMut<PW::MonsterHealth>(game.monster)->hp = 0;
+    game.Match().GetMut<PW::MonsterHealth>(game.monster)->deathTick = TickOf(game.Match());
+    setup.Frames(20);
+    REQUIRE(BoxesOf(client).size() == 2U);
+    CHECK_MESSAGE(FaceOf(client, body, 0) == FaceColor(setup, bodyColor, BlockLook::Dead, 0), "[mb-client-dark]");
+    CHECK_MESSAGE(client.Get<PC::Overhead>(game.monster) == nullptr, "[mb-client-bar-dead]");
+    CHECK_MESSAGE(FramesUntil(setup, [&] { return BoxesOf(client).empty(); }, 120), "[mb-client-boxes-gone]");
+}
+
+TEST_CASE("client: monsters: another kind is drawn, barred and marked as its own data says") {
+    static const std::shared_ptr<const PW::GameContent> content = MonsterContent("totem", "hooded_spirit");
+    MonsterSetup game(content);
+    Setup& setup = game.setup;
+    K::World& client = setup.Client();
+    using object_fps_pvp::present::BlockLook;
+    const std::vector<K::EntityId> boxes = BoxesOf(client);
+    REQUIRE_MESSAGE(boxes.size() == 3U, "[mb-client-second-kind] a box for each of its three shapes: " << boxes.size());
+    const std::array<GYO::Engine::Math::Vec3, 3> colors{{{0.0F, 0.5F, 0.0F}, {0.5F, 0.5F, 0.5F}, {0.5F, 0.5F, 0.0F}}};
+    for (std::size_t i = 0; i < boxes.size(); ++i) {
+        CHECK_MESSAGE(FaceOf(client, boxes[i], 0) == FaceColor(setup, colors[i], BlockLook::Whole, 0), "[mb-client-second-kind] the colour of part " << i);
+    }
+    // The hooded spirit beside it is drawn as itself.
+    const std::vector<K::EntityId> others = BoxesOf(client, {7.5F, 0.0F, 12.0F});
+    REQUIRE_MESSAGE(others.size() == 2U, "[mb-client-two-kinds] " << others.size());
+    CHECK_MESSAGE(FaceOf(client, others[0], 0) == FaceColor(setup, {0.2F, 0.2F, 0.3F}, BlockLook::Whole, 0), "[mb-client-two-kinds] its body");
+    CHECK_MESSAGE(FaceOf(client, others[1], 0) == FaceColor(setup, {1.0F, 0.4F, 0.0F}, BlockLook::Whole, 0), "[mb-client-two-kinds] its core");
+    const auto seen = game.Click();
+    CHECK_MESSAGE(game.Saw(seen, setup.presentation->hitFeedback.hitMarker->headColor), "[mb-client-second-kind] its weak part");
+    const std::uint32_t left = game.Match().Get<PW::MonsterHealth>(game.monster)->hp;
+    REQUIRE((left > 0U && left < 400'000U));
+    const auto width = FillWidth(*client.Get<R::Shape2d>(PartsOf(client, game.monster).bar));
+    REQUIRE_MESSAGE(width.has_value(), "[mb-client-second-kind] its bar");
+    const float whole = setup.presentation->overhead.label->bar->widthPixels;
+    CHECK_MESSAGE(*width == doctest::Approx(whole * static_cast<float>(left) / 400'000.0F).epsilon(0.02), "[mb-client-second-kind] of its own HP: " << *width);
+}
+
+TEST_CASE("client: monsters: a monster of a kind the Client's content has no blocks for is not drawn, and the game goes on") {
+    MonsterSetup game;
+    K::World& client = game.setup.Client();
+    REQUIRE(BoxesOf(client).size() == 2U);
+    // As a Match of other content could name it: the players' kind, which has a model, and one past the table.
+    for (const std::uint8_t kind : {std::uint8_t{0}, std::uint8_t{200}}) {
+        client.GetMut<PW::CharacterKindId>(game.monster)->value = kind;
+        game.setup.Frames(3);
+        CHECK_MESSAGE(BoxesOf(client).empty(), "[mb-client-foreign-kind] kind " << static_cast<int>(kind));
+        CHECK_MESSAGE(client.Get<PC::Overhead>(game.monster) == nullptr, "[mb-client-foreign-kind] no bar over nothing");
+    }
+}
+
+TEST_CASE("client: monsters: a monster hurt by another player's shot is shown hurt with that shot, not before it") {
+    MonsterSetup game;
+    Setup& setup = game.setup;
+    K::World& client = setup.Client();
+    const K::EntityId rival = PlayerOf(game.Match(), 2);
+    REQUIRE((rival != 0 && client.Get<PW::PlayerCombat>(rival) != nullptr));
+    // Of the same step of the Match, on one timeline: the shot, and what it took.
+    const std::uint64_t fired = TickOf(game.Match());
+    game.Match().GetMut<PW::PlayerCombat>(rival)->lastShotTick = fired;
+    game.Match().GetMut<PW::MonsterHealth>(game.monster)->hp = 90'000;
+    int shot = -1, hurt = -1;
+    for (int i = 0; i < 90 && (shot < 0 || hurt < 0); ++i) {
+        setup.Frame();
+        if (shot < 0 && client.Get<PW::PlayerCombat>(rival)->lastShotTick == fired) shot = i;
+        if (hurt < 0 && client.Get<PW::MonsterHealth>(game.monster)->hp == 90'000U) hurt = i;
+    }
+    REQUIRE((shot >= 0 && hurt >= 0));
+    CHECK_MESSAGE(hurt == shot, "[mb-client-same-timeline] shot in frame " << shot << ", hurt in frame " << hurt);
+}
+
+TEST_CASE("client: monsters: a monster first seen already hurt does not look as if hit now") {
+    Setup setup(1, 4, 0, std::nullopt, {}, std::nullopt, {}, 0, {}, nullptr, WithMonster());
+    K::World& match = GameWorld(*setup.match);
+    REQUIRE(FramesUntil(setup, [&] { return MonsterOf(match) != 0; }));
+    match.GetMut<PW::MonsterHealth>(MonsterOf(match))->hp = 60'000;
+    setup.Loaded();
+    REQUIRE(FramesUntil(setup, [&] { return !BoxesOf(setup.Client()).empty(); }, 600));
+    K::World& client = setup.Client();
+    REQUIRE(client.Get<PW::MonsterHealth>(MonsterOf(client))->hp == 60'000U);
+    const Rgb whole = FaceColor(setup, ColorsOf(client, MonsterOf(client))[0], object_fps_pvp::present::BlockLook::Whole, 0);
+    CHECK_MESSAGE(FaceOf(client, BoxesOf(client)[0], 0) == whole, "[mb-client-first-seen]");
+}
+
+// Nothing moves a monster yet: the test does, at the Match, a step at a time.
+TEST_CASE("client: monsters: a monster that moves is shown smoothly, a little behind the Match") {
+    Setup setup(4, 4, 0, std::nullopt, {}, std::nullopt, {}, 0, {}, nullptr, WithMonster());
+    setup.Loaded();
+    setup.Frames(480);
+    K::World& match = GameWorld(*setup.match);
+    const K::EntityId monster = MonsterOf(match);
+    REQUIRE(monster != 0);
+    REQUIRE(setup.Client().Get<PW::MonsterBody>(monster) != nullptr);
+    setup.afterMatchFrame = [&] {
+        auto body = match.GetMut<PW::MonsterBody>(monster);
+        body->feet.x += 0.04F;
+        body->yaw += 0.02F;
+    };
+    setup.Frames(64);
+    const std::vector<K::EntityId> boxes = BoxesOf(setup.Client(), setup.Client().Get<PW::MonsterBody>(monster)->feet);
+    REQUIRE(boxes.size() == 2U);
+    int moved = 0, turned = 0, behind = 0, drawn = 0;
+    const int frames = 4 * 20;
+    PW::MonsterBody last = *setup.Client().Get<PW::MonsterBody>(monster);
+    for (int i = 0; i < frames; ++i) {
+        setup.Frame();
+        const PW::MonsterBody shown = *setup.Client().Get<PW::MonsterBody>(monster);
+        if (shown.feet.x > last.feet.x + 1e-4F) ++moved;
+        if (shown.yaw != last.yaw) ++turned;
+        if (setup.Sim().Get<PW::MonsterBody>(monster)->feet.x > shown.feet.x + 0.01F) ++behind;
+        // Its body stands on its feet; its core, 0.5 m before its middle, turns with it.
+        const GYO::Engine::Math::Vec3 body = setup.Client().Get<T::Transform>(boxes[0])->translation - shown.feet;
+        const GYO::Engine::Math::Vec3 core = setup.Client().Get<T::Transform>(boxes[1])->translation - shown.feet;
+        const GYO::Engine::Math::Vec3 before = GYO::Engine::Math::Vec3{std::sin(shown.yaw), 0.0F, std::cos(shown.yaw)} * 0.5F;
+        if (std::hypot(body.x, body.z) < 0.001F && std::hypot(core.x - before.x, core.z - before.z) < 0.001F) ++drawn;
+        last = shown;
+    }
+    CHECK_MESSAGE(moved >= frames * 3 / 4, "[mb-client-smooth] moved in " << moved << " of " << frames << " frames");
+    CHECK_MESSAGE(turned >= frames * 3 / 4, "[mb-client-turn] turned in " << turned << " of " << frames << " frames");
+    CHECK_MESSAGE(behind >= frames * 3 / 4, "[mb-client-behind] behind in " << behind << " of " << frames << " frames");
+    CHECK_MESSAGE(drawn == frames, "[mb-client-boxes-follow] drawn where it stands in " << drawn << " of " << frames << " frames");
+}
+
+TEST_CASE("client: monsters: an own shot at a monster's weak part shows the head colour, at its body the plain one, and its kill the kill's") {
+    MonsterSetup game;
+    const auto& marker = *game.setup.presentation->hitFeedback.hitMarker;
+    const auto core = game.Click();
+    REQUIRE(game.Match().Get<PW::ShotRecord>(game.own)->target == game.monster);
+    CHECK_MESSAGE(game.Saw(core, marker.headColor), "[mb-client-critical]");
+    CHECK_MESSAGE(!game.Saw(core, marker.kill->color), "[mb-client-kill] not dead yet");
+    // It turns its back: the core is on the other side.
+    game.Match().GetMut<PW::MonsterBody>(game.monster)->yaw = 0.0F;
+    game.setup.Frames(30);
+    const auto back = game.Click();
+    CHECK_MESSAGE(game.Saw(back, marker.color), "[mb-client-plain]");
+    CHECK_MESSAGE(!game.Saw(back, marker.headColor), "[mb-client-plain] not the weak part");
+    game.Match().GetMut<PW::MonsterHealth>(game.monster)->hp = 1;
+    game.setup.Frames(30);
+    const auto killed = game.Click();
+    REQUIRE(!game.Match().Get<PW::MonsterHealth>(game.monster)->Alive());
+    CHECK_MESSAGE(game.Saw(killed, marker.kill->color), "[mb-client-kill] the kill's colour");
+}
+
+TEST_CASE("client: monsters: an own hit on a monster sounds at it") {
+    MonsterSetup game;
+    // The Match's judgement alone, no shot: only the hit can sound.
+    const std::uint64_t before = SoundsSubmitted(*game.setup.client);
+    PW::ShotRecord record;
+    record.tick = TickOf(game.Match());
+    record.kind = sim::ShotHitKind::Body;
+    record.target = game.monster;
+    record.part = sim::HitPart{1};
+    record.damage = 1;
+    *game.Match().GetMut<PW::ShotRecord>(game.own) = record;
+    game.setup.Frames(20);
+    CHECK_MESSAGE(SoundsSubmitted(*game.setup.client) == before + 1, "[mb-client-hit-sound]");
+}
+
+TEST_CASE("client: monsters: a monster in front holds the crosshair: the player behind it shows no name") {
+    MonsterSetup game;
+    Setup& setup = game.setup;
+    const K::EntityId rival = RivalBeyond(setup, kMonsterAt, 2.0F);
+    REQUIRE(setup.Client().Get<PC::Overhead>(rival) != nullptr);
+    const LabelParts parts = PartsOf(setup.Client(), rival);
+    REQUIRE(parts.name != 0);
+    CHECK_MESSAGE(!NameShows(setup.Client(), parts.name), "[mb-client-aim]");
+    // Out of the way, the name shows.
+    game.Match().GetMut<PW::MonsterBody>(game.monster)->feet.x += 3.0F;
+    setup.Frames(30);
+    CHECK_MESSAGE(NameShows(setup.Client(), parts.name), "[mb-client-aim] nothing between");
+    // Back, and dead: a shot passes it, and so does the look (long after the name last showed).
+    const auto& aim = *setup.presentation->overhead.label->name;
+    game.Match().GetMut<PW::MonsterBody>(game.monster)->feet.x -= 3.0F;
+    setup.Frames(static_cast<int>((aim.aimLingerSeconds + aim.aimFadeSeconds) * 60.0) + 30);
+    REQUIRE(!NameShows(setup.Client(), parts.name));
+    game.Match().GetMut<PW::MonsterHealth>(game.monster)->hp = 0;
+    game.Match().GetMut<PW::MonsterHealth>(game.monster)->deathTick = TickOf(game.Match());
+    setup.Frames(30);
+    REQUIRE(setup.Client().Get<PW::MonsterHealth>(game.monster) != nullptr);
+    CHECK_MESSAGE(NameShows(setup.Client(), parts.name), "[mb-client-aim-dead]");
+}
+
+TEST_CASE("client: monsters: the single player's game shows its monster, hurt and gone") {
+    TempDirectory directory;
+    Setup setup(1, 4, 0, PC::ScreenChange{.screen = PC::Screen::SoloGame, .arena = "pvp_training_v1"}, directory.Utf8(), std::nullopt, {}, 0, {},
+                nullptr, WithMonster());
+    PlaySolo(setup);
+    K::World& solo = setup.Solo();
+    const K::EntityId monster = MonsterOf(solo);
+    REQUIRE(monster != 0);
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return setup.Client().Get<PW::MonsterBody>(monster) != nullptr; }), "[mb-client-solo]");
+    solo.GetMut<PW::MonsterHealth>(monster)->hp = 40'000;
+    setup.Frames(3);
+    CHECK_MESSAGE(setup.Client().Get<PW::MonsterHealth>(monster)->hp == 40'000U, "[mb-client-solo] hurt");
+    solo.GetMut<PW::MonsterHealth>(monster)->hp = 0;
+    solo.GetMut<PW::MonsterHealth>(monster)->deathTick = TickOf(solo);
+    CHECK_MESSAGE(FramesUntil(setup, [&] { return !setup.Client().Alive(monster); }, 120), "[mb-client-solo] gone");
+}
+
 // ---- Multiplayer's save (save-loadout declaration 6.3, 6.5, 6.7, 17.3): a Match that seats a connection once its
 // hand-in came (HandInMatch), as the Match program does.
 
@@ -9490,25 +10029,80 @@ TEST_CASE("client: multiplayer: no receipt within hand_in.give_up_seconds: Resum
     CHECK(save.record.games == 0);
 }
 
+namespace {
+
+// The receipt comes while the save can be neither read nor written (the player's directory is a file meanwhile).
+struct UnwrittenReceipt final {
+    bool left = false;  // the game was left for the lobby
+    std::string before;  // the save's bytes, before the receipt and after
+    std::string after;
+};
+UnwrittenReceipt LoseReceipt(Setup& setup, const TempDirectory& directory) {
+    REQUIRE(FramesUntil(setup, [&] { return ReadBack(directory).entry.has_value(); }, 2000));
+    setup.holdMatch = true;
+    const std::filesystem::path moved = directory.path.string() + ".moved";
+    std::filesystem::rename(directory.path, moved);
+    { std::ofstream(directory.path, std::ios::binary) << "not a directory"; }
+    UnwrittenReceipt lost;
+    lost.before = FileText((moved / "save.json").string());
+    setup.holdMatch = false;
+    lost.left = FramesUntil(setup, [&] { return setup.Screen().screen == PC::Screen::Lobby; }, 400);
+    lost.after = FileText((moved / "save.json").string());
+    std::filesystem::remove(directory.path);
+    std::filesystem::rename(moved, directory.path);
+    return lost;
+}
+
+// How many of each item a save has, carried and stashed (a stack's count; none of these tests' items holds others).
+std::map<std::string, std::uint64_t> PiecesOf(const PC::PlayerSave& save) {
+    std::map<std::string, std::uint64_t> pieces;
+    for (const PW::CarriedItem& item : save.carried) pieces[item.item] += item.count != 0 ? item.count : 1;
+    for (const PC::StashedItem& item : save.stash) pieces[item.item] += item.count != 0 ? item.count : 1;
+    return pieces;
+}
+
+} // namespace
+
 TEST_CASE("client: multiplayer: a receipt that cannot be written leaves the game; the save as it was") {
     TempDirectory directory;
     WriteStart(directory, MultiSave());
     auto setup = MultiSetup(directory);
-    REQUIRE(FramesUntil(*setup, [&] { return ReadBack(directory).entry.has_value(); }, 2000));
-    setup->holdMatch = true;
-    // The player's directory becomes a file: the save at its path can be neither read nor written.
-    const std::filesystem::path moved = directory.path.string() + ".moved";
-    std::filesystem::rename(directory.path, moved);
-    { std::ofstream(directory.path, std::ios::binary) << "not a directory"; }
-    const std::string before = FileText((moved / "save.json").string());
-    setup->holdMatch = false;
-    const bool left = FramesUntil(*setup, [&] { return setup->Screen().screen == PC::Screen::Lobby; }, 400);
-    const std::string after = FileText((moved / "save.json").string());
-    std::filesystem::remove(directory.path);
-    std::filesystem::rename(moved, directory.path);
-    CHECK_MESSAGE(left, "[sv-receipt-write-fails-leaves]");
-    CHECK_MESSAGE(after == before, "[sv-receipt-write-fails-leaves] the save as it was");
+    const UnwrittenReceipt lost = LoseReceipt(*setup, directory);
+    CHECK_MESSAGE(lost.left, "[sv-receipt-write-fails-leaves]");
+    CHECK_MESSAGE(lost.after == lost.before, "[sv-receipt-write-fails-leaves] the save as it was");
     CHECK(!ReadBack(directory).entry->received);
+}
+
+// The Match has the carried list and the save still has it too (quest-core declaration 2.6): what the player does with
+// the stash meanwhile must neither make an item twice nor lose one once the game is joined again and over.
+TEST_CASE("client: multiplayer: a receipt that could not be written, then a move of the stash: the game joined again and over, each item is there once") {
+    TempDirectory directory;
+    PC::PlayerSave start;
+    start.carried = PlayerLoadout();
+    start.stash = {{"nail_ammo", 0, 5}};
+    WriteStart(directory, start);
+    auto setup = MultiSetup(directory);
+    REQUIRE(LoseReceipt(*setup, directory).left);
+    const std::string path = PC::SavePath(directory.Utf8());
+    const PW::GameRules rules = PW::GameRulesOf(*ShippedContent(), PW::RuleTables{}, 0);
+    PC::StashMove moved;
+    SUBCASE("a carried weapon put away") { moved = PC::PutAwayInSave(path, rules, 0).value(); }
+    SUBCASE("a stashed stack taken out") { moved = PC::TakeOutOfSave(path, rules, 0).value(); }
+    CHECK_MESSAGE((moved.refused && moved.refused->code == PC::StashRefusalCode::Unsettled), "[qc-unsettled-stash] refused");
+    // The Client started again: the game of the save's entry is joined first ([ks-start-resumes]), read from the save as
+    // it is now. The memory link has no address to keep in the entry: the connection is given.
+    setup->Client().ResourceMut<PC::ScreenRequest>()->next =
+        PC::ScreenChange{.screen = PC::Screen::ResumeMatch, .resume = PC::ResumeState{.atStart = true, .connect = GameScreen().connect}};
+    REQUIRE_MESSAGE(FramesUntil(*setup, [&] { return Received(directory); }, 2000), "[qc-unsettled-conserved] the receipt written this time: " << setup->Screen().status);
+    REQUIRE(FramesUntil(*setup, [&] { return PC::StatusOf(setup->Client()).playing; }, 2000));
+    GameWorld(*setup->match).ResourceMut<EndRounds>()->users.push_back(1);
+    REQUIRE_MESSAGE(FramesUntil(*setup, [&] { return setup->Screen().screen == PC::Screen::Lobby; }, 400), "[qc-unsettled-conserved] the game is over");
+    const PC::PlayerSave over = ReadBack(directory);
+    CHECK(!over.entry);
+    auto before = PiecesOf(start);
+    auto after = PiecesOf(over);
+    CHECK_MESSAGE(after["nailer_v2"] == before["nailer_v2"], "[qc-unsettled-conserved] nailers: " << after["nailer_v2"] << ", were " << before["nailer_v2"]);
+    CHECK_MESSAGE(after["nail_ammo"] == before["nail_ammo"], "[qc-unsettled-conserved] nails: " << after["nail_ammo"] << ", were " << before["nail_ammo"]);
 }
 
 TEST_CASE("client: multiplayer: two deaths, then the game left: the record's deaths +2, the rest as it was") {
@@ -10514,33 +11108,6 @@ struct TestCutsceneOptions final {
     std::optional<std::string> timeline = std::nullopt;
 };
 
-// A content root of the test's own, a copy of the shipped one to add to: the Client's assets are read from it while this
-// lives.
-struct TestContentRoot {
-    TempDirectory root;
-    TestContentRoot() {
-        std::filesystem::copy(PVP_CONTENT_ROOT, root.path, std::filesystem::copy_options::recursive);
-        setupContentRoot = root.Utf8();
-    }
-    ~TestContentRoot() { setupContentRoot.reset(); }
-    TestContentRoot(const TestContentRoot&) = delete;
-    TestContentRoot& operator=(const TestContentRoot&) = delete;
-    // An entry put first in its catalog (a JSON object).
-    void Catalog(const std::string& entry) const {
-        std::string catalog = FileText((root.path / "asset_catalog.json").string());
-        const std::string assets = "\"assets\": [";
-        const std::size_t entries = catalog.find(assets);
-        REQUIRE(entries != std::string::npos);
-        catalog.insert(entries + assets.size(), entry + ", ");
-        Write("asset_catalog.json", catalog);
-    }
-    void Write(const std::string& path, const std::string& text) const {
-        std::filesystem::create_directories((root.path / path).parent_path());
-        std::ofstream out(root.path / path, std::ios::binary);
-        out << text;
-    }
-};
-
 // A content root with kTestCutscene in its catalog, and the shipped content with the safehouse's gate naming it.
 struct TestCutscene final : TestContentRoot {
     std::shared_ptr<const PW::GameContent> game;
@@ -10554,7 +11121,7 @@ struct TestCutscene final : TestContentRoot {
         REQUIRE(scene.find(named) != std::string::npos);
         scene.replace(scene.find(named), named.size(), kTestCutscene);
         std::string error;
-        auto read = PW::ParseScene(scene, copy->kinds, PW::SceneTables{{copy->weapons, copy->items}, copy->loot}, error);
+        auto read = PW::ParseScene(scene, copy->kinds, PW::SceneTables{{copy->weapons, copy->items}, copy->loot, copy->monsterSpawns}, error);
         REQUIRE_MESSAGE(read.has_value(), error);
         if (!options.sceneNamesIt) {
             for (PW::SceneObject& object : read->objects) object.data.timelines.clear();

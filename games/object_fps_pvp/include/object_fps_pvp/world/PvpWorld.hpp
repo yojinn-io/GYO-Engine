@@ -9,7 +9,8 @@
 //                                                stacks of its caliber) and fire (magazine, cooldown, the shot's tick;
 //                                                the empty click's tick)
 //                       RemoveEmptyStacks        Match only: a stack a reload emptied is removed
-//   FixedUpdate/PostUpdate JudgeShots            Match only: the shot's ray, the hit, the damage, death
+//   FixedUpdate/PostUpdate JudgeShots            Match only: the shot's ray, the hit, the damage, death, of a player or a
+//                                                monster (world/Monsters.hpp)
 //                       RespawnPlayers           Match only: the farthest free spawn after the respawn time, where the
 //                                                death rules respawn the dead
 //                       JudgeRounds              Match only: whose round is over (world/RoundEnd.hpp: extracted, or
@@ -54,7 +55,7 @@
 //                                                its items, which follow their holder); its items' magazines and stacks
 //   FixedUpdate/Update  StartMatch               the authority: Waiting -> Playing (MatchInfo::phase) when every
 //                                                expected player is ready, or at the deadline; before it MovePlayers
-//                                                and UseWeapons take no input
+//                                                takes no input and UseWeapons fires nothing
 //
 // The fixed steps start when the World has generated (WorldTimeOptions::fixedStepConditions: AfterGenerating), so
 // nothing moves before the walls are there; SeatPlayers keeps the connections that came while it generated.
@@ -120,7 +121,8 @@ struct PlayedRules final {
 // installed rule layer and team rule (world/Rules.hpp: team_rules/team_rules.json, in its order), the scene kinds' table
 // (world/SceneKinds.hpp; every World registers all of them), the weapons (weapons/weapons.json, in its
 // order; sim/WeaponRules.hpp) and the items (items/items.json, in its order; sim/ItemDefinition.hpp), the kinds of character
-// (characters/characters.json, in its order; character/CharacterDefinition.hpp), each arena's scene (world/Scene.hpp), and every
+// (characters/characters.json, in its order; character/CharacterDefinition.hpp), what the monster points bring out
+// (spawns/spawns.json, in its order; world/MonsterSpawns.hpp), each arena's scene (world/Scene.hpp), and every
 // installed expedition (expeditions/expeditions.json, in its order; world/Expeditions.hpp). An arena's map is
 // not here: the World that plays the arena reads it (LoadArena, big-map declaration 15.6).
 struct GameContent final {
@@ -139,6 +141,7 @@ struct GameContent final {
     // The loot tables, in loot/loot.json's order (world/Loot.hpp).
     std::vector<LootTable> loot;
     character::CharacterTable characters;
+    std::vector<MonsterSpawn> monsterSpawns;
     // The players' default weapon (its default_weapon resolved): an index into weapons.
     std::uint32_t defaultWeapon = 0;
 
@@ -189,7 +192,7 @@ struct ContentMismatch final {
 // Reads the content under root (the game's asset directory), with the scene kinds' table (by default the game's).
 // nullopt with error naming the file and what was wrong: a file that does not read or parse (an arena, a rule layer, a
 // team rule, a rule table, the weapon table or a weapon, the item table or an item, a character), a default weapon not in the weapon
-// table or with a magazine, rules that do not
+// table or with a magazine, the monster spawns (world::LoadMonsterSpawns), rules that do not
 // compose (world::LoadRules), an item whose weapon is not in the weapon table, an item of a slot kind the players'
 // character has no slot of, two items of one id, an arena spawn that leaves no room for the players' radius to the bounds, or
 // an expedition that does not read or resolve (world/Expeditions.hpp) or of another's id. Whether its map

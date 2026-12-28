@@ -1,6 +1,6 @@
 #pragma once
 
-// The kinds of object a scene file places (map-is-map declaration 3.2): doors, targets, pickup points. A scene object is
+// The kinds of object a scene file places (map-is-map declaration 3.2): doors, targets, pickup points, monsters. A scene object is
 // the map's content, as its walls are: an arena whose scene places it has it, whatever rules the match plays with, and
 // an arena whose scene places none has none. Every kind is registered in every World (its components, Replicate,
 // authority and Systems: the net protocol hash and the consistency fingerprint do not depend on the arena); its
@@ -14,6 +14,7 @@
 
 #include "object_fps_pvp/world/ItemTables.hpp"
 #include "object_fps_pvp/world/LootTables.hpp"
+#include "object_fps_pvp/world/MonsterSpawns.hpp"
 
 #include "engine/json/Document.hpp"
 #include "engine/kernel/Kernel.hpp"
@@ -48,6 +49,7 @@ struct SceneData final {
 struct SceneTables final {
     ItemTables items;
     std::span<const LootTable> loot;
+    std::span<const MonsterSpawn> monsterSpawns;
 };
 
 // Reads one object of a scene file of the kind (its data, an object), against the tables it may name. nullopt with

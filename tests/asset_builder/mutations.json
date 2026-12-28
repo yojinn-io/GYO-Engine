@@ -348,8 +348,8 @@
     "asset-builder AB-DI3"
    ],
    "file": "tools/asset_builder/src/ContentWrite.cpp",
-   "find": "    for (const FileWrite& file : files) {\n        if (auto done = write(file.contentPath, file.bytes); !done) return Base::Err(std::move(done).error());\n    }\n    for (const CatalogEdit& edit : edits) {\n        if (auto done = write(content.manifest.catalogs[edit.catalog], AsBytes(edit.text)); !done) {\n            return Base::Err(std::move(done).error());\n        }\n    }\n",
-   "replace": "    for (const CatalogEdit& edit : edits) {\n        if (auto done = write(content.manifest.catalogs[edit.catalog], AsBytes(edit.text)); !done) {\n            return Base::Err(std::move(done).error());\n        }\n    }\n    for (const FileWrite& file : files) {\n        if (auto done = write(file.contentPath, file.bytes); !done) return Base::Err(std::move(done).error());\n    }\n",
+   "find": "    for (const FileWrite& file : files) {\n        if (auto done = write(file.contentPath, file.bytes); !done) return Base::Err(std::move(done).error());\n    }\n    for (const CatalogEdit& edit : edits) {\n        if (auto done = write(edit.contentPath, AsBytes(edit.text)); !done) {\n            return Base::Err(std::move(done).error());\n        }\n    }\n",
+   "replace": "    for (const CatalogEdit& edit : edits) {\n        if (auto done = write(edit.contentPath, AsBytes(edit.text)); !done) {\n            return Base::Err(std::move(done).error());\n        }\n    }\n    for (const FileWrite& file : files) {\n        if (auto done = write(file.contentPath, file.bytes); !done) return Base::Err(std::move(done).error());\n    }\n",
    "target": "gyo_asset_builder_tests",
    "cases": "AB-4: a build writes both outputs*",
    "expect": "CHECK\\( built->written == std::vector<std::string>\\{\"weapons/w/w\\.anim_events\\.json\""
@@ -361,7 +361,7 @@
     "asset-builder-declaration 4.6",
     "HANDOFF v8-arch-gyo2-1213-508-catalog-write-a"
    ],
-   "file": "tools/asset_builder/src/ContentWrite.cpp",
+   "file": "tools/asset_builder/src/CatalogEdits.cpp",
    "find": "        auto text = Asset::WriteCatalog(planned, Asset::CatalogLayout::Lines);",
    "replace": "        auto text = Asset::WriteCatalog(planned, Asset::CatalogLayout::Compact);",
    "target": "gyo_asset_builder_tests",
@@ -375,7 +375,7 @@
     "asset-builder-declaration 4.6",
     "HANDOFF v8-arch-gyo2-1213-508-catalog-write-a"
    ],
-   "file": "tools/asset_builder/src/ContentWrite.cpp",
+   "file": "tools/asset_builder/src/CatalogEdits.cpp",
    "find": "        if (planned == content.catalogs[catalog]) continue; // nothing to change: the file is left as it is\n",
    "replace": "",
    "target": "gyo_asset_builder_tests",
@@ -1274,7 +1274,7 @@
    ],
    "id": "tools-ab-catalog-requests-apart",
    "what": "each registration is planned against the catalogs as read, not as the ones before it leave them",
-   "file": "tools/asset_builder/src/ContentWrite.cpp",
+   "file": "tools/asset_builder/src/CatalogEdits.cpp",
    "find": "        auto planned = PlanRegistration(plan.planned, request);",
    "replace": "        auto planned = PlanRegistration(WithoutEntries(content, removals), request);"
   },

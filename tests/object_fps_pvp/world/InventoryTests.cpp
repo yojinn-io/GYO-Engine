@@ -521,7 +521,7 @@ TEST_CASE("world: an empty-handed player fires its default weapon: the fists' re
     const std::uint64_t first = match.Shot(player).tick;
     CHECK_MESSAGE(match.Combat(player).shots == 1U, "[pvp-empty-handed-punch] a press fires the default weapon");
     CHECK_MESSAGE(first != 0U, "[pvp-empty-handed-punch] a ShotRecord");
-    CHECK_MESSAGE(match.Shot(player).kind != sim::ShotHitKind::Player, "[pvp-empty-handed-punch] nobody within reach");
+    CHECK_MESSAGE(match.Shot(player).kind != sim::ShotHitKind::Body, "[pvp-empty-handed-punch] nobody within reach");
     CHECK_MESSAGE(match.Timing(player).nextShotTick == first + Ticks(fists.cooldownSeconds), "[pvp-empty-handed-cooldown] the fists' cooldown");
     // Pressed again within the cooldown: no punch; R: no reload (no magazine), nothing else changes.
     match.Steer(player, Pressing(PW::kPressFire, 0.0F));
@@ -601,10 +601,10 @@ TEST_CASE("world: the shot's clip picks an animation only: two punches of the tw
         CHECK_MESSAGE(jab.timing == cross.timing, "[pvp-shot-clip-only] the same next punch");
         CHECK_MESSAGE(jab.hp == cross.hp, "[pvp-shot-clip-only] the same harm");
         if (distance < 1.5F) {
-            CHECK_MESSAGE(jab.shot.kind == sim::ShotHitKind::Player, "[pvp-punch-reach] within the fists' reach");
+            CHECK_MESSAGE(jab.shot.kind == sim::ShotHitKind::Body, "[pvp-punch-reach] within the fists' reach");
             CHECK_MESSAGE(jab.shot.damage == 15'000U, "[pvp-punch-damage] the fists' damage on the body");
         } else {
-            CHECK_MESSAGE(jab.shot.kind != sim::ShotHitKind::Player, "[pvp-punch-reach] past the fists' reach");
+            CHECK_MESSAGE(jab.shot.kind != sim::ShotHitKind::Body, "[pvp-punch-reach] past the fists' reach");
         }
     }
 }
@@ -634,7 +634,7 @@ TEST_CASE("world: a punch on the head deals the struck player's head share of th
     const std::uint32_t whole = ShippedContent()->characters.Player().stats.maximumHp;
     {
         const auto head = punch(ShippedContent(), 1.68F, std::nullopt);
-        REQUIRE(head.shot.kind == sim::ShotHitKind::Player);
+        REQUIRE(head.shot.kind == sim::ShotHitKind::Body);
         CHECK_MESSAGE(head.shot.part == PartNamed("head"), "[pvp-punch-head]");
         CHECK_MESSAGE(head.shot.damage == std::min(whole, sim::ShotDamage(head.fists, head.part)), "[pvp-punch-head] the struck player's head share");
         CHECK_MESSAGE(head.shot.damage > head.fists.shotDamage, "[pvp-punch-head] more than a body punch");
@@ -661,7 +661,7 @@ TEST_CASE("world: a punch on the head deals the struck player's head share of th
     {
         // B has less than a punch left: the punch takes it and B dies.
         const auto last = punch(ShippedContent(), 1.3F, 10'000U);
-        REQUIRE(last.shot.kind == sim::ShotHitKind::Player);
+        REQUIRE(last.shot.kind == sim::ShotHitKind::Body);
         CHECK_MESSAGE(last.shot.damage == 10'000U, "[pvp-punch-kill] at most what is left");
         CHECK_MESSAGE(last.target.hp == 0U, "[pvp-punch-kill]");
         CHECK_MESSAGE(last.target.life != sim::LifeState::Alive, "[pvp-punch-kill] the punch kills");
@@ -742,7 +742,7 @@ TEST_CASE("world: a second weapon fires, reloads, reaches and hurts by its own t
     match.Run(1);
     const std::uint64_t first = TickOf(match.World());
     CHECK_MESSAGE(match.Rounds(a) == 2U, "[pvp-weapon-table-magazine]");
-    CHECK(match.Shot(a).kind == sim::ShotHitKind::Player);
+    CHECK(match.Shot(a).kind == sim::ShotHitKind::Body);
     CHECK_MESSAGE(match.Shot(a).damage == 40'000U, "[pvp-weapon-table-damage]");
     CHECK(match.Combat(b).hp == maximumHp - 40'000);
     // Its cooldown: held, the next shot comes Ticks(0.5) steps after.
@@ -982,7 +982,7 @@ TEST_CASE("world: a shot deals the target's share of its character's health; the
     match.Steer(a, Pressing(PW::kPressFire, 0.0F, ChestPitch(5.0F)));
     match.Run(1);
     match.Steer(a, Input(0.0F, ChestPitch(5.0F)));
-    REQUIRE(match.Shot(a).kind == sim::ShotHitKind::Player);
+    REQUIRE(match.Shot(a).kind == sim::ShotHitKind::Body);
     REQUIRE(match.Shot(a).part == PartNamed("body"));
     CHECK_MESSAGE(match.Shot(a).damage == 12'500U, "[pvp-final-target-permille] half of 25 points on the body");
     CHECK(match.Combat(b).hp == 80'000U - 12'500U);

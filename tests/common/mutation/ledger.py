@@ -8,12 +8,8 @@ Linux run's lines back there; this tool reads them (v8-arch-gyo2-harness-mutatio
                 check that could not run) and no classification (exit 1 when any, 2 when nothing was run)
   snapshot      merge the last snapshot, the given runs and their classifications into
                 tests/common/mutation/history/snapshot.jsonl and summary.json: one line per mutant, its latest result
-                from heads merged into master only, the stable fields only, sorted, so a milestone's diff is the
+                from heads merged into master only, the stable fields only, sorted, so a release's diff is the
                 mutants that changed; it needs the last snapshot (--previous) or --first
-  miss-rate     the milestone's calibration: the survivors of a whole run classified as test gaps, on lines changed
-                since the last milestone, that no pull request's ledger in between has; no number while a result of the
-                whole run is not settled (exit 1 then, and on any miss; 2 when the run is not one clean run of every
-                mutant at --until)
 
 A result is its head's only when the runner recorded the checkout as clean ("clean": true): one without the field (from
 before v8-arch-gyo2-harness-mutation-tool-fixes) is not known to be, and never counts as clean.
@@ -25,18 +21,15 @@ import collections
 import datetime
 import functools
 import json
-import re
 import statistics
 import subprocess
 import sys
 from pathlib import Path
 
+from catalogs import catalogs_at
+
 REPOSITORY = Path(__file__).resolve().parents[3]
 SNAPSHOT_DIRECTORY = REPOSITORY / "tests" / "common" / "mutation" / "history"
-MILESTONES = REPOSITORY / "tools" / "milestones.json"
-sys.path.insert(0, str(REPOSITORY / "build" / "ci" / "common"))
-import ci_scope  # noqa: E402
-from catalogs import catalogs_at, own_runner  # noqa: E402
 
 TEST_GAP = "test-gap"
 CLASSES = (TEST_GAP, "equivalent", "filterable", "out-of-contract")
@@ -87,6 +80,18 @@ def now():
 
 def read_lines(path):
     return [json.loads(line) for line in Path(path).read_text(encoding="utf-8").splitlines() if line.strip()]
+
+
+def readable_lines(path):
+    """The records of a run ledger that can be read, for what only counts or orders by them: a run that is stopped can
+    leave a line cut off, which must not stop every later one. What judges results reads read_lines, which fails."""
+    records = []
+    for line in Path(path).read_text(encoding="utf-8", errors="replace").splitlines():
+        try:
+            records.append(json.loads(line))
+        except ValueError:
+            continue
+    return [record for record in records if isinstance(record, dict)]
 
 
 def run_files(directory):
@@ -213,9 +218,6 @@ class Catalogs:
         self.at, self.root = at, root
         self.entries = self.entries_at(at)
         self.present = set(self.entries)
-        # A catalog with a runner of its own keeps no ledger.
-        self.recorded = {(catalog, m["id"]) for catalog, ms in catalogs_at(at, root=root).items()
-                         if not own_runner(ms) for m in ms}
 
     @functools.cache
     def entries_at(self, head):
@@ -303,7 +305,7 @@ def snapshot(previous, runs, classified, commits, catalogs=None, previous_at=Non
 
 def platforms_differ(records):
     """[(catalog, id, head)] of the mutants whose admitted results at one head differ by platform: the snapshot keeps
-    one, so the choice is listed (a killer that depends on the platform is the milestone's miss rate to measure)."""
+    one, so the choice is listed (whether the killer depends on the platform is for the reader)."""
     outcomes = {}
     for record in records:
         if record["outcome"] not in NOT_RUN:
@@ -326,156 +328,6 @@ def write_snapshot(directory, lines, summary):
             over.append(f"{name} {len(data)} bytes")
     return over
 
-
-# ---- miss-rate ----------------------------------------------------------------------------------------------------
-
-def changed_lines(base, head, path, root=REPOSITORY):
-    """The lines of `path` at `head` that differ from `base` (an added or rewritten line; a deletion marks the line
-    after it)."""
-    lines = set()
-    diff = git("diff", "--no-ext-diff", "--no-color", "-U0", base, head, "--", path, root=root)
-    for match in re.finditer(r"^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@", diff, re.M):
-        start, count = int(match.group(1)), int(match.group(2) if match.group(2) is not None else 1)
-        lines.update(range(start, start + count) if count else (start, start + 1))
-    return lines
-
-
-def find_span(text, find):
-    """The lines `find` takes in `text`, or None unless it is there exactly once."""
-    if text is None or text.count(find) != 1:
-        return None
-    start = text.count("\n", 0, text.index(find)) + 1
-    return set(range(start, start + find.removesuffix("\n").count("\n") + 1))
-
-
-def show(commit, path, root=REPOSITORY):
-    done = subprocess.run(["git", "-C", str(root), "show", f"{commit}:{path}"], stdout=subprocess.PIPE,
-                          stderr=subprocess.DEVNULL, text=True, encoding="utf-8", errors="replace")
-    return done.stdout if done.returncode == 0 else None
-
-
-def catalog_entry(commit, catalog, identifier, root=REPOSITORY):
-    text = show(commit, catalog, root)
-    mutants = json.loads(text)["mutants"] if text else []
-    return next((m for m in mutants if m["id"] == identifier), None)
-
-
-def pull_requests(since, until, root=REPOSITORY):
-    """[(merge, number, {commit of the pull request})] of the program-changing merges on the first-parent line."""
-    found = []
-    for line in git("log", "--first-parent", "--merges", "--format=%H %s", f"{since}..{until}", root=root).splitlines():
-        merge, _, subject = line.partition(" ")
-        number = re.match(r"^Merge pull request #(\d+) ", subject)
-        if not number or ci_scope.docs_only(ci_scope.diff_paths(root, f"{merge}^1", merge)):
-            continue
-        commits = set(git("rev-list", f"{merge}^1..{merge}^2", root=root).split())
-        found.append((merge, int(number.group(1)), commits))
-    return found
-
-
-def touched_by(merge, mutant, root=REPOSITORY):
-    """Whether the pull request merged at `merge` changed the lines the mutant's find takes there."""
-    span = find_span(show(merge, mutant["file"], root), mutant["find"])
-    return bool(span and span & changed_lines(f"{merge}^1", merge, mutant["file"], root))
-
-
-def whole_run(full):
-    """[record] of the milestone's whole run, one per mutant: a survivor on any platform (a killer elsewhere does not
-    guard it there), else a check without a verdict (a time out, one that could not run) on one, else a killer, else
-    none was run."""
-    weight = {"survived": 3, "killed": 1, **dict.fromkeys(NOT_RUN, 0)}
-    chosen = {}
-    for record in sorted(latest(full, by=by_platform).values(), key=lambda r: (weight.get(r["outcome"], 2), r["time"])):
-        chosen[key(record)] = record
-    return list(chosen.values())
-
-
-def not_whole(records, catalogs):
-    """Why `records` are not one clean run of every mutant of `catalogs` at its commit (empty: they are)."""
-    if not any(r["outcome"] not in NOT_RUN for r in records):
-        return ["the whole run ran no mutant"]
-    problems = []
-    unknown = sum(not is_clean(r) for r in records)
-    if unknown:
-        problems.append(f"{unknown} of {len(records)} results of the whole run are not known to be of a clean checkout")
-    for head in sorted({r["head"] or "no head" for r in records} - {catalogs.at}):
-        problems.append(f"the whole run has results of {head}, not of {catalogs.at}")
-    missing = catalogs.recorded - {key(r) for r in records}
-    if missing:
-        problems.append(f"{len(missing)} mutants of the catalogs have no result in the whole run, one is "
-                        f"{' '.join(min(missing))}")
-    return problems
-
-
-def miss_rate(full, ledgers, classified, since, until, root=REPOSITORY):
-    """The misses of 10.8's calibration. `full` is the milestone's whole run, `ledgers` every ledger line there is. A
-    pull request has a ledger when one of its own commits is a ledger head; which branch directory a line sits in says
-    nothing (one branch can carry several pull requests). A gap counts as selected only when a pull request that
-    changed its line ran it; whether that checkout was clean says nothing about the selection, so such a record counts
-    and is numbered. The report is a rate only when it is settled()."""
-    prs = pull_requests(since, until, root)
-    heads = {record["head"] for record in ledgers}
-    with_ledger = {number for _, number, commits in prs if commits & heads}
-    # What each pull request's own ledger ran: a ledger of another time, or the milestone's whole run, did not select
-    # anything for it.
-    own = {number: [record for record in ledgers if record["head"] in commits and record["outcome"] not in NOT_CHECKED]
-           for _, number, commits in prs}
-    ran = {number: {key(record) for record in records} for number, records in own.items()}
-    clean = {number: {key(record) for record in records if is_clean(record)} for number, records in own.items()}
-    results = whole_run([r for r in full if r["catalog"] != AUTO])
-    report = {"since": since, "until": until, "full": len(results),
-              "survivors": sum(r["outcome"] == "survived" for r in results),
-              "pull_requests": sorted(n for _, n, _ in prs),
-              "without_ledger": sorted({n for _, n, _ in prs} - with_ledger),
-              "unclassified": [], "no_verdict": [], "not_found": [], "skipped": [],
-              "missed": [], "only_without_ledger": [], "not_by_a_pull_request": [], "selected": [],
-              "selected_not_known_clean": 0}
-    for record in sorted(results, key=key):
-        item = {"catalog": record["catalog"], "id": record["id"]}
-        outcome, class_ = record["outcome"], classified.get((record["catalog"], record["id"], record["head"]))
-        if outcome == "killed":
-            continue
-        if outcome in NOT_RUN:
-            report["skipped"].append(item)
-            continue
-        if class_ is None:
-            report["unclassified" if outcome == "survived" else "no_verdict"].append({**item, "outcome": outcome})
-            continue
-        if class_ != TEST_GAP:
-            continue
-        mutant = catalog_entry(until, record["catalog"], record["id"], root)
-        span = find_span(show(until, mutant["file"], root), mutant["find"]) if mutant and "find" in mutant else None
-        if not span:
-            report["not_found"].append(item)
-            continue
-        if not span & changed_lines(since, until, mutant["file"], root):
-            continue  # a gap on a line no change touched was there before: not a miss of the selection
-        item["by"] = sorted(n for merge, n, _ in prs if touched_by(merge, mutant, root))
-        if any(key(record) in ran[number] for number in item["by"]):
-            report["selected"].append(item)
-            report["selected_not_known_clean"] += not any(key(record) in clean[number] for number in item["by"])
-        elif not item["by"]:
-            report["not_by_a_pull_request"].append(item)
-        elif not set(item["by"]) & with_ledger:
-            report["only_without_ledger"].append(item)
-        else:
-            report["missed"].append(item)
-    return report
-
-
-UNSETTLED = ("unclassified", "no_verdict", "not_found")
-
-
-def settled(report):
-    """Whether every result of the whole run is judged: before that, the misses found so far are not the number."""
-    return not any(report[name] for name in UNSETTLED)
-
-
-def last_milestone(path=MILESTONES):
-    return json.loads(Path(path).read_text(encoding="utf-8"))["milestones"][-1]["commit"]
-
-
-# ---- command line -------------------------------------------------------------------------------------------------
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -505,10 +357,6 @@ def main(argv=None):
     shot.add_argument("--catalogs-at", help="the commit whose catalogs say which mutants there are (default: --master)."
                                             " A first snapshot made before its batch merges gives the batch's head,"
                                             " which merged master: --master does not have the batch's new mutants yet")
-    miss = commands.add_parser("miss-rate")
-    miss.add_argument("--full", nargs="+", type=Path, required=True, help="the milestone's whole run (JSON lines)")
-    miss.add_argument("--until", default="origin/master")
-    miss.add_argument("--since", help="default: the last milestone of tools/milestones.json")
     args = parser.parse_args(argv)
     history = args.history or history_root()
 
@@ -577,33 +425,11 @@ def main(argv=None):
             print(f"excluded (kept in its ledger): {count} {label}")
         for catalog, identifier, head in summary["platforms_differ"]:
             print(f"warning: {catalog} {identifier} differs by platform at {head}; the snapshot keeps one")
-        print("10.8 stop condition 2, at the milestone after the commit: git diff <last milestone>..HEAD -- "
+        print("10.8 stop condition 2, after the commit: git diff <the last snapshot's commit>..HEAD -- "
               "tests/common/mutation/history/ | gzip -c | wc -c (over 2 MB stops)")
         for item in over:
             print(f"10.8 stop condition 1: {item} is over {LIMIT_BYTES} bytes")
         return 1 if over else 0
-    if args.command == "miss-rate":
-        since = args.since or last_milestone()
-        ledgers = [record for path in run_files(history) for record in read_lines(path)]
-        full = [record for path in args.full for record in read_lines(path)]
-        until = git("rev-parse", "--verify", args.until + "^{commit}").strip()
-        problems = not_whole([record for record in full if record["catalog"] != AUTO], Catalogs(until))
-        if problems:
-            print("no rate: " + "; ".join(problems))
-            return 2
-        known = classifications(classification_files(history))
-        report = miss_rate(full, ledgers, known, git("rev-parse", since).strip(), until)
-        print(json.dumps(report, ensure_ascii=False, indent=1))
-        print(f"whole run: {report['full']} mutants, {report['survivors']} survived, {len(report['skipped'])} not run "
-              f"on its platforms")
-        if not settled(report):
-            print("no rate yet: " + ", ".join(f"{len(report[name])} {name}" for name in UNSETTLED))
-            return 1
-        gaps = sum(len(report[name]) for name in ("missed", "only_without_ledger", "not_by_a_pull_request", "selected"))
-        print(f"missed {len(report['missed'])} of {gaps} test gaps on changed lines; pull requests without a ledger "
-              f"{len(report['without_ledger'])} ({len(report['only_without_ledger'])} gaps on their lines alone left "
-              f"out); {report['selected_not_known_clean']} selected by runs not known clean")
-        return 1 if report["missed"] else 0
     return 2
 
 

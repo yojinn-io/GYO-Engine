@@ -442,7 +442,7 @@ TEST_CASE("world: loot: a pickup point names a table that gives at most one item
     with.push_back(std::move(*two));
     const auto read = [&](const std::string& what) {
         const std::string text = R"({"version": 1, "id": "s", "objects": [{"id": 208, "set": "pickups", "data": {"at": [1, 0, 1], "yaw": 0, "content": )" + what + "}}]}";
-        return PW::ParseScene(text, PW::SceneKinds(), PW::SceneTables{Items(), with}, error);
+        return PW::ParseScene(text, PW::SceneKinds(), PW::SceneTables{Items(), with, {}}, error);
     };
     const auto digest = [&](const std::string& what) {
         const auto scene = read(what);

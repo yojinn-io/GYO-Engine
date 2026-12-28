@@ -20,8 +20,9 @@ namespace {
 
 namespace Json = GYO::Engine::Json;
 
-// Where the values begin, in parts of the pane's width.
+// Where the values begin, in parts of the pane's width: beside the longest label, but no nearer and no farther than this.
 constexpr float kValuesAt = 0.38F;
+constexpr float kValuesAtMost = 0.55F;
 constexpr float kGroupIndent = 16;
 // How small a side is dragged, in metres.
 constexpr double kSmallest = 0.01;
@@ -68,10 +69,32 @@ void Label(const ImU32 color, const std::string_view label, const std::string& h
 }
 
 // The value goes beside its label, or under one that is too long for that.
-void ToValue() {
-    const float at = ImGui::GetWindowWidth() * kValuesAt;
+void ToValue(const float part) {
+    const float at = ImGui::GetWindowWidth() * part;
     if (ImGui::GetItemRectMax().x + ImGui::GetStyle().ItemSpacing.x <= ImGui::GetWindowPos().x + at) ImGui::SameLine(at);
     else ImGui::SetCursorPosX(at);
+}
+
+void Unknown(const Speech& speech, const std::string_view name, const std::string& value, const float valuesAt) {
+    Label(color::kMuted, name, speech("field.unknown"));
+    ToValue(valuesAt);
+    ColoredWrapped(color::kMuted, value);
+}
+
+// How far the labels go that have their value beside them.
+float LabelsTo(const Speech& speech, const std::vector<Field>& fields) {
+    float widest = 0;
+    for (const Field& field : fields) {
+        const bool isGroup = field.type == FieldType::Group;
+        if (isGroup) widest = std::max(widest, kGroupIndent + LabelsTo(speech, field.fields));
+        else if (field.type != FieldType::Position && field.type != FieldType::Size) widest = std::max(widest, ImGui::CalcTextSize(speech(field.label).c_str()).x);
+    }
+    return widest;
+}
+
+float ValuesAt(const Speech& speech, const std::vector<Field>& fields) {
+    const float at = ImGui::GetCursorPosX() + LabelsTo(speech, fields) + ImGui::GetStyle().ItemSpacing.x + 1;
+    return std::clamp(at / ImGui::GetWindowWidth(), kValuesAt, kValuesAtMost);
 }
 
 using Value = std::optional<Json::Value>;
@@ -96,7 +119,7 @@ public:
         bool isInFile = false;
     };
 
-    Fields(const Speech& speech, const FieldsShown& shown) : speech_(speech), shown_(shown), several_(speech("field.several")) {}
+    Fields(const Speech& speech, const FieldsShown& shown) : speech_(speech), shown_(shown), several_(speech("field.several")), valuesAt_(ValuesAt(speech, shown.fields)) {}
 
     void Draw(const std::vector<Field>& fields, const std::vector<Cell>& of, const std::string& within) {
         const auto in = [&](const std::string_view name) {
@@ -115,7 +138,7 @@ public:
             for (const Json::Member& member : *one.now->AsObject()) {
                 if (std::ranges::find(fields, member.key, &Field::name) != fields.end() || std::ranges::find(unknown, member.key) != unknown.end()) continue;
                 unknown.push_back(member.key);
-                DrawUnknown(speech_, member.key, IsMixed(in(member.key)) ? several_ : detail::TextOf(member.value));
+                Unknown(speech_, member.key, IsMixed(in(member.key)) ? several_ : detail::TextOf(member.value), valuesAt_);
             }
         }
     }
@@ -176,7 +199,7 @@ private:
             drawBack();
             Three_(field, *value, cells, path);
         } else {
-            ToValue();
+            ToValue(valuesAt_);
             ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x - wide);
             if (isUsable && field.type != FieldType::Group) Edit(field, *value, path);
             else AsWritten(field, cells, path, right - wide);
@@ -418,6 +441,7 @@ private:
     const Speech& speech_;
     const FieldsShown& shown_;
     const std::string several_;
+    const float valuesAt_;
     bool mixed_ = false; // the row's, or the number's
 };
 
@@ -432,9 +456,7 @@ FieldEdits DrawFields(const Speech& speech, const FieldsShown& shown) {
 }
 
 void DrawUnknown(const Speech& speech, const std::string_view name, const std::string& value) {
-    Label(color::kMuted, name, speech("field.unknown"));
-    ToValue();
-    ColoredWrapped(color::kMuted, value);
+    Unknown(speech, name, value, kValuesAt);
 }
 
 } // namespace editor::gui

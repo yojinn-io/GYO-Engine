@@ -789,7 +789,7 @@
    "replace": "WriteTextReplacing(text, candidate.path)",
    "target": "gyo_editor_tests",
    "cases": "the game is asked in the contract*",
-   "expect": "asked_about\\.json"
+   "expect": "AskedAbout"
   },
   {
    "id": "editor-history-number",
@@ -1878,8 +1878,8 @@
     "tools-level-objects-declaration 第 7.4 節"
    ],
    "file": "tools/editor/app/gui/EditorWindow.cpp",
-   "find": "    found_.reset();\n    refused_.reset();\n    auto project",
-   "replace": "    refused_.reset();\n    auto project",
+   "find": "    found_.reset();\n    refused_.reset();\n    std::vector",
+   "replace": "    refused_.reset();\n    std::vector",
    "target": "gyo_editor_window_tests",
    "cases": "a folder that is no game*",
    "expect": "CHECK_FALSE\\( user\\.Window\\(\\)\\.Found\\(\\)"
@@ -1969,8 +1969,8 @@
     "tools-level-objects-declaration 第 7.4 節"
    ],
    "file": "tools/editor/level/gui/src/MapView.cpp",
-   "find": "io.MouseWheel * kZoomPerNotch",
-   "replace": "-io.MouseWheel * kZoomPerNotch",
+   "find": "Zoom(walls, around, io.MouseWheel);",
+   "replace": "Zoom(walls, around, -io.MouseWheel);",
    "target": "gyo_editor_window_tests",
    "cases": "the keys and the mouse*",
    "expect": "Math::Length\\(view\\(\\)\\.eye - kChest801\\)"
@@ -2112,8 +2112,8 @@
     "tools-level-objects-declaration 第 8.3 節"
    ],
    "file": "tools/editor/app/gui/EditorWindow.cpp",
-   "find": "    Remember();\n    Closed();\n",
-   "replace": "    Closed();\n",
+   "find": "    if (byItself && !(map_ && map_->IsToReopen())) return; // changed since\n    Remember();\n",
+   "replace": "    if (byItself && !(map_ && map_->IsToReopen())) return; // changed since\n",
    "target": "gyo_editor_window_tests",
    "cases": "the next time*",
    "expect": "user\\.Map\\(\\)\\.View\\(\\)\\.yaw"
@@ -2467,7 +2467,7 @@
    "replace": "    else ImGui::SameLine(at);",
    "target": "gyo_editor_window_tests",
    "cases": "the properties show*",
-   "expect": "最初から開いている"
+   "expect": "tooLong"
   },
   {
    "id": "editor-view-unseen",
@@ -2489,8 +2489,8 @@
     "tools-level-objects-declaration 第 7.4 節"
    ],
    "file": "tools/editor/app/gui/EditorWindow.cpp",
-   "find": "    dialogError_.reset();\n    settings_.Opened",
-   "replace": "    settings_.Opened",
+   "find": "    dialogError_.reset();\n    sources_.emplace",
+   "replace": "    sources_.emplace",
    "target": "gyo_editor_window_tests",
    "cases": "the answer to the folder*",
    "expect": "開けません"
@@ -3229,12 +3229,12 @@
    "guards": [
     "tools-level-objects-declaration 第 8.4 節"
    ],
-   "file": "tools/editor/level/gui/src/LevelWindow.cpp",
-   "find": "if (Document().ChangedOutside()) twoVersions_",
-   "replace": "if (false) twoVersions_",
+   "file": "tools/editor/level/gui/include/editor/level/gui/LevelWindow.hpp",
+   "find": "bool lookOutside_ = true; ",
+   "replace": "bool lookOutside_ = false; ",
    "target": "gyo_editor_window_tests",
    "cases": "without a build*",
-   "expect": "外で変わって"
+   "expect": "外で変更されて"
   },
   {
    "id": "editor-snap",
@@ -3286,7 +3286,7 @@
    "replace": "if (Document().WhereKept()",
    "target": "gyo_editor_window_tests",
    "cases": "the window closes on*",
-   "expect": "下書きに保存"
+   "expect": "下書きとして保存"
   },
   {
    "id": "editor-backup-early",
@@ -3750,11 +3750,11 @@
     "tools-level-objects-declaration 第 7.4 節"
    ],
    "file": "tools/editor/foundation/gui/src/Look.cpp",
-   "find": ") return;\n    ImGui::SameLine(0, kApart);",
-   "replace": " + 1e6F) return;\n    ImGui::SameLine(0, kApart);",
+   "find": "if (at > kHintsApart && at + wide > width - kHintsApart) {",
+   "replace": "if (at < 0) {",
    "target": "gyo_editor_window_tests",
-   "cases": "the sides are put*",
-   "expect": "まわり"
+   "cases": "a hint there is no room*",
+   "expect": "GetItemRectMax"
   },
   {
    "id": "editor-backup-over-others",
