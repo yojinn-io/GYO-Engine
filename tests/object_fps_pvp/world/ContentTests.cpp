@@ -6,9 +6,61 @@
 #include "WorldTestSupport.hpp"
 
 #include "object_fps_pvp/character/CharacterRig.hpp"
+#include "object_fps_pvp/world/Loot.hpp"
+
+#include <algorithm>
+#include <filesystem>
+#include <string>
 
 using namespace object_fps_pvp::test;
 namespace sim = object_fps_pvp::sim;
+
+// The tests' own data must not fall behind in silence: a file the game no longer reads, or one no list names any more (its
+// shipped file renamed or gone), stops here.
+TEST_CASE("world: content: each weapon, item and loot table of the tests' own is read, and is the one the tests play") {
+    const std::filesystem::path own = std::filesystem::path(PVP_TEST_DATA_DIR) / "content";
+    const PW::GameContent& content = *ShippedContent();
+    std::string error;
+    std::size_t weapons = 0, items = 0, tables = 0;
+    const auto itemFiles = sim::ParseItemList(ContentFolder::ReadText(std::filesystem::path(PVP_CONTENT_ROOT) / "items" / "items.json"), error);
+    REQUIRE_MESSAGE(itemFiles.has_value(), error);
+    const std::string lootList = ContentFolder::ReadText(std::filesystem::path(PVP_CONTENT_ROOT) / "loot" / "loot.json");
+    for (const auto& file : std::filesystem::recursive_directory_iterator(own)) {
+        if (!file.is_regular_file() || file.path().extension() != ".json") continue;
+        const std::string path = file.path().lexically_relative(own).generic_string();
+        CAPTURE(path);
+        const std::string text = ContentFolder::ReadText(file.path());
+        if (path.starts_with("weapons/")) {
+            auto weapon = sim::ParseWeapon(text, error);
+            REQUIRE_MESSAGE(weapon.has_value(), "[pvp-own-content-read] " << error);
+            weapon->path = path.substr(std::string("weapons/").size());
+            const auto played = std::find_if(content.weapons.begin(), content.weapons.end(), [&](const auto& other) { return other.path == weapon->path; });
+            REQUIRE_MESSAGE(played != content.weapons.end(), "[pvp-own-content-played] weapons.json does not list it");
+            CHECK_MESSAGE(*played == *weapon, "[pvp-own-content-played]");
+            ++weapons;
+        } else if (path.starts_with("items/")) {
+            auto item = sim::ParseItem(text, error);
+            REQUIRE_MESSAGE(item.has_value(), "[pvp-own-content-read] " << error);
+            const auto listed = std::find(itemFiles->begin(), itemFiles->end(), path.substr(std::string("items/").size()));
+            REQUIRE_MESSAGE(listed != itemFiles->end(), "[pvp-own-content-played] items.json does not list it");
+            const auto played = content.items.begin() + (listed - itemFiles->begin());
+            item->weapon = played->weapon;  // the table's index, which the file does not say
+            CHECK_MESSAGE(*played == *item, "[pvp-own-content-played]");
+            ++items;
+        } else {
+            REQUIRE_MESSAGE(path.starts_with("loot/"), "[pvp-own-content-played] a file of no kind the tests have");
+            REQUIRE_MESSAGE(lootList.find('"' + path.substr(std::string("loot/").size()) + '"') != std::string::npos, "[pvp-own-content-played] loot.json does not list it");
+            const auto played = std::find_if(content.loot.begin(), content.loot.end(), [&](const auto& other) { return path == "loot/" + other.id + ".json"; });
+            REQUIRE_MESSAGE(played != content.loot.end(), "[pvp-own-content-played] no table has its file's name");
+            // A table names the ones listed before it.
+            const auto table = PW::ParseLootTable(text, {content.weapons, content.items}, {content.loot.begin(), played}, error);
+            REQUIRE_MESSAGE(table.has_value(), "[pvp-own-content-read] " << error);
+            CHECK_MESSAGE(*played == *table, "[pvp-own-content-played]");
+            ++tables;
+        }
+    }
+    CHECK_MESSAGE((weapons > 0 && items > 0 && tables > 0), "[pvp-own-content-played] " << weapons << " weapons, " << items << " items, " << tables << " tables");
+}
 
 TEST_CASE("world: the character digest follows the body model's id, the body, the movement, the skeleton, the clips, the profile, the masks, the animation rules and the hit shapes") {
     // The user's decision U1 (mode-config declaration 11.7). One value changed at a time: each gives another digest.

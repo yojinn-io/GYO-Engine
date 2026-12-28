@@ -166,12 +166,12 @@ TEST_CASE("world: scene fields: what a fixture's digest leaves out, the picture'
     const auto is = [](const PW::FixtureShape& shape, const float red, const float green, const float blue) {
         return shape.color.x == red && shape.color.y == green && shape.color.z == blue;
     };
-    const auto* merchant = match.World().Get<PW::MerchantStand>(PW::SceneEntity(1));
+    const auto* merchant = match.World().Get<PW::FixtureShape>(PW::SceneEntity(1));
     REQUIRE(merchant != nullptr);
-    CHECK_MESSAGE(is(merchant->shape, 0.4F, 0.3F, 0.2F), "[pvp-field-picture] a merchant's color");
-    const auto* stash = match.World().Get<PW::StashChest>(PW::SceneEntity(3));
+    CHECK_MESSAGE(is(*merchant, 0.4F, 0.3F, 0.2F), "[pvp-field-picture] a merchant's color");
+    const auto* stash = match.World().Get<PW::FixtureShape>(PW::SceneEntity(3));
     REQUIRE(stash != nullptr);
-    CHECK_MESSAGE(is(stash->shape, 0.5F, 0.3F, 0.1F), "[pvp-field-picture] a stash chest's color");
+    CHECK_MESSAGE(is(*stash, 0.5F, 0.3F, 0.1F), "[pvp-field-picture] a stash chest's color");
     const auto* cutscene = match.World().Get<PW::DeployCutscene>(PW::SceneEntity(4));
     REQUIRE_MESSAGE(cutscene != nullptr, "[pvp-field-picture] a gate with a cutscene has it");
     CHECK(cutscene->timeline == "a.timeline");

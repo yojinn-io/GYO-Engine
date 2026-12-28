@@ -627,7 +627,7 @@ TEST_CASE("world: description: where it says the content, the maps and the playe
     // The way is from the game's folder, where the description is in editor/.
     const Json::ObjectView root = Object(Description().Root());
     const std::filesystem::path content = Content();
-    CHECK_MESSAGE(std::filesystem::equivalent(content, PVP_CONTENT_ROOT), "[pvp-description-content] the content is not at " << content.string());
+    CHECK_MESSAGE(std::filesystem::equivalent(content, PVP_SHIPPED_ROOT), "[pvp-description-content] the content is not at " << content.string());
 
     std::string error;
     const auto arenas = object_fps_pvp::sim::ParseArenaList(ContentFolder::ReadText(content / Text(root, "maps")), error);
