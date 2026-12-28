@@ -17649,7 +17649,8 @@ TEST_CASE("client: hud: before the own player is there it says why, on a plate u
 // ---- What stands around the crosshair and at the picture's edge (pvp-hud declaration 4.2, 4.3).
 namespace {
 
-// An own shot judged a hit on the other player's body, and a hit by them on the own player (no other there: by nobody).
+// An own shot judged a hit on the other player's body, and a hit by them on the own player (no other there: on the own
+// body, and by nobody).
 void HitEachOther(Setup& setup) {
     K::World& match = GameWorld(*setup.match);
     const K::EntityId own = PlayerOf(match, 1);
@@ -17657,7 +17658,7 @@ void HitEachOther(Setup& setup) {
     PW::ShotRecord record;
     record.tick = TickOf(match);
     record.kind = sim::ShotHitKind::Body;
-    record.target = rival;
+    record.target = rival != 0 ? rival : own;
     record.part = PartNamed("body");
     record.damage = 1;
     *match.GetMut<PW::ShotRecord>(own) = record;
@@ -17755,7 +17756,7 @@ TEST_CASE("client: hud: an empty weapon asks for its reload, orange, and rings w
         const auto& ring = ShapeOf(setup, PC::kHoldRing);
         return ring[2 * 4 * 97 + (ring.size() - 2 * 4 * 97) / 4 + 1].color;
     };
-    CHECK_MESSAGE(bright() == (R::Color8{245, 160, 108, 255}), "[pvp-hud-ring-reload] orange");
+    CHECK_MESSAGE((RingDone(setup) < 0.5F && bright() == R::Color8{245, 160, 108, 255}), "[pvp-hud-ring-reload] clockwise from the top, orange");
     ELet(setup, true);
     setup.Frames(FramesOf(0.15) + 2);
     CHECK_MESSAGE((RingDone(setup) > 0.0F && bright() == R::Color8{255, 255, 255, 255}), "[pvp-hud-ring-hold-first] white: the hold's");
@@ -17819,7 +17820,7 @@ TEST_CASE("client: hud: the pause keeps the hurt and none of the marker, ring an
         match.GetMut<PW::PlayerCombat>(own)->hp = hp * 1'000;
         HitEachOther(setup);
         const auto red = [&] { return Around(setup).find('R') != std::string::npos; };
-        CHECK_MESSAGE(FramesUntil(setup, red, 20), "[pvp-hud-low-drawn] the flash");
+        CHECK_MESSAGE(FramesUntil(setup, [&] { return Around(setup).starts_with("MR"); }, 20), "[pvp-hud-low-drawn] the marker and the flash");
         for (const auto& [seconds, low] : {std::pair{0.5, true}, {2.3, true}, {1.0, false}}) {
             setup.Frames(FramesOf(seconds));
             CHECK_MESSAGE(red() == (low && hp == 30), "[pvp-hud-low-drawn] after another " << seconds << " s");
@@ -17828,7 +17829,9 @@ TEST_CASE("client: hud: the pause keeps the hurt and none of the marker, ring an
     TapEscape(setup);
     REQUIRE(FramesUntil(setup, [&] { return CanvasShown(setup, "pause"); }, 400));
     HitEachOther(setup);
-    CHECK_MESSAGE(FramesUntil(setup, [&] { return Around(setup) == "R"; }, 20), "[pvp-hud-pause-shapes] " << Around(setup));
+    REQUIRE(FramesUntil(setup, [&] { return Around(setup).find('R') != std::string::npos; }, 20));
+    setup.Frames(3);
+    CHECK_MESSAGE(Around(setup) == "R", "[pvp-hud-pause-shapes] " << Around(setup));
     // Cut off within the hit's second, and joined again: the HP as it is now, and nothing of what it saw before.
     CutLink(setup, true);
     REQUIRE(FramesUntil(setup, [&] { return setup.Screen().screen == PC::Screen::ResumeMatch; }, 400));
