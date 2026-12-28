@@ -16,7 +16,9 @@
 namespace {
 
 void Wait(const std::filesystem::path& given) {
-    for (int waited = 0; waited < 30000 && std::filesystem::exists(given / "given_wait"); ++waited) {
+    // On Windows a file that is just being removed cannot be asked about: it is as good as gone.
+    std::error_code gone;
+    for (int waited = 0; waited < 30000 && std::filesystem::exists(given / "given_wait", gone); ++waited) {
         std::this_thread::sleep_for(std::chrono::milliseconds(1));
     }
 }
@@ -47,9 +49,11 @@ int main(const int argc, char** argv) {
     std::filesystem::copy_file(text, given / "asked_about" / text.filename(), error);
     if (error) return 101;
     Wait(given);
-    if (std::filesystem::exists(given / "given_answer.json")) {
-        std::filesystem::copy_file(given / "given_answer.json", argv[3], error);
-        if (error) return 102;
+    const bool answers = std::filesystem::exists(given / "given_answer.json", error);
+    if (answers) std::filesystem::copy_file(given / "given_answer.json", argv[3], error);
+    if (error) { // not to be taken for one that has no answer
+        std::fputs(error.message().c_str(), stderr);
+        return 102;
     }
     std::fputs("said by the probe", stderr);
     int status = 0;
