@@ -1184,6 +1184,19 @@ TEST_CASE("client: lag compensation: the Match finds the other player where the 
     }
 }
 
+TEST_CASE("client: lag compensation: while the Match's states are late the others stand still, and so does the time the controls say") {
+    Setup setup(4);
+    setup.Loaded();
+    setup.Frames(480);
+    setup.holdMatch = true;
+    setup.Frames(4 * 10);
+    const PC::RemoteView& remote = *setup.Client().Resource<PC::RemoteView>();
+    const auto newest = setup.Sim().Resource<N::NetReplicaState>()->latestConfirmed;
+    REQUIRE(newest.has_value());
+    REQUIRE_MESSAGE(remote.timeline.tick > static_cast<double>(*newest), "the premise: the timeline went on past the newest state");
+    CHECK_MESSAGE(remote.shownBefore == std::optional<double>(*newest), "[pvp-lag-view-held]");
+}
+
 namespace {
 // The colour of the hit marker the HUD draws (its strokes run along the diagonals; the crosshair's along the axes), or
 // none when it draws none.
