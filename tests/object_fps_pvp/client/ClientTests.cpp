@@ -18099,6 +18099,10 @@ std::vector<DrawnBox> BoxesDrawn(K::World& world, const K::EntityId id) {
             box.high = {std::max(box.high.x, corner.x), std::max(box.high.y, corner.y), std::max(box.high.z, corner.z)};
             CHECK_MESSAGE((mesh.uvs[at].x == mesh.uvs[first].x && mesh.uvs[at].y == mesh.uvs[first].y), "[portal-walls-color] one colour a box");
         }
+        const GYO::Engine::Math::Vec3 middle = (box.low + box.high) * 0.5F;
+        for (std::size_t at = first; at < first + 24; ++at) {
+            CHECK_MESSAGE(GYO::Engine::Math::Dot(mesh.normals.at(at), mesh.positions[at] - middle) > 0.0F, "[portal-walls] a box's faces face out of it");
+        }
         const auto pixel = static_cast<std::size_t>(mesh.uvs[first].x * static_cast<float>((*picture)->Width())) * 4;
         const auto pixels = (*picture)->Pixels();
         REQUIRE(pixel + 3 < pixels.size());
@@ -18154,6 +18158,13 @@ TEST_CASE("client: portal rooms: a shell and its room are drawn as they are walk
         }
     }
     const std::vector<DrawnBox> outside = BoxesDrawn(world, shell);
+    const auto& objects = setup->content->game->scenes[0].objects;
+    const auto* box = std::any_cast<PW::PortalShell>(&std::ranges::find(objects, kShellId, &PW::SceneObject::id)->data.read);
+    REQUIRE(box != nullptr);
+    for (const DrawnBox& part : outside) {
+        const bool own = part.low.x >= -0.5F * box->size.x && part.high.x <= 0.5F * box->size.x && part.high.y <= box->size.y && part.low.z >= -box->size.z && part.high.z <= 0.0F;
+        CHECK_MESSAGE(own, "[portal-walls] nothing of the shell, the panel either, stands out of its size");
+    }
     // From outside on every side but the doorway's: the shell's one colour.
     for (const auto& [from, dir] : std::vector<std::pair<GYO::Engine::Math::Vec3, GYO::Engine::Math::Vec3>>{
              {{-5, 1, -0.8F}, {1, 0, 0}}, {{5, 1, -0.8F}, {-1, 0, 0}}, {{0, 9, -0.8F}, {0, -1, 0}}, {{0, 1, -9}, {0, 0, 1}}, {{0.6F, 1, 5}, {0, 0, -1}}}) {
@@ -18161,7 +18172,7 @@ TEST_CASE("client: portal rooms: a shell and its room are drawn as they are walk
     }
     const std::vector<DrawnBox> inside = BoxesDrawn(world, room);
     const GYO::Engine::Math::Vec3 middle{1.0F, 3.0F, 8.0F};
-    const auto* said = std::any_cast<PW::PortalRoom>(&std::ranges::find(setup->content->game->scenes[0].objects, kRoomId, &PW::SceneObject::id)->data.read);
+    const auto* said = std::any_cast<PW::PortalRoom>(&std::ranges::find(objects, kRoomId, &PW::SceneObject::id)->data.read);
     REQUIRE(said != nullptr);
     const auto rgb = [](const GYO::Engine::Math::Vec3& color) {
         const auto byte = [](const float v) { return static_cast<std::uint8_t>(std::lround(v * 255.0F)); };
