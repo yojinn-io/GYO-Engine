@@ -797,8 +797,8 @@
     "save-loadout-declaration 8.2"
    ],
    "file": "games/object_fps_pvp/src/client/Save.cpp",
-   "find": "    save.record.deaths += game.deaths;\n    save.body.match.reset();",
-   "replace": "    save.record.deaths += game.deaths;",
+   "find": "    save.record.deaths += deaths;\n    save.body.match.reset();",
+   "replace": "    save.record.deaths += deaths;",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: save: a settled game written back*",
    "expect": "sv-settle-entry-cleared"
@@ -923,8 +923,8 @@
     "save-loadout-declaration 17.11"
    ],
    "file": "games/object_fps_pvp/src/client/GameEnd.cpp",
-   "find": "    change.deaths = deaths.count;\n",
-   "replace": "    change.deaths = 0;\n",
+   "find": "    change.deaths = deaths;\n",
+   "replace": "    change.deaths = {};\n",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: resume: a connection that times out*",
    "expect": "ks-resume-deaths-carried"
@@ -1006,8 +1006,8 @@
     "save-loadout-declaration 17.11"
    ],
    "file": "games/object_fps_pvp/src/client/Save.cpp",
-   "find": "save.record.deaths += game.deaths + game.games;\n    save.body.match.reset();\n",
-   "replace": "save.record.deaths += game.deaths + game.games;\n",
+   "find": "save.record.deaths += deaths + (save.body.match->leg.value_or(EntryLeg{}).counted ? 1 : 0);\n    save.body.match.reset();\n",
+   "replace": "save.record.deaths += deaths + (save.body.match->leg.value_or(EntryLeg{}).counted ? 1 : 0);\n",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: resume: the menu's leave*",
    "expect": "ks-leave-entry-cleared"
@@ -1159,8 +1159,8 @@
    "id": "pvp-i4d-save-v1-refused",
    "what": "a version 1 save is not read",
    "file": "games/object_fps_pvp/include/object_fps_pvp/client/Save.hpp",
-   "find": "inline constexpr GYO::Engine::SaveVersion::Policy kSaveVersion{3, 1};",
-   "replace": "inline constexpr GYO::Engine::SaveVersion::Policy kSaveVersion{3, 2};",
+   "find": "inline constexpr GYO::Engine::SaveVersion::Policy kSaveVersion{4, 1};",
+   "replace": "inline constexpr GYO::Engine::SaveVersion::Policy kSaveVersion{4, 2};",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: save: a version 1 save reads*",
    "expect": "pvp\\-i4d\\-save\\-v1",
@@ -1801,8 +1801,8 @@
     "quest-core declaration 5.1 C8"
    ],
    "file": "games/object_fps_pvp/src/client/Save.cpp",
-   "find": "writer.Uint(save.quests.empty() ? kContainersSince : kQuestsSince);",
-   "replace": "writer.Uint(kQuestsSince);",
+   "find": "return save.quests.empty() ? kContainersSince : kQuestsSince;",
+   "replace": "return kQuestsSince;",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: save: quests are kept*",
    "expect": "qc\\-save\\-version"
@@ -1814,8 +1814,8 @@
     "quest-core declaration 5.1 C8"
    ],
    "file": "games/object_fps_pvp/src/client/Save.cpp",
-   "find": "writer.Uint(save.quests.empty() ? kContainersSince : kQuestsSince);",
-   "replace": "writer.Uint(kContainersSince);",
+   "find": "return save.quests.empty() ? kContainersSince : kQuestsSince;",
+   "replace": "return kContainersSince;",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: save: quests are kept*",
    "expect": "qc\\-save\\-(version|round\\-trip)"
@@ -1936,6 +1936,58 @@
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: portal rooms: however a player goes through*",
    "expect": "\\[portal\\-ways"
+  },
+  {
+   "id": "pvp-next-leg-counted-again",
+   "what": "the leg an entry is on already is a game more",
+   "guards": [
+    "pvp-save-next-leg declaration 8 J11"
+   ],
+   "file": "games/object_fps_pvp/src/client/Save.cpp",
+   "find": "    if (last && last->world == leg.world) return;\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: save: each leg*",
+   "expect": "pvp\\-next\\-record"
+  },
+  {
+   "id": "pvp-next-leg-not-written",
+   "what": "a receipt on a later leg writes nothing: its game is not counted",
+   "guards": [
+    "pvp-save-next-leg declaration 8 J11"
+   ],
+   "file": "games/object_fps_pvp/src/client/GameEnd.cpp",
+   "find": "    if (entered.receipt && entered.leg == leg) return {};",
+   "replace": "    if (entered.receipt) return {};",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: next leg: a player goes on*",
+   "expect": "pvp\\-next\\-record"
+  },
+  {
+   "id": "pvp-next-gate-settles",
+   "what": "whoever sets off to a leg it carries its items to is settled at the gate",
+   "guards": [
+    "pvp-save-next-leg declaration 8 J4"
+   ],
+   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
+   "find": "    if (next.Read().carries) {\n        endRounds();\n        return {};\n    }\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: next leg: whoever sets off*",
+   "expect": "pvp\\-next\\-carry"
+  },
+  {
+   "id": "pvp-next-items-from-client",
+   "what": "the players are made from what the Clients hand in again, not from what they held",
+   "guards": [
+    "pvp-save-next-leg declaration 8 J5"
+   ],
+   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
+   "find": "    if (next->carries) {\n        // Every",
+   "replace": "    if (false) {\n        // Every",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: next leg: whoever sets off*",
+   "expect": "pvp\\-next\\-(carry|loading)"
   }
  ]
 }

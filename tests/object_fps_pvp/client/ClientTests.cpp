@@ -10373,7 +10373,7 @@ TEST_CASE("client: resume: a connection that times out joins the game again: the
     REQUIRE(setup->Client().Resource<PC::ClientView>()->ownPlayer != 0);
     CutLink(*setup, true);
     REQUIRE_MESSAGE(FramesUntil(*setup, [&] { return setup->Screen().screen == PC::Screen::ResumeMatch; }, 400), "[ks-timeout-resumes]");
-    CHECK_MESSAGE(setup->Screen().deaths == 1, "[ks-resume-deaths-carried] the game's death goes along: " << setup->Screen().deaths);
+    CHECK_MESSAGE(setup->Screen().deaths.count == 1, "[ks-resume-deaths-carried] the game's death goes along: " << setup->Screen().deaths.count);
     CHECK_MESSAGE(ReadBack(directory).body.match.has_value(), "[ks-timeout-keeps-entry]");
     CHECK(ReadBack(directory).record.deaths == 0);
     CutLink(*setup, false);
@@ -10544,20 +10544,34 @@ TEST_CASE("client: multiplayer: on a stage that takes the items and is not in th
     }
 }
 
-TEST_CASE("client: resume: a game not in the record given up on the reconnection's screen adds no death; one the save alone still knows counts") {
+TEST_CASE("client: resume: a game given up on the reconnection's screen: its deaths and its leaving count if its last leg is in the record, after a restart too") {
     TempDirectory directory;
-    const PC::SaveEntry entry{0x9f3c2a7b11d04e58ULL, kMatchId, 7, PC::EntryRoom{3, "127.0.0.1:1"}, 30.0, true};
-    WriteStart(directory, EntrySave(entry));
-    const PC::PlayerRecord before = ReadBack(directory).record;
-    // As a game cut off goes there: with its entry and its two deaths. counted: what that game's stage said.
-    PC::EntryCarried carried{.request = entry.request, .items = MultiSave().body.items, .receipt = true, .inSave = true};
-    std::uint64_t deaths = 3;
-    SUBCASE("in the record") {}
+    PC::SaveEntry entry{0x9f3c2a7b11d04e58ULL, kMatchId, 7, PC::EntryRoom{3, "127.0.0.1:1"}, 30.0, true, PC::EntryLeg{2, true}};
+    std::uint64_t deaths = 1;
+    PC::ScreenChange resume{.screen = PC::Screen::ResumeMatch};
+    // As a game cut off goes there: with its entry and its two deaths on that leg.
+    const auto cutOff = [&] {
+        resume.entry = PC::EntryCarried{.request = entry.request, .items = MultiSave().body.items, .receipt = true, .inSave = true, .leg = entry.leg};
+        resume.deaths = PC::MultiDeaths{.leg = *entry.leg, .count = 2};
+    };
+    SUBCASE("in the record") {
+        cutOff();
+        deaths = 3;
+    }
     SUBCASE("not in it") {
-        carried.counted = false;
+        entry.leg->counted = false;
+        cutOff();
         deaths = 0;
     }
-    Setup setup(1, 4, 0, PC::ScreenChange{.screen = PC::Screen::ResumeMatch, .entry = carried, .deaths = 2, .resume = PC::ResumeState{.entry = entry}}, directory.Utf8());
+    SUBCASE("restarted, in the record") {}
+    SUBCASE("restarted, not in it") {
+        entry.leg->counted = false;
+        deaths = 0;
+    }
+    WriteStart(directory, EntrySave(entry));
+    const PC::PlayerRecord before = ReadBack(directory).record;
+    resume.resume = PC::ResumeState{.entry = entry, .atStart = !resume.entry.has_value()};
+    Setup setup(1, 4, 0, resume, directory.Utf8());
     setup.Load();
     REQUIRE(Canvas(setup) == "resume");
     setup.Press(I::KeyCode::Enter);
@@ -10565,10 +10579,10 @@ TEST_CASE("client: resume: a game not in the record given up on the reconnection
     REQUIRE(Canvas(setup) == "resume_cancel");
     setup.Press(I::KeyCode::Tab);
     setup.Press(I::KeyCode::Enter);
-    REQUIRE(FramesUntil(setup, [&] { return setup.Screen().screen == PC::Screen::Lobby; }, 60));
+    REQUIRE(FramesUntil(setup, [&] { return setup.Screen().screen != PC::Screen::ResumeMatch; }, 60));
     const PC::PlayerSave save = ReadBack(directory);
     CHECK(!save.body.match);
-    CHECK_MESSAGE(save.record == (PC::PlayerRecord{before.games, before.deaths + deaths}), "[pvp-res-record-resume] " << save.record.deaths);
+    CHECK_MESSAGE(save.record == (PC::PlayerRecord{before.games, before.deaths + deaths}), "[pvp-res-record-resume] [pvp-next-record-deaths] " << save.record.deaths);
 }
 
 TEST_CASE("client: resume: a Match other than the entry's is handed nothing: the game is over") {
@@ -16290,12 +16304,12 @@ struct CoopGame {
         : CoopGame(given, {Leg{BareArena(), *ShippedContent()->FindStage("raid")}, Leg{SafehouseArena(), SafehouseStage()}}, room, adjust, gateway, afterFailure) {}
     CoopGame(const TempDirectory& given, const std::vector<Leg>& legs, const std::uint64_t room = 0,
              const std::function<void(PC::ClientStart&)>& adjust = QuickReconnect, std::optional<GYO::Engine::OS::SocketAddress> gateway = std::nullopt,
-             const std::optional<std::size_t> afterFailure = 0)
+             const std::optional<std::size_t> afterFailure = 0, const std::shared_ptr<const PW::GameContent>& base = HoldContent(30.0))
         : directory(given) {
         WriteStart(directory, MultiSave());
         const auto cooperation = ShippedContent()->FindTeamRules("cooperation");
         REQUIRE(cooperation);
-        auto [trip, expedition] = WithExpedition(HoldContent(30.0), legs, afterFailure);
+        auto [trip, expedition] = WithExpedition(base, legs, afterFailure);
         content = std::move(trip);
         progress = std::make_shared<PW::ExpeditionProgress>(PW::ExpeditionProgress{expedition, 0, {}});
         PC::ScreenChange game = GameScreen();
@@ -16343,10 +16357,10 @@ struct CoopGame {
 };
 
 // The same on a trip whose legs both take the carried items (pvp-save-next-leg declaration 4): the carrying safehouse,
-// then the raid. The other Client leaves at once: the own player alone is the team.
+// or another stage as the home, then the raid. The other Client leaves at once: the own player alone is the team.
 struct CarryGame final : CoopGame {
-    explicit CarryGame(const TempDirectory& given)
-        : CoopGame(given, {Leg{SafehouseArena(), StageNamed("safehouse_carry")}, Leg{BareArena(), StageNamed("raid")}}) {
+    explicit CarryGame(const TempDirectory& given, const std::string& home = "safehouse_carry", const std::shared_ptr<const PW::GameContent>& base = HoldContent(30.0))
+        : CoopGame(given, {Leg{SafehouseArena(), StageNamed(home)}, Leg{BareArena(), StageNamed("raid")}}, 0, QuickReconnect, std::nullopt, 0, base) {
         OtherLeaves();
         REQUIRE(FramesUntil(*setup, [&] { return Match().Resource<PW::MatchSeats>()->seats->Left(2); }, 60));
     }
@@ -16368,6 +16382,22 @@ struct CarryGame final : CoopGame {
     }
     bool On(const std::string& stage) {
         return setup->Screen().screen == PC::Screen::MultiGame && setup->Screen().stage == stage && PC::StatusOf(setup->Client()).playing;
+    }
+    // The raid's receipt is written: the save as before but for the leg, a game more.
+    void Reached(const PC::PlayerSave& before) {
+        REQUIRE_MESSAGE(FramesUntil(*setup, [&] { return ReadBack(directory).body.match->leg != before.body.match->leg; }, 400), "[pvp-next-record] " << File());
+        PC::PlayerSave after = ReadBack(directory);
+        CHECK_MESSAGE((after.body.match->leg->counted && after.record == PC::PlayerRecord{before.record.games + 1, before.record.deaths}), "[pvp-next-record] " << File());
+        after.body.match->leg = before.body.match->leg;
+        after.record = before.record;
+        CHECK_MESSAGE(after == before, "[pvp-next-carry] nothing else written on the way: " << File());
+    }
+    // The own player dies at home and is back; its Client has counted it (on its leg, so many).
+    void Die(const std::uint64_t count) {
+        const K::EntityId own = PlayerOf(Match(), 1);
+        KillAtMatch(*setup);
+        REQUIRE_MESSAGE(FramesUntil(*setup, [&] { return setup->Client().Resource<PC::MultiDeaths>()->count == count; }, 60), "[pvp-next-record-deaths] " << count);
+        REQUIRE(FramesUntil(*setup, [&] { return Match().Get<PW::PlayerCombat>(own)->life == sim::LifeState::Alive; }, 400));
     }
     // Entered anew after the raid: another entry in the save, received.
     bool EnteredAnew() { return Received(directory) && ReadBack(directory).body.match->request != request; }
@@ -16750,18 +16780,57 @@ TEST_CASE("client: next leg: a player goes on with what it holds: the save as it
     TempDirectory directory;
     CarryGame game(directory);
     Setup& setup = *game.setup;
-    const std::string before = game.File();
+    const PC::PlayerSave before = ReadBack(directory);
+    CHECK_MESSAGE((before.record == PC::PlayerRecord{} && !before.body.match->leg->counted), "[pvp-next-record] not at home: " << game.File());
+    game.Die(1);
     const std::vector<PW::CarriedItem> held = game.IntoTheRaid();
     REQUIRE_MESSAGE(FramesUntil(setup, [&] { return PlayerOf(game.Match(), 1) != 0 && game.Match().Resource<PW::SeatedPlayers>()->vacant.empty(); }, 400),
                     "[pvp-next-carry] taken over");
     CHECK_MESSAGE(PW::CarriedOf(game.Match(), PlayerOf(game.Match(), 1)) == held, "[pvp-next-carry] as it was at the gate");
-    CHECK_MESSAGE(game.File() == before, "[pvp-next-carry] nothing written on the way: " << game.File());
+    game.Reached(before);
     game.Match().ResourceMut<EndRounds>()->users.push_back(1);
     REQUIRE_MESSAGE(FramesUntil(setup, [&] { return game.On("safehouse_carry") && game.EnteredAnew(); }, 4000), "[pvp-next-extract-settles] " << game.File());
     // What the settlement wrote is what the new entry handed in.
     CHECK_MESSAGE(PW::CarriedOf(game.Match(), PlayerOf(game.Match(), 1)) == held, "[pvp-next-extract-settles] what it took out, on at home");
     CHECK_MESSAGE(ReadBack(directory).body.items.empty(), "[pvp-next-extract-settles] in the Match, not in the save too: " << game.File());
+    CHECK_MESSAGE(ReadBack(directory).record == (PC::PlayerRecord{1, 0}), "[pvp-next-record] home again: " << game.File());
+    REQUIRE(setup.Screen().round.has_value());
+    CHECK_MESSAGE(setup.Screen().round->deaths == 0, "[pvp-next-record-deaths] the box: none in the raid");
     CHECK_MESSAGE(FramesUntil(setup, [&] { return CanvasShown(setup, "round"); }, 400), "[pvp-next-extract-settles] the box: " << Canvas(setup));
+}
+
+// (pvp-save-next-leg declaration 5.2, J12.)
+TEST_CASE("client: next leg: a death counts by the leg it was died on, however the ticks of the two lie") {
+    TempDirectory directory;
+    SUBCASE("twice at home, once in the raid that is in the record") {
+        CarryGame game(directory);
+        Setup& setup = *game.setup;
+        game.Die(1);
+        setup.Frames(600);
+        game.Die(2);
+        const std::uint64_t seen = setup.Client().Resource<PC::MultiDeaths>()->respawnSeen;
+        static_cast<void>(game.IntoTheRaid());
+        KillAtMatch(setup);
+        CHECK_MESSAGE(game.Match().Get<PW::PlayerCombat>(PlayerOf(game.Match(), 1))->respawnTick < seen, "[pvp-next-record-deaths] the premise: an earlier tick");
+        // A death ends the round there.
+        REQUIRE_MESSAGE(FramesUntil(setup, [&] { return game.EnteredAnew(); }, 6000), "[pvp-next-record-deaths] " << game.File());
+        CHECK_MESSAGE(ReadBack(directory).record == (PC::PlayerRecord{1, 1}), "[pvp-next-record-deaths] " << game.File());
+        REQUIRE(setup.Screen().round.has_value());
+        CHECK_MESSAGE(setup.Screen().round->deaths == 1, "[pvp-next-record-deaths] the box: the raid's " << setup.Screen().round->deaths);
+    }
+    SUBCASE("twice at home, that is in the record, cut off in between; once in a raid that is not") {
+        CarryGame game(directory, "field", Uncounted(HoldContent(30.0), "raid"));
+        Setup& setup = *game.setup;
+        game.Die(1);
+        game.CutOff();
+        CutLink(setup, false);
+        REQUIRE_MESSAGE(FramesUntil(setup, [&] { return game.On("field"); }, 4000), setup.Screen().status);
+        game.Die(2);
+        static_cast<void>(game.IntoTheRaid());
+        KillAtMatch(setup);
+        REQUIRE_MESSAGE(FramesUntil(setup, [&] { return game.EnteredAnew(); }, 6000), "[pvp-next-record-deaths] " << game.File());
+        CHECK_MESSAGE(ReadBack(directory).record == (PC::PlayerRecord{2, 2}), "[pvp-next-record-deaths] home twice, two deaths there: " << game.File());
+    }
 }
 
 TEST_CASE("client: next leg: cut off before the raid's settlement came, the team home by then: written, its box shown, and played on there with a new entry") {
@@ -16798,10 +16867,10 @@ TEST_CASE("client: next leg: cut off before the raid's settlement came, the team
     PressOn(setup, "round");
     REQUIRE_MESSAGE(FramesUntil(setup, [&] { return !CanvasShown(setup, "round"); }, 60), "[pvp-next-late-settlement] the box closed");
     CHECK_MESSAGE(game.Walks(), "[pvp-next-late-settlement] played on");
-    // Written once: a game for each entry, nothing beside what is in the Match.
+    // Written once: a game for the raid, nothing beside what is in the Match.
     setup.Frames(200);
     const PC::PlayerSave save = ReadBack(directory);
-    CHECK_MESSAGE((save.record == PC::PlayerRecord{2, 0} && save.body.items.empty() && save.stash == stash), "[pvp-next-late-settlement] once: " << game.File());
+    CHECK_MESSAGE((save.record == PC::PlayerRecord{1, 0} && save.body.items.empty() && save.stash == stash), "[pvp-next-late-settlement] once: " << game.File());
 }
 
 TEST_CASE("client: next leg: cut off as the team sets off, found gone by the Match before that or only then: in the raid with what it held, and played on there once back") {
@@ -16809,7 +16878,7 @@ TEST_CASE("client: next leg: cut off as the team sets off, found gone by the Mat
     CarryGame game(directory);
     Setup& setup = *game.setup;
     const std::vector<PW::CarriedItem> held = PW::CarriedOf(game.Match(), PlayerOf(game.Match(), 1));
-    const std::string before = game.File();
+    const PC::PlayerSave before = ReadBack(directory);
     const auto foundGone = [&] { return game.Match().Resource<PW::SeatedPlayers>()->vacant.contains(1); };
     CutLink(setup, true);
     SUBCASE("before") {
@@ -16825,7 +16894,7 @@ TEST_CASE("client: next leg: cut off as the team sets off, found gone by the Mat
     CutLink(setup, false);
     REQUIRE_MESSAGE(FramesUntil(setup, [&] { return game.On("raid"); }, 6000), "[pvp-next-away-client] " << setup.Screen().status);
     CHECK_MESSAGE(PW::CarriedOf(game.Match(), PlayerOf(game.Match(), 1)) == held, "[pvp-next-away-client] with what it held");
-    CHECK_MESSAGE(game.File() == before, "[pvp-next-away-client] the same entry: " << game.File());
+    game.Reached(before);
     CHECK_MESSAGE(game.Walks(), "[pvp-next-away-client] played on");
 }
 
@@ -17051,7 +17120,7 @@ TEST_CASE("client: resume: an attempt that meets another game counts the deaths 
     setup->Frames(60);
     CutLink(*setup, true);
     REQUIRE(FramesUntil(*setup, [&] { return setup->Screen().screen == PC::Screen::ResumeMatch; }, 400));
-    REQUIRE(setup->Screen().deaths == 1);
+    REQUIRE(setup->Screen().deaths.count == 1);
     PC::PlayerSave other = ReadBack(directory);
     other.body.match->match = kMatchId + 1;
     REQUIRE(PC::WriteSave(PC::SavePath(directory.Utf8()), other).has_value());
@@ -17112,7 +17181,7 @@ TEST_CASE("client: resume: an attempt left before it connects gives the game up 
     setup->Frames(10);
     CutLink(*setup, true);
     REQUIRE(FramesUntil(*setup, [&] { return setup->Screen().screen == PC::Screen::ResumeMatch; }, 400));
-    REQUIRE(setup->Screen().deaths == 1);
+    REQUIRE(setup->Screen().deaths.count == 1);
     AskLeaveWhileLoading(*setup);
     CHECK(ReadBack(directory).body.match.has_value());
     ConfirmLeave(*setup);

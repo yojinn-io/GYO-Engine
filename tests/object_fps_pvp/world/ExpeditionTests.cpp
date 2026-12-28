@@ -213,13 +213,14 @@ TEST_CASE("world: expeditions: the carrying safehouse: the safehouse's map with 
     REQUIRE_MESSAGE(trip.legs.size() == 2, "[pvp-next-shipped]");
     CHECK_MESSAGE((trip.legs[0].arena == content.FindArena("safehouse_team") && trip.legs[0].stage == *stage), "[pvp-next-shipped]");
     CHECK_MESSAGE((trip.legs[1].arena == content.FindArena("kiriyu_extraction_250m") && trip.legs[1].stage == content.FindStage("raid")), "[pvp-next-shipped]");
-    CHECK_MESSAGE(trip.afterLast == PW::AfterLast::First, "[pvp-next-shipped]");
+    CHECK_MESSAGE((trip.afterLast == PW::AfterLast::First && trip.afterFailure == std::optional<std::size_t>{0}), "[pvp-next-shipped]");
     for (const PW::WorldEnd end : {PW::WorldEnd::Match, PW::WorldEnd::Local}) {
         const PW::RuleTables tables = content.RulesOf(end, 0, *stage).tables;
         const PW::RuleTables safehouse = content.RulesOf(end, 0, *content.FindStage("safehouse")).tables;
         const PW::RuleTables raid = content.RulesOf(end, 0, *content.FindStage("raid")).tables;
         CHECK_MESSAGE(tables.entry.Takes(), "[pvp-next-shipped]");
-        CHECK_MESSAGE(tables.harm == safehouse.harm, "[pvp-next-shipped] nobody is hurt");
+        CHECK_MESSAGE((tables.harm == safehouse.harm && tables.death == safehouse.death), "[pvp-next-shipped] nobody is hurt");
+        CHECK_MESSAGE((!PW::CountsInRecord(tables) && PW::CountsInRecord(raid)), "[pvp-next-shipped] the raid alone is in the record");
         CHECK_MESSAGE(tables.playerActions == raid.playerActions, "[pvp-next-shipped] guns fire, items are dropped and taken");
     }
 }

@@ -204,8 +204,8 @@ TEST_CASE("world: hand-in: the codecs read back what they write; an id longer th
     REQUIRE(PW::CarriedOutCodec().decode(failedReader, outBack));
     CHECK_MESSAGE(outBack.result == PW::RoundResult::Failed, "[pvp-extract-wire] how the round ended");
     // The result is followed by the report (its cause, two numbers of four bytes and an empty list's count) and the World's
-    // four bytes.
-    const std::size_t cause = bytes.size() - 16;
+    // four bytes, and whether it is in the record and the player goes on.
+    const std::size_t cause = bytes.size() - 17;
     std::vector<std::byte> unknown = bytes;
     unknown[cause - 1] = std::byte{2};
     N::NetReader unknownReader(unknown);
@@ -271,13 +271,14 @@ TEST_CASE("world: hand-in: the codecs carry a tree: what is inside each item, at
     CHECK_MESSAGE((RoundTrip(PW::HandInCarriedCodec(), handIn, back) && back == handIn), "[pvp-i4d-wire-tree]");
     PW::CarriedOut out{77, 5, {{3, "no item has this id"}}, handIn.items};
     out.world = 7;
-    out.goesOn = true;
+    SUBCASE("in the record") { out.counted = true; }
+    SUBCASE("goes on") { out.goesOn = true; }
     PW::CarriedOut outBack;
     REQUIRE(RoundTrip(PW::CarriedOutCodec(), out, outBack));
     outBack.peer = out.peer;
     CHECK_MESSAGE(outBack == out, "[pvp-i4d-wire-tree] CarriedOut");
     CHECK_MESSAGE(PW::HandInCarriedCodec().version == 2U, "[pvp-i4d-wire-version] the encoding changed");
-    CHECK_MESSAGE(PW::CarriedOutCodec().version == 5U, "[pvp-i4d-wire-version] 5: the World it was settled in, and whether its player goes on");
+    CHECK_MESSAGE(PW::CarriedOutCodec().version == 5U, "[pvp-i4d-wire-version] 5: the World it was settled in, whether that is in the record, and whether its player goes on");
     CHECK_MESSAGE(PW::CarriedReceivedCodec().version == 1U, "[pvp-i4d-wire-version] the receipt's encoding did not");
     // 8 deep reads; 9 does not (the tree, not the message, is broken).
     REQUIRE(object_fps_pvp::test::Depth(Chain(8)) == 8U);
@@ -1599,6 +1600,7 @@ TEST_CASE("world: next leg: a leg with a gate and an extraction point: one out i
     SeatUser(session, 0, 1, 651);
     SeatUser(session, 1, 2, 652, kSmall);
     session.Extract(0, 1);
+    CHECK_FALSE_MESSAGE(session.Driver(0).outs.front().counted, "[pvp-next-record] settled at home");
     session.Frames(30);
     REQUIRE_MESSAGE(session.progress->leg == 0, "[pvp-next-gate-and-point] user 2 is still there");
     session.Depart({2});
@@ -1634,6 +1636,7 @@ TEST_CASE("world: next leg: one cut off as it was settled finds the others on th
     REQUIRE_MESSAGE(session.FramesUntil([&] { return !session.Driver(2).outs.empty(); }, 60), "[pvp-next-late-settlement]");
     session.Frames(10);
     CHECK_MESSAGE((session.Driver(2).left == 0 && session.Driver(2).outs.front().goesOn), "[pvp-next-late-settlement] it is not told to leave");
+    CHECK_MESSAGE(session.Driver(2).outs.front().counted, "[pvp-next-record] of the raid, though the match is at home");
     session.HandIn(2, 663);
     REQUIRE_MESSAGE(session.FramesUntil([&] { return !session.Driver(2).receipts.empty(); }, 120), "[pvp-next-late-settlement]");
     CHECK_MESSAGE(PlayersOf(session.Match(), 2) == 1, "[pvp-next-late-settlement] seated with a new entry");
@@ -1659,13 +1662,26 @@ TEST_CASE("world: next leg: one settled and not connected as the others set off 
     CHECK_MESSAGE(PlayersOf(session.Match(), 2) == 0, "[pvp-next-left-told]");
 }
 
+TEST_CASE("world: next leg: cooperation: set off, and all dead before they were ready to go: where a failure leads, not on") {
+    CarrySession session(2);
+    SeatUser(session, 0, 1, 681);
+    SeatUser(session, 1, 2, 682);
+    session.Depart({});
+    session.Frames(10);
+    REQUIRE(session.progress->moves == 0);
+    session.Match().ResourceMut<EndRounds>()->failed = {1, 2};
+    REQUIRE(session.FramesUntil([&] { return session.progress->moves == 1; }, 120));
+    CHECK_MESSAGE(session.progress->leg == 0, "[pvp-next-all-failed] " << session.progress->leg);
+    CHECK_MESSAGE(session.progress->carriedOn.empty(), "[pvp-next-all-failed] nobody comes along");
+}
+
 // Where the team goes after a raid (pvp-stage-item-rules declaration 8.4; J26, J27): the safehouse and two raids, the
 // first raid played.
 namespace {
 
 struct FailureSession final : CoopSession {
     explicit FailureSession(const std::optional<std::size_t> afterFailure, const std::size_t leg = 1, const int endpoints = 2)
-        : CoopSession(endpoints, 15.0, Trip(afterFailure, leg)) {}
+        : CoopSession(endpoints, 15.0, Trip(afterFailure, leg), Cooperation()) {}
     static std::pair<std::shared_ptr<PW::ExpeditionProgress>, std::shared_ptr<const PW::GameContent>> Trip(const std::optional<std::size_t> afterFailure, const std::size_t leg) {
         const Leg raid{0, ShippedStage("raid")};
         const auto [content, expedition] = WithExpedition(ShippedContent(), {Leg{0, ShippedStage("safehouse")}, raid, raid}, afterFailure);

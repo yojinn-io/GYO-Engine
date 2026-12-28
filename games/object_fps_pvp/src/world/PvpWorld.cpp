@@ -1901,7 +1901,7 @@ K::SystemResult SettleRounds(K::MessageReader<EndRound> ends, K::Query<K::Read<O
             continue;
         }
         const auto [peer, player] = *found;
-        CarriedOut out{.peer = peer, .result = end->result, .world = link->generation};
+        CarriedOut out{.peer = peer, .result = end->result, .world = link->generation, .counted = CountsInRecord(rules->tables)};
         std::vector<CarriedItem> carried = CarriedOf(*rules, held, items, states, player);
         if (!failed) out.items = carried;
         out.report = ReportRound(end->result, over.Get<RoundOver>(player), *players.Get<PlayerCombat>(player), *players.Get<RoundTally>(player),

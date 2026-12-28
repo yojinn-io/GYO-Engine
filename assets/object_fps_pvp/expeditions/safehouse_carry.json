@@ -1,7 +1,8 @@
 {
-  "version": 3,
+  "version": 4,
   "id": "safehouse_carry",
   "name": "セーフハウス（持ち物テスト）",
   "legs": [ { "arena": "safehouse_team", "stage": "safehouse_carry" }, { "arena": "kiriyu_extraction_250m", "stage": "raid" } ],
-  "after_last": "first"
+  "after_last": "first",
+  "after_failure": { "leg": 0 }
 }
