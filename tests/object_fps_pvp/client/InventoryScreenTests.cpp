@@ -220,7 +220,7 @@ TEST_CASE("client: inventory: the shipped page: every slot of the character and 
     const auto backdrop = parsed->colors.find(parsed->canvases[0].backdropColor);
     REQUIRE(backdrop != parsed->colors.end());
     CHECK_MESSAGE(backdrop->second.alpha == 1.0F, "[pvp-invui-whole-screen]");
-    CHECK_MESSAGE(PC::SlotPlaceProblems(*object_fps_pvp::test::ShippedContent(), ShippedLayout()).empty(), "[pvp-invui-place-left-out]");
+    CHECK_MESSAGE(PC::SlotPlaceProblems(*object_fps_pvp::test::ContentAsShipped(), ShippedLayout()).empty(), "[pvp-invui-place-left-out]");
     struct Box {
         double x, y, w, h;
         [[nodiscard]] bool In(const Box& o) const { return x >= o.x && y >= o.y && x + w <= o.x + o.w && y + h <= o.y + o.h; }
@@ -419,6 +419,7 @@ TEST_CASE("client: inventory: each refusal says its refusal.item line of the shi
         {PW::ItemRefusal::TooDeep, "refusal.item.too_deep"},         {PW::ItemRefusal::SlotTaken, "refusal.item.slot_taken"},
         {PW::ItemRefusal::BadCount, "refusal.item.bad_count"},       {PW::ItemRefusal::NotRevealed, "refusal.item.not_revealed"},
         {PW::ItemRefusal::WornFromSave, "refusal.item.worn_from_save"}, {PW::ItemRefusal::NotEmpty, "refusal.item.not_empty"},
+        {PW::ItemRefusal::NotAllowedHere, "refusal.item.not_allowed_here"},
     };
     REQUIRE(said.size() == PW::kItemRefusals);
     for (const auto& [refusal, id] : said) {
@@ -582,8 +583,11 @@ TEST_CASE("client: inventory: the page's bindings: no pack worn, the search's co
 }
 
 TEST_CASE("client: inventory: the shipped lines name every slot of the game; a slot not named is told") {
-    CHECK_MESSAGE(PC::LeftOutSlotLines(*object_fps_pvp::test::ShippedContent(), ShippedLines()).empty(), "[pvp-i4u-slot-left-out] the shipped content");
-    const std::vector<std::string> left = PC::LeftOutSlotLines(*object_fps_pvp::test::ShippedContent(), present::UiLines{});
+    CHECK_MESSAGE(PC::LeftOutSlotLines(*object_fps_pvp::test::ContentAsShipped(), ShippedLines()).empty(), "[pvp-i4u-slot-left-out] the shipped content");
+    // Of the containers the backpack alone: the shipped list may have others.
+    PW::GameContent one = *object_fps_pvp::test::ShippedContent();
+    std::erase_if(one.items, [](const auto& item) { return item.id != "pack_basic"; });
+    const std::vector<std::string> left = PC::LeftOutSlotLines(one, present::UiLines{});
     CHECK_MESSAGE(left.size() == 27U, "[pvp-i4u-slot-left-out] the character's 9 and the backpack's 18, each once: " << left.size());
     CHECK_MESSAGE(left.front() == "the line slot.primary (the slot's name does not show)", "[pvp-i4u-slot-left-out] " << left.front());
     // Of the places: the pockets that the grid has no cell for.

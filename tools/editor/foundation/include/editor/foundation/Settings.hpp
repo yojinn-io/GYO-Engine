@@ -8,6 +8,7 @@
 
 #include <array>
 #include <cstddef>
+#include <memory>
 #include <optional>
 #include <string>
 #include <vector>
@@ -41,6 +42,8 @@ struct LastView final {
     double pitch = 0;
     // The build folder chosen by hand; none while the newest is taken.
     std::optional<std::string> build;
+    // The file that was shown in the data's workspace; none when another workspace was.
+    std::optional<std::string> data{};
 };
 
 // None when there is none, or it is not one: opening a project does not fail for it.
@@ -50,5 +53,7 @@ struct LastView final {
 // The build the game is asked through: the one chosen by hand, or the newest when none is. NotBuilt when the chosen one
 // is gone, also when there is another: that one would answer for another version of the game.
 [[nodiscard]] Result<GameBuild> BuildToAsk(const Project& project, const Workspace& workspace);
+// The game is asked through BuildToAsk, looked for at every question.
+[[nodiscard]] PendingSave::Ask AskGame(std::shared_ptr<const Project> project, const Workspace& workspace);
 
 } // namespace editor

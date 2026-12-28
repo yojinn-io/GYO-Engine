@@ -3,7 +3,7 @@
 
 2026-12-27，任務卡，作者 Opus 5.6／high。上層：主會話（架構師）。
 
-**狀態：第 1 個 PR 使用者 2026-12-28 同意動工（監控卡，原話「轉給主會話，前四件都照建議」），實作中。第 2、3 個 PR 照第 6.0 節的順序，等第 1 個 PR 之後。**
+**狀態：第 1 個 PR 已合併（#663，master `a4618d62f`；使用者 2026-12-28 同意動工，監控卡，原話「轉給主會話，前四件都照建議」）。第 2 個 PR 實作中（分支 `claude/pvp-stage-player-actions`，2026-12-28 動工）。第 3 個 PR 照第 6.0 節的順序。**
 
 - **存檔流程另開設計卡**（`v8-product-pvp-save-flow`，只寫設計）。使用者看完這份設計後說（2026-12-27，由主會話轉達，原話）：「我大概明白了，這個應該是之前的存檔設計的問題，你開一個設計卡來重新梳理這個存檔流程，設計一套新的方式（滿足，單人和聯機差異）」。對這份宣告的影響：
   - **新設計 2026-12-28 定案**（`48b2285a2` 的 `pvp-save-flow-design.zh-Hant.md`）：安全屋不再「穿存檔的副本」，和別張圖一樣把東西收進對局。`worn` 在它的第 5 個 PR 拿掉。
@@ -303,10 +303,12 @@ rules/player_actions_none.json
 | `PvpWorld.cpp:989`、`WearItems.cpp:136` | 不動 | 不動 |
 | `Rules.cpp`、`RuleTables` | 不動 | `kRuleKinds` 多一列；`LoadRules` 多一個組合檢查（第 3.1 節）；`kRulesDigestTag` 取當時的下一號（#653 合併後是 17） |
 | `ItemRefusal` | 不動 | 最後加 `NotAllowedHere`（14），既有編號不變 |
-| Client | 不動 | `ItemRequestsSent.cpp:42`、`InventoryScreen.cpp:500-501`、`:892`、`GroundView.cpp:67-77` 改問 `JudgeAction` |
+| Client | 不動 | `ItemRequestsSent.cpp:42`、`InventoryScreen.cpp:500-501`、`:892`、`GroundView.cpp:67-77` 改問 `JudgeAction`。屍體與寶箱的「調べる」提示同樣改問（`CorpseView.cpp`、`FixtureView.cpp`）：不能翻找的地方，三種東西的提示要一致 |
 
 - 理由直接用現成的 `ItemRefusal`：連線的編號、日文、頁面的顯示都已經有。它現在也管到開槍，名字偏窄；改名會碰 21 個檔，這批不改。
 - `ItemRequestsSent.cpp:42` 現在比權威端少看一項「開始的那一刻到了沒」，所以開場前那一小段會送出一個多半會被拒絕的請求。改問同一套之後就不送了。這是兩份判斷已經寫得不一樣的實例。
+- 同一個原因，開始的那一刻之前，畫面也不再提示撿和翻找（所有場地）；那時 E 本來就沒有作用。
+- 不能撿的場地，長按 E 不畫圓環、不說「拾えなかった」：長按只在這個鍵有作用時才算（`ClientWorld.cpp` 的 `AskOfE`）。
 - `worn` 而且 `fire_guns` 是 `true` 時：槍照存檔的彈數擊發但不扣，等於 12-23 問過的「能開槍、不扣子彈」。
 - 存檔、`WearCarried`、`entry` 的格式都不動。
 
@@ -457,7 +459,7 @@ rules/player_actions_none.json
 | J5 | 在 `taken` 的場地把 `fire_guns` 設成 `false`：不擊發、沒有空槍聲、拳頭照打、**裝彈照常** | `WearTests` |
 | J6 | **必然的只跟 `worn` 走**：`worn` 而 `fire_guns` 是 `true`，擊發但彈數不變、不裝彈，重生後彈數仍等於清單；搬動請求照舊回 `WornFromSave` | `WearTests` |
 | J7 | 安全屋的行為不變：不擊發、不裝彈、不撿、丟不掉，清單前後相同 | 既有的 `WearTests` 兩條 |
-| J8 | 安全屋拖到畫面外：存檔不變，紅字「ここでは捨てられない」；放在頁面上沒對到格子仍是「枠の上で離してください」。單人、多人各一。`taken` 的場地禁止丟時，「捨てる」不顯示，看著地上的東西沒有撿的提示 | `ClientTests` |
+| J8 | 安全屋拖到畫面外：存檔不變，紅字「ここでは捨てられない」；放在頁面上沒對到格子仍是「枠の上で離してください」。單人、多人各一。不是 `worn` 的場地（測試用 `training`）禁止丟時，「捨てる」不顯示；看著地上的東西、屍體、寶箱沒有提示，長按 E 也沒有圓環和字 | `ClientTests` |
 | J9 | **新的安全屋只寫資料就能玩**：把出貨內容複製到暫存資料夾，加新的 arena、scene、場地、遠征（都是新 id），`player_actions` 寫「不能丟、可以開槍」，**不改程式**。Match：載入，槍打得出去、彈數不變，丟回 `NotAllowedHere`。Client：房間選得到，進去後 Tab 是存檔的頁面、X 進倉庫，出發到撤離圖，失敗後回到**新的**這一張。單人、多人各一 | `SafehouseTests`、`ClientTests` |
 | J10 | 同一份資料改寫成「可以丟」：不載入，錯誤寫出新場地的檔名。存檔流程的新設計若讓它能丟，這一條跟著改 | `RuleLayerTests` |
 
@@ -465,7 +467,7 @@ J9 另外用建好的 Match 和 Client 各跑一次，內容用 `--content` 指�
 
 J4 與 J5 用 `taken` 的場地，是因為在那裡 `worn` 是 `false`：程式若還偷看 `worn`，測試就會失敗。
 
-**突變**，id 前綴 `pvp-act-`。
+**突變**，id 前綴 `pvp-act-`。第 2 個 PR 動工時已有 #662 的規則：新寫的突變不進長期清單，跑過後列在合併前核准頁；清單裡既有、`find` 被改寫的照樣跟著改。
 
 - 第 1 個 PR：不停在第一條、先後對調、忽略「管哪些行為」、必然的那張不問、場地的那張不問、拳頭也被擋、按裝彈時不問、撿起時不問。
 - 第 2 個 PR：省略時當成不允許、欄位不進 digest、組合檢查拿掉、安全屋的資料改成允許開槍、`worn` 時扣彈、不能開槍時連裝彈也擋、紅字用回舊的、「捨てる」照樣顯示、回家時認 id `safehouse`（J9 要抓到）。
@@ -477,10 +479,14 @@ J4 與 J5 用 `taken` 的場地，是因為在那裡 `worn` 是 `false`：程式
 |---|---|---|---|---|
 | `WearTests.cpp:261`（丟回 `WornFromSave`） | 安全屋丟不掉 | 無 | 理由改成 `NotAllowedHere` | 同一條 |
 | `ClientTests.cpp:13223` `[pvp-wear-off-page]`、`:12737` `[pvp-stash-missed]`（倉庫頁，同一段程式） | 拖到畫面外不動、有說 | 無 | 字改成說出真正的原因 | 同一條＋J8 |
-| `HandInTests.cpp:1447-1448`（拒絕理由的上界） | 不認得的理由不解碼 | 無，上界從 14 變 15 | 無 | 同一條 |
+| `HandInTests.cpp:1763-1764`（拒絕理由的上界） | 不認得的理由不解碼 | 15 變成可以解碼；上界改用 `kItemRefusals`，所以這一條不再單獨抓得到常數寫錯 | 無 | 同一條；常數由 `InventoryScreenTests` 的筆數與本檔釘住的編號 14 守 |
 | `SafehouseTests.cpp:374`（在 `none` 的安全屋開一槍） | 不受傷的場地，槍打到人不扣血 | 無 | 無，多設一項「可以開槍」 | 同一條 |
 | `ClientTests.cpp:11791`（在 `none` 的安全屋翻背包） | 搜尋欄只顯示翻到的 | 無 | 無，多設一項「可以撿」 | 同一條 |
 | `RuleLayerTests.cpp:494`、`:507`（把 `entry` 換成 `worn`，沒寫 `player_actions`；master `8e183933a` 的行號） | `worn` 讀得到、digest 不同 | 無 | 無，多配一個「不能丟」的檔才載得進去 | 同一條 |
+| `PlayerActionTests.cpp` 的表 `[pvp-act-table]`（動工後補列） | 每個行為的理由逐格相等 | 無 | `worn` 的場地丟、撿、翻、開槍的理由改成 `NotAllowedHere`；移動與裝彈仍是 `WornFromSave` | 同一條 |
+| `InventoryScreenTests.cpp` 的理由與文字對照（動工後補列） | 每個理由都有字 | 無 | 多一個理由 | 同一條 |
+
+只加斷言的既有測試（檢證補列）：`SafehouseTests` 的出貨場地（`[pvp-act-shipped]`）、`HandInTests` 的往返清單與編號 14、`ClientTests` 的 `[pvp-wear-off-page]` 那條多一段「兩格之間」。共用輔助：`ChooseMapNamed`、`OtherFollows` 從既有的程式抽出來，其餘只加預設參數，預設就是原來的行為。`ClientTests` 有兩條（商人、倉庫）把安全屋改成 `taken`，會跟著變成不能丟、不能開槍；它們判的是「要不要帶東西」，不受影響。
 
 用 `safehouse`、`entry`、`枠の上で離してください` 搜過 `tests/object_fps_pvp`〔讀〕。`:12731`（兩格之間）與 `:6198`（正式地圖的頁面上）是「沒對到格子」，字不變。搜尋靠字樣，可能有漏，算進停止條件第 5 項。
 

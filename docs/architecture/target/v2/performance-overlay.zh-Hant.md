@@ -61,7 +61,7 @@ GYO::PerformanceOverlay、GYO::Render、GYO::RenderWorld、GYO::CameraRender、G
 - **PO-5 asset 出問題要說出來。** 字型或文件被拒絕或載入失敗時，`PerformanceOverlayFailure` 說是哪個 id、為什麼，不換別的字型或文件；文件少了曲線的顏色時，說少了哪些；OS 層讀不到記憶體時，帶出它的 `OSError`。只說發生了什麼，怎麼處理由作者決定。
 - **PO-6 外觀是資料。** 版面、顏色、字級、位置、標籤的文字都在 gyo.ui 文件裡，作者可以整份換掉；Module 只認第 2 節的約定。數字的格式與單位、長條與目標線的幾何由 Module 決定（同 Bevy `fps_overlay.rs:266`、Godot `node_3d_editor_viewport.cpp:3781`）。（2026-12-06 使用者核准這個寫法，HANDOFF `v8-arch-gyo2-perf-hud-restyle-q3-q5`；另一個寫法見第 6 節第 4 點。）
 
-守衛：`performance_overlay.module`（`tests/common/performance_overlay/PerformanceOverlayTests.cpp`，標籤 `[po-…]`、`[rs-…]`）、Object_PvP 的控制台與設定（`[pvp-overlay-…]`、`[pvp-settings-overlay…]`、`[pvp-settings-no-overlay-row]`）。突變：`tests/common/performance_overlay/performance_overlay_mutations.json`。
+守衛：`performance_overlay.module`（`tests/common/performance_overlay/PerformanceOverlayTests.cpp`，標籤 `[po-…]`、`[rs-…]`）、Object_PvP 的控制台與設定（`[pvp-overlay-…]`、`[pvp-settings-overlay…]`、`[pvp-settings-no-overlay-row]`）。突變：`tests/common/performance_overlay/performance_overlay_mutations.json`（已於 #674 刪除）。
 
 ## 4. Object_PvP 的接法
 

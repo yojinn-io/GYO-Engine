@@ -400,6 +400,67 @@ std::optional<Problem> WhyNoNew(const Kind& kind, const ListIds& lists, const Re
     return std::move(starter.missing);
 }
 
+namespace {
+
+// What is one step on from there; none where there is nothing.
+std::optional<Json::Value> ValueAt(const std::optional<Json::Value>& from, const detail::PathStep& step) {
+    if (!from) return std::nullopt;
+    if (const auto* const member = std::get_if<std::string_view>(&step)) {
+        const auto object = from->AsObject();
+        return object ? object->Find(*member) : std::nullopt;
+    }
+    const auto list = from->AsArray();
+    const std::size_t place = std::get<std::size_t>(step);
+    if (!list || place >= list->Size()) return std::nullopt;
+    auto at = list->begin();
+    for (std::size_t left = place; left > 0; --left) ++at;
+    return *at;
+}
+
+const Field* Named(const std::vector<Field>& fields, const std::string_view name) {
+    const auto one = std::ranges::find(fields, name, &Field::name);
+    return one == fields.end() ? nullptr : &*one;
+}
+
+// Of a one_of: a shared field, one of the case the value is in, or of any.
+const Field* InCases(const Field& of, const std::optional<Json::Value>& value, const std::string_view name) {
+    if (const Field* const shared = Named(of.fields, name)) return shared;
+    const Field* found = nullptr;
+    for (const Case& one : of.cases) {
+        if (const Field* const field = Named(one.fields, name)) {
+            if (found == nullptr || ValueAt(value, one.by)) found = field;
+        }
+    }
+    return found;
+}
+
+} // namespace
+
+const Field* FindField(const std::vector<Field>& fields, const Json::Value& data, const std::string_view path) {
+    const auto steps = detail::StepsOf(path);
+    if (!steps) return nullptr;
+    const Field* field = nullptr;
+    std::optional<Json::Value> value = data;
+    for (const detail::PathStep& step : *steps) {
+        const auto* const name = std::get_if<std::string_view>(&step);
+        if (field == nullptr) field = name != nullptr ? Named(fields, *name) : nullptr;
+        else if (name == nullptr) field = field->type == FieldType::List ? &field->fields.front() : nullptr;
+        else if (field->type == FieldType::Line) return &step == &steps->back() && (*name == "text" || *name == "line") ? field : nullptr;
+        else field = field->type == FieldType::Group ? Named(field->fields, *name) : field->type == FieldType::OneOf ? InCases(*field, value, *name) : nullptr;
+        if (field == nullptr) return nullptr;
+        value = ValueAt(value, step);
+    }
+    return field;
+}
+
+std::optional<Json::Value> FindValue(const Json::Value& data, const std::string_view path) {
+    const auto steps = detail::StepsOf(path);
+    if (!steps) return std::nullopt;
+    std::optional<Json::Value> value = data;
+    for (const detail::PathStep& step : *steps) value = ValueAt(value, step);
+    return value;
+}
+
 std::optional<std::string> StartValue(const Field& field, const ListIds& lists, const RecordAt& recordAt) {
     return Starter(lists, recordAt, true).Value(field, field.name);
 }

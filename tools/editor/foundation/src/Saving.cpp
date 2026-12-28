@@ -8,7 +8,9 @@
 
 #include <algorithm>
 #include <charconv>
+#include <chrono>
 #include <iterator>
+#include <thread>
 #include <utility>
 
 namespace editor {
@@ -36,17 +38,18 @@ std::string_view FolderOf(const KeptKind kind) {
     return "";
 }
 
-// Why the text may not go into the game's file; none when the game has read it and nothing is wrong with it.
-std::optional<Phrase> Withheld(const std::string& path, const Problems& own, const Result<CheckAnswer>& answer) {
-    if (HasErrorIn(own, path)) return Phrase{"save.draft_errors", {}};
-    if (!answer) {
-        return Phrase{answer.error().code == ErrorCode::NotBuilt ? "save.draft_not_built" : "save.draft_no_answer", {}};
-    }
-    if (HasErrorIn(answer->problems, path)) return Phrase{"save.draft_errors", {}};
-    if (answer->Checked(path)) return std::nullopt;
-    const auto other = std::ranges::find_if(answer->problems, [](const Problem& problem) { return !problem.path.empty(); });
-    if (other == answer->problems.end()) return Phrase{"save.draft_not_reached_unknown", {}};
-    return Phrase{"save.draft_not_reached", {{"path", other->path}}};
+// Each question has a time of its own, and there are no more of them than files: this is for what nobody thought of.
+constexpr std::chrono::minutes kPlanLimit{10};
+
+PendingSave::Ask EachInItsTime(PendingSave::Ask ask) {
+    return [ask = std::move(ask)](const std::vector<Candidate>& candidates) {
+        using Clock = PendingSave::Clock;
+        Background<CheckAnswer> question([ask, candidates] { return ask(candidates); }, kCheckLimit, Clock::now());
+        for (;;) {
+            if (auto answer = question.Poll(Clock::now())) return std::move(*answer);
+            std::this_thread::sleep_for(std::chrono::milliseconds(2));
+        }
+    };
 }
 
 } // namespace
@@ -125,42 +128,109 @@ std::vector<std::string> Workspace::AllOf(const KeptKind kind, const std::string
     return all;
 }
 
-Result<PendingSave> PendingSave::Begin(Workspace workspace, SaveRequest request, Problems own, Ask ask,
-                                       const Clock::time_point now) {
-    if (auto kept = workspace.Keep(KeptKind::Draft, request.contentPath, request.document); !kept) {
-        return Base::Err(std::move(kept).error());
+Result<PendingSave> PendingSave::Begin(std::shared_ptr<const Project> project, Workspace workspace, std::vector<SaveRequest> requests,
+                                       const Plan plan, Ask ask, const Clock::time_point now) {
+    for (const SaveRequest& request : requests) {
+        if (request.isInFile) continue;
+        if (auto kept = workspace.Keep(KeptKind::Draft, request.contentPath, request.document); !kept) return Base::Err(std::move(kept).error());
     }
-    Background<CheckAnswer> check([ask = std::move(ask), candidate = Candidate{request.contentPath, request.document.text}] {
-        return ask(candidate);
-    }, kCheckLimit, now);
-    return PendingSave(std::move(workspace), std::move(request), std::move(own), std::move(check));
+    auto work = [=, ask = EachInItsTime(std::move(ask))]() -> Result<SavePlan> { return plan(project, workspace, requests, ask); };
+    return PendingSave(std::move(project), std::move(workspace), std::move(requests), Background<SavePlan>(std::move(work), kPlanLimit, now));
 }
 
-std::optional<Result<SaveOutcome>> PendingSave::Poll(const Clock::time_point now) {
-    const auto answer = check_.Poll(now);
+PendingSave::Outcomes PendingSave::Unanswered(const Phrase& why, const Error& error, const std::vector<SaveRequest>& drafts) const {
+    Outcomes outcomes;
+    for (const std::vector<SaveRequest>* const documents : {&requests_, &drafts}) {
+        for (const auto& [path, document, isInFile] : *documents) {
+            outcomes.emplace(path, SaveOutcome{isInFile ? SaveState::Saved : SaveState::Draft, isInFile ? Phrase{"save.others_no_answer", {}} : why,
+                                               document.base, Base::Err(error)});
+        }
+    }
+    return outcomes;
+}
+
+std::optional<PendingSave::Outcomes> PendingSave::Poll(const Clock::time_point now) {
+    const auto plan = planning_.Poll(now);
+    if (!plan) return std::nullopt;
+    if (!*plan) return Unanswered({"save.draft_no_answer", {}}, plan->error(), {});
+    const auto isAsRead = [&](const auto& one) {
+        const auto there = VersionOfFile(project_->PathOf(one.first));
+        return there && *there == one.second;
+    };
+    if (std::ranges::all_of((*plan)->there, isAsRead)) return Write(**plan);
+    auto outcomes = Unanswered({"save.draft_changing", {}}, Error::Make(ErrorCode::ChangedOutside, "the game's files have changed meanwhile"), (*plan)->drafts);
+    for (const auto& one : (*plan)->there) {
+        const auto outcome = outcomes.find(one.first);
+        if (outcome == outcomes.end() || isAsRead(one)) continue;
+        outcome->second = SaveOutcome{SaveState::ChangedOutside, {"save.open_again", {}}, outcome->second->base};
+    }
+    return outcomes;
+}
+
+PendingSave::Outcomes PendingSave::Write(const SavePlan& plan) {
+    Outcomes outcomes;
+    for (const auto& [path, outcome] : plan.files) outcomes.emplace(path, outcome);
+    for (auto write = plan.writes.begin(); write != plan.writes.end(); ++write) {
+        const std::string file = project_->PathOf(write->path);
+        const auto done = write->text ? WriteTextReplacing(file, *write->text) : RemoveIfPresent(file);
+        if (done) continue;
+        for (; write != plan.writes.end(); ++write) {
+            outcomes.insert_or_assign(write->path, Base::Err(done.error())); // also one nobody asked for
+        }
+        return outcomes;
+    }
+    for (const std::vector<SaveRequest>* const documents : {&std::as_const(requests_), &plan.drafts}) {
+        for (const auto& [path, document, isInFile] : *documents) {
+            const auto outcome = plan.files.find(path);
+            if (isInFile || outcome == plan.files.end()) continue;
+            // The draft may be a later save's by now. The file is saved whatever becomes of it.
+            const auto draft = workspace_.Read(KeptKind::Draft, path);
+            if (!draft || !*draft || (*draft)->text != document.text) continue;
+            if (outcome->second.state == SaveState::Saved) static_cast<void>(workspace_.Drop(KeptKind::Draft, path));
+            else if (outcome->second.base != document.base) static_cast<void>(workspace_.Keep(KeptKind::Draft, path, {document.text, outcome->second.base}));
+        }
+    }
+    return outcomes;
+}
+
+Result<void> SharedSave::Begin(const std::span<Savable* const> parts, PendingSave::Ask ask, const Clock::time_point now) {
+    if (save_) return Base::Err(Error::Make(ErrorCode::Busy, "the save before this one goes on"));
+    std::vector<SaveRequest> requests;
+    const auto stop = [](const std::span<Savable* const> begun, Error error) -> Result<void> {
+        for (Savable* const part : begun) part->EndSave(nullptr);
+        return Base::Err(std::move(error));
+    };
+    for (std::size_t at = 0; at < parts.size(); ++at) {
+        auto taken = parts[at]->BeginSave();
+        if (!taken) return stop(parts.first(at), std::move(taken).error());
+        std::ranges::move(*taken, std::back_inserter(requests));
+    }
+    auto save = PendingSave::Begin(project_, workspace_, std::move(requests), plan_, std::move(ask), now);
+    if (!save) return stop(parts, std::move(save).error());
+    save_ = std::move(*save);
+    return {};
+}
+
+std::optional<PendingSave::Outcomes> SharedSave::Poll(const std::span<Savable* const> parts, const Clock::time_point now) {
+    auto outcomes = save_ ? save_->Poll(now) : std::nullopt;
+    if (!outcomes) return std::nullopt;
+    save_.reset();
+    for (Savable* const part : parts) part->EndSave(&*outcomes);
+    return outcomes;
+}
+
+Result<void> GameCheck::Begin(PendingSave::Ask ask, std::vector<Candidate> candidates, const Clock::time_point now) {
+    if (check_) return Base::Err(Error::Make(ErrorCode::Busy, "the check before this one goes on"));
+    check_.emplace([ask = std::move(ask), candidates = std::move(candidates)] { return ask(candidates); }, kCheckLimit, now);
+    return {};
+}
+
+std::optional<Result<CheckAnswer>> GameCheck::Poll(const Clock::time_point now) {
+    auto answer = check_ ? check_->Poll(now) : std::nullopt;
     if (!answer) return std::nullopt;
-    const auto& [text, base] = request_.document;
-    SaveOutcome outcome{SaveState::Draft, {}, base, answer};
-    if (auto why = Withheld(request_.contentPath, own_, *answer)) {
-        outcome.why = std::move(*why);
-        return outcome;
-    }
-    const auto there = VersionOfFile(request_.file);
-    if (!there) return Base::Err(there.error());
-    // One that already says the same was written by a save that did not get to drop its draft.
-    if (*there != base && *there != VersionOf(text)) {
-        outcome.state = SaveState::ChangedOutside;
-        outcome.why = {"save.changed_outside", {}};
-        return outcome;
-    }
-    if (auto written = WriteTextReplacing(request_.file, text); !written) return Base::Err(std::move(written).error());
-    // The draft may be a later save's by now. The file is saved whatever becomes of it.
-    const auto draft = workspace_.Read(KeptKind::Draft, request_.contentPath);
-    if (draft && *draft && (*draft)->text == text) static_cast<void>(workspace_.Drop(KeptKind::Draft, request_.contentPath));
-    outcome.state = SaveState::Saved;
-    outcome.why = {"save.done", {}};
-    outcome.base = VersionOf(text);
-    return outcome;
+    if (check_->Running()) GiveUp();
+    check_.reset();
+    return answer;
 }
 
 } // namespace editor

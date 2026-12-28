@@ -981,6 +981,15 @@ TEST_CASE("world: the arena's bounds are an invisible wall: a body walking out s
     match.Run(64 * 2);
     CHECK_MESSAGE(match.Body(walker).feet.z == doctest::Approx(radius), "[pvp-bounds] the body stops at the edge");
     CHECK(match.Body(walker).feet.x == doctest::Approx(5.0F));
+    // The edges across from these two are walls as well.
+    const K::EntityId across = match.AddPlayer({5, 0, arena.depth - 3.0F});
+    match.Steer(across, Input(1, 0, 0));
+    match.Run(64 * 2);
+    CHECK_MESSAGE(match.Body(across).feet.z == doctest::Approx(arena.depth - radius), "[pvp-bounds] the body stops at the +Z edge");
+    const K::EntityId back = match.AddPlayer({3, 0, 10});
+    match.Steer(back, Input(1, 0, -std::numbers::pi_v<float> / 2));
+    match.Run(64 * 2);
+    CHECK_MESSAGE(match.Body(back).feet.x == doctest::Approx(radius), "[pvp-bounds] the body stops at the -X edge");
     // Diagonally into the +X edge: it slides along it in z.
     const K::EntityId slider = match.AddPlayer({arena.width - 1.0F, 0, 5});
     match.Steer(slider, Input(1, 0, std::numbers::pi_v<float> / 4));

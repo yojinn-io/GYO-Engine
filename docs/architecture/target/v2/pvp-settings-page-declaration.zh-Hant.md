@@ -318,7 +318,7 @@
 
 - 停住單人世界：`pvp-pause-not-stopping`、`pvp-i4u-solo-inventory-pauses`
 - 搬到新檔：`pvp-settings-no-resize`、`pvp-settings-not-saved`、`pvp-settings-no-mode`、`pvp-settings-not-dropped`、`pvp-settings-apply-logical`、`pvp-ms-page-slider-ignored`、`pvp-ms-page-not-shown`、`pvp-settings-developer-row-dead`
-- 暫停頁的開關：`pvp-pause-overlay-not-saved`（在 `tests/common/performance_overlay/performance_overlay_mutations.json`），改成「從暫停頁進設定頁，適用後沒存檔」
+- 暫停頁的開關：`pvp-pause-overlay-not-saved`（在 `tests/common/performance_overlay/performance_overlay_mutations.json`；清單與這條突變已於 #674 刪除），改成「從暫停頁進設定頁，適用後沒存檔」
 - 上下倍率（第 2 個 PR）：`pvp-ms-controls-pitch-unscaled`
 
 **新的突變**：第 1 個約 10 條、第 2 個約 8 條，只給上面的條款；加上改動行自動產生的，照 card-flow 第 4.3 節。

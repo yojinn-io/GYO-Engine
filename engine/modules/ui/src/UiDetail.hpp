@@ -4,6 +4,7 @@
 // reading a binding, the canvas fit, placing a text in its bounds, the failure they tell. Not public.
 
 #include <array>
+#include <cstddef>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -49,6 +50,11 @@ struct PlacedText final {
 [[nodiscard]] const std::string& FontAssetOf(const UiElement& element, const UiDocument& document);
 
 [[nodiscard]] bool Wraps(const UiElement& element) noexcept;
+
+// Whether an anchor of axis is read from a value source (version 10), so the anchors may be apart, or not, in any frame.
+[[nodiscard]] inline bool IsAnchorRead(const UiRectTransform& rect, const std::size_t axis) noexcept {
+    return rect.anchorMinSources[axis].has_value() || rect.anchorMaxSources[axis].has_value();
+}
 
 // An element's edges on whole pixels: those a filled rectangle covers (a pixel is covered when its centre lies in
 // [left, right) and [top, bottom)), so a box and a plain quad at the same place cover the same pixels.

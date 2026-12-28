@@ -4,12 +4,16 @@
 #include "object_fps_pvp/sim/BodySize.hpp"
 #include "object_fps_pvp/sim/MovementRules.hpp"
 
+#include "engine/math/scalar/Angle.hpp"
 #include "engine/physics_3d/SpatialQuery.hpp"
 
 namespace object_fps_pvp::world {
 
 namespace Base = GYO::Engine::Base;
 namespace P = GYO::Engine::Physics3d;
+
+float FacingOf(const PlayerBody& body, const float inputYaw) { return Math::WrapRadians(inputYaw + body.viewBasis); }
+float InputYawOf(const PlayerBody& body) { return Math::WrapRadians(body.yaw - body.viewBasis); }
 
 Math::Ray ViewRay(const sim::BodySize& size, const PlayerBody& body) {
     const float eye = sim::EyeHeight(size, body.crouched != 0);
