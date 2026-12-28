@@ -3892,6 +3892,7 @@ TEST_CASE("a record says who uses it, and a click goes there, to a map's thing t
     CHECK(on.user.Map().Chosen() == Ids{803});
     on.user.Window().Show(true);
     on.Go("items/pack/item.json");
+    CHECK(Says("商人  鍛冶屋  品物 2 / アイテム 1 / アイテム")); // a row as the rows name it, not the list
     on.Go("weapons/nailer/weapon.json");
     CHECK(Says("使っている所：1"));
 }
