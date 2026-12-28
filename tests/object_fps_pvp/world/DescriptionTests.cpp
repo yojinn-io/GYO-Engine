@@ -572,7 +572,7 @@ TEST_CASE("world: description: what it says a file of the content may be is what
     };
     const OwnTables tables = ListedTables();
     const std::map<std::string, File> files{
-        {"weapons", {2, {{"viewmodel", R"("viewmodel/a.json")"}}, {"weapons", "rules", "magazine"}, [](const std::string& text, std::string& error) { return PS::ParseWeapon(text, error).has_value(); }}},
+        {"weapons", {3, {{"viewmodel", R"("viewmodel/a.json")"}}, {"weapons", "rules", "magazine"}, [](const std::string& text, std::string& error) { return PS::ParseWeapon(text, error).has_value(); }}},
         {"items", {4, {}, {"ammo"}, [](const std::string& text, std::string& error) {
              const bool item = PS::ParseItem(text, error).has_value();
              std::string other;
