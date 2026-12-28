@@ -212,7 +212,7 @@ SavePlan PlanSave(const std::shared_ptr<const Project>& project, const Workspace
     // Also an index only put in another order: whoever has it open is to know that this was the editor.
     for (const SavePlan::Write& write : plan.writes) {
         if (write.text && isIndex.contains(write.path)) {
-            plan.files.try_emplace(write.path, SaveOutcome{SaveState::Saved, {"save.done", {}}}).first->second.base = VersionOf(*write.text);
+            plan.files.try_emplace(write.path, SaveOutcome{SaveState::Saved, {"save.done", {}}, {}}).first->second.base = VersionOf(*write.text);
         }
     }
     for (const std::string& path : goes) {

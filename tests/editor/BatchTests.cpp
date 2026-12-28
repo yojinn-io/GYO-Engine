@@ -208,12 +208,26 @@ TEST_CASE("one the game says something of, or did not read, stays") {
     CHECK(Held(still).back() == kKit + " save.draft_not_reached " + kCrate);
     // A game that does not say because of which file: the first that has something wrong.
     Batch unsaid = given.Of({given.But(kKit, "[5, 50]", "[5, 40]")});
-    CHECK(unsaid.Judge({}, {{}, {ErrorIn("", "member"), ErrorIn(kNailer, "rules.shot_damage")}}));
+    const CheckAnswer before{{}, {ErrorIn("", "member"), ErrorIn(kNailer, "rules.shot_damage")}};
+    CHECK(unsaid.Judge(before, before));
     CHECK(Held(unsaid) == Said{kKit + " save.draft_not_reached " + kNailer});
     Batch unasked = given.Of(parts);
     unasked.HoldAll({"save.draft_not_built", {}});
     CHECK(unasked.Held().size() == 3);
     CHECK(Going(unasked).empty());
+}
+
+TEST_CASE("a game that stops at a new one is asked again with the index without it, and the other new one goes") {
+    const Given given("batch-stopped");
+    Batch batch = given.Of({{"loot/inn.json", Table("inn", R"("item": "pack")")}, {"loot/shop.json", Table("shop", R"("item": "pack")")}},
+                           {given.Tables({"kit.json", "crate.json", "inn.json", "shop.json"})});
+    CheckAnswer stopped{{"loot/inn.json"}, {ErrorIn("loot/inn.json", "pools")}};
+    stopped.unread = {{kLoot, {}, "loot/inn.json"}, {"loot/shop.json", {}, "loot/inn.json"}};
+    CHECK(batch.Judge({}, stopped));
+    CHECK(Held(batch) == Said{"loot/inn.json save.draft_errors"});
+    CHECK(Going(batch) == Said{kLoot, "loot/shop.json"});
+    CHECK(batch.Going().front().text.find(R"(["kit.json", "crate.json", "shop.json"])") != std::string::npos);
+    CHECK_FALSE(batch.Judge({}, Answer(batch)));
 }
 
 TEST_CASE("one taken out goes from the index and its file with it, but not while something refers to it") {
