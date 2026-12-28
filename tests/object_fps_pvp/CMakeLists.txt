@@ -27,6 +27,7 @@ add_executable(gyo_object_fps_pvp_logic_tests
     RoundTextsTests.cpp
     RulesTests.cpp
     SkiesTests.cpp
+    SurfacesTests.cpp
     SoundCuesTests.cpp)
 # SoundCuesTests loads the shipped sounds with the Engine's WavLoader.
 target_link_libraries(gyo_object_fps_pvp_logic_tests PRIVATE ${object_fps_pvp_logic} ${object_fps_pvp_world} GYO::Audio doctest::doctest)
@@ -53,8 +54,8 @@ add_executable(gyo_object_fps_pvp_world_tests world/TestMain.cpp world/WorldTest
     world/ReplaceTests.cpp world/LocalTests.cpp world/MapLoadTests.cpp world/RuleLayerTests.cpp world/ContentTests.cpp world/ExpeditionTests.cpp
     world/NameTests.cpp world/InteractionTests.cpp world/SceneTests.cpp world/DoorTests.cpp world/SafehouseTests.cpp
     world/TargetTests.cpp world/InventoryTests.cpp world/PickupTests.cpp world/PlayerActionTests.cpp world/LootTests.cpp world/ItemRequestTests.cpp world/WearTests.cpp world/ItemPlanTests.cpp world/ItemStepTests.cpp world/ItemTreeTests.cpp world/SearchTests.cpp world/HandInTests.cpp world/SwitchTests.cpp world/HoldingTests.cpp world/DryFireTests.cpp world/LegSwitchTests.cpp
-    world/AnimationBaselineTests.cpp world/AnimationProfileTests.cpp world/CorpseTests.cpp world/BodyHitTests.cpp
-    world/CharacterKindTests.cpp world/MonsterTests.cpp world/ExtractionTests.cpp world/NavigationTests.cpp world/LootChestTests.cpp world/SceneFieldTests.cpp world/DescriptionTests.cpp world/ContentCheckTests.cpp
+    world/AnimationBaselineTests.cpp world/AnimationProfileTests.cpp world/CorpseTests.cpp world/BodyHitTests.cpp world/WalkTests.cpp
+    world/CharacterKindTests.cpp world/MonsterTests.cpp world/ExtractionTests.cpp world/NavigationTests.cpp world/LootChestTests.cpp world/PortalRoomTests.cpp world/SceneFieldTests.cpp world/DescriptionTests.cpp world/ContentCheckTests.cpp
     hitbox/ViewGrid.cpp hitbox/HitboxCoverage.cpp hitbox/HitboxCoverageTests.cpp hitbox/HitboxFit.cpp hitbox/HitboxFitTests.cpp)
 target_include_directories(gyo_object_fps_pvp_world_tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/world")
 target_link_libraries(gyo_object_fps_pvp_world_tests PRIVATE ${object_fps_pvp_world} GYO::Json GYO::Navigation doctest::doctest)
@@ -64,13 +65,20 @@ target_compile_definitions(gyo_object_fps_pvp_world_tests PRIVATE
     PVP_MAPS_SOURCE="${GYO_REPOSITORY_ROOT}/games/object_fps_pvp/maps-src"
     PVP_NAV_FIXTURE="${CMAKE_CURRENT_SOURCE_DIR}/world/fixtures/nav"
     PVP_DESCRIPTION="${GYO_REPOSITORY_ROOT}/games/object_fps_pvp/editor/description.json"
-    PVP_EDITOR_CONTRACT="${GYO_REPOSITORY_ROOT}/tests/editor/contract"
     PVP_TEST_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/data")
 if(MSVC)
     target_compile_options(gyo_object_fps_pvp_world_tests PRIVATE /W4 /permissive- /utf-8 /bigobj)
     target_compile_definitions(gyo_object_fps_pvp_world_tests PRIVATE NOMINMAX)
 else()
     target_compile_options(gyo_object_fps_pvp_world_tests PRIVATE -Wall -Wextra -Wpedantic)
+endif()
+# What the editor's contract has examples of (tools/editor/docs/game-contract.zh-Hant.md 3). Without the editor in the
+# tree the game's other tests stand (AGENTS.md 1.8).
+set(object_fps_pvp_editor_contract "${GYO_REPOSITORY_ROOT}/tests/editor/contract")
+if(EXISTS "${object_fps_pvp_editor_contract}")
+    target_compile_definitions(gyo_object_fps_pvp_world_tests PRIVATE PVP_EDITOR_CONTRACT="${object_fps_pvp_editor_contract}")
+else()
+    message(STATUS "object_fps_pvp: no tests/editor/contract, the tests of the editor's examples are not built")
 endif()
 add_test(NAME object_fps_pvp.world COMMAND gyo_object_fps_pvp_world_tests "--test-case=world:*")
 set_tests_properties(object_fps_pvp.world PROPERTIES LABELS "cpu" TIMEOUT 300
@@ -132,7 +140,8 @@ add_executable(gyo_object_fps_pvp_client_tests world/TestMain.cpp client/ClientT
     client/InventoryScreenTests.cpp
     client/OverheadTests.cpp client/QuestTests.cpp client/SaveTests.cpp client/WireShapeTests.cpp client/ConsoleTests.cpp
     client/DeveloperModeTests.cpp)
-target_include_directories(gyo_object_fps_pvp_client_tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/world")
+# The game's src: SceneLight's materials, asked for directly (a model of several materials the test makes itself).
+target_include_directories(gyo_object_fps_pvp_client_tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/world" "${GYO_REPOSITORY_ROOT}/games/object_fps_pvp/src")
 # The Gateway's tests answer as the Gateway through gyo_test_loopback_listener (tests/common/os).
 target_link_libraries(gyo_object_fps_pvp_client_tests PRIVATE ${object_fps_pvp_client} GYO::Threads GYO::RenderWorld GYO::BootLogo GYO::Timeline GYO::WorldTimeline gyo_test_loopback_listener
     doctest::doctest)
@@ -148,17 +157,17 @@ if(MSVC)
 else()
     target_compile_options(gyo_object_fps_pvp_client_tests PRIVATE -Wall -Wextra -Wpedantic)
 endif()
-# Fifteen ctest entries that run in parallel, each a range of the "client:" cases in their order (doctest's
+# Seventeen ctest entries that run in parallel, each a range of the "client:" cases in their order (doctest's
 # --first/--last; the last range is open, so a case added at the end is run): the cases wait for the maps the asset
 # threads read (Setup::Loaded), and one process took up to 118 s on the macOS runner (2026-11-26, big map #364). The
 # ranges are cut by the cases' time on the Windows runner, the slowest: it is estimated from each case's time on another
-# machine and the time each earlier range took on that runner (468 cases, 2026-12-28, by the times of a Mac: 107 s
-# to 114 s, the last 95 s). One run of that runner can take about 1.5 times another: a range is to stay under 200 s in such
+# machine and the time each earlier range took on that runner (497 cases, 2026-12-28, by the times of a Mac: 102 s
+# to 116 s, the last two 75 s and 56 s). One run of that runner can take about 1.5 times another: a range is to stay under 200 s in such
 # a run too, so under 133 s by the estimate. The order is by file and line; look at it before cutting (doctest -ltc
 # -r=xml): a build that names some files by a relative path has another. The last range is the shortest, for the cases to
 # come; cut them again when one entry takes about twice another (doctest --duration=true gives each case's time).
-set(object_fps_pvp_client_ranges "1:15" "16:19" "20:80" "81:103" "104:163" "164:197" "198:231" "232:255" "256:262"
-    "263:291" "292:321" "322:335" "336:341" "342:351" "352:")
+set(object_fps_pvp_client_ranges "1:15" "16:18" "19:71" "72:101" "102:160" "161:192" "193:226" "227:257" "258:264"
+    "265:276" "277:306" "307:332" "333:343" "344:352" "353:361" "362:376" "377:")
 set(object_fps_pvp_client_part 0)
 foreach(range IN LISTS object_fps_pvp_client_ranges)
     math(EXPR object_fps_pvp_client_part "${object_fps_pvp_client_part} + 1")

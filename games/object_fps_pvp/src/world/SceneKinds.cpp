@@ -4,6 +4,7 @@
 #include "object_fps_pvp/world/Fixtures.hpp"
 #include "object_fps_pvp/world/Monsters.hpp"
 #include "object_fps_pvp/world/Pickups.hpp"
+#include "object_fps_pvp/world/PortalScene.hpp"
 #include "object_fps_pvp/world/Targets.hpp"
 #include "world/Placeables.hpp"
 
@@ -14,6 +15,8 @@ const std::vector<GameKind>& GameKinds() {
         {DoorsKind(), PlaceableDoor()},         {TargetsKind(), PlaceableTarget()}, {PickupsKind(), PlaceablePickup()},
         {MerchantsKind(), PlaceableMerchant()}, {StashKind(), PlaceableStash()},    {DeployKind(), PlaceableDeploy()},
         {ExtractsKind(), PlaceableExtract()},   {ChestsKind(), PlaceableChest()},   {MonstersKind(), PlaceableMonster()},
+        // Their fields for the editor come with the portals' own picture (portal declaration 6.1).
+        {PortalShellsKind(), std::nullopt},     {PortalRoomsKind(), std::nullopt},
     };
     return kinds;
 }

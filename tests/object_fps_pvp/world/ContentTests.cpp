@@ -38,6 +38,8 @@ TEST_CASE("world: the character digest follows the body model's id, the body, th
     CHECK_MESSAGE(changed([](auto& kind) { kind.movementAbility->crouchSpeedScale -= 0.1F; }) != base, "[pvp-character-digest-movement] the crouch speed scale");
     CHECK_MESSAGE(changed([](auto& kind) { kind.movementAbility->jumpSpeed += 0.5F; }) != base, "[pvp-character-digest-movement] the jump speed");
     CHECK_MESSAGE(changed([](auto& kind) { kind.movementAbility->sprintSpeedScale += 0.5F; }) != base, "[pvp-character-digest-movement] the sprint speed scale");
+    CHECK_MESSAGE(changed([](auto& kind) { kind.movementAbility->stepHeight += 0.5F; }) != base, "[pvp-character-digest-movement] the step height");
+    CHECK_MESSAGE(changed([](auto& kind) { kind.movementAbility->turnDegreesPerSecond += 90.0F; }) != base, "[pvp-character-digest-movement] the turn");
     CHECK_MESSAGE(modelChanged([](auto& rig) {
                       auto body = std::make_shared<GYO::Engine::Model::ModelData>(*rig.body);
                       body->nodes.back().rest.translation.y += 0.01F;
@@ -150,7 +152,7 @@ TEST_CASE("world: the character's body is read from its file into the rig: the b
     REQUIRE_MESSAGE(shipped.has_value(), error);
     CHECK(shipped->characters.Player().bodySize == ShippedContent()->characters.Player().bodySize);
     CHECK(shipped->characters.Player().rig->scale == ShippedContent()->characters.Player().rig->scale);
-    folder.Character("9", R"({"height": 2.7, "radius": 0.3, "eye_height": 2.4, "crouch_height": 1.5, "crouch_eye_height": 1.3})");
+    folder.Character("10", R"({"height": 2.7, "radius": 0.3, "eye_height": 2.4, "crouch_height": 1.5, "crouch_eye_height": 1.3})");
     const auto tall = PW::LoadGameContent(folder.root.string(), error);
     REQUIRE_MESSAGE(tall.has_value(), error);
     const object_fps_pvp::sim::BodySize& body = tall->characters.Player().bodySize;
@@ -163,7 +165,7 @@ TEST_CASE("world: the character's body is read from its file into the rig: the b
     CHECK_MESSAGE(tall->characters.Player().rig->scale == doctest::Approx(ShippedContent()->characters.Player().rig->scale * 1.5F), "[pvp-character-scale] " << tall->characters.Player().rig->scale);
     CHECK(tall->characterDigest != ShippedContent()->characterDigest);
     // A body the reader refuses, and a character file of version 1 (no body), do not load.
-    folder.Character("9", R"({"height": 1.8, "radius": 0.25, "eye_height": 2})");
+    folder.Character("10", R"({"height": 1.8, "radius": 0.25, "eye_height": 2})");
     CHECK_FALSE(PW::LoadGameContent(folder.root.string(), error).has_value());
     CHECK_MESSAGE(error.find("an eye is above the top of its body") != std::string::npos, error);
     folder.Character("1", R"({})");
@@ -192,6 +194,10 @@ TEST_CASE("world: the character's body is read from its file into the rig: the b
     // Version 8 did not say how the character moves: not read as version 9.
     folder.Character("8", R"({"height": 1.8, "radius": 0.25, "eye_height": 1.6, "crouch_height": 1.2, "crouch_eye_height": 1.0})");
     CHECK_FALSE_MESSAGE(PW::LoadGameContent(folder.root.string(), error).has_value(), "[pvp-character-version] version 8 loaded");
+    CHECK_MESSAGE(error.find("character.json: unsupported version") != std::string::npos, "[pvp-character-version] " << error);
+    // Version 9 gave a movement's absent members the players' values: not read as version 10.
+    folder.Character("9", R"({"height": 1.8, "radius": 0.25, "eye_height": 1.6, "crouch_height": 1.2, "crouch_eye_height": 1.0})");
+    CHECK_FALSE_MESSAGE(PW::LoadGameContent(folder.root.string(), error).has_value(), "[pvp-character-version] version 9 loaded");
     CHECK_MESSAGE(error.find("character.json: unsupported version") != std::string::npos, "[pvp-character-version] " << error);
 }
 

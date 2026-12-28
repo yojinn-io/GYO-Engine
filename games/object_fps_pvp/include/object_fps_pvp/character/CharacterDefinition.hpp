@@ -87,7 +87,7 @@ struct CharacterDefinition final {
     std::string name;
     // The body it plays with (character.json's body): collision, shots, the camera, and its model's scale.
     sim::BodySize bodySize;
-    // What its legs can do (character.json's movement): the speeds and the jump, under the world's gravity. nullopt: it
+    // What its legs can do (character.json's movement): the speeds, the jump and the step, under the world's gravity. nullopt: it
     // does not move.
     std::optional<sim::MovementAbility> movementAbility;
     // Its base values and its parts (character.json's health) and its equipment slots, in order (character.json's
@@ -117,7 +117,7 @@ struct CharacterDefinition final {
 // (monster-body declaration 4.4).
 inline constexpr double kLeastRemainsSeconds = 0.5;
 
-// Reads a character.json (version 9) but for its model: all of a CharacterDefinition save its name, its hit shapes and
+// Reads a character.json (version 10) but for its model: all of a CharacterDefinition save its name, its hit shapes and
 // its rig. player: whether it is the kind the players play. nullopt with error: another version; the body, the movement
 // (absent: it does not move) or the health not read (sim::ParseBodySize, ParseMovementAbility, ParseHealth); some of the
 // members of a model (model_asset_id, animation_profile_asset_id, bone_masks_asset_id, animation_binding) without the
