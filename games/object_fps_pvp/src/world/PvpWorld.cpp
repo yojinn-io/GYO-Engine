@@ -1,6 +1,7 @@
 #include "object_fps_pvp/world/PvpWorld.hpp"
 #include "object_fps_pvp/world/BodyHits.hpp"
 #include "object_fps_pvp/world/FinalStats.hpp"
+#include "object_fps_pvp/world/FixtureShape.hpp"
 #include "object_fps_pvp/world/Interaction.hpp"
 #include "object_fps_pvp/world/NetChannels.hpp"
 #include "object_fps_pvp/world/ItemTree.hpp"
@@ -720,7 +721,8 @@ K::SystemResult UseWeapons(K::Query<K::Read<PlayerInput>, K::Write<PlayerCombat>
                     timing.reloadEndTick = now + sim::TicksFor(magazine.reloadSeconds, step);
                 } else if (trigger && now >= timing.nextShotTick && may(PlayerAction::Fire)) {
                     if (rounds > 0) {
-                        --rounds;
+                        // What is worn is a copy: only a change of the save changes its rounds.
+                        if (!rules->tables.entry.Wears()) --rounds;
                         Fire(timing, combat, wielded->rules, now, step);
                     } else if (input.Pressed(kPressFire)) {
                         // The trigger pulled on an empty magazine: a click, once a press (held, an automatic does not
@@ -2725,6 +2727,8 @@ void BuildWorld(O::WorldSetup& setup, const WorldOptions& options, const WorldEn
     r.Resource<NextLeg>({.name = "NextLeg"});
     // What the standing holders say of themselves (no authority number, no wire id).
     RegisterContainers(setup);
+    // A scene fixture's box, whatever it is: the Client's picture asks every World for it (no authority number, no wire id).
+    r.Component<FixtureShape>({.name = "FixtureShape"});
     // The corpses (inventory-i4-death declaration 4.2), after the names and the next leg: every authority number and wire
     // id before them stays.
     RegisterCorpses(setup);

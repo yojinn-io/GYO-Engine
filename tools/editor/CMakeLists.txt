@@ -90,16 +90,20 @@ if(GYO_TOOL_VARIANT STREQUAL "gui")
     target_link_libraries(gyo_editor_level_gui
         PUBLIC gyo_editor_level gyo_editor_foundation_gui GYO::Image GYO::Kernel GYO::Model GYO::Orchestration GYO::Render)
 
+    add_library(gyo_editor_data_gui STATIC data/gui/src/DataWindow.cpp)
+    target_include_directories(gyo_editor_data_gui PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/data/gui/include")
+    target_link_libraries(gyo_editor_data_gui PUBLIC gyo_editor_data gyo_editor_foundation_gui)
+
     add_library(gyo_editor_window STATIC app/gui/EditorWindow.cpp)
     target_include_directories(gyo_editor_window PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/app/gui")
-    target_link_libraries(gyo_editor_window PUBLIC gyo_editor_level_gui GYO::ImguiToolWindow GYO::Window PRIVATE gyo_editor_data)
+    target_link_libraries(gyo_editor_window PUBLIC gyo_editor_data_gui gyo_editor_level_gui GYO::ImguiToolWindow GYO::Window)
 
     target_sources(gyo_editor PRIVATE app/gui/RunEditor.cpp)
     target_compile_definitions(gyo_editor PRIVATE GYO_EDITOR_GUI=1)
     target_link_libraries(gyo_editor PRIVATE gyo_editor_window)
     include("${GYO_REPOSITORY_ROOT}/plugins/imgui_tool_window/ToolProductUnits.cmake")
     gyo_tool_product_units(gyo_editor MODULES mesh_render PLUGINS sdl_window sdl_gpu)
-    list(APPEND _gyo_editor_targets gyo_editor_level_gui gyo_editor_window)
+    list(APPEND _gyo_editor_targets gyo_editor_level_gui gyo_editor_data_gui gyo_editor_window)
 endif()
 gyo_tool_install_target(TARGET gyo_editor ROLE main)
 

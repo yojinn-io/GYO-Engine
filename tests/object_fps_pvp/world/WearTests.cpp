@@ -258,7 +258,7 @@ TEST_CASE("world: wear: in the safehouse no shot, reload, request or respawn cha
             return results.back().refused;
         };
         CHECK_MESSAGE((ask(Move(match.At(kPocket1), match.player, kPocket1 + 1)) == PW::ItemRefusal::WornFromSave) == worn, "[pvp-wear-no-request] a move");
-        CHECK_MESSAGE((ask(Drop(match.At(kPrimary))) == PW::ItemRefusal::WornFromSave) == worn, "[pvp-wear-no-request] a drop");
+        CHECK_MESSAGE((ask(Drop(match.At(kPrimary))) == PW::ItemRefusal::NotAllowedHere) == worn, "[pvp-wear-no-request] a drop");
         CHECK_MESSAGE((match.Carried() == list) == worn, "[pvp-wear-no-request] what it carries");
     }
     // The fists have no rounds: they punch there too.
@@ -296,6 +296,88 @@ TEST_CASE("world: wear: in the safehouse nothing on the ground is picked up; a r
         CHECK_MESSAGE((match.Rounds(match.player) == 5U) == worn, "[pvp-wear-respawn] rounds: " << match.Rounds(match.player));
         CHECK_MESSAGE(match.Hand().slot == kPrimary, "[pvp-wear-respawn] the gun in hand");
     }
+}
+
+// ---- What a stage's player_actions say (pvp-stage-item-rules declaration 6.3, J4 to J6, J9). On the field nothing is
+// worn: there only the stage's own words can refuse.
+
+TEST_CASE("world: player actions: a stage that lets nothing be dropped or taken: no drop, no pickup, no search; what is carried moves as ever, and the guns fire") {
+    // Allowed too: what is asked here is what a stage that lets them does.
+    for (const bool allowed : {false, true}) {
+        CAPTURE(allowed);
+        ItemMatch match(WithPlayerActions(ShippedContent(), "field", {allowed, true}), 0, Stage("field"));
+        const K::EntityId player = match.Carrying({Entry("nailer_v2", "primary", 5, 0), Entry("nail_ammo", "pocket_1", 0, 40)});
+        *match.World().GetMut<PW::ActiveItem>(player) = PW::ActiveItem::Holding(kPrimary);
+        const PW::GameRules& rules = *match.World().Resource<PW::GameRules>();
+        const Math::Vec3 before = match.Body(player).feet + Math::Vec3{0.0F, 0.0F, 1.0F};
+        const K::EntityId box = match.Lay(*PW::FindItem(rules, "rifle_ammo"), before);
+        match.World().Insert(box, PW::Stack{10});
+        match.Run(3);
+        match.Use(player, box);
+        CHECK_MESSAGE((match.World().Get<PW::OnGround>(box) == nullptr) == allowed, "[pvp-act-no-pickup]");
+        match.World().Despawn(box);
+        const K::EntityId pack = match.Lay(*PW::FindItem(rules, "pack_basic"), before);
+        match.Put(*PW::FindItem(rules, "nail_ammo"), pack, 1, 10);
+        match.Run(3);
+        match.Use(player, pack);
+        CHECK_MESSAGE((match.World().Get<PW::Searching>(player)->holder == pack) == allowed, "[pvp-act-no-search]");
+        match.PickUp(player, pack);
+        CHECK_MESSAGE((match.World().Get<PW::OnGround>(pack) == nullptr) == allowed, "[pvp-act-no-pickup] held");
+        const K::EntityId nails = match.InSlot(player, kPocket1);
+        CHECK_MESSAGE(!match.Ask(player, Move(nails, player, kPocket1 + 3)).refused, "[pvp-act-no-drop] another slot of the player's");
+        const auto dropped = match.Ask(player, Drop(nails)).refused;
+        CHECK_MESSAGE(dropped == (allowed ? std::nullopt : std::optional(PW::ItemRefusal::NotAllowedHere)), "[pvp-act-no-drop]");
+        CHECK_MESSAGE((match.World().Get<PW::OnGround>(nails) != nullptr) == allowed, "[pvp-act-no-drop] or still in the pocket");
+        match.Tap(player, PW::kPressFire);
+        CHECK_MESSAGE(match.Rounds(player) == 4U, "[pvp-act-no-drop] the other word is its own");
+    }
+}
+
+TEST_CASE("world: player actions: a stage that lets no gun fire: no shot and no click, the fists punch, a reload as ever, and an item is dropped") {
+    ItemMatch match(WithPlayerActions(ShippedContent(), "field", {true, false}), 0, Stage("field"));
+    const K::EntityId player = match.Carrying({Entry("nailer_v2", "primary", 5, 0), Entry("nail_ammo", "pocket_1", 0, 40)});
+    *match.World().GetMut<PW::ActiveItem>(player) = PW::ActiveItem::Holding(kPrimary);
+    match.Tap(player, PW::kPressFire);
+    CHECK_MESSAGE((match.Combat(player).shots == 0U && match.Rounds(player) == 5U), "[pvp-act-no-fire]");
+    match.World().GetMut<PW::Magazine>(match.InSlot(player, kPrimary))->rounds = 0;
+    match.Tap(player, PW::kPressFire);
+    CHECK_MESSAGE(match.Combat(player).lastDryTick == 0U, "[pvp-act-no-fire] nor a click");
+    match.Tap(player, PW::kPressReload);
+    CHECK_MESSAGE(match.Timing(player).reloadEndTick != 0U, "[pvp-act-no-fire-reloads]");
+    CHECK_MESSAGE(!match.Ask(player, Drop(match.InSlot(player, kPrimary))).refused, "[pvp-act-no-fire] the other word is its own");
+    match.Run(130);
+    match.Tap(player, PW::kPressFire);
+    CHECK_MESSAGE(match.Combat(player).shots == 1U, "[pvp-act-no-fire-fists]");
+}
+
+TEST_CASE("world: hideout: an author's own safehouse, written as data only: its guns fire and spend nothing of the save's, nor are they reloaded or filled; nothing is dropped or moved") {
+    ContentFolder folder;
+    AddHideout(folder.root, kHideoutActions);
+    std::string error;
+    auto loaded = PW::LoadGameContent(folder.root.string(), error);
+    REQUIRE_MESSAGE(loaded.has_value(), error);
+    const auto content = std::make_shared<const PW::GameContent>(std::move(*loaded));
+    ItemMatch match(content, *content->FindArena("hideout"), *content->FindStage("hideout"));
+    REQUIRE(match.World().Resource<PW::GameRules>()->tables.entry.Wears());
+    const List list{Entry("nailer_v2", "primary", 5, 0), Entry("nail_ammo", "pocket_1", 0, 40)};
+    const K::EntityId player = match.Carrying(list, {9.0F, 0.0F, 3.0F});
+    *match.World().GetMut<PW::ActiveItem>(player) = PW::ActiveItem::Holding(kPrimary);
+    for (std::uint32_t shot = 1; shot <= 7; ++shot) {
+        match.Tap(player, PW::kPressFire);
+        match.Run(60);
+        CHECK_MESSAGE(match.Combat(player).shots == shot, "[pvp-act-hideout-fire] more shots than rounds");
+    }
+    CHECK_MESSAGE(match.Rounds(player) == 5U, "[pvp-act-hideout-fire] no round spent");
+    match.Tap(player, PW::kPressReload);
+    CHECK_MESSAGE(match.Timing(player).reloadEndTick == 0U, "[pvp-act-hideout-reload]");
+    const K::EntityId nails = match.InSlot(player, kPocket1);
+    CHECK_MESSAGE(match.Ask(player, Drop(nails)).refused == PW::ItemRefusal::NotAllowedHere, "[pvp-act-hideout-items] a drop: the stage's word");
+    CHECK_MESSAGE(match.Ask(player, Move(nails, player, kPocket1 + 1)).refused == PW::ItemRefusal::WornFromSave, "[pvp-act-hideout-items] a move: the save's");
+    const std::uint32_t lives = match.Combat(player).lives;
+    match.World().GetMut<PW::PlayerBody>(player)->feet.y = -1000.0F;
+    for (int i = 0; i < 1000 && match.Combat(player).lives == lives; ++i) match.Run(1);
+    REQUIRE(match.Combat(player).lives == lives + 1);
+    CHECK_MESSAGE(PW::CarriedOf(match.World(), player) == list, "[pvp-act-hideout-items] the save's list, back from a death too");
 }
 
 // ---- Over the net.

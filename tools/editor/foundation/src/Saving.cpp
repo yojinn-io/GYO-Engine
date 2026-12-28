@@ -193,4 +193,44 @@ PendingSave::Outcomes PendingSave::Write(const SavePlan& plan) {
     return outcomes;
 }
 
+Result<void> SharedSave::Begin(const std::span<Savable* const> parts, PendingSave::Ask ask, const Clock::time_point now) {
+    if (save_) return Base::Err(Error::Make(ErrorCode::Busy, "the save before this one goes on"));
+    std::vector<SaveRequest> requests;
+    const auto stop = [](const std::span<Savable* const> begun, Error error) -> Result<void> {
+        for (Savable* const part : begun) part->EndSave(nullptr);
+        return Base::Err(std::move(error));
+    };
+    for (std::size_t at = 0; at < parts.size(); ++at) {
+        auto taken = parts[at]->BeginSave();
+        if (!taken) return stop(parts.first(at), std::move(taken).error());
+        std::ranges::move(*taken, std::back_inserter(requests));
+    }
+    auto save = PendingSave::Begin(project_, workspace_, std::move(requests), plan_, std::move(ask), now);
+    if (!save) return stop(parts, std::move(save).error());
+    save_ = std::move(*save);
+    return {};
+}
+
+std::optional<PendingSave::Outcomes> SharedSave::Poll(const std::span<Savable* const> parts, const Clock::time_point now) {
+    auto outcomes = save_ ? save_->Poll(now) : std::nullopt;
+    if (!outcomes) return std::nullopt;
+    save_.reset();
+    for (Savable* const part : parts) part->EndSave(&*outcomes);
+    return outcomes;
+}
+
+Result<void> GameCheck::Begin(PendingSave::Ask ask, std::vector<Candidate> candidates, const Clock::time_point now) {
+    if (check_) return Base::Err(Error::Make(ErrorCode::Busy, "the check before this one goes on"));
+    check_.emplace([ask = std::move(ask), candidates = std::move(candidates)] { return ask(candidates); }, kCheckLimit, now);
+    return {};
+}
+
+std::optional<Result<CheckAnswer>> GameCheck::Poll(const Clock::time_point now) {
+    auto answer = check_ ? check_->Poll(now) : std::nullopt;
+    if (!answer) return std::nullopt;
+    if (check_->Running()) GiveUp();
+    check_.reset();
+    return answer;
+}
+
 } // namespace editor
