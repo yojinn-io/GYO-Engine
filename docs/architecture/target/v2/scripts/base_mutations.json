@@ -1,0 +1,16 @@
+{
+  "version": 1,
+  "description": "Declared mutants of GYO::Base on the gyo2 line (ids bs-). The behaviour of IdIssuer and CurrentThreadSerial (engine/core/base/include/engine/base/IdIssuer.hpp), checked by gyo_base_tests (tests/common/base). Added by kernel-subtract-structure, S10 fix (docs/architecture/target/v2/kernel-subtract-structure-declaration.zh-Hant.md; user decision 2026-11-18, option (b)) and its adversarial check (Fable/high); kept in the kernel catalog until v8-arch-gyo2-move-bs-mutants (2026-11-19, follow-up of docs/architecture/target/v2/kernel-mutation-prune-report.zh-Hant.md) moved them here unchanged. bs-thread-serial-not-thread-local was merged into bs-thread-serial-issuer-per-thread before the move (kernel-mutation-subsumption-report.zh-Hant.md section 3). bs-id-issuer-not-atomic is probabilistic (8 threads x 10000). A mutant is killed only when its check fails with the expected message (AGENTS 14.2). Run from the repository root with python3 -B tests/common/mutation/run_mutations.py --catalog docs/architecture/target/v2/scripts/base_mutations.json --build-dir <build dir with tests> --cmake <cmake>.",
+  "mutants": [
+    {
+      "id": "bs-thread-serial-issuer-per-thread",
+      "what": "the thread serials come from an issuer of each thread's own, so every thread gets 1 and a later thread repeats an earlier one's number (v8-arch-gyo2-kernel-subtract-structure, S10 fix: user decision 2026-11-18, option (b)) (v8-arch-gyo2-mutation-prune step 3, subsumption: merged in bs-thread-serial-not-thread-local [the serial is one variable for the process, not thread_local: every thread gets the first asker's number (adversarial check of the S10 fix, Fable/high; v8-arch-gyo2-kernel-subtract-structure)])",
+      "file": "engine/core/base/include/engine/base/IdIssuer.hpp",
+      "find": "inline constinit IdIssuer threadSerials;",
+      "replace": "inline constinit thread_local IdIssuer threadSerials;",
+      "target": "gyo_base_tests",
+      "cases": "CurrentThreadSerial: a thread started after another ended*",
+      "expect": "\\[thread\\-serial\\-reused\\]"
+    }
+  ]
+}

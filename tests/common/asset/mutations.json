@@ -1,0 +1,34 @@
+{
+ "version": 1,
+ "description": "Declared mutants of the asset Module (docs/architecture/target/v2/asset.zh-Hant.md; declaration docs/architecture/target/v2/asset-declaration.zh-Hant.md, sections 9, 10 and 30.3; ids as- catalog, ar- references, al- loaders, rw- whole-file reading, as-store-/as-snapshot- the store). Each guards a Design Invariant of the formal page (guards 'asset AS-n') or a rule of the declaration (guards 'asset-declaration 5.x'). Run: python3 -B tests/common/mutation/run_mutations.py --build-dir build/target/_build/core --catalog tests/common/asset/mutations.json --cmake <cmake>",
+ "mutants": [
+  {
+   "id": "as-unknown-dropped",
+   "what": "5.3 (1): unknown members are dropped instead of kept",
+   "guards": [
+    "asset-declaration 5.3 (1)",
+    "asset AS-12"
+   ],
+   "file": "engine/modules/asset/src/Catalog.cpp",
+   "find": "        if (IsKnown(known, member.key)) continue;\n        auto text = Compact(",
+   "replace": "        continue;\n        auto text = Compact(",
+   "target": "gyo_asset_tests",
+   "cases": "catalog: what the rules deliberately accept*",
+   "expect": "REQUIRE\\(\\ content\\.manifest\\.extra\\.size\\(\\)\\ ==\\ 1\\ \\)\\ is\\ NOT\\ correct!"
+  },
+  {
+   "id": "as-write-preserved",
+   "what": "AS-12 round trip: kept members are not written back",
+   "guards": [
+    "asset AS-12",
+    "asset-declaration 5.3 (1)"
+   ],
+   "file": "engine/modules/asset/src/Catalog.cpp",
+   "find": "        writer.Key(member.key);\n        (void)WriteRaw(writer, member.json); // checked by CheckPreserved\n",
+   "replace": "        (void)member;\n",
+   "target": "gyo_asset_tests",
+   "cases": "catalog: what is written*",
+   "expect": "content\\.json\\ does\\ not\\ read\\ back\\ equal"
+  }
+ ]
+}

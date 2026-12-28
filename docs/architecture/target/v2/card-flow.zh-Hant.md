@@ -106,7 +106,7 @@ AGENTS 不指到這裡（方案 D9）：路徑寫在開卡 brief 的固定項、
   - **進長期清單**要兩個條件都成立：(a) 自動產生的代替不了它；(b) 壞了會很嚴重，只有存檔、網路協議、Kernel 保證、安全四類。同一行有自動突變不等於能代替，要會讓守同一件事的斷言失敗才算（抽查 100 條同一行的，讀程式判斷有 24 條代替不了；逐條判定在主 checkout 的 `build/evidence/mutation-slim/auto-sample-verdicts.tsv`）。兩個條件的細目與 Kernel 保證的列舉在 `tests/common/mutation/README.md`〈残す基準〉。守衛腳本的突變也照這兩個條件，不另外保留。卡片在核准頁逐條寫理由，主會話合併前決定，拿不準的問使用者。
   - **長期清單的總條數上限**：1,000（使用者 2026-12-28：「上限1000。（先調高預算，但是這個是極限，省著點用）」）。這是極限，不是目標：進清單的兩個條件照舊，不因為還有空間就放寬。到了上限，要先拿掉一條才能加一條，不提議調高。程式的數字在 `tests/common/mutation/catalog_finds.py` 的 `MOST_ENTRIES`，超過時它回報不通過（CI、本機檢查與 `merge_step.py catalogs` 都會跑到）。它每次都印出目前的條數；`merge_step.py catalogs` 另外印出比合併前多或少幾條。
   - **代價**：自動突變只涵蓋這個 PR 改到的 C／C++ 與 Python 產品程式行。只改測試的 PR 不會產生突變；沒改到的產品行、shader、CMake、Go、資料檔，和找不到可改運算子的行也不涵蓋。測試被改弱時靠第 4.4 節〈改判定的檢證〉發現，那是人看的，沒有程式會擋。發 release 的全量也只跑長期清單，看不到丟掉的突變。
-  - **既有條目已照這兩個條件篩過**（`v8-arch-gyo2-mutation-catalog-slim`，名單由使用者同意）。文件或註解提到、清單裡卻找不到的突變，是當時用來確認、後來拿掉的，不是漏登記。要查或要找回時，刪除前的完整清單在 commit `b3c20c076`：`git show b3c20c076:<清單的路徑>`；每一條為什麼留、為什麼丟，在主 checkout 的 `build/evidence/mutation-slim/names-final.tsv`。
+  - **既有條目已照這兩個條件篩過**（`v8-arch-gyo2-mutation-catalog-slim`）。約 4,500 條只照檔案的位置或一行說明判，沒有逐條對過程式，所以可能有丟錯的；發現時照兩個條件加回來。文件或註解提到、清單裡卻找不到的突變，是當時用來確認、後來拿掉的，不是漏登記。要查或要找回時，刪除前的完整清單在 commit `b3c20c076`：`git show b3c20c076:<清單的路徑>`；判定在主 checkout 的 `build/evidence/mutation-slim/names-final.tsv`：逐條判的寫了理由，`judged_by` 是 `path` 的沒有。
   - 之後要刪清單裡的條目，刪哪些由使用者定。跟著被測的程式一起刪的，不用另外問刪不刪；那個 PR 仍算規則類，合併照第 5.1 節。
 - 全量只在發 release 時跑（第 9 節），每 PR 不再做「改動檔案上的既有突變」的完整重跑。
 - 純改名的批只跑 `find`／`expect` 受影響的突變；發版時跑完整目錄（純改名：使用者 11-22 #269，`v8-arch-gyo2-naming-cleanup-merged`；發版：舊線的 D185，`docs/architecture/plans/os-subsystem/HANDOFF.md`）。

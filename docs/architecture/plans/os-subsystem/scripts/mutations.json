@@ -3,6 +3,26 @@
   "description": "Declared mutants of the os-subsystem plan. A mutant is killed only when its check fails with the expected message. Run with docs/architecture/plans/time-threads-trace/scripts/run_mutations.py --catalog docs/architecture/plans/os-subsystem/scripts/mutations.json. Retired in framework-rework v8-framework-invariants: ui-x1-export-guard-lexical and ui-x2-export-guard-components-unequal (they mutated the framework's FileService::IsPathWithin, which was removed; ui_editor's export guard uses engine/io's user-path helpers, whose own mutants are in framework-rework's io_user_files catalog).",
   "mutants": [
     {
+      "id": "io-x1-move-skipped",
+      "what": "NativeFileSystem::Move reports success without renaming",
+      "file": "engine/core/io/src/fs/NativeFileSystem.cpp",
+      "find": "        auto moved = OS::Files::RenameReplacing(source.value(), target.value());",
+      "replace": "        auto moved = Base::Result<void, OS::OSError>{};",
+      "target": "gyo_io_tests",
+      "cases": "NativeFileSystem*",
+      "expect": "CHECK\\( ReadBack\\(tree.Native\\(\"menu.json\"\\)\\) == \"new\" \\) is NOT correct"
+    },
+    {
+      "id": "io-x6-atomic-write-direct",
+      "what": "WriteFileAtomically writes the target itself instead of a temporary file",
+      "file": "engine/core/io/src/helpers/WriteFileAtomically.cpp",
+      "find": "        temporary.path = Path::Path::FromNormalized(uri.path.Str() + TemporarySuffix());",
+      "replace": "        temporary.path = uri.path;",
+      "target": "gyo_io_tests",
+      "cases": "NativeFileSystem*",
+      "expect": "CHECK\\( temporary != target \\) is NOT correct"
+    },
+    {
       "id": "od-from-lost",
       "what": "Receive drops the sender's address; only it catches the from field (LocalAddress shares the conversion, so a conversion mutant would hide) (v8-arch-gyo2-net-module step 0)",
       "guards": [

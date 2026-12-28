@@ -3,6 +3,20 @@
  "description": "Mutants of AssetBuilder (tools/asset_builder: the manifest, import, build and check, the registration in a content root moved from the audio editor, the model_events converter); asset-builder-declaration section 6 (AB-core). The tools-ab-items-, tools-ab-template-, tools-ab-expanded-, tools-ab-record- and tools-ab-stale- mutants are AB-items' (asset-builder-items-declaration section 6: the item_db converter, per-record outputs and the output record). One per independently wrong decision (tests/common/mutation/README.md, criteria 1 to 3 and 9). Run from the repository root: python3 -B tests/common/mutation/run_mutations.py --build-dir <build> --cmake <cmake> --catalog tests/asset_builder/mutations.json. tools-ab-overwrite-other-asset needs a directory link (the test skips that check where one cannot be made). The tools-ab- mutants named after tools-audio- ones are the audio editor's, moved with Registration.cpp and ExportSound's refusals (asset-builder-declaration 4.10). Not added (with the reason): an output id or an output path that is a source, each also refused in ParseManifest (tools-ab-output-collides shows the uniqueness is checked, the same loop); the comparison after writing and the reading back of a build (both differ only when another writer changes the files in between); tools-ab-document-path-form was retired with the document's own path form (revision 4 (c) overturned, HANDOFF v8-arch-gyo2-1213-tools-use-content-path): a written path is held to asset's ContentPath only. tools-ab-catalog-reformat, tools-ab-update-drops-fields and tools-ab-crlf-ignored were retired with the catalog text editing they guarded (#428 Q4 overturned, HANDOFF v8-arch-gyo2-1213-508-catalog-write-a): a catalog that changes is written whole by asset's WriteCatalog, whose layout and kept members asset's own mutants guard. Not added for the references imported with a file (asset-builder-case-voxel-declaration 3.3): the same content path named twice, a reference that is not a content path (BadReference) and one outside the file's folder, since no Engine loader declares such a reference from the fixtures (the voxel map contract refuses a repeated or climbing region file; the model fixture names one texture inside its folder).",
  "mutants": [
   {
+   "id": "tools-ab-overwrite-other-asset",
+   "what": "an imported file may replace another registered asset's file reached by another spelling of its path (moved from tools-audio-overwrite-other-asset, ExportSound to import)",
+   "guards": [
+    "tools-port-declaration 7.2 T1",
+    "asset-builder-declaration AB-2"
+   ],
+   "file": "tools/asset_builder/src/ContentAccess.cpp",
+   "find": "            if (auto kept = keep(entry.path, entry.id.Text()); !kept) return Base::Err(std::move(kept).error());",
+   "replace": "            static_cast<void>(entry);",
+   "target": "gyo_asset_builder_tests",
+   "cases": "AB-2: a file that would replace content.json*",
+   "expect": "REQUIRE_FALSE\\( imported\\.has_value\\(\\) \\) is NOT correct"
+  },
+  {
    "id": "tools-ab-source-not-kept",
    "what": "an output may replace a build's source reached by another spelling of its path",
    "guards": [
@@ -15,6 +29,34 @@
    "target": "gyo_asset_builder_tests",
    "cases": "AB-5: an output that would replace a catalog*",
    "expect": "REQUIRE_FALSE\\( built\\.has_value\\(\\) \\) is NOT correct"
+  },
+  {
+   "id": "tools-ab-refs-made-id-taken",
+   "what": "a made id registered at another path is used anyway (that entry moved)",
+   "guards": [
+    "asset-builder-case-voxel-declaration 3.3"
+   ],
+   "file": "tools/asset_builder/src/Import.cpp",
+   "find": "        if (const Asset::CatalogEntry* taken = detail::FindEntry(content_, id)) {",
+   "replace": "        if (const Asset::CatalogEntry* taken = nullptr) {",
+   "target": "gyo_asset_builder_tests",
+   "cases": "AB-refs: a referenced path registered as another type*",
+   "expect": "REQUIRE_FALSE\\( imported\\.has_value\\(\\) \\) is NOT correct"
+  },
+  {
+   "id": "tools-ab-moved-entry-rewritten",
+   "what": "an entry whose path moves is taken out and added anew, losing its place and what the author wrote on it",
+   "guards": [
+    "asset-builder-items-declaration 5.6",
+    "asset-builder-declaration 4.8",
+    "asset-builder AB-DI6"
+   ],
+   "file": "tools/asset_builder/src/Build.cpp",
+   "find": "        if (removal.deregister) deregistered.push_back(removal.id);",
+   "replace": "        if (removal.deregister || removal.move) deregistered.push_back(removal.id);",
+   "target": "gyo_asset_builder_tests",
+   "cases": "AB-items: a manifest whose per-record path changes*",
+   "expect": "REQUIRE\\( content\\.catalogs\\[1\\]\\.assets\\.size\\(\\) == 2 \\) is NOT correct"
   }
  ]
 }

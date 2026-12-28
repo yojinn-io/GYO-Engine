@@ -1213,6 +1213,22 @@ class Settings(unittest.TestCase):
             selection.checked_settings({**SETTINGS, "operator_order": ["relational", "bitwise"], "line_share": 2})
         self.assertIn("bitwise", str(stopped.exception))
         self.assertIn("line_share", str(stopped.exception))
+        for named in ("t_tests", {}, {"target": "t_tests", "platforms": "linux"}, {"target": "t_tests", "platform": []}):
+            with self.subTest(named), self.assertRaises(selection.Unresolved) as stopped:
+                selection.checked_settings({**SETTINGS, "file_targets": {"src/lib.cpp": named}})
+            self.assertIn("file_targets of src/lib.cpp", str(stopped.exception))
+
+    def test_the_files_and_the_targets_of_file_targets_are_in_this_repository(self):
+        # A renamed one would silently fall back to the nearest executable, which the table is there to correct.
+        root = selection.REPOSITORY
+        listed = selection.git("ls-files").splitlines()
+        cmake = "\n".join((root / path).read_text(encoding="utf-8") for path in listed
+                          if path.endswith((".cmake", "CMakeLists.txt")) and (root / path).is_file())
+        words = set(re.findall(r"\w+", cmake))
+        for path, named in selection.settings()["file_targets"].items():
+            with self.subTest(path):
+                self.assertTrue((root / path).is_file(), "the file is gone")
+                self.assertIn(named["target"], words, "no CMake file names the target")
 
 
 class Parsing(unittest.TestCase):

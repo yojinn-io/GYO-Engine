@@ -96,6 +96,11 @@ def settings(path=SETTINGS):
     return checked_settings(data, path)
 
 
+def is_file_target(named):
+    return (isinstance(named, dict) and set(named) <= {"target", "platforms"} and isinstance(named.get("target"), str)
+            and isinstance(named.get("platforms", []), list))
+
+
 def checked_settings(data, where="settings"):
     # bool is an int to isinstance; a setting of true is no number.
     problems = [f"{name} is missing or not a {kind.__name__}" for name, kind in REQUIRED.items()
@@ -107,6 +112,8 @@ def checked_settings(data, where="settings"):
         problems += [] if data["cap_per_file"] >= 1 else ["cap_per_file is below 1"]
         problems += [] if 0 <= data["line_share"] <= 1 else ["line_share is not between 0 and 1"]
         problems += [] if data["usefulness_threshold"] >= 1 else ["usefulness_threshold is below 1"]
+        problems += [f"file_targets of {path} is not {{target, and platforms when only those build the file}}"
+                     for path, named in data["file_targets"].items() if not is_file_target(named)]
     if problems:
         raise Unresolved([f"{where}: {problem}" for problem in problems])
     return data
