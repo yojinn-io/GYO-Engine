@@ -198,23 +198,24 @@ struct ValidationContext final {
                                   {UiScalarType::Number, UiScalarType::Integer}, "a number or an integer");
 }
 
-// A rect's anchors: numbers in [0, 1] in order, and (version 10) value sources, whose values the layout holds to the
-// same. The number under a source is not used; a reader gives it 0 or 1, which is in order with any number.
+// A rect's anchors: numbers in [0, 1] in order, or (version 10) value sources, whose values the layout holds to the
+// same. The number under a source is not used, so nothing is asked of it: an editor may leave any there.
 [[nodiscard]] UiResult<void> ValidateAnchors(
     const UiRectTransform& rect,
     const ValidationContext& context,
     const UiBindingDeclaration* listBinding,
     const std::string& path) {
-    if (!IsUnit(rect.anchorMin.x) || !IsUnit(rect.anchorMin.y) ||
-        !IsUnit(rect.anchorMax.x) || !IsUnit(rect.anchorMax.y) ||
-        rect.anchorMin.x > rect.anchorMax.x ||
-        rect.anchorMin.y > rect.anchorMax.y) {
-        return Invalid("anchor_min/anchor_max must be ordered values in [0,1]", path);
-    }
+    const auto unordered = [&path] { return Invalid("anchor_min/anchor_max must be ordered values in [0,1]", path); };
+    const float anchorMin[] = {rect.anchorMin.x, rect.anchorMin.y};
+    const float anchorMax[] = {rect.anchorMax.x, rect.anchorMax.y};
     for (std::size_t axis = 0; axis < 2; ++axis) {
-        for (const auto& [source, name] : {std::pair{&rect.anchorMinSources[axis], "anchor_min/"},
-                                           std::pair{&rect.anchorMaxSources[axis], "anchor_max/"}}) {
-            if (!*source) continue;
+        for (const auto& [source, number, name] :
+             {std::tuple{&rect.anchorMinSources[axis], anchorMin[axis], "anchor_min/"},
+              std::tuple{&rect.anchorMaxSources[axis], anchorMax[axis], "anchor_max/"}}) {
+            if (!*source) {
+                if (!IsUnit(number)) return unordered();
+                continue;
+            }
             const std::string member = name + std::to_string(axis);
             if (context.document.version < 10) {
                 return Invalid(member + " read from a value source needs gyo.ui version 10", path + "/" + member,
@@ -223,6 +224,7 @@ struct ValidationContext final {
             auto validation = ValidateAxisSource(**source, context, listBinding, path + "/" + member);
             if (!validation) return validation;
         }
+        if (!Detail::IsAnchorRead(rect, axis) && anchorMin[axis] > anchorMax[axis]) return unordered();
     }
     return {};
 }

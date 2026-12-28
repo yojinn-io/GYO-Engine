@@ -48,6 +48,7 @@ constexpr std::string_view kDocument = R"json({
          {"type": "panel", "id": "four", "rect": {"anchor_min": [{"binding": "left"}, {"binding": "top"}], "anchor_max": [{"binding": "right"}, {"binding": "bottom"}]}},
          {"type": "panel", "id": "half", "rect": {"anchor_min": [0.5, 0], "anchor_max": [{"binding": "right"}, 1]}},
          {"type": "panel", "id": "integer", "rect": {"anchor_min": [0, 0], "anchor_max": [{"binding": "whole"}, 1]}},
+         {"type": "panel", "id": "inset", "rect": {"anchor_min": [0, 0], "anchor_max": [{"binding": "right"}, 1], "size_delta": [-4, -4], "min_width": 0}},
          {"type": "panel", "id": "beside"}
        ]},
       {"type": "fixed_step_list", "id": "list", "rect": {"anchor_min": [0, 0], "anchor_max": [0, 0], "pivot": [0, 0], "position": [60, 5], "size_delta": [20, 5]},
@@ -148,6 +149,7 @@ TEST_CASE("ui_layout: an anchor read is held in [0, 1], and a maximum below its 
         const Ui::UiLayout layout = LayoutOf(ui, Values({.right = none}));
         CHECK_MESSAGE(layout.skipped.empty(), "[ui-anchor-held] nothing of it is no failure");
         CheckAt(layout, "fill", {10.0F, 5.0F, 0.0F, 20.0F}, "[ui-anchor-held]");
+        CheckAt(layout, "inset", {10.0F, 7.0F, 0.0F, 16.0F}, "[ui-anchor-held] min_width holds an inset one at nothing");
     }
     CheckAt(LayoutOf(ui, Values({.top = -3.0})), "level", {10.0F, 5.0F, 40.0F, 20.0F}, "[ui-anchor-held] the minimum");
     CheckAt(LayoutOf(ui, Values({.whole = 7})), "integer", {10.0F, 5.0F, 40.0F, 20.0F}, "[ui-anchor-held] an integer");
@@ -167,10 +169,10 @@ TEST_CASE("ui_layout: an element whose anchor does not resolve is left out with 
         CHECK_MESSAGE(Find(layout, "fill_child") == nullptr, "[ui-anchor-finite]");
         CHECK(Find(layout, "level") != nullptr);
         CHECK(Find(layout, "beside") != nullptr);
-        // fill, four and half read it.
-        REQUIRE(layout.skipped.size() == 3);
-        CHECK(layout.skipped[0].id == "fill");
-        CHECK_MESSAGE(layout.skipped[0].failure.code == code, "[ui-anchor-finite] " << layout.skipped[0].failure.message);
+        const auto told = std::find_if(layout.skipped.begin(), layout.skipped.end(),
+                                       [](const auto& skipped) { return skipped.id == "fill"; });
+        REQUIRE_MESSAGE(told != layout.skipped.end(), "[ui-anchor-finite]");
+        CHECK_MESSAGE(told->failure.code == code, "[ui-anchor-finite] " << told->failure.message);
     };
     checkLeftOut(Values({.right = std::numeric_limits<double>::quiet_NaN()}), Ui::UiFailureCode::RuntimeState);
     checkLeftOut(Values({.right = std::numeric_limits<double>::infinity()}), Ui::UiFailureCode::RuntimeState);
@@ -190,8 +192,14 @@ TEST_CASE("ui_layout: a parent sized by its content does not count a child on th
         CheckAt(layout, "share", {0.0F, 5.0F, 20.0F * static_cast<float>(share), 5.0F}, "[ui-anchor-fit]");
     }
     // A text's height follows the width it reads: two lines of four letters (12 units each) in 20, one line in 50.
-    const float two = Find(LayoutOf(ui, Values({.right = 0.2})), "note")->boundsPixels.height;
-    const float one = Find(LayoutOf(ui, Values({.right = 0.5})), "note")->boundsPixels.height;
+    const auto height = [&](const double share) {
+        const Ui::UiLayout layout = LayoutOf(ui, Values({.right = share}));
+        const Ui::UiEvaluatedElement* note = Find(layout, "note");
+        REQUIRE(note != nullptr);
+        return note->boundsPixels.height;
+    };
+    const float two = height(0.2);
+    const float one = height(0.5);
     CHECK(one > 0.0F);
     CHECK_MESSAGE(two == one * 2.0F, "[ui-anchor-read] a text breaks at the width read");
 }

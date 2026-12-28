@@ -388,7 +388,7 @@ struct ResolvedElement final {
 
 [[nodiscard]] UiFailure NotFinite(const UiElement& element, const std::string_view member) {
     return RuntimeError(UiFailureCode::RuntimeState,
-                        "element '" + element.id + "' read " + std::string(member) + " that is not finite");
+                        "element '" + element.id + "' read a " + std::string(member) + " that is not finite");
 }
 
 // The number a rect's member reads, a number or an integer (Validate); member names it in the failure of one that is
@@ -409,36 +409,49 @@ struct ResolvedElement final {
     return read;
 }
 
-// The element's anchors and position: per axis what its value source reads, or the number written.
-[[nodiscard]] UiResult<ResolvedPlace> ResolvePlace(
+// Puts what the element's anchors read over the numbers written in place.
+[[nodiscard]] UiResult<void> ResolveAnchors(
+    ResolvedPlace& place,
     const UiElement& element,
     const UiListItem* item,
     const UiDocument& document,
     const UiBindingTable& bindings) {
     const UiRectTransform& rect = element.rect;
-    ResolvedPlace place{rect.anchorMin, rect.anchorMax, rect.position};
     for (std::size_t axis = 0; axis < 2; ++axis) {
         float& anchorMin = AxisOf(place.anchorMin, axis);
         float& anchorMax = AxisOf(place.anchorMax, axis);
-        for (const auto& [source, anchor] : {std::pair{&rect.anchorMinSources[axis], &anchorMin},
-                                             std::pair{&rect.anchorMaxSources[axis], &anchorMax}}) {
+        for (const auto& [source, anchor, member] :
+             {std::tuple{&rect.anchorMinSources[axis], &anchorMin, "anchor_min"},
+              std::tuple{&rect.anchorMaxSources[axis], &anchorMax, "anchor_max"}}) {
             if (!*source) continue;
-            auto read = ReadRectNumber(**source, element, "an anchor", item, document, bindings);
+            auto read = ReadRectNumber(**source, element, member, item, document, bindings);
             if (!read) return Base::Err(std::move(read).error());
             *anchor = static_cast<float>(Math::Clamp(read.value(), 0.0, 1.0));
         }
         // Validate orders the anchors written; a value read may come out the other side of the other one.
         anchorMax = Math::Max(anchorMin, anchorMax);
+    }
+    return {};
+}
 
+// The same for the element's position.
+[[nodiscard]] UiResult<void> ResolvePosition(
+    ResolvedPlace& place,
+    const UiElement& element,
+    const UiListItem* item,
+    const UiDocument& document,
+    const UiBindingTable& bindings) {
+    const UiRectTransform& rect = element.rect;
+    for (std::size_t axis = 0; axis < 2; ++axis) {
         if (!rect.positionSources[axis]) continue;
-        auto read = ReadRectNumber(*rect.positionSources[axis], element, "a position", item, document, bindings);
+        auto read = ReadRectNumber(*rect.positionSources[axis], element, "position", item, document, bindings);
         if (!read) return Base::Err(std::move(read).error());
         if (std::fabs(read.value()) > static_cast<double>(std::numeric_limits<float>::max())) {
-            return Base::Err(NotFinite(element, "a position"));
+            return Base::Err(NotFinite(element, "position"));
         }
         AxisOf(place.position, axis) = static_cast<float>(read.value());
     }
-    return place;
+    return {};
 }
 
 // Whether the element is shown (version 4's visible; true when not written), its place and its reads. None: hidden,
@@ -454,11 +467,16 @@ struct ResolvedElement final {
         // Validate types the source boolean; ResolveBinding and the item's shape check the value.
         if (!std::get<bool>(shown.value())) return std::optional<ResolvedElement>{};
     }
-    auto place = ResolvePlace(element, item, document, bindings);
-    if (!place) return Base::Err(std::move(place).error());
+    ResolvedPlace place{element.rect.anchorMin, element.rect.anchorMax, element.rect.position};
+    if (auto read = ResolveAnchors(place, element, item, document, bindings); !read) {
+        return Base::Err(std::move(read).error());
+    }
+    if (auto read = ResolvePosition(place, element, item, document, bindings); !read) {
+        return Base::Err(std::move(read).error());
+    }
     auto reads = ResolveElementReads(element, item, document, bindings);
     if (!reads) return Base::Err(std::move(reads).error());
-    return std::optional<ResolvedElement>{ResolvedElement{place.value(), std::move(reads).value()}};
+    return std::optional<ResolvedElement>{ResolvedElement{place, std::move(reads).value()}};
 }
 
 // The tree the layout walks: a root's element entities (UiNode.hpp). Children(node, visit) calls visit(element, its
@@ -570,12 +588,12 @@ struct ElementSizer final {
                                         const float width) const {
         float content = 0.0F;
         tree.Children(node, [&](const UiElement& child, const Node childNode) {
+            if (IsAnchorRead(child.rect, axis)) return;
             auto resolved = ResolveElement(child, position.item, document, bindings);
             if (!resolved || !resolved.value()) return;
-            if (IsAnchorRead(child.rect, axis)) return;
             const ResolvedElement& shown = *resolved.value();
-            const float anchorMin = Axis(child.rect.anchorMin, axis);
-            const float anchorMax = Axis(child.rect.anchorMax, axis);
+            const float anchorMin = Axis(shown.place.anchorMin, axis);
+            const float anchorMax = Axis(shown.place.anchorMax, axis);
             // On y the child's own width, in this element's width. A child of negative size is left out of the walk,
             // so it holds nothing.
             const float childWidth = axis == 1 ? Size(child, childNode, shown, position, 0, width, 0.0F) : 0.0F;

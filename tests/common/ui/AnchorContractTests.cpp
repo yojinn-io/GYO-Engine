@@ -122,6 +122,18 @@ TEST_CASE("ui_contract: anchors written are in [0, 1] and in order, beside one t
     invalid(R"("anchor_min": [0.75, {"binding": "share"}], "anchor_max": [0.5, 1])");
 }
 
+TEST_CASE("ui_contract: the number under an anchor's source is not used, whatever it is") {
+    const std::string text = Document(10, Panel(R"("anchor_min": [0.5, 0], "anchor_max": [{"binding": "share"}, 1])"));
+    const std::string written = SerializeParsed(text);
+    for (const float unused : {0.0F, 1.005F, -3.0F}) {
+        UiDocument document = ParseOrFail(text, "unused");
+        document.canvases[0].children[0].rect.anchorMax.x = unused;
+        auto serialized = UiDocumentCodec::Serialize(document);
+        REQUIRE_MESSAGE(serialized, "[ui-v10-unused] " << unused);
+        CHECK_MESSAGE(serialized.value() == written, "[ui-v10-unused] " << unused);
+    }
+}
+
 TEST_CASE("ui_contract: an axis sized by its content does not read its anchors; the other axis may") {
     const auto refused = [](const std::string_view rect) {
         CheckRefused(Document(10, Panel(rect)), UiFailureCode::ValidationFailed, "/rect/fit_content", "[ui-v10-fit]");

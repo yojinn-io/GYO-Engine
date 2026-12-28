@@ -116,7 +116,7 @@ Bevy 6a911653f（`~/Code/GitHome/bevy`）；第二家 Godot（`~/Code/GitHome/go
   - rect 的 `fit_content`（`[x, y]` 兩個 boolean）與 `min_width`、`max_width`、`min_height`、`max_height`（設計單位）。C++ `fitContent`（`std::optional<std::array<bool, 2>>`，沒寫＝空）、`minSize`、`maxSize`。`fit_content` 的軸錨點要是一點（撐開 → `ValidationFailed`，指到 `/rect/fit_content`）；上下限負數、非有限值、max 比 min 小 → `ValidationFailed`（指到那個鍵；max 比 min 小時指到 max）。
 - version 10 的錨點（[宣告](pvp-hud-declaration.zh-Hant.md)第 3 節）：rect 的 `anchor_min`、`anchor_max` 每一軸是數字或值來源，寫法與型別（`number`／`integer`）和 `position` 相同。C++ `UiRectTransform::anchorMinSources`、`anchorMaxSources`（有值的那一軸讀它，錨點的那一軸不用）。
   - v1～v9 文件寫了 → `UnsupportedVersion`，指到那一軸（`/rect/anchor_max/0`）。
-  - 兩端都是數字的軸照舊要在 [0,1]、照順序；一端是值來源時，另一端的數字仍要在 [0,1]，順序到排版時才知道，驗證不擋（第 4.5 節）。
+  - 兩端都是數字的軸照舊要在 [0,1]、照順序；一端是值來源時，另一端的數字仍要在 [0,1]，順序到排版時才知道，驗證不擋（第 4.5 節）。值來源那一端的數字用不到，不檢查，也不寫回。
   - 有值來源的軸不能同時寫 `fit_content` → `ValidationFailed`，指到 `/rect/fit_content`：依內容決定大小的軸，錨點要是一點，讀來的錨點隨時可能分開。
 - version 8 的顏色（[宣告](ui-runtime-color-declaration.zh-Hant.md)第 3 節）：
   - 每個顏色屬性的來源是三選一（C++ `UiColorSource` 的 `kind`：`Color`、`Select`、`Value`）：具名色、`select`、值來源。一個屬性只有一份來源，不會同時寫了名字又寫了來源。
@@ -166,7 +166,7 @@ Bevy 6a911653f（`~/Code/GitHome/bevy`）；第二家 Godot（`~/Code/GitHome/go
 - 顏色（v8）：每個顏色屬性在 layout 一次解析（具名色、所選 case 的顏色、binding 或這一列的清單欄位的值），寫進 `UiNodeReads`（`color`、`textColor`、`background` 的四個狀態、`border` 的四個狀態〔v9；`panel` 只有 `normal`〕、`trackColor`、`fillColor`、`thumbColor`、`placeholderColor`）；繪製只讀解析後的值，不再查名字（例外：畫布的 `backdrop_color` 不是元素的顏色，照舊在繪製時查名字）。`background` 沒寫的狀態在解析後的顏色上退回（`focused` ← `normal`、`pressed` ← `focused`、`hovered` ← `normal`）。執行期給的值型別不符：讀它的元素列進 `skipped`（`BindingTypeMismatch`），其他照畫。
 - 框（v9）：畫在元素的矩形裡，不影響排版與 `fit_content`，不推開子元素。只有寫了 `radius`、`border`、`slice` 的元素把外邊取到整數像素（`ceil(邊 − 0.5)`，和 GPU 填矩形、裁切取整同一條）；邊框寬 × 倍率四捨五入，寫了大於 0 的至少 1 px，放不下照比例縮成整數。圓角放不下時四個角照同一比例縮（CSS 的規則），而且不伸到對面的邊框底下。取整後 0 px 的元素不畫。縮好的半徑在 layout 算一次（`UiComputedNode::radiusPixels`），繪製與命中（`ContainsUiPoint` 的圓角那一個，逐角判斷）都讀它；命中用沒取整的矩形，和畫面最多差半個像素。裁切仍是矩形。沒寫的元素照舊是 `UiQuadDraw`，位置不取整。
 - 每個元素在走訪時依序：讀 `visible`（false → 連同子元素、清單項目都不排、不畫、不命中、Tab 跳過，正在編輯的文字框結束編輯；**不是失敗**，不進 `skipped`）→ 讀錨點（v10）與 `position` 的值來源（非有限值 → 單一元素的失敗，`RuntimeState`）→ 讀文字、顏色等 → 定大小 → 擺位置。
-- 讀來的錨點（v10）：先夾在 [0,1]，`anchor_max` 比 `anchor_min` 小時提高到 `anchor_min`，那一軸的錨點距離就是 0。所以值超出範圍不是失敗：體力條的線把 `anchor_max` 的橫軸讀比例，資料檔決定線多長，C++ 只給比例。
+- 讀來的錨點（v10）：先夾在 [0,1]，`anchor_max` 比 `anchor_min` 小時提高到 `anchor_min`，那一軸的錨點距離就是 0。所以值超出範圍不是失敗：體力條的線把 `anchor_max` 的橫軸讀比例，資料檔決定線多長，C++ 只給比例。有負的 `size_delta`（四邊內縮）時，比例小到算出負的大小仍照負尺寸略過；要畫成沒有，寫 `min_width: 0`（直的寫 `min_height: 0`）。
   - 父元素那一軸是 `fit_content` 時，錨點用讀的子元素不算進內容量；算的話，比例剛好到 0 或 1 時父的大小會跳。
   - 參考：Bevy 的 `Val::Percent`（`bevy_ui/src/geometry.rs:49`）也是每幀換算成父的比例。Godot 另有 `ProgressBar`（`scene/gui/progress_bar.cpp:115-145`）；不照它，因為多一個值的來源就夠，不必多一種元素，直的、從右往左的、兩端都會動的也用同一條。
 - 大小（[換行宣告](ui-wrap-binding-declaration.zh-Hant.md)第 3.7 節）：沒有 `fit_content` 的軸照錨點與 `size_delta` 算（RectTransform），再用上下限夾住（先 max 後 min）。`fit_content` 的軸＝內容量夾在上下限之間，照 pivot 往外長。先定寬、再用定好的寬量高。內容量：`text`、`button` 是文字排出來的大小（寬用自己的 `max_width` 換行或不換行的最長一行，高用定好的寬換行後的總高）；`panel`、`container` 是讓每個顯示中的子元素放得下的最小大小（錨在起點的子：`position + (1 − pivot) × 子的大小`；撐滿的子：子的內容量 − `size_delta`；其他錨點、讀來的錨點不算）；其他種類 0。字型不在或文字是空的 → 0。寬算出負值的元素不再量高，直接照負尺寸略過；負尺寸的子元素不算進父的內容量。沒寫 v4 鍵的元素和 v3 算出逐位元相同。
@@ -281,7 +281,7 @@ System（都在公開的 set `UiSet`）：
 | UI-16 | v7 的 `scale_mode: expand`：倍率和 `fit` 相同，畫布從視區左上角延伸到視區的四邊、兩軸都不小於設計尺寸；命中、裁切、輸入法的矩形跟著畫出的位置，視區改變的下一幀就照新的排、元素不重生。v1～v6 寫了是 `UnsupportedVersion`；其他的值是 `ValidationFailed`，訊息列出可用的值 | 測試 `[ui-expand-*]`、`[ui-v7-*]`、`[ui-canvas-point]` |
 | UI-17 | v8：顏色屬性的來源三選一（具名色、`select`、值來源），layout 一次解析，畫、互動、同一幀的查詢都用同一份結果；值來源只讀宣告為 `color` 的 binding 或清單欄位，`color` 不當 `select` 的鍵、不當數值與布林，驗證與執行期都檢查；顏色與文字的 `select` 可依這一列的 `boolean` 清單欄位挑；v1～v7 寫了 v8 的寫法是 `UnsupportedVersion`，原本寫成名字的欄位寫名字時寫回仍是名字 | 測試 `[ui-v8-*]` |
 | UI-18 | v9 的框（`radius`、`border`）與 `slice` 畫在元素的矩形裡，不影響排版；外邊與邊框寬度是整數像素，寫了大於 0 的邊框，元素放得下時在任何倍率下至少 1 px、同寬的邊畫出來同寬；沒寫的元素畫法不變。命中照畫出來的圓角，裁切仍是矩形。v1～v8 寫了 v9 的欄位是 `UnsupportedVersion` | 測試 `[ui-v9-*]`、`[ui-frame-*]`、`[ui-slice*]`、`[ui-slider-value]`、`[gp-ui-*]` |
-| UI-19 | v10 的錨點可以讀值來源：超出 [0,1] 的值夾回來、`anchor_max` 不小於 `anchor_min`，都不是失敗；非有限值只略過那個元素。依內容決定大小的父元素不因讀來的錨點改變大小。沒寫的元素排法不變；v1～v9 寫了是 `UnsupportedVersion` | 測試 `[ui-v10-*]`、`[ui-anchor-*]` |
+| UI-19 | v10 的錨點可以讀值來源：超出 [0,1] 的值夾回來、`anchor_max` 不小於 `anchor_min`，都不是失敗；非有限值只略過那個元素。依內容決定大小的軸，不計入在那一軸讀錨點的子元素。沒寫的元素排法不變；v1～v9 寫了是 `UnsupportedVersion` | 測試 `[ui-v10-*]`、`[ui-anchor-*]` |
 
 ## Replacement Criteria
 
