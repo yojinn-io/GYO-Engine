@@ -11,7 +11,7 @@
 namespace {
 namespace PW = object_fps_pvp::world;
 namespace C = object_fps_pvp::character;
-namespace K = GYO::Engine::Kernel;
+namespace K = GYO::Kernel;
 namespace Math = GYO::Engine::Math;
 using GYO::Engine::Net::ViewTime;
 
