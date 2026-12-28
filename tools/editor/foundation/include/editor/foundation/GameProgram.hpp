@@ -19,11 +19,17 @@ struct GameBuild final {
     std::string directory;
     // The product's executables by role.
     std::map<std::string, std::string, std::less<>> programs;
+
+    // The one that answers the editor; none when the build has none.
+    [[nodiscard]] std::optional<std::string> Inspect() const;
 };
 
 // NotBuilt when the directory has no bake.json of the product; InvalidFormat for one this editor does not read. One
 // without programs (written before the game had any to ask) reads, with none.
 [[nodiscard]] Result<GameBuild> ReadBuild(const std::string& buildDirectory, const std::string& product);
+[[nodiscard]] std::string BakePath(const std::string& buildDirectory, const std::string& product);
+// NotBuilt also when the program that answers is not there.
+[[nodiscard]] Result<GameBuild> ReadBuildToAsk(const std::string& buildDirectory, const std::string& product);
 
 // The build whose inspect program is newest, of the builds of the repository the project is in: build/target/_build of
 // the first folder from the project's up that has it, not looking above the repository's root. A checkout inside
@@ -61,6 +67,8 @@ struct Candidate final {
 // program; ProgramFailed, with what it printed, when it ends without an answer.
 [[nodiscard]] Result<CheckAnswer> CheckGame(const GameBuild& build, const std::string& content, const Candidate& candidate,
                                             const std::string& workFolder);
+// The description the build's program writes, the text as it is. As CheckGame, it waits.
+[[nodiscard]] Result<std::string> DescribeGame(const GameBuild& build, const std::string& workFolder);
 // Takes away what questions left there that an editor did not live to see the end of: files older than an hour. No
 // question goes on for so long, in another editor either.
 void CleanWork(const std::string& workFolder, std::chrono::system_clock::time_point now);
