@@ -340,6 +340,14 @@ struct ResolvedPlace final {
         if (!color) return Base::Err(std::move(color).error());
         reads.color = color.value();
         if (element.border) resolved = resolveColors({{&element.border->color, &reads.border.normal}});
+        if (!element.textureSource) {
+            reads.textureAsset = element.textureAsset;
+        } else if (resolved) {
+            auto texture = ResolveScalar(document, bindings, *element.textureSource, item);
+            if (!texture) return Base::Err(std::move(texture).error());
+            // Validate types the source string; ResolveBinding and the item's shape check the value.
+            reads.textureAsset = std::get<std::string>(std::move(texture).value());
+        }
         break;
     }
     case UiElementType::Text:

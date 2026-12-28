@@ -1,6 +1,6 @@
 #pragma once
 
-// The gyo.ui Data Contract, versions 1 to 10, as data (docs/architecture/target/v2/ui.zh-Hant.md, section 4.1; ported
+// The gyo.ui Data Contract, versions 1 to 11, as data (docs/architecture/target/v2/ui.zh-Hant.md, section 4.1; ported
 // from master's engine/ui/include/engine/ui/UiDocument.hpp). Editor and runtime exchange it; its reading, validation
 // and writing are UiDocumentCodec.hpp.
 
@@ -25,8 +25,8 @@ inline constexpr std::string_view kUiSchemaName = "gyo.ui";
 // background's hovered colour, a button's activate_on and a canvas's hover_moves_focus; version 7, the expand scale
 // mode; version 8, the color type and a colour read from a value source or selected by a list item field, in every
 // colour an element names; version 9, rounded corners, a border, a sliced image and a slider that hides its value;
-// version 10, a rect's anchors read from a value source.
-inline constexpr std::uint32_t kUiSchemaVersion = 10;
+// version 10, a rect's anchors read from a value source; version 11, an image's picture read from one.
+inline constexpr std::uint32_t kUiSchemaVersion = 11;
 inline constexpr std::uint32_t kUiSchemaMinimumVersion = 1;
 
 // How the design canvas is fitted into the viewport; the scale is the same in both, the largest at which the design
@@ -260,8 +260,11 @@ struct UiElement final {
     // panel (its colour), image (its tint); none: not drawn
     std::optional<UiColorSource> color;
 
-    // image
+    // image: its picture's asset id, written or (version 11) read, never both. The loader references a written one with
+    // the document; one that is read is loaded once it is drawn (world_ui), and an empty id draws nothing.
     std::string textureAsset;
+    // Version 11: a string binding or list item field.
+    std::optional<UiValueReference> textureSource;
     Math::Rect sourceUv{0.0F, 0.0F, 1.0F, 1.0F};
     // Version 9; none: stretched whole.
     std::optional<UiSlice> slice;
@@ -317,7 +320,7 @@ struct UiDocument final {
     // needs a later one (text_field or a string payload: 2; text_overflow: 3; line_break, visible, a position source,
     // fit_content or a size limit: 4; the expand scale mode: 7; the color type, a colour's value source or list item
     // field selection, or a selection or value source in a colour written as a name before: 8; radius, border, slice or
-    // show_value: 9; an anchor source: 10).
+    // show_value: 9; an anchor source: 10; a texture source: 11).
     std::uint32_t version{kUiSchemaMinimumVersion};
     UiDesignCanvas designCanvas;
     std::map<std::string, std::string, std::less<>> fonts;

@@ -146,7 +146,10 @@ void BuildPreview(const EditorState& state, PreviewEntities& preview, const Worl
     for (UiCanvas& canvas : copy.canvases) {
         ForEachImage(canvas.children, [&](UiElement& element) {
             const std::string path = element.textureAsset;
+            // A picture read from a value source is an asset id of the game's, which names no file here.
+            const bool read = std::exchange(element.textureSource, std::nullopt).has_value();
             const auto drawn = [&]() -> std::optional<std::string> {
+                if (read) return std::nullopt;
                 if (editor.Broken().ReasonOf(PathField::OfTexture(canvas.id, element.id)) != nullptr) return std::nullopt;
                 if (const auto known = preview.images.find(path); known != preview.images.end()) {
                     return known->second.Id().Text();
