@@ -40,7 +40,7 @@ K::SystemResult SayWornSave(K::Res<GameOrigin> origin, K::Res<ClientView> sim, K
         worn->read = true;
         auto save = ReadSave(origin->savePath);
         if (save) {
-            WearWritten(worn.Get(), save->carried);
+            WearWritten(worn.Get(), save->body.items);
         } else {
             LogSaveFailure("the items worn", save.error());
         }
