@@ -83,7 +83,11 @@ TEST_CASE("client: play save: a profile beside the player's own, with what its s
     save.carried = {{"nailer_v2", "primary", 12, 0}, {"nail_ammo", "pocket_1", 0, 60}};
     save.stash = {{"nail_ammo", 0, 30}};
     save.record = {3, 5};
-    save.entry = PC::SaveEntry{.request = 1, .match = 2, .user = 3, .where = PC::EntryAddress{"127.0.0.1:40000"}};
+    PC::SaveEntry& entry = save.entry.emplace();
+    entry.request = 1;
+    entry.match = 2;
+    entry.user = 3;
+    entry.where = PC::EntryAddress{"127.0.0.1:40000"};
     REQUIRE(PC::WriteSave(ownPath, save).has_value());
     const std::string before = ownBytes();
     REQUIRE_FALSE(before.empty());
