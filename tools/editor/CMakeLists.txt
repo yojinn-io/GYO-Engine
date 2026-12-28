@@ -52,9 +52,18 @@ target_link_libraries(gyo_editor_level
 gyo_embed_text(gyo_editor_level FILE level/words.json NAMESPACE editor::detail
     FUNCTION LevelWordsText HEADER LevelWordsText.hpp)
 
+# The game's data other than its maps: weapons, items, loot tables, merchants, by the kinds its description says.
+add_library(gyo_editor_data STATIC data/src/Chances.cpp data/src/DataFile.cpp data/src/Records.cpp)
+target_include_directories(gyo_editor_data
+    PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/data/include"
+    PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/data/src")
+target_link_libraries(gyo_editor_data PUBLIC gyo_editor_foundation GYO::Json PRIVATE GYO::Asset)
+gyo_embed_text(gyo_editor_data FILE data/words.json NAMESPACE editor::detail
+    FUNCTION DataWordsText HEADER DataWordsText.hpp)
+
 add_executable(gyo_editor app/Main.cpp)
 target_link_libraries(gyo_editor PRIVATE gyo_editor_level GYO::OS)
-set(_gyo_editor_targets gyo_editor_foundation gyo_editor_foundation_gui gyo_editor_level gyo_editor)
+set(_gyo_editor_targets gyo_editor_foundation gyo_editor_foundation_gui gyo_editor_level gyo_editor_data gyo_editor)
 if(GYO_TOOL_VARIANT STREQUAL "gui")
     # The window: Dear ImGui in imgui_tool_window's Product, the map a 3D camera's picture of Mesh3ds. The libraries have
     # no backend; the executable carries sdl_window and sdl_gpu, the window's test none (tests/editor).
