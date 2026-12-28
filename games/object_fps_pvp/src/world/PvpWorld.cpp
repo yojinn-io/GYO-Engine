@@ -523,8 +523,9 @@ struct HeldNow final {
     HeldChange change;
     std::uint32_t holding = 0;
 };
-HeldNow HeldNowOf(ActiveQuery& active, const K::EntityId player, const std::optional<Wielded>& wielded, const WeaponTiming* timing) {
-    return {ReloadOf(wielded, timing), ChangeOf(active, player, wielded), HoldingOf(WeaponIndexOf(wielded))};
+template <typename TimingQuery>
+HeldNow HeldNowOf(ActiveQuery& active, TimingQuery& timings, const K::EntityId player, const std::optional<Wielded>& wielded) {
+    return {ReloadOf(wielded, wielded ? timings.template Get<WeaponTiming>(wielded->state) : nullptr), ChangeOf(active, player, wielded), HoldingOf(WeaponIndexOf(wielded))};
 }
 
 // ---- The Systems of the fixed step
@@ -855,7 +856,7 @@ std::optional<BodyHit> StrikePlayer(const GameRules& rules, JudgedPlayers& playe
         const std::optional<Wielded> weapon = weapons.Of(rules, target);
         shapes = PlaceShapes(kind,
                              {*players.motions.Get<Owner>(target), *players.bodies.Get<PlayerBody>(target), combat, *players.bodies.Get<HitLog>(target),
-                              *motion, HeldNowOf(weapons.active, target, weapon, weapon ? weapons.timings.Get<WeaponTiming>(weapon->state) : nullptr)},
+                              *motion, HeldNowOf(weapons.active, weapons.timings, target, weapon)},
                              posing, step);
     }
     return StrikeBody(shapes, kind.parts, shot.ray, shot.range, shot.wall);
@@ -991,7 +992,7 @@ K::SystemResult AnimatePlayers(K::Query<K::Read<Owner>, K::Read<CharacterKindId>
         const std::shared_ptr<const character::CharacterRig>& rig = KindOf(*rules, kind).rig;
         if (!rig) return;
         const std::optional<Wielded> weapon = WieldedBy(*rules, active, held, items, id);
-        const HeldNow now = HeldNowOf(active, id, weapon, weapon ? timings.Get<WeaponTiming>(weapon->state) : nullptr);
+        const HeldNow now = HeldNowOf(active, timings, id, weapon);
         const sim::AnimationInput input = AnimationInputOf(owner, body, combat, hits, now.reload, tick->value, step, now.change, now.holding);
         character::AnimateBody(*rig, motion->locomotion, motion->fades, input, character::PoserFor(*kept, rig));
     });
@@ -1014,7 +1015,7 @@ K::SystemResult RecordBodies(K::Query<K::Read<Owner>, K::Read<CharacterKindId>, 
                         const HitLog& hits, const PlayerMotion& motion) {
         if (combat.life != sim::LifeState::Alive) return;
         const std::optional<Wielded> weapon = WieldedBy(*rules, active, held, items, id);
-        const HeldNow now = HeldNowOf(active, id, weapon, weapon ? timings.Get<WeaponTiming>(weapon->state) : nullptr);
+        const HeldNow now = HeldNowOf(active, timings, id, weapon);
         kept.Add({.id = id, .lifeTick = combat.lifeTick, .crossings = body.crossings, .feet = body.feet, .yaw = body.yaw,
                   .shapes = PlaceShapes(KindOf(*rules, kind), {owner, body, combat, hits, motion, now}, posing, step)});
     });
@@ -2701,7 +2702,7 @@ void BuildWorld(O::WorldSetup& setup, const WorldOptions& options, const WorldEn
     K::SystemOptions judge = FixedSystem(std::string(JudgeShotsSystem::kName), postUpdate, {AnimatePlayersSystem{}}, networked);
     R::RollbackEntry(setup).SkipDuringResimulation(judge);
     r.AddSystem<&JudgeShots>(std::move(judge));
-    if (networked) {
+    if (end == WorldEnd::Match) {
         K::SystemOptions record = FixedSystem("RecordBodies", postUpdate, {AnimatePlayersSystem{}}, true);
         record.mounts.front().before = {JudgeShotsSystem{}};
         record.mounts.front().conditions.push_back(K::ResourceExists<BodyHistory>("BodyHistory"));
@@ -2845,8 +2846,9 @@ void BuildWorld(O::WorldSetup& setup, const WorldOptions& options, const WorldEn
         const std::uint64_t sceneDigest = rules.sceneDigest;
         world.SetResource(std::move(rules));
         if (const auto& most = played.tables.lagCompensation.maxRewindMs; most && end == WorldEnd::Match) {
-            const auto step = static_cast<double>(world.Resource<WT::FixedTime>()->accumulator.Step());
-            world.SetResource(BodyHistory(*most * 1e6 / step));
+            constexpr double kNanosPerMs = 1e6;
+            const auto stepNanos = static_cast<double>(world.Resource<WT::FixedTime>()->accumulator.Step());
+            world.SetResource(BodyHistory(*most * kNanosPerMs / stepNanos));
         }
         world.SetResource(LocalUser{options.localUser});
         world.SetResource(MatchSeats{options.seats});

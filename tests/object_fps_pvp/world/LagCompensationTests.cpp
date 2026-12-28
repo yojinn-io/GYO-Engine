@@ -132,52 +132,63 @@ TEST_CASE("world: lag compensation: the fists strike where the shooter saw the o
     CHECK_MESSAGE(match.Strikes(before, static_cast<double>(before)), "[pvp-lag-fists]");
 }
 
-TEST_CASE("world: lag compensation: the dead, one of a life before and one not there yet are not struck") {
+namespace {
+// Where the other stands, facing the shooter, and its chest there.
+constexpr Math::Vec3 kPlace{5.0F, 0.0F, 8.0F};
+constexpr Math::Vec3 kChest{5.0F, 1.2F, 8.0F};
+
+// A Match with a shooter and one it kills with a shot at a body it saw five steps ago.
+struct Killed : PlayedMatch {
+    K::EntityId shooter = 0;
+    K::EntityId other = 0;
+    std::uint64_t died = 0;
+    Killed() : PlayedMatch(Rewinding(300), 0) {
+        shooter = AddPlayer(kFrom);
+        other = AddPlayer(kPlace, kFacing);
+        Run(20);
+        World().GetMut<PW::PlayerCombat>(other)->hp = 1;
+        REQUIRE(FireSeeing(shooter, kChest, static_cast<double>(TickOf(World()) - 5)).target == other);
+        REQUIRE(Combat(other).life == sim::LifeState::Dead);
+        died = TickOf(World());
+    }
+};
+} // namespace
+
+TEST_CASE("world: lag compensation: one dead since it was seen is not struck") {
+    Killed match;
+    match.Run(kReady);
+    REQUIRE(match.Combat(match.other).life == sim::LifeState::Dead);
+    CHECK_MESSAGE(match.FireSeeing(match.shooter, kChest, static_cast<double>(match.died - 2)).kind != sim::ShotHitKind::Body, "[pvp-lag-dead]");
+}
+
+TEST_CASE("world: lag compensation: one back in a new life is not struck where its last life stood") {
+    Killed match;
+    match.World().GetMut<PW::PlayerCombat>(match.other)->respawnTick = match.died + 1;
+    match.Run(kReady);
+    REQUIRE(match.Combat(match.other).life == sim::LifeState::Alive);
+    REQUIRE(Math::Length(match.Body(match.other).feet - kPlace) > 2.0F);
+    const std::uint32_t whole = match.Combat(match.other).hp;
+    CHECK_MESSAGE(match.FireSeeing(match.shooter, kChest, static_cast<double>(match.died - 2)).kind != sim::ShotHitKind::Body, "[pvp-lag-life]");
+    CHECK_MESSAGE(match.Combat(match.other).hp == whole, "[pvp-lag-life]");
+}
+
+TEST_CASE("world: lag compensation: one not there yet when its shooter saw is not struck") {
     PlayedMatch match(Rewinding(300), 0);
     const K::EntityId shooter = match.AddPlayer(kFrom);
-    const Math::Vec3 place{5.0F, 0.0F, 8.0F};
-    const Math::Vec3 chest = place + Math::Vec3{0.0F, 1.2F, 0.0F};
-    const K::EntityId other = match.AddPlayer(place, std::numbers::pi_v<float>);
     match.Run(20);
-    const auto fire = [&](const double seen) { return match.FireSeeing(shooter, chest, seen); };
-    const auto now = [&] { return TickOf(match.World()); };
-    match.World().GetMut<PW::PlayerCombat>(other)->hp = 1;
-    REQUIRE(fire(static_cast<double>(now() - 5)).target == other);
-    REQUIRE(match.Combat(other).life == sim::LifeState::Dead);
-    const std::uint64_t died = now();
+    const K::EntityId comer = match.AddPlayer(kPlace, kFacing);
+    match.Run(4);
+    const std::uint64_t there = TickOf(match.World());
+    CHECK_MESSAGE(match.FireSeeing(shooter, kChest, static_cast<double>(there - 8)).kind != sim::ShotHitKind::Body, "[pvp-lag-not-yet]");
     match.Run(kReady);
-    CHECK_MESSAGE(fire(static_cast<double>(died - 2)).kind != sim::ShotHitKind::Body, "[pvp-lag-dead] it lived when it was seen");
-    // Back at once, somewhere else: nothing is left of it where its last life stood.
-    match.World().GetMut<PW::PlayerCombat>(other)->respawnTick = now() + 1;
-    match.Run(2);
-    REQUIRE(match.Combat(other).life == sim::LifeState::Alive);
-    REQUIRE(Math::Length(match.Body(other).feet - place) > 2.0F);
-
-    PlayedMatch second(Rewinding(300), 0);
-    const K::EntityId from = second.AddPlayer(kFrom);
-    const K::EntityId reborn = second.AddPlayer(place);
-    second.Run(20);
-    const std::uint64_t lived = TickOf(second.World());
-    second.World().GetMut<PW::PlayerCombat>(reborn)->lifeTick = lived + 1;
-    second.World().GetMut<PW::PlayerBody>(reborn)->feet = {15.0F, 0.0F, 15.0F};
-    second.Run(3);
-    const std::uint32_t whole = second.Combat(reborn).hp;
-    CHECK_MESSAGE(second.FireSeeing(from, chest, static_cast<double>(lived - 1)).kind != sim::ShotHitKind::Body, "[pvp-lag-life]");
-    CHECK_MESSAGE(second.Combat(reborn).hp == whole, "[pvp-lag-life]");
-    second.Run(kReady);
-    const K::EntityId comer = second.AddPlayer(place);
-    second.Run(4);
-    const std::uint64_t there = TickOf(second.World());
-    CHECK_MESSAGE(second.FireSeeing(from, chest, static_cast<double>(there - 8)).kind != sim::ShotHitKind::Body, "[pvp-lag-not-yet]");
-    second.Run(kReady);
-    CHECK_MESSAGE(second.FireSeeing(from, chest, static_cast<double>(there)).target == comer, "[pvp-lag-not-yet] once it was there it is");
+    CHECK_MESSAGE(match.FireSeeing(shooter, kChest, static_cast<double>(there)).target == comer, "[pvp-lag-not-yet] once it was there it is");
 }
 
 TEST_CASE("world: lag compensation: one that crouched when it was seen is not struck where its head is now") {
     PlayedMatch match(Rewinding(300), 0);
     const K::EntityId shooter = match.AddPlayer(kFrom);
-    const K::EntityId other = match.AddPlayer({5.0F, 0.0F, 8.0F}, std::numbers::pi_v<float>);
-    PW::PlayerInput input{.yaw = std::numbers::pi_v<float>, .present = 1};
+    const K::EntityId other = match.AddPlayer(kPlace, kFacing);
+    PW::PlayerInput input{.yaw = kFacing, .present = 1};
     input.Hold(PW::kHoldCrouch, true);
     match.Steer(other, input);
     match.Run(40);

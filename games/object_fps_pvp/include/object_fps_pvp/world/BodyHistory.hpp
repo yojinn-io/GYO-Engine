@@ -27,7 +27,7 @@ struct BodySample final {
     Math::Vec3 feet{};
     float yaw = 0.0F;
     // Its hit shapes as the step's pose placed them. Empty for a monster: its feet and yaw place them.
-    std::vector<character::HitShape> shapes;
+    std::vector<character::HitShape> shapes{};
 };
 
 // The body between a and b, fraction of the way: every place and turn between the two, as the Client draws a body

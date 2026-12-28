@@ -1,9 +1,11 @@
 #include "object_fps_pvp/world/BodyHistory.hpp"
+#include "object_fps_pvp/present/Interpolation.hpp"
 
 #include "engine/math/scalar/Angle.hpp"
 
 #include <doctest/doctest.h>
 
+#include <cmath>
 #include <cstdint>
 #include <numbers>
 #include <optional>
@@ -138,4 +140,29 @@ TEST_CASE("world: body history: a body turns the short way, and a kind without a
     CHECK(half.feet.x == doctest::Approx(1.0F));
     CHECK(half.feet.z == doctest::Approx(2.0F));
     CHECK(half.shapes.empty());
+}
+
+TEST_CASE("world: body history: a body between two steps is where the Client draws it, a new life and a portal too") {
+    struct Way final {
+        const char* what;
+        std::uint64_t life;
+        std::uint32_t crossings;
+        float yaw;
+    };
+    for (const Way& way : {Way{"a walk, turning past half a turn", 1, 0, -3.0F}, Way{"a new life", 2, 0, 1.0F}, Way{"a portal", 1, 1, 1.0F}}) {
+        CAPTURE(way.what);
+        PW::BodySample a = BodyAt(kWalker, 1.0F), b = BodyAt(kWalker, 3.0F, way.life);
+        a.yaw = 3.0F;
+        b.yaw = way.yaw;
+        b.crossings = way.crossings;
+        const auto drawn = [](const PW::BodySample& body) {
+            return object_fps_pvp::present::RemotePose{.feet = body.feet, .yaw = body.yaw, .life = body.lifeTick, .crossings = body.crossings};
+        };
+        for (const float fraction : {0.25F, 0.75F}) {
+            const PW::BodySample judged = PW::BlendBodies(a, b, fraction);
+            const object_fps_pvp::present::RemotePose shown = object_fps_pvp::present::BlendPose(drawn(a), drawn(b), fraction);
+            CHECK_MESSAGE(Math::Length(judged.feet - shown.feet) < 1e-5F, "[pvp-lag-as-drawn]");
+            CHECK_MESSAGE(std::abs(Math::WrapRadians(judged.yaw - shown.yaw)) < 1e-5F, "[pvp-lag-as-drawn]");
+        }
+    }
 }
