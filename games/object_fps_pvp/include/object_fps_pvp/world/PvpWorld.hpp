@@ -8,9 +8,10 @@
 //                       UseWeapons               both ends: the held weapon's reload (rounds taken from the player's
 //                                                stacks of its caliber) and fire (magazine, cooldown, the shot's tick;
 //                                                the empty click's tick)
-//                       UseItems                 both ends: the item in use used up at its end (world/UseItems.hpp)
+//                       UseItems                 both ends: the item in use used up at its end; Q (world/UseItems.hpp)
 //                       ApplyEffects             both ends: the effects on the bodies (world/Effects.hpp)
-//                       RemoveEmptyStacks        Match only: a stack a reload or a use emptied is removed
+//                       RemoveEmptyStacks        Match only: a stack a reload or a use emptied is removed (MoveItems fills
+//                                                the quick slot again)
 //   FixedUpdate/PostUpdate JudgeShots            Match only: the shot's ray, the hit, the damage, death, of a player or a
 //                                                monster (world/Monsters.hpp)
 //                       RespawnPlayers           Match only: the farthest free spawn after the respawn time, where the

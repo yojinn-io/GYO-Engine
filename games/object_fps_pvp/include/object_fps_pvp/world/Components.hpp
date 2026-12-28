@@ -250,6 +250,8 @@ enum class PressKey : std::uint8_t {
     PickUp = 1U << 4U,
     // The Client shows its search no more (the page closed): one not done begins anew (StopSearches). The Match cannot see that.
     StopSearch = 1U << 5U,
+    // Q: the item in the quick slot is used; pressed in the middle of a use, any, that use ends (UseItems).
+    QuickUse = 1U << 6U,
 };
 enum class HoldKey : std::uint8_t {
     Crouch = 1U << 0U,
@@ -269,6 +271,7 @@ inline constexpr PressKey kPressReload = PressKey::Reload;
 inline constexpr PressKey kPressInteract = PressKey::Interact;
 inline constexpr PressKey kPressPickUp = PressKey::PickUp;
 inline constexpr PressKey kPressStopSearch = PressKey::StopSearch;
+inline constexpr PressKey kPressQuickUse = PressKey::QuickUse;
 inline constexpr HoldKey kHoldCrouch = HoldKey::Crouch;
 inline constexpr HoldKey kHoldReady = HoldKey::Ready;
 inline constexpr HoldKey kHoldFire = HoldKey::Fire;
@@ -390,6 +393,15 @@ struct WeaponTaken final {
     K::EntityId actor = 0;
     K::EntityId item = 0;
     std::uint64_t tick = 0;
+};
+
+// A held stack was used up at this step (a decision message: written by the authority's RemoveEmptyStacks as it removes
+// the stack): where it was and what of. MoveItems reads it the same step and fills the quick slot again. A stack moved
+// or dropped, or joined to another, is none of these.
+struct StackUsedUp final {
+    K::EntityId holder = 0;
+    std::uint32_t slot = 0;
+    std::uint32_t definition = 0;
 };
 
 // An item that lay on the ground when this step began was taken into a tree in it (a decision message: written by the

@@ -255,6 +255,12 @@ void Search(MoveStep& step, const Interacted& used) {
     }
 }
 
+// The quick slot after its stack was used up: the next of the same the actor carries (PlanRefill), as if the actor had
+// moved it there.
+void Refill(MoveStep& step, const ItemTree& own, const K::EntityId actor, const std::uint32_t definition) {
+    if (const auto place = PlanRefill(own, QuickSlot(step.rules), definition)) CarryOut(step, own, nullptr, actor, Reached::Own, *place, {});
+}
+
 // The hand after the actor's moves of the step, in the step itself: a Client never sees the items moved and the hand not.
 // Then the weapon SwitchWeapons takes out, at most one a player and step however many moves there were: the messages of a
 // World are kept up to a number, and one player's moves must not push out another's.
@@ -368,22 +374,27 @@ void Commit(const MoveItemStep& itemStep, ItemCommit& commit, MoveStacks& stacks
 // The authority, FixedUpdate/PostUpdate after JudgeInteractions: every move of an item -- E at an item on the ground
 // (Interacted), what is asked to be picked up (PickUpAsked) and the users' requests (the ItemInbox, all taken; each for the
 // player its user owns) -- in one order: the actors by ascending id, each its E first, then what it picks up, then its
-// requests in the order they were put. Each move reads where the
+// requests in the order they were put, and last its quick slot, if the stack there was used up (StackUsedUp), is filled
+// again. Each move reads where the
 // step's earlier moves left the items (ItemStep); the step's changes are one batch of commands (an item is held or on
 // the ground, never between), and what it took off the ground a TakenOffGround each (SearchItems). A request is carried
 // out once: one the ItemRequestRecord kept is answered with its kept result; a user with no player is answered NoPlayer,
 // not kept (the same number is carried out once it has one). Each request is answered (its result goes into the
 // ItemOutbox: SendItemResults sends it to its peer); E is not (the Client's prompt said whether it fits).
-K::SystemResult MoveItems(K::MessageReader<Interacted> interacted, K::MessageReader<PickUpAsked> pickUps, MovePlayers players, Walls walls, K::Res<GameRules> rules, ItemReads reads,
+K::SystemResult MoveItems(K::MessageReader<Interacted> interacted, K::MessageReader<PickUpAsked> pickUps, K::MessageReader<StackUsedUp> usedUp, MovePlayers players, Walls walls, K::Res<GameRules> rules, ItemReads reads,
                           ItemWrites writes, ItemRequestsAt requests) {
     struct Work final {
         std::vector<const Interacted*> uses;
         std::vector<const PickUpAsked*> pickUps;
         std::vector<ItemAsked> requests;
+        std::optional<std::uint32_t> refill;  // of which definition
     };
     std::map<K::EntityId, Work> work;
     for (const Interacted* used : interacted.Read()) work[used->actor].uses.push_back(used);
     for (const PickUpAsked* asked : pickUps.Read()) work[asked->actor].pickUps.push_back(asked);
+    for (const StackUsedUp* stack : usedUp.Read()) {
+        if (players.Contains(stack->holder) && stack->slot == QuickSlot(*rules)) work[stack->holder].refill = stack->definition;
+    }
     if (!requests.inbox.Read().Empty()) {
         std::map<std::uint64_t, K::EntityId> owned;
         for (const K::EntityId id : players.Entities()) owned.emplace(players.Get<Owner>(id)->userId, id);
@@ -444,6 +455,7 @@ K::SystemResult MoveItems(K::MessageReader<Interacted> interacted, K::MessageRea
             requests.record->Keep(request.user, ItemRequestRecord::Kept{request.request, outcome.refused, outcome.left});
             requests.outbox->Put(ItemRequestResult{request.peer, request.request, outcome.refused, outcome.left});
         }
+        if (const Item next{todo.refill.value_or(0)}; todo.refill && !refusal(PlayerAction::Move, &next)) Refill(step, tree, actor, next.definition);
         HandFollows(step, reads, tree, actor);
     }
     Commit(itemStep, writes.commit, reads.stacks);

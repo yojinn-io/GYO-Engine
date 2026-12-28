@@ -110,6 +110,16 @@ PickupPlan PlanPickup(const ItemTree& tree, const K::EntityId id, const Item& it
     return plan;
 }
 
+std::optional<PlaceItem> PlanRefill(const ItemTree& tree, const std::uint32_t slot, const std::uint32_t definition) {
+    for (const HeldEntry* entry : tree.InPlaceOrder()) {
+        if (entry->item.definition != definition) continue;
+        // Any stack of it goes there or none does: the one used up was there.
+        if (tree.In(tree.Root(), slot) != nullptr || CheckPlace(tree, Placing{entry->item, entry->id, tree.HeightOf(entry->id)}, tree.Root(), slot)) return std::nullopt;
+        return PlaceItem{entry->id, tree.Root(), slot};
+    }
+    return std::nullopt;
+}
+
 namespace {
 
 // The refusal a place's problem is told as.

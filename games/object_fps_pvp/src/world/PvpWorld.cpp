@@ -369,8 +369,8 @@ N::InputOptions<PlayerInput> InputOptions() {
                          return r.Value(v.forward) && r.Value(v.right) && r.Value(v.yaw) && r.Value(v.pitch) &&
                                 r.Value(v.present) && r.Value(v.presses) && r.Value(v.holds) && r.Value(v.select);
                      },
-                     // 5: presses says PickUp and StopSearch too.
-                     5};
+                     // 6: presses says QuickUse too.
+                     6};
     // A held input is the last one with its presses and its change of weapons taken out: each acts once (C-IN3); its
     // holds are kept.
     options.held = [](PlayerInput& v) { v.ClearPresses(); };
@@ -805,10 +805,12 @@ K::SystemResult ApplyEffects(K::Query<K::Read<CharacterKindId>, K::Write<PlayerC
 }
 
 // The Match (and a Local World): a stack a reload or a use emptied is removed in the same step (a Client's prediction
-// keeps it at 0 until the Match's removal reaches it).
-K::SystemResult RemoveEmptyStacks(K::Query<K::Read<Stack>> stacks, K::Despawn despawn) {
+// keeps it at 0 until the Match's removal reaches it), and told of (StackUsedUp).
+K::SystemResult RemoveEmptyStacks(K::Query<K::Read<Stack>> stacks, ItemQuery items, K::Despawn despawn, K::MessageWriter<StackUsedUp> usedUp) {
     stacks.ForEach([&](const K::EntityId id, const Stack& stack) {
-        if (stack.count == 0) despawn.Entity(id);
+        if (stack.count != 0) return;
+        if (const ItemIn* in = items.Get<ItemIn>(id)) usedUp.Send(StackUsedUp{in->holder, in->slot, items.Get<Item>(id)->definition});
+        despawn.Entity(id);
     });
     return {};
 }
@@ -2747,7 +2749,10 @@ void BuildWorld(O::WorldSetup& setup, const WorldOptions& options, const WorldEn
     r.AddSystem<&SwitchWeapons>(FixedSystem(std::string(SwitchWeaponsSystem::kName), update, {MovePlayersSystem{}}, false));
     r.AddSystem<&UseWeapons>(FixedSystem(std::string(UseWeaponsSystem::kName), update, {SwitchWeaponsSystem{}}, false));
     r.AddSystem<&ApplyEffects>(FixedSystem(std::string(ApplyEffectsSystem::kName), update, {UseItemsSystem{}}, false));
-    r.AddSystem<&RemoveEmptyStacks>(FixedSystem("RemoveEmptyStacks", update, {ApplyEffectsSystem{}}, networked));
+    // It writes a decision message, which does not roll back (as JudgeShots below).
+    K::SystemOptions removeEmpty = FixedSystem("RemoveEmptyStacks", update, {ApplyEffectsSystem{}}, networked);
+    R::RollbackEntry(setup).SkipDuringResimulation(removeEmpty);
+    r.AddSystem<&RemoveEmptyStacks>(std::move(removeEmpty));
     r.AddSystem<&AnimatePlayers>(FixedSystem(std::string(AnimatePlayersSystem::kName), postUpdate, {}, networked));
     // Both write decision data that does not roll back (PartHealth, MonsterHealth): never resimulated.
     K::SystemOptions judge = FixedSystem(std::string(JudgeShotsSystem::kName), postUpdate, {AnimatePlayersSystem{}}, networked);
@@ -2845,6 +2850,9 @@ void BuildWorld(O::WorldSetup& setup, const WorldOptions& options, const WorldEn
     // What a step took off the ground (written by the authority's MoveItems, read by its SearchItems), after the weapon
     // picked up: every authority number before it stays.
     A::AuthorityEntry(setup).Message<TakenOffGround>("TakenOffGround");
+    // A stack used up (written by the authority's RemoveEmptyStacks, read by its MoveItems), after what was taken off the
+    // ground: every authority number before it stays.
+    A::AuthorityEntry(setup).Message<StackUsedUp>("StackUsedUp");
     // The leg of each Match World (world-generation-gate declaration revision 2, 3). WorldLeg itself is the
     // Product's (SetGameNet): the net Module registers it in every networked World.
     if (networked) r.Resource<ThisLeg>({.name = "ThisLeg"});
