@@ -1,0 +1,129 @@
+#pragma once
+
+#include "editor/data/Operations.hpp"
+#include "editor/foundation/gui/Look.hpp"
+
+#include <cstddef>
+#include <cstdint>
+#include <map>
+#include <memory>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <vector>
+
+// The data's workspace: the kinds the game has, the records of each, and the one that is looked at. Every change goes
+// through the workspace's operations. The editor's window gives each part its place.
+namespace editor::data::gui {
+
+class DataWindow final {
+public:
+    DataWindow(std::shared_ptr<const Project> project, Workspace workspace);
+
+    // Once a frame, before what is drawn: what follows from the last changes.
+    void Update(float seconds);
+
+    // As the maps' (level/gui/LevelWindow.hpp).
+    void AskAgain() noexcept { asked_ = 0; }
+    [[nodiscard]] bool WantsCheck() const noexcept;
+    [[nodiscard]] std::vector<Candidate> Asked();
+    void Hear(const Result<CheckAnswer>& answer);
+    [[nodiscard]] Savable& SaveBegins();
+    [[nodiscard]] Savable& Part() noexcept { return session_.documents; }
+    void NotSaved(const Error& error);
+    void Saved(const PendingSave::Outcomes& outcomes);
+
+    void DrawList(const editor::gui::Speech& speech);
+    void DrawPage(const editor::gui::Speech& speech);
+    // The one the author clicked; none otherwise. Good until the next change. saysWhyNot: also why the game said nothing.
+    [[nodiscard]] const Problem* DrawProblems(const editor::gui::Speech& speech, bool saysWhyNot) const;
+    [[nodiscard]] static std::vector<editor::gui::Hint> Hints(const editor::gui::Speech& speech);
+
+    // Of what is looked at. A copy is a step of its kind's index: it is taken back where it is looked at, and brought
+    // again from its kind's page.
+    void Undo();
+    void Redo();
+    [[nodiscard]] bool CanUndo() const { return !UndoneIn().empty(); }
+    [[nodiscard]] bool CanRedo() const { return !RedoneIn().empty(); }
+
+    // Whether a file is one of this workspace: a record, or the index of a kind.
+    [[nodiscard]] bool Has(std::string_view path) const;
+    // Shows that record, or the kind of that index. False, and nothing is done, for another file.
+    bool GoTo(std::string_view path);
+    // Its path, for GoTo.
+    [[nodiscard]] const std::string& Place() const;
+    // What was looked at before and after; one that is no more is left out.
+    void GoBack() { Step(kBack); }
+    void GoOn() { Step(kOn); }
+    [[nodiscard]] bool CanGoBack() const { return Next(kBack).has_value(); }
+    [[nodiscard]] bool CanGoOn() const { return Next(kOn).has_value(); }
+
+    [[nodiscard]] const Documents& Document() const noexcept { return session_.documents; }
+    // Where all of it is kept.
+    [[nodiscard]] KeptIn WhereKept() const noexcept { return kept_; }
+    // The editor's and the game's.
+    [[nodiscard]] const Problems& Wrong() const noexcept { return problems_; }
+
+private:
+    static constexpr std::size_t kOn = 1;
+    static constexpr std::size_t kBack = static_cast<std::size_t>(-1);
+
+    // The copies made of a kind here, in the order of its index's steps.
+    struct Copies final {
+        std::vector<std::string> paths;
+        std::size_t made = 0; // those that are not taken back
+    };
+
+    void Changed();
+    [[nodiscard]] const RecordKind* IndexOf(std::string_view path) const;
+    [[nodiscard]] const Entry* Shown() const { return Document().All().EntryAt(visited_[at_].path); }
+    [[nodiscard]] const RecordKind& ShownKind() const { return *Document().All().Kinds().FindRecord(visited_[at_].kind); }
+    // The file whose step is taken back or brought again; empty: there is none.
+    [[nodiscard]] std::string UndoneIn() const;
+    [[nodiscard]] std::string RedoneIn() const;
+    [[nodiscard]] std::optional<std::size_t> Next(std::size_t step) const;
+    void Step(std::size_t step);
+    [[nodiscard]] const char* StateOf(const std::string& path) const;
+    [[nodiscard]] bool IsFound(const Entry& entry) const;
+
+    void DrawNotice(const editor::gui::Speech& speech);
+    void DrawRecord(const editor::gui::Speech& speech, const Entry& entry);
+    void DrawKind(const editor::gui::Speech& speech, const RecordKind& kind);
+    // Whether one was made: the entry is no more then.
+    [[nodiscard]] bool DrawCopy(const editor::gui::Speech& speech, const Entry& entry);
+    [[nodiscard]] bool Copy(const Entry& entry);
+
+    Session session_;
+    std::uint64_t step_ = 1; // of all files together
+    std::uint64_t asked_ = 0; // the game was, about that step
+    std::uint64_t saving_ = 0;
+    float still_ = 0; // seconds since the last change
+    bool hears_ = false; // what the game is asked is about this
+    bool isNew_ = true; // what follows from the files is to be found again
+
+    Problems own_;
+    Problems games_;
+    Problems problems_;
+    std::optional<Phrase> unheard_; // why the game said nothing
+    KeptIn kept_ = KeptIn::File;
+    std::map<std::string, KeptIn, std::less<>> notInFile_; // and where they are
+
+    // Where one was: a record, or a kind's page when the path is its index's or the record is no more.
+    struct Visit final {
+        std::string kind;
+        std::string path;
+    };
+    std::vector<Visit> visited_;
+    std::size_t at_ = 0;
+    bool reveal_ = true; // in the list
+    std::map<std::string, Copies, std::less<>> copies_; // by the index
+    std::string filter_;
+    std::string newId_;
+    std::string notCopied_; // why
+
+    // Said until the next change.
+    std::optional<PendingSave::Outcomes> saved_;
+    std::string notSaved_; // why
+};
+
+} // namespace editor::data::gui

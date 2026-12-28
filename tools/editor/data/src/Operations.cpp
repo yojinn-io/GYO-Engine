@@ -3,6 +3,7 @@
 #include "editor/foundation/JsonRead.hpp"
 #include "editor/foundation/Settings.hpp"
 
+#include "engine/base/Assert.hpp"
 #include "engine/base/Error.hpp"
 #include "engine/json/Writer.hpp"
 #include "engine/shell/CommandLine.hpp"
@@ -132,15 +133,16 @@ Reply Copy(Session& session, const Arguments& arguments) {
 }
 
 Reply Check(Session& session, const Arguments&) {
-    if (session.check) return Base::Err(Error::Make(ErrorCode::Busy, "the check before this one goes on"));
+    if (auto begun = session.check.Begin(session.ask, session.documents.Changed(), Session::Clock::now()); !begun) return Base::Err(std::move(begun).error());
     session.answer.reset();
-    session.check.emplace([ask = session.ask, candidates = session.documents.Changed()] { return ask(candidates); }, kCheckLimit, Session::Clock::now());
     return Shell::Reply{};
 }
 
 Reply Save(Session& session, const Arguments&) {
+    GYO_ASSERT(session.save.has_value()); // a window does not call it
     session.saved.reset();
-    if (auto begun = session.documents.Save(session.plan, session.ask, Session::Clock::now()); !begun) return Base::Err(std::move(begun).error());
+    Savable* const part = &session.documents;
+    if (auto begun = session.save->Begin({&part, 1}, session.ask, Session::Clock::now()); !begun) return Base::Err(std::move(begun).error());
     return Shell::Reply{};
 }
 
@@ -223,13 +225,9 @@ int Saved(const Session& session, const std::optional<std::string>& asked, std::
 } // namespace
 
 void Session::Poll(const Clock::time_point now) {
-    if (check) {
-        if (auto said = check->Poll(now)) {
-            answer = std::move(said);
-            check.reset();
-        }
-    }
-    if (auto outcomes = documents.PollSave(now)) saved = std::move(outcomes);
+    if (auto said = check.Poll(now)) answer = std::move(said);
+    Savable* const part = &documents;
+    if (auto outcomes = save ? save->Poll({&part, 1}, now) : std::nullopt) saved = std::move(outcomes);
 }
 
 Result<Session> OpenSession(const std::string& gameFolder, const std::string& userFolder, const PendingSave::Plan plan) {
@@ -238,7 +236,7 @@ Result<Session> OpenSession(const std::string& gameFolder, const std::string& us
     const auto project = std::make_shared<const Project>(std::move(*opened));
     Workspace workspace(userFolder, project->description.product, project->folder);
     auto ask = AskGame(project, workspace);
-    return Session{Documents::Open(project, std::move(workspace)), std::move(ask), plan};
+    return Session{Documents::Open(project, workspace), std::move(ask), SharedSave(project, std::move(workspace), plan)};
 }
 
 const OperationTable& Operations() {

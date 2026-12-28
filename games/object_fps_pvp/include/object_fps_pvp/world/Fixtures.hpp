@@ -20,12 +20,10 @@
 //                                           cutscene, DeployCutscene; the Match waits for the Client, never for the
 //                                           cutscene: EndLeg).
 
+#include "object_fps_pvp/world/FixtureShape.hpp"
 #include "object_fps_pvp/world/SceneKinds.hpp"
 
 #include "engine/kernel/Kernel.hpp"
-#include "engine/math/linear/Vec3.hpp"
-#include "engine/physics_3d/Shapes.hpp"
-#include "engine/transform/Transform.hpp"
 
 #include <cstdint>
 #include <set>
@@ -33,51 +31,32 @@
 
 namespace object_fps_pvp::world {
 
-// What the scene says of a fixture (a value of each kind's component): a box of `size` (width, height, depth) standing
-// on its bottom's centre `at`, turned `yaw` (PlayerBody's yaw), and its picture's color. Not decision data: both ends
-// read it from the same scene (the scene digest: its box; the color is the picture's, as a door's).
-struct FixtureShape final {
-    GYO::Engine::Math::Vec3 at{};
-    float yaw = 0.0F;
-    GYO::Engine::Math::Vec3 size{1.0F, 1.0F, 1.0F};
-    GYO::Engine::Math::Vec3 color{};
-};
-void HashValue(K::Hasher&, const FixtureShape&);
-
-// The box and where it stands: its centre half its height above `at`, turned about +Y by the yaw (as a target's).
-[[nodiscard]] GYO::Engine::Physics3d::Cuboid FixtureBox(const FixtureShape& shape);
-[[nodiscard]] GYO::Engine::Transform::Transform FixturePose(const FixtureShape& shape);
-
-// A merchant standing here: its box, and which one (its id in the merchants' data, which only a Client reads: the scene
-// does not check it).
+// A merchant standing here: which one (its id in the merchants' data, which only a Client reads: the scene does not check
+// it). Its box, as every fixture's, is its entity's FixtureShape.
 struct MerchantStand final {
-    FixtureShape shape;
     std::string merchant;
 };
 void HashValue(K::Hasher&, const MerchantStand&);
 
-// A stash chest: its box. It opens the player's stash (the save's, a Client's page).
+// A stash chest. It opens the player's stash (the save's, a Client's page). This and the next two have no field: which
+// entities hold them is all they say (as Interactable).
 struct StashChest final {
-    FixtureShape shape;
+    friend void HashValue(K::Hasher&, const StashChest&) {}
 };
-void HashValue(K::Hasher&, const StashChest&);
 
-// A deploy gate: its box. The leg's way out.
+// A deploy gate: the leg's way out.
 struct DeployGate final {
-    FixtureShape shape;
+    friend void HashValue(K::Hasher&, const DeployGate&) {}
 };
-void HashValue(K::Hasher&, const DeployGate&);
 
-// An extraction point: its box. A player that uses it is out with what it carries (world/RoundEnd.hpp JudgeRounds).
+// An extraction point: a player that uses it is out with what it carries (world/RoundEnd.hpp JudgeRounds).
 struct ExtractPoint final {
-    FixtureShape shape;
+    friend void HashValue(K::Hasher&, const ExtractPoint&) {}
 };
-void HashValue(K::Hasher&, const ExtractPoint&);
 
-// A loot chest: its box and the table that fills it (an index into GameRules::loot, one that never gives more items than
+// A loot chest: the table that fills it (an index into GameRules::loot, one that never gives more items than
 // the slots). Its slots and its name are its entity's Container and DisplayName (world/Containers.hpp).
 struct LootChest final {
-    FixtureShape shape;
     std::uint32_t table = 0;
 };
 void HashValue(K::Hasher&, const LootChest&);
