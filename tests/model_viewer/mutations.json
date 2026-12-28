@@ -3,6 +3,19 @@
  "description": "Mutants of the model viewer (tools/model_viewer: its document gyo.model_events, the document's paths, the checks against the models, playback, the sounds' timing and saving); tools-port declaration section 7.7.6 (T3). One per independently wrong decision (tests/common/mutation/README.md, criteria 1 to 3 and 9). Run from the repository root: python3 -B tests/common/mutation/run_mutations.py --build-dir <build> --cmake <cmake> --catalog tests/model_viewer/mutations.json. The window's dialogs and close prompt are imgui_tool_window's (plugins/imgui_tool_window/tests/mutations.json).",
  "mutants": [
   {
+   "id": "tools-model-unknown-field-kept",
+   "what": "a member the format does not have is passed over",
+   "guards": [
+    "tools-port-declaration 7.7.6 T3"
+   ],
+   "file": "tools/model_viewer/src/ModelEvents.cpp",
+   "find": "if (!known) return",
+   "replace": "if (false && !known) return",
+   "target": "gyo_model_viewer_tests",
+   "cases": "*member is refused*",
+   "expect": "CHECK\\( DetailOf\\(SampleWith\\(\"\\\\\"clips\\\\\": \\[\""
+  },
+  {
    "id": "tools-model-writes-absolute",
    "what": "A path is written as it is held (absolute) instead of relative to the document's folder",
    "guards": [

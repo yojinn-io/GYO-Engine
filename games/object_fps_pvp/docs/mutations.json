@@ -1638,6 +1638,19 @@
    "expect": "pvp\\-swap\\-stash\\]"
   },
   {
+   "id": "pvp-act-hidden-told",
+   "what": "a rule judges an item not revealed to the player, and its reason tells what it is",
+   "guards": [
+    "pvp-stage-item-rules-declaration 2.1"
+   ],
+   "file": "games/object_fps_pvp/src/world/MoveItems.cpp",
+   "find": "if (searched == nullptr || !step.players.Get<Revealed>(actor)->Has(searched->Root(), item)) return nullptr;",
+   "replace": "if (searched == nullptr) return nullptr;",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: player actions: out of the pack searched*",
+   "expect": "pvp-act-hidden"
+  },
+  {
    "id": "pvp-wear-unreadable-written",
    "what": "a save that does not read is written over",
    "guards": [

@@ -98,7 +98,7 @@ def settings(path=SETTINGS):
 
 def is_file_target(named):
     return (isinstance(named, dict) and set(named) <= {"target", "platforms"} and isinstance(named.get("target"), str)
-            and isinstance(named.get("platforms", []), list))
+            and isinstance(named.get("platforms", []), list) and set(named.get("platforms", [])) <= {"linux", "darwin", "win32"})
 
 
 def checked_settings(data, where="settings"):
