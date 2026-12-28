@@ -915,7 +915,7 @@ TEST_CASE("one stands on the ground nearest to a point, in no wall and in no thi
     CHECK(isAt(at({6.5F, 4, 12}), {6.5F, 4, 12})); // on it
     CHECK(isAt(at({5.651F, 1, 12}), {5.401F, 1, 12})); // a millimetre in it: the game has no room there
     // At the edge of the wall's top: rather up there than nearer to the side and three metres down.
-    CHECK(isAt(at({7.2F, 4, 12}), {6.95F, 4, 12}));
+    CHECK(isAt(at({7.36F, 4, 12}), {6.86F, 4, 12}));
     // On the chest, which is 0.6 m to each side, 0.3 m the other way.
     const auto beside = at({2, 1.6F, 3});
     REQUIRE(beside.has_value());
