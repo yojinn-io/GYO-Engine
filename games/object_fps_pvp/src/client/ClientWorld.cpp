@@ -3267,8 +3267,10 @@ void BuildGame(O::WorldSetup& setup, const ClientOptions& options, const ScreenC
         // The own player's departure's cutscene: the scene's cutscenes, asked for with the rest of the game's assets (J2);
         // its camera the world camera's, its pause the single player's.
         std::vector<std::string> cutscenes;
-        if (played < options.content->game->scenes.size()) {
-            for (const PW::SceneObject& object : options.content->game->scenes[played].objects) {
+        // (none: an arena without a scene file)
+        const PW::SceneContent* scene = played < options.content->game->scenes.size() ? &options.content->game->scenes[played] : nullptr;
+        if (scene != nullptr) {
+            for (const PW::SceneObject& object : scene->objects) {
                 cutscenes.insert(cutscenes.end(), object.data.timelines.begin(), object.data.timelines.end());
             }
         }
@@ -3284,13 +3286,10 @@ void BuildGame(O::WorldSetup& setup, const ClientOptions& options, const ScreenC
         // The cameras that draw the arena's things (not the colour around the cutscene, nor the round's page's figure).
         if (PrepareSceneLight(world, arena, options.content->presentation->skies, options.content->presentation->surfaces,
                               sky ? sky->rotation : Math::Quaternion{})) {
-            for (const K::EntityId camera : {kCamera, kViewCamera, kCutsceneCamera}) world.Insert(camera, LitCamera{});
-            // Lighting a pixel costs much more than writing its depth, and much of the arena stands behind something: the
-            // depth first, so that only what is seen is lit. Without a light the pass would cost more than it saves.
-            world.Insert(kCamera, R::DepthPrepass{});
+            LightWholeView([&world](auto component) { world.Insert(kCamera, std::move(component)); });
+            for (const K::EntityId camera : {kViewCamera, kCutsceneCamera}) world.Insert(camera, LitCamera{});
         }
-        // (an arena without a scene file has no scene here)
-        PreparePortalRooms(world, played < options.content->game->scenes.size() ? options.content->game->scenes[played] : PW::SceneContent{}, sky);
+        PreparePortalRooms(world, scene != nullptr ? PW::PortalsOf(*scene) : std::vector<PW::LinkedPortal>{}, sky);
         // The HUD camera: 2D, after the world camera, clears nothing, sees the HUD layer only.
         C::OrthographicProjection flat = C::OrthographicProjection::Default2d();
         flat.scalingMode = C::ScalingFixed{kHudWidth, kHudHeight};

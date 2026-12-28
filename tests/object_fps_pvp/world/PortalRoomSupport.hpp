@@ -32,7 +32,8 @@ struct RoomSaid final {
     Math::Vec3 at{400.0F, 0.0F, 0.0F};
     float yaw = 0.0F;
     Math::Vec3 size{16.0F, 6.0F, 16.0F};
-    std::string color = "[0.3, 0.3, 0.4]";
+    // Three colours: which is where can be told.
+    std::string floorColor = "[0.3, 0.3, 0.4]", wallColor = "[0.5, 0.6, 0.7]", ceilingColor = "[0.8, 0.7, 0.6]";
 };
 
 inline std::string Three(const Math::Vec3& v) { return "[" + std::to_string(v.x) + ", " + std::to_string(v.y) + ", " + std::to_string(v.z) + "]"; }
@@ -45,7 +46,7 @@ inline std::string ShellObject(const ShellSaid& said = {}, const std::uint32_t i
 inline std::string RoomObject(const RoomSaid& said = {}, const std::uint32_t id = kRoomId) {
     return ObjectOf(id, "portal_rooms",
                     R"({"at": )" + Three(said.at) + R"(, "yaw": )" + std::to_string(said.yaw) + R"(, "size": )" + Three(said.size) +
-                        R"(, "floor_color": )" + said.color + R"(, "wall_color": )" + said.color + R"(, "ceiling_color": )" + said.color + "}");
+                        R"(, "floor_color": )" + said.floorColor + R"(, "wall_color": )" + said.wallColor + R"(, "ceiling_color": )" + said.ceilingColor + "}");
 }
 inline std::string ShellAndRoom(const ShellSaid& shell = {}, const RoomSaid& room = {}) { return ShellObject(shell) + ", " + RoomObject(room); }
 

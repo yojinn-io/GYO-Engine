@@ -35,6 +35,16 @@ struct LitCamera final {
     static constexpr bool kInSummary = false;
 };
 
+// What a camera that draws the whole of a lit arena has, through insert (a World's or a System's commands): the world
+// camera's, and so a doorway's, or what is seen in the doorway would not look as what is around it.
+template <typename Insert>
+void LightWholeView(const Insert& insert) {
+    insert(LitCamera{});
+    // Lighting a pixel costs much more than writing its depth, and much of the arena stands behind something: the depth
+    // first, so that only what is seen is lit. Without a light the pass would cost more than it saves.
+    insert(GYO::Engine::Render::DepthPrepass{});
+}
+
 // The arena's light (a Resource). What waits for the game's assets waits for its pictures (empty: it has none).
 struct SceneLight final {
     static constexpr bool kInSummary = false;

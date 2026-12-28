@@ -17840,12 +17840,17 @@ TEST_CASE("client: portal rooms: the brightness is applied once to what is seen 
             const K::EntityId eye = WorldCamera(world);
             // Without a light the world camera's tonemapping pass grades the whole picture, what it shows in a doorway too.
             CHECK_MESSAGE((world.Get<R::Hdr>(eye) != nullptr) == (changed && !lit), "[portal-camera-brightness]");
+            REQUIRE(world.Keys<PV::PortalCamera>().size() == 2);
             for (const K::EntityId camera : world.Keys<PV::PortalCamera>()) {
                 CAPTURE(camera);
                 const auto* grading = world.Get<R::ColorGrading>(camera);
                 REQUIRE_MESSAGE((grading != nullptr) == (changed && lit), "[portal-camera-brightness]");
                 if (grading != nullptr) CHECK_MESSAGE(grading->global.exposure == doctest::Approx(std::log2(brightness)), "[portal-camera-brightness]");
-                CHECK_MESSAGE((world.Get<R::Hdr>(camera) == nullptr && world.Get<R::Tonemapping>(camera) == nullptr), "[portal-camera-brightness]");
+                CHECK_MESSAGE(world.Get<R::Hdr>(camera) == nullptr, "[portal-camera-brightness]");
+                // The curve is the world camera's: the sky is the same in the doorway as around it.
+                const auto *curve = world.Get<R::Tonemapping>(camera), *around = world.Get<R::Tonemapping>(eye);
+                CHECK_MESSAGE((curve != nullptr) == (around != nullptr), "[portal-camera-curve]");
+                if (curve != nullptr && around != nullptr) CHECK_MESSAGE(curve->method == around->method, "[portal-camera-curve]");
                 const auto* msaa = world.Get<R::Msaa>(camera);
                 CHECK_MESSAGE((msaa != nullptr && msaa->samples == R::Msaa::Samples::Sample4), "[portal-camera-samples] as the settings say");
             }

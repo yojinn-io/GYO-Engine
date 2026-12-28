@@ -36,6 +36,9 @@ namespace T = GYO::Engine::Transform;
 
 namespace {
 
+// Where the editor starts to number them, each kind on its own (scene-format, the ids).
+constexpr std::uint32_t kFirstShell = 901;
+constexpr std::uint32_t kFirstRoom = 951;
 // Past half of a body, how much more floor the space behind a doorway has: a step ends there before it comes out.
 constexpr float kBehindSlack = 0.1F;
 // How far a room is from the map and from every other room, so that neither is ever seen from the other but through a
@@ -61,7 +64,7 @@ const FieldTable<PortalShell>& ShellTable() {
             .Size("size", &PortalShell::size, {"外側の大きさ", "Outside size"}, {1.6, 2.7, 1.6})
             .Raw("opening", &PortalShell::opening, {"入口の幅と高さ", "Opening"}, &ReadOpening, std::array<double, 2>{0.9, 2.1})
             .Color("color", &PortalShell::color, {"色", "Color"}, {0.16, 0.27, 0.45})
-            .Integer("to", &PortalShell::to, {"行き先の部屋", "Leads to"}, 951, {.min = 1, .max = kMaxSceneObjectId},
+            .Integer("to", &PortalShell::to, {"行き先の部屋", "Leads to"}, kFirstRoom, {.min = 1, .max = kMaxSceneObjectId},
                      "to is not the id of an object");
     return table;
 }
@@ -325,7 +328,7 @@ Placeable PlaceablePortalShell() {
     return {.kind = kPortalShellsKind,
             .label = {"別の部屋へ通じる箱", "Box leading to a room"},
             .icon = "door",
-            .firstId = 901,
+            .firstId = kFirstShell,
             .at = "at",
             .yaw = "yaw",
             .box = {.size = "size", .pivot = {0.5, 0.0, 1.0}, .color = "color"},
@@ -336,7 +339,7 @@ Placeable PlaceablePortalRoom() {
     return {.kind = kPortalRoomsKind,
             .label = {"箱の中の部屋", "Room inside a box"},
             .icon = "prop",
-            .firstId = 951,
+            .firstId = kFirstRoom,
             .at = "at",
             .yaw = "yaw",
             .box = {.size = "size", .pivot = {0.5, 0.0, 1.0}, .color = "wall_color"},

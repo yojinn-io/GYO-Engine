@@ -8,13 +8,14 @@
 //   prepare      PreparePortalRooms  the walls, the portals and the viewer
 //   Main/First   DressPortalCameras  a doorway's camera shows the arena as the world camera does: its light, its sky
 
-#include "object_fps_pvp/world/Scene.hpp"
+#include "object_fps_pvp/world/PortalScene.hpp"
 
 #include "engine/kernel/Kernel.hpp"
 #include "engine/orchestration/Orchestration.hpp"
 #include "engine/render/Drawables.hpp"
 
 #include <optional>
+#include <vector>
 
 namespace object_fps_pvp::client {
 
@@ -22,7 +23,8 @@ namespace object_fps_pvp::client {
 void RegisterPortalRoomsViewTypes(GYO::Engine::Orchestration::WorldSetup& setup);
 void BuildPortalRoomsView(GYO::Engine::Orchestration::WorldSetup& setup);
 
-// In the game screen's prepare, after PrepareSceneLight and the world camera. sky: the arena's (none: it has none).
-void PreparePortalRooms(GYO::Kernel::World& world, const world::SceneContent& scene, const std::optional<GYO::Engine::Render::Skybox>& sky);
+// In the game screen's prepare, after PrepareSceneLight and the world camera: the scene's shells and rooms. sky: the arena's (none: it has none).
+void PreparePortalRooms(GYO::Kernel::World& world, const std::vector<world::LinkedPortal>& pairs,
+                        const std::optional<GYO::Engine::Render::Skybox>& sky);
 
 } // namespace object_fps_pvp::client

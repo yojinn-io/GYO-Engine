@@ -3,14 +3,18 @@
 #include "object_fps_pvp/present/BlockBodies.hpp"
 
 #include <array>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <utility>
+#include <vector>
 
 namespace object_fps_pvp::client {
 
+namespace Image = GYO::Engine::Image;
 namespace Math = GYO::Engine::Math;
 namespace Model = GYO::Engine::Model;
+namespace Render = GYO::Engine::Render;
 
 namespace {
 
@@ -70,12 +74,27 @@ std::shared_ptr<const Model::ModelData> BoxModel(const Math::Vec3 size, const Ma
     return ModelOf(std::move(mesh), "box");
 }
 
-std::shared_ptr<const Model::ModelData> BoxesModel(const std::span<const PaintedBox> boxes, const std::size_t colors) {
-    Model::Mesh mesh;
-    for (const PaintedBox& box : boxes) {
-        AddBox(mesh, box.box, [&](present::BoxFace) { return PixelOf(box.color, colors); });
+std::shared_ptr<const Image::ImageData> PixelRow(const std::span<const Math::Vec3> colors) {
+    std::vector<std::uint8_t> pixels;
+    for (const Math::Vec3& color : colors) {
+        for (const float component : {color.x, color.y, color.z}) pixels.push_back(static_cast<std::uint8_t>(std::lround(component * 255.0F)));
+        pixels.push_back(255);
     }
-    return ModelOf(std::move(mesh), "boxes");
+    return std::make_shared<const Image::ImageData>(static_cast<std::uint32_t>(colors.size()), 1U, Image::ColorSpace::Srgb, std::move(pixels));
+}
+
+Render::Mesh3d PaintedBoxes(const std::span<const PaintedBox> boxes) {
+    Model::Mesh mesh;
+    std::vector<Math::Vec3> colors;
+    for (const PaintedBox& box : boxes) {
+        AddBox(mesh, box.box, [&](present::BoxFace) { return PixelOf(colors.size(), boxes.size()); });
+        colors.push_back(box.color);
+    }
+    Render::Mesh3d drawn;
+    drawn.model = ModelOf(std::move(mesh), "boxes");
+    drawn.image = PixelRow(colors);
+    drawn.filter = Render::TextureFilter::Nearest;
+    return drawn;
 }
 
 } // namespace object_fps_pvp::client
