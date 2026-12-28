@@ -239,6 +239,71 @@ Texts Backups(const Workspace& workspace) {
     return texts;
 }
 
+TEST_CASE("another's version is found while a map is open, and how it differs") {
+    const auto root = MakeTown("level-outside");
+    const auto file = ContentFolder(root) / kPath;
+    const Workspace workspace(Utf8(root / "user"), "object_fps_pvp", Need(OpenProject(ProjectFolder(root))).folder);
+    Session session = Open(root);
+    const auto look = [&] { return session.level.LookOutside(); };
+    CHECK_FALSE(Need(look()).has_value());
+    REQUIRE(session.level.Remove(804).has_value());
+    REQUIRE(session.level.Set(803, "slots", "9").has_value());
+    CHECK_FALSE(Need(look()).has_value()); // what is mine is not another's
+    std::string theirs = kScene;
+    theirs.replace(theirs.find("\"id\": 801"), 9, "\"id\": 811");
+    WriteFile(file, theirs);
+    const auto found = Need(look());
+    REQUIRE(found.has_value());
+    CHECK_FALSE(found->isDraft);
+    using Is = Difference::Is;
+    std::vector<std::pair<std::uint64_t, Is>> all;
+    for (const Difference& one : DifferencesOf(session.level.Objects(), found->things)) all.emplace_back(one.thing->Id(), one.is);
+    CHECK(all == std::vector<std::pair<std::uint64_t, Is>>{{801, Is::OnlyMine}, {803, Is::Other}, {811, Is::OnlyTheirs}, {804, Is::OnlyTheirs}});
+    // A draft of another's comes before the file, as in a save.
+    REQUIRE(workspace.Keep(KeptKind::Draft, kPath, {R"({"version": 1, "objects": []})", VersionOf(kScene)}).has_value());
+    const auto draft = Need(look());
+    REQUIRE(draft.has_value());
+    CHECK(draft->isDraft);
+    CHECK(draft->things.objects.empty());
+    REQUIRE(workspace.Drop(KeptKind::Draft, kPath).has_value());
+    WriteFile(file, "<<<<<<<");
+    CHECK(look().error().code == ErrorCode::InvalidFormat);
+    fs::remove(file);
+    CHECK(look().error().code == ErrorCode::ReadFailed);
+}
+
+TEST_CASE("a draft that is not there any more keeps nothing") {
+    const auto root = MakeTown("level-draft-gone");
+    const Workspace workspace(Utf8(root / "user"), "object_fps_pvp", Need(OpenProject(ProjectFolder(root))).folder);
+    for (const bool isGone : {true, false}) {
+        Session session = Open(root);
+        REQUIRE(session.level.Set(801, "slots", "99").has_value());
+        REQUIRE(Save(session) == SaveState::Draft);
+        CHECK_FALSE(Need(session.level.LookOutside()).has_value()); // it is there
+        CHECK(session.level.WhereKept() == KeptIn::Draft);
+        if (isGone) REQUIRE(workspace.Drop(KeptKind::Draft, kPath).has_value());
+        else REQUIRE(workspace.Keep(KeptKind::Draft, kPath, {R"({"version": 1, "objects": []})", VersionOf(kScene)}).has_value());
+        CHECK(Need(session.level.LookOutside()).has_value() != isGone);
+        CHECK(session.level.WhereKept() == KeptIn::Nowhere); // to close now asks
+    }
+}
+
+TEST_CASE("a file that says what is here is no other version, and what is here is saved") {
+    const auto root = MakeTown("level-same");
+    const Workspace workspace(Utf8(root / "user"), "object_fps_pvp", Need(OpenProject(ProjectFolder(root))).folder);
+    Session session = Open(root);
+    REQUIRE(session.level.Set(801, "slots", "99").has_value());
+    REQUIRE(Save(session) == SaveState::Draft);
+    // As the command line saves the draft.
+    WriteFile(ContentFolder(root) / kPath, Need(workspace.Read(KeptKind::Draft, kPath))->text);
+    REQUIRE(workspace.Drop(KeptKind::Draft, kPath).has_value());
+    CHECK_FALSE(Need(session.level.LookOutside()).has_value());
+    CHECK(session.level.WhereKept() == KeptIn::File);
+    CHECK_FALSE(session.level.ChangedOutside());
+    REQUIRE(session.level.Undo());
+    CHECK(session.level.WhereKept() == KeptIn::Nowhere);
+}
+
 TEST_CASE("another's version is not written over: one is chosen, and the other is set aside") {
     const auto root = MakeTown("level-two-versions");
     const Workspace workspace(Utf8(root / "user"), "object_fps_pvp", Need(OpenProject(ProjectFolder(root))).folder);
@@ -812,7 +877,7 @@ TEST_CASE("the command line does one thing to a map, saves it through the game's
     CHECK(said.find("the draft is " + workspace.PathOf(KeptKind::Draft, kPath)) != std::string::npos);
     fs::remove(workspace.Folder() + "/given_answer.json");
     CHECK(run("level.set", {"805", "slots", "8"}) == 5);
-    CHECK(said.find("Kept as a draft. The game's check did not finish\nthe draft is ") != std::string::npos);
+    CHECK(said.find("Saved as a draft. The game's check did not finish\nthe draft is ") != std::string::npos);
     CHECK(run("level.remove", {"42"}) == 4);
     CHECK(run("level.remove", {"many"}) == 2);
     CHECK(run("level.remove", {"0"}) == 2);

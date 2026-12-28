@@ -18,6 +18,7 @@
 #include <array>
 #include <cmath>
 #include <iterator>
+#include <ranges>
 #include <utility>
 
 namespace editor::level::gui {
@@ -73,14 +74,33 @@ Result<LevelWindow> LevelWindow::Open(std::shared_ptr<const Project> project, Wo
     return LevelWindow(Session{std::move(*level), std::move(ask)}, std::move(view));
 }
 
-LevelWindow::LevelWindow(Session session, MapView view) : session_(std::move(session)), view_(std::move(view)) {
-    for (const Kind& kind : Document().Game().description.kinds) whyNoNew_.push_back(WhyNoNew(kind, Document().Game().lists));
-    if (Document().WhereKept() == KeptIn::Draft) {
-        if (Document().ChangedOutside()) twoVersions_ = Phrase{"save.changed_outside", {}};
-        else notice_ = Notice{{"level.draft_open", {}}, {}};
-    }
-    for (const std::string& one : Document().UnreadBackups()) unread_ += (unread_.empty() ? "" : "\n") + one;
+LevelWindow::LevelWindow(Session session, MapView view)
+    : session_(std::move(session)), watch_({See(Document().Game().PathOf(*Document().Map().scene)), See(Document().DraftPath())}), view_(std::move(view)) {
+    Follow(session_.level.Shared());
+    Opened();
     Refresh();
+}
+
+void LevelWindow::Opened() {
+    if (Document().WhereKept() == KeptIn::Draft && !Document().ChangedOutside()) notice_ = Notice{{"level.draft_open", {}}, {}};
+    unread_.clear();
+    for (const std::string& one : Document().UnreadBackups()) unread_ += (unread_.empty() ? "" : "\n") + one;
+}
+
+void LevelWindow::Follow(std::shared_ptr<const Project> project) {
+    const auto entry = std::ranges::find(project->maps, Document().Map().id, &MapEntry::id);
+    mapChanged_ = entry == project->maps.end() || *entry != Document().Map();
+    notReopened_.reset();
+    const Project& before = Document().Game();
+    if (project->content != before.content || project->description.product != before.description.product) {
+        mapChanged_ = true; // this one stays with its own files until then
+        return;
+    }
+    session_.level.Use(std::move(project));
+    whyNoNew_.clear();
+    for (const Kind& kind : Document().Game().description.kinds) whyNoNew_.push_back(WhyNoNew(kind, Document().Game().lists));
+    checked_ = false;
+    AskAgain();
 }
 
 void LevelWindow::LookFrom(const LastView& last) {
@@ -182,12 +202,55 @@ bool LevelWindow::IsFound(const Gui::Speech& speech, const SceneObject& object) 
 void LevelWindow::Update(const Session::Clock::time_point now) {
     session_.Poll(now);
     Heard();
+    LookOutside(now);
     // Said until one can be written, or is not needed.
     if (const auto kept = session_.level.BackUp(now); !kept) noBackup_ = Base::Describe(kept.error());
     else if (Document().IsBackedUp()) noBackup_.reset();
     still_ += ImGui::GetIO().DeltaTime;
     Refresh();
     AskGame();
+}
+
+void LevelWindow::LookOutside(const Session::Clock::time_point now) {
+    lookOutside_ |= watch_.Look(now);
+    if (lookOutside_ && !IsBusy()) LookOutside();
+}
+
+void LevelWindow::LookOutside() {
+    lookOutside_ = false;
+    outside_.reset();
+    notReopened_.reset();
+    auto theirs = session_.level.LookOutside();
+    if (!theirs) {
+        const auto there = VersionOfFile(Document().Game().PathOf(*Document().Map().scene));
+        const bool isGone = there && !*there;
+        outside_ = Notice{{isGone ? "save.gone" : "save.unread_outside", {}}, isGone ? std::string() : Base::Describe(theirs.error())};
+        theirs_.reset();
+    } else if (!*theirs) {
+        twoVersions_.reset(); // it is as it was again
+    } else if (Document().WhereKept() == KeptIn::File) {
+        TakeOutside();
+    } else {
+        AskWhich(std::move(**theirs));
+    }
+}
+
+void LevelWindow::TakeOutside() {
+    auto now = session_.level.Reread();
+    if (!now) {
+        outside_ = Notice{{"save.unread_outside", {}}, Base::Describe(now.error())};
+        return;
+    }
+    session_.level = std::move(*now);
+    Another();
+    twoVersions_.reset();
+    notice_ = Notice{{"save.taken_outside", {}}, {}};
+    Opened();
+}
+
+void LevelWindow::AskWhich(Level::Theirs theirs) {
+    twoVersions_ = Phrase{theirs.isDraft ? "save.other_draft" : "save.changed_outside", {}};
+    theirs_ = std::move(theirs.things);
 }
 
 void LevelWindow::Refresh() {
@@ -234,10 +297,10 @@ void LevelWindow::Heard() {
     const SaveOutcome& outcome = **saved;
     if (outcome.answer) heard(*outcome.answer);
     if (outcome.state == SaveState::ChangedOutside) {
-        twoVersions_ = outcome.why;
+        LookOutside();
         return;
     }
-    if (outcome.state == SaveState::Draft && Document().ChangedOutside()) twoVersions_ = Phrase{"save.changed_outside", {}};
+    if (outcome.state == SaveState::Draft && Document().ChangedOutside()) LookOutside();
     // Changes made since are not saved, though those before are.
     if (outcome.state == SaveState::Draft || Document().WhereKept() != KeptIn::Nowhere) notice_ = Notice{outcome.why, {}, outcome.state == SaveState::Saved};
     if (!again) return;
@@ -253,7 +316,7 @@ std::optional<std::uint64_t> LevelWindow::Do(const std::string_view operation, c
     const auto called = Operations().CallText(session_, operation, *text);
     GYO_ASSERT(called.has_value()); // this program's own call
     if (!*called) {
-        if (called->error().code == ErrorCode::ChangedOutside) twoVersions_ = Phrase{"save.other_draft", {}};
+        if (called->error().code == ErrorCode::ChangedOutside) LookOutside();
         else Refused(called->error());
         return std::nullopt;
     }
@@ -272,6 +335,7 @@ void LevelWindow::Changed() {
     notice_.reset();
     aside_.reset();
     unread_.clear();
+    lookOutside_ |= twoVersions_.has_value(); // there may be nothing of mine to choose any more
 }
 
 void LevelWindow::Undo() {
@@ -410,6 +474,7 @@ void LevelWindow::UseKeys() {
     // What the mouse has hold of stays until it is let go.
     if (ImGui::IsMouseDown(ImGuiMouseButton_Left) || view_.Held() != MapView::Hold::None || io.KeyCtrl || io.KeySuper) return;
     if (pressed(ImGuiKey_F)) AimAtChosen();
+    if (pressed(ImGuiKey_0) || pressed(ImGuiKey_Keypad0)) view_.LookAtAll();
     if (pressed(ImGuiKey_Delete) || pressed(ImGuiKey_Backspace)) Remove();
 }
 
@@ -570,8 +635,8 @@ void LevelWindow::DrawView(const Gui::Speech& speech, Picture& picture) {
     DrawThings(speech, seen);
     DrawHandles(seen);
     DrawHeld(speech, seen);
-    view_.DrawTools(speech, Document().Walls());
-    DrawNotice(speech, seen);
+    const float under = view_.DrawTools(speech, Document().Walls());
+    DrawNotice(speech, seen, under);
 }
 
 void LevelWindow::DrawThings(const Gui::Speech& speech, const MapView::Seen& seen) const {
@@ -665,12 +730,16 @@ void LevelWindow::DrawHeld(const Gui::Speech& speech, const MapView::Seen& seen)
     Gui::Plate({foot->x, foot->y + kUnderFoot}, std::move(says)).Draw(fits ? color::kLabel : color::kError);
 }
 
-void LevelWindow::DrawNotice(const Gui::Speech& speech, const MapView::Seen& seen) {
-    if (!notice_ && !twoVersions_ && !aside_ && !noBackup_ && unread_.empty() && !Document().HasLeft()) return;
-    constexpr float kFromTop = 58; // under the button that puts the person
+void LevelWindow::DrawNotice(const Gui::Speech& speech, const MapView::Seen& seen, const float under) {
+    if (!notice_ && !twoVersions_ && !outside_ && !mapChanged_ && !aside_ && !noBackup_ && unread_.empty() && !Document().HasLeft()) return;
+    constexpr float kApart = 14;
     constexpr float kWidest = 560;
-    const float width = std::min(kWidest, seen.size.x / 2);
-    ImGui::SetCursorScreenPos({seen.corner.x + (seen.size.x - width) / 2, seen.corner.y + kFromTop});
+    float least = 0; // each of its buttons is whole
+    for (const char* const word : {"save.keep_mine", "save.take_theirs", "save.take_up", "save.leave_left"}) {
+        least = std::max(least, Gui::ButtonWidth(speech(word)) + 2 * (ImGui::GetStyle().WindowPadding.x + 1));
+    }
+    const float width = std::max(std::min(kWidest, seen.size.x / 2), least);
+    ImGui::SetCursorScreenPos({seen.corner.x + (seen.size.x - width) / 2, seen.corner.y + under + kApart});
     ImGui::PushStyleVar(ImGuiStyleVar_ChildRounding, 8);
     ImGui::PushStyleVar(ImGuiStyleVar_ChildBorderSize, 1);
     if (ImGui::BeginChild("notice", {width, 0}, ImGuiChildFlags_Borders | ImGuiChildFlags_AutoResizeY)) {
@@ -678,15 +747,21 @@ void LevelWindow::DrawNotice(const Gui::Speech& speech, const MapView::Seen& see
             Gui::ColoredWrapped(notice_->isGood ? color::kGreen : color::kWarning, speech(notice_->words.word, notice_->words.values));
             if (!notice_->detail.empty()) Gui::ColoredWrapped(color::kMuted, notice_->detail);
         }
+        if (outside_) {
+            Gui::ColoredWrapped(color::kWarning, speech(outside_->words.word));
+            if (!outside_->detail.empty()) Gui::ColoredWrapped(color::kMuted, outside_->detail);
+        }
+        if (mapChanged_) Gui::ColoredWrapped(color::kWarning, notReopened_ ? speech("save.unread_outside") + "\n" + *notReopened_ : speech("level.map_changed"));
         if (noBackup_) Gui::ColoredWrapped(color::kWarning, speech("save.no_backup") + "\n" + *noBackup_);
         if (aside_) Gui::ColoredWrapped(color::kMuted, speech(aside_->word, aside_->values));
         if (!unread_.empty()) Gui::ColoredWrapped(color::kMuted, speech("save.unread_backup", {{"file", unread_}}));
         // One of two, or neither yet.
         const auto ask = [&](const Phrase& what, const char* yes, const char* no) {
             Gui::ColoredWrapped(color::kWarning, speech(what.word, what.values));
+            if (twoVersions_ && theirs_) DrawDifferences(speech);
             std::optional<bool> answer;
             if (ImGui::Button((speech(yes) + "###" + yes).c_str())) answer = true;
-            ImGui::SameLine();
+            Gui::BesideIfRoom(speech(no));
             if (ImGui::Button((speech(no) + "###" + no).c_str())) answer = false;
             return answer;
         };
@@ -698,6 +773,21 @@ void LevelWindow::DrawNotice(const Gui::Speech& speech, const MapView::Seen& see
     }
     ImGui::EndChild();
     ImGui::PopStyleVar(2);
+}
+
+void LevelWindow::DrawDifferences(const Gui::Speech& speech) const {
+    constexpr std::size_t kMost = 8;
+    const auto all = DifferencesOf(Document().Objects(), *theirs_);
+    if (all.empty()) {
+        Gui::ColoredWrapped(color::kMuted, speech("save.differ_nothing"));
+        return;
+    }
+    Gui::Colored(color::kMuted, speech("save.differ"));
+    for (const Difference& one : all | std::views::take(kMost)) {
+        const char* const how = one.is == Difference::Is::OnlyMine ? "save.only_mine" : one.is == Difference::Is::OnlyTheirs ? "save.only_theirs" : "save.differ_other";
+        Gui::ColoredWrapped(color::kInk, speech(how, {{"thing", NameOf(speech, *one.thing)}}));
+    }
+    if (all.size() > kMost) Gui::Colored(color::kMuted, speech("save.differ_more", {{"count", std::to_string(all.size() - kMost)}}));
 }
 
 // ---- beside it
@@ -875,34 +965,47 @@ bool LevelWindow::DrawProblems(const Gui::Speech& speech) {
     return went;
 }
 
-void LevelWindow::DrawHints(const Gui::Speech& speech) const {
+namespace {
+
+// When nothing is held. isOne: what is chosen has one place.
+std::vector<Gui::Hint> HintsAtRest(const Gui::Speech& speech, const bool isAny, const bool isOne) {
+    std::vector<Gui::Hint> hints;
+    if (isAny) {
+        hints.push_back({speech("hint.shift_click"), speech("hint.choose_more")});
+    } else {
+        hints.push_back({speech("hint.left"), speech("hint.choose")});
+        hints.push_back({speech("hint.box"), speech("hint.choose_box")});
+    }
+    if (isOne) {
+        hints.push_back({speech("hint.drag"), speech("hint.move")});
+        hints.push_back({speech("hint.shift_drag"), speech("hint.copy")});
+    }
+    if (isAny) hints.push_back({"Delete", speech("hint.remove")});
+    hints.push_back({speech("hint.right"), speech("hint.look")});
+    hints.push_back({speech("hint.wheel"), speech("hint.nearer")});
+    hints.push_back({speech("hint.middle"), speech("hint.around")});
+    if (isOne) hints.push_back({"F", speech("hint.aim")});
+    hints.push_back({"0", speech("hint.whole")});
+    return hints;
+}
+
+} // namespace
+
+std::vector<Gui::Hint> LevelWindow::Hints(const Gui::Speech& speech) const {
     if (hand_) {
-        Gui::KeyHint(speech("hint.release"), speech(!hand_->IsShown() || !hand_->Fits() ? "hint.stop" : "hint.put"));
-        Gui::KeyHint(Gui::kCommandKey, speech("hint.freely", {{"length", hand_->By() == Gui::Handle::Turn ? std::to_string(Hand::kTurnDegrees) + "°" : Gui::Metres(view_.Step())}}));
-        Gui::KeyHint("Esc", speech("hint.stop"));
-        return;
+        const std::string step = hand_->By() == Gui::Handle::Turn ? std::to_string(Hand::kTurnDegrees) + "°" : Gui::Metres(view_.Step());
+        return {{speech("hint.release"), speech(!hand_->IsShown() || !hand_->Fits() ? "hint.stop" : "hint.put")},
+                {Gui::kCommandKey, speech("hint.freely", {{"length", step}})},
+                {"Esc", speech("hint.stop")}};
     }
     if (view_.Held() == MapView::Hold::Look) {
-        Gui::KeyHint("W A S D", speech("hint.fly"));
-        Gui::KeyHint("Q E", speech("hint.up_down"));
-        Gui::KeyHint("Shift", speech("hint.faster"));
-        return;
+        return {{"W A S D", speech("hint.fly")}, {"Q E", speech("hint.up_down")}, {"Shift", speech("hint.faster")}};
     }
-    if (chosen_.empty()) {
-        Gui::KeyHint(speech("hint.left"), speech("hint.choose"));
-        Gui::KeyHint(speech("hint.box"), speech("hint.choose_box"));
-    } else {
-        Gui::KeyHint(speech("hint.shift_click"), speech("hint.choose_more"));
-    }
-    if (ChosenBox()) {
-        Gui::KeyHint(speech("hint.drag"), speech("hint.move"));
-        Gui::KeyHint(speech("hint.shift_drag"), speech("hint.copy"));
-    }
-    if (!chosen_.empty()) Gui::KeyHint("Delete", speech("hint.remove"));
-    Gui::KeyHint(speech("hint.right"), speech("hint.look"));
-    Gui::KeyHint(speech("hint.wheel"), speech("hint.nearer"));
-    Gui::KeyHint(speech("hint.middle"), speech("hint.around"));
-    if (ChosenBox()) Gui::KeyHint("F", speech("hint.aim"));
+    return HintsAtRest(speech, !chosen_.empty(), ChosenBox().has_value());
+}
+
+std::size_t LevelWindow::HintLines(const Gui::Speech& speech, const float width) {
+    return std::max(Gui::HintLines(HintsAtRest(speech, true, true), width), Gui::HintLines(HintsAtRest(speech, false, false), width));
 }
 
 } // namespace editor::level::gui
