@@ -12,8 +12,10 @@
 #include <map>
 #include <memory>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 // Saving a content file the game reads. One rule: what the game has checked and found nothing wrong with goes into the
@@ -137,6 +139,75 @@ private:
     Workspace workspace_;
     std::vector<SaveRequest> requests_;
     Background<SavePlan> planning_;
+};
+
+// Where the last step of something open is; the later, the more is to be lost.
+enum class KeptIn : std::uint8_t {
+    File = 1, // the game's
+    Draft,
+    Nowhere,
+};
+
+// Something open that has changes of its own: a map, the game's data.
+class Savable {
+public:
+    // What the last step has that the game's files do not, and what is open and in them already. From here until EndSave
+    // it is being saved; an error takes nothing.
+    [[nodiscard]] virtual Result<std::vector<SaveRequest>> BeginSave() = 0;
+    // How all of it ended; null when it did not begin after all.
+    virtual void EndSave(const PendingSave::Outcomes* outcomes) = 0;
+
+protected:
+    Savable() = default;
+    Savable(const Savable&) = default;
+    Savable& operator=(const Savable&) = default;
+    Savable(Savable&&) = default;
+    Savable& operator=(Savable&&) = default;
+    ~Savable() = default;
+};
+
+// The one save there is at a time. A save takes every draft along, so what is open is saved together whichever part of
+// the editor asks: a part that was left out would not know of its own files' new versions.
+class SharedSave final {
+public:
+    using Clock = PendingSave::Clock;
+
+    SharedSave(std::shared_ptr<const Project> project, Workspace workspace, const PendingSave::Plan plan)
+        : project_(std::move(project)), workspace_(std::move(workspace)), plan_(plan) {}
+
+    // Busy while the save before it goes on. With an error nothing goes on, and every part knows.
+    [[nodiscard]] Result<void> Begin(std::span<Savable* const> parts, PendingSave::Ask ask, Clock::time_point now);
+    [[nodiscard]] bool Going() const noexcept { return save_.has_value(); }
+    // How it ended, once; the same parts have heard it by then.
+    [[nodiscard]] std::optional<PendingSave::Outcomes> Poll(std::span<Savable* const> parts, Clock::time_point now);
+
+private:
+    std::shared_ptr<const Project> project_;
+    Workspace workspace_;
+    PendingSave::Plan plan_;
+    std::optional<PendingSave> save_;
+};
+
+// Questions to the game that save nothing, one at a time.
+class GameCheck final {
+public:
+    using Clock = PendingSave::Clock;
+
+    // Busy while the one before it goes on.
+    [[nodiscard]] Result<void> Begin(PendingSave::Ask ask, std::vector<Candidate> candidates, Clock::time_point now);
+    [[nodiscard]] bool Going() const noexcept { return check_.has_value(); }
+    // The answer, once; an error when there was none in its time.
+    [[nodiscard]] std::optional<Result<CheckAnswer>> Poll(Clock::time_point now);
+    // Its answer would say nothing new any more.
+    void GiveUp() {
+        if (check_) late_ = std::exchange(check_, std::nullopt);
+    }
+    // A program that was not waited for still runs: not to be begun again and again by one that asks by itself.
+    [[nodiscard]] bool Hangs() const { return late_ && late_->Running(); }
+
+private:
+    std::optional<Background<CheckAnswer>> check_;
+    std::optional<Background<CheckAnswer>> late_;
 };
 
 } // namespace editor

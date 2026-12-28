@@ -55,6 +55,14 @@ void ColoredWrapped(const ImU32 color, const std::string_view text) {
     ImGui::PopTextWrapPos();
 }
 
+void DrawLeftOut(const Speech& speech, const PendingSave::Outcomes& outcomes) {
+    for (const auto& [path, outcome] : outcomes) {
+        if (outcome && outcome->state == SaveState::Saved) continue;
+        ColoredWrapped(outcome ? color::kWarning : color::kError, path + "\n" + (outcome ? speech(outcome->why.word, outcome->why.values) : speech("save.failed")));
+        if (!outcome) ColoredWrapped(color::kMuted, GYO::Engine::Base::Describe(outcome.error()));
+    }
+}
+
 float ButtonWidth(const std::string& text) { return ImGui::CalcTextSize(text.c_str()).x + 2 * ImGui::GetStyle().FramePadding.x; }
 
 void BesideIfRoom(const std::string& text) {
