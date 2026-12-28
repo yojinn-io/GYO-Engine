@@ -1,0 +1,127 @@
+#include "object_fps_pvp/world/BodyHistory.hpp"
+
+#include "engine/math/scalar/Angle.hpp"
+
+#include <doctest/doctest.h>
+
+#include <cstdint>
+#include <numbers>
+#include <optional>
+
+namespace {
+namespace PW = object_fps_pvp::world;
+namespace C = object_fps_pvp::character;
+namespace K = GYO::Engine::Kernel;
+namespace Math = GYO::Engine::Math;
+using GYO::Engine::Net::ViewTime;
+
+constexpr K::EntityId kWalker = 7;
+constexpr K::EntityId kOther = 9;
+
+// A body at x with one capsule, from its feet to 1.8 above them.
+PW::BodySample BodyAt(const K::EntityId id, const float x, const std::uint64_t lifeTick = 1) {
+    PW::BodySample body;
+    body.id = id;
+    body.lifeTick = lifeTick;
+    body.feet = {x, 0.0F, 0.0F};
+    C::HitShape shape;
+    shape.a = {x, 0.0F, 0.0F};
+    shape.b = {x, 1.8F, 0.0F};
+    shape.radius = 0.2F;
+    body.shapes.push_back(shape);
+    return body;
+}
+
+// The walker goes a metre a step, at x == tick, over the ticks from first to last.
+PW::BodyHistory Walked(const double limit, const std::uint64_t first, const std::uint64_t last) {
+    PW::BodyHistory history(limit);
+    for (std::uint64_t tick = first; tick <= last; ++tick) {
+        history.Begin(tick);
+        history.Add(BodyAt(kOther, -5.0F));
+        history.Add(BodyAt(kWalker, static_cast<float>(tick)));
+    }
+    return history;
+}
+} // namespace
+
+TEST_CASE("world: body history: a shot is judged at the time its shooter saw, at most the limit back and never ahead") {
+    CHECK_MESSAGE(PW::RewoundTo(ViewTime{90, 128}, 100, 20.0) == std::optional<double>(90.5), "[pvp-lag-seen]");
+    CHECK_MESSAGE(PW::RewoundTo(ViewTime{80, 0}, 100, 20.0) == std::optional<double>(80.0), "[pvp-lag-seen] the limit itself");
+    CHECK_MESSAGE(PW::RewoundTo(ViewTime{79, 255}, 100, 20.0) == std::optional<double>(80.0), "[pvp-lag-limit]");
+    const auto between = PW::RewoundTo(ViewTime{0, 0}, 100, 19.2);
+    REQUIRE(between.has_value());
+    CHECK_MESSAGE(*between == doctest::Approx(80.8), "[pvp-lag-limit] a limit between two steps");
+    CHECK_FALSE_MESSAGE(PW::RewoundTo(ViewTime{100, 0}, 100, 20.0).has_value(), "[pvp-lag-now]");
+    CHECK_FALSE_MESSAGE(PW::RewoundTo(ViewTime{100, 1}, 100, 20.0).has_value(), "[pvp-lag-ahead]");
+    CHECK_FALSE_MESSAGE(PW::RewoundTo(ViewTime{4'000'000'000U, 0}, 100, 20.0).has_value(), "[pvp-lag-ahead] far ahead");
+}
+
+TEST_CASE("world: body history: a body is where it was, between two steps too") {
+    const PW::BodyHistory history = Walked(20.0, 1, 100);
+    const auto at = history.At(kWalker, 90.0);
+    REQUIRE(at.has_value());
+    CHECK_MESSAGE(at->feet.x == doctest::Approx(90.0F), "[pvp-lag-kept]");
+    const auto between = history.At(kWalker, 90.25);
+    REQUIRE(between.has_value());
+    CHECK_MESSAGE(between->feet.x == doctest::Approx(90.25F), "[pvp-lag-between]");
+    REQUIRE(between->shapes.size() == 1);
+    CHECK_MESSAGE(between->shapes[0].a.x == doctest::Approx(90.25F), "[pvp-lag-between] its shape's one end");
+    CHECK_MESSAGE(between->shapes[0].b.x == doctest::Approx(90.25F), "[pvp-lag-between] and the other");
+    CHECK(between->shapes[0].b.y == doctest::Approx(1.8F));
+    CHECK(between->shapes[0].radius == 0.2F);
+    const auto other = history.At(kOther, 90.25);
+    REQUIRE(other.has_value());
+    CHECK_MESSAGE(other->feet.x == doctest::Approx(-5.0F), "[pvp-lag-kept] each character its own");
+}
+
+TEST_CASE("world: body history: it keeps the steps the limit reaches into, and no older one") {
+    // 19.2 steps back from 100 is between 80 and 81.
+    const PW::BodyHistory history = Walked(19.2, 1, 100);
+    const auto time = PW::RewoundTo(ViewTime{0, 0}, 100, history.Limit());
+    REQUIRE(time.has_value());
+    const auto oldest = history.At(kWalker, *time);
+    REQUIRE_MESSAGE(oldest.has_value(), "[pvp-lag-oldest] the limit's own time is kept");
+    CHECK_MESSAGE(oldest->feet.x == doctest::Approx(80.8F), "[pvp-lag-oldest]");
+    CHECK_MESSAGE(history.At(kWalker, 100.0).has_value(), "[pvp-lag-kept] the newest");
+    CHECK_FALSE_MESSAGE(history.At(kWalker, 79.0).has_value(), "[pvp-lag-forgotten] not the body of a later step in its place");
+    CHECK_FALSE_MESSAGE(history.At(kWalker, 101.0).has_value(), "[pvp-lag-forgotten] nor a step to come");
+}
+
+TEST_CASE("world: body history: one not there yet, gone or in another life") {
+    PW::BodyHistory history(20.0);
+    history.Begin(10);
+    history.Begin(11);
+    history.Add(BodyAt(kWalker, 0.0F, 11));
+    history.Begin(12);
+    history.Add(BodyAt(kWalker, 1.0F, 11));
+    // Dead in 13 (a dead one is not added), alive again, somewhere else, from 14 on.
+    history.Begin(13);
+    history.Begin(14);
+    history.Add(BodyAt(kWalker, 50.0F, 14));
+    CHECK_FALSE_MESSAGE(history.At(kWalker, 10.5).has_value(), "[pvp-lag-not-yet]");
+    const auto last = history.At(kWalker, 12.5);
+    REQUIRE_MESSAGE(last.has_value(), "[pvp-lag-last] as the last step had it");
+    CHECK(last->feet.x == 1.0F);
+    CHECK_FALSE_MESSAGE(history.At(kWalker, 13.5).has_value(), "[pvp-lag-dead]");
+    const auto again = history.At(kWalker, 14.0);
+    REQUIRE(again.has_value());
+    CHECK_MESSAGE(again->lifeTick == 14, "[pvp-lag-life] the life it is of comes with it");
+    // Back alive within one step: never a place on the way between the two lives.
+    const PW::BodySample old = BodyAt(kWalker, 1.0F, 11);
+    const PW::BodySample fresh = BodyAt(kWalker, 50.0F, 13);
+    CHECK_MESSAGE(PW::BlendBodies(old, fresh, 0.5F).feet.x == 1.0F, "[pvp-lag-life]");
+}
+
+TEST_CASE("world: body history: a body turns the short way, and a kind without a skeleton has its feet and yaw alone") {
+    PW::BodySample a;
+    a.id = kWalker;
+    a.yaw = std::numbers::pi_v<float> - 0.1F;
+    PW::BodySample b = a;
+    b.yaw = -std::numbers::pi_v<float> + 0.3F;
+    b.feet = {2.0F, 0.0F, 4.0F};
+    const PW::BodySample half = PW::BlendBodies(a, b, 0.5F);
+    CHECK_MESSAGE(Math::WrapRadians(half.yaw - (std::numbers::pi_v<float> + 0.1F)) == doctest::Approx(0.0F).epsilon(1e-5), "[pvp-lag-turn]");
+    CHECK(half.feet.x == doctest::Approx(1.0F));
+    CHECK(half.feet.z == doctest::Approx(2.0F));
+    CHECK(half.shapes.empty());
+}
