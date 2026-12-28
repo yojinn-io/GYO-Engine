@@ -238,6 +238,7 @@ TEST_CASE("a copy is a step of its index: taken back it is gone from the game to
     CHECK(project.Has(kInn));
     CHECK(project.Text("asset_catalog.json").find("example.loot.inn") != std::string::npos);
     CHECK(open.Unkept().empty());
+    CHECK(open.Drafted().empty());
 
     REQUIRE(open.Undo(kLoot));
     CHECK(Save(session).at(kInn).why == Phrase{"save.removed", {}});
@@ -506,6 +507,7 @@ TEST_CASE("a record is where it should be, whatever happens to it in which order
         {kCrate, "set5 unbuilt", "1,3LR here 1,5 draft waits"},
         {kCrate, "set5 stop1 save", "1,5LR here 1,5"},
         {kCrate, "set5 stop1 reopen save", "1,5LR here 1,5"},
+        {kCrate, "set5 stop1 reopen set6 save", "1,6LR here 1,6"},
         {kCrate, "set5 reopen", "1,3LR here 1,3"},
         {kCrate, "set5 unbuilt reopen", "1,3LR here 1,5 draft"},
         // New.
