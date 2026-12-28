@@ -8,6 +8,7 @@
 #include "object_fps_pvp/world/GameSystems.hpp"
 #include "object_fps_pvp/world/Interaction.hpp"
 #include "object_fps_pvp/world/ItemRequests.hpp"
+#include "object_fps_pvp/world/PlayerActions.hpp"
 #include "object_fps_pvp/world/Search.hpp"
 #include "object_fps_pvp/world/Sight.hpp"
 #include "world/GroundDerived.hpp"
@@ -222,15 +223,9 @@ void PickUp(MoveStep& step, ItemTree& tree, const K::EntityId actor, const K::En
     }
 }
 
-// E: at a holder -- a container on the ground, a corpse, a loot chest -- its search begins (another the actor was searching
-// is interrupted: Interrupt; SearchItems times the first item), or goes on if it is the one it searches; any other item on the ground is
-// picked up (PickUp); at anything else, nothing.
-void Interact(MoveStep& step, ItemTree& tree, const Interacted& used) {
-    // A holder as the step has left it: one that stands there, or a container lying on the ground.
-    if (step.itemStep.SearchedTree(used.target) == nullptr) {
-        PickUp(step, tree, used.actor, used.target, used.tick);
-        return;
-    }
+// E at a holder: its search begins (another the actor was searching is interrupted: Interrupt; SearchItems times the first
+// item), or goes on if it is the one it searches.
+void Search(MoveStep& step, const Interacted& used) {
     if (auto searching = step.players.GetMut<Searching>(used.actor); searching && searching.Read().holder != used.target) {
         Interrupt(searching.Get(), step.players.GetMut<Revealed>(used.actor).Get());
         searching.Get() = Searching{used.target, 0};
@@ -263,6 +258,26 @@ void HandFollows(MoveStep& step, const ItemReads& reads, const ItemTree& tree, c
         return entry != nullptr && InWeaponSlot(step.rules, *entry, actor);
     });
     if (kept != step.taken.end()) step.effects.weapons.Send(WeaponTaken{actor, *kept, step.now});
+}
+
+PlayerAction ActionOf(const ItemOpKind kind) {
+    switch (kind) {
+    case ItemOpKind::Move:
+    case ItemOpKind::Split: return PlayerAction::Move;
+    case ItemOpKind::Drop: return PlayerAction::Drop;
+    }
+    GYO_ASSERT(false);
+    return PlayerAction::Move;
+}
+
+// The item a request names, as the step has left it, in what the actor reaches and knows (nullptr: not there, or not revealed
+// to it, which Carry refuses: no rule's reason tells what a hidden item is).
+const Item* RequestedItem(MoveStep& step, const ItemTree& own, const K::EntityId actor, const K::EntityId item) {
+    if (const HeldEntry* entry = own.Find(item)) return &entry->item;
+    const ItemTree* searched = step.itemStep.SearchedTree(step.players.Get<Searching>(actor)->holder);
+    if (searched == nullptr || !step.players.Get<Revealed>(actor)->Has(searched->Root(), item)) return nullptr;
+    const HeldEntry* entry = searched->Find(item);
+    return entry != nullptr ? &entry->item : nullptr;
 }
 
 // A request asked again: the result kept for it.
@@ -334,32 +349,41 @@ K::SystemResult MoveItems(K::MessageReader<Interacted> interacted, K::MessageRea
     if (work.empty()) return {};
     MoveItemStep itemStep(*rules, reads.held, reads.items, reads.stacks, reads.holders.ground, reads.holders.standing);
     MoveStep step{*rules, itemStep, players, writes.effects, requests.tick->value};
-    const bool playing = requests.info->phase == MatchPhase::Playing && requests.tick->value >= requests.info->startTick;
-    // What the players wear is a copy of the save's (sim::CarriedEntry::Worn): WearItems alone changes it.
-    const bool worn = rules->tables.entry.Wears();
+    const bool playing = IsPlaying(*requests.info, requests.tick->value);
     for (const auto& [actor, todo] : work) {
         ItemTree& tree = itemStep.PlayerTree(actor);
         step.taken.clear();
-        if (!worn) {
-            for (const Interacted* used : todo.uses) Interact(step, tree, *used);
-            // Only a container is held at: the gun behind a pack another took meanwhile is not picked up in its place.
-            for (const PickUpAsked* asked : todo.pickUps) {
-                if (itemStep.SearchedTree(asked->target) != nullptr) PickUp(step, tree, asked->actor, asked->target, asked->tick);
+        const bool alive = players.Get<PlayerCombat>(actor)->life == sim::LifeState::Alive;
+        const auto refusal = [&](const PlayerAction action, const Item* item) {
+            return JudgeAction({.action = action, .rules = *rules, .playing = playing, .alive = alive, .item = item});
+        };
+        const auto mayAt = [&](const PlayerAction action, const K::EntityId target) {
+            const LyingItem* lying = itemStep.OnGroundNow(target);
+            return !refusal(action, lying != nullptr ? &lying->item : nullptr);
+        };
+        for (const Interacted* used : todo.uses) {
+            // A holder -- a container on the ground, a corpse, a loot chest -- is searched, another item on the ground picked
+            // up; at anything else E is not the items'.
+            const bool holder = itemStep.SearchedTree(used->target) != nullptr;
+            if (!mayAt(holder ? PlayerAction::Search : PlayerAction::PickUp, used->target)) continue;
+            if (holder) {
+                Search(step, *used);
+            } else {
+                PickUp(step, tree, used->actor, used->target, used->tick);
             }
+        }
+        // Only a container is held at: the gun behind a pack another took meanwhile is not picked up in its place.
+        for (const PickUpAsked* asked : todo.pickUps) {
+            if (itemStep.SearchedTree(asked->target) == nullptr) continue;
+            if (mayAt(PlayerAction::PickUp, asked->target)) PickUp(step, tree, asked->actor, asked->target, asked->tick);
         }
         for (const ItemAsked& request : todo.requests) {
             if (const ItemRequestRecord::Kept* kept = requests.record.Read().Find(request.user, request.request)) {
                 requests.outbox->Put(AnswerOf(request, *kept));
                 continue;
             }
-            MoveOutcome outcome;
-            if (!playing) {
-                outcome.refused = ItemRefusal::NotPlaying;
-            } else if (players.Get<PlayerCombat>(actor)->life != sim::LifeState::Alive) {
-                outcome.refused = ItemRefusal::NotAlive;
-            } else if (worn) {
-                outcome.refused = ItemRefusal::WornFromSave;
-            } else {
+            MoveOutcome outcome{refusal(ActionOf(request.op.kind), RequestedItem(step, tree, actor, request.op.item))};
+            if (!outcome.refused) {
                 auto carried = Carry(step, tree, actor, *players.Get<CharacterKindId>(actor), *players.Get<PlayerBody>(actor), walls, request.op);
                 if (!carried) return Base::Err(std::move(carried).error());
                 outcome = *carried;
