@@ -44,7 +44,7 @@ namespace Json = GYO::Engine::Json;
 namespace Math = GYO::Engine::Math;
 
 // What a field is in the file, by the names of the editor's contract (tools/editor/docs/game-contract.zh-Hant.md 2.3).
-enum class FieldType : std::uint8_t { Number, Integer, Angle, Boolean, Text, Choice, Position, Size, Color, Reference, Group, Raw };
+enum class FieldType : std::uint8_t { Number, Integer, Angle, Boolean, Text, Id, Choice, Position, Size, Color, Reference, Group, Raw };
 
 // The numbers a field takes: from min to max, both included, above a number, and not 0; each only when said. A bound is
 // taken as the field's own type: a float is compared with the float nearest to it, so a bound written in seven digits is
@@ -121,6 +121,7 @@ void OnlyFields(const Json::ObjectView& data, const std::vector<std::string_view
 [[nodiscard]] std::int64_t ReadIntegerField(const FieldRange& range, const std::string& refusal, const Json::Value& value, const std::string& at);
 [[nodiscard]] std::uint32_t ReadUnsignedField(const FieldRange& range, const std::string& refusal, const Json::Value& value, const std::string& at);
 [[nodiscard]] std::string ReadTextField(std::size_t maxBytes, const Json::Value& value, const std::string& at);
+[[nodiscard]] std::string ReadIdField(std::size_t maxBytes, const Json::Value& value, const std::string& at);
 [[nodiscard]] Math::Vec3 ReadSizeField(const Json::Value& value, const std::string& at);
 // The place of the choice whose value the file writes.
 [[nodiscard]] std::size_t ReadChoiceField(const std::vector<FieldChoice>& choices, const Json::Value& value, const std::string& at);
@@ -181,6 +182,13 @@ public:
         static_assert(std::is_same_v<FieldValue<Member>, std::string>);
         return Add({.name = std::move(name), .type = FieldType::Text, .label = std::move(label), .maxBytes = maxBytes}, member,
                    [maxBytes](const Json::Value& value, const std::string& at, const SceneTables&) { return ReadTextField(maxBytes, value, at); });
+    }
+    // What names the thing, in the files that name it: 1 to maxBytes of a to z, 0 to 9 and _.
+    template <typename Member>
+    FieldTable& Id(std::string name, Member Fields::*member, Words label, const std::size_t maxBytes) {
+        static_assert(std::is_same_v<FieldValue<Member>, std::string>);
+        return Add({.name = std::move(name), .type = FieldType::Id, .label = std::move(label), .maxBytes = maxBytes}, member,
+                   [maxBytes](const Json::Value& value, const std::string& at, const SceneTables&) { return ReadIdField(maxBytes, value, at); });
     }
     // One of the values given, each a value of the member's own type; a new object has the first.
     template <typename Member>

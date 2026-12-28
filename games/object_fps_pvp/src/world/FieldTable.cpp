@@ -57,6 +57,14 @@ std::string ReadTextField(const std::size_t maxBytes, const Json::Value& value, 
     return text;
 }
 
+std::string ReadIdField(const std::size_t maxBytes, const Json::Value& value, const std::string& at) {
+    std::string id = data::String(value, at);
+    if (!data::IsLineName(id) || id.size() > maxBytes) {
+        throw std::runtime_error(at + " is not 1 to " + std::to_string(maxBytes) + " of a to z, 0 to 9 and _");
+    }
+    return id;
+}
+
 Math::Vec3 ReadSizeField(const Json::Value& value, const std::string& at) {
     const Math::Vec3 size = data::Vector3(value, at);
     if (!(size.x > 0.0F && size.y > 0.0F && size.z > 0.0F)) throw std::runtime_error(at + " is not three positive numbers");
