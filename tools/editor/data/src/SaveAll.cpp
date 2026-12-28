@@ -122,7 +122,7 @@ SaveOutcome OutcomeOfIndex(const Batch& batch, const IndexEdit& edit, const Reco
         outcome.problems = held.problems;
         if (held.path == kind.index) break; // it says it best
     }
-    if (after) outcome.base = VersionOf(*after);
+    if (after) outcome.base = VersionOf(edit.text);
     if (!outcome.why.word.empty()) return outcome;
     return {SaveState::Saved, {"save.done", {}}, outcome.base};
 }
@@ -209,10 +209,10 @@ SavePlan PlanSave(const std::shared_ptr<const Project>& project, const Workspace
         if (const auto answer = answers.find(path); answer != answers.end()) outcome.answer = answer->second;
         plan.files.insert_or_assign(path, std::move(outcome));
     }
-    // An index put in another order: whoever has it open is to know that this was the editor.
+    // Also an index only put in another order: whoever has it open is to know that this was the editor.
     for (const SavePlan::Write& write : plan.writes) {
-        if (write.text && isIndex.contains(write.path) && !requests.contains(write.path)) {
-            plan.files.insert_or_assign(write.path, SaveOutcome{SaveState::Saved, {"save.done", {}}, VersionOf(*write.text)});
+        if (write.text && isIndex.contains(write.path)) {
+            plan.files.try_emplace(write.path, SaveOutcome{SaveState::Saved, {"save.done", {}}}).first->second.base = VersionOf(*write.text);
         }
     }
     for (const std::string& path : goes) {

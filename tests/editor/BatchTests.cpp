@@ -179,7 +179,9 @@ TEST_CASE("what was wrong before holds nothing back, and neither does what is to
     // A warning was not wrong: the game read the file.
     Problem warning = wrong.front();
     warning.severity = Severity::Warning;
-    CHECK(given.Of({given.But(kNailer, "16.125", "20")}).Judge({{}, {warning}}, Answer(batch, wrong)));
+    Batch warned = given.Of({given.But(kNailer, "16.125", "20")});
+    CHECK(warned.Judge({{}, {warning}}, Answer(warned, {wrong.front()})));
+    CHECK(Held(warned) == Said{kNailer + " save.draft_breaks " + kKit});
 
     // Also what the editor finds itself.
     given.example.Change(kSmith, "\"item\": \"pack\"", "\"item\": \"gone\"");
@@ -194,7 +196,16 @@ TEST_CASE("one the game says something of, or did not read, stays") {
     answer.unread = {{kKit, {}, kNailer}};
     answer.unlisted = {kSmith};
     CHECK(batch.Judge({}, answer));
-    CHECK(Held(batch) == Said{kKit + " save.draft_not_reached " + kNailer, kSmith + " save.draft_unlisted", kNailer + " save.draft_errors"});
+    // The kit may be read without the nailer that is wrong: only the next answer tells.
+    CHECK(Held(batch) == Said{kSmith + " save.draft_unlisted", kNailer + " save.draft_errors"});
+    REQUIRE(Going(batch) == Said{kKit});
+    Batch still = batch;
+    CHECK_FALSE(batch.Judge({}, Answer(batch)));
+    CHECK(Going(batch) == Said{kKit});
+    CheckAnswer again;
+    again.unread = {{kKit, {}, kCrate}};
+    CHECK(still.Judge({}, again));
+    CHECK(Held(still).back() == kKit + " save.draft_not_reached " + kCrate);
     // A game that does not say because of which file: the first that has something wrong.
     Batch unsaid = given.Of({given.But(kKit, "[5, 50]", "[5, 40]")});
     CHECK(unsaid.Judge({}, {{}, {ErrorIn("", "member"), ErrorIn(kNailer, "rules.shot_damage")}}));
