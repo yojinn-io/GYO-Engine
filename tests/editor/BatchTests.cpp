@@ -191,6 +191,10 @@ TEST_CASE("one the game says something of, or did not read, stays") {
     answer.unlisted = {kSmith};
     CHECK(batch.Judge({}, answer));
     CHECK(Held(batch) == Said{kKit + " save.draft_not_reached " + kNailer, kSmith + " save.draft_unlisted", kNailer + " save.draft_errors"});
+    // A game that does not say because of which file: the first that has something wrong.
+    Batch unsaid = given.Of({given.But(kKit, "[5, 50]", "[5, 40]")});
+    CHECK(unsaid.Judge({}, {{}, {ErrorIn("", "member"), ErrorIn(kNailer, "rules.shot_damage")}}));
+    CHECK(Held(unsaid) == Said{kKit + " save.draft_not_reached " + kNailer});
     Batch unasked = given.Of(parts);
     unasked.HoldAll({"save.draft_not_built", {}});
     CHECK(unasked.Held().size() == 3);
@@ -345,6 +349,12 @@ TEST_CASE("an index stays when nothing can go into it: it cannot be read, a file
     CHECK(Held(unread) == Said{"loot/inn.json save.draft_waits " + kLoot, kKit + " save.draft_waits " + kLoot, kLoot + " save.draft_not_reached " + kLoot});
     CHECK(unread.Writes().size() == 1);
     CHECK_FALSE(unread.AfterOf(kLoot).has_value());
+    // The editor still finds what the rest would make wrong.
+    const std::string items = given.Text("items/items.json");
+    const Batch breaks = given.Of({inn, {"items/pack/item.json", {}}},
+                                  {given.Tables({"crate.json", "inn.json"}),
+                                   {"items", items, {"nailer/item.json", "nails/item.json", "pack/item.json"}, {"nailer/item.json", "nails/item.json"}}});
+    CHECK(Away(breaks).empty());
 }
 
 TEST_CASE("a kind with an order has what is referred to first, in the index and in the writing") {
@@ -354,7 +364,7 @@ TEST_CASE("a kind with an order has what is referred to first, in the index and 
     const Batch batch = given.Of(parts, {given.Tables({"kit.json", "crate.json"})});
     CHECK(batch.AfterOf(kLoot)->text.find(R"(["crate.json", "kit.json"])") != std::string::npos);
     const std::vector<Part> writes = batch.Writes();
-    REQUIRE(writes.size() == 4); // the index as it can be with either, then as it is to be
+    REQUIRE(writes.size() == 4); // the catalog, the two, and the index once: no order goes with the one and the other
     CHECK(writes[1].path == kCrate);
     // A new one that is put behind what refers to it, and two that have each other.
     const Batch before = given.Of({{"loot/inn.json", Table("inn", R"("item": "pack")")}, given.But(kCrate, "\"table\": \"kit\"", "\"table\": \"inn\"")},
