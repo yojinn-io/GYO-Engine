@@ -51,3 +51,35 @@ foreach(arguments "check" "check;${ask}" "check;${WORK}/none.json;${answer}")
         message(FATAL_ERROR "[pvp-check-ends] '${arguments}' ended with ${result}: ${error}")
     endif()
 endforeach()
+
+# Two at once, as the editor may run them (its own check while the author saves): each has its own answer, and neither
+# writes anything else that the other could meet, beside the files asked for or in the folder it runs in.
+set(both "${WORK}/both")
+file(MAKE_DIRECTORY "${both}/run")
+file(COPY_FILE "${CONTENT}/${scene}" "${both}/right.json")
+file(WRITE "${both}/wrong.json" "{}")
+foreach(one right wrong)
+    file(WRITE "${both}/ask_${one}.json" "{\"schema\": \"gyo.check_request\", \"version\": 1, \"content\": \"${CONTENT}\", \"replace\": [{\"path\": \"${scene}\", \"file\": \"${both}/${one}.json\"}]}")
+endforeach()
+# The commands of one execute_process run at the same time.
+execute_process(
+    COMMAND "${INSPECT}" check "${both}/ask_right.json" "${both}/answer_right.json"
+    COMMAND "${INSPECT}" check "${both}/ask_wrong.json" "${both}/answer_wrong.json"
+    WORKING_DIRECTORY "${both}/run" RESULTS_VARIABLE results ERROR_VARIABLE error)
+if(NOT results STREQUAL "0;0")
+    message(FATAL_ERROR "[pvp-check-at-once] two at once ended with ${results}: ${error}")
+endif()
+foreach(one IN ITEMS "right;0" "wrong;1")
+    list(GET one 0 name)
+    list(GET one 1 wanted)
+    file(READ "${both}/answer_${name}.json" said)
+    string(JSON problems LENGTH "${said}" problems)
+    if(NOT problems EQUAL wanted)
+        message(FATAL_ERROR "[pvp-check-at-once] the ${name} scene, asked beside the other, is answered: ${said}")
+    endif()
+endforeach()
+file(GLOB_RECURSE left LIST_DIRECTORIES false RELATIVE "${both}" "${both}/*")
+list(SORT left)
+if(NOT left STREQUAL "answer_right.json;answer_wrong.json;ask_right.json;ask_wrong.json;right.json;wrong.json")
+    message(FATAL_ERROR "[pvp-check-at-once] more than the two answers was written: ${left}")
+endif()

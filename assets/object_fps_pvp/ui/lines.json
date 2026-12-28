@@ -46,6 +46,7 @@
     { "line": "refusal.stash.no_slot", "text": "空いている枠がありません" },
     { "line": "refusal.stash.no_room", "text": "入る場所がありません" },
     { "line": "refusal.stash.carried_stage", "text": "ここでは使えません" },
+    { "line": "refusal.stash.unsettled", "text": "前の対戦の持ち物がまだ確定していません。ゲームを起動し直してください" },
     { "line": "stash.put_away", "text": "{item} → 倉庫" },
     { "line": "stash.moved", "text": "{item} → {slot}" },
     { "line": "stash.count", "text": "{count} 個" },

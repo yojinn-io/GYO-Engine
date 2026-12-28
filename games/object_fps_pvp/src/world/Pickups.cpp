@@ -172,8 +172,8 @@ const FieldTable<PointFields>& PointTable() {
         FieldTable<PointFields>()
             .Position("at", &PointFields::at, {"位置", "Position"})
             .Angle("yaw", &PointFields::yaw, {"向き", "Direction"}, {.initial = 0.0})
-            .Raw("content", &PointFields::content, {"中身", "Content"}, &ReadPointContent)
-            .Group("respawn", &PointFields::respawn, {"また出てくる", "Respawn"}, RespawnTable());
+            .Raw("content", &PointFields::content, {"中身", "Contents"}, &ReadPointContent)
+            .Group("respawn", &PointFields::respawn, {"再出現", "Respawn"}, RespawnTable());
     return table;
 }
 
@@ -195,7 +195,7 @@ std::optional<SceneData> ReadPickupPoint(const Json::ObjectView& data, const Sce
 } // namespace
 
 Placeable PlaceablePickup() {
-    return {.label = {"拾う物", "Pickup"},
+    return {.label = {"拾えるアイテム", "Pickup"},
             .icon = "pickup",
             .firstId = 201,
             .at = "at",

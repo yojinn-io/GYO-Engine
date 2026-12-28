@@ -12,7 +12,7 @@ struct RespawnFields final {
 };
 
 [[nodiscard]] inline FieldTable<RespawnFields> RespawnTable() {
-    return FieldTable<RespawnFields>().Number("seconds", &RespawnFields::seconds, {"何秒後", "After"},
+    return FieldTable<RespawnFields>().Number("seconds", &RespawnFields::seconds, {"再出現までの時間", "Delay"},
                                               {.range = {.above = 0.0}, .initial = 30.0, .unit = "s"});
 }
 

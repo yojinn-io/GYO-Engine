@@ -137,7 +137,7 @@ const FieldTable<PointFields>& PointTable() {
                                                      .Position("at", &PointFields::at, {"位置", "Position"})
                                                      .Angle("yaw", &PointFields::yaw, {"向き", "Direction"}, {.initial = 0.0})
                                                      .Reference("spawn", &PointFields::spawn, {"モンスターの種類", "Monster"}, MonsterSpawnList(), &ReadSpawn)
-                                                     .Group("respawn", &PointFields::respawn, {"また出てくる", "Respawn"}, RespawnTable());
+                                                     .Group("respawn", &PointFields::respawn, {"再出現", "Respawn"}, RespawnTable());
     return table;
 }
 

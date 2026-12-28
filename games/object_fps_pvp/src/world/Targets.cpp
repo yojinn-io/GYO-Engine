@@ -127,9 +127,9 @@ const FieldTable<TargetFields>& TargetTable() {
             .Size("size", &TargetFields::size, {"大きさ", "Size"}, {0.6, 1.8, 0.3})
             .Integer("health", &TargetFields::health, {"体力", "Health"}, 150, {.min = 1.0, .max = kMaxTargetHealthPoints},
                      "health is not 1 to " + std::to_string(kMaxTargetHealthPoints) + " points")
-            .Number("reset_seconds", &TargetFields::resetSeconds, {"元に戻るまで", "Resets after"},
+            .Number("reset_seconds", &TargetFields::resetSeconds, {"復活までの時間", "Resets after"},
                     {.range = {.min = 0.0}, .initial = 3.0, .unit = "s", .refusal = "reset_seconds is negative"})
-            .Choice("overhead", &TargetFields::bar, {"頭の上の体力", "Health bar"},
+            .Choice("overhead", &TargetFields::bar, {"体力バーの表示", "Health bar"},
                     {{"engaged", TargetBar::Engaged, {"撃たれたとき", "When shot"}}, {"always", TargetBar::Always, {"いつも", "Always"}}})
             .Text("name", &TargetFields::name, {"名前", "Name"}, {.maxBytes = kMaxTargetNameBytes})
             .Color("color", &TargetFields::color, {"色", "Color"}, {0.8, 0.2, 0.2});
