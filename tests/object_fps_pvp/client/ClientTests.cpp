@@ -14264,8 +14264,11 @@ TEST_CASE("client: a last match that cannot be given up in the save keeps the pl
         Setup setup(1, 4, 0, PC::ScreenChange{.screen = PC::Screen::Room, .room = 3}, directory.Utf8(), gateway.Address());
         setup.Load();
         REQUIRE(FramesUntil(setup, [&] { return PageBinding(setup, "room", "member") == "true"; }));
-        gateway.BeginStarting();
-        REQUIRE(RunUntil(setup, [&] { return Canvas(setup) == "starting"; }));
+        SUBCASE("the loading page up") {
+            gateway.BeginStarting();
+            REQUIRE(RunUntil(setup, [&] { return Canvas(setup) == "starting"; }));
+        }
+        SUBCASE("started between two reads: the room's page stayed up") {}
         {
             const LockedSave locked(directory.path);
             if (!locked.Holds()) return;
