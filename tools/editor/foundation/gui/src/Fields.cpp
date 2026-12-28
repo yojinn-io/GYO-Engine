@@ -11,6 +11,7 @@
 #include <array>
 #include <cmath>
 #include <cstdio>
+#include <functional>
 #include <numbers>
 #include <string_view>
 #include <utility>
@@ -20,8 +21,9 @@ namespace {
 
 namespace Json = GYO::Engine::Json;
 
-// Where the values begin, in parts of the pane's width.
+// Where the values begin, in parts of the pane's width: beside the longest label, but no nearer and no farther than this.
 constexpr float kValuesAt = 0.38F;
+constexpr float kValuesAtMost = 0.55F;
 constexpr float kGroupIndent = 16;
 // How small a side is dragged, in metres.
 constexpr double kSmallest = 0.01;
@@ -68,10 +70,32 @@ void Label(const ImU32 color, const std::string_view label, const std::string& h
 }
 
 // The value goes beside its label, or under one that is too long for that.
-void ToValue() {
-    const float at = ImGui::GetWindowWidth() * kValuesAt;
+void ToValue(const float part) {
+    const float at = ImGui::GetWindowWidth() * part;
     if (ImGui::GetItemRectMax().x + ImGui::GetStyle().ItemSpacing.x <= ImGui::GetWindowPos().x + at) ImGui::SameLine(at);
     else ImGui::SetCursorPosX(at);
+}
+
+void Unknown(const Speech& speech, const std::string_view name, const std::string& value, const float valuesAt) {
+    Label(color::kMuted, name, speech("field.unknown"));
+    ToValue(valuesAt);
+    ColoredWrapped(color::kMuted, value);
+}
+
+// How far the labels go that have their value beside them.
+float LabelsTo(const Speech& speech, const std::vector<Field>& fields) {
+    float widest = 0;
+    for (const Field& field : fields) {
+        const bool isGroup = field.type == FieldType::Group;
+        if (isGroup) widest = std::max(widest, kGroupIndent + LabelsTo(speech, field.fields));
+        else if (field.type != FieldType::Position && field.type != FieldType::Size) widest = std::max(widest, ImGui::CalcTextSize(speech(field.label).c_str()).x);
+    }
+    return widest;
+}
+
+float ValuesAt(const Speech& speech, const std::vector<Field>& fields) {
+    const float at = ImGui::GetCursorPosX() + LabelsTo(speech, fields) + ImGui::GetStyle().ItemSpacing.x + 1;
+    return std::clamp(at / ImGui::GetWindowWidth(), kValuesAt, kValuesAtMost);
 }
 
 using Value = std::optional<Json::Value>;
@@ -96,7 +120,7 @@ public:
         bool isInFile = false;
     };
 
-    Fields(const Speech& speech, const FieldsShown& shown) : speech_(speech), shown_(shown), several_(speech("field.several")) {}
+    Fields(const Speech& speech, const FieldsShown& shown) : speech_(speech), shown_(shown), several_(speech("field.several")), valuesAt_(ValuesAt(speech, shown.fields)) {}
 
     void Draw(const std::vector<Field>& fields, const std::vector<Cell>& of, const std::string& within) {
         const auto in = [&](const std::string_view name) {
@@ -115,7 +139,7 @@ public:
             for (const Json::Member& member : *one.now->AsObject()) {
                 if (std::ranges::find(fields, member.key, &Field::name) != fields.end() || std::ranges::find(unknown, member.key) != unknown.end()) continue;
                 unknown.push_back(member.key);
-                DrawUnknown(speech_, member.key, IsMixed(in(member.key)) ? several_ : detail::TextOf(member.value));
+                Unknown(speech_, member.key, IsMixed(in(member.key)) ? several_ : detail::TextOf(member.value), valuesAt_);
             }
         }
     }
@@ -157,7 +181,7 @@ private:
         }
         const float each = ImGui::GetFrameHeight() + ImGui::GetStyle().ItemInnerSpacing.x;
         const float wide = each * static_cast<float>(back.size());
-        if (!shown_.reveal.empty() && path == shown_.reveal) ImGui::SetScrollHereY();
+        if (IsSaidAt(field, path, shown_.reveal)) ImGui::SetScrollHereY();
         const bool isThree = isUsable && (field.type == FieldType::Position || field.type == FieldType::Size);
         const auto drawBack = [&] {
             float at = right - wide + ImGui::GetStyle().ItemInnerSpacing.x;
@@ -176,14 +200,15 @@ private:
             drawBack();
             Three_(field, *value, cells, path);
         } else {
-            ToValue();
+            ToValue(valuesAt_);
             ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x - wide);
-            if (isUsable && field.type != FieldType::Group) Edit(field, *value, path);
-            else AsWritten(field, cells, path, right - wide);
-            if (!back.empty()) drawBack();
+            const bool isEdited = isUsable && field.type != FieldType::Group;
+            if (isEdited) Edit(field, *value, path);
+            else AsWritten(field, cells, path, right - wide, drawBack);
+            if (isEdited) drawBack();
         }
         for (const Problem& problem : shown_.problems) {
-            if (problem.member == path) ColoredWrapped(ColorOf(problem.severity), problem.Message(speech_.words, speech_.language));
+            if (IsSaidAt(field, path, problem.member)) ColoredWrapped(ColorOf(problem.severity), problem.Message(speech_.words, speech_.language));
         }
     }
 
@@ -203,23 +228,45 @@ private:
         case FieldType::Position:
         case FieldType::Size: return detail::ThreeNumbers(*value).has_value();
         case FieldType::Group: return value->AsObject().has_value();
+        case FieldType::List:
+        case FieldType::OneOf:
+        case FieldType::Span:
+        case FieldType::Line:
+        case FieldType::Mark:
         case FieldType::Raw: break;
         }
         return false;
     }
 
-    // Empty, or what the field cannot be, and what those that are can go on from.
-    void AsWritten(const Field& field, const std::vector<Cell>& cells, const std::string& path, const float right) {
+    static bool IsOnlyShown(const FieldType type) {
+        return type == FieldType::List || type == FieldType::OneOf || type == FieldType::Span || type == FieldType::Line || type == FieldType::Mark;
+    }
+
+    // Whether the field's row is where that member is: what is inside one that is only shown has no row of its own.
+    static bool IsSaidAt(const Field& field, const std::string& path, const std::string_view member) {
+        if (member == path) return true;
+        return IsOnlyShown(field.type) && member.size() > path.size() && member.starts_with(path) && (member[path.size()] == '.' || member[path.size()] == '[');
+    }
+
+    // Empty, or what the field cannot be, and what those that are can go on from. What drawBack draws
+    // begins at right.
+    void AsWritten(const Field& field, const std::vector<Cell>& cells, const std::string& path, const float right, const std::function<void()>& drawBack) {
         const Value& value = cells.front().now;
         const float at = ImGui::GetCursorPosX();
-        ColoredWrapped(value ? color::kInk : color::kMuted, mixed_ ? several_ : value ? detail::TextOf(*value) : speech_("field.none"));
-        const auto start = StartValue(field, shown_.lists);
-        if (!start) return;
+        ImGui::PushTextWrapPos(right);
+        Colored(value ? color::kInk : color::kMuted, mixed_ ? several_ : value ? detail::TextOf(*value) : speech_("field.none"));
+        ImGui::PopTextWrapPos();
+        // One this cannot edit is shown the same when nothing is wrong with it: it is not to be started again.
+        const bool isKept = IsOnlyShown(field.type) && std::ranges::any_of(cells, [](const Cell& one) { return one.now.has_value(); });
+        const auto start = isKept ? std::nullopt : StartValue(field, shown_.lists);
+        if (!start) return drawBack();
         const std::string fill = speech_("field.fill");
-        ImGui::SameLine();
-        // Under what is too long for it to go beside.
-        if (ImGui::GetCursorPosX() + ImGui::CalcTextSize(fill.c_str()).x + ImGui::GetStyle().FramePadding.x * 2 > right) {
-            ImGui::NewLine();
+        // Under what is too long for it to go beside, and then under all of the row: there may be no room between either.
+        const bool isBeside = ImGui::GetItemRectMax().x - ImGui::GetWindowPos().x + ImGui::GetStyle().ItemSpacing.x + ButtonWidth(fill) <= right;
+        if (isBeside) {
+            ImGui::SameLine();
+        } else {
+            drawBack();
             ImGui::SetCursorPosX(at);
         }
         if (ImGui::Button((fill + "###field.fill").c_str())) {
@@ -227,6 +274,7 @@ private:
             for (const Cell& one : cells) edit.values.push_back(Holds(field, one.now) ? std::nullopt : start);
             edits.made.push_back(std::move(edit));
         }
+        if (isBeside) drawBack();
     }
 
     // The widget before this: whether it goes on being used. What it gives back at Escape is the text it began with, which
@@ -387,7 +435,7 @@ private:
         case FieldType::Reference: {
             std::vector<std::pair<std::string, std::string>> choices;
             for (const Choice& choice : field.choices) choices.emplace_back(choice.value, speech_(choice.label));
-            if (const auto list = shown_.lists.find(field.list); field.type == FieldType::Reference && list != shown_.lists.end()) {
+            if (const auto list = shown_.lists.find(ListKey(field.list, field.byFile)); field.type == FieldType::Reference && list != shown_.lists.end()) {
                 for (const std::string& id : list->second) choices.emplace_back(id, id);
             }
             Choices(std::string(*value.AsString()), path, choices);
@@ -411,6 +459,11 @@ private:
         case FieldType::Position:
         case FieldType::Size:
         case FieldType::Group:
+        case FieldType::List:
+        case FieldType::OneOf:
+        case FieldType::Span:
+        case FieldType::Line:
+        case FieldType::Mark:
         case FieldType::Raw: break;
         }
     }
@@ -418,6 +471,7 @@ private:
     const Speech& speech_;
     const FieldsShown& shown_;
     const std::string several_;
+    const float valuesAt_;
     bool mixed_ = false; // the row's, or the number's
 };
 
@@ -432,9 +486,7 @@ FieldEdits DrawFields(const Speech& speech, const FieldsShown& shown) {
 }
 
 void DrawUnknown(const Speech& speech, const std::string_view name, const std::string& value) {
-    Label(color::kMuted, name, speech("field.unknown"));
-    ToValue();
-    ColoredWrapped(color::kMuted, value);
+    Unknown(speech, name, value, kValuesAt);
 }
 
 } // namespace editor::gui

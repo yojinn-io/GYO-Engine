@@ -282,7 +282,7 @@ const PW::CarriedItem& CarriedAt(const std::vector<PW::CarriedItem>& carried, co
 // A page's view of a save (withStash: the stash page's), with what its last move says.
 ShownStash StashOf(const PW::GameRules& rules, PlayerSave save, std::string result, const bool withStash) {
     ShownStash shown;
-    const CarriedPlacer placer(rules, save.carried);
+    const CarriedPlacer placer(rules, save.body.items);
     const auto itemOf = [&](const std::string& id, const std::uint32_t rounds, const std::uint32_t count) {
         InventoryItemSnapshot item;
         item.item = id;
@@ -293,7 +293,7 @@ ShownStash StashOf(const PW::GameRules& rules, PlayerSave save, std::string resu
         return item;
     };
     const auto carriedOf = [&](const PW::HeldEntry& entry) {
-        const PW::CarriedItem& carried = CarriedAt(save.carried, placer.PathOf(entry.id));
+        const PW::CarriedItem& carried = CarriedAt(save.body.items, placer.PathOf(entry.id));
         InventoryItemSnapshot item = itemOf(carried.item, carried.rounds, carried.count);
         item.id = entry.id;
         return item;
@@ -852,7 +852,7 @@ K::SystemResult ShowInventory(K::Res<ShownInventory> shown, K::ResMut<Opened> op
 // result: it does not read).
 void ShowRead(ShownStash& shown, WornSave& worn, ShownStash read) {
     shown = std::move(read);
-    if (shown.result.empty()) WearWritten(worn, shown.save.carried);
+    if (shown.result.empty()) WearWritten(worn, shown.save.body.items);
 }
 
 // GamePage.Enter.Stash, and (withStash false) GamePage.Enter.Inventory where the player wears the save's items: the save
@@ -957,7 +957,7 @@ void MoveShown(const StashDrop& drop, const GameOrigin& origin, const PW::GameRu
         g.page.selected.reset();
         g.clicked.reset();
     }
-    const CarriedPlacer was(rules, shown.save.carried);
+    const CarriedPlacer was(rules, shown.save.body.items);
     std::optional<SlotPath> from;
     std::optional<SlotPath> to;
     if (moved && !moved->refused) {
@@ -968,7 +968,7 @@ void MoveShown(const StashDrop& drop, const GameOrigin& origin, const PW::GameRu
         }
     }
     if (moved) {
-        WearWritten(worn, moved->save.carried);  // refused too: the save as it is now, which may have changed behind the page
+        WearWritten(worn, moved->save.body.items);  // refused too: the save as it is now, which may have changed behind the page
         std::string said = StashMoveText(*moved, drop, rules, lines);
         if (moved->refused) g.refused = std::exchange(said, {});
         shown = StashOf(rules, std::move(moved->save), std::move(said), shown.inventory.stash);
@@ -981,7 +981,7 @@ void MoveShown(const StashDrop& drop, const GameOrigin& origin, const PW::GameRu
         Note(what + " refused: the save");
     }
     if (page.window == 0) return;
-    const K::EntityId now = Followed(was.Tree(), CarriedPlacer(rules, shown.save.carried).Tree(), page.window, from, to);
+    const K::EntityId now = Followed(was.Tree(), CarriedPlacer(rules, shown.save.body.items).Tree(), page.window, from, to);
     if (now == page.window) return;
     std::erase(opened->things, page.window);
     if (now != 0) opened->things.push_back(now);

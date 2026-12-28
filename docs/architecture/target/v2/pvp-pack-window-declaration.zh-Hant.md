@@ -257,7 +257,7 @@
 
 **還沒定的一題**（使用者，主會話 12-24 起列為待問）：沒搜完就把整個背包拿走，內容立刻看得到，會比慢慢翻快，要不要改。這份照現在的行為寫；答案不影響動工。
 
-## 11. 和存檔標記一起看（2026-12-28，`claude/pvp-save-mark-ef6f67` 的 `c50b9ca2a`）
+## 11. 和存檔標記一起看（2026-12-28，#673 合併後的 master `db9ee2c7a`）
 
 標記（`SavedBody::match`）是**存檔裡身上那整段一個**，不是每件物品一個（`pvp-save-flow-design.zh-Hant.md`：「標記是整段一個，不是每件一個」）。所以背包裡的東西不必另外帶標記，這份也不用為它加任何欄位。
 
@@ -270,4 +270,19 @@
 
 那份宣告第 4 節已接受的一個例外（對局收下、收據沒寫成就離開，會變兩份）不變；對局裡那一份除了在屍體上，也可能在箱子裡的背包中。
 
-試合併：衝突只有欄位改名（`save.carried` → `save.body.items`）碰到這份改過的行。規則：`Stash.cpp` 三處、`StashTests.cpp` 一處；畫面再多 `InventoryScreen.cpp` 一處。沒有衝突但會編不過的，是這份新加的測試與程式裡直接寫 `save.carried` 的地方，跟上時一起改名。這兩個 PR 排在存檔標記之後。
+**什麼時候寫檔，照 master 現在的做法**：在安全屋與倉庫頁，每搬一次寫一次整份存檔。存檔設計第 0 節的「聯機放入倉庫時移除標記」與「單人關倉庫時寫」還沒有做，是那份第 5.1 節的第 4 個 PR；那時改的是 `MoveInSave` 這一處與它的呼叫，小視窗沒有自己的寫檔路徑。
+
+每一種搬法由哪個測試守（存檔端；測試的存檔都帶著標記，比對整份，所以標記、戰績、沒搬的東西都要不變）：
+
+| 搬法 | 搬對、標記不變 | 寫進檔案 | 沒收到收據時拒絕 |
+|---|---|---|---|
+| 所持品 → 背包，不指名格子 | `[pvp-stow-save]`、`[pvp-stow-save-left]` | `[pvp-stow-save-written]` | `[pvp-stow-unsettled]` |
+| 倉庫 → 背包，不指名格子 | 同上 | 同上 | 同上 |
+| 背包 → 倉庫 | `[i4u-stash-path]` | `[pvp-stow-save-written]` | `[pvp-stow-unsettled]` |
+| 身上兩個格子之間，含指名的背包格子 | `[i4u-stash-move]`、`[pvp-pack-by-name]` | `[st-save]` | `[qc-unsettled-stash]` |
+| 倉庫 → 指名的格子 | `[i4u-stash-slot]` | `[pvp-stow-save-written]`（同一個函式 `TakeOutToSave`） | `[qc-unsettled-stash]` |
+| 裝著東西的背包 → 倉庫 | 拒絕：`[pvp-pack-not-empty]` | 不寫 | 同上 |
+| 任意順序混著做 | 件數不變：隨機測試（`any order of moves`） | | |
+| 撤離，所持品裡有裝著東西的背包 | 連同裡面的寫回、標記清掉：`[pvp-pack-full-pocket]`（`SaveTests.cpp`） | | |
+
+跟上時的衝突只有欄位改名（`save.carried` → `save.body.items`）。突變清單照 #684 不改：這份改寫的程式讓幾條對不上，由這次的暫時突變以現在的寫法代跑。

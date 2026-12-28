@@ -331,12 +331,22 @@ class CatalogsAdmit(unittest.TestCase):
 
 
 class CommandLine(unittest.TestCase):
+    CATALOG = "c/mutations.json"
+
+    def setUp(self):
+        # A catalog of two entries at every commit, so that no test rests on what the repository's own hold.
+        def catalogs_at(at, builds=False, root=None):
+            found = {self.CATALOG: [{"id": i, "file": "f.cpp"} for i in self.ids(2)]}
+            return (found, {self.CATALOG: "test"}) if builds else found
+        patched = mock.patch.object(ledger, "catalogs_at", catalogs_at)
+        patched.start()
+        self.addCleanup(patched.stop)
+
     def test_snapshot_writes_the_files_and_leaves_unmerged_heads_out(self):
         head = head_of(ledger.REPOSITORY)
         with tempfile.TemporaryDirectory() as root:
             runs, out = Path(root) / "runs.jsonl", Path(root) / "history"
-            catalog = "tests/common/mutation/runner_mutations.json"
-            first = json.loads((ledger.REPOSITORY / catalog).read_text(encoding="utf-8"))["mutants"][0]["id"]
+            catalog, [first] = self.CATALOG, self.ids(1)
             write_lines(runs, [record(first, head=head, catalog=catalog), record("n", head="0" * 40),
                                record("gone", head=head, catalog=catalog)])
             text = io.StringIO()
@@ -349,21 +359,16 @@ class CommandLine(unittest.TestCase):
 
     def test_snapshot_reads_the_classifications_the_history_keeps(self):
         head = head_of(ledger.REPOSITORY)
-        catalog = "tests/common/mutation/runner_mutations.json"
-        first = json.loads((ledger.REPOSITORY / catalog).read_text(encoding="utf-8"))["mutants"][0]["id"]
+        catalog, [first] = self.CATALOG, self.ids(1)
         with tempfile.TemporaryDirectory() as root:
             runs, out = Path(root) / "runs.jsonl", Path(root) / "history"
-            write_lines(runs, [record(first, "survived", head=head, catalog=catalog,
-                                      build=json.loads((ledger.REPOSITORY / catalog).read_text(encoding="utf-8"))
-                                      .get("build", "test"))])
+            write_lines(runs, [record(first, "survived", head=head, catalog=catalog)])
             ledger.classify(Path(root) / "b", catalog, first, head, "equivalent", "")
             with redirect_stdout(io.StringIO()):
                 ledger.main(["--history", root, "snapshot", "--runs", str(runs), "--out", str(out), "--master", "HEAD",
                              "--first"])
             [line] = ledger.read_lines(out / "snapshot.jsonl")
         self.assertEqual(line["classification"], "equivalent")
-
-    CATALOG = "tests/common/mutation/runner_mutations.json"
 
     def shoot(self, root, runs, *arguments):
         """(exit status, output) of snapshot over `runs` into <root>/history."""
@@ -378,8 +383,7 @@ class CommandLine(unittest.TestCase):
         return status, text.getvalue()
 
     def ids(self, number):
-        text = (ledger.REPOSITORY / self.CATALOG).read_text(encoding="utf-8")
-        return [m["id"] for m in json.loads(text)["mutants"][:number]]
+        return ["first", "second"][:number]
 
     def test_an_existing_snapshot_needs_the_previous_one(self):
         head = head_of(ledger.REPOSITORY)
@@ -490,7 +494,7 @@ class CommandLine(unittest.TestCase):
 
     def test_the_catalogs_of_the_batch_head_keep_its_new_mutants(self):
         head = head_of(ledger.REPOSITORY)
-        catalog = "tests/common/mutation/runner_mutations.json"
+        catalog = self.CATALOG
         with tempfile.TemporaryDirectory() as root:
             runs, out = Path(root) / "runs.jsonl", Path(root) / "history"
             write_lines(runs, [record("only-on-the-branch", head=head, catalog=catalog)])

@@ -48,7 +48,7 @@ typename Choices::value_type ChoiceBeside(const Choices& choices, const typename
 
 } // namespace
 
-std::string EncodeSettings(const ClientSettings& settings) {
+Base::Result<std::string, GYO::Engine::IO::IOError> EncodeSettings(const ClientSettings& settings) {
     std::string out;
     J::Writer writer(out);
     writer.BeginObject();
@@ -88,7 +88,11 @@ std::string EncodeSettings(const ClientSettings& settings) {
     writer.Key("showInteractables");
     writer.Bool(settings.showInteractables);
     writer.EndObject();
-    (void)writer.Finish();
+    // A failed Finish leaves out empty: written, it would replace the settings with nothing.
+    if (auto finished = writer.Finish(); !finished) {
+        return Base::Err(GYO::Engine::IO::IOError::Make(GYO::Engine::IO::IOErrorCode::WriteFailed, "the settings cannot be written as text",
+                                                        Base::Describe(finished.error())));
+    }
     return out;
 }
 
@@ -160,7 +164,9 @@ LoadedSettings LoadSettings(const std::string& path) {
 }
 
 Base::Result<void, GYO::Engine::IO::IOError> SaveSettings(const std::string& path, const ClientSettings& settings) {
-    return WriteLocalText(path, EncodeSettings(settings));
+    const auto text = EncodeSettings(settings);
+    if (!text) return Base::Err(text.error());
+    return WriteLocalText(path, *text);
 }
 
 std::string PlayerNameCandidate(const ClientSettings& settings, const std::function<std::optional<std::string>()>& hostName) {

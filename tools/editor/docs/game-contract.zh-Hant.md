@@ -32,7 +32,7 @@
 gyo_<product>-inspect describe <寫到哪個檔>
 ```
 
-結束碼：0＝寫好了；1＝寫不出去，原因在 stderr；2＝參數不對。它不讀內容，所以說明檔裡沒有要讀內容才知道的值。
+那個檔的資料夾還不存在時，由它建立。結束碼：0＝寫好了；1＝寫不出去，原因在 stderr；2＝參數不對。它不讀內容，所以說明檔裡沒有要讀內容才知道的值。
 
 | 成員 | 意思 |
 |---|---|
@@ -58,7 +58,7 @@ gyo_<product>-inspect describe <寫到哪個檔>
 |---|---|
 | `kind` | 場景檔的 `set` |
 | `label` | 名字 |
-| `icon` | 選填：畫哪一個圖示，字串。工具有的在 `tools/editor/foundation/icons/icons.json`，能擺的東西用 `chest`、`door`、`switch`、`condition`、`monster`、`pickup`、`extract`、`spawn`、`prop`、`target`、`merchant`、`stash`、`deploy`、`quest_board`。沒寫，或寫了工具沒有的名字，畫成一個方塊，不是錯 |
+| `icon` | 選填：畫哪一個圖示，字串。工具有的在 `tools/editor/foundation/gui/include/editor/foundation/gui/Icons.hpp` 的 `kIcons`，能擺的東西用 `chest`、`door`、`switch`、`condition`、`monster`、`pickup`、`extract`、`spawn`、`prop`、`target`、`merchant`、`stash`、`deploy`、`quest_board`。沒寫，或寫了工具沒有的名字，畫成一個方塊，不是錯 |
 | `first_id` | 編號從哪裡起，1～99,999（場景檔的編號範圍） |
 | `at`、`yaw` | 位置與方向是哪一個欄位 |
 | `box` | 3D 裡的盒子。`size`：一個 `size` 欄位的名字、三個 `number` 欄位的名字（寬、高、深），或固定的三個大於 0 的數。`pivot`：位置落在盒子的哪裡，三個 0～1。`color`：一個欄位的名字，或固定的顏色 |

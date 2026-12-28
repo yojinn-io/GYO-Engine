@@ -123,7 +123,7 @@ TEST_CASE("a description's kinds, fields and lists are there to use") {
     REQUIRE(slots != nullptr);
     CHECK(slots->type == FieldType::Integer);
     CHECK(slots->max == 24.0);
-    CHECK(slots->label == LocalText{"枠", "Slots"});
+    CHECK(slots->label == LocalText{"枠の数", "Slots"});
     CHECK(std::get<std::array<std::string, 3>>(description.FindKind("doors")->box.size)[2] == "thickness");
     CHECK(description.lists.size() == 3);
 }
@@ -226,6 +226,7 @@ TEST_CASE("the game's own description reads, and each kind it can start a new on
     CHECK(description.untranslated.empty());
     ListIds lists;
     for (const ListSource& list : description.lists) lists[list.name] = {"first"};
+    for (const RecordKind& record : description.records) lists[record.name] = lists[ListKey(record.name, true)] = {"first"};
     for (const Kind& kind : description.kinds) {
         CAPTURE(kind.kind);
         if (const auto why = WhyNoNew(kind, lists)) {
@@ -298,7 +299,7 @@ TEST_CASE("the editor's own text has both languages, and one without is refused 
         CHECK(Places(*value.AsObject()->Find("ja")->AsString()) == Places(*value.AsObject()->Find("en")->AsString()));
     }
     const Words& words = Words::Foundation();
-    CHECK(words.Text("check.missing", Language::Japanese) == "まだ入っていません");
+    CHECK(words.Text("check.missing", Language::Japanese) == "未入力です");
     CHECK(words.Text(Phrase{"check.max", {{"max", "24"}}}, Language::Japanese) == "24 以下にしてください");
     CHECK(words.Text("no.such.word", Language::English) == "no.such.word");
     // A value that looks like a place is not filled again.
