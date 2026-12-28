@@ -15,8 +15,7 @@ const std::vector<GameKind>& GameKinds() {
         {DoorsKind(), PlaceableDoor()},         {TargetsKind(), PlaceableTarget()}, {PickupsKind(), PlaceablePickup()},
         {MerchantsKind(), PlaceableMerchant()}, {StashKind(), PlaceableStash()},    {DeployKind(), PlaceableDeploy()},
         {ExtractsKind(), PlaceableExtract()},   {ChestsKind(), PlaceableChest()},   {MonstersKind(), PlaceableMonster()},
-        // Their fields for the editor come with the portals' own picture (portal declaration 6.1).
-        {PortalShellsKind(), std::nullopt},     {PortalRoomsKind(), std::nullopt},
+        {PortalShellsKind(), PlaceablePortalShell()}, {PortalRoomsKind(), PlaceablePortalRoom()},
     };
     return kinds;
 }

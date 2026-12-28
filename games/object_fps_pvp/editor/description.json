@@ -269,6 +269,56 @@
         {"name": "spawn", "type": "reference", "label": {"ja": "モンスターの種類", "en": "Monster"}, "list": "monster_spawns"},
         {"name": "respawn", "type": "group", "label": {"ja": "再出現", "en": "Respawn"}, "optional": true, "fields": [{"name": "seconds", "type": "number", "label": {"ja": "再出現までの時間", "en": "Delay"}, "unit": "s", "above": 0.0, "initial": 30.0}]}
       ]
+    },
+    {
+      "kind": "portal_shells",
+      "label": {
+        "ja": "別の部屋へ通じる箱",
+        "en": "Box leading to a room"
+      },
+      "icon": "door",
+      "first_id": 901,
+      "at": "at",
+      "yaw": "yaw",
+      "box": {
+        "size": "size",
+        "pivot": [0.5, 0.0, 1.0],
+        "color": "color"
+      },
+      "against_wall": false,
+      "fields": [
+        {"name": "at", "type": "position", "label": {"ja": "入口の位置", "en": "Doorway"}, "unit": "m"},
+        {"name": "yaw", "type": "angle", "label": {"ja": "向き", "en": "Direction"}, "initial": 0.0},
+        {"name": "size", "type": "size", "label": {"ja": "外側の大きさ", "en": "Outside size"}, "unit": "m", "initial": [1.6, 2.7, 1.6]},
+        {"name": "opening", "type": "raw", "label": {"ja": "入口の幅と高さ", "en": "Opening"}, "initial": [0.9, 2.1]},
+        {"name": "color", "type": "color", "label": {"ja": "色", "en": "Color"}, "initial": [0.16, 0.27, 0.45]},
+        {"name": "to", "type": "integer", "label": {"ja": "行き先の部屋", "en": "Leads to"}, "min": 1, "max": 99999, "initial": 951}
+      ]
+    },
+    {
+      "kind": "portal_rooms",
+      "label": {
+        "ja": "箱の中の部屋",
+        "en": "Room inside a box"
+      },
+      "icon": "prop",
+      "first_id": 951,
+      "at": "at",
+      "yaw": "yaw",
+      "box": {
+        "size": "size",
+        "pivot": [0.5, 0.0, 1.0],
+        "color": "wall_color"
+      },
+      "against_wall": false,
+      "fields": [
+        {"name": "at", "type": "position", "label": {"ja": "入口の位置", "en": "Doorway"}, "unit": "m"},
+        {"name": "yaw", "type": "angle", "label": {"ja": "向き", "en": "Direction"}, "initial": 0.0},
+        {"name": "size", "type": "size", "label": {"ja": "内側の大きさ", "en": "Inside size"}, "unit": "m", "initial": [16.0, 6.0, 16.0]},
+        {"name": "floor_color", "type": "color", "label": {"ja": "床の色", "en": "Floor color"}, "initial": [0.32, 0.34, 0.38]},
+        {"name": "wall_color", "type": "color", "label": {"ja": "壁の色", "en": "Wall color"}, "initial": [0.55, 0.6, 0.66]},
+        {"name": "ceiling_color", "type": "color", "label": {"ja": "天井の色", "en": "Ceiling color"}, "initial": [0.75, 0.78, 0.82]}
+      ]
     }
   ]
 }

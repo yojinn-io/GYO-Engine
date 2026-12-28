@@ -4,6 +4,7 @@
 #include "object_fps_pvp/world/PortalRooms.hpp"
 #include "object_fps_pvp/world/Scene.hpp"
 #include "world/FieldTable.hpp"
+#include "world/Placeables.hpp"
 
 #include "engine/base/Assert.hpp"
 #include "engine/math/geometry/Aabb.hpp"
@@ -15,6 +16,7 @@
 
 #include <algorithm>
 #include <any>
+#include <array>
 #include <cmath>
 #include <cstdio>
 #include <optional>
@@ -34,8 +36,9 @@ namespace T = GYO::Engine::Transform;
 
 namespace {
 
-// How thick the walls of both are.
-constexpr float kWall = 0.1F;
+// Where the editor starts to number them, each kind on its own (scene-format, the ids).
+constexpr std::uint32_t kFirstShell = 901;
+constexpr std::uint32_t kFirstRoom = 951;
 // Past half of a body, how much more floor the space behind a doorway has: a step ends there before it comes out.
 constexpr float kBehindSlack = 0.1F;
 // How far a room is from the map and from every other room, so that neither is ever seen from the other but through a
@@ -59,9 +62,9 @@ const FieldTable<PortalShell>& ShellTable() {
             .Position("at", &PortalShell::at, {"入口の位置", "Doorway"})
             .Angle("yaw", &PortalShell::yaw, {"向き", "Direction"}, {.initial = 0.0})
             .Size("size", &PortalShell::size, {"外側の大きさ", "Outside size"}, {1.6, 2.7, 1.6})
-            .Raw("opening", &PortalShell::opening, {"入口の幅と高さ", "Opening"}, &ReadOpening)
+            .Raw("opening", &PortalShell::opening, {"入口の幅と高さ", "Opening"}, &ReadOpening, std::array<double, 2>{0.9, 2.1})
             .Color("color", &PortalShell::color, {"色", "Color"}, {0.16, 0.27, 0.45})
-            .Integer("to", &PortalShell::to, {"行き先の部屋", "Leads to"}, 951, {.min = 1, .max = kMaxSceneObjectId},
+            .Integer("to", &PortalShell::to, {"行き先の部屋", "Leads to"}, kFirstRoom, {.min = 1, .max = kMaxSceneObjectId},
                      "to is not the id of an object");
     return table;
 }
@@ -117,34 +120,10 @@ std::optional<SceneData> ReadRoom(const Json::ObjectView& data, const SceneTable
     return SceneData{.digest = Digest64(h), .put = &PutUnlinked, .read = room};
 }
 
-// ---- The walls, in the doorway's own axes: the opening in the plane z = 0, +Z out of it towards whoever may walk in
+// How far back the space behind a shell's doorway goes, and so the one behind its room's.
+float BehindOf(const PortalShell& shell) { return shell.size.z - kPortalWall; }
 
-// The shell's: behind its doorway, no floor of its own (the map's goes on in it).
-std::vector<Math::Aabb> ShellWalls(const PortalShell& shell) {
-    const float side = 0.5F * shell.size.x, inner = side - kWall, post = 0.5F * shell.opening.width;
-    const float top = shell.size.y, under = top - kWall, back = -shell.size.z;
-    return {{{-side, 0.0F, back}, {-inner, top, 0.0F}},
-            {{inner, 0.0F, back}, {side, top, 0.0F}},
-            {{-inner, 0.0F, back}, {inner, top, back + kWall}},
-            {{-inner, under, back + kWall}, {inner, top, 0.0F}},
-            {{-inner, 0.0F, -kWall}, {-post, under, 0.0F}},
-            {{post, 0.0F, -kWall}, {inner, under, 0.0F}},
-            {{-post, shell.opening.height, -kWall}, {post, under, 0.0F}}};
-}
-
-// The room's: in front of its doorway, the hole as large as the shell's, and the floor going on under the space behind.
-std::vector<Math::Aabb> RoomWalls(const PortalRoom& room, const PortalShell& shell, const float behind) {
-    const float side = 0.5F * room.size.x, outer = side + kWall, post = 0.5F * shell.opening.width;
-    const float top = room.size.y, depth = room.size.z;
-    return {{{-outer, -kWall, -behind}, {outer, 0.0F, depth + kWall}},
-            {{-outer, top, -kWall}, {outer, top + kWall, depth + kWall}},
-            {{-outer, 0.0F, -kWall}, {-side, top, depth + kWall}},
-            {{side, 0.0F, -kWall}, {outer, top, depth + kWall}},
-            {{-side, 0.0F, depth}, {side, top, depth + kWall}},
-            {{-side, 0.0F, -kWall}, {-post, top, 0.0F}},
-            {{post, 0.0F, -kWall}, {side, top, 0.0F}},
-            {{-post, shell.opening.height, -kWall}, {post, top, 0.0F}}};
-}
+// ---- Where they stand
 
 T::Transform FacingAt(const Math::Vec3& at, const float yaw) {
     T::Transform pose;
@@ -177,7 +156,7 @@ struct Around final {
 };
 Around AroundOf(const PortalRoom& room, const float behind) {
     const Math::Vec3 middle = room.at + Math::Rotate(IntoRoom(room).rotation, Math::Vec3{0.0F, 0.0F, 0.5F * (room.size.z - behind)});
-    return Around{middle.x, middle.z, std::hypot(0.5F * room.size.x, 0.5F * (room.size.z + behind)) + kWall};
+    return Around{middle.x, middle.z, std::hypot(0.5F * room.size.x, 0.5F * (room.size.z + behind)) + kPortalWall};
 }
 float FromMap(const Around& room, const sim::ArenaContent& arena) {
     const float x = room.x - std::clamp(room.x, 0.0F, arena.width);
@@ -191,7 +170,6 @@ struct Pair final {
     std::size_t shellAt = 0;
     PortalRoom room;
     PortalShell shell;
-    [[nodiscard]] float Behind() const { return shell.size.z - kWall; }
 };
 
 // What is wrong with a shell's doorway (none: nothing).
@@ -199,13 +177,13 @@ std::optional<std::string> WrongOpening(const PortalShell& shell, const PortalRo
     if (shell.opening.width < 2.0F * player.radius || shell.opening.height < player.height) {
         return "opening is smaller than a player (" + Metres(2.0F * player.radius) + " x " + Metres(player.height) + " m)";
     }
-    if (!(shell.opening.width < shell.size.x - 2.0F * kWall) || !(shell.opening.height < shell.size.y - kWall)) {
-        return "opening leaves nothing of the front of its size (its walls are " + Metres(kWall) + " m)";
+    if (!(shell.opening.width < shell.size.x - 2.0F * kPortalWall) || !(shell.opening.height < shell.size.y - kPortalWall)) {
+        return "opening leaves nothing of the front of its size (its walls are " + Metres(kPortalWall) + " m)";
     }
     if (!(shell.opening.width < room.size.x) || !(shell.opening.height < room.size.y)) {
         return "opening is not smaller than the wall of its room (" + std::to_string(shell.to) + ")";
     }
-    const float least = 2.0F * player.radius + kBehindSlack + kWall;
+    const float least = 2.0F * player.radius + kBehindSlack + kPortalWall;
     if (shell.size.z < least) return "size is less than " + Metres(least) + " m deep: a player goes through half at a time";
     return std::nullopt;
 }
@@ -214,10 +192,10 @@ std::optional<std::string> WrongOpening(const PortalShell& shell, const PortalRo
 std::optional<std::string> WrongPlace(const Pair& pair, const std::span<const Pair> before, const sim::ArenaContent& arena) {
     if (!(pair.room.at.y > arena.killHeight)) return "at is not above the arena's kill height";
     if (arena.floor && pair.room.at.y < *arena.floor) return "at is below the arena's floor";
-    const Around own = AroundOf(pair.room, pair.Behind());
+    const Around own = AroundOf(pair.room, BehindOf(pair.shell));
     if (FromMap(own, arena) < kApart) return "at is less than " + Metres(kApart) + " m from the map";
     for (const Pair& other : before) {
-        const Around theirs = AroundOf(other.room, other.Behind());
+        const Around theirs = AroundOf(other.room, BehindOf(other.shell));
         if (std::hypot(own.x - theirs.x, own.z - theirs.z) - own.radius - theirs.radius < kApart) {
             return "at is less than " + Metres(kApart) + " m from the room " + std::to_string(other.shell.to);
         }
@@ -245,7 +223,10 @@ std::optional<SceneFault> Join(SceneContent& scene, const Pair& pair) {
     const T::Transform out = FacingAt(pair.shell.at, pair.shell.yaw);
     const T::Transform in = IntoRoom(pair.room);
     if (auto wrong = Finish(shell, ShellWalls(pair.shell), out)) return Fault(pair.shellAt, std::move(*wrong));
-    if (auto wrong = Finish(room, RoomWalls(pair.room, pair.shell, pair.Behind()), in)) return Fault(pair.roomAt, std::move(*wrong));
+    const RoomWalls inside = RoomWallsOf(pair.room, pair.shell);
+    std::vector<Math::Aabb> roomWalls{inside.floor, inside.ceiling};
+    roomWalls.insert(roomWalls.end(), inside.sides.begin(), inside.sides.end());
+    if (auto wrong = Finish(room, roomWalls, in)) return Fault(pair.roomAt, std::move(*wrong));
     const auto opening = [&](const T::Transform& at) { return PT::OpeningOf(PT::Portal{0, pair.shell.opening.width, pair.shell.opening.height}, at); };
     auto from = opening(out);
     if (!from) return Fault(pair.shellAt, "at or yaw: " + from.error().message);
@@ -257,10 +238,16 @@ std::optional<SceneFault> Join(SceneContent& scene, const Pair& pair) {
     scene.portalRooms.pairs.push_back(PortalPair{
         .in = *way,
         .out = *back,
-        .room = RoomSpace{*to, pair.room.size, pair.Behind()},
+        .room = RoomSpace{*to, pair.room.size, BehindOf(pair.shell)},
         .shell = ShellBox{SceneEntity(shell.id), P::Cuboid{size * 0.5F},
                           P::Pose{out.translation + Math::Rotate(out.rotation, Math::Vec3{0.0F, 0.5F * size.y, -0.5F * size.z}), out.rotation}}});
     return std::nullopt;
+}
+
+// The object a shell leads into (nullptr: none of this scene, or no room).
+const SceneObject* RoomOf(const SceneContent& scene, const PortalShell& shell) {
+    const auto named = std::ranges::find_if(scene.objects, [&](const SceneObject& object) { return object.id == shell.to; });
+    return named != scene.objects.end() && std::any_cast<PortalRoom>(&named->data.read) != nullptr ? &*named : nullptr;
 }
 
 // The shells and the rooms of the whole file, paired and each checked against the other, the map and the other rooms.
@@ -270,17 +257,17 @@ std::optional<SceneFault> LinkPortals(SceneContent& scene, const SceneSite& site
     for (std::size_t i = 0; i < scene.objects.size(); ++i) {
         const auto* shell = std::any_cast<PortalShell>(&scene.objects[i].data.read);
         if (shell == nullptr) continue;
-        const auto named = std::find_if(scene.objects.begin(), scene.objects.end(), [&](const SceneObject& object) { return object.id == shell->to; });
-        const auto* room = named != scene.objects.end() ? std::any_cast<PortalRoom>(&named->data.read) : nullptr;
-        if (room == nullptr) return Fault(i, "to " + std::to_string(shell->to) + " is no portal room of this scene");
-        const auto roomAt = static_cast<std::size_t>(named - scene.objects.begin());
+        const SceneObject* named = RoomOf(scene, *shell);
+        if (named == nullptr) return Fault(i, "to " + std::to_string(shell->to) + " is no portal room of this scene");
+        const auto& room = *std::any_cast<PortalRoom>(&named->data.read);
+        const auto roomAt = static_cast<std::size_t>(named - scene.objects.data());
         const auto taken = std::find_if(pairs.begin(), pairs.end(), [&](const Pair& pair) { return pair.roomAt == roomAt; });
         if (taken != pairs.end()) {
             return Fault(i, "to " + std::to_string(shell->to) + " is the room another shell leads into (" +
                                 std::to_string(scene.objects[taken->shellAt].id) + ")");
         }
-        if (auto wrong = WrongOpening(*shell, *room, site.player)) return Fault(i, std::move(*wrong));
-        pairs.push_back(Pair{roomAt, i, *room, *shell});
+        if (auto wrong = WrongOpening(*shell, room, site.player)) return Fault(i, std::move(*wrong));
+        pairs.push_back(Pair{roomAt, i, room, *shell});
     }
     for (std::size_t i = 0; i < pairs.size(); ++i) {
         if (auto wrong = WrongPlace(pairs[i], std::span(pairs).first(i), site.arena)) return Fault(pairs[i].roomAt, std::move(*wrong));
@@ -298,6 +285,64 @@ std::optional<SceneFault> LinkPortals(SceneContent& scene, const SceneSite& site
 }
 
 } // namespace
+
+std::vector<Math::Aabb> ShellWalls(const PortalShell& shell) {
+    const float side = 0.5F * shell.size.x, inner = side - kPortalWall, post = 0.5F * shell.opening.width;
+    const float top = shell.size.y, under = top - kPortalWall, back = -shell.size.z;
+    return {{{-side, 0.0F, back}, {-inner, top, 0.0F}},
+            {{inner, 0.0F, back}, {side, top, 0.0F}},
+            {{-inner, 0.0F, back}, {inner, top, back + kPortalWall}},
+            {{-inner, under, back + kPortalWall}, {inner, top, 0.0F}},
+            {{-inner, 0.0F, -kPortalWall}, {-post, under, 0.0F}},
+            {{post, 0.0F, -kPortalWall}, {inner, under, 0.0F}},
+            {{-post, shell.opening.height, -kPortalWall}, {post, under, 0.0F}}};
+}
+
+RoomWalls RoomWallsOf(const PortalRoom& room, const PortalShell& shell) {
+    const float side = 0.5F * room.size.x, outer = side + kPortalWall, post = 0.5F * shell.opening.width;
+    const float top = room.size.y, depth = room.size.z;
+    return {.floor = {{-outer, -kPortalWall, -BehindOf(shell)}, {outer, 0.0F, depth + kPortalWall}},
+            .ceiling = {{-outer, top, -kPortalWall}, {outer, top + kPortalWall, depth + kPortalWall}},
+            .sides = {{{-outer, 0.0F, -kPortalWall}, {-side, top, depth + kPortalWall}},
+                      {{side, 0.0F, -kPortalWall}, {outer, top, depth + kPortalWall}},
+                      {{-side, 0.0F, depth}, {side, top, depth + kPortalWall}},
+                      {{-side, 0.0F, -kPortalWall}, {-post, top, 0.0F}},
+                      {{post, 0.0F, -kPortalWall}, {side, top, 0.0F}},
+                      {{-post, shell.opening.height, -kPortalWall}, {post, top, 0.0F}}}};
+}
+
+std::vector<LinkedPortal> PortalsOf(const SceneContent& scene) {
+    std::vector<LinkedPortal> portals;
+    for (const SceneObject& object : scene.objects) {
+        const auto* shell = std::any_cast<PortalShell>(&object.data.read);
+        if (shell == nullptr) continue;
+        const SceneObject* named = RoomOf(scene, *shell);
+        GYO_ASSERT(named != nullptr && "LinkScene refuses a shell without its room");
+        const auto& room = *std::any_cast<PortalRoom>(&named->data.read);
+        portals.push_back(LinkedPortal{SceneEntity(object.id), SceneEntity(named->id), *shell, room, FacingAt(shell->at, shell->yaw), IntoRoom(room)});
+    }
+    return portals;
+}
+
+Placeable PlaceablePortalShell() {
+    return {.label = {"別の部屋へ通じる箱", "Box leading to a room"},
+            .icon = "door",
+            .firstId = kFirstShell,
+            .at = "at",
+            .yaw = "yaw",
+            .box = {.size = "size", .pivot = {0.5, 0.0, 1.0}, .color = "color"},
+            .fields = ShellTable().Notes()};
+}
+
+Placeable PlaceablePortalRoom() {
+    return {.label = {"箱の中の部屋", "Room inside a box"},
+            .icon = "prop",
+            .firstId = kFirstRoom,
+            .at = "at",
+            .yaw = "yaw",
+            .box = {.size = "size", .pivot = {0.5, 0.0, 1.0}, .color = "wall_color"},
+            .fields = RoomTable().Notes()};
+}
 
 SceneKind PortalShellsKind() {
     SceneKind kind;
