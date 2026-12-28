@@ -1,0 +1,79 @@
+#pragma once
+
+// What moves a monster (monster-brain declaration 3.4, 5): it perceives, it decides by its brain (sim/Brain.hpp, data)
+// and its legs do it. A monster whose spawn names no brain has none of these components and stands where it was put.
+//
+//   FixedUpdate/Update      ThinkMonsters   after MovePlayers: every think_seconds, by its entity's number, not all in one
+//                                           step: whom it sees, then sim::Decide, then what its legs are to do
+//                           WalkMonsters    each step: it turns and walks where it is to go; one that falls out dies
+//   FixedUpdate/PostUpdate  SenseMonsters   each step, after JudgeShots: who shot this step, and whether at it
+//
+// All the authority's alone, and from the start tick on, as the players' input. Nothing here is replicated: a Client sees
+// where a monster is (MonsterBody).
+
+#include "object_fps_pvp/sim/Brain.hpp"
+#include "object_fps_pvp/world/Components.hpp"
+#include "object_fps_pvp/world/Monsters.hpp"
+
+#include "engine/kernel/Kernel.hpp"
+#include "engine/math/linear/Vec3.hpp"
+
+#include <cstdint>
+#include <optional>
+
+namespace object_fps_pvp::world {
+
+// What a monster knows. Decision data, never rolled back, not replicated.
+struct MonsterBrain final {
+    // Its brain: an index into GameRules::brains.
+    std::uint32_t brain = 0;
+    // Where it was brought out, and the way it faced.
+    Math::Vec3 home{};
+    float homeYaw = 0.0F;
+    // Where it is in its brain (none: it has not thought yet).
+    std::optional<sim::BrainStanding> standing{};
+    // The player it is after (0: none), whether it saw it when it last thought, and when it last saw it.
+    K::EntityId target = 0;
+    bool seesTarget = false;
+    std::uint64_t seenTick = 0;
+    // Where it last knew somebody to be (none: it knows of nobody).
+    std::optional<Math::Vec3> lastKnown{};
+    // Since it last thought: it heard a shot; it was struck by one.
+    bool heard = false;
+    bool hurt = false;
+};
+void HashValue(K::Hasher& h, const MonsterBrain& v);
+
+enum class MonsterAim : std::uint8_t {
+    Stand,
+    // To place; there, turned to yaw when it has one.
+    Go,
+    // Turned to place.
+    Face,
+    // Round by turnLeft more radians.
+    Turn,
+};
+// What its legs are to do until it thinks again. Decision data, never rolled back, not replicated.
+struct MonsterIntent final {
+    MonsterAim aim = MonsterAim::Stand;
+    Math::Vec3 place{};
+    std::optional<float> yaw{};
+    float turnLeft = 0.0F;
+};
+void HashValue(K::Hasher& h, const MonsterIntent& v);
+
+// How its legs stand: what WalkBody keeps from step to step, and where and when it last came forward or had nowhere to
+// walk. Decision data, never rolled back, not replicated.
+struct MonsterFooting final {
+    float verticalVelocity = 0.0F;
+    bool grounded = false;
+    Math::Vec3 progressAt{};
+    std::uint64_t progressTick = 0;
+};
+void HashValue(K::Hasher& h, const MonsterFooting& v);
+
+// The components and the Systems, in every World. Called after RegisterMonsters, so the authority numbers before them
+// stay.
+void RegisterMonsterMinds(O::WorldSetup& setup);
+
+} // namespace object_fps_pvp::world

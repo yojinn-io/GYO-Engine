@@ -5,6 +5,8 @@
 #include "object_fps_pvp/world/Interaction.hpp"
 #include "object_fps_pvp/world/NetChannels.hpp"
 #include "object_fps_pvp/world/ItemTree.hpp"
+#include "object_fps_pvp/world/Brains.hpp"
+#include "object_fps_pvp/world/MonsterMind.hpp"
 #include "object_fps_pvp/world/Monsters.hpp"
 #include "object_fps_pvp/world/Pickups.hpp"
 #include "object_fps_pvp/world/Player.hpp"
@@ -425,11 +427,6 @@ Base::Result<bool, P::Physics3dError> Fits(const Walls& walls, const Math::Vec3&
                                      });
     if (!visited) return Base::Err(std::move(visited).error());
     return !blocked;
-}
-
-K::SystemResult PhysicsFailed(const P::Physics3dError& error) {
-    return Base::Err(K::KernelError(K::KernelErrorCode::SystemFailed, "object_fps_pvp: a physics query failed",
-                                    Base::Describe(error)));
 }
 
 // A body whose middle went through a doorway in this step comes out of the other one: by its middle, as its feet are on the
@@ -2273,6 +2270,7 @@ GameRules GameRulesOf(const GameContent& content, const RuleTables& tables, cons
     rules.loot = content.loot;
     rules.characters = content.characters;
     rules.monsterSpawns = content.monsterSpawns;
+    rules.brains = content.brains;
     rules.characterDigest = content.characterDigest;
     rules.defaultWeapon = content.defaultWeapon;
     rules.arenaDigest = ArenaDigest(content.arenas[arena]);
@@ -2345,7 +2343,10 @@ bool LoadBeforeScenes(GYO::Engine::IO::FS::NativeFileSystem& fs, const std::stri
     auto loot = LoadLootTables(root, items, error);
     if (!loot) return false;
     content.loot = std::move(*loot);
-    auto spawns = LoadMonsterSpawns(root, content.characters, error);
+    auto brains = LoadBrains(root, error);
+    if (!brains) return false;
+    content.brains = std::move(*brains);
+    auto spawns = LoadMonsterSpawns(root, content.characters, content.brains, error);
     if (!spawns) return false;
     content.monsterSpawns = std::move(*spawns);
     return true;
@@ -2521,9 +2522,6 @@ namespace {
 // The core's Systems that others in this file order against.
 struct StartMatchSystem final {
     static constexpr std::string_view kName = "StartMatch";
-};
-struct MovePlayersSystem final {
-    static constexpr std::string_view kName = "MovePlayers";
 };
 struct SwitchWeaponsSystem final {
     static constexpr std::string_view kName = "SwitchWeapons";
@@ -2809,6 +2807,7 @@ void BuildWorld(O::WorldSetup& setup, const WorldOptions& options, const WorldEn
     A::AuthorityEntry(setup).Message<PickUpAsked>("PickUpAsked");
     // The monsters, after every other registration (monster-body declaration 4.2).
     RegisterMonsters(setup);
+    RegisterMonsterMinds(setup);
 
     setup.Prepare([options, end](K::World& world) -> Base::Result<void, O::OrchestrationError> {
         const sim::ArenaContent& arena = options.content->arenas[options.arena];

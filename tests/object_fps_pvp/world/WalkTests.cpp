@@ -54,7 +54,7 @@ std::shared_ptr<const PW::GameContent> Walkers() {
             "health": {"maximum_hp": 10, "parts": [{"name": "body", "permille": 1000}]}, "remains_seconds": 1, "blocks": {"body": [1, 1, 1]}})", kHits);
         folder.Kind("low", KindText(kThinBody, R"({"mode": "walk", "movement_speed": 2.5, "crouch_speed_scale": 0.5, "turn_degrees_per_second": 240})"), kHits);
         folder.Write("characters/characters.json", R"({"version": 1, "player": "player", "characters": ["player", "wide", "thin", "flat", "low", "post"]})");
-        folder.Write("spawns/post.json", R"({"version": 1, "id": "post", "character": "post"})");
+        folder.Write("spawns/post.json", R"({"version": 2, "id": "post", "character": "post"})");
         std::string error;
         auto loaded = PW::LoadGameContent(folder.root.string(), error);
         REQUIRE_MESSAGE(loaded.has_value(), error);
