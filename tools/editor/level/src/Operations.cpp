@@ -1,6 +1,5 @@
 #include "editor/level/Operations.hpp"
 
-#include "editor/foundation/GameProgram.hpp"
 #include "editor/foundation/Settings.hpp"
 
 #include "engine/base/Error.hpp"
@@ -97,7 +96,7 @@ Reply Check(Session& session, const Arguments&) {
     if (!written) return Base::Err(std::move(written).error());
     session.answer.reset();
     session.checked = session.level.StepNumber();
-    session.check.emplace([ask = session.ask, candidate = std::move(*written)] { return ask(candidate); }, kCheckLimit,
+    session.check.emplace([ask = session.ask, candidate = std::move(*written)] { return ask({candidate}); }, kCheckLimit,
                           Session::Clock::now());
     return Said("");
 }
@@ -105,7 +104,7 @@ Reply Check(Session& session, const Arguments&) {
 Reply Save(Session& session, const Arguments&) {
     session.saved.reset();
     session.saving = session.level.StepNumber();
-    if (auto begun = session.level.Save(session.ask, Session::Clock::now()); !begun) return Base::Err(std::move(begun).error());
+    if (auto begun = session.level.Save(session.plan, session.ask, Session::Clock::now()); !begun) return Base::Err(std::move(begun).error());
     return Said("");
 }
 
@@ -150,17 +149,7 @@ OperationTable MakeOperations() {
     return table;
 }
 
-void Print(std::ostream& out, const Problems& problems) {
-    for (const Problem& problem : problems) {
-        out << (problem.severity == Severity::Error ? "error" : "warning");
-        if (!problem.path.empty()) out << ' ' << problem.path;
-        if (problem.object) out << ' ' << *problem.object;
-        if (!problem.member.empty()) out << ' ' << problem.member;
-        out << ": " << problem.Message(AllWords(), Language::English);
-        if (!problem.detail.empty()) out << " (" << problem.detail << ')';
-        out << '\n';
-    }
-}
+void Print(std::ostream& out, const Problems& problems) { editor::Print(out, problems, AllWords()); }
 
 int Failed(std::ostream& err, const Error& error, const int status) {
     err << "error: " << Base::Describe(error) << '\n';
@@ -194,15 +183,7 @@ void Session::Poll(const Clock::time_point now) {
     }
 }
 
-PendingSave::Ask AskGame(std::shared_ptr<const Project> project, const Workspace& workspace) {
-    return [project = std::move(project), workspace](const Candidate& candidate) -> Result<CheckAnswer> {
-        const auto build = BuildToAsk(*project, workspace);
-        if (!build) return Base::Err(build.error());
-        return CheckGame(*build, project->content, candidate, workspace.WorkFolder());
-    };
-}
-
-Result<Session> OpenSession(const std::string& gameFolder, const std::string_view map, const std::string& userFolder) {
+Result<Session> OpenSession(const std::string& gameFolder, const std::string_view map, const std::string& userFolder, const PendingSave::Plan plan) {
     auto opened = OpenProject(gameFolder);
     if (!opened) return Base::Err(std::move(opened).error());
     const auto project = std::make_shared<const Project>(std::move(*opened));
@@ -210,7 +191,7 @@ Result<Session> OpenSession(const std::string& gameFolder, const std::string_vie
     auto ask = AskGame(project, workspace);
     auto level = Level::Open(project, std::move(workspace), map);
     if (!level) return Base::Err(std::move(level).error());
-    return Session{std::move(*level), std::move(ask)};
+    return Session{std::move(*level), std::move(ask), plan};
 }
 
 const OperationTable& Operations() {
@@ -227,7 +208,8 @@ std::string CommandsHelp() {
     return text;
 }
 
-int RunCommand(const std::span<const std::string> words, const std::string& userFolder, std::ostream& out, std::ostream& err) {
+int RunCommand(const std::span<const std::string> words, const std::string& userFolder, const PendingSave::Plan plan, std::ostream& out,
+               std::ostream& err) {
     const Shell::OperationInfo* info = words.empty() ? nullptr : Operations().Find(words[0]);
     if (info == nullptr || words.size() < 3) {
         err << "error: not a command, a game folder and a map\n";
@@ -238,7 +220,7 @@ int RunCommand(const std::span<const std::string> words, const std::string& user
         err << "error: " << Base::Describe(arguments.error()) << '\n';
         return 2;
     }
-    auto session = OpenSession(words[1], words[2], userFolder);
+    auto session = OpenSession(words[1], words[2], userFolder, plan);
     if (!session) return Failed(err, session.error(), 3);
     Print(err, session->level.Game().problems);
     if (session->level.WhereKept() == KeptIn::Draft) err << "this is the draft, which the game does not read yet\n";
@@ -272,8 +254,13 @@ int RunCommand(const std::span<const std::string> words, const std::string& user
         const SaveOutcome& saved = **session->saved;
         Print(out, session->level.Check());
         if (saved.answer && *saved.answer) Print(out, (*saved.answer)->problems);
+        for (const auto& [path, other] : session->level.SavedToo()) {
+            out << path << ": " << (other ? AllWords().Text(other->why, Language::English) : Base::Describe(other.error())) << '\n';
+        }
         out << AllWords().Text(saved.why, Language::English) << '\n';
-        if (saved.state == SaveState::Saved) return 0;
+        const bool allWritten = std::ranges::all_of(session->level.SavedToo(), [](const auto& other) { return other.second.has_value(); });
+        if (!allWritten) return 4;
+        if (saved.state == SaveState::Saved) return !saved.answer || *saved.answer ? 0 : 5;
         out << "the draft is " << session->level.DraftPath() << '\n';
         return 5;
     }

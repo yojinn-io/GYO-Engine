@@ -27,7 +27,8 @@ inline constexpr ImU32 kFrameColor = IM_COL32(255, 138, 30, 255);
 
 class LevelWindow final {
 public:
-    [[nodiscard]] static Result<LevelWindow> Open(std::shared_ptr<const Project> project, Workspace workspace, const std::string& map);
+    [[nodiscard]] static Result<LevelWindow> Open(std::shared_ptr<const Project> project, Workspace workspace, const std::string& map,
+                                                  PendingSave::Plan plan);
 
     // From where it was looked at last; one of another map is not used.
     void LookFrom(const LastView& last);

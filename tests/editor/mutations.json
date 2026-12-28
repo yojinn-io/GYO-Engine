@@ -8,9 +8,9 @@
    "guards": [
     "tools-level-objects-declaration K-11"
    ],
-   "file": "tools/editor/foundation/src/Saving.cpp",
-   "find": "if (HasErrorIn(answer->problems, path)) return",
-   "replace": "if (HasErrorIn(answer->problems, path) && path.empty()) return",
+   "file": "tools/editor/data/src/Batch.cpp",
+   "find": "if (HasErrorIn(errors, path)) {",
+   "replace": "if (HasErrorIn(errors, path) && path.empty()) {",
    "target": "gyo_editor_tests",
    "cases": "with an error\\, or without the game*",
    "expect": "outcome\\.state == SaveState::Draft[\\s\\S]*?game-error"
