@@ -3156,8 +3156,9 @@ void BuildGame(O::WorldSetup& setup, const ClientOptions& options, const ScreenC
     setup.Prepare([options, port, origin, change, user, played, tables, map, here, player = start->name, developerNote = std::move(developerNote)](K::World& world) -> Base::Result<void, O::OrchestrationError> {
         world.SetResource(origin);
         PrepareGameEnd(world, change);
-        // A leg that takes nothing may be told of the round after it began (WriteOutcome), where the team stays together.
-        PrepareRoundPage(world, change.round, player, origin.staysTogether && !origin.takesCarried);
+        // Where the team stays together, a leg may be told of the round before it after it began (WriteOutcome): one that takes
+        // nothing, and one entered with that round's entry still in the save.
+        PrepareRoundPage(world, change.round, player, origin.staysTogether && (!origin.takesCarried || (change.entry && change.entry->inSave)));
         world.SetResource(GameReadiness{});
         world.SetResource(CoverState{});
         if (world.Resource<DrawnFrames>() == nullptr) world.SetResource(DrawnFrames{});

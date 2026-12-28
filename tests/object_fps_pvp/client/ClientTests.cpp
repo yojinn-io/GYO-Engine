@@ -10548,7 +10548,7 @@ TEST_CASE("client: rooms: the leave's confirmation says the items are lost on th
                         options.stage = stage;
                     });
         const bool takes = ShippedContent()->RulesOf(PW::WorldEnd::Match, ShippedContent()->rules.solo, stage).tables.entry.Takes();
-        CHECK_MESSAGE(takes == (id == "field" || id == "raid"), "[pvp-leave-words] the premise");
+        CHECK_MESSAGE(takes == (id == "field" || id == "raid" || id == "safehouse_carry"), "[pvp-leave-words] the premise");
         setup.Shown();
         if (takes) REQUIRE(FramesUntil(setup, [&] { return Received(directory); }, 2000));
         AskLeave(setup);
@@ -15055,6 +15055,58 @@ TEST_CASE("client: extraction: a single player still in the raid at the time lim
     CHECK_MESSAGE(setup.Binding("round_time") == "00:03", "[pvp-result-time] the whole limit: " << setup.Binding("round_time"));
 }
 
+TEST_CASE("client: next leg: a single player drops, picks up and fires on a leg that carries: written as it sets off, not before, and all of it on in the raid") {
+    TempDirectory directory;
+    const std::string path = PC::SavePath(directory.Utf8());
+    REQUIRE(PC::WriteSave(path, RaidSave()).has_value());
+    const std::string before = FileText(path);
+    Setup setup(1, 4, 0, PC::ScreenChange{}, directory.Utf8());
+    SoloSafehouse(setup, MapLabel("safehouse_carry"));
+    K::World& solo = setup.Solo();
+    const K::EntityId own = PW::OwnPlayer(solo);
+    // The nails and the pack dropped, the nails picked up again.
+    const auto dropped = [&] { return solo.Keys<PW::OnGround>().size(); };
+    const std::size_t lying = dropped();
+    OpenInventoryPage(setup);
+    DragFromTo(setup, RowCentre(setup, "inv_pocket_cell", 1), OffPage(setup));
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return dropped() == lying + 1; }, 60), "[pvp-next-solo-writes] dropped");
+    const K::EntityId nails = [&] {
+        for (const K::EntityId id : solo.Keys<PW::OnGround>()) {
+            if (solo.Get<PW::Stack>(id) != nullptr && solo.Get<PW::Stack>(id)->count == 30) return id;
+        }
+        return K::EntityId{0};
+    }();
+    REQUIRE(nails != 0);
+    DragFromTo(setup, RowCentre(setup, "inv_pocket_cell", 2), OffPage(setup));
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return dropped() == lying + 2; }, 60), "[pvp-next-solo-writes] dropped");
+    TapEscape(setup);
+    REQUIRE(Canvas(setup).empty());
+    const float yaw = solo.Get<PW::PlayerBody>(own)->yaw;
+    solo.GetMut<PW::OnGround>(nails)->position = {14.0F, 0.0F, 9.0F};
+    solo.GetMut<PW::PlayerBody>(own)->feet = GYO::Engine::Math::Vec3{14.0F, 0.0F, 9.0F} - GYO::Engine::Math::Vec3{std::sin(yaw), 0.0F, std::cos(yaw)};
+    const float down = std::atan2(1.6F - 0.12F, 1.0F) / object_fps_pvp::present::MouseRadiansPerCount;
+    setup.Next().motions.push_back(I::MouseMotion{{0.0F, down}, {}});
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return Prompt(setup) == "[E] 拾う"; }), Prompt(setup));
+    TapE(setup);
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return dropped() == lying + 1; }, 60), "[pvp-next-solo-writes] picked up");
+    setup.Next().motions.push_back(I::MouseMotion{{0.0F, -down}, {}});
+    // One shot.
+    I::MouseButtonInput trigger;
+    trigger.button = I::MouseButton::Left;
+    trigger.state = I::ButtonState::Pressed;
+    setup.Next().buttons.push_back(trigger);
+    REQUIRE(FramesUntil(setup, [&] { return solo.Get<PW::PlayerCombat>(own)->shots == 1U; }, 200));
+    trigger.state = I::ButtonState::Released;
+    setup.Next().buttons.push_back(trigger);
+    setup.Frames(3);
+    const std::vector<PW::CarriedItem> held = PW::CarriedOf(solo, own);
+    REQUIRE_MESSAGE((held.size() == 2U && held.front().rounds == 6U), "the premise: the gun, a round fewer, and the nails");
+    CHECK_MESSAGE(FileText(path) == before, "[pvp-next-solo-writes] nothing written on the leg: " << FileText(path));
+    const K::EntityId there = IntoRaid(setup, kDeployPrompt, "safehouse_carry");
+    CHECK_MESSAGE(SaveAt(path).body.items == held, "[pvp-next-solo-writes] written as it set off: " << FileText(path));
+    CHECK_MESSAGE(PW::CarriedOf(setup.Solo(), there) == held, "[pvp-next-solo-writes] and on in the raid");
+}
+
 TEST_CASE("client: extraction: a single player who gives the raid up on the pause takes nothing out; from the safehouse the pause goes to the room") {
     TempDirectory directory;
     const std::string path = PC::SavePath(directory.Utf8());
@@ -15972,17 +16024,20 @@ struct CoopGame {
 
     // Handed in and played. room: the Gateway's room it came from (0: the Match's address).
     explicit CoopGame(const TempDirectory& given, const std::uint64_t room = 0, const std::function<void(PC::ClientStart&)>& adjust = QuickReconnect,
-                      std::optional<GYO::Engine::OS::SocketAddress> gateway = std::nullopt) : directory(given) {
+                      std::optional<GYO::Engine::OS::SocketAddress> gateway = std::nullopt)
+        : CoopGame(given, {Leg{BareArena(), *ShippedContent()->FindStage("raid")}, Leg{SafehouseArena(), SafehouseStage()}}, room, adjust, gateway) {}
+    CoopGame(const TempDirectory& given, const std::vector<Leg>& legs, const std::uint64_t room = 0,
+             const std::function<void(PC::ClientStart&)>& adjust = QuickReconnect, std::optional<GYO::Engine::OS::SocketAddress> gateway = std::nullopt)
+        : directory(given) {
         WriteStart(directory, MultiSave());
-        const auto raid = ShippedContent()->FindStage("raid");
         const auto cooperation = ShippedContent()->FindTeamRules("cooperation");
-        REQUIRE((raid && cooperation));
-        auto [trip, expedition] = WithExpedition(HoldContent(30.0), {Leg{BareArena(), *raid}, Leg{SafehouseArena(), SafehouseStage()}});
+        REQUIRE(cooperation);
+        auto [trip, expedition] = WithExpedition(HoldContent(30.0), legs);
         content = std::move(trip);
         progress = std::make_shared<PW::ExpeditionProgress>(PW::ExpeditionProgress{expedition, 0, {}});
         PC::ScreenChange game = GameScreen();
         game.room = room;
-        setup = std::make_unique<Setup>(1, 4, BareArena(), game, directory.Utf8(), gateway, std::vector<std::uint64_t>{}, 0, adjust, nullptr, content,
+        setup = std::make_unique<Setup>(1, 4, legs.front().arena, game, directory.Utf8(), gateway, std::vector<std::uint64_t>{}, 0, adjust, nullptr, content,
                                         *cooperation, nullptr, [progress = progress](PW::WorldOptions& options) {
                                             HandInMatch(600.0)(options);
                                             options.expedition = progress;
@@ -16021,6 +16076,46 @@ struct CoopGame {
         CutLink(*setup, true);
         REQUIRE_MESSAGE(FramesUntil(*setup, [&] { return setup->Screen().screen == PC::Screen::ResumeMatch; }, 400),
                         "[pvp-extract-coop-resumes] " << setup->Screen().status);
+    }
+};
+
+// The same on a trip whose legs both take the carried items (pvp-save-next-leg declaration 4): the carrying safehouse,
+// then the raid. The other Client leaves at once: the own player alone is the team.
+struct CarryGame final : CoopGame {
+    explicit CarryGame(const TempDirectory& given)
+        : CoopGame(given, {Leg{SafehouseArena(), StageNamed("safehouse_carry")}, Leg{BareArena(), StageNamed("raid")}}) {
+        OtherLeaves();
+        REQUIRE(FramesUntil(*setup, [&] { return Match().Resource<PW::MatchSeats>()->seats->Left(2); }, 60));
+    }
+    static std::size_t StageNamed(const std::string& id) {
+        const auto stage = ShippedContent()->FindStage(id);
+        REQUIRE_MESSAGE(stage.has_value(), id);
+        return *stage;
+    }
+    // From the safehouse, some rounds fired there, to the raid, played: what the player holds.
+    std::vector<PW::CarriedItem> IntoTheRaid() {
+        for (const K::EntityId id : Match().Keys<PW::Magazine>()) {
+            const PW::ItemIn* in = Match().Get<PW::ItemIn>(id);
+            if (in != nullptr && in->holder == PlayerOf(Match(), 1)) Match().GetMut<PW::Magazine>(id)->rounds = 3;
+        }
+        std::vector<PW::CarriedItem> held = PW::CarriedOf(Match(), PlayerOf(Match(), 1));
+        Match().ResourceMut<PW::LegEnd>()->ended = true;
+        REQUIRE_MESSAGE(FramesUntil(*setup, [&] { return On("raid"); }, 4000), "[pvp-next-carry] " << setup->Screen().status);
+        return held;
+    }
+    bool On(const std::string& stage) {
+        return setup->Screen().screen == PC::Screen::MultiGame && setup->Screen().stage == stage && PC::StatusOf(setup->Client()).playing;
+    }
+    // Entered anew after the raid: another entry in the save, received.
+    bool EnteredAnew() { return Received(directory) && ReadBack(directory).body.match->request != request; }
+    // The own keys move the own player, at the Match.
+    bool Walks() {
+        const auto from = Match().Get<PW::PlayerBody>(PlayerOf(Match(), 1))->feet;
+        setup->Next().keys.push_back(Key(I::KeyCode::W));
+        const bool walked = FramesUntil(*setup, [&] { return GYO::Engine::Math::Length(Match().Get<PW::PlayerBody>(PlayerOf(Match(), 1))->feet - from) > 0.5F; }, 200);
+        setup->Next().keys.push_back(Key(I::KeyCode::W, I::ButtonState::Released));
+        setup->Frames(2);
+        return walked;
     }
 };
 
@@ -16326,6 +16421,75 @@ TEST_CASE("client: extraction: cooperation: the settlement comes while the safeh
     REQUIRE_MESSAGE(FramesUntil(setup, [&] { return !ReadBack(directory).body.match; }, 400), "[pvp-extract-coop-while-played] asked for again");
     CHECK_MESSAGE(FramesUntil(setup, [&] { return CanvasShown(setup, "round"); }, 400), "[pvp-extract-coop-while-played] the box: " << Canvas(setup));
     CHECK_MESSAGE(FramesUntil(setup, [&] { return PW::CarriedOf(game.Match(), PlayerOf(game.Match(), 1)) == PlayerLoadout(); }, 400), "[pvp-extract-coop-while-played] worn");
+}
+
+TEST_CASE("client: next leg: a player goes on with what it holds: the save as it was; out of the raid it is written, and handed in anew at home") {
+    TempDirectory directory;
+    CarryGame game(directory);
+    Setup& setup = *game.setup;
+    const std::string before = game.File();
+    const std::vector<PW::CarriedItem> held = game.IntoTheRaid();
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return PlayerOf(game.Match(), 1) != 0 && game.Match().Resource<PW::SeatedPlayers>()->vacant.empty(); }, 400),
+                    "[pvp-next-carry] taken over");
+    CHECK_MESSAGE(PW::CarriedOf(game.Match(), PlayerOf(game.Match(), 1)) == held, "[pvp-next-carry] as it was at the gate");
+    CHECK_MESSAGE(game.File() == before, "[pvp-next-carry] nothing written on the way: " << game.File());
+    game.Match().ResourceMut<EndRounds>()->users.push_back(1);
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return game.On("safehouse_carry") && game.EnteredAnew(); }, 4000), "[pvp-next-extract-settles] " << game.File());
+    // What the settlement wrote is what the new entry handed in.
+    CHECK_MESSAGE(PW::CarriedOf(game.Match(), PlayerOf(game.Match(), 1)) == held, "[pvp-next-extract-settles] what it took out, on at home");
+    CHECK_MESSAGE(ReadBack(directory).body.items.empty(), "[pvp-next-extract-settles] in the Match, not in the save too: " << game.File());
+    CHECK_MESSAGE(FramesUntil(setup, [&] { return CanvasShown(setup, "round"); }, 400), "[pvp-next-extract-settles] the box: " << Canvas(setup));
+}
+
+TEST_CASE("client: next leg: cut off before the raid's settlement came, the team home by then: written, its box shown, and played on there with a new entry") {
+    TempDirectory directory;
+    CarryGame game(directory);
+    Setup& setup = *game.setup;
+    // With what the entry refused, back in it since the receipt.
+    const auto stash = ReadBack(directory).stash;
+    const std::vector<PW::CarriedItem> held = game.IntoTheRaid();
+    CutLink(setup, true);
+    game.Match().ResourceMut<EndRounds>()->users.push_back(1);
+    game.CutOff();
+    REQUIRE(game.progress->leg == 0);
+    CutLink(setup, false);
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return game.On("safehouse_carry") && game.EnteredAnew(); }, 6000),
+                    "[pvp-next-late-settlement] " << setup.Screen().status << game.File());
+    CHECK_MESSAGE(PW::CarriedOf(game.Match(), PlayerOf(game.Match(), 1)) == held, "[pvp-next-late-settlement] what it took out");
+    CHECK_MESSAGE(ReadBack(directory).body.items.empty(), "[pvp-next-late-settlement] in the Match, not in the save too: " << game.File());
+    CHECK_MESSAGE(FramesUntil(setup, [&] { return CanvasShown(setup, "round"); }, 400), "[pvp-next-late-settlement] the box: " << Canvas(setup));
+    PressOn(setup, "round");
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return !CanvasShown(setup, "round"); }, 60), "[pvp-next-late-settlement] the box closed");
+    CHECK_MESSAGE(game.Walks(), "[pvp-next-late-settlement] played on");
+    // Written once: a game for each entry, nothing beside what is in the Match.
+    setup.Frames(200);
+    const PC::PlayerSave save = ReadBack(directory);
+    CHECK_MESSAGE((save.record == PC::PlayerRecord{2, 0} && save.body.items.empty() && save.stash == stash), "[pvp-next-late-settlement] once: " << game.File());
+}
+
+TEST_CASE("client: next leg: cut off as the team sets off, found gone by the Match before that or only then: in the raid with what it held, and played on there once back") {
+    TempDirectory directory;
+    CarryGame game(directory);
+    Setup& setup = *game.setup;
+    const std::vector<PW::CarriedItem> held = PW::CarriedOf(game.Match(), PlayerOf(game.Match(), 1));
+    const std::string before = game.File();
+    const auto foundGone = [&] { return game.Match().Resource<PW::SeatedPlayers>()->vacant.contains(1); };
+    CutLink(setup, true);
+    SUBCASE("before") {
+        REQUIRE(FramesUntil(setup, foundGone, 2000));
+        game.Match().ResourceMut<PW::LegEnd>()->ended = true;
+    }
+    SUBCASE("only then") {
+        REQUIRE_FALSE(foundGone());
+        game.Match().ResourceMut<PW::LegEnd>()->ended = true;
+    }
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return game.progress->leg == 1 && PlayerOf(game.Match(), 1) != 0; }, 2000), "[pvp-next-away-client] its player is there");
+    REQUIRE(FramesUntil(setup, [&] { return setup.Screen().screen == PC::Screen::ResumeMatch; }, 400));
+    CutLink(setup, false);
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return game.On("raid"); }, 6000), "[pvp-next-away-client] " << setup.Screen().status);
+    CHECK_MESSAGE(PW::CarriedOf(game.Match(), PlayerOf(game.Match(), 1)) == held, "[pvp-next-away-client] with what it held");
+    CHECK_MESSAGE(game.File() == before, "[pvp-next-away-client] the same entry: " << game.File());
+    CHECK_MESSAGE(game.Walks(), "[pvp-next-away-client] played on");
 }
 
 TEST_CASE("client: extraction: cooperation: the settlement came once joined again, the others still playing: the way out costs nothing") {

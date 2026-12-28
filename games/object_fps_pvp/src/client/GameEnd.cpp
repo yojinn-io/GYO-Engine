@@ -479,7 +479,7 @@ K::SystemResult HandIn(K::Res<GameOrigin> origin, K::Res<ClientView> sim, K::Res
         asked.sent = true;
         asked.firstSent = now;
         asked.lastSent = now;
-        asked.sends = 1;
+        ++asked.sends;
         return {};
     }
     const HandInState& asked = state.Read();
@@ -530,7 +530,9 @@ K::SystemResult WriteReceipt(K::Res<GameOrigin> origin, K::Res<ClientView> sim, 
 // (ClientView::teamWait), waiting for them (HandInState::round: the Waiting page); on a leg that takes nothing, whose Match
 // answered what HandIn asked about, there, wearing what it carried out. Not in a later raid than its own: the Match
 // says with the settlement that it may leave. Either way the round's box is shown on that next leg.
-K::SystemResult WriteOutcome(K::Res<GameOrigin> origin, K::Res<ClientView> sim, K::ResMut<EntryCarried> entry, K::Res<MultiDeaths> deaths,
+// The settlement of an earlier Match World (CarriedOut::world: it did not come before the team went on) on a leg that takes
+// the carried items: the player goes on here, on the same connection, with a new entry.
+K::SystemResult WriteOutcome(K::Res<GameOrigin> origin, K::Res<ClientView> sim, K::ResMut<EntryCarried> entry, K::ResMut<MultiDeaths> deaths,
                             K::Res<LeaveState> leave, K::ResMut<GatewayClient> gateway, K::ResMut<HandInState> state,
                             K::ResMut<WornSave> worn, K::ResMut<ReturnedRound> returned, K::ResMut<ScreenRequest> request) {
     if (origin->screen != Screen::MultiGame || request.Read().next || leave->started || state.Read().settled || !sim->outcome) return {};
@@ -543,13 +545,14 @@ K::SystemResult WriteOutcome(K::Res<GameOrigin> origin, K::Res<ClientView> sim, 
     const EntryCarried& entered = entry.Read();
     if (out.request != entered.request) return {};
     const auto written = RewriteSave(origin->savePath, [&](PlayerSave& save) {
-        SettleMultiGame(save, entered.receipt, entered.items, out.refused, out.items, deaths->count);
+        SettleMultiGame(save, entered.receipt, entered.items, out.refused, out.items, deaths.Read().count);
     });
     HandInState& now = state.Get();
     now.settled = true;
     now.deathsWritten = written.has_value();
     const bool failed = out.result == PW::RoundResult::Failed;
-    const bool stays = (sim->teamWait && !sim->left) || !origin->takesCarried;
+    const bool goesOn = origin->takesCarried && origin->staysTogether && !sim->left && out.world != sim->generation;
+    const bool stays = goesOn || (sim->teamWait && !sim->left) || !origin->takesCarried;
     const std::optional<std::size_t> home = HomeLeg(*origin);
     if (!written || (!stays && !home)) {
         const std::string ended = failed ? "撤離できませんでした。" : "対戦が終わりました。";
@@ -566,7 +569,15 @@ K::SystemResult WriteOutcome(K::Res<GameOrigin> origin, K::Res<ClientView> sim, 
     entry->inSave = false;
     RoundSummary round{.title = failed ? "撤離できませんでした" : "撤離しました", .cause = out.report.cause, .seconds = out.report.seconds,
                        .playersKilled = out.report.playersKilled, .items = ItemsOf(failed ? out.report.lost : written->body.items),
-                       .deaths = deaths->count, .record = "記録しました", .recorded = true};
+                       .deaths = deaths.Read().count, .record = "記録しました", .recorded = true};
+    if (goesOn) {
+        entry.Get() = NewEntry();
+        deaths.Get() = MultiDeaths{};
+        // The sends go on counting: the Sim World sends for each new count.
+        now = HandInState{.sends = now.sends, .joined = true};
+        returned->round = std::move(round);
+        return {};
+    }
     if (stays) {
         if (origin->takesCarried) {
             now.round = std::move(round);

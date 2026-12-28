@@ -49,6 +49,9 @@ void PutPageRoot(PageRoots& roots, K::EntityId id, GYO::Engine::Asset::Handle<GY
                  GYO::Engine::Ui::UiBindings bindings, K::EntityId camera = kScreenCamera, std::int32_t order = 0);
 void TakePageRoot(PageRoots& roots, K::EntityId id);
 
+// A multiplayer game's entry not handed in yet, under a request of its own.
+[[nodiscard]] EntryCarried NewEntry();
+
 // The screen entered for change, coming from the screen from (save-loadout declaration 6.3 point 1): a multiplayer game
 // without an entry takes one from the save (its carried list, under a new request); a save that does not read keeps the
 // player out: back to the room or the lobby it came from (the menu otherwise), with why. Any other change as it is.
