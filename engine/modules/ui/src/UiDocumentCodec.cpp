@@ -1,4 +1,4 @@
-// Reading gyo.ui v1 to v10 (ported from master's engine/ui/src/UiDocumentCodec.cpp). The text is parsed by the JSON
+// Reading gyo.ui v1 to v11 (ported from master's engine/ui/src/UiDocumentCodec.cpp). The text is parsed by the JSON
 // Module (strict RFC 8259: a repeated key, a byte order mark or invalid UTF-8 is InvalidJson); the tree is then read
 // into a UiDocument with master's rules: the same required and optional keys, defaults, unknown keys rejected, and
 // failures located by the same JSON Pointers. Parse validates what it read (UiValidation.cpp).
