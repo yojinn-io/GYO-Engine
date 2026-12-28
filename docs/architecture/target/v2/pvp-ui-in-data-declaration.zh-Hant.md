@@ -116,7 +116,7 @@ Engine 不加任何遊戲的字或概念，也不加「擋下 C++ 裡寫日文�
 
 ### 5.3 戰鬥 HUD：`pvp_hud.json`
 
-**2026-12-28：設計已定稿，第 3 批改照[細部宣告](pvp-hud-declaration.zh-Hant.md)（等核准）。本節以下、第 6 節第 4 項與第 7 節第 3 批那一列只留作經過；不同時以細部宣告為準。**
+**2026-12-28：設計第七版定稿後又加到第十五版，第 3 批改照[細部宣告](pvp-hud-declaration.zh-Hant.md)（等核准）。本節以下、第 6 節第 4 項與第 7 節第 3 批那一列只留作經過；不同時以細部宣告為準。**
 
 **HUD 會重新設計（使用者 2026-12-27，測試卡看天空時，主會話轉達）**：「沒問題，時間那個東西，需要重新設計HUD的，不用管。」所以第 3 批不是把現在的樣子原樣搬進資料檔。
 
@@ -262,7 +262,7 @@ python3 -B build/ci/local/hint_hook.py timebox stop
 - 會一起改的只有各加各的：`lines.json` 與 `kKinds` 多幾句、`ClientTests.cpp`、`mutations.json`、`Save.cpp`（第 1 批只換說出來的句子；小視窗的第二個 PR 改倉庫的搬動）。後合併的一方跟上。第 1 批先合併時，小視窗新加的句子要照新寫法在 `kKinds` 那列寫上自己的 `UiLine`，漏了編譯不過。
 - 若小視窗在某一批進行中合併，那一批跟上 master 後重錄一次「搬之前」的紀錄，再比對。
 
-最好先合併、不強制：受傷關背包 `yojinn-io/GYO-Engine#629`（第 4 批才碰到）、怪物本體的 Client 端（改 `ClientWorld.cpp` 約 165 行）、任務中核 `yojinn-io/GYO-Engine#630`（多 1 個日文字串）。滑軌的數值 `yojinn-io/GYO-Engine#626` 已合併。
+最好先合併、不強制：受傷關背包 `yojinn-io/GYO-Engine#629`（第 4 批才碰到）、怪物本體的 Client 端（改 `ClientWorld.cpp` 約 165 行）、任務中核 `yojinn-io/GYO-Engine#630`（多 1 個日文字串；2026-12-28 已合併，`b3c20c076`）。滑軌的數值 `yojinn-io/GYO-Engine#626` 已合併。
 
 動工期間，別張卡不要改 `ClientWorld.cpp` 的 HUD 段落、`GameEnd.cpp` 的句子與 `lines.json` 以外的地方加新字；要加就直接進 `lines.json`。
 
