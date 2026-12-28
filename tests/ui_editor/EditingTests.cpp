@@ -230,6 +230,31 @@ TEST_CASE("A frame written into an element raises an older document's version an
     CHECK(saved->radius == std::array<float, 4>{12.0F, 12.0F, 12.0F, 12.0F});
 }
 
+TEST_CASE("An anchor read from a binding raises an older document's version and is saved") {
+    const auto folder = WorkDirectory("anchor");
+    const auto document = folder / "v6.ui_source.json";
+    WriteText(document, SourceNaming("ui.ttf", "logo.png", "icon.png"));
+    Editor editor;
+    REQUIRE(editor.Open(Utf8(document)));
+    REQUIRE(editor.Document().version == 6);
+    // The slider declares the number binding the panel reads.
+    auto slider = editor.AddElement("main", std::nullopt, "horizontal_slider");
+    REQUIRE(slider);
+    REQUIRE_FALSE(editor.Document().bindings.empty());
+    const Ui::UiValueReference share{Ui::UiValueReferenceKind::Binding, editor.Document().bindings.back().id};
+    REQUIRE(editor.SetElement("main", *slider, R"({"type": "panel", "id": "bar", "rect": {"anchor_max": [{"binding": ")" +
+                                                   share.id + R"("}, 1]}})"));
+    CHECK_MESSAGE(editor.Document().version == 10, "[ui-editor-anchor] " << editor.Document().version);
+    REQUIRE(editor.Save());
+    Editor again;
+    REQUIRE(again.Open(Utf8(document)));
+    CHECK(again.Document().version == 10);
+    const auto& children = again.Document().canvases.front().children;
+    const auto saved = std::find_if(children.begin(), children.end(), [](const Ui::UiElement& child) { return child.id == "bar"; });
+    REQUIRE(saved != children.end());
+    CHECK_MESSAGE(saved->rect.anchorMaxSources[0] == share, "[ui-editor-anchor] not saved");
+}
+
 TEST_CASE("A removed element takes everything below it, and their ids leave the focus order") {
     Editor editor = Chosen();
     auto panel = editor.AddElement("main", std::nullopt, "panel");

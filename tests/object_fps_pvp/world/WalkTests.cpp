@@ -3,6 +3,7 @@
 // own walk is WorldTests.cpp's: their kind has no step height.
 #include <doctest/doctest.h>
 
+#include "PortalRoomSupport.hpp"
 #include "WorldTestSupport.hpp"
 
 #include "object_fps_pvp/world/WalkBody.hpp"
@@ -16,6 +17,7 @@
 #include <cstddef>
 #include <memory>
 #include <numbers>
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -459,4 +461,70 @@ TEST_CASE("world: walk: a kind whose file says neither a crouch nor a jump does 
         CHECK_MESSAGE(match.Body(id).feet.y == 0.0F, "[mm-no-jump] " << match.Body(id).feet.y);
         CHECK_MESSAGE(match.Body(id).grounded == 1, "[mm-no-jump] stands");
     }
+}
+
+// Out of a portal's room onto the arena, whose floor is as high: a player who falls through the doorway, and the step it
+// comes through in. The room's floor is a collider, the arena's a plane, so the feet come out the physics' skin above it.
+namespace {
+struct FallsOut final {
+    PlayedMatch match{FurnishedWith(ShellAndRoom()), 0, BareArena()};
+    K::EntityId id = match.AddPlayer({5.0F, 0.0F, 15.0F});
+    static constexpr std::uint32_t kPlentyHp = 90'000;
+
+    // Falls from `up` over the room's floor at `falling` m/s, `away` from the doorway and walking at it (none: on the spot).
+    // (Lower than 0.3 m: its head is under the lintel.)
+    void Fall(const float up, const float falling, const float away, const float forward) {
+        PW::PlayerBody body;
+        body.feet = {400.0F, up, -away};
+        body.verticalVelocity = -falling;
+        *match.World().GetMut<PW::PlayerBody>(id) = body;
+        match.World().GetMut<PW::PlayerCombat>(id)->hp = kPlentyHp;
+        match.Steer(id, PW::PlayerInput{.forward = forward, .present = 1});
+    }
+    // The body after the step it went through the doorway in, if the floor stopped its fall in that very step.
+    std::optional<PW::PlayerBody> LandsAsItGoesThrough() {
+        for (int step = 0; step < 30; ++step) {
+            const PW::PlayerBody before = match.Body(id);
+            match.Run(1);
+            const PW::PlayerBody& now = match.Body(id);
+            if (now.crossings == 0) continue;
+            return before.verticalVelocity < 0.0F && now.verticalVelocity == 0.0F ? std::optional<PW::PlayerBody>(now) : std::nullopt;
+        }
+        return std::nullopt;
+    }
+    std::uint32_t Lost() { return kPlentyHp - match.Combat(id).hp; }
+};
+} // namespace
+
+TEST_CASE("world: walk: a body that lands in the step it goes through a doorway stands on the other side at once") {
+    FallsOut falls;
+    int landed = 0;
+    for (int i = 0; i < 40; ++i) {
+        falls.Fall(0.2F, 4.0F, 0.01F + 0.01F * static_cast<float>(i), 1.0F);
+        const std::optional<PW::PlayerBody> body = falls.LandsAsItGoesThrough();
+        if (!body) continue;
+        ++landed;
+        CHECK_MESSAGE(body->grounded == 1, "[mm-door-lands] it stands");
+        CHECK_MESSAGE(body->feet.y == 0.0F, "[mm-door-lands] on the floor: " << body->feet.y);
+        falls.match.Run(1);
+        CHECK_MESSAGE((falls.match.Body(falls.id).grounded == 1 && falls.match.Body(falls.id).feet.y == 0.0F), "[mm-door-lands] and goes on standing");
+    }
+    CHECK_MESSAGE(landed >= 2, "the premise: some of them land in that step: " << landed);
+}
+
+TEST_CASE("world: walk: a landing that hurts takes as much in the step a body goes through a doorway as anywhere") {
+    FallsOut falls;
+    falls.Fall(0.2F, 14.0F, 4.0F, 0.0F);
+    falls.match.Run(30);
+    const std::uint32_t anywhere = falls.Lost();
+    REQUIRE_MESSAGE(anywhere > 0, "the premise: the fall hurts");
+    int landed = 0;
+    for (int i = 0; i < 40; ++i) {
+        falls.Fall(0.2F, 14.0F, 0.004F + 0.004F * static_cast<float>(i), 1.0F);
+        if (!falls.LandsAsItGoesThrough()) continue;
+        ++landed;
+        falls.match.Run(10);
+        CHECK_MESSAGE(falls.Lost() == anywhere, "[mm-door-landing-hurts] " << falls.Lost() << " of " << anywhere);
+    }
+    CHECK_MESSAGE(landed >= 2, "the premise: some of them land in that step: " << landed);
 }

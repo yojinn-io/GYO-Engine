@@ -4,6 +4,7 @@
 #include "editor/foundation/Problems.hpp"
 
 #include <chrono>
+#include <cstdint>
 #include <map>
 #include <optional>
 #include <string>
@@ -50,6 +51,15 @@ struct CheckAnswer final {
     // The replaced paths the game really read.
     std::vector<std::string> checked;
     Problems problems;
+    // Not read to its end, because another file is wrong; a scene one by one, by its objects.
+    struct Unread final {
+        std::string path;
+        std::optional<std::uint64_t> object;
+        std::string because; // the content path of the file that is wrong
+    };
+    std::vector<Unread> unread{};
+    // The replaced paths no index and no map names, so that the game had no reason to read them.
+    std::vector<std::string> unlisted{};
 
     [[nodiscard]] bool Checked(std::string_view path) const;
 };
@@ -63,10 +73,10 @@ struct Candidate final {
     std::string text;
 };
 
-// Asks what the game says with the candidate in its file's place, and waits. NotBuilt when the build has no inspect
-// program; ProgramFailed, with what it printed, when it ends without an answer.
-[[nodiscard]] Result<CheckAnswer> CheckGame(const GameBuild& build, const std::string& content, const Candidate& candidate,
-                                            const std::string& workFolder);
+// Asks what the game says with the candidates in their files' places, none of them for what is on the disk, and waits.
+// NotBuilt when the build has no inspect program; ProgramFailed, with what it printed, when it ends without an answer.
+[[nodiscard]] Result<CheckAnswer> CheckGame(const GameBuild& build, const std::string& content,
+                                            const std::vector<Candidate>& candidates, const std::string& workFolder);
 // The description the build's program writes, the text as it is. As CheckGame, it waits.
 [[nodiscard]] Result<std::string> DescribeGame(const GameBuild& build, const std::string& workFolder);
 // Takes away what questions left there that an editor did not live to see the end of: files older than an hour. No

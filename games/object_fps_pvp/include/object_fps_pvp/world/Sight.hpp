@@ -34,6 +34,10 @@ using Walls = K::Query<K::Read<GYO::Engine::Physics3d::Collider>, K::Read<GYO::E
 // Every collider not under a parent, the Sensors too: what a view reaching for something meets first (FindInteraction).
 using Colliders = K::Query<K::Read<GYO::Engine::Physics3d::Collider>, K::Read<GYO::Engine::Transform::Transform>, K::Without<K::ChildOf>>;
 
+// The way a body faces for its input's yaw, and back (PlayerBody::viewBasis).
+[[nodiscard]] float FacingOf(const PlayerBody& body, float inputYaw);
+[[nodiscard]] float InputYawOf(const PlayerBody& body);
+
 // The ray from a body's eye along its view. size: its kind's.
 [[nodiscard]] Math::Ray ViewRay(const sim::BodySize& size, const PlayerBody& body);
 

@@ -44,6 +44,8 @@ void OnlyMembers(const GYO::Engine::Json::ObjectView& object, std::initializer_l
 [[nodiscard]] float NonNegative(const GYO::Engine::Json::Value& value, std::string_view what);
 // A finite positive number of seconds, as it is written (a float would add a step to some: sim::TicksFor rounds up).
 [[nodiscard]] double PositiveSeconds(const GYO::Engine::Json::Value& value, std::string_view what);
+// A number from 0 to 1.
+[[nodiscard]] float Share(const GYO::Engine::Json::Value& value, std::string_view what);
 // The member key as Positive; absent: fallback.
 [[nodiscard]] float PositiveOr(const GYO::Engine::Json::ObjectView& object, std::string_view key, float fallback);
 // A file under the content root: a relative path of plain names separated by '/' (none empty, "." or "..", none with

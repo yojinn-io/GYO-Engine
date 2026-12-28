@@ -6,6 +6,7 @@
 
 #include "object_fps_pvp/sim/Arena.hpp"
 #include "object_fps_pvp/sim/GroundPoint.hpp"
+#include "object_fps_pvp/world/PortalRooms.hpp"
 #include "object_fps_pvp/world/Sight.hpp"
 
 #include "engine/base/Result.hpp"
@@ -24,6 +25,16 @@ struct WalkShape final {
 // The shape at the origin, and where it is with its feet (its lowest point) at feet.
 [[nodiscard]] GYO::Engine::Physics3d::Shape ShapeOf(const WalkShape& shape);
 [[nodiscard]] GYO::Engine::Physics3d::Pose PoseAt(const Math::Vec3& feet, const WalkShape& shape);
+
+// The most the feet of a standing body are above what it stands on.
+[[nodiscard]] float StandingGap();
+
+// Where a body walks: the arena, and the rooms behind its portals. A walk goes through no doorway by itself: only a player
+// does, after its walk (PvpWorld.cpp's GoThrough).
+struct WalkGround final {
+    const sim::ArenaContent& arena;
+    const PortalRooms& rooms;
+};
 
 // What a walk keeps from step to step.
 struct Walker final {
@@ -50,7 +61,7 @@ struct Walk final {
 // step height above the ground under the body's middle. The ground under the middle stays the lower one until the middle
 // is over the edge, so a higher step is not climbed a little at a time, and nothing of a climb has to be kept between the
 // steps. On the way up the round foot leans on the edge, which counts as standing.
-[[nodiscard]] GYO::Engine::Base::Result<float, GYO::Engine::Physics3d::Physics3dError> WalkBody(const Walls& walls, const sim::ArenaContent& arena,
+[[nodiscard]] GYO::Engine::Base::Result<float, GYO::Engine::Physics3d::Physics3dError> WalkBody(const Walls& walls, const WalkGround& on,
                                                                                               const WalkShape& shape, Walker& walker, const Walk& walk,
                                                                                               double seconds);
 

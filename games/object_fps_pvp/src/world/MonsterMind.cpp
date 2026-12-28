@@ -326,7 +326,8 @@ K::SystemResult WalkMonsters(Walkers walkers, ItemQuery items, Walls walls, K::R
         }
         MonsterFooting& footing = footingCell.Get();
         Walker walker{.feet = body.feet, .verticalVelocity = footing.verticalVelocity, .grounded = footing.grounded};
-        if (auto landed = WalkBody(walls, rules->arena, {sim::BodyHeight(kind.bodySize, false), kind.bodySize.radius}, walker, walk, seconds); !landed) {
+        const WalkShape shape{sim::BodyHeight(kind.bodySize, false), kind.bodySize.radius};
+        if (auto landed = WalkBody(walls, {rules->arena, rules->portalRooms}, shape, walker, walk, seconds); !landed) {
             failure = std::move(landed).error();
             return;
         }
