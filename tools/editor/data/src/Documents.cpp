@@ -5,9 +5,6 @@
 #include "editor/foundation/Files.hpp"
 #include "editor/foundation/JsonRead.hpp"
 
-#include "engine/asset/ContentPath.hpp"
-#include "engine/base/Assert.hpp"
-
 #include <algorithm>
 #include <utility>
 
@@ -28,6 +25,11 @@ std::string NameIn(const std::string& index, const std::string& path) {
     return folder != std::string::npos && path.starts_with(index.substr(0, folder + 1)) ? path.substr(folder + 1) : path;
 }
 
+std::optional<Asset::Content> CatalogsOf(const Project& project) {
+    auto catalogs = Asset::ReadContent(project.content);
+    return catalogs ? std::optional(std::move(*catalogs)) : std::nullopt;
+}
+
 // In whatever order: a save puts what is referred to first.
 bool NameTheSame(const Records& one, const Records& other, const RecordKind& kind) {
     const auto* const a = one.Of(kind.name);
@@ -38,11 +40,10 @@ bool NameTheSame(const Records& one, const Records& other, const RecordKind& kin
 } // namespace
 
 Documents::Documents(std::shared_ptr<const Project> project, Workspace workspace)
-    : project_(std::move(project)), workspace_(std::move(workspace)), disk_(Records::Read(project_)), all_(disk_) {}
+    : project_(std::move(project)), workspace_(std::move(workspace)), disk_(Records::Read(project_)), all_(disk_), catalogs_(CatalogsOf(*project_)) {}
 
 Documents Documents::Open(std::shared_ptr<const Project> project, Workspace workspace) {
     Documents opened(std::move(project), std::move(workspace));
-    opened.ReadDisk();
     auto drafts = Drafts(opened.disk_, opened.workspace_, &opened.draftsLeft_);
     // Whether a new one is wanted is known from its index.
     std::ranges::stable_partition(drafts, [&](const SaveRequest& one) { return opened.IndexOf(one.contentPath) != nullptr; });
@@ -52,8 +53,7 @@ Documents Documents::Open(std::shared_ptr<const Project> project, Workspace work
 
 void Documents::ReadDisk() {
     disk_ = Records::Read(project_);
-    auto catalogs = Asset::ReadContent(project_->content);
-    catalogs_ = catalogs ? std::optional(std::move(*catalogs)) : std::nullopt;
+    catalogs_ = CatalogsOf(*project_);
     Derive();
 }
 
@@ -68,15 +68,15 @@ void Documents::TakeUp(SaveRequest draft) {
     if (disk_.IsScene(path)) return;
     const RecordKind* const index = IndexOf(path);
     auto content = FileContent::Read(draft.document.text, path);
-    if (!content || (index != nullptr && disk_.With({{path, *content}}).Of(index->name) == nullptr)) {
+    const auto there = VersionOfFile(project_->PathOf(path));
+    if (!content || !there || (index != nullptr && disk_.With({{path, *content}}).Of(index->name) == nullptr)) {
         draftsLeft_.push_back({.path = path, .message = Phrase{"save.unread_draft", {{"file", workspace_.PathOf(KeptKind::Draft, path)}}}});
         return;
     }
-    const auto there = VersionOfFile(project_->PathOf(path));
     // A save that stopped on the way has written some of them.
-    const bool isWritten = there && (index != nullptr ? NameTheSame(disk_.With({{path, *content}}), disk_, *index) : *there == VersionOf(draft.document.text));
+    const bool isWritten = index != nullptr ? NameTheSame(disk_.With({{path, *content}}), disk_, *index) : *there == VersionOf(draft.document.text);
     const bool isWanted = index != nullptr || all_.EntryAt(path) != nullptr;
-    if (!isWanted || (!isWritten && !(there && *there == draft.document.base))) {
+    if (!isWanted || (!isWritten && *there != draft.document.base)) {
         // What it was made from is not there any more: a save would refuse it for good.
         auto aside = workspace_.Keep(KeptKind::SetAside, Workspace::OneMoreOf(path), draft.document);
         if (aside) aside = workspace_.Drop(KeptKind::Draft, path);
@@ -224,7 +224,9 @@ Result<std::string> Documents::AddRow(const std::string& path, const std::string
     if (list->size == 0 && chance && *chance != 1.0) return Base::Err(Cannot("the first of a list has all of the chance", std::string(place)));
     if (!value) value = StartValue(of, all_.Lists(), all_.At());
     if (!value) return Base::Err(Cannot("a new one needs a value that is not in the description", std::string(place)));
-    if (const auto given = Json::Parse(*value); !given) return Base::Err(detail::Invalid("not a JSON value", Base::CauseDetail(given.error(), place)));
+    const auto given = Json::Parse(*value);
+    if (!given) return Base::Err(detail::Invalid("not a JSON value", Base::CauseDetail(given.error(), place)));
+    if (list->most > 0 && !given->Root().AsObject()) return Base::Err(detail::Invalid("a row with a chance is an object", std::string(place)));
     std::string row = detail::JoinPlace(place, list->size);
     const std::vector<Change> added{list->isThere ? Change{row, std::move(*value)} : Change{list->place, "[" + *value + "]"}};
     Result<void> done;
@@ -233,7 +235,7 @@ Result<std::string> Documents::AddRow(const std::string& path, const std::string
     } else if (list->size == 0) {
         done = Commit(path, added, *list, Chances{{1}});
     } else {
-        const auto with = WithChance(list->chances, list->size, chance.value_or(kFirstChance), list->most);
+        const auto with = WithChance(list->chances, list->size, chance.value_or(kNewChance), list->most);
         if (!with) return Base::Err(Cannot("it cannot have that chance", Base::Describe(with.error())));
         done = Commit(path, added, *list, *with);
     }
@@ -370,7 +372,7 @@ Result<void> Documents::Save(const PendingSave::Plan plan, PendingSave::Ask ask,
     auto save = PendingSave::Begin(project_, workspace_, requests, plan, std::move(ask), now);
     for (const SaveRequest& one : requests) {
         Document& document = documents_.at(one.contentPath);
-        document.kept = save ? std::optional(document.file.StepNumber()) : std::nullopt;
+        document.kept = save ? document.file.StepNumber() : 0; // 0: there may be a draft of it, and not of this step
     }
     if (!save) return Base::Err(std::move(save).error());
     saving_ = std::move(*save);

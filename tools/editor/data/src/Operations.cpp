@@ -200,9 +200,9 @@ int Checked(const Session& session, std::ostream& out, std::ostream& err) {
     return isRead && std::ranges::none_of(own, isError) && std::ranges::none_of(answer.problems, isError) ? 0 : 5;
 }
 
-// asked: the files the command was about; none: all of them. The drafts that were there and are still do not make another
+// asked: the file the command was about; none: all of them. The drafts that were there and are still do not make another
 // one that failed.
-int Saved(const Session& session, const std::optional<std::vector<std::string>>& asked, std::ostream& out) {
+int Saved(const Session& session, const std::optional<std::string>& asked, std::ostream& out) {
     Print(out, session.documents.Check(), AllWords());
     int status = 0;
     for (const auto& [path, ended] : *session.saved) {
@@ -214,7 +214,7 @@ int Saved(const Session& session, const std::optional<std::vector<std::string>>&
         Print(out, ended->problems, AllWords());
         const bool isUnanswered = ended->answer && !*ended->answer;
         if (isUnanswered) out << path << ": " << Base::Describe(ended->answer->error()) << '\n';
-        const bool isItsOwn = !asked || std::ranges::find(*asked, path) != asked->end();
+        const bool isItsOwn = !asked || path == *asked;
         if (status == 0 && isItsOwn && (ended->state != SaveState::Saved || isUnanswered)) status = 5;
     }
     return status;
@@ -274,10 +274,9 @@ int RunCommand(const std::span<const std::string> words, const std::string& user
         return 0;
     };
     if (const int status = call(info->name, *arguments); status != 0) return status;
-    std::optional<std::vector<std::string>> asked;
+    std::optional<std::string> asked;
     if (info->effect == Effect::ChangesState) {
-        asked = session->documents.Unkept();
-        asked->push_back(session->changed);
+        asked = session->changed;
         if (const int status = call(op::kSave, "{}"); status != 0) return status;
     }
     while (session->Waiting()) {

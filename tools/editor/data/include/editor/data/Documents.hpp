@@ -41,7 +41,7 @@ public:
     [[nodiscard]] Result<void> Set(const std::string& path, std::string_view member, std::string_view value);
     // One more at the end of a list: this value, or what a new one starts with. Where one is picked by chance it has the
     // chance asked for, and the others keep theirs to one another; the first has all of it. The place of the new one.
-    static constexpr double kFirstChance = 0.1;
+    static constexpr double kNewChance = 0.1;
     [[nodiscard]] Result<std::string> AddRow(const std::string& path, std::string_view list, std::optional<std::string> value = {},
                                              std::optional<double> chance = {});
     // Its chance goes to the others in proportion, or to the payer alone: one of the same list, by its number.

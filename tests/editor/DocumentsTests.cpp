@@ -158,6 +158,7 @@ TEST_CASE("chances are those asked for, also after a step back, and what is take
     REQUIRE(open.RemoveRow(kCrate, kEntries + "[4]").has_value());
     CHECK(Need(open.Find("loot_tables", "crate")).content->Text() == before);
     // Each step has its own: two changes, and one of them back.
+    CHECK_FALSE(open.AddRow(kCrate, kEntries, "5").has_value()); // it could have no weight
     REQUIRE(open.AddRow(kCrate, kEntries, R"({"item": "pack"})", 0.07).has_value());
     REQUIRE(open.SetChance(kCrate, kEntries + "[4]", 0.013).has_value());
     REQUIRE(open.Undo(kCrate));
@@ -283,6 +284,27 @@ TEST_CASE("an index that gets one new file and not yet the other goes on from th
     CHECK(session.documents.Drafted().empty());
 }
 
+TEST_CASE("an index that a save puts in another order is still the editor's own") {
+    for (const bool isOpen : {true, false}) {
+        CAPTURE(isOpen);
+        const DataGame project("documents-order");
+        Session session = project.Open();
+        Copied(session, "loot_tables", "crate", "inn");
+        REQUIRE(Save(session).at(kLoot).state == SaveState::Saved);
+        if (!isOpen) session = project.Open();
+        // Now the crate has the inn's table, which is to be read before it.
+        REQUIRE(session.documents.Set(kCrate, kEntries + "[1].table", "\"inn\"").has_value());
+        REQUIRE(session.documents.Save(&PlanSave, session.ask, {}).has_value());
+        if (!isOpen) Copied(session, "loot_tables", "crate", "barn"); // while the game is asked
+        while (session.Waiting()) session.Poll({});
+        REQUIRE(project.Text(kLoot).find("inn.json") < project.Text(kLoot).find("crate.json"));
+        if (isOpen) Copied(session, "loot_tables", "crate", "barn");
+        CHECK(Save(session).at(kLoot).state == SaveState::Saved);
+        CHECK(project.Text(kLoot).find("barn.json") != std::string::npos);
+        CHECK(session.documents.Unkept().empty());
+    }
+}
+
 TEST_CASE("a file that changed outside is not written over; a draft made from what it was is set aside when it opens again") {
     const DataGame project("documents-outside");
     Session session = project.Open();
@@ -339,6 +361,9 @@ TEST_CASE("a save whose drafts could not all be written is begun again") {
     WriteFile(inTheWay, "a file where a folder is to be");
     CHECK_FALSE(open.Save(&PlanSave, session.ask, {}).has_value());
     REQUIRE(project.HasDraft(kCrate));
+    // Taken back here, the draft of it is still to go.
+    REQUIRE(open.Undo(kCrate));
+    CHECK(open.Unkept() == Said{kCrate, kNailer});
     fs::remove(inTheWay);
     REQUIRE(open.Set(kCrate, "pools[0].rolls", "[9, 1]").has_value());
     const auto ended = Save(session);
@@ -567,6 +592,12 @@ TEST_CASE("the command line does what the window does, and says how it ended") {
     CHECK(run({"data.set", "weapons", "nailer/weapon.json", "rules.shot_damage", "25"}, taken) == 0);
     CHECK(said.find("loot/inn.json is the draft") == 0);
     CHECK(said.find("error loot/inn.json pools[0].entries[1].table: ") != std::string::npos);
+    // Neither is the index that waits for it.
+    CHECK(run({"data.copy", "loot_tables", "crate", "barn"}) == 5);
+    CHECK(run({"data.set", "loot_tables", "barn", kEntries + "[1].table", "\"gone\""}, taken) == 5);
+    CHECK(run({"data.copy", "loot_tables", "kit", "den"}, taken) == 0);
+    CHECK(project.Has("loot/den.json"));
+    CHECK_FALSE(project.Has("loot/barn.json"));
     // What it says already is still not in the game; a save is about everything.
     CHECK(run({"data.set", "loot_tables", "inn", kEntries + "[1].table", "\"gone\""}, taken) == 5);
     CHECK(run({"data.save"}, taken) == 5);
