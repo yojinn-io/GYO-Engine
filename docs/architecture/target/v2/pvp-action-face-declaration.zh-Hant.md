@@ -256,7 +256,7 @@ struct ActionFace final {
 
 ## 12. 還沒確認的
 
-2026-12-28 併入 master `09312117c`、疊在 `claude/pvp-stage-player-actions`（`65219c708`）上之後，在 Mac 確認的：
+2026-12-28 併入 master `db9ee2c7a`（#673 為止）、疊在 `claude/pvp-stage-player-actions`（`00395fc54`）上之後，在 Mac 確認的：
 
 - 建置沒有警告，既有測試與新增的 6 條都通過。
 - 三張 scene 改前（`5aac476e8`）改後的 digest 相同：`pvp_arena` 是 3496465177748062968，`kiriyu_extraction_250m` 是 14171862086333304277，`safehouse_team` 是 7994957450198752724。`pvp_arena` 的值和草稿時不同，是因為 #670 在那張地圖加了怪物，不是這一批造成的。
