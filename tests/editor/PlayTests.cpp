@@ -181,9 +181,10 @@ TEST_CASE("of what a program prints only the end is kept, from the beginning of 
     std::string lines;
     for (int line = 0; line < 4000; ++line) lines += "line " + std::to_string(line) + "\n";
     WriteFile(given / "given_print", lines);
-    const std::string kept = Need(RunProgram(BuildIn(given).command));
+    std::string kept = Need(RunProgram(BuildIn(given).command));
     CHECK(kept.size() <= 8192);
     CHECK(kept.size() > 8000);
+    std::erase(kept, '\r'); // Windows ends its lines with it as well
     CHECK(kept.starts_with("line "));
     CHECK(kept.ends_with("line 3999\nsaid by the probe"));
 }

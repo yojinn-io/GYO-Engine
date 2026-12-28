@@ -18,11 +18,6 @@
 #include <string_view>
 #include <thread>
 
-#if defined(_WIN32)
-#include <fcntl.h>
-#include <io.h>
-#endif
-
 namespace {
 
 void Wait(const std::filesystem::path& given, const char* const file = "given_wait") {
@@ -92,10 +87,6 @@ bool KeepAll(const std::string& asked, const std::filesystem::path& given, const
 } // namespace
 
 int main(const int argc, char** argv) {
-#if defined(_WIN32)
-    // The CRT's text mode would write "\n" as "\r\n"; the tests compare what was printed as it was written.
-    static_cast<void>(_setmode(_fileno(stderr), _O_BINARY));
-#endif
     if (argc == 3 && std::string_view(argv[1]) == "--play") return PlayGame(argv[2]);
     if (argc == 3 && std::string_view(argv[1]) == "update") {
         std::ofstream(std::filesystem::path(argv[2]) / "updated", std::ios::app) << '.';

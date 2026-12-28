@@ -691,7 +691,7 @@ void EditorWindow::DrawBar(const gui::Speech& speech, Frame& frame) {
         saidBelow_ = say();
     }
     DrawState(speech);
-    besideGame_ = workspaces + kStateApart + stateWidth_ + 2 * ImGui::GetStyle().WindowPadding.x;
+    besideGame_ = workspaces + kApart + kStateApart + stateWidth_ + 2 * ImGui::GetStyle().WindowPadding.x;
     if (isBelow) saidBelow_ = say();
     saidBelow_ = saidBelow_ && needed + kStateApart + stateWidth_ + ImGui::GetStyle().WindowPadding.x > ImGui::GetWindowWidth();
     ImGui::EndChild();
