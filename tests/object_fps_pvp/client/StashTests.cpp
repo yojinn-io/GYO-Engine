@@ -196,9 +196,13 @@ TEST_CASE("client: stash: the pockets full, taking out goes into the worn backpa
     }
     const PC::PlayerSave tooDeep = SaveOf(carried, {{"pouch", 0, 0, deep.contents}});
     CheckRefused(PC::TakeOut(rules, tooDeep, 0), tooDeep, PC::StashRefusalCode::NoSlot, "a tree that would go nine deep");
-    // One with two levels in it goes in whole.
+    // One five deep fits (2 + 5), and goes in whole.
     PW::CarriedItem middle = Carried("pouch", "p1");
-    middle.contents = {Carried("pouch", "p1")};
+    for (int level = 0; level < 3; ++level) {
+        PW::CarriedItem around = Carried("pouch", "p1");
+        around.contents = {middle};
+        middle = around;
+    }
     const PC::StashMove nested = PC::TakeOut(rules, SaveOf(carried, {{"pouch", 0, 0, {middle}}}), 0);
     PW::CarriedItem outer = Carried("pouch", "pack_1");
     outer.contents = {middle};
