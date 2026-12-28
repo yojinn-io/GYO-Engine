@@ -4326,7 +4326,7 @@
    "replace": "const bool isBeside = true;",
    "target": "gyo_editor_window_tests",
    "cases": "of several*",
-   "expect": "SquareSide"
+   "expect": "there is no ###field\\.take_out"
   }
  ]
 }
