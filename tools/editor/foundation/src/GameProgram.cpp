@@ -100,15 +100,18 @@ std::optional<std::string> GameBuild::Main() const { return ProgramOf(*this, kMa
 
 Result<std::string> RunProgram(const std::span<const std::string> command) {
     std::string printed;
+    bool isWhole = true;
+    const auto keepEnd = [&](const std::size_t atMost) {
+        if (printed.size() <= atMost) return;
+        printed.erase(0, printed.size() - kMostPrinted);
+        isWhole = false;
+    };
     const auto ended = Os::Process::Run(command, [&](const std::string_view piece) {
         printed += piece;
-        if (printed.size() > 2 * kMostPrinted) printed.erase(0, printed.size() - kMostPrinted);
+        keepEnd(2 * kMostPrinted);
     });
-    if (printed.size() > kMostPrinted) {
-        // From the beginning of a line.
-        const std::size_t line = printed.find('\n', printed.size() - kMostPrinted);
-        printed.erase(0, line == std::string::npos ? printed.size() - kMostPrinted : line + 1);
-    }
+    keepEnd(kMostPrinted);
+    if (!isWhole) printed.erase(0, printed.find('\n') + 1); // from the beginning of a line; all of it when it is one line
     if (!ended) {
         const bool missing = ended.error().code == Os::OSErrorCode::NotFound;
         return Base::Err(Error::Make(missing ? ErrorCode::NotBuilt : ErrorCode::ProgramFailed, "the program did not start",

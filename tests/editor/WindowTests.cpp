@@ -1475,7 +1475,7 @@ TEST_CASE("in a narrow window the name of the game is shortened, and whole under
     const std::string title = "Object_FPS_PVP";
     for (const Language language : {Language::Japanese, Language::English}) {
         user.Window().Speak(language);
-        for (const std::int32_t width : {1600, 860}) {
+        for (const std::int32_t width : {1600, 880}) {
             CAPTURE(width);
             user.World().ResourceMut<C::CameraTargetSizes>()->Set(C::kMainTarget, C::TargetSize{{width, 900}, 1.0F});
             user.MoveTo(0, 0);
