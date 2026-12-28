@@ -15217,23 +15217,21 @@ TEST_CASE("client: hideout: in a Match, with a team: an author's own safehouse i
     setup.afterMatchFrame = [&] { REQUIRE(static_cast<bool>(PW::MoveOnToNextLeg(*setup.match, content, *progress))); };
     OtherFollows(setup, hideout.game, Leg{*content.FindArena("hideout"), *content.FindStage("hideout")}, *content.FindTeamRules("cooperation"),
                  std::make_shared<LegsTold>());
-    // The raid begins once both are ready.
-    PW::PlayerInput ready;
-    ready.present = 1;
-    ready.Hold(PW::kHoldReady, true);
-    setup.otherInput = ready;
     setup.Shown();
     UseHideout(setup, GameWorld(*setup.match), PW::OwnPlayer(setup.Sim()), path);
     GameWorld(*setup.match).ResourceMut<PW::LegEnd>()->ended = true;
     REQUIRE_MESSAGE(FramesUntil(setup, [&] { return setup.Screen().stage == "raid" && Received(directory); }, 4000), "[pvp-act-hideout-raid] " << setup.Screen().stage);
+    // The other's test Client follows, but hands nothing in (as in CoopGame): connected and never seated, its ready is not waited for.
+    K::World& raid = GameWorld(*setup.match);
+    raid.ResourceMut<PW::MatchStart>()->expect = {1};
     setup.Shown();
     // Failed, the other gone: home.
-    K::World& raid = GameWorld(*setup.match);
     raid.ResourceMut<EndRounds>()->failed.push_back(1);
     REQUIRE(FramesUntil(setup, [&] { return CanvasShown(setup, "waiting"); }, 200));
     for (const K::EntityId id : raid.Keys<N::Peer>()) {
         if (raid.Get<N::Peer>(id)->userId == 2) raid.ResourceMut<Leaves>()->sent.push_back(N::FromPeer<PW::LeaveMatch>{id, 2, {}});
     }
+    REQUIRE(!raid.Resource<Leaves>()->sent.empty());
     CHECK_MESSAGE(FramesUntil(setup, [&] { return setup.Screen().stage == "hideout" && PC::StatusOf(setup.Client()).playing; }, 3000),
                   "[pvp-act-hideout-home] " << setup.Screen().stage);
     CHECK_MESSAGE(setup.Screen().arena == "hideout", "[pvp-act-hideout-home] " << setup.Screen().arena);
