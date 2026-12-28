@@ -74,7 +74,7 @@ struct FieldChoice final {
 
 // What the editor is told of one field, or of each of a list's (which has no name).
 struct FieldNote final {
-    std::string name;
+    std::string name{};
     FieldType type = FieldType::Raw;
     Words label;
     std::optional<Words> help{};
