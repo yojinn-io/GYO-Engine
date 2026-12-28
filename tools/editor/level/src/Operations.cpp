@@ -198,7 +198,7 @@ PendingSave::Ask AskGame(std::shared_ptr<const Project> project, const Workspace
     return [project = std::move(project), workspace](const Candidate& candidate) -> Result<CheckAnswer> {
         const auto build = BuildToAsk(*project, workspace);
         if (!build) return Base::Err(build.error());
-        return CheckGame(*build, project->content, candidate, workspace.WorkFolder());
+        return CheckGame(*build, project->content, {candidate}, workspace.WorkFolder());
     };
 }
 

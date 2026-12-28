@@ -1,4 +1,5 @@
 // Opening a game by its folder, finding its build and asking its program (InspectProbe.cpp stands for it).
+#include "editor/foundation/JsonRead.hpp"
 #include "editor/foundation/Background.hpp"
 #include "editor/foundation/GameProgram.hpp"
 #include "editor/foundation/Project.hpp"
@@ -233,7 +234,7 @@ TEST_CASE("what a project is read from: its description, the maps, the lists and
 TEST_CASE("the game is asked in the contract's words, and its answer read") {
     const auto folder = WorkFolder("check-ask");
     WriteFile(folder / "given_answer.json", ReadFile(kContract / "check_answer_problems.json"));
-    const CheckAnswer answer = Need(CheckGame(ProbeBuild(), kContent, kCandidate, Utf8(folder / "work")));
+    const CheckAnswer answer = Need(CheckGame(ProbeBuild(), kContent, {kCandidate}, Utf8(folder / "work")));
     CHECK(answer.Checked("scenes/kiriyu_extraction_250m.json"));
     REQUIRE(answer.problems.size() == 2);
     CHECK(answer.problems[0].object == 802);
@@ -244,6 +245,13 @@ TEST_CASE("the game is asked in the contract's words, and its answer read") {
     CHECK(fs::is_empty(folder / "work"));
 
     CHECK(ReadFile(folder / "asked_about.json") == kCandidate.text);
+
+    // Several at once, each in its own place, and none: what is on the disk.
+    REQUIRE(CheckGame(ProbeBuild(), kContent, {{"loot/a.json", "1"}, {"loot/loot.json", "2"}}, Utf8(folder / "work")).has_value());
+    CHECK(ReadFile(folder / "asked_paths") == "loot/a.json=1\nloot/loot.json=2\n");
+    REQUIRE(CheckGame(ProbeBuild(), kContent, {}, Utf8(folder / "work")).has_value());
+    CHECK(ReadFile(folder / "asked_paths").empty());
+    CHECK(fs::is_empty(folder / "work"));
 
     // The contract's example of a question, to the byte.
     CHECK(WriteCheckRequest({kContent, {{kCandidate.path, "/work/candidate.json"}}}) == ReadFile(kContract / "check_request.json"));
@@ -262,22 +270,49 @@ TEST_CASE("an answer whose problem names its file wrongly is not taken for one w
         "problems": [{"object": 802, "detail": "width is not positive"}]})").has_value());
 }
 
+TEST_CASE("what the game did not read to its end, or had no reason to read, is in its answer") {
+    const auto answered = [](const std::string& more) {
+        return ParseCheckAnswer(R"({"schema": "gyo.check_answer", "version": 1, "checked": [], "problems": [])" + more + "}");
+    };
+    const CheckAnswer answer = Need(answered(R"(, "unread": [{"path": "loot/crate.json", "because": "items/a.json"},
+        {"path": "scenes/inn.json", "object": 201, "because": "items/a.json"}], "unlisted": ["loot/new.json"])"));
+    REQUIRE(answer.unread.size() == 2);
+    CHECK(answer.unread[0].path == "loot/crate.json");
+    CHECK_FALSE(answer.unread[0].object.has_value());
+    CHECK(answer.unread[0].because == "items/a.json");
+    CHECK(answer.unread[1].object == 201);
+    CHECK(answer.unlisted == std::vector<std::string>{"loot/new.json"});
+    CHECK(Need(answered("")).unlisted.empty()); // a game from before them
+    for (const std::string more : {R"("unread": [{"path": "loot/crate.json"}])", R"("unread": [{"because": "items/a.json"}])", R"("unread": [5])",
+                                   R"("unread": {})", R"("unread": [{"path": "a.json", "because": "b.json", "object": "x"}])",
+                                   R"("unlisted": [5])", R"("unlisted": ["../a.json"])", R"("unlisted": "a.json")"}) {
+        CAPTURE(more);
+        CHECK_FALSE(answered(", " + more).has_value());
+    }
+    const auto cases = Need(GYO::Engine::Json::Parse(ReadFile(kContract / "data/cases.json")));
+    for (const auto value : *cases.Root().AsObject()->Find("answers")->AsArray()) {
+        const auto one = *value.AsObject();
+        CAPTURE(std::string(*one.Find("why")->AsString()));
+        CHECK(ParseCheckAnswer(detail::TextOf(*one.Find("text"))).has_value() == *one.Find("reads")->AsBool());
+    }
+}
+
 TEST_CASE("a program that gives no answer is a failure with what it said") {
     const auto folder = WorkFolder("check-fails");
     const std::string work = Utf8(folder / "work");
-    const auto silent = CheckGame(ProbeBuild(), kContent, kCandidate, work);
+    const auto silent = CheckGame(ProbeBuild(), kContent, {kCandidate}, work);
     REQUIRE_FALSE(silent.has_value());
     CHECK(silent.error().code == ErrorCode::ProgramFailed);
     WriteFile(folder / "given_answer.json", ReadFile(kContract / "check_answer_clean.json"));
     WriteFile(folder / "given_status", "1");
-    const auto failed = CheckGame(ProbeBuild(), kContent, kCandidate, work);
+    const auto failed = CheckGame(ProbeBuild(), kContent, {kCandidate}, work);
     REQUIRE_FALSE(failed.has_value());
     CHECK(failed.error().code == ErrorCode::ProgramFailed);
     CHECK(failed.error().detail.find("said by the probe") != std::string::npos);
-    CHECK(CheckGame(GameBuild{}, kContent, kCandidate, work).error().code == ErrorCode::NotBuilt);
+    CHECK(CheckGame(GameBuild{}, kContent, {kCandidate}, work).error().code == ErrorCode::NotBuilt);
     GameBuild gone;
     gone.programs["inspect"] = Utf8(folder / "gone");
-    CHECK(CheckGame(gone, kContent, kCandidate, work).error().code == ErrorCode::NotBuilt);
+    CHECK(CheckGame(gone, kContent, {kCandidate}, work).error().code == ErrorCode::NotBuilt);
 }
 
 TEST_CASE("what questions left behind is taken away after an hour") {

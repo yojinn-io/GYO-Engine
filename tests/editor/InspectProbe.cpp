@@ -20,6 +20,24 @@ void Wait(const std::filesystem::path& given) {
     }
 }
 
+// Every path the question replaces and the text in its place, one a line.
+void KeepAll(const std::string& asked, const std::filesystem::path& to) {
+    std::ofstream out(to, std::ios::binary);
+    std::size_t at = 0;
+    const auto next = [&](const std::string_view before) {
+        at = asked.find(before, at);
+        if (at == std::string::npos) return std::string();
+        const std::size_t from = at + before.size();
+        at = asked.find('"', from);
+        return asked.substr(from, at - from);
+    };
+    for (std::string path = next("\"path\": \""); !path.empty(); path = next("\"path\": \"")) {
+        const std::string file = next("\"file\": \"");
+        std::ifstream text(std::filesystem::path(std::u8string(file.begin(), file.end())), std::ios::binary);
+        out << path << '=' << std::string{std::istreambuf_iterator<char>(text), {}} << '\n';
+    }
+}
+
 } // namespace
 
 int main(const int argc, char** argv) {
@@ -39,11 +57,14 @@ int main(const int argc, char** argv) {
     std::ifstream question(argv[2]);
     const std::string asked{std::istreambuf_iterator<char>(question), {}};
     const std::string_view before = "\"file\": \"";
-    const std::size_t from = asked.find(before) + before.size();
-    const std::string about = asked.substr(from, asked.find('"', from) - from);
-    std::filesystem::copy_file(std::filesystem::path(std::u8string(about.begin(), about.end())), given / "asked_about.json",
-                               std::filesystem::copy_options::overwrite_existing, error);
+    if (const std::size_t found = asked.find(before); found != std::string::npos) {
+        const std::size_t from = found + before.size();
+        const std::string about = asked.substr(from, asked.find('"', from) - from);
+        std::filesystem::copy_file(std::filesystem::path(std::u8string(about.begin(), about.end())), given / "asked_about.json",
+                                   std::filesystem::copy_options::overwrite_existing, error);
+    }
     if (error) return 101;
+    KeepAll(asked, given / "asked_paths");
     Wait(given);
     if (std::filesystem::exists(given / "given_answer.json")) {
         std::filesystem::copy_file(given / "given_answer.json", argv[3], error);
