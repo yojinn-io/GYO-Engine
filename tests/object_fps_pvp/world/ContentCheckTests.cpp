@@ -1,4 +1,4 @@
-// What the level editor is answered of a scene it has not saved yet (object_fps_pvp/world/ContentCheck.hpp; tools-level-objects
+// What the level editor is answered of files it has not saved yet (object_fps_pvp/world/ContentCheck.hpp; tools-level-objects
 // declaration 4, judgments K-5 and K-6), on a copy of the shipped content. The files the two sides exchange are the
 // contract's (tests/editor/contract), which the editor's tests read too. How the program ends is
 // object_fps_pvp.check's to say.
@@ -13,8 +13,8 @@
 #include "engine/json/Document.hpp"
 #include "engine/json/Writer.hpp"
 
+#include <algorithm>
 #include <filesystem>
-#include <map>
 #include <optional>
 #include <string>
 #include <vector>
@@ -39,8 +39,15 @@ struct Checked final {
         folder.Arenas({{"pvp_arena.json", arena}});
         folder.Write(kScene, SceneOf(""));
     }
-    [[nodiscard]] PW::ContentRead Read(const std::map<std::string, std::string>& replaced) const {
-        return PW::ReadGameContent(folder.root.string(), PW::SceneKinds(), replaced);
+    [[nodiscard]] PW::ContentRead Read(const std::vector<PW::ReplacedFile>& replaced) const {
+        return PW::CheckGameContent(folder.root.string(), PW::SceneKinds(), replaced);
+    }
+    // A shipped file with the first from in it as to.
+    [[nodiscard]] PW::ReplacedFile With(const std::string& path, const std::string& from, const std::string& to) const {
+        std::string text = ContentFolder::ReadText(folder.root / path);
+        const std::size_t at = text.find(from);
+        REQUIRE_MESSAGE(at != std::string::npos, path << " has no " << from);
+        return {.path = path, .text = text.replace(at, from.size(), to)};
     }
 };
 
@@ -53,6 +60,37 @@ std::string Chest(const std::uint32_t id, const std::string& slots) {
 std::string Point(const std::uint32_t id, const std::string& more, const std::string& content = R"("table": "training_supply")") {
     return ObjectOf(id, "pickups", R"({"at": [1, 0, 1], "yaw": 0, "content": {)" + content + "}" + more + "}");
 }
+
+using Paths = std::vector<std::string>;
+
+// What an answer says of files, a line each: "path object member" of a problem, "path object < because" of one not read.
+Paths Problems(const PW::ContentRead& read) {
+    Paths said;
+    for (const PW::ContentProblem& problem : read.problems) {
+        said.push_back(problem.path + (problem.what.object ? " " + std::to_string(*problem.what.object) : "") + " " + problem.what.member);
+    }
+    return said;
+}
+Paths Unread(const PW::ContentRead& read) {
+    Paths said;
+    for (const PW::ContentUnread& one : read.unread) {
+        said.push_back(one.path + (one.object ? " " + std::to_string(*one.object) : "") + " < " + one.because);
+    }
+    return said;
+}
+std::string Joined(const Paths& lines) {
+    std::string all;
+    for (const std::string& line : lines) all += line + "; ";
+    return all;
+}
+void Same(const Paths& said, const Paths& expected, const std::string& what) {
+    CHECK_MESSAGE(said == expected, "[pvp-check-data] " << what << ": " << Joined(said));
+}
+
+std::string Table(const std::string& id, const std::string& entry) {
+    return R"({"version": 1, "id": ")" + id + R"(", "pools": [{"rolls": [1, 1], "entries": [{"weight": 1, )" + entry + "}]}]}";
+}
+constexpr const char* kLootIndex = "loot/loot.json";
 
 } // namespace
 
@@ -165,11 +203,136 @@ TEST_CASE("world: check: the text given is read, not the file; a file that is no
     CHECK_MESSAGE(good.content->scenes[0].objects.size() == 1, "[pvp-check-replaced] the scene is not the one given");
     CHECK(good.checked == std::vector<std::string>{kScene});
 
-    for (const std::string path : {"loot/loot.json", "scenes/safehouse_team.json"}) {
+    for (const std::string path : {"rules/base.json", "maps/arenas.json", "scenes.json", "scenes/more/inn.json", "scenes/inn.txt", "loot/inn.txt"}) {
         const PW::ContentRead other = content.Read({{path, SceneOf("")}});
-        CHECK_MESSAGE(other.notScenes == std::vector<std::string>{path}, "[pvp-check-not-scene] " << path);
-        CHECK_FALSE(other.content.has_value());
+        CHECK_MESSAGE(other.unknown == Paths{path}, "[pvp-check-not-scene] " << path);
     }
+    // One of a kind, which nothing names yet, says so; the rest is read.
+    for (const std::string path : {"scenes/safehouse_team.json", "loot/crate_inn.json", "weapons/inn/viewmodel/new.json"}) {
+        const PW::ContentRead other = content.Read({{path, "{"}, {kScene, SceneOf("")}});
+        CHECK_MESSAGE(other.unknown.empty(), "[pvp-check-unlisted] " << path);
+        CHECK_MESSAGE(other.unlisted == Paths{path}, "[pvp-check-unlisted] " << path);
+        CHECK_MESSAGE((other.problems.empty() && other.checked == Paths{kScene}), "[pvp-check-unlisted] beside " << path);
+    }
+}
+
+TEST_CASE("world: check: the shipped files are right, the merchants too; one not on the disk yet is read when a list given names it") {
+    const Checked content;
+    Paths all;
+    std::vector<PW::ReplacedFile> given;
+    for (const char* kind : {"weapons", "items", "loot", "merchants"}) {
+        for (const auto& file : std::filesystem::recursive_directory_iterator(content.folder.root / kind)) {
+            const std::string name = file.path().filename().string();
+            if (name != "weapon.json" && name != "item.json" && name != "merchant.json" && file.path().parent_path().filename() != kind) continue;
+            if (file.path().extension() != ".json") continue;
+            all.push_back(std::filesystem::relative(file.path(), content.folder.root).generic_string());
+            given.push_back({all.back(), ContentFolder::ReadText(file.path())});
+        }
+    }
+    REQUIRE(all.size() > 15);
+    PW::ContentRead read = content.Read(given);
+    Same(Problems(read), {}, "the shipped files");
+    std::ranges::sort(read.checked);
+    std::ranges::sort(all);
+    Same(read.checked, all, "the shipped files are checked");
+
+    const PW::ReplacedFile index = content.With(kLootIndex, "\"crate_weapon.json\"", "\"crate_weapon.json\", \"crate_inn.json\"");
+    const PW::ContentRead fresh = content.Read({index, {"loot/crate_inn.json", Table("crate_inn", R"("table": "gun_kit")")},
+                                                {kScene, SceneOf(Point(201, "", R"("table": "crate_inn")"))}});
+    Same(Problems(fresh), {std::string(kScene) + " 201 content.table"}, "a new table is known to the scene: it gives two items");
+    Same(fresh.checked, {kLootIndex, "loot/crate_inn.json", kScene}, "a new table");
+
+    const PW::ContentRead gone = content.Read({index});
+    Same(Problems(gone), {"loot/loot.json tables[6]"}, "a list names a file that is not there");
+    CHECK_MESSAGE(gone.problems[0].what.detail.starts_with("loot/crate_inn.json: "), "[pvp-check-data] " << gone.problems[0].what.detail);
+    Same(gone.checked, {kLootIndex}, "the list was checked");
+}
+
+TEST_CASE("world: check: each loot table and merchant that is wrong is said, once; what needs it is not read to its end, for the file that is wrong") {
+    const Checked content;
+    const PW::ReplacedFile kit = content.With("loot/nailer_kit.json", "[4, 12]", "[4, 13]");
+    const PW::ReplacedFile training = content.With("loot/training_supply.json", "\"weight\": 30", "\"weight\": 0");
+    const PW::ReplacedFile merchant = content.With("merchants/outfitter/merchant.json", "\"count\": 60", "\"count\": 61");
+    const std::string objects = Chest(801, "9") + ", " + Point(201, "") + ", " + Point(202, "", R"("table": "no_such")") + ", " +
+                                Point(203, "", R"("item": "pack_basic")");
+    const PW::ContentRead read = content.Read({{kScene, SceneOf(objects)}, kit, training, merchant});
+    Same(Problems(read), {"loot/training_supply.json pools[0].entries[0].weight", "loot/nailer_kit.json pools[0].entries[0].rounds",
+                          "merchants/outfitter/merchant.json offers[0].items[1].count", std::string(kScene) + " 202 content.table"}, "each kind");
+    // gun_kit names nailer_kit, and the crates gun_kit: the wrong one is said, not the one between.
+    Same(Unread(read), {"loot/gun_kit.json < loot/nailer_kit.json", "loot/crate_common.json < loot/nailer_kit.json",
+                        "loot/crate_weapon.json < loot/nailer_kit.json", std::string(kScene) + " 801 < loot/nailer_kit.json",
+                        std::string(kScene) + " 201 < loot/training_supply.json"}, "what needs a table");
+    Same(read.checked, {"loot/training_supply.json", "loot/nailer_kit.json", "merchants/outfitter/merchant.json"}, "a scene with an object not read is not checked");
+
+    // The id of a table that is not even JSON is not known: any name nobody has may be its.
+    const PW::ContentRead broken = content.Read({{training.path, "{"}, {kScene, SceneOf(Point(201, "") + ", " + Point(202, "", R"("table": "no_such")"))}});
+    Same(Problems(broken), {"loot/training_supply.json "}, "a table that is no file");
+    Same(Unread(broken), {std::string(kScene) + " 201 < loot/training_supply.json", std::string(kScene) + " 202 < loot/training_supply.json"}, "an unknown id");
+    // The file whose id it is goes before one that comes earlier and has none.
+    const PW::ContentRead both = content.Read({{training.path, "{"}, kit});
+    Same(Unread(both), {"loot/gun_kit.json < loot/nailer_kit.json", "loot/crate_common.json < loot/nailer_kit.json", "loot/crate_weapon.json < loot/nailer_kit.json"},
+         "two that are wrong");
+
+    // The lists themselves: nobody knows what is on them.
+    const PW::ContentRead lists = content.Read({{kLootIndex, "{}"}, {"merchants/merchants.json", "{}"}, kit, merchant, {kScene, SceneOf(Point(201, ""))}});
+    Same(Problems(lists), {"loot/loot.json ", "merchants/merchants.json "}, "the lists");
+    Same(Unread(lists), {std::string(kScene) + " 201 < loot/loot.json", "loot/nailer_kit.json < loot/loot.json",
+                         "merchants/outfitter/merchant.json < merchants/merchants.json"}, "what the lists name");
+    Same(lists.checked, {kLootIndex, "merchants/merchants.json"}, "the lists were checked");
+}
+
+TEST_CASE("world: check: a weapon or an item that is wrong stops the reading: one problem, and every other file given waits for it") {
+    const Checked content;
+    const PW::ReplacedFile weapon = content.With("weapons/patchwood_ak/weapon.json", "\"version\": 2", "\"version\": 1");
+    const PW::ReplacedFile fists{"weapons/fists/weapon.json", "{"};
+    const PW::ReplacedFile item = content.With("items/nail_ammo/item.json", "\"stack\": 60", "\"stack\": 0");
+    const PW::ReplacedFile scene{kScene, SceneOf(Extract(601, "0"))};
+    const PW::ReplacedFile fresh{"weapons/inn/weapon.json", "{"};
+    const PW::ContentRead stopped = content.Read({scene, {kLootIndex, "{}"}, item, fists, fresh, weapon});
+    Same(Problems(stopped), {"weapons/patchwood_ak/weapon.json version"}, "the first weapon");
+    Same(stopped.checked, {weapon.path}, "only the weapon that is wrong was checked");
+    Same(Unread(stopped), {std::string(kScene) + " < " + weapon.path, "loot/loot.json < " + weapon.path, item.path + " < " + weapon.path, fists.path + " < " + weapon.path},
+         "in the order they are given");
+    // The weapons' list read: what is not on it is known.
+    Same(stopped.unlisted, {fresh.path}, "a weapon on no list");
+
+    const auto wrong = [&](const PW::ReplacedFile& file, const std::string& member) {
+        const PW::ContentRead read = content.Read({scene, file, content.With("weapons/fists/weapon.json", "{", "{")});
+        Same(Problems(read), {file.path + " " + member}, "an item");
+        CHECK_MESSAGE((member == "version" || read.problems.at(0).what.message.has_value() || member == "stack"), "[pvp-check-data] words for " << member);
+        Same(read.checked, {"weapons/fists/weapon.json", file.path}, "the weapons were checked, and the item that is wrong");
+        Same(Unread(read), {std::string(kScene) + " < " + file.path}, "the scene waits for the item");
+    };
+    wrong(item, "stack");
+    wrong(content.With(item.path, "\"nail_ammo\"", "\"nailer_v2\""), "id");
+    wrong(content.With("items/nailer_v2/item.json", "nailer_v2/weapon.json", "none/weapon.json"), "weapon");
+    wrong(content.With(item.path, "\"pack\"", "\"hat\""), "slots[1]");
+    wrong(content.With(item.path, "item.nail_ammo.name", "item.nailer_v2.name"), "name.line");
+
+    // The maps say which scenes there are, and a map does not read.
+    content.folder.Write("maps/pvp_arena.json", "{");
+    const PW::ContentRead maps = content.Read({scene, item, {"rules/base.txt", ""}});
+    Same(Unread(maps), {std::string(kScene) + " < maps/pvp_arena.json", item.path + " < maps/pvp_arena.json"}, "a map");
+    Same(maps.unknown, {"rules/base.txt"}, "a file of no kind, though the maps do not read");
+}
+
+TEST_CASE("world: check: a line id with another text is said of the later file: an item's before a merchant's, a merchant's in the list's order") {
+    const Checked content;
+    const std::string first = "merchants/outfitter/merchant.json";
+    const std::string second = "merchants/smith/merchant.json";
+    const PW::ReplacedFile index = content.With("merchants/merchants.json", "\"outfitter/merchant.json\"", "\"outfitter/merchant.json\", \"smith/merchant.json\"");
+    const auto smith = [](const std::string& id, const std::string& greeting, const std::string& noRoom) {
+        return R"({"version": 1, "id": ")" + id + R"(", "name": "Smith", "greeting": )" + greeting + R"(, "no_room": )" + noRoom +
+               R"(, "offers": [{"id": "pack", "name": "Pack", "items": [{"item": "pack_basic"}]}]})";
+    };
+    const std::string own = R"({"line": "smith.own", "text": "own"})";
+    const auto said = [&](const std::string& text) { return Problems(content.Read({index, {second, text}})); };
+    Same(said(smith("smith", own, R"({"line": "outfitter.greeting", "text": "other"})")), {second + " no_room.line"}, "two merchants");
+    Same(said(smith("smith", R"({"line": "item.nail_ammo.name", "text": "other"})", own)), {second + " greeting.line"}, "an item and a merchant");
+    Same(said(smith("smith", R"({"line": "item.nail_ammo.name", "text": "釘"})", own)), {}, "one text in two places");
+    Same(said(smith("outfitter", own, own)), {second + " no_room"}, "one line id in one merchant");
+    Same(said(smith("outfitter", own, R"({"line": "smith.b", "text": "b"})")), {second + " id"}, "two merchants of one id");
+    Same(Problems(content.Read({content.With(first, "outfitter.greeting", "item.nail_ammo.name")})), {first + " greeting.line"}, "the shipped merchant");
 }
 
 TEST_CASE("world: check: a scene that is no scene file was checked; behind another file that does not read it was not") {
@@ -189,14 +352,15 @@ TEST_CASE("world: check: a scene that is no scene file was checked; behind anoth
     CHECK(later.checked == std::vector<std::string>{kScene});
     content.folder.Write("stages/stages.json", stages);
 
-    content.folder.Write("loot/loot.json", R"({"version": 1, "tables": 3})");
+    content.folder.Write("weapons/weapons.json", R"({"version": 1, "weapons": 3})");
     const PW::ContentRead before = content.Read({{kScene, SceneOf("")}});
-    CHECK_MESSAGE(before.checked.empty(), "[pvp-check-checked] the loot tables did not read: the scene was not reached");
+    CHECK_MESSAGE(before.checked.empty(), "[pvp-check-checked] the weapons did not read: the scene was not reached");
+    Same(Unread(before), {std::string(kScene) + " < weapons/weapons.json"}, "a scene not reached");
     REQUIRE(before.problems.size() == 1);
-    CHECK_MESSAGE(before.problems[0].path == "loot/loot.json", "[pvp-check-path] " << before.problems[0].path);
-    // A path that is no arena's scene is said before what else does not read.
-    CHECK_MESSAGE(content.Read({{"weapons/weapons.json", "{}"}}).notScenes.size() == 1, "[pvp-check-not-scene] behind the loot tables");
-    CHECK_MESSAGE(before.problems[0].what.detail.find("loot.json") == std::string::npos, "[pvp-check-path] " << before.problems[0].what.detail);
+    CHECK_MESSAGE(before.problems[0].path == "weapons/weapons.json", "[pvp-check-path] " << before.problems[0].path);
+    // A path of no kind is said whatever else does not read.
+    CHECK_MESSAGE(content.Read({{"rules/base.json", "{}"}}).unknown.size() == 1, "[pvp-check-not-scene] behind the weapons");
+    CHECK_MESSAGE(before.problems[0].what.detail.find("weapons.json") == std::string::npos, "[pvp-check-path] " << before.problems[0].what.detail);
 }
 
 #ifdef PVP_EDITOR_CONTRACT  // the editor is in the tree
@@ -221,7 +385,7 @@ TEST_CASE("world: check: the contract's requests are read as it says, and an ans
     const auto request = PW::ParseCheckRequest(ContentFolder::ReadText(contract / "check_request.json"), error);
     REQUIRE(request.has_value());
     CHECK(request->content == "/repo/assets/object_fps_pvp");
-    CHECK(request->replace == std::map<std::string, std::string>{{"scenes/kiriyu_extraction_250m.json", "/work/candidate.json"}});
+    CHECK(request->replace == std::vector<PW::CheckRequest::Replaced>{{"scenes/kiriyu_extraction_250m.json", "/work/candidate.json"}});
 
     // The example's members and values: what the editor reads.
     const auto same = [&](const PW::ContentRead& read, const std::string& file) {
@@ -255,6 +419,59 @@ TEST_CASE("world: check: the contract's requests are read as it says, and an ans
     read.checked.clear();
     read.problems = {{.path = "loot/loot.json", .what = {.object = {}, .member = {}, .message = {}, .detail = "tables is not an array"}, .error = {}}};
     same(read, "check_answer_not_checked.json");
+}
+
+TEST_CASE("world: check: each answer the data contract gives as one that reads is one the game writes") {
+    const auto cases = Json::Parse(ContentFolder::ReadText(std::filesystem::path(PVP_EDITOR_CONTRACT) / "data" / "cases.json"));
+    REQUIRE(cases.has_value());
+    const auto text = [](const Json::ObjectView& object, const std::string_view name) {
+        const auto member = object.Find(name);
+        return member ? std::string(member->AsString().value()) : std::string();
+    };
+    const auto number = [](const Json::ObjectView& object) {
+        const auto member = object.Find("object");
+        return member ? std::optional(static_cast<std::uint32_t>(member->AsUint64().value())) : std::nullopt;
+    };
+    const auto paths = [](const Json::ObjectView& answer, const std::string_view name) {
+        Paths all;
+        if (const auto member = answer.Find(name)) {
+            for (const auto path : member->AsArray().value()) all.emplace_back(path.AsString().value());
+        }
+        return all;
+    };
+    const auto written = [](const Json::Value& value) {
+        std::string all;
+        Json::Writer writer(all);
+        Json::WriteValue(writer, value);
+        REQUIRE(writer.Finish().has_value());
+        return all;
+    };
+    std::size_t tried = 0;
+    for (const auto item : cases.value().Root().AsObject().value().Find("answers")->AsArray().value()) {
+        const auto one = item.AsObject().value();
+        if (!one.Find("reads")->AsBool().value()) continue;
+        const auto answer = one.Find("text")->AsObject().value();
+        PW::ContentRead read;
+        read.checked = paths(answer, "checked");
+        read.unlisted = paths(answer, "unlisted");
+        for (const auto each : answer.Find("problems")->AsArray().value()) {
+            const auto problem = each.AsObject().value();
+            read.problems.push_back({.path = text(problem, "path"),
+                                     .what = {.object = number(problem), .member = text(problem, "member"), .detail = text(problem, "detail")},
+                                     .error = {}});
+        }
+        if (const auto unread = answer.Find("unread")) {
+            for (const auto each : unread->AsArray().value()) {
+                const auto file = each.AsObject().value();
+                read.unread.push_back({.path = text(file, "path"), .object = number(file), .because = text(file, "because")});
+            }
+        }
+        const auto game = Json::Parse(PW::CheckAnswerText(read));
+        REQUIRE(game.has_value());
+        CHECK_MESSAGE(written(game.value().Root()) == written(*one.Find("text")), "[pvp-check-answer] " << text(one, "why"));
+        ++tried;
+    }
+    CHECK(tried >= 7);
 }
 
 #endif

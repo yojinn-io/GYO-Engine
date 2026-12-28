@@ -62,7 +62,8 @@ struct MerchantContent final {
 [[nodiscard]] std::optional<Merchant> ParseMerchant(std::string_view text, const ItemTables& tables, std::string& error);
 
 // The merchants under the content root (merchants/merchants.json and the files it names, relative to it): nullopt
-// with error naming the file and what is wrong, or two merchants with one id.
+// with error naming the file and what is wrong; also two merchants with one id, and a line id whose text is another one
+// in an item or in another merchant.
 [[nodiscard]] std::optional<MerchantContent> LoadMerchants(const std::string& root, const ItemTables& tables, std::string& error);
 
 } // namespace object_fps_pvp::world

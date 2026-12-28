@@ -1,0 +1,124 @@
+#include "world/ContentReading.hpp"
+
+#include "sim/Records.hpp"
+#include "world/ContentLists.hpp"
+#include "world/ContentText.hpp"
+
+#include <algorithm>
+#include <utility>
+
+namespace object_fps_pvp::world {
+
+namespace {
+
+// With its '/', so one folder's name does not begin another's.
+std::string FolderOf(const std::string& path) { return path.substr(0, path.rfind('/') + 1); }
+
+// The index whose list a file of this path would be on; empty: none's.
+std::string IndexFor(const std::string& path) {
+    for (const data::ContentList& list : {sim::WeaponFiles(), sim::ItemFiles(), LootTableList(), MerchantList()}) {
+        if (path.starts_with(FolderOf(IndexOf(list)))) return IndexOf(list);
+    }
+    return {};
+}
+
+} // namespace
+
+const std::string& IndexOf(const data::ContentList& list) { return std::get<data::ListedFiles>(list.source).index; }
+
+std::optional<std::string> ContentReading::Text(const std::string& path, std::string& why) {
+    const auto given = std::ranges::find(replaced_, path, &ReplacedFile::path);
+    if (given != replaced_.end()) return given->text;
+    const std::string file = root_ + "/" + path;
+    auto text = ReadContentText(files_, file, why);
+    if (!text) why.erase(0, file.size() + 2);
+    return text;
+}
+
+std::optional<std::vector<ContentReading::File>> ContentReading::List(const data::ContentList& list, const ParseList parse) {
+    const auto& [index, member] = std::get<data::ListedFiles>(list.source);
+    auto& listed = lists_[index];
+    std::string why;
+    const auto text = Text(index, why);
+    const auto names = text ? parse(*text, why) : std::nullopt;
+    if (!names) {
+        Refuse(index, {.detail = why});
+        return std::nullopt;
+    }
+    listed.emplace();
+    std::vector<File> files;
+    for (const std::string& name : *names) {
+        File& file = files.emplace_back(File{.name = name, .path = FolderOf(index) + name, .text = {}});
+        file.text = Text(file.path, why);
+        listed->insert(file.path);
+        if (file.text) continue;
+        Refuse(index, {.member = member + "[" + std::to_string(files.size() - 1) + "]",
+                       .message = data::Words{"このファイルがありません", "There is no such file"},
+                       .detail = file.path + ": " + why});
+    }
+    Read(index);
+    return files;
+}
+
+void ContentReading::Read(const std::string& path) {
+    const bool given = std::ranges::find(replaced_, path, &ReplacedFile::path) != replaced_.end();
+    if (given && std::ranges::find(read_.checked, path) == read_.checked.end()) read_.checked.push_back(path);
+}
+
+void ContentReading::Refuse(const std::string& path, data::Refusal refusal) {
+    if (refusal.because) {
+        read_.unread.push_back({.path = path, .object = refusal.object, .because = std::move(*refusal.because)});
+        return;
+    }
+    Read(path);
+    if (std::ranges::find(read_.problems, path, &ContentProblem::path) != read_.problems.end()) return;
+    std::string said = root_ + "/" + path + ": " + refusal.detail;
+    read_.problems.push_back({.path = path, .what = std::move(refusal), .error = std::move(said)});
+}
+
+bool ContentReading::Stop() {
+    stoppedAt_ = read_.problems.back().path;
+    return false;
+}
+
+bool ContentReading::Stop(const std::string& error) {
+    // It begins with the file's path, or names none.
+    ContentProblem problem{.path = {}, .what = {.detail = error}, .error = error};
+    const std::string under = root_ + "/";
+    const std::size_t end = error.starts_with(under) ? error.find(": ", under.size()) : std::string::npos;
+    if (end != std::string::npos) {
+        problem.path = error.substr(under.size(), end - under.size());
+        problem.what.detail = error.substr(end + 2);
+    }
+    read_.problems.push_back(std::move(problem));
+    return Stop();
+}
+
+void ContentReading::Finish(const std::optional<std::set<std::string>>& scenes) {
+    for (const ReplacedFile& file : replaced_) {
+        const std::string& path = file.path;
+        if (std::ranges::find(read_.checked, path) != read_.checked.end()) continue;
+        if (std::ranges::find(read_.unread, path, &ContentUnread::path) != read_.unread.end()) continue;
+        const std::string index = IndexFor(path);
+        const auto list = lists_.find(index);
+        // The files of its kind; nullopt: what lists them was not read, because of this file.
+        std::optional<std::set<std::string>> listed = index.empty() ? scenes : std::nullopt;
+        std::string because = stoppedAt_;
+        if (list != lists_.end()) {
+            listed = list->second;
+            if (!listed) because = index;
+        }
+        const bool ofAKind = path.ends_with(".json") && (!index.empty() || !scenes || std::ranges::any_of(*scenes, [&](const std::string& scene) {
+            return FolderOf(scene) == FolderOf(path);
+        }));
+        if (!ofAKind) {
+            read_.unknown.push_back(path);
+        } else if (listed && !listed->contains(path)) {
+            read_.unlisted.push_back(path);
+        } else {
+            read_.unread.push_back({.path = path, .object = {}, .because = std::move(because)});
+        }
+    }
+}
+
+} // namespace object_fps_pvp::world

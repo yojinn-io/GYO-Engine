@@ -577,15 +577,20 @@ TEST_CASE("PvP items: a line id with two texts among the items' names and descri
         definition.description = description;
         return definition;
     };
-    CHECK_MESSAGE(!LineWithTwoTexts({item("a", {"item.a.name", "A"}), item("b", {"item.b.name", "B"})}).has_value(), "[pvp-item-line-once]");
-    CHECK_MESSAGE(!LineWithTwoTexts({item("a", {"shared", "S"}), item("b", {"shared", "S"})}).has_value(), "[pvp-item-line-once] one text in two places");
-    CHECK_MESSAGE(LineWithTwoTexts({item("a", {"shared", "S"}), item("b", {"shared", "T"})}) == std::optional<std::string>{"shared"},
-                  "[pvp-item-line-twice] two names");
-    CHECK_MESSAGE(LineWithTwoTexts({item("a", {"item.a.name", "A"}), item("b", {"item.b.name", "B"}, ItemLine{"item.a.name", "X"})}) ==
-                      std::optional<std::string>{"item.a.name"},
+    // The member of the item that says a line another way than one before it; empty: none does.
+    const auto twice = [](const std::vector<ItemDefinition>& items) {
+        LineTexts lines;
+        for (const ItemDefinition& one : items) {
+            if (const auto wrong = lines.Add(one)) return one.id + " " + wrong->member;
+        }
+        return std::string();
+    };
+    CHECK_MESSAGE(twice({item("a", {"item.a.name", "A"}), item("b", {"item.b.name", "B"})}).empty(), "[pvp-item-line-once]");
+    CHECK_MESSAGE(twice({item("a", {"shared", "S"}), item("b", {"shared", "S"})}).empty(), "[pvp-item-line-once] one text in two places");
+    CHECK_MESSAGE(twice({item("a", {"shared", "S"}), item("b", {"shared", "T"})}) == "b name.line", "[pvp-item-line-twice] two names");
+    CHECK_MESSAGE(twice({item("a", {"item.a.name", "A"}), item("b", {"item.b.name", "B"}, ItemLine{"item.a.name", "X"})}) == "b description.line",
                   "[pvp-item-line-twice] a name and a description");
-    CHECK_MESSAGE(LineWithTwoTexts({item("a", {"item.a", "A"}, ItemLine{"item.a", "B"})}) == std::optional<std::string>{"item.a"},
-                  "[pvp-item-line-twice] an item's own two");
+    CHECK_MESSAGE(twice({item("a", {"item.a", "A"}, ItemLine{"item.a", "B"})}) == "a description.line", "[pvp-item-line-twice] an item's own two");
 }
 
 TEST_CASE("PvP death rules: the shipped rules respawn after three seconds; each thing the file may not say is refused") {

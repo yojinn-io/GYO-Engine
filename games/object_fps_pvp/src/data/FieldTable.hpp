@@ -20,6 +20,7 @@
 
 #include "data/ContentList.hpp"
 #include "data/JsonFields.hpp"
+#include "object_fps_pvp/data/Refusal.hpp"
 #include "object_fps_pvp/data/Words.hpp"
 
 #include "engine/base/Assert.hpp"
@@ -30,6 +31,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <exception>
 #include <functional>
 #include <optional>
 #include <stdexcept>
@@ -204,6 +206,33 @@ private:
     std::string member_;
     std::optional<Words> message_;
 };
+// Thrown of a name that may be right: what it names is in a file that does not read (from the content's root). No
+// runtime_error, so none of the readers it passes takes it for what is wrong with a field.
+class NotRead final : public std::exception {
+public:
+    explicit NotRead(std::string because) : because_(std::move(because)), what_("what it names is in " + because_ + ", which does not read") {}
+    [[nodiscard]] const std::string& Because() const noexcept { return because_; }
+    [[nodiscard]] const char* what() const noexcept override { return what_.c_str(); }
+
+private:
+    std::string because_;
+    std::string what_;
+};
+// What read gives; nullopt with refusal: what it threw.
+template <typename Read>
+[[nodiscard]] auto ReadOrRefuse(Refusal& refusal, Read&& read) -> std::optional<std::invoke_result_t<Read>> {
+    refusal = {};
+    try {
+        return read();
+    } catch (const NotRead& stopped) {
+        refusal = {.detail = stopped.what(), .because = stopped.Because()};
+    } catch (const FieldRefused& refused) {
+        refusal = {.member = refused.Member(), .message = refused.Message(), .detail = refused.what()};
+    } catch (const std::exception& failure) {
+        refusal = {.detail = failure.what()};
+    }
+    return std::nullopt;
+}
 // OnlyMembers, refusing the member by its name behind under.
 void OnlyFields(const Json::ObjectView& data, const std::vector<std::string_view>& names, std::string_view what, const std::string& under);
 // read, what it throws refusing at; what refuses a member further in already does.

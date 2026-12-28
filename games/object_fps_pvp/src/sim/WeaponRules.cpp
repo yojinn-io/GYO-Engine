@@ -93,15 +93,18 @@ std::optional<std::vector<std::string>> ParseWeaponList(const std::string_view t
     }
 }
 
-std::optional<WeaponDefinition> ParseWeapon(const std::string_view text, std::string& error) {
-    error.clear();
-    try {
+std::optional<WeaponDefinition> ParseWeapon(const std::string_view text, data::Refusal& refusal) {
+    return data::ReadOrRefuse(refusal, [&] {
         const auto document = data::ParseDocument(text);
         return WeaponTable().Read(data::AsObject(document.Root(), "the weapon"), {}, "the weapon");
-    } catch (const std::exception& exception) {
-        error = exception.what();
-        return std::nullopt;
-    }
+    });
+}
+
+std::optional<WeaponDefinition> ParseWeapon(const std::string_view text, std::string& error) {
+    data::Refusal refusal;
+    auto weapon = ParseWeapon(text, refusal);
+    error = std::move(refusal.detail);
+    return weapon;
 }
 
 } // namespace object_fps_pvp::sim

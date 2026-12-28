@@ -23,7 +23,6 @@
 
 #include <cstddef>
 #include <iostream>
-#include <map>
 #include <span>
 #include <string>
 #include <utility>
@@ -72,18 +71,18 @@ int Check(const std::string& ask, const std::string& answer) {
         std::cerr << ask << ": " << error << '\n';
         return 2;
     }
-    std::map<std::string, std::string> replaced;
+    std::vector<PW::ReplacedFile> replaced;
     for (const auto& [path, file] : request->replace) {
         auto text = PW::ReadContentText(files, file, error);
         if (!text) {
             std::cerr << error << '\n';
-            return 1;
+            return 2;
         }
-        replaced.emplace(path, std::move(*text));
+        replaced.push_back({.path = path, .text = std::move(*text)});
     }
-    const PW::ContentRead read = PW::ReadGameContent(request->content, PW::SceneKinds(), replaced);
-    if (!read.notScenes.empty()) {
-        for (const std::string& path : read.notScenes) std::cerr << ask << ": '" << path << "' is no map's scene\n";
+    const PW::ContentRead read = PW::CheckGameContent(request->content, PW::SceneKinds(), replaced);
+    if (!read.unknown.empty()) {
+        for (const std::string& path : read.unknown) std::cerr << ask << ": '" << path << "' is of no kind the game checks\n";
         return 2;
     }
     return Write(answer, PW::CheckAnswerText(read));

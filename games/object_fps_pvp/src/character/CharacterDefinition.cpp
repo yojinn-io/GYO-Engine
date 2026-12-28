@@ -236,7 +236,7 @@ std::optional<CharacterTable> LoadCharacters(const std::string& root, const std:
         }
         return table;
     } catch (const std::exception& exception) {
-        error = "characters/" + at + ": " + exception.what();
+        error = root + "/characters/" + at + ": " + exception.what();
         return std::nullopt;
     }
 }
