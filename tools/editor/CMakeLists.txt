@@ -53,7 +53,7 @@ gyo_embed_text(gyo_editor_level FILE level/words.json NAMESPACE editor::detail
     FUNCTION LevelWordsText HEADER LevelWordsText.hpp)
 
 # The game's data other than its maps: weapons, items, loot tables, merchants, by the kinds its description says.
-add_library(gyo_editor_data STATIC data/src/Batch.cpp data/src/Chances.cpp data/src/DataFile.cpp data/src/Records.cpp)
+add_library(gyo_editor_data STATIC data/src/Batch.cpp data/src/Chances.cpp data/src/DataFile.cpp data/src/Records.cpp data/src/SaveAll.cpp)
 target_include_directories(gyo_editor_data
     PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/data/include"
     PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/data/src")
@@ -64,7 +64,7 @@ gyo_embed_text(gyo_editor_data FILE data/words.json NAMESPACE editor::detail
     FUNCTION DataWordsText HEADER DataWordsText.hpp)
 
 add_executable(gyo_editor app/Main.cpp)
-target_link_libraries(gyo_editor PRIVATE gyo_editor_level GYO::OS)
+target_link_libraries(gyo_editor PRIVATE gyo_editor_data gyo_editor_level GYO::OS)
 set(_gyo_editor_targets gyo_editor_foundation gyo_editor_foundation_gui gyo_editor_level gyo_editor_data gyo_editor)
 if(GYO_TOOL_VARIANT STREQUAL "gui")
     # The window: Dear ImGui in imgui_tool_window's Product, the map a 3D camera's picture of Mesh3ds. The libraries have
@@ -90,7 +90,7 @@ if(GYO_TOOL_VARIANT STREQUAL "gui")
 
     add_library(gyo_editor_window STATIC app/gui/EditorWindow.cpp)
     target_include_directories(gyo_editor_window PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/app/gui")
-    target_link_libraries(gyo_editor_window PUBLIC gyo_editor_level_gui GYO::ImguiToolWindow GYO::Window)
+    target_link_libraries(gyo_editor_window PUBLIC gyo_editor_level_gui GYO::ImguiToolWindow GYO::Window PRIVATE gyo_editor_data)
 
     target_sources(gyo_editor PRIVATE app/gui/RunEditor.cpp)
     target_compile_definitions(gyo_editor PRIVATE GYO_EDITOR_GUI=1)

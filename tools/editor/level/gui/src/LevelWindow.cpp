@@ -61,7 +61,8 @@ bool Contains(const std::string& text, const std::string& part) {
 
 } // namespace
 
-Result<LevelWindow> LevelWindow::Open(std::shared_ptr<const Project> project, Workspace workspace, const std::string& map) {
+Result<LevelWindow> LevelWindow::Open(std::shared_ptr<const Project> project, Workspace workspace, const std::string& map,
+                                      const PendingSave::Plan plan) {
     const auto entry = std::ranges::find(project->maps, map, &MapEntry::id);
     if (entry == project->maps.end()) return Base::Err(Error::Make(ErrorCode::Unknown, "the game has no such map", map));
     auto shape = ReadShape(*project, *entry);
@@ -71,7 +72,7 @@ Result<LevelWindow> LevelWindow::Open(std::shared_ptr<const Project> project, Wo
     auto level = Level::Open(std::move(project), std::move(workspace), map, SolidOf(*shape));
     if (!level) return Base::Err(std::move(level).error());
     MapView view(std::move(*shape), level->Map(), player, level->Walls());
-    return LevelWindow(Session{std::move(*level), std::move(ask)}, std::move(view));
+    return LevelWindow(Session{std::move(*level), std::move(ask), plan}, std::move(view));
 }
 
 LevelWindow::LevelWindow(Session session, MapView view)

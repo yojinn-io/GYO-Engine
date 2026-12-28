@@ -5,9 +5,12 @@
 #include "editor/foundation/Files.hpp"
 #include "editor/foundation/GameProgram.hpp"
 #include "editor/foundation/Problems.hpp"
+#include "editor/foundation/Project.hpp"
 
 #include <cstdint>
 #include <functional>
+#include <map>
+#include <memory>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -29,6 +32,8 @@ enum class KeptKind : std::uint8_t {
 struct Kept final {
     std::string text;
     FileVersion base;
+    // For a list that others add to as well: what the file said then, to tell what was added and taken out here.
+    std::optional<std::string> was{};
 };
 
 // A folder as the system spells it, so that a link or another case is the same folder; as given when the system does not
@@ -72,43 +77,62 @@ struct SaveOutcome final {
     Phrase why;
     // The version the document is now made from: the new file's when saved.
     FileVersion base;
-    // What the game answered, about any file; none when it was not asked.
-    std::optional<Result<CheckAnswer>> answer;
+    // What the game answered when it was last asked about this one, about any file; none when it was not.
+    std::optional<Result<CheckAnswer>> answer{};
+    // Why it stays a draft: its own, or what it would make wrong in other files.
+    Problems problems{};
 };
 
-// A document on its way to its file; contentPath and file name the same one.
+// A document on its way to its file.
 struct SaveRequest final {
     std::string contentPath;
-    std::string file; // the native path
     Kept document;
+    // Open, and as the game's file has it: nothing to save, and a draft of it that is there is another's.
+    bool isInFile = false;
 };
 
-// A save from its beginning to its end. It holds the text: what the game is asked about is what is written, whatever
-// becomes of the document meanwhile.
+// What goes into the game's files, and what stays a draft.
+struct SavePlan final {
+    struct Write final {
+        std::string path;
+        std::optional<std::string> text; // none: the file goes
+    };
+    std::vector<Write> writes; // one after the other; a file may be there twice
+    std::map<std::string, FileVersion, std::less<>> there; // what is to be there still when the writing begins
+    // How each one ends once all of it is written, by its content path: those asked for, and drafts that go with them.
+    std::map<std::string, SaveOutcome, std::less<>> files;
+    std::vector<SaveRequest> drafts; // those not asked for
+};
+
+// A save from its beginning to its end, of documents that go into the game's files together. It holds their texts: what
+// the game is asked about is what is written, whatever becomes of the documents meanwhile.
 class PendingSave final {
 public:
     using Clock = std::chrono::steady_clock;
+    using Outcomes = std::map<std::string, SaveOutcome, std::less<>>;
     // CheckGame with the build and the project; on a thread of its own.
-    using Ask = std::function<Result<CheckAnswer>(const Candidate&)>;
+    using Ask = std::function<Result<CheckAnswer>(const std::vector<Candidate>&)>;
+    // Which of them the game takes; on that thread too.
+    using Plan = SavePlan (*)(const std::shared_ptr<const Project>&, const Workspace&, const std::vector<SaveRequest>&, const Ask&);
 
-    // The text is a draft before the game is asked. own: the editor's problems with that text, not with a later one.
-    [[nodiscard]] static Result<PendingSave> Begin(Workspace workspace, SaveRequest request, Problems own, Ask ask,
-                                                   Clock::time_point now);
+    // The texts are drafts before the game is asked.
+    [[nodiscard]] static Result<PendingSave> Begin(std::shared_ptr<const Project> project, Workspace workspace, std::vector<SaveRequest> requests,
+                                                   Plan plan, Ask ask, Clock::time_point now);
 
-    // None while the game is asked; how it ended, once. The draft goes only when the game's file has been replaced, so a
-    // failure on the way loses nothing. An error is one of writing; the game's file is then as it was.
-    [[nodiscard]] std::optional<Result<SaveOutcome>> Poll(Clock::time_point now);
-    // As Background::Running.
-    [[nodiscard]] bool Running() const { return check_.Running(); }
+    // None while the game is asked; how it ended, once. The drafts go only when all of the game's files have been
+    // written, so a failure on the way loses nothing. An error is one of writing; the files after it are then as they
+    // were. A file that changes after the game was asked begins it again.
+    [[nodiscard]] std::optional<Result<Outcomes>> Poll(Clock::time_point now);
 
 private:
-    PendingSave(Workspace workspace, SaveRequest request, Problems own, Background<CheckAnswer> check)
-        : workspace_(std::move(workspace)), request_(std::move(request)), own_(std::move(own)), check_(std::move(check)) {}
+    PendingSave(std::shared_ptr<const Project> project, Workspace workspace, std::vector<SaveRequest> requests, std::function<Result<SavePlan>()> work,
+                Clock::time_point now);
 
+    std::shared_ptr<const Project> project_;
     Workspace workspace_;
-    SaveRequest request_;
-    Problems own_;
-    Background<CheckAnswer> check_;
+    std::vector<SaveRequest> requests_;
+    std::function<Result<SavePlan>()> work_;
+    Background<SavePlan> planning_;
 };
 
 } // namespace editor

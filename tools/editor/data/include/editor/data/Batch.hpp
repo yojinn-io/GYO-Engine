@@ -23,6 +23,7 @@ namespace editor::data {
 struct Part final {
     std::string path;
     std::optional<std::string> text;
+    Phrase held{}; // it stays a draft for this, whatever the game would say; empty: it may go
 };
 
 // What became of an index since base, which is what it was when its changing began. What others have put in it or taken

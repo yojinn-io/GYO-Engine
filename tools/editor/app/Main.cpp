@@ -1,3 +1,4 @@
+#include "editor/data/SaveAll.hpp"
 #include "editor/foundation/Project.hpp"
 #include "editor/foundation/Settings.hpp"
 #include "editor/level/Operations.hpp"
@@ -106,7 +107,7 @@ int Run(const std::span<const std::string> arguments) {
     if (arguments.size() >= 2 && editor::level::Operations().Find(arguments[1]) != nullptr) {
         const auto user = UserFolder();
         if (!user) return 3;
-        return editor::level::RunCommand(arguments.subspan(1), *user, std::cout, std::cerr);
+        return editor::level::RunCommand(arguments.subspan(1), *user, &editor::data::PlanSave, std::cout, std::cerr);
     }
     return Usage("not a command of the editor");
 }

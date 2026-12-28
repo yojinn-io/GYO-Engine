@@ -220,10 +220,13 @@ void Records::NoteScene(const std::string& scene, std::vector<SeenFile>* const s
     });
 }
 
+bool Records::IsScene(const std::string_view path) const {
+    return std::ranges::any_of(project_->maps, [&](const MapEntry& map) { return map.scene == path; });
+}
+
 Problems Records::WrongInScene(const std::string_view scene) const {
     const auto file = files_.find(scene);
-    const bool isScene = std::ranges::any_of(project_->maps, [&](const MapEntry& map) { return map.scene == scene; });
-    if (!isScene || file == files_.end() || !file->second.content) return {};
+    if (!IsScene(scene) || file == files_.end() || !file->second.content) return {};
     const auto things = detail::RequireArray(file->second.content->Data(), "objects", "");
     if (!things) return {};
     Problems wrong;

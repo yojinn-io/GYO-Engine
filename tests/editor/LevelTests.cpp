@@ -1,5 +1,6 @@
 // The objects of a map: the scene file kept as it was written, ids, where things fit, the steps back, and the
 // operations the command line and the window share (K-9, K-10, K-14, K-15, K-16).
+#include "editor/data/SaveAll.hpp"
 #include "editor/foundation/JsonRead.hpp"
 #include "editor/level/Operations.hpp"
 
@@ -24,8 +25,12 @@ namespace {
 
 constexpr double kQuarter = std::numbers::pi / 2;
 Session Open(const fs::path& root) {
-    Session session = Need(OpenSession(ProjectFolder(root), "town", Utf8(root / "user")));
-    session.ask = [](const Candidate& candidate) { return Result<CheckAnswer>(CheckAnswer{{candidate.path}, {}}); };
+    Session session = Need(OpenSession(ProjectFolder(root), "town", Utf8(root / "user"), &data::PlanSave));
+    session.ask = [](const std::vector<Candidate>& asked) {
+        CheckAnswer answer;
+        for (const Candidate& one : asked) answer.checked.push_back(one.path);
+        return Result<CheckAnswer>(answer);
+    };
     return session;
 }
 
@@ -167,7 +172,7 @@ TEST_CASE("a draft is taken up again, and the ids it gave were never the game's"
 TEST_CASE("a draft taken back is gone once saved, and one that says nothing new is not taken up") {
     const auto root = MakeTown("level-draft-back");
     Session session = Open(root);
-    const PendingSave::Ask notBuilt = [](const Candidate&) -> Result<CheckAnswer> {
+    const PendingSave::Ask notBuilt = [](const std::vector<Candidate>&) -> Result<CheckAnswer> {
         return GYO::Engine::Base::Err(Error::Make(ErrorCode::NotBuilt, "no build"));
     };
     session.ask = notBuilt;
@@ -447,7 +452,7 @@ TEST_CASE("a backup that was left takes the place of what is open, or is set asi
         wait(level);
         CHECK(Backups(workspace).size() == 2);
         // Not while a save goes on.
-        REQUIRE(level.Save(session.ask, {}).has_value());
+        REQUIRE(level.Save(session.plan, session.ask, {}).has_value());
         CHECK(level.TakeUpLeft().error().code == ErrorCode::Busy);
         while (level.Saving()) static_cast<void>(level.PollSave({}));
         REQUIRE(level.Undo());
@@ -609,13 +614,13 @@ TEST_CASE("a check that ends after a later save has nothing to say") {
     Session session = Open(root);
     const auto answering = [](const std::string& detail) { return CheckAnswer{{kPath}, {{.path = kPath, .detail = detail}}}; };
     const auto end = std::make_shared<std::atomic<bool>>(false);
-    session.ask = [=](const Candidate&) -> Result<CheckAnswer> {
+    session.ask = [=](const std::vector<Candidate>&) -> Result<CheckAnswer> {
         while (!*end) std::this_thread::sleep_for(std::chrono::milliseconds(1));
         return answering("before");
     };
     REQUIRE(Need(Operations().CallText(session, op::kCheck, "{}")).has_value());
     REQUIRE(session.level.Remove(804).has_value());
-    session.ask = [=](const Candidate&) -> Result<CheckAnswer> { return answering("after"); };
+    session.ask = [=](const std::vector<Candidate>&) -> Result<CheckAnswer> { return answering("after"); };
     REQUIRE(Need(Operations().CallText(session, op::kSave, "{}")).has_value());
     while (session.level.Saving()) session.Poll(Session::Clock::now());
     *end = true;
@@ -847,7 +852,7 @@ TEST_CASE("the command line does one thing to a map, saves it through the game's
         std::vector<std::string> words{operation, game, map};
         words.insert(words.end(), more.begin(), more.end());
         std::ostringstream out;
-        const int status = RunCommand(words, user, out, out);
+        const int status = RunCommand(words, user, &data::PlanSave, out, out);
         said = out.str();
         return status;
     };

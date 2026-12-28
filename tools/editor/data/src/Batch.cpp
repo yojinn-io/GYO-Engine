@@ -97,6 +97,7 @@ Batch::Batch(Records now, Asset::Content catalogs, std::vector<Part> parts, std:
                                        {{.path = part.path, .message = Phrase{"records.unread", {{"file", part.path}}},
                                          .detail = GYO::Engine::Base::Describe(read.error())}}};
         }
+        if (!part.held.word.empty()) reasons[part.path] = {part.path, part.held, {}};
         moving_.push_back({std::move(part), std::move(content)});
     }
     whole_ = now_.With(ChangesOf(Indexes({})));
@@ -304,8 +305,8 @@ void Batch::Outside(const Problems& problems, const std::set<Place>& before, Rea
         const bool isPart = std::ranges::any_of(moving_, [&](const Moving& one) { return one.part.text && one.part.path == problem.path; });
         if (problem.severity != Severity::Error || problem.path.empty() || isPart || before.contains({problem.path, problem.object})) continue;
         for (const std::string& path : Blamed(problem)) {
-            HeldPart& held = reasons.try_emplace(path, HeldPart{path, {"batch.breaks", {}}, {}}).first->second;
-            if (held.why.word == "batch.breaks") held.problems.push_back(problem);
+            HeldPart& held = reasons.try_emplace(path, HeldPart{path, {"save.draft_breaks", {{"path", problem.path}}}, {}}).first->second;
+            if (held.why.word == "save.draft_breaks") held.problems.push_back(problem);
         }
     }
 }
@@ -328,9 +329,13 @@ void Batch::Settle() {
         with_ = now_.With(ChangesOf(Indexes(HeldPaths())));
         for (const Moving& one : moving_) {
             Problems errors = ErrorsIn(with_, one);
+            if (errors.empty() && one.part.text && ListedIn(with_, one.part.path) == nullptr && !with_.IsScene(one.part.path)) {
+                // Its index cannot be read, or has not got it any more.
+                reasons.emplace(one.part.path, HeldPart{one.part.path, {"save.draft_not_reached_unknown", {}}, {}});
+            }
             if (errors.empty()) continue;
             const auto waited = WaitsFor(errors);
-            Phrase why = waited ? Phrase{"batch.waits", {{"file", *waited}}} : Phrase{"save.draft_errors", {}};
+            Phrase why = waited ? Phrase{"save.draft_waits", {{"file", *waited}}} : Phrase{"save.draft_errors", {}};
             reasons.emplace(one.part.path, HeldPart{one.part.path, std::move(why), std::move(errors)});
         }
         CheckRegistrations(reasons);

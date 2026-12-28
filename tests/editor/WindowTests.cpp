@@ -1996,7 +1996,7 @@ TEST_CASE("the button takes back what is being typed; the keys do nothing to a m
 
 TEST_CASE("what the editor only shows is not started again, and what is wrong in it is said at it") {
     const auto root = MakeTown("window-only-shown");
-    const std::string raw = R"({"name": "content", "type": "raw", "label": {"ja": "中身", "en": "Content"}})";
+    const std::string raw = R"({"name": "content", "type": "raw", "label": {"ja": "中身", "en": "Contents"}})";
     std::string description = ReadFile(kContract / "description.json");
     REQUIRE(description.find(raw) != std::string::npos);
     description.replace(description.find(raw), raw.size(),

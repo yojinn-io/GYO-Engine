@@ -43,6 +43,7 @@ struct Session final {
 
     Level level;
     PendingSave::Ask ask;
+    PendingSave::Plan plan;
     std::optional<Background<CheckAnswer>> check{};
     // A check whose program did not end in its time, for the caller that would ask again by itself.
     std::optional<Background<CheckAnswer>> late{};
@@ -60,7 +61,8 @@ struct Session final {
 
 // The game is asked through BuildToAsk, looked for at every question.
 [[nodiscard]] PendingSave::Ask AskGame(std::shared_ptr<const Project> project, const Workspace& workspace);
-[[nodiscard]] Result<Session> OpenSession(const std::string& gameFolder, std::string_view map, const std::string& userFolder);
+[[nodiscard]] Result<Session> OpenSession(const std::string& gameFolder, std::string_view map, const std::string& userFolder,
+                                          PendingSave::Plan plan);
 
 using OperationTable = GYO::Engine::Shell::OperationTable<Session, Error>;
 [[nodiscard]] const OperationTable& Operations();
@@ -70,6 +72,7 @@ using OperationTable = GYO::Engine::Shell::OperationTable<Session, Error>;
 // <operation> <game folder> <map> [its words]: opens the map, does the one thing, saves what it changed and waits for
 // the game. The exit status: 0 done, 2 usage, 3 the map cannot be opened, 4 it cannot be done or written, 5 the game
 // did not take it: a check found errors, or the save is a draft.
-[[nodiscard]] int RunCommand(std::span<const std::string> words, const std::string& userFolder, std::ostream& out, std::ostream& err);
+[[nodiscard]] int RunCommand(std::span<const std::string> words, const std::string& userFolder, PendingSave::Plan plan, std::ostream& out,
+                             std::ostream& err);
 
 } // namespace editor::level

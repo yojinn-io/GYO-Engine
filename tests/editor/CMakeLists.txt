@@ -4,7 +4,7 @@
 # RecordDescriptionTests.cpp and RecordsTests.cpp, contract/data). What a
 # window stands on (ViewTests.cpp), and in the gui variant the window (WindowTests.cpp; WindowGpuTests.cpp on a GPU). No
 # game is linked.
-add_executable(gyo_editor_tests BatchTests.cpp ChancesTests.cpp DescriptionTests.cpp LevelTests.cpp ProjectTests.cpp RecordDescriptionTests.cpp RecordsTests.cpp SavingTests.cpp TestMain.cpp ViewTests.cpp)
+add_executable(gyo_editor_tests BatchTests.cpp ChancesTests.cpp DescriptionTests.cpp LevelTests.cpp ProjectTests.cpp RecordDescriptionTests.cpp RecordsTests.cpp SaveAllTests.cpp SavingTests.cpp TestMain.cpp ViewTests.cpp)
 target_link_libraries(gyo_editor_tests PRIVATE gyo_editor_foundation_gui gyo_editor_data gyo_editor_level GYO::Json doctest::doctest)
 target_compile_definitions(gyo_editor_tests PRIVATE
     GYO_EDITOR_CONTRACT="${CMAKE_CURRENT_SOURCE_DIR}/contract"

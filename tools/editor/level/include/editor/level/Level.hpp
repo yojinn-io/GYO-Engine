@@ -85,11 +85,13 @@ public:
     [[nodiscard]] Result<Candidate> Written() const;
     // Begins to save the last step, leaving an open drag out. Busy while the save before it goes on. ChangedOutside when
     // the draft there is another's, as the command line leaves one: it stays as it is. What the game's file already says
-    // is saved without asking the game, and its draft goes.
-    [[nodiscard]] Result<void> Save(PendingSave::Ask ask, PendingSave::Clock::time_point now);
+    // is saved without asking the game, and its draft goes. The drafts of other files go with it as the plan finds.
+    [[nodiscard]] Result<void> Save(PendingSave::Plan plan, PendingSave::Ask ask, PendingSave::Clock::time_point now);
     [[nodiscard]] bool Saving() const noexcept { return saving_.has_value(); }
     // How it ended, once.
     [[nodiscard]] std::optional<Result<SaveOutcome>> PollSave(PendingSave::Clock::time_point now);
+    // How the last one ended for other files.
+    [[nodiscard]] const PendingSave::Outcomes& SavedToo() const noexcept { return savedToo_; }
 
     // Whether the game's file is another than the one this was made from.
     [[nodiscard]] bool ChangedOutside() const;
@@ -138,7 +140,7 @@ public:
 
 private:
     struct Taken final {
-        std::optional<PendingSave> save; // none: nothing to write
+        PendingSave save;
         History<Scene>::Step step;
         std::string text;
     };
@@ -180,6 +182,7 @@ private:
     std::optional<Drafted> draft_;
     std::string aside_;
     std::optional<Taken> saving_;
+    PendingSave::Outcomes savedToo_;
     struct Left final {
         std::string name; // Workspace::AllOf
         Kept kept;
