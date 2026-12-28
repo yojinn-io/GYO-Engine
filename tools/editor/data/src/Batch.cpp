@@ -23,9 +23,9 @@ std::string Around(const std::string& member) {
 
 // theirs with what mine took out of base gone and what it put in there, each after the one it follows in mine.
 template <class Goes>
-std::vector<std::string> Merged(const std::vector<std::string>& theirs, const IndexEdit& edit, const Goes& goes) {
+std::vector<std::string> Merged(const std::vector<std::string>& theirs, const IndexEdit& edit, const bool onlyAdds, const Goes& goes) {
     std::vector<std::string> merged = theirs;
-    std::erase_if(merged, [&](const std::string& name) { return Has(edit.base, name) && !Has(edit.mine, name) && goes(name); });
+    std::erase_if(merged, [&](const std::string& name) { return !onlyAdds && Has(edit.base, name) && !Has(edit.mine, name) && goes(name); });
     auto after = merged.begin();
     for (const std::string& name : edit.mine) {
         if (const auto there = std::ranges::find(merged, name); there != merged.end()) after = std::next(there);
@@ -40,10 +40,53 @@ std::string ListText(const std::vector<std::string>& names) {
     return text.empty() ? "[]" : text + "]";
 }
 
+void NoteReferences(const std::vector<Field>& fields, std::set<std::string>& lists) {
+    for (const Field& field : fields) {
+        if (field.type == FieldType::Reference) lists.insert(field.list);
+        NoteReferences(field.fields, lists);
+        for (const Case& one : field.cases) NoteReferences(one.fields, lists);
+    }
+}
+
+// The kinds, each after those it refers to; of those that refer to each other the description's order.
+std::vector<const RecordKind*> ReferencedFirst(const std::vector<RecordKind>& kinds) {
+    std::vector<const RecordKind*> ordered;
+    std::set<std::string> seen;
+    const auto add = [&](const auto& self, const RecordKind& kind) -> void {
+        if (!seen.insert(kind.name).second) return;
+        std::set<std::string> lists;
+        NoteReferences(kind.fields, lists);
+        for (const RecordKind& other : kinds) {
+            if (lists.contains(other.name)) self(self, other);
+        }
+        ordered.push_back(&kind);
+    };
+    for (const RecordKind& kind : kinds) add(add, kind);
+    return ordered;
+}
+
+bool IsRegistered(const Asset::Content& catalogs, const std::string& path) {
+    return std::ranges::any_of(catalogs.catalogs, [&](const Asset::Catalog& catalog) {
+        return std::ranges::find(catalog.assets, path, &Asset::CatalogEntry::path) != catalog.assets.end();
+    });
+}
+
 } // namespace
 
-Batch::Batch(Records now, std::vector<Part> parts, std::vector<IndexEdit> indexes)
-    : now_(std::move(now)), with_(now_), whole_(now_), indexes_(std::move(indexes)) {
+Problems Unregistered(const Records& all, const Asset::Content& catalogs) {
+    Problems problems;
+    for (const RecordKind& kind : all.Kinds().records) {
+        const std::vector<Entry>* const entries = all.Of(kind.name);
+        if (entries == nullptr) continue;
+        for (const Entry& entry : *entries) {
+            if (!IsRegistered(catalogs, entry.path)) problems.push_back({.path = entry.path, .message = Phrase{"batch.unregistered", {}}});
+        }
+    }
+    return problems;
+}
+
+Batch::Batch(Records now, Asset::Content catalogs, std::vector<Part> parts, std::vector<IndexEdit> indexes)
+    : now_(std::move(now)), with_(now_), whole_(now_), catalogs_(std::move(catalogs)), indexes_(std::move(indexes)) {
     Reasons reasons;
     for (Part& part : parts) {
         std::shared_ptr<const FileContent> content;
@@ -76,7 +119,7 @@ Records::Changes Batch::ChangesOf(const std::vector<Candidate>& indexes) const {
     return changes;
 }
 
-std::vector<Candidate> Batch::Indexes(const std::set<std::string>& without) const {
+std::vector<Candidate> Batch::Indexes(const std::set<std::string>& without, const bool onlyAdds) const {
     std::vector<Candidate> changed;
     for (const IndexEdit& edit : indexes_) {
         const RecordKind* const kind = now_.Kinds().FindRecord(edit.kind);
@@ -85,7 +128,7 @@ std::vector<Candidate> Batch::Indexes(const std::set<std::string>& without) cons
         if (kind == nullptr || entries == nullptr || !file) continue; // what needs it is found wrong without it
         std::vector<std::string> theirs;
         for (const Entry& entry : *entries) theirs.push_back(entry.name);
-        const auto merged = Merged(theirs, edit, [&](const std::string& name) {
+        const auto merged = Merged(theirs, edit, onlyAdds, [&](const std::string& name) {
             const auto path = Asset::ResolveReferencePath(kind->index, name);
             return path && !without.contains(*path);
         });
@@ -103,12 +146,100 @@ std::vector<Candidate> Batch::Going() const {
     return going;
 }
 
-std::vector<std::string> Batch::GoingAway() const {
-    std::vector<std::string> away;
-    for (const Moving& one : moving_) {
-        if (!one.part.text) away.push_back(one.part.path);
+const Entry* Batch::ListedIn(const Records& all, const std::string& path) const {
+    for (const RecordKind& kind : all.Kinds().records) {
+        const std::vector<Entry>* const entries = all.Of(kind.name);
+        if (entries == nullptr) continue;
+        if (const auto entry = std::ranges::find(*entries, path, &Entry::path); entry != entries->end()) return &*entry;
     }
-    return away;
+    return nullptr;
+}
+
+std::vector<asset_builder::RegistrationRequest> Batch::Requests() const {
+    std::vector<asset_builder::RegistrationRequest> requests;
+    for (const Moving& one : moving_) {
+        const Entry* const entry = one.part.text ? ListedIn(with_, one.part.path) : nullptr;
+        if (entry == nullptr || entry->kind->registerId.empty() || IsRegistered(catalogs_, entry->path)) continue;
+        requests.push_back({.id = WithId(entry->kind->registerId, entry->id), .type = entry->kind->registerType, .path = entry->path});
+    }
+    return requests;
+}
+
+void Batch::CheckRegistrations(Reasons& reasons) const {
+    Asset::Content planned = catalogs_;
+    for (const asset_builder::RegistrationRequest& request : Requests()) {
+        auto plan = asset_builder::PlanCatalogEdits(planned, std::span(&request, 1));
+        // An id that is there already is another file's.
+        if (plan && !plan->registrations.front().previousPath) {
+            planned = std::move(plan->planned);
+            continue;
+        }
+        Problem problem{.path = request.path, .message = Phrase{"batch.cannot_register", {{"id", request.id}}}};
+        if (!plan) problem.detail = GYO::Engine::Base::Describe(plan.error());
+        reasons.try_emplace(request.path, HeldPart{request.path, {"save.draft_errors", {}}, {std::move(problem)}});
+    }
+}
+
+std::vector<Part> Batch::Writes() const {
+    std::vector<Part> writes;
+    const auto write = [&](const std::string& path, const std::string& text) { writes.push_back({path, text}); };
+    const auto catalogs = [&](const Asset::Content& from, const std::vector<asset_builder::RegistrationRequest>& requests,
+                              const std::vector<std::string>& removals) {
+        auto plan = asset_builder::PlanCatalogEdits(from, requests, removals);
+        if (!plan) return from; // each was planned before it was let through
+        for (const asset_builder::CatalogEdit& edit : plan->edits) write(edit.contentPath, edit.text);
+        return std::move(plan->planned);
+    };
+    const auto indexOf = [](const std::vector<Candidate>& indexes, const RecordKind& kind) {
+        const auto found = std::ranges::find(indexes, kind.index, &Candidate::path);
+        return found == indexes.end() ? nullptr : &*found;
+    };
+    const auto kinds = ReferencedFirst(now_.Kinds().records);
+    const std::vector<Candidate> grown = Indexes(HeldPaths(), true);
+    const std::vector<Candidate> whole = Indexes(HeldPaths());
+
+    std::set<std::string> written;
+    for (const Moving& one : moving_) {
+        if (!one.part.text || ListedIn(now_, one.part.path) != nullptr || ListedIn(with_, one.part.path) == nullptr) continue;
+        write(one.part.path, *one.part.text);
+        written.insert(one.part.path);
+    }
+    const Asset::Content registered = catalogs(catalogs_, Requests(), {});
+    for (const RecordKind* const kind : kinds) {
+        if (const Candidate* const index = indexOf(grown, *kind)) write(index->path, index->text);
+        for (const Moving& one : moving_) {
+            const Entry* const entry = one.part.text && !written.contains(one.part.path) ? ListedIn(now_, one.part.path) : nullptr;
+            if (entry == nullptr || entry->kind->name != kind->name) continue;
+            write(one.part.path, *one.part.text);
+            written.insert(one.part.path);
+        }
+    }
+    for (const Moving& one : moving_) { // the scenes
+        if (one.part.text && !written.contains(one.part.path)) write(one.part.path, *one.part.text);
+    }
+
+    for (auto kind = kinds.rbegin(); kind != kinds.rend(); ++kind) {
+        const Candidate* const before = indexOf(grown, **kind);
+        const Candidate* const index = indexOf(whole, **kind);
+        if (index != nullptr && (before == nullptr || before->text != index->text)) write(index->path, index->text);
+    }
+    std::vector<std::string> removals;
+    for (const Moving& one : moving_) {
+        const Entry* const entry = one.part.text ? nullptr : ListedIn(now_, one.part.path);
+        if (entry == nullptr || entry->kind->registerId.empty()) continue;
+        const std::string id = WithId(entry->kind->registerId, entry->id);
+        // Only what a new one would have been given: another id is somebody's own.
+        for (const Asset::Catalog& catalog : registered.catalogs) {
+            for (const Asset::CatalogEntry& asset : catalog.assets) {
+                if (asset.id.Text() == id && asset.path == entry->path && asset.type == entry->kind->registerType) removals.push_back(id);
+            }
+        }
+    }
+    static_cast<void>(catalogs(registered, {}, removals));
+    for (const Moving& one : moving_) {
+        if (!one.part.text) writes.push_back(one.part);
+    }
+    return writes;
 }
 
 Problems Batch::ErrorsIn(const Records& all, const Moving& moving) {
@@ -198,6 +329,7 @@ void Batch::Settle() {
             Phrase why = waited ? Phrase{"batch.waits", {{"file", *waited}}} : Phrase{"save.draft_errors", {}};
             reasons.emplace(one.part.path, HeldPart{one.part.path, std::move(why), std::move(errors)});
         }
+        CheckRegistrations(reasons);
         Outside(with_.Wrong(), before, reasons);
     } while (Hold(std::move(reasons)));
 }

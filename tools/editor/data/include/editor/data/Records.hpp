@@ -22,6 +22,9 @@ namespace editor::data {
 // Those of words.json here; who shows them puts them with the foundation's and the other workspaces'.
 [[nodiscard]] const Words& OwnWords();
 
+// The description's pattern of a file, an id or a line with a record's id in it.
+[[nodiscard]] std::string WithId(std::string pattern, std::string_view id);
+
 struct Entry final {
     const RecordKind* kind; // the project's; there while a Records with the entry is
     std::string name; // the file as the index writes it: what a reference by file says

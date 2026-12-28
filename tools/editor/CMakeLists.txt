@@ -57,7 +57,9 @@ add_library(gyo_editor_data STATIC data/src/Batch.cpp data/src/Chances.cpp data/
 target_include_directories(gyo_editor_data
     PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/data/include"
     PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/data/src")
-target_link_libraries(gyo_editor_data PUBLIC gyo_editor_foundation GYO::Json PRIVATE GYO::Asset)
+# Registration in the catalogs is AssetBuilder's: it may not be in this build itself.
+add_subdirectory(../asset_builder/registration asset_builder_registration)
+target_link_libraries(gyo_editor_data PUBLIC gyo_editor_foundation gyo_asset_builder_registration GYO::Asset GYO::Json)
 gyo_embed_text(gyo_editor_data FILE data/words.json NAMESPACE editor::detail
     FUNCTION DataWordsText HEADER DataWordsText.hpp)
 

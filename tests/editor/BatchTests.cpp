@@ -15,6 +15,8 @@ using namespace editor_tests;
 
 namespace {
 
+namespace Asset = GYO::Engine::Asset;
+
 using Said = std::vector<std::string>;
 
 const std::string kCrate = "loot/crate.json";
@@ -39,7 +41,17 @@ struct Given final {
         return {"loot_tables", Text(kLoot), {"kit.json", "crate.json"}, mine};
     }
     [[nodiscard]] Batch Of(std::vector<Part> parts, std::vector<IndexEdit> indexes = {}) const {
-        return {example.Read(), std::move(parts), std::move(indexes)};
+        return {example.Read(), Catalogs(), std::move(parts), std::move(indexes)};
+    }
+    [[nodiscard]] Asset::Content Catalogs() const {
+        auto content = Asset::ReadContent(Utf8(example.root / "content"));
+        REQUIRE(content.has_value());
+        return std::move(*content);
+    }
+    void Register(const std::string& id, const std::string& type, const std::string& path) const {
+        example.Change("asset_catalog.json", "\"assets\": [",
+                       "\"assets\": [{\"id\": \"" + id + "\", \"type\": \"" + type + "\", \"path\": \"" + path + "\"}" +
+                           (Text("asset_catalog.json").find("\"id\"") == std::string::npos ? "" : ", "));
     }
 
     Example example;
@@ -53,6 +65,18 @@ Said Going(const Batch& batch) {
     Said paths;
     for (const Candidate& one : batch.Going()) paths.push_back(one.path);
     return paths;
+}
+
+Said Away(const Batch& batch) {
+    Said paths;
+    for (const Part& one : batch.Writes()) {
+        if (!one.text) paths.push_back(one.path);
+    }
+    return paths;
+}
+
+std::string Item(const std::string& id) {
+    return R"({"version": 1, "id": ")" + id + R"(", "name": {"line": "item.)" + id + R"(.name", "ja": "a", "en": "b"}, "slots": ["pocket"]})";
 }
 
 // "path word value", in the order they were held.
@@ -182,18 +206,18 @@ TEST_CASE("one taken out goes from the index and its file with it, but not while
         return edit;
     };
     const Batch free = given.Of({{"loot/old.json", {}}}, {without("old.json")});
-    CHECK(free.GoingAway() == Said{"loot/old.json"});
+    CHECK(Away(free) == Said{"loot/old.json"});
     CHECK(Going(free) == Said{kLoot});
     // The crate gives the kit, and so does a thing of the map.
     const Batch used = given.Of({{kKit, {}}}, {without("kit.json")});
     CHECK(Held(used) == Said{kKit + " batch.breaks"});
-    CHECK(used.GoingAway().empty());
+    CHECK(Away(used).empty());
     CHECK(Going(used).empty());
     // With what referred to it changed as well.
     const Batch both = given.Of({{kKit, {}}, given.But(kCrate, "\"table\": \"kit\"", "\"table\": \"old\""), given.But(kTown, "\"kit\"", "\"old\"")},
                                 {without("kit.json")});
     CHECK(Held(both).empty());
-    CHECK(both.GoingAway() == Said{kKit});
+    CHECK(Away(both) == Said{kKit});
 }
 
 TEST_CASE("what others put into the index meanwhile stays, and what they took out does not come back") {
@@ -212,4 +236,74 @@ TEST_CASE("what others put into the index meanwhile stays, and what they took ou
     CHECK(later.Going().front().text.find(R"(["inn.json", "theirs.json", "crate.json"])") != std::string::npos);
     // Nothing of mine in it: it is not written.
     CHECK(Going(given.Of({given.But(kNailer, "16.125", "20")}, {given.Tables({"kit.json", "crate.json"})})) == Said{kNailer});
+}
+
+TEST_CASE("wherever the writing stops, everything reads, and all of the new ones are registered") {
+    const Given given("batch-writes");
+    given.Register("example.loot.kit", "text", kKit);
+    given.Register("example.loot.crate", "text", kCrate);
+    IndexEdit items{"items", given.Text("items/items.json"), {"nailer/item.json", "nails/item.json", "pack/item.json"}, {}};
+    items.mine = items.base;
+    items.mine.push_back("tape/item.json");
+    // Given from what refers to what is referred to: the other way round is what is written.
+    const Batch batch = given.Of({given.But(kTown, "\"kit\"", "\"inn\""),
+                                  given.But(kSmith, "鍛冶屋", "鍛冶"),
+                                  given.But(kCrate, "\"table\": \"kit\"", "\"table\": \"inn\""),
+                                  {kKit, {}},
+                                  {"loot/inn.json", Table("inn", R"("item": "tape")")},
+                                  {"items/tape/item.json", Item("tape")},
+                                  given.But(kNailer, "16.125", "20")},
+                                 {given.Tables({"inn.json", "crate.json"}), items});
+    REQUIRE(Held(batch).empty());
+    const std::vector<Part> writes = batch.Writes();
+    Said paths;
+    for (const Part& one : writes) paths.push_back(one.path + (one.text ? "" : " goes"));
+    CHECK(paths == Said{"loot/inn.json", "items/tape/item.json", "asset_catalog.json", kNailer, "items/items.json", kLoot, kCrate, kSmith, kTown,
+                        kLoot, "asset_catalog.json", kKit + " goes"});
+
+    const std::size_t before = Unregistered(given.example.Read(), given.Catalogs()).size();
+    for (const Part& one : writes) {
+        CAPTURE(one.path);
+        if (one.text) given.example.Write(one.path, *one.text);
+        else fs::remove(given.example.root / "content" / one.path);
+        const Records now = given.example.Read();
+        CHECK_FALSE(HasError(now.Wrong()));
+        CHECK(now.WrongInScene(kTown).empty());
+        CHECK(Unregistered(now, given.Catalogs()).size() <= before);
+    }
+    CHECK(Said{given.Text(kLoot)} == Said{"{\n  \"version\": 1,\n  \"tables\": [\"inn.json\", \"crate.json\"]\n}\n"});
+    const std::string catalog = given.Text("asset_catalog.json");
+    CHECK(catalog.find("example.loot.kit") == std::string::npos);
+    CHECK(catalog.find("example.loot.crate") != std::string::npos);
+    CHECK(catalog.find("example.loot.inn") != std::string::npos);
+    CHECK(catalog.find("example.item.tape") != std::string::npos);
+}
+
+TEST_CASE("one a catalog cannot take stays with what needs it, and an entry of somebody's own is left") {
+    const Given given("batch-registered");
+    given.Register("example.loot.inn", "text", "loot/other.json");
+    given.Register("example.loot.old", "text", "loot/elsewhere.json");
+    given.Register("own.old", "text", "loot/old.json");
+    given.example.Write("loot/old.json", Table("old", R"("item": "pack")"));
+    given.example.Write(kLoot, R"({"version": 1, "tables": ["kit.json", "old.json", "crate.json"]})");
+    const IndexEdit tables{"loot_tables", given.Text(kLoot), {"kit.json", "old.json", "crate.json"}, {"kit.json", "crate.json", "inn.json", "bar.json"}};
+    const Batch batch = given.Of({{"loot/inn.json", Table("inn", R"("item": "pack")")},
+                                  {"loot/bar.json", Table("bar", R"("table": "inn")")},
+                                  {"loot/old.json", {}}},
+                                 {tables});
+    CHECK(Held(batch) == Said{"loot/inn.json save.draft_errors", "loot/bar.json batch.waits loot/inn.json"});
+    CHECK(batch.Held().front().problems.front().message == Phrase{"batch.cannot_register", {{"id", "example.loot.inn"}}});
+    CHECK(Away(batch) == Said{"loot/old.json"});
+    CHECK(batch.Writes().size() == 2); // the index and the file: no catalog
+}
+
+TEST_CASE("the files no catalog has are told") {
+    const Given given("batch-unregistered");
+    given.Register("own.kit", "text", kKit);
+    const Problems told = Unregistered(given.example.Read(), given.Catalogs());
+    Said paths;
+    for (const Problem& one : told) paths.push_back(one.path);
+    CHECK(std::ranges::find(paths, kKit) == paths.end());
+    CHECK(std::ranges::find(paths, kCrate) != paths.end());
+    CHECK(paths.size() == 7);
 }

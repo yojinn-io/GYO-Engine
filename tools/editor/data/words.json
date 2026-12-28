@@ -9,6 +9,8 @@
     {"word": "records.same_id", "ja": "ID「{id}」は {file} でも使われています", "en": "{file} has the id \"{id}\" too"},
     {"word": "records.same_line", "ja": "台詞「{line}」が {file} では別の文です", "en": "The line \"{line}\" says something else in {file}"},
     {"word": "batch.waits", "ja": "下書きとして保存しました。{file} がゲームに反映されると、これも反映できます", "en": "Saved as a draft. It can go into the game once {file} does"},
-    {"word": "batch.breaks", "ja": "下書きとして保存しました。反映すると、ゲームが読めなくなるファイルがあります", "en": "Saved as a draft. With it, the game could not read some other files"}
+    {"word": "batch.breaks", "ja": "下書きとして保存しました。反映すると、ゲームが読めなくなるファイルがあります", "en": "Saved as a draft. With it, the game could not read some other files"},
+    {"word": "batch.unregistered", "ja": "素材の一覧（カタログ）に登録されていません", "en": "It is not registered in a catalog"},
+    {"word": "batch.cannot_register", "ja": "素材の一覧（カタログ）に「{id}」として登録できません", "en": "It cannot be registered in a catalog as \"{id}\""}
   ]
 }

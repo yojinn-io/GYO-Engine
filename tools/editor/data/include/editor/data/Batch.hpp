@@ -3,6 +3,10 @@
 #include "editor/data/Records.hpp"
 #include "editor/foundation/GameProgram.hpp"
 
+#include "asset_builder/CatalogEdits.hpp"
+
+#include "engine/asset/Catalog.hpp"
+
 #include <cstdint>
 #include <map>
 #include <memory>
@@ -37,18 +41,23 @@ struct HeldPart final {
     Problems problems; // its own, or those it would make in files that are not in the batch
 };
 
+// Every file the records are made of that no catalog has: the game's build would leave it out.
+[[nodiscard]] Problems Unregistered(const Records& all, const GYO::Engine::Asset::Content& catalogs);
+
 // Which of the files saved together may go into the game's, so that the game reads all of its data after it. One with
 // something wrong stays, and so does what needs it and what would make a file outside of the batch wrong; the others go.
 // What was wrong before holds nothing back. It reads and writes no file and asks no game: whoever has it does.
 class Batch final {
 public:
-    // now: the records as the disk has them.
-    Batch(Records now, std::vector<Part> parts, std::vector<IndexEdit> indexes);
+    // now, catalogs: as the disk has them.
+    Batch(Records now, GYO::Engine::Asset::Content catalogs, std::vector<Part> parts, std::vector<IndexEdit> indexes);
 
     // The files as they are to be, the indexes with them; those to go are not here. Empty: nothing is left to write.
     [[nodiscard]] std::vector<Candidate> Going() const;
-    // The records' files to go.
-    [[nodiscard]] std::vector<std::string> GoingAway() const;
+    // What to write, one file after the other, and those to go (no text) at the end. Wherever it stops the game reads its
+    // data, but for one case: two files it already reads, changed so that neither reads with what the other was. First
+    // everything is added, what is referred to before what refers to it; then what goes is taken out.
+    [[nodiscard]] std::vector<Part> Writes() const;
     [[nodiscard]] const std::vector<HeldPart>& Held() const noexcept { return held_; }
 
     // What the game said of the disk's files, and of Going. False when it held none back: Going may be written. Ask it
@@ -70,8 +79,13 @@ private:
     void Settle();
     [[nodiscard]] std::set<std::string> HeldPaths() const;
     [[nodiscard]] Records::Changes ChangesOf(const std::vector<Candidate>& indexes) const;
-    // Those that change, with what this batch adds and takes out but for the files of without.
-    [[nodiscard]] std::vector<Candidate> Indexes(const std::set<std::string>& without) const;
+    // Those that change, with what this batch adds, and takes out unless it is only to add, but for the files of without.
+    [[nodiscard]] std::vector<Candidate> Indexes(const std::set<std::string>& without, bool onlyAdds = false) const;
+    [[nodiscard]] const Entry* ListedIn(const Records& all, const std::string& path) const;
+    // How the going ones that no catalog has are to be in one.
+    [[nodiscard]] std::vector<asset_builder::RegistrationRequest> Requests() const;
+    // Holds those a catalog cannot take.
+    void CheckRegistrations(Reasons& reasons) const;
     // The held one that has what every one of the errors misses; none when there is another error.
     [[nodiscard]] std::optional<std::string> WaitsFor(const Problems& errors) const;
     // The errors of the editor in a file, those of a scene's values too.
@@ -84,6 +98,7 @@ private:
     Records now_;
     Records with_;  // with what still goes
     Records whole_; // with everything that was given
+    GYO::Engine::Asset::Content catalogs_;
     std::vector<Moving> moving_; // what still goes
     std::vector<IndexEdit> indexes_;
     std::vector<HeldPart> held_;
