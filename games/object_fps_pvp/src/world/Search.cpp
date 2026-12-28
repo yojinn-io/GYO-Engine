@@ -60,6 +60,7 @@ std::vector<K::EntityId> SearchOrderOf(const GameRules& rules, const ItemTree& t
     switch (rules.tables.search.order) {
     case sim::SearchOrder::Slots:
         for (const HeldEntry* entry : tree.InPlaceOrder()) order.push_back(entry->id);
+        for (const HeldEntry* entry : tree.ShutAway()) order.push_back(entry->id);
         break;
     }
     return order;

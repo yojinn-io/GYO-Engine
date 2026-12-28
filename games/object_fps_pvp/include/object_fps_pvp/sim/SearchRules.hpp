@@ -13,7 +13,7 @@ namespace object_fps_pvp::sim {
 //
 // seconds: how long each item takes to be revealed, the first one too. order: which item comes next -- "slots", the
 // holder's slots in their order, a container's own items in pre-order before the next slot (the order items are put
-// into a holder: world::ItemTree::InPlaceOrder).
+// into a holder: world::ItemTree::InPlaceOrder), last what is inside a pack not worn (world::ItemTree::ShutAway).
 enum class SearchOrder : unsigned char { Slots = 0 };
 
 struct SearchRules final {

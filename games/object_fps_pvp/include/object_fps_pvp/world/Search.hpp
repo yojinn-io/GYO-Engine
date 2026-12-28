@@ -121,7 +121,7 @@ template <class Held, class Items, class Stacks>
 
 // The items of a holder no player holds (its tree), in the order a search reveals them (sim::SearchOrder::Slots): the
 // item in each place, the places in ItemTree::Places' order -- the holder's own slots, then its containers in
-// pre-order.
+// pre-order; last what is inside the containers that are shut there (ItemTree::ShutAway: a pack not worn).
 [[nodiscard]] std::vector<K::EntityId> SearchOrderOf(const GameRules& rules, const ItemTree& tree);
 
 // The wire form of the search (sent to the player's own connection only).

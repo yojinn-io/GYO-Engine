@@ -30,10 +30,18 @@ struct PlacedItem final {
     std::uint32_t left = 0;
 };
 
-// What a move did: refused as a request of the World's is (the list as it was), or done, left the count of a stack that
-// stays where it was.
+// What a move did: refused as a request of the World's is (the list as it was), or done: the slots it went to (as
+// PlacedItem's; none: it was there already) and left, the count of a stack that stays where it was.
 struct MovedItem final {
     std::optional<world::ItemRefusal> refused;
+    std::vector<std::string> slots;
+    std::uint32_t left = 0;
+};
+
+// Where an item put into one holder went: PlacedItem's, but for why it did not.
+struct PlacedIn final {
+    std::optional<world::PlaceProblem> problem;
+    std::vector<std::string> slots;
     std::uint32_t left = 0;
 };
 
@@ -51,15 +59,17 @@ public:
     PlacedItem Place(const world::PickupContent& item, std::span<const world::CarriedItem> contents = {});
 
     // Places the item whole, what is inside it with it, into one slot: the slot named slot of the holder at holder (the
-    // indices that reach it from the top of the list; none: the character). The place's problem (world::CheckPlace, a
-    // holder not in the list being NoSuchSlot): the list is as it was.
-    std::optional<world::PlaceProblem> PlaceIn(const world::PickupContent& item, std::span<const world::CarriedItem> contents,
-                                               std::span<const std::size_t> holder, std::string_view slot);
+    // indices that reach it from the top of the list; none: the character). No slot named: what the container at holder
+    // takes of it, where world::TakenBy finds. A problem (world::CheckPlace's or TakenBy's, a holder not in the list being
+    // NoSuchSlot): the list is as it was.
+    PlacedIn PlaceIn(const world::PickupContent& item, std::span<const world::CarriedItem> contents, std::span<const std::size_t> holder,
+                     std::optional<std::string_view> slot);
 
     // The item at item moved into the slot named slot of the holder at holder, as a request of the World's moves it
     // (world::PlanMove): whole into a free slot (at the end of its new list), a stack as much as fits onto one of its
-    // kind, else the two change places. No item there: Gone; no such holder: NoSuchSlot.
-    MovedItem Move(std::span<const std::size_t> item, std::span<const std::size_t> holder, std::string_view slot);
+    // kind, else the two change places. No slot named: into the container at holder where world::TakenBy finds, as a Stow
+    // of the World's. No item there: Gone; no such holder: NoSuchSlot.
+    MovedItem Move(std::span<const std::size_t> item, std::span<const std::size_t> holder, std::optional<std::string_view> slot);
     // The id in Tree of the item in the slot named slot of the holder at holder (none: 0).
     [[nodiscard]] GYO::Kernel::EntityId InSlot(std::span<const std::size_t> holder, std::string_view slot) const;
 
@@ -72,6 +82,10 @@ public:
     [[nodiscard]] std::span<const std::size_t> PathOf(GYO::Kernel::EntityId id) const noexcept;
 
 private:
+    // An item given (in no list yet) put into the tree by a plan's effects: the slots it went to.
+    std::vector<std::string> Put(const world::PickupContent& item, std::span<const world::CarriedItem> contents, std::span<const world::MoveEffect> effects);
+    // The number a plan names an item given by: one none of the tree's items has.
+    [[nodiscard]] GYO::Kernel::EntityId Given() const noexcept { return static_cast<GYO::Kernel::EntityId>(paths_.size() + 1); }
     // The tree read again (after a change).
     void Index();
     [[nodiscard]] world::CarriedItem& At(std::size_t id);
@@ -79,9 +93,10 @@ private:
     [[nodiscard]] std::vector<world::CarriedItem>& ContentsOf(GYO::Kernel::EntityId holder);
     void Erase(GYO::Kernel::EntityId id);
     // The id of the holder at the indices (none: the character; not in the list: 0), and the number of its slot named
-    // slot (it has none: 0).
+    // slot (it has none: 0); and back, the name of a holder's slot by its number.
     [[nodiscard]] GYO::Kernel::EntityId IdOf(std::span<const std::size_t> path) const;
     [[nodiscard]] std::uint32_t SlotOf(GYO::Kernel::EntityId holder, std::string_view slot) const;
+    [[nodiscard]] std::string NameOf(GYO::Kernel::EntityId holder, std::uint32_t slot) const;
 
     const world::GameRules& rules_;
     std::vector<world::CarriedItem> carried_;
