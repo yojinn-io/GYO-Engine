@@ -21,6 +21,7 @@
 #include <cmath>
 #include <filesystem>
 #include <functional>
+#include <limits>
 #include <map>
 #include <optional>
 #include <set>
@@ -335,9 +336,9 @@ std::vector<Tried> ThreeOf(const std::vector<std::pair<double, bool>>& numbers) 
 constexpr std::string_view kUnlisted = "no_such_member";
 
 std::vector<Tried> ValuesOf(const Json::ObjectView& field, const std::map<std::string, std::string>& raw);
-// The fields whose greatest value is held down further by what only the game knows (a rule): the stack, the magazine, all
-// that the table gives. LootTests and PickupTests have those.
-bool GreatestIsTheGames(const std::string& name) { return name == "rolls" || name == "rounds" || name == "count"; }
+// The field whose greatest value is held down further by what only the game knows (a rule): all that the table gives.
+// LootTests has it.
+bool GreatestIsTheGames(const std::string& name) { return name == "rolls"; }
 
 // object: its name, or none.
 std::vector<Tried> GroupsOf(const FieldList& fields, const std::map<std::string, std::string>& raw, const std::string& object = {}) {
@@ -505,8 +506,10 @@ void BothLanguages(const Json::Value& value, const std::string& where, std::size
     }
 }
 
-// The tables of the description's lists. The items and the weapons as their files have them; each loot table gives one item:
-// how many a table gives next to the places there are is no field's to say.
+// The tables of the description's lists. The items and the weapons as their files have them, but for what a stack and a
+// magazine hold, which is as much as a field may say: an author may change it, and that a number is above it is a rule's
+// to say (LootTests, PickupTests). Each loot table gives one item: how many a table gives next to the places there are is
+// no field's to say.
 OwnTables ListedTables() {
     namespace PS = object_fps_pvp::sim;
     OwnTables tables;
@@ -516,10 +519,15 @@ OwnTables ListedTables() {
     };
     const std::vector<std::string> weapons = ReadList("weapons", true);
     tables.weapons.clear();
-    for (const std::string& file : weapons) tables.weapons.push_back(PS::ParseWeapon(text("weapons", file), error).value());
+    constexpr std::uint32_t most = std::numeric_limits<std::uint32_t>::max();
+    for (const std::string& file : weapons) {
+        PS::WeaponDefinition& weapon = tables.weapons.emplace_back(PS::ParseWeapon(text("weapons", file), error).value());
+        if (weapon.rules.magazine) weapon.rules.magazine->capacity = most;
+    }
     tables.items.clear();
     for (const std::string& file : ReadList("items", true)) {
         PS::ItemDefinition& item = tables.items.emplace_back(PS::ParseItem(text("items", file), error).value());
+        if (item.stack) item.stack = most;
         if (item.weaponPath) item.weapon = static_cast<std::uint32_t>(std::find(weapons.begin(), weapons.end(), *item.weaponPath) - weapons.begin());
     }
     tables.loot.clear();

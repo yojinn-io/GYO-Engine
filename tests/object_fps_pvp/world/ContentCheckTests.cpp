@@ -50,8 +50,8 @@ std::string Extract(const std::uint32_t id, const std::string& size) {
 std::string Chest(const std::uint32_t id, const std::string& slots) {
     return ObjectOf(id, "chests", R"({"at": [1, 0, 1], "yaw": 0, "color": [0.2, 0.8, 0.9], "size": [1, 1, 1], "table": "gun_kit", "slots": )" + slots + "}");
 }
-std::string Point(const std::uint32_t id, const std::string& more) {
-    return ObjectOf(id, "pickups", R"({"at": [1, 0, 1], "yaw": 0, "content": {"table": "training_supply"})" + more + "}");
+std::string Point(const std::uint32_t id, const std::string& more, const std::string& content = R"("table": "training_supply")") {
+    return ObjectOf(id, "pickups", R"({"at": [1, 0, 1], "yaw": 0, "content": {)" + content + "}" + more + "}");
 }
 
 } // namespace
@@ -62,6 +62,9 @@ TEST_CASE("world: check: every object of a scene that does not read is said, by 
                                       Point(201, R"(, "respawn": {"seconds": 0})") + ", " + Point(202, R"(, "weight": 3)") + ", " +
                                       Point(203, R"(, "respawn": {"seconds": 1, "x": 2})") + ", " +
                                       ObjectOf(603, "extracts", R"({"at": [1, 0, 1], "yaw": 0, "color": [0.2, 0.8, 0.9]})") + ", " +
+                                      Point(204, "", R"("item": "nail_ammo", "count": 4294967295)") + ", " +
+                                      Point(205, "", R"("table": "training_supply", "count": 1)") + ", " +
+                                      Point(206, "", R"("item": "nail_ammo", "count": 1, "table": "training_supply")") + ", " +
                                       ObjectOf(901, "ladders", "{}") + ", " + ObjectOf(0, "doors", "{}"));
     const PW::ContentRead read = content.Read({{kScene, scene}});
     CHECK_FALSE(read.content.has_value());
@@ -71,16 +74,21 @@ TEST_CASE("world: check: every object of a scene that does not read is said, by 
         std::optional<std::uint32_t> object;
         std::string member;
         std::string detail;
+        // Only a rule of several fields has words of its own.
+        bool rule = false;
     };
     const std::vector<Said> expected{
         {601, "size", "object 0 (id 601): kind 'extracts': size is not three positive numbers"},
-        {801, "slots", "object 2 (id 801): kind 'chests': table 'gun_kit' can give 2 items, the chest has 1 slots"},
+        {801, "slots", "object 2 (id 801): kind 'chests': table 'gun_kit' can give 2 items, the chest has 1 slots", true},
         {201, "respawn.seconds", "object 3 (id 201): kind 'pickups': respawn.seconds is not a finite positive number"},
         {202, "weight", "object 4 (id 202): kind 'pickups': a pickup point takes no 'weight'"},
         {203, "respawn.x", "object 5 (id 203): kind 'pickups': respawn takes no 'x'"},
         {603, "size", "object 6 (id 603): kind 'extracts': missing member size"},
-        {901, "", "object 7 (id 901): the game has no scene kind 'ladders'"},
-        {std::nullopt, "", "object 8: id is not 1 to 99999"},
+        {204, "content.count", "object 7 (id 204): kind 'pickups': content: count is not from 1 to the item's stack", true},
+        {205, "content.count", "object 8 (id 205): kind 'pickups': content.count goes with item, not with table"},
+        {206, "content", "object 9 (id 206): kind 'pickups': content names 2 of item and table: exactly one"},
+        {901, "", "object 10 (id 901): the game has no scene kind 'ladders'"},
+        {std::nullopt, "", "object 11: id is not 1 to 99999"},
     };
     REQUIRE_MESSAGE(read.problems.size() == expected.size(), "[pvp-check-every-object] " << read.problems.size() << " problems");
     for (std::size_t i = 0; i < expected.size(); ++i) {
@@ -89,8 +97,7 @@ TEST_CASE("world: check: every object of a scene that does not read is said, by 
         CHECK_MESSAGE(what.object == expected[i].object, "[pvp-check-every-object] " << expected[i].detail);
         CHECK_MESSAGE(what.member == expected[i].member, "[pvp-check-member] '" << what.member << "' of: " << expected[i].detail);
         CHECK_MESSAGE(what.detail == expected[i].detail, "[pvp-check-every-object] " << what.detail);
-        // Only a rule of several fields has words of its own.
-        CHECK_MESSAGE(what.message.has_value() == (i == 1), "[pvp-check-message] " << expected[i].detail);
+        CHECK_MESSAGE(what.message.has_value() == expected[i].rule, "[pvp-check-message] " << expected[i].detail);
     }
     CHECK_FALSE(read.problems[1].what.message->ja.empty());
     CHECK_FALSE(read.problems[1].what.message->en.empty());
