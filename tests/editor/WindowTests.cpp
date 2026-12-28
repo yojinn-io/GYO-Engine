@@ -3474,6 +3474,8 @@ TEST_CASE("one goes back to what was looked at and on again; a new way leaves th
     CHECK_FALSE(data.CanGoBack());
     user.Activate({"bar", "###window.on"});
     CHECK(data.Place() == "loot/kit.json");
+    CHECK(data.GoTo("loot/kit.json"));
+    CHECK(data.CanGoOn()); // that was no new way
     CHECK(data.GoTo("loot/loot.json"));
     CHECK_FALSE(data.CanGoOn());
 }
@@ -3547,14 +3549,18 @@ TEST_CASE("one save takes the map and the data, wherever it is asked for, and sa
     CHECK(user.Map().Document().WhereKept() == KeptIn::File);
     CHECK(text(kPath).find("\"id\": 804") == std::string::npos);
     CHECK(text("loot/loot.json").find("inn.json") != std::string::npos);
-    // The data knows of its files' new versions: nothing changed outside.
+    // The data knows of its files' new versions: nothing changed outside. What the game said before the save is asked again.
+    BuildGameWithData(root, R"([{"path": "loot/kit.json", "detail": "a"}])");
     user.Window().Show(true);
     CopyCrate(user, "barn");
+    user.Until([&] { return !DataOf(user).Wrong().empty(); });
+    BuildGameWithData(root);
     user.Command(KeyCode::S);
     user.Until([&] { return !user.Window().Saving(); });
     user.Settle();
     CHECK(DataOf(user).WhereKept() == KeptIn::File);
     CHECK(Says("保存済み"));
+    user.Until([&] { return DataOf(user).Wrong().empty(); });
 }
 
 TEST_CASE("an answer on its way says nothing of data that was changed since") {
