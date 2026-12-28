@@ -2258,11 +2258,20 @@ TEST_CASE("of several, one that has not what the others have keeps what it has, 
     user.Map().Choose({1, 2});
     for (const Language language : {Language::English, Language::Japanese}) {
         user.Window().Speak(language);
-        user.Settle();
-        const ImGuiID back = IdOf({"properties", "1", "respawn", "###field.back"});
-        user.MoveOver({"properties", "1", "respawn", "###field.take_out"});
-        for (int left = 0; left < 60 && context->HoveredId != back; ++left) user.MoveBy(-1);
-        CHECK(user.WidthOf(back) >= SquareSide());
+        for (const std::int32_t width : {1920, 1440, 1280, 1100}) {
+            CAPTURE(width);
+            user.World().ResourceMut<C::CameraTargetSizes>()->Set(C::kMainTarget, C::TargetSize{{width, 900}, 1.0F});
+            user.Settle();
+            const ImGuiID back = IdOf({"properties", "1", "respawn", "###field.back"});
+            user.MoveOver({"properties", "1", "respawn", "###field.take_out"});
+            for (int left = 0; left < 60 && context->HoveredId != back; ++left) user.MoveBy(-1);
+            CHECK(user.WidthOf(back) >= SquareSide());
+            // Nor does one touch another.
+            for (int apart = 0; apart < 3; ++apart) {
+                CHECK(context->HoveredId == 0);
+                user.MoveBy(-1);
+            }
+        }
     }
     user.Command(KeyCode::Z);
     user.Activate({"properties", "1", "respawn", "###field.fill"});

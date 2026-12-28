@@ -4322,8 +4322,8 @@
     "tools-level-objects-declaration 第 7.5 節"
    ],
    "file": "tools/editor/foundation/gui/src/Fields.cpp",
-   "find": "            ImGui::NewLine();\n            ImGui::SetCursorPosX(at);\n",
-   "replace": "",
+   "find": "const bool isBeside = ImGui::GetItemRectMax().x - ImGui::GetWindowPos().x + ImGui::GetStyle().ItemSpacing.x + ButtonWidth(fill) <= right;",
+   "replace": "const bool isBeside = true;",
    "target": "gyo_editor_window_tests",
    "cases": "of several*",
    "expect": "SquareSide"
