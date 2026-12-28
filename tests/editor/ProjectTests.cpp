@@ -254,8 +254,9 @@ TEST_CASE("the game is asked in the contract's words, and its answer read") {
 
 TEST_CASE("a question asked while another waits has files of its own: both are answered") {
     const auto all = WorkFolder("check-two");
-    // Often, as what goes wrong between the two is a matter of when.
-    for (int round = 0; round < 20; ++round) {
+    // Often, as what goes wrong between the two is a matter of when; until it does, as each may then wait to the end.
+    bool isAnswered = true;
+    for (int round = 0; round < 20 && isAnswered; ++round) {
         CAPTURE(round);
         const auto folder = all / std::to_string(round);
         WriteFile(folder / "given_answer.json", ReadFile(kContract / "check_answer_problems.json"));
@@ -271,11 +272,12 @@ TEST_CASE("a question asked while another waits has files of its own: both are a
         const auto end = std::chrono::steady_clock::now() + std::chrono::seconds(20);
         while (AskedAbout(folder).size() < 2 && std::chrono::steady_clock::now() < end) std::this_thread::sleep_for(std::chrono::milliseconds(1));
         fs::remove(folder / "given_wait");
-        CHECK(first.get() == "");
-        CHECK(second.get() == "");
+        const std::string wrong = first.get() + second.get();
+        CHECK(wrong == "");
         std::string asked;
         for (const fs::path& one : AskedAbout(folder)) asked += ReadFile(one);
         CHECK((asked == "12" || asked == "21"));
+        isAnswered = wrong.empty() && asked.size() == 2;
     }
 }
 
