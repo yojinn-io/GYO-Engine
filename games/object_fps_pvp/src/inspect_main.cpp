@@ -3,7 +3,7 @@
 //   gyo_object_fps_pvp-inspect describe FILE    writes the game's description (world/GameDescription.hpp) to FILE. The
 //                                               one in the repository is games/object_fps_pvp/editor/description.json:
 //                                               write it again after changing what a scene object's data may say
-//   gyo_object_fps_pvp-inspect check ASK ANSWER reads the game's content with the scenes ASK gives in place of the
+//   gyo_object_fps_pvp-inspect check ASK ANSWER reads the game's content with the files ASK gives in place of the
 //                                               content's, and writes what does not read to ANSWER (world/ContentCheck.hpp)
 //
 // Ends with 0 when it did what was asked, 1 when it could not (said on the standard error), 2 when it was not asked

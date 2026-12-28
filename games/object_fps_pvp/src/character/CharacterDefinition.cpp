@@ -4,6 +4,7 @@
 #include "object_fps_pvp/sim/BlockColors.hpp"
 #include "object_fps_pvp/sim/CharacterList.hpp"
 
+#include "data/FieldTable.hpp"
 #include "data/JsonFields.hpp"
 #include "sim/EquipmentSlotsJson.hpp"
 
@@ -99,7 +100,7 @@ bool NamesModel(const Json::ObjectView& character) {
 }
 
 CharacterDefinition LoadCharacter(IO::FS::NativeFileSystem& fs, const std::string& root, const std::string& name, const bool player,
-                                  const std::vector<sim::WeaponDefinition>& weapons) {
+                                  const std::vector<sim::WeaponDefinition>& weapons, data::FileRefusal& refusal) {
     const std::string dir = root + "/characters/" + name + "/";
     std::string error;
     const std::string text = ReadText(fs, dir + "character.json");
@@ -107,7 +108,11 @@ CharacterDefinition LoadCharacter(IO::FS::NativeFileSystem& fs, const std::strin
     if (!kind) throw std::runtime_error("character.json: " + error);
     kind->name = name;
     const bool model = kind->blocks.empty();
-    if (model) kind->rig = std::make_shared<const CharacterRig>(Taken(LoadCharacterRig(root, *kind, text, weapons, error), error));
+    if (model) {
+        auto rig = LoadCharacterRig(root, *kind, text, weapons, refusal);
+        if (!rig) throw data::FieldRefused(refusal.what.member, refusal.what.detail);
+        kind->rig = std::make_shared<const CharacterRig>(std::move(*rig));
+    }
     const auto node = [&kind](const std::string_view bone) -> std::optional<std::uint32_t> {
         if (!kind->rig) return std::nullopt;
         return kind->rig->body->FindNode(bone);
@@ -221,24 +226,27 @@ const CharacterDefinition& CharacterTable::Of(const std::size_t kind) const {
     return kind < kinds.size() ? kinds[kind] : kNone;
 }
 
-std::optional<CharacterTable> LoadCharacters(const std::string& root, const std::vector<sim::WeaponDefinition>& weapons, std::string& error) {
-    error.clear();
-    // The kind being read, to name it in an error.
-    std::string at = "characters.json";
-    try {
+std::optional<CharacterTable> LoadCharacters(const std::string& root, const std::vector<sim::WeaponDefinition>& weapons, data::FileRefusal& refusal) {
+    refusal.path = "characters/characters.json";
+    return data::ReadOrRefuse(refusal.what, [&] {
+        std::string error;
         IO::FS::NativeFileSystem fs;
         const sim::CharacterList list = Taken(sim::ParseCharacterList(ReadText(fs, root + "/characters/characters.json"), error), error);
         CharacterTable table;
         table.player = list.player;
         for (std::size_t i = 0; i < list.names.size(); ++i) {
-            at = list.names[i];
-            table.kinds.push_back(LoadCharacter(fs, root, list.names[i], i == list.player, weapons));
+            refusal.path = "characters/" + list.names[i];
+            table.kinds.push_back(LoadCharacter(fs, root, list.names[i], i == list.player, weapons, refusal));
         }
         return table;
-    } catch (const std::exception& exception) {
-        error = root + "/characters/" + at + ": " + exception.what();
-        return std::nullopt;
-    }
+    });
+}
+
+std::optional<CharacterTable> LoadCharacters(const std::string& root, const std::vector<sim::WeaponDefinition>& weapons, std::string& error) {
+    data::FileRefusal refusal;
+    auto table = LoadCharacters(root, weapons, refusal);
+    error = table ? std::string() : root + "/" + refusal.path + ": " + refusal.what.detail;
+    return table;
 }
 
 } // namespace object_fps_pvp::character

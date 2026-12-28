@@ -273,6 +273,11 @@ TEST_CASE("world: check: each loot table and merchant that is wrong is said, onc
     Same(Unread(both), {"loot/gun_kit.json < loot/nailer_kit.json", "loot/crate_common.json < loot/nailer_kit.json", "loot/crate_weapon.json < loot/nailer_kit.json"},
          "two that are wrong");
 
+    // A table named twice by the list waits once.
+    const PW::ReplacedFile again = content.With(kLootIndex, "\"gun_kit.json\"", "\"gun_kit.json\", \"gun_kit.json\"");
+    Same(Unread(content.Read({again, kit})), {"loot/gun_kit.json < loot/nailer_kit.json", "loot/crate_common.json < loot/nailer_kit.json",
+                                              "loot/crate_weapon.json < loot/nailer_kit.json"}, "a table on the list twice");
+
     // The lists themselves: nobody knows what is on them.
     const PW::ContentRead lists = content.Read({{kLootIndex, "{}"}, {"merchants/merchants.json", "{}"}, kit, merchant, {kScene, SceneOf(Point(201, ""))}});
     Same(Problems(lists), {"loot/loot.json ", "merchants/merchants.json "}, "the lists");
@@ -296,18 +301,28 @@ TEST_CASE("world: check: a weapon or an item that is wrong stops the reading: on
     // The weapons' list read: what is not on it is known.
     Same(stopped.unlisted, {fresh.path}, "a weapon on no list");
 
-    const auto wrong = [&](const PW::ReplacedFile& file, const std::string& member) {
+    const auto wrong = [&](const PW::ReplacedFile& file, const std::string& member, const bool words = true) {
         const PW::ContentRead read = content.Read({scene, file, content.With("weapons/fists/weapon.json", "{", "{")});
         Same(Problems(read), {file.path + " " + member}, "an item");
-        CHECK_MESSAGE((member == "version" || read.problems.at(0).what.message.has_value() || member == "stack"), "[pvp-check-data] words for " << member);
+        CHECK_MESSAGE(read.problems.at(0).what.message.has_value() == words, "[pvp-check-data] words for " << member);
         Same(read.checked, {"weapons/fists/weapon.json", file.path}, "the weapons were checked, and the item that is wrong");
         Same(Unread(read), {std::string(kScene) + " < " + file.path}, "the scene waits for the item");
     };
-    wrong(item, "stack");
+    wrong(item, "stack", false);
     wrong(content.With(item.path, "\"nail_ammo\"", "\"nailer_v2\""), "id");
     wrong(content.With("items/nailer_v2/item.json", "nailer_v2/weapon.json", "none/weapon.json"), "weapon");
     wrong(content.With(item.path, "\"pack\"", "\"hat\""), "slots[1]");
     wrong(content.With(item.path, "item.nail_ammo.name", "item.nailer_v2.name"), "name.line");
+
+    // A weapon that does not go with the players' character is what is wrong, though the character's files say so.
+    for (const auto& [third, member] : {std::pair{R"("hold": "no_such")", "third_person.hold"}, std::pair{R"("hold": "rifle", "rules": "no.such")", "third_person.rules"}}) {
+        const PW::ReplacedFile held = content.With("weapons/patchwood_ak/weapon.json", "\"hold\": \"rifle\"", third);
+        const PW::ContentRead read = content.Read({scene, held, item});
+        Same(Problems(read), {held.path + " " + member}, member);
+        Same(read.checked, {held.path}, member);
+        Same(Unread(read), {std::string(kScene) + " < " + held.path, item.path + " < " + held.path}, member);
+        CHECK_MESSAGE(read.problems.at(0).error.find("/" + held.path + ": third_person ") != std::string::npos, "[pvp-check-data] " << read.problems.at(0).error);
+    }
 
     // What stops the reading and is no kind given says its place too.
     const auto place = [&](const std::string& path, const std::string& because) {
@@ -433,7 +448,7 @@ TEST_CASE("world: check: the contract's requests are read as it says, and an ans
     same(read, "check_answer_not_checked.json");
 }
 
-TEST_CASE("world: check: each answer the data contract gives as one that reads is one the game writes") {
+TEST_CASE("world: check: each answer the data contract gives as one that reads is written as it says") {
     const auto cases = Json::Parse(ContentFolder::ReadText(std::filesystem::path(PVP_EDITOR_CONTRACT) / "data" / "cases.json"));
     REQUIRE(cases.has_value());
     const auto text = [](const Json::ObjectView& object, const std::string_view name) {

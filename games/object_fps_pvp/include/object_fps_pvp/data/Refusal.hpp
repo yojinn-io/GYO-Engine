@@ -23,4 +23,10 @@ struct Refusal final {
     std::optional<std::string> because{};
 };
 
+// ... and the file it is, from the content's root; its folder when it is not known which of them.
+struct FileRefusal final {
+    std::string path;
+    Refusal what;
+};
+
 } // namespace object_fps_pvp::data

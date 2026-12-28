@@ -2310,9 +2310,12 @@ bool ReadArenas(ContentReading& reading, std::vector<std::string>& list, GameCon
 // The characters, and what the arenas and the weapons owe them. False: the reading stopped.
 bool ReadCharacters(ContentReading& reading, const std::vector<std::string>& list, GameContent& content) {
     const std::string& root = reading.Root();
-    std::string error;
-    auto characters = character::LoadCharacters(root, content.weapons, error);
-    if (!characters) return reading.Stop(error);
+    data::FileRefusal refusal;
+    auto characters = character::LoadCharacters(root, content.weapons, refusal);
+    if (!characters) {
+        reading.Refuse(refusal.path, std::move(refusal.what));
+        return reading.Stop();
+    }
     content.characters = std::move(*characters);
     // Every spawn leaves room for the players' body to the arena's bounds.
     for (std::size_t a = 0; a < content.arenas.size(); ++a) {

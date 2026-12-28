@@ -1,8 +1,7 @@
 #include "world/ContentReading.hpp"
 
-#include "sim/Records.hpp"
-#include "world/ContentLists.hpp"
 #include "world/ContentText.hpp"
+#include "world/Records.hpp"
 
 #include "engine/base/Assert.hpp"
 
@@ -18,8 +17,8 @@ std::string FolderOf(const std::string& path) { return path.substr(0, path.rfind
 
 // The index whose list a file of this path would be on; empty: none's.
 std::string IndexFor(const std::string& path) {
-    for (const data::ContentList& list : {sim::WeaponFiles(), sim::ItemFiles(), LootTableList(), MerchantList()}) {
-        if (path.starts_with(FolderOf(IndexOf(list)))) return IndexOf(list);
+    for (const data::RecordNote& kind : ContentRecords()) {
+        if (path.starts_with(FolderOf(IndexOf(kind.files)))) return IndexOf(kind.files);
     }
     return {};
 }
@@ -69,6 +68,8 @@ void ContentReading::Read(const std::string& path) {
 
 void ContentReading::Refuse(const std::string& path, data::Refusal refusal) {
     if (refusal.because) {
+        // A list may name a file twice.
+        if (std::ranges::find(read_.unread, path, &ContentUnread::path) != read_.unread.end()) return;
         read_.unread.push_back({.path = path, .object = refusal.object, .because = std::move(*refusal.because)});
         return;
     }
