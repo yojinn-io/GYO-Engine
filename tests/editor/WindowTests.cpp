@@ -4063,14 +4063,17 @@ TEST_CASE("what a file has wrong is shown where it is and can be mended; what is
     CHECK(on.Holds(R"({"weight":60,"item":"pack","count":[1,1]})"));
 }
 
-TEST_CASE("two numbers that are typed one after the other are two steps back") {
+TEST_CASE("a number that is typed and another that is dragged right after are two steps back") {
     const auto root = MakeTownWithData("window-record-two");
     OnRecord on(root, "loot/crate.json");
     on.user.Enter(on.At({"pools", "0", "rolls", "##most"}), "12");
-    on.user.Enter(on.At({"pools", "0", "rolls", "##least"}), "4");
-    on.user.Tap(KeyCode::Enter);
+    on.user.MoveOver(on.At({"pools", "0", "rolls", "##least"}));
+    on.user.Press(MouseButton::Left);
+    on.user.MoveBy(60);
+    on.user.MoveBy(60);
+    on.user.Release(MouseButton::Left);
     on.user.Settle();
-    CHECK(on.Holds(R"("rolls":[4,12])"));
+    CHECK_FALSE(on.Holds(R"("rolls":[1,)"));
     on.user.Command(KeyCode::Z);
     CHECK(on.Holds(R"("rolls":[1,12])"));
 }
