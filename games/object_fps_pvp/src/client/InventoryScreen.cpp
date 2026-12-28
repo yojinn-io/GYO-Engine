@@ -802,6 +802,8 @@ std::string StashMoveText(const StashMove& moved, const bool away, const PW::Gam
     if (moved.refused) return StashRefusalText(*moved.refused, moved.item.item, lines);
     const std::string item = present::ItemLabel(lines, present::ItemName(rules.items, moved.item.item), moved.item.rounds, moved.item.count);
     if (away) return present::Say(lines, present::UiLine::StashPutAway, {{"item", item}}).value_or(std::string());
+    // It was there already (the save written elsewhere since it was shown).
+    if (moved.slots.empty()) return {};
     // Dragged or equipped to one slot.
     const std::string& slot = moved.slots.front();
     const std::string label = present::SlotLabel(lines, slot).value_or(slot);

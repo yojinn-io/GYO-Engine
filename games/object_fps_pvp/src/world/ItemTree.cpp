@@ -59,6 +59,13 @@ const sim::ItemDefinition* ItemTree::DefinitionOf(const Item& item) const {
     return item.definition < rules_->items.size() ? &rules_->items[item.definition] : nullptr;
 }
 
+std::span<const sim::EquipmentSlot> ItemTree::AllSlotsOf(const K::EntityId holder) const {
+    if (holder == root_) return own_;
+    const HeldEntry* entry = Find(holder);
+    const sim::ItemDefinition* definition = entry != nullptr ? DefinitionOf(entry->item) : nullptr;
+    return definition != nullptr ? std::span<const sim::EquipmentSlot>(definition->container) : std::span<const sim::EquipmentSlot>{};
+}
+
 std::span<const sim::EquipmentSlot> ItemTree::SlotsOf(const K::EntityId holder) const {
     if (holder == root_) return own_;
     const HeldEntry* entry = Find(holder);
@@ -119,6 +126,20 @@ std::vector<const HeldEntry*> ItemTree::InPlaceOrder() const {
     for (const HeldPlace& place : Places()) {
         if (const HeldEntry* entry = In(place.holder, place.slot)) found.push_back(entry);
     }
+    return found;
+}
+
+std::vector<const HeldEntry*> ItemTree::ShutAway() const {
+    std::vector<const HeldEntry*> found;
+    const auto visit = [&](const auto& self, const K::EntityId holder) -> void {
+        for (const K::EntityId id : ChildrenOf(holder)) {
+            if (SlotsOf(id).empty()) {
+                for (const K::EntityId inside : ChildrenOf(id)) found.push_back(Find(inside));
+            }
+            self(self, id);
+        }
+    };
+    visit(visit, root_);
     return found;
 }
 

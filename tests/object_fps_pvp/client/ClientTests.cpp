@@ -9,6 +9,7 @@
 #include "../world/WorldTestSupport.hpp"
 #include "client/OwnHurt.hpp"
 #include "client/SceneLight.hpp"
+#include "MerchantTestSupport.hpp"
 
 #include "object_fps_pvp/character/CharacterRig.hpp"
 #include "object_fps_pvp/client/ActionFace.hpp"
@@ -363,14 +364,6 @@ PW::ClientConfig ShippedClientConfig() {
     return *config;
 }
 
-// The shipped merchants (merchants/), their items checked against the game's.
-std::shared_ptr<const PC::MerchantContent> ShippedMerchants(const PW::GameContent& game) {
-    std::string error;
-    auto merchants = PW::LoadMerchants(PVP_CONTENT_ROOT, PW::ItemTables{game.weapons, game.items}, error);
-    REQUIRE_MESSAGE(merchants.has_value(), error);
-    return std::make_shared<const PC::MerchantContent>(std::move(*merchants));
-}
-
 // The Client's end of a memory link that loses the datagrams drop says to lose, as they arrive (none: it loses none).
 class LosingLink final : public N::Link {
 public:
@@ -462,7 +455,7 @@ struct Setup final {
         } else {
             given->game = content;
             given->presentation = this->presentation;
-            given->merchants = ShippedMerchants(*content);
+            given->merchants = OwnMerchantsOf(*content);
         }
         this->content = given;
         PC::ClientOptions options{std::move(given), 0, 1, jobs};
@@ -2644,7 +2637,7 @@ void CopyPresentationFiles(const ContentFolder& folder) {
 // (sound-required declaration section 3); the product content leaves nothing out.
 TEST_CASE("client: the presentation reads without a cue its sound settings do not write, and names it") {
     std::string error;
-    const auto shipped = PC::LoadPresentation(PVP_CONTENT_ROOT, error);
+    const auto shipped = PC::LoadPresentation(PVP_SHIPPED_ROOT, error);
     REQUIRE_MESSAGE(shipped.has_value(), error);
     CHECK_MESSAGE(shipped->leftOut.empty(), "[sound-abandoned-none] the product content leaves nothing out");
     ContentFolder folder;
@@ -2682,11 +2675,11 @@ TEST_CASE("client: sound settings without groups sound none of the weapons' even
         CHECK_MESSAGE(viewmodel.reloadSound.clip.empty(), "[pvp-sound-groups-absent] no reload sound");
         CHECK_MESSAGE(!viewmodel.shotSound, "[pvp-sound-groups-absent] no shot sound");
     }
-    // The shipped weapons do sound (two of them, the fists aside), so the check above is about the groups.
+    // The guns do sound (two at least, the fists aside), so the check above is about the groups.
     const auto shipped = PC::LoadPresentation(PVP_CONTENT_ROOT, error);
     REQUIRE_MESSAGE(shipped.has_value(), error);
     for (const PC::ViewmodelDefinition& viewmodel : shipped->viewmodels) sounded += viewmodel.shotSound ? 1 : 0;
-    CHECK_MESSAGE(sounded == 2, "[pvp-sound-groups-absent] the shipped weapons' shots sound: " << sounded);
+    CHECK_MESSAGE(sounded >= 2U, "[pvp-sound-groups-absent] the guns' shots sound: " << sounded);
     // The Client runs with them: the game reaches its first frames and plays without a sound.
     setupPresentation = [&](PC::PresentationContent& loaded) { loaded = *presentation; };
     Setup setup;
@@ -2707,7 +2700,9 @@ TEST_CASE("client: the presentation reads the interface's texts, the focus card'
     CHECK_MESSAGE(shipped->focusCard.layout.has_value(), "[pvp-presentation-focus-card]");
     std::vector<std::string> looked;
     for (const auto& look : shipped->itemLooks) looked.push_back(look.id);
-    CHECK_MESSAGE(looked == (std::vector<std::string>{"nailer_v2", "nail_ammo", "patchwood_ak", "rifle_ammo", "pack_basic"}),
+    std::vector<std::string> items;
+    for (const auto& item : ShippedContent()->items) items.push_back(item.id);
+    CHECK_MESSAGE(looked == items,
                   "[pvp-presentation-item-looks] each item's, in the table's order");
     for (const char* file : {"lines.json", "focus_card.json"}) {
         ContentFolder folder;
@@ -2816,7 +2811,7 @@ TEST_CASE("client: every weapon's first-person placement is its definition's rot
 // a node the weapon's and the arms' models both have is in the same place in both (the arms hold the weapon).
 TEST_CASE("client: the first-person arms follow the weapon's clip files, bound by name") {
     std::string error;
-    const auto presentation = PC::LoadPresentation(PVP_CONTENT_ROOT, error);
+    const auto presentation = PC::LoadPresentation(PVP_SHIPPED_ROOT, error);
     REQUIRE_MESSAGE(presentation.has_value(), error);
     REQUIRE(!presentation->viewmodels.empty());
     for (const PC::ViewmodelDefinition& viewmodel : presentation->viewmodels) {
@@ -3310,8 +3305,13 @@ TEST_CASE("client: a weapon's first-person table reads any of its rows, one clip
     REQUIRE_MESSAGE(shipped.has_value(), error);
     // The shipped fists: their arms alone; the idle at its own speed and two punches played over 0.5 s; no Reload, Draw
     // or Hide (H1), no reload sound.
-    REQUIRE(shipped->viewmodels.size() == 3U);
-    const PC::ViewmodelDefinition& fists = shipped->viewmodels[2];
+    REQUIRE(shipped->viewmodels.size() == ShippedContent()->weapons.size());
+    const auto of = [&](const std::string_view weapon) -> const PC::ViewmodelDefinition& {
+        const auto found = std::find_if(shipped->viewmodels.begin(), shipped->viewmodels.end(), [&](const auto& one) { return one.weapon == weapon; });
+        REQUIRE_MESSAGE(found != shipped->viewmodels.end(), std::string(weapon));
+        return *found;
+    };
+    const PC::ViewmodelDefinition& fists = of("fists/weapon.json");
     CHECK_MESSAGE(fists.models.size() == 1U, "[pvp-fists-fp-rows] the arms alone");
     REQUIRE_MESSAGE(fists.ClipsOf(PC::kViewmodelIdle) != nullptr, "[pvp-fists-fp-rows] the idle");
     CHECK_MESSAGE(!fists.ClipsOf(PC::kViewmodelIdle)->front().seconds.has_value(), "[pvp-viewmodel-seconds-optional] the idle at its own speed");
@@ -3326,14 +3326,15 @@ TEST_CASE("client: a weapon's first-person table reads any of its rows, one clip
     CHECK_MESSAGE(fists.reloadSound.clip.empty(), "[pvp-viewmodel-no-reload-sound]");
     CHECK_MESSAGE(!fists.shotSound.has_value(), "[pvp-fists-no-shot-sound] the fists' punches are silent");
     // The guns: all five events, the reload's sound and the shot's.
-    for (std::size_t weapon = 0; weapon < 2; ++weapon) {
+    for (const std::string weapon : {"nailer_v2/weapon.json", "patchwood_ak/weapon.json"}) {
         CAPTURE(weapon);
+        const PC::ViewmodelDefinition& gun = of(weapon);
         for (const std::string_view event : {PC::kViewmodelIdle, PC::kViewmodelShoot, PC::kViewmodelReload, PC::kViewmodelDraw, PC::kViewmodelHide}) {
-            CHECK_MESSAGE(shipped->viewmodels[weapon].ClipsOf(event) != nullptr, "[pvp-viewmodel-guns-five] " << event);
+            CHECK_MESSAGE(gun.ClipsOf(event) != nullptr, "[pvp-viewmodel-guns-five] " << event);
         }
-        CHECK_FALSE(shipped->viewmodels[weapon].reloadSound.clip.empty());
-        REQUIRE_MESSAGE(shipped->viewmodels[weapon].shotSound.has_value(), "[pvp-gun-shot-sound]");
-        CHECK_MESSAGE(shipped->viewmodels[weapon].shotSound->clip == "object_fps_pvp.audio.gun_shoot", "[pvp-gun-shot-sound]");
+        CHECK_FALSE(gun.reloadSound.clip.empty());
+        REQUIRE_MESSAGE(gun.shotSound.has_value(), "[pvp-gun-shot-sound]");
+        CHECK_MESSAGE(gun.shotSound->clip == "object_fps_pvp.audio.gun_shoot", "[pvp-gun-shot-sound]");
     }
     // A copy of the content whose Nailer's table is rewritten.
     const std::filesystem::path root =
@@ -3430,7 +3431,7 @@ TEST_CASE("client: a weapon's first-person table reads any of its rows, one clip
 // so every part moves with them. Every weapon's model and the arms' that is such a model.
 TEST_CASE("client: every first-person model without a skin hangs its parts from nodes its clips drive, and moves over them") {
     std::string error;
-    const auto presentation = PC::LoadPresentation(PVP_CONTENT_ROOT, error);
+    const auto presentation = PC::LoadPresentation(PVP_SHIPPED_ROOT, error);
     REQUIRE_MESSAGE(presentation.has_value(), error);
     for (const PC::ViewmodelDefinition& viewmodel : presentation->viewmodels) {
         for (std::size_t i = 0; i < viewmodel.models.size(); ++i) {
@@ -3468,9 +3469,9 @@ TEST_CASE("client: every first-person model without a skin hangs its parts from 
 // translation, rotation and scale, whatever their values.
 TEST_CASE("client: each weapon's third-person grip names a socket of the character, placed as its world file says") {
     std::string error;
-    const auto presentation = PC::LoadPresentation(PVP_CONTENT_ROOT, error);
+    const auto presentation = PC::LoadPresentation(PVP_SHIPPED_ROOT, error);
     REQUIRE_MESSAGE(presentation.has_value(), error);
-    const auto rig = ShippedContent()->characters.Player().rig;
+    const auto rig = ContentAsShipped()->characters.Player().rig;
     REQUIRE(rig != nullptr);
     const auto hand = object_fps_pvp::character::SocketNode(*rig, "hand_r");
     REQUIRE(hand.has_value());
@@ -3478,7 +3479,7 @@ TEST_CASE("client: each weapon's third-person grip names a socket of the charact
     // Every weapon of the table (weapons.json), its world file (its weapon.json's "world") read here, by the weapon's
     // order (the presentation's viewmodels are in it).
     const auto read = [](const std::string& path) {
-        std::ifstream in(std::string(PVP_CONTENT_ROOT) + "/weapons/" + path, std::ios::binary);
+        std::ifstream in(std::string(PVP_SHIPPED_ROOT) + "/weapons/" + path, std::ios::binary);
         REQUIRE_MESSAGE(in, path);
         std::ostringstream text;
         text << in.rdbuf();
@@ -3790,7 +3791,7 @@ struct GatedLoad {
             }
             loaded.game = ShippedContent();
             loaded.presentation = std::make_shared<const PC::PresentationContent>(std::move(*presentation));
-            loaded.merchants = ShippedMerchants(*loaded.game);
+            loaded.merchants = OwnMerchantsOf(*loaded.game);
             return loaded;
         };
     }
@@ -6609,7 +6610,7 @@ TEST_CASE("client: inventory: the merchant's pack, gun and boxes go to the field
     const std::string path = PC::SavePath(directory.Utf8());
     REQUIRE(PC::WriteSave(path, PC::PlayerSave{}).has_value());
     const auto content = ShippedContent();
-    const auto merchants = ShippedMerchants(*content);
+    const auto merchants = OwnMerchantsOf(*content);
     const PW::GameRules rules = PW::GameRulesOf(*content, PW::RuleTables{}, 0);
     REQUIRE(!merchants->merchants.empty());
     for (const PC::MerchantOffer& offer : merchants->merchants.front().offers) {
@@ -8820,7 +8821,7 @@ struct NetworkClient final {
         REQUIRE_MESSAGE(presentation.has_value(), error);
         PC::ClientOptions options{std::make_shared<PC::ClientContent>(PC::ClientContent{
                                       ShippedContent(), std::make_shared<const PC::PresentationContent>(std::move(*presentation)),
-                                      ShippedMerchants(*ShippedContent()), {}}),
+                                      OwnMerchantsOf(*ShippedContent()), {}}),
                                   0, 0, nullptr};
         O::ProductDescription description;
         description.name = "pvp-client";
@@ -12041,8 +12042,8 @@ TEST_CASE("client: merchant: a single player talks to it and takes its offer; wh
     // E: the talk, the merchant's name and greeting; the world goes on; さようなら back to the game, its pointer.
     TapE(setup);
     REQUIRE_MESSAGE(FramesUntil(setup, [&] { return CanvasShown(setup, "talk"); }, 400), "[mc-talk-solo] " << Canvas(setup));
-    CHECK_MESSAGE(setup.Binding("speaker") == "商人", "[mc-talk-solo] " << setup.Binding("speaker"));
-    CHECK_MESSAGE(setup.Binding("words") == "手ぶらか。ネイラーなら持っていけ。", "[mc-talk-solo] " << setup.Binding("words"));
+    CHECK_MESSAGE(setup.Binding("speaker") == "店の人", "[mc-talk-solo] " << setup.Binding("speaker"));
+    CHECK_MESSAGE(setup.Binding("words") == "いらっしゃい。", "[mc-talk-solo] " << setup.Binding("words"));
     const std::uint64_t talkAt = TickOf(solo);
     setup.Frames(10);
     CHECK_MESSAGE(TickOf(solo) > talkAt, "[mc-talk-solo] the single player's game goes on at the talk");
@@ -12061,7 +12062,7 @@ TEST_CASE("client: merchant: a single player talks to it and takes its offer; wh
     TapE(setup);
     PressOn(setup, "talk");  // 取引する
     REQUIRE_MESSAGE(FramesUntil(setup, [&] { return CanvasShown(setup, "shop"); }, 400), "[mc-shop-solo] " << Canvas(setup));
-    CHECK_MESSAGE(setup.Binding("title") == "商人", "[mc-shop-solo]");
+    CHECK_MESSAGE(setup.Binding("title") == "店の人", "[mc-shop-solo]");
     const std::uint64_t shopAt = TickOf(solo);
     setup.Frames(10);
     CHECK_MESSAGE(TickOf(solo) > shopAt, "[mc-shop-solo] the single player's game goes on at the shop");
@@ -12093,7 +12094,7 @@ TEST_CASE("client: merchant: a single player talks to it and takes its offer; wh
     REQUIRE(PC::ReadSave(path).has_value());
     setup.Press(I::KeyCode::Enter);
     setup.Frames(2);
-    CHECK_MESSAGE(setup.Binding("result") == "持ちきれないな。整理してから、また来い。", "[mc-shop-solo] " << setup.Binding("result"));
+    CHECK_MESSAGE(setup.Binding("result") == "もう持てません。", "[mc-shop-solo] " << setup.Binding("result"));
     CHECK_MESSAGE(FileText(path) == once, "[mc-shop-solo] what does not fit writes nothing");
     // 戻る: the talk; Esc at the shop: the game.
     ClickAt(setup, ElementCentre(setup, "shop_back"));
@@ -14873,7 +14874,7 @@ TEST_CASE("client: gateway: a room's game that uses the carried items gives up t
     if (received) after.record.deaths += 1;
     CHECK_MESSAGE(SaveAt(path) == after, "[pvp-mark-match-after] only the match and, once received, one more death: " << FileText(path));
     const PW::GameRules rules = PW::GameRulesOf(*ShippedContent(), PW::RuleTables{}, 0);
-    const auto merchants = ShippedMerchants(*ShippedContent());
+    const auto merchants = OwnMerchantsOf(*ShippedContent());
     CHECK_MESSAGE(PC::GiveOfferToSave(path, rules, merchants->merchants.front().offers.front()).has_value(), "[pvp-mark-match-after] the merchant can be used");
     CHECK_MESSAGE(!PC::TakeOutOfSave(path, rules, 0).value().refused, "[pvp-mark-match-after] the stash can be used");
 }

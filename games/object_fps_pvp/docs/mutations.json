@@ -1514,8 +1514,8 @@
     "inventory-i4-ui-declaration 4.7"
    ],
    "file": "games/object_fps_pvp/src/client/CarriedPlacer.cpp",
-   "find": "                                  ContentsOf(into).push_back(std::move(moved));\n                                  Erase(id);\n",
-   "replace": "                                  Erase(id);\n                                  ContentsOf(into).push_back(std::move(moved));\n",
+   "find": "                                      ContentsOf(into).push_back(std::move(moved));\n                                      Erase(id);\n",
+   "replace": "                                      Erase(id);\n                                      ContentsOf(into).push_back(std::move(moved));\n",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: stash: a carried item moved*",
    "expect": "i4u-stash-move"
@@ -1671,8 +1671,8 @@
     "pvp-pack-rules-declaration 5"
    ],
    "file": "games/object_fps_pvp/src/client/Stash.cpp",
-   "find": "        placer.PlaceIn(PW::PickupContent{*takeable, stashed.rounds, stashed.count}, stashed.contents, holder, slot);",
-   "replace": "        placer.PlaceIn(PW::PickupContent{*takeable, stashed.rounds, stashed.count}, {}, holder, slot);",
+   "find": "    PlacedIn placed = placer.PlaceIn(PW::PickupContent{*takeable, stashed.rounds, stashed.count}, stashed.contents, holder, slot);",
+   "replace": "    PlacedIn placed = placer.PlaceIn(PW::PickupContent{*takeable, stashed.rounds, stashed.count}, {}, holder, slot);",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: stash: a pack goes into a pocket*",
    "expect": "pvp\\-pack\\-old\\-stash"
