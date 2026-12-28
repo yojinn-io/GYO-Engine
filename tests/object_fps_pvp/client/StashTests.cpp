@@ -6,11 +6,13 @@
 #include "SaveFolder.hpp"
 #include "WorldTestSupport.hpp"
 
+#include "object_fps_pvp/client/CarriedPlacer.hpp"
 #include "object_fps_pvp/client/Merchants.hpp"
 #include "object_fps_pvp/client/Stash.hpp"
 #include "object_fps_pvp/world/Carried.hpp"
 #include "object_fps_pvp/world/PvpWorld.hpp"
 
+#include <algorithm>
 #include <map>
 #include <optional>
 #include <random>
@@ -61,6 +63,40 @@ void CheckRefused(const PC::StashMove& move, const PC::PlayerSave& save, const P
 }
 
 } // namespace
+
+TEST_CASE("client: stash: an item's place after a move: where it went, with what holds it, or where what it changed places with was; not in the list any more, none") {
+    const PW::GameRules rules = ShippedRules();
+    PW::CarriedItem worn = Carried("pack_basic", "backpack");
+    PW::CarriedItem inner = Carried("pack_basic", "pack_4");  // of a save of before
+    inner.contents = {Carried("nail_ammo", "pack_2", 0, 20)};
+    worn.contents = {inner};
+    const std::vector<PW::CarriedItem> before{Carried("nail_ammo", "pocket_1", 0, 40), worn, Carried("pack_basic", "pocket_3")};
+    const PC::CarriedPlacer was(rules, before);
+    const auto at = [&](const PC::CarriedPlacer& in, const std::vector<std::size_t>& path) {
+        for (GYO::Kernel::EntityId id = 1; id <= in.Tree().Entries().size(); ++id) {
+            if (std::ranges::equal(in.PathOf(id), path)) return id;
+        }
+        return GYO::Kernel::EntityId{0};
+    };
+    const auto place = [&](const std::vector<std::size_t>& path) { return PC::CarriedPlaceOf(was.Tree(), at(was, path)); };
+    CHECK_MESSAGE((place({1, 0, 0}) == PC::CarriedPlace{7, 4, 2} && PC::CarriedPlaceOf(was.Tree(), PC::CarriedPlacer::kRoot).empty()), "[pvp-window-follows] the slots down to it");
+    // The nails before them gone from the list: another number, the same place.
+    const PC::CarriedPlacer fewer(rules, std::vector<PW::CarriedItem>{worn, before[2]});
+    CHECK_MESSAGE(PC::Followed(was.Tree(), fewer.Tree(), at(was, {1, 0}), place({0}), std::nullopt) == at(fewer, {0, 0}), "[pvp-window-follows] another moved");
+    // The worn one and the pocket's changed places: each where the other was, what is in it with it.
+    PW::CarriedItem off = worn;
+    off.slot = "pocket_3";
+    const PC::CarriedPlacer changed(rules, std::vector<PW::CarriedItem>{Carried("pack_basic", "backpack"), before[0], off});
+    const auto followed = [&](const std::vector<std::size_t>& path) { return PC::Followed(was.Tree(), changed.Tree(), at(was, path), place({1}), place({2})); };
+    CHECK_MESSAGE((followed({1}) == at(changed, {2}) && followed({2}) == at(changed, {0}) && followed({1, 0}) == at(changed, {2, 0}) && followed({1, 0, 0}) == at(changed, {2, 0, 0})),
+                  "[pvp-window-follows] changed places");
+    CHECK_MESSAGE(followed({0}) == at(changed, {1}), "[pvp-window-follows] one that is in neither");
+    // Out of the list, or another kind of item where it should be: none.
+    CHECK_MESSAGE(PC::Followed(was.Tree(), fewer.Tree(), at(was, {0}), place({0}), std::nullopt) == 0, "[pvp-window-follows] put away");
+    CHECK_MESSAGE(PC::Followed(was.Tree(), fewer.Tree(), at(was, {2}), std::nullopt, place({2})) == 0, "[pvp-window-follows] changed for the stash's");
+    const PC::CarriedPlacer behind(rules, std::vector<PW::CarriedItem>{Carried("nail_ammo", "pocket_3", 0, 5)});
+    CHECK_MESSAGE(PC::Followed(was.Tree(), behind.Tree(), at(was, {2}), std::nullopt, std::nullopt) == 0, "[pvp-window-follows] another item there by now");
+}
 
 TEST_CASE("client: stash: putting away moves the carried item whole, its state with it, to the end of the stash") {
     const PW::GameRules rules = ShippedRules();
