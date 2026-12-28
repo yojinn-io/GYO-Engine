@@ -1,7 +1,6 @@
 #include "engine/world_ui/WorldUiModule.hpp"
 
 #include <algorithm>
-#include <array>
 #include <cmath>
 #include <cstdint>
 #include <memory>
@@ -351,7 +350,7 @@ struct UiReuse final {
         std::shared_ptr<const Ui::UiBindingTable> table = std::make_shared<const Ui::UiBindingTable>();
         std::uint64_t revision = 1;
         // The revision the lists' rows were last brought to.
-        std::uint64_t rows = 0;
+        std::uint64_t rowsRevision = 0;
         std::optional<LaidWith> laid;
         // LayoutUi kept the layout this frame.
         bool kept = false;
@@ -368,10 +367,10 @@ struct UiReuse final {
         }
     };
     std::unordered_map<Kernel::EntityId, Root> roots;
-    // Each entity of the elements' tree and the write number of each component a layout may read of it, none when it has
-    // no such component (apart: every column counts its own writes).
-    using NodeWrites = std::pair<Kernel::EntityId, std::array<std::optional<std::uint64_t>, 5>>;
-    std::vector<NodeWrites> tree;
+    // An entity of the elements' tree, the changed stamp of the component that puts it there and the write number of its
+    // Children (none: it has none).
+    using TreeCell = std::tuple<Kernel::EntityId, Kernel::ChangeStamp, std::optional<std::uint64_t>>;
+    std::vector<TreeCell> tree;
     std::uint64_t treeRevision = 0;
 };
 
@@ -914,31 +913,30 @@ Base::Result<Carried, Kernel::KernelError> CarriedFrom(Exclusive& world, const s
     return carried;
 }
 
-// The elements' tree as it is (UiReuse::tree): the roots, the elements, the lists' containers and rows. A component put
-// back takes a new number, so one removed and added again is told too.
-std::vector<UiReuse::NodeWrites> TreeOf(Exclusive& world) {
-    std::vector<UiReuse::NodeWrites> tree;
-    const auto add = [&tree](const Kernel::EntityId id, Kernel::ChangeStamp, Kernel::ChangeStamp, const auto&) {
-        tree.push_back({id, {}});
-    };
-    world.ReadColumn<Ui::UiRoot>(add);
+// The elements' tree as it is (UiReuse::tree). What is written after this call takes a later stamp, but this System's own
+// changes; an element moved changes the Children it left and those it joined.
+std::vector<UiReuse::TreeCell> TreeOf(Exclusive& world) {
+    std::vector<UiReuse::TreeCell> tree;
+    // A root is only there: an author may write it every frame, and what a layout reads of it is compared by value.
+    world.ReadColumn<Ui::UiRoot>([&tree](const Kernel::EntityId id, Kernel::ChangeStamp, Kernel::ChangeStamp,
+                                         const Ui::UiRoot&) { tree.push_back({id, 0, {}}); });
+    const auto add = [&tree](const Kernel::EntityId id, Kernel::ChangeStamp, const Kernel::ChangeStamp changed,
+                             const auto&) { tree.push_back({id, changed, {}}); };
     world.ReadColumn<Ui::UiNode>(add);
     world.ReadColumn<Ui::UiListItems>(add);
     world.ReadColumn<Ui::UiListRow>(add);
-    for (auto& [id, writes] : tree) {
-        writes = {world.LastWrite<Ui::UiNode>(id), world.LastWrite<Ui::UiListRow>(id), world.LastWrite<Ui::UiListItems>(id),
-                  world.LastWrite<Kernel::ChildOf>(id), world.LastWrite<Kernel::Children>(id)};
-    }
+    for (auto& [id, changed, childrenWrite] : tree) childrenWrite = world.LastWrite<Kernel::Children>(id);
     return tree;
 }
 
 // root's bindings, and whether they changed since its lists' rows were last brought to them (the caller does it now).
+// Neither call here fails: they tell whether the value is there, and UiReuse always is (Prepare puts it in).
 auto BindRoot(Exclusive& world, const Kernel::EntityId root) {
     return world.Modify<UiReuse>([&](UiReuse& reuse) {
         UiReuse::Root& last = reuse.roots[root];
         const auto read = world.Read<Ui::UiBindings>(root, [&last](const Ui::UiBindings& now) { last.Bind(now); });
-        if (read && !read.value()) last.Bind({});
-        return std::pair(last.table, std::exchange(last.rows, last.revision) != last.revision);
+        if (!read.value()) last.Bind({});
+        return std::pair(last.table, std::exchange(last.rowsRevision, last.revision) != last.revision);
     });
 }
 
@@ -979,15 +977,15 @@ SystemResult SyncNodes(Exclusive& world, const bool frameStart) {
     const auto isRoot = [&roots](const Kernel::EntityId id) {
         return std::any_of(roots.begin(), roots.end(), [id](const RootRef& root) { return root.id == id; });
     };
-    std::vector<UiReuse::NodeWrites> tree = TreeOf(world);
-    auto known = world.Modify<UiReuse>([&](UiReuse& reuse) {
+    std::vector<UiReuse::TreeCell> tree = TreeOf(world);
+    auto changed = world.Modify<UiReuse>([&](UiReuse& reuse) {
         // What is kept of an entity that is no longer a root holds its document: it goes.
         std::erase_if(reuse.roots, [&isRoot](const auto& last) { return !isRoot(last.first); });
-        return reuse.tree == tree;
+        return reuse.tree != tree;
     });
-    if (!known) return Base::Err(std::move(known).error());
+    if (!changed) return Base::Err(std::move(changed).error());
     // Not the tree last laid out: every list's rows are looked at.
-    const bool treeChanged = known.value() != true;
+    const bool treeChanged = changed.value().value_or(true);
     const Kernel::ChangeStamp untouched = world.Stamp();
     for (const NodeRef& node : nodes) {
         if (isRoot(node.root)) continue;
@@ -1034,11 +1032,12 @@ SystemResult SyncNodes(Exclusive& world, const bool frameStart) {
         const std::shared_ptr<const Ui::UiDocument> document = shown.value().value_or(nullptr);
         auto bound = BindRoot(world, root.id);
         if (!bound) return Base::Err(std::move(bound).error());
-        const Ui::UiBindingTable& bindings = *bound.value()->first;
+        const auto& [table, rowsDue] = *bound.value();
+        const Ui::UiBindingTable& bindings = *table;
 
         const Spawned& before = *spawned.value();
         if (document != nullptr && document == before.document && root.canvas == before.canvas) {
-            if (!treeChanged && !bound.value()->second) continue;
+            if (!treeChanged && !rowsDue) continue;
             Spawner spawner{world, root.id, *document, bindings};
             for (const NodeRef& node : nodes) {
                 if (node.root != root.id || node.list == nullptr) continue;

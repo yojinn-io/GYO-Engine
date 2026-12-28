@@ -80,7 +80,7 @@
 | L2 | binding 的值 | **比值**，不看改動戳記。元件被移除不會留下戳記；而且每幀寫同樣值的程式（現有的 `ShowPauseTime`）也能沿用。比的是 `UiBindings` 裡照順序的那份 vector，所以只有順序不同也算變（多算一次，不會少算）；非有限的 `NaN` 和自己不相等，永遠重算 | 體力掉了，數字沒變 | T2 |
 | L3 | 視區大小 | 比寬、高。視區的位置與倍率不影響清單，每幀照寫 | 改視窗大小後，版面還是舊的大小 | T3 |
 | L4 | 字型 | 比 `UiText` 的 Id 與字型版本（第 4.4 節）。**先加字型再比** | 字型晚到：文字一直是空的。備用字型晚到：一直是缺字的方框。換了 `UiText`：指到舊圖集，畫出錯的字 | T4 |
-| L5 | 元素的樹 | `SyncUiNodesForLayout` 記下（`SyncUiNodes` 只比、不記；自己改了樹就重掃一次再記，當幀排到）每個根、元素、清單容器、列的 `UiNode`、`UiListRow`、`UiListItems`、`ChildOf`、`Children` 的寫入編號（`ExclusiveWorld::LastWrite`，沒有這個元件就記「沒有」），和上一幀整份比。重新加上的元件一定拿到新編號，所以移除、一減一加都看得出來。任何一處不同，所有根都重排 | 作者拿掉或搬動一個元素，畫面上還在 | T5 |
+| L5 | 元素的樹 | `SyncUiNodesForLayout` 記下（`SyncUiNodes` 只比、不記；自己改了樹就重掃一次再記，當幀排到）每個元素、清單容器、列的 `UiNode`、`UiListItems`、`UiListRow` 的改動戳記（`ReadColumn` 給的），以及它們與根的 `Children` 的寫入編號（`LastWrite`，沒有就記「沒有」），和上一幀整份比。記下之後的寫入，戳記一定比較大，所以重新加上的元件、一減一加都看得出來。根只記「在」，不記戳記：作者可能每幀寫 `UiRoot`，而版面讀它的欄位已在 L1 比值。`ChildOf` 不記：搬動一定會改到新舊父元素的 `Children`。任何一處不同，所有根都重排 | 作者拿掉或搬動一個元素，畫面上還在 | T5 |
 | L6 | 上一幀的狀態 | 第 4.1 節的前提 | 失敗的文件恢復後，畫面是空的或停在舊的 | T6 |
 | C1 | 外觀設定 `UiAppearance` | `Res::Changed()`。`ComposeUi` 每幀都跑，不會漏掉一次改動 | 改了游標寬、預設文字色，畫面沒變 | T7 |
 | C2 | 焦點、焦點顯不顯示、這一幀按下的元素 | 比三個值 | 按 Tab 焦點框不動；用鍵盤按的按鈕一直亮著 | T8 |
@@ -159,9 +159,9 @@ C3、C4 是保守的判斷：滑鼠停著不動、游標停著不動時也重畫
 - 收輸入的頁面少排一次。
 - 元素單位的沿用（第 3 節）。
 
-**新的 Design Invariant（UI-20）**：`UiComputedNode`、`UiNodeReads`、`UiRootState` 只有 `world_ui` 寫，元素的樹也沒有在 `SyncUiNodesForLayout` 與 `LayoutUi` 之間被改時，沿用的一幀，`UiRootState` 的繪製清單與 `skipped`、每個元素的 `UiComputedNode` 與 `UiNodeReads`，和重算的結果相同。
+**新的 Design Invariant（UI-20）**：`UiComputedNode`、`UiNodeReads`、`UiRootState` 只有 `world_ui` 寫，元素的樹也沒有在 `SyncUiNodesForLayout` 與 `LayoutUi` 之間被改時，除了只差 `0` 與 `-0` 的 binding 值，沿用的一幀，`UiRootState` 的繪製清單與 `skipped`、每個元素的 `UiComputedNode` 與 `UiNodeReads`，和重算的結果相同。
 
-**行數**〔估〕：程式 220、測試 350、規格 50，共約 620。**上限 850**（增減合計，不計本文；核准時是 700，主會話 2026-12-28 放寬）。放寬的原因：程式 234 行，接近估的 220；多的是核准的測試（每一項輸入都要和強迫重算的雙胞胎 World 逐欄比），不是多做功能。一個 PR，不拆。
+**行數**〔估〕：程式 220、測試 350、規格 50，共約 620。**上限 850**（增減合計，不計本文；核准時是 700，主會話 2026-12-28 放寬）。放寬的原因：程式 237 行，接近估的 220；多的是核准的測試（每一項輸入都要和強迫重算的雙胞胎 World 逐欄比），不是多做功能。一個 PR，不拆。
 
 ## 6. 測試
 

@@ -115,14 +115,14 @@ public:
     // One frame of both, after which both show the same; whether root kept its picture.
     [[nodiscard]] bool Keeps(const std::string& tag, const K::EntityId root = kRoot, const Ui::UiInput& input = {}) {
         const Ui::UiQuadDraw mark{{}, {-1.0F, 0.0F, 0.0F, 0.0F}, {}};
-        Both([&](UiWorld& world) {
-            for (const K::EntityId id : {kRoot, kOther}) {
+        for (const K::EntityId id : {kRoot, kOther}) {
+            Both([&](UiWorld& world) {
                 if (auto* state = world.World().GetMut<Ui::UiRootState>(id)) state->drawList.commands.emplace_back(mark);
-                // A mark the layout takes away: Compare finds it when the other World is not laid out anew.
-                if (auto* state = anew_.World().GetMut<Ui::UiRootState>(id)) state->skipped.push_back({"mark", {}, {Ui::UiFailureCode::RuntimeState, "mark"}});
-            }
-            static_cast<void>(world.Update(input, values));
-        });
+            });
+            // A mark the layout takes away: Compare finds it when the other World is not laid out anew.
+            if (auto* state = anew_.World().GetMut<Ui::UiRootState>(id)) state->skipped.push_back({"mark", {}, {Ui::UiFailureCode::RuntimeState, "mark"}});
+        }
+        Both([&](UiWorld& world) { static_cast<void>(world.Update(input, values)); });
         const auto marked = [&mark](UiWorld& world, const K::EntityId id) {
             auto* state = world.World().GetMut<Ui::UiRootState>(id);
             if (state == nullptr || state->drawList.commands.empty() || !Same(state->drawList.commands.back(), mark)) return false;
@@ -183,8 +183,8 @@ private:
             if (is == nullptr) continue;
             CHECK_MESSAGE(std::ranges::equal(is->drawList.commands, want->drawList.commands,
                                              [](const auto& x, const auto& y) { return Same(x, y); }), tag, " draw list of ", id);
-            CHECK_MESSAGE((is->shown == want->shown && is->stack == want->stack && is->focused == want->focused &&
-                           is->editArea.has_value() == want->editArea.has_value()), tag, " state of ", id);
+            CHECK_MESSAGE((is->shown == want->shown && is->stack == want->stack && is->focused == want->focused && is->activated == want->activated &&
+                           is->failure.has_value() == want->failure.has_value() && is->editArea.has_value() == want->editArea.has_value()), tag, " state of ", id);
             CHECK_MESSAGE(std::ranges::equal(is->skipped, want->skipped, [](const auto& x, const auto& y) {
                 return x.id == y.id && x.listItemIndex == y.listItemIndex && x.failure.message == y.failure.message;
             }), tag, " skipped of ", id);
@@ -299,10 +299,12 @@ TEST_CASE("ui_reuse: L5 an author's change to the elements' tree") {
         node.element = std::move(element);
         ui.World().Insert(NodeOf(ui, "one"), std::move(node));
     });
-    pair.Changes("[ui-reuse-tree-row]", [](UiWorld& ui) {
-        const K::EntityId rows = *ui.World().Get<K::Children>(NodeOf(ui, "list"))->begin();
-        ui.World().Despawn(ui.World().Get<K::Children>(rows)->begin()[1]);
-    });
+    const auto rows = [](UiWorld& ui) { return *ui.World().Get<K::Children>(NodeOf(ui, "list"))->begin(); };
+    const auto last = [&rows](UiWorld& ui) { return ui.World().Get<K::Children>(rows(ui))->begin()[1]; };
+    pair.Changes("[ui-reuse-tree-row]", [&last](UiWorld& ui) { ui.World().Despawn(last(ui)); });
+    CHECK_MESSAGE(pair.ui.World().Get<K::Children>(rows(pair.ui))->size() == 2, "[ui-reuse-tree-row]");
+    pair.Changes("[ui-reuse-tree-row-index]", [&last](UiWorld& ui) { ui.World().GetMut<Ui::UiListRow>(last(ui))->index = 4; });
+    pair.Changes("[ui-reuse-tree-rows]", [&rows](UiWorld& ui) { ui.World().Remove<Ui::UiListItems>(rows(ui)); });
     // Moved to the other root, whose picture then stays while the root it came from changes: laid out still.
     pair.Changes("[ui-reuse-tree-moved]", [](UiWorld& ui) { ui.World().Insert(NodeOf(ui, "two"), K::ChildOf{kOther}); });
     pair.values["name"] = std::string("cd");
