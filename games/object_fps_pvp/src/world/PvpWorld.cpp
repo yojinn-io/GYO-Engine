@@ -2388,11 +2388,12 @@ ContentRead ReadGameContent(const std::string& root, const std::vector<SceneKind
                     read.problems.push_back({.path = *relative, .what = std::move(problem), .error = std::move(said)});
                 }
                 scene = std::move(parsed.scene);
-                // Over the whole file, once every object of it reads: another arena of the same scene may have other faults.
+                // Over the whole file, once every object of it reads. Another arena of the same scene may have a fault of its
+                // own; an object is said once.
                 if (parsed.problems.empty()) {
                     auto fault = LinkScene(scene, kinds, SceneSite{content.arenas[a], content.characters.Player().bodySize});
                     if (fault && std::ranges::none_of(read.problems, [&](const ContentProblem& known) {
-                            return known.path == *relative && known.what.detail == fault->detail;
+                            return known.path == *relative && known.what.object == fault->object;
                         })) {
                         std::string said = its + " " + path + ": " + fault->detail;
                         read.problems.push_back({.path = *relative, .what = std::move(*fault), .error = std::move(said)});
