@@ -9,6 +9,8 @@
     {"word": "records.same_id", "ja": "ID「{id}」は {file} でも使われています", "en": "{file} has the id \"{id}\" too"},
     {"word": "records.same_line", "ja": "台詞「{line}」が {file} では別の文です", "en": "The line \"{line}\" says something else in {file}"},
     {"word": "batch.unregistered", "ja": "素材の一覧（カタログ）に登録されていません", "en": "It is not registered in a catalog"},
+    {"word": "batch.no_catalog", "ja": "素材の一覧（カタログ）を読めません", "en": "The catalogs cannot be read"},
+    {"word": "batch.not_reached", "ja": "{file} に問題があり、ゲームはこのファイルを最後まで検査できません", "en": "{file} has a problem, so the game cannot check all of this file"},
     {"word": "batch.cannot_register", "ja": "素材の一覧（カタログ）に「{id}」として登録できません", "en": "It cannot be registered in a catalog as \"{id}\""}
   ]
 }

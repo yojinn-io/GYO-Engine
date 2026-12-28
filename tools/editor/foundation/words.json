@@ -39,6 +39,8 @@
     {"word": "save.draft_not_reached", "ja": "下書きとして保存しました。{path} を直すと、検査できます", "en": "Saved as a draft. Fix {path} so that this can be checked"},
     {"word": "save.draft_not_reached_unknown", "ja": "下書きとして保存しました。ほかのファイルを直すと、検査できます", "en": "Saved as a draft. Fix the other file so that this can be checked"},
     {"word": "save.draft_waits", "ja": "下書きとして保存しました。{file} がゲームに反映されると、これも反映できます", "en": "Saved as a draft. It can go into the game once {file} does"},
+    {"word": "save.draft_unlisted", "ja": "下書きとして保存しました。ゲームのデータに、このファイルを使う所がありません", "en": "Saved as a draft. Nothing in the game's data uses this file"},
+    {"word": "save.draft_not_registered", "ja": "下書きとして保存しました。素材の一覧（カタログ）に登録できません", "en": "Saved as a draft. It cannot be registered in a catalog"},
     {"word": "save.draft_breaks", "ja": "下書きとして保存しました。反映すると、ゲームが {path} を読めなくなります", "en": "Saved as a draft. With it, the game could not read {path}"},
     {"word": "save.changed_outside", "ja": "このファイルは、エディターの外で変更されています", "en": "This file has changed outside the editor"},
     {"word": "save.taken_outside", "ja": "エディターの外で変更されたので、新しい内容を読み込みました。元に戻せるのは、これ以降の変更だけです", "en": "This file changed outside the editor, so the new version is shown. Only changes from here on can be undone"},
