@@ -35,9 +35,10 @@ std::optional<ItemRefusal> FirstRefusal(const std::span<const ActionRule> rules,
 
 std::vector<ActionRule> StageActionRules() {
     return {
-        {ActionSet({PlayerAction::Drop, PlayerAction::PickUp, PlayerAction::Search}), RefuseWorn},
-        // The fists, and any weapon without a magazine, spend nothing of the save's.
-        {ActionSet({PlayerAction::Fire}), [](const ActionAsked& asked) { return asked.weapon->magazine ? RefuseWorn(asked) : std::nullopt; }},
+        {ActionSet({PlayerAction::Drop, PlayerAction::PickUp, PlayerAction::Search}),
+         [](const ActionAsked& asked) { return RefuseIf(!asked.rules.tables.playerActions.dropAndTakeItems, ItemRefusal::NotAllowedHere); }},
+        {ActionSet({PlayerAction::Fire}),
+         [](const ActionAsked& asked) { return RefuseIf(asked.weapon->magazine && !asked.rules.tables.playerActions.fireGuns, ItemRefusal::NotAllowedHere); }},
     };
 }
 
