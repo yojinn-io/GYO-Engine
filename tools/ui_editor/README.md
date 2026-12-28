@@ -48,9 +48,9 @@ gyo_ui_editor pvp_menu.json           # a game's gyo.ui, imported
   it; drag the gizmo's handles (anchors, pivot, body, edges, corners; Alt from
   the centre, Shift keeps the aspect); Snap rounds to the grid; the arrow keys
   move the selected element (Shift: ten pixels; one step while held). An
-  element whose position is read from a binding or a list item, that is sized
-  by its content, or whose size is held within limits has no gizmo (the panel
-  says why): its rect is edited in the inspector. **Interactive**: the preview takes the
+  element whose position or anchors are read from a binding or a list item, that
+  is sized by its content, or whose size is held within limits has no gizmo (the
+  panel says why): its rect is edited in the inspector. **Interactive**: the preview takes the
   mouse and the keys as the game would (buttons, sliders, lists, text fields);
   a slider's or a text field's value is kept in its binding until the
   document changes, and the last action is shown in the status line.
@@ -120,7 +120,7 @@ name ending in `.ui_source.json`); the game's file is never written.
   (design canvas, fonts, colours, actions, bindings) are set from their
   `gyo.ui` text and checked by the codec as they are set. A member that needs
   a later `gyo.ui` version (a text field: 2; `radius`, `border`, `slice` and
-  `show_value`: 9) raises the document's version.
+  `show_value`: 9; an anchor read from a binding or a list item: 10) raises the document's version.
 - Frames, round corners and nine-part images are written in that text too,
   and drawn in the preview as the game draws them:
 

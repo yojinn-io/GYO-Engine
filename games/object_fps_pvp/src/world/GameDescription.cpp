@@ -128,7 +128,9 @@ void CollectLists(const std::vector<FieldNote>& fields, std::map<std::string, Co
 
 void WriteLists(Json::Writer& writer) {
     std::map<std::string, ContentList> lists;
-    for (const GameKind& kind : GameKinds()) CollectLists(kind.editor.fields, lists);
+    for (const GameKind& kind : GameKinds()) {
+        if (kind.editor) CollectLists(kind.editor->fields, lists);
+    }
     writer.Key("lists");
     writer.BeginObject();
     for (const auto& [name, list] : lists) {
@@ -189,9 +191,11 @@ std::string DescribeGame() {
     WriteLists(writer);
     writer.Key("placeable");
     writer.BeginArray();
-    for (const auto& [scene, placeable] : GameKinds()) {
+    for (const GameKind& kind : GameKinds()) {
+        if (!kind.editor) continue;
+        const Placeable& placeable = *kind.editor;
         writer.BeginObject();
-        WriteText(writer, "kind", scene.name);
+        WriteText(writer, "kind", kind.scene.name);
         WriteWords(writer, "label", placeable.label);
         WriteText(writer, "icon", placeable.icon);
         writer.Key("first_id");
