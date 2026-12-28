@@ -107,7 +107,8 @@ struct LeaveMatch final {
     friend bool operator==(const LeaveMatch&, const LeaveMatch&) = default;
 };
 
-// Match -> the Client that left (peer): its leave is done (or was done before).
+// Match -> the Client that left (peer): its leave is done (or was done before). Also to one whose round is settled and whose
+// match goes nowhere from here (MoveOnTogether).
 struct LeftMatch final {
     static constexpr bool kInSummary = false;
     K::EntityId peer = 0;
