@@ -7,17 +7,14 @@
 #include "object_fps_pvp/client/Overhead.hpp"
 
 #include "engine/base/Assert.hpp"
-#include "engine/image/ImageData.hpp"
 #include "engine/render/Drawables.hpp"
 #include "engine/transform/Transform.hpp"
 
 #include <algorithm>
 #include <array>
-#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <map>
-#include <memory>
 #include <optional>
 #include <set>
 #include <string>
@@ -27,7 +24,6 @@
 namespace object_fps_pvp::client {
 
 namespace Base = GYO::Engine::Base;
-namespace IM = GYO::Engine::Image;
 namespace Math = GYO::Engine::Math;
 namespace R = GYO::Engine::Render;
 namespace T = GYO::Engine::Transform;
@@ -131,16 +127,6 @@ struct MonsterPictures final {
     std::map<K::EntityId, Seen> seen;
 };
 
-// A box's faces' colours as the pixels of its picture (BoxModel).
-std::shared_ptr<const IM::ImageData> FacePicture(const present::BoxFaceColors& colors) {
-    std::vector<std::uint8_t> pixels;
-    for (const Math::Vec3& color : colors) {
-        for (const float component : {color.x, color.y, color.z}) pixels.push_back(static_cast<std::uint8_t>(std::lround(component * 255.0F)));
-        pixels.push_back(255);
-    }
-    return std::make_shared<const IM::ImageData>(static_cast<std::uint32_t>(colors.size()), 1U, IM::ColorSpace::Srgb, std::move(pixels));
-}
-
 MonsterPictures::Drawn DrawnShape(const character::CharacterDefinition& kind, const std::size_t shape, present::BlockBodySettings settings,
                                   const SceneLight& light) {
     // What the arena's light does already: painted in too, a side would be shaded twice.
@@ -153,7 +139,7 @@ MonsterPictures::Drawn DrawnShape(const character::CharacterDefinition& kind, co
     const Math::Vec3 color = kind.blocks[sim::IndexOf(definition.part)];
     MonsterPictures::Drawn drawn;
     for (const present::BlockLook look : present::kBlockLooks) {
-        mesh.image = FacePicture(present::BlockFaceColors(color, look, settings));
+        mesh.image = PixelRow(present::BlockFaceColors(color, look, settings));
         drawn[static_cast<std::size_t>(look)] = MonsterPictures::Look{mesh, MaterialOf(light, mesh)};
     }
     return drawn;

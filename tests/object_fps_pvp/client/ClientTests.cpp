@@ -33,6 +33,7 @@
 #include "object_fps_pvp/world/MonsterStrike.hpp"
 #include "object_fps_pvp/world/Monsters.hpp"
 #include "object_fps_pvp/world/NetChannels.hpp"
+#include "object_fps_pvp/world/PortalScene.hpp"
 #include "object_fps_pvp/world/RoundEnd.hpp"
 #include "object_fps_pvp/world/Scene.hpp"
 #include "object_fps_pvp/world/Targets.hpp"
@@ -64,6 +65,8 @@
 #include "engine/net/NetService.hpp"
 #include "engine/physics_3d/Collider.hpp"
 #include "engine/physics_3d/Shapes.hpp"
+#include "engine/portal/Portal.hpp"
+#include "engine/portal_view/PortalViewModule.hpp"
 #include "engine/picking/PickingState.hpp"
 #include "engine/asset/AssetId.hpp"
 #include "engine/ui/UiLayout.hpp"
@@ -122,6 +125,7 @@ using namespace object_fps_pvp::test;
 namespace PC = object_fps_pvp::client;
 namespace I = GYO::Engine::Input;
 namespace W = GYO::Engine::Window;
+namespace PV = GYO::Engine::PortalView;
 namespace R = GYO::Engine::Render;
 namespace T = GYO::Engine::Transform;
 namespace WA = GYO::Engine::WorldAsset;
@@ -10359,14 +10363,15 @@ PC::PlayerSave EntrySave(const PC::SaveEntry& entry) {
 
 // The Client starting at the start screen (then afterSplash: the menu, unless the test says).
 std::unique_ptr<Setup> StartSetup(const TempDirectory& directory, std::optional<GYO::Engine::OS::SocketAddress> gateway = std::nullopt,
-                                  const std::function<void(PC::ClientStart&)>& adjust = {}) {
+                                  const std::function<void(PC::ClientStart&)>& adjust = {},
+                                  std::shared_ptr<const PW::GameContent> content = HoldContent(30.0)) {
     return std::make_unique<Setup>(1, 4, 0, PC::ScreenChange{.screen = PC::Screen::Splash}, directory.Utf8(), gateway, std::vector<std::uint64_t>{}, 0,
                                    [adjust](PC::ClientStart& start) {
                                        start.afterSplash = PC::ScreenChange{.screen = PC::Screen::Menu};
                                        QuickReconnect(start);
                                        if (adjust) adjust(start);
                                    },
-                                   nullptr, HoldContent(30.0), 0, HoldContent(30.0), HandInMatch());
+                                   nullptr, std::move(content), 0, HoldContent(30.0), HandInMatch());
 }
 
 } // namespace
@@ -17449,12 +17454,123 @@ TEST_CASE("client: sky: the shipped kiriyu arenas name a sky that is there, its 
         CHECK_MESSAGE(image->type == "image", "[pvp-sky-shipped-image] " << image->type);
         CHECK_MESSAGE(std::filesystem::exists(std::filesystem::path(PVP_CONTENT_ROOT) / image->path), "[pvp-sky-shipped-image] " << image->path);
     }
-    for (const char* id : {"pvp_training_v1", "pvp_corners_v1", "biome_trial", "safehouse_team"}) {
+    for (const char* id : {"pvp_training_v1", "pvp_corners_v1", "biome_trial", "portal_trial", "safehouse_team"}) {
         CAPTURE(id);
         const auto arena = content.FindArena(id);
         REQUIRE(arena.has_value());
         CHECK_MESSAGE(!content.arenas[*arena].sky.has_value(), "[pvp-sky-shipped]");
     }
+}
+
+// ---- Played for the level editor's request (client/PlayRequest.hpp; tools-level-objects declaration 5, K-7 and K-8).
+
+namespace {
+
+PC::PlayRequest RequestAt(const TempDirectory& directory, const GYO::Engine::Math::Vec3& at, const std::string& map = "pvp_training_v1") {
+    return PC::PlayRequest{.map = map, .at = at, .yaw = 0.5F, .answer = directory.Utf8() + "/answer.json"};
+}
+
+// The Client as --play starts it, with directory as the play's own profile.
+std::unique_ptr<Setup> PlaySetup(const TempDirectory& directory, const PC::PlayRequest& request,
+                                 std::shared_ptr<const PW::GameContent> content = AllOnField()) {
+    return StartSetup(directory, std::nullopt,
+                      [request](PC::ClientStart& start) { start.afterSplash = PC::ScreenChange{.screen = PC::Screen::SoloGame, .play = request}; },
+                      std::move(content));
+}
+
+// Frames until the answer is there, or the program is to close.
+void UntilAnswered(Setup& setup, const PC::PlayRequest& request) {
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return std::filesystem::exists(request.answer) || setup.Client().Resource<W::WindowRequest>()->close; }, 2000),
+                    "[pvp-play-ends] answered, or closing");
+}
+
+// Where a place on the training map's floor is free, by its first spawn.
+GYO::Engine::Math::Vec3 FreePlace() {
+    GYO::Engine::Math::Vec3 at = ShippedContent()->arenas[*ShippedContent()->FindArena("pvp_training_v1")].spawns[0].position;
+    at.x += 0.5F;
+    return at;
+}
+
+} // namespace
+
+TEST_CASE("client: play: the start screen goes straight into the game asked for, which answers where the player began") {
+    TempDirectory directory;
+    PC::PlayerSave save;
+    save.body.items = EnteringSave().body.items;
+    REQUIRE(PC::WriteSave(PC::SavePath(directory.Utf8()), save).has_value());
+    const PC::PlayRequest request = RequestAt(directory, FreePlace());
+    auto setup = PlaySetup(directory, request);
+    REQUIRE(FramesUntil(*setup, [&] { return setup->Screen().screen != PC::Screen::Splash; }, 2000));
+    REQUIRE_MESSAGE(setup->Screen().screen == PC::Screen::SoloGame, "[pvp-play-enter] no menu before it");
+    CHECK_MESSAGE((setup->Screen().arena == request.map && setup->Screen().expedition == request.map && setup->Screen().leg == 0), "[pvp-play-enter]");
+    CHECK_MESSAGE(setup->Screen().carried == save.body.items, "[pvp-play-enter] with what its save carries");
+    CHECK_FALSE_MESSAGE(std::filesystem::exists(request.answer), "[pvp-play-answered] not before the game begins");
+    UntilAnswered(*setup, request);
+    CHECK_MESSAGE(PC::StatusOf(setup->Client()).started, "[pvp-play-answered] as the game starts");
+    const K::EntityId own = setup->Client().Resource<PC::ClientView>()->ownPlayer;
+    CHECK_MESSAGE(setup->Solo().Get<PW::PlayerBody>(own)->yaw == doctest::Approx(request.yaw), "[pvp-play-facing]");
+    CHECK_MESSAGE(FileText(request.answer) == PC::PlayAnswerText({request.map, request.at, false}), "[pvp-play-answered] " << FileText(request.answer));
+    CHECK(setup->Notes().play.empty());
+    // Once: a tool that took the answer away does not get another.
+    std::filesystem::remove(request.answer);
+    setup->Frames(5);
+    CHECK_FALSE_MESSAGE(std::filesystem::exists(request.answer), "[pvp-play-answered] once");
+}
+
+TEST_CASE("client: play: where there is no room the game begins at a spawn, and the answer says so") {
+    TempDirectory directory;
+    const PC::PlayRequest request = RequestAt(directory, {-5.0F, 0.0F, -5.0F});
+    auto setup = PlaySetup(directory, request, TwoExpeditions());
+    UntilAnswered(*setup, request);
+    const auto& start = setup->Client().Resource<PC::ClientView>()->start;
+    REQUIRE(start.at.has_value());
+    CHECK_MESSAGE(std::ranges::any_of(ShippedContent()->arenas[*ShippedContent()->FindArena(request.map)].spawns,
+                                      [&](const auto& spawn) { return GYO::Engine::Math::Length(spawn.position - *start.at) < 1e-3F; }),
+                  "[pvp-play-moved]");
+    CHECK_MESSAGE(FileText(request.answer) == PC::PlayAnswerText({"fixed", *start.at, true}), "[pvp-play-moved] the expedition, not the map: " << FileText(request.answer));
+}
+
+TEST_CASE("client: play: 中止 on the loading screen closes the window, with nothing gone wrong and no answer") {
+    TempDirectory directory;
+    std::filesystem::create_directories(directory.path);
+    const PC::PlayRequest request = RequestAt(directory, FreePlace());
+    auto setup = PlaySetup(directory, request);
+    REQUIRE(FramesUntil(*setup, [&] { return setup->Screen().screen == PC::Screen::SoloGame; }, 2000));
+    REQUIRE(FramesUntil(*setup, [&] {
+        const auto* state = setup->Client().Get<GYO::Engine::Ui::UiRootState>(setup->Root());
+        return state != nullptr && state->shown;
+    }, 400));
+    REQUIRE(setup->Client().Get<GYO::Engine::Ui::UiRoot>(setup->Root())->canvas == "loading");
+    setup->Press(I::KeyCode::Enter);
+    UntilAnswered(*setup, request);
+    CHECK_MESSAGE(setup->Client().Resource<W::WindowRequest>()->close, "[pvp-play-abort]");
+    CHECK_MESSAGE(setup->Screen().screen == PC::Screen::SoloGame, "[pvp-play-abort] not the single player's room");
+    CHECK_FALSE_MESSAGE(std::filesystem::exists(request.answer), "[pvp-play-abort]");
+    CHECK_MESSAGE(setup->Notes().play.empty(), "[pvp-play-abort] " << setup->Notes().play);
+}
+
+TEST_CASE("client: play: a game that cannot begin closes the window with why, and does not answer") {
+    TempDirectory directory;
+    std::filesystem::create_directories(directory.path);
+    const auto closed = [&](const PC::PlayRequest& request, std::shared_ptr<const PW::GameContent> content) {
+        auto setup = PlaySetup(directory, request, std::move(content));
+        UntilAnswered(*setup, request);
+        CHECK(setup->Client().Resource<W::WindowRequest>()->close);
+        CHECK_FALSE(std::filesystem::exists(request.answer));
+        return setup->Notes().play;
+    };
+    const std::string noLeg = closed(RequestAt(directory, {}, "no_such_map"), AllOnField());
+    CHECK_MESSAGE(noLeg.find("no_such_map") != std::string::npos, "[pvp-play-no-leg] " << noLeg);
+
+    auto noMap = std::make_shared<PW::GameContent>(*AllOnField());
+    noMap->arenas[*noMap->FindArena("pvp_training_v1")].map = "object_fps_pvp.map.no_such_map";
+    CHECK_MESSAGE(closed(RequestAt(directory, FreePlace()), noMap).find("map did not load") != std::string::npos, "[pvp-play-no-map]");
+
+    // The answer's directory is a file.
+    std::ofstream(directory.path / "taken") << "x";
+    PC::PlayRequest unwritable = RequestAt(directory, FreePlace());
+    unwritable.answer = directory.Utf8() + "/taken/answer.json";
+    CHECK_MESSAGE(closed(unwritable, AllOnField()).find("answer") != std::string::npos, "[pvp-play-answer-unwritten]");
 }
 
 // ---- What the interaction key does at a thing (action-face declaration): the thing says it, the prompt and E read that.
@@ -18113,4 +18229,260 @@ TEST_CASE("client: portal rooms: the name of a player behind a shell does not sh
     };
     CHECK_MESSAGE(shows(7.5F), "[portal-name] before the shell");
     CHECK_MESSAGE(!shows(12.0F), "[portal-name] behind it");
+}
+
+namespace {
+
+// A game before a shell and its room (ShellAndRoom), under a sky of TestSkies (empty: none).
+std::unique_ptr<Setup> DoorwayGame(const std::string& sky, const std::function<void(PC::ClientStart&)>& adjust = {}) {
+    auto content = FurnishedWith(ShellAndRoom(), 0);
+    if (!sky.empty()) content->arenas[0].sky = sky;
+    auto setup = std::make_unique<Setup>(1, 4, 0, std::nullopt, std::string{}, std::nullopt, std::vector<std::uint64_t>{}, 0, adjust, nullptr, std::move(content));
+    setup->Shown();
+    setup->Frames(3);
+    return setup;
+}
+
+// The camera that shows what is seen in the object's doorway (0: none).
+K::EntityId DoorwayCamera(K::World& world, const std::uint32_t object) {
+    for (const K::EntityId id : world.Keys<PV::PortalCamera>()) {
+        if (world.Get<PV::PortalCamera>(id)->portal == PW::SceneEntity(object)) return id;
+    }
+    return 0;
+}
+
+// The boxes a mesh is made of (six faces of four corners each), with the colour each has in its picture.
+struct DrawnBox final {
+    GYO::Engine::Math::Vec3 low, high;
+    Rgb color;
+};
+std::vector<DrawnBox> BoxesDrawn(K::World& world, const K::EntityId id) {
+    const auto* drawn = world.Get<R::Mesh3d>(id);
+    REQUIRE(drawn != nullptr);
+    const auto* model = std::get_if<std::shared_ptr<const GYO::Engine::Model::ModelData>>(&drawn->model);
+    const auto* picture = std::get_if<std::shared_ptr<const IM::ImageData>>(&drawn->image);
+    REQUIRE((model != nullptr && *model != nullptr && picture != nullptr && *picture != nullptr));
+    CHECK_MESSAGE(drawn->filter == R::TextureFilter::Nearest, "[portal-walls-color] each box its own pixel");
+    const GYO::Engine::Model::Mesh& mesh = (*model)->meshes.at(0);
+    REQUIRE((mesh.positions.size() % 24 == 0 && mesh.uvs.size() == mesh.positions.size()));
+    std::vector<DrawnBox> boxes;
+    for (std::size_t first = 0; first < mesh.positions.size(); first += 24) {
+        DrawnBox box{mesh.positions[first], mesh.positions[first], {}};
+        for (std::size_t at = first; at < first + 24; ++at) {
+            const GYO::Engine::Math::Vec3& corner = mesh.positions[at];
+            box.low = {std::min(box.low.x, corner.x), std::min(box.low.y, corner.y), std::min(box.low.z, corner.z)};
+            box.high = {std::max(box.high.x, corner.x), std::max(box.high.y, corner.y), std::max(box.high.z, corner.z)};
+            CHECK_MESSAGE((mesh.uvs[at].x == mesh.uvs[first].x && mesh.uvs[at].y == mesh.uvs[first].y), "[portal-walls-color] one colour a box");
+        }
+        const GYO::Engine::Math::Vec3 middle = (box.low + box.high) * 0.5F;
+        for (std::size_t at = first; at < first + 24; ++at) {
+            CHECK_MESSAGE(GYO::Engine::Math::Dot(mesh.normals.at(at), mesh.positions[at] - middle) > 0.0F, "[portal-walls] a box's faces face out of it");
+        }
+        const auto pixel = static_cast<std::size_t>(mesh.uvs[first].x * static_cast<float>((*picture)->Width())) * 4;
+        const auto pixels = (*picture)->Pixels();
+        REQUIRE(pixel + 3 < pixels.size());
+        box.color = Rgb{pixels[pixel], pixels[pixel + 1], pixels[pixel + 2]};
+        boxes.push_back(box);
+    }
+    return boxes;
+}
+bool SameTurn(const GYO::Engine::Math::Quaternion& a, const GYO::Engine::Math::Quaternion& b) {
+    return a.x == b.x && a.y == b.y && a.z == b.z && a.w == b.w;
+}
+// The colour of the first wall met from a point along an axis (dir: one component 1 or -1), in the doorway's own axes.
+std::optional<Rgb> WallMet(const std::vector<DrawnBox>& boxes, const GYO::Engine::Math::Vec3 from, const GYO::Engine::Math::Vec3 dir) {
+    std::optional<Rgb> met;
+    float nearest = std::numeric_limits<float>::infinity();
+    const auto within = [](const float low, const float at, const float high) { return low < at && at < high; };
+    for (const DrawnBox& box : boxes) {
+        const bool x = within(box.low.x, from.x, box.high.x), y = within(box.low.y, from.y, box.high.y), z = within(box.low.z, from.z, box.high.z);
+        if ((dir.x == 0.0F && !x) || (dir.y == 0.0F && !y) || (dir.z == 0.0F && !z)) continue;
+        const GYO::Engine::Math::Vec3 face = dir.x + dir.y + dir.z > 0.0F ? box.low - from : from - box.high;
+        const float away = dir.x != 0.0F ? face.x : dir.y != 0.0F ? face.y : face.z;
+        if (away < 0.0F || away >= nearest) continue;
+        nearest = away;
+        met = box.color;
+    }
+    return met;
+}
+
+} // namespace
+
+TEST_CASE("client: portal rooms: a shell and its room are drawn as they are walked into, in the scene's colours, each doorway a portal to the other") {
+    const auto setup = DoorwayGame({});
+    K::World& world = setup->Client();
+    const K::EntityId shell = PW::SceneEntity(kShellId), room = PW::SceneEntity(kRoomId);
+    for (const auto& [end, other] : {std::pair{shell, room}, std::pair{room, shell}}) {
+        CAPTURE(end);
+        const auto* portal = world.Get<GYO::Engine::Portal::Portal>(end);
+        REQUIRE_MESSAGE(portal != nullptr, "[portal-doorways]");
+        CHECK_MESSAGE((portal->other == other && portal->width == 0.9F && portal->height == 2.1F), "[portal-doorways]");
+        // Where the World has it: what is seen through a doorway is where one comes out.
+        const auto* at = world.Get<T::Transform>(end);
+        REQUIRE((at != nullptr && setup->Sim().Get<T::Transform>(end) != nullptr));
+        CHECK_MESSAGE(*at == *setup->Sim().Get<T::Transform>(end), "[portal-doorways]");
+        // Empty behind the opening as deep as portal_view asks, then the plain panel, over the whole opening.
+        const std::vector<DrawnBox> boxes = BoxesDrawn(world, end);
+        const float deep = std::max(PV::kOrdinaryWithin, world.Get<PV::PortalViewer>(WorldCamera(world))->surfaceDepth);
+        for (const DrawnBox& box : boxes) {
+            const bool inOpening = box.low.x < 0.45F && box.high.x > -0.45F && box.low.y < 2.1F && box.high.y > 0.0F && box.low.z < 0.0F && box.high.z > -deep;
+            CHECK_MESSAGE(!inOpening, "[portal-behind] something stands behind the opening");
+        }
+        for (const float x : {-0.44F, 0.44F}) {
+            for (const float y : {0.01F, 2.09F}) CHECK_MESSAGE((WallMet(boxes, {x, y, 0.0F}, {0, 0, -1}) == Rgb{41, 69, 115}), "[portal-behind] the panel");
+        }
+    }
+    const std::vector<DrawnBox> outside = BoxesDrawn(world, shell);
+    const auto& objects = setup->content->game->scenes[0].objects;
+    const auto* box = std::any_cast<PW::PortalShell>(&std::ranges::find(objects, kShellId, &PW::SceneObject::id)->data.read);
+    REQUIRE(box != nullptr);
+    for (const DrawnBox& part : outside) {
+        const bool own = part.low.x >= -0.5F * box->size.x && part.high.x <= 0.5F * box->size.x && part.high.y <= box->size.y && part.low.z >= -box->size.z && part.high.z <= 0.0F;
+        CHECK_MESSAGE(own, "[portal-walls] nothing of the shell, the panel either, stands out of its size");
+    }
+    // From outside on every side but the doorway's: the shell's one colour.
+    for (const auto& [from, dir] : std::vector<std::pair<GYO::Engine::Math::Vec3, GYO::Engine::Math::Vec3>>{
+             {{-5, 1, -0.8F}, {1, 0, 0}}, {{5, 1, -0.8F}, {-1, 0, 0}}, {{0, 9, -0.8F}, {0, -1, 0}}, {{0, 1, -9}, {0, 0, 1}}, {{0.6F, 1, 5}, {0, 0, -1}}}) {
+        CHECK_MESSAGE((WallMet(outside, from, dir) == Rgb{41, 69, 115}), "[portal-walls] the shell");
+    }
+    const std::vector<DrawnBox> inside = BoxesDrawn(world, room);
+    const GYO::Engine::Math::Vec3 middle{1.0F, 3.0F, 8.0F};
+    const auto* said = std::any_cast<PW::PortalRoom>(&std::ranges::find(objects, kRoomId, &PW::SceneObject::id)->data.read);
+    REQUIRE(said != nullptr);
+    const auto rgb = [](const GYO::Engine::Math::Vec3& color) {
+        const auto byte = [](const float v) { return static_cast<std::uint8_t>(std::lround(v * 255.0F)); };
+        return Rgb{byte(color.x), byte(color.y), byte(color.z)};
+    };
+    CHECK_MESSAGE(WallMet(inside, middle, {0, -1, 0}) == rgb(said->floorColor), "[portal-walls] the floor");
+    CHECK_MESSAGE(WallMet(inside, middle, {0, 1, 0}) == rgb(said->ceilingColor), "[portal-walls] the ceiling");
+    for (const GYO::Engine::Math::Vec3 dir : {GYO::Engine::Math::Vec3{1, 0, 0}, {-1, 0, 0}, {0, 0, 1}, {0, 0, -1}}) {
+        CHECK_MESSAGE(WallMet(inside, middle, dir) == rgb(said->wallColor), "[portal-walls] a wall");
+    }
+}
+
+TEST_CASE("client: portal rooms: what is seen in a doorway has the arena's light as the world camera has it, and its sky where it looks outside") {
+    const TestSkies skies;
+    for (const std::string sky : {"lit", "first", ""}) {
+        CAPTURE(sky);
+        const auto setup = DoorwayGame(sky);
+        K::World& world = setup->Client();
+        const K::EntityId eye = WorldCamera(world);
+        REQUIRE(world.Keys<PV::PortalCamera>().size() == 2);
+        // In the room's doorway one sees out of the shell; in the shell's, into the closed room.
+        const K::EntityId out = DoorwayCamera(world, kRoomId), in = DoorwayCamera(world, kShellId);
+        REQUIRE((out != 0 && in != 0));
+        CHECK_MESSAGE(SkyOn(world, out) == SkyOn(world, eye), "[portal-camera-sky] " << SkyOn(world, out));
+        CHECK_MESSAGE((world.Get<R::Skybox>(out) != nullptr) == !sky.empty(), "[portal-camera-sky]");
+        if (!sky.empty()) {
+            CHECK_MESSAGE((world.Get<R::Skybox>(out)->brightness == world.Get<R::Skybox>(eye)->brightness &&
+                           SameTurn(world.Get<R::Skybox>(out)->rotation, world.Get<R::Skybox>(eye)->rotation)),
+                          "[portal-camera-sky]");
+        }
+        CHECK_MESSAGE(world.Get<R::Skybox>(in) == nullptr, "[portal-camera-sky] none in a closed room");
+        const bool lit = sky == "lit";
+        for (const K::EntityId camera : {out, in}) {
+            CAPTURE(camera);
+            CHECK_MESSAGE((world.Get<R::DepthPrepass>(camera) != nullptr) == lit, "[portal-camera-light]");
+            const auto* light = world.Get<R::EnvironmentMapLight>(camera);
+            const auto* ambient = world.Get<R::AmbientLight>(camera);
+            REQUIRE_MESSAGE(((light != nullptr) == lit && (ambient != nullptr) == lit), "[portal-camera-light]");
+            if (!lit) continue;
+            const R::EnvironmentMapLight& own = *world.Get<R::EnvironmentMapLight>(eye);
+            CHECK_MESSAGE((light->diffuseMap == own.diffuseMap && light->specularMap == own.specularMap && light->intensity == own.intensity &&
+                           SameTurn(light->rotation, own.rotation) && ambient->brightness == world.Get<R::AmbientLight>(eye)->brightness),
+                          "[portal-camera-light]");
+        }
+        for (const std::uint32_t object : {kShellId, kRoomId}) {
+            const auto* on = world.Get<R::MeshMaterial3d>(PW::SceneEntity(object));
+            CHECK_MESSAGE((on != nullptr && on->material != nullptr) == lit, "[portal-walls-light] " << object);
+        }
+    }
+}
+
+// Portal declaration 6.3 (c): the brightness is applied once to what is seen in a doorway.
+TEST_CASE("client: portal rooms: the brightness is applied once to what is seen in a doorway, by the world camera without a light, by the lit things with one") {
+    const TestSkies skies;
+    for (const bool lit : {false, true}) {
+        CAPTURE(lit);
+        const auto setup = DoorwayGame(lit ? "lit" : "first", [](PC::ClientStart& start) {
+            start.settings.brightness = 1.5;
+            start.settings.antiAliasing = 4;
+        });
+        K::World& world = setup->Client();
+        for (const double brightness : {1.5, 1.0, 0.5}) {
+            CAPTURE(brightness);
+            world.ResourceMut<PC::ClientSettings>()->brightness = brightness;
+            setup->Frames(3);
+            const bool changed = brightness != 1.0;
+            const K::EntityId eye = WorldCamera(world);
+            // Without a light the world camera's tonemapping pass grades the whole picture, what it shows in a doorway too.
+            CHECK_MESSAGE((world.Get<R::Hdr>(eye) != nullptr) == (changed && !lit), "[portal-camera-brightness]");
+            const auto* own = world.Get<R::ColorGrading>(eye);
+            REQUIRE_MESSAGE((own != nullptr) == changed, "[portal-camera-brightness]");
+            if (own != nullptr) CHECK_MESSAGE(own->global.exposure == doctest::Approx(std::log2(brightness)), "[portal-camera-brightness]");
+            REQUIRE(world.Keys<PV::PortalCamera>().size() == 2);
+            for (const K::EntityId camera : world.Keys<PV::PortalCamera>()) {
+                CAPTURE(camera);
+                const auto* grading = world.Get<R::ColorGrading>(camera);
+                REQUIRE_MESSAGE((grading != nullptr) == (changed && lit), "[portal-camera-brightness]");
+                if (grading != nullptr) CHECK_MESSAGE(grading->global.exposure == doctest::Approx(std::log2(brightness)), "[portal-camera-brightness]");
+                CHECK_MESSAGE(world.Get<R::Hdr>(camera) == nullptr, "[portal-camera-brightness]");
+                // The curve is the world camera's: the sky is the same in the doorway as around it.
+                const auto *curve = world.Get<R::Tonemapping>(camera), *around = world.Get<R::Tonemapping>(eye);
+                CHECK_MESSAGE((curve != nullptr) == (around != nullptr), "[portal-camera-curve]");
+                if (curve != nullptr && around != nullptr) CHECK_MESSAGE(curve->method == around->method, "[portal-camera-curve]");
+                const auto* msaa = world.Get<R::Msaa>(camera);
+                CHECK_MESSAGE((msaa != nullptr && msaa->samples == R::Msaa::Samples::Sample4), "[portal-camera-samples] as the settings say");
+            }
+        }
+    }
+}
+
+TEST_CASE("client: portal rooms: an arena without a shell has no doorway, no viewer and no camera of one") {
+    const auto setup = SkyGame(ShippedContent());
+    setup->Shown();
+    setup->Frames(3);
+    K::World& world = setup->Client();
+    CHECK_MESSAGE(world.Keys<GYO::Engine::Portal::Portal>().empty(), "[portal-none]");
+    CHECK_MESSAGE(world.Keys<PV::PortalViewer>().empty(), "[portal-none]");
+    CHECK_MESSAGE(world.Keys<PV::PortalCamera>().empty(), "[portal-none]");
+}
+
+// Portal declaration 6.3 (b) and 6.4: the trial arena as it ships, from its first spawn.
+TEST_CASE("client: portal rooms: in the shipped trial arena the player sees into the room, walks in and out again") {
+    const auto arena = ShippedContent()->FindArena("portal_trial");
+    REQUIRE(arena.has_value());
+    Setup setup(1, 4, *arena);
+    setup.Shown();
+    K::World& world = setup.Client();
+    K::World& match = GameWorld(*setup.match);
+    const K::EntityId own = PW::OwnPlayer(setup.Sim());
+    const auto feet = [&] { return match.Get<PW::PlayerBody>(own)->feet; };
+    match.GetMut<PW::PlayerBody>(own)->feet = {5.0F, 0.0F, 12.0F};
+    // Towards the doorway, a little off half a turn: a yaw there is of either sign.
+    REQUIRE(TurnTo(setup, match, own, 3.13F));
+    setup.Frames(5);
+    const K::EntityId in = DoorwayCamera(world, kShellId), out = DoorwayCamera(world, kRoomId);
+    REQUIRE((in != 0 && out != 0));
+    const auto draws = [&](const K::EntityId camera) { return world.Get<GYO::Engine::Camera::Camera>(camera)->active; };
+    CHECK_MESSAGE((draws(in) && !draws(out)), "[portal-trial] before the shell its doorway is seen, the room's not");
+    // Walks forward until it is where it should be, then a little on.
+    const auto walk = [&](const auto& there) {
+        setup.Next().keys.push_back(Key(I::KeyCode::W));
+        const bool came = FramesUntil(setup, there, 600);
+        setup.Frames(20);
+        setup.Next().keys.push_back(Key(I::KeyCode::W, I::ButtonState::Released));
+        setup.Frames(20);
+        return came;
+    };
+    REQUIRE_MESSAGE(walk([&] { return feet().x > 300.0F; }), "[portal-trial] in: " << feet().x << ", " << feet().z);
+    CHECK_MESSAGE((std::abs(feet().x - 400.0F) < 0.5F && feet().z < 0.0F && feet().z > -8.0F), "[portal-trial] " << feet().x << ", " << feet().z);
+    const GYO::Engine::Math::Vec3 seen = world.Get<T::Transform>(WorldCamera(world))->translation;
+    CHECK_MESSAGE(GYO::Engine::Math::Length(GYO::Engine::Math::Vec3{seen.x - feet().x, 0.0F, seen.z - feet().z}) < 0.05F, "[portal-trial] the camera with it");
+    // Turned round, the way out.
+    REQUIRE(TurnTo(setup, match, own, 0.0F));
+    setup.Frames(5);
+    CHECK_MESSAGE((draws(out) && !draws(in)), "[portal-trial] in the room its doorway is seen, the shell's not");
+    REQUIRE_MESSAGE(walk([&] { return feet().x < 300.0F; }), "[portal-trial] out: " << feet().x << ", " << feet().z);
+    CHECK_MESSAGE((std::abs(feet().x - 5.0F) < 0.5F && feet().z > 10.0F), "[portal-trial] " << feet().x << ", " << feet().z);
 }

@@ -1,5 +1,6 @@
 #pragma once
 
+#include "editor/data/gui/DataWindow.hpp"
 #include "editor/foundation/Project.hpp"
 #include "editor/foundation/Saving.hpp"
 #include "editor/foundation/Settings.hpp"
@@ -16,9 +17,11 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <vector>
 
 // The editor's window: which game is open, what this computer remembers, and the places of a workspace's parts (the
-// tools' design, section 4.1). The one workspace there is is the maps'.
+// tools' design, section 4.1). The workspaces are the maps' and, for a game that has
+// kinds of data, the data's; what they have open is saved and checked together, here.
 namespace editor::app {
 
 struct EditorPaths final {
@@ -57,6 +60,14 @@ public:
     [[nodiscard]] const Project* Game() const noexcept { return project_.get(); }
     // None while none is open.
     [[nodiscard]] level::gui::LevelWindow* Map() noexcept { return map_ ? &*map_ : nullptr; }
+    // None for a game without kinds of data.
+    [[nodiscard]] data::gui::DataWindow* Data() noexcept { return data_ ? &*data_ : nullptr; }
+    // Which of the two is shown.
+    void Show(bool data);
+    [[nodiscard]] bool ShowsData() const noexcept { return showsData_; }
+    // Everything that is open, together; while one goes on, once more after it.
+    void Save();
+    [[nodiscard]] bool Saving() const noexcept { return wantsSave_ || (save_ && save_->Going()) || (map_ && map_->Saving()); }
     // The game found above a folder that is none.
     [[nodiscard]] const std::optional<Project>& Found() const noexcept { return found_; }
 
@@ -71,6 +82,7 @@ private:
         std::string map;
         bool said = false;
         bool byItself = false; // nobody asked for it
+        std::optional<Problem> at{}; // the thing in it to go to
     };
     struct NotOpened final {
         std::string map;
@@ -82,7 +94,24 @@ private:
         enum class To : std::uint8_t { Game = 1, Map } to;
         std::string name;
         bool asked = false;
+        std::optional<Problem> at{};
     };
+
+    // What the game said and how a save ended; then what is to be saved and asked now.
+    void HearGame(SharedSave::Clock::time_point now);
+    void BeginSave(SharedSave::Clock::time_point now);
+    void AskGame(GameCheck::Clock::time_point now);
+    // The one open maps and data are of; it may be another than the one that is read by now.
+    [[nodiscard]] std::shared_ptr<const Project> GameOfOpen() const;
+    [[nodiscard]] Workspace WorkspaceOf(const Project& project) const;
+    // The data of the game as it is now, where it was looked at.
+    void ReadData();
+    // The map's things can refer to a record as soon as there is one, saved or not.
+    void ShareLists();
+    // Where all that is open is kept; of the map alone when one leaves only that.
+    [[nodiscard]] KeptIn WhereKept(bool ofMapAlone = false) const;
+    // Shows what the problem is about, in the workspace that has it.
+    void GoTo(const Problem& problem);
 
     void Leave(GYO::Plugins::ImguiToolWindow::CloseGuard& guard);
     // What the prompt before losing changes says, and the save it may ask for.
@@ -111,6 +140,7 @@ private:
 
     void DrawStart(const gui::Speech& speech, Frame& frame);
     void DrawBar(const gui::Speech& speech, Frame& frame);
+    void DrawWorkspaces(const gui::Speech& speech);
     void DrawState(const gui::Speech& speech);
     void DrawProblems(const gui::Speech& speech);
     [[nodiscard]] std::string SettingsTrouble(const gui::Speech& speech) const;
@@ -152,6 +182,11 @@ private:
 
     std::optional<Wanted> wanted_;
     std::optional<level::gui::LevelWindow> map_;
+    std::optional<data::gui::DataWindow> data_;
+    bool showsData_ = false;
+    std::optional<SharedSave> save_; // the last one
+    bool wantsSave_ = false;
+    GameCheck check_;
     std::optional<NotOpened> notOpened_;
     std::optional<Leaving> leaving_;
     bool showsProblems_ = false;

@@ -147,6 +147,7 @@ struct SplashState final {
     std::shared_ptr<ClientContent> content;
     PW::WorkerTask<ClientContent::Loaded> load;  // empty: the content was given, or it has been taken
     ScreenChange next;
+    std::string savePath;
 };
 
 // While generating: holds generation until the content is in; content that did not load closes the window.
@@ -178,13 +179,23 @@ K::SystemResult WaitForFont(K::Res<ScreenFont> font, K::Res<WA::AssetView> asset
 }
 
 // Once generation has ended: the next screen (none when the content did not load). Without the font its words are missing,
-// so the log says why.
-K::SystemResult LeaveSplash(K::Res<SplashState> splash, K::Res<ScreenFont> font, K::Res<WA::AssetView> assets, K::ResMut<ScreenRequest> request) {
-    if (request.Read().next || !splash->content->game) return {};
+// so the log says why. A play asked for that cannot begin closes the window instead.
+K::SystemResult LeaveSplash(K::Res<SplashState> splash, K::Res<ScreenFont> font, K::Res<WA::AssetView> assets, K::ResMut<ScreenRequest> request,
+                            K::ResMut<FrameNotes> notes, K::ResMut<W::WindowRequest> window) {
+    if (request.Read().next || !splash->content->game || !notes.Read().play.empty()) return {};
     if (const auto* failure = assets->Failure(font->font)) {
         Base::Log(Base::LogLevel::Warning, GYO_GAME_ID, "the screens' font did not load: " + Base::Describe(*failure));
     }
-    request->next = splash->next;
+    if (!splash->next.play) {
+        request->next = splash->next;
+        return {};
+    }
+    std::string error;
+    request->next = EnterPlay(*splash->content->game, *splash->next.play, splash->savePath, error);
+    if (!request.Read().next) {
+        notes->play = std::move(error);
+        window->close = true;
+    }
     return {};
 }
 
@@ -415,15 +426,16 @@ void BuildScreenCommon(O::WorldSetup& setup) {
     });
 }
 
-void BuildSplash(O::WorldSetup& setup, std::shared_ptr<ClientContent> content, ScreenChange next, A::AssetExecutor* const jobs) {
+void BuildSplash(O::WorldSetup& setup, std::shared_ptr<ClientContent> content, ScreenChange next, const std::string& dataDirectory,
+                 A::AssetExecutor* const jobs) {
     K::Registrar& r = setup.Registrar();
     r.Resource<SplashState>({.name = "object_fps_pvp.SplashState"});
     r.AddSystem<&LoadContent>(InScreenUpdate("object_fps_pvp.LoadContent", {}, {O::WhileGenerating()}));
     r.AddSystem<&WaitForFont>(InScreenUpdate("object_fps_pvp.WaitForFont", {}, {O::WhileGenerating()}));
     r.AddSystem<&LeaveSplash>(InScreenUpdate("object_fps_pvp.LeaveSplash", {}, {O::AfterGenerating()}));
     GYO_ASSERT((content->game || content->load) && "the start screen needs the content or its load");
-    setup.Prepare([content = std::move(content), next = std::move(next), jobs](K::World& w) -> Base::Result<void, O::OrchestrationError> {
-        SplashState state{content, {}, next};
+    setup.Prepare([content = std::move(content), next = std::move(next), savePath = SavePath(dataDirectory), jobs](K::World& w) -> Base::Result<void, O::OrchestrationError> {
+        SplashState state{content, {}, next, savePath};
         if (!content->game) state.load = PW::WorkerTask<ClientContent::Loaded>::Start(jobs, content->load);
         w.SetResource(std::move(state));
         return {};
