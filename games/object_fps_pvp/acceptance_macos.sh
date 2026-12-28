@@ -8,7 +8,7 @@
 #   games/object_fps_pvp/acceptance_macos.sh --one      the services and one Client (single player, settings)
 #
 # The checklist (in either Client):
-#   1. Single player: room -> 出撃 -> the loading screen, then the game; Esc -> 撤退する -> the menu says it was
+#   1. Single player: room -> マップ pvp_corners_v1 (a map whose game writes the record) -> 出撃 -> the loading screen, then the game; Esc -> 撤退する -> the menu says it was
 #      recorded; the room shows the record. No socket is opened (the services' log shows no session for it).
 #   2. Settings: 解像度 four sizes in turn, 適用 resizes the window; the next start opens at that size.
 #   3. Multiplayer: Client a makes a room (モード, マップ, 作成), Client b joins it from the list; both 準備する;

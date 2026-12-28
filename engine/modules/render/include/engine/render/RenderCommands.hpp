@@ -305,6 +305,11 @@ struct MeshGeometry {
     std::optional<PixelRect> viewport;
     // World to clip space (math.md: depth 0 at near, 1 at far; y up).
     Math::Matrix4 clipFromWorld{};
+    // Whether what lies before near or past far is cut away; false: it is drawn, its depth clamped to them (PassDepth).
+    // Queue3d sets it for a camera whose nearClipPlane is in force: what is between the eye and that plane must not
+    // show; the camera's prepass takes it with the rest of the view. A light's pass never cuts. (Bevy cuts at near for
+    // every camera: its mesh pipeline's unclipped_depth false, bevy_pbr/src/render/mesh.rs:3777.)
+    bool clipDepth = false;
     // View to world space (a camera's GlobalTransform: its axes and position), and the position distances to it choose
     // a level of detail by (a camera's position), for a material's vertex stage (ShaderAbi.hpp's Mesh3DViewUniform; E
     // declaration E.3.3 point 5).
@@ -581,10 +586,9 @@ struct PassFullscreen final {
 
 // A depth-only pass (render-pipeline declaration section 14; Bevy's prepass and the lights' shadow passes): meshes drawn
 // into a depth target, no colour. A later pass tests against it (Pass3D::depth) or samples it. Depths past near and far
-// are clamped to them, not clipped, in every mesh pass (the backend's pipelines: SDL_GPU's enable_depth_clip false,
-// and D3D12 clamps whatever it is told, SDL_gpu.h:1826-1829): so what stands between a light and a cascade's box still
-// casts its shadow, at the box's near face (Bevy asks for unclipped depth for its directional shadows alone,
-// bevy_pbr/src/render/mesh.rs:3118, light.rs:2377-2381).
+// are clamped to them, not clipped, in every mesh pass that does not ask for it (clipDepth): so what stands between a
+// light and a cascade's box still casts its shadow, at the box's near face (Bevy asks for unclipped depth for its
+// directional shadows alone, bevy_pbr/src/render/mesh.rs:3118, light.rs:2377-2381).
 //
 // A draw is placed by its material's vertex stage when it names a material that has one (the variant ResolveVariant
 // picks for VertexKey(ShaderPass::Prepass): its prepass variant, else its main one), else by the Engine's: so a mesh
@@ -724,9 +728,8 @@ struct RenderCommands final {
     static constexpr bool kInSummary = false;
     std::vector<RenderPass> passes;
     // Render targets whose picture of the last frame stands for this frame's (render-pipeline declaration 14.11, "明示
-    // 沿用"): nothing draws on them, and for what the passes sample they count as written this frame (RP-3) when they
-    // have a picture (RenderTextures::HasPicture). camera_render retains a target none of whose cameras draws this
-    // frame; an author's System may retain a target it draws itself. Emptied with the passes.
+    // 沿用"): nothing clears them, and for what the passes sample they count as written this frame (RP-3) when a frame
+    // drew them (RenderTextures::WasDrawn). camera_render retains a target no camera clears this frame; an author's System may retain a target it draws itself. Emptied with the passes.
     std::vector<TextureId> retained;
 };
 

@@ -9,7 +9,8 @@
 //                                                stacks of its caliber) and fire (magazine, cooldown, the shot's tick;
 //                                                the empty click's tick)
 //                       RemoveEmptyStacks        Match only: a stack a reload emptied is removed
-//   FixedUpdate/PostUpdate JudgeShots            Match only: the shot's ray, the hit, the damage, death
+//   FixedUpdate/PostUpdate JudgeShots            Match only: the shot's ray, the hit, the damage, death, of a player or a
+//                                                monster (world/Monsters.hpp)
 //                       RespawnPlayers           Match only: the farthest free spawn after the respawn time, where the
 //                                                death rules respawn the dead
 //                       JudgeRounds              Match only: whose round is over (world/RoundEnd.hpp: extracted, or
@@ -35,7 +36,8 @@
 //                                                next leg is due (the program builds the World again on it)
 //                       SettleRounds             Match only: each EndRound: the player's items to its Client
 //                                                (CarriedOut), then the player and its items are gone (one in a vacant
-//                                                seat departs, nothing sent); a failed one's items are not sent and
+//                                                seat departs, nothing sent, but one that extracted is settled,
+//                                                its CarriedOut kept for its user's next hand-in); a failed one's items are not sent and
 //                                                stay as the death rules say (LeaveAsDead, after it)
 //                       ControlOwnPlayer         Client only: PeerControls and PlayerInput on the player it owns
 //                       TellWorldLeg             Match only: each Peer that connects is told this World's leg
@@ -119,7 +121,8 @@ struct PlayedRules final {
 // installed rule layer and team rule (world/Rules.hpp: team_rules/team_rules.json, in its order), the scene kinds' table
 // (world/SceneKinds.hpp; every World registers all of them), the weapons (weapons/weapons.json, in its
 // order; sim/WeaponRules.hpp) and the items (items/items.json, in its order; sim/ItemDefinition.hpp), the kinds of character
-// (characters/characters.json, in its order; character/CharacterDefinition.hpp), each arena's scene (world/Scene.hpp), and every
+// (characters/characters.json, in its order; character/CharacterDefinition.hpp), what the monster points bring out
+// (spawns/spawns.json, in its order; world/MonsterSpawns.hpp), each arena's scene (world/Scene.hpp), and every
 // installed expedition (expeditions/expeditions.json, in its order; world/Expeditions.hpp). An arena's map is
 // not here: the World that plays the arena reads it (LoadArena, big-map declaration 15.6).
 struct GameContent final {
@@ -138,6 +141,7 @@ struct GameContent final {
     // The loot tables, in loot/loot.json's order (world/Loot.hpp).
     std::vector<LootTable> loot;
     character::CharacterTable characters;
+    std::vector<MonsterSpawn> monsterSpawns;
     // The players' default weapon (its default_weapon resolved): an index into weapons.
     std::uint32_t defaultWeapon = 0;
 
@@ -188,7 +192,7 @@ struct ContentMismatch final {
 // Reads the content under root (the game's asset directory), with the scene kinds' table (by default the game's).
 // nullopt with error naming the file and what was wrong: a file that does not read or parse (an arena, a rule layer, a
 // team rule, a rule table, the weapon table or a weapon, the item table or an item, a character), a default weapon not in the weapon
-// table or with a magazine, rules that do not
+// table or with a magazine, the monster spawns (world::LoadMonsterSpawns), rules that do not
 // compose (world::LoadRules), an item whose weapon is not in the weapon table, an item of a slot kind the players'
 // character has no slot of, two items of one id, an arena spawn that leaves no room for the players' radius to the bounds, or
 // an expedition that does not read or resolve (world/Expeditions.hpp) or of another's id. Whether its map
@@ -222,6 +226,9 @@ public:
     void Unhold(std::uint64_t userId);
     // The user left the match: a connection of theirs is refused from now on.
     void Leave(std::uint64_t userId);
+    // Everyone else left the match, also a user never seen: the match goes on with users only. One of settled has a
+    // settlement kept that may not have come to it: its connection is taken all the same, to ask for it (TakeHandIns).
+    void LeaveAllBut(const std::vector<std::uint64_t>& users, std::set<std::uint64_t> settled);
     [[nodiscard]] bool Left(std::uint64_t userId) const;
     // The users seated: with an open connection or a held seat.
     [[nodiscard]] std::uint32_t Taken() const;
@@ -229,6 +236,8 @@ public:
 private:
     // Taken, under the lock.
     [[nodiscard]] std::uint32_t Count() const;
+    // Left, under the lock.
+    [[nodiscard]] bool HasLeft(std::uint64_t userId) const;
 
     std::uint32_t capacity_;
     mutable std::mutex mutex_;
@@ -236,6 +245,9 @@ private:
     std::map<std::uint64_t, std::uint32_t> connections_;
     std::set<std::uint64_t> held_;
     std::set<std::uint64_t> left_;
+    // Set (LeaveAllBut): the users the match goes on with.
+    std::optional<std::set<std::uint64_t>> stayed_;
+    std::set<std::uint64_t> settled_;
 };
 
 // A user's entry into this match (save-loadout declaration 6.3): the request it handed in, the entries of its list the
@@ -277,11 +289,16 @@ struct SeatedPlayers final {
     std::map<K::EntityId, K::EntityId> byPeer;
     std::map<std::uint64_t, VacantSeat> vacant;
     bool waitForHandIn = false;
+    // Whether a player whose round is over waits here for the others: this leg settles rounds (waitForHandIn), the Match
+    // moves on from it, and the rules say so (sim::AfterExtract::Wait).
+    bool waitsForTeam = false;
     double handInTimeoutSeconds = 0.0;
     std::map<K::EntityId, std::uint64_t> waiting;
     std::map<K::EntityId, PendingHandIn> pending;
     std::map<std::uint64_t, HandInEntry> entries;
     std::map<std::uint64_t, std::map<std::uint64_t, CarriedOut>> settled;
+    // ExpeditionProgress::settled, as this World found it, less those whose users handed another request in since.
+    std::map<std::uint64_t, CarriedOut> settledBefore;
     std::vector<K::EntityId> leavingAsDead;
 };
 
@@ -328,6 +345,9 @@ struct ExpeditionProgress final {
     std::vector<std::uint64_t> expectUsers;
     // How many times the Match moved on: each World rolls its own loot, also one that plays a leg again (LootSeedOf).
     std::uint64_t moves = 0;
+    // Each user's last settlement in an earlier World of the match (its CarriedOut may not have come: the connection ended
+    // first), until the user hands another request in (SeatedPlayers::settledBefore).
+    std::map<std::uint64_t, CarriedOut> settled{};
 };
 
 struct WorldOptions final {
@@ -375,7 +395,8 @@ struct WorldOptions final {
     // and how many times the Match moved on (LootSeedOf).
     std::shared_ptr<const ExpeditionProgress> expedition{};
     // The Match: this leg has one after it the Match moves on to (NextLeg::exists): the expedition has a leg after it
-    // and this leg's stage does not take the carried items (a leg that takes them ends as in the first phase: S2).
+    // and this leg's stage does not take the carried items, or its players wait for each other after their rounds
+    // (sim::AfterExtract::Wait); else a leg that takes them ends each player's match.
     bool movesOn = false;
 };
 
@@ -463,7 +484,8 @@ struct LegFollow final {
 // The Match: the leg after this one (safehouse-phase2 declaration E2-J2, J3). exists: the Match moves on from this leg
 // (WorldOptions::movesOn), to (the Peer aside: which one).
 // Once the leg has ended (LegEnd) and every connected player that set off is ready to go, EndLeg sets due, once: the
-// users connected then are those the next leg waits for (expect), and the players in vacant seats depart. The Match's
+// users connected then are those the next leg waits for (expect), and the players in vacant seats depart. Where the
+// players wait after their rounds, MoveOnTogether sets it once nobody connected is still in one. The Match's
 // program reads it after the frame and builds the World again on the next leg (MoveOnToNextLeg); the new World tells
 // each Peer its leg (WorldLeg).
 struct NextLeg final {

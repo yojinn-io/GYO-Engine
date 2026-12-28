@@ -5,10 +5,12 @@
 // (UiTypes.hpp); the draw list is one step further than master's: text is laid out and its glyphs placed in the
 // atlas here, so a renderer only copies rectangles (Bevy rasterizes in the main world too, bevy_ui text_system).
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <limits>
 #include <map>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <unordered_map>
@@ -203,6 +205,29 @@ struct UiQuadDraw final {
     Math::Rect clip{kNoClip};
 };
 
+// A rectangle with a border or rounded corners (version 9's radius and border). The edges of rect and the border's
+// widths are whole pixels, and the border lies inside rect.
+struct UiBoxDraw final {
+    Math::Rect rect{};
+    // Inside the border; none: only the border.
+    std::optional<UiColor> fill;
+    // Left, top, right, bottom; the two across from each other fit in rect.
+    std::array<float, 4> border{};
+    UiColor borderColor{};
+    // Top left, top right, bottom right, bottom left; they fit in rect beside each other and beside the border.
+    std::array<float, 4> radius{};
+    Math::Rect clip{kNoClip};
+};
+
+// How an image is cut into nine parts (version 9's slice). ui does not know the picture's size, so ui_render turns the
+// insets into pixels of the screen.
+struct UiImageSlice final {
+    // Left, top, right, bottom, in the picture's pixels, from the edges of sourceUv's region.
+    std::array<float, 4> insets{};
+    // The pixels of the screen a pixel of the picture is drawn at in the corners.
+    float scale{1.0F};
+};
+
 // An image element: a region of a picture named by its asset id.
 struct UiImageDraw final {
     Math::Rect rect{};
@@ -211,6 +236,8 @@ struct UiImageDraw final {
     std::string textureAsset;
     UiColor tint{};
     Math::Rect clip{kNoClip};
+    // None: stretched whole. Sliced, rect's edges are whole pixels.
+    std::optional<UiImageSlice> slice{};
 };
 
 // One glyph: a rectangle of a page of UiText's atlas (whole pixels), drawn at rect (whole pixels, the glyph's
@@ -224,7 +251,7 @@ struct UiGlyphDraw final {
     Math::Rect clip{kNoClip};
 };
 
-using UiDrawCommand = std::variant<UiQuadDraw, UiImageDraw, UiGlyphDraw>;
+using UiDrawCommand = std::variant<UiQuadDraw, UiImageDraw, UiGlyphDraw, UiBoxDraw>;
 
 struct UiDrawList final {
     std::vector<UiDrawCommand> commands;

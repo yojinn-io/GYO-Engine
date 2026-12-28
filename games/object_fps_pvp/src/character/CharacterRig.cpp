@@ -547,6 +547,7 @@ std::vector<HitShape> PlaceHitShapes(const std::span<const HitShapeDefinition> s
 
 std::vector<HitShape> PlaceHitShapes(const CharacterDefinition& kind, const std::vector<Math::Matrix4>& modelSpace, const Math::Vec3& feet,
                                      const float yaw) {
+    if (!kind.rig) return PlaceHitShapes(kind.hitShapes, nullptr, feet, yaw);
     const PosedBody posed{*kind.rig, modelSpace};
     return PlaceHitShapes(kind.hitShapes, &posed, feet, yaw);
 }

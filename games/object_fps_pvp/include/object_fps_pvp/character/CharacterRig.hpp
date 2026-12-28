@@ -166,7 +166,7 @@ struct PosedBody final {
 // under them (nullptr: a kind without a skeleton, whose shapes all hang on the entity).
 [[nodiscard]] std::vector<HitShape> PlaceHitShapes(std::span<const HitShapeDefinition> shapes, const PosedBody* posed, const Math::Vec3& feet,
                                                    float yaw);
-// The hit shapes of a kind with a model, of a pose.
+// The hit shapes of a kind, of a pose (not read for a kind without a model: it has no skeleton to pose).
 [[nodiscard]] std::vector<HitShape> PlaceHitShapes(const CharacterDefinition& kind, const std::vector<Math::Matrix4>& modelSpace,
                                                    const Math::Vec3& feet, float yaw);
 

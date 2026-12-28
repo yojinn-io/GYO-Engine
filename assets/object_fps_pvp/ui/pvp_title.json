@@ -1,0 +1,738 @@
+{
+  "schema": "gyo.ui",
+  "version": 8,
+  "design_canvas": {
+    "size": [
+      1920,
+      1080
+    ],
+    "scale_mode": "expand"
+  },
+  "fonts": {
+    "ui": "object_fps_pvp.font.ui"
+  },
+  "default_font": "ui",
+  "colors": {
+    "clear": "#00000000",
+    "panel": "#FFFFFFFF",
+    "edge": "#B9C9D8FF",
+    "slot": "#F2F6F9FF",
+    "slot_filled": "#E3ECF4FF",
+    "pick": "#FCEFE3FF",
+    "ink": "#1A2B42FF",
+    "muted": "#5B7288FF",
+    "accent": "#C84B11FF",
+    "accent_focused": "#DB5A1DFF",
+    "accent_pressed": "#A93D0BFF",
+    "accent_text": "#FFFFFFFF",
+    "bar": "#1A2B42FF",
+    "bar_text": "#EAF1FAFF"
+  },
+  "actions": [
+    {
+      "id": "pvp.solo",
+      "payload": "none"
+    },
+    {
+      "id": "pvp.multi",
+      "payload": "none"
+    },
+    {
+      "id": "pvp.settings",
+      "payload": "none"
+    },
+    {
+      "id": "pvp.quit",
+      "payload": "none"
+    }
+  ],
+  "bindings": [
+    {
+      "id": "status",
+      "type": "string",
+      "preview": "モードを選んでください"
+    }
+  ],
+  "canvases": [
+    {
+      "id": "menu",
+      "backdrop_color": "clear",
+      "default_focus": "solo",
+      "focus_order": [
+        "solo",
+        "multi",
+        "settings",
+        "quit"
+      ],
+      "children": [
+        {
+          "type": "panel",
+          "id": "menu_bar",
+          "rect": {
+            "anchor_min": [
+              0,
+              1
+            ],
+            "anchor_max": [
+              1,
+              1
+            ],
+            "pivot": [
+              0,
+              0
+            ],
+            "position": [
+              0,
+              -80
+            ],
+            "size_delta": [
+              0,
+              80
+            ]
+          },
+          "color": {
+            "color": "bar"
+          }
+        },
+        {
+          "type": "container",
+          "id": "menu_stage",
+          "rect": {
+            "anchor_min": [
+              0.5,
+              0
+            ],
+            "anchor_max": [
+              0.5,
+              1
+            ],
+            "pivot": [
+              0.5,
+              0.5
+            ],
+            "position": [
+              0,
+              0
+            ],
+            "size_delta": [
+              1920,
+              0
+            ]
+          },
+          "children": [
+            {
+              "type": "container",
+              "id": "menu_page",
+              "rect": {
+                "anchor_min": [
+                  0,
+                  0.5
+                ],
+                "anchor_max": [
+                  0,
+                  0.5
+                ],
+                "pivot": [
+                  0,
+                  0
+                ],
+                "position": [
+                  96,
+                  -380
+                ],
+                "size_delta": [
+                  640,
+                  680
+                ]
+              },
+              "children": [
+                {
+                  "type": "panel",
+                  "id": "menu_edge",
+                  "rect": {
+                    "anchor_min": [
+                      0,
+                      0
+                    ],
+                    "anchor_max": [
+                      1,
+                      1
+                    ],
+                    "pivot": [
+                      0,
+                      0
+                    ],
+                    "position": [
+                      0,
+                      0
+                    ],
+                    "size_delta": [
+                      0,
+                      0
+                    ]
+                  },
+                  "color": {
+                    "color": "edge"
+                  }
+                },
+                {
+                  "type": "panel",
+                  "id": "menu_panel",
+                  "rect": {
+                    "anchor_min": [
+                      0,
+                      0
+                    ],
+                    "anchor_max": [
+                      1,
+                      1
+                    ],
+                    "pivot": [
+                      0,
+                      0
+                    ],
+                    "position": [
+                      2,
+                      2
+                    ],
+                    "size_delta": [
+                      -4,
+                      -4
+                    ]
+                  },
+                  "color": {
+                    "color": "panel"
+                  }
+                },
+                {
+                  "type": "text",
+                  "id": "title",
+                  "rect": {
+                    "anchor_min": [
+                      0,
+                      0
+                    ],
+                    "anchor_max": [
+                      0,
+                      0
+                    ],
+                    "pivot": [
+                      0,
+                      0
+                    ],
+                    "position": [
+                      56,
+                      44
+                    ],
+                    "size_delta": [
+                      528,
+                      84
+                    ]
+                  },
+                  "text": {
+                    "literal": "OBJECT FPS / PVP"
+                  },
+                  "point_size": 48,
+                  "text_color": {
+                    "color": "ink"
+                  },
+                  "horizontal_align": "left",
+                  "vertical_align": "center"
+                },
+                {
+                  "type": "panel",
+                  "id": "title_rule",
+                  "rect": {
+                    "anchor_min": [
+                      0,
+                      0
+                    ],
+                    "anchor_max": [
+                      0,
+                      0
+                    ],
+                    "pivot": [
+                      0,
+                      0
+                    ],
+                    "position": [
+                      56,
+                      150
+                    ],
+                    "size_delta": [
+                      528,
+                      2
+                    ]
+                  },
+                  "color": {
+                    "color": "edge"
+                  }
+                },
+                {
+                  "type": "button",
+                  "id": "solo",
+                  "rect": {
+                    "anchor_min": [
+                      0,
+                      0
+                    ],
+                    "anchor_max": [
+                      0,
+                      0
+                    ],
+                    "pivot": [
+                      0,
+                      0
+                    ],
+                    "position": [
+                      56,
+                      190
+                    ],
+                    "size_delta": [
+                      528,
+                      80
+                    ]
+                  },
+                  "text": {
+                    "literal": "シングルプレイ"
+                  },
+                  "point_size": 30,
+                  "text_color": {
+                    "color": "accent_text"
+                  },
+                  "horizontal_align": "center",
+                  "vertical_align": "center",
+                  "action": "pvp.solo",
+                  "background": {
+                    "normal": "accent",
+                    "focused": "accent_focused",
+                    "pressed": "accent_pressed",
+                    "hovered": "accent_focused"
+                  }
+                },
+                {
+                  "type": "button",
+                  "id": "multi",
+                  "rect": {
+                    "anchor_min": [
+                      0,
+                      0
+                    ],
+                    "anchor_max": [
+                      0,
+                      0
+                    ],
+                    "pivot": [
+                      0,
+                      0
+                    ],
+                    "position": [
+                      56,
+                      286
+                    ],
+                    "size_delta": [
+                      528,
+                      80
+                    ]
+                  },
+                  "text": {
+                    "literal": "マルチプレイ"
+                  },
+                  "point_size": 30,
+                  "text_color": {
+                    "color": "ink"
+                  },
+                  "horizontal_align": "center",
+                  "vertical_align": "center",
+                  "action": "pvp.multi",
+                  "background": {
+                    "normal": "slot",
+                    "focused": "pick",
+                    "pressed": "edge",
+                    "hovered": "slot_filled"
+                  }
+                },
+                {
+                  "type": "button",
+                  "id": "settings",
+                  "rect": {
+                    "anchor_min": [
+                      0,
+                      0
+                    ],
+                    "anchor_max": [
+                      0,
+                      0
+                    ],
+                    "pivot": [
+                      0,
+                      0
+                    ],
+                    "position": [
+                      56,
+                      382
+                    ],
+                    "size_delta": [
+                      528,
+                      80
+                    ]
+                  },
+                  "text": {
+                    "literal": "設定"
+                  },
+                  "point_size": 30,
+                  "text_color": {
+                    "color": "ink"
+                  },
+                  "horizontal_align": "center",
+                  "vertical_align": "center",
+                  "action": "pvp.settings",
+                  "background": {
+                    "normal": "slot",
+                    "focused": "pick",
+                    "pressed": "edge",
+                    "hovered": "slot_filled"
+                  }
+                },
+                {
+                  "type": "button",
+                  "id": "quit",
+                  "rect": {
+                    "anchor_min": [
+                      0,
+                      0
+                    ],
+                    "anchor_max": [
+                      0,
+                      0
+                    ],
+                    "pivot": [
+                      0,
+                      0
+                    ],
+                    "position": [
+                      56,
+                      478
+                    ],
+                    "size_delta": [
+                      528,
+                      80
+                    ]
+                  },
+                  "text": {
+                    "literal": "終了"
+                  },
+                  "point_size": 30,
+                  "text_color": {
+                    "color": "ink"
+                  },
+                  "horizontal_align": "center",
+                  "vertical_align": "center",
+                  "action": "pvp.quit",
+                  "background": {
+                    "normal": "slot",
+                    "focused": "pick",
+                    "pressed": "edge",
+                    "hovered": "slot_filled"
+                  }
+                },
+                {
+                  "type": "text",
+                  "id": "status",
+                  "rect": {
+                    "anchor_min": [
+                      0,
+                      0
+                    ],
+                    "anchor_max": [
+                      0,
+                      0
+                    ],
+                    "pivot": [
+                      0,
+                      0
+                    ],
+                    "position": [
+                      56,
+                      590
+                    ],
+                    "size_delta": [
+                      528,
+                      64
+                    ]
+                  },
+                  "text": {
+                    "binding": "status"
+                  },
+                  "point_size": 24,
+                  "text_color": {
+                    "color": "muted"
+                  },
+                  "horizontal_align": "left",
+                  "vertical_align": "center",
+                  "text_overflow": "ellipsis"
+                }
+              ]
+            },
+            {
+              "type": "panel",
+              "id": "menu_arrows_key_edge",
+              "rect": {
+                "anchor_min": [
+                  0,
+                  1
+                ],
+                "anchor_max": [
+                  0,
+                  1
+                ],
+                "pivot": [
+                  0,
+                  0
+                ],
+                "position": [
+                  40,
+                  -60
+                ],
+                "size_delta": [
+                  84,
+                  40
+                ]
+              },
+              "color": {
+                "color": "bar_text"
+              }
+            },
+            {
+              "type": "panel",
+              "id": "menu_arrows_key",
+              "rect": {
+                "anchor_min": [
+                  0,
+                  1
+                ],
+                "anchor_max": [
+                  0,
+                  1
+                ],
+                "pivot": [
+                  0,
+                  0
+                ],
+                "position": [
+                  41,
+                  -59
+                ],
+                "size_delta": [
+                  82,
+                  38
+                ]
+              },
+              "color": {
+                "color": "bar"
+              }
+            },
+            {
+              "type": "text",
+              "id": "menu_arrows_key_text",
+              "rect": {
+                "anchor_min": [
+                  0,
+                  1
+                ],
+                "anchor_max": [
+                  0,
+                  1
+                ],
+                "pivot": [
+                  0,
+                  0
+                ],
+                "position": [
+                  40,
+                  -60
+                ],
+                "size_delta": [
+                  84,
+                  40
+                ]
+              },
+              "text": {
+                "literal": "↑ ↓"
+              },
+              "point_size": 22,
+              "text_color": {
+                "color": "bar_text"
+              },
+              "horizontal_align": "center",
+              "vertical_align": "center"
+            },
+            {
+              "type": "text",
+              "id": "menu_arrows_text",
+              "rect": {
+                "anchor_min": [
+                  0,
+                  1
+                ],
+                "anchor_max": [
+                  0,
+                  1
+                ],
+                "pivot": [
+                  0,
+                  0
+                ],
+                "position": [
+                  138,
+                  -60
+                ],
+                "size_delta": [
+                  66,
+                  40
+                ]
+              },
+              "text": {
+                "literal": "選ぶ"
+              },
+              "point_size": 22,
+              "text_color": {
+                "color": "bar_text"
+              },
+              "horizontal_align": "left",
+              "vertical_align": "center"
+            },
+            {
+              "type": "panel",
+              "id": "menu_enter_key_edge",
+              "rect": {
+                "anchor_min": [
+                  0,
+                  1
+                ],
+                "anchor_max": [
+                  0,
+                  1
+                ],
+                "pivot": [
+                  0,
+                  0
+                ],
+                "position": [
+                  214,
+                  -60
+                ],
+                "size_delta": [
+                  120,
+                  40
+                ]
+              },
+              "color": {
+                "color": "bar_text"
+              }
+            },
+            {
+              "type": "panel",
+              "id": "menu_enter_key",
+              "rect": {
+                "anchor_min": [
+                  0,
+                  1
+                ],
+                "anchor_max": [
+                  0,
+                  1
+                ],
+                "pivot": [
+                  0,
+                  0
+                ],
+                "position": [
+                  215,
+                  -59
+                ],
+                "size_delta": [
+                  118,
+                  38
+                ]
+              },
+              "color": {
+                "color": "bar"
+              }
+            },
+            {
+              "type": "text",
+              "id": "menu_enter_key_text",
+              "rect": {
+                "anchor_min": [
+                  0,
+                  1
+                ],
+                "anchor_max": [
+                  0,
+                  1
+                ],
+                "pivot": [
+                  0,
+                  0
+                ],
+                "position": [
+                  214,
+                  -60
+                ],
+                "size_delta": [
+                  120,
+                  40
+                ]
+              },
+              "text": {
+                "literal": "Enter"
+              },
+              "point_size": 22,
+              "text_color": {
+                "color": "bar_text"
+              },
+              "horizontal_align": "center",
+              "vertical_align": "center"
+            },
+            {
+              "type": "text",
+              "id": "menu_enter_text",
+              "rect": {
+                "anchor_min": [
+                  0,
+                  1
+                ],
+                "anchor_max": [
+                  0,
+                  1
+                ],
+                "pivot": [
+                  0,
+                  0
+                ],
+                "position": [
+                  348,
+                  -60
+                ],
+                "size_delta": [
+                  66,
+                  40
+                ]
+              },
+              "text": {
+                "literal": "決定"
+              },
+              "point_size": 22,
+              "text_color": {
+                "color": "bar_text"
+              },
+              "horizontal_align": "left",
+              "vertical_align": "center"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

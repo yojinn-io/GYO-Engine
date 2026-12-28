@@ -1,0 +1,8 @@
+{
+  "schema": "gyo.check_answer",
+  "version": 1,
+  "checked": [],
+  "problems": [
+    {"path": "loot/loot.json", "detail": "tables is not an array"}
+  ]
+}

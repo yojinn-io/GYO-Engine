@@ -296,6 +296,30 @@ TEST_CASE("pipeline3d: a 2D camera or a camera without a size draws no 3D pass")
     CHECK_MESSAGE(!R::Queue3d(invalid, {}, kMaterials, {}).has_value(), "[p3-invalid-camera]");
 }
 
+TEST_CASE("pipeline3d: only a camera whose nearClipPlane is in force cuts what lies before near, its prepass too") {
+    const auto passOf = [](const std::optional<M::Plane>& nearPlane) {
+        const C::TargetSize size{{100, 100}, 1.0F};
+        C::PerspectiveProjection projection;
+        projection.nearClipPlane = nearPlane;
+        R::ExtractedCamera camera = Camera3d();
+        camera.computed = C::Compute(C::Camera{}, C::Projection{projection}, &size);
+        camera.view = C::ViewOf(camera.computed, T::GlobalTransform{});
+        camera.prepass = true;
+        camera.depth = R::TextureId{5};
+        const std::optional<R::Pass3D> pass = R::Queue3d(camera, {}, kMaterials, {});
+        REQUIRE(pass.has_value());
+        const std::optional<R::PassDepth> prepass = R::PrepassOf(camera, *pass);
+        REQUIRE(prepass.has_value());
+        CHECK_MESSAGE(prepass->clipDepth == pass->clipDepth, "[p3-clip-prepass] the prepass as its 3D pass");
+        return pass->clipDepth;
+    };
+    const M::Vec3 ahead{0.0F, 0.0F, 5.0F};
+    CHECK_MESSAGE(passOf(M::MakePlane(ahead, M::Vec3{0.6F, 0.0F, 0.8F})), "[p3-clip-slanted] a slanted plane");
+    CHECK_MESSAGE(passOf(M::MakePlane(ahead, M::Vec3{0.0F, 0.0F, 1.0F})), "[p3-clip-square] a plane square to the view: a door looked at from straight before it");
+    CHECK_MESSAGE(!passOf(std::nullopt), "[p3-clip-none] no plane");
+    CHECK_MESSAGE(!passOf(M::MakePlane(M::Vec3{0.0F, 0.0F, -5.0F}, M::Vec3{0.0F, 0.0F, 1.0F})), "[p3-clip-past] a plane the eye is past: not used");
+}
+
 TEST_CASE("pipeline3d: CPU skinning follows the model's formula: weights x joint x inverse bind") {
     Md::ModelData model;
     model.nodes.resize(2);

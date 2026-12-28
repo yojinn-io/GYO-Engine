@@ -61,13 +61,13 @@ GYO::PerformanceOverlay、GYO::Render、GYO::RenderWorld、GYO::CameraRender、G
 - **PO-5 asset 出問題要說出來。** 字型或文件被拒絕或載入失敗時，`PerformanceOverlayFailure` 說是哪個 id、為什麼，不換別的字型或文件；文件少了曲線的顏色時，說少了哪些；OS 層讀不到記憶體時，帶出它的 `OSError`。只說發生了什麼，怎麼處理由作者決定。
 - **PO-6 外觀是資料。** 版面、顏色、字級、位置、標籤的文字都在 gyo.ui 文件裡，作者可以整份換掉；Module 只認第 2 節的約定。數字的格式與單位、長條與目標線的幾何由 Module 決定（同 Bevy `fps_overlay.rs:266`、Godot `node_3d_editor_viewport.cpp:3781`）。（2026-12-06 使用者核准這個寫法，HANDOFF `v8-arch-gyo2-perf-hud-restyle-q3-q5`；另一個寫法見第 6 節第 4 點。）
 
-守衛：`performance_overlay.module`（`tests/common/performance_overlay/PerformanceOverlayTests.cpp`，標籤 `[po-…]`、`[rs-…]`）、Object_PvP 的設定頁與暫停畫面（`[pvp-settings-overlay…]`、`[pvp-pause-overlay…]`）。突變：`tests/common/performance_overlay/performance_overlay_mutations.json`。
+守衛：`performance_overlay.module`（`tests/common/performance_overlay/PerformanceOverlayTests.cpp`，標籤 `[po-…]`、`[rs-…]`）、Object_PvP 的設定頁，從主選單與暫停畫面各進一次（`[pvp-settings-overlay…]`、`[pvp-pause-overlay…]`）。突變：`tests/common/performance_overlay/performance_overlay_mutations.json`。
 
 ## 4. Object_PvP 的接法
 
 - Frame World 列 `world_performance_overlay`，Render World 列 `performance_overlay_render`；產品選項 `PerformanceOverlayFor(settings)`：`visible` 照玩家的設定，字型是 UI 的字型 asset `object_fps_pvp.font.ui`（`kUiFont`，和 UI 共用同一份），用預設文件（不給 `document`）。
 - **設定**：`ClientSettings::performanceOverlay`（預設 false），`settings.json` 的可省略鍵 `"performanceOverlay"`（沒有＝false；版本號不變）。
-- **兩個開關**：主菜單的「設定」頁（action `pvp.performance_overlay`：改選的值，按「適用」生效並存檔，同 VSync）；遊戲中按 Esc 的暫停畫面（action `pvp.pause_performance_overlay`：按一下立刻生效並存檔；存不了記 log，這次執行照樣切換）。兩處都用 `SaveSettingsFile`（沒有路徑時不存）。
+- **一個開關**：「設定」頁的「操作」分頁（`src/client/SettingsPage.cpp`：改選的值，按「適用」生效並存檔，同 VSync）；主選單與遊戲中的暫停畫面都進得去。用 `SaveSettingsFile`（沒有路徑時不存）。
 - **接線**：每個畫面的 Frame World 一個 `PreUpdate` 的 System（`FollowPerformanceOverlay`），`ClientSettings::performanceOverlay` 和 `PerformanceOverlayConfig::visible` 不同時寫過去（玩家的設定是唯一的來源；`PerformanceOverlayConfig` 本身也帶過畫面的切換）。
 - **GPU 的行**（`client_main.cpp` 的 `OverlayLines`，只在設定打開時）：Frame World 的 `ExchangeIn` 讀 `SDLGPUStatus`，寫成「標籤＋數值」：GPU 名稱（`DeviceName()`；名稱太長，獨佔一行、數值空，照 Metal HUD 的裝置那一行）與 `Driver`／驅動（`DriverName()`，另起一行，照 Godot 系統資訊把驅動和顯卡名稱分開；名稱比一行長時尾巴會被裁掉，驅動照樣看得到；這兩行由 client 程式庫的 `GpuLines` 組）、`Window`／視窗像素與 present mode、`Record`／上一幀各 pass 錄製的 CPU 時間加總、`GPU done <=`／`LastFrameSeenDone()` 的 `within`（是 device 看到做完的上限，不是 GPU 的時間）。
 
