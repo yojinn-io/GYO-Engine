@@ -59,7 +59,7 @@ HolderTakes TakenBy(const ItemTree& into, const Placing& what, const std::option
             takes.slot = slot;
             return takes;
         }
-        if (slot == 1 || *here == PlaceProblem::Taken) problem = *here;
+        problem = std::max(problem, *here);
     }
     takes.left = rest;
     if (takes.onto.empty()) takes.problem = problem;
@@ -163,8 +163,8 @@ MoveDecision PlanMove(const MoveReach& reach, const ItemOp& op) {
     if (op.kind == ItemOpKind::Stow) {
         // Into a container by its name, never a tree's own slots: which of those would be another rule.
         if (op.holder == into.Root()) return refuse(ItemRefusal::NoSuchSlot);
-        if (from.in == op.holder) return plan;
         if (op.count != 0 && !divides) return refuse(ItemRefusal::BadCount);
+        if (from.in == op.holder) return plan;
         const std::optional<std::uint32_t> count = op.count != 0 ? std::optional(op.count) : from.count;
         const HolderTakes takes = TakenBy(into, what, count, op.holder, to == Access::Own ? nullptr : &reach.searched->revealed);
         if (takes.problem) return refuse(RefusalOf(*takes.problem));
@@ -173,8 +173,11 @@ MoveDecision PlanMove(const MoveReach& reach, const ItemOp& op) {
             plan.effects.emplace_back(MoveCount{op.item, onto.stack, onto.count});
             rest -= onto.count;
         }
-        if (takes.slot != 0 && op.count != 0) plan.effects.emplace_back(SplitNew{op.item, op.holder, takes.slot, rest, from.item});
-        if (takes.slot != 0 && op.count == 0) plan.effects.emplace_back(PlaceItem{op.item, op.holder, takes.slot});
+        if (takes.slot != 0 && op.count != 0) {
+            plan.effects.emplace_back(SplitNew{op.item, op.holder, takes.slot, rest, from.item});
+        } else if (takes.slot != 0) {
+            plan.effects.emplace_back(PlaceItem{op.item, op.holder, takes.slot});
+        }
         plan.left = takes.left;
         return plan;
     }

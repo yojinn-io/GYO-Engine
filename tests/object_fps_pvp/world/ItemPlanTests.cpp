@@ -317,6 +317,7 @@ TEST_CASE("world: item plans: a stow fills the stacks of its kind in the contain
         CHECK_MESSAGE((plan.effects.size() == 1U && counts(plan) == (Onto{{22, 15}}) && plan.left == 0), "[pvp-stow-count] merged, whole");
         for (const std::uint32_t count : {50U, 51U, 0xFFFFFFFFU}) CHECK_MESSAGE(p.Refused(own, nullptr, Stow(11, 20, count)) == PW::ItemRefusal::BadCount, "[pvp-stow-count] not less than all of it");
         CHECK_MESSAGE(p.Plan(own, nullptr, Stow(21, 20)).effects.empty(), "[pvp-stow-inside] in it already: nothing");
+        CHECK_MESSAGE(p.Refused(own, nullptr, Stow(21, 20, 50)) == PW::ItemRefusal::BadCount, "[pvp-stow-inside] the count is checked there too");
         // A slot named, there or not: as any other field an operation does not use.
         PW::ItemOp named = Stow(11, 20);
         named.slot = 0xFFFFFFFFU;

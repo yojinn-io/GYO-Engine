@@ -173,7 +173,8 @@ PlacedItem CarriedPlacer::Place(const PW::PickupContent& item, const std::span<c
 PlacedIn CarriedPlacer::PlaceIn(const PW::PickupContent& item, const std::span<const PW::CarriedItem> contents, const std::span<const std::size_t> holder,
                                 const std::optional<std::string_view> slot) {
     const GYO::Kernel::EntityId into = IdOf(holder);
-    if (into == 0) return PlacedIn{PW::PlaceProblem::NoSuchSlot, {}, 0};
+    // The character's own slots are named, as a Stow in the World (PlanMove).
+    if (into == 0 || (!slot && into == kRoot)) return PlacedIn{PW::PlaceProblem::NoSuchSlot, {}, 0};
     const PW::Placing placing{PW::Item{item.definition}, std::nullopt, static_cast<std::uint32_t>(1 + PW::CarriedHeight(contents))};
     const bool stacks = rules_.items[item.definition].stack.has_value();
     PW::HolderTakes takes;

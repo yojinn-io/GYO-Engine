@@ -1008,6 +1008,14 @@ TEST_CASE("world: search: a Match and two Clients: a corpse's revealed items, an
     match.Insert(second, PW::Item{*PW::FindItem(rules, "nail_ammo")});
     match.Insert(second, PW::ItemIn{corpse, kPocket1 + 1});
     match.Insert(second, PW::Stack{35});
+    // A pack in its last pocket, with nails in it.
+    const K::EntityId shut = 6'600'004;
+    const K::EntityId inShut = 6'600'005;
+    match.Insert(shut, PW::Item{*PW::FindItem(rules, "pack_basic")});
+    match.Insert(shut, PW::ItemIn{corpse, kPocket1 + 3});
+    match.Insert(inShut, PW::Item{*PW::FindItem(rules, "nail_ammo")});
+    match.Insert(inShut, PW::ItemIn{shut, 1});
+    match.Insert(inShut, PW::Stack{15});
     session.Frames(20);
     K::World& seesA = session.Client(0);
     K::World& seesB = session.Client(1);
@@ -1049,6 +1057,19 @@ TEST_CASE("world: search: a Match and two Clients: a corpse's revealed items, an
     CHECK_MESSAGE((seesA.Get<PW::ItemIn>(first) != nullptr && seesA.Get<PW::ItemIn>(first)->holder == a), "what it took is held by it at its Client");
     CHECK_MESSAGE((seesB.Get<PW::ItemIn>(first) != nullptr && seesB.Get<PW::ItemIn>(first)->holder == a), "another's Client has it held by A");
     CHECK_MESSAGE((seesA.Get<PW::Stack>(first) != nullptr && seesB.Get<PW::Stack>(first) == nullptr), "its count only A's Client");
+
+    // The pack found, not yet what is in it: the searcher's Client has the pack alone; then both; another's, neither.
+    const auto found = [&](const K::EntityId id) {
+        for (int i = 0; i < 400 && !match.Get<PW::Revealed>(a)->Has(corpse, id); ++i) session.Frames(1, {look});
+        REQUIRE(match.Get<PW::Revealed>(a)->Has(corpse, id));
+        session.Frames(10, {look});
+    };
+    found(shut);
+    REQUIRE(!match.Get<PW::Revealed>(a)->Has(corpse, inShut));
+    CHECK_MESSAGE((seesA.Get<PW::Item>(shut) != nullptr && seesA.Get<PW::Item>(inShut) == nullptr), "[pvp-search-shut-sent] the pack, not what is in it");
+    found(inShut);
+    CHECK_MESSAGE((seesA.Get<PW::ItemIn>(inShut) != nullptr && seesA.Get<PW::ItemIn>(inShut)->holder == shut), "[pvp-search-shut-sent] found: what is in it");
+    CHECK_MESSAGE((seesB.Get<PW::Item>(shut) == nullptr && seesB.Get<PW::Item>(inShut) == nullptr), "[pvp-search-shut-sent] another's Client has neither");
 }
 
 TEST_CASE("world: search: a Local World searches a corpse in the same way") {

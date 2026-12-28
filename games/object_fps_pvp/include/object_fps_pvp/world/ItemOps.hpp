@@ -52,7 +52,8 @@ struct ItemOp final {
 //   SlotTaken    another item is in the slot, nothing of the item goes onto it, and the two do not change places (that
 //                one does not go where the item was; one is worn and the other another holder's; a split changes no
 //                places); a Stow: the container has no room for any of it
-//   BadCount     the split's count is not 1 to the stack's count - 1, or the item is not a stack
+//   BadCount     the count of a split, or of a Stow of some of a stack, is not 1 to the stack's count - 1, or the item is
+//                not a stack
 enum class ItemRefusal : std::uint8_t {
     NoPlayer = 0,
     NotPlaying = 1,
