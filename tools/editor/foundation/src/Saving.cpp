@@ -40,7 +40,6 @@ std::string_view FolderOf(const KeptKind kind) {
 
 // Each question has a time of its own, and there are no more of them than files: this is for what nobody thought of.
 constexpr std::chrono::minutes kPlanLimit{10};
-constexpr int kMostAgain = 3;
 
 PendingSave::Ask EachInItsTime(PendingSave::Ask ask) {
     return [ask = std::move(ask)](const std::vector<Candidate>& candidates) {
@@ -84,10 +83,6 @@ Result<void> Workspace::Keep(const KeptKind kind, const std::string& contentPath
     }
     writer.Key("text");
     writer.String(kept.text);
-    if (kept.was) {
-        writer.Key("was");
-        writer.String(*kept.was);
-    }
     writer.EndObject();
     if (auto finished = writer.Finish(); !finished) {
         return Base::Err(Error::Make(ErrorCode::WriteFailed, "cannot keep the document", Base::CauseDetail(finished.error(), contentPath)));
@@ -105,12 +100,10 @@ Result<std::optional<Kept>> Workspace::Read(const KeptKind kind, const std::stri
     const Json::ObjectView root = *document->Root().AsObject();
     std::optional<std::string> kept;
     if (auto read = detail::Optional(root, "text", path, kept); !read) return Base::Err(std::move(read).error());
-    std::optional<std::string> was;
-    if (auto read = detail::Optional(root, "was", path, was); !read) return Base::Err(std::move(read).error());
     const auto base = root.Find("base");
     const bool none = base && base->GetKind() == Json::Kind::Null;
     if (!kept || !base || (!none && !base->AsUint64())) return Base::Err(detail::Invalid("not a kept document", path));
-    return std::optional<Kept>(Kept{*kept, none ? FileVersion{} : FileVersion{*base->AsUint64()}, std::move(was)});
+    return std::optional<Kept>(Kept{*kept, none ? FileVersion{} : FileVersion{*base->AsUint64()}});
 }
 
 Result<void> Workspace::Drop(const KeptKind kind, const std::string& contentPath) const {
@@ -135,11 +128,6 @@ std::vector<std::string> Workspace::AllOf(const KeptKind kind, const std::string
     return all;
 }
 
-PendingSave::PendingSave(std::shared_ptr<const Project> project, Workspace workspace, std::vector<SaveRequest> requests,
-                         std::function<Result<SavePlan>()> work, const Clock::time_point now)
-    : project_(std::move(project)), workspace_(std::move(workspace)), requests_(std::move(requests)), work_(std::move(work)),
-      planning_(work_, kPlanLimit, now) {}
-
 Result<PendingSave> PendingSave::Begin(std::shared_ptr<const Project> project, Workspace workspace, std::vector<SaveRequest> requests,
                                        const Plan plan, Ask ask, const Clock::time_point now) {
     for (const SaveRequest& request : requests) {
@@ -147,7 +135,7 @@ Result<PendingSave> PendingSave::Begin(std::shared_ptr<const Project> project, W
         if (auto kept = workspace.Keep(KeptKind::Draft, request.contentPath, request.document); !kept) return Base::Err(std::move(kept).error());
     }
     auto work = [=, ask = EachInItsTime(std::move(ask))]() -> Result<SavePlan> { return plan(project, workspace, requests, ask); };
-    return PendingSave(std::move(project), std::move(workspace), std::move(requests), std::move(work), now);
+    return PendingSave(std::move(project), std::move(workspace), std::move(requests), Background<SavePlan>(std::move(work), kPlanLimit, now));
 }
 
 PendingSave::Outcomes PendingSave::Unanswered(const Phrase& why, const Error& error, const std::vector<SaveRequest>& drafts) const {
@@ -165,16 +153,17 @@ std::optional<PendingSave::Outcomes> PendingSave::Poll(const Clock::time_point n
     const auto plan = planning_.Poll(now);
     if (!plan) return std::nullopt;
     if (!*plan) return Unanswered({"save.draft_no_answer", {}}, plan->error(), {});
-    const bool isAsRead = std::ranges::all_of((*plan)->there, [&](const auto& one) {
+    const auto isAsRead = [&](const auto& one) {
         const auto there = VersionOfFile(project_->PathOf(one.first));
         return there && *there == one.second;
-    }) && std::ranges::all_of((*plan)->seen, [](const SeenFile& file) { return See(file.path) == file; });
-    if (isAsRead) return Write(**plan);
-    if (again_++ == kMostAgain) {
-        return Unanswered({"save.draft_changing", {}}, Error::Make(ErrorCode::ChangedOutside, "the game's files change again and again"), (*plan)->drafts);
+    };
+    if (std::ranges::all_of((*plan)->there, isAsRead)) return Write(**plan);
+    auto outcomes = Unanswered({"save.draft_changing", {}}, Error::Make(ErrorCode::ChangedOutside, "the game's files have changed meanwhile"), (*plan)->drafts);
+    for (const auto& one : (*plan)->there) {
+        const auto outcome = outcomes.find(one.first);
+        if (outcome != outcomes.end() && !isAsRead(one)) outcome->second = SaveOutcome{SaveState::ChangedOutside, {"save.open_again", {}}, one.second};
     }
-    planning_ = Background<SavePlan>(work_, kPlanLimit, now);
-    return std::nullopt;
+    return outcomes;
 }
 
 PendingSave::Outcomes PendingSave::Write(const SavePlan& plan) {
@@ -196,9 +185,6 @@ PendingSave::Outcomes PendingSave::Write(const SavePlan& plan) {
             // The draft may be a later save's by now. The file is saved whatever becomes of it.
             const auto draft = workspace_.Read(KeptKind::Draft, path);
             if (!draft || !*draft || (*draft)->text != document.text) continue;
-            const bool went = std::ranges::any_of(plan.writes, [&](const SavePlan::Write& write) { return write.path == path && !write.text; });
-            // Not to be taken up when there is a file of the name again.
-            if (went && !workspace_.Keep(KeptKind::SetAside, Workspace::OneMoreOf(path), document)) continue;
             if (outcome->second.state == SaveState::Saved) static_cast<void>(workspace_.Drop(KeptKind::Draft, path));
             else if (outcome->second.left) static_cast<void>(workspace_.Keep(KeptKind::Draft, path, *outcome->second.left));
         }

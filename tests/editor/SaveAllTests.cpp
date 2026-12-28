@@ -84,7 +84,7 @@ struct Game final {
     }
     void KeepTables(const std::string& tables) const {
         const std::string was = R"({"version": 1, "tables": ["kit.json", "crate.json"]})";
-        REQUIRE(workspace.Keep(KeptKind::Draft, kLoot, {R"({"version": 1, "tables": [)" + tables + "]}", VersionOf(was), was}).has_value());
+        REQUIRE(workspace.Keep(KeptKind::Draft, kLoot, {R"({"version": 1, "tables": [)" + tables + "]}", VersionOf(was)}).has_value());
     }
     [[nodiscard]] PendingSave::Ask Ask() const {
         return [this](const std::vector<Candidate>& candidates) {
@@ -192,9 +192,12 @@ TEST_CASE("what an unchanged file does not go with stays a draft, and what was w
     game.Keep(kSmith, Replaced(game.Text(kSmith), "鍛冶", "店"));
     game.Keep(kNailer, Replaced(game.Text(kNailer), "16.125", "20"));
     CHECK(game.Save().at(kSmith).state == SaveState::Saved);
+    // What is wrong in it alone is not asked about without it.
+    game.Keep(kKit, Replaced(game.Text(kKit), "[2, 7]", "[2, 60]"));
+    Game::End(game.Begin([&](const auto& candidates) { CHECK_FALSE(candidates.empty()); return game.Ask()(candidates); }));
 }
 
-TEST_CASE("wherever it stops the next save, with nothing open, puts the rest in") {
+TEST_CASE("wherever it stops the next save, with nothing open, puts the rest in, or says that it cannot") {
     struct Case final {
         std::string name;
         std::function<void(const Game&)> keep;
@@ -205,7 +208,7 @@ TEST_CASE("wherever it stops the next save, with nothing open, puts the rest in"
         {"two-kinds", [](const Game& game) {
              KeepInn(game);
              const std::string was = game.Text("items/items.json");
-             REQUIRE(game.workspace.Keep(KeptKind::Draft, "items/items.json", {Replaced(was, "\"nails/item.json\"", "\"nails/item.json\", \"tape/item.json\""), VersionOf(was), was}).has_value());
+             REQUIRE(game.workspace.Keep(KeptKind::Draft, "items/items.json", {Replaced(was, "\"nails/item.json\"", "\"nails/item.json\", \"tape/item.json\""), VersionOf(was)}).has_value());
              game.Keep(kTape, Replaced(Replaced(game.Text("items/nails/item.json"), "\"nails\"", "\"tape\""), "item.nails.name", "item.tape.name"));
              game.Keep(kInn, Inn(R"("item": "tape", "count": [1, 2])"));
          }, true},
@@ -240,54 +243,72 @@ TEST_CASE("wherever it stops the next save, with nothing open, puts the rest in"
             }
             readAlways = readAlways && game.Reads().empty();
             CHECK(game.IsRegistered());
-            for (const auto& [path, outcome] : game.Save()) {
+            const auto outcomes = game.Save();
+            // An index that gets one and loses another is written twice: between the two it is no version anyone made.
+            if (one.name == "instead" && outcomes.at(kLoot).state == SaveState::ChangedOutside) continue;
+            for (const auto& [path, outcome] : outcomes) {
                 CAPTURE(path);
                 CHECK(outcome.state == SaveState::Saved);
             }
             CHECK(game.Reads().empty());
             CHECK(game.Drafts().empty());
-            CHECK(game.Has(kKit) == (one.name != "instead"));
+            if (stop == 0) CHECK(game.Has(kKit) == (one.name != "instead"));
         }
         CHECK(readAlways == one.readsAlways);
     }
 }
 
-TEST_CASE("one that others added to the index meanwhile is there with mine, and its file too") {
+TEST_CASE("one that goes is taken out with its file, once nothing has it, and its draft with it") {
     const Game game("all-index");
     KeepInn(game);
-    game.example.Write("loot/theirs.json", Replaced(Inn(R"("item": "pack")"), "inn", "theirs"));
-    game.example.Write(kLoot, R"({"version": 1, "tables": ["kit.json", "theirs.json", "crate.json"]})");
-    const auto outcomes = game.Save();
-    CHECK(outcomes.at(kLoot).state == SaveState::Saved);
-    CHECK(outcomes.at(kLoot).base == Need(VersionOfFile(game.project->PathOf(kLoot))));
-    CHECK(game.Text(kLoot).find(R"(["kit.json", "theirs.json", "inn.json", "crate.json"])") != std::string::npos);
-    CHECK(game.Has("loot/theirs.json"));
-    CHECK(game.Reads().empty());
-
-    // The other way round: mine goes, and what others put in stays.
-    REQUIRE(game.workspace.Keep(KeptKind::Draft, kLoot, {R"({"version": 1, "tables": ["inn.json", "crate.json"]})", {},
-                                                         R"({"version": 1, "tables": ["kit.json", "inn.json", "crate.json"]})"}).has_value());
+    CHECK(game.Save().at(kLoot).base == Need(VersionOfFile(game.project->PathOf(kLoot))));
+    CHECK(game.Text(kLoot).find(R"(["kit.json", "inn.json", "crate.json"])") != std::string::npos);
+    game.Keep(kLoot, R"({"version": 1, "tables": ["inn.json", "crate.json"]})");
     game.Keep(kKit, "of no use to one that goes");
-    // While something has it, it stays, and so does its draft.
     CHECK(game.Save().at(kKit).state == SaveState::Draft);
     CHECK(Need(game.workspace.Read(KeptKind::Draft, kKit)).has_value());
     game.Keep(kTown, Replaced(game.Text(kTown), "\"kit\"", "\"inn\""));
     const auto after = game.Save();
     CHECK(after.at(kLoot).state == SaveState::Saved);
     CHECK(after.at(kKit).why.word == "save.removed");
-    // Its draft does not come back with the file.
     CHECK_FALSE(Need(game.workspace.Read(KeptKind::Draft, kKit)).has_value());
-    CHECK(game.workspace.AllOf(KeptKind::SetAside, kKit).size() == 1);
-    CHECK(game.Text(kLoot).find(R"(["theirs.json", "inn.json", "crate.json"])") != std::string::npos);
+    CHECK(game.Text(kLoot).find(R"(["inn.json", "crate.json"])") != std::string::npos);
     CHECK_FALSE(game.Has(kKit));
 
-    // An index's draft that does not say what it was made from is not guessed at.
-    REQUIRE(game.workspace.Keep(KeptKind::Draft, kLoot, {R"({"version": 1, "tables": []})", {}}).has_value());
-    CHECK(game.Save().at(kLoot).state == SaveState::Draft);
-    CHECK(game.Has(kInn));
+    // A draft that is no index is not guessed at, nor does it hold a table back.
+    game.Keep(kLoot, "{}");
+    game.Keep(kCrate, game.Text(kCrate) + " ");
+    const auto unread = game.Save();
+    CHECK(unread.at(kLoot).why.word == "save.unread_draft");
+    CHECK(unread.at(kCrate).state == SaveState::Saved);
 }
 
-TEST_CASE("an index that went in part goes on from there: what others do to it since is not undone") {
+TEST_CASE("an index that changed outside is not written over, and nothing goes because of it") {
+    const Game game("all-index-outside");
+    KeepInn(game);
+    game.example.Write("loot/theirs.json", Replaced(Inn(R"("item": "pack")"), "inn", "theirs"));
+    game.example.Write(kLoot, R"({"version": 1, "tables": ["kit.json", "theirs.json", "crate.json"]})");
+    const std::string theirs = game.Text(kLoot);
+    const auto outcomes = game.Save();
+    CHECK(outcomes.at(kLoot).state == SaveState::ChangedOutside);
+    CHECK(outcomes.at(kInn).why == Phrase{"save.draft_waits", {{"file", kLoot}}});
+    CHECK(outcomes.at(kNailer).state == SaveState::Saved);
+    CHECK(game.Text(kLoot) == theirs);
+    CHECK(game.Has("loot/theirs.json"));
+    CHECK_FALSE(game.Has(kInn));
+}
+
+TEST_CASE("tables that change which has which are put in order, though nothing was done to their index") {
+    const Game game("all-order");
+    game.Keep(kCrate, Replaced(game.Text(kCrate), "\"table\": \"kit\"", "\"item\": \"pack\""));
+    game.Keep(kKit, Replaced(game.Text(kKit), "\"item\": \"nails\", \"count\": [5, 50]", "\"table\": \"crate\""));
+    for (const auto& [path, outcome] : game.Save()) CHECK(outcome.state == SaveState::Saved);
+    CHECK(game.Text(kLoot).find(R"(["crate.json", "kit.json"])") != std::string::npos);
+    game.example.Write(kLoot, R"({"version": 1})");
+    CHECK(PlanSave(game.project, game.workspace, {{kKit, {game.Text(kKit) + " ", {}}}}, game.Ask()).files.at(kKit).state != SaveState::Saved);
+}
+
+TEST_CASE("an index that went in part goes on from there") {
     const Game game("all-index-part");
     game.example.Change(kTown, "\"kit\"", "\"crate\"");
     game.example.Change(kCrate, "\"table\": \"kit\"", "\"item\": \"pack\"");
@@ -298,62 +319,29 @@ TEST_CASE("an index that went in part goes on from there: what others do to it s
     const auto outcomes = game.Save();
     CHECK(outcomes.at(kLoot).why == Phrase{"save.draft_waits", {{"file", kInn}}});
     REQUIRE(outcomes.at(kLoot).left.has_value());
-    CHECK(outcomes.at(kLoot).left->was == game.Text(kLoot));
+    CHECK(outcomes.at(kLoot).left->base == VersionOf(game.Text(kLoot)));
     CHECK_FALSE(game.Has(kKit));
-    // Others take the bar out and have a kit of their own.
-    game.example.Write(kLoot, R"({"version": 1, "tables": ["kit.json", "crate.json"]})");
-    fs::remove(game.example.root / "content/loot/bar.json");
-    game.example.Write(kKit, Replaced(bar, "bar", "kit"));
     game.Keep(kInn, Inn(R"("item": "pack")"));
     CHECK(game.Save().at(kLoot).state == SaveState::Saved);
-    CHECK(game.Text(kLoot).find(R"(["kit.json", "crate.json", "inn.json"])") != std::string::npos);
-    CHECK(game.Has(kKit));
+    CHECK(game.Text(kLoot).find(R"(["crate.json", "bar.json", "inn.json"])") != std::string::npos);
     CHECK(game.Drafts().empty());
 }
 
-TEST_CASE("what others change in a file that was only read is asked about again") {
-    const Game game("all-read");
-    game.Keep(kKit, Replaced(game.Text(kKit), "[2, 10]", "[2, 8]"));
-    bool changed = false;
-    const auto outcomes = Game::End(game.Begin([&](const std::vector<Candidate>& candidates) {
-        auto answer = game.Ask()(candidates);
-        if (!std::exchange(changed, true)) game.example.Change(kNailer, "\"capacity\": 10", "\"capacity\": 9");
-        return answer;
-    }));
-    CHECK(outcomes.at(kKit).state == SaveState::Saved);
-    CHECK(game.Reads().empty());
-    changed = false;
-    game.Keep(kKit, Replaced(game.Text(kKit), "[2, 8]", "[2, 9]"));
-    const auto later = Game::End(game.Begin([&](const std::vector<Candidate>& candidates) {
-        auto answer = game.Ask()(candidates);
-        if (!std::exchange(changed, true)) game.example.Change(kNailer, "\"capacity\": 9", "\"capacity\": 5");
-        return answer;
-    }));
-    CHECK(later.at(kKit).state == SaveState::Draft);
-    // Nor is what others put in a catalog lost.
-    const Game fresh("all-read-catalog");
-    KeepInn(fresh);
-    changed = false;
-    Game::End(fresh.Begin([&](const std::vector<Candidate>& candidates) {
-        if (!std::exchange(changed, true)) fresh.example.Change("asset_catalog.json", "\"assets\": [", "\"assets\": [{\"id\": \"their.crate\", \"type\": \"text\", \"path\": \"loot/crate.json\"}, ");
-        return fresh.Ask()(candidates);
-    }));
-    CHECK(fresh.Text("asset_catalog.json").find("their.crate") != std::string::npos);
-    CHECK(fresh.IsRegistered());
-}
-
-TEST_CASE("files that keep changing are told of every draft, also when what is open has nothing to save") {
+TEST_CASE("when a catalog changes while the game is asked nothing is written, and every draft is told of") {
     const Game game("all-changing");
-    game.Keep(kKit, Replaced(game.Text(kKit), "[2, 10]", "[2, 8]"));
+    KeepInn(game);
     const std::string town = game.Text(kTown);
+    bool changed = false;
     const auto outcomes = Game::End(Need(PendingSave::Begin(game.project, game.workspace, {{kTown, {town, VersionOf(town)}, true}}, &PlanSave, [&](const std::vector<Candidate>& candidates) {
-        game.example.Write(kNailer, game.Text(kNailer) + " ");
+        if (!std::exchange(changed, true)) game.example.Change("asset_catalog.json", "\"assets\": [", "\"assets\": [{\"id\": \"their.crate\", \"type\": \"text\", \"path\": \"loot/crate.json\"}, ");
         return game.Ask()(candidates);
     }, {})));
-    CHECK(outcomes.at(kKit).why.word == "save.draft_changing");
+    CHECK(outcomes.at(kInn).why.word == "save.draft_changing");
     CHECK(outcomes.at(kTown).state == SaveState::Saved);
     CHECK(outcomes.at(kTown).why.word == "save.others_no_answer");
-    CHECK(game.Text(kKit).find("[2, 10]") != std::string::npos);
+    CHECK_FALSE(game.Has(kInn));
+    CHECK(game.Text("asset_catalog.json").find("their.crate") != std::string::npos);
+    CHECK(game.Save().at(kInn).state == SaveState::Saved);
 }
 
 TEST_CASE("without an answer everything stays a draft; one that cannot be read is told and left") {
