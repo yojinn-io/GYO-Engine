@@ -111,7 +111,7 @@ TEST_CASE("a place in a list is changed, added after the last, and taken out") {
     CHECK(after("rows[0]", std::nullopt) == R"({"rows":[[9,3],{"in":[5]}]})");
     CHECK(after("rows[1].more.deep", "true") == R"({"rows":[[9,3],{"in":[5],"more":{"deep":true}}]})");
     const std::string now = file.Now()->Text();
-    for (const std::string& nowhere : {"rows[3]", "rows[2].a", "rows[0][5]", "rows.[0]x", "rows[", "rows[x]", "rows[-1]", "none[0]", "rows[1][0]", "rows[0]x1]", "rows.a", "rows[0].a", "", "rows[1].", "rows[1]..a", ".rows"}) {
+    for (const char* const nowhere : {"rows[3]", "rows[2].a", "rows[0][5]", "rows.[0]x", "rows[", "rows[x]", "rows[-1]", "none[0]", "rows[1][0]", "rows[0]x1]", "rows.a", "rows[0].a", "", "rows[1].", "rows[1]..a", ".rows"}) {
         CAPTURE(nowhere);
         CHECK(after(nowhere, "1") == "InvalidFormat");
         CHECK(file.Now()->Text() == now);
