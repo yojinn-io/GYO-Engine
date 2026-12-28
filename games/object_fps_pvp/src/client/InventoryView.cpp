@@ -247,6 +247,8 @@ present::UiLine RefusalLine(const PW::ItemRefusal refusal) noexcept {
     case PW::ItemRefusal::WornFromSave: return present::UiLine::RefusalWornFromSave;
     case PW::ItemRefusal::NotEmpty: return present::UiLine::RefusalNotEmpty;
     case PW::ItemRefusal::NotAllowedHere: return present::UiLine::RefusalNotAllowedHere;
+    case PW::ItemRefusal::HandsBusy: return present::UiLine::RefusalHandsBusy;
+    case PW::ItemRefusal::UseDoesNothing: return present::UiLine::RefusalUseDoesNothing;
     }
     return present::UiLine::RefusalNoSuchSlot;
 }

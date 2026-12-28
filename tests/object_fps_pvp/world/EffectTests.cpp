@@ -161,7 +161,7 @@ TEST_CASE("world: effects: a body's changes to its walk add up, never below stan
     const PW::CharacterKindId kind = *match.World().Get<PW::CharacterKindId>(match.player);
     const auto movement = [&](const std::optional<PW::BodyEffects>& on) {
         const PW::StatView view{.rules = rules, .item = [](K::EntityId) -> const PW::Item* { return nullptr; }};
-        return PW::FinalMovement(view, match.player, kind, on ? &*on : nullptr);
+        return PW::FinalMovement(view, match.player, kind, on ? &*on : nullptr, nullptr);
     };
     const sim::Movement base = movement(std::nullopt);
     const auto speed = [&](const std::vector<std::uint16_t>& which) {

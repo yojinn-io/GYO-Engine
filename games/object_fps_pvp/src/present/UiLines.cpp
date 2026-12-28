@@ -68,6 +68,8 @@ constexpr std::array<LineKind, kUiLines> kKinds{{
     {"refusal.item.worn_from_save", {}, 0},
     {"refusal.item.not_empty", {}, 0},
     {"refusal.item.not_allowed_here", {}, 0},
+    {"refusal.item.hands_busy", {}, 0},
+    {"refusal.item.use_does_nothing", {}, 0},
     {"refusal.stash.no_entry", {}, 0},
     {"refusal.stash.unknown_item", {"item"}, 1},
     {"refusal.stash.bad_state", {"item", "reason"}, 2},

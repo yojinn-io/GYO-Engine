@@ -37,7 +37,7 @@ constexpr std::string_view kManifest = R"({
       "source": "items/items.item_db.json",
       "outputs": {
         "list": { "id": "game.items", "path": "items/items.json", "format": "object_fps_pvp.items", "version": 1 },
-        "item": { "id": "game.item.{id}", "path": "items/{id}/item.json", "format": "object_fps_pvp.item", "version": 4 }
+        "item": { "id": "game.item.{id}", "path": "items/{id}/item.json", "format": "object_fps_pvp.item", "version": 5 }
       },
       "params": { "weapons": "weapons/weapons.json", "character": "characters/player/character.json" }
     }
@@ -63,19 +63,19 @@ constexpr std::string_view kExpectedList =
     "{\n  \"version\": 1,\n  \"items\": [\n    \"gun/item.json\",\n    \"ammo/item.json\",\n    \"bag/item.json\"\n  ]\n}\n";
 
 constexpr std::string_view kExpectedGun =
-    "{\n  \"version\": 4,\n  \"id\": \"gun\",\n"
+    "{\n  \"version\": 5,\n  \"id\": \"gun\",\n"
     "  \"name\": {\"line\": \"item.gun.name\", \"text\": \"Gun\"},\n"
     "  \"description\": {\"line\": \"item.gun.description\", \"text\": \"A gun.\"},\n"
     "  \"slots\": [\"primary\", \"pack\"],\n  \"weapon\": \"gun/weapon.json\",\n"
     "  \"ground\": {\"size\": [0.5, 0.12, 0.20]},\n  \"look\": {\"color\": [0.35, 0.35, 0.4]}\n}\n";
 
 constexpr std::string_view kExpectedAmmo =
-    "{\n  \"version\": 4,\n  \"id\": \"ammo\",\n  \"name\": {\"line\": \"item.ammo.name\", \"text\": \"Ammo\"},\n"
+    "{\n  \"version\": 5,\n  \"id\": \"ammo\",\n  \"name\": {\"line\": \"item.ammo.name\", \"text\": \"Ammo\"},\n"
     "  \"slots\": [\"pocket\", \"pack\"],\n  \"stack\": 60,\n  \"ammo\": {\"caliber\": \"nail\"},\n"
     "  \"ground\": {\"size\": [0.2, 0.12, 0.15]}\n}\n";
 
 constexpr std::string_view kExpectedBag =
-    "{\n  \"version\": 4,\n  \"id\": \"bag\",\n  \"name\": {\"line\": \"item.bag.name\", \"text\": \"Bag\"},\n"
+    "{\n  \"version\": 5,\n  \"id\": \"bag\",\n  \"name\": {\"line\": \"item.bag.name\", \"text\": \"Bag\"},\n"
     "  \"slots\": [\"backpack\"],\n"
     "  \"container\": [{\"name\": \"pack_1\", \"kind\": \"pack\"}, {\"name\": \"pocket_1\", \"kind\": \"pocket\"}],\n"
     "  \"ground\": {\"size\": [0.4, 0.5, 0.25]},\n  \"look\": {\"color\": [0.3, 0.35, 0.25]}\n}\n";
@@ -159,7 +159,7 @@ constexpr std::string_view kSpareBuild = R"(
       "source": "spare/spare.item_db.json",
       "outputs": {
         "list": { "id": "game.spare", "path": "spare/items.json", "format": "object_fps_pvp.items", "version": 1 },
-        "item": { "id": "game.spare.{id}", "path": "spare/{id}/item.json", "format": "object_fps_pvp.item", "version": 4 }
+        "item": { "id": "game.spare.{id}", "path": "spare/{id}/item.json", "format": "object_fps_pvp.item", "version": 5 }
       },
       "params": { "weapons": "weapons/weapons.json", "character": "characters/player/character.json" }
     })";

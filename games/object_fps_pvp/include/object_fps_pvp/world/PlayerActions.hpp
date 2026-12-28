@@ -6,8 +6,9 @@
 // game, always asked first (PlayerActions.cpp; no stage and no test can take it away), then the stage's (GameRules::actionRules).
 //
 // What is judged here is what the actor, the action, the item and the stage's rules tell. What only the doing finds out
-// (where the item is and what its new place would hold: ItemPlans.hpp; a cooldown, an empty magazine: UseWeapons) is asked
-// where it is done. The authority and a Client's prediction ask the same function, so a rule reads only what both have.
+// (where the item is and what its new place would hold: ItemPlans.hpp; a cooldown, an empty magazine: UseWeapons;
+// free hands, HP to give: JudgeUse) is asked where it is done. The authority and a Client's prediction ask the same
+// function, so a rule reads only what both have.
 
 #include "object_fps_pvp/world/ItemOps.hpp"
 
@@ -32,6 +33,7 @@ enum class PlayerAction : std::uint8_t {
     Move,    // an item, or part of a stack, to another slot it reaches
     Fire,    // the weapon in hand, the fists too; an empty magazine's click
     Reload,  // begin to
+    Use,     // begin to use an item it carries
 };
 
 // One asking. The same facts whoever asks.
@@ -40,8 +42,8 @@ struct ActionAsked final {
     const GameRules& rules;
     bool playing = false;  // the game has begun (IsPlaying)
     bool alive = false;
-    // The item dropped, picked up, moved or searched, or the weapon in hand. None: no item (the fists; a corpse, a chest; a
-    // door E is pressed at), or one the actor does not reach or know, which the doing refuses.
+    // The item dropped, picked up, moved, searched or used, or the weapon in hand. None: no item (the fists; a
+    // corpse, a chest; a door E is pressed at), or one the actor does not reach or know, which the doing refuses.
     const Item* item = nullptr;
     // The final rules of the weapon in hand: always there for Fire and Reload, none for the others.
     const sim::WeaponRules* weapon = nullptr;

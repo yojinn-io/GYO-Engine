@@ -104,6 +104,8 @@ struct AnimationInput final {
     // lowered pose read them).
     std::optional<double> hideStart;
     std::optional<double> hideEnd;
+    // Once put away it stays so (its player uses an item), until it is taken out again.
+    bool keptDown = false;
     std::optional<double> drawStart;
     std::optional<double> drawEnd;
     std::optional<double> hitSeconds;

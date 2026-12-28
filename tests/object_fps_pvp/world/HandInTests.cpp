@@ -1737,10 +1737,12 @@ TEST_CASE("world: item requests: the codecs read back what they write; an operat
     CHECK_MESSAGE((RoundTrip(PW::ItemRequestCodec(), request, back) && back == request), "[pvp-i4m-wire-round-trip] the request");
     const PW::ItemRequest stow{12, PW::ItemOp{PW::ItemOpKind::Stow, 41, 42, 0, 0xFFFFFFFFU}};
     CHECK_MESSAGE((RoundTrip(PW::ItemRequestCodec(), stow, back) && back == stow), "[pvp-stow-wire] a stow, any count: the rules say what is too many");
-    // An end without Stow is told so as it connects (the version is in the registration's hash: [nc-hash], [nc-mismatch]).
-    CHECK_MESSAGE(PW::ItemRequestCodec().version == 2, "[pvp-stow-wire] another version than before Stow");
+    const PW::ItemRequest use{13, PW::ItemOp{PW::ItemOpKind::Use, 41, 0, 0, 0}};
+    CHECK_MESSAGE((RoundTrip(PW::ItemRequestCodec(), use, back) && back == use), "[pvp-use-wire] a use");
+    // An end without Use is told so as it connects (the version is in the registration's hash: [nc-hash], [nc-mismatch]).
+    CHECK_MESSAGE(PW::ItemRequestCodec().version == 3, "[pvp-use-wire] another version than before Use");
     for (const PW::ItemRefusal refused : {PW::ItemRefusal::NoPlayer, PW::ItemRefusal::BadCount, PW::ItemRefusal::NotRevealed, PW::ItemRefusal::WornFromSave,
-                                         PW::ItemRefusal::NotAllowedHere}) {
+                                         PW::ItemRefusal::NotAllowedHere, PW::ItemRefusal::HandsBusy, PW::ItemRefusal::UseDoesNothing}) {
         const PW::ItemRequestResult result{0, 9, refused, 0};
         PW::ItemRequestResult resultBack;
         CHECK_MESSAGE((RoundTrip(PW::ItemRequestResultCodec(), result, resultBack) && resultBack == result), "[pvp-i4m-wire-round-trip] a refusal");
@@ -1753,7 +1755,7 @@ TEST_CASE("world: item requests: the codecs read back what they write; an operat
     REQUIRE(RoundTrip(PW::ItemRequestResultCodec(), PW::ItemRequestResult{77, 1, std::nullopt, 0}, peerBack));
     CHECK(peerBack.peer == 0);
 
-    // A kind past the four, a refusal past the last (0 says none, a refusal is its value plus one), do not read.
+    // A kind past the five, a refusal past the last (0 says none, a refusal is its value plus one), do not read.
     const auto withByte = [](const auto& codec, const auto& message, const std::size_t at, const std::byte value) {
         std::vector<std::byte> bytes;
         N::NetWriter writer(bytes);
@@ -1763,13 +1765,14 @@ TEST_CASE("world: item requests: the codecs read back what they write; an operat
         auto read = message;
         return codec.decode(reader, read);
     };
-    CHECK_MESSAGE(withByte(PW::ItemRequestCodec(), request, 8, std::byte{3}), "the byte after the number is the kind");
-    CHECK_MESSAGE(!withByte(PW::ItemRequestCodec(), request, 8, std::byte{4}), "[pvp-i4m-wire-unknown] an unknown kind");
+    CHECK_MESSAGE(withByte(PW::ItemRequestCodec(), request, 8, std::byte{4}), "the byte after the number is the kind");
+    CHECK_MESSAGE(!withByte(PW::ItemRequestCodec(), request, 8, std::byte{5}), "[pvp-i4m-wire-unknown] an unknown kind");
     CHECK_MESSAGE(withByte(PW::ItemRequestResultCodec(), done, 8, std::byte{PW::kItemRefusals}), "the byte after the number is the refusal");
     CHECK_MESSAGE(!withByte(PW::ItemRequestResultCodec(), done, 8, std::byte{PW::kItemRefusals + 1}), "[pvp-i4m-wire-unknown] an unknown refusal");
     CHECK_MESSAGE(static_cast<unsigned>(PW::ItemRefusal::NotRevealed) == 11U, "[pvp-i4s-wire-refusal] NotRevealed came after the others");
     CHECK_MESSAGE(static_cast<unsigned>(PW::ItemRefusal::NotEmpty) == 13U, "[pvp-pack-not-empty] added last: the others' numbers stay");
     CHECK_MESSAGE(static_cast<unsigned>(PW::ItemRefusal::NotAllowedHere) == 14U, "[pvp-act-refusal] and after it");
+    CHECK_MESSAGE((static_cast<unsigned>(PW::ItemRefusal::HandsBusy) == 15U && static_cast<unsigned>(PW::ItemRefusal::UseDoesNothing) == 16U), "[pvp-use-wire] and after it");
     // None is the byte 0, whatever refusals there are.
     std::vector<std::byte> bytes;
     N::NetWriter writer(bytes);

@@ -41,6 +41,8 @@
     { "line": "refusal.item.worn_from_save", "text": "ここでは動かせない" },
     { "line": "refusal.item.not_empty", "text": "先に中身を全部出さないと動かせない" },
     { "line": "refusal.item.not_allowed_here", "text": "ここでは捨てられない" },
+    { "line": "refusal.item.hands_busy", "text": "手がふさがっている" },
+    { "line": "refusal.item.use_does_nothing", "text": "今使っても効果がない" },
     { "line": "refusal.stash.no_entry", "text": "選んだ物がありません" },
     { "line": "refusal.stash.unknown_item", "text": "「{item}」はこのゲームの物ではありません" },
     { "line": "refusal.stash.bad_state", "text": "「{item}」の状態が合いません（{reason}）" },

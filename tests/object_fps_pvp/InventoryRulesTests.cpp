@@ -511,7 +511,7 @@ TEST_CASE("PvP weapons and items: a file's every member reads to the bit as it d
     CHECK_MESSAGE(weapon->thirdPerson == (ThirdPersonHold{"pistol", "a.b", std::bit_cast<double>(0x3fc555559cea86f2ULL)}), "[pvp-read-kept] its hold");
     CHECK_MESSAGE((weapon->viewmodel == "viewmodel/v.json" && weapon->world == "world/c.json"), "[pvp-read-kept] its models");
 
-    const std::string named = R"({"version": 4, "id": "a_1", "name": {"line": "item.a.name", "text": "釘 A"}, "slots": ["b", "a", "b"], )";
+    const std::string named = R"({"version": 5, "id": "a_1", "name": {"line": "item.a.name", "text": "釘 A"}, "slots": ["b", "a", "b"], )";
     const std::string shaped = R"("ground": {"size": [0.1, 1e-30, 3]}, "look": {"color": [0, 0.1, 1]}})";
     ItemDefinition kept;
     kept.id = "a_1";
@@ -548,7 +548,7 @@ TEST_CASE("PvP weapons and items: a member the game has no use for is passed by 
     CHECK_MESSAGE(weapon("", "", other) == plain, "[pvp-other-member] the magazine's " << error);
 
     const auto item = [&error](const std::string& has) {
-        return ParseItem(R"({"version": 4, "id": "a", "name": {"line": "l", "text": "t"}, "slots": ["s"], )" + has + R"("ground": {"size": [1, 1, 1]}})", error);
+        return ParseItem(R"({"version": 5, "id": "a", "name": {"line": "l", "text": "t"}, "slots": ["s"], )" + has + R"("ground": {"size": [1, 1, 1]}})", error);
     };
     const auto box = item(R"("stack": 6, "ammo": {"caliber": "c"}, )");
     REQUIRE_MESSAGE(box.has_value(), error);
@@ -556,6 +556,56 @@ TEST_CASE("PvP weapons and items: a member the game has no use for is passed by 
     const auto pack = item(R"("container": [{"name": "n", "kind": "k"}], )");
     REQUIRE_MESSAGE(pack.has_value(), error);
     CHECK_MESSAGE(item(R"("container": [{"name": "n", "wield": false, "kind": "k", "wear": false}], )") == pack, "[pvp-other-member] a slot in no hand " << error);
+}
+
+TEST_CASE("PvP items: how an item is taken, and its picture: read as written; each thing the file may not say is refused") {
+    std::string error;
+    const auto item = [](const std::string& has, const std::string& look = "") {
+        return R"({"version": 5, "id": "a", "name": {"line": "l", "text": "t"}, "slots": ["s"], )" + has + R"(, "ground": {"size": [1, 1, 1]})" + look + "}";
+    };
+    const auto taken = [&](const std::string& take) { return item(R"("stack": 5, "use": {"take": )" + take + "}"); };
+    const auto all = ParseItem(taken(R"({"seconds": 3, "walk": 500, "hp": 20, "gives": [{"effect": "x", "seconds": 1.5}, {"effect": "y"}], "cures": ["z", "x"]})"), error);
+    REQUIRE_MESSAGE(all.has_value(), error);
+    CHECK_MESSAGE((all->take == ItemTake{.seconds = 3.0, .walk = 500, .hp = 20, .gives = {{{"x", 0}, 1.5}, {{"y", 0}, std::nullopt}}, .cures = {{"z", 0}, {"x", 0}}}), "[pvp-use-read]");
+    for (const char* one : {R"("hp": 1)", R"("gives": [{"effect": "x"}])", R"("cures": ["x"])"}) {
+        CHECK_MESSAGE(ParseItem(taken(R"({"seconds": 86400, "walk": 0, )" + std::string(one) + "}"), error).has_value(), "[pvp-use-read] one of the three: " << error);
+    }
+    const auto unused = ParseItem(item(R"("stack": 5)"), error);
+    REQUIRE_MESSAGE(unused.has_value(), error);
+    CHECK_MESSAGE(!unused->take.has_value(), "[pvp-use-read] none said");
+
+    const std::string plain = R"("seconds": 3, "walk": 500, "hp": 20)";
+    const std::vector<std::pair<std::string, std::string>> refused = {
+        {taken(R"({"seconds": 3, "walk": 500})"), "it does nothing"},
+        {taken(R"({"seconds": 0, "walk": 500, "hp": 20})"), "use.take.seconds"},
+        {taken(R"({"seconds": 86401, "walk": 500, "hp": 20})"), "use.take.seconds"},
+        {taken(R"({"walk": 500, "hp": 20})"), "seconds"},
+        {taken(R"({"seconds": 3, "hp": 20})"), "walk"},
+        {taken(R"({"seconds": 3, "walk": 1001, "hp": 20})"), "use.take.walk"},
+        {taken(R"({"seconds": 3, "walk": -1, "hp": 20})"), "use.take.walk"},
+        {taken(R"({"seconds": 3, "walk": 500, "hp": 0})"), "use.take.hp"},
+        {taken(R"({"seconds": 3, "walk": 500, "hp": -5})"), "use.take.hp"},
+        {taken("{" + plain + R"(, "gives": []})"), "use.take.gives"},
+        {taken("{" + plain + R"(, "cures": []})"), "use.take.cures"},
+        {taken("{" + plain + R"(, "gives": [{"seconds": 1}]})"), "effect"},
+        {taken("{" + plain + R"(, "gives": [{"effect": "x", "seconds": 0}]})"), "seconds"},
+        {taken("{" + plain + R"(, "gives": [{"effect": "x"}, {"effect": "y"}, {"effect": "x"}]})"), "gives the effect 'x' twice"},
+        {taken("{" + plain + R"(, "cures": [1]})"), "use.take.cures"},
+        {item(R"("stack": 5, "use": {})"), "take"},
+        {item(R"("use": {"take": {)" + plain + "}}"), "use without stack"},
+        {item(R"("stack": 5, "ammo": {"caliber": "c"}, "use": {"take": {)" + plain + "}}"), "use with ammo"},
+        {item(R"("weapon": "w.json", "use": {"take": {)" + plain + "}}"), "use"},
+    };
+    for (const auto& [text, what] : refused) {
+        CHECK_MESSAGE(!ParseItem(text, error).has_value(), "[pvp-use-refused-file] " << text);
+        CHECK_MESSAGE(error.find(what) != std::string::npos, "[pvp-use-refused-file] " << text << ": " << error);
+    }
+
+    const auto look = ParseItemLook(item(R"("stack": 5)", R"(, "look": {"icon": "game.icon.a"})"), error);
+    REQUIRE_MESSAGE(look.has_value(), error);
+    CHECK_MESSAGE((look->icon == "game.icon.a" && look->color == ItemLook{}.color), "[pvp-item-icon]");
+    CHECK_MESSAGE(ParseItemLook(item(R"("stack": 5)"), error)->icon.empty(), "[pvp-item-icon] none");
+    CHECK_FALSE_MESSAGE(ParseItemLook(item(R"("stack": 5)", R"(, "look": {"icon": ""})"), error).has_value(), "[pvp-item-icon] an empty one");
 }
 
 TEST_CASE("PvP items: a line id with two texts among the items' names and descriptions is found") {

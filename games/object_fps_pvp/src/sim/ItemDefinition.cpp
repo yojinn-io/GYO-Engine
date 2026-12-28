@@ -1,5 +1,6 @@
 #include "object_fps_pvp/sim/ItemDefinition.hpp"
 
+#include "object_fps_pvp/sim/EffectDefinition.hpp"
 #include "object_fps_pvp/sim/WeaponRules.hpp"
 
 #include "data/FieldTable.hpp"
@@ -8,6 +9,7 @@
 
 #include <algorithm>
 #include <map>
+#include <set>
 #include <stdexcept>
 
 namespace object_fps_pvp::sim {
@@ -23,6 +25,22 @@ struct AmmoFields final {
 };
 struct LookFields final {
     std::optional<GYO::Engine::Math::Vec3> color;
+    std::optional<std::string> icon;
+};
+struct GivenFields final {
+    std::string effect;
+    std::optional<double> seconds;
+};
+struct TakeFields final {
+    double seconds = 0.0;
+    std::uint32_t walk = 0;
+    std::optional<std::uint32_t> hp;
+    std::optional<std::vector<GivenFields>> gives;
+    std::optional<std::vector<std::string>> cures;
+};
+// The ways of using an item: one so far.
+struct UseFields final {
+    TakeFields take;
 };
 struct ItemFields final {
     std::string id;
@@ -33,9 +51,53 @@ struct ItemFields final {
     std::optional<std::uint32_t> stack;
     std::optional<AmmoFields> ammo;
     std::optional<std::vector<EquipmentSlot>> container;
+    std::optional<UseFields> use;
     GroundShape ground;
     std::optional<LookFields> look;
 };
+
+Table<UseFields> UseTable() {
+    // That the effect is there is said where the tables are read (world::LoadGameContent).
+    const auto anId = [](const std::string& id, const std::string&, const data::NoTables&) { return id; };
+    const data::FieldRange seconds{.max = kMostEffectSeconds, .above = 0.0};
+    const std::string notSeconds = "is not above 0 and at most a day";
+    const auto given = Table<GivenFields>()
+                           .Reference("effect", &GivenFields::effect, {"効果", "Effect"}, EffectFiles(), anId)
+                           .Number("seconds", &GivenFields::seconds, {"続く時間", "Lasts"},
+                                   {.range = seconds, .initial = 30.0, .unit = "s", .refusal = notSeconds,
+                                    .help = data::Words{"なければ、治すまで続く", "Without it, until it is cured"}});
+    const auto take =
+        Table<TakeFields>()
+            .Number("seconds", &TakeFields::seconds, {"使う時間", "Takes"}, {.range = seconds, .initial = 3.0, .unit = "s", .refusal = notSeconds})
+            .Integer("walk", &TakeFields::walk, {"使う間の歩く速さ（千分率）", "Walking speed meanwhile (thousandths)"}, 500,
+                     {.min = 0.0, .max = static_cast<double>(kWholeWalk)})
+            .Integer("hp", &TakeFields::hp, {"戻る体力", "HP back"}, 20, {.min = 1.0, .max = static_cast<double>(kMostEffectPoints)})
+            .List("gives", &TakeFields::gives, {"与える効果", "Gives"}, data::GroupElement({"効果", "Effect"}, given), {.min = 1})
+            .List("cures", &TakeFields::cures, {"治す効果", "Cures"}, data::ReferenceElement<data::NoTables>({"効果", "Effect"}, EffectFiles(), anId), {.min = 1})
+            .Rule("hp", {"「戻る体力」「与える効果」「治す効果」のどれかが必要です", "It does nothing: no HP, no effect given, none cured"},
+                  [](const TakeFields& read, const data::NoTables&) {
+                      return !read.hp && !read.gives && !read.cures ? std::optional<std::string>("none of hp, gives and cures: it does nothing") : std::nullopt;
+                  })
+            .Rule("gives", {"同じ効果が二つあります", "One effect twice"}, [](const TakeFields& read, const data::NoTables&) -> std::optional<std::string> {
+                std::set<std::string> before;
+                for (const GivenFields& each : read.gives.value_or(std::vector<GivenFields>{})) {
+                    if (!before.insert(each.effect).second) return "gives the effect '" + each.effect + "' twice";
+                }
+                return std::nullopt;
+            });
+    return Table<UseFields>().Group("take", &UseFields::take, {"飲む・巻く", "Take"}, take);
+}
+
+ItemTake TakeOf(TakeFields read) {
+    ItemTake take{.seconds = read.seconds, .walk = read.walk, .hp = read.hp, .gives = {}, .cures = {}};
+    if (read.gives) {
+        for (GivenFields& each : *read.gives) take.gives.push_back({.effect = {.id = std::move(each.effect)}, .seconds = each.seconds});
+    }
+    if (read.cures) {
+        for (std::string& id : *read.cures) take.cures.push_back({.id = std::move(id)});
+    }
+    return take;
+}
 
 const Table<ItemFields>& ItemTable() {
     static const Table<ItemFields> table = [] {
@@ -53,9 +115,10 @@ const Table<ItemFields>& ItemTable() {
                               .Id("name", &EquipmentSlot::name, {"名前", "Name"}, kMaxSlotBytes, "slot_1")
                               .Text("kind", &EquipmentSlot::kind, {"種類", "Kind"}, kindFrom("pack"))
                               .Others(neither);
-        // Version 4: focus-card declaration 3.1 (name came in it, and the colour went from ground to look).
+        // Version 4: focus-card declaration 3.1 (name came in it, and the colour went from ground to look). 5: use and the
+        // look's icon.
         return Table<ItemFields>()
-            .Version(4)
+            .Version(5)
             .Id("id", &ItemFields::id, {"ID", "Id"}, kMaxItemIdBytes)
             .Line("name", &ItemFields::name, {"名前", "Name"}, {.line = "item.{id}.name", .maxBytes = kMaxItemNameBytes, .lineMaxBytes = kMaxLineBytes})
             .Line("description", &ItemFields::description, {"説明", "Description"},
@@ -71,10 +134,18 @@ const Table<ItemFields>& ItemTable() {
             .When("stack", [](const ItemFields& read, const data::NoTables&) { return read.stack.has_value(); }, "ammo without stack")
             .List("container", &ItemFields::container, {"中の枠", "Slots inside"}, data::GroupElement({"枠", "Slot"}, slot),
                   {.min = 1, .refusal = "names no slot", .unique = "name"})
+            .Group("use", &ItemFields::use, {"使う", "Use"}, UseTable())
+            .When("stack", [](const ItemFields& read, const data::NoTables&) { return read.stack.has_value(); }, "use without stack")
             .Group("ground", &ItemFields::ground, {"地面での形", "On the ground"},
                    Table<GroundShape>().Size("size", &GroundShape::size, {"大きさ", "Size"}, {0.2, 0.12, 0.15}))
             .Group("look", &ItemFields::look, {"見た目", "Look"},
-                   Table<LookFields>().Color("color", &LookFields::color, {"色", "Color"}, {0.5, 0.5, 0.5}))
+                   Table<LookFields>()
+                       .Color("color", &LookFields::color, {"色", "Color"}, {0.5, 0.5, 0.5})
+                       .Text("icon", &LookFields::icon, {"アイコン", "Icon"}, {.notEmpty = true}))
+            .Rule("use", {"弾薬は使えません", "Ammunition is not used"},
+                  [](const ItemFields& read, const data::NoTables&) {
+                      return read.ammo && read.use ? std::optional<std::string>("use with ammo: a reload uses it") : std::nullopt;
+                  })
             .Rule("stack", {"武器は重ねられません", "A weapon does not stack"},
                   [](const ItemFields& read, const data::NoTables&) {
                       return read.weapon && read.stack ? std::optional<std::string>("weapon with stack: a weapon does not stack") : std::nullopt;
@@ -140,6 +211,7 @@ std::optional<ItemDefinition> ParseItem(const std::string_view text, std::string
         item.stack = read.stack;
         if (read.ammo) item.ammoCaliber = std::move(read.ammo->caliber);
         if (read.container) item.container = std::move(*read.container);
+        if (read.use) item.take = TakeOf(std::move(read.use->take));
         item.ground = read.ground;
         return item;
     } catch (const std::exception& exception) {
@@ -155,6 +227,7 @@ std::optional<ItemLook> ParseItemLook(const std::string_view text, std::string& 
         ItemLook look;
         look.id = read.id;
         if (read.look && read.look->color) look.color = *read.look->color;
+        if (read.look && read.look->icon) look.icon = *read.look->icon;
         return look;
     } catch (const std::exception& exception) {
         error = exception.what();

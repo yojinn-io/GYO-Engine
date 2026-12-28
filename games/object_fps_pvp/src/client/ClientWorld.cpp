@@ -2564,7 +2564,10 @@ std::optional<HeldView> HeldViewOf(K::World& world, const K::EntityId player) {
     held.weapon = wielded->weapon;
     if (wielded->item != 0) held.item = world.Resource<PW::GameRules>()->items[world.Get<PW::Item>(wielded->item)->definition].id;
     if (const PW::WeaponTiming* timing = world.Get<PW::WeaponTiming>(wielded->state)) held.reloadEndTick = timing->reloadEndTick;
-    if (const PW::ActiveItem* active = world.Get<PW::ActiveItem>(player)) held.change = PW::HeldChangeOf(*active, weapon);
+    if (const PW::ActiveItem* active = world.Get<PW::ActiveItem>(player)) {
+        const PW::ItemUse* use = world.Get<PW::ItemUse>(player);
+        held.change = PW::HeldChangeOf(*active, use != nullptr ? *use : PW::ItemUse{}, weapon);
+    }
     if (!weapon.magazine) return held;
     held.magazine = HeldView::MagazineView{weapon.magazine->capacity, weapon.magazine->reloadSeconds};
     if (const PW::Magazine* rounds = world.Get<PW::Magazine>(wielded->state)) {
@@ -3626,7 +3629,7 @@ ViewmodelPick ViewmodelClipAt(const ViewmodelDefinition& viewmodel, const sim::A
     const auto during = [&input](const std::optional<double>& start, const std::optional<double>& end) {
         return start && end && input.seconds >= *start && input.seconds < *end;
     };
-    if (during(input.hideStart, input.hideEnd)) {
+    if (during(input.hideStart, input.hideEnd) || (input.keptDown && input.seconds >= *input.hideStart)) {
         if (const ViewmodelClip* hide = clipOf(kViewmodelHide)) return over(*hide, *input.hideStart, *input.hideEnd);
     }
     if (during(input.drawStart, input.drawEnd)) {

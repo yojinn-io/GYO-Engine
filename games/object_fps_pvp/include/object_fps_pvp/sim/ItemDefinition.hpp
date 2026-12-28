@@ -1,16 +1,19 @@
 #pragma once
 
 // The items (inventory-i1 declaration 3.1): the game's item table, items/items.json (version 1: the item files, paths
-// relative to items/, in order), and each item's file, items/<i>/item.json (version 4; focus-card declaration 3.1):
+// relative to items/, in order), and each item's file, items/<i>/item.json (version 5; focus-card declaration 3.1):
 //
-//   { "version": 4, "id": "nailer_v2", "name": { "line": "item.nailer_v2.name", "text": "ネイラー" },
+//   { "version": 5, "id": "nailer_v2", "name": { "line": "item.nailer_v2.name", "text": "ネイラー" },
 //     "slots": ["weapon", "pack"], "weapon": "nailer_v2/weapon.json",
 //     "ground": { "size": [0.5, 0.12, 0.2] }, "look": { "color": [0.35, 0.35, 0.4] } }
-//   { "version": 4, "id": "nail_ammo", "name": { "line": "item.nail_ammo.name", "text": "釘" },
+//   { "version": 5, "id": "nail_ammo", "name": { "line": "item.nail_ammo.name", "text": "釘" },
 //     "slots": ["pocket", "pack"], "stack": 60, "ammo": { "caliber": "nail" }, "ground": { "size": [0.2, 0.12, 0.15] } }
-//   { "version": 4, "id": "pack_basic", "name": { "line": "item.pack_basic.name", "text": "バックパック" },
+//   { "version": 5, "id": "pack_basic", "name": { "line": "item.pack_basic.name", "text": "バックパック" },
 //     "slots": ["backpack", "pocket"], "container": [ { "name": "pack_1", "kind": "pack" }, { "name": "pack_2", "kind": "pack" } ],
 //     "ground": { "size": [0.4, 0.5, 0.25] } }
+//   { "version": 5, "id": "bandage", "name": { "line": "item.bandage.name", "text": "包帯" },
+//     "slots": ["pocket", "pack"], "stack": 5, "use": { "take": { "seconds": 3, "walk": 500, "hp": 20, "cures": ["bleeding"] } },
+//     "ground": { "size": [0.12, 0.08, 0.12] }, "look": { "icon": "object_fps_pvp.icon.bandage" } }
 //
 // id is stable across versions (what a save and the list a player enters with name); name, what the player reads it as,
 // and description, a few words on it (optional): each a line id and its text (the line id names one text: another
@@ -18,12 +21,13 @@
 // weapon table (optional); stack, how many one stack holds (optional: present, the item stacks); ammo, the ammunition it
 // is (optional; it stacks). A weapon does not stack. container, the slots inside it (optional; inventory-i4-data
 // declaration 4.1): the same shape as a character's equipment slots, so an item goes in a container's slot by the same
-// kinds; a stack holds nothing. ground, how it lies on the ground (inventory-i2 declaration 4.2): the box a view meets to
-// pick it up (size: width, height, depth in metres).
+// kinds; a stack holds nothing. use, what a player does with it (optional; it stacks, as one of the stack is used up;
+// pvp-effects-round1 declaration 3.3): take, the one way there is. ground, how it lies on the ground (inventory-i2
+// declaration 4.2): the box a view meets to pick it up (size: width, height, depth in metres).
 //
 // All of that is the item's definition (ItemDefinition: what both ends play by, the rules digest takes it whole). look is
 // the picture's alone (ItemLook: a Client reads it; another one does not change the play): the colour it is drawn in
-// (optional, mid grey without).
+// (optional, mid grey without) and its picture, an id of the asset catalog (optional).
 
 #include "engine/math/linear/Vec3.hpp"
 
@@ -67,6 +71,31 @@ struct EquipmentSlot final {
     friend bool operator==(const EquipmentSlot&, const EquipmentSlot&) = default;
 };
 
+// An effect an item gives or cures (sim/EffectDefinition.hpp): its id, and its index in the effect table once the
+// tables are read (world::LoadGameContent).
+struct NamedEffect final {
+    std::string id;
+    std::uint16_t effect = 0;
+    friend bool operator==(const NamedEffect&, const NamedEffect&) = default;
+};
+// An effect given, for so long (none: until it is cured).
+struct GivenEffect final {
+    NamedEffect effect;
+    std::optional<double> seconds;
+    friend bool operator==(const GivenEffect&, const GivenEffect&) = default;
+};
+
+// An item taken: over so many seconds, in which its player walks at walk thousandths of its speed. Then its effects are
+// cured, HP comes back (points; none: it gives none), its effects are given.
+struct ItemTake final {
+    double seconds = 0.0;
+    std::uint32_t walk = 0;
+    std::optional<std::uint32_t> hp;
+    std::vector<GivenEffect> gives;
+    std::vector<NamedEffect> cures;
+    friend bool operator==(const ItemTake&, const ItemTake&) = default;
+};
+
 struct ItemDefinition final {
     std::string id;
     ItemLine name;
@@ -79,6 +108,8 @@ struct ItemDefinition final {
     std::optional<std::string> ammoCaliber;
     // The slots inside it; empty: it is not a container.
     std::vector<EquipmentSlot> container;
+    // What using it does; none: it is not used.
+    std::optional<ItemTake> take;
     GroundShape ground;
     friend bool operator==(const ItemDefinition&, const ItemDefinition&) = default;
 };
@@ -88,12 +119,13 @@ struct ItemDefinition final {
     return slot.any || std::find(item.slots.begin(), item.slots.end(), slot.kind) != item.slots.end();
 }
 
-// How an item is drawn (its file's look): which item (its id) and its colour.
+// How an item is drawn (its file's look): which item (its id), its colour and its picture (empty: it has none).
 struct ItemLook final {
     std::string id;
     GYO::Engine::Math::Vec3 color{0.5F, 0.5F, 0.5F};
+    std::string icon{};
     friend bool operator==(const ItemLook& a, const ItemLook& b) noexcept {
-        return a.id == b.id && a.color.x == b.color.x && a.color.y == b.color.y && a.color.z == b.color.z;
+        return a.id == b.id && a.icon == b.icon && a.color.x == b.color.x && a.color.y == b.color.y && a.color.z == b.color.z;
     }
 };
 
@@ -104,14 +136,16 @@ inline constexpr std::size_t kMaxSlotBytes = 32;
 inline constexpr std::size_t kMaxLineBytes = 96;
 inline constexpr std::size_t kMaxItemNameBytes = 128;
 inline constexpr std::size_t kMaxItemDescriptionBytes = 1024;
+// The whole of a thousandth's value: what an ItemTake::walk of walks at the full speed.
+inline constexpr std::uint32_t kWholeWalk = 1000;
 
 // Reads items/items.json. nullopt with error: not version 1, an entry that is not a path inside the content, an entry
 // twice, or no item.
 [[nodiscard]] std::optional<std::vector<std::string>> ParseItemList(std::string_view text, std::string& error);
 
-// Reads an item file's definition (its weapon left unresolved: weaponPath only). What each member may be is its fields'
-// table's (ItemDefinition.cpp), which the level editor is told of. nullopt with error: the first member that is not that,
-// the look's and one no item has (but in ammo) included.
+// Reads an item file's definition (its weapon and its effects left unresolved: the path and the ids only). What each
+// member may be is its fields' table's (ItemDefinition.cpp), which the level editor is told of. nullopt with error:
+// the first member that is not that, the look's and one no item has (but in ammo) included.
 [[nodiscard]] std::optional<ItemDefinition> ParseItem(std::string_view text, std::string& error);
 
 // Reads an item file's look (its id and look only). nullopt with error: as ParseItem.
