@@ -182,7 +182,7 @@ struct BrainFacts final {
     std::uint64_t seenTick = 0;
     float targetDistance = std::numeric_limits<float>::infinity();
     // The attacks AttackReady holds for.
-    std::vector<std::string_view> readyAttacks;
+    std::vector<std::string_view> readyAttacks{};
     float healthShare = 1.0F;
     bool heard = false;
     bool hurt = false;
