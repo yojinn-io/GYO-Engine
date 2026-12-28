@@ -27,7 +27,7 @@ inline constexpr std::uint8_t kBothEnds = kSoloEnd | kMultiEnd;
 inline constexpr std::uint8_t kNoEnd = 0;
 
 // What the rules digest says first: its format (a change to what it takes is a new tag).
-inline constexpr std::string_view kRulesDigestTag = "gyo.object_fps_pvp.rules/18";
+inline constexpr std::string_view kRulesDigestTag = "gyo.object_fps_pvp.rules/19";
 
 // A rule kind the game knows: its name in a layer's rules, the ends a match must have it at (none: it may be left out,
 // RuleTables' value is played), how its file is read into the tables, how a composition takes it from the layer that
@@ -340,7 +340,7 @@ RuleTables ComposeRules(const InstalledRules& rules, const PlayEnd end, const st
 }
 
 std::uint64_t RulesDigest(const RuleTables& tables, const std::vector<sim::WeaponDefinition>& weapons, const std::vector<sim::ItemDefinition>& items,
-                          const std::vector<LootTable>& loot) {
+                          const std::vector<LootTable>& loot, const std::vector<sim::EffectDefinition>& effects) {
     K::Hasher h;
     HashValue(h, std::string(kRulesDigestTag));
     for (const RuleKind& kind : kRuleKinds) kind.hash(h, tables);
@@ -350,6 +350,8 @@ std::uint64_t RulesDigest(const RuleTables& tables, const std::vector<sim::Weapo
     for (const sim::ItemDefinition& item : items) HashValue(h, ItemDigest(item));
     HashValue(h, static_cast<std::uint64_t>(loot.size()));
     for (const LootTable& table : loot) HashValue(h, table);
+    HashValue(h, static_cast<std::uint64_t>(effects.size()));
+    for (const sim::EffectDefinition& effect : effects) HashValue(h, effect);
     return Digest64(h);
 }
 

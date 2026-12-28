@@ -10,6 +10,7 @@
 #include "object_fps_pvp/sim/CombatRules.hpp"
 #include "object_fps_pvp/sim/DamageRules.hpp"
 #include "object_fps_pvp/sim/DeathRules.hpp"
+#include "object_fps_pvp/sim/EffectDefinition.hpp"
 #include "object_fps_pvp/sim/ItemDefinition.hpp"
 #include "object_fps_pvp/sim/LifeState.hpp"
 #include "object_fps_pvp/sim/MovementRules.hpp"
@@ -85,7 +86,33 @@ struct PlayerCombat final {
     // The tick this player last pulled the trigger on an empty magazine (0: never; UseWeapons). The empty click's sound
     // reads it, as the shot's reads lastShotTick.
     std::uint64_t lastDryTick = 0;
+    // The tick this player was last struck and lost HP by it (0: never; StruckTo). Bleeding strikes nobody: what being hurt
+    // puts an end to (client/OwnHurt.hpp) goes by this and not by the HP.
+    std::uint64_t hurtTick = 0;
     friend bool operator==(const PlayerCombat&, const PlayerCombat&) = default;
+};
+
+// What strikes a player (a shot, a landing, the map's outside, a monster's blow) leaves its HP at this: the one way it
+// is written.
+inline void StruckTo(PlayerCombat& combat, const std::uint32_t hp, const std::uint64_t now) {
+    if (hp < combat.hp) combat.hurtTick = now;
+    combat.hp = hp;
+}
+
+// An effect on a body: which (an index into GameRules::effects), since when, and until when (0: until it is cured).
+struct BodyEffect final {
+    std::uint16_t effect = 0;
+    std::uint64_t startTick = 0;
+    std::uint64_t endTick = 0;
+    friend bool operator==(const BodyEffect&, const BodyEffect&) = default;
+};
+// The effects a player has, in the order it got them (world/Effects.hpp), each once. Written when one comes or goes, not
+// step by step. Every player starts with none, and has none while it is dead. Only its own connection is sent them
+// (ShowPlayers), so at a Client another player has no such component.
+struct BodyEffects final {
+    static constexpr std::size_t kMost = 8;
+    std::vector<BodyEffect> list;
+    friend bool operator==(const BodyEffects&, const BodyEffects&) = default;
 };
 
 // A collider a shot answers for (a target; later a crate): when it is the first thing a shot meets,
@@ -268,6 +295,7 @@ private:
 
 void HashValue(K::Hasher& h, const PlayerBody& v);
 void HashValue(K::Hasher& h, const PlayerCombat& v);
+void HashValue(K::Hasher& h, const BodyEffects& v);
 void HashValue(K::Hasher& h, const ShotRecord& v);
 void HashValue(K::Hasher& h, const HitLog& v);
 void HashValue(K::Hasher& h, const PickupRecord& v);
@@ -419,6 +447,8 @@ struct GameRules final {
     std::vector<sim::ItemDefinition> items;
     // The game's loot tables (world/Loot.hpp), the same everywhere too: a Client has the chances, never what was rolled.
     std::vector<LootTable> loot;
+    // The effects a body can have (effects/effects.json, in its order). A BodyEffect names an index into it.
+    std::vector<sim::EffectDefinition> effects;
     // The kinds of character. What is asked of an entity is asked of its own kind (KindOf); what is asked before there
     // is one, or only of a player, of the players' (characters.Player()).
     character::CharacterTable characters;

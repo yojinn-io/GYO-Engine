@@ -678,7 +678,8 @@ struct Session {
     // expectUsers, startDeadlineSeconds: the Match's start (none: played from the first step). clientArena: the arena
     // the Clients play (none: the Match's). matchContent: the Match's (none: the shipped content). teamRules: the team rule
     // every end plays (an index into the content's teamRules). carried: what each user enters with. wrapMatch: the test's own
-    // World around the Match's. adjust: the Match's WorldOptions changed (none: as BuildMatch makes them).
+    // World around the Match's. adjust: the Match's WorldOptions changed (none: as BuildMatch makes them). link: what
+    // each direction of a Client's link does to its datagrams.
     Session(const int clientCount, const std::uint32_t capacity, const std::size_t matchArena = 0,
             std::shared_ptr<const PW::GameContent> clientContent = ShippedContent(), std::vector<std::uint64_t> expectUsers = {},
             const std::uint32_t startDeadlineSeconds = 60, const std::optional<std::size_t> clientArena = std::nullopt,
@@ -686,14 +687,14 @@ struct Session {
             std::map<std::uint64_t, std::string> playerNames = {},
             std::map<std::uint64_t, std::vector<PW::CarriedItem>> carried = LoadoutForUsers(),
             const std::function<O::WorldDescription(O::WorldDescription)>& wrapMatch = {},
-            const std::function<void(PW::WorldOptions&)>& adjust = {}) {
+            const std::function<void(PW::WorldOptions&)>& adjust = {}, const N::MemoryLinkImpairment& link = {.fixedDelaySteps = 2}) {
         seats = std::make_shared<PW::Seats>(capacity);
         std::vector<N::MemoryLink> serverEnds;
         for (int i = 0; i < clientCount; ++i) {
             N::MemoryLinkSettings settings;
             settings.seed = static_cast<std::uint64_t>(60 + i);
-            settings.aToB.fixedDelaySteps = 2;
-            settings.bToA.fixedDelaySteps = 2;
+            settings.aToB = link;
+            settings.bToA = link;
             links.push_back(N::MemoryLink::Pair(settings));
             serverEnds.push_back(links.back().first);
         }
@@ -923,7 +924,7 @@ struct ContentFolder {
         const std::filesystem::path shipped(PVP_CONTENT_ROOT);
         std::filesystem::create_directories(root / "maps");
         std::filesystem::create_directories(root / "expeditions");
-        for (const char* folder : {"characters", "animations", "rules", "plays", "team_rules", "stages", "scenes", "weapons", "items", "loot", "spawns"}) {
+        for (const char* folder : {"characters", "animations", "rules", "plays", "team_rules", "stages", "scenes", "weapons", "items", "loot", "effects", "spawns"}) {
             std::filesystem::copy(shipped / folder, root / folder, std::filesystem::copy_options::recursive);
         }
         std::filesystem::copy_file(shipped / "asset_catalog.json", root / "asset_catalog.json");

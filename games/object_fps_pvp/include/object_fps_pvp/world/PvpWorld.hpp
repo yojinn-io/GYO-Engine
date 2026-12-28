@@ -140,6 +140,8 @@ struct GameContent final {
     std::vector<sim::ItemDefinition> items;
     // The loot tables, in loot/loot.json's order (world/Loot.hpp).
     std::vector<LootTable> loot;
+    // The effects a body can have, in effects/effects.json's order (world/Effects.hpp).
+    std::vector<sim::EffectDefinition> effects;
     character::CharacterTable characters;
     std::vector<MonsterSpawn> monsterSpawns;
     // The players' default weapon (its default_weapon resolved): an index into weapons.

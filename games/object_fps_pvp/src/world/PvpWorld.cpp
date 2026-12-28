@@ -1,5 +1,6 @@
 #include "object_fps_pvp/world/PvpWorld.hpp"
 #include "object_fps_pvp/world/BodyHits.hpp"
+#include "object_fps_pvp/world/Effects.hpp"
 #include "object_fps_pvp/world/FinalStats.hpp"
 #include "object_fps_pvp/world/FixtureShape.hpp"
 #include "object_fps_pvp/world/Interaction.hpp"
@@ -107,6 +108,15 @@ void HashValue(K::Hasher& h, const PlayerCombat& v) {
     HashValue(h, v.lastShotTick);
     HashValue(h, v.shots);
     HashValue(h, v.lastDryTick);
+    HashValue(h, v.hurtTick);
+}
+void HashValue(K::Hasher& h, const BodyEffects& v) {
+    HashValue(h, static_cast<std::uint64_t>(v.list.size()));
+    for (const BodyEffect& on : v.list) {
+        HashValue(h, on.effect);
+        HashValue(h, on.startTick);
+        HashValue(h, on.endTick);
+    }
 }
 void HashValue(K::Hasher& h, const ShotRecord& v) {
     HashValue(h, v.tick);
@@ -228,13 +238,32 @@ N::Codec<PlayerCombat> CombatCodec() {
                 w.Value(v.lastShotTick);
                 w.Value(v.shots);
                 w.Value(v.lastDryTick);
+                w.Value(v.hurtTick);
             },
             [](N::NetReader& r, PlayerCombat& v) {
                 return r.Value(v.hp) && r.Value(v.life) && r.Value(v.lives) && r.Value(v.lifeTick) && r.Value(v.respawnTick) &&
-                       r.Value(v.lastShotTick) && r.Value(v.shots) && r.Value(v.lastDryTick);
+                       r.Value(v.lastShotTick) && r.Value(v.shots) && r.Value(v.lastDryTick) && r.Value(v.hurtTick);
             },
-            // 3: the weapon's magazine and timing moved to the weapon (Magazine, WeaponTiming). 4: lastDryTick.
-            4};
+            // 3: the weapon's magazine and timing moved to the weapon (Magazine, WeaponTiming). 4: lastDryTick. 5: hurtTick.
+            5};
+}
+N::Codec<BodyEffects> BodyEffectsCodec() {
+    return {[](N::NetWriter& w, const BodyEffects& v) {
+                w.Value(static_cast<std::uint8_t>(v.list.size()));  // at most BodyEffects::kMost
+                for (const BodyEffect& on : v.list) {
+                    w.Value(on.effect);
+                    w.Value(on.startTick);
+                    w.Value(on.endTick);
+                }
+            },
+            [](N::NetReader& r, BodyEffects& v) {
+                std::uint8_t count = 0;
+                if (!r.Value(count) || count > BodyEffects::kMost) return false;
+                v.list.resize(count);
+                return std::all_of(v.list.begin(), v.list.end(),
+                                   [&r](BodyEffect& on) { return r.Value(on.effect) && r.Value(on.startTick) && r.Value(on.endTick); });
+            },
+            1};
 }
 N::Codec<Item> ItemCodec() {
     return {[](N::NetWriter& w, const Item& v) { w.Value(v.definition); }, [](N::NetReader& r, Item& v) { return r.Value(v.definition); }, 1};
@@ -544,13 +573,14 @@ bool ShotHurtsPlayers(const RuleTables& tables) { return tables.harm.playersTake
 // the damage rules' safe height loses HP (sim::LandingDamage) where the stage hurts the players (sim::HarmRules), and
 // one whose feet are below the kill height dies (wherever it is: that is the map's outside).
 K::SystemResult MovePlayers(K::Query<K::Read<PlayerInput>, K::Read<CharacterKindId>, K::Write<PlayerCombat>, K::Write<PlayerBody>> players,
-                            ActiveQuery active, HeldQuery held, ItemQuery items, K::Query<K::Write<WeaponTiming>> timings, Walls walls,
-                            K::Res<GameRules> rules, K::Res<MatchInfo> info, K::Res<WT::Tick> tick, K::Res<WT::ActiveTime> time) {
+                            K::Query<K::Read<BodyEffects>> effects, ActiveQuery active, HeldQuery held, ItemQuery items,
+                            K::Query<K::Write<WeaponTiming>> timings, Walls walls, K::Res<GameRules> rules, K::Res<MatchInfo> info,
+                            K::Res<WT::Tick> tick, K::Res<WT::ActiveTime> time) {
     std::optional<P::Physics3dError> failure;
     const double seconds = StepSeconds(*time);
     if (!(seconds > 0.0)) return {};
     const std::uint64_t now = tick->value;
-    const StatView view = ViewOf(*rules, items);
+    const StatView view = ViewOf(*rules, items, effects);
     players.ForEach([&](const K::EntityId id, const PlayerInput& input, const CharacterKindId& kind, K::Mut<PlayerCombat> combat, K::Mut<PlayerBody> body) {
         if (failure) return;
         PlayerBody next = body.Read();
@@ -568,7 +598,7 @@ K::SystemResult MovePlayers(K::Query<K::Read<PlayerInput>, K::Read<CharacterKind
         if (damage == 0 && !fellOut) return;
         PlayerCombat after = combat.Read();
         // The landing meets no part: it takes from the whole.
-        after.hp = fellOut ? 0 : sim::Hurt({.hp = after.hp}, nullptr, damage).left.hp;
+        StruckTo(after, fellOut ? 0 : sim::Hurt({.hp = after.hp}, nullptr, damage).left.hp, now);
         if (after.hp == 0) Die(after, WieldedBy(*rules, active, held, items, id), timings, rules->tables.death, now, StepNanos(*time));
         combat.Get() = after;
     });
@@ -733,6 +763,40 @@ K::SystemResult UseWeapons(K::Query<K::Read<PlayerInput>, K::Write<PlayerCombat>
         }
         if (!(timing == timingCell.Read())) timingCell.Get() = timing;
         if (!(combat == cell.Read())) cell.Get() = combat;
+    });
+    return {};
+}
+
+// Both ends (the Client predicts its own player): the effects on a living body give and take HP on their beats
+// (HpAfterBeats; none taken where the stage does not hurt the players), kill as anything that takes the last of it does,
+// and go once their time is over; the dead have none. The one place a body's effects end but by a cure. After all that
+// gives an effect in the step's own phase, so that one given and one ending at a tick are seen the same way everywhere.
+K::SystemResult ApplyEffects(K::Query<K::Read<CharacterKindId>, K::Write<PlayerCombat>, K::Write<BodyEffects>> players, ActiveQuery active,
+                             HeldQuery held, ItemQuery items, K::Query<K::Write<WeaponTiming>> timings, K::Res<GameRules> rules,
+                             K::Res<WT::Tick> tick, K::Res<WT::ActiveTime> time) {
+    const std::uint64_t now = tick->value;
+    const std::uint64_t step = StepNanos(*time);
+    const StatView view = ViewOf(*rules, items);
+    players.ForEach([&](const K::EntityId id, const CharacterKindId& kind, K::Mut<PlayerCombat> combat, K::Mut<BodyEffects> body) {
+        if (body.Read().list.empty()) return;
+        if (combat.Read().life == sim::LifeState::Alive) {
+            const std::uint32_t hp = HpAfterBeats(rules->effects, body.Read(),
+                                                  {.hp = combat.Read().hp, .maximumHp = FinalCharacterStats(view, id, kind).maximumHp,
+                                                   .harms = rules->tables.harm.playersTakeDamage},
+                                                  now, step);
+            if (hp != combat.Read().hp) {
+                PlayerCombat after = combat.Read();
+                after.hp = hp;
+                if (hp == 0) Die(after, WieldedBy(*rules, active, held, items, id), timings, rules->tables.death, now, step);
+                combat.Get() = after;
+            }
+        }
+        if (combat.Read().life != sim::LifeState::Alive) {
+            body->list.clear();
+            return;
+        }
+        const auto over = [now](const BodyEffect& on) { return on.endTick != 0 && now >= on.endTick; };
+        if (std::any_of(body.Read().list.begin(), body.Read().list.end(), over)) std::erase_if(body->list, over);
     });
     return {};
 }
@@ -907,7 +971,7 @@ K::SystemResult JudgeShots(JudgedPlayers players, JudgedMonsters monsters, PartH
             auto combat = players.bodies.GetMut<PlayerCombat>(target);
             const sim::Hurting hurt = HurtPart(view, partHealths, weapon->rules, target, *players.bodies.Get<CharacterKindId>(target), outcome.part, combat.Read().hp);
             record.damage = hurt.damage;
-            combat->hp = hurt.left.hp;
+            StruckTo(combat.Get(), hurt.left.hp, step.tick);
             (void)N::ApplyDiff(players.bodies.GetMut<HitLog>(target), players.hitHistories.GetMut<N::DiffHistory<HitLog>>(target),
                                HitLog::Diff{HitLog::Diff::Op::Add, Hit{step.tick, shooter, outcome.part}});
             if (combat.Read().hp == 0) {
@@ -1018,6 +1082,7 @@ K::SystemResult RespawnPlayers(K::Query<K::Write<PlayerBody>, K::Write<PlayerCom
         const std::uint64_t lastShot = combat.lastShotTick;
         const std::uint32_t shots = combat.shots;
         const std::uint64_t lastDry = combat.lastDryTick;
+        const std::uint64_t hurt = combat.hurtTick;
         *players.GetMut<PlayerBody>(id) = BodyAt(rules->arena.spawns[**spawn]);
         const CharacterKindId kind = *players.Get<CharacterKindId>(id);
         PlayerCombat fresh = FreshCombat(FinalCharacterStats(view, id, kind), lives);
@@ -1025,6 +1090,7 @@ K::SystemResult RespawnPlayers(K::Query<K::Write<PlayerBody>, K::Write<PlayerCom
         fresh.lastShotTick = lastShot;
         fresh.shots = shots;
         fresh.lastDryTick = lastDry;
+        fresh.hurtTick = hurt;
         *players.GetMut<PlayerCombat>(id) = fresh;
         if (auto parts = partHealths.GetMut<PartHealth>(id)) {
             if (std::optional<PartHealth> whole = WholePartHealth(view, id, kind)) parts.Get() = std::move(*whole);
@@ -1859,7 +1925,8 @@ K::SystemResult StartMatch(K::Query<K::Read<Owner>, K::Read<PlayerInput>> player
 // inventory-i4-search declaration 4.6), with its stack's count; the holder itself is seen. It is asked this way round
 // (is the holder a player, not which kind it is) so that a new kind of holder, forgotten here, shows too little and never
 // what nobody has found (loot-tables declaration 2.5). A connection sees the private data (Magazine, Stack) of every item
-// of its player's tree, before the start and after, and its player's search (Searching; not Revealed: inventory-i4-ui Q4).
+// of its player's tree, before the start and after, its player's search (Searching; not Revealed: inventory-i4-ui Q4) and its
+// effects (BodyEffects).
 // Main/Update, after SeatPlayers.
 K::SystemResult ShowPlayers(K::Query<K::Read<N::PeerControls>> controlling, K::Query<K::Read<N::PeerVisibility>> visibility,
                             K::Query<K::Read<N::Peer>> peers, K::Query<K::Read<N::Placed>> placed, HeldQuery held, ItemQuery items,
@@ -1905,6 +1972,7 @@ K::SystemResult ShowPlayers(K::Query<K::Read<N::PeerControls>> controlling, K::Q
         }
         if (player != 0) {
             own.ShowPrivate<Searching>(player);
+            own.ShowPrivate<BodyEffects>(player);
             std::vector<K::EntityId> mine;
             for (std::vector<K::EntityId> level{player}; !level.empty();) {
                 std::vector<K::EntityId> inner;
@@ -2237,7 +2305,7 @@ PlayedRules GameContent::RulesOf(const WorldEnd end, const std::size_t roomTeamR
     played.teamRules = play == PlayEnd::Solo ? rules.solo : roomTeamRules;
     played.stage = stage;
     played.tables = ComposeRules(rules, play, played.teamRules, stage);
-    played.digest = RulesDigest(played.tables, weapons, items, loot);
+    played.digest = RulesDigest(played.tables, weapons, items, loot, effects);
     return played;
 }
 
@@ -2248,6 +2316,7 @@ GameRules GameRulesOf(const GameContent& content, const RuleTables& tables, cons
     rules.weapons = content.weapons;
     rules.items = content.items;
     rules.loot = content.loot;
+    rules.effects = content.effects;
     rules.characters = content.characters;
     rules.monsterSpawns = content.monsterSpawns;
     rules.characterDigest = content.characterDigest;
@@ -2260,8 +2329,8 @@ GameRules GameRulesOf(const GameContent& content, const RuleTables& tables, cons
 
 namespace {
 
-// What the scenes need read before them: the arenas (list: their files), the weapons, the characters, the items and the
-// loot tables. false with error as LoadGameContent says it.
+// What the scenes need read before them: the arenas (list: their files), the weapons, the characters, the items, the
+// loot tables and the effects. false with error as LoadGameContent says it.
 bool LoadBeforeScenes(GYO::Engine::IO::FS::NativeFileSystem& fs, const std::string& root, std::vector<std::string>& list, GameContent& content,
                       std::string& error) {
     const std::string maps = root + "/maps/";
@@ -2322,6 +2391,9 @@ bool LoadBeforeScenes(GYO::Engine::IO::FS::NativeFileSystem& fs, const std::stri
     auto loot = LoadLootTables(root, items, error);
     if (!loot) return false;
     content.loot = std::move(*loot);
+    auto effects = LoadEffects(root, error);
+    if (!effects) return false;
+    content.effects = std::move(*effects);
     auto spawns = LoadMonsterSpawns(root, content.characters, error);
     if (!spawns) return false;
     content.monsterSpawns = std::move(*spawns);
@@ -2508,6 +2580,9 @@ struct SwitchWeaponsSystem final {
 struct UseWeaponsSystem final {
     static constexpr std::string_view kName = "UseWeapons";
 };
+struct ApplyEffectsSystem final {
+    static constexpr std::string_view kName = "ApplyEffects";
+};
 struct AnimatePlayersSystem final {
     static constexpr std::string_view kName = "AnimatePlayers";
 };
@@ -2651,7 +2726,8 @@ void BuildWorld(O::WorldSetup& setup, const WorldOptions& options, const WorldEn
     r.AddSystem<&MovePlayers>(FixedSystem(std::string(MovePlayersSystem::kName), update, end != WorldEnd::Client ? std::vector<K::OrderTarget>{StartMatchSystem{}} : std::vector<K::OrderTarget>{}, false));
     r.AddSystem<&SwitchWeapons>(FixedSystem(std::string(SwitchWeaponsSystem::kName), update, {MovePlayersSystem{}}, false));
     r.AddSystem<&UseWeapons>(FixedSystem(std::string(UseWeaponsSystem::kName), update, {SwitchWeaponsSystem{}}, false));
-    r.AddSystem<&RemoveEmptyStacks>(FixedSystem("RemoveEmptyStacks", update, {UseWeaponsSystem{}}, networked));
+    r.AddSystem<&ApplyEffects>(FixedSystem(std::string(ApplyEffectsSystem::kName), update, {UseWeaponsSystem{}}, false));
+    r.AddSystem<&RemoveEmptyStacks>(FixedSystem("RemoveEmptyStacks", update, {ApplyEffectsSystem{}}, networked));
     r.AddSystem<&AnimatePlayers>(FixedSystem(std::string(AnimatePlayersSystem::kName), postUpdate, {}, networked));
     // Both write decision data that does not roll back (PartHealth, MonsterHealth): never resimulated.
     K::SystemOptions judge = FixedSystem(std::string(JudgeShotsSystem::kName), postUpdate, {AnimatePlayersSystem{}}, networked);
@@ -2785,6 +2861,10 @@ void BuildWorld(O::WorldSetup& setup, const WorldOptions& options, const WorldEn
     A::AuthorityEntry(setup).Message<PickUpAsked>("PickUpAsked");
     // The monsters, after every other registration (monster-body declaration 4.2).
     RegisterMonsters(setup);
+    // The effects on the bodies (pvp-effects-round1 declaration 4.1), after all of the above: every authority number and
+    // wire id before them stays. A Client predicts its own player's, so they roll back.
+    A::AuthorityEntry(setup).Component<BodyEffects>("BodyEffects");
+    if (networked) N::NetEntry(setup).Replicate<BodyEffects>("BodyEffects", BodyEffectsCodec(), {.privateComponent = true});
 
     setup.Prepare([options, end](K::World& world) -> Base::Result<void, O::OrchestrationError> {
         const sim::ArenaContent& arena = options.content->arenas[options.arena];

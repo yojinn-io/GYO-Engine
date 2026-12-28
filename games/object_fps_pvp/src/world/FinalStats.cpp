@@ -1,6 +1,10 @@
 #include "object_fps_pvp/world/FinalStats.hpp"
 
+#include "object_fps_pvp/world/Effects.hpp"
+
 #include "engine/base/Assert.hpp"
+
+#include <algorithm>
 
 namespace object_fps_pvp::world {
 
@@ -51,9 +55,16 @@ std::optional<PartHealth> WholePartHealth(const GameRules& rules, const K::Entit
     return WholePartHealth(StatView{rules, [](K::EntityId) -> const Item* { return nullptr; }}, character, kind);
 }
 
-sim::Movement FinalMovement(const StatView& view, K::EntityId, const CharacterKindId kind) {
+sim::Movement FinalMovement(const StatView& view, const K::EntityId character, const CharacterKindId kind) {
+    GYO_ASSERT(view.effects && "a movement is read with the effects on the body");
     // One without a movement can do nothing: it stays.
-    return sim::MovementOf(KindOf(view.rules, kind).movementAbility.value_or(sim::MovementAbility{}), view.rules.tables.movement);
+    sim::Movement movement = sim::MovementOf(KindOf(view.rules, kind).movementAbility.value_or(sim::MovementAbility{}), view.rules.tables.movement);
+    if (const BodyEffects* effects = view.effects(character)) {
+        constexpr std::int64_t kWhole = 1000;
+        const std::int64_t share = std::max<std::int64_t>(0, kWhole + SumOfChange(view.rules.effects, *effects, &sim::EffectChanges::movementSpeed));
+        movement.movementSpeed = movement.movementSpeed * static_cast<float>(share) / static_cast<float>(kWhole);
+    }
+    return movement;
 }
 
 } // namespace object_fps_pvp::world

@@ -166,7 +166,7 @@ bool IsLineName(const std::string_view name) noexcept {
 }
 
 std::vector<std::string> ParseFileList(const std::string_view text, const std::string_view member, const std::string_view noun,
-                                       const std::string_view entry) {
+                                       const std::string_view entry, const EmptyList empty) {
     const auto document = ParseDocument(text);
     const auto json = AsObject(document.Root(), "the " + std::string{noun} + " list");
     if (Integer(Member(json, "version"), "version") != 1) throw std::runtime_error("unsupported version");
@@ -174,7 +174,7 @@ std::vector<std::string> ParseFileList(const std::string_view text, const std::s
     if (!files) throw std::runtime_error(std::string{member} + " is not an array");
     std::vector<std::string> names;
     for (const auto item : files.value()) names.push_back(PlainFileName(item, entry));
-    if (names.empty()) throw std::runtime_error("the list names no " + std::string{noun});
+    if (names.empty() && empty == EmptyList::Refused) throw std::runtime_error("the list names no " + std::string{noun});
     return names;
 }
 

@@ -300,7 +300,7 @@ std::string DescribeGame() {
     writer.EndArray();
     writer.Key("records");
     writer.BeginArray();
-    for (const RecordNote& record : {sim::WeaponRecord(), sim::ItemRecord(), LootTableRecord(), MerchantRecord()}) WriteRecord(writer, record);
+    for (const RecordNote& record : {sim::WeaponRecord(), sim::ItemRecord(), sim::EffectRecord(), LootTableRecord(), MerchantRecord()}) WriteRecord(writer, record);
     writer.EndArray();
     writer.EndObject();
     const bool written = writer.Finish().has_value();

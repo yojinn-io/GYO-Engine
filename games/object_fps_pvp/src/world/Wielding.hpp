@@ -30,6 +30,14 @@ StatView ViewOf(const GameRules& rules, Items& items) {
     return StatView{rules, [&items](const K::EntityId id) { return items.template Get<Item>(id); }};
 }
 
+// ... with the effects on the bodies, for what reads a movement (FinalMovement).
+template <class Items, class Effects>
+StatView ViewOf(const GameRules& rules, Items& items, Effects& effects) {
+    StatView view = ViewOf(rules, items);
+    view.effects = [&effects](const K::EntityId id) { return effects.template Get<BodyEffects>(id); };
+    return view;
+}
+
 // The weapon in one of a holder's slots and its final rules (FinalStats.hpp Wielded): slot 0 is no slot, the holder's
 // default weapon; another slot, the item in it when that is a weapon (none: the slot is empty, holds no weapon, or only
 // carries -- CanWield).

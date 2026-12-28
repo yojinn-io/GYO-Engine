@@ -2,9 +2,8 @@
 
 // The values the rules act with (inventory-i1 declaration 2.5; integration declaration S10): each owner keeps base
 // values -- a weapon its rules (weapon.json), a character its health and movement ability (character.json), the rules their tables (world/Rules.hpp) -- and
-// whatever acts on them reads the final value here: the base value, and later what modifies it (a modifier is a
-// component on an item, found by these functions; none yet, so the base value is the final one). Final values are
-// not kept: they are computed when used.
+// whatever acts on them reads the final value here: the base value, and what modifies it (the effects on a body:
+// world/Effects.hpp; an item modifies none yet). Final values are not kept: they are computed when used.
 
 #include "object_fps_pvp/sim/Movement.hpp"
 #include "object_fps_pvp/world/ItemTables.hpp"
@@ -15,11 +14,14 @@
 
 namespace object_fps_pvp::world {
 
-// What the final values are read from: the rules, and an entity's Item.
+// What the final values are read from: the rules, an entity's Item, and a body's effects.
 struct StatView final {
     const GameRules& rules;
     // The Item of an entity (nullptr: it has none).
     std::function<const Item*(K::EntityId)> item;
+    // The effects of a character (nullptr: it has none, or this end is not told of them). FinalMovement alone asks: who
+    // reads no movement need not give it.
+    std::function<const BodyEffects*(K::EntityId)> effects{};
 };
 
 // The rules a weapon (an item entity) acts with in its holder's hands; nullopt when the entity is not a weapon. Weapon
@@ -50,7 +52,8 @@ struct Wielded final {
 [[nodiscard]] std::optional<PartHealth> WholePartHealth(const GameRules& rules, K::EntityId character, CharacterKindId kind);
 
 // What a character moves with: its kind's movement ability under the world's movement rules (sim::MovementOf;
-// movement-split declaration 3.1); a kind without one neither walks nor jumps.
+// movement-split declaration 3.1), and its walking speed by its effects': their changes' sum, never below standing still. A
+// kind without one neither walks nor jumps.
 [[nodiscard]] sim::Movement FinalMovement(const StatView& view, K::EntityId character, CharacterKindId kind);
 
 // The weapon table's rules an item definition names (nullptr: the item is not a weapon). The base values: rules act
