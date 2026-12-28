@@ -2708,7 +2708,7 @@ void StopUnseenSearch(K::World& world, const ClientView& view, InventorySnapshot
     if (inventory.searching.next == 0) return;
     const ClientControls& controls = *world.Resource<ClientControls>();
     if (controls.stopsAsked == view.stopsAnswered) {
-        if (inventory.searching.holder == world.Resource<Opened>()->target || controls.searchesAsked != view.searchesAnswered) return;
+        if (world.Resource<Opened>()->Has(inventory.searching.holder) || controls.searchesAsked != view.searchesAnswered) return;
         ++world.ResourceMut<ClientControls>()->stopsAsked;
     }
     HideSearched(inventory);
@@ -2786,7 +2786,7 @@ void ApplySnapshot(ClientExchange& exchange, K::World& world) {
     if (auto* shown = world.ResourceMut<ShownInventory>()) {
         InventorySnapshot now = snapshot->inventory;
         StopUnseenSearch(world, snapshot->view, now);
-        const K::EntityId opened = world.Resource<Opened>()->target;
+        const Opened& opened = *world.Resource<Opened>();
         shown->gone = Searches(shown->inventory, opened) && !Searches(now, opened);
         if (!shown->gone) shown->inventory = std::move(now);
     }

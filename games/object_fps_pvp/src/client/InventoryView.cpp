@@ -21,13 +21,14 @@ std::string ItemText(const present::UiLines& lines, const InventoryItemSnapshot&
     return present::ItemLabel(lines, item.name, item.rounds, item.count.value_or(0));
 }
 
-// Each slot of the inventory (the own ones, the worn containers', then what is opened) until visit returns true.
+// Each slot the page shows (the own ones, the worn containers', what is opened, then the window's) until visit returns true.
 template <class Visit>
 void EachSlot(const InventorySnapshot& inventory, const Visit& visit) {
     const auto region = [&](const InventoryRegionSnapshot& of) { return std::any_of(of.slots.begin(), of.slots.end(), visit); };
     if (inventory.own && region(*inventory.own)) return;
     if (std::any_of(inventory.worn.begin(), inventory.worn.end(), region)) return;
-    (void)std::any_of(inventory.searched.begin(), inventory.searched.end(), region);
+    if (std::any_of(inventory.searched.begin(), inventory.searched.end(), region)) return;
+    if (const InventoryShutSnapshot* window = WindowOf(inventory)) (void)region(window->region);
 }
 
 std::string PageText(const InventoryCells::List& list) { return std::to_string(list.page + 1) + " / " + std::to_string(list.pages); }
@@ -73,7 +74,20 @@ std::vector<std::string> SlotPlaceProblems(const PW::GameContent& game, const pr
         if (layout.PlaceOf(slot.name) != nullptr) continue;
         if (++cells > present::PageSize(layout.pocket)) problems.push_back("does not write a place for the slot " + slot.name + " (it does not show)");
     }
+    const std::size_t shown = present::PageSize(layout.pack);
+    for (const sim::ItemDefinition& item : game.items) {
+        if (item.container.size() > shown) problems.push_back("shows " + std::to_string(shown) + " of the slots of " + item.id + " in its window");
+    }
     return problems;
+}
+
+const InventoryShutSnapshot* FindShut(const InventorySnapshot& inventory, const GYO::Kernel::EntityId id) noexcept {
+    const auto found = std::ranges::find_if(inventory.shut, [&](const InventoryShutSnapshot& shut) { return shut.region.holder == id; });
+    return found != inventory.shut.end() ? &*found : nullptr;
+}
+
+const InventoryShutSnapshot* WindowOf(const InventorySnapshot& inventory) noexcept {
+    return inventory.window != 0 ? FindShut(inventory, inventory.window) : nullptr;
 }
 
 const InventorySlotSnapshot* FindSlot(const InventorySnapshot& inventory, const GYO::Kernel::EntityId holder, const std::uint32_t slot) noexcept {
@@ -120,6 +134,30 @@ bool BodySearched(const InventorySnapshot& inventory) {
     const InventoryStandingSnapshot* standing = StandingSearched(inventory);
     return standing != nullptr && standing->body;
 }
+// Whether this holder is what is searched, or in it.
+bool OfSearched(const InventorySnapshot& inventory, const GYO::Kernel::EntityId holder) {
+    if (inventory.stash) return false;
+    const InventoryShutSnapshot* shut = FindShut(inventory, holder);
+    return (shut != nullptr && shut->searched) ||
+           std::ranges::any_of(inventory.searched, [&](const InventoryRegionSnapshot& region) { return region.holder == holder; });
+}
+// What the window says it shows: its container's name and, where the page knows one, where that is (its slot, of whose).
+std::string WindowTitle(const InventorySnapshot& inventory, const InventoryShutSnapshot& window, const present::UiLines& lines) {
+    const std::string item = window.region.item ? ItemText(lines, *window.region.item) : std::string();
+    const InventorySlotSnapshot* slot = FindSlotOf(inventory, window.region.holder);
+    std::string place = slot != nullptr ? present::SlotLabel(lines, slot->name).value_or(std::string()) : std::string();
+    if (window.searched && !inventory.searched.empty()) {
+        const InventoryRegionSnapshot& searched = inventory.searched.front();
+        const std::string holder = searched.standing ? present::HolderLabel(lines, searched.standing->name).value_or(std::string())
+                                                     : (searched.item ? searched.item->name : std::string());
+        if (place.empty()) {
+            place = holder;
+        } else if (!holder.empty()) {
+            place = present::Say(lines, present::UiLine::ItemPlaceOf, {{"holder", holder}, {"slot", place}}).value_or(place);
+        }
+    }
+    return place.empty() ? item : present::Say(lines, present::UiLine::ItemWindow, {{"item", item}, {"place", place}}).value_or(item);
+}
 } // namespace
 
 InventoryCells CellsOf(const InventorySnapshot& inventory, const present::UiLines& lines, const std::optional<present::InventoryLayout>& layout,
@@ -130,7 +168,8 @@ InventoryCells CellsOf(const InventorySnapshot& inventory, const present::UiLine
         InventoryCells::List& list = cells.lists[static_cast<std::size_t>(to)];
         const std::optional<InventoryItemSnapshot>& in = slot.item;
         const std::uint32_t number = in ? in->count.value_or(in->rounds) : 0;
-        const bool selected = in && page.selected && page.selected->holder == slot.holder && page.selected->slot == slot.slot;
+        const bool selected = in && ((page.selected && page.selected->holder == slot.holder && page.selected->slot == slot.slot) ||
+                                     (inventory.window != 0 && in->id == inventory.window));
         Ui::UiListItem item;
         item.fields["x"] = static_cast<double>(at[0]);
         item.fields["y"] = static_cast<double>(at[1]);
@@ -144,7 +183,9 @@ InventoryCells CellsOf(const InventorySnapshot& inventory, const present::UiLine
         item.fields["waiting"] = in && in->waiting;
         // While the search has something left, a slot of what is searched that shows nothing is not known to be free: the
         // Client is not told which of them holds something.
-        if (to == InventoryList::Opened) item.fields["unknown"] = !in && !inventory.stash && inventory.searching.left != 0;
+        if (to == InventoryList::Opened || to == InventoryList::Window) {
+            item.fields["unknown"] = !in && OfSearched(inventory, slot.holder) && inventory.searching.left != 0;
+        }
         list.list.items.push_back(std::move(item));
         list.rows.push_back(InventoryRow{slot.holder, slot.slot, in});
     };
@@ -192,6 +233,10 @@ InventoryCells CellsOf(const InventorySnapshot& inventory, const present::UiLine
         }
     };
     turn(InventoryList::Pack, inventory.worn, layout->pack, page.packPage, false);
+    if (const InventoryShutSnapshot* window = WindowOf(inventory)) {
+        cells.window = SomethingOpened(inventory) ? layout->window.atOpened : layout->window.at;
+        turn(InventoryList::Window, std::span(&window->region, 1), layout->pack, 0, false);
+    }
     if (BodySearched(inventory)) {
         character(inventory.searched.front(), InventoryList::Opened, layout->corpse.pocket,
                   [&](const InventorySlotSnapshot& slot, const present::SlotPlace& place) { add(InventoryList::Opened, slot, place.atCorpse); });
@@ -299,6 +344,12 @@ Ui::UiBindings InventoryBindings(const InventorySnapshot& inventory, const Inven
     bindings.Set("inv_carried_x", static_cast<double>(carried[0]));
     bindings.Set("inv_carried_y", static_cast<double>(carried[1]));
     bindings.Set("inv_opened_shown", something);
+    const InventoryShutSnapshot* window = WindowOf(inventory);
+    const std::array<float, 2> windowAt = cells.window.value_or(std::array<float, 2>{});
+    bindings.Set("inv_window_shown", window != nullptr && cells.window.has_value());
+    bindings.Set("inv_window_x", static_cast<double>(windowAt[0]));
+    bindings.Set("inv_window_y", static_cast<double>(windowAt[1]));
+    bindings.Set("inv_window_title", window != nullptr ? WindowTitle(inventory, *window, lines) : std::string());
     // A standing holder is no item: its name alone says it. The stash says how many items it has.
     const std::optional<InventoryItemSnapshot> container = !inventory.searched.empty() ? inventory.searched.front().item : std::nullopt;
     std::string title = container ? ItemText(lines, *container) : std::string();
@@ -329,6 +380,7 @@ std::string_view BindingOf(const InventoryList list) noexcept {
     case InventoryList::Pocket: return "inv_pocket";
     case InventoryList::Pack: return "inv_pack";
     case InventoryList::Opened: return "inv_opened";
+    case InventoryList::Window: return "inv_window";
     }
     return {};
 }
@@ -340,7 +392,14 @@ std::optional<InventoryList> InventoryListOf(const std::string_view binding) noe
     return std::nullopt;
 }
 
-InventoryDrop DropOf(const InventoryRow& from, const std::optional<InventoryRow>& to, const bool onPage, const bool split) {
+bool StowsInto(const PW::GameRules& rules, const InventoryRow& from, const std::optional<InventoryRow>& to) {
+    if (!from.item || !to || !to->item) return false;
+    const std::optional<std::uint32_t> what = PW::FindItem(rules, from.item->item);
+    const std::optional<std::uint32_t> into = PW::FindItem(rules, to->item->item);
+    return what && into && std::ranges::any_of(rules.items[*into].container, [&](const sim::EquipmentSlot& slot) { return sim::GoesIn(rules.items[*what], slot); });
+}
+
+InventoryDrop DropOf(const PW::GameRules& rules, const InventoryRow& from, const std::optional<InventoryRow>& to, const bool onPage, const bool split) {
     if (!from.item || from.slot == 0) return {};
     const GYO::Kernel::EntityId item = from.item->id;
     if (!to) {
@@ -348,7 +407,12 @@ InventoryDrop DropOf(const InventoryRow& from, const std::optional<InventoryRow>
         return {InventoryDropKind::Send, PW::ItemOp{.kind = PW::ItemOpKind::Drop, .item = item}};
     }
     if (to->slot == 0 || (to->holder == from.holder && to->slot == from.slot)) return {};
-    if (split && SplitCountOf(from.item->count)) {
+    const bool asks = split && SplitCountOf(from.item->count);
+    if (StowsInto(rules, from, to)) {
+        if (from.holder == to->item->id) return {};
+        return {asks ? InventoryDropKind::AskCount : InventoryDropKind::Send, PW::ItemOp{.kind = PW::ItemOpKind::Stow, .item = item, .holder = to->item->id}};
+    }
+    if (asks) {
         return {InventoryDropKind::AskCount, PW::ItemOp{.kind = PW::ItemOpKind::Split, .item = item, .holder = to->holder, .slot = to->slot}};
     }
     return {InventoryDropKind::Send, PW::ItemOp{.kind = PW::ItemOpKind::Move, .item = item, .holder = to->holder, .slot = to->slot}};
@@ -363,27 +427,28 @@ WearDrop WearDropOf(const PW::GameRules& rules, const InventorySnapshot& invento
     if (!definition || !sim::GoesIn(rules.items[*definition], *slot->takes)) return WearDrop::Nothing;
     if (!slot->item || slot->item->waiting) return WearDrop::Wears;
     // The stash is no holder of the World: what is worn changes places with an item of it.
-    const bool theirs = !inventory.stash && std::ranges::any_of(inventory.searched, [&](const InventoryRegionSnapshot& region) { return region.holder == from.holder; });
-    return theirs ? WearDrop::Taken : WearDrop::Nothing;
+    return OfSearched(inventory, from.holder) ? WearDrop::Taken : WearDrop::Nothing;
 }
 
 bool OverWrongKind(const PW::GameRules& rules, const InventorySnapshot& inventory, const InventoryRow& from, const std::optional<InventoryRow>& to) {
     if (!from.item || !to || (from.holder == to->holder && from.slot == to->slot)) return false;
     const std::optional<std::uint32_t> definition = PW::FindItem(rules, from.item->item);
     const InventorySlotSnapshot* slot = FindSlot(inventory, to->holder, to->slot);
-    return definition && slot != nullptr && slot->takes && !sim::GoesIn(rules.items[*definition], *slot->takes);
+    return definition && slot != nullptr && slot->takes && !sim::GoesIn(rules.items[*definition], *slot->takes) && !StowsInto(rules, from, to);
 }
 
-StashDrop StashDropOf(const InventoryRow& from, const std::optional<InventoryRow>& to, const std::optional<InventoryList> list,
-                      const GYO::Kernel::EntityId stash) {
+StashDrop StashDropOf(const PW::GameRules& rules, const InventoryRow& from, const std::optional<InventoryRow>& to,
+                      const std::optional<InventoryList> list, const GYO::Kernel::EntityId stash) {
     if (!from.item || from.slot == 0) return {};
     const bool toCarriedSlot = to && to->holder != stash && to->slot != 0;
+    const bool stow = toCarriedSlot && StowsInto(rules, from, to);
     if (from.holder == stash) {
-        if (toCarriedSlot) return {StashDropKind::TakeOut, from, *to};
+        if (toCarriedSlot) return {StashDropKind::TakeOut, from, *to, stow};
         return {};
     }
     if (list == InventoryList::Opened) return {StashDropKind::PutAway, from, to.value_or(InventoryRow{})};
-    if (toCarriedSlot && !(to->holder == from.holder && to->slot == from.slot)) return {StashDropKind::Move, from, *to};
+    if (stow && from.holder == to->item->id) return {};
+    if (toCarriedSlot && !(to->holder == from.holder && to->slot == from.slot)) return {StashDropKind::Move, from, *to, stow};
     return {};
 }
 
