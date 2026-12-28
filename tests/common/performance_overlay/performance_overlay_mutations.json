@@ -247,7 +247,7 @@
    "replace": "    if (auto saved = SaveSettingsFile(SettingsFile{}, page.edited); !saved) {",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: settings: turning the developer mode on*",
-   "expect": "\\[pvp-dev-note-in-game\\]"
+   "expect": "\\[pvp-settings-in-game-saved\\]"
   },
   {
    "id": "po-font-failure-untold",

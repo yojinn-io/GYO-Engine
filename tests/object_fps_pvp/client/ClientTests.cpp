@@ -7735,6 +7735,8 @@ TEST_CASE("client: settings: turning the developer mode on says that it records 
     ControlsTab(game);
     ClickAt(game, ElementCentre(game, "value_3"));
     CHECK_MESSAGE(status(game).ends_with(place + "/logs"), "[pvp-dev-note-in-game] " << game.Binding("settings_status"));
+    CHECK_MESSAGE(CanvasShown(game, "settings"), "[pvp-settings-in-game-stays] the page stays");
+    CHECK_MESSAGE(PC::LoadSettings(place + "/of-a-game.json").settings.developerMode, "[pvp-settings-in-game-saved]");
 }
 
 TEST_CASE("client: gateway: what is logged from the sign-in to the room's game has no token, device id, key or name in it") {
