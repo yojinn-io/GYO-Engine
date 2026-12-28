@@ -252,9 +252,13 @@ struct ActionFace final {
 
 ## 12. 還沒確認的
 
-只做過語法檢查，沒有建置，也沒有跑測試與突變。下列等 Mac 的時段確認：
+2026-12-28 併入 master `5c23bbc89` 後在 Mac 確認的：
 
-- 現有三張 scene 改前改後的 digest 相同。改前的值（`SceneDigest`，`7735a0b33`）：`kiriyu_extraction_250m` 是 14171862086333304277，`pvp_arena` 是 11310724879924857853，`safehouse_team` 是 7994957450198752724。
+- 建置沒有警告，既有測試與新增的 6 條都通過。
+- 三張 scene 改前（`5aac476e8`）改後的 digest 相同：`pvp_arena` 是 3496465177748062968，`kiriyu_extraction_250m` 是 14171862086333304277，`safehouse_team` 是 7994957450198752724。`pvp_arena` 的值和草稿時不同，是因為 #670 在那張地圖加了怪物，不是這一批造成的。
+
+Linux 與 Windows 由 CI 確認。其餘的：
+
 - 門從「Match 沒在送」變回「在送」：沒有丟包時，狀態和標記在同一個 frame 回來，由第 9 節第 6 條確認。**有丟包時和以前不同**：`NotReceiving` 收到就拿掉，`DoorState` 會 rollback，收到的值先放著（`engine/modules/net/src/Replication.cpp:1903`），等那個 tick 的值收齊才寫進 World。值那一包丟了，提示會晚幾個 frame 才出現；以前會先用畫面留著的上一次狀態。現在的 Match 不會停送場景裡的門（`PvpWorld.cpp` 的 `ShowPlayers`），所以遊戲中碰不到。主會話 2026-12-28 接受，登記在批次表〈觀察中〉，觸發是「Match 會依距離停送場景物件的那一批」。
 - 焦點和快照在同一個 frame 取得，目標不會在中間消失。消失時兩種做法都是沒有字。
 - 空的 component（`StashChest`、`DeployGate`、`ExtractPoint` 沒有外形後就沒有欄位）沒有問題。`Interactable` 已經是空的。
