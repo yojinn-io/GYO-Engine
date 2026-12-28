@@ -386,7 +386,7 @@ TEST_CASE("a save whose drafts could not all be written is begun again") {
     REQUIRE(open.Set(kNailer, "rules.shot_damage", "20").has_value());
     const fs::path inTheWay = project.example.root / fs::path(project.Kept().PathOf(KeptKind::Draft, "weapons"));
     WriteFile(inTheWay, "a file where a folder is to be");
-    CHECK_FALSE(open.Save(&PlanSave, session.ask, {}).has_value());
+    CHECK_FALSE(project.Begin(session, &PlanSave, session.ask));
     REQUIRE(project.HasDraft(kCrate));
     // Taken back here, the draft of it is still to go.
     REQUIRE(open.Undo(kCrate));
