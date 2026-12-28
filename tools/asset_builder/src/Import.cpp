@@ -1,5 +1,6 @@
 #include "asset_builder/Import.hpp"
 
+#include "asset_builder/CatalogEdits.hpp"
 #include "asset_builder/Registration.hpp"
 
 #include "ContentAccess.hpp"
@@ -232,7 +233,7 @@ Result<ImportReport> ImportAsset(const ImportRequest& request) {
         registration.settings = std::move(settings).value();
     }
     // The file alone first: its entry as planned (settings included) is what its loader reads it under.
-    auto alone = detail::PlanCatalogEdits(*content, std::span(&registration, 1));
+    auto alone = PlanCatalogEdits(*content, std::span(&registration, 1));
     if (!alone) return Base::Err(std::move(alone).error());
     const std::string catalog = content->manifest.catalogs[alone->registrations.front().catalog];
 
@@ -261,7 +262,7 @@ Result<ImportReport> ImportAsset(const ImportRequest& request) {
     if (auto spelled = detail::CheckSpelling(request.contentRoot, paths); !spelled) {
         return Base::Err(std::move(spelled).error());
     }
-    auto plan = detail::PlanCatalogEdits(*content, registrations);
+    auto plan = PlanCatalogEdits(*content, registrations);
     if (!plan) return Base::Err(std::move(plan).error());
 
     auto kept = detail::KeptFiles::Of(request.contentRoot, *content, {});
@@ -294,7 +295,7 @@ Result<ImportReport> ImportAsset(const ImportRequest& request) {
     for (const Incoming& file : references) {
         if (file.copied) files.push_back({file.path, file.bytes});
     }
-    auto written = detail::WriteContent(request.contentRoot, *content, files, plan->edits, {}, plan->planned);
+    auto written = detail::WriteContent(request.contentRoot, files, plan->edits, {}, plan->planned);
     if (!written) return Base::Err(std::move(written).error());
 
     RegistrationPlan& registered = plan->registrations.front();
