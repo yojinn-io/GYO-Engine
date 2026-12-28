@@ -107,8 +107,9 @@ struct SaveQuest final {
     friend bool operator==(const SaveQuest&, const SaveQuest&) = default;
 };
 
-// What the player carries, and whose it is: with no match it is at home, the save's to change; with one, the whole of it was
-// given to that multiplayer game (the file's carried and entry).
+// What the player carries, and whose it is (the file's carried and entry). With no match it is at home, the save's to change.
+// With one whose receipt is not here yet (Unsettled), the whole of it is given to that multiplayer game; once received, it
+// is only what the player took up since.
 struct SavedBody final {
     std::vector<world::CarriedItem> items;
     std::optional<SaveEntry> match;
