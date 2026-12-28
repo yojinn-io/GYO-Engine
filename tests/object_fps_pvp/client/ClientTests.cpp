@@ -10300,14 +10300,15 @@ PC::PlayerSave EntrySave(const PC::SaveEntry& entry) {
 
 // The Client starting at the start screen (then afterSplash: the menu, unless the test says).
 std::unique_ptr<Setup> StartSetup(const TempDirectory& directory, std::optional<GYO::Engine::OS::SocketAddress> gateway = std::nullopt,
-                                  const std::function<void(PC::ClientStart&)>& adjust = {}) {
+                                  const std::function<void(PC::ClientStart&)>& adjust = {},
+                                  std::shared_ptr<const PW::GameContent> content = HoldContent(30.0)) {
     return std::make_unique<Setup>(1, 4, 0, PC::ScreenChange{.screen = PC::Screen::Splash}, directory.Utf8(), gateway, std::vector<std::uint64_t>{}, 0,
                                    [adjust](PC::ClientStart& start) {
                                        start.afterSplash = PC::ScreenChange{.screen = PC::Screen::Menu};
                                        QuickReconnect(start);
                                        if (adjust) adjust(start);
                                    },
-                                   nullptr, HoldContent(30.0), 0, HoldContent(30.0), HandInMatch());
+                                   nullptr, std::move(content), 0, HoldContent(30.0), HandInMatch());
 }
 
 } // namespace
@@ -17396,6 +17397,117 @@ TEST_CASE("client: sky: the shipped kiriyu arenas name a sky that is there, its 
         REQUIRE(arena.has_value());
         CHECK_MESSAGE(!content.arenas[*arena].sky.has_value(), "[pvp-sky-shipped]");
     }
+}
+
+// ---- Played for the level editor's request (client/PlayRequest.hpp; tools-level-objects declaration 5, K-7 and K-8).
+
+namespace {
+
+PC::PlayRequest RequestAt(const TempDirectory& directory, const GYO::Engine::Math::Vec3& at, const std::string& map = "pvp_training_v1") {
+    return PC::PlayRequest{.map = map, .at = at, .yaw = 0.5F, .answer = directory.Utf8() + "/answer.json"};
+}
+
+// The Client as --play starts it, with directory as the play's own profile.
+std::unique_ptr<Setup> PlaySetup(const TempDirectory& directory, const PC::PlayRequest& request,
+                                 std::shared_ptr<const PW::GameContent> content = AllOnField()) {
+    return StartSetup(directory, std::nullopt,
+                      [request](PC::ClientStart& start) { start.afterSplash = PC::ScreenChange{.screen = PC::Screen::SoloGame, .play = request}; },
+                      std::move(content));
+}
+
+// Frames until the answer is there, or the program is to close.
+void UntilAnswered(Setup& setup, const PC::PlayRequest& request) {
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return std::filesystem::exists(request.answer) || setup.Client().Resource<W::WindowRequest>()->close; }, 2000),
+                    "[pvp-play-ends] answered, or closing");
+}
+
+// Where a place on the training map's floor is free, by its first spawn.
+GYO::Engine::Math::Vec3 FreePlace() {
+    GYO::Engine::Math::Vec3 at = ShippedContent()->arenas[*ShippedContent()->FindArena("pvp_training_v1")].spawns[0].position;
+    at.x += 0.5F;
+    return at;
+}
+
+} // namespace
+
+TEST_CASE("client: play: the start screen goes straight into the game asked for, which answers where the player began") {
+    TempDirectory directory;
+    PC::PlayerSave save;
+    save.body.items = EnteringSave().body.items;
+    REQUIRE(PC::WriteSave(PC::SavePath(directory.Utf8()), save).has_value());
+    const PC::PlayRequest request = RequestAt(directory, FreePlace());
+    auto setup = PlaySetup(directory, request);
+    REQUIRE(FramesUntil(*setup, [&] { return setup->Screen().screen != PC::Screen::Splash; }, 2000));
+    REQUIRE_MESSAGE(setup->Screen().screen == PC::Screen::SoloGame, "[pvp-play-enter] no menu before it");
+    CHECK_MESSAGE((setup->Screen().arena == request.map && setup->Screen().expedition == request.map && setup->Screen().leg == 0), "[pvp-play-enter]");
+    CHECK_MESSAGE(setup->Screen().carried == save.body.items, "[pvp-play-enter] with what its save carries");
+    CHECK_FALSE_MESSAGE(std::filesystem::exists(request.answer), "[pvp-play-answered] not before the game begins");
+    UntilAnswered(*setup, request);
+    CHECK_MESSAGE(PC::StatusOf(setup->Client()).started, "[pvp-play-answered] as the game starts");
+    const K::EntityId own = setup->Client().Resource<PC::ClientView>()->ownPlayer;
+    CHECK_MESSAGE(setup->Solo().Get<PW::PlayerBody>(own)->yaw == doctest::Approx(request.yaw), "[pvp-play-facing]");
+    CHECK_MESSAGE(FileText(request.answer) == PC::PlayAnswerText({request.map, request.at, false}), "[pvp-play-answered] " << FileText(request.answer));
+    CHECK(setup->Notes().play.empty());
+    // Once: a tool that took the answer away does not get another.
+    std::filesystem::remove(request.answer);
+    setup->Frames(5);
+    CHECK_FALSE_MESSAGE(std::filesystem::exists(request.answer), "[pvp-play-answered] once");
+}
+
+TEST_CASE("client: play: where there is no room the game begins at a spawn, and the answer says so") {
+    TempDirectory directory;
+    const PC::PlayRequest request = RequestAt(directory, {-5.0F, 0.0F, -5.0F});
+    auto setup = PlaySetup(directory, request, TwoExpeditions());
+    UntilAnswered(*setup, request);
+    const auto& start = setup->Client().Resource<PC::ClientView>()->start;
+    REQUIRE(start.at.has_value());
+    CHECK_MESSAGE(std::ranges::any_of(ShippedContent()->arenas[*ShippedContent()->FindArena(request.map)].spawns,
+                                      [&](const auto& spawn) { return GYO::Engine::Math::Length(spawn.position - *start.at) < 1e-3F; }),
+                  "[pvp-play-moved]");
+    CHECK_MESSAGE(FileText(request.answer) == PC::PlayAnswerText({"fixed", *start.at, true}), "[pvp-play-moved] the expedition, not the map: " << FileText(request.answer));
+}
+
+TEST_CASE("client: play: 中止 on the loading screen closes the window, with nothing gone wrong and no answer") {
+    TempDirectory directory;
+    std::filesystem::create_directories(directory.path);
+    const PC::PlayRequest request = RequestAt(directory, FreePlace());
+    auto setup = PlaySetup(directory, request);
+    REQUIRE(FramesUntil(*setup, [&] { return setup->Screen().screen == PC::Screen::SoloGame; }, 2000));
+    REQUIRE(FramesUntil(*setup, [&] {
+        const auto* state = setup->Client().Get<GYO::Engine::Ui::UiRootState>(setup->Root());
+        return state != nullptr && state->shown;
+    }, 400));
+    REQUIRE(setup->Client().Get<GYO::Engine::Ui::UiRoot>(setup->Root())->canvas == "loading");
+    setup->Press(I::KeyCode::Enter);
+    UntilAnswered(*setup, request);
+    CHECK_MESSAGE(setup->Client().Resource<W::WindowRequest>()->close, "[pvp-play-abort]");
+    CHECK_MESSAGE(setup->Screen().screen == PC::Screen::SoloGame, "[pvp-play-abort] not the single player's room");
+    CHECK_FALSE_MESSAGE(std::filesystem::exists(request.answer), "[pvp-play-abort]");
+    CHECK_MESSAGE(setup->Notes().play.empty(), "[pvp-play-abort] " << setup->Notes().play);
+}
+
+TEST_CASE("client: play: a game that cannot begin closes the window with why, and does not answer") {
+    TempDirectory directory;
+    std::filesystem::create_directories(directory.path);
+    const auto closed = [&](const PC::PlayRequest& request, std::shared_ptr<const PW::GameContent> content) {
+        auto setup = PlaySetup(directory, request, std::move(content));
+        UntilAnswered(*setup, request);
+        CHECK(setup->Client().Resource<W::WindowRequest>()->close);
+        CHECK_FALSE(std::filesystem::exists(request.answer));
+        return setup->Notes().play;
+    };
+    const std::string noLeg = closed(RequestAt(directory, {}, "no_such_map"), AllOnField());
+    CHECK_MESSAGE(noLeg.find("no_such_map") != std::string::npos, "[pvp-play-no-leg] " << noLeg);
+
+    auto noMap = std::make_shared<PW::GameContent>(*AllOnField());
+    noMap->arenas[*noMap->FindArena("pvp_training_v1")].map = "object_fps_pvp.map.no_such_map";
+    CHECK_MESSAGE(closed(RequestAt(directory, FreePlace()), noMap).find("map did not load") != std::string::npos, "[pvp-play-no-map]");
+
+    // The answer's directory is a file.
+    std::ofstream(directory.path / "taken") << "x";
+    PC::PlayRequest unwritable = RequestAt(directory, FreePlace());
+    unwritable.answer = directory.Utf8() + "/taken/answer.json";
+    CHECK_MESSAGE(closed(unwritable, AllOnField()).find("answer") != std::string::npos, "[pvp-play-answer-unwritten]");
 }
 
 // ---- What the interaction key does at a thing (action-face declaration): the thing says it, the prompt and E read that.

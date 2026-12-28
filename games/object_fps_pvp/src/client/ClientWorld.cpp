@@ -2638,6 +2638,7 @@ WorldSnapshot SnapshotOf(K::World& world) {
         view.mismatch = *mismatch;
     }
     if (const auto* map = FindResource<PW::MapLoad>(world)) view.mapLoad = *map;
+    if (const auto* start = FindResource<PW::LocalStart>(world)) view.start = *start;
     if (const auto* deaths = FindResource<PW::LocalDeaths>(world)) view.deaths = deaths->count;
     // The own player's departure, as its record says (the Match's, replicated; a Solo World's own): from which gate,
     // and the gate's cutscene (the scene's, put at both ends).
@@ -3131,6 +3132,7 @@ void BuildGame(O::WorldSetup& setup, const ClientOptions& options, const ScreenC
     BuildOwnHurt(setup);
     BuildInventoryScreen(setup, options.content->presentation);
     BuildGameEnd(setup);
+    if (change.play) BuildPlayAnswer(setup, *change.play);
     BuildWornSave(setup);
     BuildRoundPage(setup);
     BuildWaitingPage(setup);
@@ -3888,7 +3890,8 @@ O::WorldDescription ClientSoloWorld(ClientOptions options) {
     // As ClientSimWorld: the description's units and options; the build is replaced below.
     O::WorldDescription world = PW::LocalWorld({.content = options.content->game, .arena = options.arena, .localUser = options.userId});
     world.name = "Solo";
-    // The game only in the single player's game screen; its player at a spawn picked at random for each game.
+    // The game only in the single player's game screen; its player at a spawn picked at random for each game, or where the
+    // level editor asked (ScreenChange::play).
     world.build = [options](O::WorldSetup& setup) {
         const auto* director = setup.ProductBuffer().Find<ScreenDirector>();
         GYO_ASSERT(director != nullptr && "the Client's Worlds need ConfigureClient (it makes their ScreenDirector)");
@@ -3898,9 +3901,12 @@ O::WorldDescription ClientSoloWorld(ClientOptions options) {
         // This end is the authority here, so nothing is given away by logging it: a game can be looked into with it.
         const std::uint64_t lootSeed = std::uint64_t{device()} << 32 | device();
         Base::Log(Base::LogLevel::Info, GYO_GAME_ID, "loot seed " + std::to_string(lootSeed));
+        std::optional<sim::SpawnPoint> begin;
+        if (screen.play) begin = sim::SpawnPoint{screen.play->at, screen.play->yaw};
         // Its player enters with the save's carried list (the room read it: ScreenChange::carried).
         PW::BuildWorld(setup, {.content = options.content->game, .arena = ArenaOf(screen, options), .stage = StageOf(screen, options),
-                               .localUser = options.userId, .spawn = device(), .jobs = options.jobs, .carried = {{options.userId, screen.carried}},
+                               .localUser = options.userId, .spawn = device(), .start = begin, .jobs = options.jobs,
+                               .carried = {{options.userId, screen.carried}},
                                .lootSeed = lootSeed},
                        PW::WorldEnd::Local);
         BuildSolo(setup, screen);
@@ -3932,7 +3938,7 @@ O::WorldDescription ClientFrameWorld(ClientOptions options, const bool window) {
         const auto& content = options.content->game;  // (not in the start screen: it is loaded there)
         switch (screen.screen) {
         case Screen::Menu: BuildMenu(setup, screen, content->characters.Player(), options.content->presentation->lines); break;
-        case Screen::Splash: BuildSplash(setup, options.content, start->afterSplash, options.jobs); break;
+        case Screen::Splash: BuildSplash(setup, options.content, start->afterSplash, directory, options.jobs); break;
         case Screen::SoloRoom: BuildSoloRoom(setup, screen, directory, RoomChoicesOf(*content), content); break;
         case Screen::Lobby: BuildLobby(setup, screen, GatewayContext{directory, start->gateway, RoomChoicesOf(*content)}); break;
         case Screen::Room: BuildRoom(setup, screen, GatewayContext{directory, start->gateway, RoomChoicesOf(*content)}, content); break;
