@@ -309,6 +309,18 @@ TEST_CASE("world: check: a weapon or an item that is wrong stops the reading: on
     wrong(content.With(item.path, "\"pack\"", "\"hat\""), "slots[1]");
     wrong(content.With(item.path, "item.nail_ammo.name", "item.nailer_v2.name"), "name.line");
 
+    // What stops the reading and is no kind given says its place too.
+    const auto place = [&](const std::string& path, const std::string& because) {
+        const std::string before = ContentFolder::ReadText(content.folder.root / path);
+        content.folder.Write(path, "{");
+        Same(Unread(content.Read({scene})), {std::string(kScene) + " < " + because}, path);
+        content.folder.Write(path, before);
+    };
+    place("characters/characters.json", "characters/characters.json");
+    place("characters/player/character.json", "characters/player");
+    place("spawns/spawns.json", "spawns/spawns.json");
+    place("maps/arenas.json", "maps/arenas.json");
+
     // The maps say which scenes there are, and a map does not read.
     content.folder.Write("maps/pvp_arena.json", "{");
     const PW::ContentRead maps = content.Read({scene, item, {"rules/base.txt", ""}});

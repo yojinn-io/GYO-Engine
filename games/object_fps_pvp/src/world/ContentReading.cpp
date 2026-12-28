@@ -4,6 +4,8 @@
 #include "world/ContentLists.hpp"
 #include "world/ContentText.hpp"
 
+#include "engine/base/Assert.hpp"
+
 #include <algorithm>
 #include <utility>
 
@@ -116,6 +118,7 @@ void ContentReading::Finish(const std::optional<std::set<std::string>>& scenes) 
         } else if (listed && !listed->contains(path)) {
             read_.unlisted.push_back(path);
         } else {
+            GYO_ASSERT(!because.empty() && "what stops the reading before the scenes names its file");
             read_.unread.push_back({.path = path, .object = {}, .because = std::move(because)});
         }
     }

@@ -105,7 +105,7 @@ gyo_<product>-inspect check <問的檔> <答的檔>
 | `checked` | `replace` 裡真的讀到底、檢查過的 `path`。前面的檔壞了、輪不到的不在裡面 |
 | `unread` | 選填：因為別的檔壞了，沒有查完的檔或物件（`data-contract` 第 4 節） |
 | `unlisted` | 選填：`replace` 裡種類認得、但沒有任何總清單或地圖提到的 `path`。沒有查，也不在 `checked` 裡 |
-| `problems[].path` | 選填：哪個檔。場景的錯一定寫；其他檔的錯，認得出是哪個檔才寫。沒有時工具直接顯示 `detail` |
+| `problems[].path` | 選填：哪個檔。場景的錯一定寫；其他檔的錯，認得出是哪個檔才寫，只認得出資料夾時寫資料夾。沒有時工具直接顯示 `detail` |
 | `problems[].object` | 選填：場景裡那個東西的編號 |
 | `problems[].member` | 選填：哪一欄。`group` 裡面用 `.`，例 `respawn.seconds`。可以是說明檔沒有的名字：遊戲說「不收這個成員」時，指的就是它 |
 | `problems[].message` | 選填：給作者看的一句。沒有時由工具說一句通用的 |
