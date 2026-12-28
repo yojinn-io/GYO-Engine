@@ -443,6 +443,7 @@ bool Batch::Judge(const CheckAnswer& disk, const CheckAnswer& going) {
     }
     for (const CheckAnswer::Unread& unread : disk.unread) before.insert({unread.path, unread.object});
     Reasons reasons;
+    Reasons unknown; // it may be read once what is wrong stays: asked again then, and held when that is all there is
     for (const Candidate& one : Going()) {
         const std::string& path = one.path;
         Problems errors = going.problems;
@@ -459,15 +460,16 @@ bool Batch::Judge(const CheckAnswer& disk, const CheckAnswer& going) {
         if (unread != going.unread.end()) why = {"save.draft_not_reached", {{"path", unread->because}}};
         else if (Has(going.unlisted, path)) why = {"save.draft_unlisted", {}};
         else if (other != going.problems.end()) why = {"save.draft_not_reached", {{"path", other->path}}};
-        reasons.emplace(path, HeldPart{path, std::move(why), {}});
+        (Has(going.unlisted, path) ? reasons : unknown).emplace(path, HeldPart{path, std::move(why), {}});
     }
     // A file the game could read to its end before and cannot now is as one with something wrong.
     Problems outside = going.problems;
     for (const CheckAnswer::Unread& unread : going.unread) {
         outside.push_back({.path = unread.path, .object = unread.object, .message = Phrase{"batch.not_reached", {{"file", unread.because}}}});
     }
-    std::erase_if(outside, [&](const Problem& one) { return reasons.contains(one.path); }); // said already
+    std::erase_if(outside, [&](const Problem& one) { return reasons.contains(one.path) || unknown.contains(one.path); }); // said already
     Outside(outside, before, reasons);
+    if (reasons.empty()) reasons = std::move(unknown);
     if (!Hold(std::move(reasons))) return false;
     Settle();
     return true;

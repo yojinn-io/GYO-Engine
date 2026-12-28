@@ -315,6 +315,15 @@ TEST_CASE("tables that change which has which are put in order, though nothing w
     // Whoever has it open would take the new order for a change from outside.
     REQUIRE(outcomes.contains(kLoot));
     CHECK(outcomes.at(kLoot).base == VersionOf(game.Text(kLoot)));
+    // Its draft, when it cannot be read, is still told of.
+    WriteFile(game.workspace.PathOf(KeptKind::Draft, kLoot), "of a later editor");
+    game.Keep(kKit, Replaced(game.Text(kKit), "\"table\": \"crate\"", "\"item\": \"pack\""));
+    game.Keep(kCrate, Replaced(game.Text(kCrate), "\"item\": \"pack\"", "\"table\": \"kit\""));
+    const auto back = game.Save();
+    CHECK(game.Text(kLoot).find(R"(["kit.json", "crate.json"])") != std::string::npos);
+    CHECK(back.at(kLoot).why.word == "save.unread_draft");
+    CHECK(back.at(kLoot).base == VersionOf(game.Text(kLoot)));
+    fs::remove(game.workspace.PathOf(KeptKind::Draft, kLoot));
     game.example.Write(kLoot, R"({"version": 1})");
     CHECK(PlanSave(game.project, game.workspace, {{kKit, {game.Text(kKit) + " ", {}}}}, game.Ask()).files.at(kKit).state != SaveState::Saved);
 }
@@ -336,6 +345,18 @@ TEST_CASE("an index that went in part goes on from there") {
     CHECK(game.Save().at(kLoot).state == SaveState::Saved);
     CHECK(game.Text(kLoot).find(R"(["crate.json", "bar.json", "inn.json"])") != std::string::npos);
     CHECK(game.Drafts().empty());
+}
+
+TEST_CASE("an index whose order was wrong goes on from what was written of it") {
+    const Game game("all-order-part");
+    game.example.Write(kLoot, R"({"version": 1, "tables": ["crate.json", "kit.json"]})");
+    game.KeepTables(R"("crate.json", "kit.json", "inn.json")");
+    game.Keep(kInn, Inn(R"("item": "gone")"));
+    game.Keep(kCrate, Replaced(game.Text(kCrate), "\"table\": \"kit\"", "\"item\": \"pack\""));
+    CHECK(game.Save().at(kLoot).base == VersionOf(game.Text(kLoot)));
+    game.Keep(kInn, Inn(R"("item": "pack")"));
+    CHECK(game.Save().at(kLoot).state == SaveState::Saved);
+    CHECK(game.Has(kInn));
 }
 
 TEST_CASE("when a catalog changes while the game is asked nothing is written, and every draft is told of") {
