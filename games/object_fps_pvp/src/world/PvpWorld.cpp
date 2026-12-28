@@ -990,8 +990,9 @@ PlayerCombat FreshCombat(const sim::CharacterStats& stats, const std::uint32_t l
 }
 
 // The Match (and a Local World), where the death rules respawn the dead (else JudgeRounds ends their round): a dead
-// player reappears after the rules' time at the farthest free spawn, with its items: each weapon's magazine full (no rounds taken from its stacks) and its timing cleared (its default weapon's
-// too, on the player), and ActiveItem on the first slot that holds a weapon (0: none, its default weapon).
+// player reappears after the rules' time at the farthest free spawn, with its items: each weapon's magazine full where
+// those rules say so (refill_magazines; no rounds taken from its stacks), its timing cleared (its default weapon's too,
+// on the player), and ActiveItem on the first slot that holds a weapon (0: none, its default weapon).
 K::SystemResult RespawnPlayers(K::Query<K::Write<PlayerBody>, K::Write<PlayerCombat>, K::Write<HitLog>, K::Read<CharacterKindId>> players,
                                K::Query<K::Write<N::DiffHistory<HitLog>>> hitHistories, K::Query<K::Write<PartHealth>> partHealths,
                                K::Query<K::Write<ActiveItem>> active, HeldQuery held, ItemQuery items,
@@ -1670,7 +1671,7 @@ K::SystemResult MoveOnTogether(K::Res<GameRules> rules, K::Res<WT::Tick> tick, K
             });
             return {};
         }
-        next->to = *next.Read().afterFailure;
+        next->to = next.Read().afterFailure;
     }
     next->due = true;
     next->expect.assign(connected.begin(), connected.end());
@@ -2768,7 +2769,7 @@ void BuildWorld(O::WorldSetup& setup, const WorldOptions& options, const WorldEn
         next.exists = end == WorldEnd::Match && options.movesOn;
         if (options.expedition) {
             const ExpeditionContent& expedition = options.content->expeditions[options.expedition->expedition];
-            next.to = LegAfter(expedition, options.expedition->leg).value_or(0);
+            next.to = LegAfter(expedition, options.expedition->leg);
             next.afterFailure = expedition.afterFailure;
         }
         world.SetResource(std::move(next));
@@ -2867,16 +2868,16 @@ O::WorldDescription Describe(WorldOptions options, const N::NetRole role) {
 
 O::WorldDescription MatchWorld(WorldOptions options) { return Describe(std::move(options), N::NetRole::Server); }
 
-Base::Result<bool, O::OrchestrationError> MoveOnToNextLeg(O::Product& product, const GameContent& content, ExpeditionProgress& progress) {
+Base::Result<bool, O::OrchestrationError> MoveOnToNextLeg(O::Product& product, ExpeditionProgress& progress) {
     const K::World& world = std::as_const(product.World("Game").GetWorld());
     const NextLeg* next = world.Resource<NextLeg>();
     if (next == nullptr || !next->due) return false;
     // What the World still holds would be lost with it: a settlement sent in a frame without a step, for one.
     if (const auto* outbox = world.Resource<N::NetOutbox>(); outbox != nullptr && !outbox->messages.empty()) return false;
-    GYO_ASSERT(next->to < content.expeditions[progress.expedition].legs.size() && "NextLeg is due only with a leg of the expedition to go to");
+    GYO_ASSERT(next->to.has_value() && "NextLeg is due only with a leg to go to");
     // The description reads progress as it builds the World: moved on first, put back when it cannot be built.
     ExpeditionProgress before = progress;
-    progress.leg = next->to;
+    progress.leg = *next->to;
     ++progress.moves;
     progress.expectUsers = next->expect;
     const SeatedPlayers& seated = *world.Resource<SeatedPlayers>();

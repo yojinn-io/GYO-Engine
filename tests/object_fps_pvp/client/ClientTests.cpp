@@ -14353,7 +14353,7 @@ struct LegsGame {
                                             options.expedition = progress;
                                         });
         OtherFollows(*setup, content, Leg{SafehouseArena(), SafehouseStage()}, Survival(), otherTold);
-        setup->afterMatchFrame = [this] { REQUIRE(static_cast<bool>(PW::MoveOnToNextLeg(*setup->match, *content, *progress))); };
+        setup->afterMatchFrame = [this] { REQUIRE(static_cast<bool>(PW::MoveOnToNextLeg(*setup->match, *progress))); };
     }
     K::World& Match() { return GameWorld(*setup->match); }
     // The connection the Client holds: its id and the handshake's salt (a new connection has another salt; the id may
@@ -15255,6 +15255,13 @@ TEST_CASE("client: extraction: a single player whose raid failed goes to the leg
     }
 }
 
+TEST_CASE("client: extraction: where a raid that failed is played again, giving it up leads to the room") {
+    TempDirectory directory;
+    auto setup = LastRaid(directory, 2);
+    FailRaid(*setup, false);
+    CHECK_MESSAGE((setup->Screen().screen == PC::Screen::SoloRoom && setup->Screen().expedition == "test_trip"), "[pvp-res-failure-again-left] " << setup->Screen().leg);
+}
+
 TEST_CASE("client: extraction: a single player's raid not in the record: the items are written, no game and no death; out, the way is after_last's") {
     const auto content = Uncounted(ShippedContent(), "raid");
     std::vector<PW::CarriedItem> kept = RaidSave().body.items;
@@ -16125,6 +16132,7 @@ TEST_CASE("client: extraction: a multiplayer game that takes nothing, its time o
         CHECK_MESSAGE(RunUntil(setup, [&] { return LeavesAsked(gateway) == 1; }), "[pvp-res-failure-nothing] the room is left");
     } else {
         CHECK_MESSAGE(setup.Screen().screen == PC::Screen::Lobby, "[pvp-res-failure-nothing]");
+        CHECK_MESSAGE(setup.Screen().status == "対戦が終わりました。記録しません", "[pvp-res-failure-nothing] " << setup.Screen().status);
     }
     CHECK_MESSAGE(FileText(PC::SavePath(directory.Utf8())) == before, "[pvp-res-failure-nothing] " << FileText(PC::SavePath(directory.Utf8())));
 }
@@ -16240,7 +16248,7 @@ struct CoopGame {
                                             HandInMatch(600.0)(options);
                                             options.expedition = progress;
                                         });
-        setup->afterMatchFrame = [this] { REQUIRE(static_cast<bool>(PW::MoveOnToNextLeg(*setup->match, *content, *progress))); };
+        setup->afterMatchFrame = [this] { REQUIRE(static_cast<bool>(PW::MoveOnToNextLeg(*setup->match, *progress))); };
         REQUIRE_MESSAGE(FramesUntil(*setup, [&] { return Received(directory); }, 3000), setup->Screen().status);
         setup->Shown();
         request = ReadBack(directory).body.match->request;
@@ -16365,7 +16373,7 @@ TEST_CASE("client: hideout: in a Match, with a team: an author's own safehouse i
                     options.stage = stage;
                     options.expedition = progress;
                 });
-    setup.afterMatchFrame = [&] { REQUIRE(static_cast<bool>(PW::MoveOnToNextLeg(*setup.match, content, *progress))); };
+    setup.afterMatchFrame = [&] { REQUIRE(static_cast<bool>(PW::MoveOnToNextLeg(*setup.match, *progress))); };
     OtherFollows(setup, hideout.game, Leg{*content.FindArena("hideout"), *content.FindStage("hideout")}, *content.FindTeamRules("cooperation"),
                  std::make_shared<LegsTold>());
     setup.Shown();

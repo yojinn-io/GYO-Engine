@@ -281,8 +281,7 @@ ScreenChange GoOnAlone(const GameOrigin& origin, const std::optional<std::size_t
 
 // pvp.evacuate: the game ends here. Single player (SoloWayOut's two; nothing is taken out by either): back to the
 // entrance (LeavesForEntrance), or the round given up, a failure: the leg the expedition says (FailureLeg), the entrance
-// without one. Multiplayer,
-// once seated at the Match (the game's entry in the save; on a stage that takes nothing, once connected): the menu's
+// without one or when it is this leg. Multiplayer, once seated at the Match (the game's entry in the save; on a stage that takes nothing, once connected): the menu's
 // leave, confirmed on the Leaving page (LeaveByMenu); while its team is waited for, the wait's leave, confirmed too
 // (GamePage::WaitingLeave: there is no way back to the team); before, back to the lobby at once (the Sim World of the lobby
 // has no target: the connection closes; WriteDeathsOnLeave writes the game's deaths).
@@ -322,7 +321,13 @@ K::SystemResult Evacuate(K::MessageReader<Ui::UiAction> actions, K::Res<GameOrig
         }
         // Given up while it lay dead: it died.
         if (round.cause != PW::RoundCause::Died) round.cause = PW::RoundCause::GaveUp;
-        request->next = GoOnAlone(*origin, FailureLeg(*origin), std::move(status), std::move(round));
+        // A failure that leads to this same leg plays it again: given up, that would be a pause with no way out.
+        const std::optional<std::size_t> after = FailureLeg(*origin);
+        if (after == std::optional<std::size_t>{origin->leg}) {
+            request->next = BackToEntrance(*origin, std::move(status));
+        } else {
+            request->next = GoOnAlone(*origin, after, std::move(status), std::move(round));
+        }
     }
     return {};
 }
@@ -578,7 +583,8 @@ K::SystemResult WriteOutcome(K::Res<GameOrigin> origin, K::Res<ClientView> sim, 
             LogSaveFailure("what was taken out", written.error());
             said = "記録できません。対戦が残っていれば、ゲームの再起動で記録し直せます。新しく始めると失われます";
         }
-        // Let go by the Match (the whole team failed, and the expedition ends with that): not a member any more either.
+        // Let go by the Match (the whole team failed, and the expedition ends with that; or its settlement came again in a
+        // later leg's World): not a member any more either.
         if (written && sim->left) LeaveRoom(*origin, gateway);
         LeaveGame(request.Get(), std::move(said));
         return {};

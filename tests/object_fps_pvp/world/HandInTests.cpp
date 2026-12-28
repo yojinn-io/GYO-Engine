@@ -1300,7 +1300,7 @@ struct CoopSession : HandInSession {
                                         0, teamRules, AddDriver, 0, LegOf(legs[endpoint]));
     }
     void BetweenFrames() override {
-        REQUIRE(static_cast<bool>(PW::MoveOnToNextLeg(*match, *content, *progress)));
+        REQUIRE(static_cast<bool>(PW::MoveOnToNextLeg(*match, *progress)));
         for (std::size_t i = 0; i < clients.size(); ++i) {
             if (!clients[i]) continue;
             const std::optional<PW::WorldLeg> next = Client(i).Resource<PW::LegFollow>()->moveTo;
@@ -1623,11 +1623,11 @@ TEST_CASE("world: cooperation: the next leg waits until the World has sent every
     K::World& match = session.Match();
     match.ResourceMut<PW::NextLeg>()->due = true;
     match.ResourceMut<N::NetOutbox>()->messages.push_back({});
-    const auto held = PW::MoveOnToNextLeg(*session.match, *session.content, *session.progress);
+    const auto held = PW::MoveOnToNextLeg(*session.match, *session.progress);
     REQUIRE(static_cast<bool>(held));
     CHECK_MESSAGE((!*held && session.progress->leg == 0), "[pvp-extract-outbox] one would be lost with the World");
     match.ResourceMut<N::NetOutbox>()->messages.clear();
-    const auto moved = PW::MoveOnToNextLeg(*session.match, *session.content, *session.progress);
+    const auto moved = PW::MoveOnToNextLeg(*session.match, *session.progress);
     REQUIRE(static_cast<bool>(moved));
     CHECK((*moved && session.progress->leg == 1));
 }

@@ -350,7 +350,7 @@ TEST_CASE("world: loot: one seed gives one match its loot again; each World the 
     CHECK_MESSAGE(GameWorld(*match).Resource<PW::LootSeed>()->value == PW::LootSeedOf(9, 0), "[pvp-loot-moves] the first World");
     for (std::uint64_t moves = 1; moves <= 2; ++moves) {
         GameWorld(*match).ResourceMut<PW::NextLeg>()->due = true;
-        const auto moved = PW::MoveOnToNextLeg(*match, *content, *progress);
+        const auto moved = PW::MoveOnToNextLeg(*match, *progress);
         REQUIRE(static_cast<bool>(moved));
         REQUIRE(*moved);
         CHECK(progress->leg == 0);
