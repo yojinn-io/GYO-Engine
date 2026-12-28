@@ -12,6 +12,8 @@
 // registered after the core's registrations, in the table's order, so the core's authority registration numbers and
 // wire ids do not move.
 
+#include "object_fps_pvp/sim/Arena.hpp"
+#include "object_fps_pvp/sim/BodySize.hpp"
 #include "object_fps_pvp/world/ItemTables.hpp"
 #include "object_fps_pvp/world/LootTables.hpp"
 #include "object_fps_pvp/world/MonsterSpawns.hpp"
@@ -20,6 +22,8 @@
 #include "engine/kernel/Kernel.hpp"
 #include "engine/orchestration/Orchestration.hpp"
 
+#include <any>
+#include <cstddef>
 #include <cstdint>
 #include <functional>
 #include <optional>
@@ -42,6 +46,8 @@ struct SceneData final {
     std::function<void(K::World&, K::EntityId)> put;
     std::vector<std::string> timelines{};
     std::vector<std::string> names{};
+    // What the kind's link reads again (empty: it has none, or needs nothing of this object). Only the kind knows its type.
+    std::any read{};
 };
 
 // The content's tables a scene's objects may name something of: a kind that names another table is a member here, not
@@ -57,6 +63,24 @@ struct SceneTables final {
 using SceneReader = std::function<std::optional<SceneData>(const GYO::Engine::Json::ObjectView& data, const SceneTables& tables,
                                                           std::string& error)>;
 
+// Where a scene stands and who walks in it: what a kind's link holds the whole file against.
+struct SceneSite final {
+    const sim::ArenaContent& arena;
+    // The players' body.
+    const sim::BodySize& player;
+};
+
+// What a link found wrong: the object at fault (its place in the file) and what is wrong with it.
+struct SceneFault final {
+    std::size_t object = 0;
+    std::string what;
+};
+
+struct SceneContent;
+// What one object alone cannot tell, once every object of the file is read: whether the one it names is there, how far it
+// is from the others and the map. It also finishes the objects that need one another (their put).
+using SceneLink = std::function<std::optional<SceneFault>(SceneContent& scene, const SceneSite& site)>;
+
 struct SceneKind final {
     // Its name (ASCII, as the game's names): an object's "set" in a scene file.
     std::string name;
@@ -64,6 +88,8 @@ struct SceneKind final {
     std::function<void(O::WorldSetup&)> build;
     // Its objects in a scene file.
     SceneReader readScene;
+    // Over the whole file (empty: its objects stand alone).
+    SceneLink link{};
 };
 
 // The game's own kinds, in registration order. A test may give its own table to LoadGameContent.

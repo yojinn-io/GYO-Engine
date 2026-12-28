@@ -1,5 +1,5 @@
 {
-  "version": 9,
+  "version": 10,
   "model_asset_id": "object_fps_pvp.model.character.player_v20",
   "animation_profile_asset_id": "object_fps_pvp.player.animation_profile",
   "bone_masks_asset_id": "object_fps_pvp.player.bone_masks",
