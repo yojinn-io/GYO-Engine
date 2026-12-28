@@ -58,11 +58,25 @@ void WriteStringMap(Json::Writer& writer, const std::map<std::string, std::strin
 
 void WriteValueReference(Json::Writer& writer, const UiValueReference& reference);
 
-// A value source standing alone (a position's axis, visible).
+// A value source standing alone (an anchor's or a position's axis, visible).
 void WriteValueSource(Json::Writer& writer, const UiValueReference& reference) {
     writer.BeginObject();
     WriteValueReference(writer, reference);
     writer.EndObject();
+}
+
+// A point whose axes are each a number or a value source.
+void WritePoint(Json::Writer& writer, const Math::Vec2 numbers,
+                const std::array<std::optional<UiValueReference>, 2>& sources) {
+    writer.BeginArray();
+    for (std::size_t axis = 0; axis < 2; ++axis) {
+        if (sources[axis]) {
+            WriteValueSource(writer, *sources[axis]);
+        } else {
+            writer.Double(static_cast<double>(axis == 0 ? numbers.x : numbers.y));
+        }
+    }
+    writer.EndArray();
 }
 
 // fit_content and the size limits (version 4) are written when written: not sized by content and no limit are what a
@@ -70,21 +84,13 @@ void WriteValueSource(Json::Writer& writer, const UiValueReference& reference) {
 void WriteRect(Json::Writer& writer, const UiRectTransform& rect) {
     writer.BeginObject();
     writer.Key("anchor_min");
-    WriteFloat2(writer, rect.anchorMin);
+    WritePoint(writer, rect.anchorMin, rect.anchorMinSources);
     writer.Key("anchor_max");
-    WriteFloat2(writer, rect.anchorMax);
+    WritePoint(writer, rect.anchorMax, rect.anchorMaxSources);
     writer.Key("pivot");
     WriteFloat2(writer, rect.pivot);
     writer.Key("position");
-    writer.BeginArray();
-    for (std::size_t axis = 0; axis < 2; ++axis) {
-        if (rect.positionSources[axis]) {
-            WriteValueSource(writer, *rect.positionSources[axis]);
-        } else {
-            writer.Double(static_cast<double>(axis == 0 ? rect.position.x : rect.position.y));
-        }
-    }
-    writer.EndArray();
+    WritePoint(writer, rect.position, rect.positionSources);
     writer.Key("size_delta");
     WriteFloat2(writer, rect.sizeDelta);
     if (rect.fitContent) {
