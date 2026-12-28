@@ -330,6 +330,8 @@ TEST_CASE("world: item plans: a stow fills the stacks of its kind in the contain
         for (std::uint32_t slot = 1; slot <= 18; ++slot) held.push_back({100 + slot, slot, p.nails, slot == 7 ? 40U : 60U, 20});
         const PW::MovePlan plan = p.Plan(wearer(held), nullptr, Stow(11, 20));
         CHECK_MESSAGE((counts(plan) == (Onto{{107, 20}}) && plan.effects.size() == 1U && plan.left == 30), "[pvp-stow-left]");
+        const PW::MovePlan some = p.Plan(wearer(held), nullptr, Stow(11, 20, 30));
+        CHECK_MESSAGE((counts(some) == (Onto{{107, 20}}) && some.effects.size() == 1U && some.left == 10), "[pvp-stow-left] of the count asked");
         held[7].count = 60;
         CHECK_MESSAGE(p.Refused(wearer(held), nullptr, Stow(11, 20)) == PW::ItemRefusal::SlotTaken, "[pvp-stow-full]");
     }
@@ -344,6 +346,7 @@ TEST_CASE("world: item plans: a stow fills the stacks of its kind in the contain
             CHECK_MESSAGE(p.Refused(two, nullptr, Stow(static_cast<K::EntityId>(item), static_cast<K::EntityId>(into))) == PW::ItemRefusal::WrongKind, "[pvp-pack-not-nested] a pack into a pack");
         }
         CHECK_MESSAGE(p.Refused(own, nullptr, Stow(14, 15)) == PW::ItemRefusal::Cycle, "[pvp-stow-cycle]");
+        CHECK_MESSAGE(p.Refused(two, nullptr, Stow(20, 10, 1)) == PW::ItemRefusal::BadCount, "[pvp-stow-count] of what is no stack");
     }
     SUBCASE("into the pack of a holder searched") {
         // 53 is a pack in the holder's pocket; in it 10 nails not revealed (slot 1) and 20 revealed (slot 3).
@@ -351,6 +354,7 @@ TEST_CASE("world: item plans: a stow fills the stacks of its kind in the contain
                                   {{53, kPocket1, p.pack, std::nullopt, Plans::kLying}, {54, 1, p.nails, 10, 53}, {55, 3, p.nails, 20, 53}});
         const PW::ItemTree own = wearer({fifty});
         CHECK_MESSAGE(p.Refused(own, &corpse, Stow(11, 53)) == PW::ItemRefusal::NotRevealed, "[pvp-stow-hidden] the pack not revealed");
+        CHECK_MESSAGE(p.Refused(own, &corpse, Stow(11, Plans::kLying)) == PW::ItemRefusal::NoSuchSlot, "[pvp-stow-root] the holder searched itself");
         Plans known;
         known.revealed.Add(Plans::kLying, 53);
         known.revealed.Add(Plans::kLying, 55);
