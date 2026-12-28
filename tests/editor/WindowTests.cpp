@@ -257,6 +257,7 @@ public:
         at_.y += down;
         Send(I::CursorMoved{at_});
     }
+    ImVec2 Mouse() const { return {at_.x, at_.y}; }
     // From the mouse, which is on it, to its left end: how far it can be pressed.
     int WidthOf(const ImGuiID widget) {
         int width = 0;
@@ -338,6 +339,36 @@ std::vector<ImVec2> Drawn(const ImU32 color) {
 }
 
 bool Has(const ImU32 color) { return !Drawn(color).empty(); }
+
+// Where each letter of a part of the window is: a picture with four corners, which a plain area is not.
+std::vector<ImRect> LettersIn(const ImGuiWindow& part) {
+    const ImDrawList& list = *part.DrawList;
+    std::vector<ImRect> letters;
+    for (const ImDrawCmd& command : list.CmdBuffer) {
+        for (unsigned i = 0; i + 6 <= command.ElemCount; i += 3) {
+            const ImDrawIdx* const corners = list.IdxBuffer.Data + command.IdxOffset + i;
+            const ImDrawVert& first = list.VtxBuffer[static_cast<int>(command.VtxOffset + corners[0])];
+            const ImDrawVert& across = list.VtxBuffer[static_cast<int>(command.VtxOffset + corners[2])];
+            if (corners[3] != corners[0] || corners[4] != corners[2] || first.uv.x == across.uv.x || first.uv.y == across.uv.y) continue;
+            letters.emplace_back(first.pos, across.pos);
+        }
+    }
+    return letters;
+}
+
+// No word is over another: letters beside each other meet at their edges at most.
+bool IsTextApart(const ImGuiWindow& part) {
+    const std::vector<ImRect> letters = LettersIn(part);
+    REQUIRE_FALSE(letters.empty());
+    for (std::size_t i = 0; i < letters.size(); ++i) {
+        for (std::size_t other = i + 1; other < letters.size(); ++other) {
+            ImRect both = letters[i];
+            both.ClipWith(letters[other]);
+            if (both.GetWidth() > 0 && both.GetHeight() > 0 && both.GetArea() > 0.3F * std::min(letters[i].GetArea(), letters[other].GetArea())) return false;
+        }
+    }
+    return true;
+}
 
 // From the south and above, so that both sides of the wall are seen.
 void LookDown(User& user) {
@@ -664,6 +695,12 @@ TEST_CASE("the keys and the mouse move the eye as the hints say") {
     CHECK(std::abs(view().yaw - before.yaw) > 0.1F);
     CHECK(OffMiddle(view(), kChest801) < 1e-3F);
     CHECK(user.Map().Chosen() == Ids{801});
+    // What was looked at stays in the middle, chosen or not.
+    user.Map().AimAtChosen();
+    user.Map().Choose({});
+    user.Drag(MouseButton::Left, -80, 0);
+    CHECK(OffMiddle(view(), kChest801) < 1e-3F);
+    user.Map().Choose({801});
     user.Key(KeyCode::AltLeft, ButtonState::Released);
 
     // A key while a menu is open is not the view's.
@@ -976,6 +1013,7 @@ TEST_CASE("why no map opens is said") {
     user.Settle();
     CHECK(user.Window().Map() == nullptr);
     CHECK(Says("マップ「town」を開けません"));
+    CHECK(PartOf({"view"}).Size.y > 700); // of 900
     CHECK(Says("素材の一覧（カタログ）を読み込めません"));
     CHECK(Says("問題 "));
     // In the language of now.
@@ -1039,6 +1077,7 @@ TEST_CASE("settings that cannot be read are said, and put aside before others ar
     User user(root, ProjectFolder(root));
     user.Settle();
     CHECK(Says("設定に問題があります"));
+    CHECK(IsTextApart(PartOf({"bar"})));
     CHECK(ReadFile(root / "user/settings.json") == newer);
 }
 
@@ -1281,6 +1320,40 @@ TEST_CASE("a hint there is no room for beside the last begins a line, whole") {
         }
         CHECK(lines.front() == 3);
         CHECK(lines.back() == 1);
+        // As far from each other as from the edge.
+        ImGui::SetNextWindowSize({1000, 200});
+        ImGui::Begin("hints apart");
+        const float edge = ImGui::GetCursorScreenPos().x;
+        Gui::DrawHints({{"M", "M"}, {"M", "M"}});
+        const std::vector<ImRect> letters = LettersIn(*ImGui::GetCurrentWindow());
+        const std::size_t first = letters.size() - 4; // after the window's title
+        CHECK(letters[first + 2].Min.x - letters[first + 1].Max.x == doctest::Approx(letters[first].Min.x - edge).epsilon(0.15));
+        ImGui::End();
+    };
+    user.Frames(1);
+    CHECK(alsoDraw == nullptr);
+}
+
+TEST_CASE("a button goes beside the one before it where there is room for all of it, and else below") {
+    User user(MakeTown("window-beside"));
+    user.Settle();
+    alsoDraw = [] {
+        std::array<int, 2> times{};
+        for (int width = 200; width <= 400; ++width) {
+            ImGui::SetNextWindowSize({static_cast<float>(width), 200});
+            ImGui::Begin(("beside" + std::to_string(width)).c_str());
+            const float right = ImGui::GetCursorScreenPos().x + ImGui::GetContentRegionAvail().x;
+            ImGui::Button("The first one");
+            const ImRect first(ImGui::GetItemRectMin(), ImGui::GetItemRectMax());
+            Gui::BesideIfRoom("The second one");
+            ImGui::Button("The second one");
+            const bool isBeside = ImGui::GetItemRectMin().y == first.Min.y;
+            ++times[isBeside ? 1 : 0];
+            CHECK(isBeside == (first.Max.x + ImGui::GetStyle().ItemSpacing.x + ImGui::GetItemRectSize().x <= right));
+            ImGui::End();
+        }
+        CHECK(times[0] > 0);
+        CHECK(times[1] > 0);
     };
     user.Frames(1);
     CHECK(alsoDraw == nullptr);
@@ -1291,6 +1364,7 @@ TEST_CASE("in both languages the words have their room in a narrow window as in 
     std::string scene = kScene;
     const std::string last = "{\"id\": 804,";
     scene.insert(scene.find(last), R"({"id": 1, "set": "doors", "data": {"hinge": [12.0, 1.0, 9.0], "yaw": 0.0, "width": 1.0, "height": 2.1, "thickness": 0.1, "swing": 1.5, "open": false, "color": [0.4, 0.3, 0.2]}},
+    {"id": 201, "set": "pickups", "data": {"at": [10.0, 1.0, 9.0], "yaw": 0.0, "content": {}, "respawn": {"seconds": 30}}},
     )");
     WriteFile(ContentFolder(root) / kPath, scene);
     const Workspace workspace(Utf8(root / "user"), "object_fps_pvp", ProjectFolder(root));
@@ -1313,11 +1387,16 @@ TEST_CASE("in both languages the words have their room in a narrow window as in 
             for (const Ids& chosen : {Ids{}, Ids{1}, Ids{1, 801}}) {
                 user.Map().Choose(chosen);
                 user.Settle();
+                std::size_t letters = 0;
                 for (const Gui::Hint& hint : user.Map().Hints({level::AllWords(), language})) {
                     CAPTURE(hint.does);
                     CHECK(Says(hint.key));
                     CHECK(Says(hint.does));
+                    letters += static_cast<std::size_t>(std::ranges::count_if(hint.key + hint.does, [](const char c) { return c != ' ' && (c & 0xC0) != 0x80; }));
                 }
+                CHECK(LettersIn(PartOf({"editor"})).size() == letters); // nothing of them is cut away
+                CHECK(IsTextApart(PartOf({"editor"})));
+                CHECK(IsTextApart(PartOf({"bar"})));
                 // Nothing goes out of its part, and choosing does not change the size of the view.
                 for (const std::string part : {"editor", "bar", "roof", "notice"}) {
                     CAPTURE(part);
@@ -1330,6 +1409,11 @@ TEST_CASE("in both languages the words have their room in a narrow window as in 
             const int person = widthOf({"view", "###person"});
             if (whole == 0) whole = person;
             CHECK(person == whole);
+            const float row = user.Mouse().y;
+            user.MoveOver({"view", "##snap"});
+            CHECK((user.Mouse().y == row || width < 1920)); // beside it where there is room
+            const int slider = widthOf({"roof", "##roof"});
+            CHECK(user.Mouse().x + static_cast<float>(slider) / 2 == doctest::Approx(PartOf({"roof"}).Rect().GetCenter().x).epsilon(0.002));
         }
     }
     // Beside its label, as long as that is.
@@ -1339,6 +1423,30 @@ TEST_CASE("in both languages the words have their room in a narrow window as in 
     const std::size_t label = said.find("最初から開いている");
     REQUIRE(label != std::string::npos);
     CHECK(said.substr(label, said.find("いいえ", label) - label).find('\n') == std::string::npos);
+    // In a group as well.
+    user.Map().Choose({201});
+    user.Settle();
+    const std::size_t inGroup = said.find("再出現までの時間");
+    REQUIRE(inGroup != std::string::npos);
+    CHECK(said.substr(inGroup, said.find("30", inGroup) - inGroup).find('\n') == std::string::npos);
+}
+
+TEST_CASE("the label of a place, which is over its numbers, does not push the other values aside") {
+    const auto valueOf = [](const std::string& name, const std::string& label) {
+        const auto root = MakeTown(name);
+        std::string text = ReadFile(DescriptionPath(ProjectFolder(root)));
+        const std::string place = "\"en\": \"Position\"";
+        for (std::size_t at = 0; (at = text.find(place, at)) != std::string::npos; at += label.size()) text.replace(at, place.size(), "\"en\": \"" + label + "\"");
+        WriteFile(DescriptionPath(ProjectFolder(root)), text);
+        User user(root, ProjectFolder(root));
+        user.Settle();
+        user.Window().Speak(Language::English);
+        user.Map().Choose({801});
+        user.Settle();
+        user.MoveOver({"properties", "801", "yaw", "##value"});
+        return user.Mouse().x - static_cast<float>(user.WidthOf(IdOf({"properties", "801", "yaw", "##value"})));
+    };
+    CHECK(valueOf("window-place-short", "Position") == doctest::Approx(valueOf("window-place-long", "Where it stands in the map")).epsilon(0.001));
 }
 
 TEST_CASE("the names under the tray's icons are whole, in both languages; the longer they are the fewer are in a line") {
@@ -3006,6 +3114,12 @@ TEST_CASE("the build that is asked is chosen in the game's menu; one that is gon
         CHECK(PartOf({"bar"}).ScrollMax.y == 0);
         if (high == 0) high = PartOf({"bar"}).Size.y;
         CHECK((PartOf({"bar"}).Size.y > high) == (width == 900));
+    }
+    for (std::int32_t width = 900; width < 1600; width += 10) {
+        CAPTURE(width);
+        user.World().ResourceMut<C::CameraTargetSizes>()->Set(C::kMainTarget, C::TargetSize{{width, 900}, 1.0F});
+        user.Settle();
+        CHECK(PartOf({"bar"}).ScrollMax.x == 0);
     }
     user.Window().Speak(Language::Japanese);
     choose(elsewhere);
