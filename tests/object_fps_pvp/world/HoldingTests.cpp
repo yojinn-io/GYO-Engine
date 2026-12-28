@@ -336,8 +336,8 @@ TEST_CASE("world: a weapon of a new hold plays rules of its own or the profile's
         {"id": "action.shoot", "layer": "action", "when": {"firing": "yes"}, "priority": 10, "reference": {"same_clip_at": 0},
          "source": {"clip": {"library": "object_fps_pvp.model.animation.ual1_mannequin", "clip": "Armature|Hit_Chest"}, "time": {"mode": "progress", "clock": "shot"}}}]})");
     std::string error;
-    auto bow = sim::ParseWeapon(R"({"version": 2,
-        "rules": {"shot_damage": 10, "maximum_shot_damage": 20, "shot_range": 30, "cooldown_seconds": 0.5, "hide_seconds": 0.2,
+    auto bow = sim::ParseWeapon(R"({"version": 3,
+        "rules": {"shot_damage": 10, "maximum_shot_damage": 20, "shot_range": 30, "noise_metres": 5, "cooldown_seconds": 0.5, "hide_seconds": 0.2,
                   "draw_seconds": 0.2, "automatic": false},
         "third_person": {"hold": "bow", "rules": "test.bow_rules"},
         "viewmodel": "viewmodel/bow.json"})",
