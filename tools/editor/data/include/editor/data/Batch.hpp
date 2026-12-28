@@ -34,12 +34,6 @@ struct IndexEdit final {
     bool changedOutside = false; // as Part's
 };
 
-// An index once the batch is written, and as it would be with all that was to be done to it: the same when nothing stays.
-struct IndexAfter final {
-    std::string text;
-    std::string wanted;
-};
-
 enum class HeldFor : std::uint8_t {
     Itself = 1, // also what it waits for
     Others,     // what it would make wrong in files that are not in the batch
@@ -75,8 +69,8 @@ public:
     [[nodiscard]] std::vector<Part> Writes() const;
     // Also an index that stays as it is, and what an index was to have without there being a file.
     [[nodiscard]] const std::vector<HeldPart>& Held() const noexcept { return held_; }
-    // By its content path; none for one that is not among the indexes, or cannot be read.
-    [[nodiscard]] std::optional<IndexAfter> AfterOf(const std::string& index) const;
+    // An index once the batch is written, by its content path; none for one that is not among the indexes, or cannot be read.
+    [[nodiscard]] std::optional<std::string> AfterOf(const std::string& index) const;
 
     // What the game said of the disk's files, and of Going. False when it held none back: Going may be written. Ask it
     // again otherwise, about fewer.

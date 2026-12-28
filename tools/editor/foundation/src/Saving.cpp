@@ -187,7 +187,7 @@ PendingSave::Outcomes PendingSave::Write(const SavePlan& plan) {
             const auto draft = workspace_.Read(KeptKind::Draft, path);
             if (!draft || !*draft || (*draft)->text != document.text) continue;
             if (outcome->second.state == SaveState::Saved) static_cast<void>(workspace_.Drop(KeptKind::Draft, path));
-            else if (outcome->second.left) static_cast<void>(workspace_.Keep(KeptKind::Draft, path, *outcome->second.left));
+            else if (outcome->second.base != document.base) static_cast<void>(workspace_.Keep(KeptKind::Draft, path, {document.text, outcome->second.base}));
         }
     }
     return outcomes;

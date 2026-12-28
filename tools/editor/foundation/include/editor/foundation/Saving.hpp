@@ -73,14 +73,12 @@ enum class SaveState : std::uint8_t {
 struct SaveOutcome final {
     SaveState state = SaveState::Saved;
     Phrase why;
-    // The version the document is now made from: the new file's when saved.
+    // The version the document is now made from: the new file's when saved, also when it went in in part, as a list may.
     FileVersion base;
     // What the game answered when it was last asked about this one, about any file; none when it was not.
     std::optional<Result<CheckAnswer>> answer{};
     // Why it stays a draft: its own, or what it would make wrong in other files.
     Problems problems{};
-    // The draft it is by now, for a list that went into the game's file in part: made from the file as it is after that.
-    std::optional<Kept> left{};
 };
 
 // A document on its way to its file.
@@ -100,7 +98,8 @@ struct SavePlan final {
     std::vector<Write> writes; // one after the other; a file may be there twice
     // What is to be there still when the writing begins.
     std::map<std::string, FileVersion, std::less<>> there;
-    // How each one ends once all of it is written, by its content path: those asked for, and drafts that go with them.
+    // How each one ends once all of it is written, by its content path: those asked for, drafts that go with them, and
+    // the lists put in another order for them.
     std::map<std::string, SaveOutcome, std::less<>> files;
     std::vector<SaveRequest> drafts; // those not asked for
 };
@@ -111,7 +110,7 @@ class PendingSave final {
 public:
     using Clock = std::chrono::steady_clock;
     // By content path. An error is one of writing: not all that was to be done to that file is, and every draft is there.
-    // A file nobody asked for, as a catalog, is here only then. One that isInFile is here when the others had no answer.
+    // A catalog is here only then. One that isInFile is here when the others had no answer.
     using Outcomes = std::map<std::string, Result<SaveOutcome>, std::less<>>;
     // CheckGame with the build and the project; on a thread of its own.
     using Ask = std::function<Result<CheckAnswer>(const std::vector<Candidate>&)>;

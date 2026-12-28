@@ -115,21 +115,16 @@ SaveOutcome OutcomeOfIndex(const Batch& batch, const IndexEdit& edit, const Reco
     };
     SaveOutcome outcome{SaveState::Draft, {}, request.document.base};
     for (const HeldPart& held : batch.Held()) {
-        const bool added = after && !isIn(after->text, held.path) && isIn(after->wanted, held.path);
-        const bool taken = after && isIn(after->text, held.path) && !isIn(after->wanted, held.path);
+        const bool added = after && !isIn(*after, held.path) && isIn(request.document.text, held.path);
+        const bool taken = after && isIn(*after, held.path) && !isIn(request.document.text, held.path);
         if (held.path != kind.index && !added && !taken) continue;
         outcome.why = added ? Phrase{"save.draft_waits", {{"file", held.path}}} : held.why;
         outcome.problems = held.problems;
         if (held.path == kind.index) break; // it says it best
     }
-    if (after) outcome.base = VersionOf(after->text);
-    if (outcome.why.word.empty()) {
-        outcome.state = SaveState::Saved;
-        outcome.why = {"save.done", {}};
-    } else if (after) {
-        outcome.left = Kept{after->wanted, outcome.base};
-    }
-    return outcome;
+    if (after) outcome.base = VersionOf(*after);
+    if (!outcome.why.word.empty()) return outcome;
+    return {SaveState::Saved, {"save.done", {}}, outcome.base};
 }
 
 } // namespace
@@ -214,10 +209,18 @@ SavePlan PlanSave(const std::shared_ptr<const Project>& project, const Workspace
         if (const auto answer = answers.find(path); answer != answers.end()) outcome.answer = answer->second;
         plan.files.insert_or_assign(path, std::move(outcome));
     }
+    // An index put in another order: whoever has it open is to know that this was the editor.
+    for (const SavePlan::Write& write : plan.writes) {
+        if (write.text && isIndex.contains(write.path) && !requests.contains(write.path)) {
+            plan.files.insert_or_assign(write.path, SaveOutcome{SaveState::Saved, {"save.done", {}}, VersionOf(*write.text)});
+        }
+    }
     for (const std::string& path : goes) {
         const auto held = std::ranges::find(batch.Held(), path, &HeldPart::path);
         const bool stays = held != batch.Held().end();
-        plan.files.insert_or_assign(path, stays ? SaveOutcome{SaveState::Draft, held->why, plan.there.at(path), {}, held->problems}
+        const auto request = requests.find(path);
+        const FileVersion base = request != requests.end() ? request->second.document.base : plan.there.at(path);
+        plan.files.insert_or_assign(path, stays ? SaveOutcome{SaveState::Draft, held->why, base, {}, held->problems}
                                                 : SaveOutcome{SaveState::Saved, {"save.removed", {}}, {}});
     }
     return plan;

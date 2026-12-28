@@ -176,6 +176,10 @@ TEST_CASE("what was wrong before holds nothing back, and neither does what is to
     disk.unread = {{kCrate, {}, kKit}};
     CHECK_FALSE(batch.Judge(disk, Answer(batch, {ErrorIn(kCrate, "pools[0]")})));
     CHECK(batch.Judge(disk, Answer(batch, {ErrorIn(kTown, "content", 202)})));
+    // A warning was not wrong: the game read the file.
+    Problem warning = wrong.front();
+    warning.severity = Severity::Warning;
+    CHECK(given.Of({given.But(kNailer, "16.125", "20")}).Judge({{}, {warning}}, Answer(batch, wrong)));
 
     // Also what the editor finds itself.
     given.example.Change(kSmith, "\"item\": \"pack\"", "\"item\": \"gone\"");
@@ -312,7 +316,7 @@ TEST_CASE("one no index has does not wait for the index of others, and a draft t
     const Part wrong{kKit, R"({"version": 1, "id": "kit", "pools": [{"rolls": [9, 1], "entries": [{"weight": 1, "table": "crate"}]}]})"};
     const Batch stays = given.Of({wrong}, {given.Tables({"kit.json", "crate.json"})});
     CHECK(Held(stays) == Said{kKit + " save.draft_errors"});
-    CHECK(stays.AfterOf(kLoot)->text == given.Text(kLoot));
+    CHECK(*stays.AfterOf(kLoot) == given.Text(kLoot));
     given.example.Write(kLoot, R"({"version": 1})");
     CHECK(given.Of({wrong}, {given.Tables({"kit.json", "crate.json"})}).Writes().empty());
 }
@@ -335,8 +339,7 @@ TEST_CASE("an index stays when nothing can go into it: it cannot be read, a file
     const Batch missing = given.Of({inn, given.But(kNailer, "16.125", "20")}, {given.Tables({"kit.json", "crate.json", "bar.json", "inn.json"})});
     CHECK(Held(missing) == Said{"loot/bar.json save.draft_errors"});
     CHECK(Going(missing) == Said{kLoot, "loot/inn.json", kNailer});
-    CHECK(missing.AfterOf(kLoot)->text.find("bar.json") == std::string::npos);
-    CHECK(missing.AfterOf(kLoot)->wanted.find(R"("crate.json", "bar.json", "inn.json")") != std::string::npos);
+    CHECK(missing.AfterOf(kLoot)->find("bar.json") == std::string::npos);
     // The game says something of the index alone, does not get to it, or does not answer.
     const auto index = [&] { return given.Of({}, {given.Tables({"kit.json"})}); };
     given.example.Change(kTown, "\"crate\"", "\"kit\"");
@@ -345,6 +348,7 @@ TEST_CASE("an index stays when nothing can go into it: it cannot be read, a file
         REQUIRE(Going(batch) == Said{kLoot});
         CHECK(batch.Judge({}, answer));
         CHECK(batch.Held().front().path == kLoot);
+        CHECK(batch.Held().front().problems.size() == answer.problems.size());
         CHECK(batch.Writes().empty());
     }
     Batch unasked = index();
@@ -369,14 +373,14 @@ TEST_CASE("a kind with an order has what is referred to first, in the index and 
     // The crate has the kit; from now on the kit has the crate, and nothing was done to the index itself.
     const std::vector<Part> parts{given.But(kCrate, "\"table\": \"kit\"", "\"item\": \"pack\""), given.But(kKit, "\"item\": \"nails\", \"count\": [5, 50]", "\"table\": \"crate\"")};
     const Batch batch = given.Of(parts, {given.Tables({"kit.json", "crate.json"})});
-    CHECK(batch.AfterOf(kLoot)->text.find(R"(["crate.json", "kit.json"])") != std::string::npos);
+    CHECK(batch.AfterOf(kLoot)->find(R"(["crate.json", "kit.json"])") != std::string::npos);
     const std::vector<Part> writes = batch.Writes();
     REQUIRE(writes.size() == 4); // the catalog, the two, and the index once: no order goes with the one and the other
     CHECK(writes[1].path == kCrate);
     // A new one that is put behind what refers to it, and two that have each other.
     const Batch before = given.Of({{"loot/inn.json", Table("inn", R"("item": "pack")")}, given.But(kCrate, "\"table\": \"kit\"", "\"table\": \"inn\"")},
                                   {given.Tables({"kit.json", "crate.json", "inn.json"})});
-    CHECK(before.AfterOf(kLoot)->text.find(R"(["kit.json", "inn.json", "crate.json"])") != std::string::npos);
+    CHECK(before.AfterOf(kLoot)->find(R"(["kit.json", "inn.json", "crate.json"])") != std::string::npos);
     const Batch circle = given.Of({parts[1]}, {given.Tables({"kit.json", "crate.json"})});
     CHECK(Going(circle) == Said{kKit});
 }
