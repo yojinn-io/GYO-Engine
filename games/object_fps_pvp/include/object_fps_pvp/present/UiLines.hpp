@@ -18,7 +18,8 @@ namespace object_fps_pvp::present {
 
 // The texts of the game's interface (ui/lines.json; focus-card declaration 3.3): each a line id and its text, the text
 // with placeholders ({name}) the game fills. Presentation only: no rule reads them, the rules digest does not take them.
-// A line's id says what it is by its first part: prompt.* what the interaction key does now, item.* how an item reads,
+// A line's id says what it is by its first part: prompt.* what the card under the crosshair says a key does now (the key
+// itself beside it), or why it does nothing, item.* how an item reads,
 // refusal.* why a request did nothing (refusal.item.<ItemRefusal's name in snake_case>: what happened, not what to do),
 // slot.<slot's name> how a slot reads (inventory-i4-ui declaration 4.4: the slot's name as its holder's data writes it,
 // the character's equipment slots and the containers' slots; no placeholder), holder.<name> what a holder standing in the
@@ -26,27 +27,28 @@ namespace object_fps_pvp::present {
 // placeholder), console.* what the developer console says of the game (its answers to what was typed are its own:
 // client/Console.cpp), settings.* what the settings page says.
 //
-//   { "version": 1, "lines": [ { "line": "prompt.pickup", "text": "[{key}] 拾う" },
+//   { "version": 1, "lines": [ { "line": "prompt.pickup", "text": "拾う" },
 //                              { "line": "item.count", "text": "{name} ×{count}" },
 //                              { "line": "slot.pocket_1", "text": "所持品 1" } ] }
 
 // The lines the game knows. Another line: a value here and its row in the table (UiLines.cpp).
 enum class UiLine : std::uint8_t {
-    DoorOpen,        // prompt.door.open: {key}
-    DoorClose,       // prompt.door.close: {key}
-    Pickup,          // prompt.pickup: {key}
+    DoorOpen,        // prompt.door.open
+    DoorClose,       // prompt.door.close
+    Pickup,          // prompt.pickup
     PickupFull,      // prompt.pickup.full
-    Search,          // prompt.search: {key}
-    SearchPickup,    // prompt.search.pickup: {key} (tapped it searches, held it picks up)
-    SearchFull,      // prompt.search.full: {key} (it searches; no room to pick it up)
+    PickupHold,      // prompt.pickup.hold (where a tap searches it)
+    Search,          // prompt.search
     HoldStopped,     // prompt.hold.stopped (a pickup's hold ended before its time)
     HoldFailed,      // prompt.hold.failed (asked for, and it did not come)
-    Merchant,        // prompt.merchant: {key}
-    Stash,           // prompt.stash: {key}
-    Deploy,          // prompt.deploy: {key}
-    DeployTogether,  // prompt.deploy.together: {key}, {ready}, {needed}
-    DeployAlone,     // prompt.deploy.alone: {key} (a single player come from a multiplayer game)
-    Extract,         // prompt.extract: {key}
+    Reload,          // prompt.reload
+    NoRounds,        // prompt.no_rounds (in the weapon nor on the player)
+    Merchant,        // prompt.merchant
+    Stash,           // prompt.stash
+    Deploy,          // prompt.deploy
+    DeployTogether,  // prompt.deploy.together: {ready}, {needed}
+    DeployAlone,     // prompt.deploy.alone (a single player come from a multiplayer game)
+    Extract,         // prompt.extract
     ItemCount,       // item.count: {name}, {count}
     ItemRounds,      // item.rounds: {name}, {rounds}
     ItemLeft,        // item.left: {count} (what of a stack stayed where it was)
@@ -140,8 +142,6 @@ struct Filled final {
 // program's error otherwise); nullopt: the file does not write the line.
 [[nodiscard]] std::optional<std::string> Say(const UiLines& lines, UiLine line, std::span<const Filled> values);
 [[nodiscard]] std::optional<std::string> Say(const UiLines& lines, UiLine line, std::initializer_list<Filled> values);
-// Whether the line has the placeholder (its table row, not its text in the file).
-[[nodiscard]] bool HasPlaceholder(UiLine line, std::string_view placeholder) noexcept;
 
 // How an item reads with its count (a stack's) or its rounds (a weapon's; 0: neither, as a save writes them): item.count
 // or item.rounds with its name, or the name alone (neither, or the file does not write that line).

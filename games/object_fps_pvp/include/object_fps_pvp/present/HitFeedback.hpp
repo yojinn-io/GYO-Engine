@@ -19,13 +19,24 @@ struct HitFeedbackSettings final {
     struct Flash final {
         std::array<float, 3> color{};
         float peakAlpha{};
+        float clearShare{};  // of the way from the picture's middle to a corner: red only beyond it
         double seconds{};
     };
     std::optional<Flash> flash;
-    struct Direction final {
-        float radiusPixels{}, arcRadians{}, dotPixels{};
-        std::uint32_t dots{};
+    // After a hit that left little HP the edge stays red for seconds, then fades.
+    struct Low final {
         std::array<float, 3> color{};
+        float peakAlpha{};
+        float clearShare{};
+        double seconds{};
+        double fadeSeconds{};
+    };
+    std::optional<Low> low;
+    // An arc around the crosshair toward the attacker, on a dark one edgePixels wider on each side.
+    struct Direction final {
+        float radiusPixels{}, arcRadians{}, widthPixels{}, edgePixels{};
+        std::array<float, 3> color{};
+        std::array<float, 3> edgeColor{};
         double seconds{};
     };
     std::optional<Direction> direction;
@@ -34,11 +45,12 @@ struct HitFeedbackSettings final {
         double seconds{};
     };
     std::optional<Shake> shake;
-    // The hit marker: an X around the crosshair when the own shot hits a player, four strokes from gapPixels to
-    // gapPixels + lengthPixels out along the diagonals, thicknessPixels wide; headColor for a head; the kill's colour
+    // The hit marker: an X around the crosshair when the own shot hits a player, four strokes from fromPixels to
+    // toPixels out along the diagonals, widthPixels wide; headColor for a head; the kill's colour
     // for its seconds when the shot killed (over the head's; no kill section: a kill does not change the marker).
     struct HitMarker final {
-        float gapPixels{}, lengthPixels{}, thicknessPixels{};
+        float fromPixels{}, toPixels{}, widthPixels{}, edgePixels{};
+        std::array<float, 3> edgeColor{};
         std::array<float, 3> color{};
         std::array<float, 3> headColor{};
         double seconds{};
@@ -51,7 +63,7 @@ struct HitFeedbackSettings final {
     std::optional<HitMarker> hitMarker;
 };
 
-// Parses ui/hit_feedback.json (version 4); nullopt with an error otherwise. A section it does not have is left out; a
+// Parses ui/hit_feedback.json (version 5); nullopt with an error otherwise. A section it does not have is left out; a
 // section it has is read whole, and a member it does not know is an error.
 [[nodiscard]] std::optional<HitFeedbackSettings> ParseHitFeedbackSettings(const std::string& text, std::string& error);
 
@@ -64,16 +76,25 @@ struct HitFeedbackSettings final {
 struct LifeHitRecord final {
     std::uint64_t lifeGeneration{1};
     std::vector<std::optional<GYO::Engine::Math::Vec3>> attackers;
+    bool low{};  // the player's HP is little now
 };
 
 struct HitFeedbackSample final {
-    float flashAlpha{};
+    // The red at the picture's edge: the flash or the low HP's, whichever is stronger.
+    struct Edge final {
+        float alpha{};
+        float clearShare{};
+        std::array<float, 3> color{};
+        [[nodiscard]] friend bool operator==(const Edge&, const Edge&) = default;
+    };
+    Edge edge;
     // One per new hit with a usable attacker, while it shows: the attacker's
     // bearing relative to the view yaw (0 ahead, positive to the right) and
     // the indicator's alpha (each fades from its own hit's observation).
     struct Direction final {
         float radians{};
         float alpha{};
+        [[nodiscard]] friend bool operator==(const Direction&, const Direction&) = default;
     };
     std::vector<Direction> directions;
     // Render-camera offsets only.
@@ -112,6 +133,7 @@ private:
     std::uint64_t lifeGeneration_{};
     std::uint32_t damageCount_{};
     bool active_{};
+    bool low_{};
     double startSeconds_{};
     struct Bearing final {
         float radians{};
@@ -130,6 +152,7 @@ struct HitMarkerSample final {
     float alpha{};
     bool head{};
     bool kill{};
+    [[nodiscard]] friend bool operator==(const HitMarkerSample&, const HitMarkerSample&) = default;
 };
 class HitMarker final {
 public:

@@ -35,9 +35,10 @@
 //                                   Sim World reads), its regions' models made on the worker, then one Mesh3d per
 //                                   region with its box (the visibility Module culls it); MapLoad says how far
 //                    DecideHud      which blocks of the HUD show now, by the page and what the player does (HudShown);
-//                                   FillHud and CoverHud after it: the HUD's document (src/client/HudView.hpp), what
-//                                   the HUD camera draws
-//                    ShowOwnHits    a hit's feedback (present/HitFeedback): the red flash, the arc toward the attacker
+//                                   FillHud, ShowRing, CoverHud and FitHudCamera after it: the HUD's document
+//                                   (src/client/HudView.hpp), the ring around the crosshair, what the HUD camera
+//                                   draws and how much of it it sees
+//                    ShowOwnHits    a hit's feedback (present/HitFeedback): the red edge, the arc toward the attacker
 //                    PlaceCamera    the first-person camera at the own player's eye, turned by the Client's view
 //                                   (and shaken by a hit: the camera only, not the view the player controls)
 //                    MoveBodies     a stand-in body for every other living player follows it (or goes)
@@ -451,8 +452,9 @@ struct InteractionFocus final {
     std::optional<GYO::Kernel::EntityId> target;
 };
 
-// The interaction key, and its name as the focus card says it ({key} of a prompt line).
+// The keys the focus card says, with their names.
 inline constexpr NamedKey kInteractKey{GYO::Engine::Input::KeyCode::E, "E"};
+inline constexpr NamedKey kReloadKey{GYO::Engine::Input::KeyCode::R, "R"};
 
 // The interface's texts (ui/lines.json) for the Frame World's Systems that say things (a Resource of the Frame World).
 struct InterfaceLines final {
@@ -460,16 +462,27 @@ struct InterfaceLines final {
     present::UiLines lines;
 };
 
-// The focus card (focus-card declaration 3.4; a Resource of the Frame World): the focus, what the interaction key does to
-// it now (action; empty: nothing) and up to present::kFocusCardInfoLines lines about it, in the player's words, as the
-// focus says of itself (client/ActionFace.hpp); the HUD shows it. Of the interaction
+// The focus card (focus-card declaration 3.4; a Resource of the Frame World): the focus, and in the player's words what it
+// says of itself (client/ActionFace.hpp): its name (empty: none), whether it is known to hold others, and what the
+// interaction key does to it now, a row each (none: nothing is said of it). Of the interaction
 // key's hold (present::InteractHold; ReadControls writes them, whatever the focus): how far it has come, 0 to 1 (hold; none:
-// no ring), and what came of the last one, shown in place of the action and the info while it is said (notice).
+// no ring), and what came of the last one, while it is said (notice). The HUD shows one thing of all this
+// (present::CardSaysOf).
 struct FocusCard final {
     static constexpr bool kInSummary = false;
+    struct Row final {
+        std::string words;
+        bool keyWorks = true;  // false: the words are why it does not
+        friend bool operator==(const Row&, const Row&) = default;
+    };
+    struct Said final {
+        std::string name;
+        bool holds = false;
+        std::vector<Row> rows;  // at most two: a tap's, then a hold's
+        friend bool operator==(const Said&, const Said&) = default;
+    };
     std::optional<GYO::Kernel::EntityId> target;
-    std::string action;
-    std::vector<std::string> info;
+    Said said;
     std::optional<float> hold;
     std::string notice;
 };
@@ -482,7 +495,6 @@ struct ClientStatus final {
     bool started = false;   // the match has started (the loading screen is gone)
     bool playing = false;  // its own player is there
     bool captured = false; // it has the pointer
-    std::string cardAction; // the focus card's action line shown (empty: none)
     std::string mismatch;  // the content mismatch, if any
     bool ended = false;    // the connection ended (refused, timed out, closed by the Match)
     std::string endReason; // why, in the player's words

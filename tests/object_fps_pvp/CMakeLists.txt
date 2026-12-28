@@ -169,7 +169,7 @@ if(MSVC)
 else()
     target_compile_options(gyo_object_fps_pvp_client_tests PRIVATE -Wall -Wextra -Wpedantic)
 endif()
-# Seventeen ctest entries that run in parallel, each a range of the "client:" cases in their order (doctest's
+# Eighteen ctest entries that run in parallel, each a range of the "client:" cases in their order (doctest's
 # --first/--last; the last range is open, so a case added at the end is run): the cases wait for the maps the asset
 # threads read (Setup::Loaded), and one process took up to 118 s on the macOS runner (2026-11-26, big map #364). The
 # ranges are cut by the cases' time on the Windows runner, the slowest: it is estimated from each case's time on another
@@ -179,7 +179,7 @@ endif()
 # -r=xml): a build that names some files by a relative path has another. The last range is the shortest, for the cases to
 # come; cut them again when one entry takes about twice another (doctest --duration=true gives each case's time).
 set(object_fps_pvp_client_ranges "1:15" "16:20" "21:81" "82:108" "109:168" "169:206" "207:239" "240:259" "260:266"
-    "267:277" "278:309" "310:335" "336:350" "351:356" "357:366" "367:388" "389:")
+    "267:277" "278:309" "310:335" "336:350" "351:356" "357:366" "367:388" "389:458" "459:")
 set(object_fps_pvp_client_part 0)
 foreach(range IN LISTS object_fps_pvp_client_ranges)
     math(EXPR object_fps_pvp_client_part "${object_fps_pvp_client_part} + 1")

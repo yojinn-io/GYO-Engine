@@ -1,8 +1,9 @@
 {
-  "version": 4,
-  "flash": { "color": [0.85, 0.05, 0.05], "peak_alpha": 0.35, "seconds": 0.3 },
-  "direction": { "radius_pixels": 110, "arc_degrees": 30, "dots": 7, "dot_pixels": 5, "color": [1.0, 0.2, 0.15], "seconds": 1.0 },
+  "version": 5,
+  "flash": { "color": [0.839, 0.157, 0.094], "peak_alpha": 0.5, "clear_share": 0.62, "seconds": 0.3 },
+  "low": { "color": [0.839, 0.157, 0.094], "peak_alpha": 0.3, "clear_share": 0.66, "seconds": 3.0, "fade_seconds": 0.5 },
+  "direction": { "radius_pixels": 190, "arc_degrees": 30, "width_pixels": 8, "edge_pixels": 2.5, "color": [1.0, 0.353, 0.271], "edge_color": [0.086, 0.094, 0.106], "seconds": 1.0 },
   "shake": { "pitch_degrees": 1.0, "roll_degrees": 1.0, "seconds": 0.25 },
-  "hit_marker": { "gap_pixels": 6, "length_pixels": 9, "thickness_pixels": 2, "color": [1.0, 1.0, 1.0], "head_color": [1.0, 0.85, 0.2], "seconds": 0.25,
-                  "kill": { "color": [1.0, 0.15, 0.1], "seconds": 0.6 } }
+  "hit_marker": { "from_pixels": 18, "to_pixels": 34, "width_pixels": 4, "edge_pixels": 2, "color": [1.0, 1.0, 1.0], "head_color": [1.0, 0.851, 0.2], "edge_color": [0.086, 0.094, 0.106], "seconds": 0.25,
+                  "kill": { "color": [1.0, 0.231, 0.149], "seconds": 0.6 } }
 }

@@ -63,13 +63,14 @@ std::optional<ActionFace> GroundFace(K::World& world, const K::EntityId id) {
     const auto lying = PW::ItemTree::OfGround(*rules, world, world, world, id, item->definition);
     const bool fits = !PW::PlanPickup(tree, id, *item, count, lying.HeightOf(id)).refused;
     ActionFace face;
-    face.about = NamedCount{rules->items[item->definition].name.text, count};
+    face.about = NamedCount{rules->items[item->definition].name.text, count, !lying.Entries().empty()};
     if (searched) {
-        face.line = fits ? present::UiLine::SearchPickup : present::UiLine::SearchFull;
+        face.line = present::UiLine::Search;
         face.opens = OpensContainer{};
         face.hold = HoldToPickUp{fits};
     } else {
         face.line = fits ? present::UiLine::Pickup : present::UiLine::PickupFull;
+        face.keyWorks = fits;
     }
     return face;
 }

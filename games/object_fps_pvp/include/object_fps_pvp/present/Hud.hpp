@@ -25,12 +25,13 @@ struct HudSettings final {
         float lowShare{};  // this share of the magazine or less is low
         float heldRow{};
         float otherRow{};
+        double drySeconds{};  // how long a trigger pulled on nothing is told, no round being left anywhere
         std::uint32_t mostReserve{};  // more rounds carried than this are not written as a number
     };
     std::optional<Weapons> weapons;
 };
 
-// Parses ui/hud.json (version 1); nullopt with an error otherwise. A section it does not have is left out; a section it
+// Parses ui/hud.json (version 2); nullopt with an error otherwise. A section it does not have is left out; a section it
 // has is read whole, and a member it does not know is an error.
 [[nodiscard]] std::optional<HudSettings> ParseHudSettings(const std::string& text, std::string& error);
 

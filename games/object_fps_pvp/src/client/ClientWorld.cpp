@@ -14,6 +14,7 @@
 #include "client/GameOrigin.hpp"
 #include "client/GameReadiness.hpp"
 #include "client/GroundView.hpp"
+#include "client/HudShapes.hpp"
 #include "client/HudView.hpp"
 #include "client/InteractionView.hpp"
 #include "client/InventoryScreen.hpp"
@@ -162,8 +163,6 @@ namespace {
 
 // The 2D layer: 1280 x 720 units, the origin at the centre, y up; drawn by the HUD camera only. The Client's own
 // entities and the layers: FrameEntities.hpp.
-constexpr float kHudWidth = 1280.0F;
-constexpr float kHudHeight = 720.0F;
 
 // The world camera (master's: near 0.05, far 150) and its field of view.
 constexpr float kNear = 0.05F;
@@ -306,6 +305,7 @@ struct ArenaPictureLoading final {
 // The HUD's texts: one picture each, made again only when the text changes.
 struct HudText final {
     std::string text;
+    float pixels = 0.0F;
     std::shared_ptr<const IM::ImageData> image;
 };
 struct ClientHud final {
@@ -321,8 +321,11 @@ struct ClientHud final {
     // until its marker goes, though newer shots come).
     present::HitMarker marker;
     std::optional<PW::ShotRecord> marked;
-    // The hold's ring as its shape has it.
-    std::optional<float> ring;
+    // What the shapes have: each is made again only when what it shows changes.
+    present::HitFeedbackSample::Edge edge;
+    Math::Vec2 edgeOf;
+    std::vector<present::HitFeedbackSample::Direction> arcs;
+    present::HitMarkerSample cross;
 };
 
 // How the connection ended, once it did (net's PeerDisconnected: refused, timed out, closed by the Match): in the
@@ -418,19 +421,25 @@ std::shared_ptr<const IM::ImageData> PaletteOf(const data::ArenaMap& map, const 
     return std::make_shared<const IM::ImageData>(image.width, image.height, IM::ColorSpace::Srgb, image.pixels);
 }
 
-// A text as a white picture with the glyphs' coverage in alpha (tinted by the sprite's colour); a line wider than
-// maxWidth goes on in the next line (none: only at a line break).
-std::shared_ptr<const IM::ImageData> TextPicture(ClientHud& hud, const std::string& utf8, const float pixelSize,
-                                                 const std::optional<float> maxWidth = std::nullopt) {
+// A text as a white picture with the glyphs' coverage in alpha (tinted by the sprite's colour), kTextRoom pixels around
+// it; a text wider than maxWidth is cut, an ellipsis at its end.
+constexpr std::uint32_t kTextRoom = 2;
+std::shared_ptr<const IM::ImageData> TextPicture(ClientHud& hud, std::string utf8, const float pixelSize, const float maxWidth) {
     const TX::FontId fonts[] = {*hud.font};
-    const TX::TextSpan spans[] = {{0, static_cast<std::uint32_t>(utf8.size()), {fonts, pixelSize, TX::LineHeight::Relative(1.2F)}}};
-    const TX::ShapedText shaped = hud.text.Shape(utf8, spans, {});
-    TX::LayoutOptions options;
-    options.maxWidth = maxWidth;
-    const TX::TextLayout layout = hud.text.Layout(shaped, options);
+    const auto laidOut = [&](const std::string& text) {
+        const TX::TextSpan spans[] = {{0, static_cast<std::uint32_t>(text.size()), {fonts, pixelSize, TX::LineHeight::Relative(1.3F)}}};
+        return hud.text.Layout(hud.text.Shape(text, spans, {}), {});
+    };
+    TX::TextLayout layout = laidOut(utf8);
+    while (layout.width > maxWidth && !utf8.empty()) {
+        // The last whole code point goes.
+        while (!utf8.empty() && (static_cast<unsigned char>(utf8.back()) & 0xC0U) == 0x80U) utf8.pop_back();
+        if (!utf8.empty()) utf8.pop_back();
+        layout = laidOut(utf8 + "…");
+    }
     const TX::RasterResult raster = hud.text.Rasterize(layout, hud.atlas);
-    const auto width = static_cast<std::uint32_t>(std::ceil(layout.width)) + 4;
-    const auto height = static_cast<std::uint32_t>(std::ceil(layout.height)) + 4;
+    const auto width = static_cast<std::uint32_t>(std::ceil(layout.width)) + 2 * kTextRoom;
+    const auto height = static_cast<std::uint32_t>(std::ceil(layout.height)) + 2 * kTextRoom;
     std::vector<std::uint8_t> pixels(static_cast<std::size_t>(width) * height * 4, 0);
     for (std::size_t i = 0; i < pixels.size(); i += 4) pixels[i] = pixels[i + 1] = pixels[i + 2] = 255;
     for (std::size_t index = 0; index < layout.glyphs.size() && index < raster.placements.size(); ++index) {
@@ -456,59 +465,6 @@ std::shared_ptr<const IM::ImageData> TextPicture(ClientHud& hud, const std::stri
     return std::make_shared<const IM::ImageData>(width, height, IM::ColorSpace::Srgb, std::move(pixels));
 }
 
-// The picture a HUD text's entity shows for text: none when it is what the entity shows already (nothing to do), else
-// the new one (nullptr: the text is empty, or the font is not open yet, and then it is asked for again next time).
-std::optional<std::shared_ptr<const IM::ImageData>> HudImage(ClientHud& hud, const K::EntityId id, const std::string& text,
-                                                             const float pixelSize, const std::optional<float> maxWidth = std::nullopt) {
-    HudText& cached = hud.texts[id];
-    if (cached.text == text && (cached.image || text.empty())) return std::nullopt;
-    cached.text = text;
-    cached.image = text.empty() || !hud.font ? nullptr : TextPicture(hud, text, pixelSize, maxWidth);
-    return cached.image;
-}
-
-// A sprite shows the picture tinted colour (nullptr: nothing).
-void PutPicture(R::Sprite& sprite, const std::shared_ptr<const IM::ImageData>& image, const R::Color8 color) {
-    if (image) {
-        sprite.image = image;
-        sprite.color = color;
-    } else {
-        sprite.image = std::monostate{};
-        sprite.color = R::Color8{0, 0, 0, 0};
-    }
-}
-
-void Rect(std::vector<R::Vertex2D>& vertices, std::vector<std::uint32_t>& indices, const float x0, const float y0, const float x1,
-          const float y1, const R::Color8 color) {
-    const auto base = static_cast<std::uint32_t>(vertices.size());
-    vertices.push_back({{x0, y0}, {0, 0}, color});
-    vertices.push_back({{x1, y0}, {0, 0}, color});
-    vertices.push_back({{x1, y1}, {0, 0}, color});
-    vertices.push_back({{x0, y1}, {0, 0}, color});
-    for (const std::uint32_t i : {0U, 1U, 2U, 0U, 2U, 3U}) indices.push_back(base + i);
-}
-
-// An arc of dots around the crosshair toward each attacker (bearing 0 straight up, positive to the right).
-R::Shape2d HitDirection(const present::HitFeedbackSettings::Direction& direction,
-                        const std::vector<present::HitFeedbackSample::Direction>& shown) {
-    R::Shape2d shape;
-    if (direction.dots == 0) return shape;
-    const auto byte = [](const float v) { return static_cast<std::uint8_t>(std::lround(std::clamp(v, 0.0F, 1.0F) * 255.0F)); };
-    const float half = direction.dotPixels / 2;
-    for (const present::HitFeedbackSample::Direction& one : shown) {
-        if (one.alpha <= 0.0F) continue;
-        const R::Color8 color{byte(direction.color[0]), byte(direction.color[1]), byte(direction.color[2]), byte(one.alpha)};
-        for (std::uint32_t i = 0; i < direction.dots; ++i) {
-            const float t = direction.dots == 1 ? 0.5F : static_cast<float>(i) / static_cast<float>(direction.dots - 1);
-            const float angle = one.radians + (t - 0.5F) * direction.arcRadians;
-            const float x = direction.radiusPixels * std::sin(angle);
-            const float y = direction.radiusPixels * std::cos(angle);
-            Rect(shape.vertices, shape.indices, x - half, y - half, x + half, y + half, color);
-        }
-    }
-    return shape;
-}
-
 // A stroke from a to b, thickness wide (a quad along the segment).
 void Stroke(std::vector<R::Vertex2D>& vertices, std::vector<std::uint32_t>& indices, const Math::Vec2 a, const Math::Vec2 b,
             const float thickness, const R::Color8 color) {
@@ -523,55 +479,6 @@ void Stroke(std::vector<R::Vertex2D>& vertices, std::vector<std::uint32_t>& indi
     vertices.push_back({{a.x - side.x, a.y - side.y}, {0, 0}, color});
     for (const std::uint32_t i : {0U, 1U, 2U, 0U, 2U, 3U}) indices.push_back(base + i);
 }
-
-// The interaction key's hold: a ring around the crosshair, clockwise from the top as far as it has come, the rest faint.
-R::Shape2d HoldRing(const present::FocusCardSettings::Ring& ring, const std::optional<float> progress) {
-    // Straight strokes: enough of them that a ring of the HUD's size reads round.
-    constexpr std::uint32_t kStrokes = 48;
-    R::Shape2d shape;
-    if (!progress) return shape;
-    const auto byte = [](const float v) { return static_cast<std::uint8_t>(std::lround(std::clamp(v, 0.0F, 1.0F) * 255.0F)); };
-    const auto at = [&](const float share) {
-        const float angle = share * 2.0F * std::numbers::pi_v<float>;
-        return Math::Vec2{ring.radiusPixels * std::sin(angle), ring.radiusPixels * std::cos(angle)};
-    };
-    for (std::uint32_t i = 0; i < kStrokes; ++i) {
-        const float from = static_cast<float>(i) / kStrokes;
-        const float to = static_cast<float>(i + 1) / kStrokes;
-        const float done = std::clamp(*progress, from, to);
-        const auto stroke = [&](const float a, const float b, const float alpha) {
-            Stroke(shape.vertices, shape.indices, at(a), at(b), ring.thicknessPixels,
-                   R::Color8{byte(ring.color[0]), byte(ring.color[1]), byte(ring.color[2]), byte(alpha)});
-        };
-        if (done > from) stroke(from, done, 1.0F);
-        if (done < to) stroke(done, to, ring.restAlpha);
-    }
-    return shape;
-}
-
-// The hit marker: an X around the crosshair, four strokes out along the diagonals (none while it does not show).
-R::Shape2d HitMarkerShape(const present::HitFeedbackSettings::HitMarker& marker, const present::HitMarkerSample& sample) {
-    R::Shape2d shape;
-    if (sample.alpha <= 0.0F) return shape;
-    const auto byte = [](const float v) { return static_cast<std::uint8_t>(std::lround(std::clamp(v, 0.0F, 1.0F) * 255.0F)); };
-    const auto& rgb = sample.kill && marker.kill ? marker.kill->color : sample.head ? marker.headColor : marker.color;
-    const R::Color8 color{byte(rgb[0]), byte(rgb[1]), byte(rgb[2]), byte(sample.alpha)};
-    const float inner = marker.gapPixels / std::numbers::sqrt2_v<float>;
-    const float outer = (marker.gapPixels + marker.lengthPixels) / std::numbers::sqrt2_v<float>;
-    for (const Math::Vec2 diagonal : {Math::Vec2{1, 1}, Math::Vec2{-1, 1}, Math::Vec2{-1, -1}, Math::Vec2{1, -1}}) {
-        Stroke(shape.vertices, shape.indices, diagonal * inner, diagonal * outer, marker.thicknessPixels, color);
-    }
-    return shape;
-}
-
-R::Shape2d Flash(const std::array<float, 3> color, const float alpha) {
-    R::Shape2d shape;
-    const auto byte = [](const float v) { return static_cast<std::uint8_t>(std::lround(std::clamp(v, 0.0F, 1.0F) * 255.0F)); };
-    Rect(shape.vertices, shape.indices, -kHudWidth / 2, -kHudHeight / 2, kHudWidth / 2, kHudHeight / 2,
-         R::Color8{byte(color[0]), byte(color[1]), byte(color[2]), byte(alpha)});
-    return shape;
-}
-
 
 // ---- Systems
 
@@ -698,7 +605,7 @@ K::SystemResult ReadControls(K::Res<I::ButtonInput<I::KeyCode>> keys, K::Res<I::
     // The departure's cutscene's skip (taken only while it is offered: RunCutscene).
     if (const bool asked = keys->JustPressed(kCutsceneSkipKey.key); skip.Read().asked != asked) skip->asked = asked;
     frame.jumpHeld = keys->Pressed(I::KeyCode::Space);
-    frame.reload = keys->JustPressed(I::KeyCode::R);
+    frame.reload = keys->JustPressed(kReloadKey.key);
     frame.drop = keys->JustPressed(I::KeyCode::G);
     // The number keys 1 to 9 ask for the equipment slots 1 to 9 (whether a slot holds a weapon is the rules' to say).
     for (std::uint8_t n = 1; n <= 9; ++n) {
@@ -1260,13 +1167,16 @@ K::SystemResult AddViewmodel(K::Res<ClientAssets> assets, K::Res<WA::AssetView> 
     return {};
 }
 
-// The hits on the own player as they show (the flash, the direction), and this frame's sample of them (PlaceCamera shakes
+// How much of its layer the HUD camera sees, in its units.
+Math::Vec2 SeenBy(const C::ComputedCamera& flat) noexcept { return {2.0F / flat.clipFromView.values[0], 2.0F / flat.clipFromView.values[5]}; }
+
+// The hits on the own player as they show (the red edge, the direction), and this frame's sample of them (PlaceCamera shakes
 // the camera by it). The font of the HUD's texts drawn as pictures is opened here too, before those that draw them.
 K::SystemResult ShowOwnHits(K::Res<PW::LocalUser> user, K::Res<ClientControls> controls,
                         K::Res<ClientAssets> assets, K::Res<WA::AssetView> view, K::Res<WT::ActiveTime> time,
                         K::Res<ClientScreen> screen, K::Res<PW::GameRules> rules, K::Res<HudShown> shown,
-                        K::Query<K::Read<PW::Owner>, K::Read<PW::PlayerBody>, K::Read<PW::PlayerCombat>, K::Read<PW::HitLog>> players,
-                        K::Query<K::Write<R::Shape2d>> shapes, K::ResMut<ClientHud> hud) {
+                        K::Query<K::Read<PW::Owner>, K::Read<PW::PlayerBody>, K::Read<PW::PlayerCombat>, K::Read<PW::HitLog>, K::Read<PW::CharacterKindId>> players,
+                        K::Query<K::Read<C::ComputedCamera>> cameras, K::Query<K::Write<R::Shape2d>> shapes, K::ResMut<ClientHud> hud) {
     ClientHud& h = hud.Get();
     if (!h.font) {
         if (const TX::FontData* font = view->Get(assets->font)) {
@@ -1279,37 +1189,46 @@ K::SystemResult ShowOwnHits(K::Res<PW::LocalUser> user, K::Res<ClientControls> c
     const PW::PlayerBody* body = nullptr;
     const PW::PlayerCombat* combat = nullptr;
     const PW::HitLog* hits = nullptr;
+    const PW::CharacterKindId* kind = nullptr;
     std::map<K::EntityId, Math::Vec3> feet;
     players.ForEach([&](const K::EntityId id, const PW::Owner& owner, const PW::PlayerBody& b, const PW::PlayerCombat& c,
-                        const PW::HitLog& r) {
+                        const PW::HitLog& r, const PW::CharacterKindId& k) {
         feet[id] = b.feet;
         if (owner.userId != user->userId) return;
         body = &b;
         combat = &c;
         hits = &r;
+        kind = &k;
     });
     const double now = static_cast<double>(time->elapsed) / 1e9;
     present::HitFeedbackSample feedback;
     if (body != nullptr) {
         // Each hit of this life with its attacker's place in this state (none: the attacker is not in it).
-        present::LifeHitRecord own{combat->lives, {}};
+        present::LifeHitRecord own{combat->lives, {}, false};
         own.attackers.reserve(hits->hits.size());
         for (const PW::Hit& hit : hits->hits) {
             const auto at = feet.find(hit.attacker);
             // One on the other side of a portal hit through it: from where it is seen, behind the doorway.
             own.attackers.push_back(at != feet.end() ? std::optional<Math::Vec3>(rules->portalRooms.SeenFrom(body->feet, at->second)) : std::nullopt);
         }
+        const std::optional<present::HudSettings::Health>& health = screen->presentation->hud.health;
+        own.low = health && present::HealthFraction(combat->hp, PW::KindOf(*rules, *kind).stats.maximumHp) <= health->lowShare;
         (void)h.feedback.Observe(own, combat->life, body->feet, now);
         feedback = h.feedback.Sample(now, PW::FacingOf(*body, controls->controls.Yaw()), screen->presentation->hitFeedback);
     }
     h.sample = feedback;
-    if (auto flash = shapes.GetMut<R::Shape2d>(kFlash)) {
-        const auto& settings = screen->presentation->hitFeedback.flash;
-        flash.Get() = settings && shown->hurt ? Flash(settings->color, feedback.flashAlpha) : R::Shape2d{};
+    if (!shown->hurt) feedback = {};
+    const C::ComputedCamera* flat = cameras.Get<C::ComputedCamera>(kHudCamera);
+    const Math::Vec2 size = flat != nullptr && flat->valid ? SeenBy(*flat) : Math::Vec2{};
+    if (feedback.edge != h.edge || (h.edge.alpha > 0.0F && (size.x != h.edgeOf.x || size.y != h.edgeOf.y))) {
+        if (auto edge = shapes.GetMut<R::Shape2d>(kFlash)) edge.Get() = RedEdge(feedback.edge, size);
+        h.edge = feedback.edge;
+        h.edgeOf = size;
     }
-    if (auto arc = shapes.GetMut<R::Shape2d>(kHitDirection)) {
-        const auto& settings = screen->presentation->hitFeedback.direction;
-        arc.Get() = settings && shown->hurt ? HitDirection(*settings, feedback.directions) : R::Shape2d{};
+    if (feedback.directions != h.arcs) {
+        // (a direction shows only with its section)
+        if (auto arcs = shapes.GetMut<R::Shape2d>(kHitDirection)) arcs.Get() = HitArcs(*screen->presentation->hitFeedback.direction, feedback.directions);
+        h.arcs = std::move(feedback.directions);
     }
     return {};
 }
@@ -1346,60 +1265,10 @@ K::SystemResult ShowHitMarker(K::Res<PW::LocalUser> user, K::Res<WT::ActiveTime>
                  targets.Get<PW::TargetState>(h.marked->target), monsters.Get<PW::MonsterHealth>(h.marked->target))) {
         h.marker.ConfirmKill(h.marked->tick, now, *markerSettings);
     }
-    if (auto marker = shapes.GetMut<R::Shape2d>(kHitMarker)) {
-        marker.Get() = markerSettings && shown->hitMarker ? HitMarkerShape(*markerSettings, h.marker.Sample(now, *markerSettings)) : R::Shape2d{};
-    }
-    return {};
-}
-
-// The focus card under the crosshair (focus-card declaration 3.4): its action line, then its info lines, each a picture
-// of its text in its kind's size and colour, stacked down from the settings' distance under the crosshair with their gap
-// between (a line with no text takes no room); an info line wider than the settings' width goes on in the next line.
-// Nothing while the HUD shows none (HudShown), nor without the settings (ui/focus_card.json not there).
-// Transform and GlobalTransform are written together (no parent). What came of the interaction key's hold stands in the
-// action's place while it is said; the hold under way is the ring around the crosshair.
-K::SystemResult ShowFocusCard(K::Res<FocusCard> card, K::Res<ClientScreen> screen, K::Res<HudShown> shown, K::ResMut<ClientHud> hud,
-                              K::Query<K::Write<R::Sprite>, K::Write<T::Transform>, K::Write<T::GlobalTransform>> pieces,
-                              K::Query<K::Write<R::Shape2d>> shapes) {
-    ClientHud& h = hud.Get();
-    const std::optional<present::FocusCardSettings::Layout>& layout = screen->presentation->focusCard.layout;
-    const bool shows = layout && shown->card;
-    const auto byte = [](const float v) { return static_cast<std::uint8_t>(std::lround(std::clamp(v, 0.0F, 1.0F) * 255.0F)); };
-    if (const std::optional<float> ring = shows ? card->hold : std::nullopt; ring != h.ring) {
-        h.ring = ring;
-        if (auto shape = shapes.GetMut<R::Shape2d>(kHoldRing)) shape.Get() = shows ? HoldRing(layout->hold, ring) : R::Shape2d{};
-    }
-    static_assert(kCardLines.size() == 1 + present::kFocusCardInfoLines, "a HUD line for the action and each info line");
-    const auto& kLines = kCardLines;
-    float top = shows ? -layout->belowCrosshairPixels : 0.0F;
-    for (std::size_t i = 0; i < kLines.size(); ++i) {
-        const bool action = i == 0;
-        std::string text;
-        if (shows && !card->notice.empty()) {
-            if (action) text = card->notice;
-        } else if (shows) {
-            text = action ? card->action : i - 1 < card->info.size() ? card->info[i - 1] : std::string();
-        }
-        // The sprite first: the cached picture is the one its sprite shows.
-        auto sprite = pieces.GetMut<R::Sprite>(kLines[i]);
-        if (!sprite) continue;
-        const present::FocusCardSettings::Text* look = shows ? (action ? &layout->action : &layout->info) : nullptr;
-        const auto image = HudImage(h, kLines[i], text, look != nullptr ? look->textPixels : 0.0F,
-                                    action || !shows ? std::nullopt : std::optional<float>(layout->maxWidthPixels));
-        if (image) {
-            R::Sprite s = sprite.Read();
-            PutPicture(s, *image, look != nullptr ? R::Color8{byte(look->color[0]), byte(look->color[1]), byte(look->color[2]), 255} : R::Color8{});
-            sprite.Get() = s;
-        }
-        const std::shared_ptr<const IM::ImageData>& picture = h.texts[kLines[i]].image;
-        if (!picture) continue;
-        T::Transform at;
-        at.translation = Math::Vec3{0.0F, top, 2.0F};
-        if (auto transform = pieces.GetMut<T::Transform>(kLines[i]); transform && !(transform.Read() == at)) {
-            transform.Get() = at;
-            if (auto global = pieces.GetMut<T::GlobalTransform>(kLines[i])) global.Get() = T::GlobalTransform{T::ToMatrix(at)};
-        }
-        top -= static_cast<float>(picture->Height()) + (shows ? layout->lineGapPixels : 0.0F);
+    const present::HitMarkerSample sample = markerSettings && shown->hitMarker ? h.marker.Sample(now, *markerSettings) : present::HitMarkerSample{};
+    if (sample != h.cross) {
+        if (auto marker = shapes.GetMut<R::Shape2d>(kHitMarker)) marker.Get() = sample.alpha > 0.0F ? HitMarkerShape(*markerSettings, sample) : R::Shape2d{};
+        h.cross = sample;
     }
     return {};
 }
@@ -1688,38 +1557,21 @@ K::SystemResult AimNames(K::Res<WT::ActiveTime> time, K::Res<ClientOccluders> oc
     return {};
 }
 
-// A health bar: its back, and its fill from the left by the fraction (the low colour at or below the low mark; none:
-// never).
-R::Shape2d OverheadBar(const present::OverheadSettings::Bar& s, const std::optional<float> lowHealth, const float fraction, const float alpha) {
-    R::Shape2d shape;
-    const auto byte = [](const float v) { return static_cast<std::uint8_t>(std::lround(std::clamp(v, 0.0F, 1.0F) * 255.0F)); };
-    const float w = s.widthPixels / 2;
-    const float h = s.heightPixels / 2;
-    Rect(shape.vertices, shape.indices, -w, -h, w, h,
-         R::Color8{byte(s.backColor[0]), byte(s.backColor[1]), byte(s.backColor[2]), byte(s.backAlpha * alpha)});
-    const auto& rgb = lowHealth && fraction <= *lowHealth ? s.lowColor : s.fillColor;
-    if (fraction > 0.0F) {
-        Rect(shape.vertices, shape.indices, -w, -h, -w + s.widthPixels * std::clamp(fraction, 0.0F, 1.0F), h,
-             R::Color8{byte(rgb[0]), byte(rgb[1]), byte(rgb[2]), byte(alpha)});
-    }
-    return shape;
-}
-
 // Main/PostUpdate, after the camera Module's update and the transforms' propagation (this frame's cameras): every
-// Overhead's name and bar on the HUD's layer where the world camera sees its anchor (client::PlaceOverhead), its bar's
+// Overhead's plate, name and bar on the names' layer where the world camera sees its anchor (client::PlaceOverhead), its bar's
 // alpha by its policy (present::OverheadBarAlpha), its name's by the crosshair (present::AimedNameAlpha) and its size by
-// the distance (present::NameScale); hidden behind the camera, off the picture or behind the walls. Its
-// pieces are made for a new one and go with it. Transform and GlobalTransform are written together (no parent): the
-// label is drawn where it is this frame.
+// the distance (present::NameScale), the plate around what shows of them (PlaceLabel); hidden behind the camera, off the
+// picture or behind the walls. Its pieces are made for a new one and go with it. Transform and GlobalTransform are
+// written together (no parent): the label is drawn where it is this frame.
 K::SystemResult ShowOverheads(K::Res<ClientScreen> screen, K::Res<WT::ActiveTime> time, K::Res<OwnHits> hits, K::Res<AimedName> aimed,
                               K::Res<ClientOccluders> occluders,
                               K::Query<K::Read<C::ComputedCamera>> cameras, K::Query<K::Read<Overhead>> labels,
                               K::Query<K::Read<OverheadPart>, K::Write<R::Sprite>> names,
-                              K::Query<K::Read<OverheadPart>, K::Write<R::Shape2d>> bars,
+                              K::Query<K::Read<OverheadPart>, K::Write<R::Shape2d>> drawn,
                               K::Query<K::Write<T::Transform>, K::Write<T::GlobalTransform>> placed,
                               K::ResMut<ClientHud> hud,
                               K::Spawn<K::Bundle<R::Sprite, T::Transform, T::GlobalTransform, R::RenderLayers, OverheadPart>> spawnName,
-                              K::Spawn<K::Bundle<R::Shape2d, T::Transform, T::GlobalTransform, R::RenderLayers, OverheadPart>> spawnBar,
+                              K::Spawn<K::Bundle<R::Shape2d, T::Transform, T::GlobalTransform, R::RenderLayers, OverheadPart>> spawnShape,
                               K::Despawn despawn) {
     const present::OverheadSettings& settings = screen->presentation->overhead;
     // Neither a name nor a bar: no label is tagged, so none to show.
@@ -1737,12 +1589,15 @@ K::SystemResult ShowOverheads(K::Res<ClientScreen> screen, K::Res<WT::ActiveTime
     ClientHud& h = hud.Get();
     const double now = static_cast<double>(time->elapsed) / 1e9;
     const auto byte = [](const float v) { return static_cast<std::uint8_t>(std::lround(std::clamp(v, 0.0F, 1.0F) * 255.0F)); };
-    // Each label's place this frame (none: hidden), its bar's and its name's alpha, and its name's scale.
+    // The names' pictures are made in the window's pixels, so that a glyph is as sharp as the document's.
+    const float pixels = flat->valid ? static_cast<float>(flat->viewport.size.y) / SeenBy(*flat).y : 1.0F;
+    // Each label's place this frame (none: hidden), its bar's and its name's alpha, its name's scale and its size so.
     struct Shown final {
         std::optional<Math::Vec2> at;
         float barAlpha = 0.0F;
         float nameAlpha = 0.0F;
         float nameScale = 1.0F;
+        std::optional<Math::Vec2> name;
     };
     const Math::Vec3 eyeAt{eye.matrix.values[12], eye.matrix.values[13], eye.matrix.values[14]};
     std::map<K::EntityId, Shown> shown;
@@ -1763,17 +1618,21 @@ K::SystemResult ShowOverheads(K::Res<ClientScreen> screen, K::Res<WT::ActiveTime
         const OverheadPlacement placement = PlaceOverhead(*world, eye, *flat, flatEye, label.anchor, view, id);
         if (const auto* at = std::get_if<Math::Vec2>(&placement)) one.at = *at;
     });
-    const auto put = [&placed](const K::EntityId part, const Math::Vec2 at, const float scale = 1.0F) {
+    // A label moves by whole units, all of it together.
+    const auto put = [&placed](const K::EntityId part, const Math::Vec2 at, const float z, const Math::Vec2 off = {}, const float scale = 1.0F) {
         T::Transform t;
-        t.translation = {std::round(at.x), std::round(at.y), 0.5F};
+        t.translation = {std::round(at.x) + off.x, std::round(at.y) + off.y, z};
         t.scale = {scale, scale, 1.0F};
-        if (auto transform = placed.GetMut<T::Transform>(part)) transform.Get() = t;
+        auto transform = placed.GetMut<T::Transform>(part);
+        if (transform && transform.Read() == t) return;
+        if (transform) transform.Get() = t;
         if (auto global = placed.GetMut<T::GlobalTransform>(part)) global.Get() = T::GlobalTransform{T::ToMatrix(t)};
     };
     std::set<K::EntityId> withName;
     std::set<K::EntityId> withBar;
+    std::set<K::EntityId> withPlate;
+    const auto placesOf = [&](const Shown& one) { return PlaceLabel(s, one.name, one.barAlpha > 0.0F); };
     names.ForEach([&](const K::EntityId part, const OverheadPart& which, K::Mut<R::Sprite> sprite) {
-        if (which.bar) return;
         const auto found = shown.find(which.target);
         if (found == shown.end()) {
             despawn.Entity(part);
@@ -1783,14 +1642,17 @@ K::SystemResult ShowOverheads(K::Res<ClientScreen> screen, K::Res<WT::ActiveTime
         withName.insert(which.target);
         const Overhead& label = *labels.Get<Overhead>(which.target);
         HudText& cached = h.texts[part];
-        if (cached.text != label.label || (!cached.image && !label.label.empty())) {
+        if (cached.text != label.label || cached.pixels != pixels || (!cached.image && !label.label.empty())) {
             cached.text = label.label;
-            cached.image = label.label.empty() || !h.font || !s.name ? nullptr : TextPicture(h, label.label, s.name->textPixels);
+            cached.pixels = pixels;
+            cached.image = label.label.empty() || !h.font || !s.name ? nullptr : TextPicture(h, label.label, s.name->textPixels * pixels, s.name->maxWidthPixels * pixels);
         }
         // A name shows only with the settings' name part (its alpha stays 0 without it).
         const bool visible = s.name && found->second.at && cached.image && found->second.nameAlpha > 0.0F;
         const R::Color8 color = visible ? R::Color8{byte(s.name->color[0]), byte(s.name->color[1]), byte(s.name->color[2]), byte(found->second.nameAlpha)}
                                         : R::Color8{0, 0, 0, 0};
+        std::optional<Math::Vec2> size;
+        if (visible) size = Math::Vec2{static_cast<float>(cached.image->Width()), static_cast<float>(cached.image->Height())} * (1.0F / pixels);
         const bool same = sprite.Read().color == color &&
                           (visible ? std::get_if<std::shared_ptr<const IM::ImageData>>(&sprite.Read().image) != nullptr &&
                                          *std::get_if<std::shared_ptr<const IM::ImageData>>(&sprite.Read().image) == cached.image
@@ -1798,46 +1660,53 @@ K::SystemResult ShowOverheads(K::Res<ClientScreen> screen, K::Res<WT::ActiveTime
         if (!same) {
             R::Sprite next = sprite.Read();
             next.color = color;
+            next.customSize = size;
             next.image = visible ? R::ImageRef{cached.image} : R::ImageRef{std::monostate{}};
             sprite.Get() = next;
         }
         if (visible) {
-            // Above the bar when the bar shows, else at the anchor.
-            const float lift = found->second.barAlpha > 0.0F && s.bar ? s.bar->heightPixels / 2 + s.bar->gapPixels : 0.0F;
-            put(part, *found->second.at + Math::Vec2{0.0F, lift}, found->second.nameScale);
+            // (the picture's room around the text is not the text's)
+            constexpr auto kRoom = static_cast<float>(2 * kTextRoom);
+            found->second.name = (*size - Math::Vec2{kRoom, kRoom} * (1.0F / pixels)) * found->second.nameScale;
+            put(part, *found->second.at, 0.5F, placesOf(found->second).name, found->second.nameScale);
         }
     });
-    bars.ForEach([&](const K::EntityId part, const OverheadPart& which, K::Mut<R::Shape2d> shape) {
-        if (!which.bar) return;
+    drawn.ForEach([&](const K::EntityId part, const OverheadPart& which, K::Mut<R::Shape2d> shape) {
         const auto found = shown.find(which.target);
         if (found == shown.end()) {
             despawn.Entity(part);
             return;
         }
-        withBar.insert(which.target);
-        const Overhead& label = *labels.Get<Overhead>(which.target);
-        // A bar shows only with the settings' bar part (its alpha stays 0 without it).
-        if (!s.bar || !found->second.at || !label.health || found->second.barAlpha <= 0.0F) {
+        const Shown& one = found->second;
+        const bool plate = which.piece == OverheadPiece::Plate;
+        (plate ? withPlate : withBar).insert(which.target);
+        // (a bar's alpha is 0 without the settings' bar part or the thing's health)
+        const float alpha = plate ? std::max(one.name ? one.nameAlpha : 0.0F, one.barAlpha) : one.barAlpha;
+        if (!one.at || alpha <= 0.0F) {
             if (!shape.Read().vertices.empty()) shape.Get() = R::Shape2d{};
             return;
         }
-        shape.Get() = OverheadBar(*s.bar, engaged ? std::optional<float>(engaged->lowHealth) : std::nullopt, *label.health,
-                                  found->second.barAlpha);
-        put(part, *found->second.at);
+        if (plate) {
+            shape.Get() = LabelPlate(s.plate, placesOf(one), alpha);
+        } else {
+            const float health = *labels.Get<Overhead>(which.target)->health;
+            shape.Get() = LabelBar(*s.bar, engaged && health <= engaged->lowHealth, health, alpha);
+        }
+        put(part, *one.at, plate ? 0.4F : 0.5F);
     });
     // The pieces of a new label: drawn from the next frame.
     for (const auto& [target, one] : shown) {
         const Overhead& label = *labels.Get<Overhead>(target);
         if (withName.count(target) == 0 && !label.label.empty()) {
             R::Sprite sprite;
-            sprite.anchor = {0.0F, -0.5F};
             sprite.color = R::Color8{0, 0, 0, 0};
             auto spawned = spawnName.New(std::move(sprite), T::Transform{}, T::GlobalTransform{}, R::RenderLayers{1U << kNameLayer},
-                                         OverheadPart{target, false});
+                                         OverheadPart{target, OverheadPiece::Name});
             if (!spawned) return Base::Err(std::move(spawned).error());
         }
-        if (withBar.count(target) == 0 && label.health) {
-            auto spawned = spawnBar.New(R::Shape2d{}, T::Transform{}, T::GlobalTransform{}, R::RenderLayers{1U << kNameLayer}, OverheadPart{target, true});
+        for (const auto& [piece, there] : {std::pair{OverheadPiece::Plate, withPlate.contains(target)}, {OverheadPiece::Bar, withBar.contains(target) || !label.health}}) {
+            if (there) continue;
+            auto spawned = spawnShape.New(R::Shape2d{}, T::Transform{}, T::GlobalTransform{}, R::RenderLayers{1U << kNameLayer}, OverheadPart{target, piece});
             if (!spawned) return Base::Err(std::move(spawned).error());
         }
     }
@@ -2053,7 +1922,7 @@ std::string_view LoadingCanvas(const DeparturePhase& departure) { return departu
 K::SystemResult ShowOutlines(K::Res<ClientSettings> settings, K::Res<DeveloperRights> rights, K::Res<ClientCharacters> characters,
                              K::Res<ShownInteractables> interactables, K::Res<FocusCard> card, K::Query<K::Read<PW::TargetShape>> targets, K::Query<K::Read<C::CameraView>> views,
                              K::Query<K::Write<R::Shape2d>> shapes, K::ResMut<CheckTargets> there) {
-    constexpr float kThickness = 1.5F;
+    constexpr float kThickness = 2.25F;
     auto shape = shapes.GetMut<R::Shape2d>(kOutlines);
     if (!shape) return {};
     std::vector<OccluderBox> boxes;
@@ -2474,6 +2343,9 @@ std::optional<HeldView> HeldViewOf(K::World& world, const K::EntityId player) {
         held.rounds = rounds->rounds;
         held.carried = PW::CarriedRounds(world, player, weapon.magazine->caliber);
     }
+    const PW::Item* item = wielded->item != 0 ? world.Get<PW::Item>(wielded->item) : nullptr;
+    held.mayFire = MayDo(world, PW::PlayerAction::Fire, item, &weapon);
+    held.mayReload = MayDo(world, PW::PlayerAction::Reload, item, &weapon);
     return held;
 }
 
@@ -2969,8 +2841,6 @@ void BuildGame(O::WorldSetup& setup, const ClientOptions& options, const ScreenC
     BuildDepartureView(setup, K::Condition<&GameShowsNow>("object_fps_pvp.GameShows"));
     r.AddSystem<&ShowOwnHits>(InUpdate(std::string(ShowOwnHitsSystem::kName), {DecideHudSystem{}}));
     r.AddSystem<&ShowHitMarker>(InUpdate("object_fps_pvp.ShowHitMarker", {ShowOwnHitsSystem{}}));
-    // After the card is written and ShowOwnHits opened the font.
-    r.AddSystem<&ShowFocusCard>(InUpdate("object_fps_pvp.ShowFocusCard", {ShowOwnHitsSystem{}, PromptFocusSystem{}}));
     r.AddSystem<&GatherOccluders>(InUpdate(std::string(GatherOccludersSystem::kName), {ShowDoorsSystem{}}));
     r.AddSystem<&PlaySounds>(InUpdate("object_fps_pvp.PlaySounds", {GatherOccludersSystem{}}));
     r.AddSystem<&NoteOwnHits>(InUpdate("object_fps_pvp.NoteOwnHits"));
@@ -3157,7 +3027,7 @@ void BuildGame(O::WorldSetup& setup, const ClientOptions& options, const ScreenC
         }
         // The HUD camera: 2D, after the world camera, clears nothing, sees the HUD layer only.
         C::OrthographicProjection flat = C::OrthographicProjection::Default2d();
-        flat.scalingMode = C::ScalingFixed{kHudWidth, kHudHeight};
+        flat.scalingMode = C::ScalingFixed{kHudCanvas.x, kHudCanvas.y};
         C::Camera hud;
         hud.order = 2;
         world.Insert(kHudCamera, hud);
@@ -3186,15 +3056,6 @@ void BuildGame(O::WorldSetup& setup, const ClientOptions& options, const ScreenC
         world.Insert(kHitMarker, R::Shape2d{});
         hudThing(kHoldRing, {0, 0, 1});
         world.Insert(kHoldRing, R::Shape2d{});
-        const auto text = [&](const K::EntityId id, const Math::Vec3 at, const Math::Vec2 anchor) {
-            hudThing(id, at);
-            R::Sprite sprite;
-            sprite.anchor = anchor;
-            sprite.color = R::Color8{0, 0, 0, 0};
-            world.Insert(id, sprite);
-        };
-        // The focus card's lines (ShowFocusCard places them under the crosshair).
-        for (const K::EntityId line : kCardLines) text(line, {0, -60, 2}, {0.0F, 0.5F});
         // The overlay's document (the pages put their roots on kOverlay, there from the start: GamePage).
         Place(world, kOverlay, T::Transform{});
         world.SetResource(OverlayDocument{world.ResourceMut<WA::AssetRequests>()->Load<Ui::UiAsset>(A::AssetId("object_fps_pvp.ui.game")),
@@ -3883,11 +3744,6 @@ ClientStatus StatusOf(K::World& world) {
         status.endReason = view->endReason;
     }
     if (const auto* controls = world.Resource<ClientControls>()) status.captured = controls->controls.Captured();
-    if (world.Types().ResourceIdOf<ClientHud>()) {
-        if (const auto* hud = world.Resource<ClientHud>()) {
-            if (const auto text = hud->texts.find(kCardAction); text != hud->texts.end()) status.cardAction = text->second.text;
-        }
-    }
     if (world.Types().ResourceIdOf<GameReadiness>()) {
         if (const auto* readiness = world.Resource<GameReadiness>()) {
             status.ready = readiness->ready;

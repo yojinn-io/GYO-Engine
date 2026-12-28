@@ -37,7 +37,7 @@ TEST_CASE("hud: the shipped settings give every section; a wrong one is an error
     CHECK(shipped->weapons->otherRow == doctest::Approx(44));
     CHECK(shipped->weapons->mostReserve == 999);
     for (const auto& [from, to] : std::vector<std::pair<std::string, std::string>>{
-             {"\"version\": 1", "\"version\": 2"}, {"\"low_share\": 0.3", "\"low_share\": 1.5"}, {"\"low_share\": 0.25", "\"low_share\": 0"},
+             {"\"version\": 2", "\"version\": 1"}, {"\"dry_seconds\": 1", "\"dry_seconds\": 0"}, {"\"low_share\": 0.3", "\"low_share\": 1.5"}, {"\"low_share\": 0.25", "\"low_share\": 0"},
              {"\"short_seconds\": 60", "\"short_seconds\": -1"}, {"\"held_row\": 76", "\"held_row\": 0"}, {"\"most_reserve\": 999", "\"most_reserve\": 0"}, {"\"lost_seconds\"", "\"lost\""},
              {"\"weapons\"", "\"guns\""}}) {
         CAPTURE(to);
@@ -48,7 +48,7 @@ TEST_CASE("hud: the shipped settings give every section; a wrong one is an error
         CHECK_FALSE_MESSAGE(ParseHudSettings(changed, error).has_value(), "[pvp-hud-settings-wrong]");
         CHECK_FALSE(error.empty());
     }
-    const auto bare = ParseHudSettings(R"({"version": 1, "time": {"short_seconds": 30}})", error);
+    const auto bare = ParseHudSettings(R"({"version": 2, "time": {"short_seconds": 30}})", error);
     REQUIRE_MESSAGE(bare.has_value(), error);
     CHECK_MESSAGE((bare->time && !bare->health && !bare->weapons), "[pvp-hud-settings-left-out]");
     CHECK_MESSAGE(LeftOut(*bare).size() == 2, "[pvp-hud-settings-left-out] told");

@@ -40,6 +40,13 @@ float Positive(const Json::Value& value) {
     return number;
 }
 
+// A share above 0, at most 1 (below 1 for one that leaves something).
+float Share(const Json::ObjectView& in, const char* key, const bool below = false) {
+    const float share = Positive(data::Member(in, key));
+    if (share > 1 || (below && share == 1)) throw std::runtime_error(std::string(key) + (below ? " is in (0, 1)" : " is in (0, 1]"));
+    return share;
+}
+
 // Linear fade from 1 at the start to 0 after the duration.
 float Fade(double elapsed, double seconds) {
     return elapsed < 0 || elapsed >= seconds ? 0.0F : static_cast<float>(1.0 - elapsed / seconds);
@@ -52,7 +59,7 @@ std::optional<HitFeedbackSettings> ParseHitFeedbackSettings(const std::string& t
     try {
         const auto document = data::ParseDocument(text);
         const auto json = data::AsObject(document.Root(), "the settings");
-        if (data::Integer(data::Member(json, "version"), "version") != 4) throw std::runtime_error("unsupported version");
+        if (data::Integer(data::Member(json, "version"), "version") != 5) throw std::runtime_error("unsupported version");
         // The section of this name, or none (left out: its effect does not show).
         const auto section = [](const Json::ObjectView& in, const char* name) -> std::optional<Json::ObjectView> {
             if (data::HasMember(in, name)) return data::AsObject(data::Member(in, name), name);
@@ -62,22 +69,26 @@ std::optional<HitFeedbackSettings> ParseHitFeedbackSettings(const std::string& t
         if (const auto flash = section(json, "flash")) {
             HitFeedbackSettings::Flash& f = settings.flash.emplace();
             f.color = Color(data::Member(*flash, "color"));
-            f.peakAlpha = static_cast<float>(data::Number(data::Member(*flash, "peak_alpha"), "peak_alpha"));
-            if (!std::isfinite(f.peakAlpha) || f.peakAlpha <= 0 || f.peakAlpha > 1) throw std::runtime_error("flash peak alpha is in (0, 1]");
+            f.peakAlpha = Share(*flash, "peak_alpha");
+            f.clearShare = Share(*flash, "clear_share", true);
             f.seconds = Seconds(data::Member(*flash, "seconds"));
-            data::OnlyMembers(*flash, {"color", "peak_alpha", "seconds"}, "flash");
+            data::OnlyMembers(*flash, {"color", "peak_alpha", "clear_share", "seconds"}, "flash");
+        }
+        if (const auto low = section(json, "low")) {
+            settings.low = HitFeedbackSettings::Low{Color(data::Member(*low, "color")), Share(*low, "peak_alpha"), Share(*low, "clear_share", true),
+                                                    Seconds(data::Member(*low, "seconds")), Seconds(data::Member(*low, "fade_seconds"))};
+            data::OnlyMembers(*low, {"color", "peak_alpha", "clear_share", "seconds", "fade_seconds"}, "low");
         }
         if (const auto direction = section(json, "direction")) {
             HitFeedbackSettings::Direction& d = settings.direction.emplace();
             d.radiusPixels = Positive(data::Member(*direction, "radius_pixels"));
             d.arcRadians = Math::DegreesToRadians(Positive(data::Member(*direction, "arc_degrees")));
-            d.dotPixels = Positive(data::Member(*direction, "dot_pixels"));
-            const auto dots = data::Unsigned(data::Member(*direction, "dots"), "dots");
-            if (dots < 2 || dots > 64) throw std::runtime_error("direction dots are 2-64");
-            d.dots = static_cast<std::uint32_t>(dots);
+            d.widthPixels = Positive(data::Member(*direction, "width_pixels"));
+            d.edgePixels = Positive(data::Member(*direction, "edge_pixels"));
             d.color = Color(data::Member(*direction, "color"));
+            d.edgeColor = Color(data::Member(*direction, "edge_color"));
             d.seconds = Seconds(data::Member(*direction, "seconds"));
-            data::OnlyMembers(*direction, {"radius_pixels", "arc_degrees", "dot_pixels", "dots", "color", "seconds"}, "direction");
+            data::OnlyMembers(*direction, {"radius_pixels", "arc_degrees", "width_pixels", "edge_pixels", "color", "edge_color", "seconds"}, "direction");
         }
         if (const auto shake = section(json, "shake")) {
             HitFeedbackSettings::Shake& k = settings.shake.emplace();
@@ -88,9 +99,12 @@ std::optional<HitFeedbackSettings> ParseHitFeedbackSettings(const std::string& t
         }
         if (const auto marker = section(json, "hit_marker")) {
             HitFeedbackSettings::HitMarker& m = settings.hitMarker.emplace();
-            m.gapPixels = Positive(data::Member(*marker, "gap_pixels"));
-            m.lengthPixels = Positive(data::Member(*marker, "length_pixels"));
-            m.thicknessPixels = Positive(data::Member(*marker, "thickness_pixels"));
+            m.fromPixels = Positive(data::Member(*marker, "from_pixels"));
+            m.toPixels = Positive(data::Member(*marker, "to_pixels"));
+            if (m.toPixels <= m.fromPixels) throw std::runtime_error("the hit marker's to_pixels is beyond its from_pixels");
+            m.widthPixels = Positive(data::Member(*marker, "width_pixels"));
+            m.edgePixels = Positive(data::Member(*marker, "edge_pixels"));
+            m.edgeColor = Color(data::Member(*marker, "edge_color"));
             m.color = Color(data::Member(*marker, "color"));
             m.headColor = Color(data::Member(*marker, "head_color"));
             m.seconds = Seconds(data::Member(*marker, "seconds"));
@@ -98,9 +112,9 @@ std::optional<HitFeedbackSettings> ParseHitFeedbackSettings(const std::string& t
                 m.kill = HitFeedbackSettings::HitMarker::Kill{Color(data::Member(*kill, "color")), Seconds(data::Member(*kill, "seconds"))};
                 data::OnlyMembers(*kill, {"color", "seconds"}, "hit_marker.kill");
             }
-            data::OnlyMembers(*marker, {"gap_pixels", "length_pixels", "thickness_pixels", "color", "head_color", "seconds", "kill"}, "hit_marker");
+            data::OnlyMembers(*marker, {"from_pixels", "to_pixels", "width_pixels", "edge_pixels", "color", "edge_color", "head_color", "seconds", "kill"}, "hit_marker");
         }
-        data::OnlyMembers(json, {"version", "flash", "direction", "shake", "hit_marker"}, "the settings");
+        data::OnlyMembers(json, {"version", "flash", "low", "direction", "shake", "hit_marker"}, "the settings");
         return settings;
     } catch (const std::exception& exception) {
         error = "hit feedback settings: " + std::string(exception.what());
@@ -132,6 +146,7 @@ HitFeedbackObservation LocalHitFeedback::Observe(const LifeHitRecord& own, const
     if (count <= damageCount_) return {};
     const auto hits = count - damageCount_;
     active_ = true;
+    low_ = own.low;
     startSeconds_ = nowSeconds;
     // Each new hit points at its own attacker.
     for (std::uint32_t i = damageCount_; i < count; ++i) {
@@ -149,6 +164,7 @@ HitFeedbackObservation LocalHitFeedback::Observe(const LifeHitRecord& own, const
 std::vector<std::string> LeftOut(const HitFeedbackSettings& settings) {
     std::vector<std::string> lines;
     if (!settings.flash) lines.emplace_back("the flash section (the hit flash does not show)");
+    if (!settings.low) lines.emplace_back("the low section (the red of a hit that leaves little HP does not show)");
     if (!settings.direction) lines.emplace_back("the direction section (the hit direction does not show)");
     if (!settings.shake) lines.emplace_back("the shake section (the hit shake does not show)");
     if (!settings.hitMarker) {
@@ -164,7 +180,12 @@ HitFeedbackSample LocalHitFeedback::Sample(const double nowSeconds, const float 
     HitFeedbackSample sample;
     if (!active_ || !std::isfinite(nowSeconds)) return sample;
     const double elapsed = nowSeconds - startSeconds_;
-    if (settings.flash) sample.flashAlpha = settings.flash->peakAlpha * Fade(elapsed, settings.flash->seconds);
+    if (settings.flash) sample.edge = {settings.flash->peakAlpha * Fade(elapsed, settings.flash->seconds), settings.flash->clearShare, settings.flash->color};
+    if (low_ && settings.low && elapsed >= 0) {
+        const float stays = elapsed < settings.low->seconds ? 1.0F : Fade(elapsed - settings.low->seconds, settings.low->fadeSeconds);
+        const float alpha = settings.low->peakAlpha * stays;
+        if (alpha > sample.edge.alpha) sample.edge = {alpha, settings.low->clearShare, settings.low->color};
+    }
     if (settings.shake) {
         const float shake = Fade(elapsed, settings.shake->seconds);
         // One damped swing: up and to the side, settling as it fades.

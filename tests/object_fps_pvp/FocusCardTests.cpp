@@ -4,6 +4,7 @@
 #include "object_fps_pvp/present/UiLines.hpp"
 #include "object_fps_pvp/sim/ItemDefinition.hpp"
 
+#include <array>
 #include <fstream>
 #include <sstream>
 #include <string>
@@ -41,10 +42,10 @@ UiLines Read(const std::string& text) {
 TEST_CASE("UI lines: the shipped file says every line the game knows; a line's placeholders are filled in place") {
     const UiLines lines = Read(Shipped("ui/lines.json"));
     CHECK_MESSAGE(LeftOut(lines).empty(), "[pvp-ui-lines-shipped]");
-    CHECK_MESSAGE(Say(lines, UiLine::DoorOpen, {{"key", "E"}}) == std::optional<std::string>{"[E] 開ける"}, "[pvp-ui-lines-say]");
+    CHECK_MESSAGE(Say(lines, UiLine::DoorOpen, {}) == std::optional<std::string>{"開ける"}, "[pvp-ui-lines-say]");
     CHECK_MESSAGE(Say(lines, UiLine::PickupFull, {}) == std::optional<std::string>{"持ちきれない"}, "[pvp-ui-lines-say] no placeholder");
-    CHECK_MESSAGE(Say(lines, UiLine::DeployTogether, {{"key", "E"}, {"ready", "1"}, {"needed", "2"}}) ==
-                      std::optional<std::string>{"[E] 出発する（1/2 人）"},
+    CHECK_MESSAGE(Say(lines, UiLine::DeployTogether, {{"ready", "1"}, {"needed", "2"}}) ==
+                      std::optional<std::string>{"出発する（1/2 人）"},
                   "[pvp-ui-lines-say] several, each in its place");
     // Each id is its line's.
     CHECK(LineId(UiLine::DoorOpen) == "prompt.door.open");
@@ -63,12 +64,12 @@ TEST_CASE("UI lines: the stash's refusals without a placeholder are said as the 
 }
 
 TEST_CASE("UI lines: a line left out does not show and is named; a placeholder twice or at the ends is filled each time") {
-    const UiLines lines = Read(LinesText({{"prompt.pickup", "{key}{key}"}, {"item.count", "{count} {name}"}}));
-    CHECK_MESSAGE(!Say(lines, UiLine::DoorOpen, {{"key", "E"}}).has_value(), "[pvp-ui-lines-left-out] not shown");
+    const UiLines lines = Read(LinesText({{"item.left", "{count}{count}"}, {"item.count", "{count} {name}"}}));
+    CHECK_MESSAGE(!Say(lines, UiLine::DoorOpen, {}).has_value(), "[pvp-ui-lines-left-out] not shown");
     const auto left = LeftOut(lines);
     CHECK_MESSAGE(left.size() == kUiLines - 2, "[pvp-ui-lines-left-out] each missing line once");
     CHECK_MESSAGE(left.front() == "the line prompt.door.open (what it says does not show)", "[pvp-ui-lines-left-out] " << left.front());
-    CHECK_MESSAGE(Say(lines, UiLine::Pickup, {{"key", "F"}}) == std::optional<std::string>{"FF"}, "[pvp-ui-lines-say] twice, at both ends");
+    CHECK_MESSAGE(Say(lines, UiLine::ItemLeft, {{"count", "7"}}) == std::optional<std::string>{"77"}, "[pvp-ui-lines-say] twice, at both ends");
     CHECK_MESSAGE(Say(lines, UiLine::ItemCount, {{"name", "釘"}, {"count", "3"}}) == std::optional<std::string>{"3 釘"}, "[pvp-ui-lines-say] in its order");
     // An item's label: the count's line, the rounds' line, or the name alone (and the name alone without the line).
     CHECK_MESSAGE(ItemLabel(lines, "釘", 0, 3) == "3 釘", "[pvp-item-label] a stack");
@@ -91,8 +92,8 @@ TEST_CASE("UI lines: what a lines file may not say is refused, naming it") {
         {LinesText({{"prompt.pickup", std::string(257, 't')}}), "lines[0].text is 1 to 256 bytes"},
         {LinesText({{"prompt.pickup.full", "[{key}] 拾えない"}}), "lines[0].text: the line 'prompt.pickup.full' has no placeholder {key}"},
         {LinesText({{"item.count", "{name} ×{rounds}"}}), "has no placeholder {rounds}"},
-        {LinesText({{"prompt.pickup", "{key"}}), "lines[0].text has a { that opens no placeholder"},
-        {LinesText({{"prompt.pickup", "{{key}"}}), "has a { that opens no placeholder"},
+        {LinesText({{"item.left", "{count"}}), "lines[0].text has a { that opens no placeholder"},
+        {LinesText({{"item.left", "{{count}"}}), "has a { that opens no placeholder"},
         {LinesText({{"prompt.pickup", "key}"}}), "lines[0].text has a } that closes no placeholder"},
         {R"({"version": 1, "lines": [{"line": "prompt.pickup", "text": "x", "color": [1, 1, 1]}]})", "color"},
     };
@@ -165,54 +166,58 @@ TEST_CASE("UI lines: an item's name is its definition's text, or its id when no 
     CHECK_MESSAGE(ItemName({nail}, "old_item") == "old_item", "[pvp-item-name-shown] an id no item has (an old save's)");
 }
 
-TEST_CASE("Focus card settings: the shipped file; without one, no card; each thing it may not say is refused") {
+TEST_CASE("Focus card settings: the shipped file; without one, no ring; each thing it may not say is refused") {
     std::string error;
-    const auto shipped = ParseFocusCardSettings(Shipped("ui/focus_card.json"), error);
+    const std::string text = Shipped("ui/focus_card.json");
+    const auto shipped = ParseFocusCardSettings(text, error);
     REQUIRE_MESSAGE(shipped.has_value(), error);
-    REQUIRE(shipped->layout.has_value());
-    const FocusCardSettings::Layout& layout = *shipped->layout;
-    CHECK_MESSAGE(layout.belowCrosshairPixels == 60.0F, "[pvp-focus-card-read]");
-    CHECK_MESSAGE(layout.lineGapPixels == 4.0F, "[pvp-focus-card-read]");
-    CHECK_MESSAGE(layout.maxWidthPixels == 480.0F, "[pvp-focus-card-read]");
-    CHECK_MESSAGE(layout.action.textPixels == 28.0F, "[pvp-focus-card-read]");
-    CHECK_MESSAGE(layout.info.textPixels == 22.0F, "[pvp-focus-card-read]");
-    CHECK_MESSAGE(layout.info.color[0] == doctest::Approx(0.85F), "[pvp-focus-card-read]");
-    CHECK_MESSAGE((layout.hold.radiusPixels == 28.0F && layout.hold.thicknessPixels == 6.0F && layout.hold.restAlpha == 0.3F && layout.hold.color[2] == 1.0F),
-                  "[pvp-focus-card-read] the hold's ring");
+    REQUIRE(shipped->ring.has_value());
+    const FocusCardSettings::Ring& ring = *shipped->ring;
+    CHECK_MESSAGE((ring.radiusPixels == 42.0F && ring.widthPixels == 6.0F && ring.edgePixels == 2.5F && ring.restAlpha == 0.3F && ring.edgeAlpha == 0.7F), "[pvp-focus-card-read]");
+    CHECK_MESSAGE(ring.holdColor != ring.reloadColor, "[pvp-focus-card-read]");
     CHECK_MESSAGE(LeftOut(*shipped).empty(), "[pvp-focus-card-left-out] read: nothing left out");
-    CHECK_MESSAGE(LeftOut(FocusCardSettings{}) == std::vector<std::string>{"the card (no focus card shows)"}, "[pvp-focus-card-left-out]");
-    const auto settings = [](const std::string& replaced, const std::string& with) {
-        std::string text = R"({"version": 2, "below_crosshair_pixels": 60, "line_gap_pixels": 4, "max_width_pixels": 480, )"
-                           R"("action": {"text_pixels": 28, "color": [1, 1, 1]}, "info": {"text_pixels": 22, "color": [0.85, 0.85, 0.85]}, )"
-                           R"("hold": {"radius_pixels": 28, "thickness_pixels": 6, "rest_alpha": 0.3, "color": [0.9, 0.9, 0.9]}})";
-        const auto at = text.find(replaced);
-        REQUIRE(at != std::string::npos);
-        return text.replace(at, replaced.size(), with);
+    CHECK_MESSAGE(LeftOut(FocusCardSettings{}).size() == 1, "[pvp-focus-card-left-out]");
+    const std::vector<std::array<std::string, 3>> refused = {
+        {R"("version": 3)", R"("version": 2)", "unsupported version"},
+        {R"("radius_pixels": 42)", R"("radius_pixels": 0)", "ring.radius_pixels"},
+        {R"("width_pixels": 6, )", "", "width_pixels"},
+        {R"("rest_alpha": 0.3)", R"("rest_alpha": 1.5)", "ring.rest_alpha"},
+        {R"("hold_color": [1.0, 1.0, 1.0])", R"("hold_color": [1.0, 1.0])", "hold_color"},
+        {R"("version": 3,)", R"("version": 3, "width": 3,)", "width"},
+        {R"("edge_alpha": 0.7)", R"("edge_alpha": 0.7, "font": "a")", "font"},
     };
-    const std::vector<std::pair<std::string, std::string>> refused = {
-        {settings(R"("version": 2)", R"("version": 1)"), "unsupported version"},
-        {settings(R"("line_gap_pixels": 4, )", ""), "line_gap_pixels"},
-        {settings(R"("below_crosshair_pixels": 60)", R"("below_crosshair_pixels": -1)"), "below_crosshair_pixels is not negative"},
-        {settings(R"("line_gap_pixels": 4)", R"("line_gap_pixels": -1)"), "line_gap_pixels is not negative"},
-        {settings(R"("max_width_pixels": 480)", R"("max_width_pixels": 0)"), "max_width_pixels is not a finite positive number"},
-        {settings(R"("text_pixels": 28)", R"("text_pixels": 0)"), "action.text_pixels is not a finite positive number"},
-        {settings(R"("color": [1, 1, 1])", R"("color": [1, 1])"), "action.color is three components"},
-        {settings(R"("color": [1, 1, 1])", R"("color": [1, 1.5, 1])"), "action.color's components are in [0, 1]"},
-        {settings(R"("color": [0.85, 0.85, 0.85])", R"("color": [-0.1, 0.85, 0.85])"), "info.color's components are in [0, 1]"},
-        {settings(R"("text_pixels": 22, )", R"("text_pixels": 22, "font": "a", )"), "font"},
-        {settings(R"("version": 2, )", R"("version": 2, "width": 3, )"), "width"},
-        {settings(R"("radius_pixels": 28)", R"("radius_pixels": 0)"), "hold.radius_pixels is not a finite positive number"},
-        {settings(R"("thickness_pixels": 6)", R"("thickness_pixels": 0)"), "hold.thickness_pixels is not a finite positive number"},
-        {settings(R"("rest_alpha": 0.3)", R"("rest_alpha": 1.5)"), "hold.rest_alpha is at most 1"},
-        {settings(R"("color": [0.9, 0.9, 0.9])", R"("color": [0.9, 0.9])"), "hold.color is three components"},
-    };
-    for (const auto& [text, named] : refused) {
-        CAPTURE(text);
-        CHECK_FALSE_MESSAGE(ParseFocusCardSettings(text, error).has_value(), "[pvp-focus-card-refused] " << text);
+    for (const auto& [replaced, with, named] : refused) {
+        std::string changed = text;
+        const auto at = changed.find(replaced);
+        REQUIRE_MESSAGE(at != std::string::npos, replaced);
+        changed.replace(at, replaced.size(), with);
+        CHECK_FALSE_MESSAGE(ParseFocusCardSettings(changed, error).has_value(), "[pvp-focus-card-refused] " << with);
         CHECK_MESSAGE(error.find(named) != std::string::npos, "[pvp-focus-card-refused] " << error << " names " << named);
     }
-    const auto zero = ParseFocusCardSettings(settings(R"("line_gap_pixels": 4)", R"("line_gap_pixels": 0)"), error);
-    CHECK_MESSAGE(zero.has_value(), "[pvp-focus-card-read] no gap: " << error);
-    const auto solid = ParseFocusCardSettings(settings(R"("rest_alpha": 0.3)", R"("rest_alpha": 1)"), error);
-    CHECK_MESSAGE(solid.has_value(), "[pvp-focus-card-read] the whole ring as strong: " << error);
+}
+
+TEST_CASE("Focus card: the one thing it says, the first of what there is: the thing looked at, a hold's outcome, no round left, a reload") {
+    const auto says = [](const auto& change) {
+        // Everything at once; the rounds are none here, so that no round left and a reload exclude each other by carried.
+        CardMoment moment{.thing = true, .notice = true, .magazine = true, .dry = true, .mayFire = true, .mayReload = true};
+        change(moment);
+        return CardSaysOf(moment);
+    };
+    CHECK_MESSAGE(says([](CardMoment&) {}) == CardSays::Thing, "[pvp-hud-card-order]");
+    CHECK_MESSAGE(says([](CardMoment& m) { m.thing = false; }) == CardSays::Notice, "[pvp-hud-card-order]");
+    const auto weapon = [&](const auto& change) {
+        return says([&](CardMoment& m) {
+            m.thing = m.notice = false;
+            change(m);
+        });
+    };
+    CHECK_MESSAGE(weapon([](CardMoment&) {}) == CardSays::NoRounds, "[pvp-hud-card-order]");
+    CHECK_MESSAGE(weapon([](CardMoment& m) { m.dry = false; }) == CardSays::Nothing, "[pvp-hud-card-no-rounds] only when the trigger was pulled");
+    CHECK_MESSAGE(weapon([](CardMoment& m) { m.mayFire = false; }) == CardSays::Nothing, "[pvp-hud-card-stage] nothing is fired here");
+    CHECK_MESSAGE(weapon([](CardMoment& m) { m.carried = 1; }) == CardSays::Reload, "[pvp-hud-card-reload]");
+    CHECK_MESSAGE(weapon([](CardMoment& m) { m.carried = 1, m.dry = m.mayFire = false; }) == CardSays::Reload, "[pvp-hud-card-reload] without a shot");
+    CHECK_MESSAGE(weapon([](CardMoment& m) { m.carried = 1, m.reloading = true; }) == CardSays::Nothing, "[pvp-hud-card-reload] under way");
+    CHECK_MESSAGE(weapon([](CardMoment& m) { m.carried = 1, m.mayReload = false; }) == CardSays::Nothing, "[pvp-hud-card-stage] nothing is reloaded here");
+    CHECK_MESSAGE(weapon([](CardMoment& m) { m.carried = 1, m.rounds = 1; }) == CardSays::Nothing, "[pvp-hud-card-reload] a round left");
+    CHECK_MESSAGE(weapon([](CardMoment& m) { m.magazine = false; }) == CardSays::Nothing, "[pvp-hud-card-reload] nothing to load");
 }

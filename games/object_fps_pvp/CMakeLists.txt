@@ -157,6 +157,7 @@ gyo_game_add_library(client OUT_TARGET object_fps_pvp_client
     src/client/Gateway.cpp
     src/client/GatewayScreen.cpp
     src/client/HitMarks.cpp
+    src/client/HudShapes.cpp
     src/client/HudView.cpp
     src/client/DepartureView.cpp
     src/client/Console.cpp

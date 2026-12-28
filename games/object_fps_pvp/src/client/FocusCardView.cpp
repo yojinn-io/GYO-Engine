@@ -9,7 +9,6 @@
 #include "object_fps_pvp/client/ClientWorld.hpp"
 #include "world/Overloaded.hpp"
 
-#include "engine/base/Assert.hpp"
 #include "engine/state_machine/StateMachine.hpp"
 
 #include <string>
@@ -23,29 +22,23 @@ namespace SM = GYO::Engine::StateMachine;
 
 namespace {
 
-// The focus card's action and info lines (each written only when it changed; info: at most present::kFocusCardInfoLines).
-void WriteCard(K::ResMut<FocusCard>& card, std::string action, std::vector<std::string> info) {
-    GYO_ASSERT(info.size() <= present::kFocusCardInfoLines && "a focus card has at most two info lines");
-    if (card.Read().action != action) card->action = std::move(action);
-    if (card.Read().info != info) card->info = std::move(info);
-}
-
-// What the face says the key does; nullopt: it says nothing, or the file does not write that line.
-std::optional<std::string> ActionText(const present::UiLines& lines, const ActionFace& face) {
-    if (!face.line) return std::nullopt;
-    std::vector<present::Filled> values = face.values;
-    if (present::HasPlaceholder(*face.line, "key")) values.push_back({"key", std::string(kInteractKey.name)});
-    return present::Say(lines, *face.line, values);
-}
-
-// Frame World, Main/Update: the card says what the focus's face does. Without its action's line it says nothing, the info
+// Frame World, Main/Update: the card says what the focus's face does. Without its action's line it says nothing, the name
 // neither (focus-card declaration 3.3: a line not written does not show).
 K::SystemResult PromptFocus(K::Res<FocusFace> focus, K::Res<InterfaceLines> lines, K::ResMut<FocusCard> card) {
-    std::optional<std::string> action;
-    if (focus->face) action = ActionText(lines->lines, *focus->face);
-    std::vector<std::string> info;
-    if (action && focus->face->about) info.push_back(present::ItemLabel(lines->lines, focus->face->about->name, 0, focus->face->about->count.value_or(0)));
-    WriteCard(card, action.value_or(std::string()), std::move(info));
+    FocusCard::Said said;
+    const auto row = [&](const present::UiLine line, const bool keyWorks, const std::vector<present::Filled>& values) {
+        if (std::optional<std::string> words = present::Say(lines->lines, line, values)) said.rows.push_back({std::move(*words), keyWorks});
+    };
+    if (const std::optional<ActionFace>& face = focus->face; face && face->line) row(*face->line, face->keyWorks, face->values);
+    if (!said.rows.empty()) {
+        const ActionFace& face = *focus->face;
+        if (face.hold) row(face.hold->fits ? present::UiLine::PickupHold : present::UiLine::PickupFull, face.hold->fits, {});
+        if (face.about) {
+            said.name = present::ItemLabel(lines->lines, face.about->name, 0, face.about->count.value_or(0));
+            said.holds = face.about->holds;
+        }
+    }
+    if (!(card.Read().said == said)) card->said = std::move(said);
     return {};
 }
 
