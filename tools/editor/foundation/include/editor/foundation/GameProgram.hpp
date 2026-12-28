@@ -57,9 +57,9 @@ struct CheckAnswer final {
         std::optional<std::uint64_t> object;
         std::string because; // the content path of the file that is wrong
     };
-    std::vector<Unread> unread;
+    std::vector<Unread> unread{};
     // The replaced paths no index and no map names, so that the game had no reason to read them.
-    std::vector<std::string> unlisted;
+    std::vector<std::string> unlisted{};
 
     [[nodiscard]] bool Checked(std::string_view path) const;
 };

@@ -789,7 +789,7 @@
    "replace": "WriteTextReplacing(text, candidate.path)",
    "target": "gyo_editor_tests",
    "cases": "the game is asked in the contract*",
-   "expect": "asked_about\\.json"
+   "expect": "AskedAbout"
   },
   {
    "id": "editor-history-number",
@@ -1969,8 +1969,8 @@
     "tools-level-objects-declaration 第 7.4 節"
    ],
    "file": "tools/editor/level/gui/src/MapView.cpp",
-   "find": "io.MouseWheel * kZoomPerNotch",
-   "replace": "-io.MouseWheel * kZoomPerNotch",
+   "find": "Zoom(walls, around, io.MouseWheel);",
+   "replace": "Zoom(walls, around, -io.MouseWheel);",
    "target": "gyo_editor_window_tests",
    "cases": "the keys and the mouse*",
    "expect": "Math::Length\\(view\\(\\)\\.eye - kChest801\\)"
@@ -2467,7 +2467,7 @@
    "replace": "    else ImGui::SameLine(at);",
    "target": "gyo_editor_window_tests",
    "cases": "the properties show*",
-   "expect": "最初から開いている"
+   "expect": "tooLong"
   },
   {
    "id": "editor-view-unseen",
@@ -3234,7 +3234,7 @@
    "replace": "bool lookOutside_ = false; ",
    "target": "gyo_editor_window_tests",
    "cases": "without a build*",
-   "expect": "外で変わって"
+   "expect": "外で変更されて"
   },
   {
    "id": "editor-snap",
@@ -3286,7 +3286,7 @@
    "replace": "if (Document().WhereKept()",
    "target": "gyo_editor_window_tests",
    "cases": "the window closes on*",
-   "expect": "下書きに保存"
+   "expect": "下書きとして保存"
   },
   {
    "id": "editor-backup-early",
@@ -3750,11 +3750,11 @@
     "tools-level-objects-declaration 第 7.4 節"
    ],
    "file": "tools/editor/foundation/gui/src/Look.cpp",
-   "find": ") return;\n    ImGui::SameLine(0, kApart);",
-   "replace": " + 1e6F) return;\n    ImGui::SameLine(0, kApart);",
+   "find": "if (at > kHintsApart && at + wide > width - kHintsApart) {",
+   "replace": "if (at < 0) {",
    "target": "gyo_editor_window_tests",
-   "cases": "the sides are put*",
-   "expect": "まわり"
+   "cases": "a hint there is no room*",
+   "expect": "GetItemRectMax"
   },
   {
    "id": "editor-backup-over-others",

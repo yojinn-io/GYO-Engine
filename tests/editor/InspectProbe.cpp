@@ -1,6 +1,7 @@
 // The game's inspect program in the editor's tests: gyo_editor_inspect_probe check <question> <answer>
 // Beside the question's folder: given_answer.json is copied to <answer> (no file: none is written), given_status holds
-// the exit status (no file: 0). While given_wait is there, it does not answer, for 30 seconds at most. It keeps the text the question names as asked_about.json.
+// the exit status (no file: 0). While given_wait is there, it does not answer, for 30 seconds at most. It keeps the text the question names in asked_about, a file for
+// each question: two may be asked at once, and on Windows one cannot write a file the other is writing.
 //   gyo_editor_inspect_probe describe <answer>    copies given_description.json, from beside the answer's folder; it waits
 // as well, and adds to described that it was asked.
 #include <chrono>
@@ -20,9 +21,12 @@ void Wait(const std::filesystem::path& given) {
     }
 }
 
-// Every path the question replaces and the text in its place, one a line.
-void KeepAll(const std::string& asked, const std::filesystem::path& to) {
-    std::ofstream out(to, std::ios::binary);
+// Keeps the texts a question names, and in asked_paths which path each was for, one a line.
+bool KeepAll(const std::string& asked, const std::filesystem::path& given, const std::filesystem::path& question) {
+    std::error_code error;
+    std::filesystem::create_directories(given / "asked_about", error);
+    std::filesystem::create_directories(given / "asked_paths", error);
+    std::ofstream paths(given / "asked_paths" / question, std::ios::binary);
     std::size_t at = 0;
     const auto next = [&](const std::string_view before) {
         at = asked.find(before, at);
@@ -32,10 +36,13 @@ void KeepAll(const std::string& asked, const std::filesystem::path& to) {
         return asked.substr(from, at - from);
     };
     for (std::string path = next("\"path\": \""); !path.empty(); path = next("\"path\": \"")) {
-        const std::string file = next("\"file\": \"");
-        std::ifstream text(std::filesystem::path(std::u8string(file.begin(), file.end())), std::ios::binary);
-        out << path << '=' << std::string{std::istreambuf_iterator<char>(text), {}} << '\n';
+        const std::string about = next("\"file\": \"");
+        const std::filesystem::path text(std::u8string(about.begin(), about.end()));
+        std::filesystem::copy_file(text, given / "asked_about" / text.filename(), error);
+        if (error) return false;
+        paths << path << '\n';
     }
+    return true;
 }
 
 } // namespace
@@ -56,15 +63,7 @@ int main(const int argc, char** argv) {
     std::error_code error;
     std::ifstream question(argv[2]);
     const std::string asked{std::istreambuf_iterator<char>(question), {}};
-    const std::string_view before = "\"file\": \"";
-    if (const std::size_t found = asked.find(before); found != std::string::npos) {
-        const std::size_t from = found + before.size();
-        const std::string about = asked.substr(from, asked.find('"', from) - from);
-        std::filesystem::copy_file(std::filesystem::path(std::u8string(about.begin(), about.end())), given / "asked_about.json",
-                                   std::filesystem::copy_options::overwrite_existing, error);
-    }
-    if (error) return 101;
-    KeepAll(asked, given / "asked_paths");
+    if (!KeepAll(asked, given, std::filesystem::path(argv[2]).filename())) return 101;
     Wait(given);
     if (std::filesystem::exists(given / "given_answer.json")) {
         std::filesystem::copy_file(given / "given_answer.json", argv[3], error);

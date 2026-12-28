@@ -13,7 +13,9 @@
 #include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <future>
 #include <memory>
+#include <string>
 #include <thread>
 
 using namespace editor;
@@ -244,17 +246,46 @@ TEST_CASE("the game is asked in the contract's words, and its answer read") {
     CHECK(answer.problems[1].Message(Words::Foundation(), Language::English) == "The game cannot read this");
     CHECK(fs::is_empty(folder / "work"));
 
-    CHECK(ReadFile(folder / "asked_about.json") == kCandidate.text);
+    REQUIRE(AskedAbout(folder).size() == 1);
+    CHECK(ReadFile(AskedAbout(folder).front()) == kCandidate.text);
 
-    // Several at once, each in its own place, and none: what is on the disk.
-    REQUIRE(CheckGame(ProbeBuild(), kContent, {{"loot/a.json", "1"}, {"loot/loot.json", "2"}}, Utf8(folder / "work")).has_value());
-    CHECK(ReadFile(folder / "asked_paths") == "loot/a.json=1\nloot/loot.json=2\n");
-    REQUIRE(CheckGame(ProbeBuild(), kContent, {}, Utf8(folder / "work")).has_value());
-    CHECK(ReadFile(folder / "asked_paths").empty());
-    CHECK(fs::is_empty(folder / "work"));
+    // Several at once, each for its own path, and none: what is on the disk.
+    const auto asked = [&](const std::string& name, const std::vector<Candidate>& candidates) {
+        const auto given = WorkFolder(name);
+        WriteFile(given / "given_answer.json", ReadFile(kContract / "check_answer_clean.json"));
+        REQUIRE(CheckGame(ProbeBuild(), kContent, candidates, Utf8(given / "work")).has_value());
+        CHECK(fs::is_empty(given / "work"));
+        std::string paths;
+        for (const auto& one : fs::directory_iterator(given / "asked_paths")) paths += ReadFile(one.path());
+        for (const fs::path& text : AskedAbout(given)) paths += ReadFile(text);
+        return paths;
+    };
+    CHECK(asked("check-several", {{"loot/a.json", "1"}, {"loot/loot.json", "2"}}) == "loot/a.json\nloot/loot.json\n12");
+    CHECK(asked("check-none", {}).empty());
 
     // The contract's example of a question, to the byte.
     CHECK(WriteCheckRequest({kContent, {{kCandidate.path, "/work/candidate.json"}}}) == ReadFile(kContract / "check_request.json"));
+}
+
+TEST_CASE("a question asked while another waits has files of its own: both are answered") {
+    const auto folder = WorkFolder("check-two");
+    WriteFile(folder / "given_answer.json", ReadFile(kContract / "check_answer_problems.json"));
+    WriteFile(folder / "given_wait", "");
+    const auto ask = [&](const std::string& text) {
+        return std::async(std::launch::async, [&folder, text] {
+            return CheckGame(ProbeBuild(), kContent, {kCandidate.path, text}, Utf8(folder / "work")).has_value();
+        });
+    };
+    auto first = ask("1");
+    auto second = ask("2");
+    const auto end = std::chrono::steady_clock::now() + std::chrono::seconds(20);
+    while (AskedAbout(folder).size() < 2 && std::chrono::steady_clock::now() < end) std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    fs::remove(folder / "given_wait");
+    CHECK(first.get());
+    CHECK(second.get());
+    std::string asked;
+    for (const fs::path& one : AskedAbout(folder)) asked += ReadFile(one);
+    CHECK((asked == "12" || asked == "21"));
 }
 
 TEST_CASE("an answer whose problem names its file wrongly is not taken for one with nothing to hold a save back") {
