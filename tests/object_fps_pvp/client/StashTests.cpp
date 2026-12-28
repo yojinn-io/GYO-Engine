@@ -376,7 +376,7 @@ std::map<std::string, PW::CarriedItem> CarriedBySlot(const PC::PlayerSave& save)
 } // namespace
 
 // The user's rules of 2026-12-24, as the World's (CheckPlace).
-TEST_CASE("client: stash: a pack goes into a pocket with what is in it, into the stash only empty, into a pack never, and takes nothing where it is not worn; one stashed with items in it comes out with them") {
+TEST_CASE("client: stash: a pack goes into a pocket with what is in it, into the stash only empty, into a pack never, and takes items where it is not worn; one stashed with items in it comes out with them") {
     const PW::GameRules rules = ShippedRules();
     const std::vector<std::size_t> character;
     const std::vector<std::size_t> first{0};
@@ -401,9 +401,13 @@ TEST_CASE("client: stash: a pack goes into a pocket with what is in it, into the
     CheckRefused(PC::PutAway(rules, changed.save, at), changed.save, PC::StashRefusalCode::NotEmpty, "[pvp-pack-not-empty] a pocket's into the stash", moved);
     CheckRefused(PC::TakeOutTo(rules, worn, 0, character, "backpack"), worn, PC::StashRefusalCode::NotEmpty, "[pvp-pack-not-empty] changed for the stash's");
     const std::vector<std::size_t> gun{1};
-    CheckRefused(PC::MoveCarried(rules, worn, gun, third, "pack_1"), worn, PC::StashRefusalCode::NoSuchSlot, "[pvp-pack-closed] into one in a pocket",
-                 PC::StashedItem{"nailer_v2", 7, 0});
-    CheckRefused(PC::TakeOutTo(rules, worn, 0, third, "pack_1"), worn, PC::StashRefusalCode::NoSuchSlot, "[pvp-pack-closed] from the stash into one in a pocket");
+    PW::CarriedItem armed = worn.carried[2];
+    armed.contents = {Carried("nailer_v2", "pack_1", 7)};
+    const PC::StashMove into = PC::MoveCarried(rules, worn, gun, third, "pack_1");
+    REQUIRE(!into.refused);
+    CHECK_MESSAGE(into.save == SaveOf({full, armed}, {{"pack_basic", 0, 0}}), "[pvp-pack-by-name] into one in a pocket");
+    CHECK_MESSAGE(CarriedBySlot(PC::MoveCarried(rules, into.save, std::vector<std::size_t>{1, 0}, character, "pocket_1").save) == CarriedBySlot(worn), "[pvp-pack-by-name] and out of it");
+    CheckRefused(PC::TakeOutTo(rules, worn, 0, third, "pack_1"), worn, PC::StashRefusalCode::WrongKind, "[pvp-pack-not-nested] from the stash into one in a pocket");
     // Empty: off, into the stash, and worn from a pocket.
     const PC::PlayerSave light = SaveOf({empty, Carried("pack_basic", "pocket_2")}, {});
     CHECK_MESSAGE(PC::MoveCarried(rules, light, first, character, "pocket_3").save == SaveOf({Carried("pack_basic", "pocket_2"), Carried("pack_basic", "pocket_3")}, {}),
@@ -451,6 +455,40 @@ TEST_CASE("client: stash: a pack goes into a pocket with what is in it, into the
     CHECK_MESSAGE((out.save == SaveOf({whole}, {{"nail_ammo", 0, 5}, {"nailer_v2", 7, 0}, {"patchwood_ak", 30, 0}}) && out.item == moved), "[pvp-pack-old-stash] with what is in it");
     CHECK_MESSAGE((TotalsOf(PC::TakeOut(rules, old, 1).save) == TotalsOf(old) && PC::TakeOut(rules, old, 1).save.stash.size() == 2U), "[pvp-pack-old-stash] taken out");
     CheckRefused(PC::TakeOutTo(rules, old, 1, character, "primary"), old, PC::StashRefusalCode::WrongKind, "[pvp-pack-old-stash] a weapon's slot", moved);
+}
+
+// No slot named: the pack finds the places, as the World's Stow does (world::TakenBy).
+TEST_CASE("client: stash: an item put into a pack with no slot named fills its stacks, then its first free slot; what does not fit stays where it was") {
+    const PW::GameRules rules = ShippedRules();
+    const std::vector<std::size_t> pack{0};
+    const std::vector<std::size_t> box{1};
+    PW::CarriedItem some = Carried("pack_basic", "pocket_1");
+    some.contents = {Carried("nail_ammo", "pack_2", 0, 45)};
+    PW::CarriedItem filled = some;
+    filled.contents = {Carried("nail_ammo", "pack_2", 0, 60), Carried("nail_ammo", "pack_1", 0, 35)};
+    const PC::StashMove carried = PC::MoveCarried(rules, SaveOf({some, Carried("nail_ammo", "pocket_2", 0, 50)}, {}), box, pack, std::nullopt);
+    REQUIRE(!carried.refused);
+    CHECK_MESSAGE((carried.save == SaveOf({filled}, {}) && carried.slots == std::vector<std::string>{"pack_2", "pack_1"} && carried.left == 0U), "[pvp-stow-save] carried");
+    const PC::StashMove taken = PC::TakeOutTo(rules, SaveOf({some}, {{"nail_ammo", 0, 50}}), 0, pack, std::nullopt);
+    REQUIRE(!taken.refused);
+    CHECK_MESSAGE((taken.save == SaveOf({filled}, {}) && taken.slots == carried.slots && taken.item.count == 50U), "[pvp-stow-save] from the stash");
+    // Room for 15 alone.
+    for (int n = 1; n <= 18; ++n) {
+        if (n != 2) some.contents.push_back(Carried("nail_ammo", "pack_" + std::to_string(n), 0, 60));
+    }
+    PW::CarriedItem full = some;
+    full.contents[0].count = 60;
+    const PC::StashMove part = PC::MoveCarried(rules, SaveOf({some, Carried("nail_ammo", "pocket_2", 0, 50)}, {}), box, pack, std::nullopt);
+    CHECK_MESSAGE((part.save == SaveOf({full, Carried("nail_ammo", "pocket_2", 0, 35)}, {}) && part.left == 35U && part.item.count == 15U), "[pvp-stow-save-left] carried");
+    const PC::StashMove rest = PC::TakeOutTo(rules, SaveOf({some}, {{"rifle_ammo", 0, 1}, {"nail_ammo", 0, 50}, {"rifle_ammo", 0, 2}}), 1, pack, std::nullopt);
+    CHECK_MESSAGE((rest.save == SaveOf({full}, {{"rifle_ammo", 0, 1}, {"nail_ammo", 0, 35}, {"rifle_ammo", 0, 2}}) && rest.left == 35U && rest.item.count == 15U), "[pvp-stow-save-left] from the stash, in its place there");
+    const PC::PlayerSave none = SaveOf({full, Carried("nail_ammo", "pocket_2", 0, 50)}, {{"nail_ammo", 0, 50}});
+    CheckRefused(PC::MoveCarried(rules, none, box, pack, std::nullopt), none, PC::StashRefusalCode::SlotTaken, "[pvp-stow-save-full]");
+    CheckRefused(PC::TakeOutTo(rules, none, 0, pack, std::nullopt), none, PC::StashRefusalCode::SlotTaken, "[pvp-stow-save-full] the stash's");
+    const PC::PlayerSave packs = SaveOf({Carried("pack_basic", "pocket_1"), Carried("pack_basic", "pocket_2")}, {{"pack_basic", 0, 0}});
+    CheckRefused(PC::MoveCarried(rules, packs, box, pack, std::nullopt), packs, PC::StashRefusalCode::WrongKind, "[pvp-pack-not-nested] stowed");
+    CheckRefused(PC::TakeOutTo(rules, packs, 0, pack, std::nullopt), packs, PC::StashRefusalCode::WrongKind, "[pvp-pack-not-nested] the stash's stowed");
+    CheckRefused(PC::MoveCarried(rules, packs, box, std::vector<std::size_t>{}, std::nullopt), packs, PC::StashRefusalCode::NoSuchSlot, "[pvp-stow-root] the character is no pack");
 }
 
 TEST_CASE("client: stash: a move to the save writes it once and nothing else of it; what moves nothing, or a save that does not read, is not written") {
@@ -589,11 +627,11 @@ TEST_CASE("client: stash: any order of moves, put-aways, take-outs and a merchan
             }
             // A place: one of the character's, or of the first pack worn.
             std::vector<std::size_t> holder;
-            std::string slot = rules.characters.Player().equipmentSlots[below(rules.characters.Player().equipmentSlots.size())].name;
+            std::optional<std::string> slot = rules.characters.Player().equipmentSlots[below(rules.characters.Player().equipmentSlots.size())].name;
             for (std::size_t i = 0; i < save.carried.size(); ++i) {
                 if (save.carried[i].item != "pack_basic" || below(2) == 0) continue;
                 holder = {i};
-                slot = "pack_" + std::to_string(1 + below(18));
+                slot = below(3) == 0 ? std::nullopt : std::optional("pack_" + std::to_string(1 + below(18)));
                 break;
             }
             const std::size_t kind = below(8);

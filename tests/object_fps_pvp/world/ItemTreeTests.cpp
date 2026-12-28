@@ -49,6 +49,16 @@ TEST_CASE("world: item tree: Of reads a player's tree once, each item in its rea
     CHECK((places[rules.characters.Player().equipmentSlots.size()].holder == pack && places[rules.characters.Player().equipmentSlots.size()].depth == 1));
     CHECK_MESSAGE((places.back().holder == inner && places.back().depth == 2), "[tree-places] a holder's places at the holder's depth");
     CHECK((IdsOf(tree.InPlaceOrder()) == std::vector<K::EntityId>{pack, inner, nails}));
+    CHECK_MESSAGE(tree.ShutAway().empty(), "[tree-shut-away] worn: nothing in it is");
+    // A pack in a pocket: in none of the places what is in it, that after them, a container's own before what is inside it.
+    const K::EntityId spare = match.Put(*PW::FindItem(rules, "pack_basic"), player, kPocket1);
+    const K::EntityId late = match.Put(*PW::FindItem(rules, "nail_ammo"), spare, 5, 10);
+    const K::EntityId nested = match.Put(pouch, spare, 2);
+    const K::EntityId innermost = match.Put(pouch, nested, 1);
+    match.Run(2);
+    const PW::ItemTree two = PW::ItemTree::OfPlayer(rules, world, world, world, player);
+    CHECK_MESSAGE((IdsOf(two.InPlaceOrder()) == std::vector<K::EntityId>{spare, pack, inner, nails}), "[tree-shut-away] in no place");
+    CHECK_MESSAGE((IdsOf(two.ShutAway()) == std::vector<K::EntityId>{nested, late, innermost}), "[tree-shut-away] by slot");
     // A container on the ground: a root of depth 1 (where it goes when picked up).
     const K::EntityId lying = match.Lay(*PW::FindItem(rules, "pack_basic"), {7.5F, 0.0F, 6.0F});
     const K::EntityId inside = match.Put(*PW::FindItem(rules, "nail_ammo"), lying, 1, 5);

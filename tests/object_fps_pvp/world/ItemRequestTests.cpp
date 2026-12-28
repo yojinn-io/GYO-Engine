@@ -216,7 +216,7 @@ TEST_CASE("world: item requests: each refusal says what happened, and nothing mo
     CHECK(match.World().Get<PW::ItemIn>(otherNails)->holder == other);
 }
 
-TEST_CASE("world: item requests: the pack taken off goes into a pocket and back with what is in it, shut there; dropped from there it takes items on the ground") {
+TEST_CASE("world: item requests: the pack taken off goes into a pocket and back with what is in it; there it takes what is put into it by name, and as dropped on the ground") {
     ItemMatch match;
     std::vector<PW::CarriedItem> carried = PackAndNails();
     carried.push_back(Entry("pack_basic", "pocket_4", 0, 0, {Entry("nail_ammo", "pack_4", 0, 7)}));
@@ -227,7 +227,8 @@ TEST_CASE("world: item requests: the pack taken off goes into a pocket and back 
     REQUIRE(!match.Ask(player, Move(nails, pack, 1)).refused);
     CHECK_MESSAGE(!match.Ask(player, Move(pack, player, kPocket1)).refused, "[pvp-pack-full-pocket] taken off");
     CHECK_MESSAGE((in(pack) == PW::ItemIn{player, kPocket1} && in(nails) == PW::ItemIn{pack, 1}), "[pvp-pack-full-pocket] what is in it with it");
-    CHECK_MESSAGE(match.Ask(player, Move(nails, pack, 2)).refused == PW::ItemRefusal::NoSuchSlot, "[pvp-pack-closed] nothing goes into it there");
+    CHECK_MESSAGE(!match.Ask(player, Move(nails, pack, 2)).refused, "[pvp-pack-by-name] to another slot of it there");
+    CHECK_MESSAGE(!match.Ask(player, Move(nails, pack, 1)).refused, "[pvp-pack-by-name] and back");
     CHECK_MESSAGE(!match.Ask(player, Move(pack, player, kBackpack)).refused, "[pvp-pack-pocket] worn again");
     CHECK_MESSAGE((in(pack) == PW::ItemIn{player, kBackpack} && in(nails) == PW::ItemIn{pack, 1}), "[pvp-pack-full-pocket] and back");
     CHECK_MESSAGE(!match.Ask(player, Move(nails, pack, 2)).refused, "[pvp-pack-pocket] and it takes items again");
@@ -237,8 +238,7 @@ TEST_CASE("world: item requests: the pack taken off goes into a pocket and back 
     CHECK_MESSAGE(!match.Ask(player, Move(spare, player, kBackpack)).refused, "[pvp-pack-full-pocket] changed over");
     CHECK_MESSAGE((in(spare) == PW::ItemIn{player, kBackpack} && in(pack) == PW::ItemIn{player, kPocket1 + 3} && in(box) == PW::ItemIn{spare, 4} && in(nails) == PW::ItemIn{pack, 2}),
                   "[pvp-pack-full-pocket] each with what is in it");
-    // Out of the one that is shut an item still comes (nothing is kept from its owner; a page shows none of its slots).
-    CHECK_MESSAGE(!match.Ask(player, Move(nails, player, kPocket1 + 2)).refused, "[pvp-pack-closed] out of it");
+    CHECK_MESSAGE(!match.Ask(player, Move(nails, player, kPocket1 + 2)).refused, "[pvp-pack-by-name] out of it");
     REQUIRE(!match.Ask(player, Move(pack, player, kPocket1)).refused);
     // Dropped from the pocket: it lies there with its slots, searched as any other.
     REQUIRE(!match.Ask(player, Drop(pack)).refused);
@@ -350,6 +350,31 @@ TEST_CASE("world: item requests: a drop puts the item before the player on the g
     CHECK_MESSAGE((match.World().Get<PW::ItemIn>(gun) != nullptr && match.World().Get<PW::ItemIn>(gun)->holder == pack), "[pvp-i4m-drop] what is inside stays inside");
 }
 
+TEST_CASE("world: item requests: a stow carries out each of its parts in one step: the stacks filled, the rest in a free slot, some of a stack a new one; left says what stayed") {
+    ItemMatch match;
+    std::vector<PW::CarriedItem> inside{Entry("nail_ammo", "pack_2", 0, 45)};
+    const K::EntityId player = match.Carrying({Entry("nail_ammo", "pocket_1", 0, 50), Entry("nail_ammo", "pocket_2", 0, 60), Entry("pack_basic", "pocket_3", 0, 0, inside)});
+    const K::EntityId fifty = match.InSlot(player, kPocket1);
+    const K::EntityId sixty = match.InSlot(player, kPocket1 + 1);
+    const K::EntityId pack = match.InSlot(player, kPocket1 + 2);
+    const K::EntityId there = match.InSlot(pack, 2);
+    PW::ItemRequestResult result = match.Ask(player, Stow(fifty, pack));
+    CHECK_MESSAGE((!result.refused && result.left == 0U), "[pvp-stow]");
+    CHECK_MESSAGE((match.CountOf(there) == 60U && match.CountOf(fifty) == 35U && *match.World().Get<PW::ItemIn>(fifty) == PW::ItemIn{pack, 1}), "[pvp-stow] 15 onto the stack, the rest in slot 1");
+    result = match.Ask(player, Stow(sixty, pack, 40));
+    CHECK_MESSAGE((!result.refused && result.left == 0U), "[pvp-stow-count]");
+    const K::EntityId made = match.InSlot(pack, 3);
+    REQUIRE_MESSAGE((made != 0 && made != sixty), "[pvp-stow-count] a new stack");
+    CHECK_MESSAGE((match.CountOf(fifty) == 60U && match.CountOf(made) == 15U && match.CountOf(sixty) == 20U && *match.World().Get<PW::ItemIn>(sixty) == PW::ItemIn{player, kPocket1 + 1}),
+                  "[pvp-stow-count] 40 of 60");
+    for (std::uint32_t slot = 4; slot <= 18; ++slot) match.Put(match.World().Get<PW::Item>(sixty)->definition, pack, slot, 60);
+    match.World().GetMut<PW::Stack>(made)->count = 50;
+    match.Run(2);
+    result = match.Ask(player, Stow(sixty, pack));
+    CHECK_MESSAGE((!result.refused && result.left == 10U && match.CountOf(sixty) == 10U && match.CountOf(made) == 60U), "[pvp-stow-left]");
+    CHECK_MESSAGE(match.Ask(player, Stow(sixty, pack)).refused == PW::ItemRefusal::SlotTaken, "[pvp-stow-full]");
+}
+
 TEST_CASE("world: item requests: the weapon in hand moved away or dropped: a change to the default weapon begins, the reload stops") {
     ItemMatch match;
     const K::EntityId player = match.Carrying(PackAndNails());
@@ -381,6 +406,14 @@ TEST_CASE("world: item requests: the weapon in hand moved away or dropped: a cha
     CHECK_MESSAGE(active.since == moved + 1, "[pvp-i4m-s6-draw] begun the step after the move: since " << active.since << ", moved " << moved);
     CHECK_MESSAGE(active.readyTick == moved + 1 + draw, "[pvp-i4m-s6-draw] ready the step it was before: " << active.readyTick);
     CHECK_MESSAGE(match.World().Get<PW::WeaponTiming>(gun)->reloadEndTick == 0U, "[pvp-i4m-s6] the reload stopped");
+    REQUIRE(!match.Ask(player, Move(gun, player, kPrimary)).refused);
+    // In hand again and reloading, stowed: the same.
+    *match.World().GetMut<PW::ActiveItem>(player) = PW::ActiveItem::Holding(kPrimary);
+    match.World().GetMut<PW::WeaponTiming>(gun)->reloadEndTick = TickOf(match.World()) + 1000;
+    match.Run(1);
+    REQUIRE(!match.Ask(player, Stow(gun, pack)).refused);
+    CHECK_MESSAGE((*match.World().Get<PW::ItemIn>(gun) == PW::ItemIn{pack, 1} && match.World().Get<PW::ActiveItem>(player)->slot == 0U && match.World().Get<PW::WeaponTiming>(gun)->reloadEndTick == 0U),
+                  "[pvp-stow-hand]");
     REQUIRE(!match.Ask(player, Move(gun, player, kPrimary)).refused);
     // In hand again, dropped: the same change.
     *match.World().GetMut<PW::ActiveItem>(player) = PW::ActiveItem::Holding(kPrimary);

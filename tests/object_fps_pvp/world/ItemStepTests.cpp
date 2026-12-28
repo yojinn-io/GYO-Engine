@@ -80,37 +80,37 @@ TEST_CASE("world: item step: Apply carries an effect out on the trees, wherever 
         WorldStep step = worn.Step();
         PW::ItemTree& own = step.PlayerTree(worn.wearer);
         const PW::MovePlan plan = worn.Plan(step, Move(worn.pocket, worn.wearer, kPocket1 + 1));
-        CHECK(step.Apply(plan.effect).empty());
+        CHECK(step.Apply(Only(plan)).empty());
         CHECK_MESSAGE(own.Find(worn.pocket)->slot == kPocket1 + 1, "[apply-place] the same tree: its slot");
     }
     {
         WorldStep step = worn.Step();
         PW::ItemTree& own = step.PlayerTree(worn.wearer);
-        step.Apply(worn.Plan(step, Move(worn.thirty, worn.wearer, kPocket1)).effect);
+        step.Apply(Only(worn.Plan(step, Move(worn.thirty, worn.wearer, kPocket1))));
         CHECK_MESSAGE((own.Find(worn.pocket)->count == 60U && own.Find(worn.thirty)->count == 20U), "[apply-merge]");
     }
     {
         WorldStep step = worn.Step();
         PW::ItemTree& own = step.PlayerTree(worn.wearer);
-        step.Apply(worn.Plan(step, Split(worn.thirty, worn.wearer, kPocket1, 25)).effect);
+        step.Apply(Only(worn.Plan(step, Split(worn.thirty, worn.wearer, kPocket1, 25))));
         CHECK((own.Find(worn.pocket)->count == 60U && own.Find(worn.thirty)->count == 20U));
     }
     {
         Worn few(20);
         WorldStep step = few.Step();
         PW::ItemTree& own = step.PlayerTree(few.wearer);
-        step.Apply(few.Plan(step, Move(few.thirty, few.wearer, kPocket1)).effect);
+        step.Apply(Only(few.Plan(step, Move(few.thirty, few.wearer, kPocket1))));
         CHECK_MESSAGE((own.Find(few.thirty) == nullptr && own.Find(few.pocket)->count == 50U), "[apply-merge] the emptied stack leaves the tree");
     }
     {
         WorldStep step = worn.Step();
         PW::ItemTree& own = step.PlayerTree(worn.wearer);
         const PW::MovePlan split = worn.Plan(step, Split(worn.pocket, worn.wearer, kPocket1 + 1, 5));
-        CHECK_MESSAGE(step.Apply(split.effect, PW::WorldSays{.made = 900}) == std::vector<K::EntityId>{900}, "[apply-split-new] the new stack joins");
+        CHECK_MESSAGE(step.Apply(Only(split), PW::WorldSays{.made = 900}) == std::vector<K::EntityId>{900}, "[apply-split-new] the new stack joins");
         CHECK_MESSAGE((own.Find(900)->count == 5U && own.Find(900)->in == worn.wearer && own.Find(worn.pocket)->count == 45U),
                       "[apply-split-new] the rest stays");
         const PW::OnGround landing{{1.0F, 0.0F, 2.0F}, 0.5F};
-        step.Apply(worn.Plan(step, Drop(worn.pack)).effect, PW::WorldSays{.landing = landing});
+        step.Apply(Only(worn.Plan(step, Drop(worn.pack))), PW::WorldSays{.landing = landing});
         CHECK_MESSAGE((own.Find(worn.pack) == nullptr && own.Find(worn.outer) == nullptr && own.Find(worn.inner) == nullptr && own.Find(worn.thirty) == nullptr),
                       "[apply-drop] with what is inside it");
         const PW::LyingItem* dropped = step.OnGroundNow(worn.pack);
@@ -119,12 +119,12 @@ TEST_CASE("world: item step: Apply carries an effect out on the trees, wherever 
                       "[apply-drop] where it lands, with what is inside it");
     }
     {
-        // An empty pack in a pocket, where it has no slots: dropped, it is a holder with its own.
+        // An empty pack in a pocket, where nothing finds its slots: dropped, it is a holder with its own.
         WorldStep step = worn.Step();
         const K::EntityId spare = worn.match.Put(*PW::FindItem(worn.Rules(), "pack_basic"), worn.wearer, kPocket1 + 3);
         worn.match.Run(1);
         REQUIRE(step.PlayerTree(worn.wearer).SlotsOf(spare).empty());
-        step.Apply(worn.Plan(step, Drop(spare)).effect, PW::WorldSays{.landing = PW::OnGround{{1.0F, 0.0F, 2.0F}, 0.5F}});
+        step.Apply(Only(worn.Plan(step, Drop(spare))), PW::WorldSays{.landing = PW::OnGround{{1.0F, 0.0F, 2.0F}, 0.5F}});
         REQUIRE_MESSAGE(step.SearchedTree(spare) != nullptr, "[pvp-pack-dropped] searched as any other");
         CHECK_MESSAGE(step.SearchedTree(spare)->SlotsOf(spare).size() == 18U, "[pvp-pack-dropped]");
     }
@@ -134,11 +134,11 @@ TEST_CASE("world: item step: Apply carries an effect out on the trees, wherever 
         PW::ItemTree& searched = *step.SearchedTree(worn.lying);
         PW::MovePlan plan = worn.Plan(step, Move(worn.twenty, worn.wearer, kPocket1 + 1), true);
         REQUIRE(plan.from == PW::Reached::Searched);
-        CHECK(step.Apply(plan.effect) == std::vector<K::EntityId>{worn.twenty});
+        CHECK(step.Apply(Only(plan)) == std::vector<K::EntityId>{worn.twenty});
         CHECK((searched.Find(worn.twenty) == nullptr && own.Find(worn.twenty)->in == worn.wearer));
         plan = worn.Plan(step, Move(worn.outer, worn.lying, 3), true);
         REQUIRE(plan.into == PW::Reached::Searched);
-        CHECK_MESSAGE(step.Apply(plan.effect) == (std::vector<K::EntityId>{worn.outer, worn.inner}), "[apply-place] the subtree joins");
+        CHECK_MESSAGE(step.Apply(Only(plan)) == (std::vector<K::EntityId>{worn.outer, worn.inner}), "[apply-place] the subtree joins");
         CHECK((searched.Find(worn.outer)->in == worn.lying && searched.Find(worn.inner)->in == worn.outer && own.Find(worn.outer) == nullptr));
         CHECK(searched.DepthOf(worn.outer) == 2);
     }
@@ -184,10 +184,10 @@ TEST_CASE("world: item step: Changes tells each item the step changed once, as t
         step.Apply(effect);
     }
     // 10 of the pack's 30 split into its slot 3, then the 20 left onto them; the outer pouch dropped.
-    step.Apply(worn.Plan(step, Split(worn.thirty, worn.pack, 3, 10)).effect, PW::WorldSays{.made = 900});
-    step.Apply(worn.Plan(step, Move(worn.thirty, worn.pack, 3)).effect);
+    step.Apply(Only(worn.Plan(step, Split(worn.thirty, worn.pack, 3, 10))), PW::WorldSays{.made = 900});
+    step.Apply(Only(worn.Plan(step, Move(worn.thirty, worn.pack, 3))));
     const PW::OnGround landing{{1.0F, 0.0F, 2.0F}, 0.5F};
-    step.Apply(worn.Plan(step, Drop(worn.outer)).effect, PW::WorldSays{.landing = landing});
+    step.Apply(Only(worn.Plan(step, Drop(worn.outer))), PW::WorldSays{.landing = landing});
     CHECK_MESSAGE(!step.Exists(worn.thirty), "[step-changes] merged away: gone");
 
     std::map<K::EntityId, PW::ItemChange> changes;

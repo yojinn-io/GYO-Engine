@@ -72,6 +72,33 @@ TEST_CASE("world: search: E at a pack on the ground starts a search; its items a
     CHECK_MESSAGE((match.SearchOf(player).holder == empty && match.SearchOf(player).next == 0U), "[pvp-i4s-start] an empty pack: searched, none waits");
 }
 
+TEST_CASE("world: search: a corpse's packs not worn are found last, after what it wears and what is in its worn one; until found, what is in them is not reached") {
+    SearchMatch match;
+    const K::EntityId player = match.Carrying({}, kFeet);
+    const K::EntityId corpse = match.LayCorpse(kBefore);
+    // By slot the pockets come before the back.
+    const K::EntityId spare = match.Put(match.pack, corpse, kPocket1);
+    const K::EntityId box = match.Put(match.nails, corpse, kPocket1 + 1, 5);
+    const K::EntityId worn = match.Put(match.pack, corpse, kBackpack);
+    const K::EntityId inSpare = match.Put(match.nails, spare, 3, 10);
+    const K::EntityId inWorn = match.Put(match.nails, worn, 1, 20);
+    match.Run(3);
+    match.UseCorpse(player, corpse);
+    REQUIRE(match.SearchOf(player).holder == corpse);
+    CHECK_MESSAGE((match.SearchOf(player).found == 0U && match.SearchOf(player).left == 5U), "[pvp-search-shut-packs] all in one search");
+    std::vector<K::EntityId> order;
+    for (int i = 0; i < 5; ++i) {
+        if (i == 4) CHECK_MESSAGE(match.Ask(player, Move(inSpare, player, kPocket1)).refused == PW::ItemRefusal::NotRevealed, "[pvp-search-shut-hidden]");
+        match.UntilRevealed(player);
+        for (const K::EntityId item : ItemsOf(match.RevealedTo(player))) {
+            if (std::ranges::find(order, item) == order.end()) order.push_back(item);
+        }
+    }
+    CHECK_MESSAGE((order == std::vector<K::EntityId>{spare, box, worn, inWorn, inSpare}), "[pvp-search-shut-packs] last");
+    CHECK_MESSAGE(match.RevealedTo(player).Done(corpse), "[pvp-search-shut-packs]");
+    CHECK_MESSAGE(!match.Ask(player, Move(inSpare, player, kPocket1)).refused, "[pvp-search-shut-hidden] found: taken");
+}
+
 TEST_CASE("world: search: a search stops when the searcher dies, walks out of reach, begins another or the pack is picked up; dead or out of reach before all was revealed, it begins anew, after it all stays") {
     SearchMatch match;
     const K::EntityId player = match.Carrying({}, kFeet);
@@ -462,7 +489,7 @@ TEST_CASE("world: search: how far a search has come counts what is found and wha
 
 // The wire has a pickup's press and how far a search has come (the user's Q1, Q2): a program of before either does not play
 // with one of now, whichever of the two it lacks -- its World is refused, the connection stays, nothing is misread.
-TEST_CASE("world: search: a Client whose input or whose search is of another version is refused by the Match; the same, not") {
+TEST_CASE("world: search: a Client whose input, search or item request is of another version is refused by the Match; the same, not") {
     const auto refusedWith = [](const std::string& older) {
         const auto wrap = [older](O::WorldDescription world) {
             world.build = [inner = std::move(world.build), older](O::WorldSetup& setup) {
@@ -474,6 +501,13 @@ TEST_CASE("world: search: a Client whose input or whose search is of another ver
                     for (auto& entry : registry->components) {
                         if (entry->name != older) continue;
                         auto copy = std::make_shared<N::ComponentEntry>(*entry);
+                        --copy->version;
+                        entry = copy;
+                        ++changed;
+                    }
+                    for (auto& entry : registry->clientMessages) {
+                        if (entry->name != older) continue;
+                        auto copy = std::make_shared<N::MessageEntry<PW::ItemRequest>>(static_cast<const N::MessageEntry<PW::ItemRequest>&>(*entry));
                         --copy->version;
                         entry = copy;
                         ++changed;
@@ -503,6 +537,7 @@ TEST_CASE("world: search: a Client whose input or whose search is of another ver
     CHECK_MESSAGE((refusedWith("") == std::pair<bool, bool>{false, false}), "[pvp-open-versions] the same version plays");
     CHECK_MESSAGE((refusedWith("PlayerInput") == std::pair<bool, bool>{true, true}), "[pvp-open-versions] only the input's differs");
     CHECK_MESSAGE((refusedWith("Searching") == std::pair<bool, bool>{true, true}), "[pvp-open-versions] only the search's differs");
+    CHECK_MESSAGE((refusedWith("ItemRequest") == std::pair<bool, bool>{true, true}), "[pvp-stow-version] only the request's differs");
 }
 
 TEST_CASE("world: search: what is revealed moves, splits and drops; what is not is NotRevealed; another's search reaches nothing of it") {

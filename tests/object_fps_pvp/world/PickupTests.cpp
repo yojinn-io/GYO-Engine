@@ -900,7 +900,7 @@ TEST_CASE("world: pickups: conservation over a random play: each item in one pla
                 PW::ItemOp op;
                 op.item = from[static_cast<std::size_t>(unit() * from.size()) % from.size()];
                 const float kind = unit();
-                op.kind = kind < 0.5F ? PW::ItemOpKind::Move : kind < 0.8F ? PW::ItemOpKind::Split : PW::ItemOpKind::Drop;
+                op.kind = kind < 0.4F ? PW::ItemOpKind::Move : kind < 0.65F ? PW::ItemOpKind::Split : kind < 0.8F ? PW::ItemOpKind::Stow : PW::ItemOpKind::Drop;
                 std::vector<K::EntityId> holders{player};
                 for (const K::EntityId id : own) {
                     if (!rules.items[match.Get<PW::Item>(id)->definition].container.empty()) holders.push_back(id);
@@ -910,6 +910,8 @@ TEST_CASE("world: pickups: conservation over a random play: each item in one pla
                 op.holder = holders[static_cast<std::size_t>(unit() * holders.size()) % holders.size()];
                 op.slot = 1 + static_cast<std::uint32_t>(unit() * 7.0F) % 7;
                 op.count = 1 + static_cast<std::uint32_t>(unit() * 60.0F) % 60;
+                // Half of the stows of the whole item.
+                if (op.kind == PW::ItemOpKind::Stow && op.count % 2 != 0) op.count = 0;
                 match.ResourceMut<PW::ItemInbox>()->Put(PW::ItemAsked{i + 1, 0, ++requestNumber, op});
             }
         }
