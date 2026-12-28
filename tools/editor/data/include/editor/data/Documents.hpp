@@ -27,7 +27,11 @@ class Documents final : public Savable {
 public:
     [[nodiscard]] static Documents Open(std::shared_ptr<const Project> project, Workspace workspace);
 
-    [[nodiscard]] const Records& All() const noexcept { return all_; }
+    [[nodiscard]] const Records& All() const noexcept { return *all_; }
+    // The same, to keep: another change makes another.
+    [[nodiscard]] const std::shared_ptr<const Records>& AllAsNow() const noexcept { return all_; }
+    // As the game's files have them.
+    [[nodiscard]] const Records& OnDisk() const noexcept { return disk_; }
     // What the editor itself finds in them, a file no catalog has too.
     [[nodiscard]] Problems Check() const;
     // The drafts that were not taken up: one that cannot be read stays as it is, and one whose file has changed since is
@@ -44,15 +48,22 @@ public:
     static constexpr double kNewChance = 0.1;
     [[nodiscard]] Result<std::string> AddRow(const std::string& path, std::string_view list, std::optional<std::string> value = {},
                                              std::optional<double> chance = {});
-    // Its chance goes to the others in proportion, or to the payer alone: one of the same list, by its number.
-    [[nodiscard]] Result<void> RemoveRow(const std::string& path, std::string_view row, std::optional<std::size_t> payer = {});
-    // 0 to 1; what the others have changes in proportion, or the payer's alone.
+    // Its chance goes to the others in proportion.
+    [[nodiscard]] Result<void> RemoveRow(const std::string& path, std::string_view row);
+    // 0 to 1; what the others have changes in proportion, or the payer's alone: one of the same list, by its number.
     [[nodiscard]] Result<void> SetChance(const std::string& path, std::string_view row, double chance, std::optional<std::size_t> payer = {});
     // Of each row; an error for a list none is picked from by chance, or with a weight that is not one.
     [[nodiscard]] Result<std::vector<double>> ChancesOf(const std::string& path, std::string_view list) const;
     // A new record that says what this one does, under an id of its own. It is a step of its kind's index: Undo there takes
     // it back, and Redo brings it again with what was changed in it since. Its content path.
     [[nodiscard]] Result<std::string> Copy(const Entry& from, std::string_view id);
+
+    // The changes of that file from here to EndDrag are one step, or none after CancelDrag. One at a time; it is not saved
+    // before it has ended.
+    [[nodiscard]] Result<void> BeginDrag(const std::string& path);
+    void EndDrag();
+    void CancelDrag();
+    [[nodiscard]] bool IsDragged() const noexcept { return !dragged_.empty(); }
 
     // Of a record or an index, by its content path.
     [[nodiscard]] bool CanUndo(const std::string& path) const;
@@ -112,10 +123,11 @@ private:
     std::shared_ptr<const Project> project_;
     Workspace workspace_;
     Records disk_;
-    Records all_;
+    std::shared_ptr<const Records> all_;
     std::optional<GYO::Engine::Asset::Content> catalogs_;
     std::map<std::string, Document, std::less<>> documents_;
     Problems draftsLeft_;
+    std::string dragged_; // the file; empty: none
 };
 
 } // namespace editor::data

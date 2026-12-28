@@ -2,6 +2,7 @@
 
 #include "editor/foundation/Settings.hpp"
 #include "editor/foundation/Watch.hpp"
+#include "editor/foundation/gui/Fields.hpp"
 #include "editor/foundation/gui/Look.hpp"
 #include "editor/level/Operations.hpp"
 #include "editor/level/gui/Hand.hpp"
@@ -64,7 +65,7 @@ public:
     // What can be placed, and the things there are.
     void DrawList(const editor::gui::Speech& speech);
     void DrawView(const editor::gui::Speech& speech, Picture& picture);
-    void DrawProperties(const editor::gui::Speech& speech);
+    void DrawProperties(const editor::gui::Speech& speech, const editor::gui::Referred& referred = {});
     // The one the author clicked; none otherwise. Good until the next change.
     [[nodiscard]] const Problem* DrawProblems(const editor::gui::Speech& speech);
     // Chooses the thing it is about and shows the field. False, and nothing is done, when it is about none here.
