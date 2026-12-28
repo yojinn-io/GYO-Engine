@@ -447,7 +447,7 @@
 |---|---|---|
 | `show_hitboxes 0/1` | 命中形狀的框（紅）：其他活著的玩家、場景的靶 | 是 |
 | `show_usables 0/1` | E 能用的物的框（黃）；現在按 E 會用到的那個是綠 | 是 |
-| `show_performance 0/1` | 右上角的效能數字（幀率等）；只在開發者模式開著時顯示（2026-12-28 從設定頁移來） | 否 |
+| `show_performance 0/1` | 右上角的效能數字（幀率等）；關掉開發者模式後照樣顯示（2026-12-28 從設定頁移來） | 否 |
 | `developer 0/1` | 開發者模式；設成 0 之後控制台關掉就叫不出來，要從設定頁再開 | 否 |
 | `help [名稱]`、`clear` | 列出全部或一項的說明；清掉輸出 | 否 |
 
@@ -469,7 +469,7 @@
 | 題 | Doom 3（`neo/framework/`） | Source SDK 2013 | 這裡 |
 |---|---|---|---|
 | 登記 | 變數、命令各一張表；命令帶函式、旗標、說明（`CmdSystem.h:80`） | 變數與命令同一個基底（`convar.h:99, 261, 318`） | 一張表，只有命令：名字、說明、執行。0/1 的變數是 `SwitchCommand` 做出來的命令（2026-12-28 使用者：「另外控制台請做成 命令模式。不要用if來判斷命令」；之前是一張表、兩種項目） |
-| 限制類 | 旗標 `CVAR_CHEAT`、`CMD_FL_CHEAT`（`CVarSystem.h:97`、`CmdSystem.h:50`）；設值時看 `net_allowCheats`（`CVarSystem.cpp:317`） | `FCVAR_CHEAT`：單人、除錯或伺服器開 `sv_cheats` 才能用（`iconvar.h:51`） | 變數的 `ConsoleAccess::WhenAllowed`，看 `DeveloperRights`；命令現在沒有。第一個會改變遊戲狀態的命令（給物品、飛行之類）出現時再加 |
+| 限制類 | 旗標 `CVAR_CHEAT`、`CMD_FL_CHEAT`（`CVarSystem.h:97`、`CmdSystem.h:50`）；設值時看 `net_allowCheats`（`CVarSystem.cpp:317`） | `FCVAR_CHEAT`：單人、除錯或伺服器開 `sv_cheats` 才能用（`iconvar.h:51`） | `SwitchCommand` 的 `ConsoleAccess::WhenAllowed`，看 `DeveloperRights`；其他命令現在沒有。第一個會改變遊戲狀態的命令（給物品、飛行之類）出現時再加 |
 | 只打名稱 | 印現值、預設值、說明（`CVarSystem.cpp:734-755`） | 同（`convar.cpp:1377`） | 同 |
 | 歷史、補完 | 64 行、上下鍵（`Console.cpp:42, 610-625`）；補到共同開頭（`EditField.cpp:39-58`） | 補完函式（`convar.cpp:616`） | 同 Doom 3 |
 

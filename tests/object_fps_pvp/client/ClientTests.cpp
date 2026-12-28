@@ -7143,7 +7143,7 @@ TEST_CASE("client: settings: the sizes offered in turn, applied to the window an
     CHECK_MESSAGE(*setup.Client().Resource<PC::ClientSettings>() == chosen, "[pvp-settings-carried]");
 }
 
-TEST_CASE("client: settings: the performance overlay has no row; left on in the file it is shown only in the developer mode") {
+TEST_CASE("client: settings: the performance overlay has no row; left on in the file it is shown, the developer mode on or off") {
     TempDirectory directory;
     const std::string path = directory.Utf8() + "/settings.json";
     REQUIRE(static_cast<bool>(PC::WriteLocalText(
@@ -7153,25 +7153,23 @@ TEST_CASE("client: settings: the performance overlay has no row; left on in the 
         start.settings = PC::LoadSettings(path).settings;
     });
     const auto visible = [&setup] { return setup.Client().Resource<PO::PerformanceOverlayConfig>()->visible; };
-    REQUIRE(setup.Client().Resource<PC::ClientSettings>()->performanceOverlay);
-    CHECK_MESSAGE(!visible(), "[pvp-overlay-developer-only] from the first frame");
+    REQUIRE_FALSE(setup.Client().Resource<PC::ClientSettings>()->developerMode);
+    CHECK_MESSAGE(visible(), "[pvp-overlay-from-file] from the first frame");
     OpenMenuSettings(setup);
-    const GYO::Engine::Ui::UiRootState* state = nullptr;
-    CHECK_MESSAGE((!visible() && OverlayRootOf(setup, &state) == nullptr), "[pvp-overlay-developer-only]");
+    CHECK_MESSAGE(visible(), "[pvp-overlay-from-file]");
     ControlsTab(setup);
     std::vector<std::string> rows;
     for (const char* name : {"name_0", "name_1", "name_2", "name_3"}) rows.push_back(setup.Binding(name));
     CHECK_MESSAGE((rows == std::vector<std::string>{"マウス感度", "上下の感度の倍率", "上下反転", "開発者モード"}), "[pvp-settings-no-overlay-row]");
     CHECK_MESSAGE(PageBinding(setup, "settings", "shown_4") == "false", "[pvp-settings-no-overlay-row] and no fifth");
-    ClickAt(setup, ElementCentre(setup, "row_3"));
-    CHECK_MESSAGE(!visible(), "[pvp-settings-overlay-not-applied]");
-    ApplySettings(setup);
-    CHECK_MESSAGE(visible(), "[pvp-settings-overlay] the developer mode applied: the overlay is shown");
-    // The mode off again: it goes, and what the file says of it stays.
-    ClickAt(setup, ElementCentre(setup, "row_3"));
-    ApplySettings(setup);
-    CHECK_MESSAGE((!visible() && OverlayRootOf(setup, &state) == nullptr), "[pvp-overlay-developer-only] gone with the mode");
-    CHECK_MESSAGE(PC::LoadSettings(path).settings.performanceOverlay, "[pvp-overlay-developer-only] the value is kept");
+    // The developer mode on, then off: the overlay stays, on the screen and in the file.
+    for (const bool on : {true, false}) {
+        ClickAt(setup, ElementCentre(setup, "row_3"));
+        ApplySettings(setup);
+        const PC::ClientSettings saved = PC::LoadSettings(path).settings;
+        CHECK(saved.developerMode == on);
+        CHECK_MESSAGE((visible() && saved.performanceOverlay), "[pvp-overlay-any-mode] the developer mode " << on);
+    }
 }
 
 TEST_CASE("client: settings: the start's settings are the first screen's; what is not applied is dropped when the page is left") {

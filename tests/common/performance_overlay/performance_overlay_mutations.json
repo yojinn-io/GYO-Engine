@@ -230,11 +230,11 @@
     "performance-overlay 4"
    ],
    "file": "games/object_fps_pvp/src/client/Screens.cpp",
-   "find": "    if (config.Read().visible != shown) config->visible = shown;",
-   "replace": "    (void)shown;\n    (void)config;",
+   "find": "    if (config.Read().visible != settings->performanceOverlay) config->visible = settings->performanceOverlay;",
+   "replace": "    (void)settings;\n    (void)config;",
    "target": "gyo_object_fps_pvp_client_tests",
-   "cases": "client: settings: the performance overlay has no row*",
-   "expect": "\\[pvp-settings-overlay\\]"
+   "cases": "client: the developer console: show_performance*",
+   "expect": "\\[pvp-overlay-console\\]"
   },
   {
    "id": "pvp-pause-overlay-not-saved",

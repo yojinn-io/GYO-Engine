@@ -54,8 +54,7 @@ K::SystemResult CountFrames(K::ResMut<FrameNotes> notes, K::ResMut<W::WindowRequ
 
 // The settings in force show or hide the engine's performance overlay (written only when they differ).
 K::SystemResult FollowPerformanceOverlay(K::Res<ClientSettings> settings, K::ResMut<PO::PerformanceOverlayConfig> config) {
-    const bool shown = ShowsPerformanceOverlay(*settings);
-    if (config.Read().visible != shown) config->visible = shown;
+    if (config.Read().visible != settings->performanceOverlay) config->visible = settings->performanceOverlay;
     return {};
 }
 
