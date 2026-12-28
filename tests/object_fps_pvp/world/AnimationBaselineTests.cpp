@@ -381,7 +381,8 @@ void CheckAgainstBaseline(const C::CharacterRig& rig) {
 
 TEST_CASE("world: the animation profile plays the baseline's clips at its times, its poses within the platforms' tolerances (pvp-profile)") {
     const C::CharacterRig& rig = *ShippedContent()->characters.Player().rig;
-    REQUIRE(rig.slots.equipment.values.size() == std::size(kSetNames));
+    // The baseline's sets come first; a weapon added after them has none in it.
+    REQUIRE(rig.slots.equipment.values.size() >= std::size(kSetNames));
     CheckAgainstBaseline(rig);
 }
 

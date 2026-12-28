@@ -2671,11 +2671,11 @@ TEST_CASE("client: sound settings without groups sound none of the weapons' even
         CHECK_MESSAGE(viewmodel.reloadSound.clip.empty(), "[pvp-sound-groups-absent] no reload sound");
         CHECK_MESSAGE(!viewmodel.shotSound, "[pvp-sound-groups-absent] no shot sound");
     }
-    // The shipped weapons do sound (two of them, the fists aside), so the check above is about the groups.
+    // The guns do sound (two at least, the fists aside), so the check above is about the groups.
     const auto shipped = PC::LoadPresentation(PVP_CONTENT_ROOT, error);
     REQUIRE_MESSAGE(shipped.has_value(), error);
     for (const PC::ViewmodelDefinition& viewmodel : shipped->viewmodels) sounded += viewmodel.shotSound ? 1 : 0;
-    CHECK_MESSAGE(sounded == 2, "[pvp-sound-groups-absent] the shipped weapons' shots sound: " << sounded);
+    CHECK_MESSAGE(sounded >= 2U, "[pvp-sound-groups-absent] the guns' shots sound: " << sounded);
     // The Client runs with them: the game reaches its first frames and plays without a sound.
     setupPresentation = [&](PC::PresentationContent& loaded) { loaded = *presentation; };
     Setup setup;
@@ -2696,7 +2696,9 @@ TEST_CASE("client: the presentation reads the interface's texts, the focus card'
     CHECK_MESSAGE(shipped->focusCard.layout.has_value(), "[pvp-presentation-focus-card]");
     std::vector<std::string> looked;
     for (const auto& look : shipped->itemLooks) looked.push_back(look.id);
-    CHECK_MESSAGE(looked == (std::vector<std::string>{"nailer_v2", "nail_ammo", "patchwood_ak", "rifle_ammo", "pack_basic"}),
+    std::vector<std::string> items;
+    for (const auto& item : ShippedContent()->items) items.push_back(item.id);
+    CHECK_MESSAGE(looked == items,
                   "[pvp-presentation-item-looks] each item's, in the table's order");
     for (const char* file : {"lines.json", "focus_card.json"}) {
         ContentFolder folder;
@@ -3299,8 +3301,13 @@ TEST_CASE("client: a weapon's first-person table reads any of its rows, one clip
     REQUIRE_MESSAGE(shipped.has_value(), error);
     // The shipped fists: their arms alone; the idle at its own speed and two punches played over 0.5 s; no Reload, Draw
     // or Hide (H1), no reload sound.
-    REQUIRE(shipped->viewmodels.size() == 3U);
-    const PC::ViewmodelDefinition& fists = shipped->viewmodels[2];
+    REQUIRE(shipped->viewmodels.size() == ShippedContent()->weapons.size());
+    const auto of = [&](const std::string_view weapon) -> const PC::ViewmodelDefinition& {
+        const auto found = std::find_if(shipped->viewmodels.begin(), shipped->viewmodels.end(), [&](const auto& one) { return one.weapon == weapon; });
+        REQUIRE_MESSAGE(found != shipped->viewmodels.end(), std::string(weapon));
+        return *found;
+    };
+    const PC::ViewmodelDefinition& fists = of("fists/weapon.json");
     CHECK_MESSAGE(fists.models.size() == 1U, "[pvp-fists-fp-rows] the arms alone");
     REQUIRE_MESSAGE(fists.ClipsOf(PC::kViewmodelIdle) != nullptr, "[pvp-fists-fp-rows] the idle");
     CHECK_MESSAGE(!fists.ClipsOf(PC::kViewmodelIdle)->front().seconds.has_value(), "[pvp-viewmodel-seconds-optional] the idle at its own speed");
@@ -3315,14 +3322,15 @@ TEST_CASE("client: a weapon's first-person table reads any of its rows, one clip
     CHECK_MESSAGE(fists.reloadSound.clip.empty(), "[pvp-viewmodel-no-reload-sound]");
     CHECK_MESSAGE(!fists.shotSound.has_value(), "[pvp-fists-no-shot-sound] the fists' punches are silent");
     // The guns: all five events, the reload's sound and the shot's.
-    for (std::size_t weapon = 0; weapon < 2; ++weapon) {
+    for (const std::string weapon : {"nailer_v2/weapon.json", "patchwood_ak/weapon.json"}) {
         CAPTURE(weapon);
+        const PC::ViewmodelDefinition& gun = of(weapon);
         for (const std::string_view event : {PC::kViewmodelIdle, PC::kViewmodelShoot, PC::kViewmodelReload, PC::kViewmodelDraw, PC::kViewmodelHide}) {
-            CHECK_MESSAGE(shipped->viewmodels[weapon].ClipsOf(event) != nullptr, "[pvp-viewmodel-guns-five] " << event);
+            CHECK_MESSAGE(gun.ClipsOf(event) != nullptr, "[pvp-viewmodel-guns-five] " << event);
         }
-        CHECK_FALSE(shipped->viewmodels[weapon].reloadSound.clip.empty());
-        REQUIRE_MESSAGE(shipped->viewmodels[weapon].shotSound.has_value(), "[pvp-gun-shot-sound]");
-        CHECK_MESSAGE(shipped->viewmodels[weapon].shotSound->clip == "object_fps_pvp.audio.gun_shoot", "[pvp-gun-shot-sound]");
+        CHECK_FALSE(gun.reloadSound.clip.empty());
+        REQUIRE_MESSAGE(gun.shotSound.has_value(), "[pvp-gun-shot-sound]");
+        CHECK_MESSAGE(gun.shotSound->clip == "object_fps_pvp.audio.gun_shoot", "[pvp-gun-shot-sound]");
     }
     // A copy of the content whose Nailer's table is rewritten.
     const std::filesystem::path root =

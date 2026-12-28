@@ -313,16 +313,19 @@ TEST_CASE("world: a character's default weapon is read from its file: missing, n
     knife.replace(knife.find(R"("shot_range": 1.5)"), std::string(R"("shot_range": 1.5)").size(), R"("shot_range": 2.5)");
     std::filesystem::create_directories(folder.root / "weapons" / "knife");
     folder.Write("weapons/knife/weapon.json", knife);
-    folder.Write("weapons/weapons.json", R"({"version": 1, "weapons": ["nailer_v2/weapon.json", "patchwood_ak/weapon.json", "fists/weapon.json", "knife/weapon.json"]})");
+    std::string list = ContentFolder::ReadText(folder.root / "weapons" / "weapons.json");
+    list.insert(list.rfind(']'), R"(, "knife/weapon.json")");
+    folder.Write("weapons/weapons.json", list);
     with(R"("default_weapon": "knife/weapon.json",)");
     const auto content = PW::LoadGameContent(folder.root.string(), error);
     REQUIRE_MESSAGE(content.has_value(), error);
-    CHECK_MESSAGE(content->defaultWeapon == 3U, "[pvp-default-weapon-read] the table's index");
+    const auto last = static_cast<std::uint32_t>(content->weapons.size() - 1);
+    CHECK_MESSAGE(content->defaultWeapon == last, "[pvp-default-weapon-read] the table's index");
     InventoryMatch match(std::make_shared<PW::GameContent>(*content));
     const K::EntityId player = match.AddPlayer({5, 0, 3}, 0.0F, {});
     const std::optional<PW::Wielded> wielded = PW::WieldedOf(match.World(), player);
     REQUIRE(wielded.has_value());
-    CHECK_MESSAGE(wielded->weapon == 3U, "[pvp-default-weapon-final] the character's, not the fists");
+    CHECK_MESSAGE(wielded->weapon == last, "[pvp-default-weapon-final] the character's, not the fists");
     CHECK_MESSAGE(wielded->rules.shotRange == 2.5F, "[pvp-default-weapon-final] its own reach");
     CHECK_MESSAGE(content->characterDigest != ShippedContent()->characterDigest, "[pvp-default-weapon-digest]");
 }
