@@ -3798,7 +3798,7 @@ TEST_CASE("a record's rows change it: a range, a row more and one less, another 
     const auto root = MakeTownWithData("window-record-rows");
     OnRecord on(root, "loot/crate.json");
     const std::string before = on.Text();
-    const Widget entry{"pools", "0", "entries", "0"};
+    CHECK_FALSE(Says("設定する")); // nothing is missing
     const auto in = [&](const std::string& part, const std::string& last) { return Widget{"pools", "0", "entries", "0", part, last}; };
     on.user.MoveOver(on.At({"pools", "0", "rolls", "##most"}));
     on.user.Enter(on.At({"pools", "0", "rolls", "##most"}), "12");
@@ -3847,7 +3847,12 @@ TEST_CASE("a record's line has its text changed and keeps its id; a list that ne
     CHECK(Says("枠 2")); // where the two are the same
     on.Press({"container", "###field.take_out"});
     CHECK_FALSE(on.Holds("container"));
-    // One of many is found by a part of its name, and one goes to what it names and back.
+    on.user.Activate(on.At({"id", "##value"}));
+    on.user.Type("other");
+    on.user.Tap(KeyCode::Enter);
+    on.user.Settle();
+    CHECK_FALSE(Says("変更できませんでした")); // it is no field to type into
+    // One goes to what it names and back.
     on.Go("items/nailer/item.json");
     on.Press({"weapon", "###field.go"});
     CHECK(DataOf(on.user).Place() == "weapons/nailer/weapon.json");
@@ -3859,14 +3864,14 @@ TEST_CASE("a record's line has its text changed and keeps its id; a list that ne
 TEST_CASE("one of many records is found by a part of its name") {
     const auto root = MakeTownWithData("window-record-find");
     OnRecord on(root, "loot/crate.json");
-    on.user.Activate(on.At({"pools", "0", "entries", "2", "item", "##value"}));
+    on.user.Activate(on.At({"pools", "0", "entries", "0", "item", "##value"}));
     on.user.Settle();
     CHECK(Says("ネイラー  nailer"));
-    on.user.Type("ネイ");
+    on.user.Type("パック");
     on.user.Settle();
     on.user.Tap(KeyCode::Enter);
     on.user.Settle();
-    CHECK(on.Holds(R"({"weight":5,"item":"nailer","rounds":[0,0]})"));
+    CHECK(on.Holds(R"({"weight":60,"item":"pack"})"));
 }
 
 TEST_CASE("a record says who uses it, and a click goes there, to a map's thing too") {
@@ -3927,7 +3932,7 @@ TEST_CASE("a problem goes to its row, says there what the game says, and names i
     on.user.Settle();
     CHECK(DataOf(on.user).Place() == "loot/crate.json");
     CHECK(FindPart("page")->Scroll.y > 0);
-    CHECK(Says("くじ 1 / later"));
+    CHECK(HowOften("くじ 1 / later") == 2); // in the list and on the page
 }
 
 TEST_CASE("a reference goes back with what the file had beside it; Enter alone chooses nothing") {

@@ -52,10 +52,7 @@ void DataWindow::Update(const float seconds) {
     // Its row may be gone from the window before it said that it has ended.
     if (!ImGui::IsAnyItemActive()) EndEdit();
     // A value that is dragged; a text takes its own back.
-    if (!editing_.empty() && !ImGui::GetIO().WantTextInput && ImGui::IsKeyPressed(ImGuiKey_Escape, false)) {
-        ImGui::ClearActiveID(); // the button still is down: it would go on from there
-        GiveUpEdit();
-    }
+    if (!editing_.empty() && !ImGui::GetIO().WantTextInput && ImGui::IsKeyPressed(ImGuiKey_Escape, false)) ImGui::ClearActiveID();
     still_ += seconds;
     if (!std::exchange(isNew_, false)) return;
     own_ = Document().Check();

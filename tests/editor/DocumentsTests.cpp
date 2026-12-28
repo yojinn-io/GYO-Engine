@@ -425,6 +425,13 @@ TEST_CASE("a save whose drafts could not all be written is begun again") {
     const auto ended = Save(session);
     CHECK(ended.at(kCrate).state == SaveState::Draft);
     CHECK(ended.at(kNailer).state == SaveState::Saved);
+    // What is typed after that is in no draft yet.
+    CHECK(open.Unkept().empty());
+    REQUIRE(open.BeginDrag(kCrate).has_value());
+    REQUIRE(open.Set(kCrate, "pools[0].rolls", "[9, 2]").has_value());
+    CHECK(open.Unkept() == Said{kCrate});
+    open.CancelDrag();
+    CHECK(open.Unkept().empty());
 }
 
 TEST_CASE("an index that was written once of its two times is finished by the next save") {
