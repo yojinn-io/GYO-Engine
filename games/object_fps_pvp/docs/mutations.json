@@ -15783,7 +15783,7 @@
     "inventory-i4-ui-declaration 4.7"
    ],
    "file": "games/object_fps_pvp/src/client/InventoryScreen.cpp",
-   "find": "        if (drop.kind == StashDropKind::TakeOut) return TakeOutToSave(path, rules, drop.from.slot - 1, *holder, slotOf(drop.to), drop.from.item->item);",
+   "find": "        if (drop.kind == StashDropKind::TakeOut) return TakeOutToSave(path, rules, drop.from.slot - 1, *holder, slot, drop.from.item->item);",
    "replace": "        if (drop.kind == StashDropKind::TakeOut) return TakeOutOfSave(path, rules, drop.from.slot - 1);",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: stash: a single player*",
@@ -15822,8 +15822,8 @@
     "inventory-i4-ui-declaration 4.3"
    ],
    "file": "games/object_fps_pvp/src/client/InventoryScreen.cpp",
-   "find": "    } else if (controls->escapePressed && gesture.Read().drag) {\n        gesture->drag.reset();\n    } else if (controls->tabPressed",
-   "replace": "    } else if (controls->tabPressed",
+   "find": "    } else if (controls->escapePressed && gesture.Read().drag) {\n        gesture->drag.reset();\n",
+   "replace": "",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: inventory: the pointer resting on an item*",
    "expect": "pvp-i4u-drag-esc"
@@ -16851,7 +16851,7 @@
     "pvp-extraction-loop declaration 5.1 J9a"
    ],
    "file": "games/object_fps_pvp/src/client/InventoryScreen.cpp",
-   "find": "        ++controls->exitsAsked;\n        opened->target = 0;\n",
+   "find": "        ++controls->exitsAsked;\n        opened->things.clear();\n",
    "replace": "        ++controls->exitsAsked;\n",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: extraction: survival: E at a chest\\, then at a point the Match does not take*",
@@ -17489,8 +17489,8 @@
     "pvp-stash-layout-declaration J5"
    ],
    "file": "games/object_fps_pvp/src/client/InventoryScreen.cpp",
-   "find": "                    g.refused.clear();\n                    if (PagePlace place",
-   "replace": "                    if (PagePlace place",
+   "find": "                    g.refused.clear();\n                    PagePlace place",
+   "replace": "                    PagePlace place",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: stash: a single player opens it at the stash chest*",
    "expect": "pvp\\-stash\\-refused\\-said"
@@ -18997,7 +18997,7 @@
     "pvp-pack-rules-declaration 5.1"
    ],
    "file": "games/object_fps_pvp/src/present/InventoryTooltip.cpp",
-   "find": "    data::OnlyMembers(part, {\"at\", \"at_opened\"}, \"carried\");\n",
+   "find": "        data::OnlyMembers(json, {\"at\", \"at_opened\"}, name);\n",
    "replace": "",
    "target": "gyo_object_fps_pvp_logic_tests",
    "cases": "inventory settings: where the slots stand*",
@@ -19023,8 +19023,8 @@
     "pvp-safehouse-body-declaration J3"
    ],
    "file": "games/object_fps_pvp/src/client/InventoryScreen.cpp",
-   "find": "if (!moved || moved->save != shown.save) g.page",
-   "replace": "if (!moved || !moved->refused) g.page",
+   "find": "    if (!moved || moved->save != shown.save) {\n        g.page",
+   "replace": "    if (!moved || !moved->refused) {\n        g.page",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: worn save: another list in the file*",
    "expect": "pvp\\-wear\\-behind"
@@ -19127,8 +19127,8 @@
     "pvp-pack-rules-declaration 8"
    ],
    "file": "games/object_fps_pvp/src/client/InventoryView.cpp",
-   "find": "return theirs ? WearDrop::Taken : WearDrop::Nothing;",
-   "replace": "return theirs || true ? WearDrop::Taken : WearDrop::Nothing;",
+   "find": "return OfSearched(inventory, from.holder) ? WearDrop::Taken",
+   "replace": "return OfSearched(inventory, from.holder) || true ? WearDrop::Taken",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: inventory: an item dragged onto one's own slot*",
    "expect": "pvp\\-worn\\-first"
@@ -19361,8 +19361,8 @@
     "pvp-pack-rules-declaration 8"
    ],
    "file": "games/object_fps_pvp/src/client/InventoryView.cpp",
-   "find": "const bool theirs = !inventory.stash && ",
-   "replace": "const bool theirs = ",
+   "find": "return OfSearched(inventory, from.holder) ? WearDrop::Taken",
+   "replace": "return OfSearched(inventory, from.holder) || inventory.stash ? WearDrop::Taken",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: inventory: an item dragged onto one's own slot*",
    "expect": "pvp\\-worn\\-first"
@@ -20401,8 +20401,8 @@
     "pvp-corpse-open-declaration 5"
    ],
    "file": "games/object_fps_pvp/src/client/InventoryView.cpp",
-   "find": "!in && !inventory.stash && inventory.searching.left != 0;",
-   "replace": "false;",
+   "find": "item.fields[\"unknown\"] = !in && OfSearched(inventory, slot.holder) && inventory.searching.left != 0;",
+   "replace": "item.fields[\"unknown\"] = false;",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: inventory:*",
    "expect": "pvp\\-open\\-unknown"
@@ -20414,8 +20414,8 @@
     "pvp-corpse-open-declaration 5"
    ],
    "file": "games/object_fps_pvp/src/client/InventoryView.cpp",
-   "find": "!in && !inventory.stash && inventory.searching.left != 0;",
-   "replace": "!in && !inventory.stash;",
+   "find": "item.fields[\"unknown\"] = !in && OfSearched(inventory, slot.holder) && inventory.searching.left != 0;",
+   "replace": "item.fields[\"unknown\"] = !in && OfSearched(inventory, slot.holder);",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: inventory:*",
    "expect": "pvp\\-open\\-unknown"
@@ -20440,8 +20440,8 @@
     "pvp-corpse-open-declaration 1.4"
    ],
    "file": "games/object_fps_pvp/src/client/InventoryScreen.cpp",
-   "find": "    const bool begun = Searches(shown->inventory, opened.Read().target) && !shown->gone;\n",
-   "replace": "    const bool begun = opened.Read().target != 0 && Searches(shown->inventory, shown->inventory.searching.holder);\n",
+   "find": "    const bool begun = Searches(shown->inventory, opened.Read()) && !shown->gone;\n    const bool asked",
+   "replace": "    const bool begun = !opened.Read().things.empty() && shown->inventory.searching.holder != 0 && !shown->inventory.searched.empty();\n    const bool asked",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "*the inventory's first frame is laid out for it*",
    "expect": "pvp\\-open\\-one\\-layout"
@@ -20726,7 +20726,7 @@
     "pvp-corpse-open-declaration 1.5"
    ],
    "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
-   "find": "        if (inventory.searching.holder == world.Resource<Opened>()->target ||",
+   "find": "        if (world.Resource<Opened>()->Has(inventory.searching.holder) ||",
    "replace": "        if (world.Resource<GamePageState>()->Current() != GamePage::Playing ||",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: E at a pack\\, and the inventory or the pause*",
@@ -20739,8 +20739,8 @@
     "pvp-opened-target-declaration 2"
    ],
    "file": "games/object_fps_pvp/src/client/InventoryScreen.cpp",
-   "find": "    const bool laid = LayOut(g, OnPage(*shown, *opened),",
-   "replace": "    const bool laid = LayOut(g, shown->inventory,",
+   "find": "    const bool laid = LayOut(g, OnPage(*shown, opened.Read()),",
+   "replace": "    const bool laid = LayOut(g, WithWindow(shown->inventory, opened.Read()),",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: opened: a pack all found and closed*",
    "expect": "pvp\\-opened\\-tab"
@@ -20752,7 +20752,7 @@
     "pvp-opened-target-declaration 2"
    ],
    "file": "games/object_fps_pvp/src/client/InventoryScreen.cpp",
-   "find": "    if (controls.Read().tabPressed) opened->target = 0;\n",
+   "find": "    if (controls.Read().tabPressed) opened->things.clear();\n",
    "replace": "",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: opened: E at a pack\\, then Tab*",
@@ -20765,7 +20765,7 @@
     "pvp-opened-target-declaration 2"
    ],
    "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
-   "find": "        if (inventory.searching.holder == world.Resource<Opened>()->target ||",
+   "find": "        if (world.Resource<Opened>()->Has(inventory.searching.holder) ||",
    "replace": "        if (world.Resource<GamePageState>()->Current() == GamePage::Inventory ||",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: opened: E at a pack\\, then Tab*",
@@ -20843,7 +20843,7 @@
     "pvp-opened-target-declaration 2"
    ],
    "file": "games/object_fps_pvp/src/client/InventoryScreen.cpp",
-   "find": "K::SystemResult LeaveOpened(K::ResMut<Opened> opened) {\n    opened->target = 0;\n",
+   "find": "K::SystemResult LeaveOpened(K::ResMut<Opened> opened) {\n    opened->things.clear();\n",
    "replace": "K::SystemResult LeaveOpened(K::ResMut<Opened> opened) {\n    static_cast<void>(opened);\n",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: opened: a chest all found*",
