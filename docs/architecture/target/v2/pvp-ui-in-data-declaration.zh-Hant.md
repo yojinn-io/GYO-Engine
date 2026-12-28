@@ -201,7 +201,7 @@ AssetBuilder 把 `gyo.ui_source` 轉回遊戲用的 `gyo.ui`，是另一件事�
 |---|---|---|---|---|---|
 | 1 `-lines` | 174 個字串進 `lines.json`；句子表給所有畫面；log 改英文 | 1,500 | 上段 | Opus high／Opus high | 先 |
 | 2 `-pages` | 讀畫出來的字的測試工具；34 個字串進頁面；商人記號；人物站位；結算頁的底色 | 1,100 | 上段 | Opus high／Opus high | 1 之後 |
-| 3 `-hud` | 照新的設計圖做 `pvp_hud.json`；刪掉 HUD 的 sprite；Q1 | 3 個 PR，共約 7,000（細部宣告第 7 節） | 上段 | 細部宣告第 7 節 | 不等 1、2；最後一個 PR 等物件互動第 3 批（細部宣告第 8 節） |
+| 3 `-hud` | 照新的設計圖做 `pvp_hud.json`；刪掉 HUD 的 sprite；Q1 | 3 個 PR，共約 4,700（細部宣告第 7 節） | 上段 | 細部宣告第 7 節 | 不等 1、2；最後一個 PR 等物件互動第 3 批（細部宣告第 8 節） |
 | E `v8-arch-gyo2-ui-list-columns` | Engine：清單的 `columns`，`gyo.ui` 升一版（Q2-A 已定） | 500 | 上段 | Opus high／Opus high | 和第 1 批同樣等第 8 節的卡；之後可和 1～3 同時 |
 | 4 `-grid` | 背包用 `columns`，背包小視窗的格子也改；頁碼的組字；`inventory.json` 拿掉 `grids` 與 `corpse` | 950（小視窗約 150） | 上段 | Opus high／Opus high | 2、E、背包小視窗的兩個 PR 之後 |
 
