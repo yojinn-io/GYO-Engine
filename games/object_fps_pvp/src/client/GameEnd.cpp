@@ -262,13 +262,9 @@ void LeaveRoom(const GameOrigin& origin, K::ResMut<GatewayClient>& gateway) {
 ScreenChange GoOnAlone(const GameOrigin& origin, const std::optional<std::size_t> leg, std::string status, std::optional<RoundSummary> round) {
     const PW::ExpeditionContent* expedition = ExpeditionOf(origin);
     if (!leg || expedition == nullptr) return BackToEntrance(origin, std::move(status));
-    const PW::GameContent& game = *origin.game;
-    const PW::ExpeditionContent::Leg& next = expedition->legs[*leg];
-    auto entered = EnterSoloGame({.screen = Screen::SoloGame, .arena = game.arenas[next.arena].id, .expedition = expedition->id,
-                                  .stage = game.rules.stages[next.stage].id, .leg = *leg,
-                                  .afterMulti = EntranceOf(origin) == Screen::Lobby},
-                                 SoloEntryRules(game, next.stage), origin.savePath);
+    auto entered = EnterSoloLeg(*origin.game, *expedition, *leg, origin.savePath);
     if (!entered) return BackToEntrance(origin, WithNote(std::move(status), SaveText(entered.error())));
+    entered->afterMulti = EntranceOf(origin) == Screen::Lobby;
     entered->round = std::move(round);
     return std::move(*entered);
 }
