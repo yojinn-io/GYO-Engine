@@ -113,6 +113,9 @@ ConsoleRegistry DeveloperRegistry() {
                                  &ClientSettings::showHitShapes, ConsoleCheck{&CheckTargets::hitShapes, present::UiLine::ConsoleNoHitShapes}});
     registry.Add(ConsoleVariable{"show_usables", "操作できる物を黄の枠、いま E で使える物を緑の枠で見せる（0/1）", ConsoleAccess::WhenAllowed,
                                  &ClientSettings::showInteractables, ConsoleCheck{&CheckTargets::interactables, present::UiLine::ConsoleNoUsables}});
+    // Numbers of the machine, nothing of the game: the player's in any game.
+    registry.Add(ConsoleVariable{"show_performance", "フレームレートなど、性能の数字を右上に見せる（0/1）", ConsoleAccess::Always,
+                                 &ClientSettings::performanceOverlay});
     registry.Add(ConsoleVariable{"developer", "開発者モード（0/1）。0 にすると、次は設定の画面で入れるまで、コンソールは開かない", ConsoleAccess::Always,
                                  &ClientSettings::developerMode});
     registry.Add(ConsoleCommand{"help", "使える名前を並べる。help 名前 で一つだけ", Help});

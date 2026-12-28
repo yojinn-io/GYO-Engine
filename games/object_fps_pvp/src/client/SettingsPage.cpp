@@ -138,7 +138,6 @@ constexpr std::array kControls{
     SliderRow<&ClientSettings::mouseSensitivity>("マウス感度", &Hundredths<&ClientSettings::mouseSensitivity>, 0.1, 3.0, 0.05),
     SliderRow<&ClientSettings::mouseVerticalScale>("上下の感度の倍率", &Hundredths<&ClientSettings::mouseVerticalScale>, 0.5, 2.0, 0.05),
     OnOffRow<&ClientSettings::mouseInvertY>("上下反転"),
-    OnOffRow<&ClientSettings::performanceOverlay>("パフォーマンス表示"),
     SettingsRow{"開発者モード", RowKind::Switch,
                 [](const ClientSettings& s) { return std::string(s.developerMode ? "オン（押すとオフ）" : "オフ（押すとオン）"); },
                 &Flip<&ClientSettings::developerMode>, &Restore<&ClientSettings::developerMode>},

@@ -494,7 +494,7 @@ int RunProduct(PC::ClientStart start, const std::uint64_t userId, std::shared_pt
             }
             // The performance overlay's lines of the GPU and the window, while the player's settings show it.
             const auto* settings = w.Resource<PC::ClientSettings>();
-            if (settings != nullptr && settings->performanceOverlay) {
+            if (settings != nullptr && PC::ShowsPerformanceOverlay(*settings)) {
                 PO::PerformanceOverlayLines lines{OverlayLines(*gpu, w.Resource<W::WindowState>())};
                 const auto* shown = w.Resource<PO::PerformanceOverlayLines>();
                 if (shown == nullptr || shown->lines != lines.lines) w.SetResource(std::move(lines));

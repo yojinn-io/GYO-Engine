@@ -108,7 +108,7 @@ private:
     std::vector<ConsoleEntry> entries_;
 };
 
-// The console's own: show_hitboxes, show_usables, developer, help, clear.
+// The console's own: show_hitboxes, show_usables, show_performance, developer, help, clear.
 [[nodiscard]] ConsoleRegistry DeveloperRegistry();
 
 // Runs one line and prints what comes of it, after the line itself. An empty line does nothing. The variable the line

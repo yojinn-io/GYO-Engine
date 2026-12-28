@@ -230,15 +230,15 @@
     "performance-overlay 4"
    ],
    "file": "games/object_fps_pvp/src/client/Screens.cpp",
-   "find": "    if (config.Read().visible != settings->performanceOverlay) config->visible = settings->performanceOverlay;",
-   "replace": "    (void)settings;\n    (void)config;",
+   "find": "    if (config.Read().visible != shown) config->visible = shown;",
+   "replace": "    (void)shown;\n    (void)config;",
    "target": "gyo_object_fps_pvp_client_tests",
-   "cases": "client: settings: the sizes offered*",
+   "cases": "client: settings: the performance overlay has no row*",
    "expect": "\\[pvp-settings-overlay\\]"
   },
   {
    "id": "pvp-pause-overlay-not-saved",
-   "what": "Object_PvP: the performance overlay applied from the pause's settings is not saved",
+   "what": "Object_PvP: what is applied from the pause's settings is not saved",
    "guards": [
     "performance-overlay 4"
    ],
@@ -246,8 +246,8 @@
    "find": "    if (auto saved = SaveSettingsFile(file, page.edited); !saved) {",
    "replace": "    if (auto saved = SaveSettingsFile(SettingsFile{}, page.edited); !saved) {",
    "target": "gyo_object_fps_pvp_client_tests",
-   "cases": "client: the pause's settings*",
-   "expect": "\\[pvp-pause-overlay-saved\\]"
+   "cases": "client: settings: turning the developer mode on*",
+   "expect": "\\[pvp-dev-note-in-game\\]"
   },
   {
    "id": "po-font-failure-untold",

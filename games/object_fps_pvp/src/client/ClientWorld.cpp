@@ -3880,7 +3880,7 @@ void ConfigureClient(O::ProductSetup& setup) {
 
 GYO::Engine::PerformanceOverlay::PerformanceOverlayOptions PerformanceOverlayFor(const ClientSettings& settings) {
     GYO::Engine::PerformanceOverlay::PerformanceOverlayOptions options;
-    options.visible = settings.performanceOverlay;
+    options.visible = ShowsPerformanceOverlay(settings);
     options.font = std::string(kUiFont);
     return options;
 }

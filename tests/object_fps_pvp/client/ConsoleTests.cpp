@@ -85,6 +85,8 @@ TEST_CASE("client: console: what needs to be allowed is not set while it is not,
     console.settings.showHitShapes = true;
     CHECK_MESSAGE(!PC::ShowsCheck(console.settings, console.rights, &PC::ClientSettings::showHitShapes), "[pvp-console-not-shown]");
     // The others are the player's in any game.
+    CHECK_MESSAGE(console.Run("show_performance 1") == "show_performance = 1", "[pvp-console-always]");
+    CHECK_MESSAGE(console.settings.performanceOverlay, "[pvp-console-always]");
     CHECK_MESSAGE(console.Run("developer 0") == "developer = 0", "[pvp-console-always]");
 }
 
@@ -107,7 +109,7 @@ TEST_CASE("client: console: a name is completed as far as the names agree") {
     CHECK(PC::CompleteConsoleName(console.registry, "SHOW_H", console.log) == "show_hitboxes ");
     CHECK(console.log.View(100).empty());
     CHECK_MESSAGE(PC::CompleteConsoleName(console.registry, "s", console.log) == "show_", "[pvp-console-complete-common]");
-    CHECK_MESSAGE(console.log.View(100) == "  show_hitboxes\n  show_usables", "[pvp-console-complete-common] and says which");
+    CHECK_MESSAGE(console.log.View(100) == "  show_hitboxes\n  show_usables\n  show_performance", "[pvp-console-complete-common] and says which");
     for (const std::string_view text : {"", "x", "show_hitboxes 1"}) {
         CHECK_MESSAGE(PC::CompleteConsoleName(console.registry, text, console.log) == text, "[pvp-console-complete-none]");
     }

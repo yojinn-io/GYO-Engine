@@ -53,7 +53,7 @@ struct ClientSettings final {
     // The name the player chose; none: the machine's host name stands in (PlayerNameCandidate). An empty name is a
     // choice too: no name, so a display shows its fallback.
     std::optional<std::string> name{};
-    // The engine's performance overlay (performance_overlay's PerformanceOverlayConfig): shown or not.
+    // The engine's performance overlay, as the console was told (show_performance): shown only as ShowsPerformanceOverlay says.
     bool performanceOverlay = false;
     // The mouse's turn as a multiple of present's MouseRadiansPerCount (1: that rate). Any positive number: the range a
     // settings page offers is the page's.
@@ -74,6 +74,12 @@ struct ClientSettings final {
     bool showInteractables = false;
     friend bool operator==(const ClientSettings&, const ClientSettings&) = default;
 };
+
+// Whether the performance overlay is shown: asked for, and in the developer mode. Only the console turns it off and only
+// that mode opens the console, so one left on in the file must not stay on the screen without it.
+[[nodiscard]] constexpr bool ShowsPerformanceOverlay(const ClientSettings& settings) noexcept {
+    return settings.developerMode && settings.performanceOverlay;
+}
 
 inline constexpr std::uint32_t kSettingsVersion = 1;
 
