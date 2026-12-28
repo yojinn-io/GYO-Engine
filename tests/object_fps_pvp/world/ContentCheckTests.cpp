@@ -78,7 +78,7 @@ TEST_CASE("world: check: every object of a scene that does not read is said, by 
         {201, "respawn.seconds", "object 3 (id 201): kind 'pickups': respawn.seconds is not a finite positive number"},
         {202, "weight", "object 4 (id 202): kind 'pickups': a pickup point takes no 'weight'"},
         {203, "respawn.x", "object 5 (id 203): kind 'pickups': respawn takes no 'x'"},
-        {603, "size", "object 6 (id 603): kind 'extracts': missing member 'size'"},
+        {603, "size", "object 6 (id 603): kind 'extracts': missing member size"},
         {901, "", "object 7 (id 901): the game has no scene kind 'ladders'"},
         {std::nullopt, "", "object 8: id is not 1 to 99999"},
     };
