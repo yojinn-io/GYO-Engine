@@ -285,4 +285,4 @@
 | 任意順序混著做 | 件數不變：隨機測試（`any order of moves`） | | |
 | 撤離，所持品裡有裝著東西的背包 | 連同裡面的寫回、標記清掉：`[pvp-pack-full-pocket]`（`SaveTests.cpp`） | | |
 
-跟上時的衝突只有欄位改名（`save.carried` → `save.body.items`）。突變清單照 #684 不改：這份改寫的程式讓幾條對不上，由這次的暫時突變以現在的寫法代跑。
+跟上時的衝突只有欄位改名（`save.carried` → `save.body.items`）。突變清單有 3 條因為這份改寫了程式而對不上。守存檔的 2 條（`pvp-i4u-stash-move-erase-first`、`pvp-pack-old-stash-lost`）自動突變產生不出來，在這個 PR 更新到對得上（主會話 2026-12-28）；`pu-merge-by-caliber` 守的是撿取規則，由暫時突變以現在的寫法代跑。
