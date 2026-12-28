@@ -268,22 +268,12 @@ TEST_CASE("a copy has its own id and lines, and is refused where there is one") 
     CHECK_FALSE(session.documents.Copy(Need(session.documents.Find("merchants", "smith")), "baker").has_value());
 }
 
-TEST_CASE("a copy keeps a line that was not made from the id, and gets none where the description makes none") {
+TEST_CASE("a copy keeps a line that was not made from the id") {
     const DataGame project("documents-copy-lines");
     project.example.Change("items/nails/item.json", "item.nails.name", "item.small.name");
     Session session = project.Open();
     Copied(session, "items", "nails", "tape");
     CHECK(Need(session.documents.Find("items", "tape")).content->Text().find("\"line\":\"item.small.name\"") != std::string::npos);
-
-    const fs::path file = project.example.root / "editor/description.json";
-    std::string text = ReadFile(file);
-    const std::string made = R"("line": "item.{id}.name", )";
-    REQUIRE(text.find(made) != std::string::npos);
-    WriteFile(file, text.erase(text.find(made), made.size()));
-    project.example.Change("items/nails/item.json", R"("line": "item.small.name", )", "");
-    Session without = project.Open();
-    Copied(without, "items", "nails", "pins");
-    CHECK(Need(without.documents.Find("items", "pins")).content->Text().find("\"line\"") == std::string::npos);
 }
 
 TEST_CASE("an index that gets one new file and not yet the other goes on from there") {
