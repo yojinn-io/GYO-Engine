@@ -14957,12 +14957,19 @@ TEST_CASE("client: rooms: on 16:9, 16:10 and 21:9 the menu, the rooms, and the l
         REQUIRE(FramesUntil(room, [&] { return PageBinding(room, "room", "owner") == "true"; }));
         fits(room, "room", "room_bar", "room_stage");
     }
-    Setup setup(1, 4, 0, PC::ScreenChange{}, directory.Utf8());
+    // The map's work is held back while the loading page is measured: on slow frames the game would be loaded, and the page
+    // gone, before its last size.
+    HeldJobs jobs;
+    Setup setup(1, 4, 0, PC::ScreenChange{}, directory.Utf8(), std::nullopt, {}, 0, {}, &jobs);
     fits(setup, "menu", "menu_bar", "menu_stage");
     setup.Press(I::KeyCode::Enter);  // シングルプレイ
     fits(setup, "solo_room", "solo_bar", "solo_stage");
     setup.Press(I::KeyCode::Space);
     fits(setup, "loading", "loading_low", "loading_stage");
+    setup.afterMatchFrame = [&] {
+        while (jobs.RunOne()) {
+        }
+    };
     PlaySolo(setup);
     TapEscape(setup);
     fits(setup, "pause", "", "pause");
