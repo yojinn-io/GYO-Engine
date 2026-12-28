@@ -431,6 +431,12 @@ TEST_CASE("records: what depends on a member goes, comes or stays with it") {
     CHECK_FALSE(then("count", R"({"item": "nailer", "count": [1, 2]})", "weight").has_value());
     CHECK_FALSE(then("item", R"({"item": "nailer"})").has_value());
     CHECK(then("count", R"({"count": [1, 2]})") == "null");
+    const auto mayBe = [&](const std::string& field, const std::string& entry) {
+        return MayBeIn(FieldAt(fields, field), *Need(Json::Parse(entry)).Root().AsObject(), content.At());
+    };
+    CHECK(mayBe("rounds", R"({"item": "nailer"})"));
+    CHECK_FALSE(mayBe("count", R"({"item": "nailer"})"));
+    CHECK(mayBe("count", R"({"item": "gone"})"));
     Field optional = FieldAt(fields, "rounds");
     optional.optional = true;
     CHECK_FALSE(Following(optional, *Need(Json::Parse(R"({"item": "nailer"})")).Root().AsObject(), "item", content.lists, content.At()).has_value());

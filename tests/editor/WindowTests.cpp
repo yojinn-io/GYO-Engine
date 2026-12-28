@@ -4004,6 +4004,77 @@ TEST_CASE("what may be left out comes back with what it depends on, and a row th
     CHECK(on.Holds(R"({"weight":1,"item":"nails","count":[1,1]})"));
 }
 
+TEST_CASE("what a file has wrong is shown where it is and can be mended; what is only looked at stays as it was") {
+    const auto root = MakeTownWithData("window-record-wrong");
+    WriteFile(ContentFolder(root) / "loot/kit.json", R"({"version": 1, "id": "kit", "pools": [{"rolls": [1.5, 2], "entries": [
+        {"weight": 1, "item": "gone"}, {"weight": 1, "item": "nails", "count": [1, 1], "table": "crate"}]}]})");
+    const fs::path pack = ContentFolder(root) / "items/pack/item.json";
+    std::string stacked = ReadFile(pack);
+    stacked.insert(stacked.find("\"container\""), "\"stack\": 5, ");
+    WriteFile(pack, stacked);
+    const fs::path nails = ContentFolder(root) / "items/nails/item.json";
+    std::string unsaid = ReadFile(nails);
+    unsaid.replace(unsaid.find("\"釘\""), std::string("\"釘\"").size(), "5");
+    WriteFile(nails, unsaid);
+    BuildGameWithData(root, R"([{"path": "loot/kit.json", "member": "pools[0].rolls[0]", "detail": "no whole number"}])");
+    OnRecord on(root, "loot/kit.json");
+    on.user.Activate({"bar", "###problems"});
+    on.user.Until([] { return Says("くじ 1 / 引く回数 1"); });
+    on.user.Tap(KeyCode::Escape);
+    on.user.Settle();
+
+    // Only a reference to what is there can be followed.
+    const auto goes = [&](Widget row) {
+        Widget go = row;
+        go.push_back("###field.go");
+        row.push_back("##value");
+        on.user.MoveOver(on.At(row));
+        const float end = PartOf(on.At(row)).Rect().Max.x;
+        while (on.user.Mouse().x < end) {
+            if (context->HoveredId == IdOf(on.At(go))) return true;
+            on.user.MoveBy(6);
+        }
+        return false;
+    };
+    CHECK_FALSE(goes({"pools", "0", "entries", "0", "item"}));
+    CHECK_FALSE(goes({"pools", "0", "entries", "0", "weight"}));
+    REQUIRE(DataOf(on.user).GoTo(on.path, "pools[0].entries[1].table"));
+    on.user.Settle();
+    CHECK(goes({"pools", "0", "entries", "1", "item"}));
+
+    const std::string before = on.Text();
+    on.Press({"pools", "0", "entries", "1", "##case"});
+    CHECK(on.Text() == before);
+    on.user.Tap(KeyCode::Escape);
+    on.user.Settle();
+    on.Press({"pools", "0", "entries", "1", "table", "###field.take_out"});
+    CHECK(on.Holds(R"({"weight":1,"item":"nails","count":[1,1]})"));
+    on.Press({"pools", "0", "rolls", "###field.fill"});
+    CHECK(on.Holds(R"("rolls":[1,1])"));
+
+    on.Go("items/nails/item.json");
+    on.Press({"name", "###field.fill"});
+    CHECK(on.Holds(R"("name":{"line":"item.nails.name","text":""})"));
+
+    // What the file has beside one item is not another's.
+    on.Go("loot/crate.json");
+    on.Pick({"pools", "0", "entries", "0", "item", "##value"}, "nailer");
+    on.Pick({"pools", "0", "entries", "0", "item", "##value"}, "pack");
+    CHECK(on.Holds(R"({"weight":60,"item":"pack","count":[1,1]})"));
+}
+
+TEST_CASE("two numbers that are typed one after the other are two steps back") {
+    const auto root = MakeTownWithData("window-record-two");
+    OnRecord on(root, "loot/crate.json");
+    on.user.Enter(on.At({"pools", "0", "rolls", "##most"}), "12");
+    on.user.Enter(on.At({"pools", "0", "rolls", "##least"}), "4");
+    on.user.Tap(KeyCode::Enter);
+    on.user.Settle();
+    CHECK(on.Holds(R"("rolls":[4,12])"));
+    on.user.Command(KeyCode::Z);
+    CHECK(on.Holds(R"("rolls":[1,12])"));
+}
+
 TEST_CASE("a row that is in another's place is not brought back to what that one was; the list is") {
     const auto root = MakeTownWithData("window-record-place");
     OnRecord on(root, "loot/crate.json");
