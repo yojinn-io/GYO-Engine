@@ -68,7 +68,7 @@ LINE, ENTRY, TEST, GENERATED, CLAUSE = "line", "entry", "test", "auto", "clause"
 REQUIRED = {"cap_per_file": int, "line_share": float, "counted_extensions": list, "counted_names": list,
             "fixture_ignored_extensions": list, "fixture_ignored_names": list, "operator_order": list,
             "usefulness_threshold": int, "auto_timeout": int, "test_directory_names": list,
-            "document_directories": list, "document_extensions": list, "test_helpers": list}
+            "document_directories": list, "document_extensions": list, "test_helpers": list, "file_targets": dict}
 
 
 class Reason(typing.NamedTuple):
@@ -96,6 +96,11 @@ def settings(path=SETTINGS):
     return checked_settings(data, path)
 
 
+def is_file_target(named):
+    return (isinstance(named, dict) and set(named) <= {"target", "platforms"} and isinstance(named.get("target"), str)
+            and isinstance(named.get("platforms", []), list) and set(named.get("platforms", [])) <= {"linux", "darwin", "win32"})
+
+
 def checked_settings(data, where="settings"):
     # bool is an int to isinstance; a setting of true is no number.
     problems = [f"{name} is missing or not a {kind.__name__}" for name, kind in REQUIRED.items()
@@ -107,6 +112,8 @@ def checked_settings(data, where="settings"):
         problems += [] if data["cap_per_file"] >= 1 else ["cap_per_file is below 1"]
         problems += [] if 0 <= data["line_share"] <= 1 else ["line_share is not between 0 and 1"]
         problems += [] if data["usefulness_threshold"] >= 1 else ["usefulness_threshold is below 1"]
+        problems += [f"file_targets of {path} is not {{target, and platforms when only those build the file}}"
+                     for path, named in data["file_targets"].items() if not is_file_target(named)]
     if problems:
         raise Unresolved([f"{where}: {problem}" for problem in problems])
     return data
@@ -779,9 +786,12 @@ class Cxx:
         text = chooser.repository.text(chooser.head, path) or chooser.repository.text(chooser.base, path) or ""
         return bool(cases_of(text)) or is_test_path(path, chooser.test_names)
 
-    def catalog_target(self, chooser, path):
-        """(target, its platforms) most of the file's catalog mutants run, the platforms when they all name the same;
-        None when no mutant that runs an executable by itself names one of this build."""
+    def named_target(self, chooser, path):
+        """(target, its platforms) file_targets of the settings names for a file, else those most of its catalog
+        mutants run, the platforms when they all name the same; None when neither names a target of this build."""
+        chosen = chooser.settings["file_targets"].get(path)
+        if chosen and chosen["target"] in chooser.model.targets:
+            return chosen["target"], chosen.get("platforms")
         targets, platforms = collections.Counter(), set()
         for mutants in chooser.at_head.values():
             for mutant in mutants:
@@ -797,11 +807,11 @@ class Cxx:
                 list(platforms.pop()) if len(platforms) == 1 and () not in platforms else None)
 
     def target_of(self, chooser, path):
-        """The Run of a generated mutant of path: catalog_target's, else the test executable that is about the file,
+        """The Run of a generated mutant of path: named_target's, else the test executable that is about the file,
         of all that depend on what builds it; None when no test executable does, NOT_BUILT when this platform's build
         does not build it."""
         model = chooser.model
-        known = self.catalog_target(chooser, path)
+        known = self.named_target(chooser, path)
         if known:
             target, platforms = known
         else:
@@ -1385,6 +1395,7 @@ class Chooser:
         self.killers = snapshot if snapshot is not None else self.read_snapshot()
         names = {m["target"] for ms in self.at_head.values() for m in ms if "target" in m}
         names |= {name for ms in self.at_head.values() for m in ms for _, name in executables_named(m)}
+        names |= {chosen["target"] for chosen in settings_["file_targets"].values()}
         self.model = model.with_tests(names & set(model.targets))
         self.test_names = set(settings_["test_directory_names"])
         self.documents = tuple(d.rstrip("/") + "/" for d in settings_["document_directories"])
