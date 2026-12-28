@@ -182,6 +182,9 @@ struct LineSpec final {
 // Data that names nothing of the content.
 struct NoTables final {};
 
+// For FieldTable::Others: every other member is read past.
+inline bool AnyOther(std::string_view, const Json::Value&) { return true; }
+
 template <typename Enum>
 struct ChoiceSpec final {
     std::string value;

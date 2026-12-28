@@ -25,8 +25,6 @@ data::NumberSpec Seconds(const std::optional<double> initial = {}, std::optional
 }
 
 // A weapon file has always been read past the members it does not know, but in third_person (tools-data declaration 4.2).
-constexpr auto kAnyOther = [](std::string_view, const GYO::Engine::Json::Value&) { return true; };
-
 const Table<WeaponDefinition>& WeaponTable() {
     static const Table<WeaponDefinition> table = [] {
         const auto magazine = Table<MagazineRules>()
@@ -35,7 +33,7 @@ const Table<WeaponDefinition>& WeaponTable() {
                                           Seconds(1.5))
                                   .Text("caliber", &MagazineRules::caliber, {"口径", "Caliber"},
                                         {.notEmpty = true, .maxBytes = kMaxCaliberBytes, .initial = "nail"})
-                                  .Others(kAnyOther);
+                                  .Others(&data::AnyOther);
         const auto rules =
             Table<WeaponRules>()
                 .Number("shot_damage", &WeaponRules::shotDamage, {"ダメージ", "Damage"}, Points(10.0))
@@ -47,7 +45,7 @@ const Table<WeaponDefinition>& WeaponTable() {
                 .Number("draw_seconds", &WeaponRules::drawSeconds, {"取り出す時間", "Time to take out"}, Seconds(0.6))
                 .Boolean("automatic", &WeaponRules::automatic, {"連射", "Automatic"}, false)
                 .Group("magazine", &WeaponRules::magazine, {"弾倉", "Magazine"}, magazine)
-                .Others(kAnyOther);
+                .Others(&data::AnyOther);
         const auto hold = Table<ThirdPersonHold>()
                               .Text("hold", &ThirdPersonHold::hold, {"持ち方", "Hold"}, {.notEmpty = true, .initial = "pistol"})
                               .Text("rules", &ThirdPersonHold::rules, {"専用のアニメーションルール", "Animation rules of its own"}, {.notEmpty = true})
@@ -60,7 +58,7 @@ const Table<WeaponDefinition>& WeaponTable() {
             .Group("third_person", &WeaponDefinition::thirdPerson, {"体での持ち方", "How the body holds it"}, hold)
             .Raw("viewmodel", &WeaponDefinition::viewmodel, {"手元のモデル", "First-person model"}, path)
             .Raw("world", &WeaponDefinition::world, {"体が持つモデル", "Third-person model"}, path)
-            .Others(kAnyOther);
+            .Others(&data::AnyOther);
     }();
     return table;
 }

@@ -100,8 +100,8 @@ struct ItemLook final {
 // The longest item id, and the longest slot name or kind, in bytes.
 inline constexpr std::size_t kMaxItemIdBytes = 64;
 inline constexpr std::size_t kMaxSlotBytes = 32;
-// The longest line id, name and description, in bytes.
-inline constexpr std::size_t kMaxLineBytes = 64;
+// The longest line id, name and description, in bytes. A line id has the item's own in it: item.<id>.description.
+inline constexpr std::size_t kMaxLineBytes = 96;
 inline constexpr std::size_t kMaxItemNameBytes = 128;
 inline constexpr std::size_t kMaxItemDescriptionBytes = 1024;
 

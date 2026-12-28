@@ -67,7 +67,7 @@ const Table<ItemFields>& ItemTable() {
             .Group("ammo", &ItemFields::ammo, {"弾薬", "Ammunition"},
                    Table<AmmoFields>().Text("caliber", &AmmoFields::caliber, {"口径", "Caliber"},
                                             {.notEmpty = true, .maxBytes = kMaxCaliberBytes, .initial = "nail"})
-                       .Others([](std::string_view, const GYO::Engine::Json::Value&) { return true; }))
+                       .Others(&data::AnyOther))
             .When("stack", [](const ItemFields& read, const data::NoTables&) { return read.stack.has_value(); }, "ammo without stack")
             .List("container", &ItemFields::container, {"中の枠", "Slots inside"}, data::GroupElement({"枠", "Slot"}, slot),
                   {.min = 1, .refusal = "names no slot", .unique = "name"})
