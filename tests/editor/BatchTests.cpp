@@ -38,8 +38,8 @@ struct Given final {
         REQUIRE(at != std::string::npos);
         return {path, text.replace(at, written.size(), instead)};
     }
-    [[nodiscard]] IndexEdit Tables(const std::vector<std::string>& mine) const {
-        return {"loot_tables", Text(kLoot), {"kit.json", "crate.json"}, mine};
+    [[nodiscard]] IndexEdit Tables(const std::vector<std::string>& names) const {
+        return {"loot_tables", Text(kLoot), names};
     }
     [[nodiscard]] Batch Of(std::vector<Part> parts, std::vector<IndexEdit> indexes = {}) const {
         return {example.Read(), Catalogs(), std::move(parts), std::move(indexes)};
@@ -206,8 +206,8 @@ TEST_CASE("one taken out goes from the index and its file with it, but not while
     given.example.Write("loot/old.json", Table("old", R"("item": "pack")"));
     given.example.Write(kLoot, R"({"version": 1, "tables": ["kit.json", "old.json", "crate.json"]})");
     const auto without = [&](const std::string& name) {
-        IndexEdit edit{"loot_tables", given.Text(kLoot), {"kit.json", "old.json", "crate.json"}, {"kit.json", "old.json", "crate.json"}};
-        std::erase(edit.mine, name);
+        IndexEdit edit{"loot_tables", given.Text(kLoot), {"kit.json", "old.json", "crate.json"}};
+        std::erase(edit.names, name);
         return edit;
     };
     const Batch free = given.Of({{"loot/old.json", {}}}, {without("old.json")});
@@ -225,31 +225,25 @@ TEST_CASE("one taken out goes from the index and its file with it, but not while
     CHECK(Away(both) == Said{kKit});
 }
 
-TEST_CASE("what others put into the index meanwhile stays, and what they took out does not come back") {
+TEST_CASE("a new one goes into the index after the one it follows; an index that changed outside stays, with what it was to have") {
     const Given given("batch-index");
-    given.example.Write("loot/theirs.json", Table("theirs", R"("item": "pack")"));
-    given.example.Write(kLoot, R"({"version": 1, "tables": ["theirs.json", "kit.json", "crate.json"], "later": 1.50})");
+    given.example.Write(kLoot, R"({"version": 1, "tables": ["kit.json", "crate.json"], "later": 1.50})");
     const Part inn{"loot/inn.json", Table("inn", R"("item": "pack")")};
-    const Batch batch = given.Of({inn}, {given.Tables({"kit.json", "inn.json", "crate.json"})});
-    CHECK(batch.Going().front().text ==
-          "{\n  \"version\": 1,\n  \"tables\": [\"theirs.json\", \"kit.json\", \"inn.json\", \"crate.json\"],\n  \"later\": 1.50\n}\n");
-    // The one it followed is gone: at the front.
-    given.example.Write(kLoot, R"({"version": 1, "tables": ["theirs.json", "crate.json"]})");
-    given.example.Change(kCrate, "\"table\": \"kit\"", "\"table\": \"theirs\"");
-    given.example.Change(kTown, "\"kit\"", "\"theirs\"");
-    const Batch later = given.Of({inn}, {given.Tables({"kit.json", "inn.json", "crate.json"})});
-    CHECK(later.Going().front().text.find(R"(["inn.json", "theirs.json", "crate.json"])") != std::string::npos);
-    // Nothing of mine in it: it is not written.
+    IndexEdit tables = given.Tables({"kit.json", "inn.json", "crate.json"});
+    CHECK(given.Of({inn}, {tables}).Going().front().text ==
+          "{\n  \"version\": 1,\n  \"tables\": [\"kit.json\", \"inn.json\", \"crate.json\"],\n  \"later\": 1.50\n}\n");
     CHECK(Going(given.Of({given.But(kNailer, "16.125", "20")}, {given.Tables({"kit.json", "crate.json"})})) == Said{kNailer});
+    tables.changedOutside = true;
+    const Batch outside = given.Of({inn, given.But(kNailer, "16.125", "20")}, {tables});
+    CHECK(Held(outside) == Said{kLoot + " save.open_again", "loot/inn.json save.draft_waits " + kLoot});
+    CHECK(Going(outside) == Said{kNailer});
 }
 
 TEST_CASE("wherever the writing stops, everything reads, and all of the new ones are registered") {
     const Given given("batch-writes");
     given.Register("example.loot.kit", "text", kKit);
     given.Register("example.loot.crate", "text", kCrate);
-    IndexEdit items{"items", given.Text("items/items.json"), {"nailer/item.json", "nails/item.json", "pack/item.json"}, {}};
-    items.mine = items.base;
-    items.mine.push_back("tape/item.json");
+    const IndexEdit items{"items", given.Text("items/items.json"), {"nailer/item.json", "nails/item.json", "pack/item.json", "tape/item.json"}};
     // Given from what refers to what is referred to: the other way round is what is written.
     const Batch batch = given.Of({given.But(kTown, "\"kit\"", "\"inn\""),
                                   given.But(kSmith, "鍛冶屋", "鍛冶"),
@@ -291,7 +285,7 @@ TEST_CASE("one a catalog cannot take stays with what needs it; every entry of a 
     given.Register("own.old", "text", "loot/old.json");
     given.example.Write("loot/old.json", Table("old", R"("item": "pack")"));
     given.example.Write(kLoot, R"({"version": 1, "tables": ["kit.json", "old.json", "crate.json"]})");
-    const IndexEdit tables{"loot_tables", given.Text(kLoot), {"kit.json", "old.json", "crate.json"}, {"kit.json", "crate.json", "inn.json", "bar.json"}};
+    const IndexEdit tables = given.Tables({"kit.json", "crate.json", "inn.json", "bar.json"});
     const Batch batch = given.Of({{"loot/inn.json", Table("inn", R"("item": "pack")")},
                                   {"loot/bar.json", Table("bar", R"("table": "inn")")},
                                   {"loot/old.json", {}}},
@@ -305,9 +299,22 @@ TEST_CASE("one a catalog cannot take stays with what needs it; every entry of a 
     CHECK(writes[1].text->find("example.loot.old") != std::string::npos); // of another file
 
     // Without a catalog only what is there already goes.
-    const Batch none(given.example.Read(), {}, {{"loot/inn.json", Table("inn", R"("item": "pack")")}, given.But(kNailer, "16.125", "20"), {"loot/old.json", {}}}, {tables});
-    CHECK(Going(none) == Said{kNailer});
+    const Batch none(given.example.Read(), {}, {{"loot/inn.json", Table("inn", R"("item": "pack")")}, given.But(kKit, "[5, 50]", "[5, 51]"), given.But(kNailer, "16.125", "20"), {"loot/old.json", {}}}, {tables});
+    CHECK(Going(none) == Said{kKit, kNailer});
     CHECK(Away(none).empty());
+}
+
+TEST_CASE("one no index has does not wait for the index of others, and a draft that stays puts nothing in order") {
+    const Given given("batch-stays");
+    const Batch odd = given.Of({{"loot/odd.json", Table("odd", R"("item": "pack")")}}, {given.Tables({"kit.json", "crate.json"})});
+    CHECK(Held(odd) == Said{"loot/odd.json save.draft_unlisted"});
+    given.example.Change(kCrate, "\"table\": \"kit\"", "\"item\": \"pack\"");
+    const Part wrong{kKit, R"({"version": 1, "id": "kit", "pools": [{"rolls": [9, 1], "entries": [{"weight": 1, "table": "crate"}]}]})"};
+    const Batch stays = given.Of({wrong}, {given.Tables({"kit.json", "crate.json"})});
+    CHECK(Held(stays) == Said{kKit + " save.draft_errors"});
+    CHECK(stays.AfterOf(kLoot)->text == given.Text(kLoot));
+    given.example.Write(kLoot, R"({"version": 1})");
+    CHECK(given.Of({wrong}, {given.Tables({"kit.json", "crate.json"})}).Writes().empty());
 }
 
 TEST_CASE("the files no catalog has are told") {
@@ -343,17 +350,17 @@ TEST_CASE("an index stays when nothing can go into it: it cannot be read, a file
     Batch unasked = index();
     unasked.HoldAll({"save.draft_not_built", {}});
     CHECK(unasked.Writes().empty());
-    // One that cannot be read: neither the new file nor the one to go.
+    // One that cannot be read: nor does the new file go.
     given.example.Write(kLoot, "<<<<<<<");
-    const Batch unread = given.Of({inn, {kKit, {}}, given.But(kNailer, "16.125", "20")}, {given.Tables({"crate.json", "inn.json"})});
-    CHECK(Held(unread) == Said{"loot/inn.json save.draft_waits " + kLoot, kKit + " save.draft_waits " + kLoot, kLoot + " save.draft_not_reached " + kLoot});
+    const Batch unread = given.Of({inn, given.But(kNailer, "16.125", "20")}, {given.Tables({"crate.json", "inn.json"})});
+    CHECK(Held(unread) == Said{"loot/inn.json save.draft_waits " + kLoot, kLoot + " save.draft_not_reached " + kLoot});
     CHECK(unread.Writes().size() == 1);
     CHECK_FALSE(unread.AfterOf(kLoot).has_value());
     // The editor still finds what the rest would make wrong.
     const std::string items = given.Text("items/items.json");
     const Batch breaks = given.Of({inn, {"items/pack/item.json", {}}},
                                   {given.Tables({"crate.json", "inn.json"}),
-                                   {"items", items, {"nailer/item.json", "nails/item.json", "pack/item.json"}, {"nailer/item.json", "nails/item.json"}}});
+                                   {"items", items, {"nailer/item.json", "nails/item.json"}}});
     CHECK(Away(breaks).empty());
 }
 

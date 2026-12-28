@@ -24,15 +24,15 @@ std::string Around(const std::string& member) {
     return dot == std::string::npos ? std::string() : member.substr(0, dot);
 }
 
-// theirs with what mine took out of base gone and what it put in there, each after the one it follows in mine.
+// now with what is not wanted gone and what is new put in, each after the one it follows there, but for those that stay.
 template <class Goes>
-std::vector<std::string> Merged(const std::vector<std::string>& theirs, const IndexEdit& edit, const bool onlyAdds, const Goes& goes) {
-    std::vector<std::string> merged = theirs;
-    std::erase_if(merged, [&](const std::string& name) { return !onlyAdds && Has(edit.base, name) && !Has(edit.mine, name) && goes(name); });
+std::vector<std::string> Merged(const std::vector<std::string>& now, const std::vector<std::string>& wanted, const bool onlyAdds, const Goes& goes) {
+    std::vector<std::string> merged = now;
+    std::erase_if(merged, [&](const std::string& name) { return !onlyAdds && !Has(wanted, name) && goes(name); });
     auto after = merged.begin();
-    for (const std::string& name : edit.mine) {
+    for (const std::string& name : wanted) {
         if (const auto there = std::ranges::find(merged, name); there != merged.end()) after = std::next(there);
-        else if (!Has(edit.base, name) && goes(name)) after = std::next(merged.insert(after, name));
+        else if (goes(name)) after = std::next(merged.insert(after, name));
     }
     return merged;
 }
@@ -116,8 +116,12 @@ Batch::Batch(Records now, std::optional<Asset::Content> catalogs, std::vector<Pa
                                        {{.path = part.path, .message = Phrase{"records.unread", {{"file", part.path}}},
                                          .detail = Base::Describe(read.error())}}};
         }
-        if (part.changedOutside) reasons[part.path] = {part.path, {"save.changed_outside", {}}, {}, HeldFor::ChangedOutside};
+        if (part.changedOutside) reasons[part.path] = {part.path, {"save.open_again", {}}, {}, HeldFor::ChangedOutside};
         moving_.push_back({std::move(part), std::move(content)});
+    }
+    for (const IndexEdit& edit : indexes_) {
+        const RecordKind* const kind = now_.Kinds().FindRecord(edit.kind);
+        if (edit.changedOutside && kind != nullptr) reasons[kind->index] = {kind->index, {"save.open_again", {}}, {}, HeldFor::ChangedOutside};
     }
     whole_ = now_.With(ChangesOf(Indexes({})));
     static_cast<void>(Hold(std::move(reasons)));
@@ -147,10 +151,10 @@ std::vector<Candidate> Batch::Indexes(const std::set<std::string>& without, cons
         if (kind == nullptr || entries == nullptr || without.contains(kind->index)) continue;
         auto file = DataFile::Read(edit.text, kind->index);
         if (!file) continue;
-        std::vector<std::string> theirs;
-        for (const Entry& entry : *entries) theirs.push_back(entry.name);
+        std::vector<std::string> now;
+        for (const Entry& entry : *entries) now.push_back(entry.name);
         const auto pathOf = [&](const std::string& name) { return Asset::ResolveReferencePath(kind->index, name).value_or(std::string()); };
-        auto merged = Merged(theirs, edit, onlyAdds, [&](const std::string& name) { return !without.contains(pathOf(name)); });
+        auto merged = Merged(now, edit.names, onlyAdds, [&](const std::string& name) { return !without.contains(pathOf(name)); });
         if (kind->referencedFirst) {
             std::map<std::string, std::set<std::string>> refers;
             for (const std::string& name : merged) {
@@ -164,7 +168,7 @@ std::vector<Candidate> Batch::Indexes(const std::set<std::string>& without, cons
             }
             merged = ReferencedBefore(std::move(merged), refers);
         }
-        if (merged == theirs || !file->Set({kind->member, ListText(merged)})) continue;
+        if (merged == now || !file->Set({kind->member, ListText(merged)})) continue;
         changed.push_back({kind->index, file->Write()});
     }
     return changed;
@@ -388,7 +392,7 @@ void Batch::CheckIndexes(Reasons& reasons) const {
         }
         // What was put in without its file, as when the draft of that one is gone.
         for (const Entry& entry : *entries) {
-            if (entry.content || Has(edit.base, entry.name) || !Has(edit.mine, entry.name)) continue;
+            if (entry.content || ListedIn(now_, entry.path) != nullptr) continue;
             reasons.try_emplace(entry.path, HeldPart{entry.path, {"save.draft_errors", {}},
                                                      {{.path = entry.path, .message = Phrase{"records.not_there", {{"file", entry.path}}}}}});
         }
@@ -397,7 +401,8 @@ void Batch::CheckIndexes(Reasons& reasons) const {
         const auto edit = std::ranges::find_if(indexes_, [&](const IndexEdit& index) {
             const RecordKind* const kind = now_.Kinds().FindRecord(index.kind);
             const auto isIt = [&](const std::string& name) { return Asset::ResolveReferencePath(kind->index, name) == one.part.path; };
-            return kind != nullptr && (std::ranges::any_of(index.mine, isIt) || std::ranges::any_of(index.base, isIt));
+            const Entry* const before = ListedIn(now_, one.part.path);
+            return kind != nullptr && (std::ranges::any_of(index.names, isIt) || (before != nullptr && before->kind == kind));
         });
         const bool isListed = ListedIn(with_, one.part.path) != nullptr;
         const bool isRead = edit == indexes_.end() || with_.Of(edit->kind) != nullptr;
