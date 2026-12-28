@@ -1580,6 +1580,33 @@ class Chooser:
             return None
         return span
 
+    def leave_unmatched(self, found):
+        """Puts each chosen mutant that stopped matching the program in an earlier change in found.unmatched too: no
+        check keeps the entries of the files this change left alone up to date."""
+        for catalog, mutants in self.at_head.items():
+            for mutant in mutants:
+                if found.reasons.get((catalog, mutant["id"])):
+                    if "file" in mutant:
+                        self.check_find(catalog, mutant, found)
+                    if why := self.no_case(mutant):
+                        found.unmatched[catalog, mutant["id"]] = why
+
+    def no_case(self, mutant):
+        """Why a filter of a mutant's "cases" selects no test case, or None. The cases of its target answer for nearly
+        all; a name that a macro writes is only known from every source."""
+        target = self.model.targets.get(mutant.get("target"))
+        if target and all(any(wildcard(name, f) for name in self.cases_in(mutant["target"]))
+                          for f in doctest_filters(mutant.get("cases", ""))):
+            return None
+        import catalog_finds  # Here: it imports this module
+        return catalog_finds.case_failure_of(mutant, self.case_names)
+
+    @functools.cached_property
+    def case_names(self):
+        import catalog_finds
+        texts = {p: self.repository.text(self.head, p) for p in self.repository.files(self.head) if p.endswith(CXX)}
+        return catalog_finds.CaseNames({p: t for p, t in texts.items() if re.search("TEST_CASE|SCENARIO", t)})
+
     def catalog_sources(self, found):
         renamed = {new: old for old, new in self.diff.renamed.items()}
         for catalog, mutants in sorted(self.at_head.items()):
@@ -1827,7 +1854,7 @@ class Selection:
     no_mutant: dict     # path: [lines] of changed code that a test runs and no mutant of this selection changes
     no_language: list   # the changed files no mutant is generated for, but those whose own mutants cover the change
     own_runner: list
-    unmatched: dict     # (catalog, id): why a mutant this change met does not match the program and is not run
+    unmatched: dict     # (catalog, id): why it is not run: this change met it and it does not match, or it is not built
     skipped_lines: int
     clauses: list
     outside_tests: dict  # path: the executable outside the test directories its generated mutants run
@@ -1843,8 +1870,8 @@ class Selection:
                         for c, i in self.cut],
                 "untested": self.untested, "not_built": self.not_built, "other_platform": self.other_platform,
                 "no_mutant": self.no_mutant, "no_language": self.no_language, "own_runner": self.own_runner,
-                "unmatched": keyed(self.unmatched), "skipped_lines": self.skipped_lines, "clauses": self.clauses, "outside_tests": self.outside_tests,
-                "checked_by": self.checked_by}
+                "unmatched": keyed(self.unmatched), "skipped_lines": self.skipped_lines, "clauses": self.clauses,
+                "outside_tests": self.outside_tests, "checked_by": self.checked_by}
 
     def through(self, key):
         """The helper or fixture a mutant was chosen through; "" when anything else chose it too."""
@@ -2007,6 +2034,7 @@ def select(repository, base, head, model, *, settings_=None, clauses=(), ledger_
     found = chooser.find(order, platform)
     labels = set(clauses) | found.new_labels
     take_clauses(chooser, found, labels)
+    chooser.leave_unmatched(found)
     found.unmatched.update(unbuilt_names(chooser.at_head, model, platform))
     # One the program moved away from is left out and listed (card-flow 4.3); one this change wrote has to match.
     found.errors.extend(f"{catalog} {identifier}: {why}; this change added or edited it"

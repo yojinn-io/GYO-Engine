@@ -22,8 +22,8 @@ It is stricter than the runner in two ways, both with no instance today: a file 
 its find is ASCII (catalogs.blobs_at decodes), and an entry's file must be the path git lists it at ("./src/a.cpp"
 is not at the commit, though the runner would open it).
 The CI workflow's catalogs job runs this script on every event, the documentation-only ones that skip L1 included,
-and the CI gate requires its success; CTest also runs it as mutation.catalogs_at_head. It is not a test_*.py module, so no unittest discover of a mutant's
-command loads it.
+and the CI gate requires its success; CTest also runs it as mutation.catalogs_at_head. It is not a test_*.py module,
+so no unittest discover of a mutant's command runs it.
 
 Usage: python3 -B tests/common/mutation/catalog_finds.py [--commit REV | --tree TREE] [--since REV]
 --tree checks a tree no commit holds yet: tools/merge_step.py catalogs gives it the tree git merge-tree writes, so

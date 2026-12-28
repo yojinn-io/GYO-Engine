@@ -255,18 +255,40 @@ class Lines(Case):
 
     def test_an_entry_this_change_wrote_that_does_not_match_stops_the_selection(self):
         old = mutant("e", find="    return value;\n", replace="x\n")
-        for before in ((), (old,)):
-            with self.subTest(before=before):
+        for before, wrong, why in (((), {"find": "nowhere\n"}, "find is in src/lib.cpp 0 times"),
+                                   ((old,), {"find": "nowhere\n"}, "find is in src/lib.cpp 0 times"),
+                                   ((), {"cases": "beta, with a comma"}, "' with a comma' selects no test case")):
+            with self.subTest(why, before=before):
                 self.repo = Repo()
                 with self.assertRaises(selection.Unresolved) as stopped:
                     self.change({"cat/mutations.json": catalog(*before)},
-                                {"cat/mutations.json": catalog({**old, "find": "nowhere\n"})})
-                self.assertIn("e: find is in src/lib.cpp 0 times", str(stopped.exception))
+                                {"cat/mutations.json": catalog({**old, **wrong})})
+                self.assertIn(why, str(stopped.exception))
 
-    def test_a_find_not_there_once_in_an_unchanged_file_is_not_looked_at(self):
+    def test_a_chosen_mutant_an_earlier_change_left_behind_is_not_run_but_listed(self):
+        tests = {"tests/t/LibTests.cpp": TESTS.replace("CHECK(Ready(3));", "CHECK(Ready(4));")}
+        clause = {"cat/new/mutations.json": catalog(mutant("new", find="    return value;\n", replace="x\n",
+                                                           guards=["decl 1"]))}
+        ok = {"find": "    return value;\n", "replace": "x\n", "guards": ["decl 1"]}
+        for wrong in ({"find": "nowhere\n"}, {"file": "src/gone.cpp"}, {"cases": "alpha,gone"}):
+            for changed in (tests, clause):
+                with self.subTest(wrong, changed=list(changed)):
+                    self.repo = Repo()
+                    result = self.change({"cat/mutations.json": catalog(mutant("old", **{**ok, **wrong}),
+                                                                        mutant("good", **ok))}, changed)
+                    self.assertEqual(self.chosen(result) & {"old", "good"}, {"good"})
+                    self.assertEqual(list(result.unmatched), [("cat/mutations.json", "old")])
+
+    def test_a_mutant_that_does_not_match_and_was_not_met_is_not_listed(self):
         result = self.change({"cat/mutations.json": catalog(mutant("stale", find="nowhere\n", replace="x\n"))},
                              {"tests/t/data/other.md": "x\n"})
-        self.assertNotIn("stale", self.chosen(result))
+        self.assertEqual(result.unmatched, {})
+
+    def test_a_case_whose_name_a_macro_writes_is_not_taken_for_a_missing_one(self):
+        each = catalog(mutant("each", find="return value;", replace="x;", cases="each: int"))
+        result = self.change({"cat/mutations.json": each, "tests/t/Each.hpp": '#define EACH(T) TEST_CASE("each: " #T)\n'},
+                             {"src/lib.cpp": LIBRARY.replace("return value;", "return value; // v")})
+        self.assertIn("each", self.chosen(result))
 
     def test_a_mutant_of_a_removed_file_is_left_out_and_listed(self):
         mutants = catalog(mutant("gone", file="src/old.cpp", find="int a;\n", replace="x\n"))
@@ -400,7 +422,7 @@ class Tests(Case):
         mutants = self.cases(("a", "alpha"), ("g", "Gamma*"))
         result = self.change({"cat/mutations.json": mutants},
                              {"tests/t/LibTests.cpp": TESTS.replace('TEST_CASE("alpha") {\n    CHECK(Ready(3));\n}\n', "")})
-        self.assertEqual(self.chosen(result), {"a"})
+        self.assertEqual((self.chosen(result), list(result.unmatched)), (set(), [("cat/mutations.json", "a")]))
 
     def test_the_ledger_killers_narrow_a_wide_filter_and_without_them_the_filter_decides(self):
         mutants = self.cases(("wide", "*"), ("known", "*"))
@@ -938,12 +960,14 @@ class Cap(Case):
 
     def test_a_case_changed_itself_comes_before_those_a_helper_or_a_fixture_reaches(self):
         # By their names the ones only reached would take the whole cap.
-        reached = [mutant(f"a{n:02}", cases="beta*") for n in range(20)]
+        at = {"find": "return value;", "replace": "x;"}
+        reached = [mutant(f"a{n:02}", cases="beta*", **at) for n in range(20)]
         for path, text in (("tests/t/Support.hpp", '#include "lib.hpp"\nint Twice(int value);\n'),
                            ("tests/t/data/golden.txt", "2\n")):
             with self.subTest(path):
                 result = self.change(
-                    {"cat/mutations.json": catalog(*reached, mutant("z", cases="alpha"), mutant("zz", cases="*"))},
+                    {"cat/mutations.json": catalog(*reached, mutant("z", cases="alpha", **at),
+                                                    mutant("zz", cases="*", **at))},
                     {path: text, "tests/t/LibTests.cpp": TESTS.replace("CHECK(Ready(3));", "CHECK(Ready(4));")})
                 self.assertEqual(result.cap, 14)
                 self.assertEqual(result.run["cat/mutations.json"], ["z", "zz", *(f"a{n:02}" for n in range(12))])
@@ -1013,7 +1037,7 @@ class Cap(Case):
     def test_an_entry_edited_off_the_changed_lines_goes_before_a_mutant_whose_test_changed(self):
         # More mutants whose test changed than the cap (the catalog and the test file: 2 files, 14) takes.
         mutants = [mutant(f"t{n}", find="    return value;\n", replace=f"{n}\n", cases="alpha") for n in range(20)]
-        edited = mutant("e", find="    return value;\n", replace="e\n", cases="nothing")
+        edited = mutant("e", find="    return value;\n", replace="e\n", cases="beta*")
         result = self.change({"cat/mutations.json": catalog(*mutants, edited)},
                              {"cat/mutations.json": catalog(*mutants, {**edited, "replace": "e2\n"}),
                               "tests/t/LibTests.cpp": TESTS.replace("CHECK(Ready(3));", "CHECK(Ready(4));")})

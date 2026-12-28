@@ -137,7 +137,7 @@ PR ごとに、その変更に関わるミュータントだけを走らせる�
     - Python：演算子は構文木（`ast`）と token から取る。文字列、コメント、`for x in`、文字列や tuple の連結の `+`、assert、import、decorator、`if __name__ == "__main__":` には作らない。初期値を設定するだけの 0、1、True、False（単純な代入、引数の既定値）は、その行にほかに何もないときだけ使う。呼び出しのキーワード引数（`check=True` など）は動作の切り替えなので、ふつうに扱う。
     - Python の走らせ方：build の `unittest discover` の CTest テストのうち、そのモジュールが import でファイルに届くもの。選ぶ順は、そのファイルを直接 import する `test_<名前>.py` を持つもの、import の段数の少ないもの、読み込むモジュールの少ないもの。ほかのテストも、テストのファイルだけを通ってそのファイルに届くなら、同じ順で `then` に並べる。CTest のコマンドを、インタプリタを `{python}` に、checkout の下のパスを repo からの相対に替え、`-B` がなければ足して使う。
     - Python のテストのファイル：テストモジュール（`test*.py`、または CTest のテストが読み込むもの）と、`select.json` の `test_helpers` に書いた helper。テストにだけ import されるファイルでも、書いていなければ製品として扱う（guard や tool も自分のテストにだけ import される）。`test_helpers` が決めるのは、自動のミュータントを作らないことだけ。
-- 走らせずに一覧に出すもの（`unmatched`）：変更したファイルの `find` がちょうど一か所でない、清単の `target` や `{exe:NAME}` がこの build に無い（その Platform で走るものだけ）、変更で消した名前を清単の `replace` が使っている。
+- 走らせずに一覧に出すもの（`unmatched`）：選んだものか変更したファイルのもので `find` がちょうど一か所でない、選んだものの `cases` が Test を選ばない、清単の `target` や `{exe:NAME}` がこの build に無い（その Platform で走るものだけ）、変更で消した名前を清単の `replace` が使っている。
 - 止まるもの：この変更で加えた・変えたエントリが上のどれかに当たる、build dir が head と違う、`select.json` の値が欠けている。
 - 変更した製品のコードの行には、この Platform で走るミュータント（清単か自動）があるか、次の一覧のどれかに出る（上限で切ったミュータントは `cut` に出る）。コメントと空行、文書、清単、テストのファイル、テストディレクトリの下のデータ、丸ごと消したファイル、変更のあとコードが一行も残らないファイルは数えない。コードを消しただけの所は、その前後の行を数える。限界は宣告 `harness-mutation-tool-fixes-declaration.zh-Hant.md` 第 12 節。
   - `untested`：どのテストも走らせない行。`not_built`：この Platform で build しないファイルの行。`other_platform`：自動生成が手本にする清単のミュータント（`target` だけを走らせるもの）が、どれも同じ `platforms` を書いていて、それがこの Platform を含まないファイルの行。自動生成もその `platforms` に合わせるので、ここでは走らない。
