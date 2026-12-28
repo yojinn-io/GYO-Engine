@@ -148,6 +148,35 @@ TEST_CASE("a field is set where a problem names it, whatever is written there, a
     CHECK(open.Set("items/nails/item.json", "stack", "null").has_value());
 }
 
+TEST_CASE("what is typed is one step back however often it changed, and none when it is given up") {
+    const DataGame project("documents-drag");
+    Session session = project.Open();
+    Documents& open = session.documents;
+    const auto crate = [&] { return Need(open.Find("loot_tables", "crate")).content->Text(); };
+    const std::string before = crate();
+    CHECK_FALSE(open.BeginDrag("loot/gone.json").has_value());
+    CHECK_FALSE(open.IsDragged());
+    REQUIRE(open.BeginDrag(kCrate).has_value());
+    REQUIRE(open.Set(kCrate, "pools[0].rolls", "[1, 4]").has_value());
+    CHECK(open.Unkept() == Said{kCrate});
+    REQUIRE(open.Set(kCrate, "pools[0].rolls", "[1, 40]").has_value());
+    open.EndDrag();
+    CHECK_FALSE(open.IsDragged());
+    const std::string after = crate();
+    CHECK(open.Undo(kCrate));
+    CHECK(crate() == before);
+    CHECK_FALSE(open.CanUndo(kCrate));
+    CHECK(open.Redo(kCrate));
+    CHECK(crate() == after);
+    REQUIRE(open.BeginDrag(kCrate).has_value());
+    REQUIRE(open.Set(kCrate, "pools[0].rolls", "[1, 5]").has_value());
+    open.CancelDrag();
+    CHECK(crate() == after);
+    CHECK(open.OnDisk().EntryAt(kCrate)->content->Text() == before);
+    open.CancelDrag(); // of nothing
+    open.EndDrag();
+}
+
 TEST_CASE("chances are those asked for, also after a step back, and what is taken out gives back what it took") {
     const DataGame project("documents-chances");
     Session session = project.Open();
@@ -175,8 +204,8 @@ TEST_CASE("chances are those asked for, also after a step back, and what is take
     REQUIRE(open.Undo(kCrate));
     REQUIRE(open.RemoveRow(kCrate, kEntries + "[4]").has_value());
     CHECK(Need(open.Find("loot_tables", "crate")).content->Text() == before);
-    REQUIRE(open.RemoveRow(kCrate, kEntries + "[0]", 2).has_value());
-    CheckNear(ChancesIn(open, kCrate), {0.15, 0.65, 0.2});
+    REQUIRE(open.RemoveRow(kCrate, kEntries + "[0]").has_value());
+    CheckNear(ChancesIn(open, kCrate), {0.375, 0.125, 0.5});
 
     // One alone has all of it; the last of them goes as any row does.
     CheckNear(ChancesIn(open, kKit), {1.0});
@@ -195,7 +224,7 @@ TEST_CASE("chances are those asked for, also after a step back, and what is take
         CHECK_FALSE(open.SetChance(kCrate, kEntries + row, 0.5).has_value());
         CHECK_FALSE(open.RemoveRow(kCrate, kEntries + row).has_value());
     }
-    CHECK_FALSE(open.RemoveRow(kCrate, kEntries + "[0]", 9).has_value());
+    CHECK_FALSE(open.SetChance(kCrate, kEntries + "[0]", 0.5, 9).has_value());
     CHECK_FALSE(open.SetChance(kSmith, "offers[0]", 0.5).has_value());
     CHECK_FALSE(open.ChancesOf("loot/gone.json", kEntries).has_value());
     CHECK_FALSE(open.ChancesOf(kCrate, "nothing").has_value());
@@ -396,6 +425,13 @@ TEST_CASE("a save whose drafts could not all be written is begun again") {
     const auto ended = Save(session);
     CHECK(ended.at(kCrate).state == SaveState::Draft);
     CHECK(ended.at(kNailer).state == SaveState::Saved);
+    // What is typed after that is in no draft yet.
+    CHECK(open.Unkept().empty());
+    REQUIRE(open.BeginDrag(kCrate).has_value());
+    REQUIRE(open.Set(kCrate, "pools[0].rolls", "[9, 2]").has_value());
+    CHECK(open.Unkept() == Said{kCrate});
+    open.CancelDrag();
+    CHECK(open.Unkept().empty());
 }
 
 TEST_CASE("an index that was written once of its two times is finished by the next save") {
