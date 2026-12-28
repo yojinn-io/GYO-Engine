@@ -14,7 +14,8 @@ namespace GYO::Plugins::Imgui {
 
 // Adds a font file's bytes to an atlas at this size in pixels (the size Dear ImGui draws text at unless a window pushes
 // another) and answers it. Bytes that are not a font stop at Dear ImGui's assertion (IM_ASSERT is GYO_ASSERT). The
-// atlas reads the bytes in place and never frees them: they must outlive it.
+// atlas copies the bytes in this call (ImFontAtlas::AddFont in Dear ImGui 1.92.5): they need not outlive it, and an
+// ImFontConfig's FontData is the copy, not what was given.
 ImFont* AddFontFromBytes(ImFontAtlas& atlas, std::span<const std::byte> bytes, float sizePixels);
 
 // Merges a font file's bytes into the font added last (Dear ImGui's ImFontConfig::MergeMode) and answers that font: a

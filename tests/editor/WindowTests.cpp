@@ -238,13 +238,15 @@ public:
         }
         FAIL("there is no " << widget.back());
     }
-    void Press(const MouseButton button) { Send(I::MouseButtonInput{button, ButtonState::Pressed, at_}); }
+    // Whether it is the second of a double click is said here: how long ago the last one was is up to how fast this machine is.
+    void Press(const MouseButton button, const bool isSecond = false) {
+        context->IO.MouseDoubleClickTime = isSecond ? 3600.0F : 0.0F;
+        Send(I::MouseButtonInput{button, ButtonState::Pressed, at_});
+    }
     void Release(const MouseButton button) { Send(I::MouseButtonInput{button, ButtonState::Released, at_}); }
     void Click() {
         Press(MouseButton::Left);
         Release(MouseButton::Left);
-        // The next click is one of its own, not the second of a double click.
-        Frames(2);
     }
     void Drag(const MouseButton button, const float right, const float down) {
         MoveTo(0, 0);
@@ -257,6 +259,7 @@ public:
         at_.y += down;
         Send(I::CursorMoved{at_});
     }
+    ImVec2 Mouse() const { return {at_.x, at_.y}; }
     // From the mouse, which is on it, to its left end: how far it can be pressed.
     int WidthOf(const ImGuiID widget) {
         int width = 0;
@@ -291,7 +294,7 @@ public:
         MoveOver(widget);
         Press(MouseButton::Left);
         Release(MouseButton::Left);
-        Press(MouseButton::Left);
+        Press(MouseButton::Left, true);
         Release(MouseButton::Left);
         Type(text);
     }
@@ -338,6 +341,36 @@ std::vector<ImVec2> Drawn(const ImU32 color) {
 }
 
 bool Has(const ImU32 color) { return !Drawn(color).empty(); }
+
+// Where each letter of a part of the window is: a picture with four corners, which a plain area is not.
+std::vector<ImRect> LettersIn(const ImGuiWindow& part) {
+    const ImDrawList& list = *part.DrawList;
+    std::vector<ImRect> letters;
+    for (const ImDrawCmd& command : list.CmdBuffer) {
+        for (unsigned i = 0; i + 6 <= command.ElemCount; i += 3) {
+            const ImDrawIdx* const corners = list.IdxBuffer.Data + command.IdxOffset + i;
+            const ImDrawVert& first = list.VtxBuffer[static_cast<int>(command.VtxOffset + corners[0])];
+            const ImDrawVert& across = list.VtxBuffer[static_cast<int>(command.VtxOffset + corners[2])];
+            if (corners[3] != corners[0] || corners[4] != corners[2] || first.uv.x == across.uv.x || first.uv.y == across.uv.y) continue;
+            letters.emplace_back(first.pos, across.pos);
+        }
+    }
+    return letters;
+}
+
+// No word is over another. The pictures of letters beside each other may meet at their edges.
+bool IsTextApart(const ImGuiWindow& part) {
+    const std::vector<ImRect> letters = LettersIn(part);
+    REQUIRE_FALSE(letters.empty());
+    for (std::size_t i = 0; i < letters.size(); ++i) {
+        for (std::size_t other = i + 1; other < letters.size(); ++other) {
+            ImRect both = letters[i];
+            both.ClipWith(letters[other]);
+            if (both.GetWidth() > 0 && both.GetHeight() > 0 && both.GetArea() > 0.3F * std::min(letters[i].GetArea(), letters[other].GetArea())) return false;
+        }
+    }
+    return true;
+}
 
 // From the south and above, so that both sides of the wall are seen.
 void LookDown(User& user) {
@@ -664,6 +697,12 @@ TEST_CASE("the keys and the mouse move the eye as the hints say") {
     CHECK(std::abs(view().yaw - before.yaw) > 0.1F);
     CHECK(OffMiddle(view(), kChest801) < 1e-3F);
     CHECK(user.Map().Chosen() == Ids{801});
+    // What was looked at stays in the middle, chosen or not.
+    user.Map().AimAtChosen();
+    user.Map().Choose({});
+    user.Drag(MouseButton::Left, -80, 0);
+    CHECK(OffMiddle(view(), kChest801) < 1e-3F);
+    user.Map().Choose({801});
     user.Key(KeyCode::AltLeft, ButtonState::Released);
 
     // A key while a menu is open is not the view's.
@@ -976,6 +1015,7 @@ TEST_CASE("why no map opens is said") {
     user.Settle();
     CHECK(user.Window().Map() == nullptr);
     CHECK(Says("マップ「town」を開けません"));
+    CHECK(PartOf({"view"}).Size.y > 700); // of 900
     CHECK(Says("素材の一覧（カタログ）を読み込めません"));
     CHECK(Says("問題 "));
     // In the language of now.
@@ -1039,6 +1079,7 @@ TEST_CASE("settings that cannot be read are said, and put aside before others ar
     User user(root, ProjectFolder(root));
     user.Settle();
     CHECK(Says("設定に問題があります"));
+    CHECK(IsTextApart(PartOf({"bar"})));
     CHECK(ReadFile(root / "user/settings.json") == newer);
 }
 
@@ -1172,7 +1213,7 @@ TEST_CASE("the next time the last game opens, its map seen from where it was") {
     CHECK(user.Map().View().yaw == doctest::Approx(left.yaw));
 }
 
-TEST_CASE("every icon is lines of its own in its square; a name there is none of is the unknown one") {
+TEST_CASE("every icon is a character of its own in its square; a name there is none of is the unknown one") {
     User user(MakeTown("window-icons"));
     user.Settle();
     alsoDraw = [] {
@@ -1180,33 +1221,38 @@ TEST_CASE("every icon is lines of its own in its square; a name there is none of
             const ImVector<ImDrawVert>& all = ImGui::GetWindowDrawList()->VtxBuffer;
             const int first = all.Size;
             Gui::DrawIcon(name, {0, 0}, size, IM_COL32_BLACK);
-            std::vector<std::pair<float, float>> points;
-            for (int i = first; i < all.Size; ++i) {
-                if (all[i].col == IM_COL32_BLACK) points.emplace_back(all[i].pos.x, all[i].pos.y); // no edge that fades
+            return std::vector<ImDrawVert>(all.begin() + first, all.end());
+        };
+        const auto pictureOf = [](const std::vector<ImDrawVert>& corners) { return std::pair(corners.front().uv.x, corners.front().uv.y); };
+        std::vector<std::pair<float, float>> pictures;
+        for (const Gui::NamedIcon& icon : Gui::kIcons) {
+            CAPTURE(icon.name);
+            CHECK(icon.codepoint < 0xF900); // from there on they are also Chinese ones
+            for (const float size : {16.0F, 22.0F}) {
+                const auto corners = drawn(icon.name, size);
+                REQUIRE(corners.size() == 4);
+                CHECK(std::ranges::all_of(corners, [&](const ImDrawVert& at) {
+                    return at.col == IM_COL32_BLACK && at.pos.x >= -1 && at.pos.y >= -1 && at.pos.x <= size + 1 && at.pos.y <= size + 1;
+                }));
+                CHECK(std::max(corners[2].pos.x - corners[0].pos.x, corners[2].pos.y - corners[0].pos.y) > size * 0.75F);
             }
-            return points;
-        };
-        const auto file = Need(GYO::Engine::Json::Parse(ReadFile(kContract / "../../../tools/editor/foundation/icons/icons.json")));
-        std::vector<std::vector<std::pair<float, float>>> shapes;
-        for (const auto& icon : *file.Root().AsObject()->Find("icons")->AsObject()) {
-            CAPTURE(icon.key);
-            const auto points = drawn(icon.key, 22);
-            CHECK(points.size() >= 3);
-            CHECK(std::ranges::all_of(points, [](const auto& at) { return at.first > 0 && at.second > 0 && at.first < 22 && at.second < 22; }));
-            CHECK(std::ranges::find(shapes, points) == shapes.end());
-            CHECK((drawn("no such icon", 22) == points) == (icon.key == "unknown"));
-            shapes.push_back(points);
+            const auto picture = pictureOf(drawn(icon.name, 22));
+            CHECK(std::ranges::find(pictures, picture) == pictures.end());
+            CHECK((pictureOf(drawn("no such icon", 22)) == picture) == (icon.name == "unknown"));
+            pictures.push_back(picture);
         }
-        // The end of a line is round; one that is filled is one piece.
-        CHECK(std::ranges::max(drawn("back", 22)).first > 18);
-        CHECK(drawn("play", 22).size() == 3);
-        // Twice as large, its lines too.
-        const auto width = [&](const float size) {
-            const auto points = drawn("door", size);
-            const auto [low, high] = std::ranges::minmax_element(points);
-            return high->first - low->first;
-        };
-        CHECK(width(44) + 1 == doctest::Approx(2 * (width(22) + 1))); // half a pixel at each side fades
+        CHECK(ImGui::GetIO().Fonts->Fonts.Size == 2); // the text's, and the icons' only once
+    };
+    user.Frames(1);
+    CHECK(alsoDraw == nullptr);
+    // As fine as the text on a screen of two pixels for one.
+    user.World().ResourceMut<C::CameraTargetSizes>()->Set(C::kMainTarget, C::TargetSize{{2560, 1800}, 2.0F});
+    user.Settle();
+    alsoDraw = [] {
+        const auto& fonts = ImGui::GetIO().Fonts->Fonts;
+        Gui::DrawIcon("unknown", {0, 0}, 16, IM_COL32_BLACK); // there is none in the window without a game
+        CHECK(fonts[0]->CurrentRasterizerDensity == 2);
+        CHECK(fonts[1]->CurrentRasterizerDensity == 2);
     };
     user.Frames(1);
     CHECK(alsoDraw == nullptr);
@@ -1276,6 +1322,40 @@ TEST_CASE("a hint there is no room for beside the last begins a line, whole") {
         }
         CHECK(lines.front() == 3);
         CHECK(lines.back() == 1);
+        // As far from each other as from the edge.
+        ImGui::SetNextWindowSize({1000, 200});
+        ImGui::Begin("hints apart");
+        const float edge = ImGui::GetCursorScreenPos().x;
+        Gui::DrawHints({{"M", "M"}, {"M", "M"}});
+        const std::vector<ImRect> letters = LettersIn(*ImGui::GetCurrentWindow());
+        const std::size_t first = letters.size() - 4; // after the window's title
+        CHECK(letters[first + 2].Min.x - letters[first + 1].Max.x == doctest::Approx(letters[first].Min.x - edge).epsilon(0.15));
+        ImGui::End();
+    };
+    user.Frames(1);
+    CHECK(alsoDraw == nullptr);
+}
+
+TEST_CASE("a button goes beside the one before it where there is room for all of it, and else below") {
+    User user(MakeTown("window-beside"));
+    user.Settle();
+    alsoDraw = [] {
+        std::array<int, 2> times{};
+        for (int width = 200; width <= 400; ++width) {
+            ImGui::SetNextWindowSize({static_cast<float>(width), 200});
+            ImGui::Begin(("beside" + std::to_string(width)).c_str());
+            const float right = ImGui::GetCursorScreenPos().x + ImGui::GetContentRegionAvail().x;
+            ImGui::Button("The first one");
+            const ImRect first(ImGui::GetItemRectMin(), ImGui::GetItemRectMax());
+            Gui::BesideIfRoom("The second one");
+            ImGui::Button("The second one");
+            const bool isBeside = ImGui::GetItemRectMin().y == first.Min.y;
+            ++times[isBeside ? 1 : 0];
+            CHECK(isBeside == (first.Max.x + ImGui::GetStyle().ItemSpacing.x + ImGui::GetItemRectSize().x <= right));
+            ImGui::End();
+        }
+        CHECK(times[0] > 0);
+        CHECK(times[1] > 0);
     };
     user.Frames(1);
     CHECK(alsoDraw == nullptr);
@@ -1286,6 +1366,7 @@ TEST_CASE("in both languages the words have their room in a narrow window as in 
     std::string scene = kScene;
     const std::string last = "{\"id\": 804,";
     scene.insert(scene.find(last), R"({"id": 1, "set": "doors", "data": {"hinge": [12.0, 1.0, 9.0], "yaw": 0.0, "width": 1.0, "height": 2.1, "thickness": 0.1, "swing": 1.5, "open": false, "color": [0.4, 0.3, 0.2]}},
+    {"id": 201, "set": "pickups", "data": {"at": [10.0, 1.0, 9.0], "yaw": 0.0, "content": {}, "respawn": {"seconds": 30}}},
     )");
     WriteFile(ContentFolder(root) / kPath, scene);
     const Workspace workspace(Utf8(root / "user"), "object_fps_pvp", ProjectFolder(root));
@@ -1308,11 +1389,16 @@ TEST_CASE("in both languages the words have their room in a narrow window as in 
             for (const Ids& chosen : {Ids{}, Ids{1}, Ids{1, 801}}) {
                 user.Map().Choose(chosen);
                 user.Settle();
+                std::size_t letters = 0;
                 for (const Gui::Hint& hint : user.Map().Hints({level::AllWords(), language})) {
                     CAPTURE(hint.does);
                     CHECK(Says(hint.key));
                     CHECK(Says(hint.does));
+                    letters += static_cast<std::size_t>(std::ranges::count_if(hint.key + hint.does, [](const char c) { return c != ' ' && (c & 0xC0) != 0x80; }));
                 }
+                CHECK(LettersIn(PartOf({"editor"})).size() == letters); // nothing of them is cut away
+                CHECK(IsTextApart(PartOf({"editor"})));
+                CHECK(IsTextApart(PartOf({"bar"})));
                 // Nothing goes out of its part, and choosing does not change the size of the view.
                 for (const std::string part : {"editor", "bar", "roof", "notice"}) {
                     CAPTURE(part);
@@ -1325,6 +1411,11 @@ TEST_CASE("in both languages the words have their room in a narrow window as in 
             const int person = widthOf({"view", "###person"});
             if (whole == 0) whole = person;
             CHECK(person == whole);
+            const float row = user.Mouse().y;
+            user.MoveOver({"view", "##snap"});
+            CHECK((user.Mouse().y == row || width < 1920)); // beside it where there is room
+            const int slider = widthOf({"roof", "##roof"});
+            CHECK(user.Mouse().x + static_cast<float>(slider) / 2 == doctest::Approx(PartOf({"roof"}).Rect().GetCenter().x).epsilon(0.002));
         }
     }
     // Beside its label, as long as that is.
@@ -1334,6 +1425,31 @@ TEST_CASE("in both languages the words have their room in a narrow window as in 
     const std::size_t label = said.find("最初から開いている");
     REQUIRE(label != std::string::npos);
     CHECK(said.substr(label, said.find("いいえ", label) - label).find('\n') == std::string::npos);
+    // In a group as well.
+    user.Map().Choose({201});
+    user.Settle();
+    const std::size_t inGroup = said.find("再出現までの時間");
+    REQUIRE(inGroup != std::string::npos);
+    CHECK(said.substr(inGroup, said.find("30", inGroup) - inGroup).find('\n') == std::string::npos);
+}
+
+TEST_CASE("the label of a place, which is over its numbers, does not push the other values aside") {
+    const auto valueOf = [](const std::string& name, const std::string& label) {
+        const auto root = MakeTown(name);
+        std::string text = ReadFile(DescriptionPath(ProjectFolder(root)));
+        const std::string place = "\"en\": \"Position\"";
+        REQUIRE(text.find(place) != std::string::npos);
+        for (std::size_t at = 0; (at = text.find(place, at)) != std::string::npos; at += label.size()) text.replace(at, place.size(), "\"en\": \"" + label + "\"");
+        WriteFile(DescriptionPath(ProjectFolder(root)), text);
+        User user(root, ProjectFolder(root));
+        user.Settle();
+        user.Window().Speak(Language::English);
+        user.Map().Choose({801});
+        user.Settle();
+        user.MoveOver({"properties", "801", "yaw", "##value"});
+        return user.Mouse().x - static_cast<float>(user.WidthOf(IdOf({"properties", "801", "yaw", "##value"})));
+    };
+    CHECK(valueOf("window-place-short", "Position") == doctest::Approx(valueOf("window-place-long", "Where it stands in the map")).epsilon(0.001));
 }
 
 TEST_CASE("the names under the tray's icons are whole, in both languages; the longer they are the fewer are in a line") {
@@ -2286,13 +2402,50 @@ TEST_CASE("of several, one that has not what the others have keeps what it has, 
     user.Enter({"properties", "1", "respawn", "seconds", "##value"}, "6");
     user.Tap(KeyCode::Enter);
     user.Map().Choose({1, 2});
-    for (const Language language : {Language::English, Language::Japanese}) {
-        user.Window().Speak(language);
+    user.MoveOver({"properties", "1", "respawn", "###field.take_out"});
+    const ImVec2 takeOut = user.Mouse(); // however wide the part is: its right edge stays
+    const auto isBesideAt = [&](const int width) {
+        CAPTURE(width);
+        // Its left edge is dragged.
+        const float now = PartOf({"properties"}).Size.x;
+        user.MoveBy(PartOf({"properties"}).Pos.x - user.Mouse().x);
+        for (int left = 0; left < 20 && context->HoveredId == 0; ++left) user.MoveBy(-1);
+        user.Press(MouseButton::Left);
+        user.MoveBy(now - static_cast<float>(width));
+        user.Release(MouseButton::Left);
         user.Settle();
+        REQUIRE(PartOf({"properties"}).Size.x == static_cast<float>(width));
+        user.MoveBy(takeOut.x - user.Mouse().x, takeOut.y - user.Mouse().y);
         const ImGuiID back = IdOf({"properties", "1", "respawn", "###field.back"});
-        user.MoveOver({"properties", "1", "respawn", "###field.take_out"});
         for (int left = 0; left < 60 && context->HoveredId != back; ++left) user.MoveBy(-1);
         CHECK(user.WidthOf(back) >= SquareSide());
+        const float icons = user.Mouse().x;
+        // Nor does one touch another.
+        for (int apart = 0; apart < 3; ++apart) {
+            CHECK(context->HoveredId == 0);
+            user.MoveBy(-1);
+        }
+        // The button is in their row, or in the next under the value, not under its label.
+        const ImGuiID fill = IdOf({"properties", "1", "respawn", "###field.fill"});
+        const ImRect all = PartOf({"properties"}).Rect();
+        const auto isInRow = [&] {
+            while (context->HoveredId != fill && user.Mouse().x > all.Min.x) user.MoveBy(-4);
+            return context->HoveredId == fill;
+        };
+        if (isInRow()) return true;
+        user.MoveBy(icons - user.Mouse().x, static_cast<float>(SquareSide()) + context->Style.ItemSpacing.y);
+        REQUIRE(isInRow());
+        CHECK(user.Mouse().x - static_cast<float>(user.WidthOf(fill)) > all.Min.x + all.GetWidth() / 3);
+        return false;
+    };
+    int wide = 500;
+    int narrow = 350;
+    REQUIRE(isBesideAt(wide));
+    REQUIRE_FALSE(isBesideAt(narrow));
+    // About the least width it is beside them at is where it would be the first to touch them.
+    while (wide - narrow > 4) {
+        const int middle = (wide + narrow) / 2;
+        (isBesideAt(middle) ? wide : narrow) = middle;
     }
     user.Command(KeyCode::Z);
     user.Activate({"properties", "1", "respawn", "###field.fill"});
@@ -3027,6 +3180,12 @@ TEST_CASE("the build that is asked is chosen in the game's menu; one that is gon
         CHECK(PartOf({"bar"}).ScrollMax.y == 0);
         if (high == 0) high = PartOf({"bar"}).Size.y;
         CHECK((PartOf({"bar"}).Size.y > high) == (width == 900));
+    }
+    for (std::int32_t width = 900; width < 1600; width += 10) {
+        CAPTURE(width);
+        user.World().ResourceMut<C::CameraTargetSizes>()->Set(C::kMainTarget, C::TargetSize{{width, 900}, 1.0F});
+        user.Settle();
+        CHECK(PartOf({"bar"}).ScrollMax.x == 0);
     }
     user.Window().Speak(Language::Japanese);
     choose(elsewhere);
