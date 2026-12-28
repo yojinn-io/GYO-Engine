@@ -22129,8 +22129,8 @@
     "pvp-settings-page-declaration 11.3"
    ],
    "file": "games/object_fps_pvp/src/client/Console.cpp",
-   "find": "    } else if (!allowed) {\n        log.Print(name",
-   "replace": "    } else if (false) {\n        log.Print(name",
+   "find": "access == ConsoleAccess::WhenAllowed && !call.rights.checks",
+   "replace": "access == ConsoleAccess::WhenAllowed && false",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: console: what needs to be allowed*",
    "expect": "pvp-console-not-allowed"
