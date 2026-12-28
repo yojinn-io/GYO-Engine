@@ -2850,9 +2850,6 @@ void BuildWorld(O::WorldSetup& setup, const WorldOptions& options, const WorldEn
     // What a step took off the ground (written by the authority's MoveItems, read by its SearchItems), after the weapon
     // picked up: every authority number before it stays.
     A::AuthorityEntry(setup).Message<TakenOffGround>("TakenOffGround");
-    // A stack used up (written by the authority's RemoveEmptyStacks, read by its MoveItems), after what was taken off the
-    // ground: every authority number before it stays.
-    A::AuthorityEntry(setup).Message<StackUsedUp>("StackUsedUp");
     // The leg of each Match World (world-generation-gate declaration revision 2, 3). WorldLeg itself is the
     // Product's (SetGameNet): the net Module registers it in every networked World.
     if (networked) r.Resource<ThisLeg>({.name = "ThisLeg"});
@@ -2895,6 +2892,9 @@ void BuildWorld(O::WorldSetup& setup, const WorldOptions& options, const WorldEn
     if (networked) N::NetEntry(setup).Replicate<BodyEffects>("BodyEffects", BodyEffectsCodec(), {.privateComponent = true});
     // Using an item, after the effects its items give.
     RegisterUseItems(setup);
+    // A stack used up (written by the authority's RemoveEmptyStacks, read by its MoveItems), after the use of items: every
+    // authority number before it stays.
+    A::AuthorityEntry(setup).Message<StackUsedUp>("StackUsedUp");
 
     setup.Prepare([options, end](K::World& world) -> Base::Result<void, O::OrchestrationError> {
         const sim::ArenaContent& arena = options.content->arenas[options.arena];

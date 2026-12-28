@@ -257,8 +257,8 @@ void Search(MoveStep& step, const Interacted& used) {
 
 // The quick slot after its stack was used up: the next of the same the actor carries (PlanRefill), as if the actor had
 // moved it there.
-void Refill(MoveStep& step, const ItemTree& own, const K::EntityId actor, const std::uint32_t definition) {
-    if (const auto place = PlanRefill(own, QuickSlot(step.rules), definition)) CarryOut(step, own, nullptr, actor, Reached::Own, *place, {});
+void Refill(MoveStep& step, const ItemTree& own, const K::EntityId actor, const StackUsedUp& was) {
+    if (const auto place = PlanRefill(own, was.slot, was.definition)) CarryOut(step, own, nullptr, actor, Reached::Own, *place, {});
 }
 
 // The hand after the actor's moves of the step, in the step itself: a Client never sees the items moved and the hand not.
@@ -387,13 +387,13 @@ K::SystemResult MoveItems(K::MessageReader<Interacted> interacted, K::MessageRea
         std::vector<const Interacted*> uses;
         std::vector<const PickUpAsked*> pickUps;
         std::vector<ItemAsked> requests;
-        std::optional<std::uint32_t> refill;  // of which definition
+        const StackUsedUp* refill = nullptr;  // the quick slot's
     };
     std::map<K::EntityId, Work> work;
     for (const Interacted* used : interacted.Read()) work[used->actor].uses.push_back(used);
     for (const PickUpAsked* asked : pickUps.Read()) work[asked->actor].pickUps.push_back(asked);
     for (const StackUsedUp* stack : usedUp.Read()) {
-        if (players.Contains(stack->holder) && stack->slot == QuickSlot(*rules)) work[stack->holder].refill = stack->definition;
+        if (players.Contains(stack->holder) && stack->slot == QuickSlot(*rules)) work[stack->holder].refill = stack;
     }
     if (!requests.inbox.Read().Empty()) {
         std::map<std::uint64_t, K::EntityId> owned;
@@ -455,7 +455,11 @@ K::SystemResult MoveItems(K::MessageReader<Interacted> interacted, K::MessageRea
             requests.record->Keep(request.user, ItemRequestRecord::Kept{request.request, outcome.refused, outcome.left});
             requests.outbox->Put(ItemRequestResult{request.peer, request.request, outcome.refused, outcome.left});
         }
-        if (const Item next{todo.refill.value_or(0)}; todo.refill && !refusal(PlayerAction::Move, &next)) Refill(step, tree, actor, next.definition);
+        if (todo.refill != nullptr) {
+            // Not of one that died in this step: what it carried is its corpse's.
+            const Item next{todo.refill->definition};
+            if (!refusal(PlayerAction::Move, &next)) Refill(step, tree, actor, *todo.refill);
+        }
         HandFollows(step, reads, tree, actor);
     }
     Commit(itemStep, writes.commit, reads.stacks);
