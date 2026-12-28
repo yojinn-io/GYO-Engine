@@ -44,6 +44,7 @@
 
 #include <algorithm>
 #include <memory>
+#include <string_view>
 #include <vector>
 
 namespace object_fps_pvp::client {
@@ -71,6 +72,10 @@ struct Opened final {
     static constexpr bool kInSummary = false;
     std::vector<GYO::Kernel::EntityId> things;
     [[nodiscard]] bool Has(const GYO::Kernel::EntityId id) const noexcept { return std::ranges::find(things, id) != things.end(); }
+};
+// ForgetOpened as an order target (UseFocus writes Opened after it).
+struct ForgetOpenedSystem final {
+    static constexpr std::string_view kName = "object_fps_pvp.ForgetOpened";
 };
 // Whether the inventory has one of what was opened searched, and what is in it.
 [[nodiscard]] inline bool Searches(const InventorySnapshot& inventory, const Opened& opened) noexcept {

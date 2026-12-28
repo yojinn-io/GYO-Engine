@@ -13,6 +13,18 @@
 
 namespace object_fps_pvp::present {
 
+// The light a sky gives the arena's things: two cubes baked from it.
+struct SkyLight final {
+    // The cubes' asset ids: what a rough surface and what a shiny one sees of the sky.
+    std::string diffuse;
+    std::string specular;
+    // cd/m^2 (none: render's own, EnvironmentMapLight::intensity).
+    std::optional<float> intensity{};
+    // The share of its colour the diffuse light loses, 0 to 1 (1: grey): a blue sky takes the colour out of a brown
+    // wall the sun does not reach.
+    float diffuseDesaturation = 0.0F;
+};
+
 struct Sky final {
     std::string id;
     // The cube's asset id.
@@ -21,6 +33,8 @@ struct Sky final {
     std::optional<float> brightness;
     // Turned about the world's Y axis.
     float rotationDegrees = 0.0F;
+    // None: the sky is seen and lights nothing (the arena's things show their own colours).
+    std::optional<SkyLight> light{};
 };
 
 // skies/skies.json (version 1).
@@ -29,7 +43,8 @@ struct SkySettings final {
 };
 
 // nullopt with error: a member it does not know or of the wrong kind, an empty id or image, an id written twice, a
-// brightness that is not finite and positive, a rotation that is not finite.
+// brightness that is not finite and positive, a rotation that is not finite; a light without both its cubes, with an
+// intensity that is not finite and positive or a desaturation outside 0 to 1.
 [[nodiscard]] std::optional<SkySettings> ParseSkySettings(const std::string& text, std::string& error);
 
 // The sky an arena names (nullptr: it names none, or one the list does not have).

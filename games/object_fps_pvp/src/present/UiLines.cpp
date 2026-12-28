@@ -215,7 +215,7 @@ std::optional<std::string> SlotLabel(const UiLines& lines, const std::string_vie
 
 std::optional<std::string> HolderLabel(const UiLines& lines, const std::string_view name) { return LabelOf(lines, kHolders, name); }
 
-std::optional<std::string> Say(const UiLines& lines, const UiLine line, const std::initializer_list<Filled> values) {
+std::optional<std::string> Say(const UiLines& lines, const UiLine line, const std::span<const Filled> values) {
     // The game gives what the line has, whatever the file's text uses (a program's error otherwise).
     GYO_ASSERT(values.size() == KindOf(line).placeholderCount && "every placeholder of the line is given, once");
     for (const Filled& filled : values) GYO_ASSERT(KindOf(line).Has(filled.placeholder) && "only placeholders the line has are given");
@@ -233,6 +233,12 @@ std::optional<std::string> Say(const UiLines& lines, const UiLine line, const st
     said.append(*text, copied);
     return said;
 }
+
+std::optional<std::string> Say(const UiLines& lines, const UiLine line, const std::initializer_list<Filled> values) {
+    return Say(lines, line, std::span<const Filled>(values.begin(), values.size()));
+}
+
+bool HasPlaceholder(const UiLine line, const std::string_view placeholder) noexcept { return KindOf(line).Has(placeholder); }
 
 std::string ItemLabel(const UiLines& lines, const std::string_view name, const std::uint32_t rounds, const std::uint32_t count) {
     std::optional<std::string> said;

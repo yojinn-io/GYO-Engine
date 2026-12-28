@@ -390,7 +390,7 @@
 ├─ 排隊
 │  └─ 安全屋的 Goxel 圖（使用者做；S2 開工前提醒）
 └─ 更後面
-   ├─ 正式地圖的天空（Poly Haven CC0）｜第 1 個 PR `-sky`：三張 `kiriyu_*` 抬頭看得到 `kloofendal_28d_misty_puresky`（2k，`v8-product-pvp-map-sky-asset-2k`）；使用者在遊戲裡看過後，再定要不要換張或改 4k。第 2 個 PR `-light`（`EnvironmentMapLight` 與另外兩份 `ibl`）等第 1 個合併且使用者看過；宣告 `pvp-map-sky-declaration.zh-Hant.md`
+   ├─ 正式地圖的天空（Poly Haven CC0）｜第 1 個 PR `-sky`：三張 `kiriyu_*` 抬頭看得到 `kloofendal_28d_misty_puresky`（2k，`v8-product-pvp-map-sky-asset-2k`）；使用者在遊戲裡看過，通過（#644）。第 2 個 PR `-light`：天空的環境光照亮這三張圖，AK 的鐵有金屬感；宣告 `pvp-map-sky-declaration.zh-Hant.md`
    ├─ 場景物件：Goxel 方塊模型 → Blender 轉 FBX（Q3 B）
    ├─ 角色與怪物：Blender 低多邊形、要骨架（Q3 B）；第一隻怪物 Hooded spirits（Q4 A）
    ├─ CG：2D 圖＋即時過場（Q1 A＋B）

@@ -140,7 +140,10 @@ struct Filled final {
 
 // The line's text with each of its placeholders replaced by its value (every placeholder the line has is given: the
 // program's error otherwise); nullopt: the file does not write the line.
+[[nodiscard]] std::optional<std::string> Say(const UiLines& lines, UiLine line, std::span<const Filled> values);
 [[nodiscard]] std::optional<std::string> Say(const UiLines& lines, UiLine line, std::initializer_list<Filled> values);
+// Whether the line has the placeholder (its table row, not its text in the file).
+[[nodiscard]] bool HasPlaceholder(UiLine line, std::string_view placeholder) noexcept;
 
 // How an item reads with its count (a stack's) or its rounds (a weapon's; 0: neither, as a save writes them): item.count
 // or item.rounds with its name, or the name alone (neither, or the file does not write that line).

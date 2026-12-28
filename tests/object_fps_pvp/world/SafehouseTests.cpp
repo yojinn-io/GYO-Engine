@@ -471,7 +471,7 @@ TEST_CASE("world: scene: the safehouse's merchant, stash chest and gate stand at
             CHECK_MESSAGE(world->Get<PW::Interactable>(id) != nullptr, "[pvp-safe-fixture-put] E uses it");
             CHECK_MESSAGE(world->Get<P::Collider>(id) != nullptr, "[pvp-safe-fixture-put] the view meets it");
         }
-        CHECK(*world->Get<T::Transform>(kGate) == PW::FixturePose(gate->shape));
+        CHECK(*world->Get<T::Transform>(kGate) == PW::FixturePose(*world->Get<PW::FixtureShape>(kGate)));
         CHECK(world->Get<T::Transform>(kGate)->translation.y == doctest::Approx(1.1F));
         CHECK(world->Get<PW::DeployState>(kGate) != nullptr);
     }

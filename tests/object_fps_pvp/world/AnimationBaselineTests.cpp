@@ -277,7 +277,7 @@ double Angle(const double* a, const double* b) {
 
 TEST_CASE("world: write the third person's pose baseline" * doctest::skip()) {
     const C::CharacterRig& rig = *ShippedContent()->characters.Player().rig;
-    REQUIRE(rig.slots.equipment.values.size() == std::size(kSetNames));
+    RequireSets();
     std::ofstream(kBaselinePath, std::ios::binary) << Write(rig, Cases());
     MESSAGE("wrote " << std::string(kBaselinePath));
 }
@@ -381,7 +381,7 @@ void CheckAgainstBaseline(const C::CharacterRig& rig) {
 
 TEST_CASE("world: the animation profile plays the baseline's clips at its times, its poses within the platforms' tolerances (pvp-profile)") {
     const C::CharacterRig& rig = *ShippedContent()->characters.Player().rig;
-    REQUIRE(rig.slots.equipment.values.size() == std::size(kSetNames));
+    RequireSets();
     CheckAgainstBaseline(rig);
 }
 

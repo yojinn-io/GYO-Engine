@@ -104,10 +104,10 @@ std::string FileOf(Members members, const Members& own) {
 const std::string kBody = R"({"height": 1.8, "radius": 0.25, "eye_height": 1.6, "crouch_height": 1.2, "crouch_eye_height": 1.0})";
 const std::string kHealth = R"({"maximum_hp": 100, "parts": [{"name": "body", "permille": 1000}]})";
 // The players' kind, with a model; and one without, that does not move.
-const Members kPlayers{{"version", "9"}, {"body", kBody}, {"movement", R"({"mode": "walk"})"}, {"health", kHealth},
+const Members kPlayers{{"version", "10"}, {"body", kBody}, {"movement", R"({"mode": "walk", "movement_speed": 3})"}, {"health", kHealth},
                        {"equipment_slots", "[]"}, {"default_weapon", R"("fists/weapon.json")"}, {"model_asset_id", R"("m")"},
                        {"animation_profile_asset_id", R"("p")"}, {"bone_masks_asset_id", R"("b")"}, {"animation_binding", "{}"}};
-const Members kBlocks{{"version", "9"}, {"body", kBody}, {"health", kHealth}, {"remains_seconds", "0.5"}, {"blocks", R"({"body": [1, 1, 1]})"}};
+const Members kBlocks{{"version", "10"}, {"body", kBody}, {"health", kHealth}, {"remains_seconds", "0.5"}, {"blocks", R"({"body": [1, 1, 1]})"}};
 } // namespace
 
 TEST_CASE("PvP characters: what a character file of the players' kind and of another must have, and must not") {
@@ -115,7 +115,7 @@ TEST_CASE("PvP characters: what a character file of the players' kind and of ano
     std::string error;
     const auto player = C::ParseCharacter(FileOf(kPlayers, {}), true, error);
     REQUIRE_MESSAGE(player.has_value(), error);
-    CHECK(player->movementAbility == MovementAbility{});
+    CHECK(player->movementAbility == MovementAbility{.movementSpeed = 3.0F});
     CHECK_FALSE(player->remainsSeconds.has_value());
     CHECK(player->blocks.empty());
     CHECK(player->defaultWeapon == "fists/weapon.json");
@@ -133,11 +133,14 @@ TEST_CASE("PvP characters: what a character file of the players' kind and of ano
         std::string why;
     };
     const std::vector<Refused> refused{
-        {true, {{"version", "8"}}, "unsupported version"},
-        {true, {{"version", "10"}}, "unsupported version"},
+        {true, {{"version", "9"}}, "unsupported version"},
+        {true, {{"version", "11"}}, "unsupported version"},
         {true, {{"body", ""}}, "missing member body"},
         {true, {{"movement", ""}}, "missing member movement"},
         {false, {{"movement", "{}"}}, "missing member mode"},
+        // What a movement must say depends on whose it is.
+        {true, {{"movement", R"({"mode": "walk", "movement_speed": 3, "step_height": 0.5})"}}, "step_height of the players' character"},
+        {false, {{"movement", R"({"mode": "walk", "movement_speed": 3})"}}, "missing member turn_degrees_per_second"},
         // A misspelt member is not the same as none.
         {false, {{"movment", R"({"mode": "walk"})"}}, "the character takes no 'movment'"},
         {true, {{"equipment_slots", ""}}, "missing member equipment_slots"},

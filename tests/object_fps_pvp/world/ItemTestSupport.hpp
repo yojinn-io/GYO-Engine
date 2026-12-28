@@ -38,7 +38,7 @@ inline std::uint32_t AddPouch(K::World& world) {
 struct ItemMatch : PlayedMatch {
     std::uint64_t number = 100;
 
-    explicit ItemMatch(std::shared_ptr<const PW::GameContent> content = ShippedContent(), const std::size_t stage = 0, const std::size_t arena = 0)
+    explicit ItemMatch(std::shared_ptr<const PW::GameContent> content = ShippedContent(), const std::size_t arena = 0, const std::size_t stage = 0)
         : PlayedMatch(std::move(content), Survival(), arena, &WithItemDriver, stage) { Run(3); }
 
     // A player at feet facing yaw, carrying the list.
