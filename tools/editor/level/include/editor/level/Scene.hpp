@@ -50,6 +50,14 @@ struct Scene final {
     friend bool operator==(const Scene& a, const Scene& b);
 };
 
+struct Difference final {
+    enum class Is : std::uint8_t { OnlyMine = 1, OnlyTheirs, Other };
+    std::shared_ptr<const SceneObject> thing; // theirs only when there is none of mine
+    Is is;
+};
+// By their ids: in the order of mine, then those only they have.
+[[nodiscard]] std::vector<Difference> DifferencesOf(const Scene& mine, const Scene& theirs);
+
 // The largest id of each kind.
 using Marks = std::map<std::string, std::uint64_t, std::less<>>;
 

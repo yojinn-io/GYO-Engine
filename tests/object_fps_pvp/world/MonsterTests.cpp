@@ -299,17 +299,19 @@ TEST_CASE("world: monsters: a ray meets the same with the capsule around a body 
         if (!kind.rig) kinds.push_back(kind);
     }
     REQUIRE(kinds.size() >= 3U);
-    // One with an arm out to a side and one out to the back: no kind above has a box beside its middle.
-    C::CharacterDefinition armed = kinds.front();
-    armed.name = "armed";
+    // One with an arm out to a side, another with one out to the back: no kind above has a box beside its middle. One kind
+    // with both would hide a capsule too narrow for either, as the other arm reaches as far.
+    const C::CharacterDefinition armless = kinds.front();
     for (const bool side : {true, false}) {
+        C::CharacterDefinition armed = armless;
+        armed.name = side ? "side arm" : "back arm";
         C::HitShapeDefinition arm = armed.hitShapes.front();
         arm.offset = side ? Math::Vec3{-0.9F, 0.9F, 0.0F} : Math::Vec3{0.0F, 0.4F, -0.9F};
         arm.half = side ? Math::Vec3{0.3F, 0.1F, 0.1F} : Math::Vec3{0.1F, 0.1F, 0.3F};
         armed.hitShapes.push_back(arm);
+        armed.enclosing = C::EnclosingCapsule(armed.hitShapes);
+        kinds.push_back(std::move(armed));
     }
-    armed.enclosing = C::EnclosingCapsule(armed.hitShapes);
-    kinds.push_back(std::move(armed));
     for (const C::CharacterDefinition& kind : kinds) {
         CAPTURE(kind.name);
         REQUIRE_MESSAGE(kind.enclosing.has_value(), "[mb-capsule]");

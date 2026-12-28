@@ -24,6 +24,7 @@
 #include "object_fps_pvp/world/Fixtures.hpp"
 #include "object_fps_pvp/world/Interaction.hpp"
 #include "object_fps_pvp/world/ItemTree.hpp"
+#include "object_fps_pvp/world/LootChests.hpp"
 #include "object_fps_pvp/world/Monsters.hpp"
 #include "object_fps_pvp/world/NetChannels.hpp"
 #include "object_fps_pvp/world/RoundEnd.hpp"
@@ -59,6 +60,7 @@
 #include "engine/physics_3d/Shapes.hpp"
 #include "engine/picking/PickingState.hpp"
 #include "engine/asset/AssetId.hpp"
+#include "engine/ui/UiLayout.hpp"
 #include "engine/ui/UiNode.hpp"
 #include "engine/ui/UiRoot.hpp"
 #include "engine/ui/UiText.hpp"
@@ -4246,6 +4248,48 @@ TEST_CASE("client: single player: refused entries that cannot be moved to the st
                   "[sv-solo-stash-retried] " << FileText(path));
 }
 
+// What a single player's game brings back replaces the carried list, and the receipt of the multiplayer game still open
+// would then empty it (quest-core declaration 2.6).
+TEST_CASE("client: single player: while a multiplayer game's hand-in has no receipt in the save, no game takes the carried list") {
+    TempDirectory directory;
+    const std::string path = PC::SavePath(directory.Utf8());
+    PC::PlayerSave save = EnteringSave();
+    save.entry = PC::SaveEntry{7, 9, 1, PC::EntryAddress{"127.0.0.1:40000"}, std::nullopt, false};
+    // The field takes the carried list; as shipped, the training ground reads nothing of it and the safehouse shows a copy.
+    bool takes = true;
+    bool enters = false;
+    std::string map = "pvp_training_v1";
+    SUBCASE("handed in, no receipt") {}
+    SUBCASE("handed in, no receipt: a stage that takes nothing") {
+        takes = false;
+        enters = true;
+    }
+    SUBCASE("handed in, no receipt: the safehouse") {
+        takes = false;
+        enters = true;
+        map = "safehouse_team";
+    }
+    SUBCASE("the receipt written") {
+        save.entry->received = true;
+        enters = true;
+    }
+    REQUIRE(PC::WriteSave(path, save).has_value());
+    const std::string before = FileText(path);
+    Setup setup(1, 4, 0, PC::ScreenChange{}, directory.Utf8(), std::nullopt, {}, 0, {}, nullptr, takes ? AllOnField() : ShippedContent());
+    setup.Load();
+    setup.Press(I::KeyCode::Enter);  // シングルプレイ
+    REQUIRE(setup.Screen().screen == PC::Screen::SoloRoom);
+    setup.Load();
+    ChooseMap(setup, map);
+    setup.Press(I::KeyCode::Enter);  // 開始
+    setup.Frames(2);
+    CHECK_MESSAGE((setup.Screen().screen == PC::Screen::SoloGame) == enters, "[qc-unsettled-solo] " << setup.Binding("status"));
+    if (!enters) {
+        CHECK_MESSAGE(setup.Binding("status") == "前の対戦の持ち物がまだ確定していません。ゲームを起動し直してください", "[qc-unsettled-solo] " << setup.Binding("status"));
+        CHECK_MESSAGE(FileText(path) == before, "[qc-unsettled-solo] the save as it was");
+    }
+}
+
 TEST_CASE("client: training: a single player's game on the training stage reads and writes nothing of the save") {
     TempDirectory directory;
     const std::string path = PC::SavePath(directory.Utf8());
@@ -6686,7 +6730,28 @@ TEST_CASE("client: inventory: the search's column shows what was revealed; an it
     CHECK_MESSAGE(FirstCellAt(setup, "inv_pocket_cell") == kPocketAlone, "[pvp-pack-still] nothing opened");
 }
 
-// A corpse searched (inventory-i4-ui declaration 4.4; its slots CorpseSlots, inventory-i4-corpse-search declaration 2): the
+namespace {
+// What the page is about (inv_page), and of a standing holder searched its title too.
+std::string LayoutOf(Setup& setup) {
+    const std::string page = PageBinding<std::string>(setup, "inv_page").value_or("?");
+    return page == "standing" ? page + " " + PageBinding<std::string>(setup, "inv_standing_name").value_or("?") : page;
+}
+
+// The right column's title as laid out: the text of each element that may write it, one after another (one has a text at a time).
+std::string TitleDrawn(Setup& setup) {
+    std::string drawn;
+    for (const K::EntityId entity : setup.Client().Entities()) {
+        const auto* node = setup.Client().Get<GYO::Engine::Ui::UiNode>(entity);
+        const auto* computed = setup.Client().Get<GYO::Engine::Ui::UiComputedNode>(entity);
+        const auto* reads = setup.Client().Get<GYO::Engine::Ui::UiNodeReads>(entity);
+        if (node == nullptr || computed == nullptr || reads == nullptr || node->root != setup.Root() || !computed->shown) continue;
+        if (node->element->id == "inv_right_title" || node->element->id == "inv_standing_title") drawn += reads->text;
+    }
+    return drawn;
+}
+} // namespace
+
+// A corpse searched (inventory-i4-ui declaration 4.4; its slots its kind's, inventory-i4-corpse-search declaration 2): the
 // search's column shows the corpse's slots, its character's, each by its slot line, and what was revealed in them; no
 // head, a corpse being no item.
 TEST_CASE("client: inventory: a corpse searched shows its character's slots and what was revealed in them; the pack it wears is put on where one's own is worn, with all in it, one's own put down first") {
@@ -6726,8 +6791,9 @@ TEST_CASE("client: inventory: a corpse searched shows its character's slots and 
     setup.Frame();
     setup.Next().keys.push_back(Key(I::KeyCode::E, I::ButtonState::Released));
     REQUIRE(FramesUntil(setup, [&] { return match.Get<PW::Searching>(own)->holder == corpse; }));
+    // Before what is revealed: with no page opened the Client ends the search, and nothing would be.
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return CanvasShown(setup, "inventory"); }, 400), "[pvp-i4u-search-corpse] its page opens");
     REQUIRE(FramesUntil(setup, [&] { return match.Get<PW::Revealed>(own)->Has(corpse, nails); }, 400));
-    REQUIRE(FramesUntil(setup, [&] { return CanvasShown(setup, "inventory"); }, 400));
     REQUIRE_MESSAGE(FramesUntil(setup, [&] { return RowsOf(setup, "inv_opened").find("釘 ×25") != std::string::npos; }, 400),
                     "[pvp-i4u-search-corpse] what was revealed: " << RowsOf(setup, "inv_opened"));
     const std::string searched = RowsOf(setup, "inv_opened");
@@ -6738,6 +6804,8 @@ TEST_CASE("client: inventory: a corpse searched shows its character's slots and 
                    searched.find("[バックパック|]") != std::string::npos),
                   "[pvp-i4u-search-corpse] the character's slots: " << searched);
     CHECK_MESSAGE((PageBinding<bool>(setup, "inv_corpse_shown") == true && PageBinding<bool>(setup, "inv_wear_shown") == true), "[pvp-corpse-parts] a corpse's titles");
+    CHECK_MESSAGE(LayoutOf(setup) == "standing 死体", "[pvp-corpse-parts] and its name: " << LayoutOf(setup));
+    CHECK_MESSAGE(TitleDrawn(setup) == "死体", "[pvp-holder-title] drawn: " << TitleDrawn(setup));
     // The corpse wears a pack with nails in it; the player none (the user's 2026-12-23, pvp-pack-rules declaration 8).
     const auto wear = static_cast<std::uint32_t>(std::ranges::find_if(rules.characters.Player().equipmentSlots, &object_fps_pvp::sim::EquipmentSlot::wear) - rules.characters.Player().equipmentSlots.begin()) + 1;
     const auto putOn = [&](const K::EntityId pack, const std::uint32_t count) {
@@ -9524,7 +9592,9 @@ TEST_CASE("client: monsters: a monster that moves is shown smoothly, a little be
         body->yaw += 0.02F;
     };
     setup.Frames(64);
-    int moved = 0, turned = 0, behind = 0;
+    const std::vector<K::EntityId> boxes = BoxesOf(setup.Client(), setup.Client().Get<PW::MonsterBody>(monster)->feet);
+    REQUIRE(boxes.size() == 2U);
+    int moved = 0, turned = 0, behind = 0, drawn = 0;
     const int frames = 4 * 20;
     PW::MonsterBody last = *setup.Client().Get<PW::MonsterBody>(monster);
     for (int i = 0; i < frames; ++i) {
@@ -9533,11 +9603,17 @@ TEST_CASE("client: monsters: a monster that moves is shown smoothly, a little be
         if (shown.feet.x > last.feet.x + 1e-4F) ++moved;
         if (shown.yaw != last.yaw) ++turned;
         if (setup.Sim().Get<PW::MonsterBody>(monster)->feet.x > shown.feet.x + 0.01F) ++behind;
+        // Its body stands on its feet; its core, 0.5 m before its middle, turns with it.
+        const GYO::Engine::Math::Vec3 body = setup.Client().Get<T::Transform>(boxes[0])->translation - shown.feet;
+        const GYO::Engine::Math::Vec3 core = setup.Client().Get<T::Transform>(boxes[1])->translation - shown.feet;
+        const GYO::Engine::Math::Vec3 before = GYO::Engine::Math::Vec3{std::sin(shown.yaw), 0.0F, std::cos(shown.yaw)} * 0.5F;
+        if (std::hypot(body.x, body.z) < 0.001F && std::hypot(core.x - before.x, core.z - before.z) < 0.001F) ++drawn;
         last = shown;
     }
     CHECK_MESSAGE(moved >= frames * 3 / 4, "[mb-client-smooth] moved in " << moved << " of " << frames << " frames");
     CHECK_MESSAGE(turned >= frames * 3 / 4, "[mb-client-turn] turned in " << turned << " of " << frames << " frames");
     CHECK_MESSAGE(behind >= frames * 3 / 4, "[mb-client-behind] behind in " << behind << " of " << frames << " frames");
+    CHECK_MESSAGE(drawn == frames, "[mb-client-boxes-follow] drawn where it stands in " << drawn << " of " << frames << " frames");
 }
 
 TEST_CASE("client: monsters: an own shot at a monster's weak part shows the head colour, at its body the plain one, and its kill the kill's") {
@@ -9951,25 +10027,80 @@ TEST_CASE("client: multiplayer: no receipt within hand_in.give_up_seconds: Resum
     CHECK(save.record.games == 0);
 }
 
+namespace {
+
+// The receipt comes while the save can be neither read nor written (the player's directory is a file meanwhile).
+struct UnwrittenReceipt final {
+    bool left = false;  // the game was left for the lobby
+    std::string before;  // the save's bytes, before the receipt and after
+    std::string after;
+};
+UnwrittenReceipt LoseReceipt(Setup& setup, const TempDirectory& directory) {
+    REQUIRE(FramesUntil(setup, [&] { return ReadBack(directory).entry.has_value(); }, 2000));
+    setup.holdMatch = true;
+    const std::filesystem::path moved = directory.path.string() + ".moved";
+    std::filesystem::rename(directory.path, moved);
+    { std::ofstream(directory.path, std::ios::binary) << "not a directory"; }
+    UnwrittenReceipt lost;
+    lost.before = FileText((moved / "save.json").string());
+    setup.holdMatch = false;
+    lost.left = FramesUntil(setup, [&] { return setup.Screen().screen == PC::Screen::Lobby; }, 400);
+    lost.after = FileText((moved / "save.json").string());
+    std::filesystem::remove(directory.path);
+    std::filesystem::rename(moved, directory.path);
+    return lost;
+}
+
+// How many of each item a save has, carried and stashed (a stack's count; none of these tests' items holds others).
+std::map<std::string, std::uint64_t> PiecesOf(const PC::PlayerSave& save) {
+    std::map<std::string, std::uint64_t> pieces;
+    for (const PW::CarriedItem& item : save.carried) pieces[item.item] += item.count != 0 ? item.count : 1;
+    for (const PC::StashedItem& item : save.stash) pieces[item.item] += item.count != 0 ? item.count : 1;
+    return pieces;
+}
+
+} // namespace
+
 TEST_CASE("client: multiplayer: a receipt that cannot be written leaves the game; the save as it was") {
     TempDirectory directory;
     WriteStart(directory, MultiSave());
     auto setup = MultiSetup(directory);
-    REQUIRE(FramesUntil(*setup, [&] { return ReadBack(directory).entry.has_value(); }, 2000));
-    setup->holdMatch = true;
-    // The player's directory becomes a file: the save at its path can be neither read nor written.
-    const std::filesystem::path moved = directory.path.string() + ".moved";
-    std::filesystem::rename(directory.path, moved);
-    { std::ofstream(directory.path, std::ios::binary) << "not a directory"; }
-    const std::string before = FileText((moved / "save.json").string());
-    setup->holdMatch = false;
-    const bool left = FramesUntil(*setup, [&] { return setup->Screen().screen == PC::Screen::Lobby; }, 400);
-    const std::string after = FileText((moved / "save.json").string());
-    std::filesystem::remove(directory.path);
-    std::filesystem::rename(moved, directory.path);
-    CHECK_MESSAGE(left, "[sv-receipt-write-fails-leaves]");
-    CHECK_MESSAGE(after == before, "[sv-receipt-write-fails-leaves] the save as it was");
+    const UnwrittenReceipt lost = LoseReceipt(*setup, directory);
+    CHECK_MESSAGE(lost.left, "[sv-receipt-write-fails-leaves]");
+    CHECK_MESSAGE(lost.after == lost.before, "[sv-receipt-write-fails-leaves] the save as it was");
     CHECK(!ReadBack(directory).entry->received);
+}
+
+// The Match has the carried list and the save still has it too (quest-core declaration 2.6): what the player does with
+// the stash meanwhile must neither make an item twice nor lose one once the game is joined again and over.
+TEST_CASE("client: multiplayer: a receipt that could not be written, then a move of the stash: the game joined again and over, each item is there once") {
+    TempDirectory directory;
+    PC::PlayerSave start;
+    start.carried = PlayerLoadout();
+    start.stash = {{"nail_ammo", 0, 5}};
+    WriteStart(directory, start);
+    auto setup = MultiSetup(directory);
+    REQUIRE(LoseReceipt(*setup, directory).left);
+    const std::string path = PC::SavePath(directory.Utf8());
+    const PW::GameRules rules = PW::GameRulesOf(*ShippedContent(), PW::RuleTables{}, 0);
+    PC::StashMove moved;
+    SUBCASE("a carried weapon put away") { moved = PC::PutAwayInSave(path, rules, 0).value(); }
+    SUBCASE("a stashed stack taken out") { moved = PC::TakeOutOfSave(path, rules, 0).value(); }
+    CHECK_MESSAGE((moved.refused && moved.refused->code == PC::StashRefusalCode::Unsettled), "[qc-unsettled-stash] refused");
+    // The Client started again: the game of the save's entry is joined first ([ks-start-resumes]), read from the save as
+    // it is now. The memory link has no address to keep in the entry: the connection is given.
+    setup->Client().ResourceMut<PC::ScreenRequest>()->next =
+        PC::ScreenChange{.screen = PC::Screen::ResumeMatch, .resume = PC::ResumeState{.atStart = true, .connect = GameScreen().connect}};
+    REQUIRE_MESSAGE(FramesUntil(*setup, [&] { return Received(directory); }, 2000), "[qc-unsettled-conserved] the receipt written this time: " << setup->Screen().status);
+    REQUIRE(FramesUntil(*setup, [&] { return PC::StatusOf(setup->Client()).playing; }, 2000));
+    GameWorld(*setup->match).ResourceMut<EndRounds>()->users.push_back(1);
+    REQUIRE_MESSAGE(FramesUntil(*setup, [&] { return setup->Screen().screen == PC::Screen::Lobby; }, 400), "[qc-unsettled-conserved] the game is over");
+    const PC::PlayerSave over = ReadBack(directory);
+    CHECK(!over.entry);
+    auto before = PiecesOf(start);
+    auto after = PiecesOf(over);
+    CHECK_MESSAGE(after["nailer_v2"] == before["nailer_v2"], "[qc-unsettled-conserved] nailers: " << after["nailer_v2"] << ", were " << before["nailer_v2"]);
+    CHECK_MESSAGE(after["nail_ammo"] == before["nail_ammo"], "[qc-unsettled-conserved] nails: " << after["nail_ammo"] << ", were " << before["nail_ammo"]);
 }
 
 TEST_CASE("client: multiplayer: two deaths, then the game left: the record's deaths +2, the rest as it was") {
@@ -12314,7 +12445,8 @@ TEST_CASE("client: a loot chest: it is drawn and prompted; E opens the inventory
     TapE(setup);
     CHECK_MESSAGE(FramesUntil(setup, [&] { return CanvasShown(setup, "inventory"); }, 400), "[pvp-chest-opens] E opens the inventory");
     REQUIRE_MESSAGE(FramesUntil(setup, [&] { return match.Get<PW::Searching>(own)->holder == kChest; }), "[pvp-chest-opens] and the same press searches it");
-    CHECK_MESSAGE(FramesUntil(setup, [&] { return PageBinding<std::string>(setup, "inv_page") == std::optional<std::string>("chest"); }), "[pvp-chest-title] its page says so");
+    CHECK_MESSAGE(FramesUntil(setup, [&] { return LayoutOf(setup) == "standing 宝箱"; }), "[pvp-chest-title] its page says so: " << LayoutOf(setup));
+    CHECK_MESSAGE(FramesUntil(setup, [&] { return TitleDrawn(setup) == "宝箱"; }), "[pvp-holder-title] drawn: " << TitleDrawn(setup));
     // Its second item (25 nails) shows once it is revealed, its third (35) not yet.
     REQUIRE_MESSAGE(FramesUntil(setup, [&] { return RowsOf(setup, "inv_opened").find("釘 ×25") != std::string::npos; }, 400),
                     "[pvp-chest-opens] what is revealed shows: " << RowsOf(setup, "inv_opened"));
@@ -12332,13 +12464,13 @@ TEST_CASE("client: a loot chest: it is drawn and prompted; E opens the inventory
 
 namespace {
 
-// The inventory page's layouts (inv_page) over the next frames, each named once as it changes; a frame without the page
+// The inventory page's layouts (LayoutOf) over the next frames, each named once as it changes; a frame without the page
 // is none.
 void PagesOver(Setup& setup, const int frames, std::vector<std::string>& pages) {
     for (int i = 0; i < frames; ++i) {
         setup.Frame();
         if (PageOf(setup) != "inventory") continue;
-        const std::string page = PageBinding<std::string>(setup, "inv_page").value_or("?");
+        const std::string page = LayoutOf(setup);
         if (pages.empty() || pages.back() != page) pages.push_back(page);
     }
 }
@@ -12373,6 +12505,60 @@ void PutMore(K::World& match, const K::EntityId pack, const K::EntityId id = 7'4
 
 } // namespace
 
+// Another thing to search is data alone (container-on-object declaration 0): a scene's object with a name, and the name's
+// line. In the multiplayer game and in the single player's.
+TEST_CASE("client: a chest whose data names it a fridge is searched under that title, by its line; its line not written, under none") {
+    const auto writeLine = [](PC::PresentationContent& presentation) { presentation.lines.holders.emplace("fridge", "冷蔵庫"); };
+    for (const bool written : {true, false}) {
+        CAPTURE(written);
+        if (written) setupPresentation = writeLine;
+        Setup setup(1, 4, 0, std::nullopt, {}, std::nullopt, {}, 0, {}, nullptr, KnownChest({7.0F, 0.0F, 5.0F}, "fridge"));
+        setupPresentation = nullptr;
+        setup.Shown();
+        LookDownAt(setup, PW::OwnPlayer(setup.Sim()), 0.3F);
+        REQUIRE(FocusOn(setup, kChest));
+        CHECK_MESSAGE(PagesAfterE(setup, 200) == std::vector<std::string>{written ? "standing 冷蔵庫" : "standing "}, "[pvp-holder-title]");
+        CHECK_MESSAGE(RowsOf(setup, "inv_opened").find("釘 ×25") != std::string::npos, "[pvp-holder-title] and searched: " << RowsOf(setup, "inv_opened"));
+        if (!written) continue;
+        // The page asks what it has, not what it is: no chest any more, then without a name.
+        const std::size_t cells = ListBinding(setup, "inv_opened")->items.size();
+        setup.Sim().Remove<PW::LootChest>(kChest);
+        setup.Frames(3);
+        CHECK_MESSAGE((LayoutOf(setup) == "standing 冷蔵庫" && ListBinding(setup, "inv_opened")->items.size() == cells && cells == 12U), "[pvp-container-page] " << LayoutOf(setup));
+        setup.Sim().Remove<PW::DisplayName>(kChest);
+        setup.Frames(3);
+        CHECK_MESSAGE((LayoutOf(setup) == "standing " && ListBinding(setup, "inv_opened")->items.size() == cells), "[pvp-container-page] " << LayoutOf(setup));
+    }
+    TempDirectory directory;
+    REQUIRE(PC::WriteSave(PC::SavePath(directory.Utf8()), StashStart()).has_value());
+    auto content = std::make_shared<PW::GameContent>(*ChestContent(ChestObject(601, {0.0F, 0.0F, 0.0F}, "known_crate", 12, "fridge")));
+    // A safehouse whose players do not wear the save's items: where they do, E searches nothing.
+    std::ranges::find(content->rules.stages, "safehouse", &PW::StageContent::id)->layer.tables.entry.carried = sim::CarriedEntry::None;
+    setupPresentation = writeLine;
+    Setup setup(1, 4, 0, PC::ScreenChange{}, directory.Utf8(), std::nullopt, std::vector<std::uint64_t>{}, 0, std::function<void(PC::ClientStart&)>{},
+                nullptr, content);
+    setupPresentation = nullptr;
+    SoloSafehouse(setup);
+    K::World& solo = setup.Solo();
+    const PW::PlayerBody body = *solo.Get<PW::PlayerBody>(PW::OwnPlayer(solo));
+    // The scene's own object (a number the safehouse's scene does not have), 1 m ahead of where the player stands (its box's middle 0.3 m up), 25 nails in its last slot.
+    const K::EntityId fridge = PW::SceneEntity(601);
+    REQUIRE(PW::PutScene(content->scenes[0], solo) == std::vector<K::EntityId>{fridge});
+    solo.Insert(fridge, PW::ChestFilled{});
+    solo.GetMut<GYO::Engine::Transform::Transform>(fridge)->translation = body.feet + Math::Vec3{std::sin(body.yaw), 0.3F, std::cos(body.yaw)};
+    const K::EntityId nails = 6'700'001;
+    solo.Insert(nails, PW::Item{*PW::FindItem(*solo.Resource<PW::GameRules>(), "nail_ammo")});
+    solo.Insert(nails, PW::ItemIn{fridge, 12});
+    solo.Insert(nails, PW::Stack{25});
+    setup.Next().motions.push_back(I::MouseMotion{{0.0F, (std::atan2(1.6F - 0.3F, 1.0F) - body.pitch) / 0.0025F}, {}});
+    setup.Frame();
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return Prompt(setup) == "[E] 調べる"; }), Prompt(setup));
+    TapE(setup);
+    REQUIRE(FramesUntil(setup, [&] { return CanvasShown(setup, "inventory"); }, 400));
+    CHECK_MESSAGE(FramesUntil(setup, [&] { return LayoutOf(setup) == "standing 冷蔵庫"; }), "[pvp-holder-title] the single player's: " << LayoutOf(setup));
+    CHECK_MESSAGE(FramesUntil(setup, [&] { return RowsOf(setup, "inv_opened").find("釘 ×25") != std::string::npos; }, 400), "[pvp-holder-title] its last slot shows");
+}
+
 // The user's 2026-12-24 (a corpse's page flashed as it opened): the first frame the page is there it is laid out for what
 // E was pressed at, and stays so. The Client knows that it searches only once the Match has said so.
 TEST_CASE("client: E at a pack, a corpse or a loot chest: the inventory's first frame is laid out for it, and stays so, whatever the latency") {
@@ -12390,7 +12576,7 @@ TEST_CASE("client: E at a pack, a corpse or a loot chest: the inventory's first 
             setup.Shown();
             LookDownAt(setup, PW::OwnPlayer(setup.Sim()), 0.3F);
             REQUIRE(FocusOn(setup, kChest));
-            CHECK_MESSAGE(PagesAfterE(setup, 200) == std::vector<std::string>{"chest"}, "[pvp-open-one-layout]");
+            CHECK_MESSAGE(PagesAfterE(setup, 200) == std::vector<std::string>{"standing 宝箱"}, "[pvp-open-one-layout]");
         }
         SUBCASE("a corpse, a pack beside it being searched") {
             Setup setup(1, 4, 0, std::nullopt, {}, std::nullopt, {}, delay);
@@ -12417,7 +12603,7 @@ TEST_CASE("client: E at a pack, a corpse or a loot chest: the inventory's first 
             REQUIRE(FocusOn(setup, corpse));
             *match.GetMut<PW::Searching>(own) = PW::Searching{pack, 0};
             REQUIRE_MESSAGE(FramesUntil(setup, [&] { return setup.Sim().Get<PW::Searching>(own)->holder == pack; }), "the premise: the pack is searched");
-            CHECK_MESSAGE(PagesAfterE(setup, 200) == std::vector<std::string>{"corpse"}, "[pvp-open-one-layout] not the pack's before it");
+            CHECK_MESSAGE(PagesAfterE(setup, 200) == std::vector<std::string>{"standing 死体"}, "[pvp-open-one-layout] not the pack's before it");
         }
     }
 }
@@ -12573,7 +12759,7 @@ TEST_CASE("client: opened: a chest all found and closed, the aim gone elsewhere:
         const K::EntityId own = PW::OwnPlayer(setup.Sim());
         LookDownAt(setup, own, 0.3F);
         REQUIRE(FocusOn(setup, kChest));
-        REQUIRE(PagesAfterE(setup, 40) == std::vector<std::string>{"chest"});
+        REQUIRE(PagesAfterE(setup, 40) == std::vector<std::string>{"standing 宝箱"});
         REQUIRE(FramesUntil(setup, [&] { return setup.Sim().Get<PW::Searching>(own)->next == 0U; }, 900));
         setup.Frames(3);
         const std::string all = RowsOf(setup, "inv_opened");
@@ -12585,7 +12771,7 @@ TEST_CASE("client: opened: a chest all found and closed, the aim gone elsewhere:
         ClosePage(setup);
         REQUIRE(TurnTo(setup, match, own, 0.0F));
         REQUIRE(FocusOn(setup, kChest));
-        CHECK_MESSAGE(PagesAfterE(setup, 2) == std::vector<std::string>{"chest"}, "[pvp-opened-again] without a round trip");
+        CHECK_MESSAGE(PagesAfterE(setup, 2) == std::vector<std::string>{"standing 宝箱"}, "[pvp-opened-again] without a round trip");
         CHECK_MESSAGE(RowsOf(setup, "inv_opened") == all, "[pvp-opened-again] all of it at once");
     }
 }
@@ -12761,7 +12947,7 @@ TEST_CASE("client: opened: E at a chest while a pack beside it is searched still
         PagesOver(setup, 1, pages);
         goesOn = goesOn && match.Get<PW::Searching>(own)->holder == kChest;
     }
-    CHECK_MESSAGE((goesOn && pages == std::vector<std::string>{"chest"}), "[pvp-opened-not-stopped]");
+    CHECK_MESSAGE((goesOn && pages == std::vector<std::string>{"standing 宝箱"}), "[pvp-opened-not-stopped]");
 }
 
 // Dead with it open, the page closes and it is forgotten: in the next life the Match searching it again (as if E had been
@@ -12832,27 +13018,46 @@ TEST_CASE("client: hurt: a hit that takes HP closes the inventory; opened again 
 }
 
 // What was opened with E as well: the search not done ends at the Match, and E at it begins with its first item.
-TEST_CASE("client: hurt: a chest half searched closes, and its search ends; E at it again begins anew") {
-    for (const std::uint32_t delay : {0U, 6U}) {
-        CAPTURE(delay);
-        Setup setup(1, 4, 0, std::nullopt, {}, std::nullopt, {}, delay, {}, nullptr, KnownChest({7.0F, 0.0F, 5.0F}));
-        setup.Shown();
-        WithinRollback(setup);
-        K::World& match = GameWorld(*setup.match);
-        const K::EntityId own = PW::OwnPlayer(setup.Sim());
-        LookDownAt(setup, own, 0.3F);
-        REQUIRE(FocusOn(setup, kChest));
-        REQUIRE(PagesAfterE(setup, 40) == std::vector<std::string>{"chest"});
-        const auto found = [&](const std::string_view what) { return RowsOf(setup, "inv_opened").find(what) != std::string::npos; };
-        REQUIRE(FramesUntil(setup, [&] { return found("釘 ×25"); }, 400));
-        REQUIRE_MESSAGE(!found("釘 ×35"), "the premise: not all of it");
-        HitOwn(match, own, 10'000);
-        REQUIRE_MESSAGE(ClosesSoon(setup), "[pvp-hurt-chest] " << PageOf(setup));
-        CHECK_MESSAGE(FramesUntil(setup, [&] { return match.Get<PW::Searching>(own)->holder == 0U && match.Get<PW::Revealed>(own)->items.empty(); }, 60),
-                      "[pvp-hurt-chest] the search ends at the Match, nothing of it kept");
-        REQUIRE(FocusOn(setup, kChest));
-        CHECK_MESSAGE(PagesAfterE(setup, 20) == std::vector<std::string>{"chest"}, "[pvp-hurt-chest] E again");
-        CHECK_MESSAGE(!found("釘 ×25"), "[pvp-hurt-chest] from its first item");
+TEST_CASE("client: hurt: a chest half searched closes, and its search ends; E at it again begins anew; so a corpse") {
+    for (const bool body : {false, true}) {
+        for (const std::uint32_t delay : {0U, 6U}) {
+            CAPTURE(body);
+            CAPTURE(delay);
+            Setup setup(1, 4, 0, std::nullopt, {}, std::nullopt, {}, delay, {}, nullptr, body ? ChestContent("") : KnownChest({7.0F, 0.0F, 5.0F}));
+            setup.Shown();
+            WithinRollback(setup);
+            K::World& match = GameWorld(*setup.match);
+            const K::EntityId own = PW::OwnPlayer(setup.Sim());
+            const K::EntityId holder = body ? K::EntityId{7'300'001} : kChest;
+            float height = 0.3F;
+            float ahead = 1.0F;
+            if (body) {
+                match.Insert(holder, PW::Corpse{.character = 0, .user = 9'000, .at = {7.0F, 0.0F, 5.0F}, .yaw = 0.0F, .tick = TickOf(match)});
+                const K::EntityId nails = 7'300'002;
+                match.Insert(nails, PW::Item{*PW::FindItem(*match.Resource<PW::GameRules>(), "nail_ammo")});
+                match.Insert(nails, PW::ItemIn{holder, 3});
+                match.Insert(nails, PW::Stack{25});
+                PutMore(match, holder, 7'300'003, 4);
+                REQUIRE(FramesUntil(setup, [&] { return setup.Sim().Get<GYO::Engine::Transform::Transform>(holder) != nullptr; }));
+                const GYO::Engine::Math::Vec3 middle = setup.Sim().Get<GYO::Engine::Transform::Transform>(holder)->translation;
+                height = middle.y;
+                ahead = middle.z - 4.0F;
+            }
+            const std::vector<std::string> page{body ? "standing 死体" : "standing 宝箱"};
+            LookDownAt(setup, own, height, ahead);
+            REQUIRE(FocusOn(setup, holder));
+            REQUIRE(PagesAfterE(setup, 40) == page);
+            const auto found = [&](const std::string_view what) { return RowsOf(setup, "inv_opened").find(what) != std::string::npos; };
+            REQUIRE(FramesUntil(setup, [&] { return found("釘 ×25"); }, 400));
+            REQUIRE_MESSAGE(!found("釘 ×35"), "the premise: not all of it");
+            HitOwn(match, own, 10'000);
+            REQUIRE_MESSAGE(ClosesSoon(setup), "[pvp-hurt-chest] " << PageOf(setup));
+            CHECK_MESSAGE(FramesUntil(setup, [&] { return match.Get<PW::Searching>(own)->holder == 0U && match.Get<PW::Revealed>(own)->items.empty(); }, 60),
+                          "[pvp-hurt-chest] the search ends at the Match, nothing of it kept");
+            REQUIRE(FocusOn(setup, holder));
+            CHECK_MESSAGE(PagesAfterE(setup, 20) == page, "[pvp-hurt-chest] E again");
+            CHECK_MESSAGE(!found("釘 ×25"), "[pvp-hurt-chest] from its first item");
+        }
     }
 }
 
@@ -15017,7 +15222,7 @@ public:
         own_ = PW::OwnPlayer(setup_->Sim());
         REQUIRE(own_ != 0);
         id_ = what == Searched::Chest ? kChest : K::EntityId{7'300'001};
-        layout_ = what == Searched::Chest ? "chest" : what == Searched::Corpse ? "corpse" : "ground";
+        layout_ = what == Searched::Chest ? "standing 宝箱" : what == Searched::Corpse ? "standing 死体" : "ground";
         float height = 0.3F;
         float ahead = 1.0F;
         if (what == Searched::Corpse) {
@@ -16043,7 +16248,7 @@ TEST_CASE("client: inventory: in a window of any shape the page is over all of i
         TapE(setup);
         REQUIRE(FramesUntil(setup, [&] { return CanvasShown(setup, "inventory"); }, 400));
         setup.Frames(3);
-        REQUIRE(PageBinding<std::string>(setup, "inv_page") == std::optional<std::string>("corpse"));
+        REQUIRE(LayoutOf(setup) == "standing 死体");
         REQUIRE(PageBinding<bool>(setup, "inv_search_running") == true);
         CheckInEachWindow(setup);
     }

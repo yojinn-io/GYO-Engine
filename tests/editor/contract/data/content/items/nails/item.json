@@ -1,0 +1,1 @@
+{"version": 4, "id": "nails", "name": {"line": "item.nails.name", "text": "釘"}, "slots": ["pocket", "pack"], "stack": 50, "ammo": {"caliber": "nail"}, "ground": {"size": [0.2, 0.1, 0.1]}, "look": {"color": [0.7, 0.6, 0.2]}}

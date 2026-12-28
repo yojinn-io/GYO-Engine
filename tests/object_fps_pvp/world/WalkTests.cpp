@@ -203,6 +203,70 @@ TEST_CASE("world: walk: on the way up a step the body stands, however slowly it 
     CHECK_MESSAGE(match.Body(slow).feet.y == doctest::Approx(0.5F + kRest).epsilon(0.002), "[mm-step-slow] " << match.Body(slow).feet.y);
 }
 
+TEST_CASE("world: walk: a body in the air stands on no steep edge and no wall's side, and steps up from the ground only") {
+    // Each falls beside a box: from 2 mm off the edge of a high one, which faces up by a third there (nearer than a slide
+    // leaves it, so the ground probe meets the edge), down a wall it is pushed against, and against a step it could walk up.
+    struct Falling {
+        std::string what;
+        PW::CharacterKindId kind;
+        float top, from, gap, forward;
+    };
+    for (const Falling& falling : {Falling{"[mm-fall-edge]", kFlat, 1.0F, 0.6764F, 0.47F, 0.0F}, Falling{"[mm-fall-wall]", kThin, 5.0F, 1.0F, 0.26F, 1.0F},
+                                   Falling{"[mm-fall-step]", kThin, 0.5F, 0.24F, 0.26F, 1.0F}}) {
+        WalkMatch match({{{0.0F, -1.0F, kEdge}, {20.0F, falling.top, 20.0F}}});
+        const K::EntityId id = match.Add(falling.kind, {5.0F, falling.from, kEdge - falling.gap});
+        PW::PlayerInput input{.present = 1};
+        input.forward = falling.forward;
+        match.Steer(id, input);
+        int steps = 0;
+        // Off an edge it slides slowly: its fall begins again at every step the edge holds it up.
+        while (match.Body(id).feet.y > 0.0F && steps < 64 * 4) {
+            const float before = match.Body(id).feet.y;
+            match.Run(1);
+            ++steps;
+            const PW::PlayerBody& body = match.Body(id);
+            // No higher than being pushed off to the skin takes it.
+            REQUIRE_MESSAGE(body.feet.y < before + kRest, falling.what << " lifted: " << before << " to " << body.feet.y);
+            CHECK_MESSAGE((body.grounded == 0 || body.feet.y < 0.05F), falling.what << " it stands at " << body.feet.y);
+        }
+        CHECK_MESSAGE(match.Body(id).feet.y == 0.0F, falling.what << " " << match.Body(id).feet.y);
+    }
+}
+
+TEST_CASE("world: walk: a wall beside a slow body does not quicken it, on the flat or over an edge") {
+    // Askew along a wall it is held back a little at every step, as it is by a riser; here is no step to walk up.
+    constexpr float kTop = 1.5F;
+    constexpr float kSlow = 0.1F;
+    enum class Ground { Plane, Map, Ledge };
+    for (const Ground ground : {Ground::Plane, Ground::Map, Ground::Ledge}) {
+        const bool ledge = ground == Ground::Ledge;
+        CAPTURE(static_cast<int>(ground));
+        std::vector<Math::Aabb> boxes{{{10.0F, -1.0F, 0.0F}, {11.0F, 5.0F, 20.0F}}};
+        if (ledge) boxes.push_back({{0.0F, -1.0F, 0.0F}, {10.0F, kTop, kEdge}});
+        if (ground == Ground::Map) boxes.push_back({{0.0F, -1.0F, 0.0F}, {10.0F, 0.0F, 20.0F}});
+        WalkMatch match(boxes, ground == Ground::Map ? WalkersOnTheMap() : Walkers());
+        // Over the edge it goes on from the ledge to the floor plane.
+        const K::EntityId id = match.Add(kWide, {9.4F, ledge ? kTop + kRest : ground == Ground::Map ? kRest : 0.0F, kEdge - 0.3F});
+        PW::PlayerInput input{.yaw = 0.5F, .present = 1};
+        input.forward = kSlow;
+        match.Steer(id, input);
+        float farthest = 0.0F;
+        float deepest = 0.0F;
+        for (int step = 0; step < 64 * 5; ++step) {
+            const Math::Vec3 before = match.Body(id).feet;
+            match.Run(1);
+            const Math::Vec3 after = match.Body(id).feet;
+            // On the ledge's edge the round foot slides off faster than it walks.
+            if (!ledge) farthest = std::max(farthest, after.z - before.z);
+            deepest = std::max(deepest, before.y - after.y);
+        }
+        CHECK_MESSAGE(farthest <= kSlow * 2.5F / 64.0F + 0.0005F, "[mm-walk-pace] in a step: " << farthest);
+        // What a fall of 1.5 m is at its end, in a step.
+        CHECK_MESSAGE(deepest < 0.13F, "[mm-walk-no-drop] in a step: " << deepest);
+        if (ledge) CHECK_MESSAGE(match.Body(id).feet.y == 0.0F, "[mm-walk-no-drop] it went over: " << match.Body(id).feet.y);
+    }
+}
+
 TEST_CASE("world: walk: a body whose step ends just at an edge does not hop on it") {
     WalkMatch match({{{0.0F, -1.0F, kEdge}, {20.0F, 0.25F, 20.0F}}});
     std::vector<K::EntityId> bodies;
@@ -217,14 +281,20 @@ TEST_CASE("world: walk: a body whose step ends just at an edge does not hop on i
 }
 
 TEST_CASE("world: walk: a step is measured from the floor under the body, not from a ledge its side rests on") {
-    // The ledge is narrower than the body's radius, and the top behind it higher than a step from the ground.
-    WalkMatch match({{{0.0F, -1.0F, kEdge}, {20.0F, 0.25F, kEdge + 0.2F}}, {{0.0F, -1.0F, kEdge + 0.2F}, {20.0F, 0.7F, 20.0F}}});
-    const K::EntityId id = match.Add(kThin, {5, 0, kFrom});
-    const std::vector<Course> course = Go(match, {id}, 0.0F, 64 * 3);
-    CHECK(course[0].free);
-    CHECK_MESSAGE(match.Body(id).feet.z < kEdge, "[mm-step-measured] " << match.Body(id).feet.z);
-    CHECK_MESSAGE(course[0].highest < 0.27F, "[mm-step-measured] " << course[0].highest);
-    CHECK_MESSAGE(match.Body(id).grounded == 1, "[mm-step-measured] it stands on the ledge");
+    // The floor is the arena's plane or, as in a map, a shape the body stands on: each is found in its own way.
+    for (const bool ground : {false, true}) {
+        CAPTURE(ground);
+        // The ledge is narrower than the body's radius, and the top behind it higher than a step from the ground.
+        std::vector<Math::Aabb> boxes{{{0.0F, -1.0F, kEdge}, {20.0F, 0.25F, kEdge + 0.2F}}, {{0.0F, -1.0F, kEdge + 0.2F}, {20.0F, 0.7F, 20.0F}}};
+        if (ground) boxes.push_back({{0.0F, -1.0F, 0.0F}, {20.0F, 0.0F, kEdge}});
+        WalkMatch match(boxes, ground ? WalkersOnTheMap() : Walkers());
+        const K::EntityId id = match.Add(kThin, {5, ground ? kRest : 0.0F, kFrom});
+        const std::vector<Course> course = Go(match, {id}, 0.0F, 64 * 3);
+        CHECK(course[0].free);
+        CHECK_MESSAGE(match.Body(id).feet.z < kEdge, "[mm-step-measured] " << match.Body(id).feet.z);
+        CHECK_MESSAGE(course[0].highest < 0.27F, "[mm-step-measured] " << course[0].highest);
+        CHECK_MESSAGE(match.Body(id).grounded == 1, "[mm-step-measured] it stands on the ledge");
+    }
 }
 
 TEST_CASE("world: walk: stairs are walked up step after step, and down; a body falls from the last") {
