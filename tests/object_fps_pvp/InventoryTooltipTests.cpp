@@ -91,7 +91,8 @@ TEST_CASE("inventory settings: ui/inventory.json gives the tooltip's delay, re-a
     REQUIRE(read->tooltip.has_value());
     CHECK(read->tooltip->delaySeconds == doctest::Approx(0.8));
     CHECK(read->tooltip->rearmPixels == doctest::Approx(3.0));
-    CHECK_MESSAGE(read->doubleClickSeconds == 0.4, "[pvp-window-double]");
+    REQUIRE_MESSAGE(read->doubleClickSeconds.has_value(), "[pvp-window-double]");
+    CHECK_MESSAGE(*read->doubleClickSeconds == doctest::Approx(0.4), "[pvp-window-double]");
     CHECK(read->tooltip->offsetPixels == std::array<float, 2>{10.0F, 12.0F});
     CHECK_MESSAGE(LeftOut(*read) == std::vector<std::string>{"the places and grids (the inventory shows no slot)"}, "[pvp-invui-layout-left-out]");
     const auto none = ParseInventorySettings(R"({"version": 5})", error);
