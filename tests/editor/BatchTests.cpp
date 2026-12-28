@@ -77,7 +77,7 @@ Said Away(const Batch& batch) {
 }
 
 std::string Item(const std::string& id) {
-    return R"({"version": 1, "id": ")" + id + R"(", "name": {"line": "item.)" + id + R"(.name", "ja": "a", "en": "b"}, "slots": ["pocket"]})";
+    return R"({"version": 1, "id": ")" + id + R"(", "name": {"line": "item.)" + id + R"(.name", "text": "a"}, "slots": ["pocket"]})";
 }
 
 // "path word value", in the order they were held.
@@ -209,11 +209,11 @@ TEST_CASE("one taken out goes from the index and its file with it, but not while
     const Batch free = given.Of({{"loot/old.json", {}}}, {without("old.json")});
     CHECK(Away(free) == Said{"loot/old.json"});
     CHECK(Going(free) == Said{kLoot});
-    // The crate gives the kit, and so does a thing of the map.
-    const Batch used = given.Of({{kKit, {}}}, {without("kit.json")});
+    // The crate gives the kit, and so does a thing of the map. What the kit has in it goes on.
+    const Batch used = given.Of({{kKit, {}}, given.But(kNailer, "16.125", "20")}, {without("kit.json")});
     CHECK(Held(used) == Said{kKit + " batch.breaks"});
     CHECK(Away(used).empty());
-    CHECK(Going(used).empty());
+    CHECK(Going(used) == Said{kNailer});
     // With what referred to it changed as well.
     const Batch both = given.Of({{kKit, {}}, given.But(kCrate, "\"table\": \"kit\"", "\"table\": \"old\""), given.But(kTown, "\"kit\"", "\"old\"")},
                                 {without("kit.json")});
@@ -255,7 +255,7 @@ TEST_CASE("wherever the writing stops, everything reads, and all of the new ones
                                   {"items/tape/item.json", Item("tape")},
                                   given.But(kNailer, "16.125", "20")},
                                  {given.Tables({"inn.json", "crate.json"}), items});
-    REQUIRE(Held(batch).empty());
+    REQUIRE(Held(batch) == Said{});
     const std::vector<Part> writes = batch.Writes();
     Said paths;
     for (const Part& one : writes) paths.push_back(one.path + (one.text ? "" : " goes"));

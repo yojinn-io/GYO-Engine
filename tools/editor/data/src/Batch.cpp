@@ -266,6 +266,9 @@ std::set<std::string> Batch::Blamed(const Problem& problem) const {
     const auto moves = [&](const std::string& path) {
         return std::ranges::any_of(moving_, [&](const Moving& one) { return one.part.path == path; });
     };
+    const auto goes = [&](const std::string& path) {
+        return std::ranges::any_of(moving_, [&](const Moving& one) { return !one.part.text && one.part.path == path; });
+    };
     // Two files that do not go together say which the other is.
     if (const auto* phrase = std::get_if<Phrase>(&problem.message)) {
         for (const auto& [name, value] : phrase->values) {
@@ -283,6 +286,7 @@ std::set<std::string> Batch::Blamed(const Problem& problem) const {
             open.pop_back();
             if (!seen.insert(path).second) continue;
             if (moves(path)) blamed.insert(path);
+            if (goes(path)) continue; // that it is not there is what is wrong, not what it had in it
             for (const Records* const all : {&now_, &with_}) std::ranges::copy(all->NamedIn(path, {}, ""), std::back_inserter(open));
         }
         return blamed;
