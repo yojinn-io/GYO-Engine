@@ -173,7 +173,7 @@ TEST_CASE("client: play request: from its file; one that is not there says so") 
     REQUIRE_MESSAGE(request.has_value(), error);
     CHECK(request->map == "kiriyu_extraction_250m");
     CHECK_FALSE(PC::ReadPlayRequest((std::filesystem::path(PVP_EDITOR_CONTRACT) / "no_such_request.json").generic_string(), error).has_value());
-    CHECK_FALSE_MESSAGE(error.empty(), "[pvp-play-request]");
+    CHECK_MESSAGE(error == "it is not there", "[pvp-play-request] " << error);
 }
 
 TEST_CASE("client: play answer: it is what the editor's examples are") {
