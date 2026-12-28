@@ -2019,11 +2019,11 @@ TEST_CASE("what the editor only shows is not started again, and what is wrong in
     const std::string above = "0 より大きく"; // of another field: said there and not here too
     CHECK(Says(above));
     CHECK(said.find(above) == said.rfind(above));
-    CHECK_FALSE(Says("入れる"));
+    CHECK_FALSE(Says("設定する"));
     choose({201, 202});
-    CHECK_FALSE(Says("入れる"));
+    CHECK_FALSE(Says("設定する"));
     choose({202});
-    CHECK(Says("入れる"));
+    CHECK(Says("設定する"));
     user.Activate({"properties", "202", "content", "###field.fill"});
     CHECK(Data(user, 202).find(R"("content":{"table":"crate"})") != std::string::npos);
     CHECK(Data(user, 201).find(R"("content":{"table":"gone"})") != std::string::npos);
