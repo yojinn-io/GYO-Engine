@@ -356,6 +356,9 @@ void LevelWindow::Refused(const Error& error) {
 }
 
 void LevelWindow::Changed() {
+    // An answer on its way is about what was; it is asked again also where one goes back to what was asked about.
+    hears_ = false;
+    session_.checked = 0;
     notice_.reset();
     others_.clear();
     aside_.reset();

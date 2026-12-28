@@ -347,7 +347,11 @@ void Level::EndSave(const PendingSave::Outcomes* const outcomes) {
     if (!saving_) return;
     Taken taken = *std::exchange(saving_, std::nullopt);
     if (outcomes == nullptr) {
-        draft_ = taken.draft;
+        // It may have been written before another's could not be.
+        const auto kept = workspace_.Read(KeptKind::Draft, *map_.scene);
+        const FileVersion version = VersionOf(taken.text);
+        if (!taken.isInFile && kept && *kept && VersionOf((*kept)->text) == version) draft_ = Drafted{0, version}; // of no step here
+        else draft_ = taken.draft;
         return;
     }
     GYO_ASSERT(taken.isInFile || outcomes->contains(*map_.scene)); // every one asked for has an end

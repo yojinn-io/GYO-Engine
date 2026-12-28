@@ -9,6 +9,7 @@
 #include <misc/cpp/imgui_stdlib.h>
 
 #include <algorithm>
+#include <iterator>
 #include <utility>
 
 namespace editor::data::gui {
@@ -48,13 +49,13 @@ void DataWindow::Changed() {
     isNew_ = true;
     saved_.reset();
     notSaved_.clear();
-    saysDraftsLeft_ = false;
 }
 
 void DataWindow::Update(const float seconds) {
     still_ += seconds;
     if (!std::exchange(isNew_, false)) return;
     own_ = Document().Check();
+    std::ranges::copy(Document().DraftsLeft(), std::back_inserter(own_));
     problems_ = Together(own_, games_);
     notInFile_.clear();
     for (const Candidate& one : Document().Changed()) notInFile_.emplace(one.path, KeptIn::Draft);
@@ -183,8 +184,11 @@ bool DataWindow::Copy(const Entry& entry) {
         writer.Key(arg::kNewId);
         writer.String(newId_);
     });
-    // What is typed may be no text at all.
-    const auto called = text ? Operations().CallText(session_, op::kCopy, *text) : Operations().CallText(session_, op::kCopy, "{}");
+    if (!text) { // what is typed may be no text at all
+        notCopied_ = Base::Describe(text.error());
+        return false;
+    }
+    const auto called = Operations().CallText(session_, op::kCopy, *text);
     if (!called || !*called) {
         notCopied_ = called ? Base::Describe(called->error()) : Base::Describe(called.error());
         return false;
@@ -266,14 +270,10 @@ void DataWindow::DrawPage(const Gui::Speech& speech) {
 }
 
 void DataWindow::DrawNotice(const Gui::Speech& speech) {
-    const bool saysLeft = saysDraftsLeft_ && !Document().DraftsLeft().empty();
-    if (!saved_ && notSaved_.empty() && !saysLeft) return;
+    if (!saved_ && notSaved_.empty()) return;
     if (!notSaved_.empty()) {
         Gui::ColoredWrapped(color::kError, speech("save.failed"));
         Gui::ColoredWrapped(color::kMuted, notSaved_);
-    }
-    if (saysLeft) {
-        for (const Problem& one : Document().DraftsLeft()) Gui::ColoredWrapped(color::kWarning, one.Message(speech.words, speech.language));
     }
     if (saved_) {
         if (std::ranges::all_of(*saved_, [](const auto& one) { return one.second && one.second->state == SaveState::Saved; })) {

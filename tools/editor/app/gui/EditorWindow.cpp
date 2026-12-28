@@ -97,7 +97,7 @@ void EditorWindow::OpenMap(std::string id) {
 }
 
 void EditorWindow::ReadWanted(level::gui::Picture& picture) {
-    if (!wanted_ || !wanted_->said) return;
+    if (!wanted_ || !wanted_->said || Saving()) return; // a save takes in what is open
     const std::string id = std::move(wanted_->map);
     const bool byItself = wanted_->byItself;
     const auto at = std::move(wanted_->at);
@@ -119,7 +119,7 @@ void EditorWindow::ReadWanted(level::gui::Picture& picture) {
     notOpened_.reset();
     map_ = std::move(*map);
     if (const auto last = ReadLastView(*workspace_)) map_->LookFrom(*last);
-    if (at) map_->GoTo(*at);
+    if (at && map_->GoTo(*at)) showsProperties_ = true;
 }
 
 void EditorWindow::Remember() {
@@ -158,9 +158,20 @@ void EditorWindow::ReadData() {
 }
 
 void EditorWindow::ShareLists() {
-    if (!data_ || (map_ && map_->IsBusy()) || data_->Document().All().Lists() == project_->lists) return;
+    if (!data_ || (map_ && map_->IsBusy())) return;
+    // The other lists are the project's.
+    const ListIds& now = data_->Document().All().Lists();
+    ListIds lists = project_->lists;
+    for (const RecordKind& kind : project_->description.records) {
+        for (const bool byFile : {false, true}) {
+            const std::string key = ListKey(kind.name, byFile);
+            if (const auto list = now.find(key); list != now.end()) lists.insert_or_assign(key, list->second);
+            else lists.erase(key);
+        }
+    }
+    if (lists == project_->lists) return;
     auto project = std::make_shared<Project>(*project_);
-    project->lists = data_->Document().All().Lists();
+    project->lists = std::move(lists);
     project_ = std::move(project);
     if (map_) map_->Follow(project_);
 }
@@ -658,9 +669,8 @@ void EditorWindow::DrawProjectProblems(const gui::Speech& speech) const {
 void EditorWindow::DrawGameMenu(const gui::Speech& speech, Frame& frame) {
     gui::Colored(color::kMuted, speech("start.recent"));
     for (const std::string& folder : settings_.recent) {
-        // The open one is the last opened; the project's own folder may be spelled in another way.
-        const bool isOpen = folder == settings_.recent.front();
-        if (ImGui::Selectable(folder.c_str(), isOpen) && !isOpen) leaving_ = Leaving{Leaving::To::Game, folder};
+        // The open one is the last opened; a save may ask to open it again.
+        if (ImGui::Selectable(folder.c_str(), folder == settings_.recent.front())) leaving_ = Leaving{Leaving::To::Game, folder};
     }
     if (ImGui::Selectable(speech("window.open_other").c_str())) AskFolder(frame, Purpose::GameFolder);
     ImGui::Separator();
@@ -745,11 +755,11 @@ void EditorWindow::DrawPlaces(const gui::Speech& speech, Frame& frame) {
         const ImGuiChildFlags edges = map_ && !wanted_ && !showsData_ ? ImGuiChildFlags_None : ImGuiChildFlags_AlwaysUseWindowPadding;
         ImGui::BeginChild(showsData_ ? "page" : "view", {0, height}, edges,
                           showsData_ ? ImGuiWindowFlags_None : ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
+        if (wanted_) wanted_->said = true; // the data's page has nothing to say of it
         if (showsData_) {
             data_->DrawPage(speech);
         } else if (wanted_) {
             ImGui::TextUnformatted(speech("level.loading").c_str());
-            wanted_->said = true;
         } else if (map_) {
             map_->DrawView(speech, frame.picture);
         } else {

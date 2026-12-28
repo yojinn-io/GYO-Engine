@@ -124,7 +124,6 @@ private:
     // Said until the next change.
     std::optional<PendingSave::Outcomes> saved_;
     std::string notSaved_; // why
-    bool saysDraftsLeft_ = true;
 };
 
 } // namespace editor::data::gui

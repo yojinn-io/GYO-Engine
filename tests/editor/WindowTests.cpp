@@ -3449,6 +3449,7 @@ TEST_CASE("a game without kinds of data has the maps alone; one with them has bo
     user.Settle();
     CHECK(user.Window().ShowsData());
     CHECK(DataOf(user).Place() == "loot/kit.json");
+    CHECK(user.Window().Map() != nullptr); // it is read all the same: there may be a draft of it
     user.Activate({"bar", "###window.map"});
     user.Settle();
     CHECK(user.Map().Document().Map().id == "town");
@@ -3506,9 +3507,18 @@ TEST_CASE("a copy is looked at at once and can be named on the map; it is taken 
     user.Command(KeyCode::Y);
     user.Settle();
     CHECK(data.Place() == "loot/inn.json");
-    // Of another record that step is not.
-    REQUIRE(data.GoTo("loot/kit.json"));
+    CopyCrate(user, "barn");
+    // Of another record the last step is not.
+    REQUIRE(data.GoTo("loot/inn.json"));
     CHECK_FALSE(data.CanUndo());
+    data.GoBack();
+    data.Undo();
+    user.Settle();
+    CHECK(data.Place() == "loot/loot.json");
+    data.GoBack(); // over the one that is not there any more, and the one it was made from
+    CHECK(data.Place() == "loot/crate.json");
+    data.GoBack();
+    CHECK(data.Place() == "loot/inn.json");
 }
 
 TEST_CASE("one save takes the map and the data, wherever it is asked for, and says what stays out of the game") {
@@ -3554,9 +3564,14 @@ TEST_CASE("an answer on its way says nothing of data that was changed since") {
     BuildGameWithData(root);
     WriteFile(WaitOf(root), "");
     User user(root, ProjectFolder(root));
-    user.Window().Show(true);
     data::gui::DataWindow& data = DataOf(user);
     user.Until([&] { return fs::exists(WaitOf(root).parent_path() / "asked_paths"); });
+    user.Map().Choose({804});
+    user.Tap(KeyCode::Delete);
+    user.Map().Hear(CheckAnswer{.checked = {}, .problems = {{.path = kPath, .object = 801, .detail = "a"}}});
+    user.Settle();
+    CHECK(user.Map().Wrong().empty());
+    user.Window().Show(true);
     data.Hear(CheckAnswer{.checked = {}, .problems = {{.path = "loot/kit.json", .detail = "a"}}});
     user.Settle();
     CHECK(data.Wrong().size() == 1);
@@ -3613,4 +3628,92 @@ TEST_CASE("a click on a problem goes to the record, or to the thing in its map, 
     CHECK_FALSE(user.Window().ShowsData());
     CHECK(user.Map().Document().Map().id == "bare");
     CHECK(user.Map().Chosen() == Ids{807});
+}
+
+TEST_CASE("the window closes once the map and the data are both in the game's files") {
+    using GYO::Plugins::ImguiToolWindow::CloseAnswer;
+    using GYO::Plugins::ImguiToolWindow::CloseGuard;
+    const auto root = MakeTownWithData("window-data-close");
+    User user(root, ProjectFolder(root));
+    user.Settle();
+    const auto guard = [&]() -> CloseGuard& { return *user.World().ResourceMut<CloseGuard>(); };
+    const auto closes = [&] { return user.World().ResourceMut<W::WindowRequest>()->close; };
+    for (const bool isBuilt : {false, true}) {
+        if (isBuilt) BuildGameWithData(root);
+        user.Window().Show(false);
+        user.Settle();
+        user.Map().Choose({isBuilt ? 803U : 804U});
+        user.Tap(KeyCode::Delete);
+        user.Window().Show(true);
+        CopyCrate(user, isBuilt ? "barn" : "inn");
+        REQUIRE_FALSE(guard().CloseRequested());
+        guard().Answer(CloseAnswer::Save);
+        user.Settle();
+        if (isBuilt) user.Until(closes);
+        else user.Until([&] { return !user.Window().Saving(); });
+        user.Settle();
+        CHECK(closes() == isBuilt); // drafts are said first
+        const KeptIn kept = isBuilt ? KeptIn::File : KeptIn::Draft;
+        CHECK(user.Map().Document().WhereKept() == kept);
+        CHECK(DataOf(user).WhereKept() == kept);
+    }
+}
+
+TEST_CASE("data is saved also when the map cannot be opened") {
+    const auto root = MakeTownWithData("window-data-alone");
+    WriteFile(ContentFolder(root) / kPath, "{");
+    User user(root, ProjectFolder(root));
+    user.Settle();
+    CHECK(user.Window().Map() == nullptr);
+    user.Window().Show(true);
+    CopyCrate(user, "inn");
+    BuildGameWithData(root);
+    user.Command(KeyCode::S);
+    user.Until([&] { return !user.Window().Saving(); });
+    user.Settle();
+    CHECK(DataOf(user).WhereKept() == KeptIn::File);
+}
+
+TEST_CASE("when the drafts cannot be written, both workspaces say so, and the next save takes both") {
+    const auto root = MakeTownWithData("window-data-not-begun");
+    User user(root, ProjectFolder(root));
+    user.Settle();
+    const Workspace workspace(Utf8(root / "user"), "object_fps_pvp", user.Window().Game()->folder);
+    const fs::path inTheWay = workspace.PathOf(KeptKind::Draft, "loot/inn.json");
+    fs::create_directories(inTheWay / "in the way");
+    user.Map().Choose({804});
+    user.Tap(KeyCode::Delete);
+    user.Window().Show(true);
+    CopyCrate(user, "inn");
+    user.Command(KeyCode::S);
+    user.Settle();
+    CHECK(Says("保存できませんでした"));
+    CHECK(DataOf(user).WhereKept() == KeptIn::Nowhere);
+    user.Window().Show(false);
+    user.Settle();
+    CHECK(Says("保存できませんでした"));
+    CHECK(user.Map().Document().WhereKept() == KeptIn::Nowhere);
+    fs::remove_all(inTheWay);
+    user.Command(KeyCode::S);
+    user.Until([&] { return !user.Window().Saving(); });
+    CHECK(DataOf(user).WhereKept() == KeptIn::Draft);
+    CHECK(user.Map().Document().WhereKept() == KeptIn::Draft);
+}
+
+TEST_CASE("a draft of data that is put aside is said among the problems, wherever one is; data nobody changed is read again in its place") {
+    const auto root = MakeTownWithData("window-data-aside");
+    const Workspace workspace(Utf8(root / "user"), "object_fps_pvp", Need(OpenProject(ProjectFolder(root))).folder);
+    REQUIRE(workspace.Keep(KeptKind::Draft, "loot/kit.json", {ReadFile(ContentFolder(root) / "loot/crate.json"), {}}).has_value());
+    User user(root, ProjectFolder(root));
+    user.Settle();
+    CHECK_FALSE(user.Window().ShowsData());
+    CHECK(Says("問題 1"));
+    user.Activate({"bar", "###problems"});
+    CHECK(Says("set_aside"));
+    REQUIRE(DataOf(user).GoTo("loot/kit.json"));
+    WriteFile(ContentFolder(root) / "loot/more.json", ReadFile(ContentFolder(root) / "loot/kit.json"));
+    WriteFile(ContentFolder(root) / "loot/loot.json", R"({"version": 1, "tables": ["kit.json", "crate.json", "more.json"]})");
+    WriteFile(ContentFolder(root) / "asset_catalog.json", ReadFile(ContentFolder(root) / "asset_catalog.json") + "\n");
+    user.Until([&] { return DataOf(user).Has("loot/more.json"); });
+    CHECK(DataOf(user).Place() == "loot/kit.json");
 }

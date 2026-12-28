@@ -70,7 +70,7 @@ void Documents::TakeUp(SaveRequest draft) {
     auto content = FileContent::Read(draft.document.text, path);
     const auto there = VersionOfFile(project_->PathOf(path));
     if (!content || !there || (index != nullptr && disk_.With({{path, *content}}).Of(index->name) == nullptr)) {
-        draftsLeft_.push_back({.path = path, .message = Phrase{"save.unread_draft", {{"file", workspace_.PathOf(KeptKind::Draft, path)}}}});
+        draftsLeft_.push_back({.severity = Severity::Warning, .path = path, .message = Phrase{"save.unread_draft", {{"file", workspace_.PathOf(KeptKind::Draft, path)}}}});
         return;
     }
     // A save that stopped on the way has written some of them.
@@ -78,9 +78,12 @@ void Documents::TakeUp(SaveRequest draft) {
     const bool isWanted = index != nullptr || all_.EntryAt(path) != nullptr;
     if (!isWanted || (!isWritten && *there != draft.document.base)) {
         // What it was made from is not there any more: a save would refuse it for good.
-        auto aside = workspace_.Keep(KeptKind::SetAside, Workspace::OneMoreOf(path), draft.document);
+        const std::string name = Workspace::OneMoreOf(path);
+        auto aside = workspace_.Keep(KeptKind::SetAside, name, draft.document);
         if (aside) aside = workspace_.Drop(KeptKind::Draft, path);
-        draftsLeft_.push_back({.path = path, .message = Phrase{"save.draft_set_aside", {{"file", path}}}, .detail = aside ? "" : Base::Describe(aside.error())});
+        draftsLeft_.push_back({.severity = Severity::Warning, .path = path,
+                               .message = Phrase{"save.draft_set_aside", {{"file", path}, {"aside", workspace_.PathOf(KeptKind::SetAside, name)}}},
+                               .detail = aside ? "" : Base::Describe(aside.error())});
         return;
     }
     Document document{DataFile::New(std::move(*content), path), *there};

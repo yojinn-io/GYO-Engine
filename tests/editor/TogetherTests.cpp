@@ -117,24 +117,28 @@ TEST_CASE("a thing on the map that names a table made just now goes into the gam
 }
 
 TEST_CASE("a save that cannot begin leaves both unsaved, and one that is asked for while another goes on changes nothing") {
-    Both both("together-not-begun");
-    both.Turn(10);
-    both.Roll(9);
-    const fs::path inTheWay = both.Kept().PathOf(KeptKind::Draft, kCrate);
-    fs::create_directories(inTheWay / "in the way");
-    CHECK_FALSE(both.Begin().has_value());
-    CHECK_FALSE(both.save.Going());
-    CHECK_FALSE(both.map.Saving());
-    CHECK(both.map.WhereKept() == KeptIn::Nowhere);
-    CHECK(both.data.Unkept() == std::vector{kCrate});
-    fs::remove_all(inTheWay);
-    REQUIRE(both.Begin().has_value());
-    const auto again = both.Begin();
-    REQUIRE_FALSE(again.has_value());
-    CHECK(again.error().code == ErrorCode::Busy);
-    CHECK(both.map.Saving());
-    CHECK(both.End().size() == 2);
-    CHECK(both.IsAllInFile());
+    for (const std::string& path : {kTown, kCrate}) {
+        CAPTURE(path);
+        Both both("together-not-begun");
+        both.Turn(10);
+        both.Roll(9);
+        const fs::path inTheWay = both.Kept().PathOf(KeptKind::Draft, path);
+        fs::create_directories(inTheWay / "in the way");
+        CHECK_FALSE(both.Begin().has_value());
+        CHECK_FALSE(both.save.Going());
+        CHECK_FALSE(both.map.Saving());
+        CHECK(both.map.WhereKept() == KeptIn::Nowhere);
+        CHECK(both.data.Unkept() == std::vector{kCrate});
+        fs::remove_all(inTheWay);
+        both.Turn(11); // the draft of the map that was written is no other's
+        REQUIRE(both.Begin().has_value());
+        const auto again = both.Begin();
+        REQUIRE_FALSE(again.has_value());
+        CHECK(again.error().code == ErrorCode::Busy);
+        CHECK(both.map.Saving());
+        CHECK(both.End().size() == 2);
+        CHECK(both.IsAllInFile());
+    }
 }
 
 TEST_CASE("one check at a time; one that hangs is no more waited for, and is known to go on") {

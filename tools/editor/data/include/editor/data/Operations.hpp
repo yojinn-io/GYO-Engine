@@ -1,7 +1,6 @@
 #pragma once
 
 #include "editor/data/Documents.hpp"
-#include "editor/foundation/Background.hpp"
 
 #include "engine/shell/OperationTable.hpp"
 
