@@ -83,8 +83,7 @@ struct Game final {
         REQUIRE(workspace.Keep(KeptKind::Draft, path, {text, version}).has_value());
     }
     void KeepTables(const std::string& tables) const {
-        const std::string was = R"({"version": 1, "tables": ["kit.json", "crate.json"]})";
-        REQUIRE(workspace.Keep(KeptKind::Draft, kLoot, {R"({"version": 1, "tables": [)" + tables + "]}", VersionOf(was)}).has_value());
+        Keep(kLoot, R"({"version": 1, "tables": [)" + tables + "]}");
     }
     [[nodiscard]] PendingSave::Ask Ask() const {
         return [this](const std::vector<Candidate>& candidates) {
@@ -261,7 +260,8 @@ TEST_CASE("wherever it stops the next save, with nothing open, puts the rest in,
 TEST_CASE("one that goes is taken out with its file, once nothing has it, and its draft with it") {
     const Game game("all-index");
     KeepInn(game);
-    CHECK(game.Save().at(kLoot).base == Need(VersionOfFile(game.project->PathOf(kLoot))));
+    const FileVersion saved = game.Save().at(kLoot).base;
+    CHECK(saved == Need(VersionOfFile(game.project->PathOf(kLoot))));
     CHECK(game.Text(kLoot).find(R"(["kit.json", "inn.json", "crate.json"])") != std::string::npos);
     game.Keep(kLoot, R"({"version": 1, "tables": ["inn.json", "crate.json"]})");
     game.Keep(kKit, "of no use to one that goes");
