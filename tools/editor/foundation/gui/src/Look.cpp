@@ -1,5 +1,6 @@
 #include "editor/foundation/gui/Look.hpp"
 
+#include <algorithm>
 #include <array>
 #include <cstdio>
 
@@ -68,6 +69,11 @@ float ButtonWidth(const std::string& text) { return ImGui::CalcTextSize(text.c_s
 void BesideIfRoom(const std::string& text) {
     const float right = ImGui::GetCursorScreenPos().x + ImGui::GetContentRegionAvail().x;
     if (ImGui::GetItemRectMax().x + ImGui::GetStyle().ItemSpacing.x + ButtonWidth(text) <= right) ImGui::SameLine();
+}
+
+bool Contains(const std::string_view text, const std::string_view part) {
+    const auto lower = [](const char c) { return c >= 'A' && c <= 'Z' ? static_cast<char>(c - 'A' + 'a') : c; };
+    return part.empty() || !std::ranges::search(text, part, {}, lower, lower).empty();
 }
 
 std::string Metres(const double number) {
