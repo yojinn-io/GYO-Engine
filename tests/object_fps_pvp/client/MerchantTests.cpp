@@ -146,6 +146,12 @@ TEST_CASE("client: merchants: a file that may not be read is not, its error nami
         fails(MerchantText("outfitter", R"({"line": "a.greeting", "text": "hello"})", R"({"line": "a.no_room", "text": "no room"})",
                            R"([{"id": "kit", "name": "Kit", "items": [{"item": "nailer_v2", "rounds": 12}, {"item": "no_such", "count": 1}]}])"),
               "offers[0].items[1].item 'no_such'", "[mc-load-errors] an item no item table has");
+        const auto nameless = [](const std::string& name) {
+            std::string text = MerchantText();
+            return text.replace(text.find(name), name.size(), R"("name": "")");
+        };
+        fails(nameless(R"("name": "Merchant")"), ": name is empty", "[mc-load-errors] a merchant without a name");
+        fails(nameless(R"("name": "Kit")"), "offers[0].name is empty", "[mc-load-errors] an offer without a name");
         fails(MerchantText("outfitter", R"({"line": "a.greeting", "text": "hello"})", R"({"line": "a.no_room", "text": "no room"})",
                            R"([{"id": "kit", "name": "Kit", "items": [{"item": "nailer_v2", "rounds": 13}]}])"),
               "offers[0].items[0]", "[mc-load-errors] more rounds than the magazine (PlanInstance)");
