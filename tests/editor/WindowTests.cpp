@@ -3400,7 +3400,7 @@ fs::path MakeTownWithData(const std::string& name) {
 void BuildGameWithData(const fs::path& root, const std::string& problems = "[]") {
     BuildGame(root);
     WriteFile(WaitOf(root).parent_path() / "given_answer.json", R"({"schema": "gyo.check_answer", "version": 1, "checked": ["scenes/town.json", "scenes/bare.json",
-        "loot/crate.json", "loot/kit.json", "loot/inn.json", "loot/loot.json", "asset_catalog.json"], "problems": )" + problems + "}");
+        "loot/crate.json", "loot/kit.json", "loot/inn.json", "loot/barn.json", "loot/loot.json", "asset_catalog.json"], "problems": )" + problems + "}");
 }
 
 data::gui::DataWindow& DataOf(User& user) {
@@ -3550,8 +3550,6 @@ TEST_CASE("one save takes the map and the data, wherever it is asked for, and sa
     // The data knows of its files' new versions: nothing changed outside.
     user.Window().Show(true);
     CopyCrate(user, "barn");
-    WriteFile(WaitOf(root).parent_path() / "given_answer.json", R"({"schema": "gyo.check_answer", "version": 1,
-        "checked": ["loot/barn.json", "loot/loot.json", "asset_catalog.json", "scenes/town.json"], "problems": []})");
     user.Command(KeyCode::S);
     user.Until([&] { return !user.Window().Saving(); });
     user.Settle();

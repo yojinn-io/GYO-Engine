@@ -305,7 +305,7 @@ Savable& LevelWindow::SaveBegins() {
 
 void LevelWindow::NotSaved(const Error& error) {
     if (error.code == ErrorCode::ChangedOutside) LookOutside();
-    else Refused(error);
+    else notice_ = Notice{{"save.failed", {}}, Base::Describe(error)};
 }
 
 void LevelWindow::Saved(const PendingSave::Outcomes& outcomes) {
