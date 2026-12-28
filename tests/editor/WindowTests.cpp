@@ -3945,6 +3945,30 @@ TEST_CASE("a reference goes back with what the file had beside it; Enter alone c
     CHECK(on.Text() == before);
 }
 
+TEST_CASE("what may be left out comes back with what it depends on, and a row that was no row is changed like any") {
+    const auto root = MakeTownWithData("window-record-mended");
+    const fs::path file = DescriptionPath(ProjectFolder(root));
+    std::string description = ReadFile(file);
+    const std::string container = R"({"name": "container", "type": "list")";
+    REQUIRE(description.find(container) != std::string::npos);
+    description.insert(description.find(container), R"({"name": "ammo", "type": "group", "label": {"ja": "弾薬", "en": "Ammo"}, "optional": true, "when": "stack", "fields": [
+          {"name": "caliber", "type": "text", "label": {"ja": "口径", "en": "Caliber"}}]}, )");
+    WriteFile(file, description);
+    WriteFile(ContentFolder(root) / "loot/kit.json", R"({"version": 1, "id": "kit", "pools": [{"rolls": [1, 1], "entries": [7]}]})");
+    OnRecord on(root, "items/nails/item.json");
+    const auto ammo = [&] { return on.Holds(R"("ammo":{"caliber":"nail"})"); };
+    on.Press({"stack", "###field.take_out"});
+    CHECK_FALSE(ammo());
+    on.Press({"stack", "###field.back"});
+    CHECK(on.Holds("\"stack\":50"));
+    CHECK(ammo());
+    on.Go("loot/kit.json");
+    on.Press({"pools", "0", "entries", "0", "###field.fill"});
+    CHECK(on.Holds(R"({"weight":1,"item":"nailer","rounds":[0,0]})"));
+    on.Pick({"pools", "0", "entries", "0", "item", "##value"}, "nails");
+    CHECK(on.Holds(R"({"weight":1,"item":"nails","count":[1,1]})"));
+}
+
 TEST_CASE("a row that is in another's place is not brought back to what that one was; the list is") {
     const auto root = MakeTownWithData("window-record-place");
     OnRecord on(root, "loot/crate.json");

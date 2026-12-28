@@ -283,10 +283,12 @@ private:
                                             : Result<std::string>(std::string("{}"));
                 const auto object = Json::Parse(with ? *with : "{}");
                 const Json::ObjectView now = *object->Root().AsObject();
-                if (values[i]) value = Following(*field, now, member, shown_.lists, shown_.referred.at);
+                if (!values[i]) continue;
+                value = Following(*field, now, member, shown_.lists, shown_.referred.at);
                 // As it is in the file again, it has what it had there.
-                const auto saved = of[i].saved ? of[i].saved->AsObject() : of[i].now->AsObject();
-                if (value && *value != "null" && IsSame(now.Find(member), saved->Find(member)) && saved->Find(field->name)) value = TextOf(saved->Find(field->name));
+                if (field->when.empty() || field->when.front().member != member || now.Find(field->name) || !MayBeIn(*field, now, shown_.referred.at)) continue;
+                const auto there = [&](const std::string_view name) { return of[i].saved && of[i].saved->AsObject() ? of[i].saved->AsObject()->Find(name) : std::nullopt; };
+                if (there(field->name) && IsSame(now.Find(member), there(member))) value = TextOf(there(field->name));
             }
             if (std::ranges::any_of(edit.values, [](const auto& value) { return value.has_value(); })) edits.made.push_back(std::move(edit));
         }
