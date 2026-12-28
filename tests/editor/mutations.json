@@ -444,9 +444,9 @@
    "guards": [
     "tools-level-objects-declaration K-11"
    ],
-   "file": "tools/editor/foundation/src/Saving.cpp",
-   "find": "if (HasErrorIn(own, path)) return",
-   "replace": "if (HasErrorIn(own, path) && !answer) return",
+   "file": "tools/editor/data/src/Batch.cpp",
+   "find": "if (errors.empty()) continue;",
+   "replace": "if (one.part.text) continue;",
    "target": "gyo_editor_tests",
    "cases": "with an error\\, or without the game*",
    "expect": "outcome\\.state == SaveState::Draft[\\s\\S]*?own-error"
@@ -457,9 +457,9 @@
    "guards": [
     "tools-level-objects-declaration K-11"
    ],
-   "file": "tools/editor/foundation/src/Saving.cpp",
-   "find": "if (HasErrorIn(answer->problems, path)) return",
-   "replace": "if (HasErrorIn(answer->problems, path) && path.empty()) return",
+   "file": "tools/editor/data/src/Batch.cpp",
+   "find": "if (HasErrorIn(errors, path)) {",
+   "replace": "if (HasErrorIn(errors, path) && path.empty()) {",
    "target": "gyo_editor_tests",
    "cases": "with an error\\, or without the game*",
    "expect": "outcome\\.state == SaveState::Draft[\\s\\S]*?game-error"
@@ -470,9 +470,9 @@
    "guards": [
     "tools-level-objects-declaration K-11"
    ],
-   "file": "tools/editor/foundation/src/Saving.cpp",
-   "find": "return Phrase{answer.error().code == ErrorCode::NotBuilt ? \"save.draft_not_built\" : \"save.draft_no_answer\", {}};",
-   "replace": "return std::nullopt;",
+   "file": "tools/editor/data/src/SaveAll.cpp",
+   "find": "if (!said) return unanswered(said.error());",
+   "replace": "if (!said) return;",
    "target": "gyo_editor_tests",
    "cases": "with an error\\, or without the game*",
    "expect": "outcome\\.state == SaveState::Draft[\\s\\S]*?not-built"
@@ -483,9 +483,9 @@
    "guards": [
     "tools-level-objects-declaration K-11"
    ],
-   "file": "tools/editor/foundation/src/Saving.cpp",
-   "find": "if (answer->Checked(path)) return std::nullopt;",
-   "replace": "if (!path.empty()) return std::nullopt;",
+   "file": "tools/editor/data/src/Batch.cpp",
+   "find": "} else if (!going.Checked(path)) {",
+   "replace": "} else if (path.empty()) {",
    "target": "gyo_editor_tests",
    "cases": "with an error\\, or without the game*",
    "expect": "outcome\\.state == SaveState::Draft[\\s\\S]*?not-reached"
@@ -509,9 +509,9 @@
    "guards": [
     "tools-level-objects-declaration K-13"
    ],
-   "file": "tools/editor/foundation/src/Saving.cpp",
-   "find": "if (*there != base && *there != VersionOf(text)) {",
-   "replace": "if (*there != base && !*there) {",
+   "file": "tools/editor/data/src/SaveAll.cpp",
+   "find": "*there != request.document.base && *there != VersionOf(request.document.text)",
+   "replace": "*there != request.document.base && !*there",
    "target": "gyo_editor_tests",
    "cases": "a file changed outside is not written over*",
    "expect": "outcome\\.state == SaveState::ChangedOutside"
@@ -537,8 +537,8 @@
     "tools-level-objects-declaration 第 8.2 節"
    ],
    "file": "tools/editor/foundation/src/Saving.cpp",
-   "find": "workspace_.Drop(KeptKind::Draft, request_.contentPath)",
-   "replace": "workspace_.Drop(KeptKind::SetAside, request_.contentPath)",
+   "find": "workspace_.Drop(KeptKind::Draft, path)",
+   "replace": "workspace_.Drop(KeptKind::SetAside, path)",
    "target": "gyo_editor_tests",
    "cases": "what the game checked and found right*",
    "expect": "fixture\\.Draft\\(\\)\\.has_value\\(\\)"
@@ -666,9 +666,9 @@
    "guards": [
     "tools-level-objects-declaration K-13"
    ],
-   "file": "tools/editor/foundation/src/Saving.cpp",
-   "find": "*there != base && *there != VersionOf(text)",
-   "replace": "*there != base",
+   "file": "tools/editor/data/src/SaveAll.cpp",
+   "find": "*there != request.document.base && *there != VersionOf(request.document.text)",
+   "replace": "*there != request.document.base",
    "target": "gyo_editor_tests",
    "cases": "a draft left behind*",
    "expect": "SaveState::Saved"
@@ -771,7 +771,7 @@
     "tools-level-objects-declaration 第 8.2 節"
    ],
    "file": "tools/editor/foundation/src/Saving.cpp",
-   "find": "if (draft && *draft && (*draft)->text == text) static_cast",
+   "find": "if (draft && *draft && (*draft)->text == document.text) static_cast",
    "replace": "static_cast",
    "target": "gyo_editor_tests",
    "cases": "a save that ends well leaves*",
@@ -785,8 +785,8 @@
     "tools-level-objects-declaration K-12"
    ],
    "file": "tools/editor/foundation/src/GameProgram.cpp",
-   "find": "WriteTextReplacing(text, candidate.text)",
-   "replace": "WriteTextReplacing(text, candidate.path)",
+   "find": "candidates[at].text)",
+   "replace": "candidates[at].path)",
    "target": "gyo_editor_tests",
    "cases": "the game is asked in the contract*",
    "expect": "AskedAbout"
@@ -1006,9 +1006,9 @@
    "guards": [
     "tools-level-objects-declaration K-11"
    ],
-   "file": "tools/editor/level/src/Level.cpp",
-   "find": "Check(step.state), std::move(ask), now)",
-   "replace": "{}, std::move(ask), now)",
+   "file": "tools/editor/data/src/Batch.cpp",
+   "find": "Problems errors = all.WrongInScene(moving.part.path);",
+   "replace": "Problems errors;",
    "target": "gyo_editor_tests",
    "cases": "a draft is taken up*",
    "expect": "SaveState::Draft"
@@ -1254,7 +1254,7 @@
     "tools-level-objects-declaration 第 8.6 節"
    ],
    "file": "tools/editor/level/src/Level.cpp",
-   "find": "if (there && *there == base_ && VersionOf(*text) == base_) {",
+   "find": "if (isInFile) {",
    "replace": "if (saving_) {",
    "target": "gyo_editor_tests",
    "cases": "a draft taken back*",
@@ -1462,8 +1462,8 @@
     "tools-level-objects-declaration K-13"
    ],
    "file": "tools/editor/level/src/Level.cpp",
-   "find": "if (there && *there == base_ && VersionOf",
-   "replace": "if (there && VersionOf",
+   "find": "there && *there == base_ && VersionOf",
+   "replace": "there && VersionOf",
    "target": "gyo_editor_tests",
    "cases": "a draft taken up again*",
    "expect": "ChangedOutside"
@@ -4366,6 +4366,45 @@
    "target": "gyo_editor_window_tests",
    "cases": "of several*",
    "expect": "SquareSide"
+  },
+  {
+   "id": "editor-save-together-order",
+   "what": "what refers to a changed file is written before it",
+   "guards": [
+    "tools-data-declaration K-7"
+   ],
+   "file": "tools/editor/data/src/Batch.cpp",
+   "find": "const auto kinds = ReferencedFirst(now_.Kinds().records);",
+   "replace": "auto kinds = ReferencedFirst(now_.Kinds().records); std::ranges::reverse(kinds);",
+   "target": "gyo_editor_tests",
+   "cases": "wherever it stops*",
+   "expect": "readAlways|game\\.Reads"
+  },
+  {
+   "id": "editor-save-together-outside",
+   "what": "what makes a file outside of the save wrong goes into the game",
+   "guards": [
+    "tools-data-declaration K-6"
+   ],
+   "file": "tools/editor/data/src/Batch.cpp",
+   "find": "Outside(going.problems, before, reasons);",
+   "replace": "static_cast<void>(before);",
+   "target": "gyo_editor_tests",
+   "cases": "what an unchanged file*",
+   "expect": "save\\.draft_breaks|outcomes"
+  },
+  {
+   "id": "editor-save-together-registered",
+   "what": "a new file is in its index before a catalog has it",
+   "guards": [
+    "tools-data-declaration K-7"
+   ],
+   "file": "tools/editor/data/src/Batch.cpp",
+   "find": "const Asset::Content registered = catalogs(catalogs_, Requests(), {});",
+   "replace": "const Asset::Content registered = catalogs_;",
+   "target": "gyo_editor_tests",
+   "cases": "wherever it stops*",
+   "expect": "IsRegistered"
   }
  ]
 }
