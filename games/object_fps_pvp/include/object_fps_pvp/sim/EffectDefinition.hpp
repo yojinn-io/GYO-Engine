@@ -44,6 +44,8 @@ struct EffectDefinition final {
     friend bool operator==(const EffectDefinition&, const EffectDefinition&) = default;
 };
 
+// The longest between two beats, a day: a number of steps for it is always there.
+inline constexpr double kMostEffectSeconds = 86'400.0;
 // The most points a beat gives or takes, and the most thousandths a change adds or takes: within them no sum over a
 // body's effects leaves its type.
 inline constexpr std::int64_t kMostEffectPoints = 1'000'000;

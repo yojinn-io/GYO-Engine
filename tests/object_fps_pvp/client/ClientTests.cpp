@@ -13283,7 +13283,7 @@ TEST_CASE("client: hurt: a chest half searched closes, and its search ends; E at
     }
 }
 
-// Hurt is HP lost, not a hit: a landing is in no HitLog, and a hit may take nothing.
+// Hurt is HP lost to a blow, not a hit: a landing is in no HitLog, and a hit may take nothing.
 TEST_CASE("client: hurt: a landing that takes HP closes the inventory, though nobody hit the player") {
     for (const std::uint32_t delay : {0U, 6U}) {
         CAPTURE(delay);
@@ -13316,7 +13316,7 @@ TEST_CASE("client: hurt: a hit that takes no HP leaves the inventory open") {
 // Bleeding strikes nobody: a page it closed could not be used to bandage it (pvp-effects-round1 declaration 4.4).
 TEST_CASE("client: hurt: what an effect takes leaves the inventory open, however often; struck in the step it gives more, it closes") {
     auto content = std::make_shared<PW::GameContent>(*ShippedContent());
-    content->effects = {{.id = "bleeding", .every = sim::EffectBeat{0.25, -1, 1U}}, {.id = "healing", .every = sim::EffectBeat{0.25, 20}}};
+    content->effects = {{.id = "bleeding", .every = sim::EffectBeat{0.25, -1, 1U}}};
     Setup setup(1, 4, 0, std::nullopt, {}, std::nullopt, {}, 6, {}, nullptr, content);
     setup.Shown();
     WithinRollback(setup);
@@ -13324,17 +13324,13 @@ TEST_CASE("client: hurt: what an effect takes leaves the inventory open, however
     const K::EntityId own = PW::OwnPlayer(setup.Sim());
     const std::uint32_t whole = match.Get<PW::PlayerCombat>(own)->hp;
     OpenInventoryPage(setup);
-    const auto give = [&](const std::uint16_t effect) {
-        PW::GiveEffect(*match.GetMut<PW::BodyEffects>(own), *match.Get<PW::PlayerCombat>(own), effect, TickOf(match), 0);
-    };
-    give(0);
+    PW::GiveEffect(*match.GetMut<PW::BodyEffects>(own), *match.Get<PW::PlayerCombat>(own), 0, TickOf(match), 0);
     REQUIRE(FramesUntil(setup, [&] { return setup.Client().Get<PW::PlayerCombat>(own)->hp <= whole - 10'000; }, 400));
     CHECK_MESSAGE(PageOf(setup) == "inventory", "[pvp-hurt-bleeding] " << PageOf(setup));
     // More HP than it had, all the same struck.
     match.GetMut<PW::PlayerCombat>(own)->hp = 50'000;
     setup.Frames(20);
     REQUIRE(PageOf(setup) == "inventory");
-    give(1);
     const std::uint32_t before = match.Get<PW::PlayerCombat>(own)->hp;
     HitOwn(match, own, 1'000);
     match.GetMut<PW::PlayerCombat>(own)->hp += 20'000;

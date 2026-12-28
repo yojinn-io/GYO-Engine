@@ -344,7 +344,7 @@
         {"name": "id", "type": "id", "label": {"ja": "ID", "en": "Id"}, "max_bytes": 64},
         {"name": "name", "type": "line", "label": {"ja": "名前", "en": "Name"}, "line": "effect.{id}.name", "max_bytes": 128, "line_max_bytes": 96},
         {"name": "good", "type": "boolean", "label": {"ja": "良い効果", "en": "Good for who has it"}, "initial": false},
-        {"name": "every", "type": "group", "label": {"ja": "くり返し", "en": "Time and again"}, "optional": true, "fields": [{"name": "seconds", "type": "number", "label": {"ja": "間隔", "en": "Interval"}, "unit": "s", "above": 0.0, "initial": 2.0}, {"name": "hp", "type": "integer", "label": {"ja": "体力の増減", "en": "HP"}, "min": -1000000, "max": 1000000, "nonzero": true, "initial": -1}, {"name": "stops_at", "type": "integer", "label": {"ja": "ここで止まる", "en": "Stops at"}, "optional": true, "min": 0, "max": 1000000, "initial": 1}]},
+        {"name": "every", "type": "group", "label": {"ja": "くり返し", "en": "Time and again"}, "optional": true, "fields": [{"name": "seconds", "type": "number", "label": {"ja": "間隔", "en": "Interval"}, "unit": "s", "max": 86400.0, "above": 0.0, "initial": 2.0}, {"name": "hp", "type": "integer", "label": {"ja": "体力の増減", "en": "HP"}, "min": -1000000, "max": 1000000, "nonzero": true, "initial": -1}, {"name": "stops_at", "type": "integer", "label": {"ja": "ここで止まる", "en": "Stops at"}, "optional": true, "min": 0, "max": 1000000, "initial": 1}]},
         {"name": "changes", "type": "group", "label": {"ja": "数値の変化", "en": "Changes"}, "optional": true, "fields": [{"name": "movement_speed", "type": "integer", "label": {"ja": "歩く速さ（千分率）", "en": "Walking speed (thousandths)"}, "min": -10000, "max": 10000, "initial": 200}]}
       ]
     },

@@ -2,7 +2,6 @@
 
 #include "world/ContentText.hpp"
 
-#include "engine/base/Assert.hpp"
 #include "engine/io/fs/NativeFileSystem.hpp"
 
 #include <algorithm>
@@ -13,19 +12,17 @@ namespace object_fps_pvp::world {
 
 namespace {
 
-const sim::EffectDefinition& DefinitionOf(const std::span<const sim::EffectDefinition> effects, const BodyEffect& on) {
-    GYO_ASSERT(on.effect < effects.size() && "both ends play the same effects (the rules digest)");
-    return effects[on.effect];
+// nullptr: none this end knows. A Match with other content may send one, until its rules digest is compared and the
+// Client leaves: until then it does nothing.
+const sim::EffectDefinition* DefinitionOf(const std::span<const sim::EffectDefinition> effects, const BodyEffect& on) {
+    return on.effect < effects.size() ? &effects[on.effect] : nullptr;
 }
 
 // Whether an effect's interval is full at this tick.
 bool BeatsAt(const BodyEffect& on, const sim::EffectBeat& beat, const std::uint64_t now, const std::uint64_t stepNanoseconds) {
-    if (now <= on.startTick || (on.endTick != 0 && now > on.endTick)) return false;
+    if (now <= on.startTick || now > on.Until()) return false;
     return (now - on.startTick) % sim::TicksFor(beat.seconds, stepNanoseconds) == 0;
 }
-
-// The later one goes last; one to be cured, after every tick there is.
-std::uint64_t EndOf(const BodyEffect& on) { return on.endTick != 0 ? on.endTick : std::numeric_limits<std::uint64_t>::max(); }
 
 } // namespace
 
@@ -50,16 +47,16 @@ std::optional<std::vector<sim::EffectDefinition>> LoadEffects(const std::string&
         const auto text = ReadContentText(fs, folder + name, error);
         if (!text) return std::nullopt;
         auto effect = sim::ParseEffect(*text, error);
-        for (const sim::EffectDefinition& other : effects) {
-            if (!effect) break;
-            if (other.id == effect->id) error = "another effect has the id '" + effect->id + "'";
-            if (other.name.line == effect->name.line && other.name.text != effect->name.text) {
-                error = "the line '" + effect->name.line + "' has another text in another effect";
-            }
-        }
-        if (!error.empty()) {
-            error = folder + name + ": " + error;
+        const auto refused = [&](const std::string& why) {
+            error = folder + name + ": " + why;
             return std::nullopt;
+        };
+        if (!effect) return refused(error);
+        for (const sim::EffectDefinition& other : effects) {
+            if (other.id == effect->id) return refused("another effect has the id '" + effect->id + "'");
+            if (other.name.line == effect->name.line && other.name.text != effect->name.text) {
+                return refused("the line '" + effect->name.line + "' has another text in another effect");
+            }
         }
         effects.push_back(std::move(*effect));
     }
@@ -71,20 +68,20 @@ void GiveEffect(BodyEffects& body, const PlayerCombat& whose, const std::uint16_
     const BodyEffect given{effect, now, end};
     const auto had = std::find_if(body.list.begin(), body.list.end(), [&](const BodyEffect& on) { return on.effect == effect; });
     if (had != body.list.end()) {
-        if (EndOf(given) > EndOf(*had)) had->endTick = end;
+        if (given.Until() > had->Until()) had->endTick = end;
         return;
     }
     body.list.push_back(given);
     if (body.list.size() <= BodyEffects::kMost) return;
-    body.list.erase(std::min_element(body.list.begin(), body.list.end(), [](const BodyEffect& a, const BodyEffect& b) { return EndOf(a) < EndOf(b); }));
+    body.list.erase(std::min_element(body.list.begin(), body.list.end(), [](const BodyEffect& a, const BodyEffect& b) { return a.Until() < b.Until(); }));
 }
 
 std::uint32_t HpAfterBeats(const std::span<const sim::EffectDefinition> effects, const BodyEffects& body, const EffectsOnHp& on,
                            const std::uint64_t now, const std::uint64_t stepNanoseconds) {
     std::vector<std::uint16_t> beating;
     for (const BodyEffect& each : body.list) {
-        const std::optional<sim::EffectBeat>& beat = DefinitionOf(effects, each).every;
-        if (beat && BeatsAt(each, *beat, now, stepNanoseconds)) beating.push_back(each.effect);
+        const sim::EffectDefinition* definition = DefinitionOf(effects, each);
+        if (definition != nullptr && definition->every && BeatsAt(each, *definition->every, now, stepNanoseconds)) beating.push_back(each.effect);
     }
     std::sort(beating.begin(), beating.end());
     constexpr std::int64_t kMilli = 1000;
@@ -104,7 +101,8 @@ std::uint32_t HpAfterBeats(const std::span<const sim::EffectDefinition> effects,
 std::int64_t SumOfChange(const std::span<const sim::EffectDefinition> effects, const BodyEffects& body, std::int64_t sim::EffectChanges::* const change) {
     std::int64_t sum = 0;
     for (const BodyEffect& on : body.list) {
-        if (const auto& changes = DefinitionOf(effects, on).changes) sum += (*changes).*change;
+        const sim::EffectDefinition* definition = DefinitionOf(effects, on);
+        if (definition != nullptr && definition->changes) sum += (*definition->changes).*change;
     }
     return sum;
 }

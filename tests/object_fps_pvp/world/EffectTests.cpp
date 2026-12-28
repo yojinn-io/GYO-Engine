@@ -76,6 +76,7 @@ TEST_CASE("world: effects: a file that says something wrong is refused, naming i
         {EffectText(""), "neither every nor changes"},
         {EffectText(R"(, "every": {"seconds": 0.0, "hp": 1})"), "every.seconds"},
         {EffectText(R"(, "every": {"seconds": -1.0, "hp": 1})"), "every.seconds"},
+        {EffectText(R"(, "every": {"seconds": 86401.0, "hp": 1})"), "every.seconds"},
         {EffectText(R"(, "every": {"hp": 1})"), "seconds"},
         {EffectText(R"(, "every": {"seconds": 1.0, "hp": 0})"), "every.hp"},
         {EffectText(R"(, "every": {"seconds": 1.0, "hp": 1.5})"), "every.hp"},
@@ -97,7 +98,6 @@ TEST_CASE("world: effects: a file that says something wrong is refused, naming i
 }
 
 TEST_CASE("world: effects: the content's list may be empty; two of one id, or one line id of two texts, stop the load") {
-    CHECK_MESSAGE(ShippedContent()->effects.empty(), "[pvp-effect-list] none is shipped yet");
     ContentFolder folder;
     const auto write = [&](const std::string& file, const std::string& id, const std::string& line, const std::string& text) {
         folder.Write("effects/" + file, R"({"version": 1, "id": ")" + id + R"(", "name": {"line": ")" + line + R"(", "text": ")" + text +
@@ -160,9 +160,8 @@ TEST_CASE("world: effects: a body's changes to its walk add up, never below stan
     const PW::GameRules& rules = *match.World().Resource<PW::GameRules>();
     const PW::CharacterKindId kind = *match.World().Get<PW::CharacterKindId>(match.player);
     const auto movement = [&](const std::optional<PW::BodyEffects>& on) {
-        PW::StatView view{.rules = rules, .item = [](K::EntityId) -> const PW::Item* { return nullptr; }};
-        view.effects = [&](K::EntityId) { return on ? &*on : nullptr; };
-        return PW::FinalMovement(view, match.player, kind);
+        const PW::StatView view{.rules = rules, .item = [](K::EntityId) -> const PW::Item* { return nullptr; }};
+        return PW::FinalMovement(view, match.player, kind, on ? &*on : nullptr);
     };
     const sim::Movement base = movement(std::nullopt);
     const auto speed = [&](const std::vector<std::uint16_t>& which) {
@@ -175,6 +174,7 @@ TEST_CASE("world: effects: a body's changes to its walk add up, never below stan
     };
     CHECK_MESSAGE(speed({}) == 1.0F, "[pvp-effect-speed] none");
     CHECK_MESSAGE(speed({kBleeding}) == 1.0F, "[pvp-effect-speed] one that changes nothing");
+    CHECK_MESSAGE(speed({9}) == 1.0F, "[pvp-effect-unknown]");
     CHECK_MESSAGE(speed({kSwift, kSlow}) == doctest::Approx(1.2), "[pvp-effect-speed] +400 and -200");
     CHECK_MESSAGE(speed({kSlow, kSwift}) == speed({kSwift, kSlow}), "[pvp-effect-speed] in any order");
     CHECK_MESSAGE(speed({kLame}) == 0.0F, "[pvp-effect-speed] -1500 stands still");
@@ -214,6 +214,8 @@ TEST_CASE("world: effects: beats fall on the full intervals from the start, the 
     CHECK_MESSAGE(After(50'000, {{kHealing, 0, 0}}, second) == 52'000U, "[pvp-effect-hp]");
     CHECK_MESSAGE(After(50'000, {{kBleeding, 0, 0}, {kHealing, 0, 0}, {kPoison, 0, 0}}, 2 * second) == 21'000U, "[pvp-effect-hp] all three");
     CHECK_MESSAGE(After(29'000, {{kPoison, 0, 0}, {kHealing, 0, 0}}, 2 * second) == 1'000U, "[pvp-effect-hp] what gives goes first");
+    CHECK_MESSAGE(After(31'500, {{kPoison, 0, 0}, {kBleeding, 0, 0}}, 2 * second) == 500U, "[pvp-effect-hp] of those that take, the content's first");
+    CHECK_MESSAGE(After(50'000, {{9, 0, 0}, {kHealing, 0, 0}}, second) == 52'000U, "[pvp-effect-unknown] one this end does not know does nothing");
     CHECK_MESSAGE(After(99'000, {{kHealing, 0, 0}}, second) == 100'000U, "[pvp-effect-hp] no more than its most");
     CHECK_MESSAGE(After(2'000, {{kBleeding, 0, 0}}, 2 * second) == 1'000U, "[pvp-effect-stops]");
     CHECK_MESSAGE(After(1'500, {{kBleeding, 0, 0}}, 2 * second) == 1'000U, "[pvp-effect-stops] no further");
@@ -392,7 +394,7 @@ TEST_CASE("world: effects: a Client's own HP and effects are the Match's in the 
     CHECK_MESSAGE((there.list.size() == 1U && there.list.front().effect == kBleeding), "the premise: the two ended");
     CHECK_MESSAGE(*session.Client(0).Get<PW::BodyEffects>(one) == there, "[pvp-effect-net]");
     // Between two of its beats both ends have the same HP.
-    while ((TickOf(match) - now) % (2 * second) != second) session.Frame();
+    for (std::uint64_t i = 0; i < 2 * second && (TickOf(match) - now) % (2 * second) != second; ++i) session.Frame();
     CHECK_MESSAGE(session.Client(0).Get<PW::PlayerCombat>(one)->hp == match.Get<PW::PlayerCombat>(one)->hp, "[pvp-effect-net]");
     CHECK_MESSAGE(session.Client(1).Get<PW::PlayerCombat>(one)->hp == match.Get<PW::PlayerCombat>(one)->hp, "[pvp-effect-net] the other one sees its HP");
     CHECK(match.Get<PW::PlayerCombat>(one)->hp < 60'000U);

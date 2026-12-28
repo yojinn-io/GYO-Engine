@@ -580,12 +580,12 @@ K::SystemResult MovePlayers(K::Query<K::Read<PlayerInput>, K::Read<CharacterKind
     const double seconds = StepSeconds(*time);
     if (!(seconds > 0.0)) return {};
     const std::uint64_t now = tick->value;
-    const StatView view = ViewOf(*rules, items, effects);
+    const StatView view = ViewOf(*rules, items);
     players.ForEach([&](const K::EntityId id, const PlayerInput& input, const CharacterKindId& kind, K::Mut<PlayerCombat> combat, K::Mut<PlayerBody> body) {
         if (failure) return;
         PlayerBody next = body.Read();
         const bool alive = combat.Read().life == sim::LifeState::Alive;
-        const sim::Movement movement = FinalMovement(view, id, kind);
+        const sim::Movement movement = FinalMovement(view, id, kind, effects.Get<BodyEffects>(id));
         auto stepped = StepBody(walls, *rules, KindOf(*rules, kind).bodySize, movement, next, Playable(input, *info, now), alive, seconds);
         if (!stepped) {
             failure = std::move(stepped).error();
@@ -769,8 +769,9 @@ K::SystemResult UseWeapons(K::Query<K::Read<PlayerInput>, K::Write<PlayerCombat>
 
 // Both ends (the Client predicts its own player): the effects on a living body give and take HP on their beats
 // (HpAfterBeats; none taken where the stage does not hurt the players), kill as anything that takes the last of it does,
-// and go once their time is over; the dead have none. The one place a body's effects end but by a cure. After all that
-// gives an effect in the step's own phase, so that one given and one ending at a tick are seen the same way everywhere.
+// and go once their time is over; the dead have none. The one place they end, but for a cure and for
+// the one too many (GiveEffect). After all that gives an effect in the step's own phase, so that one given and one ending
+// at a tick are seen the same way everywhere.
 K::SystemResult ApplyEffects(K::Query<K::Read<CharacterKindId>, K::Write<PlayerCombat>, K::Write<BodyEffects>> players, ActiveQuery active,
                              HeldQuery held, ItemQuery items, K::Query<K::Write<WeaponTiming>> timings, K::Res<GameRules> rules,
                              K::Res<WT::Tick> tick, K::Res<WT::ActiveTime> time) {
@@ -795,7 +796,7 @@ K::SystemResult ApplyEffects(K::Query<K::Read<CharacterKindId>, K::Write<PlayerC
             body->list.clear();
             return;
         }
-        const auto over = [now](const BodyEffect& on) { return on.endTick != 0 && now >= on.endTick; };
+        const auto over = [now](const BodyEffect& on) { return now >= on.Until(); };
         if (std::any_of(body.Read().list.begin(), body.Read().list.end(), over)) std::erase_if(body->list, over);
     });
     return {};

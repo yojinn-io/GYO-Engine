@@ -31,6 +31,7 @@
 #include <bit>
 #include <cstddef>
 #include <cstdint>
+#include <limits>
 #include <memory>
 #include <string>
 #include <string_view>
@@ -104,11 +105,13 @@ struct BodyEffect final {
     std::uint16_t effect = 0;
     std::uint64_t startTick = 0;
     std::uint64_t endTick = 0;
+    // The tick it is there until: after every tick there is, for one to be cured.
+    [[nodiscard]] std::uint64_t Until() const { return endTick != 0 ? endTick : std::numeric_limits<std::uint64_t>::max(); }
     friend bool operator==(const BodyEffect&, const BodyEffect&) = default;
 };
 // The effects a player has, in the order it got them (world/Effects.hpp), each once. Written when one comes or goes, not
-// step by step. Every player starts with none, and has none while it is dead. Only its own connection is sent them
-// (ShowPlayers), so at a Client another player has no such component.
+// step by step. Every player starts with none, and has none from the step after its death: who acts on one looks whether
+// the player lives. Only its own connection is sent them (ShowPlayers), so at a Client another player has no such component.
 struct BodyEffects final {
     static constexpr std::size_t kMost = 8;
     std::vector<BodyEffect> list;

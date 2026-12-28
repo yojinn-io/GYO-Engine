@@ -20,7 +20,7 @@ const Table<EffectDefinition>& EffectTable() {
         const auto beat =
             Table<EffectBeat>()
                 .Number("seconds", &EffectBeat::seconds, {"間隔", "Interval"},
-                        {.range = {.above = 0.0}, .initial = 2.0, .unit = "s", .refusal = "is not a finite positive number"})
+                        {.range = {.max = kMostEffectSeconds, .above = 0.0}, .initial = 2.0, .unit = "s", .refusal = "is not above 0 and at most a day"})
                 .Integer("hp", &EffectBeat::hp, {"体力の増減", "HP"}, -1,
                          {.min = static_cast<double>(-kMostEffectPoints), .max = static_cast<double>(kMostEffectPoints), .nonzero = true},
                          "is 0 or beyond " + std::to_string(kMostEffectPoints) + " points")
