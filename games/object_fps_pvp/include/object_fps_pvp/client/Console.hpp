@@ -1,11 +1,11 @@
 #pragma once
 
-// The developer console's command line (client/DeveloperConsole.hpp is its page): the variables and commands it knows,
-// the running of a line, the line being typed, the lines typed before and the lines printed. No World and no input: the
-// page gives it both.
+// The developer console's command line (client/DeveloperConsole.hpp is its page): the commands it knows, the running of a line,
+// the line being typed, the lines typed before and the lines printed. No World and no input: the page gives it both.
 //
-// As Doom 3's console (neo/framework: CVarSystem, CmdSystem, Console, EditField): "name" prints a variable, "name value"
-// sets it, "name arguments" runs a command; names are found whatever their case.
+// All it knows is commands: a line is a name and its arguments, and what they do is the command's own. A setting of 0 or
+// 1 is a command too (SwitchCommand): "name" prints it, "name value" sets it, as in Doom 3's console (neo/framework:
+// CVarSystem, CmdSystem, Console, EditField). Names are found whatever their case.
 
 #include "object_fps_pvp/client/Settings.hpp"
 #include "object_fps_pvp/present/UiLines.hpp"
@@ -17,7 +17,6 @@
 #include <span>
 #include <string>
 #include <string_view>
-#include <variant>
 #include <vector>
 
 namespace object_fps_pvp::client {
@@ -58,14 +57,6 @@ private:
     std::size_t back_ = 0;
 };
 
-class ConsoleRegistry;
-
-struct ConsoleCall final {
-    std::span<const std::string_view> arguments;
-    const ConsoleRegistry& registry;
-    ConsoleLog& log;
-};
-
 // Whether the game has anything now for each check to outline (none: not known, as while the check is not shown). A
 // Resource of the Frame World.
 struct CheckTargets final {
@@ -77,47 +68,59 @@ struct CheckTargets final {
 struct ConsoleCheck final {
     std::optional<bool> CheckTargets::*there = nullptr;
     present::UiLine nothing{};
+    friend bool operator==(const ConsoleCheck&, const ConsoleCheck&) = default;
+};
+// A check turned on, not answered yet whether there is anything to outline.
+struct AskedCheck final {
+    bool ClientSettings::*value = nullptr;
+    ConsoleCheck check;
+    friend bool operator==(const AskedCheck&, const AskedCheck&) = default;
 };
 
-// A setting the console reads and sets: 0 or 1.
-struct ConsoleVariable final {
-    std::string_view name;
-    std::string_view help;
-    ConsoleAccess access = ConsoleAccess::Always;
-    bool ClientSettings::*value = nullptr;
-    std::optional<ConsoleCheck> check{};
+class ConsoleRegistry;
+
+// What a command is run with.
+struct ConsoleCall final {
+    const ConsoleRegistry& registry;
+    const DeveloperRights& rights;
+    ClientSettings& settings;
+    ConsoleLog& log;
+    std::vector<AskedCheck>& asked;
+    std::span<const std::string_view> arguments{};  // the line's, past the name: RunConsoleLine's to give
 };
+
+// A function and not a class of its own for each: a command keeps nothing between two lines.
 struct ConsoleCommand final {
     std::string_view name;
     std::string_view help;
     std::function<void(const ConsoleCall&)> run;
 };
-using ConsoleEntry = std::variant<ConsoleVariable, ConsoleCommand>;
 
-[[nodiscard]] std::string_view NameOf(const ConsoleEntry& entry);
+// The command of a setting of 0 or 1: alone it prints the setting, with a value it sets it. With a check, one set to 1
+// is asked for.
+[[nodiscard]] ConsoleCommand SwitchCommand(std::string_view name, std::string_view help, bool ClientSettings::*value, ConsoleAccess access,
+                                           std::optional<ConsoleCheck> check = std::nullopt);
 
 class ConsoleRegistry final {
 public:
-    // A name is one entry's (a second one of it is a programmer's error).
-    void Add(ConsoleEntry entry);
-    [[nodiscard]] const ConsoleEntry* Find(std::string_view name) const;
+    // A name is one command's (a second one of it is a programmer's error).
+    void Add(ConsoleCommand command);
+    [[nodiscard]] const ConsoleCommand* Find(std::string_view name) const;
     // In the order added.
-    [[nodiscard]] std::span<const ConsoleEntry> Entries() const noexcept { return entries_; }
+    [[nodiscard]] std::span<const ConsoleCommand> Commands() const noexcept { return commands_; }
 
 private:
-    std::vector<ConsoleEntry> entries_;
+    std::vector<ConsoleCommand> commands_;
 };
 
-// The console's own: show_hitboxes, show_usables, developer, help, clear.
+// The console's own: show_hitboxes, show_usables, show_performance, developer, help, clear.
 [[nodiscard]] ConsoleRegistry DeveloperRegistry();
 
-// Runs one line and prints what comes of it, after the line itself. An empty line does nothing. The variable the line
-// set to 1 (it may have been 1), of the registry; nullptr: none.
-const ConsoleVariable* RunConsoleLine(const ConsoleRegistry& registry, const DeveloperRights& rights, std::string_view line, ClientSettings& settings,
-                                      ConsoleLog& log);
+// Runs the command one line names and prints what comes of it, after the line itself. An empty line does nothing.
+void RunConsoleLine(std::string_view line, ConsoleCall call);
 
-// The text with its name completed as far as every entry that begins with it agrees, a space after the only one; the
-// entries are printed when there are several. A text that is not the beginning of a name stays as it is.
+// The text with its name completed as far as every command that begins with it agrees, a space after the only one; the
+// commands are printed when there are several. A text that is not the beginning of a name stays as it is.
 [[nodiscard]] std::string CompleteConsoleName(const ConsoleRegistry& registry, std::string_view text, ConsoleLog& log);
 
 // The line being typed: the printable ASCII, save the console's own key's characters (` and ~: they open and close it).
