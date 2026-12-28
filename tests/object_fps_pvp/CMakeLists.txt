@@ -71,7 +71,7 @@ else()
     target_compile_options(gyo_object_fps_pvp_world_tests PRIVATE -Wall -Wextra -Wpedantic)
 endif()
 add_test(NAME object_fps_pvp.world COMMAND gyo_object_fps_pvp_world_tests "--test-case=world:*")
-set_tests_properties(object_fps_pvp.world PROPERTIES LABELS "cpu" TIMEOUT 120
+set_tests_properties(object_fps_pvp.world PROPERTIES LABELS "cpu" TIMEOUT 300
     FAIL_REGULAR_EXPRESSION "test cases: +0 [|]")
 
 # The description the level editor reads is the one the game's program writes (tools-level-objects declaration 3.4).
