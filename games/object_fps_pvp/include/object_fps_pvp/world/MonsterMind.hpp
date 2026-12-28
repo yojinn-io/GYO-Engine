@@ -31,13 +31,13 @@ struct MonsterBrain final {
     Math::Vec3 home{};
     float homeYaw = 0.0F;
     // Where it is in its brain (none: it has not thought yet).
-    std::optional<sim::BrainStanding> standing;
+    std::optional<sim::BrainStanding> standing{};
     // The player it is after (0: none), whether it saw it when it last thought, and when it last saw it.
     K::EntityId target = 0;
     bool seesTarget = false;
     std::uint64_t seenTick = 0;
     // Where it last knew somebody to be (none: it knows of nobody).
-    std::optional<Math::Vec3> lastKnown;
+    std::optional<Math::Vec3> lastKnown{};
     // Since it last thought: it heard a shot; it was struck by one.
     bool heard = false;
     bool hurt = false;
@@ -57,7 +57,7 @@ enum class MonsterAim : std::uint8_t {
 struct MonsterIntent final {
     MonsterAim aim = MonsterAim::Stand;
     Math::Vec3 place{};
-    std::optional<float> yaw;
+    std::optional<float> yaw{};
     float turnLeft = 0.0F;
 };
 void HashValue(K::Hasher& h, const MonsterIntent& v);
