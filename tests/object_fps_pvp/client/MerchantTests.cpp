@@ -432,9 +432,9 @@ TEST_CASE("client: merchants: an offer given to the save changes its carried lis
     REQUIRE_MESSAGE(!first->refused, "[mc-give-to-save]");
     auto read = PC::ReadSave(folder.Path());
     REQUIRE(read.has_value());
-    CHECK_MESSAGE(read->carried == first->carried, "[mc-give-to-save] the carried list given");
+    CHECK_MESSAGE(read->body.items == first->carried, "[mc-give-to-save] the carried list given");
     PC::PlayerSave rest = *read;
-    rest.carried.clear();
+    rest.body.items.clear();
     CHECK_MESSAGE(rest == start, "[mc-give-to-save] the stash, the record, the entry and the quests as they were");
 
     // A second one goes in the pockets; then there is no room for a third.
