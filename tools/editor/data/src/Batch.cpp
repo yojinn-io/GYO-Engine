@@ -37,7 +37,7 @@ std::vector<std::string> Merged(const std::vector<std::string>& theirs, const In
     return merged;
 }
 
-// The names in their order, but for those that come before what they refer to; one in a circle stays where it is.
+// The names in their order, but for those that come before what they refer to. Those in a circle come last, as they were.
 std::vector<std::string> ReferencedBefore(std::vector<std::string> names, const std::map<std::string, std::set<std::string>>& refers) {
     std::vector<std::string> sorted;
     while (!names.empty()) {
@@ -365,12 +365,16 @@ void Batch::Outside(const Problems& problems, const std::set<Place>& before, Rea
 }
 
 bool Batch::Hold(Reasons reasons) {
-    const std::set<std::string> already = HeldPaths();
-    std::erase_if(reasons, [&](const auto& one) { return already.contains(one.first); });
+    DropHeld(reasons);
     std::erase_if(moving_, [&](const Moving& one) { return reasons.contains(one.part.path); });
     const bool any = !reasons.empty();
     for (auto& [path, held] : reasons) held_.push_back(std::move(held));
     return any;
+}
+
+void Batch::DropHeld(Reasons& reasons) const {
+    const std::set<std::string> already = HeldPaths();
+    std::erase_if(reasons, [&](const auto& one) { return already.contains(one.first); });
 }
 
 void Batch::CheckIndexes(Reasons& reasons) const {
@@ -423,6 +427,7 @@ void Batch::Settle() {
         }
         CheckIndexes(reasons);
         CheckRegistrations(reasons);
+        DropHeld(reasons);
         // What an index says of a file that stays by now is nobody else's.
         if (reasons.empty()) Outside(with_.Wrong(), before, reasons);
     } while (Hold(std::move(reasons)));

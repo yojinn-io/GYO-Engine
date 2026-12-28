@@ -60,7 +60,7 @@ struct HeldPart final {
 
 // Which of the files saved together may go into the game's, so that the game reads all of its data after it. One with
 // something wrong stays, and so does what needs it and what would make a file outside of the batch wrong; the others go.
-// What was wrong before holds nothing back. It reads and writes no file and asks no game: whoever has it does.
+// What was wrong before in the others holds nothing back. It reads and writes no file and asks no game: whoever has it does.
 class Batch final {
 public:
     // now, catalogs: as the disk has them; none: they cannot be read, and nothing new can go.
@@ -70,7 +70,8 @@ public:
     // The files as they are to be, the indexes with them; those to go are not here. Empty: nothing is left to write.
     [[nodiscard]] std::vector<Candidate> Going() const;
     // What to write, one file after the other, and those to go (no text) at the end. Wherever it stops the game reads its
-    // data, but for one case: two files it already reads, changed so that neither reads with what the other was. First
+    // data, but for one case: two files it already reads, changed so that one of them does not read with what the other
+    // was, as when two tables change which has the other. Writing the rest makes it right. First
     // everything is added, what is referred to before what refers to it; then what goes is taken out.
     [[nodiscard]] std::vector<Part> Writes() const;
     // Also an index that stays as it is, and what an index was to have without there being a file.
@@ -114,6 +115,7 @@ private:
     // Those of the batch that a problem outside of it comes from: what its place refers to, and what that refers to.
     [[nodiscard]] std::set<std::string> Blamed(const Problem& problem) const;
     void Outside(const Problems& problems, const std::set<Place>& before, Reasons& reasons) const;
+    void DropHeld(Reasons& reasons) const;
     bool Hold(Reasons reasons);
 
     Records now_;
