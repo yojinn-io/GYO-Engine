@@ -44,9 +44,9 @@ public:
     static constexpr double kNewChance = 0.1;
     [[nodiscard]] Result<std::string> AddRow(const std::string& path, std::string_view list, std::optional<std::string> value = {},
                                              std::optional<double> chance = {});
-    // Its chance goes to the others in proportion, or to the payer alone: one of the same list, by its number.
-    [[nodiscard]] Result<void> RemoveRow(const std::string& path, std::string_view row, std::optional<std::size_t> payer = {});
-    // 0 to 1; what the others have changes in proportion, or the payer's alone.
+    // Its chance goes to the others in proportion.
+    [[nodiscard]] Result<void> RemoveRow(const std::string& path, std::string_view row);
+    // 0 to 1; what the others have changes in proportion, or the payer's alone: one of the same list, by its number.
     [[nodiscard]] Result<void> SetChance(const std::string& path, std::string_view row, double chance, std::optional<std::size_t> payer = {});
     // Of each row; an error for a list none is picked from by chance, or with a weight that is not one.
     [[nodiscard]] Result<std::vector<double>> ChancesOf(const std::string& path, std::string_view list) const;

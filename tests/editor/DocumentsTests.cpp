@@ -175,8 +175,8 @@ TEST_CASE("chances are those asked for, also after a step back, and what is take
     REQUIRE(open.Undo(kCrate));
     REQUIRE(open.RemoveRow(kCrate, kEntries + "[4]").has_value());
     CHECK(Need(open.Find("loot_tables", "crate")).content->Text() == before);
-    REQUIRE(open.RemoveRow(kCrate, kEntries + "[0]", 2).has_value());
-    CheckNear(ChancesIn(open, kCrate), {0.15, 0.65, 0.2});
+    REQUIRE(open.RemoveRow(kCrate, kEntries + "[0]").has_value());
+    CheckNear(ChancesIn(open, kCrate), {0.375, 0.125, 0.5});
 
     // One alone has all of it; the last of them goes as any row does.
     CheckNear(ChancesIn(open, kKit), {1.0});
@@ -195,7 +195,7 @@ TEST_CASE("chances are those asked for, also after a step back, and what is take
         CHECK_FALSE(open.SetChance(kCrate, kEntries + row, 0.5).has_value());
         CHECK_FALSE(open.RemoveRow(kCrate, kEntries + row).has_value());
     }
-    CHECK_FALSE(open.RemoveRow(kCrate, kEntries + "[0]", 9).has_value());
+    CHECK_FALSE(open.SetChance(kCrate, kEntries + "[0]", 0.5, 9).has_value());
     CHECK_FALSE(open.SetChance(kSmith, "offers[0]", 0.5).has_value());
     CHECK_FALSE(open.ChancesOf("loot/gone.json", kEntries).has_value());
     CHECK_FALSE(open.ChancesOf(kCrate, "nothing").has_value());

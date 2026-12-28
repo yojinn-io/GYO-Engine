@@ -246,17 +246,14 @@ Result<std::string> Documents::AddRow(const std::string& path, const std::string
     return row;
 }
 
-Result<void> Documents::RemoveRow(const std::string& path, const std::string_view row, const std::optional<std::size_t> payer) {
+Result<void> Documents::RemoveRow(const std::string& path, const std::string_view row) {
     const auto found = RowAt(path, row);
     if (!found) return Base::Err(found.error());
     const auto& [list, at] = *found;
-    if (payer) {
-        if (auto can = list.CanShare(at, payer); !can) return can;
-    }
     const Change taken{std::string(row), std::nullopt};
     // One that is wrong can go as well; the others stay as they are then.
     if (!list.CanShare() || list.size == 1) return Commit(path, {taken});
-    return Commit(path, {taken}, list, Without(list.chances, at, payer));
+    return Commit(path, {taken}, list, Without(list.chances, at));
 }
 
 Result<void> Documents::SetChance(const std::string& path, const std::string_view row, const double chance, const std::optional<std::size_t> payer) {
