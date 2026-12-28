@@ -2400,13 +2400,20 @@ TEST_CASE("of several, one that has not what the others have keeps what it has, 
     user.Enter({"properties", "1", "respawn", "seconds", "##value"}, "6");
     user.Tap(KeyCode::Enter);
     user.Map().Choose({1, 2});
-    std::array<int, 2> places{};
     for (const Language language : {Language::English, Language::Japanese}) {
         user.Window().Speak(language);
-        for (const std::int32_t width : {1920, 1440, 1280, 1100}) {
+        const auto isBesideAt = [&](const int width) {
             CAPTURE(width);
-            user.World().ResourceMut<C::CameraTargetSizes>()->Set(C::kMainTarget, C::TargetSize{{width, 900}, 1.0F});
+            // Its left edge is dragged.
+            const float now = PartOf({"properties"}).Size.x;
+            user.MoveOver({"properties", "1", "respawn", "###field.take_out"});
+            user.MoveBy(PartOf({"properties"}).Pos.x - user.Mouse().x);
+            for (int left = 0; left < 20 && context->HoveredId == 0; ++left) user.MoveBy(-1);
+            user.Press(MouseButton::Left);
+            user.MoveBy(now - static_cast<float>(width));
+            user.Release(MouseButton::Left);
             user.Settle();
+            REQUIRE(PartOf({"properties"}).Size.x == static_cast<float>(width));
             const ImGuiID back = IdOf({"properties", "1", "respawn", "###field.back"});
             user.MoveOver({"properties", "1", "respawn", "###field.take_out"});
             for (int left = 0; left < 60 && context->HoveredId != back; ++left) user.MoveBy(-1);
@@ -2421,14 +2428,21 @@ TEST_CASE("of several, one that has not what the others have keeps what it has, 
             const Widget fill{"properties", "1", "respawn", "###field.fill"};
             user.MoveOver(fill);
             const bool isBeside = std::abs(user.Mouse().y - icon.y) < SquareSide() / 2;
-            ++places[isBeside ? 1 : 0];
             const float from = user.Mouse().x - static_cast<float>(user.WidthOf(IdOf(fill)));
             const ImRect all = PartOf(fill).Rect();
             CHECK((isBeside ? from < icon.x : from > all.Min.x + all.GetWidth() / 3));
+            return isBeside;
+        };
+        int wide = 500;
+        int narrow = 280;
+        REQUIRE(isBesideAt(wide));
+        REQUIRE_FALSE(isBesideAt(narrow));
+        // The least width it is beside them at is where it would be the first to touch them.
+        while (wide - narrow > 1) {
+            const int middle = (wide + narrow) / 2;
+            (isBesideAt(middle) ? wide : narrow) = middle;
         }
     }
-    CHECK(places[0] > 0);
-    CHECK(places[1] > 0);
     user.Command(KeyCode::Z);
     user.Activate({"properties", "1", "respawn", "###field.fill"});
     CHECK(Data(user, 1).find("\"seconds\":5}") != std::string::npos);
