@@ -51,6 +51,13 @@ using Colliders = K::Query<K::Read<GYO::Engine::Physics3d::Collider>, K::Read<GY
 [[nodiscard]] GYO::Engine::Base::Result<Math::Vec3, GYO::Engine::Physics3d::Physics3dError> GroundUnder(const Walls& walls, const GameRules& rules,
                                                                                                        Math::Vec3 at, float lift);
 
+// Whether no wall is between two places of the arena. (The floor plane never is: everything stands on it, on one side.)
+[[nodiscard]] GYO::Engine::Base::Result<bool, GYO::Engine::Physics3d::Physics3dError> ClearBetween(const Walls& walls, const Math::Vec3& from,
+                                                                                                  const Math::Vec3& to);
+
+// A physics query's error as a System's.
+[[nodiscard]] K::SystemResult PhysicsFailed(const GYO::Engine::Physics3d::Physics3dError& error);
+
 // The body's stance capsule: where a body stands, for placing a spawn and turning a door (shots meet its hit shapes).
 // size: its kind's.
 [[nodiscard]] GYO::Engine::Physics3d::Capsule BodyCapsule(const sim::BodySize& size, const PlayerBody& body);
