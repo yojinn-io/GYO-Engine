@@ -23,7 +23,7 @@ TEST_CASE("world: content: each weapon, item and loot table of the tests' own is
     std::string error;
     std::size_t weapons = 0, items = 0, tables = 0;
     for (const auto& file : std::filesystem::recursive_directory_iterator(own)) {
-        if (!file.is_regular_file()) continue;
+        if (!file.is_regular_file() || file.path().extension() != ".json") continue;
         const std::string path = file.path().lexically_relative(own).generic_string();
         CAPTURE(path);
         const std::string text = ContentFolder::ReadText(file.path());

@@ -151,7 +151,15 @@ inline std::shared_ptr<const PW::GameContent> ShippedContent() {
     static const std::shared_ptr<const PW::GameContent> content = [] {
         std::string error;
         auto loaded = PW::LoadGameContent(PVP_CONTENT_ROOT, error);
-        REQUIRE_MESSAGE(loaded.has_value(), error);
+        if (!loaded) {
+            // The shipped data alone reads: it is not wrong, the tests' own has fallen behind it.
+            std::string shippedError;
+            const bool behind = PW::LoadGameContent(PVP_SHIPPED_ROOT, shippedError).has_value();
+            REQUIRE_MESSAGE(false, error << (behind ? "\n  The shipped content reads; with the tests' own weapons, items and loot tables it does not. A shipped "
+                                                      "scene or loot table says more rounds or a higher count than the tests' own weapon's magazine or item's stack, or "
+                                                      "names what theirs lacks: change the file of that weapon or item in tests/object_fps_pvp/data/content (its README.md)."
+                                                    : ""));
+        }
         return std::make_shared<const PW::GameContent>(std::move(*loaded));
     }();
     return content;
