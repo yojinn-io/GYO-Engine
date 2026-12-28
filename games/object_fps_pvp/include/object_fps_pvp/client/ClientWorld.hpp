@@ -41,7 +41,7 @@
 //                                   (and shaken by a hit: the camera only, not the view the player controls)
 //                    MoveBodies     a stand-in body for every other living player follows it (or goes)
 //                    AddBodies      ... and is made for one that has none
-//                    GatherOccluders after ShowDoors: the scene's boxes as drawn (a door's leaf as swung, a target),
+//                    GatherOccluders after ShowDoors: the scene's boxes as drawn (a door's leaf as swung, a target, a portal's shell),
 //                                   with the map's walls what the sounds and the labels ask stands between
 //                    PlaySounds     shots, hits, footsteps (present/SoundCues), at the moment of the frame
 //                    NoteOwnHits    the own ShotRecord: when the own player last hit what (the labels' bars)

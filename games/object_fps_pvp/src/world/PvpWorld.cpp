@@ -72,6 +72,7 @@ namespace object_fps_pvp::world {
 namespace A = GYO::Engine::Authority;
 namespace R = GYO::Engine::Rollback;
 namespace P = GYO::Engine::Physics3d;
+namespace PT = GYO::Engine::Portal;
 namespace T = GYO::Engine::Transform;
 namespace WT = GYO::Engine::WorldTime;
 namespace E = GYO::Engine::EntityIds;
@@ -92,6 +93,8 @@ void HashValue(K::Hasher& h, const PlayerBody& v) {
     HashValue(h, v.pitch);
     HashValue(h, v.grounded);
     HashValue(h, v.crouched);
+    HashValue(h, v.viewBasis);
+    HashValue(h, v.crossings);
 }
 void HashValue(K::Hasher& h, const PlayerCombat& v) {
     HashValue(h, v.hp);
@@ -202,12 +205,16 @@ N::Codec<PlayerBody> BodyCodec() {
                 w.Value(v.pitch);
                 w.Value(v.grounded);
                 w.Value(v.crouched);
+                w.Value(v.viewBasis);
+                w.Value(v.crossings);
             },
             [](N::NetReader& r, PlayerBody& v) {
                 return r.Value(v.feet.x) && r.Value(v.feet.y) && r.Value(v.feet.z) && r.Value(v.verticalVelocity) &&
-                       r.Value(v.yaw) && r.Value(v.pitch) && r.Value(v.grounded) && r.Value(v.crouched);
+                       r.Value(v.yaw) && r.Value(v.pitch) && r.Value(v.grounded) && r.Value(v.crouched) &&
+                       r.Value(v.viewBasis) && r.Value(v.crossings);
             },
-            1};
+            // 2: viewBasis and crossings.
+            2};
 }
 N::Codec<PlayerCombat> CombatCodec() {
     return {[](N::NetWriter& w, const PlayerCombat& v) {
@@ -419,16 +426,36 @@ K::SystemResult PhysicsFailed(const P::Physics3dError& error) {
                                     Base::Describe(error)));
 }
 
+// A body whose middle went through a doorway in this step comes out of the other one: by its middle, as its feet are on the
+// doorway's edge, and after the walls have stopped it, so what goes through is where the step really ended. One that stands
+// stands on the other side too: on a collider the feet are the physics' skin above it, on the arena's floor plane they
+// are on it, and that difference would be a fall of a step or two (a landing's sound, no jump).
+//
+// After the walk has said what the body stands on, not before: a fall that ends in this step ended on this side, so the
+// body stands and the landing hurts as anywhere. Where the ground beyond is lower, the next step finds that out; where it
+// is higher, the body lands one step later, that much faster.
+void GoThrough(const GameRules& rules, const Math::Vec3 start, const float height, PlayerBody& body) {
+    const Math::Vec3 middle{0.0F, 0.5F * height, 0.0F};
+    const PT::Passage* way = rules.portalRooms.WalkedThrough(start + middle, body.feet + middle);
+    if (way == nullptr) return;
+    body.feet = way->Emerge(body.feet);
+    const std::optional<float>& floor = rules.arena.floor;
+    if (body.grounded != 0 && floor && body.feet.y <= *floor + StandingGap()) body.feet.y = *floor;
+    body.viewBasis = Math::WrapRadians(body.viewBasis + way->Yaw());
+    body.yaw = Math::WrapRadians(body.yaw + way->Yaw());
+    ++body.crossings;
+}
+
 // One movement step of a living body of that size with input (present) in the arena, moving with movement
-// (FinalMovement): the view, the stance and the jump, then the walk (WalkBody); a body without input keeps its view and
-// stance and only falls. A character without a crouch speed does not crouch, one without a jump speed does not jump.
-// Gives the downward speed it landed at in this step (0: it did not land).
-Base::Result<float, P::Physics3dError> StepBody(const Walls& walls, const sim::ArenaContent& arena, const sim::BodySize& size,
+// (FinalMovement): the view, the stance and the jump, then the walk (WalkBody) and the doorway it goes through; a body
+// without input keeps its view and stance and only falls. A character without a crouch speed does not crouch, one without a
+// jump speed does not jump. Gives the downward speed it landed at in this step (0: it did not land).
+Base::Result<float, P::Physics3dError> StepBody(const Walls& walls, const GameRules& rules, const sim::BodySize& size,
                                                const sim::Movement& movement, PlayerBody& body, const PlayerInput& input, const bool alive,
                                                const double seconds) {
     const bool steering = alive && input.present != 0;
     if (steering) {
-        body.yaw = Math::WrapRadians(input.yaw);
+        body.yaw = FacingOf(body, input.yaw);
         body.pitch = std::clamp(input.pitch, -sim::MaximumPitchRadians, sim::MaximumPitchRadians);
     }
     bool crouched = body.crouched != 0;
@@ -452,11 +479,14 @@ Base::Result<float, P::Physics3dError> StepBody(const Walls& walls, const sim::A
         if (input.Pressed(kPressJump) && !crouched) walk.jumpSpeed = movement.jumpSpeed;
     }
     Walker walker{.feet = body.feet, .verticalVelocity = body.verticalVelocity, .grounded = body.grounded != 0};
-    auto landed = WalkBody(walls, arena, {sim::BodyHeight(size, crouched), size.radius}, walker, walk, seconds);
+    const Math::Vec3 start = body.feet;
+    const float height = sim::BodyHeight(size, crouched);
+    auto landed = WalkBody(walls, {rules.arena, rules.portalRooms}, {height, size.radius}, walker, walk, seconds);
     if (!landed) return landed;
     body.feet = walker.feet;
     body.verticalVelocity = walker.verticalVelocity;
     body.grounded = walker.grounded ? 1 : 0;
+    GoThrough(rules, start, height, body);
     return landed;
 }
 
@@ -524,7 +554,7 @@ K::SystemResult MovePlayers(K::Query<K::Read<PlayerInput>, K::Read<CharacterKind
         PlayerBody next = body.Read();
         const bool alive = combat.Read().life == sim::LifeState::Alive;
         const sim::Movement movement = FinalMovement(view, id, kind);
-        auto stepped = StepBody(walls, rules->arena, KindOf(*rules, kind).bodySize, movement, next, Playable(input, *info, now), alive, seconds);
+        auto stepped = StepBody(walls, *rules, KindOf(*rules, kind).bodySize, movement, next, Playable(input, *info, now), alive, seconds);
         if (!stepped) {
             failure = std::move(stepped).error();
             return;
@@ -752,11 +782,12 @@ struct StepAt final {
     std::uint64_t nanos = 0;
 };
 
-// A shot's way: from the eye along the view, as far as the weapon reaches; wall, how far the world's nearest hit is.
+// One straight of a shot's way: the first from the eye along the view, the second from the doorway the first went into;
+// range, as far as the weapon reaches or the doorway; wall, how far the world's nearest hit is.
 struct ShotPath final {
     Math::Ray ray;
     float range = 0.0F;
-    std::optional<float> wall;
+    std::optional<float> wall{};
 };
 
 // Where a shot strikes a player, on the shapes of its kind, on its bones in this step's pose (port inventory PV2) when
@@ -812,35 +843,49 @@ K::SystemResult JudgeShots(JudgedPlayers players, JudgedMonsters monsters, PartH
         // The weapon it fired with (the shot's tick is this step's: UseWeapons fired it).
         const std::optional<Wielded> weapon = weapons.Of(*rules, shooter);
         if (!weapon) continue;
-        ShotPath shot;
-        shot.range = weapon->rules.shotRange;
-        shot.ray = ViewRay(KindOf(*rules, *players.bodies.Get<CharacterKindId>(shooter)).bodySize, *players.bodies.Get<PlayerBody>(shooter));
-        // The world's nearest: the floor (nothing to name) or the first collider; a Shootable one is named.
-        std::optional<sim::WorldHitCandidate> world;
-        if (const std::optional<float> floor = FloorAlong(*rules, shot.ray)) world = sim::WorldHitCandidate{*floor, 0};
-        auto wall = P::CastRay(walls, shot.ray, shot.range);
-        if (!wall) return PhysicsFailed(wall.error());
-        if (*wall && (!world || (*wall)->hit.t < world->distance)) {
-            world = sim::WorldHitCandidate{(*wall)->hit.t, shootable.Contains((*wall)->entity) ? (*wall)->entity : K::EntityId{0}};
-        }
-        if (world) shot.wall = world->distance;
-        std::vector<sim::BodyHitCandidate> candidates;
-        const auto meets = [&candidates](const K::EntityId body, const std::optional<BodyHit>& met) {
-            if (met) candidates.push_back(sim::BodyHitCandidate{body, met->distance, met->part});
+        const auto firstMet = [&](ShotPath shot) -> Base::Result<sim::ShotOutcome, P::Physics3dError> {
+            // The world's nearest: the floor (nothing to name) or the first collider; a Shootable one is named.
+            std::optional<sim::WorldHitCandidate> world;
+            if (const std::optional<float> floor = FloorAlong(*rules, shot.ray)) world = sim::WorldHitCandidate{*floor, 0};
+            auto wall = P::CastRay(walls, shot.ray, shot.range);
+            if (!wall) return Base::Err(std::move(wall).error());
+            if (*wall && (!world || (*wall)->hit.t < world->distance)) {
+                world = sim::WorldHitCandidate{(*wall)->hit.t, shootable.Contains((*wall)->entity) ? (*wall)->entity : K::EntityId{0}};
+            }
+            if (world) shot.wall = world->distance;
+            std::vector<sim::BodyHitCandidate> candidates;
+            const auto meets = [&candidates](const K::EntityId body, const std::optional<BodyHit>& met) {
+                if (met) candidates.push_back(sim::BodyHitCandidate{body, met->distance, met->part});
+            };
+            for (const K::EntityId target : players.bodies.Entities()) {
+                if (target != shooter) meets(target, StrikePlayer(*rules, players, weapons, posing, target, shot, step));
+            }
+            monsters.ForEach([&](const K::EntityId target, const MonsterBody& body, const CharacterKindId& kind, K::Mut<MonsterHealth> health) {
+                if (health.Read().Alive()) meets(target, StrikeStanding(KindOf(*rules, kind), body.feet, body.yaw, shot.ray, shot.range, shot.wall));
+            });
+            return sim::ChooseShotOutcome(world, candidates, shot.range);
         };
-        for (const K::EntityId target : players.bodies.Entities()) {
-            if (target != shooter) meets(target, StrikePlayer(*rules, players, weapons, posing, target, shot, step));
+        const float reach = weapon->rules.shotRange;
+        const Math::Ray sight = ViewRay(KindOf(*rules, *players.bodies.Get<CharacterKindId>(shooter)).bodySize, *players.bodies.Get<PlayerBody>(shooter));
+        const std::optional<DoorwayAhead> doorway = rules->portalRooms.Ahead(sight, reach);
+        auto met = firstMet({.ray = sight, .range = doorway ? doorway->distance : reach});
+        if (!met) return PhysicsFailed(met.error());
+        // Nothing before the doorway: the shot goes on from the other one with what is left of its range. Once only: a second
+        // doorway on its way stops nothing and leads nowhere.
+        float before = 0.0F;
+        if (doorway && met->kind == sim::ShotHitKind::Miss) {
+            before = doorway->distance;
+            const PT::Passage& way = *doorway->way;
+            met = firstMet({.ray = {way.Emerge(sight.origin + sight.direction * before), way.Vector(sight.direction)}, .range = reach - before});
+            if (!met) return PhysicsFailed(met.error());
         }
-        monsters.ForEach([&](const K::EntityId target, const MonsterBody& body, const CharacterKindId& kind, K::Mut<MonsterHealth> health) {
-            if (health.Read().Alive()) meets(target, StrikeStanding(KindOf(*rules, kind), body.feet, body.yaw, shot.ray, shot.range, shot.wall));
-        });
-        const sim::ShotOutcome outcome = sim::ChooseShotOutcome(world, candidates, shot.range);
+        const sim::ShotOutcome outcome = *met;
         ShotRecord record;
         record.tick = step.tick;
         record.kind = outcome.kind;
         record.target = static_cast<K::EntityId>(outcome.target);
         record.part = outcome.part;
-        record.distance = outcome.distance;
+        record.distance = before + outcome.distance;
         const K::EntityId target = record.target;
         if (outcome.kind == sim::ShotHitKind::Body && monsters.Contains(target)) {
             // A monster is hurt whatever the stage and the team rule say: they are about the players.
@@ -2206,6 +2251,7 @@ GameRules GameRulesOf(const GameContent& content, const RuleTables& tables, cons
     rules.defaultWeapon = content.defaultWeapon;
     rules.arenaDigest = ArenaDigest(content.arenas[arena]);
     rules.sceneDigest = SceneDigest(content.scenes[arena]);
+    rules.portalRooms = content.scenes[arena].portalRooms;
     return rules;
 }
 
@@ -2292,6 +2338,10 @@ std::optional<GameContent> LoadGameContent(const std::string& root, std::string&
                 return std::nullopt;
             }
             scene = std::move(*read);
+            if (!LinkScene(scene, kinds, SceneSite{content.arenas[a], content.characters.Player().bodySize}, error)) {
+                error = maps + (*list)[a] + ": its scene " + path + ": " + error;
+                return std::nullopt;
+            }
         }
         content.scenes.push_back(std::move(scene));
     }

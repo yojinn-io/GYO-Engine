@@ -56,8 +56,11 @@ Queried<bool> StandsOnGround(const Walls& walls, const sim::ArenaContent& arena,
 }
 
 // The arena's invisible wall: the feet stay within [radius, width - radius] x [radius, depth - radius] (a move into it
-// keeps its other axis: the body slides along it).
-Math::Vec3 InsideBounds(const sim::ArenaContent& arena, const float radius, Math::Vec3 feet) {
+// keeps its other axis: the body slides along it). A step begun in a portal's room is kept in that room instead: it
+// stands outside the arena's bounds.
+Math::Vec3 InsideBounds(const WalkGround& on, const float radius, const Math::Vec3& start, Math::Vec3 feet) {
+    if (const PortalPair* in = on.rooms.At(start)) return in->room.Kept(feet, radius);
+    const sim::ArenaContent& arena = on.arena;
     feet.x = std::clamp(feet.x, radius, arena.width - radius);
     feet.z = std::clamp(feet.z, radius, arena.depth - radius);
     return feet;
@@ -107,7 +110,7 @@ Queried<bool> Stands(const Walls& walls, const sim::ArenaContent& arena, const M
 
 // Up, forward and down from start, where the body stands: where it comes down, or nothing when it does not get farther
 // than slid along its way or what it comes down on is no step up for it.
-Queried<std::optional<Math::Vec3>> StepUp(const Walls& walls, const sim::ArenaContent& arena, const WalkShape& shape, const Math::Vec3& start,
+Queried<std::optional<Math::Vec3>> StepUp(const Walls& walls, const WalkGround& on, const WalkShape& shape, const Math::Vec3& start,
                                           const Walk& walk, const Math::Vec3& slid, const float seconds) {
     const std::optional<Math::Vec3> held;
     const Math::Vec3 wanted{walk.displacement.x, 0.0F, walk.displacement.z};
@@ -117,7 +120,7 @@ Queried<std::optional<Math::Vec3>> StepUp(const Walls& walls, const sim::ArenaCo
     const auto gained = [&](const Math::Vec3& to) { return Math::Dot(to - start, along); };
     if (gained(slid) >= distance - kLeastGain) return held;
 
-    auto floor = FloorUnderMiddle(walls, arena, start, shape, walk.stepHeight);
+    auto floor = FloorUnderMiddle(walls, on.arena, start, shape, walk.stepHeight);
     if (!floor) return Base::Err(std::move(floor).error());
     if (!*floor) return held;
     const float highest = HighestStep(**floor, walk.stepHeight);
@@ -136,7 +139,7 @@ Queried<std::optional<Math::Vec3>> StepUp(const Walls& walls, const sim::ArenaCo
     level.planes = {kUp, kDown};
     auto moved = P::MoveAndSlide(walls, body, PoseAt(start + Math::Vec3{0.0F, lift, 0.0F}, shape), along * (forward / seconds), seconds, level);
     if (!moved) return Base::Err(std::move(moved).error());
-    Math::Vec3 end = InsideBounds(arena, shape.radius, moved->position - Math::Vec3{0.0F, 0.5F * shape.height, 0.0F});
+    Math::Vec3 end = InsideBounds(on, shape.radius, start, moved->position - Math::Vec3{0.0F, 0.5F * shape.height, 0.0F});
     if (gained(end) <= gained(slid) + kLeastGain) return held;
 
     auto landing = P::CastMove(walls, body, PoseAt(end, shape), Math::Vec3{0.0F, -lift, 0.0F}, SkinWidth());
@@ -152,8 +155,11 @@ Queried<std::optional<Math::Vec3>> StepUp(const Walls& walls, const sim::ArenaCo
 
 } // namespace
 
-Queried<float> WalkBody(const Walls& walls, const sim::ArenaContent& arena, const WalkShape& shape, Walker& walker, const Walk& walk,
+float StandingGap() { return SkinWidth() + kGroundProbe; }
+
+Queried<float> WalkBody(const Walls& walls, const WalkGround& on, const WalkShape& shape, Walker& walker, const Walk& walk,
                         const double seconds) {
+    const sim::ArenaContent& arena = on.arena;
     const Math::Vec3 start = walker.feet;
     if (walker.grounded) {
         auto ground = Stands(walls, arena, start, shape, walk.stepHeight);
@@ -182,11 +188,11 @@ Queried<float> WalkBody(const Walls& walls, const sim::ArenaContent& arena, cons
         const float invSeconds = static_cast<float>(1.0 / seconds);
         auto moved = P::MoveAndSlide(walls, ShapeOf(shape), PoseAt(start, shape), displacement * invSeconds, static_cast<float>(seconds), config);
         if (!moved) return Base::Err(std::move(moved).error());
-        end = InsideBounds(arena, shape.radius, moved->position - Math::Vec3{0.0F, 0.5F * shape.height, 0.0F});
+        end = InsideBounds(on, shape.radius, start, moved->position - Math::Vec3{0.0F, 0.5F * shape.height, 0.0F});
         if (arena.floor && end.y < *arena.floor) end.y = *arena.floor;
     }
     if (walker.grounded && walk.stepHeight > 0.0F) {
-        auto stepped = StepUp(walls, arena, shape, start, walk, end, static_cast<float>(seconds));
+        auto stepped = StepUp(walls, on, shape, start, walk, end, static_cast<float>(seconds));
         if (!stepped) return Base::Err(std::move(stepped).error());
         if (*stepped) {
             walker.feet = **stepped;
