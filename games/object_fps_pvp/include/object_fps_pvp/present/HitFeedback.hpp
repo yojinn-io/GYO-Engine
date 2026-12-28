@@ -22,11 +22,6 @@ struct HitFeedbackSettings final {
         double seconds{};
     };
     std::optional<Flash> flash;
-    struct HpHighlight final {
-        std::array<float, 3> color{};
-        double seconds{};
-    };
-    std::optional<HpHighlight> hpHighlight;
     struct Direction final {
         float radiusPixels{}, arcRadians{}, dotPixels{};
         std::uint32_t dots{};
@@ -56,7 +51,7 @@ struct HitFeedbackSettings final {
     std::optional<HitMarker> hitMarker;
 };
 
-// Parses ui/hit_feedback.json (version 3); nullopt with an error otherwise. A section it does not have is left out; a
+// Parses ui/hit_feedback.json (version 4); nullopt with an error otherwise. A section it does not have is left out; a
 // section it has is read whole, and a member it does not know is an error.
 [[nodiscard]] std::optional<HitFeedbackSettings> ParseHitFeedbackSettings(const std::string& text, std::string& error);
 
@@ -73,7 +68,6 @@ struct LifeHitRecord final {
 
 struct HitFeedbackSample final {
     float flashAlpha{};
-    bool hpHighlighted{};
     // One per new hit with a usable attacker, while it shows: the attacker's
     // bearing relative to the view yaw (0 ahead, positive to the right) and
     // the indicator's alpha (each fades from its own hit's observation).

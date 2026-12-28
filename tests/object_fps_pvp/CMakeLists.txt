@@ -17,6 +17,7 @@ add_executable(gyo_object_fps_pvp_logic_tests
     DoorPictureTests.cpp
     FocusCardTests.cpp
     HitFeedbackTests.cpp
+    HudTests.cpp
     InventoryRulesTests.cpp
     InventoryTooltipTests.cpp
     InterpolationTests.cpp
@@ -120,11 +121,13 @@ set_tests_properties(object_fps_pvp.core_script PROPERTIES LABELS "cpu" TIMEOUT 
 # Submit stage), a Match and a second Client over memory links, the content through the asset Module, the input
 # and window Messages written by a test System.
 gyo_get_game_target(object_fps_pvp client object_fps_pvp_client)
-add_executable(gyo_object_fps_pvp_client_tests world/TestMain.cpp client/ClientTests.cpp client/HitMarkTests.cpp client/MerchantTests.cpp client/StashTests.cpp
+add_executable(gyo_object_fps_pvp_client_tests world/TestMain.cpp client/ClientTests.cpp client/HitMarkTests.cpp client/HudTests.cpp client/MerchantTests.cpp client/StashTests.cpp
     client/InventoryScreenTests.cpp
     client/OverheadTests.cpp client/QuestTests.cpp client/SaveTests.cpp client/WireShapeTests.cpp client/ConsoleTests.cpp
     client/DeveloperModeTests.cpp)
-target_include_directories(gyo_object_fps_pvp_client_tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/world")
+# The Client's own headers too: which of the HUD's blocks show is tested by itself (client/HudTests.cpp).
+target_include_directories(gyo_object_fps_pvp_client_tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/world"
+    "${GYO_REPOSITORY_ROOT}/games/object_fps_pvp/src")
 # The Gateway's tests answer as the Gateway through gyo_test_loopback_listener (tests/common/os).
 target_link_libraries(gyo_object_fps_pvp_client_tests PRIVATE ${object_fps_pvp_client} GYO::Threads GYO::RenderWorld GYO::BootLogo GYO::Timeline GYO::WorldTimeline gyo_test_loopback_listener
     doctest::doctest)

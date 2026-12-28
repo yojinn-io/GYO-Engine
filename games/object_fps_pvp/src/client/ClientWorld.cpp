@@ -13,6 +13,7 @@
 #include "client/GameOrigin.hpp"
 #include "client/GameReadiness.hpp"
 #include "client/GroundView.hpp"
+#include "client/HudView.hpp"
 #include "client/InteractionView.hpp"
 #include "client/InventoryScreen.hpp"
 #include "client/ItemRequestsSent.hpp"
@@ -318,8 +319,6 @@ struct ClientHud final {
     std::optional<PW::ShotRecord> marked;
     // The hold's ring as its shape has it.
     std::optional<float> ring;
-    // Whether the focus card may show (ShowHud: an own player and no status in the way; ShowFocusCard reads it).
-    bool cardShows = false;
 };
 
 // How the connection ended, once it did (net's PeerDisconnected: refused, timed out, closed by the Match): in the
@@ -482,16 +481,6 @@ void Rect(std::vector<R::Vertex2D>& vertices, std::vector<std::uint32_t>& indice
     vertices.push_back({{x1, y1}, {0, 0}, color});
     vertices.push_back({{x0, y1}, {0, 0}, color});
     for (const std::uint32_t i : {0U, 1U, 2U, 0U, 2U, 3U}) indices.push_back(base + i);
-}
-
-R::Shape2d Crosshair() {
-    R::Shape2d shape;
-    const R::Color8 white{255, 255, 255, 220};
-    Rect(shape.vertices, shape.indices, -12, -1, -4, 1, white);
-    Rect(shape.vertices, shape.indices, 4, -1, 12, 1, white);
-    Rect(shape.vertices, shape.indices, -1, -12, 1, -4, white);
-    Rect(shape.vertices, shape.indices, -1, 4, 1, 12, white);
-    return shape;
 }
 
 // An arc of dots around the crosshair toward each attacker (bearing 0 straight up, positive to the right).
@@ -1260,22 +1249,12 @@ K::SystemResult AddViewmodel(K::Res<ClientAssets> assets, K::Res<WA::AssetView> 
     return {};
 }
 
-// The HUD's ammunition: the held weapon's name (its item's id), its magazine (rounds / capacity) and the rounds the
-// player carries of its caliber, or that it reloads; nothing without a weapon, or for one without a magazine.
-std::string AmmoText(const HeldView* held) {
-    if (held == nullptr || !held->magazine || !held->rounds) return {};
-    if (held->reloadEndTick != 0) return held->item + "  装填中…";
-    return held->item + "  " + std::to_string(*held->rounds) + " / " + std::to_string(held->magazine->capacity) + "  予備 " +
-           std::to_string(held->carried.value_or(0));
-}
-
-// The game's HUD, and the departure's cutscene's skip while it is offered (cutscene product-deploy-shot J7; while the
-// cutscene shows, the HUD camera draws only that: CoverHud).
+// The hits on the own player as they show (the flash, the direction), and this frame's sample of them (PlaceCamera shakes
+// the camera by it). The font of the HUD's texts drawn as pictures is opened here too, before those that draw them.
 K::SystemResult ShowHud(K::Res<PW::LocalUser> user, K::Res<ClientControls> controls,
-                        K::Res<ClientAssets> assets, K::Res<WA::AssetView> view, K::Res<ClientView> sim, K::Res<WT::ActiveTime> time,
-                        K::Res<ClientScreen> screen, K::Res<CutsceneSkip> skip, K::Res<PW::GameRules> rules,
+                        K::Res<ClientAssets> assets, K::Res<WA::AssetView> view, K::Res<WT::ActiveTime> time,
+                        K::Res<ClientScreen> screen, K::Res<HudShown> shown,
                         K::Query<K::Read<PW::Owner>, K::Read<PW::PlayerBody>, K::Read<PW::PlayerCombat>, K::Read<PW::HitLog>> players,
-                        K::Query<K::Read<HeldView>> helds, K::Query<K::Write<R::Sprite>> sprites,
                         K::Query<K::Write<R::Shape2d>> shapes, K::ResMut<ClientHud> hud) {
     ClientHud& h = hud.Get();
     if (!h.font) {
@@ -1289,7 +1268,6 @@ K::SystemResult ShowHud(K::Res<PW::LocalUser> user, K::Res<ClientControls> contr
     const PW::PlayerBody* body = nullptr;
     const PW::PlayerCombat* combat = nullptr;
     const PW::HitLog* hits = nullptr;
-    const HeldView* held = nullptr;
     std::map<K::EntityId, Math::Vec3> feet;
     players.ForEach([&](const K::EntityId id, const PW::Owner& owner, const PW::PlayerBody& b, const PW::PlayerCombat& c,
                         const PW::HitLog& r) {
@@ -1298,7 +1276,6 @@ K::SystemResult ShowHud(K::Res<PW::LocalUser> user, K::Res<ClientControls> contr
         body = &b;
         combat = &c;
         hits = &r;
-        held = helds.Get<HeldView>(id);
     });
     const double now = static_cast<double>(time->elapsed) / 1e9;
     present::HitFeedbackSample feedback;
@@ -1316,57 +1293,17 @@ K::SystemResult ShowHud(K::Res<PW::LocalUser> user, K::Res<ClientControls> contr
     h.sample = feedback;
     if (auto flash = shapes.GetMut<R::Shape2d>(kFlash)) {
         const auto& settings = screen->presentation->hitFeedback.flash;
-        flash.Get() = settings ? Flash(settings->color, feedback.flashAlpha) : R::Shape2d{};
+        flash.Get() = settings && shown->hurt ? Flash(settings->color, feedback.flashAlpha) : R::Shape2d{};
     }
     if (auto arc = shapes.GetMut<R::Shape2d>(kHitDirection)) {
         const auto& settings = screen->presentation->hitFeedback.direction;
-        arc.Get() = settings ? HitDirection(*settings, feedback.directions) : R::Shape2d{};
-    }
-    // The texts.
-    std::string hpText;
-    std::string ammoText;
-    std::string status;
-    if (sim->mismatch.kind != PW::MismatchKind::None) {
-        status = MismatchText(sim->mismatch);
-    } else if (!sim->connected) {
-        status = "対戦に接続しています…";
-    } else if (body == nullptr) {
-        // Settled, the player is not joining any more: it waits for the others (the Waiting page says so).
-        if (!sim->outcome) status = "参加しています…";
-    } else {
-        hpText = "HP " + std::to_string(sim::DisplayPoints(combat->hp));
-        if (combat->life == sim::LifeState::Dead) status = present::DeadText(rules->tables.death);
-        ammoText = AmmoText(held);
-    }
-    const auto setText = [&](const K::EntityId id, const std::string& text, const float size) {
-        auto sprite = sprites.GetMut<R::Sprite>(id);
-        if (!sprite) return;
-        const auto image = HudImage(h, id, text, size);
-        if (!image) return;
-        R::Sprite s = sprite.Read();
-        PutPicture(s, *image, R::Color8{255, 255, 255, 255});
-        sprite.Get() = s;
-    };
-    setText(kHpText, hpText, 36.0F);
-    setText(kAmmoText, ammoText, 36.0F);
-    setText(kStatusText, status, 28.0F);
-    // What the player looks at can be used: only while playing (no status in the way).
-    h.cardShows = body != nullptr && status.empty();
-    setText(kSkipText, skip->offered ? CutsceneSkipPrompt() : std::string(), 28.0F);
-    // A fresh hit turns the HP red for a while.
-    if (auto sprite = sprites.GetMut<R::Sprite>(kHpText); sprite && h.texts[kHpText].image) {
-        const auto byte = [](const float v) { return static_cast<std::uint8_t>(std::lround(std::clamp(v, 0.0F, 1.0F) * 255.0F)); };
-        const auto& highlight = screen->presentation->hitFeedback.hpHighlight;
-        const R::Color8 color = feedback.hpHighlighted && highlight
-                                    ? R::Color8{byte(highlight->color[0]), byte(highlight->color[1]), byte(highlight->color[2]), 255}
-                                    : R::Color8{255, 255, 255, 255};
-        if (sprite.Read().color.r != color.r || sprite.Read().color.g != color.g || sprite.Read().color.b != color.b) sprite->color = color;
+        arc.Get() = settings && shown->hurt ? HitDirection(*settings, feedback.directions) : R::Shape2d{};
     }
     return {};
 }
 
 // The own shots' hit marker beside the crosshair: from the own ShotRecord, and from the states of what it hit.
-K::SystemResult ShowHitMarker(K::Res<PW::LocalUser> user, K::Res<WT::ActiveTime> time, K::Res<ClientScreen> screen, K::Res<PW::GameRules> rules,
+K::SystemResult ShowHitMarker(K::Res<PW::LocalUser> user, K::Res<WT::ActiveTime> time, K::Res<ClientScreen> screen, K::Res<HudShown> shown, K::Res<PW::GameRules> rules,
                               K::Query<K::Read<PW::Owner>, K::Read<PW::ShotRecord>> players, K::Query<K::Read<PW::CharacterKindId>> kinds,
                               K::Query<K::Read<PW::PlayerCombat>, K::Read<PW::HitLog>> victims, K::Query<K::Read<PW::MonsterHealth>> monsters,
                               K::Query<K::Read<PW::TargetState>> targets, K::Query<K::Write<R::Shape2d>> shapes, K::ResMut<ClientHud> hud) {
@@ -1398,27 +1335,7 @@ K::SystemResult ShowHitMarker(K::Res<PW::LocalUser> user, K::Res<WT::ActiveTime>
         h.marker.ConfirmKill(h.marked->tick, now, *markerSettings);
     }
     if (auto marker = shapes.GetMut<R::Shape2d>(kHitMarker)) {
-        marker.Get() = markerSettings ? HitMarkerShape(*markerSettings, h.marker.Sample(now, *markerSettings)) : R::Shape2d{};
-    }
-    return {};
-}
-
-// The time left before the leg's limit, whoever has not extracted then failing (TimeLeftText;
-// pvp-extraction-loop declaration Q3-A): said all the while the own player is there. Nothing on a leg without a limit.
-std::string RoundTimeText(const ClientView& sim) {
-    if (!sim.limitTick || sim.ownPlayer == 0 || sim.stepNanoseconds == 0) return {};
-    const std::uint64_t steps = *sim.limitTick > sim.tick ? *sim.limitTick - sim.tick : 0;
-    return present::TimeLeftText(std::chrono::nanoseconds(steps * sim.stepNanoseconds));
-}
-K::SystemResult ShowRoundTime(K::Res<ClientView> sim, K::Res<GamePageState> page, K::ResMut<ClientHud> hud, K::Query<K::Write<R::Sprite>> sprites) {
-    // (the pause says it itself)
-    const std::string text = page->Current() == GamePage::Paused ? std::string() : RoundTimeText(*sim);
-    auto sprite = sprites.GetMut<R::Sprite>(kRoundTimeText);
-    if (!sprite) return {};
-    if (const auto image = HudImage(hud.Get(), kRoundTimeText, text, 28.0F)) {
-        R::Sprite shown = sprite.Read();
-        PutPicture(shown, *image, R::Color8{255, 255, 255, 255});
-        sprite.Get() = shown;
+        marker.Get() = markerSettings && shown->hitMarker ? HitMarkerShape(*markerSettings, h.marker.Sample(now, *markerSettings)) : R::Shape2d{};
     }
     return {};
 }
@@ -1426,16 +1343,15 @@ K::SystemResult ShowRoundTime(K::Res<ClientView> sim, K::Res<GamePageState> page
 // The focus card under the crosshair (focus-card declaration 3.4): its action line, then its info lines, each a picture
 // of its text in its kind's size and colour, stacked down from the settings' distance under the crosshair with their gap
 // between (a line with no text takes no room); an info line wider than the settings' width goes on in the next line.
-// Nothing while ShowHud has a status in the way (or no own player), while the inventory is open (the interaction key is
-// not the game's then: inventory-i4-ui declaration 9.2 (17)), nor without the settings (ui/focus_card.json not there).
+// Nothing while the HUD shows none (HudShown), nor without the settings (ui/focus_card.json not there).
 // Transform and GlobalTransform are written together (no parent). What came of the interaction key's hold stands in the
 // action's place while it is said; the hold under way is the ring around the crosshair.
-K::SystemResult ShowFocusCard(K::Res<FocusCard> card, K::Res<ClientScreen> screen, K::Res<GamePageState> page, K::ResMut<ClientHud> hud,
+K::SystemResult ShowFocusCard(K::Res<FocusCard> card, K::Res<ClientScreen> screen, K::Res<HudShown> shown, K::ResMut<ClientHud> hud,
                               K::Query<K::Write<R::Sprite>, K::Write<T::Transform>, K::Write<T::GlobalTransform>> pieces,
                               K::Query<K::Write<R::Shape2d>> shapes) {
     ClientHud& h = hud.Get();
     const std::optional<present::FocusCardSettings::Layout>& layout = screen->presentation->focusCard.layout;
-    const bool shows = layout && h.cardShows && page->Current() != GamePage::Inventory;
+    const bool shows = layout && shown->card;
     const auto byte = [](const float v) { return static_cast<std::uint8_t>(std::lround(std::clamp(v, 0.0F, 1.0F) * 255.0F)); };
     if (const std::optional<float> ring = shows ? card->hold : std::nullopt; ring != h.ring) {
         h.ring = ring;
@@ -1902,12 +1818,12 @@ K::SystemResult ShowOverheads(K::Res<ClientScreen> screen, K::Res<WT::ActiveTime
             R::Sprite sprite;
             sprite.anchor = {0.0F, -0.5F};
             sprite.color = R::Color8{0, 0, 0, 0};
-            auto spawned = spawnName.New(std::move(sprite), T::Transform{}, T::GlobalTransform{}, R::RenderLayers{1U << kHudLayer},
+            auto spawned = spawnName.New(std::move(sprite), T::Transform{}, T::GlobalTransform{}, R::RenderLayers{1U << kNameLayer},
                                          OverheadPart{target, false});
             if (!spawned) return Base::Err(std::move(spawned).error());
         }
         if (withBar.count(target) == 0 && label.health) {
-            auto spawned = spawnBar.New(R::Shape2d{}, T::Transform{}, T::GlobalTransform{}, R::RenderLayers{1U << kHudLayer}, OverheadPart{target, true});
+            auto spawned = spawnBar.New(R::Shape2d{}, T::Transform{}, T::GlobalTransform{}, R::RenderLayers{1U << kNameLayer}, OverheadPart{target, true});
             if (!spawned) return Base::Err(std::move(spawned).error());
         }
     }
@@ -1983,7 +1899,7 @@ constexpr std::uint64_t kWarmFramesAtMost = 120;
 
 // The steps of the loading, in order; each waits for the ones before it.
 K::SystemResult TrackReadiness(K::Res<ClientAssets> assets, K::Res<CutsceneAssets> cutscenes, K::Res<WA::AssetView> view, K::Res<ClientView> sim, K::Res<DrawnFrames> drawn,
-                               K::Res<PW::MapLoad> map, K::Res<ReturnedRound> returned, K::Res<ClientSky> sky,
+                               K::Res<PW::MapLoad> map, K::Res<ReturnedRound> returned, K::Res<HudDocument> hud, K::Res<ClientSky> sky,
                                K::Query<K::Read<Ui::UiRoot>, K::Read<Ui::UiRootState>> roots, K::ResMut<GameReadiness> readiness) {
     if (readiness.Read().ready) return {};
     GameReadiness next = readiness.Read();
@@ -2008,6 +1924,7 @@ K::SystemResult TrackReadiness(K::Res<ClientAssets> assets, K::Res<CutsceneAsset
         for (const auto& [id, clip] : a.clips) add(clip);
         for (const WA::UntypedHandle& handle : CutsceneHandles(*cutscenes)) add(handle);
         add(returned->document);
+        add(hud->document);
         if (const Ui::UiRoot* overlay = roots.Get<Ui::UiRoot>(kOverlay)) {
             if (const auto* document = std::get_if<A::Handle<Ui::UiAsset>>(&overlay->document)) add(*document);
         }
@@ -2069,14 +1986,9 @@ K::SystemResult TrackReadiness(K::Res<ClientAssets> assets, K::Res<CutsceneAsset
     return {};
 }
 
-// What the HUD camera draws once the game shows: the game's HUD, or while the own player's departure's cutscene shows
-// the cutscene's own (its skip) instead: the game's HUD, its labels over the heads too, goes as one (cutscene
-// product-deploy-shot J10).
-std::uint32_t HudLayers(const DeparturePhase& departure) { return 1U << (departure.cutsceneShows ? kCutsceneHudLayer : kHudLayer); }
-
 // Nothing of the game is drawn before the overlay covers it (its document loads first): the cameras see no layer and
-// the world camera clears to black, its sky without a picture; then they see theirs.
-K::SystemResult RevealUnderCover(K::Res<GameReadiness> readiness, K::Res<DeparturePhase> departure,
+// the world camera clears to black, its sky without a picture; then they see theirs (the HUD's: CoverHud).
+K::SystemResult RevealUnderCover(K::Res<GameReadiness> readiness,
                                  K::Query<K::Write<R::RenderLayers>, K::Write<R::ClearColorConfig>> cameras,
                                  K::Query<K::Write<R::Skybox>> skies, K::Res<ClientSky> sky, K::ResMut<CoverState> cover) {
     if (cover.Read().revealed || !readiness->covered) return {};
@@ -2084,20 +1996,8 @@ K::SystemResult RevealUnderCover(K::Res<GameReadiness> readiness, K::Res<Departu
     if (auto layers = cameras.GetMut<R::RenderLayers>(kCamera)) layers->mask = 1U << kWorldLayer;
     if (auto layers = cameras.GetMut<R::RenderLayers>(kCutsceneCamera)) layers->mask = 1U << kWorldLayer;
     if (auto layers = cameras.GetMut<R::RenderLayers>(kViewCamera)) layers->mask = 1U << kViewLayer;
-    if (auto layers = cameras.GetMut<R::RenderLayers>(kHudCamera)) layers->mask = HudLayers(*departure);
     if (auto clear = cameras.GetMut<R::ClearColorConfig>(kCamera)) *clear = kSky;
     if (auto box = skies.GetMut<R::Skybox>(kCamera)) box->image = sky->image;
-    return {};
-}
-
-// Once revealed, the HUD camera draws what the departure's phase says (before: nothing; RevealUnderCover gives it); on
-// the round's page nothing but the page: it covers the whole game.
-K::SystemResult CoverHud(K::Res<CoverState> cover, K::Res<DeparturePhase> departure, K::Res<GamePageState> page,
-                         K::Query<K::Write<R::RenderLayers>> cameras) {
-    if (!cover->revealed) return {};
-    const std::uint32_t mask = page->Current() == GamePage::Round ? 0U : HudLayers(*departure);
-    auto layers = cameras.GetMut<R::RenderLayers>(kHudCamera);
-    if (layers && layers.Read().mask != mask) layers->mask = mask;
     return {};
 }
 
@@ -2191,7 +2091,8 @@ Ui::UiBindings LoadingBindings(const OverlayDocument& overlay) {
 }
 // The pause's time left (none: its box is not shown).
 void ShowTimeLeft(const ClientView& sim, Ui::UiBindings& bindings) {
-    const std::string text = RoundTimeText(sim);
+    const auto left = TimeLeft(sim);
+    const std::string text = left ? present::TimeLeftText(*left) : std::string();
     const auto* shown = bindings.Find("time_left");
     if (shown != nullptr && std::get<std::string>(*shown) == text) return;
     bindings.Set("time_left", text);
@@ -2588,7 +2489,10 @@ std::optional<HeldView> HeldViewOf(K::World& world, const K::EntityId player) {
     held.weapon = wielded->weapon;
     if (wielded->item != 0) held.item = world.Resource<PW::GameRules>()->items[world.Get<PW::Item>(wielded->item)->definition].id;
     if (const PW::WeaponTiming* timing = world.Get<PW::WeaponTiming>(wielded->state)) held.reloadEndTick = timing->reloadEndTick;
-    if (const PW::ActiveItem* active = world.Get<PW::ActiveItem>(player)) held.change = PW::HeldChangeOf(*active, weapon);
+    if (const PW::ActiveItem* active = world.Get<PW::ActiveItem>(player)) {
+        held.change = PW::HeldChangeOf(*active, weapon);
+        if (wielded->item != 0) held.slot = active->slot;
+    }
     if (!weapon.magazine) return held;
     held.magazine = HeldView::MagazineView{weapon.magazine->capacity, weapon.magazine->reloadSeconds};
     if (const PW::Magazine* rounds = world.Get<PW::Magazine>(wielded->state)) {
@@ -3083,11 +2987,10 @@ void BuildGame(O::WorldSetup& setup, const ClientOptions& options, const ScreenC
     BuildFixtureView(setup);
     BuildMonsterView(setup);
     BuildDepartureView(setup, K::Condition<&GameShowsNow>("object_fps_pvp.GameShows"));
-    r.AddSystem<&ShowHud>(InUpdate(std::string(ShowHudSystem::kName), {RunCutsceneSystem{}}));
+    r.AddSystem<&ShowHud>(InUpdate(std::string(ShowHudSystem::kName), {DecideHudSystem{}}));
     r.AddSystem<&ShowHitMarker>(InUpdate("object_fps_pvp.ShowHitMarker", {ShowHudSystem{}}));
-    // After the focus's kinds wrote the card and ShowHud said whether it may show.
+    // After the focus's kinds wrote the card and ShowHud opened the font.
     r.AddSystem<&ShowFocusCard>(InUpdate("object_fps_pvp.ShowFocusCard", {ShowHudSystem{}, FocusPromptSet{}}));
-    r.AddSystem<&ShowRoundTime>(InUpdate("object_fps_pvp.ShowRoundTime", {ShowHudSystem{}}));
     r.AddSystem<&GatherOccluders>(InUpdate(std::string(GatherOccludersSystem::kName), {ShowDoorsSystem{}}));
     r.AddSystem<&PlaySounds>(InUpdate("object_fps_pvp.PlaySounds", {GatherOccludersSystem{}}));
     r.AddSystem<&NoteOwnHits>(InUpdate("object_fps_pvp.NoteOwnHits"));
@@ -3153,7 +3056,7 @@ void BuildGame(O::WorldSetup& setup, const ClientOptions& options, const ScreenC
     BuildRoundPage(setup);
     BuildWaitingPage(setup);
     BuildDeveloperConsole(setup);
-    r.AddSystem<&CoverHud>(InUpdate("object_fps_pvp.CoverHud", {RevealUnderCoverSystem{}}));
+    BuildHudView(setup, TrackReadinessSystem{});
     SoundPort* port = setup.ProductBuffer().Find<SoundPort>();
     ClientExchange* exchange = setup.ProductBuffer().Find<ClientExchange>();
     GYO_ASSERT(exchange != nullptr && "the Client's Worlds need ConfigureClient (it makes their ClientExchange)");
@@ -3197,6 +3100,7 @@ void BuildGame(O::WorldSetup& setup, const ClientOptions& options, const ScreenC
                                               present::InteractHold{options.content->presentation->controls.interact}});
         world.SetResource(ClientScreen{options.content->presentation});
         world.SetResource(ClientHud{});
+        PrepareHudView(world);
         world.SetResource(ClientDoors{.settings = options.content->presentation->doors});
         world.SetResource(FocusCard{});
         world.SetResource(InterfaceLines{options.content->presentation->lines});
@@ -3287,8 +3191,6 @@ void BuildGame(O::WorldSetup& setup, const ClientOptions& options, const ScreenC
         };
         hudThing(kFlash, {0, 0, 0});
         world.Insert(kFlash, R::Shape2d{});
-        hudThing(kCrosshair, {0, 0, 1});
-        world.Insert(kCrosshair, Crosshair());
         // Under the rest of the HUD.
         hudThing(kOutlines, {0, 0, 0.25F});
         world.Insert(kOutlines, R::Shape2d{});
@@ -3305,15 +3207,8 @@ void BuildGame(O::WorldSetup& setup, const ClientOptions& options, const ScreenC
             sprite.color = R::Color8{0, 0, 0, 0};
             world.Insert(id, sprite);
         };
-        text(kHpText, {-kHudWidth / 2 + 24, -kHudHeight / 2 + 20, 2}, {-0.5F, -0.5F});
-        text(kAmmoText, {kHudWidth / 2 - 24, -kHudHeight / 2 + 20, 2}, {0.5F, -0.5F});
-        text(kStatusText, {0, kHudHeight / 2 - 80, 2}, {0.0F, 0.5F});
-        text(kRoundTimeText, {0, kHudHeight / 2 - 24, 2}, {0.0F, 0.5F});
         // The focus card's lines (ShowFocusCard places them under the crosshair).
         for (const K::EntityId line : kCardLines) text(line, {0, -60, 2}, {0.0F, 0.5F});
-        // The cutscene's skip, where the focus card's action is, on the HUD camera's layer while a cutscene shows.
-        text(kSkipText, {0, -60, 2}, {0.0F, 0.5F});
-        world.Insert(kSkipText, R::RenderLayers{1U << kCutsceneHudLayer});
         // The overlay's document (the pages put their roots on kOverlay, there from the start: GamePage).
         Place(world, kOverlay, T::Transform{});
         world.SetResource(OverlayDocument{world.ResourceMut<WA::AssetRequests>()->Load<Ui::UiAsset>(A::AssetId("object_fps_pvp.ui.game")),
@@ -3772,6 +3667,7 @@ std::optional<PresentationContent> LoadPresentation(const std::string& root, std
         load("audio/sfx.json", "the sounds", present::ParseSoundSettings, leftOut, content.sound);
         load("ui/doors.json", "the doors' swings", present::ParseDoorPictureSettings, leftOut, content.doors);
         load("ui/block_bodies.json", "how bodies drawn as blocks look", present::ParseBlockBodySettings, leftOut, content.blockBodies);
+        load("ui/hud.json", "the HUD's settings", present::ParseHudSettings, leftOut, content.hud);
         load("ui/hit_feedback.json", "the hit feedbacks", present::ParseHitFeedbackSettings, leftOut, content.hitFeedback);
         load("ui/overhead.json", "the labels over the heads", present::ParseOverheadSettings, leftOut, content.overhead);
         load("ui/lines.json", "the interface's texts", present::ParseUiLines, leftOut, content.lines);
@@ -4001,7 +3897,6 @@ ClientStatus StatusOf(K::World& world) {
     if (const auto* controls = world.Resource<ClientControls>()) status.captured = controls->controls.Captured();
     if (world.Types().ResourceIdOf<ClientHud>()) {
         if (const auto* hud = world.Resource<ClientHud>()) {
-            if (const auto text = hud->texts.find(kStatusText); text != hud->texts.end()) status.hudStatus = text->second.text;
             if (const auto text = hud->texts.find(kCardAction); text != hud->texts.end()) status.cardAction = text->second.text;
         }
     }

@@ -46,7 +46,6 @@ TEST_CASE("Hit feedback settings come from the product file and reject invalid v
     const auto settings = ProductSettings();
     CHECK(settings.flash->peakAlpha == doctest::Approx(0.35));
     CHECK(settings.flash->seconds == doctest::Approx(0.3));
-    CHECK(settings.hpHighlight->seconds == doctest::Approx(0.6));
     CHECK(settings.direction->seconds == doctest::Approx(1.0));
     CHECK(settings.direction->dots == 7);
     CHECK(settings.shake->pitchRadians == doctest::Approx(std::numbers::pi / 180));
@@ -56,7 +55,7 @@ TEST_CASE("Hit feedback settings come from the product file and reject invalid v
     CHECK(settings.hitMarker->color != settings.hitMarker->headColor);
     const auto text = ProductSettingsText();
     for (const auto& [from, to] : std::vector<std::pair<std::string, std::string>>{
-             {"\"version\": 3", "\"version\": 2"}, {"\"peak_alpha\": 0.35", "\"peak_alpha\": 0"},
+             {"\"version\": 4", "\"version\": 3"}, {"\"peak_alpha\": 0.35", "\"peak_alpha\": 0"},
              {"\"peak_alpha\": 0.35", "\"peak_alpha\": 1.5"}, {"\"dots\": 7", "\"dots\": 1"},
              {"\"seconds\": 0.25", "\"seconds\": -0.25"}, {"[0.85, 0.05, 0.05]", "[1.85, 0.05, 0.05]"},
              {"\"shake\"", "\"wobble\""}, {"\"hit_marker\"", "\"marker\""}, {"\"gap_pixels\": 6", "\"gap_pixels\": 0"},
@@ -90,8 +89,6 @@ TEST_CASE("Hit feedback starts once per new hit and never replays old or late sn
     // Several hits at once start one effect.
     feedback.Observe(Own(6), LifeState::Alive, Self, 12.0);
     CHECK(feedback.Sample(12.0, 0, settings).flashAlpha == doctest::Approx(settings.flash->peakAlpha));
-    CHECK(feedback.Sample(12.5, 0, settings).hpHighlighted);
-    CHECK_FALSE(feedback.Sample(12.61, 0, settings).hpHighlighted);
 }
 
 TEST_CASE("Hit feedback is isolated per life and suppressed by death") {
@@ -106,7 +103,6 @@ TEST_CASE("Hit feedback is isolated per life and suppressed by death") {
     feedback.Observe(Own(2, 2), LifeState::Dead, Self, 3.0);
     const auto dead = feedback.Sample(3.0, 0, settings);
     CHECK(dead.flashAlpha == 0);
-    CHECK_FALSE(dead.hpHighlighted);
     CHECK(dead.directions.empty());
     CHECK(dead.shakePitchRadians == 0);
 }
@@ -363,7 +359,7 @@ TEST_CASE("Hit feedback settings: a section left out does not show and is told; 
     CHECK_FALSE_MESSAGE(settings->flash, "[pvp-hit-feedback-section-optional]");
     REQUIRE(settings->hitMarker);
     CHECK_FALSE_MESSAGE(settings->hitMarker->kill, "[pvp-hit-feedback-section-optional]");
-    CHECK(settings->hpHighlight);
+    CHECK(settings->direction);
     const std::vector<std::string> leftOut = LeftOut(*settings);
     REQUIRE_MESSAGE(leftOut.size() == 2, "[pvp-hit-feedback-omitted] each section left out is told once");
     CHECK(leftOut[0].find("the flash section") != std::string::npos);
@@ -375,7 +371,7 @@ TEST_CASE("Hit feedback settings: a section left out does not show and is told; 
     feedback.Observe(Own(1), LifeState::Alive, Self, 11.0);
     const HitFeedbackSample sample = feedback.Sample(11.1, 0, *settings);
     CHECK_MESSAGE(sample.flashAlpha == 0.0F, "[pvp-hit-feedback-section-optional] no flash section: no flash");
-    CHECK(sample.hpHighlighted);
+    CHECK(sample.directions.size() == 1);
     // No kill section: a kill leaves the marker as it is.
     HitMarker marker;
     marker.Observe(1, false, false, 1.0);

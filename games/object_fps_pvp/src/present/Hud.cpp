@@ -1,0 +1,88 @@
+#include "object_fps_pvp/present/Hud.hpp"
+
+#include "data/JsonFields.hpp"
+
+#include <algorithm>
+#include <stdexcept>
+
+namespace object_fps_pvp::present {
+
+namespace Json = GYO::Engine::Json;
+
+namespace {
+
+// A share of a whole: above 0, at most 1.
+float Share(const Json::ObjectView& object, const std::string& key) {
+    const float share = data::Positive(data::Member(object, key), key);
+    if (share > 1.0F) throw std::runtime_error(key + " is at most 1");
+    return share;
+}
+
+} // namespace
+
+std::optional<HudSettings> ParseHudSettings(const std::string& text, std::string& error) {
+    error.clear();
+    try {
+        const auto document = data::ParseDocument(text);
+        const auto json = data::AsObject(document.Root(), "the settings");
+        if (data::Integer(data::Member(json, "version"), "version") != 1) throw std::runtime_error("unsupported version");
+        data::OnlyMembers(json, {"version", "time", "health", "weapons"}, "the settings");
+        const auto section = [&json](const char* name) -> std::optional<Json::ObjectView> {
+            if (data::HasMember(json, name)) return data::AsObject(data::Member(json, name), name);
+            return std::nullopt;
+        };
+        HudSettings settings;
+        if (const auto time = section("time")) {
+            data::OnlyMembers(*time, {"short_seconds"}, "time");
+            settings.time = HudSettings::Time{data::Positive(data::Member(*time, "short_seconds"), "short_seconds")};
+        }
+        if (const auto health = section("health")) {
+            data::OnlyMembers(*health, {"low_share", "lost_seconds"}, "health");
+            settings.health = HudSettings::Health{Share(*health, "low_share"), data::Positive(data::Member(*health, "lost_seconds"), "lost_seconds")};
+        }
+        if (const auto weapons = section("weapons")) {
+            data::OnlyMembers(*weapons, {"low_share", "held_row", "other_row"}, "weapons");
+            settings.weapons = HudSettings::Weapons{Share(*weapons, "low_share"), data::Positive(data::Member(*weapons, "held_row"), "held_row"),
+                                                    data::Positive(data::Member(*weapons, "other_row"), "other_row")};
+        }
+        return settings;
+    } catch (const std::exception& exception) {
+        error = "HUD settings: " + std::string(exception.what());
+        return std::nullopt;
+    }
+}
+
+std::vector<std::string> LeftOut(const HudSettings& settings) {
+    std::vector<std::string> lines;
+    if (!settings.time) lines.emplace_back("the time section (a short time left looks as any other)");
+    if (!settings.health) lines.emplace_back("the health section (low HP looks as any other, what was just lost does not show)");
+    if (!settings.weapons) lines.emplace_back("the weapons section (the weapons do not show)");
+    return lines;
+}
+
+void HealthLoss::Observe(const std::uint64_t lifeGeneration, const std::uint32_t hp, const double nowSeconds, const double lostSeconds) noexcept {
+    if (!seen_ || lifeGeneration != lifeGeneration_) {
+        seen_ = true;
+        lifeGeneration_ = lifeGeneration;
+        before_.reset();
+    } else {
+        if (nowSeconds - fellAt_ >= lostSeconds) before_.reset();
+        if (hp < hp_) {
+            before_ = std::max(before_.value_or(0), hp_);
+            fellAt_ = nowSeconds;
+        }
+        // Healed past it: nothing of it is lost any more.
+        if (before_ && *before_ <= hp) before_.reset();
+    }
+    hp_ = hp;
+}
+
+Ammo AmmoOf(const std::uint32_t rounds, const std::uint32_t capacity, const bool reloading, const float lowShare) noexcept {
+    if (reloading) return Ammo::Reloading;
+    if (rounds == 0) return Ammo::Empty;
+    return static_cast<float>(rounds) <= static_cast<float>(capacity) * lowShare ? Ammo::Low : Ammo::Enough;
+}
+
+std::string ReserveText(const std::uint32_t rounds) { return rounds > 999 ? "999+" : "/ " + std::to_string(rounds); }
+
+} // namespace object_fps_pvp::present

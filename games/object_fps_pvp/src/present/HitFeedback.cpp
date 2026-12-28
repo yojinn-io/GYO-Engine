@@ -52,7 +52,7 @@ std::optional<HitFeedbackSettings> ParseHitFeedbackSettings(const std::string& t
     try {
         const auto document = data::ParseDocument(text);
         const auto json = data::AsObject(document.Root(), "the settings");
-        if (data::Integer(data::Member(json, "version"), "version") != 3) throw std::runtime_error("unsupported version");
+        if (data::Integer(data::Member(json, "version"), "version") != 4) throw std::runtime_error("unsupported version");
         // The section of this name, or none (left out: its effect does not show).
         const auto section = [](const Json::ObjectView& in, const char* name) -> std::optional<Json::ObjectView> {
             if (data::HasMember(in, name)) return data::AsObject(data::Member(in, name), name);
@@ -66,10 +66,6 @@ std::optional<HitFeedbackSettings> ParseHitFeedbackSettings(const std::string& t
             if (!std::isfinite(f.peakAlpha) || f.peakAlpha <= 0 || f.peakAlpha > 1) throw std::runtime_error("flash peak alpha is in (0, 1]");
             f.seconds = Seconds(data::Member(*flash, "seconds"));
             data::OnlyMembers(*flash, {"color", "peak_alpha", "seconds"}, "flash");
-        }
-        if (const auto hp = section(json, "hp_highlight")) {
-            settings.hpHighlight = HitFeedbackSettings::HpHighlight{Color(data::Member(*hp, "color")), Seconds(data::Member(*hp, "seconds"))};
-            data::OnlyMembers(*hp, {"color", "seconds"}, "hp_highlight");
         }
         if (const auto direction = section(json, "direction")) {
             HitFeedbackSettings::Direction& d = settings.direction.emplace();
@@ -104,7 +100,7 @@ std::optional<HitFeedbackSettings> ParseHitFeedbackSettings(const std::string& t
             }
             data::OnlyMembers(*marker, {"gap_pixels", "length_pixels", "thickness_pixels", "color", "head_color", "seconds", "kill"}, "hit_marker");
         }
-        data::OnlyMembers(json, {"version", "flash", "hp_highlight", "direction", "shake", "hit_marker"}, "the settings");
+        data::OnlyMembers(json, {"version", "flash", "direction", "shake", "hit_marker"}, "the settings");
         return settings;
     } catch (const std::exception& exception) {
         error = "hit feedback settings: " + std::string(exception.what());
@@ -153,7 +149,6 @@ HitFeedbackObservation LocalHitFeedback::Observe(const LifeHitRecord& own, const
 std::vector<std::string> LeftOut(const HitFeedbackSettings& settings) {
     std::vector<std::string> lines;
     if (!settings.flash) lines.emplace_back("the flash section (the hit flash does not show)");
-    if (!settings.hpHighlight) lines.emplace_back("the hp_highlight section (the HP highlight does not show)");
     if (!settings.direction) lines.emplace_back("the direction section (the hit direction does not show)");
     if (!settings.shake) lines.emplace_back("the shake section (the hit shake does not show)");
     if (!settings.hitMarker) {
@@ -170,7 +165,6 @@ HitFeedbackSample LocalHitFeedback::Sample(const double nowSeconds, const float 
     if (!active_ || !std::isfinite(nowSeconds)) return sample;
     const double elapsed = nowSeconds - startSeconds_;
     if (settings.flash) sample.flashAlpha = settings.flash->peakAlpha * Fade(elapsed, settings.flash->seconds);
-    sample.hpHighlighted = settings.hpHighlight && elapsed >= 0 && elapsed < settings.hpHighlight->seconds;
     if (settings.shake) {
         const float shake = Fade(elapsed, settings.shake->seconds);
         // One damped swing: up and to the side, settling as it fades.

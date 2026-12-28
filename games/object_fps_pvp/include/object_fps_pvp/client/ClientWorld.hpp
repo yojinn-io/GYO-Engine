@@ -34,9 +34,10 @@
 //   Main/Update      ShowArena      while the World generates: the arena's map from the asset store (the same one the
 //                                   Sim World reads), its regions' models made on the worker, then one Mesh3d per
 //                                   region with its box (the visibility Module culls it); MapLoad says how far
-//                    ShowHud        the 2D layer: crosshair, HP, ammo, what the player should do; a hit's feedback
-//                                   (present/HitFeedback): the red flash, the arc toward the attacker, the HP in red
-//                    ShowRoundTime  the time left before the leg's limit
+//                    DecideHud      which blocks of the HUD show now, by the page and what the player does (HudShown);
+//                                   FillHud and CoverHud after it: the HUD's document (src/client/HudView.hpp), what
+//                                   the HUD camera draws
+//                    ShowHud        a hit's feedback (present/HitFeedback): the red flash, the arc toward the attacker
 //                    PlaceCamera    the first-person camera at the own player's eye, turned by the Client's view
 //                                   (and shaken by a hit: the camera only, not the view the player controls)
 //                    MoveBodies     a stand-in body for every other living player follows it (or goes)
@@ -121,6 +122,7 @@
 #include "object_fps_pvp/present/DoorPicture.hpp"
 #include "object_fps_pvp/present/FocusCard.hpp"
 #include "object_fps_pvp/present/HitFeedback.hpp"
+#include "object_fps_pvp/present/Hud.hpp"
 #include "object_fps_pvp/present/InventoryTooltip.hpp"
 #include "object_fps_pvp/present/Overhead.hpp"
 #include "object_fps_pvp/present/Skies.hpp"
@@ -286,6 +288,7 @@ struct PresentationContent final {
     present::OverheadSettings overhead;
     present::UiLines lines;
     present::FocusCardSettings focusCard;
+    present::HudSettings hud;
     present::InventorySettings inventory;
     present::SkySettings skies;
     // By weapon, in the weapon table's order (weapons/weapons.json; an Item's weapon is an index into it).
@@ -297,7 +300,7 @@ struct PresentationContent final {
     std::vector<std::string> leftOut;
 };
 
-// Reads it from the game's asset directory (audio/sfx.json, ui/hit_feedback.json, ui/doors.json, ui/block_bodies.json, ui/overhead.json,
+// Reads it from the game's asset directory (audio/sfx.json, ui/hud.json, ui/hit_feedback.json, ui/doors.json, ui/block_bodies.json, ui/overhead.json,
 // ui/lines.json, ui/focus_card.json, ui/inventory.json, skies/skies.json, controls/controls.json, for each weapon of weapons/weapons.json the definitions its
 // weapon.json names: viewmodel and world, relative to its folder, through the catalog, and each item file's look);
 // nullopt with error naming the file. A presentation file
@@ -477,7 +480,6 @@ struct ClientStatus final {
     bool started = false;   // the match has started (the loading screen is gone)
     bool playing = false;  // its own player is there
     bool captured = false; // it has the pointer
-    std::string hudStatus; // the HUD's status line (empty: none shown)
     std::string cardAction; // the focus card's action line shown (empty: none)
     std::string mismatch;  // the content mismatch, if any
     bool ended = false;    // the connection ended (refused, timed out, closed by the Match)

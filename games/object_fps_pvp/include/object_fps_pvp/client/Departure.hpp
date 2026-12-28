@@ -55,8 +55,6 @@ inline constexpr std::string_view kCutsceneSoundTrack = "sound";
 
 // The skip's key, and its name as the HUD says it.
 inline constexpr NamedKey kCutsceneSkipKey{GYO::Engine::Input::KeyCode::Space, "Space"};
-// What the HUD says while the skip is offered.
-[[nodiscard]] inline std::string CutsceneSkipPrompt() { return "[" + std::string(kCutsceneSkipKey.name) + "] スキップ"; }
 
 // The skip (a Resource of the game screen's Frame World): offered now -- the cutscene plays, has not reached its end,
 // and the document of the screen the game goes back to is there with all it depends on (U1 A) -- and asked this frame
