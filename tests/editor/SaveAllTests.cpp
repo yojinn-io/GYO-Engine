@@ -300,6 +300,7 @@ TEST_CASE("an index that changed outside is not written over, and nothing goes b
     CHECK(outcomes.at(kLoot).state == SaveState::ChangedOutside);
     CHECK(outcomes.at(kInn).why == Phrase{"save.draft_waits", {{"file", kLoot}}});
     CHECK(outcomes.at(kNailer).state == SaveState::Saved);
+    CHECK_FALSE(outcomes.contains("loot/theirs.json"));
     CHECK(game.Text(kLoot) == theirs);
     CHECK(game.Has("loot/theirs.json"));
     CHECK_FALSE(game.Has(kInn));
