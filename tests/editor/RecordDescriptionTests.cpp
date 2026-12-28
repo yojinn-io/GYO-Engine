@@ -334,6 +334,8 @@ TEST_CASE("records: a field that two cases have is the one of the case the value
     REQUIRE(ofItem != nullptr);
     CHECK(ofNothing->type == FieldType::Integer);
     CHECK(ofItem->type == FieldType::Span);
+    CHECK(FindValue(data.Root(), "pools[0].entries[1].count[1]").has_value());
+    for (const std::string_view none : {"pools[0].entries[2]", "pools[0].entries[0].count[0]", "pools.entries"}) CHECK_FALSE(FindValue(data.Root(), none).has_value());
 }
 
 TEST_CASE("records: a number has no more decimals than its field, however it is written") {

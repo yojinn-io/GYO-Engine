@@ -115,7 +115,9 @@ TEST_CASE("a field is set where a problem names it, whatever is written there, a
     CHECK_FALSE(damage());
     CHECK_FALSE(open.Undo(kNailer));
     CHECK(open.CanUndo(kCrate));
+    CHECK(open.CanRedo(kNailer));
     CHECK(open.Redo(kNailer));
+    CHECK_FALSE(open.CanRedo(kNailer));
     CHECK(damage());
 
     // What is wrong is kept and said, at its place.
@@ -133,6 +135,8 @@ TEST_CASE("a field is set where a problem names it, whatever is written there, a
     CHECK_FALSE(open.Set("loot/gone.json", "id", "1").has_value());
     // A line's text, one in another case than it is, and one that need not be there.
     CHECK(open.Set(kSmith, "greeting.text", "\"やあ\"").has_value());
+    CHECK_FALSE(open.Set(kSmith, "greeting.more", "1").has_value());
+    CHECK_FALSE(open.Set(kSmith, "greeting.text.more", "1").has_value());
     CHECK(open.Set(kCrate, kEntries + "[3].item", "\"nails\"").has_value());
     CHECK(open.Set("items/nails/item.json", "stack", "null").has_value());
 }
@@ -183,6 +187,8 @@ TEST_CASE("chances are those asked for, also after a step back, and what is take
     CHECK_FALSE(open.SetChance(kCrate, kEntries + "[9]", 0.5).has_value());
     CHECK_FALSE(open.RemoveRow(kCrate, kEntries + "[0]", 9).has_value());
     CHECK_FALSE(open.SetChance(kSmith, "offers[0]", 0.5).has_value());
+    CHECK_FALSE(open.ChancesOf("loot/gone.json", kEntries).has_value());
+    CHECK_FALSE(open.ChancesOf(kCrate, "nothing").has_value());
     CHECK_FALSE(open.AddRow(kSmith, "offers", {}, 0.5).has_value());
     for (const std::string& row : Said{"[]", "[99999999999999999999]", "[1", "[-1]", "[1].", ""}) CHECK_FALSE(open.SetChance(kCrate, kEntries + row, 0.5).has_value());
     CHECK_FALSE(open.RemoveRow(kCrate, "pools").has_value());
@@ -260,6 +266,24 @@ TEST_CASE("a copy has its own id and lines, and is refused where there is one") 
     project.example.Write("items/left/item.json", "{}"); // no index names it
     CHECK_FALSE(session.documents.Copy(nails, "left").has_value());
     CHECK_FALSE(session.documents.Copy(Need(session.documents.Find("merchants", "smith")), "baker").has_value());
+}
+
+TEST_CASE("a copy keeps a line that was not made from the id, and gets none where the description makes none") {
+    const DataGame project("documents-copy-lines");
+    project.example.Change("items/nails/item.json", "item.nails.name", "item.small.name");
+    Session session = project.Open();
+    Copied(session, "items", "nails", "tape");
+    CHECK(Need(session.documents.Find("items", "tape")).content->Text().find("\"line\":\"item.small.name\"") != std::string::npos);
+
+    const fs::path file = project.example.root / "editor/description.json";
+    std::string text = ReadFile(file);
+    const std::string made = R"("line": "item.{id}.name", )";
+    REQUIRE(text.find(made) != std::string::npos);
+    WriteFile(file, text.erase(text.find(made), made.size()));
+    project.example.Change("items/nails/item.json", R"("line": "item.small.name", )", "");
+    Session without = project.Open();
+    Copied(without, "items", "nails", "pins");
+    CHECK(Need(without.documents.Find("items", "pins")).content->Text().find("\"line\"") == std::string::npos);
 }
 
 TEST_CASE("an index that gets one new file and not yet the other goes on from there") {
@@ -584,6 +608,8 @@ TEST_CASE("the command line does what the window does, and says how it ended") {
     CHECK(run({"data.add_row", "loot_tables", "inn", kEntries, "--value", R"({"item": "pack"})", "--chance", "0.5"}, taken) == 0);
     CHECK(said.find("added loot/inn.json pools[0].entries[4]\n") == 0);
     CHECK(run({"data.remove_row", "loot_tables", "inn", kEntries + "[4]"}, taken) == 0);
+    CHECK(run({"data.set_chance", "loot_tables", "inn", kEntries + "[1]", "0.2", "--payer", "0"}, taken) == 0);
+    CHECK(run({"data.set_chance", "loot_tables", "inn", kEntries + "[1]", "0.2", "--payer", "-1"}, taken) == 2);
     CHECK(run({"data.set", "weapons", "nailer/weapon.json", "rules.shot_damage", "24"}, taken) == 0);
     CHECK(project.Text(kNailer).find("24") != std::string::npos);
     CHECK(run({"data.get", "weapons", "nailer/weapon.json"}) == 0);
@@ -622,7 +648,6 @@ TEST_CASE("the command line's check is right only when the game read all of what
             assets += (assets.empty() ? "" : ", ") + (R"({"id": "example.n)" + std::to_string(assets.size()) + R"(", "type": "text", "path": ")" + entry.path + "\"}");
         }
     }
-    project.example.Write("asset_catalog.json", R"({"version": 1, "assets": [)" + assets + "]}");
     WriteFile(project.example.root / "build/target/_build/core/content/example/bake.json",
               std::string(R"({"version": 1, "programs": {"inspect": ")") + GYO_EDITOR_INSPECT_PROBE + "\"}}");
     std::string said;
@@ -641,6 +666,9 @@ TEST_CASE("the command line's check is right only when the game read all of what
     };
     const std::string crate = "\"" + kCrate + "\"";
     keep("\"table\": \"kit\"", "\"item\": \"pack\"");
+    CHECK(check(crate, "") == 5); // most of them are in no catalog
+    CHECK(said.find("error " + kNailer) != std::string::npos);
+    project.example.Write("asset_catalog.json", R"({"version": 1, "assets": [)" + assets + "]}");
     CHECK(check(crate, "") == 0);
     CHECK(check("", "") == 5);
     CHECK(said.find("the game did not read " + kCrate + "\n") != std::string::npos);
