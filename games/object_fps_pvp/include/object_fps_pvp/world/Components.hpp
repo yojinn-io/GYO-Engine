@@ -20,6 +20,7 @@
 #include "object_fps_pvp/world/LootTables.hpp"
 #include "object_fps_pvp/world/MonsterSpawns.hpp"
 #include "object_fps_pvp/world/PlayerActions.hpp"
+#include "object_fps_pvp/world/PortalRooms.hpp"
 #include "object_fps_pvp/world/Rules.hpp"
 
 #include "engine/animation/Resolve.hpp"
@@ -48,6 +49,13 @@ struct PlayerBody final {
     float pitch = 0.0F;
     std::uint8_t grounded = 1;
     std::uint8_t crouched = 0;
+    // The way it faces is its input's yaw turned by this: what the portals it went through have turned it by in this life. The
+    // input is the mouse's own direction, which nothing but the mouse changes, so a step simulated again finds the same
+    // input and turns it again.
+    float viewBasis = 0.0F;
+    // The portals it went through in this life. A picture between two states of other counts is of one of them, never of a
+    // place between the two.
+    std::uint32_t crossings = 0;
     // Bit by bit (each float compares its bits), the same equality HashValue hashes: a rollback compares with it.
     friend bool operator==(const PlayerBody& a, const PlayerBody& b) noexcept;
 };
@@ -56,7 +64,7 @@ inline bool operator==(const PlayerBody& a, const PlayerBody& b) noexcept {
     const auto same = [](const float x, const float y) { return std::bit_cast<std::uint32_t>(x) == std::bit_cast<std::uint32_t>(y); };
     return same(a.feet.x, b.feet.x) && same(a.feet.y, b.feet.y) && same(a.feet.z, b.feet.z) &&
            same(a.verticalVelocity, b.verticalVelocity) && same(a.yaw, b.yaw) && same(a.pitch, b.pitch) &&
-           a.grounded == b.grounded && a.crouched == b.crouched;
+           a.grounded == b.grounded && a.crouched == b.crouched && same(a.viewBasis, b.viewBasis) && a.crossings == b.crossings;
 }
 
 // A player's life and its shots. Ticks are the World's fixed steps. The weapon's magazine and timing are on the weapon
@@ -427,6 +435,8 @@ struct GameRules final {
     std::uint64_t arenaDigest = 0;
     // The arena's scene (world::SceneDigest: every object it places): a Client compares it with the Match's.
     std::uint64_t sceneDigest = 0;
+    // The rooms its scene's portals lead into (SceneContent::portalRooms).
+    PortalRooms portalRooms;
 };
 
 // The kind of character of a number: an entity's kind is looked up through KindOf alone (CharacterTable::Of).
