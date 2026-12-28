@@ -61,18 +61,16 @@ bool Contains(const std::string& text, const std::string& part) {
 
 } // namespace
 
-Result<LevelWindow> LevelWindow::Open(std::shared_ptr<const Project> project, Workspace workspace, const std::string& map,
-                                      const PendingSave::Plan plan) {
+Result<LevelWindow> LevelWindow::Open(std::shared_ptr<const Project> project, Workspace workspace, const std::string& map) {
     const auto entry = std::ranges::find(project->maps, map, &MapEntry::id);
     if (entry == project->maps.end()) return Base::Err(Error::Make(ErrorCode::Unknown, "the game has no such map", map));
     auto shape = ReadShape(*project, *entry);
     if (!shape) return Base::Err(std::move(shape).error());
-    auto ask = editor::AskGame(project, workspace);
     const auto player = project->player;
     auto level = Level::Open(std::move(project), std::move(workspace), map, SolidOf(*shape));
     if (!level) return Base::Err(std::move(level).error());
     MapView view(std::move(*shape), level->Map(), player, level->Walls());
-    return LevelWindow(Session{std::move(*level), std::move(ask), plan}, std::move(view));
+    return LevelWindow(Session{std::move(*level), {}}, std::move(view));
 }
 
 LevelWindow::LevelWindow(Session session, MapView view)
@@ -201,15 +199,12 @@ bool LevelWindow::IsFound(const Gui::Speech& speech, const SceneObject& object) 
 // ---- what follows from a change
 
 void LevelWindow::Update(const Session::Clock::time_point now) {
-    session_.Poll(now);
-    Heard();
     LookOutside(now);
     // Said until one can be written, or is not needed.
     if (const auto kept = session_.level.BackUp(now); !kept) noBackup_ = Base::Describe(kept.error());
     else if (Document().IsBackedUp()) noBackup_.reset();
     still_ += ImGui::GetIO().DeltaTime;
     Refresh();
-    AskGame();
 }
 
 void LevelWindow::LookOutside(const Session::Clock::time_point now) {
@@ -263,50 +258,80 @@ void LevelWindow::Refresh() {
     own_ = Document().Check();
     thingsChanged_ = true;
     std::erase_if(chosen_, [&](const std::uint64_t id) { return !scene.Find(id); });
-    problems_ = own_;
-    // What the editor says itself is not said again.
-    std::ranges::copy_if(games_, std::back_inserter(problems_), [&](const Problem& game) {
-        return std::ranges::none_of(own_, [&](const Problem& one) {
-            return one.severity == Severity::Error && one.object == game.object && one.member == game.member && one.path == game.path;
-        });
-    });
+    problems_ = Together(own_, games_);
 }
 
-void LevelWindow::AskGame() {
-    if (still_ < kStill || session_.checked == Document().StepNumber() || editing_ || session_.Waiting()) return;
-    // One that hangs is not begun again and again.
-    if (session_.late && session_.late->Running()) return;
-    Do(op::kCheck);
+// ---- the game's answers and the saves, which the window has for all workspaces
+
+bool LevelWindow::WantsCheck() const {
+    return still_ >= kStill && session_.checked != Document().StepNumber() && !editing_;
 }
 
-void LevelWindow::Heard() {
-    const auto heard = [&](const Result<CheckAnswer>& answer) {
-        games_ = answer ? answer->problems : Problems{};
-        unheard_.reset();
-        if (!answer) unheard_ = Phrase{answer.error().code == ErrorCode::NotBuilt ? "check.not_built" : "check.no_answer", {}};
-        else if (!answer->Checked(*Document().Map().scene)) unheard_ = Phrase{"check.not_reached", {}};
-        checked_ = false;
-    };
-    if (const auto answer = std::exchange(session_.answer, std::nullopt)) heard(*answer);
-    const auto saved = std::exchange(session_.saved, std::nullopt);
-    if (!saved) return;
-    const bool again = std::exchange(saveAgain_, false);
-    if (!*saved) {
-        notice_ = Notice{{"save.failed", {}}, Base::Describe(saved->error())};
+std::optional<Candidate> LevelWindow::Asked() {
+    session_.checked = Document().StepNumber();
+    auto written = Document().Written();
+    hears_ = written.has_value();
+    if (hears_) return std::move(*written);
+    Refused(written.error());
+    return std::nullopt;
+}
+
+void LevelWindow::Hear(const Result<CheckAnswer>& answer) {
+    if (!std::exchange(hears_, false)) return;
+    games_ = answer ? answer->problems : Problems{};
+    checked_ = false;
+    unheard_.reset();
+    if (!answer) {
+        unheard_ = Phrase{answer.error().code == ErrorCode::NotBuilt ? "check.not_built" : "check.no_answer", {}};
         return;
     }
-    const SaveOutcome& outcome = **saved;
-    if (outcome.answer) heard(*outcome.answer);
-    if (outcome.state == SaveState::ChangedOutside) {
+    const std::string& here = *Document().Map().scene;
+    const auto blocked = std::ranges::find(answer->unread, here, &CheckAnswer::Unread::path);
+    if (blocked != answer->unread.end() && !blocked->because.empty() && !answer->Checked(here)) {
+        unheard_ = Phrase{"check.not_reached_because", {{"path", blocked->because}}};
+    } else if (!answer->Checked(here)) {
+        unheard_ = Phrase{"check.not_reached", {}};
+    }
+}
+
+Savable& LevelWindow::SaveBegins() {
+    // Without what is being typed. A draft of another's is found again if it is still there.
+    twoVersions_.reset();
+    notice_.reset();
+    others_.clear();
+    session_.saving = Document().StepNumber();
+    return session_.level;
+}
+
+void LevelWindow::NotSaved(const Error& error) {
+    if (error.code == ErrorCode::ChangedOutside) LookOutside();
+    else notice_ = Notice{{"save.failed", {}}, Base::Describe(error)};
+}
+
+void LevelWindow::Saved(const PendingSave::Outcomes& outcomes) {
+    const std::string& here = *Document().Map().scene;
+    for (const auto& [path, outcome] : outcomes) {
+        if (path != here && (!outcome || outcome->state != SaveState::Saved)) others_.emplace(path, outcome);
+    }
+    const auto saved = Document().OutcomeIn(outcomes);
+    if (!saved) {
+        wantsSave_ = false;
+        notice_ = Notice{{"save.failed", {}}, Base::Describe(saved.error())};
+        return;
+    }
+    if (saved->answer) {
+        session_.checked = session_.saving;
+        hears_ = true;
+        Hear(*saved->answer); // and no more a check that was begun before it
+    }
+    if (saved->state == SaveState::ChangedOutside) {
+        wantsSave_ = false;
         LookOutside();
         return;
     }
-    if (outcome.state == SaveState::Draft && Document().ChangedOutside()) LookOutside();
+    if (saved->state == SaveState::Draft && Document().ChangedOutside()) LookOutside();
     // Changes made since are not saved, though those before are.
-    if (outcome.state == SaveState::Draft || Document().WhereKept() != KeptIn::Nowhere) notice_ = Notice{outcome.why, {}, outcome.state == SaveState::Saved};
-    if (!again) return;
-    twoVersions_.reset(); // this one finds out for itself
-    Do(op::kSave); // without what is being typed
+    if (saved->state == SaveState::Draft || Document().WhereKept() != KeptIn::Nowhere) notice_ = Notice{saved->why, {}, saved->state == SaveState::Saved};
 }
 
 std::optional<std::uint64_t> LevelWindow::Do(const std::string_view operation, const std::function<void(Json::Writer&)>& arguments) {
@@ -317,12 +342,10 @@ std::optional<std::uint64_t> LevelWindow::Do(const std::string_view operation, c
     const auto called = Operations().CallText(session_, operation, *text);
     GYO_ASSERT(called.has_value()); // this program's own call
     if (!*called) {
-        if (called->error().code == ErrorCode::ChangedOutside) LookOutside();
-        else Refused(called->error());
+        Refused(called->error());
         return std::nullopt;
     }
-    if (operation == op::kSave) notice_.reset();
-    else if (operation != op::kCheck) Changed();
+    Changed();
     const auto data = (*called)->data.empty() ? std::nullopt : std::optional(Json::Parse((*called)->data));
     const auto id = data && *data ? (*data)->Root().AsObject()->Find("id") : std::nullopt;
     return id && id->AsUint64() ? std::optional(*id->AsUint64()) : std::nullopt;
@@ -333,7 +356,11 @@ void LevelWindow::Refused(const Error& error) {
 }
 
 void LevelWindow::Changed() {
+    // An answer on its way is about what was; it is asked again also where one goes back to what was asked about.
+    hears_ = false;
+    session_.checked = 0;
     notice_.reset();
+    others_.clear();
     aside_.reset();
     unread_.clear();
     lookOutside_ |= twoVersions_.has_value(); // there may be nothing of mine to choose any more
@@ -354,8 +381,7 @@ void LevelWindow::Redo() {
 void LevelWindow::Save() {
     EndEdit(); // what is typed so far is saved as well
     twoVersions_.reset();
-    saveAgain_ = Saving(); // what was changed since is in none that goes on
-    if (!saveAgain_) Do(op::kSave);
+    wantsSave_ = true; // while one goes on, for what was changed since
 }
 
 void LevelWindow::AsOne(const std::function<bool()>& changes) {
@@ -379,9 +405,7 @@ void LevelWindow::EndEdit() {
 
 void LevelWindow::Another() {
     session_.checked = 0;
-    // One that goes on is not waited for either.
-    if (session_.check) session_.late = std::exchange(session_.check, std::nullopt);
-    session_.answer.reset();
+    hears_ = false;
     checked_ = false;
     games_.clear();
     unheard_.reset();
@@ -732,7 +756,7 @@ void LevelWindow::DrawHeld(const Gui::Speech& speech, const MapView::Seen& seen)
 }
 
 void LevelWindow::DrawNotice(const Gui::Speech& speech, const MapView::Seen& seen, const float under) {
-    if (!notice_ && !twoVersions_ && !outside_ && !mapChanged_ && !aside_ && !noBackup_ && unread_.empty() && !Document().HasLeft()) return;
+    if (!notice_ && !twoVersions_ && !outside_ && !mapChanged_ && !aside_ && !noBackup_ && unread_.empty() && others_.empty() && !Document().HasLeft()) return;
     constexpr float kApart = 14;
     constexpr float kWidest = 560;
     float least = 0; // each of its buttons is whole
@@ -748,6 +772,7 @@ void LevelWindow::DrawNotice(const Gui::Speech& speech, const MapView::Seen& see
             Gui::ColoredWrapped(notice_->isGood ? color::kGreen : color::kWarning, speech(notice_->words.word, notice_->words.values));
             if (!notice_->detail.empty()) Gui::ColoredWrapped(color::kMuted, notice_->detail);
         }
+        Gui::DrawLeftOut(speech, others_);
         if (outside_) {
             Gui::ColoredWrapped(color::kWarning, speech(outside_->words.word));
             if (!outside_->detail.empty()) Gui::ColoredWrapped(color::kMuted, outside_->detail);
@@ -941,10 +966,17 @@ void LevelWindow::DrawProperties(const Gui::Speech& speech) {
     if (!edits.goesOn || edits.hasEnded) EndEdit();
 }
 
-bool LevelWindow::DrawProblems(const Gui::Speech& speech) {
-    bool went = false;
-    if (unheard_) Gui::ColoredWrapped(color::kWarning, speech(unheard_->word));
-    if (problems_.empty()) Gui::Colored(color::kMuted, speech("window.no_problems"));
+bool LevelWindow::GoTo(const Problem& problem) {
+    if (!IsHere(problem) || !Document().Objects().Find(*problem.object)) return false;
+    Choose({*problem.object});
+    AimAtChosen();
+    revealField_ = problem.member;
+    return true;
+}
+
+const Problem* LevelWindow::DrawProblems(const Gui::Speech& speech) {
+    const Problem* clicked = nullptr;
+    if (unheard_) Gui::ColoredWrapped(color::kWarning, speech(unheard_->word, unheard_->values));
     for (std::size_t i = 0; i < problems_.size(); ++i) {
         const Problem& problem = problems_[i];
         const auto object = IsHere(problem) ? Document().Objects().Find(*problem.object) : nullptr;
@@ -954,16 +986,11 @@ bool LevelWindow::DrawProblems(const Gui::Speech& speech) {
         if (!problem.member.empty()) line += "  " + (field != nullptr ? speech(field->label) : problem.member);
         line += "  " + problem.Message(speech.words, speech.language);
         ImGui::PushStyleColor(ImGuiCol_Text, Gui::ColorOf(problem.severity));
-        const bool goes = ImGui::Selectable((line + "###" + std::to_string(i)).c_str());
+        if (ImGui::Selectable((line + "###" + std::to_string(i)).c_str())) clicked = &problem;
         ImGui::PopStyleColor();
         if (!problem.detail.empty()) ImGui::SetItemTooltip("%s", problem.detail.c_str());
-        if (!goes || !object) continue;
-        Choose({object->Id()});
-        AimAtChosen();
-        revealField_ = problem.member;
-        went = true;
     }
-    return went;
+    return clicked;
 }
 
 namespace {
