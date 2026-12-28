@@ -8674,8 +8674,11 @@ TEST_CASE("client: the other player using an item is shown with its weapon kept 
         return least;
     };
     // The lowered pose takes the head about 2 cm down ([tp-client-lowered]).
-    CHECK_MESSAGE(nearest(held.change) < 1e-3F, "[pvp-use-pose-client] " << nearest(held.change));
-    CHECK_MESSAGE(nearest(standing.change) > 0.003F, "[pvp-use-pose-client] not the standing one " << nearest(standing.change));
+    // Measured before they are told of: what a message calls while it is written may check nothing itself.
+    const float lowered = nearest(held.change);
+    const float upright = nearest(standing.change);
+    CHECK_MESSAGE(lowered < 1e-3F, "[pvp-use-pose-client] " << lowered);
+    CHECK_MESSAGE(upright > 0.003F, "[pvp-use-pose-client] not the standing one " << upright);
 }
 
 // The Client carries each other player's fades of the animation profile from frame to frame, as the Match keeps them
