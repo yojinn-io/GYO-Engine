@@ -2,11 +2,11 @@
 
 #include "client/BoxModel.hpp"
 #include "client/InteractionView.hpp"
-#include "client/OwnActions.hpp"
 #include "object_fps_pvp/client/ClientWorld.hpp"
 #include "object_fps_pvp/world/Components.hpp"
 #include "object_fps_pvp/world/ItemPlans.hpp"
 #include "object_fps_pvp/world/Pickups.hpp"
+#include "object_fps_pvp/world/PlayerActions.hpp"
 #include "object_fps_pvp/world/PvpWorld.hpp"
 #include "object_fps_pvp/world/Search.hpp"
 #include "object_fps_pvp/world/Sight.hpp"
@@ -80,7 +80,8 @@ std::vector<GroundItemSnapshot> GroundItemsOf(K::World& world) {
             const auto tree = PW::ItemTree::OfPlayer(*rules, world, world, world, own);
             const auto lying = PW::ItemTree::OfGround(*rules, world, world, world, id, item->definition);
             shown.fits = !PW::PlanPickup(tree, id, *item, shown.count, lying.HeightOf(id)).refused;
-            shown.allowed = !OwnRefusal(shown.searchable ? PW::PlayerAction::Search : PW::PlayerAction::PickUp, *rules, playing, item);
+            const PW::PlayerAction action = shown.searchable ? PW::PlayerAction::Search : PW::PlayerAction::PickUp;
+            shown.allowed = !PW::JudgeAction({.action = action, .rules = *rules, .playing = playing, .alive = true, .item = item});
         }
         ground.push_back(std::move(shown));
     }
@@ -111,7 +112,7 @@ void ApplyGroundItems(K::World& world, const WorldSnapshot& snapshot, const std:
             mesh.color = R::Color8{byte(color.x), byte(color.y), byte(color.z), 255};
             world.Insert(item.id, std::move(mesh));
             world.Insert(item.id, now);
-        } else if (had->name != now.name || had->count != now.count || had->fits != now.fits || had->allowed != now.allowed || had->searchable != now.searchable) {
+        } else if (*had != now) {
             world.Insert(item.id, now);
         }
     }

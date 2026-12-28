@@ -12092,6 +12092,18 @@ void CheckUnprompted(Setup& setup, const K::EntityId target) {
     CHECK_MESSAGE((card.target == std::optional(target) && card.action.empty() && card.info.empty()), "[pvp-act-no-prompt] " << card.action);
     TapE(setup);
     setup.Frames(20);
+    // Held longer than a pickup and its answer take: no ring, and nothing said of one.
+    bool ring = false;
+    bool notice = false;
+    ELet(setup, true);
+    for (int frame = 0; frame < FramesOf(2.5); ++frame) {
+        setup.Frame();
+        ring = ring || CardOf(setup).hold.has_value();
+        notice = notice || !CardOf(setup).notice.empty();
+    }
+    ELet(setup, false);
+    setup.Frames(5);
+    CHECK_MESSAGE((!ring && !notice), "[pvp-act-no-hold] E held");
     CHECK_MESSAGE(Canvas(setup).empty(), "[pvp-act-no-prompt] E opens nothing");
     CHECK_MESSAGE(GameWorld(*setup.match).Get<PW::Searching>(PW::OwnPlayer(setup.Sim()))->holder == 0U, "[pvp-act-no-prompt] nor searches");
 }
@@ -12109,28 +12121,39 @@ TEST_CASE("client: player actions: where nothing may be dropped or taken no pack
     Setup setup(1, 4, 0, std::nullopt, {}, std::nullopt, {}, 0, {}, nullptr, NothingDropped(ShippedContent()));
     setup.Shown();
     K::World& match = GameWorld(*setup.match);
-    const PackBefore at = LookAtPack(setup);
-    SUBCASE("a pack") { CheckUnprompted(setup, at.pack); }
+    const K::EntityId own = PW::OwnPlayer(setup.Sim());
+    SUBCASE("a pack") {
+        const K::EntityId pack = LookAtPack(setup).pack;
+        CheckUnprompted(setup, pack);
+        CHECK(match.Get<PW::OnGround>(pack) != nullptr);
+    }
     SUBCASE("a box") {
-        const PW::OnGround lying = *match.Get<PW::OnGround>(at.pack);
-        match.Despawn(at.nails);
-        match.Despawn(at.pack);
-        const K::EntityId box = 7'400'010;
-        match.Insert(box, PW::Item{*PW::FindItem(*match.Resource<PW::GameRules>(), "nail_ammo")});
-        match.Insert(box, PW::Stack{10});
-        match.Insert(box, lying);
+        const K::EntityId box = LookAtGroundBox(setup);
+        // Room for it: only the stage keeps it lying there.
+        std::vector<K::EntityId> stacks;
+        for (const K::EntityId id : *match.Get<PW::HeldItems>(own)) {
+            if (match.Get<PW::Stack>(id) != nullptr) stacks.push_back(id);
+        }
+        for (const K::EntityId id : stacks) REQUIRE(match.Despawn(id));
         CheckUnprompted(setup, box);
         CHECK(match.Get<PW::OnGround>(box) != nullptr);
     }
     SUBCASE("a corpse") {
-        match.Despawn(at.nails);
-        match.Despawn(at.pack);
+        // Nothing else in front: the items on the ground at x = 7 go.
+        std::vector<K::EntityId> lying;
+        for (const K::EntityId id : match.Keys<PW::OnGround>()) {
+            if (std::abs(match.Get<PW::OnGround>(id)->position.x - 7.0F) < 1.5F) lying.push_back(id);
+        }
+        for (const K::EntityId id : lying) match.Despawn(id);
         const K::EntityId corpse = 7'300'001;
         match.Insert(corpse, PW::Corpse{.character = 0, .user = 9'000, .at = {7.0F, 0.0F, 5.0F}, .yaw = 0.0F, .tick = 0});
+        REQUIRE(FramesUntil(setup, [&] { return setup.Sim().Get<T::Transform>(corpse) != nullptr; }));
+        const GYO::Engine::Math::Vec3 middle = setup.Sim().Get<T::Transform>(corpse)->translation;
+        LookDownAt(setup, own, middle.y, middle.z - 4.0F);
         CheckUnprompted(setup, corpse);
     }
     SUBCASE("the page and the drop key") {
-        const std::vector<PW::CarriedItem> carried = PW::CarriedOf(match, at.own);
+        const std::vector<PW::CarriedItem> carried = PW::CarriedOf(match, own);
         TapKey(setup, I::KeyCode::G);
         setup.Frames(20);
         CHECK_MESSAGE(match.Resource<PW::ItemRequestRecord>()->KeptOf(1) == nullptr, "[pvp-act-drop-key] nothing asked of the Match");
@@ -12142,7 +12165,7 @@ TEST_CASE("client: player actions: where nothing may be dropped or taken no pack
         DragFromTo(setup, RowCentre(setup, "inv_pocket_cell", 0), OffPage(setup));
         CHECK_MESSAGE(FramesUntil(setup, [&] { return PageBinding<std::string>(setup, "inv_refused") == "ここでは捨てられない"; }, 60),
                       "[pvp-act-off-page] " << *PageBinding<std::string>(setup, "inv_refused"));
-        CHECK_MESSAGE(PW::CarriedOf(match, at.own) == carried, "[pvp-act-off-page] nothing dropped");
+        CHECK_MESSAGE(PW::CarriedOf(match, own) == carried, "[pvp-act-off-page] nothing dropped");
     }
 }
 

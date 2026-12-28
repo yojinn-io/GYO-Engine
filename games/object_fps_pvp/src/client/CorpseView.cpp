@@ -2,9 +2,9 @@
 
 #include "client/GroundView.hpp"
 #include "client/InteractionView.hpp"
-#include "client/OwnActions.hpp"
 #include "object_fps_pvp/client/ClientWorld.hpp"
 #include "object_fps_pvp/world/Components.hpp"
+#include "object_fps_pvp/world/PlayerActions.hpp"
 
 #include <algorithm>
 #include <set>
@@ -21,7 +21,7 @@ namespace {
 K::SystemResult PromptCorpses(K::Query<K::Read<PW::Corpse>> corpses, K::Res<PW::GameRules> rules, K::Res<ClientView> view, K::Res<InterfaceLines> lines,
                               K::ResMut<FocusCard> card) {
     if (!card.Read().target || !corpses.Contains(*card.Read().target)) return {};
-    if (OwnRefusal(PW::PlayerAction::Search, *rules, view->playing, nullptr)) return {};
+    if (PW::JudgeAction({.action = PW::PlayerAction::Search, .rules = *rules, .playing = view->begun, .alive = true})) return {};
     // Without its action's line the card says nothing (focus-card declaration 3.3: a line not written does not show).
     WriteCard(card, present::Say(lines->lines, present::UiLine::Search, {{"key", std::string(kInteractKey.name)}}).value_or(std::string()), {});
     return {};

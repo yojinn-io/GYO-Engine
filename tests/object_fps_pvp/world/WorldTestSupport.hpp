@@ -1005,7 +1005,10 @@ inline void AddHideout(const std::filesystem::path& root, const std::string& act
     };
     for (const auto& [folder, list] : {std::pair{"maps", "arenas"}, {"stages", "stages"}, {"expeditions", "expeditions"}}) {
         // The files alone: a map's own folder is the asset server's to read.
-        std::filesystem::copy(shipped / folder, root / folder, std::filesystem::copy_options::overwrite_existing);
+        for (const auto& entry : std::filesystem::directory_iterator(shipped / folder)) {
+            if (!entry.is_regular_file()) continue;
+            std::filesystem::copy_file(entry.path(), root / folder / entry.path().filename(), std::filesystem::copy_options::overwrite_existing);
+        }
         const std::string path = std::string(folder) + "/" + list + ".json";
         std::string files = ContentFolder::ReadText(root / path);
         write(path, files.insert(files.rfind(']'), ", \"hideout.json\""));

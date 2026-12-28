@@ -7,7 +7,6 @@
 #include "client/GroundView.hpp"
 #include "client/ItemRequestsSent.hpp"
 #include "client/Overlay.hpp"
-#include "client/OwnActions.hpp"
 #include "client/OwnHurt.hpp"
 #include "client/Pages.hpp"
 #include "client/SystemMounts.hpp"
@@ -18,6 +17,7 @@
 #include "object_fps_pvp/client/Stash.hpp"
 #include "object_fps_pvp/sim/CombatRules.hpp"
 #include "object_fps_pvp/world/ItemTree.hpp"
+#include "object_fps_pvp/world/PlayerActions.hpp"
 #include "object_fps_pvp/world/PvpWorld.hpp"
 #include "object_fps_pvp/world/Search.hpp"
 
@@ -357,9 +357,10 @@ std::string SlotText(const InventorySnapshot& inventory, const InventoryRow& row
 
 // Why an item of a page may not be dropped now (none: it may).
 std::optional<PW::ItemRefusal> DropRefusal(const PW::GameRules& rules, const ClientView& view, const InventoryItemSnapshot& item) {
-    const std::optional<std::uint32_t> definition = PW::FindItem(rules, item.item);
-    const PW::Item dropped{definition.value_or(0)};
-    return OwnRefusal(PW::PlayerAction::Drop, rules, view.playing, definition ? &dropped : nullptr);
+    std::optional<PW::Item> dropped;
+    if (const auto definition = PW::FindItem(rules, item.item)) dropped = PW::Item{*definition};
+    // A page is open only while the own player lives.
+    return PW::JudgeAction({.action = PW::PlayerAction::Drop, .rules = rules, .playing = view.begun, .alive = true, .item = dropped ? &*dropped : nullptr});
 }
 
 // A drag released on no slot moves nothing: the page says so (refused: why it is not dropped either, where that is why).
@@ -888,11 +889,12 @@ void MoveShown(const StashDrop& drop, const GameOrigin& origin, const PW::GameRu
 
 // A page of the save (the stash; the inventory where the player wears the save's items): a drag released does what
 // StashDropOf says; one released on no slot, or off the page (there is no ground here to drop on), moves nothing and is
-// said: off the page, that nothing is dropped here where the rules say so. A stashed item let go over the stash stays, unsaid. X puts the carried item selected into the stash. 装備 (the
-// stash page offers none) moves the item selected to the slot EquipOf gives (all taken: the page says so). ◀ and ▶ turn a
-// list's page.
+// said: off the page, that nothing is dropped here where the rules say so. A stashed item let go over the stash stays,
+// unsaid. X puts the carried item selected into the stash. 装備 (the stash page offers none) moves the item selected to
+// the slot EquipOf gives (all taken: the page says so). ◀ and ▶ turn a list's page.
 K::SystemResult MoveInSavePage(K::MessageReader<Ui::UiAction> actions, K::Res<ClientControls> controls, K::Res<GameOrigin> origin, K::Res<PW::GameRules> rules,
-                               K::Res<ClientView> view, K::Res<InterfaceLines> lines, K::ResMut<ShownStash> stash, K::ResMut<InventoryGesture> gesture, K::ResMut<WornSave> worn) {
+                               K::Res<ClientView> view, K::Res<InterfaceLines> lines, K::ResMut<ShownStash> stash, K::ResMut<InventoryGesture> gesture,
+                               K::ResMut<WornSave> worn) {
     StashDrop drop;
     if (gesture.Read().released) {
         InventoryGesture& g = gesture.Get();

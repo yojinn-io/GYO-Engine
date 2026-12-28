@@ -1,10 +1,10 @@
 #include "client/ItemRequestsSent.hpp"
 
-#include "client/OwnActions.hpp"
 #include "client/SystemMounts.hpp"
 #include "gyo/GameConfig.hpp"
 #include "object_fps_pvp/client/InventoryView.hpp"
 #include "object_fps_pvp/world/Components.hpp"
+#include "object_fps_pvp/world/PlayerActions.hpp"
 #include "object_fps_pvp/world/Sight.hpp"
 #include "world/Wielding.hpp"
 
@@ -42,11 +42,14 @@ std::optional<PW::ItemOp> TakeDrop(ClientItemRequests& requests, const Players& 
                                    const bool playing, const K::EntityId player) {
     if (!requests.dropAsked) return std::nullopt;
     requests.dropAsked = false;
-    if (player == 0 || players.Get<PW::PlayerCombat>(player)->life != sim::LifeState::Alive) return std::nullopt;
+    if (player == 0) return std::nullopt;
     const std::uint32_t slot = players.Get<PW::ActiveItem>(player)->slot;
     if (slot == 0) return std::nullopt;
     const K::EntityId inHand = PW::ItemTree::InSlot(held, items, player, slot);
-    if (inHand == 0 || OwnRefusal(PW::PlayerAction::Drop, rules, playing, items.Get<PW::Item>(inHand))) return std::nullopt;
+    const bool alive = players.Get<PW::PlayerCombat>(player)->life == sim::LifeState::Alive;
+    if (inHand == 0 || PW::JudgeAction({.action = PW::PlayerAction::Drop, .rules = rules, .playing = playing, .alive = alive, .item = items.Get<PW::Item>(inHand)})) {
+        return std::nullopt;
+    }
     return PW::ItemOp{.kind = PW::ItemOpKind::Drop, .item = inHand};
 }
 

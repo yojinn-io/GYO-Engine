@@ -143,9 +143,9 @@ bool Compose(const std::vector<const RuleLayer*>& layers, const PlayEnd end, Rul
     return true;
 }
 
-// Whether a World can play what is composed; error says why not. What is worn is a copy: dropped, the save would still have
+// Whether the kinds composed go together; error says why not. What is worn is a copy: dropped, the save would still have
 // the item, and the next list said would put it on the player again (pvp-stage-item-rules declaration 3).
-bool Playable(const RuleTables& tables, const std::string& stage, std::string& error) {
+bool KindsAgree(const RuleTables& tables, const std::string& stage, std::string& error) {
     if (!tables.entry.Wears() || !tables.playerActions.dropAndTakeItems) return true;
     error = stage + ": entry says \"worn\", so its player_actions must say \"drop_and_take_items\": false (left out, they allow it)";
     return false;
@@ -320,7 +320,7 @@ std::optional<InstalledRules> LoadRules(const std::string& root, std::string& er
     for (std::size_t stage = 0; stage < rules.stages.size(); ++stage) {
         const auto plays = [&](const PlayEnd end, const std::size_t index) {
             RuleTables composed;
-            return Compose(LayersOf(rules, end, index, stage), end, composed, error) && Playable(composed, rules.stages[stage].layer.path, error);
+            return Compose(LayersOf(rules, end, index, stage), end, composed, error) && KindsAgree(composed, rules.stages[stage].layer.path, error);
         };
         for (std::size_t index = 0; index < rules.teamRules.size(); ++index) {
             if (!plays(PlayEnd::Multi, index)) return std::nullopt;

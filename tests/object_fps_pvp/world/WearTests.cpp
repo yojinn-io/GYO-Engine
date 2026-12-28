@@ -302,30 +302,35 @@ TEST_CASE("world: wear: in the safehouse nothing on the ground is picked up; a r
 // worn: there only the stage's own words can refuse.
 
 TEST_CASE("world: player actions: a stage that lets nothing be dropped or taken: no drop, no pickup, no search; what is carried moves as ever, and the guns fire") {
-    ItemMatch match(WithPlayerActions(ShippedContent(), "field", {false, true}), Stage("field"));
-    const K::EntityId player = match.Carrying({Entry("nailer_v2", "primary", 5, 0), Entry("nail_ammo", "pocket_1", 0, 40)});
-    match.Run(130);
-    const PW::GameRules& rules = *match.World().Resource<PW::GameRules>();
-    const K::EntityId nails = match.InSlot(player, kPocket1);
-    CHECK_MESSAGE(match.Ask(player, Drop(nails)).refused == PW::ItemRefusal::NotAllowedHere, "[pvp-act-no-drop]");
-    CHECK_MESSAGE(match.InSlot(player, kPocket1) == nails, "[pvp-act-no-drop] still in the pocket");
-    CHECK_MESSAGE(!match.Ask(player, Move(nails, player, kPocket1 + 1)).refused, "[pvp-act-no-drop] another slot of the player's");
-    const Math::Vec3 before = match.Body(player).feet + Math::Vec3{0.0F, 0.0F, 1.0F};
-    const K::EntityId box = match.Lay(*PW::FindItem(rules, "rifle_ammo"), before);
-    match.World().Insert(box, PW::Stack{10});
-    match.Run(3);
-    match.Use(player, box);
-    CHECK_MESSAGE(match.World().Get<PW::OnGround>(box) != nullptr, "[pvp-act-no-pickup]");
-    match.World().Despawn(box);
-    const K::EntityId pack = match.Lay(*PW::FindItem(rules, "pack_basic"), before);
-    match.Put(*PW::FindItem(rules, "nail_ammo"), pack, 1, 10);
-    match.Run(3);
-    match.Use(player, pack);
-    CHECK_MESSAGE(match.World().Get<PW::Searching>(player)->holder == 0U, "[pvp-act-no-search]");
-    match.PickUp(player, pack);
-    CHECK_MESSAGE(match.World().Get<PW::OnGround>(pack) != nullptr, "[pvp-act-no-pickup] held");
-    match.Tap(player, PW::kPressFire);
-    CHECK_MESSAGE(match.Rounds(player) == 4U, "[pvp-act-no-drop] the other word is its own");
+    // Allowed too: what is asked here is what a stage that lets them does.
+    for (const bool allowed : {false, true}) {
+        CAPTURE(allowed);
+        ItemMatch match(WithPlayerActions(ShippedContent(), "field", {allowed, true}), Stage("field"));
+        const K::EntityId player = match.Carrying({Entry("nailer_v2", "primary", 5, 0), Entry("nail_ammo", "pocket_1", 0, 40)});
+        *match.World().GetMut<PW::ActiveItem>(player) = PW::ActiveItem::Holding(kPrimary);
+        const PW::GameRules& rules = *match.World().Resource<PW::GameRules>();
+        const Math::Vec3 before = match.Body(player).feet + Math::Vec3{0.0F, 0.0F, 1.0F};
+        const K::EntityId box = match.Lay(*PW::FindItem(rules, "rifle_ammo"), before);
+        match.World().Insert(box, PW::Stack{10});
+        match.Run(3);
+        match.Use(player, box);
+        CHECK_MESSAGE((match.World().Get<PW::OnGround>(box) == nullptr) == allowed, "[pvp-act-no-pickup]");
+        match.World().Despawn(box);
+        const K::EntityId pack = match.Lay(*PW::FindItem(rules, "pack_basic"), before);
+        match.Put(*PW::FindItem(rules, "nail_ammo"), pack, 1, 10);
+        match.Run(3);
+        match.Use(player, pack);
+        CHECK_MESSAGE((match.World().Get<PW::Searching>(player)->holder == pack) == allowed, "[pvp-act-no-search]");
+        match.PickUp(player, pack);
+        CHECK_MESSAGE((match.World().Get<PW::OnGround>(pack) == nullptr) == allowed, "[pvp-act-no-pickup] held");
+        const K::EntityId nails = match.InSlot(player, kPocket1);
+        CHECK_MESSAGE(!match.Ask(player, Move(nails, player, kPocket1 + 3)).refused, "[pvp-act-no-drop] another slot of the player's");
+        const auto dropped = match.Ask(player, Drop(nails)).refused;
+        CHECK_MESSAGE(dropped == (allowed ? std::nullopt : std::optional(PW::ItemRefusal::NotAllowedHere)), "[pvp-act-no-drop]");
+        CHECK_MESSAGE((match.World().Get<PW::OnGround>(nails) != nullptr) == allowed, "[pvp-act-no-drop] or still in the pocket");
+        match.Tap(player, PW::kPressFire);
+        CHECK_MESSAGE(match.Rounds(player) == 4U, "[pvp-act-no-drop] the other word is its own");
+    }
 }
 
 TEST_CASE("world: player actions: a stage that lets no gun fire: no shot and no click, the fists punch, a reload as ever, and an item is dropped") {

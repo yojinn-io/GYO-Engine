@@ -688,8 +688,9 @@ std::string HoldText(const present::InteractHold::Says said, const present::UiLi
 // What this frame's E asks (present::InteractHold), and the card told of the hold.
 present::InteractHold::Asks AskOfE(present::InteractHold& hold, HeldAt& at, present::InteractHold::Frame frame, const K::EntityId own) {
     if (const std::optional<K::EntityId> target = at.card.Read().target) {
+        // Where the key does nothing at a container there is nothing to hold it for: no ring, nothing said of a pickup.
         const ShownGroundItem* item = at.ground.Get<ShownGroundItem>(*target);
-        frame.target = present::InteractHold::Target{*target, item != nullptr && item->searchable, item != nullptr && item->fits};
+        frame.target = present::InteractHold::Target{*target, item != nullptr && item->searchable && item->allowed, item != nullptr && item->fits};
     }
     frame.lies = hold.Holding() && at.ground.Contains(*hold.Holding());
     if (const PW::PickupRecord* record = at.pickups.Get<PW::PickupRecord>(own)) frame.pickedUpAt = record->tick;
@@ -2708,7 +2709,7 @@ WorldSnapshot SnapshotOf(K::World& world) {
     }
     if (const auto* info = Find<PW::MatchInfo>(world)) {
         view.started = info->phase == PW::MatchPhase::Playing;
-        view.playing = PW::IsPlaying(*info, view.tick);
+        view.begun = PW::IsPlaying(*info, view.tick);
         view.matchId = info->matchId;
         if (info->connected != 0) view.teamWait = ClientView::TeamWait{info->settled, info->connected};
         if (const auto* rules = world.Resource<PW::GameRules>()) view.limitTick = PW::LimitTick(*rules, *info, view.stepNanoseconds);

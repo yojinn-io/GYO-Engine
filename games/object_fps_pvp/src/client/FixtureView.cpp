@@ -4,7 +4,7 @@
 #include "client/GameOrigin.hpp"
 #include "client/GroundView.hpp"
 #include "client/InteractionView.hpp"
-#include "client/OwnActions.hpp"
+#include "object_fps_pvp/world/PlayerActions.hpp"
 
 #include "engine/math/linear/Quaternion.hpp"
 #include "engine/net/NetModule.hpp"
@@ -88,7 +88,7 @@ K::SystemResult PromptExtract(K::Query<K::Read<ShownFixture>> shown, K::Res<Inte
 // opens the inventory again.
 K::SystemResult PromptChests(K::Query<K::Read<ShownFixture>> shown, K::Res<PW::GameRules> rules, K::Res<ClientView> view, K::Res<InterfaceLines> lines,
                              K::ResMut<FocusCard> card) {
-    if (OwnRefusal(PW::PlayerAction::Search, *rules, view->playing, nullptr)) return {};
+    if (PW::JudgeAction({.action = PW::PlayerAction::Search, .rules = *rules, .playing = view->begun, .alive = true})) return {};
     PromptAt(shown, *lines, card, FixtureKind::Chest, present::UiLine::Search);
     return {};
 }
