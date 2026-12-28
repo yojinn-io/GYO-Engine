@@ -72,10 +72,10 @@ struct EquipmentSlot final {
 };
 
 // An effect an item gives or cures (sim/EffectDefinition.hpp): its id, and its index in the effect table once the
-// tables are read (world::LoadGameContent).
+// tables are read (world::LoadGameContent; none before).
 struct NamedEffect final {
     std::string id;
-    std::uint16_t effect = 0;
+    std::optional<std::uint16_t> effect;
     friend bool operator==(const NamedEffect&, const NamedEffect&) = default;
 };
 // An effect given, for so long (none: until it is cured).

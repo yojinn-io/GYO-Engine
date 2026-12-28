@@ -257,7 +257,7 @@ TEST_CASE("world: content whose item names a weapon not in the table, a slot kin
     folder.Write("effects/a.json", R"({"version": 1, "id": "a", "name": {"line": "effect.a.name", "text": "A"}, "good": true, "changes": {"movement_speed": 1}})");
     folder.Write("effects/b.json", R"({"version": 1, "id": "b", "name": {"line": "effect.b.name", "text": "B"}, "good": true, "changes": {"movement_speed": 1}})");
     const auto taken = [](const std::string& take) {
-        return R"({"version": 5, "id": "nail_ammo", "name": {"line": "item.nail_ammo.name", "text": "A"}, "slots": ["pocket"], "stack": 5, "use": {"take": {"seconds": 1, "walk": 1000, )" +
+        return R"({"version": 5, "id": "nail_ammo", "name": {"line": "item.nail_ammo.name", "text": "A"}, "slots": ["pocket"], "stack": 60, "use": {"take": {"seconds": 1, "walk": 1000, )" +
                take + R"(}}, "ground": {"size": [0.5, 0.1, 0.2]}})";
     };
     refused("items/nail_ammo/item.json", taken(R"("gives": [{"effect": "a"}, {"effect": "c"}])"),
@@ -269,7 +269,7 @@ TEST_CASE("world: content whose item names a weapon not in the table, a slot kin
         REQUIRE_MESSAGE(read.has_value(), error);
         const auto item = std::ranges::find(read->items, "nail_ammo", &sim::ItemDefinition::id);
         REQUIRE((item != read->items.end() && item->take));
-        CHECK_MESSAGE((item->take->gives.at(0).effect.effect == 1U && item->take->cures.at(0).effect == 1U && item->take->cures.at(1).effect == 0U), "[pvp-use-effect] by the content's list");
+        CHECK_MESSAGE((item->take->gives.at(0).effect.effect == std::uint16_t{1} && item->take->cures.at(0).effect == std::uint16_t{1} && item->take->cures.at(1).effect == std::uint16_t{0}), "[pvp-use-effect] by the content's list");
         folder.Write("items/nail_ammo/item.json", ammo);
     }
     // A line id names one text (focus-card declaration 3.1): another item's name, or an item's own description, with

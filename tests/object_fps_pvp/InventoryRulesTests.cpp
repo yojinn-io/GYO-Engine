@@ -84,7 +84,7 @@ std::string Text(const WeaponText& w) {
 
 // An item file, each member's text (empty: left out); by default a weapon item.
 struct ItemText {
-    std::string version = "4";
+    std::string version = "5";
     std::string id = R"("nailer_v2")";
     std::string name = R"({"line": "item.nailer_v2.name", "text": "ネイラー"})";
     std::string description = "";
@@ -339,10 +339,10 @@ TEST_CASE("PvP items: an item table that is not version 1, not a list of paths, 
 TEST_CASE("PvP items: each thing an item file may not say is refused, naming it") {
     const std::string ammo = R"({"caliber": "nail"})";
     const std::vector<std::pair<ItemText, std::string>> refused = {
-        // Version 4 only (focus-card declaration 3.1: name came in it, the colour went from ground to look).
+        // Version 5 only (effects declaration: use and the look's icon came in it).
         {ItemText{.version = "2"}, "unsupported version"},
         {ItemText{.version = "3"}, "unsupported version"},
-        {ItemText{.version = "5"}, "unsupported version"},
+        {ItemText{.version = "4"}, "unsupported version"},
         {ItemText{.id = ""}, "missing member id"},
         {ItemText{.id = R"("")"}, "id is 1 to 64 bytes"},
         {ItemText{.id = Quoted(std::string(65, 'i'))}, "id is 1 to 64 bytes"},
@@ -486,7 +486,7 @@ TEST_CASE("PvP items: an item file's look reads its id and colour, mid grey with
         {ItemText{.look = R"({"color": [0.5, 1.5, 0.5]})"}, "a look.color channel is not 0 to 1"},
         {ItemText{.look = R"({"color": [-0.1, 0.5, 0.5]})"}, "a look.color channel is not 0 to 1"},
         {ItemText{.look = R"({"color": [0.5, 0.5]})"}, "look.color"},
-        {ItemText{.look = R"({"color": [0.5, 0.5, 0.5], "icon": "nail.png"})"}, "icon"},
+        {ItemText{.look = R"({"color": [0.5, 0.5, 0.5], "icon": ""})"}, "icon"},
     };
     for (const auto& [item, named] : refused) {
         const std::string text = Text(item);
@@ -566,7 +566,7 @@ TEST_CASE("PvP items: how an item is taken, and its picture: read as written; ea
     const auto taken = [&](const std::string& take) { return item(R"("stack": 5, "use": {"take": )" + take + "}"); };
     const auto all = ParseItem(taken(R"({"seconds": 3, "walk": 500, "hp": 20, "gives": [{"effect": "x", "seconds": 1.5}, {"effect": "y"}], "cures": ["z", "x"]})"), error);
     REQUIRE_MESSAGE(all.has_value(), error);
-    CHECK_MESSAGE((all->take == ItemTake{.seconds = 3.0, .walk = 500, .hp = 20, .gives = {{{"x", 0}, 1.5}, {{"y", 0}, std::nullopt}}, .cures = {{"z", 0}, {"x", 0}}}), "[pvp-use-read]");
+    CHECK_MESSAGE((all->take == ItemTake{.seconds = 3.0, .walk = 500, .hp = 20, .gives = {{{"x", {}}, 1.5}, {{"y", {}}, std::nullopt}}, .cures = {{"z", {}}, {"x", {}}}}), "[pvp-use-read]");
     for (const char* one : {R"("hp": 1)", R"("gives": [{"effect": "x"}])", R"("cures": ["x"])"}) {
         CHECK_MESSAGE(ParseItem(taken(R"({"seconds": 86400, "walk": 0, )" + std::string(one) + "}"), error).has_value(), "[pvp-use-read] one of the three: " << error);
     }
@@ -595,6 +595,11 @@ TEST_CASE("PvP items: how an item is taken, and its picture: read as written; ea
         {item(R"("use": {"take": {)" + plain + "}}"), "use without stack"},
         {item(R"("stack": 5, "ammo": {"caliber": "c"}, "use": {"take": {)" + plain + "}}"), "use with ammo"},
         {item(R"("weapon": "w.json", "use": {"take": {)" + plain + "}}"), "use"},
+        {item(R"("weapon": "w.json", "stack": 5, "use": {"take": {)" + plain + "}}"), "stack"},
+        {item(R"("container": [{"name": "n", "kind": "k"}], "use": {"take": {)" + plain + "}}"), "use without stack"},
+        {item(R"("container": [{"name": "n", "kind": "k"}], "stack": 5, "use": {"take": {)" + plain + "}}"), "stack"},
+        {taken("{" + plain + R"(, "speed": 1})"), "speed"},
+        {item(R"("stack": 5, "use": {"throw": {}, "take": {)" + plain + "}}"), "throw"},
     };
     for (const auto& [text, what] : refused) {
         CHECK_MESSAGE(!ParseItem(text, error).has_value(), "[pvp-use-refused-file] " << text);
@@ -603,7 +608,7 @@ TEST_CASE("PvP items: how an item is taken, and its picture: read as written; ea
 
     const auto look = ParseItemLook(item(R"("stack": 5)", R"(, "look": {"icon": "game.icon.a"})"), error);
     REQUIRE_MESSAGE(look.has_value(), error);
-    CHECK_MESSAGE((look->icon == "game.icon.a" && look->color == ItemLook{}.color), "[pvp-item-icon]");
+    CHECK_MESSAGE((*look == ItemLook{"a", ItemLook{}.color, "game.icon.a"}), "[pvp-item-icon]");
     CHECK_MESSAGE(ParseItemLook(item(R"("stack": 5)"), error)->icon.empty(), "[pvp-item-icon] none");
     CHECK_FALSE_MESSAGE(ParseItemLook(item(R"("stack": 5)", R"(, "look": {"icon": ""})"), error).has_value(), "[pvp-item-icon] an empty one");
 }

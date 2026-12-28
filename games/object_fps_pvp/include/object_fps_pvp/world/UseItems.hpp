@@ -37,10 +37,10 @@ struct UseAsked final {
     std::uint64_t now = 0;
 };
 
-// None: it begins to use it. Else why not, in this order: what JudgeAction says; the item is not carried (OutOfReach) or
-// none of it is left (Gone); it is of no use (UseDoesNothing: it is not used, or HP is full, it gives no effect and the
-// body has none it cures); its hands are not free (HandsBusy: another use, or a weapon put away or taken out). Of the last
-// two the hands are told first, for an item that is used.
+// None: it begins to use it. Else why not, in this order: what JudgeAction says; the item is not carried (OutOfReach);
+// none of it is left (Gone); it is not one that is used (UseDoesNothing); the hands are not free (HandsBusy: another use,
+// or a weapon put away or taken out); it would do nothing now (UseDoesNothing: HP is full or it gives none back, it gives
+// no effect and the body has none it cures).
 [[nodiscard]] std::optional<ItemRefusal> JudgeUse(const UseAsked& asked);
 
 // The UseItems System, and the ItemUse it writes.

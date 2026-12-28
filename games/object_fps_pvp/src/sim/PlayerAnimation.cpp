@@ -224,7 +224,7 @@ float LoweredOf(const AnimationInput& input) noexcept {
         return start && end && now >= *start && now < *end;
     };
     if (during(input.hideStart, input.hideEnd)) return static_cast<float>((now - *input.hideStart) / (*input.hideEnd - *input.hideStart));
-    if (input.keptDown && now >= *input.hideStart) return 1.0F;
+    if (input.keptDown && input.hideStart && now >= *input.hideStart) return 1.0F;
     if (during(input.drawStart, input.drawEnd)) return static_cast<float>(1.0 - (now - *input.drawStart) / (*input.drawEnd - *input.drawStart));
     return 0.0F;
 }

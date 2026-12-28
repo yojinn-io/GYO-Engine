@@ -78,6 +78,21 @@ inline void TakeOut(ActiveItem& active, const std::uint32_t slot, const Wielded&
     active.readyTick = now + sim::TicksFor(weapon.rules.drawSeconds, step);
 }
 
+// Whether a player's hands are free at now: no weapon put away or taken out, no item in use.
+inline bool HandsFree(const ActiveItem& active, const ItemUse& use, const std::uint64_t now) { return active.Ready(now) && !use.Using(); }
+
+// A use of an item begins at now, over seconds (JudgeUse has said it may): the weapon in hand (0: none keeps a state)
+// stops its reload; the pose puts it away from the use itself (HeldChangeOf).
+inline void BeginUse(ItemUse& use, const K::EntityId item, const std::uint32_t definition, const double seconds, const K::EntityId inHand,
+                     K::Query<K::Write<WeaponTiming>>& timings, const std::uint64_t now, const std::uint64_t step) {
+    if (inHand != 0) StopReload(timings, inHand);
+    use = ItemUse{item, definition, now, now + sim::TicksFor(seconds, step)};
+}
+// A use, if there is one, ends, done or not.
+inline void EndUse(K::Mut<ItemUse>& use) {
+    if (use.Read().Using()) use.Get() = ItemUse{};
+}
+
 // The weapons of a player moved between its slots: the hand goes with them (pvp-inventory-ui-layout declaration 11.9).
 // Only the numbers of the slots change, so a hide or a draw under way goes on; what begins or carries on a change is
 // SwitchWeapons alone. nowIn: the slot the weapon that was in a slot is in now (the slot itself: it is in no weapon slot

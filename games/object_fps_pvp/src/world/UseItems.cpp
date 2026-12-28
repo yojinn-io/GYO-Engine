@@ -56,24 +56,24 @@ void Take(const sim::ItemTake& take, K::Mut<PlayerCombat>& combat, K::Mut<BodyEf
         combat->hp = static_cast<std::uint32_t>(std::min<std::uint64_t>(maximumHp, combat.Read().hp + *take.hp * kMilli));
     }
     for (const sim::GivenEffect& given : take.gives) {
-        GiveEffect(body.Get(), combat.Read(), given.effect.effect, now, given.seconds ? now + sim::TicksFor(*given.seconds, step) : 0);
+        GiveEffect(body.Get(), combat.Read(), *given.effect.effect, now, given.seconds ? now + sim::TicksFor(*given.seconds, step) : 0);
     }
 }
 
-// Both ends (the Client predicts its own player): a use that is over does what its item does, one of the stack used up;
+// Both ends (the Client predicts its own player, the one with a PlayerInput there): a use that is over does what its item does, one of the stack used up;
 // one whose item its player carries no more, or none of it is left, ends for nothing. Either way the weapon in hand
 // is taken out from now. The dead use nothing.
-K::SystemResult UseItems(K::Query<K::Read<PlayerInput>, K::Read<CharacterKindId>, K::Write<PlayerCombat>, K::Write<BodyEffects>, K::Write<ItemUse>, K::Write<ActiveItem>> players,
+K::SystemResult UseItems(K::Query<K::With<PlayerInput>, K::Read<CharacterKindId>, K::Write<PlayerCombat>, K::Write<BodyEffects>, K::Write<ItemUse>, K::Write<ActiveItem>> players,
                          HeldQuery held, ItemQuery items, K::Query<K::Write<Stack>> stacks, K::Res<GameRules> rules, K::Res<WT::Tick> tick,
                          K::Res<WT::ActiveTime> time) {
     const std::uint64_t now = tick->value;
     const auto step = static_cast<std::uint64_t>(time->delta);
-    players.ForEach([&](const K::EntityId id, const PlayerInput&, const CharacterKindId& kind, K::Mut<PlayerCombat> combat, K::Mut<BodyEffects> body,
+    players.ForEach([&](const K::EntityId id, const CharacterKindId& kind, K::Mut<PlayerCombat> combat, K::Mut<BodyEffects> body,
                         K::Mut<ItemUse> cell, K::Mut<ActiveItem> hand) {
         const ItemUse use = cell.Read();
         if (!use.Using()) return;
         if (combat.Read().life != sim::LifeState::Alive) {
-            cell.Get() = ItemUse{};
+            EndUse(cell);
             return;
         }
         const sim::ItemTake* take = TakeOf(*rules, use.definition);
@@ -84,7 +84,7 @@ K::SystemResult UseItems(K::Query<K::Read<PlayerInput>, K::Read<CharacterKindId>
             --stacks.GetMut<Stack>(use.item)->count;
             Take(*take, combat, body, FinalCharacterStats(ViewOf(*rules, items), id, kind).maximumHp, now, step);
         }
-        cell.Get() = ItemUse{};
+        EndUse(cell);
         const std::uint32_t slot = hand.Read().slot;
         if (const std::optional<Wielded> weapon = WeaponInSlot(*rules, held, items, id, slot)) TakeOut(hand.Get(), slot, *weapon, now, step);
     });
@@ -105,7 +105,7 @@ std::optional<ItemRefusal> JudgeUse(const UseAsked& asked) {
     if (asked.count == 0) return ItemRefusal::Gone;
     const sim::ItemTake* take = TakeOf(asked.rules, asked.item->definition);
     if (take == nullptr) return ItemRefusal::UseDoesNothing;
-    if (asked.use.Using() || !asked.hand.Ready(asked.now)) return ItemRefusal::HandsBusy;
+    if (!HandsFree(asked.hand, asked.use, asked.now)) return ItemRefusal::HandsBusy;
     const bool heals = take->hp && asked.combat.hp < asked.maximumHp;
     const bool cures = std::any_of(asked.effects.list.begin(), asked.effects.list.end(), [&](const BodyEffect& on) { return Cures(*take, on); });
     if (!heals && !cures && take->gives.empty()) return ItemRefusal::UseDoesNothing;

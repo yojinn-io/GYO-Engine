@@ -645,7 +645,7 @@ K::SystemResult SwitchWeapons(K::Query<K::Read<PlayerInput>, K::Read<PlayerComba
         ActiveItem active = cell.Read();
         const auto change = [&](const std::uint32_t to, const std::uint64_t since, const K::EntityId putAway) {
             BeginChange(active, to, use.Read().Using() ? use.Read().startTick : since, putAway, timings);
-            if (use.Read().Using()) use.Get() = ItemUse{};
+            EndUse(use);
         };
         if (const auto found = picked.find(id); found != picked.end()) {
             for (const WeaponTaken* weapon : found->second) {
@@ -654,7 +654,7 @@ K::SystemResult SwitchWeapons(K::Query<K::Read<PlayerInput>, K::Read<PlayerComba
                     // Its draw, a change under way or not: a change that ends where it began leaves this weapon in hand.
                     const std::optional<Wielded> drawn = WeaponInSlot(*rules, held, items, id, active.slot);
                     if (drawn) active.readyTick = weapon->tick + sim::TicksFor(drawn->rules.drawSeconds, step);
-                    if (use.Read().Using()) use.Get() = ItemUse{};
+                    EndUse(use);
                     continue;
                 }
                 if (active.slot != 0 || active.Changing() || in == nullptr || in->holder != id || !CanWield(*rules, in->slot)) continue;
@@ -714,7 +714,7 @@ K::SystemResult UseWeapons(K::Query<K::Read<PlayerInput>, K::Write<PlayerCombat>
         WeaponTiming timing = timingCell.Read();
         PlayerCombat combat = cell.Read();
         const ActiveItem* hand = active.Get<ActiveItem>(id);
-        const bool steering = input.present != 0 && hand != nullptr && hand->Ready(now) && !active.Get<ItemUse>(id)->Using();
+        const bool steering = input.present != 0 && hand != nullptr && HandsFree(*hand, *active.Get<ItemUse>(id), now);
         const bool trigger = input.Pressed(kPressFire) || (wielded->rules.automatic && input.Held(kHoldFire));
         const auto may = [&](const PlayerAction action) {
             return !JudgeAction({.action = action, .rules = *rules, .playing = playing, .alive = true,
@@ -3052,7 +3052,7 @@ O::WorldDescription LocalWorld(WorldOptions options) {
 
 HeldChange HeldChangeOf(const ActiveItem& active, const ItemUse& use, const std::optional<sim::WeaponRules>& inHand) {
     return HeldChange{active.Changing(), active.since, inHand ? inHand->hideSeconds : 0.0, active.readyTick,
-                      inHand ? inHand->drawSeconds : 0.0, use.startTick};
+                      inHand ? inHand->drawSeconds : 0.0, use.Using() ? use.startTick : 0};
 }
 
 std::uint32_t HoldingOf(const std::optional<std::uint32_t> weapon) { return weapon ? *weapon + 1 : 0; }

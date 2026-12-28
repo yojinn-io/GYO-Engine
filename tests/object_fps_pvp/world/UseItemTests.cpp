@@ -9,7 +9,9 @@
 #include "object_fps_pvp/world/UseItems.hpp"
 
 #include <functional>
+#include <map>
 #include <memory>
+#include <numbers>
 #include <optional>
 #include <string>
 #include <vector>
@@ -85,7 +87,7 @@ struct UseMatch : ItemMatch {
     void Give(const std::uint16_t effect, const std::uint64_t start) { PW::GiveEffect(*World().GetMut<PW::BodyEffects>(player), Combat(player), effect, start, 0); }
     sim::WeaponRules RulesIn(const std::uint32_t slot) {
         const PW::GameRules& rules = *World().Resource<PW::GameRules>();
-        return rules.weapons.at(*rules.items[World().Get<PW::Item>(InSlot(player, slot))->definition].weapon);
+        return rules.weapons.at(*rules.items[World().Get<PW::Item>(InSlot(player, slot))->definition].weapon).rules;
     }
     PW::ItemUse Begin(const K::EntityId item) {
         const PW::ItemRequestResult result = Ask(player, UseOf(item));
@@ -202,10 +204,10 @@ TEST_CASE("world: use: what ends it early uses up nothing") {
     const std::uint64_t nailerDraw = Ticks(match.RulesIn(kPrimary).drawSeconds);
     match.RunTo(use.startTick + hide + 6);
     // Ended, with nothing done, now and once it would have been over.
-    const auto nothing = [&](const std::uint32_t count) {
+    const auto nothing = [&] {
         CHECK_MESSAGE(!match.Using().Using(), "[pvp-use-cancel] over at once");
         match.RunTo(use.endTick + 4);
-        CHECK_MESSAGE(match.CountOf(match.bandage) == count, "[pvp-use-cancel] none used");
+        CHECK_MESSAGE(match.CountOf(match.bandage) == 2U, "[pvp-use-cancel] none used");
         CHECK_MESSAGE(match.Hp() == 50'000U, "[pvp-use-cancel] no HP");
     };
     // Its hand's weapon was put away already: what comes next is out over its draw from that step.
@@ -220,18 +222,18 @@ TEST_CASE("world: use: what ends it early uses up nothing") {
     SUBCASE("another weapon chosen") {
         select(2);
         CHECK_MESSAGE((match.Hand().slot == kSecondary && match.Hand().readyTick == match.Now() + akDraw), "[pvp-use-cancel-switch] put away since the use began");
-        nothing(2);
+        nothing();
     }
     SUBCASE("another weapon chosen in the step it would have been over") {
         match.RunTo(use.endTick - 1);
         select(2);
         REQUIRE(match.Now() == use.endTick);
-        nothing(2);
+        nothing();
     }
     SUBCASE("the weapon in hand put in a pocket") {
         REQUIRE(!match.Ask(match.player, Move(match.InSlot(match.player, kPrimary), match.player, kFreePocket)).refused);
         CHECK_MESSAGE(match.Hand().slot == 0U, "[pvp-use-cancel-moved] the fists");
-        nothing(2);
+        nothing();
     }
     SUBCASE("another weapon put in the place of the one in hand") {
         // The Nailer goes to a pocket of the pack, the spare one takes its place in one move.
@@ -244,12 +246,12 @@ TEST_CASE("world: use: what ends it early uses up nothing") {
         REQUIRE(!match.Ask(match.player, Move(spare, match.player, kPrimary)).refused);
         REQUIRE(match.InSlot(match.player, kPrimary) == spare);
         CHECK_MESSAGE((match.Hand().slot == kPrimary && match.Hand().readyTick > asked + nailerDraw), "[pvp-use-cancel-replaced] taken out");
-        nothing(2);
+        nothing();
     }
     SUBCASE("the bandages dropped") {
         REQUIRE(!match.Ask(match.player, Drop(match.bandage)).refused);
         CHECK_MESSAGE((match.Hand().slot == kPrimary && match.Hand().readyTick > match.Now()), "[pvp-use-cancel-gone] the weapon taken out");
-        nothing(2);
+        nothing();
     }
     SUBCASE("the bandages put on others") {
         const K::EntityId pack = match.InSlot(match.player, kBackpack);
@@ -271,6 +273,36 @@ TEST_CASE("world: use: what ends it early uses up nothing") {
         REQUIRE(match.Combat(match.player).life == sim::LifeState::Alive);
         CHECK_MESSAGE(!match.Using().Using(), "[pvp-use-cancel-dead] respawned");
     }
+}
+
+TEST_CASE("world: use: a weapon come into an empty hand ends it, and is taken out at once") {
+    UseMatch match({Entry("nailer_v2", "pocket_1", 5, 0), Entry("bandage", "pocket_2", 0, 2)});
+    match.Hand() = PW::ActiveItem::Holding(0);
+    match.Run(1);
+    REQUIRE_MESSAGE(match.Hand() == PW::ActiveItem::Holding(0), "the premise: the fists");
+    const PW::ItemUse use = match.Begin(match.bandage);
+    match.Run(4);
+    const K::EntityId nailer = match.InSlot(match.player, kNailPocket);
+    REQUIRE(!match.Ask(match.player, Move(nailer, match.player, kPrimary)).refused);
+    CHECK_MESSAGE(!match.Using().Using(), "[pvp-use-cancel-armed]");
+    match.RunTo(use.endTick + 4);
+    CHECK_MESSAGE((match.Hand().slot == kPrimary && match.CountOf(match.bandage) == 2U && match.Hp() == 50'000U), "[pvp-use-cancel-armed] none used");
+}
+
+TEST_CASE("world: use: a shot that meets its player takes HP and does not end it") {
+    UseMatch match;
+    const float back = std::numbers::pi_v<float>;
+    const K::EntityId shooter = match.AddPlayer(match.Body(match.player).feet + Math::Vec3{0.0F, 0.0F, 4.0F}, back);
+    match.Run(2);
+    // More than the most one shot takes.
+    match.SetHp(80'000);
+    const PW::ItemUse use = match.Begin(match.bandage);
+    match.Tap(shooter, PW::kPressFire, back);
+    REQUIRE_MESSAGE((match.World().Get<PW::ShotRecord>(shooter)->target == match.player && match.Hp() < 80'000U && match.Hp() != 0U), "the premise: the shot met the player");
+    CHECK_MESSAGE(match.Using() == use, "[pvp-use-struck] by a shot");
+    const std::uint32_t left = match.Hp();
+    match.RunTo(use.endTick);
+    CHECK_MESSAGE((match.Hp() == left + 20'000U && match.CountOf(match.bandage) == 1U), "[pvp-use-struck] used all the same");
 }
 
 TEST_CASE("world: use: moving the item in what it carries, or pressing its hand's own number, does not end it") {
@@ -376,8 +408,10 @@ TEST_CASE("world: use: a Client's own use, and what it leaves, is the Match's in
     for (int frame = 0; frame < 10 && !match.Get<PW::ItemUse>(one)->Using(); ++frame) session.Frame();
     const PW::ItemUse use = *match.Get<PW::ItemUse>(one);
     REQUIRE(use.Using());
+    // It bleeds meanwhile: one beat before the end, which cures it.
+    PW::GiveEffect(*match.GetMut<PW::BodyEffects>(one), *match.Get<PW::PlayerCombat>(one), kBleeding, use.startTick, 0);
     // Each end's pose of its weapon in hand, in the middle of it: put away and kept so.
-    session.Frames(static_cast<int>(use.startTick + Ticks(2.0) - TickOf(match)));
+    session.Frames(static_cast<int>(use.startTick + Ticks(1.5) - TickOf(match)));
     const HeldPose there = HeldPoseOf(match, one);
     CHECK_MESSAGE((there.change.usingSince == use.startTick && !there.change.changing), "[pvp-use-pose]");
     for (const std::size_t client : {std::size_t{0}, std::size_t{1}}) {
@@ -388,14 +422,24 @@ TEST_CASE("world: use: a Client's own use, and what it leaves, is the Match's in
     }
     // It ends its own before the Match does: it is ahead.
     bool ahead = false;
-    while (TickOf(match) < use.endTick + 60) {
+    while (TickOf(match) < use.endTick + 90) {
         session.Frame();
         ahead = ahead || (!session.Client(0).Get<PW::ItemUse>(one)->Using() && match.Get<PW::ItemUse>(one)->Using());
     }
     CHECK_MESSAGE(ahead, "[pvp-use-net] and predicts it");
-    CHECK_MESSAGE((match.Get<PW::PlayerCombat>(one)->hp == 70'000U && match.Get<PW::Stack>(bandage)->count == 1U), "[pvp-use-net] used");
+    CHECK_MESSAGE((match.Get<PW::PlayerCombat>(one)->hp == 69'000U && match.Get<PW::Stack>(bandage)->count == 1U), "[pvp-use-net] used");
     K::World& own = session.Client(0);
-    CHECK_MESSAGE((*own.Get<PW::ItemUse>(one) == PW::ItemUse{} && own.Get<PW::PlayerCombat>(one)->hp == 70'000U && own.Get<PW::Stack>(bandage)->count == 1U), "[pvp-use-net]");
+    CHECK_MESSAGE((*own.Get<PW::ItemUse>(one) == PW::ItemUse{} && own.Get<PW::PlayerCombat>(one)->hp == 69'000U && own.Get<PW::Stack>(bandage)->count == 1U), "[pvp-use-net]");
     CHECK_MESSAGE(*own.Get<PW::ActiveItem>(one) == *match.Get<PW::ActiveItem>(one), "[pvp-use-net] the weapon out");
     CHECK_MESSAGE(*session.Client(1).Get<PW::ItemUse>(one) == PW::ItemUse{}, "[pvp-use-net] the other one too");
+    CHECK_MESSAGE((match.Get<PW::BodyEffects>(one)->list.empty() && own.Get<PW::BodyEffects>(one)->list.empty()), "[pvp-use-net] cured");
+    // One that gives an effect: the same from the same step.
+    const K::EntityId syrup = PW::ItemInSlot(match, one, kSyrupPocket);
+    REQUIRE(syrup != 0);
+    match.ResourceMut<PW::ItemInbox>()->Put(PW::ItemAsked{1, 0, 2, UseOf(syrup)});
+    for (int frame = 0; frame < 10 && !match.Get<PW::ItemUse>(one)->Using(); ++frame) session.Frame();
+    REQUIRE(match.Get<PW::ItemUse>(one)->Using());
+    session.Frames(static_cast<int>(Ticks(1.0)) + 60);
+    REQUIRE(match.Get<PW::BodyEffects>(one)->list.size() == 1U);
+    CHECK_MESSAGE(*own.Get<PW::BodyEffects>(one) == *match.Get<PW::BodyEffects>(one), "[pvp-use-net] given");
 }

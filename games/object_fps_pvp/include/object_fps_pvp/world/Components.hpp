@@ -376,7 +376,7 @@ struct ActiveItem final {
     // Holding the weapon of slot, no change under way, usable at once.
     [[nodiscard]] static ActiveItem Holding(const std::uint32_t slot) { return ActiveItem{slot, slot, 0, 0}; }
     [[nodiscard]] bool Changing() const { return target != slot; }
-    // Neither changing nor taking the weapon out at tick: it may fire, reload or be changed.
+    // Neither changing nor taking the weapon out at tick. Whether the hands are free is asked of the use too (HandsFree).
     [[nodiscard]] bool Ready(const std::uint64_t tick) const { return !Changing() && tick >= readyTick; }
     friend bool operator==(const ActiveItem&, const ActiveItem&) = default;
 };

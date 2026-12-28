@@ -101,7 +101,7 @@ struct ItemEffects final {
     K::Spawn<K::Bundle<Item, ItemIn>> spawn;
     K::Query<K::Write<WeaponTiming>> timings;
     K::Query<K::Write<ActiveItem>> hands;
-    K::Query<K::Write<ItemUse>> uses;
+    K::Query<K::Write<ItemUse>> itemsInUse;
     K::MessageWriter<WeaponTaken> weapons;
 };
 struct ItemWrites final {
@@ -310,7 +310,7 @@ const Item* RequestedItem(MoveStep& step, const ItemTree& own, const K::EntityId
 // the use then.
 std::optional<ItemRefusal> Use(MoveStep& step, const ItemReads& reads, const ItemTree& own, const K::EntityId actor, const K::EntityId item) {
     const HeldEntry* entry = own.Find(item);
-    auto use = step.effects.uses.GetMut<ItemUse>(actor);
+    auto use = step.effects.itemsInUse.GetMut<ItemUse>(actor);
     const std::uint32_t maximumHp = FinalCharacterStats(ViewOf(step.rules, reads.items), actor, *step.players.Get<CharacterKindId>(actor)).maximumHp;
     const auto refused = JudgeUse({.rules = step.rules,
                                    .playing = step.playing,
@@ -325,9 +325,9 @@ std::optional<ItemRefusal> Use(MoveStep& step, const ItemReads& reads, const Ite
     // In no tree of its own: held by another, or on the ground: out of reach; never there or gone in this step: gone.
     if (refused == ItemRefusal::OutOfReach && !step.itemStep.Exists(item)) return ItemRefusal::Gone;
     if (refused) return refused;
-    if (const auto wielded = WieldedBy(step.rules, step.effects.hands, reads.held, reads.items, actor)) StopReload(step.effects.timings, wielded->state);
+    const std::optional<Wielded> inHand = WieldedBy(step.rules, step.effects.hands, reads.held, reads.items, actor);
     const std::uint32_t definition = entry->item.definition;
-    use.Get() = ItemUse{item, definition, step.now, step.now + sim::TicksFor(TakeOf(step.rules, definition)->seconds, step.nanos)};
+    BeginUse(use.Get(), item, definition, TakeOf(step.rules, definition)->seconds, inHand ? inHand->state : 0, step.effects.timings, step.now, step.nanos);
     return std::nullopt;
 }
 

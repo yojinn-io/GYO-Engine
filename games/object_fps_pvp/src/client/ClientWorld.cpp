@@ -3629,7 +3629,7 @@ ViewmodelPick ViewmodelClipAt(const ViewmodelDefinition& viewmodel, const sim::A
     const auto during = [&input](const std::optional<double>& start, const std::optional<double>& end) {
         return start && end && input.seconds >= *start && input.seconds < *end;
     };
-    if (during(input.hideStart, input.hideEnd) || (input.keptDown && input.seconds >= *input.hideStart)) {
+    if (during(input.hideStart, input.hideEnd) || (input.keptDown && input.hideStart && input.seconds >= *input.hideStart)) {
         if (const ViewmodelClip* hide = clipOf(kViewmodelHide)) return over(*hide, *input.hideStart, *input.hideEnd);
     }
     if (during(input.drawStart, input.drawEnd)) {
