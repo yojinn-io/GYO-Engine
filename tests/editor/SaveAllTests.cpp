@@ -274,6 +274,10 @@ TEST_CASE("one that goes is taken out with its file, once nothing has it, and it
     game.Keep(kKit, "of no use to one that goes");
     CHECK(game.Save().at(kKit).state == SaveState::Draft);
     CHECK(Need(game.workspace.Read(KeptKind::Draft, kKit)).has_value());
+    // Without a draft of its own as well: it is said of the file that is there.
+    REQUIRE(game.workspace.Drop(KeptKind::Draft, kKit).has_value());
+    CHECK(game.Save().at(kKit).base == Need(VersionOfFile(game.project->PathOf(kKit))));
+    game.Keep(kKit, "of no use to one that goes");
     game.Keep(kTown, Replaced(game.Text(kTown), "\"kit\"", "\"inn\""));
     const auto after = game.Save();
     CHECK(after.at(kLoot).state == SaveState::Saved);
@@ -288,6 +292,20 @@ TEST_CASE("one that goes is taken out with its file, once nothing has it, and it
     const auto unread = game.Save();
     CHECK(unread.at(kLoot).why.word == "save.unread_draft");
     CHECK(unread.at(kCrate).state == SaveState::Saved);
+}
+
+TEST_CASE("what is wrong with an index itself is told of it, not what waits for it; what the save registers is not told of") {
+    const Game game("all-index-wrong");
+    KeepInn(game);
+    const auto outcomes = Game::End(game.Begin([&](const std::vector<Candidate>& candidates) {
+        auto answer = game.Ask()(candidates);
+        if (std::ranges::find(candidates, kLoot, &Candidate::path) != candidates.end()) answer->problems.push_back({.path = kLoot, .member = "tables", .message = Phrase{"check.game", {}}, .detail = "too many"});
+        return answer;
+    }));
+    CHECK(outcomes.at(kLoot).why.word == "save.draft_errors");
+    CHECK(outcomes.at(kInn).why == Phrase{"save.draft_waits", {{"file", kLoot}}});
+    CHECK_FALSE(game.Save().contains("asset_catalog.json"));
+    CHECK(game.IsRegistered());
 }
 
 TEST_CASE("an index that changed outside is not written over, and nothing goes because of it") {
