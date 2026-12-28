@@ -30,6 +30,7 @@
 #include "object_fps_pvp/world/Interaction.hpp"
 #include "object_fps_pvp/world/ItemTree.hpp"
 #include "object_fps_pvp/world/LootChests.hpp"
+#include "object_fps_pvp/world/MonsterStrike.hpp"
 #include "object_fps_pvp/world/Monsters.hpp"
 #include "object_fps_pvp/world/NetChannels.hpp"
 #include "object_fps_pvp/world/RoundEnd.hpp"

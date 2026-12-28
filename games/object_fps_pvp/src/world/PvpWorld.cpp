@@ -897,10 +897,16 @@ K::SystemResult AnimatePlayers(K::Query<K::Read<Owner>, K::Read<CharacterKindId>
     return {};
 }
 
-using MonstersAbout = K::Query<K::Read<MonsterBody>, K::Read<MonsterHealth>, K::Read<CharacterKindId>>;
+// What a player (re)appears between, beside the other players: the walls and the monsters.
+struct SpawnSurroundings final {
+    using Monsters = K::Query<K::Read<MonsterBody>, K::Read<MonsterHealth>, K::Read<CharacterKindId>>;
+    using ParamFields = K::TypeList<Walls, Monsters>;
+    Walls walls;
+    Monsters monsters;
+};
 // The living bodies a player (re)appears away from: every monster's, and every player's but its own (except; 0: every one).
 template <class Players>
-std::vector<sim::UprightBody> LivingBodies(const GameRules& rules, MonstersAbout& monsters, Players& players, const K::EntityId except = 0) {
+std::vector<sim::UprightBody> LivingBodies(const GameRules& rules, SpawnSurroundings::Monsters& monsters, Players& players, const K::EntityId except = 0) {
     std::vector<sim::UprightBody> living;
     monsters.ForEach([&](K::EntityId, const MonsterBody& body, const MonsterHealth& health, const CharacterKindId& kind) {
         if (health.Alive()) living.push_back(UprightOf(KindOf(rules, kind), body));
@@ -966,7 +972,7 @@ PlayerCombat FreshCombat(const sim::CharacterStats& stats, const std::uint32_t l
 K::SystemResult RespawnPlayers(K::Query<K::Write<PlayerBody>, K::Write<PlayerCombat>, K::Write<HitLog>, K::Read<CharacterKindId>> players,
                                K::Query<K::Write<N::DiffHistory<HitLog>>> hitHistories, K::Query<K::Write<PartHealth>> partHealths,
                                K::Query<K::Write<ActiveItem>> active, HeldQuery held, ItemQuery items,
-                               K::Query<K::Write<Magazine>> magazines, K::Query<K::Write<WeaponTiming>> timings, MonstersAbout monsters, Walls walls,
+                               K::Query<K::Write<Magazine>> magazines, K::Query<K::Write<WeaponTiming>> timings, SpawnSurroundings around,
                                K::Res<GameRules> rules, K::Res<WT::Tick> tick) {
     if (rules->tables.death.after != sim::AfterDeath::Respawn) return {};
     const std::uint64_t now = tick->value;
@@ -975,7 +981,7 @@ K::SystemResult RespawnPlayers(K::Query<K::Write<PlayerBody>, K::Write<PlayerCom
     for (const K::EntityId id : players.Entities()) {
         const PlayerCombat& combat = *players.Get<PlayerCombat>(id);
         if (combat.life != sim::LifeState::Dead || now < combat.respawnTick) continue;
-        auto spawn = PickSpawn(walls, *rules, LivingBodies(*rules, monsters, players, id));
+        auto spawn = PickSpawn(around.walls, *rules, LivingBodies(*rules, around.monsters, players, id));
         if (!spawn) return PhysicsFailed(spawn.error());
         if (!*spawn) continue;
         const std::uint32_t lives = combat.lives + 1;
@@ -1316,7 +1322,7 @@ K::SystemResult TakeWornLists(K::MessageReader<N::FromPeer<WearCarried>> lists, 
 // System, controlled by peer.
 template <class Commands>
 Base::Result<K::EntityId, K::KernelError> SpawnSeated(const K::EntityId peer, const std::uint64_t user, const std::optional<CarriedPlan>& plan,
-                                                      std::vector<sim::UprightBody>& living, Walls& walls, const GameRules& rules,
+                                                      std::vector<sim::UprightBody>& living, const Walls& walls, const GameRules& rules,
                                                       const std::uint64_t tick, PlayerSpawn& spawn, ItemSpawn& spawnItem, Commands& controls) {
     auto chosen = PickSpawn(walls, rules, living);
     if (!chosen) return Base::Err(std::move(PhysicsFailed(chosen.error())).error());
@@ -1348,7 +1354,7 @@ Base::Result<K::EntityId, K::KernelError> SpawnSeated(const K::EntityId peer, co
 // connection of the user takes it in that frame; the seat rules' hold decides how long (ExpireVacantSeats).
 K::SystemResult SeatPlayers(K::MessageReader<N::PeerConnected> connected, K::MessageReader<N::PeerDisconnected> disconnected,
                             K::Query<K::Read<Owner>, K::Read<PlayerBody>, K::Read<PlayerCombat>> players,
-                            K::Query<K::Read<N::Peer>> peers, MonstersAbout monsters, Walls walls, K::Res<GameRules> rules,
+                            K::Query<K::Read<N::Peer>> peers, SpawnSurroundings around, K::Res<GameRules> rules,
                             K::Res<MatchSeats> seats, K::ResMut<N::NetWorldLink> link, K::ResMut<SeatedPlayers> seated,
                             K::Res<WT::Tick> tick, K::Res<O::WorldGeneration> generation, K::ResMut<CarriedAtEntry> carried,
                             PlayerSpawn spawn, ItemSpawn spawnItem, K::Query<K::Write<PlayerInput>> inputs,
@@ -1380,7 +1386,7 @@ K::SystemResult SeatPlayers(K::MessageReader<N::PeerConnected> connected, K::Mes
         // Also a connection that ended before its Peer was made (peer 0): its admission took a seat too.
         if (seats->seats) seats->seats->Release(gone->userId);
     }
-    std::vector<sim::UprightBody> living = LivingBodies(*rules, monsters, players);
+    std::vector<sim::UprightBody> living = LivingBodies(*rules, around.monsters, players);
     for (const N::PeerConnected* joined : connected.Read()) {
         // A connection that ended since it came (read late, after the World generated): nothing to seat.
         if (peers.Get<N::Peer>(joined->peer) == nullptr) continue;
@@ -1419,7 +1425,7 @@ K::SystemResult SeatPlayers(K::MessageReader<N::PeerConnected> connected, K::Mes
             controls.Insert(joined->peer, N::PeerControls{*player});
             continue;
         }
-        auto id = SpawnSeated(joined->peer, joined->userId, TakeCarried(*rules, carried.Get(), joined->userId), living, walls, *rules, tick->value,
+        auto id = SpawnSeated(joined->peer, joined->userId, TakeCarried(*rules, carried.Get(), joined->userId), living, around.walls, *rules, tick->value,
                               spawn, spawnItem, controls);
         if (!id) return Base::Err(std::move(id).error());
         byPeer[joined->peer] = *id;
@@ -1455,14 +1461,14 @@ K::SystemResult ExpireVacantSeats(K::ResMut<SeatedPlayers> seated, K::Res<MatchS
 // user whose player is there already (two connections of the user waited, and the other one was seated first) is
 // answered as TakeHandIns answers it (HandInDesk::Answer).
 K::SystemResult SeatHandedIn(K::Query<K::Read<Owner>, K::Read<PlayerBody>, K::Read<PlayerCombat>> players,
-                             K::Query<K::Read<N::Peer>> peers, MonstersAbout monsters, Walls walls, K::Res<GameRules> rules, K::ResMut<N::NetWorldLink> link,
+                             K::Query<K::Read<N::Peer>> peers, SpawnSurroundings around, K::Res<GameRules> rules, K::ResMut<N::NetWorldLink> link,
                              K::ResMut<SeatedPlayers> seated, K::Res<MatchSeats> seats, K::Res<WT::Tick> tick, K::Res<WT::FixedTime> fixed,
                              K::ResMut<CarriedAtEntry> carried, K::MessageWriter<CarriedReceived> receipts, PlayerSpawn spawn,
                              ItemSpawn spawnItem,
                              K::CommandsFor<K::Inserts<N::PeerControls, WeaponTiming, Magazine, Stack, PartHealth>, K::Removes<N::PeerControls>> controls) {
     if (seated.Read().waiting.empty()) return {};
     SeatedPlayers& state = seated.Get();
-    std::vector<sim::UprightBody> living = LivingBodies(*rules, monsters, players);
+    std::vector<sim::UprightBody> living = LivingBodies(*rules, around.monsters, players);
     const std::uint64_t limit = sim::TicksFor(state.handInTimeoutSeconds, static_cast<std::uint64_t>(fixed->accumulator.Step()));
     // The users seated in this frame (their players are not in the Query yet).
     std::set<std::uint64_t> seatedNow;
@@ -1494,7 +1500,7 @@ K::SystemResult SeatHandedIn(K::Query<K::Read<Owner>, K::Read<PlayerBody>, K::Re
         }
         const CarriedPlan plan = PlanCarried(*rules, handIn.userId, handIn.items);
         carried->refused.insert(carried->refused.end(), plan.refused.begin(), plan.refused.end());
-        auto id = SpawnSeated(peer, handIn.userId, plan, living, walls, *rules, tick->value, spawn, spawnItem, controls);
+        auto id = SpawnSeated(peer, handIn.userId, plan, living, around.walls, *rules, tick->value, spawn, spawnItem, controls);
         if (!id) return Base::Err(std::move(id).error());
         state.byPeer[peer] = *id;
         HandInEntry& entry = state.entries[handIn.userId] = HandInEntry{handIn.request, ReceiptRefusals(plan), *id};
