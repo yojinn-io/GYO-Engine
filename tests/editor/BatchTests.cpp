@@ -1,0 +1,211 @@
+// Which of the files saved together go into the game's (K-6, K-20): the game reads all of its data after every one.
+#include "editor/data/Batch.hpp"
+
+#include "RecordsExample.hpp"
+#include "TestSupport.hpp"
+
+#include <algorithm>
+#include <string>
+#include <utility>
+#include <vector>
+
+using namespace editor;
+using namespace editor::data;
+using namespace editor_tests;
+
+namespace {
+
+using Said = std::vector<std::string>;
+
+const std::string kCrate = "loot/crate.json";
+const std::string kKit = "loot/kit.json";
+const std::string kNailer = "weapons/nailer/weapon.json";
+const std::string kSmith = "merchants/smith/merchant.json";
+const std::string kTown = "scenes/town.json";
+const std::string kLoot = "loot/loot.json";
+
+struct Given final {
+    explicit Given(const std::string& name) : example(name) {}
+
+    [[nodiscard]] std::string Text(const std::string& path) const { return ReadFile(example.root / "content" / path); }
+    // The file as it is but for one place.
+    [[nodiscard]] Part But(const std::string& path, const std::string& written, const std::string& instead) const {
+        std::string text = Text(path);
+        const std::size_t at = text.find(written);
+        REQUIRE(at != std::string::npos);
+        return {path, text.replace(at, written.size(), instead)};
+    }
+    [[nodiscard]] IndexEdit Tables(const std::vector<std::string>& mine) const {
+        return {"loot_tables", Text(kLoot), {"kit.json", "crate.json"}, mine};
+    }
+    [[nodiscard]] Batch Of(std::vector<Part> parts, std::vector<IndexEdit> indexes = {}) const {
+        return {example.Read(), std::move(parts), std::move(indexes)};
+    }
+
+    Example example;
+};
+
+std::string Table(const std::string& id, const std::string& entry) {
+    return R"({"version": 1, "id": ")" + id + R"(", "pools": [{"rolls": [1, 1], "entries": [{"weight": 1, )" + entry + "}]}]}";
+}
+
+Said Going(const Batch& batch) {
+    Said paths;
+    for (const Candidate& one : batch.Going()) paths.push_back(one.path);
+    return paths;
+}
+
+// "path word value", in the order they were held.
+Said Held(const Batch& batch) {
+    Said said;
+    for (const HeldPart& one : batch.Held()) {
+        CHECK(Need(Words::Foundation().With(OwnWords())).Has(one.why.word));
+        said.push_back(one.path + " " + one.why.word + (one.why.values.empty() ? "" : " " + one.why.values.front().second));
+    }
+    return said;
+}
+
+Problem Error(const std::string& path, const std::string& member, const std::optional<std::uint64_t> object = {}) {
+    return {.path = path, .object = object, .member = member, .message = Phrase{"check.file", {}}, .detail = "said"};
+}
+
+// The game has read everything it was asked about.
+CheckAnswer Answer(const Batch& batch, const Problems& problems = {}) { return {Going(batch), problems}; }
+
+} // namespace
+
+TEST_CASE("a batch with nothing wrong goes, with its new one in the index") {
+    const Given given("batch-goes");
+    Batch batch = given.Of({{"loot/inn.json", Table("inn", R"("item": "pack")")}, given.But(kTown, "\"crate\"", "\"inn\"")},
+                           {given.Tables({"kit.json", "crate.json", "inn.json"})});
+    CHECK(Held(batch).empty());
+    CHECK(Going(batch) == Said{kLoot, "loot/inn.json", kTown});
+    CHECK(batch.Going().front().text == "{\n  \"version\": 1,\n  \"tables\": [\"kit.json\", \"crate.json\", \"inn.json\"]\n}\n");
+    CHECK_FALSE(batch.Judge({}, Answer(batch)));
+    CHECK(Held(batch).empty());
+}
+
+TEST_CASE("one with an error stays, and what needs it; the others go") {
+    const Given given("batch-own");
+    const Batch batch = given.Of({{"loot/inn.json", Table("inn", R"("item": "gone")")},
+                                  given.But(kTown, "\"crate\"", "\"inn\""),
+                                  {"loot/bar.json", Table("bar", R"("table": "inn")")},
+                                  {"loot/shop.json", Table("shop", R"("item": "pack")")},
+                                  given.But(kNailer, "16.125", "20")},
+                                 {given.Tables({"kit.json", "inn.json", "crate.json", "bar.json", "shop.json"})});
+    CHECK(Held(batch) == Said{"loot/inn.json save.draft_errors", "loot/bar.json batch.waits loot/inn.json", kTown + " batch.waits loot/inn.json"});
+    CHECK(Going(batch) == Said{kLoot, "loot/shop.json", kNailer});
+    CHECK(batch.Going().front().text.find(R"(["kit.json", "crate.json", "shop.json"])") != std::string::npos);
+    CHECK(batch.Held()[0].problems.front().member == "pools[0].entries[0].item");
+}
+
+TEST_CASE("one that waits and has an error of its own is told the error") {
+    const Given given("batch-waits-and-wrong");
+    Part town = given.But(kTown, "\"crate\"", "\"inn\"");
+    town.text = town.text->replace(town.text->find("\"yaw\": 0"), 8, "\"yaw\": \"\"");
+    const Batch batch = given.Of({{"loot/inn.json", "{"}, town}, {given.Tables({"kit.json", "crate.json", "inn.json"})});
+    CHECK(Held(batch) == Said{"loot/inn.json save.draft_errors", kTown + " save.draft_errors"});
+    CHECK(Going(batch).empty());
+}
+
+TEST_CASE("what makes a file outside of the batch wrong stays, by what the place in that file refers to") {
+    const Given given("batch-breaks");
+    const std::vector<Part> parts{given.But(kNailer, "\"capacity\": 10", "\"capacity\": 5"), given.But(kSmith, "鍛冶屋", "鍛冶"),
+                                  given.But("items/nails/item.json", "\"stack\": 50", "\"stack\": 60")};
+    // The kit has up to ten rounds in the nailer: by its item, the weapon.
+    Batch batch = given.Of(parts);
+    const Problem rounds = Error(kKit, "pools[0].entries[0].rounds");
+    CHECK(batch.Judge({}, Answer(batch, {rounds})));
+    CHECK(Held(batch) == Said{kNailer + " batch.breaks"});
+    REQUIRE(batch.Held().front().problems.size() == 1);
+    CHECK(batch.Held().front().problems.front().path == kKit);
+    CHECK(Going(batch) == Said{kSmith, "items/nails/item.json"});
+    CHECK_FALSE(batch.Judge({}, Answer(batch)));
+
+    // A thing of a map: by its own field, and not by another thing's.
+    Batch map = given.Of(parts);
+    CHECK(map.Judge({}, Answer(map, {Error(kTown, "content.count", 201)})));
+    CHECK(Held(map) == Said{"items/nails/item.json batch.breaks"});
+
+    // The row refers to nothing that changed: by the whole file, and by everything when that says nothing either.
+    Batch file = given.Of(parts);
+    CHECK(file.Judge({}, Answer(file, {Error(kKit, "pools[1].rolls")})));
+    CHECK(Held(file) == Said{"items/nails/item.json batch.breaks", kNailer + " batch.breaks"});
+    Batch all = given.Of(parts);
+    CHECK(all.Judge({}, Answer(all, {Error("characters/player/character.json", "body")})));
+    CHECK(all.Held().size() == 3);
+    CHECK(Going(all).empty());
+}
+
+TEST_CASE("what was wrong before holds nothing back, and neither does what is told of no file") {
+    const Given given("batch-before");
+    Batch batch = given.Of({given.But(kNailer, "16.125", "20")});
+    const Problems wrong{Error(kKit, "pools[0].entries[0].rounds"), Error(kTown, "table", 801), Error("", "")};
+    CheckAnswer disk{{}, wrong};
+    CHECK_FALSE(batch.Judge(disk, Answer(batch, wrong)));
+    // Another thing of the same map is another place; one not read to its end was not right either.
+    disk.unread = {{kCrate, {}, kKit}};
+    CHECK_FALSE(batch.Judge(disk, Answer(batch, {Error(kCrate, "pools[0]")})));
+    CHECK(batch.Judge(disk, Answer(batch, {Error(kTown, "content", 202)})));
+
+    // Also what the editor finds itself.
+    given.example.Change(kSmith, "\"item\": \"pack\"", "\"item\": \"gone\"");
+    CHECK(Held(given.Of({given.But(kNailer, "16.125", "20")})).empty());
+}
+
+TEST_CASE("one the game says something of, or did not read, stays") {
+    const Given given("batch-judged");
+    const std::vector<Part> parts{given.But(kNailer, "16.125", "20"), given.But(kKit, "[5, 50]", "[5, 40]"), given.But(kSmith, "鍛冶屋", "鍛冶")};
+    Batch batch = given.Of(parts);
+    CheckAnswer answer{{kNailer}, {Error(kNailer, "rules.shot_damage")}};
+    answer.unread = {{kKit, {}, kNailer}};
+    answer.unlisted = {kSmith};
+    CHECK(batch.Judge({}, answer));
+    CHECK(Held(batch) == Said{kKit + " save.draft_not_reached " + kNailer, kSmith + " save.draft_not_reached_unknown", kNailer + " save.draft_errors"});
+    Batch unasked = given.Of(parts);
+    unasked.HoldAll({"save.draft_not_built", {}});
+    CHECK(unasked.Held().size() == 3);
+    CHECK(Going(unasked).empty());
+}
+
+TEST_CASE("one taken out goes from the index and its file with it, but not while something refers to it") {
+    const Given given("batch-away");
+    given.example.Write("loot/old.json", Table("old", R"("item": "pack")"));
+    given.example.Write(kLoot, R"({"version": 1, "tables": ["kit.json", "old.json", "crate.json"]})");
+    const auto without = [&](const std::string& name) {
+        IndexEdit edit{"loot_tables", given.Text(kLoot), {"kit.json", "old.json", "crate.json"}, {"kit.json", "old.json", "crate.json"}};
+        std::erase(edit.mine, name);
+        return edit;
+    };
+    const Batch free = given.Of({{"loot/old.json", {}}}, {without("old.json")});
+    CHECK(free.GoingAway() == Said{"loot/old.json"});
+    CHECK(Going(free) == Said{kLoot});
+    // The crate gives the kit, and so does a thing of the map.
+    const Batch used = given.Of({{kKit, {}}}, {without("kit.json")});
+    CHECK(Held(used) == Said{kKit + " batch.breaks"});
+    CHECK(used.GoingAway().empty());
+    CHECK(Going(used).empty());
+    // With what referred to it changed as well.
+    const Batch both = given.Of({{kKit, {}}, given.But(kCrate, "\"table\": \"kit\"", "\"table\": \"old\""), given.But(kTown, "\"kit\"", "\"old\"")},
+                                {without("kit.json")});
+    CHECK(Held(both).empty());
+    CHECK(both.GoingAway() == Said{kKit});
+}
+
+TEST_CASE("what others put into the index meanwhile stays, and what they took out does not come back") {
+    const Given given("batch-index");
+    given.example.Write("loot/theirs.json", Table("theirs", R"("item": "pack")"));
+    given.example.Write(kLoot, R"({"version": 1, "tables": ["theirs.json", "kit.json", "crate.json"], "later": 1.50})");
+    const Part inn{"loot/inn.json", Table("inn", R"("item": "pack")")};
+    const Batch batch = given.Of({inn}, {given.Tables({"kit.json", "inn.json", "crate.json"})});
+    CHECK(batch.Going().front().text ==
+          "{\n  \"version\": 1,\n  \"tables\": [\"theirs.json\", \"kit.json\", \"inn.json\", \"crate.json\"],\n  \"later\": 1.50\n}\n");
+    // The one it followed is gone: at the front.
+    given.example.Write(kLoot, R"({"version": 1, "tables": ["theirs.json", "crate.json"]})");
+    given.example.Change(kCrate, "\"table\": \"kit\"", "\"table\": \"theirs\"");
+    given.example.Change(kTown, "\"kit\"", "\"theirs\"");
+    const Batch later = given.Of({inn}, {given.Tables({"kit.json", "inn.json", "crate.json"})});
+    CHECK(later.Going().front().text.find(R"(["inn.json", "theirs.json", "crate.json"])") != std::string::npos);
+    // Nothing of mine in it: it is not written.
+    CHECK(Going(given.Of({given.But(kNailer, "16.125", "20")}, {given.Tables({"kit.json", "crate.json"})})) == Said{kNailer});
+}

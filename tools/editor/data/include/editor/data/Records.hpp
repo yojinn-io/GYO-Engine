@@ -60,6 +60,10 @@ public:
     // In the order of the description's kinds, then the maps. Those in a file that cannot be read are not here.
     [[nodiscard]] std::vector<Use> UsesOf(const Entry& entry) const;
 
+    // The files a place in a file refers to: a member and what is in it, everything when it is empty; in a scene of one
+    // of its things. One that is not found is not here.
+    [[nodiscard]] std::vector<std::string> NamedIn(std::string_view path, std::optional<std::uint64_t> object, std::string_view under) const;
+
     // For CheckValues and NewValues: the project's lists, those of the records as they are here.
     [[nodiscard]] const ListIds& Lists() const noexcept { return lists_; }
     // Good while this one is there.
@@ -67,6 +71,9 @@ public:
 
     // What the editor itself finds. What only the game knows, and what is wrong in a map, is not here.
     [[nodiscard]] const Problems& Wrong() const noexcept { return problems_; }
+    // The values the description does not allow in a map's scene; nothing for another file.
+    [[nodiscard]] Problems WrongInScene(std::string_view scene) const;
+    [[nodiscard]] const Description& Kinds() const noexcept { return project_->description; }
 
 private:
     // A file as it was read, or as it would be.

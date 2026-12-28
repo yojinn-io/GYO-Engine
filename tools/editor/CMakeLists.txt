@@ -53,7 +53,7 @@ gyo_embed_text(gyo_editor_level FILE level/words.json NAMESPACE editor::detail
     FUNCTION LevelWordsText HEADER LevelWordsText.hpp)
 
 # The game's data other than its maps: weapons, items, loot tables, merchants, by the kinds its description says.
-add_library(gyo_editor_data STATIC data/src/Chances.cpp data/src/DataFile.cpp data/src/Records.cpp)
+add_library(gyo_editor_data STATIC data/src/Batch.cpp data/src/Chances.cpp data/src/DataFile.cpp data/src/Records.cpp)
 target_include_directories(gyo_editor_data
     PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/data/include"
     PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/data/src")

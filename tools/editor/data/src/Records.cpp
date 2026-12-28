@@ -26,6 +26,19 @@ std::string OwnTitle(const Entry& entry) {
     return line ? detail::StringOr(*line, "text") : detail::StringOr(entry.content->Data(), title);
 }
 
+// Those of the things of a scene that are of a kind the description has.
+template <class Do>
+void VisitThings(const Json::ArrayView& things, const Description& description, const Do& visit) {
+    for (const Json::Value value : things) {
+        const auto thing = value.AsObject();
+        if (!thing) continue;
+        const auto id = detail::RequireUint(*thing, "id", "");
+        const Kind* const kind = description.FindKind(detail::StringOr(*thing, "set"));
+        const auto data = detail::RequireObject(*thing, "data", "");
+        if (id && kind != nullptr && data) visit(*id, *kind, *data);
+    }
+}
+
 } // namespace
 
 const Words& OwnWords() {
@@ -196,14 +209,38 @@ void Records::NoteScene(const std::string& scene, std::vector<SeenFile>* const s
                              .detail = Base::Describe(things.error())});
         return;
     }
-    for (const Json::Value value : *things) {
-        const auto thing = value.AsObject();
-        if (!thing) continue;
-        const auto id = detail::RequireUint(*thing, "id", "");
-        const Kind* const kind = project_->description.FindKind(detail::StringOr(*thing, "set"));
-        const auto data = detail::RequireObject(*thing, "data", "");
-        if (id && kind != nullptr && data) NoteNamed(kind->fields, *data, {scene, *id, {}});
+    VisitThings(*things, project_->description, [&](const std::uint64_t id, const Kind& kind, const Json::ObjectView& data) {
+        NoteNamed(kind.fields, data, {scene, id, {}});
+    });
+}
+
+Problems Records::WrongInScene(const std::string_view scene) const {
+    const auto file = files_.find(scene);
+    const bool isScene = std::ranges::any_of(project_->maps, [&](const MapEntry& map) { return map.scene == scene; });
+    if (!isScene || file == files_.end() || !file->second.content) return {};
+    const auto things = detail::RequireArray(file->second.content->Data(), "objects", "");
+    if (!things) return {};
+    Problems wrong;
+    VisitThings(*things, project_->description, [&](const std::uint64_t id, const Kind& kind, const Json::ObjectView& data) {
+        for (Problem& problem : CheckValues(kind.fields, data, lists_, At())) {
+            problem.path = scene;
+            problem.object = id;
+            wrong.push_back(std::move(problem));
+        }
+    });
+    return wrong;
+}
+
+std::vector<std::string> Records::NamedIn(const std::string_view path, const std::optional<std::uint64_t> object,
+                                          const std::string_view under) const {
+    std::vector<std::string> files;
+    for (const Named& named : named_) {
+        const std::string_view member = named.where.member;
+        const bool isUnder = under.empty() || (member.starts_with(under) && (member.size() == under.size() || member[under.size()] == '.' || member[under.size()] == '['));
+        if (named.where.path != path || named.where.object != object || !isUnder) continue;
+        if (const Entry* const entry = Find(named.list, named.value, named.byFile)) files.push_back(entry->path);
     }
+    return files;
 }
 
 const std::vector<Entry>* Records::Of(const std::string_view kind) const noexcept {
