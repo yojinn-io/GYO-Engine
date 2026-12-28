@@ -403,7 +403,7 @@ Engine 機制
 | `games/object_fps_pvp/src/client/HudView.cpp` 的 `SetCard`：牌的版面用七個互斥的布林表示，加一種版面要改三處；改成 enum | `v8-product-pvp-hud-crosshair` 的純淨審查，2026-12-29 | 要加第三種牌的版面時 |
 | `ClientWorld.cpp` 的 `TextPicture`：遊戲自己截斷長名字，會切開組合字；改用 `gyo.ui` 的省略號功能（要先公開） | `v8-product-pvp-hud-crosshair` 的純淨審查，2026-12-29 | `gyo.ui` 公開省略號功能時，最晚在玩家名字開放輸入 emoji 之前 |
 | `FocusCardSettings`、`kHoldRing`、`kFlash` 的名字跟不上用途（圈也表示換彈，紅邊也表示低體力）；一起改名 | `v8-product-pvp-hud-crosshair` 的純淨審查，2026-12-29 | `v8-product-pvp-hud-crosshair` 合併後 |
-| **門裡看不到會變的天空和霧**：黑洞天空的天空位置跟著玩家的相機，霧也只加在玩家的相機上，門相機要各自有一份。讀程式推的，沒有實際跑過；現在沒有地圖同時有這兩樣（門只在 `portal_trial`，會變的天空只在霧村）〔會動到：`portal_view`、遊戲的天空〕 | `v8-product-pvp-black-hole-sky`，2026-12-29，主會話決定由傳送門卡做 | 第一次要把門放進有會變的天空的地圖時，那個 PR 裡一起做 |
+| **門裡沒有霧**：黑洞天空的霧只加在玩家的相機上（`SkyCourseView.cpp` 的 `ShowCourseFog`），門相機要也加上；同時實際看一次門裡的天空（讀程式看應該會在，環境光也會跟著換）。都是讀程式得到的，沒有跑過；現在沒有地圖同時有這兩樣（門只在 `portal_trial`，會變的天空只在霧村）〔會動到：`portal_view`、遊戲的天空〕 | `v8-product-pvp-black-hole-sky`，2026-12-29（同日更正：先前寫成連天空也看不到），主會話決定由傳送門卡做 | 第一次要把門放進有會變的天空的地圖時，那個 PR 裡一起做 |
 
 ### 觀察中（發生了才做，`leftovers` 讀不到）
 
