@@ -353,7 +353,8 @@ TEST_CASE("an index whose order was wrong goes on from what was written of it") 
     game.KeepTables(R"("crate.json", "kit.json", "inn.json")");
     game.Keep(kInn, Inn(R"("item": "gone")"));
     game.Keep(kCrate, Replaced(game.Text(kCrate), "\"table\": \"kit\"", "\"item\": \"pack\""));
-    CHECK(game.Save().at(kLoot).base == VersionOf(game.Text(kLoot)));
+    const auto outcomes = game.Save();
+    CHECK(outcomes.at(kLoot).base == VersionOf(game.Text(kLoot)));
     game.Keep(kInn, Inn(R"("item": "pack")"));
     CHECK(game.Save().at(kLoot).state == SaveState::Saved);
     CHECK(game.Has(kInn));
