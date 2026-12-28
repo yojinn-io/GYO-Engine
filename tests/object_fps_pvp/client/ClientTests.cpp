@@ -16714,7 +16714,7 @@ TEST_CASE("client: extraction: cooperation: a settlement that comes in the safeh
     game.OtherLeaves();
     game.CutOff();
     REQUIRE(game.progress->leg == 1);
-    REQUIRE(setup.Screen().deaths == 1);
+    REQUIRE(setup.Screen().deaths.count == 1);
     // The Match answers late: it does not know the settlement until the safehouse is played.
     const auto settled = std::exchange(game.Match().ResourceMut<PW::SeatedPlayers>()->settledBefore, {});
     REQUIRE(settled.contains(1));
