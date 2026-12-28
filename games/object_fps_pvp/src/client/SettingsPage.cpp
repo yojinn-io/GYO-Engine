@@ -280,9 +280,9 @@ K::SystemResult CloseUnshown(K::Res<WA::AssetView> assets, K::Query<K::Read<Ui::
 }
 
 // 適用 puts the choice in force (the window: window's ResizeWindow, the physical size at its scale, and SetWindowMode;
-// VSync: the Render World's Presentation, CopyPresentation; the performance overlay: FollowPerformanceOverlay; the
-// mouse: ReadControls; the volume and the picture: SettingsInForce.hpp; the developer mode: the game screen's console,
-// DeveloperConsole.hpp, and from the next start what it records, DeveloperMode.hpp) and saves it.
+// VSync: the Render World's Presentation, CopyPresentation; the mouse: ReadControls; the volume and the
+// picture: SettingsInForce.hpp; the developer mode: the game screen's console, DeveloperConsole.hpp, and from the next
+// start what it records, DeveloperMode.hpp) and saves it.
 void Apply(SettingsPage& page, ClientSettings& settings, const SettingsFile& file, const WindowFit& fit, K::MessageWriter<W::ResizeWindow>& resize,
            K::MessageWriter<W::SetWindowMode>& mode) {
     // Sent each time (the same size again is harmless, and the window may not be at it: the OS clamps it); in logical
