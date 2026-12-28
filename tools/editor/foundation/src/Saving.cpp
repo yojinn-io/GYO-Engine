@@ -8,7 +8,9 @@
 
 #include <algorithm>
 #include <charconv>
+#include <chrono>
 #include <iterator>
+#include <thread>
 #include <utility>
 
 namespace editor {
@@ -36,8 +38,20 @@ std::string_view FolderOf(const KeptKind kind) {
     return "";
 }
 
-// The game may be asked more than once.
-constexpr auto kSaveLimit = 3 * kCheckLimit;
+// Each question has a time of its own, and there are no more of them than files: this is for what nobody thought of.
+constexpr std::chrono::minutes kPlanLimit{10};
+constexpr int kMostAgain = 3;
+
+PendingSave::Ask EachInItsTime(PendingSave::Ask ask) {
+    return [ask = std::move(ask)](const std::vector<Candidate>& candidates) {
+        using Clock = PendingSave::Clock;
+        Background<CheckAnswer> question([ask, candidates] { return ask(candidates); }, kCheckLimit, Clock::now());
+        for (;;) {
+            if (auto answer = question.Poll(Clock::now())) return std::move(*answer);
+            std::this_thread::sleep_for(std::chrono::milliseconds(2));
+        }
+    };
+}
 
 } // namespace
 
@@ -124,7 +138,7 @@ std::vector<std::string> Workspace::AllOf(const KeptKind kind, const std::string
 PendingSave::PendingSave(std::shared_ptr<const Project> project, Workspace workspace, std::vector<SaveRequest> requests,
                          std::function<Result<SavePlan>()> work, const Clock::time_point now)
     : project_(std::move(project)), workspace_(std::move(workspace)), requests_(std::move(requests)), work_(std::move(work)),
-      planning_(work_, kSaveLimit, now) {}
+      planning_(work_, kPlanLimit, now) {}
 
 Result<PendingSave> PendingSave::Begin(std::shared_ptr<const Project> project, Workspace workspace, std::vector<SaveRequest> requests,
                                        const Plan plan, Ask ask, const Clock::time_point now) {
@@ -132,41 +146,58 @@ Result<PendingSave> PendingSave::Begin(std::shared_ptr<const Project> project, W
         if (request.isInFile) continue;
         if (auto kept = workspace.Keep(KeptKind::Draft, request.contentPath, request.document); !kept) return Base::Err(std::move(kept).error());
     }
-    auto work = [=, ask = std::move(ask)]() -> Result<SavePlan> { return plan(project, workspace, requests, ask); };
+    auto work = [=, ask = EachInItsTime(std::move(ask))]() -> Result<SavePlan> { return plan(project, workspace, requests, ask); };
     return PendingSave(std::move(project), std::move(workspace), std::move(requests), std::move(work), now);
 }
 
-std::optional<Result<PendingSave::Outcomes>> PendingSave::Poll(const Clock::time_point now) {
+PendingSave::Outcomes PendingSave::Unanswered(const Error& error) const {
+    Outcomes drafts;
+    for (const SaveRequest& one : requests_) {
+        if (one.isInFile) continue;
+        drafts.emplace(one.contentPath, SaveOutcome{SaveState::Draft, {"save.draft_no_answer", {}}, one.document.base, Base::Err(error)});
+    }
+    return drafts;
+}
+
+std::optional<PendingSave::Outcomes> PendingSave::Poll(const Clock::time_point now) {
     const auto plan = planning_.Poll(now);
     if (!plan) return std::nullopt;
-    if (!*plan) {
-        Outcomes drafts;
-        for (const SaveRequest& one : requests_) {
-            if (one.isInFile) continue;
-            drafts.emplace(one.contentPath, SaveOutcome{SaveState::Draft, {"save.draft_no_answer", {}}, one.document.base, Base::Err(plan->error())});
+    if (!*plan) return Unanswered(plan->error());
+    const bool isAsRead = std::ranges::all_of((*plan)->there, [&](const auto& one) {
+        const auto there = VersionOfFile(project_->PathOf(one.first));
+        return there && *there == one.second;
+    }) && std::ranges::all_of((*plan)->seen, [](const SeenFile& file) { return See(file.path) == file; });
+    if (isAsRead) return Write(**plan);
+    if (again_++ == kMostAgain) return Unanswered(Error::Make(ErrorCode::ChangedOutside, "the game's files change again and again"));
+    planning_ = Background<SavePlan>(work_, kPlanLimit, now);
+    return std::nullopt;
+}
+
+PendingSave::Outcomes PendingSave::Write(const SavePlan& plan) {
+    Outcomes outcomes;
+    for (const auto& [path, outcome] : plan.files) outcomes.emplace(path, outcome);
+    for (auto write = plan.writes.begin(); write != plan.writes.end(); ++write) {
+        const std::string file = project_->PathOf(write->path);
+        const auto done = write->text ? WriteTextReplacing(file, *write->text) : RemoveIfPresent(file);
+        if (done) continue;
+        for (; write != plan.writes.end(); ++write) {
+            const auto one = outcomes.find(write->path);
+            if (one != outcomes.end()) one->second = Base::Err(done.error());
         }
-        return drafts;
+        return outcomes;
     }
-    for (const auto& [path, version] : (*plan)->there) {
-        const auto there = VersionOfFile(project_->PathOf(path));
-        if (there && *there == version) continue;
-        planning_ = Background<SavePlan>(work_, kSaveLimit, now);
-        return std::nullopt;
-    }
-    for (const SavePlan::Write& write : (*plan)->writes) {
-        const std::string file = project_->PathOf(write.path);
-        if (auto done = write.text ? WriteTextReplacing(file, *write.text) : RemoveIfPresent(file); !done) return Base::Err(std::move(done).error());
-    }
-    for (const std::vector<SaveRequest>* const documents : {&std::as_const(requests_), &(*plan)->drafts}) {
+    for (const std::vector<SaveRequest>* const documents : {&std::as_const(requests_), &plan.drafts}) {
         for (const auto& [path, document, isInFile] : *documents) {
-            const auto outcome = (*plan)->files.find(path);
-            if (isInFile || outcome == (*plan)->files.end() || outcome->second.state != SaveState::Saved) continue;
+            const auto outcome = plan.files.find(path);
+            if (isInFile || outcome == plan.files.end()) continue;
             // The draft may be a later save's by now. The file is saved whatever becomes of it.
             const auto draft = workspace_.Read(KeptKind::Draft, path);
-            if (draft && *draft && (*draft)->text == document.text) static_cast<void>(workspace_.Drop(KeptKind::Draft, path));
+            if (!draft || !*draft || (*draft)->text != document.text) continue;
+            if (outcome->second.state == SaveState::Saved) static_cast<void>(workspace_.Drop(KeptKind::Draft, path));
+            else if (outcome->second.left) static_cast<void>(workspace_.Keep(KeptKind::Draft, path, *outcome->second.left));
         }
     }
-    return (*plan)->files;
+    return outcomes;
 }
 
 } // namespace editor

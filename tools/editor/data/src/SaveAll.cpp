@@ -32,15 +32,21 @@ std::optional<std::vector<std::string>> NamesIn(const std::string& text, const R
     return names;
 }
 
-// What was done to the index of a kind; none when nothing was, or it cannot be told.
-std::optional<IndexEdit> EditOf(const Requests& requests, const RecordKind& kind, const Project& project) {
+// What was done to the index of a kind; none when nothing was, or it cannot be told. Nothing, but its order may have to
+// follow, when one of its files has a request.
+std::optional<IndexEdit> EditOf(const Requests& requests, const RecordKind& kind, const Records& now) {
+    auto text = ReadText(now.Game().PathOf(kind.index));
     const auto request = requests.find(kind.index);
-    if (request == requests.end() || !request->second.document.was) return std::nullopt;
-    auto base = NamesIn(*request->second.document.was, kind);
-    auto mine = NamesIn(request->second.document.text, kind);
-    auto text = ReadText(project.PathOf(kind.index));
-    if (!base || !mine || !text) return std::nullopt;
-    return IndexEdit{kind.name, std::move(*text), std::move(*base), std::move(*mine)};
+    if (request != requests.end() && request->second.document.was) {
+        auto base = NamesIn(*request->second.document.was, kind);
+        auto mine = NamesIn(request->second.document.text, kind);
+        if (!base || !mine) return std::nullopt;
+        return IndexEdit{kind.name, text ? std::move(*text) : std::string(), std::move(*base), std::move(*mine)};
+    }
+    const auto* const entries = now.Of(kind.name);
+    if (!kind.referencedFirst || entries == nullptr || !text) return std::nullopt;
+    if (std::ranges::none_of(*entries, [&](const Entry& entry) { return requests.contains(entry.path); })) return std::nullopt;
+    return IndexEdit{kind.name, std::move(*text), {}, {}};
 }
 
 // Reads the draft there, unless there is a request for the file already.
@@ -49,7 +55,7 @@ void AddDraft(Requests& requests, const Workspace& workspace, const std::string&
     auto draft = workspace.Read(KeptKind::Draft, path);
     if (draft && *draft) requests.emplace(path, SaveRequest{path, std::move(**draft)});
     if (!draft && unread != nullptr) {
-        unread->push_back({.path = path, .message = Phrase{"save.unread_backup", {{"file", workspace.PathOf(KeptKind::Draft, path)}}},
+        unread->push_back({.path = path, .message = Phrase{"save.unread_draft", {{"file", workspace.PathOf(KeptKind::Draft, path)}}},
                            .detail = Base::Describe(draft.error())});
     }
 }
@@ -82,15 +88,42 @@ void AskAbout(Batch& batch, const PendingSave::Ask& ask, std::map<std::string, R
         const auto said = ask(going);
         for (const Candidate& one : going) answers.insert_or_assign(one.path, said);
         if (!said) return unanswered(said.error());
-        // Only what is wrong needs to be told from what was before.
-        const bool wrong = std::ranges::any_of(said->problems, [](const Problem& one) { return one.severity == Severity::Error; });
-        if (wrong && !disk) {
+        // Only what is wrong in other files needs to be told from what was before.
+        const auto isOther = [&](const std::string& path) { return !path.empty() && std::ranges::find(going, path, &Candidate::path) == going.end(); };
+        const bool isWrong = std::ranges::any_of(said->problems, [&](const Problem& one) { return one.severity == Severity::Error && isOther(one.path); }) ||
+                             std::ranges::any_of(said->unread, isOther, &CheckAnswer::Unread::path);
+        if (isWrong && !disk) {
             auto now = ask({});
             if (!now) return unanswered(now.error());
             disk = std::move(*now);
         }
         if (!batch.Judge(disk.value_or(CheckAnswer{}), *said)) return;
     }
+}
+
+// Saved once everything that was put in it or taken out is in the game's files.
+SaveOutcome OutcomeOfIndex(const Batch& batch, const IndexEdit& edit, const RecordKind& kind, const SaveRequest& request) {
+    const auto isIn = [&](const std::vector<std::string>& names, const std::string& path) {
+        return std::ranges::any_of(names, [&](const std::string& name) { return Asset::ResolveReferencePath(kind.index, name) == path; });
+    };
+    SaveOutcome outcome{SaveState::Draft, {}, request.document.base};
+    for (const HeldPart& held : batch.Held()) {
+        const bool added = !isIn(edit.base, held.path) && isIn(edit.mine, held.path);
+        const bool taken = isIn(edit.base, held.path) && !isIn(edit.mine, held.path);
+        if (held.path != kind.index && !added && !taken) continue;
+        outcome.why = added ? Phrase{"save.draft_waits", {{"file", held.path}}} : held.why;
+        outcome.problems = held.problems;
+        if (held.path == kind.index) break; // it says it best
+    }
+    const auto after = batch.AfterOf(kind.index);
+    if (after) outcome.base = VersionOf(after->text);
+    if (outcome.why.word.empty()) {
+        outcome.state = SaveState::Saved;
+        outcome.why = {"save.done", {}};
+    } else if (after) {
+        outcome.left = Kept{after->wanted, outcome.base, after->text};
+    }
+    return outcome;
 }
 
 } // namespace
@@ -108,11 +141,6 @@ SavePlan PlanSave(const std::shared_ptr<const Project>& project, const Workspace
     SavePlan plan;
     Requests requests;
     for (const SaveRequest& one : given) requests.emplace(one.contentPath, one);
-    AddDrafts(requests, Records::Read(project), workspace, nullptr);
-    for (const auto& [path, request] : requests) {
-        if (std::ranges::find(given, path, &SaveRequest::contentPath) == given.end()) plan.drafts.push_back(request);
-    }
-
     // The versions before what is read by them: a change between the two is found before anything is written.
     const auto version = [&](const std::string& path) {
         auto there = VersionOfFile(project->PathOf(path));
@@ -120,75 +148,66 @@ SavePlan PlanSave(const std::shared_ptr<const Project>& project, const Workspace
         return there;
     };
     if (const auto listed = Asset::ReadContent(project->content)) {
+        static_cast<void>(version(std::string(Asset::kContentManifestName)));
         for (const std::string& catalog : listed->manifest.catalogs) static_cast<void>(version(catalog));
     }
+    for (const RecordKind& kind : project->description.records) static_cast<void>(version(kind.index));
+    auto catalogs = Asset::ReadContent(project->content);
+    Records now = Records::Read(project, &plan.seen);
+
+    Problems unread;
+    AddDrafts(requests, now, workspace, &unread);
+    for (const Problem& one : unread) plan.files.emplace(one.path, SaveOutcome{SaveState::Draft, std::get<Phrase>(one.message), {}});
+    for (const auto& [path, request] : requests) {
+        if (std::ranges::find(given, path, &SaveRequest::contentPath) == given.end()) plan.drafts.push_back(request);
+    }
+
     std::vector<IndexEdit> indexes;
     std::vector<Part> parts;
+    std::set<std::string> isIndex;
+    std::set<std::string> goes;
     for (const RecordKind& kind : project->description.records) {
-        if (requests.contains(kind.index)) static_cast<void>(version(kind.index));
-        auto edit = EditOf(requests, kind, *project);
+        isIndex.insert(kind.index);
+        auto edit = EditOf(requests, kind, now);
         if (!edit) continue;
         for (const std::string& name : edit->base) {
             const auto path = Asset::ResolveReferencePath(kind.index, name);
             if (!path || std::ranges::find(edit->mine, name) != edit->mine.end()) continue;
-            if (const auto there = version(*path); there && *there) parts.push_back({*path, {}});
+            if (const auto there = version(*path); there && *there && goes.insert(*path).second) parts.push_back({*path, {}});
         }
         indexes.push_back(std::move(*edit));
     }
-    std::set<std::string> isIndex;
-    for (const RecordKind& kind : project->description.records) isIndex.insert(kind.index);
     for (const auto& [path, request] : requests) {
-        if (request.isInFile || isIndex.contains(path)) continue;
+        // A draft of one that goes is of no use to it.
+        if (request.isInFile || isIndex.contains(path) || goes.contains(path)) continue;
         const auto there = version(path);
-        Part part{path, request.document.text};
-        if (!there) part.held = {"save.draft_not_reached", {{"path", path}}};
         // One that already says the same was written by a save that did not get to drop its draft.
-        else if (*there != request.document.base && *there != VersionOf(request.document.text)) part.held = {"save.changed_outside", {}};
-        parts.push_back(std::move(part));
+        const bool changed = !there || (*there != request.document.base && *there != VersionOf(request.document.text));
+        parts.push_back({path, request.document.text, changed});
     }
 
-    auto catalogs = Asset::ReadContent(project->content);
-    Batch batch(Records::Read(project), catalogs ? std::move(*catalogs) : Asset::Content{}, std::move(parts), indexes);
+    Batch batch(std::move(now), catalogs ? std::optional(std::move(*catalogs)) : std::nullopt, std::move(parts), indexes);
     std::map<std::string, Result<CheckAnswer>> answers;
     AskAbout(batch, ask, answers);
 
     for (Part& part : batch.Writes()) plan.writes.push_back({std::move(part.path), std::move(part.text)});
     for (const auto& [path, request] : requests) {
-        if (request.isInFile) continue;
+        if (request.isInFile || goes.contains(path)) continue;
         SaveOutcome outcome{SaveState::Saved, {"save.done", {}}, VersionOf(request.document.text)};
-        if (const auto answer = answers.find(path); answer != answers.end()) outcome.answer = answer->second;
         const auto held = std::ranges::find(batch.Held(), path, &HeldPart::path);
-        if (held != batch.Held().end()) {
-            outcome.state = held->why.word == "save.changed_outside" ? SaveState::ChangedOutside : SaveState::Draft;
-            outcome.why = held->why;
-            outcome.problems = held->problems;
-            outcome.base = request.document.base;
+        if (isIndex.contains(path)) {
+            const RecordKind& kind = *std::ranges::find(project->description.records, path, &RecordKind::index);
+            const auto edit = std::ranges::find(indexes, kind.name, &IndexEdit::kind);
+            // One that does not say what it was made from is not guessed at.
+            outcome = edit != indexes.end() && request.document.was
+                          ? OutcomeOfIndex(batch, *edit, kind, request)
+                          : SaveOutcome{SaveState::Draft, {"save.unread_draft", {{"file", workspace.PathOf(KeptKind::Draft, path)}}}, request.document.base};
+        } else if (held != batch.Held().end()) {
+            outcome = {held->reason == HeldFor::ChangedOutside ? SaveState::ChangedOutside : SaveState::Draft, held->why, request.document.base, {},
+                       held->problems};
         }
-        plan.files.emplace(path, std::move(outcome));
-    }
-    // An index is in the game's files once everything that was put in it or taken out is.
-    for (const RecordKind& kind : project->description.records) {
-        const auto outcome = plan.files.find(kind.index);
-        if (outcome == plan.files.end()) continue;
-        const auto edit = std::ranges::find(indexes, kind.name, &IndexEdit::kind);
-        if (edit == indexes.end()) {
-            outcome->second = {SaveState::Draft, {"save.draft_not_reached", {{"path", kind.index}}}, requests.at(kind.index).document.base};
-            continue;
-        }
-        std::string text = edit->text;
-        for (const SavePlan::Write& write : plan.writes) {
-            if (write.path == kind.index && write.text) text = *write.text;
-        }
-        outcome->second.base = VersionOf(text);
-        for (const HeldPart& held : batch.Held()) {
-            const auto isIn = [&](const std::vector<std::string>& names) {
-                return std::ranges::any_of(names, [&](const std::string& name) { return Asset::ResolveReferencePath(kind.index, name) == held.path; });
-            };
-            if (isIn(edit->base) == isIn(edit->mine)) continue;
-            outcome->second.state = SaveState::Draft;
-            outcome->second.why = {"save.draft_waits", {{"file", held.path}}};
-            outcome->second.base = requests.at(kind.index).document.base;
-        }
+        if (const auto answer = answers.find(path); answer != answers.end()) outcome.answer = answer->second;
+        plan.files.insert_or_assign(path, std::move(outcome));
     }
     return plan;
 }

@@ -143,6 +143,7 @@ private:
         PendingSave save;
         History<Scene>::Step step;
         std::string text;
+        bool isInFile; // nothing of the map to write
     };
 
     Level(std::shared_ptr<const Project> project, Workspace workspace, MapEntry map, Solid solid, SceneFile file,

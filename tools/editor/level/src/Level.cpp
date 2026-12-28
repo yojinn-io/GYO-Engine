@@ -341,7 +341,7 @@ Result<void> Level::Save(const PendingSave::Plan plan, PendingSave::Ask ask, con
     auto save = PendingSave::Begin(project_, workspace_, {{*map_.scene, {*text, base_}, isInFile}}, plan, std::move(ask), now);
     if (!save) return Base::Err(std::move(save).error());
     if (!isInFile) draft_ = Drafted{step.number, VersionOf(*text)};
-    saving_ = Taken{std::move(*save), step, std::move(*text)};
+    saving_ = Taken{std::move(*save), step, std::move(*text), isInFile};
     return {};
 }
 
@@ -349,14 +349,11 @@ std::optional<Result<SaveOutcome>> Level::PollSave(const PendingSave::Clock::tim
     if (!saving_) return std::nullopt;
     auto ended = saving_->save.Poll(now);
     if (!ended) return std::nullopt;
-    savedToo_.clear();
+    savedToo_ = std::move(*ended);
     Result<SaveOutcome> outcome = SaveOutcome{SaveState::Saved, {"save.done", {}}, base_};
-    if (!*ended) {
-        outcome = Base::Err(ended->error());
-    } else {
-        savedToo_ = std::move(**ended);
-        if (auto mine = savedToo_.extract(*map_.scene)) outcome = std::move(mine.mapped());
-    }
+    auto mine = savedToo_.extract(*map_.scene);
+    GYO_ASSERT(!mine.empty() || saving_->isInFile); // every one asked for has an end
+    if (mine) outcome = std::move(mine.mapped());
     if (outcome && outcome->state == SaveState::Saved) SavedAs(saving_->step, std::move(saving_->text), outcome->base);
     saving_.reset();
     return outcome;

@@ -31,10 +31,9 @@ Problem ErrorIn(const std::string& path) {
 }
 
 Result<SaveOutcome> End(PendingSave save) {
-    std::optional<Result<PendingSave::Outcomes>> outcomes;
+    std::optional<PendingSave::Outcomes> outcomes;
     while (!outcomes) outcomes = save.Poll({});
-    if (!*outcomes) return GYO::Engine::Base::Err(outcomes->error());
-    return (*outcomes)->at(kScene);
+    return outcomes->at(kScene);
 }
 
 // A game with that scene and the editor's own folder beside it.
@@ -148,18 +147,22 @@ TEST_CASE("with an error, or without the game's check, the game's file is not to
     }
 }
 
-TEST_CASE("when the file cannot be written the save fails and the draft is there") {
+TEST_CASE("a file that cannot be written is told by itself; those before it are in, and no draft goes") {
     const Fixture fixture("save-refused");
     // A file where the folder should be. That a failed rename leaves the old file whole is WriteFileAtomically's, and its
     // own tests'.
-    const auto outcome = End(fixture.Begin(fixture.Request(), {}, [](const auto&, const auto&, const auto&, const auto&) {
-        return SavePlan{.writes = {{kScene + "/below.json", kMine}}, .there = {}, .files = {{kScene, {}}}, .drafts = {}};
-    }));
-    REQUIRE_FALSE(outcome.has_value());
-    CHECK(outcome.error().code == ErrorCode::WriteFailed);
-    CHECK(ReadFile(fixture.file) == kOld);
-    REQUIRE(fixture.Draft().has_value());
-    CHECK(fixture.Draft()->text == kMine);
+    static const std::string below = "weapons/weapons.json/below.json";
+    PendingSave save = Need(PendingSave::Begin(fixture.project, fixture.workspace, {fixture.Request(), {below, {kMine, {}}}},
+                                               [](const auto&, const auto&, const auto&, const auto&) {
+        return SavePlan{.writes = {{kScene, kMine}, {below, kMine}}, .there = {}, .files = {{kScene, {}}, {below, {}}}, .drafts = {}};
+    }, {}, {}));
+    std::optional<PendingSave::Outcomes> outcomes;
+    while (!outcomes) outcomes = save.Poll({});
+    CHECK(Need(outcomes->at(kScene)).state == SaveState::Saved);
+    CHECK(outcomes->at(below).error().code == ErrorCode::WriteFailed);
+    CHECK(ReadFile(fixture.file) == kMine);
+    CHECK(fixture.Draft().has_value());
+    CHECK(Need(fixture.workspace.Read(KeptKind::Draft, below)).has_value());
 }
 
 TEST_CASE("a file changed outside is not written over: while open, from a draft, from a backup") {
@@ -193,6 +196,17 @@ TEST_CASE("a file that changes while the game is asked is not written over eithe
     CHECK(outcome.state == SaveState::ChangedOutside);
     CHECK(ReadFile(fixture.file) == kTheirs);
     CHECK(fixture.Draft()->text == kMine);
+    // Another file that was read changes as well, and does so every time: it comes to an end.
+    WriteFile(fixture.file, kOld);
+    *times = 0;
+    const SaveOutcome never = Need(End(fixture.Begin(fixture.Request(), [times, other = fixture.root / "content/loot/kit.json"](const std::vector<Candidate>&) {
+        WriteFile(other, ReadFile(other) + " ");
+        ++*times;
+        return Result<CheckAnswer>(Clean());
+    })));
+    CHECK(never.state == SaveState::Draft);
+    CHECK(*times == 4);
+    CHECK(ReadFile(fixture.file) == kOld);
 }
 
 TEST_CASE("a file that was not there is made; one that appeared meanwhile is not written over") {

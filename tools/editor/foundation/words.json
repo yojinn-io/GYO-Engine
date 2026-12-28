@@ -57,6 +57,7 @@
     {"word": "save.left", "ja": "このマップには、保存していない変更のバックアップがあります。前回異常終了したか、別のウィンドウで開いています。復元すると、いまの内容と入れ替わります", "en": "There is a backup of unsaved changes to this map: the editor crashed, or another window has it open. Restoring it replaces what is here"},
     {"word": "save.take_up", "ja": "復元する", "en": "Restore"},
     {"word": "save.leave_left", "ja": "復元しない（コピーは残す）", "en": "Don't restore (a copy is kept)"},
+    {"word": "save.unread_draft", "ja": "読み込めない下書きがあります。そのまま残しています：{file}", "en": "There is a draft that cannot be read. It is kept as it is: {file}"},
     {"word": "save.unread_backup", "ja": "読み込めないバックアップがあります。そのまま残しています：{file}", "en": "There is a backup that cannot be read. It is kept as it is: {file}"},
     {"word": "save.no_backup", "ja": "バックアップを保存できませんでした。早めに保存してください", "en": "A backup of the changes could not be written. Save soon"},
     {"word": "save.keep_mine", "ja": "自分の変更を残す", "en": "Keep my changes"},
