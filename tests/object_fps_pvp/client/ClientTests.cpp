@@ -17092,6 +17092,7 @@ TEST_CASE("client: pack window: in the safehouse a double click opens it, items 
     CHECK_MESSAGE((PackIn(stage.Save(), "pocket_3") == std::vector<PW::CarriedItem>{{"nail_ammo", "pack_1", 0, 7}, {"nail_ammo", "pack_3", 0, 40}}), "[pvp-window-follows] written");
     DragFromTo(setup, pocket(1), pocket(2));
     REQUIRE_MESSAGE(FramesUntil(setup, [&] { return WindowRows(setup) == PackRows("釘 ×17", "", "釘 ×40"); }, 30), "[pvp-stow-page] onto the pack: " << WindowRows(setup) << says());
+    CHECK_MESSAGE(says() == "釘 ×10 → バッグ 1|", "[pvp-stow-page] all of it went: " << says());
     CHECK_MESSAGE((RowsOf(setup, "inv_pocket").find("[所持品 2|]") != std::string::npos && RowsOf(setup, "inv_pocket").find("[所持品 3|バックパック]") != std::string::npos),
                   "[pvp-stow-page] it changes no places with it: " << RowsOf(setup, "inv_pocket"));
     DragFromTo(setup, inWindow(2), pocket(0));
