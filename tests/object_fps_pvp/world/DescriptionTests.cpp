@@ -542,11 +542,13 @@ TEST_CASE("world: description: the box a monster point is drawn as holds every m
     REQUIRE_FALSE(content.monsterSpawns.empty());
     for (const Json::ObjectView& kind : Kinds()) {
         if (Text(kind, "kind") != "monsters") continue;
-        const auto size = The(Object(The(kind, "box")), "size").AsArray().value();
-        const auto along = [&](const std::size_t axis) { return static_cast<float>(size[axis].AsDouble().value()); };
+        std::vector<double> size;
+        const auto along = The(Object(The(kind, "box")), "size").AsArray();
+        for (const auto axis : along.value()) size.push_back(axis.AsDouble().value());
+        REQUIRE(size.size() == 3);
         for (const PW::MonsterSpawn& spawn : content.monsterSpawns) {
             const auto& body = content.characters.Of(spawn.character).bodySize;
-            const bool holds = along(0) >= 2.0F * body.radius && along(1) >= body.height && along(2) >= 2.0F * body.radius;
+            const bool holds = size[0] >= 2.0F * body.radius && size[1] >= body.height && size[2] >= 2.0F * body.radius;
             CHECK_MESSAGE(holds, "[pvp-description-monster-box] '" << spawn.id << "' is larger than the box of Monsters.cpp's PlaceableMonster");
         }
         return;
