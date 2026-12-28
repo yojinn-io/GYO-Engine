@@ -356,7 +356,7 @@ std::vector<ImRect> LettersIn(const ImGuiWindow& part) {
     return letters;
 }
 
-// No word is over another: letters beside each other meet at their edges at most.
+// No word is over another. The pictures of letters beside each other may meet at their edges.
 bool IsTextApart(const ImGuiWindow& part) {
     const std::vector<ImRect> letters = LettersIn(part);
     REQUIRE_FALSE(letters.empty());
@@ -1436,6 +1436,7 @@ TEST_CASE("the label of a place, which is over its numbers, does not push the ot
         const auto root = MakeTown(name);
         std::string text = ReadFile(DescriptionPath(ProjectFolder(root)));
         const std::string place = "\"en\": \"Position\"";
+        REQUIRE(text.find(place) != std::string::npos);
         for (std::size_t at = 0; (at = text.find(place, at)) != std::string::npos; at += label.size()) text.replace(at, place.size(), "\"en\": \"" + label + "\"");
         WriteFile(DescriptionPath(ProjectFolder(root)), text);
         User user(root, ProjectFolder(root));
@@ -2364,6 +2365,7 @@ TEST_CASE("of several, one that has not what the others have keeps what it has, 
     user.Enter({"properties", "1", "respawn", "seconds", "##value"}, "6");
     user.Tap(KeyCode::Enter);
     user.Map().Choose({1, 2});
+    std::array<int, 2> places{};
     for (const Language language : {Language::English, Language::Japanese}) {
         user.Window().Speak(language);
         for (const std::int32_t width : {1920, 1440, 1280, 1100}) {
@@ -2374,13 +2376,24 @@ TEST_CASE("of several, one that has not what the others have keeps what it has, 
             user.MoveOver({"properties", "1", "respawn", "###field.take_out"});
             for (int left = 0; left < 60 && context->HoveredId != back; ++left) user.MoveBy(-1);
             CHECK(user.WidthOf(back) >= SquareSide());
+            const ImVec2 icon = user.Mouse();
             // Nor does one touch another.
             for (int apart = 0; apart < 3; ++apart) {
                 CHECK(context->HoveredId == 0);
                 user.MoveBy(-1);
             }
+            // The button is in their row, or in the next under the value, not under its label.
+            const Widget fill{"properties", "1", "respawn", "###field.fill"};
+            user.MoveOver(fill);
+            const bool isBeside = std::abs(user.Mouse().y - icon.y) < SquareSide() / 2;
+            ++places[isBeside ? 1 : 0];
+            const float from = user.Mouse().x - static_cast<float>(user.WidthOf(IdOf(fill)));
+            const ImRect all = PartOf(fill).Rect();
+            CHECK((isBeside ? from < icon.x : from > all.Min.x + all.GetWidth() / 3));
         }
     }
+    CHECK(places[0] > 0);
+    CHECK(places[1] > 0);
     user.Command(KeyCode::Z);
     user.Activate({"properties", "1", "respawn", "###field.fill"});
     CHECK(Data(user, 1).find("\"seconds\":5}") != std::string::npos);
