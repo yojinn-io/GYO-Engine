@@ -16580,8 +16580,15 @@ TEST_CASE("client: extraction: cooperation: a settlement that comes in the safeh
     game.OtherLeaves();
     game.CutOff();
     REQUIRE(game.progress->leg == 1);
+    // The Match answers late: it does not know the settlement until the safehouse is played.
+    const auto settled = std::exchange(game.Match().ResourceMut<PW::SeatedPlayers>()->settledBefore, {});
+    REQUIRE(settled.contains(1));
     CutLink(setup, false);
-    REQUIRE(FramesUntil(setup, [&] { return game.InSafehouse() && !ReadBack(directory).body.match; }, 4000));
+    REQUIRE(FramesUntil(setup, [&] { return game.InSafehouse() && Canvas(setup) != "loading"; }, 4000));
+    setup.Frames(60);
+    REQUIRE_MESSAGE(ReadBack(directory).body.match, game.File());
+    game.Match().ResourceMut<PW::SeatedPlayers>()->settledBefore = settled;
+    REQUIRE(FramesUntil(setup, [&] { return !ReadBack(directory).body.match; }, 400));
     CHECK_MESSAGE(ReadBack(directory).record == (PC::PlayerRecord{1, 1}), "[pvp-res-record-late] " << game.File());
 }
 
