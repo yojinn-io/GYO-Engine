@@ -37,6 +37,12 @@ using RecordAt = std::function<std::optional<GYO::Engine::Json::ObjectView>(cons
 [[nodiscard]] Problems CheckValue(const Field& field, const GYO::Engine::Json::Value& value, const ListIds& lists,
                                   const RecordAt& recordAt = {});
 
+// Every value the fields say there is in data, also those in a group, a list and a one_of (the cases it is, by what it
+// has), each with its member as a problem names it. What is of another kind than its field says is not gone into.
+// Whether it belongs there is not asked: what is written refers to what it names all the same.
+using ValueVisitor = std::function<void(const Field& field, const GYO::Engine::Json::Value& value, const std::string& member)>;
+void VisitValues(const std::vector<Field>& fields, const GYO::Engine::Json::ObjectView& data, const ValueVisitor& visit);
+
 struct Placement final {
     Three at{};
     std::optional<double> yaw{}; // none: the description's own

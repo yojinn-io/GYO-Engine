@@ -393,8 +393,8 @@
     "tools-level-objects-declaration 第 3.3 節"
    ],
    "file": "tools/editor/foundation/src/Values.cpp",
-   "find": "return Quoted(list->second.front());",
-   "replace": "return Quoted(list->second.back());",
+   "find": "return detail::Quoted(list->second.front());",
+   "replace": "return detail::Quoted(list->second.back());",
    "target": "gyo_editor_tests",
    "cases": "a new thing has the values*",
    "expect": "NewValues\\(\\*description\\.FindKind\\(\"chests\"\\)"
@@ -812,8 +812,8 @@
     "tools-level-objects-declaration K-10"
    ],
    "file": "tools/editor/foundation/src/JsonRead.cpp",
-   "find": "                found = true;\n                change(member.value);",
-   "replace": "                static_cast<void>(change);",
+   "find": "            found |= member.key == name;\n            if (member.key == name && takesOut) continue;",
+   "replace": "            if (member.key == name) continue;",
    "target": "gyo_editor_tests",
    "cases": "saved without a change*",
    "expect": "LinesNotIn\\(moved"
@@ -1345,8 +1345,8 @@
     "tools-level-objects-declaration 第 8.1 節"
    ],
    "file": "tools/editor/foundation/src/JsonRead.cpp",
-   "find": "if (!found && value) change(std::nullopt);",
-   "replace": "if (!found && value) change(std::nullopt);\n    else if (!found) { writer.Key(first); writer.BeginObject(); writer.EndObject(); }",
+   "find": "    if (!found && value) {",
+   "replace": "    if (!found && !value) { writer.Key(name); writer.BeginObject(); writer.EndObject(); }\n    if (!found && value) {",
    "target": "gyo_editor_tests",
    "cases": "a value is set\\, put into*",
    "expect": "respawn"

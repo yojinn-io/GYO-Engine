@@ -185,7 +185,7 @@ private:
         std::set<std::string, std::less<>> seen;
         std::size_t index = 0;
         for (const Json::Value value : array) {
-            const std::string member = where + "[" + std::to_string(index++) + "]";
+            const std::string member = detail::JoinPlace(where, index++);
             Value(field.fields.front(), value, member);
             const auto object = value.AsObject();
             const auto name = !field.unique.empty() && object ? object->Find(field.unique) : std::nullopt;
@@ -266,7 +266,7 @@ public:
         case FieldType::Reference: {
             const auto list = lists_.find(ListKey(field.list, field.byFile));
             if (list == lists_.end() || list->second.empty()) return Lacks(where, {"place.list", {{"list", field.list}}});
-            return Quoted(list->second.front());
+            return detail::Quoted(list->second.front());
         }
         case FieldType::Group: return Object(field.fields, where);
         case FieldType::OneOf: {
@@ -283,7 +283,7 @@ public:
             if (!field.unique.empty() && field.min > 1.0) return Lacks(where, {"place.copy", {}});
             std::string text = "[";
             for (std::size_t index = 0; static_cast<double>(index) < field.min.value_or(0); ++index) {
-                const auto one = Value(field.fields.front(), where + "[" + std::to_string(index) + "]");
+                const auto one = Value(field.fields.front(), detail::JoinPlace(where, index));
                 if (!one) return std::nullopt;
                 text += (index == 0 ? "" : ",") + *one;
             }
@@ -304,14 +304,6 @@ private:
         return std::nullopt;
     }
 
-    static std::string Quoted(const std::string_view value) {
-        std::string text;
-        Json::Writer writer(text);
-        writer.String(value);
-        (void)writer.Finish();
-        return text;
-    }
-
     static std::string Plain(const Field& field) {
         switch (field.type) {
         case FieldType::Number:
@@ -327,7 +319,7 @@ private:
         case FieldType::Position: return "[0, 0, 0]";
         case FieldType::Size: return "[1, 1, 1]";
         case FieldType::Color: return "[0.5, 0.5, 0.5]";
-        case FieldType::Choice: return Quoted(field.choices.front().value);
+        case FieldType::Choice: return detail::Quoted(field.choices.front().value);
         default: return "\"\""; // Text, Id
         }
     }
@@ -336,6 +328,31 @@ private:
     const RecordAt& recordAt_;
     const bool isFilling_;
 };
+
+void Visit(const std::vector<Field>& fields, const Json::ObjectView& data, const std::string& where, const ValueVisitor& visit);
+
+void VisitOne(const Field& field, const Json::Value& value, const std::string& member, const ValueVisitor& visit) {
+    visit(field, value, member);
+    if (field.type == FieldType::List) {
+        const auto list = value.AsArray();
+        std::size_t index = 0;
+        if (!list) return;
+        for (const Json::Value one : *list) VisitOne(field.fields.front(), one, detail::JoinPlace(member, index++), visit);
+    } else if (field.type == FieldType::Group || field.type == FieldType::OneOf) {
+        const auto object = value.AsObject();
+        if (!object) return;
+        Visit(field.fields, *object, member, visit);
+        for (const Case& one : field.cases) {
+            if (object->Find(one.by)) Visit(one.fields, *object, member, visit);
+        }
+    }
+}
+
+void Visit(const std::vector<Field>& fields, const Json::ObjectView& data, const std::string& where, const ValueVisitor& visit) {
+    for (const Field& field : fields) {
+        if (const auto value = data.Find(field.name)) VisitOne(field, *value, detail::Join(where, field.name), visit);
+    }
+}
 
 std::map<std::string, std::string> PlaceOf(const Kind& kind, const Placement& where) {
     std::string at;
@@ -371,6 +388,10 @@ Problems CheckValue(const Field& field, const Json::Value& value, const ListIds&
     Checker checker(lists, recordAt);
     checker.Value(field, value, field.name);
     return std::move(checker.problems);
+}
+
+void VisitValues(const std::vector<Field>& fields, const Json::ObjectView& data, const ValueVisitor& visit) {
+    Visit(fields, data, "", visit);
 }
 
 std::optional<Problem> WhyNoNew(const Kind& kind, const ListIds& lists, const RecordAt& recordAt) {
