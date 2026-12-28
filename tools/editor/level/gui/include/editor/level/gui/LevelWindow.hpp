@@ -52,8 +52,10 @@ public:
     void DrawProperties(const editor::gui::Speech& speech);
     // Whether the author went to a thing one of them is about.
     [[nodiscard]] bool DrawProblems(const editor::gui::Speech& speech);
-    // What the mouse and the keys do now, on the line that has begun.
-    void DrawHints(const editor::gui::Speech& speech) const;
+    // What the mouse and the keys do now.
+    [[nodiscard]] std::vector<editor::gui::Hint> Hints(const editor::gui::Speech& speech) const;
+    // The most lines they take, whatever is chosen: the view does not change its size when something is.
+    [[nodiscard]] static std::size_t HintLines(const editor::gui::Speech& speech, float width);
 
     void Undo();
     void Redo();
@@ -144,7 +146,7 @@ private:
     void DrawFrame(const MapView::Seen& seen, const ObjectBox& box, ImU32 color) const;
     void DrawHeld(const editor::gui::Speech& speech, const MapView::Seen& seen) const;
     void DrawHandles(const MapView::Seen& seen) const;
-    void DrawNotice(const editor::gui::Speech& speech, const MapView::Seen& seen);
+    void DrawNotice(const editor::gui::Speech& speech, const MapView::Seen& seen, float under);
     void DrawDifferences(const editor::gui::Speech& speech) const;
 
     // Whether it is about a thing in this map: the game may name one of another map's.
