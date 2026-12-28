@@ -399,6 +399,10 @@ Engine 機制
 | 在不准用物品的地圖要求使用，拒絕的字是「ここでは捨てられない」（#682 給丟東西寫的）；要不要改成「ここではできない」問使用者（畫面用詞） | 受傷與用藥 B 的設計審查，2026-12-29 | `v8-product-pvp-effects-inventory` 動工前 |
 | AssetBuilder 的物品轉換器輸出版本 5，但寫不出 `use` 與 `look.icon`；出貨的物品檔是手寫的，現在不受影響 | 受傷與用藥 B 的純淨審查，2026-12-29 | 可以使用的物品要由 AssetBuilder 產生時 |
 | 自動突變用 `tests/common/mutation/select.json` 的對應表決定跑哪個測試執行檔，一個檔案只能寫一個；由兩個執行檔守的檔案會誤報成沒抓到（#696：`UiText.cpp` 4 條，由 `gyo_ui_text_cache_tests` 守；#693：11 條，由 `world` 守）。讓一個檔案可以寫多個執行檔 | #696、#693 的突變分類，2026-12-29 | `v8-arch-gyo2-tools-data-h4` 合併後（它也改這個檔） |
+| `games/object_fps_pvp/src/client/ClientWorld.cpp` 的 `ShowOverheads` 一個函式做完名牌的狀態、位置和更新，太大；拆成自己的檔案 | `v8-product-pvp-hud-crosshair` 的純淨審查，2026-12-29 | 下次要改名牌的功能時 |
+| `games/object_fps_pvp/src/client/HudView.cpp` 的 `SetCard`：牌的版面用七個互斥的布林表示，加一種版面要改三處；改成 enum | `v8-product-pvp-hud-crosshair` 的純淨審查，2026-12-29 | 要加第三種牌的版面時 |
+| `ClientWorld.cpp` 的 `TextPicture`：遊戲自己截斷長名字，會切開組合字；改用 `gyo.ui` 的省略號功能（要先公開） | `v8-product-pvp-hud-crosshair` 的純淨審查，2026-12-29 | `gyo.ui` 公開省略號功能時，最晚在玩家名字開放輸入 emoji 之前 |
+| `FocusCardSettings`、`kHoldRing`、`kFlash` 的名字跟不上用途（圈也表示換彈，紅邊也表示低體力）；一起改名 | `v8-product-pvp-hud-crosshair` 的純淨審查，2026-12-29 | `v8-product-pvp-hud-crosshair` 合併後 |
 
 ### 觀察中（發生了才做，`leftovers` 讀不到）
 
