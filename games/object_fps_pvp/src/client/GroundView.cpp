@@ -79,8 +79,7 @@ std::vector<GroundItemSnapshot> GroundItemsOf(K::World& world) {
             // container's contents is sent).
             const auto tree = PW::ItemTree::OfPlayer(*rules, world, world, world, own);
             const auto lying = PW::ItemTree::OfGround(*rules, world, world, world, id, item->definition);
-            shown.fits = !OwnRefusal(PW::PlayerAction::PickUp, *rules, playing, item) &&
-                         !PW::PlanPickup(tree, id, *item, shown.count, lying.HeightOf(id)).refused;
+            shown.fits = !PW::PlanPickup(tree, id, *item, shown.count, lying.HeightOf(id)).refused;
             shown.allowed = !OwnRefusal(shown.searchable ? PW::PlayerAction::Search : PW::PlayerAction::PickUp, *rules, playing, item);
         }
         ground.push_back(std::move(shown));

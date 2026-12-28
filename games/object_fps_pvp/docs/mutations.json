@@ -3369,7 +3369,7 @@
     "map-is-map declaration 2.3 (review of steps 2-3: every composition a World can play is checked once, when the rules load)"
    ],
    "file": "games/object_fps_pvp/src/world/Rules.cpp",
-   "find": "        if (!Compose(LayersOf(rules, PlayEnd::Solo, rules.solo, stage), PlayEnd::Solo, composed, error)) return std::nullopt;",
+   "find": "        if (!plays(PlayEnd::Solo, rules.solo)) return std::nullopt;",
    "replace": "",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: rule layers that name*",
@@ -14784,8 +14784,8 @@
     "focus-card-declaration 3.3"
    ],
    "file": "games/object_fps_pvp/src/client/GroundView.cpp",
-   "find": "    if (!action) {\n        WriteCard(card, {}, {});\n        return {};\n    }\n",
-   "replace": "",
+   "find": "if (!action || !item->allowed) {",
+   "replace": "if (!item->allowed) {",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: without the interface*",
    "expect": "pvp-focus-card-no-lines"
@@ -17515,8 +17515,8 @@
     "pvp-stash-layout-declaration J5"
    ],
    "file": "games/object_fps_pvp/src/client/InventoryScreen.cpp",
-   "find": "!released.to && !back) Miss(g, released.from, lines->lines);",
-   "replace": "!released.to && !back) static_cast<void>(lines);",
+   "find": "!released.to && !back) {",
+   "replace": "false && !back) {",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: stash: a single player opens it at the stash chest*",
    "expect": "pvp\\-stash\\-missed"
@@ -17528,8 +17528,8 @@
     "pvp-stash-layout-declaration J5"
    ],
    "file": "games/object_fps_pvp/src/client/InventoryScreen.cpp",
-   "find": "!released.to && !back) Miss(",
-   "replace": "!released.to) Miss(",
+   "find": "!released.to && !back) {",
+   "replace": "!released.to) {",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: stash: a single player opens it at the stash chest*",
    "expect": "pvp\\-stash\\-missed"
@@ -18256,8 +18256,8 @@
     "pvp-safehouse-body-declaration J7"
    ],
    "file": "games/object_fps_pvp/src/world/PlayerActions.cpp",
-   "find": "return asked.weapon->magazine ? RefuseWorn(asked) : std::nullopt;",
-   "replace": "return asked.weapon->magazine ? std::nullopt : RefuseWorn(asked);",
+   "find": "asked.weapon->magazine && !asked.rules.tables.playerActions.fireGuns",
+   "replace": "asked.weapon->magazine && false",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: wear: in the safehouse no shot*",
    "expect": "pvp\\-wear\\-no\\-fire"
@@ -18373,8 +18373,8 @@
     "pvp-stage-item-rules-declaration 2.7"
    ],
    "file": "games/object_fps_pvp/src/world/PlayerActions.cpp",
-   "find": "return asked.weapon->magazine ? RefuseWorn(asked) : std::nullopt;",
-   "replace": "return RefuseWorn(asked);",
+   "find": "asked.weapon->magazine && !asked.rules.tables.playerActions.fireGuns",
+   "replace": "!asked.rules.tables.playerActions.fireGuns",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: player actions: the shipped rules answer*",
    "expect": "pvp-act-table-fists"
