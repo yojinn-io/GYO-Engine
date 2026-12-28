@@ -37,6 +37,9 @@ public:
     [[nodiscard]] const MapEntry& Map() const noexcept { return map_; }
     [[nodiscard]] const Scene& Objects() const noexcept { return history_.Current(); }
     [[nodiscard]] const Solid& Walls() const noexcept { return solid_; }
+    // Where a person can stand that is nearest to over or beside a point: on the ground under it or up to 2 m to its
+    // side, in the map, in no wall and in no thing. None where there is no such place.
+    [[nodiscard]] std::optional<GYO::Engine::Math::Vec3> StandingBy(GYO::Engine::Math::Vec3 point) const;
     // Where what is here now is kept.
     [[nodiscard]] KeptIn WhereKept() const;
     [[nodiscard]] std::string DraftPath() const { return workspace_.PathOf(KeptKind::Draft, *map_.scene); }
@@ -149,6 +152,7 @@ private:
           FileVersion base, FileVersion draft);
 
     [[nodiscard]] Problems Check(const Scene& scene) const;
+    [[nodiscard]] bool IsOnMap(GYO::Engine::Math::Vec3 point) const;
     [[nodiscard]] Result<std::shared_ptr<const SceneObject>> Find(std::uint64_t id) const;
     // PutAt, when it fits there.
     [[nodiscard]] Result<std::shared_ptr<const SceneObject>> Placed(const SceneObject& object, const Placement& place) const;

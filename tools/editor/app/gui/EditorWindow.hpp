@@ -1,6 +1,7 @@
 #pragma once
 
 #include "editor/data/gui/DataWindow.hpp"
+#include "editor/foundation/Play.hpp"
 #include "editor/foundation/Project.hpp"
 #include "editor/foundation/Saving.hpp"
 #include "editor/foundation/Settings.hpp"
@@ -17,6 +18,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 // The editor's window: which game is open, what this computer remembers, and the places of a workspace's parts (the
@@ -68,6 +70,11 @@ public:
     // Everything that is open, together; while one goes on, once more after it.
     void Save();
     [[nodiscard]] bool Saving() const noexcept { return wantsSave_ || (save_ && save_->Going()) || (map_ && map_->Saving()); }
+    // Starts the game on the map that is open, from the place in the middle of its view, once everything is saved.
+    // Nothing while there is no map, or a game is being started already.
+    void Play();
+    // The games that are played, for one who goes on after the window: they end with what is returned.
+    [[nodiscard]] std::vector<std::unique_ptr<editor::Play>> TakePlays() { return std::exchange(plays_, {}); }
     // The game found above a folder that is none.
     [[nodiscard]] const std::optional<Project>& Found() const noexcept { return found_; }
 
@@ -101,6 +108,14 @@ private:
     void HearGame(SharedSave::Clock::time_point now);
     void BeginSave(SharedSave::Clock::time_point now);
     void AskGame(GameCheck::Clock::time_point now);
+    [[nodiscard]] bool CanPlay() const;
+    // A game is on its way to its window.
+    [[nodiscard]] bool Starting() const;
+    void BeginPlay();
+    void StartGame(PlayRequest from);
+    void HearPlays(editor::Play::Clock::time_point now);
+    // The files whose changes are not in the game.
+    [[nodiscard]] std::string NotInGame() const;
     // The one open maps and data are of; it may be another than the one that is read by now.
     [[nodiscard]] std::shared_ptr<const Project> GameOfOpen() const;
     [[nodiscard]] Workspace WorkspaceOf(const Project& project) const;
@@ -149,6 +164,8 @@ private:
     void DrawLanguages();
     void DrawBuild(const gui::Speech& speech, Frame& frame);
     void DrawBuildGone(const gui::Speech& speech, Frame& frame);
+    // What there is to say, or to ask, of playing.
+    void DrawPlaySaid(const gui::Speech& speech);
     void DrawPlaces(const gui::Speech& speech, Frame& frame);
     // The buttons that put the sides away, at the foot of what is between them.
     void DrawSideButtons(const gui::Speech& speech);
@@ -187,6 +204,11 @@ private:
     std::optional<SharedSave> save_; // the last one
     bool wantsSave_ = false;
     GameCheck check_;
+    std::optional<PlayRequest> toPlay_; // once the save has ended
+    std::vector<std::unique_ptr<editor::Play>> plays_;
+    std::optional<Phrase> playSaid_; // until it is closed, or the next one
+    bool asksToPlay_ = false;        // without what is not in the game
+    Problems playProblems_;          // of the last
     std::optional<NotOpened> notOpened_;
     std::optional<Leaving> leaving_;
     bool showsProblems_ = false;

@@ -24,6 +24,9 @@ namespace Os = GYO::Engine::OS;
 
 constexpr std::int64_t kBakeVersion = 1;
 constexpr std::string_view kInspect = "inspect";
+constexpr std::string_view kMain = "main";
+// Of what a program prints, which a game does as long as it is played.
+constexpr std::size_t kMostPrinted = 8192;
 
 // Where the repository keeps its builds, one folder each; none above the project.
 std::optional<std::string> BuildsAbove(std::string folder) {
@@ -39,19 +42,10 @@ std::optional<std::string> BuildsAbove(std::string folder) {
     }
 }
 
-// Removes the files of a question when it is over. What stays is only litter in the editor's own folder.
-class Litter final {
-public:
-    explicit Litter(std::vector<std::string> paths) : paths_(std::move(paths)) {}
-    Litter(const Litter&) = delete;
-    Litter& operator=(const Litter&) = delete;
-    ~Litter() {
-        for (const std::string& path : paths_) static_cast<void>(RemoveIfPresent(path));
-    }
-
-private:
-    std::vector<std::string> paths_;
-};
+std::optional<std::string> ProgramOf(const GameBuild& build, const std::string_view role) {
+    const auto program = build.programs.find(role);
+    return program != build.programs.end() ? std::optional(program->second) : std::nullopt;
+}
 
 // Both lists are there only when the game has something to say in them, and an older game does not know them.
 Result<void> ReadUnread(const Json::ObjectView& root, std::vector<CheckAnswer::Unread>& unread) {
@@ -90,28 +84,41 @@ Result<std::string> Ask(const GameBuild& build, std::vector<std::string> argumen
         return Base::Err(Error::Make(ErrorCode::NotBuilt, "the build has no program that answers", build.directory));
     }
     arguments.insert(arguments.begin(), *program);
-    std::string printed;
-    const auto ended = Os::Process::Run(arguments, [&](const std::string_view piece) { printed += piece; });
-    if (!ended) {
-        const bool missing = ended.error().code == Os::OSErrorCode::NotFound;
-        return Base::Err(Error::Make(missing ? ErrorCode::NotBuilt : ErrorCode::ProgramFailed, "the game's program did not start",
-                                     Base::CauseDetail(ended.error(), *program)));
-    }
-    if (ended->code != 0) {
-        const std::string end = ended->code ? "exit status " + std::to_string(*ended->code) : "ended by a signal";
-        return Base::Err(Error::Make(ErrorCode::ProgramFailed, "the game's program failed", end + "\n" + printed));
-    }
+    const auto printed = RunProgram(arguments);
+    if (!printed) return printed;
     auto text = ReadTextIfPresent(answer);
     if (!text) return Base::Err(std::move(text).error());
-    if (!*text) return Base::Err(Error::Make(ErrorCode::ProgramFailed, "the game's program left no answer", printed));
+    if (!*text) return Base::Err(Error::Make(ErrorCode::ProgramFailed, "the game's program left no answer", *printed));
     return std::move(**text);
 }
 
 } // namespace
 
-std::optional<std::string> GameBuild::Inspect() const {
-    const auto program = programs.find(kInspect);
-    return program != programs.end() ? std::optional(program->second) : std::nullopt;
+std::optional<std::string> GameBuild::Inspect() const { return ProgramOf(*this, kInspect); }
+
+std::optional<std::string> GameBuild::Main() const { return ProgramOf(*this, kMain); }
+
+Result<std::string> RunProgram(const std::span<const std::string> command) {
+    std::string printed;
+    const auto ended = Os::Process::Run(command, [&](const std::string_view piece) {
+        printed += piece;
+        if (printed.size() > 2 * kMostPrinted) printed.erase(0, printed.size() - kMostPrinted);
+    });
+    if (printed.size() > kMostPrinted) {
+        // From the beginning of a line.
+        const std::size_t line = printed.find('\n', printed.size() - kMostPrinted);
+        printed.erase(0, line == std::string::npos ? printed.size() - kMostPrinted : line + 1);
+    }
+    if (!ended) {
+        const bool missing = ended.error().code == Os::OSErrorCode::NotFound;
+        return Base::Err(Error::Make(missing ? ErrorCode::NotBuilt : ErrorCode::ProgramFailed, "the game's program did not start",
+                                     Base::CauseDetail(ended.error(), command.empty() ? std::string() : command.front())));
+    }
+    if (ended->code != 0) {
+        const std::string end = ended->code ? "exit status " + std::to_string(*ended->code) : "ended by a signal";
+        return Base::Err(Error::Make(ErrorCode::ProgramFailed, "the game's program failed", end + "\n" + printed));
+    }
+    return printed;
 }
 
 std::string BakePath(const std::string& buildDirectory, const std::string& product) {
@@ -138,6 +145,15 @@ Result<GameBuild> ReadBuild(const std::string& buildDirectory, const std::string
             const auto file = program.value.AsString();
             if (!file) return Base::Err(detail::Invalid("a program is not a path", path));
             build.programs.emplace(program.key, *file);
+        }
+    }
+    if (root->Find("command")) {
+        const auto command = detail::RequireArray(*root, "command", path);
+        if (!command) return Base::Err(command.error());
+        for (const Json::Value word : *command) {
+            const auto text = word.AsString();
+            if (!text) return Base::Err(detail::Invalid("the command is not made of texts", path));
+            build.command.emplace_back(*text);
         }
     }
     return build;
@@ -262,7 +278,7 @@ Result<CheckAnswer> CheckGame(const GameBuild& build, const std::string& content
         made.push_back(files + "candidate-" + std::to_string(request.replace.size()) + ".json");
         request.replace.push_back({candidate.path, made.back()});
     }
-    const Litter litter(std::move(made));
+    const detail::Litter litter(std::move(made));
     for (std::size_t at = 0; at < candidates.size(); ++at) {
         if (auto written = WriteTextReplacing(request.replace[at].file, candidates[at].text); !written) return Base::Err(std::move(written).error());
     }
@@ -276,7 +292,7 @@ Result<CheckAnswer> CheckGame(const GameBuild& build, const std::string& content
 
 Result<std::string> DescribeGame(const GameBuild& build, const std::string& workFolder) {
     const std::string answer = workFolder + "/" + UniqueName() + "-description.json";
-    const Litter litter({answer});
+    const detail::Litter litter({answer});
     return Ask(build, {"describe", answer}, answer);
 }
 

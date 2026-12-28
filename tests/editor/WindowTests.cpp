@@ -399,10 +399,17 @@ std::string Data(User& user, const std::uint64_t id) {
 }
 
 // The game's program answers every question with these problems.
+// Where the game's stand-in finds what it is to do (InspectProbe.cpp).
+fs::path GivenOf(const fs::path& root) {
+    return Workspace(Utf8(root / "user"), "object_fps_pvp", Need(OpenProject(ProjectFolder(root))).folder).Folder();
+}
+
 void BuildGame(const fs::path& root, const std::string& problems = "[]") {
     WriteFile(root / "build/target/_build/core/content/object_fps_pvp/bake.json",
-              std::string(R"({"version": 1, "programs": {"inspect": ")") + GYO_EDITOR_INSPECT_PROBE + "\"}}");
+              std::string(R"({"version": 1, "programs": {"inspect": ")") + GYO_EDITOR_INSPECT_PROBE + R"(", "main": ")" + GYO_EDITOR_INSPECT_PROBE +
+                  R"("}, "command": [")" + GYO_EDITOR_INSPECT_PROBE + R"(", "update", ")" + Utf8(GivenOf(root)) + "\"]}");
     const Workspace workspace(Utf8(root / "user"), "object_fps_pvp", Need(OpenProject(ProjectFolder(root))).folder);
+    WriteFile(workspace.Folder() + "/given_play_answer.json", ReadFile(kContract / "play_answer.json"));
     WriteFile(workspace.Folder() + "/given_answer.json",
               R"({"schema": "gyo.check_answer", "version": 1, "checked": ["scenes/town.json"], "problems": )" + problems + "}");
     WriteFile(workspace.Folder() + "/given_description.json", ReadFile(DescriptionPath(ProjectFolder(root))));
@@ -552,7 +559,7 @@ TEST_CASE("a map without a ground of its own is drawn with its floor, at its hei
 
 // The game does not answer while it is there.
 fs::path WaitOf(const fs::path& root) {
-    return fs::path(Workspace(Utf8(root / "user"), "object_fps_pvp", Need(OpenProject(ProjectFolder(root))).folder).Folder()) / "given_wait";
+    return GivenOf(root) / "given_wait";
 }
 
 
@@ -1364,6 +1371,26 @@ TEST_CASE("a button goes beside the one before it where there is room for all of
         }
         CHECK(times[0] > 0);
         CHECK(times[1] > 0);
+    };
+    user.Frames(1);
+    CHECK(alsoDraw == nullptr);
+}
+
+TEST_CASE("the icon of playing is a full one") {
+    User user(MakeTown("window-play-icon"));
+    user.Settle();
+    alsoDraw = [] {
+        ImDrawList& list = *ImGui::GetWindowDrawList();
+        const int first = list.VtxBuffer.Size;
+        Gui::DrawIcon("play", {0, 0}, 22, IM_COL32_BLACK);
+        REQUIRE(list.VtxBuffer.Size == first + 4);
+        const ImDrawVert& low = list.VtxBuffer[first];
+        const ImDrawVert& high = list.VtxBuffer[first + 2];
+        const ImTextureData& picture = *ImGui::GetIO().Fonts->TexData;
+        const auto along = [](const float from, const float to, const int size) { return static_cast<int>((from + to) / 2 * static_cast<float>(size)); };
+        const auto* const pixel = static_cast<const std::uint8_t*>(
+            ImGui::GetIO().Fonts->TexData->GetPixelsAt(along(low.uv.x, high.uv.x, picture.Width), along(low.uv.y, high.uv.y, picture.Height)));
+        CHECK(pixel[picture.BytesPerPixel - 1] == 255); // the middle, of which an outline has nothing
     };
     user.Frames(1);
     CHECK(alsoDraw == nullptr);
@@ -3308,6 +3335,172 @@ TEST_CASE("a build made while the editor is open is asked") {
     user.Until([&] { return !user.Map().Wrong().empty(); });
     user.Settle();
     CHECK_FALSE(Says("まだビルドされていない"));
+}
+
+// The questions the game was opened with, by when.
+std::vector<std::string> Played(const fs::path& root) {
+    std::vector<std::string> questions;
+    std::error_code none;
+    for (const auto& one : fs::directory_iterator(GivenOf(root) / "played", none)) questions.push_back(one.path().filename().string());
+    std::ranges::sort(questions);
+    for (std::string& one : questions) one = ReadFile(GivenOf(root) / "played" / one);
+    return questions;
+}
+const Widget kPlay{"bar", "###play"};
+const std::string kStarting = "ゲームを準備中";
+
+// The ground at a place, from over it.
+void LookAt(User& user, const float x, const float z, const float yaw = 0) {
+    LastView above;
+    above.map = "town";
+    above.pitch = 1.0;
+    above.yaw = yaw;
+    above.eye = {x - std::sin(yaw) * 10 / std::tan(1.0F), 11, z - std::cos(yaw) * 10 / std::tan(1.0F)};
+    user.Map().LookFrom(above);
+    user.Settle();
+}
+
+TEST_CASE("the game is played from the middle of the view, the way one looks, with what was changed") {
+    const auto root = MakeTown("window-play");
+    BuildGame(root);
+    WriteFile(GivenOf(root) / "given_play_wait", "");
+    User user(root, ProjectFolder(root));
+    user.Settle();
+    user.Map().Choose({804});
+    user.Tap(KeyCode::Delete);
+    LookAt(user, 12, 12, 0.5F);
+    user.Activate(kPlay);
+    user.Until([&] { return Played(root).size() == 1; });
+    CHECK(ReadFile(ContentFolder(root) / kPath).find("804") == std::string::npos); // saved before
+    CHECK(ReadFile(GivenOf(root) / "updated") == ".");
+    const auto question = Need(GYO::Engine::Json::Parse(Played(root).front()));
+    const auto asked = *question.Root().AsObject();
+    CHECK(*asked.Find("map")->AsString() == "town");
+    CHECK(Need(asked.Find("yaw")->AsDouble()) == doctest::Approx(0.5));
+    std::vector<double> at;
+    for (const auto number : *asked.Find("at")->AsArray()) at.push_back(Need(number.AsDouble()));
+    REQUIRE(at.size() == 3);
+    CHECK(at[0] == doctest::Approx(12).epsilon(0.02));
+    CHECK(at[1] == doctest::Approx(1));
+    CHECK(at[2] == doctest::Approx(12).epsilon(0.02));
+    user.Until([] { return !Says(kStarting); });
+    CHECK_FALSE(Says("そこには立てない"));
+    // Another beside it, with the key.
+    user.Command(KeyCode::P);
+    CHECK(Says(kStarting));
+    user.Command(KeyCode::P); // one at a time is started
+    user.Until([&] { return Played(root).size() == 2 && !Says(kStarting); });
+    user.Settle();
+    CHECK(Played(root).size() == 2);
+    fs::remove(GivenOf(root) / "given_play_wait");
+    // The window goes, and what is played is still there to wait for.
+    const auto plays = user.Window().TakePlays();
+    CHECK(plays.size() <= 2);
+}
+
+TEST_CASE("the window that goes leaves the games that are played to who waits for them") {
+    const auto root = MakeTown("window-play-goes");
+    BuildGame(root);
+    const fs::path open = GivenOf(root) / "given_play_wait";
+    WriteFile(open, "");
+    std::vector<std::unique_ptr<editor::Play>> plays;
+    {
+        User user(root, ProjectFolder(root));
+        user.Settle();
+        user.Command(KeyCode::P);
+        user.Until([&] { return Played(root).size() == 1 && !Says(kStarting); });
+        plays = user.Window().TakePlays();
+    }
+    REQUIRE(plays.size() == 1);
+    static_cast<void>(plays.front()->Hear(editor::Play::Clock::now()));
+    CHECK_FALSE(plays.front()->IsOver());
+    fs::remove(open);
+    plays.clear(); // it has ended
+}
+
+TEST_CASE("where nobody can stand nothing is played; a game that began elsewhere says so") {
+    const auto root = MakeTown("window-play-place");
+    BuildGame(root);
+    User user(root, ProjectFolder(root));
+    user.Settle();
+    LookAt(user, 40, 12);
+    user.Command(KeyCode::P);
+    user.Settle();
+    CHECK(Says("ここには立てません"));
+    CHECK_FALSE(Says(kStarting));
+    WriteFile(GivenOf(root) / "given_play_answer.json", ReadFile(kContract / "play_answer_moved.json"));
+    LookAt(user, 12, 12);
+    user.Command(KeyCode::P);
+    user.Settle();
+    CHECK_FALSE(Says("ここには立てません"));
+    user.Until([] { return Says("出現位置から始めました"); });
+    CHECK(Played(root).size() == 1);
+    user.Activate({"play", "###close"});
+    user.Settle();
+    CHECK_FALSE(Says("出現位置から始めました"));
+}
+
+TEST_CASE("what the game does not take is asked about before it is played without") {
+    const auto root = MakeTown("window-play-drafts");
+    BuildGame(root, R"([{"path": "scenes/town.json", "object": 803, "member": "table", "detail": "why"}])");
+    User user(root, ProjectFolder(root));
+    user.Settle();
+    user.Map().Choose({804});
+    user.Tap(KeyCode::Delete);
+    LookAt(user, 12, 12);
+    const std::string asked = "まだゲームに反映されていないファイルがあります：scenes/town.json";
+    user.Command(KeyCode::P);
+    user.Until([&] { return Says(asked); });
+    CHECK(Played(root).empty());
+    user.Activate({"play", "###fix"});
+    user.Settle();
+    CHECK_FALSE(Says(asked));
+    CHECK(Says("ゲームがこの物を読み込めません")); // the problems are shown
+    CHECK(Played(root).empty());
+    user.Command(KeyCode::P);
+    user.Until([&] { return Says(asked); });
+    user.Activate({"play", "###without"});
+    user.Until([&] { return Played(root).size() == 1; });
+    CHECK_FALSE(Says(asked));
+    CHECK(ReadFile(ContentFolder(root) / kPath).find("804") != std::string::npos); // as it was
+}
+
+TEST_CASE("a game that does not come, and one with the content of before, are among the problems") {
+    const auto root = MakeTown("window-play-fails");
+    BuildGame(root);
+    const fs::path given = GivenOf(root);
+    User user(root, ProjectFolder(root));
+    user.Settle();
+    const auto play = [&] {
+        user.Command(KeyCode::P);
+        user.Until([] { return !Says(kStarting); });
+        user.Settle();
+    };
+    WriteFile(given / "given_update_status", "3");
+    play();
+    CHECK(Says("前の内容で始めます"));
+    CHECK(Says("exit status 3"));
+    CHECK_FALSE(Says("問題なし"));
+    CHECK(Says("said by the probe"));
+    CHECK(Played(root).size() == 1);
+    fs::remove(given / "given_update_status");
+    fs::remove(given / "given_play_answer.json");
+    WriteFile(given / "given_play_status", "1");
+    play();
+    CHECK_FALSE(Says("前の内容で始めます")); // of the one before
+    CHECK(Says("テストプレイを始められませんでした"));
+    CHECK(Says("exit status 1"));
+    // It is closed before it began: nothing is wrong.
+    WriteFile(given / "given_play_status", "0");
+    play();
+    CHECK_FALSE(Says("テストプレイを始められませんでした"));
+    WriteFile(given / "given_play_answer.json", ReadFile(kContract / "play_answer.json"));
+    WriteFile(given / "given_play_status", "7");
+    play();
+    user.Until([] { return Says("テストプレイが異常終了しました"); });
+    fs::remove(root / "build/target/_build/core/content/object_fps_pvp/bake.json");
+    play();
+    CHECK(Says("テストプレイを始められません。ゲームがまだビルドされていません"));
 }
 
 TEST_CASE("which of the two is not asked any more once there is nothing of mine") {

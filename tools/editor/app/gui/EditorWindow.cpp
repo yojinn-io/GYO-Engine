@@ -145,6 +145,10 @@ void EditorWindow::CloseMap() {
     save_.reset();
     wantsSave_ = false;
     check_ = {};
+    toPlay_.reset();
+    playSaid_.reset();
+    asksToPlay_ = false;
+    playProblems_.clear();
 }
 
 Workspace EditorWindow::WorkspaceOf(const Project& project) const { return {paths_.userFolder, project.description.product, project.folder}; }
@@ -305,6 +309,7 @@ Problems EditorWindow::GameProblems() const {
     for (const auto& one : {notReread_, notOfBuild_}) {
         if (one) all.push_back(*one);
     }
+    all.insert(all.end(), playProblems_.begin(), playProblems_.end());
     return all;
 }
 
@@ -394,6 +399,91 @@ void EditorWindow::AskGame(const GameCheck::Clock::time_point now) {
     GYO_ASSERT(begun.has_value()); // none goes on
 }
 
+// ---- playing
+
+bool EditorWindow::Starting() const {
+    return toPlay_ || std::ranges::any_of(plays_, [](const auto& play) { return !play->HasBegun(); });
+}
+
+bool EditorWindow::CanPlay() const { return map_ && !wanted_ && !refused_ && !Starting(); }
+
+void EditorWindow::Play() {
+    if (!CanPlay()) return;
+    playSaid_.reset();
+    asksToPlay_ = false;
+    toPlay_ = map_->PlayFrom();
+    if (!toPlay_) playSaid_ = Phrase{"play.no_room", {}};
+    else if (WhereKept() != KeptIn::File) Save();
+}
+
+void EditorWindow::BeginPlay() {
+    asksToPlay_ = asksToPlay_ && WhereKept() != KeptIn::File;
+    if (!toPlay_ || Saving()) return;
+    PlayRequest from = std::move(*toPlay_);
+    toPlay_.reset();
+    if (WhereKept() == KeptIn::File) StartGame(std::move(from));
+    else asksToPlay_ = true;
+}
+
+void EditorWindow::StartGame(PlayRequest from) {
+    playProblems_.clear();
+    const auto project = GameOfOpen();
+    const Workspace workspace = WorkspaceOf(*project);
+    plays_.push_back(std::make_unique<editor::Play>([project, workspace] { return BuildToAsk(*project, workspace); }, std::move(from), workspace.WorkFolder()));
+}
+
+void EditorWindow::HearPlays(const editor::Play::Clock::time_point now) {
+    const auto wrong = [&](const char* word, const Error& error) {
+        playProblems_.push_back({.severity = Severity::Warning, .message = Phrase{word, {}}, .detail = Base::Describe(error)});
+        showsProblems_ = true; // nothing else is seen of it
+    };
+    for (const auto& play : plays_) {
+        const editor::Play::News news = play->Hear(now);
+        if (news.notUpdated) wrong("play.not_updated", *news.notUpdated);
+        if (news.begun && news.begun->moved) playSaid_ = Phrase{"play.moved", {}};
+        if (!news.failed) continue;
+        wrong(play->HasBegun() ? "play.broke" : news.failed->code == ErrorCode::NotBuilt ? "play.not_built" : "play.not_started", *news.failed);
+    }
+    std::erase_if(plays_, [](const auto& play) { return play->IsOver(); });
+}
+
+std::string EditorWindow::NotInGame() const {
+    std::vector<std::string> files;
+    if (WhereKept(true) != KeptIn::File) files.push_back(*map_->Document().Map().scene);
+    if (data_) {
+        for (const auto& some : {data_->Document().Unkept(), data_->Document().Drafted()}) files.insert(files.end(), some.begin(), some.end());
+    }
+    std::ranges::sort(files);
+    const auto twice = std::ranges::unique(files);
+    files.erase(twice.begin(), twice.end());
+    std::string all;
+    for (const std::string& file : files) all += (all.empty() ? "" : ", ") + file;
+    return all;
+}
+
+void EditorWindow::DrawPlaySaid(const gui::Speech& speech) {
+    if (!playSaid_ && !asksToPlay_) return;
+    ImGui::BeginChild("play", {0, 0}, ImGuiChildFlags_AlwaysUseWindowPadding | ImGuiChildFlags_AutoResizeY);
+    if (asksToPlay_) {
+        gui::ColoredWrapped(color::kWarning, speech("play.drafts", {{"files", NotInGame()}}));
+        const bool fixes = ImGui::Button((speech("play.fix_first") + "###fix").c_str());
+        gui::BesideIfRoom(speech("play.without"));
+        const bool plays = ImGui::Button((speech("play.without") + "###without").c_str());
+        if (fixes || plays) asksToPlay_ = false;
+        if (fixes) showsProblems_ = true;
+        if (plays && CanPlay()) {
+            if (auto from = map_->PlayFrom()) StartGame(std::move(*from));
+            else playSaid_ = Phrase{"play.no_room", {}};
+        }
+    } else {
+        if (gui::IconButton("close", speech("play.close"), "###close")) playSaid_.reset();
+        ImGui::SameLine();
+        ImGui::AlignTextToFramePadding();
+        if (playSaid_) gui::ColoredWrapped(color::kWarning, speech(playSaid_->word));
+    }
+    ImGui::EndChild();
+}
+
 // ---- unsaved changes
 
 void EditorWindow::Leave(TW::CloseGuard& guard) {
@@ -438,6 +528,7 @@ void EditorWindow::UseKeys() {
     if (!(map_ || data_) || refused_ || !(io.KeyCtrl || io.KeySuper)) return;
     const auto pressed = [](const ImGuiKey key) { return ImGui::IsKeyPressed(key, false); };
     if (pressed(ImGuiKey_S)) Save();
+    if (pressed(ImGuiKey_P)) Play();
     if (io.WantTextInput || ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopup)) return; // the text's own
     if (ImGui::IsMouseDown(ImGuiMouseButton_Left)) return; // it has hold of something
     const auto step = [&](auto& shown) {
@@ -464,6 +555,8 @@ void EditorWindow::Draw(Frame& frame) {
     UseKeys();
     Guard(speech, frame.guard);
     BeginSave(now);
+    HearPlays(now);
+    BeginPlay();
     Leave(frame.guard);
     ReadWanted(frame.picture);
     frame.picture.eye.reset();
@@ -481,6 +574,7 @@ void EditorWindow::Draw(Frame& frame) {
         if (project_ && !refused_) {
             DrawBar(speech, frame);
             if (chosenBuild_ && !build_) DrawBuildGone(speech, frame);
+            DrawPlaySaid(speech);
             DrawPlaces(speech, frame);
         } else {
             DrawStart(speech, frame);
@@ -615,7 +709,8 @@ void EditorWindow::DrawState(const gui::Speech& speech) {
     const std::string problems = count == 0 ? speech("window.no_problems") : speech("window.problems", {{"count", std::to_string(count)}});
     const KeptIn kept = WhereKept();
     const bool isOpen = map_ || data_;
-    const std::string where = !isOpen ? std::string() : speech(Saving() ? "window.saving" : kept == KeptIn::File ? "save.done" : kept == KeptIn::Draft ? "window.draft" : "window.unsaved");
+    const char* const now = Saving() ? "window.saving" : Starting() ? "play.starting" : kept == KeptIn::File ? "save.done" : kept == KeptIn::Draft ? "window.draft" : "window.unsaved";
+    const std::string where = isOpen ? speech(now) : std::string();
     // At the right, or after what is said at the left when that reaches so far.
     ImGui::SameLine(0, kStateApart);
     ImGui::SetCursorPosX(std::max(ImGui::GetCursorPosX(), ImGui::GetWindowWidth() - stateWidth_ - ImGui::GetStyle().WindowPadding.x));
@@ -641,6 +736,14 @@ void EditorWindow::DrawState(const gui::Speech& speech) {
         if (redoes) showsData_ ? data_->Redo() : map_->Redo();
         // A draft may have become what the game takes, by a change to another file.
         if (button("window.save", kept != KeptIn::File && !Saving())) Save();
+        ImGui::SameLine();
+        ImGui::BeginDisabled(!CanPlay());
+        ImGui::PushStyleColor(ImGuiCol_Text, color::kGreen);
+        const bool plays = gui::IconTextButton("play", speech("play.play") + "###play");
+        ImGui::PopStyleColor();
+        ImGui::SetItemTooltip("%s", speech("play.what", {{"key", std::string(gui::kCommandKey) + "+P"}}).c_str());
+        ImGui::EndDisabled();
+        if (plays) Play();
     }
     ImGui::EndGroup();
     stateWidth_ = ImGui::GetItemRectSize().x;
@@ -649,7 +752,7 @@ void EditorWindow::DrawState(const gui::Speech& speech) {
 void EditorWindow::DrawProblems(const gui::Speech& speech) {
     ImGui::BeginChild("problems", {0, kProblemsHeight}, ImGuiChildFlags_AlwaysUseWindowPadding);
     DrawProjectProblems(speech);
-    if ((!map_ || map_->Wrong().empty()) && (!data_ || data_->Wrong().empty())) gui::Colored(color::kMuted, speech("window.no_problems"));
+    if (GameProblems().empty() && (!map_ || map_->Wrong().empty()) && (!data_ || data_->Wrong().empty())) gui::Colored(color::kMuted, speech("window.no_problems"));
     const Problem* clicked = map_ ? map_->DrawProblems(speech) : nullptr;
     if (data_) {
         if (const Problem* const ofData = data_->DrawProblems(speech, !map_)) clicked = ofData;

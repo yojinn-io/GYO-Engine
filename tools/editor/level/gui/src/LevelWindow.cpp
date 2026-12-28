@@ -132,6 +132,13 @@ bool LevelWindow::IsChosen(const std::uint64_t id) const {
     return std::ranges::find(chosen_, id) != chosen_.end();
 }
 
+std::optional<PlayRequest> LevelWindow::PlayFrom() const {
+    const auto ahead = view_.InMiddle(Document().Walls());
+    const auto foot = ahead ? Document().StandingBy(ahead->point) : std::nullopt;
+    if (!foot) return std::nullopt;
+    return PlayRequest{Document().Map().id, {foot->x, foot->y, foot->z}, ahead->yaw};
+}
+
 void LevelWindow::AimAtChosen() {
     if (const auto box = ChosenBox()) view_.Aim(*box);
 }
