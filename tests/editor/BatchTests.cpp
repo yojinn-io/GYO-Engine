@@ -65,7 +65,7 @@ Said Held(const Batch& batch) {
     return said;
 }
 
-Problem Error(const std::string& path, const std::string& member, const std::optional<std::uint64_t> object = {}) {
+Problem ErrorIn(const std::string& path, const std::string& member, const std::optional<std::uint64_t> object = {}) {
     return {.path = path, .object = object, .member = member, .message = Phrase{"check.file", {}}, .detail = "said"};
 }
 
@@ -114,7 +114,7 @@ TEST_CASE("what makes a file outside of the batch wrong stays, by what the place
                                   given.But("items/nails/item.json", "\"stack\": 50", "\"stack\": 60")};
     // The kit has up to ten rounds in the nailer: by its item, the weapon.
     Batch batch = given.Of(parts);
-    const Problem rounds = Error(kKit, "pools[0].entries[0].rounds");
+    const Problem rounds = ErrorIn(kKit, "pools[0].entries[0].rounds");
     CHECK(batch.Judge({}, Answer(batch, {rounds})));
     CHECK(Held(batch) == Said{kNailer + " batch.breaks"});
     REQUIRE(batch.Held().front().problems.size() == 1);
@@ -124,15 +124,15 @@ TEST_CASE("what makes a file outside of the batch wrong stays, by what the place
 
     // A thing of a map: by its own field, and not by another thing's.
     Batch map = given.Of(parts);
-    CHECK(map.Judge({}, Answer(map, {Error(kTown, "content.count", 201)})));
+    CHECK(map.Judge({}, Answer(map, {ErrorIn(kTown, "content.count", 201)})));
     CHECK(Held(map) == Said{"items/nails/item.json batch.breaks"});
 
     // The row refers to nothing that changed: by the whole file, and by everything when that says nothing either.
     Batch file = given.Of(parts);
-    CHECK(file.Judge({}, Answer(file, {Error(kKit, "pools[1].rolls")})));
+    CHECK(file.Judge({}, Answer(file, {ErrorIn(kKit, "pools[1].rolls")})));
     CHECK(Held(file) == Said{"items/nails/item.json batch.breaks", kNailer + " batch.breaks"});
     Batch all = given.Of(parts);
-    CHECK(all.Judge({}, Answer(all, {Error("characters/player/character.json", "body")})));
+    CHECK(all.Judge({}, Answer(all, {ErrorIn("characters/player/character.json", "body")})));
     CHECK(all.Held().size() == 3);
     CHECK(Going(all).empty());
 }
@@ -140,13 +140,13 @@ TEST_CASE("what makes a file outside of the batch wrong stays, by what the place
 TEST_CASE("what was wrong before holds nothing back, and neither does what is told of no file") {
     const Given given("batch-before");
     Batch batch = given.Of({given.But(kNailer, "16.125", "20")});
-    const Problems wrong{Error(kKit, "pools[0].entries[0].rounds"), Error(kTown, "table", 801), Error("", "")};
+    const Problems wrong{ErrorIn(kKit, "pools[0].entries[0].rounds"), ErrorIn(kTown, "table", 801), ErrorIn("", "")};
     CheckAnswer disk{{}, wrong};
     CHECK_FALSE(batch.Judge(disk, Answer(batch, wrong)));
     // Another thing of the same map is another place; one not read to its end was not right either.
     disk.unread = {{kCrate, {}, kKit}};
-    CHECK_FALSE(batch.Judge(disk, Answer(batch, {Error(kCrate, "pools[0]")})));
-    CHECK(batch.Judge(disk, Answer(batch, {Error(kTown, "content", 202)})));
+    CHECK_FALSE(batch.Judge(disk, Answer(batch, {ErrorIn(kCrate, "pools[0]")})));
+    CHECK(batch.Judge(disk, Answer(batch, {ErrorIn(kTown, "content", 202)})));
 
     // Also what the editor finds itself.
     given.example.Change(kSmith, "\"item\": \"pack\"", "\"item\": \"gone\"");
@@ -157,7 +157,7 @@ TEST_CASE("one the game says something of, or did not read, stays") {
     const Given given("batch-judged");
     const std::vector<Part> parts{given.But(kNailer, "16.125", "20"), given.But(kKit, "[5, 50]", "[5, 40]"), given.But(kSmith, "鍛冶屋", "鍛冶")};
     Batch batch = given.Of(parts);
-    CheckAnswer answer{{kNailer}, {Error(kNailer, "rules.shot_damage")}};
+    CheckAnswer answer{{kNailer}, {ErrorIn(kNailer, "rules.shot_damage")}};
     answer.unread = {{kKit, {}, kNailer}};
     answer.unlisted = {kSmith};
     CHECK(batch.Judge({}, answer));

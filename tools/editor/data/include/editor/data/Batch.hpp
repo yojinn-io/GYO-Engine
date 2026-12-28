@@ -69,7 +69,7 @@ private:
     // Works out the files without those held, and holds more until the editor itself finds nothing new.
     void Settle();
     [[nodiscard]] std::set<std::string> HeldPaths() const;
-    [[nodiscard]] Changes ChangesOf(const std::vector<Candidate>& indexes) const;
+    [[nodiscard]] Records::Changes ChangesOf(const std::vector<Candidate>& indexes) const;
     // Those that change, with what this batch adds and takes out but for the files of without.
     [[nodiscard]] std::vector<Candidate> Indexes(const std::set<std::string>& without) const;
     // The held one that has what every one of the errors misses; none when there is another error.

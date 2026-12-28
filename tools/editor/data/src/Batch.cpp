@@ -67,8 +67,8 @@ std::set<std::string> Batch::HeldPaths() const {
     return paths;
 }
 
-Changes Batch::ChangesOf(const std::vector<Candidate>& indexes) const {
-    Changes changes;
+Records::Changes Batch::ChangesOf(const std::vector<Candidate>& indexes) const {
+    Records::Changes changes;
     for (const Moving& one : moving_) changes.insert_or_assign(one.part.path, one.content);
     for (const Candidate& index : indexes) {
         if (auto content = FileContent::Read(index.text, index.path)) changes.insert_or_assign(index.path, std::move(*content));
