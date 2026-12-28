@@ -273,7 +273,7 @@ FixedUpdate/PostUpdate（子彈、怪物、搬東西；對局判定）
 
 ### 4.8 背包頁（F2）
 
-動工前先給你看圖（第 9 節）。接法：
+圖已核准，照五張圖做（第 9 節「圖的核准」）。接法：
 
 - Q 格是 `inventory.json` 的 `places` 多一筆。四種頁不一樣〔讀〕：
   - 平常（`at`）、屍體頁（`at_corpse`）：必填，漏寫讀檔就失敗（`src/present/InventoryTooltip.cpp:51-58`）。
@@ -324,7 +324,7 @@ FixedUpdate/PostUpdate（子彈、怪物、搬東西；對局判定）
 | B2 | **可以**。疊 B | B 之後 |
 | E | **還不行**。`StrikePlayers` 還沒有分支；怪物攻擊的 PR 寫到可以審時再疊 | A、怪物攻擊的 PR 之後 |
 | F1 | **一部分**。效果欄、Q 格可以疊 `claude/pvp-hud` 與 B2、N；圈、準星下的牌要等 HUD 的第三個 PR（`-hud-crosshair`，還沒有分支） | HUD 全部、B2、E、N 之後，和 F2 一起 |
-| F2 | **一部分**。圖可以現在就畫；程式要等圖核准，疊 F1 與 `claude/pvp-pack-window` | 和 F1 一起 |
+| F2 | **一部分**。圖可以現在就畫；圖 2026-12-29 核准（第 9 節）；程式等背包小視窗的畫面定型，疊 F1 與 `claude/pvp-pack-window` | 和 F1 一起 |
 
 - 「先疊著寫」照 `v8-arch-gyo2-start-writing-early`：只在本機寫與審，不推、不建置。底下的分支改了就用 merge 帶進來。能不能開始由主會話看底下的分支定型了沒有。
 - 我試合併過（只算衝突，沒有動分支）：H4 與 #682 沒有衝突；H4 與 `-pack-window-rules` 有 4 個檔衝突（`SOURCES.zh-Hant.md`、`FixtureView.cpp`、測試的 `CMakeLists.txt`、`ItemTestSupport.hpp`）；HUD 與背包小視窗沒有。檢查者另外算出兩組：H4 與怪物大腦（`WeaponRules.hpp/.cpp`、`Monsters.cpp`、`PvpWorld.cpp`、測試的 `CMakeLists.txt`），會影響 E；H4 與 HUD（`ClientWorld.hpp/.cpp`、`ClientTests.cpp`、測試的 `CMakeLists.txt`），會影響 F1。
@@ -405,7 +405,7 @@ FixedUpdate/PostUpdate（子彈、怪物、搬東西；對局判定）
 
 ## 9. 要給使用者看的
 
-**F2 動工前：一張背包頁的圖。** 現在的背包頁沒有 Q 格，HUD 定稿也不含背包頁。圖要包含：
+**F2 動工前：一張背包頁的圖。（已核准，見本節末的「圖的核准」）** 現在的背包頁沒有 Q 格，HUD 定稿也不含背包頁。圖要包含：
 
 - 平常、開著容器、屍體頁、倉庫頁四種，都有 Q 格。
 - 第 2 輪技能格的最後位置一起排好，之後 Q 格不用搬。這輪那一格維持鎖著的「ペット／スキル」。
@@ -420,6 +420,22 @@ FixedUpdate/PostUpdate（子彈、怪物、搬東西；對局判定）
 4. 效果-4：背包頁按「使う」；從屍體的 Q 格拿東西。
 5. 效果-5：兩個視窗，看別人用藥的樣子。
 6. 效果-6：從商人拿藥、放好 Q，出發到撤離地圖，Q 還在而且能用。
+
+### 圖的核准
+
+使用者 2026-12-29 核准，照五張圖做。原話「可以」，回答主會話的「背包頁 Q 格的圖：照那五張圖做，可以嗎？」（主會話轉達）。
+
+包含：Q 格的位置、武器格變窄、「使う」與它下面的進度（「使用中」）、倉庫頁沒有「使う」、兩個圖案、名稱「包帯」「俊足薬」。背包格的標題改小字、第 4 張只寫「倉庫」，是主會話看圖後請卡片改的，已由主會話告訴使用者。
+
+五張圖是 F2 的對照基準，不再改；F2 做好後把遊戲畫面和圖並排比對，再報主會話。圖在主 checkout 的 `build/evidence/v8-product-pvp-effects-inventory-q/`（位置與尺寸在同一處的 `notes.zh-Hant.md`），不在 git 裡，所以記下 SHA-256 的前 16 碼：
+
+| 圖 | 內容 | SHA-256（前 16 碼） |
+| --- | --- | --- |
+| `1-tab.png` | 平常 | `fa4e5cd0cdc35f0a` |
+| `2-chest.png` | 開著容器 | `813d24ff22dd0f79` |
+| `3-corpse.png` | 屍體頁 | `eef5506e013b215a` |
+| `4-stash.png` | 倉庫頁 | `d6e8142b139a19e7` |
+| `5-icons.png` | 兩個圖案 | `362147af2af3ceb4` |
 
 ## 10. 接點、〈後續小事〉與待開卡
 
