@@ -421,8 +421,11 @@ TEST_CASE("PvP items: each thing an item file may not say is refused, naming it"
         CHECK_FALSE_MESSAGE(ParseItem(text, error).has_value(), "[pvp-item-refused] " << text);
         CHECK_MESSAGE(error.find(named) != std::string::npos, "[pvp-item-refused] " << error << " names " << named);
     }
-    // What an item may be: an id of 64 bytes, kinds of 32, a stack of one without ammo, several kinds, nothing but slots.
+    // Which of a list lacks it, to the end of what is said.
     std::string error;
+    CHECK_FALSE(ParseItem(Text(ItemText{.weapon = "", .container = R"([{"kind": "pack"}])"}), error).has_value());
+    CHECK_MESSAGE(error == "missing member name in container[0]", "[pvp-item-refused] " << error);
+    // What an item may be: an id of 64 bytes, kinds of 32, a stack of one without ammo, several kinds, nothing but slots.
     CHECK_MESSAGE(ParseItem(Text(ItemText{.id = Quoted(std::string(64, 'i'))}), error).has_value(), "[pvp-item-id-longest] " << error);
     CHECK_MESSAGE(ParseItem(Text(ItemText{.slots = "[" + Quoted(std::string(32, 'k')) + "]"}), error).has_value(), "[pvp-item-kind-longest] " << error);
     const auto single = ParseItem(Text(ItemText{.weapon = "", .stack = "1"}), error);
