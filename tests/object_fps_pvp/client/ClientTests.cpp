@@ -7212,6 +7212,9 @@ TEST_CASE("client: settings: the performance overlay has no row; left on in the 
         CHECK(saved.developerMode == on);
         CHECK_MESSAGE((visible() && saved.performanceOverlay), "[pvp-overlay-any-mode] the developer mode " << on);
     }
+    const GYO::Engine::Ui::UiRootState* state = nullptr;
+    const auto drawn = [&] { return OverlayRootOf(setup, &state) != nullptr && state != nullptr && state->shown; };
+    CHECK_MESSAGE(FramesUntil(setup, drawn, 400), "[pvp-overlay-any-mode] and drawn with it off");
 }
 
 TEST_CASE("client: settings: the start's settings are the first screen's; what is not applied is dropped when the page is left") {
