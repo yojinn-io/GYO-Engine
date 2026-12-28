@@ -10,6 +10,7 @@ from contextlib import redirect_stdout
 from pathlib import Path
 from unittest import mock
 
+import catalogs
 import run_mutations
 
 GENERATED = {"id": "g", "file": "a.cpp", "target": "t", "find": "1", "replace": "2", "expect": ""}
@@ -41,6 +42,10 @@ class RelatedCases(unittest.TestCase):
     def test_other_files_other_executables_and_commands_name_none(self):
         self.assertEqual(self.related(entry(file="b.cpp"), entry(target="u"), entry(command=["x"]), entry(cases=""),
                                       entry(cases=None)), "")
+
+    def test_the_cases_the_selection_found_are_named_whole_beside_the_catalogs(self):
+        related = run_mutations.related_cases({**GENERATED, "first_cases": ["b, c", r"d\e"]}, {"c.json": [entry()]})
+        self.assertEqual(catalogs.doctest_filters(related), ["a: one", "b, c", r"d\e"])
 
 
 class Steps(unittest.TestCase):
@@ -124,13 +129,15 @@ class Main(unittest.TestCase):
                 return "failed", failure(case), 1.0
         return "passed", "", 1.0
 
-    def run_main(self, *names):
-        mutants = [{**GENERATED, "id": n, "find": f"{n} = 0", "replace": f"{n} = 1"} for n in names]
+    def run_main(self, *names, cases="near", **fields):
+        mutants = [{**GENERATED, "id": n, "find": f"{n} = 0", "replace": f"{n} = 1", **fields} for n in names]
+        named = {} if cases else {"catalogs_at": lambda head, root: {}}  # no catalog names a case of the file
         path, ledger, text = self.out / "auto.json", self.out / "l.jsonl", io.StringIO()
         path.write_text(json.dumps({"name": "auto", "mutants": mutants}), encoding="utf-8")
         with mock.patch.object(run_mutations, "REPOSITORY", self.root), redirect_stdout(text), \
                 mock.patch.object(run_mutations, "timed", self.timed), \
                 mock.patch.object(run_mutations, "executable", lambda build_dir, name: name), \
+                mock.patch.multiple(run_mutations, **named or {"catalogs_at": run_mutations.catalogs_at}), \
                 mock.patch.object(run_mutations, "run", lambda command, timeout: ("passed", "")), \
                 mock.patch.object(sys, "argv", ["run_mutations.py", "--build-dir", "build", "--catalog", str(path),
                                                 "--ledger", str(ledger)]):
@@ -142,6 +149,31 @@ class Main(unittest.TestCase):
         found, _ = self.run_main("near", "far", "none")
         self.assertEqual(found, {"near": ("killed", "related", ["near"]), "far": ("killed", "whole", ["far"]),
                                  "none": ("survived", "whole", [])})
+
+    def test_the_first_cases_change_which_step_decides_and_not_the_outcome(self):
+        # Of the unmutated tree the related cases pass, or fail and are not used.
+        for self.alone in ("passed", "failed"):
+            with self.subTest(self.alone):
+                with_them, text = self.run_main("near", "far", "none", first_cases=["near"], cases="")
+                without, _ = self.run_main("near", "far", "none", cases="")
+                self.assertEqual({i: r[0] for i, r in with_them.items()}, {i: r[0] for i, r in without.items()})
+                self.assertEqual(with_them["near"][1], "related" if self.alone == "passed" else "whole")
+                self.assertEqual("related cases of a.cpp: failed unmutated, not used" in text, self.alone == "failed")
+                self.assertIn(f"killed by: the cases run first {int(self.alone == 'passed')}, the whole executable "
+                              f"{1 + (self.alone == 'failed')}, the whole executable run again 0", text)
+
+    def test_no_step_is_named_when_none_killed(self):
+        self.assertNotIn("killed by:", self.run_main("none")[1])
+
+    def test_a_first_case_that_fails_only_alone_kills_what_the_whole_would_not(self):
+        # Accepted (mutation-speed declaration 3): a case the others prepare something for.
+        timed = self.timed
+
+        def prepared(command, timeout):
+            return timed(command, timeout) if "-tc=near" in command or "--build" in command else ("passed", "", 1.0)
+        self.timed = prepared
+        self.assertEqual(self.run_main("near", first_cases=["near"], cases="")[0], {"near": ("killed", "related", ["near"])})
+        self.assertEqual(self.run_main("near", cases="")[0], {"near": ("survived", "whole", [])})
 
     def test_the_related_cases_are_checked_once_unmutated(self):
         self.run_main("near", "far")
