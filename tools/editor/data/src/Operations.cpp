@@ -264,7 +264,7 @@ int RunCommand(const std::span<const std::string> words, const std::string& user
     auto session = OpenSession(words[1], userFolder, plan);
     if (!session) return Failed(err, Base::Describe(session.error()), 3);
     Print(err, session->documents.All().Game().problems, AllWords());
-    Print(err, session->documents.UnreadDrafts(), AllWords());
+    Print(err, session->documents.DraftsLeft(), AllWords());
     for (const std::string& path : session->documents.Drafted()) err << path << " is the draft, which the game does not read yet\n";
     const auto call = [&](const std::string_view name, const std::string_view values) -> int {
         const auto called = Operations().CallText(*session, name, values);

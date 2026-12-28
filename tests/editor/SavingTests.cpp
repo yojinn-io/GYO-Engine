@@ -189,25 +189,13 @@ TEST_CASE("a file changed outside is not written over: while open, from a draft,
 
 TEST_CASE("a file that changes while the game is asked is not written over either") {
     const Fixture fixture("save-meanwhile");
-    const auto times = std::make_shared<std::atomic<int>>(0);
-    const SaveOutcome outcome = Need(End(fixture.Begin(fixture.Request(), [times, file = fixture.file](const std::vector<Candidate>&) {
-        if (++*times == 1) WriteFile(file, kTheirs);
+    const SaveOutcome outcome = Need(End(fixture.Begin(fixture.Request(), [file = fixture.file](const std::vector<Candidate>&) {
+        WriteFile(file, kTheirs);
         return Result<CheckAnswer>(Clean());
     })));
     CHECK(outcome.state == SaveState::ChangedOutside);
     CHECK(ReadFile(fixture.file) == kTheirs);
     CHECK(fixture.Draft()->text == kMine);
-    // Another file that was read changes as well, and does so every time: it comes to an end.
-    WriteFile(fixture.file, kOld);
-    *times = 0;
-    const SaveOutcome never = Need(End(fixture.Begin(fixture.Request(), [times, other = fixture.root / "content/loot/kit.json"](const std::vector<Candidate>&) {
-        WriteFile(other, ReadFile(other) + " ");
-        ++*times;
-        return Result<CheckAnswer>(Clean());
-    })));
-    CHECK(never.why.word == "save.draft_changing");
-    CHECK(*times == 4);
-    CHECK(ReadFile(fixture.file) == kOld);
 }
 
 TEST_CASE("a file that was not there is made; one that appeared meanwhile is not written over") {

@@ -6,7 +6,6 @@
 #include "editor/foundation/GameProgram.hpp"
 #include "editor/foundation/Problems.hpp"
 #include "editor/foundation/Project.hpp"
-#include "editor/foundation/Watch.hpp"
 
 #include <cstdint>
 #include <functional>
@@ -25,7 +24,7 @@ namespace editor {
 enum class KeptKind : std::uint8_t {
     Draft = 1, // saved, but not fit for the game yet
     Backup,    // not saved yet; each window has its own
-    SetAside,  // the version not chosen when the file had changed outside, and the draft of a file that went
+    SetAside,  // the version not chosen when the file had changed outside
 };
 
 // A document's text and the version of the game's file it was made from. Without the second, saving a draft taken up
@@ -33,10 +32,6 @@ enum class KeptKind : std::uint8_t {
 struct Kept final {
     std::string text;
     FileVersion base;
-    // For a list that others add to as well: what the file said then, to tell what was added and taken out here.
-    std::optional<std::string> was{};
-    // The files taken out of such a list here, which go from the game with it, and what they were then.
-    std::map<std::string, std::uint64_t, std::less<>> gone{};
 };
 
 // A folder as the system spells it, so that a link or another case is the same folder; as given when the system does not
@@ -103,9 +98,8 @@ struct SavePlan final {
         std::optional<std::string> text; // none: the file goes
     };
     std::vector<Write> writes; // one after the other; a file may be there twice
-    // What is to be there still when the writing begins: of the files written, and of all that was read to decide it.
+    // What is to be there still when the writing begins.
     std::map<std::string, FileVersion, std::less<>> there;
-    std::vector<SeenFile> seen{};
     // How each one ends once all of it is written, by its content path: those asked for, and drafts that go with them.
     std::map<std::string, SaveOutcome, std::less<>> files;
     std::vector<SaveRequest> drafts; // those not asked for
@@ -129,9 +123,7 @@ public:
                                                    Plan plan, Ask ask, Clock::time_point now);
 
     // None while the game is asked; how it ended, once. The drafts go only when all of the game's files have been
-    // written, so a failure on the way loses nothing; a list that went in part is then not told from one that did not, and
-    // what others took out of it since comes back with the next save. A file that changes after the game was asked begins it again, a few
-    // times.
+    // written, so a failure on the way loses nothing. When a file changed after the game was asked, nothing is written.
     [[nodiscard]] std::optional<Outcomes> Poll(Clock::time_point now);
 
 private:
@@ -139,15 +131,13 @@ private:
     // Nothing was written.
     [[nodiscard]] Outcomes Unanswered(const Phrase& why, const Error& error, const std::vector<SaveRequest>& drafts) const;
 
-    PendingSave(std::shared_ptr<const Project> project, Workspace workspace, std::vector<SaveRequest> requests, std::function<Result<SavePlan>()> work,
-                Clock::time_point now);
+    PendingSave(std::shared_ptr<const Project> project, Workspace workspace, std::vector<SaveRequest> requests, Background<SavePlan> planning)
+        : project_(std::move(project)), workspace_(std::move(workspace)), requests_(std::move(requests)), planning_(std::move(planning)) {}
 
     std::shared_ptr<const Project> project_;
     Workspace workspace_;
     std::vector<SaveRequest> requests_;
-    std::function<Result<SavePlan>()> work_;
     Background<SavePlan> planning_;
-    int again_ = 0;
 };
 
 } // namespace editor

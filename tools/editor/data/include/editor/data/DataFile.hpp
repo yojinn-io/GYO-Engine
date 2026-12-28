@@ -44,8 +44,6 @@ public:
     // The step's own, also after Undo and Redo: what goes with a step is kept by it.
     [[nodiscard]] std::uint64_t StepNumber() const noexcept { return history_.Last().number; }
 
-    // The file has that text now, one that Write gave; none: there is no file any more.
-    void Holds(std::optional<std::string> text);
     // The chances of a list as they were set at this step or before it: Chances::scale is not in the file. The list may
     // say others by now.
     [[nodiscard]] const Chances* ChancesOf(const std::string& list) const;

@@ -1,6 +1,5 @@
 #include "editor/data/SaveAll.hpp"
 
-#include "IndexNames.hpp"
 #include "editor/data/Batch.hpp"
 #include "editor/foundation/Files.hpp"
 #include "editor/foundation/JsonRead.hpp"
@@ -13,9 +12,6 @@
 #include <utility>
 
 namespace editor::data {
-
-using detail::NamesIn;
-
 namespace {
 
 namespace Asset = GYO::Engine::Asset;
@@ -23,21 +19,38 @@ namespace Base = GYO::Engine::Base;
 
 using Requests = std::map<std::string, SaveRequest, std::less<>>;
 
+// The files an index of the kind names, as it writes them; none when it is not one.
+std::optional<std::vector<std::string>> NamesIn(const std::string& text, const RecordKind& kind) {
+    const auto file = FileContent::Read(text, kind.index);
+    if (!file) return std::nullopt;
+    const auto listed = detail::RequireArray((*file)->Data(), kind.member, kind.index);
+    if (!listed) return std::nullopt;
+    std::vector<std::string> names;
+    for (const auto value : *listed) {
+        if (const auto name = value.AsString()) names.emplace_back(*name);
+    }
+    return names;
+}
+
 // What was done to the index of a kind; none when nothing was, or it cannot be told. Nothing, but its order may have to
 // follow, when one of its files has a request.
 std::optional<IndexEdit> EditOf(const Requests& requests, const RecordKind& kind, const Records& now) {
     auto text = ReadText(now.Game().PathOf(kind.index));
-    const auto request = requests.find(kind.index);
-    if (request != requests.end() && request->second.document.was) {
-        auto base = NamesIn(*request->second.document.was, kind);
-        auto mine = NamesIn(request->second.document.text, kind);
-        if (!base || !mine) return std::nullopt;
-        return IndexEdit{kind.name, text ? std::move(*text) : std::string(), std::move(*base), std::move(*mine)};
+    if (const auto request = requests.find(kind.index); request != requests.end()) {
+        const Kept& mine = request->second.document;
+        auto names = NamesIn(mine.text, kind);
+        if (!names) return std::nullopt;
+        // One that names the same already was written by a save that did not get to drop its draft.
+        const auto there = text ? NamesIn(*text, kind) : std::nullopt;
+        const bool changed = text && VersionOf(*text) != mine.base && !(there && std::ranges::is_permutation(*there, *names));
+        return IndexEdit{kind.name, text ? std::move(*text) : std::string(), std::move(*names), changed};
     }
     const auto* const entries = now.Of(kind.name);
     if (!kind.referencedFirst || entries == nullptr || !text) return std::nullopt;
     if (std::ranges::none_of(*entries, [&](const Entry& entry) { return requests.contains(entry.path); })) return std::nullopt;
-    return IndexEdit{kind.name, std::move(*text), {}, {}};
+    std::vector<std::string> names;
+    for (const Entry& entry : *entries) names.push_back(entry.name);
+    return IndexEdit{kind.name, std::move(*text), std::move(names)};
 }
 
 // Reads the draft there, unless there is a request for the file already.
@@ -94,25 +107,27 @@ void AskAbout(Batch& batch, const PendingSave::Ask& ask, std::map<std::string, R
 
 // Saved once everything that was put in it or taken out is in the game's files.
 SaveOutcome OutcomeOfIndex(const Batch& batch, const IndexEdit& edit, const RecordKind& kind, const SaveRequest& request) {
-    const auto isIn = [&](const std::vector<std::string>& names, const std::string& path) {
-        return std::ranges::any_of(names, [&](const std::string& name) { return Asset::ResolveReferencePath(kind.index, name) == path; });
+    if (edit.changedOutside) return {SaveState::ChangedOutside, {"save.open_again", {}}, request.document.base};
+    const auto after = batch.AfterOf(kind.index);
+    const auto isIn = [&](const std::string& text, const std::string& path) {
+        return std::ranges::any_of(NamesIn(text, kind).value_or(std::vector<std::string>()),
+                                   [&](const std::string& name) { return Asset::ResolveReferencePath(kind.index, name) == path; });
     };
     SaveOutcome outcome{SaveState::Draft, {}, request.document.base};
     for (const HeldPart& held : batch.Held()) {
-        const bool added = !isIn(edit.base, held.path) && isIn(edit.mine, held.path);
-        const bool taken = isIn(edit.base, held.path) && !isIn(edit.mine, held.path);
+        const bool added = after && !isIn(after->text, held.path) && isIn(after->wanted, held.path);
+        const bool taken = after && isIn(after->text, held.path) && !isIn(after->wanted, held.path);
         if (held.path != kind.index && !added && !taken) continue;
         outcome.why = added ? Phrase{"save.draft_waits", {{"file", held.path}}} : held.why;
         outcome.problems = held.problems;
         if (held.path == kind.index) break; // it says it best
     }
-    const auto after = batch.AfterOf(kind.index);
     if (after) outcome.base = VersionOf(after->text);
     if (outcome.why.word.empty()) {
         outcome.state = SaveState::Saved;
         outcome.why = {"save.done", {}};
     } else if (after) {
-        outcome.left = Kept{after->wanted, outcome.base, after->text, request.document.gone};
+        outcome.left = Kept{after->wanted, outcome.base};
     }
     return outcome;
 }
@@ -144,7 +159,7 @@ SavePlan PlanSave(const std::shared_ptr<const Project>& project, const Workspace
     }
     for (const RecordKind& kind : project->description.records) static_cast<void>(version(kind.index));
     auto catalogs = Asset::ReadContent(project->content);
-    Records now = Records::Read(project, &plan.seen);
+    Records now = Records::Read(project);
 
     Problems unread;
     AddDrafts(requests, now, workspace, &unread);
@@ -161,15 +176,10 @@ SavePlan PlanSave(const std::shared_ptr<const Project>& project, const Workspace
         isIndex.insert(kind.index);
         auto edit = EditOf(requests, kind, now);
         if (!edit) continue;
-        for (const std::string& name : edit->base) {
-            const auto path = Asset::ResolveReferencePath(kind.index, name);
-            if (!path || std::ranges::find(edit->mine, name) != edit->mine.end()) continue;
-            const auto there = version(*path);
-            if (!there || !*there || !goes.insert(*path).second) continue;
-            // What others wrote into it since it was taken out is not thrown away.
-            const auto& gone = requests.at(kind.index).document.gone;
-            const auto was = gone.find(*path);
-            parts.push_back({*path, {}, was == gone.end() || was->second != **there});
+        const auto* const entries = edit->changedOutside ? nullptr : now.Of(kind.name);
+        for (const Entry& entry : entries != nullptr ? *entries : std::vector<Entry>()) {
+            if (std::ranges::find(edit->names, entry.name) != edit->names.end()) continue;
+            if (const auto there = version(entry.path); there && *there && goes.insert(entry.path).second) parts.push_back({entry.path, {}});
         }
         indexes.push_back(std::move(*edit));
     }
@@ -194,8 +204,7 @@ SavePlan PlanSave(const std::shared_ptr<const Project>& project, const Workspace
         if (isIndex.contains(path)) {
             const RecordKind& kind = *std::ranges::find(project->description.records, path, &RecordKind::index);
             const auto edit = std::ranges::find(indexes, kind.name, &IndexEdit::kind);
-            // One that does not say what it was made from is not guessed at.
-            outcome = edit != indexes.end() && request.document.was
+            outcome = edit != indexes.end()
                           ? OutcomeOfIndex(batch, *edit, kind, request)
                           : SaveOutcome{SaveState::Draft, {"save.unread_draft", {{"file", workspace.PathOf(KeptKind::Draft, path)}}}, request.document.base};
         } else if (held != batch.Held().end()) {
@@ -208,7 +217,7 @@ SavePlan PlanSave(const std::shared_ptr<const Project>& project, const Workspace
     for (const std::string& path : goes) {
         const auto held = std::ranges::find(batch.Held(), path, &HeldPart::path);
         const bool stays = held != batch.Held().end();
-        plan.files.insert_or_assign(path, stays ? SaveOutcome{held->reason == HeldFor::ChangedOutside ? SaveState::ChangedOutside : SaveState::Draft, held->why, plan.there.at(path), {}, held->problems}
+        plan.files.insert_or_assign(path, stays ? SaveOutcome{SaveState::Draft, held->why, plan.there.at(path), {}, held->problems}
                                                 : SaveOutcome{SaveState::Saved, {"save.removed", {}}, {}});
     }
     return plan;

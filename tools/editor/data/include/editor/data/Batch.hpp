@@ -26,13 +26,12 @@ struct Part final {
     bool changedOutside = false; // others' version is there: it stays a draft, whatever the game would say
 };
 
-// What became of an index since base, which is what it was when its changing began. What others have put in it or taken
-// out meanwhile is theirs, and stays.
+// What an index is to name, as it writes them.
 struct IndexEdit final {
     std::string kind;
     std::string text; // the index's file as it is now
-    std::vector<std::string> base; // as the index writes them
-    std::vector<std::string> mine;
+    std::vector<std::string> names;
+    bool changedOutside = false; // as Part's
 };
 
 // An index once the batch is written, and as it would be with all that was to be done to it: the same when nothing stays.
@@ -101,9 +100,8 @@ private:
     // Those that change, with what this batch adds, and takes out unless it is only to add, but for the files of without.
     [[nodiscard]] std::vector<Candidate> Indexes(const std::set<std::string>& without, bool onlyAdds = false) const;
     [[nodiscard]] bool Moves(const std::string& path) const;
-    // Those that move, and those the indexes add with nothing to write: a save that stopped on the way left them there.
-    [[nodiscard]] std::set<std::string> Arriving() const;
-    // How the arriving ones that no catalog has are to be in one.
+    [[nodiscard]] const Entry* ListedIn(const Records& all, const std::string& path) const;
+    // How the going ones that no catalog has are to be in one.
     [[nodiscard]] std::vector<asset_builder::RegistrationRequest> Requests() const;
     // Holds what the indexes do not go with: one that cannot be read, a name without a file, a part that is not in one.
     void CheckIndexes(Reasons& reasons) const;
@@ -112,7 +110,7 @@ private:
     // The held one that has what every one of the errors misses; none when there is another error.
     [[nodiscard]] std::optional<std::string> WaitsFor(const Problems& errors) const;
     // The errors of the editor in a file, those of a scene's values too.
-    [[nodiscard]] static Problems ErrorsIn(const Records& all, const std::string& path);
+    [[nodiscard]] static Problems ErrorsIn(const Records& all, const Moving& moving);
     // Those of the batch that a problem outside of it comes from: what its place refers to, and what that refers to.
     [[nodiscard]] std::set<std::string> Blamed(const Problem& problem) const;
     void Outside(const Problems& problems, const std::set<Place>& before, Reasons& reasons) const;

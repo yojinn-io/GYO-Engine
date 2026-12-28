@@ -89,14 +89,6 @@ Result<void> DataFile::Set(const std::span<const Change> changes, const std::map
     return {};
 }
 
-void DataFile::Holds(std::optional<std::string> text) {
-    held_.reset();
-    if (!text) return;
-    auto content = FileContent::Read(*text, path_);
-    GYO_ASSERT(content.has_value()); // it is this one's own
-    held_ = Held{std::move(*text), State{std::move(*content)}};
-}
-
 const Chances* DataFile::ChancesOf(const std::string& list) const {
     const auto& all = history_.Current().chances;
     const auto one = all.find(list);
