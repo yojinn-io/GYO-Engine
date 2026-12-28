@@ -77,8 +77,7 @@ std::string ReadTextField(const TextSpec& spec, const Json::Value& value, const 
 
 std::string ReadIdField(const std::size_t maxBytes, const Json::Value& value, const std::string& at) {
     std::string id = ReadTextField({.notEmpty = true, .maxBytes = maxBytes}, value, at);
-    const auto taken = [](const char c) { return (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_'; };
-    if (!std::all_of(id.begin(), id.end(), taken)) throw std::runtime_error(at + " '" + id + "' is not only a to z, 0 to 9 and _");
+    if (!IsLineName(id)) throw std::runtime_error(at + " '" + id + "' is not only a to z, 0 to 9 and _");
     return id;
 }
 

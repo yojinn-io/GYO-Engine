@@ -243,7 +243,8 @@
         {"name": "color", "type": "color", "label": {"ja": "色", "en": "Color"}, "initial": [0.45, 0.32, 0.18]},
         {"name": "reach", "type": "number", "label": {"ja": "操作できる距離", "en": "Use distance"}, "help": {"ja": "未入力なら、ルールの距離を使います", "en": "If empty, the distance in the rules is used"}, "unit": "m", "optional": true, "above": 0.0},
         {"name": "slots", "type": "integer", "label": {"ja": "枠の数", "en": "Slots"}, "min": 1, "max": 24, "initial": 12},
-        {"name": "table", "type": "reference", "label": {"ja": "ドロップ表", "en": "Loot table"}, "help": {"ja": "箱の中身を決める表", "en": "What the chest holds"}, "list": "loot_tables"}
+        {"name": "table", "type": "reference", "label": {"ja": "ドロップ表", "en": "Loot table"}, "help": {"ja": "箱の中身を決める表", "en": "What the chest holds"}, "list": "loot_tables"},
+        {"name": "name", "type": "id", "label": {"ja": "名前の ID", "en": "Name Id"}, "optional": true, "max_bytes": 32}
       ]
     },
     {

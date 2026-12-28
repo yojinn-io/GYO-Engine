@@ -58,6 +58,7 @@ std::string_view TypeName(const FieldType type) {
         case FieldType::Angle: return "angle";
         case FieldType::Boolean: return "boolean";
         case FieldType::Text: return "text";
+        case FieldType::Id: return "id";
         case FieldType::Choice: return "choice";
         case FieldType::Position: return "position";
         case FieldType::Size: return "size";
@@ -67,7 +68,6 @@ std::string_view TypeName(const FieldType type) {
         case FieldType::Raw: return "raw";
         case FieldType::List: return "list";
         case FieldType::Line: return "line";
-        case FieldType::Id: return "id";
     }
     GYO_ASSERT(false && "every field type has its name");
     return {};
