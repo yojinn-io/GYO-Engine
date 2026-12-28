@@ -191,6 +191,11 @@ TEST_CASE("world: minds: a monster sees a living player near enough before it, w
     CHECK_MESSAGE(!match.Sees(monster, player, Around(3.0F, 180.0F)), "[mm-see-side] behind it");
     match.Kill(player);
     CHECK_MESSAGE(!match.Sees(monster, player, Around(5.0F, 0.0F)), "[mm-see-dead]");
+    // Its sides go by the way it is turned.
+    MindMatch turned(Furnished(Point(701, "watch", kHome, 0.5F * kHalfTurn)), {});
+    CHECK_MESSAGE(turned.Sees(turned.Out(), turned.shooter, Around(3.0F, 90.0F + 58.0F)), "[mm-see-turned]");
+    CHECK_MESSAGE(!turned.Sees(turned.Out(), turned.shooter, Around(3.0F, 90.0F + 62.0F)), "[mm-see-turned]");
+    CHECK_MESSAGE(!turned.Sees(turned.Out(), turned.shooter, Around(3.0F, -90.0F)), "[mm-see-turned] behind it");
 
     // Walls across x 3 to 7, two metres before it.
     MindMatch low(Furnished(Point(701, "watch", kHome, 0.0F)), {{{3.0F, 0.0F, 6.0F}, {7.0F, 1.2F, 6.2F}}});
@@ -415,10 +420,12 @@ TEST_CASE("world: minds: one killed in the air comes down, and goes no farther")
     match.World().GetMut<PW::MonsterBody>(monster)->feet.y = 0.5F;
     *match.World().GetMut<PW::MonsterHealth>(monster) = {.hp = 0, .deathTick = TickOf(match.World()), .killer = 0};
     const Math::Vec3 died = match.Stood(monster).feet;
+    match.World().GetMut<PW::MonsterBrain>(monster)->heard = true;
     match.Run(28);
     REQUIRE_MESSAGE(match.World().Alive(monster), "its body stays half a second");
     CHECK_MESSAGE(match.Stood(monster).feet.y < 0.05F, "[mm-dead-falls] " << match.Stood(monster).feet.y);
     CHECK_MESSAGE(OverGround(match.Stood(monster).feet, died) < 0.001F, "[mm-dead-falls] it does not walk on");
+    CHECK_MESSAGE(match.Mind(monster).heard, "[mm-dead-no-thought] nor think of what it heard");
 }
 
 TEST_CASE("world: minds: a brain that does not read stops the content, naming its file") {
@@ -461,6 +468,8 @@ TEST_CASE("world: minds: before the start nothing is seen, heard or done; one wi
     const std::uint64_t started = match.World().Resource<PW::MatchInfo>()->startTick;
     match.World().ResourceMut<PW::MatchInfo>()->startTick = ~std::uint64_t{0};
     match.Put(match.shooter, {7.5F, 0.0F, 8.0F});
+    // (Off the ground: not even its weight moves it.)
+    match.World().GetMut<PW::MonsterBody>(monster)->feet.y = 0.3F;
     const PW::MonsterBody before = match.Stood(monster);
     match.Run(64);
     CHECK_MESSAGE(!match.Mind(monster).seesTarget, "[mm-not-started]");
