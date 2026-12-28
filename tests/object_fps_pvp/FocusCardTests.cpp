@@ -58,6 +58,8 @@ TEST_CASE("UI lines: the stash's refusals without a placeholder are said as the 
     CHECK_MESSAGE(Say(lines, UiLine::StashNoSlot, {}) == std::optional<std::string>{"空いている枠がありません"}, "[pvp-stash-refusal-lines]");
     CHECK_MESSAGE(Say(lines, UiLine::StashNoRoom, {}) == std::optional<std::string>{"入る場所がありません"}, "[pvp-stash-refusal-lines]");
     CHECK_MESSAGE(Say(lines, UiLine::StashCarriedStage, {}) == std::optional<std::string>{"ここでは使えません"}, "[pvp-stash-refusal-lines]");
+    CHECK_MESSAGE(Say(lines, UiLine::StashUnsettled, {}) == std::optional<std::string>{"前の対戦の持ち物がまだ確定していません。ゲームを起動し直してください"},
+                  "[pvp-stash-refusal-lines]");
 }
 
 TEST_CASE("UI lines: a line left out does not show and is named; a placeholder twice or at the ends is filled each time") {
