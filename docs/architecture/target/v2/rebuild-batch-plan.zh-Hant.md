@@ -395,7 +395,6 @@ Engine 機制
 | CI 的 Windows 建置每次都從 GitHub 下載第三方原始檔（`ufbx.h`、`mikktspace.c`、`stb_image.h`），回 503 時重試三次仍失敗，整輪 L1 就要重跑。先看能不能用 CI 的 cache 存已核對 hash 的檔，不加新機制〔會動到：下載的腳本、`.github/workflows/`〕 | 12-28 一天三次：#667 的第 1 次、master 的 `a4618d62f` 與 `8297dbd3b`（run 52223683038，測試都過） | `v8-arch-gyo2-mutation-retirement` 合併後 |
 | 把「能不能開控制台」和「要不要 GPU 驗證層」拆成兩個設定；現在開發者模式兩件一起管，所以想看準確幀率要先開再關 | 控制台 PR #676 的純淨審查與卡片回報（2026-12-28） | 再出現一個不開開發者模式也想用的控制台項目時 |
 | 測試裡的 `ShippedContent()` 改名：H1 之後它讀的是測試自己的固定資料，名字會誤導；347 處，只做機械式改名，另開一個 PR | 遊戲線 H1（#683）兩份審查，2026-12-28 | `v8-arch-gyo2-tools-data-h4` 合併後 |
-| 四份文件還提到已刪的 `performance_overlay_mutations.json`（`performance-overlay.zh-Hant.md`、`performance-overlay-restyle-declaration.zh-Hant.md`、`pvp-settings-page-declaration.zh-Hant.md`、`ui.zh-Hant.md`）；`pvp-settings-page-declaration.zh-Hant.md:321` 還寫著已刪的突變 `pvp-pause-overlay-not-saved`；其他清單刪掉後文件有沒有同樣的殘留，一起掃 | 控制台卡（#676），2026-12-28 | `v8-arch-gyo2-mutation-retirement` 合併後 |
 | C++ 裡既有的畫面文字移到資料檔（和 UI in data 的句子批對一下，已含的就刪掉這列） | 控制台卡（#676）最後回報，2026-12-28 | UI in data 的句子批寫宣告時 |
 | OS 層沒有取得家目錄的 API | 控制台卡（#676）最後回報，2026-12-28 | 有功能真的要用到家目錄時 |
 
