@@ -109,6 +109,9 @@ std::optional<LastView> ReadLastView(const Workspace& workspace) {
     if (const auto build = root.Find("build")) {
         if (const auto folder = build->AsString()) view.build = std::string(*folder);
     }
+    if (const auto data = root.Find("data")) {
+        if (const auto file = data->AsString()) view.data = std::string(*file);
+    }
     return view;
 }
 
@@ -127,6 +130,10 @@ Result<void> WriteLastView(const Workspace& workspace, const LastView& view) {
         if (view.build) {
             writer.Key("build");
             writer.String(*view.build);
+        }
+        if (view.data) {
+            writer.Key("data");
+            writer.String(*view.data);
         }
     });
 }
