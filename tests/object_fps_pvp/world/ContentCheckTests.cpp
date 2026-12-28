@@ -288,7 +288,7 @@ TEST_CASE("world: check: each loot table and merchant that is wrong is said, onc
 
 TEST_CASE("world: check: a weapon or an item that is wrong stops the reading: one problem, and every other file given waits for it") {
     const Checked content;
-    const PW::ReplacedFile weapon = content.With("weapons/patchwood_ak/weapon.json", "\"version\": 2", "\"version\": 1");
+    const PW::ReplacedFile weapon = content.With("weapons/patchwood_ak/weapon.json", "\"version\": 3", "\"version\": 1");
     const PW::ReplacedFile fists{"weapons/fists/weapon.json", "{"};
     const PW::ReplacedFile item = content.With("items/nail_ammo/item.json", "\"stack\": 60", "\"stack\": 0");
     const PW::ReplacedFile scene{kScene, SceneOf(Extract(601, "0"))};

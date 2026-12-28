@@ -59,6 +59,7 @@ gyo_game_add_library(logic OUT_TARGET object_fps_pvp_logic
     src/sim/BlockColors.cpp
     src/sim/BodyParts.cpp
     src/sim/BodySize.cpp
+    src/sim/Brain.cpp
     src/sim/CharacterList.cpp
     src/sim/CombatRules.cpp
     src/sim/DamageRules.cpp
@@ -120,6 +121,8 @@ gyo_game_add_library(world OUT_TARGET object_fps_pvp_world
     src/world/Loot.cpp
     src/world/Merchants.cpp
     src/world/LootChests.cpp
+    src/world/Brains.cpp
+    src/world/MonsterMind.cpp
     src/world/MonsterSpawns.cpp
     src/world/Monsters.cpp
     src/world/MoveItems.cpp
