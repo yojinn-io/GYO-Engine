@@ -178,6 +178,12 @@ set_tests_properties(object_fps_pvp.main_connect PROPERTIES LABELS "gpu" TIMEOUT
 # An SDL assertion ends the run instead of showing SDL's dialog (SDL_ASSERT=abort; render-pipeline declaration 14.9).
 set_property(TEST object_fps_pvp.main object_fps_pvp.main_connect APPEND PROPERTY ENVIRONMENT "SDL_ASSERT=abort")
 
+# --play with a request that is not one: refused before the window opens, with 2 as the editor's contract has it
+# (tools/editor/docs/game-contract.zh-Hant.md 4).
+add_test(NAME object_fps_pvp.main_play_request_wrong COMMAND "${CMAKE_COMMAND}" "-DPROGRAM=$<TARGET_FILE:${object_fps_pvp_main}>"
+    "-DREQUEST=${GYO_REPOSITORY_ROOT}/tests/editor/contract/play_answer.json" -P "${CMAKE_CURRENT_SOURCE_DIR}/client/PlayRefused.cmake")
+set_tests_properties(object_fps_pvp.main_play_request_wrong PROPERTIES LABELS "cpu" TIMEOUT 60)
+
 # The Match program: it reads the staged content, listens on a UDP port and
 # stops itself after 64 steps (one second). Label network: it opens a socket.
 gyo_get_game_target(object_fps_pvp match object_fps_pvp_match)

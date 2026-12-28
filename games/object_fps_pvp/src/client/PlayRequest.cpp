@@ -1,10 +1,15 @@
 #include "object_fps_pvp/client/PlayRequest.hpp"
 
+#include "client/GameOrigin.hpp"
+#include "client/ScreenBuilds.hpp"
+#include "object_fps_pvp/client/ClientWorld.hpp"
+#include "object_fps_pvp/client/LocalFiles.hpp"
 #include "data/JsonFields.hpp"
 #include "gyo/GameConfig.hpp"
 
 #include "engine/base/Log.hpp"
 #include "engine/json/Writer.hpp"
+#include "engine/window/Window.hpp"
 
 #include <algorithm>
 #include <stdexcept>
@@ -15,6 +20,7 @@ namespace object_fps_pvp::client {
 namespace Base = GYO::Engine::Base;
 namespace J = GYO::Engine::Json;
 namespace Math = GYO::Engine::Math;
+namespace W = GYO::Engine::Window;
 
 namespace {
 
@@ -26,6 +32,34 @@ std::string NotEmpty(const J::ObjectView& object, const std::string_view name) {
     std::string text = data::String(data::Member(object, name), name);
     if (text.empty()) throw std::runtime_error(std::string(name) + " is empty");
     return text;
+}
+
+// The game screen's: the request the game is played for, and whether it has been answered (or cannot be).
+struct PlayAnswering final {
+    static constexpr bool kInSummary = false;
+    PlayRequest request;
+    bool done = false;
+};
+
+K::SystemResult AnswerPlay(K::Res<ClientView> sim, K::Res<world::MapLoad> map, K::Res<GameOrigin> origin, K::ResMut<PlayAnswering> play,
+                           K::ResMut<FrameNotes> notes, K::ResMut<W::WindowRequest> window) {
+    if (play.Read().done) return {};
+    std::string failure;
+    if (!map->failure.empty() || !sim->mapLoad.failure.empty()) {
+        failure = "the map did not load";  // why: FrameNotes::map
+    } else if (!sim->started || !sim->start.at) {
+        return {};
+    } else {
+        const std::string text = PlayAnswerText({origin->expedition, *sim->start.at, sim->start.moved});
+        if (auto written = WriteLocalText(play.Read().request.answer, text); !written) {
+            failure = "the answer was not written: " + Base::Describe(written.error());
+        }
+    }
+    play->done = true;
+    if (failure.empty()) return {};
+    notes->play = std::move(failure);
+    window->close = true;
+    return {};
 }
 
 } // namespace
@@ -48,6 +82,15 @@ std::optional<PlayRequest> ParsePlayRequest(const std::string_view text, std::st
         error = failure.what();
         return std::nullopt;
     }
+}
+
+std::optional<PlayRequest> ReadPlayRequest(const std::string& path, std::string& error) {
+    const auto text = ReadLocalText(path);
+    if (!text || !*text) {
+        error = text ? "it is not there" : Base::Describe(text.error());
+        return std::nullopt;
+    }
+    return ParsePlayRequest(**text, error);
 }
 
 std::string PlayAnswerText(const PlayAnswer& answer) {
@@ -85,6 +128,31 @@ std::optional<PlayedLeg> LegToPlay(const std::span<const world::ExpeditionConten
         if (!later) later = played;
     }
     return later;
+}
+
+std::optional<ScreenChange> EnterPlay(const world::GameContent& game, const PlayRequest& request, const std::string& savePath, std::string& error) {
+    const auto played = LegToPlay(game.expeditions, game.arenas, request.map);
+    if (!played) {
+        error = "no expedition plays the map '" + request.map + "'";
+        return std::nullopt;
+    }
+    auto entered = EnterSoloLeg(game, game.expeditions[played->expedition], played->leg, savePath);
+    if (!entered) {
+        error = SaveText(entered.error());
+        return std::nullopt;
+    }
+    entered->play = request;
+    return std::move(*entered);
+}
+
+void BuildPlayAnswer(O::WorldSetup& setup, const PlayRequest& request) {
+    K::Registrar& r = setup.Registrar();
+    r.Resource<PlayAnswering>({.name = "object_fps_pvp.PlayAnswering"});
+    r.AddSystem<&AnswerPlay>(InScreenUpdate("object_fps_pvp.AnswerPlay"));
+    setup.Prepare([request](K::World& world) -> Base::Result<void, O::OrchestrationError> {
+        world.SetResource(PlayAnswering{request});
+        return {};
+    });
 }
 
 Base::Result<void, SaveFailure> PlaceToolSave(const std::string& ownSave, const std::string& toolSave) {

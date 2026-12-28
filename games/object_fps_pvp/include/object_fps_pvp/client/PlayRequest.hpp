@@ -33,6 +33,9 @@ struct PlayRequest final {
 // with error: not JSON, another schema or version, or a member missing or of the wrong kind.
 [[nodiscard]] std::optional<PlayRequest> ParsePlayRequest(std::string_view text, std::string& error);
 
+// ... from the file at path (UTF-8); nullopt too when it is not there or not read.
+[[nodiscard]] std::optional<PlayRequest> ReadPlayRequest(const std::string& path, std::string& error);
+
 struct PlayAnswer final {
     std::string expedition;
     // Where the player began.
