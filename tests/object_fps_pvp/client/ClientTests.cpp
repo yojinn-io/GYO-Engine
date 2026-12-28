@@ -16574,12 +16574,15 @@ TEST_CASE("client: extraction: cooperation: a settlement that comes in the safeh
     CoopGame game(directory, 0, QuickReconnect, std::nullopt, 1);
     Setup& setup = *game.setup;
     KillAtMatch(setup);
-    setup.Frames(60);
+    const K::EntityId own = PlayerOf(game.Match(), 1);
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return setup.Client().Get<PW::PlayerCombat>(own)->life == sim::LifeState::Dead; }, 20), "the premise: the death was seen");
+    setup.Frames(2);
     CutLink(setup, true);
-    game.Match().ResourceMut<EndRounds>()->failed.push_back(1);
+    REQUIRE_MESSAGE(ReadBack(directory).body.match, "the premise: cut off before its round, which the death ends, was settled");
     game.OtherLeaves();
     game.CutOff();
     REQUIRE(game.progress->leg == 1);
+    REQUIRE(setup.Screen().deaths == 1);
     // The Match answers late: it does not know the settlement until the safehouse is played.
     const auto settled = std::exchange(game.Match().ResourceMut<PW::SeatedPlayers>()->settledBefore, {});
     REQUIRE(settled.contains(1));
