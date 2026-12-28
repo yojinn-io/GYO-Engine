@@ -1031,7 +1031,7 @@ Blender 匯出成 FBX 再拖進來。直接讀 Blender 的檔，之後再說：�
 | 試玩 | テストプレイ | Playtest | 到處都有 |
 | 搜尋 | 検索 | Search | 到處都有 |
 | 復原 | 元に戻す | Undo | 到處都有 |
-| 取消 | やめる | Cancel | 到處都有 |
+| 取消 | キャンセル | Cancel | 到處都有 |
 | 改名 | 名前を変える | Rename | 到處都有 |
 | 複製 | 複製 | Duplicate | 到處都有 |
 | 刪除 | 削除 | Delete | 到處都有 |
@@ -1041,7 +1041,7 @@ Blender 匯出成 FBX 再拖進來。直接讀 Blender 的檔，之後再說：�
 | 草稿 | 下書き | Draft | 到處都有 |
 | 樣板 | テンプレート | Template | 到處都有 |
 | 誰用到它 | 使っている所 | Used by | 到處都有 |
-| 放東西的盤子 | 置く物 | Place | 關卡 |
+| 放東西的盤子 | 配置する物 | Place | 關卡 |
 | 物件 | 物 | Objects | 關卡 |
 | 出生點 | 出現位置 | Spawn point | 關卡 |
 | 出發口 | 出発口 | Departure point | 關卡 |

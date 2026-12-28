@@ -104,8 +104,8 @@ FieldTable<FixtureFields> FixtureTable(const std::array<double, 3> size, const s
         .Angle("yaw", &FixtureFields::yaw, {"向き", "Direction"}, {.initial = 0.0})
         .Size("size", &FixtureFields::size, {"大きさ", "Size"}, size)
         .Color("color", &FixtureFields::color, {"色", "Color"}, color)
-        .Number("reach", &FixtureFields::reach, {"届く距離", "Reach"},
-                {.range = {.above = 0.0}, .unit = "m", .help = Words{"空なら、ルールの距離を使います", "Empty: the rules' distance"}});
+        .Number("reach", &FixtureFields::reach, {"操作できる距離", "Use distance"},
+                {.range = {.above = 0.0}, .unit = "m", .help = Words{"未入力なら、ルールの距離を使います", "If empty, the distance in the rules is used"}});
 }
 
 FixtureShape ShapeOf(const FixtureFields& read) { return {.at = read.at, .yaw = read.yaw, .size = read.size, .color = read.color}; }
@@ -159,7 +159,7 @@ std::string ReadMerchantId(std::string id, const std::string& at, const SceneTab
 const FieldTable<MerchantFields>& MerchantTable() {
     static const FieldTable<MerchantFields> table = FieldTable<MerchantFields>()
                                                         .Part(&MerchantFields::fixture, FixtureTable({0.8, 1.8, 0.8}, {0.85, 0.6, 0.2}))
-                                                        .Reference("merchant", &MerchantFields::merchant, {"だれ", "Who"}, MerchantList(), &ReadMerchantId);
+                                                        .Reference("merchant", &MerchantFields::merchant, {"商人の種類", "Merchant"}, MerchantList(), &ReadMerchantId);
     return table;
 }
 
@@ -216,7 +216,7 @@ const FieldTable<ChestFields>& ChestTable() {
     static const FieldTable<ChestFields> table =
         FieldTable<ChestFields>()
             .Part(&ChestFields::fixture, FixtureTable({1.0, 0.6, 0.6}, {0.45, 0.32, 0.18}))
-            .Integer("slots", &ChestFields::slots, {"枠", "Slots"}, 12, {.min = 1, .max = kMaxChestSlots},
+            .Integer("slots", &ChestFields::slots, {"枠の数", "Slots"}, 12, {.min = 1, .max = kMaxChestSlots},
                      "is not 1 to " + std::to_string(kMaxChestSlots))
             .Reference("table", &ChestFields::table, {"ドロップ表", "Loot table"}, LootTableList(), &ReadLootTable,
                        Words{"箱の中身を決める表", "What the chest holds"})

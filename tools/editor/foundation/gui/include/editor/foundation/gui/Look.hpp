@@ -53,6 +53,9 @@ struct Speech final {
 void Colored(ImU32 color, std::string_view text);
 void ColoredWrapped(ImU32 color, std::string_view text);
 void Title(std::string_view text);
+[[nodiscard]] float ButtonWidth(const std::string& text);
+// A button of that text is next: beside the last item where there is room for all of it, or else below.
+void BesideIfRoom(const std::string& text);
 // A line to click whose text goes on below when it is too long, as a path is.
 [[nodiscard]] bool WrappedChoice(const std::string& text);
 
@@ -66,8 +69,14 @@ struct Plate final {
     [[nodiscard]] bool Covers(const Plate& other) const noexcept;
     void Draw(ImU32 color = color::kLabel) const;
 };
-// What can be done now, after the last on the same line: the key or the button, then what it does. One
-// there is no room for is left out.
-void KeyHint(std::string_view key, std::string_view does);
+// What can be done now: the key or the button, then what it does.
+struct Hint final {
+    std::string key;
+    std::string does;
+};
+// Each hint is whole: one there is no room for beside the last begins a line.
+[[nodiscard]] std::size_t HintLines(const std::vector<Hint>& hints, float width);
+// From the cursor down, as wide as there is room.
+void DrawHints(const std::vector<Hint>& hints);
 
 } // namespace editor::gui

@@ -119,20 +119,20 @@ const FieldTable<DoorFields>& DoorTable() {
     static_assert(static_cast<float>(pi) == std::numbers::pi_v<float>);
     static const FieldTable<DoorFields> table =
         FieldTable<DoorFields>()
-            .Position("hinge", &DoorFields::hinge, {"蝶番の位置", "Hinge"})
+            .Position("hinge", &DoorFields::hinge, {"蝶番の位置", "Hinge position"})
             .Angle("yaw", &DoorFields::yaw, {"向き", "Direction"}, {.initial = 0.0})
             .Number("width", &DoorFields::width, {"幅", "Width"}, {.range = {.above = 0.0}, .initial = 1.0, .unit = "m"})
             .Number("height", &DoorFields::height, {"高さ", "Height"}, {.range = {.above = 0.0}, .initial = 2.1, .unit = "m"})
             .Number("thickness", &DoorFields::thickness, {"厚さ", "Thickness"}, {.range = {.above = 0.0}, .initial = 0.1, .unit = "m"})
-            .Angle("swing", &DoorFields::swing, {"開く角度", "Swing"},
+            .Angle("swing", &DoorFields::swing, {"開く角度", "Opening angle"},
                    {.range = {.min = -pi, .max = pi, .nonzero = true},
                     .initial = 1.5707963,
                     .refusal = "is not 0 < |swing| <= pi",
                     .help = Words{"マイナスなら反対側に開きます", "Negative: opens the other way"}})
-            .Boolean("open", &DoorFields::open, {"最初から開いている", "Open at the start"}, false)
+            .Boolean("open", &DoorFields::open, {"最初から開いている", "Starts open"}, false)
             .Color("color", &DoorFields::color, {"色", "Color"}, {0.55, 0.35, 0.2})
-            .Number("reach", &DoorFields::reach, {"届く距離", "Reach"},
-                    {.range = {.above = 0.0}, .unit = "m", .help = Words{"空なら、ルールの距離を使います", "Empty: the rules' distance"}});
+            .Number("reach", &DoorFields::reach, {"操作できる距離", "Use distance"},
+                    {.range = {.above = 0.0}, .unit = "m", .help = Words{"未入力なら、ルールの距離を使います", "If empty, the distance in the rules is used"}});
     return table;
 }
 

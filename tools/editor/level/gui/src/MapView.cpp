@@ -23,10 +23,11 @@ namespace color = editor::gui::color;
 constexpr float kTurnPerPixel = 0.005F;
 constexpr float kFlySpeed = 12.0F; // metres a second
 constexpr float kFlyFaster = 4.0F; // times, with Shift
-constexpr float kZoomPerNotch = 0.15F; // of the way to what is ahead
+// The wheel, as in the voxel map editor: what is left of the way to the point after a notch nearer, and from two cells to
+// all of the map. A notch back is the inverse, so that as many of them end where they began.
+constexpr float kZoomPerNotch = 0.9F;
+constexpr float kNearestCells = 2.0F;
 constexpr float kAroundThing = 1.5F; // metres that are seen beside a thing gone to
-constexpr float kNearest = 2.0F;
-constexpr float kFarthest = 200.0F;
 constexpr float kAheadOfNothing = 10.0F; // how far what is ahead is taken to be when there is nothing
 // The floor a map without a ground of its own stands on.
 constexpr float kFloorThick = 0.05F;
@@ -73,17 +74,22 @@ MapView::MapView(MapShape shape, const MapEntry& map, std::optional<PlayerSize> 
 void MapView::LookFrom(const Gui::FlyView& from, const Solid& walls) {
     eye_ = from;
     lookAtAll_ = false;
+    away_.reset();
+    zooming_.reset();
     StandPerson(walls);
 }
 
 void MapView::Aim(const ObjectBox& box) {
-    Gui::Aim(eye_, box.center, Math::Length(box.half) + kAroundThing, size_.x / size_.y);
+    Gui::Aim(eye_, box.center, Math::Length(box.half) + kAroundThing, Aspect());
+    away_ = Math::Length(box.center - eye_.eye);
+    zooming_.reset();
 }
 
 void MapView::CutAt(const float height) {
     // On the map's cells, so that a floor is cut or whole; the picture, the mouse and the walls all use this one.
     const float cell = shape_.index.cellSize;
-    cut_ = height >= high_ ? kNoCut : std::round(height / cell) * cell;
+    const float cut = height >= high_ ? kNoCut : std::round(height / cell) * cell;
+    if (std::exchange(cut_, cut) != cut) away_.reset(); // what was looked at may be hidden now
 }
 
 ImVec2 MapView::Middle() const noexcept {
@@ -94,8 +100,17 @@ Math::Ray MapView::Ahead() const {
     return {eye_.eye, Math::Rotate(Gui::TransformOf(eye_).rotation, {0, 0, 1})};
 }
 
-float MapView::Distance(const Solid& walls) const {
-    return std::clamp(walls.SolidAt(Ahead(), cut_).value_or(kAheadOfNothing), kNearest, kFarthest);
+Math::Vec3 MapView::LookedAt(const Solid& walls) {
+    const Math::Ray ahead = Ahead();
+    if (!away_) away_ = std::max(walls.SolidAt(ahead, cut_).value_or(kAheadOfNothing), Nearest());
+    return ahead.origin + ahead.direction * *away_;
+}
+
+float MapView::Nearest() const noexcept { return kNearestCells * shape_.index.cellSize; }
+
+std::pair<Math::Vec3, float> MapView::Whole() const {
+    const Math::Vec2 extent = extent_.value_or(Math::Vec2{50, 50});
+    return {{extent.x / 2, low_, extent.y / 2}, std::hypot(extent.x, extent.y) / 2};
 }
 
 void MapView::StandPerson(const Solid& walls) {
@@ -156,10 +171,10 @@ void MapView::Navigate(const Solid& walls, const std::optional<ObjectBox>& aroun
                 : middle && io.KeyShift                    ? Hold::Pan
                 : middle || (left && io.KeyAlt)            ? Hold::Orbit
                                                            : Hold::None;
-        const Math::Ray ahead = Ahead();
-        around_ = around ? around->center : ahead.origin + ahead.direction * Distance(walls);
+        around_ = around ? around->center : LookedAt(walls);
     }
     if (!ImGui::IsItemActive()) hold_ = Hold::None;
+    if (hold_ != Hold::None) zooming_.reset();
     const ImVec2 moved = io.MouseDelta;
     switch (hold_) {
     case Hold::None: break;
@@ -168,6 +183,7 @@ void MapView::Navigate(const Solid& walls, const std::optional<ObjectBox>& aroun
         const auto held = [](const ImGuiKey key) { return ImGui::IsKeyDown(key) ? 1.0F : 0.0F; };
         const Math::Vec3 way{held(ImGuiKey_D) - held(ImGuiKey_A), held(ImGuiKey_E) - held(ImGuiKey_Q), held(ImGuiKey_W) - held(ImGuiKey_S)};
         Gui::Fly(eye_, way * (kFlySpeed * (io.KeyShift ? kFlyFaster : 1.0F) * io.DeltaTime));
+        away_.reset(); // something else is in the middle now
         break;
     }
     case Hold::Orbit: Gui::Orbit(eye_, around_, moved.x * kTurnPerPixel, moved.y * kTurnPerPixel); break;
@@ -178,7 +194,22 @@ void MapView::Navigate(const Solid& walls, const std::optional<ObjectBox>& aroun
         break;
     }
     }
-    if (ImGui::IsItemHovered() && io.MouseWheel != 0) Gui::Fly(eye_, {0, 0, io.MouseWheel * kZoomPerNotch * Distance(walls)});
+    if (ImGui::IsItemHovered() && io.MouseWheel != 0) Zoom(walls, around, io.MouseWheel);
+}
+
+void MapView::Zoom(const Solid& walls, const std::optional<ObjectBox>& around, const float notches) {
+    const Math::Vec3 middle = LookedAt(walls);
+    // About the chosen thing, unless it is not in the view: the eye would go aside.
+    const auto chosen = around ? std::optional(std::array{around->center.x, around->center.y, around->center.z}) : std::nullopt;
+    if (!zooming_ || zooming_->chosen != chosen) zooming_ = Zooming{chosen, around && Gui::Sees(eye_, around->center, Aspect())};
+    const bool isAboutIt = zooming_->isAboutIt;
+    const Math::Vec3 about = isAboutIt ? around->center : middle;
+    const float away = Math::Length(eye_.eye - about);
+    const float nearest = Nearest() + (isAboutIt ? Math::Length(around->half) : 0);
+    // An eye that flew past an end is not thrown back to it.
+    const float next = std::clamp(away * std::pow(kZoomPerNotch, notches), std::min(away, nearest), std::max(away, Gui::AwayToSee(Whole().second, Aspect())));
+    Gui::Zoom(eye_, about, next / away);
+    away_ = std::max(*away_ * next / away, Nearest());
 }
 
 MapView::Seen MapView::Draw(const Solid& walls, const std::optional<ObjectBox>& around, Picture& picture) {
@@ -187,10 +218,14 @@ MapView::Seen MapView::Draw(const Solid& walls, const std::optional<ObjectBox>& 
     size_ = {std::max(space.x, 16.0F), std::max(space.y, 16.0F)};
     if (std::exchange(lookAtAll_, false)) {
         // From the south, over the map.
-        const Math::Vec2 extent = extent_.value_or(Math::Vec2{50, 50});
+        const auto [center, radius] = Whole();
+        zooming_.reset();
+        eye_ = {};
         Gui::Turn(eye_, 0, 0.8F);
-        Gui::Aim(eye_, {extent.x / 2, low_, extent.y / 2}, std::max(extent.x, extent.y) / 2, size_.x / size_.y);
-        StandPerson(walls);
+        Gui::Aim(eye_, center, radius, Aspect());
+        // To the ground there, which may be over the lowest of the map.
+        away_ = walls.SolidAt(Ahead(), cut_).value_or(Math::Length(center - eye_.eye));
+        if (!person_) StandPerson(walls);
     }
     ImGui::SetNextItemAllowOverlap();
     ImGui::InvisibleButton("view", size_, ImGuiButtonFlags_MouseButtonLeft | ImGuiButtonFlags_MouseButtonRight | ImGuiButtonFlags_MouseButtonMiddle);
@@ -215,23 +250,29 @@ MapView::Seen MapView::Draw(const Solid& walls, const std::optional<ObjectBox>& 
     return seen;
 }
 
-void MapView::DrawTools(const Gui::Speech& speech, const Solid& walls) {
+float MapView::DrawTools(const Gui::Speech& speech, const Solid& walls) {
     constexpr float kMargin = 14;
-    constexpr ImVec2 kPane{124, 300};
+    constexpr float kLeastPane = 124;
+    const std::string title = speech("level.roof");
+    const std::string value = cut_ == kNoCut ? speech("level.roof_whole") : Gui::Metres(cut_);
+    ImGui::PushFont(nullptr, Gui::kSmallSize);
+    const float titleWidth = ImGui::CalcTextSize(title.c_str()).x;
+    ImGui::PopFont();
+    const float words = std::max({titleWidth, ImGui::CalcTextSize(speech("level.roof_whole").c_str()).x, ImGui::CalcTextSize(value.c_str()).x});
+    const ImVec2 pane{std::max(std::ceil(words) + 2 * (ImGui::GetStyle().WindowPadding.x + 1), kLeastPane), 300};
     ImGui::PushStyleVar(ImGuiStyleVar_ChildRounding, 8);
     ImGui::PushStyleVar(ImGuiStyleVar_ChildBorderSize, 1);
-    ImGui::SetCursorScreenPos({corner_.x + size_.x - kPane.x - kMargin, corner_.y + kMargin});
-    if (ImGui::BeginChild("roof", kPane, ImGuiChildFlags_Borders, ImGuiWindowFlags_NoScrollbar)) {
+    ImGui::SetCursorScreenPos({corner_.x + size_.x - pane.x - kMargin, corner_.y + kMargin});
+    if (ImGui::BeginChild("roof", pane, ImGuiChildFlags_Borders, ImGuiWindowFlags_NoScrollbar)) {
         ImGui::PushFont(nullptr, Gui::kSmallSize);
-        Gui::ColoredWrapped(color::kMuted, speech("level.roof"));
+        Gui::Colored(color::kMuted, title);
         ImGui::PopFont();
         constexpr float kSlider = 28;
-        ImGui::SetCursorPosX((kPane.x - kSlider) / 2);
+        ImGui::SetCursorPosX((pane.x - kSlider) / 2);
         float height = std::min(cut_, high_);
         const float left = ImGui::GetContentRegionAvail().y - ImGui::GetTextLineHeightWithSpacing();
         if (ImGui::VSliderFloat("##roof", {kSlider, std::max(left, 40.0F)}, &height, low_, high_, "")) CutAt(height);
-        const std::string value = cut_ == kNoCut ? speech("level.roof_whole") : Gui::Metres(cut_);
-        ImGui::SetCursorPosX((kPane.x - ImGui::CalcTextSize(value.c_str()).x) / 2);
+        ImGui::SetCursorPosX((pane.x - ImGui::CalcTextSize(value.c_str()).x) / 2);
         ImGui::TextUnformatted(value.c_str());
     }
     ImGui::EndChild();
@@ -246,9 +287,14 @@ void MapView::DrawTools(const Gui::Speech& speech, const Solid& walls) {
         ImGui::EndCombo();
     }
     if (player_) {
-        ImGui::SameLine();
-        if (ImGui::Button((speech("level.person_here", {{"height", Gui::Metres(player_->height)}}) + "###person").c_str())) StandPerson(walls);
+        const std::string person = speech("level.person_here", {{"height", Gui::Metres(player_->height)}});
+        // Whole: under the other where the roof's slider leaves no room beside it.
+        const float right = ImGui::GetItemRectMax().x + ImGui::GetStyle().ItemSpacing.x + ImGui::CalcTextSize(person.c_str()).x + 2 * ImGui::GetStyle().FramePadding.x;
+        if (right <= corner_.x + size_.x - pane.x - 2 * kMargin) ImGui::SameLine();
+        else ImGui::SetCursorScreenPos({corner_.x + kMargin, ImGui::GetCursorScreenPos().y});
+        if (ImGui::Button((person + "###person").c_str())) StandPerson(walls);
     }
+    return ImGui::GetItemRectMax().y - corner_.y;
 }
 
 } // namespace editor::level::gui

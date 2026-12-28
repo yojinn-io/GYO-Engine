@@ -1,6 +1,7 @@
 #pragma once
 
 #include "editor/foundation/Settings.hpp"
+#include "editor/foundation/Watch.hpp"
 #include "editor/foundation/gui/Look.hpp"
 #include "editor/level/Operations.hpp"
 #include "editor/level/gui/Hand.hpp"
@@ -35,14 +36,26 @@ public:
 
     // Once a frame, before what is drawn: what the game answered, and what follows from the last changes.
     void Update(Session::Clock::time_point now);
+    // The same game read again.
+    void Follow(std::shared_ptr<const Project> project);
+    // What the map is by itself has changed since it was opened, and nothing here would be lost by opening it again.
+    [[nodiscard]] bool IsToReopen() const { return mapChanged_ && !notReopened_ && !IsBusy() && Document().WhereKept() != KeptIn::Nowhere; }
+    // Something is held, typed or saved: not to be changed under the hand.
+    [[nodiscard]] bool IsBusy() const { return hand_ || editing_ || Saving(); }
+    // The game is to be asked again: another program answers.
+    void AskAgain() { session_.checked = session_.saving = 0; } // nor is what a save hears now the newest
+    // It could not be: what is here stays, until something changes again.
+    void NotReopened(std::string why) { notReopened_ = std::move(why); }
     // What can be placed, and the things there are.
     void DrawList(const editor::gui::Speech& speech);
     void DrawView(const editor::gui::Speech& speech, Picture& picture);
     void DrawProperties(const editor::gui::Speech& speech);
     // Whether the author went to a thing one of them is about.
     [[nodiscard]] bool DrawProblems(const editor::gui::Speech& speech);
-    // What the mouse and the keys do now, on the line that has begun.
-    void DrawHints(const editor::gui::Speech& speech) const;
+    // What the mouse and the keys do now.
+    [[nodiscard]] std::vector<editor::gui::Hint> Hints(const editor::gui::Speech& speech) const;
+    // The most lines they take, whatever is chosen: the view does not change its size when something is.
+    [[nodiscard]] static std::size_t HintLines(const editor::gui::Speech& speech, float width);
 
     void Undo();
     void Redo();
@@ -91,6 +104,14 @@ private:
 
     LevelWindow(Session session, MapView view);
 
+    // What there is to say of a map that was just read.
+    void Opened();
+    // What others made of the map's file and its draft.
+    void LookOutside(Session::Clock::time_point now);
+    void LookOutside();
+    void TakeOutside();
+    // Asks for one of the two versions.
+    void AskWhich(Level::Theirs theirs);
     // Follows the document, the cut and the hand.
     void Refresh();
     void AskGame();
@@ -125,7 +146,8 @@ private:
     void DrawFrame(const MapView::Seen& seen, const ObjectBox& box, ImU32 color) const;
     void DrawHeld(const editor::gui::Speech& speech, const MapView::Seen& seen) const;
     void DrawHandles(const MapView::Seen& seen) const;
-    void DrawNotice(const editor::gui::Speech& speech, const MapView::Seen& seen);
+    void DrawNotice(const editor::gui::Speech& speech, const MapView::Seen& seen, float under);
+    void DrawDifferences(const editor::gui::Speech& speech) const;
 
     // Whether it is about a thing in this map: the game may name one of another map's.
     [[nodiscard]] bool IsHere(const Problem& problem) const;
@@ -147,6 +169,7 @@ private:
     [[nodiscard]] std::vector<std::shared_ptr<const SceneObject>> InView() const;
 
     Session session_;
+    Watch watch_; // the map's file and its draft
     MapView view_;
     std::vector<std::optional<Problem>> whyNoNew_; // of each kind the description has
     bool trayPressed_ = false;
@@ -176,7 +199,12 @@ private:
     std::optional<Phrase> aside_; // where the version not chosen is; said until the next change
     std::string unread_;          // backups that cannot be read, as long
     std::optional<std::string> noBackup_; // why
-    std::optional<Phrase> twoVersions_; // a save found another's: said until one is chosen
+    std::optional<Phrase> twoVersions_; // another's was found: said until one is chosen
+    std::optional<Scene> theirs_;       // the other of the two, as long as it can be read
+    std::optional<Notice> outside_;     // why what is outside is not here, as long as it is so
+    bool lookOutside_ = true;           // at first too: it may have changed since it was read
+    bool mapChanged_ = false;
+    std::optional<std::string> notReopened_; // why
     bool saveAgain_ = false; // when the one that goes on has ended
 };
 
