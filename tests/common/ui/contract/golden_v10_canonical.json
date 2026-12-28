@@ -1,0 +1,251 @@
+{
+  "schema": "gyo.ui",
+  "version": 10,
+  "design_canvas": {
+    "size": [
+      200.0,
+      100.0
+    ],
+    "scale_mode": "fit"
+  },
+  "fonts": {
+    "ui": "test.font"
+  },
+  "default_font": "ui",
+  "colors": {
+    "background": "#000000FF",
+    "gray": "#808080FF",
+    "white": "#FFFFFFFF"
+  },
+  "actions": [],
+  "bindings": [
+    {
+      "id": "health",
+      "type": "number",
+      "preview": 0.75
+    },
+    {
+      "id": "cooled",
+      "type": "number",
+      "preview": 0.25
+    },
+    {
+      "id": "side",
+      "type": "integer",
+      "preview": 1
+    },
+    {
+      "id": "spans",
+      "type": "list<object>",
+      "item_fields": {
+        "from": "number",
+        "to": "number"
+      },
+      "preview": [
+        {
+          "from": 0.25,
+          "to": 0.5
+        }
+      ]
+    }
+  ],
+  "canvases": [
+    {
+      "id": "main",
+      "backdrop_color": "background",
+      "focus_order": [],
+      "children": [
+        {
+          "type": "panel",
+          "id": "health_track",
+          "rect": {
+            "anchor_min": [
+              0.0,
+              0.0
+            ],
+            "anchor_max": [
+              0.0,
+              0.0
+            ],
+            "pivot": [
+              0.0,
+              0.0
+            ],
+            "position": [
+              10.0,
+              10.0
+            ],
+            "size_delta": [
+              80.0,
+              4.0
+            ]
+          },
+          "color": {
+            "color": "gray"
+          },
+          "children": [
+            {
+              "type": "panel",
+              "id": "health_fill",
+              "rect": {
+                "anchor_min": [
+                  0.0,
+                  0.0
+                ],
+                "anchor_max": [
+                  {
+                    "binding": "health"
+                  },
+                  1.0
+                ],
+                "pivot": [
+                  0.5,
+                  0.5
+                ],
+                "position": [
+                  0.0,
+                  0.0
+                ],
+                "size_delta": [
+                  0.0,
+                  0.0
+                ]
+              },
+              "color": {
+                "color": "white"
+              }
+            }
+          ]
+        },
+        {
+          "type": "panel",
+          "id": "cooling",
+          "rect": {
+            "anchor_min": [
+              0.5,
+              {
+                "binding": "cooled"
+              }
+            ],
+            "anchor_max": [
+              1.0,
+              1.0
+            ],
+            "pivot": [
+              0.5,
+              0.5
+            ],
+            "position": [
+              0.0,
+              0.0
+            ],
+            "size_delta": [
+              0.0,
+              0.0
+            ]
+          },
+          "color": {
+            "color": "white"
+          }
+        },
+        {
+          "type": "container",
+          "id": "beside",
+          "rect": {
+            "anchor_min": [
+              {
+                "binding": "side"
+              },
+              0.0
+            ],
+            "anchor_max": [
+              {
+                "binding": "side"
+              },
+              0.0
+            ],
+            "pivot": [
+              0.5,
+              0.5
+            ],
+            "position": [
+              0.0,
+              0.0
+            ],
+            "size_delta": [
+              10.0,
+              10.0
+            ]
+          }
+        },
+        {
+          "type": "fixed_step_list",
+          "id": "span_list",
+          "rect": {
+            "anchor_min": [
+              0.0,
+              0.0
+            ],
+            "anchor_max": [
+              1.0,
+              1.0
+            ],
+            "pivot": [
+              0.5,
+              0.5
+            ],
+            "position": [
+              0.0,
+              0.0
+            ],
+            "size_delta": [
+              0.0,
+              0.0
+            ]
+          },
+          "binding": "spans",
+          "max_items": 4,
+          "item_step": [
+            0.0,
+            6.0
+          ],
+          "template": [
+            {
+              "type": "panel",
+              "id": "span",
+              "rect": {
+                "anchor_min": [
+                  {
+                    "item_field": "from"
+                  },
+                  0.0
+                ],
+                "anchor_max": [
+                  {
+                    "item_field": "to"
+                  },
+                  0.0
+                ],
+                "pivot": [
+                  0.5,
+                  0.5
+                ],
+                "position": [
+                  0.0,
+                  0.0
+                ],
+                "size_delta": [
+                  0.0,
+                  4.0
+                ]
+              },
+              "color": {
+                "color": "gray"
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

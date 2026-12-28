@@ -52,8 +52,8 @@ std::optional<PartHealth> WholePartHealth(const GameRules& rules, const K::Entit
 }
 
 sim::Movement FinalMovement(const StatView& view, K::EntityId, const CharacterKindId kind) {
-    constexpr sim::MovementAbility kStill{.movementSpeed = 0.0F, .crouchSpeedScale = 0.0F, .jumpSpeed = 0.0F, .sprintSpeedScale = 0.0F};
-    return sim::MovementOf(KindOf(view.rules, kind).movementAbility.value_or(kStill), view.rules.tables.movement);
+    // One without a movement can do nothing: it stays.
+    return sim::MovementOf(KindOf(view.rules, kind).movementAbility.value_or(sim::MovementAbility{}), view.rules.tables.movement);
 }
 
 } // namespace object_fps_pvp::world

@@ -7,6 +7,7 @@
 // file, so an object's entity has the same id at both ends (SceneEntity): a scene's objects are not spawned over the
 // wire, they are put at every end before the first frame.
 
+#include "object_fps_pvp/world/PortalRooms.hpp"
 #include "object_fps_pvp/world/SceneKinds.hpp"
 
 #include "engine/kernel/Kernel.hpp"
@@ -38,6 +39,8 @@ struct SceneObject final {
 struct SceneContent final {
     std::string id;
     std::vector<SceneObject> objects;
+    // The rooms its portals lead into (LinkScene; none before).
+    PortalRooms portalRooms{};
 };
 
 // Reads a scene file with the kinds' table, against the tables its objects may name (SceneKinds.hpp's SceneTables).
@@ -46,6 +49,10 @@ struct SceneContent final {
 // object's, its kind is not in the table, or what the kind's reader says.
 [[nodiscard]] std::optional<SceneContent> ParseScene(std::string_view text, const std::vector<SceneKind>& kinds, const SceneTables& tables,
                                                      std::string& error);
+
+// The second half of reading a scene, when every object is read: each kind's link, in the kinds' order. false with error
+// naming the object and what was wrong. A scene is put into a World only after it.
+[[nodiscard]] bool LinkScene(SceneContent& scene, const std::vector<SceneKind>& kinds, const SceneSite& site, std::string& error);
 
 // The scene's digest (MatchInfo::sceneDigest): every object, each by its id, its kind's name and the digest of what its
 // reader read; a scene without objects has the empty one's digest.

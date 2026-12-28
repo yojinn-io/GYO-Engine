@@ -230,28 +230,37 @@ namespace {
     return color->second;
 }
 
+// Where an element is held in its parent this frame: its rect's anchors and position, each as written or read.
+struct ResolvedPlace final {
+    Math::Vec2 anchorMin;
+    Math::Vec2 anchorMax;
+    Math::Vec2 position;
+};
+
 // The element's rect in its parent's: its pivot at its anchors' pivot point moved by position, and size around it (so
 // a size that grows grows away from the pivot: right and down at 0, left and up at 1, Godot's grow direction).
 [[nodiscard]] Math::Rect ResolveDesignRect(
-    const UiRectTransform& transform,
+    const ResolvedPlace& place,
+    Math::Vec2 pivot,
     Math::Rect parent,
-    Math::Vec2 position,
     Math::Vec2 size) noexcept {
-    const float anchorWidth = transform.anchorMax.x - transform.anchorMin.x;
-    const float anchorHeight = transform.anchorMax.y - transform.anchorMin.y;
-    const float anchorPivotX = parent.x +
-        (transform.anchorMin.x + anchorWidth * transform.pivot.x) * parent.width;
-    const float anchorPivotY = parent.y +
-        (transform.anchorMin.y + anchorHeight * transform.pivot.y) * parent.height;
+    const float anchorWidth = place.anchorMax.x - place.anchorMin.x;
+    const float anchorHeight = place.anchorMax.y - place.anchorMin.y;
+    const float anchorPivotX = parent.x + (place.anchorMin.x + anchorWidth * pivot.x) * parent.width;
+    const float anchorPivotY = parent.y + (place.anchorMin.y + anchorHeight * pivot.y) * parent.height;
     return {
-        anchorPivotX + position.x - transform.pivot.x * size.x,
-        anchorPivotY + position.y - transform.pivot.y * size.y,
+        anchorPivotX + place.position.x - pivot.x * size.x,
+        anchorPivotY + place.position.y - pivot.y * size.y,
         size.x,
         size.y,
     };
 }
 
 [[nodiscard]] constexpr float Axis(const Math::Vec2 value, const std::size_t axis) noexcept {
+    return axis == 0 ? value.x : value.y;
+}
+
+[[nodiscard]] constexpr float& AxisOf(Math::Vec2& value, const std::size_t axis) noexcept {
     return axis == 0 ? value.x : value.y;
 }
 
@@ -373,12 +382,80 @@ struct ListPosition final {
 
 // What an element shown this frame resolved to before it is sized and placed.
 struct ResolvedElement final {
-    Math::Vec2 position;
+    ResolvedPlace place;
     UiNodeReads reads;
 };
 
-// Whether the element is shown (version 4's visible; true when not written), its position (a value source per axis,
-// or position) and its reads. None: hidden, which is no failure. A failure: why the element is left out.
+[[nodiscard]] UiFailure NotFinite(const UiElement& element, const std::string_view member) {
+    return RuntimeError(UiFailureCode::RuntimeState,
+                        "element '" + element.id + "' read a " + std::string(member) + " that is not finite");
+}
+
+// The number a rect's member reads, a number or an integer (Validate); member names it in the failure of one that is
+// not finite.
+[[nodiscard]] UiResult<double> ReadRectNumber(
+    const UiValueReference& source,
+    const UiElement& element,
+    const std::string_view member,
+    const UiListItem* item,
+    const UiDocument& document,
+    const UiBindingTable& bindings) {
+    auto value = ResolveScalar(document, bindings, source, item);
+    if (!value) return Base::Err(std::move(value).error());
+    const double read = std::holds_alternative<double>(value.value())
+        ? std::get<double>(value.value())
+        : static_cast<double>(std::get<std::int64_t>(value.value()));
+    if (!std::isfinite(read)) return Base::Err(NotFinite(element, member));
+    return read;
+}
+
+// Puts what the element's anchors read over the numbers written in place.
+[[nodiscard]] UiResult<void> ResolveAnchors(
+    ResolvedPlace& place,
+    const UiElement& element,
+    const UiListItem* item,
+    const UiDocument& document,
+    const UiBindingTable& bindings) {
+    const UiRectTransform& rect = element.rect;
+    for (std::size_t axis = 0; axis < 2; ++axis) {
+        float& anchorMin = AxisOf(place.anchorMin, axis);
+        float& anchorMax = AxisOf(place.anchorMax, axis);
+        for (const auto& [source, anchor, member] :
+             {std::tuple{&rect.anchorMinSources[axis], &anchorMin, "anchor_min"},
+              std::tuple{&rect.anchorMaxSources[axis], &anchorMax, "anchor_max"}}) {
+            if (!*source) continue;
+            auto read = ReadRectNumber(**source, element, member, item, document, bindings);
+            if (!read) return Base::Err(std::move(read).error());
+            *anchor = static_cast<float>(Math::Clamp(read.value(), 0.0, 1.0));
+        }
+        // Validate orders the anchors written; a value read may come out the other side of the other one.
+        anchorMax = Math::Max(anchorMin, anchorMax);
+    }
+    return {};
+}
+
+// The same for the element's position.
+[[nodiscard]] UiResult<void> ResolvePosition(
+    ResolvedPlace& place,
+    const UiElement& element,
+    const UiListItem* item,
+    const UiDocument& document,
+    const UiBindingTable& bindings) {
+    const UiRectTransform& rect = element.rect;
+    for (std::size_t axis = 0; axis < 2; ++axis) {
+        if (!rect.positionSources[axis]) continue;
+        auto read = ReadRectNumber(*rect.positionSources[axis], element, "position", item, document, bindings);
+        if (!read) return Base::Err(std::move(read).error());
+        if (std::fabs(read.value()) > static_cast<double>(std::numeric_limits<float>::max())) {
+            return Base::Err(NotFinite(element, "position"));
+        }
+        AxisOf(place.position, axis) = static_cast<float>(read.value());
+    }
+    return {};
+}
+
+// Whether the element is shown (version 4's visible; true when not written), its place and its reads. None: hidden,
+// which is no failure. A failure: why the element is left out.
 [[nodiscard]] UiResult<std::optional<ResolvedElement>> ResolveElement(
     const UiElement& element,
     const UiListItem* item,
@@ -390,24 +467,16 @@ struct ResolvedElement final {
         // Validate types the source boolean; ResolveBinding and the item's shape check the value.
         if (!std::get<bool>(shown.value())) return std::optional<ResolvedElement>{};
     }
-    Math::Vec2 position = element.rect.position;
-    for (std::size_t axis = 0; axis < 2; ++axis) {
-        if (!element.rect.positionSources[axis]) continue;
-        auto value = ResolveScalar(document, bindings, *element.rect.positionSources[axis], item);
-        if (!value) return Base::Err(std::move(value).error());
-        // A number or an integer (Validate).
-        const double read = std::holds_alternative<double>(value.value())
-            ? std::get<double>(value.value())
-            : static_cast<double>(std::get<std::int64_t>(value.value()));
-        if (!std::isfinite(read) || std::fabs(read) > static_cast<double>(std::numeric_limits<float>::max())) {
-            return Base::Err(RuntimeError(UiFailureCode::RuntimeState,
-                                          "element '" + element.id + "' read a position that is not finite"));
-        }
-        (axis == 0 ? position.x : position.y) = static_cast<float>(read);
+    ResolvedPlace place{element.rect.anchorMin, element.rect.anchorMax, element.rect.position};
+    if (auto read = ResolveAnchors(place, element, item, document, bindings); !read) {
+        return Base::Err(std::move(read).error());
+    }
+    if (auto read = ResolvePosition(place, element, item, document, bindings); !read) {
+        return Base::Err(std::move(read).error());
     }
     auto reads = ResolveElementReads(element, item, document, bindings);
     if (!reads) return Base::Err(std::move(reads).error());
-    return std::optional<ResolvedElement>{ResolvedElement{position, std::move(reads).value()}};
+    return std::optional<ResolvedElement>{ResolvedElement{place, std::move(reads).value()}};
 }
 
 // The tree the layout walks: a root's element entities (UiNode.hpp). Children(node, visit) calls visit(element, its
@@ -448,8 +517,9 @@ struct NodeTree final {
 // back in design units), a panel's or a container's the least that holds each of its children shown (Godot's
 // PanelContainer, scene/gui/panel_container.cpp): a child anchored at the start needs its position and the part of
 // its size after its pivot, a child stretched across it needs its own content less its size_delta; children anchored
-// elsewhere are placed in whatever size the parent ends with. Other kinds have no content. Width comes first: a text's
-// height is measured broken at the width its element ended with (taffy measures text the same way).
+// elsewhere, or at an anchor that is read, are placed in whatever size the parent ends with (counted, a share that
+// comes to 0 or 1 would make the parent jump). Other kinds have no content. Width comes first: a text's height is
+// measured broken at the width its element ended with (taffy measures text the same way).
 struct ElementSizer final {
     using Node = NodeTree::Node;
     const NodeTree& tree;
@@ -472,7 +542,7 @@ struct ElementSizer final {
         if (element.rect.fitContent && (*element.rect.fitContent)[axis]) {
             return Limit(element, axis, Content(element, node, resolved, position, axis, width).value_or(0.0F));
         }
-        const float span = Axis(element.rect.anchorMax, axis) - Axis(element.rect.anchorMin, axis);
+        const float span = Axis(resolved.place.anchorMax, axis) - Axis(resolved.place.anchorMin, axis);
         return Limit(element, axis, parentExtent * span + Axis(element.rect.sizeDelta, axis));
     }
 
@@ -518,11 +588,12 @@ struct ElementSizer final {
                                         const float width) const {
         float content = 0.0F;
         tree.Children(node, [&](const UiElement& child, const Node childNode) {
+            if (IsAnchorRead(child.rect, axis)) return;
             auto resolved = ResolveElement(child, position.item, document, bindings);
             if (!resolved || !resolved.value()) return;
             const ResolvedElement& shown = *resolved.value();
-            const float anchorMin = Axis(child.rect.anchorMin, axis);
-            const float anchorMax = Axis(child.rect.anchorMax, axis);
+            const float anchorMin = Axis(shown.place.anchorMin, axis);
+            const float anchorMax = Axis(shown.place.anchorMax, axis);
             // On y the child's own width, in this element's width. A child of negative size is left out of the walk,
             // so it holds nothing.
             const float childWidth = axis == 1 ? Size(child, childNode, shown, position, 0, width, 0.0F) : 0.0F;
@@ -530,7 +601,8 @@ struct ElementSizer final {
             if (anchorMin == 0.0F && anchorMax == 0.0F) {
                 const float size = Size(child, childNode, shown, position, axis, 0.0F, childWidth);
                 if (size < 0.0F) return;
-                content = Math::Max(content, Axis(shown.position, axis) + (1.0F - Axis(child.rect.pivot, axis)) * size);
+                content = Math::Max(content,
+                                    Axis(shown.place.position, axis) + (1.0F - Axis(child.rect.pivot, axis)) * size);
             } else if (anchorMin == 0.0F && anchorMax == 1.0F) {
                 const std::optional<float> own = Content(child, childNode, shown, position, axis, childWidth);
                 if (!own) return;
@@ -542,11 +614,11 @@ struct ElementSizer final {
 };
 
 // The single layout walk shared by evaluation and composition: each element is
-// resolved (shown, its position and reads), sized and placed in its parent,
+// resolved (shown, its place and reads), sized and placed in its parent,
 // visited, then its list items (fixed-step lists only) and its children follow
 // in document order. An element hidden (visible false) is left out with its
 // list items and children, which is no failure. An element of negative size, or
-// whose position or reads do not resolve, is left out with its list items and
+// whose place or reads do not resolve, is left out with its list items and
 // children, told in skipped; its siblings go on. Both walks leave out the same
 // elements, so what is drawn is what takes part in hits, focus and events.
 template <class Visit>
@@ -578,7 +650,7 @@ struct ElementWalk final {
                                                 "element '" + element.id + "' resolved to a negative size")});
                 return;
             }
-            const Math::Rect design = ResolveDesignRect(element.rect, parent, shown.position, {width, height});
+            const Math::Rect design = ResolveDesignRect(shown.place, element.rect.pivot, parent, {width, height});
             const Math::Rect clip = Math::Intersection(parentClip, design);
             visit(element, design, clip, position, shown.reads, node);
             if (element.type == UiElementType::FixedStepList) {

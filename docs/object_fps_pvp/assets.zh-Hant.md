@@ -24,7 +24,7 @@
 assets/object_fps_pvp/
 ├── content.json, asset_catalog.json        Engine 契約（2 個 manifest）
 ├── characters/
-│   ├── player/                             character.json（version 9：身體、移動能力、預設武器 default_weapon、裝備欄、health、動畫的綁定；3.2、3.3 節）、
+│   ├── player/                             character.json（version 10：身體、移動能力、預設武器 default_weapon、裝備欄、health、動畫的綁定；3.2、3.3 節）、
 │   │                                       presentation.json（version 2：步態的兩支片段、掛點 sockets 等）、hitbox.json、
 │   │                                       animation_profile.json、bone_masks.json（第三人稱的動畫，3.5 節）
 │   │   ├── models/                         Player_V20.fbx
@@ -138,17 +138,20 @@ assets/object_fps_pvp/
 「走多快、跳多高」這一類分兩邊（[移動屬性分兩邊宣告](../architecture/target/v2/movement-split-declaration.zh-Hant.md)）：角色能做什麼寫在角色資料，世界對所有身體的限制寫在共通規則 `rules/movement_rules.json`（version 4：`gravity`、`hold_jump`）。一局實際的值由兩邊合算。
 
 ```json
-"movement": {"movement_speed": 3, "crouch_speed_scale": 0.5, "jump_speed": 4.64758, "sprint_speed_scale": 1}
+"movement": {"mode": "walk", "movement_speed": 3, "crouch_speed_scale": 0.5, "jump_speed": 4.64758, "sprint_speed_scale": 1}
 ```
 
-| 值 | 意思 | 預設（出貨的值） | 範圍 |
-|---|---|---|---|
-| `movement_speed` | 走路的速度（公尺／秒） | 3 | 有限正數 |
-| `crouch_speed_scale` | 蹲下時是走速的幾倍 | 0.5 | (0, 1] |
-| `jump_speed` | 起跳的向上速度（公尺／秒）：腿力。跳多高由世界的重力決定 | 4.64758 | 有限正數 |
-| `sprint_speed_scale` | 衝刺時是走速的幾倍。**還沒有衝刺，現在沒有作用** | 1 | (0, 3] |
+| 值 | 意思 | 玩家出貨的值 | 範圍 | 不寫 |
+|---|---|---|---|---|
+| `mode` | 怎麼移動。現在只有 `walk` | `walk` | `walk` | 讀檔錯誤 |
+| `movement_speed` | 走路的速度（公尺／秒） | 3 | 有限正數 | 讀檔錯誤 |
+| `crouch_speed_scale` | 蹲下時是走速的幾倍 | 0.5 | (0, 1] | 不會蹲 |
+| `jump_speed` | 起跳的向上速度（公尺／秒）：腿力。跳多高由世界的重力決定 | 4.64758 | 有限正數 | 不會跳 |
+| `sprint_speed_scale` | 衝刺時是走速的幾倍。**還沒有衝刺，現在沒有作用** | 1 | (0, 3] | 1 |
+| `step_height` | 走得上去的台階最高多少（公尺）。玩家的檔案不能寫 | 沒有 | 有限正數 | 沒有跨台階；圓底仍會滑上比較矮的邊 |
+| `turn_degrees_per_second` | 每秒最多轉幾度。玩家的檔案不能寫（玩家的方向跟著視角） | 沒有 | 有限正數 | 讀檔錯誤 |
 
-`movement` 和每個值都可以不寫，不寫就用預設；不認得的成員是讀檔錯誤（例：舊的 `jump_height`）。
+玩家以外的角色可以整個不寫 `movement`（不會動）。寫了的話，沒寫的能力就是沒有，不會補玩家的值（`character.json` 版本 10 起）；不認得的成員是讀檔錯誤（例：舊的 `jump_height`）。
 
 **跳多高的換算**：`跳多高 = jump_speed² ÷ (2 × 重力)`，反過來 `jump_speed = √(2 × 重力 × 跳多高)`。同一個角色到重力一半的地方，跳到兩倍高。出貨的重力 18 下：
 

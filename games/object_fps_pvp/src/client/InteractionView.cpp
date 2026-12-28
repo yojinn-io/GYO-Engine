@@ -1,6 +1,7 @@
 #include "client/InteractionView.hpp"
 
 #include "client/BoxModel.hpp"
+#include "client/SceneLight.hpp"
 #include "object_fps_pvp/present/DoorPicture.hpp"
 #include "object_fps_pvp/world/Doors.hpp"
 #include "object_fps_pvp/world/Interaction.hpp"
@@ -73,8 +74,8 @@ K::SystemResult GatherInteractables(PW::Colliders colliders, K::Query<K::Read<PW
 
 // Frame World, Main/Update: each door's picture (a box of its leaf, its origin at the hinge) swings toward the state
 // the Sim World has for it; a door the Sim World has no state for stands as it was.
-K::SystemResult ShowDoors(K::Res<WT::RealTime> real, K::ResMut<ClientDoors> doors, K::Query<K::Write<T::Transform>> placed,
-                          K::Spawn<K::Bundle<T::Transform, R::Mesh3d>> spawn) {
+K::SystemResult ShowDoors(K::Res<WT::RealTime> real, K::ResMut<ClientDoors> doors, K::Query<K::Write<T::Transform>> placed, K::Res<SceneLight> light,
+                          K::Spawn<K::Bundle<T::Transform, R::Mesh3d, R::MeshMaterial3d>> spawn) {
     if (doors.Read().doors.empty()) return {};
     ClientDoors& shown = doors.Get();
     const double seconds = static_cast<double>(real->delta) / 1e9;
@@ -87,7 +88,8 @@ K::SystemResult ShowDoors(K::Res<WT::RealTime> real, K::ResMut<ClientDoors> door
             R::Mesh3d mesh;
             mesh.model = BoxModel(leaf.halfExtents * 2.0F, Math::Vec3{0.0F, 0.0F, 0.5F});
             mesh.color = R::Color8{byte(door.shape.color.x), byte(door.shape.color.y), byte(door.shape.color.z), 255};
-            auto made = spawn.New(pose, std::move(mesh));
+            R::MeshMaterial3d material = MaterialOf(*light, mesh);
+            auto made = spawn.New(pose, std::move(mesh), std::move(material));
             if (!made) return Base::Err(std::move(made).error());
             door.picture = *made;
             continue;

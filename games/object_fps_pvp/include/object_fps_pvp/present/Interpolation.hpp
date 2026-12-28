@@ -68,13 +68,15 @@ struct Bracket final {
 // a to b by the fraction, the short way around (radians).
 [[nodiscard]] float LerpRadiansShortest(float a, float b, double fraction);
 
-// What is blended of a player: where it stands and where it looks, and which life it is in (a new life between two
-// states is a jump, not a walk: it is not blended, a holds until b's tick; master's segments, concept only).
+// What is blended of a player: where it stands and where it looks, and which life it is in and how many portals it has gone
+// through in it (a new life or a portal between two states is a jump, not a walk: it is not blended, a holds until b's
+// tick; master's segments, concept only).
 struct RemotePose final {
     GYO::Engine::Math::Vec3 feet{};
     float yaw = 0.0F;
     float pitch = 0.0F;
     std::uint64_t life = 0;  // the life's first tick
+    std::uint32_t crossings = 0;
 };
 // a toward b: the feet and the pitch straight, the yaw the short way.
 [[nodiscard]] RemotePose BlendPose(const RemotePose& a, const RemotePose& b, double fraction);

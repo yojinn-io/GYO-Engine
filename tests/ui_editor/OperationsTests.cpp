@@ -11,6 +11,7 @@
 #include "engine/json/Document.hpp"
 #include "engine/json/Writer.hpp"
 #include "engine/shell/Schema.hpp"
+#include "engine/ui/UiDocumentCodec.hpp"
 
 #include <string>
 #include <string_view>
@@ -121,6 +122,31 @@ TEST_CASE("ui.set_rect sets the members given, keeps the others, and calls in a 
     CHECK(HandlerError(table, editor, "ui.set_rect", R"({"canvas": "main", "element": "x", "pivot": [0, 0]})").code ==
           ErrorCode::UnknownElement);
     CHECK_FALSE(table.CallText(editor, "ui.set_rect", R"({"canvas": "main", "element": "panel_1", "pivot": [0]})"));
+}
+
+TEST_CASE("ui.set_rect keeps the sources a rect's axes read, and a number set under one changes nothing") {
+    const OperationTable table = MakeOperationTable();
+    Editor editor;
+    // The slider declares the number binding the panel reads.
+    REQUIRE(editor.AddElement("main", std::nullopt, "horizontal_slider"));
+    REQUIRE_FALSE(editor.Document().bindings.empty());
+    const std::string binding = editor.Document().bindings.back().id;
+    const auto panel = editor.AddElement("main", std::nullopt, "panel");
+    REQUIRE(panel);
+    REQUIRE(editor.SetElement("main", *panel, R"({"type": "panel", "id": "bar", "rect": {"anchor_max": [{"binding": ")" +
+                                                  binding + R"("}, 1], "position": [0, {"binding": ")" + binding + R"("}]}})"));
+    const auto rect = [&]() -> const GYO::Engine::Ui::UiRectTransform& {
+        return editor.Document().canvases[0].children.back().rect;
+    };
+    Called(table, editor, "ui.set_rect", R"({"canvas": "main", "element": "bar", "size_delta": [30, 40]})");
+    CHECK(rect().sizeDelta.x == 30.0F);
+    REQUIRE_MESSAGE(rect().anchorMaxSources[0], "[ui-editor-anchor] the source is kept");
+    CHECK(rect().anchorMaxSources[0]->id == binding);
+    CHECK(rect().positionSources[1]);
+    // The Inspector's field for the axis read: no refusal, and the document can still be written.
+    Called(table, editor, "ui.set_rect", R"({"canvas": "main", "element": "bar", "anchor_max": [1.005, 1]})");
+    CHECK(rect().anchorMaxSources[0]);
+    CHECK_MESSAGE(GYO::Engine::Ui::UiDocumentCodec::Serialize(editor.Document()), "[ui-editor-anchor]");
 }
 
 TEST_CASE("ui.open, ui.choose_file and ui.save open, import and save") {
