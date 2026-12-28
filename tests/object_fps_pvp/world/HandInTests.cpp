@@ -1738,6 +1738,23 @@ TEST_CASE("world: cooperation: a raid one player extracts from leads everyone to
     }
 }
 
+TEST_CASE("world: next leg: cooperation: cut off as all failed, the same raid played again: it gets its settlement and plays on, wherever the raid leads otherwise") {
+    // The last raid: extracted from, it leads to the safehouse, that takes nothing.
+    FailureSession session(2, 2, 3);
+    SeatUser(session, 0, 1, 391);
+    SeatUser(session, 1, 2, 392);
+    session.Match().ResourceMut<EndRounds>()->failed = {1, 2};
+    session.Frame(); // settled, the settlement on its way
+    session.Close(1);
+    REQUIRE(session.MovesTo() == std::optional<std::size_t>{2});
+    session.Connect(2, 2);
+    REQUIRE(session.FramesUntil([&] { return session.Connected(2); }));
+    session.HandIn(2, 392);
+    REQUIRE_MESSAGE(session.FramesUntil([&] { return !session.Driver(2).outs.empty(); }, 60), "[pvp-next-failed-again]");
+    session.Frames(10);
+    CHECK_MESSAGE((session.Driver(2).outs.front().goesOn && session.Driver(2).left == 0), "[pvp-next-failed-again] it is not told to leave");
+}
+
 TEST_CASE("world: cooperation: where a failure ends the expedition the match stays as all fail, and each player is told once that it may go; with one out it goes on") {
     FailureSession session(std::nullopt, 1, 3);
     SeatUser(session, 0, 1, 381);

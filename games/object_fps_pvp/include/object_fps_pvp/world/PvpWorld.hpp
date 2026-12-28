@@ -369,7 +369,7 @@ struct ExpeditionProgress final {
     std::map<std::uint64_t, CarriedOut> settled{};
     // The players that came along from the leg before, by user (NextLeg::carries; none else).
     std::map<std::uint64_t, CarriedOn> carriedOn{};
-    // Whether the leg before let its players come along at all (its NextLeg::carries).
+    // Whether the leg before took the carried items (whichever leg it leads to: a failure's may be another than the next).
     bool cameCarrying = false;
 };
 

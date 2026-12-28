@@ -3010,7 +3010,7 @@ Base::Result<bool, O::OrchestrationError> MoveOnToNextLeg(O::Product& product, E
         for (const auto& [request, out] : settlements) progress.settled.insert_or_assign(user, out);
     }
     progress.carriedOn.clear();
-    progress.cameCarrying = next->carries;
+    progress.cameCarrying = seated.waitForHandIn;
     if (next->carries) {
         // Every player still there: one whose round is over, or that left, is gone.
         for (const auto& [user, entry] : seated.entries) {

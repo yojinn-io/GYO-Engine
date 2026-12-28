@@ -10580,6 +10580,7 @@ TEST_CASE("client: resume: a game given up on the reconnection's screen: its dea
     setup.Press(I::KeyCode::Tab);
     setup.Press(I::KeyCode::Enter);
     REQUIRE(FramesUntil(setup, [&] { return setup.Screen().screen != PC::Screen::ResumeMatch; }, 60));
+    if (resume.entry) CHECK(setup.Screen().screen == PC::Screen::Lobby);
     const PC::PlayerSave save = ReadBack(directory);
     CHECK(!save.body.match);
     CHECK_MESSAGE(save.record == (PC::PlayerRecord{before.games, before.deaths + deaths}), "[pvp-res-record-resume] [pvp-next-record-deaths] " << save.record.deaths);
@@ -16835,19 +16836,40 @@ TEST_CASE("client: next leg: a death counts by the leg it was died on, however t
 
 TEST_CASE("client: next leg: cut off before the raid's settlement came, the team home by then: written, its box shown, and played on there with a new entry") {
     TempDirectory directory;
-    CarryGame game(directory);
+    std::string home = "safehouse_carry";
+    std::uint64_t games = 1;
+    bool sendAgain = false;
+    bool received = true;
+    SUBCASE("the hand-in sent once") {}
+    SUBCASE("the hand-in sent again in the frame the settlement comes") { sendAgain = true; }
+    SUBCASE("the raid's receipt did not come either: the settlement counts it") { received = false; }
+    SUBCASE("home is in the record too: there, the raid, there again") {
+        home = "field";
+        games = 3;
+    }
+    CarryGame game(directory, home);
     Setup& setup = *game.setup;
     // With what the entry refused, back in it since the receipt.
     const auto stash = ReadBack(directory).stash;
-    const std::vector<PW::CarriedItem> held = game.IntoTheRaid();
+    std::vector<PW::CarriedItem> held;
+    if (received) {
+        held = game.IntoTheRaid();
+    } else {
+        held = PW::CarriedOf(game.Match(), PlayerOf(game.Match(), 1));
+        game.Match().ResourceMut<PW::LegEnd>()->ended = true;
+        REQUIRE(FramesUntil(setup, [&] { return setup.Screen().stage == "raid" && setup.Client().Resource<PC::HandInState>()->sent; }, 4000));
+        // What the Match sends is lost; the hand-in still gets to it.
+        N::MemoryLinkImpairment lost;
+        lost.lossPer10000 = 10000;
+        setup.first.first.SetOutgoingImpairment(lost);
+        REQUIRE(FramesUntil(setup, [&] { return ControllerAtMatch(setup, PlayerOf(game.Match(), 1)) != 0; }, 400));
+    }
     CutLink(setup, true);
     game.Match().ResourceMut<EndRounds>()->users.push_back(1);
     game.CutOff();
     REQUIRE(game.progress->leg == 0);
+    REQUIRE_MESSAGE(ReadBack(directory).record.games == (received ? games - (home == "field" ? 1 : 0) : 0), "the premise: the raid's receipt " << game.File());
     CutLink(setup, false);
-    bool sendAgain = false;
-    SUBCASE("the hand-in sent once") {}
-    SUBCASE("the hand-in sent again in the frame the settlement comes") { sendAgain = true; }
     std::uint64_t sends = 0;
     const auto anew = [&] {
         if (sendAgain && setup.Screen().screen == PC::Screen::MultiGame) {
@@ -16856,7 +16878,7 @@ TEST_CASE("client: next leg: cut off before the raid's settlement came, the team
             state->lastSent = std::numeric_limits<WT::Nanoseconds>::min() / 2;
             sends = std::max(sends, state->sends);
         }
-        return game.On("safehouse_carry") && game.EnteredAnew();
+        return game.On(home) && game.EnteredAnew();
     };
     REQUIRE_MESSAGE(FramesUntil(setup, anew, 6000),
                     "[pvp-next-late-settlement] " << setup.Screen().status << game.File());
@@ -16867,10 +16889,10 @@ TEST_CASE("client: next leg: cut off before the raid's settlement came, the team
     PressOn(setup, "round");
     REQUIRE_MESSAGE(FramesUntil(setup, [&] { return !CanvasShown(setup, "round"); }, 60), "[pvp-next-late-settlement] the box closed");
     CHECK_MESSAGE(game.Walks(), "[pvp-next-late-settlement] played on");
-    // Written once: a game for the raid, nothing beside what is in the Match.
+    // Written once: a game for each leg in the record, nothing beside what is in the Match.
     setup.Frames(200);
     const PC::PlayerSave save = ReadBack(directory);
-    CHECK_MESSAGE((save.record == PC::PlayerRecord{1, 0} && save.body.items.empty() && save.stash == stash), "[pvp-next-late-settlement] once: " << game.File());
+    CHECK_MESSAGE((save.record == PC::PlayerRecord{games, 0} && save.body.items.empty() && save.stash == stash), "[pvp-next-late-settlement] once: " << game.File());
 }
 
 TEST_CASE("client: next leg: cut off as the team sets off, found gone by the Match before that or only then: in the raid with what it held, and played on there once back") {
