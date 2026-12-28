@@ -484,8 +484,8 @@
     "tools-level-objects-declaration K-11"
    ],
    "file": "tools/editor/data/src/Batch.cpp",
-   "find": "} else if (!going.Checked(path)) {",
-   "replace": "} else if (path.empty()) {",
+   "find": "if (unread == going.unread.end() && going.Checked(path)) continue;",
+   "replace": "if (!path.empty()) continue;",
    "target": "gyo_editor_tests",
    "cases": "with an error\\, or without the game*",
    "expect": "outcome\\.state == SaveState::Draft[\\s\\S]*?not-reached"
@@ -771,8 +771,8 @@
     "tools-level-objects-declaration 第 8.2 節"
    ],
    "file": "tools/editor/foundation/src/Saving.cpp",
-   "find": "if (draft && *draft && (*draft)->text == document.text) static_cast",
-   "replace": "static_cast",
+   "find": "if (!draft || !*draft || (*draft)->text != document.text) continue;",
+   "replace": "",
    "target": "gyo_editor_tests",
    "cases": "a save that ends well leaves*",
    "expect": "fixture\\.Draft\\(\\)\\.has_value\\(\\)"
@@ -4387,7 +4387,7 @@
     "tools-data-declaration K-6"
    ],
    "file": "tools/editor/data/src/Batch.cpp",
-   "find": "Outside(going.problems, before, reasons);",
+   "find": "Outside(outside, before, reasons);",
    "replace": "static_cast<void>(before);",
    "target": "gyo_editor_tests",
    "cases": "what an unchanged file*",
@@ -4400,8 +4400,8 @@
     "tools-data-declaration K-7"
    ],
    "file": "tools/editor/data/src/Batch.cpp",
-   "find": "const Asset::Content registered = catalogs(catalogs_, Requests(), {});",
-   "replace": "const Asset::Content registered = catalogs_;",
+   "find": "const Asset::Content registered = catalogs(catalogs_.value_or(Asset::Content{}), Requests(), {});",
+   "replace": "const Asset::Content registered = catalogs_.value_or(Asset::Content{});",
    "target": "gyo_editor_tests",
    "cases": "wherever it stops*",
    "expect": "IsRegistered"
