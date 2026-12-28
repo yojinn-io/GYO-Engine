@@ -3,6 +3,7 @@
 #include "editor/data/Chances.hpp"
 #include "editor/data/DataFile.hpp"
 #include "editor/data/Records.hpp"
+#include "editor/foundation/History.hpp"
 #include "editor/foundation/Saving.hpp"
 
 #include "engine/asset/Catalog.hpp"
@@ -79,15 +80,42 @@ private:
         std::optional<std::uint64_t> step;
         FileVersion version;
     };
+    // Where one made here is. One of its name that is another's is not it.
+    enum class Place : std::uint8_t {
+        Nowhere = 1,
+        Written,  // its file is there, and its index does not have it: a save stopped
+        InGame,
+        Leaving,  // taken back, and a save has begun to take it out
+        TakenOut, // by others: the step that made it does nothing any more
+    };
+    struct Made final {
+        std::string index;
+        std::uint64_t number; // in the steps of its index
+        Place place = Place::Nowhere;
+    };
     struct Document final {
         DataFile file;
         FileVersion base; // the version of the game's file it was made from
-        // An index's: Kept::was and Kept::gone.
-        std::optional<std::string> was{};
-        std::map<std::string, std::uint64_t, std::less<>> gone{};
-        std::vector<std::string> sent{}; // what the last draft of it names: that may be in the game's file by now
         std::optional<Draft> draft{};
-        bool isCopy = false; // made here, by a step of its index
+        bool isTakenUp = false; // from the draft, with nothing done to it here
+        std::optional<Made> made{};
+    };
+    // What was done to an index here. What it says is made of the disk's when it is asked for: others change it as well.
+    struct Index final {
+        std::string text; // as it could last be read
+        History<std::vector<std::uint64_t>> made{{}}; // the numbers, and no more: what became of each is its own
+        std::optional<Draft> draft{};
+        bool isTakenUp = false;
+        // Of the draft that was taken up, what is still to be done.
+        std::vector<std::string> added{};
+        std::vector<std::string> removed{};
+        std::map<std::string, std::uint64_t, std::less<>> gone{}; // Kept::gone
+    };
+    // What the disk's index is still to get and to lose, as it writes them.
+    struct ToDo final {
+        std::vector<std::string> added;
+        std::vector<std::string> removed;
+        std::map<std::string, std::uint64_t, std::less<>> gone;
     };
     struct Taken final {
         std::uint64_t step;
@@ -114,15 +142,29 @@ private:
     void Look();
     void Derive(); // all_, from the disk's and the documents
     void LookAt(const std::string& path, Document& document);
-    void LookAtIndex(const RecordKind& kind, Document& index);
+    void FindPlace(const std::string& path, Document& document);
+    void LookAtIndex(const RecordKind& kind, Index& index);
     void TakeUp(SaveRequest draft);
+    void TakeUpIndex(const RecordKind& kind, SaveRequest draft);
     [[nodiscard]] Error LookedAgain(const std::string& path);
     [[nodiscard]] const RecordKind* IndexOf(std::string_view path) const;
-    [[nodiscard]] std::vector<std::string> NamesOf(const RecordKind& kind, const Document& index) const;
-    // It says what the game's file said; an index names the same.
-    [[nodiscard]] bool IsInFile(const std::string& path, const Document& document) const;
-    // A copy its index does not name here at this step.
-    [[nodiscard]] bool IsTakenBack(const std::string& path, const Document& document) const;
+    [[nodiscard]] bool Lists(const std::string& index, const std::string& path) const; // on the disk
+    [[nodiscard]] ToDo ToDoOf(const std::string& path, const Index& index) const;
+    // What the index names there, and with that done.
+    [[nodiscard]] std::vector<std::string> TheirNames(const RecordKind& kind, const Index& index) const;
+    [[nodiscard]] std::vector<std::string> NamesOf(const RecordKind& kind, const Index& index) const;
+    [[nodiscard]] static bool IsInFile(const Document& document); // it says what the game's file said
+    // Made here, and not at this step.
+    [[nodiscard]] bool IsTakenBack(const Document& document) const;
+    [[nodiscard]] std::optional<Draft>& DraftOf(const std::string& path); // of one that is open
+    // Those of the index or the record; false when it has none.
+    template <class Self, class Do>
+    [[nodiscard]] static bool OnSteps(Self& self, const std::string& path, const Do& act);
+    // An error when a draft is there that is not taken up.
+    [[nodiscard]] Result<void> HasNoDraft(const std::string& path);
+    [[nodiscard]] Result<Index*> OpenIndex(const RecordKind& kind);
+    // Puts away the draft from here when it is of no use any more. Whether another's is there, which a save would write over.
+    [[nodiscard]] Result<bool> IsAnothers(const std::string& path, std::optional<Draft>& draft, const std::string& text, bool isTakenBack, bool isInFile);
     [[nodiscard]] Result<Document*> OpenOne(const std::string& path);
     [[nodiscard]] Result<List> ListAt(const std::string& path, std::string_view place) const;
     [[nodiscard]] Result<std::pair<List, std::size_t>> RowAt(const std::string& path, std::string_view row) const;
@@ -136,6 +178,8 @@ private:
     Records all_;
     std::optional<GYO::Engine::Asset::Content> catalogs_;
     std::map<std::string, Document, std::less<>> documents_;
+    std::map<std::string, Index, std::less<>> indexes_; // by their paths
+    std::uint64_t lastMade_ = 0;
     Problems unread_;
     std::optional<PendingSave> saving_;
     std::map<std::string, Taken, std::less<>> taken_;

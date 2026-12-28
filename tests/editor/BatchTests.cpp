@@ -343,6 +343,14 @@ TEST_CASE("an index stays when nothing can go into it: it cannot be read, a file
     Batch unasked = index();
     unasked.HoldAll({"save.draft_not_built", {}});
     CHECK(unasked.Writes().empty());
+    // A save that stopped has left the new one there: it is not listed when the game finds it wrong.
+    given.example.Write("loot/inn.json", *inn.text);
+    Batch there = given.Of({}, {given.Tables({"kit.json", "crate.json", "inn.json"})});
+    REQUIRE(Going(there) == Said{kLoot});
+    CHECK(there.Judge({}, CheckAnswer{{kLoot}, {ErrorIn("loot/inn.json", "pools")}}));
+    CHECK(Held(there) == Said{"loot/inn.json save.draft_errors"});
+    CHECK(there.Writes().empty());
+    fs::remove(given.example.root / "content/loot/inn.json");
     // One that cannot be read: neither the new file nor the one to go.
     given.example.Write(kLoot, "<<<<<<<");
     const Batch unread = given.Of({inn, {kKit, {}}, given.But(kNailer, "16.125", "20")}, {given.Tables({"crate.json", "inn.json"})});

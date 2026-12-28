@@ -49,15 +49,16 @@ void Documents::Look() {
     auto catalogs = Asset::ReadContent(project_->content);
     catalogs_ = catalogs ? std::optional(std::move(*catalogs)) : std::nullopt;
     // A draft that was only taken up is another's: they may have taken it back.
-    std::erase_if(documents_, [&](const auto& one) {
-        const auto& [path, document] = one;
-        return document.draft && !document.isCopy && !document.file.CanUndo() && !document.file.CanRedo() && !taken_.contains(path);
-    });
+    const auto isTheirs = [&](const auto& one) { return one.second.isTakenUp && !taken_.contains(one.first); };
+    std::erase_if(documents_, isTheirs);
+    std::erase_if(indexes_, isTheirs);
     for (auto& [path, document] : documents_) {
-        if (IndexOf(path) == nullptr && !taken_.contains(path)) LookAt(path, document);
+        if (taken_.contains(path)) continue;
+        LookAt(path, document);
+        FindPlace(path, document);
     }
-    for (auto& [path, document] : documents_) {
-        if (const RecordKind* const kind = IndexOf(path)) LookAtIndex(*kind, document);
+    for (auto& [path, index] : indexes_) {
+        if (!taken_.contains(path)) LookAtIndex(*IndexOf(path), index);
     }
     unread_.clear();
     auto drafts = Drafts(disk_, workspace_, &unread_);
@@ -70,11 +71,13 @@ void Documents::Look() {
 void Documents::Derive() {
     Records::Changes changes;
     for (const auto& [path, document] : documents_) {
-        if (!IsTakenBack(path, document)) changes.emplace(path, document.file.Now());
-        const RecordKind* const kind = IndexOf(path);
-        const auto text = kind == nullptr ? std::nullopt : std::optional(detail::WithMember(document.file.Now()->Text(), kind->member, ListText(NamesOf(*kind, document))));
-        if (!text || !*text) continue;
-        if (auto merged = FileContent::Read(**text, path)) changes.insert_or_assign(path, std::move(*merged));
+        if (!IsTakenBack(document)) changes.emplace(path, document.file.Now());
+    }
+    for (const auto& [path, index] : indexes_) {
+        const RecordKind& kind = *IndexOf(path);
+        const auto text = detail::WithMember(index.text, kind.member, ListText(NamesOf(kind, index)));
+        if (!text) continue;
+        if (auto content = FileContent::Read(*text, path)) changes.insert_or_assign(path, std::move(*content));
     }
     all_ = disk_.With(changes);
 }
@@ -83,16 +86,12 @@ void Documents::LookAt(const std::string& path, Document& document) {
     auto there = ReadTextIfPresent(project_->PathOf(path));
     if (!there) return;
     const FileVersion version = *there ? VersionOf(**there) : FileVersion{};
-    if (version == document.base) return;
+    if (!version || version == document.base) return;
     if (document.draft && version == document.draft->version) {
         // Another save took the draft along.
         document.base = version;
         document.file.Holds(std::move(**there));
-    } else if (IsTakenBack(path, document)) {
-        if (version) return; // others wrote into it: it does not go
-        document.base.reset();
-        document.file.Holds(std::nullopt);
-    } else if (version && !document.draft && IsInFile(path, document)) {
+    } else if (!IsTakenBack(document) && !document.draft && IsInFile(document)) {
         auto file = DataFile::Read(std::move(**there), path);
         if (!file) return;
         document.file = std::move(*file);
@@ -100,67 +99,76 @@ void Documents::LookAt(const std::string& path, Document& document) {
     }
 }
 
-void Documents::LookAtIndex(const RecordKind& kind, Document& index) {
-    const auto* const entries = disk_.Of(kind.name);
-    const auto was = NamesIn(*index.was, kind);
-    const auto mine = NamesIn(index.file.Now()->Text(), kind);
-    if (entries == nullptr || !was || !mine) return;
-    const auto isThere = [&](const std::string& name) { return std::ranges::find(*entries, name, &Entry::name) != entries->end(); };
-    // What was put in here and is there, with its file: not one others put in under the same name.
-    const auto wentIn = [&](const std::string& name) {
-        const auto path = Asset::ResolveReferencePath(kind.index, name);
-        const auto document = path ? documents_.find(*path) : documents_.end();
-        return isThere(name) && (document == documents_.end() || document->second.base);
-    };
-    std::vector<std::string> names;
-    for (const std::string& name : *was) {
-        const auto path = Asset::ResolveReferencePath(kind.index, name);
-        const auto out = path ? index.gone.find(*path) : index.gone.end();
-        if (isThere(name) || out == index.gone.end()) {
-            if (isThere(name) || Has(*mine, name)) names.push_back(name);
-            continue;
-        }
-        // It went out from here. Put in again since, it is a new one; otherwise its file may still have to go.
-        const auto there = VersionOfFile(project_->PathOf(*path));
-        if (!Has(*mine, name)) {
-            if (there && *there == out->second) names.push_back(name);
-        } else if (const auto copy = documents_.find(*path); there && !*there && copy != documents_.end()) {
-            copy->second.base.reset();
-            copy->second.file.Holds(std::nullopt);
-        }
+void Documents::FindPlace(const std::string& path, Document& document) {
+    const auto there = VersionOfFile(project_->PathOf(path));
+    if (!document.made || !there) return;
+    Place& place = document.made->place;
+    const bool isWanted = !IsTakenBack(document);
+    const bool isListed = Lists(document.made->index, path);
+    if (isWanted && (place == Place::InGame || place == Place::TakenOut)) {
+        place = isListed ? Place::InGame : Place::TakenOut;
+    } else if (!*there) {
+        place = Place::Nowhere;
+        document.base.reset();
+        document.file.Holds(std::nullopt);
+    } else if (isWanted || place == Place::Nowhere || place == Place::Written) {
+        place = !document.base ? Place::Nowhere : isListed ? Place::InGame : Place::Written;
     }
-    for (const std::vector<std::string>* const some : {&*mine, &std::as_const(index.sent)}) {
-        for (const std::string& name : *some) {
-            if (!Has(names, name) && !Has(*was, name) && wentIn(name)) names.push_back(name);
-        }
-    }
-    if (auto text = detail::WithMember(*index.was, kind.member, ListText(names))) index.was = std::move(*text);
+}
+
+void Documents::LookAtIndex(const RecordKind& kind, Index& index) {
+    if (auto text = ReadText(project_->PathOf(kind.index)); text && NamesIn(*text, kind)) index.text = std::move(*text);
+    const auto pathOf = [&](const std::string& name) { return Asset::ResolveReferencePath(kind.index, name).value_or(std::string()); };
+    std::erase_if(index.added, [&](const std::string& name) {
+        // Not one others put in under the same name.
+        const auto document = documents_.find(pathOf(name));
+        return Lists(kind.index, pathOf(name)) && (document == documents_.end() || document->second.base);
+    });
+    std::erase_if(index.removed, [&](const std::string& name) {
+        const auto there = VersionOfFile(project_->PathOf(pathOf(name)));
+        return !Lists(kind.index, pathOf(name)) && (!index.gone.contains(pathOf(name)) || (there && !*there));
+    });
 }
 
 void Documents::TakeUp(SaveRequest draft) {
     const std::string path = draft.contentPath;
-    if (disk_.IsScene(path) || documents_.contains(path)) return;
-    const RecordKind* const kind = IndexOf(path);
+    if (disk_.IsScene(path) || documents_.contains(path) || indexes_.contains(path)) return;
+    if (const RecordKind* const kind = IndexOf(path)) return TakeUpIndex(*kind, std::move(draft));
     const FileVersion version = VersionOf(draft.document.text);
-    // Already in the game's file, or without a change of its own: its save did not get to its end. Left there, it would
-    // be another's once the file changes; if it cannot go, it is passed over all the same.
-    const auto drop = [&] { static_cast<void>(workspace_.Drop(KeptKind::Draft, path)); };
     const auto there = VersionOfFile(project_->PathOf(path));
-    if ((kind == nullptr || !draft.document.was) && ((there && *there == version) || version == draft.document.base)) return drop();
+    if ((there && *there == version) || version == draft.document.base) {
+        // Already in the game's file, or without a change of its own: its save did not get to its end. Left there, it
+        // would be another's once the file changes; if it cannot go, it is passed over all the same.
+        static_cast<void>(workspace_.Drop(KeptKind::Draft, path));
+        return;
+    }
     auto content = FileContent::Read(draft.document.text, path);
-    if (!content || (kind != nullptr && !draft.document.was)) {
+    if (!content) {
         unread_.push_back({.path = path, .message = Phrase{"save.unread_draft", {{"file", workspace_.PathOf(KeptKind::Draft, path)}}}});
         return;
     }
-    Document document{DataFile::New(std::move(*content), path), draft.document.base, std::move(draft.document.was), std::move(draft.document.gone)};
+    Document document{DataFile::New(std::move(*content), path), draft.document.base};
     document.draft = Draft{document.file.StepNumber(), version};
-    if (kind != nullptr) {
-        // By its names: one that takes out what was put in says what the file said at first.
-        document.sent = NamesIn(draft.document.text, *kind).value_or(std::vector<std::string>());
-        LookAtIndex(*kind, document);
-        if (IsInFile(path, document)) return drop();
-    }
+    document.isTakenUp = true;
     documents_.emplace(path, std::move(document));
+}
+
+void Documents::TakeUpIndex(const RecordKind& kind, SaveRequest draft) {
+    const auto was = NamesIn(draft.document.was.value_or(std::string()), kind);
+    const auto mine = NamesIn(draft.document.text, kind);
+    if (!was || !mine) {
+        unread_.push_back({.path = kind.index, .message = Phrase{"save.unread_draft", {{"file", workspace_.PathOf(KeptKind::Draft, kind.index)}}}});
+        return;
+    }
+    Index index{draft.document.text};
+    index.draft = Draft{index.made.Last().number, VersionOf(draft.document.text)};
+    index.isTakenUp = true;
+    index.gone = std::move(draft.document.gone);
+    std::ranges::copy_if(*mine, std::back_inserter(index.added), [&](const std::string& name) { return !Has(*was, name); });
+    std::ranges::copy_if(*was, std::back_inserter(index.removed), [&](const std::string& name) { return !Has(*mine, name); });
+    LookAtIndex(kind, index);
+    if (index.added.empty() && index.removed.empty()) static_cast<void>(workspace_.Drop(KeptKind::Draft, kind.index)); // done, as above
+    else indexes_.emplace(kind.index, std::move(index));
 }
 
 Error Documents::LookedAgain(const std::string& path) {
@@ -173,28 +181,49 @@ const RecordKind* Documents::IndexOf(const std::string_view path) const {
     return kind == project_->description.records.end() ? nullptr : &*kind;
 }
 
-std::vector<std::string> Documents::NamesOf(const RecordKind& kind, const Document& index) const {
-    IndexEdit edit{kind.name, {}, NamesIn(index.was.value_or(std::string()), kind).value_or(std::vector<std::string>()),
-                   NamesIn(index.file.Now()->Text(), kind).value_or(std::vector<std::string>())};
+bool Documents::Lists(const std::string& index, const std::string& path) const {
+    const Entry* const entry = disk_.EntryAt(path);
+    return entry != nullptr && entry->kind->index == index;
+}
+
+Documents::ToDo Documents::ToDoOf(const std::string& path, const Index& index) const {
+    ToDo todo{index.added, index.removed, index.gone};
+    for (const std::uint64_t number : index.made.Current()) {
+        const auto one = std::ranges::find_if(documents_, [&](const auto& document) { return document.second.made && document.second.made->number == number; });
+        if (one == documents_.end()) continue; // another was made in the place of one others took out
+        const Place place = one->second.made->place;
+        if (place != Place::InGame && place != Place::TakenOut) todo.added.push_back(NameIn(path, one->first));
+    }
+    for (const auto& [record, document] : documents_) {
+        if (!IsTakenBack(document) || document.made->index != path || !document.base || document.made->place == Place::TakenOut) continue;
+        todo.removed.push_back(NameIn(path, record));
+        todo.gone.insert_or_assign(record, *document.base);
+    }
+    return todo;
+}
+
+std::vector<std::string> Documents::TheirNames(const RecordKind& kind, const Index& index) const {
     const auto* const entries = disk_.Of(kind.name);
-    if (entries == nullptr) return edit.mine;
-    std::vector<std::string> theirs;
-    for (const Entry& entry : *entries) theirs.push_back(entry.name);
-    return detail::Merged(theirs, edit, false, [](const std::string&) { return true; });
+    if (entries == nullptr) return NamesIn(index.text, kind).value_or(std::vector<std::string>());
+    std::vector<std::string> names;
+    for (const Entry& entry : *entries) names.push_back(entry.name);
+    return names;
 }
 
-bool Documents::IsInFile(const std::string& path, const Document& document) const {
-    const RecordKind* const kind = IndexOf(path);
-    if (kind != nullptr) return NamesIn(document.file.Now()->Text(), *kind) == NamesIn(*document.was, *kind);
-    return VersionOf(document.file.Write()) == document.base;
+std::vector<std::string> Documents::NamesOf(const RecordKind& kind, const Index& index) const {
+    const ToDo todo = ToDoOf(kind.index, index);
+    std::vector<std::string> names = TheirNames(kind, index);
+    std::erase_if(names, [&](const std::string& name) { return Has(todo.removed, name); });
+    std::ranges::copy_if(todo.added, std::back_inserter(names), [&](const std::string& name) { return !Has(names, name); });
+    return names;
 }
 
-bool Documents::IsTakenBack(const std::string& path, const Document& document) const {
-    return document.isCopy && std::ranges::none_of(project_->description.records, [&](const RecordKind& kind) {
-        const auto index = documents_.find(kind.index);
-        const auto names = index == documents_.end() ? std::nullopt : NamesIn(index->second.file.Now()->Text(), kind);
-        return names && Has(*names, NameIn(kind.index, path));
-    });
+bool Documents::IsInFile(const Document& document) { return VersionOf(document.file.Write()) == document.base; }
+
+bool Documents::IsTakenBack(const Document& document) const {
+    if (!document.made) return false;
+    const std::vector<std::uint64_t>& now = indexes_.at(document.made->index).made.Current();
+    return std::ranges::find(now, document.made->number) == now.end();
 }
 
 Problems Documents::Check() const {
@@ -218,28 +247,38 @@ Result<Entry> Documents::Find(const std::string_view kind, const std::string_vie
     return *entry;
 }
 
+Result<void> Documents::HasNoDraft(const std::string& path) {
+    const auto draft = workspace_.Read(KeptKind::Draft, path);
+    if (!draft) return Base::Err(draft.error()); // a save would write over it
+    if (!*draft) return {};
+    if (std::ranges::find(unread_, path, &Problem::path) == unread_.end()) return Base::Err(LookedAgain(path));
+    return Base::Err(Error::Make(ErrorCode::ReadFailed, "its draft cannot be read, and a save would write over it", workspace_.PathOf(KeptKind::Draft, path)));
+}
+
 Result<Documents::Document*> Documents::OpenOne(const std::string& path) {
-    const bool isIndex = IndexOf(path) != nullptr;
     const auto open = documents_.find(path);
     // One that is changed here goes on; the save says when others have changed it too.
-    if (open != documents_.end() && (isIndex || !IsInFile(path, open->second))) return &open->second;
+    if (open != documents_.end() && !IsInFile(open->second)) return &open->second;
     auto text = ReadText(project_->PathOf(path));
     if (!text) return Base::Err(std::move(text).error());
     const FileVersion version = VersionOf(*text);
     if (open != documents_.end()) return version == open->second.base ? Result<Document*>(&open->second) : Base::Err(LookedAgain(path));
-    const auto draft = workspace_.Read(KeptKind::Draft, path);
-    if (!draft) return Base::Err(draft.error()); // a save would write over it
-    std::optional<std::string> was;
-    if (isIndex) was = *text;
+    if (auto none = HasNoDraft(path); !none) return Base::Err(std::move(none).error());
     auto file = DataFile::Read(std::move(*text), path);
     if (!file) return Base::Err(std::move(file).error());
-    if (*draft && std::ranges::find(unread_, path, &Problem::path) != unread_.end()) {
-        return Base::Err(Error::Make(ErrorCode::ReadFailed, "its draft cannot be read, and a save would write over it", workspace_.PathOf(KeptKind::Draft, path)));
-    }
     // A place in it is one in what was shown.
     const Entry* const shown = all_.EntryAt(path);
-    if (*draft || (!isIndex && (shown == nullptr || !shown->content || shown->content->Text() != file->Now()->Text()))) return Base::Err(LookedAgain(path));
-    return &documents_.emplace(path, Document{std::move(*file), version, std::move(was)}).first->second;
+    if (shown == nullptr || !shown->content || shown->content->Text() != file->Now()->Text()) return Base::Err(LookedAgain(path));
+    return &documents_.emplace(path, Document{std::move(*file), version}).first->second;
+}
+
+Result<Documents::Index*> Documents::OpenIndex(const RecordKind& kind) {
+    if (const auto open = indexes_.find(kind.index); open != indexes_.end()) return &open->second;
+    auto text = ReadText(project_->PathOf(kind.index));
+    if (!text) return Base::Err(std::move(text).error());
+    if (!NamesIn(*text, kind)) return Base::Err(detail::Invalid("not an index: put it right first", kind.index));
+    if (auto none = HasNoDraft(kind.index); !none) return Base::Err(std::move(none).error());
+    return &indexes_.emplace(kind.index, Index{std::move(*text)}).first->second;
 }
 
 Result<void> Documents::List::CanShare(const std::optional<std::size_t> row, const std::optional<std::size_t> payer) const {
@@ -292,6 +331,7 @@ Result<void> Documents::Commit(const std::string& path, const std::vector<Change
     auto document = OpenOne(path);
     if (!document) return Base::Err(std::move(document).error());
     if (auto done = (*document)->file.Set(changes); !done) return done;
+    (*document)->isTakenUp = false;
     Derive();
     return {};
 }
@@ -301,6 +341,7 @@ Result<void> Documents::Commit(const std::string& path, std::vector<Change> chan
     if (!document) return Base::Err(std::move(document).error());
     for (std::size_t at = 0; at < chances.weights.size(); ++at) changes.push_back({list.WeightAt(at), std::to_string(chances.weights[at])});
     if (auto done = (*document)->file.Set(changes, {{list.place, chances}}); !done) return done;
+    (*document)->isTakenUp = false;
     Derive();
     return {};
 }
@@ -399,51 +440,55 @@ Result<std::string> Documents::Copy(const Entry& from, const std::string_view id
     });
     DataFile made = DataFile::New(from.content, path);
     if (auto done = made.Set(changes); !done) return Base::Err(std::move(done).error());
-    const auto index = OpenOne(kind.index);
+    const auto index = OpenIndex(kind);
     if (!index) return Base::Err(index.error());
-    const auto listed = detail::RequireArray((*index)->file.Now()->Data(), kind.member, kind.index);
-    if (!listed) return Base::Err(listed.error());
-    // As it begins, with no step back to what it was copied from. Before the index, which names it.
+    // As it begins, with no step back to what it was copied from.
     Document document{DataFile::New(made.Now(), path), {}};
-    document.isCopy = true;
+    document.made = Made{kind.index, ++lastMade_};
     // The draft of one of that name that was taken back is still one from here.
     if (const auto before = documents_.find(path); before != documents_.end() && before->second.draft) document.draft = Draft{std::nullopt, before->second.draft->version};
     documents_.insert_or_assign(path, std::move(document));
-    const Change named{detail::JoinPlace(kind.member, listed->Size()), detail::Quoted(NameIn(kind.index, path))};
-    if (auto done = Commit(kind.index, {named}); !done) return Base::Err(std::move(done).error());
+    std::vector<std::uint64_t> all = (*index)->made.Current();
+    all.push_back(lastMade_);
+    (*index)->made.Commit(std::move(all));
+    (*index)->isTakenUp = false;
+    Derive();
     return path;
 }
 
-bool Documents::CanUndo(const std::string& path) const {
-    const auto open = documents_.find(path);
-    return open != documents_.end() && open->second.file.CanUndo();
+template <class Self, class Do>
+bool Documents::OnSteps(Self& self, const std::string& path, const Do& act) {
+    if (const auto index = self.indexes_.find(path); index != self.indexes_.end()) return act(index->second.made);
+    const auto open = self.documents_.find(path);
+    return open != self.documents_.end() && act(open->second.file);
 }
 
-bool Documents::CanRedo(const std::string& path) const {
-    const auto open = documents_.find(path);
-    return open != documents_.end() && open->second.file.CanRedo();
-}
+bool Documents::CanUndo(const std::string& path) const { return OnSteps(*this, path, [](const auto& steps) { return steps.CanUndo(); }); }
+bool Documents::CanRedo(const std::string& path) const { return OnSteps(*this, path, [](const auto& steps) { return steps.CanRedo(); }); }
 
 bool Documents::Undo(const std::string& path) {
-    if (!CanUndo(path)) return false;
-    documents_.at(path).file.Undo();
-    Derive();
-    return true;
+    const bool isDone = OnSteps(*this, path, [](auto& steps) { return steps.Undo(); });
+    if (isDone) Derive();
+    return isDone;
 }
 
 bool Documents::Redo(const std::string& path) {
-    if (!CanRedo(path)) return false;
-    documents_.at(path).file.Redo();
-    Derive();
-    return true;
+    const bool isDone = OnSteps(*this, path, [](auto& steps) { return steps.Redo(); });
+    if (isDone) Derive();
+    return isDone;
 }
 
 std::vector<std::string> Documents::Unkept() const {
     std::vector<std::string> paths;
     for (const auto& [path, document] : documents_) {
-        const bool isKept = document.draft ? document.draft->step == document.file.StepNumber() : IsInFile(path, document);
-        if (!isKept && !IsTakenBack(path, document)) paths.push_back(path);
+        const bool isKept = document.draft ? document.draft->step == document.file.StepNumber() : IsInFile(document);
+        if (!isKept && !IsTakenBack(document)) paths.push_back(path);
     }
+    for (const auto& [path, index] : indexes_) {
+        const ToDo todo = ToDoOf(path, index);
+        if (index.draft ? index.draft->step != index.made.Last().number : !todo.added.empty() || !todo.removed.empty()) paths.push_back(path);
+    }
+    std::ranges::sort(paths);
     return paths;
 }
 
@@ -452,26 +497,44 @@ std::vector<std::string> Documents::Drafted() const {
     for (const auto& [path, document] : documents_) {
         if (document.draft) paths.push_back(path);
     }
+    for (const auto& [path, index] : indexes_) {
+        if (index.draft) paths.push_back(path);
+    }
+    std::ranges::sort(paths);
     return paths;
 }
 
 std::vector<Candidate> Documents::Changed() const {
     std::vector<Candidate> changed;
     for (const auto& [path, document] : documents_) {
-        const RecordKind* const kind = IndexOf(path);
-        if (kind == nullptr) {
-            const auto there = VersionOfFile(project_->PathOf(path));
-            std::string text = document.file.Write();
-            if (!IsTakenBack(path, document) && (!there || *there != VersionOf(text))) changed.push_back({path, std::move(text)});
-            continue;
-        }
+        const auto there = VersionOfFile(project_->PathOf(path));
+        std::string text = document.file.Write();
+        if (!IsTakenBack(document) && (!there || *there != VersionOf(text))) changed.push_back({path, std::move(text)});
+    }
+    for (const auto& [path, index] : indexes_) {
+        const RecordKind& kind = *IndexOf(path);
         auto text = ReadText(project_->PathOf(path));
         auto file = text ? DataFile::Read(std::move(*text), path) : Base::Err(std::move(text).error());
         if (!file) continue; // the game says so
         const std::uint64_t read = file->StepNumber();
-        if (file->Set({kind->member, ListText(NamesOf(*kind, document))}) && file->StepNumber() != read) changed.push_back({path, file->Write()});
+        if (file->Set({kind.member, ListText(NamesOf(kind, index))}) && file->StepNumber() != read) changed.push_back({path, file->Write()});
     }
     return changed;
+}
+
+Result<bool> Documents::IsAnothers(const std::string& path, std::optional<Draft>& draft, const std::string& text, const bool isTakenBack, const bool isInFile) {
+    const auto there = workspace_.Read(KeptKind::Draft, path);
+    const FileVersion kept = there && *there ? VersionOf((*there)->text) : FileVersion{};
+    if (draft && (!there || kept != draft->version)) draft.reset();
+    if (!draft) return !isTakenBack && !isInFile && (!there || (kept && kept != VersionOf(text)));
+    if (!isTakenBack && !isInFile && draft->step) return false;
+    // Of no use any more; what it says is nowhere else but where it is in the file.
+    if (isTakenBack || !draft->step) {
+        if (auto aside = workspace_.Keep(KeptKind::SetAside, Workspace::OneMoreOf(path), **there); !aside) return Base::Err(std::move(aside).error());
+    }
+    if (auto dropped = workspace_.Drop(KeptKind::Draft, path); !dropped) return Base::Err(std::move(dropped).error());
+    draft.reset();
+    return false;
 }
 
 Result<void> Documents::Save(const PendingSave::Plan plan, PendingSave::Ask ask, const PendingSave::Clock::time_point now) {
@@ -480,48 +543,40 @@ Result<void> Documents::Save(const PendingSave::Plan plan, PendingSave::Ask ask,
     leftOut_.clear();
     std::map<std::string, Taken, std::less<>> taken;
     std::vector<SaveRequest> requests;
+    const auto take = [&](const std::string& path, std::optional<Draft>& draft, const std::uint64_t step, Kept kept, const bool isTakenBack, const bool isInFile) -> Result<void> {
+        const auto isAnothers = IsAnothers(path, draft, kept.text, isTakenBack, isInFile);
+        if (!isAnothers) return Base::Err(isAnothers.error());
+        if (*isAnothers) leftOut_.emplace(path, SaveOutcome{SaveState::ChangedOutside, {"save.other_draft", {}}, kept.base});
+        if (*isAnothers || isTakenBack) return {};
+        taken.emplace(path, Taken{step, kept.text});
+        requests.push_back({path, std::move(kept), isInFile});
+        return {};
+    };
     for (auto& [path, document] : documents_) {
-        const auto there = workspace_.Read(KeptKind::Draft, path);
-        const FileVersion kept = there && *there ? VersionOf((*there)->text) : FileVersion{};
-        if (document.draft && (!there || kept != document.draft->version)) document.draft.reset();
-        const bool isTakenBack = IsTakenBack(path, document);
-        const bool isInFile = IsInFile(path, document);
-        std::string text = document.file.Write();
-        if (document.draft && (isTakenBack || isInFile || !document.draft->step)) {
-            // Of no use any more; what it says is nowhere else but where it is in the file.
-            if (isTakenBack || !document.draft->step) {
-                if (auto aside = workspace_.Keep(KeptKind::SetAside, Workspace::OneMoreOf(path), **there); !aside) return aside;
-            }
-            if (auto dropped = workspace_.Drop(KeptKind::Draft, path); !dropped) return dropped;
-            document.draft.reset();
-        } else if (!isTakenBack && !isInFile && !document.draft && (!there || (kept && kept != VersionOf(text)))) {
-            leftOut_.emplace(path, SaveOutcome{SaveState::ChangedOutside, {"save.other_draft", {}}, document.base});
-            continue;
-        }
-        if (isTakenBack) continue;
-        if (const RecordKind* const kind = IndexOf(path)) {
-            const auto mine = NamesIn(text, *kind).value_or(std::vector<std::string>());
-            document.sent = mine;
-            const auto before = std::exchange(document.gone, {});
-            for (const std::string& name : NamesIn(*document.was, *kind).value_or(std::vector<std::string>())) {
-                const auto one = Has(mine, name) ? std::nullopt : Asset::ResolveReferencePath(path, name);
-                if (!one) continue;
-                const auto copy = documents_.find(*one);
-                const auto known = before.find(*one);
-                if (copy != documents_.end() && copy->second.base) document.gone.emplace(*one, *copy->second.base);
-                else if (known != before.end()) document.gone.insert(*known);
-            }
-        }
-        requests.push_back({path, {text, document.base, document.was, document.gone}, isInFile});
-        taken.emplace(path, Taken{document.file.StepNumber(), std::move(text)});
+        if (auto done = take(path, document.draft, document.file.StepNumber(), {document.file.Write(), document.base}, IsTakenBack(document), IsInFile(document)); !done) return done;
+    }
+    for (auto& [path, index] : indexes_) {
+        const RecordKind& kind = *IndexOf(path);
+        ToDo todo = ToDoOf(path, index);
+        // As if its changing began now: with what it is to lose, also what it does not have any more, and without what it
+        // is to get, also when others put in one of the same name.
+        std::vector<std::string> was = TheirNames(kind, index);
+        std::erase_if(was, [&](const std::string& name) { return Has(todo.added, name); });
+        std::ranges::copy_if(todo.removed, std::back_inserter(was), [&](const std::string& name) { return !Has(was, name); });
+        auto before = detail::WithMember(index.text, kind.member, ListText(was));
+        auto text = detail::WithMember(index.text, kind.member, ListText(NamesOf(kind, index)));
+        if (!before || !text) return Base::Err(!before ? before.error() : text.error());
+        const bool isDone = todo.added.empty() && todo.removed.empty();
+        if (auto done = take(path, index.draft, index.made.Last().number, {std::move(*text), VersionOf(index.text), std::move(*before), std::move(todo.gone)}, false, isDone); !done) return done;
     }
     auto save = PendingSave::Begin(project_, workspace_, requests, plan, std::move(ask), now);
     // Also when it stopped on the way: those that were written are from here.
     for (const SaveRequest& one : requests) {
         const auto there = one.isInFile ? Result<std::optional<Kept>>(std::nullopt) : workspace_.Read(KeptKind::Draft, one.contentPath);
-        if (there && *there && (*there)->text == one.document.text) {
-            documents_.at(one.contentPath).draft = Draft{taken.at(one.contentPath).step, VersionOf(one.document.text)};
-        }
+        if (there && *there && (*there)->text == one.document.text) DraftOf(one.contentPath) = Draft{taken.at(one.contentPath).step, VersionOf(one.document.text)};
+    }
+    for (auto& [path, document] : documents_) {
+        if (IsTakenBack(document) && document.base && document.made->place != Place::TakenOut) document.made->place = Place::Leaving;
     }
     if (!save) return Base::Err(std::move(save).error());
     saving_ = std::move(*save);
@@ -534,23 +589,29 @@ std::optional<PendingSave::Outcomes> Documents::PollSave(const PendingSave::Cloc
     auto outcomes = saving_->Poll(now);
     if (!outcomes) return std::nullopt;
     for (auto& [path, took] : taken_) {
-        Document& document = documents_.at(path);
         const auto outcome = outcomes->find(path);
         const SaveOutcome* const ended = outcome != outcomes->end() && outcome->second ? &*outcome->second : nullptr;
-        if (const auto there = workspace_.Read(KeptKind::Draft, path); there && document.draft) {
+        std::optional<Draft>& draft = DraftOf(path);
+        if (const auto there = workspace_.Read(KeptKind::Draft, path); there && draft) {
             const bool isLeft = ended != nullptr && ended->left && *there && (*there)->text == ended->left->text;
-            if (!*there) document.draft.reset();
-            else if (isLeft) document.draft->version = VersionOf(ended->left->text);
+            if (!*there) draft.reset();
+            else if (isLeft) draft->version = VersionOf(ended->left->text);
         }
-        if (ended == nullptr || ended->state != SaveState::Saved || IndexOf(path) != nullptr) continue;
-        document.base = ended->base;
-        document.file.Holds(std::move(took.text));
+        const auto document = documents_.find(path);
+        if (ended == nullptr || ended->state != SaveState::Saved || document == documents_.end()) continue;
+        document->second.base = ended->base;
+        document->second.file.Holds(std::move(took.text));
     }
     for (auto& [path, outcome] : leftOut_) outcomes->insert_or_assign(path, std::move(outcome));
     saving_.reset();
     taken_.clear();
     Look();
     return outcomes;
+}
+
+std::optional<Documents::Draft>& Documents::DraftOf(const std::string& path) {
+    const auto index = indexes_.find(path);
+    return index != indexes_.end() ? index->second.draft : documents_.at(path).draft;
 }
 
 } // namespace editor::data

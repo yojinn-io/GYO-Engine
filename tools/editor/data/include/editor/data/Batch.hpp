@@ -112,7 +112,7 @@ private:
     // The held one that has what every one of the errors misses; none when there is another error.
     [[nodiscard]] std::optional<std::string> WaitsFor(const Problems& errors) const;
     // The errors of the editor in a file, those of a scene's values too.
-    [[nodiscard]] static Problems ErrorsIn(const Records& all, const Moving& moving);
+    [[nodiscard]] static Problems ErrorsIn(const Records& all, const std::string& path);
     // Those of the batch that a problem outside of it comes from: what its place refers to, and what that refers to.
     [[nodiscard]] std::set<std::string> Blamed(const Problem& problem) const;
     void Outside(const Problems& problems, const std::set<Place>& before, Reasons& reasons) const;

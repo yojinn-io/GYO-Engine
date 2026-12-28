@@ -16,7 +16,6 @@ namespace editor::data {
 
 using detail::Has;
 using detail::ListText;
-using detail::Merged;
 
 namespace {
 
@@ -27,6 +26,19 @@ namespace Base = GYO::Engine::Base;
 std::string Around(const std::string& member) {
     const std::size_t dot = member.rfind('.');
     return dot == std::string::npos ? std::string() : member.substr(0, dot);
+}
+
+// theirs with what mine took out of base gone and what it put in there, each after the one it follows in mine.
+template <class Goes>
+std::vector<std::string> Merged(const std::vector<std::string>& theirs, const IndexEdit& edit, const bool onlyAdds, const Goes& goes) {
+    std::vector<std::string> merged = theirs;
+    std::erase_if(merged, [&](const std::string& name) { return !onlyAdds && Has(edit.base, name) && !Has(edit.mine, name) && goes(name); });
+    auto after = merged.begin();
+    for (const std::string& name : edit.mine) {
+        if (const auto there = std::ranges::find(merged, name); there != merged.end()) after = std::next(there);
+        else if (!Has(edit.base, name) && goes(name)) after = std::next(merged.insert(after, name));
+    }
+    return merged;
 }
 
 // The names in their order, but for those that come before what they refer to. Those in a circle come last, as they were.
@@ -293,11 +305,10 @@ std::vector<Part> Batch::Writes() const {
     return writes;
 }
 
-Problems Batch::ErrorsIn(const Records& all, const Moving& moving) {
-    if (!moving.content) return {};
-    Problems errors = all.WrongInScene(moving.part.path);
+Problems Batch::ErrorsIn(const Records& all, const std::string& path) {
+    Problems errors = all.WrongInScene(path);
     std::ranges::copy(all.Wrong(), std::back_inserter(errors));
-    std::erase_if(errors, [&](const Problem& one) { return one.path != moving.part.path || one.severity != Severity::Error; });
+    std::erase_if(errors, [&](const Problem& one) { return one.path != path || one.severity != Severity::Error; });
     return errors;
 }
 
@@ -349,9 +360,9 @@ std::set<std::string> Batch::Blamed(const Problem& problem) const {
 
 void Batch::Outside(const Problems& problems, const std::set<Place>& before, Reasons& reasons) const {
     const std::vector<Candidate> indexes = Indexes(HeldPaths());
+    const std::set<std::string> arriving = Arriving();
     for (const Problem& problem : problems) {
-        const bool isPart = std::ranges::any_of(moving_, [&](const Moving& one) { return one.part.text && one.part.path == problem.path; });
-        if (problem.severity != Severity::Error || problem.path.empty() || isPart || before.contains({problem.path, problem.object})) continue;
+        if (problem.severity != Severity::Error || problem.path.empty() || arriving.contains(problem.path) || before.contains({problem.path, problem.object})) continue;
         if (std::ranges::find(indexes, problem.path, &Candidate::path) != indexes.end()) {
             reasons.try_emplace(problem.path, HeldPart{problem.path, {"save.draft_errors", {}}, {}}).first->second.problems.push_back(problem);
             continue;
@@ -417,12 +428,12 @@ void Batch::Settle() {
     do {
         reasons.clear();
         with_ = now_.With(ChangesOf(Indexes(HeldPaths())));
-        for (const Moving& one : moving_) {
-            Problems errors = ErrorsIn(with_, one);
+        for (const std::string& path : Arriving()) {
+            Problems errors = ErrorsIn(with_, path);
             if (errors.empty()) continue;
             const auto waited = WaitsFor(errors);
             Phrase why = waited ? Phrase{"save.draft_waits", {{"file", *waited}}} : Phrase{"save.draft_errors", {}};
-            reasons.emplace(one.part.path, HeldPart{one.part.path, std::move(why), std::move(errors)});
+            reasons.emplace(path, HeldPart{path, std::move(why), std::move(errors)});
         }
         CheckIndexes(reasons);
         CheckRegistrations(reasons);
@@ -454,6 +465,12 @@ bool Batch::Judge(const CheckAnswer& disk, const CheckAnswer& going) {
         else if (Has(going.unlisted, path)) why = {"save.draft_unlisted", {}};
         else if (other != going.problems.end()) why = {"save.draft_not_reached", {{"path", other->path}}};
         reasons.emplace(path, HeldPart{path, std::move(why), {}});
+    }
+    // One that is there already was not asked about, and is not to be listed when it is wrong.
+    for (const std::string& path : Arriving()) {
+        Problems errors = going.problems;
+        std::erase_if(errors, [&](const Problem& problem) { return problem.path != path; });
+        if (HasErrorIn(errors, path)) reasons.try_emplace(path, HeldPart{path, {"save.draft_errors", {}}, std::move(errors)});
     }
     // A file the game could read to its end before and cannot now is as one with something wrong.
     Problems outside = going.problems;

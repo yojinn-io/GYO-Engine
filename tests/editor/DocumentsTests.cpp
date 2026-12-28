@@ -8,8 +8,6 @@
 #include "TestSupport.hpp"
 
 #include <algorithm>
-#include <cmath>
-#include <functional>
 #include <map>
 #include <sstream>
 #include <string>
@@ -74,10 +72,8 @@ struct DataGame final {
     std::string assets;
 };
 
-// meanwhile: after it began.
-std::map<std::string, SaveOutcome> Save(Session& session, const std::function<void()>& meanwhile = [] {}) {
+std::map<std::string, SaveOutcome> Save(Session& session) {
     REQUIRE(Need(Operations().CallText(session, op::kSave, "{}")).has_value());
-    meanwhile();
     while (session.Waiting()) {
         session.Poll({});
         std::this_thread::yield();
@@ -244,12 +240,6 @@ TEST_CASE("a copy is a step of its index: taken back it is gone from the game to
     REQUIRE(open.Undo(kLoot));
     CHECK(Save(session).at(kInn).why == Phrase{"save.removed", {}});
     CHECK(project.All() == before);
-    // And in again, all of it.
-    REQUIRE(open.Redo(kLoot));
-    CHECK(open.Unkept() == Said{kInn, kLoot});
-    CHECK(Save(session).at(kInn).state == SaveState::Saved);
-    CHECK(project.Has(kInn));
-    CHECK(project.Text("asset_catalog.json").find("example.loot.inn") != std::string::npos);
 }
 
 TEST_CASE("a copy has its own id and lines, and is refused where there is one") {
@@ -267,40 +257,6 @@ TEST_CASE("a copy has its own id and lines, and is refused where there is one") 
     project.example.Write("items/left/item.json", "{}"); // no index names it
     CHECK_FALSE(session.documents.Copy(nails, "left").has_value());
     CHECK_FALSE(session.documents.Copy(Need(session.documents.Find("merchants", "smith")), "baker").has_value());
-}
-
-TEST_CASE("what does not go into the game goes on as a draft, also when it is opened again") {
-    const DataGame project("documents-draft");
-    {
-        Session session = project.Open();
-        Copied(session, "loot_tables", "crate", "inn");
-        REQUIRE(session.documents.Set(kInn, kEntries + "[1].table", "\"gone\"").has_value());
-        REQUIRE(session.documents.Set(kNailer, "rules.shot_damage", "20").has_value());
-        const auto ended = Save(session);
-        CHECK(ended.at(kInn).state == SaveState::Draft);
-        CHECK(ended.at(kLoot).state == SaveState::Draft);
-        CHECK(ended.at(kNailer).state == SaveState::Saved);
-        CHECK(session.documents.Unkept().empty()); // kept, though not in the game
-        CHECK_FALSE(project.Has(kInn));
-    }
-    Session session = project.Open();
-    CHECK(session.documents.Unkept().empty());
-    CHECK(Tables(session.documents) == Said{"kit", "crate", "inn"});
-    REQUIRE(session.documents.Set(kInn, kEntries + "[1].table", "\"kit\"").has_value());
-    const auto ended = Save(session);
-    CHECK(ended.at(kInn).state == SaveState::Saved);
-    CHECK(project.Text(kLoot).find("inn.json") != std::string::npos);
-    CHECK_FALSE(project.HasDraft(kInn));
-    CHECK_FALSE(project.HasDraft(kLoot));
-
-    // One changed back to what the game has is no draft any more.
-    REQUIRE(session.documents.Set(kKit, "pools[0].rolls", "[9, 1]").has_value());
-    CHECK(Save(session).at(kKit).state == SaveState::Draft);
-    REQUIRE(session.documents.Undo(kKit));
-    CHECK(session.documents.Unkept() == Said{kKit});
-    Save(session);
-    CHECK_FALSE(project.HasDraft(kKit));
-    CHECK(session.documents.Unkept().empty());
 }
 
 TEST_CASE("a new one that went into its index in part goes on from there, and what others did to the index stays") {
@@ -350,6 +306,25 @@ TEST_CASE("another window's draft is not written over, and holds back nothing el
     CHECK(ReadFile(project.Kept().PathOf(KeptKind::Draft, kSmith)) == "of a later editor");
 }
 
+TEST_CASE("a draft that was only taken up goes when its own window takes it back") {
+    const DataGame project("documents-taken-up");
+    Session one = project.Open();
+    Session two = project.Open();
+    const auto unbuilt = [](const auto&) { return Result<CheckAnswer>(GYO::Engine::Base::Err(Error::Make(ErrorCode::NotBuilt, "no build"))); };
+    const auto ask = std::exchange(one.ask, unbuilt);
+    two.ask = unbuilt;
+    REQUIRE(two.documents.Set(kCrate, "pools[0].rolls", "[1, 4]").has_value());
+    Save(two);
+    REQUIRE(one.documents.Set(kNailer, "rules.shot_damage", "20").has_value());
+    Save(one);
+    CHECK(one.documents.Drafted() == Said{kCrate, kNailer});
+    REQUIRE(two.documents.Undo(kCrate));
+    Save(two);
+    one.ask = ask;
+    CHECK(Save(one).at(kNailer).state == SaveState::Saved);
+    CHECK(project.Text(kCrate).find("[1, 4]") == std::string::npos);
+}
+
 TEST_CASE("a place is one in what is shown: what others have changed since is read again first") {
     const DataGame project("documents-shown");
     Session session = project.Open();
@@ -368,72 +343,7 @@ TEST_CASE("a place is one in what is shown: what others have changed since is re
     CHECK(open.Unkept().empty());
 }
 
-TEST_CASE("one taken back that others have changed since stays, however often it is saved, by another window too") {
-    const DataGame project("documents-gone");
-    Session session = project.Open();
-    Copied(session, "loot_tables", "crate", "inn");
-    REQUIRE(Save(session).at(kInn).state == SaveState::Saved);
-    project.example.Change(kInn, "60", "61");
-    REQUIRE(session.documents.Undo(kLoot));
-    const auto stays = [&](Session& by) {
-        CHECK(Save(by).at(kInn).state == SaveState::ChangedOutside);
-        CHECK(project.Text(kInn).find("61") != std::string::npos);
-        CHECK(project.Text(kLoot).find("inn.json") != std::string::npos);
-    };
-    stays(session);
-    stays(session);
-    Session other = project.Open();
-    stays(other);
-    // As it was when it was taken out it goes, by the other as well.
-    project.example.Change(kInn, "61", "60");
-    CHECK(Save(other).at(kInn).why == Phrase{"save.removed", {}});
-    CHECK_FALSE(project.Has(kInn));
-}
-
-TEST_CASE("only the one that made a copy takes it back: what others do to the index does not") {
-    const DataGame project("documents-taken");
-    Session session = project.Open();
-    Copied(session, "loot_tables", "crate", "inn");
-    REQUIRE(Save(session).at(kInn).state == SaveState::Saved);
-    project.example.Write(kLoot, R"({"version": 1, "tables": ["kit.json", "crate.json"]})");
-    REQUIRE(session.documents.Set(kInn, "pools[0].rolls", "[1, 4]").has_value());
-    CHECK(session.documents.Unkept() == Said{kInn});
-    for (int again = 0; again < 2; ++again) {
-        CHECK(Save(session).at(kInn).state == SaveState::Draft);
-        CHECK(project.HasDraft(kInn));
-    }
-
-    // One others make under the name of one taken back is theirs.
-    Copied(session, "loot_tables", "crate", "barn");
-    REQUIRE(session.documents.Undo(kLoot));
-    project.example.Write("loot/barn.json", R"({"version": 1, "id": "barn", "pools": [{"rolls": [7, 7], "entries": [{"weight": 1, "item": "pack"}]}]})");
-    project.example.Write(kLoot, R"({"version": 1, "tables": ["kit.json", "crate.json", "barn.json"]})");
-    Save(session);
-    CHECK(Need(session.documents.Find("loot_tables", "barn")).content->Text().find("[7,7]") != std::string::npos);
-    CHECK(session.documents.Unkept().empty());
-}
-
-TEST_CASE("what is changed while the game is asked is not taken for saved") {
-    const DataGame project("documents-meanwhile");
-    Session session = project.Open();
-    Documents& open = session.documents;
-    REQUIRE(open.Set(kNailer, "rules.shot_damage", "20").has_value());
-    Copied(session, "loot_tables", "crate", "inn");
-    Save(session, [&] {
-        CHECK_FALSE(open.Save(&PlanSave, session.ask, {}).has_value());
-        REQUIRE(open.Set(kNailer, "rules.shot_damage", "21").has_value());
-        REQUIRE(open.Undo(kLoot));
-        CHECK_FALSE(open.Copy(Need(open.Find("loot_tables", "kit")), "inn").has_value());
-    });
-    CHECK(project.Text(kNailer).find("20") != std::string::npos);
-    CHECK(project.Has(kInn));
-    CHECK(open.Unkept() == Said{kLoot, kNailer});
-    Save(session);
-    CHECK(project.Text(kNailer).find("21") != std::string::npos);
-    CHECK_FALSE(project.Has(kInn));
-}
-
-TEST_CASE("a save whose drafts could not all be written is begun again, and a draft another save took along is in the file") {
+TEST_CASE("a save whose drafts could not all be written is begun again") {
     const DataGame project("documents-half");
     Session session = project.Open();
     Documents& open = session.documents;
@@ -449,153 +359,264 @@ TEST_CASE("a save whose drafts could not all be written is begun again, and a dr
     CHECK(ended.at(kCrate).state == SaveState::Draft);
     CHECK(ended.at(kNailer).state == SaveState::Saved);
 
-    // The one that made it wrong is put right by another window, whose save takes the draft along.
-    REQUIRE(open.Set(kCrate, "pools[0].rolls", "[1, 4]").has_value());
-    REQUIRE(open.Set(kCrate, kEntries + "[1].table", "\"inn\"").has_value());
-    CHECK(Save(session).at(kCrate).state == SaveState::Draft);
-    Session other = project.Open();
-    Copied(other, "loot_tables", "kit", "inn");
-    REQUIRE(Save(other).at(kCrate).state == SaveState::Saved);
-    REQUIRE(open.Set(kCrate, "pools[0].rolls", "[1, 5]").has_value());
-    CHECK(Save(session).at(kCrate).state == SaveState::Saved);
-    CHECK(project.Text(kCrate).find("[1, 5]") != std::string::npos);
 }
 
-TEST_CASE("wherever a save stops the next one does the rest, in the same window and in another") {
-    static std::size_t stop, all; // a plan has nothing of its own
-    // copy: one is put in; otherwise it is taken out again.
-    for (const bool copy : {true, false}) {
-        for (const bool isSame : {true, false}) {
-            for (stop = 0, all = 1; stop <= all; ++stop) {
-                CAPTURE(copy);
-                CAPTURE(isSame);
-                CAPTURE(stop);
-                const DataGame project("documents-stop");
-                Session session = project.Open();
-                Copied(session, "loot_tables", "crate", "inn");
-                if (!copy) {
-                    Save(session);
-                    REQUIRE(session.documents.Undo(kLoot));
-                }
-                session.plan = [](const auto& open, const auto& workspace, const auto& requests, const auto& ask) {
-                    SavePlan plan = PlanSave(open, workspace, requests, ask);
-                    all = plan.writes.size();
-                    plan.writes.insert(plan.writes.begin() + static_cast<std::ptrdiff_t>(stop), SavePlan::Write{"asset_catalog.json/none", "no folder"});
-                    return plan;
-                };
-                REQUIRE(session.documents.Save(session.plan, session.ask, {}).has_value());
-                while (session.Waiting()) session.Poll({});
-                REQUIRE(all > 0);
-                session.plan = &PlanSave;
-                Session other = project.Open();
-                for (const auto& [path, outcome] : Save(isSame ? session : other)) {
-                    CAPTURE(path);
-                    CHECK(outcome.state == SaveState::Saved);
-                }
-                CHECK(project.Has(kInn) == copy);
-                CHECK((project.Text(kLoot).find("inn.json") != std::string::npos) == copy);
-                CHECK((project.Text("asset_catalog.json").find("inn.json") != std::string::npos) == copy);
-                CHECK_FALSE(project.HasDraft(kInn));
-                CHECK_FALSE(project.HasDraft(kLoot));
-                CHECK((isSame ? session : other).documents.Unkept().empty());
-            }
+// What is done to one record, a word each, and what there is of it then.
+class Story final {
+public:
+    explicit Story(const std::string& path) : path_(path), project_("documents-story"), session_(project_.Open()), before_(project_.All()) {}
+
+    // A word with ! is refused.
+    void Do(const std::string& words) {
+        std::istringstream all(words);
+        for (std::string word; all >> word;) {
+            CAPTURE(word);
+            const bool isRefused = word.ends_with('!');
+            if (isRefused) word.pop_back();
+            CHECK(Does(word) != isRefused);
         }
     }
-}
 
-TEST_CASE("one brought again while it goes out is a new one, whoever takes it out") {
-    for (const bool isAnother : {false, true}) {
-        CAPTURE(isAnother);
-        const DataGame project("documents-again");
-        Session session = project.Open();
-        Copied(session, "loot_tables", "crate", "inn");
-        Save(session);
-        REQUIRE(session.documents.Undo(kLoot));
-        if (isAnother) {
-            // Without a build it stays a draft, which another window's save takes along.
-            const auto ask = std::exchange(session.ask, [](const std::vector<Candidate>&) { return Result<CheckAnswer>(GYO::Engine::Base::Err(Error::Make(ErrorCode::NotBuilt, "no build"))); });
-            CHECK(Save(session).at(kInn).state == SaveState::Draft);
-            session.ask = ask;
-            REQUIRE(session.documents.Redo(kLoot));
-            Session other = project.Open();
-            Save(other);
-        } else {
-            Save(session, [&] { REQUIRE(session.documents.Redo(kLoot)); });
-            CHECK(session.documents.Unkept() == Said{kInn, kLoot});
+    // Its rolls in the game's file, with L where the index has it and R where a catalog has; its rolls here; whether it
+    // is a draft or kept nowhere, or was set aside; how the last save ended for it, or for its index.
+    [[nodiscard]] std::string Seen() const {
+        const std::string name = path_.substr(5);
+        std::string seen = project_.Has(path_) ? Rolls(project_.Text(path_)) : "-";
+        seen += project_.Text(kLoot).find(name) != std::string::npos ? "L" : "";
+        seen += project_.Text("asset_catalog.json").find(name) != std::string::npos ? "R" : "";
+        const auto here = session_.documents.Find("loot_tables", name.substr(0, name.find('.')));
+        seen += " here " + (here ? Rolls(here->content->Text()) : "-");
+        if (project_.HasDraft(path_) || (path_ == kInn && project_.HasDraft(kLoot))) seen += " draft";
+        if (!session_.documents.Unkept().empty()) seen += " unkept";
+        if (!project_.Kept().AllOf(KeptKind::SetAside, path_).empty()) seen += " aside";
+        if (!session_.saved) return seen;
+        for (const std::string& of : Said{path_, kLoot}) {
+            const auto ended = session_.saved->find(of);
+            if (ended == session_.saved->end()) continue;
+            if (!ended->second) return seen + " unwritten";
+            if (ended->second->state == SaveState::Saved) continue;
+            return seen + (ended->second->state == SaveState::Draft ? " waits" : " outside");
         }
-        REQUIRE_FALSE(project.Has(kInn));
-        CHECK(Save(session).at(kInn).state == SaveState::Saved);
-        CHECK(project.Has(kInn));
-        CHECK(Tables(session.documents) == Said{"kit", "crate", "inn"});
-        CHECK(project.Text("asset_catalog.json").find("inn.json") != std::string::npos);
+        return seen;
     }
-}
 
-TEST_CASE("a draft that was only taken up goes as it came, and one that takes a copy out is one") {
-    const DataGame project("documents-taken-up");
-    const std::string crate = project.Text(kCrate);
-    Session one = project.Open();
-    Session two = project.Open();
-    REQUIRE(two.documents.Set(kCrate, "pools[0].rolls", "[9, 1]").has_value());
-    Save(two);
-    REQUIRE(one.documents.Set(kNailer, "rules.shot_damage", "20").has_value());
-    Save(one);
-    CHECK(one.documents.Drafted() == Said{kCrate});
-    REQUIRE(two.documents.Undo(kCrate));
-    Save(two);
-    REQUIRE(one.documents.Set(kNailer, "rules.shot_damage", "21").has_value());
-    Save(one);
-    CHECK(project.Text(kCrate) == crate);
-    CHECK(one.documents.Drafted().empty());
+private:
+    static std::string Rolls(const std::string& text) {
+        const std::size_t from = text.find('[', text.find("\"rolls\"")) + 1;
+        std::string rolls = text.substr(from, text.find(']', from) - from);
+        std::erase(rolls, ' ');
+        return rolls;
+    }
+    bool Begin(const PendingSave::Plan plan, const PendingSave::Ask& ask) {
+        session_.saved.reset();
+        return session_.documents.Save(plan, ask, {}).has_value();
+    }
+    bool End() {
+        while (session_.Waiting()) session_.Poll({});
+        return true;
+    }
+    void Outside(const std::string& rolls) {
+        project_.example.Write(path_, R"({"version": 1, "id": ")" + path_.substr(5, path_.size() - 10) + R"(", "pools": [{"rolls": [)" + rolls +
+                                          R"(], "entries": [{"weight": 1, "item": "pack"}]}]})");
+    }
+    void Restore(const std::string& path) { project_.example.Write(path, before_.at(Utf8(project_.example.root / "content" / path))); }
+    bool Does(const std::string& word) {
+        Documents& open = session_.documents;
+        const std::string& steps = path_ == kInn ? kLoot : path_; // whose undo it is
+        if (word == "copy") return open.Copy(Need(open.Find("loot_tables", "crate")), "inn").has_value();
+        if (word == "own") { // with a thing nobody else has
+            project_.example.Write("items/tape/item.json", project_.Text("items/nails/item.json"));
+            project_.example.Change("items/tape/item.json", "\"nails\"", "\"tape\"");
+            project_.example.Change("items/tape/item.json", "item.nails.name", "item.tape.name");
+            project_.example.Change("items/items.json", "\"nails/item.json\"", "\"nails/item.json\", \"tape/item.json\"");
+            session_ = project_.Open();
+            return Does("copy") && open.Set(kInn, kEntries + "[0].item", "\"tape\"").has_value();
+        }
+        if (word.starts_with("set")) return open.Set(path_, "pools[0].rolls", "[1, " + word.substr(3) + "]").has_value();
+        if (word == "undo") return open.Undo(steps);
+        if (word == "redo") return open.Redo(steps);
+        if (word == "begin") return Begin(&PlanSave, session_.ask);
+        if (word == "end") return End();
+        if (word == "save") return Begin(&PlanSave, session_.ask) && End();
+        if (word == "unbuilt") {
+            return Begin(&PlanSave, [](const auto&) { return Result<CheckAnswer>(GYO::Engine::Base::Err(Error::Make(ErrorCode::NotBuilt, "no build"))); }) && End();
+        }
+        if (word.starts_with("stop")) { // after so many files
+            static std::size_t stop;    // a plan has nothing of its own
+            stop = static_cast<std::size_t>(word.back() - '0');
+            return Begin([](const auto& project, const auto& workspace, const auto& requests, const auto& ask) {
+                SavePlan plan = PlanSave(project, workspace, requests, ask);
+                REQUIRE(plan.writes.size() >= stop);
+                plan.writes.insert(plan.writes.begin() + static_cast<std::ptrdiff_t>(stop), SavePlan::Write{"asset_catalog.json/none", "no folder"});
+                return plan;
+            }, session_.ask) && End();
+        }
+        if (word == "reopen") return session_ = project_.Open(), true;
+        // Others:
+        if (word == "other") { // another window saves
+            Session other = project_.Open();
+            return !Save(other).empty();
+        }
+        if (word == "outside") return Outside("7, 7"), true;
+        if (word == "spoil") return Outside("9, 1"), true;
+        if (word == "lose") return Restore("items/items.json"), true;
+        if (word == "list") return project_.example.Write(kLoot, R"({"version": 1, "tables": ["kit.json", "crate.json", "inn.json"]})"), true;
+        if (word == "unlist") return Restore(kLoot), true;
+        if (word == "git") return fs::remove(project_.example.root / "content" / path_), Restore(kLoot), Restore("asset_catalog.json"), true;
+        FAIL("no such word: " << word);
+        return false;
+    }
 
-    // The window goes before the game has answered.
-    Copied(two, "loot_tables", "crate", "inn");
-    Save(two);
-    REQUIRE(two.documents.Undo(kLoot));
-    REQUIRE(two.documents.Save(two.plan, [](const std::vector<Candidate>&) { return Result<CheckAnswer>(GYO::Engine::Base::Err(Error::Make(ErrorCode::NotBuilt, "no build"))); }, {}).has_value());
-    while (two.Waiting()) two.Poll({});
-    Session again = project.Open();
-    CHECK(Tables(again.documents) == Said{"kit", "crate"});
-    Save(again);
-    CHECK_FALSE(project.Has(kInn));
-}
+    std::string path_;
+    DataGame project_;
+    Session session_;
+    std::map<std::string, std::string> before_;
+};
 
-TEST_CASE("what others changed is seen after a save, and what was changed here of one they took out is not lost") {
-    const DataGame project("documents-seen");
-    Session session = project.Open();
-    REQUIRE(session.documents.Set(kKit, "pools[0].rolls", "[1, 2]").has_value());
-    REQUIRE(session.documents.Undo(kKit));
-    REQUIRE(session.documents.Set(kCrate, "pools[0].rolls", "[1, 4]").has_value());
-    project.example.Change(kKit, "[5, 50]", "[5, 51]");
-    project.example.Write(kLoot, R"({"version": 1, "tables": ["kit.json"]})");
-    CHECK(session.documents.Unkept() == Said{kCrate});
-    CHECK(Save(session).at(kCrate).state == SaveState::Draft);
-    CHECK(project.HasDraft(kCrate));
-    CHECK(Need(session.documents.Find("loot_tables", "kit")).content->Text().find("[5,51]") != std::string::npos);
-    CHECK(Tables(session.documents) == Said{"kit"});
-}
-
-TEST_CASE("taken back before it went into the game, its draft is set aside and not taken for the next of that name") {
-    const DataGame project("documents-aside");
-    Session session = project.Open();
-    Copied(session, "loot_tables", "crate", "inn");
-    REQUIRE(session.documents.Set(kInn, "pools[0].rolls", "[9, 1]").has_value());
-    REQUIRE(Save(session).at(kInn).state == SaveState::Draft);
-    REQUIRE(session.documents.Undo(kLoot));
-    Save(session);
-    CHECK_FALSE(project.HasDraft(kInn));
-    CHECK_FALSE(project.HasDraft(kLoot));
-    CHECK(project.Kept().AllOf(KeptKind::SetAside, kInn).size() == 1);
-    // Without a save between them it is the same.
-    Copied(session, "loot_tables", "crate", "inn");
-    REQUIRE(session.documents.Set(kInn, "pools[0].rolls", "[9, 1]").has_value());
-    REQUIRE(Save(session).at(kInn).state == SaveState::Draft);
-    REQUIRE(session.documents.Undo(kLoot));
-    CHECK(Copied(session, "loot_tables", "kit", "inn") == kInn);
-    CHECK(session.documents.Unkept() == Said{kInn, kLoot});
-    CHECK(Save(session).at(kInn).state == SaveState::Saved);
-    CHECK(project.Kept().AllOf(KeptKind::SetAside, kInn).size() == 2);
-    CHECK(project.Text(kInn).find("nailer") != std::string::npos);
+// Every state a record can be in, with everything that can happen to it. What cannot happen: a step back of one that has
+// none, a change of one that is not shown, and a save that stops with nothing to write.
+TEST_CASE("a record is where it should be, whatever happens to it in which order") {
+    struct Cell final {
+        std::string path;
+        std::string words;
+        std::string seen;
+    };
+    const std::vector<Cell> cells{
+        // Only in the game's file.
+        {kCrate, "undo! redo! save", "1,3LR here 1,3"},
+        {kCrate, "outside set5! set5", "7,7LR here 1,5 unkept"},
+        {kCrate, "outside save", "7,7LR here 7,7"},
+        {kCrate, "outside reopen", "7,7LR here 7,7"},
+        // Changed.
+        {kCrate, "set5", "1,3LR here 1,5 unkept"},
+        {kCrate, "set5 set6 undo", "1,3LR here 1,5 unkept"},
+        {kCrate, "set5 undo", "1,3LR here 1,3"},
+        {kCrate, "set5 undo redo", "1,3LR here 1,5 unkept"},
+        {kCrate, "set5 save", "1,5LR here 1,5"},
+        {kCrate, "set5 save undo save", "1,3LR here 1,3"},
+        {kCrate, "set5 begin begin! set6 end", "1,5LR here 1,6 unkept"},
+        {kCrate, "set0 save undo save", "1,3LR here 1,3"},
+        {kCrate, "set5 unbuilt other set6 save", "1,6LR here 1,6"},
+        {kCrate, "set5 undo outside save", "7,7LR here 7,7"},
+        {kCrate, "set5 unbuilt", "1,3LR here 1,5 draft waits"},
+        {kCrate, "set5 stop0 save", "1,5LR here 1,5"},
+        {kCrate, "set5 stop1 save", "1,5LR here 1,5"},
+        {kCrate, "set5 stop0 reopen save", "1,5LR here 1,5"},
+        {kCrate, "set5 stop1 reopen save", "1,5LR here 1,5"},
+        {kCrate, "set5 outside save", "7,7LR here 1,5 draft outside"},
+        {kCrate, "set5 outside save save", "7,7LR here 1,5 draft outside"},
+        {kCrate, "set5 outside save reopen save", "7,7LR here 1,5 draft outside"},
+        {kCrate, "set5 outside save undo save", "7,7LR here 7,7"},
+        {kCrate, "set5 reopen", "1,3LR here 1,3"},
+        {kCrate, "set5 unbuilt reopen", "1,3LR here 1,5 draft"},
+        {kCrate, "set5 begin reopen save", "1,5LR here 1,5"},
+        // New.
+        {kInn, "copy", "- here 1,3 unkept"},
+        {kInn, "copy copy!", "- here 1,3 unkept"},
+        {kInn, "copy set5", "- here 1,5 unkept"},
+        {kInn, "copy undo", "- here -"},
+        {kInn, "copy set5 undo redo", "- here 1,5 unkept"},
+        {kInn, "copy undo copy save", "1,3LR here 1,3"},
+        {kInn, "copy save", "1,3LR here 1,3"},
+        {kInn, "copy begin set5 end", "1,3LR here 1,5 unkept"},
+        {kInn, "copy begin undo copy! end", "1,3LR here - unkept"},
+        {kInn, "copy begin undo end save", "- here -"},
+        {kInn, "copy set0 save", "- here 1,0 draft waits"},
+        {kInn, "copy set0 save reopen set5 save", "1,5LR here 1,5"},
+        {kInn, "copy unbuilt undo save", "- here - aside"},
+        {kInn, "copy set0 save undo copy", "- here 1,3 draft unkept waits"},
+        {kInn, "copy set0 save undo copy save", "1,3LR here 1,3 aside"},
+        {kInn, "copy unbuilt undo save copy save", "1,3LR here 1,3 aside"},
+        {kInn, "copy unbuilt reopen", "- here 1,3 draft"},
+        {kInn, "copy unbuilt reopen undo! save", "1,3LR here 1,3"},
+        {kInn, "copy begin reopen save", "1,3LR here 1,3"},
+        {kInn, "copy unbuilt undo other save", "- here -"},
+        {kInn, "copy undo outside list save", "7,7L here 7,7"},
+        {kInn, "copy outside list save", "7,7L here 1,3 draft outside"},
+        {kInn, "copy outside list save undo save", "7,7L here 7,7 aside"},
+        // Its save stopped: the file is there, then the catalog has it; the index has not.
+        {kInn, "copy stop0 save", "1,3LR here 1,3"},
+        {kInn, "copy stop1 save", "1,3LR here 1,3"},
+        {kInn, "copy stop2 save", "1,3LR here 1,3"},
+        {kInn, "copy stop3 save", "1,3LR here 1,3"},
+        {kInn, "copy stop1 reopen save", "1,3LR here 1,3"},
+        {kInn, "copy stop2 reopen save", "1,3LR here 1,3"},
+        {kInn, "copy stop3 reopen save", "1,3LR here 1,3"},
+        {kInn, "copy stop1 set5 save", "1,5LR here 1,5"},
+        {kInn, "copy stop1 undo save", "- here - aside"},
+        {kInn, "copy stop2 undo save", "- here - aside"},
+        {kInn, "copy stop3 undo save", "- here - aside"},
+        {kInn, "copy stop1 undo redo save", "1,3LR here 1,3"},
+        {kInn, "copy stop2 undo save redo save", "1,3LR here 1,3 aside"},
+        {kInn, "copy stop1 outside save", "7,7LR here 7,7"},
+        {kInn, "copy stop1 set5 outside save", "7,7 here 1,5 draft outside"},
+        {kInn, "copy stop1 outside undo save", "7,7 here - draft aside outside"},
+        {kInn, "copy stop1 spoil save", "9,1 here 9,1 draft waits"},
+        {kInn, "copy stop1 spoil reopen save", "9,1 here 1,3 draft outside"},
+        {kInn, "own stop1 lose save", "1,3 here 1,3 draft waits"},
+        {kInn, "own stop1 lose reopen save", "1,3 here 1,3 draft waits"},
+        {kInn, "copy stop1 git save", "1,3LR here 1,3"},
+        // Saved.
+        {kInn, "copy save set5", "1,3LR here 1,5 unkept"},
+        {kInn, "copy save set5 save", "1,5LR here 1,5"},
+        {kInn, "copy save copy!", "1,3LR here 1,3"},
+        {kInn, "copy save outside save", "7,7LR here 7,7"},
+        {kInn, "copy save set5 outside save", "7,7LR here 1,5 draft outside"},
+        {kInn, "copy save reopen undo!", "1,3LR here 1,3"},
+        // Taken back, and still in the game.
+        {kInn, "copy save undo", "1,3LR here - unkept"},
+        {kInn, "copy save undo copy!", "1,3LR here - unkept"},
+        {kInn, "copy save undo redo", "1,3LR here 1,3"},
+        {kInn, "copy save set5 undo save", "- here -"},
+        {kInn, "copy save undo save", "- here -"},
+        {kInn, "copy save undo save redo", "- here 1,3 unkept"},
+        {kInn, "copy save undo save redo save", "1,3LR here 1,3"},
+        {kInn, "copy save undo save copy save", "1,3LR here 1,3"},
+        {kInn, "copy save undo begin redo end", "- here 1,3 unkept"},
+        {kInn, "copy save undo begin redo end save", "1,3LR here 1,3"},
+        {kInn, "copy save undo unbuilt redo save", "1,3LR here 1,3"},
+        {kInn, "copy save undo unbuilt redo other save", "1,3LR here 1,3"},
+        {kInn, "copy save undo unbuilt reopen save", "- here -"},
+        {kInn, "copy save undo begin reopen", "1,3LR here - draft"},
+        {kInn, "copy save undo begin reopen save", "- here -"},
+        {kInn, "copy save undo reopen", "1,3LR here 1,3"},
+        {kInn, "copy save undo outside save", "7,7LR here - draft outside"},
+        {kInn, "copy save undo outside save save", "7,7LR here - draft outside"},
+        {kInn, "copy save undo outside save reopen save", "7,7LR here - draft outside"},
+        {kInn, "copy save undo outside save redo save", "7,7LR here 7,7"},
+        // Its going stopped: out of the index, then of the catalog.
+        {kInn, "copy save undo stop0 save", "- here -"},
+        {kInn, "copy save undo stop1 save", "- here -"},
+        {kInn, "copy save undo stop2 save", "- here -"},
+        {kInn, "copy save undo stop3 save", "- here -"},
+        {kInn, "copy save undo stop1 reopen save", "- here -"},
+        {kInn, "copy save undo stop2 reopen save", "- here -"},
+        {kInn, "copy save undo stop3 reopen save", "- here -"},
+        {kInn, "copy save undo stop1 redo save", "1,3LR here 1,3"},
+        {kInn, "copy save undo stop2 redo save", "1,3LR here 1,3"},
+        {kInn, "copy save undo stop3 redo save", "1,3LR here 1,3"},
+        {kInn, "copy save undo stop1 outside save", "7,7R here - draft outside"},
+        {kInn, "copy save undo stop2 outside save", "7,7 here - draft outside"},
+        // Others took it out.
+        {kInn, "copy save git save", "- here -"},
+        {kInn, "copy save git save copy", "- here 1,3 unkept"},
+        {kInn, "copy save git save copy save", "1,3LR here 1,3"},
+        {kInn, "copy save git save copy save undo save", "- here -"},
+        {kInn, "copy save git copy!", "- here 1,3"},
+        {kInn, "copy save undo git copy save", "1,3LR here 1,3"},
+        {kInn, "copy save git undo save", "- here -"},
+        {kInn, "copy save git reopen save", "- here -"},
+        {kInn, "copy save set5 git save", "- here - draft outside"},
+        {kInn, "copy save unlist save", "1,3R here -"},
+        {kInn, "copy save set5 unlist save save", "1,3R here - draft waits"},
+        {kInn, "copy save unlist save undo save", "1,3R here -"},
+    };
+    for (const Cell& cell : cells) {
+        CAPTURE(cell.words);
+        Story story(cell.path);
+        story.Do(cell.words);
+        CHECK(story.Seen() == cell.seen);
+    }
 }
 
 TEST_CASE("the command line does what the window does, and says how it ended") {
