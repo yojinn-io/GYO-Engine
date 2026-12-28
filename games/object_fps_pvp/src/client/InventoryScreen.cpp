@@ -263,7 +263,7 @@ const PW::CarriedItem& CarriedAt(const std::vector<PW::CarriedItem>& carried, co
 // A page's view of a save (withStash: the stash page's), with what its last move says.
 ShownStash StashOf(const PW::GameRules& rules, PlayerSave save, std::string result, const bool withStash) {
     ShownStash shown;
-    const CarriedPlacer placer(rules, save.carried);
+    const CarriedPlacer placer(rules, save.body.items);
     const auto itemOf = [&](const std::string& id, const std::uint32_t rounds, const std::uint32_t count) {
         InventoryItemSnapshot item;
         item.item = id;
@@ -274,7 +274,7 @@ ShownStash StashOf(const PW::GameRules& rules, PlayerSave save, std::string resu
         return item;
     };
     const auto carriedOf = [&](const PW::HeldEntry& entry) {
-        const PW::CarriedItem& carried = CarriedAt(save.carried, placer.PathOf(entry.id));
+        const PW::CarriedItem& carried = CarriedAt(save.body.items, placer.PathOf(entry.id));
         InventoryItemSnapshot item = itemOf(carried.item, carried.rounds, carried.count);
         item.id = entry.id;
         return item;
@@ -774,7 +774,7 @@ K::SystemResult ShowInventory(K::Res<ShownInventory> shown, K::Res<Opened> opene
 // result: it does not read).
 void ShowRead(ShownStash& shown, WornSave& worn, ShownStash read) {
     shown = std::move(read);
-    if (shown.result.empty()) WearWritten(worn, shown.save.carried);
+    if (shown.result.empty()) WearWritten(worn, shown.save.body.items);
 }
 
 // GamePage.Enter.Stash, and (withStash false) GamePage.Enter.Inventory where the player wears the save's items: the save
@@ -866,7 +866,7 @@ void MoveShown(const StashDrop& drop, const GameOrigin& origin, const PW::GameRu
     // may name another item.
     if (!moved || moved->save != shown.save) g.page.selected.reset();
     if (moved) {
-        WearWritten(worn, moved->save.carried);  // refused too: the save as it is now, which may have changed behind the page
+        WearWritten(worn, moved->save.body.items);  // refused too: the save as it is now, which may have changed behind the page
         std::string said = StashMoveText(*moved, drop.kind == StashDropKind::PutAway, rules, lines);
         if (moved->refused) g.refused = std::exchange(said, {});
         shown = StashOf(rules, std::move(moved->save), std::move(said), shown.inventory.stash);

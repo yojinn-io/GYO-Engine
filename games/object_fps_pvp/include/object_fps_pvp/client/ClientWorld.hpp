@@ -74,15 +74,15 @@
 //                                   pause again (LeaveSettings)
 //                    StashRefusedEntries single player: once its player is made, the entries the entry refused move
 //                                   from the save's carried list to its stash (client/Save.hpp)
-//                    Evacuate       pvp.evacuate: single player settles the game (the Solo World's deaths, and its
-//                                   player's items when the mode writes the result back) into the save and goes to the
-//                                   menu; where the arena has an extraction point it gives the round up instead (the save's
-//                                   carried list as it was), back to the expedition's safehouse; from the safehouse, to
-//                                   the room (the lobby, come from a multiplayer game); multiplayer, once the entry is in the
+//                    Evacuate       pvp.evacuate: single player gives the round up (where the stage takes the
+//                                   carried items: one more game and its deaths into the save, its carried list as it
+//                                   was), back to the expedition's safehouse; from the safehouse, from a stage that takes
+//                                   nothing or without a safehouse, to the room (the lobby, come from a multiplayer game);
+//                                   multiplayer, once the entry is in the
 //                                   save, asks the leave's confirmation (GamePage::Leaving), before it goes back to the lobby
 //                                   (the connection closes)
 //                    EndSoloLeg     single player: the Solo World's leg ended (its LegEnd: every player set off at a
-//                                   deploy gate) settles the game as Evacuate does and goes on to the expedition's next
+//                                   deploy gate) settles the game into the save (what the player carries too) and goes on to the expedition's next
 //                                   leg, or back to the room (the lobby, as above) after the last
 //                    EndSoloRound   single player: its round is over (world::RoundOver): extracted, what it carries is
 //                                   written into the save; failed, only the record; then the next leg, or the

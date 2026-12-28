@@ -3073,7 +3073,6 @@ void BuildGame(O::WorldSetup& setup, const ClientOptions& options, const ScreenC
     const std::size_t played = ArenaOf(change, options);
     origin.leg = change.leg;
     origin.afterMulti = change.afterMulti;
-    origin.extraction = HasExtraction(*options.content->game, played);
     const std::vector<ExpeditionChoice> maps = RoomChoicesOf(*options.content->game).expeditions;
     const ExpeditionChoice map = ChoiceOf(maps, change.expedition);
     const std::string here = ArenaName(maps, change.expedition, options.content->game->arenas[played].id);
