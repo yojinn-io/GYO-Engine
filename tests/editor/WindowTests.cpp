@@ -2154,6 +2154,36 @@ TEST_CASE("what is one of several is not started again, and what is wrong in it 
     CHECK(Data(user, 201).find(R"("content":{"table":"rare"})") != std::string::npos);
 }
 
+TEST_CASE("lists that differ are only said to, and start nothing; the same ones are changed together") {
+    const auto root = MakeTown("window-lists");
+    const std::string raw = R"({"name": "content", "type": "raw", "label": {"ja": "中身", "en": "Contents"}})";
+    std::string description = ReadFile(kContract / "description.json");
+    REQUIRE(description.find(raw) != std::string::npos);
+    description.replace(description.find(raw), raw.size(), R"({"name": "marks", "type": "list", "label": {"ja": "印の一覧", "en": "Marks"}, "min": 1,
+          "of": {"type": "text", "label": {"ja": "印", "en": "Mark"}, "initial": "new"}})");
+    WriteFile(root / "games/object_fps_pvp/editor/description.json", description);
+    std::string scene = kScene;
+    scene.insert(scene.find("{\"id\": 804,"), R"({"id": 201, "set": "pickups", "data": {"at": [12.0, 1.0, 9.0], "yaw": 0.0, "marks": ["a"], "respawn": {"seconds": 5}}},
+    {"id": 202, "set": "pickups", "data": {"at": [12.0, 1.0, 12.0], "yaw": 0.0, "marks": ["b"], "respawn": {"seconds": 5}}},
+    {"id": 203, "set": "pickups", "data": {"at": [12.0, 1.0, 14.0], "yaw": 0.0, "marks": ["b"], "respawn": {"seconds": 5}}},
+    )");
+    WriteFile(ContentFolder(root) / kPath, scene);
+    User user(root, ProjectFolder(root));
+    user.Settle();
+    user.Map().Choose({201, 202});
+    user.Settle();
+    CHECK(Says("印の一覧"));
+    CHECK_FALSE(Says("印 1"));
+    CHECK_FALSE(Says("設定する"));
+    user.Map().Choose({202, 203});
+    user.Settle();
+    user.Activate({"properties", "202", "marks", "###field.add"});
+    for (const std::uint64_t id : {202, 203}) CHECK(Data(user, id).find(R"("marks":["b","new"])") != std::string::npos);
+    user.Activate({"properties", "202", "marks", "0", "###field.remove"});
+    for (const std::uint64_t id : {202, 203}) CHECK(Data(user, id).find(R"("marks":["new"])") != std::string::npos);
+    CHECK(Data(user, 201).find(R"("marks":["a"])") != std::string::npos);
+}
+
 TEST_CASE("a problem of another map's thing is not this map's; one of this map's is shown at its field") {
     const auto root = MakeTown("window-problem-place");
     BuildGame(root, R"([{"path": "scenes/other.json", "object": 803, "member": "table", "detail": "a"},
