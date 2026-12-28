@@ -225,7 +225,7 @@ TEST_CASE("world: the rules digest follows each rule value: the movement, damage
     CHECK_MESSAGE(digestOf(shippedMovement, with(shippedDamage, "15}", "16}"), shipped) != base,
                   "[pvp-rules-digest-fall] rulesDigest: the fall damage's points");
     CHECK_MESSAGE(digestOf(shippedMovement, std::nullopt, shipped) != base, "[pvp-rules-digest-fall] rulesDigest: no damage rules");
-    CHECK_MESSAGE(digestOf(shippedMovement, shippedDamage, Tables{content.weapons, content.items, with(shippedDeath, "3}", "4}"), shippedInteraction, shippedGroundItems, shippedSearch}) != base,
+    CHECK_MESSAGE(digestOf(shippedMovement, shippedDamage, Tables{content.weapons, content.items, with(shippedDeath, "\"seconds\": 3", "\"seconds\": 4"), shippedInteraction, shippedGroundItems, shippedSearch}) != base,
                   "[pvp-rules-digest-death] rulesDigest: the death rules' respawn seconds");
     CHECK_MESSAGE(digestOf(shippedMovement, shippedDamage, Tables{content.weapons, content.items, with(shippedDeath, "\"on_death\": \"keep\"", "\"on_death\": \"corpse\""), shippedInteraction, shippedGroundItems, shippedSearch}) != base,
                   "[pvp-i4death-rules-digest] rulesDigest: where the items go at a death");
@@ -507,7 +507,7 @@ TEST_CASE("world: entry: carried is in the rules digest; a Client of a stage tha
     const auto contentWith = [](const std::string& carried, const std::string& more = "", const std::string& death = "death_training") {
         RulesFolder folder;
         folder.Write("rules/entry.json", R"({"version": 2, "carried": ")" + carried + R"("})");
-        folder.Write("stages/training.json", StageText("training", R"({"death": "rules/)" + death + R"(.json", "entry": "rules/entry.json")" + more + "}"));
+        folder.Write("stages/training.json", StageText("training", R"({"death": "rules/)" + death + R"(.json", "entry": "rules/entry.json", "record": "rules/record_none.json")" + more + "}"));
         std::string error;
         auto content = Load(folder, error);
         REQUIRE_MESSAGE(content != nullptr, error);

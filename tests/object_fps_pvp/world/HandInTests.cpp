@@ -1458,6 +1458,7 @@ TEST_CASE("world: cooperation: where a failure ends the expedition the match sta
     }
     SUBCASE("all fail, one cut off before its settlement came: back, it gets both") {
         session.Match().ResourceMut<EndRounds>()->failed = {1, 2};
+        session.Frame(); // settled, the settlement on its way
         session.Close(1);
         session.Frames(60);
         session.Connect(2, 2);
