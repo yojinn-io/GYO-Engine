@@ -1209,6 +1209,7 @@ TEST_CASE("every icon is a character of its own in its square; a name there is n
     user.Settle();
     alsoDraw = [] {
         const auto& fonts = ImGui::GetIO().Fonts->Fonts;
+        Gui::DrawIcon("unknown", {0, 0}, 16, IM_COL32_BLACK); // there is none in the window without a game
         CHECK(fonts[0]->CurrentRasterizerDensity == 2);
         CHECK(fonts[1]->CurrentRasterizerDensity == 2);
     };
