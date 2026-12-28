@@ -4,11 +4,13 @@
 
 #include "engine/base/Error.hpp"
 
+#include <algorithm>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
 #include <string>
 #include <string_view>
+#include <vector>
 
 namespace editor_tests {
 
@@ -30,6 +32,15 @@ inline void WriteFile(const std::filesystem::path& path, const std::string_view 
 inline std::string Utf8(const std::filesystem::path& path) {
     const auto text = path.generic_u8string();
     return {reinterpret_cast<const char*>(text.data()), text.size()};
+}
+
+// What the game's stand-in was asked about, in the order the editor asked (InspectProbe.cpp); given is where its answer is.
+inline std::vector<std::filesystem::path> AskedAbout(const std::filesystem::path& given) {
+    std::vector<std::filesystem::path> asked;
+    std::error_code none;
+    for (const auto& one : std::filesystem::directory_iterator(given / "asked_about", none)) asked.push_back(one.path());
+    std::ranges::sort(asked);
+    return asked;
 }
 
 // A fresh, empty folder under the build tree.
