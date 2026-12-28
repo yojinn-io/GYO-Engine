@@ -323,6 +323,21 @@ TEST_CASE("records: a field that may be left out can depend on one beside it tha
     CHECK(wrong(R"({"ammo": {"caliber": "nail"}})") == Said{"ammo check.not_here"});
 }
 
+TEST_CASE("records: a field that two cases have is the one of the case the value is in") {
+    const std::string nothing = R"({"name": "nothing", "type": "mark", "label": {"ja": "何も出ない", "en": "Nothing"}})";
+    const Description both = Written(nothing, nothing + R"(, {"name": "count", "type": "integer", "label": {"ja": "個数", "en": "Count"}, "initial": 1})");
+    const auto data = Need(Json::Parse(R"({"pools": [{"entries": [{"nothing": true, "count": 2}, {"item": "nails", "count": [1, 2]}]}]})"));
+    const std::vector<Field>& fields = both.FindRecord("loot_tables")->fields;
+    const Field* const ofNothing = FindField(fields, data.Root(), "pools[0].entries[0].count");
+    const Field* const ofItem = FindField(fields, data.Root(), "pools[0].entries[1].count");
+    REQUIRE(ofNothing != nullptr);
+    REQUIRE(ofItem != nullptr);
+    CHECK(ofNothing->type == FieldType::Integer);
+    CHECK(ofItem->type == FieldType::Span);
+    CHECK(FindValue(data.Root(), "pools[0].entries[1].count[1]").has_value());
+    for (const std::string_view none : {"pools[0].entries[2]", "pools[0].entries[0].count[0]", "pools.entries"}) CHECK_FALSE(FindValue(data.Root(), none).has_value());
+}
+
 TEST_CASE("records: a number has no more decimals than its field, however it is written") {
     Field field;
     field.name = "damage";

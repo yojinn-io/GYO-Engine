@@ -137,4 +137,12 @@ Result<GameBuild> BuildToAsk(const Project& project, const Workspace& workspace)
     return last && last->build ? ReadBuildToAsk(*last->build, product) : FindBuild(project.folder, product);
 }
 
+PendingSave::Ask AskGame(std::shared_ptr<const Project> project, const Workspace& workspace) {
+    return [project = std::move(project), workspace](const std::vector<Candidate>& candidates) -> Result<CheckAnswer> {
+        const auto build = BuildToAsk(*project, workspace);
+        if (!build) return Base::Err(build.error());
+        return CheckGame(*build, project->content, candidates, workspace.WorkFolder());
+    };
+}
+
 } // namespace editor
