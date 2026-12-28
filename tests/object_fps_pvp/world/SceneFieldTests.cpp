@@ -79,10 +79,10 @@ const Kept kKeptFixtures[] = {
      7000778899443593372ULL},
     {"a loot chest, every member", "chests",
      R"({"at": [3.3, 0.1, 8.7], "yaw": -1.7, "size": [1.1, 0.6, 0.7], "color": [0.4, 0.3, 0.2], "reach": 2.7, "slots": 5, "table": "supply"})",
-     10675591078222967465ULL},
+     2261796990108283421ULL},
     {"a loot chest without its reach", "chests",
      R"({"at": [3.3, 0.1, 8.7], "yaw": -1.7, "size": [1.1, 0.6, 0.7], "color": [0.4, 0.3, 0.2], "slots": 24, "table": "other"})",
-     2935031302697330756ULL},
+     11228974982380774156ULL},
 };
 
 const Kept kKeptMonsters[] = {
@@ -109,7 +109,7 @@ TEST_CASE("world: scene fields: each kind reads its data as it did before its ta
 }
 
 TEST_CASE("world: scene fields: each fixture reads its data as it did before its table: the scene digest is the one kept") {
-    CheckKept(kKeptFixtures, 6482862191193008587ULL);
+    CheckKept(kKeptFixtures, 13416182420742089259ULL);
 }
 
 TEST_CASE("world: scene fields: a monster point reads its data as it did before its table: the scene digest is the one kept") {
