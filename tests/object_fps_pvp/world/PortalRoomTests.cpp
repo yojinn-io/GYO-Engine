@@ -106,9 +106,13 @@ TEST_CASE("world: portal rooms: between two of other yaws the player and its wal
     const K::EntityId id = match.AddPlayer({6.0F, 0.0F, 10.0F}, -0.5F * kPi);
     match.Run(4);
     const float mouse = -0.5F * kPi;
-    match.Walk(id, Look(mouse, 1.0F), 60);
-    const PW::PlayerBody in = match.Body(id);
+    const std::vector<PW::PlayerBody> steps = match.Walk(id, Look(mouse, 1.0F), 60);
+    const PW::PlayerBody in = steps.back();
     REQUIRE_MESSAGE(InRoom(in.feet), "[portal-turn]");
+    // The step it goes through in too: that step's body is sent and drawn as any other.
+    for (const PW::PlayerBody& body : steps) {
+        CHECK_MESSAGE(std::abs(Math::WrapRadians(body.yaw - mouse - body.viewBasis)) < 1e-4F, "[portal-turn-step] " << body.yaw);
+    }
     CHECK_MESSAGE(std::abs(Math::WrapRadians(in.yaw - kPi)) < 1e-4F, "[portal-turn] into the room: " << in.yaw);
     CHECK_MESSAGE(std::abs(Math::WrapRadians(in.yaw - mouse - in.viewBasis)) < 1e-4F, "[portal-turn] the mouse's turned by the basis");
     CHECK_MESSAGE(std::abs(in.feet.x - 400.0F) < 1e-2F, "[portal-turn] straight on");
@@ -322,6 +326,10 @@ TEST_CASE("world: portal rooms: a shot goes through the doorway once, with what 
     CHECK_MESSAGE(behind.kind == sim::ShotHitKind::World, "[portal-shot-behind]");
     CHECK_MESSAGE(match.Combat(target).hp == left, "[portal-shot-behind] whole");
     match.World().Despawn(box);
+    // Across the doorway: the one in the room stands where the straight line from the map leads, 5 m behind it.
+    match.World().GetMut<PW::PlayerBody>(shooter)->feet = {6.0F, 0.0F, 13.0F};
+    match.World().GetMut<PW::PlayerBody>(target)->feet = {400.0F - 5.0F / 3.0F, 0.0F, -5.0F};
+    CHECK_MESSAGE(match.Fire(shooter, {5.0F - 5.0F / 3.0F, 1.2F, 5.0F}).target == target, "[portal-shot-across]");
     // Out of the room too.
     match.World().GetMut<PW::PlayerBody>(shooter)->feet = {400.0F, 0.0F, -3.0F};
     match.World().GetMut<PW::PlayerBody>(target)->feet = {5.0F, 0.0F, 13.0F};
@@ -461,6 +469,12 @@ TEST_CASE("world: portal rooms: what is dropped before a doorway lies at the fee
     match.World().Despawn(PW::SceneEntity(kRoomId));
     match.Run(2);
     CHECK_MESSAGE(Math::Length(dropped({407.7F, 0.0F, -8.0F}, 0.5F * kPi)) < 0.05F, "[portal-drop-room-bounds]");
+    // On the map, its walls taken away too.
+    for (const K::EntityId wall : match.World().Keys<P::Collider>()) {
+        if (match.World().Get<PW::PlayerBody>(wall) == nullptr && match.World().Get<PW::Item>(wall) == nullptr) match.World().Despawn(wall);
+    }
+    match.Run(2);
+    CHECK_MESSAGE(Math::Length(dropped({0.3F, 0.0F, 15.0F}, -0.5F * kPi)) < 0.05F, "[portal-drop-map-bounds]");
 }
 
 TEST_CASE("world: portal rooms: where a hit came from is behind the doorway, from the other side; on one side it is where it is") {
