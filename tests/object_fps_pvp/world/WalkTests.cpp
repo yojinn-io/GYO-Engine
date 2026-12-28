@@ -217,14 +217,20 @@ TEST_CASE("world: walk: a body whose step ends just at an edge does not hop on i
 }
 
 TEST_CASE("world: walk: a step is measured from the floor under the body, not from a ledge its side rests on") {
-    // The ledge is narrower than the body's radius, and the top behind it higher than a step from the ground.
-    WalkMatch match({{{0.0F, -1.0F, kEdge}, {20.0F, 0.25F, kEdge + 0.2F}}, {{0.0F, -1.0F, kEdge + 0.2F}, {20.0F, 0.7F, 20.0F}}});
-    const K::EntityId id = match.Add(kThin, {5, 0, kFrom});
-    const std::vector<Course> course = Go(match, {id}, 0.0F, 64 * 3);
-    CHECK(course[0].free);
-    CHECK_MESSAGE(match.Body(id).feet.z < kEdge, "[mm-step-measured] " << match.Body(id).feet.z);
-    CHECK_MESSAGE(course[0].highest < 0.27F, "[mm-step-measured] " << course[0].highest);
-    CHECK_MESSAGE(match.Body(id).grounded == 1, "[mm-step-measured] it stands on the ledge");
+    // The floor is the arena's plane or, as in a map, a shape the body stands on: each is found in its own way.
+    for (const bool ground : {false, true}) {
+        CAPTURE(ground);
+        // The ledge is narrower than the body's radius, and the top behind it higher than a step from the ground.
+        std::vector<Math::Aabb> boxes{{{0.0F, -1.0F, kEdge}, {20.0F, 0.25F, kEdge + 0.2F}}, {{0.0F, -1.0F, kEdge + 0.2F}, {20.0F, 0.7F, 20.0F}}};
+        if (ground) boxes.push_back({{0.0F, -1.0F, 0.0F}, {20.0F, 0.0F, kEdge}});
+        WalkMatch match(boxes, ground ? WalkersOnTheMap() : Walkers());
+        const K::EntityId id = match.Add(kThin, {5, ground ? kRest : 0.0F, kFrom});
+        const std::vector<Course> course = Go(match, {id}, 0.0F, 64 * 3);
+        CHECK(course[0].free);
+        CHECK_MESSAGE(match.Body(id).feet.z < kEdge, "[mm-step-measured] " << match.Body(id).feet.z);
+        CHECK_MESSAGE(course[0].highest < 0.27F, "[mm-step-measured] " << course[0].highest);
+        CHECK_MESSAGE(match.Body(id).grounded == 1, "[mm-step-measured] it stands on the ledge");
+    }
 }
 
 TEST_CASE("world: walk: stairs are walked up step after step, and down; a body falls from the last") {
