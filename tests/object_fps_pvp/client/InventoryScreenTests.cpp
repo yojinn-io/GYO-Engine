@@ -446,10 +446,15 @@ TEST_CASE("client: inventory: the shipped page: the window stands over the colum
         CHECK_MESSAGE((left >= 0.0F && left + window.rect.sizeDelta.x <= side->rect.sizeDelta.x), "[pvp-window-place] in the panel across");
         CHECK_MESSAGE(std::abs(cells.window->at(0) - cells.carried->at(0)) >= window.rect.sizeDelta.x, "[pvp-window-place] none of the carried under it");
         CHECK_MESSAGE(cells.window->at(1) + window.rect.sizeDelta.y <= 1000.0F, "[pvp-window-place] above the bar");
-        for (const Ui::UiListItem& item : cells.Of(PC::InventoryList::Window).list.items) {
-            const Ui::UiElement& cell = list.itemTemplate[0];
+        const auto& items = cells.Of(PC::InventoryList::Window).list.items;
+        const Ui::UiElement& cell = list.itemTemplate[0];
+        for (const Ui::UiListItem& item : items) {
             CHECK_MESSAGE((Number(item, "x") + cell.rect.sizeDelta.x <= list.rect.sizeDelta.x && Number(item, "y") + cell.rect.sizeDelta.y <= list.rect.sizeDelta.y),
                           "[pvp-window-place] its cells in its list");
+            const auto over = std::ranges::count_if(items, [&](const Ui::UiListItem& other) {
+                return std::abs(Number(item, "x") - Number(other, "x")) < cell.rect.sizeDelta.x && std::abs(Number(item, "y") - Number(other, "y")) < cell.rect.sizeDelta.y;
+            });
+            CHECK_MESSAGE(over == 1, "[pvp-window-place] none over another");
         }
     }
     CHECK_MESSAGE((list.rect.position.x + list.rect.sizeDelta.x <= window.rect.sizeDelta.x && list.rect.position.y + list.rect.sizeDelta.y <= window.rect.sizeDelta.y),
