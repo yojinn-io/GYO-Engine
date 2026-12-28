@@ -158,6 +158,7 @@ private:
     bool showsList_ = true;
     bool showsProperties_ = true;
     float stateWidth_ = 0; // of what is at the bar's right, as last drawn
+    bool saidBelow_ = false; // what the bar says of trouble has a line of its own: there was no room beside the state
     bool looks_ = false; // the look is on
 };
 

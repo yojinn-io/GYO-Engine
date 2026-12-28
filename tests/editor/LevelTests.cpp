@@ -279,6 +279,7 @@ TEST_CASE("a draft that is not there any more keeps nothing") {
         Session session = Open(root);
         REQUIRE(session.level.Set(801, "slots", "99").has_value());
         REQUIRE(Save(session) == SaveState::Draft);
+        CHECK_FALSE(Need(session.level.LookOutside()).has_value()); // it is there
         CHECK(session.level.WhereKept() == KeptIn::Draft);
         if (isGone) REQUIRE(workspace.Drop(KeptKind::Draft, kPath).has_value());
         else REQUIRE(workspace.Keep(KeptKind::Draft, kPath, {R"({"version": 1, "objects": []})", VersionOf(kScene)}).has_value());
@@ -876,7 +877,7 @@ TEST_CASE("the command line does one thing to a map, saves it through the game's
     CHECK(said.find("the draft is " + workspace.PathOf(KeptKind::Draft, kPath)) != std::string::npos);
     fs::remove(workspace.Folder() + "/given_answer.json");
     CHECK(run("level.set", {"805", "slots", "8"}) == 5);
-    CHECK(said.find("Kept as a draft. The game's check did not finish\nthe draft is ") != std::string::npos);
+    CHECK(said.find("Saved as a draft. The game's check did not finish\nthe draft is ") != std::string::npos);
     CHECK(run("level.remove", {"42"}) == 4);
     CHECK(run("level.remove", {"many"}) == 2);
     CHECK(run("level.remove", {"0"}) == 2);

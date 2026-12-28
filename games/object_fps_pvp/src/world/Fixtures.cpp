@@ -2,6 +2,7 @@
 
 #include "data/JsonFields.hpp"
 #include "object_fps_pvp/world/Components.hpp"
+#include "object_fps_pvp/world/Containers.hpp"
 #include "object_fps_pvp/world/ContentHash.hpp"
 #include "object_fps_pvp/world/GameSystems.hpp"
 #include "object_fps_pvp/world/Interaction.hpp"
@@ -45,7 +46,6 @@ void HashValue(K::Hasher& h, const DeployGate& v) { HashValue(h, v.shape); }
 void HashValue(K::Hasher& h, const ExtractPoint& v) { HashValue(h, v.shape); }
 void HashValue(K::Hasher& h, const LootChest& v) {
     HashValue(h, v.shape);
-    HashValue(h, v.slots);
     HashValue(h, v.table);
 }
 void HashValue(K::Hasher& h, const DeployCutscene& v) { HashValue(h, v.timeline); }
@@ -56,16 +56,6 @@ void HashValue(K::Hasher& h, const DeployState& v) {
 void HashValue(K::Hasher& h, const Departures& v) {
     HashValue(h, static_cast<std::uint64_t>(v.users.size()));
     for (const std::uint64_t user : v.users) HashValue(h, user);
-}
-
-std::span<const sim::EquipmentSlot> ChestSlots(const LootChest& chest) {
-    static const std::vector<sim::EquipmentSlot> all = [] {
-        std::vector<sim::EquipmentSlot> slots;
-        for (std::uint32_t i = 1; i <= kMaxChestSlots; ++i) slots.push_back({.name = "chest_" + std::to_string(i), .kind = "chest", .any = true});
-        return slots;
-    }();
-    GYO_ASSERT(chest.slots <= all.size() && "a chest has at most kMaxChestSlots slots (ReadChest)");
-    return std::span(all).first(chest.slots);
 }
 
 P::Cuboid FixtureBox(const FixtureShape& shape) { return P::Cuboid{shape.size * 0.5F}; }
@@ -107,21 +97,21 @@ FixtureData ReadFixture(const Json::ObjectView& data) {
     return read;
 }
 
-// The object of a fixture: the digest of what its reader read (its kind's tag, its component's values -- its box, not
-// its color -- and its reach after a mark when it has one), and its entity: the kind's component, Interactable, the
+// The object of a fixture: the digest of what its reader read (its kind's tag, its components' values -- its box, not
+// its color -- and its reach after a mark when it has one), and its entity: the kind's components, Interactable, the
 // collider and its pose.
-template <typename Own>
-SceneData FixtureObject(const std::string& tag, const FixtureData& read, Own own) {
+template <typename... Own>
+SceneData FixtureObject(const std::string& tag, const FixtureData& read, Own... own) {
     K::Hasher h;
     HashValue(h, tag);
-    HashValue(h, own);
+    (HashValue(h, own), ...);
     if (read.reach) {
         HashValue(h, std::string("reach"));
         HashValue(h, *read.reach);
     }
-    return SceneData{Digest64(h), [read, own](K::World& world, const K::EntityId entity) {
+    return SceneData{Digest64(h), [read, ... own = std::move(own)](K::World& world, const K::EntityId entity) {
                          if (read.reach) world.Insert(entity, *read.reach);
-                         world.Insert(entity, own);
+                         (world.Insert(entity, own), ...);
                          world.Insert(entity, Interactable{});
                          world.Insert(entity, P::Collider{P::Shape{FixtureBox(read.shape)}});
                          world.Insert(entity, FixturePose(read.shape));
@@ -169,21 +159,33 @@ std::optional<SceneData> ReadExtract(const Json::ObjectView& data, const SceneTa
     });
 }
 
-// A loot chest's data: the fixture's, slots (1 to kMaxChestSlots) and table (the id of a loot table that never gives more
-// items than the slots: a roll always fits, so nothing is left over while a match is played).
+// A loot chest's data: the fixture's, slots (1 to kMaxNumberedSlots), table (the id of a loot table that never gives more
+// items than the slots: a roll always fits, so nothing is left over while a match is played) and an optional name (a
+// name's id, DisplayName; none: kChestNameId). The name is the picture's: not in the digest.
 std::optional<SceneData> ReadChest(const Json::ObjectView& data, const SceneTables& tables, std::string& error) {
     return Guarded(error, [&] {
-        data::OnlyMembers(data, {"at", "yaw", "size", "color", "reach", "slots", "table"}, "a loot chest");
+        data::OnlyMembers(data, {"at", "yaw", "size", "color", "reach", "slots", "table", "name"}, "a loot chest");
         const FixtureData read = ReadFixture(data);
         const std::uint32_t slots = data::Unsigned32(data::Member(data, "slots"), "slots");
-        if (slots == 0 || slots > kMaxChestSlots) throw std::runtime_error("slots is not 1 to " + std::to_string(kMaxChestSlots));
+        if (slots == 0 || slots > kMaxNumberedSlots) throw std::runtime_error("slots is not 1 to " + std::to_string(kMaxNumberedSlots));
         const std::string id = data::String(data::Member(data, "table"), "table");
         const std::optional<std::uint32_t> table = FindLootTable(tables.loot, id);
         if (!table) throw std::runtime_error("table '" + id + "' is no loot table's id");
         if (const std::uint32_t most = tables.loot[*table].maxItems; most > slots) {
             throw std::runtime_error("table '" + id + "' can give " + std::to_string(most) + " items, the chest has " + std::to_string(slots) + " slots");
         }
-        return FixtureObject("gyo.object_fps_pvp.chest/1", read, LootChest{read.shape, slots, *table});
+        DisplayName name{kChestNameId};
+        if (data::HasMember(data, "name")) name.id = data::String(data::Member(data, "name"), "name");
+        if (!data::IsLineName(name.id) || name.id.size() > kMaxDisplayNameBytes) {
+            throw std::runtime_error("name is not 1 to " + std::to_string(kMaxDisplayNameBytes) + " of a to z, 0 to 9 and _");
+        }
+        SceneData scene = FixtureObject("gyo.object_fps_pvp.chest/1", read, LootChest{read.shape, *table}, Container{NumberedSlots{slots}});
+        scene.put = [put = std::move(scene.put), name](K::World& world, const K::EntityId entity) {
+            put(world, entity);
+            world.Insert(entity, name);
+        };
+        scene.names.push_back(name.id);
+        return scene;
     });
 }
 
