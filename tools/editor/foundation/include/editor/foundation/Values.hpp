@@ -43,6 +43,12 @@ using RecordAt = std::function<std::optional<GYO::Engine::Json::ObjectView>(cons
 using ValueVisitor = std::function<void(const Field& field, const GYO::Engine::Json::Value& value, const std::string& member)>;
 void VisitValues(const std::vector<Field>& fields, const GYO::Engine::Json::ObjectView& data, const ValueVisitor& visit);
 
+// The field at a place as a problem names it, "pools[0].entries[2].weight": in a one_of a shared one or one of the case it
+// is in data, and then of any case. The place itself need not be there yet. A line's two parts are the line's.
+[[nodiscard]] const Field* FindField(const std::vector<Field>& fields, const GYO::Engine::Json::Value& data, std::string_view path);
+// The value there; none when there is none.
+[[nodiscard]] std::optional<GYO::Engine::Json::Value> FindValue(const GYO::Engine::Json::Value& data, std::string_view path);
+
 struct Placement final {
     Three at{};
     std::optional<double> yaw{}; // none: the description's own

@@ -1,9 +1,11 @@
 #pragma once
 
+#include "editor/data/Chances.hpp"
 #include "editor/data/FileContent.hpp"
 #include "editor/foundation/History.hpp"
 
 #include <cstdint>
+#include <map>
 #include <memory>
 #include <optional>
 #include <span>
@@ -32,7 +34,7 @@ public:
     [[nodiscard]] const std::shared_ptr<const FileContent>& Now() const noexcept { return history_.Current().content; }
 
     // One after the other, as one step. When one cannot be made it is an error, and nothing changes.
-    [[nodiscard]] Result<void> Set(std::span<const Change> changes);
+    [[nodiscard]] Result<void> Set(std::span<const Change> changes, const std::map<std::string, Chances>& chances = {});
     [[nodiscard]] Result<void> Set(const Change& change) { return Set(std::span(&change, 1)); }
 
     [[nodiscard]] bool CanUndo() const noexcept { return history_.CanUndo(); }
@@ -42,12 +44,17 @@ public:
     // The step's own, also after Undo and Redo: what goes with a step is kept by it.
     [[nodiscard]] std::uint64_t StepNumber() const noexcept { return history_.Last().number; }
 
+    // The chances of a list as they were set at this step or before it: Chances::scale is not in the file. The list may
+    // say others by now.
+    [[nodiscard]] const Chances* ChancesOf(const std::string& list) const;
+
     // The file with what is here now. While that is what the file said it is the file's own text, whatever its layout.
     [[nodiscard]] std::string Write() const;
 
 private:
     struct State final {
         std::shared_ptr<const FileContent> content;
+        std::map<std::string, Chances> chances{}; // by list
         // By what they say, not by which copy they are.
         friend bool operator==(const State& a, const State& b) {
             return a.content == b.content || a.content->Text() == b.content->Text();

@@ -21,6 +21,11 @@ namespace editor::data {
 
 // Those of words.json here; who shows them puts them with the foundation's and the other workspaces'.
 [[nodiscard]] const Words& OwnWords();
+// With the foundation's.
+[[nodiscard]] const Words& AllWords();
+
+// The description's pattern of a file, an id or a line with a record's id in it.
+[[nodiscard]] std::string WithId(std::string pattern, std::string_view id);
 
 struct Entry final {
     const RecordKind* kind; // the project's; there while a Records with the entry is
@@ -54,11 +59,17 @@ public:
     [[nodiscard]] const std::vector<Entry>* Of(std::string_view kind) const noexcept;
     // By its id, or by its file as the index writes it: the first, as the game would find it.
     [[nodiscard]] const Entry* Find(std::string_view kind, std::string_view value, bool byFile) const noexcept;
+    // By its content path, of any kind; none for one no index names.
+    [[nodiscard]] const Entry* EntryAt(std::string_view path) const noexcept;
     // Its name for people: its own, or that of the first record that refers to it as the description says; its id or its
     // file when it has none.
     [[nodiscard]] std::string TitleOf(const Entry& entry) const;
     // In the order of the description's kinds, then the maps. Those in a file that cannot be read are not here.
     [[nodiscard]] std::vector<Use> UsesOf(const Entry& entry) const;
+
+    // The files a place in a file refers to: a member and what is in it, everything when it is empty; in a scene of one
+    // of its things. One that is not found is not here.
+    [[nodiscard]] std::vector<std::string> NamedIn(std::string_view path, std::optional<std::uint64_t> object, std::string_view under) const;
 
     // For CheckValues and NewValues: the project's lists, those of the records as they are here.
     [[nodiscard]] const ListIds& Lists() const noexcept { return lists_; }
@@ -67,6 +78,11 @@ public:
 
     // What the editor itself finds. What only the game knows, and what is wrong in a map, is not here.
     [[nodiscard]] const Problems& Wrong() const noexcept { return problems_; }
+    // The values the description does not allow in a map's scene; nothing for another file.
+    [[nodiscard]] bool IsScene(std::string_view path) const;
+    [[nodiscard]] Problems WrongInScene(std::string_view scene) const;
+    [[nodiscard]] const Description& Kinds() const noexcept { return project_->description; }
+    [[nodiscard]] const Project& Game() const noexcept { return *project_; }
 
 private:
     // A file as it was read, or as it would be.
