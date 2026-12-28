@@ -273,7 +273,7 @@ TEST_CASE("a question asked while another waits has files of its own: both are a
     WriteFile(folder / "given_wait", "");
     const auto ask = [&](const std::string& text) {
         return std::async(std::launch::async, [&folder, text] {
-            return CheckGame(ProbeBuild(), kContent, {kCandidate.path, text}, Utf8(folder / "work")).has_value();
+            return CheckGame(ProbeBuild(), kContent, {Candidate{kCandidate.path, text}}, Utf8(folder / "work")).has_value();
         });
     };
     auto first = ask("1");
