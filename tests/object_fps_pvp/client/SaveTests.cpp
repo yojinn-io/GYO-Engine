@@ -502,6 +502,15 @@ TEST_CASE("client: save: a death, a game given up and a new game begun leave the
     kept("a new game begun", [&](PC::PlayerSave& save) { PC::AbandonLastMatch(save); });
 }
 
+TEST_CASE("client: save: giving up a match the save does not name leaves the one it names; only the deaths are added") {
+    PC::PlayerSave save = EnteredSave();
+    REQUIRE(save.body.match.has_value());
+    PC::PlayerSave expected = save;
+    expected.record.deaths += 2;
+    PC::AbandonEntry(save, save.body.match->request + 1, 2);
+    CHECK_MESSAGE(save == expected, "[pvp-mark-other-match-kept] deaths " << save.record.deaths << ", match " << save.body.match.has_value());
+}
+
 TEST_CASE("client: save: one that no file can hold is not written, and the save there stays as it was") {
     SaveDirectory directory;
     REQUIRE(PC::WriteSave(directory.Save(), Sample()).has_value());
