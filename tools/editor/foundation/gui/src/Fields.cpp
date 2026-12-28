@@ -646,6 +646,7 @@ private:
             ImGui::SetNextItemWidth(width);
             bool isGiven = Whole("##least", least, field, {});
             ImGui::SameLine(0, between);
+            ImGui::AlignTextToFramePadding();
             ImGui::TextUnformatted("~");
             ImGui::SameLine(0, between);
             ImGui::SetNextItemWidth(width);

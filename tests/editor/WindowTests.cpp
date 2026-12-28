@@ -3915,3 +3915,18 @@ TEST_CASE("what is being typed is saved, and given up, with the rest of the reco
     CHECK(DataOf(on.user).WhereKept() == KeptIn::File);
     CHECK(ReadFile(ContentFolder(root) / "loot/crate.json").find("[1, 8]") != std::string::npos);
 }
+
+TEST_CASE("a problem goes to its row, says there what the game says, and names it as the rows do") {
+    const auto root = MakeTownWithData("window-record-problem");
+    BuildGameWithData(root, R"([{"path": "loot/crate.json", "member": "pools[0].entries[3].weight", "detail": "too light"}, {"path": "loot/crate.json", "member": "pools[0].later", "detail": "of no row"}])");
+    OnRecord on(root, "loot/kit.json");
+    on.user.Until([&] { return DataOf(on.user).Wrong().size() == 2; });
+    on.user.Activate({"bar", "###problems"});
+    on.user.Settle();
+    CHECK(Says("くじ 1 / 出るもの 4 / 重み"));
+    on.user.Activate({"problems", "###data0"});
+    on.user.Settle();
+    CHECK(DataOf(on.user).Place() == "loot/crate.json");
+    CHECK(FindPart("page")->Scroll.y > 0);
+    CHECK(Says("くじ 1 / later"));
+}

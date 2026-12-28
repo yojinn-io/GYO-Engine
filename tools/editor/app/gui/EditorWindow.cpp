@@ -758,6 +758,7 @@ void EditorWindow::DrawPlaces(const gui::Speech& speech, Frame& frame) {
         if (wanted_) wanted_->said = true; // the data's page has nothing to say of it
         if (showsData_) {
             if (const auto use = data_->DrawPage(speech)) GoTo({.path = use->path, .object = use->object, .member = use->member});
+            ImGui::Dummy({0, 2 * ImGui::GetFrameHeight()}); // the last row can be scrolled out from under the buttons
         } else if (wanted_) {
             ImGui::TextUnformatted(speech("level.loading").c_str());
         } else if (map_) {
