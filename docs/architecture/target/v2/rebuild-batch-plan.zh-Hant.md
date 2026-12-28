@@ -51,7 +51,7 @@ Engine 機制
 ├─ high｜Kernel：SystemParam 打包（照 Bevy 三種：tuple、具名 struct〔`derive(SystemParam)`〕、`ParamSet`；Kernel 公開介面、上段）··· 2026-12-12 開卡（`-1212-483-b5-a-and-systemparam-card`；使用者「Kernel SystemParam 開卡」，local_cc81d7a6，先寫宣告）；**2026-12-12 動工前核准**（PR #506，Q1～Q4＝A，19 h，純淨 Code Review Fable／high，`-1212-approve-506-start`）；觸發：#483 `MoveItems`、`client_main` `WatchFrame` 撞 16 個參數上限
 ├─ 尋路（navigation Module＋工具烘 navmesh〔Recast，只在工具〕；#412 U4 A）········ 2026-12-23 開卡（`v8-arch-gyo2-navigation`）
 ├─ Match 換 World 的驗證（安全屋 S0；net 已有世代機制）··························· 未排：#414 D2 已定 A1（修訂 5），S0 → E2 在第二期
-├─ 延遲補償（命中形狀回溯，PV3）··················································· 未排：歸屬未判，排在部位傷害 G6 之後
+├─ 延遲補償（命中形狀回溯，PV3；`v8-product-pvp-lag-compensation`）··· 2026-12-28 使用者決定做，寫宣告中
 ├─ 大地圖剩的：S5 km² 量測（11-26 擱著後同日恢復，#364 `50f7d85bd` 已合併，結果在宣告 5.2.2）、S7 代理網格（宣告寫延後）
 ├─ 地圖 mesh 轉化（無人深空式，voxel 地圖轉成 mesh 地面；使用者 12-02 列在「缺陷」）··· 高度圖，第 2 輪之後、第 3 輪之前（`v8-research-genre-feature-gap-q1-q3`）；光合併後先試作外觀；轉換歸工具，格式與碰撞歸 Engine，材質與移動歸遊戲（宣告時確認）
 ├─ 紙娃娃（換裝）：共用骨架的蒙皮零件＋Engine 掛點元件（side chat 傾向 B：Unreal Leader Pose 式「姿勢來源＝另一個實體」＋依名字的節點對應表；偏離 Bevy「骨頭是實體」，理由是骨頭不進回滾）···· 未排：第一個需要換裝或共用骨架零件的產品，或搬 master 之後排機制；動工前要查 Bevy 源碼與 Unity DOTS Animation
