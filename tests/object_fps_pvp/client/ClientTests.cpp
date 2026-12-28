@@ -16853,7 +16853,7 @@ TEST_CASE("client: inventory: in a window of any shape the page is over all of i
     }
     SUBCASE("the stash, the window of a pack in a pocket open") {
         PC::PlayerSave save = PackedStart();
-        save.carried.push_back({"pack_basic", "pocket_3", 0, 0});
+        save.body.items.push_back({"pack_basic", "pocket_3", 0, 0});
         const StashPageStage stage(save);
         Setup& setup = *stage.setup;
         setup.Frames(3);
@@ -17008,7 +17008,7 @@ bool RowFlag(Setup& setup, const std::string_view list, const std::size_t row, c
 // A save with two packs in its pockets, neither worn: the third pocket's with a box of 7 in it, the fifth's empty.
 PC::PlayerSave PocketedPacks() {
     PC::PlayerSave save = StashStart();
-    save.carried = {{"nail_ammo", "pocket_1", 0, 40},
+    save.body.items = {{"nail_ammo", "pocket_1", 0, 40},
                     {"nail_ammo", "pocket_2", 0, 10},
                     {"pack_basic", "pocket_3", 0, 0, {{"nail_ammo", "pack_1", 0, 7}}},
                     {"pack_basic", "pocket_5", 0, 0}};
@@ -17016,8 +17016,8 @@ PC::PlayerSave PocketedPacks() {
 }
 // What is in the pack in this slot of a save (none: no pack there).
 std::optional<std::vector<PW::CarriedItem>> PackIn(const PC::PlayerSave& save, const std::string& slot) {
-    const auto found = std::ranges::find(save.carried, slot, &PW::CarriedItem::slot);
-    return found != save.carried.end() && found->item == "pack_basic" ? std::optional(found->contents) : std::nullopt;
+    const auto found = std::ranges::find(save.body.items, slot, &PW::CarriedItem::slot);
+    return found != save.body.items.end() && found->item == "pack_basic" ? std::optional(found->contents) : std::nullopt;
 }
 
 // A pack of the World's in a holder's slot, with boxes of nails in its first slots (their ids after its own).
@@ -17228,7 +17228,7 @@ TEST_CASE("client: pack window: onto a pack with room for a part, the rest stays
     PC::PlayerSave start = StashStart();
     PW::CarriedItem pack{"pack_basic", "pocket_3", 0, 0, {{"nail_ammo", "pack_1", 0, 50}}};
     for (int slot = 2; slot <= 18; ++slot) pack.contents.push_back({"nail_ammo", "pack_" + std::to_string(slot), 0, 60});
-    start.carried = {{"nail_ammo", "pocket_1", 0, 40}, pack};
+    start.body.items = {{"nail_ammo", "pocket_1", 0, 40}, pack};
     WornStage stage(false, start);
     Setup& setup = *stage.setup;
     stage.OpenTab();
