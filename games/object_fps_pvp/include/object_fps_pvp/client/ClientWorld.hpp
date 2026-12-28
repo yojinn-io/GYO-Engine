@@ -117,6 +117,7 @@
 #include "object_fps_pvp/client/Merchants.hpp"
 #include "object_fps_pvp/client/NamedKey.hpp"
 #include "object_fps_pvp/present/Controls.hpp"
+#include "object_fps_pvp/present/BlockBodies.hpp"
 #include "object_fps_pvp/present/DoorPicture.hpp"
 #include "object_fps_pvp/present/FocusCard.hpp"
 #include "object_fps_pvp/present/HitFeedback.hpp"
@@ -282,6 +283,7 @@ struct PresentationContent final {
     present::ControlsSettings controls;
     present::HitFeedbackSettings hitFeedback;
     present::DoorPictureSettings doors;
+    present::BlockBodySettings blockBodies;
     present::OverheadSettings overhead;
     present::UiLines lines;
     present::FocusCardSettings focusCard;
@@ -297,7 +299,7 @@ struct PresentationContent final {
     std::vector<std::string> leftOut;
 };
 
-// Reads it from the game's asset directory (audio/sfx.json, ui/hit_feedback.json, ui/doors.json, ui/overhead.json,
+// Reads it from the game's asset directory (audio/sfx.json, ui/hit_feedback.json, ui/doors.json, ui/block_bodies.json, ui/overhead.json,
 // ui/lines.json, ui/focus_card.json, ui/inventory.json, skies/skies.json, surfaces/surfaces.json, controls/controls.json, for each weapon of weapons/weapons.json the definitions its
 // weapon.json names: viewmodel and world, relative to its folder, through the catalog, and each item file's look);
 // nullopt with error naming the file. A presentation file
