@@ -112,7 +112,7 @@ SaveOutcome OutcomeOfIndex(const Batch& batch, const IndexEdit& edit, const Reco
         outcome.state = SaveState::Saved;
         outcome.why = {"save.done", {}};
     } else if (after) {
-        outcome.left = Kept{after->wanted, outcome.base, after->text};
+        outcome.left = Kept{after->wanted, outcome.base, after->text, request.document.gone};
     }
     return outcome;
 }
@@ -166,9 +166,10 @@ SavePlan PlanSave(const std::shared_ptr<const Project>& project, const Workspace
             if (!path || std::ranges::find(edit->mine, name) != edit->mine.end()) continue;
             const auto there = version(*path);
             if (!there || !*there || !goes.insert(*path).second) continue;
-            // One that was open here goes as it was then: what others wrote into it since is not thrown away.
-            const auto open = std::ranges::find(given, *path, &SaveRequest::contentPath);
-            parts.push_back({*path, {}, open != given.end() && open->document.base != *there});
+            // What others wrote into it since it was taken out is not thrown away.
+            const auto& gone = requests.at(kind.index).document.gone;
+            const auto was = gone.find(*path);
+            parts.push_back({*path, {}, was == gone.end() || was->second != **there});
         }
         indexes.push_back(std::move(*edit));
     }

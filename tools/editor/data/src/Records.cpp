@@ -280,6 +280,15 @@ RecordAt Records::At() const {
     };
 }
 
+const Entry* Records::EntryAt(const std::string_view path) const noexcept {
+    for (const RecordKind& kind : Kinds().records) {
+        const std::vector<Entry>* const entries = Of(kind.name);
+        if (entries == nullptr) continue;
+        if (const auto entry = std::ranges::find(*entries, path, &Entry::path); entry != entries->end()) return &*entry;
+    }
+    return nullptr;
+}
+
 std::string Records::TitleOf(const Entry& entry) const {
     std::string title = OwnTitle(entry);
     const auto& by = entry.kind->titleOf;

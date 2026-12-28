@@ -181,19 +181,10 @@ std::vector<Candidate> Batch::Going() const {
     return going;
 }
 
-const Entry* Batch::ListedIn(const Records& all, const std::string& path) const {
-    for (const RecordKind& kind : all.Kinds().records) {
-        const std::vector<Entry>* const entries = all.Of(kind.name);
-        if (entries == nullptr) continue;
-        if (const auto entry = std::ranges::find(*entries, path, &Entry::path); entry != entries->end()) return &*entry;
-    }
-    return nullptr;
-}
-
 std::vector<asset_builder::RegistrationRequest> Batch::Requests() const {
     std::vector<asset_builder::RegistrationRequest> requests;
     for (const Moving& one : moving_) {
-        const Entry* const entry = catalogs_ && one.part.text ? ListedIn(with_, one.part.path) : nullptr;
+        const Entry* const entry = catalogs_ && one.part.text ? with_.EntryAt(one.part.path) : nullptr;
         if (entry == nullptr || entry->kind->registerId.empty() || IsRegistered(*catalogs_, entry->path)) continue;
         requests.push_back({.id = WithId(entry->kind->registerId, entry->id), .type = entry->kind->registerType, .path = entry->path});
     }
@@ -203,7 +194,7 @@ std::vector<asset_builder::RegistrationRequest> Batch::Requests() const {
 void Batch::CheckRegistrations(Reasons& reasons) const {
     if (!catalogs_) {
         for (const Moving& one : moving_) {
-            if (one.part.text && (ListedIn(now_, one.part.path) != nullptr || with_.IsScene(one.part.path))) continue;
+            if (one.part.text && (now_.EntryAt(one.part.path) != nullptr || with_.IsScene(one.part.path))) continue;
             reasons.try_emplace(one.part.path, HeldPart{one.part.path, {"save.draft_not_registered", {}}, {{.path = one.part.path, .message = Phrase{"batch.no_catalog", {}}}}});
         }
         return;
@@ -242,7 +233,7 @@ std::vector<Part> Batch::Writes() const {
 
     std::set<std::string> written;
     for (const Moving& one : moving_) {
-        if (!one.part.text || ListedIn(now_, one.part.path) != nullptr || ListedIn(with_, one.part.path) == nullptr) continue;
+        if (!one.part.text || now_.EntryAt(one.part.path) != nullptr || with_.EntryAt(one.part.path) == nullptr) continue;
         write(one.part.path, *one.part.text);
         written.insert(one.part.path);
     }
@@ -385,7 +376,7 @@ void Batch::CheckIndexes(Reasons& reasons) const {
             const auto isIt = [&](const std::string& name) { return Asset::ResolveReferencePath(kind->index, name) == one.part.path; };
             return kind != nullptr && (std::ranges::any_of(index.mine, isIt) || std::ranges::any_of(index.base, isIt));
         });
-        const bool isListed = ListedIn(with_, one.part.path) != nullptr;
+        const bool isListed = with_.EntryAt(one.part.path) != nullptr;
         const bool isRead = edit == indexes_.end() || with_.Of(edit->kind) != nullptr;
         if (one.part.text ? isListed || with_.IsScene(one.part.path) : !isListed && isRead) continue;
         // Its index stays as it is, or does not say what this one is.

@@ -84,7 +84,16 @@ struct Game final {
     }
     void KeepTables(const std::string& tables) const {
         const std::string was = R"({"version": 1, "tables": ["kit.json", "crate.json"]})";
-        REQUIRE(workspace.Keep(KeptKind::Draft, kLoot, {R"({"version": 1, "tables": [)" + tables + "]}", VersionOf(was), was}).has_value());
+        REQUIRE(workspace.Keep(KeptKind::Draft, kLoot, {R"({"version": 1, "tables": [)" + tables + "]}", VersionOf(was), was, Gone(tables)}).has_value());
+    }
+    // The tables that are not among them, as they are now.
+    [[nodiscard]] std::map<std::string, std::uint64_t, std::less<>> Gone(const std::string& tables) const {
+        std::map<std::string, std::uint64_t, std::less<>> gone;
+        for (const std::string& path : {kKit, kCrate}) {
+            const auto version = Need(VersionOfFile(project->PathOf(path)));
+            if (version && tables.find(path.substr(5)) == std::string::npos) gone.emplace(path, *version);
+        }
+        return gone;
     }
     [[nodiscard]] PendingSave::Ask Ask() const {
         return [this](const std::vector<Candidate>& candidates) {
@@ -266,7 +275,7 @@ TEST_CASE("one that others added to the index meanwhile is there with mine, and 
 
     // The other way round: mine goes, and what others put in stays.
     REQUIRE(game.workspace.Keep(KeptKind::Draft, kLoot, {R"({"version": 1, "tables": ["inn.json", "crate.json"]})", {},
-                                                         R"({"version": 1, "tables": ["kit.json", "inn.json", "crate.json"]})"}).has_value());
+                                                         R"({"version": 1, "tables": ["kit.json", "inn.json", "crate.json"]})", game.Gone("crate.json")}).has_value());
     game.Keep(kKit, "of no use to one that goes");
     // While something has it, it stays, and so does its draft.
     CHECK(game.Save().at(kKit).state == SaveState::Draft);

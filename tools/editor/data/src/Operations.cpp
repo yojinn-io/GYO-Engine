@@ -75,19 +75,18 @@ Reply Get(Session& session, const Arguments& arguments) {
 Reply ChancesOf(Session& session, const Arguments& arguments) {
     const auto record = RecordOf(session, arguments);
     if (!record) return Base::Err(record.error());
-    std::vector<double> chances;
-    while (const auto chance = session.documents.ChanceAt(record->path, detail::JoinPlace(arguments.String(arg::kList), chances.size()))) chances.push_back(*chance);
-    if (chances.empty()) return Base::Err(Error::Make(ErrorCode::Unknown, "nothing is picked by chance there", std::string(arguments.String(arg::kList))));
+    const auto chances = session.documents.ChancesOf(record->path, arguments.String(arg::kList));
+    if (!chances) return Base::Err(chances.error());
     std::string text;
-    for (std::size_t at = 0; at < chances.size(); ++at) {
+    for (std::size_t at = 0; at < chances->size(); ++at) {
         text += std::to_string(at) + " ";
-        Json::Writer(text).Double(chances[at]);
+        Json::Writer(text).Double((*chances)[at]);
         text += '\n';
     }
     return Answer(std::move(text), [&](Json::Writer& writer) {
         writer.Key("chances");
         writer.BeginArray();
-        for (const double chance : chances) writer.Double(chance);
+        for (const double chance : *chances) writer.Double(chance);
         writer.EndArray();
     });
 }
@@ -104,7 +103,7 @@ Reply AddRow(Session& session, const Arguments& arguments) {
     if (!record) return Base::Err(record.error());
     const auto row = session.documents.AddRow(record->path, arguments.String(arg::kList),
                                               arguments.Has(arg::kValue) ? std::optional(std::string(arguments.String(arg::kValue))) : std::nullopt,
-                                              arguments.Has(arg::kChance) ? arguments.Number(arg::kChance) : Documents::kFirstChance);
+                                              arguments.Has(arg::kChance) ? std::optional(arguments.Number(arg::kChance)) : std::nullopt);
     if (!row) return Base::Err(row.error());
     return Changed({}, "added", record->path, *row);
 }
@@ -153,7 +152,7 @@ OperationTable MakeOperations() {
     const std::string json = "as JSON: 6, '\"nails\"' (a text in quotes)";
     OperationTable table;
     table.Add({std::string(op::kList), "The records of a kind.", {kind}, Effect::ReadOnly}, &List);
-    table.Add({std::string(op::kGet), "One record, as the file has it.", {kind, record}, Effect::ReadOnly}, &Get);
+    table.Add({std::string(op::kGet), "One record, as it is here: its draft when it has one.", {kind, record}, Effect::ReadOnly}, &Get);
     table.Add({std::string(op::kChances), "The chance of each row of a list, 0 to 1.", {kind, record, list}, Effect::ReadOnly}, &ChancesOf);
     table.Add({std::string(op::kSet), "Set a field of a record.",
                {kind, record, Positional(std::string(arg::kField), "The field, as pools[0].entries[2].item"),
@@ -189,12 +188,19 @@ int Checked(const Session& session, std::ostream& out, std::ostream& err) {
     if (!*session.answer) return Failed(err, Base::Describe(session.answer->error()), 5);
     const CheckAnswer& answer = **session.answer;
     Print(out, answer.problems, AllWords());
+    bool isRead = answer.unread.empty();
     for (const CheckAnswer::Unread& one : answer.unread) out << "the game did not get to " << one.path << '\n';
+    for (const Candidate& one : session.documents.Changed()) {
+        if (answer.Checked(one.path)) continue;
+        out << "the game did not read " << one.path << '\n';
+        isRead = false;
+    }
     const auto isError = [](const Problem& one) { return one.severity == Severity::Error; };
-    return answer.unread.empty() && std::ranges::none_of(own, isError) && std::ranges::none_of(answer.problems, isError) ? 0 : 5;
+    return isRead && std::ranges::none_of(own, isError) && std::ranges::none_of(answer.problems, isError) ? 0 : 5;
 }
 
-int Saved(const Session& session, std::ostream& out) {
+// changed: what the command changed. The drafts that were there and are still do not make it one that failed.
+int Saved(const Session& session, const std::vector<std::string>& changed, std::ostream& out) {
     Print(out, session.documents.Check(), AllWords());
     int status = 0;
     for (const auto& [path, ended] : *session.saved) {
@@ -204,9 +210,10 @@ int Saved(const Session& session, std::ostream& out) {
             continue;
         }
         Print(out, ended->problems, AllWords());
-        const bool unanswered = ended->answer && !*ended->answer;
-        if (unanswered) out << path << ": " << Base::Describe(ended->answer->error()) << '\n';
-        if (status == 0 && (ended->state != SaveState::Saved || unanswered)) status = 5;
+        const bool isUnanswered = ended->answer && !*ended->answer;
+        if (isUnanswered) out << path << ": " << Base::Describe(ended->answer->error()) << '\n';
+        const bool isItsOwn = std::ranges::find(changed, path) != changed.end();
+        if (status == 0 && isItsOwn && (ended->state != SaveState::Saved || isUnanswered)) status = 5;
     }
     return status;
 }
@@ -256,6 +263,7 @@ int RunCommand(const std::span<const std::string> words, const std::string& user
     if (!session) return Failed(err, Base::Describe(session.error()), 3);
     Print(err, session->documents.All().Game().problems, AllWords());
     Print(err, session->documents.UnreadDrafts(), AllWords());
+    for (const std::string& path : session->documents.Drafted()) err << path << " is the draft, which the game does not read yet\n";
     const auto call = [&](const std::string_view name, const std::string_view values) -> int {
         const auto called = Operations().CallText(*session, name, values);
         if (!called) return Failed(err, Base::Describe(called.error()), 2);
@@ -264,6 +272,7 @@ int RunCommand(const std::span<const std::string> words, const std::string& user
         return 0;
     };
     if (const int status = call(info->name, *arguments); status != 0) return status;
+    const std::vector<std::string> changed = session->documents.Unkept();
     if (info->effect == Effect::ChangesState) {
         if (const int status = call(op::kSave, "{}"); status != 0) return status;
     }
@@ -272,7 +281,7 @@ int RunCommand(const std::span<const std::string> words, const std::string& user
         std::this_thread::sleep_for(std::chrono::milliseconds(5));
     }
     if (session->answer) return Checked(*session, out, err);
-    return session->saved ? Saved(*session, out) : 0;
+    return session->saved ? Saved(*session, changed, out) : 0;
 }
 
 } // namespace editor::data

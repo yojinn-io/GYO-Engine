@@ -88,6 +88,15 @@ Result<void> Workspace::Keep(const KeptKind kind, const std::string& contentPath
         writer.Key("was");
         writer.String(*kept.was);
     }
+    if (!kept.gone.empty()) {
+        writer.Key("gone");
+        writer.BeginObject();
+        for (const auto& [gone, version] : kept.gone) {
+            writer.Key(gone);
+            writer.Uint(version);
+        }
+        writer.EndObject();
+    }
     writer.EndObject();
     if (auto finished = writer.Finish(); !finished) {
         return Base::Err(Error::Make(ErrorCode::WriteFailed, "cannot keep the document", Base::CauseDetail(finished.error(), contentPath)));
@@ -110,7 +119,17 @@ Result<std::optional<Kept>> Workspace::Read(const KeptKind kind, const std::stri
     const auto base = root.Find("base");
     const bool none = base && base->GetKind() == Json::Kind::Null;
     if (!kept || !base || (!none && !base->AsUint64())) return Base::Err(detail::Invalid("not a kept document", path));
-    return std::optional<Kept>(Kept{*kept, none ? FileVersion{} : FileVersion{*base->AsUint64()}, std::move(was)});
+    Kept all{*kept, none ? FileVersion{} : FileVersion{*base->AsUint64()}, std::move(was)};
+    if (const auto written = root.Find("gone")) {
+        const auto gone = written->AsObject();
+        if (!gone) return Base::Err(detail::Invalid("not a kept document", path));
+        for (const Json::Member member : *gone) {
+            const auto one = member.value.AsUint64();
+            if (!one) return Base::Err(detail::Invalid("not a kept document", path));
+            all.gone.emplace(member.key, *one);
+        }
+    }
+    return std::optional<Kept>(std::move(all));
 }
 
 Result<void> Workspace::Drop(const KeptKind kind, const std::string& contentPath) const {

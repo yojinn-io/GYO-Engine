@@ -11,6 +11,8 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <variant>
+#include <vector>
 
 // For the editor's libraries: reading the members of a JSON object, and changing one of them. A Require* fails with
 // InvalidFormat, naming the member under where.
@@ -20,6 +22,10 @@ namespace Json = GYO::Engine::Json;
 
 [[nodiscard]] Error Invalid(std::string message, std::string where);
 [[nodiscard]] std::string Join(std::string_view where, std::string_view member);
+// One step of a path: a member of an object, or a place in a list.
+using PathStep = std::variant<std::string_view, std::size_t>;
+// None for one that is not written as a path is: "pools[0].entries[2].weight".
+[[nodiscard]] std::optional<std::vector<PathStep>> StepsOf(std::string_view path);
 // "entries[2]", as WithMember reads it.
 [[nodiscard]] std::string JoinPlace(std::string_view list, std::size_t index);
 // A text as a JSON value.

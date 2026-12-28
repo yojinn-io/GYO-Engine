@@ -73,8 +73,10 @@ struct DataGame final {
     std::string assets;
 };
 
-std::map<std::string, SaveOutcome> Save(Session& session) {
+// meanwhile: after it began.
+std::map<std::string, SaveOutcome> Save(Session& session, const std::function<void()>& meanwhile = [] {}) {
     REQUIRE(Need(Operations().CallText(session, op::kSave, "{}")).has_value());
+    meanwhile();
     while (session.Waiting()) {
         session.Poll({});
         std::this_thread::yield();
@@ -88,11 +90,7 @@ std::string Copied(Session& session, const std::string& kind, const std::string&
     return Need(session.documents.Copy(Need(session.documents.Find(kind, from)), id));
 }
 
-std::vector<double> ChancesIn(const Documents& documents, const std::string& path) {
-    std::vector<double> chances;
-    while (const auto chance = documents.ChanceAt(path, kEntries + "[" + std::to_string(chances.size()) + "]")) chances.push_back(*chance);
-    return chances;
-}
+std::vector<double> ChancesIn(const Documents& documents, const std::string& path) { return Need(documents.ChancesOf(path, kEntries)); }
 
 void CheckNear(const std::vector<double>& chances, const std::vector<double>& wanted) {
     REQUIRE(chances.size() == wanted.size());
@@ -148,7 +146,7 @@ TEST_CASE("chances are those asked for, also after a step back, and what is take
     Documents& open = session.documents;
     CheckNear(ChancesIn(open, kCrate), {0.6, 0.15, 0.05, 0.2});
     REQUIRE(open.SetChance(kCrate, kEntries + "[2]", 0.003).has_value());
-    CHECK(*open.ChanceAt(kCrate, kEntries + "[2]") == doctest::Approx(0.003).epsilon(1e-3));
+    CHECK(ChancesIn(open, kCrate)[2] == doctest::Approx(0.003).epsilon(1e-3));
     REQUIRE(open.Undo(kCrate));
     REQUIRE(open.SetChance(kCrate, kEntries + "[2]", 0.24, 3).has_value());
     CheckNear(ChancesIn(open, kCrate), {0.6, 0.15, 0.24, 0.01});
@@ -162,6 +160,12 @@ TEST_CASE("chances are those asked for, also after a step back, and what is take
     REQUIRE(open.Set(kCrate, "pools[0].rolls", "[1, 3]").has_value());
     REQUIRE(open.RemoveRow(kCrate, kEntries + "[4]").has_value());
     CHECK(Need(open.Find("loot_tables", "crate")).content->Text() == before);
+    // Each step has its own: two changes, and one of them back.
+    REQUIRE(open.AddRow(kCrate, kEntries, R"({"item": "pack"})", 0.07).has_value());
+    REQUIRE(open.SetChance(kCrate, kEntries + "[4]", 0.013).has_value());
+    REQUIRE(open.Undo(kCrate));
+    REQUIRE(open.RemoveRow(kCrate, kEntries + "[4]").has_value());
+    CHECK(Need(open.Find("loot_tables", "crate")).content->Text() == before);
     REQUIRE(open.RemoveRow(kCrate, kEntries + "[0]", 2).has_value());
     CheckNear(ChancesIn(open, kCrate), {0.15, 0.65, 0.2});
 
@@ -169,6 +173,9 @@ TEST_CASE("chances are those asked for, also after a step back, and what is take
     CheckNear(ChancesIn(open, kKit), {1.0});
     REQUIRE(open.RemoveRow(kKit, kEntries + "[0]").has_value());
     CHECK(ChancesIn(open, kKit).empty());
+    REQUIRE(open.AddRow(kKit, kEntries, R"({"item": "pack"})").has_value());
+    CheckNear(ChancesIn(open, kKit), {1.0});
+    REQUIRE(open.RemoveRow(kKit, kEntries + "[0]").has_value());
     CHECK(open.AddRow(kKit, kEntries).has_value());
     CheckNear(ChancesIn(open, kKit), {1.0});
 
@@ -177,9 +184,13 @@ TEST_CASE("chances are those asked for, also after a step back, and what is take
     CHECK_FALSE(open.SetChance(kCrate, kEntries + "[9]", 0.5).has_value());
     CHECK_FALSE(open.RemoveRow(kCrate, kEntries + "[0]", 9).has_value());
     CHECK_FALSE(open.SetChance(kSmith, "offers[0]", 0.5).has_value());
+    CHECK_FALSE(open.AddRow(kSmith, "offers", {}, 0.5).has_value());
+    for (const std::string& row : Said{"[]", "[99999999999999999999]", "[1", "[-1]", "[1].", ""}) CHECK_FALSE(open.SetChance(kCrate, kEntries + row, 0.5).has_value());
     CHECK_FALSE(open.RemoveRow(kCrate, "pools").has_value());
     REQUIRE(open.Set(kCrate, kEntries + "[0].weight", "0").has_value());
     CHECK_FALSE(open.SetChance(kCrate, kEntries + "[1]", 0.5).has_value());
+    CHECK_FALSE(open.ChancesOf(kCrate, kEntries).has_value());
+    CHECK(open.RemoveRow(kCrate, kEntries + "[0]").has_value()); // what is wrong can go
 }
 
 TEST_CASE("a row is added to a list that is not there, as a new one starts or as it is given") {
@@ -220,7 +231,7 @@ TEST_CASE("a copy is a step of its index: taken back it is gone from the game to
     CHECK(open.Changed().empty());
     CHECK_FALSE(open.Set(kInn, "pools[0].rolls", "[1, 1]").has_value());
     REQUIRE(open.Redo(kLoot));
-    CHECK(*open.ChanceAt(kInn, kEntries + "[0]") == doctest::Approx(0.5));
+    CHECK(ChancesIn(open, kInn)[0] == doctest::Approx(0.5));
 
     auto ended = Save(session);
     CHECK(ended.at(kInn).state == SaveState::Saved);
@@ -315,28 +326,138 @@ TEST_CASE("a new one that went into its index in part goes on from there, and wh
     CHECK(project.Text(kLoot).find("barn.json") == std::string::npos);
 }
 
-TEST_CASE("another window's draft is not written over, and a new one others have changed since is not thrown away") {
+TEST_CASE("another window's draft is not written over, and holds back nothing else") {
     const DataGame project("documents-others");
     Session one = project.Open();
     Session two = project.Open();
-    REQUIRE(two.documents.Set(kKit, "pools[0].rolls", "[9, 1]").has_value());
-    CHECK(Save(two).at(kKit).state == SaveState::Draft);
     REQUIRE(one.documents.Set(kKit, "pools[0].rolls", "[1, 2]").has_value());
-    const auto refused = Need(Operations().CallText(one, op::kSave, "{}"));
-    REQUIRE_FALSE(refused.has_value());
-    CHECK(refused.error().code == ErrorCode::ChangedOutside);
-    CHECK_FALSE(one.Waiting());
-    CHECK(Need(project.Kept().Read(KeptKind::Draft, kKit))->text.find("9") != std::string::npos);
-    REQUIRE(one.documents.Undo(kKit));
-
-    Copied(one, "loot_tables", "crate", "inn");
-    REQUIRE(Save(one).at(kInn).state == SaveState::Saved);
-    project.example.Change(kInn, "60", "61");
-    REQUIRE(one.documents.Undo(kLoot));
+    REQUIRE(one.documents.Set(kNailer, "rules.shot_damage", "20").has_value());
+    REQUIRE(two.documents.Set(kKit, "pools[0].rolls", "[9, 1]").has_value());
+    REQUIRE(two.documents.Set(kCrate, "pools[0].rolls", "[9, 1]").has_value());
+    CHECK(Save(two).at(kKit).state == SaveState::Draft);
     const auto ended = Save(one);
-    CHECK(ended.at(kInn).state == SaveState::ChangedOutside);
-    CHECK(project.Text(kInn).find("61") != std::string::npos);
-    CHECK(project.Text(kLoot).find("inn.json") != std::string::npos);
+    CHECK(ended.at(kKit).state == SaveState::ChangedOutside);
+    CHECK(ended.at(kNailer).state == SaveState::Saved);
+    CHECK(Need(project.Kept().Read(KeptKind::Draft, kKit))->text.find("[9, 1]") != std::string::npos);
+    CHECK(one.documents.Unkept() == Said{kKit});
+    // One that was not changed here goes on from the other's.
+    CHECK(Need(one.documents.Find("loot_tables", "crate")).content->Text().find("[9,1]") != std::string::npos);
+
+    // One that cannot be read is not written over either.
+    WriteFile(project.Kept().PathOf(KeptKind::Draft, kSmith), "of a later editor");
+    CHECK_FALSE(one.documents.Set(kSmith, "name", "\"x\"").has_value());
+    CHECK(ReadFile(project.Kept().PathOf(KeptKind::Draft, kSmith)) == "of a later editor");
+}
+
+TEST_CASE("a place is one in what is shown: what others have changed since is read again first") {
+    const DataGame project("documents-shown");
+    Session session = project.Open();
+    Documents& open = session.documents;
+    const auto put = [&](const std::string& row) { project.example.Change(kCrate, "\"entries\": [", "\"entries\": [" + row); };
+    put(R"({"weight": 10, "item": "pack"},)");
+    CHECK(open.SetChance(kCrate, kEntries + "[1]", 0.5).error().code == ErrorCode::ChangedOutside);
+    REQUIRE(ChancesIn(open, kCrate).size() == 5);
+    REQUIRE(open.SetChance(kCrate, kEntries + "[1]", 0.5).has_value());
+    CHECK(ChancesIn(open, kCrate)[1] == doctest::Approx(0.5));
+    // Also of one that was changed here and is as it was.
+    REQUIRE(open.Undo(kCrate));
+    put(R"({"weight": 10, "nothing": true},)");
+    CHECK(open.RemoveRow(kCrate, kEntries + "[1]").error().code == ErrorCode::ChangedOutside);
+    CHECK(ChancesIn(open, kCrate).size() == 6);
+    CHECK(open.Unkept().empty());
+}
+
+TEST_CASE("one taken back that others have changed since stays, however often it is saved, by another window too") {
+    const DataGame project("documents-gone");
+    Session session = project.Open();
+    Copied(session, "loot_tables", "crate", "inn");
+    REQUIRE(Save(session).at(kInn).state == SaveState::Saved);
+    project.example.Change(kInn, "60", "61");
+    REQUIRE(session.documents.Undo(kLoot));
+    const auto stays = [&](Session& by) {
+        CHECK(Save(by).at(kInn).state == SaveState::ChangedOutside);
+        CHECK(project.Text(kInn).find("61") != std::string::npos);
+        CHECK(project.Text(kLoot).find("inn.json") != std::string::npos);
+    };
+    stays(session);
+    stays(session);
+    Session other = project.Open();
+    stays(other);
+    // As it was when it was taken out it goes, by the other as well.
+    project.example.Change(kInn, "61", "60");
+    CHECK(Save(other).at(kInn).why == Phrase{"save.removed", {}});
+    CHECK_FALSE(project.Has(kInn));
+}
+
+TEST_CASE("only the one that made a copy takes it back: what others do to the index does not") {
+    const DataGame project("documents-taken");
+    Session session = project.Open();
+    Copied(session, "loot_tables", "crate", "inn");
+    REQUIRE(Save(session).at(kInn).state == SaveState::Saved);
+    project.example.Write(kLoot, R"({"version": 1, "tables": ["kit.json", "crate.json"]})");
+    REQUIRE(session.documents.Set(kInn, "pools[0].rolls", "[1, 4]").has_value());
+    CHECK(session.documents.Unkept() == Said{kInn});
+    for (int again = 0; again < 2; ++again) {
+        CHECK(Save(session).at(kInn).state == SaveState::Draft);
+        CHECK(project.HasDraft(kInn));
+    }
+
+    // One others make under the name of one taken back is theirs.
+    Copied(session, "loot_tables", "crate", "barn");
+    REQUIRE(session.documents.Undo(kLoot));
+    project.example.Write("loot/barn.json", R"({"version": 1, "id": "barn", "pools": [{"rolls": [7, 7], "entries": [{"weight": 1, "item": "pack"}]}]})");
+    project.example.Write(kLoot, R"({"version": 1, "tables": ["kit.json", "crate.json", "barn.json"]})");
+    Save(session);
+    CHECK(Need(session.documents.Find("loot_tables", "barn")).content->Text().find("[7,7]") != std::string::npos);
+    CHECK(session.documents.Unkept().empty());
+}
+
+TEST_CASE("what is changed while the game is asked is not taken for saved") {
+    const DataGame project("documents-meanwhile");
+    Session session = project.Open();
+    Documents& open = session.documents;
+    REQUIRE(open.Set(kNailer, "rules.shot_damage", "20").has_value());
+    Copied(session, "loot_tables", "crate", "inn");
+    Save(session, [&] {
+        CHECK_FALSE(open.Save(&PlanSave, session.ask, {}).has_value());
+        REQUIRE(open.Set(kNailer, "rules.shot_damage", "21").has_value());
+        REQUIRE(open.Undo(kLoot));
+        CHECK_FALSE(open.Copy(Need(open.Find("loot_tables", "kit")), "inn").has_value());
+    });
+    CHECK(project.Text(kNailer).find("20") != std::string::npos);
+    CHECK(project.Has(kInn));
+    CHECK(open.Unkept() == Said{kLoot, kNailer});
+    Save(session);
+    CHECK(project.Text(kNailer).find("21") != std::string::npos);
+    CHECK_FALSE(project.Has(kInn));
+}
+
+TEST_CASE("a save whose drafts could not all be written is begun again, and a draft another save took along is in the file") {
+    const DataGame project("documents-half");
+    Session session = project.Open();
+    Documents& open = session.documents;
+    REQUIRE(open.Set(kCrate, "pools[0].rolls", "[1, 4]").has_value());
+    REQUIRE(open.Set(kNailer, "rules.shot_damage", "20").has_value());
+    const fs::path inTheWay = project.example.root / fs::path(project.Kept().PathOf(KeptKind::Draft, "weapons"));
+    WriteFile(inTheWay, "a file where a folder is to be");
+    CHECK_FALSE(open.Save(&PlanSave, session.ask, {}).has_value());
+    REQUIRE(project.HasDraft(kCrate));
+    fs::remove(inTheWay);
+    REQUIRE(open.Set(kCrate, "pools[0].rolls", "[9, 1]").has_value());
+    const auto ended = Save(session);
+    CHECK(ended.at(kCrate).state == SaveState::Draft);
+    CHECK(ended.at(kNailer).state == SaveState::Saved);
+
+    // The one that made it wrong is put right by another window, whose save takes the draft along.
+    REQUIRE(open.Set(kCrate, "pools[0].rolls", "[1, 4]").has_value());
+    REQUIRE(open.Set(kCrate, kEntries + "[1].table", "\"inn\"").has_value());
+    CHECK(Save(session).at(kCrate).state == SaveState::Draft);
+    Session other = project.Open();
+    Copied(other, "loot_tables", "kit", "inn");
+    REQUIRE(Save(other).at(kCrate).state == SaveState::Saved);
+    REQUIRE(open.Set(kCrate, "pools[0].rolls", "[1, 5]").has_value());
+    CHECK(Save(session).at(kCrate).state == SaveState::Saved);
+    CHECK(project.Text(kCrate).find("[1, 5]") != std::string::npos);
 }
 
 TEST_CASE("what others changed is seen after a save, and what was changed here of one they took out is not lost") {
@@ -373,6 +494,7 @@ TEST_CASE("taken back before it went into the game, its draft is set aside and n
     CHECK(Copied(session, "loot_tables", "kit", "inn") == kInn);
     CHECK(session.documents.Unkept() == Said{kInn, kLoot});
     CHECK(Save(session).at(kInn).state == SaveState::Saved);
+    CHECK(project.Kept().AllOf(KeptKind::SetAside, kInn).size() == 2);
     CHECK(project.Text(kInn).find("nailer") != std::string::npos);
 }
 
@@ -413,6 +535,9 @@ TEST_CASE("the command line does what the window does, and says how it ended") {
     CHECK(said.find("\"shot_damage\":24") != std::string::npos);
 
     CHECK(run({"data.set", "loot_tables", "inn", kEntries + "[1].table", "\"gone\""}, taken) == 5);
+    // A draft that was there before is not the next command's to fail for.
+    CHECK(run({"data.set", "weapons", "nailer/weapon.json", "rules.shot_damage", "25"}, taken) == 0);
+    CHECK(said.find("loot/inn.json is the draft") == 0);
     CHECK(said.find("error loot/inn.json pools[0].entries[1].table: ") != std::string::npos);
     CHECK(run({"data.check"}) == 5);
     CHECK(run({"data.set", "loot_tables", "gone", "id", "1"}) == 4);

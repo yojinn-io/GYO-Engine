@@ -59,6 +59,8 @@ public:
     [[nodiscard]] const std::vector<Entry>* Of(std::string_view kind) const noexcept;
     // By its id, or by its file as the index writes it: the first, as the game would find it.
     [[nodiscard]] const Entry* Find(std::string_view kind, std::string_view value, bool byFile) const noexcept;
+    // By its content path, of any kind; none for one no index names.
+    [[nodiscard]] const Entry* EntryAt(std::string_view path) const noexcept;
     // Its name for people: its own, or that of the first record that refers to it as the description says; its id or its
     // file when it has none.
     [[nodiscard]] std::string TitleOf(const Entry& entry) const;

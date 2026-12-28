@@ -35,6 +35,8 @@ struct Kept final {
     FileVersion base;
     // For a list that others add to as well: what the file said then, to tell what was added and taken out here.
     std::optional<std::string> was{};
+    // The files taken out of such a list here, which go from the game with it, and what they were then.
+    std::map<std::string, std::uint64_t, std::less<>> gone{};
 };
 
 // A folder as the system spells it, so that a link or another case is the same folder; as given when the system does not

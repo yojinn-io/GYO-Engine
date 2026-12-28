@@ -101,7 +101,6 @@ private:
     // Those that change, with what this batch adds, and takes out unless it is only to add, but for the files of without.
     [[nodiscard]] std::vector<Candidate> Indexes(const std::set<std::string>& without, bool onlyAdds = false) const;
     [[nodiscard]] bool Moves(const std::string& path) const;
-    [[nodiscard]] const Entry* ListedIn(const Records& all, const std::string& path) const;
     // How the going ones that no catalog has are to be in one.
     [[nodiscard]] std::vector<asset_builder::RegistrationRequest> Requests() const;
     // Holds what the indexes do not go with: one that cannot be read, a name without a file, a part that is not in one.
