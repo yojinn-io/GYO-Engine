@@ -406,6 +406,11 @@ void BuildGame(const fs::path& root, const std::string& problems = "[]") {
 }
 
 bool Says(const std::string_view text) { return said.find(text) != std::string::npos; }
+int HowOften(const std::string_view text) {
+    int count = 0;
+    for (std::size_t at = said.find(text); at != std::string::npos; at = said.find(text, at + text.size())) ++count;
+    return count;
+}
 
 // Of a button that is only an icon, but for a part of a pixel.
 int SquareSide() { return static_cast<int>(context->FontSize + context->Style.FramePadding.y * 2) - 1; }
@@ -3494,7 +3499,8 @@ TEST_CASE("a copy is looked at at once and can be named on the map; it is taken 
     data::gui::DataWindow& data = DataOf(user);
     CHECK(data.Place() == "loot/inn.json");
     CHECK(data.WhereKept() == KeptIn::Nowhere);
-    CHECK(Says("未保存"));
+    CHECK(HowOften("未保存") > 1); // not only of all, also of the record
+    CHECK_FALSE(Says("下書き"));
     const auto isNamed = [&] {
         const auto& tables = user.Window().Game()->lists.at("loot_tables");
         return std::ranges::find(tables, "inn") != tables.end();
@@ -3556,7 +3562,7 @@ TEST_CASE("one save takes the map and the data, wherever it is asked for, and sa
     user.Until([&] { return !user.Window().Saving(); });
     user.Settle();
     CHECK(DataOf(user).WhereKept() == KeptIn::File);
-    CHECK(Says("保存済み"));
+    CHECK(HowOften("保存済み") == 2); // of all, and of this save
 }
 
 TEST_CASE("an answer on its way says nothing of data that was changed since") {
@@ -3597,6 +3603,11 @@ TEST_CASE("changed data is asked about before the window closes or another game 
     User user(root, ProjectFolder(root));
     user.Settle();
     const auto guard = [&] { return user.World().ResourceMut<CloseGuard>(); };
+    user.Map().Choose({804});
+    user.Tap(KeyCode::Delete);
+    user.Settle();
+    CHECK(guard()->Text().message == "このマップの変更はまだ保存していません。");
+    user.Command(KeyCode::Z);
     user.Window().Show(true);
     CopyCrate(user, "inn");
     CHECK(guard()->Unsaved());
@@ -3613,6 +3624,11 @@ TEST_CASE("changed data is asked about before the window closes or another game 
     user.Tap(KeyCode::Delete);
     user.Settle();
     CHECK(guard()->Text().message == "このマップの変更はまだ保存していません。\nデータの変更はまだ保存していません。");
+    user.Activate({"list", "##map"});
+    user.Activate({"##Combo_00", "town"});
+    user.Settle();
+    CHECK(guard()->Asking());
+    CHECK(guard()->Text().message == "このマップの変更はまだ保存していません。");
 }
 
 TEST_CASE("a click on a problem goes to the record, or to the thing in its map, wherever one is") {
@@ -3694,6 +3710,7 @@ TEST_CASE("when the drafts cannot be written, both workspaces say so, and the ne
     user.Command(KeyCode::S);
     user.Settle();
     CHECK(Says("保存できませんでした"));
+    CHECK(user.Window().ShowsData());
     CHECK(DataOf(user).WhereKept() == KeptIn::Nowhere);
     user.Window().Show(false);
     user.Settle();
@@ -3704,6 +3721,13 @@ TEST_CASE("when the drafts cannot be written, both workspaces say so, and the ne
     user.Until([&] { return !user.Window().Saving(); });
     CHECK(DataOf(user).WhereKept() == KeptIn::Draft);
     CHECK(user.Map().Document().WhereKept() == KeptIn::Draft);
+    // Which of two drafts of the map is to stay is asked at the map.
+    REQUIRE(workspace.Keep(KeptKind::Draft, kPath, {std::string(kScene) + "\n", {}}).has_value());
+    user.Window().Show(true);
+    user.Command(KeyCode::S);
+    user.Settle();
+    CHECK_FALSE(user.Window().ShowsData());
+    CHECK(Says("自分の変更を残す"));
 }
 
 TEST_CASE("a draft of data that is put aside is said among the problems, wherever one is; data nobody changed is read again in its place") {
@@ -3716,6 +3740,7 @@ TEST_CASE("a draft of data that is put aside is said among the problems, whereve
     CHECK(Says("問題 1"));
     user.Activate({"bar", "###problems"});
     CHECK(Says("set_aside"));
+    CHECK_FALSE(Says("問題なし")); // the map has none
     REQUIRE(DataOf(user).GoTo("loot/kit.json"));
     WriteFile(ContentFolder(root) / "loot/more.json", ReadFile(ContentFolder(root) / "loot/kit.json"));
     WriteFile(ContentFolder(root) / "loot/loot.json", R"({"version": 1, "tables": ["kit.json", "crate.json", "more.json"]})");

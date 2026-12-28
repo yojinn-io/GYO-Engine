@@ -141,6 +141,30 @@ TEST_CASE("a save that cannot begin leaves both unsaved, and one that is asked f
     }
 }
 
+TEST_CASE("a save of the map that ended before it wrote leaves the draft there the map's own") {
+    Both both("together-not-written");
+    both.Turn(10);
+    REQUIRE(both.Begin(false).has_value());
+    (void)both.End();
+    both.Turn(11);
+    REQUIRE(both.map.BeginSave().has_value());
+    both.map.EndSave(nullptr);
+    CHECK(both.map.BeginSave().has_value()); // and no other's, which would be asked about
+}
+
+TEST_CASE("an error the editor finds itself takes the place of the game's about the same thing, and of no other") {
+    const auto at = [](const Severity severity, const std::string& path, const std::string& member) {
+        return Problem{.severity = severity, .path = path, .member = member, .detail = {}};
+    };
+    const Problems games{at(Severity::Error, kCrate, "a"), at(Severity::Error, kCrate, "b"), at(Severity::Error, kInn, "a"), at(Severity::Error, kInn, "b")};
+    const Problems all = Together({at(Severity::Error, kCrate, "a"), at(Severity::Warning, kInn, "b")}, games);
+    REQUIRE(all.size() == 5);
+    CHECK(all[2].member == "b");
+    CHECK(all[2].path == kCrate);
+    CHECK(all[3].path == kInn);
+    CHECK(all[4].path == kInn);
+}
+
 TEST_CASE("one check at a time; one that hangs is no more waited for, and is known to go on") {
     GameCheck check;
     const auto goes = std::make_shared<std::atomic<bool>>(true);
