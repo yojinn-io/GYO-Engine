@@ -2363,7 +2363,10 @@ void ReadScenes(ContentReading& reading, const std::vector<std::string>& list, c
         std::string why;
         const auto text = reading.Text(*relative, why);
         if (!text) {
-            if (first) refuse({.detail = why});
+            if (first) {
+                std::string said = its + ": " + path + ": " + why;
+                read.problems.push_back({.path = *relative, .what = {.detail = std::move(why)}, .error = std::move(said)});
+            }
             continue;
         }
         SceneRead parsed = ReadScene(*text, content.kinds, tables);
