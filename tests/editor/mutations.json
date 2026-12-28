@@ -785,8 +785,8 @@
     "tools-level-objects-declaration K-12"
    ],
    "file": "tools/editor/foundation/src/GameProgram.cpp",
-   "find": "WriteTextReplacing(text, candidate.text)",
-   "replace": "WriteTextReplacing(text, candidate.path)",
+   "find": "candidates[at].text)",
+   "replace": "candidates[at].path)",
    "target": "gyo_editor_tests",
    "cases": "the game is asked in the contract*",
    "expect": "AskedAbout"

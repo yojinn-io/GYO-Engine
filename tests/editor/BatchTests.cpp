@@ -118,7 +118,7 @@ TEST_CASE("one with an error stays, and what needs it; the others go") {
                                   {"loot/shop.json", Table("shop", R"("item": "pack")")},
                                   given.But(kNailer, "16.125", "20")},
                                  {given.Tables({"kit.json", "inn.json", "crate.json", "bar.json", "shop.json"})});
-    CHECK(Held(batch) == Said{"loot/inn.json save.draft_errors", "loot/bar.json batch.waits loot/inn.json", kTown + " batch.waits loot/inn.json"});
+    CHECK(Held(batch) == Said{"loot/inn.json save.draft_errors", "loot/bar.json save.draft_waits loot/inn.json", kTown + " save.draft_waits loot/inn.json"});
     CHECK(Going(batch) == Said{kLoot, "loot/shop.json", kNailer});
     CHECK(batch.Going().front().text.find(R"(["kit.json", "crate.json", "shop.json"])") != std::string::npos);
     CHECK(batch.Held()[0].problems.front().member == "pools[0].entries[0].item");
@@ -141,7 +141,7 @@ TEST_CASE("what makes a file outside of the batch wrong stays, by what the place
     Batch batch = given.Of(parts);
     const Problem rounds = ErrorIn(kKit, "pools[0].entries[0].rounds");
     CHECK(batch.Judge({}, Answer(batch, {rounds})));
-    CHECK(Held(batch) == Said{kNailer + " batch.breaks"});
+    CHECK(Held(batch) == Said{kNailer + " save.draft_breaks " + kKit});
     REQUIRE(batch.Held().front().problems.size() == 1);
     CHECK(batch.Held().front().problems.front().path == kKit);
     CHECK(Going(batch) == Said{kSmith, "items/nails/item.json"});
@@ -150,16 +150,16 @@ TEST_CASE("what makes a file outside of the batch wrong stays, by what the place
     // A thing of a map: by its own field, and not by another thing's.
     Batch map = given.Of(parts);
     CHECK(map.Judge({}, Answer(map, {ErrorIn(kTown, "content.count", 201)})));
-    CHECK(Held(map) == Said{"items/nails/item.json batch.breaks"});
+    CHECK(Held(map) == Said{"items/nails/item.json save.draft_breaks " + kTown});
 
     Batch pool = given.Of(parts);
     CHECK(pool.Judge({}, Answer(pool, {ErrorIn(kKit, "pools[1].rolls")})));
-    CHECK(Held(pool) == Said{"items/nails/item.json batch.breaks"});
+    CHECK(Held(pool) == Said{"items/nails/item.json save.draft_breaks " + kKit});
 
     // A row that refers to nothing: by the whole file, here by the kit too, and by everything when that says nothing either.
     Batch file = given.Of(parts);
     CHECK(file.Judge({}, Answer(file, {ErrorIn(kCrate, "pools[0].entries[3].weight")})));
-    CHECK(Held(file) == Said{"items/nails/item.json batch.breaks", kNailer + " batch.breaks"});
+    CHECK(Held(file) == Said{"items/nails/item.json save.draft_breaks " + kCrate, kNailer + " save.draft_breaks " + kCrate});
     Batch all = given.Of(parts);
     CHECK(all.Judge({}, Answer(all, {ErrorIn("characters/player/character.json", "body")})));
     CHECK(all.Held().size() == 3);
@@ -211,7 +211,7 @@ TEST_CASE("one taken out goes from the index and its file with it, but not while
     CHECK(Going(free) == Said{kLoot});
     // The crate gives the kit, and so does a thing of the map. What the kit has in it goes on.
     const Batch used = given.Of({{kKit, {}}, given.But(kNailer, "16.125", "20")}, {without("kit.json")});
-    CHECK(Held(used) == Said{kKit + " batch.breaks"});
+    CHECK(Held(used) == Said{kKit + " save.draft_breaks " + kCrate});
     CHECK(Away(used).empty());
     CHECK(Going(used) == Said{kNailer});
     // With what referred to it changed as well.
@@ -292,7 +292,7 @@ TEST_CASE("one a catalog cannot take stays with what needs it, and an entry of s
                                   {"loot/bar.json", Table("bar", R"("table": "inn")")},
                                   {"loot/old.json", {}}},
                                  {tables});
-    CHECK(Held(batch) == Said{"loot/inn.json save.draft_errors", "loot/bar.json batch.waits loot/inn.json"});
+    CHECK(Held(batch) == Said{"loot/inn.json save.draft_errors", "loot/bar.json save.draft_waits loot/inn.json"});
     CHECK(batch.Held().front().problems.front().message == std::variant<Phrase, LocalText>(Phrase{"batch.cannot_register", {{"id", "example.loot.inn"}}}));
     CHECK(Away(batch) == Said{"loot/old.json"});
     CHECK(batch.Writes().size() == 2); // the index and the file: no catalog

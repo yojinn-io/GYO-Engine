@@ -75,8 +75,10 @@ public:
     // What the editor itself finds. What only the game knows, and what is wrong in a map, is not here.
     [[nodiscard]] const Problems& Wrong() const noexcept { return problems_; }
     // The values the description does not allow in a map's scene; nothing for another file.
+    [[nodiscard]] bool IsScene(std::string_view path) const;
     [[nodiscard]] Problems WrongInScene(std::string_view scene) const;
     [[nodiscard]] const Description& Kinds() const noexcept { return project_->description; }
+    [[nodiscard]] const Project& Game() const noexcept { return *project_; }
 
 private:
     // A file as it was read, or as it would be.
