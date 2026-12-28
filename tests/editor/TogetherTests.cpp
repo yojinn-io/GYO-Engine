@@ -77,12 +77,12 @@ TEST_CASE("a map and the data are changed and saved in any order, as drafts too 
                 for (const char does : story) {
                     ++number;
                     if (does == 'm') both.Turn(number % 90 + 1);
-                    if (does == 'd') both.Roll(number + 3);
+                    if (does == 'd') both.Roll(number % 7 + 2);
                     if (does != 's' && does != 'u' && does != 'l') continue;
                     REQUIRE(both.Begin(does != 'u').has_value());
                     if (does == 'l') {
                         both.Turn(number % 90 + 2);
-                        both.Roll(number + 4);
+                        both.Roll(number % 7 + 3);
                     }
                     for (const auto& [path, outcome] : both.End()) {
                         CAPTURE(path);
@@ -94,7 +94,8 @@ TEST_CASE("a map and the data are changed and saved in any order, as drafts too 
                 CHECK(both.IsAllInFile());
                 const auto map = Need(level::Level::Open(both.project, both.Kept(), "town"));
                 CHECK(map.Objects().Find(801)->Text() == both.map.Objects().Find(801)->Text());
-                CHECK(both.Text(kCrate) == Need(both.data.Find("loot_tables", "crate")).content->Text());
+                const auto data = data::Documents::Open(both.project, both.Kept());
+                CHECK(Need(data.Find("loot_tables", "crate")).content->Text() == Need(both.data.Find("loot_tables", "crate")).content->Text());
             }
         }
     }
