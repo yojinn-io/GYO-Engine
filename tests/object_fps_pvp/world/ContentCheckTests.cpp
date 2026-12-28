@@ -60,6 +60,8 @@ TEST_CASE("world: check: every object of a scene that does not read is said, by 
     const Checked content;
     const std::string scene = SceneOf(Extract(601, "[1, 0, 1]") + ", " + Extract(602, "[1, 2, 1]") + ", " + Chest(801, "1") + ", " +
                                       Point(201, R"(, "respawn": {"seconds": 0})") + ", " + Point(202, R"(, "weight": 3)") + ", " +
+                                      Point(203, R"(, "respawn": {"seconds": 1, "x": 2})") + ", " +
+                                      ObjectOf(603, "extracts", R"({"at": [1, 0, 1], "yaw": 0, "color": [0.2, 0.8, 0.9]})") + ", " +
                                       ObjectOf(901, "ladders", "{}") + ", " + ObjectOf(0, "doors", "{}"));
     const PW::ContentRead read = content.Read({{kScene, scene}});
     CHECK_FALSE(read.content.has_value());
@@ -75,8 +77,10 @@ TEST_CASE("world: check: every object of a scene that does not read is said, by 
         {801, "slots", "object 2 (id 801): kind 'chests': table 'gun_kit' can give 2 items, the chest has 1 slots"},
         {201, "respawn.seconds", "object 3 (id 201): kind 'pickups': respawn.seconds is not a finite positive number"},
         {202, "weight", "object 4 (id 202): kind 'pickups': a pickup point takes no 'weight'"},
-        {901, "", "object 5 (id 901): the game has no scene kind 'ladders'"},
-        {std::nullopt, "", "object 6: id is not 1 to 99999"},
+        {203, "respawn.x", "object 5 (id 203): kind 'pickups': respawn takes no 'x'"},
+        {603, "size", "object 6 (id 603): kind 'extracts': missing member 'size'"},
+        {901, "", "object 7 (id 901): the game has no scene kind 'ladders'"},
+        {std::nullopt, "", "object 8: id is not 1 to 99999"},
     };
     REQUIRE_MESSAGE(read.problems.size() == expected.size(), "[pvp-check-every-object] " << read.problems.size() << " problems");
     for (std::size_t i = 0; i < expected.size(); ++i) {
@@ -122,6 +126,25 @@ TEST_CASE("world: check: what is wrong over the whole scene is said of its objec
     other.replace(other.find(id), id.size(), "\"other_arena\"");
     content.folder.Arenas({{"pvp_arena.json", arena}, {"other.json", other}});
     CHECK_MESSAGE(said(shell).size() == 1, "[pvp-check-link] once");
+    const PW::ContentRead twice = content.Read({{kScene, SceneOf(Extract(601, "0"))}});
+    CHECK_MESSAGE(twice.problems.size() == 1, "[pvp-check-two-arenas] an object that does not read: " << twice.problems.size());
+    CHECK_MESSAGE(twice.checked.size() == 1, "[pvp-check-two-arenas] the scene was checked once");
+
+    // The other arena goes on further: the room is far enough from the first alone. The scene is linked for each.
+    const std::string apart = shell + ", " + ObjectOf(951, "portal_rooms", R"({"at": [10, 0, 226], "yaw": 3.14159265, "size": [16, 6, 16],
+        "floor_color": [0.3, 0.3, 0.4], "wall_color": [0.3, 0.3, 0.4], "ceiling_color": [0.3, 0.3, 0.4]})");
+    CHECK_MESSAGE(said(apart).empty(), "[pvp-check-two-arenas] far enough from both");
+    const std::string depth = "\"depth\": 20";
+    REQUIRE(other.find(depth) != std::string::npos);
+    other.replace(other.find(depth), depth.size(), "\"depth\": 40");
+    content.folder.Arenas({{"pvp_arena.json", arena}, {"other.json", other}});
+    const auto close = said(apart);
+    REQUIRE_MESSAGE(close.size() == 1, "[pvp-check-two-arenas] " << close.size() << " problems");
+    CHECK_MESSAGE(close[0].what.object == 951, "[pvp-check-two-arenas] " << close[0].what.detail);
+    content.folder.Write(kScene, SceneOf(apart));
+    std::string error;
+    CHECK_FALSE_MESSAGE(PW::LoadGameContent(content.folder.root.string(), error).has_value(), "[pvp-check-two-arenas] played with a scene not linked");
+    CHECK_MESSAGE(error.find("other.json: its scene") != std::string::npos, "[pvp-check-two-arenas] " << error);
 }
 
 TEST_CASE("world: check: the text given is read, not the file; a file that is no arena's scene is not taken") {
@@ -164,6 +187,8 @@ TEST_CASE("world: check: a scene that is no scene file was checked; behind anoth
     CHECK_MESSAGE(before.checked.empty(), "[pvp-check-checked] the loot tables did not read: the scene was not reached");
     REQUIRE(before.problems.size() == 1);
     CHECK_MESSAGE(before.problems[0].path == "loot/loot.json", "[pvp-check-path] " << before.problems[0].path);
+    // A path that is no arena's scene is said before what else does not read.
+    CHECK_MESSAGE(content.Read({{"weapons/weapons.json", "{}"}}).notScenes.size() == 1, "[pvp-check-not-scene] behind the loot tables");
     CHECK_MESSAGE(before.problems[0].what.detail.find("loot.json") == std::string::npos, "[pvp-check-path] " << before.problems[0].what.detail);
 }
 
