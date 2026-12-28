@@ -33,22 +33,27 @@ inline std::string Digest(const std::string& text) {
     return GYO::Engine::Base::Sha256(std::as_bytes(std::span(text)));
 }
 
-// The project with a map of one chunk, cells of 1 m: the ground's top at y = 1, a wall from x = 6 to 7.
-inline std::filesystem::path MakeTown(const std::string& name) {
-    const auto root = MakeProject(name);
-    const auto content = ContentFolder(root);
+// maps/town/map.json: one chunk, cells of 1 m: the ground's top at y = 1, a wall from x = 6 to 7.
+inline void WriteTownMap(const std::filesystem::path& content) {
     const std::string region = R"({"schema": "gyo.voxel_region", "version": 1, "at": [0, 0], "chunks": [{"at": [0, 0, 0],
         "quads": [[0, 16, 0, 2, 256, 256, 0]],
         "colliders": [{"min": [0, 0, 0], "max": [256, 16, 256]}, {"min": [96, 16, 0], "max": [112, 64, 256]}]}]})";
     const std::string face = "[1, 2, 3, 255]";
     std::string faces = face;
     for (int more = 0; more < 5; ++more) faces += ", " + face;
-    WriteFile(content / "maps/town.json", R"({"id": "town", "map": "sample.map.town", "scene": "scenes/town.json", "width": 16, "depth": 16})");
     WriteFile(content / "maps/town/regions/r_0_0.json", region);
     WriteFile(content / "maps/town/map.json", R"({"schema": "gyo.voxel_map", "version": 1, "source_sha256": ")" + Digest("") +
         R"(", "build_version": "test", "origin": [0, 0, 0], "cell_size": 1.0, "chunk_size": 16, "region_size": 8,
         "bounds": {"min": [0, 0, 0], "max": [0, 0, 0]}, "palette": [{"name": "stone", "faces": [)" + faces + R"(]}],
         "regions": [{"at": [0, 0], "file": "regions/r_0_0.json", "sha256": ")" + Digest(region) + R"("}]})");
+}
+
+// The project with that map.
+inline std::filesystem::path MakeTown(const std::string& name) {
+    const auto root = MakeProject(name);
+    const auto content = ContentFolder(root);
+    WriteTownMap(content);
+    WriteFile(content / "maps/town.json", R"({"id": "town", "map": "sample.map.town", "scene": "scenes/town.json", "width": 16, "depth": 16})");
     WriteFile(content / "asset_catalog.json",
               R"({"version": 1, "assets": [{"id": "sample.map.town", "type": "voxel_map", "path": "maps/town/map.json"}]})");
     WriteFile(content / kPath, kScene);
