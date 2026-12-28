@@ -4,9 +4,12 @@
 #include "gyo/GameConfig.hpp"
 #include "object_fps_pvp/client/InventoryView.hpp"
 #include "object_fps_pvp/world/Components.hpp"
+#include "object_fps_pvp/world/PlayerActions.hpp"
+#include "object_fps_pvp/world/Sight.hpp"
 #include "world/Wielding.hpp"
 
 #include "engine/base/Log.hpp"
+#include "engine/world_time/TimeTypes.hpp"
 
 #include <algorithm>
 #include <random>
@@ -33,17 +36,20 @@ K::EntityId OwnPlayer(const Players& players, const std::uint64_t user) {
     return 0;
 }
 
-// A drop key asked for: the Drop of the item in the living player's hand once the game has begun (none: the default
-// weapon in hand, or nothing to drop). The press is taken either way.
-std::optional<PW::ItemOp> TakeDrop(ClientItemRequests& requests, const Players& players, Held& held, Items& items, const PW::MatchInfo& info,
-                                   const K::EntityId player) {
+// A drop key asked for: the Drop of the item in the living player's hand, where the rules let it be dropped (none: they do
+// not, the default weapon in hand, or nothing to drop). The press is taken either way.
+std::optional<PW::ItemOp> TakeDrop(ClientItemRequests& requests, const Players& players, Held& held, Items& items, const PW::GameRules& rules,
+                                   const bool playing, const K::EntityId player) {
     if (!requests.dropAsked) return std::nullopt;
     requests.dropAsked = false;
-    if (player == 0 || info.phase != PW::MatchPhase::Playing || players.Get<PW::PlayerCombat>(player)->life != sim::LifeState::Alive) return std::nullopt;
+    if (player == 0) return std::nullopt;
     const std::uint32_t slot = players.Get<PW::ActiveItem>(player)->slot;
     if (slot == 0) return std::nullopt;
     const K::EntityId inHand = PW::ItemTree::InSlot(held, items, player, slot);
-    if (inHand == 0) return std::nullopt;
+    const bool alive = players.Get<PW::PlayerCombat>(player)->life == sim::LifeState::Alive;
+    if (inHand == 0 || PW::JudgeAction({.action = PW::PlayerAction::Drop, .rules = rules, .playing = playing, .alive = alive, .item = items.Get<PW::Item>(inHand)})) {
+        return std::nullopt;
+    }
     return PW::ItemOp{.kind = PW::ItemOpKind::Drop, .item = inHand};
 }
 
@@ -62,8 +68,9 @@ void Note(ClientItemRequests& requests, const PW::ItemRequestResult& result) {
 // Main/Update: once the own player is here, a drop asked for and the page's ops (none here: dropped, as the drop key's); and (a Sim World) what the Sim World before left waiting
 // is sent again once this World knows its match: the same match's (a match without an id is never known to be the same:
 // its requests wait), another's dropped. Each request sent waits for its result.
-K::SystemResult SendItemRequests(K::ResMut<ClientItemRequests> requests, K::Res<PW::MatchInfo> info, K::Res<PW::LocalUser> user, Players players,
-                                 Held held, Items items, K::MessageWriter<PW::ItemRequest> messages) {
+K::SystemResult SendItemRequests(K::ResMut<ClientItemRequests> requests, K::Res<PW::MatchInfo> info, K::Res<GYO::Engine::WorldTime::Tick> tick,
+                                 K::Res<PW::GameRules> rules, K::Res<PW::LocalUser> user, Players players, Held held, Items items,
+                                 K::MessageWriter<PW::ItemRequest> messages) {
     const K::EntityId player = OwnPlayer(players, user->userId);
     if (player == 0) {
         if (requests.Read().dropAsked) requests->dropAsked = false;
@@ -86,7 +93,7 @@ K::SystemResult SendItemRequests(K::ResMut<ClientItemRequests> requests, K::Res<
         messages.Send(request);
         state.pending.push_back(request);
     };
-    if (const auto drop = TakeDrop(state, players, held, items, *info, player)) send(*drop);
+    if (const auto drop = TakeDrop(state, players, held, items, *rules, PW::IsPlaying(*info, tick->value), player)) send(*drop);
     for (const PW::ItemOp& op : std::exchange(state.asked, {})) send(op);
     return {};
 }
