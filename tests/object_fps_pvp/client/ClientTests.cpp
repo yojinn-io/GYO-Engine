@@ -16895,7 +16895,7 @@ TEST_CASE("client: sky: the shipped kiriyu arenas name a sky that is there, its 
 
 namespace {
 
-// The safehouse with nothing of the save's worn there (where a player wears it, E searches nothing).
+// A safehouse whose players do not wear the save's items, and may search: in the shipped one E searches nothing.
 std::shared_ptr<const PW::GameContent> SearchedSafehouse() {
     auto content = std::make_shared<PW::GameContent>(*ShippedContent());
     PW::RuleTables& rulesThere = std::ranges::find(content->rules.stages, "safehouse", &PW::StageContent::id)->layer.tables;
