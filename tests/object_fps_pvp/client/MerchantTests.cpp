@@ -33,7 +33,8 @@ PW::ItemTables ShippedTables() {
 
 PC::MerchantContent ShippedMerchantContent() {
     std::string error;
-    auto merchants = PC::LoadMerchants(PVP_CONTENT_ROOT, ShippedTables(), error);
+    const auto game = ContentAsShipped();
+    auto merchants = PC::LoadMerchants(PVP_SHIPPED_ROOT, PW::ItemTables{game->weapons, game->items}, error);
     REQUIRE_MESSAGE(merchants.has_value(), error);
     return std::move(*merchants);
 }
@@ -203,7 +204,7 @@ TEST_CASE("client: merchants: every merchant a shipped scene stands is a shipped
         return *found;
     };
     std::size_t stood = 0;
-    for (const auto& file : std::filesystem::directory_iterator(std::filesystem::path(PVP_CONTENT_ROOT) / "scenes")) {
+    for (const auto& file : std::filesystem::directory_iterator(std::filesystem::path(PVP_SHIPPED_ROOT) / "scenes")) {
         if (file.path().extension() != ".json") continue;
         CAPTURE(file.path().string());
         std::ifstream in(file.path(), std::ios::binary);

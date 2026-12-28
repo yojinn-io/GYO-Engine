@@ -166,9 +166,9 @@ void CharacterTail(const ContentFolder& folder, const std::string& tail) {
 // ---- The shipped content
 
 TEST_CASE("world: the shipped content: the weapons and items as their files say, in the tables' order; the character's health and slots; death after 3 s") {
-    const PW::GameContent& content = *ShippedContent();
+    const PW::GameContent& content = *ContentAsShipped();
     // Each file read on its own: what the content holds is all of it, nothing of the test's (a value is its author's).
-    const std::filesystem::path root = PVP_CONTENT_ROOT;
+    const std::filesystem::path root = PVP_SHIPPED_ROOT;
     std::string error;
     const auto weapons = sim::ParseWeaponList(ContentFolder::ReadText(root / "weapons" / "weapons.json"), error);
     REQUIRE_MESSAGE(weapons.has_value(), error);

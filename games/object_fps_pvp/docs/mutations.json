@@ -17640,11 +17640,11 @@
   },
   {
    "id": "pvp-invui-data-gun-no-pocket",
-   "what": "the shipped Nailer goes in no pocket",
+   "what": "the Nailer the tests play goes in no pocket",
    "guards": [
     "pvp-inventory-ui-layout-declaration 6.1 J2"
    ],
-   "file": "assets/object_fps_pvp/items/nailer_v2/item.json",
+   "file": "tests/object_fps_pvp/data/content/items/nailer_v2/item.json",
    "find": "\"slots\": [\"weapon\", \"pocket\", \"pack\"]",
    "replace": "\"slots\": [\"weapon\", \"pack\"]",
    "target": "gyo_object_fps_pvp_client_tests",
@@ -17653,11 +17653,11 @@
   },
   {
    "id": "pvp-invui-data-gun-no-pack",
-   "what": "the shipped Nailer goes in no pack",
+   "what": "the Nailer the tests play goes in no pack",
    "guards": [
     "pvp-inventory-ui-layout-declaration 6.1 J1"
    ],
-   "file": "assets/object_fps_pvp/items/nailer_v2/item.json",
+   "file": "tests/object_fps_pvp/data/content/items/nailer_v2/item.json",
    "find": "\"slots\": [\"weapon\", \"pocket\", \"pack\"]",
    "replace": "\"slots\": [\"weapon\", \"pocket\"]",
    "target": "gyo_object_fps_pvp_client_tests",
@@ -19152,7 +19152,7 @@
    "guards": [
     "pvp-pack-rules-declaration 9"
    ],
-   "file": "assets/object_fps_pvp/items/pack_basic/item.json",
+   "file": "tests/object_fps_pvp/data/content/items/pack_basic/item.json",
    "find": "\"slots\": [\"backpack\", \"pocket\"]",
    "replace": "\"slots\": [\"backpack\", \"pocket\", \"pack\"]",
    "target": "gyo_object_fps_pvp_world_tests",

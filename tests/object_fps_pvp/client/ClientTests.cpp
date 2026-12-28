@@ -2629,7 +2629,7 @@ void CopyPresentationFiles(const ContentFolder& folder) {
 // (sound-required declaration section 3); the product content leaves nothing out.
 TEST_CASE("client: the presentation reads without a cue its sound settings do not write, and names it") {
     std::string error;
-    const auto shipped = PC::LoadPresentation(PVP_CONTENT_ROOT, error);
+    const auto shipped = PC::LoadPresentation(PVP_SHIPPED_ROOT, error);
     REQUIRE_MESSAGE(shipped.has_value(), error);
     CHECK_MESSAGE(shipped->leftOut.empty(), "[sound-abandoned-none] the product content leaves nothing out");
     ContentFolder folder;
@@ -2801,7 +2801,7 @@ TEST_CASE("client: every weapon's first-person placement is its definition's rot
 // a node the weapon's and the arms' models both have is in the same place in both (the arms hold the weapon).
 TEST_CASE("client: the first-person arms follow the weapon's clip files, bound by name") {
     std::string error;
-    const auto presentation = PC::LoadPresentation(PVP_CONTENT_ROOT, error);
+    const auto presentation = PC::LoadPresentation(PVP_SHIPPED_ROOT, error);
     REQUIRE_MESSAGE(presentation.has_value(), error);
     REQUIRE(!presentation->viewmodels.empty());
     for (const PC::ViewmodelDefinition& viewmodel : presentation->viewmodels) {
@@ -3415,7 +3415,7 @@ TEST_CASE("client: a weapon's first-person table reads any of its rows, one clip
 // so every part moves with them. Every weapon's model and the arms' that is such a model.
 TEST_CASE("client: every first-person model without a skin hangs its parts from nodes its clips drive, and moves over them") {
     std::string error;
-    const auto presentation = PC::LoadPresentation(PVP_CONTENT_ROOT, error);
+    const auto presentation = PC::LoadPresentation(PVP_SHIPPED_ROOT, error);
     REQUIRE_MESSAGE(presentation.has_value(), error);
     for (const PC::ViewmodelDefinition& viewmodel : presentation->viewmodels) {
         for (std::size_t i = 0; i < viewmodel.models.size(); ++i) {
@@ -3453,9 +3453,9 @@ TEST_CASE("client: every first-person model without a skin hangs its parts from 
 // translation, rotation and scale, whatever their values.
 TEST_CASE("client: each weapon's third-person grip names a socket of the character, placed as its world file says") {
     std::string error;
-    const auto presentation = PC::LoadPresentation(PVP_CONTENT_ROOT, error);
+    const auto presentation = PC::LoadPresentation(PVP_SHIPPED_ROOT, error);
     REQUIRE_MESSAGE(presentation.has_value(), error);
-    const auto rig = ShippedContent()->characters.Player().rig;
+    const auto rig = ContentAsShipped()->characters.Player().rig;
     REQUIRE(rig != nullptr);
     const auto hand = object_fps_pvp::character::SocketNode(*rig, "hand_r");
     REQUIRE(hand.has_value());
@@ -3463,7 +3463,7 @@ TEST_CASE("client: each weapon's third-person grip names a socket of the charact
     // Every weapon of the table (weapons.json), its world file (its weapon.json's "world") read here, by the weapon's
     // order (the presentation's viewmodels are in it).
     const auto read = [](const std::string& path) {
-        std::ifstream in(std::string(PVP_CONTENT_ROOT) + "/weapons/" + path, std::ios::binary);
+        std::ifstream in(std::string(PVP_SHIPPED_ROOT) + "/weapons/" + path, std::ios::binary);
         REQUIRE_MESSAGE(in, path);
         std::ostringstream text;
         text << in.rdbuf();

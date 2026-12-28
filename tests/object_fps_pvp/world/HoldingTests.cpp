@@ -207,7 +207,7 @@ bool IdleLike(const C::CharacterRig& rig, const sim::AnimationInput& acting) {
 } // namespace
 
 TEST_CASE("world: the shipped weapons hold as their files say; no weapon in hand holds none; one pool, each clip once (pvp-hold)") {
-    const PW::GameContent& content = *ShippedContent();
+    const PW::GameContent& content = *ContentAsShipped();
     const C::CharacterRig& rig = *content.characters.Player().rig;
     // By holding: no weapon, then the weapon table's order; each as its file's third_person says.
     std::vector<std::string> holds{"none"};

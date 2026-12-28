@@ -171,7 +171,7 @@ TEST_CASE("world: loot: a table that says something wrong is refused, naming whe
 }
 
 TEST_CASE("world: loot: the content reads its tables, and a wrong one stops it, naming the file") {
-    CHECK_MESSAGE(!ShippedContent()->loot.empty(), "[pvp-loot-shipped] the shipped tables read");
+    CHECK_MESSAGE(!ContentAsShipped()->loot.empty(), "[pvp-loot-shipped] the shipped tables read");
     ContentFolder folder;
     std::string error;
     folder.Write("loot/training_supply.json", TableText("training_supply", R"({"rolls": [1, 1], "entries": [{"weight": 1, "item": "ghost"}]})"));
