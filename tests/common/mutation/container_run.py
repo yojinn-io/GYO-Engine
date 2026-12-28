@@ -41,6 +41,7 @@ not 0 unless every mutant of that run is skipped on Linux, no baseline failed an
 head; a mutant is killed only as run_mutations.py decides.
 """
 import argparse
+import collections
 import dataclasses
 import datetime
 import functools
@@ -137,8 +138,8 @@ def measured(root):
         for catalog, seconds in json.loads(path.read_text(encoding="utf-8")).get("seconds", {}).items():
             for identifier, value in seconds.items():
                 seen.setdefault((catalog, identifier), []).append(value)
-    records = [record for path in ledger.run_files(root / "mutation-history") for record in ledger.read_lines(path)
-               if record["outcome"] in TIMED and ledger.system_of(record) == "linux"]
+    records = [record for path in ledger.run_files(root / "mutation-history")
+               for record in ledger.readable_lines(path) if record["outcome"] in TIMED and ledger.system_of(record) == "linux"]
     newest = {(GENERATED if catalog == ledger.AUTO else catalog, identifier): record
               for (catalog, identifier), record in ledger.latest(records).items()}
     seconds = {key: statistics.median(values) for key, values in seen.items()} | {
@@ -813,6 +814,7 @@ def collect(docker, state):
 
     summary = judge(plan, run_record, records, logs)
     summary["ledger"] = gather_ledger(state, plan, records)
+    summary["stages"] = stages(summary["ledger"])
     versions = state.directory / "seed" / "seed" / "versions.json"
     summary["versions"] = json.loads(versions.read_text(encoding="utf-8")) if versions.exists() else None
     state.save("summary.json", summary)
@@ -834,12 +836,22 @@ def gather_ledger(state, plan, records):
     path = state.root / "mutation-history" / plan.get("branch", "detached") / f"{state.name}.jsonl"
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text("".join(part.read_text(encoding="utf-8") for part in parts), encoding="utf-8")
+        # A segment that was stopped can end inside a line, which must not take the next segment's first one with it.
+        texts = [part.read_text(encoding="utf-8") for part in parts]
+        path.write_text("".join(text.removesuffix("\n") + "\n" for text in texts if text), encoding="utf-8")
     except OSError as error:
         # The ledger counts and never decides: the judgement is written without it.
         print(f"ledger: cannot write {path} ({error}); this run is not recorded")
         return None
     return path.as_posix()
+
+
+def stages(path):
+    """{step: how many mutants it killed} of a ledger, for the mutants checked in steps ("stage"), by its lines that can
+    be read: it never decides."""
+    import ledger  # as in measured
+    records = ledger.readable_lines(path) if path else ()
+    return dict(collections.Counter(r["stage"] for r in records if r.get("stage") and r.get("outcome") == "killed"))
 
 
 def summary_text(plan, summary):
@@ -857,6 +869,10 @@ def summary_text(plan, summary):
                 lines.append(f"{outcome}: {catalog} {identifier}")
     for catalog, ids in plan["not_on_linux"].items():
         lines.append(f"not on Linux (run on their platform): {catalog}: {' '.join(ids)}")
+    if summary.get("stages"):
+        # Imported here as ledger is above: a container never writes this text and does not get the runner's module.
+        from run_mutations import killed_at
+        lines.append(killed_at(summary["stages"]))
     means, first = group_means(plan, summary)
     lines.append("seconds per mutant: " + ", ".join(f"{g} {s:.0f}" for g, s in sorted(means.items()))
                  + f"; first of a run (with the baseline) {first:.0f}")

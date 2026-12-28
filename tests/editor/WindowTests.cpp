@@ -2682,12 +2682,12 @@ TEST_CASE("what the game says about a version that was given up is not said abou
     User user(root, ProjectFolder(root));
     user.Settle();
     // It is asked about what is open, and has not answered.
-    user.Until([&] { return fs::exists(fs::path(workspace.Folder()) / "asked_about.json"); });
+    user.Until([&] { return !AskedAbout(workspace.Folder()).empty(); });
     user.Activate({"notice", "###save.take_up"});
     fs::remove(WaitOf(root));
     // The first answer that is heard is about what was taken up.
     user.Until([&] { return !user.Map().Wrong().empty(); });
-    CHECK(ReadFile(fs::path(workspace.Folder()) / "asked_about.json").find("\"slots\": 7") != std::string::npos);
+    CHECK(ReadFile(AskedAbout(workspace.Folder()).back()).find("\"slots\": 7") != std::string::npos);
 }
 
 TEST_CASE("the sides are put away and brought back; the hints take more lines in a narrow window") {
@@ -3130,22 +3130,22 @@ TEST_CASE("which of the two is not asked any more once there is nothing of mine"
 TEST_CASE("a build that is another by the time a save ends is asked too") {
     const auto root = MakeTown("window-build-in-save");
     BuildGame(root, R"([{"path": "scenes/town.json", "object": 803, "member": "table", "detail": "why"}])");
-    const fs::path asked = WaitOf(root).parent_path() / "asked_about.json";
+    const auto asked = [&] { return AskedAbout(WaitOf(root).parent_path()).size(); };
     User user(root, ProjectFolder(root));
     user.Until([&] { return user.Window().Map() != nullptr && !user.Map().Wrong().empty(); });
-    fs::remove(asked);
+    std::size_t before = asked();
     WriteFile(WaitOf(root), "");
     user.Map().Choose({804});
     user.Tap(KeyCode::Delete);
     user.Command(KeyCode::S);
-    user.Until([&] { return fs::exists(asked); });
+    user.Until([&] { return asked() > before; });
     fs::last_write_time(root / "build/target/_build/core/content/object_fps_pvp/bake.json", fs::file_time_type::clock::now() + std::chrono::hours(1));
     LookAgain(user);
     REQUIRE(user.Map().Saving());
-    fs::remove(asked);
+    before = asked();
     fs::remove(WaitOf(root));
     user.Until([&] { return !user.Map().Saving(); });
-    user.Until([&] { return fs::exists(asked); });
+    user.Until([&] { return asked() > before; });
 }
 
 TEST_CASE("what was said of one game's build is not said of another") {

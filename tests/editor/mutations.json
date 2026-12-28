@@ -789,7 +789,7 @@
    "replace": "WriteTextReplacing(text, candidate.path)",
    "target": "gyo_editor_tests",
    "cases": "the game is asked in the contract*",
-   "expect": "asked_about\\.json"
+   "expect": "AskedAbout"
   },
   {
    "id": "editor-history-number",
