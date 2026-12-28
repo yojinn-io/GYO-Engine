@@ -71,6 +71,9 @@ TEST_CASE("client: hud: what the player is doing leaves of it what the design sa
     CHECK_MESSAGE(with([](HudMoment& m) { m.cutscene = m.skipOffered = true; }) == "S", "[pvp-hud-cutscene]");
     CHECK_MESSAGE(with([](HudMoment& m) { m.skipOffered = true; }) == "THWXMUCN", "[pvp-hud-cutscene] no skip without one");
     CHECK_MESSAGE(with([](HudMoment& m) { m.cutscene = m.skipOffered = true; m.page = GamePage::Settings; }).empty(), "[pvp-hud-cutscene] a page that hides the HUD hides its skip");
+    for (const GamePage page : {GamePage::Paused, GamePage::Leaving}) {
+        CHECK_MESSAGE(with([page](HudMoment& m) { m.cutscene = m.skipOffered = true; m.page = page; }).empty(), "[pvp-hud-cutscene-paused] the key skips nothing there");
+    }
     // The connection ended: nothing, not that it connects (the leave's confirmation may stay open over the game).
     CHECK_MESSAGE(with([](HudMoment& m) { m.connected = false; m.ended = true; }).empty(), "[pvp-hud-ended]");
     CHECK_MESSAGE(with([](HudMoment& m) { m.connected = false; m.ended = true; m.page = GamePage::Leaving; }).empty(), "[pvp-hud-ended]");

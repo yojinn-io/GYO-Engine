@@ -2191,6 +2191,7 @@ namespace {
 
 // The keys and pages the inventory's cases use (below).
 bool CanvasShown(Setup& setup, std::string_view canvas);
+void TapEscape(Setup& setup);
 void TapTab(Setup& setup);
 void TapE(Setup& setup);
 // To an extraction point and out by it, the single player's game over (below).
@@ -11822,6 +11823,15 @@ TEST_CASE("client: departure cutscene: multiplayer: seen late it plays from its 
     setup->Frames(20);
     CHECK_MESSAGE(HudWords(*setup) == (std::map<std::string, std::string>{{"skip_key_name", std::string(PC::kCutsceneSkipKey.name)}, {"skip_words", "スキップ"}}),
                   "[pvp-hud-cutscene-drawn] the skip alone once it is offered");
+    // The pause over it: no skip is told, none is taken; closed, it is told again.
+    TapEscape(*setup);
+    REQUIRE(FramesUntil(*setup, [&] { return CanvasShown(*setup, "pause"); }, 60));
+    TapSkip(*setup);
+    CHECK_MESSAGE((SkipOffered(setup->Client()) && HudWords(*setup).empty()), "[pvp-hud-cutscene-paused] not told while paused");
+    CHECK_MESSAGE(!PlayingCutscene(setup->Client())->playhead.finished, "[pvp-hud-cutscene-paused] not taken while paused");
+    ClickAt(*setup, ElementCentre(*setup, "resume"));
+    CHECK_MESSAGE(FramesUntil(*setup, [&] { return HudWord(*setup, "skip_words") == "スキップ"; }, 10), "[pvp-hud-cutscene-paused] told again");
+    REQUIRE_MESSAGE(!PlayingCutscene(setup->Client())->playhead.finished, "the cutscene still plays");
     CHECK_MESSAGE(!ReadyInInput(setup->Sim(), own), "[pvp-depart-ready-sent] the lobby's document there, the cutscene playing: not ready");
     REQUIRE_MESSAGE(SkipCutscene(*setup) >= 0, "the skip's key skips the cutscene once the lobby's document is there");
     REQUIRE_MESSAGE(setup->Screen().screen == PC::Screen::MultiGame, "the Match has not settled the player: its readiness comes after the latency");

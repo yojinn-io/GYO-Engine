@@ -58,7 +58,7 @@ HudShown DecideHud(const HudMoment& moment) noexcept {
     case GamePage::WaitingLeave:
     case GamePage::Settings: return {};
     }
-    if (moment.cutscene) return HudShown{.skip = moment.skipOffered};
+    if (moment.cutscene) return HudShown{.skip = moment.skipOffered && aiming};
     HudShown shown{.shapes = true};
     if (moment.mismatch) {
         shown.status = HudStatus::Mismatch;
