@@ -2,6 +2,7 @@
 
 #include "object_fps_pvp/character/CharacterRig.hpp"
 #include "object_fps_pvp/sim/PlayerAnimation.hpp"
+#include "object_fps_pvp/world/Containers.hpp"
 #include "object_fps_pvp/world/ContentHash.hpp"
 #include "object_fps_pvp/world/GameSystems.hpp"
 #include "object_fps_pvp/world/GroundItems.hpp"
@@ -140,9 +141,10 @@ struct KeptCorpseShapes final {
 
 // Both ends, FixedUpdate/First: a corpse, the first time a World has it, lies as a Sensor box a player reaches (CorpsePose,
 // CorpseBox; Interactable, the rules' interaction reach: no reach of its own) -- what a search's E and its reach look at
-// (inventory-i4-corpse-search declaration 4.3). A corpse is written once and never moves, so it is posed once.
+// (inventory-i4-corpse-search declaration 4.3) -- and holds the slots of its kind under its kind's name (Container,
+// DisplayName: container-on-object declaration 2.2). A corpse is written once and never moves, so it is posed once.
 K::SystemResult PoseCorpses(K::Query<K::Read<Corpse>, K::Without<Sensor>> corpses, K::Res<GameRules> rules,
-                            K::CommandsFor<K::Inserts<T::Transform, P::Collider, Sensor, Interactable>, K::Removes<>> commands,
+                            K::CommandsFor<K::Inserts<T::Transform, P::Collider, Sensor, Interactable, Container, DisplayName>, K::Removes<>> commands,
                             K::Local<KeptCorpseShapes> kept) {
     corpses.ForEach([&](const K::EntityId id, const Corpse& corpse) {
         auto known = kept->byKind.find(corpse.character);
@@ -154,6 +156,8 @@ K::SystemResult PoseCorpses(K::Query<K::Read<Corpse>, K::Without<Sensor>> corpse
         commands.Insert(id, P::Collider{P::Shape{CorpseBox(shape)}});
         commands.Insert(id, Sensor{});
         commands.Insert(id, Interactable{});
+        commands.Insert(id, Container{BodySlots{corpse.character}});
+        commands.Insert(id, DisplayName{CorpseNameId(KindOf(*rules, corpse))});
     });
     return {};
 }
