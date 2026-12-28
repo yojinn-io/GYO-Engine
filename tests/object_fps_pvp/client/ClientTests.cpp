@@ -4254,16 +4254,17 @@ TEST_CASE("client: single player: refused entries that cannot be moved to the st
         after.record.games += 1;
         CHECK_MESSAGE(PC::ReadSave(path).value() == after, "[sv-solo-stash-retried] still carried, for the next entry: " << FileText(path));
         CHECK_MESSAGE(setup.Screen().status.find("倉庫に移せません") != std::string::npos, "[sv-solo-stash-retried] " << setup.Screen().status);
-        return;
     }
-    SUBCASE("taken out") {}
-    ExtractSolo(setup);
-    const auto save = PC::ReadSave(path);
-    REQUIRE(save.has_value());
-    CHECK_MESSAGE(save->body.items == (std::vector<PW::CarriedItem>{EnteringSave().body.items[0], EnteringSave().body.items[1]}),
-                  "[sv-solo-stash-retried] " << FileText(path));
-    CHECK_MESSAGE(save->stash == (std::vector<PC::StashedItem>{{"nail_ammo", 0, 5}, {"ghost", 0, 0}}),
-                  "[sv-solo-stash-retried] " << FileText(path));
+    // No return in the part above: doctest runs a later part only when the run of an earlier one reaches it.
+    SUBCASE("taken out") {
+        ExtractSolo(setup);
+        const auto save = PC::ReadSave(path);
+        REQUIRE(save.has_value());
+        CHECK_MESSAGE(save->body.items == (std::vector<PW::CarriedItem>{EnteringSave().body.items[0], EnteringSave().body.items[1]}),
+                      "[sv-solo-stash-retried] " << FileText(path));
+        CHECK_MESSAGE(save->stash == (std::vector<PC::StashedItem>{{"nail_ammo", 0, 5}, {"ghost", 0, 0}}),
+                      "[sv-solo-stash-retried] " << FileText(path));
+    }
 }
 
 // What a single player's game brings back replaces the carried list, and the receipt of the multiplayer game still open
