@@ -26,13 +26,12 @@ struct Part final {
     bool changedOutside = false; // others' version is there: it stays a draft, whatever the game would say
 };
 
-// What became of an index since base, which is what it was when its changing began. What others have put in it or taken
-// out meanwhile is theirs, and stays.
+// What an index is to name, as it writes them.
 struct IndexEdit final {
     std::string kind;
     std::string text; // the index's file as it is now
-    std::vector<std::string> base; // as the index writes them
-    std::vector<std::string> mine;
+    std::vector<std::string> names;
+    bool changedOutside = false; // as Part's
 };
 
 // An index once the batch is written, and as it would be with all that was to be done to it: the same when nothing stays.
