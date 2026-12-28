@@ -23,6 +23,7 @@ add_executable(gyo_object_fps_pvp_logic_tests
     InterpolationTests.cpp
     OverheadTests.cpp
     LoadThreadsTests.cpp
+    MeleeAttackTests.cpp
     PlanarMovementTests.cpp
     PlayerRosterTests.cpp
     RoundTextsTests.cpp
@@ -50,7 +51,7 @@ set_tests_properties(object_fps_pvp.logic PROPERTIES LABELS "cpu" TIMEOUT 60)
 
 # The content the game's World and Client tests play (PVP_CONTENT_ROOT): the shipped content with the files of data/content
 # in place of the shipped ones -- the weapons, the items and the loot tables, whose values are their authors' to change,
-# not a test's to know. The lists stay the shipped ones: a new weapon or item is there, as shipped. What is checked of the
+# not a test's to know, and the monster of the shipped scene, without the brain that would hunt every test's player. The lists stay the shipped ones: a new weapon or item is there, as shipped. What is checked of the
 # shipped data itself reads it where it is (PVP_SHIPPED_ROOT). The list of the files is written to a file of its own: the
 # content is laid out again when one goes, too.
 set(object_fps_pvp_shipped "${GYO_REPOSITORY_ROOT}/assets/object_fps_pvp")
@@ -73,7 +74,7 @@ add_executable(gyo_object_fps_pvp_world_tests world/TestMain.cpp world/WorldTest
     world/NameTests.cpp world/InteractionTests.cpp world/SceneTests.cpp world/DoorTests.cpp world/SafehouseTests.cpp
     world/TargetTests.cpp world/InventoryTests.cpp world/PickupTests.cpp world/PlayerActionTests.cpp world/LootTests.cpp world/ItemRequestTests.cpp world/WearTests.cpp world/ItemPlanTests.cpp world/ItemStepTests.cpp world/ItemTreeTests.cpp world/SearchTests.cpp world/HandInTests.cpp world/SwitchTests.cpp world/HoldingTests.cpp world/DryFireTests.cpp world/LegSwitchTests.cpp
     world/AnimationBaselineTests.cpp world/AnimationProfileTests.cpp world/CorpseTests.cpp world/BodyHitTests.cpp world/WalkTests.cpp
-    world/CharacterKindTests.cpp world/MonsterTests.cpp world/MonsterMindTests.cpp world/ExtractionTests.cpp world/NavigationTests.cpp world/LootChestTests.cpp world/PortalRoomTests.cpp world/SceneFieldTests.cpp world/DescriptionTests.cpp
+    world/CharacterKindTests.cpp world/MonsterTests.cpp world/MonsterMindTests.cpp world/MonsterStrikeTests.cpp world/ExtractionTests.cpp world/NavigationTests.cpp world/LootChestTests.cpp world/PortalRoomTests.cpp world/SceneFieldTests.cpp world/DescriptionTests.cpp
     hitbox/ViewGrid.cpp hitbox/HitboxCoverage.cpp hitbox/HitboxCoverageTests.cpp hitbox/HitboxFit.cpp hitbox/HitboxFitTests.cpp)
 target_include_directories(gyo_object_fps_pvp_world_tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/world")
 target_link_libraries(gyo_object_fps_pvp_world_tests PRIVATE ${object_fps_pvp_world} GYO::Json GYO::Navigation doctest::doctest)

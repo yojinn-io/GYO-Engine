@@ -966,8 +966,7 @@ K::SystemResult PoseCharacters(K::Res<PW::GameRules> rules, K::Res<PW::LocalUser
     // The other players are timed on the interpolation timeline (their copies are their states at its tick), not on
     // this Client's predicted step: their shots, hits and lives are timed on it (lightyear: an interpolated entity has
     // its own timeline, crates/replication/interpolation/src/timeline.rs). Before it is timed: the confirmed point.
-    const double shownTick = remote->timeline.synced ? std::max(remote->timeline.tick, 0.0)
-                                                     : static_cast<double>(sim->latestConfirmed ? *sim->latestConfirmed : sim->tick);
+    const double shownTick = ShownTick(*remote, *sim);
     const auto seen = static_cast<std::uint64_t>(shownTick);
     const double shownSeconds = shownTick * static_cast<double>(step) / 1e9;
     // Each shown player's and corpse's pose this frame, its kind and where it stands.
@@ -1286,7 +1285,7 @@ K::SystemResult ShowHud(K::Res<PW::LocalUser> user, K::Res<ClientControls> contr
                         K::Res<ClientAssets> assets, K::Res<WA::AssetView> view, K::Res<ClientView> sim, K::Res<WT::ActiveTime> time,
                         K::Res<ClientScreen> screen, K::Res<CutsceneSkip> skip, K::Res<PW::GameRules> rules,
                         K::Query<K::Read<PW::Owner>, K::Read<PW::PlayerBody>, K::Read<PW::PlayerCombat>, K::Read<PW::HitLog>> players,
-                        K::Query<K::Read<HeldView>> helds, K::Query<K::Write<R::Sprite>> sprites,
+                        K::Query<K::Read<PW::MonsterBody>> monsters, K::Query<K::Read<HeldView>> helds, K::Query<K::Write<R::Sprite>> sprites,
                         K::Query<K::Write<R::Shape2d>> shapes, K::ResMut<ClientHud> hud) {
     ClientHud& h = hud.Get();
     if (!h.font) {
@@ -1311,6 +1310,7 @@ K::SystemResult ShowHud(K::Res<PW::LocalUser> user, K::Res<ClientControls> contr
         hits = &r;
         held = helds.Get<HeldView>(id);
     });
+    monsters.ForEach([&](const K::EntityId id, const PW::MonsterBody& b) { feet[id] = b.feet; });
     const double now = static_cast<double>(time->elapsed) / 1e9;
     present::HitFeedbackSample feedback;
     if (body != nullptr) {

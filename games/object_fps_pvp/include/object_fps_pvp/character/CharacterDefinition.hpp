@@ -9,6 +9,7 @@
 #include "object_fps_pvp/sim/CharacterStats.hpp"
 #include "object_fps_pvp/sim/CombatRules.hpp"
 #include "object_fps_pvp/sim/ItemDefinition.hpp"
+#include "object_fps_pvp/sim/MeleeAttack.hpp"
 #include "object_fps_pvp/sim/MovementAbility.hpp"
 #include "object_fps_pvp/sim/WeaponRules.hpp"
 
@@ -95,6 +96,8 @@ struct CharacterDefinition final {
     sim::CharacterStats stats;
     sim::BodyParts parts;
     std::vector<sim::EquipmentSlot> equipmentSlots;
+    // The blows it deals with its own body (character.json's attacks; none: it deals none).
+    std::vector<sim::MeleeAttack> attacks;
     // The weapon it fights with when its hand holds no item (character.json's default_weapon: a weapon file, relative
     // to weapons/ as the weapon table names it; the table resolves it, world::LoadGameContent; empty: none). It is no
     // item: no entity, no slot.
@@ -117,12 +120,13 @@ struct CharacterDefinition final {
 // (monster-body declaration 4.4).
 inline constexpr double kLeastRemainsSeconds = 0.5;
 
-// Reads a character.json (version 10) but for its model: all of a CharacterDefinition save its name, its hit shapes and
+// Reads a character.json (version 11) but for its model: all of a CharacterDefinition save its name, its hit shapes and
 // its rig. player: whether it is the kind the players play. nullopt with error: another version; the body, the movement
-// (absent: it does not move) or the health not read (sim::ParseBodySize, ParseMovementAbility, ParseHealth); some of the
-// members of a model (model_asset_id, animation_profile_asset_id, bone_masks_asset_id, animation_binding) without the
-// others; blocks with a model, or neither (sim::ParseBlockColors); for the players' kind, blocks or remains_seconds, no
-// equipment slots or no default weapon; for another, no remains_seconds or one under kLeastRemainsSeconds.
+// (absent: it does not move), the attacks (absent: it has none) or the health not read (sim::ParseBodySize,
+// ParseMovementAbility, ParseAttacks, ParseHealth); some of the members of a model (model_asset_id,
+// animation_profile_asset_id, bone_masks_asset_id, animation_binding) without the others; blocks with a model, or neither
+// (sim::ParseBlockColors); for the players' kind, blocks, remains_seconds or attacks, no equipment slots or no default
+// weapon; for another, no remains_seconds or one under kLeastRemainsSeconds.
 [[nodiscard]] std::optional<CharacterDefinition> ParseCharacter(std::string_view text, bool player, std::string& error);
 
 // The kinds of character of the game (characters/characters.json, sim::ParseCharacterList), each by its place in the list.

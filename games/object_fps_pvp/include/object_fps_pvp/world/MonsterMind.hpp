@@ -4,12 +4,13 @@
 // and its legs do it. A monster whose spawn names no brain has none of these components and stands where it was put.
 //
 //   FixedUpdate/Update      ThinkMonsters   after MovePlayers: every think_seconds, by its entity's number, not all in one
-//                                           step: whom it sees, then sim::Decide, then what its legs are to do
+//                                           step: whom it sees, then sim::Decide, then what its legs are to do or which
+//                                           attack it begins; in an attack it sees, and decides nothing until it is over
 //                           WalkMonsters    each step: it turns and walks where it is to go; one that falls out dies
-//   FixedUpdate/PostUpdate  SenseMonsters   each step, after JudgeShots: who shot this step, and whether at it
+//   FixedUpdate/PostUpdate  SenseMonsters   each step, after StrikePlayers: who shot this step, and whether at it
 //
 // All the authority's alone, and from the start tick on, as the players' input. Nothing here is replicated: a Client sees
-// where a monster is (MonsterBody).
+// where a monster is (MonsterBody) and the attack it begins (MonsterAct).
 
 #include "object_fps_pvp/sim/Brain.hpp"
 #include "object_fps_pvp/world/Components.hpp"
@@ -20,6 +21,7 @@
 
 #include <cstdint>
 #include <optional>
+#include <vector>
 
 namespace object_fps_pvp::world {
 
@@ -41,6 +43,8 @@ struct MonsterBrain final {
     // Since it last thought: it heard a shot; it was struck by one.
     bool heard = false;
     bool hurt = false;
+    // The first tick each of its kind's attacks may begin again, in their order.
+    std::vector<std::uint64_t> attackReady;
 };
 void HashValue(K::Hasher& h, const MonsterBrain& v);
 
@@ -72,7 +76,7 @@ struct MonsterFooting final {
 };
 void HashValue(K::Hasher& h, const MonsterFooting& v);
 
-// The components and the Systems, in every World. Called after RegisterMonsters, so the authority numbers before them
+// The components and the Systems, in every World. Called after RegisterMonsterStrikes, so the authority numbers before them
 // stay.
 void RegisterMonsterMinds(O::WorldSetup& setup);
 

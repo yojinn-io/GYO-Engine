@@ -66,6 +66,7 @@ gyo_game_add_library(logic OUT_TARGET object_fps_pvp_logic
     src/sim/DepartureRules.cpp
     src/sim/EquipmentSlotsJson.cpp
     src/sim/ItemDefinition.cpp
+    src/sim/MeleeAttack.cpp
     src/sim/Movement.cpp
     src/sim/MovementAbility.cpp
     src/sim/MovementRules.cpp
@@ -114,6 +115,7 @@ gyo_game_add_library(world OUT_TARGET object_fps_pvp_world
     src/world/GameDescription.cpp
     src/world/GameSystems.cpp
     src/world/GroundItems.cpp
+    src/world/Hurting.cpp
     src/world/ItemContentJson.cpp
     src/world/ItemPlans.cpp
     src/world/ItemTree.cpp
@@ -122,6 +124,7 @@ gyo_game_add_library(world OUT_TARGET object_fps_pvp_world
     src/world/Brains.cpp
     src/world/MonsterMind.cpp
     src/world/MonsterSpawns.cpp
+    src/world/MonsterStrike.cpp
     src/world/Monsters.cpp
     src/world/MoveItems.cpp
     src/world/WearItems.cpp

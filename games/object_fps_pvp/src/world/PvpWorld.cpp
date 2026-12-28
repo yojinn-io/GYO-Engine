@@ -7,6 +7,7 @@
 #include "object_fps_pvp/world/ItemTree.hpp"
 #include "object_fps_pvp/world/Brains.hpp"
 #include "object_fps_pvp/world/MonsterMind.hpp"
+#include "object_fps_pvp/world/MonsterStrike.hpp"
 #include "object_fps_pvp/world/Monsters.hpp"
 #include "object_fps_pvp/world/Pickups.hpp"
 #include "object_fps_pvp/world/Player.hpp"
@@ -19,6 +20,7 @@
 #include "object_fps_pvp/world/WearItems.hpp"
 #include "world/ContentText.hpp"
 #include "world/Corpses.hpp"
+#include "world/Hurting.hpp"
 #include "world/ItemStates.hpp"
 #include "world/Wielding.hpp"
 
@@ -519,16 +521,6 @@ std::uint64_t PutAwayTick(const std::uint64_t since, const std::optional<double>
     return since + (hideSeconds ? sim::TicksFor(*hideSeconds, stepNanos) : 0);
 }
 
-// A living player dies at this tick: what follows (a respawn, or its round's end) waits the death rules' time, and a reload in progress of the weapon it
-// holds (wielded) is dropped.
-void Die(PlayerCombat& combat, const std::optional<Wielded>& wielded, K::Query<K::Write<WeaponTiming>>& timings,
-         const sim::DeathRules& death, const std::uint64_t now, const std::uint64_t stepNanos) {
-    combat.life = sim::LifeState::Dead;
-    combat.lifeTick = now;
-    combat.respawnTick = now + sim::TicksFor(death.afterSeconds, stepNanos);
-    if (wielded) StopReload(timings, wielded->state);
-}
-
 // Whether a landing hurts its player: where the stage hurts the players (sim::HarmRules).
 bool LandingHurts(const RuleTables& tables) { return tables.harm.playersTakeDamage; }
 
@@ -745,28 +737,12 @@ K::SystemResult RemoveEmptyStacks(K::Query<K::Read<Stack>> stacks, K::Despawn de
 // The players JudgeShots shoots with and at.
 struct JudgedPlayers final {
     using Bodies = K::Query<K::Read<PlayerBody>, K::Read<CharacterKindId>, K::Write<PlayerCombat>, K::Write<ShotRecord>, K::Write<HitLog>>;
-    using HitHistories = K::Query<K::Write<N::DiffHistory<HitLog>>>;
     using Motions = K::Query<K::Read<PlayerMotion>, K::Read<Owner>>;
-    using ParamFields = K::TypeList<Bodies, HitHistories, Motions>;
+    using ParamFields = K::TypeList<Bodies, Motions>;
     Bodies bodies;
-    HitHistories hitHistories;
     Motions motions;
 };
 using JudgedMonsters = K::Query<K::Read<MonsterBody>, K::Read<CharacterKindId>, K::Write<MonsterHealth>>;
-using PartHealths = K::Query<K::Write<PartHealth>>;
-
-// The weapons in the players' hands.
-struct WeaponsInHand final {
-    using Timings = K::Query<K::Write<WeaponTiming>>;
-    using ParamFields = K::TypeList<ActiveQuery, HeldQuery, ItemQuery, Timings>;
-    ActiveQuery active;
-    HeldQuery held;
-    ItemQuery items;
-    Timings timings;
-    [[nodiscard]] std::optional<Wielded> Of(const GameRules& rules, const K::EntityId player) {
-        return WieldedBy(rules, active, held, items, player);
-    }
-};
 
 // What a body is posed with, kept from one to the next.
 struct Posing final {
@@ -814,33 +790,24 @@ std::optional<BodyHit> StrikePlayer(const GameRules& rules, JudgedPlayers& playe
     return StrikeBody(character::PlaceHitShapes(kind, modelSpace, body.feet, body.yaw), kind.parts, shot.ray, shot.range, shot.wall);
 }
 
-// A shot of a weapon takes from a character with hp left where it struck: from the struck part's own HP here, from the
-// character's own by the caller, whose component that is. The part's share is the target's: how much its body takes
-// there (its final values).
-sim::Hurting HurtPart(const StatView& view, PartHealths& partHealths, const sim::WeaponRules& weapon, const K::EntityId target,
-                      const CharacterKindId kind, const sim::HitPart struck, const std::uint32_t hp) {
-    const std::optional<sim::BodyPart> part = FinalBodyPart(view, target, kind, struck);
+// The row of the part a shot struck: how much the target's body takes there (its final values).
+sim::BodyPart StruckPart(const StatView& view, const K::EntityId target, const CharacterKindId kind, const sim::HitPart struck) {
+    std::optional<sim::BodyPart> part = FinalBodyPart(view, target, kind, struck);
     GYO_ASSERT(part && "the struck part is one of its kind's (StrikeBody)");
-    const std::size_t own = sim::IndexOf(struck);
-    auto partHealth = partHealths.GetMut<PartHealth>(target);
-    GYO_ASSERT((!part->maximumHp || partHealth) && "a character with a part of its own HP is spawned with PartHealth");
-    const sim::HitPoints before{hp, part->maximumHp ? partHealth.Read().hp[own] : 0};
-    const sim::Hurting hurt = sim::Hurt(before, &*part, sim::ShotDamage(weapon, *part));
-    if (hurt.left.partHp != before.partHp) partHealth->hp[own] = hurt.left.partHp;
-    return hurt;
+    return std::move(*part);
 }
 
 // Each shot of the step, by its shooter's ascending id: what it meets first, and what that takes. Shot after shot, not
 // all placed first: one that dies or is hurt by a shot is so for the next.
-K::SystemResult JudgeShots(JudgedPlayers players, JudgedMonsters monsters, PartHealths partHealths, WeaponsInHand weapons, Posing posing, Walls walls,
+K::SystemResult JudgeShots(JudgedPlayers players, JudgedMonsters monsters, Harm harm, Posing posing, Walls walls,
                            K::Query<K::Read<Shootable>> shootable, K::Res<GameRules> rules, K::Res<WT::Tick> tick, K::Res<WT::ActiveTime> time) {
     const StepAt step{tick->value, StepNanos(*time)};
-    const StatView view = ViewOf(*rules, weapons.items);
+    const StatView view = ViewOf(*rules, harm.weapons.items);
     for (const K::EntityId shooter : players.bodies.Entities()) {
         const PlayerCombat* fired = players.bodies.Get<PlayerCombat>(shooter);
         if (fired == nullptr || fired->lastShotTick != step.tick || fired->life != sim::LifeState::Alive) continue;
         // The weapon it fired with (the shot's tick is this step's: UseWeapons fired it).
-        const std::optional<Wielded> weapon = weapons.Of(*rules, shooter);
+        const std::optional<Wielded> weapon = harm.weapons.Of(*rules, shooter);
         if (!weapon) continue;
         const auto firstMet = [&](ShotPath shot) -> Base::Result<sim::ShotOutcome, P::Physics3dError> {
             // The world's nearest: the floor (nothing to name) or the first collider; a Shootable one is named.
@@ -857,7 +824,7 @@ K::SystemResult JudgeShots(JudgedPlayers players, JudgedMonsters monsters, PartH
                 if (met) candidates.push_back(sim::BodyHitCandidate{body, met->distance, met->part});
             };
             for (const K::EntityId target : players.bodies.Entities()) {
-                if (target != shooter) meets(target, StrikePlayer(*rules, players, weapons, posing, target, shot, step));
+                if (target != shooter) meets(target, StrikePlayer(*rules, players, harm.weapons, posing, target, shot, step));
             }
             monsters.ForEach([&](const K::EntityId target, const MonsterBody& body, const CharacterKindId& kind, K::Mut<MonsterHealth> health) {
                 if (health.Read().Alive()) meets(target, StrikeStanding(KindOf(*rules, kind), body.feet, body.yaw, shot.ray, shot.range, shot.wall));
@@ -889,8 +856,8 @@ K::SystemResult JudgeShots(JudgedPlayers players, JudgedMonsters monsters, PartH
         if (outcome.kind == sim::ShotHitKind::Body && monsters.Contains(target)) {
             // A monster is hurt whatever the stage and the team rule say: they are about the players.
             auto health = monsters.GetMut<MonsterHealth>(target);
-            const sim::Hurting hurt =
-                HurtPart(view, partHealths, weapon->rules, target, *monsters.Get<CharacterKindId>(target), outcome.part, health.Read().hp);
+            const sim::BodyPart part = StruckPart(view, target, *monsters.Get<CharacterKindId>(target), outcome.part);
+            const sim::Hurting hurt = HurtPart(harm.partHealths, target, outcome.part, part, health.Read().hp, sim::ShotDamage(weapon->rules, part));
             record.damage = hurt.damage;
             if (hurt.left.hp != health.Read().hp) health->hp = hurt.left.hp;
             if (hurt.left.hp == 0) {
@@ -900,15 +867,9 @@ K::SystemResult JudgeShots(JudgedPlayers players, JudgedMonsters monsters, PartH
         } else if (outcome.kind == sim::ShotHitKind::Body && ShotHurtsPlayers(rules->tables)) {
             // (A shot that meets a player where one player's shot does not hurt another takes nothing: the shooter's
             // record says the hit, the target's knows of none.)
-            auto combat = players.bodies.GetMut<PlayerCombat>(target);
-            const sim::Hurting hurt = HurtPart(view, partHealths, weapon->rules, target, *players.bodies.Get<CharacterKindId>(target), outcome.part, combat.Read().hp);
-            record.damage = hurt.damage;
-            combat->hp = hurt.left.hp;
-            (void)N::ApplyDiff(players.bodies.GetMut<HitLog>(target), players.hitHistories.GetMut<N::DiffHistory<HitLog>>(target),
-                               HitLog::Diff{HitLog::Diff::Op::Add, Hit{step.tick, shooter, outcome.part}});
-            if (combat.Read().hp == 0) {
-                Die(combat.Get(), weapons.Of(*rules, target), weapons.timings, rules->tables.death, step.tick, step.nanos);
-            }
+            const sim::BodyPart part = StruckPart(view, target, *players.bodies.Get<CharacterKindId>(target), outcome.part);
+            record.damage = TakeHit(harm, *rules, {target, players.bodies.GetMut<PlayerCombat>(target), players.bodies.GetMut<HitLog>(target)},
+                                    Hit{step.tick, shooter, outcome.part}, part, sim::ShotDamage(weapon->rules, part), step.nanos);
         }
         *players.bodies.GetMut<ShotRecord>(shooter) = record;
     }
@@ -936,17 +897,32 @@ K::SystemResult AnimatePlayers(K::Query<K::Read<Owner>, K::Read<CharacterKindId>
     return {};
 }
 
+// A living body a player (re)appears away from: another player's or a monster's.
+struct LivingBody final {
+    Math::Vec3 feet{};
+    P::Capsule shape;
+};
+LivingBody LivingPlayer(const GameRules& rules, const PlayerBody& body) { return {body.feet, BodyCapsule(rules.characters.Player().bodySize, body)}; }
+using MonstersAbout = K::Query<K::Read<MonsterBody>, K::Read<MonsterHealth>, K::Read<CharacterKindId>>;
+void AddLivingMonsters(const GameRules& rules, MonstersAbout& monsters, std::vector<LivingBody>& living) {
+    monsters.ForEach([&](K::EntityId, const MonsterBody& body, const MonsterHealth& health, const CharacterKindId& kind) {
+        PlayerBody standing;
+        standing.feet = body.feet;
+        if (health.Alive()) living.push_back({body.feet, BodyCapsule(KindOf(rules, kind).bodySize, standing)});
+    });
+}
+
 // Whether a standing body fits at a spawn: free of the walls and of every living body.
 Base::Result<bool, P::Physics3dError> SpawnFree(const Walls& walls, const GameRules& rules, const sim::SpawnPoint& spawn,
-                                                const std::vector<PlayerBody>& living) {
+                                                const std::vector<LivingBody>& living) {
     const sim::BodySize& size = rules.characters.Player().bodySize;
     auto fits = Fits(walls, spawn.position, {size.height, size.radius});
     if (!fits || !*fits) return fits;
     PlayerBody standing;
     standing.feet = spawn.position;
     const P::Capsule mine = BodyCapsule(size, standing);
-    for (const PlayerBody& other : living) {
-        auto contact = P::FindContact(P::Shape{mine}, P::Pose{}, P::Shape{BodyCapsule(size, other)}, P::Pose{}, 0.0F);
+    for (const LivingBody& other : living) {
+        auto contact = P::FindContact(P::Shape{mine}, P::Pose{}, P::Shape{other.shape}, P::Pose{}, 0.0F);
         if (!contact) return Base::Err(std::move(contact).error());
         if (contact->has_value()) return false;
     }
@@ -955,9 +931,9 @@ Base::Result<bool, P::Physics3dError> SpawnFree(const Walls& walls, const GameRu
 
 // The spawn a player (re)appears at, or nullopt when none is free (tried again on a later step).
 Base::Result<std::optional<std::size_t>, P::Physics3dError> PickSpawn(const Walls& walls, const GameRules& rules,
-                                                                       const std::vector<PlayerBody>& living) {
+                                                                       const std::vector<LivingBody>& living) {
     std::vector<Math::Vec3> enemies;
-    for (const PlayerBody& body : living) enemies.push_back(body.feet);
+    for (const LivingBody& body : living) enemies.push_back(body.feet);
     std::optional<P::Physics3dError> failure;
     const auto chosen = sim::ChooseSpawn(rules.arena.spawns, enemies, [&](const sim::SpawnPoint& spawn) {
         if (failure) return false;
@@ -992,7 +968,7 @@ PlayerCombat FreshCombat(const sim::CharacterStats& stats, const std::uint32_t l
 K::SystemResult RespawnPlayers(K::Query<K::Write<PlayerBody>, K::Write<PlayerCombat>, K::Write<HitLog>, K::Read<CharacterKindId>> players,
                                K::Query<K::Write<N::DiffHistory<HitLog>>> hitHistories, K::Query<K::Write<PartHealth>> partHealths,
                                K::Query<K::Write<ActiveItem>> active, HeldQuery held, ItemQuery items,
-                               K::Query<K::Write<Magazine>> magazines, K::Query<K::Write<WeaponTiming>> timings, Walls walls,
+                               K::Query<K::Write<Magazine>> magazines, K::Query<K::Write<WeaponTiming>> timings, MonstersAbout monsters, Walls walls,
                                K::Res<GameRules> rules, K::Res<WT::Tick> tick) {
     if (rules->tables.death.after != sim::AfterDeath::Respawn) return {};
     const std::uint64_t now = tick->value;
@@ -1001,10 +977,11 @@ K::SystemResult RespawnPlayers(K::Query<K::Write<PlayerBody>, K::Write<PlayerCom
     for (const K::EntityId id : players.Entities()) {
         const PlayerCombat& combat = *players.Get<PlayerCombat>(id);
         if (combat.life != sim::LifeState::Dead || now < combat.respawnTick) continue;
-        std::vector<PlayerBody> living;
+        std::vector<LivingBody> living;
+        AddLivingMonsters(*rules, monsters, living);
         for (const K::EntityId other : players.Entities()) {
             if (other != id && players.Get<PlayerCombat>(other)->life == sim::LifeState::Alive) {
-                living.push_back(*players.Get<PlayerBody>(other));
+                living.push_back(LivingPlayer(*rules, *players.Get<PlayerBody>(other)));
             }
         }
         auto spawn = PickSpawn(walls, *rules, living);
@@ -1348,7 +1325,7 @@ K::SystemResult TakeWornLists(K::MessageReader<N::FromPeer<WearCarried>> lists, 
 // System, controlled by peer.
 template <class Commands>
 Base::Result<K::EntityId, K::KernelError> SpawnSeated(const K::EntityId peer, const std::uint64_t user, const std::optional<CarriedPlan>& plan,
-                                                      std::vector<PlayerBody>& living, Walls& walls, const GameRules& rules,
+                                                      std::vector<LivingBody>& living, Walls& walls, const GameRules& rules,
                                                       const std::uint64_t tick, PlayerSpawn& spawn, ItemSpawn& spawnItem, Commands& controls) {
     auto chosen = PickSpawn(walls, rules, living);
     if (!chosen) return Base::Err(std::move(PhysicsFailed(chosen.error())).error());
@@ -1361,7 +1338,7 @@ Base::Result<K::EntityId, K::KernelError> SpawnSeated(const K::EntityId peer, co
     InsertPartHealth(rules, *id, PlayerKind(rules), controls);
     if (auto items = SpawnCarried(plan, *id, spawnItem, controls); !items) return Base::Err(std::move(items).error());
     controls.Insert(peer, N::PeerControls{*id});
-    living.push_back(body);
+    living.push_back(LivingPlayer(rules, body));
     return *id;
 }
 
@@ -1380,7 +1357,7 @@ Base::Result<K::EntityId, K::KernelError> SpawnSeated(const K::EntityId peer, co
 // connection of the user takes it in that frame; the seat rules' hold decides how long (ExpireVacantSeats).
 K::SystemResult SeatPlayers(K::MessageReader<N::PeerConnected> connected, K::MessageReader<N::PeerDisconnected> disconnected,
                             K::Query<K::Read<Owner>, K::Read<PlayerBody>, K::Read<PlayerCombat>> players,
-                            K::Query<K::Read<N::Peer>> peers, Walls walls, K::Res<GameRules> rules,
+                            K::Query<K::Read<N::Peer>> peers, MonstersAbout monsters, Walls walls, K::Res<GameRules> rules,
                             K::Res<MatchSeats> seats, K::ResMut<N::NetWorldLink> link, K::ResMut<SeatedPlayers> seated,
                             K::Res<WT::Tick> tick, K::Res<O::WorldGeneration> generation, K::ResMut<CarriedAtEntry> carried,
                             PlayerSpawn spawn, ItemSpawn spawnItem, K::Query<K::Write<PlayerInput>> inputs,
@@ -1412,9 +1389,10 @@ K::SystemResult SeatPlayers(K::MessageReader<N::PeerConnected> connected, K::Mes
         // Also a connection that ended before its Peer was made (peer 0): its admission took a seat too.
         if (seats->seats) seats->seats->Release(gone->userId);
     }
-    std::vector<PlayerBody> living;
+    std::vector<LivingBody> living;
+    AddLivingMonsters(*rules, monsters, living);
     players.ForEach([&](K::EntityId, const Owner&, const PlayerBody& body, const PlayerCombat& combat) {
-        if (combat.life == sim::LifeState::Alive) living.push_back(body);
+        if (combat.life == sim::LifeState::Alive) living.push_back(LivingPlayer(*rules, body));
     });
     for (const N::PeerConnected* joined : connected.Read()) {
         // A connection that ended since it came (read late, after the World generated): nothing to seat.
@@ -1490,16 +1468,17 @@ K::SystemResult ExpireVacantSeats(K::ResMut<SeatedPlayers> seated, K::Res<MatchS
 // user whose player is there already (two connections of the user waited, and the other one was seated first) is
 // answered as TakeHandIns answers it (HandInDesk::Answer).
 K::SystemResult SeatHandedIn(K::Query<K::Read<Owner>, K::Read<PlayerBody>, K::Read<PlayerCombat>> players,
-                             K::Query<K::Read<N::Peer>> peers, Walls walls, K::Res<GameRules> rules, K::ResMut<N::NetWorldLink> link,
+                             K::Query<K::Read<N::Peer>> peers, MonstersAbout monsters, Walls walls, K::Res<GameRules> rules, K::ResMut<N::NetWorldLink> link,
                              K::ResMut<SeatedPlayers> seated, K::Res<MatchSeats> seats, K::Res<WT::Tick> tick, K::Res<WT::FixedTime> fixed,
                              K::ResMut<CarriedAtEntry> carried, K::MessageWriter<CarriedReceived> receipts, PlayerSpawn spawn,
                              ItemSpawn spawnItem,
                              K::CommandsFor<K::Inserts<N::PeerControls, WeaponTiming, Magazine, Stack, PartHealth>, K::Removes<N::PeerControls>> controls) {
     if (seated.Read().waiting.empty()) return {};
     SeatedPlayers& state = seated.Get();
-    std::vector<PlayerBody> living;
+    std::vector<LivingBody> living;
+    AddLivingMonsters(*rules, monsters, living);
     players.ForEach([&](K::EntityId, const Owner&, const PlayerBody& body, const PlayerCombat& combat) {
-        if (combat.life == sim::LifeState::Alive) living.push_back(body);
+        if (combat.life == sim::LifeState::Alive) living.push_back(LivingPlayer(*rules, body));
     });
     const std::uint64_t limit = sim::TicksFor(state.handInTimeoutSeconds, static_cast<std::uint64_t>(fixed->accumulator.Step()));
     // The users seated in this frame (their players are not in the Query yet).
@@ -2717,6 +2696,7 @@ void BuildWorld(O::WorldSetup& setup, const WorldOptions& options, const WorldEn
     A::AuthorityEntry(setup).Message<PickUpAsked>("PickUpAsked");
     // The monsters, after every other registration (monster-body declaration 4.2).
     RegisterMonsters(setup);
+    RegisterMonsterStrikes(setup);
     RegisterMonsterMinds(setup);
 
     setup.Prepare([options, end](K::World& world) -> Base::Result<void, O::OrchestrationError> {

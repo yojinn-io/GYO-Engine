@@ -3,7 +3,6 @@
 #include "data/JsonFields.hpp"
 
 #include <algorithm>
-#include <cmath>
 #include <stdexcept>
 
 namespace object_fps_pvp::sim {
@@ -12,15 +11,7 @@ namespace Json = GYO::Engine::Json;
 
 namespace {
 
-// A whole number of milli-points from 0 to 2^32 - 1, written in points.
-std::uint32_t MilliPoints(const Json::Value& value, const std::string_view what) {
-    const double milli = data::Number(value, what) * 1000.0;
-    if (!std::isfinite(milli) || milli < 0 || milli > 4'294'967'295.0 || milli != std::floor(milli)) {
-        throw std::runtime_error(std::string{what} + " is not a whole number of milli-points from 0 to 2^32 - 1");
-    }
-    return static_cast<std::uint32_t>(milli);
-}
-
+using data::MilliPoints;
 using data::PositiveSeconds;
 
 // A name: a string of 1 byte or more.

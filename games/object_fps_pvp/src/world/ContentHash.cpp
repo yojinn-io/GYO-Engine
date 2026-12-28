@@ -155,6 +155,16 @@ void HashValue(GYO::Kernel::Hasher& h, const EquipmentSlot& v) {
     HashValue(h, static_cast<std::uint8_t>(v.wear ? 1 : 0));
 }
 
+void HashValue(GYO::Kernel::Hasher& h, const MeleeAttack& v) {
+    HashValue(h, v.name);
+    HashValue(h, v.damage);
+    HashValue(h, v.reachMetres);
+    HashValue(h, v.arcDegrees);
+    HashValue(h, v.windupSeconds);
+    HashValue(h, v.recoverySeconds);
+    HashValue(h, v.cooldownSeconds);
+}
+
 void HashValue(GYO::Kernel::Hasher& h, const AnimationRules& v) {
     HashValue(h, v.referenceSpeed);
     HashValue(h, v.walkNativeSpeed);
@@ -286,6 +296,8 @@ void HashKind(K::Hasher& h, const character::CharacterDefinition& kind) {
     for (const sim::BodyPart& part : kind.parts.list) HashValue(h, part);
     HashValue(h, static_cast<std::uint64_t>(kind.equipmentSlots.size()));
     for (const sim::EquipmentSlot& slot : kind.equipmentSlots) HashValue(h, slot);
+    HashValue(h, static_cast<std::uint64_t>(kind.attacks.size()));
+    for (const sim::MeleeAttack& attack : kind.attacks) HashValue(h, attack);
     HashValue(h, kind.defaultWeapon);
     HashValue(h, static_cast<std::uint8_t>(kind.remainsSeconds.has_value()));
     if (kind.remainsSeconds) HashValue(h, *kind.remainsSeconds);
@@ -299,7 +311,7 @@ void HashKind(K::Hasher& h, const character::CharacterDefinition& kind) {
 
 std::uint64_t CharacterDigest(const character::CharacterTable& characters) {
     K::Hasher h;
-    HashValue(h, std::string("gyo.object_fps_pvp.characters/1"));
+    HashValue(h, std::string("gyo.object_fps_pvp.characters/2"));
     HashValue(h, characters.player);
     HashValue(h, static_cast<std::uint64_t>(characters.kinds.size()));
     for (const character::CharacterDefinition& kind : characters.kinds) HashKind(h, kind);

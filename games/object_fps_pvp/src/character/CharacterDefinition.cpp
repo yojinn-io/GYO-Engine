@@ -181,10 +181,10 @@ std::optional<CharacterDefinition> ParseCharacter(const std::string_view text, c
     try {
         const auto document = data::ParseDocument(text);
         const auto json = data::AsObject(document.Root(), "the character");
-        if (data::Integer(data::Member(json, "version"), "version") != 10) throw std::runtime_error("unsupported version");
+        if (data::Integer(data::Member(json, "version"), "version") != 11) throw std::runtime_error("unsupported version");
         // A member left out has a meaning (it does not move, does not crouch, has no slots): a misspelt one is refused.
         data::OnlyMembers(json, {"version", "model_asset_id", "animation_profile_asset_id", "bone_masks_asset_id", "animation_binding", "body", "movement",
-                                 "default_weapon", "equipment_slots", "health", "blocks", "remains_seconds"}, "the character");
+                                 "default_weapon", "equipment_slots", "health", "blocks", "remains_seconds", "attacks"}, "the character");
         CharacterDefinition kind;
         kind.bodySize = Taken(sim::ParseBodySize(text, error), error);
         if (player || data::HasMember(json, "movement")) kind.movementAbility = Taken(sim::ParseMovementAbility(text, player, error), error);
@@ -196,6 +196,10 @@ std::optional<CharacterDefinition> ParseCharacter(const std::string_view text, c
         }
         if (player || data::HasMember(json, "default_weapon")) {
             kind.defaultWeapon = data::ContentPath(data::Member(json, "default_weapon"), "default_weapon");
+        }
+        if (data::HasMember(json, "attacks")) {
+            if (player) throw std::runtime_error("attacks of the players' character: it fights with what is in its hand");
+            kind.attacks = Taken(sim::ParseAttacks(text, error), error);
         }
         if (NamesModel(json)) {
             if (data::HasMember(json, "blocks")) throw std::runtime_error("blocks with a model: its shapes are not drawn");
