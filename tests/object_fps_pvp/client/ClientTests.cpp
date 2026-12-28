@@ -14899,6 +14899,31 @@ TEST_CASE("client: extraction: a single player who dies in the raid is back in t
     }
 }
 
+TEST_CASE("client: extraction: a single player taken out while the save cannot be written: why is said, nothing is shown as taken out, the save as it was") {
+    TempDirectory directory;
+    const std::string path = PC::SavePath(directory.Utf8());
+    REQUIRE(PC::WriteSave(path, RaidSave()).has_value());
+    Setup setup(1, 4, 0, PC::ScreenChange{}, directory.Utf8());
+    SoloSafehouse(setup);
+    StandAtPoint(setup, IntoRaid(setup));
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return Prompt(setup) == "[E] 撤離する"; }), Prompt(setup));
+    // The player's directory becomes a file, which holds for any user too: a test run as root writes past permissions.
+    const std::filesystem::path moved = directory.path.string() + ".moved";
+    std::filesystem::rename(directory.path, moved);
+    { std::ofstream(directory.path, std::ios::binary) << "not a directory"; }
+    TapE(setup);
+    const bool left = FramesUntil(setup, [&] { return setup.Screen().stage != "raid"; }, 400);
+    const PC::ScreenChange after = setup.Screen();
+    std::filesystem::remove(directory.path);
+    std::filesystem::rename(moved, directory.path);
+    REQUIRE(left);
+    // In the safehouse with the round's box, or, where the save there cannot be read either, in the room.
+    const std::string told = after.round ? after.round->record : after.status;
+    CHECK_MESSAGE(told.find("記録できません: 記録を") != std::string::npos, "[pvp-mark-solo-out-unwritten] " << told);
+    CHECK_MESSAGE((!after.round || after.round->items.empty()), "[pvp-mark-solo-out-unwritten] nothing is shown as taken out");
+    CHECK_MESSAGE(SaveAt(path) == RaidSave(), "[pvp-mark-solo-out-unwritten] " << FileText(path));
+}
+
 TEST_CASE("client: extraction: a single player still in the raid at the time limit is back in the safehouse, the save's carried list as it was") {
     TempDirectory directory;
     const std::string path = PC::SavePath(directory.Utf8());
