@@ -7118,43 +7118,6 @@ std::string FocusedElement(Setup& setup) {
 
 } // namespace
 
-TEST_CASE("client: the pause's settings: the performance overlay shown or hidden once applied, and saved") {
-    TempDirectory directory;
-    const std::string path = directory.Utf8() + "/settings.json";
-    Setup setup(1, 4, 0, std::nullopt, {}, std::nullopt, {}, 0, [&path](PC::ClientStart& start) { start.settingsPath = path; });
-    REQUIRE(FramesUntil(setup, [&] { return PC::StatusOf(setup.Client()).started && PC::StatusOf(setup.Client()).ready; }));
-    setup.Frames(3);
-    CHECK_MESSAGE(!setup.Client().Resource<PO::PerformanceOverlayConfig>()->visible, "[pvp-overlay-default-hidden] the settings' default");
-    const GYO::Engine::Ui::UiRootState* state = nullptr;
-    CHECK_MESSAGE(OverlayRootOf(setup, &state) == nullptr, "[pvp-overlay-default-hidden] no overlay root");
-    OpenPause(setup);
-    OpenPauseSettings(setup);
-    ControlsTab(setup);
-    CHECK((setup.Binding("name_3") == "パフォーマンス表示" && setup.Binding("value_3") == "オフ"));
-    ClickAt(setup, ElementCentre(setup, "row_3"));
-    CHECK_MESSAGE(setup.Binding("value_3") == "オン", "[pvp-pause-overlay-label] " << setup.Binding("value_3"));
-    ApplySettings(setup);
-    CHECK_MESSAGE(setup.Client().Resource<PC::ClientSettings>()->performanceOverlay, "[pvp-pause-overlay] the settings in force change");
-    CHECK_MESSAGE(setup.Client().Resource<PO::PerformanceOverlayConfig>()->visible, "[pvp-pause-overlay-shown] the overlay is shown");
-    CHECK_MESSAGE(CanvasShown(setup, "settings"), "[pvp-pause-overlay-stays] the page stays");
-    const PC::LoadedSettings saved = PC::LoadSettings(path);
-    CHECK_MESSAGE((saved.problem.empty() && saved.settings.performanceOverlay), "[pvp-pause-overlay-saved] " << saved.problem);
-    // Its root shows the numbers in the game's font.
-    REQUIRE_MESSAGE(FramesUntil(setup, [&] {
-        const GYO::Engine::Ui::UiRootState* now = nullptr;
-        const auto* root = OverlayRootOf(setup, &now);
-        return root != nullptr && now != nullptr && now->shown;
-    }, 400), "[pvp-overlay-root] the Frame World has the overlay's root");
-    const GYO::Engine::Ui::UiRoot* overlay = OverlayRootOf(setup, &state);
-    CHECK_MESSAGE(!overlay->acceptsInput, "[pvp-overlay-no-input]");
-    CHECK_MESSAGE(!state->failure, "[pvp-overlay-laid-out] " << (state->failure ? state->failure->message : std::string()));
-    ClickAt(setup, ElementCentre(setup, "row_3"));
-    ApplySettings(setup);
-    CHECK_MESSAGE(!setup.Client().Resource<PO::PerformanceOverlayConfig>()->visible, "[pvp-pause-overlay-hidden] hidden again");
-    CHECK_MESSAGE(OverlayRootOf(setup, &state) == nullptr, "[pvp-pause-overlay-hidden] no overlay root");
-    CHECK(!PC::LoadSettings(path).settings.performanceOverlay);
-}
-
 TEST_CASE("client: without its own player from the Match the loading screen does not end") {
     Setup setup;
     setup.holdMatch = true;  // nothing comes from the Match
@@ -7194,13 +7157,14 @@ TEST_CASE("client: settings: the sizes offered in turn, applied to the window an
                         "[pvp-settings-fixed-sizes] a size not offered is not read");
     CHECK_FALSE(PC::DecodeSettings("{\"version\":2,\"resolution\":[1280,720],\"windowMode\":\"windowed\",\"vsync\":true}", error).has_value());
     CHECK(PC::NextResolution({2560, 1440}) == GYO::Engine::Math::Vec2i{1280, 720});
+    chosen.performanceOverlay = false;  // no row of the page
     TempDirectory directory;
     const std::string path = directory.Utf8() + "/settings.json";
     REQUIRE(static_cast<bool>(PC::WriteLocalText(path, "not json")));
     const PC::LoadedSettings bad = PC::LoadSettings(path);
     CHECK_MESSAGE((bad.settings == PC::ClientSettings{} && !bad.problem.empty()), "[pvp-settings-bad-file] the defaults, and why");
 
-    // The menu's settings: next size twice, borderless, VSync off, the performance overlay shown, apply.
+    // The menu's settings: next size twice, borderless, VSync off, apply.
     Setup setup(1, 4, 0, PC::ScreenChange{}, directory.Utf8());
     PC::ClientStart* start = setup.client->Buffer().Find<PC::ClientStart>();
     REQUIRE(start != nullptr);
@@ -7231,12 +7195,6 @@ TEST_CASE("client: settings: the sizes offered in turn, applied to the window an
     CHECK_MESSAGE(setup.Binding("value_1") == "1920 × 1080（ウィンドウ時）", "fullscreen has the screen's size: " << setup.Binding("value_1"));
     TabTo(setup, "row_3");
     setup.Press(I::KeyCode::Enter);  // VSync off
-    ControlsTab(setup);
-    TabTo(setup, "row_3");
-    CHECK((setup.Binding("name_3") == "パフォーマンス表示" && setup.Binding("value_3") == "オフ"));
-    setup.Press(I::KeyCode::Enter);  // the performance overlay shown, not applied yet
-    CHECK(setup.Binding("value_3") == "オン");
-    CHECK_MESSAGE(!setup.Client().Resource<PO::PerformanceOverlayConfig>()->visible, "[pvp-settings-overlay-not-applied]");
     TabTo(setup, "apply");
     setup.Press(I::KeyCode::Enter);  // apply
     setup.Frames(1);
@@ -7247,7 +7205,6 @@ TEST_CASE("client: settings: the sizes offered in turn, applied to the window an
     setup.Frames(1);  // the Render World's Extract copies VSync
     CHECK_MESSAGE(setup.client->World("Render").GetWorld().Resource<R::Presentation>()->presentMode == R::PresentMode::AutoNoVsync,
                   "[pvp-settings-vsync] VSync off reaches render's Presentation");
-    CHECK_MESSAGE(setup.Client().Resource<PO::PerformanceOverlayConfig>()->visible, "[pvp-settings-overlay] applied: the overlay is shown");
     CHECK_MESSAGE(setup.Binding("settings_status").find("保存しました") != std::string::npos, setup.Binding("settings_status"));
     const PC::LoadedSettings saved = PC::LoadSettings(path);
     CHECK_MESSAGE((saved.problem.empty() && saved.settings == chosen), "[pvp-settings-saved] " << saved.problem);
@@ -7255,7 +7212,38 @@ TEST_CASE("client: settings: the sizes offered in turn, applied to the window an
     setup.Client().ResourceMut<PC::ScreenRequest>()->next = PC::ScreenChange{.screen = PC::Screen::Lobby};
     setup.Frame();
     CHECK_MESSAGE(*setup.Client().Resource<PC::ClientSettings>() == chosen, "[pvp-settings-carried]");
-    CHECK_MESSAGE(setup.Client().Resource<PO::PerformanceOverlayConfig>()->visible, "[pvp-settings-overlay-carried] the next screen shows it too");
+}
+
+TEST_CASE("client: settings: the performance overlay has no row; left on in the file it is shown, the developer mode on or off") {
+    TempDirectory directory;
+    const std::string path = directory.Utf8() + "/settings.json";
+    REQUIRE(static_cast<bool>(PC::WriteLocalText(
+        path, "{\"version\":1,\"resolution\":[1280,720],\"windowMode\":\"windowed\",\"vsync\":true,\"performanceOverlay\":true}")));
+    Setup setup(1, 4, 0, PC::ScreenChange{}, {}, std::nullopt, {}, 0, [&path](PC::ClientStart& start) {
+        start.settingsPath = path;
+        start.settings = PC::LoadSettings(path).settings;
+    });
+    const auto visible = [&setup] { return setup.Client().Resource<PO::PerformanceOverlayConfig>()->visible; };
+    REQUIRE_FALSE(setup.Client().Resource<PC::ClientSettings>()->developerMode);
+    CHECK_MESSAGE(visible(), "[pvp-overlay-from-file] from the first frame");
+    OpenMenuSettings(setup);
+    CHECK_MESSAGE(visible(), "[pvp-overlay-from-file]");
+    ControlsTab(setup);
+    std::vector<std::string> rows;
+    for (const char* name : {"name_0", "name_1", "name_2", "name_3"}) rows.push_back(setup.Binding(name));
+    CHECK_MESSAGE((rows == std::vector<std::string>{"マウス感度", "上下の感度の倍率", "上下反転", "開発者モード"}), "[pvp-settings-no-overlay-row]");
+    CHECK_MESSAGE(PageBinding(setup, "settings", "shown_4") == "false", "[pvp-settings-no-overlay-row] and no fifth");
+    // The developer mode on, then off: the overlay stays, on the screen and in the file.
+    for (const bool on : {true, false}) {
+        ClickAt(setup, ElementCentre(setup, "row_3"));
+        ApplySettings(setup);
+        const PC::ClientSettings saved = PC::LoadSettings(path).settings;
+        CHECK(saved.developerMode == on);
+        CHECK_MESSAGE((visible() && saved.performanceOverlay), "[pvp-overlay-any-mode] the developer mode " << on);
+    }
+    const GYO::Engine::Ui::UiRootState* state = nullptr;
+    const auto drawn = [&] { return OverlayRootOf(setup, &state) != nullptr && state != nullptr && state->shown; };
+    CHECK_MESSAGE(FramesUntil(setup, drawn, 400), "[pvp-overlay-any-mode] and drawn with it off");
 }
 
 TEST_CASE("client: settings: the start's settings are the first screen's; what is not applied is dropped when the page is left") {
@@ -7754,17 +7742,17 @@ TEST_CASE("client: settings: the developer mode and its checks are saved, a file
     Setup setup(1, 4, 0, PC::ScreenChange{}, {}, std::nullopt, {}, 0, [&path](PC::ClientStart& start) { start.settingsPath = path; });
     OpenMenuSettings(setup);
     ControlsTab(setup);
-    TabTo(setup, "row_4");
-    CHECK((setup.Binding("name_4") == "開発者モード" && setup.Binding("value_4") == "オフ（押すとオン）"));
+    TabTo(setup, "row_3");
+    CHECK((setup.Binding("name_3") == "開発者モード" && setup.Binding("value_3") == "オフ（押すとオン）"));
     setup.Press(I::KeyCode::ArrowRight);
-    CHECK_MESSAGE(setup.Binding("value_4") == "オフ（押すとオン）", "[pvp-settings-developer-arrows] only pressed: " << setup.Binding("value_4"));
+    CHECK_MESSAGE(setup.Binding("value_3") == "オフ（押すとオン）", "[pvp-settings-developer-arrows] only pressed: " << setup.Binding("value_3"));
     setup.Press(I::KeyCode::Enter);
-    CHECK_MESSAGE(setup.Binding("value_4") == "オン（押すとオフ）", "[pvp-settings-developer-switch] " << setup.Binding("value_4"));
+    CHECK_MESSAGE(setup.Binding("value_3") == "オン（押すとオフ）", "[pvp-settings-developer-switch] " << setup.Binding("value_3"));
     // By the pointer on its words: they lie over the row's button and leave the press to it.
-    ClickAt(setup, ElementCentre(setup, "value_4"));
-    CHECK_MESSAGE(setup.Binding("value_4") == "オフ（押すとオン）", "[pvp-settings-developer-click] " << setup.Binding("value_4"));
-    ClickAt(setup, ElementCentre(setup, "name_4"));
-    CHECK_MESSAGE(setup.Binding("value_4") == "オン（押すとオフ）", "[pvp-settings-developer-click] " << setup.Binding("value_4"));
+    ClickAt(setup, ElementCentre(setup, "value_3"));
+    CHECK_MESSAGE(setup.Binding("value_3") == "オフ（押すとオン）", "[pvp-settings-developer-click] " << setup.Binding("value_3"));
+    ClickAt(setup, ElementCentre(setup, "name_3"));
+    CHECK_MESSAGE(setup.Binding("value_3") == "オン（押すとオフ）", "[pvp-settings-developer-click] " << setup.Binding("value_3"));
     CHECK_FALSE(setup.Client().Resource<PC::ClientSettings>()->developerMode);
     TabTo(setup, "apply");
     setup.Press(I::KeyCode::Enter);
@@ -7784,7 +7772,7 @@ TEST_CASE("client: settings: turning the developer mode on says that it records 
     Setup setup(1, 4, 0, PC::ScreenChange{}, {}, std::nullopt, {}, 0, [&place](PC::ClientStart& start) { start.settingsPath = place + "/settings.json"; });
     OpenMenuSettings(setup);
     ControlsTab(setup);
-    ClickAt(setup, ElementCentre(setup, "value_4"));
+    ClickAt(setup, ElementCentre(setup, "value_3"));
     const std::string on = status(setup);
     CHECK_MESSAGE(on == "適用しました。次の起動から記録を残します（送信なし）\n" + place + "/logs", "[pvp-dev-note] " << on);
     // Every character of it is drawn, its middle inside its place.
@@ -7800,14 +7788,14 @@ TEST_CASE("client: settings: turning the developer mode on says that it records 
     const std::ptrdiff_t characters = std::count_if(on.begin(), on.end(), [](const char c) { return (c & 0xC0) != 0x80 && c != ' ' && c != '\n'; });
     CHECK_MESSAGE(drawn == characters, "[pvp-dev-note-whole] " << drawn << " of " << characters);
     CHECK_MESSAGE(status(setup) == "適用しました。保存しました", "[pvp-dev-note-turned-on] it was on already");
-    ClickAt(setup, ElementCentre(setup, "value_4"));
+    ClickAt(setup, ElementCentre(setup, "value_3"));
     CHECK_MESSAGE(status(setup) == "適用しました。保存しました", "[pvp-dev-note-turned-on] turned off");
 
     // Not saved, it is off at the next start.
     Setup nowhere(1, 4, 0, PC::ScreenChange{});
     OpenMenuSettings(nowhere);
     ControlsTab(nowhere);
-    ClickAt(nowhere, ElementCentre(nowhere, "value_4"));
+    ClickAt(nowhere, ElementCentre(nowhere, "value_3"));
     CHECK_MESSAGE(status(nowhere) == "適用しました（保存先がないため、保存していません）", "[pvp-dev-note-unsaved]");
 
     // From a game's pause too.
@@ -7817,8 +7805,10 @@ TEST_CASE("client: settings: turning the developer mode on says that it records 
     OpenPause(game);
     OpenPauseSettings(game);
     ControlsTab(game);
-    ClickAt(game, ElementCentre(game, "value_4"));
+    ClickAt(game, ElementCentre(game, "value_3"));
     CHECK_MESSAGE(status(game).ends_with(place + "/logs"), "[pvp-dev-note-in-game] " << game.Binding("settings_status"));
+    CHECK_MESSAGE(CanvasShown(game, "settings"), "[pvp-settings-in-game-stays] the page stays");
+    CHECK_MESSAGE(PC::LoadSettings(place + "/of-a-game.json").settings.developerMode, "[pvp-settings-in-game-saved]");
 }
 
 TEST_CASE("client: gateway: what is logged from the sign-in to the room's game has no token, device id, key or name in it") {
@@ -7991,18 +7981,17 @@ TEST_CASE("client: settings page: 初期値に戻す sets back the tab shown, in
     OpenMenuSettings(setup);
     ControlsTab(setup);
     ClickAt(setup, ElementCentre(setup, "defaults"));
-    const std::vector<std::string> values{setup.Binding("value_0"), setup.Binding("value_1"), setup.Binding("value_2"), setup.Binding("value_3"),
-                                          setup.Binding("value_4")};
-    CHECK_MESSAGE((values == std::vector<std::string>{"1.00", "1.00", "オフ", "オフ", "オフ（押すとオン）"}), "[pvp-settings-defaults]");
+    const std::vector<std::string> values{setup.Binding("value_0"), setup.Binding("value_1"), setup.Binding("value_2"), setup.Binding("value_3")};
+    CHECK_MESSAGE((values == std::vector<std::string>{"1.00", "1.00", "オフ", "オフ（押すとオン）"}), "[pvp-settings-defaults]");
     CHECK_MESSAGE(*setup.Client().Resource<PC::ClientSettings>() == chosen, "[pvp-settings-defaults-not-applied]");
     ApplySettings(setup);
     PC::ClientSettings expected = chosen;
     expected.mouseSensitivity = PC::ClientSettings{}.mouseSensitivity;
     expected.mouseVerticalScale = PC::ClientSettings{}.mouseVerticalScale;
     expected.mouseInvertY = false;
-    expected.performanceOverlay = false;
     expected.developerMode = false;
-    CHECK_MESSAGE(*setup.Client().Resource<PC::ClientSettings>() == expected, "[pvp-settings-defaults-tab] the name, the picture and the volume stay");
+    CHECK_MESSAGE(*setup.Client().Resource<PC::ClientSettings>() == expected,
+                  "[pvp-settings-defaults-tab] the name, the picture, the volume and what the console was told stay");
 }
 
 TEST_CASE("client: settings page: from a game's pause and back to it, by Esc and キャンセル; the Match goes on, and the player does nothing by the page's keys") {
@@ -8184,6 +8173,48 @@ TEST_CASE("client: the developer console: its key opens it only in the developer
     OpenConsole(setup);
     setup.Press(I::KeyCode::Escape);
     REQUIRE_MESSAGE(FramesUntil(setup, [&] { return setup.Root() == 0 && PC::StatusOf(setup.Client()).captured; }, 20), "[pvp-console-closes] by Esc");
+}
+
+TEST_CASE("client: the developer console: show_performance shows and hides the performance overlay, alone or with others, saved, on every screen") {
+    TempDirectory directory;
+    const std::string path = directory.Utf8() + "/settings.json";
+    Setup setup(1, 4, 0, std::nullopt, directory.Utf8(), std::nullopt, {}, 0, [&path](PC::ClientStart& start) {
+        start.settingsPath = path;
+        start.settings.developerMode = true;
+    });
+    const auto run = [&setup](const std::string& line) {
+        TypeText(setup, line);
+        setup.Press(I::KeyCode::Enter);
+        setup.Next().keys.push_back(Key(I::KeyCode::Enter, I::ButtonState::Released));
+        setup.Frames(2);
+    };
+    const auto visible = [&setup] { return setup.Client().Resource<PO::PerformanceOverlayConfig>()->visible; };
+    const GYO::Engine::Ui::UiRootState* state = nullptr;
+    const auto drawn = [&] { return OverlayRootOf(setup, &state) != nullptr && state != nullptr && state->shown; };
+    setup.Shown();
+    CHECK_MESSAGE((!visible() && OverlayRootOf(setup, &state) == nullptr), "[pvp-overlay-default-hidden]");
+    // Where the game does not let the checks be, too: it shows nothing of the game.
+    setup.Client().ResourceMut<PC::DeveloperRights>()->checks = false;
+    OpenConsole(setup);
+    run("show_performance 1");
+    CHECK_MESSAGE(visible(), "[pvp-overlay-console] " << setup.Binding("output"));
+    CHECK_MESSAGE(PC::LoadSettings(path).settings.performanceOverlay, "[pvp-overlay-console-saved]");
+    REQUIRE_MESSAGE(FramesUntil(setup, drawn, 400), "[pvp-overlay-root] the Frame World has the overlay's root");
+    CHECK_MESSAGE(!OverlayRootOf(setup, &state)->acceptsInput, "[pvp-overlay-no-input]");
+    CHECK_MESSAGE(!state->failure, "[pvp-overlay-laid-out] " << (state->failure ? state->failure->message : std::string()));
+    // The menu, which has no console, and a game alone.
+    setup.Client().ResourceMut<PC::ScreenRequest>()->next = PC::ScreenChange{};
+    setup.Frame();
+    CHECK_MESSAGE((visible() && FramesUntil(setup, drawn, 400)), "[pvp-settings-overlay-carried] the menu shows it too");
+    setup.Client().ResourceMut<PC::ScreenRequest>()->next =
+        PC::ScreenChange{.screen = PC::Screen::SoloGame, .arena = "safehouse_team", .expedition = "safehouse_team", .stage = "safehouse"};
+    setup.Frame();
+    PlaySolo(setup);
+    CHECK_MESSAGE((visible() && FramesUntil(setup, drawn, 400)), "[pvp-settings-overlay-carried] and a game alone");
+    OpenConsole(setup);
+    run("show_performance 0");
+    CHECK_MESSAGE((!visible() && OverlayRootOf(setup, &state) == nullptr), "[pvp-overlay-console-hidden] hidden again");
+    CHECK_FALSE_MESSAGE(PC::LoadSettings(path).settings.performanceOverlay, "[pvp-overlay-console-saved]");
 }
 
 TEST_CASE("client: the developer console: what an input method composes is shown, and its Enter and Esc are not the console's") {
@@ -14958,12 +14989,19 @@ TEST_CASE("client: rooms: on 16:9, 16:10 and 21:9 the menu, the rooms, and the l
         REQUIRE(FramesUntil(room, [&] { return PageBinding(room, "room", "owner") == "true"; }));
         fits(room, "room", "room_bar", "room_stage");
     }
-    Setup setup(1, 4, 0, PC::ScreenChange{}, directory.Utf8());
+    // The map's work is held back while the loading page is measured: on slow frames the game would be loaded, and the page
+    // gone, before its last size.
+    HeldJobs jobs;
+    Setup setup(1, 4, 0, PC::ScreenChange{}, directory.Utf8(), std::nullopt, {}, 0, {}, &jobs);
     fits(setup, "menu", "menu_bar", "menu_stage");
     setup.Press(I::KeyCode::Enter);  // シングルプレイ
     fits(setup, "solo_room", "solo_bar", "solo_stage");
     setup.Press(I::KeyCode::Space);
     fits(setup, "loading", "loading_low", "loading_stage");
+    setup.afterMatchFrame = [&] {
+        while (jobs.RunOne()) {
+        }
+    };
     PlaySolo(setup);
     TapEscape(setup);
     fits(setup, "pause", "", "pause");
