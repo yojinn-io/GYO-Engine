@@ -13,6 +13,7 @@
 #include <cstdint>
 #include <memory>
 #include <optional>
+#include <utility>
 #include <vector>
 
 // How a map is looked at: the eye and what moves it, the height the map is cut at, a person to compare with, and the
@@ -50,6 +51,8 @@ public:
     [[nodiscard]] double Step() const noexcept { return step_; }
     [[nodiscard]] bool HasLooked() const noexcept { return !lookAtAll_; }
     void Aim(const ObjectBox& box);
+    // All of the map, from where a map that is opened first is seen.
+    void LookAtAll() noexcept { lookAtAll_ = true; }
     // What is from this height up is not shown; kNoCut: all of it is.
     void CutAt(float height);
     [[nodiscard]] float Cut() const noexcept { return cut_; }
@@ -58,8 +61,8 @@ public:
 
     // The view takes the space there is, and the mouse there moves the eye: about the box when there is one.
     [[nodiscard]] Seen Draw(const Solid& walls, const std::optional<ObjectBox>& around, Picture& picture);
-    // The slider of the cut and the button of the person, over the view.
-    void DrawTools(const editor::gui::Speech& speech, const Solid& walls);
+    // The slider of the cut and the button of the person, over the view. Returns how far down the buttons at the left go.
+    [[nodiscard]] float DrawTools(const editor::gui::Speech& speech, const Solid& walls);
 
     struct Person final {
         GYO::Engine::Math::Vec3 foot;
@@ -69,12 +72,18 @@ public:
 
 private:
     void Navigate(const Solid& walls, const std::optional<ObjectBox>& around);
+    void Zoom(const Solid& walls, const std::optional<ObjectBox>& around, float notches);
     void Show(Picture& picture);
     void ShowPerson(Picture& picture) const;
 
     [[nodiscard]] GYO::Engine::Math::Ray Ahead() const;
-    // How far what is in the middle of the view is.
-    [[nodiscard]] float Distance(const Solid& walls) const;
+    // The point in the middle of the view that the eye goes about: what is there when it is first asked for, then as far
+    // ahead as the eye was brought to it, so that going nearer and back ends where it began.
+    [[nodiscard]] GYO::Engine::Math::Vec3 LookedAt(const Solid& walls);
+    [[nodiscard]] float Nearest() const noexcept;
+    // A ball with all of the map's ground in it.
+    [[nodiscard]] std::pair<GYO::Engine::Math::Vec3, float> Whole() const;
+    [[nodiscard]] float Aspect() const noexcept { return size_.x / size_.y; }
     // On the ground in the middle of the view; nowhere where it has none.
     void StandPerson(const Solid& walls);
 
@@ -94,6 +103,14 @@ private:
     bool personChanged_ = true;
 
     editor::gui::FlyView eye_;
+    std::optional<float> away_; // from the eye to LookedAt
+    // What the wheel goes about stays the same until something else moves the eye or is chosen: as many notches back
+    // are the way back, also when the chosen thing comes into the view on the way.
+    struct Zooming final {
+        std::optional<std::array<float, 3>> chosen;
+        bool isAboutIt = false;
+    };
+    std::optional<Zooming> zooming_;
     ImVec2 corner_{};
     ImVec2 size_{1, 1};
     bool lookAtAll_ = true;

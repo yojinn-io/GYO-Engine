@@ -61,15 +61,15 @@
       },
       "against_wall": false,
       "fields": [
-        {"name": "hinge", "type": "position", "label": {"ja": "蝶番の位置", "en": "Hinge"}, "unit": "m"},
+        {"name": "hinge", "type": "position", "label": {"ja": "蝶番の位置", "en": "Hinge position"}, "unit": "m"},
         {"name": "yaw", "type": "angle", "label": {"ja": "向き", "en": "Direction"}, "initial": 0.0},
         {"name": "width", "type": "number", "label": {"ja": "幅", "en": "Width"}, "unit": "m", "above": 0.0, "initial": 1.0},
         {"name": "height", "type": "number", "label": {"ja": "高さ", "en": "Height"}, "unit": "m", "above": 0.0, "initial": 2.1},
         {"name": "thickness", "type": "number", "label": {"ja": "厚さ", "en": "Thickness"}, "unit": "m", "above": 0.0, "initial": 0.1},
-        {"name": "swing", "type": "angle", "label": {"ja": "開く角度", "en": "Swing"}, "help": {"ja": "マイナスなら反対側に開きます", "en": "Negative: opens the other way"}, "min": -3.1415927, "max": 3.1415927, "nonzero": true, "initial": 1.5707963},
-        {"name": "open", "type": "boolean", "label": {"ja": "最初から開いている", "en": "Open at the start"}, "initial": false},
+        {"name": "swing", "type": "angle", "label": {"ja": "開く角度", "en": "Opening angle"}, "help": {"ja": "マイナスなら反対側に開きます", "en": "Negative: opens the other way"}, "min": -3.1415927, "max": 3.1415927, "nonzero": true, "initial": 1.5707963},
+        {"name": "open", "type": "boolean", "label": {"ja": "最初から開いている", "en": "Starts open"}, "initial": false},
         {"name": "color", "type": "color", "label": {"ja": "色", "en": "Color"}, "initial": [0.55, 0.35, 0.2]},
-        {"name": "reach", "type": "number", "label": {"ja": "届く距離", "en": "Reach"}, "help": {"ja": "空なら、ルールの距離を使います", "en": "Empty: the rules' distance"}, "unit": "m", "optional": true, "above": 0.0}
+        {"name": "reach", "type": "number", "label": {"ja": "操作できる距離", "en": "Use distance"}, "help": {"ja": "未入力なら、ルールの距離を使います", "en": "If empty, the distance in the rules is used"}, "unit": "m", "optional": true, "above": 0.0}
       ]
     },
     {
@@ -93,8 +93,8 @@
         {"name": "yaw", "type": "angle", "label": {"ja": "向き", "en": "Direction"}, "initial": 0.0},
         {"name": "size", "type": "size", "label": {"ja": "大きさ", "en": "Size"}, "unit": "m", "initial": [0.6, 1.8, 0.3]},
         {"name": "health", "type": "integer", "label": {"ja": "体力", "en": "Health"}, "min": 1, "max": 1000000, "initial": 150},
-        {"name": "reset_seconds", "type": "number", "label": {"ja": "元に戻るまで", "en": "Resets after"}, "unit": "s", "min": 0.0, "initial": 3.0},
-        {"name": "overhead", "type": "choice", "label": {"ja": "頭の上の体力", "en": "Health bar"}, "choices": [{"value": "engaged", "label": {"ja": "撃たれたとき", "en": "When shot"}}, {"value": "always", "label": {"ja": "いつも", "en": "Always"}}], "initial": "engaged"},
+        {"name": "reset_seconds", "type": "number", "label": {"ja": "復活までの時間", "en": "Resets after"}, "unit": "s", "min": 0.0, "initial": 3.0},
+        {"name": "overhead", "type": "choice", "label": {"ja": "体力バーの表示", "en": "Health bar"}, "choices": [{"value": "engaged", "label": {"ja": "撃たれたとき", "en": "When shot"}}, {"value": "always", "label": {"ja": "いつも", "en": "Always"}}], "initial": "engaged"},
         {"name": "name", "type": "text", "label": {"ja": "名前", "en": "Name"}, "optional": true, "max_bytes": 64},
         {"name": "color", "type": "color", "label": {"ja": "色", "en": "Color"}, "initial": [0.8, 0.2, 0.2]}
       ]
@@ -102,7 +102,7 @@
     {
       "kind": "pickups",
       "label": {
-        "ja": "拾う物",
+        "ja": "拾えるアイテム",
         "en": "Pickup"
       },
       "icon": "pickup",
@@ -118,8 +118,8 @@
       "fields": [
         {"name": "at", "type": "position", "label": {"ja": "位置", "en": "Position"}, "unit": "m"},
         {"name": "yaw", "type": "angle", "label": {"ja": "向き", "en": "Direction"}, "initial": 0.0},
-        {"name": "content", "type": "raw", "label": {"ja": "中身", "en": "Content"}},
-        {"name": "respawn", "type": "group", "label": {"ja": "また出てくる", "en": "Respawn"}, "optional": true, "fields": [{"name": "seconds", "type": "number", "label": {"ja": "何秒後", "en": "After"}, "unit": "s", "above": 0.0, "initial": 30.0}]}
+        {"name": "content", "type": "raw", "label": {"ja": "中身", "en": "Contents"}},
+        {"name": "respawn", "type": "group", "label": {"ja": "再出現", "en": "Respawn"}, "optional": true, "fields": [{"name": "seconds", "type": "number", "label": {"ja": "再出現までの時間", "en": "Delay"}, "unit": "s", "above": 0.0, "initial": 30.0}]}
       ]
     },
     {
@@ -143,8 +143,8 @@
         {"name": "yaw", "type": "angle", "label": {"ja": "向き", "en": "Direction"}, "initial": 0.0},
         {"name": "size", "type": "size", "label": {"ja": "大きさ", "en": "Size"}, "unit": "m", "initial": [0.8, 1.8, 0.8]},
         {"name": "color", "type": "color", "label": {"ja": "色", "en": "Color"}, "initial": [0.85, 0.6, 0.2]},
-        {"name": "reach", "type": "number", "label": {"ja": "届く距離", "en": "Reach"}, "help": {"ja": "空なら、ルールの距離を使います", "en": "Empty: the rules' distance"}, "unit": "m", "optional": true, "above": 0.0},
-        {"name": "merchant", "type": "reference", "label": {"ja": "だれ", "en": "Who"}, "list": "merchants"}
+        {"name": "reach", "type": "number", "label": {"ja": "操作できる距離", "en": "Use distance"}, "help": {"ja": "未入力なら、ルールの距離を使います", "en": "If empty, the distance in the rules is used"}, "unit": "m", "optional": true, "above": 0.0},
+        {"name": "merchant", "type": "reference", "label": {"ja": "商人の種類", "en": "Merchant"}, "list": "merchants"}
       ]
     },
     {
@@ -168,7 +168,7 @@
         {"name": "yaw", "type": "angle", "label": {"ja": "向き", "en": "Direction"}, "initial": 0.0},
         {"name": "size", "type": "size", "label": {"ja": "大きさ", "en": "Size"}, "unit": "m", "initial": [1.2, 0.8, 0.8]},
         {"name": "color", "type": "color", "label": {"ja": "色", "en": "Color"}, "initial": [0.45, 0.3, 0.15]},
-        {"name": "reach", "type": "number", "label": {"ja": "届く距離", "en": "Reach"}, "help": {"ja": "空なら、ルールの距離を使います", "en": "Empty: the rules' distance"}, "unit": "m", "optional": true, "above": 0.0}
+        {"name": "reach", "type": "number", "label": {"ja": "操作できる距離", "en": "Use distance"}, "help": {"ja": "未入力なら、ルールの距離を使います", "en": "If empty, the distance in the rules is used"}, "unit": "m", "optional": true, "above": 0.0}
       ]
     },
     {
@@ -192,7 +192,7 @@
         {"name": "yaw", "type": "angle", "label": {"ja": "向き", "en": "Direction"}, "initial": 0.0},
         {"name": "size", "type": "size", "label": {"ja": "大きさ", "en": "Size"}, "unit": "m", "initial": [0.2, 2.2, 1.4]},
         {"name": "color", "type": "color", "label": {"ja": "色", "en": "Color"}, "initial": [0.2, 0.6, 0.3]},
-        {"name": "reach", "type": "number", "label": {"ja": "届く距離", "en": "Reach"}, "help": {"ja": "空なら、ルールの距離を使います", "en": "Empty: the rules' distance"}, "unit": "m", "optional": true, "above": 0.0},
+        {"name": "reach", "type": "number", "label": {"ja": "操作できる距離", "en": "Use distance"}, "help": {"ja": "未入力なら、ルールの距離を使います", "en": "If empty, the distance in the rules is used"}, "unit": "m", "optional": true, "above": 0.0},
         {"name": "cutscene", "type": "reference", "label": {"ja": "出発のカットシーン", "en": "Cutscene"}, "optional": true, "list": "timelines"}
       ]
     },
@@ -217,7 +217,7 @@
         {"name": "yaw", "type": "angle", "label": {"ja": "向き", "en": "Direction"}, "initial": 0.0},
         {"name": "size", "type": "size", "label": {"ja": "大きさ", "en": "Size"}, "unit": "m", "initial": [1.2, 2.4, 1.2]},
         {"name": "color", "type": "color", "label": {"ja": "色", "en": "Color"}, "initial": [0.2, 0.8, 0.9]},
-        {"name": "reach", "type": "number", "label": {"ja": "届く距離", "en": "Reach"}, "help": {"ja": "空なら、ルールの距離を使います", "en": "Empty: the rules' distance"}, "unit": "m", "optional": true, "above": 0.0}
+        {"name": "reach", "type": "number", "label": {"ja": "操作できる距離", "en": "Use distance"}, "help": {"ja": "未入力なら、ルールの距離を使います", "en": "If empty, the distance in the rules is used"}, "unit": "m", "optional": true, "above": 0.0}
       ]
     },
     {
@@ -241,8 +241,8 @@
         {"name": "yaw", "type": "angle", "label": {"ja": "向き", "en": "Direction"}, "initial": 0.0},
         {"name": "size", "type": "size", "label": {"ja": "大きさ", "en": "Size"}, "unit": "m", "initial": [1.0, 0.6, 0.6]},
         {"name": "color", "type": "color", "label": {"ja": "色", "en": "Color"}, "initial": [0.45, 0.32, 0.18]},
-        {"name": "reach", "type": "number", "label": {"ja": "届く距離", "en": "Reach"}, "help": {"ja": "空なら、ルールの距離を使います", "en": "Empty: the rules' distance"}, "unit": "m", "optional": true, "above": 0.0},
-        {"name": "slots", "type": "integer", "label": {"ja": "枠", "en": "Slots"}, "min": 1, "max": 24, "initial": 12},
+        {"name": "reach", "type": "number", "label": {"ja": "操作できる距離", "en": "Use distance"}, "help": {"ja": "未入力なら、ルールの距離を使います", "en": "If empty, the distance in the rules is used"}, "unit": "m", "optional": true, "above": 0.0},
+        {"name": "slots", "type": "integer", "label": {"ja": "枠の数", "en": "Slots"}, "min": 1, "max": 24, "initial": 12},
         {"name": "table", "type": "reference", "label": {"ja": "ドロップ表", "en": "Loot table"}, "help": {"ja": "箱の中身を決める表", "en": "What the chest holds"}, "list": "loot_tables"}
       ]
     },
@@ -266,7 +266,7 @@
         {"name": "at", "type": "position", "label": {"ja": "位置", "en": "Position"}, "unit": "m"},
         {"name": "yaw", "type": "angle", "label": {"ja": "向き", "en": "Direction"}, "initial": 0.0},
         {"name": "spawn", "type": "reference", "label": {"ja": "モンスターの種類", "en": "Monster"}, "list": "monster_spawns"},
-        {"name": "respawn", "type": "group", "label": {"ja": "また出てくる", "en": "Respawn"}, "optional": true, "fields": [{"name": "seconds", "type": "number", "label": {"ja": "何秒後", "en": "After"}, "unit": "s", "above": 0.0, "initial": 30.0}]}
+        {"name": "respawn", "type": "group", "label": {"ja": "再出現", "en": "Respawn"}, "optional": true, "fields": [{"name": "seconds", "type": "number", "label": {"ja": "再出現までの時間", "en": "Delay"}, "unit": "s", "above": 0.0, "initial": 30.0}]}
       ]
     }
   ]

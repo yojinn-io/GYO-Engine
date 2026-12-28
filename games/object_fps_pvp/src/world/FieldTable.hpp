@@ -8,9 +8,9 @@
 //
 //     struct DoorFields final { Math::Vec3 hinge{}; float width = 0.0F; std::optional<float> reach; };
 //     FieldTable<DoorFields>()
-//         .Position("hinge", &DoorFields::hinge, {"蝶番の位置", "Hinge"})
+//         .Position("hinge", &DoorFields::hinge, {"蝶番の位置", "Hinge position"})
 //         .Number("width", &DoorFields::width, {"幅", "Width"}, {.range = {.above = 0}, .initial = 1.0, .unit = "m"})
-//         .Number("reach", &DoorFields::reach, {"届く距離", "Reach"}, {.range = {.above = 0}, .unit = "m"});
+//         .Number("reach", &DoorFields::reach, {"操作できる距離", "Use distance"}, {.range = {.above = 0}, .unit = "m"});
 //
 // A member that is a std::optional is optional in the file: nothing else says it, so it cannot be said wrongly. The
 // struct is the data as the file has it; what a kind makes of it (milli-points, a component) is the kind's reader's.

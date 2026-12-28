@@ -66,6 +66,19 @@ bool operator==(const Scene& a, const Scene& b) {
                               [](const auto& one, const auto& other) { return one == other || one->Text() == other->Text(); });
 }
 
+std::vector<Difference> DifferencesOf(const Scene& mine, const Scene& theirs) {
+    std::vector<Difference> all;
+    for (const auto& one : mine.objects) {
+        const auto other = theirs.Find(one->Id());
+        if (!other) all.push_back({one, Difference::Is::OnlyMine});
+        else if (one->Text() != other->Text()) all.push_back({one, Difference::Is::Other});
+    }
+    for (const auto& one : theirs.objects) {
+        if (!mine.Find(one->Id())) all.push_back({one, Difference::Is::OnlyTheirs});
+    }
+    return all;
+}
+
 Result<SceneFile> SceneFile::Read(const std::string& text) {
     const auto document = Json::Parse(text);
     if (!document) return Base::Err(Invalid("not JSON", Base::CauseDetail(document.error(), "scene")));
