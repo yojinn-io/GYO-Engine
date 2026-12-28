@@ -15,6 +15,7 @@ import warnings
 from pathlib import Path
 from unittest import mock
 
+import catalogs
 import selection
 
 LIBRARY = """#include "lib.hpp"
@@ -1221,17 +1222,17 @@ class Settings(unittest.TestCase):
 
     def test_the_files_and_the_targets_of_file_targets_are_in_this_repository(self):
         # A renamed one would silently fall back to the nearest executable, which the table is there to correct.
-        root = selection.REPOSITORY
-        listed = selection.git("ls-files").splitlines()
-        cmake = "\n".join(re.sub(r"#.*", "", (root / path).read_text(encoding="utf-8")) for path in listed
-                          if path.endswith((".cmake", "CMakeLists.txt")) and (root / path).is_file())
+        # Read at HEAD: L1's build without the SDL Plugins runs this with the products gone from the tree and the index.
+        listed = set(selection.git("ls-tree", "-r", "-z", "--name-only", "HEAD").split("\0"))
+        cmake = "\n".join(re.sub(r"#.*", "", text) for text in catalogs.blobs_at(
+            "HEAD", sorted(path for path in listed if path.endswith((".cmake", "CMakeLists.txt")))).values())
         words = set(re.findall(r"\w+", cmake))
         # A name put together, such as gyo_model_${suite}_tests: what fills it must be a word there too.
         built = set(re.findall(r"(\w+)\$\{\w+\}(\w+)", cmake))
         targets = words | {before + word + after for before, after in built for word in words}
         for path, named in selection.settings()["file_targets"].items():
             with self.subTest(path):
-                self.assertTrue((root / path).is_file(), "the file is gone")
+                self.assertTrue(path in listed, "the file is gone")
                 self.assertTrue(named["target"] in targets, "no CMake file names the target")
 
 
