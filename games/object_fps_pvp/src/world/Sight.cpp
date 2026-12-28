@@ -40,6 +40,18 @@ Base::Result<Math::Vec3, P::Physics3dError> GroundUnder(const Walls& walls, cons
     return Math::Vec3{at.x, below ? top - *below : at.y, at.z};
 }
 
+Base::Result<bool, P::Physics3dError> ClearBetween(const Walls& walls, const Math::Vec3& from, const Math::Vec3& to) {
+    const float distance = Math::Distance(from, to);
+    if (!(distance > 0.0F)) return true;
+    auto wall = P::CastRay(walls, Math::Ray{from, (to - from) * (1.0F / distance)}, distance);
+    if (!wall) return Base::Err(std::move(wall).error());
+    return !wall->has_value();
+}
+
+K::SystemResult PhysicsFailed(const P::Physics3dError& error) {
+    return Base::Err(K::KernelError(K::KernelErrorCode::SystemFailed, "object_fps_pvp: a physics query failed", Base::Describe(error)));
+}
+
 P::Capsule BodyCapsule(const sim::BodySize& size, const PlayerBody& body) {
     const float height = sim::BodyHeight(size, body.crouched != 0);
     const float r = size.radius;

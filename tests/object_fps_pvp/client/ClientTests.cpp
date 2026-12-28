@@ -9420,7 +9420,7 @@ std::shared_ptr<const PW::GameContent> MonsterContent(const std::string& spawn, 
         {"part": "mask", "kind": "box", "offset": [0, 1.6, 0], "half": [0.3, 0.4, 0.3]},
         {"part": "crown", "kind": "box", "offset": [0, 2.3, 0], "half": [0.2, 0.3, 0.2]}]})");
     folder.Write("characters/characters.json", R"({"version": 1, "player": "player", "characters": ["player", "hooded_spirit", "totem"]})");
-    folder.Write("spawns/totem.json", R"({"version": 1, "id": "totem", "character": "totem"})");
+    folder.Write("spawns/totem.json", R"({"version": 2, "id": "totem", "character": "totem"})");
     folder.Write("spawns/spawns.json", R"({"version": 1, "spawns": ["hooded_spirit.json", "totem.json"]})");
     std::string error;
     auto loaded = PW::LoadGameContent(folder.root.string(), error);

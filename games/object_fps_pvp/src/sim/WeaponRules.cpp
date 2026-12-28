@@ -21,11 +21,7 @@ std::uint32_t MilliPoints(const Json::Value& value, const std::string_view what)
     return static_cast<std::uint32_t>(milli);
 }
 
-double PositiveSeconds(const Json::Value& value, const std::string_view what) {
-    const double seconds = data::Number(value, what);
-    if (!std::isfinite(seconds) || !(seconds > 0)) throw std::runtime_error(std::string{what} + " is not a finite positive number");
-    return seconds;
-}
+using data::PositiveSeconds;
 
 // A name: a string of 1 byte or more.
 std::string Named(const Json::Value& value, const std::string_view what) {
@@ -74,12 +70,13 @@ std::optional<WeaponDefinition> ParseWeapon(const std::string_view text, std::st
     try {
         const auto document = data::ParseDocument(text);
         const auto json = data::AsObject(document.Root(), "the weapon");
-        if (data::Integer(data::Member(json, "version"), "version") != 2) throw std::runtime_error("unsupported version");
+        if (data::Integer(data::Member(json, "version"), "version") != 3) throw std::runtime_error("unsupported version");
         const auto rules = data::AsObject(data::Member(json, "rules"), "rules");
         WeaponDefinition weapon;
         weapon.rules.shotDamage = MilliPoints(data::Member(rules, "shot_damage"), "shot_damage");
         weapon.rules.maximumShotDamage = MilliPoints(data::Member(rules, "maximum_shot_damage"), "maximum_shot_damage");
         weapon.rules.shotRange = data::Positive(data::Member(rules, "shot_range"), "shot_range");
+        weapon.rules.noiseMetres = data::NonNegative(data::Member(rules, "noise_metres"), "noise_metres");
         weapon.rules.cooldownSeconds = PositiveSeconds(data::Member(rules, "cooldown_seconds"), "cooldown_seconds");
         weapon.rules.hideSeconds = PositiveSeconds(data::Member(rules, "hide_seconds"), "hide_seconds");
         weapon.rules.drawSeconds = PositiveSeconds(data::Member(rules, "draw_seconds"), "draw_seconds");
