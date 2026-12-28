@@ -12,7 +12,9 @@
 #include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <future>
 #include <memory>
+#include <string>
 #include <thread>
 
 using namespace editor;
@@ -243,10 +245,40 @@ TEST_CASE("the game is asked in the contract's words, and its answer read") {
     CHECK(answer.problems[1].Message(Words::Foundation(), Language::English) == "The game cannot read this");
     CHECK(fs::is_empty(folder / "work"));
 
-    CHECK(ReadFile(folder / "asked_about.json") == kCandidate.text);
+    REQUIRE(AskedAbout(folder).size() == 1);
+    CHECK(ReadFile(AskedAbout(folder).front()) == kCandidate.text);
 
     // The contract's example of a question, to the byte.
     CHECK(WriteCheckRequest({kContent, {{kCandidate.path, "/work/candidate.json"}}}) == ReadFile(kContract / "check_request.json"));
+}
+
+TEST_CASE("a question asked while another waits has files of its own: both are answered") {
+    const auto all = WorkFolder("check-two");
+    // Often, as what goes wrong between the two is a matter of when; until it does, as each may then wait to the end.
+    bool isAnswered = true;
+    for (int round = 0; round < 20 && isAnswered; ++round) {
+        CAPTURE(round);
+        const auto folder = all / std::to_string(round);
+        WriteFile(folder / "given_answer.json", ReadFile(kContract / "check_answer_problems.json"));
+        WriteFile(folder / "given_wait", "");
+        const auto ask = [&](const std::string& text) {
+            return std::async(std::launch::async, [&folder, text] {
+                const auto answer = CheckGame(ProbeBuild(), kContent, {kCandidate.path, text}, Utf8(folder / "work"));
+                return answer ? std::string() : GYO::Engine::Base::Describe(answer.error());
+            });
+        };
+        auto first = ask("1");
+        auto second = ask("2");
+        const auto end = std::chrono::steady_clock::now() + std::chrono::seconds(20);
+        while (AskedAbout(folder).size() < 2 && std::chrono::steady_clock::now() < end) std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        fs::remove(folder / "given_wait");
+        const std::string wrong = first.get() + second.get();
+        CHECK(wrong == "");
+        std::string asked;
+        for (const fs::path& one : AskedAbout(folder)) asked += ReadFile(one);
+        CHECK((asked == "12" || asked == "21"));
+        isAnswered = wrong.empty() && asked.size() == 2;
+    }
 }
 
 TEST_CASE("an answer whose problem names its file wrongly is not taken for one with nothing to hold a save back") {
