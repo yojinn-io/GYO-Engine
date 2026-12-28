@@ -61,6 +61,12 @@ struct CarriedPlace final {
     std::array<float, 2> atOpened{};  // whatever is opened: a holder searched or the stash
     friend bool operator==(const CarriedPlace&, const CarriedPlace&) = default;
 };
+// The window of a container shut where it is, over the other column than the carried (none of what one drags to is hidden).
+struct WindowPlace final {
+    std::array<float, 2> at{};        // in the page's inv_stage, nothing opened
+    std::array<float, 2> atOpened{};  // whatever is opened
+    friend bool operator==(const WindowPlace&, const WindowPlace&) = default;
+};
 struct CorpsePlace final {
     std::array<float, 2> pocket{};  // where the grids begin, from the top left of the opened's list
     std::array<float, 2> pack{};
@@ -69,6 +75,7 @@ struct CorpsePlace final {
 struct InventoryLayout final {
     std::vector<SlotPlace> places;
     CarriedPlace carried;
+    WindowPlace window;
     CorpsePlace corpse;
     SlotGrid pocket;
     SlotGrid pack;
@@ -78,15 +85,16 @@ struct InventoryLayout final {
     friend bool operator==(const InventoryLayout&, const InventoryLayout&) = default;
 };
 
-// The inventory page's presentation file (ui/inventory.json): the tooltip's settings (none: no tooltip shows) and where
-// the slots stand (none: no slot shows).
+// The inventory page's presentation file (ui/inventory.json): the tooltip's settings (none: no tooltip shows), where the
+// slots stand (none: no slot shows) and within how long two clicks on an item are a double one (none: none is).
 struct InventorySettings final {
     std::optional<TooltipSettings> tooltip;
     std::optional<InventoryLayout> layout;
+    std::optional<double> doubleClickSeconds;
 };
-// Reads it (version 4: "tooltip": delay_seconds, rearm_pixels, offset_pixels, each not negative; "places": by slot, list
-// "weapon" or "gear", at, at_corpse and, or not, at_searched; "carried": at and at_opened; "corpse": pocket and pack;
-// "grids": pocket, pack and opened, each columns, rows and step; the last four come together); none, with error.
+// Reads it (version 5: "double_click_seconds": not negative; "tooltip": delay_seconds, rearm_pixels, offset_pixels, each not negative; "places": by slot, list
+// "weapon" or "gear", at, at_corpse and, or not, at_searched; "carried" and "window": each at and at_opened; "corpse": pocket and
+// pack; "grids": pocket, pack and opened, each columns, rows and step; the last five come together); none, with error.
 [[nodiscard]] std::optional<InventorySettings> ParseInventorySettings(const std::string& text, std::string& error);
 // What it does not write, one line each.
 [[nodiscard]] std::vector<std::string> LeftOut(const InventorySettings& settings);
