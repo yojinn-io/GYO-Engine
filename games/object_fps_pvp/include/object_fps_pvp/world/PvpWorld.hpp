@@ -141,6 +141,8 @@ struct GameContent final {
     // The loot tables, in loot/loot.json's order (world/Loot.hpp).
     std::vector<LootTable> loot;
     character::CharacterTable characters;
+    // What the monsters think with (brains/brains.json, in its order; world/Brains.hpp).
+    std::vector<sim::Brain> brains;
     std::vector<MonsterSpawn> monsterSpawns;
     // The players' default weapon (its default_weapon resolved): an index into weapons.
     std::uint32_t defaultWeapon = 0;
@@ -190,14 +192,15 @@ struct ContentMismatch final {
 [[nodiscard]] GameRules GameRulesOf(const GameContent& content, const RuleTables& tables, std::size_t arena);
 
 // Reads the content under root (the game's asset directory), with the scene kinds' table (by default the game's).
-// nullopt with error naming the file and what was wrong: a file that does not read or parse (an arena, a rule layer, a
-// team rule, a rule table, the weapon table or a weapon, the item table or an item, a character), a default weapon not in the weapon
-// table or with a magazine, the monster spawns (world::LoadMonsterSpawns), rules that do not
-// compose (world::LoadRules), an item whose weapon is not in the weapon table, an item of a slot kind the players'
-// character has no slot of, two items of one id, an arena spawn that leaves no room for the players' radius to the bounds, or
-// an expedition that does not read or resolve (world/Expeditions.hpp) or of another's id. Whether its map
-// reads, and its spawns are free of its walls, is known when a World reads the map (MapLoad). An arena's scene that
-// does not read or parse (world::ParseScene) is that arena's failure.
+// nullopt with error naming the file and what was wrong: a file that does not read or parse (an arena, a rule layer,
+// a team rule, a rule table, the weapon table or a weapon, the item table or an item, a character), a default weapon
+// not in the weapon table or with a magazine, the brains (world::LoadBrains), the monster spawns
+// (world::LoadMonsterSpawns), rules that do not compose (world::LoadRules), an item whose weapon is not in the
+// weapon table, an item of a slot kind the players' character has no slot of, two items of one id, an arena spawn
+// that leaves no room for the players' radius to the bounds, or an expedition that does not read or resolve
+// (world/Expeditions.hpp) or of another's id. Whether its map reads, and its spawns are free of its walls, is known
+// when a World reads the map (MapLoad). An arena's scene that does not read or parse (world::ParseScene) is that
+// arena's failure.
 [[nodiscard]] std::optional<GameContent> LoadGameContent(const std::string& root, std::string& error,
                                                          const std::vector<SceneKind>& kinds = SceneKinds());
 
