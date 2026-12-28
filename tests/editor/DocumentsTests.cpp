@@ -612,3 +612,40 @@ TEST_CASE("the command line does what the window does, and says how it ended") {
     CHECK(RunCommand(Said{"data.list", Utf8(project.example.root / "nowhere"), "items"}, "user", &PlanSave, out, out) == 3);
     CHECK(CommandsHelp().find("gyo_editor data.set <game folder> <kind> <record> <field> <value>") != std::string::npos);
 }
+
+TEST_CASE("the command line's check is right only when the game read all of what is here and nobody finds an error") {
+    const DataGame project("documents-check");
+    std::string assets;
+    const Records all = project.example.Read();
+    for (const RecordKind& kind : all.Kinds().records) {
+        for (const Entry& entry : *all.Of(kind.name)) {
+            assets += (assets.empty() ? "" : ", ") + (R"({"id": "example.n)" + std::to_string(assets.size()) + R"(", "type": "text", "path": ")" + entry.path + "\"}");
+        }
+    }
+    project.example.Write("asset_catalog.json", R"({"version": 1, "assets": [)" + assets + "]}");
+    WriteFile(project.example.root / "build/target/_build/core/content/example/bake.json",
+              std::string(R"({"version": 1, "programs": {"inspect": ")") + GYO_EDITOR_INSPECT_PROBE + "\"}}");
+    std::string said;
+    const auto check = [&](const std::string& checked, const std::string& problems) {
+        WriteFile(project.Kept().Folder() + "/given_answer.json",
+                  R"({"schema": "gyo.check_answer", "version": 1, "checked": [)" + checked + R"(], "problems": [)" + problems + "]}");
+        std::ostringstream out;
+        const int status = RunCommand(Said{"data.check", Utf8(project.example.root)}, Utf8(project.example.root / "user"), &PlanSave, out, out);
+        said = out.str();
+        return status;
+    };
+    const auto keep = [&](const std::string& written, const std::string& instead) {
+        std::string text = project.Text(kCrate);
+        REQUIRE(text.find(written) != std::string::npos);
+        REQUIRE(project.Kept().Keep(KeptKind::Draft, kCrate, {text.replace(text.find(written), written.size(), instead), VersionOf(project.Text(kCrate))}).has_value());
+    };
+    const std::string crate = "\"" + kCrate + "\"";
+    keep("\"table\": \"kit\"", "\"item\": \"pack\"");
+    CHECK(check(crate, "") == 0);
+    CHECK(check("", "") == 5);
+    CHECK(said.find("the game did not read " + kCrate + "\n") != std::string::npos);
+    CHECK(check(crate, R"({"path": "loot/kit.json", "detail": "too few"})") == 5);
+    keep("\"table\": \"kit\"", "\"item\": \"gone\"");
+    CHECK(check(crate, "") == 5);
+    CHECK(said.find("error " + kCrate) != std::string::npos);
+}
