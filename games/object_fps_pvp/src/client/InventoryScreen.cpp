@@ -2,14 +2,14 @@
 
 #include "client/ControlsState.hpp"
 #include "client/DepartureView.hpp"
-#include "client/FixtureView.hpp"
+#include "client/FocusCardView.hpp"
 #include "client/GameOrigin.hpp"
-#include "client/GroundView.hpp"
 #include "client/ItemRequestsSent.hpp"
 #include "client/Overlay.hpp"
 #include "client/OwnHurt.hpp"
 #include "client/Pages.hpp"
 #include "client/SystemMounts.hpp"
+#include "client/WorldReads.hpp"
 #include "client/WornSave.hpp"
 #include "gyo/GameConfig.hpp"
 #include "object_fps_pvp/client/CarriedPlacer.hpp"
@@ -17,6 +17,7 @@
 #include "object_fps_pvp/client/Stash.hpp"
 #include "object_fps_pvp/sim/CombatRules.hpp"
 #include "object_fps_pvp/world/ItemTree.hpp"
+#include "object_fps_pvp/world/PlayerActions.hpp"
 #include "object_fps_pvp/world/PvpWorld.hpp"
 #include "object_fps_pvp/world/Search.hpp"
 
@@ -50,16 +51,6 @@ namespace Ui = GYO::Engine::Ui;
 namespace WT = GYO::Engine::WorldTime;
 
 namespace {
-
-// T's value in the World, or null (also when the World does not register T).
-template <class T>
-const T* FindResource(const K::World& world) {
-    return world.Types().ResourceIdOf<T>() ? world.Resource<T>() : nullptr;
-}
-template <class T>
-const T* FindComponent(const K::World& world, const K::EntityId id) {
-    return world.Types().ComponentIdOf<T>() ? world.Get<T>(id) : nullptr;
-}
 
 // The regions a holder's tree shows: the holder's own slots (item: the holder as an item; none for a player), then each
 // container in it, in the tree's order, whose item shows (shows: whether an item of the tree is shown to the own player;
@@ -224,9 +215,6 @@ struct ShownStash final {
 };
 constexpr K::EntityId kStashHolder = CarriedPlacer::kRoot - 1;
 
-struct ForgetOpenedSystem final {
-    static constexpr std::string_view kName = "object_fps_pvp.ForgetOpened";
-};
 struct CloseInventorySystem final {
     static constexpr std::string_view kName = "object_fps_pvp.CloseInventory";
 };
@@ -357,9 +345,17 @@ std::string SlotText(const InventorySnapshot& inventory, const InventoryRow& row
     return slot != nullptr ? slot->name : "no slot";
 }
 
-// A drag released on no slot moves nothing: the page says so.
-void Miss(InventoryGesture& g, const InventoryRow& from, const present::UiLines& lines) {
-    g.refused = present::Say(lines, present::UiLine::ItemMissed, {}).value_or(std::string());
+// Why an item of a page may not be dropped now (none: it may).
+std::optional<PW::ItemRefusal> DropRefusal(const PW::GameRules& rules, const ClientView& view, const InventoryItemSnapshot& item) {
+    std::optional<PW::Item> dropped;
+    if (const auto definition = PW::FindItem(rules, item.item)) dropped = PW::Item{*definition};
+    // A page is open only while the own player lives.
+    return PW::JudgeAction({.action = PW::PlayerAction::Drop, .rules = rules, .playing = view.begun, .alive = true, .item = dropped ? &*dropped : nullptr});
+}
+
+// A drag released on no slot moves nothing: the page says so (refused: why it is not dropped either, where that is why).
+void Miss(InventoryGesture& g, const InventoryRow& from, const present::UiLines& lines, const std::optional<PW::ItemRefusal> refused = std::nullopt) {
+    g.refused = present::Say(lines, refused ? RefusalLine(*refused) : present::UiLine::ItemMissed, {}).value_or(std::string());
     Note(from.item->item + " from " + SlotText(g.shown, from) + ": released on no slot");
 }
 
@@ -495,11 +491,12 @@ Ui::UiBindings WithGestures(Ui::UiBindings bindings, const InterfaceLines& lines
     return bindings;
 }
 
-// The inventory page's own bindings: InventoryBindings, and inv_drop_shown (X drops the item selected).
+// The inventory page's own bindings: InventoryBindings, and inv_drop_shown (X drops the item selected; not where it may not
+// be dropped).
 Ui::UiBindings InventoryPageBindings(const InventoryGesture& gesture, const InterfaceLines& lines, const ClientView& view, const PW::GameRules& rules) {
     Ui::UiBindings bindings =
         InventoryBindings(gesture.shown, gesture.cells, lines.lines, view.stepNanoseconds, rules.tables.search.seconds, SearchClock(view));
-    bindings.Set("inv_drop_shown", gesture.page.selected.has_value());
+    bindings.Set("inv_drop_shown", gesture.page.selected && !DropRefusal(rules, view, *gesture.page.selected->item));
     bindings.Set("inv_drop_label", present::Say(lines.lines, present::UiLine::ItemDrop, {}).value_or(std::string()));
     return bindings;
 }
@@ -549,36 +546,18 @@ K::SystemResult LeaveOpened(K::ResMut<Opened> opened) {
     return {};
 }
 
-// Playing: Tab opens the inventory at one's own alone, E at a loot chest, a corpse or a container on the ground opens it at
-// that (Opened; the same press begins its search in the World; at the last the key let go before its hold:
-// ClientControls::interactPressed), while the own player is alive (not once set off: DepartureStaying). E opens it once the
-// Match has begun that search, not at the press: until then what the page shows is not known, and it would change its layout
-// before the player's eyes; a search the Match does not begin opens none. Tab over an E, of the same frame or not answered yet.
-// The inventory and going out exclude each other (the user's rule): from E at a way out, over a Tab of the same frame,
-// Tab opens none (and is not kept) until the authority has answered; answered and not set off (the others still to
-// come), it opens again. Nor is an E at something to search kept that was not answered before it: a press at the way out
-// that came to nothing would open the page over a player who is trying to leave.
-K::SystemResult OpenInventory(K::ResMut<ClientControls> controls, K::Res<ClientView> view, K::Query<K::Read<PW::PlayerCombat>> combats,
-                              K::Res<FocusCard> card, K::Query<K::Read<ShownFixture>> fixtures, K::Query<K::Read<PW::Corpse>> corpses,
-                              K::Query<K::Read<ShownGroundItem>> ground, K::Res<ShownInventory> shown, K::ResMut<Opened> opened,
-                              K::ResMut<GamePageRequest> page) {
-    const ShownGroundItem* lying = card->target ? ground.Get<ShownGroundItem>(*card->target) : nullptr;
-    const ShownFixture* used = controls.Read().interactPressed && card->target ? fixtures.Get<ShownFixture>(*card->target) : nullptr;
-    if (used != nullptr && (used->fixture.kind == FixtureKind::Deploy || used->fixture.kind == FixtureKind::Extract)) {
-        ++controls->exitsAsked;
-        opened->target = 0;
-    }
-    const bool answered = controls.Read().exitsAsked == view->exitsAnswered;
-    const bool searched = controls.Read().interactPressed && card->target &&
-                          ((used != nullptr && used->fixture.kind == FixtureKind::Chest) || (lying != nullptr && lying->searchable) ||
-                           corpses.Contains(*card->target));
-    if (searched) {
-        ++controls->searchesAsked;
-        opened->target = *card->target;
-    }
-    if (controls.Read().tabPressed) opened->target = 0;
+// Playing: Tab opens the inventory at one's own alone, E at something to search opens it at that (Opened, which UseFocus
+// writes; the same press begins its search in the World), while the own player is alive (not once set off:
+// DepartureStaying). E opens it once the Match has begun that search, not at the press: until then what the page shows is
+// not known, and it would change its layout before the player's eyes; a search the Match does not begin opens none. Tab over
+// an E, of the same frame or not answered yet. From E at a way out (UseFocus), over a Tab of the same frame, Tab opens none
+// (and is not kept) until the authority has answered; answered and not set off (the others still to come), it opens again.
+K::SystemResult OpenInventory(K::Res<ClientControls> controls, K::Res<ClientView> view, K::Query<K::Read<PW::PlayerCombat>> combats,
+                              K::Res<ShownInventory> shown, K::ResMut<Opened> opened, K::ResMut<GamePageRequest> page) {
+    if (controls->tabPressed) opened->target = 0;
     const bool begun = Searches(shown->inventory, opened.Read().target) && !shown->gone;
-    const bool asked = controls.Read().tabPressed || begun;
+    const bool asked = controls->tabPressed || begun;
+    const bool answered = controls->exitsAsked == view->exitsAnswered;
     if (asked && answered && OwnAlive(*view, combats)) page->Request(GamePage::Inventory);
     return {};
 }
@@ -882,18 +861,21 @@ void MoveShown(const StashDrop& drop, const GameOrigin& origin, const PW::GameRu
 
 // A page of the save (the stash; the inventory where the player wears the save's items): a drag released does what
 // StashDropOf says; one released on no slot, or off the page (there is no ground here to drop on), moves nothing and is
-// said. A stashed item let go over the stash stays, unsaid. X puts the carried item selected into the stash. 装備 (the
-// stash page offers none) moves the item selected to the slot EquipOf gives (all taken: the page says so). ◀ and ▶ turn a
-// list's page.
+// said: off the page, that nothing is dropped here where the rules say so. A stashed item let go over the stash stays,
+// unsaid. X puts the carried item selected into the stash. 装備 (the stash page offers none) moves the item selected to
+// the slot EquipOf gives (all taken: the page says so). ◀ and ▶ turn a list's page.
 K::SystemResult MoveInSavePage(K::MessageReader<Ui::UiAction> actions, K::Res<ClientControls> controls, K::Res<GameOrigin> origin, K::Res<PW::GameRules> rules,
-                               K::Res<InterfaceLines> lines, K::ResMut<ShownStash> stash, K::ResMut<InventoryGesture> gesture, K::ResMut<WornSave> worn) {
+                               K::Res<ClientView> view, K::Res<InterfaceLines> lines, K::ResMut<ShownStash> stash, K::ResMut<InventoryGesture> gesture,
+                               K::ResMut<WornSave> worn) {
     StashDrop drop;
     if (gesture.Read().released) {
         InventoryGesture& g = gesture.Get();
         const InventoryGesture::Release released = *std::exchange(g.released, std::nullopt);
         drop = StashDropOf(released.from, released.to, released.list, kStashHolder);
         const bool back = released.from.holder == kStashHolder && released.list == InventoryList::Opened;
-        if (drop.kind == StashDropKind::Nothing && !released.to && !back) Miss(g, released.from, lines->lines);
+        if (drop.kind == StashDropKind::Nothing && !released.to && !back) {
+            Miss(g, released.from, lines->lines, released.onPage ? std::nullopt : DropRefusal(*rules, *view, *released.from.item));
+        }
     }
     for (const Ui::UiAction* action : actions.Read()) {
         InventoryGesture& g = gesture.Get();
@@ -954,7 +936,7 @@ void BuildInventoryScreen(O::WorldSetup& setup, std::shared_ptr<const Presentati
     r.Resource<InventoryPresentation>({.name = "object_fps_pvp.InventoryPresentation"});
     r.Resource<ShownStash>({.name = "object_fps_pvp.ShownStash"});
     r.AddSystem<&ForgetOpened>(InUpdate(std::string(ForgetOpenedSystem::kName)));
-    r.AddSystem<&OpenInventory>(InUpdate("object_fps_pvp.OpenInventory", {ForgetOpenedSystem{}}, {SM::InState<GamePage, GamePage::Playing>(), DepartureStaying()}));
+    r.AddSystem<&OpenInventory>(InUpdate("object_fps_pvp.OpenInventory", {ForgetOpenedSystem{}, UseFocusSystem{}}, {SM::InState<GamePage, GamePage::Playing>(), DepartureStaying()}));
     r.AddSystem<&LeaveOpened>(OnState("object_fps_pvp.LeaveOpened", SM::ExitScheduleName(GamePage::Inventory)));
     // Where the player wears the save's items the inventory page is one of the save, as the stash's: what the World has is
     // a copy, which only a change of the save changes.
