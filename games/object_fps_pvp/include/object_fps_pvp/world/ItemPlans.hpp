@@ -44,7 +44,7 @@ enum class PlaceProblem : std::uint8_t { NoSuchSlot, WrongKind, Cycle, TooDeep, 
 
 // What one holder takes of an item, first onto its stacks of the same item by slot, each up to the item's stack, then
 // what is left whole into its first free slot (what a Stow does, and a pickup at each holder it comes to). problem:
-// nothing goes in, and why -- Taken where a slot would take it but for what is in it, else the first slot's.
+// nothing goes in, and why -- of the slot that came nearest to taking it (the last problem in PlaceProblem's order).
 struct HolderTakes final {
     struct Onto final {
         K::EntityId stack = 0;

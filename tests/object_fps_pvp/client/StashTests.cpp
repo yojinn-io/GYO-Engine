@@ -525,6 +525,8 @@ TEST_CASE("client: stash: an item put into a pack with no slot named fills its s
     CheckRefused(PC::MoveCarried(rules, packs, box, pack, std::nullopt), packs, PC::StashRefusalCode::WrongKind, "[pvp-pack-not-nested] stowed");
     CheckRefused(PC::TakeOutTo(rules, packs, 0, pack, std::nullopt), packs, PC::StashRefusalCode::WrongKind, "[pvp-pack-not-nested] the stash's stowed");
     CheckRefused(PC::MoveCarried(rules, packs, box, std::vector<std::size_t>{}, std::nullopt), packs, PC::StashRefusalCode::NoSuchSlot, "[pvp-stow-root] the character is no pack");
+    const PC::PlayerSave loose = SaveOf({}, {{"nail_ammo", 0, 5}});
+    CheckRefused(PC::TakeOutTo(rules, loose, 0, std::vector<std::size_t>{}, std::nullopt), loose, PC::StashRefusalCode::NoSuchSlot, "[pvp-stow-root] nor for the stash's");
 }
 
 TEST_CASE("client: stash: a move to the save writes it once and nothing else of it; what moves nothing, or a save that does not read, is not written") {

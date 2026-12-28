@@ -905,6 +905,7 @@ std::string StashMoveText(const StashMove& moved, const StashDrop& drop, const P
     const std::string item = present::ItemLabel(lines, present::ItemName(rules.items, moved.item.item), moved.item.rounds, moved.item.count);
     if (drop.kind == StashDropKind::PutAway) return present::Say(lines, present::UiLine::StashPutAway, {{"item", item}}).value_or(std::string());
     if (drop.stow && moved.left != 0) return present::Say(lines, present::UiLine::ItemLeft, {{"count", std::to_string(moved.left)}}).value_or(std::string());
+    // It was there already (also when the save was written elsewhere since it was shown).
     if (moved.slots.empty()) return {};
     // Dragged or equipped to one slot; into a container, the first it went to.
     const std::string& slot = moved.slots.front();

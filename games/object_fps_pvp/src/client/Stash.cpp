@@ -66,13 +66,12 @@ StashRefusalCode RefusalOf(const PW::PlaceProblem problem) {
 }
 
 // Of a move from one carried slot to another (CarriedPlacer::Move). The last ones are the World's alone: a player's state,
-// its reach, a search and a count asked, which a save has none of.
+// its reach, a search and a count asked, which a save has none of; NotEmpty no move is refused with.
 StashRefusalCode RefusalOf(const PW::ItemRefusal refusal) {
     switch (refusal) {
     case PW::ItemRefusal::Gone: return StashRefusalCode::NoEntry;
     case PW::ItemRefusal::NoSuchSlot: return StashRefusalCode::NoSuchSlot;
     case PW::ItemRefusal::WrongKind: return StashRefusalCode::WrongKind;
-    case PW::ItemRefusal::NotEmpty: return StashRefusalCode::NotEmpty;
     case PW::ItemRefusal::Cycle: return StashRefusalCode::Cycle;
     case PW::ItemRefusal::TooDeep: return StashRefusalCode::TooDeep;
     case PW::ItemRefusal::SlotTaken: return StashRefusalCode::SlotTaken;
@@ -81,6 +80,7 @@ StashRefusalCode RefusalOf(const PW::ItemRefusal refusal) {
     case PW::ItemRefusal::NotAlive:
     case PW::ItemRefusal::OutOfReach:
     case PW::ItemRefusal::BadCount:
+    case PW::ItemRefusal::NotEmpty:
     case PW::ItemRefusal::NotRevealed:
     case PW::ItemRefusal::WornFromSave:
     case PW::ItemRefusal::NotAllowedHere: break;

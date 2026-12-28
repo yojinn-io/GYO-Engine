@@ -396,6 +396,11 @@ TEST_CASE("world: pickups: PlanPickup through a tree: the character's slots firs
     plan = PW::PlanPickup(Worn(rules, roomy), kLying, nails, 10, 1);
     CHECK_MESSAGE(Spread(plan).merges.empty(), "[i4m-plan-pockets-first] the pack's stack is not added to while a pocket is free");
     CHECK_MESSAGE((Spread(plan).into == kWearer && Spread(plan).slot == kPocket1), "[i4m-plan-pockets-first] into the first pocket");
+    // A pack in a pocket is shut: neither its stack is added to nor its free slots used (pvp-pack-window declaration 1.1).
+    std::vector<PW::HeldEntry> shut{{kPack, kPockets[0], pack, std::nullopt, kWearer}, {600, 1, nails, 30, kPack}};
+    for (std::size_t i = 1; i < std::size(kPockets); ++i) shut.push_back({300 + kPockets[i], kPockets[i], nails, 60, kWearer});
+    plan = PW::PlanPickup(Worn(rules, shut), kLying, nails, 10, 1);
+    CHECK_MESSAGE(plan.refused == PW::PickupRefusal::NoRoom, "[pvp-pack-closed-pickup]");
 }
 
 TEST_CASE("world: pickups: PlanPickup skips a place an item's tree would go deeper than the most a tree may") {
