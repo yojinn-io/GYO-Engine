@@ -392,6 +392,7 @@ Engine 機制
 | 場景編輯器的說明檔還沒有 `monsters`：在地圖上放怪物要手寫資料〔會動到：編輯器的說明檔與放置〕 | 怪物本體卡 2026-12-28 的最後回報 | 工具設計第 2 步的第 6 段（怪物）寫宣告時 |
 | 控制台的 `show_hitboxes` 不畫怪物的框；要改的三處（`ShowOutlines`、`lines.json` 的 `console.no_hit_shapes`、指令的說明）。現在怪物用方塊，畫出來的就是判定的形狀，所以先不做 | 同上；`follow-ups.zh-Hant.md` 第 1 節 | 第一隻有模型的怪物的卡動工時 |
 | 編輯器的 `play` 圖示要是塗滿的：圖示改用字型後，換成空心的圖形沒有測試抓得到 | 圖示批的敵對式檢查（2026-12-28） | 工具第 1 步的 T5b（試玩）動工時 |
+| CI 的 Windows 建置每次都從 GitHub 下載第三方原始檔（`ufbx.h`、`mikktspace.c`、`stb_image.h`），回 503 時重試三次仍失敗，整輪 L1 就要重跑。先看能不能用 CI 的 cache 存已核對 hash 的檔，不加新機制〔會動到：下載的腳本、`.github/workflows/`〕 | 12-28 一天三次：#667 的第 1 次、master 的 `a4618d62f` 與 `8297dbd3b`（run 52223683038，測試都過） | `v8-arch-gyo2-mutation-retirement` 合併後 |
 
 ### 觀察中（發生了才做，`leftovers` 讀不到）
 
