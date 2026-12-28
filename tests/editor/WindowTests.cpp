@@ -3549,6 +3549,26 @@ TEST_CASE("one save takes the map and the data, wherever it is asked for, and sa
     CHECK(Says("保存済み"));
 }
 
+TEST_CASE("an answer on its way says nothing of data that was changed since") {
+    const auto root = MakeTownWithData("window-data-late");
+    BuildGameWithData(root);
+    WriteFile(WaitOf(root), "");
+    User user(root, ProjectFolder(root));
+    user.Window().Show(true);
+    data::gui::DataWindow& data = DataOf(user);
+    user.Until([&] { return fs::exists(WaitOf(root).parent_path() / "asked_paths"); });
+    data.Hear(CheckAnswer{.checked = {}, .problems = {{.path = "loot/kit.json", .detail = "a"}}});
+    user.Settle();
+    CHECK(data.Wrong().size() == 1);
+    (void)data.Asked();
+    CopyCrate(user, "inn");
+    data.Hear(CheckAnswer{});
+    user.Settle();
+    CHECK(data.Wrong().size() == 1); // still the one before it
+    fs::remove(WaitOf(root));
+    user.Until([&] { return data.Wrong().empty(); });
+}
+
 TEST_CASE("changed data is asked about before the window closes or another game opens, not before another map does") {
     using GYO::Plugins::ImguiToolWindow::CloseAnswer;
     using GYO::Plugins::ImguiToolWindow::CloseGuard;

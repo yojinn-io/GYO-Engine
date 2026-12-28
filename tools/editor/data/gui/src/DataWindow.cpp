@@ -44,6 +44,7 @@ DataWindow::DataWindow(std::shared_ptr<const Project> project, Workspace workspa
 void DataWindow::Changed() {
     ++step_;
     still_ = 0;
+    hears_ = false; // an answer on its way is about what was
     isNew_ = true;
     saved_.reset();
     notSaved_.clear();
