@@ -3549,18 +3549,14 @@ TEST_CASE("one save takes the map and the data, wherever it is asked for, and sa
     CHECK(user.Map().Document().WhereKept() == KeptIn::File);
     CHECK(text(kPath).find("\"id\": 804") == std::string::npos);
     CHECK(text("loot/loot.json").find("inn.json") != std::string::npos);
-    // The data knows of its files' new versions: nothing changed outside. What the game said before the save is asked again.
-    BuildGameWithData(root, R"([{"path": "loot/kit.json", "detail": "a"}])");
+    // The data knows of its files' new versions: nothing changed outside.
     user.Window().Show(true);
     CopyCrate(user, "barn");
-    user.Until([&] { return !DataOf(user).Wrong().empty(); });
-    BuildGameWithData(root);
     user.Command(KeyCode::S);
     user.Until([&] { return !user.Window().Saving(); });
     user.Settle();
     CHECK(DataOf(user).WhereKept() == KeptIn::File);
     CHECK(Says("保存済み"));
-    user.Until([&] { return DataOf(user).Wrong().empty(); });
 }
 
 TEST_CASE("an answer on its way says nothing of data that was changed since") {
@@ -3586,6 +3582,12 @@ TEST_CASE("an answer on its way says nothing of data that was changed since") {
     CHECK(data.Wrong().size() == 1); // still the one before it
     fs::remove(WaitOf(root));
     user.Until([&] { return data.Wrong().empty(); });
+    // Nor does one from before a save of data, and nothing else may have changed that asks again.
+    const auto saved = [&](const std::string& path) { data.Saved({{path, SaveOutcome{SaveState::Saved, {"save.done", {}}, {}}}}); };
+    saved(kPath);
+    CHECK_FALSE(data.WantsCheck());
+    saved("loot/kit.json");
+    CHECK(data.WantsCheck());
 }
 
 TEST_CASE("changed data is asked about before the window closes or another game opens, not before another map does") {
