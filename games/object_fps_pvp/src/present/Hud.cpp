@@ -1,6 +1,7 @@
 #include "object_fps_pvp/present/Hud.hpp"
 
 #include "data/JsonFields.hpp"
+#include "object_fps_pvp/present/Overhead.hpp"
 
 #include <algorithm>
 #include <stdexcept>
@@ -55,11 +56,15 @@ std::optional<HudSettings> ParseHudSettings(const std::string& text, std::string
     }
 }
 
+bool IsLow(const HudSettings::Health& settings, const std::uint32_t hp, const std::uint32_t wholeHp) noexcept {
+    return HealthFraction(hp, wholeHp) <= settings.lowShare;
+}
+
 std::vector<std::string> LeftOut(const HudSettings& settings) {
     std::vector<std::string> lines;
     if (!settings.time) lines.emplace_back("the time section (a short time left looks as any other)");
-    if (!settings.health) lines.emplace_back("the health section (low HP looks as any other, what was just lost does not show)");
-    if (!settings.weapons) lines.emplace_back("the weapons section (the weapons do not show)");
+    if (!settings.health) lines.emplace_back("the health section (low HP looks as any other, a hit that leaves little does not keep the edge red, what was just lost does not show)");
+    if (!settings.weapons) lines.emplace_back("the weapons section (the weapons do not show, a trigger pulled with no round left is not told)");
     return lines;
 }
 

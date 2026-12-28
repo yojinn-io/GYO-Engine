@@ -161,7 +161,7 @@ namespace VM = GYO::Engine::VoxelMap;
 
 namespace {
 
-// The 2D layer: 1280 x 720 units, the origin at the centre, y up; drawn by the HUD camera only. The Client's own
+// The 2D layer: kHudCanvas large, the origin at the centre, y up; drawn by the HUD camera only. The Client's own
 // entities and the layers: FrameEntities.hpp.
 
 // The world camera (master's: near 0.05, far 150) and its field of view.
@@ -302,7 +302,7 @@ struct ArenaPictureLoading final {
     std::shared_ptr<const IM::ImageData> palette{};
 };
 
-// The HUD's texts: one picture each, made again only when the text changes.
+// The names' pictures: one each, made again only when the text or its size in the window changes.
 struct HudText final {
     std::string text;
     float pixels = 0.0F;
@@ -1212,7 +1212,7 @@ K::SystemResult ShowOwnHits(K::Res<PW::LocalUser> user, K::Res<ClientControls> c
             own.attackers.push_back(at != feet.end() ? std::optional<Math::Vec3>(rules->portalRooms.SeenFrom(body->feet, at->second)) : std::nullopt);
         }
         const std::optional<present::HudSettings::Health>& health = screen->presentation->hud.health;
-        own.low = health && present::HealthFraction(combat->hp, PW::KindOf(*rules, *kind).stats.maximumHp) <= health->lowShare;
+        own.low = health && present::IsLow(*health, combat->hp, PW::KindOf(*rules, *kind).stats.maximumHp);
         (void)h.feedback.Observe(own, combat->life, body->feet, now);
         feedback = h.feedback.Sample(now, PW::FacingOf(*body, controls->controls.Yaw()), screen->presentation->hitFeedback);
     }
@@ -2342,10 +2342,10 @@ std::optional<HeldView> HeldViewOf(K::World& world, const K::EntityId player) {
     if (const PW::Magazine* rounds = world.Get<PW::Magazine>(wielded->state)) {
         held.rounds = rounds->rounds;
         held.carried = PW::CarriedRounds(world, player, weapon.magazine->caliber);
+        const PW::Item* item = wielded->item != 0 ? world.Get<PW::Item>(wielded->item) : nullptr;
+        held.mayFire = MayDo(world, PW::PlayerAction::Fire, item, &weapon);
+        held.mayReload = MayDo(world, PW::PlayerAction::Reload, item, &weapon);
     }
-    const PW::Item* item = wielded->item != 0 ? world.Get<PW::Item>(wielded->item) : nullptr;
-    held.mayFire = MayDo(world, PW::PlayerAction::Fire, item, &weapon);
-    held.mayReload = MayDo(world, PW::PlayerAction::Reload, item, &weapon);
     return held;
 }
 
@@ -3025,7 +3025,7 @@ void BuildGame(O::WorldSetup& setup, const ClientOptions& options, const ScreenC
             // depth first, so that only what is seen is lit. Without a light the pass would cost more than it saves.
             world.Insert(kCamera, R::DepthPrepass{});
         }
-        // The HUD camera: 2D, after the world camera, clears nothing, sees the HUD layer only.
+        // The HUD camera: 2D, after the world camera, clears nothing, sees the HUD and the names only (CoverHud).
         C::OrthographicProjection flat = C::OrthographicProjection::Default2d();
         flat.scalingMode = C::ScalingFixed{kHudCanvas.x, kHudCanvas.y};
         C::Camera hud;

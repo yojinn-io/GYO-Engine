@@ -2,7 +2,7 @@
 
 // The HUD's blocks its document cannot draw, as shapes: what stands around the crosshair, the red of a hit at the picture's
 // edge, the plates and bars of the labels over the heads. How each looks is its settings file's. In the HUD camera's units
-// (HudCanvas), y up, the crosshair (or the label's place) at the origin.
+// (kHudCanvas), y up, the crosshair (or the label's place) at the origin.
 //
 // The HUD camera draws without antialiasing, so every shape fades out over one unit across its edge; one with a dark edge
 // is drawn first wider in that colour.

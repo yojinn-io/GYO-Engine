@@ -286,7 +286,7 @@ K::SystemResult FillHud(K::Res<HudShown> shown, K::Res<ClientView> sim, K::Res<C
         bindings.Set("health", std::to_string(sim::DisplayPoints(own->hp)));
         bindings.Set("health_share", static_cast<double>(present::HealthFraction(own->hp, whole)));
         if (settings.health) {
-            bindings.Set("health_low", present::HealthFraction(own->hp, whole) <= settings.health->lowShare);
+            bindings.Set("health_low", present::IsLow(*settings.health, own->hp, whole));
             if (loss->Before()) bindings.Set("health_lost", static_cast<double>(present::HealthFraction(*loss->Before(), whole)));
         }
     }

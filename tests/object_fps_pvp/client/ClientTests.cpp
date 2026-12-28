@@ -17789,6 +17789,25 @@ TEST_CASE("client: hud: an empty weapon asks for its reload, orange, and rings w
     CHECK_MESSAGE(CardRows(setup).empty(), "[pvp-hud-card-no-rounds-drawn] " << CardRows(setup));
 }
 
+TEST_CASE("client: hud: without the ring's settings neither a reload nor a hold draws one; the card stands as ever") {
+    setupPresentation = [](PC::PresentationContent& presentation) { presentation.focusCard = {}; };
+    Setup setup;
+    setupPresentation = nullptr;
+    setup.Shown();
+    const PackBefore at = LookAtPack(setup);
+    K::World& match = GameWorld(*setup.match);
+    match.GetMut<PW::Magazine>(PW::ItemInSlot(match, at.own, 1))->rounds = 0;
+    REQUIRE(FramesUntil(setup, [&] { return CardRows(setup) == kPackPrompt; }));
+    TapKey(setup, I::KeyCode::R);
+    REQUIRE(FramesUntil(setup, [&] { return HudWord(setup, "held_rounds#0") == "0" && setup.Client().Get<PC::HeldView>(at.own)->reloadEndTick != 0; }, 60));
+    setup.Frames(2);
+    CHECK_MESSAGE(Around(setup) == "CX", "[pvp-focus-card-no-settings] a reload: " << Around(setup));
+    ELet(setup, true);
+    REQUIRE(FramesUntil(setup, [&] { return CardOf(setup).hold.value_or(0.0F) > 0.0F; }, 60));
+    setup.Frames(2);
+    CHECK_MESSAGE((Around(setup) == "CX" && CardRows(setup) == kPackPrompt), "[pvp-focus-card-no-settings] a hold: " << Around(setup));
+}
+
 TEST_CASE("client: hud: where no reload is done none is asked for") {
     TempDirectory directory;
     PC::PlayerSave save = RaidSave();
@@ -17826,12 +17845,25 @@ TEST_CASE("client: hud: the pause keeps the hurt and none of the marker, ring an
             CHECK_MESSAGE(red() == (low && hp == 30), "[pvp-hud-low-drawn] after another " << seconds << " s");
         }
     }
+    // An empty weapon's card, then the ring of its reload, which goes on under the page.
+    const K::EntityId gun = PW::WieldedOf(match, own)->state;
+    const auto reloading = [&] { return setup.Client().Get<PC::HeldView>(setup.Client().Resource<PC::ClientView>()->ownPlayer)->reloadEndTick != 0; };
+    match.GetMut<PW::Magazine>(gun)->rounds = 0;
+    REQUIRE(FramesUntil(setup, [&] { return Around(setup) == "CX"; }, 60));
+    match.GetMut<PW::WeaponTiming>(gun)->reloadEndTick = TickOf(match) + 600;
+    REQUIRE(FramesUntil(setup, [&] { return Around(setup) == "GX"; }, 60));
     TapEscape(setup);
     REQUIRE(FramesUntil(setup, [&] { return CanvasShown(setup, "pause"); }, 400));
     HitEachOther(setup);
     REQUIRE(FramesUntil(setup, [&] { return Around(setup).find('R') != std::string::npos; }, 20));
     setup.Frames(3);
+    REQUIRE(reloading());
     CHECK_MESSAGE(Around(setup) == "R", "[pvp-hud-pause-shapes] " << Around(setup));
+    // The reload gone, the card would ask for one again.
+    match.GetMut<PW::WeaponTiming>(gun)->reloadEndTick = 0;
+    REQUIRE(FramesUntil(setup, [&] { return !reloading(); }, 60));
+    setup.Frames(3);
+    CHECK_MESSAGE(Around(setup).find('C') == std::string::npos, "[pvp-hud-pause-shapes] " << Around(setup));
     // Cut off within the hit's second, and joined again: the HP as it is now, and nothing of what it saw before.
     CutLink(setup, true);
     REQUIRE(FramesUntil(setup, [&] { return setup.Screen().screen == PC::Screen::ResumeMatch; }, 400));

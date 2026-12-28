@@ -50,7 +50,7 @@
 //                    TagPlayerOverheads every other living player whose body is drawn: its name over its head
 //                                   (client/Overhead.hpp Overhead; PlayerLabel), no bar
 //                    TagTargetOverheads every target of the scene: its name, and its bar while its state is sent
-//   Main/PostUpdate  ShowOverheads  after the cameras' update and the propagation: every Overhead's name and bar on the
+//   Main/PostUpdate  ShowOverheads  after the cameras' update and the propagation: every Overhead's name, plate and bar on the
 //                                   2D layer where the world camera sees it (client::PlaceOverhead; none behind the
 //                                   camera, off the picture or behind what is drawn), the bar's alpha by present/Overhead
 //                    ShowOutlines   the developer console's outlines (src/client/DeveloperConsole.hpp), on the same layer

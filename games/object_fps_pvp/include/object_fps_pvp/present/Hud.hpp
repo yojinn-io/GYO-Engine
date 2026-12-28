@@ -35,6 +35,9 @@ struct HudSettings final {
 // has is read whole, and a member it does not know is an error.
 [[nodiscard]] std::optional<HudSettings> ParseHudSettings(const std::string& text, std::string& error);
 
+// Whether HP is low (both in milli-points): the one rule of the number's colour and of the edge a hit leaves red.
+[[nodiscard]] bool IsLow(const HudSettings::Health& settings, std::uint32_t hp, std::uint32_t wholeHp) noexcept;
+
 // What the settings do not write, one line each: the section and what so does not show.
 [[nodiscard]] std::vector<std::string> LeftOut(const HudSettings& settings);
 

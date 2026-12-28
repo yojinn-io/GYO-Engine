@@ -60,7 +60,7 @@ struct HeldView final {
     std::uint64_t reloadEndTick = 0;
     // The change of weapons under way (everyone's is seen: ActiveItem is public).
     PW::HeldChange change;
-    // Of one with a magazine: what the stage lets the own player do with it now (world::JudgeAction).
+    // What the stage lets its player do with it now (world::JudgeAction); set only where rounds is known.
     bool mayFire = false;
     bool mayReload = false;
     friend bool operator==(const HeldView&, const HeldView&) = default;
