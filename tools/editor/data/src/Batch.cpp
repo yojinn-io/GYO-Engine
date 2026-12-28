@@ -159,7 +159,7 @@ std::vector<Candidate> Batch::Indexes(const std::set<std::string>& without, cons
             std::map<std::string, std::set<std::string>> refers;
             for (const std::string& name : merged) {
                 const std::string path = pathOf(name);
-                const bool moves = !without.contains(path) && Moves(path);
+                const bool moves = Moves(path); // not one that is held
                 // While the first round goes on what is there may be either.
                 std::vector<std::string> named = moves ? whole_.NamedIn(path, {}, "") : std::vector<std::string>();
                 if (!moves || onlyAdds) std::ranges::copy(now_.NamedIn(path, {}, ""), std::back_inserter(named));

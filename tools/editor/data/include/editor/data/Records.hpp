@@ -4,7 +4,6 @@
 #include "editor/foundation/Problems.hpp"
 #include "editor/foundation/Project.hpp"
 #include "editor/foundation/Values.hpp"
-#include "editor/foundation/Watch.hpp"
 #include "editor/foundation/Words.hpp"
 
 #include <cstdint>
@@ -46,14 +45,13 @@ struct Use final {
 // They do not change: With makes others, which share the files that are the same.
 class Records final {
 public:
-    // Every file the description's kinds and the maps' scenes are in. sources: as OpenProject's, for a Watch.
-    [[nodiscard]] static Records Read(std::shared_ptr<const Project> project, std::vector<SeenFile>* sources = nullptr);
+    // Every file the description's kinds and the maps' scenes are in.
+    [[nodiscard]] static Records Read(std::shared_ptr<const Project> project);
 
     // Content paths, and what the file there is to say: a record, an index or a scene. None: as if there were no file.
     using Changes = std::map<std::string, std::shared_ptr<const FileContent>, std::less<>>;
-    // As they would be with these files. One that an index names now and neither these nor the changes have is read, and is
-    // added to sources.
-    [[nodiscard]] Records With(const Changes& changes, std::vector<SeenFile>* sources = nullptr) const;
+    // As they would be with these files. One that an index names now and neither these nor the changes have is read.
+    [[nodiscard]] Records With(const Changes& changes) const;
 
     // In the index's order; none for a kind there is not, or whose index cannot be read.
     [[nodiscard]] const std::vector<Entry>* Of(std::string_view kind) const noexcept;
@@ -99,16 +97,16 @@ private:
 
     explicit Records(std::shared_ptr<const Project> project) : project_(std::move(project)) {}
 
-    const File& FileAt(const std::string& path, std::vector<SeenFile>* sources);
+    const File& FileAt(const std::string& path);
     // Says that the file there cannot be read, or that there is none; member: the place that names it.
     void SayNoFile(const std::string& path, const File& file, Severity severity, const Problem& namedAt);
     // Everything below files_ from it.
-    void Derive(std::vector<SeenFile>* sources);
-    void ListEntries(const RecordKind& kind, std::vector<SeenFile>* sources);
+    void Derive();
+    void ListEntries(const RecordKind& kind);
     void CheckEntries(const RecordKind& kind);
     void CheckLines();
     void NoteNamed(const std::vector<Field>& fields, const GYO::Engine::Json::ObjectView& data, const Use& from);
-    void NoteScene(const std::string& scene, std::vector<SeenFile>* sources);
+    void NoteScene(const std::string& scene);
 
     std::shared_ptr<const Project> project_;
     std::map<std::string, File, std::less<>> files_;
