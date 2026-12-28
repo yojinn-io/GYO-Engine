@@ -1467,6 +1467,31 @@ TEST_CASE("in both languages the words have their room in a narrow window as in 
     CHECK(said.substr(inGroup, said.find("30", inGroup) - inGroup).find('\n') == std::string::npos);
 }
 
+TEST_CASE("in a narrow window the name of the game is shortened, and whole under the mouse") {
+    const auto root = MakeTown("window-title");
+    User user(root, ProjectFolder(root));
+    user.Settle();
+    context->Style.HoverStationaryDelay = context->Style.HoverDelayShort = 0;
+    const std::string title = "Object_FPS_PVP";
+    for (const Language language : {Language::Japanese, Language::English}) {
+        user.Window().Speak(language);
+        for (const std::int32_t width : {1600, 860}) {
+            CAPTURE(width);
+            user.World().ResourceMut<C::CameraTargetSizes>()->Set(C::kMainTarget, C::TargetSize{{width, 900}, 1.0F});
+            user.MoveTo(0, 0);
+            user.Settle();
+            const bool isShort = !Says(title);
+            if (width == 1600) CHECK_FALSE(isShort);
+            else if (language == Language::English) CHECK(isShort); // its words are the longer ones
+            CHECK(PartOf({"bar"}).ScrollMax.x == 0);
+            if (!isShort) continue;
+            CHECK(Says("…"));
+            user.MoveOver({"bar", "##game"});
+            user.Until([&] { return Says(title); });
+        }
+    }
+}
+
 TEST_CASE("the label of a place, which is over its numbers, does not push the other values aside") {
     const auto valueOf = [](const std::string& name, const std::string& label) {
         const auto root = MakeTown(name);
@@ -3345,6 +3370,13 @@ std::vector<std::string> Played(const fs::path& root) {
     for (std::string& one : questions) one = ReadFile(GivenOf(root) / "played" / one);
     return questions;
 }
+std::vector<double> PlaceIn(const std::string& question) {
+    const auto document = Need(GYO::Engine::Json::Parse(question));
+    std::vector<double> at;
+    for (const auto number : *document.Root().AsObject()->Find("at")->AsArray()) at.push_back(Need(number.AsDouble()));
+    REQUIRE(at.size() == 3);
+    return at;
+}
 const Widget kPlay{"bar", "###play"};
 const std::string kStarting = "ゲームを準備中";
 
@@ -3370,15 +3402,13 @@ TEST_CASE("the game is played from the middle of the view, the way one looks, wi
     LookAt(user, 12, 12, 0.5F);
     user.Activate(kPlay);
     user.Until([&] { return Played(root).size() == 1; });
-    CHECK(ReadFile(ContentFolder(root) / kPath).find("804") == std::string::npos); // saved before
+    CHECK(ReadFile(ContentFolder(root) / kPath).find("\"id\": 804,") == std::string::npos); // saved before
     CHECK(ReadFile(GivenOf(root) / "updated") == ".");
     const auto question = Need(GYO::Engine::Json::Parse(Played(root).front()));
     const auto asked = *question.Root().AsObject();
     CHECK(*asked.Find("map")->AsString() == "town");
     CHECK(Need(asked.Find("yaw")->AsDouble()) == doctest::Approx(0.5));
-    std::vector<double> at;
-    for (const auto number : *asked.Find("at")->AsArray()) at.push_back(Need(number.AsDouble()));
-    REQUIRE(at.size() == 3);
+    const std::vector<double> at = PlaceIn(Played(root).front());
     CHECK(at[0] == doctest::Approx(12).epsilon(0.02));
     CHECK(at[1] == doctest::Approx(1));
     CHECK(at[2] == doctest::Approx(12).epsilon(0.02));
@@ -3459,14 +3489,12 @@ TEST_CASE("under a roof that is cut away one plays below it, not on it") {
         const std::size_t before = Played(root).size();
         user.Command(KeyCode::P);
         user.Until([&] { return Played(root).size() > before && !Says(kStarting); });
-        const auto question = Need(GYO::Engine::Json::Parse(Played(root).back()));
-        const auto at = *question.Root().AsObject()->Find("at")->AsArray();
-        return Need((*std::next(at.begin())).AsDouble());
+        return PlaceIn(Played(root).back())[1];
     };
     CHECK(height() == doctest::Approx(4)); // the wall's top
     user.MoveOver({"roof", "##roof"});
     user.Press(MouseButton::Left);
-    user.MoveBy(0, 500);
+    user.MoveBy(0, 100); // into the wall, not to the ground
     user.Release(MouseButton::Left);
     user.Settle();
     CHECK(height() == doctest::Approx(1));
@@ -3489,8 +3517,8 @@ TEST_CASE("what is changed while it is saved is not asked about: the game is of 
     user.Until([&] { return Played(root).size() == 1 && !Says(kStarting); });
     CHECK_FALSE(Says("まだゲームに反映されていないファイルがあります"));
     CHECK(Says("未保存"));
-    CHECK(ReadFile(ContentFolder(root) / kPath).find("804") == std::string::npos);
-    CHECK(ReadFile(ContentFolder(root) / kPath).find("803") != std::string::npos);
+    CHECK(ReadFile(ContentFolder(root) / kPath).find("\"id\": 804,") == std::string::npos);
+    CHECK(ReadFile(ContentFolder(root) / kPath).find("\"id\": 803,") != std::string::npos);
 }
 
 TEST_CASE("where nobody can stand nothing is played; a game that began elsewhere says so") {
@@ -3537,7 +3565,7 @@ TEST_CASE("what the game does not take is asked about before it is played withou
     user.Activate({"play", "###without"});
     user.Until([&] { return Played(root).size() == 1; });
     CHECK_FALSE(Says(asked));
-    CHECK(ReadFile(ContentFolder(root) / kPath).find("804") != std::string::npos); // as it was
+    CHECK(ReadFile(ContentFolder(root) / kPath).find("\"id\": 804,") != std::string::npos); // as it was
 }
 
 TEST_CASE("a game that does not come, and one with the content of before, are among the problems") {

@@ -649,13 +649,20 @@ void EditorWindow::DrawLanguages() {
 void EditorWindow::DrawBar(const gui::Speech& speech, Frame& frame) {
     constexpr float kApart = 18;
     ImGui::BeginChild("bar", {0, kBarHeight + (saidBelow_ ? ImGui::GetTextLineHeightWithSpacing() : 0)}, ImGuiChildFlags_AlwaysUseWindowPadding, ImGuiWindowFlags_NoScrollbar);
-    ImGui::SetNextItemWidth(220);
-    if (ImGui::BeginCombo("##game", project_->description.title.c_str(), ImGuiComboFlags_HeightLargest)) {
+    const std::string title = project_->description.title;
+    const float width = std::clamp(ImGui::GetWindowWidth() - besideGame_, 120.0F, 220.0F);
+    const std::string shown = gui::Shortened(title, width - ImGui::GetFrameHeight() - 2 * ImGui::GetStyle().FramePadding.x);
+    ImGui::SetNextItemWidth(width);
+    if (ImGui::BeginCombo("##game", shown.c_str(), ImGuiComboFlags_HeightLargest)) {
         DrawGameMenu(speech, frame);
         ImGui::EndCombo();
+    } else if (shown != title) {
+        ImGui::SetItemTooltip("%s", title.c_str());
     }
+    const float game = ImGui::GetItemRectMax().x;
     ImGui::SameLine(0, kApart);
     DrawWorkspaces(speech);
+    const float workspaces = ImGui::GetItemRectMax().x - game;
     float needed = ImGui::GetItemRectMax().x - ImGui::GetWindowPos().x + kApart;
     const auto say = [&] {
         bool isFirst = true;
@@ -684,6 +691,7 @@ void EditorWindow::DrawBar(const gui::Speech& speech, Frame& frame) {
         saidBelow_ = say();
     }
     DrawState(speech);
+    besideGame_ = workspaces + kStateApart + stateWidth_ + 2 * ImGui::GetStyle().WindowPadding.x;
     if (isBelow) saidBelow_ = say();
     saidBelow_ = saidBelow_ && needed + kStateApart + stateWidth_ + ImGui::GetStyle().WindowPadding.x > ImGui::GetWindowWidth();
     ImGui::EndChild();
