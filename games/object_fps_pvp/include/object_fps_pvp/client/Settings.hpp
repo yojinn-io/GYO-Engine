@@ -53,7 +53,9 @@ struct ClientSettings final {
     // The name the player chose; none: the machine's host name stands in (PlayerNameCandidate). An empty name is a
     // choice too: no name, so a display shows its fallback.
     std::optional<std::string> name{};
-    // The engine's performance overlay (performance_overlay's PerformanceOverlayConfig): shown or not.
+    // The engine's performance overlay (performance_overlay's PerformanceOverlayConfig): shown or not, as the console was told
+    // (show_performance). In the developer mode or not: that mode asks for the GPU's validation from the next start, whose
+    // cost would be in the numbers.
     bool performanceOverlay = false;
     // The mouse's turn as a multiple of present's MouseRadiansPerCount (1: that rate). Any positive number: the range a
     // settings page offers is the page's.
@@ -67,8 +69,8 @@ struct ClientSettings final {
     double brightness = 1.0;
     // The gain of all the game's sounds, 0 to 1.
     double masterVolume = 1.0;
-    // The developer mode: in a game, the key left of 1 opens the console (client/Console.hpp). What the console was told
-    // to show is kept while the mode is off, and shown only while it is on (ShowsCheck).
+    // The developer mode: in a game, the key left of 1 opens the console (client/Console.hpp). The checks the console was
+    // told to show are kept while the mode is off, and shown only while it is on (ShowsCheck).
     bool developerMode = false;
     bool showHitShapes = false;
     bool showInteractables = false;
