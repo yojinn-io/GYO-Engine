@@ -1,6 +1,6 @@
 # PvP 素材標準（object_fps_pvp）
 
-更新：2026-12-22（第 2 節的規則樹加 `rules/death_raid.json`、`rules/time_limit_raid.json`：`v8-product-pvp-extraction-loop`）；2026-12-10（第 2 節的規則樹加 `rules/death_training.json`：`v8-arch-gyo2-inventory-i4-death`）；2026-12-03（第 2 節的規則三層 `rules/`、`plays/`、`team_rules/`，第 3 節的「模式」改掉：`v8-arch-gyo2-map-is-map`）；2026-11-30（第 2、3 節加武器規則表、物品定義表與 `rules/death_rules.json`：`v8-arch-gyo2-inventory-i1`）；2026-11-30（第 3 節加遊戲的 shader 一列：`v8-arch-gyo2-asset-processing`）；2026-11-28（第 2、3 節與第 3.1 節：`v8-arch-gyo2-weapon-model-apply`）。Owner：`object_fps_pvp`。決定與批次見 [asset-layout 計畫](plans/v8/asset-layout.md)。
+更新：2026-12-28（第 2 節的規則樹加 `rules/player_actions_none.json`：`v8-product-pvp-stage-item-rules`）；2026-12-22（第 2 節的規則樹加 `rules/death_raid.json`、`rules/time_limit_raid.json`：`v8-product-pvp-extraction-loop`）；2026-12-10（第 2 節的規則樹加 `rules/death_training.json`：`v8-arch-gyo2-inventory-i4-death`）；2026-12-03（第 2 節的規則三層 `rules/`、`plays/`、`team_rules/`，第 3 節的「模式」改掉：`v8-arch-gyo2-map-is-map`）；2026-11-30（第 2、3 節加武器規則表、物品定義表與 `rules/death_rules.json`：`v8-arch-gyo2-inventory-i1`）；2026-11-30（第 3 節加遊戲的 shader 一列：`v8-arch-gyo2-asset-processing`）；2026-11-28（第 2、3 節與第 3.1 節：`v8-arch-gyo2-weapon-model-apply`）。Owner：`object_fps_pvp`。決定與批次見 [asset-layout 計畫](plans/v8/asset-layout.md)。
 
 本文件規定 `assets/object_fps_pvp/` 底下的檔案放哪裡、怎麼命名、怎麼記錄來源。檢查寫在 `tests/object_fps_pvp/test_asset_catalog.py`（CTest `object_fps_pvp.asset_catalog`）。
 
@@ -24,7 +24,7 @@
 assets/object_fps_pvp/
 ├── content.json, asset_catalog.json        Engine 契約（2 個 manifest）
 ├── characters/
-│   ├── player/                             character.json（version 9：身體、移動能力、預設武器 default_weapon、裝備欄、health、動畫的綁定；3.2、3.3 節）、
+│   ├── player/                             character.json（version 10：身體、移動能力、預設武器 default_weapon、裝備欄、health、動畫的綁定；3.2、3.3 節）、
 │   │                                       presentation.json（version 2：步態的兩支片段、掛點 sockets 等）、hitbox.json、
 │   │                                       animation_profile.json、bone_masks.json（第三人稱的動畫，3.5 節）
 │   │   ├── models/                         Player_V20.fbx
@@ -68,7 +68,8 @@ assets/object_fps_pvp/
 │   └── <name>.json                         version 1：一筆（id、生出哪一種角色 character）；scene 的 monsters 用 id 指它
 ├── rules/                                  共通規則：rules.json（種類→檔案）與各種類的表 <topic>.json（movement_rules.json：世界的重力與 hold_jump、
 │                                           damage_rules.json、death_rules.json、death_training.json〔訓練圖的死亡規則〕、
-│                                           death_raid.json〔出擊的死亡規則：結束這一局〕、time_limit_raid.json〔出擊的期限〕、interaction_rules.json、ground_item_rules.json）
+│                                           death_raid.json〔出擊的死亡規則：結束這一局〕、time_limit_raid.json〔出擊的期限〕、
+│                                           player_actions_none.json〔玩家能做什麼：不能丟、撿、翻找，不能開槍；場地不寫就都可以〕、interaction_rules.json、ground_item_rules.json）
 ├── plays/                                  端的規則：solo.json、multi.json（種類→檔案；端不是選的，World 的端決定）
 ├── team_rules/                             隊伍規則：team_rules.json 列出每個的檔（survival.json：id、name、solo、rules）；
 │                                           房間選的就是它；一個規則種類只在一層（共通、端、隊伍規則）
@@ -138,17 +139,20 @@ assets/object_fps_pvp/
 「走多快、跳多高」這一類分兩邊（[移動屬性分兩邊宣告](../architecture/target/v2/movement-split-declaration.zh-Hant.md)）：角色能做什麼寫在角色資料，世界對所有身體的限制寫在共通規則 `rules/movement_rules.json`（version 4：`gravity`、`hold_jump`）。一局實際的值由兩邊合算。
 
 ```json
-"movement": {"movement_speed": 3, "crouch_speed_scale": 0.5, "jump_speed": 4.64758, "sprint_speed_scale": 1}
+"movement": {"mode": "walk", "movement_speed": 3, "crouch_speed_scale": 0.5, "jump_speed": 4.64758, "sprint_speed_scale": 1}
 ```
 
-| 值 | 意思 | 預設（出貨的值） | 範圍 |
-|---|---|---|---|
-| `movement_speed` | 走路的速度（公尺／秒） | 3 | 有限正數 |
-| `crouch_speed_scale` | 蹲下時是走速的幾倍 | 0.5 | (0, 1] |
-| `jump_speed` | 起跳的向上速度（公尺／秒）：腿力。跳多高由世界的重力決定 | 4.64758 | 有限正數 |
-| `sprint_speed_scale` | 衝刺時是走速的幾倍。**還沒有衝刺，現在沒有作用** | 1 | (0, 3] |
+| 值 | 意思 | 玩家出貨的值 | 範圍 | 不寫 |
+|---|---|---|---|---|
+| `mode` | 怎麼移動。現在只有 `walk` | `walk` | `walk` | 讀檔錯誤 |
+| `movement_speed` | 走路的速度（公尺／秒） | 3 | 有限正數 | 讀檔錯誤 |
+| `crouch_speed_scale` | 蹲下時是走速的幾倍 | 0.5 | (0, 1] | 不會蹲 |
+| `jump_speed` | 起跳的向上速度（公尺／秒）：腿力。跳多高由世界的重力決定 | 4.64758 | 有限正數 | 不會跳 |
+| `sprint_speed_scale` | 衝刺時是走速的幾倍。**還沒有衝刺，現在沒有作用** | 1 | (0, 3] | 1 |
+| `step_height` | 走得上去的台階最高多少（公尺）。玩家的檔案不能寫 | 沒有 | 有限正數 | 沒有跨台階；圓底仍會滑上比較矮的邊 |
+| `turn_degrees_per_second` | 每秒最多轉幾度。玩家的檔案不能寫（玩家的方向跟著視角） | 沒有 | 有限正數 | 讀檔錯誤 |
 
-`movement` 和每個值都可以不寫，不寫就用預設；不認得的成員是讀檔錯誤（例：舊的 `jump_height`）。
+玩家以外的角色可以整個不寫 `movement`（不會動）。寫了的話，沒寫的能力就是沒有，不會補玩家的值（`character.json` 版本 10 起）；不認得的成員是讀檔錯誤（例：舊的 `jump_height`）。
 
 **跳多高的換算**：`跳多高 = jump_speed² ÷ (2 × 重力)`，反過來 `jump_speed = √(2 × 重力 × 跳多高)`。同一個角色到重力一半的地方，跳到兩倍高。出貨的重力 18 下：
 

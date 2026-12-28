@@ -13,10 +13,7 @@ void HashValue(GYO::Kernel::Hasher& h, const MovementRules& v) {
 }
 
 void HashValue(GYO::Kernel::Hasher& h, const MovementAbility& v) {
-    HashValue(h, v.movementSpeed);
-    HashValue(h, v.crouchSpeedScale);
-    HashValue(h, v.jumpSpeed);
-    HashValue(h, v.sprintSpeedScale);
+    for (const MovementField& field : kMovementFields) HashValue(h, v.*field.value);
 }
 
 void HashValue(GYO::Kernel::Hasher& h, const FallDamage& v) {
@@ -110,6 +107,11 @@ void HashValue(GYO::Kernel::Hasher& h, const SearchRules& v) {
 void HashValue(GYO::Kernel::Hasher& h, const EntryRules& v) { HashValue(h, static_cast<std::uint8_t>(v.carried)); }
 
 void HashValue(GYO::Kernel::Hasher& h, const HarmRules& v) { HashValue(h, static_cast<std::uint8_t>(v.playersTakeDamage ? 1 : 0)); }
+
+void HashValue(GYO::Kernel::Hasher& h, const PlayerActionRules& v) {
+    HashValue(h, static_cast<std::uint8_t>(v.dropAndTakeItems ? 1 : 0));
+    HashValue(h, static_cast<std::uint8_t>(v.fireGuns ? 1 : 0));
+}
 
 void HashValue(GYO::Kernel::Hasher& h, const TeammateRules& v) { HashValue(h, static_cast<std::uint8_t>(v.friendlyFire ? 1 : 0)); }
 

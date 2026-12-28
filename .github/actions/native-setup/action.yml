@@ -99,7 +99,8 @@ runs:
     # FetchContent content, so changing a pin starts a new entry; there are no
     # restore-keys, so an entry holds only one set of pins. The core baseline's
     # own build directory is left out: that build checks that its _deps holds
-    # no SDL entry, which a restored directory must never decide.
+    # no SDL entry, which a restored directory must never decide. A job's second
+    # build copies the archives it may use from the first one's directory.
     - name: Name the pinned downloads
       id: downloads
       shell: pwsh

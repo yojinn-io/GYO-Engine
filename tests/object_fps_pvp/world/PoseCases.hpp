@@ -29,6 +29,15 @@ namespace object_fps_pvp::test {
 // no weapon, then the weapon table's order (weapons/weapons.json).
 inline constexpr const char* kSetNames[] = {"character", "nailer_v2", "patchwood_ak", "fists"};
 
+// The sets are found by their place: the table's first weapons are these. One added after them has no set.
+inline void RequireSets() {
+    const auto& weapons = ShippedContent()->weapons;
+    REQUIRE(weapons.size() + 1 >= std::size(kSetNames));
+    for (std::size_t set = 1; set < std::size(kSetNames); ++set) {
+        REQUIRE_MESSAGE(weapons[set - 1].path == std::string(kSetNames[set]) + "/weapon.json", "weapons.json's order is not the baseline's");
+    }
+}
+
 struct PoseCase final {
     std::string name;
     std::uint32_t set = 0;
