@@ -153,7 +153,7 @@ std::string NewValue(const Json::ObjectView& field, const std::map<std::string, 
     if (const auto initial = field.Find("initial")) return Written(*initial);
     const std::string type = Text(field, "type");
     if (type == "position") return "[1.5, 0.0, -2.5]";
-    if (type == "text") return "\"a\"";
+    if (type == "text" || type == "id") return "\"a\"";
     if (type == "reference") {
         const std::vector<std::string> ids = ReadList(Text(field, "list"));
         REQUIRE_MESSAGE(!ids.empty(), "[pvp-description-list] nothing in " << Text(field, "list"));
@@ -249,6 +249,12 @@ std::vector<Tried> ValuesOf(const Json::ObjectView& field, const std::map<std::s
     if (type == "text") {
         const auto most = static_cast<std::size_t>(Bound(field, "max_bytes").value());
         return {{"\"" + std::string(most, 'a') + "\"", true}, {"\"" + std::string(most + 1, 'a') + "\"", false}, {"1", false}};
+    }
+    if (type == "id") {
+        const auto most = static_cast<std::size_t>(Bound(field, "max_bytes").value());
+        std::vector<Tried> tried{{"\"" + std::string(most, 'a') + "\"", true}, {"\"" + std::string(most + 1, 'a') + "\"", false}, {"\"az_09\"", true}, {"1", false}};
+        for (const std::string other : {"", "A", "a-b", "a.b", "a b", "a/b", "あ"}) tried.push_back({"\"" + other + "\"", false});
+        return tried;
     }
     if (type == "choice") {
         std::vector<Tried> tried{{"\"no_such_choice\"", false}};
