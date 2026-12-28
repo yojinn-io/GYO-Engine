@@ -36,13 +36,13 @@ constexpr PW::CharacterKindId kBlock{1}, kTotem{2};
 
 // A block with a weak core on its front, and a taller, thinner totem of three parts: a base, a mask with HP of its own
 // whose end is the totem's, and a crown nothing hurts.
-const std::string kBlockCharacter = R"({"version": 9, "body": {"height": 1.5, "radius": 0.5, "eye_height": 1.1},
+const std::string kBlockCharacter = R"({"version": 10, "body": {"height": 1.5, "radius": 0.5, "eye_height": 1.1},
     "health": {"maximum_hp": 100, "parts": [{"name": "body", "permille": 1000}, {"name": "core", "permille": 2000, "critical": true}]},
     "remains_seconds": 1, "blocks": {"body": [0.2, 0.2, 0.3], "core": [1, 0.4, 0]}})";
 const std::string kBlockHits = R"({"version": 2, "shapes": [
     {"part": "body", "kind": "box", "offset": [0, 0.75, 0], "half": [0.5, 0.75, 0.5]},
     {"part": "core", "kind": "box", "offset": [0, 1.1, 0.5], "half": [0.15, 0.15, 0.1]}]})";
-const std::string kTotemCharacter = R"({"version": 9, "body": {"height": 2.4, "radius": 0.3, "eye_height": 1.5},
+const std::string kTotemCharacter = R"({"version": 10, "body": {"height": 2.4, "radius": 0.3, "eye_height": 1.5},
     "health": {"maximum_hp": 90, "parts": [{"name": "base", "permille": 500},
         {"name": "mask", "permille": 1500, "maximum_hp": 50, "lethal": true}, {"name": "crown", "permille": 0}]},
     "remains_seconds": 0.5, "blocks": {"base": [0, 1, 0], "mask": [1, 1, 1], "crown": [1, 1, 0]}})";
@@ -61,6 +61,7 @@ void WriteMonsters(const ContentFolder& folder) {
     folder.Write("spawns/block.json", SpawnText("a_block", "block"));
     folder.Write("spawns/totem.json", SpawnText("a_totem", "totem"));
     folder.Write("spawns/spawns.json", R"({"version": 1, "spawns": ["block.json", "totem.json"]})");
+    folder.BareArena();
 }
 // The shipped content with the block and the totem beside the players' kind (every arena and stage as shipped).
 const PW::GameContent& Monsters() {
@@ -325,6 +326,20 @@ TEST_CASE("world: monsters: two Clients, and a third that comes in the middle, s
     for (std::size_t client = 0; client < 3; ++client) same(client, "moved, and the dead one gone");
 }
 
+TEST_CASE("world: monsters: two bodies are the same only when each of their values is") {
+    const PW::MonsterBody body{{1.0F, 2.0F, 3.0F}, 0.5F};
+    CHECK(PW::MonsterBody{body} == body);
+    const auto differs = [&](const auto& change) {
+        PW::MonsterBody other = body;
+        change(other);
+        return !(other == body);
+    };
+    CHECK_MESSAGE(differs([](PW::MonsterBody& b) { b.feet.x += 1.0F; }), "[mb-body-same] x");
+    CHECK_MESSAGE(differs([](PW::MonsterBody& b) { b.feet.y += 1.0F; }), "[mb-body-same] y");
+    CHECK_MESSAGE(differs([](PW::MonsterBody& b) { b.feet.z += 1.0F; }), "[mb-body-same] z");
+    CHECK_MESSAGE(differs([](PW::MonsterBody& b) { b.yaw += 1.0F; }), "[mb-body-same] yaw");
+}
+
 TEST_CASE("world: monsters: a ray meets the same with the capsule around a body looked at first and without") {
     std::size_t met = 0, passed = 0, spared = 0;
     const Math::Vec3 feet{4.0F, 1.0F, -3.0F};
@@ -336,6 +351,19 @@ TEST_CASE("world: monsters: a ray meets the same with the capsule around a body 
         if (!kind.rig) kinds.push_back(kind);
     }
     REQUIRE(kinds.size() >= 3U);
+    // One with an arm out to a side, another with one out to the back: no kind above has a box beside its middle. One kind
+    // with both would hide a capsule too narrow for either, as the other arm reaches as far.
+    const C::CharacterDefinition armless = kinds.front();
+    for (const bool side : {true, false}) {
+        C::CharacterDefinition armed = armless;
+        armed.name = side ? "side arm" : "back arm";
+        C::HitShapeDefinition arm = armed.hitShapes.front();
+        arm.offset = side ? Math::Vec3{-0.9F, 0.9F, 0.0F} : Math::Vec3{0.0F, 0.4F, -0.9F};
+        arm.half = side ? Math::Vec3{0.3F, 0.1F, 0.1F} : Math::Vec3{0.1F, 0.1F, 0.3F};
+        armed.hitShapes.push_back(arm);
+        armed.enclosing = C::EnclosingCapsule(armed.hitShapes);
+        kinds.push_back(std::move(armed));
+    }
     for (const C::CharacterDefinition& kind : kinds) {
         CAPTURE(kind.name);
         REQUIRE_MESSAGE(kind.enclosing.has_value(), "[mb-capsule]");
@@ -480,7 +508,7 @@ TEST_CASE("world: monsters: a spawn that does not read stops the content, naming
     refused([](const ContentFolder& f) { std::filesystem::remove(f.root / "spawns/totem.json"); }, "spawns/totem.json");
     refused([](const ContentFolder& f) {
         std::string walks = kBlockCharacter;
-        walks.replace(walks.find("\"health\""), 0, R"("movement": {"mode": "walk", "movement_speed": 1}, )");
+        walks.replace(walks.find("\"health\""), 0, R"("movement": {"mode": "walk", "movement_speed": 1, "turn_degrees_per_second": 90}, )");
         f.Kind("block", walks, kBlockHits);
     }, "spawns/block.json: character 'block' has a movement");
     // The players' kind, though nothing else of it is refused.
@@ -542,4 +570,16 @@ TEST_CASE("world: monsters: the shipped spawn brings the hooded spirit, its weak
     CHECK(struck(kHalfTurn)->name == "body");
     CHECK(struck(0.0F)->critical);
     CHECK(struck(0.0F)->permille > struck(kHalfTurn)->permille);
+}
+
+TEST_CASE("world: monsters: the shipped training ground brings one out, and the next after it is killed") {
+    MonsterMatch match(ShippedContent());
+    const K::EntityId first = match.Out();
+    REQUIRE_MESSAGE(first != 0, "[mb-training]");
+    CHECK_MESSAGE(match.Health(first).Alive(), "[mb-training] whole");
+    // As a shot leaves it.
+    match.World().GetMut<PW::MonsterHealth>(first)->hp = 0;
+    match.World().GetMut<PW::MonsterHealth>(first)->deathTick = TickOf(match.World());
+    for (int second = 0; second < 30 && (match.Out() == 0 || match.Out() == first); ++second) match.Run(static_cast<int>(Ticks(1.0)));
+    CHECK_MESSAGE((match.Out() != 0 && match.Out() != first), "[mb-training] the next one");
 }

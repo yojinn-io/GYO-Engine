@@ -40,6 +40,7 @@ gyo_game_add_library(logic OUT_TARGET object_fps_pvp_logic
     src/match/LoadThreads.cpp
     src/match/PlayerRoster.cpp
     src/present/Controls.cpp
+    src/present/BlockBodies.cpp
     src/present/DoorPicture.cpp
     src/present/FocusCard.cpp
     src/present/InteractHold.cpp
@@ -90,7 +91,7 @@ target_include_directories(${object_fps_pvp_character} PRIVATE "${CMAKE_CURRENT_
 
 gyo_game_add_library(world OUT_TARGET object_fps_pvp_world
     PUBLIC_LIBRARIES ${object_fps_pvp_character} GYO::Kernel GYO::Orchestration GYO::WorldTime GYO::Rollback
-        GYO::Authority GYO::EntityIds GYO::Net GYO::Transform GYO::Physics3d GYO::VoxelMap GYO::Asset GYO::WorldAsset GYO::Json
+        GYO::Authority GYO::EntityIds GYO::Net GYO::Transform GYO::Physics3d GYO::Portal GYO::VoxelMap GYO::Asset GYO::WorldAsset GYO::Json
     PRIVATE_LIBRARIES GYO::IO
     SOURCES
     src/data/ArenaMap.cpp
@@ -100,6 +101,7 @@ gyo_game_add_library(world OUT_TARGET object_fps_pvp_world
     src/world/CarriedWire.cpp
     src/world/Config.cpp
     src/world/Corpses.cpp
+    src/world/Containers.cpp
     src/world/ContentHash.cpp
     src/world/ContentText.cpp
     src/world/Doors.cpp
@@ -126,11 +128,15 @@ gyo_game_add_library(world OUT_TARGET object_fps_pvp_world
     src/world/Rules.cpp
     src/world/Interaction.cpp
     src/world/Pickups.cpp
+    src/world/PlayerActions.cpp
+    src/world/PortalRooms.cpp
+    src/world/PortalScene.cpp
     src/world/RoundEnd.cpp
     src/world/RoundReport.cpp
     src/world/PvpWorld.cpp
     src/world/Scene.cpp
-    src/world/Sight.cpp)
+    src/world/Sight.cpp
+    src/world/WalkBody.cpp)
 # The rule layers and the team rule files are read with the game's JSON helpers (src/data/JsonFields.hpp, in the logic library).
 target_include_directories(${object_fps_pvp_world} PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
 # PvpWorld.cpp's Systems and their templates pass MSVC's section limit of an object file (C1128).
@@ -160,7 +166,9 @@ gyo_game_add_library(client OUT_TARGET object_fps_pvp_client
     src/client/InventoryScreen.cpp
     src/client/InventoryView.cpp
     src/client/ItemRequestsSent.cpp
+    src/client/MonsterView.cpp
     src/client/OwnHurt.cpp
+    src/client/RemoteView.cpp
     src/client/TargetView.cpp
     src/client/LobbyScreen.cpp
     src/client/LocalFiles.cpp
@@ -170,6 +178,7 @@ gyo_game_add_library(client OUT_TARGET object_fps_pvp_client
     src/client/Stash.cpp
     src/client/Overhead.cpp
     src/client/OverlayLines.cpp
+    src/client/Quests.cpp
     src/client/ResumeScreen.cpp
     src/client/RoomScreen.cpp
     src/client/RoomChoices.cpp

@@ -116,6 +116,7 @@
     {"id": "object_fps_pvp.audio.dry_fire", "type": "sound", "path": "audio/dry_fire.wav"},
     {"id": "object_fps_pvp.audio.player_death", "type": "sound", "path": "audio/player_death.wav"},
     {"id": "object_fps_pvp.audio.item_pickup", "type": "sound", "path": "audio/item_pickup.wav"},
+    {"id": "object_fps_pvp.ui.block_bodies", "type": "text", "path": "ui/block_bodies.json"},
     {"id": "object_fps_pvp.ui.doors", "type": "text", "path": "ui/doors.json"},
     {"id": "object_fps_pvp.ui.lines", "type": "text", "path": "ui/lines.json"},
     {"id": "object_fps_pvp.ui.focus_card", "type": "text", "path": "ui/focus_card.json"},

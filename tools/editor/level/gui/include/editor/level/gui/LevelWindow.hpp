@@ -27,7 +27,8 @@ inline constexpr ImU32 kFrameColor = IM_COL32(255, 138, 30, 255);
 
 class LevelWindow final {
 public:
-    [[nodiscard]] static Result<LevelWindow> Open(std::shared_ptr<const Project> project, Workspace workspace, const std::string& map);
+    [[nodiscard]] static Result<LevelWindow> Open(std::shared_ptr<const Project> project, Workspace workspace, const std::string& map,
+                                                  PendingSave::Plan plan);
 
     // From where it was looked at last; one of another map is not used.
     void LookFrom(const LastView& last);
@@ -52,8 +53,10 @@ public:
     void DrawProperties(const editor::gui::Speech& speech);
     // Whether the author went to a thing one of them is about.
     [[nodiscard]] bool DrawProblems(const editor::gui::Speech& speech);
-    // What the mouse and the keys do now, on the line that has begun.
-    void DrawHints(const editor::gui::Speech& speech) const;
+    // What the mouse and the keys do now.
+    [[nodiscard]] std::vector<editor::gui::Hint> Hints(const editor::gui::Speech& speech) const;
+    // The most lines they take, whatever is chosen: the view does not change its size when something is.
+    [[nodiscard]] static std::size_t HintLines(const editor::gui::Speech& speech, float width);
 
     void Undo();
     void Redo();
@@ -144,7 +147,7 @@ private:
     void DrawFrame(const MapView::Seen& seen, const ObjectBox& box, ImU32 color) const;
     void DrawHeld(const editor::gui::Speech& speech, const MapView::Seen& seen) const;
     void DrawHandles(const MapView::Seen& seen) const;
-    void DrawNotice(const editor::gui::Speech& speech, const MapView::Seen& seen);
+    void DrawNotice(const editor::gui::Speech& speech, const MapView::Seen& seen, float under);
     void DrawDifferences(const editor::gui::Speech& speech) const;
 
     // Whether it is about a thing in this map: the game may name one of another map's.

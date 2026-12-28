@@ -424,6 +424,7 @@ TEST_CASE("client: merchants: an offer given to the save changes its carried lis
     PC::PlayerSave start;
     start.stash = {{"nail_ammo", 0, 5}};
     start.record = {3, 2};
+    start.quests = {{"nails", true}, {"supplies", false}};
     REQUIRE(PC::WriteSave(folder.Path(), start).has_value());
 
     const auto first = PC::GiveOfferToSave(folder.Path(), rules, kit);
@@ -431,10 +432,10 @@ TEST_CASE("client: merchants: an offer given to the save changes its carried lis
     REQUIRE_MESSAGE(!first->refused, "[mc-give-to-save]");
     auto read = PC::ReadSave(folder.Path());
     REQUIRE(read.has_value());
-    CHECK_MESSAGE(read->carried == first->carried, "[mc-give-to-save] the carried list given");
+    CHECK_MESSAGE(read->body.items == first->carried, "[mc-give-to-save] the carried list given");
     PC::PlayerSave rest = *read;
-    rest.carried.clear();
-    CHECK_MESSAGE(rest == start, "[mc-give-to-save] the stash, the record and the entry as they were");
+    rest.body.items.clear();
+    CHECK_MESSAGE(rest == start, "[mc-give-to-save] the stash, the record, the entry and the quests as they were");
 
     // A second one goes in the pockets; then there is no room for a third.
     const auto pocketed = PC::GiveOfferToSave(folder.Path(), rules, kit);

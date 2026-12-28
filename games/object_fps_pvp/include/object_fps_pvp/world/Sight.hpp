@@ -34,6 +34,10 @@ using Walls = K::Query<K::Read<GYO::Engine::Physics3d::Collider>, K::Read<GYO::E
 // Every collider not under a parent, the Sensors too: what a view reaching for something meets first (FindInteraction).
 using Colliders = K::Query<K::Read<GYO::Engine::Physics3d::Collider>, K::Read<GYO::Engine::Transform::Transform>, K::Without<K::ChildOf>>;
 
+// The way a body faces for its input's yaw, and back (PlayerBody::viewBasis).
+[[nodiscard]] float FacingOf(const PlayerBody& body, float inputYaw);
+[[nodiscard]] float InputYawOf(const PlayerBody& body);
+
 // The ray from a body's eye along its view. size: its kind's.
 [[nodiscard]] Math::Ray ViewRay(const sim::BodySize& size, const PlayerBody& body);
 
@@ -51,8 +55,10 @@ using Colliders = K::Query<K::Read<GYO::Engine::Physics3d::Collider>, K::Read<GY
 // size: its kind's.
 [[nodiscard]] GYO::Engine::Physics3d::Capsule BodyCapsule(const sim::BodySize& size, const PlayerBody& body);
 
-// Before the start the players wait: their input is none (they neither move, turn, fire nor interact). By the step, so
-// a Client simulating the steps around the start again gives each the Match's answer.
+// Whether the game has begun at the step. By the step, so a Client simulating the steps around the start again gives each
+// the Match's answer.
+[[nodiscard]] bool IsPlaying(const MatchInfo& info, std::uint64_t tick);
+// Before the start the players wait: their input is none (they neither move, turn nor interact).
 [[nodiscard]] const PlayerInput& Playable(const PlayerInput& input, const MatchInfo& info, std::uint64_t tick);
 
 } // namespace object_fps_pvp::world

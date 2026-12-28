@@ -614,34 +614,32 @@ class StartDealsTheSeedsTree(Starting, unittest.TestCase):
 
 
 class MakeAPlan(unittest.TestCase):
-    def test_the_plan_names_each_mutants_file(self):
-        catalog = "tests/common/mutation/runner_mutations.json"
-        mutants = json.loads((container_run.REPOSITORY / catalog).read_text())["mutants"][:2]
-        with tempfile.TemporaryDirectory() as root, contextlib.redirect_stdout(io.StringIO()):
+    CATALOG = "c/mutations.json"
+
+    def plan(self, *before):
+        """The plan of a catalog of two mutants, m1 and m2, with the summaries `before` of earlier runs."""
+        catalogs = {self.CATALOG: [mutant("m1", target="t_tests"), mutant("m2", target="t_tests")]}
+        with tempfile.TemporaryDirectory() as root, contextlib.redirect_stdout(io.StringIO()), \
+                mock.patch.object(container_run, "catalogs_with", return_value=(catalogs, {self.CATALOG: "test"})), \
+                mock.patch.object(container_run, "catalogs_at", return_value=catalogs):
+            for summary in before:
+                container_run.State(root, "before").save("summary.json", summary)
             state = container_run.State(root, "n")
-            container_run.make_plan(state, "HEAD", "HEAD", "all", {catalog: [m["id"] for m in mutants]})
-            self.assertEqual(state.load("plan.json")["files"], {catalog: {m["id"]: m["file"] for m in mutants}})
+            container_run.make_plan(state, "HEAD", "HEAD", "all")
+            return state.load("plan.json")
+
+    def test_the_plan_names_each_mutants_file(self):
+        file = mutant("m1")["file"]
+        self.assertEqual(self.plan()["files"], {self.CATALOG: {"m1": file, "m2": file}})
 
     def test_the_plan_says_how_long_each_mutant_is_expected_to_take(self):
-        catalog = "tests/common/mutation/runner_mutations.json"
-        ids = [m["id"] for m in json.loads((container_run.REPOSITORY / catalog).read_text())["mutants"][:2]]
-        with tempfile.TemporaryDirectory() as root, contextlib.redirect_stdout(io.StringIO()):
-            container_run.State(root, "before").save("summary.json", {"seconds": {catalog: {ids[0]: 7.0}}})
-            state = container_run.State(root, "n")
-            container_run.make_plan(state, "HEAD", "HEAD", "all", {catalog: ids})
-            self.assertEqual(state.load("plan.json")["seconds"], {catalog: dict.fromkeys(ids, 7.0)})
-
+        self.assertEqual(self.plan({"seconds": {self.CATALOG: {"m1": 7.0}}})["seconds"],
+                         {self.CATALOG: {"m1": 7.0, "m2": 7.0}})
 
     def test_the_plan_names_the_branch_it_was_made_on(self):
-        catalog = "tests/common/mutation/runner_mutations.json"
-        first = json.loads((container_run.REPOSITORY / catalog).read_text())["mutants"][0]["id"]
         branch = subprocess.run(["git", "-C", str(container_run.REPOSITORY), "rev-parse", "--abbrev-ref", "HEAD"],
                                 stdout=subprocess.PIPE, text=True).stdout.strip()
-        with tempfile.TemporaryDirectory() as root, contextlib.redirect_stdout(io.StringIO()):
-            state = container_run.State(root, "n")
-            container_run.make_plan(state, "HEAD", "HEAD", "all", {catalog: [first]})
-            self.assertEqual(state.load("plan.json")["branch"], "detached" if branch == "HEAD" else branch)
-
+        self.assertEqual(self.plan()["branch"], "detached" if branch == "HEAD" else branch)
 
     def test_a_catalog_with_its_own_runner_is_left_out_and_named(self):
         own = "own/mutations.json"
@@ -840,8 +838,28 @@ class GatherTheLedger(unittest.TestCase):
         self.assertEqual(path, "mutation-history/claude/x/n.jsonl")
         self.assertEqual(text, "1\n2\n3\n")
 
+    def test_a_segment_cut_off_in_a_line_leaves_the_next_ones_lines_whole(self):
+        self.assertEqual(self.gather([[("a.jsonl", "1\n2")], [("a.jsonl", "")], [("a.jsonl", "3\n")]],
+                                     {"branch": "b"})[1], "1\n2\n3\n")
+
     def test_runs_without_a_ledger_give_none(self):
         self.assertEqual(self.gather([[(None, None)]], {"branch": "b"}), (None, None))
+
+    def test_the_report_says_which_step_killed_how_many(self):
+        lines = [{"outcome": "killed", "stage": "related"}, {"outcome": "killed", "stage": "whole"},
+                 {"outcome": "survived", "stage": "whole"}, {"outcome": "killed", "stage": None}, {"outcome": "killed"},
+                 {"outcome": "killed", "stage": "related"}]
+        with tempfile.TemporaryDirectory() as root:
+            path = Path(root) / "n.jsonl"
+            path.write_text("".join(json.dumps(line) + "\n" for line in lines), encoding="utf-8")
+            stages = container_run.stages(path.as_posix())
+            path.write_text(path.read_text(encoding="utf-8")[:-5], encoding="utf-8")  # the last line is cut off
+            cut_off = container_run.stages(path.as_posix())
+        self.assertEqual((stages, cut_off, container_run.stages(None)), ({"related": 2, "whole": 1}, {"related": 1, "whole": 1}, {}))
+        summary = {"name": "n", "head": "h", "base": "b", "scope": "change", "run": {}, "versions": None, "valid": True,
+                   "counts": {}, "segments": [], "outcomes": {}, "seconds": {}, "first": {}, "stages": stages}
+        self.assertIn("killed by: the cases run first 2, the whole executable 1, the whole executable run again 0\n",
+                      container_run.summary_text({"not_on_linux": {}, "groups": {}}, summary))
 
     def test_a_plan_from_before_branches_is_detached(self):
         self.assertEqual(self.gather([[("a.jsonl", "1\n")]], {})[0], "mutation-history/detached/n.jsonl")
@@ -889,7 +907,8 @@ class CollectKeepsTheLedger(unittest.TestCase):
             state = container_run.State(root, "n")
             state.save("plan.json", dict(Judge.plan, branch="claude/x", not_on_linux={}))
             state.save("run.json", {"image": "i", "segments": [{"c.json": ["m1", "m3"]}, {"c.json": ["m2"]}]})
-            for index, (ids, line) in enumerate(((["m1", "m3"], "1\n"), (["m2"], "2\n"))):
+            for index, (ids, line) in enumerate(((["m1", "m3"], "{}\n"),
+                                                  (["m2"], '{"outcome": "killed", "stage": "related"}\n'))):
                 out = state.directory / f"seg{index}" / "out"
                 out.mkdir(parents=True)
                 (out / "c_cpu.log").write_text(Judge.texts[(index, "c_cpu.log")], encoding="utf-8")
@@ -901,7 +920,8 @@ class CollectKeepsTheLedger(unittest.TestCase):
             summary = container_run.collect(FetchedDocker(), state)
             path = Path(root) / "mutation-history" / "claude" / "x" / "n.jsonl"
             self.assertEqual(summary["ledger"], path.as_posix())
-            self.assertEqual(path.read_text(encoding="utf-8"), "1\n2\n")
+            self.assertEqual(path.read_text(encoding="utf-8"), '{}\n{"outcome": "killed", "stage": "related"}\n')
+            self.assertEqual(summary["stages"], {"related": 1})
 
 
 class BuildsOfAPlan(unittest.TestCase):

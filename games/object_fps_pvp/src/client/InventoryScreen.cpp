@@ -130,14 +130,16 @@ InventorySnapshot InventoryOf(K::World& world) {
     if (searching == nullptr) return inventory;
     inventory.searching = *searching;
     if (searching->holder == 0) return inventory;
-    // The holder searched: a standing one (world::StandingSlots; no item, so no head) or a container on the ground (its
+    // The holder searched: a standing one (world::Container; no item, so no head) or a container on the ground (its
     // head the container).
     std::optional<PW::ItemTree> searched;
     std::optional<InventoryItemSnapshot> head;
-    if (const auto slots = PW::StandingSlots(*rules, world, searching->holder)) {
-        searched.emplace(PW::ItemTree::OfStanding(*rules, world, world, world, searching->holder, *slots));
-        inventory.corpse = FindComponent<PW::Corpse>(world, searching->holder) != nullptr;
-        inventory.chest = FindComponent<PW::LootChest>(world, searching->holder) != nullptr;
+    std::optional<InventoryStandingSnapshot> standing;
+    if (const auto* container = FindComponent<PW::Container>(world, searching->holder)) {
+        searched.emplace(PW::ItemTree::OfStanding(*rules, world, world, world, searching->holder, PW::SlotsOf(*rules, *container)));
+        const auto* name = FindComponent<PW::DisplayName>(world, searching->holder);
+        const bool body = std::holds_alternative<PW::BodySlots>(container->slots);
+        standing = InventoryStandingSnapshot{name != nullptr ? name->id : std::string(), body};
     } else if (const auto* holder = FindComponent<PW::Item>(world, searching->holder); holder != nullptr && holder->definition < rules->items.size()) {
         searched.emplace(PW::ItemTree::OfGround(*rules, world, world, world, searching->holder, holder->definition));
         head = itemOf(PW::HeldEntry{searching->holder, 0, *holder, std::nullopt, 0});
@@ -147,6 +149,7 @@ InventorySnapshot InventoryOf(K::World& world) {
     const auto* revealed = FindComponent<PW::Revealed>(world, own);
     const auto shown = [&](const PW::HeldEntry& entry) { return revealed == nullptr || revealed->Has(searching->holder, entry.id); };
     inventory.searched = RegionsOf(*searched, std::move(head), shown, itemOf);
+    inventory.searched.front().standing = std::move(standing);
     return inventory;
 }
 
@@ -260,7 +263,7 @@ const PW::CarriedItem& CarriedAt(const std::vector<PW::CarriedItem>& carried, co
 // A page's view of a save (withStash: the stash page's), with what its last move says.
 ShownStash StashOf(const PW::GameRules& rules, PlayerSave save, std::string result, const bool withStash) {
     ShownStash shown;
-    const CarriedPlacer placer(rules, save.carried);
+    const CarriedPlacer placer(rules, save.body.items);
     const auto itemOf = [&](const std::string& id, const std::uint32_t rounds, const std::uint32_t count) {
         InventoryItemSnapshot item;
         item.item = id;
@@ -271,7 +274,7 @@ ShownStash StashOf(const PW::GameRules& rules, PlayerSave save, std::string resu
         return item;
     };
     const auto carriedOf = [&](const PW::HeldEntry& entry) {
-        const PW::CarriedItem& carried = CarriedAt(save.carried, placer.PathOf(entry.id));
+        const PW::CarriedItem& carried = CarriedAt(save.body.items, placer.PathOf(entry.id));
         InventoryItemSnapshot item = itemOf(carried.item, carried.rounds, carried.count);
         item.id = entry.id;
         return item;
@@ -771,7 +774,7 @@ K::SystemResult ShowInventory(K::Res<ShownInventory> shown, K::Res<Opened> opene
 // result: it does not read).
 void ShowRead(ShownStash& shown, WornSave& worn, ShownStash read) {
     shown = std::move(read);
-    if (shown.result.empty()) WearWritten(worn, shown.save.carried);
+    if (shown.result.empty()) WearWritten(worn, shown.save.body.items);
 }
 
 // GamePage.Enter.Stash, and (withStash false) GamePage.Enter.Inventory where the player wears the save's items: the save
@@ -810,6 +813,7 @@ std::string StashRefusalText(const StashRefusal& refusal, const std::string& ite
     case StashRefusalCode::TooDeep: return said(PW::ItemRefusal::TooDeep);
     case StashRefusalCode::SlotTaken: return said(PW::ItemRefusal::SlotTaken);
     case StashRefusalCode::NotEmpty: return said(PW::ItemRefusal::NotEmpty);
+    case StashRefusalCode::Unsettled: return say(UiLine::StashUnsettled, {});
     }
     return {};
 }
@@ -862,7 +866,7 @@ void MoveShown(const StashDrop& drop, const GameOrigin& origin, const PW::GameRu
     // may name another item.
     if (!moved || moved->save != shown.save) g.page.selected.reset();
     if (moved) {
-        WearWritten(worn, moved->save.carried);  // refused too: the save as it is now, which may have changed behind the page
+        WearWritten(worn, moved->save.body.items);  // refused too: the save as it is now, which may have changed behind the page
         std::string said = StashMoveText(*moved, drop.kind == StashDropKind::PutAway, rules, lines);
         if (moved->refused) g.refused = std::exchange(said, {});
         shown = StashOf(rules, std::move(moved->save), std::move(said), shown.inventory.stash);
