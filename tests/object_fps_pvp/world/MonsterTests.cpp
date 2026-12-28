@@ -36,13 +36,13 @@ constexpr PW::CharacterKindId kBlock{1}, kTotem{2};
 
 // A block with a weak core on its front, and a taller, thinner totem of three parts: a base, a mask with HP of its own
 // whose end is the totem's, and a crown nothing hurts.
-const std::string kBlockCharacter = R"({"version": 9, "body": {"height": 1.5, "radius": 0.5, "eye_height": 1.1},
+const std::string kBlockCharacter = R"({"version": 10, "body": {"height": 1.5, "radius": 0.5, "eye_height": 1.1},
     "health": {"maximum_hp": 100, "parts": [{"name": "body", "permille": 1000}, {"name": "core", "permille": 2000, "critical": true}]},
     "remains_seconds": 1, "blocks": {"body": [0.2, 0.2, 0.3], "core": [1, 0.4, 0]}})";
 const std::string kBlockHits = R"({"version": 2, "shapes": [
     {"part": "body", "kind": "box", "offset": [0, 0.75, 0], "half": [0.5, 0.75, 0.5]},
     {"part": "core", "kind": "box", "offset": [0, 1.1, 0.5], "half": [0.15, 0.15, 0.1]}]})";
-const std::string kTotemCharacter = R"({"version": 9, "body": {"height": 2.4, "radius": 0.3, "eye_height": 1.5},
+const std::string kTotemCharacter = R"({"version": 10, "body": {"height": 2.4, "radius": 0.3, "eye_height": 1.5},
     "health": {"maximum_hp": 90, "parts": [{"name": "base", "permille": 500},
         {"name": "mask", "permille": 1500, "maximum_hp": 50, "lethal": true}, {"name": "crown", "permille": 0}]},
     "remains_seconds": 0.5, "blocks": {"base": [0, 1, 0], "mask": [1, 1, 1], "crown": [1, 1, 0]}})";
@@ -508,7 +508,7 @@ TEST_CASE("world: monsters: a spawn that does not read stops the content, naming
     refused([](const ContentFolder& f) { std::filesystem::remove(f.root / "spawns/totem.json"); }, "spawns/totem.json");
     refused([](const ContentFolder& f) {
         std::string walks = kBlockCharacter;
-        walks.replace(walks.find("\"health\""), 0, R"("movement": {"mode": "walk", "movement_speed": 1}, )");
+        walks.replace(walks.find("\"health\""), 0, R"("movement": {"mode": "walk", "movement_speed": 1, "turn_degrees_per_second": 90}, )");
         f.Kind("block", walks, kBlockHits);
     }, "spawns/block.json: character 'block' has a movement");
     // The players' kind, though nothing else of it is refused.

@@ -2,12 +2,13 @@
 
 namespace object_fps_pvp::client {
 
-// present::BlendPose: where it stands and looks, not across a new life.
+// present::BlendPose: where it stands and looks, not across a new life or a portal.
 RemoteSample Blend(const RemoteSample& a, const RemoteSample& b, const double fraction) {
     RemoteSample out = a;
     if (!a.body || !b.body) return out;
     const auto pose = [](const RemoteSample& sample) {
-        return present::RemotePose{sample.body->feet, sample.body->yaw, sample.body->pitch, sample.combat ? sample.combat->lifeTick : 0};
+        return present::RemotePose{sample.body->feet, sample.body->yaw, sample.body->pitch, sample.combat ? sample.combat->lifeTick : 0,
+                                   sample.body->crossings};
     };
     const present::RemotePose blended = present::BlendPose(pose(a), pose(b), fraction);
     out.body->feet = blended.feet;

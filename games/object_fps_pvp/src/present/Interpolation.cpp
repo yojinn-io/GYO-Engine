@@ -61,7 +61,7 @@ float LerpRadiansShortest(const float a, const float b, const double fraction) {
 }
 
 RemotePose BlendPose(const RemotePose& a, const RemotePose& b, const double fraction) {
-    if (a.life != b.life) return a;
+    if (a.life != b.life || a.crossings != b.crossings) return a;
     const float f = static_cast<float>(fraction);
     RemotePose out = a;
     out.feet = a.feet + (b.feet - a.feet) * f;

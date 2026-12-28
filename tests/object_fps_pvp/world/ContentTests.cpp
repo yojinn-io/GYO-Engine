@@ -6,9 +6,61 @@
 #include "WorldTestSupport.hpp"
 
 #include "object_fps_pvp/character/CharacterRig.hpp"
+#include "object_fps_pvp/world/Loot.hpp"
+
+#include <algorithm>
+#include <filesystem>
+#include <string>
 
 using namespace object_fps_pvp::test;
 namespace sim = object_fps_pvp::sim;
+
+// The tests' own data must not fall behind in silence: a file the game no longer reads, or one no list names any more (its
+// shipped file renamed or gone), stops here.
+TEST_CASE("world: content: each weapon, item and loot table of the tests' own is read, and is the one the tests play") {
+    const std::filesystem::path own = std::filesystem::path(PVP_TEST_DATA_DIR) / "content";
+    const PW::GameContent& content = *ShippedContent();
+    std::string error;
+    std::size_t weapons = 0, items = 0, tables = 0;
+    const auto itemFiles = sim::ParseItemList(ContentFolder::ReadText(std::filesystem::path(PVP_CONTENT_ROOT) / "items" / "items.json"), error);
+    REQUIRE_MESSAGE(itemFiles.has_value(), error);
+    const std::string lootList = ContentFolder::ReadText(std::filesystem::path(PVP_CONTENT_ROOT) / "loot" / "loot.json");
+    for (const auto& file : std::filesystem::recursive_directory_iterator(own)) {
+        if (!file.is_regular_file() || file.path().extension() != ".json") continue;
+        const std::string path = file.path().lexically_relative(own).generic_string();
+        CAPTURE(path);
+        const std::string text = ContentFolder::ReadText(file.path());
+        if (path.starts_with("weapons/")) {
+            auto weapon = sim::ParseWeapon(text, error);
+            REQUIRE_MESSAGE(weapon.has_value(), "[pvp-own-content-read] " << error);
+            weapon->path = path.substr(std::string("weapons/").size());
+            const auto played = std::find_if(content.weapons.begin(), content.weapons.end(), [&](const auto& other) { return other.path == weapon->path; });
+            REQUIRE_MESSAGE(played != content.weapons.end(), "[pvp-own-content-played] weapons.json does not list it");
+            CHECK_MESSAGE(*played == *weapon, "[pvp-own-content-played]");
+            ++weapons;
+        } else if (path.starts_with("items/")) {
+            auto item = sim::ParseItem(text, error);
+            REQUIRE_MESSAGE(item.has_value(), "[pvp-own-content-read] " << error);
+            const auto listed = std::find(itemFiles->begin(), itemFiles->end(), path.substr(std::string("items/").size()));
+            REQUIRE_MESSAGE(listed != itemFiles->end(), "[pvp-own-content-played] items.json does not list it");
+            const auto played = content.items.begin() + (listed - itemFiles->begin());
+            item->weapon = played->weapon;  // the table's index, which the file does not say
+            CHECK_MESSAGE(*played == *item, "[pvp-own-content-played]");
+            ++items;
+        } else {
+            REQUIRE_MESSAGE(path.starts_with("loot/"), "[pvp-own-content-played] a file of no kind the tests have");
+            REQUIRE_MESSAGE(lootList.find('"' + path.substr(std::string("loot/").size()) + '"') != std::string::npos, "[pvp-own-content-played] loot.json does not list it");
+            const auto played = std::find_if(content.loot.begin(), content.loot.end(), [&](const auto& other) { return path == "loot/" + other.id + ".json"; });
+            REQUIRE_MESSAGE(played != content.loot.end(), "[pvp-own-content-played] no table has its file's name");
+            // A table names the ones listed before it.
+            const auto table = PW::ParseLootTable(text, {content.weapons, content.items}, {content.loot.begin(), played}, error);
+            REQUIRE_MESSAGE(table.has_value(), "[pvp-own-content-read] " << error);
+            CHECK_MESSAGE(*played == *table, "[pvp-own-content-played]");
+            ++tables;
+        }
+    }
+    CHECK_MESSAGE((weapons > 0 && items > 0 && tables > 0), "[pvp-own-content-played] " << weapons << " weapons, " << items << " items, " << tables << " tables");
+}
 
 TEST_CASE("world: the character digest follows the body model's id, the body, the movement, the skeleton, the clips, the profile, the masks, the animation rules and the hit shapes") {
     // The user's decision U1 (mode-config declaration 11.7). One value changed at a time: each gives another digest.
@@ -38,6 +90,8 @@ TEST_CASE("world: the character digest follows the body model's id, the body, th
     CHECK_MESSAGE(changed([](auto& kind) { kind.movementAbility->crouchSpeedScale -= 0.1F; }) != base, "[pvp-character-digest-movement] the crouch speed scale");
     CHECK_MESSAGE(changed([](auto& kind) { kind.movementAbility->jumpSpeed += 0.5F; }) != base, "[pvp-character-digest-movement] the jump speed");
     CHECK_MESSAGE(changed([](auto& kind) { kind.movementAbility->sprintSpeedScale += 0.5F; }) != base, "[pvp-character-digest-movement] the sprint speed scale");
+    CHECK_MESSAGE(changed([](auto& kind) { kind.movementAbility->stepHeight += 0.5F; }) != base, "[pvp-character-digest-movement] the step height");
+    CHECK_MESSAGE(changed([](auto& kind) { kind.movementAbility->turnDegreesPerSecond += 90.0F; }) != base, "[pvp-character-digest-movement] the turn");
     CHECK_MESSAGE(modelChanged([](auto& rig) {
                       auto body = std::make_shared<GYO::Engine::Model::ModelData>(*rig.body);
                       body->nodes.back().rest.translation.y += 0.01F;
@@ -150,7 +204,7 @@ TEST_CASE("world: the character's body is read from its file into the rig: the b
     REQUIRE_MESSAGE(shipped.has_value(), error);
     CHECK(shipped->characters.Player().bodySize == ShippedContent()->characters.Player().bodySize);
     CHECK(shipped->characters.Player().rig->scale == ShippedContent()->characters.Player().rig->scale);
-    folder.Character("9", R"({"height": 2.7, "radius": 0.3, "eye_height": 2.4, "crouch_height": 1.5, "crouch_eye_height": 1.3})");
+    folder.Character("10", R"({"height": 2.7, "radius": 0.3, "eye_height": 2.4, "crouch_height": 1.5, "crouch_eye_height": 1.3})");
     const auto tall = PW::LoadGameContent(folder.root.string(), error);
     REQUIRE_MESSAGE(tall.has_value(), error);
     const object_fps_pvp::sim::BodySize& body = tall->characters.Player().bodySize;
@@ -163,7 +217,7 @@ TEST_CASE("world: the character's body is read from its file into the rig: the b
     CHECK_MESSAGE(tall->characters.Player().rig->scale == doctest::Approx(ShippedContent()->characters.Player().rig->scale * 1.5F), "[pvp-character-scale] " << tall->characters.Player().rig->scale);
     CHECK(tall->characterDigest != ShippedContent()->characterDigest);
     // A body the reader refuses, and a character file of version 1 (no body), do not load.
-    folder.Character("9", R"({"height": 1.8, "radius": 0.25, "eye_height": 2})");
+    folder.Character("10", R"({"height": 1.8, "radius": 0.25, "eye_height": 2})");
     CHECK_FALSE(PW::LoadGameContent(folder.root.string(), error).has_value());
     CHECK_MESSAGE(error.find("an eye is above the top of its body") != std::string::npos, error);
     folder.Character("1", R"({})");
@@ -192,6 +246,10 @@ TEST_CASE("world: the character's body is read from its file into the rig: the b
     // Version 8 did not say how the character moves: not read as version 9.
     folder.Character("8", R"({"height": 1.8, "radius": 0.25, "eye_height": 1.6, "crouch_height": 1.2, "crouch_eye_height": 1.0})");
     CHECK_FALSE_MESSAGE(PW::LoadGameContent(folder.root.string(), error).has_value(), "[pvp-character-version] version 8 loaded");
+    CHECK_MESSAGE(error.find("character.json: unsupported version") != std::string::npos, "[pvp-character-version] " << error);
+    // Version 9 gave a movement's absent members the players' values: not read as version 10.
+    folder.Character("9", R"({"height": 1.8, "radius": 0.25, "eye_height": 1.6, "crouch_height": 1.2, "crouch_eye_height": 1.0})");
+    CHECK_FALSE_MESSAGE(PW::LoadGameContent(folder.root.string(), error).has_value(), "[pvp-character-version] version 9 loaded");
     CHECK_MESSAGE(error.find("character.json: unsupported version") != std::string::npos, "[pvp-character-version] " << error);
 }
 

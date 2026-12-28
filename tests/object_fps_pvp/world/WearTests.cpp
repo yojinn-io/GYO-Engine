@@ -305,7 +305,7 @@ TEST_CASE("world: player actions: a stage that lets nothing be dropped or taken:
     // Allowed too: what is asked here is what a stage that lets them does.
     for (const bool allowed : {false, true}) {
         CAPTURE(allowed);
-        ItemMatch match(WithPlayerActions(ShippedContent(), "field", {allowed, true}), Stage("field"));
+        ItemMatch match(WithPlayerActions(ShippedContent(), "field", {allowed, true}), 0, Stage("field"));
         const K::EntityId player = match.Carrying({Entry("nailer_v2", "primary", 5, 0), Entry("nail_ammo", "pocket_1", 0, 40)});
         *match.World().GetMut<PW::ActiveItem>(player) = PW::ActiveItem::Holding(kPrimary);
         const PW::GameRules& rules = *match.World().Resource<PW::GameRules>();
@@ -334,7 +334,7 @@ TEST_CASE("world: player actions: a stage that lets nothing be dropped or taken:
 }
 
 TEST_CASE("world: player actions: a stage that lets no gun fire: no shot and no click, the fists punch, a reload as ever, and an item is dropped") {
-    ItemMatch match(WithPlayerActions(ShippedContent(), "field", {true, false}), Stage("field"));
+    ItemMatch match(WithPlayerActions(ShippedContent(), "field", {true, false}), 0, Stage("field"));
     const K::EntityId player = match.Carrying({Entry("nailer_v2", "primary", 5, 0), Entry("nail_ammo", "pocket_1", 0, 40)});
     *match.World().GetMut<PW::ActiveItem>(player) = PW::ActiveItem::Holding(kPrimary);
     match.Tap(player, PW::kPressFire);
@@ -357,7 +357,7 @@ TEST_CASE("world: hideout: an author's own safehouse, written as data only: its 
     auto loaded = PW::LoadGameContent(folder.root.string(), error);
     REQUIRE_MESSAGE(loaded.has_value(), error);
     const auto content = std::make_shared<const PW::GameContent>(std::move(*loaded));
-    ItemMatch match(content, *content->FindStage("hideout"), *content->FindArena("hideout"));
+    ItemMatch match(content, *content->FindArena("hideout"), *content->FindStage("hideout"));
     REQUIRE(match.World().Resource<PW::GameRules>()->tables.entry.Wears());
     const List list{Entry("nailer_v2", "primary", 5, 0), Entry("nail_ammo", "pocket_1", 0, 40)};
     const K::EntityId player = match.Carrying(list, {9.0F, 0.0F, 3.0F});
