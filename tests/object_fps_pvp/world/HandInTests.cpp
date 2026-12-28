@@ -1272,7 +1272,7 @@ std::size_t ShippedStage(const std::string& id) {
 
 // A Match of the shipped cooperation on a trip of the test's own (the raid, the safehouse, the raid again), its program
 // moving on between frames; its Clients follow it. A gate's leg ends when the test says so (SetOff).
-struct CoopSession final : HandInSession {
+struct CoopSession : HandInSession {
     std::shared_ptr<PW::ExpeditionProgress> progress;
     std::size_t teamRules = 0;
     std::vector<std::shared_ptr<Leg>> legs;
@@ -1374,6 +1374,101 @@ TEST_CASE("world: legs: the Match moves on from a raid only where the players wa
     CHECK_FALSE_MESSAGE(moves(0, 0, PW::AfterLast::First), "[pvp-extract-moves-on] a raid each player leaves alone");
     CHECK_MESSAGE(moves(cooperation, 1, PW::AfterLast::First), "[pvp-extract-moves-on] the safehouse, back to the first");
     CHECK_FALSE_MESSAGE(moves(cooperation, 1, PW::AfterLast::Leave), "[pvp-extract-moves-on] the last leg");
+}
+
+// Where the team goes after a raid (pvp-stage-item-rules declaration 8.4; J26, J27): the safehouse and two raids, the
+// first raid played.
+namespace {
+
+struct FailureSession final : CoopSession {
+    explicit FailureSession(const std::optional<std::size_t> afterFailure, const std::size_t leg = 1, const int endpoints = 2)
+        : CoopSession(endpoints, 15.0, Trip(afterFailure, leg)) {}
+    static std::pair<std::shared_ptr<PW::ExpeditionProgress>, std::shared_ptr<const PW::GameContent>> Trip(const std::optional<std::size_t> afterFailure, const std::size_t leg) {
+        const Leg raid{0, ShippedStage("raid")};
+        const auto [content, expedition] = WithExpedition(ShippedContent(), {Leg{0, ShippedStage("safehouse")}, raid, raid}, afterFailure);
+        return {std::make_shared<PW::ExpeditionProgress>(PW::ExpeditionProgress{expedition, leg, {}}), content};
+    }
+    // Until the match has moved on: the leg it is on then (none: it stays).
+    std::optional<std::size_t> MovesTo() {
+        if (!FramesUntil([&] { return progress->moves == 1; }, 120)) return std::nullopt;
+        return progress->leg;
+    }
+};
+
+} // namespace
+
+TEST_CASE("world: cooperation: a raid one player extracts from leads everyone to the next leg; one all fail, to the leg the expedition says") {
+    const std::vector<std::uint64_t> both{1, 2};
+    SUBCASE("one extracts, one fails") {
+        FailureSession session(0);
+        SeatUser(session, 0, 1, 371);
+        SeatUser(session, 1, 2, 372);
+        session.Match().ResourceMut<EndRounds>()->failed.push_back(1);
+        session.Frames(10);
+        session.Match().ResourceMut<EndRounds>()->users.push_back(2);
+        CHECK_MESSAGE(session.MovesTo() == std::optional<std::size_t>{2}, "[pvp-res-team-extracted] " << session.progress->leg);
+        CHECK_MESSAGE(session.progress->expectUsers == both, "[pvp-res-team-extracted] the one that failed too");
+    }
+    SUBCASE("the one that extracted is gone") {
+        FailureSession session(0);
+        SeatUser(session, 0, 1, 371);
+        SeatUser(session, 1, 2, 372);
+        session.Extract(0, 1);
+        session.Close(0);
+        session.Frames(10);
+        session.Match().ResourceMut<EndRounds>()->failed.push_back(2);
+        CHECK_MESSAGE(session.MovesTo() == std::optional<std::size_t>{2}, "[pvp-res-team-extracted-gone] " << session.progress->leg);
+    }
+    SUBCASE("all fail") {
+        std::size_t to = 0;
+        SUBCASE("back to the safehouse") {}
+        SUBCASE("the same raid again") { to = 1; }
+        FailureSession session(to);
+        SeatUser(session, 0, 1, 371);
+        SeatUser(session, 1, 2, 372);
+        session.Match().ResourceMut<EndRounds>()->failed = {1, 2};
+        CHECK_MESSAGE(session.MovesTo() == std::optional<std::size_t>{to}, "[pvp-res-team-failed] " << session.progress->leg);
+        CHECK_MESSAGE(session.progress->expectUsers == both, "[pvp-res-team-failed] all of them");
+    }
+    SUBCASE("set off from the safehouse") {
+        FailureSession session(2, 0, 1);
+        session.Connect(0, 1);
+        REQUIRE(session.FramesUntil([&] { return PlayersOf(session.Match(), 1) == 1; }));
+        session.Match().ResourceMut<PW::LegEnd>()->ended = true;
+        CHECK_MESSAGE(session.MovesTo() == std::optional<std::size_t>{1}, "[pvp-res-team-gate] " << session.progress->leg);
+    }
+}
+
+TEST_CASE("world: cooperation: where a failure ends the expedition the match stays as all fail, and each player is told once that it may go; with one out it goes on") {
+    FailureSession session(std::nullopt, 1, 3);
+    SeatUser(session, 0, 1, 381);
+    SeatUser(session, 1, 2, 382);
+    SUBCASE("one extracts") {
+        session.Match().ResourceMut<EndRounds>()->failed.push_back(1);
+        session.Match().ResourceMut<EndRounds>()->users.push_back(2);
+        CHECK_MESSAGE(session.MovesTo() == std::optional<std::size_t>{2}, "[pvp-res-team-ends] " << session.progress->leg);
+    }
+    SUBCASE("all fail") {
+        session.Match().ResourceMut<EndRounds>()->failed = {1, 2};
+        CHECK_MESSAGE(!session.MovesTo().has_value(), "[pvp-res-team-ends] nowhere to go");
+        for (const std::size_t endpoint : {0U, 1U}) {
+            CHECK_MESSAGE(session.Driver(endpoint).outs.size() == 1, "[pvp-res-team-ends] settled");
+            CHECK_MESSAGE(session.Driver(endpoint).left == 1, "[pvp-res-team-ends-told] " << session.Driver(endpoint).left);
+        }
+    }
+    SUBCASE("all fail, one cut off before its settlement came: back, it gets both") {
+        session.Match().ResourceMut<EndRounds>()->failed = {1, 2};
+        session.Close(1);
+        session.Frames(60);
+        session.Connect(2, 2);
+        REQUIRE(session.FramesUntil([&] { return session.Connected(2); }));
+        session.HandIn(2, 382);
+        REQUIRE_MESSAGE(session.FramesUntil([&] { return !session.Driver(2).outs.empty(); }, 60), "[pvp-res-team-ends-back]");
+        CHECK(session.Driver(2).outs.front().result == PW::RoundResult::Failed);
+        session.Frames(30);
+        CHECK_MESSAGE(session.Driver(2).left == 1, "[pvp-res-team-ends-back] " << session.Driver(2).left);
+        CHECK_MESSAGE(session.progress->moves == 0, "[pvp-res-team-ends-back]");
+    }
 }
 
 TEST_CASE("world: cooperation: one that is connected and not seated yet is waited for, until its hand-in is late") {

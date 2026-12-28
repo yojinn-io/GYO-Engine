@@ -299,6 +299,36 @@ TEST_CASE("client: save: a settlement whose receipt was not taken takes its step
     CHECK(!save.body.match);
 }
 
+TEST_CASE("client: save: a game that is not in the record adds no game and no death; the items are written the same") {
+    CHECK_MESSAGE(PC::GameInRecord(true, 2) == (PC::PlayerRecord{1, 2}), "[pvp-res-record-game]");
+    const PC::PlayerRecord none = PC::GameInRecord(false, 2);
+    CHECK_MESSAGE(none == PC::PlayerRecord{}, "[pvp-res-record-game]");
+    const std::vector<PW::RefusedEntry> refused{{2, "no"}};
+    const std::vector<PW::CarriedItem> out = {{"nail_ammo", "pocket_1", 0, 12}};
+    const auto as = [&](const std::string& what, const auto& uncounted, const auto& counted) {
+        CAPTURE(what);
+        PC::PlayerSave one = EnteredSave();
+        PC::PlayerSave other = EnteredSave();
+        uncounted(one);
+        counted(other);
+        CHECK_MESSAGE(one.record == EnteredSave().record, "[pvp-res-record-game] " << one.record.games << ", " << one.record.deaths);
+        CHECK(other.record != EnteredSave().record);
+        other.record = one.record;
+        CHECK_MESSAGE(one == other, "[pvp-res-record-game] the rest as of one that is");
+    };
+    const auto both = [&](const std::string& what, const auto& act) {
+        as(what, [&](PC::PlayerSave& save) { act(save, none); }, [&](PC::PlayerSave& save) { act(save, PC::PlayerRecord{1, 2}); });
+    };
+    both("a receipt", [&](PC::PlayerSave& save, const PC::PlayerRecord& game) { PC::TakeReceipt(save, 7, Entered(), refused, game.games); });
+    both("a settlement without its receipt", [&](PC::PlayerSave& save, const PC::PlayerRecord& game) { PC::SettleMultiGame(save, false, Entered(), refused, out, game); });
+    both("given up once received", [&](PC::PlayerSave& save, const PC::PlayerRecord& game) {
+        PC::TakeReceipt(save, 7, Entered(), refused, game.games);
+        PC::AbandonEntry(save, 7, game);
+    });
+    both("a single player's", [&](PC::PlayerSave& save, const PC::PlayerRecord& game) { PC::SettleSoloGame(save, out, game); });
+    both("a single player's that failed", [&](PC::PlayerSave& save, const PC::PlayerRecord& game) { PC::FailSoloGame(save, game); });
+}
+
 TEST_CASE("client: save: a settlement after the receipt finds a carried list (two Clients on one directory): it goes to the stash, not lost") {
     PC::PlayerSave save = EnteredSave();
     PC::TakeReceipt(save, 7, Entered(), {}, 1);
