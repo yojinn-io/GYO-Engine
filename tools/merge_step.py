@@ -107,7 +107,8 @@ def mutants(text: str | None, where: str) -> dict[str, dict]:
 def guard_changes(root: Path, base: str, head: str, path: str, ignores) -> tuple[list[str], list[str]]:
     """(weakened, to review) for one mutant list. Deleting a guarding mutant, or taking any clause off its guards,
     always weakens the check. Any other changed field may tighten it, follow a rewrite of the code or loosen it; a
-    program cannot tell which, so the main session judges each one before merging."""
+    program cannot tell which, so the main session judges each one before merging, and so with each new entry: it is
+    kept only for the reasons of the mutation README."""
     before = mutants(show(root, base, path), f"{base}:{path}")
     after = mutants(show(root, head, path), f"{head}:{path}")
     weakened, review = [], []
@@ -124,6 +125,9 @@ def guard_changes(root: Path, base: str, head: str, path: str, ignores) -> tuple
         changed = sorted(key for key in set(mutant) | set(now) if key not in ignores and now.get(key) != mutant.get(key))
         if changed:
             review.append(f"{path}: {', '.join(changed)} of guarding mutant {identifier} changed")
+    added = [identifier for identifier in after if identifier not in before]
+    if added:
+        review.append(f"{path}: {len(added)} new entries to keep for long: {', '.join(added)}")
     return weakened, review
 
 
@@ -353,7 +357,7 @@ def run_catalogs(root: Path, arguments) -> int:
     tree = merged.stdout.split("\n", 1)[0].strip()
     # The target repository's own check, run as the CI job runs it; its 3 is a verdict, anything else an error.
     check = subprocess.run([sys.executable, "-B", str(root / "tests" / "common" / "mutation" / "catalog_finds.py"),
-                            "--tree", tree], cwd=root, capture_output=True, text=True)
+                            "--tree", tree, "--since", arguments.base], cwd=root, capture_output=True, text=True)
     print(check.stdout, end="")
     print(check.stderr, end="", file=sys.stderr)
     if check.returncode == VERDICT:
