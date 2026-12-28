@@ -122,6 +122,20 @@ TEST_CASE("world: a Local World's player begins where it is asked to when it has
     CHECK_MESSAGE((saidUsual.at && near(*saidUsual.at, spawn) && !saidUsual.moved), "[pvp-play-start] nothing asked, nothing moved");
 }
 
+TEST_CASE("world: where a Local World's player is asked to begin is in its digest, every number of it") {
+    const auto hashed = [](const std::optional<object_fps_pvp::sim::SpawnPoint>& start) {
+        K::Hasher h;
+        HashValue(h, PW::LocalSpawn{1, start});
+        return std::vector<std::byte>(h.Data().begin(), h.Data().end());
+    };
+    const auto asked = hashed(object_fps_pvp::sim::SpawnPoint{{1.0F, 2.0F, 3.0F}, 4.0F});
+    CHECK_MESSAGE((asked != hashed(std::nullopt)), "[pvp-play-start-digest] asked or not");
+    CHECK_MESSAGE((asked != hashed(object_fps_pvp::sim::SpawnPoint{{1.5F, 2.0F, 3.0F}, 4.0F})), "[pvp-play-start-digest] x");
+    CHECK_MESSAGE((asked != hashed(object_fps_pvp::sim::SpawnPoint{{1.0F, 2.5F, 3.0F}, 4.0F})), "[pvp-play-start-digest] y");
+    CHECK_MESSAGE((asked != hashed(object_fps_pvp::sim::SpawnPoint{{1.0F, 2.0F, 3.5F}, 4.0F})), "[pvp-play-start-digest] z");
+    CHECK_MESSAGE((asked != hashed(object_fps_pvp::sim::SpawnPoint{{1.0F, 2.0F, 3.0F}, 4.5F})), "[pvp-play-start-digest] the way it faces");
+}
+
 TEST_CASE("world: a Local World's player of a kind with parts of their own HP has them whole") {
     auto content = std::make_shared<PW::GameContent>(*ShippedContent());
     PartOf(PlayerKindOf(*content), "leg").maximumHp = 30'000;
