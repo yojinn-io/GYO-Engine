@@ -180,7 +180,7 @@ private:
         }
         const float each = ImGui::GetFrameHeight() + ImGui::GetStyle().ItemInnerSpacing.x;
         const float wide = each * static_cast<float>(back.size());
-        if (!shown_.reveal.empty() && path == shown_.reveal) ImGui::SetScrollHereY();
+        if (IsSaidAt(field, path, shown_.reveal)) ImGui::SetScrollHereY();
         const bool isThree = isUsable && (field.type == FieldType::Position || field.type == FieldType::Size);
         const auto drawBack = [&] {
             float at = right - wide + ImGui::GetStyle().ItemInnerSpacing.x;
@@ -206,7 +206,7 @@ private:
             if (!back.empty()) drawBack();
         }
         for (const Problem& problem : shown_.problems) {
-            if (problem.member == path) ColoredWrapped(ColorOf(problem.severity), problem.Message(speech_.words, speech_.language));
+            if (IsSaidAt(field, path, problem.member)) ColoredWrapped(ColorOf(problem.severity), problem.Message(speech_.words, speech_.language));
         }
     }
 
@@ -226,9 +226,24 @@ private:
         case FieldType::Position:
         case FieldType::Size: return detail::ThreeNumbers(*value).has_value();
         case FieldType::Group: return value->AsObject().has_value();
+        case FieldType::List:
+        case FieldType::OneOf:
+        case FieldType::Span:
+        case FieldType::Line:
+        case FieldType::Mark:
         case FieldType::Raw: break;
         }
         return false;
+    }
+
+    static bool IsOnlyShown(const FieldType type) {
+        return type == FieldType::List || type == FieldType::OneOf || type == FieldType::Span || type == FieldType::Line || type == FieldType::Mark;
+    }
+
+    // Whether the field's row is where that member is: what is inside one that is only shown has no row of its own.
+    static bool IsSaidAt(const Field& field, const std::string& path, const std::string_view member) {
+        if (member == path) return true;
+        return IsOnlyShown(field.type) && member.size() > path.size() && member.starts_with(path) && (member[path.size()] == '.' || member[path.size()] == '[');
     }
 
     // Empty, or what the field cannot be, and what those that are can go on from.
@@ -236,7 +251,9 @@ private:
         const Value& value = cells.front().now;
         const float at = ImGui::GetCursorPosX();
         ColoredWrapped(value ? color::kInk : color::kMuted, mixed_ ? several_ : value ? detail::TextOf(*value) : speech_("field.none"));
-        const auto start = StartValue(field, shown_.lists);
+        // One this cannot edit is shown the same when nothing is wrong with it: it is not to be started again.
+        const bool isKept = IsOnlyShown(field.type) && std::ranges::any_of(cells, [](const Cell& one) { return one.now.has_value(); });
+        const auto start = isKept ? std::nullopt : StartValue(field, shown_.lists);
         if (!start) return;
         const std::string fill = speech_("field.fill");
         ImGui::SameLine();
@@ -410,7 +427,7 @@ private:
         case FieldType::Reference: {
             std::vector<std::pair<std::string, std::string>> choices;
             for (const Choice& choice : field.choices) choices.emplace_back(choice.value, speech_(choice.label));
-            if (const auto list = shown_.lists.find(field.list); field.type == FieldType::Reference && list != shown_.lists.end()) {
+            if (const auto list = shown_.lists.find(ListKey(field.list, field.byFile)); field.type == FieldType::Reference && list != shown_.lists.end()) {
                 for (const std::string& id : list->second) choices.emplace_back(id, id);
             }
             Choices(std::string(*value.AsString()), path, choices);
@@ -434,6 +451,11 @@ private:
         case FieldType::Position:
         case FieldType::Size:
         case FieldType::Group:
+        case FieldType::List:
+        case FieldType::OneOf:
+        case FieldType::Span:
+        case FieldType::Line:
+        case FieldType::Mark:
         case FieldType::Raw: break;
         }
     }
