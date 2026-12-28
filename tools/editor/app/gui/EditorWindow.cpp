@@ -12,6 +12,7 @@
 #include "plugins/imgui_tool_window/ToolProduct.hpp"
 
 #include <algorithm>
+#include <iterator>
 #include <chrono>
 #include <functional>
 #include <utility>
@@ -111,6 +112,7 @@ void EditorWindow::ReadWanted(level::gui::Picture& picture) {
         return;
     }
     map_.reset();
+    ForgetPlaying(); // from a place in it
     picture.Clear();
     if (!map) {
         notOpened_ = NotOpened{id, Base::Describe(map.error())};
@@ -145,10 +147,10 @@ void EditorWindow::CloseMap() {
     save_.reset();
     wantsSave_ = false;
     check_ = {};
-    toPlay_.reset();
-    playSaid_.reset();
-    asksToPlay_ = false;
+    ForgetPlaying();
     playProblems_.clear();
+    for (const auto& play : plays_) play->GiveUp();
+    std::ranges::move(std::exchange(plays_, {}), std::back_inserter(otherPlays_));
 }
 
 Workspace EditorWindow::WorkspaceOf(const Project& project) const { return {paths_.userFolder, project.description.product, project.folder}; }
@@ -348,6 +350,7 @@ void EditorWindow::BeginSave(const SharedSave::Clock::time_point now) {
     if (save_ && save_->Going()) return;
     if (map_ && map_->TakeSaveRequest()) wantsSave_ = true;
     if (!std::exchange(wantsSave_, false)) return;
+    isAllSaved_ = false;
     const auto project = GameOfOpen();
     const Workspace workspace = WorkspaceOf(*project);
     std::vector<Savable*> parts;
@@ -378,6 +381,7 @@ void EditorWindow::HearGame(const SharedSave::Clock::time_point now) {
     if (data_) parts.push_back(&data_->Part());
     auto outcomes = save_ ? save_->Poll(parts, now) : std::nullopt;
     if (!outcomes) return;
+    isAllSaved_ = std::ranges::all_of(*outcomes, [](const auto& one) { return one.second && one.second->state == SaveState::Saved; });
     if (data_) data_->Saved(*outcomes);
     for (auto& [path, outcome] : *outcomes) {
         if (outcome && outcome->answer && *outcome->answer) std::erase_if((*outcome->answer)->problems, isData);
@@ -401,31 +405,45 @@ void EditorWindow::AskGame(const GameCheck::Clock::time_point now) {
 
 // ---- playing
 
+void EditorWindow::ForgetPlaying() {
+    toPlay_.reset();
+    asksToPlay_ = false;
+    isAllSaved_ = false;
+    playSaid_.reset();
+}
+
+std::vector<std::unique_ptr<editor::Play>> EditorWindow::TakePlays() {
+    std::ranges::move(std::exchange(otherPlays_, {}), std::back_inserter(plays_));
+    for (const auto& play : plays_) play->GiveUp(); // all of them, before one is waited for
+    return std::exchange(plays_, {});
+}
+
 bool EditorWindow::Starting() const {
-    return toPlay_ || std::ranges::any_of(plays_, [](const auto& play) { return !play->HasBegun(); });
+    return (toPlay_ && !asksToPlay_) || std::ranges::any_of(plays_, [](const auto& play) { return !play->HasBegun(); });
 }
 
 bool EditorWindow::CanPlay() const { return map_ && !wanted_ && !refused_ && !Starting(); }
 
 void EditorWindow::Play() {
     if (!CanPlay()) return;
-    playSaid_.reset();
-    asksToPlay_ = false;
+    ForgetPlaying();
     toPlay_ = map_->PlayFrom();
     if (!toPlay_) playSaid_ = Phrase{"play.no_room", {}};
     else if (WhereKept() != KeptIn::File) Save();
 }
 
 void EditorWindow::BeginPlay() {
-    asksToPlay_ = asksToPlay_ && WhereKept() != KeptIn::File;
     if (!toPlay_ || Saving()) return;
-    PlayRequest from = std::move(*toPlay_);
-    toPlay_.reset();
-    if (WhereKept() == KeptIn::File) StartGame(std::move(from));
+    // What was changed while it was saved is not of this game.
+    const bool isInGame = WhereKept() == KeptIn::File || (isAllSaved_ && (!data_ || data_->Document().Drafted().empty()));
+    if (asksToPlay_ && isInGame) ForgetPlaying(); // they were put right, and saved for that
+    else if (isInGame) StartGame();
     else asksToPlay_ = true;
 }
 
-void EditorWindow::StartGame(PlayRequest from) {
+void EditorWindow::StartGame() {
+    PlayRequest from = std::move(*toPlay_);
+    ForgetPlaying();
     playProblems_.clear();
     const auto project = GameOfOpen();
     const Workspace workspace = WorkspaceOf(*project);
@@ -444,7 +462,8 @@ void EditorWindow::HearPlays(const editor::Play::Clock::time_point now) {
         if (!news.failed) continue;
         wrong(play->HasBegun() ? "play.broke" : news.failed->code == ErrorCode::NotBuilt ? "play.not_built" : "play.not_started", *news.failed);
     }
-    std::erase_if(plays_, [](const auto& play) { return play->IsOver(); });
+    for (const auto& play : otherPlays_) static_cast<void>(play->Hear(now));
+    for (auto* const plays : {&plays_, &otherPlays_}) std::erase_if(*plays, [](const auto& play) { return play->IsOver(); });
 }
 
 std::string EditorWindow::NotInGame() const {
@@ -469,11 +488,11 @@ void EditorWindow::DrawPlaySaid(const gui::Speech& speech) {
         const bool fixes = ImGui::Button((speech("play.fix_first") + "###fix").c_str());
         gui::BesideIfRoom(speech("play.without"));
         const bool plays = ImGui::Button((speech("play.without") + "###without").c_str());
-        if (fixes || plays) asksToPlay_ = false;
-        if (fixes) showsProblems_ = true;
-        if (plays && CanPlay()) {
-            if (auto from = map_->PlayFrom()) StartGame(std::move(*from));
-            else playSaid_ = Phrase{"play.no_room", {}};
+        if (plays) {
+            StartGame();
+        } else if (fixes) {
+            ForgetPlaying();
+            showsProblems_ = true;
         }
     } else {
         if (gui::IconButton("close", speech("play.close"), "###close")) playSaid_.reset();
@@ -528,8 +547,9 @@ void EditorWindow::UseKeys() {
     if (!(map_ || data_) || refused_ || !(io.KeyCtrl || io.KeySuper)) return;
     const auto pressed = [](const ImGuiKey key) { return ImGui::IsKeyPressed(key, false); };
     if (pressed(ImGuiKey_S)) Save();
-    if (pressed(ImGuiKey_P)) Play();
-    if (io.WantTextInput || ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopup)) return; // the text's own
+    const bool isAsked = ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopup);
+    if (pressed(ImGuiKey_P) && !isAsked) Play();
+    if (io.WantTextInput || isAsked) return; // the text's own
     if (ImGui::IsMouseDown(ImGuiMouseButton_Left)) return; // it has hold of something
     const auto step = [&](auto& shown) {
         if (pressed(ImGuiKey_Y) || (io.KeyShift && pressed(ImGuiKey_Z))) shown.Redo();

@@ -90,12 +90,14 @@ TEST_CASE("a game is played with its content brought up to date, and says when i
 TEST_CASE("a game that is over before anybody looked had begun; its files go") {
     const auto given = WorkFolder("play-short");
     Answers(given, "play_answer.json");
-    const auto play = Start(given);
-    Heard heard = HearAll(*play);
+    auto play = Start(given);
+    const Heard heard = HearAll(*play);
     CHECK(heard.begun == 1);
     CHECK_FALSE(heard.moved);
     CHECK(heard.failed.empty());
     CHECK(std::distance(fs::directory_iterator(given / "played"), {}) == 1);
+    play.reset();
+    CHECK(fs::is_empty(given / "work")); // the question and the answer
 }
 
 TEST_CASE("closed before it began nothing is wrong; what went wrong is said with what the game printed") {
@@ -106,7 +108,6 @@ TEST_CASE("closed before it began nothing is wrong; what went wrong is said with
         CHECK(heard.failed.empty());
         CHECK_FALSE(closed->HasBegun());
     }
-    CHECK(fs::is_empty(given / "work")); // the question and the answer are gone
     WriteFile(given / "given_play_status", "1");
     {
         const auto broken = Start(given);
@@ -152,18 +153,26 @@ TEST_CASE("without a program to play there is no game") {
 TEST_CASE("a game that is not there yet does not come after the one who asked for it") {
     const auto given = WorkFolder("play-given-up");
     std::atomic<bool> isAsked = false;
-    std::atomic<bool> isLeaving = false;
+    std::atomic<bool> isGivenUp = false;
     auto play = Start(given, [&]() -> Result<GameBuild> {
         isAsked = true;
-        while (!isLeaving) std::this_thread::yield();
-        // Until it is given up, which is only said in the destructor.
-        std::this_thread::sleep_for(std::chrono::milliseconds(100));
+        while (!isGivenUp) std::this_thread::yield();
         return BuildIn(given);
     });
     while (!isAsked) std::this_thread::yield();
-    isLeaving = true;
+    play->GiveUp();
+    isGivenUp = true;
     play.reset();
     CHECK_FALSE(fs::exists(given / "updated"));
+    CHECK_FALSE(fs::exists(given / "played"));
+    // Nor when its content is being brought up to date by then.
+    WriteFile(given / "given_update_wait", "");
+    play = Start(given);
+    Heard heard;
+    HearUntil(*play, heard, [&] { return fs::exists(given / "updated"); });
+    play->GiveUp();
+    fs::remove(given / "given_update_wait");
+    play.reset();
     CHECK_FALSE(fs::exists(given / "played"));
 }
 

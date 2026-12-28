@@ -66,11 +66,13 @@ Play::Play(Build build, PlayRequest request, std::string workFolder) {
     }
 }
 
+void Play::GiveUp() {
+    const std::scoped_lock lock(mutex_);
+    isGivenUp_ = true;
+}
+
 Play::~Play() {
-    {
-        const std::scoped_lock lock(mutex_);
-        isGivenUp_ = true;
-    }
+    GiveUp();
     if (thread_.joinable()) thread_.join();
 }
 

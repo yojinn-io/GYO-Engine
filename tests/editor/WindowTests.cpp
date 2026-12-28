@@ -408,11 +408,10 @@ void BuildGame(const fs::path& root, const std::string& problems = "[]") {
     WriteFile(root / "build/target/_build/core/content/object_fps_pvp/bake.json",
               std::string(R"({"version": 1, "programs": {"inspect": ")") + GYO_EDITOR_INSPECT_PROBE + R"(", "main": ")" + GYO_EDITOR_INSPECT_PROBE +
                   R"("}, "command": [")" + GYO_EDITOR_INSPECT_PROBE + R"(", "update", ")" + Utf8(GivenOf(root)) + "\"]}");
-    const Workspace workspace(Utf8(root / "user"), "object_fps_pvp", Need(OpenProject(ProjectFolder(root))).folder);
-    WriteFile(workspace.Folder() + "/given_play_answer.json", ReadFile(kContract / "play_answer.json"));
-    WriteFile(workspace.Folder() + "/given_answer.json",
+    WriteFile(GivenOf(root) / "given_play_answer.json", ReadFile(kContract / "play_answer.json"));
+    WriteFile(GivenOf(root) / "given_answer.json",
               R"({"schema": "gyo.check_answer", "version": 1, "checked": ["scenes/town.json"], "problems": )" + problems + "}");
-    WriteFile(workspace.Folder() + "/given_description.json", ReadFile(DescriptionPath(ProjectFolder(root))));
+    WriteFile(GivenOf(root) / "given_description.json", ReadFile(DescriptionPath(ProjectFolder(root))));
 }
 
 bool Says(const std::string_view text) { return said.find(text) != std::string::npos; }
@@ -3386,16 +3385,35 @@ TEST_CASE("the game is played from the middle of the view, the way one looks, wi
     user.Until([] { return !Says(kStarting); });
     CHECK_FALSE(Says("そこには立てない"));
     // Another beside it, with the key.
+    WriteFile(GivenOf(root) / "given_update_wait", "");
     user.Command(KeyCode::P);
     CHECK(Says(kStarting));
     user.Command(KeyCode::P); // one at a time is started
+    fs::remove(GivenOf(root) / "given_update_wait");
     user.Until([&] { return Played(root).size() == 2 && !Says(kStarting); });
     user.Settle();
     CHECK(Played(root).size() == 2);
-    fs::remove(GivenOf(root) / "given_play_wait");
-    // The window goes, and what is played is still there to wait for.
     const auto plays = user.Window().TakePlays();
-    CHECK(plays.size() <= 2);
+    CHECK(plays.size() == 2);
+    fs::remove(GivenOf(root) / "given_play_wait");
+}
+
+TEST_CASE("what is said of playing is of the game that is open") {
+    const auto root = MakeTown("window-play-other");
+    BuildGame(root);
+    WriteFile(GivenOf(root) / "given_play_wait", "");
+    WriteFile(GivenOf(root) / "given_play_status", "7");
+    User user(root, ProjectFolder(root));
+    user.Settle();
+    user.Command(KeyCode::P);
+    user.Until([&] { return Played(root).size() == 1 && !Says(kStarting); });
+    const auto other = MakeTown("window-play-other-one");
+    user.Window().OpenGame(ProjectFolder(other));
+    user.Settle();
+    fs::remove(GivenOf(root) / "given_play_wait");
+    user.Until([&] { return !fs::exists(GivenOf(root) / "work") || fs::is_empty(GivenOf(root) / "work"); }); // it is over
+    user.Settle();
+    CHECK_FALSE(Says("テストプレイが異常終了しました"));
 }
 
 TEST_CASE("the window that goes leaves the games that are played to who waits for them") {
@@ -3409,13 +3427,70 @@ TEST_CASE("the window that goes leaves the games that are played to who waits fo
         user.Settle();
         user.Command(KeyCode::P);
         user.Until([&] { return Played(root).size() == 1 && !Says(kStarting); });
+        WriteFile(GivenOf(root) / "given_update_wait", ""); // a second one is on its way
+        user.Command(KeyCode::P);
+        user.Until([&] { return ReadFile(GivenOf(root) / "updated") == ".."; });
         plays = user.Window().TakePlays();
     }
-    REQUIRE(plays.size() == 1);
+    REQUIRE(plays.size() == 2);
     static_cast<void>(plays.front()->Hear(editor::Play::Clock::now()));
     CHECK_FALSE(plays.front()->IsOver());
+    // The second does not come any more, while the first is there.
+    fs::remove(GivenOf(root) / "given_update_wait");
+    const auto end = editor::Play::Clock::now() + std::chrono::seconds(20);
+    while (!plays.back()->IsOver()) {
+        REQUIRE(editor::Play::Clock::now() < end);
+        static_cast<void>(plays.back()->Hear(editor::Play::Clock::now()));
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    CHECK(Played(root).size() == 1);
     fs::remove(open);
-    plays.clear(); // it has ended
+    plays.clear();
+    CHECK(fs::is_empty(GivenOf(root) / "work")); // it was waited for: its files are gone
+}
+
+TEST_CASE("under a roof that is cut away one plays below it, not on it") {
+    const auto root = MakeTown("window-play-roof");
+    BuildGame(root);
+    User user(root, ProjectFolder(root));
+    user.Settle();
+    const auto height = [&] {
+        LookAt(user, 6.5F, 12);
+        const std::size_t before = Played(root).size();
+        user.Command(KeyCode::P);
+        user.Until([&] { return Played(root).size() > before && !Says(kStarting); });
+        const auto question = Need(GYO::Engine::Json::Parse(Played(root).back()));
+        const auto at = *question.Root().AsObject()->Find("at")->AsArray();
+        return Need((*std::next(at.begin())).AsDouble());
+    };
+    CHECK(height() == doctest::Approx(4)); // the wall's top
+    user.MoveOver({"roof", "##roof"});
+    user.Press(MouseButton::Left);
+    user.MoveBy(0, 500);
+    user.Release(MouseButton::Left);
+    user.Settle();
+    CHECK(height() == doctest::Approx(1));
+}
+
+TEST_CASE("what is changed while it is saved is not asked about: the game is of what was there") {
+    const auto root = MakeTown("window-play-changed");
+    BuildGame(root);
+    User user(root, ProjectFolder(root));
+    user.Settle();
+    LookAt(user, 12, 12);
+    user.Map().Choose({804});
+    user.Tap(KeyCode::Delete);
+    WriteFile(WaitOf(root), "");
+    user.Command(KeyCode::P);
+    REQUIRE(user.Map().Saving());
+    user.Map().Choose({803});
+    user.Tap(KeyCode::Delete);
+    fs::remove(WaitOf(root));
+    user.Until([&] { return Played(root).size() == 1 && !Says(kStarting); });
+    CHECK_FALSE(Says("まだゲームに反映されていないファイルがあります"));
+    CHECK(Says("未保存"));
+    CHECK(ReadFile(ContentFolder(root) / kPath).find("804") == std::string::npos);
+    CHECK(ReadFile(ContentFolder(root) / kPath).find("803") != std::string::npos);
 }
 
 TEST_CASE("where nobody can stand nothing is played; a game that began elsewhere says so") {

@@ -37,8 +37,8 @@ public:
     [[nodiscard]] const MapEntry& Map() const noexcept { return map_; }
     [[nodiscard]] const Scene& Objects() const noexcept { return history_.Current(); }
     [[nodiscard]] const Solid& Walls() const noexcept { return solid_; }
-    // Where a person can stand that is nearest to over or beside a point: on the ground under it or up to 2 m to its
-    // side, in the map, in no wall and in no thing. None where there is no such place.
+    // Where a person can stand that is nearest to a point: on the ground under it, or under one up to 2 m to its side; in
+    // the map, in no wall and in no thing. None where there is no such place.
     [[nodiscard]] std::optional<GYO::Engine::Math::Vec3> StandingBy(GYO::Engine::Math::Vec3 point) const;
     // Where what is here now is kept.
     [[nodiscard]] KeptIn WhereKept() const;

@@ -12,6 +12,7 @@
 #include <algorithm>
 #include <cmath>
 #include <iterator>
+#include <limits>
 #include <utility>
 
 namespace editor::level {
@@ -294,6 +295,8 @@ std::optional<Math::Vec3> Level::StandingBy(const Math::Vec3 point) const {
     constexpr float kStep = 0.25F;
     // The ground a point lies on is under this.
     constexpr float kOver = 0.1F;
+    // What Fits lets pass, and the game may not.
+    constexpr float kApart = 0.002F;
     std::vector<ObjectBox> things;
     for (const Object& object : Objects().objects) {
         const Kind* kind = project_->description.FindKind(object->Kind());
@@ -309,14 +312,20 @@ std::optional<Math::Vec3> Level::StandingBy(const Math::Vec3 point) const {
     // Without its size the point itself is looked at, and the game sees to the rest.
     const PlayerSize player = project_->player.value_or(PlayerSize{});
     const Math::Vec3 half{static_cast<float>(player.radius), static_cast<float>(player.height) / 2, static_cast<float>(player.radius)};
+    std::optional<Math::Vec3> nearest;
+    float farthest = std::numeric_limits<float>::infinity();
     for (const Math::Vec3 by : aside) {
+        if (Math::Length(by) >= farthest) break;
         const auto foot = solid_.GroundAt({point + by + Math::Vec3{0, kOver, 0}, {0, -1, 0}});
         if (!foot || !IsOnMap(*foot - half) || !IsOnMap(*foot + half)) continue;
-        const ObjectBox body{*foot + Math::Vec3{0, half.y, 0}, half, 0};
-        const Solid person({{body.center - half, body.center + half}}, std::nullopt);
-        if (solid_.Fits(body) && std::ranges::all_of(things, [&](const ObjectBox& thing) { return person.Fits(thing); })) return foot;
+        if (Math::Length(*foot - point) >= farthest) continue;
+        const ObjectBox body{*foot + Math::Vec3{0, half.y, 0}, half + Math::Vec3{kApart, 0, kApart}, 0};
+        const Solid person({{body.center - body.half, body.center + body.half}}, std::nullopt);
+        if (!solid_.Fits(body) || !std::ranges::all_of(things, [&](const ObjectBox& thing) { return person.Fits(thing); })) continue;
+        nearest = foot;
+        farthest = Math::Length(*foot - point);
     }
-    return std::nullopt;
+    return nearest;
 }
 
 Problems Level::Check(const Scene& scene) const {

@@ -73,8 +73,9 @@ public:
     // Starts the game on the map that is open, from the place in the middle of its view, once everything is saved.
     // Nothing while there is no map, or a game is being started already.
     void Play();
-    // The games that are played, for one who goes on after the window: they end with what is returned.
-    [[nodiscard]] std::vector<std::unique_ptr<editor::Play>> TakePlays() { return std::exchange(plays_, {}); }
+    // The games that are there, for one who goes on after the window: they are waited for with what is returned. Those
+    // that are not there yet do not come.
+    [[nodiscard]] std::vector<std::unique_ptr<editor::Play>> TakePlays();
     // The game found above a folder that is none.
     [[nodiscard]] const std::optional<Project>& Found() const noexcept { return found_; }
 
@@ -109,10 +110,12 @@ private:
     void BeginSave(SharedSave::Clock::time_point now);
     void AskGame(GameCheck::Clock::time_point now);
     [[nodiscard]] bool CanPlay() const;
+    void ForgetPlaying();
     // A game is on its way to its window.
     [[nodiscard]] bool Starting() const;
     void BeginPlay();
-    void StartGame(PlayRequest from);
+    // From toPlay_.
+    void StartGame();
     void HearPlays(editor::Play::Clock::time_point now);
     // The files whose changes are not in the game.
     [[nodiscard]] std::string NotInGame() const;
@@ -204,10 +207,13 @@ private:
     std::optional<SharedSave> save_; // the last one
     bool wantsSave_ = false;
     GameCheck check_;
-    std::optional<PlayRequest> toPlay_; // once the save has ended
+    std::optional<PlayRequest> toPlay_; // once the save has ended, or when asksToPlay_, once it is said how
+    bool asksToPlay_ = false;           // without what is not in the game
+    bool isAllSaved_ = false;           // by the last save, whatever was changed while it went on
     std::vector<std::unique_ptr<editor::Play>> plays_;
+    // Of games closed since: nothing is said of them here any more.
+    std::vector<std::unique_ptr<editor::Play>> otherPlays_;
     std::optional<Phrase> playSaid_; // until it is closed, or the next one
-    bool asksToPlay_ = false;        // without what is not in the game
     Problems playProblems_;          // of the last
     std::optional<NotOpened> notOpened_;
     std::optional<Leaving> leaving_;

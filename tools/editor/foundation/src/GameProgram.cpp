@@ -111,12 +111,12 @@ Result<std::string> RunProgram(const std::span<const std::string> command) {
     }
     if (!ended) {
         const bool missing = ended.error().code == Os::OSErrorCode::NotFound;
-        return Base::Err(Error::Make(missing ? ErrorCode::NotBuilt : ErrorCode::ProgramFailed, "the game's program did not start",
+        return Base::Err(Error::Make(missing ? ErrorCode::NotBuilt : ErrorCode::ProgramFailed, "the program did not start",
                                      Base::CauseDetail(ended.error(), command.empty() ? std::string() : command.front())));
     }
     if (ended->code != 0) {
         const std::string end = ended->code ? "exit status " + std::to_string(*ended->code) : "ended by a signal";
-        return Base::Err(Error::Make(ErrorCode::ProgramFailed, "the game's program failed", end + "\n" + printed));
+        return Base::Err(Error::Make(ErrorCode::ProgramFailed, "the program failed", end + "\n" + printed));
     }
     return printed;
 }
@@ -151,9 +151,9 @@ Result<GameBuild> ReadBuild(const std::string& buildDirectory, const std::string
         const auto command = detail::RequireArray(*root, "command", path);
         if (!command) return Base::Err(command.error());
         for (const Json::Value word : *command) {
-            const auto text = word.AsString();
-            if (!text) return Base::Err(detail::Invalid("the command is not made of texts", path));
-            build.command.emplace_back(*text);
+            const auto one = word.AsString();
+            if (!one) return Base::Err(detail::Invalid("the command is not made of texts", path));
+            build.command.emplace_back(*one);
         }
     }
     return build;

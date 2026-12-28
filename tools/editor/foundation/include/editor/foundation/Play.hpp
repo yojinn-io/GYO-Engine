@@ -38,9 +38,11 @@ public:
     Play(Build build, PlayRequest request, std::string workFolder);
     Play(const Play&) = delete;
     Play& operator=(const Play&) = delete;
-    // A game that is there is waited for: it writes what it prints to this program, and may end when nobody reads it. One
-    // that is not there yet does not come any more.
+    // Gives up, and waits for a game that is there: it writes what it prints to this program, and may end when nobody
+    // reads it.
     ~Play();
+    // One that is not there yet does not come any more.
+    void GiveUp();
 
     // What happened since the last time.
     struct News final {
