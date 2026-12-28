@@ -8,6 +8,7 @@
 #include "object_fps_pvp/world/GroundItems.hpp"
 #include "object_fps_pvp/world/Sight.hpp"
 #include "object_fps_pvp/world/WalkBody.hpp"
+#include "world/Overloaded.hpp"
 #include "world/Wielding.hpp"
 
 #include "engine/authority/Registrations.hpp"
@@ -108,7 +109,7 @@ struct ShotFired final {
 // shot was fired from, not who fired it: where the shooter goes from there it does not know.
 K::SystemResult SenseMonsters(Minds minds, Shooters shooters, ActiveQuery active, HeldQuery held, ItemQuery items, K::Res<GameRules> rules,
                               K::Res<MatchInfo> info, K::Res<WT::Tick> tick) {
-    if (!UnderWay(*info, tick->value)) return {};
+    if (!IsPlaying(*info, tick->value)) return {};
     std::vector<ShotFired> shots;
     shooters.ForEach([&](const K::EntityId id, const PlayerBody& body, const PlayerCombat& combat, const ShotRecord& record) {
         if (combat.lastShotTick != tick->value) return;
@@ -208,13 +209,6 @@ Base::Result<void, P::Physics3dError> Look(const Walls& walls, const GameRules& 
 
 // ---- What it decides
 
-template <class... Fs>
-struct Overloaded : Fs... {
-    using Fs::operator()...;
-};
-template <class... Fs>
-Overloaded(Fs...) -> Overloaded<Fs...>;
-
 // What its legs are to do for the action decided.
 MonsterIntent IntentOf(const sim::BrainDecision& decision, const MonsterBrain& mind, const MonsterIntent& before) {
     const auto toLastKnown = [&](const MonsterAim aim) { return mind.lastKnown ? MonsterIntent{.aim = aim, .place = *mind.lastKnown} : MonsterIntent{}; };
@@ -238,7 +232,7 @@ K::SystemResult ThinkMonsters(Thinkers thinkers, Seen players, Walls walls, K::R
                               K::Res<WT::ActiveTime> time) {
     const std::uint64_t now = tick->value;
     const auto nanos = static_cast<std::uint64_t>(time->delta);
-    if (nanos == 0 || !UnderWay(*info, now)) return {};
+    if (nanos == 0 || !IsPlaying(*info, now)) return {};
     std::optional<P::Physics3dError> failure;
     thinkers.ForEach([&](const K::EntityId id, K::Mut<MonsterBrain> cell, K::Mut<MonsterIntent> intent, const MonsterFooting& footing,
                          const MonsterBody& body, const MonsterHealth& health, const CharacterKindId& kindId) {
@@ -288,7 +282,7 @@ K::SystemResult WalkMonsters(Walkers walkers, ItemQuery items, Walls walls, K::R
                              K::Res<WT::ActiveTime> time) {
     const std::uint64_t now = tick->value;
     const double seconds = static_cast<double>(time->delta) / 1e9;
-    if (!(seconds > 0.0) || !UnderWay(*info, now)) return {};
+    if (!(seconds > 0.0) || !IsPlaying(*info, now)) return {};
     const StatView view = ViewOf(*rules, items);
     std::optional<P::Physics3dError> failure;
     walkers.ForEach([&](const K::EntityId id, K::Mut<MonsterBody> bodyCell, K::Mut<MonsterFooting> footingCell, K::Mut<MonsterIntent> intent,

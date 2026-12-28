@@ -54,11 +54,11 @@ P::Capsule BodyCapsule(const sim::BodySize& size, const PlayerBody& body) {
     return P::Capsule{body.feet + Math::Vec3{0.0F, r, 0.0F}, body.feet + Math::Vec3{0.0F, height - r, 0.0F}, r};
 }
 
-bool UnderWay(const MatchInfo& info, const std::uint64_t tick) { return info.phase == MatchPhase::Playing && tick >= info.startTick; }
+bool IsPlaying(const MatchInfo& info, const std::uint64_t tick) { return info.phase == MatchPhase::Playing && tick >= info.startTick; }
 
 const PlayerInput& Playable(const PlayerInput& input, const MatchInfo& info, const std::uint64_t tick) {
     static const PlayerInput none{};
-    return UnderWay(info, tick) ? input : none;
+    return IsPlaying(info, tick) ? input : none;
 }
 
 } // namespace object_fps_pvp::world

@@ -2013,8 +2013,8 @@
     "game-flow-declaration 4 (segment 4)"
    ],
    "file": "games/object_fps_pvp/src/world/Sight.cpp",
-   "find": "    return UnderWay(info, tick) ? input : none;",
-   "replace": "    return UnderWay(info, tick) || tick >= 0 ? input : none;",
+   "find": "    return IsPlaying(info, tick) ? input : none;",
+   "replace": "    return info.phase == MatchPhase::Playing || tick >= 0 ? input : none;",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: before the start*",
    "expect": "pvp-start-frozen"
