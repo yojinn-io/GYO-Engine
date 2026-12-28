@@ -579,16 +579,15 @@ void EditorWindow::DrawWorkspaces(const gui::Speech& speech) {
     ImGui::SameLine();
     workspace("window.data", color::kBlue, true);
     if (!showsData_) return;
-    const auto arrow = [&](const char* word, const ImGuiDir way, const bool can) {
+    const auto arrow = [&](const char* icon, const char* word, const bool can) {
         ImGui::SameLine();
         ImGui::BeginDisabled(!can);
-        const bool pressed = ImGui::ArrowButton(word, way);
+        const bool pressed = gui::IconButton(icon, speech(word), std::string("###") + word);
         ImGui::EndDisabled();
-        ImGui::SetItemTooltip("%s", speech(word).c_str());
         return pressed;
     };
-    if (arrow("window.back", ImGuiDir_Left, data_->CanGoBack())) data_->GoBack();
-    if (arrow("window.on", ImGuiDir_Right, data_->CanGoOn())) data_->GoOn();
+    if (arrow("back", "window.back", data_->CanGoBack())) data_->GoBack();
+    if (arrow("forward", "window.on", data_->CanGoOn())) data_->GoOn();
 }
 
 std::string EditorWindow::SettingsTrouble(const gui::Speech& speech) const {

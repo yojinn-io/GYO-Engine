@@ -3466,12 +3466,12 @@ TEST_CASE("one goes back to what was looked at and on again; a new way leaves th
     CHECK(data.GoTo("loot/kit.json"));
     CHECK(data.GoTo("loot/kit.json")); // where one is already
     CHECK(data.GoTo("loot/crate.json"));
-    user.Activate({"bar", "window.back"});
+    user.Activate({"bar", "###window.back"});
     CHECK(data.Place() == "loot/kit.json");
-    user.Activate({"bar", "window.back"});
+    user.Activate({"bar", "###window.back"});
     CHECK(data.Place() == first);
     CHECK_FALSE(data.CanGoBack());
-    user.Activate({"bar", "window.on"});
+    user.Activate({"bar", "###window.on"});
     CHECK(data.Place() == "loot/kit.json");
     CHECK(data.GoTo("loot/loot.json"));
     CHECK_FALSE(data.CanGoOn());
