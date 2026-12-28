@@ -30,6 +30,7 @@ const char* ToString(const StashRefusalCode code) noexcept {
     case StashRefusalCode::TooDeep: return "TooDeep";
     case StashRefusalCode::SlotTaken: return "SlotTaken";
     case StashRefusalCode::NotEmpty: return "NotEmpty";
+    case StashRefusalCode::Unsettled: return "Unsettled";
     }
     return "Unknown";
 }
@@ -143,7 +144,7 @@ std::optional<PW::CarriedItem> TakeCarried(std::vector<PW::CarriedItem>& carried
 Base::Result<StashMove, SaveFailure> MoveInSave(const std::string& path, const std::function<StashMove(const PlayerSave&)>& move) {
     StashMove moved;
     auto written = RewriteSaveIf(path, [&](PlayerSave& save) {
-        moved = move(save);
+        moved = Unsettled(save) ? Refused(save, StashRefusalCode::Unsettled) : move(save);
         if (moved.refused) return false;
         save = moved.save;
         return true;
