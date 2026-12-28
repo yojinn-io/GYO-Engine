@@ -74,9 +74,10 @@ jobs:
           fi
           python build/ci/common/ci_scope.py "${arguments[@]}" --output "$GITHUB_OUTPUT" --summary "$GITHUB_STEP_SUMMARY"
 
-  # Every mutation catalog entry's find must occur exactly once at the tested
-  # commit, or the runner cannot apply it. This runs on every event, because a
-  # documentation-only change skips L1 yet can change a file an entry names.
+  # The mutation catalogs must be readable and within their limit at the tested
+  # commit; entries that no longer match the program are listed. This runs on
+  # every event, because a documentation-only change skips L1 yet can change a
+  # catalog.
   catalogs:
     name: Mutation catalog finds
     runs-on: ubuntu-24.04

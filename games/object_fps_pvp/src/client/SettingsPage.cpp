@@ -138,7 +138,6 @@ constexpr std::array kControls{
     SliderRow<&ClientSettings::mouseSensitivity>("マウス感度", &Hundredths<&ClientSettings::mouseSensitivity>, 0.1, 3.0, 0.05),
     SliderRow<&ClientSettings::mouseVerticalScale>("上下の感度の倍率", &Hundredths<&ClientSettings::mouseVerticalScale>, 0.5, 2.0, 0.05),
     OnOffRow<&ClientSettings::mouseInvertY>("上下反転"),
-    OnOffRow<&ClientSettings::performanceOverlay>("パフォーマンス表示"),
     SettingsRow{"開発者モード", RowKind::Switch,
                 [](const ClientSettings& s) { return std::string(s.developerMode ? "オン（押すとオフ）" : "オフ（押すとオン）"); },
                 &Flip<&ClientSettings::developerMode>, &Restore<&ClientSettings::developerMode>},
@@ -281,9 +280,9 @@ K::SystemResult CloseUnshown(K::Res<WA::AssetView> assets, K::Query<K::Read<Ui::
 }
 
 // 適用 puts the choice in force (the window: window's ResizeWindow, the physical size at its scale, and SetWindowMode;
-// VSync: the Render World's Presentation, CopyPresentation; the performance overlay: FollowPerformanceOverlay; the
-// mouse: ReadControls; the volume and the picture: SettingsInForce.hpp; the developer mode: the game screen's console,
-// DeveloperConsole.hpp, and from the next start what it records, DeveloperMode.hpp) and saves it.
+// VSync: the Render World's Presentation, CopyPresentation; the mouse: ReadControls; the volume and the
+// picture: SettingsInForce.hpp; the developer mode: the game screen's console, DeveloperConsole.hpp, and from the next
+// start what it records, DeveloperMode.hpp) and saves it.
 void Apply(SettingsPage& page, ClientSettings& settings, const SettingsFile& file, const WindowFit& fit, K::MessageWriter<W::ResizeWindow>& resize,
            K::MessageWriter<W::SetWindowMode>& mode) {
     // Sent each time (the same size again is harmless, and the window may not be at it: the OS clamps it); in logical

@@ -53,7 +53,7 @@ enum class SaveFailureCode : std::uint8_t {
     NoDirectory = 1,  // the player has no directory (ClientStart::dataDirectory)
     ReadFailed,       // the file is there and could not be read (the IO error's text in the detail)
     BadSave,          // the file is not a save of this version (what was wrong in the detail)
-    WriteFailed,      // the file could not be written
+    WriteFailed,      // the file could not be written, or the save is not one a file can hold; the file is as it was
     Unsettled,        // the carried list was asked for and is not settled (Unsettled below)
 };
 [[nodiscard]] const char* ToString(SaveFailureCode code) noexcept;
@@ -107,11 +107,19 @@ struct SaveQuest final {
     friend bool operator==(const SaveQuest&, const SaveQuest&) = default;
 };
 
+// What the player carries, and whose it is (the file's carried and entry). With no match it is at home, the save's to change.
+// With one whose receipt is not here yet (Unsettled), the whole of it is given to that multiplayer game; once received, it
+// is only what the player took up since.
+struct SavedBody final {
+    std::vector<world::CarriedItem> items;
+    std::optional<SaveEntry> match;
+    friend bool operator==(const SavedBody&, const SavedBody&) = default;
+};
+
 struct PlayerSave final {
-    std::vector<world::CarriedItem> carried;
+    SavedBody body;
     std::vector<StashedItem> stash;
     PlayerRecord record;
-    std::optional<SaveEntry> entry;
     std::vector<SaveQuest> quests;
     friend bool operator==(const PlayerSave&, const PlayerSave&) = default;
 };
@@ -175,6 +183,13 @@ void SettleMultiGame(PlayerSave& save, bool receiptTaken, std::span<const world:
 // Match): the deaths the game counted and this leaving's one more. Not received: the record does not change. An entry
 // of another request stays as it is, and the game's deaths are added.
 void AbandonEntry(PlayerSave& save, std::uint64_t request, std::uint64_t deaths);
+
+// A new game that uses what the player carries begins: the match the save still names is given up (AbandonEntry, with no
+// deaths of that game: it wrote them as it was left, and those it could not write are not known here). None named: the
+// save is as it was.
+void AbandonLastMatch(PlayerSave& save);
+// The same for the save at path, written only when it named one; the save after it.
+[[nodiscard]] GYO::Engine::Base::Result<PlayerSave, SaveFailure> AbandonLastMatchInSave(const std::string& path);
 
 // The player's words for a failure.
 [[nodiscard]] std::string SaveText(const SaveFailure& failure);
