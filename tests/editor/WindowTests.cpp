@@ -2000,7 +2000,7 @@ TEST_CASE("what the editor only shows is not started again, and what is wrong in
     std::string description = ReadFile(kContract / "description.json");
     REQUIRE(description.find(raw) != std::string::npos);
     description.replace(description.find(raw), raw.size(),
-                        R"({"name": "content", "type": "one_of", "label": {"ja": "中身", "en": "Content"}, "fields": [], "cases": [
+                        R"({"name": "content", "type": "one_of", "label": {"ja": "中身", "en": "Contents"}, "fields": [], "cases": [
           {"by": "table", "label": {"ja": "表", "en": "A table"}, "fields": [{"name": "table", "type": "reference", "label": {"ja": "表", "en": "Table"}, "list": "loot_tables"}]}]})");
     WriteFile(root / "games/object_fps_pvp/editor/description.json", description);
     std::string scene = kScene;

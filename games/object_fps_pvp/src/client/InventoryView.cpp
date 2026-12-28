@@ -3,6 +3,7 @@
 #include "object_fps_pvp/character/CharacterRig.hpp"
 #include "object_fps_pvp/sim/CombatRules.hpp"
 #include "object_fps_pvp/world/Carried.hpp"
+#include "object_fps_pvp/world/Containers.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -43,6 +44,21 @@ std::vector<std::string> LeftOutSlotLines(const PW::GameContent& game, const pre
     add(game.characters.Player().equipmentSlots);
     for (const sim::ItemDefinition& item : game.items) add(item.container);
     return present::LeftOutSlots(lines, slots);
+}
+
+std::vector<std::string> LeftOutHolderLines(const PW::GameContent& game, const present::UiLines& lines) {
+    std::vector<std::string> names;
+    const auto add = [&](const std::string& name) {
+        if (std::find(names.begin(), names.end(), name) == names.end()) names.push_back(name);
+    };
+    for (const PW::SceneContent& scene : game.scenes) {
+        for (const PW::SceneObject& object : scene.objects) std::ranges::for_each(object.data.names, add);
+    }
+    // A kind that has no slots leaves no corpse.
+    for (const character::CharacterDefinition& kind : game.characters.kinds) {
+        if (!kind.equipmentSlots.empty()) add(PW::CorpseNameId(kind));
+    }
+    return present::LeftOutHolders(lines, names);
 }
 
 std::vector<std::string> SlotPlaceProblems(const PW::GameContent& game, const present::InventoryLayout& layout) {
@@ -96,6 +112,14 @@ std::optional<InventoryRow> RowNow(const InventorySnapshot& inventory, const Inv
 namespace {
 // Whether something is opened: a holder searched, or the stash.
 bool SomethingOpened(const InventorySnapshot& inventory) { return inventory.stash || !inventory.searched.empty(); }
+// The standing holder searched (nullptr: none, or a container on the ground).
+const InventoryStandingSnapshot* StandingSearched(const InventorySnapshot& inventory) {
+    return !inventory.searched.empty() && inventory.searched.front().standing ? &*inventory.searched.front().standing : nullptr;
+}
+bool BodySearched(const InventorySnapshot& inventory) {
+    const InventoryStandingSnapshot* standing = StandingSearched(inventory);
+    return standing != nullptr && standing->body;
+}
 } // namespace
 
 InventoryCells CellsOf(const InventorySnapshot& inventory, const present::UiLines& lines, const std::optional<present::InventoryLayout>& layout,
@@ -168,7 +192,7 @@ InventoryCells CellsOf(const InventorySnapshot& inventory, const present::UiLine
         }
     };
     turn(InventoryList::Pack, inventory.worn, layout->pack, page.packPage, false);
-    if (inventory.corpse && !inventory.searched.empty()) {
+    if (BodySearched(inventory)) {
         character(inventory.searched.front(), InventoryList::Opened, layout->corpse.pocket,
                   [&](const InventorySlotSnapshot& slot, const present::SlotPlace& place) { add(InventoryList::Opened, slot, place.atCorpse); });
         turn(InventoryList::Opened, std::span(inventory.searched).subspan(1), layout->pack, page.openedPage, false, layout->corpse.pack);
@@ -259,11 +283,14 @@ Ui::UiBindings InventoryBindings(const InventorySnapshot& inventory, const Inven
     bindings.Set("inv_pack_page", PageText(pack));
     bindings.Set("inv_opened_paged", opened.pages > 1);
     bindings.Set("inv_opened_page", PageText(opened));
-    bindings.Set("inv_page", std::string(stash ? "stash" : inventory.corpse ? "corpse" : inventory.chest ? "chest" : something ? "ground" : "worn"));
+    const InventoryStandingSnapshot* standing = StandingSearched(inventory);
+    bindings.Set("inv_page", std::string(stash ? "stash" : standing != nullptr ? "standing" : something ? "ground" : "worn"));
+    bindings.Set("inv_standing_name", standing != nullptr ? present::HolderLabel(lines, standing->name).value_or(std::string()) : std::string());
     bindings.Set("inv_worn_shown", !something);
     bindings.Set("inv_wear_shown", cells.wear);
-    bindings.Set("inv_corpse_shown", inventory.corpse);
-    bindings.Set("inv_corpse_pack_shown", inventory.corpse && inventory.searched.size() > 1);
+    const bool body = BodySearched(inventory);
+    bindings.Set("inv_corpse_shown", body);
+    bindings.Set("inv_corpse_pack_shown", body && inventory.searched.size() > 1);
     // Something opened: of what is carried only the pockets and the pack worn show; with none, nothing of a pack.
     bindings.Set("inv_pack_shown", !something || !inventory.worn.empty());
     bindings.Set("inv_placed", cells.carried.has_value());
@@ -271,7 +298,7 @@ Ui::UiBindings InventoryBindings(const InventorySnapshot& inventory, const Inven
     bindings.Set("inv_carried_x", static_cast<double>(carried[0]));
     bindings.Set("inv_carried_y", static_cast<double>(carried[1]));
     bindings.Set("inv_opened_shown", something);
-    // A corpse is no item: its title alone says it. The stash says how many items it has.
+    // A standing holder is no item: its name alone says it. The stash says how many items it has.
     const std::optional<InventoryItemSnapshot> container = !inventory.searched.empty() ? inventory.searched.front().item : std::nullopt;
     std::string title = container ? ItemText(lines, *container) : std::string();
     if (stash && !inventory.searched.empty()) {
