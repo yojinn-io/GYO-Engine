@@ -40,6 +40,10 @@ void OnlyMembers(const GYO::Engine::Json::ObjectView& object, std::span<const st
 void OnlyMembers(const GYO::Engine::Json::ObjectView& object, std::initializer_list<std::string_view> names, std::string_view what);
 // A number that is finite and positive as a float.
 [[nodiscard]] float Positive(const GYO::Engine::Json::Value& value, std::string_view what);
+// A number that is finite as a float and 0 or more.
+[[nodiscard]] float NonNegative(const GYO::Engine::Json::Value& value, std::string_view what);
+// A finite positive number of seconds, as it is written (a float would add a step to some: sim::TicksFor rounds up).
+[[nodiscard]] double PositiveSeconds(const GYO::Engine::Json::Value& value, std::string_view what);
 // A number from 0 to 1.
 [[nodiscard]] float Share(const GYO::Engine::Json::Value& value, std::string_view what);
 // The member key as Positive; absent: fallback.
