@@ -656,14 +656,10 @@ TEST_CASE("world: description: where it says the content, the maps and the playe
 }
 
 TEST_CASE("world: description: every kind of the game the editor places is in it, once") {
-    // The rooms behind portals: their fields for the editor come with their own picture (portal declaration 6.1).
-    const std::set<std::string> untold{"portal_shells", "portal_rooms"};
     std::vector<std::string> told;
     for (const Json::ObjectView& kind : Kinds()) told.push_back(Text(kind, "kind"));
     std::vector<std::string> played;
-    for (const PW::SceneKind& kind : PW::SceneKinds()) {
-        if (!untold.contains(kind.name)) played.push_back(kind.name);
-    }
+    for (const PW::SceneKind& kind : PW::SceneKinds()) played.push_back(kind.name);
     CHECK_MESSAGE(told == played, "[pvp-description-kinds] the description has " << told.size() << " kinds, the game " << played.size());
 
     // Each kind's new objects have ids of their own to begin from.
