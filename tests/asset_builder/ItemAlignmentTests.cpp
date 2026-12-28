@@ -1,8 +1,9 @@
 // AssetBuilder against object_fps_pvp's reading of items (asset-builder-items-declaration 5.8, AB-items IT-1, IT-3):
-// the item editor's rewrite of the shipped items made into the item table and item files the game reads as the shipped
-// ones, and every value of an item file AssetBuilder refuses, the game's readers refuse as well. Built only with
+// the item editor's rewrite of five items made into the item table and item files the game reads as it does those items'
+// own files, and every value of an item file AssetBuilder refuses, the game's readers refuse as well. Built only with
 // object_fps_pvp (tests/asset_builder/CMakeLists.txt).
-// The database is the item editor's own fixture (PR #502, the five shipped items written as an item database), read
+// The files are the game tests' own (tests/object_fps_pvp/data/content), not the shipped ones: those are their authors' to
+// change. The database is the item editor's own fixture (PR #502, the same five items written as an item database), read
 // where the item editor's tests keep it: what the item editor writes is what AssetBuilder is held to read.
 #include "TestSupport.hpp"
 
@@ -26,6 +27,7 @@ namespace Game = object_fps_pvp::sim;
 namespace fs = std::filesystem;
 
 const fs::path kShipped = fs::path(GYO_ASSET_BUILDER_GAME_CONTENT);
+const fs::path kItems = fs::path(GYO_ASSET_BUILDER_GAME_ITEMS);
 const fs::path kDatabase = fs::path(GYO_ASSET_BUILDER_ITEM_DB);
 
 constexpr std::string_view kManifest = R"({
@@ -76,11 +78,11 @@ struct Fixture final {
     }
 };
 
-std::string Shipped(const std::string& path) { return Lf(ReadText(kShipped / "items" / path)); }
+std::string GameFile(const std::string& path) { return Lf(ReadText(kItems / path)); }
 
 constexpr int kPackSlots = 18;
 
-// pack_basic's container slots as the database writes them and as its shipped file does.
+// pack_basic's container slots as the database writes them and as its file does.
 std::string DatabaseContainer() {
     std::string text = "\"container\": [\n";
     for (int slot = 1; slot <= kPackSlots; ++slot) {
@@ -90,7 +92,7 @@ std::string DatabaseContainer() {
     return text + "      ]";
 }
 
-std::string ShippedContainer() {
+std::string GameContainer() {
     std::string text = "\"container\": [\n";
     for (int slot = 1; slot <= kPackSlots; ++slot) {
         text += "    { \"name\": \"pack_" + std::to_string(slot) + "\", \"kind\": \"pack\" }";
@@ -106,46 +108,45 @@ bool GameReads(const std::string& text) {
 
 } // namespace
 
-TEST_CASE("AB-items IT-1: the item database's outputs read as the shipped item table and item files do") {
+TEST_CASE("AB-items IT-1: the item database's outputs read as an item table in its order and as the items' own files do") {
     const Fixture fixture("example");
     const auto built = Build(fixture.Request());
     REQUIRE_MESSAGE(built.has_value(), (built ? std::string() : built.error().detail));
 
     const std::vector<std::string> ours = ItemList(ReadText(fixture.root / "items/items.json"));
-    const std::vector<std::string> shipped = ItemList(Shipped("items.json"));
-    CHECK(ours == shipped);
-    for (const std::string& path : shipped) {
+    CHECK(ours == (std::vector<std::string>{"nailer_v2/item.json", "nail_ammo/item.json", "patchwood_ak/item.json", "rifle_ammo/item.json", "pack_basic/item.json"}));
+    for (const std::string& path : ours) {
         CAPTURE(path);
         const std::string ourText = ReadText(fixture.root / "items" / path);
-        const std::string shippedText = Shipped(path);
+        const std::string fileText = GameFile(path);
         std::string error;
         const auto ourItem = Game::ParseItem(ourText, error);
         REQUIRE_MESSAGE(ourItem.has_value(), error);
-        const auto shippedItem = Game::ParseItem(shippedText, error);
-        REQUIRE_MESSAGE(shippedItem.has_value(), error);
-        CHECK(*ourItem == *shippedItem);
+        const auto fileItem = Game::ParseItem(fileText, error);
+        REQUIRE_MESSAGE(fileItem.has_value(), error);
+        CHECK(*ourItem == *fileItem);
         const auto ourLook = Game::ParseItemLook(ourText, error);
         REQUIRE_MESSAGE(ourLook.has_value(), error);
-        const auto shippedLook = Game::ParseItemLook(shippedText, error);
-        REQUIRE_MESSAGE(shippedLook.has_value(), error);
-        CHECK(*ourLook == *shippedLook);
+        const auto fileLook = Game::ParseItemLook(fileText, error);
+        REQUIRE_MESSAGE(fileLook.has_value(), error);
+        CHECK(*ourLook == *fileLook);
     }
 }
 
 TEST_CASE("AB-items IT-3: every value of an item file AssetBuilder refuses, the game's readers refuse as well") {
-    // One value, as the database writes it and as a shipped item file does.
+    // One value, as the database writes it and as an item file does.
     struct Rule final {
         std::string name;
         std::string inDatabase;
         std::string inDatabaseAs;
         std::string file;
-        std::string inShipped;
-        std::string inShippedAs;
+        std::string inFile;
+        std::string inFileAs;
     };
     const std::string id65(65, 'a');
     // The backpack's slots, as each file writes them.
     const std::string packInDatabase = "\"slots\": [\n        \"backpack\",\n        \"pocket\"\n      ]";
-    const std::string packShipped = "\"slots\": [\"backpack\", \"pocket\"]";
+    const std::string packInFile = "\"slots\": [\"backpack\", \"pocket\"]";
     const std::vector<Rule> rules{
         {"id", "\"id\": \"nail_ammo\"", "\"id\": \"" + id65 + "\"", "nail_ammo/item.json", "\"id\": \"nail_ammo\"",
          "\"id\": \"" + id65 + "\""},
@@ -161,9 +162,9 @@ TEST_CASE("AB-items IT-3: every value of an item file AssetBuilder refuses, the 
          "nail_ammo/item.json", "\"text\": \"釘\" },",
          "\"text\": \"釘\" }, \"description\": { \"line\": \"item.nail_ammo.description\", \"text\": \"" + std::string(1025, 'd') + "\" },"},
         {"no slot", packInDatabase, "\"slots\": []", "pack_basic/item.json",
-         packShipped, "\"slots\": []"},
+         packInFile, "\"slots\": []"},
         {"slot long", packInDatabase, "\"slots\": [\"" + std::string(33, 'k') + "\"]",
-         "pack_basic/item.json", packShipped, "\"slots\": [\"" + std::string(33, 'k') + "\"]"},
+         "pack_basic/item.json", packInFile, "\"slots\": [\"" + std::string(33, 'k') + "\"]"},
         {"stack zero", "\"stack\": 60,\n      \"caliber\": \"nail\"", "\"stack\": 0,\n      \"caliber\": \"nail\"", "nail_ammo/item.json",
          "\"stack\": 60", "\"stack\": 0"},
         {"stack large", "\"stack\": 60,\n      \"caliber\": \"nail\"", "\"stack\": 4294967296,\n      \"caliber\": \"nail\"",
@@ -176,9 +177,9 @@ TEST_CASE("AB-items IT-3: every value of an item file AssetBuilder refuses, the 
          "\"stack\": 60, ", ""},
         {"weapon with stack", "\"weapon\": \"../weapons/nailer_v2/weapon.json\",", "\"weapon\": \"../weapons/nailer_v2/weapon.json\", \"stack\": 1,",
          "nailer_v2/item.json", "\"weapon\": \"nailer_v2/weapon.json\",", "\"weapon\": \"nailer_v2/weapon.json\", \"stack\": 1,"},
-        {"container empty", DatabaseContainer(), "\"container\": []", "pack_basic/item.json", ShippedContainer(), "\"container\": []"},
+        {"container empty", DatabaseContainer(), "\"container\": []", "pack_basic/item.json", GameContainer(), "\"container\": []"},
         {"container with stack", packInDatabase + ",", "\"slots\": [\"backpack\"], \"stack\": 2,",
-         "pack_basic/item.json", packShipped + ",", "\"slots\": [\"backpack\"], \"stack\": 2,"},
+         "pack_basic/item.json", packInFile + ",", "\"slots\": [\"backpack\"], \"stack\": 2,"},
         {"container name twice", "\"name\": \"pack_2\"", "\"name\": \"pack_1\"", "pack_basic/item.json", "\"name\": \"pack_2\"",
          "\"name\": \"pack_1\""},
         {"container name long", "\"name\": \"pack_2\"", "\"name\": \"" + std::string(33, 'p') + "\"", "pack_basic/item.json",
@@ -202,8 +203,8 @@ TEST_CASE("AB-items IT-3: every value of an item file AssetBuilder refuses, the 
         const auto built = Build(fixture.Request());
         REQUIRE_FALSE(built.has_value());
         CHECK(built.error().code == ErrorCode::GameRule);
-        CHECK(GameReads(Shipped(rule.file)));
-        CHECK_FALSE(GameReads(Replaced(Shipped(rule.file), rule.inShipped, rule.inShippedAs)));
+        CHECK(GameReads(GameFile(rule.file)));
+        CHECK_FALSE(GameReads(Replaced(GameFile(rule.file), rule.inFile, rule.inFileAs)));
     }
 
     // An item table with no item: the database may have none, the game's table may not.
