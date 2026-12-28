@@ -212,6 +212,13 @@ TEST_CASE("PvP arena: what an arena file says and what it refuses") {
     CHECK_FALSE(sim::ParseArena(R"({"version": 4, "id": "a", "width": 10, "depth": 10, "map": "a", "kill_height": -10, )" + twoSpawns + "}", error)
                     .has_value());
     CHECK(error == "unsupported arena version");
+    // The sky: a name, or none (not written).
+    const auto underSky = sim::ParseArena(arena(R"("sky": "mist", )" + twoSpawns), error);
+    REQUIRE_MESSAGE(underSky.has_value(), "[pvp-sky-arena] " << error);
+    CHECK_MESSAGE(underSky->sky == std::optional<std::string>("mist"), "[pvp-sky-arena] the name it writes");
+    CHECK_MESSAGE(!sim::ParseArena(arena(twoSpawns), error)->sky.has_value(), "[pvp-sky-arena] not written: none");
+    CHECK_FALSE_MESSAGE(sim::ParseArena(arena(R"("sky": "", )" + twoSpawns), error).has_value(), "[pvp-sky-arena] an empty name");
+    CHECK_FALSE_MESSAGE(sim::ParseArena(arena(R"("sky": 1, )" + twoSpawns), error).has_value(), "[pvp-sky-arena] not a string");
     // The members version 4 had for the rules and the body are not read: they change nothing an arena says.
     const auto bare = sim::ParseArena(arena(twoSpawns), error);
     REQUIRE_MESSAGE(bare.has_value(), error);

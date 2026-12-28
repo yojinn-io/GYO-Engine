@@ -4,6 +4,7 @@
   "rules": {
     "death": "rules/death_rules.json",
     "harm": "rules/harm_none.json",
-    "entry": "rules/entry_worn.json"
+    "entry": "rules/entry_worn.json",
+    "player_actions": "rules/player_actions_none.json"
   }
 }

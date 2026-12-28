@@ -23,7 +23,9 @@ struct ShownGroundItem final {
     std::string name;
     std::optional<std::uint32_t> count;
     bool fits = false;
+    bool allowed = false;     // GroundItemSnapshot::allowed
     bool searchable = false;  // a container (GroundItemSnapshot::searchable)
+    friend bool operator==(const ShownGroundItem&, const ShownGroundItem&) = default;
 };
 
 // Of the Sim (or Solo) World, for its picture: every item with OnGround, by ascending id.

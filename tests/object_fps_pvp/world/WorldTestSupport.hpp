@@ -357,7 +357,13 @@ inline K::SystemResult WriteEndRounds(K::ResMut<EndRounds> ends, K::MessageWrite
 struct Leaves final {
     static constexpr bool kInSummary = false;
     std::vector<N::FromPeer<PW::LeaveMatch>> sent;
+    std::size_t heard = 0;  // the LeaveMatch messages that reached the Match (CountLeaves), however many it answered
 };
+
+inline K::SystemResult CountLeaves(K::MessageReader<N::FromPeer<PW::LeaveMatch>> reader, K::ResMut<Leaves> leaves) {
+    for ([[maybe_unused]] const N::FromPeer<PW::LeaveMatch>* leave : reader.Read()) ++leaves->heard;
+    return {};
+}
 
 inline K::SystemResult WriteLeaves(K::ResMut<Leaves> leaves, K::MessageWriter<N::FromPeer<PW::LeaveMatch>> writer) {
     if (leaves.Read().sent.empty()) return {};
@@ -387,6 +393,13 @@ inline O::WorldDescription WithEndRounds(O::WorldDescription world) {
         leave.name = "test.WriteLeaves";
         leave.mounts.push_back(mount());
         setup.Registrar().AddSystem<&WriteLeaves>(std::move(leave));
+        K::SystemOptions count;
+        count.name = "test.CountLeaves";
+        K::Mount last;
+        last.schedule = std::string(O::DefaultSchedules::frame);
+        last.stage = std::string(O::DefaultSchedules::last);
+        count.mounts.push_back(std::move(last));
+        setup.Registrar().AddSystem<&CountLeaves>(std::move(count));
         setup.Prepare([](K::World& w) -> GYO::Engine::Base::Result<void, O::OrchestrationError> {
             w.SetResource(EndRounds{});
             w.SetResource(Leaves{});
@@ -869,6 +882,25 @@ inline std::shared_ptr<PW::GameContent> WithTeamRules(const RulesFolder& folder)
     return copy;
 }
 
+// A copy of content with a stage's player_actions said (the shipped stage's file naming a table of the test's).
+inline std::shared_ptr<PW::GameContent> WithPlayerActions(const std::shared_ptr<const PW::GameContent>& content, const std::string& stage,
+                                                          const object_fps_pvp::sim::PlayerActionRules& actions) {
+    RulesFolder folder;
+    const auto flag = [](const bool value) { return value ? "true" : "false"; };
+    folder.Write("rules/actions.json", std::string(R"({"version": 1, "drop_and_take_items": )") + flag(actions.dropAndTakeItems) + R"(, "fire_guns": )" +
+                                           flag(actions.fireGuns) + "}");
+    std::ifstream in(folder.root / "stages" / (stage + ".json"), std::ios::binary);
+    std::string text{std::istreambuf_iterator<char>(in), {}};
+    const std::string rules = "\"rules\": {";
+    REQUIRE((text.find(rules) != std::string::npos && text.find("player_actions") == std::string::npos));
+    text.insert(text.find(rules) + rules.size(), R"("player_actions": "rules/actions.json",)");
+    folder.Write("stages/" + stage + ".json", text);
+    auto copy = std::make_shared<PW::GameContent>(*content);
+    const std::size_t index = *copy->FindStage(stage);
+    copy->rules.stages[index] = WithTeamRules(folder)->rules.stages[index];
+    return copy;
+}
+
 // The shipped content with two team rules of its own, the interaction rules from each team rule (not the common
 // rules): first (the single player's) with the shipped interaction rules, second (`other`) with a reach of 2 m.
 inline std::shared_ptr<PW::GameContent> WithReachTeamRules(const std::string& first, const std::string& other) {
@@ -891,7 +923,7 @@ struct ContentFolder {
         const std::filesystem::path shipped(PVP_CONTENT_ROOT);
         std::filesystem::create_directories(root / "maps");
         std::filesystem::create_directories(root / "expeditions");
-        for (const char* folder : {"characters", "animations", "rules", "plays", "team_rules", "stages", "scenes", "weapons", "items", "loot"}) {
+        for (const char* folder : {"characters", "animations", "rules", "plays", "team_rules", "stages", "scenes", "weapons", "items", "loot", "spawns"}) {
             std::filesystem::copy(shipped / folder, root / folder, std::filesystem::copy_options::recursive);
         }
         std::filesystem::copy_file(shipped / "asset_catalog.json", root / "asset_catalog.json");
@@ -933,6 +965,12 @@ struct ContentFolder {
         Write("maps/arenas.json", list + "]}");
         Write("expeditions/expeditions.json", expeditions + "]}");
     }
+    // A kind of character's two files, for characters/characters.json to list.
+    void Kind(const std::string& name, const std::string& character, const std::string& hits) const {
+        std::filesystem::create_directories(root / "characters" / name);
+        Write("characters/" + name + "/character.json", character);
+        Write("characters/" + name + "/hitbox.json", hits);
+    }
     // characters/player/character.json with its body (and version) replaced.
     void Character(const std::string& version, const std::string& body) const {
         std::string text = ReadText(root / "characters" / "player" / "character.json");
@@ -953,6 +991,38 @@ struct ContentFolder {
         Write("characters/player/character.json", text);
     }
 };
+
+// What an author writes for a safehouse of their own, under a content root that has the shipped rules (pvp-stage-item-rules
+// declaration 1.4): an arena, its scene, a stage and an expedition, all "hideout", each named by its list; the walls are
+// the shipped safehouse's. What its players may do is the test's to say; after it comes the raid on an arena, and then the
+// hideout again.
+inline void AddHideout(const std::filesystem::path& root, const std::string& actions, const std::string& raidArena = "kiriyu_extraction_250m") {
+    const std::filesystem::path shipped(PVP_CONTENT_ROOT);
+    const auto write = [&](const std::string& path, const std::string& text) { std::ofstream(root / path, std::ios::binary) << text; };
+    const auto replaced = [](std::string text, const std::string& from, const std::string& to) {
+        REQUIRE_MESSAGE(text.find(from) != std::string::npos, from);
+        return text.replace(text.find(from), from.size(), to);
+    };
+    for (const auto& [folder, list] : {std::pair{"maps", "arenas"}, {"stages", "stages"}, {"expeditions", "expeditions"}}) {
+        // The files alone: a map's own folder is the asset server's to read.
+        for (const auto& entry : std::filesystem::directory_iterator(shipped / folder)) {
+            if (!entry.is_regular_file()) continue;
+            std::filesystem::copy_file(entry.path(), root / folder / entry.path().filename(), std::filesystem::copy_options::overwrite_existing);
+        }
+        const std::string path = std::string(folder) + "/" + list + ".json";
+        std::string files = ContentFolder::ReadText(root / path);
+        write(path, files.insert(files.rfind(']'), ", \"hideout.json\""));
+    }
+    write("maps/hideout.json", replaced(replaced(ContentFolder::ReadText(shipped / "maps/safehouse_team.json"), "\"id\": \"safehouse_team\"", "\"id\": \"hideout\""),
+                                        "scenes/safehouse_team.json", "scenes/hideout.json"));
+    write("scenes/hideout.json", replaced(ContentFolder::ReadText(shipped / "scenes/safehouse_team.json"), "\"id\": \"safehouse_team\"", "\"id\": \"hideout\""));
+    write("rules/hideout_actions.json", actions);
+    write("stages/hideout.json", R"({"version": 1, "id": "hideout", "rules": {"death": "rules/death_rules.json", "harm": "rules/harm_none.json",)"
+                                 R"( "entry": "rules/entry_worn.json", "player_actions": "rules/hideout_actions.json"}})");
+    write("expeditions/hideout.json", R"({"version": 3, "id": "hideout", "name": "隠れ家", "legs": [{"arena": "hideout", "stage": "hideout"}, {"arena": ")" +
+                                          raidArena + R"(", "stage": "raid"}], "after_last": "first"})");
+}
+inline const std::string kHideoutActions = R"({"version": 1, "drop_and_take_items": false, "fire_guns": true})";
 
 // A lone Match playing a team rule of a content (an index into its teamRules): players are put in by the test outside every
 // allotter range, their input written directly, one fixed step a frame.

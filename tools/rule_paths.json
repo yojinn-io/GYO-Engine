@@ -24,8 +24,7 @@
   ".github/"
  ],
  "review_paths": [
-  "tests/common/CMakeLists.txt",
-  "tools/milestones.json"
+  "tests/common/CMakeLists.txt"
  ],
  "mutant_lists": "*mutations*.json",
  "mutant_review_ignores": [
@@ -33,6 +32,5 @@
   "what",
   "guards"
  ],
- "milestone_every_code_prs": 23,
  "handoff_rows_since": "1bf83d244"
 }

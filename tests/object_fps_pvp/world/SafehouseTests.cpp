@@ -343,6 +343,14 @@ TEST_CASE("world: safehouse: the shipped stage, team rule and expedition") {
         CHECK_MESSAGE(tables.death.onDeath == sim::ItemsOnDeath::Keep, "[pvp-wear-shipped] a death leaves them on the player");
     }
     CHECK(!content.RulesOf(PW::WorldEnd::Local, 0, Stage("safehouse")).tables.harm.playersTakeDamage);
+    // Nothing dropped or taken and no gun fired there; everywhere else both.
+    for (const char* stage : {"training", "field", "raid", "safehouse"}) {
+        CAPTURE(stage);
+        const bool allowed = std::string(stage) != "safehouse";
+        for (const PW::WorldEnd end : {PW::WorldEnd::Match, PW::WorldEnd::Local}) {
+            CHECK_MESSAGE((content.RulesOf(end, 0, Stage(stage)).tables.playerActions == sim::PlayerActionRules{allowed, allowed}), "[pvp-act-shipped]");
+        }
+    }
     CHECK_MESSAGE(safehouse.tables.teammates.friendlyFire, "[pvp-safe-shipped] survival: a player's shot hurts another");
     const auto expedition = content.FindExpedition("safehouse_team");
     REQUIRE(expedition.has_value());
@@ -369,12 +377,14 @@ TEST_CASE("world: safehouse: a stage where players take no damage: a landing and
     const Shot field = ShootOnce(ShippedContent(), Stage("field"));
     CHECK(field.hp == full - 25'000);
     CHECK(field.hits == 1);
-    // Where the save's items are worn no gun fires (WearTests): the shot is on a safehouse where none are.
+    // In the shipped safehouse no gun fires (WearTests): the shot is on one where they do, nothing of the save's worn.
     auto armed = std::make_shared<PW::GameContent>(*ShippedContent());
-    armed->rules.stages[Stage("safehouse")].layer.tables.entry.carried = sim::CarriedEntry::None;
+    PW::RuleTables& own = armed->rules.stages[Stage("safehouse")].layer.tables;
+    own.entry.carried = sim::CarriedEntry::None;
+    own.playerActions.fireGuns = true;
     const Shot safe = ShootOnce(armed, Stage("safehouse"));
     CHECK_MESSAGE(safe.hp == full, "[pvp-safe-no-shot-damage] a shot takes no HP in the safehouse");
-    CHECK_MESSAGE(safe.shot.kind == sim::ShotHitKind::Player, "[pvp-safe-no-shot-damage] the shot still meets the player");
+    CHECK_MESSAGE(safe.shot.kind == sim::ShotHitKind::Body, "[pvp-safe-no-shot-damage] the shot still meets the player");
     CHECK(safe.shot.damage == 0);
     CHECK_MESSAGE(safe.hits == 0, "[pvp-safe-no-shot-damage] nobody was hit");
 }
@@ -385,7 +395,7 @@ TEST_CASE("world: teammates: without friendly fire a player's shot takes no HP f
     CHECK(hurt.hp == full - 25'000);
     const Shot spared = ShootOnce(WithFriendlyFire(false), Stage("field"));
     CHECK_MESSAGE(spared.hp == full, "[pvp-safe-no-friendly-fire] a teammate's shot takes no HP");
-    CHECK(spared.shot.kind == sim::ShotHitKind::Player);
+    CHECK(spared.shot.kind == sim::ShotHitKind::Body);
     CHECK(spared.shot.damage == 0);
     CHECK(spared.hits == 0);
 }

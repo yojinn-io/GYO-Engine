@@ -2,6 +2,7 @@
 # and the glyph atlas's changes and queues one 2D pass of UI per camera.
 add_library(gyo_ui_render STATIC
     src/UiRenderModule.cpp
+    src/UiShapes.cpp
 )
 add_library(GYO::UiRender ALIAS gyo_ui_render)
 

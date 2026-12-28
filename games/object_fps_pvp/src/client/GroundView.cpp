@@ -6,12 +6,15 @@
 #include "object_fps_pvp/world/Components.hpp"
 #include "object_fps_pvp/world/ItemPlans.hpp"
 #include "object_fps_pvp/world/Pickups.hpp"
+#include "object_fps_pvp/world/PlayerActions.hpp"
 #include "object_fps_pvp/world/PvpWorld.hpp"
 #include "object_fps_pvp/world/Search.hpp"
+#include "object_fps_pvp/world/Sight.hpp"
 
 #include "engine/math/linear/Quaternion.hpp"
 #include "engine/render/Drawables.hpp"
 #include "engine/transform/Transform.hpp"
+#include "engine/world_time/TimeTypes.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -27,7 +30,7 @@ namespace {
 
 // Frame World, Main/Update, in FocusPromptSet: when the focus is an item on the ground, what the interaction key would do
 // (pick it up, or it does not fit; at a container: tapped it searches and opens it, held it picks it up when it fits,
-// whether it is being searched or not) and what it is (its name and count).
+// whether it is being searched or not) and what it is (its name and count); nothing where the key does nothing.
 K::SystemResult PromptPickups(K::Query<K::Read<ShownGroundItem>> shown, K::Res<InterfaceLines> lines, K::ResMut<FocusCard> card) {
     if (!card.Read().target) return {};
     const ShownGroundItem* item = shown.Get<ShownGroundItem>(*card.Read().target);
@@ -38,7 +41,7 @@ K::SystemResult PromptPickups(K::Query<K::Read<ShownGroundItem>> shown, K::Res<I
         : item->fits ? present::Say(lines->lines, present::UiLine::Pickup, {{"key", key}})
                      : present::Say(lines->lines, present::UiLine::PickupFull, {});
     // Without its action's line the card says nothing (focus-card declaration 3.3: a line not written does not show).
-    if (!action) {
+    if (!action || !item->allowed) {
         WriteCard(card, {}, {});
         return {};
     }
@@ -56,6 +59,9 @@ std::vector<GroundItemSnapshot> GroundItemsOf(K::World& world) {
     // Whether it would fit: for the item the own player looks at only (the prompt's).
     const std::optional<K::EntityId> focus = FocusOf(world);
     const K::EntityId own = PW::OwnPlayer(world);
+    const auto* info = world.Resource<PW::MatchInfo>();
+    const auto* tick = world.Resource<GYO::Engine::WorldTime::Tick>();
+    const bool playing = info != nullptr && tick != nullptr && PW::IsPlaying(*info, tick->value);
     for (const K::EntityId id : world.Keys<PW::OnGround>()) {
         const PW::Item* item = world.Get<PW::Item>(id);
         if (item == nullptr || item->definition >= rules->items.size()) continue;
@@ -74,6 +80,8 @@ std::vector<GroundItemSnapshot> GroundItemsOf(K::World& world) {
             const auto tree = PW::ItemTree::OfPlayer(*rules, world, world, world, own);
             const auto lying = PW::ItemTree::OfGround(*rules, world, world, world, id, item->definition);
             shown.fits = !PW::PlanPickup(tree, id, *item, shown.count, lying.HeightOf(id)).refused;
+            const PW::PlayerAction action = shown.searchable ? PW::PlayerAction::Search : PW::PlayerAction::PickUp;
+            shown.allowed = !PW::JudgeAction({.action = action, .rules = *rules, .playing = playing, .alive = true, .item = item});
         }
         ground.push_back(std::move(shown));
     }
@@ -90,7 +98,7 @@ void ApplyGroundItems(K::World& world, const WorldSnapshot& snapshot, const std:
     };
     for (const GroundItemSnapshot& item : snapshot.ground) {
         pictured.insert(item.id);
-        const ShownGroundItem now{item.name, item.count, item.fits, item.searchable};
+        const ShownGroundItem now{item.name, item.count, item.fits, item.allowed, item.searchable};
         const ShownGroundItem* had = world.Get<ShownGroundItem>(item.id);
         if (had == nullptr) {
             // Its box from its bottom's centre, where it lies (an item on the ground does not move). A World's own insert
@@ -104,7 +112,7 @@ void ApplyGroundItems(K::World& world, const WorldSnapshot& snapshot, const std:
             mesh.color = R::Color8{byte(color.x), byte(color.y), byte(color.z), 255};
             world.Insert(item.id, std::move(mesh));
             world.Insert(item.id, now);
-        } else if (had->name != now.name || had->count != now.count || had->fits != now.fits || had->searchable != now.searchable) {
+        } else if (*had != now) {
             world.Insert(item.id, now);
         }
     }

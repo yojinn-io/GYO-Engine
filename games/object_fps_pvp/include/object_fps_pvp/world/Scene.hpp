@@ -20,7 +20,7 @@
 namespace object_fps_pvp::world {
 
 // The entities of a scene's objects: SceneEntity(id) = kSceneEntityBase + id, id 1 to kMaxSceneObjectId. Outside the
-// allotter ranges (kMatchIds, kClientIds, a Client's kFrameIds) and the game's fixed ids (3'000'001 to 3'000'032).
+// allotter ranges (kMatchIds, kClientIds, a Client's kFrameIds) and the game's fixed ids (3'000'001 to 3'000'035).
 inline constexpr K::EntityId kSceneEntityBase = 3'100'000;
 inline constexpr std::uint32_t kMaxSceneObjectId = 99'999;
 

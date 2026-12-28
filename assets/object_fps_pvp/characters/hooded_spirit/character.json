@@ -1,0 +1,13 @@
+{
+  "version": 9,
+  "body": {"height": 1.5, "radius": 0.5, "eye_height": 1.1},
+  "health": {
+    "maximum_hp": 150,
+    "parts": [
+      { "name": "body", "permille": 1000 },
+      { "name": "core", "permille": 2000, "critical": true }
+    ]
+  },
+  "remains_seconds": 3,
+  "blocks": { "body": [0.24, 0.20, 0.30], "core": [1.0, 0.45, 0.08] }
+}

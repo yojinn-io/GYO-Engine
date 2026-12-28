@@ -29,6 +29,13 @@
 
 namespace GYO::Engine::UiRender {
 
+// An image command's picture: its texture, TextureId{} while it is not loaded (that image is skipped), and its size in
+// pixels (a sliced image's insets are the picture's pixels).
+struct UiPicture final {
+    Render::TextureId texture{};
+    Math::Vec2 size{};
+};
+
 // One root as this frame's extract saw it.
 struct ExtractedUiRoot final {
     std::uint64_t entity = 0;
@@ -36,9 +43,8 @@ struct ExtractedUiRoot final {
     std::uint64_t camera = 0;
     std::int32_t order = 0;
     Ui::UiDrawList drawList;
-    // The texture of each image command's picture, in the order of the draw list's image commands; TextureId{} for a
-    // picture not loaded yet (that image is skipped).
-    std::vector<Render::TextureId> images;
+    // Each image command's picture, in the order of the draw list's image commands.
+    std::vector<UiPicture> images;
 };
 
 // ui_render's Resource: this frame's roots.

@@ -13,6 +13,7 @@
 #include <filesystem>
 #include <fstream>
 #include <random>
+#include <set>
 #include <sstream>
 
 
@@ -30,9 +31,16 @@ PW::PlayedRules Solo(const PW::GameContent& content) { return content.RulesOf(PW
 
 } // namespace
 
-TEST_CASE("world: the shipped team rules: survival only, the single player's, with the shipped tables at both ends") {
+TEST_CASE("world: the shipped team rules: survival first, the single player's, with the shipped tables at both ends; then cooperation") {
     const PW::GameContent& content = *ShippedContent();
-    REQUIRE(content.rules.teamRules.size() == 1);
+    REQUIRE(content.rules.teamRules.size() == 2);
+    CHECK(content.rules.teamRules.back().id == "cooperation");
+    CHECK(content.rules.teamRules.back().name == "協力");
+    const PW::RuleTables together = Multi(content, 1).tables;
+    CHECK_MESSAGE((!together.teammates.friendlyFire && together.departure.together && together.afterExtract.Waits()),
+                  "[pvp-extract-cooperation-shipped] no harm to teammates, set off together, wait for each other");
+    CHECK_MESSAGE(together.afterExtract.awaySeconds == 30.0, "[pvp-extract-cooperation-shipped] one cut off has 30 s to come back");
+    CHECK_FALSE_MESSAGE(Multi(content, 0).tables.afterExtract.Waits(), "[pvp-extract-cooperation-shipped] survival leaves");
     const PW::TeamRulesContent& survival = content.rules.teamRules.front();
     CHECK(survival.id == "survival");
     CHECK(survival.name == "生存");
@@ -87,6 +95,38 @@ TEST_CASE("world: team rules read; one with other rules has another digest, the 
     CHECK(Multi(*content, 1).digest == Multi(*content, 0).digest);
     CHECK(Multi(*content, 2).tables.movement.gravity == 9.0F);
     CHECK(Multi(*content, 2).digest != Multi(*content, 0).digest);
+}
+
+TEST_CASE("world: the after-extract rules read strictly; unsaid, a player leaves; the value is in the rules digest") {
+    std::string error;
+    CHECK_MESSAGE((sim::ParseAfterExtractRules(R"({"version": 1, "after": "wait", "away_seconds": 7})", error) == sim::AfterExtractRules{sim::AfterExtract::Wait, 7.0}),
+                  "[pvp-extract-after-read]");
+    CHECK_MESSAGE(!sim::ParseAfterExtractRules(R"({"version": 1, "after": "leave"})", error)->Waits(), "[pvp-extract-after-read]");
+    const auto refused = [&](const std::string& text, const std::string& what) {
+        CHECK_FALSE_MESSAGE(sim::ParseAfterExtractRules(text, error).has_value(), "[pvp-extract-after-read] " << text);
+        CHECK_MESSAGE(error.find(what) != std::string::npos, "[pvp-extract-after-read] expected '" << what << "', read: " << error);
+    };
+    refused(R"({"version": 2, "after": "wait"})", "version");
+    refused(R"({"version": 1})", "after");
+    refused(R"({"version": 1, "after": "stay"})", "'stay' is none of leave, wait");
+    refused(R"({"version": 1, "after": "wait", "away_seconds": 3, "seconds": 3})", "'seconds'");
+    refused(R"({"version": 1, "after": "wait"})", "away_seconds");
+    refused(R"({"version": 1, "after": "wait", "away_seconds": -1})", "away_seconds");
+    refused(R"({"version": 1, "after": "leave", "away_seconds": 3})", "'away_seconds'");
+    RulesFolder folder;
+    folder.TeamRules({{"a.json", TeamRulesFileText("a", "{}")},
+                      {"b.json", TeamRulesFileText("b", R"({"after_extract": "rules/after_extract_leave.json"})", false)},
+                      {"c.json", TeamRulesFileText("c", R"({"after_extract": "rules/after_extract_wait.json"})", false)}});
+    const auto content = Load(folder, error);
+    REQUIRE_MESSAGE(content != nullptr, error);
+    CHECK_MESSAGE(Multi(*content, 0).digest == Multi(*content, 1).digest, "[pvp-extract-after-default] unsaid: leave");
+    CHECK_MESSAGE(Multi(*content, 0).digest != Multi(*content, 2).digest, "[pvp-extract-after-digest]");
+    const auto hashed = [](const double awaySeconds) {
+        GYO::Kernel::Hasher h;
+        HashValue(h, sim::AfterExtractRules{sim::AfterExtract::Wait, awaySeconds});
+        return std::vector<std::byte>(h.Data().begin(), h.Data().end());
+    };
+    CHECK_MESSAGE((hashed(30.0) != hashed(20.0)), "[pvp-extract-away-digest]");
 }
 
 TEST_CASE("world: a rule kind is in one layer only: the common rules, an end's or a team rule's; each end composes its own") {
@@ -453,7 +493,8 @@ TEST_CASE("world: entry: an entry table read strictly names its file and key") {
     for (const auto& [name, carried] : values) {
         RulesFolder folder;
         folder.Write("rules/entry.json", std::string(R"({"version": 2, "carried": ")") + name + R"("})");
-        folder.Stages({{"s.json", StageText("s", R"({"death": "rules/death_rules.json", "entry": "rules/entry.json"})")}});
+        // Nothing dropped there, as "worn" needs it.
+        folder.Stages({{"s.json", StageText("s", R"({"death": "rules/death_rules.json", "entry": "rules/entry.json", "player_actions": "rules/player_actions_none.json"})")}});
         std::string error;
         const auto content = Load(folder, error);
         REQUIRE_MESSAGE(content != nullptr, error);
@@ -463,10 +504,10 @@ TEST_CASE("world: entry: an entry table read strictly names its file and key") {
 }
 
 TEST_CASE("world: entry: carried is in the rules digest; a Client of a stage that takes otherwise than the Match's is a rules mismatch") {
-    const auto contentWith = [](const std::string& carried) {
+    const auto contentWith = [](const std::string& carried, const std::string& more = "") {
         RulesFolder folder;
         folder.Write("rules/entry.json", R"({"version": 2, "carried": ")" + carried + R"("})");
-        folder.Write("stages/training.json", StageText("training", R"({"death": "rules/death_training.json", "entry": "rules/entry.json"})"));
+        folder.Write("stages/training.json", StageText("training", R"({"death": "rules/death_training.json", "entry": "rules/entry.json")" + more + "}"));
         std::string error;
         auto content = Load(folder, error);
         REQUIRE_MESSAGE(content != nullptr, error);
@@ -476,15 +517,80 @@ TEST_CASE("world: entry: carried is in the rules digest; a Client of a stage tha
     const auto other = contentWith("taken");
     const auto training = [](const PW::GameContent& content) { return content.RulesOf(PW::WorldEnd::Match, 0, *content.FindStage("training")); };
     CHECK(training(*shipped).digest == training(*ShippedContent()).digest);
-    const auto worn = contentWith("worn");
     CHECK_MESSAGE(training(*other).digest != training(*shipped).digest, "[pvp-stage-entry-digest]");
-    CHECK_MESSAGE((training(*worn).digest != training(*shipped).digest && training(*worn).digest != training(*other).digest), "[pvp-stage-entry-digest] worn");
+    // Worn needs a stage where nothing is dropped: the three on one.
+    const std::string noDrop = R"(, "player_actions": "rules/player_actions_none.json")";
+    std::set<std::uint64_t> digests;
+    for (const char* carried : {"none", "taken", "worn"}) digests.insert(training(*contentWith(carried, noDrop)).digest);
+    CHECK_MESSAGE(digests.size() == 3, "[pvp-stage-entry-digest] worn");
     // Match and Client play the first stage (none said): the training stage.
     REQUIRE(ShippedContent()->FindStage("training") == std::optional<std::size_t>{0});
     Session session(1, 4, 0, other);
     session.Frames(90);
     const PW::ContentMismatch& mismatch = *session.Client(0).Resource<PW::ContentMismatch>();
     CHECK_MESSAGE(mismatch.kind == PW::MismatchKind::Rules, "[pvp-stage-entry-mismatch] " << mismatch.reason);
+}
+
+// ---- The player action rules (pvp-stage-item-rules declaration 2.6, J1, J2, J10): whether items are dropped and taken and
+// guns fire on a stage.
+
+TEST_CASE("world: player actions: the table reads strictly; unsaid, both are allowed; each value is in the rules digest, not whether a layer said it") {
+    std::string error;
+    CHECK_MESSAGE((sim::ParsePlayerActionRules(R"({"version": 1, "drop_and_take_items": false, "fire_guns": true})", error) == sim::PlayerActionRules{false, true}),
+                  "[pvp-act-read]");
+    CHECK_MESSAGE((sim::ParsePlayerActionRules(R"({"version": 1, "drop_and_take_items": true, "fire_guns": false})", error) == sim::PlayerActionRules{true, false}),
+                  "[pvp-act-read]");
+    const auto refused = [&](const std::string& text, const std::string& what) {
+        CHECK_FALSE_MESSAGE(sim::ParsePlayerActionRules(text, error).has_value(), "[pvp-act-read] " << text);
+        CHECK_MESSAGE(error.find(what) != std::string::npos, "[pvp-act-read] expected '" << what << "', read: " << error);
+    };
+    refused(R"({"version": 2, "drop_and_take_items": true, "fire_guns": true})", "version");
+    refused(R"({"version": 1, "fire_guns": true})", "drop_and_take_items");
+    refused(R"({"version": 1, "drop_and_take_items": true})", "fire_guns");
+    refused(R"({"version": 1, "drop_and_take_items": 1, "fire_guns": true})", "drop_and_take_items");
+    refused(R"({"version": 1, "drop_and_take_items": true, "fire_guns": "no"})", "fire_guns");
+    refused(R"({"version": 1, "drop_and_take_items": true, "fire_guns": true, "reload": true})", "'reload'");
+
+    const auto field = [](const PW::GameContent& content) { return content.RulesOf(PW::WorldEnd::Match, 0, Field()); };
+    const auto digest = [&](const bool dropAndTake, const bool fire) { return field(*WithPlayerActions(ShippedContent(), "field", {dropAndTake, fire})).digest; };
+    const PW::PlayedRules unsaid = field(*ShippedContent());
+    CHECK_MESSAGE((unsaid.tables.playerActions == sim::PlayerActionRules{true, true}), "[pvp-act-unsaid] both allowed");
+    CHECK_MESSAGE(digest(true, true) == unsaid.digest, "[pvp-act-digest] said as they are unsaid");
+    const std::set<std::uint64_t> digests{digest(true, true), digest(false, true), digest(true, false), digest(false, false)};
+    CHECK_MESSAGE(digests.size() == 4, "[pvp-act-digest] each value");
+}
+
+TEST_CASE("world: player actions: a stage whose players wear the save's items and may drop them does not load, naming the stage's file and both kinds; any other entry goes with either") {
+    const auto load = [](const std::string& entry, const std::string& actions, std::string& error) {
+        RulesFolder folder;
+        folder.Write("rules/drop.json", R"({"version": 1, "drop_and_take_items": true, "fire_guns": false})");
+        // The stage before it says its own: what one composition reads is not another's.
+        folder.Stages({{"before.json", StageText("before", R"({"death": "rules/death_rules.json", "entry": "rules/entry_worn.json", "player_actions": "rules/player_actions_none.json"})")},
+                       {"s.json", StageText("s", R"({"death": "rules/death_rules.json", "entry": ")" + entry + "\"" + actions + "}")}});
+        return Load(folder, error) != nullptr;
+    };
+    const std::string none = R"(, "player_actions": "rules/player_actions_none.json")";
+    const std::string drop = R"(, "player_actions": "rules/drop.json")";
+    for (const std::string& actions : {std::string(), drop, none}) {
+        CAPTURE(actions);
+        std::string error;
+        for (const char* entry : {"rules/entry_empty.json", "rules/entry_carried.json"}) {
+            CHECK_MESSAGE(load(entry, actions, error), "[pvp-act-worn-drop] " << entry << ": " << error);
+        }
+        CHECK_MESSAGE(load("rules/entry_worn.json", actions, error) == (actions == none), "[pvp-act-worn-drop] worn: " << error);
+        if (actions == none) continue;
+        for (const char* part : {"stages/s.json", "entry", "worn", "player_actions", "drop_and_take_items"}) {
+            CHECK_MESSAGE(error.find(part) != std::string::npos, "[pvp-act-worn-drop] " << part << " in: " << error);
+        }
+    }
+}
+
+TEST_CASE("world: hideout: an author's own safehouse where items may be dropped does not load, naming its stage's file") {
+    ContentFolder folder;
+    AddHideout(folder.root, R"({"version": 1, "drop_and_take_items": true, "fire_guns": true})");
+    std::string error;
+    CHECK_FALSE_MESSAGE(PW::LoadGameContent(folder.root.string(), error).has_value(), "[pvp-act-hideout-drop]");
+    CHECK_MESSAGE(error.find("stages/hideout.json") != std::string::npos, "[pvp-act-hideout-drop] " << error);
 }
 
 // ---- The seat rules (disconnect-keep-seat declaration 4.3; map-is-map declaration 7): how long the Match keeps a seat

@@ -17,7 +17,8 @@ Every container is named gyo-mut-<name>-... and labelled gyo.mutation.name=<name
 which clones the repository, has a network. By default start sizes everything from the host (`docker info`): the
 seed is capped at the CPUs the local check leaves and builds with as many jobs, and the segments share CPUs - 2 and
 memory - 4 GiB. Each segment gets whole files: a catalog's mutants of one file run in a row in one segment, so a
-segment rebuilds what a restore changed only when it moves to another file. Files are dealt by their earlier times. --seed-jobs,
+segment rebuilds what a restore changed only when it moves to another file; only a file that takes longer than an even
+share of the run is dealt in pieces (split). Files are dealt by their earlier times. --seed-jobs,
 --seed-cpus, --seed-memory, --segments, --segment-cpus and --segment-memory set each part apart, so a run can share
 the host with others; classify takes the same options for its reruns.
 
@@ -40,6 +41,7 @@ not 0 unless every mutant of that run is skipped on Linux, no baseline failed an
 head; a mutant is killed only as run_mutations.py decides.
 """
 import argparse
+import collections
 import dataclasses
 import datetime
 import functools
@@ -54,10 +56,10 @@ import subprocess
 import sys
 import tarfile
 import typing
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
-from catalogs import (DEFAULT_BUILD, catalogs_at, default_base_ref, doctest_filters, doctest_filters_of, own_runner,
-                      selection_arguments)
+from catalogs import (DEFAULT_BUILD, catalogs_at, default_base_ref, doctest_filters, doctest_filters_of, overlap,
+                      own_runner, selection_arguments)
 
 REPOSITORY = Path(__file__).resolve().parents[3]
 DOCKERFILE = REPOSITORY / "build" / "ci" / "linux-toolchain" / "Dockerfile"
@@ -91,6 +93,10 @@ GPU_LABEL = "gpu"
 ICD_DIRECTORY = Path("/usr/share/vulkan/icd.d")
 # How much slower a mutant runs next to the other segments than alone.
 CONTENTION = 1.2
+# The least a piece of a file dealt to several segments takes: each further segment rebuilds what the file's last
+# restore changed (up to about 8 minutes for a widely included header, 2026-12-26) and may run the unmutated checks of
+# its catalog again (up to about 10).
+PIECE_SECONDS = 1800
 OUTCOME = re.compile(r"^(\S+): (killed|survived|wrong_failure|stale|no_case|skipped|build_failed|failed|timeout|error)"
                      r"(?: \(.*\))?$")
 TOTAL = re.compile(r"^(\d+)/(\d+) killed(?:, (\d+) skipped on this platform)?$")
@@ -132,8 +138,8 @@ def measured(root):
         for catalog, seconds in json.loads(path.read_text(encoding="utf-8")).get("seconds", {}).items():
             for identifier, value in seconds.items():
                 seen.setdefault((catalog, identifier), []).append(value)
-    records = [record for path in ledger.run_files(root / "mutation-history") for record in ledger.read_lines(path)
-               if record["outcome"] in TIMED and ledger.system_of(record) == "linux"]
+    records = [record for path in ledger.run_files(root / "mutation-history")
+               for record in ledger.readable_lines(path) if record["outcome"] in TIMED and ledger.system_of(record) == "linux"]
     newest = {(GENERATED if catalog == ledger.AUTO else catalog, identifier): record
               for (catalog, identifier), record in ledger.latest(records).items()}
     seconds = {key: statistics.median(values) for key, values in seen.items()} | {
@@ -141,19 +147,46 @@ def measured(root):
     return seconds, {key: record.get("file") for key, record in newest.items()}
 
 
+def places(file):
+    """`file` and the folders it is in, the nearest first, each once; the last, "", holds every file, and is the only
+    place of a mutant whose file is not known ("")."""
+    path = PurePosixPath(file)
+    return [*(place.as_posix() for place in (path, *path.parents) if place.name), ""]
+
+
 def expected_seconds(root, catalogs, selection):
     """{catalog: {id: seconds}}: how long each selected mutant is expected to take, for split. One never timed takes
-    the median of its file's timed mutants (the same file rebuilds the same things), those no longer in a catalog and
-    the generated ones of other changes included, or else of all that were timed. With nothing timed every mutant takes the same, so split counts mutants."""
-    (timed, ran_on), of_file = measured(root), {}
+    the mean of the timed mutants of its kind in its file (the same file rebuilds the same things), or else in the
+    nearest folder that has any, those no longer in a catalog and the generated ones of other changes included; with
+    none of its kind, the mean of all. The generated ones are a kind of their own: they run a whole executable, a
+    catalog's only the cases it names. The mean, not the median: a few that take minutes are most of a file's time
+    (v8-arch-gyo2-mutation-estimate 2). With nothing timed every mutant takes the same, so split counts mutants."""
+    (timed, ran_on), near = measured(root), {}
     file_of = {(c, m["id"]): m.get("file") for c, mutants in catalogs.items() for m in mutants}
     for mutant, seconds in timed.items():
-        file = file_of.get(mutant) or ran_on.get(mutant)
-        if file:
-            of_file.setdefault(file, []).append(seconds)
+        for place in places(file_of.get(mutant) or ran_on.get(mutant) or ""):
+            near.setdefault((mutant[0] == GENERATED, place), []).append(seconds)
     every = list(timed.values()) or [1.0]
-    return {c: {i: timed.get((c, i), statistics.median(of_file.get(file_of[c, i], every))) for i in ids}
-            for c, ids in selection.items()}
+
+    def expected(mutant):
+        if mutant in timed:
+            return timed[mutant]
+        kinds = ((mutant[0] == GENERATED, place) for place in places(file_of[mutant] or ""))
+        return statistics.fmean(next((near[k] for k in kinds if k in near), every))
+
+    return {c: {i: expected((c, i)) for i in ids} for c, ids in selection.items()}
+
+
+def dealt(items, count):
+    """`items` [(seconds, item)] in at most `count` lots of items, none empty: the longest first, each to the lot with
+    the least to do so far (the longest processing time first rule)."""
+    lots = [[] for _ in range(min(count, len(items)))]
+    loads = [0] * len(lots)
+    for seconds, item in sorted(items, key=lambda entry: (-entry[0], entry[1])):
+        lightest = loads.index(min(loads))
+        loads[lightest] += seconds
+        lots[lightest].append(item)
+    return lots
 
 
 def split(selection, segments, files=None, seconds=None):
@@ -164,20 +197,36 @@ def split(selection, segments, files=None, seconds=None):
     (run_mutations.file_by_file), so the order of the ids here does not matter; they are sorted only to be
     deterministic. files: {catalog: {id: file}}; a mutant without one is a unit of its own. seconds: {catalog: {id:
     seconds}} (expected_seconds); a mutant counts as one at least: times are read in whole seconds, and files of none
-    would all go to one segment and leave another empty."""
+    would all go to one segment and leave another empty.
+    A file that takes longer than an even share of the whole run would alone decide when the run ends, so it is dealt
+    in as many pieces as such shares it holds, none expected to take less than PIECE_SECONDS
+    (v8-arch-gyo2-mutation-speed 2)."""
     files, seconds = files or {}, seconds or {}
     units = {}
     for catalog, ids in selection.items():
         for identifier in ids:
             file = files.get(catalog, {}).get(identifier)
             units.setdefault((catalog, file or "\0" + identifier), []).append(identifier)
-    parts = [{} for _ in range(min(segments, len(units)))]
-    loads = [0] * len(parts)
-    times = {unit: sum(max(1, seconds.get(unit[0], {}).get(i, 1)) for i in ids) for unit, ids in units.items()}
-    for (catalog, file), ids in sorted(units.items(), key=lambda unit: (-times[unit[0]], unit[0])):
-        lightest = min(range(len(parts)), key=lambda index: (loads[index], index))
-        loads[lightest] += times[catalog, file]
-        parts[lightest].setdefault(catalog, []).extend(ids)
+
+    def time(catalog, identifier):
+        return max(1, seconds.get(catalog, {}).get(identifier, 1))
+
+    share = sum(time(catalog, i) for catalog, ids in selection.items() for i in ids) / segments
+    pieces = []
+    for (catalog, file), ids in units.items():
+        count = math.ceil(sum(time(catalog, i) for i in ids) / share)
+        while True:
+            lots = [(sum(time(catalog, i) for i in lot), lot)
+                    for lot in dealt([(time(catalog, i), i) for i in ids], count)]
+            if len(lots) == 1 or min(lots)[0] >= PIECE_SECONDS:
+                break
+            count = len(lots) - 1
+        pieces += [(seconds_of, (catalog, file, number, tuple(lot))) for number, (seconds_of, lot) in enumerate(lots)]
+    parts = []
+    for lot in dealt(pieces, segments):
+        parts.append({})
+        for catalog, _, _, ids in lot:
+            parts[-1].setdefault(catalog, []).extend(ids)
     return [{catalog: sorted(ids) for catalog, ids in sorted(part.items())} for part in parts]
 
 
@@ -765,6 +814,7 @@ def collect(docker, state):
 
     summary = judge(plan, run_record, records, logs)
     summary["ledger"] = gather_ledger(state, plan, records)
+    summary["stages"] = stages(summary["ledger"])
     versions = state.directory / "seed" / "seed" / "versions.json"
     summary["versions"] = json.loads(versions.read_text(encoding="utf-8")) if versions.exists() else None
     state.save("summary.json", summary)
@@ -786,12 +836,22 @@ def gather_ledger(state, plan, records):
     path = state.root / "mutation-history" / plan.get("branch", "detached") / f"{state.name}.jsonl"
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text("".join(part.read_text(encoding="utf-8") for part in parts), encoding="utf-8")
+        # A segment that was stopped can end inside a line, which must not take the next segment's first one with it.
+        texts = [part.read_text(encoding="utf-8") for part in parts]
+        path.write_text("".join(text.removesuffix("\n") + "\n" for text in texts if text), encoding="utf-8")
     except OSError as error:
         # The ledger counts and never decides: the judgement is written without it.
         print(f"ledger: cannot write {path} ({error}); this run is not recorded")
         return None
     return path.as_posix()
+
+
+def stages(path):
+    """{step: how many mutants it killed} of a ledger, for the mutants checked in steps ("stage"), by its lines that can
+    be read: it never decides."""
+    import ledger  # as in measured
+    records = ledger.readable_lines(path) if path else ()
+    return dict(collections.Counter(r["stage"] for r in records if r.get("stage") and r.get("outcome") == "killed"))
 
 
 def summary_text(plan, summary):
@@ -809,6 +869,10 @@ def summary_text(plan, summary):
                 lines.append(f"{outcome}: {catalog} {identifier}")
     for catalog, ids in plan["not_on_linux"].items():
         lines.append(f"not on Linux (run on their platform): {catalog}: {' '.join(ids)}")
+    if summary.get("stages"):
+        # Imported here as ledger is above: a container never writes this text and does not get the runner's module.
+        from run_mutations import killed_at
+        lines.append(killed_at(summary["stages"]))
     means, first = group_means(plan, summary)
     lines.append("seconds per mutant: " + ", ".join(f"{g} {s:.0f}" for g, s in sorted(means.items()))
                  + f"; first of a run (with the baseline) {first:.0f}")
@@ -950,24 +1014,6 @@ def keeps_ledger(source):
     done = subprocess.run([sys.executable, "-B", "tests/common/mutation/run_mutations.py", "--help"], cwd=source,
                           stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace")
     return "--ledger" in done.stdout
-
-
-def overlap(first, second):
-    """Whether two doctest case filters (wildcards * and ?, case ignored, as doctest matches) select a name in
-    common."""
-    first, second = first.lower(), second.lower()
-
-    @functools.cache
-    def from_(i, j):
-        if i < len(first) and first[i] == "*":
-            return from_(i + 1, j) or (j < len(second) and from_(i, j + 1))
-        if j < len(second) and second[j] == "*":
-            return from_(i, j + 1) or (i < len(first) and from_(i + 1, j))
-        if i == len(first) or j == len(second):
-            return i == len(first) and j == len(second)
-        return (first[i] == second[j] or "?" in (first[i], second[j])) and from_(i + 1, j + 1)
-
-    return from_(0, 0)
 
 
 def labels(test):

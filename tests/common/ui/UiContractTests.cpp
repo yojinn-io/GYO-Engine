@@ -197,8 +197,8 @@ TEST_CASE("ui_contract: an unsupported schema or version is rejected") {
     CHECK(schemaResult.error().code == UiFailureCode::UnsupportedSchema);
     CHECK(schemaResult.error().jsonPointer == "/schema");
 
-    // Versions 2 to 8 are supported; 0, 9 and -1 are not.
-    for (const char* unsupported : {"\"version\": 0", "\"version\": 9", "\"version\": -1"}) {
+    // Versions 2 to 9 are supported; 0, 10 and -1 are not.
+    for (const char* unsupported : {"\"version\": 0", "\"version\": 10", "\"version\": -1"}) {
         CAPTURE(unsupported);
         auto versionResult = UiDocumentCodec::Parse(Replace(Document(), "\"version\": 1", unsupported));
         REQUIRE_FALSE(versionResult);
@@ -212,6 +212,7 @@ TEST_CASE("ui_contract: an unsupported schema or version is rejected") {
     CHECK(UiDocumentCodec::Parse(Replace(Document(), "\"version\": 1", "\"version\": 6")).has_value());
     CHECK(UiDocumentCodec::Parse(Replace(Document(), "\"version\": 1", "\"version\": 7")).has_value());
     CHECK(UiDocumentCodec::Parse(Replace(Document(), "\"version\": 1", "\"version\": 8")).has_value());
+    CHECK(UiDocumentCodec::Parse(Replace(Document(), "\"version\": 1", "\"version\": 9")).has_value());
 }
 
 TEST_CASE("ui_contract: duplicate public ids are rejected") {

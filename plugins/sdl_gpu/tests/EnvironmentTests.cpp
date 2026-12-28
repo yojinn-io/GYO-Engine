@@ -19,15 +19,19 @@
 #include <utility>
 #include <vector>
 
+#include "engine/camera/Camera.hpp"
+#include "engine/math/geometry/Plane.hpp"
 #include "engine/math/linear/Matrix4.hpp"
 #include "engine/math/linear/Quaternion.hpp"
 #include "engine/math/linear/Vec3.hpp"
 #include "engine/render/Compose.hpp"
 #include "engine/render/Lights.hpp"
+#include "engine/render/Pipeline3d.hpp"
 #include "engine/render/RenderCommands.hpp"
 #include "engine/render/RenderTextures.hpp"
 #include "engine/render/ShaderAbi.hpp"
 #include "engine/render/StandardMaterial.hpp"
+#include "engine/transform/Transform.hpp"
 
 #include "GPUDevice.hpp"
 #include "PbrReference.hpp"
@@ -38,6 +42,7 @@
 // The whole file is in the Plugin's namespace (naming N17: a unit opens only its own root, aliases included).
 namespace GYO::Plugins::SDLGPU {
 
+namespace C = GYO::Engine::Camera;
 namespace G = GYO::Plugins::SDLGPU;
 namespace I = GYO::Engine::Image;
 namespace M = GYO::Engine::Math;
@@ -337,6 +342,41 @@ TEST_CASE("sdl_gpu environment: the sky where nothing opaque is drawn; a transpa
     plane.passes.push_back(std::move(planePass));
     const Picture refused = c.Frame(plane);
     CHECK_MESSAGE((refused.tally.skippedDraws == 1 && Close(refused.At(4, 4), kBlack)), "[ge-sky-not-cube] a plane picture is no sky: not drawn, counted");
+}
+
+TEST_CASE("sdl_gpu environment: a camera's slanted nearClipPlane leaves its sky as it is") {
+    EnvironmentCase c;
+    const R::TextureId cube = c.FacesCube({kRed, kGreen, kBlue, kYellow, kMagenta, kCyan});
+    // At the origin along +Z, wide enough to see the faces beside +Z's too; its pass is the one render makes of it.
+    const auto sky = [&](const std::optional<M::Plane>& nearPlane) {
+        const C::TargetSize size{{static_cast<int>(kSize.width), static_cast<int>(kSize.height)}, 1.0F};
+        C::PerspectiveProjection perspective;
+        perspective.verticalFov = 2.4F;
+        perspective.nearClipPlane = nearPlane;
+        R::ExtractedCamera camera;
+        camera.entity = 1;
+        camera.computed = C::Compute(C::Camera{}, C::Projection{perspective}, &size);
+        camera.view = C::ViewOf(camera.computed, GYO::Engine::Transform::GlobalTransform{M::Matrix4{}});
+        camera.is3d = true;
+        camera.exposure = 1.0F;  // the cube's colours as they are, no curve
+        camera.tonemapping = R::Tonemapping::Method::None;
+        camera.skybox = R::CameraSkybox{cube, 1.0F, {}};
+        std::optional<R::Pass3D> pass = R::Queue3d(camera, {}, {}, {});
+        REQUIRE((pass.has_value() && pass->skybox.has_value()));
+        R::RenderCommands commands;
+        commands.passes.push_back(Clear(std::nullopt));
+        commands.passes.push_back(std::move(*pass));
+        const Picture picture = c.Frame(commands);
+        REQUIRE_MESSAGE(picture.tally.skippedDraws == 0, picture.tally.lastRefusal);
+        return picture;
+    };
+    const Picture plain = sky(std::nullopt);
+    // As a portal's door seen from 2 before it, aside: the plane slanted both ways, some directions never meeting it.
+    const Picture slanted = sky(M::MakePlane(M::Vec3{0.0F, 0.0F, 2.0F}, M::Normalize(M::Vec3{0.6F, 0.3F, 0.75F})));
+    CHECK_MESSAGE((Close(plain.At(4, 4), kMagenta) && Close(plain.At(7, 4), kRed) && Close(plain.At(0, 4), kGreen) && Close(plain.At(4, 0), kBlue)),
+                  "[ge-sky-near-plane-control] the picture holds +Z's face and those right, left and above it");
+    CHECK_MESSAGE(Matches(slanted, 0, 0, 8, 8, [&](const std::uint32_t x, const std::uint32_t row) { return plain.At(x, row); }),
+                  "[ge-sky-near-plane] each pixel's direction as without the plane");
 }
 
 TEST_CASE("sdl_gpu environment: in a uniform white environment a white rough dielectric is the environment's light; the ambient light added besides") {

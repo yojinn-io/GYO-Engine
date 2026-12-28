@@ -21,7 +21,8 @@ namespace object_fps_pvp::present {
 // A line's id says what it is by its first part: prompt.* what the interaction key does now, item.* how an item reads,
 // refusal.* why a request did nothing (refusal.item.<ItemRefusal's name in snake_case>: what happened, not what to do),
 // slot.<slot's name> how a slot reads (inventory-i4-ui declaration 4.4: the slot's name as its holder's data writes it,
-// the character's equipment slots and the containers' slots; no placeholder).
+// the character's equipment slots and the containers' slots; no placeholder), console.* what the developer console
+// says of the game (its answers to what was typed are its own: client/Console.cpp), settings.* what the settings page says.
 //
 //   { "version": 1, "lines": [ { "line": "prompt.pickup", "text": "[{key}] 拾う" },
 //                              { "line": "item.count", "text": "{name} ×{count}" },
@@ -42,6 +43,7 @@ enum class UiLine : std::uint8_t {
     Stash,           // prompt.stash: {key}
     Deploy,          // prompt.deploy: {key}
     DeployTogether,  // prompt.deploy.together: {key}, {ready}, {needed}
+    DeployAlone,     // prompt.deploy.alone: {key} (a single player come from a multiplayer game)
     Extract,         // prompt.extract: {key}
     ItemCount,       // item.count: {name}, {count}
     ItemRounds,      // item.rounds: {name}, {rounds}
@@ -69,6 +71,7 @@ enum class UiLine : std::uint8_t {
     RefusalNotRevealed,
     RefusalWornFromSave,
     RefusalNotEmpty,
+    RefusalNotAllowedHere,
     // refusal.stash.*: why the stash page moved nothing, where no item's refusal says it.
     StashNoEntry,       // refusal.stash.no_entry
     StashUnknownItem,   // refusal.stash.unknown_item: {item}
@@ -76,10 +79,17 @@ enum class UiLine : std::uint8_t {
     StashNoSlot,        // refusal.stash.no_slot
     StashNoRoom,        // refusal.stash.no_room
     StashCarriedStage,  // refusal.stash.carried_stage (a stage that takes the carried items)
+    StashUnsettled,     // refusal.stash.unsettled (the carried items are in a Match still open)
     // stash.*: what a move of the stash page says, and how many items the stash has.
     StashPutAway,  // stash.put_away: {item}
     StashMoved,    // stash.moved: {item}, {slot}
     StashCount,    // stash.count: {count}
+    TeamWait,      // team.wait: {settled}, {connected} (the others' rounds waited for)
+    TeamLeave,     // team.leave: what leaving them means
+    // console.*: a check turned on with nothing in the game to outline now: what it outlines, once there is one.
+    ConsoleNoHitShapes,  // console.no_hit_shapes
+    ConsoleNoUsables,    // console.no_usables
+    SettingsDeveloperOn,  // settings.developer.on: {folder} (the developer mode turned on: what it does, and where)
     Count,         // not a line: how many there are
 };
 inline constexpr std::size_t kUiLines = static_cast<std::size_t>(UiLine::Count);

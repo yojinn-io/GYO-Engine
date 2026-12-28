@@ -496,7 +496,7 @@ TEST_CASE("world: pickups: a point places again its respawn time after its item 
 
 TEST_CASE("world: pickups: a pickup point's data is checked") {
     const PW::GameRules rules = PW::GameRulesOf(*ShippedContent(), MatchTables(*ShippedContent(), Survival()), Training());
-    const PW::SceneTables content{PW::TablesOf(rules), rules.loot};
+    const PW::SceneTables content{PW::TablesOf(rules), rules.loot, rules.monsterSpawns};
     const auto scene = [](const std::string& data) {
         return R"({"version": 1, "id": "s", "objects": [{"id": 201, "set": "pickups", "data": )" + data + "}]}";
     };
@@ -853,7 +853,8 @@ TEST_CASE("world: pickups: conservation over a random play: each item in one pla
     std::set<std::pair<K::EntityId, std::uint32_t>> packsCarried;  // the slots of the players' own a pack was in, not worn
     std::size_t fullCarried = 0;  // the steps one there had items in it
     // The engine's own output (the standard fixes it), not a distribution (each library has its own).
-    std::mt19937 random(20261201U);
+    // The seed is one whose play comes to a pack carried with items in it, checked at the end (not every seed's does).
+    std::mt19937 random(20261205U);
     const auto unit = [&random] { return static_cast<float>(random() >> 8U) / 16777216.0F; };
     std::set<K::EntityId> lastPresent;
     std::set<K::EntityId> stacked;
