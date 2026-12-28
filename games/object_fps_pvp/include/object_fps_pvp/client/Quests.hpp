@@ -12,7 +12,7 @@
 //                                     "reward": { "items": [ { "item": "nail_ammo", "count": 60 } ] } }
 //
 // after: the quests that must be done before this one can be accepted (written always, empty for none). A reward's item
-// is written as a pickup point's content (world::ReadItemContent): one instance each, its state checked by PlanInstance.
+// is written as a pickup point's content (world/ItemContentFields.hpp): one instance each, its state checked by PlanInstance.
 //
 // The save keeps only which quests were accepted and which are done (SaveQuest). How much of an objective is there is
 // counted from the carried list and the stash each time it is asked, never kept.
