@@ -18251,7 +18251,7 @@
   },
   {
    "id": "pvp-wear-fires",
-   "what": "a weapon worn fires",
+   "what": "a gun fires where the stage lets none",
    "guards": [
     "pvp-safehouse-body-declaration J7"
    ],
@@ -18368,7 +18368,7 @@
   },
   {
    "id": "pvp-act-fists-silent",
-   "what": "the fists do not punch where the save's items are worn",
+   "what": "the fists do not punch where the stage lets no gun fire",
    "guards": [
     "pvp-stage-item-rules-declaration 2.7"
    ],

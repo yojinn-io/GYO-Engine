@@ -479,12 +479,14 @@ J4 與 J5 用 `taken` 的場地，是因為在那裡 `worn` 是 `false`：程式
 |---|---|---|---|---|
 | `WearTests.cpp:261`（丟回 `WornFromSave`） | 安全屋丟不掉 | 無 | 理由改成 `NotAllowedHere` | 同一條 |
 | `ClientTests.cpp:13223` `[pvp-wear-off-page]`、`:12737` `[pvp-stash-missed]`（倉庫頁，同一段程式） | 拖到畫面外不動、有說 | 無 | 字改成說出真正的原因 | 同一條＋J8 |
-| `HandInTests.cpp:1447-1448`（拒絕理由的上界） | 不認得的理由不解碼 | 無，上界從 14 變 15 | 無 | 同一條 |
+| `HandInTests.cpp:1763-1764`（拒絕理由的上界） | 不認得的理由不解碼 | 15 變成可以解碼；上界改用 `kItemRefusals`，所以這一條不再單獨抓得到常數寫錯 | 無 | 同一條；常數由 `InventoryScreenTests` 的筆數與本檔釘住的編號 14 守 |
 | `SafehouseTests.cpp:374`（在 `none` 的安全屋開一槍） | 不受傷的場地，槍打到人不扣血 | 無 | 無，多設一項「可以開槍」 | 同一條 |
 | `ClientTests.cpp:11791`（在 `none` 的安全屋翻背包） | 搜尋欄只顯示翻到的 | 無 | 無，多設一項「可以撿」 | 同一條 |
 | `RuleLayerTests.cpp:494`、`:507`（把 `entry` 換成 `worn`，沒寫 `player_actions`；master `8e183933a` 的行號） | `worn` 讀得到、digest 不同 | 無 | 無，多配一個「不能丟」的檔才載得進去 | 同一條 |
 | `PlayerActionTests.cpp` 的表 `[pvp-act-table]`（動工後補列） | 每個行為的理由逐格相等 | 無 | `worn` 的場地丟、撿、翻、開槍的理由改成 `NotAllowedHere`；移動與裝彈仍是 `WornFromSave` | 同一條 |
 | `InventoryScreenTests.cpp` 的理由與文字對照（動工後補列） | 每個理由都有字 | 無 | 多一個理由 | 同一條 |
+
+只加斷言的既有測試（檢證補列）：`SafehouseTests` 的出貨場地（`[pvp-act-shipped]`）、`HandInTests` 的往返清單與編號 14、`ClientTests` 的 `[pvp-wear-off-page]` 那條多一段「兩格之間」。共用輔助：`ChooseMapNamed`、`OtherFollows` 從既有的程式抽出來，其餘只加預設參數，預設就是原來的行為。`ClientTests` 有兩條（商人、倉庫）把安全屋改成 `taken`，會跟著變成不能丟、不能開槍；它們判的是「要不要帶東西」，不受影響。
 
 用 `safehouse`、`entry`、`枠の上で離してください` 搜過 `tests/object_fps_pvp`〔讀〕。`:12731`（兩格之間）與 `:6198`（正式地圖的頁面上）是「沒對到格子」，字不變。搜尋靠字樣，可能有漏，算進停止條件第 5 項。
 
