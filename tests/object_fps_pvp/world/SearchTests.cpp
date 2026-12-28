@@ -72,6 +72,33 @@ TEST_CASE("world: search: E at a pack on the ground starts a search; its items a
     CHECK_MESSAGE((match.SearchOf(player).holder == empty && match.SearchOf(player).next == 0U), "[pvp-i4s-start] an empty pack: searched, none waits");
 }
 
+TEST_CASE("world: search: a corpse's packs not worn are found last, after what it wears and what is in its worn one; until found, what is in them is not reached") {
+    SearchMatch match;
+    const K::EntityId player = match.Carrying({}, kFeet);
+    const K::EntityId corpse = match.LayCorpse(kBefore);
+    // By slot the pockets come before the back.
+    const K::EntityId spare = match.Put(match.pack, corpse, kPocket1);
+    const K::EntityId box = match.Put(match.nails, corpse, kPocket1 + 1, 5);
+    const K::EntityId worn = match.Put(match.pack, corpse, kBackpack);
+    const K::EntityId inSpare = match.Put(match.nails, spare, 3, 10);
+    const K::EntityId inWorn = match.Put(match.nails, worn, 1, 20);
+    match.Run(3);
+    match.UseCorpse(player, corpse);
+    REQUIRE(match.SearchOf(player).holder == corpse);
+    CHECK_MESSAGE((match.SearchOf(player).found == 0U && match.SearchOf(player).left == 5U), "[pvp-search-shut-packs] all in one search");
+    std::vector<K::EntityId> order;
+    for (int i = 0; i < 5; ++i) {
+        if (i == 4) CHECK_MESSAGE(match.Ask(player, Move(inSpare, player, kPocket1)).refused == PW::ItemRefusal::NotRevealed, "[pvp-search-shut-hidden]");
+        match.UntilRevealed(player);
+        for (const K::EntityId item : ItemsOf(match.RevealedTo(player))) {
+            if (std::ranges::find(order, item) == order.end()) order.push_back(item);
+        }
+    }
+    CHECK_MESSAGE((order == std::vector<K::EntityId>{spare, box, worn, inWorn, inSpare}), "[pvp-search-shut-packs] last");
+    CHECK_MESSAGE(match.RevealedTo(player).Done(corpse), "[pvp-search-shut-packs]");
+    CHECK_MESSAGE(!match.Ask(player, Move(inSpare, player, kPocket1)).refused, "[pvp-search-shut-hidden] found: taken");
+}
+
 TEST_CASE("world: search: a search stops when the searcher dies, walks out of reach, begins another or the pack is picked up; dead or out of reach before all was revealed, it begins anew, after it all stays") {
     SearchMatch match;
     const K::EntityId player = match.Carrying({}, kFeet);
@@ -462,7 +489,7 @@ TEST_CASE("world: search: how far a search has come counts what is found and wha
 
 // The wire has a pickup's press and how far a search has come (the user's Q1, Q2): a program of before either does not play
 // with one of now, whichever of the two it lacks -- its World is refused, the connection stays, nothing is misread.
-TEST_CASE("world: search: a Client whose input or whose search is of another version is refused by the Match; the same, not") {
+TEST_CASE("world: search: a Client whose input, search or item request is of another version is refused by the Match; the same, not") {
     const auto refusedWith = [](const std::string& older) {
         const auto wrap = [older](O::WorldDescription world) {
             world.build = [inner = std::move(world.build), older](O::WorldSetup& setup) {
@@ -474,6 +501,13 @@ TEST_CASE("world: search: a Client whose input or whose search is of another ver
                     for (auto& entry : registry->components) {
                         if (entry->name != older) continue;
                         auto copy = std::make_shared<N::ComponentEntry>(*entry);
+                        --copy->version;
+                        entry = copy;
+                        ++changed;
+                    }
+                    for (auto& entry : registry->clientMessages) {
+                        if (entry->name != older) continue;
+                        auto copy = std::make_shared<N::MessageEntry<PW::ItemRequest>>(static_cast<const N::MessageEntry<PW::ItemRequest>&>(*entry));
                         --copy->version;
                         entry = copy;
                         ++changed;
@@ -503,6 +537,7 @@ TEST_CASE("world: search: a Client whose input or whose search is of another ver
     CHECK_MESSAGE((refusedWith("") == std::pair<bool, bool>{false, false}), "[pvp-open-versions] the same version plays");
     CHECK_MESSAGE((refusedWith("PlayerInput") == std::pair<bool, bool>{true, true}), "[pvp-open-versions] only the input's differs");
     CHECK_MESSAGE((refusedWith("Searching") == std::pair<bool, bool>{true, true}), "[pvp-open-versions] only the search's differs");
+    CHECK_MESSAGE((refusedWith("ItemRequest") == std::pair<bool, bool>{true, true}), "[pvp-stow-version] only the request's differs");
 }
 
 TEST_CASE("world: search: what is revealed moves, splits and drops; what is not is NotRevealed; another's search reaches nothing of it") {
@@ -973,6 +1008,14 @@ TEST_CASE("world: search: a Match and two Clients: a corpse's revealed items, an
     match.Insert(second, PW::Item{*PW::FindItem(rules, "nail_ammo")});
     match.Insert(second, PW::ItemIn{corpse, kPocket1 + 1});
     match.Insert(second, PW::Stack{35});
+    // A pack in its last pocket, with nails in it.
+    const K::EntityId shut = 6'600'004;
+    const K::EntityId inShut = 6'600'005;
+    match.Insert(shut, PW::Item{*PW::FindItem(rules, "pack_basic")});
+    match.Insert(shut, PW::ItemIn{corpse, kPocket1 + 3});
+    match.Insert(inShut, PW::Item{*PW::FindItem(rules, "nail_ammo")});
+    match.Insert(inShut, PW::ItemIn{shut, 1});
+    match.Insert(inShut, PW::Stack{15});
     session.Frames(20);
     K::World& seesA = session.Client(0);
     K::World& seesB = session.Client(1);
@@ -1014,6 +1057,19 @@ TEST_CASE("world: search: a Match and two Clients: a corpse's revealed items, an
     CHECK_MESSAGE((seesA.Get<PW::ItemIn>(first) != nullptr && seesA.Get<PW::ItemIn>(first)->holder == a), "what it took is held by it at its Client");
     CHECK_MESSAGE((seesB.Get<PW::ItemIn>(first) != nullptr && seesB.Get<PW::ItemIn>(first)->holder == a), "another's Client has it held by A");
     CHECK_MESSAGE((seesA.Get<PW::Stack>(first) != nullptr && seesB.Get<PW::Stack>(first) == nullptr), "its count only A's Client");
+
+    // The pack found, not yet what is in it: the searcher's Client has the pack alone; then both; another's, neither.
+    const auto found = [&](const K::EntityId id) {
+        for (int i = 0; i < 400 && !match.Get<PW::Revealed>(a)->Has(corpse, id); ++i) session.Frames(1, {look});
+        REQUIRE(match.Get<PW::Revealed>(a)->Has(corpse, id));
+        session.Frames(10, {look});
+    };
+    found(shut);
+    REQUIRE(!match.Get<PW::Revealed>(a)->Has(corpse, inShut));
+    CHECK_MESSAGE((seesA.Get<PW::Item>(shut) != nullptr && seesA.Get<PW::Item>(inShut) == nullptr), "[pvp-search-shut-sent] the pack, not what is in it");
+    found(inShut);
+    CHECK_MESSAGE((seesA.Get<PW::ItemIn>(inShut) != nullptr && seesA.Get<PW::ItemIn>(inShut)->holder == shut), "[pvp-search-shut-sent] found: what is in it");
+    CHECK_MESSAGE((seesB.Get<PW::Item>(shut) == nullptr && seesB.Get<PW::Item>(inShut) == nullptr), "[pvp-search-shut-sent] another's Client has neither");
 }
 
 TEST_CASE("world: search: a Local World searches a corpse in the same way") {
