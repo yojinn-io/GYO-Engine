@@ -105,6 +105,23 @@ TEST_CASE("the camera flies the way it looks, and turns about a point without lo
     CHECK(Seen(view, point).z > 1);
 }
 
+TEST_CASE("the camera goes nearer to a point without losing it, and knows what it sees") {
+    Gui::FlyView view{{1, 2, 3}, 0.4F, 0.3F};
+    const Math::Vec3 point{4, 1, 9};
+    const Math::Vec3 before = Seen(view, point);
+    Gui::Zoom(view, point, 0.5F);
+    CHECK(Near(Seen(view, point), before * 0.5F));
+    Gui::Zoom(view, point, 2);
+    CHECK(Near(view.eye, {1, 2, 3}));
+
+    const float high = std::tan(Gui::Projection().verticalFov / 2);
+    CHECK(Gui::Sees({}, {0, high * 9, 10}, 2));
+    CHECK_FALSE(Gui::Sees({}, {0, high * 11, 10}, 2));
+    CHECK(Gui::Sees({}, {high * 19, 0, 10}, 2));
+    CHECK_FALSE(Gui::Sees({}, {high * 21, 0, 10}, 2));
+    CHECK_FALSE(Gui::Sees({}, {0, 0, -10}, 2)); // behind
+}
+
 TEST_CASE("along an arrow the mouse is where its ray comes nearest, on the ring where it meets its plane") {
     const Math::Vec3 at{2, 1, 3};
     const auto from = [](const Math::Vec3 eye, const Math::Vec3 to) { return Math::Ray{eye, to - eye}; };
