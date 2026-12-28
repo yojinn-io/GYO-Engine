@@ -1248,7 +1248,7 @@
     },
     {
       "id": "ml-snapshot-unsorted",
-      "what": "the snapshot keeps the order the results came in, so a milestone's diff moves lines that did not change",
+      "what": "the snapshot keeps the order the results came in, so a new snapshot's diff moves lines that did not change",
       "guards": [
         "harness-mutation-ledger-declaration 4.4"
       ],
@@ -1270,7 +1270,7 @@
     },
     {
       "id": "ml-snapshot-unstable-fields",
-      "what": "the snapshot keeps every field of a run (head, time, seconds), so every line changes at every milestone",
+      "what": "the snapshot keeps every field of a run (head, time, seconds), so every line changes at every snapshot",
       "guards": [
         "harness-mutation-ledger-declaration 4.4"
       ],
@@ -1335,72 +1335,6 @@
       ]
     },
     {
-      "id": "ml-miss-rate-counts-unchanged-lines",
-      "what": "a test gap on a line no change touched counts against the selection, though no selection could have picked it",
-      "guards": [
-        "harness-mutation-ledger-declaration 4.5"
-      ],
-      "file": "tests/common/mutation/ledger.py",
-      "find": "        if not span & changed_lines(since, until, mutant[\"file\"], root):",
-      "replace": "        if False:",
-      "expect": "(?:FAIL|ERROR): test_the_misses_counted_by_hand",
-      "command": [
-        "{python}",
-        "-B",
-        "-m",
-        "unittest",
-        "discover",
-        "-s",
-        "tests/common/mutation",
-        "-p",
-        "test_*.py"
-      ]
-    },
-    {
-      "id": "ml-miss-rate-keeps-prs-without-ledger",
-      "what": "a gap only pull requests without a ledger touched counts as missed, though no selection ran there",
-      "guards": [
-        "harness-mutation-ledger-declaration 4.5"
-      ],
-      "file": "tests/common/mutation/ledger.py",
-      "find": "        elif not set(item[\"by\"]) & with_ledger:",
-      "replace": "        elif False:",
-      "expect": "(?:FAIL|ERROR): test_the_misses_counted_by_hand",
-      "command": [
-        "{python}",
-        "-B",
-        "-m",
-        "unittest",
-        "discover",
-        "-s",
-        "tests/common/mutation",
-        "-p",
-        "test_*.py"
-      ]
-    },
-    {
-      "id": "ml-miss-rate-ledger-by-any-head",
-      "what": "every pull request counts as having a ledger, whatever heads the ledgers ran at",
-      "guards": [
-        "harness-mutation-ledger-declaration 4.5"
-      ],
-      "file": "tests/common/mutation/ledger.py",
-      "find": "    with_ledger = {number for _, number, commits in prs if commits & heads}",
-      "replace": "    with_ledger = {number for _, number, commits in prs}",
-      "expect": "(?:FAIL|ERROR): test_a_ledger_head_outside_every_pull_request_gives_none_a_ledger",
-      "command": [
-        "{python}",
-        "-B",
-        "-m",
-        "unittest",
-        "discover",
-        "-s",
-        "tests/common/mutation",
-        "-p",
-        "test_*.py"
-      ]
-    },
-    {
       "id": "ml-unclassified-by-time-only",
       "what": "the survivors to classify are taken by write time alone, so a rerun of the base written after the head's run hides a survivor of the head",
       "guards": [
@@ -1423,30 +1357,8 @@
       ]
     },
     {
-      "id": "ml-miss-rate-any-ledger-ran",
-      "what": "any ledger that ran a gap counts as its selection, the milestone's whole run included, so no gap is ever missed",
-      "guards": [
-        "harness-mutation-ledger-declaration 4.5"
-      ],
-      "file": "tests/common/mutation/ledger.py",
-      "find": "        if any(key(record) in ran[number] for number in item[\"by\"]):",
-      "replace": "        if any(key(r) == key(record) for r in ledgers):",
-      "expect": "(?:FAIL|ERROR): test_only_the_ledgers_of_the_pull_requests_that_changed_the_line_count_as_run",
-      "command": [
-        "{python}",
-        "-B",
-        "-m",
-        "unittest",
-        "discover",
-        "-s",
-        "tests/common/mutation",
-        "-p",
-        "test_*.py"
-      ]
-    },
-    {
       "id": "ml-snapshot-skipped-replaces-previous",
-      "what": "a run that skipped a mutant replaces the previous snapshot's result of it, so a Linux milestone erases what only the Mac or Windows ran",
+      "what": "a run that skipped a mutant replaces the previous snapshot's result of it, so a Linux run erases what only the Mac or Windows ran",
       "guards": [
         "harness-mutation-ledger-declaration 12"
       ],
@@ -3239,46 +3151,6 @@
       "find": "        if record[\"catalog\"] != AUTO:\n",
       "replace": "        if True:\n",
       "expect": "(?:FAIL|ERROR): test_a_generated_mutant_is_not_counted_as_retired", "command": ["{python}", "-B", "-m", "unittest", "discover", "-s", "tests/common/mutation", "-p", "test_ledger.py"]},
-    {"id": "ml-rate-unclassified-passes", "guards": ["harness-mutation-tool-fixes-declaration 3"], "file": "tests/common/mutation/ledger.py",
-      "what": "a rate is given while survivors are not classified",
-      "find": "UNSETTLED = (\"unclassified\", \"no_verdict\", \"not_found\")",
-      "replace": "UNSETTLED = (\"no_verdict\", \"not_found\")",
-      "expect": "(?:FAIL|ERROR): test_an_unclassified_survivor_gives_no_rate", "command": ["{python}", "-B", "-m", "unittest", "discover", "-s", "tests/common/mutation", "-p", "test_ledger.py"]},
-    {"id": "ml-rate-no-verdict-passes", "guards": ["harness-mutation-tool-fixes-declaration 3"], "file": "tests/common/mutation/ledger.py",
-      "what": "a rate is given while results have no verdict",
-      "find": "UNSETTLED = (\"unclassified\", \"no_verdict\", \"not_found\")",
-      "replace": "UNSETTLED = (\"unclassified\", \"not_found\")",
-      "expect": "(?:FAIL|ERROR): test_a_result_without_a_verdict_is_listed", "command": ["{python}", "-B", "-m", "unittest", "discover", "-s", "tests/common/mutation", "-p", "test_ledger.py"]},
-    {"id": "ml-rate-not-found-dropped", "guards": ["harness-mutation-tool-fixes-declaration 3"], "file": "tests/common/mutation/ledger.py",
-      "what": "a gap whose line cannot be found is dropped without a word",
-      "find": "            report[\"not_found\"].append(item)\n",
-      "replace": "",
-      "expect": "(?:FAIL|ERROR): test_a_gap_whose_line_cannot_be_found_is_listed", "command": ["{python}", "-B", "-m", "unittest", "discover", "-s", "tests/common/mutation", "-p", "test_ledger.py"]},
-    {"id": "ml-rate-other-platforms-killer", "guards": ["harness-mutation-tool-fixes-declaration 3"], "file": "tests/common/mutation/ledger.py",
-      "what": "a killer on one platform of the whole run hides the survivor on another",
-      "find": "weight = {\"survived\": 3, \"killed\": 1,",
-      "replace": "weight = {\"survived\": 1.0, \"killed\": 1,",
-      "expect": "(?:FAIL|ERROR): test_a_survivor_on_one_platform_of_the_whole_run_counts", "command": ["{python}", "-B", "-m", "unittest", "discover", "-s", "tests/common/mutation", "-p", "test_ledger.py"]},
-    {"id": "ml-rate-stale-ran", "guards": ["harness-mutation-tool-fixes-declaration 3"], "file": "tests/common/mutation/ledger.py",
-      "what": "a pull request's stale record counts as selected",
-      "find": "if record[\"head\"] in commits and record[\"outcome\"] not in NOT_CHECKED]",
-      "replace": "if record[\"head\"] in commits and record[\"outcome\"] not in NOT_RUN]",
-      "expect": "(?:FAIL|ERROR): test_a_stale_record_of_a_pull_request_did_not_run", "command": ["{python}", "-B", "-m", "unittest", "discover", "-s", "tests/common/mutation", "-p", "test_ledger.py"]},
-    {"id": "ml-rate-empty-run", "guards": ["harness-mutation-tool-fixes-declaration 3"], "file": "tests/common/mutation/ledger.py",
-      "what": "a whole run that only skipped its mutants gives a rate",
-      "find": "    if not any(r[\"outcome\"] not in NOT_RUN for r in records):",
-      "replace": "    if False:",
-      "expect": "(?:FAIL|ERROR): test_the_command_gives_no_rate_for_a_run_that_is_not_whole", "command": ["{python}", "-B", "-m", "unittest", "discover", "-s", "tests/common/mutation", "-p", "test_ledger.py"]},
-    {"id": "ml-rate-unclean-run", "guards": ["harness-mutation-tool-fixes-declaration 3"], "file": "tests/common/mutation/ledger.py",
-      "what": "a whole run of uncommitted changes gives a rate",
-      "find": "    if unknown:\n        problems",
-      "replace": "    if False:\n        problems",
-      "expect": "(?:FAIL|ERROR): test_a_full_run_not_known_clean_is_an_error", "command": ["{python}", "-B", "-m", "unittest", "discover", "-s", "tests/common/mutation", "-p", "test_ledger.py"]},
-    {"id": "ml-rate-miss-passes", "guards": ["harness-mutation-tool-fixes-declaration 3"], "file": "tests/common/mutation/ledger.py",
-      "what": "a miss exits 0",
-      "find": "        return 1 if report[\"missed\"] else 0",
-      "replace": "        return 0",
-      "expect": "(?:FAIL|ERROR): test_the_command_fails_on_a_miss", "command": ["{python}", "-B", "-m", "unittest", "discover", "-s", "tests/common/mutation", "-p", "test_ledger.py"]},
     {"id": "sel-application-is-test-code", "guards": ["harness-mutation-tool-fixes-declaration 2"], "file": "tests/common/mutation/selection.py",
       "what": "a product file only executables CTest runs build counts as test code",
       "find": "return bool(cases_of(text)) or is_test_path(path, chooser.test_names)",
@@ -3424,26 +3296,6 @@
       "find": "(executing(m), builds.get(catalog))",
       "replace": "(executing(m), None)",
       "expect": "(?:FAIL|ERROR): test_a_result_of_another_build_of_the_catalog_is_not_of_the_entry_there_is", "command": ["{python}", "-B", "-m", "unittest", "discover", "-s", "tests/common/mutation", "-p", "test_ledger.py"]},
-    {"id": "ml-find-line-break-counts", "guards": ["harness-mutation-tool-fixes-declaration 10"], "file": "tests/common/mutation/ledger.py",
-      "what": "the line after a find that ends its line counts as its own, so a change there is a miss",
-      "find": "find.removesuffix(\"\\n\").count(\"\\n\")",
-      "replace": "find.count(\"\\n\")",
-      "expect": "(?:FAIL|ERROR): test_the_line_break_that_ends_a_find_adds_no_line", "command": ["{python}", "-B", "-m", "unittest", "discover", "-s", "tests/common/mutation", "-p", "test_ledger.py"]},
-    {"id": "ml-rate-part-of-a-run", "guards": ["harness-mutation-tool-fixes-declaration 10"], "file": "tests/common/mutation/ledger.py",
-      "what": "a whole run that lacks mutants gives a rate",
-      "find": "    if missing:\n",
-      "replace": "    if False:\n",
-      "expect": "(?:FAIL|ERROR): test_the_command_gives_no_rate_for_a_run_that_is_not_whole", "command": ["{python}", "-B", "-m", "unittest", "discover", "-s", "tests/common/mutation", "-p", "test_ledger.py"]},
-    {"id": "ml-rate-run-of-another-head", "guards": ["harness-mutation-tool-fixes-declaration 10"], "file": "tests/common/mutation/ledger.py",
-      "what": "a whole run of another commit gives the rate of this milestone",
-      "find": "for head in sorted({r[\"head\"] or \"no head\" for r in records} - {catalogs.at}):",
-      "replace": "for head in ():",
-      "expect": "(?:FAIL|ERROR): test_the_command_gives_no_rate_for_a_run_of_another_head", "command": ["{python}", "-B", "-m", "unittest", "discover", "-s", "tests/common/mutation", "-p", "test_ledger.py"]},
-    {"id": "ml-rate-no-case-elsewhere-killed", "guards": ["harness-mutation-tool-fixes-declaration 10"], "file": "tests/common/mutation/ledger.py",
-      "what": "a check that could not run on one platform hides behind the killer of another",
-      "find": "**dict.fromkeys(NOT_RUN, 0)}\n    chosen",
-      "replace": "**dict.fromkeys(NOT_CHECKED, 0)}\n    chosen",
-      "expect": "(?:FAIL|ERROR): test_a_check_that_could_not_run_on_one_platform_of_the_whole_run_is_no_verdict", "command": ["{python}", "-B", "-m", "unittest", "discover", "-s", "tests/common/mutation", "-p", "test_ledger.py"]},
     {"id": "sel-covered-by-another-platform", "guards": ["harness-mutation-tool-fixes-declaration 10"], "file": "tests/common/mutation/selection.py",
       "what": "a catalog mutant that does not run on this platform takes the generated one from its line",
       "find": " and runs_on(mutants[key], platform)\n",

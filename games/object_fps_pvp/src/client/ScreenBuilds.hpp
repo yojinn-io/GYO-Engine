@@ -11,6 +11,7 @@
 #include "engine/asset/Handle.hpp"
 #include "engine/kernel/Kernel.hpp"
 #include "engine/orchestration/Orchestration.hpp"
+#include "engine/text/FontData.hpp"
 #include "engine/ui/UiAsset.hpp"
 #include "engine/ui/UiRoot.hpp"
 
@@ -66,6 +67,14 @@ struct WindowFit final {
     float scale = 1.0F;
 };
 
+// The font of the screens' documents (kUiFont). A document is laid out before its font is loaded (gyo.ui draws no words
+// until then), so the start screen waits for it. A Resource of every Frame World: each asks for it as it is built, before
+// the World it replaces goes, so the font stays loaded from screen to screen.
+struct ScreenFont final {
+    static constexpr bool kInSummary = false;
+    GYO::Engine::Asset::Handle<GYO::Engine::Text::FontData> font;
+};
+
 // Writes the settings to the file (SaveSettings): true when written, false when the file has no path (nothing to do).
 [[nodiscard]] GYO::Engine::Base::Result<bool, GYO::Engine::IO::IOError> SaveSettingsFile(const SettingsFile& file,
                                                                                          const ClientSettings& settings);
@@ -82,7 +91,7 @@ GYO::Engine::Asset::Handle<GYO::Engine::Ui::UiAsset> PlaceScreenDocument(K::Worl
 
 // Every screen's part: ScreenRequest, FrameNotes and the GatewayClient (both carried to the next screen), SettingsFile,
 // the frame budget (closes the window when it runs out), the watch of the screen's document (FrameNotes::shown,
-// failure) and the performance overlay as the settings in force have it (performance_overlay's
+// failure), ScreenFont and the performance overlay as the settings in force have it (performance_overlay's
 // PerformanceOverlayConfig).
 // In the start screen the budget counts only once generation has ended (its frames under the boot logo are not the
 // screens a --frames run checks).
@@ -92,9 +101,9 @@ void BuildScreenCommon(O::WorldSetup& setup);
 // player: the players' kind of character (the figures on the menu and in the rooms); lines: the interface's texts.
 void BuildMenu(O::WorldSetup& setup, const ScreenChange& change, const character::CharacterDefinition& player, const present::UiLines& lines);
 // The start screen (boot-logo declaration 4.5, 4.6, revision 2): nothing of its own under the engine's boot logo. It
-// holds the Frame World's generation while content->load runs on jobs (none: at once, on the World's thread), fills
-// content and, once generation has ended (the boot logo faded too), goes to next. Content that did not load closes the
-// window (FrameNotes::content).
+// holds the Frame World's generation while content->load runs on jobs (none: at once, on the World's thread) and while
+// the screens' font loads (ScreenFont; one that fails is not waited for), fills content and, once generation has ended
+// (the boot logo faded too), goes to next. Content that did not load closes the window (FrameNotes::content).
 void BuildSplash(O::WorldSetup& setup, std::shared_ptr<ClientContent> content, ScreenChange next, GYO::Engine::Asset::AssetExecutor* jobs);
 // dataDirectory: the player's (ClientStart); choices: what a room can be made with (the single player plays the solo team
 // rule, on any installed expedition); game: the installed content.

@@ -365,9 +365,9 @@ TEST_CASE("PvP combat rules: the shot's outcome and its ties") {
     CHECK(miss.kind == ShotHitKind::Miss);
     CHECK(miss.distance == range);
     // The nearest wins.
-    const std::vector<PlayerHitCandidate> two{{7, 5.0F, HitPart{1}}, {3, 4.0F, HitPart{3}}};
+    const std::vector<BodyHitCandidate> two{{7, 5.0F, HitPart{1}}, {3, 4.0F, HitPart{3}}};
     ShotOutcome nearest = ChooseShotOutcome(WorldHitCandidate{10.0F, 0}, two, range);
-    CHECK(nearest.kind == ShotHitKind::Player);
+    CHECK(nearest.kind == ShotHitKind::Body);
     CHECK(nearest.target == 3);
     CHECK(nearest.part == HitPart{3});
     // A wall nearer than the players stops the shot.
@@ -386,10 +386,10 @@ TEST_CASE("PvP combat rules: the shot's outcome and its ties") {
     CHECK(ChooseShotOutcome(WorldHitCandidate{150.0F, 3'100'101}, {}, range).kind == ShotHitKind::Miss);
     CHECK(ChooseShotOutcome(WorldHitCandidate{150.0F, 3'100'101}, {}, range).target == 0);
     // Players at one distance: the lowest id, whatever the order.
-    const std::vector<PlayerHitCandidate> tied{{9, 6.0F, HitPart{1}}, {4, 6.0F, HitPart{1}}, {6, 6.0F, HitPart{1}}};
+    const std::vector<BodyHitCandidate> tied{{9, 6.0F, HitPart{1}}, {4, 6.0F, HitPart{1}}, {6, 6.0F, HitPart{1}}};
     CHECK(ChooseShotOutcome(std::nullopt, tied, range).target == 4);
     // Beyond the range: not hit.
-    const std::vector<PlayerHitCandidate> far{{1, 150.0F, HitPart{1}}};
+    const std::vector<BodyHitCandidate> far{{1, 150.0F, HitPart{1}}};
     CHECK(ChooseShotOutcome(std::nullopt, far, range).kind == ShotHitKind::Miss);
 }
 

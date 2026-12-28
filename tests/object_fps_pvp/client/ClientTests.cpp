@@ -278,6 +278,70 @@ struct TempDirectory final {
     [[nodiscard]] std::string Utf8() const { return path.generic_string(); }
 };
 
+std::string FileText(const std::string& path) {
+    std::ifstream in(path, std::ios::binary);
+    std::ostringstream text;
+    text << in.rdbuf();
+    return text.str();
+}
+
+// A content root of the test's own, a copy of the shipped one to add to: the Client's assets are read from it while this
+// lives.
+struct TestContentRoot {
+    TempDirectory root;
+    TestContentRoot() {
+        std::filesystem::copy(PVP_CONTENT_ROOT, root.path, std::filesystem::copy_options::recursive);
+        setupContentRoot = root.Utf8();
+    }
+    ~TestContentRoot() { setupContentRoot.reset(); }
+    TestContentRoot(const TestContentRoot&) = delete;
+    TestContentRoot& operator=(const TestContentRoot&) = delete;
+    // An entry put first in its catalog (a JSON object).
+    void Catalog(const std::string& entry) const {
+        std::string catalog = FileText((root.path / "asset_catalog.json").string());
+        const std::string assets = "\"assets\": [";
+        const std::size_t entries = catalog.find(assets);
+        REQUIRE(entries != std::string::npos);
+        catalog.insert(entries + assets.size(), entry + ", ");
+        Write("asset_catalog.json", catalog);
+    }
+    void Write(const std::string& path, const std::string& text) const {
+        std::filesystem::create_directories((root.path / path).parent_path());
+        std::ofstream out(root.path / path, std::ios::binary);
+        out << text;
+    }
+};
+
+// The lines of the log that start so (without that start) while it lives; one at a time.
+struct LogNotes {
+    static inline std::mutex mutex;
+    static inline std::string start;
+    static inline std::vector<std::string> lines;
+    GYO::Engine::Base::LogHandler before;
+    explicit LogNotes(std::string startsWith) {
+        {
+            const std::lock_guard lock(mutex);
+            start = std::move(startsWith);
+            lines.clear();
+        }
+        before = GYO::Engine::Base::SetLogHandler([](const GYO::Engine::Base::LogMessage& message) noexcept {
+            const std::lock_guard lock(mutex);
+            if (message.text.starts_with(start)) lines.emplace_back(message.text.substr(start.size()));
+        });
+    }
+    ~LogNotes() { GYO::Engine::Base::SetLogHandler(before); }
+    LogNotes(const LogNotes&) = delete;
+    LogNotes& operator=(const LogNotes&) = delete;
+    [[nodiscard]] std::string Last() const {
+        const std::lock_guard lock(mutex);
+        return lines.empty() ? std::string() : lines.back();
+    }
+    [[nodiscard]] std::vector<std::string> Lines() const {
+        const std::lock_guard lock(mutex);
+        return lines;
+    }
+};
+
 // The shipped client/client.json (its hand-in seconds: a multiplayer game hands in by them).
 PW::ClientConfig ShippedClientConfig() {
     std::string error;
@@ -1098,7 +1162,7 @@ TEST_CASE("client: an own shot that hits shows the hit marker, in the head colou
         K::World& match = GameWorld(*setup.match);
         PW::ShotRecord record;
         record.tick = TickOf(match);
-        record.kind = sim::ShotHitKind::Player;
+        record.kind = sim::ShotHitKind::Body;
         record.target = rival;
         record.part = part;
         record.damage = 1;
@@ -1159,7 +1223,7 @@ TEST_CASE("client: an own shot that kills turns the hit marker into the kill's c
         const std::uint64_t tick = TickOf(match);
         PW::ShotRecord record;
         record.tick = tick;
-        record.kind = sim::ShotHitKind::Player;
+        record.kind = sim::ShotHitKind::Body;
         record.target = rival;
         record.part = part;
         record.damage = 1;
@@ -1268,7 +1332,7 @@ TEST_CASE("client: an own hit sounds at the target: heard near, not across the b
         K::World& match = GameWorld(*setup.match);
         PW::ShotRecord record;
         record.tick = TickOf(match);
-        record.kind = sim::ShotHitKind::Player;
+        record.kind = sim::ShotHitKind::Body;
         record.target = rival;
         record.part = PartNamed("body");
         record.damage = 1;
@@ -1311,7 +1375,7 @@ TEST_CASE("client: a cue the sound settings do not write is not played, and the 
         match.GetMut<PW::PlayerCombat>(own)->lastShotTick = TickOf(match);
         PW::ShotRecord record;
         record.tick = TickOf(match);
-        record.kind = sim::ShotHitKind::Player;
+        record.kind = sim::ShotHitKind::Body;
         record.target = rival;
         record.part = PartNamed("body");
         record.damage = 1;
@@ -3735,6 +3799,28 @@ struct StartScreen {
     }
     bool Generating() { return setup->client->Generating("Frame"); }
 };
+
+// The Setups made while this lives run their asset jobs on jobs.
+struct AssetJobsOn final {
+    explicit AssetJobsOn(GYO::Engine::Asset::AssetExecutor& jobs) { setupAssetJobs = &jobs; }
+    ~AssetJobsOn() { setupAssetJobs = nullptr; }
+    AssetJobsOn(const AssetJobsOn&) = delete;
+    AssetJobsOn& operator=(const AssetJobsOn&) = delete;
+};
+
+// Where the screens' font is in the Client's Frame World.
+GYO::Engine::Asset::AssetState FontState(Setup& setup) {
+    const auto font = setup.Client().ResourceMut<WA::AssetRequests>()->Load<GYO::Engine::Text::FontData>(GYO::Engine::Asset::AssetId(std::string(PC::kUiFont)));
+    return setup.Client().Resource<WA::AssetView>()->State(font);
+}
+
+// Whether the screen drew any words in its last frame.
+bool DrawsWords(Setup& setup) {
+    const auto* state = setup.Client().Get<GYO::Engine::Ui::UiRootState>(setup.Root());
+    return state != nullptr && std::ranges::any_of(state->drawList.commands, [](const auto& command) {
+               return std::holds_alternative<GYO::Engine::Ui::UiGlyphDraw>(command);
+           });
+}
 } // namespace
 
 TEST_CASE("client: the start screen loads the content under the boot logo, then the menu once the logo has faded") {
@@ -3758,15 +3844,14 @@ TEST_CASE("client: the start screen loads the content under the boot logo, then 
     CHECK(setup.Client().Get<GYO::Engine::Ui::UiRoot>(setup.Root())->canvas == "menu");
 }
 
-TEST_CASE("client: without a boot logo the start screen goes on as soon as the content is in") {
+TEST_CASE("client: without a boot logo the start screen goes on as soon as the content and the font are in") {
     GatedLoad load;
     load.open->store(true);
     BL::BootLogoOptions off;
     off.enabled = false;
     StartScreen screen(load, off);
     Setup& setup = *screen.setup;
-    for (int i = 0; i < 2000 && setup.content->game == nullptr; ++i) setup.Frames(1);
-    REQUIRE(setup.content->game != nullptr);
+    REQUIRE(FramesUntil(setup, [&] { return setup.content->game != nullptr && FontState(setup) == GYO::Engine::Asset::AssetState::Loaded; }, 2000));
     setup.Frames(3);
     CHECK_MESSAGE(setup.Screen().screen == PC::Screen::Menu, "[pvp-splash-no-logo] the menu once loaded");
 }
@@ -3792,44 +3877,84 @@ TEST_CASE("client: content that does not load closes the window from the start s
     for (int i = 0; i < 2000 && setup.Notes().content.empty(); ++i) setup.Frames(1);
     CHECK_MESSAGE(setup.Notes().content == "rules/movement_rules.json: missing", "[pvp-splash-error] why, for the program to log");
     CHECK_MESSAGE(setup.Client().Resource<W::WindowRequest>()->close, "[pvp-splash-close] the window closes");
+    // Past the logo and its fade: it goes on only once generation has ended.
+    REQUIRE(FramesUntil(setup, [&] { return !screen.Generating(); }));
     setup.Frames(5);
     CHECK_MESSAGE(setup.Screen().screen == PC::Screen::Splash, "[pvp-splash-stays] no screen that needs the content");
 }
 
-namespace {
-// What a job submits (a document's font, once the document is read) comes late, as on a busy machine.
-class LateDependencies final : public GYO::Engine::Asset::AssetExecutor {
-public:
-    explicit LateDependencies(GYO::Engine::Asset::AssetExecutor& threads) : threads_(threads) {}
-    void Submit(Job job) override {
-        threads_.Submit([late = inJob_, job = std::move(job)] {
-            if (late) std::this_thread::sleep_for(std::chrono::milliseconds(200));
-            inJob_ = true;
-            job();
-            inJob_ = false;
-        });
-    }
-
-private:
-    static inline thread_local bool inJob_ = false;
-    GYO::Engine::Asset::AssetExecutor& threads_;
-};
-} // namespace
-
 // A case that looks at what is drawn read a page without its words on a busy runner: it had waited for the layout alone.
 TEST_CASE("client: a screen the tests waited for has its words, however late its font") {
-    auto started = GYO::Engine::Threads::WorkerPool::Start({.name = "late assets", .threadCount = 2});
-    REQUIRE(static_cast<bool>(started));
-    GYO::Engine::Threads::WorkerPool pool = std::move(started).value();
-    WA::WorkerPoolExecutor threads(pool);
-    LateDependencies late(threads);
-    setupAssetJobs = &late;
+    HeldJobs assets;
+    const AssetJobsOn held(assets);
     Setup setup(1, 4, 0, PC::ScreenChange{});
-    setupAssetJobs = nullptr;
+    // The font is the first the World asks for (every screen's part comes first): the others run, it stays.
+    REQUIRE(FramesUntil(setup, [&] {
+        while (assets.Waiting() > 1) assets.RunAt(assets.Waiting() - 1);
+        const auto* state = setup.Client().Get<GYO::Engine::Ui::UiRootState>(setup.Root());
+        return state != nullptr && state->shown;
+    }, 2000));
+    REQUIRE_MESSAGE(!DrawsWords(setup), "the premise: laid out, its font not there");
+    // The font loads only once Load has run some frames, with the page laid out from the first.
+    setup.afterMatchFrame = [&assets, frames = 0]() mutable {
+        if (++frames >= 5) assets.RunOne();
+    };
     setup.Load();
-    const auto& drawn = setup.Client().Get<GYO::Engine::Ui::UiRootState>(setup.Root())->drawList.commands;
-    CHECK_MESSAGE(std::ranges::any_of(drawn, [](const auto& command) { return std::holds_alternative<GYO::Engine::Ui::UiGlyphDraw>(command); }),
-                  "[pvp-test-load-words]");
+    CHECK_MESSAGE(DrawsWords(setup), "[pvp-test-load-words]");
+}
+
+// The menu's first frames were its boxes without their words, until the font had loaded.
+TEST_CASE("client: the start screen waits for the screens' font: the menu has its words from its first frame") {
+    GatedLoad load;
+    load.open->store(true);
+    BL::BootLogoOptions off;
+    off.enabled = false;
+    HeldJobs assets;
+    const AssetJobsOn held(assets);
+    StartScreen screen(load, off);
+    Setup& setup = *screen.setup;
+    for (int i = 0; i < 2000 && setup.content->game == nullptr; ++i) setup.Frames(1);
+    REQUIRE(setup.content->game != nullptr);
+    setup.Frames(20);
+    CHECK_MESSAGE((setup.Screen().screen == PC::Screen::Splash && screen.Generating()), "[pvp-splash-wait-font] the content is in, the font is not");
+    for (int i = 0; i < 200 && setup.Screen().screen == PC::Screen::Splash; ++i) {
+        while (assets.RunOne()) {}
+        setup.Frames(1);
+    }
+    REQUIRE(setup.Screen().screen == PC::Screen::Menu);
+    // With no job run since: the font is the one the start screen loaded.
+    setup.Frames(3);
+    CHECK_MESSAGE(FontState(setup) == GYO::Engine::Asset::AssetState::Loaded, "[pvp-splash-font-kept] the menu's World has it loaded");
+    for (int i = 0; i < 200 && !CanvasShown(setup, "menu"); ++i) {
+        while (assets.RunOne()) {}
+        setup.Frames(1);
+    }
+    REQUIRE(CanvasShown(setup, "menu"));
+    CHECK_MESSAGE(DrawsWords(setup), "[pvp-splash-wait-font] the menu's first frame has its words");
+}
+
+// Waited for until it is there alone, such a font would leave the player at a black window.
+TEST_CASE("client: a font that does not load does not hold the start screen") {
+    for (const bool missing : {false, true}) {
+        const TestContentRoot content;
+        const std::string file = "fonts/BIZUDPGothic-Regular.ttf";
+        REQUIRE(std::filesystem::exists(content.root.path / file));
+        if (missing) {
+            std::filesystem::remove(content.root.path / file);
+        } else {
+            content.Write(file, "not a font");
+        }
+        const LogNotes notes("the screens' font did not load: ");
+        GatedLoad load;
+        load.open->store(true);
+        BL::BootLogoOptions off;
+        off.enabled = false;
+        StartScreen screen(load, off);
+        Setup& setup = *screen.setup;
+        for (int i = 0; i < 2000 && setup.Screen().screen == PC::Screen::Splash; ++i) setup.Frames(1);
+        CHECK_MESSAGE(setup.Screen().screen == PC::Screen::Menu, "[pvp-splash-font-failed] " << std::string(missing ? "no file" : "not a font"));
+        CHECK_MESSAGE(notes.Lines().size() == 1, "[pvp-splash-font-told] the log says so once");
+    }
 }
 
 TEST_CASE("client: the menu goes to the lobby and back; the Render World stays and is told of each new Frame World") {
@@ -4045,13 +4170,6 @@ void DieOnce(Setup& setup) {
 void PlayBig(Setup& setup) {
     REQUIRE_MESSAGE(FramesUntil(setup, [&] { return PC::StatusOf(setup.Client()).playing; }, 20'000), "the map was read");
     PlaySolo(setup);
-}
-
-std::string FileText(const std::string& path) {
-    std::ifstream in(path, std::ios::binary);
-    std::ostringstream text;
-    text << in.rdbuf();
-    return text.str();
 }
 
 // A save whose carried list has the Nailer, a stack and an entry the entry refuses (no such item).
@@ -6178,35 +6296,6 @@ std::string CarriedRows(const std::string& primary, const std::string& pocket1, 
            "][所持品 4|" + pocket4 + "][所持品 5|][所持品 6|]";
 }
 
-// The lines of the log that start so (without that start) while it lives; one at a time.
-struct LogNotes {
-    static inline std::mutex mutex;
-    static inline std::string start;
-    static inline std::vector<std::string> lines;
-    GYO::Engine::Base::LogHandler before;
-    explicit LogNotes(std::string startsWith) {
-        {
-            const std::lock_guard lock(mutex);
-            start = std::move(startsWith);
-            lines.clear();
-        }
-        before = GYO::Engine::Base::SetLogHandler([](const GYO::Engine::Base::LogMessage& message) noexcept {
-            const std::lock_guard lock(mutex);
-            if (message.text.starts_with(start)) lines.emplace_back(message.text.substr(start.size()));
-        });
-    }
-    ~LogNotes() { GYO::Engine::Base::SetLogHandler(before); }
-    LogNotes(const LogNotes&) = delete;
-    LogNotes& operator=(const LogNotes&) = delete;
-    [[nodiscard]] std::string Last() const {
-        const std::lock_guard lock(mutex);
-        return lines.empty() ? std::string() : lines.back();
-    }
-    [[nodiscard]] std::vector<std::string> Lines() const {
-        const std::lock_guard lock(mutex);
-        return lines;
-    }
-};
 // The pages' lines ("items: ...").
 struct ItemNotes final : LogNotes {
     ItemNotes() : LogNotes("items: ") {}
@@ -8520,7 +8609,7 @@ TEST_CASE("client: overhead: the other player hit many times still has no health
         match.GetMut<PW::PlayerCombat>(rival)->hp -= 20'000;
         PW::ShotRecord record;
         record.tick = TickOf(match);
-        record.kind = sim::ShotHitKind::Player;
+        record.kind = sim::ShotHitKind::Body;
         record.target = rival;
         record.part = PartNamed("body");
         record.damage = 20'000;
@@ -10647,33 +10736,6 @@ struct TestCutsceneOptions final {
     std::optional<std::string> timeline = std::nullopt;
 };
 
-// A content root of the test's own, a copy of the shipped one to add to: the Client's assets are read from it while this
-// lives.
-struct TestContentRoot {
-    TempDirectory root;
-    TestContentRoot() {
-        std::filesystem::copy(PVP_CONTENT_ROOT, root.path, std::filesystem::copy_options::recursive);
-        setupContentRoot = root.Utf8();
-    }
-    ~TestContentRoot() { setupContentRoot.reset(); }
-    TestContentRoot(const TestContentRoot&) = delete;
-    TestContentRoot& operator=(const TestContentRoot&) = delete;
-    // An entry put first in its catalog (a JSON object).
-    void Catalog(const std::string& entry) const {
-        std::string catalog = FileText((root.path / "asset_catalog.json").string());
-        const std::string assets = "\"assets\": [";
-        const std::size_t entries = catalog.find(assets);
-        REQUIRE(entries != std::string::npos);
-        catalog.insert(entries + assets.size(), entry + ", ");
-        Write("asset_catalog.json", catalog);
-    }
-    void Write(const std::string& path, const std::string& text) const {
-        std::filesystem::create_directories((root.path / path).parent_path());
-        std::ofstream out(root.path / path, std::ios::binary);
-        out << text;
-    }
-};
-
 // A content root with kTestCutscene in its catalog, and the shipped content with the safehouse's gate naming it.
 struct TestCutscene final : TestContentRoot {
     std::shared_ptr<const PW::GameContent> game;
@@ -10687,7 +10749,7 @@ struct TestCutscene final : TestContentRoot {
         REQUIRE(scene.find(named) != std::string::npos);
         scene.replace(scene.find(named), named.size(), kTestCutscene);
         std::string error;
-        auto read = PW::ParseScene(scene, copy->kinds, PW::SceneTables{{copy->weapons, copy->items}, copy->loot}, error);
+        auto read = PW::ParseScene(scene, copy->kinds, PW::SceneTables{{copy->weapons, copy->items}, copy->loot, copy->monsterSpawns}, error);
         REQUIRE_MESSAGE(read.has_value(), error);
         if (!options.sceneNamesIt) {
             for (PW::SceneObject& object : read->objects) object.data.timelines.clear();

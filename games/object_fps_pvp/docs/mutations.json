@@ -48,8 +48,8 @@
     "port-declaration 4"
    ],
    "file": "games/object_fps_pvp/src/sim/CombatRules.cpp",
-   "find": "candidate.player < closest.target",
-   "replace": "candidate.player > closest.target",
+   "find": "candidate.body < closest.target",
+   "replace": "candidate.body > closest.target",
    "target": "gyo_object_fps_pvp_logic_tests",
    "cases": "PvP combat rules: the shot's outcome*",
    "expect": "the shot's outcome"
@@ -349,8 +349,8 @@
     "port-declaration 4 (segment 3)"
    ],
    "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
-   "find": "candidates.push_back(sim::PlayerHitCandidate{target, met->distance, met->part});",
-   "replace": "candidates.push_back(sim::PlayerHitCandidate{target, met->distance, sim::HitPart{1}});",
+   "find": "candidates.push_back(sim::BodyHitCandidate{body, met->distance, met->part});",
+   "replace": "candidates.push_back(sim::BodyHitCandidate{body, met->distance, sim::HitPart{1}});",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: with the bones*",
    "expect": "each deal their part"
@@ -5515,6 +5515,58 @@
    ]
   },
   {
+   "id": "pvp-splash-font-not-waited",
+   "what": "the next screen comes before the screens' font is loaded: its boxes without their words",
+   "file": "games/object_fps_pvp/src/client/Screens.cpp",
+   "find": "    if (!assets->Ready({font->font}).allFinished) generation->Hold();\n",
+   "replace": "    (void)font;\n    (void)assets;\n    (void)generation;\n",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: the start screen waits for the screens' font*",
+   "expect": "\\[pvp-splash-wait-font\\]",
+   "guards": [
+    "boot-logo-declaration 4.5"
+   ]
+  },
+  {
+   "id": "pvp-splash-font-failed-waited",
+   "what": "a font that does not load holds the start screen for ever",
+   "file": "games/object_fps_pvp/src/client/Screens.cpp",
+   "find": "    if (!assets->Ready({font->font}).allFinished) generation->Hold();\n",
+   "replace": "    if (assets->Ready({font->font}).loaded == 0) generation->Hold();\n",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: a font that does not load*",
+   "expect": "\\[pvp-splash-font-failed\\]",
+   "guards": [
+    "boot-logo-declaration 4.5"
+   ]
+  },
+  {
+   "id": "pvp-splash-font-not-kept",
+   "what": "only the start screen asks for the font: it goes with its World and the next screen loads it again",
+   "file": "games/object_fps_pvp/src/client/Screens.cpp",
+   "find": "        w.SetResource(ScreenFont{w.ResourceMut<WA::AssetRequests>()->Load<GYO::Engine::Text::FontData>(A::AssetId(std::string(kUiFont)))});\n",
+   "replace": "        w.SetResource(ScreenFont{});\n        if (w.Resource<GatewayClient>() == nullptr) w.SetResource(ScreenFont{w.ResourceMut<WA::AssetRequests>()->Load<GYO::Engine::Text::FontData>(A::AssetId(std::string(kUiFont)))});\n",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: the start screen waits for the screens' font*",
+   "expect": "\\[pvp-splash-font-kept\\]",
+   "guards": [
+    "boot-logo-declaration 4.5"
+   ]
+  },
+  {
+   "id": "pvp-splash-font-failed-silent",
+   "what": "the screens come without their words and nothing says why",
+   "file": "games/object_fps_pvp/src/client/Screens.cpp",
+   "find": "        Base::Log(Base::LogLevel::Warning, GYO_GAME_ID, \"the screens' font did not load: \" + Base::Describe(*failure));\n",
+   "replace": "        (void)failure;\n",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: a font that does not load*",
+   "expect": "\\[pvp-splash-font-told\\]",
+   "guards": [
+    "boot-logo-declaration 4.5"
+   ]
+  },
+  {
    "id": "pvp-splash-not-filled",
    "what": "the loaded content is not given to the next screens' Worlds",
    "file": "games/object_fps_pvp/src/client/Screens.cpp",
@@ -5548,8 +5600,8 @@
    "id": "pvp-splash-next-fixed",
    "what": "the start screen always goes to the menu, not to the screen it was given (--connect)",
    "file": "games/object_fps_pvp/src/client/Screens.cpp",
-   "find": "    if (!request.Read().next && splash->content->game) request->next = splash->next;",
-   "replace": "    if (!request.Read().next && splash->content->game) request->next = ScreenChange{};",
+   "find": "    request->next = splash->next;",
+   "replace": "    request->next = ScreenChange{};",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: the start screen goes on to the screen it was given",
    "expect": "\\[pvp-splash-after\\]",
@@ -5803,7 +5855,7 @@
    ],
    "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
    "find": "h.marker.Observe(shot->tick, shot->target != 0,",
-   "replace": "h.marker.Observe(shot->tick, shot->kind == sim::ShotHitKind::Player,",
+   "replace": "h.marker.Observe(shot->tick, shot->kind == sim::ShotHitKind::Body,",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: overhead: a target's bar*",
    "expect": "pvp-overhead-target-marker"
@@ -6102,8 +6154,8 @@
     "inventory-i1-declaration 7.2"
    ],
    "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
-   "find": "const sim::Hurting hurt = sim::Hurt(before, &*part, sim::ShotDamage(weapon->rules, *part));",
-   "replace": "const sim::Hurting hurt = sim::Hurt(before, &*part, sim::ShotDamage(weapon->rules, sim::BodyPart{.name = \"body\", .permille = 1000}));",
+   "find": "const sim::Hurting hurt = sim::Hurt(before, &*part, sim::ShotDamage(weapon, *part));",
+   "replace": "const sim::Hurting hurt = sim::Hurt(before, &*part, sim::ShotDamage(weapon, sim::BodyPart{.name = \"body\", .permille = 1000}));",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: a shot deals the target's share*",
    "expect": "pvp\\-final\\-target\\-permille"
@@ -6128,8 +6180,8 @@
     "inventory-i1-declaration 7.2"
    ],
    "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
-   "find": "        const float range = weapon->rules.shotRange;",
-   "replace": "        const float range = 100.0F;",
+   "find": "        shot.range = weapon->rules.shotRange;",
+   "replace": "        shot.range = 100.0F;",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: a second weapon*",
    "expect": "pvp\\-weapon\\-table\\-range"
@@ -8694,8 +8746,8 @@
     "tp-holding-declaration 3.5"
    ],
    "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
-   "find": "ChangeOf(active, target, targetWeapon), HoldingOf(WeaponIndexOf(targetWeapon)));",
-   "replace": "ChangeOf(active, target, targetWeapon), HoldingOf(std::nullopt));",
+   "find": "ChangeOf(weapons.active, target, weapon), HoldingOf(WeaponIndexOf(weapon)));",
+   "replace": "ChangeOf(weapons.active, target, weapon), HoldingOf(std::nullopt));",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: the Match judges a shot on the pose of the set*",
    "expect": "tp-judge-set"
@@ -8707,8 +8759,8 @@
     "tp-holding-declaration 3.5"
    ],
    "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
-   "find": "ChangeOf(active, target, targetWeapon), HoldingOf(WeaponIndexOf(targetWeapon)));",
-   "replace": "HeldChange{}, HoldingOf(WeaponIndexOf(targetWeapon)));",
+   "find": "ChangeOf(weapons.active, target, weapon), HoldingOf(WeaponIndexOf(weapon)));",
+   "replace": "HeldChange{}, HoldingOf(WeaponIndexOf(weapon)));",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: the Match judges a shot on the lowered pose*",
    "expect": "tp-judge-change"
@@ -10090,8 +10142,8 @@
     "unarmed-punch-declaration 9.8"
    ],
    "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
-   "find": "            const sim::Hurting hurt = sim::Hurt(before, &*part, sim::ShotDamage(weapon->rules, *part));",
-   "replace": "            const sim::Hurting hurt = sim::Hurt(before, &*part, sim::ShotDamage(weapon->rules, *part) *\n                                                (1U + ShotClipOf(*motions.Get<Owner>(shooter), *players.Get<PlayerCombat>(shooter)) % 2U));",
+   "find": "            const sim::Hurting hurt = HurtPart(view, partHealths, weapon->rules, target, *players.bodies.Get<CharacterKindId>(target), outcome.part, combat.Read().hp);",
+   "replace": "            sim::WeaponRules clipped = weapon->rules;\n            const std::uint32_t times = 1U + ShotClipOf(*players.motions.Get<Owner>(shooter), *players.bodies.Get<PlayerCombat>(shooter)) % 2U;\n            clipped.shotDamage *= times;\n            clipped.maximumShotDamage *= times;\n            const sim::Hurting hurt = HurtPart(view, partHealths, clipped, target, *players.bodies.Get<CharacterKindId>(target), outcome.part, combat.Read().hp);",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: the shot's clip picks an animation only*",
    "expect": "pvp\\-shot\\-clip\\-only"
@@ -10103,8 +10155,8 @@
     "unarmed-punch-declaration 9.8"
    ],
    "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
-   "find": "        const float range = weapon->rules.shotRange;",
-   "replace": "        if (auto late = timings.GetMut<WeaponTiming>(weapon->state)) late->nextShotTick += ShotClipOf(*motions.Get<Owner>(shooter), *fired) % 2U;\n        const float range = weapon->rules.shotRange;",
+   "find": "        shot.range = weapon->rules.shotRange;",
+   "replace": "        if (auto late = weapons.timings.GetMut<WeaponTiming>(weapon->state)) late->nextShotTick += ShotClipOf(*players.motions.Get<Owner>(shooter), *fired) % 2U;\n        shot.range = weapon->rules.shotRange;",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: the shot's clip picks an animation only*",
    "expect": "pvp\\-shot\\-clip\\-only"
@@ -10233,8 +10285,8 @@
     "unarmed-punch-declaration 9.7"
    ],
    "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
-   "find": "AnimationInputOf(*motions.Get<Owner>(target), targetBody, targetCombat,",
-   "replace": "AnimationInputOf(*motions.Get<Owner>(target), targetBody, [&] { PlayerCombat c = targetCombat; c.lastShotTick = 0; return c; }(),",
+   "find": "AnimationInputOf(*players.motions.Get<Owner>(target), body, combat,",
+   "replace": "AnimationInputOf(*players.motions.Get<Owner>(target), body, [&] { PlayerCombat c = combat; c.lastShotTick = 0; return c; }(),",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: the Match judges a shot on the pose of a player punching*",
    "expect": "pvp\\-punch\\-pose\\-judged"
@@ -15136,8 +15188,8 @@
     "net-sync-diff-declaration 7"
    ],
    "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
-   "find": "            (void)N::ApplyDiff(players.GetMut<HitLog>(target), hitHistories.GetMut<N::DiffHistory<HitLog>>(target),\n                               HitLog::Diff{HitLog::Diff::Op::Add, Hit{now, shooter, outcome.part}});",
-   "replace": "            players.GetMut<HitLog>(target)->hits.push_back(Hit{now, shooter, outcome.part});",
+   "find": "            (void)N::ApplyDiff(players.bodies.GetMut<HitLog>(target), players.hitHistories.GetMut<N::DiffHistory<HitLog>>(target),\n                               HitLog::Diff{HitLog::Diff::Op::Add, Hit{step.tick, shooter, outcome.part}});",
+   "replace": "            players.bodies.GetMut<HitLog>(target)->hits.push_back(Hit{step.tick, shooter, outcome.part});",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: each hit of a life*",
    "expect": "pvp\\-hitlog\\-entry"
@@ -16618,8 +16670,8 @@
     "limb-damage-data-declaration 4.1"
    ],
    "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
-   "find": "world ? std::optional<float>(world->distance) : std::nullopt)) {",
-   "replace": "std::nullopt)) {",
+   "find": "        if (world) shot.wall = world->distance;\n",
+   "replace": "",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: hits: a shot in a World goes through*",
    "expect": "lt\\-shot\\-wall"
@@ -24019,6 +24071,279 @@
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: the after-extract rules read strictly*",
    "expect": "pvp-extract-away-digest"
+  },
+  {
+   "id": "mb-monster-players-parts",
+   "what": "a monster is hurt by the players' table of parts",
+   "guards": [
+    "pvp-monster-body-declaration 10.1 K5"
+   ],
+   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
+   "find": "*monsters.Get<CharacterKindId>(target), outcome.part, health.Read().hp",
+   "replace": "PlayerKind(*rules), outcome.part, health.Read().hp",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: monsters: a point brings out*",
+   "expect": "mb\\-hurt"
+  },
+  {
+   "id": "mb-monster-spared",
+   "what": "a monster is spared where the players' shots hurt nobody",
+   "guards": [
+    "pvp-monster-body-declaration 10.1 K6"
+   ],
+   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
+   "find": "if (outcome.kind == sim::ShotHitKind::Body && monsters.Contains(target)) {",
+   "replace": "if (outcome.kind == sim::ShotHitKind::Body && monsters.Contains(target) && ShotHurtsPlayers(rules->tables)) {",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: monsters: where the players take no damage*",
+   "expect": "mb\\-harm"
+  },
+  {
+   "id": "mb-dead-monster-struck",
+   "what": "a dead monster is still what a shot meets",
+   "guards": [
+    "pvp-monster-body-declaration 10.1 K7"
+   ],
+   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
+   "find": "if (health.Read().Alive()) meets(",
+   "replace": "meets(",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: monsters: one dies in the step*",
+   "expect": "mb\\-dead\\-not\\-struck"
+  },
+  {
+   "id": "mb-no-killer",
+   "what": "nobody is written down as who killed a monster",
+   "guards": [
+    "pvp-monster-body-declaration 10.1 K7"
+   ],
+   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
+   "find": "                health->killer = shooter;\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: monsters: one dies in the step*",
+   "expect": "mb\\-death"
+  },
+  {
+   "id": "mb-remains-half",
+   "what": "a dead monster goes after half its kind's time",
+   "guards": [
+    "pvp-monster-body-declaration 10.1 K7"
+   ],
+   "file": "games/object_fps_pvp/src/world/Monsters.cpp",
+   "find": "sim::TicksFor(*remains,",
+   "replace": "sim::TicksFor(*remains * 0.5,",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: monsters: one dies in the step*",
+   "expect": "mb\\-remains"
+  },
+  {
+   "id": "mb-respawn-from-removal",
+   "what": "the time to the next monster counts from when the body is gone",
+   "guards": [
+    "pvp-monster-body-declaration 10.1 K7"
+   ],
+   "file": "games/object_fps_pvp/src/world/Monsters.cpp",
+   "find": "out->deathTick + wait()",
+   "replace": "tick->value + wait()",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: monsters: one dies in the step*",
+   "expect": "mb\\-respawn"
+  },
+  {
+   "id": "mb-respawn-unsaid",
+   "what": "a point that says no respawn brings out another",
+   "guards": [
+    "pvp-monster-body-declaration 10.1 K7"
+   ],
+   "file": "games/object_fps_pvp/src/world/Monsters.cpp",
+   "find": ": kNever;",
+   "replace": ": out->deathTick;",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: monsters: one due while*",
+   "expect": "mb\\-respawn\\-none"
+  },
+  {
+   "id": "mb-health-not-sent",
+   "what": "what a monster has left is not sent",
+   "guards": [
+    "pvp-monster-body-declaration 10.1 K8"
+   ],
+   "file": "games/object_fps_pvp/src/world/Monsters.cpp",
+   "find": "        net.Replicate<MonsterHealth>(\"MonsterHealth\", MonsterHealthCodec());\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: monsters: two Clients*",
+   "expect": "mb\\-clients"
+  },
+  {
+   "id": "mb-yaw-not-sent",
+   "what": "which way a monster faces is not sent",
+   "guards": [
+    "pvp-monster-body-declaration 10.1 K8"
+   ],
+   "file": "games/object_fps_pvp/src/world/Monsters.cpp",
+   "find": "r.Value(v.feet.z) && r.Value(v.yaw);",
+   "replace": "r.Value(v.feet.z) && r.Value(v.yaw) && (v.yaw = 0.0F, true);",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: monsters: two Clients*",
+   "expect": "mb\\-clients"
+  },
+  {
+   "id": "mb-capsule-narrow",
+   "what": "the capsule around a body is narrower than its shapes",
+   "guards": [
+    "pvp-monster-body-declaration 10.1 K9"
+   ],
+   "file": "games/object_fps_pvp/src/character/CharacterDefinition.cpp",
+   "find": "    around.radius += kSlack;",
+   "replace": "    around.radius *= 0.95F;",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: monsters: a ray meets the same*",
+   "expect": "mb\\-capsule"
+  },
+  {
+   "id": "mb-capsule-unused",
+   "what": "the capsule around a body is not looked at",
+   "guards": [
+    "pvp-monster-body-declaration 10.1 K9"
+   ],
+   "file": "games/object_fps_pvp/src/world/BodyHits.cpp",
+   "find": "        if (!P::CastRay(P::Shape{capsule}, P::Pose{}, ray, range)) return std::nullopt;\n",
+   "replace": "        (void)capsule;\n",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: monsters: a ray meets the same*",
+   "expect": "mb\\-capsule"
+  },
+  {
+   "id": "mb-point-is-player",
+   "what": "a monster point has a body as the players have",
+   "guards": [
+    "pvp-monster-body-declaration 10.1 K10"
+   ],
+   "file": "games/object_fps_pvp/src/world/Monsters.cpp",
+   "find": "                         world.Insert(entity, MonsterSlot{});\n",
+   "replace": "                         world.Insert(entity, MonsterSlot{});\n                         PlayerBody body;\n                         body.feet = point.at;\n                         world.Insert(entity, body);\n                         world.Insert(entity, PlayerCombat{});\n                         world.Insert(entity, CharacterKindId{});\n",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: monsters: a monster is no player*",
+   "expect": "mb\\-no\\-player"
+  },
+  {
+   "id": "mb-monster-is-player",
+   "what": "a monster comes with what makes a player one",
+   "guards": [
+    "pvp-monster-body-declaration 10.1 K10"
+   ],
+   "file": "games/object_fps_pvp/src/world/Monsters.cpp",
+   "find": "                              K::Spawn<K::Bundle<CharacterKindId, MonsterBody, MonsterHealth>> spawn,\n                              K::CommandsFor<K::Inserts<PartHealth>, K::Removes<>> commands) {\n    for (const K::EntityId id : points.Entities()) {\n        const MonsterPoint& point = *points.Get<MonsterPoint>(id);\n        const MonsterSlot was = *points.Get<MonsterSlot>(id);\n        MonsterSlot slot = was;\n        if (const MonsterHealth* out = monsters.Get<MonsterHealth>(slot.monster)) {\n            if (!out->Alive()) {\n                const auto wait = [&] { return sim::TicksFor(*point.respawnSeconds, static_cast<std::uint64_t>(time->delta)); };\n                slot.readyTick = point.respawnSeconds ? out->deathTick + wait() : kNever;\n            }\n        } else if (tick->value >= slot.readyTick) {\n            if (point.spawn >= rules->monsterSpawns.size()) {\n                return Base::Err(K::KernelError(K::KernelErrorCode::SystemFailed, \"object_fps_pvp: a monster point's spawn is not in the table\"));\n            }\n            const CharacterKindId kind{rules->monsterSpawns[point.spawn].character};\n            auto monster = spawn.New(kind, MonsterBody{point.at, Math::WrapRadians(point.yaw)}, MonsterHealth{.hp = KindOf(*rules, kind).stats.maximumHp});",
+   "replace": "                              K::Spawn<K::Bundle<CharacterKindId, MonsterBody, MonsterHealth, Owner, PlayerBody, PlayerCombat>> spawn,\n                              K::CommandsFor<K::Inserts<PartHealth>, K::Removes<>> commands) {\n    for (const K::EntityId id : points.Entities()) {\n        const MonsterPoint& point = *points.Get<MonsterPoint>(id);\n        const MonsterSlot was = *points.Get<MonsterSlot>(id);\n        MonsterSlot slot = was;\n        if (const MonsterHealth* out = monsters.Get<MonsterHealth>(slot.monster)) {\n            if (!out->Alive()) {\n                const auto wait = [&] { return sim::TicksFor(*point.respawnSeconds, static_cast<std::uint64_t>(time->delta)); };\n                slot.readyTick = point.respawnSeconds ? out->deathTick + wait() : kNever;\n            }\n        } else if (tick->value >= slot.readyTick) {\n            if (point.spawn >= rules->monsterSpawns.size()) {\n                return Base::Err(K::KernelError(K::KernelErrorCode::SystemFailed, \"object_fps_pvp: a monster point's spawn is not in the table\"));\n            }\n            const CharacterKindId kind{rules->monsterSpawns[point.spawn].character};\n            auto monster = spawn.New(kind, MonsterBody{point.at, Math::WrapRadians(point.yaw)}, MonsterHealth{.hp = KindOf(*rules, kind).stats.maximumHp}, Owner{}, PlayerBody{}, PlayerCombat{.hp = 1});",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: monsters: a monster is no player*",
+   "expect": "mb\\-no\\-player"
+  },
+  {
+   "id": "mb-first-spawn-only",
+   "what": "every point brings out the first entry",
+   "guards": [
+    "pvp-monster-body-declaration 10.1 K11"
+   ],
+   "file": "games/object_fps_pvp/src/world/Monsters.cpp",
+   "find": "rules->monsterSpawns[point.spawn].character",
+   "replace": "rules->monsterSpawns.front().character",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: monsters: a second monster*",
+   "expect": "mb\\-second"
+  },
+  {
+   "id": "mb-no-part-health",
+   "what": "a monster comes without the HP of its parts",
+   "guards": [
+    "pvp-monster-body-declaration 10.1 K11"
+   ],
+   "file": "games/object_fps_pvp/src/world/Monsters.cpp",
+   "find": "            if (std::optional<PartHealth> whole = WholePartHealth(*rules, *monster, kind)) commands.Insert(*monster, std::move(*whole));\n",
+   "replace": "            (void)commands;\n",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: monsters: a second monster*",
+   "expect": "mb\\-second"
+  },
+  {
+   "id": "mb-spawn-players",
+   "what": "a spawn may bring the players' kind",
+   "guards": [
+    "pvp-monster-body-declaration 10.1 K3"
+   ],
+   "file": "games/object_fps_pvp/src/world/MonsterSpawns.cpp",
+   "find": "if (spawn.character == characters.player) throw",
+   "replace": "if (false) throw",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: monsters: a spawn that does not read*",
+   "expect": "mb\\-spawn\\-refused"
+  },
+  {
+   "id": "mb-spawn-model",
+   "what": "a spawn may bring a kind with a model",
+   "guards": [
+    "pvp-monster-body-declaration 10.1 K3"
+   ],
+   "file": "games/object_fps_pvp/src/world/MonsterSpawns.cpp",
+   "find": "if (kind->rig) throw",
+   "replace": "if (false) throw",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: monsters: a spawn that does not read*",
+   "expect": "mb\\-spawn\\-refused"
+  },
+  {
+   "id": "mb-spawn-moves",
+   "what": "a spawn may bring a kind with a movement",
+   "guards": [
+    "pvp-monster-body-declaration 10.1 K3"
+   ],
+   "file": "games/object_fps_pvp/src/world/MonsterSpawns.cpp",
+   "find": "if (kind->movementAbility) throw",
+   "replace": "if (false) throw",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: monsters: a spawn that does not read*",
+   "expect": "mb\\-spawn\\-refused"
+  },
+  {
+   "id": "mb-spawn-same-id",
+   "what": "two spawns may have one id",
+   "guards": [
+    "pvp-monster-body-declaration 10.1 K3"
+   ],
+   "file": "games/object_fps_pvp/src/world/MonsterSpawns.cpp",
+   "find": "return before.id == spawn->id;",
+   "replace": "return false;",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: monsters: a spawn that does not read*",
+   "expect": "mb\\-spawn\\-refused"
+  },
+  {
+   "id": "mb-point-any-member",
+   "what": "a misspelt member of a monster point is let by",
+   "guards": [
+    "pvp-monster-body-declaration 10.1 K3"
+   ],
+   "file": "games/object_fps_pvp/src/world/Monsters.cpp",
+   "find": "        data::OnlyMembers(data, {\"at\", \"yaw\", \"spawn\", \"respawn\"}, \"a monster point\");\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: monsters: a point*data is checked*",
+   "expect": "mb\\-point\\-refused"
+  },
+  {
+   "id": "mb-point-digest-no-kind",
+   "what": "the scene digest leaves out the kind a point's spawn brings",
+   "guards": [
+    "pvp-monster-body-declaration 10.1 K3"
+   ],
+   "file": "games/object_fps_pvp/src/world/Monsters.cpp",
+   "find": "    HashValue(h, spawn.character);\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: monsters: a point*data is checked*",
+   "expect": "mb\\-point\\-digest"
   },
   {
    "id": "qc-load-duplicate-id",

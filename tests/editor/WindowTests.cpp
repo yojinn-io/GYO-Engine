@@ -367,6 +367,7 @@ void BuildGame(const fs::path& root, const std::string& problems = "[]") {
     const Workspace workspace(Utf8(root / "user"), "object_fps_pvp", Need(OpenProject(ProjectFolder(root))).folder);
     WriteFile(workspace.Folder() + "/given_answer.json",
               R"({"schema": "gyo.check_answer", "version": 1, "checked": ["scenes/town.json"], "problems": )" + problems + "}");
+    WriteFile(workspace.Folder() + "/given_description.json", ReadFile(DescriptionPath(ProjectFolder(root))));
 }
 
 bool Says(const std::string_view text) { return said.find(text) != std::string::npos; }
@@ -2489,7 +2490,7 @@ TEST_CASE("what the game says about a version that was given up is not said abou
     User user(root, ProjectFolder(root));
     user.Settle();
     // It is asked about what is open, and has not answered.
-    user.Until([&] { return fs::exists(workspace.WorkFolder()) && !fs::is_empty(workspace.WorkFolder()); });
+    user.Until([&] { return fs::exists(fs::path(workspace.Folder()) / "asked_about.json"); });
     user.Activate({"notice", "###save.take_up"});
     fs::remove(WaitOf(root));
     // The first answer that is heard is about what was taken up.
@@ -2580,4 +2581,387 @@ TEST_CASE("a save that finds another's draft asks whose to keep") {
         CHECK(Says("使わなかったほうは") == !mine); // until the next change; theirs has no step back
         CHECK((ReadFile(user.Map().Document().AsidePath()).find("\\\"slots\\\": 7") != std::string::npos) == mine);
     }
+}
+
+// The scene with other slots in 803.
+std::string WithSlots(const std::string& slots) {
+    std::string scene = kScene;
+    scene.replace(scene.find("\"slots\": 6"), 10, "\"slots\": " + slots);
+    return scene;
+}
+
+// Longer than the files are not looked at.
+void LookAgain(User& user) {
+    const auto end = std::chrono::steady_clock::now() + Watch::kEvery + std::chrono::milliseconds(100);
+    user.Until([&] { return std::chrono::steady_clock::now() > end; });
+    user.Settle();
+}
+
+TEST_CASE("a file that others change is shown as it is now when nothing here would be lost") {
+    const auto root = MakeTown("window-outside");
+    const auto file = ContentFolder(root) / kPath;
+    BuildGame(root);
+    User user(root, ProjectFolder(root));
+    user.Settle();
+    user.Map().Choose({803});
+    user.Enter({"properties", "803", "slots", "##value"}, "7");
+    user.Tap(KeyCode::Enter);
+    user.Command(KeyCode::S);
+    user.Until([&] { return !user.Map().Saving(); });
+    LookAgain(user);
+    CHECK(user.Map().Document().CanUndo()); // its own save is not another's
+    CHECK_FALSE(Says("外で変わった"));
+
+    WriteFile(file, "<<<<<<<");
+    user.Until([&] { return Says("外で変わりましたが、読めません"); });
+    CHECK(Data(user, 803).find("\"slots\":7") != std::string::npos);
+    fs::remove(file);
+    user.Until([&] { return Says("外で消えました"); });
+    CHECK_FALSE(Says("読めません"));
+    CHECK(user.Map().Document().CanUndo());
+    WriteFile(file, WithSlots("8"));
+    user.Until([&] { return Data(user, 803).find("\"slots\":8") != std::string::npos; });
+    user.Settle();
+    CHECK(Says("新しい内容にしました"));
+    CHECK_FALSE(Says("外で消えました"));
+    CHECK_FALSE(Says("違う物"));
+    CHECK_FALSE(user.Map().Document().CanUndo());
+    CHECK(user.Map().Chosen() == Ids{803});
+    CHECK(Says("保存済み"));
+
+    // As the command line leaves one.
+    const Workspace workspace(Utf8(root / "user"), "object_fps_pvp", user.Window().Game()->folder);
+    REQUIRE(workspace.Keep(KeptKind::Draft, kPath, {WithSlots("99"), VersionOf(WithSlots("8"))}).has_value());
+    user.Until([&] { return Says("下書きを開いています"); });
+    CHECK(Data(user, 803).find("\"slots\":99") != std::string::npos);
+}
+
+TEST_CASE("when both changed, what differs is said and one is chosen; not under the hand") {
+    const auto root = MakeTown("window-both");
+    const auto file = ContentFolder(root) / kPath;
+    User user(root, ProjectFolder(root));
+    user.Settle();
+    user.Map().Choose({804});
+    user.Tap(KeyCode::Delete);
+    user.Map().Choose({803});
+    user.Settle();
+    user.Enter({"properties", "803", "slots", "##value"}, "9"); // and goes on typing
+    WriteFile(file, WithSlots("7"));
+    LookAgain(user);
+    CHECK_FALSE(Says("このファイルは外で変わっています"));
+    user.Tap(KeyCode::Enter);
+    user.Until([&] { return Says("このファイルは外で変わっています"); });
+    CHECK(Says("宝箱 803：中身が違う"));
+    CHECK(Says("撤離地点 804：外のほうだけにある"));
+    CHECK_FALSE(Says("801："));
+    CHECK_FALSE(Says("ほか "));
+    // It is asked no more once the file is as it was.
+    WriteFile(file, kScene);
+    user.Until([&] { return !Says("このファイルは外で変わっています"); });
+
+    std::string many = "{\"version\": 1, \"objects\": [";
+    for (int id = 810; id < 817; ++id) many += (id > 810 ? ",\n" : "\n") + std::string(R"({"id": )") + std::to_string(id) + R"(, "set": "portals", "data": {}})";
+    WriteFile(file, many + "]}");
+    user.Until([&] { return Says("このファイルは外で変わっています"); });
+    CHECK(Says("宝箱 801：自分のほうだけにある"));
+    CHECK(Says("ほか 2 個"));
+    user.Activate({"notice", "###save.take_theirs"});
+    user.Settle();
+    CHECK(user.Map().Document().Objects().objects.size() == 7);
+    CHECK_FALSE(Says("違う物"));
+
+    // The same things in a file that says something else.
+    user.Map().Choose({810});
+    user.Tap(KeyCode::Delete);
+    std::string other = many;
+    other.erase(other.find("{\"id\": 810"), other.find("{\"id\": 811") - other.find("{\"id\": 810"));
+    WriteFile(file, other + "], \"note\": 1}");
+    user.Until([&] { return Says("物は同じです"); });
+}
+
+TEST_CASE("the game's lists and maps that others change are read again, and the changes here stay") {
+    const auto root = MakeTown("window-sources");
+    const auto content = ContentFolder(root);
+    User user(root, ProjectFolder(root));
+    user.Settle();
+    user.Map().Choose({803});
+    user.Tap(KeyCode::Delete);
+    WriteFile(content / "loot/new.json", R"({"id": "newest"})");
+    WriteFile(content / "loot/loot.json", R"({"tables": ["crate.json", "new.json"]})");
+    const auto knows = [&](const std::string& id) {
+        const auto& tables = user.Map().Document().Game().lists.at("loot_tables");
+        return std::ranges::find(tables, id) != tables.end();
+    };
+    user.Until([&] { return knows("newest"); });
+    CHECK_FALSE(knows("rare"));
+    CHECK(user.Map().Document().CanUndo());
+    CHECK(user.Map().Document().Objects().Find(803) == nullptr);
+    user.Command(KeyCode::Z);
+    user.Map().Choose({803});
+    user.Settle();
+    CHECK(Says("「rare」が見つかりません")); // checked by what the lists are now
+    user.Command(KeyCode::Y);
+
+    // The map itself: once nothing would be lost.
+    const std::string town = ReadFile(content / "maps/town.json");
+    std::string wider = town;
+    wider.replace(wider.find("\"width\": 16"), 11, "\"width\": 20");
+    WriteFile(content / "maps/town.json", wider);
+    user.Until([&] { return Says("保存すると、マップを読み直します"); });
+    CHECK(user.Map().Document().Map().width == 16);
+    user.Command(KeyCode::S);
+    user.Until([&] { return user.Window().Map() != nullptr && user.Map().Document().Map().width == 20; });
+    user.Settle();
+    CHECK_FALSE(Says("マップを読み直します"));
+    CHECK(user.Map().Document().Objects().Find(803) == nullptr);
+
+    // Half written: what was read before stays.
+    WriteFile(content / "maps/arenas.json", "{");
+    user.Until([&] { return Says("問題 "); });
+    user.Activate({"bar", "###problems"});
+    CHECK(Says("このゲームは開けません"));
+    WriteFile(content / "maps/arenas.json", R"({"version": 1, "arenas": ["town.json", "bare.json"]})");
+    user.Until([&] { return !Says("このゲームは開けません"); });
+}
+
+TEST_CASE("a build of another description is said until it is built again") {
+    const auto root = MakeTown("window-stale");
+    BuildGame(root);
+    const Workspace workspace(Utf8(root / "user"), "object_fps_pvp", Need(OpenProject(ProjectFolder(root))).folder);
+    const fs::path given = fs::path(workspace.Folder()) / "given_description.json";
+    const auto bake = root / "build/target/_build/core/content/object_fps_pvp/bake.json";
+    const std::string current = ReadFile(given);
+    auto built = [&, age = 0]() mutable { fs::last_write_time(bake, fs::file_time_type::clock::now() + std::chrono::hours(++age)); };
+    WriteFile(given, current + "\n");
+    User user(root, ProjectFolder(root));
+    user.Settle();
+    user.Activate({"bar", "###problems"});
+    user.Until([&] { return Says("ゲームのビルドと説明ファイルが合っていません"); });
+    CHECK(Says("問題 "));
+    fs::remove(given);
+    built();
+    user.Until([&] { return Says("比べられませんでした"); });
+    CHECK_FALSE(Says("合っていません"));
+    WriteFile(given, current);
+    built();
+    user.Until([&] { return !Says("比べられませんでした"); });
+    CHECK_FALSE(Says("合っていません"));
+    fs::remove(DescriptionPath(ProjectFolder(root)));
+    built();
+    user.Until([&] { return Says("比べられませんでした"); });
+}
+
+TEST_CASE("the build that is asked is chosen in the game's menu; one that is gone is not replaced by itself") {
+    const auto root = MakeTown("window-build");
+    BuildGame(root);
+    const fs::path elsewhere = root / "elsewhere";
+    const fs::path bake = "content/object_fps_pvp/bake.json";
+    WriteFile(elsewhere / bake, ReadFile(root / "build/target/_build/core" / bake));
+    User user(root, ProjectFolder(root));
+    user.Settle();
+    std::uint64_t tag = 0;
+    const auto answer = [&](const fs::path& folder) {
+        W::FileDialogResult result;
+        result.tag = ++tag;
+        result.outcome = W::FileDialogOutcome::Chosen;
+        result.path = Utf8(folder);
+        user.Window().Answer(result);
+        user.Settle();
+    };
+    const auto choose = [&](const fs::path& folder) {
+        user.Activate({"bar", "##game"});
+        user.Activate({"##Combo_00", "###choose"});
+        answer(folder);
+    };
+    const auto chosen = [&] {
+        const auto view = ReadLastView(Workspace(Utf8(root / "user"), "object_fps_pvp", user.Window().Game()->folder));
+        return view ? view->build : std::nullopt;
+    };
+    user.Activate({"bar", "##game"});
+    CHECK(Says("いちばん新しいもの（自動）"));
+    CHECK(Says("いま使っているもの："));
+    CHECK(Says("_build/core"));
+    user.Tap(KeyCode::Escape);
+    choose(root / "user");
+    CHECK(Says("このフォルダーには、このゲームのビルドがありません"));
+    CHECK_FALSE(chosen().has_value());
+    choose(elsewhere);
+    CHECK_FALSE(Says("このフォルダーには"));
+    CHECK(chosen() == OneSpelling(Utf8(elsewhere)));
+    CHECK(user.Window().Game() != nullptr);
+    CHECK_FALSE(Says("選んだビルドが使えません"));
+
+    fs::remove(elsewhere / bake);
+    user.Until([&] { return Says("選んだビルドが使えません"); });
+    CHECK(chosen().has_value());
+    user.Map().Choose({804});
+    user.Tap(KeyCode::Delete);
+    user.Command(KeyCode::S);
+    user.Until([&] { return !user.Map().Saving(); });
+    user.Settle();
+    CHECK(user.Map().Document().WhereKept() == level::KeptIn::Draft); // the other build was not asked
+    // Another can be chosen there, or it comes back, or the newest is taken.
+    user.Activate({"build", "###choose"});
+    answer(root / "build/target/_build/core");
+    CHECK_FALSE(Says("選んだビルドが使えません"));
+    choose(elsewhere / "gone");
+    fs::remove(root / "build/target/_build/core" / bake);
+    user.Until([&] { return Says("選んだビルドが使えません"); });
+    WriteFile(elsewhere / bake, "{}");
+    BuildGame(root);
+    user.Until([&] { return !Says("選んだビルドが使えません"); });
+    fs::remove(root / "build/target/_build/core" / bake);
+    user.Until([&] { return Says("選んだビルドが使えません"); });
+    user.Activate({"build", "###newest"});
+    user.Settle();
+    CHECK_FALSE(Says("選んだビルドが使えません"));
+    CHECK_FALSE(chosen().has_value());
+    user.Activate({"bar", "##game"});
+    CHECK(Says("ビルドが見つかりません"));
+}
+
+TEST_CASE("what is written between reading the map and watching it is not missed") {
+    const auto root = MakeTown("window-gap");
+    const auto file = ContentFolder(root) / kPath;
+    User user(root, ProjectFolder(root));
+    user.Until([&] { return user.Window().Map() != nullptr; });
+    // The watch has seen the file as it is after this: of the same size and time.
+    const auto time = fs::last_write_time(file);
+    WriteFile(file, WithSlots("7"));
+    fs::last_write_time(file, time);
+    user.Settle();
+    CHECK(Data(user, 803).find("\"slots\":7") != std::string::npos);
+}
+
+TEST_CASE("a map that cannot be read for now stays open, and is read again once it can") {
+    const auto root = MakeTown("window-half");
+    const auto content = ContentFolder(root);
+    const std::string town = ReadFile(content / "maps/town.json");
+    std::string wider = town;
+    wider.replace(wider.find("\"width\": 16"), 11, "\"width\": 20");
+    User user(root, ProjectFolder(root));
+    user.Settle();
+    const auto stays = [] { return Says("前の内容のままにしています"); };
+    const auto width = [&] { return user.Map().Document().Map().width; };
+    WriteFile(content / "maps/town.json", town.substr(0, town.size() / 2));
+    user.Until(stays);
+    user.Settle();
+    CHECK(user.Map().Document().Objects().Find(803) != nullptr);
+    WriteFile(content / "maps/town.json", wider);
+    user.Until([&] { return width() == 20; });
+    user.Settle();
+    CHECK_FALSE(stays());
+
+    // Nor is the only one there is thrown away when its file is gone.
+    fs::remove(content / kPath);
+    user.Until([&] { return Says("外で消えました"); });
+    WriteFile(content / "maps/town.json", town);
+    user.Until([&] { return Says("外で変わりましたが、読めません"); });
+    CHECK(user.Map().Document().Objects().Find(803) != nullptr);
+    WriteFile(content / kPath, kScene);
+    user.Until([&] { return width() == 16; });
+    user.Settle();
+    CHECK_FALSE(stays());
+}
+
+TEST_CASE("a game whose content is elsewhere by now: what is here is saved where it is from") {
+    const auto root = MakeTown("window-content");
+    const auto next = root / "assets/next";
+    fs::copy(ContentFolder(root), next, fs::copy_options::recursive);
+    BuildGame(root);
+    User user(root, ProjectFolder(root));
+    user.Settle();
+    user.Map().Choose({804});
+    user.Tap(KeyCode::Delete);
+    const fs::path description = DescriptionPath(ProjectFolder(root));
+    std::string text = ReadFile(description);
+    text.replace(text.find("assets/object_fps_pvp"), 21, "assets/next");
+    WriteFile(description, text);
+    user.Until([&] { return Says("保存すると、マップを読み直します"); });
+    user.Command(KeyCode::S);
+    user.Until([&] { return user.Window().Map() != nullptr && user.Map().Document().Game().content == Utf8(next); });
+    CHECK(user.Map().Document().Objects().Find(804) != nullptr);
+    CHECK(ReadFile(ContentFolder(root) / kPath).find("\"id\": 804") == std::string::npos);
+    CHECK(ReadFile(next / kPath) == kScene);
+}
+
+TEST_CASE("a build made while the editor is open is asked") {
+    const auto root = MakeTown("window-first-build");
+    User user(root, ProjectFolder(root));
+    user.Settle();
+    user.Activate({"bar", "###problems"});
+    user.Until([&] { return Says("まだビルドされていない"); });
+    BuildGame(root, R"([{"path": "scenes/town.json", "object": 803, "member": "table", "detail": "why"}])");
+    user.Until([&] { return !user.Map().Wrong().empty(); });
+    user.Settle();
+    CHECK_FALSE(Says("まだビルドされていない"));
+}
+
+TEST_CASE("which of the two is not asked any more once there is nothing of mine") {
+    const auto root = MakeTown("window-given-back");
+    User user(root, ProjectFolder(root));
+    user.Settle();
+    user.Map().Choose({804});
+    user.Tap(KeyCode::Delete);
+    WriteFile(ContentFolder(root) / kPath, WithSlots("7"));
+    user.Until([&] { return Says("このファイルは外で変わっています"); });
+    user.Command(KeyCode::Z);
+    user.Settle();
+    CHECK_FALSE(Says("このファイルは外で変わっています"));
+    CHECK(Data(user, 803).find("\"slots\":7") != std::string::npos);
+}
+
+TEST_CASE("a build that is another by the time a save ends is asked too") {
+    const auto root = MakeTown("window-build-in-save");
+    BuildGame(root, R"([{"path": "scenes/town.json", "object": 803, "member": "table", "detail": "why"}])");
+    const fs::path asked = WaitOf(root).parent_path() / "asked_about.json";
+    User user(root, ProjectFolder(root));
+    user.Until([&] { return user.Window().Map() != nullptr && !user.Map().Wrong().empty(); });
+    fs::remove(asked);
+    WriteFile(WaitOf(root), "");
+    user.Map().Choose({804});
+    user.Tap(KeyCode::Delete);
+    user.Command(KeyCode::S);
+    user.Until([&] { return fs::exists(asked); });
+    fs::last_write_time(root / "build/target/_build/core/content/object_fps_pvp/bake.json", fs::file_time_type::clock::now() + std::chrono::hours(1));
+    LookAgain(user);
+    REQUIRE(user.Map().Saving());
+    fs::remove(asked);
+    fs::remove(WaitOf(root));
+    user.Until([&] { return !user.Map().Saving(); });
+    user.Until([&] { return fs::exists(asked); });
+}
+
+TEST_CASE("what was said of one game's build is not said of another") {
+    const auto root = MakeTown("window-stale-one");
+    const auto other = MakeTown("window-stale-other");
+    BuildGame(root);
+    WriteFile(WaitOf(root).parent_path() / "given_description.json", "{}");
+    User user(root, ProjectFolder(root));
+    user.Settle();
+    user.Activate({"bar", "###problems"});
+    user.Until([&] { return Says("合っていません"); });
+    user.Window().OpenGame(ProjectFolder(other));
+    user.Settle();
+    CHECK_FALSE(Says("合っていません"));
+}
+
+TEST_CASE("a program that hangs is not begun again for what changed, but once after it") {
+    const auto root = MakeTown("window-describe-hangs");
+    BuildGame(root);
+    const fs::path described = WaitOf(root).parent_path() / "described";
+    WriteFile(WaitOf(root), "");
+    User user(root, ProjectFolder(root));
+    user.Until([&] { return fs::exists(described); });
+    for (const std::string id : {"second", "third"}) {
+        WriteFile(ContentFolder(root) / "loot/crate.json", R"({"id": ")" + id + "\"}");
+        user.Until([&] {
+            const auto& tables = user.Window().Game()->lists.at("loot_tables");
+            return std::ranges::find(tables, id) != tables.end();
+        });
+    }
+    fs::remove(WaitOf(root));
+    user.Until([&] { return ReadFile(described).size() > 1; });
+    LookAgain(user);
+    CHECK(ReadFile(described).size() == 2);
 }

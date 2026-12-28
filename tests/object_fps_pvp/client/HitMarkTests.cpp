@@ -37,7 +37,7 @@ PW::HitLog HitBy(const GYO::Kernel::EntityId attacker, const std::uint64_t tick)
 } // namespace
 
 TEST_CASE("client: hit marks: a player that died at the shot's tick by the shooter's hit is the shooter's kill") {
-    const PW::ShotRecord shot = ShotAt(kVictim, sim::ShotHitKind::Player);
+    const PW::ShotRecord shot = ShotAt(kVictim, sim::ShotHitKind::Body);
     const PW::PlayerCombat dead = Died(kTick);
     const PW::HitLog mine = HitBy(kShooter, kTick);
     CHECK_MESSAGE(KilledBy(kShooter, shot, &dead, &mine, nullptr), "[pvp-kill-player]");
