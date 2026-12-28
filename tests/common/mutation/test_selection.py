@@ -7,6 +7,7 @@ import gc
 import json
 import re
 import subprocess
+import sys
 import tempfile
 import types
 import unittest
@@ -14,6 +15,7 @@ import warnings
 from pathlib import Path
 from unittest import mock
 
+import catalogs
 import selection
 
 LIBRARY = """#include "lib.hpp"
@@ -49,7 +51,7 @@ SETTINGS = {"cap_per_file": 7, "counted_extensions": [".cpp", ".hpp", ".py", ".s
             "fixture_ignored_extensions": [".py", ".md"], "fixture_ignored_names": ["CMakeLists.txt"],
             "operator_order": ["relational", "logical", "arithmetic", "constant", "return"],
             "usefulness_threshold": 20, "auto_timeout": 900, "test_directory_names": ["tests", "test"],
-            "line_share": 0.5, "document_directories": ["docs"], "document_extensions": [".md"], "test_helpers": []}
+            "line_share": 0.5, "document_directories": ["docs"], "document_extensions": [".md"], "test_helpers": [], "file_targets": {}}
 
 
 def model(extra_targets=(), tests=(("t", ["/b/tests/t/t_tests"]),), library_sources=("src/lib.cpp",)):
@@ -585,6 +587,23 @@ class Generated(Case):
         self.assertEqual({m["target"] for m in result.auto["mutants"]}, {"aaa_app"})
         self.assertEqual(result.outside_tests, {"src/lib.cpp": "aaa_app"})
         self.assertTrue(any("src/lib.cpp" in line and "aaa_app" in line for line in result.summary()))
+
+    def test_the_target_the_settings_name_for_a_file_comes_before_its_catalogs_and_the_nearest(self):
+        # Only the settings say that far_tests is a test executable: CTest does not run it here.
+        far = selection.Target("far_tests", "EXECUTABLE", "tests/far", frozenset({"tests/far/Far.cpp"}),
+                               frozenset({"lib"}), frozenset({"/b/far_tests"}))
+        mutants = catalog(mutant("c", find="return value", replace="return 9"))
+        for named, expected in (({"target": "far_tests"}, ("far_tests", None)),
+                                ({"target": "far_tests", "platforms": [sys.platform]}, ("far_tests", [sys.platform])),
+                                ({"target": "gone_tests"}, ("t_tests", None))):
+            with self.subTest(named):
+                self.repo = Repo()
+                base = self.repo.commit({**BASE_FILES, "cat/mutations.json": mutants,
+                                         "tests/far/Far.cpp": 'TEST_CASE("far") {\n}\n'})
+                head = self.repo.commit({"src/lib.cpp": LIBRARY.replace("count > 2 &&", "count > 3 &&")})
+                [auto] = selection.select(self.repo.repository, base, head, model(extra_targets=[far]), snapshot={},
+                                          settings_={**SETTINGS, "file_targets": {"src/lib.cpp": named}}).auto["mutants"]
+                self.assertEqual((auto["target"], auto.get("platforms")), expected)
 
     def test_a_catalog_target_this_build_lacks_is_passed_over_for_the_generated_ones(self):
         mutants = catalog(*(mutant(f"w{n}", find="return value", replace=f"return {n}", target="win_only_tests",
@@ -1195,6 +1214,26 @@ class Settings(unittest.TestCase):
             selection.checked_settings({**SETTINGS, "operator_order": ["relational", "bitwise"], "line_share": 2})
         self.assertIn("bitwise", str(stopped.exception))
         self.assertIn("line_share", str(stopped.exception))
+        for named in ("t_tests", {}, {"target": "t_tests", "platforms": "linux"}, {"target": "t_tests", "platform": []},
+                      {"target": "t_tests", "platforms": ["windows"]}):
+            with self.subTest(named), self.assertRaises(selection.Unresolved) as stopped:
+                selection.checked_settings({**SETTINGS, "file_targets": {"src/lib.cpp": named}})
+            self.assertIn("file_targets of src/lib.cpp", str(stopped.exception))
+
+    def test_the_files_and_the_targets_of_file_targets_are_in_this_repository(self):
+        # A renamed one would silently fall back to the nearest executable, which the table is there to correct.
+        # Read at HEAD: L1's build without the SDL Plugins runs this with the products gone from the tree and the index.
+        listed = set(selection.git("ls-tree", "-r", "-z", "--name-only", "HEAD").split("\0"))
+        cmake = "\n".join(re.sub(r"#.*", "", text) for text in catalogs.blobs_at(
+            "HEAD", sorted(path for path in listed if path.endswith((".cmake", "CMakeLists.txt")))).values())
+        words = set(re.findall(r"\w+", cmake))
+        # A name put together, such as gyo_model_${suite}_tests: what fills it must be a word there too.
+        built = set(re.findall(r"(\w+)\$\{\w+\}(\w+)", cmake))
+        targets = words | {before + word + after for before, after in built for word in words}
+        for path, named in selection.settings()["file_targets"].items():
+            with self.subTest(path):
+                self.assertTrue(path in listed, "the file is gone")
+                self.assertTrue(named["target"] in targets, "no CMake file names the target")
 
 
 class Parsing(unittest.TestCase):
