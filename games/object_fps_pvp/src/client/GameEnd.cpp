@@ -681,6 +681,8 @@ K::SystemResult LeaveOnEnd(K::Res<ClientView> sim, K::Res<PW::MapLoad> map, K::R
     std::string reason;
     if (!mapFailure.empty()) {
         notes->map = mapFailure;
+        // The window closes instead (AnswerPlay): the next screen's World would not have been asked to.
+        if (from.forTool) return {};
         reason = "地図を読み込めません: " + mapFailure;
         if (attempt) {
             request->next = ResumeChange(from, handIn.Read(), *entry, *deaths, *sim, real->elapsed, std::move(reason));
