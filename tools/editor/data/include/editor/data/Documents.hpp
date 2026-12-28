@@ -109,7 +109,8 @@ private:
 
     Documents(std::shared_ptr<const Project> project, Workspace workspace);
     // Everything as it is there and here: what others changed is taken in where nothing is changed here, what of here is
-    // in the game's files by now is no change any more, and the drafts nobody has here are taken up.
+    // in the game's files by now is no change any more, and the drafts nobody has here are taken up, each time as they
+    // are by then. While a save goes on, what it took stays as it is.
     void Look();
     void Derive(); // all_, from the disk's and the documents
     void LookAt(const std::string& path, Document& document);

@@ -181,11 +181,29 @@ std::vector<Candidate> Batch::Going() const {
     return going;
 }
 
+std::set<std::string> Batch::Arriving() const {
+    std::set<std::string> paths;
+    for (const Moving& one : moving_) {
+        if (one.part.text) paths.insert(one.part.path);
+    }
+    const std::set<std::string> held = HeldPaths();
+    for (const IndexEdit& edit : indexes_) {
+        const RecordKind* const kind = now_.Kinds().FindRecord(edit.kind);
+        if (kind == nullptr || held.contains(kind->index)) continue;
+        for (const std::string& name : edit.mine) {
+            const auto path = Asset::ResolveReferencePath(kind->index, name);
+            if (path && !Has(edit.base, name) && !held.contains(*path)) paths.insert(*path);
+        }
+    }
+    return paths;
+}
+
 std::vector<asset_builder::RegistrationRequest> Batch::Requests() const {
     std::vector<asset_builder::RegistrationRequest> requests;
-    for (const Moving& one : moving_) {
-        const Entry* const entry = catalogs_ && one.part.text ? with_.EntryAt(one.part.path) : nullptr;
-        if (entry == nullptr || entry->kind->registerId.empty() || IsRegistered(*catalogs_, entry->path)) continue;
+    if (!catalogs_) return requests;
+    for (const std::string& path : Arriving()) {
+        const Entry* const entry = with_.EntryAt(path);
+        if (entry == nullptr || !entry->content || entry->kind->registerId.empty() || IsRegistered(*catalogs_, path)) continue;
         requests.push_back({.id = WithId(entry->kind->registerId, entry->id), .type = entry->kind->registerType, .path = entry->path});
     }
     return requests;
@@ -193,9 +211,13 @@ std::vector<asset_builder::RegistrationRequest> Batch::Requests() const {
 
 void Batch::CheckRegistrations(Reasons& reasons) const {
     if (!catalogs_) {
+        std::set<std::string> paths = Arriving();
+        std::erase_if(paths, [&](const std::string& path) { return now_.EntryAt(path) != nullptr || with_.IsScene(path); });
         for (const Moving& one : moving_) {
-            if (one.part.text && (now_.EntryAt(one.part.path) != nullptr || with_.IsScene(one.part.path))) continue;
-            reasons.try_emplace(one.part.path, HeldPart{one.part.path, {"save.draft_not_registered", {}}, {{.path = one.part.path, .message = Phrase{"batch.no_catalog", {}}}}});
+            if (!one.part.text) paths.insert(one.part.path);
+        }
+        for (const std::string& path : paths) {
+            reasons.try_emplace(path, HeldPart{path, {"save.draft_not_registered", {}}, {{.path = path, .message = Phrase{"batch.no_catalog", {}}}}});
         }
         return;
     }

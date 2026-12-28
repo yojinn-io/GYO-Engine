@@ -42,8 +42,9 @@ std::optional<std::size_t> PayerOf(const Arguments& arguments) {
 }
 
 // What a change answers: the file it is in, and where.
-Reply Changed(const Result<void>& done, const std::string_view what, const std::string& path, const std::string_view place) {
+Reply Changed(Session& session, const Result<void>& done, const std::string_view what, const std::string& path, const std::string_view place) {
     if (!done) return Base::Err(done.error());
+    session.changed = path;
     return Answer(std::string(what) + " " + path + (place.empty() ? "" : " " + std::string(place)) + "\n", [&](Json::Writer& writer) {
         writer.Key("path");
         writer.String(path);
@@ -95,7 +96,7 @@ Reply Set(Session& session, const Arguments& arguments) {
     const auto record = RecordOf(session, arguments);
     if (!record) return Base::Err(record.error());
     const std::string_view field = arguments.String(arg::kField);
-    return Changed(session.documents.Set(record->path, field, arguments.String(arg::kValue)), "changed", record->path, field);
+    return Changed(session, session.documents.Set(record->path, field, arguments.String(arg::kValue)), "changed", record->path, field);
 }
 
 Reply AddRow(Session& session, const Arguments& arguments) {
@@ -105,21 +106,21 @@ Reply AddRow(Session& session, const Arguments& arguments) {
                                               arguments.Has(arg::kValue) ? std::optional(std::string(arguments.String(arg::kValue))) : std::nullopt,
                                               arguments.Has(arg::kChance) ? std::optional(arguments.Number(arg::kChance)) : std::nullopt);
     if (!row) return Base::Err(row.error());
-    return Changed({}, "added", record->path, *row);
+    return Changed(session, {}, "added", record->path, *row);
 }
 
 Reply RemoveRow(Session& session, const Arguments& arguments) {
     const auto record = RecordOf(session, arguments);
     if (!record) return Base::Err(record.error());
     const std::string_view row = arguments.String(arg::kRow);
-    return Changed(session.documents.RemoveRow(record->path, row, PayerOf(arguments)), "removed", record->path, row);
+    return Changed(session, session.documents.RemoveRow(record->path, row, PayerOf(arguments)), "removed", record->path, row);
 }
 
 Reply SetChance(Session& session, const Arguments& arguments) {
     const auto record = RecordOf(session, arguments);
     if (!record) return Base::Err(record.error());
     const std::string_view row = arguments.String(arg::kRow);
-    return Changed(session.documents.SetChance(record->path, row, arguments.Number(arg::kChance), PayerOf(arguments)), "changed", record->path, row);
+    return Changed(session, session.documents.SetChance(record->path, row, arguments.Number(arg::kChance), PayerOf(arguments)), "changed", record->path, row);
 }
 
 Reply Copy(Session& session, const Arguments& arguments) {
@@ -127,7 +128,7 @@ Reply Copy(Session& session, const Arguments& arguments) {
     if (!record) return Base::Err(record.error());
     const auto path = session.documents.Copy(*record, arguments.String(arg::kNewId));
     if (!path) return Base::Err(path.error());
-    return Changed({}, "copied to", *path, {});
+    return Changed(session, {}, "copied to", *path, {});
 }
 
 Reply Check(Session& session, const Arguments&) {
@@ -199,8 +200,9 @@ int Checked(const Session& session, std::ostream& out, std::ostream& err) {
     return isRead && std::ranges::none_of(own, isError) && std::ranges::none_of(answer.problems, isError) ? 0 : 5;
 }
 
-// changed: what the command changed. The drafts that were there and are still do not make it one that failed.
-int Saved(const Session& session, const std::vector<std::string>& changed, std::ostream& out) {
+// asked: the files the command was about; none: all of them. The drafts that were there and are still do not make another
+// one that failed.
+int Saved(const Session& session, const std::optional<std::vector<std::string>>& asked, std::ostream& out) {
     Print(out, session.documents.Check(), AllWords());
     int status = 0;
     for (const auto& [path, ended] : *session.saved) {
@@ -212,7 +214,7 @@ int Saved(const Session& session, const std::vector<std::string>& changed, std::
         Print(out, ended->problems, AllWords());
         const bool isUnanswered = ended->answer && !*ended->answer;
         if (isUnanswered) out << path << ": " << Base::Describe(ended->answer->error()) << '\n';
-        const bool isItsOwn = std::ranges::find(changed, path) != changed.end();
+        const bool isItsOwn = !asked || std::ranges::find(*asked, path) != asked->end();
         if (status == 0 && isItsOwn && (ended->state != SaveState::Saved || isUnanswered)) status = 5;
     }
     return status;
@@ -272,8 +274,10 @@ int RunCommand(const std::span<const std::string> words, const std::string& user
         return 0;
     };
     if (const int status = call(info->name, *arguments); status != 0) return status;
-    const std::vector<std::string> changed = session->documents.Unkept();
+    std::optional<std::vector<std::string>> asked;
     if (info->effect == Effect::ChangesState) {
+        asked = session->documents.Unkept();
+        asked->push_back(session->changed);
         if (const int status = call(op::kSave, "{}"); status != 0) return status;
     }
     while (session->Waiting()) {
@@ -281,7 +285,7 @@ int RunCommand(const std::span<const std::string> words, const std::string& user
         std::this_thread::sleep_for(std::chrono::milliseconds(5));
     }
     if (session->answer) return Checked(*session, out, err);
-    return session->saved ? Saved(*session, changed, out) : 0;
+    return session->saved ? Saved(*session, asked, out) : 0;
 }
 
 } // namespace editor::data

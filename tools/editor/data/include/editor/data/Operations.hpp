@@ -52,6 +52,8 @@ struct Session final {
     std::optional<Result<CheckAnswer>> answer{};
     // How the last save ended.
     std::optional<PendingSave::Outcomes> saved{};
+    // The file of the last change, also of one that left it as it was.
+    std::string changed{};
 
     void Poll(Clock::time_point now);
     [[nodiscard]] bool Waiting() const noexcept { return check || documents.Saving(); }

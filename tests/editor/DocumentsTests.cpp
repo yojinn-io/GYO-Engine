@@ -14,6 +14,7 @@
 #include <sstream>
 #include <string>
 #include <thread>
+#include <utility>
 #include <vector>
 
 using namespace editor;
@@ -460,6 +461,105 @@ TEST_CASE("a save whose drafts could not all be written is begun again, and a dr
     CHECK(project.Text(kCrate).find("[1, 5]") != std::string::npos);
 }
 
+TEST_CASE("wherever a save stops the next one does the rest, in the same window and in another") {
+    static std::size_t stop, all; // a plan has nothing of its own
+    // copy: one is put in; otherwise it is taken out again.
+    for (const bool copy : {true, false}) {
+        for (const bool isSame : {true, false}) {
+            for (stop = 0, all = 1; stop <= all; ++stop) {
+                CAPTURE(copy);
+                CAPTURE(isSame);
+                CAPTURE(stop);
+                const DataGame project("documents-stop");
+                Session session = project.Open();
+                Copied(session, "loot_tables", "crate", "inn");
+                if (!copy) {
+                    Save(session);
+                    REQUIRE(session.documents.Undo(kLoot));
+                }
+                session.plan = [](const auto& open, const auto& workspace, const auto& requests, const auto& ask) {
+                    SavePlan plan = PlanSave(open, workspace, requests, ask);
+                    all = plan.writes.size();
+                    plan.writes.insert(plan.writes.begin() + static_cast<std::ptrdiff_t>(stop), SavePlan::Write{"asset_catalog.json/none", "no folder"});
+                    return plan;
+                };
+                REQUIRE(session.documents.Save(session.plan, session.ask, {}).has_value());
+                while (session.Waiting()) session.Poll({});
+                REQUIRE(all > 0);
+                session.plan = &PlanSave;
+                Session other = project.Open();
+                for (const auto& [path, outcome] : Save(isSame ? session : other)) {
+                    CAPTURE(path);
+                    CHECK(outcome.state == SaveState::Saved);
+                }
+                CHECK(project.Has(kInn) == copy);
+                CHECK((project.Text(kLoot).find("inn.json") != std::string::npos) == copy);
+                CHECK((project.Text("asset_catalog.json").find("inn.json") != std::string::npos) == copy);
+                CHECK_FALSE(project.HasDraft(kInn));
+                CHECK_FALSE(project.HasDraft(kLoot));
+                CHECK((isSame ? session : other).documents.Unkept().empty());
+            }
+        }
+    }
+}
+
+TEST_CASE("one brought again while it goes out is a new one, whoever takes it out") {
+    for (const bool isAnother : {false, true}) {
+        CAPTURE(isAnother);
+        const DataGame project("documents-again");
+        Session session = project.Open();
+        Copied(session, "loot_tables", "crate", "inn");
+        Save(session);
+        REQUIRE(session.documents.Undo(kLoot));
+        if (isAnother) {
+            // Without a build it stays a draft, which another window's save takes along.
+            const auto ask = std::exchange(session.ask, [](const std::vector<Candidate>&) { return Result<CheckAnswer>(GYO::Engine::Base::Err(Error::Make(ErrorCode::NotBuilt, "no build"))); });
+            CHECK(Save(session).at(kInn).state == SaveState::Draft);
+            session.ask = ask;
+            REQUIRE(session.documents.Redo(kLoot));
+            Session other = project.Open();
+            Save(other);
+        } else {
+            Save(session, [&] { REQUIRE(session.documents.Redo(kLoot)); });
+            CHECK(session.documents.Unkept() == Said{kInn, kLoot});
+        }
+        REQUIRE_FALSE(project.Has(kInn));
+        CHECK(Save(session).at(kInn).state == SaveState::Saved);
+        CHECK(project.Has(kInn));
+        CHECK(Tables(session.documents) == Said{"kit", "crate", "inn"});
+        CHECK(project.Text("asset_catalog.json").find("inn.json") != std::string::npos);
+    }
+}
+
+TEST_CASE("a draft that was only taken up goes as it came, and one that takes a copy out is one") {
+    const DataGame project("documents-taken-up");
+    const std::string crate = project.Text(kCrate);
+    Session one = project.Open();
+    Session two = project.Open();
+    REQUIRE(two.documents.Set(kCrate, "pools[0].rolls", "[9, 1]").has_value());
+    Save(two);
+    REQUIRE(one.documents.Set(kNailer, "rules.shot_damage", "20").has_value());
+    Save(one);
+    CHECK(one.documents.Drafted() == Said{kCrate});
+    REQUIRE(two.documents.Undo(kCrate));
+    Save(two);
+    REQUIRE(one.documents.Set(kNailer, "rules.shot_damage", "21").has_value());
+    Save(one);
+    CHECK(project.Text(kCrate) == crate);
+    CHECK(one.documents.Drafted().empty());
+
+    // The window goes before the game has answered.
+    Copied(two, "loot_tables", "crate", "inn");
+    Save(two);
+    REQUIRE(two.documents.Undo(kLoot));
+    REQUIRE(two.documents.Save(two.plan, [](const std::vector<Candidate>&) { return Result<CheckAnswer>(GYO::Engine::Base::Err(Error::Make(ErrorCode::NotBuilt, "no build"))); }, {}).has_value());
+    while (two.Waiting()) two.Poll({});
+    Session again = project.Open();
+    CHECK(Tables(again.documents) == Said{"kit", "crate"});
+    Save(again);
+    CHECK_FALSE(project.Has(kInn));
+}
+
 TEST_CASE("what others changed is seen after a save, and what was changed here of one they took out is not lost") {
     const DataGame project("documents-seen");
     Session session = project.Open();
@@ -539,6 +639,9 @@ TEST_CASE("the command line does what the window does, and says how it ended") {
     CHECK(run({"data.set", "weapons", "nailer/weapon.json", "rules.shot_damage", "25"}, taken) == 0);
     CHECK(said.find("loot/inn.json is the draft") == 0);
     CHECK(said.find("error loot/inn.json pools[0].entries[1].table: ") != std::string::npos);
+    // What it says already is still not in the game; a save is about everything.
+    CHECK(run({"data.set", "loot_tables", "inn", kEntries + "[1].table", "\"gone\""}, taken) == 5);
+    CHECK(run({"data.save"}, taken) == 5);
     CHECK(run({"data.check"}) == 5);
     CHECK(run({"data.set", "loot_tables", "gone", "id", "1"}) == 4);
     CHECK(run({"data.set", "loot_tables", "inn"}) == 2);
