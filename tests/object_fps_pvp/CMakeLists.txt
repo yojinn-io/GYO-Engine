@@ -14,6 +14,7 @@ add_executable(gyo_object_fps_pvp_logic_tests
     ConfigTests.cpp
     ControlsTests.cpp
     BlockBodyTests.cpp
+    BrainTests.cpp
     DoorPictureTests.cpp
     FocusCardTests.cpp
     HitFeedbackTests.cpp
@@ -72,7 +73,7 @@ add_executable(gyo_object_fps_pvp_world_tests world/TestMain.cpp world/WorldTest
     world/NameTests.cpp world/InteractionTests.cpp world/SceneTests.cpp world/DoorTests.cpp world/SafehouseTests.cpp
     world/TargetTests.cpp world/InventoryTests.cpp world/PickupTests.cpp world/PlayerActionTests.cpp world/LootTests.cpp world/ItemRequestTests.cpp world/WearTests.cpp world/ItemPlanTests.cpp world/ItemStepTests.cpp world/ItemTreeTests.cpp world/SearchTests.cpp world/HandInTests.cpp world/SwitchTests.cpp world/HoldingTests.cpp world/DryFireTests.cpp world/LegSwitchTests.cpp
     world/AnimationBaselineTests.cpp world/AnimationProfileTests.cpp world/CorpseTests.cpp world/BodyHitTests.cpp world/WalkTests.cpp
-    world/CharacterKindTests.cpp world/MonsterTests.cpp world/ExtractionTests.cpp world/NavigationTests.cpp world/LootChestTests.cpp world/PortalRoomTests.cpp world/SceneFieldTests.cpp world/DescriptionTests.cpp
+    world/CharacterKindTests.cpp world/MonsterTests.cpp world/MonsterMindTests.cpp world/ExtractionTests.cpp world/NavigationTests.cpp world/LootChestTests.cpp world/PortalRoomTests.cpp world/SceneFieldTests.cpp world/DescriptionTests.cpp
     hitbox/ViewGrid.cpp hitbox/HitboxCoverage.cpp hitbox/HitboxCoverageTests.cpp hitbox/HitboxFit.cpp hitbox/HitboxFitTests.cpp)
 target_include_directories(gyo_object_fps_pvp_world_tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/world")
 target_link_libraries(gyo_object_fps_pvp_world_tests PRIVATE ${object_fps_pvp_world} GYO::Json GYO::Navigation doctest::doctest)
@@ -151,10 +152,10 @@ add_executable(gyo_object_fps_pvp_client_tests world/TestMain.cpp client/ClientT
 # The game's src: SceneLight's materials, asked for directly (a model of several materials the test makes itself).
 target_include_directories(gyo_object_fps_pvp_client_tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/world" "${GYO_REPOSITORY_ROOT}/games/object_fps_pvp/src")
 # The Gateway's tests answer as the Gateway through gyo_test_loopback_listener (tests/common/os).
-target_link_libraries(gyo_object_fps_pvp_client_tests PRIVATE ${object_fps_pvp_client} GYO::Threads GYO::RenderWorld GYO::BootLogo GYO::Timeline GYO::WorldTimeline gyo_test_loopback_listener
+target_link_libraries(gyo_object_fps_pvp_client_tests PRIVATE ${object_fps_pvp_client} GYO::PortalView GYO::Threads GYO::RenderWorld GYO::BootLogo GYO::Timeline GYO::WorldTimeline gyo_test_loopback_listener
     doctest::doctest)
 gyo_product_units(gyo_object_fps_pvp_client_tests MODULES physics_3d render_world world_render camera_render sprite_render mesh_render visibility
-    world_picking world_ui ui_render world_timeline world_performance_overlay performance_overlay_render)
+    portal portal_view world_picking world_ui ui_render world_timeline world_performance_overlay performance_overlay_render)
 add_dependencies(gyo_object_fps_pvp_client_tests gyo_object_fps_pvp_tested_content)
 target_compile_definitions(gyo_object_fps_pvp_client_tests PRIVATE
     PVP_CONTENT_ROOT="${object_fps_pvp_tested}"
