@@ -92,7 +92,6 @@
     "games/object_fps_pvp/src/sim/PlayerAnimation.cpp": {"target": "gyo_object_fps_pvp_logic_tests"},
     "games/object_fps_pvp/src/sim/WeaponRules.cpp": {"target": "gyo_object_fps_pvp_logic_tests"},
     "games/object_fps_pvp/src/world/Config.cpp": {"target": "gyo_object_fps_pvp_logic_tests"},
-    "games/object_fps_pvp/src/world/ItemContentJson.cpp": {"target": "gyo_object_fps_pvp_client_tests"},
     "plugins/sdl_gpu/src/adapters/sdl/ShaderTool.cpp": {"target": "gyo_sdl_gpu_tests"},
     "tools/editor/foundation/gui/src/Fields.cpp": {"target": "gyo_editor_window_tests"}
   }
