@@ -51,6 +51,7 @@ gyo_game_add_library(logic OUT_TARGET object_fps_pvp_logic
     src/present/Overhead.cpp
     src/present/RoundTexts.cpp
     src/present/Skies.cpp
+    src/present/Surfaces.cpp
     src/present/SoundCues.cpp
     src/present/UiLines.cpp
     src/sim/AfterExtractRules.cpp
@@ -90,7 +91,7 @@ target_include_directories(${object_fps_pvp_character} PRIVATE "${CMAKE_CURRENT_
 
 gyo_game_add_library(world OUT_TARGET object_fps_pvp_world
     PUBLIC_LIBRARIES ${object_fps_pvp_character} GYO::Kernel GYO::Orchestration GYO::WorldTime GYO::Rollback
-        GYO::Authority GYO::EntityIds GYO::Net GYO::Transform GYO::Physics3d GYO::VoxelMap GYO::Asset GYO::WorldAsset GYO::Json
+        GYO::Authority GYO::EntityIds GYO::Net GYO::Transform GYO::Physics3d GYO::Portal GYO::VoxelMap GYO::Asset GYO::WorldAsset GYO::Json
     PRIVATE_LIBRARIES GYO::IO
     SOURCES
     src/data/ArenaMap.cpp
@@ -128,11 +129,14 @@ gyo_game_add_library(world OUT_TARGET object_fps_pvp_world
     src/world/Interaction.cpp
     src/world/Pickups.cpp
     src/world/PlayerActions.cpp
+    src/world/PortalRooms.cpp
+    src/world/PortalScene.cpp
     src/world/RoundEnd.cpp
     src/world/RoundReport.cpp
     src/world/PvpWorld.cpp
     src/world/Scene.cpp
-    src/world/Sight.cpp)
+    src/world/Sight.cpp
+    src/world/WalkBody.cpp)
 # The rule layers and the team rule files are read with the game's JSON helpers (src/data/JsonFields.hpp, in the logic library).
 target_include_directories(${object_fps_pvp_world} PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
 # PvpWorld.cpp's Systems and their templates pass MSVC's section limit of an object file (C1128).
@@ -184,6 +188,7 @@ gyo_game_add_library(client OUT_TARGET object_fps_pvp_client
     src/client/RoundPage.cpp
     src/client/WaitingPage.cpp
     src/client/Save.cpp
+    src/client/SceneLight.cpp
     src/client/ScreenFigures.cpp
     src/client/Screens.cpp
     src/client/SettingsInForce.cpp

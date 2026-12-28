@@ -4,6 +4,7 @@
 #include "client/GameOrigin.hpp"
 #include "client/GroundView.hpp"
 #include "client/InteractionView.hpp"
+#include "client/SceneLight.hpp"
 
 #include "engine/math/linear/Quaternion.hpp"
 #include "engine/net/NetModule.hpp"
@@ -134,6 +135,7 @@ void ApplyFixtures(K::World& world, const WorldSnapshot& snapshot) {
             R::Mesh3d mesh;
             mesh.model = BoxModel(fixture.shape.size, Math::Vec3{0.5F, 0.0F, 0.5F});
             mesh.color = FixtureColor(fixture.shape);
+            world.Insert(fixture.id, MaterialOf(*world.Resource<SceneLight>(), mesh));
             world.Insert(fixture.id, std::move(mesh));
             world.Insert(fixture.id, ShownFixture{fixture});
             continue;

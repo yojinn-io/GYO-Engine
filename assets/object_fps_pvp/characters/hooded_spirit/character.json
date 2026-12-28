@@ -1,5 +1,5 @@
 {
-  "version": 9,
+  "version": 10,
   "body": {"height": 1.5, "radius": 0.5, "eye_height": 1.1},
   "health": {
     "maximum_hp": 150,
