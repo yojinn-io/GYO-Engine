@@ -52,7 +52,6 @@ struct HeldView final {
         friend bool operator==(const MagazineView&, const MagazineView&) = default;
     };
     std::uint32_t weapon = 0;
-    std::string item;  // its item definition's id (empty: the default weapon, no item)
     std::uint32_t slot = 0;  // the holder's slot it is in (0: no item)
     std::optional<MagazineView> magazine;
     std::optional<std::uint32_t> rounds;

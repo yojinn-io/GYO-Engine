@@ -41,9 +41,11 @@ std::optional<HudSettings> ParseHudSettings(const std::string& text, std::string
             settings.health = HudSettings::Health{Share(*health, "low_share"), data::Positive(data::Member(*health, "lost_seconds"), "lost_seconds")};
         }
         if (const auto weapons = section("weapons")) {
-            data::OnlyMembers(*weapons, {"low_share", "held_row", "other_row"}, "weapons");
+            data::OnlyMembers(*weapons, {"low_share", "held_row", "other_row", "most_reserve"}, "weapons");
+            const auto most = data::Integer(data::Member(*weapons, "most_reserve"), "most_reserve");
+            if (most < 1 || most > 999'999) throw std::runtime_error("most_reserve is 1 to 999999");
             settings.weapons = HudSettings::Weapons{Share(*weapons, "low_share"), data::Positive(data::Member(*weapons, "held_row"), "held_row"),
-                                                    data::Positive(data::Member(*weapons, "other_row"), "other_row")};
+                                                    data::Positive(data::Member(*weapons, "other_row"), "other_row"), static_cast<std::uint32_t>(most)};
         }
         return settings;
     } catch (const std::exception& exception) {
@@ -82,7 +84,5 @@ Ammo AmmoOf(const std::uint32_t rounds, const std::uint32_t capacity, const bool
     if (rounds == 0) return Ammo::Empty;
     return static_cast<float>(rounds) <= static_cast<float>(capacity) * lowShare ? Ammo::Low : Ammo::Enough;
 }
-
-std::string ReserveText(const std::uint32_t rounds) { return rounds > 999 ? "999+" : "/ " + std::to_string(rounds); }
 
 } // namespace object_fps_pvp::present

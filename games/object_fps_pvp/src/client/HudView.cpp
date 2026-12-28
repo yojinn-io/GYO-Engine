@@ -39,8 +39,7 @@ namespace WA = GYO::Engine::WorldAsset;
 namespace WT = GYO::Engine::WorldTime;
 
 HudShown DecideHud(const HudMoment& moment) noexcept {
-    if (!moment.covered) return {};
-    if (moment.cutscene) return HudShown{.skip = moment.skipOffered};
+    if (!moment.covered || moment.ended) return {};
     // What a page leaves of the HUD: all of it, all but what goes with the aim, or none (an opaque page, or one that says
     // all there is to say).
     bool aiming = true;
@@ -59,6 +58,7 @@ HudShown DecideHud(const HudMoment& moment) noexcept {
     case GamePage::WaitingLeave:
     case GamePage::Settings: return {};
     }
+    if (moment.cutscene) return HudShown{.skip = moment.skipOffered};
     HudShown shown{.shapes = true};
     if (moment.mismatch) {
         shown.status = HudStatus::Mismatch;
@@ -132,11 +132,15 @@ void SetWeapons(Ui::UiBindings& bindings, const InventorySnapshot& inventory, co
             row.fields["held"] = inHand;
             row.fields["other"] = !inHand;
             row.fields["divided"] = !rows.items.empty();
-            row.fields["counted"] = weapon != nullptr && weapon->magazine.has_value();
+            const bool counted = weapon != nullptr && weapon->magazine.has_value();
+            const std::uint32_t reserve = inHand ? held->carried.value_or(0) : 0;
+            row.fields["counted"] = counted;
+            row.fields["reserve_counted"] = counted && reserve <= settings.mostReserve;
+            row.fields["reserve_past"] = counted && reserve > settings.mostReserve;
             row.fields["key"] = std::to_string(slot.slot);
             row.fields["name"] = slot.item->name;
             row.fields["rounds"] = std::to_string(inHand ? held->rounds.value_or(0) : slot.item->rounds);
-            row.fields["reserve"] = inHand ? present::ReserveText(held->carried.value_or(0)) : std::string();
+            row.fields["reserve"] = std::to_string(reserve);
             rows.items.push_back(std::move(row));
         }
     }
@@ -182,11 +186,12 @@ K::SystemResult DecideHudNow(K::Res<ClientView> sim, K::Res<GamePageState> page,
                                              .skipOffered = skip->offered,
                                              .mismatch = sim->mismatch.kind != PW::MismatchKind::None,
                                              .connected = sim->connected,
+                                             .ended = sim->ended,
                                              .settled = sim->outcome.has_value(),
                                              .there = own != nullptr,
                                              .alive = own != nullptr && own->life == sim::LifeState::Alive,
                                              .respawns = rules->tables.death.after == sim::AfterDeath::Respawn,
-                                             .timed = sim->limitTick.has_value()});
+                                             .timed = TimeLeft(*sim).has_value()});
     if (!(shown.Read() == now)) shown.Get() = now;
     return {};
 }

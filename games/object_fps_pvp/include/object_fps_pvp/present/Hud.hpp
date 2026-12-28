@@ -25,6 +25,7 @@ struct HudSettings final {
         float lowShare{};  // this share of the magazine or less is low
         float heldRow{};
         float otherRow{};
+        std::uint32_t mostReserve{};  // more rounds carried than this are not written as a number
     };
     std::optional<Weapons> weapons;
 };
@@ -56,8 +57,5 @@ private:
 // How the held weapon's rounds read.
 enum class Ammo : std::uint8_t { Enough, Low, Empty, Reloading };
 [[nodiscard]] Ammo AmmoOf(std::uint32_t rounds, std::uint32_t capacity, bool reloading, float lowShare) noexcept;
-
-// The rounds carried beside the magazine: "/ 240"; past what its room holds, "999+".
-[[nodiscard]] std::string ReserveText(std::uint32_t rounds);
 
 } // namespace object_fps_pvp::present

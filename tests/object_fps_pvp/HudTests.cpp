@@ -35,9 +35,10 @@ TEST_CASE("hud: the shipped settings give every section; a wrong one is an error
     CHECK(shipped->weapons->lowShare == doctest::Approx(0.25));
     CHECK(shipped->weapons->heldRow == doctest::Approx(76));
     CHECK(shipped->weapons->otherRow == doctest::Approx(44));
+    CHECK(shipped->weapons->mostReserve == 999);
     for (const auto& [from, to] : std::vector<std::pair<std::string, std::string>>{
              {"\"version\": 1", "\"version\": 2"}, {"\"low_share\": 0.3", "\"low_share\": 1.5"}, {"\"low_share\": 0.25", "\"low_share\": 0"},
-             {"\"short_seconds\": 60", "\"short_seconds\": -1"}, {"\"held_row\": 76", "\"held_row\": 0"}, {"\"lost_seconds\"", "\"lost\""},
+             {"\"short_seconds\": 60", "\"short_seconds\": -1"}, {"\"held_row\": 76", "\"held_row\": 0"}, {"\"most_reserve\": 999", "\"most_reserve\": 0"}, {"\"lost_seconds\"", "\"lost\""},
              {"\"weapons\"", "\"guns\""}}) {
         CAPTURE(to);
         std::string changed = ShippedText();
@@ -79,14 +80,11 @@ TEST_CASE("hud: what was just lost of the HP: for a while after a fall, from wha
     CHECK_MESSAGE(loss.Before() == Before{}, "[pvp-hud-lost-life]");
 }
 
-TEST_CASE("hud: the rounds read as low from a share of the magazine down, empty at none, and as reloading whatever they are; the carried ones end at 999+") {
+TEST_CASE("hud: the rounds read as low from a share of the magazine down, empty at none, and as reloading whatever they are") {
     CHECK_MESSAGE(AmmoOf(4, 12, false, 0.25F) == Ammo::Enough, "[pvp-hud-ammo-low]");
     CHECK_MESSAGE(AmmoOf(3, 12, false, 0.25F) == Ammo::Low, "[pvp-hud-ammo-low] the share itself is low");
     CHECK_MESSAGE(AmmoOf(1, 12, false, 0.25F) == Ammo::Low, "[pvp-hud-ammo-low]");
     CHECK_MESSAGE(AmmoOf(0, 12, false, 0.25F) == Ammo::Empty, "[pvp-hud-ammo-empty]");
     CHECK_MESSAGE(AmmoOf(0, 12, true, 0.25F) == Ammo::Reloading, "[pvp-hud-ammo-reloading]");
     CHECK_MESSAGE(AmmoOf(12, 12, true, 0.25F) == Ammo::Reloading, "[pvp-hud-ammo-reloading]");
-    CHECK_MESSAGE(ReserveText(0) == "/ 0", "[pvp-hud-reserve]");
-    CHECK_MESSAGE(ReserveText(999) == "/ 999", "[pvp-hud-reserve]");
-    CHECK_MESSAGE(ReserveText(1'000) == "999+", "[pvp-hud-reserve]");
 }

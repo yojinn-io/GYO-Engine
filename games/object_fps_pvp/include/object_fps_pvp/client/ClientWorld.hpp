@@ -37,7 +37,7 @@
 //                    DecideHud      which blocks of the HUD show now, by the page and what the player does (HudShown);
 //                                   FillHud and CoverHud after it: the HUD's document (src/client/HudView.hpp), what
 //                                   the HUD camera draws
-//                    ShowHud        a hit's feedback (present/HitFeedback): the red flash, the arc toward the attacker
+//                    ShowOwnHits    a hit's feedback (present/HitFeedback): the red flash, the arc toward the attacker
 //                    PlaceCamera    the first-person camera at the own player's eye, turned by the Client's view
 //                                   (and shaken by a hit: the camera only, not the view the player controls)
 //                    MoveBodies     a stand-in body for every other living player follows it (or goes)

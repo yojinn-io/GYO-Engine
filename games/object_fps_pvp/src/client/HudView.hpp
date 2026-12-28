@@ -29,6 +29,7 @@ struct HudMoment final {
     bool skipOffered = false;
     bool mismatch = false;     // the content is not the Match's
     bool connected = false;
+    bool ended = false;        // the connection ended (its reason is told on the screen the game goes back to)
     bool settled = false;      // the player's round is settled (the Waiting page says what it waits for)
     bool there = false;        // the own player is
     bool alive = false;

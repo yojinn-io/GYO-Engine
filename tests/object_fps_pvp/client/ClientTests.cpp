@@ -7,6 +7,8 @@
 #include "../world/ChestTestSupport.hpp"
 #include "../world/WorldTestSupport.hpp"
 
+#include "client/ClientExchange.hpp"
+#include "client/FrameEntities.hpp"
 #include "object_fps_pvp/character/CharacterRig.hpp"
 #include "object_fps_pvp/client/Console.hpp"
 #include "object_fps_pvp/client/ClientWorld.hpp"
@@ -718,7 +720,7 @@ I::KeyboardInput Key(const I::KeyCode code, const I::ButtonState state) {
 }
 
 // The texts the HUD's document draws now, by element (a list's: "id#row"); an element that shows with no text is not one.
-constexpr K::EntityId kHudRoot = 3'000'042;
+constexpr K::EntityId kHudRoot = PC::kHud;
 std::map<std::string, std::string> HudWords(Setup& setup) {
     namespace Ui = GYO::Engine::Ui;
     std::map<std::string, std::string> words;
@@ -735,6 +737,21 @@ std::string HudWord(Setup& setup, const std::string& id) {
     const auto words = HudWords(setup);
     const auto found = words.find(id);
     return found != words.end() ? found->second : std::string();
+}
+// An element's own colours as the HUD draws them (a text's, else a panel's), as the document writes a colour.
+bool HudColored(Setup& setup, const std::string& id, const char* hex) {
+    namespace Ui = GYO::Engine::Ui;
+    const auto wanted = Ui::DecodeSrgbHexColor(hex);
+    REQUIRE(wanted.has_value());
+    for (const K::EntityId entity : setup.Client().Entities()) {
+        const auto* node = setup.Client().Get<Ui::UiNode>(entity);
+        const auto* computed = setup.Client().Get<Ui::UiComputedNode>(entity);
+        const auto* reads = setup.Client().Get<Ui::UiNodeReads>(entity);
+        if (node == nullptr || computed == nullptr || reads == nullptr || node->root != kHudRoot || !computed->shown) continue;
+        if (node->element->id + (node->listItem ? "#" + std::to_string(*node->listItem) : "") != id) continue;
+        return (reads->textColor ? reads->textColor : reads->color) == *wanted;
+    }
+    return false;
 }
 // Where the elements the HUD shows are laid out, in the window's pixels, by the same names.
 std::map<std::string, GYO::Engine::Math::Rect> HudBoxes(Setup& setup) {
@@ -16441,6 +16458,7 @@ TEST_CASE("client: resume: the leave's confirmation stays when the attempt's con
     const auto closed = [&] { return setup->Screen().screen != PC::Screen::MultiGame || !CanvasShown(*setup, "leave"); };
     REQUIRE_FALSE_MESSAGE(FramesUntil(*setup, closed, 64 * 4), "[ks-leave-asked-stays] " << setup->Screen().status);
     REQUIRE_MESSAGE(setup->Client().Resource<PC::ClientView>()->ended, "the connection ended meanwhile");
+    CHECK_MESSAGE(HudWords(*setup).empty(), "[pvp-hud-ended] nothing under it, not that it connects: " << HudWord(*setup, "status_words"));
     CHECK(ReadBack(directory).body.match.has_value());
     SUBCASE("離れる: the game is left at once, there is nobody to answer") {
         ConfirmLeave(*setup);
@@ -17100,7 +17118,7 @@ struct HudPlace final {
     int fromY;  // of the window: 0 its top, 1 its middle, 2 its bottom
     HudBox box; // from there
 };
-constexpr std::array<HudPlace, 13> kHudPlaces{{{"time_plate", 1, 0, {-104, 32, 208, 56}},
+constexpr std::array<HudPlace, 14> kHudPlaces{{{"time_plate", 1, 0, {-104, 32, 208, 56}},
                                                {"health_plate", 0, 2, {32, -108, 300, 76}},
                                                {"health_track", 0, 2, {50, -46, 264, 6}},
                                                {"weapons_plate", 2, 2, {-432, -152, 400, 120}},
@@ -17111,6 +17129,7 @@ constexpr std::array<HudPlace, 13> kHudPlaces{{{"time_plate", 1, 0, {-104, 32, 2
                                                {"weapon_other#1", 2, 2, {-432, -76, 400, 44}},
                                                {"other_key#1", 2, 2, {-414, -70, 34, 32}},
                                                {"crosshair_up", 1, 1, {-3, -20, 7, 15}},
+                                               {"crosshair_down", 1, 1, {-3, 6, 7, 15}},
                                                {"crosshair_left", 1, 1, {-20, -3, 15, 7}},
                                                {"crosshair_right", 1, 1, {6, -3, 15, 7}}}};
 
@@ -17160,6 +17179,9 @@ TEST_CASE("client: hud: the weapons in their slots' order, the one in hand highe
     const K::EntityId own = PW::OwnPlayer(setup.Sim());
     const K::EntityId nailer = PW::ItemInSlot(match, own, 1);
     REQUIRE(nailer != 0);
+    // The document lists two rows: a third slot to wield from would not show.
+    const auto& slots = ShippedContent()->characters.Player().equipmentSlots;
+    CHECK_MESSAGE(std::ranges::count_if(slots, &sim::EquipmentSlot::wield) <= 2, "[pvp-hud-weapon-slots]");
     // A weapon alone stands at the corner's bottom.
     REQUIRE(FramesUntil(setup, [&] { return HudWord(setup, "held_name#0") == "ネイラー"; }));
     CHECK_MESSAGE(HudWord(setup, "held_key_name#0") == "1", "[pvp-hud-weapon-key]");
@@ -17172,9 +17194,35 @@ TEST_CASE("client: hud: the weapons in their slots' order, the one in hand highe
     };
     const auto ammo = [&] { return std::get<std::string>(*setup.Client().Get<GYO::Engine::Ui::UiBindings>(kHudRoot)->Find("ammo")); };
     CHECK_MESSAGE((share() == doctest::Approx(1.0F) && ammo() == "enough"), "[pvp-hud-ammo] " << share() << " " << ammo());
+    CHECK_MESSAGE((HudColored(setup, "held_rounds#0", "#F2F3F5FF") && HudColored(setup, "held_fill#0", "#F2F3F5FF")), "[pvp-hud-ammo-color] enough");
+    // What is carried beside it: as a number up to 999, then that it is more.
+    const auto carried = [&] { return setup.Client().Get<PC::HeldView>(own)->carried.value_or(0); };
+    CHECK_MESSAGE((HudWord(setup, "held_reserve#0") == "/ " + std::to_string(carried()) && HudWord(setup, "held_reserve_past#0").empty()),
+                  "[pvp-hud-reserve] " << HudWord(setup, "held_reserve#0"));
+    const auto stackOf = [&]() -> K::EntityId {
+        for (const K::EntityId id : match.Entities()) {
+            const auto* in = match.Get<PW::ItemIn>(id);
+            if (in != nullptr && in->holder == own && match.Get<PW::Stack>(id) != nullptr) return id;
+        }
+        return 0;
+    }();
+    REQUIRE(stackOf != 0);
+    const std::uint32_t had = match.Get<PW::Stack>(stackOf)->count;
+    match.GetMut<PW::Stack>(stackOf)->count = 1'000 - (carried() - had);
+    CHECK_MESSAGE(FramesUntil(setup, [&] { return HudWord(setup, "held_reserve_past#0") == "999+" && HudWord(setup, "held_reserve#0").empty(); }, 200),
+                  "[pvp-hud-reserve-past] " << carried());
+    match.GetMut<PW::Stack>(stackOf)->count = had;
+    REQUIRE(FramesUntil(setup, [&] { return HudWord(setup, "held_reserve#0") == "/ " + std::to_string(carried()) && carried() < 1'000; }, 200));
+    // Standing still, nothing of it is written (what is not written, the engine need not lay out and draw anew).
+    setup.Frames(10);
+    const auto written = [&] { return setup.Client().Stamps<GYO::Engine::Ui::UiBindings>(kHudRoot)->second; };
+    const auto before = written();
+    setup.Frames(5);
+    CHECK_MESSAGE(written() == before, "[pvp-hud-still] nothing changed, nothing written");
     match.GetMut<PW::Magazine>(nailer)->rounds = 3;
     REQUIRE(FramesUntil(setup, [&] { return HudWord(setup, "held_rounds#0") == "3"; }));
     CHECK_MESSAGE((share() == doctest::Approx(0.25F).epsilon(0.01) && ammo() == "low"), "[pvp-hud-ammo] " << share() << " " << ammo());
+    CHECK_MESSAGE((HudColored(setup, "held_rounds#0", "#F5A06CFF") && HudColored(setup, "held_fill#0", "#F5A06CFF")), "[pvp-hud-ammo-color] low");
     // The reload: the line is how much of it is done.
     setup.Press(I::KeyCode::R);
     setup.Next().keys.push_back(Key(I::KeyCode::R, I::ButtonState::Released));
@@ -17182,6 +17230,7 @@ TEST_CASE("client: hud: the weapons in their slots' order, the one in hand highe
     const float begun = share();
     setup.Frames(30);
     CHECK_MESSAGE((begun < 0.25F && share() > begun + 0.2F && ammo() == "reloading"), "[pvp-hud-reload] " << begun << " to " << share());
+    CHECK_MESSAGE((HudColored(setup, "held_rounds#0", "#C2C6CBFF") && HudColored(setup, "held_fill#0", "#F5A06CFF")), "[pvp-hud-ammo-color] reloading");
     CHECK_MESSAGE(FramesUntil(setup, [&] { return ammo() == "enough" && HudWord(setup, "held_rounds#0") == "12"; }, 200), "[pvp-hud-reload] done");
     // Another in slot 2: under it, lower; taken in hand, it is the higher one, still under slot 1's.
     match.Insert(GiveItem(match, 6'710'001, "patchwood_ak", own, 2), PW::Magazine{7});
@@ -17208,9 +17257,11 @@ TEST_CASE("client: hud: low HP and a short time left are told; the pause leaves 
     match.GetMut<PW::PlayerCombat>(own)->hp = 31'000;
     REQUIRE(FramesUntil(setup, [&] { return HudWord(setup, "health_points") == "31"; }));
     CHECK_FALSE_MESSAGE(flag("health_low"), "[pvp-hud-health-low]");
+    CHECK_MESSAGE((HudColored(setup, "health_points", "#F2F3F5FF") && HudColored(setup, "health_fill", "#F2F3F5FF")), "[pvp-hud-health-color]");
     match.GetMut<PW::PlayerCombat>(own)->hp = 30'000;
     REQUIRE(FramesUntil(setup, [&] { return HudWord(setup, "health_points") == "30"; }));
     CHECK_MESSAGE(flag("health_low"), "[pvp-hud-health-low] the share itself is low");
+    CHECK_MESSAGE((HudColored(setup, "health_points", "#FF8A78FF") && HudColored(setup, "health_fill", "#FF8A78FF")), "[pvp-hud-health-color] low");
     CHECK_MESSAGE(HudBoxes(setup).count("crosshair_up") == 1, "[pvp-hud-crosshair]");
     TapEscape(setup);
     REQUIRE(FramesUntil(setup, [&] { return CanvasShown(setup, "pause"); }, 400));
@@ -17239,7 +17290,29 @@ TEST_CASE("client: hud: the time left is hot from a minute down") {
     EndLimitIn(setup.Solo(), 62);
     REQUIRE(FramesUntil(setup, [&] { return HudWord(setup, "time_left") == "1:01"; }, 200));
     CHECK_FALSE_MESSAGE(hot(), "[pvp-hud-time-short] a minute and a part");
+    CHECK_MESSAGE((HudColored(setup, "time_plate", "#16181BBF") && HudColored(setup, "time_label", "#F5A06CFF")), "[pvp-hud-time-color]");
     REQUIRE(FramesUntil(setup, [&] { return HudWord(setup, "time_left") == "1:00"; }, 200));
     CHECK_MESSAGE(hot(), "[pvp-hud-time-short] a minute");
     CHECK_MESSAGE(HudWord(setup, "time_label") == "残り", "[pvp-hud-time-short]");
+    CHECK_MESSAGE((HudColored(setup, "time_plate", "#C84B11FF") && HudColored(setup, "time_label", "#F2F3F5FF") && HudColored(setup, "time_left", "#F2F3F5FF")), "[pvp-hud-time-color] hot");
+    // Dead where the death ends the outing: that is what it says.
+    REQUIRE(setup.Solo().Resource<PW::GameRules>()->tables.death.after != sim::AfterDeath::Respawn);
+    KillAt(setup.Solo(), PlayerOf(setup.Solo(), 1), 100'000);
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return HudWord(setup, "dead_words") == "倒されました"; }, 60), "[pvp-hud-dead-drawn]");
+    CHECK_MESSAGE(HudWord(setup, "dead_note") == "この出撃は終わりです", "[pvp-hud-dead-drawn] " << HudWord(setup, "dead_note"));
+}
+
+TEST_CASE("client: hud: before the own player is there it says why, on a plate under the top's middle, and nothing else") {
+    Setup setup;
+    setup.holdMatch = true;
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return HudWord(setup, "status_words") == "対戦に接続しています…"; }, 4000), "[pvp-hud-status-drawn] connecting");
+    CHECK_MESSAGE(HudWords(setup).size() == 1, "[pvp-hud-status-drawn] alone");
+    const auto plate = HudBoxes(setup).at("status_plate");
+    CHECK_MESSAGE((SamePixel(plate.y, 300.0F * kUnit) && SamePixel(plate.x + plate.width * 0.5F, 640.0F)), "[pvp-hud-status-place] " << plate.x << ", " << plate.y);
+    setup.holdMatch = false;
+    setup.Loaded();
+    // The Match has no player of this Client's any more: it joins.
+    GameWorld(*setup.match).Despawn(PlayerOf(GameWorld(*setup.match), 1));
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return HudWord(setup, "status_words") == "参加しています…"; }, 400), "[pvp-hud-status-drawn] joining");
+    CHECK_MESSAGE(HudWords(setup).size() == 1, "[pvp-hud-status-drawn] alone");
 }

@@ -35,10 +35,11 @@
     {"id": "ammo_share", "type": "number", "preview": 0.75},
     {"id": "weapons", "type": "list<object>",
      "item_fields": {"from": "number", "to": "number", "divided": "boolean", "held": "boolean", "other": "boolean", "counted": "boolean",
+                     "reserve_counted": "boolean", "reserve_past": "boolean",
                      "key": "string", "name": "string", "rounds": "string", "reserve": "string"},
      "preview": [
-      {"from": 0, "to": 0.634, "divided": false, "held": true, "other": false, "counted": true, "key": "1", "name": "ネイラー", "rounds": "9", "reserve": "/ 240"},
-      {"from": 0.634, "to": 1, "divided": true, "held": false, "other": true, "counted": true, "key": "2", "name": "パッチウッド AK", "rounds": "30", "reserve": ""}
+      {"from": 0, "to": 0.634, "divided": false, "held": true, "other": false, "counted": true, "reserve_counted": true, "reserve_past": false, "key": "1", "name": "ネイラー", "rounds": "9", "reserve": "240"},
+      {"from": 0.634, "to": 1, "divided": true, "held": false, "other": true, "counted": true, "reserve_counted": true, "reserve_past": false, "key": "2", "name": "パッチウッド AK", "rounds": "30", "reserve": "0"}
      ]},
     {"id": "show_crosshair", "type": "boolean", "preview": true},
     {"id": "status", "type": "enum", "values": ["none", "mismatch", "connecting", "joining", "respawn", "over"], "preview": "none"},
@@ -71,10 +72,10 @@
        "rect": {"anchor_min": [0.5, 0], "anchor_max": [0.5, 0], "pivot": [0.5, 0], "position": [0, 32], "size_delta": [208, 56]},
        "children": [
         {"type": "text", "id": "time_label", "text": {"literal": "残り"}, "point_size": 22, "horizontal_align": "left", "vertical_align": "center",
-         "text_color": {"select": {"binding": "time_short", "cases": {"true": "sight", "false": "orange"}}},
+         "text_color": {"select": {"binding": "time_short", "cases": {"true": "white", "false": "orange"}}},
          "rect": {"size_delta": [-40, 0]}},
         {"type": "text", "id": "time_left", "text": {"binding": "time"}, "point_size": 34, "horizontal_align": "right", "vertical_align": "center",
-         "text_color": {"select": {"binding": "time_short", "cases": {"true": "sight", "false": "white"}}},
+         "text_color": {"color": "white"},
          "rect": {"size_delta": [-40, 0]}}
        ]},
       {"type": "container", "id": "stage",
@@ -124,7 +125,11 @@
                  "text_color": {"select": {"binding": "ammo", "cases": {"enough": "white", "low": "orange", "empty": "red", "reloading": "gray"}}},
                  "horizontal_align": "right", "vertical_align": "center",
                  "rect": {"anchor_min": [1, 0], "anchor_max": [1, 0], "pivot": [1, 0], "position": [-95, 0], "size_delta": [100, 64]}},
-                {"type": "text", "id": "held_reserve", "visible": {"item_field": "counted"}, "text": {"item_field": "reserve"}, "point_size": 22,
+                {"type": "text", "id": "held_reserve", "visible": {"item_field": "reserve_counted"},
+                 "text": {"compose": {"format": "/ {rounds}", "placeholders": {"rounds": {"item_field": "reserve"}}}}, "point_size": 22,
+                 "text_color": {"color": "gray"}, "horizontal_align": "right", "vertical_align": "center",
+                 "rect": {"anchor_min": [1, 0], "anchor_max": [1, 0], "pivot": [1, 0], "position": [-18, 8], "size_delta": [69, 64]}},
+                {"type": "text", "id": "held_reserve_past", "visible": {"item_field": "reserve_past"}, "text": {"literal": "999+"}, "point_size": 22,
                  "text_color": {"color": "gray"}, "horizontal_align": "right", "vertical_align": "center",
                  "rect": {"anchor_min": [1, 0], "anchor_max": [1, 0], "pivot": [1, 0], "position": [-18, 8], "size_delta": [69, 64]}},
                 {"type": "panel", "id": "held_track", "visible": {"item_field": "counted"}, "radius": 3, "color": {"color": "track"},

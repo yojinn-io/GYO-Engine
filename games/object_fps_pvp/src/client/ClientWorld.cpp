@@ -311,7 +311,7 @@ struct ClientHud final {
     TX::GlyphAtlas atlas{TX::AtlasOptions{}};
     std::map<K::EntityId, HudText> texts;
     present::LocalHitFeedback feedback;
-    // This frame's hit feedback (ShowHud samples it; PlaceCamera shakes the camera by it).
+    // This frame's hit feedback (ShowOwnHits samples it; PlaceCamera shakes the camera by it).
     present::HitFeedbackSample sample;
     // The own shots' hit marker (ShowHitMarker observes the own ShotRecord), and the shot it marks (asked whether it killed
     // until its marker goes, though newer shots come).
@@ -1251,7 +1251,7 @@ K::SystemResult AddViewmodel(K::Res<ClientAssets> assets, K::Res<WA::AssetView> 
 
 // The hits on the own player as they show (the flash, the direction), and this frame's sample of them (PlaceCamera shakes
 // the camera by it). The font of the HUD's texts drawn as pictures is opened here too, before those that draw them.
-K::SystemResult ShowHud(K::Res<PW::LocalUser> user, K::Res<ClientControls> controls,
+K::SystemResult ShowOwnHits(K::Res<PW::LocalUser> user, K::Res<ClientControls> controls,
                         K::Res<ClientAssets> assets, K::Res<WA::AssetView> view, K::Res<WT::ActiveTime> time,
                         K::Res<ClientScreen> screen, K::Res<HudShown> shown,
                         K::Query<K::Read<PW::Owner>, K::Read<PW::PlayerBody>, K::Read<PW::PlayerCombat>, K::Read<PW::HitLog>> players,
@@ -1379,15 +1379,15 @@ K::SystemResult ShowFocusCard(K::Res<FocusCard> card, K::Res<ClientScreen> scree
             PutPicture(s, *image, look != nullptr ? R::Color8{byte(look->color[0]), byte(look->color[1]), byte(look->color[2]), 255} : R::Color8{});
             sprite.Get() = s;
         }
-        const std::shared_ptr<const IM::ImageData>& shown = h.texts[kLines[i]].image;
-        if (!shown) continue;
+        const std::shared_ptr<const IM::ImageData>& picture = h.texts[kLines[i]].image;
+        if (!picture) continue;
         T::Transform at;
         at.translation = Math::Vec3{0.0F, top, 2.0F};
         if (auto transform = pieces.GetMut<T::Transform>(kLines[i]); transform && !(transform.Read() == at)) {
             transform.Get() = at;
             if (auto global = pieces.GetMut<T::GlobalTransform>(kLines[i])) global.Get() = T::GlobalTransform{T::ToMatrix(at)};
         }
-        top -= static_cast<float>(shown->Height()) + (shows ? layout->lineGapPixels : 0.0F);
+        top -= static_cast<float>(picture->Height()) + (shows ? layout->lineGapPixels : 0.0F);
     }
     return {};
 }
@@ -2405,8 +2405,8 @@ K::SystemResult OpenStash(K::Res<ClientControls> controls, K::Res<FocusCard> car
 }
 
 // The client World's Systems that others order against.
-struct ShowHudSystem final {
-    static constexpr std::string_view kName = "object_fps_pvp.ShowHud";
+struct ShowOwnHitsSystem final {
+    static constexpr std::string_view kName = "object_fps_pvp.ShowOwnHits";
 };
 struct PoseCharactersSystem final {
     static constexpr std::string_view kName = "object_fps_pvp.PoseCharacters";
@@ -2487,7 +2487,6 @@ std::optional<HeldView> HeldViewOf(K::World& world, const K::EntityId player) {
     const sim::WeaponRules& weapon = wielded->rules;
     HeldView held;
     held.weapon = wielded->weapon;
-    if (wielded->item != 0) held.item = world.Resource<PW::GameRules>()->items[world.Get<PW::Item>(wielded->item)->definition].id;
     if (const PW::WeaponTiming* timing = world.Get<PW::WeaponTiming>(wielded->state)) held.reloadEndTick = timing->reloadEndTick;
     if (const PW::ActiveItem* active = world.Get<PW::ActiveItem>(player)) {
         held.change = PW::HeldChangeOf(*active, weapon);
@@ -2976,7 +2975,7 @@ void BuildGame(O::WorldSetup& setup, const ClientOptions& options, const ScreenC
         r.AddSystem<&ShowArena>(std::move(show));
     }
     r.Resource<ArenaPictureLoading>({.name = "object_fps_pvp.ArenaPictureLoading"});
-    r.AddSystem<&PlaceCamera>(InUpdate(std::string(PlaceCameraSystem::kName), {ShowHudSystem{}}));
+    r.AddSystem<&PlaceCamera>(InUpdate(std::string(PlaceCameraSystem::kName), {ShowOwnHitsSystem{}}));
     r.AddSystem<&PoseCharacters>(InUpdate(std::string(PoseCharactersSystem::kName)));
     r.AddSystem<&AddCharacters>(InUpdate(std::string(AddCharactersSystem::kName), {PoseCharactersSystem{}, RequestAssetsSystem{}}));
     r.AddSystem<&PoseViewmodel>(InUpdate(std::string(PoseViewmodelSystem::kName), {PlaceCameraSystem{}}));
@@ -2987,10 +2986,10 @@ void BuildGame(O::WorldSetup& setup, const ClientOptions& options, const ScreenC
     BuildFixtureView(setup);
     BuildMonsterView(setup);
     BuildDepartureView(setup, K::Condition<&GameShowsNow>("object_fps_pvp.GameShows"));
-    r.AddSystem<&ShowHud>(InUpdate(std::string(ShowHudSystem::kName), {DecideHudSystem{}}));
-    r.AddSystem<&ShowHitMarker>(InUpdate("object_fps_pvp.ShowHitMarker", {ShowHudSystem{}}));
-    // After the focus's kinds wrote the card and ShowHud opened the font.
-    r.AddSystem<&ShowFocusCard>(InUpdate("object_fps_pvp.ShowFocusCard", {ShowHudSystem{}, FocusPromptSet{}}));
+    r.AddSystem<&ShowOwnHits>(InUpdate(std::string(ShowOwnHitsSystem::kName), {DecideHudSystem{}}));
+    r.AddSystem<&ShowHitMarker>(InUpdate("object_fps_pvp.ShowHitMarker", {ShowOwnHitsSystem{}}));
+    // After the focus's kinds wrote the card and ShowOwnHits opened the font.
+    r.AddSystem<&ShowFocusCard>(InUpdate("object_fps_pvp.ShowFocusCard", {ShowOwnHitsSystem{}, FocusPromptSet{}}));
     r.AddSystem<&GatherOccluders>(InUpdate(std::string(GatherOccludersSystem::kName), {ShowDoorsSystem{}}));
     r.AddSystem<&PlaySounds>(InUpdate("object_fps_pvp.PlaySounds", {GatherOccludersSystem{}}));
     r.AddSystem<&NoteOwnHits>(InUpdate("object_fps_pvp.NoteOwnHits"));
