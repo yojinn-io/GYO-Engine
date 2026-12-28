@@ -265,8 +265,8 @@ ScreenChange EnterGame(ScreenChange change, const Screen from, const std::string
     // and before --connect's game (disconnect-keep-seat declaration 4.7, entrance 2). A save that does not read is
     // said where it is read next.
     if (from == Screen::Splash) {
-        if (auto save = ReadSave(SavePath(dataDirectory)); save && save->entry) {
-            return ScreenChange{.screen = Screen::ResumeMatch, .resume = ResumeState{.entry = *save->entry, .atStart = true}};
+        if (auto save = ReadSave(SavePath(dataDirectory)); save && save->body.match) {
+            return ScreenChange{.screen = Screen::ResumeMatch, .resume = ResumeState{.entry = *save->body.match, .atStart = true}};
         }
     }
     if (change.screen != Screen::MultiGame || change.entry) return change;

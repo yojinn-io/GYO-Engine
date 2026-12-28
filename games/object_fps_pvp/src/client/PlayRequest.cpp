@@ -163,7 +163,7 @@ Base::Result<ToolProfile, SaveFailure> PrepareToolProfile(const std::string& pla
     ToolProfile made{.directory = place + "/" + std::string(kToolPlayProfile)};
     PlayerSave save;
     if (auto own = ReadSave(SavePath(place + "/" + std::string(profile)))) {
-        save.carried = std::move(own->carried);
+        save.body.items = std::move(own->body.items);
     } else {
         made.problem = SaveText(own.error());
     }

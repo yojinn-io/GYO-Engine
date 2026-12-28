@@ -80,10 +80,10 @@ TEST_CASE("client: play save: a profile beside the player's own, with what its s
     const std::string ownPath = PC::SavePath(place.root.string() + "/mine");
     const auto ownBytes = [&] { return ContentFolder::ReadText(ownPath); };
     PC::PlayerSave save;
-    save.carried = {{"nailer_v2", "primary", 12, 0}, {"nail_ammo", "pocket_1", 0, 60}};
+    save.body.items = {{"nailer_v2", "primary", 12, 0}, {"nail_ammo", "pocket_1", 0, 60}};
     save.stash = {{"nail_ammo", 0, 30}};
     save.record = {3, 5};
-    PC::SaveEntry& entry = save.entry.emplace();
+    PC::SaveEntry& entry = save.body.match.emplace();
     entry.request = 1;
     entry.match = 2;
     entry.user = 3;
@@ -99,15 +99,15 @@ TEST_CASE("client: play save: a profile beside the player's own, with what its s
     CHECK_MESSAGE(toolPath != ownPath, "[pvp-play-save] played with another save than the player's");
     const auto placed = PC::ReadSave(toolPath);
     REQUIRE(placed.has_value());
-    CHECK_MESSAGE(placed->carried == save.carried, "[pvp-play-save] what is carried is the own save's");
-    CHECK_MESSAGE(!placed->entry.has_value(), "[pvp-play-save] the game it may still be in is not taken along");
+    CHECK_MESSAGE(placed->body.items == save.body.items, "[pvp-play-save] what is carried is the own save's");
+    CHECK_MESSAGE(!placed->body.match.has_value(), "[pvp-play-save] the game it may still be in is not taken along");
     CHECK(placed->stash.empty());
     CHECK(placed->record.games + placed->record.deaths == 0);
     CHECK_MESSAGE(ownBytes() == before, "[pvp-play-save] the own save is not written");
 
     // What the last such game left does not stay: no own save, and one that does not read, are empty hands.
     PC::PlayerSave left;
-    left.carried = {{"nail_ammo", "pocket_2", 0, 1}};
+    left.body.items = {{"nail_ammo", "pocket_2", 0, 1}};
     left.record = {1, 1};
     REQUIRE(PC::WriteSave(toolPath, left).has_value());
     const PC::PlayerSave empty;
