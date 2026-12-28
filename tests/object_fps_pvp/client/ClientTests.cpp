@@ -17252,7 +17252,12 @@ namespace {
 // The training arena under a sky of TestSkies, its round at most this long.
 std::shared_ptr<const PW::GameContent> RoundUnder(const std::string& sky, const double seconds) {
     auto content = std::make_shared<PW::GameContent>(*TrainingUnder(sky));
-    for (auto& stage : content->rules.stages) stage.layer.tables.timeLimit.seconds = seconds;
+    // A layer's table counts only where the layer names its kind: the raid's names every stage's kinds, and the time limit.
+    const std::uint32_t kinds = content->rules.stages[*content->FindStage("raid")].layer.kinds;
+    for (auto& stage : content->rules.stages) {
+        stage.layer.kinds |= kinds;
+        stage.layer.tables.timeLimit.seconds = seconds;
+    }
     return content;
 }
 
@@ -17308,7 +17313,7 @@ float LaneOf(const IM::ImageData& image, const std::size_t lane) {
 
 TEST_CASE("client: round sky: the box and the fog follow how much of the round is gone, and the picture has no other sky") {
     const TestSkies skies;
-    const auto setup = SkyGame(RoundUnder("round", 100.0));
+    const auto setup = SkyGame(RoundUnder("round", 25.0));
     setup->Shown();
     K::World& world = setup->Client();
     CHECK_MESSAGE(WithSkybox(world).empty(), "[pvp-course-box] no camera has a cube over it");
@@ -17341,7 +17346,7 @@ TEST_CASE("client: round sky: the box and the fog follow how much of the round i
     // As the round goes on by itself.
     TakeTo(*setup, 0.05F);
     const double before = SkyNumbersOf(world)["size"][0];
-    setup->Frames(60);
+    setup->Frames(15);
     CHECK_MESSAGE(SkyNumbersOf(world)["size"][0] == doctest::Approx(before + 1.0).epsilon(0.02), "[pvp-course-numbers] a hundredth of the round later");
     // The box is far before the camera: what is nearer is drawn first.
     const auto& eye = *world.Get<GYO::Engine::Transform::Transform>(WorldCamera(world));
@@ -17387,7 +17392,7 @@ TEST_CASE("client: round sky: every lit camera has the light of the moment, whol
     };
     const auto stepNow = [&] { return static_cast<int>(GoneOf(*setup) * 1024.0F); };
     // A round that jumps, as it does for a Client that joins late: the light of that moment in the same frame.
-    TakeTo(*setup, 0.2F);
+    TakeTo(*setup, 0.1F);
     TakeTo(*setup, 0.05F);
     for (const K::EntityId camera : cameras) check(stepNow(), camera);
     // Going on: a new one at each step, made over a few frames and shown whole; none in between.
@@ -17432,7 +17437,7 @@ TEST_CASE("client: round sky: a picture that does not load: the game shows, the 
              {"round_other_size", "light picture test.sky.diffuse is not of the size of the first look's"}}) {
         CAPTURE(sky);
         LogNotes notes("the ");
-        const auto setup = SkyGame(RoundUnder(sky, 100.0));
+        const auto setup = SkyGame(RoundUnder(sky, 20.0));
         setup->Shown();
         TakeTo(*setup, 0.05F);
         setup->Frames(10);
