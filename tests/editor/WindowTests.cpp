@@ -278,6 +278,7 @@ public:
         modifier(KeyCode::ShiftLeft, I::KeyModifier::Shift);
         modifier(KeyCode::AltLeft, I::KeyModifier::Alt);
         modifier(KeyCode::ControlLeft, I::KeyModifier::Control);
+        modifier(KeyCode::SuperLeft, I::KeyModifier::Super);
         Send(input);
     }
     void Tap(const KeyCode key) {
@@ -285,9 +286,11 @@ public:
         Key(key, ButtonState::Released);
     }
     void Command(const KeyCode key) {
-        Key(KeyCode::ControlLeft, ButtonState::Pressed);
+        // A Mac's text fields know no other key than its own.
+        const KeyCode held = context->IO.ConfigMacOSXBehaviors ? KeyCode::SuperLeft : KeyCode::ControlLeft;
+        Key(held, ButtonState::Pressed);
         Tap(key);
-        Key(KeyCode::ControlLeft, ButtonState::Released);
+        Key(held, ButtonState::Released);
     }
     // Over a number, and types another.
     void Enter(const Widget& widget, const std::string& text) {
