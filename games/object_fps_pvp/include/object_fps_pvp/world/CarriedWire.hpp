@@ -81,8 +81,8 @@ struct CarriedOut final {
     static constexpr bool kInSummary = false;
     K::EntityId peer = 0;
     std::uint64_t request = 0;
-    std::vector<RefusedEntry> refused;
-    std::vector<CarriedItem> items;
+    std::vector<RefusedEntry> refused{};
+    std::vector<CarriedItem> items{};
     RoundResult result = RoundResult::Extracted;
     RoundReport report{};
     std::uint32_t world = 0;

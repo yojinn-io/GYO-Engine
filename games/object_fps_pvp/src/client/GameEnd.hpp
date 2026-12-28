@@ -40,7 +40,7 @@ struct HandInState final {
     bool joined = false;
     bool settled = false;
     bool deathsWritten = false;
-    std::optional<RoundSummary> round;
+    std::optional<RoundSummary> round{};
 };
 
 // The player's round is settled and its team's is not: it waits for them, on the Waiting page or, joined again with no
