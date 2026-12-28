@@ -7,6 +7,7 @@
 #include "../world/ChestTestSupport.hpp"
 #include "../world/PortalRoomSupport.hpp"
 #include "../world/WorldTestSupport.hpp"
+#include "client/GameEnd.hpp"
 #include "client/SceneLight.hpp"
 #include "MerchantTestSupport.hpp"
 
@@ -16453,8 +16454,22 @@ TEST_CASE("client: next leg: cut off before the raid's settlement came, the team
     game.CutOff();
     REQUIRE(game.progress->leg == 0);
     CutLink(setup, false);
-    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return game.On("safehouse_carry") && game.EnteredAnew(); }, 6000),
+    bool sendAgain = false;
+    SUBCASE("the hand-in sent once") {}
+    SUBCASE("the hand-in sent again in the frame the settlement comes") { sendAgain = true; }
+    std::uint64_t sends = 0;
+    const auto anew = [&] {
+        if (sendAgain && setup.Screen().screen == PC::Screen::MultiGame) {
+            // Every frame's resend is due, long ago: the settlement's frame has one too.
+            auto state = setup.Client().ResourceMut<PC::HandInState>();
+            state->lastSent = std::numeric_limits<WT::Nanoseconds>::min() / 2;
+            sends = std::max(sends, state->sends);
+        }
+        return game.On("safehouse_carry") && game.EnteredAnew();
+    };
+    REQUIRE_MESSAGE(FramesUntil(setup, anew, 6000),
                     "[pvp-next-late-settlement] " << setup.Screen().status << game.File());
+    if (sendAgain) CHECK_MESSAGE(sends > 2, "[pvp-next-late-settlement] the premise: sent again before it came");
     CHECK_MESSAGE(PW::CarriedOf(game.Match(), PlayerOf(game.Match(), 1)) == held, "[pvp-next-late-settlement] what it took out");
     CHECK_MESSAGE(ReadBack(directory).body.items.empty(), "[pvp-next-late-settlement] in the Match, not in the save too: " << game.File());
     CHECK_MESSAGE(FramesUntil(setup, [&] { return CanvasShown(setup, "round"); }, 400), "[pvp-next-late-settlement] the box: " << Canvas(setup));

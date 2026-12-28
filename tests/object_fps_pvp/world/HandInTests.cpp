@@ -205,7 +205,7 @@ TEST_CASE("world: hand-in: the codecs read back what they write; an id longer th
     CHECK_MESSAGE(outBack.result == PW::RoundResult::Failed, "[pvp-extract-wire] how the round ended");
     // The result is followed by the report (its cause, two numbers of four bytes and an empty list's count) and the World's
     // four bytes.
-    const std::size_t cause = bytes.size() - 15;
+    const std::size_t cause = bytes.size() - 16;
     std::vector<std::byte> unknown = bytes;
     unknown[cause - 1] = std::byte{2};
     N::NetReader unknownReader(unknown);
@@ -271,12 +271,13 @@ TEST_CASE("world: hand-in: the codecs carry a tree: what is inside each item, at
     CHECK_MESSAGE((RoundTrip(PW::HandInCarriedCodec(), handIn, back) && back == handIn), "[pvp-i4d-wire-tree]");
     PW::CarriedOut out{77, 5, {{3, "no item has this id"}}, handIn.items};
     out.world = 7;
+    out.goesOn = true;
     PW::CarriedOut outBack;
     REQUIRE(RoundTrip(PW::CarriedOutCodec(), out, outBack));
     outBack.peer = out.peer;
     CHECK_MESSAGE(outBack == out, "[pvp-i4d-wire-tree] CarriedOut");
     CHECK_MESSAGE(PW::HandInCarriedCodec().version == 2U, "[pvp-i4d-wire-version] the encoding changed");
-    CHECK_MESSAGE(PW::CarriedOutCodec().version == 5U, "[pvp-i4d-wire-version] 5: the World it was settled in");
+    CHECK_MESSAGE(PW::CarriedOutCodec().version == 5U, "[pvp-i4d-wire-version] 5: the World it was settled in, and whether its player goes on");
     CHECK_MESSAGE(PW::CarriedReceivedCodec().version == 1U, "[pvp-i4d-wire-version] the receipt's encoding did not");
     // 8 deep reads; 9 does not (the tree, not the message, is broken).
     REQUIRE(object_fps_pvp::test::Depth(Chain(8)) == 8U);
@@ -1393,8 +1394,9 @@ namespace {
 // A trip whose two legs both take the carried items: the shipped carrying safehouse, then the raid. The players set off
 // when the test says so, as at a gate: each has its record, and says that it is ready to go. holdSeconds: the seat rules'.
 struct CarrySession final : CoopSession {
-    explicit CarrySession(const int endpoints, const std::size_t rules = Cooperation(), const std::optional<double> holdSeconds = std::nullopt)
-        : CoopSession(endpoints, 15.0, CarryTrip(holdSeconds), rules) {}
+    explicit CarrySession(const int endpoints, const std::size_t rules = Cooperation(), const std::optional<double> holdSeconds = std::nullopt,
+                          const double handInSeconds = 15.0)
+        : CoopSession(endpoints, handInSeconds, CarryTrip(holdSeconds), rules) {}
     static TripContent CarryTrip(const std::optional<double> holdSeconds) {
         const auto [content, expedition] =
             WithExpedition(HoldContent(holdSeconds), {Leg{0, ShippedStage("safehouse_carry")}, Leg{0, ShippedStage("raid")}});
@@ -1553,22 +1555,16 @@ TEST_CASE("world: next leg: cooperation: one that came along and stays away has 
 }
 
 TEST_CASE("world: next leg: the start waits for a Client to take its player over, its 60 s and a short hold too; with nobody connected it does not") {
-    CarrySession session(3, 0, 3.0);
+    // The test's Clients only load: their hand-ins are waited for.
+    CarrySession session(3, 0, 3.0, 600.0);
     SeatUser(session, 0, 1, 641);
     SeatUser(session, 1, 2, 642);
     session.Depart({1, 2});
     REQUIRE(session.MovedTo(1));
     REQUIRE(session.Arrived({0, 1}));
-    const auto keepWaiting = [&](const std::size_t endpoint) {
-        // A connection that hands nothing in is closed after 15 s: the test's Clients only load.
-        for (auto& [peer, since] : session.Match().ResourceMut<PW::SeatedPlayers>()->waiting) since = TickOf(session.Match());
-        return session.Connected(endpoint);
-    };
     SUBCASE("they load for 65 s: the match has not started, their seats are kept; then each plays") {
-        for (int i = 0; i < 65 * 64; ++i) {
-            session.Frame();
-            if (i % 64 == 0) REQUIRE(keepWaiting(0));
-        }
+        session.Frames(65 * 64);
+        REQUIRE((session.Connected(0) && session.Connected(1)));
         CHECK_FALSE_MESSAGE(session.Playing(), "[pvp-next-loading] the 60 s begin when the first one has come");
         CHECK_MESSAGE((session.CameAlong(1) && session.CameAlong(2)), "[pvp-next-loading] a hold of 3 s does not run while they load");
         session.HandIn(0, 641);
@@ -1637,10 +1633,30 @@ TEST_CASE("world: next leg: one cut off as it was settled finds the others on th
     session.HandIn(2, 662);
     REQUIRE_MESSAGE(session.FramesUntil([&] { return !session.Driver(2).outs.empty(); }, 60), "[pvp-next-late-settlement]");
     session.Frames(10);
-    CHECK_MESSAGE(session.Driver(2).left == 0, "[pvp-next-late-settlement] it is not told to leave");
+    CHECK_MESSAGE((session.Driver(2).left == 0 && session.Driver(2).outs.front().goesOn), "[pvp-next-late-settlement] it is not told to leave");
     session.HandIn(2, 663);
     REQUIRE_MESSAGE(session.FramesUntil([&] { return !session.Driver(2).receipts.empty(); }, 120), "[pvp-next-late-settlement]");
     CHECK_MESSAGE(PlayersOf(session.Match(), 2) == 1, "[pvp-next-late-settlement] seated with a new entry");
+}
+
+TEST_CASE("world: next leg: one settled and not connected as the others set off has left: it gets its settlement and is told so, also where the carried items go on") {
+    CarrySession session(3);
+    SeatUser(session, 0, 1, 671);
+    SeatUser(session, 1, 2, 672);
+    session.Extract(1, 2);
+    session.Close(1);
+    session.Frames(30);
+    session.Depart({1});
+    REQUIRE(session.MovedTo(1));
+    CHECK_MESSAGE(session.seats->Left(2), "[pvp-next-left-told]");
+    session.Connect(2, 2);
+    REQUIRE(session.FramesUntil([&] { return session.Connected(2); }));
+    session.HandIn(2, 672);
+    REQUIRE_MESSAGE(session.FramesUntil([&] { return !session.Driver(2).outs.empty(); }, 60), "[pvp-next-left-told] its settlement");
+    CHECK_MESSAGE((session.Driver(2).left == 1 && !session.Driver(2).outs.front().goesOn), "[pvp-next-left-told] with it, that it has left");
+    session.HandIn(2, 673);
+    CHECK_MESSAGE(session.FramesUntil([&] { return !session.Connected(2); }, 60), "[pvp-next-left-told] not seated again");
+    CHECK_MESSAGE(PlayersOf(session.Match(), 2) == 0, "[pvp-next-left-told]");
 }
 
 TEST_CASE("world: cooperation: one that is connected and not seated yet is waited for, until its hand-in is late") {

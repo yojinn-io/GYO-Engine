@@ -74,8 +74,9 @@ struct CarriedReceived final {
 
 // Match -> the settled player's Client (peer): the request it entered with, the entries the entry refused (as its
 // receipt said: a Client that missed the receipt takes them from here), what the player carries out, how its round
-// ended (a failed one carries out nothing), what the page after it says of it, and the Match World it was settled in
-// (net's generation: a Client that gets it late, on another leg, sees that it is not of this one).
+// ended (a failed one carries out nothing), what the page after it says of it, the Match World it was settled in (net's
+// generation), and whether the player goes on in the World that sends it, with a new entry (TakeHandIns; in the same
+// message: a LeftMatch may come later than this).
 struct CarriedOut final {
     static constexpr bool kInSummary = false;
     K::EntityId peer = 0;
@@ -85,6 +86,7 @@ struct CarriedOut final {
     RoundResult result = RoundResult::Extracted;
     RoundReport report{};
     std::uint32_t world = 0;
+    bool goesOn = false;
     friend bool operator==(const CarriedOut&, const CarriedOut&) = default;
 };
 

@@ -3339,7 +3339,8 @@ void BuildGame(O::WorldSetup& setup, const ClientOptions& options, const ScreenC
         exchange->SetPaused(solo && HoldsSoloGame(world.Resource<GamePageState>()->Current()));
         exchange->SetShowsInteractables(ShowsCheck(*world.Resource<ClientSettings>(), *world.Resource<DeveloperRights>(), &ClientSettings::showInteractables));
         // Multiplayer: the hand-in's sends asked so far (HandIn), and the leave's (LeaveByMenu), for the Sim World to send.
-        if (const HandInState& handIn = *world.Resource<HandInState>(); handIn.sends != 0) {
+        // Not one asked in the frame a new entry took the old one's place (WriteOutcome): what that carries is not read yet.
+        if (const HandInState& handIn = *world.Resource<HandInState>(); handIn.sent) {
             const EntryCarried& carried = *world.Resource<EntryCarried>();
             exchange->AskHandIn(PW::HandInCarried{carried.request, carried.items}, handIn.sends);
         }

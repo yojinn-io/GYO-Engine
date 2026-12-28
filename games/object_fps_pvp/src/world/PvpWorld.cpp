@@ -1143,6 +1143,11 @@ void LeaveAsDeadLater(SeatedPlayers& state, const K::EntityId player) {
     }
 }
 
+// The user's seat is vacant no more: it is not held for them either.
+void EndVacancy(SeatedPlayers& state, const MatchSeats& seats, const std::uint64_t user) {
+    if (state.vacant.erase(user) != 0 && seats.seats) seats.seats->Unhold(user);
+}
+
 // A vacant seat's player departs: its seat is no longer held, and its user has left the match. One whose round failed
 // leaves as dead (LeaveAsDead: what it holds stays as the death rules say).
 void DepartVacant(SeatedPlayers& state, const MatchSeats& seats, const std::uint64_t user, const RoundResult result, const HeldQuery& held,
@@ -1154,8 +1159,7 @@ void DepartVacant(SeatedPlayers& state, const MatchSeats& seats, const std::uint
     } else {
         Depart(vacant->second.player, held, despawn);
     }
-    state.vacant.erase(vacant);
-    if (seats.seats) seats.seats->Unhold(user);
+    EndVacancy(state, seats, user);
     NoteLeft(state, seats, user);
 }
 
@@ -1214,8 +1218,7 @@ struct HandInDesk final {
         state.pending.erase(peer);
         if (request == entry.request) {
             if (const auto vacant = state.vacant.find(user); vacant != state.vacant.end() && vacant->second.player == player) {
-                state.vacant.erase(vacant);
-                if (seats.seats) seats.seats->Unhold(user);
+                EndVacancy(state, seats, user);
                 LogSeat("taken over", user, tick);
             }
             TakeFromOther(peer, player, "a newer connection of the user took the player over");
@@ -1229,8 +1232,7 @@ struct HandInDesk final {
         TakeFromOther(peer, player, "left the match");
         if (state.byPeer.erase(peer) != 0) controls.template Remove<N::PeerControls>(peer);
         if (const auto vacant = state.vacant.find(user); vacant != state.vacant.end() && vacant->second.player == player) {
-            state.vacant.erase(vacant);
-            if (seats.seats) seats.seats->Unhold(user);
+            EndVacancy(state, seats, user);
         }
         LeaveAsDeadLater(state, player);
         NoteLeft(state, seats, user);
@@ -1271,8 +1273,7 @@ K::SystemResult LeaveOnRequest(K::MessageReader<N::FromPeer<LeaveMatch>> leaves,
             state.waiting.erase(leave->peer);
             if (const auto vacant = state.vacant.find(user); vacant != state.vacant.end()) {
                 LeaveAsDeadLater(state, vacant->second.player);
-                state.vacant.erase(vacant);
-                if (seats->seats) seats->seats->Unhold(user);
+                EndVacancy(state, *seats, user);
             }
             NoteLeft(state, *seats, user);
         }
@@ -1286,8 +1287,9 @@ K::SystemResult LeaveOnRequest(K::MessageReader<N::FromPeer<LeaveMatch>> leaves,
 //   - R is the request U's last round in an earlier World of the match settled (settledBefore): the settlement is sent
 //     again, on any stage: the connection may have ended before it came (pvp-extraction-loop declaration 2.5 (b)). On a
 //     stage that takes the carried items U goes on here with another request where the leg before took them too
-//     (cameCarrying: pvp-save-next-leg declaration 4.2). One that left the match since (Seats::LeaveAllBut), and any after a
-//     leg that took nothing, is told with it that it may leave (LeftMatch): it came for that only;
+//     (cameCarrying: pvp-save-next-leg declaration 4.2; CarriedOut::goesOn, where the team stays together). One that
+//     left the match since (Seats::LeaveAllBut), and any after a leg that took nothing, is told with it that it may
+//     leave (LeftMatch): it came for that only;
 //   - R is a request of U's already settled: the settlement is sent again (CarriedOut). The connection is not closed
 //     here: a Close now drops the reply queued this frame (net's Connection::Close sends only the Disconnect); it is
 //     never seated, so the wait closes it (waitForHandIn), and the Client leaves on the CarriedOut;
@@ -1315,8 +1317,10 @@ K::SystemResult TakeHandIns(K::MessageReader<N::FromPeer<HandInCarried>> handIns
             if (before->second.request == request) {
                 CarriedOut again = before->second;
                 again.peer = handIn->peer;
+                const bool mayPlay = state.waitForHandIn && state.cameCarrying && !HasLeft(*seats, user);
+                again.goesOn = mayPlay && state.waitsForTeam;
                 settlements.Send(std::move(again));
-                if (state.waitForHandIn && (!state.cameCarrying || HasLeft(*seats, user))) lefts.Send(LeftMatch{handIn->peer});
+                if (state.waitForHandIn && !mayPlay) lefts.Send(LeftMatch{handIn->peer});
                 continue;
             }
             // Its user has that settlement written, or it would hand the same request in.
@@ -1475,8 +1479,7 @@ K::SystemResult SeatPlayers(K::MessageReader<N::PeerConnected> connected, K::Mes
         if (!player) {
             if (const auto vacant = state.vacant.find(joined->userId); vacant != state.vacant.end()) {
                 player = vacant->second.player;
-                state.vacant.erase(vacant);
-                if (seats->seats) seats->seats->Unhold(joined->userId);
+                EndVacancy(state, *seats, joined->userId);
                 LogSeat("taken over", joined->userId, tick->value);
             }
         }
@@ -1586,7 +1589,9 @@ K::SystemResult SeatCarriedOn(Walls walls, K::Res<GameRules> rules, K::Res<O::Wo
     SeatedPlayers& state = seated.Get();
     std::vector<PlayerBody> living;
     for (auto& [user, came] : std::exchange(state.carriedOn, {})) {
-        auto id = SpawnEntering(user, PlanCarried(*rules, user, came.items), living, walls, *rules, tick->value, spawn, spawnItem, commands);
+        const CarriedPlan plan = PlanCarried(*rules, user, came.items);
+        GYO_ASSERT(plan.refused.empty() && "what a player held on one leg it can hold on the next: the content is the same");
+        auto id = SpawnEntering(user, plan, living, walls, *rules, tick->value, spawn, spawnItem, commands);
         if (!id) return Base::Err(std::move(id).error());
         state.entries[user] = HandInEntry{came.request, std::move(came.refused), *id};
         state.vacant[user] = VacantSeat{*id, tick->value, true};
@@ -1736,7 +1741,7 @@ K::SystemResult MoveOnTogether(K::Res<GameRules> rules, K::Res<WT::Tick> tick, K
     const std::uint64_t limit = sim::TicksFor(rules->tables.afterExtract.awaySeconds, static_cast<std::uint64_t>(fixed->accumulator.Step()));
     bool awaited = false;
     for (const auto& [user, seat] : seated->vacant) {
-        if (AwayTicks(seat, *info, tick->value).value_or(0) < limit) {
+        if (const auto away = AwayTicks(seat, *info, tick->value); !away || *away < limit) {
             awaited = true;
         } else {
             ends.Send(EndRound{user, RoundResult::Failed});
@@ -1870,8 +1875,7 @@ K::SystemResult SettleRounds(K::MessageReader<EndRound> ends, K::Query<K::Read<O
         if (const auto away = state.vacant.find(end->userId);
             !found && !failed && away != state.vacant.end() && over.Contains(away->second.player)) {
             found = {0, away->second.player};
-            state.vacant.erase(away);
-            if (seats->seats) seats->seats->Unhold(end->userId);
+            EndVacancy(state, *seats, end->userId);
         }
         if (!found) {
             DepartVacant(state, *seats, end->userId, end->result, held, despawn);
