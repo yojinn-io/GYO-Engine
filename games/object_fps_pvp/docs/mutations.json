@@ -1530,9 +1530,9 @@
    "guards": [
     "port declaration segment 6 (PV17, recoil)"
    ],
-   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
-   "find": "            shown = bracket.end ? Blend(history.samples[bracket.start], history.samples[*bracket.end], bracket.fraction)\n                                : history.samples[bracket.start];\n",
-   "replace": "            shown = history.samples[bracket.start];\n",
+   "file": "games/object_fps_pvp/src/client/RemoteView.hpp",
+   "find": "    return bracket.end ? Blend(history.samples[bracket.start], history.samples[*bracket.end], bracket.fraction)\n                       : history.samples[bracket.start];\n",
+   "replace": "    return history.samples[bracket.start];\n",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: the other player walks smoothly*",
    "expect": "pvp-interp-smooth"
@@ -1609,7 +1609,7 @@
    "guards": [
     "port declaration segment 6 (PV17, recoil); design review"
    ],
-   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "file": "games/object_fps_pvp/src/client/RemoteView.cpp",
    "find": "        return present::RemotePose{sample.body->feet, sample.body->yaw, sample.body->pitch, sample.combat ? sample.combat->lifeTick : 0};\n",
    "replace": "        return present::RemotePose{sample.body->feet, sample.body->yaw, sample.body->pitch, 0};\n",
    "target": "gyo_object_fps_pvp_client_tests",
@@ -1622,9 +1622,9 @@
    "guards": [
     "port declaration segment 6 (PV17, recoil); design review"
    ],
-   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
-   "find": "        if (history.goneAt && (!timed || view.timeline.tick >= static_cast<double>(*history.goneAt))) {\n",
-   "replace": "        if (history.goneAt) {\n",
+   "file": "games/object_fps_pvp/src/client/RemoteView.hpp",
+   "find": "    return history.goneAt && (!timeline.synced || timeline.tick >= static_cast<double>(*history.goneAt));\n",
+   "replace": "    return history.goneAt && timeline.tick >= 0.0;\n",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: the other player's stand-in goes*",
    "expect": "pvp-interp-despawn"
@@ -6831,8 +6831,8 @@
     "overhead-ui-followup-declaration 3.1"
    ],
    "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
-   "find": "                 targets.Get<PW::TargetState>(h.marked->target))) {",
-   "replace": "                 nullptr)) {",
+   "find": "                 targets.Get<PW::TargetState>(h.marked->target), monsters",
+   "replace": "                 nullptr, monsters",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: overhead: a nameless target in front*",
    "expect": "pvp-kill-target-client"
@@ -6844,8 +6844,8 @@
     "overhead-ui-followup-declaration 3.1"
    ],
    "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
-   "find": "    const K::EntityId on = AimedAt(*ray, kFar, occluders->View(), characters->shapes);",
-   "replace": "    const K::EntityId on = AimedAt(*ray, kFar, Occluders{}, characters->shapes);",
+   "find": "AimedAt(*ray, kFar, occluders->View(), bodies);",
+   "replace": "AimedAt(*ray, kFar, Occluders{}, bodies);",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: overhead: a nameless target in front*",
    "expect": "pvp-overhead-aim-blocked"
@@ -19573,7 +19573,7 @@
    "replace": "if (kind->parts.list.empty() && !std::all_of(",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: kinds: a kind that does not load*",
-   "expect": "mb\\-kinds\\-refused"
+   "expect": "mb\\-kinds\\-refused|GYO_ASSERT failed: box\\.kind"
   },
   {
    "id": "mb-default-weapon-players-only",
