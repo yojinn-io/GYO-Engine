@@ -27,10 +27,5 @@
   "tests/common/CMakeLists.txt"
  ],
  "mutant_lists": "*mutations*.json",
- "mutant_review_ignores": [
-  "id",
-  "what",
-  "guards"
- ],
  "handoff_rows_since": "1bf83d244"
 }
