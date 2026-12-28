@@ -164,6 +164,10 @@ TEST_CASE("what makes a file outside of the batch wrong stays, by what the place
     CHECK(all.Judge({}, Answer(all, {ErrorIn("characters/player/character.json", "body")})));
     CHECK(all.Held().size() == 3);
     CHECK(Going(all).empty());
+    // It has the crate, and the crate has the kit: either may be why.
+    Batch through = given.Of({given.But(kCrate, "\"version\": 1", "\"version\":  1"), given.But(kKit, "[5, 50]", "[5, 40]")});
+    CHECK(through.Judge({}, Answer(through, {ErrorIn(kTown, "table", 801)})));
+    CHECK(Held(through) == Said{kCrate + " save.draft_breaks " + kTown, kKit + " save.draft_breaks " + kTown});
 }
 
 TEST_CASE("what was wrong before holds nothing back, and neither does what is told of no file") {
@@ -344,6 +348,24 @@ TEST_CASE("one no index has does not wait for the index of others, and a draft t
     CHECK(*stays.AfterOf(kLoot) == given.Text(kLoot));
     given.example.Write(kLoot, R"({"version": 1})");
     CHECK(given.Of({wrong}, {given.Tables({"kit.json", "crate.json"})}).Writes().empty());
+}
+
+TEST_CASE("what is referred to is written first, whatever the description's order of the kinds") {
+    const Given given("batch-kinds");
+    const fs::path file = given.example.root / "editor/description.json";
+    std::string text = ReadFile(file);
+    const auto begins = [&](const std::string& kind) { return text.rfind("    {\n", text.find("\"name\": \"" + kind + "\",\n")); };
+    const std::size_t weapons = begins("weapons"), items = begins("items"), tables = begins("loot_tables");
+    REQUIRE((weapons < items && items < tables && tables < text.size()));
+    WriteFile(file, text.substr(0, weapons) + text.substr(items, tables - items) + text.substr(weapons, items - weapons) + text.substr(tables));
+    const std::string item = "items/nailer/item.json";
+    const Batch batch = given.Of({given.But(item, "ネイラー", "ネイル"), given.But(kNailer, "16.125", "20")});
+    REQUIRE(Going(batch).size() == 2);
+    const std::vector<Part> writes = batch.Writes();
+    const auto weapon = std::ranges::find(writes, kNailer, &Part::path);
+    CHECK(weapon < std::ranges::find(writes, item, &Part::path));
+    CHECK(weapon != writes.end());
+    CHECK(WithId("{id}/{id}.json", "inn") == "inn/inn.json");
 }
 
 TEST_CASE("the files no catalog has are told") {
