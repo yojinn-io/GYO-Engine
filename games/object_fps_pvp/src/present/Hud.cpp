@@ -82,7 +82,7 @@ void HealthLoss::Observe(const std::uint64_t lifeGeneration, const std::uint32_t
 Ammo AmmoOf(const std::uint32_t rounds, const std::uint32_t capacity, const bool reloading, const float lowShare) noexcept {
     if (reloading) return Ammo::Reloading;
     if (rounds == 0) return Ammo::Empty;
-    return static_cast<float>(rounds) <= static_cast<float>(capacity) * lowShare ? Ammo::Low : Ammo::Enough;
+    return static_cast<float>(rounds) / static_cast<float>(capacity) <= lowShare ? Ammo::Low : Ammo::Enough;
 }
 
 } // namespace object_fps_pvp::present

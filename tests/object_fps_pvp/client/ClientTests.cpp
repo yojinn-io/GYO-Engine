@@ -17236,6 +17236,8 @@ TEST_CASE("client: hud: the weapons in their slots' order, the one in hand highe
     match.Insert(GiveItem(match, 6'710'001, "patchwood_ak", own, 2), PW::Magazine{7});
     REQUIRE(FramesUntil(setup, [&] { return HudWord(setup, "other_name#1") == "パッチウッド AK"; }));
     CHECK_MESSAGE((HudWord(setup, "other_key_name#1") == "2" && HudWord(setup, "other_rounds#1") == "7" && HudWord(setup, "held_name#0") == "ネイラー"), "[pvp-hud-weapon-order]");
+    CHECK_MESSAGE((HudBoxes(setup).at("weapon_row#0").height == doctest::Approx(76.0F * kUnit) &&
+                   HudBoxes(setup).at("weapon_row#1").height == doctest::Approx(44.0F * kUnit)), "[pvp-hud-weapon-heights]");
     TapKey(setup, I::KeyCode::Digit2);
     REQUIRE_MESSAGE(FramesUntil(setup, [&] { return HudWord(setup, "held_name#1") == "パッチウッド AK"; }, 200), "[pvp-hud-weapon-order]");
     const auto boxes = HudBoxes(setup);
