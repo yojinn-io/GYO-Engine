@@ -142,7 +142,7 @@ TEST_CASE("world: check: every object of a scene that does not read is said, by 
 
     const PW::ItemTables items{ShippedContent()->weapons, ShippedContent()->items};
     std::string error;
-    CHECK_FALSE(PW::ParseScene(scene, PW::SceneKinds(), {.items = items, .loot = ShippedContent()->loot}, error).has_value());
+    CHECK_FALSE(PW::ParseScene(scene, PW::SceneKinds(), {.items = items, .loot = ShippedContent()->loot, .monsterSpawns = {}}, error).has_value());
     CHECK_MESSAGE(error == read.problems.front().what.detail, "[pvp-check-first] ParseScene: " << error);
     content.folder.Write(kScene, scene);
     CHECK_FALSE(PW::LoadGameContent(content.folder.root.string(), error).has_value());
