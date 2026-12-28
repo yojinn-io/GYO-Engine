@@ -5,8 +5,9 @@
 #include <doctest/doctest.h>
 
 #include "../world/ChestTestSupport.hpp"
-#include "client/SceneLight.hpp"
+#include "../world/PortalRoomSupport.hpp"
 #include "../world/WorldTestSupport.hpp"
+#include "client/SceneLight.hpp"
 
 #include "object_fps_pvp/character/CharacterRig.hpp"
 #include "object_fps_pvp/client/Console.hpp"
@@ -2147,6 +2148,8 @@ namespace {
 bool CanvasShown(Setup& setup, std::string_view canvas);
 void TapTab(Setup& setup);
 void TapE(Setup& setup);
+// To an extraction point and out by it, the single player's game over (below).
+void ExtractSolo(Setup& setup);
 
 } // namespace
 
@@ -4014,7 +4017,7 @@ namespace {
 
 } // namespace
 
-TEST_CASE("client: single player: the room, a game without a server, the pause, the evacuation settles the save") {
+TEST_CASE("client: single player: the room, a game without a server, the pause, the leaving counts in the save") {
     TempDirectory directory;
     Setup setup(1, 4, 0, PC::ScreenChange{}, directory.Utf8(), std::nullopt, {}, 0, {}, nullptr, AllOnField());
     const auto noSocket = [&setup] { return !setup.client->Buffer().Find<N::NetService>()->UdpAddress().has_value(); };
@@ -4109,22 +4112,19 @@ TEST_CASE("client: single player: the room, a game without a server, the pause, 
             if (state != nullptr && state->shown) break;
             setup.Frames(1);
         }
-        CHECK_MESSAGE(setup.Binding("evacuate_label") == "撤退する", "[pvp-extract-withdraw] no point to extract at: " << setup.Binding("evacuate_label"));
-        // 撤退する, the last button (the focus is on 続ける): evacuates.
+        CHECK_MESSAGE(setup.Binding("evacuate_label") == "撤離せずに戻る", "[pvp-extract-withdraw] no point to extract at, no other words: " << setup.Binding("evacuate_label"));
+        // The last button (the focus is on 続ける): leaves.
         PressWayOut(setup);
-        REQUIRE_MESSAGE(setup.Screen().screen == PC::Screen::Menu, "[pvp-solo-evacuate] back to the menu: " << setup.Binding("status"));
+        REQUIRE_MESSAGE(setup.Screen().screen == PC::Screen::SoloRoom, "[pvp-solo-evacuate] back to the room: " << setup.Binding("status"));
         CHECK_MESSAGE(setup.Screen().status.find("記録しました") != std::string::npos, setup.Screen().status);
-        CHECK_MESSAGE(!HasResource<PW::GameRules>(setup.Solo()), "the menu's Solo World plays nothing");
-        REQUIRE_MESSAGE(std::filesystem::exists(PC::SavePath(directory.Utf8())), "[pvp-solo-saved] the evacuation wrote the save");
+        CHECK_MESSAGE(!HasResource<PW::GameRules>(setup.Solo()), "the room's Solo World plays nothing");
+        REQUIRE_MESSAGE(std::filesystem::exists(PC::SavePath(directory.Utf8())), "[pvp-solo-saved] the leaving wrote the save");
         const auto save = PC::ReadSave(PC::SavePath(directory.Utf8()));
         REQUIRE_MESSAGE(save.has_value(), "[pvp-solo-saved]");
         CHECK_MESSAGE(save->record.games == static_cast<std::uint64_t>(game), "[pvp-solo-games] " << save->record.games);
         CHECK_MESSAGE(save->record.deaths == 1, "[pvp-solo-deaths] the first game's death: " << save->record.deaths);
-        CHECK_MESSAGE(save->carried.empty(), "[pvp-solo-saved] the player had nothing: core PvP writes that back");
+        CHECK_MESSAGE(save->body.items.empty(), "[pvp-solo-saved] the player had nothing");
         // The room reads it.
-        setup.Load();
-        setup.Press(I::KeyCode::Enter);
-        REQUIRE(setup.Screen().screen == PC::Screen::SoloRoom);
         setup.Load();
         CHECK_MESSAGE(setup.Binding("record") == "戦績：出撃 " + std::to_string(game) + " 回・死亡 1 回", "[pvp-solo-record] " << setup.Binding("record"));
     }
@@ -4147,8 +4147,8 @@ void PlaySolo(Setup& setup) {
                     "the game took the pointer as the loading screen went");
 }
 
-// The pause page's 撤退する, as the player evacuates.
-void EvacuateSolo(Setup& setup) {
+// The pause page's way out, by its words: the game left, back in the room.
+void LeaveSolo(Setup& setup, const std::string& words) {
     setup.Press(I::KeyCode::Escape);
     setup.Frames(2);
     for (int i = 0; i < 400; ++i) {
@@ -4157,14 +4157,34 @@ void EvacuateSolo(Setup& setup) {
         setup.Frames(1);
     }
     REQUIRE(setup.Client().Get<GYO::Engine::Ui::UiRoot>(setup.Root())->canvas == "pause");
+    CHECK_MESSAGE(setup.Binding("evacuate_label") == words, "[pvp-solo-leave] " << setup.Binding("evacuate_label"));
     PressWayOut(setup);
-    REQUIRE_MESSAGE(setup.Screen().screen == PC::Screen::Menu, "evacuated: " << setup.Screen().status);
+    REQUIRE_MESSAGE(setup.Screen().screen == PC::Screen::SoloRoom, "[pvp-solo-leave] " << setup.Screen().status);
+}
+
+// The own player killed once (it respawns some steps later, alive again).
+void DieOnce(Setup& setup) {
+    K::World& solo = setup.Solo();
+    const K::EntityId own = PW::OwnPlayer(solo);
+    PW::PlayerCombat dead = *solo.Get<PW::PlayerCombat>(own);
+    dead.hp = 0;
+    dead.life = object_fps_pvp::sim::LifeState::Dead;
+    dead.respawnTick = TickOf(solo) + 10;
+    solo.Insert(own, dead);
+    setup.Frames(16);
+    REQUIRE(solo.Get<PW::PlayerCombat>(own)->life == object_fps_pvp::sim::LifeState::Alive);
+}
+
+// PlaySolo on a big map, which takes longer to read.
+void PlayBig(Setup& setup) {
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return PC::StatusOf(setup.Client()).playing; }, 20'000), "the map was read");
+    PlaySolo(setup);
 }
 
 // A save whose carried list has the Nailer, a stack and an entry the entry refuses (no such item).
 PC::PlayerSave EnteringSave() {
     PC::PlayerSave save;
-    save.carried = {{"nailer_v2", "primary", 7, 0}, {"nail_ammo", "pocket_2", 0, 30}, {"ghost", "secondary", 0, 0}};
+    save.body.items = {{"nailer_v2", "primary", 7, 0}, {"nail_ammo", "pocket_2", 0, 30}, {"ghost", "secondary", 0, 0}};
     save.stash = {{"nail_ammo", 0, 5}};
     save.record = {1, 4};
     return save;
@@ -4172,21 +4192,21 @@ PC::PlayerSave EnteringSave() {
 
 } // namespace
 
-TEST_CASE("client: single player: the save's carried list is the player's; a refused entry goes to the stash; core PvP writes back what it has") {
+TEST_CASE("client: single player: the save's carried list is the player's; a refused entry goes to the stash; taken out, what it has is written back") {
     TempDirectory directory;
     const std::string path = PC::SavePath(directory.Utf8());
     REQUIRE(PC::WriteSave(path, EnteringSave()).has_value());
-    Setup setup(1, 4, 0, PC::ScreenChange{}, directory.Utf8(), std::nullopt, {}, 0, {}, nullptr, AllOnField());
+    Setup setup(1, 4, 0, PC::ScreenChange{}, directory.Utf8());
     setup.Load();
     setup.Press(I::KeyCode::Enter);  // シングルプレイ
     REQUIRE(setup.Screen().screen == PC::Screen::SoloRoom);
     setup.Load();
     CHECK_MESSAGE(setup.Binding("record") == "戦績：出撃 1 回・死亡 4 回", "[sv-solo-record-shown] " << setup.Binding("record"));
-    ChooseMap(setup, "pvp_training_v1");
+    ChooseMap(setup, "kiriyu_extraction_250m");
     setup.Press(I::KeyCode::Enter);  // 開始
     REQUIRE_MESSAGE(setup.Screen().screen == PC::Screen::SoloGame, "[sv-solo-entry] " << setup.Binding("status"));
-    CHECK_MESSAGE(setup.Screen().carried == EnteringSave().carried, "[sv-solo-entry] the save's carried list, as the room read it");
-    PlaySolo(setup);
+    CHECK_MESSAGE(setup.Screen().carried == EnteringSave().body.items, "[sv-solo-entry] the save's carried list, as the room read it");
+    PlayBig(setup);
     K::World& solo = setup.Solo();
     const K::EntityId own = PW::OwnPlayer(solo);
     REQUIRE(own != 0);
@@ -4199,86 +4219,86 @@ TEST_CASE("client: single player: the save's carried list is the player's; a ref
     // The refused entry is in the stash, the others stay carried, the record as it was: one write.
     auto save = PC::ReadSave(path);
     REQUIRE(save.has_value());
-    CHECK_MESSAGE(save->carried == (std::vector<PW::CarriedItem>{EnteringSave().carried[0], EnteringSave().carried[1]}), "[sv-solo-refused-moved]");
+    CHECK_MESSAGE(save->body.items == (std::vector<PW::CarriedItem>{EnteringSave().body.items[0], EnteringSave().body.items[1]}), "[sv-solo-refused-moved]");
     CHECK_MESSAGE(save->stash == (std::vector<PC::StashedItem>{{"nail_ammo", 0, 5}, {"ghost", 0, 0}}), "[sv-solo-refused-moved]");
     CHECK(save->record == (PC::PlayerRecord{1, 4}));
     const std::string afterEntry = FileText(path);
     setup.Frames(10);
     CHECK_MESSAGE(FileText(path) == afterEntry, "[sv-solo-refused-once] not written again");
-    // Killed once (it respawns with its items), five rounds fired after (as the game would), then the evacuation: the
-    // carried list is what the player has now.
-    PW::PlayerCombat dead = *solo.Get<PW::PlayerCombat>(own);
-    dead.hp = 0;
-    dead.life = object_fps_pvp::sim::LifeState::Dead;
-    dead.respawnTick = TickOf(solo) + 10;
-    solo.Insert(own, dead);
-    setup.Frames(16);
-    REQUIRE(solo.Get<PW::PlayerCombat>(own)->life == object_fps_pvp::sim::LifeState::Alive);
+    // Killed once (it respawns with its items), five rounds fired after (as the game would), then out by an
+    // extraction point: the carried list is what the player has now.
+    DieOnce(setup);
     REQUIRE_MESSAGE(PW::ItemInSlot(solo, own, 1) == nailer, "the Nailer stays with the player through its death");
     solo.GetMut<PW::Magazine>(nailer)->rounds = 2;
     setup.Frames(2);
-    EvacuateSolo(setup);
+    ExtractSolo(setup);
     save = PC::ReadSave(path);
     REQUIRE(save.has_value());
-    CHECK_MESSAGE(save->carried == (std::vector<PW::CarriedItem>{{"nailer_v2", "primary", 2, 0}, {"nail_ammo", "pocket_2", 0, 30}}),
+    CHECK_MESSAGE(save->body.items == (std::vector<PW::CarriedItem>{{"nailer_v2", "primary", 2, 0}, {"nail_ammo", "pocket_2", 0, 30}}),
                   "[sv-solo-write-back] " << FileText(path));
     CHECK_MESSAGE(save->stash == (std::vector<PC::StashedItem>{{"nail_ammo", 0, 5}, {"ghost", 0, 0}}), "[sv-solo-stash-kept] " << FileText(path));
     CHECK_MESSAGE(save->record == (PC::PlayerRecord{2, 5}), "[sv-solo-record] " << save->record.games << " " << save->record.deaths);
 }
 
-TEST_CASE("client: single player: refused entries that cannot be moved to the stash at the entry are moved by the evacuation") {
+TEST_CASE("client: single player: refused entries that cannot be moved to the stash at the entry are moved as it is taken out; left by the pause they stay carried, and it is said") {
     TempDirectory directory;
     const std::string path = PC::SavePath(directory.Utf8());
     REQUIRE(PC::WriteSave(path, EnteringSave()).has_value());
-    const PC::ScreenChange game{.screen = PC::Screen::SoloGame, .arena = "pvp_training_v1", .stage = "field", .carried = EnteringSave().carried};
+    const PC::ScreenChange game{.screen = PC::Screen::SoloGame, .arena = "kiriyu_extraction_250m", .stage = "field", .carried = EnteringSave().body.items};
     Setup setup(1, 4, 0, game, directory.Utf8());
     // The player's directory becomes a file while the player is made: the save at its path can be neither read nor written.
     const std::filesystem::path moved = directory.path.string() + ".moved";
     std::filesystem::rename(directory.path, moved);
     { std::ofstream(directory.path, std::ios::binary) << "not a directory"; }
-    PlaySolo(setup);
+    PlayBig(setup);
     setup.Frames(4);
     const std::string atEntry = FileText((moved / "save.json").string());
     std::filesystem::remove(directory.path);
     std::filesystem::rename(moved, directory.path);
     CHECK_MESSAGE(PC::ReadSave(path).value() == EnteringSave(),
                   "[sv-solo-stash-retried] the entry's write failed: the save as it was " << atEntry);
-    EvacuateSolo(setup);
-    const auto save = PC::ReadSave(path);
-    REQUIRE(save.has_value());
-    CHECK_MESSAGE(save->carried == (std::vector<PW::CarriedItem>{EnteringSave().carried[0], EnteringSave().carried[1]}),
-                  "[sv-solo-stash-retried] " << FileText(path));
-    CHECK_MESSAGE(save->stash == (std::vector<PC::StashedItem>{{"nail_ammo", 0, 5}, {"ghost", 0, 0}}),
-                  "[sv-solo-stash-retried] " << FileText(path));
+    SUBCASE("left by the pause") {
+        LeaveSolo(setup, "撤離せずに戻る");
+        PC::PlayerSave after = EnteringSave();
+        after.record.games += 1;
+        CHECK_MESSAGE(PC::ReadSave(path).value() == after, "[sv-solo-stash-retried] still carried, for the next entry: " << FileText(path));
+        CHECK_MESSAGE(setup.Screen().status.find("倉庫に移せません") != std::string::npos, "[sv-solo-stash-retried] " << setup.Screen().status);
+    }
+    // No return in the part above: doctest runs a later part only when the run of an earlier one reaches it.
+    SUBCASE("taken out") {
+        ExtractSolo(setup);
+        const auto save = PC::ReadSave(path);
+        REQUIRE(save.has_value());
+        CHECK_MESSAGE(save->body.items == (std::vector<PW::CarriedItem>{EnteringSave().body.items[0], EnteringSave().body.items[1]}),
+                      "[sv-solo-stash-retried] " << FileText(path));
+        CHECK_MESSAGE(save->stash == (std::vector<PC::StashedItem>{{"nail_ammo", 0, 5}, {"ghost", 0, 0}}),
+                      "[sv-solo-stash-retried] " << FileText(path));
+    }
 }
 
 // What a single player's game brings back replaces the carried list, and the receipt of the multiplayer game still open
-// would then empty it (quest-core declaration 2.6).
-TEST_CASE("client: single player: while a multiplayer game's hand-in has no receipt in the save, no game takes the carried list") {
+// would then empty it (quest-core declaration 2.6): that game is given up first, where the save is used. Not covered: a
+// match that took the items while its receipt was never written (save-mark declaration 4: they are then in both).
+TEST_CASE("client: single player: no game that uses the save is entered with a multiplayer game still open in it; the training ground leaves it") {
     TempDirectory directory;
     const std::string path = PC::SavePath(directory.Utf8());
     PC::PlayerSave save = EnteringSave();
-    save.entry = PC::SaveEntry{7, 9, 1, PC::EntryAddress{"127.0.0.1:40000"}, std::nullopt, false};
+    save.body.match = PC::SaveEntry{7, 9, 1, PC::EntryAddress{"127.0.0.1:40000"}, std::nullopt, false};
     // The field takes the carried list; as shipped, the training ground reads nothing of it and the safehouse shows a copy.
     bool takes = true;
-    bool enters = false;
+    bool uses = true;
     std::string map = "pvp_training_v1";
     SUBCASE("handed in, no receipt") {}
     SUBCASE("handed in, no receipt: a stage that takes nothing") {
         takes = false;
-        enters = true;
+        uses = false;
     }
     SUBCASE("handed in, no receipt: the safehouse") {
         takes = false;
-        enters = true;
         map = "safehouse_team";
     }
-    SUBCASE("the receipt written") {
-        save.entry->received = true;
-        enters = true;
-    }
+    SUBCASE("the receipt written") { save.body.match->received = true; }
     REQUIRE(PC::WriteSave(path, save).has_value());
-    const std::string before = FileText(path);
     Setup setup(1, 4, 0, PC::ScreenChange{}, directory.Utf8(), std::nullopt, {}, 0, {}, nullptr, takes ? AllOnField() : ShippedContent());
     setup.Load();
     setup.Press(I::KeyCode::Enter);  // シングルプレイ
@@ -4286,12 +4306,13 @@ TEST_CASE("client: single player: while a multiplayer game's hand-in has no rece
     setup.Load();
     ChooseMap(setup, map);
     setup.Press(I::KeyCode::Enter);  // 開始
-    setup.Frames(2);
-    CHECK_MESSAGE((setup.Screen().screen == PC::Screen::SoloGame) == enters, "[qc-unsettled-solo] " << setup.Binding("status"));
-    if (!enters) {
-        CHECK_MESSAGE(setup.Binding("status") == "前の対戦の持ち物がまだ確定していません。ゲームを起動し直してください", "[qc-unsettled-solo] " << setup.Binding("status"));
-        CHECK_MESSAGE(FileText(path) == before, "[qc-unsettled-solo] the save as it was");
-    }
+    CHECK_MESSAGE(setup.Screen().screen == PC::Screen::SoloGame, "[qc-unsettled-solo] " << setup.Binding("status"));
+    PC::PlayerSave after = save;
+    if (uses) after.body.match.reset();
+    if (uses && save.body.match->received) after.record.deaths += 1;
+    const auto now = PC::ReadSave(path);
+    REQUIRE(now.has_value());
+    CHECK_MESSAGE(*now == after, "[qc-unsettled-solo] " << FileText(path));
 }
 
 TEST_CASE("client: training: a single player's game on the training stage reads and writes nothing of the save") {
@@ -4314,14 +4335,45 @@ TEST_CASE("client: training: a single player's game on the training stage reads 
     const K::EntityId own = PW::OwnPlayer(solo);
     REQUIRE(own != 0);
     CHECK_MESSAGE(PW::ItemInSlot(solo, own, 1) == 0, "[pvp-train-solo-reads] nothing in hand");
-    PW::PlayerCombat dead = *solo.Get<PW::PlayerCombat>(own);
-    dead.hp = 0;
-    dead.life = object_fps_pvp::sim::LifeState::Dead;
-    dead.respawnTick = TickOf(solo) + 10;
-    solo.Insert(own, dead);
-    setup.Frames(16);
-    EvacuateSolo(setup);
+    DieOnce(setup);
+    LeaveSolo(setup, "部屋に戻る");
     CHECK_MESSAGE(FileText(path) == before, "[pvp-train-solo-writes] the save untouched: " << FileText(path));
+}
+
+// Left by the pause, a round is given up wherever it is played: the map's extraction point decides nothing (save-mark
+// declaration 2.3).
+TEST_CASE("client: single player: a game left by the pause leaves the carried items and the stash as they were, with or without an extraction point") {
+    TempDirectory directory;
+    const std::string path = PC::SavePath(directory.Utf8());
+    std::string map = "kiriyu_extraction_250m";
+    SUBCASE("a map with an extraction point") {}
+    SUBCASE("a map without one") { map = "pvp_corners_v1"; }
+    PC::PlayerSave start = EnteringSave();
+    start.body.items.pop_back();
+    REQUIRE(PC::WriteSave(path, start).has_value());
+    Setup setup(1, 4, 0, PC::ScreenChange{}, directory.Utf8());
+    setup.Load();
+    setup.Press(I::KeyCode::Enter);  // シングルプレイ
+    REQUIRE(setup.Screen().screen == PC::Screen::SoloRoom);
+    setup.Load();
+    ChooseMap(setup, map);
+    setup.Press(I::KeyCode::Enter);  // 開始
+    REQUIRE(setup.Screen().screen == PC::Screen::SoloGame);
+    PlayBig(setup);
+    // Rounds used, nails found, killed once.
+    K::World& solo = setup.Solo();
+    const K::EntityId own = PW::OwnPlayer(solo);
+    solo.GetMut<PW::Magazine>(PW::ItemInSlot(solo, own, 1))->rounds = 2;
+    solo.GetMut<PW::Stack>(PW::ItemInSlot(solo, own, 4))->count = 45;
+    DieOnce(setup);
+    LeaveSolo(setup, "撤離せずに戻る");
+    CHECK_MESSAGE(setup.Screen().expedition == map, "[pvp-solo-leave] the same map chosen: " << setup.Screen().expedition);
+    CHECK_MESSAGE(setup.Screen().status == "撤離せずに戻りました（死亡 1 回）。記録しました", "[pvp-solo-leave] " << setup.Screen().status);
+    PC::PlayerSave after = start;
+    after.record = {start.record.games + 1, start.record.deaths + 1};
+    const auto now = PC::ReadSave(path);
+    REQUIRE(now.has_value());
+    CHECK_MESSAGE(*now == after, "[pvp-solo-leave] " << FileText(path));
 }
 
 TEST_CASE("client: single player: a save that does not read keeps the player in the room, unwritten; a game left midway writes nothing") {
@@ -4347,7 +4399,7 @@ TEST_CASE("client: single player: a save that does not read keeps the player in 
     CHECK_MESSAGE(FileText(path) == broken, "[sv-solo-unreadable-kept]");
     // A save that reads (nothing refused): played, the player killed, then the game left without the evacuation.
     PC::PlayerSave readable = EnteringSave();
-    readable.carried.pop_back();
+    readable.body.items.pop_back();
     REQUIRE(PC::WriteSave(path, readable).has_value());
     const std::string before = FileText(path);
     setup.Press(I::KeyCode::Enter);  // 開始
@@ -4792,9 +4844,9 @@ TEST_CASE("client: name: the settings' name, or the host name's first label; the
     for (const std::optional<std::string>& name : {std::optional<std::string>{}, std::optional<std::string>{""}, std::optional<std::string>{"名前 \"q\""}}) {
         PC::ClientSettings chosen;
         chosen.name = name;
-        const auto decoded = PC::DecodeSettings(PC::EncodeSettings(chosen), error);
+        const auto decoded = PC::DecodeSettings(PC::EncodeSettings(chosen).value(), error);
         REQUIRE_MESSAGE(decoded.has_value(), error);
-        CHECK_MESSAGE(decoded->name == name, "[pvp-settings-name] " << PC::EncodeSettings(chosen));
+        CHECK_MESSAGE(decoded->name == name, "[pvp-settings-name] " << PC::EncodeSettings(chosen).value());
     }
     const auto old = PC::DecodeSettings("{\"version\":1,\"resolution\":[1280,720],\"windowMode\":\"windowed\",\"vsync\":true}", error);
     REQUIRE_MESSAGE(old.has_value(), error);
@@ -6561,7 +6613,7 @@ TEST_CASE("client: inventory: the merchant's pack, gun and boxes go to the field
     }
     const auto start = PC::ReadSave(path);
     REQUIRE(start.has_value());
-    Setup setup(1, 4, 0, PC::ScreenChange{.screen = PC::Screen::SoloGame, .arena = "pvp_training_v1", .stage = "field", .carried = start->carried},
+    Setup setup(1, 4, 0, PC::ScreenChange{.screen = PC::Screen::SoloGame, .arena = "pvp_training_v1", .stage = "field", .carried = start->body.items},
                 directory.Utf8());
     PlaySolo(setup);
     K::World& solo = setup.Solo();
@@ -7121,43 +7173,6 @@ std::string FocusedElement(Setup& setup) {
 
 } // namespace
 
-TEST_CASE("client: the pause's settings: the performance overlay shown or hidden once applied, and saved") {
-    TempDirectory directory;
-    const std::string path = directory.Utf8() + "/settings.json";
-    Setup setup(1, 4, 0, std::nullopt, {}, std::nullopt, {}, 0, [&path](PC::ClientStart& start) { start.settingsPath = path; });
-    REQUIRE(FramesUntil(setup, [&] { return PC::StatusOf(setup.Client()).started && PC::StatusOf(setup.Client()).ready; }));
-    setup.Frames(3);
-    CHECK_MESSAGE(!setup.Client().Resource<PO::PerformanceOverlayConfig>()->visible, "[pvp-overlay-default-hidden] the settings' default");
-    const GYO::Engine::Ui::UiRootState* state = nullptr;
-    CHECK_MESSAGE(OverlayRootOf(setup, &state) == nullptr, "[pvp-overlay-default-hidden] no overlay root");
-    OpenPause(setup);
-    OpenPauseSettings(setup);
-    ControlsTab(setup);
-    CHECK((setup.Binding("name_3") == "パフォーマンス表示" && setup.Binding("value_3") == "オフ"));
-    ClickAt(setup, ElementCentre(setup, "row_3"));
-    CHECK_MESSAGE(setup.Binding("value_3") == "オン", "[pvp-pause-overlay-label] " << setup.Binding("value_3"));
-    ApplySettings(setup);
-    CHECK_MESSAGE(setup.Client().Resource<PC::ClientSettings>()->performanceOverlay, "[pvp-pause-overlay] the settings in force change");
-    CHECK_MESSAGE(setup.Client().Resource<PO::PerformanceOverlayConfig>()->visible, "[pvp-pause-overlay-shown] the overlay is shown");
-    CHECK_MESSAGE(CanvasShown(setup, "settings"), "[pvp-pause-overlay-stays] the page stays");
-    const PC::LoadedSettings saved = PC::LoadSettings(path);
-    CHECK_MESSAGE((saved.problem.empty() && saved.settings.performanceOverlay), "[pvp-pause-overlay-saved] " << saved.problem);
-    // Its root shows the numbers in the game's font.
-    REQUIRE_MESSAGE(FramesUntil(setup, [&] {
-        const GYO::Engine::Ui::UiRootState* now = nullptr;
-        const auto* root = OverlayRootOf(setup, &now);
-        return root != nullptr && now != nullptr && now->shown;
-    }, 400), "[pvp-overlay-root] the Frame World has the overlay's root");
-    const GYO::Engine::Ui::UiRoot* overlay = OverlayRootOf(setup, &state);
-    CHECK_MESSAGE(!overlay->acceptsInput, "[pvp-overlay-no-input]");
-    CHECK_MESSAGE(!state->failure, "[pvp-overlay-laid-out] " << (state->failure ? state->failure->message : std::string()));
-    ClickAt(setup, ElementCentre(setup, "row_3"));
-    ApplySettings(setup);
-    CHECK_MESSAGE(!setup.Client().Resource<PO::PerformanceOverlayConfig>()->visible, "[pvp-pause-overlay-hidden] hidden again");
-    CHECK_MESSAGE(OverlayRootOf(setup, &state) == nullptr, "[pvp-pause-overlay-hidden] no overlay root");
-    CHECK(!PC::LoadSettings(path).settings.performanceOverlay);
-}
-
 TEST_CASE("client: without its own player from the Match the loading screen does not end") {
     Setup setup;
     setup.holdMatch = true;  // nothing comes from the Match
@@ -7179,11 +7194,23 @@ K::SystemResult KeepResizes(K::MessageReader<W::ResizeWindow> sent, K::MessageRe
 
 } // namespace
 
+TEST_CASE("client: settings: ones that no file can hold are not written, and the file stays as it was") {
+    TempDirectory directory;
+    const std::string path = directory.Utf8() + "/settings.json";
+    REQUIRE(PC::SaveSettings(path, PC::ClientSettings{}).has_value());
+    const std::string before = FileText(path);
+    PC::ClientSettings bad;
+    SUBCASE("a name that is not UTF-8") { bad.name = "\xFF"; }
+    SUBCASE("a number that is not finite") { bad.brightness = std::numeric_limits<double>::infinity(); }
+    CHECK_MESSAGE(!PC::SaveSettings(path, bad).has_value(), "[pvp-settings-encode-failure]");
+    CHECK_MESSAGE(FileText(path) == before, "[pvp-settings-encode-failure] " << FileText(path));
+}
+
 TEST_CASE("client: settings: the sizes offered in turn, applied to the window and saved; the next start reads them") {
     std::string error;
     PC::ClientSettings chosen{{1920, 1080}, W::WindowMode::BorderlessFullscreen, false};
     chosen.performanceOverlay = true;
-    const auto decoded = PC::DecodeSettings(PC::EncodeSettings(chosen), error);
+    const auto decoded = PC::DecodeSettings(PC::EncodeSettings(chosen).value(), error);
     REQUIRE_MESSAGE(decoded.has_value(), error);
     CHECK_MESSAGE(*decoded == chosen, "[pvp-settings-roundtrip]");
     const auto old = PC::DecodeSettings("{\"version\":1,\"resolution\":[1280,720],\"windowMode\":\"windowed\",\"vsync\":true}", error);
@@ -7197,13 +7224,14 @@ TEST_CASE("client: settings: the sizes offered in turn, applied to the window an
                         "[pvp-settings-fixed-sizes] a size not offered is not read");
     CHECK_FALSE(PC::DecodeSettings("{\"version\":2,\"resolution\":[1280,720],\"windowMode\":\"windowed\",\"vsync\":true}", error).has_value());
     CHECK(PC::NextResolution({2560, 1440}) == GYO::Engine::Math::Vec2i{1280, 720});
+    chosen.performanceOverlay = false;  // no row of the page
     TempDirectory directory;
     const std::string path = directory.Utf8() + "/settings.json";
     REQUIRE(static_cast<bool>(PC::WriteLocalText(path, "not json")));
     const PC::LoadedSettings bad = PC::LoadSettings(path);
     CHECK_MESSAGE((bad.settings == PC::ClientSettings{} && !bad.problem.empty()), "[pvp-settings-bad-file] the defaults, and why");
 
-    // The menu's settings: next size twice, borderless, VSync off, the performance overlay shown, apply.
+    // The menu's settings: next size twice, borderless, VSync off, apply.
     Setup setup(1, 4, 0, PC::ScreenChange{}, directory.Utf8());
     PC::ClientStart* start = setup.client->Buffer().Find<PC::ClientStart>();
     REQUIRE(start != nullptr);
@@ -7234,12 +7262,6 @@ TEST_CASE("client: settings: the sizes offered in turn, applied to the window an
     CHECK_MESSAGE(setup.Binding("value_1") == "1920 × 1080（ウィンドウ時）", "fullscreen has the screen's size: " << setup.Binding("value_1"));
     TabTo(setup, "row_3");
     setup.Press(I::KeyCode::Enter);  // VSync off
-    ControlsTab(setup);
-    TabTo(setup, "row_3");
-    CHECK((setup.Binding("name_3") == "パフォーマンス表示" && setup.Binding("value_3") == "オフ"));
-    setup.Press(I::KeyCode::Enter);  // the performance overlay shown, not applied yet
-    CHECK(setup.Binding("value_3") == "オン");
-    CHECK_MESSAGE(!setup.Client().Resource<PO::PerformanceOverlayConfig>()->visible, "[pvp-settings-overlay-not-applied]");
     TabTo(setup, "apply");
     setup.Press(I::KeyCode::Enter);  // apply
     setup.Frames(1);
@@ -7250,7 +7272,6 @@ TEST_CASE("client: settings: the sizes offered in turn, applied to the window an
     setup.Frames(1);  // the Render World's Extract copies VSync
     CHECK_MESSAGE(setup.client->World("Render").GetWorld().Resource<R::Presentation>()->presentMode == R::PresentMode::AutoNoVsync,
                   "[pvp-settings-vsync] VSync off reaches render's Presentation");
-    CHECK_MESSAGE(setup.Client().Resource<PO::PerformanceOverlayConfig>()->visible, "[pvp-settings-overlay] applied: the overlay is shown");
     CHECK_MESSAGE(setup.Binding("settings_status").find("保存しました") != std::string::npos, setup.Binding("settings_status"));
     const PC::LoadedSettings saved = PC::LoadSettings(path);
     CHECK_MESSAGE((saved.problem.empty() && saved.settings == chosen), "[pvp-settings-saved] " << saved.problem);
@@ -7258,7 +7279,38 @@ TEST_CASE("client: settings: the sizes offered in turn, applied to the window an
     setup.Client().ResourceMut<PC::ScreenRequest>()->next = PC::ScreenChange{.screen = PC::Screen::Lobby};
     setup.Frame();
     CHECK_MESSAGE(*setup.Client().Resource<PC::ClientSettings>() == chosen, "[pvp-settings-carried]");
-    CHECK_MESSAGE(setup.Client().Resource<PO::PerformanceOverlayConfig>()->visible, "[pvp-settings-overlay-carried] the next screen shows it too");
+}
+
+TEST_CASE("client: settings: the performance overlay has no row; left on in the file it is shown, the developer mode on or off") {
+    TempDirectory directory;
+    const std::string path = directory.Utf8() + "/settings.json";
+    REQUIRE(static_cast<bool>(PC::WriteLocalText(
+        path, "{\"version\":1,\"resolution\":[1280,720],\"windowMode\":\"windowed\",\"vsync\":true,\"performanceOverlay\":true}")));
+    Setup setup(1, 4, 0, PC::ScreenChange{}, {}, std::nullopt, {}, 0, [&path](PC::ClientStart& start) {
+        start.settingsPath = path;
+        start.settings = PC::LoadSettings(path).settings;
+    });
+    const auto visible = [&setup] { return setup.Client().Resource<PO::PerformanceOverlayConfig>()->visible; };
+    REQUIRE_FALSE(setup.Client().Resource<PC::ClientSettings>()->developerMode);
+    CHECK_MESSAGE(visible(), "[pvp-overlay-from-file] from the first frame");
+    OpenMenuSettings(setup);
+    CHECK_MESSAGE(visible(), "[pvp-overlay-from-file]");
+    ControlsTab(setup);
+    std::vector<std::string> rows;
+    for (const char* name : {"name_0", "name_1", "name_2", "name_3"}) rows.push_back(setup.Binding(name));
+    CHECK_MESSAGE((rows == std::vector<std::string>{"マウス感度", "上下の感度の倍率", "上下反転", "開発者モード"}), "[pvp-settings-no-overlay-row]");
+    CHECK_MESSAGE(PageBinding(setup, "settings", "shown_4") == "false", "[pvp-settings-no-overlay-row] and no fifth");
+    // The developer mode on, then off: the overlay stays, on the screen and in the file.
+    for (const bool on : {true, false}) {
+        ClickAt(setup, ElementCentre(setup, "row_3"));
+        ApplySettings(setup);
+        const PC::ClientSettings saved = PC::LoadSettings(path).settings;
+        CHECK(saved.developerMode == on);
+        CHECK_MESSAGE((visible() && saved.performanceOverlay), "[pvp-overlay-any-mode] the developer mode " << on);
+    }
+    const GYO::Engine::Ui::UiRootState* state = nullptr;
+    const auto drawn = [&] { return OverlayRootOf(setup, &state) != nullptr && state != nullptr && state->shown; };
+    CHECK_MESSAGE(FramesUntil(setup, drawn, 400), "[pvp-overlay-any-mode] and drawn with it off");
 }
 
 TEST_CASE("client: settings: the start's settings are the first screen's; what is not applied is dropped when the page is left") {
@@ -7284,9 +7336,9 @@ TEST_CASE("client: settings: the mouse sensitivity is saved, a file without it r
     std::string error;
     PC::ClientSettings chosen;
     chosen.mouseSensitivity = 0.55;
-    const auto decoded = PC::DecodeSettings(PC::EncodeSettings(chosen), error);
+    const auto decoded = PC::DecodeSettings(PC::EncodeSettings(chosen).value(), error);
     REQUIRE_MESSAGE(decoded.has_value(), error);
-    CHECK_MESSAGE(*decoded == chosen, "[pvp-settings-sensitivity-roundtrip] " << PC::EncodeSettings(chosen));
+    CHECK_MESSAGE(*decoded == chosen, "[pvp-settings-sensitivity-roundtrip] " << PC::EncodeSettings(chosen).value());
     // A file of an earlier Client (12-14's form): the sensitivity it played with, the rest as written.
     const auto old = PC::DecodeSettings(
         "{\"version\":1,\"resolution\":[1600,900],\"windowMode\":\"windowed\",\"vsync\":false,\"name\":\"kuro\",\"performanceOverlay\":true}", error);
@@ -7381,9 +7433,9 @@ TEST_CASE("client: settings: the picture, the volume and the turn up and down ar
     chosen.antiAliasing = 4;
     chosen.brightness = 0.75;
     chosen.masterVolume = 0.0;
-    const auto decoded = PC::DecodeSettings(PC::EncodeSettings(chosen), error);
+    const auto decoded = PC::DecodeSettings(PC::EncodeSettings(chosen).value(), error);
     REQUIRE_MESSAGE(decoded.has_value(), error);
-    CHECK_MESSAGE(*decoded == chosen, "[pvp-settings-items-roundtrip] " << PC::EncodeSettings(chosen));
+    CHECK_MESSAGE(*decoded == chosen, "[pvp-settings-items-roundtrip] " << PC::EncodeSettings(chosen).value());
     const std::string old = "{\"version\":1,\"resolution\":[1280,720],\"windowMode\":\"windowed\",\"vsync\":true";
     const auto without = PC::DecodeSettings(old + "}", error);
     REQUIRE_MESSAGE(without.has_value(), error);
@@ -7459,7 +7511,7 @@ TEST_CASE("client: settings: the anti-aliasing and the brightness applied in the
     CHECK((setup.Binding("value_2") == "2x" && setup.Binding("value_4") == "105%"));
     ApplySettings(setup);
     setup.Client().ResourceMut<PC::ScreenRequest>()->next =
-        PC::ScreenChange{.screen = PC::Screen::SoloGame, .arena = "pvp_training_v1", .stage = "field", .carried = EnteringSave().carried};
+        PC::ScreenChange{.screen = PC::Screen::SoloGame, .arena = "pvp_training_v1", .stage = "field", .carried = EnteringSave().body.items};
     setup.Frames(3);
     REQUIRE(setup.Screen().screen == PC::Screen::SoloGame);
     int cameras = 0;
@@ -7735,14 +7787,14 @@ TEST_CASE("client: settings: the developer mode and its checks are saved, a file
     PC::ClientSettings chosen;
     chosen.developerMode = true;
     chosen.showInteractables = true;
-    const auto decoded = PC::DecodeSettings(PC::EncodeSettings(chosen), error);
+    const auto decoded = PC::DecodeSettings(PC::EncodeSettings(chosen).value(), error);
     REQUIRE_MESSAGE(decoded.has_value(), error);
-    CHECK_MESSAGE(*decoded == chosen, "[pvp-settings-developer-roundtrip] " << PC::EncodeSettings(chosen));
+    CHECK_MESSAGE(*decoded == chosen, "[pvp-settings-developer-roundtrip] " << PC::EncodeSettings(chosen).value());
     PC::ClientSettings hits;
     hits.showHitShapes = true;
-    const auto kept = PC::DecodeSettings(PC::EncodeSettings(hits), error);
+    const auto kept = PC::DecodeSettings(PC::EncodeSettings(hits).value(), error);
     REQUIRE_MESSAGE(kept.has_value(), error);
-    CHECK_MESSAGE(*kept == hits, "[pvp-settings-developer-roundtrip] " << PC::EncodeSettings(hits));
+    CHECK_MESSAGE(*kept == hits, "[pvp-settings-developer-roundtrip] " << PC::EncodeSettings(hits).value());
     const std::string old = "{\"version\":1,\"resolution\":[1280,720],\"windowMode\":\"windowed\",\"vsync\":true";
     const auto without = PC::DecodeSettings(old + "}", error);
     REQUIRE_MESSAGE(without.has_value(), error);
@@ -7757,17 +7809,17 @@ TEST_CASE("client: settings: the developer mode and its checks are saved, a file
     Setup setup(1, 4, 0, PC::ScreenChange{}, {}, std::nullopt, {}, 0, [&path](PC::ClientStart& start) { start.settingsPath = path; });
     OpenMenuSettings(setup);
     ControlsTab(setup);
-    TabTo(setup, "row_4");
-    CHECK((setup.Binding("name_4") == "開発者モード" && setup.Binding("value_4") == "オフ（押すとオン）"));
+    TabTo(setup, "row_3");
+    CHECK((setup.Binding("name_3") == "開発者モード" && setup.Binding("value_3") == "オフ（押すとオン）"));
     setup.Press(I::KeyCode::ArrowRight);
-    CHECK_MESSAGE(setup.Binding("value_4") == "オフ（押すとオン）", "[pvp-settings-developer-arrows] only pressed: " << setup.Binding("value_4"));
+    CHECK_MESSAGE(setup.Binding("value_3") == "オフ（押すとオン）", "[pvp-settings-developer-arrows] only pressed: " << setup.Binding("value_3"));
     setup.Press(I::KeyCode::Enter);
-    CHECK_MESSAGE(setup.Binding("value_4") == "オン（押すとオフ）", "[pvp-settings-developer-switch] " << setup.Binding("value_4"));
+    CHECK_MESSAGE(setup.Binding("value_3") == "オン（押すとオフ）", "[pvp-settings-developer-switch] " << setup.Binding("value_3"));
     // By the pointer on its words: they lie over the row's button and leave the press to it.
-    ClickAt(setup, ElementCentre(setup, "value_4"));
-    CHECK_MESSAGE(setup.Binding("value_4") == "オフ（押すとオン）", "[pvp-settings-developer-click] " << setup.Binding("value_4"));
-    ClickAt(setup, ElementCentre(setup, "name_4"));
-    CHECK_MESSAGE(setup.Binding("value_4") == "オン（押すとオフ）", "[pvp-settings-developer-click] " << setup.Binding("value_4"));
+    ClickAt(setup, ElementCentre(setup, "value_3"));
+    CHECK_MESSAGE(setup.Binding("value_3") == "オフ（押すとオン）", "[pvp-settings-developer-click] " << setup.Binding("value_3"));
+    ClickAt(setup, ElementCentre(setup, "name_3"));
+    CHECK_MESSAGE(setup.Binding("value_3") == "オン（押すとオフ）", "[pvp-settings-developer-click] " << setup.Binding("value_3"));
     CHECK_FALSE(setup.Client().Resource<PC::ClientSettings>()->developerMode);
     TabTo(setup, "apply");
     setup.Press(I::KeyCode::Enter);
@@ -7787,7 +7839,7 @@ TEST_CASE("client: settings: turning the developer mode on says that it records 
     Setup setup(1, 4, 0, PC::ScreenChange{}, {}, std::nullopt, {}, 0, [&place](PC::ClientStart& start) { start.settingsPath = place + "/settings.json"; });
     OpenMenuSettings(setup);
     ControlsTab(setup);
-    ClickAt(setup, ElementCentre(setup, "value_4"));
+    ClickAt(setup, ElementCentre(setup, "value_3"));
     const std::string on = status(setup);
     CHECK_MESSAGE(on == "適用しました。次の起動から記録を残します（送信なし）\n" + place + "/logs", "[pvp-dev-note] " << on);
     // Every character of it is drawn, its middle inside its place.
@@ -7803,14 +7855,14 @@ TEST_CASE("client: settings: turning the developer mode on says that it records 
     const std::ptrdiff_t characters = std::count_if(on.begin(), on.end(), [](const char c) { return (c & 0xC0) != 0x80 && c != ' ' && c != '\n'; });
     CHECK_MESSAGE(drawn == characters, "[pvp-dev-note-whole] " << drawn << " of " << characters);
     CHECK_MESSAGE(status(setup) == "適用しました。保存しました", "[pvp-dev-note-turned-on] it was on already");
-    ClickAt(setup, ElementCentre(setup, "value_4"));
+    ClickAt(setup, ElementCentre(setup, "value_3"));
     CHECK_MESSAGE(status(setup) == "適用しました。保存しました", "[pvp-dev-note-turned-on] turned off");
 
     // Not saved, it is off at the next start.
     Setup nowhere(1, 4, 0, PC::ScreenChange{});
     OpenMenuSettings(nowhere);
     ControlsTab(nowhere);
-    ClickAt(nowhere, ElementCentre(nowhere, "value_4"));
+    ClickAt(nowhere, ElementCentre(nowhere, "value_3"));
     CHECK_MESSAGE(status(nowhere) == "適用しました（保存先がないため、保存していません）", "[pvp-dev-note-unsaved]");
 
     // From a game's pause too.
@@ -7820,8 +7872,10 @@ TEST_CASE("client: settings: turning the developer mode on says that it records 
     OpenPause(game);
     OpenPauseSettings(game);
     ControlsTab(game);
-    ClickAt(game, ElementCentre(game, "value_4"));
+    ClickAt(game, ElementCentre(game, "value_3"));
     CHECK_MESSAGE(status(game).ends_with(place + "/logs"), "[pvp-dev-note-in-game] " << game.Binding("settings_status"));
+    CHECK_MESSAGE(CanvasShown(game, "settings"), "[pvp-settings-in-game-stays] the page stays");
+    CHECK_MESSAGE(PC::LoadSettings(place + "/of-a-game.json").settings.developerMode, "[pvp-settings-in-game-saved]");
 }
 
 TEST_CASE("client: gateway: what is logged from the sign-in to the room's game has no token, device id, key or name in it") {
@@ -7994,18 +8048,17 @@ TEST_CASE("client: settings page: 初期値に戻す sets back the tab shown, in
     OpenMenuSettings(setup);
     ControlsTab(setup);
     ClickAt(setup, ElementCentre(setup, "defaults"));
-    const std::vector<std::string> values{setup.Binding("value_0"), setup.Binding("value_1"), setup.Binding("value_2"), setup.Binding("value_3"),
-                                          setup.Binding("value_4")};
-    CHECK_MESSAGE((values == std::vector<std::string>{"1.00", "1.00", "オフ", "オフ", "オフ（押すとオン）"}), "[pvp-settings-defaults]");
+    const std::vector<std::string> values{setup.Binding("value_0"), setup.Binding("value_1"), setup.Binding("value_2"), setup.Binding("value_3")};
+    CHECK_MESSAGE((values == std::vector<std::string>{"1.00", "1.00", "オフ", "オフ（押すとオン）"}), "[pvp-settings-defaults]");
     CHECK_MESSAGE(*setup.Client().Resource<PC::ClientSettings>() == chosen, "[pvp-settings-defaults-not-applied]");
     ApplySettings(setup);
     PC::ClientSettings expected = chosen;
     expected.mouseSensitivity = PC::ClientSettings{}.mouseSensitivity;
     expected.mouseVerticalScale = PC::ClientSettings{}.mouseVerticalScale;
     expected.mouseInvertY = false;
-    expected.performanceOverlay = false;
     expected.developerMode = false;
-    CHECK_MESSAGE(*setup.Client().Resource<PC::ClientSettings>() == expected, "[pvp-settings-defaults-tab] the name, the picture and the volume stay");
+    CHECK_MESSAGE(*setup.Client().Resource<PC::ClientSettings>() == expected,
+                  "[pvp-settings-defaults-tab] the name, the picture, the volume and what the console was told stay");
 }
 
 TEST_CASE("client: settings page: from a game's pause and back to it, by Esc and キャンセル; the Match goes on, and the player does nothing by the page's keys") {
@@ -8187,6 +8240,48 @@ TEST_CASE("client: the developer console: its key opens it only in the developer
     OpenConsole(setup);
     setup.Press(I::KeyCode::Escape);
     REQUIRE_MESSAGE(FramesUntil(setup, [&] { return setup.Root() == 0 && PC::StatusOf(setup.Client()).captured; }, 20), "[pvp-console-closes] by Esc");
+}
+
+TEST_CASE("client: the developer console: show_performance shows and hides the performance overlay, alone or with others, saved, on every screen") {
+    TempDirectory directory;
+    const std::string path = directory.Utf8() + "/settings.json";
+    Setup setup(1, 4, 0, std::nullopt, directory.Utf8(), std::nullopt, {}, 0, [&path](PC::ClientStart& start) {
+        start.settingsPath = path;
+        start.settings.developerMode = true;
+    });
+    const auto run = [&setup](const std::string& line) {
+        TypeText(setup, line);
+        setup.Press(I::KeyCode::Enter);
+        setup.Next().keys.push_back(Key(I::KeyCode::Enter, I::ButtonState::Released));
+        setup.Frames(2);
+    };
+    const auto visible = [&setup] { return setup.Client().Resource<PO::PerformanceOverlayConfig>()->visible; };
+    const GYO::Engine::Ui::UiRootState* state = nullptr;
+    const auto drawn = [&] { return OverlayRootOf(setup, &state) != nullptr && state != nullptr && state->shown; };
+    setup.Shown();
+    CHECK_MESSAGE((!visible() && OverlayRootOf(setup, &state) == nullptr), "[pvp-overlay-default-hidden]");
+    // Where the game does not let the checks be, too: it shows nothing of the game.
+    setup.Client().ResourceMut<PC::DeveloperRights>()->checks = false;
+    OpenConsole(setup);
+    run("show_performance 1");
+    CHECK_MESSAGE(visible(), "[pvp-overlay-console] " << setup.Binding("output"));
+    CHECK_MESSAGE(PC::LoadSettings(path).settings.performanceOverlay, "[pvp-overlay-console-saved]");
+    REQUIRE_MESSAGE(FramesUntil(setup, drawn, 400), "[pvp-overlay-root] the Frame World has the overlay's root");
+    CHECK_MESSAGE(!OverlayRootOf(setup, &state)->acceptsInput, "[pvp-overlay-no-input]");
+    CHECK_MESSAGE(!state->failure, "[pvp-overlay-laid-out] " << (state->failure ? state->failure->message : std::string()));
+    // The menu, which has no console, and a game alone.
+    setup.Client().ResourceMut<PC::ScreenRequest>()->next = PC::ScreenChange{};
+    setup.Frame();
+    CHECK_MESSAGE((visible() && FramesUntil(setup, drawn, 400)), "[pvp-settings-overlay-carried] the menu shows it too");
+    setup.Client().ResourceMut<PC::ScreenRequest>()->next =
+        PC::ScreenChange{.screen = PC::Screen::SoloGame, .arena = "safehouse_team", .expedition = "safehouse_team", .stage = "safehouse"};
+    setup.Frame();
+    PlaySolo(setup);
+    CHECK_MESSAGE((visible() && FramesUntil(setup, drawn, 400)), "[pvp-settings-overlay-carried] and a game alone");
+    OpenConsole(setup);
+    run("show_performance 0");
+    CHECK_MESSAGE((!visible() && OverlayRootOf(setup, &state) == nullptr), "[pvp-overlay-console-hidden] hidden again");
+    CHECK_FALSE_MESSAGE(PC::LoadSettings(path).settings.performanceOverlay, "[pvp-overlay-console-saved]");
 }
 
 TEST_CASE("client: the developer console: what an input method composes is shown, and its Enter and Esc are not the console's") {
@@ -8941,7 +9036,7 @@ TEST_CASE("network-room: A plays alone on the big map, then B joins A's room; A 
         REQUIRE(RunBoth(a, b, [] { return false; }, 0.03) == std::nullopt);
     };
     // A plays a single player game on the 250 m map first (the menu's first button; the room's map, the fifth
-    // installed one; 開始), gives it up (Esc, 撤離せずに戻る: that map has extraction points, so back in the room), goes
+    // installed one; 開始), gives it up (Esc, 撤離せずに戻る: no safehouse there, so back in the room), goes
     // back to the menu (Esc) and on to the lobby (the menu's second button).
     REQUIRE(RunBoth(a, b, [&] { return a.Loaded(); }, 20).has_value());
     press(a, I::KeyCode::Enter);
@@ -9302,13 +9397,13 @@ constexpr GYO::Engine::Math::Vec3 kMonsterAt{2.5F, 0.0F, 12.0F};
 // beside: another spawn, five metres to its side (empty: none).
 std::shared_ptr<const PW::GameContent> MonsterContent(const std::string& spawn, const std::string& beside = {}) {
     const ContentFolder folder;
-    folder.Kind("hooded_spirit", R"({"version": 9, "body": {"height": 2.4, "radius": 0.5, "eye_height": 1.6},
+    folder.Kind("hooded_spirit", R"({"version": 10, "body": {"height": 2.4, "radius": 0.5, "eye_height": 1.6},
         "health": {"maximum_hp": 150, "parts": [{"name": "body", "permille": 1000}, {"name": "core", "permille": 2000, "critical": true}]},
         "remains_seconds": 1, "blocks": {"body": [0.2, 0.2, 0.3], "core": [1, 0.4, 0]}})",
                 R"({"version": 2, "shapes": [
         {"part": "body", "kind": "box", "offset": [0, 1.2, 0], "half": [0.5, 1.2, 0.5]},
         {"part": "core", "kind": "box", "offset": [0, 1.6, 0.5], "half": [0.15, 0.15, 0.1]}]})");
-    folder.Kind("totem", R"({"version": 9, "body": {"height": 2.6, "radius": 0.3, "eye_height": 1.6},
+    folder.Kind("totem", R"({"version": 10, "body": {"height": 2.6, "radius": 0.3, "eye_height": 1.6},
         "health": {"maximum_hp": 400, "parts": [{"name": "base", "permille": 500}, {"name": "mask", "permille": 1000, "critical": true},
             {"name": "crown", "permille": 0}]},
         "remains_seconds": 1, "blocks": {"base": [0, 0.5, 0], "mask": [0.5, 0.5, 0.5], "crown": [0.5, 0.5, 0]}})",
@@ -9704,8 +9799,8 @@ namespace {
 // The save a multiplayer test enters with: the core PvP loadout and a seventh entry the Match refuses (index 5).
 PC::PlayerSave MultiSave() {
     PC::PlayerSave save;
-    save.carried = PlayerLoadout();
-    save.carried.push_back({"nailer_v2", "backpack", 12, 0});
+    save.body.items = PlayerLoadout();
+    save.body.items.push_back({"nailer_v2", "backpack", 12, 0});
     save.stash = {{"nail_ammo", 0, 5}};
     return save;
 }
@@ -9740,7 +9835,7 @@ std::unique_ptr<Setup> MultiSetup(const TempDirectory& directory, const std::siz
 
 bool Received(const TempDirectory& directory) {
     const auto save = PC::ReadSave(PC::SavePath(directory.Utf8()));
-    return save && save->entry && save->entry->received;
+    return save && save->body.match && save->body.match->received;
 }
 
 std::size_t MatchItems(Setup& setup) {
@@ -9771,7 +9866,7 @@ TEST_CASE("client: multiplayer: once the content check passes the entry is writt
     bool earlyEntry = false;
     for (int i = 0; i < 2000 && !setup->Client().Resource<PC::ClientView>()->mismatch.same; ++i) {
         earlyPlayer = earlyPlayer || PlayerOf(GameWorld(*setup->match), 1) != 0;
-        earlyEntry = earlyEntry || ReadBack(directory).entry.has_value();
+        earlyEntry = earlyEntry || ReadBack(directory).body.match.has_value();
         setup->Frame();
         std::this_thread::sleep_for(std::chrono::milliseconds(1));
     }
@@ -9780,16 +9875,16 @@ TEST_CASE("client: multiplayer: once the content check passes the entry is writt
     CHECK_MESSAGE(!earlyEntry, "[sv-entry-before-hand-in] no entry before the content check passed");
     REQUIRE_MESSAGE(FramesUntil(*setup, [&] { return Received(directory); }), "[sv-receipt-written]");
     // What was handed in is the save's carried list, read at the first hand-in (safehouse phase 1 declaration, Q-T3).
-    CHECK_MESSAGE(setup->Client().Resource<PC::EntryCarried>()->items == MultiSave().carried, "[sv-entry-at-hand-in]");
+    CHECK_MESSAGE(setup->Client().Resource<PC::EntryCarried>()->items == MultiSave().body.items, "[sv-entry-at-hand-in]");
     const PC::PlayerSave save = ReadBack(directory);
-    CHECK_MESSAGE(save.carried.empty(), "[sv-receipt-written] the carried list is the Match's now");
+    CHECK_MESSAGE(save.body.items.empty(), "[sv-receipt-written] the carried list is the Match's now");
     const std::vector<PC::StashedItem> stash = {{"nail_ammo", 0, 5}, {"nailer_v2", 12, 0}};
     CHECK_MESSAGE(save.stash == stash, "[sv-receipt-written] the refused entry in the stash");
     CHECK_MESSAGE(save.record == (PC::PlayerRecord{1, 0}), "[sv-record-game-at-receipt]");
-    REQUIRE(save.entry);
-    CHECK_MESSAGE(save.entry->request == request, "[sv-entry-written]");
-    CHECK_MESSAGE(save.entry->match == 0x51aa07c3e2b94f10ULL, "[sv-entry-written] the Match's id");
-    CHECK(save.entry->user == 1);
+    REQUIRE(save.body.match);
+    CHECK_MESSAGE(save.body.match->request == request, "[sv-entry-written]");
+    CHECK_MESSAGE(save.body.match->match == 0x51aa07c3e2b94f10ULL, "[sv-entry-written] the Match's id");
+    CHECK(save.body.match->user == 1);
     CHECK(MatchItems(*setup) == 5);
     CHECK(PlayerOf(GameWorld(*setup->match), 1) != 0);
 }
@@ -9799,16 +9894,16 @@ TEST_CASE("client: multiplayer: the entry keeps how long its mode's Match holds 
     WriteStart(directory, MultiSave());
     const auto content = HoldContent(7.5);
     auto setup = MultiSetup(directory, 0, content, content);
-    REQUIRE(FramesUntil(*setup, [&] { return ReadBack(directory).entry.has_value(); }, 2000));
-    CHECK_MESSAGE(ReadBack(directory).entry->holdSeconds == 7.5, "[ks-entry-hold] copied from the multiplayer end's seat rules");
+    REQUIRE(FramesUntil(*setup, [&] { return ReadBack(directory).body.match.has_value(); }, 2000));
+    CHECK_MESSAGE(ReadBack(directory).body.match->holdSeconds == 7.5, "[ks-entry-hold] copied from the multiplayer end's seat rules");
 }
 
 TEST_CASE("client: multiplayer: the shipped seat rules keep the seat until the game ends: the entry has no hold_seconds") {
     TempDirectory directory;
     WriteStart(directory, MultiSave());
     auto setup = MultiSetup(directory, 0);
-    REQUIRE(FramesUntil(*setup, [&] { return ReadBack(directory).entry.has_value(); }, 2000));
-    CHECK_MESSAGE(!ReadBack(directory).entry->holdSeconds.has_value(), "[ks-entry-until-end] " << FileText(PC::SavePath(directory.Utf8())));
+    REQUIRE(FramesUntil(*setup, [&] { return ReadBack(directory).body.match.has_value(); }, 2000));
+    CHECK_MESSAGE(!ReadBack(directory).body.match->holdSeconds.has_value(), "[ks-entry-until-end] " << FileText(PC::SavePath(directory.Utf8())));
 }
 
 TEST_CASE("client: multiplayer: a Match of other content is handed nothing: the save stays as it was") {
@@ -9833,9 +9928,9 @@ TEST_CASE("client: multiplayer: the settlement written back: the carried list is
     GameWorld(*setup->match).ResourceMut<EndRounds>()->users.push_back(1);
     REQUIRE_MESSAGE(FramesUntil(*setup, [&] { return setup->Screen().screen == PC::Screen::Lobby; }, 200), "[sv-outcome-leaves]");
     const PC::PlayerSave save = ReadBack(directory);
-    CHECK_MESSAGE(save.carried == PlayerLoadout(), "[sv-outcome-write-back] what the player carried out");
+    CHECK_MESSAGE(save.body.items == PlayerLoadout(), "[sv-outcome-write-back] what the player carried out");
     CHECK_MESSAGE(save.record == (PC::PlayerRecord{1, 1}), "[sv-outcome-deaths] the death in the same write");
-    CHECK_MESSAGE(!save.entry, "[sv-outcome-entry-cleared]");
+    CHECK_MESSAGE(!save.body.match, "[sv-outcome-entry-cleared]");
     setup->Frames(10);
     CHECK_MESSAGE(ReadBack(directory).record.deaths == 1, "[sv-outcome-deaths-once] leaving does not add them again");
 }
@@ -9850,7 +9945,7 @@ TEST_CASE("client: multiplayer: the round over while the inventory is open: writ
     GameWorld(*setup->match).ResourceMut<EndRounds>()->users.push_back(1);
     REQUIRE_MESSAGE(FramesUntil(*setup, [&] { return setup->Screen().screen == PC::Screen::Lobby; }, 200), "[pvp-invui-round-over]");
     const PC::PlayerSave save = ReadBack(directory);
-    CHECK_MESSAGE((save.carried == PlayerLoadout() && save.record == PC::PlayerRecord{1, 0} && !save.entry), "[pvp-invui-round-over] as with it shut");
+    CHECK_MESSAGE((save.body.items == PlayerLoadout() && save.record == PC::PlayerRecord{1, 0} && !save.body.match), "[pvp-invui-round-over] as with it shut");
 }
 
 TEST_CASE("client: multiplayer: a failed round written back: nothing is carried, its death added, the entry cleared, and the player is told") {
@@ -9864,9 +9959,9 @@ TEST_CASE("client: multiplayer: a failed round written back: nothing is carried,
     GameWorld(*setup->match).ResourceMut<EndRounds>()->failed.push_back(1);
     REQUIRE_MESSAGE(FramesUntil(*setup, [&] { return setup->Screen().screen == PC::Screen::Lobby; }, 200), "[pvp-extract-multi-failed]");
     const PC::PlayerSave save = ReadBack(directory);
-    CHECK_MESSAGE(save.carried.empty(), "[pvp-extract-multi-failed] nothing came out");
+    CHECK_MESSAGE(save.body.items.empty(), "[pvp-extract-multi-failed] nothing came out");
     CHECK_MESSAGE(save.record == (PC::PlayerRecord{1, 1}), "[pvp-extract-multi-failed] the death in the same write");
-    CHECK_MESSAGE(!save.entry, "[pvp-extract-multi-failed]");
+    CHECK_MESSAGE(!save.body.match, "[pvp-extract-multi-failed]");
     CHECK_MESSAGE(setup->Screen().status == "撤離できませんでした。記録しました", "[pvp-extract-multi-failed] " << setup->Screen().status);
 }
 
@@ -9985,7 +10080,7 @@ TEST_CASE("client: multiplayer: built again on the Match's team rule, the entry 
     CHECK_MESSAGE(setup->Screen().entry->request == request, "[sv-rebuild-keeps-entry] the same request");
     REQUIRE(FramesUntil(*setup, [&] { return Received(directory); }, 2000));
     // The list the first hand-in read from the save (safehouse phase 1 declaration, Q-T3).
-    CHECK_MESSAGE(setup->Client().Resource<PC::EntryCarried>()->items == MultiSave().carried, "[sv-entry-at-hand-in]");
+    CHECK_MESSAGE(setup->Client().Resource<PC::EntryCarried>()->items == MultiSave().body.items, "[sv-entry-at-hand-in]");
     CHECK_MESSAGE(MatchItems(*setup) == 5, "[sv-rebuild-keeps-entry] one set of items at the Match");
 }
 
@@ -9993,7 +10088,7 @@ TEST_CASE("client: multiplayer: while the Match is slow the hand-in is sent agai
     TempDirectory directory;
     WriteStart(directory, MultiSave());
     auto setup = MultiSetup(directory);
-    REQUIRE(FramesUntil(*setup, [&] { return ReadBack(directory).entry.has_value(); }, 2000));
+    REQUIRE(FramesUntil(*setup, [&] { return ReadBack(directory).body.match.has_value(); }, 2000));
     setup->holdMatch = true;
     setup->Frames(64 * 3);
     setup->holdMatch = false;
@@ -10014,7 +10109,7 @@ TEST_CASE("client: multiplayer: no receipt within hand_in.give_up_seconds: Resum
     constexpr double kGiveUp = 2.0;
     const auto content = HoldContent(30.0);
     auto setup = MultiSetup(directory, 0, content, content, [](PC::ClientStart& start) { start.config.handIn.giveUp = kGiveUp; });
-    REQUIRE(FramesUntil(*setup, [&] { return ReadBack(directory).entry.has_value(); }, 2000));
+    REQUIRE(FramesUntil(*setup, [&] { return ReadBack(directory).body.match.has_value(); }, 2000));
     setup->holdMatch = true;
     int frames = 0;
     while (setup->Screen().screen != PC::Screen::ResumeMatch && frames < 64 * 12) {
@@ -10025,9 +10120,9 @@ TEST_CASE("client: multiplayer: no receipt within hand_in.give_up_seconds: Resum
     CHECK_MESSAGE(frames >= static_cast<int>(kGiveUp * 64.0) - 4, "[sv-give-up] not before give_up_seconds: " << frames << " frames");
     CHECK_MESSAGE(frames <= static_cast<int>(kGiveUp * 64.0) + 32, "[sv-give-up] at give_up_seconds, not at the net's timeout: " << frames << " frames");
     const PC::PlayerSave save = ReadBack(directory);
-    CHECK_MESSAGE(save.entry.has_value(), "[sv-give-up-keeps-entry]");
-    CHECK(!save.entry->received);
-    CHECK_MESSAGE(save.carried == MultiSave().carried, "[sv-give-up-keeps-entry] the carried list not changed");
+    CHECK_MESSAGE(save.body.match.has_value(), "[sv-give-up-keeps-entry]");
+    CHECK(!save.body.match->received);
+    CHECK_MESSAGE(save.body.items == MultiSave().body.items, "[sv-give-up-keeps-entry] the carried list not changed");
     CHECK(save.record.games == 0);
 }
 
@@ -10040,7 +10135,7 @@ struct UnwrittenReceipt final {
     std::string after;
 };
 UnwrittenReceipt LoseReceipt(Setup& setup, const TempDirectory& directory) {
-    REQUIRE(FramesUntil(setup, [&] { return ReadBack(directory).entry.has_value(); }, 2000));
+    REQUIRE(FramesUntil(setup, [&] { return ReadBack(directory).body.match.has_value(); }, 2000));
     setup.holdMatch = true;
     const std::filesystem::path moved = directory.path.string() + ".moved";
     std::filesystem::rename(directory.path, moved);
@@ -10058,7 +10153,7 @@ UnwrittenReceipt LoseReceipt(Setup& setup, const TempDirectory& directory) {
 // How many of each item a save has, carried and stashed (a stack's count; none of these tests' items holds others).
 std::map<std::string, std::uint64_t> PiecesOf(const PC::PlayerSave& save) {
     std::map<std::string, std::uint64_t> pieces;
-    for (const PW::CarriedItem& item : save.carried) pieces[item.item] += item.count != 0 ? item.count : 1;
+    for (const PW::CarriedItem& item : save.body.items) pieces[item.item] += item.count != 0 ? item.count : 1;
     for (const PC::StashedItem& item : save.stash) pieces[item.item] += item.count != 0 ? item.count : 1;
     return pieces;
 }
@@ -10072,7 +10167,7 @@ TEST_CASE("client: multiplayer: a receipt that cannot be written leaves the game
     const UnwrittenReceipt lost = LoseReceipt(*setup, directory);
     CHECK_MESSAGE(lost.left, "[sv-receipt-write-fails-leaves]");
     CHECK_MESSAGE(lost.after == lost.before, "[sv-receipt-write-fails-leaves] the save as it was");
-    CHECK(!ReadBack(directory).entry->received);
+    CHECK(!ReadBack(directory).body.match->received);
 }
 
 // The Match has the carried list and the save still has it too (quest-core declaration 2.6): what the player does with
@@ -10080,7 +10175,7 @@ TEST_CASE("client: multiplayer: a receipt that cannot be written leaves the game
 TEST_CASE("client: multiplayer: a receipt that could not be written, then a move of the stash: the game joined again and over, each item is there once") {
     TempDirectory directory;
     PC::PlayerSave start;
-    start.carried = PlayerLoadout();
+    start.body.items = PlayerLoadout();
     start.stash = {{"nail_ammo", 0, 5}};
     WriteStart(directory, start);
     auto setup = MultiSetup(directory);
@@ -10100,7 +10195,7 @@ TEST_CASE("client: multiplayer: a receipt that could not be written, then a move
     GameWorld(*setup->match).ResourceMut<EndRounds>()->users.push_back(1);
     REQUIRE_MESSAGE(FramesUntil(*setup, [&] { return setup->Screen().screen == PC::Screen::Lobby; }, 400), "[qc-unsettled-conserved] the game is over");
     const PC::PlayerSave over = ReadBack(directory);
-    CHECK(!over.entry);
+    CHECK(!over.body.match);
     auto before = PiecesOf(start);
     auto after = PiecesOf(over);
     CHECK_MESSAGE(after["nailer_v2"] == before["nailer_v2"], "[qc-unsettled-conserved] nailers: " << after["nailer_v2"] << ", were " << before["nailer_v2"]);
@@ -10188,10 +10283,10 @@ K::EntityId ControllerAtMatch(Setup& setup, const K::EntityId player) {
 PC::PlayerSave EntrySave(const PC::SaveEntry& entry) {
     PC::PlayerSave save = MultiSave();
     if (entry.received) {
-        save.carried.clear();
+        save.body.items.clear();
         save.record.games = 1;
     }
-    save.entry = entry;
+    save.body.match = entry;
     return save;
 }
 
@@ -10274,7 +10369,7 @@ TEST_CASE("client: resume: a connection that times out joins the game again: the
     CutLink(*setup, true);
     REQUIRE_MESSAGE(FramesUntil(*setup, [&] { return setup->Screen().screen == PC::Screen::ResumeMatch; }, 400), "[ks-timeout-resumes]");
     CHECK_MESSAGE(setup->Screen().deaths == 1, "[ks-resume-deaths-carried] the game's death goes along: " << setup->Screen().deaths);
-    CHECK_MESSAGE(ReadBack(directory).entry.has_value(), "[ks-timeout-keeps-entry]");
+    CHECK_MESSAGE(ReadBack(directory).body.match.has_value(), "[ks-timeout-keeps-entry]");
     CHECK(ReadBack(directory).record.deaths == 0);
     CutLink(*setup, false);
     REQUIRE_MESSAGE(FramesUntil(*setup, [&] { return setup->Screen().screen == PC::Screen::MultiGame && PC::StatusOf(setup->Client()).playing; }, 2000),
@@ -10291,14 +10386,14 @@ TEST_CASE("client: resume: a connection that times out joins the game again: the
     setup->Frames(30);
     const PC::PlayerSave save = ReadBack(directory);
     CHECK_MESSAGE(save.record == (PC::PlayerRecord{1, 0}), "[ks-resume-one-receipt] the receipt is not written again");
-    REQUIRE(save.entry.has_value());
-    CHECK(save.entry->request == request);
-    CHECK(save.entry->received);
+    REQUIRE(save.body.match.has_value());
+    CHECK(save.body.match->request == request);
+    CHECK(save.body.match->received);
     // The game ends: its deaths are the ones before the reconnection too.
     GameWorld(*setup->match).ResourceMut<EndRounds>()->users.push_back(1);
     REQUIRE(FramesUntil(*setup, [&] { return setup->Screen().screen == PC::Screen::Lobby; }, 200));
     CHECK_MESSAGE(ReadBack(directory).record.deaths == 1, "[ks-resume-deaths-carried] " << ReadBack(directory).record.deaths);
-    CHECK(!ReadBack(directory).entry);
+    CHECK(!ReadBack(directory).body.match);
 }
 
 // The item requests a Sim World leaves waiting (inventory-i4-move declaration 4.7): a drop that never got to the Match
@@ -10368,7 +10463,7 @@ TEST_CASE("client: resume: a Match that closes the connection is not joined agai
     REQUIRE_MESSAGE(setup->Screen().screen == PC::Screen::Lobby, "[ks-closed-not-resumed] " << static_cast<int>(setup->Screen().screen));
     setup->Frames(60);
     CHECK_MESSAGE(setup->client->Buffer().Find<N::NetService>()->Client() == nullptr, "[ks-closed-not-resumed] no new connection");
-    CHECK_MESSAGE(ReadBack(directory).entry.has_value(), "[ks-closed-keeps-entry]");
+    CHECK_MESSAGE(ReadBack(directory).body.match.has_value(), "[ks-closed-keeps-entry]");
 }
 
 TEST_CASE("client: resume: the Match's seat given up before the attempt: the game is over, the entry cleared, the leaving one death") {
@@ -10383,14 +10478,14 @@ TEST_CASE("client: resume: the Match's seat given up before the attempt: the gam
     CutLink(*setup, true);
     REQUIRE(FramesUntil(*setup, [&] { return setup->Screen().screen == PC::Screen::ResumeMatch; }, 400));
     REQUIRE(FramesUntil(*setup, [&] { return PlayerOf(GameWorld(*setup->match), 1) == 0; }, 64 * 12));
-    CHECK(ReadBack(directory).entry.has_value());
+    CHECK(ReadBack(directory).body.match.has_value());
     CutLink(*setup, false);
     // Refused at once ("left the match"), not tried again until the hold runs out.
     REQUIRE_MESSAGE(FramesUntil(*setup, [&] { return setup->Screen().screen == PC::Screen::Lobby; }, 64 * 5), "[ks-resume-ended]");
     const PC::PlayerSave save = ReadBack(directory);
-    CHECK_MESSAGE(!save.entry, "[ks-resume-ended] the entry cleared");
+    CHECK_MESSAGE(!save.body.match, "[ks-resume-ended] the entry cleared");
     CHECK_MESSAGE(save.record == (PC::PlayerRecord{1, 1}), "[ks-resume-ended-death] the leaving is a death (the receipt was written)");
-    CHECK(save.carried.empty());
+    CHECK(save.body.items.empty());
     CHECK(OrphanItems(GameWorld(*setup->match)).empty());
 }
 
@@ -10405,12 +10500,12 @@ TEST_CASE("client: resume: a Match other than the entry's is handed nothing: the
     REQUIRE(FramesUntil(*setup, [&] { return setup->Screen().screen == PC::Screen::ResumeMatch; }, 400));
     // The save's entry names another Match (as when the address now runs another game).
     PC::PlayerSave other = ReadBack(directory);
-    other.entry->match = kMatchId + 1;
+    other.body.match->match = kMatchId + 1;
     REQUIRE(PC::WriteSave(PC::SavePath(directory.Utf8()), other).has_value());
     CutLink(*setup, false);
     REQUIRE_MESSAGE(FramesUntil(*setup, [&] { return setup->Screen().screen == PC::Screen::Lobby; }, 3000), "[ks-match-id-checked]");
     CHECK_MESSAGE(setup->Screen().status.find("別の対戦") != std::string::npos, "[ks-match-id-checked] " << setup->Screen().status);
-    CHECK_MESSAGE(!ReadBack(directory).entry, "[ks-match-id-checked] the entry cleared");
+    CHECK_MESSAGE(!ReadBack(directory).body.match, "[ks-match-id-checked] the entry cleared");
     CHECK_MESSAGE(ControllerAtMatch(*setup, player) == 0, "[ks-match-id-checked] nothing handed in: the player is not taken over");
 }
 
@@ -10423,13 +10518,13 @@ TEST_CASE("client: resume: the menu's leave: confirmed, the save written first, 
     setup->Shown();
     AskLeave(*setup);
     REQUIRE_MESSAGE(setup->Client().Get<GYO::Engine::Ui::UiRoot>(setup->Root())->canvas == "leave", "[ks-leave-confirm]");
-    CHECK_MESSAGE(ReadBack(directory).entry.has_value(), "[ks-leave-confirm] nothing written before the confirmation");
+    CHECK_MESSAGE(ReadBack(directory).body.match.has_value(), "[ks-leave-confirm] nothing written before the confirmation");
     ConfirmLeave(*setup);
     REQUIRE_MESSAGE(FramesUntil(*setup, [&] { return setup->Screen().screen == PC::Screen::Menu; }, 400), "[ks-leave-goes] " << setup->Screen().status);
     CHECK_MESSAGE(PlayerOf(GameWorld(*setup->match), 1) == 0, "[ks-leave-departs] the Match let the player go, not into a held seat");
     CHECK(OrphanItems(GameWorld(*setup->match)).empty());
     const PC::PlayerSave save = ReadBack(directory);
-    CHECK_MESSAGE(!save.entry, "[ks-leave-entry-cleared]");
+    CHECK_MESSAGE(!save.body.match, "[ks-leave-entry-cleared]");
     CHECK_MESSAGE(save.record == (PC::PlayerRecord{1, 1}), "[ks-leave-death] the leaving is a death");
     setup->Frames(10);
     CHECK_MESSAGE(ReadBack(directory).record.deaths == 1, "[ks-leave-death] written once");
@@ -10459,7 +10554,7 @@ TEST_CASE("client: rooms: the leave's confirmation says the items are lost on th
         REQUIRE(FramesUntil(setup, [&] { return setup.Screen().screen != PC::Screen::MultiGame; }, 400));
         setup.Frames(10);
         if (takes) {
-            CHECK_MESSAGE(ReadBack(directory).carried.empty(), "[pvp-leave-words] what was taken along is gone");
+            CHECK_MESSAGE(ReadBack(directory).body.items.empty(), "[pvp-leave-words] what was taken along is gone");
         } else {
             CHECK_MESSAGE(FileText(PC::SavePath(directory.Utf8())) == before, "[pvp-leave-words] nothing is lost");
         }
@@ -10558,7 +10653,7 @@ TEST_CASE("client: resume: a leave whose save cannot be written stays in the gam
     CHECK_MESSAGE(stayed, "[ks-leave-write-first] the player stays");
     CHECK_MESSAGE(said.find("離れられません") != std::string::npos, "[ks-leave-write-first] " << said);
     CHECK_MESSAGE(kept, "[ks-leave-write-first] no LeaveMatch: the Match still has the player, controlled");
-    CHECK(ReadBack(directory).entry.has_value());
+    CHECK(ReadBack(directory).body.match.has_value());
 }
 
 TEST_CASE("client: resume: at the start an entry joins its game first, as the entry's user with its request; given up, the menu") {
@@ -10578,8 +10673,9 @@ TEST_CASE("client: resume: at the start an entry joins its game first, as the en
     // Nobody answers at that address: the entry's hold_seconds from the flow's start, then the menu.
     REQUIRE_MESSAGE(FramesUntil(*setup, [&] { return setup->Screen().screen == PC::Screen::Menu; }, 400), "[ks-resume-gives-up]");
     const PC::PlayerSave save = ReadBack(directory);
-    CHECK_MESSAGE(!save.entry, "[ks-resume-gives-up] the entry cleared");
+    CHECK_MESSAGE(!save.body.match, "[ks-resume-gives-up] the entry cleared");
     CHECK_MESSAGE(save.record.deaths == 1, "[ks-resume-gives-up] received: the leaving is a death");
+    CHECK_MESSAGE(save.stash == EntrySave(entry).stash, "[pvp-mark-stash-untouched] not joined again");
 }
 
 TEST_CASE("client: resume: an entry without hold_seconds is not given up by time: nobody answers, it is tried again") {
@@ -10591,7 +10687,7 @@ TEST_CASE("client: resume: an entry without hold_seconds is not given up by time
     const bool ended = FramesUntil(*setup, [&] { return setup->Screen().screen == PC::Screen::Menu; }, 64 * 3);
     CHECK_FALSE_MESSAGE(ended, "[ks-resume-until-end] " << setup->Screen().status);
     CHECK_MESSAGE(setup->Screen().screen == PC::Screen::MultiGame, "[ks-resume-until-end] the attempt still waits for its handshake");
-    CHECK_MESSAGE(ReadBack(directory).entry.has_value(), "[ks-resume-until-end] the entry kept");
+    CHECK_MESSAGE(ReadBack(directory).body.match.has_value(), "[ks-resume-until-end] the entry kept");
 }
 
 TEST_CASE("client: resume: at the start an entry not received gives up without a death; the carried list as it was") {
@@ -10600,12 +10696,12 @@ TEST_CASE("client: resume: at the start an entry not received gives up without a
     WriteStart(directory, EntrySave(entry));
     auto setup = StartSetup(directory);
     REQUIRE(FramesUntil(*setup, [&] { return setup->Screen().screen == PC::Screen::MultiGame; }, 400));
-    CHECK_MESSAGE(setup->Screen().entry->items == MultiSave().carried, "[ks-resume-entry-items] the save's carried list, not handed in yet");
+    CHECK_MESSAGE(setup->Screen().entry->items == MultiSave().body.items, "[ks-resume-entry-items] the save's carried list, not handed in yet");
     REQUIRE(FramesUntil(*setup, [&] { return setup->Screen().screen == PC::Screen::Menu; }, 400));
     const PC::PlayerSave save = ReadBack(directory);
-    CHECK(!save.entry);
+    CHECK(!save.body.match);
     CHECK_MESSAGE(save.record == PC::PlayerRecord{}, "[ks-resume-not-received] no death");
-    CHECK(save.carried == MultiSave().carried);
+    CHECK(save.body.items == MultiSave().body.items);
 }
 
 TEST_CASE("client: resume: through the entry's Gateway: a new connect from the room; an ended match ends it; trouble is tried again") {
@@ -10636,7 +10732,7 @@ TEST_CASE("client: resume: through the entry's Gateway: a new connect from the r
         gateway.EndMatch();
         auto setup = StartSetup(directory);
         REQUIRE_MESSAGE(FramesUntil(*setup, [&] { return setup->Screen().screen == PC::Screen::Menu; }, 400), "[ks-entry-cleared-on-410]");
-        CHECK_MESSAGE(!ReadBack(directory).entry, "[ks-entry-cleared-on-410]");
+        CHECK_MESSAGE(!ReadBack(directory).body.match, "[ks-entry-cleared-on-410]");
         CHECK(ReadBack(directory).record.deaths == 1);
         CHECK(setup->Screen().status == "対戦は終わりました");
     }
@@ -10646,7 +10742,7 @@ TEST_CASE("client: resume: through the entry's Gateway: a new connect from the r
         gateway.StartRoom();
         auto setup = StartSetup(directory);
         REQUIRE_MESSAGE(FramesUntil(*setup, [&] { return setup->Screen().screen == PC::Screen::Menu; }, 400), "[ks-resume-other-user]");
-        CHECK(!ReadBack(directory).entry);
+        CHECK(!ReadBack(directory).body.match);
     }
     SUBCASE("the Gateway in trouble until the entry's hold_seconds: the game given up") {
         TempDirectory directory;
@@ -10657,7 +10753,7 @@ TEST_CASE("client: resume: through the entry's Gateway: a new connect from the r
         auto setup = StartSetup(directory);
         REQUIRE(FramesUntil(*setup, [&] { return setup->Screen().screen == PC::Screen::ResumeMatch; }, 400));
         REQUIRE_MESSAGE(FramesUntil(*setup, [&] { return setup->Screen().screen == PC::Screen::Menu; }, 64 * 4), "[ks-resume-hold-gives-up]");
-        CHECK(!ReadBack(directory).entry);
+        CHECK(!ReadBack(directory).body.match);
     }
     SUBCASE("the Gateway's trouble (503): asked again after retry_seconds, the entry kept") {
         TempDirectory directory;
@@ -10671,7 +10767,7 @@ TEST_CASE("client: resume: through the entry's Gateway: a new connect from the r
         };
         REQUIRE_MESSAGE(FramesUntil(*setup, [&] { return reads() >= 2; }, 400), "[ks-resume-retries]");
         CHECK(setup->Screen().screen == PC::Screen::ResumeMatch);
-        CHECK_MESSAGE(ReadBack(directory).entry.has_value(), "[ks-resume-retries] the entry kept");
+        CHECK_MESSAGE(ReadBack(directory).body.match.has_value(), "[ks-resume-retries] the entry kept");
     }
 }
 
@@ -10695,13 +10791,13 @@ TEST_CASE("client: resume: キャンセル asks once; 放棄する gives the gam
     setup->Press(I::KeyCode::Enter);
     setup->Load();
     CHECK_MESSAGE(setup->Client().Get<GYO::Engine::Ui::UiRoot>(setup->Root())->canvas == "resume", "[ks-resume-cancel-waits]");
-    CHECK(ReadBack(directory).entry.has_value());
+    CHECK(ReadBack(directory).body.match.has_value());
     setup->Press(I::KeyCode::Enter);
     setup->Load();
     setup->Press(I::KeyCode::Tab);
     setup->Press(I::KeyCode::Enter);
     REQUIRE_MESSAGE(FramesUntil(*setup, [&] { return setup->Screen().screen == PC::Screen::Menu; }, 60), "[ks-resume-abandon]");
-    CHECK_MESSAGE(!ReadBack(directory).entry, "[ks-resume-abandon] the entry cleared");
+    CHECK_MESSAGE(!ReadBack(directory).body.match, "[ks-resume-abandon] the entry cleared");
     CHECK(ReadBack(directory).record.deaths == 1);
 }
 
@@ -11390,7 +11486,7 @@ TEST_CASE("client: safehouse: a single player sets off at the gate: on to the ex
     REQUIRE_MESSAGE(setup.Screen().screen == PC::Screen::SoloGame, "[pvp-extract-solo-leg] " << setup.Screen().status);
     CHECK_MESSAGE(setup.Screen().arena == "kiriyu_extraction_250m", "[pvp-extract-solo-leg] " << setup.Screen().arena);
     CHECK_MESSAGE(setup.Screen().stage == "raid", "[pvp-extract-solo-leg] " << setup.Screen().stage);
-    CHECK_MESSAGE(setup.Screen().carried == EnteringSave().carried, "[pvp-extract-solo-leg] with what the save carries");
+    CHECK_MESSAGE(setup.Screen().carried == EnteringSave().body.items, "[pvp-extract-solo-leg] with what the save carries");
     CHECK_MESSAGE(FileText(path) == before, "[pvp-safe-client-save] the save untouched: " << FileText(path));
 }
 
@@ -11968,9 +12064,9 @@ TEST_CASE("client: merchant: a single player talks to it and takes its offer; wh
     auto given = PC::ReadSave(path);
     REQUIRE(given.has_value());
     const std::vector<PW::CarriedItem> carried{{"nailer_v2", "primary", 12, 0}, {"nail_ammo", "pocket_1", 0, 60}, {"nail_ammo", "pocket_2", 0, 60}};
-    CHECK_MESSAGE(given->carried == carried, "[mc-shop-solo] the save carries the offer");
+    CHECK_MESSAGE(given->body.items == carried, "[mc-shop-solo] the save carries the offer");
     PC::PlayerSave rest = *given;
-    rest.carried.clear();
+    rest.body.items.clear();
     CHECK_MESSAGE(rest == EmptyHanded(), "[mc-shop-solo] the stash, the record and the entry as they were");
     CHECK_MESSAGE(setup.Binding("result") == "ネイラー → 武器 1、釘 ×60 → 所持品 1、釘 ×60 → 所持品 2",
                   "[mc-shop-solo] " << setup.Binding("result"));
@@ -12064,6 +12160,23 @@ TEST_CASE("client: merchant: a save that does not read is not written; the shop 
     CHECK_MESSAGE(stage.setup->Binding("result").find("→") == std::string::npos, "[mc-save-unreadable] " << stage.setup->Binding("result"));
 }
 
+TEST_CASE("client: merchant: while what the player carries is a Match's the shop gives nothing and says why; the receipt written, it does") {
+    MerchantShopStage stage;
+    PC::PlayerSave save = EmptyHanded();
+    save.body.match = PC::SaveEntry{7, 9, 1, PC::EntryAddress{"127.0.0.1:40000"}, std::nullopt, false};
+    REQUIRE(PC::WriteSave(stage.path, save).has_value());
+    const std::string before = FileText(stage.path);
+    PressOn(*stage.setup, "shop");
+    CHECK_MESSAGE(FileText(stage.path) == before, "[pvp-mark-body-locked] not written");
+    CHECK_MESSAGE(stage.setup->Binding("result") == "前の対戦の持ち物がまだ確定していません。ゲームを起動し直してください", "[pvp-mark-body-locked] " << stage.setup->Binding("result"));
+    save.body.match->received = true;
+    REQUIRE(PC::WriteSave(stage.path, save).has_value());
+    ClickAt(*stage.setup, ElementCentre(*stage.setup, "offer"));
+    const auto given = PC::ReadSave(stage.path);
+    REQUIRE(given.has_value());
+    CHECK_MESSAGE(!given->body.items.empty(), "[pvp-mark-body-locked] " << stage.setup->Binding("result"));
+}
+
 TEST_CASE("client: merchant: one the data does not have says so in its talk; its shop lists nothing and gives nothing") {
     TempDirectory directory;
     const std::string path = PC::SavePath(directory.Utf8());
@@ -12107,7 +12220,7 @@ std::string NailsCarried(const std::string& path) {
     const auto save = PC::ReadSave(path);
     REQUIRE(save.has_value());
     std::string out;
-    for (const PW::CarriedItem& item : save->carried) out += (out.empty() ? "" : ", ") + std::to_string(item.count);
+    for (const PW::CarriedItem& item : save->body.items) out += (out.empty() ? "" : ", ") + std::to_string(item.count);
     return out;
 }
 
@@ -12167,7 +12280,7 @@ TEST_CASE("client: merchant: where the stage takes the carried items (written ba
 TEST_CASE("client: merchant: in a multiplayer safehouse the shop writes the own save; the Match's player then wears it, the gun in hand") {
     TempDirectory directory;
     PC::PlayerSave start = MultiSave();
-    start.carried.clear();
+    start.body.items.clear();
     WriteStart(directory, start);
     const std::string path = PC::SavePath(directory.Utf8());
     auto setup = std::make_unique<Setup>(1, 4, SafehouseArena(), std::nullopt, directory.Utf8(), std::nullopt, std::vector<std::uint64_t>{}, 0,
@@ -12199,14 +12312,14 @@ TEST_CASE("client: merchant: in a multiplayer safehouse the shop writes the own 
     const auto given = PC::ReadSave(path);
     REQUIRE(given.has_value());
     const std::vector<PW::CarriedItem> carried{{"nailer_v2", "primary", 12, 0}, {"nail_ammo", "pocket_1", 0, 60}, {"nail_ammo", "pocket_2", 0, 60}};
-    CHECK_MESSAGE(given->carried == carried, "[mc-shop-multi] the save carries the offer");
+    CHECK_MESSAGE(given->body.items == carried, "[mc-shop-multi] the save carries the offer");
     PC::PlayerSave rest = *given;
-    rest.carried = saved->carried;
+    rest.body.items = saved->body.items;
     CHECK_MESSAGE(rest == *saved, "[mc-shop-multi] the rest of the save as it was");
     setup->Frames(10);
     CHECK_MESSAGE(FramesUntil(*setup, [&] { return held() == carried; }), "[pvp-wear-shop] the Match's player wears what the save carries");
     CHECK_MESSAGE(FramesUntil(*setup, [&] { return match.Get<PW::ActiveItem>(own)->slot == 1U; }), "[pvp-wear-shop] the gun given in hand");
-    CHECK_MESSAGE(PC::ReadSave(path).value().carried == carried, "[pvp-wear-shop] worn, and nothing written back");
+    CHECK_MESSAGE(PC::ReadSave(path).value().body.items == carried, "[pvp-wear-shop] worn, and nothing written back");
     CHECK_MESSAGE(match.Resource<PW::Departures>()->users == departedBefore, "[mc-shop-multi] E at the merchant sets nobody off");
     CHECK_MESSAGE(*match.Get<PW::DeployState>(kGate) == deployBefore, "[mc-shop-multi] the gate's count as it was");
     TapEscape(*setup);
@@ -12220,7 +12333,7 @@ TEST_CASE("client: worn save: a single player comes into the safehouse with the 
     TempDirectory directory;
     const std::string path = PC::SavePath(directory.Utf8());
     PC::PlayerSave start = EmptyHanded();
-    start.carried = {{"nailer_v2", "primary", 5, 0}, {"nail_ammo", "pocket_2", 0, 40}, {"pack_basic", "backpack", 0, 0, {{"patchwood_ak", "pack_3", 7, 0}}}};
+    start.body.items = {{"nailer_v2", "primary", 5, 0}, {"nail_ammo", "pocket_2", 0, 40}, {"pack_basic", "backpack", 0, 0, {{"patchwood_ak", "pack_3", 7, 0}}}};
     REQUIRE(PC::WriteSave(path, start).has_value());
     Setup setup(1, 4, 0, PC::ScreenChange{}, directory.Utf8());
     SoloSafehouse(setup);
@@ -12228,7 +12341,7 @@ TEST_CASE("client: worn save: a single player comes into the safehouse with the 
     const K::EntityId own = PW::OwnPlayer(solo);
     REQUIRE(own != 0);
     const std::string before = FileText(path);
-    CHECK_MESSAGE(FramesUntil(setup, [&] { return PW::CarriedOf(solo, own) == start.carried; }), "[pvp-wear-enter] the save's items");
+    CHECK_MESSAGE(FramesUntil(setup, [&] { return PW::CarriedOf(solo, own) == start.body.items; }), "[pvp-wear-enter] the save's items");
     CHECK_MESSAGE(FramesUntil(setup, [&] { return solo.Get<PW::ActiveItem>(own)->slot == 1U; }), "[pvp-wear-enter] the gun in hand");
     // Emptied behind the Client's back, as by a list the net did not take: said again.
     std::vector<K::EntityId> worn;
@@ -12238,7 +12351,7 @@ TEST_CASE("client: worn save: a single player comes into the safehouse with the 
     REQUIRE(worn.size() == 4);
     for (const K::EntityId id : worn) solo.Despawn(id);
     REQUIRE(PW::CarriedOf(solo, own).empty());
-    CHECK_MESSAGE(FramesUntil(setup, [&] { return PW::CarriedOf(solo, own) == start.carried; }, 200), "[pvp-wear-resend] worn again");
+    CHECK_MESSAGE(FramesUntil(setup, [&] { return PW::CarriedOf(solo, own) == start.body.items; }, 200), "[pvp-wear-resend] worn again");
     CHECK_MESSAGE(FileText(path) == before, "[pvp-wear-no-write] the save as it was");
 }
 
@@ -12246,7 +12359,7 @@ TEST_CASE("client: worn save: an item the game does not know stays in the save, 
     TempDirectory directory;
     const std::string path = PC::SavePath(directory.Utf8());
     PC::PlayerSave start = EmptyHanded();
-    start.carried = {{"railgun", "primary", 5, 0}, {"nailer_v2", "secondary", 9, 0}, {"nail_ammo", "pocket_2", 0, 40}};
+    start.body.items = {{"railgun", "primary", 5, 0}, {"nailer_v2", "secondary", 9, 0}, {"nail_ammo", "pocket_2", 0, 40}};
     REQUIRE(PC::WriteSave(path, start).has_value());
     const std::string before = FileText(path);
     Setup setup(1, 4, 0, PC::ScreenChange{}, directory.Utf8());
@@ -12254,7 +12367,7 @@ TEST_CASE("client: worn save: an item the game does not know stays in the save, 
     K::World& solo = setup.Solo();
     const K::EntityId own = PW::OwnPlayer(solo);
     REQUIRE(own != 0);
-    const std::vector<PW::CarriedItem> known(start.carried.begin() + 1, start.carried.end());
+    const std::vector<PW::CarriedItem> known(start.body.items.begin() + 1, start.body.items.end());
     CHECK_MESSAGE(FramesUntil(setup, [&] { return PW::CarriedOf(solo, own) == known; }), "[pvp-wear-unknown] the items it knows");
     setup.Frames(10);
     CHECK_MESSAGE(!WearSaid([&] { setup.Frames(64 * 3); }), "[pvp-wear-unknown] not said again for the one that is not worn");
@@ -12306,7 +12419,7 @@ void LookAtStash(Setup& setup) {
 // A save carrying the Nailer and a box, stashing a box, with a record (a move changes neither the record nor the entry).
 PC::PlayerSave StashStart() {
     PC::PlayerSave save;
-    save.carried = {{"nailer_v2", "primary", 12, 0}, {"nail_ammo", "pocket_1", 0, 40}};
+    save.body.items = {{"nailer_v2", "primary", 12, 0}, {"nail_ammo", "pocket_1", 0, 40}};
     save.stash = {{"nail_ammo", 0, 30}};
     save.record = {3, 2};
     return save;
@@ -12318,7 +12431,7 @@ bool StashShown(Setup& setup) { return CanvasShown(setup, "inventory") && PageBi
 // StashStart's things in a worn pack.
 PC::PlayerSave PackedStart() {
     PC::PlayerSave save = StashStart();
-    save.carried = {{"pack_basic", "backpack", 0, 0, {{"nailer_v2", "pack_1", 12, 0}, {"nail_ammo", "pack_2", 0, 40}}}};
+    save.body.items = {{"pack_basic", "backpack", 0, 0, {{"nailer_v2", "pack_1", 12, 0}, {"nail_ammo", "pack_2", 0, 40}}}};
     return save;
 }
 
@@ -13363,7 +13476,7 @@ TEST_CASE("client: stash: a single player opens it at the stash chest, puts away
     // The Nailer dragged onto the stash's list: put away.
     DragFromTo(setup, RowCentre(setup, "inv_pack_cell", 0), RowCentre(setup, "inv_opened_cell", 0));
     PC::PlayerSave expected = PackedStart();
-    std::vector<PW::CarriedItem>& pack = expected.carried[0].contents;
+    std::vector<PW::CarriedItem>& pack = expected.body.items[0].contents;
     pack = {{"nail_ammo", "pack_2", 0, 40}};
     expected.stash = {{"nail_ammo", 0, 30}, {"nailer_v2", 12, 0}};
     CHECK_MESSAGE(FramesUntil(setup, [&] { return PC::ReadSave(stage.path).value() == expected; }), "[st-page-move] put away, written; the record as it was");
@@ -13450,7 +13563,7 @@ TEST_CASE("client: stash: a single player opens it at the stash chest, puts away
 TEST_CASE("client: stash: a carried item dragged to another slot of the worn pack and out of it to the stash") {
     StashPageStage stage(PackedStart());
     Setup& setup = *stage.setup;
-    const auto carried = [&] { return PC::ReadSave(stage.path).value().carried; };
+    const auto carried = [&] { return PC::ReadSave(stage.path).value().body.items; };
     REQUIRE_MESSAGE(RowsOf(setup, "inv_pack") == PackRows("ネイラー（12）", "釘 ×40"), RowsOf(setup, "inv_pack"));
     // The pack's box into its third slot.
     DragFromTo(setup, RowCentre(setup, "inv_pack_cell", 1), RowCentre(setup, "inv_pack_cell", 2));
@@ -13474,11 +13587,11 @@ TEST_CASE("client: stash: with no pack worn, the pockets put away and take out; 
     CHECK_MESSAGE((PageBinding<bool>(setup, "inv_no_pack") == false && PageBinding<bool>(setup, "inv_pack_shown") == false), "[pvp-stash-no-pack]");
     PC::PlayerSave expected = StashStart();
     DragFromTo(setup, RowCentre(setup, "inv_pocket_cell", 0), ElementCentre(setup, "inv_opened_list"));
-    expected.carried.pop_back();
+    expected.body.items.pop_back();
     expected.stash.push_back({"nail_ammo", 0, 40});
     CHECK_MESSAGE(FramesUntil(setup, [&] { return PC::ReadSave(stage.path).value() == expected; }), "[pvp-stash-pockets] put away");
     DragFromTo(setup, RowCentre(setup, "inv_opened_cell", 0), RowCentre(setup, "inv_pocket_cell", 4));
-    expected.carried.push_back({"nail_ammo", "pocket_5", 0, 30});
+    expected.body.items.push_back({"nail_ammo", "pocket_5", 0, 30});
     expected.stash.erase(expected.stash.begin());
     CHECK_MESSAGE(FramesUntil(setup, [&] { return PC::ReadSave(stage.path).value() == expected; }), "[pvp-stash-pockets] taken out");
     CHECK_MESSAGE(PageBinding<std::string>(setup, "inv_result") == "釘 ×30 → 所持品 5", "[pvp-stash-pockets]");
@@ -13503,7 +13616,7 @@ TEST_CASE("client: stash: empty, it shows a page of free cells: an item let go o
     CHECK_MESSAGE((FileText(stage.path) == before && text("inv_refused").empty()), "[pvp-stash-free-cell] nothing to move");
     // Onto a free cell: put away. From the stash onto one: it stays, nothing said.
     DragFromTo(setup, RowCentre(setup, "inv_pocket_cell", 0), RowCentre(setup, "inv_opened_cell", 17));
-    expected.carried.pop_back();
+    expected.body.items.pop_back();
     expected.stash.push_back({"nail_ammo", 0, 40});
     CHECK_MESSAGE(FramesUntil(setup, [&] { return PC::ReadSave(stage.path).value() == expected; }), "[pvp-stash-free-cell] put away");
     CHECK_MESSAGE(FramesUntil(setup, [&] { return text("inv_opened_title") == "1 個"; }), "[pvp-stash-count] " << text("inv_opened_title"));
@@ -13516,7 +13629,7 @@ TEST_CASE("client: stash: empty, it shows a page of free cells: an item let go o
 // J6: a stash of more than a page.
 TEST_CASE("client: stash: more than a page: ▶ shows the rest, the 32nd taken out from there; 装備 is not offered; X drops nothing") {
     PC::PlayerSave start;
-    start.carried = {{"pack_basic", "backpack", 0, 0}};
+    start.body.items = {{"pack_basic", "backpack", 0, 0}};
     for (std::uint32_t i = 1; i <= 30; ++i) start.stash.push_back({"nail_ammo", 0, i});
     start.stash.push_back({"nailer_v2", 9, 0});
     start.stash.push_back({"nail_ammo", 0, 32});
@@ -13537,7 +13650,7 @@ TEST_CASE("client: stash: more than a page: ▶ shows the rest, the 32nd taken o
     for (int i = 0; i < 2; ++i) turnedTo("inv_opened_prev", "1 / 2");
     turnedTo("inv_opened_next", "2 / 2");
     DragFromTo(setup, RowCentre(setup, "inv_opened_cell", 1), RowCentre(setup, "inv_pack_cell", 0));
-    CHECK_MESSAGE(FramesUntil(setup, [&] { return PC::ReadSave(stage.path).value().carried[0].contents == std::vector<PW::CarriedItem>{{"nail_ammo", "pack_1", 0, 32}}; }),
+    CHECK_MESSAGE(FramesUntil(setup, [&] { return PC::ReadSave(stage.path).value().body.items[0].contents == std::vector<PW::CarriedItem>{{"nail_ammo", "pack_1", 0, 32}}; }),
                   "[pvp-invui-pages] the 32nd taken out");
     setup.Frames(3);
     const std::string before = FileText(stage.path);
@@ -13655,7 +13768,7 @@ TEST_CASE("client: stash: where the stage takes the carried items (written back 
 TEST_CASE("client: stash: in a multiplayer safehouse the page moves the own save's items; the Match's player then wears them") {
     TempDirectory directory;
     PC::PlayerSave start = MultiSave();
-    start.carried = PackedStart().carried;
+    start.body.items = PackedStart().body.items;
     start.stash = StashStart().stash;
     WriteStart(directory, start);
     const std::string path = PC::SavePath(directory.Utf8());
@@ -13678,7 +13791,7 @@ TEST_CASE("client: stash: in a multiplayer safehouse the page moves the own save
     const auto held = [&] { return PW::CarriedOf(rules, match, match, match, own); };
     const auto saved = PC::ReadSave(path);
     REQUIRE(saved.has_value());
-    REQUIRE_MESSAGE(FramesUntil(*setup, [&] { return held() == saved->carried; }), "[pvp-wear-stash] the save's items worn");
+    REQUIRE_MESSAGE(FramesUntil(*setup, [&] { return held() == saved->body.items; }), "[pvp-wear-stash] the save's items worn");
     TapE(*setup);
     REQUIRE(FramesUntil(*setup, [&] { return StashShown(*setup); }, 400));
     const bool said = WearSaid([&] {
@@ -13688,12 +13801,12 @@ TEST_CASE("client: stash: in a multiplayer safehouse the page moves the own save
     CHECK_MESSAGE(said, "[pvp-wear-stash] the new list said");
     const auto moved = PC::ReadSave(path);
     REQUIRE(moved.has_value());
-    CHECK_MESSAGE((moved->carried == std::vector<PW::CarriedItem>{{"pack_basic", "backpack", 0, 0, {{"nail_ammo", "pack_2", 0, 40}}}}), "[st-page-multi] the Nailer put away");
+    CHECK_MESSAGE((moved->body.items == std::vector<PW::CarriedItem>{{"pack_basic", "backpack", 0, 0, {{"nail_ammo", "pack_2", 0, 40}}}}), "[st-page-multi] the Nailer put away");
     PC::PlayerSave rest = *moved;
-    rest.carried = saved->carried;
+    rest.body.items = saved->body.items;
     rest.stash = saved->stash;
     CHECK_MESSAGE(rest == *saved, "[st-page-multi] the rest of the save as it was");
-    CHECK_MESSAGE(FramesUntil(*setup, [&] { return held() == moved->carried; }), "[pvp-wear-stash] the Match's player wears what is left");
+    CHECK_MESSAGE(FramesUntil(*setup, [&] { return held() == moved->body.items; }), "[pvp-wear-stash] the Match's player wears what is left");
     CHECK_MESSAGE(PC::ReadSave(path).value() == *moved, "[pvp-wear-stash] worn, and nothing written back");
     TapEscape(*setup);
     CHECK_MESSAGE(Canvas(*setup).empty(), "[st-page-multi] Esc: the game " << Canvas(*setup));
@@ -13742,9 +13855,9 @@ struct WornStage {
     // The save says what the World's player wears, and nothing lies on the ground.
     void CheckWorn(const std::string& after) {
         // The save's list in the slots' order, as what is worn is listed.
-        const auto said = [&] { return PW::WornList(*World().Resource<PW::GameRules>(), 1, Save().carried); };
+        const auto said = [&] { return PW::WornList(*World().Resource<PW::GameRules>(), 1, Save().body.items); };
         CHECK_MESSAGE(FramesUntil(*setup, [&] { return Worn() == said(); }), "[pvp-wear-way] worn: " << after);
-        CHECK_MESSAGE(said().size() == Save().carried.size(), "[pvp-wear-way] all of it: " << after);
+        CHECK_MESSAGE(said().size() == Save().body.items.size(), "[pvp-wear-way] all of it: " << after);
         setup->Frames(5);
         std::size_t ground = 0;
         for (const K::EntityId id : World().Entities()) ground += World().Get<PW::Item>(id) != nullptr && World().Get<PW::OnGround>(id) != nullptr ? 1 : 0;
@@ -13773,7 +13886,7 @@ TEST_CASE("client: worn save: a gun from the stash into the pack, 装備 in Tab,
     SUBCASE("single player") {}
     SUBCASE("a Match") { overNet = true; }
     PC::PlayerSave start;
-    start.carried = {{"pack_basic", "backpack", 0, 0}};
+    start.body.items = {{"pack_basic", "backpack", 0, 0}};
     start.stash = {{"nailer_v2", 9, 0}, {"patchwood_ak", 30, 0}};
     WornStage stage(overNet, start);
     Setup& setup = *stage.setup;
@@ -13782,7 +13895,7 @@ TEST_CASE("client: worn save: a gun from the stash into the pack, 装備 in Tab,
     stage.OpenStash();
     DragFromTo(setup, RowCentre(setup, "inv_opened_cell", 0), RowCentre(setup, "inv_pack_cell", 0));
     stage.CheckWorn("taken out into the pack");
-    CHECK_MESSAGE((stage.Save().carried == std::vector<PW::CarriedItem>{{"pack_basic", "backpack", 0, 0, {{"nailer_v2", "pack_1", 9, 0}}}}), "[pvp-wear-way] in the pack");
+    CHECK_MESSAGE((stage.Save().body.items == std::vector<PW::CarriedItem>{{"pack_basic", "backpack", 0, 0, {{"nailer_v2", "pack_1", 9, 0}}}}), "[pvp-wear-way] in the pack");
     CHECK_MESSAGE(stage.Hand() == 0U, "[pvp-wear-way] in the pack, not in hand");
     stage.Leave();
 
@@ -13806,7 +13919,7 @@ TEST_CASE("client: worn save: a gun from the stash into the pack, 装備 in Tab,
     stage.OpenStash();
     DragFromTo(setup, RowCentre(setup, "inv_pack_cell", 2), ElementCentre(setup, "inv_opened_list"));
     stage.CheckWorn("put away");
-    CHECK_MESSAGE((stage.Save().carried == start.carried && stage.Save().stash == std::vector<PC::StashedItem>{{"patchwood_ak", 30, 0}, {"nailer_v2", 9, 0}}),
+    CHECK_MESSAGE((stage.Save().body.items == start.body.items && stage.Save().stash == std::vector<PC::StashedItem>{{"patchwood_ak", 30, 0}, {"nailer_v2", 9, 0}}),
                   "[pvp-wear-way] both guns in the stash");
 }
 
@@ -13826,23 +13939,23 @@ TEST_CASE("client: worn save: the connection lost, and the game joined again fro
     const auto wears = [&](const std::vector<PW::CarriedItem>& carried) { return PW::WornList(*match.Resource<PW::GameRules>(), 1, carried); };
     REQUIRE(FramesUntil(setup, [&] { return PlayerOf(match, 1) != 0 && PC::StatusOf(setup.Client()).playing; }, 2000));
     const K::EntityId player = PlayerOf(match, 1);
-    REQUIRE(wears(start.carried) != start.carried);
-    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return PW::CarriedOf(match, player) == wears(start.carried); }, 200), "[pvp-wear-resume] worn");
+    REQUIRE(wears(start.body.items) != start.body.items);
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return PW::CarriedOf(match, player) == wears(start.body.items); }, 200), "[pvp-wear-resume] worn");
     // No hand-in, so no entry in the save to join again by (ResumeMatch): the lobby.
     CutLink(setup, true);
     REQUIRE_MESSAGE(FramesUntil(setup, [&] { return setup.Screen().screen == PC::Screen::Lobby; }, 400), "[pvp-wear-resume] the connection lost");
     CHECK_MESSAGE(FileText(PC::SavePath(directory.Utf8())) == before, "[pvp-wear-resume] the save as it was");
-    const auto away = PC::PutAwayInSave(PC::SavePath(directory.Utf8()), *match.Resource<PW::GameRules>(), std::vector<std::size_t>{0}, start.carried[0].item);
+    const auto away = PC::PutAwayInSave(PC::SavePath(directory.Utf8()), *match.Resource<PW::GameRules>(), std::vector<std::size_t>{0}, start.body.items[0].item);
     REQUIRE((away.has_value() && !away->refused));
     CutLink(setup, false);
     setup.Client().ResourceMut<PC::ScreenRequest>()->next = GameScreen();
     REQUIRE_MESSAGE(FramesUntil(setup, [&] { return setup.Screen().screen == PC::Screen::MultiGame && PC::StatusOf(setup.Client()).playing; }, 2000),
                     "[pvp-wear-resume] " << setup.Screen().status);
     CHECK_MESSAGE(PlayerOf(match, 1) == player, "[pvp-wear-resume] the same player");
-    const std::vector<PW::CarriedItem> now = wears(away->save.carried);
+    const std::vector<PW::CarriedItem> now = wears(away->save.body.items);
     CHECK_MESSAGE(FramesUntil(setup, [&] { return PW::CarriedOf(match, player) == now; }, 400), "[pvp-wear-resume] worn as the save is now");
     CHECK_MESSAGE(MatchItems(setup) == now.size(), "[pvp-wear-resume] each once: " << MatchItems(setup));
-    CHECK_MESSAGE((ReadBack(directory).carried == away->save.carried && ReadBack(directory).stash == away->save.stash), "[pvp-wear-resume] nothing written back");
+    CHECK_MESSAGE((ReadBack(directory).body.items == away->save.body.items && ReadBack(directory).stash == away->save.stash), "[pvp-wear-resume] nothing written back");
 }
 
 TEST_CASE("client: stash: what the merchant gives with no pack worn is in sight at the stash, in the pockets") {
@@ -13869,7 +13982,7 @@ TEST_CASE("client: worn save: X in the safehouse's Tab puts the item selected in
     SUBCASE("single player") {}
     SUBCASE("a Match") { overNet = true; }
     PC::PlayerSave start = StashStart();
-    start.carried.push_back({"nail_ammo", "pocket_3", 0, 12});
+    start.body.items.push_back({"nail_ammo", "pocket_3", 0, 12});
     WornStage stage(overNet, start);
     Setup& setup = *stage.setup;
     stage.CheckWorn("come in");
@@ -13899,13 +14012,13 @@ TEST_CASE("client: worn save: X in the safehouse's Tab puts the item selected in
     setup.Frames(2);
     TapKey(setup, I::KeyCode::X);
     REQUIRE_MESSAGE(FramesUntil(setup, [&] { return stage.Save().stash.size() == 3; }, 30), "[pvp-wear-x] a box into the stash");
-    CHECK_MESSAGE((stage.Save().carried == std::vector<PW::CarriedItem>{{"nail_ammo", "pocket_3", 0, 12}}), "[pvp-wear-x] the other box stays");
+    CHECK_MESSAGE((stage.Save().body.items == std::vector<PW::CarriedItem>{{"nail_ammo", "pocket_3", 0, 12}}), "[pvp-wear-x] the other box stays");
     stage.CheckWorn("a box put away");
     stage.Leave();
 
     // A pack with a gun and a box in it, another with a box in a pocket: X with the pack worn selected: refused, and said.
     PC::PlayerSave packed = PackedStart();
-    packed.carried.push_back({"pack_basic", "pocket_3", 0, 0, {{"nail_ammo", "pack_1", 0, 7}}});
+    packed.body.items.push_back({"pack_basic", "pocket_3", 0, 0, {{"nail_ammo", "pack_1", 0, 7}}});
     packed.stash.push_back({"pack_basic", 0, 0, {{"nail_ammo", "pack_1", 0, 3}}});  // of a save of before
     REQUIRE(PC::WriteSave(stage.path, packed).has_value());
     stage.OpenTab();
@@ -13913,7 +14026,7 @@ TEST_CASE("client: worn save: X in the safehouse's Tab puts the item selected in
     const std::string full = "先に中身を全部出さないと動かせない";
     const auto drag = [&](const std::string& from, const std::size_t at, const std::string& to, const std::size_t into, const std::string& slot) {
         DragFromTo(setup, RowCentre(setup, from, at), RowCentre(setup, to, into));
-        REQUIRE_MESSAGE(FramesUntil(setup, [&] { return std::ranges::any_of(stage.Save().carried, [&](const PW::CarriedItem& each) { return each.slot == slot; }); }, 30), slot);
+        REQUIRE_MESSAGE(FramesUntil(setup, [&] { return std::ranges::any_of(stage.Save().body.items, [&](const PW::CarriedItem& each) { return each.slot == slot; }); }, 30), slot);
         setup.Frames(3);
     };
     CHECK_MESSAGE((FirstCellAt(setup, "inv_pocket_cell") == kPocketAlone && FirstCellAt(setup, "inv_pack_cell") == kPackAlone), "[pvp-pack-still] nothing opened");
@@ -13928,11 +14041,11 @@ TEST_CASE("client: worn save: X in the safehouse's Tab puts the item selected in
     // What is in the pack of a slot of the save's (none: no pack there).
     const auto inside = [&](const std::string& slot) {
         const PC::PlayerSave save = stage.Save();
-        const auto found = std::ranges::find(save.carried, slot, &PW::CarriedItem::slot);
-        return found != save.carried.end() && found->item == "pack_basic" ? std::optional(found->contents) : std::nullopt;
+        const auto found = std::ranges::find(save.body.items, slot, &PW::CarriedItem::slot);
+        return found != save.body.items.end() && found->item == "pack_basic" ? std::optional(found->contents) : std::nullopt;
     };
-    const auto gunAndBox = packed.carried[0].contents;
-    const auto box = packed.carried[1].contents;
+    const auto gunAndBox = packed.body.items[0].contents;
+    const auto box = packed.body.items[1].contents;
     // Changed for the one in the pocket in one drag, each with what is in it; the page says so of the one not worn.
     drag("inv_pocket_cell", 2, "inv_gear_cell", 0, "backpack");
     CHECK_MESSAGE((inside("backpack") == box && inside("pocket_3") == gunAndBox), "[pvp-pack-full-pocket] changed over: " << refused());
@@ -13989,7 +14102,7 @@ TEST_CASE("client: worn save: another list in the file by now: a move refused sh
     REQUIRE(FramesUntil(setup, [&] { return PageBinding<bool>(setup, "inv_drop_shown") == true; }));
     // Written behind the page: the nails' place in the list is a gun's now.
     PC::PlayerSave behind = StashStart();
-    behind.carried = {{"nailer_v2", "primary", 12, 0}, {"patchwood_ak", "secondary", 7, 0}};
+    behind.body.items = {{"nailer_v2", "primary", 12, 0}, {"patchwood_ak", "secondary", 7, 0}};
     REQUIRE(PC::WriteSave(stage.path, behind).has_value());
     DragFromTo(setup, RowCentre(setup, "inv_pocket_cell", 0), RowCentre(setup, "inv_pocket_cell", 2));
     REQUIRE_MESSAGE(FramesUntil(setup, [&] { return PageBinding<std::string>(setup, "inv_refused") == "選んだ物がありません"; }), "[pvp-wear-behind] refused");
@@ -14198,7 +14311,7 @@ TEST_CASE("client: legs: the leg that takes the carried items is handed them in 
     Setup& setup = *game.setup;
     setup.Shown();
     // The safehouse takes nothing: no entry in the save yet.
-    REQUIRE_FALSE(ReadBack(directory).entry.has_value());
+    REQUIRE_FALSE(ReadBack(directory).body.match.has_value());
     const PW::PlayerInput look = game.AtGate();
     REQUIRE(setup.Screen().entry.has_value());
     const std::uint64_t request = setup.Screen().entry->request;
@@ -14207,10 +14320,10 @@ TEST_CASE("client: legs: the leg that takes the carried items is handed them in 
     REQUIRE_MESSAGE(FramesUntil(setup, [&] { return setup.Screen().stage == "field"; }, 3000), "[pvp-legs-hand-in] the Client follows to the field");
     REQUIRE_MESSAGE(FramesUntil(setup, [&] { return Received(directory); }, 3000), "[pvp-legs-hand-in] handed in, the receipt written");
     const PC::PlayerSave save = ReadBack(directory);
-    REQUIRE(save.entry);
-    CHECK_MESSAGE(save.entry->request == request, "[pvp-legs-hand-in] the entry's request is the game's");
-    CHECK_MESSAGE(setup.Client().Resource<PC::EntryCarried>()->items == MultiSave().carried, "[pvp-legs-hand-in] what the save carried when it was reached");
-    CHECK_MESSAGE(save.carried.empty(), "[pvp-legs-hand-in] the carried list is the Match's now");
+    REQUIRE(save.body.match);
+    CHECK_MESSAGE(save.body.match->request == request, "[pvp-legs-hand-in] the entry's request is the game's");
+    CHECK_MESSAGE(setup.Client().Resource<PC::EntryCarried>()->items == MultiSave().body.items, "[pvp-legs-hand-in] what the save carried when it was reached");
+    CHECK_MESSAGE(save.body.items.empty(), "[pvp-legs-hand-in] the carried list is the Match's now");
     CHECK_MESSAGE(PlayerOf(game.Match(), 1) != 0, "[pvp-legs-hand-in] seated at the Match");
     CHECK(MatchItems(setup) >= 5);
 }
@@ -14322,7 +14435,7 @@ namespace {
 // What a player sets out with, all of it accepted by the entry; a pack in a pocket with items in it among it.
 PC::PlayerSave RaidSave() {
     PC::PlayerSave save;
-    save.carried = {{"nailer_v2", "primary", 7, 0}, {"nail_ammo", "pocket_2", 0, 30}, {"pack_basic", "pocket_3", 0, 0, {{"nail_ammo", "pack_2", 0, 12}}}};
+    save.body.items = {{"nailer_v2", "primary", 7, 0}, {"nail_ammo", "pocket_2", 0, 30}, {"pack_basic", "pocket_3", 0, 0, {{"nail_ammo", "pack_2", 0, 12}}}};
     save.stash = {{"nail_ammo", 0, 5}};
     save.record = {1, 4};
     return save;
@@ -14368,6 +14481,12 @@ void StandAtPoint(K::World& world, const K::EntityId own) {
     body.feet = world.Get<PW::ExtractPoint>(points.front())->shape.at - GYO::Engine::Math::Vec3{std::sin(body.yaw), 0.0F, std::cos(body.yaw)} * 1.6F;
 }
 void StandAtPoint(Setup& setup, const K::EntityId own) { StandAtPoint(setup.Solo(), own); }
+void ExtractSolo(Setup& setup) {
+    StandAtPoint(setup, PW::OwnPlayer(setup.Solo()));
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return Prompt(setup) == "[E] 撤離する"; }), Prompt(setup));
+    TapE(setup);
+    REQUIRE(FramesUntil(setup, [&] { return setup.Screen().screen != PC::Screen::SoloGame; }, 400));
+}
 
 // The safehouse again, its round's box shown.
 void HomeWithBox(Setup& setup) {
@@ -14476,7 +14595,7 @@ void CheckNothingOut(Setup& setup, const std::string& path, const std::uint64_t 
                      const std::string& headline, const std::vector<std::string>& lost = {}) {
     HomeWithBox(setup);
     const PC::PlayerSave save = SaveAt(path);
-    CHECK_MESSAGE(save.carried == RaidSave().carried, "[pvp-extract-solo-kept] [pvp-pack-full-carried] what the save carries is as it was: " << FileText(path));
+    CHECK_MESSAGE(save.body.items == RaidSave().body.items, "[pvp-extract-solo-kept] [pvp-pack-full-carried] what the save carries is as it was: " << FileText(path));
     CHECK_MESSAGE(save.stash == RaidSave().stash, "[pvp-extract-solo-kept]");
     CHECK_MESSAGE(save.record == (PC::PlayerRecord{2, 4 + deaths}), "[pvp-extract-solo-record] " << save.record.games << ", " << save.record.deaths);
     CHECK_MESSAGE(setup.Binding("round_cause") == cause, "[pvp-extract-box] " << setup.Binding("round_cause"));
@@ -14495,6 +14614,218 @@ void CheckNothingOut(Setup& setup, const std::string& path, const std::uint64_t 
 
 } // namespace
 
+// A new game gives up the match the save still names (save-mark declaration 2.2, 5). Not covered: a match that took the
+// items while its receipt was never written, where they are then in both (known, accepted: its section 4).
+TEST_CASE("client: single player: a game that takes the carried items gives up the last match first; what it takes out is written") {
+    TempDirectory directory;
+    const std::string path = PC::SavePath(directory.Utf8());
+    PC::PlayerSave start = RaidSave();
+    bool received = true;
+    SUBCASE("the match has the items") { start.body.items.clear(); }
+    SUBCASE("handed in, no receipt") { received = false; }
+    start.body.match = PC::SaveEntry{7, 9, 1, PC::EntryAddress{"127.0.0.1:40000"}, std::nullopt, received};
+    REQUIRE(PC::WriteSave(path, start).has_value());
+    const PC::PlayerRecord after{1, received ? 5U : 4U};
+    Setup setup(1, 4, 0, PC::ScreenChange{}, directory.Utf8());
+    setup.Load();
+    setup.Press(I::KeyCode::Enter);  // シングルプレイ
+    REQUIRE(setup.Screen().screen == PC::Screen::SoloRoom);
+    setup.Load();
+    ChooseMap(setup, "kiriyu_extraction_250m");
+    setup.Press(I::KeyCode::Enter);  // 開始
+    REQUIRE_MESSAGE(setup.Screen().screen == PC::Screen::SoloGame, "[pvp-mark-solo-after] " << setup.Binding("status"));
+    CHECK_MESSAGE(setup.Screen().carried == start.body.items, "[pvp-mark-solo-after] entered with what the save carries");
+    const PC::PlayerSave entered = SaveAt(path);
+    CHECK_MESSAGE(!entered.body.match, "[pvp-mark-solo-after] the last match given up");
+    CHECK_MESSAGE(entered.body.items == start.body.items, "[pvp-mark-solo-after] " << FileText(path));
+    CHECK_MESSAGE(entered.stash == start.stash, "[pvp-mark-solo-after] the stash as it was");
+    CHECK_MESSAGE(entered.record == after, "[pvp-mark-solo-after] deaths " << entered.record.deaths);
+    if (!received) return;
+    // What is found there and taken out is written as after any game.
+    PlayBig(setup);
+    K::World& solo = setup.Solo();
+    const K::EntityId own = PW::OwnPlayer(solo);
+    REQUIRE(own != 0);
+    REQUIRE(PW::ItemInSlot(solo, own, 1) == 0);
+    const K::EntityId found = 7'000'001;
+    solo.Insert(found, PW::Item{*PW::FindItem(*solo.Resource<PW::GameRules>(), "nailer_v2")});
+    solo.Insert(found, PW::Magazine{3});
+    solo.Insert(found, PW::WeaponTiming{});
+    solo.Insert(found, PW::ItemIn{own, 1});
+    setup.Frames(2);
+    ExtractSolo(setup);
+    const PC::PlayerSave out = SaveAt(path);
+    CHECK_MESSAGE(out.body.items == (std::vector<PW::CarriedItem>{{"nailer_v2", "primary", 3, 0}}), "[pvp-mark-solo-after] " << FileText(path));
+    CHECK_MESSAGE(out.stash == start.stash, "[pvp-mark-solo-after]");
+    CHECK_MESSAGE(out.record == (PC::PlayerRecord{2, 5}), "[pvp-mark-solo-after] " << out.record.games << ", " << out.record.deaths);
+}
+
+TEST_CASE("client: gateway: a room's game that uses the carried items gives up the last match as the room starts; the stash and the merchant can be used after") {
+    TempDirectory directory;
+    const std::string path = PC::SavePath(directory.Utf8());
+    std::string map = "kiriyu_extraction_250m";
+    bool received = true;
+    SUBCASE("its first leg takes them") {}
+    SUBCASE("from the safehouse") { map = "safehouse_team"; }
+    SUBCASE("from the safehouse, handed in and no receipt: the stash was locked") {
+        map = "safehouse_team";
+        received = false;
+    }
+    PC::PlayerSave start = RaidSave();
+    if (received) start.body.items.clear();
+    start.body.match = PC::SaveEntry{7, 9, 1, PC::EntryAddress{"127.0.0.1:40000"}, std::nullopt, received};
+    WriteStart(directory, start);
+    const std::string before = FileText(path);
+    FakeGateway gateway;
+    gateway.PlayMap(map);
+    Setup setup(1, 4, 0, PC::ScreenChange{.screen = PC::Screen::Room, .room = 3}, directory.Utf8(), gateway.Address());
+    setup.Load();
+    ReadyInRoom(setup, gateway);
+    CHECK_MESSAGE(FileText(path) == before, "[pvp-mark-match-after] nothing given up before the room starts");
+    gateway.StartRoom();
+    REQUIRE_MESSAGE(RunUntil(setup, [&] { return setup.Screen().screen == PC::Screen::MultiGame; }), "[pvp-mark-match-after] " << setup.Binding("status"));
+    PC::PlayerSave after = start;
+    after.body.match.reset();
+    if (received) after.record.deaths += 1;
+    CHECK_MESSAGE(SaveAt(path) == after, "[pvp-mark-match-after] only the match and, once received, one more death: " << FileText(path));
+    const PW::GameRules rules = PW::GameRulesOf(*ShippedContent(), PW::RuleTables{}, 0);
+    const auto merchants = ShippedMerchants(*ShippedContent());
+    CHECK_MESSAGE(PC::GiveOfferToSave(path, rules, merchants->merchants.front().offers.front()).has_value(), "[pvp-mark-match-after] the merchant can be used");
+    CHECK_MESSAGE(!PC::TakeOutOfSave(path, rules, 0).value().refused, "[pvp-mark-match-after] the stash can be used");
+}
+
+TEST_CASE("client: multiplayer: a game entered without a room gives up another match the save still names as it writes its own") {
+    TempDirectory directory;
+    PC::PlayerSave start = MultiSave();
+    start.body.match = PC::SaveEntry{7, 9, 1, PC::EntryAddress{"127.0.0.1:40000"}, std::nullopt, true};
+    WriteStart(directory, start);
+    auto setup = MultiSetup(directory);
+    REQUIRE(FramesUntil(*setup, [&] { return Received(directory) && ReadBack(directory).body.match->request != 7; }, 2000));
+    const PC::PlayerRecord record = ReadBack(directory).record;
+    CHECK_MESSAGE(record == (PC::PlayerRecord{1, 1}), "[pvp-mark-match-after] the other's death " << record.deaths);
+}
+
+TEST_CASE("client: training: neither a single player's game nor a room's gives up the last match, which can still be joined again") {
+    TempDirectory directory;
+    const std::string path = PC::SavePath(directory.Utf8());
+    PC::PlayerSave start = RaidSave();
+    start.body.items.clear();
+    start.body.match = PC::SaveEntry{7, 9, 1, PC::EntryAddress{"127.0.0.1:47000"}, std::nullopt, true};
+    WriteStart(directory, start);
+    const std::string before = FileText(path);
+    SUBCASE("a single player's") {
+        Setup setup(1, 4, 0, PC::ScreenChange{}, directory.Utf8());
+        setup.Load();
+        setup.Press(I::KeyCode::Enter);  // シングルプレイ
+        REQUIRE(setup.Screen().screen == PC::Screen::SoloRoom);
+        setup.Load();
+        ChooseMap(setup, "pvp_training_v1");
+        setup.Press(I::KeyCode::Enter);  // 開始
+        REQUIRE(setup.Screen().screen == PC::Screen::SoloGame);
+        PlaySolo(setup);
+        LeaveSolo(setup, "部屋に戻る");
+    }
+    SUBCASE("a room's") {
+        FakeGateway gateway;
+        gateway.PlayMap("pvp_training_v1");
+        Setup setup(1, 4, 0, PC::ScreenChange{.screen = PC::Screen::Room, .room = 3}, directory.Utf8(), gateway.Address());
+        setup.Load();
+        ReadyInRoom(setup, gateway);
+        gateway.StartRoom();
+        REQUIRE(RunUntil(setup, [&] { return setup.Screen().screen == PC::Screen::MultiGame; }));
+        setup.Frames(10);
+    }
+    CHECK_MESSAGE(FileText(path) == before, "[pvp-mark-training-keeps] " << FileText(path));
+    auto again = StartSetup(directory);
+    CHECK_MESSAGE(FramesUntil(*again, [&] { return again->Screen().screen == PC::Screen::ResumeMatch; }, 400), "[pvp-mark-training-keeps] joined again at the next start");
+}
+
+namespace {
+
+// While it lives the save at its path can be read and not written, on a system where permissions stop this process.
+struct LockedSave final {
+    std::filesystem::path directory;
+    explicit LockedSave(std::filesystem::path path) : directory(std::move(path)) { Allow(std::filesystem::perm_options::remove); }
+    ~LockedSave() { Allow(std::filesystem::perm_options::add); }
+    LockedSave(const LockedSave&) = delete;
+    LockedSave& operator=(const LockedSave&) = delete;
+    // The directory for POSIX (a file is written beside and moved over), the file for Windows (a read-only one is not replaced).
+    void Allow(const std::filesystem::perm_options change) const {
+        std::filesystem::permissions(directory, std::filesystem::perms::owner_write, change);
+        std::filesystem::permissions(directory / "save.json", std::filesystem::perms::owner_write, change);
+    }
+    [[nodiscard]] bool Holds() const {
+        const std::string path = PC::SavePath(directory.generic_string());
+        const auto save = PC::ReadSave(path);
+        REQUIRE(save.has_value());
+        const bool written = PC::WriteSave(path, *save).has_value();
+        if (written) MESSAGE("skipped: permissions do not stop this process from writing the save");
+        return !written;
+    }
+};
+
+} // namespace
+
+TEST_CASE("client: a last match that cannot be given up in the save keeps the player in the room, saying why; once it can be, the game is entered") {
+    TempDirectory directory;
+    const std::string path = PC::SavePath(directory.Utf8());
+    PC::PlayerSave start = RaidSave();
+    start.body.items.clear();
+    start.body.match = PC::SaveEntry{7, 9, 1, PC::EntryAddress{"127.0.0.1:40000"}, std::nullopt, true};
+    WriteStart(directory, start);
+    const std::string before = FileText(path);
+    std::string map = "kiriyu_extraction_250m";
+    const auto solo = [&] {
+        Setup setup(1, 4, 0, PC::ScreenChange{}, directory.Utf8());
+        setup.Load();
+        setup.Press(I::KeyCode::Enter);  // シングルプレイ
+        REQUIRE(setup.Screen().screen == PC::Screen::SoloRoom);
+        setup.Load();
+        ChooseMap(setup, map);
+        {
+            const LockedSave locked(directory.path);
+            if (!locked.Holds()) return;
+            setup.Press(I::KeyCode::Enter);  // 開始
+            setup.Frames(2);
+            CHECK_MESSAGE(setup.Screen().screen == PC::Screen::SoloRoom, "[pvp-mark-after-unwritten] not entered");
+            CHECK_MESSAGE(setup.Binding("status").starts_with("記録を書けません"), "[pvp-mark-after-unwritten] " << setup.Binding("status"));
+            CHECK_MESSAGE(FileText(path) == before, "[pvp-mark-after-unwritten] the save as it was");
+        }
+        setup.Press(I::KeyCode::Enter);
+        CHECK_MESSAGE(setup.Screen().screen == PC::Screen::SoloGame, "[pvp-mark-after-unwritten] " << setup.Binding("status"));
+        CHECK_MESSAGE(!SaveAt(path).body.match, "[pvp-mark-after-unwritten]");
+    };
+    SUBCASE("a single player's, where the items are taken") { solo(); }
+    SUBCASE("a single player's, in the safehouse") {
+        map = "safehouse_team";
+        solo();
+    }
+    SUBCASE("a room's") {
+        FakeGateway gateway;
+        gateway.PlayMap(map);
+        gateway.OwnedByAnother();
+        Setup setup(1, 4, 0, PC::ScreenChange{.screen = PC::Screen::Room, .room = 3}, directory.Utf8(), gateway.Address());
+        setup.Load();
+        REQUIRE(FramesUntil(setup, [&] { return PageBinding(setup, "room", "member") == "true"; }));
+        SUBCASE("the loading page up") {
+            gateway.BeginStarting();
+            REQUIRE(RunUntil(setup, [&] { return Canvas(setup) == "starting"; }));
+        }
+        SUBCASE("started between two reads: the room's page stayed up") {}
+        {
+            const LockedSave locked(directory.path);
+            if (!locked.Holds()) return;
+            gateway.StartRoom();
+            REQUIRE_MESSAGE(RunUntil(setup, [&] { return Canvas(setup) == "room"; }), "[pvp-mark-after-unwritten] " << Canvas(setup));
+            CHECK_MESSAGE(RunUntil(setup, [&] { return setup.Binding("status").starts_with("記録を書けません"); }), "[pvp-mark-after-unwritten] " << setup.Binding("status"));
+            CHECK_MESSAGE(setup.Screen().screen == PC::Screen::Room, "[pvp-mark-after-unwritten] not entered");
+            CHECK_MESSAGE(FileText(path) == before, "[pvp-mark-after-unwritten] the save as it was");
+        }
+        CHECK_MESSAGE(RunUntil(setup, [&] { return setup.Screen().screen == PC::Screen::MultiGame; }), "[pvp-mark-after-unwritten] the next read enters it");
+        CHECK_MESSAGE(!SaveAt(path).body.match, "[pvp-mark-after-unwritten]");
+    }
+}
+
 TEST_CASE("client: extraction: a single player goes round twice: out by a point, the safehouse with the box, out again with what was taken out") {
     TempDirectory directory;
     const std::string path = PC::SavePath(directory.Utf8());
@@ -14503,7 +14834,7 @@ TEST_CASE("client: extraction: a single player goes round twice: out by a point,
     Setup setup(2, 4, 0, PC::ScreenChange{}, directory.Utf8());
     SoloSafehouse(setup);
     CHECK_MESSAGE(!RoundTimeShown(setup), "[pvp-extract-time] no limit in the safehouse");
-    std::vector<PW::CarriedItem> carried = RaidSave().carried;
+    std::vector<PW::CarriedItem> carried = RaidSave().body.items;
     for (std::uint32_t lap = 1; lap <= 2; ++lap) {
         CAPTURE(lap);
         const K::EntityId own = IntoRaid(setup);
@@ -14531,7 +14862,7 @@ TEST_CASE("client: extraction: a single player goes round twice: out by a point,
         setup.Next().keys.push_back(Key(I::KeyCode::Tab, I::ButtonState::Released));
         HomeWithBox(setup);
         const PC::PlayerSave save = SaveAt(path);
-        CHECK_MESSAGE(save.carried == carried, "[pvp-extract-solo-out] [pvp-pack-full-carried] " << FileText(path));
+        CHECK_MESSAGE(save.body.items == carried, "[pvp-extract-solo-out] [pvp-pack-full-carried] " << FileText(path));
         CHECK_MESSAGE(save.record == (PC::PlayerRecord{1 + lap, 4}), "[pvp-extract-solo-record] " << save.record.games);
         CHECK_MESSAGE(setup.Binding("round_cause") == "extracted", "[pvp-extract-box] " << setup.Binding("round_cause"));
         CHECK_MESSAGE(Headline(setup) == "撤離成功", "[pvp-result-headline] " << Headline(setup));
@@ -14571,6 +14902,31 @@ TEST_CASE("client: extraction: a single player who dies in the raid is back in t
         PressWayOut(setup);
         CheckNothingOut(setup, path, 1, "撤離せずに戻りました", "died", "死亡");
     }
+}
+
+TEST_CASE("client: extraction: a single player taken out while the save cannot be written: why is said, nothing is shown as taken out, the save as it was") {
+    TempDirectory directory;
+    const std::string path = PC::SavePath(directory.Utf8());
+    REQUIRE(PC::WriteSave(path, RaidSave()).has_value());
+    Setup setup(1, 4, 0, PC::ScreenChange{}, directory.Utf8());
+    SoloSafehouse(setup);
+    StandAtPoint(setup, IntoRaid(setup));
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return Prompt(setup) == "[E] 撤離する"; }), Prompt(setup));
+    // The player's directory becomes a file, which holds for any user too: a test run as root writes past permissions.
+    const std::filesystem::path moved = directory.path.string() + ".moved";
+    std::filesystem::rename(directory.path, moved);
+    { std::ofstream(directory.path, std::ios::binary) << "not a directory"; }
+    TapE(setup);
+    const bool left = FramesUntil(setup, [&] { return setup.Screen().stage != "raid"; }, 400);
+    const PC::ScreenChange after = setup.Screen();
+    std::filesystem::remove(directory.path);
+    std::filesystem::rename(moved, directory.path);
+    REQUIRE(left);
+    // In the safehouse with the round's box, or, where the save there cannot be read either, in the room.
+    const std::string told = after.round ? after.round->record : after.status;
+    CHECK_MESSAGE(told.find("記録できません: 記録を") != std::string::npos, "[pvp-mark-solo-out-unwritten] " << told);
+    CHECK_MESSAGE((!after.round || after.round->items.empty()), "[pvp-mark-solo-out-unwritten] nothing is shown as taken out");
+    CHECK_MESSAGE(SaveAt(path) == RaidSave(), "[pvp-mark-solo-out-unwritten] " << FileText(path));
 }
 
 TEST_CASE("client: extraction: a single player still in the raid at the time limit is back in the safehouse, the save's carried list as it was") {
@@ -14820,7 +15176,7 @@ TEST_CASE("client: rooms: the owner is told what the room waits for; 開始 ligh
 TEST_CASE("client: rooms: the page says what there is to do on the map, and what the player takes: its weapon and how full its bag is") {
     TempDirectory directory;
     PC::PlayerSave save;
-    save.carried = {{"nailer_v2", "primary", 7, 0}, {"pack_basic", "backpack", 0, 0, {{"nail_ammo", "pack_2", 0, 12}}}};
+    save.body.items = {{"nailer_v2", "primary", 7, 0}, {"pack_basic", "backpack", 0, 0, {{"nail_ammo", "pack_2", 0, 12}}}};
     REQUIRE(PC::WriteSave(PC::SavePath(directory.Utf8()), save).has_value());
     Setup setup(1, 4, 0, PC::ScreenChange{.screen = PC::Screen::SoloRoom}, directory.Utf8());
     setup.Load();
@@ -14961,12 +15317,19 @@ TEST_CASE("client: rooms: on 16:9, 16:10 and 21:9 the menu, the rooms, and the l
         REQUIRE(FramesUntil(room, [&] { return PageBinding(room, "room", "owner") == "true"; }));
         fits(room, "room", "room_bar", "room_stage");
     }
-    Setup setup(1, 4, 0, PC::ScreenChange{}, directory.Utf8());
+    // The map's work is held back while the loading page is measured: on slow frames the game would be loaded, and the page
+    // gone, before its last size.
+    HeldJobs jobs;
+    Setup setup(1, 4, 0, PC::ScreenChange{}, directory.Utf8(), std::nullopt, {}, 0, {}, &jobs);
     fits(setup, "menu", "menu_bar", "menu_stage");
     setup.Press(I::KeyCode::Enter);  // シングルプレイ
     fits(setup, "solo_room", "solo_bar", "solo_stage");
     setup.Press(I::KeyCode::Space);
     fits(setup, "loading", "loading_low", "loading_stage");
+    setup.afterMatchFrame = [&] {
+        while (jobs.RunOne()) {
+        }
+    };
     PlaySolo(setup);
     TapEscape(setup);
     fits(setup, "pause", "", "pause");
@@ -15122,8 +15485,8 @@ TEST_CASE("client: extraction: survival: out: the save written, then the room le
     REQUIRE_MESSAGE(FramesUntil(*setup, [&] { return setup->Screen().screen != PC::Screen::MultiGame; }, 200), "[pvp-extract-survival-home]");
     REQUIRE_MESSAGE(OnSafehouse(*setup), "[pvp-extract-survival-home] " << setup->Screen().status);
     const PC::PlayerSave save = ReadBack(directory);
-    CHECK_MESSAGE(save.carried == PlayerLoadout(), "[pvp-extract-survival-save-first] written before the screen changes");
-    CHECK_MESSAGE(!save.entry, "[pvp-extract-survival-save-first] the entry cleared");
+    CHECK_MESSAGE(save.body.items == PlayerLoadout(), "[pvp-extract-survival-save-first] written before the screen changes");
+    CHECK_MESSAGE(!save.body.match, "[pvp-extract-survival-save-first] the entry cleared");
     REQUIRE_MESSAGE(RunUntil(*setup, [&] { return gateway.Held() == 1; }), "[pvp-extract-survival-leave] the leave is sent from the safehouse");
     HomeWithBox(*setup);
     CHECK_MESSAGE(setup->client->Buffer().Find<N::NetService>()->Client() == nullptr, "[pvp-extract-survival-home] connected to no Match");
@@ -15192,7 +15555,7 @@ TEST_CASE("client: extraction: survival: with the inventory open E at a point do
     CHECK_MESSAGE((FramesUntil(setup, [&] { return CanvasShown(setup, "inventory") || OnSafehouse(setup); }, 400) && OnSafehouse(setup)),
                   "[pvp-extract-multi-bag-asked] " << Canvas(setup) << ", " << setup.Screen().status);
     HomeWithBox(setup);
-    CHECK_MESSAGE(ReadBack(directory).carried == PlayerLoadout(), "[pvp-extract-multi-bag-asked] what it took out is written");
+    CHECK_MESSAGE(ReadBack(directory).body.items == PlayerLoadout(), "[pvp-extract-multi-bag-asked] what it took out is written");
 }
 
 // The same rule where E opened the page (pvp-corpse-open, pvp-opened-target): a chest, a corpse and a pack on the ground,
@@ -15306,7 +15669,7 @@ TEST_CASE("client: extraction: survival: a chest, a corpse or a pack: its page o
         for (int i = 0; i < 400 && !OnSafehouse(setup); ++i) PagesOver(setup, 1, pages);
         CHECK_MESSAGE(pages.empty(), "[pvp-extract-searched-asked]");
         HomeWithBox(setup);
-        CHECK_MESSAGE(ReadBack(at.Directory()).carried == PlayerLoadout(), "[pvp-extract-searched-asked] what it took out is written");
+        CHECK_MESSAGE(ReadBack(at.Directory()).body.items == PlayerLoadout(), "[pvp-extract-searched-asked] what it took out is written");
     }
 }
 
@@ -15383,8 +15746,8 @@ TEST_CASE("client: extraction: survival: failed: nothing carried, the entry clea
     match.ResourceMut<EndRounds>()->failed.push_back(1);
     HomeWithBox(*setup);
     const PC::PlayerSave save = ReadBack(directory);
-    CHECK_MESSAGE(save.carried.empty(), "[pvp-extract-survival-failed] " << FileText(PC::SavePath(directory.Utf8())));
-    CHECK_MESSAGE(!save.entry, "[pvp-extract-survival-failed]");
+    CHECK_MESSAGE(save.body.items.empty(), "[pvp-extract-survival-failed] " << FileText(PC::SavePath(directory.Utf8())));
+    CHECK_MESSAGE(!save.body.match, "[pvp-extract-survival-failed]");
     CHECK_MESSAGE(save.record == (PC::PlayerRecord{1, 1}), "[pvp-extract-survival-failed] " << save.record.deaths);
     REQUIRE_MESSAGE(setup->Screen().round.has_value(), "[pvp-extract-survival-failed]");
     CHECK_MESSAGE(setup->Screen().round->title == "撤離できませんでした", "[pvp-extract-survival-failed] " << setup->Screen().round->title);
@@ -15399,7 +15762,7 @@ TEST_CASE("client: extraction: survival: failed: nothing carried, the entry clea
     PlayHome(*setup);
 }
 
-TEST_CASE("client: extraction: survival: a settlement that cannot be written: the lobby says why, once; the room is kept for the next try") {
+TEST_CASE("client: extraction: survival: a settlement that cannot be written: the lobby says so, once, and of what was taken out how to have it written; the room is kept for the next try") {
     TempDirectory directory;
     FakeGateway gateway;
     auto setup = RoomGame(directory, gateway.Address());
@@ -15409,18 +15772,37 @@ TEST_CASE("client: extraction: survival: a settlement that cannot be written: th
     const std::filesystem::path moved = directory.path.string() + ".moved";
     std::filesystem::rename(directory.path, moved);
     { std::ofstream(directory.path, std::ios::binary) << "not a directory"; }
-    GameWorld(*setup->match).ResourceMut<EndRounds>()->users.push_back(1);
+    bool failed = false;
+    SUBCASE("taken out") { GameWorld(*setup->match).ResourceMut<EndRounds>()->users.push_back(1); }
+    SUBCASE("failed: nothing to have written again") {
+        failed = true;
+        GameWorld(*setup->match).ResourceMut<EndRounds>()->failed.push_back(1);
+    }
+    const LogNotes notes("the save was not written (");
     const bool left = FramesUntil(*setup, [&] { return setup->Screen().screen != PC::Screen::MultiGame; }, 200);
     const std::string status = setup->Screen().status;
     std::filesystem::remove(directory.path);
     std::filesystem::rename(moved, directory.path);
     REQUIRE(left);
     CHECK_MESSAGE(setup->Screen().screen == PC::Screen::Lobby, "[pvp-extract-survival-unwritten]");
-    CHECK_MESSAGE(status.starts_with("対戦が終わりました。記録できません: "), "[pvp-extract-survival-unwritten] " << status);
+    if (failed) {
+        CHECK_MESSAGE(status.starts_with("撤離できませんでした。記録できません: 記録を"), "[pvp-mark-unwritten-said] " << status);
+        CHECK_MESSAGE(status.find("再起動") == std::string::npos, "[pvp-mark-unwritten-said] " << status);
+    } else {
+        CHECK_MESSAGE(status.starts_with("記録できません。"), "[pvp-extract-survival-unwritten] " << status);
+        CHECK_MESSAGE(notes.Last().find("記録を") != std::string::npos, "[pvp-extract-survival-unwritten] the log says why: " << notes.Last());
+        CHECK_MESSAGE(status == "記録できません。対戦が残っていれば、ゲームの再起動で記録し直せます。新しく始めると失われます", "[pvp-mark-unwritten-said] " << status);
+        // Whole on the lobby's line, in the font and at the point size (24) it is drawn in.
+        REQUIRE(RunUntil(*setup, [&] { return CanvasShown(*setup, "lobby") && setup->Client().Resource<GYO::Engine::Ui::UiText>()->HasFont("object_fps_pvp.font.ui"); }));
+        const float scale = GYO::Engine::Ui::CanvasFitOf(*setup->Client().Get<GYO::Engine::Ui::UiRootState>(setup->Root()))->scale;
+        const float room = BoxesOf(*setup, setup->Root()).at("status").first.width;
+        const float width = setup->Client().ResourceMut<GYO::Engine::Ui::UiText>()->Layout("object_fps_pvp.font.ui", 24.0F * scale, status)->width;
+        CHECK_MESSAGE((width > 0.0F && width <= room), "[pvp-mark-unwritten-said] " << width / scale << " of " << room / scale);
+    }
     CHECK_MESSAGE(status.find("死亡数") == std::string::npos, "[pvp-extract-survival-unwritten] the deaths are not tried again: " << status);
     REQUIRE(RunUntil(*setup, [&] { return Asked(gateway, "GET", "/v1/rooms"); }));
     CHECK_MESSAGE(LeavesAsked(gateway) == 0, "[pvp-extract-survival-unwritten] the room is kept");
-    CHECK_MESSAGE(ReadBack(directory).entry.has_value(), "[pvp-extract-survival-unwritten] the entry stays: the next start asks the Match again");
+    CHECK_MESSAGE(ReadBack(directory).body.match.has_value(), "[pvp-extract-survival-unwritten] the entry stays: the next start asks the Match again");
 }
 
 TEST_CASE("client: extraction: survival: from the safehouse the player sets off alone, by the single player's rules; its way out stays the lobby") {
@@ -15433,7 +15815,7 @@ TEST_CASE("client: extraction: survival: from the safehouse the player sets off 
     PlaySolo(setup);
     static_cast<void>(IntoRaid(setup, kAlonePrompt));
     CHECK_MESSAGE(setup.Screen().screen == PC::Screen::SoloGame, "[pvp-extract-survival-solo-rules]");
-    CHECK_MESSAGE(setup.Screen().carried == RaidSave().carried, "[pvp-extract-survival-solo-rules] with what the save carries");
+    CHECK_MESSAGE(setup.Screen().carried == RaidSave().body.items, "[pvp-extract-survival-solo-rules] with what the save carries");
     CHECK_MESSAGE(setup.client->Buffer().Find<N::NetService>()->Client() == nullptr, "[pvp-extract-survival-solo-rules] no Match");
     TapEscape(setup);
     REQUIRE(FramesUntil(setup, [&] { return CanvasShown(setup, "pause"); }, 400));
@@ -15493,7 +15875,7 @@ struct CoopGame {
         setup->afterMatchFrame = [this] { REQUIRE(static_cast<bool>(PW::MoveOnToNextLeg(*setup->match, *content, *progress))); };
         REQUIRE_MESSAGE(FramesUntil(*setup, [&] { return Received(directory); }, 3000), setup->Screen().status);
         setup->Shown();
-        request = ReadBack(directory).entry->request;
+        request = ReadBack(directory).body.match->request;
     }
     K::World& Match() { return GameWorld(*setup->match); }
     std::string File() { return FileText(PC::SavePath(directory.Utf8())); }
@@ -15551,7 +15933,7 @@ TEST_CASE("client: extraction: cooperation: out before the others: written, then
     CHECK_MESSAGE(FramesUntil(setup, [&] { return setup.Binding("team_wait") == "仲間を待っています（1/2）"; }, 60),
                   "[pvp-extract-coop-count] " << setup.Binding("team_wait"));
     const PC::PlayerSave save = ReadBack(directory);
-    CHECK_MESSAGE((!save.entry && save.carried.empty() && save.record == PC::PlayerRecord{1, 1}), "[pvp-extract-coop-written] " << game.File());
+    CHECK_MESSAGE((!save.body.match && save.body.items.empty() && save.record == PC::PlayerRecord{1, 1}), "[pvp-extract-coop-written] " << game.File());
     const std::string before = game.File();
     setup.Frames(120);
     CHECK_MESSAGE(setup.Screen().screen == PC::Screen::MultiGame, "[pvp-extract-coop-waits] the other still plays");
@@ -15600,7 +15982,7 @@ TEST_CASE("client: extraction: cooperation: the round over while the game's leav
     AskLeave(setup);
     REQUIRE(FramesUntil(setup, [&] { return CanvasShown(setup, "leave"); }, 60));
     game.Match().ResourceMut<EndRounds>()->users.push_back(1);
-    REQUIRE(FramesUntil(setup, [&] { return !ReadBack(directory).entry; }, 200));
+    REQUIRE(FramesUntil(setup, [&] { return !ReadBack(directory).body.match; }, 200));
     setup.Frames(20);
     CHECK_MESSAGE(CanvasShown(setup, "waiting"), "[pvp-extract-coop-unasked] " << Canvas(setup));
 }
@@ -15635,7 +16017,7 @@ TEST_CASE("client: extraction: cooperation: home with the team, the box there; t
     game.Extract();
     CHECK_MESSAGE(setup.Binding("title") == "撤離しました", "[pvp-extract-coop-waits] " << setup.Binding("title"));
     const PC::PlayerSave out = ReadBack(directory);
-    CHECK_MESSAGE((!out.entry && out.carried == PlayerLoadout()), "[pvp-extract-coop-written]");
+    CHECK_MESSAGE((!out.body.match && out.body.items == PlayerLoadout()), "[pvp-extract-coop-written]");
     game.Home();
     REQUIRE_MESSAGE(FramesUntil(setup, [&] { return CanvasShown(setup, "round"); }, 4000), "[pvp-extract-coop-box] " << Canvas(setup));
     CHECK_MESSAGE(BoxItems(setup) == (std::vector<std::string>{"ネイラー × 1", "釘 × 240"}), "[pvp-extract-coop-box] all it carried out");
@@ -15647,9 +16029,9 @@ TEST_CASE("client: extraction: cooperation: home with the team, the box there; t
     game.Match().ResourceMut<PW::LegEnd>()->ended = true;
     REQUIRE_MESSAGE(FramesUntil(setup, [&] { return setup.Screen().stage == "raid" && Received(directory); }, 4000), "[pvp-extract-coop-second]");
     const PC::PlayerSave again = ReadBack(directory);
-    CHECK_MESSAGE(again.entry->request != game.request, "[pvp-extract-coop-second] another request");
+    CHECK_MESSAGE(again.body.match->request != game.request, "[pvp-extract-coop-second] another request");
     CHECK_MESSAGE(setup.Client().Resource<PC::EntryCarried>()->items == PlayerLoadout(), "[pvp-extract-coop-second] what the save carried");
-    CHECK_MESSAGE((again.carried.empty() && again.record == PC::PlayerRecord{2, 0}), "[pvp-extract-coop-second] " << game.File());
+    CHECK_MESSAGE((again.body.items.empty() && again.record == PC::PlayerRecord{2, 0}), "[pvp-extract-coop-second] " << game.File());
     CHECK_MESSAGE(PlayerOf(game.Match(), 1) != 0, "[pvp-extract-coop-second] seated");
 }
 
@@ -15663,7 +16045,7 @@ TEST_CASE("client: extraction: cooperation: a settlement that comes together wit
     REQUIRE(FramesUntil(setup, [&] { return game.progress->leg == 1; }, 60));
     CutLink(setup, false);
     REQUIRE(FramesUntil(setup, [&] { return setup.Screen().stage == "safehouse"; }, 2000));
-    CHECK_MESSAGE(!ReadBack(directory).entry, "[pvp-extract-coop-with-move] " << game.File());
+    CHECK_MESSAGE(!ReadBack(directory).body.match, "[pvp-extract-coop-with-move] " << game.File());
     CHECK_MESSAGE(setup.Screen().round.has_value(), "[pvp-extract-coop-with-move] and its box goes along");
 }
 
@@ -15673,7 +16055,7 @@ TEST_CASE("client: extraction: cooperation: the entry gone from the save as the 
     Setup& setup = *game.setup;
     // Another Client of this directory ended the entry; this game still holds it.
     PC::PlayerSave save = ReadBack(directory);
-    save.entry.reset();
+    save.body.match.reset();
     REQUIRE(static_cast<bool>(PC::WriteSave(PC::SavePath(directory.Utf8()), save)));
     const std::string before = game.File();
     PW::NextLeg& next = *game.Match().ResourceMut<PW::NextLeg>();
@@ -15696,11 +16078,11 @@ TEST_CASE("client: extraction: cooperation: cut off before the settlement came: 
     game.OtherLeaves();
     game.CutOff();
     REQUIRE(game.progress->leg == 1);
-    CHECK(ReadBack(directory).entry.has_value());
+    CHECK(ReadBack(directory).body.match.has_value());
     CutLink(setup, false);
-    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return game.InSafehouse() && !ReadBack(directory).entry; }, 4000), "[pvp-extract-coop-late] " << setup.Screen().status);
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return game.InSafehouse() && !ReadBack(directory).body.match; }, 4000), "[pvp-extract-coop-late] " << setup.Screen().status);
     const PC::PlayerSave save = ReadBack(directory);
-    CHECK_MESSAGE((save.carried == PlayerLoadout() && save.record == PC::PlayerRecord{1, 0}), "[pvp-extract-coop-late] " << game.File());
+    CHECK_MESSAGE((save.body.items == PlayerLoadout() && save.record == PC::PlayerRecord{1, 0}), "[pvp-extract-coop-late] " << game.File());
     CHECK_MESSAGE(FramesUntil(setup, [&] { return CanvasShown(setup, "round"); }, 4000), "[pvp-extract-coop-late] the box: " << Canvas(setup));
     CHECK_MESSAGE(FramesUntil(setup, [&] { return PW::CarriedOf(game.Match(), PlayerOf(game.Match(), 1)) == PlayerLoadout(); }, 400), "[pvp-extract-coop-late] worn");
     const std::string before = game.File();
@@ -15723,10 +16105,10 @@ TEST_CASE("client: extraction: cooperation: the settlement comes while the safeh
     CutLink(setup, false);
     REQUIRE_MESSAGE(FramesUntil(setup, [&] { return game.InSafehouse() && Canvas(setup) != "loading"; }, 4000), "[pvp-extract-coop-while-played] " << setup.Screen().status);
     setup.Frames(60);
-    REQUIRE_MESSAGE((ReadBack(directory).entry && !CanvasShown(setup, "round")), "[pvp-extract-coop-while-played] " << game.File());
+    REQUIRE_MESSAGE((ReadBack(directory).body.match && !CanvasShown(setup, "round")), "[pvp-extract-coop-while-played] " << game.File());
     REQUIRE(PW::CarriedOf(game.Match(), PlayerOf(game.Match(), 1)).empty());
     game.Match().ResourceMut<PW::SeatedPlayers>()->settledBefore = settled;
-    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return !ReadBack(directory).entry; }, 400), "[pvp-extract-coop-while-played] asked for again");
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return !ReadBack(directory).body.match; }, 400), "[pvp-extract-coop-while-played] asked for again");
     CHECK_MESSAGE(FramesUntil(setup, [&] { return CanvasShown(setup, "round"); }, 400), "[pvp-extract-coop-while-played] the box: " << Canvas(setup));
     CHECK_MESSAGE(FramesUntil(setup, [&] { return PW::CarriedOf(game.Match(), PlayerOf(game.Match(), 1)) == PlayerLoadout(); }, 400), "[pvp-extract-coop-while-played] worn");
 }
@@ -15742,7 +16124,7 @@ TEST_CASE("client: extraction: cooperation: the settlement came once joined agai
     REQUIRE_MESSAGE(FramesUntil(setup, [&] { return setup.Binding("loading") == "仲間を待っています（1/2）"; }, 3000), "[pvp-extract-coop-late-leave] " << setup.Binding("loading") << setup.Screen().status);
     CHECK_MESSAGE(Canvas(setup) == "loading", "[pvp-extract-coop-late-leave] " << Canvas(setup));
     const std::string before = game.File();
-    CHECK_MESSAGE((!ReadBack(directory).entry && ReadBack(directory).carried == PlayerLoadout()), "[pvp-extract-coop-late-leave] " << before);
+    CHECK_MESSAGE((!ReadBack(directory).body.match && ReadBack(directory).body.items == PlayerLoadout()), "[pvp-extract-coop-late-leave] " << before);
     AbortTheWait(setup);
     REQUIRE_MESSAGE(setup.Binding("leave_words") == "結果は記録済みです。仲間のところへは戻れません。", "[pvp-extract-coop-late-leave] " << setup.Binding("leave_words"));
     // Not back to the waiting page, though the round is there to show: the game's picture is not.
@@ -15813,7 +16195,7 @@ TEST_CASE("client: extraction: cooperation: cut off before the settlement came, 
     CutLink(setup, false);
     REQUIRE_MESSAGE(FramesUntil(setup, [&] { return setup.Screen().screen == PC::Screen::Lobby; }, 3000), "[pvp-extract-coop-gone] " << Canvas(setup));
     const PC::PlayerSave save = ReadBack(directory);
-    CHECK_MESSAGE((!save.entry && save.carried == PlayerLoadout() && save.record == PC::PlayerRecord{1, 0}), "[pvp-extract-coop-gone-written] " << game.File());
+    CHECK_MESSAGE((!save.body.match && save.body.items == PlayerLoadout() && save.record == PC::PlayerRecord{1, 0}), "[pvp-extract-coop-gone-written] " << game.File());
 }
 
 TEST_CASE("client: extraction: cooperation: back in the safehouse once, cut off as the team sets off: played on in the next raid if it went along, else out with nothing lost") {
@@ -15833,7 +16215,7 @@ TEST_CASE("client: extraction: cooperation: back in the safehouse once, cut off 
         CutLink(setup, false);
         REQUIRE_MESSAGE(FramesUntil(setup, [&] { return Received(directory) && PC::StatusOf(setup.Client()).playing; }, 4000),
                         "[pvp-extract-coop-next-raid] " << setup.Screen().status);
-        CHECK_MESSAGE(ReadBack(directory).entry->request != game.request, "[pvp-extract-coop-next-raid]");
+        CHECK_MESSAGE(ReadBack(directory).body.match->request != game.request, "[pvp-extract-coop-next-raid]");
         CHECK_MESSAGE(PlayerOf(game.Match(), 1) != 0, "[pvp-extract-coop-next-raid] seated");
         CHECK_MESSAGE(setup.Client().Resource<PC::EntryCarried>()->items == PlayerLoadout(), "[pvp-extract-coop-next-raid]");
     }
@@ -15860,7 +16242,7 @@ TEST_CASE("client: extraction: cooperation: cut off while waiting, the team in t
     CutLink(setup, false);
     REQUIRE_MESSAGE(FramesUntil(setup, [&] { return Received(directory) && PC::StatusOf(setup.Client()).playing; }, 4000),
                     "[pvp-extract-coop-later-raid] " << setup.Screen().status);
-    CHECK_MESSAGE(ReadBack(directory).entry->request != game.request, "[pvp-extract-coop-later-raid]");
+    CHECK_MESSAGE(ReadBack(directory).body.match->request != game.request, "[pvp-extract-coop-later-raid]");
 }
 
 TEST_CASE("client: extraction: cooperation: the reconnection given up with nothing in the save: the lobby, nothing written") {
@@ -15895,7 +16277,7 @@ TEST_CASE("client: multiplayer: the hand-in and the leave are sent at once, not 
     WriteStart(directory, MultiSave());
     const auto content = HoldContent(30.0);
     auto setup = MultiSetup(directory, 0, content, content);
-    REQUIRE(FramesUntil(*setup, [&] { return ReadBack(directory).entry.has_value(); }, 2000));
+    REQUIRE(FramesUntil(*setup, [&] { return ReadBack(directory).body.match.has_value(); }, 2000));
     // client.json's hand_in.resend_seconds and reconnect.leave_resend_seconds: a second, 64 frames of a step.
     CHECK_MESSAGE(FramesUntil(*setup, [&] { return Received(directory); }, 40), "[sv-hand-in-at-once]");
     setup->Shown();
@@ -15955,7 +16337,7 @@ TEST_CASE("client: resume: an attempt that meets another game counts the deaths 
     REQUIRE(FramesUntil(*setup, [&] { return setup->Screen().screen == PC::Screen::ResumeMatch; }, 400));
     REQUIRE(setup->Screen().deaths == 1);
     PC::PlayerSave other = ReadBack(directory);
-    other.entry->match = kMatchId + 1;
+    other.body.match->match = kMatchId + 1;
     REQUIRE(PC::WriteSave(PC::SavePath(directory.Utf8()), other).has_value());
     CutLink(*setup, false);
     REQUIRE(FramesUntil(*setup, [&] { return setup->Screen().screen == PC::Screen::Lobby; }, 3000));
@@ -16016,10 +16398,10 @@ TEST_CASE("client: resume: an attempt left before it connects gives the game up 
     REQUIRE(FramesUntil(*setup, [&] { return setup->Screen().screen == PC::Screen::ResumeMatch; }, 400));
     REQUIRE(setup->Screen().deaths == 1);
     AskLeaveWhileLoading(*setup);
-    CHECK(ReadBack(directory).entry.has_value());
+    CHECK(ReadBack(directory).body.match.has_value());
     ConfirmLeave(*setup);
     setup->Frames(2);
-    CHECK_MESSAGE(!ReadBack(directory).entry, "[ks-attempt-leave-written] the entry cleared: the next start joins nothing");
+    CHECK_MESSAGE(!ReadBack(directory).body.match, "[ks-attempt-leave-written] the entry cleared: the next start joins nothing");
     CHECK_MESSAGE(ReadBack(directory).record.deaths == 2, "[ks-attempt-leave-written] the death and the leaving: " << ReadBack(directory).record.deaths);
     REQUIRE(FramesUntil(*setup, [&] { return setup->Screen().screen != PC::Screen::MultiGame; }, 64 * 12));
     CHECK_MESSAGE(setup->Screen().screen == PC::Screen::Menu, "[ks-attempt-leave-goes] " << setup->Screen().status);
@@ -16034,18 +16416,18 @@ TEST_CASE("client: resume: the leave's confirmation stays when the attempt's con
     const auto closed = [&] { return setup->Screen().screen != PC::Screen::MultiGame || !CanvasShown(*setup, "leave"); };
     REQUIRE_FALSE_MESSAGE(FramesUntil(*setup, closed, 64 * 4), "[ks-leave-asked-stays] " << setup->Screen().status);
     REQUIRE_MESSAGE(setup->Client().Resource<PC::ClientView>()->ended, "the connection ended meanwhile");
-    CHECK(ReadBack(directory).entry.has_value());
+    CHECK(ReadBack(directory).body.match.has_value());
     SUBCASE("離れる: the game is left at once, there is nobody to answer") {
         ConfirmLeave(*setup);
         REQUIRE_MESSAGE(FramesUntil(*setup, [&] { return setup->Screen().screen != PC::Screen::MultiGame; }, 60), "[ks-leave-ended-goes]");
         CHECK_MESSAGE(setup->Screen().screen == PC::Screen::Menu, "[ks-leave-ended-goes] " << setup->Screen().status);
         CHECK_MESSAGE(setup->Screen().status == "この対戦を離れました", "[ks-leave-ended-goes] " << setup->Screen().status);
-        CHECK_MESSAGE(!ReadBack(directory).entry, "[ks-attempt-leave-written]");
+        CHECK_MESSAGE(!ReadBack(directory).body.match, "[ks-attempt-leave-written]");
     }
     SUBCASE("back: the game is tried again") {
         GoBackFromLeave(*setup);
         REQUIRE_MESSAGE(FramesUntil(*setup, [&] { return setup->Screen().screen == PC::Screen::ResumeMatch; }, 120), "[ks-leave-cancel-resumes]");
-        CHECK_MESSAGE(ReadBack(directory).entry.has_value(), "[ks-leave-cancel-resumes] the entry kept");
+        CHECK_MESSAGE(ReadBack(directory).body.match.has_value(), "[ks-leave-cancel-resumes] the entry kept");
     }
 }
 
@@ -16072,7 +16454,7 @@ TEST_CASE("client: resume: the Match's leg is followed while the leave is being 
         const K::EntityId controller = ControllerAtMatch(*setup, player);
         return controller != 0 && controller != cut;
     }, 2000), "[ks-leave-asked-leg] joined, the same player");
-    CHECK(ReadBack(directory).entry.has_value());
+    CHECK(ReadBack(directory).body.match.has_value());
 }
 
 TEST_CASE("client: resume: a leave confirmed before the attempt connects does not join the game when it does") {
@@ -16101,7 +16483,7 @@ TEST_CASE("client: multiplayer: the leave's confirmation stays when the hand-in 
     WriteStart(directory, MultiSave());
     const auto content = HoldContent(30.0);
     auto setup = MultiSetup(directory, 0, content, content, [](PC::ClientStart& start) { start.config.handIn.giveUp = 2.0; });
-    REQUIRE(FramesUntil(*setup, [&] { return ReadBack(directory).entry.has_value(); }, 2000));
+    REQUIRE(FramesUntil(*setup, [&] { return ReadBack(directory).body.match.has_value(); }, 2000));
     setup->holdMatch = true;
     AskLeaveWhileLoading(*setup);
     const auto closed = [&] { return setup->Screen().screen != PC::Screen::MultiGame || !CanvasShown(*setup, "leave"); };
@@ -17153,4 +17535,128 @@ TEST_CASE("client: light: each mesh of a model has its own material's surface, a
     CHECK_MESSAGE((on.material->blend == drawn.blend && on.material->depthTest == drawn.depthTest && on.material->depthWrite == drawn.depthWrite &&
                    on.material->cull == drawn.cull),
                   "[pvp-light-drawing]");
+}
+
+namespace {
+
+// Which way from straight ahead the hit feedback's arc of dots points (none: not shown), to the right positive.
+std::optional<float> HitArcAngle(K::World& world) {
+    for (const K::EntityId id : world.Entities()) {
+        const auto* shape = world.Get<R::Shape2d>(id);
+        if (shape == nullptr || world.Get<R::Sprite>(id) != nullptr || shape->vertices.size() != 7 * 4) continue;
+        GYO::Engine::Math::Vec2 middle{};
+        for (const auto& vertex : shape->vertices) middle = middle + vertex.position;
+        return std::atan2(middle.x, middle.y);
+    }
+    return std::nullopt;
+}
+float Apart(const float a, const float b) { return std::abs(GYO::Engine::Math::WrapRadians(a - b)); }
+
+} // namespace
+
+// Portal declaration 5.2: the mouse's yaw stays the input's; what the player sees by it is turned as its body is.
+TEST_CASE("client: portal rooms: one turned by a portal looks as its body faces, and a hit through the doorway comes from behind the doorway") {
+    Setup setup(1, 4, 0, std::nullopt, {}, std::nullopt, {}, 0, {}, nullptr, FurnishedWith(ShellAndRoom(), 0));
+    setup.Shown();
+    K::World& match = GameWorld(*setup.match);
+    const K::EntityId own = PW::OwnPlayer(setup.Sim());
+    const K::EntityId rival = PlayerOf(match, 2);
+    REQUIRE(rival != 0);
+    REQUIRE(TurnTo(setup, match, own, 2.0F));
+    {
+        auto body = match.GetMut<PW::PlayerBody>(own);
+        body->feet = {5.0F, 0.0F, 13.0F};
+        body->viewBasis = 1.0F;
+        body->crossings = 1;
+    }
+    match.GetMut<PW::PlayerBody>(rival)->feet = {405.0F, 0.0F, -3.0F};
+    setup.Frames(30);
+    CHECK_MESSAGE(Apart(match.Get<PW::PlayerBody>(own)->yaw, 3.0F) < 2e-3F, "[portal-view] the same input, turned: " << match.Get<PW::PlayerBody>(own)->yaw);
+    const GYO::Engine::Math::Vec3 ahead = GroundForward(setup.Client());
+    CHECK_MESSAGE(Apart(std::atan2(ahead.x, ahead.z), 3.0F) < 2e-3F, "[portal-view] the camera with it");
+    match.GetMut<PW::HitLog>(own)->hits.push_back(PW::Hit{TickOf(match), rival, object_fps_pvp::test::PartNamed("body")});
+    setup.Frames(4);
+    const std::optional<float> arc = HitArcAngle(setup.Client());
+    REQUIRE_MESSAGE(arc.has_value(), "[portal-hit-arc]");
+    // The room's (405, -3) is (10, 7) behind the shell's doorway.
+    CHECK_MESSAGE(Apart(*arc, std::atan2(5.0F, -6.0F) - 3.0F) < 0.05F, "[portal-hit-arc] " << *arc);
+}
+
+// Declaration 5.5 (f): its seat held, the connection lost and made again (ResumeMatch).
+TEST_CASE("client: portal rooms: a player cut off in the room comes back to it there, facing as it did") {
+    TempDirectory directory;
+    WriteStart(directory, MultiSave());
+    const auto content = FurnishedWith(ShellAndRoom(), 0);
+    content->rules.ends[static_cast<std::size_t>(PW::PlayEnd::Multi)].tables.seat.holdSeconds = 30.0;
+    auto setup = MultiSetup(directory, 0, content, content, QuickReconnect);
+    setup->Shown();
+    K::World& match = GameWorld(*setup->match);
+    const K::EntityId own = PlayerOf(match, 1);
+    REQUIRE(own != 0);
+    {
+        auto body = match.GetMut<PW::PlayerBody>(own);
+        body->feet = {400.0F, 0.0F, -4.0F};
+        body->viewBasis = 1.0F;
+        body->crossings = 1;
+    }
+    setup->Frames(30);
+    const PW::PlayerBody left = *match.Get<PW::PlayerBody>(own);
+    CutLink(*setup, true);
+    REQUIRE(FramesUntil(*setup, [&] { return setup->Screen().screen == PC::Screen::ResumeMatch; }, 400));
+    CutLink(*setup, false);
+    REQUIRE(FramesUntil(*setup, [&] { return setup->Screen().screen == PC::Screen::MultiGame && PC::StatusOf(setup->Client()).playing; }, 2000));
+    REQUIRE(FramesUntil(*setup, [&] { return ControllerAtMatch(*setup, own) != 0; }, 400));
+    setup->Frames(60);
+    REQUIRE(match.Get<PW::PlayerInput>(own)->present != 0);
+    for (K::World* world : {&match, &setup->Sim()}) {
+        const PW::PlayerBody back = *world->Get<PW::PlayerBody>(own);
+        CHECK_MESSAGE(Apart(back.yaw, left.yaw) < 1e-3F, "[portal-rejoin] " << back.yaw << ", before " << left.yaw);
+        CHECK_MESSAGE(back.viewBasis == 1.0F, "[portal-rejoin]");
+        CHECK_MESSAGE(GYO::Engine::Math::Length(back.feet - left.feet) < 0.02F, "[portal-rejoin] where it was");
+    }
+}
+
+TEST_CASE("client: portal rooms: another player who goes through is seen on one side or the other, never on the way between") {
+    Setup setup(4, 4, 0, std::nullopt, {}, std::nullopt, {}, 0, {}, nullptr, FurnishedWith(ShellAndRoom(), 0));
+    setup.Loaded();
+    setup.Frames(480);
+    K::World& match = GameWorld(*setup.match);
+    const K::EntityId rival = PlayerOf(match, 2);
+    REQUIRE((rival != 0 && setup.Client().Get<PW::PlayerBody>(rival) != nullptr));
+    const GYO::Engine::Math::Vec3 from = match.Get<PW::PlayerBody>(rival)->feet, to{400.0F, 0.0F, -1.0F};
+    {
+        auto body = match.GetMut<PW::PlayerBody>(rival);
+        body->feet = to;
+        body->crossings = 1;
+    }
+    int between = 0, there = 0;
+    for (int i = 0; i < 4 * 20; ++i) {
+        setup.Frame();
+        const GYO::Engine::Math::Vec3 shown = setup.Client().Get<PW::PlayerBody>(rival)->feet;
+        const bool old = GYO::Engine::Math::Length(shown - from) < 0.05F, fresh = GYO::Engine::Math::Length(shown - to) < 0.05F;
+        between += !old && !fresh ? 1 : 0;
+        there += fresh ? 1 : 0;
+    }
+    CHECK_MESSAGE(between == 0, "[portal-interp] frames between the two sides: " << between);
+    CHECK(there > 0);
+}
+
+TEST_CASE("client: portal rooms: the name of a player behind a shell does not show through it") {
+    Setup setup(1, 4, 0, std::nullopt, {}, std::nullopt, {}, 0, {}, nullptr, FurnishedWith(ShellAndRoom(), 0));
+    setup.Shown();
+    K::World& match = GameWorld(*setup.match);
+    const K::EntityId own = PW::OwnPlayer(setup.Sim());
+    match.GetMut<PW::PlayerBody>(own)->feet = {5.0F, 0.0F, 5.0F};
+    REQUIRE(TurnTo(setup, match, own, 0.0F));
+    // The shell's back is at 8.4, its doorway at 10.
+    const auto shows = [&](const float z) {
+        const K::EntityId rival = PlayerOf(match, 2);
+        REQUIRE(rival != 0);
+        match.GetMut<PW::PlayerBody>(rival)->feet = {5.0F, 0.0F, z};
+        setup.Frames(120);
+        const LabelParts parts = PartsOf(setup.Client(), rival);
+        return parts.name != 0 && NameShows(setup.Client(), parts.name);
+    };
+    CHECK_MESSAGE(shows(7.5F), "[portal-name] before the shell");
+    CHECK_MESSAGE(!shows(12.0F), "[portal-name] behind it");
 }

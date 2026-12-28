@@ -680,7 +680,7 @@ K::SystemResult ReadControls(K::Res<I::ButtonInput<I::KeyCode>> keys, K::Res<I::
         if (owner.userId != user->userId) return;
         own = id;
         if (id != c.facedPlayer || combat.lives != c.facedLife) {
-            c.controls.Face(body.yaw, body.pitch);
+            c.controls.Face(PW::InputYawOf(body), body.pitch);
             c.facedPlayer = id;
             c.facedLife = combat.lives;
         }
@@ -912,7 +912,8 @@ K::SystemResult ShowArena(K::Res<WA::AssetRequests> requests, K::Res<WA::AssetVi
     return {};
 }
 
-// The cameras at the own player's eye (EyeCamera), turned by the Client's own view (the input it sends).
+// The cameras at the own player's eye (EyeCamera), turned by the Client's own view (the input it sends, as its body faces
+// for it: PW::FacingOf).
 K::SystemResult PlaceCamera(K::Res<PW::GameRules> rules, K::Res<PW::LocalUser> user, K::Res<ClientControls> controls,
                             K::Res<ClientHud> hud, K::Query<K::Read<PW::Owner>, K::Read<PW::CharacterKindId>, K::Read<PW::PlayerBody>> players,
                             K::Query<K::Write<T::Transform>, K::With<EyeCamera>> cameras) {
@@ -923,7 +924,7 @@ K::SystemResult PlaceCamera(K::Res<PW::GameRules> rules, K::Res<PW::LocalUser> u
             T::Transform t = camera.Read();
             t.translation = body.feet + Math::Vec3{0.0F, eye, 0.0F};
             // The hit's shake reaches the camera only: the view the player controls (its input, its shots) stays.
-            t.rotation = Math::Multiply(ViewRotation(controls->controls.Yaw(), controls->controls.Pitch() + hud->sample.shakePitchRadians),
+            t.rotation = Math::Multiply(ViewRotation(PW::FacingOf(body, controls->controls.Yaw()), controls->controls.Pitch() + hud->sample.shakePitchRadians),
                                         Math::MakeQuaternionFromAxisAngle({0.0F, 0.0F, 1.0F}, hud->sample.shakeRollRadians));
             camera.Get() = t;
         });
@@ -1314,10 +1315,11 @@ K::SystemResult ShowHud(K::Res<PW::LocalUser> user, K::Res<ClientControls> contr
         own.attackers.reserve(hits->hits.size());
         for (const PW::Hit& hit : hits->hits) {
             const auto at = feet.find(hit.attacker);
-            own.attackers.push_back(at != feet.end() ? std::optional<Math::Vec3>(at->second) : std::nullopt);
+            // One on the other side of a portal hit through it: from where it is seen, behind the doorway.
+            own.attackers.push_back(at != feet.end() ? std::optional<Math::Vec3>(rules->portalRooms.SeenFrom(body->feet, at->second)) : std::nullopt);
         }
         (void)h.feedback.Observe(own, combat->life, body->feet, now);
-        feedback = h.feedback.Sample(now, controls->controls.Yaw(), screen->presentation->hitFeedback);
+        feedback = h.feedback.Sample(now, PW::FacingOf(*body, controls->controls.Yaw()), screen->presentation->hitFeedback);
     }
     h.sample = feedback;
     if (auto flash = shapes.GetMut<R::Shape2d>(kFlash)) {
@@ -1530,7 +1532,7 @@ K::SystemResult PlaySounds(K::Res<PW::LocalUser> user, K::Res<ClientAssets> asse
         if (own.body == nullptr) return std::nullopt;
         const Math::Vec3 ear = own.body->feet + Math::Vec3{0.0F, sim::EyeHeight(*own.size, own.body->crouched != 0), 0.0F};
         const bool occluded = Occluded(occluders->View(), ear, source);
-        return present::HeardGains(cue, ear, controls->controls.Yaw(), source, occluded, settings);
+        return present::HeardGains(cue, ear, PW::FacingOf(*own.body, controls->controls.Yaw()), source, occluded, settings);
     };
     const auto heardAt = [&](const present::SoundCue cue, const Math::Vec3 source) {
         const auto& c = cueOf(cue);
@@ -1720,9 +1722,10 @@ OccluderBox BoxOf(const K::EntityId id, const PW::TargetShape& shape) {
 
 // Main/Update, after ShowDoors (this frame's swing): the boxes of the scene's objects as they are drawn, for what the
 // sounds and the labels ask stands between. A door's leaf where its picture has swung to (one whose picture is not
-// made yet is not drawn); a target and a fixture (a merchant, a stash chest, a deploy gate) where it stands.
+// made yet is not drawn); a target, a fixture (a merchant, a stash chest, a deploy gate) and a portal's shell, one closed
+// box (neither a name nor a sound comes through a doorway), where it stands.
 K::SystemResult GatherOccluders(K::Res<ClientDoors> doors, K::Query<K::Read<PW::TargetShape>> targets, K::Query<K::Read<ShownFixture>> fixtures,
-                                K::ResMut<ClientOccluders> occluders) {
+                                K::Res<PW::GameRules> rules, K::ResMut<ClientOccluders> occluders) {
     std::vector<OccluderBox> boxes;
     for (const auto& [id, door] : doors->doors) {
         if (door.picture == 0) continue;
@@ -1734,6 +1737,7 @@ K::SystemResult GatherOccluders(K::Res<ClientDoors> doors, K::Query<K::Read<PW::
         const T::Transform pose = PW::FixturePose(shown.fixture.shape);
         boxes.push_back(OccluderBox{PW::FixtureBox(shown.fixture.shape), GYO::Engine::Physics3d::Pose{pose.translation, pose.rotation}, id});
     });
+    for (const PW::PortalPair& pair : rules->portalRooms.pairs) boxes.push_back(OccluderBox{pair.shell.box, pair.shell.pose, pair.shell.entity});
     occluders->boxes = std::move(boxes);
     return {};
 }
@@ -3180,7 +3184,6 @@ void BuildGame(O::WorldSetup& setup, const ClientOptions& options, const ScreenC
     const std::size_t played = ArenaOf(change, options);
     origin.leg = change.leg;
     origin.afterMulti = change.afterMulti;
-    origin.extraction = HasExtraction(*options.content->game, played);
     const std::vector<ExpeditionChoice> maps = RoomChoicesOf(*options.content->game).expeditions;
     const ExpeditionChoice map = ChoiceOf(maps, change.expedition);
     const std::string here = ArenaName(maps, change.expedition, options.content->game->arenas[played].id);
