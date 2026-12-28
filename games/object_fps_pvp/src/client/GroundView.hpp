@@ -23,6 +23,7 @@ struct ShownGroundItem final {
     std::string name;
     std::optional<std::uint32_t> count;
     bool fits = false;
+    bool allowed = false;     // GroundItemSnapshot::allowed
     bool searchable = false;  // a container (GroundItemSnapshot::searchable)
 };
 

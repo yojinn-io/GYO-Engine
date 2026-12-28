@@ -7,6 +7,7 @@
 #include "client/GroundView.hpp"
 #include "client/ItemRequestsSent.hpp"
 #include "client/Overlay.hpp"
+#include "client/OwnActions.hpp"
 #include "client/OwnHurt.hpp"
 #include "client/Pages.hpp"
 #include "client/SystemMounts.hpp"
@@ -354,9 +355,16 @@ std::string SlotText(const InventorySnapshot& inventory, const InventoryRow& row
     return slot != nullptr ? slot->name : "no slot";
 }
 
-// A drag released on no slot moves nothing: the page says so.
-void Miss(InventoryGesture& g, const InventoryRow& from, const present::UiLines& lines) {
-    g.refused = present::Say(lines, present::UiLine::ItemMissed, {}).value_or(std::string());
+// Why an item of a page may not be dropped now (none: it may).
+std::optional<PW::ItemRefusal> DropRefusal(const PW::GameRules& rules, const ClientView& view, const InventoryItemSnapshot& item) {
+    const std::optional<std::uint32_t> definition = PW::FindItem(rules, item.item);
+    const PW::Item dropped{definition.value_or(0)};
+    return OwnRefusal(PW::PlayerAction::Drop, rules, view.playing, definition ? &dropped : nullptr);
+}
+
+// A drag released on no slot moves nothing: the page says so (refused: why it is not dropped either, where that is why).
+void Miss(InventoryGesture& g, const InventoryRow& from, const present::UiLines& lines, const std::optional<PW::ItemRefusal> refused = std::nullopt) {
+    g.refused = present::Say(lines, refused ? RefusalLine(*refused) : present::UiLine::ItemMissed, {}).value_or(std::string());
     Note(from.item->item + " from " + SlotText(g.shown, from) + ": released on no slot");
 }
 
@@ -492,11 +500,12 @@ Ui::UiBindings WithGestures(Ui::UiBindings bindings, const InterfaceLines& lines
     return bindings;
 }
 
-// The inventory page's own bindings: InventoryBindings, and inv_drop_shown (X drops the item selected).
+// The inventory page's own bindings: InventoryBindings, and inv_drop_shown (X drops the item selected; not where it may not
+// be dropped).
 Ui::UiBindings InventoryPageBindings(const InventoryGesture& gesture, const InterfaceLines& lines, const ClientView& view, const PW::GameRules& rules) {
     Ui::UiBindings bindings =
         InventoryBindings(gesture.shown, gesture.cells, lines.lines, view.stepNanoseconds, rules.tables.search.seconds, SearchClock(view));
-    bindings.Set("inv_drop_shown", gesture.page.selected.has_value());
+    bindings.Set("inv_drop_shown", gesture.page.selected && !DropRefusal(rules, view, *gesture.page.selected->item));
     bindings.Set("inv_drop_label", present::Say(lines.lines, present::UiLine::ItemDrop, {}).value_or(std::string()));
     return bindings;
 }
@@ -879,18 +888,20 @@ void MoveShown(const StashDrop& drop, const GameOrigin& origin, const PW::GameRu
 
 // A page of the save (the stash; the inventory where the player wears the save's items): a drag released does what
 // StashDropOf says; one released on no slot, or off the page (there is no ground here to drop on), moves nothing and is
-// said. A stashed item let go over the stash stays, unsaid. X puts the carried item selected into the stash. 装備 (the
+// said: off the page, that nothing is dropped here where the rules say so. A stashed item let go over the stash stays, unsaid. X puts the carried item selected into the stash. 装備 (the
 // stash page offers none) moves the item selected to the slot EquipOf gives (all taken: the page says so). ◀ and ▶ turn a
 // list's page.
 K::SystemResult MoveInSavePage(K::MessageReader<Ui::UiAction> actions, K::Res<ClientControls> controls, K::Res<GameOrigin> origin, K::Res<PW::GameRules> rules,
-                               K::Res<InterfaceLines> lines, K::ResMut<ShownStash> stash, K::ResMut<InventoryGesture> gesture, K::ResMut<WornSave> worn) {
+                               K::Res<ClientView> view, K::Res<InterfaceLines> lines, K::ResMut<ShownStash> stash, K::ResMut<InventoryGesture> gesture, K::ResMut<WornSave> worn) {
     StashDrop drop;
     if (gesture.Read().released) {
         InventoryGesture& g = gesture.Get();
         const InventoryGesture::Release released = *std::exchange(g.released, std::nullopt);
         drop = StashDropOf(released.from, released.to, released.list, kStashHolder);
         const bool back = released.from.holder == kStashHolder && released.list == InventoryList::Opened;
-        if (drop.kind == StashDropKind::Nothing && !released.to && !back) Miss(g, released.from, lines->lines);
+        if (drop.kind == StashDropKind::Nothing && !released.to && !back) {
+            Miss(g, released.from, lines->lines, released.onPage ? std::nullopt : DropRefusal(*rules, *view, *released.from.item));
+        }
     }
     for (const Ui::UiAction* action : actions.Read()) {
         InventoryGesture& g = gesture.Get();

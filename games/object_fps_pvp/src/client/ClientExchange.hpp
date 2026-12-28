@@ -91,7 +91,7 @@ struct TargetSnapshot final {
 };
 // An item on the ground as the Sim World has it (inventory-i2 declaration 4.10): where it lies, its box, its item's id
 // (the Frame World draws it in that item's look), the name it reads as and its count (a stack's: how many it holds), and
-// whether the own player could pick it up now (PlanPickup: the Match's rule) -- what the focus card says.
+// whether the own player could pick it up now (PlanPickup and JudgeAction: the Match's rules) -- what the focus card says.
 struct GroundItemSnapshot final {
     K::EntityId id = 0;
     PW::OnGround lying;
@@ -100,6 +100,8 @@ struct GroundItemSnapshot final {
     std::string name;
     std::optional<std::uint32_t> count;
     bool fits = false;
+    // What E does at it may be done here (JudgeAction): where it may not, the card says nothing.
+    bool allowed = false;
     // It is a container: tapped, E searches it and opens it; held, E picks it up (present::InteractHold).
     bool searchable = false;
 };

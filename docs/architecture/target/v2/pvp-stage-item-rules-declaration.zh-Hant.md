@@ -3,7 +3,7 @@
 
 2026-12-27，任務卡，作者 Opus 5.6／high。上層：主會話（架構師）。
 
-**狀態：第 1 個 PR 使用者 2026-12-28 同意動工（監控卡，原話「轉給主會話，前四件都照建議」），實作中。第 2、3 個 PR 照第 6.0 節的順序，等第 1 個 PR 之後。**
+**狀態：第 1 個 PR 已合併（#663，master `a4618d62f`；使用者 2026-12-28 同意動工，監控卡，原話「轉給主會話，前四件都照建議」）。第 2 個 PR 實作中（分支 `claude/pvp-stage-player-actions`，2026-12-28 動工）。第 3 個 PR 照第 6.0 節的順序。**
 
 - **存檔流程另開設計卡**（`v8-product-pvp-save-flow`，只寫設計）。使用者看完這份設計後說（2026-12-27，由主會話轉達，原話）：「我大概明白了，這個應該是之前的存檔設計的問題，你開一個設計卡來重新梳理這個存檔流程，設計一套新的方式（滿足，單人和聯機差異）」。對這份宣告的影響：
   - **新設計 2026-12-28 定案**（`48b2285a2` 的 `pvp-save-flow-design.zh-Hant.md`）：安全屋不再「穿存檔的副本」，和別張圖一樣把東西收進對局。`worn` 在它的第 5 個 PR 拿掉。
@@ -303,7 +303,7 @@ rules/player_actions_none.json
 | `PvpWorld.cpp:989`、`WearItems.cpp:136` | 不動 | 不動 |
 | `Rules.cpp`、`RuleTables` | 不動 | `kRuleKinds` 多一列；`LoadRules` 多一個組合檢查（第 3.1 節）；`kRulesDigestTag` 取當時的下一號（#653 合併後是 17） |
 | `ItemRefusal` | 不動 | 最後加 `NotAllowedHere`（14），既有編號不變 |
-| Client | 不動 | `ItemRequestsSent.cpp:42`、`InventoryScreen.cpp:500-501`、`:892`、`GroundView.cpp:67-77` 改問 `JudgeAction` |
+| Client | 不動 | `ItemRequestsSent.cpp:42`、`InventoryScreen.cpp:500-501`、`:892`、`GroundView.cpp:67-77` 改問 `JudgeAction`。屍體與寶箱的「調べる」提示同樣改問（`CorpseView.cpp`、`FixtureView.cpp`）：不能翻找的地方，三種東西的提示要一致 |
 
 - 理由直接用現成的 `ItemRefusal`：連線的編號、日文、頁面的顯示都已經有。它現在也管到開槍，名字偏窄；改名會碰 21 個檔，這批不改。
 - `ItemRequestsSent.cpp:42` 現在比權威端少看一項「開始的那一刻到了沒」，所以開場前那一小段會送出一個多半會被拒絕的請求。改問同一套之後就不送了。這是兩份判斷已經寫得不一樣的實例。
@@ -465,7 +465,7 @@ J9 另外用建好的 Match 和 Client 各跑一次，內容用 `--content` 指�
 
 J4 與 J5 用 `taken` 的場地，是因為在那裡 `worn` 是 `false`：程式若還偷看 `worn`，測試就會失敗。
 
-**突變**，id 前綴 `pvp-act-`。
+**突變**，id 前綴 `pvp-act-`。第 2 個 PR 動工時已有 #662 的規則：新寫的突變不進長期清單，跑過後列在合併前核准頁；清單裡既有、`find` 被改寫的照樣跟著改。
 
 - 第 1 個 PR：不停在第一條、先後對調、忽略「管哪些行為」、必然的那張不問、場地的那張不問、拳頭也被擋、按裝彈時不問、撿起時不問。
 - 第 2 個 PR：省略時當成不允許、欄位不進 digest、組合檢查拿掉、安全屋的資料改成允許開槍、`worn` 時扣彈、不能開槍時連裝彈也擋、紅字用回舊的、「捨てる」照樣顯示、回家時認 id `safehouse`（J9 要抓到）。

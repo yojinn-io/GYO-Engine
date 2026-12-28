@@ -2,6 +2,7 @@
 
 #include "client/GroundView.hpp"
 #include "client/InteractionView.hpp"
+#include "client/OwnActions.hpp"
 #include "object_fps_pvp/client/ClientWorld.hpp"
 #include "object_fps_pvp/world/Components.hpp"
 
@@ -14,10 +15,13 @@ namespace object_fps_pvp::client {
 namespace {
 
 // Frame World, Main/Update, in FocusPromptSet: when the focus is a corpse, what the interaction key does (searches it and
-// opens the inventory at it: OpenInventory). While it is searched too: the key opens the inventory again.
+// opens the inventory at it: OpenInventory; nothing where a search may not be done). While it is searched too: the key opens
+// the inventory again.
 // No info line: what a corpse's would say is not decided (inventory-i4-corpse-search declaration 4.5).
-K::SystemResult PromptCorpses(K::Query<K::Read<PW::Corpse>> corpses, K::Res<InterfaceLines> lines, K::ResMut<FocusCard> card) {
+K::SystemResult PromptCorpses(K::Query<K::Read<PW::Corpse>> corpses, K::Res<PW::GameRules> rules, K::Res<ClientView> view, K::Res<InterfaceLines> lines,
+                              K::ResMut<FocusCard> card) {
     if (!card.Read().target || !corpses.Contains(*card.Read().target)) return {};
+    if (OwnRefusal(PW::PlayerAction::Search, *rules, view->playing, nullptr)) return {};
     // Without its action's line the card says nothing (focus-card declaration 3.3: a line not written does not show).
     WriteCard(card, present::Say(lines->lines, present::UiLine::Search, {{"key", std::string(kInteractKey.name)}}).value_or(std::string()), {});
     return {};
