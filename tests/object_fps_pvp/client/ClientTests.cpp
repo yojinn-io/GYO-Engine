@@ -16596,7 +16596,8 @@ std::unique_ptr<Setup> PlaySetup(const TempDirectory& directory, const PC::PlayR
 
 // Frames until the answer is there, or the program is to close.
 void UntilAnswered(Setup& setup, const PC::PlayRequest& request) {
-    REQUIRE(FramesUntil(setup, [&] { return std::filesystem::exists(request.answer) || setup.Client().Resource<W::WindowRequest>()->close; }, 2000));
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return std::filesystem::exists(request.answer) || setup.Client().Resource<W::WindowRequest>()->close; }, 2000),
+                    "[pvp-play-ends] answered, or closing");
 }
 
 // Where a place on the training map's floor is free, by its first spawn.
