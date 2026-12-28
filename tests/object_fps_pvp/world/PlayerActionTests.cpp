@@ -79,7 +79,9 @@ TEST_CASE("world: player actions: the shipped rules answer each action on every 
             CHECK_MESSAGE(judge(false, true, gun) == ItemRefusal::NotPlaying, "[pvp-act-table] before the start");
             CHECK_MESSAGE(judge(true, false, gun) == ItemRefusal::NotAlive, "[pvp-act-table] dead");
             CHECK_MESSAGE(judge(false, false, gun) == ItemRefusal::NotPlaying, "[pvp-act-table] both: the start is told");
-            const std::optional<ItemRefusal> alive = worn ? std::optional(ItemRefusal::WornFromSave) : std::nullopt;
+            // What is the save's is told so wherever it is worn; the rest is the shipped safehouse's own to refuse.
+            const bool saves = action == PlayerAction::Move || action == PlayerAction::Reload;
+            const std::optional<ItemRefusal> alive = !worn ? std::nullopt : std::optional(saves ? ItemRefusal::WornFromSave : ItemRefusal::NotAllowedHere);
             CHECK_MESSAGE(judge(true, true, gun) == alive, "[pvp-act-table] playing");
             // A weapon without a magazine spends nothing: it fires there too.
             CHECK_MESSAGE(judge(true, true, fists) == (action == PlayerAction::Fire ? std::nullopt : alive), "[pvp-act-table-fists]");

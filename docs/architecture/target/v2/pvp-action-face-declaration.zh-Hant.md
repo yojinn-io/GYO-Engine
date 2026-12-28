@@ -272,9 +272,10 @@ Linux 與 Windows 由 CI 確認。其餘的：
 - 焦點卡要登記在門的畫面之後，處理按 E 要登記在開選單之後、背包之前（同一個 frame 的先後照登記順序），所以分成 `BuildFocusPrompt` 與 `BuildFocusUse` 兩個函式。
 - `MerchantVisit` 搬到 `src/client/MerchantVisit.hpp`，「World 沒登記這個型別就當作沒有」的兩個讀法搬到 `src/client/WorldReads.hpp`，因為現在有兩個檔以上要用。
 - 審查之後，「是出口」併進 `Opens`（原本是另一個 bool，寫得出「是出口又是容器」），`pickup` 改成 `HoldToPickUp`（原本看不出它管的是分辨點按與長按）。
+- **2026-12-28 疊在 `claude/pvp-stage-player-actions` 上**：它在寶箱、屍體、地上物品的提示各問一次 `JudgeAction`，不許做就不提示、長按不畫圓環。這裡改由 `ContainerFace` 與 `GroundFace` 問（共用 `WorldReads.hpp` 的 `MayDo`），不許做時回一份沒有 `line` 的 `ActionFace`。行為由它的測試守著（`[pvp-act-no-prompt]`、`[pvp-act-no-hold]`），判定沒有改。
 
 ## 14. 審查提了、這一批不做的
 
-- 玩家穿著存檔物品的關卡裡，Match 不處理翻找與撿起，提示照樣說能做。改之前就是這樣；會動到玩家看到的字，現有關卡碰不碰得到也還沒確認。
+- 玩家穿著存檔物品的關卡裡，Match 不處理翻找與撿起，提示照樣說能做。這一批沒有改，由 `v8-product-pvp-stage-item-rules` 第 2 個 PR 改成不提示；這一批疊在它上面，見第 13 節最後一點。
 - 7 個回答的函式集中到一個檔。第 2.2 節定的是放在各種物件自己的檔。
 - 盒子畫面的重複、`Setup` 的參數過多，是既有的，和這一批無關。

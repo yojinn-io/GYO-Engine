@@ -15,9 +15,11 @@ namespace object_fps_pvp::client {
 namespace {
 
 // Anything that stands there and holds items: a chest, a corpse, whatever has a Container. While it is searched too: the key
-// opens the inventory again. No info line: what a corpse's would say is not decided (inventory-i4-corpse-search declaration 4.5).
+// opens the inventory again; where a search may not be done it does nothing. No info line: what a corpse's would say is not
+// decided (inventory-i4-corpse-search declaration 4.5).
 std::optional<ActionFace> ContainerFace(K::World& world, const K::EntityId id) {
     if (FindComponent<PW::Container>(world, id) == nullptr) return std::nullopt;
+    if (!MayDo(world, PW::PlayerAction::Search, nullptr)) return ActionFace{};
     return ActionFace{.line = present::UiLine::Search, .opens = OpensContainer{}};
 }
 

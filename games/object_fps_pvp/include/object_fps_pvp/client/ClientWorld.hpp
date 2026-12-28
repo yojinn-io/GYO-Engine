@@ -403,6 +403,7 @@ struct ClientView final {
     std::optional<world::CarriedOut> outcome;       // the newest settlement of the Match's on this connection
     bool left = false;                              // the Match let the player leave (world::LeftMatch)
     bool started = false;                           // the match has started (world::MatchInfo::phase)
+    bool begun = false;                             // ... and its start tick is reached: the players may act (world::IsPlaying)
     // Who the leg waits for (world::MatchInfo): of the users connected, how many rounds are settled. None: nobody waits on this leg.
     struct TeamWait final {
         std::uint32_t settled = 0;

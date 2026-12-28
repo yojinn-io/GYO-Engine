@@ -83,7 +83,8 @@ StashRefusalCode RefusalOf(const PW::ItemRefusal refusal) {
     case PW::ItemRefusal::OutOfReach:
     case PW::ItemRefusal::BadCount:
     case PW::ItemRefusal::NotRevealed:
-    case PW::ItemRefusal::WornFromSave: break;
+    case PW::ItemRefusal::WornFromSave:
+    case PW::ItemRefusal::NotAllowedHere: break;
     }
     GYO_UNREACHABLE();
 }

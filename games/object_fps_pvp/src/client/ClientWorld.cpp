@@ -2655,6 +2655,7 @@ WorldSnapshot SnapshotOf(K::World& world) {
     }
     if (const auto* info = FindResource<PW::MatchInfo>(world)) {
         view.started = info->phase == PW::MatchPhase::Playing;
+        view.begun = PW::IsPlaying(*info, view.tick);
         view.matchId = info->matchId;
         if (info->connected != 0) view.teamWait = ClientView::TeamWait{info->settled, info->connected};
         if (const auto* rules = world.Resource<PW::GameRules>()) view.limitTick = PW::LimitTick(*rules, *info, view.stepNanoseconds);

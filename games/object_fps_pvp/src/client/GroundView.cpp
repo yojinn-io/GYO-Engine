@@ -6,6 +6,7 @@
 #include "object_fps_pvp/world/Containers.hpp"
 #include "object_fps_pvp/world/ItemPlans.hpp"
 #include "object_fps_pvp/world/Pickups.hpp"
+#include "object_fps_pvp/world/PlayerActions.hpp"
 #include "object_fps_pvp/world/PvpWorld.hpp"
 #include "object_fps_pvp/world/Search.hpp"
 
@@ -49,6 +50,10 @@ std::optional<ActionFace> GroundFace(K::World& world, const K::EntityId id) {
     const auto* rules = FindResource<PW::GameRules>(world);
     const K::EntityId own = PW::OwnPlayer(world);
     if (item == nullptr || rules == nullptr || item->definition >= rules->items.size() || own == 0) return ActionFace{};
+    // As the Match asks it (world::Searchable): what stands and holds items is searched, lying on the ground too.
+    const bool searched = PW::SearchableItem(*rules, item->definition) || FindComponent<PW::Container>(world, id) != nullptr;
+    // Where the key does nothing there is nothing to hold it for either: no ring, nothing said of a pickup.
+    if (!MayDo(world, searched ? PW::PlayerAction::Search : PW::PlayerAction::PickUp, item)) return ActionFace{};
     std::optional<std::uint32_t> count;
     if (const PW::Stack* stack = world.Get<PW::Stack>(id)) count = stack->count;
     // The item's own tree as far as the Client sees it (what a search revealed to the own player; nothing else of a
@@ -58,8 +63,7 @@ std::optional<ActionFace> GroundFace(K::World& world, const K::EntityId id) {
     const bool fits = !PW::PlanPickup(tree, id, *item, count, lying.HeightOf(id)).refused;
     ActionFace face;
     face.about = NamedCount{rules->items[item->definition].name.text, count};
-    // As the Match asks it (world::Searchable): what stands and holds items is searched, lying on the ground too.
-    if (PW::SearchableItem(*rules, item->definition) || FindComponent<PW::Container>(world, id) != nullptr) {
+    if (searched) {
         face.line = fits ? present::UiLine::SearchPickup : present::UiLine::SearchFull;
         face.opens = OpensContainer{};
         face.hold = HoldToPickUp{fits};
