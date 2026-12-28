@@ -202,6 +202,8 @@ struct ActionFace final {
 5. 清單的先後：一個同時帶 `OnGround`、`Item` 與 `Container` 的實體，回答是地上物品的（有 `hold` 與名稱），不是 `ContainerFace` 的。對應一條突變：把兩個函式對調。同一個測試再守兩件：不是容器的物品帶了 `Container` 時說的是翻找；自己的玩家不在、答不出來時，不會由 `ContainerFace` 搶答。
 6. 門從「沒在送」變回「在送」：經過 Match 真的停送再恢復，逐 frame 看提示，從標記消失的那個 frame 起一直有字。現有的測試是直接在 Sim World 插拔標記，狀態一直都在，看不到這件事。
 
+**清單（2026-12-28 更新）**：動工時改寫了下面 39 條。#674 之後它們都不在長期清單裡，所以這個 PR 不改清單；下面的說明留作紀錄。
+
 **突變**：改寫 39 條，都保留 id，不刪。換位置之後，每一條的 `find` 都恰好一次，改壞的程式也都過得了編譯器的語法檢查。
 
 - 提示的：`pvp-door-prompt-flipped`、`pvp-door-prompt-not-received`、`pvp-prompt-kept-on-other-target`、`fc-card-kept-on-other-target`、`pvp-safe-prompt-no-count`、`pvp-safe-prompt-stale`、`pvp-depart-each-prompt-counts`、`mc-prompt-no-focus`、`pvp-stash-prompt-missing`、`pvp-chest-no-prompt`、`pvp-corpse-no-prompt`、`pvp-safe-fixtures-not-drawn`。
@@ -225,6 +227,8 @@ struct ActionFace final {
 | 測試 | 約 220 | 186 |
 | 突變清單 | 約 230 | 190（只有改寫的；新寫的不進清單） |
 | 合計（不含這份宣告） | 約 1,210 | 1,443 |
+
+疊在 `claude/pvp-stage-player-actions` 上、併入 #674 之後，清單的 190 行不見了，這一批是 1,304 行（新增 789、刪除 515）。
 
 程式比估計多，主要是搬到新檔的部分新增與刪除各算一次。不到 2,000 行，一個 PR。
 
@@ -252,7 +256,7 @@ struct ActionFace final {
 
 ## 12. 還沒確認的
 
-2026-12-28 併入 master `5c23bbc89` 後在 Mac 確認的：
+2026-12-28 併入 master `09312117c`、疊在 `claude/pvp-stage-player-actions`（`65219c708`）上之後，在 Mac 確認的：
 
 - 建置沒有警告，既有測試與新增的 6 條都通過。
 - 三張 scene 改前（`5aac476e8`）改後的 digest 相同：`pvp_arena` 是 3496465177748062968，`kiriyu_extraction_250m` 是 14171862086333304277，`safehouse_team` 是 7994957450198752724。`pvp_arena` 的值和草稿時不同，是因為 #670 在那張地圖加了怪物，不是這一批造成的。
