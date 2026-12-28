@@ -401,7 +401,7 @@ TEST_CASE("client: stash: a pack goes into a pocket with what is in it, into the
     CheckRefused(PC::PutAway(rules, changed.save, at), changed.save, PC::StashRefusalCode::NotEmpty, "[pvp-pack-not-empty] a pocket's into the stash", moved);
     CheckRefused(PC::TakeOutTo(rules, worn, 0, character, "backpack"), worn, PC::StashRefusalCode::NotEmpty, "[pvp-pack-not-empty] changed for the stash's");
     const std::vector<std::size_t> gun{1};
-    PW::CarriedItem armed = worn.carried[2];
+    PW::CarriedItem armed = worn.body.items[2];
     armed.contents = {Carried("nailer_v2", "pack_1", 7)};
     const PC::StashMove into = PC::MoveCarried(rules, worn, gun, third, "pack_1");
     REQUIRE(!into.refused);
