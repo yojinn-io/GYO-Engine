@@ -580,6 +580,7 @@ inline std::pair<std::shared_ptr<const PW::GameContent>, std::size_t> WithExpedi
     trip.name = "test_trip";
     for (const Leg& leg : legs) trip.legs.push_back({leg.arena, leg.stage});
     trip.afterLast = PW::AfterLast::First;
+    trip.afterFailure = 0;
     copy->expeditions.push_back(std::move(trip));
     const std::size_t index = copy->expeditions.size() - 1;
     return {std::move(copy), index};
@@ -981,8 +982,8 @@ struct ContentFolder {
             if (!arena) continue;
             expeditions += (first ? "\"" : ", \"") + arena->id + ".json\"";
             first = false;
-            Write("expeditions/" + arena->id + ".json", R"({"version": 3, "id": ")" + arena->id + R"(", "name": ")" + arena->id +
-                                                            R"(", "legs": [{"arena": ")" + arena->id + R"(", "stage": "training"}], "after_last": "leave"})");
+            Write("expeditions/" + arena->id + ".json", R"({"version": 4, "id": ")" + arena->id + R"(", "name": ")" + arena->id +
+                                                            R"(", "legs": [{"arena": ")" + arena->id + R"(", "stage": "training"}], "after_last": "leave", "after_failure": "leave"})");
         }
         Write("maps/arenas.json", list + "]}");
         Write("expeditions/expeditions.json", expeditions + "]}");
@@ -1041,10 +1042,10 @@ inline void AddHideout(const std::filesystem::path& root, const std::string& act
                                         "scenes/safehouse_team.json", "scenes/hideout.json"));
     write("scenes/hideout.json", replaced(ContentFolder::ReadText(shipped / "scenes/safehouse_team.json"), "\"id\": \"safehouse_team\"", "\"id\": \"hideout\""));
     write("rules/hideout_actions.json", actions);
-    write("stages/hideout.json", R"({"version": 1, "id": "hideout", "rules": {"death": "rules/death_rules.json", "harm": "rules/harm_none.json",)"
+    write("stages/hideout.json", R"({"version": 1, "id": "hideout", "rules": {"death": "rules/death_safehouse.json", "record": "rules/record_none.json", "harm": "rules/harm_none.json",)"
                                  R"( "entry": "rules/entry_worn.json", "player_actions": "rules/hideout_actions.json"}})");
-    write("expeditions/hideout.json", R"({"version": 3, "id": "hideout", "name": "隠れ家", "legs": [{"arena": "hideout", "stage": "hideout"}, {"arena": ")" +
-                                          raidArena + R"(", "stage": "raid"}], "after_last": "first"})");
+    write("expeditions/hideout.json", R"({"version": 4, "id": "hideout", "name": "隠れ家", "legs": [{"arena": "hideout", "stage": "hideout"}, {"arena": ")" +
+                                          raidArena + R"(", "stage": "raid"}], "after_last": "first", "after_failure": {"leg": 0}})");
 }
 inline const std::string kHideoutActions = R"({"version": 1, "drop_and_take_items": false, "fire_guns": true})";
 

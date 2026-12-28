@@ -477,7 +477,7 @@ TEST_CASE("client: stash: a pack goes into a pocket with what is in it, into the
     PC::PlayerSave entered = before;
     PC::StashRefused(entered, before.body.items, PW::PlanCarried(rules, 1, before.body.items).refused);
     CHECK_MESSAGE(entered == SaveOf({rest}, {kept}), "[pvp-pack-nested-old] entered with");
-    PC::SettleSoloGame(entered, std::vector<PW::CarriedItem>{rest}, 0);
+    PC::SettleSoloGame(entered, std::vector<PW::CarriedItem>{rest}, {1, 0});
     CHECK_MESSAGE((entered.body.items == std::vector<PW::CarriedItem>{rest} && entered.stash == std::vector<PC::StashedItem>{kept}),
                   "[pvp-pack-nested-old] the game over: in the stash, the rest carried");
     CHECK_MESSAGE(PC::TakeOut(rules, entered, 0).save.body.items == (std::vector<PW::CarriedItem>{rest, pocketed}), "[pvp-pack-nested-old] and out of it");
@@ -637,7 +637,7 @@ TEST_CASE("client: stash: while the carried list is handed in without a receipt,
     CHECK_MESSAGE(refused(PC::PutAwayInSave(folder.Path(), rules, std::vector<std::size_t>{1, 0}, "nail_ammo")), "[pvp-stow-unsettled] out of a pack");
     CHECK_MESSAGE(folder.Bytes() == before, "[qc-unsettled-stash] not written");
     // The game given up: the list is the player's again. No entry at all: it always was.
-    PC::AbandonEntry(save, save.body.match->request, 0);
+    PC::AbandonEntry(save, save.body.match->request, {1, 0});
     CHECK_FALSE_MESSAGE(PC::Unsettled(save), "[qc-unsettled-stash] given up");
     REQUIRE(PC::WriteSave(folder.Path(), save).has_value());
     const auto away = PC::PutAwayInSave(folder.Path(), rules, 0);

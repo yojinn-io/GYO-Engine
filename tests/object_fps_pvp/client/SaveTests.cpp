@@ -209,7 +209,7 @@ TEST_CASE("client: save: the single player's refused entries go to the stash onc
     const std::vector<PW::CarriedItem> now = {{"nailer_v2", "primary", 3, 0}};
     // Settled: the carried list is what the player has; one more game, its deaths added; the stash stays.
     PC::PlayerSave back = save;
-    PC::SettleSoloGame(back, now, 2);
+    PC::SettleSoloGame(back, now, {1, 2});
     CHECK_MESSAGE(back.body.items == now, "[sv-solo-write-back]");
     CHECK_MESSAGE(back.record == (PC::PlayerRecord{3, 3}), "[sv-solo-record] " << back.record.games << " " << back.record.deaths);
     CHECK(back.stash == save.stash);
@@ -221,7 +221,7 @@ TEST_CASE("client: save: a single player's failed round counts a game and its de
     save.stash = {{"nail_ammo", 0, 5}};
     save.record = {2, 1};
     PC::PlayerSave failed = save;
-    PC::FailSoloGame(failed, 1);
+    PC::FailSoloGame(failed, {1, 1});
     CHECK_MESSAGE(failed.record == (PC::PlayerRecord{3, 2}), "[pvp-extract-save-failed] " << failed.record.games << " " << failed.record.deaths);
     failed.record = save.record;
     CHECK_MESSAGE(failed == save, "[pvp-extract-save-failed] nothing else is written");
@@ -263,7 +263,7 @@ PC::PlayerSave EnteredSave() {
 
 TEST_CASE("client: save: the receipt empties the carried list, stashes the refused entries, counts a game and marks the entry") {
     PC::PlayerSave save = EnteredSave();
-    PC::TakeReceipt(save, 7, Entered(), std::vector<PW::RefusedEntry>{{2, "the item does not go in a slot of kind 'secondary'"}, {9, "none"}});
+    PC::TakeReceipt(save, 7, Entered(), std::vector<PW::RefusedEntry>{{2, "the item does not go in a slot of kind 'secondary'"}, {9, "none"}}, 1);
     CHECK_MESSAGE(save.body.items.empty(), "[sv-receipt-empties]");
     const std::vector<PC::StashedItem> stash = {{"nail_ammo", 0, 30}, {"nailer_v2", 12, 0}};
     CHECK_MESSAGE(save.stash == stash, "[sv-receipt-refused-stashed] the refused entry, once; an index outside the list is none");
@@ -271,16 +271,16 @@ TEST_CASE("client: save: the receipt empties the carried list, stashes the refus
     REQUIRE(save.body.match);
     CHECK_MESSAGE(save.body.match->received, "[sv-receipt-entry]");
     PC::PlayerSave other = EnteredSave();
-    PC::TakeReceipt(other, 8, Entered(), {});
+    PC::TakeReceipt(other, 8, Entered(), {}, 1);
     CHECK_MESSAGE(!other.body.match->received, "another request's receipt does not mark the entry");
 }
 
 TEST_CASE("client: save: a settled game written back: the carried list is what came out, the deaths added, the entry cleared") {
     PC::PlayerSave save = EnteredSave();
     const std::vector<PW::RefusedEntry> refused{{2, "no"}};
-    PC::TakeReceipt(save, 7, Entered(), refused);
+    PC::TakeReceipt(save, 7, Entered(), refused, 1);
     const std::vector<PW::CarriedItem> out = {{"nailer_v2", "primary", 3, 0}};
-    PC::SettleMultiGame(save, true, Entered(), refused, out, 2);
+    PC::SettleMultiGame(save, true, Entered(), refused, out, {1, 2});
     CHECK_MESSAGE(save.body.items == out, "[sv-settle-write-back]");
     CHECK_MESSAGE(save.record == (PC::PlayerRecord{3, 3}), "[sv-settle-deaths] the game counted at the receipt, the deaths now");
     CHECK_MESSAGE(!save.body.match, "[sv-settle-entry-cleared]");
@@ -291,7 +291,7 @@ TEST_CASE("client: save: a settlement whose receipt was not taken takes its step
     PC::PlayerSave save = EnteredSave();
     const std::vector<PW::RefusedEntry> refused{{2, "no"}};
     const std::vector<PW::CarriedItem> out = {{"nail_ammo", "pocket_1", 0, 12}};
-    PC::SettleMultiGame(save, false, Entered(), refused, out, 1);
+    PC::SettleMultiGame(save, false, Entered(), refused, out, {1, 1});
     CHECK_MESSAGE(save.body.items == out, "[sv-settle-without-receipt] the result, not the entered list");
     const std::vector<PC::StashedItem> stash = {{"nail_ammo", 0, 30}, {"nailer_v2", 12, 0}};
     CHECK_MESSAGE(save.stash == stash, "[sv-settle-without-receipt] only the refused entry joins the stash");
@@ -301,9 +301,9 @@ TEST_CASE("client: save: a settlement whose receipt was not taken takes its step
 
 TEST_CASE("client: save: a settlement after the receipt finds a carried list (two Clients on one directory): it goes to the stash, not lost") {
     PC::PlayerSave save = EnteredSave();
-    PC::TakeReceipt(save, 7, Entered(), {});
+    PC::TakeReceipt(save, 7, Entered(), {}, 1);
     save.body.items = {{"nail_ammo", "pocket_2", 0, 5}};
-    PC::SettleMultiGame(save, true, Entered(), {}, std::vector<PW::CarriedItem>{}, 0);
+    PC::SettleMultiGame(save, true, Entered(), {}, std::vector<PW::CarriedItem>{}, {1, 0});
     CHECK(save.body.items.empty());
     REQUIRE(!save.stash.empty());
     CHECK_MESSAGE(save.stash.back() == (PC::StashedItem{"nail_ammo", 0, 5}), "[sv-settle-keeps-carried]");
@@ -437,12 +437,12 @@ TEST_CASE("client: save: what games, their receipts and settlements, and giving 
         change(save);
         CHECK_MESSAGE(save.quests == quests, "[qc-save-quests-kept] " << what);
     };
-    kept("a receipt", [&](PC::PlayerSave& save) { PC::TakeReceipt(save, 7, Entered(), refused); });
-    kept("a settlement", [&](PC::PlayerSave& save) { PC::SettleMultiGame(save, true, Entered(), refused, out, 1); });
-    kept("a settlement without its receipt", [&](PC::PlayerSave& save) { PC::SettleMultiGame(save, false, Entered(), refused, out, 1); });
-    kept("given up", [&](PC::PlayerSave& save) { PC::AbandonEntry(save, 7, 1); });
-    kept("a single player's game", [&](PC::PlayerSave& save) { PC::SettleSoloGame(save, out, 1); });
-    kept("a failed one", [&](PC::PlayerSave& save) { PC::FailSoloGame(save, 1); });
+    kept("a receipt", [&](PC::PlayerSave& save) { PC::TakeReceipt(save, 7, Entered(), refused, 1); });
+    kept("a settlement", [&](PC::PlayerSave& save) { PC::SettleMultiGame(save, true, Entered(), refused, out, {1, 1}); });
+    kept("a settlement without its receipt", [&](PC::PlayerSave& save) { PC::SettleMultiGame(save, false, Entered(), refused, out, {1, 1}); });
+    kept("given up", [&](PC::PlayerSave& save) { PC::AbandonEntry(save, 7, {1, 1}); });
+    kept("a single player's game", [&](PC::PlayerSave& save) { PC::SettleSoloGame(save, out, {1, 1}); });
+    kept("a failed one", [&](PC::PlayerSave& save) { PC::FailSoloGame(save, {1, 1}); });
 }
 
 TEST_CASE("client: save: a refused item goes to the stash whole by its pre-order number; a refused content leaves its container in carried") {
@@ -470,35 +470,35 @@ TEST_CASE("client: save: a refused item goes to the stash whole by its pre-order
     // The Match's receipt and settlement read the numbers the same way.
     PC::PlayerSave multi;
     multi.body.items = PackedEntered();
-    PC::TakeReceipt(multi, 7, PackedEntered(), std::vector<PW::RefusedEntry>{{3, "no"}});
+    PC::TakeReceipt(multi, 7, PackedEntered(), std::vector<PW::RefusedEntry>{{3, "no"}}, 1);
     CHECK(multi.body.items.empty());
     CHECK_MESSAGE(multi.stash == (std::vector<PC::StashedItem>{{"nail_ammo", 0, 5}}), "[pvp-i4d-refused-index-flat] the receipt");
     // A settlement whose receipt was lost: the refused content goes to the stash by the same number; the carried list
     // is the tree carried out.
     PC::PlayerSave settled;
     settled.body.items = PackedEntered();
-    PC::SettleMultiGame(settled, false, PackedEntered(), std::vector<PW::RefusedEntry>{{3, "no"}}, kept, 0);
+    PC::SettleMultiGame(settled, false, PackedEntered(), std::vector<PW::RefusedEntry>{{3, "no"}}, kept, {1, 0});
     CHECK_MESSAGE(settled.stash == (std::vector<PC::StashedItem>{{"nail_ammo", 0, 5}}), "[pvp-i4d-refused-index-flat] the settlement");
     CHECK(settled.body.items == kept);
     // A single player's game keeps the tree as it came out.
     PC::PlayerSave solo;
-    PC::SettleSoloGame(solo, PackedEntered(), 0);
+    PC::SettleSoloGame(solo, PackedEntered(), {1, 0});
     CHECK_MESSAGE(solo.body.items == PackedEntered(), "[pvp-i4d-solo-write-back]");
 }
 
 TEST_CASE("client: save: a death, a game given up and a new game begun leave the stash as it was") {
     PC::PlayerSave start = EnteredSave();
     start.stash = {{"nail_ammo", 0, 30}, {"nailer_v2", 5, 0}};
-    PC::TakeReceipt(start, 7, Entered(), {});
+    PC::TakeReceipt(start, 7, Entered(), {}, 1);
     const auto kept = [&](const std::string& what, const auto& change) {
         PC::PlayerSave save = start;
         change(save);
         CHECK_MESSAGE(save.stash == start.stash, "[pvp-mark-stash-untouched] " << what);
         CHECK_MESSAGE(save.record.deaths == start.record.deaths + 1, "[pvp-mark-stash-untouched] one more death: " << what);
     };
-    kept("a multiplayer game's death", [&](PC::PlayerSave& save) { PC::SettleMultiGame(save, true, Entered(), {}, std::vector<PW::CarriedItem>{}, 1); });
-    kept("a single player's", [&](PC::PlayerSave& save) { PC::FailSoloGame(save, 1); });
-    kept("given up", [&](PC::PlayerSave& save) { PC::AbandonEntry(save, 7, 0); });
+    kept("a multiplayer game's death", [&](PC::PlayerSave& save) { PC::SettleMultiGame(save, true, Entered(), {}, std::vector<PW::CarriedItem>{}, {1, 1}); });
+    kept("a single player's", [&](PC::PlayerSave& save) { PC::FailSoloGame(save, {1, 1}); });
+    kept("given up", [&](PC::PlayerSave& save) { PC::AbandonEntry(save, 7, {1, 0}); });
     kept("a new game begun", [&](PC::PlayerSave& save) { PC::AbandonLastMatch(save); });
 }
 
@@ -507,7 +507,7 @@ TEST_CASE("client: save: giving up a match the save does not name leaves the one
     REQUIRE(save.body.match.has_value());
     PC::PlayerSave expected = save;
     expected.record.deaths += 2;
-    PC::AbandonEntry(save, save.body.match->request + 1, 2);
+    PC::AbandonEntry(save, save.body.match->request + 1, {1, 2});
     CHECK_MESSAGE(save == expected, "[pvp-mark-other-match-kept] deaths " << save.record.deaths << ", match " << save.body.match.has_value());
 }
 
