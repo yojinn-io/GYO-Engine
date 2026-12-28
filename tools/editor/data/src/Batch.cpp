@@ -403,8 +403,7 @@ void Batch::CheckIndexes(Reasons& reasons) const {
             return kind != nullptr && (std::ranges::any_of(index.names, isIt) || (before != nullptr && before->kind == kind));
         });
         const bool isListed = ListedIn(with_, one.part.path) != nullptr;
-        const bool isRead = edit == indexes_.end() || with_.Of(edit->kind) != nullptr;
-        if (one.part.text ? isListed || with_.IsScene(one.part.path) : !isListed && isRead) continue;
+        if (one.part.text ? isListed || with_.IsScene(one.part.path) : !isListed) continue;
         // Its index stays as it is, or does not say what this one is.
         Phrase why = edit == indexes_.end() ? Phrase{"save.draft_unlisted", {}}
                                             : Phrase{"save.draft_waits", {{"file", now_.Kinds().FindRecord(edit->kind)->index}}};
