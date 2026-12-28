@@ -178,7 +178,7 @@ struct PlayerSave { SavedBody body; std::vector<StashedItem> stash; PlayerRecord
 - **單人離開後回單人房間的測試**：`ClientTests.cpp` 的 `EvacuateSolo`（寫死回主選單，三處在用）：兩處改由撤離驅動，訓練場那一處改成 `LeaveSolo`（回單人房間）。一圈的 `[pvp-solo-games]`、`[pvp-solo-deaths]`、`[pvp-solo-record]` 守的場數與死亡數不變，但驗到的是失敗的結算；撤離的結算由 `[sv-solo-record]` 守。`[pvp-solo-saved]` 的「身上是空的」以前驗寫回，現在離開不寫身上，只剩「有寫檔」；離開不動身上由 `[pvp-solo-leave]` 守。
 - 改由撤離驅動的測試要換成有撤離點、死了會重生的圖（`kiriyu_extraction_250m` 配 `field`）；現在用的 `pvp_training_v1` 沒有撤離點。
 - **換欄位名字的測試**：`save.carried`、`save.entry` 改成 `save.body.items`、`save.body.match`，判定不變。
-- **突變**：`docs/mutations.json` 裡找的那一行含這些欄位的約 30 條〔粗估〕，跟著改字。`qc-solo-unsettled` 守的行為沒有了，換成 `[pvp-mark-solo-after]` 的突變。不只改字的有七條：`sv-solo-unreadable-enters`、`sv-solo-entry-not-given`、`sv-entry-not-written`、`pvp-train-solo-reads`、`pvp-result-gave-up-is-late` 跟著程式改寫，守的性質不變；`pvp-extract-give-up-takes-out` 另外加上 `[pvp-solo-leave]` 的測試；`pvp-solo-game-number-fixed` 改成改失敗的結算，撤離的結算另立 `pvp-mark-solo-taken-out-number-fixed`。
+- **突變**：`docs/mutations.json` 裡找的那一行含這些欄位的約 30 條〔粗估〕，跟著改字。`qc-solo-unsettled` 守的行為沒有了，換成 `[pvp-mark-solo-after]` 的突變。不只改字的有七條：`sv-solo-unreadable-enters`、`sv-solo-entry-not-given`、`sv-entry-not-written`、`pvp-train-solo-reads`、`pvp-result-gave-up-is-late` 跟著程式改寫，守的性質不變；`pvp-extract-give-up-takes-out` 另外加上 `[pvp-solo-leave]` 的測試；`pvp-solo-game-number-fixed` 改成改失敗的結算，撤離的結算另立 `pvp-mark-solo-taken-out-number-fixed`。新增的 19 條只留 5 條在清單（`-mutation-keep-few`：壞了會弄丟或改掉存檔，自動突變又代替不了）：`pvp-mark-solo-not-given-up`、`pvp-mark-match-not-given-up`、`pvp-mark-merchant-unlocked`、`pvp-mark-file-changed`、`pvp-save-encode-failure-ignored`；其餘 14 條是暫時突變，跑完不留，結果在 PR 的說明。
 - **`[pvp-train-solo-writes]`** 只改離開後的畫面，從主選單變成單人房間。訓練場不寫存檔照舊。
 
 ### 6.2 推翻的條文

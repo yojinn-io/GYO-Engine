@@ -24593,118 +24593,6 @@
    "expect": "pvp\\-mark\\-match\\-after"
   },
   {
-   "id": "pvp-mark-unwritten-reason-on-line",
-   "what": "what was taken out and not written says why, not what to do",
-   "guards": [
-    "save-mark declaration 2.4, 6"
-   ],
-   "file": "games/object_fps_pvp/src/client/GameEnd.cpp",
-   "find": "if (!written && !failed) {",
-   "replace": "if (false) {",
-   "target": "gyo_object_fps_pvp_client_tests",
-   "cases": "client: extraction: survival: a settlement that cannot be written*",
-   "expect": "pvp\\-mark\\-unwritten\\-said"
-  },
-  {
-   "id": "pvp-mark-unwritten-failed-too",
-   "what": "a failed round that is not written says to start again too",
-   "guards": [
-    "save-mark declaration 2.4, 6"
-   ],
-   "file": "games/object_fps_pvp/src/client/GameEnd.cpp",
-   "find": "if (!written && !failed) {",
-   "replace": "if (!written) {",
-   "target": "gyo_object_fps_pvp_client_tests",
-   "cases": "client: extraction: survival: a settlement that cannot be written*",
-   "expect": "pvp\\-mark\\-unwritten\\-said"
-  },
-  {
-   "id": "pvp-mark-unwritten-not-logged",
-   "what": "why what was taken out was not written is said nowhere",
-   "guards": [
-    "save-mark declaration 2.4, 6"
-   ],
-   "file": "games/object_fps_pvp/src/client/GameEnd.cpp",
-   "find": "            LogSaveFailure(\"what was taken out\", written.error());\n",
-   "replace": "",
-   "target": "gyo_object_fps_pvp_client_tests",
-   "cases": "client: extraction: survival: a settlement that cannot be written*",
-   "expect": "pvp\\-extract\\-survival\\-unwritten"
-  },
-  {
-   "id": "pvp-mark-hand-in-keeps-other",
-   "what": "an entry written over another match does not give that one up",
-   "guards": [
-    "save-mark declaration 2.2"
-   ],
-   "file": "games/object_fps_pvp/src/client/GameEnd.cpp",
-   "find": "                AbandonLastMatch(now);\n",
-   "replace": "",
-   "target": "gyo_object_fps_pvp_client_tests",
-   "cases": "client: multiplayer: a game entered without a room*",
-   "expect": "pvp\\-mark\\-match\\-after"
-  },
-  {
-   "id": "pvp-mark-training-solo-gives-up",
-   "what": "a single player's training gives the last match up",
-   "guards": [
-    "save-mark declaration 2.2, 5"
-   ],
-   "file": "games/object_fps_pvp/src/client/SoloScreen.cpp",
-   "find": "    if (!rules.Takes() && !rules.Wears()) return game;\n",
-   "replace": "",
-   "target": "gyo_object_fps_pvp_client_tests",
-   "cases": "client: training: neither a single player*",
-   "expect": "pvp\\-mark\\-training\\-keeps"
-  },
-  {
-   "id": "pvp-mark-training-room-gives-up",
-   "what": "a room's training gives the last match up",
-   "guards": [
-    "save-mark declaration 2.2, 5"
-   ],
-   "file": "games/object_fps_pvp/src/client/RoomScreen.cpp",
-   "find": "            if (chosen.bringsCarried) {\n",
-   "replace": "            if (!chosen.id.empty()) {\n",
-   "target": "gyo_object_fps_pvp_client_tests",
-   "cases": "client: training: neither a single player*",
-   "expect": "pvp\\-mark\\-training\\-keeps"
-  },
-  {
-   "id": "pvp-mark-unwritten-solo-enters",
-   "what": "the safehouse is entered though the last match could not be given up",
-   "guards": [
-    "save-mark declaration 2.2, 5"
-   ],
-   "file": "games/object_fps_pvp/src/client/SoloScreen.cpp",
-   "find": "(rules.Takes() || save.error().code == SaveFailureCode::WriteFailed)",
-   "replace": "rules.Takes()",
-   "target": "gyo_object_fps_pvp_client_tests",
-   "cases": "client: a last match that cannot be given up*",
-   "expect": "pvp\\-mark\\-after\\-unwritten",
-   "platforms": [
-    "darwin",
-    "win32"
-   ]
-  },
-  {
-   "id": "pvp-mark-unwritten-room-enters",
-   "what": "a room's game is entered though the last match could not be given up",
-   "guards": [
-    "save-mark declaration 2.2, 5"
-   ],
-   "file": "games/object_fps_pvp/src/client/RoomScreen.cpp",
-   "find": "!ended && ended.error().code == SaveFailureCode::WriteFailed",
-   "replace": "!ended && ended.error().code == SaveFailureCode::NoDirectory",
-   "target": "gyo_object_fps_pvp_client_tests",
-   "cases": "client: a last match that cannot be given up*",
-   "expect": "pvp\\-mark\\-after\\-unwritten",
-   "platforms": [
-    "darwin",
-    "win32"
-   ]
-  },
-  {
    "id": "pvp-mark-merchant-unlocked",
    "what": "the merchant gives to a carried list that is in a Match",
    "guards": [
@@ -24716,19 +24604,6 @@
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: merchant: while what the player carries is a Match's*",
    "expect": "pvp\\-mark\\-body\\-locked"
-  },
-  {
-   "id": "pvp-mark-give-up-empties-stash",
-   "what": "a match given up takes the stash too",
-   "guards": [
-    "save-mark declaration 2.2"
-   ],
-   "file": "games/object_fps_pvp/src/client/Save.cpp",
-   "find": "    if (save.body.match) AbandonEntry(save, save.body.match->request, 0);\n",
-   "replace": "    if (save.body.match) AbandonEntry(save, save.body.match->request, 0);\n    save.stash.clear();\n",
-   "target": "gyo_object_fps_pvp_client_tests",
-   "cases": "client: save: a death\\, a game given up and a new game*",
-   "expect": "pvp\\-mark\\-stash\\-untouched"
   },
   {
    "id": "pvp-mark-file-changed",
@@ -24744,45 +24619,6 @@
    "expect": "pvp\\-mark\\-file\\-same"
   },
   {
-   "id": "pvp-mark-solo-taken-out-number-fixed",
-   "what": "a single player's game taken out sets the number of games to one",
-   "guards": [
-    "save-mark declaration 6.1"
-   ],
-   "file": "games/object_fps_pvp/src/client/Save.cpp",
-   "find": "    ++save.record.games;\n    save.record.deaths += deaths;\n    save.body.items.assign(now",
-   "replace": "    save.record.games = 1;\n    save.record.deaths += deaths;\n    save.body.items.assign(now",
-   "target": "gyo_object_fps_pvp_client_tests",
-   "cases": "client: single player: the save's carried list is the player's*",
-   "expect": "sv\\-solo\\-record"
-  },
-  {
-   "id": "pvp-mark-worn-solo-not-given-up",
-   "what": "a single player's safehouse, which shows the carried list, leaves the last match in the save",
-   "guards": [
-    "save-mark declaration 2.2, 5"
-   ],
-   "file": "games/object_fps_pvp/src/client/SoloScreen.cpp",
-   "find": "if (!rules.Takes() && !rules.Wears()) return game;",
-   "replace": "if (!rules.Takes()) return game;",
-   "target": "gyo_object_fps_pvp_client_tests",
-   "cases": "client: single player: no game that uses the save is entered*",
-   "expect": "qc\\-unsettled\\-solo"
-  },
-  {
-   "id": "pvp-mark-refused-left-unsaid",
-   "what": "a game left by the pause does not say that the refused entries could not be moved to the stash",
-   "guards": [
-    "save-mark declaration 6.1"
-   ],
-   "file": "games/object_fps_pvp/src/client/GameEnd.cpp",
-   "find": "WithNote(RoundStatus(round), entry->problem);\n        if (back)",
-   "replace": "RoundStatus(round);\n        if (back)",
-   "target": "gyo_object_fps_pvp_client_tests",
-   "cases": "client: single player: refused entries that cannot be moved*",
-   "expect": "sv\\-solo\\-stash\\-retried"
-  },
-  {
    "id": "pvp-save-encode-failure-ignored",
    "what": "a save that could not be made into text replaces the file with an empty one",
    "guards": [
@@ -24794,32 +24630,6 @@
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: save: one that no file can hold*",
    "expect": "pvp\\-save\\-encode\\-failure"
-  },
-  {
-   "id": "pvp-settings-encode-failure-ignored",
-   "what": "settings that could not be made into text replace the file with an empty one",
-   "guards": [
-    "game-flow-declaration 4 (segment 5)"
-   ],
-   "file": "games/object_fps_pvp/src/client/Settings.cpp",
-   "find": "    if (auto finished = writer.Finish(); !finished) {\n",
-   "replace": "    if (auto finished = writer.Finish(); !finished && !out.empty()) {\n",
-   "target": "gyo_object_fps_pvp_client_tests",
-   "cases": "client: settings: ones that no file can hold*",
-   "expect": "pvp\\-settings\\-encode\\-failure"
-  },
-  {
-   "id": "pvp-mark-training-gives-up-round",
-   "what": "a stage that takes nothing is left as a round given up",
-   "guards": [
-    "save-mark declaration 2.3"
-   ],
-   "file": "games/object_fps_pvp/src/client/GameEnd.cpp",
-   "find": "AtHome(origin) || !origin.takesCarried;",
-   "replace": "AtHome(origin);",
-   "target": "gyo_object_fps_pvp_client_tests",
-   "cases": "client: training: a single player's game on the training stage*",
-   "expect": "pvp\\-solo\\-leave"
   },
   {
    "id": "qc-deliver-unsettled",
