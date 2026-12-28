@@ -154,12 +154,13 @@ TEST_CASE("a file that cannot be written is told by itself; those before it are 
     static const std::string below = "weapons/weapons.json/below.json";
     PendingSave save = Need(PendingSave::Begin(fixture.project, fixture.workspace, {fixture.Request(), {below, {kMine, {}}}},
                                                [](const auto&, const auto&, const auto&, const auto&) {
-        return SavePlan{.writes = {{kScene, kMine}, {below, kMine}}, .there = {}, .files = {{kScene, {}}, {below, {}}}, .drafts = {}};
+        return SavePlan{.writes = {{kScene, kMine}, {below, kMine}, {"asset_catalog.json", kMine}}, .there = {}, .files = {{kScene, {}}, {below, {}}}, .drafts = {}};
     }, {}, {}));
     std::optional<PendingSave::Outcomes> outcomes;
     while (!outcomes) outcomes = save.Poll({});
     CHECK(Need(outcomes->at(kScene)).state == SaveState::Saved);
     CHECK(outcomes->at(below).error().code == ErrorCode::WriteFailed);
+    CHECK_FALSE(outcomes->at("asset_catalog.json").has_value()); // nobody asked for it, and it is not done
     CHECK(ReadFile(fixture.file) == kMine);
     CHECK(fixture.Draft().has_value());
     CHECK(Need(fixture.workspace.Read(KeptKind::Draft, below)).has_value());
@@ -204,7 +205,7 @@ TEST_CASE("a file that changes while the game is asked is not written over eithe
         ++*times;
         return Result<CheckAnswer>(Clean());
     })));
-    CHECK(never.state == SaveState::Draft);
+    CHECK(never.why.word == "save.draft_changing");
     CHECK(*times == 4);
     CHECK(ReadFile(fixture.file) == kOld);
 }

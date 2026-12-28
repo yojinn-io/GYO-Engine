@@ -883,6 +883,13 @@ TEST_CASE("the command line does one thing to a map, saves it through the game's
     fs::remove(workspace.Folder() + "/given_answer.json");
     CHECK(run("level.set", {"805", "slots", "8"}) == 5);
     CHECK(said.find("Saved as a draft. The game's check did not finish\nthe draft is ") != std::string::npos);
+    // Another file of the same save that could not be written is not passed over.
+    std::ostringstream out;
+    CHECK(RunCommand(std::vector<std::string>{"level.set", game, "town", "805", "slots", "8"}, user, [](const auto&, const auto&, const auto& requests, const auto&) {
+        const SaveRequest& town = requests.front();
+        return SavePlan{.writes = {{kPath, town.document.text}, {kPath + "/below.json", "{}"}}, .there = {}, .files = {{kPath, {}}}, .drafts = {}};
+    }, out, out) == 4);
+    CHECK(out.str().find("scenes/town.json/below.json: ") != std::string::npos);
     CHECK(run("level.remove", {"42"}) == 4);
     CHECK(run("level.remove", {"many"}) == 2);
     CHECK(run("level.remove", {"0"}) == 2);

@@ -277,7 +277,9 @@ int RunCommand(const std::span<const std::string> words, const std::string& user
             out << path << ": " << (other ? AllWords().Text(other->why, Language::English) : Base::Describe(other.error())) << '\n';
         }
         out << AllWords().Text(saved.why, Language::English) << '\n';
-        if (saved.state == SaveState::Saved) return 0;
+        const bool allWritten = std::ranges::all_of(session->level.SavedToo(), [](const auto& other) { return other.second.has_value(); });
+        if (!allWritten) return 4;
+        if (saved.state == SaveState::Saved) return !saved.answer || *saved.answer ? 0 : 5;
         out << "the draft is " << session->level.DraftPath() << '\n';
         return 5;
     }

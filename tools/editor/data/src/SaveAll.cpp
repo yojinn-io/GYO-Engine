@@ -192,7 +192,7 @@ SavePlan PlanSave(const std::shared_ptr<const Project>& project, const Workspace
 
     for (Part& part : batch.Writes()) plan.writes.push_back({std::move(part.path), std::move(part.text)});
     for (const auto& [path, request] : requests) {
-        if (request.isInFile || goes.contains(path)) continue;
+        if (request.isInFile || goes.contains(path)) continue; // see below for those that go
         SaveOutcome outcome{SaveState::Saved, {"save.done", {}}, VersionOf(request.document.text)};
         const auto held = std::ranges::find(batch.Held(), path, &HeldPart::path);
         if (isIndex.contains(path)) {
@@ -208,6 +208,12 @@ SavePlan PlanSave(const std::shared_ptr<const Project>& project, const Workspace
         }
         if (const auto answer = answers.find(path); answer != answers.end()) outcome.answer = answer->second;
         plan.files.insert_or_assign(path, std::move(outcome));
+    }
+    for (const std::string& path : goes) {
+        const auto held = std::ranges::find(batch.Held(), path, &HeldPart::path);
+        const bool stays = held != batch.Held().end();
+        plan.files.insert_or_assign(path, stays ? SaveOutcome{SaveState::Draft, held->why, plan.there.at(path), {}, held->problems}
+                                                : SaveOutcome{SaveState::Saved, {"save.removed", {}}, {}});
     }
     return plan;
 }

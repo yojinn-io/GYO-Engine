@@ -150,25 +150,29 @@ Result<PendingSave> PendingSave::Begin(std::shared_ptr<const Project> project, W
     return PendingSave(std::move(project), std::move(workspace), std::move(requests), std::move(work), now);
 }
 
-PendingSave::Outcomes PendingSave::Unanswered(const Error& error) const {
-    Outcomes drafts;
-    for (const SaveRequest& one : requests_) {
-        if (one.isInFile) continue;
-        drafts.emplace(one.contentPath, SaveOutcome{SaveState::Draft, {"save.draft_no_answer", {}}, one.document.base, Base::Err(error)});
+PendingSave::Outcomes PendingSave::Unanswered(const Phrase& why, const Error& error, const std::vector<SaveRequest>& drafts) const {
+    Outcomes outcomes;
+    for (const std::vector<SaveRequest>* const documents : {&requests_, &drafts}) {
+        for (const auto& [path, document, isInFile] : *documents) {
+            outcomes.emplace(path, SaveOutcome{isInFile ? SaveState::Saved : SaveState::Draft, isInFile ? Phrase{"save.others_no_answer", {}} : why,
+                                               document.base, Base::Err(error)});
+        }
     }
-    return drafts;
+    return outcomes;
 }
 
 std::optional<PendingSave::Outcomes> PendingSave::Poll(const Clock::time_point now) {
     const auto plan = planning_.Poll(now);
     if (!plan) return std::nullopt;
-    if (!*plan) return Unanswered(plan->error());
+    if (!*plan) return Unanswered({"save.draft_no_answer", {}}, plan->error(), {});
     const bool isAsRead = std::ranges::all_of((*plan)->there, [&](const auto& one) {
         const auto there = VersionOfFile(project_->PathOf(one.first));
         return there && *there == one.second;
     }) && std::ranges::all_of((*plan)->seen, [](const SeenFile& file) { return See(file.path) == file; });
     if (isAsRead) return Write(**plan);
-    if (again_++ == kMostAgain) return Unanswered(Error::Make(ErrorCode::ChangedOutside, "the game's files change again and again"));
+    if (again_++ == kMostAgain) {
+        return Unanswered({"save.draft_changing", {}}, Error::Make(ErrorCode::ChangedOutside, "the game's files change again and again"), (*plan)->drafts);
+    }
     planning_ = Background<SavePlan>(work_, kPlanLimit, now);
     return std::nullopt;
 }
@@ -181,8 +185,7 @@ PendingSave::Outcomes PendingSave::Write(const SavePlan& plan) {
         const auto done = write->text ? WriteTextReplacing(file, *write->text) : RemoveIfPresent(file);
         if (done) continue;
         for (; write != plan.writes.end(); ++write) {
-            const auto one = outcomes.find(write->path);
-            if (one != outcomes.end()) one->second = Base::Err(done.error());
+            outcomes.insert_or_assign(write->path, Base::Err(done.error())); // also one nobody asked for
         }
         return outcomes;
     }
@@ -193,6 +196,9 @@ PendingSave::Outcomes PendingSave::Write(const SavePlan& plan) {
             // The draft may be a later save's by now. The file is saved whatever becomes of it.
             const auto draft = workspace_.Read(KeptKind::Draft, path);
             if (!draft || !*draft || (*draft)->text != document.text) continue;
+            const bool went = std::ranges::any_of(plan.writes, [&](const SavePlan::Write& write) { return write.path == path && !write.text; });
+            // Not to be taken up when there is a file of the name again.
+            if (went && !workspace_.Keep(KeptKind::SetAside, Workspace::OneMoreOf(path), document)) continue;
             if (outcome->second.state == SaveState::Saved) static_cast<void>(workspace_.Drop(KeptKind::Draft, path));
             else if (outcome->second.left) static_cast<void>(workspace_.Keep(KeptKind::Draft, path, *outcome->second.left));
         }

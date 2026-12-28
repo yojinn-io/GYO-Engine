@@ -268,8 +268,16 @@ TEST_CASE("one that others added to the index meanwhile is there with mine, and 
     REQUIRE(game.workspace.Keep(KeptKind::Draft, kLoot, {R"({"version": 1, "tables": ["inn.json", "crate.json"]})", {},
                                                          R"({"version": 1, "tables": ["kit.json", "inn.json", "crate.json"]})"}).has_value());
     game.Keep(kKit, "of no use to one that goes");
+    // While something has it, it stays, and so does its draft.
+    CHECK(game.Save().at(kKit).state == SaveState::Draft);
+    CHECK(Need(game.workspace.Read(KeptKind::Draft, kKit)).has_value());
     game.Keep(kTown, Replaced(game.Text(kTown), "\"kit\"", "\"inn\""));
-    CHECK(game.Save().at(kLoot).state == SaveState::Saved);
+    const auto after = game.Save();
+    CHECK(after.at(kLoot).state == SaveState::Saved);
+    CHECK(after.at(kKit).why.word == "save.removed");
+    // Its draft does not come back with the file.
+    CHECK_FALSE(Need(game.workspace.Read(KeptKind::Draft, kKit)).has_value());
+    CHECK(game.workspace.AllOf(KeptKind::SetAside, kKit).size() == 1);
     CHECK(game.Text(kLoot).find(R"(["theirs.json", "inn.json", "crate.json"])") != std::string::npos);
     CHECK_FALSE(game.Has(kKit));
 
@@ -322,6 +330,30 @@ TEST_CASE("what others change in a file that was only read is asked about again"
         return answer;
     }));
     CHECK(later.at(kKit).state == SaveState::Draft);
+    // Nor is what others put in a catalog lost.
+    const Game fresh("all-read-catalog");
+    KeepInn(fresh);
+    changed = false;
+    Game::End(fresh.Begin([&](const std::vector<Candidate>& candidates) {
+        if (!std::exchange(changed, true)) fresh.example.Change("asset_catalog.json", "\"assets\": [", "\"assets\": [{\"id\": \"their.crate\", \"type\": \"text\", \"path\": \"loot/crate.json\"}, ");
+        return fresh.Ask()(candidates);
+    }));
+    CHECK(fresh.Text("asset_catalog.json").find("their.crate") != std::string::npos);
+    CHECK(fresh.IsRegistered());
+}
+
+TEST_CASE("files that keep changing are told of every draft, also when what is open has nothing to save") {
+    const Game game("all-changing");
+    game.Keep(kKit, Replaced(game.Text(kKit), "[2, 10]", "[2, 8]"));
+    const std::string town = game.Text(kTown);
+    const auto outcomes = Game::End(Need(PendingSave::Begin(game.project, game.workspace, {{kTown, {town, VersionOf(town)}, true}}, &PlanSave, [&](const std::vector<Candidate>& candidates) {
+        game.example.Write(kNailer, game.Text(kNailer) + " ");
+        return game.Ask()(candidates);
+    }, {})));
+    CHECK(outcomes.at(kKit).why.word == "save.draft_changing");
+    CHECK(outcomes.at(kTown).state == SaveState::Saved);
+    CHECK(outcomes.at(kTown).why.word == "save.others_no_answer");
+    CHECK(game.Text(kKit).find("[2, 10]") != std::string::npos);
 }
 
 TEST_CASE("without an answer everything stays a draft; one that cannot be read is told and left") {
@@ -350,5 +382,6 @@ TEST_CASE("without an answer everything stays a draft; one that cannot be read i
     CHECK(game.Save().at(kSmith).why.word == "save.unread_draft");
     CHECK(ReadFile(game.workspace.PathOf(KeptKind::Draft, kSmith)) == "{");
     // One that is open as the game's file has it: the draft of it is another's.
+    game.Keep(kNailer, Replaced(game.Text(kNailer), "\"capacity\": 10", "\"capacity\": 9"));
     CHECK(PlanSave(game.project, game.workspace, {{kNailer, {}, true}}, game.Ask()).files.count(kNailer) == 0);
 }

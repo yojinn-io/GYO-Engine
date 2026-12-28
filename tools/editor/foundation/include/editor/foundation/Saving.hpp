@@ -25,7 +25,7 @@ namespace editor {
 enum class KeptKind : std::uint8_t {
     Draft = 1, // saved, but not fit for the game yet
     Backup,    // not saved yet; each window has its own
-    SetAside,  // the version not chosen when the file had changed outside
+    SetAside,  // the version not chosen when the file had changed outside, and the draft of a file that went
 };
 
 // A document's text and the version of the game's file it was made from. Without the second, saving a draft taken up
@@ -114,7 +114,8 @@ struct SavePlan final {
 class PendingSave final {
 public:
     using Clock = std::chrono::steady_clock;
-    // By content path. An error is one of writing: that file is as it was, and its draft is there.
+    // By content path. An error is one of writing: not all that was to be done to that file is, and every draft is there.
+    // A file nobody asked for, as a catalog, is here only then. One that isInFile is here when the others had no answer.
     using Outcomes = std::map<std::string, Result<SaveOutcome>, std::less<>>;
     // CheckGame with the build and the project; on a thread of its own.
     using Ask = std::function<Result<CheckAnswer>(const std::vector<Candidate>&)>;
@@ -126,13 +127,15 @@ public:
                                                    Plan plan, Ask ask, Clock::time_point now);
 
     // None while the game is asked; how it ended, once. The drafts go only when all of the game's files have been
-    // written, so a failure on the way loses nothing. A file that changes after the game was asked begins it again, a few
+    // written, so a failure on the way loses nothing; a list that went in part is then not told from one that did not, and
+    // what others took out of it since comes back with the next save. A file that changes after the game was asked begins it again, a few
     // times.
     [[nodiscard]] std::optional<Outcomes> Poll(Clock::time_point now);
 
 private:
     [[nodiscard]] Outcomes Write(const SavePlan& plan);
-    [[nodiscard]] Outcomes Unanswered(const Error& error) const;
+    // Nothing was written.
+    [[nodiscard]] Outcomes Unanswered(const Phrase& why, const Error& error, const std::vector<SaveRequest>& drafts) const;
 
     PendingSave(std::shared_ptr<const Project> project, Workspace workspace, std::vector<SaveRequest> requests, std::function<Result<SavePlan>()> work,
                 Clock::time_point now);
