@@ -383,6 +383,7 @@ struct ClientView final {
     GYO::Kernel::EntityId ownPlayer = 0;            // world::OwnPlayer of the Sim World (0: not yet)
     world::ContentMismatch mismatch;                // what differs from the Match's (kind None: nothing)
     world::MapLoad mapLoad;                         // how far the Sim (or Solo) World has come with its map
+    world::LocalStart start;                        // a Local World's: where its player first stood
     std::uint64_t deaths = 0;                       // a Local World's: its player's deaths so far (world::LocalDeaths)
     // The own player's departure (world::DepartureRecord; cutscene product-deploy-shot J5, J6): the gate it set off
     // from and that gate's cutscene (its timeline's asset id, world::DeployCutscene; empty: none). None: not set off.
@@ -406,6 +407,7 @@ struct ClientView final {
     std::optional<world::CarriedOut> outcome;       // the newest settlement of the Match's on this connection
     bool left = false;                              // the Match let the player leave (world::LeftMatch)
     bool started = false;                           // the match has started (world::MatchInfo::phase)
+    bool begun = false;                             // ... and its start tick is reached: the players may act (world::IsPlaying)
     // Who the leg waits for (world::MatchInfo): of the users connected, how many rounds are settled. None: nobody waits on this leg.
     struct TeamWait final {
         std::uint32_t settled = 0;
@@ -428,12 +430,11 @@ struct ClientView final {
 
 // The doors the Frame World shows (a Resource of the Frame World; interact-door declaration section 8), from the Sim
 // World's pictures: each door's shape, its last state from the Sim World (none: it never had one; a state the Match
-// stops sending stays), whether the Match is sending it now (net's NotReceiving: no prompt then), how far its picture
-// has swung toward its state (0 shut, 1 open), and its picture's entity (0: not made yet); the swing's pace.
+// stops sending stays), how far its picture has swung toward its state (0 shut, 1 open), and its picture's entity (0: not
+// made yet); the swing's pace.
 struct ShownDoor final {
     world::DoorShape shape;
     std::optional<world::DoorState> state;
-    bool receiving = false;
     float turned = 0.0F;
     GYO::Kernel::EntityId picture = 0;
 };
@@ -459,8 +460,8 @@ struct InterfaceLines final {
 };
 
 // The focus card (focus-card declaration 3.4; a Resource of the Frame World): the focus, what the interaction key does to
-// it now (action; empty: nothing) and up to present::kFocusCardInfoLines lines about it, in the player's words. The
-// focus's kind writes it (the line its state calls for), the HUD shows it. Another target clears these. Of the interaction
+// it now (action; empty: nothing) and up to present::kFocusCardInfoLines lines about it, in the player's words, as the
+// focus says of itself (client/ActionFace.hpp); the HUD shows it. Of the interaction
 // key's hold (present::InteractHold; ReadControls writes them, whatever the focus): how far it has come, 0 to 1 (hold; none:
 // no ring), and what came of the last one, shown in place of the action and the info while it is said (notice).
 struct FocusCard final {

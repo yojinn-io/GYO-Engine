@@ -35,7 +35,7 @@ void VisitThings(const Json::ArrayView& things, const Description& description, 
         const auto id = detail::RequireUint(*thing, "id", "");
         const Kind* const kind = description.FindKind(detail::StringOr(*thing, "set"));
         const auto data = detail::RequireObject(*thing, "data", "");
-        if (id && kind != nullptr && data) visit(*id, *kind, *data);
+        if (id && kind != nullptr && data) visit(*id, *kind, *thing->Find("data"));
     }
 }
 
@@ -59,32 +59,25 @@ const Words& AllWords() {
     return words;
 }
 
-std::string WithId(std::string pattern, const std::string_view id) {
-    constexpr std::string_view kPlace = "{id}";
-    for (std::size_t at = pattern.find(kPlace); at != std::string::npos; at = pattern.find(kPlace, at + id.size())) pattern.replace(at, kPlace.size(), id);
-    return pattern;
-}
-
-Records Records::Read(std::shared_ptr<const Project> project, std::vector<SeenFile>* const sources) {
+Records Records::Read(std::shared_ptr<const Project> project) {
     Records all(std::move(project));
-    all.Derive(sources);
+    all.Derive();
     return all;
 }
 
-Records Records::With(const Changes& changes, std::vector<SeenFile>* const sources) const {
+Records Records::With(const Changes& changes) const {
     Records all(project_);
     all.files_ = files_;
     for (const auto& [path, content] : changes) all.files_.insert_or_assign(path, File{content, {}});
-    all.Derive(sources);
+    all.Derive();
     return all;
 }
 
-const Records::File& Records::FileAt(const std::string& path, std::vector<SeenFile>* const sources) {
+const Records::File& Records::FileAt(const std::string& path) {
     const auto [found, isNew] = files_.try_emplace(path);
     File& file = found->second;
     if (!isNew) return file;
     const std::string native = project_->PathOf(path);
-    if (sources != nullptr) sources->push_back(See(native));
     const auto text = ReadTextIfPresent(native);
     if (!text) {
         file.why = Base::Describe(text.error());
@@ -96,16 +89,16 @@ const Records::File& Records::FileAt(const std::string& path, std::vector<SeenFi
     return file;
 }
 
-void Records::Derive(std::vector<SeenFile>* const sources) {
+void Records::Derive() {
     const Description& description = project_->description;
     lists_ = project_->lists;
-    for (const RecordKind& kind : description.records) ListEntries(kind, sources);
+    for (const RecordKind& kind : description.records) ListEntries(kind);
     // Every kind's are known by now: one may refer to any other.
     for (const RecordKind& kind : description.records) CheckEntries(kind);
     CheckLines();
     std::set<std::string> scenes; // two maps may have one
     for (const MapEntry& map : project_->maps) {
-        if (map.scene && scenes.insert(*map.scene).second) NoteScene(*map.scene, sources);
+        if (map.scene && scenes.insert(*map.scene).second) NoteScene(*map.scene);
     }
 }
 
@@ -117,9 +110,9 @@ void Records::SayNoFile(const std::string& path, const File& file, const Severit
     problems_.push_back(std::move(problem));
 }
 
-void Records::ListEntries(const RecordKind& kind, std::vector<SeenFile>* const sources) {
+void Records::ListEntries(const RecordKind& kind) {
     lists_.erase(ListKey(kind.name, false)); // the project's, where a list has the same name
-    const File& index = FileAt(kind.index, sources);
+    const File& index = FileAt(kind.index);
     if (!index.content) return SayNoFile(kind.index, index, Severity::Error, {.path = kind.index});
     const auto names = detail::RequireArray(index.content->Data(), kind.member, "");
     if (!names) {
@@ -148,7 +141,7 @@ void Records::ListEntries(const RecordKind& kind, std::vector<SeenFile>* const s
             say({"records.listed_twice", {{"file", *path}}});
             continue;
         }
-        const File& file = FileAt(*path, sources);
+        const File& file = FileAt(*path);
         std::string id;
         if (!file.content) SayNoFile(*path, file, Severity::Error, here);
         else if (!kind.id.empty()) id = detail::StringOr(file.content->Data(), kind.id);
@@ -214,8 +207,8 @@ void Records::NoteNamed(const std::vector<Field>& fields, const Json::ObjectView
     });
 }
 
-void Records::NoteScene(const std::string& scene, std::vector<SeenFile>* const sources) {
-    const File& file = FileAt(scene, sources);
+void Records::NoteScene(const std::string& scene) {
+    const File& file = FileAt(scene);
     if (!file.content) return SayNoFile(scene, file, Severity::Warning, {.path = scene});
     // Only the outer form of a scene is needed; what is wrong with one is the level workspace's to say.
     const auto things = detail::RequireArray(file.content->Data(), "objects", "");
@@ -224,8 +217,8 @@ void Records::NoteScene(const std::string& scene, std::vector<SeenFile>* const s
                              .detail = Base::Describe(things.error())});
         return;
     }
-    VisitThings(*things, project_->description, [&](const std::uint64_t id, const Kind& kind, const Json::ObjectView& data) {
-        NoteNamed(kind.fields, data, {scene, id, {}});
+    VisitThings(*things, project_->description, [&](const std::uint64_t id, const Kind& kind, const Json::Value data) {
+        NoteNamed(kind.fields, *data.AsObject(), {scene, id, {}});
     });
 }
 
@@ -239,14 +232,26 @@ Problems Records::WrongInScene(const std::string_view scene) const {
     const auto things = detail::RequireArray(file->second.content->Data(), "objects", "");
     if (!things) return {};
     Problems wrong;
-    VisitThings(*things, project_->description, [&](const std::uint64_t id, const Kind& kind, const Json::ObjectView& data) {
-        for (Problem& problem : CheckValues(kind.fields, data, lists_, At())) {
+    VisitThings(*things, project_->description, [&](const std::uint64_t id, const Kind& kind, const Json::Value data) {
+        for (Problem& problem : CheckValues(kind.fields, *data.AsObject(), lists_, At())) {
             problem.path = scene;
             problem.object = id;
             wrong.push_back(std::move(problem));
         }
     });
     return wrong;
+}
+
+std::optional<Records::Thing> Records::ThingAt(const std::string_view scene, const std::uint64_t id) const {
+    const auto file = files_.find(scene);
+    if (file == files_.end() || !file->second.content) return std::nullopt;
+    const auto things = detail::RequireArray(file->second.content->Data(), "objects", "");
+    std::optional<Thing> found;
+    if (!things) return found;
+    VisitThings(*things, project_->description, [&](const std::uint64_t one, const Kind& kind, const Json::Value data) {
+        if (one == id && !found) found = Thing{&kind, data};
+    });
+    return found;
 }
 
 std::vector<std::string> Records::NamedIn(const std::string_view path, const std::optional<std::uint64_t> object,

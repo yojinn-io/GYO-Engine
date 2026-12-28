@@ -1,6 +1,6 @@
 # PvP 素材標準（object_fps_pvp）
 
-更新：2026-12-22（第 2 節的規則樹加 `rules/death_raid.json`、`rules/time_limit_raid.json`：`v8-product-pvp-extraction-loop`）；2026-12-10（第 2 節的規則樹加 `rules/death_training.json`：`v8-arch-gyo2-inventory-i4-death`）；2026-12-03（第 2 節的規則三層 `rules/`、`plays/`、`team_rules/`，第 3 節的「模式」改掉：`v8-arch-gyo2-map-is-map`）；2026-11-30（第 2、3 節加武器規則表、物品定義表與 `rules/death_rules.json`：`v8-arch-gyo2-inventory-i1`）；2026-11-30（第 3 節加遊戲的 shader 一列：`v8-arch-gyo2-asset-processing`）；2026-11-28（第 2、3 節與第 3.1 節：`v8-arch-gyo2-weapon-model-apply`）。Owner：`object_fps_pvp`。決定與批次見 [asset-layout 計畫](plans/v8/asset-layout.md)。
+更新：2026-12-28（第 2、3 節加 `brains/`，`weapon.json` version 3、生成表 version 2：`v8-product-pvp-monster-brain`）；2026-12-28（第 2 節的規則樹加 `rules/player_actions_none.json`：`v8-product-pvp-stage-item-rules`）；2026-12-22（第 2 節的規則樹加 `rules/death_raid.json`、`rules/time_limit_raid.json`：`v8-product-pvp-extraction-loop`）；2026-12-10（第 2 節的規則樹加 `rules/death_training.json`：`v8-arch-gyo2-inventory-i4-death`）；2026-12-03（第 2 節的規則三層 `rules/`、`plays/`、`team_rules/`，第 3 節的「模式」改掉：`v8-arch-gyo2-map-is-map`）；2026-11-30（第 2、3 節加武器規則表、物品定義表與 `rules/death_rules.json`：`v8-arch-gyo2-inventory-i1`）；2026-11-30（第 3 節加遊戲的 shader 一列：`v8-arch-gyo2-asset-processing`）；2026-11-28（第 2、3 節與第 3.1 節：`v8-arch-gyo2-weapon-model-apply`）。Owner：`object_fps_pvp`。決定與批次見 [asset-layout 計畫](plans/v8/asset-layout.md)。
 
 本文件規定 `assets/object_fps_pvp/` 底下的檔案放哪裡、怎麼命名、怎麼記錄來源。檢查寫在 `tests/object_fps_pvp/test_asset_catalog.py`（CTest `object_fps_pvp.asset_catalog`）。
 
@@ -39,7 +39,7 @@ assets/object_fps_pvp/
 ├── weapons/
 │   └── weapons.json                        武器規則表：列出每把的 weapon.json（路徑相對 weapons/，依路徑載入）
 ├── weapons/<weapon>/                       現有 nailer_v2、patchwood_ak、fists（預設武器：空手時用，不是物品）
-│   ├── weapon.json                         version 2：這把的規則（rules，含收槍、拔槍秒數與 automatic；有彈匣的另有
+│   ├── weapon.json                         version 3：這把的規則（rules，含收槍、拔槍秒數、automatic 與槍聲傳多遠 noise_metres；有彈匣的另有
 │   │                                       rules.magazine）；選填的 third_person：持握 hold（角色 animation_profile 的
 │   │                                       equipment 值）、可省的 rules（這把自己的 gyo.animation_rules 的 catalog id）、
 │   │                                       開槍的跨度 shot_seconds；與兩個視角的定義檔路徑
@@ -63,12 +63,15 @@ assets/object_fps_pvp/
 ├── loot/                                   戰利品表：loot.json 依序列出每張表的檔（表只能引用列在它前面的表）；
 │                                           training_supply.json〔訓練圖的補給〕、crate_common.json〔普通箱〕、crate_weapon.json〔武器箱〕、
 │                                           它們引用的 nailer_kit.json、rifle_kit.json、gun_kit.json〔一把槍和它的子彈〕
+├── brains/                                 怪物的大腦：brains.json 列出每一個的檔（檔名，和它同一個資料夾）；<name>.json（version 1：id、多久想一次、
+│                                           看多遠多寬、聽力、狀態 states）。內容不進任何雜湊：只有 Match 用它
 ├── spawns/
 │   ├── spawns.json                         生成表：列出每一筆的檔（檔名，和它同一個資料夾）
-│   └── <name>.json                         version 1：一筆（id、生出哪一種角色 character）；scene 的 monsters 用 id 指它
+│   └── <name>.json                         version 2：一筆（id、生出哪一種角色 character、可省的大腦 brain〔不寫就站著不動〕）；scene 的 monsters 用 id 指它
 ├── rules/                                  共通規則：rules.json（種類→檔案）與各種類的表 <topic>.json（movement_rules.json：世界的重力與 hold_jump、
 │                                           damage_rules.json、death_rules.json、death_training.json〔訓練圖的死亡規則〕、
-│                                           death_raid.json〔出擊的死亡規則：結束這一局〕、time_limit_raid.json〔出擊的期限〕、interaction_rules.json、ground_item_rules.json）
+│                                           death_raid.json〔出擊的死亡規則：結束這一局〕、time_limit_raid.json〔出擊的期限〕、
+│                                           player_actions_none.json〔玩家能做什麼：不能丟、撿、翻找，不能開槍；場地不寫就都可以〕、interaction_rules.json、ground_item_rules.json）
 ├── plays/                                  端的規則：solo.json、multi.json（種類→檔案；端不是選的，World 的端決定）
 ├── team_rules/                             隊伍規則：team_rules.json 列出每個的檔（survival.json：id、name、solo、rules）；
 │                                           房間選的就是它；一個規則種類只在一層（共通、端、隊伍規則）
@@ -85,6 +88,7 @@ assets/object_fps_pvp/
 | 定義（character、presentation、viewmodel、hitbox） | 對象資料夾 | 檔名就是 schema 名：`character.json`、`presentation.json`、`viewmodel.json`、`hitbox.json` |
 | 武器規則、物品定義 | `weapons/<weapon>/weapon.json`、`items/<item>/item.json`；兩張表 `weapons/weapons.json`、`items/items.json` 列出它們（遊戲內容，所有規則共用，規則檔不列） | 檔名就是 schema 名：`weapon.json`、`item.json` |
 | 戰利品表 | `loot/<table>.json`；`loot/loot.json` 依序列出它們，一張表只能引用排在它前面的表 | 檔名和表的 `id` 相同，小寫 snake_case |
+| 怪物的大腦 | `brains/brains.json` 與 `brains/<name>.json`；格式與每個欄位的意思在 [怪物大腦的宣告](../architecture/target/v2/pvp-monster-brain-declaration.zh-Hant.md)第 4.1 節 | `<name>` 和裡面的 `id` 相同，小寫 snake_case |
 | 怪物的生成表 | `spawns/spawns.json` 與 `spawns/<name>.json` | `<name>` 和裡面的 `id` 相同，小寫 snake_case |
 | animset、anim_events、event_sounds | 被它驅動的對象資料夾 | `<set>.animset.json`、`<set>.anim_events.json`、`<set>.event_sounds.json`（v8-product-event-sounds-migrate） |
 | 3D 模型 | `<對象>/models/`（骨架＋網格，匯出時關「Baked Animation」） | 交付檔名，大小寫不改 |

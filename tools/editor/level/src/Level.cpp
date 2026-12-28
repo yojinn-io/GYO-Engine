@@ -204,7 +204,7 @@ Result<Object> Level::Made(const std::string_view kind, const std::string_view d
 Result<Object> Level::NewOne(const std::string_view kind, const Placement& place) const {
     const Kind* known = project_->description.FindKind(kind);
     if (known == nullptr) return Base::Err(UnknownOne("the game's description has no such kind", std::string(kind)));
-    const auto data = NewValues(*known, AsWritten(place), project_->lists);
+    const auto data = NewValues(*known, AsWritten(place), project_->lists, project_->recordAt);
     return data ? Made(kind, *data, Objects()) : Base::Err(data.error());
 }
 
@@ -262,7 +262,7 @@ Result<void> Level::Set(const std::uint64_t id, const std::string_view field, co
     if (!object) return Base::Err(object.error());
     const Kind* kind = project_->description.FindKind((*object)->Kind());
     if (kind == nullptr) return Base::Err(UnknownOne("the game's description has no such kind", (*object)->Kind()));
-    const Field* known = kind->FindField(field);
+    const Field* known = FindField(kind->fields, *(*object)->Root().AsObject()->Find("data"), field);
     if (known == nullptr) return Base::Err(UnknownOne("the kind has no such field", std::string(field)));
     if (known->type == FieldType::Raw) return Base::Err(UnknownOne("the editor does not know what the field holds", std::string(field)));
     const auto given = Json::Parse(value);
@@ -289,7 +289,7 @@ Problems Level::Check(const Scene& scene) const {
     for (const Object& object : scene.objects) {
         const Kind* kind = project_->description.FindKind(object->Kind());
         if (kind == nullptr) continue; // the description may be older than the game, which will say
-        Problems found = CheckValues(kind->fields, object->Data(), project_->lists);
+        Problems found = CheckValues(kind->fields, object->Data(), project_->lists, project_->recordAt);
         if (const auto box = BoxOf(*kind, object->Data())) {
             const auto warn = [&](const char* word) {
                 found.push_back({.severity = Severity::Warning, .member = kind->at, .message = Phrase{word, {}}});
@@ -320,8 +320,7 @@ Result<Candidate> Level::Written() const {
     return Candidate{*map_.scene, std::move(*text)};
 }
 
-Result<void> Level::Save(const PendingSave::Plan plan, PendingSave::Ask ask, const PendingSave::Clock::time_point now) {
-    if (saving_) return Base::Err(Error::Make(ErrorCode::Busy, "the save before this one goes on"));
+Result<std::vector<SaveRequest>> Level::BeginSave() {
     const History<Scene>::Step& step = history_.Last();
     auto text = file_.Write(step.state);
     if (!text) return Base::Err(std::move(text).error());
@@ -338,25 +337,31 @@ Result<void> Level::Save(const PendingSave::Plan plan, PendingSave::Ask ask, con
     } else if (const auto theirs = TheirDraft(); theirs && theirs->text != *text) {
         return Base::Err(Error::Make(ErrorCode::ChangedOutside, "another draft of the map has been kept meanwhile", DraftPath()));
     }
-    auto save = PendingSave::Begin(project_, workspace_, {{*map_.scene, {*text, base_}, isInFile}}, plan, std::move(ask), now);
-    if (!save) return Base::Err(std::move(save).error());
-    if (!isInFile) draft_ = Drafted{step.number, VersionOf(*text)};
-    saving_ = Taken{std::move(*save), step, std::move(*text), isInFile};
-    return {};
+    std::vector<SaveRequest> requests{{*map_.scene, {*text, base_}, isInFile}};
+    saving_ = Taken{step, std::move(*text), isInFile, draft_};
+    if (!isInFile) draft_ = Drafted{step.number, VersionOf(saving_->text)};
+    return requests;
 }
 
-std::optional<Result<SaveOutcome>> Level::PollSave(const PendingSave::Clock::time_point now) {
-    if (!saving_) return std::nullopt;
-    auto ended = saving_->save.Poll(now);
-    if (!ended) return std::nullopt;
-    savedToo_ = std::move(*ended);
-    Result<SaveOutcome> outcome = SaveOutcome{SaveState::Saved, {"save.done", {}}, base_};
-    auto mine = savedToo_.extract(*map_.scene);
-    GYO_ASSERT(!mine.empty() || saving_->isInFile); // every one asked for has an end
-    if (mine) outcome = std::move(mine.mapped());
-    if (outcome && outcome->state == SaveState::Saved) SavedAs(saving_->step, std::move(saving_->text), outcome->base);
-    saving_.reset();
-    return outcome;
+void Level::EndSave(const PendingSave::Outcomes* const outcomes) {
+    if (!saving_) return;
+    Taken taken = *std::exchange(saving_, std::nullopt);
+    if (outcomes == nullptr) {
+        // It may have been written before another's could not be.
+        const auto kept = workspace_.Read(KeptKind::Draft, *map_.scene);
+        const FileVersion version = VersionOf(taken.text);
+        if (!taken.isInFile && kept && *kept && VersionOf((*kept)->text) == version) draft_ = Drafted{0, version}; // of no step here
+        else draft_ = taken.draft;
+        return;
+    }
+    GYO_ASSERT(taken.isInFile || outcomes->contains(*map_.scene)); // every one asked for has an end
+    const auto outcome = OutcomeIn(*outcomes);
+    if (outcome && outcome->state == SaveState::Saved) SavedAs(taken.step, std::move(taken.text), outcome->base);
+}
+
+Result<SaveOutcome> Level::OutcomeIn(const PendingSave::Outcomes& outcomes) const {
+    const auto mine = outcomes.find(*map_.scene);
+    return mine != outcomes.end() ? mine->second : SaveOutcome{SaveState::Saved, {"save.done", {}}, base_};
 }
 
 void Level::SavedAs(const History<Scene>::Step& step, std::string text, const FileVersion base) {

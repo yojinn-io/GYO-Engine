@@ -461,6 +461,40 @@ std::optional<Json::Value> FindValue(const Json::Value& data, const std::string_
     return value;
 }
 
+std::string WithId(std::string pattern, const std::string_view id) {
+    constexpr std::string_view kPlace = "{id}";
+    for (std::size_t at = pattern.find(kPlace); at != std::string::npos; at = pattern.find(kPlace, at + id.size())) pattern.replace(at, kPlace.size(), id);
+    return pattern;
+}
+
+bool MayBeIn(const Field& field, const Json::ObjectView& object, const RecordAt& recordAt) {
+    return WhetherBelongs(field.when, object, recordAt) != Belongs::No;
+}
+
+std::optional<std::string> Following(const Field& field, const Json::ObjectView& object, const std::string_view member, const ListIds& lists,
+                                     const RecordAt& recordAt) {
+    if (field.when.empty() || field.when.front().member != member) return std::nullopt;
+    const Belongs belongs = WhetherBelongs(field.when, object, recordAt);
+    if (object.Find(field.name)) return belongs == Belongs::No ? std::optional<std::string>("null") : std::nullopt;
+    return belongs == Belongs::Yes && !field.optional ? StartValue(field, lists, recordAt) : std::nullopt;
+}
+
+std::optional<std::string> AsCase(const Field& oneOf, const Json::Value& object, const Case& to, const ListIds& lists, const RecordAt& recordAt) {
+    const auto start = Starter(lists, recordAt, true).Object(to.fields, "");
+    const auto document = Json::Parse(*start); // to fill, there is always one
+    const Json::ObjectView own = *document->Root().AsObject();
+    if (!own.Find(to.by)) return std::nullopt;
+    std::string text = object.AsObject() ? detail::TextOf(object) : "{}";
+    const auto change = [&](const std::string_view member, const std::optional<std::string>& value) {
+        if (auto with = detail::WithMember(text, member, value)) text = std::move(*with);
+    };
+    for (const Case& any : oneOf.cases) {
+        for (const Field& field : any.fields) change(field.name, std::nullopt);
+    }
+    for (const Json::Member& member : own) change(member.key, detail::TextOf(member.value));
+    return text;
+}
+
 std::optional<std::string> StartValue(const Field& field, const ListIds& lists, const RecordAt& recordAt) {
     return Starter(lists, recordAt, true).Value(field, field.name);
 }

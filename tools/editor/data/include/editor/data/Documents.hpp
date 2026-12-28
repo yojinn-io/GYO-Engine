@@ -23,11 +23,15 @@ namespace editor::data {
 // as they were read. The drafts there are taken up when it opens. That nobody else changes the files while it is open is
 // taken for granted; a save that finds one has changed does not write over it, and says so. A place in a file is written
 // as a problem names it, "pools[0].entries[2].weight".
-class Documents final {
+class Documents final : public Savable {
 public:
     [[nodiscard]] static Documents Open(std::shared_ptr<const Project> project, Workspace workspace);
 
-    [[nodiscard]] const Records& All() const noexcept { return all_; }
+    [[nodiscard]] const Records& All() const noexcept { return *all_; }
+    // The same, to keep: another change makes another.
+    [[nodiscard]] const std::shared_ptr<const Records>& AllAsNow() const noexcept { return all_; }
+    // As the game's files have them.
+    [[nodiscard]] const Records& OnDisk() const noexcept { return disk_; }
     // What the editor itself finds in them, a file no catalog has too.
     [[nodiscard]] Problems Check() const;
     // The drafts that were not taken up: one that cannot be read stays as it is, and one whose file has changed since is
@@ -44,9 +48,9 @@ public:
     static constexpr double kNewChance = 0.1;
     [[nodiscard]] Result<std::string> AddRow(const std::string& path, std::string_view list, std::optional<std::string> value = {},
                                              std::optional<double> chance = {});
-    // Its chance goes to the others in proportion, or to the payer alone: one of the same list, by its number.
-    [[nodiscard]] Result<void> RemoveRow(const std::string& path, std::string_view row, std::optional<std::size_t> payer = {});
-    // 0 to 1; what the others have changes in proportion, or the payer's alone.
+    // Its chance goes to the others in proportion.
+    [[nodiscard]] Result<void> RemoveRow(const std::string& path, std::string_view row);
+    // 0 to 1; what the others have changes in proportion, or the payer's alone: one of the same list, by its number.
     [[nodiscard]] Result<void> SetChance(const std::string& path, std::string_view row, double chance, std::optional<std::size_t> payer = {});
     // Of each row; an error for a list none is picked from by chance, or with a weight that is not one.
     [[nodiscard]] Result<std::vector<double>> ChancesOf(const std::string& path, std::string_view list) const;
@@ -54,23 +58,30 @@ public:
     // it back, and Redo brings it again with what was changed in it since. Its content path.
     [[nodiscard]] Result<std::string> Copy(const Entry& from, std::string_view id);
 
+    // The changes of that file from here to EndDrag are one step, or none after CancelDrag. One at a time; it is not saved
+    // before it has ended.
+    [[nodiscard]] Result<void> BeginDrag(const std::string& path);
+    void EndDrag();
+    void CancelDrag();
+    [[nodiscard]] bool IsDragged() const noexcept { return !dragged_.empty(); }
+
     // Of a record or an index, by its content path.
     [[nodiscard]] bool CanUndo(const std::string& path) const;
     [[nodiscard]] bool CanRedo(const std::string& path) const;
     bool Undo(const std::string& path);
     bool Redo(const std::string& path);
 
+    // No file was changed here, and none had a draft: read again, all of it would be as it is.
+    [[nodiscard]] bool IsUntouched() const noexcept { return documents_.empty(); }
     // The files with something that is kept nowhere yet, neither in the game's file nor as a draft.
     [[nodiscard]] std::vector<std::string> Unkept() const;
     // Those that are drafts, as they are here or as they were at some step.
     [[nodiscard]] std::vector<std::string> Drafted() const;
     // The files that are not as the disk has them, for asking the game about.
     [[nodiscard]] std::vector<Candidate> Changed() const;
-    // Begins to save the last step of every file; the other drafts there go along. Busy while the save before it goes on.
-    [[nodiscard]] Result<void> Save(PendingSave::Plan plan, PendingSave::Ask ask, PendingSave::Clock::time_point now);
-    [[nodiscard]] bool Saving() const noexcept { return saving_.has_value(); }
-    // How it ended, once.
-    [[nodiscard]] std::optional<PendingSave::Outcomes> PollSave(PendingSave::Clock::time_point now);
+    // The last step of every file.
+    [[nodiscard]] Result<std::vector<SaveRequest>> BeginSave() override;
+    void EndSave(const PendingSave::Outcomes* outcomes) override;
 
 private:
     // A record or an index. One made here is in documents_ also when its index does not name it, and there may be no file.
@@ -112,11 +123,11 @@ private:
     std::shared_ptr<const Project> project_;
     Workspace workspace_;
     Records disk_;
-    Records all_;
+    std::shared_ptr<const Records> all_;
     std::optional<GYO::Engine::Asset::Content> catalogs_;
     std::map<std::string, Document, std::less<>> documents_;
     Problems draftsLeft_;
-    std::optional<PendingSave> saving_;
+    std::string dragged_; // the file; empty: none
 };
 
 } // namespace editor::data
