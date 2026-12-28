@@ -57,10 +57,10 @@ std::uint32_t ReadDecimalField(const FieldRange& range, const int decimals, cons
     if (!std::isfinite(number) || !InRange(range, number)) throw std::runtime_error(refusal);
     double unit = 1.0;
     for (int i = 0; i < decimals; ++i) unit *= 10.0;
-    // number * unit is off a whole number for many a number of so many decimals (16.1 * 1000), so the number is asked too.
-    const double scaled = number * unit;
-    const double units = std::round(scaled);
-    if ((units != scaled && units / unit != number) || units < 0.0 || units > std::numeric_limits<std::uint32_t>::max()) throw std::runtime_error(refusal);
+    // Asked of the number, as the editor asks it (the data contract, 2): number * unit is off a whole number for many a
+    // number of so many decimals (16.1 * 1000), and on one for a number a step beside them.
+    const double units = std::round(number * unit);
+    if (units / unit != number || units < 0.0 || units > std::numeric_limits<std::uint32_t>::max()) throw std::runtime_error(refusal);
     return static_cast<std::uint32_t>(units);
 }
 

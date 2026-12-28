@@ -5997,7 +5997,7 @@
     "inventory-i1-declaration 7.2"
    ],
    "file": "games/object_fps_pvp/src/data/FieldTable.cpp",
-   "find": "if ((units != scaled && units / unit != number) || units < 0.0",
+   "find": "if (units / unit != number || units < 0.0",
    "replace": "if (units < 0.0",
    "target": "gyo_object_fps_pvp_logic_tests",
    "cases": "PvP weapons: each thing*",
@@ -14441,13 +14441,13 @@
   },
   {
    "id": "fc-item-old-version-read",
-   "what": "an item file of version 3 reads, and of its own does not",
+   "what": "an item file of version 3 reads",
    "guards": [
     "focus-card-declaration 3.1"
    ],
-   "file": "games/object_fps_pvp/src/sim/ItemDefinition.cpp",
-   "find": ".Version(4)",
-   "replace": ".Version(3)",
+   "file": "games/object_fps_pvp/src/data/FieldTable.hpp",
+   "find": "\"version\") != *version_)",
+   "replace": "\"version\") > *version_)",
    "target": "gyo_object_fps_pvp_logic_tests",
    "cases": "PvP items: each thing*",
    "expect": "pvp-item-refused"
@@ -18607,8 +18607,8 @@
     "pvp-pack-rules-declaration 5"
    ],
    "file": "games/object_fps_pvp/src/sim/ItemDefinition.cpp",
-   "find": "kMaxSlotBytes, \"slot_1\")",
-   "replace": "kMaxSlotBytes, \"slot_1\")\n                              .Boolean(\"wear\", &EquipmentSlot::wear, {\"\", \"\"}, false)",
+   "find": "&& is && !is.value();",
+   "replace": "&& is && (name == \"wear\" || !is.value());",
    "target": "gyo_object_fps_pvp_logic_tests",
    "cases": "PvP items: each thing an item file may not say*",
    "expect": "pvp\\-item\\-refused"
