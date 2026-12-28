@@ -76,7 +76,7 @@
       "register": {"type": "text", "id": "example.item.{id}"},
       "fields": [
         {"name": "id", "type": "id", "label": {"ja": "ID", "en": "Id"}, "max_bytes": 64},
-        {"name": "name", "type": "line", "label": {"ja": "名前", "en": "Name"}, "line": "item.{id}.name", "max_bytes": 128, "line_max_bytes": 64},
+        {"name": "name", "type": "line", "label": {"ja": "名前", "en": "Name"}, "line": "item.{id}.name", "max_bytes": 128, "line_max_bytes": 96},
         {"name": "slots", "type": "list", "label": {"ja": "入る場所", "en": "Slots"}, "min": 1, "of": {"type": "text", "label": {"ja": "場所", "en": "Slot"}, "min_bytes": 1, "max_bytes": 32, "initial": "pocket"}},
         {"name": "weapon", "type": "reference", "label": {"ja": "武器", "en": "Weapon"}, "list": "weapons", "written": "file", "optional": true},
         {"name": "stack", "type": "integer", "label": {"ja": "重ねられる数", "en": "Stack"}, "min": 1, "max": 4294967295, "initial": 1, "optional": true},
