@@ -40,6 +40,7 @@ gyo_game_add_library(logic OUT_TARGET object_fps_pvp_logic
     src/match/LoadThreads.cpp
     src/match/PlayerRoster.cpp
     src/present/Controls.cpp
+    src/present/BlockBodies.cpp
     src/present/DoorPicture.cpp
     src/present/FocusCard.cpp
     src/present/InteractHold.cpp
@@ -98,6 +99,7 @@ gyo_game_add_library(world OUT_TARGET object_fps_pvp_world
     src/world/CarriedWire.cpp
     src/world/Config.cpp
     src/world/Corpses.cpp
+    src/world/Containers.cpp
     src/world/ContentHash.cpp
     src/world/ContentText.cpp
     src/world/Doors.cpp
@@ -124,6 +126,7 @@ gyo_game_add_library(world OUT_TARGET object_fps_pvp_world
     src/world/Rules.cpp
     src/world/Interaction.cpp
     src/world/Pickups.cpp
+    src/world/PlayerActions.cpp
     src/world/RoundEnd.cpp
     src/world/RoundReport.cpp
     src/world/PvpWorld.cpp
@@ -158,7 +161,9 @@ gyo_game_add_library(client OUT_TARGET object_fps_pvp_client
     src/client/InventoryScreen.cpp
     src/client/InventoryView.cpp
     src/client/ItemRequestsSent.cpp
+    src/client/MonsterView.cpp
     src/client/OwnHurt.cpp
+    src/client/RemoteView.cpp
     src/client/TargetView.cpp
     src/client/LobbyScreen.cpp
     src/client/LocalFiles.cpp
