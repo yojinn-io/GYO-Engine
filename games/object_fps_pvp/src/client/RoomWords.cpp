@@ -23,8 +23,8 @@ GearText GearOf(const Base::Result<PlayerSave, SaveFailure>& save, const world::
     if (!save) return {"—", "—"};
     GearText gear;
     for (const sim::EquipmentSlot& slot : game.characters.Player().equipmentSlots) {
-        const auto held = std::ranges::find(save->carried, slot.name, &world::CarriedItem::slot);
-        if (held == save->carried.end()) continue;
+        const auto held = std::ranges::find(save->body.items, slot.name, &world::CarriedItem::slot);
+        if (held == save->body.items.end()) continue;
         if (slot.wield) gear.weapon += (gear.weapon.empty() ? "" : "・") + present::ItemName(game.items, held->item);
         const auto kind = std::ranges::find(game.items, held->item, &sim::ItemDefinition::id);
         if (slot.wear && kind != game.items.end()) {

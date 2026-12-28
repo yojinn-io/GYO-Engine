@@ -23,6 +23,30 @@ void Wait(const std::filesystem::path& given) {
     }
 }
 
+// Keeps the texts a question names, and in asked_paths which path each was for, one a line.
+bool KeepAll(const std::string& asked, const std::filesystem::path& given, const std::filesystem::path& question) {
+    std::error_code error;
+    std::filesystem::create_directories(given / "asked_about", error);
+    std::filesystem::create_directories(given / "asked_paths", error);
+    std::ofstream paths(given / "asked_paths" / question, std::ios::binary);
+    std::size_t at = 0;
+    const auto next = [&](const std::string_view before) {
+        at = asked.find(before, at);
+        if (at == std::string::npos) return std::string();
+        const std::size_t from = at + before.size();
+        at = asked.find('"', from);
+        return asked.substr(from, at - from);
+    };
+    for (std::string path = next("\"path\": \""); !path.empty(); path = next("\"path\": \"")) {
+        const std::string about = next("\"file\": \"");
+        const std::filesystem::path text(std::u8string(about.begin(), about.end()));
+        std::filesystem::copy_file(text, given / "asked_about" / text.filename(), error);
+        if (error) return false;
+        paths << path << '\n';
+    }
+    return true;
+}
+
 } // namespace
 
 int main(const int argc, char** argv) {
@@ -41,13 +65,7 @@ int main(const int argc, char** argv) {
     std::error_code error;
     std::ifstream question(argv[2]);
     const std::string asked{std::istreambuf_iterator<char>(question), {}};
-    const std::string_view before = "\"file\": \"";
-    const std::size_t from = asked.find(before) + before.size();
-    const std::string about = asked.substr(from, asked.find('"', from) - from);
-    const std::filesystem::path text(std::u8string(about.begin(), about.end()));
-    std::filesystem::create_directories(given / "asked_about", error);
-    std::filesystem::copy_file(text, given / "asked_about" / text.filename(), error);
-    if (error) return 101;
+    if (!KeepAll(asked, given, std::filesystem::path(argv[2]).filename())) return 101;
     Wait(given);
     const bool answers = std::filesystem::exists(given / "given_answer.json", error);
     if (answers) std::filesystem::copy_file(given / "given_answer.json", argv[3], error);
