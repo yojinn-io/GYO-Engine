@@ -389,6 +389,7 @@ Engine 機制
 | **「対戦を放棄します」的確認頁寫「持ち物は戻りません」，還沒收到收據時不是真的**：那時放棄，東西留在身上〔會動到：`assets/object_fps_pvp/ui/pvp_resume.json`、`ResumeScreen.cpp`〕 | #630 宣告第 4.4 節；標記分支沒有改這句 | `v8-product-pvp-save-mark` 合併後：核對，還在就併進下一張改重連畫面的卡 |
 | **「ゲームを起動し直してください」有一種情況不夠**：收據沒寫成就斷線，連回去時全隊已在安全屋，要離開那場對局或等下一次出發才解得開，只重開不行。標記 PR 之後，商人也會顯示同一句〔會動到：`lines.json` 的 `refusal.stash.unsettled`、`Save.cpp` 的 `SaveFailureCode::Unsettled`〕 | #630 宣告第 8.3 節（讀碼推得，沒有重現）；標記宣告第 5 節 | `v8-product-pvp-save-mark` 合併後：核對，還在就請使用者定文字 |
 | AssetBuilder 的 `ItemDb.cpp`（`CheckGameItem`）還會放行遊戲不收的格子名字元，跟上遊戲的限制〔會動到：`ItemDb.cpp` 與它的測試〕 | 工具遊戲線 H4（2026-12-28，Q4） | `v8-arch-gyo2-tools-data` 的 H4 合併後 |
+| 編輯器裡「一份開著的檔」收成一個共用的型別：從哪一版開始改、草稿是哪一步哪一版、和遊戲檔一樣就不寫、別人的草稿不蓋掉。地圖的 `Level`（約 130 行）和資料的 `Documents`（約 80 行）各寫了一套；粗估程式淨減 50～80 行，好處是規則只剩一份。總清單合併、新增與收回檔案、備份是真的不同，不收進去〔會動到：`Level.cpp`、`Documents.cpp`、`Saving.hpp`〕 | 工具「資料」卡 12-28 的比較（讀程式，沒有試做）；主會話同意第 1 段結束後再做，因為 `Documents` 的狀態模型還沒穩定 | `v8-arch-gyo2-tools-data` 的 E8 合併後 |
 
 ### 觀察中（發生了才做，`leftovers` 讀不到）
 
