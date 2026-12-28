@@ -246,6 +246,7 @@ TEST_CASE("world: the rules digest follows each rule value: the movement, damage
     CHECK_MESSAGE(weapon([](sim::WeaponRules& w) { w.shotDamage += 1000; }) != base, "[pvp-rules-digest-weapon] shot damage");
     CHECK_MESSAGE(weapon([](sim::WeaponRules& w) { w.maximumShotDamage += 1000; }) != base, "[pvp-rules-digest-weapon] maximum shot damage");
     CHECK_MESSAGE(weapon([](sim::WeaponRules& w) { w.shotRange += 1.0F; }) != base, "[pvp-rules-digest-weapon] shot range");
+    CHECK_MESSAGE(weapon([](sim::WeaponRules& w) { w.noiseMetres += 1.0F; }) != base, "[pvp-rules-digest-weapon] how far it is heard");
     CHECK_MESSAGE(weapon([](sim::WeaponRules& w) { w.cooldownSeconds += 0.01; }) != base, "[pvp-rules-digest-weapon] cooldown");
     CHECK_MESSAGE(weapon([](sim::WeaponRules& w) { w.hideSeconds += 0.01; }) != base, "[pvp-rules-digest-switch] hide seconds");
     CHECK_MESSAGE(weapon([](sim::WeaponRules& w) { w.drawSeconds += 0.01; }) != base, "[pvp-rules-digest-switch] draw seconds");

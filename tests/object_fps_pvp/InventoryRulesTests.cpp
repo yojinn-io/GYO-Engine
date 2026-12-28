@@ -57,10 +57,11 @@ const std::string kNailerThirdPerson = R"({"hold": "pistol", "shot_seconds": 0.1
 
 // A weapon file, each member's text (empty: left out); by default a pistol with a magazine.
 struct WeaponText {
-    std::string version = "2";
+    std::string version = "3";
     std::string shotDamage = "25";
     std::string maximumShotDamage = "50";
     std::string shotRange = "100";
+    std::string noiseMetres = "15";
     std::string cooldownSeconds = "0.16666666666666666";
     std::string hideSeconds = "0.367";
     std::string drawSeconds = "0.833";
@@ -74,6 +75,7 @@ std::string Text(const WeaponText& w) {
     const std::string rules = Members({{"shot_damage", w.shotDamage},
                                        {"maximum_shot_damage", w.maximumShotDamage},
                                        {"shot_range", w.shotRange},
+                                       {"noise_metres", w.noiseMetres},
                                        {"cooldown_seconds", w.cooldownSeconds},
                                        {"hide_seconds", w.hideSeconds},
                                        {"draw_seconds", w.drawSeconds},
@@ -122,6 +124,7 @@ TEST_CASE("PvP weapons: the shipped weapon table and every weapon it lists read;
     CHECK_MESSAGE(pistol->rules.shotDamage == 25'000U, "[pvp-weapon-read] points read as milli-points");
     CHECK_MESSAGE(pistol->rules.maximumShotDamage == 50'000U, "[pvp-weapon-read]");
     CHECK_MESSAGE(pistol->rules.shotRange == 100.0F, "[pvp-weapon-read]");
+    CHECK_MESSAGE(pistol->rules.noiseMetres == 15.0F, "[pvp-weapon-read] how far it is heard");
     CHECK_MESSAGE(std::bit_cast<std::uint64_t>(pistol->rules.cooldownSeconds) == std::bit_cast<std::uint64_t>(1.0 / 6.0),
                   "[pvp-weapon-cooldown-bits] the cooldown is 1/6 to the bit");
     // Its third person: a hold, no rules of its own, its own shot span.
@@ -206,11 +209,14 @@ TEST_CASE("PvP weapons: a weapon without a magazine reads as one; without a worl
 TEST_CASE("PvP weapons: each thing a weapon file may not say is refused, naming it") {
     const std::string long33 = Quoted(std::string(33, 'c'));
     const std::vector<std::pair<WeaponText, std::string>> refused = {
-        {WeaponText{.version = "1"}, "unsupported version"},
-        {WeaponText{.version = "3"}, "unsupported version"},
+        {WeaponText{.version = "2"}, "unsupported version"},
+        {WeaponText{.version = "4"}, "unsupported version"},
         {WeaponText{.shotDamage = ""}, "missing member shot_damage"},
         {WeaponText{.maximumShotDamage = ""}, "missing member maximum_shot_damage"},
         {WeaponText{.shotRange = ""}, "missing member shot_range"},
+        {WeaponText{.noiseMetres = ""}, "missing member noise_metres"},
+        {WeaponText{.noiseMetres = "-1"}, "noise_metres is below 0"},
+        {WeaponText{.noiseMetres = R"("loud")"}, "noise_metres"},
         {WeaponText{.cooldownSeconds = ""}, "missing member cooldown_seconds"},
         {WeaponText{.hideSeconds = ""}, "missing member hide_seconds"},
         {WeaponText{.drawSeconds = ""}, "missing member draw_seconds"},
@@ -676,10 +682,11 @@ TEST_CASE("PvP grips: the character names its sockets; each weapon's world file 
 
 TEST_CASE("PvP weapons: a melee weapon reads: no magazine, held unarmed, nothing in the third person's hand") {
     std::string error;
-    const auto fists = ParseWeapon(Text(WeaponText{.shotRange = "1.5", .magazine = "", .thirdPerson = R"({"hold": "unarmed", "shot_seconds": 0.5})", .world = ""}), error);
+    const auto fists = ParseWeapon(Text(WeaponText{.shotRange = "1.5", .noiseMetres = "0", .magazine = "", .thirdPerson = R"({"hold": "unarmed", "shot_seconds": 0.5})", .world = ""}), error);
     REQUIRE_MESSAGE(fists.has_value(), error);
     CHECK_MESSAGE(!fists->rules.magazine.has_value(), "[pvp-fists-read] no magazine: a punch takes no rounds");
     CHECK_MESSAGE(fists->rules.shotRange == 1.5F, "[pvp-fists-read]");
+    CHECK_MESSAGE(fists->rules.noiseMetres == 0.0F, "[pvp-fists-read] nobody hears a punch");
     CHECK_MESSAGE(fists->thirdPerson == (ThirdPersonHold{"unarmed", std::nullopt, 0.5}), "[pvp-fists-third-person]");
     CHECK_MESSAGE(!fists->world.has_value(), "[pvp-fists-read] nothing drawn in the third person's hand");
 }
