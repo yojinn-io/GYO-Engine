@@ -60,7 +60,7 @@ struct FieldRange final {
 };
 
 // What a newly placed object has in the field (none: monostate).
-using FieldInitial = std::variant<std::monostate, bool, std::int64_t, double, std::string, std::array<double, 3>>;
+using FieldInitial = std::variant<std::monostate, bool, std::int64_t, double, std::string, std::array<double, 2>, std::array<double, 3>>;
 
 // One of a choice's values, as the file writes it.
 struct FieldChoice final {
@@ -402,10 +402,12 @@ public:
     FieldTable& Group(std::string name, Member Fields::*member, Words label, FieldTable<FieldValue<Member>, Tables> fields) {
         return AddElement(std::move(name), member, GroupElement(std::move(label), std::move(fields)));
     }
-    // What the editor shows as it is written: read by the kind's own function (value, the field's name, tables).
+    // What the editor shows as it is written: read by the kind's own function (value, the field's name, tables). Without an
+    // initial value the editor cannot make a new object, only a copy of one.
     template <typename Member, typename Reader>
-    FieldTable& Raw(std::string name, Member Fields::*member, Words label, Reader reader) {
-        return Add({.name = std::move(name), .type = FieldType::Raw, .label = std::move(label)}, member, std::move(reader));
+    FieldTable& Raw(std::string name, Member Fields::*member, Words label, Reader reader, FieldInitial initial = {}) {
+        return Add({.name = std::move(name), .type = FieldType::Raw, .label = std::move(label), .initial = std::move(initial)}, member,
+                   std::move(reader));
     }
 
     // The last field added is only there with something else: when, the way the editor walks to it (data-contract 2.2); has,
