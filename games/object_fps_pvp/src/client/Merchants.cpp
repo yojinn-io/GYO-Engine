@@ -146,13 +146,17 @@ GiveResult GiveOffer(const PW::GameRules& rules, const std::span<const PW::Carri
 
 Base::Result<GiveResult, SaveFailure> GiveOfferToSave(const std::string& path, const PW::GameRules& rules, const MerchantOffer& offer) {
     GiveResult given;
+    bool unsettled = false;
     auto written = RewriteSaveIf(path, [&](PlayerSave& save) {
-        given = GiveOffer(rules, save.carried, offer);
+        unsettled = Unsettled(save);
+        if (unsettled) return false;
+        given = GiveOffer(rules, save.body.items, offer);
         if (given.refused) return false;
-        save.carried = given.carried;
+        save.body.items = given.carried;
         return true;
     });
     if (!written) return Base::Err(std::move(written).error());
+    if (unsettled) return Base::Err(SaveFailure::Make(SaveFailureCode::Unsettled, path));
     return given;
 }
 

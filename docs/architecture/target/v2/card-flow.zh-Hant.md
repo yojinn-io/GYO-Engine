@@ -107,9 +107,12 @@ AGENTS 不指到這裡（方案 D9）：路徑寫在開卡 brief 的固定項、
   - **長期清單的總條數上限**：1,000（使用者 2026-12-28：「上限1000。（先調高預算，但是這個是極限，省著點用）」）。這是極限，不是目標：進清單的兩個條件照舊，不因為還有空間就放寬。到了上限，要先拿掉一條才能加一條，不提議調高。程式的數字在 `tests/common/mutation/catalog_finds.py` 的 `MOST_ENTRIES`，超過時它回報不通過（CI、本機檢查與 `merge_step.py catalogs` 都會跑到）。它每次都印出目前的條數；`merge_step.py catalogs` 另外印出比合併前多或少幾條。
   - **代價**：自動突變只涵蓋這個 PR 改到的 C／C++ 與 Python 產品程式行。只改測試的 PR 不會產生突變；沒改到的產品行、shader、CMake、Go、資料檔，和找不到可改運算子的行也不涵蓋。測試被改弱時靠第 4.4 節〈改判定的檢證〉發現，那是人看的，沒有程式會擋。發 release 的全量也只跑長期清單，看不到丟掉的突變。
   - **既有條目已照這兩個條件篩過**（`v8-arch-gyo2-mutation-catalog-slim`）。約 4,500 條只照檔案的位置或一行說明判，沒有逐條對過程式，所以可能有丟錯的；發現時照兩個條件加回來。文件或註解提到、清單裡卻找不到的突變，是當時用來確認、後來拿掉的，不是漏登記。要查或要找回時，刪除前的完整清單在 commit `b3c20c076`：`git show b3c20c076:<清單的路徑>`；判定在主 checkout 的 `build/evidence/mutation-slim/names-final.tsv`：逐條判的寫了理由，`judged_by` 是 `path` 的沒有。
-  - 之後要刪清單裡的條目，刪哪些由使用者定。跟著被測的程式一起刪的，不用另外問刪不刪；那個 PR 仍算規則類，合併照第 5.1 節。
+- **退役只在發 release 前做**（使用者 2026-12-28：「可以，寫成退役規則，排在 #674 後面」，`v8-arch-gyo2-mutation-retirement`；做法在第 9 節）。平常的 PR 不退役，也不審條目的改寫：
+  - 對不上程式的條目（檔案不在、`find` 不是剛好一處、`cases` 選不到測試、`target` 或執行檔不在建置裡、`replace` 用到這次刪掉的名稱），這次碰到的就跳過並印在 `does not match the program any more`，不擋合併；PR 不用改清單。對得上又被選到的照跑；跑了才發現是條目過期的（例：測試搬到別的執行檔而 `no_case`），分類寫「條目過期，留到 release」。
+  - 仍然會停的：清單或它指的檔案讀不懂、條目缺欄位、總條數超過上限、這個 PR 自己新加或改過的條目對不上。
+  - **代價**：進清單的都是自動突變代替不了的。改到那一行的 PR 只剩自動突變（Go 與資料檔連自動突變都沒有），直到下次 release 修好才補回來。期間測試若被改弱，靠第 4.4 節〈改判定的檢證〉。
 - 全量只在發 release 時跑（第 9 節），每 PR 不再做「改動檔案上的既有突變」的完整重跑。
-- 純改名的批只跑 `find`／`expect` 受影響的突變；發版時跑完整目錄（純改名：使用者 11-22 #269，`v8-arch-gyo2-naming-cleanup-merged`；發版：舊線的 D185，`docs/architecture/plans/os-subsystem/HANDOFF.md`）。
+- 純改名的批只跑 `find`／`expect` 受影響的突變；發版時跑完整目錄（純改名：使用者 11-22 #269，`v8-arch-gyo2-naming-cleanup-merged`；發版：舊線的 D185，`docs/architecture/plans/os-subsystem/HANDOFF.md`）。因改名而對不上、這個 PR 沒有改寫的，照上面跳過。
 
 ### 4.4 停止條件、時間盒、改判定的檢證
 
@@ -184,10 +187,7 @@ PR 以功能線為準、盡量少開：一條功能線一個 PR（量測、實�
   4. `git merge-tree` 對當時的 master 乾淨。
 - **規則類 PR** 不在常設授權內，每次等使用者說「合併」：`python3 tools/merge_step.py rule-class --base origin/master --head <PR 的 head>` 結束碼 3 的就是（0＝不是；其他結束碼是工具出錯，不是判定）。清單用 merge base 上的那一份，PR 改清單放寬不了自己的判定。問「合併」之前固定跑一次敵對式檢查（Opus／high，只給成果物與元要求），結果寫在核准頁（第 4.7 節）（`-1219-rule-pr-and-loop-close`）。清單漏掉的檔，由敵對式檢查與設計審查補抓，抓到就補進 `tools/rule_paths.json`（12-20 process-doc 的敵對式檢查補了 `.claude/` 整個目錄、巢狀的 `CLAUDE.md`／`AGENTS.md`、`.mcp.json`、`build/ci/` 整個目錄、`.github/` 整個目錄、各處的 `run_mutations.py`）。
   - **核對路徑**（`rule_paths.json` 的 `review_paths`：`tests/common/CMakeLists.txt`）：改了就列進主會話核對清單，不影響結束碼；判成放寬的（例：拿掉 `add_subdirectory(ci)`）改算規則類。理由：加測試目錄是常態，放寬與否程式判不了。
-  - **帶 `guards` 的突變條目**（`-1220-guards-expect-review`）：
-    - 刪掉它、或拿掉它的 `guards`：算規則類。刪除一定降低驗證強度。
-    - 拿掉 `guards` 裡的任何一條條款：同上，算規則類（主會話 12-20）。
-    - 改了它的其他欄位（`expect`、`find`、`replace`、`file`、`command`、`cases` 等；只有說明文字 `what` 不看，見 `tools/rule_paths.json` 的 `mutant_review_ignores`）：不自動算規則類。`rule-class` 把這些條目列成「主會話核對清單」，不影響結束碼。主會話合併前逐條判斷是收緊、跟著程式改寫、還是放寬，結果記在核准頁；判成放寬的，那個 PR 改算規則類。理由：產品 PR 改程式時跟著改 `expect` 是常態；收緊還是放寬程式判不了。
+  - **突變清單的條目**：增、刪、改都不算規則類（`v8-arch-gyo2-mutation-retirement`，取代 `-1220-guards-expect-review`）。`rule-class` 把新加的與刪掉的列成「主會話核對清單」，不影響結束碼：新加的照第 4.3 節的兩個條件看；平常的 PR 不刪條目（到了上限、拿一條換一條的除外），刪了就問卡片原因。
 - **仍由使用者定或先問**（`v8-arch-gyo2-1223-standing-open-archive-mac`；開卡、封存、Mac 建置放手之後剩下的；另有機制台帳的退役、`agents/navigator.md`〈モデルを決める人〉的模型與檔位、`agents/effort-gearbox.md` 的 ultracode）：動工前核准、新方向或改已定的順序、推翻決定、Engine 公開介面、規則類的合併、看得到的畫面與操作、下載、起遊戲視窗（給使用者看的由測試卡問，第 4.8 節；其他由要開的卡先問）、全量測試、重負載的本機量測（第 11 節）、在 Mac 上用除錯器（第 11 節）、刪 GitHub 上的其他東西（卡片自己已合併的分支除外）。問某張卡的事之前，主會話先用 `list_events` 看那張卡到最新一筆（使用者在那裡說的話、還在跑的回合，不只看最後一則回報），免得問使用者已經在那裡定過的事（`-1223-direct-decisions-to-main`）。
 - **交題給使用者**（使用者 2026-12-23，`v8-arch-gyo2-milestone-1-answers`）：主會話是核心路由，題目照第 2 節〈交題的寫法〉寫；轉達卡片的題目時六項都留著，缺的先向卡片問齊再問使用者。
 
@@ -195,20 +195,14 @@ PR 以功能線為準、盡量少開：一條功能線一個 PR（量測、實�
 
 合併時，最新一次 `pull_request` run 測的 merge commit，它的 base 必須等於當下 master 的 tip。不等時：master 新加的 commit 只動文件，可以沿用；有動到程式，就跟上主線一次再讓 L1 重算。「跟上主線」的 merge 只在最後一輪 L1 之前做一次，中途不跟（方案第 5 節，主會話 12-20）。理由：`ci_scope.py` 的 docs-increment 沿用 L1 的條件是「base 是該 commit 的祖先」；中途一跟，之後只改文件的 commit 都會讓 L1 整套重跑。
 
-沿用的前提之一，是 `python3 tools/merge_step.py catalogs --base origin/master --head <head>` 通過（結束碼 0；3 是判定「合併後會有過期的 `find`」，其他非 0 是工具出錯）。它對 `git merge-tree --write-tree` 寫出的樹（合併後 master 的樣子）跑突變清單的 `find` 檢查（`tests/common/mutation/catalog_finds.py`，CI 的 job `catalogs` 跑的同一支）。
-
-它守的缺口：
-- 兩個 PR 各自的 merge commit 都通過 job `catalogs`，合併起來卻會留下過期的 `find`。
-- 例：只改文件的 PR 在 `docs/` 底下的清單加一條條目，指向程式檔 X；另一個 PR 改了 X。
-- 只改文件的 commit 照上面可以沿用 L1，所以沒有任何一次 CI 看過合併後的樹。
-- 不擋的話，過期的 `find` 要等 master 的 push run 才抓到，在修好之前，之後每個 PR 的 job `catalogs` 都會紅（`v8-arch-gyo2-harness-catalog-find-check` 修訂 8）。
+沿用的前提之一，是 `python3 tools/merge_step.py catalogs --base origin/master --head <head>` 通過（結束碼 0；3 是判定「合併後的清單讀不懂或超過上限」，其他非 0 是工具出錯）。它對 `git merge-tree --write-tree` 寫出的樹（合併後 master 的樣子）跑 `tests/common/mutation/catalog_finds.py`（CI 的 job `catalogs` 跑的同一支），也列出那時對不上的條目，不擋。
 
 ### 5.3 合併步驟（主會話）
 
 `-1216-merge-when-done` 的步驟，加上 `-1210-merge-steps-followups-and-card-notice`、`-1212-followup-triggers`、`-1220-main-checkout-ff`、`-1220-hook-reads-launcher-dir`：
 
-1. `python3 tools/merge_step.py rule-class --base origin/master --head <head>`（第 5.1 節）：結束碼 3 → 停，等使用者說「合併」；核對清單逐條判（收緊／跟著程式改寫／放寬），結果記在核准頁，有放寬的也停。
-   - **突變清單 0 條過期**（`v8-arch-gyo2-harness-catalog-find-check` 修訂 8）：`python3 tools/merge_step.py catalogs --base origin/master --head <head>`，結束碼 3 → 停、退回卡片（第 5.2 節）。主會話自己的 PR 也跑。
+1. `python3 tools/merge_step.py rule-class --base origin/master --head <head>`（第 5.1 節）：結束碼 3 → 停，等使用者說「合併」；核對清單逐條判，結果記在核准頁：路徑判收緊／放寬，有放寬的也停；突變條目照第 5.1 節。
+   - **突變清單讀得懂、沒有超過上限**：`python3 tools/merge_step.py catalogs --base origin/master --head <head>`，結束碼 3 → 停、退回卡片（第 5.2 節）。主會話自己的 PR 也跑。
    - **突變都有分類**：`python3 tools/merge_step.py unclassified --branch <PR 的分支> --head <PR 的 head>`（只列出、不擋）。0＝台帳裡的結果都分類了；3＝有存活，或沒有判定的結果（逾時、錯的失敗、`killed, not known to be of a clean checkout`）沒分類，是哪一種看它印的每一列（寫著 `survived` 的，不論有沒有後綴都是存活；`killed, not known…` 若是舊執行器寫的，是舊紀錄，由主會話判）：對照核准頁，真的沒分類就退回卡片；1＝沒有台帳或工具出錯，核對分支名，以及核准頁有沒有寫「沒有突變」或「突變未跑」。0 只代表台帳裡的結果都判過：最後一行列出最新有結果的 commit 之後，這個 PR 自己又改了哪些產品與測試檔，有列出的就對照核准頁；該跑的有沒有跑完，仍看核准頁。
    - **文件段 0 條**（主會話 12-21）：`python3 -B -c "import sys; sys.path.insert(0, 'build/ci/local'); import local_check as l; f = l.document_findings(l.Repository(l.Runner(l.Path('.'))), 'origin/master', '<head>'); print(*f, sep='\n'); sys.exit(bool(f))"`，有輸出就停、退回卡片。主會話自己的文件 PR 也跑。理由：文件段查的是整個 tree，L1 不跑它；master 帶著 finding 合併，之後跟上 master 的卡都會記成「不通過」。
 2. PR 轉成 ready。
@@ -305,6 +299,11 @@ printf '%s\t%s\t%s\t%s\t%s\t%s\n' "$(date +%F)" '誰' '在做什麼' '被哪一�
 
 - **平常不跑全量**：每個 PR 只跑改動選到的突變（第 4.3 節）。不照 PR 數、時間或大合併觸發。
 - **release 是使用者說要發正式版的那一次**（`Prepare Release` 之前）。每次合併自動產生的 `*-snapshot-*` 不算，試包（`package-trial.yml`）也不算。
+- **先退役，再跑全量**（使用者 2026-12-28，`v8-arch-gyo2-mutation-retirement`）。用一個 PR 集中做，對象是準備發的 commit：
+  1. 找對不上的：`python3 -B tests/common/mutation/catalog_finds.py` 印出的；處理完，再跑 `python3 -B tests/common/mutation/selection.py --base <上次 release 的 commit> --build-dir <建置目錄>`，看 `does not match the program any more` 的幾行（建置裡沒有的目標、已刪的名稱只有它看得到）。印 `the selection cannot be made` 時，先處理它列的再重跑。這兩個都看不到的，全量才會以 `no_case`、`build_failed`、`wrong_failure` 或 baseline 失敗出現：測試搬到別的執行檔或加了 `skip`、`command` 指的對象不在、`replace` 編不過、`expect` 的訊息變了；照同樣的條件修或退役，併進全量的結果一起交使用者。
+  2. 符合一項就退役：(a) 它指的程式已經不在，或改到對不上；(b) 自動突變已能代替；(c) 壞了不屬於存檔、網路協議、Kernel 保證、安全四類。(b)(c) 照 `tests/common/mutation/README.md`〈残す基準〉看整份清單。
+  3. 例外：四類裡對不上的先修到對得上；它守的功能已經拿掉，才退役。
+  4. 退役名單（每條一行理由）與修了哪些給使用者看，他說一次就合併。
 - **開跑前先問使用者**，附條數與預估時間，同意才開跑：
   - 條數：`tests/common/mutation/container_run.py plan --scope all` 印出來。
   - 時間：`plan.json` 的 `seconds` 加總除以段數（用上一次 `run.json` 的段數，目前 5）。最慢的一段會比平均長（`milestone-1` 的五段是 5.9～13.6 小時）。

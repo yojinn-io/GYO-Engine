@@ -126,6 +126,24 @@ float Positive(const Json::Value& value, const std::string_view what) {
     return number;
 }
 
+float NonNegative(const Json::Value& value, const std::string_view what) {
+    const float number = Finite(value, what);
+    if (number < 0) throw std::runtime_error(std::string{what} + " is below 0");
+    return number;
+}
+
+double PositiveSeconds(const Json::Value& value, const std::string_view what) {
+    const double seconds = Number(value, what);
+    if (!std::isfinite(seconds) || !(seconds > 0)) throw std::runtime_error(std::string{what} + " is not a finite positive number");
+    return seconds;
+}
+
+float Share(const Json::Value& value, const std::string_view what) {
+    const double number = Number(value, what);
+    if (!(number >= 0.0 && number <= 1.0)) throw std::runtime_error(std::string{what} + " is not from 0 to 1");
+    return static_cast<float>(number);
+}
+
 float PositiveOr(const Json::ObjectView& object, const std::string_view key, const float fallback) {
     return HasMember(object, key) ? Positive(Member(object, key), key) : fallback;
 }

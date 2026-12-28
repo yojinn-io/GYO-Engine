@@ -35,10 +35,10 @@ PW::CarriedItem Carried(const std::string& item, const std::string& slot, const 
 // A save with a record and an entry whose receipt is written (neither is a move's to change), carrying and stashing what it is given.
 PC::PlayerSave SaveOf(std::vector<PW::CarriedItem> carried, std::vector<PC::StashedItem> stash) {
     PC::PlayerSave save;
-    save.carried = std::move(carried);
+    save.body.items = std::move(carried);
     save.stash = std::move(stash);
     save.record = {3, 2};
-    save.entry = PC::SaveEntry{10, 11, 12, PC::EntryAddress{"127.0.0.1:1"}, std::nullopt, true};
+    save.body.match = PC::SaveEntry{10, 11, 12, PC::EntryAddress{"127.0.0.1:1"}, std::nullopt, true};
     return save;
 }
 
@@ -167,8 +167,8 @@ TEST_CASE("client: stash: a container moves with what is inside it, both ways; a
 
     const PC::StashMove box = PC::TakeOut(rules, SaveOf({pack}, {{"nail_ammo", 0, 10}}), 0);
     REQUIRE_MESSAGE(!box.refused, "[st-contents]");
-    REQUIRE(box.save.carried.size() == 2U);
-    CHECK_MESSAGE(box.save.carried[0] == pack, "[st-contents] the carried backpack and what is inside it as they were");
+    REQUIRE(box.save.body.items.size() == 2U);
+    CHECK_MESSAGE(box.save.body.items[0] == pack, "[st-contents] the carried backpack and what is inside it as they were");
 }
 
 TEST_CASE("client: stash: the pockets full, taking out goes into the worn backpack; a container whose tree would go too deep fits nowhere") {
@@ -215,13 +215,13 @@ TEST_CASE("client: stash: taken out into a chosen slot, the item goes there whol
     REQUIRE_MESSAGE(!packed.refused, "[i4u-stash-slot] into the pack");
     PW::CarriedItem filled = pack;
     filled.contents = {Carried("nail_ammo", "pack_2", 0, 25)};
-    CHECK_MESSAGE(packed.save.carried == std::vector<PW::CarriedItem>{filled}, "[i4u-stash-slot] into the pack's second slot");
+    CHECK_MESSAGE(packed.save.body.items == std::vector<PW::CarriedItem>{filled}, "[i4u-stash-slot] into the pack's second slot");
     // A backpack into the backpack slot, what is inside it with it.
     PW::CarriedItem full = pack;
     full.contents = {Carried("nail_ammo", "pack_1", 0, 30)};
     const PC::StashMove worn = PC::TakeOutTo(rules, SaveOf({}, {{"pack_basic", 0, 0, full.contents}}), 0, character, "backpack");
     REQUIRE_MESSAGE(!worn.refused, "[i4u-stash-slot] a backpack");
-    CHECK_MESSAGE(worn.save.carried == std::vector<PW::CarriedItem>{full}, "[i4u-stash-slot-contents] what is inside it goes with it");
+    CHECK_MESSAGE(worn.save.body.items == std::vector<PW::CarriedItem>{full}, "[i4u-stash-slot-contents] what is inside it goes with it");
     // The Nailer into a pocket, its magazine with it; into the backpack's: a slot of another kind.
     const PC::PlayerSave stashedGun = SaveOf({}, {{"nailer_v2", 7, 0}});
     const PC::StashMove pocketed = PC::TakeOutTo(rules, stashedGun, 0, character, "pocket_1");
@@ -361,7 +361,7 @@ void AddTo(Totals& totals, const std::string& item, const std::uint32_t rounds, 
 }
 Totals TotalsOf(const PC::PlayerSave& save) {
     Totals totals;
-    for (const PW::CarriedItem& item : save.carried) AddTo(totals, item.item, item.rounds, item.count, item.contents);
+    for (const PW::CarriedItem& item : save.body.items) AddTo(totals, item.item, item.rounds, item.count, item.contents);
     for (const PC::StashedItem& item : save.stash) AddTo(totals, item.item, item.rounds, item.count, item.contents);
     return totals;
 }
@@ -369,7 +369,7 @@ Totals TotalsOf(const PC::PlayerSave& save) {
 // What a save carries, by the slot it is in.
 std::map<std::string, PW::CarriedItem> CarriedBySlot(const PC::PlayerSave& save) {
     std::map<std::string, PW::CarriedItem> slots;
-    for (const PW::CarriedItem& item : save.carried) REQUIRE_MESSAGE(slots.emplace(item.slot, item).second, "two in " << item.slot);
+    for (const PW::CarriedItem& item : save.body.items) REQUIRE_MESSAGE(slots.emplace(item.slot, item).second, "two in " << item.slot);
     return slots;
 }
 
@@ -392,12 +392,12 @@ TEST_CASE("client: stash: a pack goes into a pocket with what is in it, into the
     PW::CarriedItem off = full;
     off.slot = "pocket_3";
     const PC::StashMove taken = PC::MoveCarried(rules, worn, first, character, "pocket_3");
-    CHECK_MESSAGE((CarriedBySlot(taken.save) == CarriedBySlot(SaveOf({worn.carried[1], worn.carried[2], off}, {})) && taken.save.stash == worn.stash), "[pvp-pack-full-pocket] taken off");
+    CHECK_MESSAGE((CarriedBySlot(taken.save) == CarriedBySlot(SaveOf({worn.body.items[1], worn.body.items[2], off}, {})) && taken.save.stash == worn.stash), "[pvp-pack-full-pocket] taken off");
     off.slot = "pocket_2";
     const PC::StashMove changed = PC::MoveCarried(rules, worn, third, character, "backpack");
-    CHECK_MESSAGE((CarriedBySlot(changed.save) == CarriedBySlot(SaveOf({empty, worn.carried[1], off}, {})) && changed.save.stash == worn.stash), "[pvp-pack-full-pocket] changed for a spare one");
-    const auto at = static_cast<std::size_t>(std::ranges::find(changed.save.carried, "pocket_2", &PW::CarriedItem::slot) - changed.save.carried.begin());
-    REQUIRE(at < changed.save.carried.size());
+    CHECK_MESSAGE((CarriedBySlot(changed.save) == CarriedBySlot(SaveOf({empty, worn.body.items[1], off}, {})) && changed.save.stash == worn.stash), "[pvp-pack-full-pocket] changed for a spare one");
+    const auto at = static_cast<std::size_t>(std::ranges::find(changed.save.body.items, "pocket_2", &PW::CarriedItem::slot) - changed.save.body.items.begin());
+    REQUIRE(at < changed.save.body.items.size());
     CheckRefused(PC::PutAway(rules, changed.save, at), changed.save, PC::StashRefusalCode::NotEmpty, "[pvp-pack-not-empty] a pocket's into the stash", moved);
     CheckRefused(PC::TakeOutTo(rules, worn, 0, character, "backpack"), worn, PC::StashRefusalCode::NotEmpty, "[pvp-pack-not-empty] changed for the stash's");
     const std::vector<std::size_t> gun{1};
@@ -414,7 +414,7 @@ TEST_CASE("client: stash: a pack goes into a pocket with what is in it, into the
                  PC::StashedItem{"pack_basic", 0, 0});
     PC::PlayerSave filled = SaveOf({empty}, {{"pack_basic", 0, 0}});
     CheckRefused(PC::TakeOutTo(rules, filled, 0, first, "pack_4"), filled, PC::StashRefusalCode::WrongKind, "[pvp-pack-not-nested] the stash's");
-    for (int n = 1; n <= 6; ++n) filled.carried.push_back(Carried("nail_ammo", "pocket_" + std::to_string(n), 0, 60));
+    for (int n = 1; n <= 6; ++n) filled.body.items.push_back(Carried("nail_ammo", "pocket_" + std::to_string(n), 0, 60));
     CheckRefused(PC::TakeOut(rules, filled, 0), filled, PC::StashRefusalCode::NoSlot, "[pvp-pack-not-nested] the pockets full");
     // One in another already (a save of before): it comes out, to a pocket or the stash; entering with it, the entry
     // refuses it and it goes to the stash.
@@ -432,15 +432,15 @@ TEST_CASE("client: stash: a pack goes into a pocket with what is in it, into the
     CHECK_MESSAGE(PC::MoveCarried(rules, before, nested, character, "pocket_1").save == SaveOf({rest, pocketed}, {}), "[pvp-pack-nested-old] to a pocket, what is in it with it");
     CheckRefused(PC::PutAway(rules, before, nested), before, PC::StashRefusalCode::NotEmpty, "[pvp-pack-nested-old] into the stash only empty", kept);
     PC::PlayerSave emptied = before;
-    emptied.carried[0].contents[1].contents.clear();
+    emptied.body.items[0].contents[1].contents.clear();
     CHECK_MESSAGE(PC::PutAway(rules, emptied, nested).save == SaveOf({rest}, {{"pack_basic", 0, 0}}), "[pvp-pack-nested-old] to the stash");
     PC::PlayerSave entered = before;
-    PC::StashRefused(entered, before.carried, PW::PlanCarried(rules, 1, before.carried).refused);
+    PC::StashRefused(entered, before.body.items, PW::PlanCarried(rules, 1, before.body.items).refused);
     CHECK_MESSAGE(entered == SaveOf({rest}, {kept}), "[pvp-pack-nested-old] entered with");
     PC::SettleSoloGame(entered, std::vector<PW::CarriedItem>{rest}, 0);
-    CHECK_MESSAGE((entered.carried == std::vector<PW::CarriedItem>{rest} && entered.stash == std::vector<PC::StashedItem>{kept}),
+    CHECK_MESSAGE((entered.body.items == std::vector<PW::CarriedItem>{rest} && entered.stash == std::vector<PC::StashedItem>{kept}),
                   "[pvp-pack-nested-old] the game over: in the stash, the rest carried");
-    CHECK_MESSAGE(PC::TakeOut(rules, entered, 0).save.carried == (std::vector<PW::CarriedItem>{rest, pocketed}), "[pvp-pack-nested-old] and out of it");
+    CHECK_MESSAGE(PC::TakeOut(rules, entered, 0).save.body.items == (std::vector<PW::CarriedItem>{rest, pocketed}), "[pvp-pack-nested-old] and out of it");
     CHECK_MESSAGE(PC::MoveCarried(rules, SaveOf({Carried("pack_basic", "pocket_2")}, {}), first, character, "backpack").save == SaveOf({empty}, {}), "[pvp-pack-pocket] worn");
     // An old save's stash: the pack onto the gun in the pocket, the gun in its place; or wherever it finds a place itself.
     const PC::PlayerSave old = SaveOf({Carried("nailer_v2", "pocket_1", 7)}, {{"nail_ammo", 0, 5}, moved, {"patchwood_ak", 30, 0}});
@@ -524,7 +524,7 @@ TEST_CASE("client: stash: while the carried list is handed in without a receipt,
     const PW::GameRules rules = ShippedRules();
     SaveFolder folder;
     PC::PlayerSave save = SaveOf({Carried("nail_ammo", "pocket_1", 0, 30)}, {{"nail_ammo", 0, 20}});
-    save.entry->received = false;
+    save.body.match->received = false;
     CHECK_MESSAGE(PC::Unsettled(save), "[qc-unsettled-stash]");
     REQUIRE(PC::WriteSave(folder.Path(), save).has_value());
     const std::string before = folder.Bytes();
@@ -538,7 +538,7 @@ TEST_CASE("client: stash: while the carried list is handed in without a receipt,
     CHECK_MESSAGE(refused(PC::TakeOutToSave(folder.Path(), rules, 0, character, "pocket_4", "nail_ammo")), "[qc-unsettled-stash] taken out to a place");
     CHECK_MESSAGE(folder.Bytes() == before, "[qc-unsettled-stash] not written");
     // The game given up: the list is the player's again. No entry at all: it always was.
-    PC::AbandonEntry(save, save.entry->request, 0);
+    PC::AbandonEntry(save, save.body.match->request, 0);
     CHECK_FALSE_MESSAGE(PC::Unsettled(save), "[qc-unsettled-stash] given up");
     REQUIRE(PC::WriteSave(folder.Path(), save).has_value());
     const auto away = PC::PutAwayInSave(folder.Path(), rules, 0);
@@ -553,9 +553,9 @@ TEST_CASE("client: stash: a save of the slots there were before reads, and each 
                R"("stash":[],"record":{"games":1,"deaths":2}})");
     const auto read = PC::ReadSave(folder.Path());
     REQUIRE_MESSAGE(read.has_value(), "[pvp-invui-old-save]");
-    REQUIRE(read->carried.size() == 4U);
-    // What a game does with it on entry: every item has its slot, none is refused.
-    const PW::CarriedPlan plan = PW::PlanCarried(ShippedRules(), 1, read->carried);
+    REQUIRE(read->body.items.size() == 4U);
+    // What the shipped game does with it on entry: every item has its slot, none is refused.
+    const PW::CarriedPlan plan = PW::PlanCarried(PW::GameRulesOf(*ContentAsShipped(), PW::RuleTables{}, 0), 1, read->body.items);
     CHECK_MESSAGE(plan.refused.empty(), "[pvp-invui-old-save] refused: " << plan.refused.size());
     CHECK_MESSAGE(plan.items.size() == 5U, "[pvp-invui-old-save] with the pack's: " << plan.items.size());
 }
@@ -572,7 +572,7 @@ TEST_CASE("client: stash: any order of moves, put-aways, take-outs and a merchan
         const auto below = [&](const std::size_t n) { return static_cast<std::size_t>(random() % n); };
         // With a pack worn, and without.
         PC::PlayerSave save = SaveOf({Carried("patchwood_ak", "primary", 7), Carried("nail_ammo", "pocket_1", 0, 40)}, {{"nail_ammo", 0, 25}, {"rifle_ammo", 0, 13}});
-        if (seed % 2 == 0) save.carried.push_back({"pack_basic", "backpack", 0, 0, {Carried("nailer_v2", "pack_4", 3)}});
+        if (seed % 2 == 0) save.body.items.push_back({"pack_basic", "backpack", 0, 0, {Carried("nailer_v2", "pack_4", 3)}});
         save.stash.push_back({"pack_basic", 0, 0, {Carried("rifle_ammo", "pack_1", 0, 9)}});
         SaveFolder folder;
         REQUIRE(PC::WriteSave(folder.Path(), save).has_value());
@@ -583,15 +583,15 @@ TEST_CASE("client: stash: any order of moves, put-aways, take-outs and a merchan
             CAPTURE(step);
             // A carried item: one of the list, or of what is inside it.
             std::vector<std::size_t> item;
-            if (!save.carried.empty()) {
-                item.push_back(below(save.carried.size()));
-                if (const auto& inside = save.carried[item[0]].contents; !inside.empty() && below(3) != 0) item.push_back(below(inside.size()));
+            if (!save.body.items.empty()) {
+                item.push_back(below(save.body.items.size()));
+                if (const auto& inside = save.body.items[item[0]].contents; !inside.empty() && below(3) != 0) item.push_back(below(inside.size()));
             }
             // A place: one of the character's, or of the first pack worn.
             std::vector<std::size_t> holder;
             std::string slot = rules.characters.Player().equipmentSlots[below(rules.characters.Player().equipmentSlots.size())].name;
-            for (std::size_t i = 0; i < save.carried.size(); ++i) {
-                if (save.carried[i].item != "pack_basic" || below(2) == 0) continue;
+            for (std::size_t i = 0; i < save.body.items.size(); ++i) {
+                if (save.body.items[i].item != "pack_basic" || below(2) == 0) continue;
                 holder = {i};
                 slot = "pack_" + std::to_string(1 + below(18));
                 break;
@@ -611,7 +611,7 @@ TEST_CASE("client: stash: any order of moves, put-aways, take-outs and a merchan
                 const bool fromStash = kind >= 3 && kind <= 5;
                 if (!fromStash && item.empty()) continue;
                 const std::size_t index = below(save.stash.size() + 1);
-                const PW::CarriedItem* carried = item.empty() ? nullptr : &save.carried[item[0]];
+                const PW::CarriedItem* carried = item.empty() ? nullptr : &save.body.items[item[0]];
                 if (item.size() == 2) carried = &carried->contents[item[1]];
                 const std::string shown = !fromStash ? carried->item : index < save.stash.size() ? save.stash[index].item : std::string();
                 const auto move = kind == 3 ? PC::TakeOutOfSave(folder.Path(), rules, index)
@@ -627,8 +627,8 @@ TEST_CASE("client: stash: any order of moves, put-aways, take-outs and a merchan
             save = std::move(*read);
             REQUIRE_MESSAGE(TotalsOf(save) == expected, "[pvp-wear-conserved]");
             // What the save carries is all worn: nothing in it the entry refuses.
-            CHECK_MESSAGE(PW::PlanCarried(rules, 1, save.carried).refused.empty(), "[pvp-wear-conserved] wearable");
-            pocketed += static_cast<std::size_t>(std::ranges::count_if(save.carried, [](const PW::CarriedItem& each) { return each.item == "pack_basic" && each.slot != "backpack" && !each.contents.empty(); }));
+            CHECK_MESSAGE(PW::PlanCarried(rules, 1, save.body.items).refused.empty(), "[pvp-wear-conserved] wearable");
+            pocketed += static_cast<std::size_t>(std::ranges::count_if(save.body.items, [](const PW::CarriedItem& each) { return each.item == "pack_basic" && each.slot != "backpack" && !each.contents.empty(); }));
         }
         CHECK_MESSAGE((moved > 40 && given > 0), "[pvp-wear-conserved] moves done: " << moved << ", gifts " << given);
     }

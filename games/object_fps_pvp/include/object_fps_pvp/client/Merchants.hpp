@@ -102,8 +102,8 @@ struct GiveResult final {
 [[nodiscard]] GiveResult GiveOffer(const world::GameRules& rules, std::span<const world::CarriedItem> carried, const MerchantOffer& offer);
 
 // The offer given to the save at path: the save read, its carried list given the offer (GiveOffer) and the save written
-// once when it was given, the rest of it as it was. Refused: the file is not written. A save that does not read is
-// not written (its failure); a write that fails, its failure.
+// once when it was given, the rest of it as it was. Refused: the file is not written. A save that does not read, or
+// whose carried list is a Match's (Unsettled), is not written (its failure); a write that fails, its failure.
 [[nodiscard]] GYO::Engine::Base::Result<GiveResult, SaveFailure> GiveOfferToSave(const std::string& path, const world::GameRules& rules,
                                                                                 const MerchantOffer& offer);
 

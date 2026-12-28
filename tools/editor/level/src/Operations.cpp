@@ -1,8 +1,8 @@
 #include "editor/level/Operations.hpp"
 
-#include "editor/foundation/GameProgram.hpp"
 #include "editor/foundation/Settings.hpp"
 
+#include "engine/base/Assert.hpp"
 #include "engine/base/Error.hpp"
 #include "engine/json/Writer.hpp"
 #include "engine/shell/CommandLine.hpp"
@@ -92,20 +92,20 @@ Reply Get(Session& session, const Arguments& arguments) {
 }
 
 Reply Check(Session& session, const Arguments&) {
-    if (session.check) return Base::Err(Error::Make(ErrorCode::Busy, "the check before this one goes on"));
     auto written = session.level.Written();
     if (!written) return Base::Err(std::move(written).error());
+    if (auto begun = session.check.Begin(session.ask, {std::move(*written)}, Session::Clock::now()); !begun) return Base::Err(std::move(begun).error());
     session.answer.reset();
     session.checked = session.level.StepNumber();
-    session.check.emplace([ask = session.ask, candidate = std::move(*written)] { return ask(candidate); }, kCheckLimit,
-                          Session::Clock::now());
     return Said("");
 }
 
 Reply Save(Session& session, const Arguments&) {
+    GYO_ASSERT(session.save.has_value()); // a window does not call it
     session.saved.reset();
     session.saving = session.level.StepNumber();
-    if (auto begun = session.level.Save(session.ask, Session::Clock::now()); !begun) return Base::Err(std::move(begun).error());
+    Savable* const part = &session.level;
+    if (auto begun = session.save->Begin({&part, 1}, session.ask, Session::Clock::now()); !begun) return Base::Err(std::move(begun).error());
     return Said("");
 }
 
@@ -150,17 +150,7 @@ OperationTable MakeOperations() {
     return table;
 }
 
-void Print(std::ostream& out, const Problems& problems) {
-    for (const Problem& problem : problems) {
-        out << (problem.severity == Severity::Error ? "error" : "warning");
-        if (!problem.path.empty()) out << ' ' << problem.path;
-        if (problem.object) out << ' ' << *problem.object;
-        if (!problem.member.empty()) out << ' ' << problem.member;
-        out << ": " << problem.Message(AllWords(), Language::English);
-        if (!problem.detail.empty()) out << " (" << problem.detail << ')';
-        out << '\n';
-    }
-}
+void Print(std::ostream& out, const Problems& problems) { editor::Print(out, problems, AllWords()); }
 
 int Failed(std::ostream& err, const Error& error, const int status) {
     err << "error: " << Base::Describe(error) << '\n';
@@ -177,40 +167,26 @@ void Wait(Session& session) {
 } // namespace
 
 void Session::Poll(const Clock::time_point now) {
-    if (check) {
-        if (auto said = check->Poll(now)) {
-            answer = std::move(said);
-            if (check->Running()) late = std::move(check);
-            check.reset();
-        }
-    }
-    if (auto outcome = level.PollSave(now)) {
-        if (*outcome && (*outcome)->answer) {
-            checked = saving;
-            // One about a step before it has nothing newer to say.
-            if (check) late = std::exchange(check, std::nullopt);
-        }
-        saved = std::move(outcome);
-    }
+    if (auto said = check.Poll(now)) answer = std::move(said);
+    Savable* const part = &level;
+    auto outcomes = save ? save->Poll({&part, 1}, now) : std::nullopt;
+    if (!outcomes) return;
+    all = std::move(*outcomes);
+    saved = level.OutcomeIn(all);
+    if (!*saved || !(*saved)->answer) return;
+    checked = saving;
+    check.GiveUp(); // one about a step before it has nothing newer to say
 }
 
-PendingSave::Ask AskGame(std::shared_ptr<const Project> project, const Workspace& workspace) {
-    return [project = std::move(project), workspace](const Candidate& candidate) -> Result<CheckAnswer> {
-        const auto build = BuildToAsk(*project, workspace);
-        if (!build) return Base::Err(build.error());
-        return CheckGame(*build, project->content, candidate, workspace.WorkFolder());
-    };
-}
-
-Result<Session> OpenSession(const std::string& gameFolder, const std::string_view map, const std::string& userFolder) {
+Result<Session> OpenSession(const std::string& gameFolder, const std::string_view map, const std::string& userFolder, const PendingSave::Plan plan) {
     auto opened = OpenProject(gameFolder);
     if (!opened) return Base::Err(std::move(opened).error());
     const auto project = std::make_shared<const Project>(std::move(*opened));
     Workspace workspace(userFolder, project->description.product, project->folder);
     auto ask = AskGame(project, workspace);
-    auto level = Level::Open(project, std::move(workspace), map);
+    auto level = Level::Open(project, workspace, map);
     if (!level) return Base::Err(std::move(level).error());
-    return Session{std::move(*level), std::move(ask)};
+    return Session{std::move(*level), std::move(ask), SharedSave(project, std::move(workspace), plan)};
 }
 
 const OperationTable& Operations() {
@@ -227,7 +203,8 @@ std::string CommandsHelp() {
     return text;
 }
 
-int RunCommand(const std::span<const std::string> words, const std::string& userFolder, std::ostream& out, std::ostream& err) {
+int RunCommand(const std::span<const std::string> words, const std::string& userFolder, const PendingSave::Plan plan, std::ostream& out,
+               std::ostream& err) {
     const Shell::OperationInfo* info = words.empty() ? nullptr : Operations().Find(words[0]);
     if (info == nullptr || words.size() < 3) {
         err << "error: not a command, a game folder and a map\n";
@@ -238,7 +215,7 @@ int RunCommand(const std::span<const std::string> words, const std::string& user
         err << "error: " << Base::Describe(arguments.error()) << '\n';
         return 2;
     }
-    auto session = OpenSession(words[1], words[2], userFolder);
+    auto session = OpenSession(words[1], words[2], userFolder, plan);
     if (!session) return Failed(err, session.error(), 3);
     Print(err, session->level.Game().problems);
     if (session->level.WhereKept() == KeptIn::Draft) err << "this is the draft, which the game does not read yet\n";
@@ -272,8 +249,14 @@ int RunCommand(const std::span<const std::string> words, const std::string& user
         const SaveOutcome& saved = **session->saved;
         Print(out, session->level.Check());
         if (saved.answer && *saved.answer) Print(out, (*saved.answer)->problems);
+        for (const auto& [path, other] : session->all) {
+            if (path == *session->level.Map().scene) continue;
+            out << path << ": " << (other ? AllWords().Text(other->why, Language::English) : Base::Describe(other.error())) << '\n';
+        }
         out << AllWords().Text(saved.why, Language::English) << '\n';
-        if (saved.state == SaveState::Saved) return 0;
+        const bool allWritten = std::ranges::all_of(session->all, [](const auto& one) { return one.second.has_value(); });
+        if (!allWritten) return 4;
+        if (saved.state == SaveState::Saved) return !saved.answer || *saved.answer ? 0 : 5;
         out << "the draft is " << session->level.DraftPath() << '\n';
         return 5;
     }

@@ -166,7 +166,7 @@ void TakePieces(const PW::ItemTables& tables, std::vector<Item>& items, const st
 std::vector<std::uint64_t> HaveOf(const Quest& quest, const PlayerSave& save, const PW::ItemTables& tables) {
     std::vector<std::uint64_t> have;
     for (const QuestObjective& objective : quest.objectives) {
-        have.push_back(PiecesIn(tables, save.carried, objective.item) + PiecesIn(tables, save.stash, objective.item));
+        have.push_back(PiecesIn(tables, save.body.items, objective.item) + PiecesIn(tables, save.stash, objective.item));
     }
     return have;
 }
@@ -285,7 +285,7 @@ std::optional<QuestRefusal> DeliverQuest(PlayerSave& save, const PW::ItemTables&
     if (!AllThere(quest, HaveOf(quest, save, tables))) return QuestRefusal::Short;
     std::vector<std::uint32_t> left;
     for (const QuestObjective& objective : quest.objectives) left.push_back(objective.count);
-    TakePieces(tables, save.carried, quest.objectives, left);
+    TakePieces(tables, save.body.items, quest.objectives, left);
     TakePieces(tables, save.stash, quest.objectives, left);
     save.stash.insert(save.stash.end(), quest.reward.begin(), quest.reward.end());
     kept->done = true;

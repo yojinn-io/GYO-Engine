@@ -41,7 +41,7 @@
 //                                   (and shaken by a hit: the camera only, not the view the player controls)
 //                    MoveBodies     a stand-in body for every other living player follows it (or goes)
 //                    AddBodies      ... and is made for one that has none
-//                    GatherOccluders after ShowDoors: the scene's boxes as drawn (a door's leaf as swung, a target),
+//                    GatherOccluders after ShowDoors: the scene's boxes as drawn (a door's leaf as swung, a target, a portal's shell),
 //                                   with the map's walls what the sounds and the labels ask stands between
 //                    PlaySounds     shots, hits, footsteps (present/SoundCues), at the moment of the frame
 //                    NoteOwnHits    the own ShotRecord: when the own player last hit what (the labels' bars)
@@ -73,15 +73,15 @@
 //                                   pause again (LeaveSettings)
 //                    StashRefusedEntries single player: once its player is made, the entries the entry refused move
 //                                   from the save's carried list to its stash (client/Save.hpp)
-//                    Evacuate       pvp.evacuate: single player settles the game (the Solo World's deaths, and its
-//                                   player's items when the mode writes the result back) into the save and goes to the
-//                                   menu; where the arena has an extraction point it gives the round up instead (the save's
-//                                   carried list as it was), back to the expedition's safehouse; from the safehouse, to
-//                                   the room (the lobby, come from a multiplayer game); multiplayer, once the entry is in the
+//                    Evacuate       pvp.evacuate: single player gives the round up (where the stage takes the
+//                                   carried items: one more game and its deaths into the save, its carried list as it
+//                                   was), back to the expedition's safehouse; from the safehouse, from a stage that takes
+//                                   nothing or without a safehouse, to the room (the lobby, come from a multiplayer game);
+//                                   multiplayer, once the entry is in the
 //                                   save, asks the leave's confirmation (GamePage::Leaving), before it goes back to the lobby
 //                                   (the connection closes)
 //                    EndSoloLeg     single player: the Solo World's leg ended (its LegEnd: every player set off at a
-//                                   deploy gate) settles the game as Evacuate does and goes on to the expedition's next
+//                                   deploy gate) settles the game into the save (what the player carries too) and goes on to the expedition's next
 //                                   leg, or back to the room (the lobby, as above) after the last
 //                    EndSoloRound   single player: its round is over (world::RoundOver): extracted, what it carries is
 //                                   written into the save; failed, only the record; then the next leg, or the
@@ -124,6 +124,7 @@
 #include "object_fps_pvp/present/InventoryTooltip.hpp"
 #include "object_fps_pvp/present/Overhead.hpp"
 #include "object_fps_pvp/present/Skies.hpp"
+#include "object_fps_pvp/present/Surfaces.hpp"
 #include "object_fps_pvp/present/SoundCues.hpp"
 #include "object_fps_pvp/present/UiLines.hpp"
 #include "object_fps_pvp/world/Doors.hpp"
@@ -288,6 +289,7 @@ struct PresentationContent final {
     present::FocusCardSettings focusCard;
     present::InventorySettings inventory;
     present::SkySettings skies;
+    present::SurfaceSettings surfaces;
     // By weapon, in the weapon table's order (weapons/weapons.json; an Item's weapon is an index into it).
     std::vector<ViewmodelDefinition> viewmodels;
     // Every item's look (items/items.json's files), found by the item's id.
@@ -298,7 +300,7 @@ struct PresentationContent final {
 };
 
 // Reads it from the game's asset directory (audio/sfx.json, ui/hit_feedback.json, ui/doors.json, ui/block_bodies.json, ui/overhead.json,
-// ui/lines.json, ui/focus_card.json, ui/inventory.json, skies/skies.json, controls/controls.json, for each weapon of weapons/weapons.json the definitions its
+// ui/lines.json, ui/focus_card.json, ui/inventory.json, skies/skies.json, surfaces/surfaces.json, controls/controls.json, for each weapon of weapons/weapons.json the definitions its
 // weapon.json names: viewmodel and world, relative to its folder, through the catalog, and each item file's look);
 // nullopt with error naming the file. A presentation file
 // that is not there, or a part of one it does not have, is no error: what it gives does not show
@@ -381,6 +383,7 @@ struct ClientView final {
     GYO::Kernel::EntityId ownPlayer = 0;            // world::OwnPlayer of the Sim World (0: not yet)
     world::ContentMismatch mismatch;                // what differs from the Match's (kind None: nothing)
     world::MapLoad mapLoad;                         // how far the Sim (or Solo) World has come with its map
+    world::LocalStart start;                        // a Local World's: where its player first stood
     std::uint64_t deaths = 0;                       // a Local World's: its player's deaths so far (world::LocalDeaths)
     // The own player's departure (world::DepartureRecord; cutscene product-deploy-shot J5, J6): the gate it set off
     // from and that gate's cutscene (its timeline's asset id, world::DeployCutscene; empty: none). None: not set off.
@@ -403,6 +406,7 @@ struct ClientView final {
     std::optional<world::CarriedOut> outcome;       // the newest settlement of the Match's on this connection
     bool left = false;                              // the Match let the player leave (world::LeftMatch)
     bool started = false;                           // the match has started (world::MatchInfo::phase)
+    bool begun = false;                             // ... and its start tick is reached: the players may act (world::IsPlaying)
     // Who the leg waits for (world::MatchInfo): of the users connected, how many rounds are settled. None: nobody waits on this leg.
     struct TeamWait final {
         std::uint32_t settled = 0;
@@ -425,12 +429,11 @@ struct ClientView final {
 
 // The doors the Frame World shows (a Resource of the Frame World; interact-door declaration section 8), from the Sim
 // World's pictures: each door's shape, its last state from the Sim World (none: it never had one; a state the Match
-// stops sending stays), whether the Match is sending it now (net's NotReceiving: no prompt then), how far its picture
-// has swung toward its state (0 shut, 1 open), and its picture's entity (0: not made yet); the swing's pace.
+// stops sending stays), how far its picture has swung toward its state (0 shut, 1 open), and its picture's entity (0: not
+// made yet); the swing's pace.
 struct ShownDoor final {
     world::DoorShape shape;
     std::optional<world::DoorState> state;
-    bool receiving = false;
     float turned = 0.0F;
     GYO::Kernel::EntityId picture = 0;
 };
@@ -456,8 +459,8 @@ struct InterfaceLines final {
 };
 
 // The focus card (focus-card declaration 3.4; a Resource of the Frame World): the focus, what the interaction key does to
-// it now (action; empty: nothing) and up to present::kFocusCardInfoLines lines about it, in the player's words. The
-// focus's kind writes it (the line its state calls for), the HUD shows it. Another target clears these. Of the interaction
+// it now (action; empty: nothing) and up to present::kFocusCardInfoLines lines about it, in the player's words, as the
+// focus says of itself (client/ActionFace.hpp); the HUD shows it. Of the interaction
 // key's hold (present::InteractHold; ReadControls writes them, whatever the focus): how far it has come, 0 to 1 (hold; none:
 // no ring), and what came of the last one, shown in place of the action and the info while it is said (notice).
 struct FocusCard final {

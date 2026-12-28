@@ -320,43 +320,48 @@ Result<Candidate> Level::Written() const {
     return Candidate{*map_.scene, std::move(*text)};
 }
 
-Result<void> Level::Save(PendingSave::Ask ask, const PendingSave::Clock::time_point now) {
-    if (saving_) return Base::Err(Error::Make(ErrorCode::Busy, "the save before this one goes on"));
+Result<std::vector<SaveRequest>> Level::BeginSave() {
     const History<Scene>::Step& step = history_.Last();
     auto text = file_.Write(step.state);
     if (!text) return Base::Err(std::move(text).error());
     // A file that cannot be read is the save's to say, with the draft kept.
     const auto there = VersionOfFile(project_->PathOf(*map_.scene));
-    if (there && *there == base_ && VersionOf(*text) == base_) {
+    const bool isInFile = there && *there == base_ && VersionOf(*text) == base_;
+    if (isInFile) {
         // Only the draft from here goes: there may be one by the command line since.
         const auto draft = workspace_.Read(KeptKind::Draft, *map_.scene);
         if (draft_ && draft && *draft && VersionOf((*draft)->text) == draft_->version) {
             if (auto dropped = workspace_.Drop(KeptKind::Draft, *map_.scene); !dropped) return Base::Err(std::move(dropped).error());
         }
         draft_.reset();
-        saving_ = Taken{std::nullopt, step, std::move(*text)};
-        return {};
-    }
-    if (const auto theirs = TheirDraft(); theirs && theirs->text != *text) {
+    } else if (const auto theirs = TheirDraft(); theirs && theirs->text != *text) {
         return Base::Err(Error::Make(ErrorCode::ChangedOutside, "another draft of the map has been kept meanwhile", DraftPath()));
     }
-    auto save = PendingSave::Begin(workspace_, {*map_.scene, project_->PathOf(*map_.scene), {*text, base_}}, Check(step.state), std::move(ask), now);
-    if (!save) return Base::Err(std::move(save).error());
-    draft_ = Drafted{step.number, VersionOf(*text)};
-    saving_ = Taken{std::move(*save), step, std::move(*text)};
-    return {};
+    std::vector<SaveRequest> requests{{*map_.scene, {*text, base_}, isInFile}};
+    saving_ = Taken{step, std::move(*text), isInFile, draft_};
+    if (!isInFile) draft_ = Drafted{step.number, VersionOf(saving_->text)};
+    return requests;
 }
 
-std::optional<Result<SaveOutcome>> Level::PollSave(const PendingSave::Clock::time_point now) {
-    if (!saving_) return std::nullopt;
-    std::optional<Result<SaveOutcome>> outcome = SaveOutcome{SaveState::Saved, {"save.done", {}}, base_, {}};
-    if (saving_->save) outcome = saving_->save->Poll(now);
-    if (!outcome) return std::nullopt;
-    if (*outcome && (*outcome)->state == SaveState::Saved) {
-        SavedAs(saving_->step, std::move(saving_->text), (*outcome)->base);
+void Level::EndSave(const PendingSave::Outcomes* const outcomes) {
+    if (!saving_) return;
+    Taken taken = *std::exchange(saving_, std::nullopt);
+    if (outcomes == nullptr) {
+        // It may have been written before another's could not be.
+        const auto kept = workspace_.Read(KeptKind::Draft, *map_.scene);
+        const FileVersion version = VersionOf(taken.text);
+        if (!taken.isInFile && kept && *kept && VersionOf((*kept)->text) == version) draft_ = Drafted{0, version}; // of no step here
+        else draft_ = taken.draft;
+        return;
     }
-    saving_.reset();
-    return outcome;
+    GYO_ASSERT(taken.isInFile || outcomes->contains(*map_.scene)); // every one asked for has an end
+    const auto outcome = OutcomeIn(*outcomes);
+    if (outcome && outcome->state == SaveState::Saved) SavedAs(taken.step, std::move(taken.text), outcome->base);
+}
+
+Result<SaveOutcome> Level::OutcomeIn(const PendingSave::Outcomes& outcomes) const {
+    const auto mine = outcomes.find(*map_.scene);
+    return mine != outcomes.end() ? mine->second : SaveOutcome{SaveState::Saved, {"save.done", {}}, base_};
 }
 
 void Level::SavedAs(const History<Scene>::Step& step, std::string text, const FileVersion base) {

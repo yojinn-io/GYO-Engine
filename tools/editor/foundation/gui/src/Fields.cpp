@@ -11,6 +11,7 @@
 #include <array>
 #include <cmath>
 #include <cstdio>
+#include <functional>
 #include <numbers>
 #include <string_view>
 #include <utility>
@@ -201,9 +202,10 @@ private:
         } else {
             ToValue(valuesAt_);
             ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x - wide);
-            if (isUsable && field.type != FieldType::Group) Edit(field, *value, path);
-            else AsWritten(field, cells, path, right - wide);
-            if (!back.empty()) drawBack();
+            const bool isEdited = isUsable && field.type != FieldType::Group;
+            if (isEdited) Edit(field, *value, path);
+            else AsWritten(field, cells, path, right - wide, drawBack);
+            if (isEdited) drawBack();
         }
         for (const Problem& problem : shown_.problems) {
             if (IsSaidAt(field, path, problem.member)) ColoredWrapped(ColorOf(problem.severity), problem.Message(speech_.words, speech_.language));
@@ -246,20 +248,25 @@ private:
         return IsOnlyShown(field.type) && member.size() > path.size() && member.starts_with(path) && (member[path.size()] == '.' || member[path.size()] == '[');
     }
 
-    // Empty, or what the field cannot be, and what those that are can go on from.
-    void AsWritten(const Field& field, const std::vector<Cell>& cells, const std::string& path, const float right) {
+    // Empty, or what the field cannot be, and what those that are can go on from. What drawBack draws
+    // begins at right.
+    void AsWritten(const Field& field, const std::vector<Cell>& cells, const std::string& path, const float right, const std::function<void()>& drawBack) {
         const Value& value = cells.front().now;
         const float at = ImGui::GetCursorPosX();
-        ColoredWrapped(value ? color::kInk : color::kMuted, mixed_ ? several_ : value ? detail::TextOf(*value) : speech_("field.none"));
+        ImGui::PushTextWrapPos(right);
+        Colored(value ? color::kInk : color::kMuted, mixed_ ? several_ : value ? detail::TextOf(*value) : speech_("field.none"));
+        ImGui::PopTextWrapPos();
         // One this cannot edit is shown the same when nothing is wrong with it: it is not to be started again.
         const bool isKept = IsOnlyShown(field.type) && std::ranges::any_of(cells, [](const Cell& one) { return one.now.has_value(); });
         const auto start = isKept ? std::nullopt : StartValue(field, shown_.lists);
-        if (!start) return;
+        if (!start) return drawBack();
         const std::string fill = speech_("field.fill");
-        ImGui::SameLine();
-        // Under what is too long for it to go beside.
-        if (ImGui::GetCursorPosX() + ImGui::CalcTextSize(fill.c_str()).x + ImGui::GetStyle().FramePadding.x * 2 > right) {
-            ImGui::NewLine();
+        // Under what is too long for it to go beside, and then under all of the row: there may be no room between either.
+        const bool isBeside = ImGui::GetItemRectMax().x - ImGui::GetWindowPos().x + ImGui::GetStyle().ItemSpacing.x + ButtonWidth(fill) <= right;
+        if (isBeside) {
+            ImGui::SameLine();
+        } else {
+            drawBack();
             ImGui::SetCursorPosX(at);
         }
         if (ImGui::Button((fill + "###field.fill").c_str())) {
@@ -267,6 +274,7 @@ private:
             for (const Cell& one : cells) edit.values.push_back(Holds(field, one.now) ? std::nullopt : start);
             edits.made.push_back(std::move(edit));
         }
+        if (isBeside) drawBack();
     }
 
     // The widget before this: whether it goes on being used. What it gives back at Escape is the text it began with, which

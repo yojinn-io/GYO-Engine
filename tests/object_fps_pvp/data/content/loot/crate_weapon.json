@@ -1,0 +1,6 @@
+{ "version": 1, "id": "crate_weapon",
+  "pools": [
+    { "rolls": [1, 1], "entries": [ { "weight": 1, "table": "gun_kit" } ] },
+    { "rolls": [0, 2], "entries": [
+      { "weight": 1, "item": "nail_ammo", "count": [15, 45] },
+      { "weight": 1, "item": "rifle_ammo", "count": [15, 45] } ] } ] }

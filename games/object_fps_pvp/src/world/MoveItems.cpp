@@ -40,8 +40,8 @@ namespace WT = GYO::Engine::WorldTime;
 namespace {
 
 // Where an item a player drops lands (declaration 4.3.4): drop_distance before its feet along its facing, facing as it
-// does; a wall between (the walls a shot meets, from the feet raised by the body's radius) or the arena's bounds past
-// there: at its feet. Either way its height is the first face below (a wall's top or the floor plane), looked for from
+// does; a wall between (the walls a shot meets, from the feet raised by the body's radius), a portal's doorway (it stays on
+// the player's side) or the bounds of where the player is past there -- the arena's, or its portal room's: at its feet. Either way its height is the first face below (a wall's top or the floor plane), looked for from
 // that raised height down to the kill height; none: its feet's. (A player in the air drops onto what is below it.)
 Base::Result<OnGround, P::Physics3dError> DropPlace(const Walls& walls, const GameRules& rules, const CharacterKindId kind, const PlayerBody& body) {
     const float radius = KindOf(rules, kind).bodySize.radius;
@@ -49,9 +49,12 @@ Base::Result<OnGround, P::Physics3dError> DropPlace(const Walls& walls, const Ga
     const Math::Vec3 ahead = sim::ViewDirection(body.yaw, 0.0F);
     const Math::Vec3 raised = body.feet + Math::Vec3{0.0F, radius, 0.0F};
     Math::Vec3 at = body.feet + ahead * distance;
-    bool blocked = at.x < 0.0F || at.x > rules.arena.width || at.z < 0.0F || at.z > rules.arena.depth;
+    const Math::Ray way{raised, ahead};
+    const PortalPair* in = rules.portalRooms.At(body.feet);
+    const bool outside = in != nullptr ? !in->room.Holds(at) : at.x < 0.0F || at.x > rules.arena.width || at.z < 0.0F || at.z > rules.arena.depth;
+    bool blocked = outside || rules.portalRooms.Ahead(way, distance).has_value();
     if (!blocked) {
-        auto wall = P::CastRay(walls, Math::Ray{raised, ahead}, distance);
+        auto wall = P::CastRay(walls, way, distance);
         if (!wall) return Base::Err(std::move(wall).error());
         blocked = wall->has_value();
     }

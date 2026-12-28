@@ -291,6 +291,7 @@ std::optional<std::string_view> GizmoUnsupported(const GYO::Engine::Ui::UiRectTr
     const auto any = [](const auto& axes) {
         return std::any_of(axes.begin(), axes.end(), [](const auto& axis) { return axis.has_value(); });
     };
+    if (any(rect.anchorMinSources) || any(rect.anchorMaxSources)) return "its anchors are read from a binding or a list item";
     if (any(rect.positionSources)) return "its position is read from a binding or a list item";
     if (rect.fitContent && ((*rect.fitContent)[0] || (*rect.fitContent)[1])) return "it is sized by its content";
     if (any(rect.minSize) || any(rect.maxSize)) return "its size is held within limits";

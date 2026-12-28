@@ -5,8 +5,10 @@
 //
 //   every screen     Main/PreUpdate  FollowMasterVolume  the mixer's gain for all sounds; no mixer: nothing
 //   the game screen  Main/PreUpdate  FollowPicture       on every 3D camera: anti-aliasing (render's Msaa) and the
-//                                    brightness (Hdr with no curve, its grading's exposure); at the defaults the cameras
-//                                    carry none of them and draw as without the settings
+//                                    brightness (Hdr with no curve, its grading's exposure; on a lit arena's cameras,
+//                                    LitCamera, the exposure alone; on a doorway's in an arena without a light only no
+//                                    curve: the world camera, which shows its picture, applies it); at the defaults the cameras carry none of them and
+//                                    draw as without the settings
 
 #include "engine/orchestration/Orchestration.hpp"
 

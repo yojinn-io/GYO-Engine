@@ -37,13 +37,13 @@ constexpr PW::CharacterKindId kCube{0}, kPlayer{1}, kPost{2};
 constexpr PW::CharacterKindId kUnknown{200};
 
 // A low cube without a model that walks slowly, and a post that does not move.
-const std::string kCubeCharacter = R"({"version": 9,
+const std::string kCubeCharacter = R"({"version": 10,
     "body": {"height": 0.8, "radius": 0.4, "eye_height": 0.5},
-    "movement": {"mode": "walk", "movement_speed": 1},
+    "movement": {"mode": "walk", "movement_speed": 1, "turn_degrees_per_second": 90},
     "health": {"maximum_hp": 60, "parts": [{"name": "shell", "permille": 200}, {"name": "core", "permille": 1500, "maximum_hp": 20}]},
     "equipment_slots": [{"name": "maw", "kind": "weapon"}, {"name": "belly", "kind": "pocket"}],
     "remains_seconds": 3, "blocks": {"shell": [0.5, 0.5, 0.5], "core": [1, 0, 0]}})";
-const std::string kPostCharacter = R"({"version": 9, "body": {"height": 2, "radius": 0.3, "eye_height": 1.8},
+const std::string kPostCharacter = R"({"version": 10, "body": {"height": 2, "radius": 0.3, "eye_height": 1.8},
     "health": {"maximum_hp": 10, "parts": [{"name": "wood", "permille": 1000}]}, "remains_seconds": 0.5, "blocks": {"wood": [0, 1, 0]}})";
 const std::string kCubeHits = R"({"version": 2, "label_part": "core", "shapes": [
     {"part": "shell", "kind": "box", "offset": [0, 0.2, 0], "half": [0.4, 0.2, 0.4]},
@@ -57,7 +57,7 @@ void WriteKinds(const ContentFolder& folder) {
     // The spawns name kinds of the list: the shipped one's is not in it.
     folder.Write("spawns/spawns.json", R"({"version": 1, "spawns": ["post.json"]})");
     folder.BareArena();
-    folder.Write("spawns/post.json", R"({"version": 1, "id": "post", "character": "post"})");
+    folder.Write("spawns/post.json", R"({"version": 2, "id": "post", "character": "post"})");
 }
 // The shipped content with the cube and the post beside the players' kind.
 std::shared_ptr<const PW::GameContent> ThreeKinds() {

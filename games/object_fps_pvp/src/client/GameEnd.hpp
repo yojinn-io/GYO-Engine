@@ -68,8 +68,8 @@ struct WriteOutcomeSystem final {
 [[nodiscard]] std::string MismatchText(const PW::ContentMismatch& mismatch);
 
 // Single player: the pause's way out in the player's words, as Evacuate takes it: back to the room (the lobby, come from a
-// multiplayer game) from the leg the expedition starts over at (a safehouse); the round given up where the arena has an
-// extraction point; the evacuation otherwise.
+// multiplayer game) from the leg the expedition starts over at (a safehouse) or a stage that takes nothing; the round given
+// up otherwise.
 [[nodiscard]] std::string SoloWayOut(const GameOrigin& origin);
 
 // A multiplayer game with nothing in the save is left for the lobby. The player leaves the room too (it gives no connect any

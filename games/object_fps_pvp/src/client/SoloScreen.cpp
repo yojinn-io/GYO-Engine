@@ -4,8 +4,8 @@
 // player does not choose it); the save's record (Save.hpp) shown.
 //
 //   Main/Update  SoloRoomActions  pvp.map_next and pvp.map_prev, or the keys right and left (the next installed expedition, the
-//                                 one before), pvp.start or the key Space -> the save read: the game (SoloGame,
-//                                 its first leg) entered with its carried list, or, when it does not read, the room stays
+//                                 one before), pvp.start or the key Space -> the game (SoloGame, its first
+//                                 leg) entered from the save (EnterSoloGame), or, when it cannot be, the room stays
 //                                 and says why (save-loadout declaration 6.1, 6.2); pvp.back -> the menu
 
 #include "client/ListRows.hpp"
@@ -68,7 +68,7 @@ K::SystemResult SoloRoomActions(K::MessageReader<Ui::UiAction> actions, K::Res<I
         } else if (ask == "pvp.start") {
             const ExpeditionChoice& chosen = room.expeditions[room.map];
             auto game = EnterSoloGame({.screen = Screen::SoloGame, .arena = chosen.arena, .expedition = chosen.id, .stage = chosen.stage},
-                                      chosen.soloTakesCarried, room.savePath);
+                                      chosen.soloEntry, room.savePath);
             if (!game) {
                 if (auto root = bindings.GetMut<Ui::UiBindings>(kScreenRoot)) root->Set("status", SaveText(game.error()));
                 continue;
@@ -83,13 +83,20 @@ K::SystemResult SoloRoomActions(K::MessageReader<Ui::UiAction> actions, K::Res<I
 
 } // namespace
 
-Base::Result<ScreenChange, SaveFailure> EnterSoloGame(ScreenChange game, const bool takesCarried, const std::string& savePath) {
-    if (!takesCarried) return game;
-    auto save = ReadSave(savePath);
-    if (!save) return Base::Err(std::move(save).error());
-    if (Unsettled(*save)) return Base::Err(SaveFailure::Make(SaveFailureCode::Unsettled, savePath));
-    game.carried = std::move(save->carried);
+Base::Result<ScreenChange, SaveFailure> EnterSoloGame(ScreenChange game, const sim::EntryRules& rules, const std::string& savePath) {
+    if (!rules.Takes() && !rules.Wears()) return game;
+    auto save = AbandonLastMatchInSave(savePath);
+    if (!save && (rules.Takes() || save.error().code == SaveFailureCode::WriteFailed)) return Base::Err(std::move(save).error());
+    if (rules.Takes()) game.carried = std::move(save->body.items);
     return game;
+}
+
+Base::Result<ScreenChange, SaveFailure> EnterSoloLeg(const world::GameContent& game, const world::ExpeditionContent& expedition,
+                                                     const std::size_t leg, const std::string& savePath) {
+    const world::ExpeditionContent::Leg& played = expedition.legs[leg];
+    return EnterSoloGame({.screen = Screen::SoloGame, .arena = game.arenas[played.arena].id, .expedition = expedition.id,
+                          .stage = game.rules.stages[played.stage].id, .leg = leg},
+                         SoloEntryRules(game, played.stage), savePath);
 }
 
 std::string_view SoloRoomDocument() noexcept { return "object_fps_pvp.ui.room"; }

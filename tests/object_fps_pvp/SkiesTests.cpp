@@ -36,6 +36,21 @@ TEST_CASE("PvP skies: a sky's picture, brightness and turn are read; without the
     CHECK_MESSAGE(ParseSkySettings(With(""), error).has_value(), "[pvp-sky-read] a list of none");
 }
 
+TEST_CASE("PvP skies: a sky's light is read; without its last two it has render's intensity and its colour whole; a sky without one lights nothing") {
+    std::string error;
+    const auto settings = ParseSkySettings(
+        With(R"({"id": "a", "image": "a", "light": {"diffuse": "a.d", "specular": "a.s", "intensity": 700, "diffuse_desaturation": 0.75}},)"
+             R"({"id": "b", "image": "b", "light": {"diffuse": "b.d", "specular": "b.s"}}, {"id": "c", "image": "c"})"), error);
+    REQUIRE_MESSAGE(settings.has_value(), error);
+    REQUIRE(settings->skies.size() == 3);
+    REQUIRE((settings->skies[0].light.has_value() && settings->skies[1].light.has_value()));
+    const SkyLight& whole = *settings->skies[0].light;
+    CHECK_MESSAGE((whole.diffuse == "a.d" && whole.specular == "a.s"), "[pvp-light-read]");
+    CHECK_MESSAGE((whole.intensity == std::optional<float>(700.0F) && whole.diffuseDesaturation == 0.75F), "[pvp-light-read]");
+    CHECK_MESSAGE((!settings->skies[1].light->intensity.has_value() && settings->skies[1].light->diffuseDesaturation == 0.0F), "[pvp-light-defaults]");
+    CHECK_MESSAGE(!settings->skies[2].light.has_value(), "[pvp-light-none]");
+}
+
 TEST_CASE("PvP skies: what the file may not say") {
     struct Refused {
         std::string text;
@@ -59,6 +74,16 @@ TEST_CASE("PvP skies: what the file may not say") {
              {With(R"({"id": "a", "image": "a", "brightness": 1e39})"), "brightness"},
              {With(R"({"id": "a", "image": "a", "brightness": "1"})"), "brightness"},
              {With(R"({"id": "a", "image": "a", "rotation_degrees": 1e39})"), "rotation_degrees"},
+             {With(R"({"id": "a", "image": "a", "light": 1})"), "light"},
+             {With(R"({"id": "a", "image": "a", "light": {"specular": "s"}})"), "diffuse"},
+             {With(R"({"id": "a", "image": "a", "light": {"diffuse": "d"}})"), "specular"},
+             {With(R"({"id": "a", "image": "a", "light": {"diffuse": "", "specular": "s"}})"), "empty diffuse"},
+             {With(R"({"id": "a", "image": "a", "light": {"diffuse": "d", "specular": ""}})"), "empty specular"},
+             {With(R"({"id": "a", "image": "a", "light": {"diffuse": "d", "specular": "s", "tint": 1}})"), "tint"},
+             {With(R"({"id": "a", "image": "a", "light": {"diffuse": "d", "specular": "s", "intensity": 0}})"), "intensity"},
+             {With(R"({"id": "a", "image": "a", "light": {"diffuse": "d", "specular": "s", "intensity": 1e39}})"), "intensity"},
+             {With(R"({"id": "a", "image": "a", "light": {"diffuse": "d", "specular": "s", "diffuse_desaturation": 1.1}})"), "diffuse_desaturation"},
+             {With(R"({"id": "a", "image": "a", "light": {"diffuse": "d", "specular": "s", "diffuse_desaturation": -0.1}})"), "diffuse_desaturation"},
          }) {
         CAPTURE(refused.text);
         std::string error;

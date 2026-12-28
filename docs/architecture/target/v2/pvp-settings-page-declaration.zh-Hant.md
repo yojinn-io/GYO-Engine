@@ -81,13 +81,12 @@
    ├─ マウス感度          0.10～3.00                                    現有，稿子沒畫
    ├─ 上下の感度の倍率     0.50～2.00，預設 1.00                         新，稿子沒畫
    ├─ 上下反転            オン／オフ，預設オフ                           新，稿子沒畫
-   ├─ パフォーマンス表示   オン／オフ                                    現有，稿子沒畫
    └─ 開発者モード        オン（押すとオフ）／オフ（押すとオン）          現有（#603），稿子沒畫
 ```
 
 稿子只畫了「畫面」分頁，「音效」「操作」只有分頁名。面板放得下 5 列。
 
-**現有的 6 個項目一個都不刪。** 稿子沒畫到的有 3 個，都放「操作」：マウス感度、パフォーマンス表示、開発者モード。效能顯示不放「画面」，因為稿子的五列已經放滿。
+**現有的 6 個項目裡，稿子沒畫到的有 3 個。** マウス感度、開発者モード放「操作」。效能顯示原本也放這裡，2026-12-28 改成控制台的 `show_performance`（使用者原話「性能UHD從設定裡去掉，改用命令行顯示與關閉」，UHD＝HUD；`v8-product-pvp-performance-console`）。
 
 **開發者模式放「操作」的最後一列**，不另開第四個分頁：稿子是三個分頁，而且它不是給玩家的功能（第 11.7 節）。照 12-23 的定案：
 
@@ -238,7 +237,7 @@
 - Linux：要裝 Vulkan 的驗證層。**它的訊息進不了日誌檔**：驗證層自己輸出，不經過 SDL（SDL 的 GPU 後端沒有登記接收訊息的函式〔讀〕）。Windows 改用 Vulkan 時（D3D12 起不來，或設了 `SDL_GPU_DRIVER=vulkan`）也一樣。要看就從終端機開遊戲。進得了檔案的是「驗證層有沒有裝」、SDL 自己的 Vulkan 錯誤與 SDL 前端的檢查。
 - macOS：Metal 的 API 驗證開不起來，只有 SDL 自己的檢查。
 
-「下次啟動起記錄」、只留在這台電腦、日誌的資料夾，都寫在按「適用」後的訊息裡（文字在 `lines.json`），不另加一列（「操作」已有 5 列）。
+「下次啟動起記錄」、只留在這台電腦、日誌的資料夾，都寫在按「適用」後的訊息裡（文字在 `lines.json`），不另加一列。
 
 頁面只說「要求了驗證」，不說「已生效」：頁面上沒有可靠的依據，有沒有裝要看日誌。也不寫「すべて」「完全」這類字，因為 Vulkan 驗證層的訊息與 crash 都不在檔案裡；這兩個限制寫進 PR 的說明。
 
@@ -311,7 +310,7 @@
 **改判定**：
 
 - 設定頁的名稱與值分成兩個文字，`ClientTests.cpp` 比對整串的約 9 處（例：`解像度: 1280 × 720`）改成比對值。守的性質不變，沒有放寬。
-- 暫停頁效能顯示的 `[pvp-pause-overlay*]` 改從設定頁操作，守的性質（顯示、存檔、再關掉）不變；放寬的是「暫停頁一鍵切換」，稿子的暫停選單沒有這個按鈕。
+- 暫停頁效能顯示的 `[pvp-pause-overlay*]` 改從設定頁操作，守的性質（顯示、存檔、再關掉）不變；放寬的是「暫停頁一鍵切換」，稿子的暫停選單沒有這個按鈕。（2026-12-28 起改由控制台切換，見第 11.1 節；標籤改成 `[pvp-overlay-console*]`。）
 
 五點檢證寫在 PR。
 
@@ -319,7 +318,7 @@
 
 - 停住單人世界：`pvp-pause-not-stopping`、`pvp-i4u-solo-inventory-pauses`
 - 搬到新檔：`pvp-settings-no-resize`、`pvp-settings-not-saved`、`pvp-settings-no-mode`、`pvp-settings-not-dropped`、`pvp-settings-apply-logical`、`pvp-ms-page-slider-ignored`、`pvp-ms-page-not-shown`、`pvp-settings-developer-row-dead`
-- 暫停頁的開關：`pvp-pause-overlay-not-saved`（在 `tests/common/performance_overlay/performance_overlay_mutations.json`），改成「從暫停頁進設定頁，適用後沒存檔」
+- 暫停頁的開關：`pvp-pause-overlay-not-saved`（在 `tests/common/performance_overlay/performance_overlay_mutations.json`；清單與這條突變已於 #674 刪除），改成「從暫停頁進設定頁，適用後沒存檔」
 - 上下倍率（第 2 個 PR）：`pvp-ms-controls-pitch-unscaled`
 
 **新的突變**：第 1 個約 10 條、第 2 個約 8 條，只給上面的條款；加上改動行自動產生的，照 card-flow 第 4.3 節。
@@ -448,6 +447,7 @@
 |---|---|---|
 | `show_hitboxes 0/1` | 命中形狀的框（紅）：其他活著的玩家、場景的靶 | 是 |
 | `show_usables 0/1` | E 能用的物的框（黃）；現在按 E 會用到的那個是綠 | 是 |
+| `show_performance 0/1` | 右上角的效能數字（幀率等）；關掉開發者模式後照樣顯示（2026-12-28 從設定頁移來） | 否 |
 | `developer 0/1` | 開發者模式；設成 0 之後控制台關掉就叫不出來，要從設定頁再開 | 否 |
 | `help [名稱]`、`clear` | 列出全部或一項的說明；清掉輸出 | 否 |
 
@@ -468,8 +468,8 @@
 
 | 題 | Doom 3（`neo/framework/`） | Source SDK 2013 | 這裡 |
 |---|---|---|---|
-| 登記 | 變數、命令各一張表；命令帶函式、旗標、說明（`CmdSystem.h:80`） | 變數與命令同一個基底（`convar.h:99, 261, 318`） | 一張表，兩種項目 |
-| 限制類 | 旗標 `CVAR_CHEAT`、`CMD_FL_CHEAT`（`CVarSystem.h:97`、`CmdSystem.h:50`）；設值時看 `net_allowCheats`（`CVarSystem.cpp:317`） | `FCVAR_CHEAT`：單人、除錯或伺服器開 `sv_cheats` 才能用（`iconvar.h:51`） | 變數的 `ConsoleAccess::WhenAllowed`，看 `DeveloperRights`；命令現在沒有。第一個會改變遊戲狀態的命令（給物品、飛行之類）出現時再加 |
+| 登記 | 變數、命令各一張表；命令帶函式、旗標、說明（`CmdSystem.h:80`） | 變數與命令同一個基底（`convar.h:99, 261, 318`） | 一張表，只有命令：名字、說明、執行。0/1 的變數是 `SwitchCommand` 做出來的命令（2026-12-28 使用者：「另外控制台請做成 命令模式。不要用if來判斷命令」；之前是一張表、兩種項目） |
+| 限制類 | 旗標 `CVAR_CHEAT`、`CMD_FL_CHEAT`（`CVarSystem.h:97`、`CmdSystem.h:50`）；設值時看 `net_allowCheats`（`CVarSystem.cpp:317`） | `FCVAR_CHEAT`：單人、除錯或伺服器開 `sv_cheats` 才能用（`iconvar.h:51`） | `SwitchCommand` 的 `ConsoleAccess::WhenAllowed`，看 `DeveloperRights`；其他命令現在沒有。第一個會改變遊戲狀態的命令（給物品、飛行之類）出現時再加 |
 | 只打名稱 | 印現值、預設值、說明（`CVarSystem.cpp:734-755`） | 同（`convar.cpp:1377`） | 同 |
 | 歷史、補完 | 64 行、上下鍵（`Console.cpp:42, 610-625`）；補到共同開頭（`EditField.cpp:39-58`） | 補完函式（`convar.cpp:616`） | 同 Doom 3 |
 
@@ -513,7 +513,7 @@
 
 ### 11.7 定位與試玩後的決定（2026-12-23）
 
-**定位**：控制台與開發者模式是開發工具，不是給玩家的功能。使用者原話：「這個就不是給玩家做的功能。」守住兩件事：開發者模式關著時對遊戲沒有影響；框畫得對。其他不打磨，開發者自己用時覺得擋路才改，不登記成後續小事。
+**定位**：控制台與開發者模式是開發工具，不是給玩家的功能。使用者原話：「這個就不是給玩家做的功能。」守住兩件事：開發者模式關著時對遊戲沒有影響（例外是 `show_performance`：值是 1 就顯示，為了量不含驗證層的數字，見 [效能 HUD](performance-overlay.zh-Hant.md) 第 4 節）；框畫得對。其他不打磨，開發者自己用時覺得擋路才改，不登記成後續小事。
 
 照這個定位接受的現況：輸入法的候選窗不在輸入行旁邊；打進去的中文、日文會消失，沒有提示；很長的一行看不到游標；輸出沒有用滿面板；沒有存檔位置時不提醒。
 

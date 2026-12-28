@@ -1,6 +1,6 @@
 #pragma once
 
-#include "editor/foundation/Background.hpp"
+#include "editor/foundation/Saving.hpp"
 #include "editor/level/Level.hpp"
 
 #include "engine/shell/OperationTable.hpp"
@@ -43,24 +43,24 @@ struct Session final {
 
     Level level;
     PendingSave::Ask ask;
-    std::optional<Background<CheckAnswer>> check{};
-    // A check whose program did not end in its time, for the caller that would ask again by itself.
-    std::optional<Background<CheckAnswer>> late{};
+    // None in a window, which saves and checks everything that is open together.
+    std::optional<SharedSave> save{};
+    GameCheck check{};
     // What the game last answered to a check, an error when it did not; about the step of that number.
     std::optional<Result<CheckAnswer>> answer{};
     std::uint64_t checked = 0;
     // The step the save took.
     std::uint64_t saving = 0;
-    // How the last save ended.
+    // How the last save ended, for this map and for all that went with it.
     std::optional<Result<SaveOutcome>> saved{};
+    PendingSave::Outcomes all{};
 
     void Poll(Clock::time_point now);
-    [[nodiscard]] bool Waiting() const noexcept { return check || level.Saving(); }
+    [[nodiscard]] bool Waiting() const noexcept { return check.Going() || (save && save->Going()); }
 };
 
-// The game is asked through BuildToAsk, looked for at every question.
-[[nodiscard]] PendingSave::Ask AskGame(std::shared_ptr<const Project> project, const Workspace& workspace);
-[[nodiscard]] Result<Session> OpenSession(const std::string& gameFolder, std::string_view map, const std::string& userFolder);
+[[nodiscard]] Result<Session> OpenSession(const std::string& gameFolder, std::string_view map, const std::string& userFolder,
+                                          PendingSave::Plan plan);
 
 using OperationTable = GYO::Engine::Shell::OperationTable<Session, Error>;
 [[nodiscard]] const OperationTable& Operations();
@@ -70,6 +70,7 @@ using OperationTable = GYO::Engine::Shell::OperationTable<Session, Error>;
 // <operation> <game folder> <map> [its words]: opens the map, does the one thing, saves what it changed and waits for
 // the game. The exit status: 0 done, 2 usage, 3 the map cannot be opened, 4 it cannot be done or written, 5 the game
 // did not take it: a check found errors, or the save is a draft.
-[[nodiscard]] int RunCommand(std::span<const std::string> words, const std::string& userFolder, std::ostream& out, std::ostream& err);
+[[nodiscard]] int RunCommand(std::span<const std::string> words, const std::string& userFolder, PendingSave::Plan plan, std::ostream& out,
+                             std::ostream& err);
 
 } // namespace editor::level

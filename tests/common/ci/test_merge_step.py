@@ -102,20 +102,17 @@ class RuleClassTests(unittest.TestCase):
     def test_a_glob_matches_only_its_pattern(self):
         self.assertEqual([], self.repo.reasons(self.repo.branch_with({"tests/common/other/README.md": "x\n"})))
 
-    def test_deleting_a_guarding_mutant_is_rule_class(self):
-        reasons = self.repo.reasons(self.mutants_after(mutant("plain", guards=())))
-        self.assertEqual(["tests/x/mutations.json: guarding mutant kept deleted"], reasons)
-
-    def test_changing_a_guarding_expectation_is_listed_for_review_not_rule_class(self):
-        head = self.mutants_after(mutant("kept", expect="FAIL"), mutant("plain", guards=()))
-        self.assertEqual([], self.repo.reasons(head))
-        self.assertEqual(["tests/x/mutations.json: expect of guarding mutant kept changed"], self.repo.review(head))
-
-    def test_every_changed_field_of_a_guarding_mutant_is_listed_but_its_description(self):
-        changed = dict(mutant("kept"), find="c", file="src/b.cpp", replace="a", command=["true"], what="reworded")
-        head = self.mutants_after(changed, mutant("plain", guards=()))
-        self.assertEqual(["tests/x/mutations.json: command, file, find, replace of guarding mutant kept changed"],
-                         self.repo.review(head))
+    def test_no_change_of_a_list_is_rule_class_and_what_it_lost_is_named(self):
+        edited = dict(mutant("kept", guards=()), find="c", expect="FAIL")
+        for name, head, named in (
+                ("one", self.mutants_after(mutant("plain", guards=())), "1 entries taken out: kept"),
+                ("all", self.repo.branch_with({"tests/x/mutations.json": None}, name="all"),
+                 "2 entries taken out: kept, plain"),
+                ("edited", self.repo.branch_with({"tests/x/mutations.json": json.dumps(
+                    {"mutants": [edited, mutant("plain", guards=())]})}, name="edited"), None)):
+            with self.subTest(name):
+                self.assertEqual([], self.repo.reasons(head))
+                self.assertEqual([f"tests/x/mutations.json: {named}"] if named else [], self.repo.review(head))
 
     def test_new_entries_are_counted_and_named_for_review_in_an_old_list_and_a_new_one(self):
         head = self.repo.branch_with({
@@ -125,19 +122,6 @@ class RuleClassTests(unittest.TestCase):
         self.assertEqual([], self.repo.reasons(head))
         self.assertEqual(["tests/x/mutations.json: 2 new entries to keep for long: a, b",
                           "tests/y/mutations.json: 1 new entries to keep for long: c"], self.repo.review(head))
-
-    def test_taking_one_clause_off_the_guards_is_rule_class(self):
-        self.repo.branch_with({"tests/x/mutations.json": json.dumps({"mutants": [
-            mutant("both", guards=("clause 1", "clause 2"))]})}, name="two")
-        git(self.repo.root, "merge", "-q", "two")
-        self.repo.base = git(self.repo.root, "rev-parse", "HEAD")
-        head = self.mutants_after(mutant("both", guards=("clause 1",)))
-        self.assertEqual(["tests/x/mutations.json: mutant both no longer guards ['clause 2']"],
-                         self.repo.reasons(head))
-
-    def test_deleting_a_whole_list_deletes_its_guarding_mutants(self):
-        head = self.repo.branch_with({"tests/x/mutations.json": None})
-        self.assertEqual(["tests/x/mutations.json: guarding mutant kept deleted"], self.repo.reasons(head))
 
     def test_a_repeated_mutant_id_is_an_error(self):
         head = self.mutants_after(mutant("kept"), mutant("kept"))
@@ -168,19 +152,12 @@ class RuleClassTests(unittest.TestCase):
             self.repo.reasons(head)
 
     def test_the_review_list_does_not_change_the_exit_code(self):
-        head = self.mutants_after(mutant("kept", expect="FAIL"), mutant("plain", guards=()))
+        head = self.mutants_after(mutant("plain", guards=()))
         output = io.StringIO()
         with contextlib.redirect_stdout(output):
             code = merge_step.main(["--root", str(self.repo.root), "rule-class", "--base", "master", "--head", head])
         self.assertEqual(0, code)
-        self.assertIn("expect of guarding mutant kept changed", output.getvalue())
-
-    def test_unguarding_a_mutant_is_rule_class(self):
-        reasons = self.repo.reasons(self.mutants_after(mutant("kept", guards=()), mutant("plain", guards=())))
-        self.assertEqual(1, len(reasons))
-
-    def test_unguarded_and_added_mutants_are_free(self):
-        self.assertEqual([], self.repo.reasons(self.mutants_after(mutant("kept"), mutant("new"))))
+        self.assertIn("1 entries taken out: kept", output.getvalue())
 
     def test_the_command_exits_with_the_verdict_only_for_rule_class(self):
         program = self.repo.branch_with({"src/a.cpp": "int b;\n"})
@@ -360,7 +337,7 @@ class UnclassifiedTests(unittest.TestCase):
 
 
 class CatalogsTests(unittest.TestCase):
-    """Whether every catalog entry's find is there once in the tree the merge would make (card-flow 5.2)."""
+    """What the catalogs are in the tree the merge would make (card-flow 5.2)."""
 
     # The check and what it imports, by way of the selection, the ledger and the CI's scope.
     CHECK = (*(f"tests/common/mutation/{name}.py" for name in ("catalog_finds", "catalogs", "find_replace", "selection",
@@ -390,19 +367,21 @@ class CatalogsTests(unittest.TestCase):
         return json.dumps({"mutants": [{"id": "e", "file": "src/a.cpp", "find": find, "replace": "x",
                                         "expect": "FAIL: y"}]})
 
-    def test_a_merge_that_strands_a_find_is_a_verdict_though_each_side_passed(self):
-        # The code change branches off before a documentation-only change adds an entry on the line it rewrites:
-        # each pull request's own merge commit passes, the merge of both does not.
+    def test_an_entry_the_merge_leaves_without_its_find_is_listed_and_blocks_nothing(self):
         code = self.repo.branch_with({"src/a.cpp": "int a; // x\n"}, name="code")
         self.repo.merge(20, {"docs/scripts/x_mutations.json": self.entry("int a;\n")})
-        check = self.install()
-        for side in ("master", code):
-            alone = subprocess.run([sys.executable, "-B", str(check), "--commit", side], capture_output=True, text=True)
-            self.assertEqual(0, alone.returncode, alone.stdout + alone.stderr)
+        self.install()
+        status, output = self.catalogs(code)
+        self.assertEqual(0, status, output)
+        self.assertIn("docs/scripts/x_mutations.json  e:  find is in src/a.cpp 0 times, not once", output)
+
+    def test_a_catalog_that_cannot_be_read_is_a_verdict(self):
+        code = self.repo.branch_with({"docs/scripts/x_mutations.json": "{"}, name="code")
+        self.install()
         status, output = self.catalogs(code)
         self.assertEqual(merge_step.VERDICT, status, output)
-        self.assertIn("docs/scripts/x_mutations.json  e:  find is in src/a.cpp 0 times, not once", output)
-        self.assertIn("would leave a stale find on master", output)
+        self.assertIn("docs/scripts/x_mutations.json:  is not JSON", output)
+        self.assertIn("would leave catalogs on master that cannot be read", output)
 
     def test_a_merge_with_every_find_once_passes(self):
         code = self.repo.branch_with({"src/b.cpp": "int b;\n"}, name="code")
@@ -412,7 +391,7 @@ class CatalogsTests(unittest.TestCase):
         self.assertEqual(0, status, output)
         self.assertIn("checked at tree ", output)
         self.assertIn("2 catalogs, 3 of at most 1000 entries (+0 since master)", output)
-        self.assertNotIn("would leave a stale find", output)
+        self.assertNotIn("do not match", output)
 
     def test_a_head_that_does_not_merge_cleanly_is_an_error_not_a_verdict(self):
         code = self.repo.branch_with({"src/a.cpp": "int b;\n"}, name="code")

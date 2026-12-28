@@ -109,6 +109,9 @@ std::optional<LastView> ReadLastView(const Workspace& workspace) {
     if (const auto build = root.Find("build")) {
         if (const auto folder = build->AsString()) view.build = std::string(*folder);
     }
+    if (const auto data = root.Find("data")) {
+        if (const auto file = data->AsString()) view.data = std::string(*file);
+    }
     return view;
 }
 
@@ -128,6 +131,10 @@ Result<void> WriteLastView(const Workspace& workspace, const LastView& view) {
             writer.Key("build");
             writer.String(*view.build);
         }
+        if (view.data) {
+            writer.Key("data");
+            writer.String(*view.data);
+        }
     });
 }
 
@@ -135,6 +142,14 @@ Result<GameBuild> BuildToAsk(const Project& project, const Workspace& workspace)
     const auto last = ReadLastView(workspace);
     const std::string& product = project.description.product;
     return last && last->build ? ReadBuildToAsk(*last->build, product) : FindBuild(project.folder, product);
+}
+
+PendingSave::Ask AskGame(std::shared_ptr<const Project> project, const Workspace& workspace) {
+    return [project = std::move(project), workspace](const std::vector<Candidate>& candidates) -> Result<CheckAnswer> {
+        const auto build = BuildToAsk(*project, workspace);
+        if (!build) return Base::Err(build.error());
+        return CheckGame(*build, project->content, candidates, workspace.WorkFolder());
+    };
 }
 
 } // namespace editor

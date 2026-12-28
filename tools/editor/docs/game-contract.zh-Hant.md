@@ -58,7 +58,7 @@ gyo_<product>-inspect describe <寫到哪個檔>
 |---|---|
 | `kind` | 場景檔的 `set` |
 | `label` | 名字 |
-| `icon` | 選填：畫哪一個圖示，字串。工具有的在 `tools/editor/foundation/icons/icons.json`，能擺的東西用 `chest`、`door`、`switch`、`condition`、`monster`、`pickup`、`extract`、`spawn`、`prop`、`target`、`merchant`、`stash`、`deploy`、`quest_board`。沒寫，或寫了工具沒有的名字，畫成一個方塊，不是錯 |
+| `icon` | 選填：畫哪一個圖示，字串。工具有的在 `tools/editor/foundation/gui/include/editor/foundation/gui/Icons.hpp` 的 `kIcons`，能擺的東西用 `chest`、`door`、`switch`、`condition`、`monster`、`pickup`、`extract`、`spawn`、`prop`、`target`、`merchant`、`stash`、`deploy`、`quest_board`。沒寫，或寫了工具沒有的名字，畫成一個方塊，不是錯 |
 | `first_id` | 編號從哪裡起，1～99,999（場景檔的編號範圍） |
 | `at`、`yaw` | 位置與方向是哪一個欄位 |
 | `box` | 3D 裡的盒子。`size`：一個 `size` 欄位的名字、三個 `number` 欄位的名字（寬、高、深），或固定的三個大於 0 的數。`pivot`：位置落在盒子的哪裡，三個 0～1。`color`：一個欄位的名字，或固定的顏色 |
@@ -126,12 +126,13 @@ gyo_<product> --play <要求的檔>
 
 **回答** `gyo.play_answer`，開始玩的那一刻寫：`expedition` 是用了哪一條遠征；`at` 是真正站的位置；`moved` 是 `true` 時，要求的地方站不下，改在出生點。
 
-- 站不下是指和牆或地面重疊。浮在空中算站得下：人會掉下去，`moved` 是 `false`。
+- 站不下是指和牆、地面或場景裡擋人的物件（門、寶箱）重疊、在 `floor` 以下，或在地圖範圍外。怪物站在那裡不算。浮在空中算站得下：人會掉下去，`moved` 是 `false`。
+- 沒有 `floor` 的地圖看 `kill_height`。所以那種地圖上，站在地形下面、還沒低於 `kill_height` 的地方，`moved` 仍是 `false`，人會掉下去。
 - `at` 是遊戲用的 float 轉出來的，不要和要求的值逐位比；有沒有換位置看 `moved`。
 
 結束碼：
-- 0＝正常關掉。載入途中就關掉視窗也是 0，這時沒有回答；工具不當成錯誤。
-- 1＝沒開起來：內容或地圖讀不進、沒有遠征用到這張 `map`。不寫回答。
+- 0＝正常關掉。載入途中就關掉視窗，或在載入畫面按「中止」，也是 0，這時沒有回答；工具不當成錯誤。
+- 1＝沒開起來：內容或地圖讀不進、沒有遠征用到這張 `map`，或回答寫不進去。不寫回答，原因在 stderr。
 - 2＝要求的檔不對（格式）。不寫回答。
 
 工具在啟動之前先刪掉舊的回答，免得把上一次的當成這一次的。

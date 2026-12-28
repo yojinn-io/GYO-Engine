@@ -90,7 +90,7 @@ PC::PlayerSave Delivered(PC::PlayerSave save, const PC::Quest& quest) {
 
 PC::PlayerSave SaveOf(std::vector<PW::CarriedItem> carried, std::vector<PC::StashedItem> stash) {
     PC::PlayerSave save;
-    save.carried = std::move(carried);
+    save.body.items = std::move(carried);
     save.stash = std::move(stash);
     save.record = {3, 2};
     return save;
@@ -159,7 +159,7 @@ std::int64_t RoundsOfFirst(const std::vector<Item>& items, const std::string& we
 }
 Totals TotalsOf(const PC::PlayerSave& save) {
     Totals totals;
-    AddTo(totals, save.carried);
+    AddTo(totals, save.body.items);
     AddTo(totals, save.stash);
     return totals;
 }
@@ -381,7 +381,7 @@ TEST_CASE("client: quests: over a thousand deliveries what leaves a save is what
     std::size_t refused = 0;
     while (delivered < 1000) {
         PC::PlayerSave save = SaveOf({}, {});
-        for (std::uint32_t i = below(8); i > 0; --i) save.carried.push_back(anyTree("pocket_" + std::to_string(i)));
+        for (std::uint32_t i = below(8); i > 0; --i) save.body.items.push_back(anyTree("pocket_" + std::to_string(i)));
         for (std::uint32_t i = below(8); i > 0; --i) PC::AddToStash(save, anyTree(""));
         const std::uint32_t nails = 1 + below(150);
         const std::uint32_t guns = 1 + below(3);
@@ -405,7 +405,7 @@ TEST_CASE("client: quests: over a thousand deliveries what leaves a save is what
         expected["rifle_ammo"].first += 60;
         // The rounds in the weapons delivered go with them.
         std::uint32_t left = guns;
-        expected["nailer_v2"].second -= RoundsOfFirst(before.carried, "nailer_v2", left);
+        expected["nailer_v2"].second -= RoundsOfFirst(before.body.items, "nailer_v2", left);
         expected["nailer_v2"].second -= RoundsOfFirst(before.stash, "nailer_v2", left);
         for (auto& [item, total] : expected) REQUIRE_MESSAGE(after[item] == total, "[qc-conserved] " << item << ": " << after[item].first << ", expected " << total.first);
         REQUIRE_MESSAGE(after.size() == expected.size(), "[qc-conserved] no other item");
@@ -420,7 +420,7 @@ TEST_CASE("client: quests: done to the save, each act is judged by the file and 
     SaveFolder folder;
     PC::PlayerSave start = SaveOf({Carried("nail_ammo", "pocket_1", 0, 60)}, {});
     start.quests = {{"gone_from_the_game", false}};
-    start.entry = PC::SaveEntry{10, 11, 12, PC::EntryAddress{"127.0.0.1:1"}, std::nullopt, false};
+    start.body.match = PC::SaveEntry{10, 11, 12, PC::EntryAddress{"127.0.0.1:1"}, std::nullopt, false};
     REQUIRE(PC::WriteSave(folder.Path(), start).has_value());
 
     // Accepting touches no item: it may be done while the carried list is not settled; a delivery may not.
@@ -435,11 +435,11 @@ TEST_CASE("client: quests: done to the save, each act is judged by the file and 
     CHECK_MESSAGE((acted.has_value() && *acted == PC::QuestRefusal::Unsettled), "[qc-unsettled-deliver]");
     CHECK_MESSAGE(folder.Bytes() == bytes, "[qc-unsettled-deliver] not written");
 
-    start.entry->received = true;
+    start.body.match->received = true;
     REQUIRE(PC::WriteSave(folder.Path(), start).has_value());
     acted = PC::DeliverQuestInSave(folder.Path(), tables, quest);
     REQUIRE_MESSAGE((acted.has_value() && !acted->has_value()), "[qc-in-save] delivered");
-    start.carried = {Carried("nail_ammo", "pocket_1", 0, 10)};
+    start.body.items = {Carried("nail_ammo", "pocket_1", 0, 10)};
     start.stash = kRewardStashed;
     start.quests[1].done = true;
     CHECK_MESSAGE(PC::ReadSave(folder.Path()).value() == start, "[qc-in-save] delivered, the rest as it was");

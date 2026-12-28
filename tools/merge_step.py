@@ -2,10 +2,9 @@
 """The mechanical parts of the main session's merge step. It never merges, never commits and never writes the HANDOFF.
 
 ``rule-class``  whether a change may be merged under the standing permission, or waits for the user (exit 3).
-``catalogs``    whether every mutation catalog entry's find is there once in the tree the merge would make (exit 3
-                when one is not). Each pull request's own merge commit may pass while their merge does not: a
-                documentation-only change, which card-flow 5.2 lets a later merge reuse L1 over, can add an entry on
-                a line another pull request rewrites.
+``catalogs``    whether the mutation catalogs can be read and hold no more entries than they may in the tree the merge
+                would make (exit 3 when not). It also lists the entries that do not match the program there; those
+                wait for the next release and block nothing.
 ``unclassified``  which mutation results of the pull request's branch have no classification yet (exit 3 when any), by
                 the ledger's own command (tests/common/mutation/ledger.py), and which programs and tests changed after
                 the last commit that has results. It shows, and blocks nothing: a result of an earlier commit counts
@@ -104,35 +103,18 @@ def mutants(text: str | None, where: str) -> dict[str, dict]:
     return found
 
 
-def guard_changes(root: Path, base: str, head: str, path: str, ignores) -> tuple[list[str], list[str]]:
-    """(weakened, to review) for one mutant list. Deleting a guarding mutant, or taking any clause off its guards,
-    always weakens the check. Any other changed field may tighten it, follow a rewrite of the code or loosen it; a
-    program cannot tell which, so the main session judges each one before merging, and so with each new entry: it is
-    kept only for the reasons of the mutation README."""
+def list_changes(root: Path, base: str, head: str, path: str) -> list[str]:
+    """The entries one mutant list gained and lost, for the main session to look at: one is added only for the reasons
+    of the mutation README, and taken out before a release (card-flow 9). No change of a list is rule-class."""
     before = mutants(show(root, base, path), f"{base}:{path}")
     after = mutants(show(root, head, path), f"{head}:{path}")
-    weakened, review = [], []
-    for identifier, mutant in before.items():
-        if not mutant.get("guards"):
-            continue
-        now = after.get(identifier)
-        if now is None:
-            weakened.append(f"{path}: guarding mutant {identifier} deleted")
-            continue
-        dropped = sorted(set(mutant["guards"]) - set(now.get("guards") or []))
-        if dropped:
-            weakened.append(f"{path}: mutant {identifier} no longer guards {dropped}")
-        changed = sorted(key for key in set(mutant) | set(now) if key not in ignores and now.get(key) != mutant.get(key))
-        if changed:
-            review.append(f"{path}: {', '.join(changed)} of guarding mutant {identifier} changed")
-    added = [identifier for identifier in after if identifier not in before]
-    if added:
-        review.append(f"{path}: {len(added)} new entries to keep for long: {', '.join(added)}")
-    return weakened, review
+    return [f"{path}: {len(ids)} {what}: {', '.join(ids)}" for what, ids in (
+        ("new entries to keep for long", [i for i in after if i not in before]),
+        ("entries taken out", [i for i in before if i not in after])) if ids]
 
 
 def rule_reasons(root: Path, base: str, head: str, rules: dict) -> tuple[list[str], list[str]]:
-    """(why the change is rule-class, guarding mutants the main session checks before merging)."""
+    """(why the change is rule-class, what the main session checks before merging)."""
     start = git(root, "merge-base", base, head).strip()
     reasons, review = [], []
     for path in ci_scope.diff_paths(root, start, head):
@@ -146,9 +128,7 @@ def rule_reasons(root: Path, base: str, head: str, rules: dict) -> tuple[list[st
                 break
         else:
             if fnmatch.fnmatchcase(Path(path).name, rules["mutant_lists"]):
-                weakened, changed = guard_changes(root, start, head, path, rules["mutant_review_ignores"])
-                reasons.extend(weakened)
-                review.extend(changed)
+                review.extend(list_changes(root, start, head, path))
     return reasons, review
 
 
@@ -327,8 +307,7 @@ def run_rule_class(root: Path, arguments) -> int:
         print(reason)
     print("rule-class: wait for the user's word" if reasons else "not rule-class")
     if review:
-        print("for the main session to judge before merging (tightened, rewritten with the code, or loosened;"
-              " loosened makes it rule-class):")
+        print("for the main session to judge before merging (a changed path that loosens a check makes it rule-class):")
         for item in review:
             print(f"  {item}")
     # Shown here because this step cannot be skipped, while the one that lists them after a merge can be forgotten.
@@ -361,8 +340,8 @@ def run_catalogs(root: Path, arguments) -> int:
     print(check.stdout, end="")
     print(check.stderr, end="", file=sys.stderr)
     if check.returncode == VERDICT:
-        print(f"catalogs: merging {arguments.head} would leave a stale find on {arguments.base}, or an entry "
-              f"whose cases select no test")
+        print(f"catalogs: merging {arguments.head} would leave catalogs on {arguments.base} that cannot be read, or "
+              f"too many entries")
     return check.returncode if check.returncode in (0, VERDICT) else 1
 
 

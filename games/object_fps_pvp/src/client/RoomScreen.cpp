@@ -86,6 +86,7 @@ struct RoomState final {
     bool leaving = false;
     std::string gateway;
     RoomChoices choices;  // the installed team rules and expeditions (the room's team rule and map are shown by their names)
+    std::string savePath;
     GearText gear;  // what the save's player carries
     // The status line: the newest word -- on the player's last action (a refusal stays to be read: a read that goes
     // well does not clear it, unless what the room waits for has changed since), or on a read that went wrong (it takes
@@ -398,6 +399,17 @@ bool Judge(RoomState& room, const GatewayResult& result, const std::uint64_t sel
             // The room's map is an expedition: the game starts on its first leg with the room's team rule (the Match
             // says what it plays).
             const ExpeditionChoice chosen = ChoiceOf(room.choices.expeditions, room.room->map);
+            // Where the expedition uses what the player carries, the match the save still names is given up now. While that
+            // cannot be written the room's page stays (the room has started: there is no way back into it), saying why, and
+            // the next read tries again.
+            if (chosen.bringsCarried) {
+                if (const auto ended = AbandonLastMatchInSave(room.savePath); !ended && ended.error().code == SaveFailureCode::WriteFailed) {
+                    room.problem = SaveText(ended.error());
+                    room.said.reset();
+                    if (room.starting) StartFailed(room, roots, self, now, "the last match could not be given up in the save");
+                    return false;
+                }
+            }
             Note("started after " + SinceText(room, now));
             request.next = ScreenChange{.screen = Screen::MultiGame,
                                         .connect = N::NetConnectTarget{*server, connect.userId, *token},
@@ -481,7 +493,8 @@ void BuildRoom(O::WorldSetup& setup, const ScreenChange& change, const GatewayCo
         state.id = change.room;
         state.gateway = context.gateway.ToString();
         state.choices = context.choices;
-        const auto save = ReadSave(SavePath(context.dataDirectory));
+        state.savePath = SavePath(context.dataDirectory);
+        const auto save = ReadSave(state.savePath);
         state.gear = GearOf(save, *game);
         std::string told = change.status;
         if (!save) told += (told.empty() ? "" : "　") + SaveText(save.error());  // (why the page cannot say the gear)

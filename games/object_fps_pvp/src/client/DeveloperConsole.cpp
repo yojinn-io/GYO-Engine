@@ -54,8 +54,7 @@ struct ConsoleState final {
     ConsoleLine line;
     std::string composition;  // what an input method composes now
     ConsoleHistory history;
-    // The checks turned on while the page is open, not answered yet whether there is anything to outline (the registry's).
-    std::vector<const ConsoleVariable*> asked;
+    std::vector<AskedCheck> asked;  // while the page is open
 };
 
 Ui::UiBindings Shown(const ConsoleState& console) {
@@ -93,10 +92,7 @@ bool PressInConsole(const I::KeyboardInput& key, const DeveloperRights& rights, 
     case I::KeyCode::Enter:
     case I::KeyCode::NumpadEnter:
         if (key.repeat || line.Text().empty()) return false;
-        if (const ConsoleVariable* on = RunConsoleLine(console.registry, rights, line.Text(), settings, console.log); on != nullptr && on->check) {
-            std::erase(console.asked, on);  // asked twice, answered once
-            console.asked.push_back(on);
-        }
+        RunConsoleLine(line.Text(), {console.registry, rights, settings, console.log, console.asked});
         console.history.Add(line.Text());
         line.Set({});
         return true;
@@ -175,11 +171,11 @@ K::SystemResult SayNothingToShow(K::Res<ClientSettings> settings, K::Res<Develop
                                  K::Res<InterfaceLines> lines, K::ResMut<ConsoleState> state, K::Query<K::Write<Ui::UiBindings>> roots) {
     if (state.Read().asked.empty()) return {};
     ConsoleState& console = state.Get();
-    std::erase_if(console.asked, [&](const ConsoleVariable* variable) {
-        if (!ShowsCheck(*settings, *rights, variable->value)) return true;  // turned off again
-        const std::optional<bool> there = (*targets).*variable->check->there;
+    std::erase_if(console.asked, [&](const AskedCheck& asked) {
+        if (!ShowsCheck(*settings, *rights, asked.value)) return true;  // turned off again
+        const std::optional<bool> there = (*targets).*asked.check.there;
         if (there == false) {
-            if (auto text = present::Say(lines->lines, variable->check->nothing, {})) console.log.Print(std::move(*text));
+            if (auto text = present::Say(lines->lines, asked.check.nothing, {})) console.log.Print(std::move(*text));
         }
         return there.has_value();
     });

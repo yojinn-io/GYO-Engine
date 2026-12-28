@@ -39,34 +39,6 @@ std::optional<T> OrNone(const Json::JsonResult<T>& read) {
     return read ? std::optional(*read) : std::nullopt;
 }
 
-// One step of a path: a member of an object, or a place in a list.
-using PathStep = std::variant<std::string_view, std::size_t>;
-
-// None for one that is not written as a path is: "pools[0].entries[2].weight".
-std::optional<std::vector<PathStep>> StepsOf(std::string_view path) {
-    std::vector<PathStep> steps;
-    for (bool isMember = true; isMember || !path.empty();) {
-        if (isMember) {
-            const std::size_t end = std::min(path.find_first_of(".["), path.size());
-            if (end == 0) return std::nullopt;
-            steps.emplace_back(path.substr(0, end));
-            path.remove_prefix(end);
-            isMember = false;
-        } else if (path.front() == '.') {
-            path.remove_prefix(1);
-            isMember = true;
-        } else {
-            std::size_t place = 0;
-            const char* const end = path.data() + path.size();
-            const auto [stop, wrong] = std::from_chars(path.data() + 1, end, place);
-            if (path.front() != '[' || wrong != std::errc{} || stop == end || *stop != ']') return std::nullopt;
-            steps.emplace_back(place);
-            path.remove_prefix(static_cast<std::size_t>(stop - path.data()) + 1);
-        }
-    }
-    return steps;
-}
-
 // Whether the steps go into a list only by a place it has; adds: one after its last is one too.
 bool IsPlace(std::optional<Json::Value> at, const std::span<const PathStep> steps, const bool adds) {
     for (std::size_t index = 0; index < steps.size(); ++index) {
@@ -128,6 +100,30 @@ void WriteChanged(Json::Writer& writer, const std::optional<Json::Value>& old, c
 }
 
 } // namespace
+
+std::optional<std::vector<PathStep>> StepsOf(std::string_view path) {
+    std::vector<PathStep> steps;
+    for (bool isMember = true; isMember || !path.empty();) {
+        if (isMember) {
+            const std::size_t end = std::min(path.find_first_of(".["), path.size());
+            if (end == 0) return std::nullopt;
+            steps.emplace_back(path.substr(0, end));
+            path.remove_prefix(end);
+            isMember = false;
+        } else if (path.front() == '.') {
+            path.remove_prefix(1);
+            isMember = true;
+        } else {
+            std::size_t place = 0;
+            const char* const end = path.data() + path.size();
+            const auto [stop, wrong] = std::from_chars(path.data() + 1, end, place);
+            if (path.front() != '[' || wrong != std::errc{} || stop == end || *stop != ']') return std::nullopt;
+            steps.emplace_back(place);
+            path.remove_prefix(static_cast<std::size_t>(stop - path.data()) + 1);
+        }
+    }
+    return steps;
+}
 
 Error Invalid(std::string message, std::string where) {
     return Error::Make(ErrorCode::InvalidFormat, std::move(message), std::move(where));

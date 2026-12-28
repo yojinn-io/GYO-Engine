@@ -39,6 +39,7 @@
 #include "engine/orchestration/Orchestration.hpp"
 
 #include <memory>
+#include <string_view>
 #include <vector>
 
 namespace object_fps_pvp::client {
@@ -62,6 +63,10 @@ struct ShownInventory final {
 struct Opened final {
     static constexpr bool kInSummary = false;
     GYO::Kernel::EntityId target = 0;
+};
+// ForgetOpened as an order target (UseFocus writes Opened after it).
+struct ForgetOpenedSystem final {
+    static constexpr std::string_view kName = "object_fps_pvp.ForgetOpened";
 };
 // Whether the inventory has the target searched and what is in it.
 [[nodiscard]] inline bool Searches(const InventorySnapshot& inventory, const GYO::Kernel::EntityId target) noexcept {

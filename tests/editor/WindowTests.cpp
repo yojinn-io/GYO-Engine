@@ -238,13 +238,15 @@ public:
         }
         FAIL("there is no " << widget.back());
     }
-    void Press(const MouseButton button) { Send(I::MouseButtonInput{button, ButtonState::Pressed, at_}); }
+    // Whether it is the second of a double click is said here: how long ago the last one was is up to how fast this machine is.
+    void Press(const MouseButton button, const bool isSecond = false) {
+        context->IO.MouseDoubleClickTime = isSecond ? 3600.0F : 0.0F;
+        Send(I::MouseButtonInput{button, ButtonState::Pressed, at_});
+    }
     void Release(const MouseButton button) { Send(I::MouseButtonInput{button, ButtonState::Released, at_}); }
     void Click() {
         Press(MouseButton::Left);
         Release(MouseButton::Left);
-        // The next click is one of its own, not the second of a double click.
-        Frames(2);
     }
     void Drag(const MouseButton button, const float right, const float down) {
         MoveTo(0, 0);
@@ -257,6 +259,7 @@ public:
         at_.y += down;
         Send(I::CursorMoved{at_});
     }
+    ImVec2 Mouse() const { return {at_.x, at_.y}; }
     // From the mouse, which is on it, to its left end: how far it can be pressed.
     int WidthOf(const ImGuiID widget) {
         int width = 0;
@@ -275,6 +278,7 @@ public:
         modifier(KeyCode::ShiftLeft, I::KeyModifier::Shift);
         modifier(KeyCode::AltLeft, I::KeyModifier::Alt);
         modifier(KeyCode::ControlLeft, I::KeyModifier::Control);
+        modifier(KeyCode::SuperLeft, I::KeyModifier::Super);
         Send(input);
     }
     void Tap(const KeyCode key) {
@@ -282,16 +286,18 @@ public:
         Key(key, ButtonState::Released);
     }
     void Command(const KeyCode key) {
-        Key(KeyCode::ControlLeft, ButtonState::Pressed);
+        // A Mac's text fields know no other key than its own.
+        const KeyCode held = context->IO.ConfigMacOSXBehaviors ? KeyCode::SuperLeft : KeyCode::ControlLeft;
+        Key(held, ButtonState::Pressed);
         Tap(key);
-        Key(KeyCode::ControlLeft, ButtonState::Released);
+        Key(held, ButtonState::Released);
     }
     // Over a number, and types another.
     void Enter(const Widget& widget, const std::string& text) {
         MoveOver(widget);
         Press(MouseButton::Left);
         Release(MouseButton::Left);
-        Press(MouseButton::Left);
+        Press(MouseButton::Left, true);
         Release(MouseButton::Left);
         Type(text);
     }
@@ -339,6 +345,36 @@ std::vector<ImVec2> Drawn(const ImU32 color) {
 
 bool Has(const ImU32 color) { return !Drawn(color).empty(); }
 
+// Where each letter of a part of the window is: a picture with four corners, which a plain area is not.
+std::vector<ImRect> LettersIn(const ImGuiWindow& part) {
+    const ImDrawList& list = *part.DrawList;
+    std::vector<ImRect> letters;
+    for (const ImDrawCmd& command : list.CmdBuffer) {
+        for (unsigned i = 0; i + 6 <= command.ElemCount; i += 3) {
+            const ImDrawIdx* const corners = list.IdxBuffer.Data + command.IdxOffset + i;
+            const ImDrawVert& first = list.VtxBuffer[static_cast<int>(command.VtxOffset + corners[0])];
+            const ImDrawVert& across = list.VtxBuffer[static_cast<int>(command.VtxOffset + corners[2])];
+            if (corners[3] != corners[0] || corners[4] != corners[2] || first.uv.x == across.uv.x || first.uv.y == across.uv.y) continue;
+            letters.emplace_back(first.pos, across.pos);
+        }
+    }
+    return letters;
+}
+
+// No word is over another. The pictures of letters beside each other may meet at their edges.
+bool IsTextApart(const ImGuiWindow& part) {
+    const std::vector<ImRect> letters = LettersIn(part);
+    REQUIRE_FALSE(letters.empty());
+    for (std::size_t i = 0; i < letters.size(); ++i) {
+        for (std::size_t other = i + 1; other < letters.size(); ++other) {
+            ImRect both = letters[i];
+            both.ClipWith(letters[other]);
+            if (both.GetWidth() > 0 && both.GetHeight() > 0 && both.GetArea() > 0.3F * std::min(letters[i].GetArea(), letters[other].GetArea())) return false;
+        }
+    }
+    return true;
+}
+
 // From the south and above, so that both sides of the wall are seen.
 void LookDown(User& user) {
     LastView above;
@@ -373,6 +409,11 @@ void BuildGame(const fs::path& root, const std::string& problems = "[]") {
 }
 
 bool Says(const std::string_view text) { return said.find(text) != std::string::npos; }
+int HowOften(const std::string_view text) {
+    int count = 0;
+    for (std::size_t at = said.find(text); at != std::string::npos; at = said.find(text, at + text.size())) ++count;
+    return count;
+}
 
 // Of a button that is only an icon, but for a part of a pixel.
 int SquareSide() { return static_cast<int>(context->FontSize + context->Style.FramePadding.y * 2) - 1; }
@@ -664,6 +705,12 @@ TEST_CASE("the keys and the mouse move the eye as the hints say") {
     CHECK(std::abs(view().yaw - before.yaw) > 0.1F);
     CHECK(OffMiddle(view(), kChest801) < 1e-3F);
     CHECK(user.Map().Chosen() == Ids{801});
+    // What was looked at stays in the middle, chosen or not.
+    user.Map().AimAtChosen();
+    user.Map().Choose({});
+    user.Drag(MouseButton::Left, -80, 0);
+    CHECK(OffMiddle(view(), kChest801) < 1e-3F);
+    user.Map().Choose({801});
     user.Key(KeyCode::AltLeft, ButtonState::Released);
 
     // A key while a menu is open is not the view's.
@@ -976,6 +1023,7 @@ TEST_CASE("why no map opens is said") {
     user.Settle();
     CHECK(user.Window().Map() == nullptr);
     CHECK(Says("マップ「town」を開けません"));
+    CHECK(PartOf({"view"}).Size.y > 700); // of 900
     CHECK(Says("素材の一覧（カタログ）を読み込めません"));
     CHECK(Says("問題 "));
     // In the language of now.
@@ -1039,6 +1087,7 @@ TEST_CASE("settings that cannot be read are said, and put aside before others ar
     User user(root, ProjectFolder(root));
     user.Settle();
     CHECK(Says("設定に問題があります"));
+    CHECK(IsTextApart(PartOf({"bar"})));
     CHECK(ReadFile(root / "user/settings.json") == newer);
 }
 
@@ -1172,7 +1221,7 @@ TEST_CASE("the next time the last game opens, its map seen from where it was") {
     CHECK(user.Map().View().yaw == doctest::Approx(left.yaw));
 }
 
-TEST_CASE("every icon is lines of its own in its square; a name there is none of is the unknown one") {
+TEST_CASE("every icon is a character of its own in its square; a name there is none of is the unknown one") {
     User user(MakeTown("window-icons"));
     user.Settle();
     alsoDraw = [] {
@@ -1180,33 +1229,38 @@ TEST_CASE("every icon is lines of its own in its square; a name there is none of
             const ImVector<ImDrawVert>& all = ImGui::GetWindowDrawList()->VtxBuffer;
             const int first = all.Size;
             Gui::DrawIcon(name, {0, 0}, size, IM_COL32_BLACK);
-            std::vector<std::pair<float, float>> points;
-            for (int i = first; i < all.Size; ++i) {
-                if (all[i].col == IM_COL32_BLACK) points.emplace_back(all[i].pos.x, all[i].pos.y); // no edge that fades
+            return std::vector<ImDrawVert>(all.begin() + first, all.end());
+        };
+        const auto pictureOf = [](const std::vector<ImDrawVert>& corners) { return std::pair(corners.front().uv.x, corners.front().uv.y); };
+        std::vector<std::pair<float, float>> pictures;
+        for (const Gui::NamedIcon& icon : Gui::kIcons) {
+            CAPTURE(icon.name);
+            CHECK(icon.codepoint < 0xF900); // from there on they are also Chinese ones
+            for (const float size : {16.0F, 22.0F}) {
+                const auto corners = drawn(icon.name, size);
+                REQUIRE(corners.size() == 4);
+                CHECK(std::ranges::all_of(corners, [&](const ImDrawVert& at) {
+                    return at.col == IM_COL32_BLACK && at.pos.x >= -1 && at.pos.y >= -1 && at.pos.x <= size + 1 && at.pos.y <= size + 1;
+                }));
+                CHECK(std::max(corners[2].pos.x - corners[0].pos.x, corners[2].pos.y - corners[0].pos.y) > size * 0.75F);
             }
-            return points;
-        };
-        const auto file = Need(GYO::Engine::Json::Parse(ReadFile(kContract / "../../../tools/editor/foundation/icons/icons.json")));
-        std::vector<std::vector<std::pair<float, float>>> shapes;
-        for (const auto& icon : *file.Root().AsObject()->Find("icons")->AsObject()) {
-            CAPTURE(icon.key);
-            const auto points = drawn(icon.key, 22);
-            CHECK(points.size() >= 3);
-            CHECK(std::ranges::all_of(points, [](const auto& at) { return at.first > 0 && at.second > 0 && at.first < 22 && at.second < 22; }));
-            CHECK(std::ranges::find(shapes, points) == shapes.end());
-            CHECK((drawn("no such icon", 22) == points) == (icon.key == "unknown"));
-            shapes.push_back(points);
+            const auto picture = pictureOf(drawn(icon.name, 22));
+            CHECK(std::ranges::find(pictures, picture) == pictures.end());
+            CHECK((pictureOf(drawn("no such icon", 22)) == picture) == (icon.name == "unknown"));
+            pictures.push_back(picture);
         }
-        // The end of a line is round; one that is filled is one piece.
-        CHECK(std::ranges::max(drawn("back", 22)).first > 18);
-        CHECK(drawn("play", 22).size() == 3);
-        // Twice as large, its lines too.
-        const auto width = [&](const float size) {
-            const auto points = drawn("door", size);
-            const auto [low, high] = std::ranges::minmax_element(points);
-            return high->first - low->first;
-        };
-        CHECK(width(44) + 1 == doctest::Approx(2 * (width(22) + 1))); // half a pixel at each side fades
+        CHECK(ImGui::GetIO().Fonts->Fonts.Size == 2); // the text's, and the icons' only once
+    };
+    user.Frames(1);
+    CHECK(alsoDraw == nullptr);
+    // As fine as the text on a screen of two pixels for one.
+    user.World().ResourceMut<C::CameraTargetSizes>()->Set(C::kMainTarget, C::TargetSize{{2560, 1800}, 2.0F});
+    user.Settle();
+    alsoDraw = [] {
+        const auto& fonts = ImGui::GetIO().Fonts->Fonts;
+        Gui::DrawIcon("unknown", {0, 0}, 16, IM_COL32_BLACK); // there is none in the window without a game
+        CHECK(fonts[0]->CurrentRasterizerDensity == 2);
+        CHECK(fonts[1]->CurrentRasterizerDensity == 2);
     };
     user.Frames(1);
     CHECK(alsoDraw == nullptr);
@@ -1276,6 +1330,40 @@ TEST_CASE("a hint there is no room for beside the last begins a line, whole") {
         }
         CHECK(lines.front() == 3);
         CHECK(lines.back() == 1);
+        // As far from each other as from the edge.
+        ImGui::SetNextWindowSize({1000, 200});
+        ImGui::Begin("hints apart");
+        const float edge = ImGui::GetCursorScreenPos().x;
+        Gui::DrawHints({{"M", "M"}, {"M", "M"}});
+        const std::vector<ImRect> letters = LettersIn(*ImGui::GetCurrentWindow());
+        const std::size_t first = letters.size() - 4; // after the window's title
+        CHECK(letters[first + 2].Min.x - letters[first + 1].Max.x == doctest::Approx(letters[first].Min.x - edge).epsilon(0.15));
+        ImGui::End();
+    };
+    user.Frames(1);
+    CHECK(alsoDraw == nullptr);
+}
+
+TEST_CASE("a button goes beside the one before it where there is room for all of it, and else below") {
+    User user(MakeTown("window-beside"));
+    user.Settle();
+    alsoDraw = [] {
+        std::array<int, 2> times{};
+        for (int width = 200; width <= 400; ++width) {
+            ImGui::SetNextWindowSize({static_cast<float>(width), 200});
+            ImGui::Begin(("beside" + std::to_string(width)).c_str());
+            const float right = ImGui::GetCursorScreenPos().x + ImGui::GetContentRegionAvail().x;
+            ImGui::Button("The first one");
+            const ImRect first(ImGui::GetItemRectMin(), ImGui::GetItemRectMax());
+            Gui::BesideIfRoom("The second one");
+            ImGui::Button("The second one");
+            const bool isBeside = ImGui::GetItemRectMin().y == first.Min.y;
+            ++times[isBeside ? 1 : 0];
+            CHECK(isBeside == (first.Max.x + ImGui::GetStyle().ItemSpacing.x + ImGui::GetItemRectSize().x <= right));
+            ImGui::End();
+        }
+        CHECK(times[0] > 0);
+        CHECK(times[1] > 0);
     };
     user.Frames(1);
     CHECK(alsoDraw == nullptr);
@@ -1286,6 +1374,7 @@ TEST_CASE("in both languages the words have their room in a narrow window as in 
     std::string scene = kScene;
     const std::string last = "{\"id\": 804,";
     scene.insert(scene.find(last), R"({"id": 1, "set": "doors", "data": {"hinge": [12.0, 1.0, 9.0], "yaw": 0.0, "width": 1.0, "height": 2.1, "thickness": 0.1, "swing": 1.5, "open": false, "color": [0.4, 0.3, 0.2]}},
+    {"id": 201, "set": "pickups", "data": {"at": [10.0, 1.0, 9.0], "yaw": 0.0, "content": {}, "respawn": {"seconds": 30}}},
     )");
     WriteFile(ContentFolder(root) / kPath, scene);
     const Workspace workspace(Utf8(root / "user"), "object_fps_pvp", ProjectFolder(root));
@@ -1308,11 +1397,16 @@ TEST_CASE("in both languages the words have their room in a narrow window as in 
             for (const Ids& chosen : {Ids{}, Ids{1}, Ids{1, 801}}) {
                 user.Map().Choose(chosen);
                 user.Settle();
+                std::size_t letters = 0;
                 for (const Gui::Hint& hint : user.Map().Hints({level::AllWords(), language})) {
                     CAPTURE(hint.does);
                     CHECK(Says(hint.key));
                     CHECK(Says(hint.does));
+                    letters += static_cast<std::size_t>(std::ranges::count_if(hint.key + hint.does, [](const char c) { return c != ' ' && (c & 0xC0) != 0x80; }));
                 }
+                CHECK(LettersIn(PartOf({"editor"})).size() == letters); // nothing of them is cut away
+                CHECK(IsTextApart(PartOf({"editor"})));
+                CHECK(IsTextApart(PartOf({"bar"})));
                 // Nothing goes out of its part, and choosing does not change the size of the view.
                 for (const std::string part : {"editor", "bar", "roof", "notice"}) {
                     CAPTURE(part);
@@ -1325,6 +1419,11 @@ TEST_CASE("in both languages the words have their room in a narrow window as in 
             const int person = widthOf({"view", "###person"});
             if (whole == 0) whole = person;
             CHECK(person == whole);
+            const float row = user.Mouse().y;
+            user.MoveOver({"view", "##snap"});
+            CHECK((user.Mouse().y == row || width < 1920)); // beside it where there is room
+            const int slider = widthOf({"roof", "##roof"});
+            CHECK(user.Mouse().x + static_cast<float>(slider) / 2 == doctest::Approx(PartOf({"roof"}).Rect().GetCenter().x).epsilon(0.002));
         }
     }
     // Beside its label, as long as that is.
@@ -1334,6 +1433,31 @@ TEST_CASE("in both languages the words have their room in a narrow window as in 
     const std::size_t label = said.find("最初から開いている");
     REQUIRE(label != std::string::npos);
     CHECK(said.substr(label, said.find("いいえ", label) - label).find('\n') == std::string::npos);
+    // In a group as well.
+    user.Map().Choose({201});
+    user.Settle();
+    const std::size_t inGroup = said.find("再出現までの時間");
+    REQUIRE(inGroup != std::string::npos);
+    CHECK(said.substr(inGroup, said.find("30", inGroup) - inGroup).find('\n') == std::string::npos);
+}
+
+TEST_CASE("the label of a place, which is over its numbers, does not push the other values aside") {
+    const auto valueOf = [](const std::string& name, const std::string& label) {
+        const auto root = MakeTown(name);
+        std::string text = ReadFile(DescriptionPath(ProjectFolder(root)));
+        const std::string place = "\"en\": \"Position\"";
+        REQUIRE(text.find(place) != std::string::npos);
+        for (std::size_t at = 0; (at = text.find(place, at)) != std::string::npos; at += label.size()) text.replace(at, place.size(), "\"en\": \"" + label + "\"");
+        WriteFile(DescriptionPath(ProjectFolder(root)), text);
+        User user(root, ProjectFolder(root));
+        user.Settle();
+        user.Window().Speak(Language::English);
+        user.Map().Choose({801});
+        user.Settle();
+        user.MoveOver({"properties", "801", "yaw", "##value"});
+        return user.Mouse().x - static_cast<float>(user.WidthOf(IdOf({"properties", "801", "yaw", "##value"})));
+    };
+    CHECK(valueOf("window-place-short", "Position") == doctest::Approx(valueOf("window-place-long", "Where it stands in the map")).epsilon(0.001));
 }
 
 TEST_CASE("the names under the tray's icons are whole, in both languages; the longer they are the fewer are in a line") {
@@ -2286,13 +2410,50 @@ TEST_CASE("of several, one that has not what the others have keeps what it has, 
     user.Enter({"properties", "1", "respawn", "seconds", "##value"}, "6");
     user.Tap(KeyCode::Enter);
     user.Map().Choose({1, 2});
-    for (const Language language : {Language::English, Language::Japanese}) {
-        user.Window().Speak(language);
+    user.MoveOver({"properties", "1", "respawn", "###field.take_out"});
+    const ImVec2 takeOut = user.Mouse(); // however wide the part is: its right edge stays
+    const auto isBesideAt = [&](const int width) {
+        CAPTURE(width);
+        // Its left edge is dragged.
+        const float now = PartOf({"properties"}).Size.x;
+        user.MoveBy(PartOf({"properties"}).Pos.x - user.Mouse().x);
+        for (int left = 0; left < 20 && context->HoveredId == 0; ++left) user.MoveBy(-1);
+        user.Press(MouseButton::Left);
+        user.MoveBy(now - static_cast<float>(width));
+        user.Release(MouseButton::Left);
         user.Settle();
+        REQUIRE(PartOf({"properties"}).Size.x == static_cast<float>(width));
+        user.MoveBy(takeOut.x - user.Mouse().x, takeOut.y - user.Mouse().y);
         const ImGuiID back = IdOf({"properties", "1", "respawn", "###field.back"});
-        user.MoveOver({"properties", "1", "respawn", "###field.take_out"});
         for (int left = 0; left < 60 && context->HoveredId != back; ++left) user.MoveBy(-1);
         CHECK(user.WidthOf(back) >= SquareSide());
+        const float icons = user.Mouse().x;
+        // Nor does one touch another.
+        for (int apart = 0; apart < 3; ++apart) {
+            CHECK(context->HoveredId == 0);
+            user.MoveBy(-1);
+        }
+        // The button is in their row, or in the next under the value, not under its label.
+        const ImGuiID fill = IdOf({"properties", "1", "respawn", "###field.fill"});
+        const ImRect all = PartOf({"properties"}).Rect();
+        const auto isInRow = [&] {
+            while (context->HoveredId != fill && user.Mouse().x > all.Min.x) user.MoveBy(-4);
+            return context->HoveredId == fill;
+        };
+        if (isInRow()) return true;
+        user.MoveBy(icons - user.Mouse().x, static_cast<float>(SquareSide()) + context->Style.ItemSpacing.y);
+        REQUIRE(isInRow());
+        CHECK(user.Mouse().x - static_cast<float>(user.WidthOf(fill)) > all.Min.x + all.GetWidth() / 3);
+        return false;
+    };
+    int wide = 500;
+    int narrow = 350;
+    REQUIRE(isBesideAt(wide));
+    REQUIRE_FALSE(isBesideAt(narrow));
+    // About the least width it is beside them at is where it would be the first to touch them.
+    while (wide - narrow > 4) {
+        const int middle = (wide + narrow) / 2;
+        (isBesideAt(middle) ? wide : narrow) = middle;
     }
     user.Command(KeyCode::Z);
     user.Activate({"properties", "1", "respawn", "###field.fill"});
@@ -3028,6 +3189,12 @@ TEST_CASE("the build that is asked is chosen in the game's menu; one that is gon
         if (high == 0) high = PartOf({"bar"}).Size.y;
         CHECK((PartOf({"bar"}).Size.y > high) == (width == 900));
     }
+    for (std::int32_t width = 900; width < 1600; width += 10) {
+        CAPTURE(width);
+        user.World().ResourceMut<C::CameraTargetSizes>()->Set(C::kMainTarget, C::TargetSize{{width, 900}, 1.0F});
+        user.Settle();
+        CHECK(PartOf({"bar"}).ScrollMax.x == 0);
+    }
     user.Window().Speak(Language::Japanese);
     choose(elsewhere);
     CHECK_FALSE(Says("このフォルダーには"));
@@ -3210,4 +3377,377 @@ TEST_CASE("a program that hangs is not begun again for what changed, but once af
     user.Until([&] { return ReadFile(described).size() > 1; });
     LookAgain(user);
     CHECK(ReadFile(described).size() == 2);
+}
+
+// ---- the data's workspace
+
+namespace {
+
+// The town, and the kinds of data of the contract's example with their records.
+fs::path MakeTownWithData(const std::string& name) {
+    const auto root = MakeTown(name);
+    const auto content = ContentFolder(root);
+    fs::copy(kContract / "data/content", content, fs::copy_options::recursive | fs::copy_options::overwrite_existing);
+    const fs::path description = DescriptionPath(ProjectFolder(root));
+    std::string text = ReadFile(description);
+    const std::string kinds = ReadFile(kContract / "data/description.json");
+    text.erase(text.rfind('}'));
+    WriteFile(description, text + ", " + kinds.substr(kinds.find("\"records\"")));
+    WriteFile(content / "asset_catalog.json", R"({"version": 1, "assets": [{"id": "sample.map.town", "type": "voxel_map", "path": "maps/town/map.json"}, )" +
+                                                  AssetsOfExample() + "]}");
+    std::string scene = kScene;
+    scene.replace(scene.find("\"rare\""), 6, "\"kit\"");
+    WriteFile(content / kPath, scene);
+    WriteFile(content / "maps/bare.json", R"({"id": "bare", "map": "sample.map.town", "scene": "scenes/bare.json"})");
+    scene.replace(scene.find("801"), 3, "807");
+    WriteFile(content / "scenes/bare.json", scene);
+    return root;
+}
+
+// The game reads every file it is asked about.
+void BuildGameWithData(const fs::path& root, const std::string& problems = "[]") {
+    BuildGame(root);
+    WriteFile(WaitOf(root).parent_path() / "given_answer.json", R"({"schema": "gyo.check_answer", "version": 1, "checked": ["scenes/town.json", "scenes/bare.json",
+        "loot/crate.json", "loot/kit.json", "loot/inn.json", "loot/barn.json", "loot/loot.json", "asset_catalog.json"], "problems": )" + problems + "}");
+}
+
+data::gui::DataWindow& DataOf(User& user) {
+    REQUIRE(user.Window().Data() != nullptr);
+    return *user.Window().Data();
+}
+
+void CopyCrate(User& user, const std::string& id) {
+    REQUIRE(DataOf(user).GoTo("loot/crate.json"));
+    user.Settle();
+    user.Activate({"page", "###copy"});
+    user.Settle();
+    user.Command(KeyCode::A);
+    user.Type(id);
+    user.Tap(KeyCode::Enter);
+    user.Settle();
+}
+
+} // namespace
+
+TEST_CASE("a game without kinds of data has the maps alone; one with them has both, and opens where one was") {
+    const auto bare = MakeTown("window-no-data");
+    {
+        User user(bare, ProjectFolder(bare));
+        user.Settle();
+        CHECK(user.Window().Data() == nullptr);
+        user.Window().Show(true);
+        CHECK_FALSE(user.Window().ShowsData());
+    }
+    const auto root = MakeTownWithData("window-data");
+    {
+        User user(root, ProjectFolder(root));
+        user.Settle();
+        CHECK_FALSE(user.Window().ShowsData());
+        user.Activate({"bar", "###window.data"});
+        user.Settle();
+        CHECK(user.Window().ShowsData());
+        CHECK_FALSE(showsPicture);
+        for (const char* const kind : {"武器", "アイテム", "ドロップ表"}) CHECK(Says(kind));
+        CHECK(DataOf(user).GoTo("loot/kit.json"));
+        user.Settle();
+        CHECK(Says("loot/kit.json"));
+        CHECK_FALSE(DataOf(user).GoTo(kPath));
+    }
+    User user(root);
+    user.Settle();
+    CHECK(user.Window().ShowsData());
+    CHECK(DataOf(user).Place() == "loot/kit.json");
+    CHECK(user.Window().Map() != nullptr); // it is read all the same: there may be a draft of it
+    user.Activate({"bar", "###window.map"});
+    user.Settle();
+    CHECK(user.Map().Document().Map().id == "town");
+    CHECK(showsPicture);
+}
+
+TEST_CASE("one goes back to what was looked at and on again; a new way leaves the old one") {
+    const auto root = MakeTownWithData("window-data-places");
+    User user(root, ProjectFolder(root));
+    user.Window().Show(true);
+    user.Settle();
+    data::gui::DataWindow& data = DataOf(user);
+    const std::string first = data.Place();
+    CHECK_FALSE(data.CanGoBack());
+    CHECK(data.GoTo("loot/kit.json"));
+    CHECK(data.GoTo("loot/kit.json")); // where one is already
+    CHECK(data.GoTo("loot/crate.json"));
+    user.Activate({"bar", "###window.back"});
+    CHECK(data.Place() == "loot/kit.json");
+    user.Activate({"bar", "###window.back"});
+    CHECK(data.Place() == first);
+    CHECK_FALSE(data.CanGoBack());
+    user.Activate({"bar", "###window.on"});
+    CHECK(data.Place() == "loot/kit.json");
+    CHECK(data.GoTo("loot/kit.json"));
+    CHECK(data.CanGoOn()); // that was no new way
+    CHECK(data.GoTo("loot/loot.json"));
+    CHECK_FALSE(data.CanGoOn());
+}
+
+TEST_CASE("a copy is looked at at once and can be named on the map; it is taken back where it is, and brought again from its kind") {
+    const auto root = MakeTownWithData("window-data-copy");
+    BuildGameWithData(root);
+    User user(root, ProjectFolder(root));
+    user.Settle();
+    user.Window().Show(true);
+    CopyCrate(user, "crate"); // which there is
+    CHECK(Says("この ID では複製できません"));
+    CHECK(DataOf(user).WhereKept() == KeptIn::File);
+    user.Tap(KeyCode::Escape);
+    CopyCrate(user, "inn");
+    data::gui::DataWindow& data = DataOf(user);
+    CHECK(data.Place() == "loot/inn.json");
+    CHECK(data.WhereKept() == KeptIn::Nowhere);
+    CHECK(HowOften("未保存") > 1); // not only of all, also of the record
+    CHECK_FALSE(Says("下書き"));
+    const auto isNamed = [&] {
+        const auto& tables = user.Window().Game()->lists.at("loot_tables");
+        return std::ranges::find(tables, "inn") != tables.end();
+    };
+    CHECK(isNamed());
+    user.Command(KeyCode::Z);
+    user.Settle();
+    CHECK(data.Place() == "loot/loot.json");
+    CHECK(data.WhereKept() == KeptIn::File);
+    CHECK_FALSE(isNamed());
+    CHECK_FALSE(data.CanUndo());
+    user.Command(KeyCode::Y);
+    user.Settle();
+    CHECK(data.Place() == "loot/inn.json");
+    CopyCrate(user, "barn");
+    // Of another record the last step is not.
+    REQUIRE(data.GoTo("loot/inn.json"));
+    CHECK_FALSE(data.CanUndo());
+    data.GoBack();
+    data.Undo();
+    user.Settle();
+    CHECK(data.Place() == "loot/loot.json");
+    data.GoBack(); // over the one that is not there any more, and the one it was made from
+    CHECK(data.Place() == "loot/crate.json");
+    data.GoBack();
+    CHECK(data.Place() == "loot/inn.json");
+}
+
+TEST_CASE("one save takes the map and the data, wherever it is asked for, and says what stays out of the game") {
+    const auto root = MakeTownWithData("window-data-save");
+    User user(root, ProjectFolder(root));
+    user.Settle();
+    const auto text = [&](const std::string& path) { return ReadFile(ContentFolder(root) / path); };
+    user.Map().Choose({804});
+    user.Tap(KeyCode::Delete);
+    user.Window().Show(true);
+    CopyCrate(user, "inn");
+    user.Command(KeyCode::S); // the game is not built
+    user.Until([&] { return !user.Window().Saving(); });
+    user.Settle();
+    CHECK(Says("下書きとして保存しました。ゲームがまだビルドされていません"));
+    CHECK(Says("下書き（このパソコンだけ）"));
+    CHECK(DataOf(user).WhereKept() == KeptIn::Draft);
+    CHECK(user.Map().Document().WhereKept() == KeptIn::Draft);
+    BuildGameWithData(root);
+    user.Window().Show(false);
+    user.Settle();
+    user.Command(KeyCode::S);
+    user.Until([&] { return !user.Window().Saving(); });
+    user.Settle();
+    CHECK(DataOf(user).WhereKept() == KeptIn::File);
+    CHECK(user.Map().Document().WhereKept() == KeptIn::File);
+    CHECK(text(kPath).find("\"id\": 804") == std::string::npos);
+    CHECK(text("loot/loot.json").find("inn.json") != std::string::npos);
+    // The data knows of its files' new versions: nothing changed outside.
+    user.Window().Show(true);
+    CopyCrate(user, "barn");
+    user.Command(KeyCode::S);
+    user.Until([&] { return !user.Window().Saving(); });
+    user.Settle();
+    CHECK(DataOf(user).WhereKept() == KeptIn::File);
+    CHECK(HowOften("保存済み") == 2); // of all, and of this save
+}
+
+TEST_CASE("an answer on its way says nothing of data that was changed since") {
+    const auto root = MakeTownWithData("window-data-late");
+    BuildGameWithData(root);
+    WriteFile(WaitOf(root), "");
+    User user(root, ProjectFolder(root));
+    data::gui::DataWindow& data = DataOf(user);
+    user.Until([&] { return fs::exists(WaitOf(root).parent_path() / "asked_paths"); });
+    user.Map().Choose({804});
+    user.Tap(KeyCode::Delete);
+    user.Map().Hear(CheckAnswer{.checked = {}, .problems = {{.path = kPath, .object = 801, .detail = "a"}}});
+    user.Settle();
+    CHECK(user.Map().Wrong().empty());
+    user.Window().Show(true);
+    data.Hear(CheckAnswer{.checked = {}, .problems = {{.path = "loot/kit.json", .detail = "a"}}});
+    user.Settle();
+    CHECK(data.Wrong().size() == 1);
+    (void)data.Asked();
+    CopyCrate(user, "inn");
+    data.Hear(CheckAnswer{});
+    user.Settle();
+    CHECK(data.Wrong().size() == 1); // still the one before it
+    fs::remove(WaitOf(root));
+    user.Until([&] { return data.Wrong().empty(); });
+    // Nor does one from before a save of data, and nothing else may have changed that asks again.
+    const auto saved = [&](const std::string& path) { data.Saved({{path, SaveOutcome{SaveState::Saved, {"save.done", {}}, {}}}}); };
+    saved(kPath);
+    CHECK_FALSE(data.WantsCheck());
+    saved("loot/kit.json");
+    CHECK(data.WantsCheck());
+}
+
+TEST_CASE("changed data is asked about before the window closes or another game opens, not before another map does") {
+    using GYO::Plugins::ImguiToolWindow::CloseAnswer;
+    using GYO::Plugins::ImguiToolWindow::CloseGuard;
+    const auto root = MakeTownWithData("window-data-leave");
+    User user(root, ProjectFolder(root));
+    user.Settle();
+    const auto guard = [&] { return user.World().ResourceMut<CloseGuard>(); };
+    user.Map().Choose({804});
+    user.Tap(KeyCode::Delete);
+    user.Settle();
+    CHECK(guard()->Text().message == "このマップの変更はまだ保存していません。");
+    user.Command(KeyCode::Z);
+    user.Window().Show(true);
+    CopyCrate(user, "inn");
+    CHECK(guard()->Unsaved());
+    CHECK(guard()->Text().message == "データの変更はまだ保存していません。");
+    user.Window().Show(false);
+    user.Settle();
+    user.Activate({"list", "##map"});
+    user.Activate({"##Combo_00", "bare"});
+    user.Settle();
+    CHECK(user.Map().Document().Map().id == "bare");
+    CHECK(DataOf(user).WhereKept() == KeptIn::Nowhere);
+    CHECK(guard()->Unsaved());
+    user.Map().Choose({804});
+    user.Tap(KeyCode::Delete);
+    user.Settle();
+    CHECK(guard()->Text().message == "このマップの変更はまだ保存していません。\nデータの変更はまだ保存していません。");
+    user.Activate({"list", "##map"});
+    user.Activate({"##Combo_00", "town"});
+    user.Settle();
+    CHECK(guard()->Asking());
+    CHECK(guard()->Text().message == "このマップの変更はまだ保存していません。");
+}
+
+TEST_CASE("a click on a problem goes to the record, or to the thing in its map, wherever one is") {
+    const auto root = MakeTownWithData("window-data-problems");
+    BuildGameWithData(root, R"([{"path": "loot/kit.json", "member": "pools[0].rolls", "detail": "a"}, {"path": "scenes/bare.json", "object": 807, "member": "table", "detail": "b"}])");
+    User user(root, ProjectFolder(root));
+    user.Settle();
+    user.Until([&] { return !DataOf(user).Wrong().empty() && !user.Map().Wrong().empty(); });
+    CHECK(DataOf(user).Wrong().size() == 1); // each is said once
+    CHECK(user.Map().Wrong().size() == 1);
+    user.Activate({"bar", "###problems"});
+    CHECK(Says("問題 2"));
+    user.Activate({"problems", "###data0"});
+    user.Settle();
+    CHECK(user.Window().ShowsData());
+    CHECK(DataOf(user).Place() == "loot/kit.json");
+    user.Activate({"problems", "###0"});
+    user.Settle();
+    CHECK_FALSE(user.Window().ShowsData());
+    CHECK(user.Map().Document().Map().id == "bare");
+    CHECK(user.Map().Chosen() == Ids{807});
+}
+
+TEST_CASE("the window closes once the map and the data are both in the game's files") {
+    using GYO::Plugins::ImguiToolWindow::CloseAnswer;
+    using GYO::Plugins::ImguiToolWindow::CloseGuard;
+    const auto root = MakeTownWithData("window-data-close");
+    User user(root, ProjectFolder(root));
+    user.Settle();
+    const auto guard = [&]() -> CloseGuard& { return *user.World().ResourceMut<CloseGuard>(); };
+    const auto closes = [&] { return user.World().ResourceMut<W::WindowRequest>()->close; };
+    for (const bool isBuilt : {false, true}) {
+        if (isBuilt) BuildGameWithData(root);
+        user.Window().Show(false);
+        user.Settle();
+        user.Map().Choose({isBuilt ? 803U : 804U});
+        user.Tap(KeyCode::Delete);
+        user.Window().Show(true);
+        CopyCrate(user, isBuilt ? "barn" : "inn");
+        REQUIRE_FALSE(guard().CloseRequested());
+        guard().Answer(CloseAnswer::Save);
+        user.Settle();
+        if (isBuilt) user.Until(closes);
+        else user.Until([&] { return !user.Window().Saving(); });
+        user.Settle();
+        CHECK(closes() == isBuilt); // drafts are said first
+        const KeptIn kept = isBuilt ? KeptIn::File : KeptIn::Draft;
+        CHECK(user.Map().Document().WhereKept() == kept);
+        CHECK(DataOf(user).WhereKept() == kept);
+    }
+}
+
+TEST_CASE("data is saved also when the map cannot be opened") {
+    const auto root = MakeTownWithData("window-data-alone");
+    WriteFile(ContentFolder(root) / kPath, "{");
+    User user(root, ProjectFolder(root));
+    user.Settle();
+    CHECK(user.Window().Map() == nullptr);
+    user.Window().Show(true);
+    CopyCrate(user, "inn");
+    BuildGameWithData(root);
+    user.Command(KeyCode::S);
+    user.Until([&] { return !user.Window().Saving(); });
+    user.Settle();
+    CHECK(DataOf(user).WhereKept() == KeptIn::File);
+}
+
+TEST_CASE("when the drafts cannot be written, both workspaces say so, and the next save takes both") {
+    const auto root = MakeTownWithData("window-data-not-begun");
+    User user(root, ProjectFolder(root));
+    user.Settle();
+    const Workspace workspace(Utf8(root / "user"), "object_fps_pvp", user.Window().Game()->folder);
+    const fs::path inTheWay = workspace.PathOf(KeptKind::Draft, "loot/inn.json");
+    fs::create_directories(inTheWay / "in the way");
+    user.Map().Choose({804});
+    user.Tap(KeyCode::Delete);
+    user.Window().Show(true);
+    CopyCrate(user, "inn");
+    user.Command(KeyCode::S);
+    user.Settle();
+    CHECK(Says("保存できませんでした"));
+    CHECK(user.Window().ShowsData());
+    CHECK(DataOf(user).WhereKept() == KeptIn::Nowhere);
+    user.Window().Show(false);
+    user.Settle();
+    CHECK(Says("保存できませんでした"));
+    CHECK(user.Map().Document().WhereKept() == KeptIn::Nowhere);
+    fs::remove_all(inTheWay);
+    user.Command(KeyCode::S);
+    user.Until([&] { return !user.Window().Saving(); });
+    CHECK(DataOf(user).WhereKept() == KeptIn::Draft);
+    CHECK(user.Map().Document().WhereKept() == KeptIn::Draft);
+    // Which of two drafts of the map is to stay is asked at the map.
+    REQUIRE(workspace.Keep(KeptKind::Draft, kPath, {std::string(kScene) + "\n", {}}).has_value());
+    user.Window().Show(true);
+    user.Command(KeyCode::S);
+    user.Settle();
+    CHECK_FALSE(user.Window().ShowsData());
+    CHECK(Says("自分の変更を残す"));
+}
+
+TEST_CASE("a draft of data that is put aside is said among the problems, wherever one is; data nobody changed is read again in its place") {
+    const auto root = MakeTownWithData("window-data-aside");
+    const Workspace workspace(Utf8(root / "user"), "object_fps_pvp", Need(OpenProject(ProjectFolder(root))).folder);
+    REQUIRE(workspace.Keep(KeptKind::Draft, "loot/kit.json", {ReadFile(ContentFolder(root) / "loot/crate.json"), {}}).has_value());
+    User user(root, ProjectFolder(root));
+    user.Settle();
+    CHECK_FALSE(user.Window().ShowsData());
+    CHECK(Says("問題 1"));
+    user.Activate({"bar", "###problems"});
+    CHECK(Says("set_aside"));
+    CHECK_FALSE(Says("問題なし")); // the map has none
+    REQUIRE(DataOf(user).GoTo("loot/kit.json"));
+    WriteFile(ContentFolder(root) / "loot/more.json", ReadFile(ContentFolder(root) / "loot/kit.json"));
+    WriteFile(ContentFolder(root) / "loot/loot.json", R"({"version": 1, "tables": ["kit.json", "crate.json", "more.json"]})");
+    WriteFile(ContentFolder(root) / "asset_catalog.json", ReadFile(ContentFolder(root) / "asset_catalog.json") + "\n");
+    user.Until([&] { return DataOf(user).Has("loot/more.json"); });
+    CHECK(DataOf(user).Place() == "loot/kit.json");
 }
