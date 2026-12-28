@@ -69,7 +69,7 @@ GYO::PerformanceOverlay、GYO::Render、GYO::RenderWorld、GYO::CameraRender、G
 - **設定**：`ClientSettings::performanceOverlay`（預設 false），`settings.json` 的可省略鍵 `"performanceOverlay"`（沒有＝false；版本號不變）。
 - **一個開關**：開發者控制台的 `show_performance 0/1`（`src/client/Console.cpp`），打了立刻生效並存檔（`SaveSettingsFile`，沒有路徑時不存）。`ConsoleAccess::Always`：它只顯示機器的數字，不看對局允不允許。控制台只在遊戲中（單人、多人）打得開；主選單與大廳沒有控制台，照存下的值顯示。
 - **和開發者模式無關**：值是 1 就顯示，模式開著或關著都一樣；模式只決定控制台打不打得開。所以模式關著時要關掉它，得先開模式、進控制台打 `show_performance 0`。
-- **量準確的數字**：開開發者模式 → 控制台打 `show_performance 1` → 關掉開發者模式 → 重開遊戲。數字還在，而且不含 GPU 驗證層。開發者模式開著啟動時會要求驗證層（`client_main.cpp`），機器有裝的話，數字含它的成本〔讀，沒有量過多少〕。
+- **量準確的數字**：開開發者模式 → 控制台打 `show_performance 1` → 關掉開發者模式 → 重開遊戲。數字還在，而且不含 GPU 驗證層（前提是沒有設環境變數 `GYO_GPU_VALIDATION`）。開發者模式開著啟動時會要求驗證層（`client_main.cpp`），機器有裝的話，數字含它的成本〔讀，沒有量過多少〕。
 - **接線**：每個畫面的 Frame World 一個 `PreUpdate` 的 System（`FollowPerformanceOverlay`），`ClientSettings::performanceOverlay` 和 `PerformanceOverlayConfig::visible` 不同時寫過去（玩家的設定是唯一的來源；`PerformanceOverlayConfig` 本身也帶過畫面的切換）。
 - **GPU 的行**（`client_main.cpp` 的 `OverlayLines`，只在設定打開時）：Frame World 的 `ExchangeIn` 讀 `SDLGPUStatus`，寫成「標籤＋數值」：GPU 名稱（`DeviceName()`；名稱太長，獨佔一行、數值空，照 Metal HUD 的裝置那一行）與 `Driver`／驅動（`DriverName()`，另起一行，照 Godot 系統資訊把驅動和顯卡名稱分開；名稱比一行長時尾巴會被裁掉，驅動照樣看得到；這兩行由 client 程式庫的 `GpuLines` 組）、`Window`／視窗像素與 present mode、`Record`／上一幀各 pass 錄製的 CPU 時間加總、`GPU done <=`／`LastFrameSeenDone()` 的 `within`（是 device 看到做完的上限，不是 GPU 的時間）。
 

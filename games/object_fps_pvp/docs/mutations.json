@@ -22934,8 +22934,8 @@
     "pvp-settings-page-declaration 4.4"
    ],
    "file": "assets/object_fps_pvp/ui/pvp_settings.json",
-   "find": "         \"text\": {\"binding\": \"value_4\"}, \"point_size\": 28, \"text_color\": {\"color\": \"ink\"}, \"horizontal_align\": \"center\", \"vertical_align\": \"center\", \"pickable\": false, \"visible\": {\"binding\": \"choice_4\"}},\n",
-   "replace": "         \"text\": {\"binding\": \"value_4\"}, \"point_size\": 28, \"text_color\": {\"color\": \"ink\"}, \"horizontal_align\": \"center\", \"vertical_align\": \"center\", \"visible\": {\"binding\": \"choice_4\"}},\n",
+   "find": "         \"text\": {\"binding\": \"value_3\"}, \"point_size\": 28, \"text_color\": {\"color\": \"ink\"}, \"horizontal_align\": \"center\", \"vertical_align\": \"center\", \"pickable\": false, \"visible\": {\"binding\": \"choice_3\"}},\n",
+   "replace": "         \"text\": {\"binding\": \"value_3\"}, \"point_size\": 28, \"text_color\": {\"color\": \"ink\"}, \"horizontal_align\": \"center\", \"vertical_align\": \"center\", \"visible\": {\"binding\": \"choice_3\"}},\n",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: settings: the developer mode*",
    "expect": "pvp-settings-developer-click"
