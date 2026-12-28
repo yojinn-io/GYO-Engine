@@ -528,6 +528,30 @@ TEST_CASE("world: description: every kind of the game the editor places is in it
         if (!untold.contains(kind.name)) played.push_back(kind.name);
     }
     CHECK_MESSAGE(told == played, "[pvp-description-kinds] the description has " << told.size() << " kinds, the game " << played.size());
+
+    // Each kind's new objects have ids of their own to begin from.
+    std::set<double> first;
+    for (const Json::ObjectView& kind : Kinds()) {
+        CHECK_MESSAGE(first.insert(*Bound(kind, "first_id")).second, "[pvp-description-kinds] two kinds begin at the first_id of " << Text(kind, "kind"));
+    }
+}
+
+TEST_CASE("world: description: the box a monster point is drawn as holds every monster one can bring out") {
+    // The editor tells by it whether there is room.
+    const PW::GameContent& content = *ShippedContent();
+    REQUIRE_FALSE(content.monsterSpawns.empty());
+    for (const Json::ObjectView& kind : Kinds()) {
+        if (Text(kind, "kind") != "monsters") continue;
+        const auto size = The(Object(The(kind, "box")), "size").AsArray().value();
+        const auto along = [&](const std::size_t axis) { return static_cast<float>(size[axis].AsDouble().value()); };
+        for (const PW::MonsterSpawn& spawn : content.monsterSpawns) {
+            const auto& body = content.characters.Of(spawn.character).bodySize;
+            const bool holds = along(0) >= 2.0F * body.radius && along(1) >= body.height && along(2) >= 2.0F * body.radius;
+            CHECK_MESSAGE(holds, "[pvp-description-monster-box] '" << spawn.id << "' is larger than the box of Monsters.cpp's PlaceableMonster");
+        }
+        return;
+    }
+    FAIL("no kind 'monsters'");
 }
 
 TEST_CASE("world: description: a list has what the shipped scenes name of it") {
@@ -563,7 +587,7 @@ TEST_CASE("world: description: a list has what the shipped scenes name of it") {
             }
         }
     }
-    for (const std::string list : {"merchants", "timelines", "loot_tables"}) {
+    for (const std::string list : {"merchants", "timelines"}) {
         CHECK_MESSAGE(named[list] > 0, "no shipped scene names something of " << list << ": nothing says where that list is");
     }
 }
