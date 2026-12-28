@@ -10504,8 +10504,9 @@ TEST_CASE("client: multiplayer: on a stage that takes the items and is not in th
     CHECK_MESSAGE((ReadBack(directory).body.items.empty() && ReadBack(directory).record == PC::PlayerRecord{}), "[pvp-res-record-receipt]");
     setup->Shown();
     KillAtMatch(*setup);
+    const K::EntityId own = PlayerOf(GameWorld(*setup->match), 1);
+    REQUIRE_MESSAGE(FramesUntil(*setup, [&] { return setup->Client().Get<PW::PlayerCombat>(own)->life == sim::LifeState::Dead; }, 60), "the premise: the death was seen");
     setup->Frames(60);
-    REQUIRE_MESSAGE(setup->Client().Get<PW::PlayerCombat>(PlayerOf(GameWorld(*setup->match), 1))->respawnTick != 0, "the premise: the death was seen");
     const auto over = [&](const int frames = 400) {
         REQUIRE(FramesUntil(*setup, [&] { const PC::Screen now = setup->Screen().screen; return now == PC::Screen::Lobby || now == PC::Screen::Menu; }, frames));
         const PC::PlayerSave save = ReadBack(directory);
