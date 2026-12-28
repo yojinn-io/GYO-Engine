@@ -6896,8 +6896,8 @@
     "inventory-i2-declaration 7.3"
    ],
    "file": "games/object_fps_pvp/src/world/ItemPlans.cpp",
-   "find": "            const std::uint32_t added = std::min(rest, *definition.stack - *entry->count);",
-   "replace": "            const std::uint32_t added = rest;",
+   "find": "    return std::min(count, most - std::min(most, there));",
+   "replace": "    return there < most ? count : 0;",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: pickups: PlanPickup*",
    "expect": "pu-plan-stack"
@@ -6922,8 +6922,8 @@
     "inventory-i2-declaration 7.3"
    ],
    "file": "games/object_fps_pvp/src/world/ItemPlans.cpp",
-   "find": "            if (entry == nullptr || entry->item.definition != item.definition || !entry->count || *entry->count >= *definition.stack) continue;",
-   "replace": "            if (entry == nullptr || tree.DefinitionOf(entry->item)->ammoCaliber != definition.ammoCaliber || !entry->count || *entry->count >= *definition.stack) continue;",
+   "find": "if (there == nullptr || there->item.definition != what.item.definition || !there->count) continue;",
+   "replace": "if (there == nullptr || into.DefinitionOf(there->item)->ammoCaliber != into.DefinitionOf(what.item)->ammoCaliber || !there->count) continue;",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: pickups: PlanPickup*",
    "expect": "pu-plan-stack"
@@ -11789,8 +11789,8 @@
     "merchant declaration 4.3 (B3), 10.2"
    ],
    "file": "games/object_fps_pvp/src/client/CarriedPlacer.cpp",
-   "find": "PW::PlanPickup(tree_, given, PW::Item{item.definition}",
-   "replace": "PW::PlanPickup(PW::ItemTree(rules_, kRoot, rules_.characters.Player().equipmentSlots, 0, {}), given, PW::Item{item.definition}",
+   "find": "PW::PlanPickup(tree_, Given(), PW::Item{item.definition}",
+   "replace": "PW::PlanPickup(PW::ItemTree(rules_, kRoot, rules_.characters.Player().equipmentSlots, 0, {}), Given(), PW::Item{item.definition}",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: merchants: a box fills the stacks*",
    "expect": "mc-give-merge"
@@ -13573,8 +13573,8 @@
     "inventory-i4-move-declaration 4.3.2"
    ],
    "file": "games/object_fps_pvp/src/world/ItemPlans.cpp",
-   "find": "op.count >= *from.count)) return refuse(ItemRefusal::BadCount);",
-   "replace": "op.count > *from.count)) return refuse(ItemRefusal::BadCount);",
+   "find": "op.count != 0 && op.count < *from.count;",
+   "replace": "op.count != 0 && op.count <= *from.count;",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: item requests: a split makes*",
    "expect": "pvp-i4m-split-count"
@@ -13651,8 +13651,8 @@
     "item-executor-refactor-declaration 4.2"
    ],
    "file": "games/object_fps_pvp/src/world/ItemPlans.cpp",
-   "find": "MoveCount{id, entry->id, added}",
-   "replace": "MoveCount{0, entry->id, added}",
+   "find": "MoveCount{id, onto.stack, onto.count}",
+   "replace": "MoveCount{0, onto.stack, onto.count}",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: pickups: PlanPickup puts a weapon*",
    "expect": "pu\\-plan\\-effects"
@@ -13664,8 +13664,8 @@
     "item-executor-refactor-declaration 4.2"
    ],
    "file": "games/object_fps_pvp/src/world/ItemPlans.cpp",
-   "find": "PlaceItem{id, place.holder, place.slot}",
-   "replace": "PlaceItem{0, place.holder, place.slot}",
+   "find": "PlaceItem{id, holder, takes.slot}",
+   "replace": "PlaceItem{0, holder, takes.slot}",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: pickups: PlanPickup puts a weapon*",
    "expect": "pu\\-plan\\-effects"
@@ -15640,8 +15640,8 @@
     "inventory-i4-ui-declaration 4.7"
    ],
    "file": "games/object_fps_pvp/src/client/CarriedPlacer.cpp",
-   "find": "    if (const std::optional<PW::PlaceProblem> problem = PW::CheckPlace(tree_, placing, into, number)) return problem;",
-   "replace": "    if (const std::optional<PW::PlaceProblem> problem = PW::CheckPlace(tree_, placing, into, number); problem && *problem != PW::PlaceProblem::WrongKind) return problem;",
+   "find": "        takes.problem = PW::CheckPlace(tree_, placing, into, takes.slot);\n",
+   "replace": "        takes.problem = PW::CheckPlace(tree_, placing, into, takes.slot);\n        if (takes.problem == PW::PlaceProblem::WrongKind) takes.problem.reset();\n",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: stash: taken out into a chosen slot*",
    "expect": "the Nailer into the backpack"
@@ -15653,8 +15653,8 @@
     "inventory-i4-ui-declaration 4.7"
    ],
    "file": "games/object_fps_pvp/src/client/CarriedPlacer.cpp",
-   "find": "stacks ? item.count : 0,\n                                               std::vector<PW::CarriedItem>(contents.begin(), contents.end())});",
-   "replace": "stacks ? item.count : 0, {}});",
+   "find": "std::vector<PW::CarriedItem>(contents.begin(), contents.end())});",
+   "replace": "std::vector<PW::CarriedItem>(contents.begin(), contents.begin())});",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: stash: taken out into a chosen slot*",
    "expect": "i4u-stash-slot-contents"
@@ -15744,8 +15744,8 @@
     "inventory-i4-ui-declaration 4.7"
    ],
    "file": "games/object_fps_pvp/src/client/CarriedPlacer.cpp",
-   "find": "                                  moved.slot = slot;\n",
-   "replace": "",
+   "find": "                                      moved.slot = NameOf(into, place.slot);\n",
+   "replace": "                                      if (NameOf(into, place.slot).empty()) moved.slot.clear();\n",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: stash: a carried item moved*",
    "expect": "i4u-stash-move"
@@ -15757,8 +15757,8 @@
     "inventory-i4-ui-declaration 4.7"
    ],
    "file": "games/object_fps_pvp/src/client/CarriedPlacer.cpp",
-   "find": "                                  ContentsOf(into).push_back(std::move(moved));\n                                  Erase(id);\n",
-   "replace": "                                  Erase(id);\n                                  ContentsOf(into).push_back(std::move(moved));\n",
+   "find": "                                      ContentsOf(into).push_back(std::move(moved));\n                                      Erase(id);\n",
+   "replace": "                                      Erase(id);\n                                      ContentsOf(into).push_back(std::move(moved));\n",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: stash: a carried item moved*",
    "expect": "i4u-stash-move"
@@ -17918,8 +17918,8 @@
     "pvp-inventory-ui-layout-declaration 11.9"
    ],
    "file": "games/object_fps_pvp/src/world/ItemPlans.cpp",
-   "find": "    if (const std::optional<PlaceProblem> kept = CheckFits(source, back, from.in, from.slot)) {",
-   "replace": "    if (const std::optional<PlaceProblem> kept = CheckFits(source, back, from.in, from.slot); false) {",
+   "find": "    if (CheckFits(source, back, from.in, from.slot)) return",
+   "replace": "    if (const std::optional<PlaceProblem> kept = CheckFits(source, back, from.in, from.slot); kept && false) return",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: item plans: PlanMove refuses*",
    "expect": "plan\\-slot\\-taken"
@@ -18464,8 +18464,8 @@
     "pvp-stage-item-rules-declaration 2.1"
    ],
    "file": "games/object_fps_pvp/src/world/MoveItems.cpp",
-   "find": "    case ItemOpKind::Move:\n    case ItemOpKind::Split: return PlayerAction::Move;\n    case ItemOpKind::Drop: return PlayerAction::Drop;",
-   "replace": "    case ItemOpKind::Move: return PlayerAction::Move;\n    case ItemOpKind::Split:\n    case ItemOpKind::Drop: return PlayerAction::Drop;",
+   "find": "    case ItemOpKind::Move:\n    case ItemOpKind::Split:\n    case ItemOpKind::Stow: return PlayerAction::Move;\n    case ItemOpKind::Drop: return PlayerAction::Drop;",
+   "replace": "    case ItemOpKind::Move:\n    case ItemOpKind::Stow: return PlayerAction::Move;\n    case ItemOpKind::Split:\n    case ItemOpKind::Drop: return PlayerAction::Drop;",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: player actions: with no rule of the stage*",
    "expect": "pvp-act-always-match"
@@ -18705,32 +18705,6 @@
    "expect": "pvp\\-safe\\-client\\-save"
   },
   {
-   "id": "pvp-pack-full-anywhere",
-   "what": "a pack goes into a chest with items in it",
-   "guards": [
-    "pvp-pack-rules-declaration 5"
-   ],
-   "file": "games/object_fps_pvp/src/world/ItemPlans.cpp",
-   "find": "    if (what.height > 1 && !KeepsContents(into.Rules(), *definition, slots)) return PlaceProblem::NotEmpty;\n",
-   "replace": "",
-   "target": "gyo_object_fps_pvp_world_tests",
-   "cases": "world: item plans: the pack worn goes to the ground*",
-   "expect": "pvp\\-pack\\-not\\-empty"
-  },
-  {
-   "id": "pvp-pack-full-worn-only",
-   "what": "a pack with items in it goes nowhere but on a back",
-   "guards": [
-    "pvp-pack-rules-declaration 5"
-   ],
-   "file": "games/object_fps_pvp/src/world/ItemPlans.cpp",
-   "find": "!KeepsContents(into.Rules(), *definition, slots)",
-   "replace": "!HoldsIn(into.Rules(), *definition, &slots[slot - 1])",
-   "target": "gyo_object_fps_pvp_world_tests",
-   "cases": "world: item plans: a pack leaves the back*",
-   "expect": "pvp\\-pack\\-full\\-pocket"
-  },
-  {
    "id": "pvp-pack-entry-full",
    "what": "the entry refuses a pack not worn with items in it",
    "guards": [
@@ -18742,19 +18716,6 @@
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: the entry's plan refuses inside a container*",
    "expect": "pvp\\-pack\\-full\\-carried"
-  },
-  {
-   "id": "pvp-pack-swap-said-taken",
-   "what": "a pack not empty that would change places is told of as a taken slot",
-   "guards": [
-    "pvp-pack-rules-declaration 5"
-   ],
-   "file": "games/object_fps_pvp/src/world/ItemPlans.cpp",
-   "find": "*kept == PlaceProblem::NotEmpty ? ItemRefusal::NotEmpty : ItemRefusal::SlotTaken",
-   "replace": "*kept == PlaceProblem::NotEmpty ? ItemRefusal::SlotTaken : ItemRefusal::SlotTaken",
-   "target": "gyo_object_fps_pvp_world_tests",
-   "cases": "world: item plans: the pack worn goes to the ground*",
-   "expect": "pvp\\-pack\\-not\\-empty"
   },
   {
    "id": "pvp-pack-pocket-before-back",
@@ -18880,8 +18841,8 @@
     "pvp-pack-rules-declaration 5"
    ],
    "file": "games/object_fps_pvp/src/client/Stash.cpp",
-   "find": "        placer.PlaceIn(PW::PickupContent{*takeable, stashed.rounds, stashed.count}, stashed.contents, holder, slot);",
-   "replace": "        placer.PlaceIn(PW::PickupContent{*takeable, stashed.rounds, stashed.count}, {}, holder, slot);",
+   "find": "placer.PlaceIn(PW::PickupContent{*takeable, stashed.rounds, stashed.count}, stashed.contents, holder, slot);",
+   "replace": "placer.PlaceIn(PW::PickupContent{*takeable, stashed.rounds, stashed.count}, {}, holder, slot);",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: stash: a pack goes into a pocket*",
    "expect": "pvp\\-pack\\-old\\-stash"
@@ -18932,8 +18893,8 @@
     "pvp-pack-rules-declaration 6"
    ],
    "file": "games/object_fps_pvp/src/world/ItemPlans.cpp",
-   "find": "        plan.effect = DetachItem{op.item};\n",
-   "replace": "        if (source.HeightOf(op.item) > 1) return refuse(ItemRefusal::NotEmpty);\n        plan.effect = DetachItem{op.item};\n",
+   "find": "        plan.effects = {DetachItem{op.item}};\n",
+   "replace": "        if (source.HeightOf(op.item) > 1) return refuse(ItemRefusal::NotEmpty);\n        plan.effects = {DetachItem{op.item}};\n",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: item plans: the pack worn goes to the ground*",
    "expect": "pvp\\-pack\\-whole|\\[plan\\]"
@@ -20739,8 +20700,8 @@
     "pvp-own-drop-known-declaration 1"
    ],
    "file": "games/object_fps_pvp/src/world/MoveItems.cpp",
-   "find": "detach != nullptr && plan.from == Reached::Own) {",
-   "replace": "detach != nullptr) {",
+   "find": "detach != nullptr && from == Reached::Own) {",
+   "replace": "detach != nullptr && from <= Reached::Searched) {",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: search: own drop: a pouch*",
    "expect": "pvp\\-own\\-drop\\-carried"

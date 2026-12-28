@@ -315,8 +315,14 @@ TEST_CASE("world: item plans: a stow fills the stacks of its kind in the contain
         CHECK_MESSAGE((made->from == 11 && made->holder == 20 && made->slot == 3 && made->count == 5 && plan.left == 0), "[pvp-stow-count] what is left of the count");
         plan = p.Plan(own, nullptr, Stow(11, 20, 15));
         CHECK_MESSAGE((plan.effects.size() == 1U && counts(plan) == (Onto{{22, 15}}) && plan.left == 0), "[pvp-stow-count] merged, whole");
-        for (const std::uint32_t count : {50U, 51U}) CHECK_MESSAGE(p.Refused(own, nullptr, Stow(11, 20, count)) == PW::ItemRefusal::BadCount, "[pvp-stow-count] not less than all of it");
+        for (const std::uint32_t count : {50U, 51U, 0xFFFFFFFFU}) CHECK_MESSAGE(p.Refused(own, nullptr, Stow(11, 20, count)) == PW::ItemRefusal::BadCount, "[pvp-stow-count] not less than all of it");
         CHECK_MESSAGE(p.Plan(own, nullptr, Stow(21, 20)).effects.empty(), "[pvp-stow-inside] in it already: nothing");
+        // A slot named, there or not: as any other field an operation does not use.
+        PW::ItemOp named = Stow(11, 20);
+        named.slot = 0xFFFFFFFFU;
+        plan = p.Plan(own, nullptr, named);
+        place = std::get_if<PW::PlaceItem>(&plan.effects.back());
+        CHECK_MESSAGE((place != nullptr && place->slot == 3), "[pvp-stow-slot] the authority chooses");
     }
     SUBCASE("no room for all of it: what does not fit stays; for none of it: refused") {
         std::vector<PW::HeldEntry> held{fifty};
@@ -330,7 +336,7 @@ TEST_CASE("world: item plans: a stow fills the stacks of its kind in the contain
         const PW::ItemTree own = p.Own();
         CHECK_MESSAGE(p.Refused(own, nullptr, Stow(11, Plans::kWearer)) == PW::ItemRefusal::NoSuchSlot, "[pvp-stow-root] the player itself");
         CHECK_MESSAGE(p.Refused(own, nullptr, Stow(12, 11)) == PW::ItemRefusal::NoSuchSlot, "[pvp-stow-root] no container");
-        CHECK_MESSAGE(p.Refused(own, nullptr, Stow(11, 999)) == PW::ItemRefusal::OutOfReach, "[pvp-stow-root] in no tree reached");
+        for (const K::EntityId none : {K::EntityId{0}, K::EntityId{999}}) CHECK_MESSAGE(p.Refused(own, nullptr, Stow(11, none)) == PW::ItemRefusal::OutOfReach, "[pvp-stow-root] in no tree reached");
         CHECK_MESSAGE(std::holds_alternative<PW::PlaceItem>(p.Plan(own, nullptr, Stow(11, 10)).effects.back()), "[pvp-stow-worn] into the one worn as well");
         const PW::ItemTree two = wearer({{10, kBackpack, p.pack, std::nullopt, Plans::kWearer}});
         for (const auto& [item, into] : {std::pair{20, 10}, std::pair{10, 20}, std::pair{20, 20}}) {

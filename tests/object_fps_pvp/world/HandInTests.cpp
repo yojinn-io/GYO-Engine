@@ -1735,6 +1735,10 @@ TEST_CASE("world: item requests: the codecs read back what they write; an operat
     const PW::ItemRequest request{0xFEDCBA9876543210ULL, PW::ItemOp{PW::ItemOpKind::Split, 41, 42, 3, 7}};
     PW::ItemRequest back;
     CHECK_MESSAGE((RoundTrip(PW::ItemRequestCodec(), request, back) && back == request), "[pvp-i4m-wire-round-trip] the request");
+    const PW::ItemRequest stow{12, PW::ItemOp{PW::ItemOpKind::Stow, 41, 42, 0, 0xFFFFFFFFU}};
+    CHECK_MESSAGE((RoundTrip(PW::ItemRequestCodec(), stow, back) && back == stow), "[pvp-stow-wire] a stow, any count: the rules say what is too many");
+    // An end without Stow is told so as it connects (the version is in the registration's hash: [nc-hash], [nc-mismatch]).
+    CHECK_MESSAGE(PW::ItemRequestCodec().version == 2, "[pvp-stow-wire] another version than before Stow");
     for (const PW::ItemRefusal refused : {PW::ItemRefusal::NoPlayer, PW::ItemRefusal::BadCount, PW::ItemRefusal::NotRevealed, PW::ItemRefusal::WornFromSave,
                                          PW::ItemRefusal::NotAllowedHere}) {
         const PW::ItemRequestResult result{0, 9, refused, 0};
