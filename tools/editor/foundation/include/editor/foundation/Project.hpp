@@ -40,6 +40,7 @@ struct Project final {
     // Which content each id is; none when it cannot be read.
     std::optional<GYO::Engine::Asset::Content> catalogs;
     ListIds lists;
+    RecordAt recordAt{}; // of the data that is open; none: what goes through a record is not known
     std::optional<PlayerSize> player;
     // What could not be read of the above; the rest is there.
     Problems problems;
