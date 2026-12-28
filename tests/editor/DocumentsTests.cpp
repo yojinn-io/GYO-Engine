@@ -184,7 +184,10 @@ TEST_CASE("chances are those asked for, also after a step back, and what is take
 
     CHECK_FALSE(open.SetChance(kKit, kEntries + "[0]", 0.5).has_value()); // alone
     CHECK_FALSE(open.SetChance(kCrate, kEntries + "[0]", 0.5, 0).has_value());
-    CHECK_FALSE(open.SetChance(kCrate, kEntries + "[9]", 0.5).has_value());
+    for (const std::string& row : Said{"[3]", "[9]"}) { // it has three
+        CHECK_FALSE(open.SetChance(kCrate, kEntries + row, 0.5).has_value());
+        CHECK_FALSE(open.RemoveRow(kCrate, kEntries + row).has_value());
+    }
     CHECK_FALSE(open.RemoveRow(kCrate, kEntries + "[0]", 9).has_value());
     CHECK_FALSE(open.SetChance(kSmith, "offers[0]", 0.5).has_value());
     CHECK_FALSE(open.ChancesOf("loot/gone.json", kEntries).has_value());
@@ -192,9 +195,11 @@ TEST_CASE("chances are those asked for, also after a step back, and what is take
     CHECK_FALSE(open.AddRow(kSmith, "offers", {}, 0.5).has_value());
     for (const std::string& row : Said{"[]", "[99999999999999999999]", "[1", "[-1]", "[1].", ""}) CHECK_FALSE(open.SetChance(kCrate, kEntries + row, 0.5).has_value());
     CHECK_FALSE(open.RemoveRow(kCrate, "pools").has_value());
-    REQUIRE(open.Set(kCrate, kEntries + "[0].weight", "0").has_value());
-    CHECK_FALSE(open.SetChance(kCrate, kEntries + "[1]", 0.5).has_value());
-    CHECK_FALSE(open.ChancesOf(kCrate, kEntries).has_value());
+    for (const std::string& none : Said{"null", "0"}) {
+        REQUIRE(open.Set(kCrate, kEntries + "[0].weight", none).has_value());
+        CHECK_FALSE(open.SetChance(kCrate, kEntries + "[1]", 0.5).has_value());
+        CHECK_FALSE(open.ChancesOf(kCrate, kEntries).has_value());
+    }
     CHECK(open.RemoveRow(kCrate, kEntries + "[0]").has_value()); // what is wrong can go
 }
 
