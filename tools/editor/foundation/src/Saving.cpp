@@ -161,7 +161,8 @@ std::optional<PendingSave::Outcomes> PendingSave::Poll(const Clock::time_point n
     auto outcomes = Unanswered({"save.draft_changing", {}}, Error::Make(ErrorCode::ChangedOutside, "the game's files have changed meanwhile"), (*plan)->drafts);
     for (const auto& one : (*plan)->there) {
         const auto outcome = outcomes.find(one.first);
-        if (outcome != outcomes.end() && !isAsRead(one)) outcome->second = SaveOutcome{SaveState::ChangedOutside, {"save.open_again", {}}, one.second};
+        if (outcome == outcomes.end() || isAsRead(one)) continue;
+        outcome->second = SaveOutcome{SaveState::ChangedOutside, {"save.open_again", {}}, outcome->second->base};
     }
     return outcomes;
 }
