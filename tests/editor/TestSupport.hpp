@@ -16,6 +16,20 @@ namespace editor_tests {
 
 inline const std::filesystem::path kContract = GYO_EDITOR_CONTRACT;
 
+// The entries of an asset catalog for every file of the contract's example of data.
+inline std::string AssetsOfExample() {
+    const std::filesystem::path content = kContract / "data/content";
+    std::string assets;
+    for (const auto& one : std::filesystem::recursive_directory_iterator(content)) {
+        if (!one.is_regular_file()) continue;
+        const std::string path = one.path().lexically_relative(content).generic_string();
+        std::string id = path.substr(0, path.size() - 5);
+        std::ranges::replace(id, '/', '.');
+        assets += (assets.empty() ? "" : ", ") + (R"({"id": "example.)" + id + R"(", "type": "text", "path": ")" + path + "\"}");
+    }
+    return assets;
+}
+
 inline std::string ReadFile(const std::filesystem::path& path) {
     std::ifstream in(path, std::ios::binary);
     REQUIRE(in.good());

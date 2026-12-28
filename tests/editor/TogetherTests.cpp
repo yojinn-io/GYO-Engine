@@ -4,7 +4,7 @@
 #include "editor/level/Level.hpp"
 
 #include "RecordsExample.hpp"
-#include "TestSupport.hpp"
+#include "TownMap.hpp"
 
 #include <array>
 #include <atomic>
@@ -53,8 +53,9 @@ struct Both final {
     Example example;
     // The catalog is there before anything is opened.
     std::shared_ptr<const Project> project = [this] {
-        example.Write("asset_catalog.json", R"({"version": 1, "assets": [{"id": "example.loot.crate", "type": "text", "path": "loot/crate.json"},
-            {"id": "example.loot.kit", "type": "text", "path": "loot/kit.json"}]})");
+        WriteTownMap(example.root / "content");
+        example.Write("asset_catalog.json", R"({"version": 1, "assets": [{"id": "example.map.town", "type": "voxel_map", "path": "maps/town/map.json"}, )" +
+                                                AssetsOfExample() + "]}");
         return std::make_shared<const Project>(Need(OpenProject(Utf8(example.root))));
     }();
     level::Level map = Need(level::Level::Open(project, Kept(), "town"));

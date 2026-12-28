@@ -416,6 +416,7 @@ TEST_CASE("an index that was written once of its two times is finished by the ne
     while (session.Waiting()) session.Poll({});
     CHECK(project.Text(kLoot).find("inn.json") != std::string::npos);
     CHECK(project.Text(kLoot).find("barn.json") != std::string::npos);
+    session.save.emplace(std::make_shared<const Project>(Need(OpenProject(Utf8(project.example.root)))), project.Kept(), &PlanSave);
     CHECK(Save(session).at(kLoot).state == SaveState::Saved);
     CHECK(project.Text(kLoot).find("inn.json") == std::string::npos);
     CHECK_FALSE(project.Has(kInn));

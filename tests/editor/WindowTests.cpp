@@ -3385,8 +3385,8 @@ fs::path MakeTownWithData(const std::string& name) {
     const std::string kinds = ReadFile(kContract / "data/description.json");
     text.erase(text.rfind('}'));
     WriteFile(description, text + ", " + kinds.substr(kinds.find("\"records\"")));
-    WriteFile(content / "asset_catalog.json", R"({"version": 1, "assets": [{"id": "sample.map.town", "type": "voxel_map", "path": "maps/town/map.json"},
-        {"id": "example.loot.crate", "type": "text", "path": "loot/crate.json"}, {"id": "example.loot.kit", "type": "text", "path": "loot/kit.json"}]})");
+    WriteFile(content / "asset_catalog.json", R"({"version": 1, "assets": [{"id": "sample.map.town", "type": "voxel_map", "path": "maps/town/map.json"}, )" +
+                                                  AssetsOfExample() + "]}");
     std::string scene = kScene;
     scene.replace(scene.find("\"rare\""), 6, "\"kit\"");
     WriteFile(content / kPath, scene);
