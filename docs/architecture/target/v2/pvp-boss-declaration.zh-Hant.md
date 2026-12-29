@@ -475,6 +475,11 @@ M2 的三個 PR 都合併了，D1～D8 對過程式。**第 4、5 節的資料�
 
 **接點**：[#719](https://github.com/yojinn-io/GYO-Engine/pull/719)（怪物繞路）目前只改 `PvpWorld.cpp` 的地圖載入，不改移動與射線；這個 PR 改 `JudgeShots` 的射線型別。[#701](https://github.com/yojinn-io/GYO-Engine/pull/701) 改同一個函式，後合併的跟上。
 
+**和撤離圖尋路面的先後**（怪物繞路的卡，2026-12-30）：尋路的面要知道這隻怪物的盒子，測試兩個方向都查（盒子沒寫、寫了卻沒有東西，都失敗）。
+
+- 這個 PR 先合併：由繞路的卡烘撤離圖時加上，這裡不用做事。
+- 撤離圖的尋路面先合併：這個 PR 要在 `maps-src/kiriyu_extraction_250m.nav.json` 的 `solids` 加這個盒子並重烘（步驟在 `docs/object_fps_pvp/assets.zh-Hant.md` 第 3.0 節，隨 #719 進來）。跟上 master 時先查這個檔在不在。
+
 ---
 
 ## 10. 判定、突變、停止條件
