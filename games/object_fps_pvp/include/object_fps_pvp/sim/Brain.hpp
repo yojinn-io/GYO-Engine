@@ -52,7 +52,12 @@ struct LookAround final {
     float turns = 0.0F;
     friend bool operator==(const LookAround&, const LookAround&) = default;
 };
-using BrainAction = std::variant<Stand, GoTo, FaceTarget, LookAround>;
+// It stands and deals one of its kind's attacks, by its name (sim::MeleeAttack), once that may begin again.
+struct Attack final {
+    std::string name;
+    friend bool operator==(const Attack&, const Attack&) = default;
+};
+using BrainAction = std::variant<Stand, GoTo, FaceTarget, LookAround, Attack>;
 
 enum class BrainConditionKind : std::uint8_t {
     SeesTarget,
@@ -62,6 +67,8 @@ enum class BrainConditionKind : std::uint8_t {
     NoTarget,
     // It sees it, and between the two bodies are at most value metres over the ground.
     TargetWithin,
+    // It sees it, attack may begin again, and it is where that would go (sim::Aimed), however far.
+    AttackReady,
     // Since it last thought.
     Heard,
     Hurt,
@@ -75,6 +82,8 @@ enum class BrainConditionKind : std::uint8_t {
 struct BrainCondition final {
     BrainConditionKind is = BrainConditionKind::SeesTarget;
     double value = 0.0;
+    // AttackReady's: the attack's name.
+    std::string attack{};
     friend bool operator==(const BrainCondition&, const BrainCondition&) = default;
 };
 
@@ -137,8 +146,10 @@ struct Brain final {
     friend bool operator==(const Brain&, const Brain&) = default;
 };
 
-// Whether some action of it takes legs (every one but stand).
+// Whether some action of it takes legs (every one but stand and attack).
 [[nodiscard]] bool Moves(const Brain& brain) noexcept;
+// The attacks it names, in what it does and in what it asks.
+[[nodiscard]] std::vector<std::string> AttacksOf(const Brain& brain);
 
 // Reads a brain's file. nullopt with error, naming the state: not version 1; a member, a condition or an action it does
 // not know; one missing; an id not of 1 to kMaxContentIdBytes bytes; a number that is not finite and positive (hearing
@@ -170,6 +181,8 @@ struct BrainFacts final {
     bool seesTarget = false;
     std::uint64_t seenTick = 0;
     float targetDistance = std::numeric_limits<float>::infinity();
+    // The attacks AttackReady holds for.
+    std::vector<std::string_view> readyAttacks{};
     float healthShare = 1.0F;
     bool heard = false;
     bool hurt = false;

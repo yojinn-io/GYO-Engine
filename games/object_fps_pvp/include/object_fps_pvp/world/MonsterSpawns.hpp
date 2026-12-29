@@ -33,8 +33,8 @@ struct MonsterSpawn final {
 
 // Reads an entry's file against the kinds of character and the brains. nullopt with error: not version 2; a member missing
 // or unknown; an id not of 1 to sim::kMaxContentIdBytes bytes; a character that is not in the list or is the players'; one
-// with a model (nothing poses a monster yet, and its shapes hang on bones); a brain that is not in the list, or one that
-// goes or turns (sim::Moves) for a character without a movement.
+// with a model (nothing poses a monster yet, and its shapes hang on bones); a brain that is not in the list, one that
+// goes or turns (sim::Moves) for a character without a movement, or one that names an attack the character has not.
 [[nodiscard]] std::optional<MonsterSpawn> ParseMonsterSpawn(std::string_view text, const character::CharacterTable& characters,
                                                             std::span<const sim::Brain> brains, std::string& error);
 

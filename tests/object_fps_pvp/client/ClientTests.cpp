@@ -31,6 +31,7 @@
 #include "object_fps_pvp/world/Interaction.hpp"
 #include "object_fps_pvp/world/ItemTree.hpp"
 #include "object_fps_pvp/world/LootChests.hpp"
+#include "object_fps_pvp/world/MonsterStrike.hpp"
 #include "object_fps_pvp/world/Monsters.hpp"
 #include "object_fps_pvp/world/NetChannels.hpp"
 #include "object_fps_pvp/world/PortalScene.hpp"
@@ -9406,13 +9407,15 @@ constexpr GYO::Engine::Math::Vec3 kMonsterAt{2.5F, 0.0F, 12.0F};
 // beside: another spawn, five metres to its side (empty: none).
 std::shared_ptr<const PW::GameContent> MonsterContent(const std::string& spawn, const std::string& beside = {}) {
     const ContentFolder folder;
-    folder.Kind("hooded_spirit", R"({"version": 10, "body": {"height": 2.4, "radius": 0.5, "eye_height": 1.6},
+    folder.Kind("hooded_spirit", R"({"version": 11, "body": {"height": 2.4, "radius": 0.5, "eye_height": 1.6},
         "health": {"maximum_hp": 150, "parts": [{"name": "body", "permille": 1000}, {"name": "core", "permille": 2000, "critical": true}]},
-        "remains_seconds": 1, "blocks": {"body": [0.2, 0.2, 0.3], "core": [1, 0.4, 0]}})",
+        "remains_seconds": 1, "blocks": {"body": [0.2, 0.2, 0.3], "core": [1, 0.4, 0]},
+        "attacks": [{"name": "slam", "damage": 25, "reach_metres": 1, "arc_degrees": 60, "windup_seconds": 0.8, "recovery_seconds": 0.6,
+                     "cooldown_seconds": 2}]})",
                 R"({"version": 2, "shapes": [
         {"part": "body", "kind": "box", "offset": [0, 1.2, 0], "half": [0.5, 1.2, 0.5]},
         {"part": "core", "kind": "box", "offset": [0, 1.6, 0.5], "half": [0.15, 0.15, 0.1]}]})");
-    folder.Kind("totem", R"({"version": 10, "body": {"height": 2.6, "radius": 0.3, "eye_height": 1.6},
+    folder.Kind("totem", R"({"version": 11, "body": {"height": 2.6, "radius": 0.3, "eye_height": 1.6},
         "health": {"maximum_hp": 400, "parts": [{"name": "base", "permille": 500}, {"name": "mask", "permille": 1000, "critical": true},
             {"name": "crown", "permille": 0}]},
         "remains_seconds": 1, "blocks": {"base": [0, 0.5, 0], "mask": [0.5, 0.5, 0.5], "crown": [0.5, 0.5, 0]}})",
@@ -9742,6 +9745,66 @@ TEST_CASE("client: monsters: an own shot at a monster's weak part shows the head
     const auto killed = game.Click();
     REQUIRE(!game.Match().Get<PW::MonsterHealth>(game.monster)->Alive());
     CHECK_MESSAGE(game.Saw(killed, marker.kill->color), "[mb-client-kill] the kill's colour");
+}
+
+TEST_CASE("client: monsters: an attack is told for its windup, over the hits it takes meanwhile, and not once it is dead") {
+    using object_fps_pvp::present::BlockLook;
+    MonsterSetup game;
+    Setup& setup = game.setup;
+    K::World& client = setup.Client();
+    const GYO::Engine::Math::Vec3 color = ColorsOf(client, game.monster)[0];
+    const auto look = [&](const BlockLook one) { return FaceOf(client, BoxesOf(client).at(0), 0) == FaceColor(setup, color, one, 0); };
+    REQUIRE(FaceColor(setup, color, BlockLook::Windup, 0) != FaceColor(setup, color, BlockLook::Hit, 0));
+    REQUIRE(look(BlockLook::Whole));
+    // It begins one now; it is shot all through it.
+    game.Match().Insert(game.monster, PW::MonsterAct{0, TickOf(game.Match())});
+    int told = 0, begun = -1, ended = -1;
+    for (int frame = 0; frame < 120; ++frame) {
+        if (frame % 4 == 0 && frame < 100) game.Match().GetMut<PW::MonsterHealth>(game.monster)->hp -= 1'000;
+        setup.Frame();
+        if (!look(BlockLook::Windup)) continue;
+        ++told;
+        if (begun < 0) begun = frame;
+        ended = frame;
+    }
+    REQUIRE_MESSAGE(begun >= 0, "[ms-client-windup] it is told");
+    CHECK_MESSAGE(told == ended - begun + 1, "[ms-client-windup-over-hit] all along: " << told << " of " << ended - begun + 1 << " frames");
+    // (0.8 s at 60 frames a second; it begins to be seen a little after it began.)
+    CHECK_MESSAGE((ended >= 48 && ended <= 48 + 16), "[ms-client-windup] until the blow, on the timeline it is shown on: frame " << ended);
+    CHECK_MESSAGE(told >= 40, "[ms-client-windup] " << told);
+    // Another, and it dies in the middle of it.
+    *game.Match().GetMut<PW::MonsterAct>(game.monster) = PW::MonsterAct{0, TickOf(game.Match())};
+    setup.Frames(24);
+    REQUIRE(look(BlockLook::Windup));
+    game.Match().GetMut<PW::MonsterHealth>(game.monster)->hp = 0;
+    game.Match().GetMut<PW::MonsterHealth>(game.monster)->deathTick = TickOf(game.Match());
+    setup.Frames(14);
+    CHECK_MESSAGE(look(BlockLook::Dead), "[ms-client-windup-dead]");
+}
+
+TEST_CASE("client: monsters: the arc of a hit points to the monster that struck") {
+    MonsterSetup game;
+    Setup& setup = game.setup;
+    // Off to the side, where the look is not.
+    game.Match().GetMut<PW::MonsterBody>(game.monster)->feet.x += 3.0F;
+    setup.Frames(30);
+    game.Match().GetMut<PW::HitLog>(game.own)->hits.push_back(PW::Hit{TickOf(game.Match()), game.monster, sim::HitPart{1}});
+    game.Match().GetMut<PW::PlayerCombat>(game.own)->hp -= 25'000;
+    setup.Frames(8);
+    const PW::PlayerBody& own = *setup.Client().Get<PW::PlayerBody>(game.own);
+    const GYO::Engine::Math::Vec3 to = setup.Client().Get<PW::MonsterBody>(game.monster)->feet - own.feet;
+    const float bearing = GYO::Engine::Math::WrapRadians(std::atan2(to.x, to.z) - own.yaw);
+    REQUIRE(std::abs(bearing) > 0.3F);
+    // The arc of dots (ui/hit_feedback.json: seven, four corners each).
+    const R::Shape2d* arc = nullptr;
+    for (const K::EntityId id : setup.Client().Keys<R::Shape2d>()) {
+        const auto* shape = setup.Client().Get<R::Shape2d>(id);
+        if (setup.Client().Get<R::Sprite>(id) == nullptr && shape->vertices.size() == 7 * 4) arc = shape;
+    }
+    REQUIRE_MESSAGE(arc != nullptr, "[ms-client-direction]");
+    GYO::Engine::Math::Vec2 middle{};
+    for (const auto& vertex : arc->vertices) middle = middle + vertex.position;
+    CHECK_MESSAGE(GYO::Engine::Math::WrapRadians(std::atan2(middle.x, middle.y) - bearing) == doctest::Approx(0.0F).epsilon(0.05), "[ms-client-direction]");
 }
 
 TEST_CASE("client: monsters: an own hit on a monster sounds at it") {
