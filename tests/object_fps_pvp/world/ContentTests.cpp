@@ -215,7 +215,7 @@ TEST_CASE("world: the character's body is read from its file into the rig: the b
     REQUIRE_MESSAGE(shipped.has_value(), error);
     CHECK(shipped->characters.Player().bodySize == ShippedContent()->characters.Player().bodySize);
     CHECK(shipped->characters.Player().rig->scale == ShippedContent()->characters.Player().rig->scale);
-    folder.Character("13", R"({"height": 2.7, "radius": 0.3, "eye_height": 2.4, "crouch_height": 1.5, "crouch_eye_height": 1.3})");
+    folder.Character("14", R"({"height": 2.7, "radius": 0.3, "eye_height": 2.4, "crouch_height": 1.5, "crouch_eye_height": 1.3})");
     const auto tall = PW::LoadGameContent(folder.root.string(), error);
     REQUIRE_MESSAGE(tall.has_value(), error);
     const object_fps_pvp::sim::BodySize& body = tall->characters.Player().bodySize;

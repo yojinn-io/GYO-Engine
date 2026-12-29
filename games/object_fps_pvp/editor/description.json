@@ -393,6 +393,28 @@
         {"name": "turn_on", "label": {"ja": "オンにする", "en": "Turn on"}},
         {"name": "turn_off", "label": {"ja": "オフにする", "en": "Turn off"}}
       ]
+    },
+    {
+      "kind": "areas",
+      "label": {
+        "ja": "エリア",
+        "en": "Area"
+      },
+      "icon": "condition",
+      "first_id": 1101,
+      "at": "at",
+      "yaw": "yaw",
+      "box": {
+        "size": "size",
+        "pivot": [0.5, 0.0, 0.5],
+        "color": [0.35, 0.6, 0.85]
+      },
+      "against_wall": false,
+      "fields": [
+        {"name": "at", "type": "position", "label": {"ja": "位置", "en": "Position"}, "unit": "m"},
+        {"name": "yaw", "type": "angle", "label": {"ja": "向き", "en": "Direction"}, "initial": 0.0},
+        {"name": "size", "type": "size", "label": {"ja": "大きさ", "en": "Size"}, "unit": "m", "initial": [10.0, 5.0, 10.0]}
+      ]
     }
   ],
   "records": [

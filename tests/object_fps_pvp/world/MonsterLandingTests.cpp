@@ -101,7 +101,7 @@ const PW::GameContent& Kinds() {
         for (const auto& [id, character] : std::vector<std::pair<std::string, std::string>>{
                  {"pounder", "pounder"}, {"tapper", "tapper"}, {"eager", "tapper"}, {"sweeper", "sweeper"}, {"marker", "marker"},
                  {"slapper", "slapper"}, {"wild", "slapper"}, {"crawler", "crawler"}}) {
-            folder.Write("spawns/" + id + ".json", R"({"version": 2, "id": ")" + id + R"(", "character": ")" + character + R"(", "brain": ")" + id + "\"}");
+            folder.Write("spawns/" + id + ".json", R"({"version": 3, "id": ")" + id + R"(", "character": ")" + character + R"(", "brain": ")" + id + "\"}");
         }
         folder.Write("spawns/spawns.json", R"({"version": 1, "spawns": ["pounder.json", "tapper.json", "eager.json", "sweeper.json", "marker.json", "slapper.json", "wild.json", "crawler.json"]})");
         folder.BareArena();
