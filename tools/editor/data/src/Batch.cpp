@@ -412,19 +412,17 @@ void Batch::CheckIndexes(Reasons& reasons) const {
 }
 
 void Batch::CheckRemovals(Reasons& reasons) const {
-    const auto isOf = [](const std::vector<Use>& uses, const std::string& path) { return std::ranges::find(uses, path, &Use::path) != uses.end(); };
     const std::set<std::string> stays = HeldPaths();
     for (const Moving& one : moving_) {
         const Entry* const entry = one.part.text ? nullptr : ListedIn(now_, one.part.path);
         if (entry == nullptr) continue;
         const std::vector<Use> before = now_.UsesOf(*entry);
-        const std::vector<Use> given = whole_.UsesOf(*entry);
         for (const Use& use : with_.UsesOf(*entry)) {
-            if (!isOf(before, use.path)) continue;
+            if (std::ranges::find(before, use.path, &Use::path) == before.end()) continue;
             HeldPart& held = reasons.try_emplace(entry->path, HeldPart{entry->path, {"save.draft_waits", {{"file", use.path}}}, {}, HeldFor::Others}).first->second;
             held.problems.push_back({.path = use.path, .object = use.object, .member = use.member, .message = Phrase{"batch.uses", {{"id", entry->id}}}});
-            // One that would not use it any more, were it not for something else in it, is only waited for.
-            if (held.why.word == "save.draft_used" || (stays.contains(use.path) && !isOf(given, use.path))) continue;
+            // One that is a draft by now would not use it any more, so it is only waited for: it would have held this before.
+            if (held.why.word == "save.draft_used" || stays.contains(use.path)) continue;
             held.why = {"save.draft_used", {{"place", use.path + (use.object ? " " + std::to_string(*use.object) : "")}}};
         }
     }
