@@ -33,9 +33,12 @@ std::string Slam(const Members& own = {}) {
 }
 std::string File(const std::string& attacks) { return R"({"attacks": [)" + attacks + "]}"; }
 
+// What the attacks' character is made of.
+const BodyParts kParts{{BodyPart{.name = "body", .permille = 1000}, BodyPart{.name = "fist", .permille = 500}, BodyPart{.name = "core", .permille = 2000}}};
+
 MeleeAttack Read(const Members& own = {}) {
     std::string error;
-    const auto attacks = ParseAttacks(File(Slam(own)), error);
+    const auto attacks = ParseAttacks(File(Slam(own)), kParts, error);
     REQUIRE_MESSAGE(attacks.has_value(), error);
     return attacks->front();
 }
@@ -51,7 +54,7 @@ UprightBody At(const float gap, const float degrees, const float up = 0.0F) {
 
 TEST_CASE("PvP attacks: an attack reads as it is written, in the file's order; what it may not say is refused, naming it") {
     std::string error;
-    const auto two = ParseAttacks(File(Slam() + ", " + Slam({{"name", R"("poke")"}, {"damage", "0.5"}, {"arc_degrees", "360"}})), error);
+    const auto two = ParseAttacks(File(Slam() + ", " + Slam({{"name", R"("poke")"}, {"damage", "0.5"}, {"arc_degrees", "360"}})), kParts, error);
     REQUIRE_MESSAGE(two.has_value(), error);
     REQUIRE(two->size() == 2U);
     CHECK_MESSAGE(two->at(0) == (MeleeAttack{"slam", 25'000, 1.0F, 60.0F, 0.8, 0.6, 2.0}), "[ms-read]");
@@ -59,7 +62,7 @@ TEST_CASE("PvP attacks: an attack reads as it is written, in the file's order; w
 
     const auto refused = [&error](const std::string& attacks, const std::string& why) {
         CAPTURE(attacks);
-        CHECK_FALSE_MESSAGE(ParseAttacks(File(attacks), error).has_value(), "[ms-refused]");
+        CHECK_FALSE_MESSAGE(ParseAttacks(File(attacks), kParts, error).has_value(), "[ms-refused]");
         CHECK_MESSAGE(error.find(why) != std::string::npos, "[ms-refused] expected '" << why << "', read: " << error);
     };
     refused("", "attacks does not have 1 to 255 attacks");
@@ -74,7 +77,7 @@ TEST_CASE("PvP attacks: an attack reads as it is written, in the file's order; w
     }
     refused(Slam({{"damage", "0.0005"}}), "damage is not a whole number of milli-points");
     refused(Slam({{"arc_degrees", "361"}}), "arc_degrees is above 360");
-    CHECK_FALSE(ParseAttacks(R"({"attacks": {}})", error).has_value());
+    CHECK_FALSE(ParseAttacks(R"({"attacks": {}})", kParts, error).has_value());
     CHECK_MESSAGE(error == "attacks is not an array", "[ms-refused] " << error);
     std::string many;
     for (int i = 0; i < 256; ++i) many += (i == 0 ? "" : ", ") + Slam({{"name", "\"a" + std::to_string(i) + "\""}});
@@ -87,7 +90,7 @@ TEST_CASE("PvP attacks: the shipped spirit's slam reads") {
     std::stringstream text;
     text << file.rdbuf();
     std::string error;
-    const auto attacks = ParseAttacks(text.str(), error);
+    const auto attacks = ParseAttacks(text.str(), kParts, error);
     REQUIRE_MESSAGE(attacks.has_value(), error);
     CHECK(attacks->front().name == "slam");
 }
@@ -124,6 +127,140 @@ TEST_CASE("PvP attacks: it reaches a body near enough, in its arc and at its hei
     CHECK_MESSAGE(!reaches(At(0.5F, 0.0F, 1.5F)), "[ms-height] over it");
     CHECK_MESSAGE(reaches(At(0.5F, 0.0F, -1.79F)), "[ms-height]");
     CHECK_MESSAGE(!reaches(At(0.5F, 0.0F, -1.8F)), "[ms-height] under it");
+}
+
+namespace {
+const std::string kMove = R"({"part": "fist", "landing": 1, "offset": [0, 1, 0.5], "above_metres": 3, "drop_seconds": 0.2, "return_seconds": 0.4})";
+// The slam as a circle, or as a box, with own's members over that.
+Members Landing(const std::string& shape, const Members& own = {}) {
+    Members members{{"arc_degrees", ""}, {"shape", "\"" + shape + "\""}, {"height_metres", "2"}, {"reach_metres", "6"}};
+    members[shape == "circle" ? "radius_metres" : "width_metres"] = "3";
+    for (const auto& [name, value] : own) members[name] = value;
+    return members;
+}
+} // namespace
+
+TEST_CASE("PvP attacks: one with landings reads as it is written; without a shape it is an arc") {
+    const MeleeAttack arc = Read();
+    CHECK_MESSAGE((arc.shape == AttackShape::Arc && arc.landings == 0 && arc.moves.empty() && !arc.exposes), "[pb-read]");
+    CHECK_MESSAGE(Read({{"shape", R"("arc")"}}) == arc, "[pb-read]");
+    const MeleeAttack circle = Read(Landing("circle", {{"aim", R"("turns")"}, {"landings", "2"}, {"moves", "[" + kMove + "]"},
+                                                       {"exposes", R"({"part": "core", "seconds": 0.6})"}}));
+    CHECK_MESSAGE((circle.shape == AttackShape::Circle && circle.radiusMetres == 3.0F && circle.heightMetres == 2.0F), "[pb-read]");
+    CHECK_MESSAGE((circle.aim == AttackAim::Turns && circle.landings == 2), "[pb-read]");
+    REQUIRE(circle.moves.size() == 1U);
+    CHECK_MESSAGE(circle.moves.front() == (PartMove{HitPart{2}, 0, {0.0F, 1.0F, 0.5F}, 3.0F, 0.2, 0.4}), "[pb-read] the first landing is 1 in the file");
+    CHECK_MESSAGE(circle.exposes == Exposure{HitPart{3}, 0.6}, "[pb-read]");
+    const MeleeAttack box = Read(Landing("box"));
+    CHECK_MESSAGE((box.shape == AttackShape::Box && box.widthMetres == 3.0F && box.aim == AttackAim::Target && box.landings == 1), "[pb-read] one, at its target");
+    CHECK_MESSAGE(Read({{"exposes", R"({"part": "core", "seconds": 0.6})"}}).exposes.has_value(), "[pb-read] an arc may too");
+}
+
+TEST_CASE("PvP attacks: what one with landings may not say is refused, naming it") {
+    std::string error;
+    const auto refused = [&error](const Members& own, const std::string& why) {
+        CAPTURE(why);
+        CHECK_FALSE_MESSAGE(ParseAttacks(File(Slam(own)), kParts, error).has_value(), "[pb-refused]");
+        CHECK_MESSAGE(error.find("attack 'slam': " + why) != std::string::npos, "[pb-refused] read: " << error);
+    };
+    refused({{"shape", R"("cone")"}}, "shape 'cone' is not arc, circle or box");
+    // Each shape's own members, on another.
+    for (const char* member : {"radius_metres", "width_metres", "height_metres", "landings"}) refused({{member, "1"}}, "an attack takes no '" + std::string(member) + "'");
+    refused({{"aim", R"("target")"}}, "an attack takes no 'aim'");
+    refused({{"moves", "[" + kMove + "]"}}, "an attack takes no 'moves'");
+    refused(Landing("circle", {{"arc_degrees", "60"}}), "an attack takes no 'arc_degrees'");
+    refused(Landing("circle", {{"width_metres", "1"}}), "an attack takes no 'width_metres'");
+    refused(Landing("box", {{"radius_metres", "1"}}), "an attack takes no 'radius_metres'");
+    for (const auto& [shape, member] : std::vector<std::pair<std::string, std::string>>{
+             {"circle", "radius_metres"}, {"circle", "height_metres"}, {"box", "width_metres"}, {"box", "height_metres"}}) {
+        refused(Landing(shape, {{member, ""}}), "missing member " + member);
+        refused(Landing(shape, {{member, "0"}}), member);
+    }
+    refused(Landing("circle", {{"aim", R"("all")"}}), "aim 'all' is not target or turns");
+    refused(Landing("circle", {{"aim", R"("turns")"}, {"landings", "0"}}), "landings is not 1 to 4");
+    refused(Landing("circle", {{"aim", R"("turns")"}, {"landings", "5"}}), "landings is not 1 to 4");
+    refused(Landing("circle", {{"landings", "2"}}), "several landings at one target");
+    // A move.
+    const auto moving = [&](const std::string& from, const std::string& to, const std::string& why) {
+        std::string move = kMove;
+        const auto at = move.find(from);
+        REQUIRE(at != std::string::npos);
+        refused(Landing("circle", {{"moves", "[" + move.replace(at, from.size(), to) + "]"}}), why);
+    };
+    moving(R"("fist")", R"("tail")", "the character has no part 'tail'");
+    moving(R"("landing": 1)", R"("landing": 2)", "landing is not 1 to 1");
+    moving(R"("landing": 1)", R"("landing": 0)", "landing is not 1 to 1");
+    moving(R"("above_metres": 3)", R"("above_metres": -1)", "above_metres");
+    moving(R"("drop_seconds": 0.2)", R"("drop_seconds": 0.9)", "drop_seconds is longer than windup_seconds");
+    moving(R"("return_seconds": 0.4)", R"("return_seconds": 0.7)", "return_seconds is longer than recovery_seconds");
+    moving(R"("part")", R"("speed": 1, "part")", "a move takes no 'speed'");
+    refused(Landing("circle", {{"moves", "[" + kMove + ", " + kMove + "]"}}), "moves the part 'fist' twice");
+    refused(Landing("circle", {{"moves", "{}"}}), "moves is not an array");
+    // What it exposes, of any shape.
+    refused({{"exposes", R"({"part": "tail", "seconds": 0.5})"}}, "the character has no part 'tail'");
+    refused({{"exposes", R"({"part": "core", "seconds": 0.7})"}}, "exposes a part for longer than recovery_seconds");
+    refused({{"exposes", R"({"part": "core", "seconds": 0})"}}, "exposes' seconds");
+    refused({{"exposes", R"({"part": "core"})"}}, "missing member seconds");
+    refused({{"exposes", R"({"part": "core", "seconds": 0.5, "most": 1})"}}, "exposes takes no 'most'");
+}
+
+TEST_CASE("PvP attacks: a circle covers whose feet are within it, at its height, whoever deals it") {
+    const MeleeAttack circle = Read(Landing("circle"));
+    const Vec3 landing{4.0F, 1.0F, 4.0F};
+    const auto covers = [&](const Vec3& feet) { return Covers(circle, kStriker, landing, {feet, 1.8F, 0.25F}); };
+    for (const float side : {1.0F, -1.0F}) {
+        CHECK_MESSAGE(covers({4.0F + side * 2.99F, 1.0F, 4.0F}), "[pb-circle]");
+        CHECK_MESSAGE(!covers({4.0F + side * 3.01F, 1.0F, 4.0F}), "[pb-circle] its feet, not its side");
+        CHECK_MESSAGE(covers({4.0F, 1.0F, 4.0F + side * 2.99F}), "[pb-circle]");
+        CHECK_MESSAGE(!covers({4.0F, 1.0F, 4.0F + side * 3.01F}), "[pb-circle]");
+    }
+    CHECK_MESSAGE(covers({4.0F, 2.99F, 4.0F}), "[pb-circle-height]");
+    CHECK_MESSAGE(!covers({4.0F, 3.01F, 4.0F}), "[pb-circle-height] over it");
+    CHECK_MESSAGE(covers({4.0F, -0.79F, 4.0F}), "[pb-circle-height]");
+    CHECK_MESSAGE(!covers({4.0F, -0.81F, 4.0F}), "[pb-circle-height] under it");
+    CHECK_MESSAGE(MayLandAt(circle, kStriker, {{6.49F, 9.0F, 0.0F}, 1.8F, 0.25F}), "[pb-within] from its surface to the other's middle, at any height");
+    CHECK_MESSAGE(!MayLandAt(circle, kStriker, {{6.51F, 0.0F, 0.0F}, 1.8F, 0.25F}), "[pb-within]");
+    const Vec3 ground{1.0F, 0.5F, 2.0F};
+    const Vec3 lands = LandingFor(circle, kStriker, 0.0F, ground);
+    CHECK_MESSAGE((lands.x == ground.x && lands.y == ground.y && lands.z == ground.z), "[pb-circle] where it is aimed");
+}
+
+TEST_CASE("PvP attacks: a box goes from the striker's feet toward whom it is aimed at, as far as it reaches") {
+    const MeleeAttack box = Read(Landing("box"));
+    // On a floor of its own, aimed over a floor under it: it stays at its own height.
+    const UprightBody striker{{1.0F, 2.0F, -1.0F}, 1.5F, 0.5F};
+    for (const float degrees : {0.0F, 37.0F, 90.0F, 200.0F, -75.0F}) {
+        CAPTURE(degrees);
+        const float sine = std::sin(degrees * kDegree), cosine = std::cos(degrees * kDegree);
+        const auto place = [&](const float along, const float across, const float up = 0.0F) {
+            return Vec3{1.0F + along * sine + across * cosine, 2.0F + up, -1.0F + along * cosine - across * sine};
+        };
+        const Vec3 landing = LandingFor(box, striker, 1.0F, place(2.0F, 0.0F, -5.0F));
+        CHECK_MESSAGE(landing.x == doctest::Approx(place(6.5F, 0.0F).x), "[pb-box-end]");
+        CHECK_MESSAGE(landing.y == 2.0F, "[pb-box-end]");
+        CHECK_MESSAGE(landing.z == doctest::Approx(place(6.5F, 0.0F).z), "[pb-box-end]");
+        const auto covers = [&](const Vec3& feet) { return Covers(box, striker, landing, {feet, 1.8F, 0.25F}); };
+        for (const float side : {1.0F, -1.0F}) {
+            CHECK_MESSAGE(covers(place(3.0F, side * 1.49F)), "[pb-box-width]");
+            CHECK_MESSAGE(!covers(place(3.0F, side * 1.51F)), "[pb-box-width]");
+        }
+        CHECK_MESSAGE(covers(place(6.49F, 0.0F)), "[pb-box-length]");
+        CHECK_MESSAGE(!covers(place(6.51F, 0.0F)), "[pb-box-length]");
+        CHECK_MESSAGE(covers(place(0.01F, 0.0F)), "[pb-box-length]");
+        CHECK_MESSAGE(!covers(place(-0.01F, 0.0F)), "[pb-box-length] behind it");
+        CHECK_MESSAGE(covers(place(3.0F, 0.0F, 1.99F)), "[pb-box-height]");
+        CHECK_MESSAGE(!covers(place(3.0F, 0.0F, 2.01F)), "[pb-box-height] over it");
+        CHECK_MESSAGE(!covers(place(3.0F, 0.0F, -1.81F)), "[pb-box-height] under it");
+        // Whoever may be aimed at and stays is struck: also from as far as it may be.
+        const UprightBody farthest{place(6.499F, 0.0F), 1.8F, 0.25F};
+        CHECK_MESSAGE(MayLandAt(box, striker, farthest), "[pb-box-farthest]");
+        CHECK_MESSAGE(Covers(box, striker, LandingFor(box, striker, 0.0F, farthest.feet), farthest), "[pb-box-farthest]");
+        CHECK_MESSAGE(!MayLandAt(box, striker, {place(6.501F, 0.0F), 1.8F, 0.25F}), "[pb-box-farthest]");
+        CHECK_MESSAGE(!MayLandAt(box, striker, {place(3.0F, 0.0F, 2.01F), 1.8F, 0.25F}), "[pb-box-height] nor aimed at");
+    }
+    const Vec3 turned = LandingFor(box, striker, 90.0F * kDegree, striker.feet);
+    CHECK_MESSAGE(turned.x == doctest::Approx(7.5F), "[pb-box-over] in one place: the way it is turned");
+    CHECK_MESSAGE(turned.z == doctest::Approx(-1.0F), "[pb-box-over]");
 }
 
 TEST_CASE("PvP attacks: a part takes its share of the damage") {

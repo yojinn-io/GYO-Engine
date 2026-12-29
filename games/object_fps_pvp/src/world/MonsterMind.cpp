@@ -69,6 +69,7 @@ void HashValue(K::Hasher& h, const MonsterBrain& v) {
     HashFlag(h, v.hurt);
     HashValue(h, static_cast<std::uint64_t>(v.attackReady.size()));
     for (const std::uint64_t ready : v.attackReady) HashValue(h, ready);
+    HashValue(h, v.lastAimed);
 }
 
 void HashValue(K::Hasher& h, const MonsterIntent& v) {
@@ -210,6 +211,26 @@ Base::Result<void, P::Physics3dError> Look(const Walls& walls, const GameRules& 
     return {};
 }
 
+// Those of the living it sees when it has just looked, by ascending id: its target, and who is before it.
+Base::Result<std::vector<Prey>, P::Physics3dError> SeenNow(const Walls& walls, const GameRules& rules, const Seen& players, const Looker& looker,
+                                                           const MonsterBrain& mind) {
+    std::vector<Prey> seen;
+    for (const K::EntityId id : players.Entities()) {
+        if (players.Get<PlayerCombat>(id)->life != sim::LifeState::Alive) continue;
+        const PlayerBody& body = *players.Get<PlayerBody>(id);
+        const character::CharacterDefinition& kind = KindOf(rules, *players.Get<CharacterKindId>(id));
+        // (Look has told of the target.)
+        bool sees = id == mind.target && mind.seesTarget;
+        if (id != mind.target) {
+            auto looked = Sees(walls, looker, body, kind.bodySize, false);
+            if (!looked) return Base::Err(std::move(looked).error());
+            sees = *looked;
+        }
+        if (sees) seen.push_back({id, UprightOf(kind, body)});
+    }
+    return seen;
+}
+
 // ---- What it decides
 
 // What its legs are to do for the action decided.
@@ -245,7 +266,9 @@ K::SystemResult ThinkMonsters(Thinkers thinkers, Seen players, Walls walls, K::R
         if (failure || !health.Alive() || (now + id) % sim::TicksFor(brain.thinkSeconds, nanos) != 0) return;
         MonsterBrain& mind = cell.Get();
         const character::CharacterDefinition& kind = KindOf(*rules, kindId);
-        if (auto looked = Look(walls, *rules, players, {brain, kind.bodySize, body}, now, mind); !looked) {
+        const Looker looker{brain, kind.bodySize, body};
+        const Attacker attacker{kind, body};
+        if (auto looked = Look(walls, *rules, players, looker, now, mind); !looked) {
             failure = std::move(looked).error();
             return;
         }
@@ -255,13 +278,23 @@ K::SystemResult ThinkMonsters(Thinkers thinkers, Seen players, Walls walls, K::R
         facts.hasTarget = mind.target != 0;
         facts.seesTarget = mind.seesTarget;
         facts.seenTick = mind.seenTick;
+        Quarry quarry;
         if (facts.hasTarget && mind.lastKnown) {
             sim::UprightBody target = UprightOf(KindOf(*rules, *players.Get<CharacterKindId>(mind.target)), *players.Get<PlayerBody>(mind.target));
             // (Seen, that is where it is.)
             target.feet = *mind.lastKnown;
             facts.targetDistance = sim::GapBetween(UprightOf(kind, body), target);
             if (facts.seesTarget) {
-                auto ready = ReadyAttacks(walls, kind, mind.attackReady, body, target, now);
+                quarry.target = Prey{mind.target, target};
+                if (std::any_of(kind.attacks.begin(), kind.attacks.end(), [](const sim::MeleeAttack& one) { return one.aim == sim::AttackAim::Turns; })) {
+                    auto seen = SeenNow(walls, *rules, players, looker, mind);
+                    if (!seen) {
+                        failure = std::move(seen).error();
+                        return;
+                    }
+                    quarry.seen = std::move(*seen);
+                }
+                auto ready = ReadyAttacks(walls, attacker, mind.attackReady, quarry, now);
                 if (!ready) {
                     failure = std::move(ready).error();
                     return;
@@ -278,7 +311,10 @@ K::SystemResult ThinkMonsters(Thinkers thinkers, Seen players, Walls walls, K::R
         const sim::BrainDecision decision = sim::Decide(brain, mind.standing, facts);
         mind.standing = decision.standing;
         *intent = IntentOf(decision, mind, intent.Read());
-        if (const auto* attack = std::get_if<sim::Attack>(&decision.action)) BeginAttack(kind, attack->name, now, nanos, mind.attackReady, act);
+        if (const auto* attack = std::get_if<sim::Attack>(&decision.action)) {
+            auto begun = BeginAttack(walls, *rules, attacker, attack->name, quarry, now, nanos, {mind.attackReady, mind.lastAimed}, act);
+            if (!begun) failure = std::move(begun).error();
+        }
     });
     if (failure) return PhysicsFailed(*failure);
     return {};

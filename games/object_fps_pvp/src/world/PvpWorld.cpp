@@ -806,7 +806,7 @@ sim::BodyPart StruckPart(const StatView& view, const K::EntityId target, const C
 
 // Each shot of the step, by its shooter's ascending id: what it meets first, and what that takes. Shot after shot, not
 // all placed first: one that dies or is hurt by a shot is so for the next.
-K::SystemResult JudgeShots(JudgedPlayers players, JudgedMonsters monsters, Harm harm, Posing posing, Walls walls,
+K::SystemResult JudgeShots(JudgedPlayers players, JudgedMonsters monsters, K::Query<K::Read<MonsterAct>> acts, Harm harm, Posing posing, Walls walls,
                            K::Query<K::Read<Shootable>> shootable, K::Res<GameRules> rules, K::Res<WT::Tick> tick, K::Res<WT::ActiveTime> time) {
     const StepAt step{tick->value, StepNanos(*time)};
     const StatView view = ViewOf(*rules, harm.weapons.items);
@@ -834,7 +834,11 @@ K::SystemResult JudgeShots(JudgedPlayers players, JudgedMonsters monsters, Harm 
                 if (target != shooter) meets(target, StrikePlayer(*rules, players, harm.weapons, posing, target, shot, step));
             }
             monsters.ForEach([&](const K::EntityId target, const MonsterBody& body, const CharacterKindId& kind, K::Mut<MonsterHealth> health) {
-                if (health.Read().Alive()) meets(target, StrikeStanding(KindOf(*rules, kind), body.feet, body.yaw, shot.ray, shot.range, shot.wall));
+                if (!health.Read().Alive()) return;
+                // (One without a brain has none, and never attacks.)
+                const MonsterAct* act = acts.Get<MonsterAct>(target);
+                const ActMoment moment = MomentOf(act != nullptr ? *act : MonsterAct{}, health.Read(), step.tick, step.nanos);
+                meets(target, StrikeStanding(KindOf(*rules, kind), body.feet, body.yaw, moment, shot.ray, shot.range, shot.wall));
             });
             return sim::ChooseShotOutcome(world, candidates, shot.range);
         };

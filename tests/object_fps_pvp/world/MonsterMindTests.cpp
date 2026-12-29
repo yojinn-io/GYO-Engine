@@ -28,7 +28,7 @@ namespace sim = object_fps_pvp::sim;
 
 const std::string kHits = R"({"version": 2, "shapes": [{"part": "body", "kind": "box", "offset": [0, 0.75, 0], "half": [0.4, 0.75, 0.4]}]})";
 std::string KindText(const std::string& speed) {
-    return R"({"version": 11, "body": {"height": 1.5, "radius": 0.5, "eye_height": 1.1},
+    return R"({"version": 12, "body": {"height": 1.5, "radius": 0.5, "eye_height": 1.1},
         "movement": {"mode": "walk", "movement_speed": )" + speed + R"(, "step_height": 0.5, "turn_degrees_per_second": 240},
         "attacks": [{"name": "slam", "damage": 25, "reach_metres": 1, "arc_degrees": 60, "windup_seconds": 0.8, "recovery_seconds": 0.6, "cooldown_seconds": 2}],
         "health": {"maximum_hp": 100, "parts": [{"name": "body", "permille": 1000}]}, "remains_seconds": 0.5, "blocks": {"body": [1, 1, 1]}})";
