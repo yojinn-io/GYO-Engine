@@ -395,7 +395,7 @@ TEST_CASE("PvP sky course: the shipped black hole grows from the start until it 
         CHECK_MESSAGE(jump <= kUnseen, "[pvp-course-shipped-hole] it is suddenly faster by " << jump);
         CHECK_MESSAGE(sudden <= suddenly, "[pvp-course-shipped-hole] in half a second it is faster by " << sudden << " times");
         CHECK_MESSAGE(slowest >= kSlowest, "[pvp-course-shipped-hole] it slows down to " << slowest);
-        CHECK_MESSAGE(NumbersAt(sky->course, sky->afterLimit, momentAt(covered), limit)[radius].values[0] == 197.23, "[pvp-course-shipped-hole] past the whole sky");
+        CHECK_MESSAGE(NumbersAt(sky->course, sky->afterLimit, momentAt(covered), limit)[radius].values[0] == doctest::Approx(197.23).epsilon(1e-6), "[pvp-course-shipped-hole] past the whole sky");
         // The whole sky is taken 3.6 s after the limit: the eyes in it are shut later, in the black.
         if (limit == 900.0) CHECK_MESSAGE(sizes[(900 * 60) + 216] == doctest::Approx(180.0).epsilon(0.001), "[pvp-course-shipped-hole] the whole sky");
         // At the limit: how much of the surge is seen before it, about 12 s of it. A time to double of 1.9 or 2.1 s is not this.

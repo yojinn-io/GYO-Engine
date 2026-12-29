@@ -1,0 +1,262 @@
+{
+  "schema": "gyo.ui",
+  "version": 10,
+  "design_canvas": {"size": [1920, 1080], "scale_mode": "expand"},
+  "fonts": {"ui": "object_fps_pvp.font.ui"},
+  "default_font": "ui",
+  "colors": {
+    "clear": "#00000000",
+    "plate": "#16181BBF",
+    "hot": "#C84B11FF",
+    "ink": "#16181BFF",
+    "white": "#F2F3F5FF",
+    "gray": "#C2C6CBFF",
+    "soft": "#D6D9DDFF",
+    "orange": "#F5A06CFF",
+    "red": "#FF8A78FF",
+    "lost": "#F5C7BDFF",
+    "key_edge": "#8E9399FF",
+    "rule": "#F2F3F533",
+    "track": "#F2F3F538",
+    "sight": "#FFFFFFFF"
+  },
+  "bindings": [
+    {"id": "show_time", "type": "boolean", "preview": true},
+    {"id": "time", "type": "string", "preview": "14:59"},
+    {"id": "time_short", "type": "boolean", "preview": false},
+    {"id": "show_health", "type": "boolean", "preview": true},
+    {"id": "health", "type": "string", "preview": "72"},
+    {"id": "health_share", "type": "number", "preview": 0.72},
+    {"id": "health_lost", "type": "number", "preview": 0.85},
+    {"id": "health_low", "type": "boolean", "preview": false},
+    {"id": "show_weapons", "type": "boolean", "preview": true},
+    {"id": "weapons_top", "type": "number", "preview": 0},
+    {"id": "ammo", "type": "enum", "values": ["enough", "low", "empty", "reloading"], "preview": "enough"},
+    {"id": "ammo_share", "type": "number", "preview": 0.75},
+    {"id": "weapons", "type": "list<object>",
+     "item_fields": {"from": "number", "to": "number", "divided": "boolean", "held": "boolean", "other": "boolean", "counted": "boolean",
+                     "reserve_counted": "boolean", "reserve_past": "boolean",
+                     "key": "string", "name": "string", "rounds": "string", "reserve": "string"},
+     "preview": [
+      {"from": 0, "to": 0.634, "divided": false, "held": true, "other": false, "counted": true, "reserve_counted": true, "reserve_past": false, "key": "1", "name": "ネイラー", "rounds": "9", "reserve": "240"},
+      {"from": 0.634, "to": 1, "divided": true, "held": false, "other": true, "counted": true, "reserve_counted": true, "reserve_past": false, "key": "2", "name": "パッチウッド AK", "rounds": "30", "reserve": "0"}
+     ]},
+    {"id": "show_crosshair", "type": "boolean", "preview": true},
+    {"id": "show_card", "type": "boolean", "preview": true},
+    {"id": "card_bare", "type": "boolean", "preview": false},
+    {"id": "card_one", "type": "boolean", "preview": false},
+    {"id": "card_two", "type": "boolean", "preview": true},
+    {"id": "card_two_plain", "type": "boolean", "preview": false},
+    {"id": "card_two_holds", "type": "boolean", "preview": true},
+    {"id": "card_keyed", "type": "boolean", "preview": true},
+    {"id": "card_keyless", "type": "boolean", "preview": false},
+    {"id": "card_name", "type": "string", "preview": "バックパック"},
+    {"id": "card_first", "type": "string", "preview": "調べる"},
+    {"id": "card_words", "type": "string", "preview": "長押し 拾う"},
+    {"id": "card_interact_key", "type": "string", "preview": "E"},
+    {"id": "card_key", "type": "string", "preview": "E"},
+    {"id": "card_tone", "type": "enum", "values": ["white", "orange", "red"], "preview": "white"},
+    {"id": "status", "type": "enum", "values": ["none", "mismatch", "connecting", "joining", "respawn", "over"], "preview": "none"},
+    {"id": "show_status", "type": "boolean", "preview": false},
+    {"id": "show_dead", "type": "boolean", "preview": false},
+    {"id": "mismatch", "type": "string", "preview": ""},
+    {"id": "show_skip", "type": "boolean", "preview": false},
+    {"id": "skip_key", "type": "string", "preview": "Space"}
+  ],
+  "actions": [],
+  "canvases": [
+    {"id": "hud",
+     "backdrop_color": "clear",
+     "focus_order": [],
+     "children": [
+      {"type": "container", "id": "crosshair", "visible": {"binding": "show_crosshair"},
+       "rect": {"anchor_min": [0.5, 0.5], "anchor_max": [0.5, 0.5], "pivot": [0.5, 0.5], "size_delta": [42, 42]},
+       "children": [
+        {"type": "panel", "id": "crosshair_up", "color": {"color": "sight"}, "border": {"width": 2, "color": {"color": "ink"}},
+         "rect": {"anchor_min": [0.5, 0.5], "anchor_max": [0.5, 0.5], "pivot": [0, 0], "position": [-3, -20], "size_delta": [7, 15]}},
+        {"type": "panel", "id": "crosshair_down", "color": {"color": "sight"}, "border": {"width": 2, "color": {"color": "ink"}},
+         "rect": {"anchor_min": [0.5, 0.5], "anchor_max": [0.5, 0.5], "pivot": [0, 0], "position": [-3, 6], "size_delta": [7, 15]}},
+        {"type": "panel", "id": "crosshair_left", "color": {"color": "sight"}, "border": {"width": 2, "color": {"color": "ink"}},
+         "rect": {"anchor_min": [0.5, 0.5], "anchor_max": [0.5, 0.5], "pivot": [0, 0], "position": [-20, -3], "size_delta": [15, 7]}},
+        {"type": "panel", "id": "crosshair_right", "color": {"color": "sight"}, "border": {"width": 2, "color": {"color": "ink"}},
+         "rect": {"anchor_min": [0.5, 0.5], "anchor_max": [0.5, 0.5], "pivot": [0, 0], "position": [6, -3], "size_delta": [15, 7]}}
+       ]},
+      {"type": "panel", "id": "card_plate", "visible": {"binding": "show_card"}, "radius": 8, "color": {"color": "plate"},
+       "rect": {"anchor_min": [0.5, 0.5], "anchor_max": [0.5, 0.5], "pivot": [0.5, 0], "position": [0, 72], "size_delta": [0, 0], "fit_content": [true, true]},
+       "children": [
+        {"type": "container", "id": "card_bare", "visible": {"binding": "card_bare"},
+         "rect": {"anchor_max": [0, 0], "pivot": [0, 0], "size_delta": [0, 60]}},
+        {"type": "text", "id": "card_name_one", "visible": {"binding": "card_one"}, "text": {"binding": "card_name"}, "point_size": 24,
+         "text_color": {"color": "white"}, "horizontal_align": "left", "vertical_align": "center", "line_break": "word_boundary",
+         "rect": {"pivot": [0, 0], "position": [20, 13.6], "size_delta": [-40, -69.2], "max_width": 480}},
+        {"type": "container", "id": "card_upper", "visible": {"binding": "card_two"},
+         "children": [
+          {"type": "text", "id": "card_name_two", "visible": {"binding": "card_two_plain"}, "text": {"binding": "card_name"}, "point_size": 24,
+           "text_color": {"color": "white"}, "horizontal_align": "left", "vertical_align": "center", "line_break": "word_boundary",
+           "rect": {"pivot": [0, 0], "position": [20, 13.6], "size_delta": [-40, -111.2], "max_width": 480}},
+          {"type": "text", "id": "card_name_holds", "visible": {"binding": "card_two_holds"}, "text": {"binding": "card_name"}, "point_size": 24,
+           "text_color": {"color": "white"}, "horizontal_align": "left", "vertical_align": "center", "line_break": "word_boundary",
+           "rect": {"pivot": [0, 0], "position": [20, 13.6], "size_delta": [-132, -111.2], "max_width": 388}},
+          {"type": "text", "id": "card_holds", "visible": {"binding": "card_two_holds"}, "text": {"literal": "中身あり"}, "point_size": 20,
+           "text_color": {"color": "gray"}, "horizontal_align": "right", "vertical_align": "center",
+           "rect": {"anchor_min": [1, 0], "anchor_max": [1, 0], "pivot": [1, 0], "position": [-20, 12], "size_delta": [92, 32]}},
+          {"type": "container", "id": "card_first_row", "rect": {"anchor_min": [0, 1], "pivot": [0, 1], "position": [0, -54], "size_delta": [0, 36]},
+           "children": [
+            {"type": "panel", "id": "card_first_box", "radius": 4, "color": {"color": "clear"}, "border": {"width": 2, "color": {"color": "white"}},
+             "rect": {"anchor_max": [0, 0], "pivot": [0, 0], "position": [20, 2], "size_delta": [34, 32]},
+             "children": [
+              {"type": "text", "id": "card_first_key", "text": {"binding": "card_interact_key"}, "point_size": 20, "text_color": {"color": "white"},
+               "horizontal_align": "center", "vertical_align": "center"}
+             ]},
+            {"type": "text", "id": "card_first", "text": {"binding": "card_first"}, "point_size": 22, "text_color": {"color": "white"},
+             "horizontal_align": "left", "vertical_align": "center", "rect": {"pivot": [0, 0], "position": [66, 0], "size_delta": [-86, 0]}}
+           ]}
+         ]},
+        {"type": "container", "id": "card_row", "rect": {"anchor_min": [0, 1], "pivot": [0, 1], "position": [0, -12], "size_delta": [0, 36]},
+         "children": [
+          {"type": "container", "id": "card_keyed", "visible": {"binding": "card_keyed"},
+           "children": [
+            {"type": "panel", "id": "card_box", "radius": 4, "color": {"color": "clear"},
+             "border": {"width": 2, "color": {"select": {"binding": "card_tone", "cases": {"white": "white", "orange": "orange", "red": "red"}}}},
+             "rect": {"anchor_max": [0, 0], "pivot": [0, 0], "position": [20, 2], "size_delta": [34, 32]},
+             "children": [
+              {"type": "text", "id": "card_key", "text": {"binding": "card_key"}, "point_size": 20,
+               "text_color": {"select": {"binding": "card_tone", "cases": {"white": "white", "orange": "orange", "red": "red"}}},
+               "horizontal_align": "center", "vertical_align": "center"}
+             ]},
+            {"type": "text", "id": "card_words", "text": {"binding": "card_words"}, "point_size": 22,
+             "text_color": {"select": {"binding": "card_tone", "cases": {"white": "white", "orange": "orange", "red": "red"}}},
+             "horizontal_align": "left", "vertical_align": "center", "rect": {"pivot": [0, 0], "position": [66, 0], "size_delta": [-86, 0]}}
+           ]},
+          {"type": "text", "id": "card_reason", "visible": {"binding": "card_keyless"}, "text": {"binding": "card_words"}, "point_size": 22,
+           "text_color": {"select": {"binding": "card_tone", "cases": {"white": "white", "orange": "orange", "red": "red"}}},
+           "horizontal_align": "left", "vertical_align": "center", "rect": {"pivot": [0, 0], "position": [20, 0], "size_delta": [-40, 0]}}
+         ]}
+       ]},
+      {"type": "panel", "id": "time_plate", "visible": {"binding": "show_time"}, "radius": 8,
+       "color": {"select": {"binding": "time_short", "cases": {"true": "hot", "false": "plate"}}},
+       "rect": {"anchor_min": [0.5, 0], "anchor_max": [0.5, 0], "pivot": [0.5, 0], "position": [0, 32], "size_delta": [208, 56]},
+       "children": [
+        {"type": "text", "id": "time_label", "text": {"literal": "残り"}, "point_size": 22, "horizontal_align": "left", "vertical_align": "center",
+         "text_color": {"select": {"binding": "time_short", "cases": {"true": "white", "false": "orange"}}},
+         "rect": {"size_delta": [-40, 0]}},
+        {"type": "text", "id": "time_left", "text": {"binding": "time"}, "point_size": 34, "horizontal_align": "right", "vertical_align": "center",
+         "text_color": {"color": "white"},
+         "rect": {"size_delta": [-40, 0]}}
+       ]},
+      {"type": "container", "id": "stage",
+       "rect": {"anchor_min": [0.5, 0], "anchor_max": [0.5, 1], "size_delta": [1920, 0]},
+       "children": [
+        {"type": "panel", "id": "health_plate", "visible": {"binding": "show_health"}, "radius": 8, "color": {"color": "plate"},
+         "rect": {"anchor_min": [0, 1], "anchor_max": [0, 1], "pivot": [0, 1], "position": [32, -32], "size_delta": [300, 76]},
+         "children": [
+          {"type": "text", "id": "health_label", "text": {"literal": "体力"}, "point_size": 22, "text_color": {"color": "gray"},
+           "horizontal_align": "left", "vertical_align": "center",
+           "rect": {"anchor_max": [1, 0], "pivot": [0, 0], "position": [18, 0], "size_delta": [-36, 64]}},
+          {"type": "text", "id": "health_points", "text": {"binding": "health"}, "point_size": 44,
+           "text_color": {"select": {"binding": "health_low", "cases": {"true": "red", "false": "white"}}},
+           "horizontal_align": "right", "vertical_align": "center",
+           "rect": {"anchor_max": [1, 0], "pivot": [0, 0], "position": [18, 0], "size_delta": [-36, 64]}},
+          {"type": "panel", "id": "health_track", "radius": 3, "color": {"color": "track"},
+           "rect": {"anchor_min": [0, 1], "pivot": [0, 1], "position": [18, -8], "size_delta": [-36, 6]},
+           "children": [
+            {"type": "panel", "id": "health_lost", "radius": 3, "color": {"color": "lost"}, "rect": {"anchor_max": [{"binding": "health_lost"}, 1]}},
+            {"type": "panel", "id": "health_fill", "radius": 3,
+             "color": {"select": {"binding": "health_low", "cases": {"true": "red", "false": "white"}}},
+             "rect": {"anchor_max": [{"binding": "health_share"}, 1]}}
+           ]}
+         ]},
+        {"type": "container", "id": "weapons_corner", "visible": {"binding": "show_weapons"},
+         "rect": {"anchor_min": [1, 1], "pivot": [1, 1], "position": [-32, -32], "size_delta": [400, 120]},
+         "children": [
+          {"type": "panel", "id": "weapons_plate", "radius": 8, "color": {"color": "plate"}, "rect": {"anchor_min": [0, {"binding": "weapons_top"}]}},
+          {"type": "fixed_step_list", "id": "weapon_rows", "binding": "weapons", "max_items": 2, "item_step": [0, 0],
+           "template": [
+            {"type": "container", "id": "weapon_row", "rect": {"anchor_min": [0, {"item_field": "from"}], "anchor_max": [1, {"item_field": "to"}]},
+             "children": [
+              {"type": "panel", "id": "weapon_rule", "visible": {"item_field": "divided"}, "color": {"color": "rule"},
+               "rect": {"anchor_max": [1, 0], "pivot": [0, 0], "size_delta": [0, 1]}},
+              {"type": "container", "id": "weapon_held", "visible": {"item_field": "held"},
+               "children": [
+                {"type": "panel", "id": "held_key", "radius": 4, "color": {"color": "white"},
+                 "rect": {"anchor_max": [0, 0], "pivot": [0, 0], "position": [18, 16], "size_delta": [34, 32]},
+                 "children": [
+                  {"type": "text", "id": "held_key_name", "text": {"item_field": "key"}, "point_size": 20, "text_color": {"color": "ink"},
+                   "horizontal_align": "center", "vertical_align": "center"}
+                 ]},
+                {"type": "text", "id": "held_name", "text": {"item_field": "name"}, "point_size": 22, "text_color": {"color": "white"},
+                 "horizontal_align": "left", "vertical_align": "center", "text_overflow": "ellipsis",
+                 "rect": {"anchor_max": [0, 0], "pivot": [0, 0], "position": [64, 0], "size_delta": [162, 64]}},
+                {"type": "text", "id": "held_rounds", "visible": {"item_field": "counted"}, "text": {"item_field": "rounds"}, "point_size": 44,
+                 "text_color": {"select": {"binding": "ammo", "cases": {"enough": "white", "low": "orange", "empty": "red", "reloading": "gray"}}},
+                 "horizontal_align": "right", "vertical_align": "center",
+                 "rect": {"anchor_min": [1, 0], "anchor_max": [1, 0], "pivot": [1, 0], "position": [-95, 0], "size_delta": [100, 64]}},
+                {"type": "text", "id": "held_reserve", "visible": {"item_field": "reserve_counted"},
+                 "text": {"compose": {"format": "/ {rounds}", "placeholders": {"rounds": {"item_field": "reserve"}}}}, "point_size": 22,
+                 "text_color": {"color": "gray"}, "horizontal_align": "right", "vertical_align": "center",
+                 "rect": {"anchor_min": [1, 0], "anchor_max": [1, 0], "pivot": [1, 0], "position": [-18, 8], "size_delta": [69, 64]}},
+                {"type": "text", "id": "held_reserve_past", "visible": {"item_field": "reserve_past"}, "text": {"literal": "999+"}, "point_size": 22,
+                 "text_color": {"color": "gray"}, "horizontal_align": "right", "vertical_align": "center",
+                 "rect": {"anchor_min": [1, 0], "anchor_max": [1, 0], "pivot": [1, 0], "position": [-18, 8], "size_delta": [69, 64]}},
+                {"type": "panel", "id": "held_track", "visible": {"item_field": "counted"}, "radius": 3, "color": {"color": "track"},
+                 "rect": {"anchor_min": [0, 1], "pivot": [0, 1], "position": [18, -8], "size_delta": [-36, 6]},
+                 "children": [
+                  {"type": "panel", "id": "held_fill", "radius": 3,
+                   "color": {"select": {"binding": "ammo", "cases": {"enough": "white", "low": "orange", "empty": "red", "reloading": "orange"}}},
+                   "rect": {"anchor_max": [{"binding": "ammo_share"}, 1]}}
+                 ]}
+               ]},
+              {"type": "container", "id": "weapon_other", "visible": {"item_field": "other"},
+               "children": [
+                {"type": "panel", "id": "other_key", "radius": 4, "color": {"color": "clear"}, "border": {"width": 2, "color": {"color": "key_edge"}},
+                 "rect": {"anchor_min": [0, 0.5], "anchor_max": [0, 0.5], "pivot": [0, 0.5], "position": [18, 0], "size_delta": [34, 32]},
+                 "children": [
+                  {"type": "text", "id": "other_key_name", "text": {"item_field": "key"}, "point_size": 20, "text_color": {"color": "gray"},
+                   "horizontal_align": "center", "vertical_align": "center"}
+                 ]},
+                {"type": "text", "id": "other_name", "text": {"item_field": "name"}, "point_size": 20, "text_color": {"color": "gray"},
+                 "horizontal_align": "left", "vertical_align": "center", "text_overflow": "ellipsis",
+                 "rect": {"anchor_max": [0, 1], "pivot": [0, 0.5], "position": [64, 0], "size_delta": [264, 0]}},
+                {"type": "text", "id": "other_rounds", "visible": {"item_field": "counted"}, "text": {"item_field": "rounds"}, "point_size": 22,
+                 "text_color": {"color": "gray"}, "horizontal_align": "right", "vertical_align": "center",
+                 "rect": {"size_delta": [-36, 0]}}
+               ]}
+             ]}
+           ]}
+         ]},
+        {"type": "panel", "id": "skip_plate", "visible": {"binding": "show_skip"}, "radius": 8, "color": {"color": "plate"},
+         "rect": {"anchor_min": [0, 1], "anchor_max": [0, 1], "pivot": [0, 1], "position": [32, -32], "size_delta": [0, 56], "fit_content": [true, false]},
+         "children": [
+          {"type": "panel", "id": "skip_key_box", "radius": 4, "color": {"color": "clear"}, "border": {"width": 2, "color": {"color": "white"}},
+           "rect": {"anchor_max": [0, 0], "pivot": [0, 0], "position": [20, 12], "size_delta": [0, 32], "fit_content": [true, false], "min_width": 34},
+           "children": [
+            {"type": "text", "id": "skip_key_name", "text": {"binding": "skip_key"}, "point_size": 20, "text_color": {"color": "white"},
+             "horizontal_align": "center", "vertical_align": "center", "rect": {"size_delta": [-20, 0]}}
+           ]},
+          {"type": "text", "id": "skip_words", "text": {"literal": "スキップ"}, "point_size": 22, "text_color": {"color": "white"},
+           "horizontal_align": "left", "vertical_align": "center", "rect": {"pivot": [0, 0], "position": [120, 0], "size_delta": [-140, 0]}}
+         ]}
+       ]},
+      {"type": "panel", "id": "status_plate", "visible": {"binding": "show_status"}, "radius": 8, "color": {"color": "plate"},
+       "rect": {"anchor_min": [0.5, 0], "anchor_max": [0.5, 0], "pivot": [0.5, 0], "position": [0, 300], "size_delta": [0, 0], "fit_content": [true, true]},
+       "children": [
+        {"type": "text", "id": "status_words", "point_size": 26, "text_color": {"color": "white"}, "horizontal_align": "center", "vertical_align": "center",
+         "text": {"select": {"binding": "status", "cases": {"none": "", "mismatch": "", "connecting": "対戦に接続しています…", "joining": "参加しています…", "respawn": "", "over": ""}}},
+         "rect": {"size_delta": [-56, -28], "max_width": 880}},
+        {"type": "text", "id": "status_mismatch", "text": {"binding": "mismatch"}, "point_size": 26, "text_color": {"color": "white"},
+         "horizontal_align": "center", "vertical_align": "center", "line_break": "word_boundary",
+         "rect": {"size_delta": [-56, -28], "max_width": 880}}
+       ]},
+      {"type": "panel", "id": "dead_plate", "visible": {"binding": "show_dead"}, "radius": 8, "color": {"color": "plate"},
+       "rect": {"anchor_min": [0.5, 0], "anchor_max": [0.5, 0], "pivot": [0.5, 0], "position": [0, 300], "size_delta": [0, 0], "fit_content": [true, true]},
+       "children": [
+        {"type": "text", "id": "dead_words", "text": {"literal": "倒されました"}, "point_size": 38, "text_color": {"color": "white"},
+         "horizontal_align": "center", "vertical_align": "center",
+         "rect": {"anchor_max": [1, 0], "pivot": [0, 0], "position": [40, 20], "size_delta": [-80, 46]}},
+        {"type": "text", "id": "dead_note", "point_size": 24, "text_color": {"color": "soft"}, "horizontal_align": "center", "vertical_align": "center",
+         "text": {"select": {"binding": "status", "cases": {"none": "", "mismatch": "", "connecting": "", "joining": "", "respawn": "まもなく復活します", "over": "この出撃は終わりです"}}},
+         "rect": {"pivot": [0, 0], "position": [40, 74], "size_delta": [-80, -94]}}
+       ]}
+     ]}
+  ]
+}

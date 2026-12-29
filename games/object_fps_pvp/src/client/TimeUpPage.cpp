@@ -1,6 +1,7 @@
 #include "client/TimeUpPage.hpp"
 
 #include "client/ControlsState.hpp"
+#include "client/FrameEntities.hpp"
 #include "client/GameEnd.hpp"
 #include "client/GameReadiness.hpp"
 #include "client/Pages.hpp"
@@ -8,10 +9,13 @@
 #include "client/SystemMounts.hpp"
 #include "object_fps_pvp/client/Screens.hpp"
 
+#include "engine/render/Drawables.hpp"
+
 #include <algorithm>
 
 namespace object_fps_pvp::client {
 
+namespace R = GYO::Engine::Render;
 namespace SM = GYO::Engine::StateMachine;
 
 namespace {
@@ -47,8 +51,14 @@ K::SystemResult FollowTimeUp(K::Res<WT::RealTime> real, K::Res<ClientSky> sky, K
     return {};
 }
 
-K::SystemResult EnterTimeUp(K::ResMut<ClientControls> controls) {
+// The weapon's camera sees no layer meanwhile (the HUD goes with the page: DecideHud).
+K::SystemResult EnterTimeUp(K::ResMut<ClientControls> controls, K::Query<K::Write<R::RenderLayers>> cameras) {
     controls->controls.RequestPointer();
+    if (auto layers = cameras.GetMut<R::RenderLayers>(kViewCamera)) layers->mask = 0;
+    return {};
+}
+K::SystemResult ExitTimeUp(K::Query<K::Write<R::RenderLayers>> cameras) {
+    if (auto layers = cameras.GetMut<R::RenderLayers>(kViewCamera)) layers->mask = 1U << kViewLayer;
     return {};
 }
 
@@ -60,6 +70,7 @@ void BuildTimeUpPage(O::WorldSetup& setup) {
     K::Registrar& r = setup.Registrar();
     r.AddSystem<&FollowTimeUp>(InFrame("object_fps_pvp.FollowTimeUp", O::DefaultSchedules::preUpdate));
     r.AddSystem<&EnterTimeUp>(OnState("object_fps_pvp.EnterTimeUp", SM::EnterScheduleName(GamePage::TimeUp)));
+    r.AddSystem<&ExitTimeUp>(OnState("object_fps_pvp.ExitTimeUp", SM::ExitScheduleName(GamePage::TimeUp)));
 }
 
 } // namespace object_fps_pvp::client
