@@ -488,7 +488,7 @@ TEST_CASE("world: bindings: what happens to a thing that cannot be used is not t
     REQUIRE_MESSAGE(none.empty(), none);
     const PW::Bindings& bindings = scene.objects.front().bindings;
     CHECK_MESSAGE(!bindings.events.contains(PW::kUsedEvent), "[pvp-bind-not-used] not its use");
-    CHECK_MESSAGE(PW::ActsOf(&bindings, PW::SceneEntity(1), 1) == std::vector{PW::BoundAct{PW::SceneEntity(kFarDoor), 1}}, "[pvp-bind-not-used] its own event");
+    CHECK_MESSAGE((PW::ActsOf(&bindings, PW::SceneEntity(1), 1) == std::vector{PW::BoundAct{PW::SceneEntity(kFarDoor), 1}}), "[pvp-bind-not-used] its own event");
     CHECK_MESSAGE(PW::ActsOf(nullptr, PW::SceneEntity(1), 1).empty(), "[pvp-bind-not-used] nothing written, nothing done");
 }
 

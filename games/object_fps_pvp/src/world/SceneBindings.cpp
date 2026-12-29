@@ -3,7 +3,6 @@
 #include "data/FieldTable.hpp"
 
 #include "engine/base/Assert.hpp"
-#include "engine/base/Result.hpp"
 
 #include <algorithm>
 #include <cstdint>
@@ -11,10 +10,10 @@
 #include <string>
 #include <string_view>
 #include <utility>
+#include <variant>
 
 namespace object_fps_pvp::world {
 
-namespace Base = GYO::Engine::Base;
 namespace Json = GYO::Engine::Json;
 
 namespace {
@@ -61,22 +60,22 @@ struct Wrong final {
 };
 
 // used: the act follows from its thing being used.
-Base::Result<Joined, Wrong> Join(const SceneContent& scene, const std::vector<SceneKind>& kinds, const WrittenAct& written, const bool used) {
+std::variant<Joined, Wrong> Join(const SceneContent& scene, const std::vector<SceneKind>& kinds, const WrittenAct& written, const bool used) {
     const auto target = std::ranges::find(scene.objects, written.target, &SceneObject::id);
     if (target == scene.objects.end()) {
-        return Base::Err(Wrong{"target", "no object " + std::to_string(written.target),
-                     {"つなぎ先のオブジェクトがありません", "The object it is connected to is not there"}});
+        return Wrong{"target", "no object " + std::to_string(written.target),
+                     {"つなぎ先のオブジェクトがありません", "The object it is connected to is not there"}};
     }
     const SceneKind& kind = KindNamed(kinds, target->kind);
     const std::optional<std::uint32_t> action = PlaceOf(kind.actions, written.action);
     if (!action) {
-        return Base::Err(Wrong{"action", "'" + kind.name + "' has no action '" + written.action + "'",
-                     {"つなぎ先にその動作はありません", "The object it is connected to does not do that"}});
+        return Wrong{"action", "'" + kind.name + "' has no action '" + written.action + "'",
+                     {"つなぎ先にその動作はありません", "The object it is connected to does not do that"}};
     }
     const bool needsUser = kind.actions[*action].usedOnly;
     if (needsUser && !used) {
-        return Base::Err(Wrong{"action", "'" + written.action + "' needs someone who uses it",
-                     {"この動作は「使われた」にだけつなげます", "That can only follow from being used"}});
+        return Wrong{"action", "'" + written.action + "' needs someone who uses it",
+                     {"この動作は「使われた」にだけつなげます", "That can only follow from being used"}};
     }
     return Joined{BoundAct{SceneEntity(target->id), *action}, needsUser};
 }
@@ -115,11 +114,10 @@ std::optional<SceneFault> LinkBindings(SceneContent& scene, const std::vector<Sc
             bool taken = false;
             for (std::size_t i = 0; i < written.size(); ++i) {
                 const auto joined = Join(scene, kinds, written[i], *event == kUsedEvent);
-                if (!joined) {
-                    const Wrong& wrong = joined.error();
-                    return fault("on." + name + "[" + std::to_string(i) + "]." + wrong.member, wrong.what, wrong.message);
+                if (const Wrong* wrong = std::get_if<Wrong>(&joined)) {
+                    return fault("on." + name + "[" + std::to_string(i) + "]." + wrong->member, wrong->what, wrong->message);
                 }
-                const Joined& one = *joined;
+                const Joined& one = std::get<Joined>(joined);
                 // Each of them opens a page or ends the round: one press of the key can say only one.
                 if (one.needsUser && std::exchange(taken, true)) {
                     return fault("on." + name, "only one action may need someone",
