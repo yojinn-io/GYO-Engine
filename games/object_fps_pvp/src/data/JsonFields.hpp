@@ -58,9 +58,11 @@ void OnlyMembers(const GYO::Engine::Json::ObjectView& object, std::initializer_l
 // Whether a name can be the last part of a line's id (ui/lines.json slot.<name>, holder.<name>): not empty, of a to z,
 // 0 to 9 and _.
 [[nodiscard]] bool IsLineName(std::string_view name) noexcept;
-// A list of content files (version 1: { member: [plain file name...] }, at least one), its errors in the words given:
-// e.g. ParseFileList(text, "team_rules", "team rule", "a team rule file"). Throws as the readers above.
+// Whether a list of content files may name none.
+enum class EmptyList : std::uint8_t { Refused, Taken };
+// A list of content files (version 1: { member: [plain file name...] }, at least one unless empty takes none), its errors
+// in the words given: e.g. ParseFileList(text, "team_rules", "team rule", "a team rule file"). Throws as the readers above.
 [[nodiscard]] std::vector<std::string> ParseFileList(std::string_view text, std::string_view member, std::string_view noun,
-                                                     std::string_view entry);
+                                                     std::string_view entry, EmptyList empty = EmptyList::Refused);
 
 } // namespace object_fps_pvp::data

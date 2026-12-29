@@ -271,7 +271,7 @@ TEST_CASE("world: loot: every pool is rolled, a named table whole, and maxItems 
 TEST_CASE("world: loot: the rules digest follows every value of a table") {
     const PW::GameContent& content = *ShippedContent();
     const PW::RuleTables rules = MatchTables(content);
-    const auto digest = [&](const std::vector<PW::LootTable>& loot) { return PW::RulesDigest(rules, content.weapons, content.items, loot); };
+    const auto digest = [&](const std::vector<PW::LootTable>& loot) { return PW::RulesDigest(rules, content.weapons, content.items, loot, content.effects); };
     const std::vector<PW::LootTable> base = CrateAndKit();
     REQUIRE(digest(base) == digest(CrateAndKit()));
     CHECK_MESSAGE(digest(content.loot) == content.RulesOf(PW::WorldEnd::Match, 0, 0).digest, "[pvp-loot-digest] the World's rules have the content's tables");
