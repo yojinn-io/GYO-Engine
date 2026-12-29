@@ -308,8 +308,11 @@ struct Moment final {
     double Opening(const Eye& eye) const { return std::min(Turn(eye), Past(eye)); }
     bool Blinks(const Eye& eye) const {
         const double every = 2.0 + 4.0 * eye.ownY;
-        const double at = (43.92 - 2.0 * left) / every + eye.ownX;
-        return std::abs((at - std::floor(at)) * every - 0.12) < 0.1;
+        const double seconds = 43.92 - 2.0 * left;
+        const double at = seconds / every + eye.ownX;
+        const double sinceLast = (at - std::floor(at)) * every;
+        // Once the time is up, at 40, none begins to.
+        return seconds - sinceLast + 0.03 <= 40.0 && std::abs(sinceLast - 0.12) < 0.1;
     }
 
     std::vector<present::SkyNumbers> numbers;
@@ -429,8 +432,9 @@ TEST_CASE("sky shader: the eyes are in the hole and nowhere else, none before th
             views.push_back({{std::cos(a) * std::sin(b), std::sin(a), std::cos(a) * std::cos(b)}, 2.5});
         }
     }
+    const double all = shipped.sky.afterLimit->seconds;
     for (const double limit : {900.0, 120.0}) {
-        for (const double seconds : {-20.0, -14.0, -8.0, -3.0, 0.0, 3.5, 3.95}) {
+        for (const double seconds : {-20.0, -14.0, -8.0, -3.0, 0.0, 3.5, all - 0.5, all - 0.05}) {
             CAPTURE(limit);
             CAPTURE(seconds);
             const Moment now(shipped, seconds, limit);
@@ -442,9 +446,9 @@ TEST_CASE("sky shader: the eyes are in the hole and nowhere else, none before th
                 const double away = Between(views[n].way, now.hole) - 3.6;
                 if (away > now.Number("radius") || seconds < -13.0) CHECK_MESSAGE(with[n] == bare[n], "[pvp-eyes-in-hole] " << away << " degrees from its middle");
                 seen += with[n] == bare[n] ? 0 : 1;
-                if (seconds > 3.9) CHECK_MESSAGE(Most(with[n]) == 0.0F, "[pvp-eyes-shut] all black at the end: " << Most(with[n]));
+                if (seconds > all - 0.1) CHECK_MESSAGE(Most(with[n]) == 0.0F, "[pvp-eyes-shut] all black at the end: " << Most(with[n]));
             }
-            if (limit == 900.0 && seconds > -13.0 && seconds < 3.9) CHECK_MESSAGE(seen > (seconds < -4.0 ? 1 : 50), "[pvp-eyes-seen] in " << seen << " places");
+            if (limit == 900.0 && seconds > -13.0 && seconds < all - 0.1) CHECK_MESSAGE(seen > (seconds < -4.0 ? 1 : 50), "[pvp-eyes-seen] in " << seen << " places");
         }
     }
 }
@@ -459,7 +463,10 @@ TEST_CASE("sky shader: the eyes look aside until the time is over and then all a
     const auto blot = [](const Eye& eye) { return eye.kind == 1 || eye.kind == 4 || eye.kind == 6; };
     double dark = 0.0;
     double lit = 1.0;
-    for (const double seconds : {-4.0, -3.1, -2.2, -1.3, -0.4, 0.0, 1.25, 1.9, 2.6, 3.3}) {
+    std::vector<double> moments{-4.0, -3.1, -2.2, -1.3, -0.4, 0.0};
+    // None shuts from then on: a blink takes a fifth of a second.
+    for (double seconds = 1.25; seconds < shipped.sky.afterLimit->seconds - 0.4; seconds += 0.15) moments.push_back(seconds);
+    for (const double seconds : moments) {
         CAPTURE(seconds);
         const Moment now(shipped, seconds, 900.0);
         std::vector<std::size_t> open;
@@ -478,6 +485,17 @@ TEST_CASE("sky shader: the eyes look aside until the time is over and then all a
             if (seconds <= 0.0) CHECK_MESSAGE(light < 0.5, "[pvp-eyes-aside] eye " << open[i] << " looks at the viewer: " << light);
             else CHECK_MESSAGE(light > (blot(eyes[open[i]]) ? 0.6 : 0.2), "[pvp-eyes-at-viewer] eye " << open[i] << " looks past the viewer: " << light);
         }
+    }
+    // Nor while they turn: the upper lid of every one is up.
+    for (double seconds = 0.2; seconds < 1.3; seconds += 0.1) {
+        CAPTURE(seconds);
+        const Moment now(shipped, seconds, 900.0);
+        std::vector<ShippedSky::View> views;
+        for (const Eye& eye : eyes) {
+            if (now.Opening(eye) >= 1.0 && InPictures(eye)) views.push_back({eye.At(0.0, 0.57), 0.14 * eye.size});
+        }
+        const Squares squares = shipped.Draw(views, shipped.With(now.numbers, report));
+        for (std::size_t i = 0; i < views.size(); ++i) CHECK_MESSAGE(Most(squares[i]) > 0.3F, "[pvp-eyes-no-blink] " << Most(squares[i]) << " of " << views.size() << " eyes, on one's lid");
     }
     MESSAGE("the lightest middle of one that looks aside " << dark << ", the darkest of one that looks at the viewer " << lit);
 }

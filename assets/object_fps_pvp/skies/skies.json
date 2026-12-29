@@ -77,19 +77,19 @@
       {"at": 0.9, "color": [0.585, 0.036, 0.042], "density": 0.045},
       {"at": 1, "color": [0.55, 0.022, 0.034], "density": 0.045}
     ],
-    "after_limit": {"seconds": 4, "surge": {"doubles_seconds": 2, "parameters": {"radius": 197.23, "edge": 0.8762, "ring_width": 1.7466, "eyes": 1}}, "course": [
-      {"at": 0.25, "parameters": {"haze": 0.458, "haze_color": [0.375, 0.0117, 0.02], "eyes_stare": 0.833, "eyes_shut": 0}, "light_scale": 0.833},
-      {"at": 0.3, "parameters": {"haze": 0.436, "haze_color": [0.357, 0.0111, 0.019], "eyes_stare": 1, "eyes_shut": 0}, "light_scale": 0.786},
-      {"at": 0.5, "parameters": {"haze": 0.328, "haze_color": [0.269, 0.00836, 0.0143], "eyes_stare": 1, "eyes_shut": 0}, "light_scale": 0.597},
-      {"at": 0.7, "parameters": {"haze": 0.187, "haze_color": [0.153, 0.00476, 0.00816], "eyes_stare": 1, "eyes_shut": 0}, "light_scale": 0.34},
-      {"at": 0.9, "parameters": {"haze": 0, "haze_color": [0, 0, 0], "eyes_stare": 1, "eyes_shut": 0}, "light_scale": 0},
-      {"at": 0.92, "parameters": {"haze": 0, "haze_color": [0, 0, 0], "eyes_stare": 1, "eyes_shut": 0}, "light_scale": 0},
-      {"at": 0.98, "parameters": {"haze": 0, "haze_color": [0, 0, 0], "eyes_stare": 1, "eyes_shut": 1}, "light_scale": 0}
+    "after_limit": {"seconds": 6, "surge": {"doubles_seconds": 2, "parameters": {"radius": 361.2412, "edge": 1.6021, "ring_width": 3.1437, "eyes": 2}}, "course": [
+      {"at": 0.1667, "parameters": {"haze": 0.493, "haze_color": [0.403, 0.0126, 0.0215], "eyes_stare": 0.833, "eyes_shut": 0}, "light_scale": 0.892},
+      {"at": 0.2, "parameters": {"haze": 0.48, "haze_color": [0.393, 0.0123, 0.021], "eyes_stare": 1, "eyes_shut": 0}, "light_scale": 0.871},
+      {"at": 0.5167, "parameters": {"haze": 0.328, "haze_color": [0.269, 0.00836, 0.0143], "eyes_stare": 1, "eyes_shut": 0}, "light_scale": 0.597},
+      {"at": 0.7233, "parameters": {"haze": 0.187, "haze_color": [0.153, 0.00476, 0.00816], "eyes_stare": 1, "eyes_shut": 0}, "light_scale": 0.34},
+      {"at": 0.93, "parameters": {"haze": 0, "haze_color": [0, 0, 0], "eyes_stare": 1, "eyes_shut": 0}, "light_scale": 0},
+      {"at": 0.95, "parameters": {"haze": 0, "haze_color": [0, 0, 0], "eyes_stare": 1, "eyes_shut": 0}, "light_scale": 0},
+      {"at": 0.986667, "parameters": {"haze": 0, "haze_color": [0, 0, 0], "eyes_stare": 1, "eyes_shut": 1}, "light_scale": 0}
     ], "fog": [
-      {"at": 0.25, "color": [0.458, 0.0183, 0.0283], "density": 0.0462},
-      {"at": 0.5, "color": [0.328, 0.0131, 0.0203], "density": 0.0478},
-      {"at": 0.7, "color": [0.187, 0.00748, 0.0116], "density": 0.0496},
-      {"at": 0.9, "color": [0, 0, 0], "density": 0.052}
+      {"at": 0.2583, "color": [0.458, 0.0183, 0.0283], "density": 0.0462},
+      {"at": 0.5167, "color": [0.328, 0.0131, 0.0203], "density": 0.0478},
+      {"at": 0.7233, "color": [0.187, 0.00748, 0.0116], "density": 0.0496},
+      {"at": 0.93, "color": [0, 0, 0], "density": 0.052}
     ]}}
   ]
 }

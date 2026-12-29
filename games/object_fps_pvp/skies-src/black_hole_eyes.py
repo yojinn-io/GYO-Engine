@@ -377,8 +377,10 @@ def main():
     planes = Planes(same['yaw'], same['elevation'])
     eyes = eyes_of(planes)
     print(len(eyes), 'eyes')
-    top = after['seconds'] * after['course'][-1]['at']
-    write(SKIES / f'{wanted}_eyes_table.png', 4, [table_row(e, top, after['surge']['doubles_seconds']) for e in eyes])
+    # When the shader's clock is 1: its number goes on past it, so that what comes after may last longer.
+    surge = after['surge']
+    top = round(after['seconds'] * after['course'][-1]['at'] - surge['doubles_seconds'] * math.log2(surge['parameters']['eyes']), 3)
+    write(SKIES / f'{wanted}_eyes_table.png', 4, [table_row(e, top, surge['doubles_seconds']) for e in eyes])
     write(SKIES / f'{wanted}_eyes_index.png', INDEX[0], index_rows(eyes))
     with Pool(4) as pool:
         cells = pool.map(drawn, [(kind, again, channel) for again in range(AGAIN) for kind in range(len(KINDS)) for channel in range(3)], chunksize=1)

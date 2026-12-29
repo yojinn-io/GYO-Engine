@@ -139,6 +139,8 @@ static const float kBehindFrom = 0.6f;
 static const float kPanorama = 102.0f;
 // Before the first of them, in doublings of their clock.
 static const float kFirstEye = 8.5f;
+// The clock of what repeats, in seconds, as the round's time is up.
+static const float kTimeUp = 40.0f;
 
 float Bytes(float2 v)
 {
@@ -184,9 +186,11 @@ float EyeLight(float eye, float3 direction, float3 hole, float seconds, float le
     const float turn = Bytes(row2.xy) * 8.0f - 4.0f;
     const float2 at = float2(cos(turn) * upright.x + sin(turn) * upright.y, -sin(turn) * upright.x + cos(turn) * upright.y);
 
-    // Shut for about a sixth of a second every 2 to 6 seconds, low on the eye, where the blood is.
+    // Shut for about a sixth of a second every 2 to 6 seconds, low on the eye, where the blood is. Once
+    // they look at the viewer none does: one that is shut just then opens, and none begins after it.
     const float every = 2.0f + 4.0f * own.y;
-    const float blink = smoothstep(0.0f, 0.09f, abs(frac(seconds / every + own.x) * every - 0.12f));
+    const float since_last = frac(seconds / every + own.x) * every;
+    const float blink = seconds - since_last + 0.03f > kTimeUp ? 1.0f : smoothstep(0.0f, 0.09f, abs(since_last - 0.12f));
     const float open = smoothstep(0.25f, 0.7f, stage);
     const float lashes = max(smoothstep(0.7f, 1.0f, stage), 0.01f);
 
@@ -238,7 +242,7 @@ float3 InTheHole(float3 direction, float3 hole, float theta, float pixel)
     const float left = -log2(max(eyes, 1e-6f));
     const float2 at = float2(atan2(direction.x, direction.z) / (2.0f * kPi) + 0.5f, (90.0f - asin(clamp(direction.y, -1.0f, 1.0f)) / kDegree) / kPanorama);
     if (left > kFirstEye || at.y >= 1.0f) return float3(0.0f, 0.0f, 0.0f);
-    // For what repeats alone (blinks, glances, the unsteady hand): as skies.json has it now, 2 s to double, 43.92 s in all.
+    // For what repeats alone (blinks, glances, the unsteady hand): as skies.json has it now, 2 s to double, 43.92 s as it is 1.
     const float seconds = 43.92f - 2.0f * left;
 
     // The dim ones behind come slowly, up to the hole's edge.
