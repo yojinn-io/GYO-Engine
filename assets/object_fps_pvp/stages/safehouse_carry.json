@@ -1,0 +1,10 @@
+{
+  "version": 1,
+  "id": "safehouse_carry",
+  "rules": {
+    "death": "rules/death_safehouse.json",
+    "harm": "rules/harm_none.json",
+    "entry": "rules/entry_carried.json",
+    "record": "rules/record_none.json"
+  }
+}
