@@ -1,6 +1,6 @@
 # PvP 素材標準（object_fps_pvp）
 
-更新：2026-12-29（第 2 節的規則樹加 `rules/lag_compensation_rules.json`：`v8-product-pvp-lag-compensation`）；2026-12-29（第 2 節的規則樹加 `rules/death_safehouse.json`、`rules/record_none.json`：`v8-product-pvp-stage-result-rules`）；2026-12-28（第 2、3 節加 `brains/`，`weapon.json` version 3、生成表 version 2：`v8-product-pvp-monster-brain`）；2026-12-28（第 2 節的規則樹加 `rules/player_actions_none.json`：`v8-product-pvp-stage-item-rules`）；2026-12-22（第 2 節的規則樹加 `rules/death_raid.json`、`rules/time_limit_raid.json`：`v8-product-pvp-extraction-loop`）；2026-12-10（第 2 節的規則樹加 `rules/death_training.json`：`v8-arch-gyo2-inventory-i4-death`）；2026-12-03（第 2 節的規則三層 `rules/`、`plays/`、`team_rules/`，第 3 節的「模式」改掉：`v8-arch-gyo2-map-is-map`）；2026-11-30（第 2、3 節加武器規則表、物品定義表與 `rules/death_rules.json`：`v8-arch-gyo2-inventory-i1`）；2026-11-30（第 3 節加遊戲的 shader 一列：`v8-arch-gyo2-asset-processing`）；2026-11-28（第 2、3 節與第 3.1 節：`v8-arch-gyo2-weapon-model-apply`）。Owner：`object_fps_pvp`。決定與批次見 [asset-layout 計畫](plans/v8/asset-layout.md)。
+更新：2026-12-29（第 2 節的規則樹加 `rules/lag_compensation_rules.json`：`v8-product-pvp-lag-compensation`）；2026-12-29（第 2 節的 `character.json` version 11、`hooded_spirit`、`spawns/`；加第 3.6 節的招式：`v8-product-pvp-monster-brain`）；2026-12-29（第 2 節的規則樹加 `rules/death_safehouse.json`、`rules/record_none.json`：`v8-product-pvp-stage-result-rules`）；2026-12-28（第 2、3 節加效果表 `effects/`：`v8-product-pvp-effects`）；2026-12-28（第 2、3 節加 `brains/`，`weapon.json` version 3、生成表 version 2：`v8-product-pvp-monster-brain`）；2026-12-28（第 2 節的規則樹加 `rules/player_actions_none.json`：`v8-product-pvp-stage-item-rules`）；2026-12-22（第 2 節的規則樹加 `rules/death_raid.json`、`rules/time_limit_raid.json`：`v8-product-pvp-extraction-loop`）；2026-12-10（第 2 節的規則樹加 `rules/death_training.json`：`v8-arch-gyo2-inventory-i4-death`）；2026-12-03（第 2 節的規則三層 `rules/`、`plays/`、`team_rules/`，第 3 節的「模式」改掉：`v8-arch-gyo2-map-is-map`）；2026-11-30（第 2、3 節加武器規則表、物品定義表與 `rules/death_rules.json`：`v8-arch-gyo2-inventory-i1`）；2026-11-30（第 3 節加遊戲的 shader 一列：`v8-arch-gyo2-asset-processing`）；2026-11-28（第 2、3 節與第 3.1 節：`v8-arch-gyo2-weapon-model-apply`）。Owner：`object_fps_pvp`。決定與批次見 [asset-layout 計畫](plans/v8/asset-layout.md)。
 
 本文件規定 `assets/object_fps_pvp/` 底下的檔案放哪裡、怎麼命名、怎麼記錄來源。檢查寫在 `tests/object_fps_pvp/test_asset_catalog.py`（CTest `object_fps_pvp.asset_catalog`）。
 
@@ -24,7 +24,7 @@
 assets/object_fps_pvp/
 ├── content.json, asset_catalog.json        Engine 契約（2 個 manifest）
 ├── characters/
-│   ├── player/                             character.json（version 10：身體、移動能力、預設武器 default_weapon、裝備欄、health、動畫的綁定；3.2、3.3 節）、
+│   ├── player/                             character.json（version 11：身體、移動能力、預設武器 default_weapon、裝備欄、health、動畫的綁定；3.2、3.3 節）、
 │   │                                       presentation.json（version 2：步態的兩支片段、掛點 sockets 等）、hitbox.json、
 │   │                                       animation_profile.json、bone_masks.json（第三人稱的動畫，3.5 節）
 │   │   ├── models/                         Player_V20.fbx
@@ -34,7 +34,7 @@ assets/object_fps_pvp/
 │   │       ├── models/                     完整骨架＋手臂網格，無片段
 │   │       ├── animations/                 空手的片段（有才建，第 3.1 節第 5 條）
 │   │       └── textures/
-│   ├── hooded_spirit/                      沒有模型的角色（方塊）：character.json（顏色 blocks、死後留多久 remains_seconds，不寫模型與動畫）、hitbox.json（只有盒子）
+│   ├── hooded_spirit/                      沒有模型的角色（方塊）：character.json（顏色 blocks、死後留多久 remains_seconds、走路 movement、招式 attacks〔3.6 節〕，不寫模型與動畫）、hitbox.json（只有盒子）
 │   └── hairstyles/<name>/                  配件
 ├── weapons/
 │   └── weapons.json                        武器規則表：列出每把的 weapon.json（路徑相對 weapons/，依路徑載入）
@@ -65,6 +65,9 @@ assets/object_fps_pvp/
 │                                           它們引用的 nailer_kit.json、rifle_kit.json、gun_kit.json〔一把槍和它的子彈〕
 ├── brains/                                 怪物的大腦：brains.json 列出每一個的檔（檔名，和它同一個資料夾）；<name>.json（version 1：id、多久想一次、
 │                                           看多遠多寬、聽力、狀態 states）。內容不進任何雜湊：只有 Match 用它
+├── effects/
+│   ├── effects.json                        效果表：依序列出每一個身上的效果的檔（檔名，和它同一個資料夾；可以是空的）
+│   └── <id>.json                           version 1：一個效果（id、名稱、好壞；多久加減多少體力 every、改變的數值 changes，至少一項）
 ├── spawns/
 │   ├── spawns.json                         生成表：列出每一筆的檔（檔名，和它同一個資料夾）
 │   └── <name>.json                         version 2：一筆（id、生出哪一種角色 character、可省的大腦 brain〔不寫就站著不動〕）；scene 的 monsters 用 id 指它
@@ -91,6 +94,7 @@ assets/object_fps_pvp/
 | 武器規則、物品定義 | `weapons/<weapon>/weapon.json`、`items/<item>/item.json`；兩張表 `weapons/weapons.json`、`items/items.json` 列出它們（遊戲內容，所有規則共用，規則檔不列） | 檔名就是 schema 名：`weapon.json`、`item.json` |
 | 戰利品表 | `loot/<table>.json`；`loot/loot.json` 依序列出它們，一張表只能引用排在它前面的表 | 檔名和表的 `id` 相同，小寫 snake_case |
 | 怪物的大腦 | `brains/brains.json` 與 `brains/<name>.json`；格式與每個欄位的意思在 [怪物大腦的宣告](../architecture/target/v2/pvp-monster-brain-declaration.zh-Hant.md)第 4.1 節 | `<name>` 和裡面的 `id` 相同，小寫 snake_case |
+| 身上的效果 | `effects/<id>.json`；`effects/effects.json` 依序列出它們 | 檔名和效果的 `id` 相同，小寫 snake_case |
 | 怪物的生成表 | `spawns/spawns.json` 與 `spawns/<name>.json` | `<name>` 和裡面的 `id` 相同，小寫 snake_case |
 | animset、anim_events、event_sounds | 被它驅動的對象資料夾 | `<set>.animset.json`、`<set>.anim_events.json`、`<set>.event_sounds.json`（v8-product-event-sounds-migrate） |
 | 3D 模型 | `<對象>/models/`（骨架＋網格，匯出時關「Baked Animation」） | 交付檔名，大小寫不改 |
@@ -107,6 +111,7 @@ assets/object_fps_pvp/
 | 操作設定 | `controls/controls.json` | |
 | Match 規則資料 | `rules/<topic>.json`，列進同一份 catalog | 主題名，小寫 snake_case |
 | 地圖 | `maps/`，arena 和它引用的烘焙地圖放在一起 | `pvp_<name>.json`、`pvp_<name>.voxel_mesh.json` |
+| 怪物走的面 | `maps/<地圖>/nav/<身體>/`：`nav.json` 與 `tiles/`，由 `voxel_map_editor bake-nav` 烘出，不手改。作者寫的設定在 `games/object_fps_pvp/maps-src/`：`<地圖>.nav.json`、`nav_bodies.json`（第 3.0 節） | `<身體>` 是 `nav_bodies.json` 裡的名字；id 是 `object_fps_pvp.nav.<地圖>.<身體>`；塊的 id 由 `asset_builder` 取（接 `.tiles.` 與檔名），沒有人用它指名 |
 | 只有測試用的素材 | `tests/object_fps_pvp/fixtures/`，不出貨（第 7 節） | |
 | 原始檔、交付包、原始錄音 | repo 外（第 8 節） | 依交付版本 |
 | 生成腳本（例如程序生成的音效） | `apps/object_fps_pvp/<子目錄>/` | 腳本裡不寫 AssetId |
@@ -122,10 +127,28 @@ assets/object_fps_pvp/
 | `ui/` | text；`ui/textures/` 放 texture |
 | `audio/` | sound、text |
 | `rules/` | text |
-| `maps/` | text |
+| `maps/` | text、voxel_map、voxel_region、nav_mesh、nav_tile |
 | `textures/` | texture |
 
 在 `characters/`、`weapons/`、`ui/` 裡，貼圖一定放在名為 `textures` 的資料夾。
+
+### 3.0 怪物走的面（v8-product-pvp-monster-path）
+
+arena 檔用選填的 `nav` 指名自己的面：
+
+```json
+"nav": {"surfaces": ["object_fps_pvp.nav.pvp_arena.medium"], "search_polygons": 4096, "step_polygons": 1024}
+```
+
+- `surfaces` 一份給一種身體大小，至少一份、不重複。怪物用裝得下自己的裡面最窄的（一樣窄取最矮的）：半徑不小於牠、高度**大於**身高＋台階高、台階不高於牠跨得過的。沒有一份裝得下，或沒有寫 `nav`，就直線走。
+- `search_polygons` 是找一次路最多看幾片，`step_polygons` 是一步看滿幾片後不再開始找新的路。都可以不寫，預設如上。
+- 只有權威端（Match、單機）讀面。面不是從這張地圖烘的，或讀不到，World 就停在生成中並說原因。
+
+移動了門、靶子、箱子等會擋人的東西，或改了地圖以後，做三步。忘了哪一步，測試都會失敗並說出要做什麼：
+
+1. 在 `<地圖>.nav.json` 的 `solids` 改成同樣的盒子（門要有關著與打開兩個）；東西移走了，舊的盒子也要刪。
+2. 重烘：`voxel_map_editor bake-nav <地圖資料夾> <地圖>.nav.json nav_bodies.json <地圖資料夾>/nav`。改 `nav_bodies.json` 會讓所有地圖的面都過期，要一起重烘。
+3. 重新登記：塊的檔名帶內容的 hash，內容變了就換名字。用 `asset_builder import` 再匯入一次索引，它會連新的塊一起登記；再把 `asset_catalog.json` 裡舊的塊那幾行刪掉。
 
 ### 3.1 放置規則（2026-11-28，武器模型研究第 14.4 節）
 
@@ -198,6 +221,21 @@ JSON 不能寫註解（嚴格 RFC 8259），所以換算寫在這裡，不寫在
 - `presentation.json` 的 `locomotion.walk`、`locomotion.jog`：步態的兩支片段（`{ "clip": { "library", "clip" }, "native_speed" }`），片段長度乘原速是一個步態週期走的距離；要和 Profile 的 `gait` 規則用同一支片段。
 - 片段都在角色身上 retarget 一次（同一個片段庫的同一支只一份）；片段庫要涵蓋身體的每個節點，否則照 `character.json` 的 `animation_binding.unanimated_nodes` 列名。
 - 宣告：`docs/architecture/target/v2/animation-profile-declaration.zh-Hant.md`（第 3 節是三份 Data Contract）。
+
+### 3.6 角色自己的招式（`character.json` 的 `attacks`）
+
+怪物用身體打人的招式，一個一筆；大腦（`brains/<name>.json`）用 `name` 指它：`{"action": "attack", "attack": "slam"}` 是出這一招，`{"is": "attack_ready", "attack": "slam"}` 是問現在能不能出。不寫就沒有招式；玩家的檔案不能寫（玩家用手上的武器）。
+
+| 值 | 意思 | `hooded_spirit` 的 `slam` |
+|---|---|---|
+| `damage` | 傷害，還要乘被打的人那個部位的倍率 | 25 |
+| `reach_metres` | 打得到多遠：兩個身體表面之間的水平距離 | 1.0 |
+| `arc_degrees` | 正前方多寬（整個角度，最多 360） | 60 |
+| `windup_seconds` | 開始後多久才打出去。這段時間身體變色（`ui/block_bodies.json` 的 `windup`），站著、方向不變，玩家可以躲開 | 0.8 |
+| `recovery_seconds` | 打完之後還要站多久 | 0.6 |
+| `cooldown_seconds` | 從開始算起，多久之後才能再出這一招 | 2.0 |
+
+`ui/block_bodies.json` 的 `windup`：`color` 是預告的顏色，`share` 是往那個顏色靠多少（0 是不變，1 是整個變成那個顏色）；整段不寫就看不到預告。格式的細節在 [怪物大腦的宣告](../architecture/target/v2/pvp-monster-brain-declaration.zh-Hant.md)第 4.2 節。
 
 ## 4. 命名
 

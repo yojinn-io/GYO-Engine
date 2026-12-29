@@ -5,6 +5,7 @@
   "depth": 20,
   "map": "object_fps_pvp.map.pvp_arena",
   "scene": "scenes/pvp_arena.json",
+  "nav": {"surfaces": ["object_fps_pvp.nav.pvp_arena.medium"]},
   "floor": 0,
   "kill_height": -10,
   "spawns": [

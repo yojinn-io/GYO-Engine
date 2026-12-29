@@ -12,6 +12,7 @@
 #include "object_fps_pvp/sim/CharacterStats.hpp"
 #include "object_fps_pvp/sim/DamageRules.hpp"
 #include "object_fps_pvp/sim/DeathRules.hpp"
+#include "object_fps_pvp/sim/EffectDefinition.hpp"
 #include "object_fps_pvp/sim/ItemDefinition.hpp"
 #include "object_fps_pvp/sim/MovementAbility.hpp"
 #include "object_fps_pvp/sim/MovementRules.hpp"
@@ -22,6 +23,7 @@
 #include "object_fps_pvp/sim/DepartureRules.hpp"
 #include "object_fps_pvp/sim/HarmRules.hpp"
 #include "object_fps_pvp/sim/LagCompensationRules.hpp"
+#include "object_fps_pvp/sim/MeleeAttack.hpp"
 #include "object_fps_pvp/sim/PlayerActionRules.hpp"
 #include "object_fps_pvp/sim/RecordRules.hpp"
 #include "object_fps_pvp/sim/SeatRules.hpp"
@@ -41,7 +43,8 @@ void HashValue(GYO::Kernel::Hasher& h, const DamageRules& v);
 void HashValue(GYO::Kernel::Hasher& h, const BodySize& v);
 void HashValue(GYO::Kernel::Hasher& h, const SpawnPoint& v);
 // An arena's own values (MatchInfo::arenaDigest): its map, bounds, floor, kill height and spawns. Not its id (compared
-// on its own) nor its scene (the scene's content is compared on its own) nor its sky (the picture, not the play).
+// on its own) nor its scene (the scene's content is compared on its own) nor its sky (the picture, not the play) nor its
+// nav (the authority alone walks its monsters).
 void HashValue(GYO::Kernel::Hasher& h, const ArenaContent& v);
 // A weapon's rules (the rules digest): what every weapon has, then whether it has a magazine and, if so, the
 // magazine's. Not its files (the picture, not the play).
@@ -51,6 +54,8 @@ void HashValue(GYO::Kernel::Hasher& h, const WeaponRules& v);
 // (ItemLook), the picture's: not hashed.
 void HashValue(GYO::Kernel::Hasher& h, const ItemLine& v);
 void HashValue(GYO::Kernel::Hasher& h, const ItemDefinition& v);
+// An effect's definition, whole (each optional part with a byte saying whether it is there).
+void HashValue(GYO::Kernel::Hasher& h, const EffectDefinition& v);
 void HashValue(GYO::Kernel::Hasher& h, const DeathRules& v);
 void HashValue(GYO::Kernel::Hasher& h, const InteractionRules& v);
 void HashValue(GYO::Kernel::Hasher& h, const GroundItemRules& v);
@@ -68,6 +73,7 @@ void HashValue(GYO::Kernel::Hasher& h, const AfterExtractRules& v);
 void HashValue(GYO::Kernel::Hasher& h, const LagCompensationRules& v);
 void HashValue(GYO::Kernel::Hasher& h, const CharacterStats& v);
 void HashValue(GYO::Kernel::Hasher& h, const EquipmentSlot& v);
+void HashValue(GYO::Kernel::Hasher& h, const MeleeAttack& v);
 void HashValue(GYO::Kernel::Hasher& h, const AnimationRules& v);
 } // namespace object_fps_pvp::sim
 

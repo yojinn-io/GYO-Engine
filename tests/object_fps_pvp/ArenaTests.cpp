@@ -14,6 +14,8 @@
 #include <sstream>
 #include <string>
 #include <tuple>
+#include <utility>
+#include <vector>
 
 namespace {
 using namespace object_fps_pvp;
@@ -164,6 +166,8 @@ TEST_CASE("PvP arena: the shipped arenas read with their spawns and map") {
     // Furnished by its scene (a door).
     REQUIRE(arena->scene.has_value());
     CHECK(*arena->scene == "scenes/pvp_arena.json");
+    REQUIRE(arena->nav.has_value());
+    CHECK(arena->nav->surfaces == std::vector<std::string>{"object_fps_pvp.nav.pvp_arena.medium"});
     const auto town = sim::ParseArena(ReadFile(kMaps + "kiriyu_town_graybox.json"), error);
     REQUIRE_MESSAGE(town.has_value(), error);
     CHECK_FALSE(town->floor.has_value());
@@ -245,6 +249,47 @@ TEST_CASE("PvP arena: what an arena file says and what it refuses") {
     CHECK_FALSE(sim::ParseArena(arena(R"("floor": 0.5, )" + twoSpawns), error).has_value());  // a spawn below the floor
     CHECK_FALSE(sim::ParseArena(arena(R"("spawns": [{"position": [1, -10, 1], "yaw": 0}, {"position": [9, 0, 9], "yaw": 0}])"), error)
                     .has_value());  // a spawn not above the kill height
+}
+
+TEST_CASE("PvP arena: the surfaces an arena names, and how much of them a search may look at") {
+    const auto arena = [](const std::string& nav) {
+        return R"({"version": 5, "id": "a", "width": 10, "depth": 10, "map": "a", "kill_height": -10, )" + nav +
+               R"("spawns": [{"position": [1, 0, 1], "yaw": 0}, {"position": [9, 0, 9], "yaw": 0}]})";
+    };
+    std::string error;
+    const auto without = sim::ParseArena(arena(""), error);
+    REQUIRE_MESSAGE(without.has_value(), error);
+    CHECK_MESSAGE(!without->nav.has_value(), "[mp-arena-nav] not written: none");
+    const auto plain = sim::ParseArena(arena(R"("nav": {"surfaces": ["nav.b", "nav.a"]}, )"), error);
+    REQUIRE_MESSAGE(plain.has_value(), error);
+    REQUIRE(plain->nav.has_value());
+    CHECK_MESSAGE((plain->nav->surfaces == std::vector<std::string>{"nav.b", "nav.a"}), "[mp-arena-nav] in the order written");
+    CHECK_MESSAGE(plain->nav->searchPolygons == 4096U, "[mp-arena-nav] a search's limit when not written");
+    CHECK_MESSAGE(plain->nav->stepPolygons == 1024U, "[mp-arena-nav] a step's limit when not written");
+    const auto limited = sim::ParseArena(arena(R"("nav": {"surfaces": ["nav.a"], "search_polygons": 1, "step_polygons": 7}, )"), error);
+    REQUIRE_MESSAGE(limited.has_value(), error);
+    CHECK_MESSAGE(limited->nav->searchPolygons == 1U, "[mp-arena-nav] a search's limit as written");
+    CHECK_MESSAGE(limited->nav->stepPolygons == 7U, "[mp-arena-nav] a step's limit as written");
+    // What it refuses, and the member its error names.
+    const std::vector<std::pair<std::string, std::string>> refused{
+        {R"("nav.a")", "nav"},
+        {R"({})", "surfaces"},
+        {R"({"surfaces": "nav.a"})", "nav.surfaces"},
+        {R"({"surfaces": []})", "nav.surfaces"},
+        {R"({"surfaces": [""]})", "nav.surfaces"},
+        {R"({"surfaces": [1]})", "nav.surfaces"},
+        {R"({"surfaces": ["nav.a", "nav.a"]})", "nav.surfaces"},
+        {R"({"surfaces": ["nav.a"], "search_polygon": 7})", "search_polygon"},
+        {R"({"surfaces": ["nav.a"], "search_polygons": 0})", "nav.search_polygons"},
+        {R"({"surfaces": ["nav.a"], "search_polygons": 1.5})", "nav.search_polygons"},
+        {R"({"surfaces": ["nav.a"], "step_polygons": -1})", "nav.step_polygons"},
+        {R"({"surfaces": ["nav.a"], "step_polygons": "7"})", "nav.step_polygons"}};
+    for (const auto& [nav, member] : refused) {
+        CAPTURE(nav);
+        error.clear();
+        CHECK_FALSE_MESSAGE(sim::ParseArena(arena(R"("nav": )" + nav + ", "), error).has_value(), "[mp-arena-nav-refused]");
+        CHECK_MESSAGE(error.find(member) != std::string::npos, "[mp-arena-nav-refused] " << error);
+    }
 }
 
 TEST_CASE("PvP arena: the scene an arena names is a path inside the content, written as a rule layer's rule files") {

@@ -195,10 +195,11 @@ struct ActiveRules final {
 
 // The rules digest (MatchInfo::rulesDigest): each kind's values through the Kernel's Hasher, never the files' bytes (a
 // line ending, a space or the order of an object's members does not change it), in RuleKinds' order; then the weapons
-// (each one's rules), the items (each one's ItemDigest) and the loot tables in the tables' order, each table with its
+// (each one's rules), the items (each one's ItemDigest), the loot tables and the effects in the tables' order, each table with its
 // count first (an Item names its definition by its index in the table: another order is other rules).
 // Which layer named a kind does not change it.
 [[nodiscard]] std::uint64_t RulesDigest(const RuleTables& tables, const std::vector<sim::WeaponDefinition>& weapons,
-                                        const std::vector<sim::ItemDefinition>& items, const std::vector<LootTable>& loot);
+                                        const std::vector<sim::ItemDefinition>& items, const std::vector<LootTable>& loot,
+                                        const std::vector<sim::EffectDefinition>& effects);
 
 } // namespace object_fps_pvp::world

@@ -122,7 +122,7 @@ struct ValidationContext final {
     return {};
 }
 
-// A value source standing alone (visible, an anchor's or a position's axis): a binding of one of bindingTypes, or a list
+// A value source standing alone (visible, an anchor's or a position's axis, a picture): a binding of one of bindingTypes, or a list
 // item field of one of fieldTypes inside a fixed_step_list template.
 [[nodiscard]] UiResult<void> ValidateTypedReference(
     const UiValueReference& reference,
@@ -426,6 +426,25 @@ struct ValidationContext final {
                        [](const float value) { return std::isfinite(value) && value >= 0.0F; });
 }
 
+// An image's picture: an asset id, or (version 11) a string that is one when it is read.
+[[nodiscard]] UiResult<void> ValidateTexture(
+    const UiElement& element,
+    const ValidationContext& context,
+    const UiBindingDeclaration* listBinding,
+    const std::string& path) {
+    if (!element.textureSource) {
+        if (element.textureAsset.empty()) return Invalid("texture_asset cannot be empty", path);
+        return {};
+    }
+    if (context.document.version < 11) {
+        return Invalid("texture_asset read from a value source needs gyo.ui version 11", path,
+                       UiFailureCode::UnsupportedVersion);
+    }
+    if (!element.textureAsset.empty()) return Invalid("texture_asset is an id or a value source, not both", path);
+    return ValidateTypedReference(*element.textureSource, context, listBinding, path, {UiBindingType::String},
+                                  {UiScalarType::String}, "a string");
+}
+
 // What version 9 adds to an element: radius, border, slice and show_value.
 [[nodiscard]] UiResult<void> ValidateElementVersion9(
     const UiElement& element,
@@ -557,16 +576,15 @@ struct CanvasElementState final {
             break;
         }
         case UiElementType::Image: {
-            if (element.textureAsset.empty()) {
-                return Invalid("texture_asset cannot be empty", elementPath + "/texture_asset");
-            }
+            auto validation = ValidateTexture(element, context, listBinding, elementPath + "/texture_asset");
+            if (!validation) return validation;
             const Math::Rect uv = element.sourceUv;
             if (!Math::IsFinite(uv) ||
                 uv.x < 0.0F || uv.y < 0.0F || uv.width <= 0.0F || uv.height <= 0.0F ||
                 uv.x + uv.width > 1.0F || uv.y + uv.height > 1.0F) {
                 return Invalid("source_uv must be a positive normalized rectangle", elementPath + "/source_uv");
             }
-            auto validation = ValidateColorSource(element.color, context, listBinding, elementPath + "/tint", false);
+            validation = ValidateColorSource(element.color, context, listBinding, elementPath + "/tint", false);
             if (!validation) return validation;
             break;
         }

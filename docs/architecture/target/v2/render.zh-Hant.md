@@ -334,7 +334,7 @@ PvP 的 Client：遊戲 World 有世界相機（`Camera3d`、`order 0`）、view
 - **RC-B2-8**（B2 審查後補）：每幀、每個 mesh 都重新解析材質、打包具名參數、線性去重（Bevy 在材質改變時準備一次 `PreparedMaterial`、Godot 只在 dirty 時打包）；`MaterialReport` 也以 mesh×幀計數 → 量到抽取成為幀時間的主要部分時，以「材質的身分（Handle 的 id＋life，或持有者位址）＋shader id」快取 `ExtractedMaterial`（同 RC-B1-4 的方向）。
 - **RC-C4-5**（C4 審查後補）：prepass 整份複製 3D pass 的幾何與材質，同一份 instance 每幀上傳兩次（`PrepassOf`）。在量測上成為幀時間或頻寬的問題時 → `PassDepth` 改成引用另一個 pass 的幾何，或讓後端以同一組 buffer 錄 prepass 與主 pass（Bevy 的各 phase 共用同一批 instance buffer）。
 - **RC-C4-6**（C4 審查後補）：要在不支援 `R16Float` storage 的裝置上跑 SSAO → 後端查格式支援（`SDL_GPUTextureSupportsFormat`），退回 `R32Float`（Bevy `ssao/mod.rs:305-315`），shader 的 `vk::image_format` 跟著兩套。
-- **RC-C3-1**（C3）：天空會變（日夜、天氣）→ 執行時濾波（Bevy 的 `GeneratedEnvironmentMapLight`、Godot 的 `Sky`），用 C4 的 `PassCompute`；建置時的 `render.ibl` 留給不變的天空。
+- **RC-C3-1**（C3）：天空會變（日夜、天氣），而且樣子事先烘不出來 → 執行時濾波（Bevy 的 `GeneratedEnvironmentMapLight`、Godot 的 `Sky`），用 C4 的 `PassCompute`；建置時的 `render.ibl` 留給不變的天空。
 - **RC-C3-2**（C3）：要局部的反射（室內外不同）→ `LightProbe`＋反射探針（Bevy 最多 8 個、要 binding array，SDL_GPU 沒有）。
 - **RC-C3-3**（C3）：Karis 的多項式不夠準（粗糙金屬偏暗）→ DFG LUT（Bevy 的 `dfg_lut`）。
 - **RC-C3-4**（C3）：大氣散射的天空（Bevy 的 `Atmosphere`）→ 另一批。

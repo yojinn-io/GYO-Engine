@@ -105,7 +105,7 @@ void PrepareDepartureView(K::World& world, DepartureViewSetup setup);
 [[nodiscard]] K::ConditionRef DepartureOver();
 [[nodiscard]] K::ConditionRef DepartureReady();
 
-// RunCutscene as an order target (ShowHud runs after it: CutsceneSkip).
+// RunCutscene as an order target (DecideHud runs after it: CutsceneSkip).
 struct RunCutsceneSystem final {
     static constexpr std::string_view kName = "object_fps_pvp.RunCutscene";
 };

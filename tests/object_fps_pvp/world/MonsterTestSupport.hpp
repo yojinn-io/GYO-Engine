@@ -1,19 +1,28 @@
 #pragma once
 
 // A Match with monsters as the world tests use it: a scene of monster points (their spawns the test's own content's), a
-// player who shoots, and the monster each point has out.
+// player who shoots, and the monster each point has out (MonsterMatch); and one of monsters with a brain, between walls of
+// the test's own (MindMatch).
 
 #include "WorldTestSupport.hpp"
 
+#include "object_fps_pvp/sim/GroundDirection.hpp"
+#include "object_fps_pvp/world/MonsterMind.hpp"
 #include "object_fps_pvp/world/Monsters.hpp"
 #include "object_fps_pvp/world/Scene.hpp"
 
+#include "engine/physics_3d/Collider.hpp"
+#include "engine/physics_3d/Shapes.hpp"
+
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <memory>
+#include <numbers>
 #include <optional>
 #include <string>
 #include <utility>
+#include <vector>
 
 namespace object_fps_pvp::test {
 
@@ -29,6 +38,13 @@ inline std::string Room(const std::string& objects) { return R"({"version": 1, "
 // A scene read against a content's own tables.
 inline std::optional<PW::SceneContent> Read(const PW::GameContent& content, const std::string& scene, std::string& error) {
     return PW::ParseScene(scene, content.kinds, PW::SceneTables{PW::ItemTables{content.weapons, content.items}, content.loot, content.monsterSpawns}, error);
+}
+
+// A content whose arenas have no surface to find a way on: its monsters go straight. The tests here put walls of their own,
+// and the shipped surface knows the shipped ones.
+inline PW::GameContent WithoutSurfaces(PW::GameContent content) {
+    for (auto& arena : content.arenas) arena.nav.reset();
+    return content;
 }
 
 inline std::uint64_t Ticks(const double seconds) { return object_fps_pvp::sim::TicksFor(seconds, static_cast<std::uint64_t>(kStep)); }
@@ -73,5 +89,92 @@ struct MonsterMatch : PlayedMatch {
         while (TickOf(World()) < tick) Run(1);
     }
 };
+
+// A content with this scene in the place of its first.
+inline std::shared_ptr<PW::GameContent> Furnished(const PW::GameContent& content, const std::string& objects) {
+    auto copy = std::make_shared<PW::GameContent>(content);
+    std::string error;
+    auto scene = Read(*copy, Room(objects), error);
+    REQUIRE_MESSAGE(scene.has_value(), error);
+    copy->scenes.front() = std::move(*scene);
+    return copy;
+}
+
+inline constexpr float kHalfTurn = std::numbers::pi_v<float>;
+inline constexpr float kDegree = kHalfTurn / 180.0F;
+
+// Out of everybody's sight, and heard by nobody.
+inline constexpr Math::Vec3 kAway{19.0F, 0.0F, 19.0F};
+// Where the monsters stand, looking along +Z.
+inline constexpr Math::Vec3 kHome{5.0F, 0.0F, 4.0F};
+
+// A Match whose walls are the test's own boxes over the arena's floor (20 m x 20 m).
+struct MindMatch : MonsterMatch {
+    MindMatch(std::shared_ptr<const PW::GameContent> content, std::vector<Math::Aabb> boxes, const Math::Vec3& from = kAway)
+        : MonsterMatch(std::move(content), 0, 0, from) {
+        // (A set of boxes has one at least: this one is under the floor.)
+        boxes.push_back({{0.0F, -9.0F, 0.0F}, {1.0F, -8.0F, 1.0F}});
+        auto built = GYO::Engine::Physics3d::BoxSet::Build(boxes);
+        REQUIRE(static_cast<bool>(built));
+        World().Insert(PW::kArenaEntity, GYO::Engine::Physics3d::Collider{GYO::Engine::Physics3d::Shape{std::move(*built)}});
+    }
+    const PW::MonsterBrain& Mind(const K::EntityId monster) {
+        const PW::MonsterBrain* mind = World().Get<PW::MonsterBrain>(monster);
+        REQUIRE(mind != nullptr);
+        return *mind;
+    }
+    const PW::MonsterBody& Stood(const K::EntityId monster) { return *World().Get<PW::MonsterBody>(monster); }
+    // One shot (Fire), and the trigger let go.
+    PW::ShotRecord Shoot(const Math::Vec3& at) {
+        const PW::ShotRecord shot = Fire(at);
+        Release(shooter);
+        return shot;
+    }
+    // None of its attacks may begin any more.
+    void Disarm(const K::EntityId monster) {
+        for (std::uint64_t& ready : World().GetMut<PW::MonsterBrain>(monster)->attackReady) ready = ~std::uint64_t{0};
+    }
+    // Dead, and staying so.
+    void Kill(const K::EntityId player) {
+        World().GetMut<PW::PlayerCombat>(player)->life = object_fps_pvp::sim::LifeState::Dead;
+        World().GetMut<PW::PlayerCombat>(player)->respawnTick = ~std::uint64_t{0};
+    }
+    // The name of what it does.
+    std::string Doing(const K::EntityId monster) {
+        const PW::MonsterBrain& mind = Mind(monster);
+        if (!mind.standing) return "";
+        return World().Resource<PW::GameRules>()->brains.at(mind.brain).states.at(mind.standing->doing.value()).name;
+    }
+    void Put(const K::EntityId player, const Math::Vec3& feet, const bool crouched = false) {
+        World().GetMut<PW::PlayerBody>(player)->feet = feet;
+        World().GetMut<PW::PlayerBody>(player)->crouched = crouched ? 1 : 0;
+    }
+    // Whether a monster that is after nobody sees the player once it stands there.
+    bool Sees(const K::EntityId monster, const K::EntityId player, const Math::Vec3& feet, const bool crouched = false) {
+        Put(player, feet, crouched);
+        World().GetMut<PW::MonsterBrain>(monster)->target = 0;
+        World().GetMut<PW::MonsterBrain>(monster)->seesTarget = false;
+        return Still(monster) == player;
+    }
+    // Whom it sees after it has thought once more (0: nobody).
+    K::EntityId Still(const K::EntityId monster) {
+        Run(static_cast<int>(Ticks(0.1)));
+        return Mind(monster).seesTarget ? Mind(monster).target : K::EntityId{0};
+    }
+    // What it does until it has done so many things, or for so long: each once as it turns to it.
+    std::vector<std::string> Deeds(const K::EntityId monster, const std::size_t most, const double seconds) {
+        std::vector<std::string> deeds{Doing(monster)};
+        for (std::uint64_t step = 0; step < Ticks(seconds) && deeds.size() < most; ++step) {
+            Run(1);
+            if (Doing(monster) != deeds.back()) deeds.push_back(Doing(monster));
+        }
+        return deeds;
+    }
+};
+using object_fps_pvp::sim::OverGround;
+// A place so far from the monsters' home, at an angle from +Z.
+inline Math::Vec3 Around(const float metres, const float degrees) {
+    return kHome + Math::Vec3{metres * std::sin(degrees * kDegree), 0.0F, metres * std::cos(degrees * kDegree)};
+}
 
 } // namespace object_fps_pvp::test

@@ -54,17 +54,31 @@ enum class Screen : std::uint8_t {
 
 // A multiplayer game's entry (save-loadout declaration 6.3 point 1): its request (drawn once, kept for the game), the
 // list it hands in (the save's carried list when the game was entered), whether the Match's receipt was taken into
-// the save, and whether the save has the entry (written before the first hand-in, until the game is settled or left). And whether the
-// game is in the player's record (world::CountsInRecord), noted with the entry: its settlement may come once the player is on
-// another stage. A game joined again after a restart counts: the save does not say. Only in memory: a Client that crashes loses it, as it loses what it carried.
+// the save, whether the save has the entry (written before the first hand-in, until the game is settled or left), and the
+// last leg a receipt was written on (SaveEntry::leg, as the save has it).
 struct EntryCarried final {
     static constexpr bool kInSummary = false;
     std::uint64_t request = 0;
     std::vector<world::CarriedItem> items;
     bool receipt = false;
     bool inSave = false;
-    bool counted = true;
+    std::optional<EntryLeg> leg{};
     friend bool operator==(const EntryCarried&, const EntryCarried&) = default;
+};
+
+// A multiplayer game's deaths of the own player (world::CountDeath on its copy), until they are written with the game's
+// end: those of the leg it last died on, the respawn tick of the last one counted there (a leg's ticks begin anew), and
+// those of the legs before it that are in the record. Only in memory: a Client that crashes loses them.
+struct MultiDeaths final {
+    static constexpr bool kInSummary = false;
+    EntryLeg leg{};
+    std::uint64_t count = 0;
+    std::uint64_t respawnSeen = 0;
+    std::uint64_t earlier = 0;
+    // Those the record takes; those on one leg.
+    [[nodiscard]] std::uint64_t Recorded() const noexcept { return earlier + (leg.counted ? count : 0); }
+    [[nodiscard]] std::uint64_t On(const std::uint32_t world) const noexcept { return leg.world == world ? count : 0; }
+    friend bool operator==(const MultiDeaths&, const MultiDeaths&) = default;
 };
 
 // A ResumeMatch under way (disconnect-keep-seat declaration 4.7), carried by its screens (the "再接続中…" screen and
@@ -156,10 +170,8 @@ struct ScreenChange final {
     // list the first hand-in reads from the save (HandIn).
     // ResumeMatch: the game's entry when it came from the game (none: the save's, at the start).
     std::optional<EntryCarried> entry{};
-    // MultiGame, ResumeMatch: the deaths the game counted so far (a game joined again goes on counting), and the respawn
-    // tick of the last one counted (world::CountDeath: the same death is not counted again).
-    std::uint64_t deaths = 0;
-    std::uint64_t deathSeen = 0;
+    // MultiGame, ResumeMatch: the deaths the game counted so far (a game joined again goes on counting).
+    MultiDeaths deaths{};
     // ResumeMatch, and a MultiGame that is its attempt.
     std::optional<ResumeState> resume{};
     // SoloGame, MultiGame: the round the player comes back from (none: it does not come from one).
@@ -170,6 +182,8 @@ struct ScreenChange final {
 struct ScreenRequest final {
     static constexpr bool kInSummary = false;
     std::optional<ScreenChange> next;
+    // The change waits: this World's picture still has something to show (GamePage::TimeUp). What is asked for stays asked.
+    bool held = false;
 };
 
 // What the program reads after the runner returns, carried from screen to screen (a Resource of the Frame World,

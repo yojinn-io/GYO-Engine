@@ -4,6 +4,7 @@
 #include "data/JsonFields.hpp"
 #include "object_fps_pvp/sim/Arena.hpp"
 #include "object_fps_pvp/world/Fixtures.hpp"
+#include "object_fps_pvp/world/PvpWorld.hpp"
 #include "world/ContentLists.hpp"
 #include "world/ContentReading.hpp"
 #include "world/ItemContentFields.hpp"
@@ -46,7 +47,13 @@ const Table<Merchant>& MerchantFields() {
 
 } // namespace
 
-data::RecordNote MerchantRecord() { return {.files = MerchantList(), .id = "id", .title = "name", .fields = MerchantFields().Notes()}; }
+data::RecordNote MerchantRecord() {
+    return {.files = MerchantList(),
+            .added = data::RecordNote::New{.file = "merchants/{id}/merchant.json", .type = "text", .id = "object_fps_pvp.merchant.{id}"},
+            .id = "id",
+            .title = "name",
+            .fields = MerchantFields().Notes()};
+}
 
 const Merchant* MerchantContent::Find(const std::string_view id) const {
     const auto found = std::find_if(merchants.begin(), merchants.end(), [&](const Merchant& merchant) { return merchant.id == id; });
@@ -89,11 +96,8 @@ std::optional<Merchant> ParseMerchant(const std::string_view text, const ItemTab
     return merchant;
 }
 
-MerchantContent ReadMerchants(ContentReading& reading, const ItemTables& tables) {
+MerchantContent ReadMerchants(ContentReading& reading, const ItemTables& tables, sim::LineTexts& lines) {
     MerchantContent content;
-    sim::LineTexts lines;
-    // The items' own were found right among themselves when they were read.
-    for (const sim::ItemDefinition& item : tables.items) (void)lines.Add(item);
     const auto files = reading.List(MerchantList(), ParseMerchantList);
     for (const ContentReading::File& file : files.value_or(std::vector<ContentReading::File>{})) {
         if (!file.text) continue;
@@ -121,9 +125,13 @@ MerchantContent ReadMerchants(ContentReading& reading, const ItemTables& tables)
     return content;
 }
 
-std::optional<MerchantContent> LoadMerchants(const std::string& root, const ItemTables& tables, std::string& error) {
+std::optional<MerchantContent> LoadMerchants(const std::string& root, const GameContent& game, std::string& error) {
     ContentReading reading(root);
-    MerchantContent content = ReadMerchants(reading, tables);
+    sim::LineTexts lines;
+    // The game's own were found right among themselves when they were read.
+    for (const sim::EffectDefinition& effect : game.effects) (void)lines.Add(effect.name.line, effect.name.text, "name");
+    for (const sim::ItemDefinition& item : game.items) (void)lines.Add(item);
+    MerchantContent content = ReadMerchants(reading, ItemTables{game.weapons, game.items}, lines);
     const std::vector<ContentProblem>& problems = reading.Result().problems;
     error = problems.empty() ? std::string() : problems.front().error;
     if (!problems.empty()) return std::nullopt;

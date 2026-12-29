@@ -207,7 +207,7 @@ TEST_CASE("world: the rules digest follows each rule value: the movement, damage
         std::string error;
         const auto installed = PW::LoadRules(folder.root.string(), error);
         REQUIRE_MESSAGE(installed.has_value(), error);
-        return PW::RulesDigest(PW::ComposeRules(*installed, PW::PlayEnd::Multi, 0, 0), tables.weapons, tables.items, content.loot);
+        return PW::RulesDigest(PW::ComposeRules(*installed, PW::PlayEnd::Multi, 0, 0), tables.weapons, tables.items, content.loot, content.effects);
     };
     const auto with = [](std::string text, const std::string& from, const std::string& to) {
         text.replace(text.find(from), from.size(), to);
@@ -386,7 +386,7 @@ TEST_CASE("world: rule layers that name an unknown rule kind, leave out a requir
 // ---- The stages (safehouse phase 1 declaration, T; map-is-map declaration 4): what changes from one place to another,
 // an expedition's leg names its stage.
 
-TEST_CASE("world: stages: a list and its files read; the shipped ones are training first, then field, the safehouse and the raid") {
+TEST_CASE("world: stages: a list and its files read; the shipped ones are training first, then field, the safehouse, the raid and the carrying safehouse") {
     std::string error;
     const auto list = PW::ParseStageList(R"({"version": 1, "stages": ["a.json", "b.json"]})", error);
     REQUIRE_MESSAGE(list.has_value(), error);
@@ -397,12 +397,13 @@ TEST_CASE("world: stages: a list and its files read; the shipped ones are traini
     const PW::RuleFiles expected{{"entry", "rules/entry_empty.json"}};
     CHECK_MESSAGE(file->rules == expected, "[pvp-stage-read]");
     const PW::GameContent& content = *ShippedContent();
-    REQUIRE(content.rules.stages.size() == 4);
+    REQUIRE(content.rules.stages.size() == 5);
     CHECK_MESSAGE(content.rules.stages[0].id == "training", "[pvp-stage-shipped] the first is the one played when none is said");
     CHECK(content.rules.stages[1].id == "field");
     CHECK(content.FindStage("field") == std::optional<std::size_t>{1});
     CHECK(content.rules.stages[2].id == "safehouse");
     CHECK(content.rules.stages[3].id == "raid");
+    CHECK(content.rules.stages[4].id == "safehouse_carry");
     CHECK_FALSE(content.FindStage("no_such_stage").has_value());
     // Back after 3 s on both (map-is-map declaration 4: the field is the behaviour before stages); the items differ
     // (inventory-i4-death declaration 4.1): the training ground leaves a corpse at a death, the field keeps them on

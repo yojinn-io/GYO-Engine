@@ -1,6 +1,9 @@
 #include "client/SceneLight.hpp"
 
+#include "client/SkyCourseView.hpp"
+#include "client/SkyView.hpp"
 #include "client/SystemMounts.hpp"
+#include "object_fps_pvp/present/SkyCourse.hpp"
 #include "gyo/GameConfig.hpp"
 
 #include "engine/asset/AssetId.hpp"
@@ -11,12 +14,13 @@
 #include "engine/world_asset/AssetView.hpp"
 
 #include <algorithm>
-#include <array>
 #include <cstddef>
 #include <cstdint>
+#include <cstdlib>
 #include <cstring>
 #include <memory>
 #include <optional>
+#include <span>
 #include <string>
 #include <utility>
 #include <variant>
@@ -39,28 +43,57 @@ namespace {
 // The even light against the sky's intensity: as bright on the whole as the sky's light makes the arena.
 constexpr float kEvenLight = 1.5F;
 
-// A light picture with a share of its colour taken out (each texel moved towards its own luminance, Rec. 709).
-std::shared_ptr<const IM::ImageData> Desaturated(const IM::ImageData& image, const float share) {
-    std::vector<std::uint8_t> bytes(image.Bytes().begin(), image.Bytes().end());
-    std::array<std::uint16_t, 4> texel{};
-    for (std::size_t at = 0; at < bytes.size(); at += sizeof(texel)) {
-        std::memcpy(texel.data(), &bytes[at], sizeof(texel));
-        const Math::Vec3 color{IM::FromHalf(texel[0]), IM::FromHalf(texel[1]), IM::FromHalf(texel[2])};
-        const float grey = 0.2126F * color.x + 0.7152F * color.y + 0.0722F * color.z;
-        const auto moved = [&](const float value) { return IM::ToHalf(value + (grey - value) * share); };
-        texel = {moved(color.x), moved(color.y), moved(color.z), texel[3]};
-        std::memcpy(&bytes[at], texel.data(), sizeof(texel));
+// A changing sky's light follows the round in this many steps from its start to its limit: a new picture goes to the GPU
+// at each, and one step is too small to see.
+constexpr float kLightSteps = 1024.0F;
+// The lanes of a new mix made in one frame, so that no frame carries the whole of it (Godot spreads its sky's update over
+// frames for the same reason, servers/rendering/renderer_rd/environment/sky.cpp:1296-1398) ...
+constexpr std::size_t kLanesAFrame = 20'000;
+// ... unless the light shown is further behind than this (a Client that joins late): then the whole at once.
+constexpr std::int32_t kStepsBehind = 16;
+
+// A light picture's lanes (four a texel, every level and face), a share of its colour taken out (each texel moved towards
+// its own luminance, Rec. 709), then times gain.
+std::vector<float> LanesOf(const IM::ImageData& image, const float share, const float gain) {
+    const std::span<const std::uint8_t> bytes = image.Bytes();
+    std::vector<float> lanes(bytes.size() / sizeof(std::uint16_t));
+    for (std::size_t at = 0; at < lanes.size(); ++at) {
+        std::uint16_t half = 0;
+        std::memcpy(&half, &bytes[at * sizeof(half)], sizeof(half));
+        lanes[at] = IM::FromHalf(half);
     }
+    for (std::size_t at = 0; at + 4 <= lanes.size(); at += 4) {
+        const float grey = 0.2126F * lanes[at] + 0.7152F * lanes[at + 1] + 0.0722F * lanes[at + 2];
+        for (std::size_t lane = at; lane < at + 3; ++lane) lanes[lane] = (lanes[lane] + (grey - lanes[lane]) * share) * gain;
+    }
+    return lanes;
+}
+
+// A picture of these halves, in the shape of another.
+std::shared_ptr<const IM::ImageData> PictureLike(const IM::ImageData& image, const std::span<const std::uint16_t> halves) {
+    std::vector<std::uint8_t> bytes(halves.size_bytes());
+    std::memcpy(bytes.data(), halves.data(), bytes.size());
     return std::make_shared<const IM::ImageData>(image.Width(), image.Height(), image.GetColorSpace(), image.Format(), image.LevelCount(),
                                                  std::move(bytes), image.Shape());
 }
 
-// Why a light picture cannot light (empty: it can, or it is still loading).
-std::string Unusable(const WA::AssetView& view, const A::Handle<IM::ImageData>& handle) {
+std::shared_ptr<const IM::ImageData> Desaturated(const IM::ImageData& image, const float share) {
+    const std::vector<float> lanes = LanesOf(image, share, 1.0F);
+    std::vector<std::uint16_t> halves(lanes.size());
+    std::ranges::transform(lanes, halves.begin(), IM::ToHalf);
+    return PictureLike(image, halves);
+}
+
+// Why a light picture cannot light (empty: it can, or it is still loading). A changing sky's are mixed texel by texel, so
+// each has to be of the first look's size.
+std::string Unusable(const WA::AssetView& view, const A::Handle<IM::ImageData>& handle, const A::Handle<IM::ImageData>& first) {
     if (const A::AssetLoadFailure* failure = view.Failure(handle)) return "did not load (" + Base::Describe(*failure) + ")";
     const IM::ImageData* image = view.Get(handle);
-    if (image == nullptr || (image->Shape() == IM::ImageShape::Cube && image->Format() == IM::ImageFormat::Rgba16Float)) return {};
-    return "is not a cube of light";
+    if (image == nullptr) return {};
+    if (image->Shape() != IM::ImageShape::Cube || image->Format() != IM::ImageFormat::Rgba16Float) return "is not a cube of light";
+    const IM::ImageData* like = view.Get(first);
+    if (like != nullptr && image->Bytes().size() != like->Bytes().size()) return "is not of the size of the first look's";
+    return {};
 }
 
 // What a LitCamera carries: the sky's light, with no ambient light over it; or without it the ambient light alone.
@@ -69,46 +102,125 @@ struct CameraLight final {
     R::AmbientLight ambient;
 };
 
-// The arena's, once both pictures are there or one did not load (told then).
-struct KnownLight final {
-    std::optional<CameraLight> light;
+// A changing sky's light as the round goes on.
+struct LightMix final {
+    // Each look's lanes: its diffuse picture's (the first diffuseLanes), then its specular one's. Its own intensity is in
+    // them, against the first look's, which the cameras keep: a half has no room for a light in cd/m^2.
+    std::vector<std::vector<float>> looks;
+    std::size_t diffuseLanes = 0;
+    std::optional<std::int32_t> shown;
+    // The step whose mix is being made, and the halves of it there are (empty: none is).
+    std::int32_t making = 0;
+    std::vector<std::uint16_t> halves;
 };
 
+// The arena's, once every picture is there or one did not load (told then).
+struct KnownLight final {
+    std::optional<CameraLight> light;
+    LightMix mix;
+    // The share of it the cameras have (present::LightScaleAt).
+    float scale = 1.0F;
+};
+
+float IntensityOf(const present::SkyLook& look) { return look.light.intensity.value_or(R::kDefaultEnvironmentLuminance); }
+
+// The light of a sky that does not change whole; a changing sky's without its pictures (FollowRound).
 std::optional<CameraLight> LightOf(const SceneLight& light, const WA::AssetView& view) {
-    const float intensity = light.light->intensity.value_or(R::kDefaultEnvironmentLuminance);
-    for (const A::Handle<IM::ImageData>& handle : {light.diffuse, light.specular}) {
-        const std::string why = Unusable(view, handle);
-        if (why.empty()) continue;
-        // Without a light the arena would be black.
-        Base::Log(Base::LogLevel::Warning, GYO_GAME_ID, "the light picture " + std::string(handle.Id().Text()) + " " + why + ": the light is even");
-        return CameraLight{std::nullopt, R::AmbientLight{.brightness = intensity * kEvenLight}};
+    const float intensity = IntensityOf(light.looks.front());
+    bool loading = false;
+    for (const LightPictures& look : light.pictures) {
+        for (const auto picture : {&LightPictures::diffuse, &LightPictures::specular}) {
+            const A::Handle<IM::ImageData>& handle = look.*picture;
+            const std::string why = Unusable(view, handle, light.pictures.front().*picture);
+            if (why.empty()) {
+                loading = loading || view.Get(handle) == nullptr;
+                continue;
+            }
+            // Without a light the arena would be black.
+            Base::Log(Base::LogLevel::Warning, GYO_GAME_ID, "the light picture " + std::string(handle.Id().Text()) + " " + why + ": the light is even");
+            return CameraLight{std::nullopt, R::AmbientLight{.brightness = intensity * kEvenLight}};
+        }
     }
-    const IM::ImageData* diffuse = view.Get(light.diffuse);
-    if (diffuse == nullptr || view.Get(light.specular) == nullptr) return std::nullopt;
+    if (loading) return std::nullopt;
     R::EnvironmentMapLight sky;
-    sky.diffuseMap = Desaturated(*diffuse, light.light->diffuseDesaturation);
-    sky.specularMap = light.specular;
+    if (light.looks.size() == 1) {
+        sky.diffuseMap = Desaturated(*view.Get(light.pictures.front().diffuse), light.looks.front().light.diffuseDesaturation);
+        sky.specularMap = light.pictures.front().specular;
+    }
     sky.intensity = intensity;
     sky.rotation = light.rotation;
     // The sky's light comes from every side already: no ambient light over it.
     return CameraLight{std::move(sky), R::AmbientLight{.brightness = 0.0F}};
 }
 
-K::SystemResult LightCameras(K::Res<WA::AssetView> view, K::Res<SceneLight> light, K::Local<KnownLight> known,
-                             K::Query<K::Read<LitCamera>, K::Without<R::AmbientLight>> cameras,
+LightMix MixOf(const SceneLight& light, const WA::AssetView& view) {
+    LightMix mix;
+    for (std::size_t i = 0; i < light.looks.size(); ++i) {
+        const float gain = IntensityOf(light.looks[i]) / IntensityOf(light.looks.front());
+        std::vector<float> lanes = LanesOf(*view.Get(light.pictures[i].diffuse), light.looks[i].light.diffuseDesaturation, gain);
+        mix.diffuseLanes = lanes.size();
+        const std::vector<float> specular = LanesOf(*view.Get(light.pictures[i].specular), 0.0F, gain);
+        lanes.insert(lanes.end(), specular.begin(), specular.end());
+        mix.looks.push_back(std::move(lanes));
+    }
+    return mix;
+}
+
+// Goes on with the mix for this moment of the round; true when a new one is whole, and in sky.
+bool FollowRound(LightMix& mix, const SceneLight& light, const float progress, const WA::AssetView& view, R::EnvironmentMapLight& sky) {
+    const auto now = static_cast<std::int32_t>(progress * kLightSteps);
+    const bool behind = !mix.shown || std::abs(now - *mix.shown) > kStepsBehind;
+    if (behind) mix.halves.clear();
+    if (mix.halves.empty()) {
+        if (mix.shown == now) return false;
+        mix.making = now;
+    }
+    const present::CoursePlace place = present::PlaceIn(light.looks, static_cast<float>(mix.making) / kLightSteps);
+    const std::vector<float>& from = mix.looks[place.from];
+    const std::vector<float>& to = mix.looks[place.to];
+    const std::size_t end = behind ? from.size() : std::min(from.size(), mix.halves.size() + kLanesAFrame);
+    mix.halves.reserve(from.size());
+    for (std::size_t at = mix.halves.size(); at < end; ++at) mix.halves.push_back(IM::ToHalf(from[at] + (to[at] - from[at]) * place.share));
+    if (end < from.size()) return false;
+    const std::span<const std::uint16_t> whole = mix.halves;
+    sky.diffuseMap = PictureLike(*view.Get(light.pictures.front().diffuse), whole.first(mix.diffuseLanes));
+    sky.specularMap = PictureLike(*view.Get(light.pictures.front().specular), whole.subspan(mix.diffuseLanes));
+    mix.shown = mix.making;
+    mix.halves.clear();
+    return true;
+}
+
+K::SystemResult LightCameras(K::Res<WA::AssetView> view, K::Res<SceneLight> light, K::Res<ClientSky> sky, K::Res<ClientView> sim,
+                             K::Res<TimeUp> timeUp, K::Local<KnownLight> known,
+                             K::Query<K::Read<LitCamera>> cameras, K::Query<K::Read<R::AmbientLight>> lit,
                              K::CommandsFor<K::Inserts<R::EnvironmentMapLight, R::AmbientLight>, K::Removes<>> commands) {
-    if (!light->light) return {};
-    if (!known->light) known->light = LightOf(*light, *view);
-    if (!known->light) return {};
+    if (light->looks.empty()) return {};
+    const bool changes = light->looks.size() > 1;
+    if (!known->light) {
+        known->light = LightOf(*light, *view);
+        if (!known->light) return {};
+        if (changes && known->light->sky) known->mix = MixOf(*light, *view);
+    }
+    const float progress = MomentNow(*sim, *timeUp);
+    const present::SkyMoment moment = present::MomentOf(light->looks, sky->afterLimit, progress);
+    const float scale = present::LightScaleAt(moment.looks, moment.place);
+    // After the limit the pictures are the last look's, and only how much of them there is changes: every frame does.
+    const bool mixed = changes && known->light->sky && FollowRound(known->mix, *light, std::min(progress, 1.0F), *view, *known->light->sky);
+    const bool changed = mixed || scale != known->scale;
+    known->scale = scale;
+    CameraLight now = *known->light;
+    if (now.sky) now.sky->intensity *= scale;
+    now.ambient.brightness *= scale;
     cameras.ForEach([&](const K::EntityId camera, const LitCamera&) {
-        if (known->light->sky) commands.Insert(camera, *known->light->sky);
-        commands.Insert(camera, known->light->ambient);
+        if (!changed && lit.Contains(camera)) return;
+        if (now.sky) commands.Insert(camera, *now.sky);
+        commands.Insert(camera, now.ambient);
     });
     return {};
 }
 
 R::MeshMaterial3d LitMaterial(const SceneLight& light, const R::Mesh3d& mesh, const present::Surface& surface) {
-    if (!light.light) return {};
+    if (light.looks.empty()) return {};
     R::StandardMaterial material;
     material.baseColorTexture = mesh.image;
     material.blend = mesh.blend;
@@ -136,15 +248,15 @@ bool PrepareSceneLight(K::World& world, const sim::ArenaContent& arena, const pr
                        const present::SurfaceSettings& surfaces, const Math::Quaternion& rotation) {
     SceneLight light;
     const present::Sky* sky = present::SkyOf(arena, skies);
-    if (sky != nullptr && sky->light) {
-        const WA::AssetRequests& requests = *world.Resource<WA::AssetRequests>();
-        light.light = sky->light;
-        light.diffuse = requests.Load<IM::ImageData>(A::AssetId(sky->light->diffuse));
-        light.specular = requests.Load<IM::ImageData>(A::AssetId(sky->light->specular));
-        light.rotation = rotation;
-        light.surfaces = surfaces;
+    if (sky != nullptr) light.looks = sky->course;
+    if (sky != nullptr && sky->light) light.looks.push_back(present::SkyLook{.at = 0.0F, .numbers = {}, .light = *sky->light});
+    const WA::AssetRequests& requests = *world.Resource<WA::AssetRequests>();
+    for (const present::SkyLook& look : light.looks) {
+        light.pictures.push_back({requests.Load<IM::ImageData>(A::AssetId(look.light.diffuse)), requests.Load<IM::ImageData>(A::AssetId(look.light.specular))});
     }
-    const bool lit = light.light.has_value();
+    light.rotation = rotation;
+    light.surfaces = surfaces;
+    const bool lit = !light.looks.empty();
     world.SetResource(std::move(light));
     return lit;
 }

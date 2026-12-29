@@ -2,8 +2,10 @@
 
 #include "data/JsonFields.hpp"
 
+#include <algorithm>
 #include <cmath>
 #include <stdexcept>
+#include <utility>
 
 namespace object_fps_pvp::sim {
 
@@ -31,6 +33,31 @@ Math::Vec3 Position(const Json::Value& value) {
     return {v[0], v[1], v[2]};
 }
 
+void ReadLimit(const Json::ObjectView& json, const std::string_view key, std::uint32_t& limit) {
+    if (!data::HasMember(json, key)) return;
+    limit = data::Unsigned32(data::Member(json, key), "nav." + std::string{key});
+    if (limit == 0) throw std::runtime_error("nav." + std::string{key} + " is not 1 or more");
+}
+
+ArenaNav Nav(const Json::Value& value) {
+    const auto json = data::AsObject(value, "nav");
+    data::OnlyMembers(json, {"surfaces", "search_polygons", "step_polygons"}, "nav");
+    ArenaNav nav;
+    const auto surfaces = data::Member(json, "surfaces").AsArray();
+    if (!surfaces || surfaces.value().Size() == 0) throw std::runtime_error("nav.surfaces is not a list of one or more");
+    for (const auto item : surfaces.value()) {
+        std::string surface = data::String(item, "a surface of nav.surfaces");
+        if (surface.empty()) throw std::runtime_error("a surface of nav.surfaces is empty");
+        if (std::ranges::find(nav.surfaces, surface) != nav.surfaces.end()) {
+            throw std::runtime_error("nav.surfaces names '" + surface + "' twice");
+        }
+        nav.surfaces.push_back(std::move(surface));
+    }
+    ReadLimit(json, "search_polygons", nav.searchPolygons);
+    ReadLimit(json, "step_polygons", nav.stepPolygons);
+    return nav;
+}
+
 } // namespace
 
 std::optional<ArenaContent> ParseArena(const std::string_view text, std::string& error) {
@@ -51,6 +78,7 @@ std::optional<ArenaContent> ParseArena(const std::string_view text, std::string&
             arena.sky = data::String(data::Member(json, "sky"), "sky");
             if (arena.sky->empty()) throw std::runtime_error("sky is empty");
         }
+        if (data::HasMember(json, "nav")) arena.nav = Nav(data::Member(json, "nav"));
         if (data::HasMember(json, "floor")) arena.floor = Finite(data::Member(json, "floor"), "floor");
         arena.killHeight = Finite(data::Member(json, "kill_height"), "kill_height");
         if (arena.floor && !(arena.killHeight < *arena.floor)) throw std::runtime_error("the kill height is not below the floor");

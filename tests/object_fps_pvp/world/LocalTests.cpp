@@ -181,6 +181,30 @@ TEST_CASE("world: a Local World brings out its scene's monsters, and its player 
     CHECK_MESSAGE(world.Keys<PW::MonsterBody>().empty(), "[mb-local] and it goes");
 }
 
+TEST_CASE("world: a Local World's monster hunts its player and strikes it") {
+    auto content = std::make_shared<PW::GameContent>(*ContentAsShipped());
+    std::string error;
+    auto scene = PW::ParseScene(R"({"version": 1, "id": "room", "objects": [{"id": 701, "set": "monsters",
+        "data": {"at": [5, 0, 10], "yaw": 3.14159265, "spawn": "hooded_spirit"}}]})",
+                                content->kinds, PW::SceneTables{PW::ItemTables{content->weapons, content->items}, content->loot, content->monsterSpawns}, error);
+    REQUIRE_MESSAGE(scene.has_value(), error);
+    content->scenes[0] = std::move(*scene);
+    auto product = BuildLocal(0, 9, {}, content);
+    K::World& world = GameWorld(*product);
+    // It stands and does nothing but be ready.
+    PW::PlayerInput ready{.present = 1};
+    ready.Hold(PW::kHoldReady, true);
+    for (int step = 0; step < 64 * 5; ++step) {
+        if (const K::EntityId player = PlayerOf(world, 9)) world.Insert(player, ready);
+        REQUIRE(static_cast<bool>(product->RunFrame()));
+    }
+    const K::EntityId player = PlayerOf(world, 9);
+    REQUIRE(player != 0);
+    CHECK_MESSAGE(world.Get<PW::PlayerCombat>(player)->hp < 100'000U, "[ms-local]");
+    REQUIRE(world.Get<PW::HitLog>(player)->Last() != nullptr);
+    CHECK_MESSAGE(world.Get<PW::HitLog>(player)->Last()->attacker == world.Keys<PW::MonsterBody>().front(), "[ms-local]");
+}
+
 TEST_CASE("world: a Local World's spawn index wraps around the arena's spawns") {
     const object_fps_pvp::sim::ArenaContent& arena = ShippedContent()->arenas[0];
     auto product = BuildLocal(arena.spawns.size());

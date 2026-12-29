@@ -260,6 +260,13 @@ ResumeVerdict JudgeAttemptEnd(const N::DisconnectReason reason, const std::strin
     return ResumeVerdict::Retry;
 }
 
+EntryCarried NewEntry() {
+    std::random_device device;
+    std::uint64_t request = 0;
+    while (request == 0) request = std::uint64_t{device()} << 32 | device();
+    return EntryCarried{request, {}, false};
+}
+
 ScreenChange EnterGame(ScreenChange change, const Screen from, const std::string& dataDirectory) {
     // The Client starts (the start screen goes on) with a game it may still be in: ResumeMatch first, before the menu
     // and before --connect's game (disconnect-keep-seat declaration 4.7, entrance 2). A save that does not read is
@@ -272,16 +279,13 @@ ScreenChange EnterGame(ScreenChange change, const Screen from, const std::string
     if (change.screen != Screen::MultiGame || change.entry) return change;
     // A new entry: its request now; what it carries is read from the save at the first hand-in (HandIn), and only on a
     // stage that takes the carried items.
-    std::random_device device;
-    std::uint64_t request = 0;
-    while (request == 0) request = std::uint64_t{device()} << 32 | device();
-    change.entry = EntryCarried{request, {}, false};
+    change.entry = NewEntry();
     return change;
 }
 
 bool ScreenChangeWanted(O::Product& product) {
     const auto* request = std::as_const(product.World("Frame").GetWorld()).Resource<ScreenRequest>();
-    return request != nullptr && request->next.has_value();
+    return request != nullptr && request->next.has_value() && !request->held;
 }
 
 Base::Result<void, O::OrchestrationError> ChangeScreen(O::Product& product) {

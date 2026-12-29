@@ -132,6 +132,8 @@ struct UiStateColors final {
 struct UiNodeReads final {
     static constexpr bool kInSummary = false;
     std::optional<UiColor> color;
+    // An image's picture, written or read; empty: none is drawn.
+    std::string textureAsset;
     std::string text;
     std::optional<UiColor> textColor;
     std::optional<UiBindingValue> value;

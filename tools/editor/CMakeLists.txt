@@ -7,6 +7,7 @@ add_library(gyo_editor_foundation STATIC
     foundation/src/Files.cpp
     foundation/src/GameProgram.cpp
     foundation/src/JsonRead.cpp
+    foundation/src/Play.cpp
     foundation/src/Problems.cpp
     foundation/src/Project.cpp
     foundation/src/Saving.cpp
@@ -90,7 +91,7 @@ if(GYO_TOOL_VARIANT STREQUAL "gui")
     target_link_libraries(gyo_editor_level_gui
         PUBLIC gyo_editor_level gyo_editor_foundation_gui GYO::Image GYO::Kernel GYO::Model GYO::Orchestration GYO::Render)
 
-    add_library(gyo_editor_data_gui STATIC data/gui/src/DataWindow.cpp)
+    add_library(gyo_editor_data_gui STATIC data/gui/src/DataWindow.cpp data/gui/src/RecordTable.cpp)
     target_include_directories(gyo_editor_data_gui PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/data/gui/include")
     target_link_libraries(gyo_editor_data_gui PUBLIC gyo_editor_data gyo_editor_foundation_gui)
 

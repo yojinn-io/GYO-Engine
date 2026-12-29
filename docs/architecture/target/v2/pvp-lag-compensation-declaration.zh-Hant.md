@@ -564,8 +564,11 @@ Unreal 與 Source 的原始碼本機沒有，沒有對照。
 - **行號**：`JudgeShots` 864-935 → 839-920；`StrikePlayer` 826-847 → 798-819；`WriteStepInput` 815 → 822；Sim、Frame 兩個 World 的順序在 `src/client_main.cpp:547-549`。`engine/modules/net` 沒有變。
 - **怪物現在會走路**（#692）。宣告第 3.4 節已經寫了玩家打怪物要回看，不用重問。牠死後屍體還會往下掉一會兒，那時已經打不到，不記。
 - **傳送門已經合併**（#681）：一發子彈最多打兩段，照第 3.3 節接上。
-- **規則的 digest 標籤**：動工時 19 → 20；2026-12-29 跟上 master `aefd565ae` 後改成 21（20 給了 `v8-product-pvp-stage-result-rules`）。
+- **規則的 digest 標籤**：動工時 19 → 20；2026-12-29 跟上 master `aefd565ae` 後改成 21（20 給了 `v8-product-pvp-stage-result-rules`）；2026-12-30 跟上 master `07fdabad1` 後先用 24（master 是 22，23 給受傷與用藥的第二批），合併前再核對。
 - **`-mind` 把當步的 `ShotRecord` 當槍聲**：這批仍寫在當步，不影響。
+- **2026-12-30 跟上 master `07fdabad1`**（#718、#719、#720、#722、#725 之後）：命中與回看的做法沒有改。`JudgeShots` 扣血的參數被 master 收成一包（`Harm`），這批只跟著改怎麼拿到手上的武器。
+  - 怪物現在會出手打人（`StrikePlayers`，在 `JudgeShots` 之後）。出手由 Match 照當步的位置判，沒有「開槍者看到的時刻」，不回看；記位置（`RecordBodies`）在兩者之前，記到的位置不受影響。
+  - 流血等效果在 `JudgeShots` 之前扣血。因此死掉的人照「死掉的打不到」處理。
 
 ## 13. 兩份審查的處置
 
