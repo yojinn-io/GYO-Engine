@@ -72,6 +72,7 @@ std::optional<R::Skybox> PrepareSky(K::World& world, const sim::ArenaContent& ar
     if (!sky->course.empty()) {
         asked.material = requests.Load<R::Material3d>(A::AssetId(sky->material));
         asked.course = sky->course;
+        asked.afterLimit = sky->afterLimit;
         world.SetResource(std::move(asked));
         PutSkyBox(world);
         return std::nullopt;

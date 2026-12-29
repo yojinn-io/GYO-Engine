@@ -281,7 +281,7 @@ ScreenChange EnterGame(ScreenChange change, const Screen from, const std::string
 
 bool ScreenChangeWanted(O::Product& product) {
     const auto* request = std::as_const(product.World("Frame").GetWorld()).Resource<ScreenRequest>();
-    return request != nullptr && request->next.has_value();
+    return request != nullptr && request->next.has_value() && !request->held;
 }
 
 Base::Result<void, O::OrchestrationError> ChangeScreen(O::Product& product) {

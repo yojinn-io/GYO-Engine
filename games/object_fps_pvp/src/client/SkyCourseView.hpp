@@ -12,6 +12,7 @@
 // The box's material puts it round the camera that draws it and behind everything (its vertex stage). Its own place only
 // says when it is drawn: nearer things first, so that what they cover of the sky is not drawn at all.
 
+#include "client/TimeUpPage.hpp"
 #include "object_fps_pvp/client/ClientWorld.hpp"
 
 #include "engine/kernel/Kernel.hpp"
@@ -19,8 +20,10 @@
 
 namespace object_fps_pvp::client {
 
-// How much of the leg's time limit is gone (present::CourseProgress): what everything that changes with the round goes by.
-[[nodiscard]] float RoundProgress(const ClientView& sim) noexcept;
+// What everything that changes with the round goes by (present::MomentOf): how much of the leg's time limit is gone
+// (CourseProgress), and from 1 on how much of the time after it (TimeUp). By then the picture may be of a Match that plays
+// its next leg: the round is not asked again.
+[[nodiscard]] float RoundProgress(const ClientView& sim, const TimeUp& timeUp) noexcept;
 
 void PutSkyBox(GYO::Kernel::World& world);
 void BuildSkyCourseView(GYO::Engine::Orchestration::WorldSetup& setup);

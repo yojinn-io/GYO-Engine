@@ -57,6 +57,22 @@
        "light": {"diffuse": "object_fps_pvp.sky.kiriyu_black_hole.6.diffuse", "specular": "object_fps_pvp.sky.kiriyu_black_hole.6.specular",
                  "intensity": 8500, "diffuse_desaturation": 0.84},
        "fog": {"color": [0.55, 0.022, 0.034], "density": 0.015}}
-    ]}
+    ],
+    "after_limit": {"seconds": 4, "course": [
+      {"at": 0.4, "parameters": {
+         "elevation": 38, "radius": 90, "edge": 0.4, "lens": 36, "lens_soft": 0, "lens_far": 110, "swirl": 35, "swirl_width": 80,
+         "near_gain": 0.8, "near_far": 1.7, "cloud": 0.9, "arcs": 0.45, "arcs_far": 2.4, "light_cap": 2.5,
+         "ring": 3.5, "ring_at": 1.006, "ring_width": 0.8, "ring_color": [1, 0.22, 0.28], "halo": 0.6, "halo_width": 4.5, "halo_color": [1, 0.006, 0.03], "rays": 0.9, "rays_length": 16,
+         "ramp": 1, "ramp_scale": 0.8, "ramp_dark": [0.003, 0.0002, 0.0006], "ramp_mid": [0.075, 0.001, 0.004], "ramp_hot": [0.26, 0.005, 0.012],
+         "haze": 0.5, "haze_color": [0.25, 0.006, 0.011]},
+       "light_scale": 0.5, "fog": {"color": [0.3, 0.01, 0.016], "density": 0.015}},
+      {"at": 0.9, "parameters": {
+         "elevation": 38, "radius": 180, "edge": 0.8, "lens": 36, "lens_soft": 0, "lens_far": 110, "swirl": 35, "swirl_width": 80,
+         "near_gain": 0.8, "near_far": 1.7, "cloud": 0.9, "arcs": 0.45, "arcs_far": 2.4, "light_cap": 2.5,
+         "ring": 3.5, "ring_at": 1.006, "ring_width": 1.6, "ring_color": [1, 0.22, 0.28], "halo": 0.6, "halo_width": 4.5, "halo_color": [1, 0.006, 0.03], "rays": 0.9, "rays_length": 16,
+         "ramp": 1, "ramp_scale": 0.8, "ramp_dark": [0.003, 0.0002, 0.0006], "ramp_mid": [0.075, 0.001, 0.004], "ramp_hot": [0.26, 0.005, 0.012],
+         "haze": 0, "haze_color": [0, 0, 0]},
+       "light_scale": 0, "fog": {"color": [0, 0, 0], "density": 0.03}}
+    ]}}
   ]
 }

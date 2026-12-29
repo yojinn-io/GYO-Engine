@@ -21,6 +21,16 @@ std::string Course(const std::string& looks, const std::string& more = "") {
     return R"({"version": 1, "skies": [{"id": "a", "material": "m")" + more + R"(, "course": )" + looks + "}]}";
 }
 
+// A course of one look (its fog: more), with looks after the limit.
+std::string AfterLimit(const std::string& looks, const std::string& more = "", const std::string& seconds = "4") {
+    return R"({"version": 1, "skies": [{"id": "a", "material": "m", "course": [)" + Look("0", R"({"size": 1})", more) +
+           R"(], "after_limit": {"seconds": )" + seconds + R"(, "course": )" + looks + "}}]}";
+}
+
+std::string Later(const std::string& at, const std::string& parameters = R"({"size": 1})", const std::string& more = R"(, "light_scale": 1)") {
+    return R"({"at": )" + at + R"(, "parameters": )" + parameters + more + "}";
+}
+
 // Clear at the start, a thin red fog at half of the time, a thicker blue one at three quarters.
 std::vector<SkyLook> ThreeLooks() {
     std::vector<SkyLook> course(3);
@@ -140,4 +150,60 @@ TEST_CASE("PvP sky course: the numbers and the fog are mixed by the share of the
     REQUIRE(thinner.has_value());
     CHECK_MESSAGE((thinner->density == doctest::Approx(0.01F) && thinner->color.x == 1.0F), "[pvp-course-fog] going to none too");
     CHECK_MESSAGE(!FogAt(clearing, PlaceIn(clearing, 0.75F)), "[pvp-course-fog]");
+}
+
+TEST_CASE("PvP sky course: the looks after the limit are read, and go on from the course's last one") {
+    std::string error;
+    const std::string fog = R"(, "fog": {"color": [0.5, 0, 0], "density": 0.02})";
+    const auto settings = ParseSkySettings(
+        AfterLimit("[" + Later("0.5", R"({"size": 3})", R"(, "light_scale": 0.5, "fog": {"color": [0, 0, 0], "density": 0.06})") + "," +
+                       Later("1", R"({"size": 9})", R"(, "light_scale": 0, "fog": {"color": [0, 0, 0], "density": 0.06})") + "]", fog), error);
+    REQUIRE_MESSAGE(settings.has_value(), error);
+    const Sky& sky = settings->skies.at(0);
+    REQUIRE_MESSAGE(sky.afterLimit.has_value(), "[pvp-after-limit-read]");
+    CHECK_MESSAGE((sky.afterLimit->seconds == 4.0F && sky.course.size() == 1), "[pvp-after-limit-read]");
+    const auto at = [&](const float moment) { return MomentOf(sky.course, sky.afterLimit, moment); };
+    const auto size = [&](const float moment) { return NumbersAt(at(moment).looks, at(moment).place).at(0).values.at(0); };
+    const auto scale = [&](const float moment) { return LightScaleAt(at(moment).looks, at(moment).place); };
+    const auto density = [&](const float moment) { return FogAt(at(moment).looks, at(moment).place)->density; };
+    CHECK_MESSAGE((size(0.5F) == 1.0 && scale(0.5F) == 1.0F), "[pvp-after-limit-mix] the round's");
+    CHECK_MESSAGE((size(1.0F) == 1.0 && scale(1.0F) == 1.0F && density(1.0F) == 0.02F), "[pvp-after-limit-mix] from the last look");
+    CHECK_MESSAGE((size(1.25F) == 2.0 && scale(1.25F) == 0.75F && density(1.25F) == doctest::Approx(0.04F)), "[pvp-after-limit-mix]");
+    CHECK_MESSAGE((size(1.75F) == 6.0 && scale(1.75F) == 0.25F), "[pvp-after-limit-mix]");
+    CHECK_MESSAGE((size(2.0F) == 9.0 && scale(2.0F) == 0.0F), "[pvp-after-limit-mix] and stays there");
+    CHECK_MESSAGE(MomentOf(sky.course, std::nullopt, 1.5F).looks.data() == sky.course.data(), "[pvp-after-limit-mix] none: the course's last look stays");
+    for (const SkyLook& look : sky.afterLimit->looks) CHECK_MESSAGE(look.light.diffuse == "d", "[pvp-after-limit-read] the last look's light");
+}
+
+TEST_CASE("PvP sky course: what the file may not say of the time after the limit") {
+    struct Refused {
+        std::string text;
+        std::string says;
+    };
+    const std::string one = "[" + Later("1") + "]";
+    const std::string fog = R"(, "fog": {"color": [0, 0, 0], "density": 1})";
+    for (const Refused& refused : std::vector<Refused>{
+             {R"({"version": 1, "skies": [{"id": "a", "image": "i", "after_limit": {"seconds": 4, "course": )" + one + "}}]}", "after_limit"},
+             {AfterLimit(one, "", "0"), "seconds"},
+             {AfterLimit(one, "", R"(4, "skip": true)"), "skip"},
+             {AfterLimit("1"), "array"},
+             {AfterLimit("[]"), "empty"},
+             {AfterLimit("[" + Later("0") + "]"), "forward"},
+             {AfterLimit("[" + Later("0.5") + "," + Later("0.5") + "]"), "forward"},
+             {AfterLimit("[" + Later("1.1") + "]"), "at"},
+             {AfterLimit("[" + Later("1", R"({"width": 1})") + "]"), "same parameters"},
+             {AfterLimit("[" + Later("1", R"({"size": [1, 2]})") + "]"), "same parameters"},
+             {AfterLimit("[" + Later("1", R"({"size": 1})", "") + "]"), "light_scale"},
+             {AfterLimit("[" + Later("1", R"({"size": 1})", R"(, "light_scale": -0.1)") + "]"), "light_scale"},
+             {AfterLimit("[" + Later("1", R"({"size": 1})", std::string(R"(, "light_scale": 1, )") + kLight) + "]"), "light"},
+             {AfterLimit(one, fog), "no fog"},
+         }) {
+        CAPTURE(refused.text);
+        std::string error;
+        CHECK_FALSE_MESSAGE(ParseSkySettings(refused.text, error).has_value(), "[pvp-after-limit-refused]");
+        CHECK_MESSAGE(error.find(refused.says) != std::string::npos, "[pvp-after-limit-refused] " << error);
+    }
+    std::string error;
+    CHECK_MESSAGE(ParseSkySettings(AfterLimit("[" + Later("1", R"({"size": 1})", R"(, "light_scale": 2)" + fog) + "]"), error).has_value(),
+                  "[pvp-after-limit-read] a fog that only comes then, and more light: " << error);
 }

@@ -47,7 +47,7 @@ std::shared_ptr<const R::Material3d> WithNumbers(R::Material3d material, std::ve
     return std::make_shared<const R::Material3d>(std::move(material));
 }
 
-K::SystemResult ShowSkyBox(K::Res<ClientSky> sky, K::Res<ClientView> sim, K::Res<WA::AssetView> view, K::Local<ShownMoment> shown,
+K::SystemResult ShowSkyBox(K::Res<ClientSky> sky, K::Res<ClientView> sim, K::Res<TimeUp> timeUp, K::Res<WA::AssetView> view, K::Local<ShownMoment> shown,
                            K::Query<K::Write<T::Transform>> placed, K::Query<K::Write<R::MeshMaterial3d>, K::Write<R::RenderLayers>> drawn) {
     if (sky->course.empty()) return {};
     const auto camera = placed.GetMut<T::Transform>(kCamera);
@@ -55,7 +55,7 @@ K::SystemResult ShowSkyBox(K::Res<ClientSky> sky, K::Res<ClientView> sim, K::Res
     if (camera && place) {
         place->translation = camera.Read().translation + Math::Rotate(camera.Read().rotation, {0.0F, 0.0F, kBehindAll});
     }
-    const float progress = RoundProgress(*sim);
+    const float progress = RoundProgress(*sim, *timeUp);
     if (shown->progress == progress) return {};
     // One whose shader or picture did not load is never complete: the box stays unseen, and the clear colour shows.
     if (!shown->progress && !view->Ready({sky->material}).complete) return {};
@@ -65,18 +65,20 @@ K::SystemResult ShowSkyBox(K::Res<ClientSky> sky, K::Res<ClientView> sim, K::Res
     auto layers = drawn.GetMut<R::RenderLayers>(kSkyBox);
     if (!on || !layers) return {};
     if (!shown->progress) layers->mask = 1U << kWorldLayer;
-    on->material = WithNumbers(*material, present::NumbersAt(sky->course, present::PlaceIn(sky->course, progress)));
+    const present::SkyMoment moment = present::MomentOf(sky->course, sky->afterLimit, progress);
+    on->material = WithNumbers(*material, present::NumbersAt(moment.looks, moment.place));
     shown->progress = progress;
     return {};
 }
 
-K::SystemResult ShowCourseFog(K::Res<ClientSky> sky, K::Res<ClientView> sim, K::Local<ShownMoment> shown, K::Query<K::Read<R::DistanceFog>> fogged,
+K::SystemResult ShowCourseFog(K::Res<ClientSky> sky, K::Res<ClientView> sim, K::Res<TimeUp> timeUp, K::Local<ShownMoment> shown, K::Query<K::Read<R::DistanceFog>> fogged,
                               K::CommandsFor<K::Inserts<R::DistanceFog>, K::Removes<R::DistanceFog>> commands) {
     if (sky->course.empty()) return {};
-    const float progress = RoundProgress(*sim);
+    const float progress = RoundProgress(*sim, *timeUp);
     if (shown->progress == progress) return {};
     shown->progress = progress;
-    const std::optional<present::SkyFog> fog = present::FogAt(sky->course, present::PlaceIn(sky->course, progress));
+    const present::SkyMoment moment = present::MomentOf(sky->course, sky->afterLimit, progress);
+    const std::optional<present::SkyFog> fog = present::FogAt(moment.looks, moment.place);
     if (fog) {
         const auto byte = [](const float light) { return static_cast<std::uint8_t>(std::lround(Math::EncodeSrgb(light) * 255.0F)); };
         R::DistanceFog around;
@@ -91,7 +93,9 @@ K::SystemResult ShowCourseFog(K::Res<ClientSky> sky, K::Res<ClientView> sim, K::
 
 } // namespace
 
-float RoundProgress(const ClientView& sim) noexcept { return present::CourseProgress(sim.tick, sim.startTick, sim.limitTick); }
+float RoundProgress(const ClientView& sim, const TimeUp& timeUp) noexcept {
+    return timeUp.since ? 1.0F + timeUp.gone : present::CourseProgress(sim.tick, sim.startTick, sim.limitTick);
+}
 
 void PutSkyBox(K::World& world) {
     const T::Transform at{};

@@ -48,6 +48,15 @@ struct SkyLook final {
     std::vector<SkyNumbers> numbers;
     SkyLight light;
     std::optional<SkyFog> fog;
+    // Of the light: a look after the limit has the light of the course's last look, so much of it.
+    float lightScale = 1.0F;
+};
+
+// What a changing sky goes through once the time limit is reached, before the player sees what comes next.
+struct SkyAfterLimit final {
+    float seconds = 0.0F;
+    // `at` is of these seconds. The first is the course's last look, at 0.
+    std::vector<SkyLook> looks;
 };
 
 // Either one picture, or a material whose look changes with the round (SkyCourse.hpp).
@@ -65,6 +74,8 @@ struct Sky final {
     // all with the same numbers.
     std::string material{};
     std::vector<SkyLook> course{};
+    // None: what comes next is shown at once.
+    std::optional<SkyAfterLimit> afterLimit{};
 };
 
 // skies/skies.json (version 1).
@@ -76,7 +87,9 @@ struct SkySettings final {
 // brightness that is not finite and positive, a rotation that is not finite; a light without both its cubes, with an
 // intensity that is not finite and positive or a desaturation outside 0 to 1; a sky with both a picture and a material; one
 // with a material and a brightness, a rotation or a light of its own (its looks say them), or without a course; a course
-// that does not start at 0, does not go forward or goes beyond 1, or whose looks differ in their numbers' names or count.
+// that does not start at 0, does not go forward or goes beyond 1, or whose looks differ in their numbers' names or count; an
+// after_limit without positive seconds or without a look, whose looks do not go forward from after 0 up to 1, differ from the
+// course's in their numbers, name a light or a negative light_scale, or have no fog where the course ends in one.
 [[nodiscard]] std::optional<SkySettings> ParseSkySettings(const std::string& text, std::string& error);
 
 // The sky an arena names (nullptr: it names none, or one the list does not have).

@@ -207,6 +207,7 @@ gyo_game_add_library(client OUT_TARGET object_fps_pvp_client
     src/client/SkyCourseView.cpp
     src/client/SkyView.cpp
     src/client/SoloScreen.cpp
+    src/client/TimeUpPage.cpp
     src/client/WireShapes.cpp
     src/client/WornSave.cpp)
 target_include_directories(${object_fps_pvp_client} PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")

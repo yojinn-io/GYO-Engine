@@ -170,6 +170,8 @@ struct ScreenChange final {
 struct ScreenRequest final {
     static constexpr bool kInSummary = false;
     std::optional<ScreenChange> next;
+    // The change waits: this World's picture still has something to show (GamePage::TimeUp). What is asked for stays asked.
+    bool held = false;
 };
 
 // What the program reads after the runner returns, carried from screen to screen (a Resource of the Frame World,

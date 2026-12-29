@@ -45,6 +45,7 @@
 #include "client/SkyView.hpp"
 #include "client/SoundOut.hpp"
 #include "client/SystemMounts.hpp"
+#include "client/TimeUpPage.hpp"
 #include "client/WorldReads.hpp"
 #include "client/WornSave.hpp"
 #include "object_fps_pvp/data/ArenaMap.hpp"
@@ -675,7 +676,7 @@ present::InteractHold::Asks AskOfE(present::InteractHold& hold, HeldAt& at, pres
 K::SystemResult ReadControls(K::Res<I::ButtonInput<I::KeyCode>> keys, K::Res<I::ButtonInput<I::MouseButton>> mouse,
                              K::Res<I::AccumulatedMouseMotion> motion, K::Res<I::CursorPosition> cursor,
                              K::Res<W::WindowState> window, K::Res<PW::LocalUser> user, K::Res<WT::RealTime> real,
-                             K::Res<ClientSettings> settings, K::Res<GamePageRequest> pages,
+                             K::Res<ClientSettings> settings, K::Res<GamePageState> page, K::Res<GamePageRequest> pages,
                              K::Query<K::Read<PW::Owner>, K::Read<PW::PlayerBody>, K::Read<PW::PlayerCombat>> players,
                              K::Query<K::Read<Ui::UiRoot>, K::Read<Ui::UiRootState>> boxes,
                              HeldAt heldAt, K::ResMut<ClientControls> state, K::ResMut<CutsceneSkip> skip, K::ResMut<W::WindowRequest> request) {
@@ -707,7 +708,8 @@ K::SystemResult ReadControls(K::Res<I::ButtonInput<I::KeyCode>> keys, K::Res<I::
     frame.focused = !window->known || window->focused;
     frame.insideWindow = cursor->position.has_value();
     frame.uiHasPointer = boxShown;
-    frame.escape = keys->JustPressed(I::KeyCode::Escape);
+    // With the time up there is no way out to give the pointer back for.
+    frame.escape = keys->JustPressed(I::KeyCode::Escape) && page->Current() != GamePage::TimeUp;
     frame.click = mouse->JustPressed(I::MouseButton::Left);
     frame.jump = keys->JustPressed(I::KeyCode::Space);
     // The departure's cutscene's skip (taken only while it is offered: RunCutscene).
@@ -921,12 +923,16 @@ K::SystemResult ShowArena(K::Res<WA::AssetRequests> requests, K::Res<WA::AssetVi
 }
 
 // The cameras at the own player's eye (EyeCamera), turned by the Client's own view (the input it sends, as its body faces
-// for it: PW::FacingOf).
+// for it: PW::FacingOf). With the time up they go on turning where they are once the player is out of the World.
 K::SystemResult PlaceCamera(K::Res<PW::GameRules> rules, K::Res<PW::LocalUser> user, K::Res<ClientControls> controls,
-                            K::Res<ClientHud> hud, K::Query<K::Read<PW::Owner>, K::Read<PW::CharacterKindId>, K::Read<PW::PlayerBody>> players,
+                            K::Res<ClientHud> hud, K::Res<GamePageState> page, K::Local<PW::PlayerBody> last,
+                            K::Query<K::Read<PW::Owner>, K::Read<PW::CharacterKindId>, K::Read<PW::PlayerBody>> players,
                             K::Query<K::Write<T::Transform>, K::With<EyeCamera>> cameras) {
+    bool there = false;
     players.ForEach([&](K::EntityId, const PW::Owner& owner, const PW::CharacterKindId& kind, const PW::PlayerBody& body) {
         if (owner.userId != user->userId) return;
+        there = true;
+        *last = body;
         const float eye = sim::EyeHeight(PW::KindOf(*rules, kind).bodySize, body.crouched != 0);
         cameras.ForEach([&](K::EntityId, K::Mut<T::Transform> camera) {
             T::Transform t = camera.Read();
@@ -936,6 +942,10 @@ K::SystemResult PlaceCamera(K::Res<PW::GameRules> rules, K::Res<PW::LocalUser> u
                                         Math::MakeQuaternionFromAxisAngle({0.0F, 0.0F, 1.0F}, hud->sample.shakeRollRadians));
             camera.Get() = t;
         });
+    });
+    if (there || page->Current() != GamePage::TimeUp) return {};
+    cameras.ForEach([&](K::EntityId, K::Mut<T::Transform> camera) {
+        camera.Get().rotation = ViewRotation(PW::FacingOf(*last, controls->controls.Yaw()), controls->controls.Pitch());
     });
     return {};
 }
@@ -2114,13 +2124,17 @@ K::SystemResult RevealUnderCover(K::Res<GameReadiness> readiness, K::Res<Departu
 }
 
 // Once revealed, the HUD camera draws what the departure's phase says (before: nothing; RevealUnderCover gives it); on
-// the round's page nothing but the page: it covers the whole game.
+// the round's page nothing but the page: it covers the whole game. With the time up neither the HUD nor the weapon is drawn.
 K::SystemResult CoverHud(K::Res<CoverState> cover, K::Res<DeparturePhase> departure, K::Res<GamePageState> page,
                          K::Query<K::Write<R::RenderLayers>> cameras) {
     if (!cover->revealed) return {};
-    const std::uint32_t mask = page->Current() == GamePage::Round ? 0U : HudLayers(*departure);
-    auto layers = cameras.GetMut<R::RenderLayers>(kHudCamera);
-    if (layers && layers.Read().mask != mask) layers->mask = mask;
+    const bool timeUp = page->Current() == GamePage::TimeUp;
+    const auto see = [&cameras](const K::EntityId camera, const std::uint32_t mask) {
+        auto layers = cameras.GetMut<R::RenderLayers>(camera);
+        if (layers && layers.Read().mask != mask) layers->mask = mask;
+    };
+    see(kHudCamera, timeUp || page->Current() == GamePage::Round ? 0U : HudLayers(*departure));
+    see(kViewCamera, timeUp ? 0U : 1U << kViewLayer);
     return {};
 }
 
@@ -2995,6 +3009,7 @@ void RegisterFrameTypes(O::WorldSetup& setup) {
     r.Resource<ClientHud>({.name = "object_fps_pvp.ClientHud"});
     RegisterDepartureViewTypes(setup);
     RegisterSkyTypes(setup);
+    RegisterTimeUpTypes(setup);
     RegisterSceneLightTypes(setup);
     RegisterInventoryTypes(setup);
     RegisterFocusCardTypes(setup);
@@ -3144,6 +3159,7 @@ void BuildGame(O::WorldSetup& setup, const ClientOptions& options, const ScreenC
     BuildWornSave(setup);
     BuildRoundPage(setup);
     BuildWaitingPage(setup);
+    BuildTimeUpPage(setup);
     BuildDeveloperConsole(setup);
     r.AddSystem<&CoverHud>(InUpdate("object_fps_pvp.CoverHud", {RevealUnderCoverSystem{}}));
     SoundPort* port = setup.ProductBuffer().Find<SoundPort>();
@@ -3173,6 +3189,7 @@ void BuildGame(O::WorldSetup& setup, const ClientOptions& options, const ScreenC
         // A leg that takes nothing may be told of the round after it began (WriteOutcome), where the team stays together.
         PrepareRoundPage(world, change.round, player, origin.staysTogether && !origin.takesCarried);
         world.SetResource(GameReadiness{});
+        world.SetResource(TimeUp{});
         world.SetResource(CoverState{});
         if (world.Resource<DrawnFrames>() == nullptr) world.SetResource(DrawnFrames{});
         // The rules the Sim World starts with (world::BuildWorld); the arena follows the Sim World's.
@@ -3340,9 +3357,10 @@ void BuildGame(O::WorldSetup& setup, const ClientOptions& options, const ScreenC
         step.exitsAsked = controls.exitsAsked;
         step.stopsAsked = controls.stopsAsked;
         step.searchesAsked = controls.searchesAsked;
-        // Locked once the own player has set off (cutscene product-deploy-shot J9); ready to go on once what comes next
-        // has loaded and its cutscene is over (revision 3, section 8.5).
-        step.locked = world.Resource<DeparturePhase>()->setOff;
+        const std::optional<GamePage> page = world.Resource<GamePageState>()->Current();
+        // Locked once the own player has set off (cutscene product-deploy-shot J9) or its time is up; ready to go on once
+        // what comes next has loaded and its cutscene is over (revision 3, section 8.5).
+        step.locked = world.Resource<DeparturePhase>()->setOff || page == GamePage::TimeUp;
         step.readyToGo = world.Resource<DepartureLoad>()->readyToGo;
         const RemoteView& remote = *world.Resource<RemoteView>();
         exchange->AddControls(step, remote.timeline.synced ? std::optional<double>(remote.timeline.tick) : std::nullopt);
@@ -3350,7 +3368,7 @@ void BuildGame(O::WorldSetup& setup, const ClientOptions& options, const ScreenC
         AskWornSave(*exchange, world);
         // Single player's pause: the Solo World stops on the pause page and the settings opened from it (a Match does not wait; the loading neither:
         // the start waits for the player's readiness in the steps).
-        exchange->SetPaused(solo && HoldsSoloGame(world.Resource<GamePageState>()->Current()));
+        exchange->SetPaused(solo && HoldsSoloGame(page));
         exchange->SetShowsInteractables(ShowsCheck(*world.Resource<ClientSettings>(), *world.Resource<DeveloperRights>(), &ClientSettings::showInteractables));
         // Multiplayer: the hand-in's sends asked so far (HandIn), and the leave's (LeaveByMenu), for the Sim World to send.
         if (const HandInState& handIn = *world.Resource<HandInState>(); handIn.sends != 0) {

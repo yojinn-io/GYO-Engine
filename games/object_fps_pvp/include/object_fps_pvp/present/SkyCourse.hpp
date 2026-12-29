@@ -29,6 +29,17 @@ struct CoursePlace final {
 // The course has at least one look (ParseSkySettings).
 [[nodiscard]] CoursePlace PlaceIn(std::span<const SkyLook> course, float progress) noexcept;
 
+// Where a sky is at a moment: up to 1 how far the round is (CourseProgress), in its course; beyond, how far the time after
+// the limit is, in the looks it has for that (none: its last look stays).
+struct SkyMoment final {
+    std::span<const SkyLook> looks;
+    CoursePlace place;
+};
+[[nodiscard]] SkyMoment MomentOf(std::span<const SkyLook> course, const std::optional<SkyAfterLimit>& after, float moment) noexcept;
+
+// The share of the light there.
+[[nodiscard]] float LightScaleAt(std::span<const SkyLook> course, const CoursePlace& place) noexcept;
+
 // The numbers and the fog there. Where one of the two looks has no fog, the other's colour thins out: its colour is not
 // mixed with that of none.
 [[nodiscard]] std::vector<SkyNumbers> NumbersAt(std::span<const SkyLook> course, const CoursePlace& place);

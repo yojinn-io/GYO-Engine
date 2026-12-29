@@ -1,6 +1,7 @@
 #include "client/SceneLight.hpp"
 
 #include "client/SkyCourseView.hpp"
+#include "client/SkyView.hpp"
 #include "client/SystemMounts.hpp"
 #include "object_fps_pvp/present/SkyCourse.hpp"
 #include "gyo/GameConfig.hpp"
@@ -117,6 +118,8 @@ struct LightMix final {
 struct KnownLight final {
     std::optional<CameraLight> light;
     LightMix mix;
+    // The share of it the cameras have (present::LightScaleAt).
+    float scale = 1.0F;
 };
 
 float IntensityOf(const present::SkyLook& look) { return look.light.intensity.value_or(R::kDefaultEnvironmentLuminance); }
@@ -187,7 +190,8 @@ bool FollowRound(LightMix& mix, const SceneLight& light, const float progress, c
     return true;
 }
 
-K::SystemResult LightCameras(K::Res<WA::AssetView> view, K::Res<SceneLight> light, K::Res<ClientView> sim, K::Local<KnownLight> known,
+K::SystemResult LightCameras(K::Res<WA::AssetView> view, K::Res<SceneLight> light, K::Res<ClientSky> sky, K::Res<ClientView> sim,
+                             K::Res<TimeUp> timeUp, K::Local<KnownLight> known,
                              K::Query<K::Read<LitCamera>> cameras, K::Query<K::Read<R::AmbientLight>> lit,
                              K::CommandsFor<K::Inserts<R::EnvironmentMapLight, R::AmbientLight>, K::Removes<>> commands) {
     if (light->looks.empty()) return {};
@@ -197,11 +201,20 @@ K::SystemResult LightCameras(K::Res<WA::AssetView> view, K::Res<SceneLight> ligh
         if (!known->light) return {};
         if (changes && known->light->sky) known->mix = MixOf(*light, *view);
     }
-    const bool changed = changes && known->light->sky && FollowRound(known->mix, *light, RoundProgress(*sim), *view, *known->light->sky);
+    const float progress = RoundProgress(*sim, *timeUp);
+    const present::SkyMoment moment = present::MomentOf(light->looks, sky->afterLimit, progress);
+    const float scale = present::LightScaleAt(moment.looks, moment.place);
+    // After the limit the pictures are the last look's, and only how much of them there is changes: every frame does.
+    const bool mixed = changes && known->light->sky && FollowRound(known->mix, *light, std::min(progress, 1.0F), *view, *known->light->sky);
+    const bool changed = mixed || scale != known->scale;
+    known->scale = scale;
+    CameraLight now = *known->light;
+    if (now.sky) now.sky->intensity *= scale;
+    now.ambient.brightness *= scale;
     cameras.ForEach([&](const K::EntityId camera, const LitCamera&) {
         if (!changed && lit.Contains(camera)) return;
-        if (known->light->sky) commands.Insert(camera, *known->light->sky);
-        commands.Insert(camera, known->light->ambient);
+        if (now.sky) commands.Insert(camera, *now.sky);
+        commands.Insert(camera, now.ambient);
     });
     return {};
 }

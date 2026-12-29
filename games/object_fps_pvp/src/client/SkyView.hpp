@@ -29,6 +29,7 @@ struct ClientSky final {
     GYO::Engine::Asset::Handle<GYO::Engine::Image::ImageData> image;
     GYO::Engine::Asset::Handle<GYO::Engine::Render::Material3d> material;
     std::vector<present::SkyLook> course;
+    std::optional<present::SkyAfterLimit> afterLimit;
 };
 
 // The type (in every screen, with the other Frame types); and the game screen's System, which tells once that the sky did

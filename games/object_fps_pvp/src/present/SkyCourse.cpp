@@ -21,6 +21,15 @@ CoursePlace PlaceIn(const std::span<const SkyLook> course, const float progress)
     return {from, to, (progress - course[from].at) / (course[to].at - course[from].at)};
 }
 
+SkyMoment MomentOf(const std::span<const SkyLook> course, const std::optional<SkyAfterLimit>& after, const float moment) noexcept {
+    if (moment <= 1.0F || !after) return {course, PlaceIn(course, moment)};
+    return {after->looks, PlaceIn(after->looks, moment - 1.0F)};
+}
+
+float LightScaleAt(const std::span<const SkyLook> course, const CoursePlace& place) noexcept {
+    return std::lerp(course[place.from].lightScale, course[place.to].lightScale, place.share);
+}
+
 std::vector<SkyNumbers> NumbersAt(const std::span<const SkyLook> course, const CoursePlace& place) {
     std::vector<SkyNumbers> mixed = course[place.from].numbers;
     const std::vector<SkyNumbers>& to = course[place.to].numbers;
