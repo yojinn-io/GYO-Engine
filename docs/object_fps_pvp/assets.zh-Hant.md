@@ -200,7 +200,7 @@ JSON 不能寫註解（嚴格 RFC 8259），所以換算寫在這裡，不寫在
 
 ### 3.6 角色自己的招式（`character.json` 的 `attacks`）
 
-怪物用身體打人的招式，一個一筆；大腦（`brains/<name>.json`）用 `name` 指它：`{"action": "attack", "attack": "slam"}` 是出這一招，`{"is": "attack_ready", "attack": "slam"}` 是問現在能不能出。不寫就沒有招式；玩家的檔案不能寫（玩家用手上的武器）。
+怪物用身體打人的招式，一個一筆；大腦（`brains/<name>.json`）用 `name` 指它：`{"action": "attack", "attack": "slam"}` 是出這一招，`{"is": "attack_ready", "attack": "slam"}` 是問這一招現在能不能開始：冷卻好了，而且找得到要對準的人。不寫就沒有招式；玩家的檔案不能寫（玩家用手上的武器）。
 
 | 值 | 意思 | `hooded_spirit` 的 `slam` |
 |---|---|---|

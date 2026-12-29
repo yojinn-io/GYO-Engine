@@ -226,9 +226,9 @@ M2 的一招是「從身體往前的弧形」。加上 `shape`，**不寫就是 
 ### 5.2 選落點、判定
 
 - **候選的人**：M2 的感知看得到、活著、水平距離在 `reach_metres` 內。`target` 只看現在的目標。
-- **輪流**：取編號大於「上一次對準的人」的第一個，到底了從頭來。`MonsterBrain` 多記一個「上一次對準誰」（M2 的 component，不送 Client）。
+- **輪流**：取編號大於「上一次對準的人」的第一個，到底了從頭來。記的是 entity id，不是名單裡的順位，所以那個人死亡、斷線或離開後，照樣從他的下一個接著輪；它算進權威端的狀態 hash。`MonsterBrain` 多記一個「上一次對準誰」（M2 的 component，不送 Client）。
 - **落點**：那個人腳下的地面（`GroundUnder`）。跳起來也一樣是地面。`box` 的落點是朝那個人的那一端，高度用自己的腳，不往下找地面（遠端可能在牆外）。和人的水平位置重合時，方向用自己面向的方向。
-- **`attack_ready`**（M2 的條件）對 `circle`、`box` 的意思：冷卻好了，而且至少有一個候選的人。`box` 選人時和弧形一樣再問一次牆，也看高度有沒有重疊；`circle` 從上面落下，看得到就算。沒有候選的人時，大腦就算沒問 `attack_ready` 也不會開始這一招，站著等。
+- **`attack_ready`** 對每一種招式都是同一個意思：**這一招現在能不能開始**，也就是冷卻好了，而且找得到要對準的人（主會話 2026-12-29）。人從「看得到的人」裡找，照 `aim` 決定是目標還是大家；「對準得到」由招式的範圍決定（`sim::Aimed`）：弧形是在弧度與高度裡，有落點的是落點放得到他那裡。從身體打出去的（弧形、長條）中間還不能有牆；圓形從上面落下，看得到就算。弧形在 M2 的怪物上結果不變，離多遠才出手照舊由 `target_within` 寫。有落點的招式找不到人時，大腦就算沒問 `attack_ready` 也不會開始，站著等。
 - **打到誰**：活著、腳的中心在範圍裡（畫在地上的就是這個範圍）、從腳到頭和 `height_metres` 有重疊、中間沒有牆。一招對同一個人最多扣一次，兩個圈重疊也一樣。
   - 牆怎麼查：`circle` 從落點上方 `height_metres` 的一半查到玩家身體的中心，`box` 和 M2 的弧形相同，從怪物的眼睛查。
 - 扣血、`players_take_damage`、死亡、受擊方向，都走 M2 的同一段。
@@ -434,14 +434,14 @@ M2 的三個 PR 都合併了，D1～D8 對過程式。**第 4、5 節的資料�
 | D1 | 相符。`character.json` 現在是版本 11。`ParseAttacks` 讀招式時不知道有哪些部位，所以第 1 個 PR 讓 `ParseCharacter` 把部位表傳進去，由 `ParseAttacks` 對 `moves`、`exposes` 的名字 | `src/sim/MeleeAttack.cpp:24`、`src/character/CharacterDefinition.cpp:205` |
 | D2 | 相符：招式 1 byte、開始的 tick 8 bytes。沒有大腦的怪物沒有這個 component | `include/…/world/MonsterStrike.hpp:28` |
 | D3 | 相符：扣血是共用的 `TakeHit` | `src/world/Hurting.hpp` |
-| D4 | **如預期不同**：`Look` 只留下一個目標。把「看得到哪些活人」拆成一個函式，`Look` 的行為不變。寫 `lastKnown` 的地方有兩處，不是一處：`Look` 與 `SenseMonsters`（第 2 個 PR 的區域兩處都要篩） | `src/world/MonsterMind.cpp:111`、`:178` |
+| D4 | **如預期不同**：`Look` 只留下一個目標。「看得到哪些活人」只有一個入口 `SeenNow`，選目標（`ChooseTarget`）和對準都從它的結果裡挑，選目標的行為不變。以後「看得到」要改成逐漸起疑，只改這裡。寫 `lastKnown` 的地方有兩處，不是一處：`Look` 與 `SenseMonsters`（第 2 個 PR 的區域兩處都要篩） | `src/world/MonsterMind.cpp:111`、`:178` |
 | D5、D6 | 相符。冷卻從出招開始算，`attackReady` 每招一個 | `include/…/world/MonsterMind.hpp:31` |
 | D7 | 相符，第 2 個 PR 用 | `src/client/MonsterView.cpp:167` 起 |
 | D8 | 相符：M2 的射線都收 `Walls` | `include/…/world/Sight.hpp:32` |
 
 核對時多出來的三件：
 
-1. **`attack_ready` 看不看距離**：M2 的弧形不看，距離由 `target_within` 另外問（`MonsterStrike.hpp:45-47`）。`circle`、`box` 要看 `reach_metres`，因為沒有人在範圍內就沒有落點。弧形的意思不變。
+1. **`attack_ready` 的意思**：不依形狀分規則，統一成「這一招現在能不能開始」（第 5.2 節）。M2 弧形的結果不變。
 2. **命中的延遲補償（[#701](https://github.com/yojinn-io/GYO-Engine/pull/701)，還沒合併）**會用開槍的人當時看到的位置判怪物。身體的位置照它回看；**飛出去的部位與露出不回看，用子彈那一步算**，因為第 2 個 PR 用自己玩家預測的那一步畫它們（第 6.1 節）。兩邊都改 `JudgeShots` 裡判怪物的那一行，後合併的跟上。
 3. **Client 畫部位與準心**（`MonsterShapes`）留到第 2 個 PR 換成 `PlaceParts`。第 1 個 PR 沒有種類用到新欄位，畫面不會不同。
 
