@@ -6,13 +6,13 @@ Object_PvP，機制（遊戲層），上段（動 scene 資料格式）。前一
 
 依據：[互動研究](research/interaction-design-research.zh-Hant.md)第 5.3、5.4 節；[任務白板與解謎研究](research/quest-puzzle-research.zh-Hant.md)第 0.2、4.4 節。這一批排在前三批之後，是使用者 2026-12-25 定的（互動研究 Q2-A）。
 
-狀態：草稿，等主會話審、使用者動工前核准。只寫文件，沒有改程式，沒有建置。
+狀態：主會話 2026-12-29 審過 `1f8bb63e4`，沒有要改的；同日照合併了 G2a、G2b、H3 的 master `b2918ace0` 重新核對，差別列在第 11 節。等使用者動工前核准。只寫文件，沒有改程式，沒有建置。
 
 使用者的核心（原話）：「按鍵E是一個觸發事件，在選定目標後按下E，就會觸發目標的事件，至於會發生什麼和E沒關係，看目標綁定的事件是什麼。」「這個東西不應該放在人身上而是應該放在場景物件身上（這個物件是否可以調查，內容物有什麼，會觸發什麼事件）。」
 
 ## 0. 結論
 
-- 場景檔的物件多一個選填的 `on`：發生什麼事時，叫哪一個物件做哪一個動作。沒寫 `on` 的物件和現在完全一樣，現有的三張場景不用改。
+- 場景檔的物件多一個選填的 `on`：發生什麼事時，叫哪一個物件做哪一個動作。沒寫 `on` 的物件和現在完全一樣，現有的四張場景不用改。
 - 新增一種物件：**開關**（`switches`）。它記得自己是開還是關，狀態真的改變時送出 `turned_on`／`turned_off`。
 - 門多兩個動作 `open`、`close`。寫 `"on": { "used": [] }` 的門，手推不開，開關仍然打得開。
 - 提示跟著綁定走：看著一個物件時，問的是「按 E 會叫誰做什麼」，不是「它是什麼」。
@@ -73,15 +73,16 @@ Object_PvP，機制（遊戲層），上段（動 scene 資料格式）。前一
 
 **Engine 要解決，還是作者能處理？** 全部是遊戲層能處理的。用到的 Kernel `Message`（可以跨步、有上限）與 net 的 `Replicate` 都已經有。
 
-現況，照 `origin/master` 的 `2f1ae844d` 核對；工具線照 `d7feb74b8`。路徑省略 `games/object_fps_pvp/`。
+現況，照 `origin/master` 的 `b2918ace0` 核對（工具線的 G2a、G2b、H3 都在裡面）。路徑省略 `games/object_fps_pvp/`。
 
-- **Match**：`JudgeInteractions`（`src/world/Interaction.cpp:49`）送出 `Interacted`，四個 System 各自認目標：`OperateDoors`（`src/world/Doors.cpp:77`）、`CountDepartures`（`Fixtures.cpp:200`）、`JudgeRounds`（`RoundEnd.cpp:41`）、`MoveItems`（`MoveItems.cpp:329`）。
-- **門被擋住**：`Doors.cpp:86-98`，`blocked` 時什麼都不留。只有活著的玩家算擋住。
-- **Client**：`FaceOf` 問 7 個函式；`UseFocus` 把焦點本身記成要打開的對象（`src/client/FocusCardView.cpp:63`）。
-- **場景檔**：物件外層多的成員現在被靜默略過。三張出貨的場景都沒有多的成員。
+- **Match**：`JudgeInteractions`（`src/world/Interaction.cpp:49`）送出 `Interacted`，四個 System 各自認目標：`OperateDoors`（`src/world/Doors.cpp:77`）、`CountDepartures`（`Fixtures.cpp:255`）、`JudgeRounds`（`RoundEnd.cpp:41`）、`MoveItems`（`MoveItems.cpp:344`）。
+- **門被擋住**：`Doors.cpp:86-98`，`blocked` 時什麼都不留。只有活著的玩家算擋住；怪物現在會走路，但不算（`MonsterBody` 不是 `PlayerBody`），和用手開門時一樣。
+- **Client**：`FaceOf` 問 7 個函式（`src/client/ActionFace.cpp:28`）；`UseFocus` 把焦點本身記成要打開的對象（`src/client/FocusCardView.cpp:63`，`Opened::things`，背包小視窗 #699 之後是一串）。
+- **場景檔**：物件外層多的成員現在被靜默略過。四張場景（正式地圖、訓練場、安全屋、傳送門的試驗場）都沒有多的成員。
 - **工具線已經做好、直接用的**：
-  - `LinkScene`（`src/world/Scene.cpp:92`）：每個物件都讀完之後的第二次檢查，傳送門已經在用。master 也有。
-  - `FieldTable`（H3 搬到 `src/data/`）：讀欄位並產生說明檔。
+  - `LinkScene`（`src/world/Scene.cpp:92`）：每個物件都讀完之後的第二次檢查，傳送門已經在用。
+  - `FieldTable`（`src/data/FieldTable.hpp`）：讀欄位並產生說明檔。`{target, action}` 用它的 `Integer`、`Id` 與一串的讀法 `ReadListField`（`:211`）；開關用固定物件共用的 `FixtureTable`（`src/world/Fixtures.cpp:68`）加 `Boolean`、`Color`。不用加新的欄位型別。
+  - `OnlyFields`（`FieldTable.hpp:183`）：拒收認不得的成員並說出是哪一個，物件外層用同一個。
   - `SceneProblem` 的 `object`、`member`、`message`：編輯器的問題清單讀它。
   - 編輯器讀到外層多的成員會原樣留著，屬性欄列出來（工具線宣告第 8.1 節）。
 - **編號**：研究文件的例子用 901 號開關。901 起、951 起已經給了傳送門（`docs/scene-format.zh-Hant.md` 第 3 節），開關從 **1001** 起。
@@ -138,7 +139,7 @@ Object_PvP，機制（遊戲層），上段（動 scene 資料格式）。前一
 
 ### 3.4 兩端比對
 
-有寫 `on` 的物件，把 `on` 收進 `sceneDigest`：先寫一個記號再寫內容，和選填的 `reach` 相同的寫法（`Doors.cpp:162`）。沒寫 `on` 的物件值不變，所以正式地圖與安全屋的 digest 不變。互動研究第 5.3 節寫的是把標籤改成 `scene/3`，那會讓三張場景的值全部改變，沒有好處。
+有寫 `on` 的物件，把 `on` 收進 `sceneDigest`：先寫一個記號再寫內容，和選填的 `reach` 相同的寫法（`Doors.cpp:155`、`Fixtures.cpp:104`）。沒寫 `on` 的物件值不變，所以除了加開關的訓練場，其他三張的 digest 都不變。互動研究第 5.3 節寫的是把標籤改成 `scene/3`，那會讓四張場景的值全部改變，沒有好處。
 
 ### 3.5 說明檔
 
@@ -191,8 +192,8 @@ SceneEvent ─────────┘    查物件身上的 Bindings
 
 - `FaceOf`：先看 `Bindings` 的 `used`。沒有就問自己的第一個動作；有就逐個問那個目標的那個動作。有 ※ 的動作時用它的回答，沒有就用第一個說得出話的；都沒有就沒有提示。
 - 回答的函式多收一個「哪一個動作」。門已經開著時，`open` 沒有話說，所以沒有提示。
-- `OpensContainer` 帶容器的 id，`UseFocus` 記那一個，不記焦點。
-- 綁的門或開關沒在送（`NotReceiving`）時沒有話說，提示自然消失。
+- `OpensContainer` 帶容器的 id，`UseFocus` 把那一個放進 `Opened::things`，不放焦點。
+- 接到的門或開關沒在送（`NotReceiving`）時沒有話說，提示自然消失。
 
 ## 5. 自己判的
 
@@ -219,14 +220,12 @@ SceneEvent ─────────┘    查物件身上的 Bindings
 
 ## 7. 和工具線的先後、重疊
 
-**動工的前置**：G2a → G2b → H3 合併進 master 之後。開關用 `src/data/FieldTable.hpp` 與 G2a 的 `FixtureTable`，說明檔也由它們產生。H4 以後的不必等。
+**動工的前置已經齊了**：G2a、G2b、H3 在 2026-12-29 合併（#702，`b2918ace0`）。H4 以後的不必等。
 
 | 分支 | 重疊 | 處理 |
 |---|---|---|
-| G2a #694、G2b #695、H3 | `Fixtures.cpp`、`Scene.cpp`、`SceneKinds.*`、`GameDescription.cpp` | 前置，疊在它們之後 |
-| H4、H6 | `GameDescription.cpp`、`PvpWorld.cpp`、`Scene.cpp`（1 行）、`SceneFields.hpp` | 這一批不動 `PvpWorld.cpp` 的讀檔；其餘各自加段落 |
-| 傳送門畫面 #693 | `SceneKinds.cpp` 的種類表 | 各加一列 |
-| 怪物大腦 #692 | `pvp_arena.json` | 各加物件 |
+| H4（#703，開著，可能先合併）、H6 | `FieldTable.*`、`GameDescription.cpp`；H6 另有 `SceneKinds.hpp`、`Scene.cpp`（1 行）、`SceneFields.hpp`、約定頁 | 這一批只呼叫 `FieldTable`，不改它；`GameDescription.cpp` 各自加段落。動工時從當時的 master 開始 |
+| 命中的延遲補償 #701、天空的黑洞 #700 | 沒有 | 這一批不動 `PvpWorld.cpp` |
 | 工具設計第 5 步（拉線） | 讀 `events`、`actions`，寫 `on` | 還沒開卡。這一批把約定寫好，不改 `tools/editor` 的程式 |
 
 **後面的撐不撐得住**
@@ -243,7 +242,7 @@ SceneEvent ─────────┘    查物件身上的 Bindings
 
 | # | 條款 | 層 |
 |---|---|---|
-| SB-1 | 沒有 `on` 的物件，按 E 的結果與發生的那一步和現在相同；三張現有場景在加開關之前 digest 不變 | world |
+| SB-1 | 沒有 `on` 的物件，按 E 的結果與發生的那一步和現在相同；四張現有場景在加開關之前 digest 不變 | world |
 | SB-2 | `used` 寫了就取代預設；寫成空的，每一種會發 `used` 的物件都沒有反應 | world |
 | SB-3 | 開關打開，下一步門打開；關掉，下一步門關上。狀態沒變就不送事件 | world |
 | SB-4 | 互相接成一圈時，每步的 `Act` 數不增加，World 照常走 | world |
@@ -281,7 +280,7 @@ SceneEvent ─────────┘    查物件身上的 Bindings
 遇到下列任一項就停下回報：
 
 - 要改 `engine/**`、存檔、玩家輸入，或連線內容除了 `SwitchState` 之外還要改。
-- 正式地圖或安全屋的 `sceneDigest` 變了，或 `pvp_arena` 在加開關之前就變了。
+- 訓練場以外的場景 `sceneDigest` 變了，或訓練場在加開關之前就變了。
 - 既有測試要改判定。
 - 沒有 `on` 的物件，玩家看得到或操作得到的有任何不同。
 - `FieldTable` 或說明檔現有成員的意思要改（那是工具線的）。
@@ -299,5 +298,20 @@ SceneEvent ─────────┘    查物件身上的 Bindings
 ## 10. 還沒確認的
 
 - 設計只在紙上走過，沒有試做。行號是讀程式得到的。
-- H3 合併時的樣子可能和 `d7feb74b8` 不同，動工前重新核對第 2、7 節。
+- H4（#703）若在動工前合併，行號會再移動；它只給 `FieldTable` 加型別，讀法不變。
 - `Placeable` 的文字（事件與動作的日文、英文）是給編輯器看的，動工時照工具線的用語定，不另外問。
+
+## 11. 2026-12-29 重新核對的結果
+
+從 `2f1ae844d` 到 `b2918ace0`，設計、格式與三題的建議都不用改。變的是：
+
+| 變了什麼 | 對這一批的影響 |
+|---|---|
+| G2a、G2b、H3 合併；`FieldTable` 在 `src/data/` | 前置齊了。需要的型別與讀法都已經有 |
+| 傳送門兩種也進了說明檔（#693） | 沒有事件與動作，說明檔不寫這兩個成員 |
+| 多一張場景 `portal_trial.json`；它用掉 901、951 號 | 證實開關不能從 901 起，維持 1001 |
+| `Opened` 從一個對象變成一串（#699） | 記的地方仍是一行，改成放容器的 id |
+| 怪物會走路（#692） | 牠不開門，也不算擋住門。沒有改變現有行為；開關關門時怪物站在那裡，門照樣關上，和用手關門一樣 |
+| 突變的退役規則（`card-flow.zh-Hant.md` 第 4.3 節） | 改讀 `Act` 之後，清單上對不上的舊條目只列出來，不改寫也不退役 |
+
+估計維持約 2,340 行，停止線 2,900。
