@@ -148,6 +148,16 @@ TEST_CASE("world: doors: a door whose turn would meet a living body does not tur
     match.World().GetMut<PW::PlayerCombat>(inTheWay)->respawnTick = ~std::uint64_t{0};
     match.Tap(player);
     CHECK_MESSAGE(match.Open(), "[pvp-door-body-in-way] a dead body is not in the way");
+    // The tip of the open leaf (x = 14, z = 3) would meet the edge of a body only just.
+    DoorMatch tip;
+    const K::EntityId before = tip.AddPlayer(kFront);
+    const float radius = tip.World().Resource<PW::GameRules>()->characters.Player().bodySize.radius;
+    const K::EntityId atTip = tip.AddPlayer({14.0F, 0.0F, 3.0F - radius + 0.03F});
+    tip.Tap(before);
+    CHECK_MESSAGE(!tip.Open(), "[pvp-door-body-in-way] a body at the leaf's end is in the way");
+    tip.World().GetMut<PW::PlayerBody>(atTip)->feet.z -= 0.1F;
+    tip.Tap(before);
+    CHECK_MESSAGE(tip.Open(), "[pvp-door-body-in-way] beyond the leaf's end it is not");
 }
 
 TEST_CASE("world: doors: the door is the arena's: an arena whose scene places none has none") {

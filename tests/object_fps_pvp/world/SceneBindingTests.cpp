@@ -726,6 +726,8 @@ TEST_CASE("world: linked state: a start that is not written is that of the objec
     CHECK_MESSAGE(stands(kSecondDoor), "[ls-start] and it stands so");
     Room off(WithoutStart(FarDoor()) + ", " + WithoutStart(FarSwitch()));
     CHECK_MESSAGE(off.How({kFarDoor, kFarSwitch}) == "00", "[ls-start] neither written nor linked");
+    Room linked(WithoutStart(FarDoor()) + ", " + Linked(WithoutStart(FarSwitch()), kFarDoor));
+    CHECK_MESSAGE(linked.How({kFarDoor, kFarSwitch}) == "00", "[ls-start] linked, and written at neither");
     CHECK_MESSAGE(DigestOf(WithoutStart(FarDoor()) + ", " + WithoutStart(FarSwitch())) == DigestOf(FarDoor() + ", " + FarSwitch()), "[ls-start] as if written off");
 }
 
