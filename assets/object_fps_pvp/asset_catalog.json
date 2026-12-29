@@ -220,6 +220,7 @@
     {"id": "object_fps_pvp.loot.gun_kit", "type": "text", "path": "loot/gun_kit.json"},
     {"id": "object_fps_pvp.loot.crate_common", "type": "text", "path": "loot/crate_common.json"},
     {"id": "object_fps_pvp.loot.crate_weapon", "type": "text", "path": "loot/crate_weapon.json"},
+    {"id": "object_fps_pvp.loot.monster_small", "type": "text", "path": "loot/monster_small.json"},
     {"id": "object_fps_pvp.weapon.patchwood_ak", "type": "text", "path": "weapons/patchwood_ak/viewmodel/patchwood_ak_viewmodel.json"},
     {"id": "object_fps_pvp.animset.patchwood_ak.viewmodel", "type": "text", "path": "weapons/patchwood_ak/viewmodel/viewmodel.animset.json"},
     {"id": "object_fps_pvp.anim_events.patchwood_ak.viewmodel", "type": "text", "path": "weapons/patchwood_ak/viewmodel/viewmodel.anim_events.json"},

@@ -5,6 +5,7 @@
 #include "client/SceneLight.hpp"
 #include "client/SystemMounts.hpp"
 #include "object_fps_pvp/client/Overhead.hpp"
+#include "world/Corpses.hpp"
 
 #include "engine/base/Assert.hpp"
 #include "engine/render/Drawables.hpp"
@@ -75,12 +76,13 @@ std::vector<character::HitShape> FallenShapes(const character::CharacterDefiniti
     if (kind.blocks.empty()) return {};
     // Its up turns to its back, its front to up.
     const Math::Quaternion back = Math::MakeQuaternionFromAxisAngle(Math::Vec3{1.0F, 0.0F, 0.0F}, -0.5F * std::numbers::pi_v<float>);
-    const Math::Quaternion facing = Math::MakeQuaternionFromAxisAngle(Math::Vec3{0.0F, 1.0F, 0.0F}, corpse.yaw);
     const Math::Vec3 raised{0.0F, kind.bodySize.radius, 0.0F};
     std::vector<character::HitShape> shapes = character::PlaceHitShapes(kind.hitShapes, nullptr, Math::Vec3{}, 0.0F);
     for (character::HitShape& shape : shapes) {
-        for (Math::Vec3* end : {&shape.a, &shape.b}) *end = corpse.at + Math::Rotate(facing, Math::Rotate(back, *end) + raised);
-        if (shape.box) shape.box->rotation = Math::Multiply(facing, Math::Multiply(back, shape.box->rotation));
+        GYO_ASSERT(shape.box && "a kind drawn as blocks has only boxes");
+        const T::Transform lying = PW::CorpsePose(PW::CorpseShape{Math::Rotate(back, shape.a) + raised, shape.box->half}, corpse);
+        shape.a = shape.b = lying.translation;
+        shape.box->rotation = Math::Multiply(lying.rotation, Math::Multiply(back, shape.box->rotation));
     }
     return shapes;
 }
@@ -135,7 +137,7 @@ struct MonsterPictures final {
         R::MeshMaterial3d material;
     };
     using Drawn = std::array<Look, present::kBlockLooks.size()>;
-    std::map<std::pair<std::uint8_t, std::uint32_t>, Drawn> shapes;
+    std::map<std::pair<std::uint32_t, std::uint32_t>, Drawn> shapes;
     struct Seen final {
         std::uint32_t hp = 0;
         std::optional<double> hurtAt;
@@ -182,7 +184,7 @@ K::SystemResult ShowMonsters(K::Res<ClientScreen> screen, K::Res<PW::GameRules> 
         const MonsterPictures::Look* look = nullptr;
     };
     std::map<std::pair<K::EntityId, std::uint32_t>, Shown> shown;
-    const auto show = [&](const K::EntityId id, const std::uint8_t kindId, const character::CharacterDefinition& kind,
+    const auto show = [&](const K::EntityId id, const std::uint32_t kindId, const character::CharacterDefinition& kind,
                           const std::vector<character::HitShape>& placed, const present::BlockLook look) {
         for (std::uint32_t shape = 0; shape < placed.size(); ++shape) {
             auto drawn = kept.shapes.find({kindId, shape});
@@ -192,8 +194,12 @@ K::SystemResult ShowMonsters(K::Res<ClientScreen> screen, K::Res<PW::GameRules> 
         }
     };
     corpses.ForEach([&](const K::EntityId id, const PW::Corpse& corpse) {
-        // As a player's corpse (PoseCharacters): not before its death is shown.
-        if (shownTick < static_cast<double>(corpse.tick)) return;
+        // As a player's corpse (PoseCharacters): not before its death is shown, nor after, when the timeline jumps back
+        // before it (present::Advance): the monster stands until then.
+        if (shownTick < static_cast<double>(corpse.tick)) {
+            kept.fallen.erase(corpse.of);
+            return;
+        }
         const character::CharacterDefinition& kind = PW::KindOf(*rules, corpse);
         show(id, corpse.character, kind, FallenShapes(kind, corpse), present::BlockLook::Dead);
         if (monsters.Contains(corpse.of)) kept.fallen.insert(corpse.of);

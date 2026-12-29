@@ -600,7 +600,9 @@ TEST_CASE("world: monster loot: the shipped training ground's monster is killed,
         // A seed the first of the point leaves something with.
         const PW::LootKey key = KeyOf(world, 701, 0);
         std::uint64_t seed = 1;
-        while (Rolled(world, table, {seed, key.source, key.id, key.rolled}).empty()) ++seed;
+        const auto nothing = [&] { return Rolled(world, table, {seed, key.source, key.id, key.rolled}).empty(); };
+        while (seed < 1'000 && nothing()) ++seed;
+        REQUIRE(!nothing());
         world.ResourceMut<PW::LootSeed>()->value = seed;
         const Math::Vec3 stood = world.Get<PW::MonsterBody>(monster)->feet;
         const float yaw = world.Get<PW::MonsterBody>(monster)->yaw;
