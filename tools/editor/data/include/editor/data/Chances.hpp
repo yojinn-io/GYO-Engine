@@ -59,7 +59,7 @@ using ChancesResult = GYO::Engine::Base::Result<Chances, GYO::Engine::Base::Erro
 // What the one at index (or a new one) and the payer have together.
 [[nodiscard]] double ChanceOfBoth(const Chances& chances, std::size_t index, std::size_t payer);
 
-// Without the one at index: the others share its chance in proportion, or the payer alone takes it.
-[[nodiscard]] Chances Without(const Chances& chances, std::size_t index, std::optional<std::size_t> payer = {});
+// Without the one at index: the others share its chance in proportion.
+[[nodiscard]] Chances Without(const Chances& chances, std::size_t index);
 
 } // namespace editor::data

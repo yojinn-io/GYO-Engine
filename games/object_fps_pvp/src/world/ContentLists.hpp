@@ -1,0 +1,21 @@
+#pragma once
+
+// The lists of the content that a scene object's field may name something of, by its id (tools-level-objects declaration
+// 3.3).
+
+#include "data/ContentList.hpp"
+
+namespace object_fps_pvp::world {
+
+using data::CatalogAssets;
+using data::ContentList;
+using data::ListedFiles;
+
+[[nodiscard]] inline ContentList MerchantList() {
+    return {"merchants", {"商人", "Merchants"}, ListedFiles{"merchants/merchants.json", "merchants"}};
+}
+[[nodiscard]] inline ContentList LootTableList() { return {"loot_tables", {"ドロップ表", "Loot tables"}, ListedFiles{"loot/loot.json", "tables"}}; }
+[[nodiscard]] inline ContentList MonsterSpawnList() { return {"monster_spawns", {"モンスター", "Monsters"}, ListedFiles{"spawns/spawns.json", "spawns"}}; }
+[[nodiscard]] inline ContentList TimelineList() { return {"timelines", {"カットシーン", "Cutscenes"}, CatalogAssets{"timeline"}}; }
+
+} // namespace object_fps_pvp::world

@@ -110,7 +110,7 @@ Game 只讀這個檔；之後的 scene 編輯工具只寫這個檔，兩邊只�
 
 ```json
 { "id": 901, "set": "portal_shells", "data": {
-    "at": [10, 0, 9.2], "yaw": 0, "size": [1.6, 2.7, 1.6], "opening": [0.9, 2.1],
+    "at": [5, 0, 10], "yaw": 0, "size": [1.6, 2.7, 1.6], "opening": [0.9, 2.1],
     "color": [0.16, 0.27, 0.45], "to": 951 } },
 { "id": 951, "set": "portal_rooms", "data": {
     "at": [400, 0, 0], "yaw": 0, "size": [16, 6, 16],
@@ -134,4 +134,7 @@ Game 只讀這個檔；之後的 scene 編輯工具只寫這個檔，兩邊只�
 
 ## 7. 工具
 
-之後的 scene 編輯工具自己持有這個格式的知識，加一個對齊測試：工具寫出的檔，遊戲讀得進來、`sceneDigest` 和手寫的一樣。
+工具（`gyo_editor`）不自己寫一份種類與欄位的知識，兩件事都問遊戲（檔案的形式見 [game-contract.zh-Hant.md](../../../tools/editor/docs/game-contract.zh-Hant.md)）：
+
+- **有哪些種類、每一種有哪些欄位與範圍**：`games/object_fps_pvp/editor/description.json`，由 `gyo_object_fps_pvp-inspect describe` 照讀檔用的同一張欄位表寫出。改了欄位就要重寫這個檔；沒重寫時 `object_fps_pvp.description` 測試會失敗。
+- **還沒存的場景讀不讀得進**：`gyo_object_fps_pvp-inspect check` 用和遊戲相同的程式讀，列出每一個讀不進的物件（`id`、哪一欄、為什麼；一個物件只寫第一個錯）。物件之間的檢查（外殼與房間，第 6 節）要等每個物件都讀得進才做，一次只寫第一個錯。遊戲自己讀檔時，遇到的第一個錯就是清單的第一條。

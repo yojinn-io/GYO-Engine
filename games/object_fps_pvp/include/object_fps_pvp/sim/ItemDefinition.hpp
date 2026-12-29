@@ -109,17 +109,12 @@ inline constexpr std::size_t kMaxItemDescriptionBytes = 1024;
 // twice, or no item.
 [[nodiscard]] std::optional<std::vector<std::string>> ParseItemList(std::string_view text, std::string& error);
 
-// Reads an item file's definition (its weapon left unresolved: weaponPath only; its look not read). nullopt with error:
-// not version 4; id not of 1 to 64 bytes; name missing, or name or description not an object of only a line of 1 to 64
-// bytes and a text of 1 to 128 (a description's: 1024) bytes; slots not an array of 1 to 32 byte strings, or empty;
-// weapon not a path inside the content; stack not a whole number from 1 to 2^32 - 1; ammo not an object or its caliber
-// not of 1 to 32 bytes; ammo without stack; weapon with stack; container not an array of slots (each { name, kind } of 1
-// to 32 bytes, names apart) or empty, or with stack; ground missing, not an object of only a size, or its size not three
-// positive numbers.
+// Reads an item file's definition (its weapon left unresolved: weaponPath only). What each member may be is its fields'
+// table's (ItemDefinition.cpp), which the level editor is told of. nullopt with error: the first member that is not that,
+// the look's and one no item has (but in ammo) included.
 [[nodiscard]] std::optional<ItemDefinition> ParseItem(std::string_view text, std::string& error);
 
-// Reads an item file's look (its id and look only). nullopt with error: not version 4; id not of 1 to 64 bytes; look not
-// an object of only a colour, or a colour channel not 0 to 1.
+// Reads an item file's look (its id and look only). nullopt with error: as ParseItem.
 [[nodiscard]] std::optional<ItemLook> ParseItemLook(std::string_view text, std::string& error);
 
 // A line id that names two texts among the items' names and descriptions (an item's own two included): the first such

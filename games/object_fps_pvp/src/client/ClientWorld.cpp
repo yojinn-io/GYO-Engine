@@ -25,6 +25,7 @@
 #include "client/MonsterView.hpp"
 #include "client/Overlay.hpp"
 #include "client/OwnHurt.hpp"
+#include "client/PortalRoomsView.hpp"
 #include "client/TargetView.hpp"
 #include "object_fps_pvp/client/DeveloperMode.hpp"
 #include "object_fps_pvp/client/Gateway.hpp"
@@ -1878,7 +1879,7 @@ K::SystemResult RevealUnderCover(K::Res<GameReadiness> readiness,
                                  K::Query<K::Write<R::Skybox>> skies, K::Res<ClientSky> sky, K::ResMut<CoverState> cover) {
     if (cover.Read().revealed || !readiness->covered) return {};
     cover->revealed = true;
-    if (auto layers = cameras.GetMut<R::RenderLayers>(kCamera)) layers->mask = 1U << kWorldLayer;
+    if (auto layers = cameras.GetMut<R::RenderLayers>(kCamera)) layers->mask = (1U << kWorldLayer) | (1U << kPortalLayer);
     if (auto layers = cameras.GetMut<R::RenderLayers>(kCutsceneCamera)) layers->mask = 1U << kWorldLayer;
     if (auto layers = cameras.GetMut<R::RenderLayers>(kViewCamera)) layers->mask = 1U << kViewLayer;
     if (auto clear = cameras.GetMut<R::ClearColorConfig>(kCamera)) *clear = kSky;
@@ -2412,6 +2413,7 @@ WorldSnapshot SnapshotOf(K::World& world) {
         view.mismatch = *mismatch;
     }
     if (const auto* map = FindResource<PW::MapLoad>(world)) view.mapLoad = *map;
+    if (const auto* start = FindResource<PW::LocalStart>(world)) view.start = *start;
     if (const auto* deaths = FindResource<PW::LocalDeaths>(world)) view.deaths = deaths->count;
     // The own player's departure, as its record says (the Match's, replicated; a Solo World's own): from which gate,
     // and the gate's cutscene (the scene's, put at both ends).
@@ -2474,7 +2476,7 @@ void StopUnseenSearch(K::World& world, const ClientView& view, InventorySnapshot
     if (inventory.searching.next == 0) return;
     const ClientControls& controls = *world.Resource<ClientControls>();
     if (controls.stopsAsked == view.stopsAnswered) {
-        if (inventory.searching.holder == world.Resource<Opened>()->target || controls.searchesAsked != view.searchesAnswered) return;
+        if (world.Resource<Opened>()->Has(inventory.searching.holder) || controls.searchesAsked != view.searchesAnswered) return;
         ++world.ResourceMut<ClientControls>()->stopsAsked;
     }
     HideSearched(inventory);
@@ -2552,7 +2554,7 @@ void ApplySnapshot(ClientExchange& exchange, K::World& world) {
     if (auto* shown = world.ResourceMut<ShownInventory>()) {
         InventorySnapshot now = snapshot->inventory;
         StopUnseenSearch(world, snapshot->view, now);
-        const K::EntityId opened = world.Resource<Opened>()->target;
+        const Opened& opened = *world.Resource<Opened>();
         shown->gone = Searches(shown->inventory, opened) && !Searches(now, opened);
         if (!shown->gone) shown->inventory = std::move(now);
     }
@@ -2768,6 +2770,7 @@ void RegisterFrameTypes(O::WorldSetup& setup) {
     RegisterGroundViewTypes(setup);
     RegisterFixtureViewTypes(setup);
     RegisterMonsterViewTypes(setup);
+    RegisterPortalRoomsViewTypes(setup);
     r.Resource<ClientSound>({.name = "object_fps_pvp.ClientSound"});
     r.Resource<ClientOccluders>({.name = "object_fps_pvp.ClientOccluders"});
     r.Resource<OwnHits>({.name = "object_fps_pvp.OwnHits"});
@@ -2838,6 +2841,7 @@ void BuildGame(O::WorldSetup& setup, const ClientOptions& options, const ScreenC
     BuildDoorView(setup);
     BuildFocusPrompt(setup);
     BuildMonsterView(setup);
+    BuildPortalRoomsView(setup);
     BuildDepartureView(setup, K::Condition<&GameShowsNow>("object_fps_pvp.GameShows"));
     r.AddSystem<&ShowOwnHits>(InUpdate(std::string(ShowOwnHitsSystem::kName), {DecideHudSystem{}}));
     r.AddSystem<&ShowHitMarker>(InUpdate("object_fps_pvp.ShowHitMarker", {ShowOwnHitsSystem{}}));
@@ -2900,6 +2904,7 @@ void BuildGame(O::WorldSetup& setup, const ClientOptions& options, const ScreenC
     BuildOwnHurt(setup);
     BuildInventoryScreen(setup, options.content->presentation);
     BuildGameEnd(setup);
+    if (change.play) BuildPlayAnswer(setup, *change.play);
     BuildWornSave(setup);
     BuildRoundPage(setup);
     BuildWaitingPage(setup);
@@ -3003,8 +3008,10 @@ void BuildGame(O::WorldSetup& setup, const ClientOptions& options, const ScreenC
         // The own player's departure's cutscene: the scene's cutscenes, asked for with the rest of the game's assets (J2);
         // its camera the world camera's, its pause the single player's.
         std::vector<std::string> cutscenes;
-        if (played < options.content->game->scenes.size()) {
-            for (const PW::SceneObject& object : options.content->game->scenes[played].objects) {
+        // (none: an arena without a scene file)
+        const PW::SceneContent* scene = played < options.content->game->scenes.size() ? &options.content->game->scenes[played] : nullptr;
+        if (scene != nullptr) {
+            for (const PW::SceneObject& object : scene->objects) {
                 cutscenes.insert(cutscenes.end(), object.data.timelines.begin(), object.data.timelines.end());
             }
         }
@@ -3020,11 +3027,10 @@ void BuildGame(O::WorldSetup& setup, const ClientOptions& options, const ScreenC
         // The cameras that draw the arena's things (not the colour around the cutscene, nor the round's page's figure).
         if (PrepareSceneLight(world, arena, options.content->presentation->skies, options.content->presentation->surfaces,
                               sky ? sky->rotation : Math::Quaternion{})) {
-            for (const K::EntityId camera : {kCamera, kViewCamera, kCutsceneCamera}) world.Insert(camera, LitCamera{});
-            // Lighting a pixel costs much more than writing its depth, and much of the arena stands behind something: the
-            // depth first, so that only what is seen is lit. Without a light the pass would cost more than it saves.
-            world.Insert(kCamera, R::DepthPrepass{});
+            LightWholeView([&world](auto component) { world.Insert(kCamera, std::move(component)); });
+            for (const K::EntityId camera : {kViewCamera, kCutsceneCamera}) world.Insert(camera, LitCamera{});
         }
+        PreparePortalRooms(world, scene != nullptr ? PW::PortalsOf(*scene) : std::vector<PW::LinkedPortal>{}, sky);
         // The HUD camera: 2D, after the world camera, clears nothing, sees the HUD and the names only (CoverHud).
         C::OrthographicProjection flat = C::OrthographicProjection::Default2d();
         flat.scalingMode = C::ScalingFixed{kHudCanvas.x, kHudCanvas.y};
@@ -3640,7 +3646,8 @@ O::WorldDescription ClientSoloWorld(ClientOptions options) {
     // As ClientSimWorld: the description's units and options; the build is replaced below.
     O::WorldDescription world = PW::LocalWorld({.content = options.content->game, .arena = options.arena, .localUser = options.userId});
     world.name = "Solo";
-    // The game only in the single player's game screen; its player at a spawn picked at random for each game.
+    // The game only in the single player's game screen; its player at a spawn picked at random for each game, or where the
+    // level editor asked (ScreenChange::play).
     world.build = [options](O::WorldSetup& setup) {
         const auto* director = setup.ProductBuffer().Find<ScreenDirector>();
         GYO_ASSERT(director != nullptr && "the Client's Worlds need ConfigureClient (it makes their ScreenDirector)");
@@ -3650,9 +3657,12 @@ O::WorldDescription ClientSoloWorld(ClientOptions options) {
         // This end is the authority here, so nothing is given away by logging it: a game can be looked into with it.
         const std::uint64_t lootSeed = std::uint64_t{device()} << 32 | device();
         Base::Log(Base::LogLevel::Info, GYO_GAME_ID, "loot seed " + std::to_string(lootSeed));
+        std::optional<sim::SpawnPoint> begin;
+        if (screen.play) begin = sim::SpawnPoint{screen.play->at, screen.play->yaw};
         // Its player enters with the save's carried list (the room read it: ScreenChange::carried).
         PW::BuildWorld(setup, {.content = options.content->game, .arena = ArenaOf(screen, options), .stage = StageOf(screen, options),
-                               .localUser = options.userId, .spawn = device(), .jobs = options.jobs, .carried = {{options.userId, screen.carried}},
+                               .localUser = options.userId, .spawn = device(), .start = begin, .jobs = options.jobs,
+                               .carried = {{options.userId, screen.carried}},
                                .lootSeed = lootSeed},
                        PW::WorldEnd::Local);
         BuildSolo(setup, screen);
@@ -3664,7 +3674,7 @@ O::WorldDescription ClientFrameWorld(ClientOptions options, const bool window) {
     O::WorldDescription world;
     world.name = "Frame";
     world.units = {"entity_ids", "world_time", "transform", "world_asset", "camera", "input", "window", "window_camera",
-                   "world_render", "visibility", "world_picking", "world_ui", "world_timeline", "world_performance_overlay",
+                   "world_render", "visibility", "portal", "portal_view", "world_picking", "world_ui", "world_timeline", "world_performance_overlay",
                    "world_default_fonts"};
     if (window) world.units.push_back("sdl_window");
     world.options.Set(kFrameIds);
@@ -3684,7 +3694,7 @@ O::WorldDescription ClientFrameWorld(ClientOptions options, const bool window) {
         const auto& content = options.content->game;  // (not in the start screen: it is loaded there)
         switch (screen.screen) {
         case Screen::Menu: BuildMenu(setup, screen, content->characters.Player(), options.content->presentation->lines); break;
-        case Screen::Splash: BuildSplash(setup, options.content, start->afterSplash, options.jobs); break;
+        case Screen::Splash: BuildSplash(setup, options.content, start->afterSplash, directory, options.jobs); break;
         case Screen::SoloRoom: BuildSoloRoom(setup, screen, directory, RoomChoicesOf(*content), content); break;
         case Screen::Lobby: BuildLobby(setup, screen, GatewayContext{directory, start->gateway, RoomChoicesOf(*content)}); break;
         case Screen::Room: BuildRoom(setup, screen, GatewayContext{directory, start->gateway, RoomChoicesOf(*content)}, content); break;

@@ -607,5 +607,5 @@ TEST_CASE("world: portal rooms: the scene digest counts where they are, their si
     CHECK_MESSAGE(digest(ShellAndRoom({}, {.at = {401.0F, 0.0F, 0.0F}})) != base, "[portal-digest] a room's at");
     CHECK_MESSAGE(digest(ShellAndRoom({}, {.yaw = 0.1F})) != base, "[portal-digest] a room's yaw");
     CHECK_MESSAGE(digest(ShellAndRoom({}, {.size = {16.0F, 6.0F, 17.0F}})) != base, "[portal-digest] a room's size");
-    CHECK_MESSAGE(digest(ShellAndRoom({.color = "[1, 0, 0]"}, {.color = "[0, 1, 0]"})) == base, "[portal-digest] the colors are the picture's");
+    CHECK_MESSAGE(digest(ShellAndRoom({.color = "[1, 0, 0]"}, {.floorColor = "[0, 1, 0]", .wallColor = "[0, 0, 1]", .ceilingColor = "[1, 1, 0]"})) == base, "[portal-digest] the colors are the picture's");
 }

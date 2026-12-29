@@ -59,6 +59,8 @@ enum class UiLine : std::uint8_t {
     ItemNotHere,     // item.not_here: {item} (dragged over a slot it does not go in)
     ItemWornFirst,   // item.worn_first: {item} (one's own worn, which is put down first)
     ItemHolds,       // item.holds (others are in the item)
+    ItemWindow,      // item.window: {item}, {place} (the title of the window of what is in it)
+    ItemPlaceOf,     // item.place_of: {holder}, {slot} (a place there in another's)
     ItemPutAway,     // item.put_away: ... on a page of the save (into the stash)
     // refusal.item.*: one for each world::ItemRefusal, in its order (RefusalLine).
     RefusalNoPlayer,

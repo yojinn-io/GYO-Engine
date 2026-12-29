@@ -114,7 +114,7 @@ Reply RemoveRow(Session& session, const Arguments& arguments) {
     const auto record = RecordOf(session, arguments);
     if (!record) return Base::Err(record.error());
     const std::string_view row = arguments.String(arg::kRow);
-    return Changed(session, session.documents.RemoveRow(record->path, row, PayerOf(arguments)), "removed", record->path, row);
+    return Changed(session, session.documents.RemoveRow(record->path, row), "removed", record->path, row);
 }
 
 Reply SetChance(Session& session, const Arguments& arguments) {
@@ -167,7 +167,7 @@ OperationTable MakeOperations() {
                 Shell::Optional(std::string(arg::kChance), ValueShape::Number(0.0, 1.0), "Its chance where one is picked by chance; 0.1 without it")},
                Effect::ChangesState},
               &AddRow);
-    table.Add({std::string(op::kRemoveRow), "Take a row out of a list; its chance goes to the others.", {kind, record, row, payer}, Effect::ChangesState},
+    table.Add({std::string(op::kRemoveRow), "Take a row out of a list; its chance goes to the others.", {kind, record, row}, Effect::ChangesState},
               &RemoveRow);
     table.Add({std::string(op::kSetChance), "Set the chance of a row; the others change in proportion.",
                {kind, record, row, Positional(std::string(arg::kChance), "0 to 1", ValueShape::Number(0.0, 1.0)), payer}, Effect::ChangesState},
