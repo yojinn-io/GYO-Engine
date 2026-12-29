@@ -7,7 +7,8 @@
 // nothing else: no HUD, no weapon, no way out; a single player's game is held.
 //
 //   Main/PreUpdate        FollowTimeUp   sees the limit, holds the screen, asks for the page; lets go when it is over
-//   GamePage.Enter.TimeUp                the pointer asked back, whatever page the limit came on
+//   GamePage.Enter.TimeUp                the pointer asked back, whatever page the limit came on; the weapon goes ...
+//   GamePage.Exit.TimeUp                 ... and is back
 //
 // Not for one who does not see the arena at that moment (the loading screen), has set off, or leaves the game already.
 
