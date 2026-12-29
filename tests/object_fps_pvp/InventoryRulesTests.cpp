@@ -359,14 +359,14 @@ TEST_CASE("PvP items: each thing an item file may not say is refused, naming it"
         {ItemText{.name = R"({"text": "釘"})"}, "missing member line"},
         {ItemText{.name = R"({"line": "item.a.name"})"}, "missing member text"},
         {ItemText{.name = R"({"line": "item.a.name", "text": "釘", "color": [1, 1, 1]})"}, "color"},
-        {ItemText{.name = Line("", "釘")}, "name.line is 1 to 64 bytes"},
-        {ItemText{.name = Line(std::string(65, 'l'), "釘")}, "name.line is 1 to 64 bytes"},
+        {ItemText{.name = Line("", "釘")}, "name.line is 1 to 96 bytes"},
+        {ItemText{.name = Line(std::string(97, 'l'), "釘")}, "name.line is 1 to 96 bytes"},
         {ItemText{.name = Line("item.a.name", "")}, "name.text is 1 to 128 bytes"},
         {ItemText{.name = Line("item.a.name", std::string(129, 't'))}, "name.text is 1 to 128 bytes"},
         {ItemText{.description = R"({"line": "item.a.description"})"}, "missing member text"},
         {ItemText{.description = Line("item.a.description", "")}, "description.text is 1 to 1024 bytes"},
         {ItemText{.description = Line("item.a.description", std::string(1025, 't'))}, "description.text is 1 to 1024 bytes"},
-        {ItemText{.description = Line(std::string(65, 'l'), "d")}, "description.line is 1 to 64 bytes"},
+        {ItemText{.description = Line(std::string(97, 'l'), "d")}, "description.line is 1 to 96 bytes"},
         {ItemText{.slots = ""}, "missing member slots"},
         {ItemText{.slots = R"("primary")"}, "slots is not an array"},
         {ItemText{.slots = "[]"}, "slots names no kind"},
@@ -398,6 +398,7 @@ TEST_CASE("PvP items: each thing an item file may not say is refused, naming it"
         {ItemText{.weapon = "", .container = R"(["pack_1"])"}, "container[0]"},
         {ItemText{.weapon = "", .container = R"([{"name": "pack_1"}])"}, "missing member kind"},
         {ItemText{.weapon = "", .container = R"([{"kind": "pack"}])"}, "missing member name"},
+        {ItemText{.weapon = "", .container = R"([{"name": "pack_1", "kind": "pack"}, {"kind": "pack"}])"}, "missing member name in container[1]"},
         {ItemText{.weapon = "", .container = R"([{"name": "pack_1", "kind": "pack", "size": 2}])"}, "size"},
         {ItemText{.weapon = "", .container = R"([{"name": "pack_1", "kind": "pack", "wield": true}])"}, "container[0] takes no 'wield'"},
         {ItemText{.weapon = "", .container = R"([{"name": "pack_1", "kind": "pack", "wear": true}])"}, "container[0] takes no 'wear'"},
@@ -420,8 +421,11 @@ TEST_CASE("PvP items: each thing an item file may not say is refused, naming it"
         CHECK_FALSE_MESSAGE(ParseItem(text, error).has_value(), "[pvp-item-refused] " << text);
         CHECK_MESSAGE(error.find(named) != std::string::npos, "[pvp-item-refused] " << error << " names " << named);
     }
-    // What an item may be: an id of 64 bytes, kinds of 32, a stack of one without ammo, several kinds, nothing but slots.
+    // Which of a list lacks it, to the end of what is said.
     std::string error;
+    CHECK_FALSE(ParseItem(Text(ItemText{.weapon = "", .container = R"([{"kind": "pack"}])"}), error).has_value());
+    CHECK_MESSAGE(error == "missing member name in container[0]", "[pvp-item-refused] " << error);
+    // What an item may be: an id of 64 bytes, kinds of 32, a stack of one without ammo, several kinds, nothing but slots.
     CHECK_MESSAGE(ParseItem(Text(ItemText{.id = Quoted(std::string(64, 'i'))}), error).has_value(), "[pvp-item-id-longest] " << error);
     CHECK_MESSAGE(ParseItem(Text(ItemText{.slots = "[" + Quoted(std::string(32, 'k')) + "]"}), error).has_value(), "[pvp-item-kind-longest] " << error);
     const auto single = ParseItem(Text(ItemText{.weapon = "", .stack = "1"}), error);
@@ -437,7 +441,12 @@ TEST_CASE("PvP items: each thing an item file may not say is refused, naming it"
     CHECK(!plain->stack.has_value());
     CHECK_MESSAGE(plain->container.empty(), "[pvp-item-container-read] without container, not a container");
     // The longest line and texts read; a description reads as written.
-    CHECK_MESSAGE(ParseItem(Text(ItemText{.name = Line(std::string(64, 'l'), std::string(128, 't'))}), error).has_value(), "[pvp-item-name-longest] " << error);
+    CHECK_MESSAGE(ParseItem(Text(ItemText{.name = Line(std::string(96, 'l'), std::string(128, 't'))}), error).has_value(), "[pvp-item-name-longest] " << error);
+    // The line ids the editor makes of the longest item id.
+    const std::string longestId(64, 'i');
+    const auto made = ParseItem(Text(ItemText{.id = Quoted(longestId), .name = Line("item." + longestId + ".name", "n"),
+                                              .description = Line("item." + longestId + ".description", "d")}), error);
+    CHECK_MESSAGE(made.has_value(), "[pvp-item-line-of-longest-id] " << error);
     const auto described = ParseItem(Text(ItemText{.description = Line("item.nailer_v2.description", std::string(1024, 't'))}), error);
     REQUIRE_MESSAGE(described.has_value(), "[pvp-item-description-read] " << error);
     CHECK_MESSAGE(described->description == (ItemLine{"item.nailer_v2.description", std::string(1024, 't')}), "[pvp-item-description-read]");

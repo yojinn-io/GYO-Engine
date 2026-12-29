@@ -47,7 +47,10 @@ namespace Math = GYO::Engine::Math;
 
 // What a field is in the file, by the names of the editor's contract (tools/editor/docs/game-contract.zh-Hant.md 2.3,
 // data-contract.zh-Hant.md 2).
-enum class FieldType : std::uint8_t { Number, Integer, Angle, Boolean, Text, Choice, Position, Size, Color, Reference, Group, Raw, List, Line, Id };
+enum class FieldType : std::uint8_t { Number, Integer, Angle, Boolean, Text, Choice, Position, Size, Color, Reference, Group, Raw, List, Line, Id, Span, OneOf, Mark };
+
+// The greatest whole number of 32 bits, as a bound of a range.
+inline constexpr double kMostUnsigned32 = 4'294'967'295.0;
 
 // The numbers a field takes: from min to max, both included, above a number, and not 0; each only when said. A bound is
 // taken as the field's own type: a float is compared with the float nearest to it, so a bound written in seven digits is
@@ -60,7 +63,8 @@ struct FieldRange final {
 };
 
 // What a newly placed object has in the field (none: monostate).
-using FieldInitial = std::variant<std::monostate, bool, std::int64_t, double, std::string, std::array<double, 2>, std::array<double, 3>>;
+using FieldInitial =
+    std::variant<std::monostate, bool, std::int64_t, double, std::string, std::array<double, 2>, std::array<double, 3>, std::array<std::int64_t, 2>>;
 
 // One of a choice's values, as the file writes it.
 struct FieldChoice final {
@@ -77,7 +81,7 @@ struct FieldNote final {
     std::string unit{};
     bool optional = false;
     FieldInitial initial{};
-    // A number's, or how many a list has.
+    // A number's, each of a span's, or how many a list has.
     FieldRange range{};
     // A number's most decimals.
     std::optional<int> decimals{};
@@ -91,9 +95,17 @@ struct FieldNote final {
     bool byFile = false;
     // A group's.
     std::vector<FieldNote> fields{};
-    // A list's: what each is (one note), and the field of each that no two have the same.
+    // One of several's, whose fields are those every case has: what tells the case (a field only it has) and its fields.
+    struct Case final {
+        std::string by;
+        Words label;
+        std::vector<FieldNote> fields;
+    };
+    std::vector<Case> cases{};
+    // A list's: what each is (one note), the field of each that no two have the same, and the one that is its weight.
     std::vector<FieldNote> of{};
     std::string unique{};
+    std::string chances{};
     // How a new thing's line id is written ("item.{id}.name").
     std::string line{};
     // The way to what must be there for the field to be (data-contract 2.2); empty: it always may.
@@ -121,11 +133,13 @@ struct RecordNote final {
         std::string field;
     };
     std::optional<TitleOf> titleOf{};
+    // One that names another of its kind is listed behind it.
+    bool referencedFirst = false;
     std::vector<FieldNote> fields{};
 };
 
-// What a number may be told apart from its name and label. refusal: the error of a number outside the range; empty for
-// a float that has no range or only has to be above 0 (Finite and Positive say it).
+// What a number may be told apart from its name and label. refusal: what is said behind the field's name of a number
+// outside the range ("is negative"); empty for a float that has no range or only has to be above 0 (Finite and Positive say it).
 struct NumberSpec final {
     FieldRange range{};
     std::optional<double> initial{};
@@ -142,23 +156,35 @@ struct TextSpec final {
     std::string initial{};
 };
 
-// refusal: the error of a list with fewer or more than it may have. unique: the text or id field of each (a group) that no
-// two have the same.
+// refusal: what is said behind the field's name of a list with fewer or more than it may have. unique: the text or id
+// field of each (a group) that no two have the same. chances: the integer field of each that is its weight, its chance
+// being that over the list's sum.
 struct ListSpec final {
     std::optional<std::size_t> min{};
     std::optional<std::size_t> max{};
-    std::string refusal{};
+    std::string refusal = "is empty";
     std::string unique{};
+    std::string chances{};
+};
+
+// Of both numbers of a span, as an Integer's.
+struct SpanSpec final {
+    FieldRange range{};
+    std::array<std::int64_t, 2> initial{};
+    std::string refusal;
 };
 
 struct LineSpec final {
     std::string line;
-    std::size_t maxBytes = 0;
-    std::size_t lineMaxBytes = 0;
+    std::optional<std::size_t> maxBytes{};
+    std::optional<std::size_t> lineMaxBytes{};
 };
 
 // Data that names nothing of the content.
 struct NoTables final {};
+
+// For FieldTable::Others: every other member is read past.
+inline bool AnyOther(std::string_view, const Json::Value&) { return true; }
 
 template <typename Enum>
 struct ChoiceSpec final {
@@ -202,6 +228,9 @@ void RefusingAt(const std::string& at, Reader&& read) {
 [[nodiscard]] std::uint32_t ReadDecimalField(const FieldRange& range, int decimals, const std::string& refusal, const Json::Value& value,
                                              const std::string& at);
 [[nodiscard]] std::string ReadTextField(const TextSpec& spec, const Json::Value& value, const std::string& at);
+// [least, most]: two whole numbers of 32 bits, the first not more than the second, both in the range.
+[[nodiscard]] std::array<std::uint32_t, 2> ReadSpanField(const FieldRange& range, const std::string& refusal, const Json::Value& value,
+                                                         const std::string& at);
 // Of a to z, 0 to 9 and _ only: what may be in a file's name and in a line id.
 [[nodiscard]] std::string ReadIdField(std::size_t maxBytes, const Json::Value& value, const std::string& at);
 [[nodiscard]] Math::Vec3 ReadSizeField(const Json::Value& value, const std::string& at);
@@ -246,11 +275,13 @@ template <typename Tables>
                 return ReadTextField(spec, value, at);
             }};
 }
-// An object of its own fields; their errors name them behind the object's name ("respawn.seconds").
+// An object of its own fields, or one of several things (a table with a Case); their errors name them behind the object's
+// name ("respawn.seconds").
 template <typename Fields, typename Tables>
 [[nodiscard]] FieldElement<Fields, Tables> GroupElement(Words label, FieldTable<Fields, Tables> fields) {
     std::vector<FieldNote> notes = fields.Notes();
-    return {{.type = FieldType::Group, .label = std::move(label), .fields = std::move(notes)},
+    std::vector<FieldNote::Case> cases = fields.Cases();
+    return {{.type = cases.empty() ? FieldType::Group : FieldType::OneOf, .label = std::move(label), .fields = std::move(notes), .cases = std::move(cases)},
             [fields = std::move(fields)](const Json::Value& value, const std::string& at, const Tables& tables) {
                 return fields.Read(AsObject(value, at), tables, at, at + ".");
             }};
@@ -274,11 +305,12 @@ public:
     FieldTable& Angle(std::string name, Member Fields::*member, Words label, NumberSpec spec = {}) {
         return AddNumber(FieldType::Angle, std::move(name), member, std::move(label), std::move(spec));
     }
-    // A whole number (std::int64_t, or std::uint32_t for one that is never negative); it always has a refusal, its range
-    // being its own.
+    // A whole number (std::int64_t, or std::uint32_t for one that is never negative). refusal: what is said behind its name
+    // outside its range; empty: the range.
     template <typename Member>
-    FieldTable& Integer(std::string name, Member Fields::*member, Words label, const std::int64_t initial, FieldRange range, std::string refusal) {
+    FieldTable& Integer(std::string name, Member Fields::*member, Words label, const std::int64_t initial, FieldRange range, std::string refusal = {}) {
         using Value = FieldValue<Member>;
+        GYO_ASSERT((!refusal.empty() || (range.min && range.max && !range.above && !range.nonzero)) && "what the range does not say needs its refusal");
         static_assert(std::is_same_v<Value, std::int64_t> || std::is_same_v<Value, std::uint32_t>);
         return Add({.name = std::move(name), .type = FieldType::Integer, .label = std::move(label), .initial = initial, .range = range}, member,
                    [range, refusal = std::move(refusal)](const Json::Value& value, const std::string& at, const Tables&) {
@@ -318,6 +350,23 @@ public:
         line.note = {.type = FieldType::Line, .label = line.note.label, .maxBytes = spec.maxBytes, .lineMaxBytes = spec.lineMaxBytes,
                      .line = std::move(spec.line)};
         return AddElement(std::move(name), member, std::move(line));
+    }
+    // [least, most], as the file writes it; the member's value has both by those names.
+    template <typename Member>
+    FieldTable& Span(std::string name, Member Fields::*member, Words label, SpanSpec spec) {
+        return Add({.name = std::move(name), .type = FieldType::Span, .label = std::move(label), .initial = spec.initial, .range = spec.range}, member,
+                   [range = spec.range, refusal = std::move(spec.refusal)](const Json::Value& value, const std::string& at, const Tables&) {
+                       const auto [least, most] = ReadSpanField(range, refusal, value, at);
+                       return FieldValue<Member>{least, most};
+                   });
+    }
+    // Only true: a member that says by being there, so it has nothing to be read into.
+    FieldTable& Mark(std::string name, Words label) {
+        AddEntry({.name = std::move(name), .type = FieldType::Mark, .label = std::move(label)},
+                 [](const Json::Value& value, const std::string& at, const Tables&, Fields&) {
+                     if (!data::Boolean(value, at)) throw std::runtime_error(at + " is not true");
+                 });
+        return *this;
     }
     // One of the values given, each a value of the member's own type; a new object has the first.
     template <typename Member>
@@ -374,7 +423,13 @@ public:
     template <typename Member, typename Element>
     FieldTable& List(std::string name, Member Fields::*member, Words label, FieldElement<Element, Tables> of, ListSpec spec) {
         static_assert(std::is_same_v<FieldValue<Member>, std::vector<Element>>);
-        FieldNote note{.name = std::move(name), .type = FieldType::List, .label = std::move(label), .of = {std::move(of.note)}, .unique = spec.unique};
+        GYO_ASSERT((spec.unique.empty() || std::any_of(of.note.fields.begin(), of.note.fields.end(),
+                                                       [&](const FieldNote& field) {
+                                                           return field.name == spec.unique && (field.type == FieldType::Text || field.type == FieldType::Id);
+                                                       })) &&
+                   "no two have the same text or id field of each");
+        FieldNote note{.name = std::move(name), .type = FieldType::List, .label = std::move(label), .of = {std::move(of.note)}, .unique = spec.unique,
+                       .chances = spec.chances};
         if (spec.min) note.range.min = static_cast<double>(*spec.min);
         if (spec.max) note.range.max = static_cast<double>(*spec.max);
         return Add(std::move(note), member,
@@ -388,7 +443,8 @@ public:
     // struct has them together.
     template <typename Shared>
     FieldTable& Part(Shared Fields::*member, const FieldTable<Shared, Tables>& shared) {
-        GYO_ASSERT(shared.rules_.empty() && !shared.version_ && !shared.others_ && "a rule, a version and the other members are of the kind's own table");
+        GYO_ASSERT(shared.rules_.empty() && shared.cases_.empty() && !shared.version_ && !shared.others_ &&
+                   "a rule, a case, a version and the other members are of the kind's own table");
         for (const auto& entry : shared.entries_) {
             GYO_ASSERT(!entry.has && "a field that is there only with another is of the kind's own table");
             AddEntry(entry.note, [member, read = entry.read](const Json::Value& value, const std::string& at, const Tables& tables, Fields& into) {
@@ -411,11 +467,29 @@ public:
     }
 
     // The last field added is only there with something else: when, the way the editor walks to it (data-contract 2.2); has,
-    // whether the fields before it have it. Without it, a file may not write the field; with it, the field is as any.
-    FieldTable& When(std::string when, std::function<bool(const Fields&, const Tables&)> has) {
+    // whether the fields before it have it; without, what is said of the field written all the same. Without it, a file may
+    // not write the field; with it, the field is as any.
+    FieldTable& When(std::string when, std::function<bool(const Fields&, const Tables&)> has, std::string without) {
         GYO_ASSERT(!entries_.empty() && "there is a field to say it of");
         entries_.back().note.when = std::move(when);
         entries_.back().has = std::move(has);
+        entries_.back().without = std::move(without);
+        return *this;
+    }
+
+    // One of the things the object may be, told by a field only it has (by, of its own table). An object of a table with
+    // cases has the table's own fields and exactly one case's. member: a std::variant with the case's struct among its own.
+    template <typename Variant, typename Of>
+    FieldTable& Case(std::string by, Variant Fields::*member, Words label, FieldTable<Of, Tables> fields) {
+        GYO_ASSERT(fields.cases_.empty() && !fields.version_ && !fields.others_ && "a case is fields, and what they must be together");
+        std::vector<FieldNote> notes = fields.Notes();
+        GYO_ASSERT(std::any_of(notes.begin(), notes.end(), [&](const FieldNote& note) { return note.name == by && !note.optional; }) &&
+                   "a case is told by a field it always has");
+        cases_.push_back({{std::move(by), std::move(label), std::move(notes)},
+                          [member, fields = std::move(fields)](const Json::ObjectView& data, const Tables& tables, const std::string_view what,
+                                                               const std::string& under, Fields& into) {
+                              into.*member = fields.ReadFields(data, tables, what, under);
+                          }});
         return *this;
     }
 
@@ -447,34 +521,31 @@ public:
             names.push_back("version");
         }
         for (const Entry& entry : entries_) names.push_back(entry.note.name);
+        for (const CaseEntry& each : cases_) {
+            for (const FieldNote& field : each.note.fields) names.push_back(field.name);
+        }
         if (others_) {
             for (const auto member : data) {
                 if (others_(member.key, member.value)) names.push_back(member.key);
             }
         }
         OnlyFields(data, names, what, under);
-        Fields read{};
-        for (const Entry& entry : entries_) {
-            const std::string at = under + entry.note.name;
-            const bool written = HasMember(data, entry.note.name);
-            if (entry.has && !entry.has(read, tables)) {
-                if (written) throw FieldRefused(at, at + " without " + entry.note.when);
-                continue;
-            }
-            if (entry.note.optional && !written) continue;
-            RefusingAt(at, [&] { entry.read(Member(data, entry.note.name), at, tables, read); });
-        }
-        for (const FieldsRule& rule : rules_) {
-            if (const auto wrong = rule.says(read, tables)) throw FieldRefused(under + rule.member, *wrong, rule.message);
-        }
+        const CaseEntry* const is = cases_.empty() ? nullptr : &CaseOf(data, what, under);
+        Fields read = ReadFields(data, tables, what, under);
+        if (is != nullptr) is->read(data, tables, what, under, read);
         return read;
     }
 
-    // What the editor is told of the fields, in the table's order.
+    // What the editor is told of the fields, in the table's order, and of the cases.
     [[nodiscard]] std::vector<FieldNote> Notes() const {
         std::vector<FieldNote> notes;
         for (const Entry& entry : entries_) notes.push_back(entry.note);
         return notes;
+    }
+    [[nodiscard]] std::vector<FieldNote::Case> Cases() const {
+        std::vector<FieldNote::Case> cases;
+        for (const CaseEntry& each : cases_) cases.push_back(each.note);
+        return cases;
     }
 
 private:
@@ -487,12 +558,66 @@ private:
         ReadInto read;
         // When.
         std::function<bool(const Fields&, const Tables&)> has{};
+        std::string without{};
+    };
+    struct CaseEntry final {
+        FieldNote::Case note;
+        std::function<void(const Json::ObjectView&, const Tables&, std::string_view what, const std::string& under, Fields&)> read;
     };
     struct FieldsRule final {
         std::string member;
         Words message;
         std::function<std::optional<std::string>(const Fields&, const Tables&)> says;
     };
+
+    // The fields and the rules, once no other member is there.
+    [[nodiscard]] Fields ReadFields(const Json::ObjectView& data, const Tables& tables, const std::string_view what, const std::string& under) const {
+        // An error of the object, not of a field, names an object that is inside another.
+        const auto of = [&](const std::string& wrong) { return under.empty() ? wrong : std::string(what) + ": " + wrong; };
+        Fields read{};
+        for (const Entry& entry : entries_) {
+            const std::string at = under + entry.note.name;
+            const bool written = HasMember(data, entry.note.name);
+            if (entry.has && !entry.has(read, tables)) {
+                if (written) throw FieldRefused(at, of(entry.without));
+                continue;
+            }
+            if (entry.has && !written && !entry.note.optional) throw FieldRefused(at, at + " is missing");
+            if (entry.note.optional && !written) continue;
+            if (!written) {
+                // In which object: one of a list's is not told by the name alone.
+                const std::string in = under.empty() ? std::string() : " in " + under.substr(0, under.size() - 1);
+                throw FieldRefused(at, "missing member " + entry.note.name + in);
+            }
+            RefusingAt(at, [&] { entry.read(Member(data, entry.note.name), at, tables, read); });
+        }
+        for (const FieldsRule& rule : rules_) {
+            if (const auto wrong = rule.says(read, tables)) throw FieldRefused(under + rule.member, of(*wrong), rule.message);
+        }
+        return read;
+    }
+
+    // The one case whose field is there; what another case has may not be.
+    [[nodiscard]] const CaseEntry& CaseOf(const Json::ObjectView& data, const std::string_view what, const std::string& under) const {
+        const CaseEntry* is = nullptr;
+        std::size_t count = 0;
+        std::string all;
+        for (const CaseEntry& each : cases_) {
+            all += (all.empty() ? "" : &each == &cases_.back() ? " and " : ", ") + each.note.by;
+            if (!HasMember(data, each.note.by)) continue;
+            is = &each;
+            ++count;
+        }
+        if (count != 1) throw FieldRefused(std::string(what), std::string(what) + " names " + std::to_string(count) + " of " + all + ": exactly one");
+        for (const CaseEntry& other : cases_) {
+            for (const FieldNote& field : other.note.fields) {
+                const auto same = [&](const FieldNote& own) { return own.name == field.name; };
+                if (!HasMember(data, field.name) || std::any_of(is->note.fields.begin(), is->note.fields.end(), same)) continue;
+                throw FieldRefused(under + field.name, under + field.name + " goes with " + other.note.by + ", not with " + is->note.by);
+            }
+        }
+        return *is;
+    }
 
     template <typename Member>
     FieldTable& AddNumber(const FieldType type, std::string name, Member Fields::*member, Words label, NumberSpec spec) {
@@ -540,6 +665,7 @@ private:
 
     std::optional<std::int64_t> version_;
     std::vector<Entry> entries_;
+    std::vector<CaseEntry> cases_;
     std::vector<FieldsRule> rules_;
     std::function<bool(std::string_view, const Json::Value&)> others_;
 };
