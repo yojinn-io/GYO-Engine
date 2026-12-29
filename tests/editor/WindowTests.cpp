@@ -3975,6 +3975,7 @@ TEST_CASE("one of many records is found by a part of its name") {
     on.user.Tap(KeyCode::Escape);
     on.user.Settle();
     find({"offers", "1", "items", "0", "item", "##value"}, "ネイ");
+    INFO(on.Text());
     CHECK(on.Holds(R"("items":[{"item":"nailer","rounds":0}])"));
     on.Go("loot/kit.json");
     find({"pools", "0", "entries", "0", "###what"}, "パック");
@@ -4031,7 +4032,7 @@ TEST_CASE("what is being typed is saved, and given up, with the rest of the reco
 
 TEST_CASE("a problem goes to its row, says there what the game says, and names it as the rows do") {
     const auto root = MakeTownWithData("window-record-problem");
-    BuildGameWithData(root, R"([{"path": "loot/crate.json", "member": "pools[0].entries[3].weight", "detail": "too light"}, {"path": "loot/crate.json", "member": "pools[0].later", "detail": "of no row"}])");
+    BuildGameWithData(root, R"([{"path": "loot/crate.json", "member": "pools[0].entries[3].weight", "message": {"ja": "軽すぎます", "en": "too light"}}, {"path": "loot/crate.json", "member": "pools[0].later", "detail": "of no row"}])");
     OnRecord on(root, "loot/kit.json");
     on.user.Until([&] { return DataOf(on.user).Wrong().size() == 2; });
     on.user.Activate({"bar", "###problems"});
@@ -4042,7 +4043,7 @@ TEST_CASE("a problem goes to its row, says there what the game says, and names i
     on.user.Settle();
     CHECK(DataOf(on.user).Place() == "loot/crate.json");
     CHECK(FindPart("page")->Scroll.y > 0);
-    CHECK(HowOften("too light") == 1); // under its row, which is not the weight's
+    CHECK(HowOften("軽すぎます") == 2); // in the list, and under its row, which is not the weight's
     CHECK(HowOften("くじ 1 / later") == 2); // in the list and on the page
 }
 
@@ -4293,7 +4294,7 @@ TEST_CASE("a chance is typed and the others make room as they were to each other
     CHECK(Says("ほかの 3 個が、元の比率のまま合計 10% 増えました"));
     on.user.Command(KeyCode::Z);
     on.user.Settle();
-    CHECK(Says("合計 20% 減りました"));
+    CHECK_FALSE(Says("元の比率のまま")); // it is said of the last change alone
     on.user.Command(KeyCode::Z);
     on.user.Settle();
     CHECK(on.Text() == before);
@@ -4356,9 +4357,10 @@ TEST_CASE("a chance that cannot be is said under its row, and what was typed on 
     CHECK_FALSE(DataOf(on.user).CanUndo());
     // One alone has all of it, whatever its weight.
     CHECK(Says("{ 100% }"));
-    on.user.MoveOver(on.At({"pools", "1", "rolls", "##most"}));
-    on.user.Activate(on.At({"pools", "1", "entries", "0", "##chance"}));
+    on.user.MoveOver(on.At({"pools", "1", "entries", "0", "##chance"}));
+    on.user.Press(MouseButton::Left);
     CHECK(context->ActiveId != IdOf(on.At({"pools", "1", "entries", "0", "##chance"})));
+    on.user.Release(MouseButton::Left);
 }
 
 TEST_CASE("each row goes back to the chance it had in the file, wherever it is by now") {

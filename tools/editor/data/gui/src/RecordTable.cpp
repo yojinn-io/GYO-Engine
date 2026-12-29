@@ -73,13 +73,11 @@ void Header(const std::vector<std::string>& lines, const bool isName) {
     const ImVec2 at = ImGui::GetCursorPos();
     const float room = ImGui::GetContentRegionAvail().x;
     ImGui::TableHeader("###header");
-    const ImVec2 after = ImGui::GetCursorPos();
     for (std::size_t i = 0; i < lines.size(); ++i) {
         const float aside = isName ? 0 : room - kArrow - ImGui::CalcTextSize(lines[i].c_str()).x;
         ImGui::SetCursorPos({at.x + aside, at.y + static_cast<float>(i) * ImGui::GetTextLineHeight()});
         Gui::Colored(color::kMuted, lines[i]);
     }
-    ImGui::SetCursorPos({after.x, std::max(after.y, ImGui::GetCursorPosY())});
 }
 
 // One cell may be left in the very frame another is taken hold of. Of two records it is the other one's change that goes on.
