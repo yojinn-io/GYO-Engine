@@ -24,6 +24,7 @@ enum class OverheadPolicy : std::uint8_t { Always, Engaged };
 struct OverheadSettings final {
     struct Name final {
         float textPixels{};
+        float maxWidthPixels{};  // a longer name is cut with an ellipsis
         std::array<float, 3> color{};
         // After the crosshair leaves a thing its name stays aimLingerSeconds, then fades over aimFadeSeconds.
         double aimLingerSeconds{};
@@ -33,7 +34,7 @@ struct OverheadSettings final {
         float scaleFullMetres{};
         float scaleMinimum{};
     };
-    // The bar under the name: its size, the gap between the name and the bar, its back, its fill and its fill at or
+    // The bar under the name: its size, the gap over it (to the name) and under it, its back, its fill and its fill at or
     // below Engaged::lowHealth.
     struct Bar final {
         float widthPixels{}, heightPixels{}, gapPixels{};
@@ -42,10 +43,18 @@ struct OverheadSettings final {
         std::array<float, 3> fillColor{};
         std::array<float, 3> lowColor{};
     };
+    // What the label stands on: a name (with its bar) and a bar alone each have their own room around them.
+    struct Plate final {
+        std::array<float, 3> color{};
+        float alpha{};
+        float padTopPixels{}, padSidePixels{}, padBottomPixels{}, radiusPixels{};
+        float barPadPixels{}, barRadiusPixels{};
+    };
     // The label over a thing: there when the file has a name or a bar (ParseOverheadSettings makes it with at least
     // one of them), placed headClearanceMetres above the thing's anchor (a player's head, the top of a target).
     struct Label final {
         float headClearanceMetres{};
+        Plate plate;
         std::optional<Name> name;
         std::optional<Bar> bar;
     };
@@ -59,9 +68,9 @@ struct OverheadSettings final {
     std::optional<Engaged> engaged;
 };
 
-// Parses ui/overhead.json (version 2); nullopt with an error naming the member otherwise. A part it does not have is
-// left out; a part it has is read whole, and a member it does not know is an error. head_clearance_metres is needed
-// with a name or a bar (it places them); without either it places nothing and is not read into the settings.
+// Parses ui/overhead.json (version 3); nullopt with an error naming the member otherwise. A part it does not have is
+// left out; a part it has is read whole, and a member it does not know is an error. head_clearance_metres and
+// plate are needed with a name or a bar; without either they are not read into the settings.
 [[nodiscard]] std::optional<OverheadSettings> ParseOverheadSettings(const std::string& text, std::string& error);
 
 // What the settings do not write, one line each: the part and what so does not show.
