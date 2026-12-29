@@ -3,6 +3,7 @@
 #include "sim/Records.hpp"
 #include "world/Overloaded.hpp"
 #include "world/Placeables.hpp"
+#include "world/Records.hpp"
 
 #include "gyo/GameConfig.hpp"
 
@@ -45,7 +46,7 @@ void WriteNumbers(Json::Writer& writer, const std::array<double, Count>& numbers
 void WriteBound(Json::Writer& writer, const std::string_view key, const std::optional<double>& bound, const FieldType type) {
     if (!bound) return;
     writer.Key(key);
-    if (type == FieldType::Integer || type == FieldType::List) {
+    if (type == FieldType::Integer || type == FieldType::List || type == FieldType::Span) {
         writer.Int(std::llround(*bound));
     } else {
         writer.Double(*bound);
@@ -69,6 +70,9 @@ std::string_view TypeName(const FieldType type) {
         case FieldType::Raw: return "raw";
         case FieldType::List: return "list";
         case FieldType::Line: return "line";
+        case FieldType::Span: return "span";
+        case FieldType::OneOf: return "one_of";
+        case FieldType::Mark: return "mark";
     }
     GYO_ASSERT(false && "every field type has its name");
     return {};
@@ -80,7 +84,12 @@ void WriteInitial(Json::Writer& writer, const FieldInitial& initial) {
     std::visit(Overloaded{[](std::monostate) {}, [&](const bool value) { writer.Bool(value); }, [&](const std::int64_t value) { writer.Int(value); },
                           [&](const double value) { writer.Double(value); }, [&](const std::string& value) { writer.String(value); },
                           [&](const std::array<double, 2>& value) { WriteNumbers(writer, value); },
-                          [&](const std::array<double, 3>& value) { WriteNumbers(writer, value); }},
+                          [&](const std::array<double, 3>& value) { WriteNumbers(writer, value); },
+                          [&](const std::array<std::int64_t, 2>& value) {
+                              writer.BeginArray();
+                              for (const std::int64_t number : value) writer.Int(number);
+                              writer.EndArray();
+                          }},
                initial);
 }
 
@@ -138,9 +147,22 @@ void WriteField(Json::Writer& writer, const FieldNote& field) {
     if (field.list) WriteText(writer, "list", field.list->name);
     if (field.byFile) WriteText(writer, "written", "file");
     WriteInitial(writer, field.initial);
-    if (field.type == FieldType::Group) WriteFields(writer, field.fields);
+    if (field.type == FieldType::Group || field.type == FieldType::OneOf) WriteFields(writer, field.fields);
+    if (field.type == FieldType::OneOf) {
+        writer.Key("cases");
+        writer.BeginArray();
+        for (const FieldNote::Case& each : field.cases) {
+            writer.BeginObject();
+            WriteText(writer, "by", each.by);
+            WriteWords(writer, "label", each.label);
+            WriteFields(writer, each.fields);
+            writer.EndObject();
+        }
+        writer.EndArray();
+    }
     if (field.type == FieldType::List) {
         WriteSaid(writer, "unique", field.unique);
+        WriteSaid(writer, "chances", field.chances);
         writer.Key("of");
         WriteField(writer, field.of.front());
     }
@@ -154,7 +176,8 @@ void WriteFields(Json::Writer& writer, const std::vector<FieldNote>& fields) {
     writer.EndArray();
 }
 
-// The lists the fields name something of, by their names.
+// The lists the fields name something of, by their names. What a case, or each of a list, names is of a kind of file: only
+// an editor that knows records reads those (data-contract 1).
 void CollectLists(const std::vector<FieldNote>& fields, std::map<std::string, ContentList>& lists) {
     for (const FieldNote& field : fields) {
         if (field.list) lists.emplace(field.list->name, *field.list);
@@ -259,6 +282,7 @@ void WriteRecord(Json::Writer& writer, const RecordNote& record) {
         WriteText(writer, "id", record.added->id);
         writer.EndObject();
     }
+    if (record.referencedFirst) WriteText(writer, "order", "referenced_first");
     WriteFields(writer, record.fields);
     writer.EndObject();
 }
@@ -308,7 +332,7 @@ std::string DescribeGame() {
     writer.EndArray();
     writer.Key("records");
     writer.BeginArray();
-    for (const RecordNote& record : {sim::WeaponRecord(), sim::ItemRecord()}) WriteRecord(writer, record);
+    for (const RecordNote& record : {sim::WeaponRecord(), sim::ItemRecord(), LootTableRecord(), MerchantRecord()}) WriteRecord(writer, record);
     writer.EndArray();
     writer.EndObject();
     const bool written = writer.Finish().has_value();
