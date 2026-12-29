@@ -203,26 +203,29 @@ void WriteBox(Json::Writer& writer, const PlaceableBox& box) {
     writer.EndObject();
 }
 
-// What an object of the kind sends, and what it can be asked (nothing for a kind without).
+// What happens to an object of the kind, and what it can be asked (nothing for a kind without).
 void WriteConnections(Json::Writer& writer, const SceneKind& kind) {
-    if (!kind.events.empty()) {
+    const auto named = [&](const std::string& name, const Words& label) {
+        writer.BeginObject();
+        WriteText(writer, "name", name);
+        WriteWords(writer, "label", label);
+    };
+    if (kind.usable || !kind.events.empty()) {
         writer.Key("events");
         writer.BeginArray();
-        for (const KindEvent& event : kind.events) {
-            writer.BeginObject();
-            WriteText(writer, "name", event.name);
-            WriteWords(writer, "label", event.label);
+        const auto event = [&](const KindEvent& one) {
+            named(one.name, one.label);
             writer.EndObject();
-        }
+        };
+        if (kind.usable) event(UsedEvent());
+        for (const KindEvent& one : kind.events) event(one);
         writer.EndArray();
     }
     if (kind.actions.empty()) return;
     writer.Key("actions");
     writer.BeginArray();
     for (const KindAction& action : kind.actions) {
-        writer.BeginObject();
-        WriteText(writer, "name", action.name);
-        WriteWords(writer, "label", action.label);
+        named(action.name, action.label);
         WriteTrue(writer, "used_only", action.usedOnly);
         writer.EndObject();
     }

@@ -29,15 +29,6 @@ N::Codec<SwitchState> SwitchStateCodec() {
             [](N::NetReader& r, SwitchState& v) { return r.Value(v.on) && v.on <= 1; }, 1};
 }
 
-bool After(const SwitchAction action, const bool on) {
-    switch (action) {
-    case SwitchAction::Toggle: return !on;
-    case SwitchAction::TurnOn: return true;
-    case SwitchAction::TurnOff: return false;
-    }
-    return on;
-}
-
 // A switch's Acts in their order, then its event once: two players at one switch in one step leave it as it was, and
 // nothing has happened to it.
 K::SystemResult OperateSwitches(K::MessageReader<Act> acts, K::Query<K::Write<SwitchState>> switches, K::MessageWriter<SceneEvent> events) {
@@ -46,7 +37,7 @@ K::SystemResult OperateSwitches(K::MessageReader<Act> acts, K::Query<K::Write<Sw
         const SwitchState* state = switches.Get<SwitchState>(act->target);
         if (state == nullptr) continue;
         bool& on = turned.try_emplace(act->target, state->on != 0).first->second;
-        on = After(static_cast<SwitchAction>(act->action), on);
+        on = OnAfter(static_cast<SwitchAction>(act->action), on);
     }
     for (const auto& [id, on] : turned) {
         auto state = switches.GetMut<SwitchState>(id);

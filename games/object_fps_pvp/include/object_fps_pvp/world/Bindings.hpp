@@ -26,8 +26,8 @@ namespace object_fps_pvp::world {
 namespace K = GYO::Kernel;
 namespace O = GYO::Engine::Orchestration;
 
-// An event or an action is told by its place in its kind's list (SceneKind::events, SceneKind::actions). A kind that can be
-// used has that event first, and its first action is what using it does.
+// An event or an action is told by a number: 0 is "used" for every kind, whether or not it can be, and the others follow
+// in its list's order (SceneKind::events); an action is its place in its kind's list, the first what using it does.
 inline constexpr std::uint32_t kUsedEvent = 0;
 inline constexpr std::uint32_t kFirstAction = 0;
 

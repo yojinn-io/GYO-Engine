@@ -53,7 +53,6 @@ struct Interacted final {
 struct PickUpAsked final {
     K::EntityId actor = 0;
     K::EntityId target = 0;
-    std::uint64_t tick = 0;
 };
 
 // What a body's view (kind: its character's) would use: the first collider its view (ViewRay) meets (the items on the ground too), when that

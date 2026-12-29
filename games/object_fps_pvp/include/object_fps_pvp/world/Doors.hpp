@@ -33,6 +33,8 @@ void HashValue(K::Hasher&, const DoorState&);
 
 // Its kind's actions, by their places (Doors.cpp DoorsKind).
 enum class DoorAction : std::uint32_t { Toggle, Open, Close };
+// How a door asked to do it is to stand (open: it stands open). The rule of both ends: a Client says by it what will change.
+[[nodiscard]] constexpr bool OpenAfter(const DoorAction action, const bool open) { return action == DoorAction::Toggle ? !open : action == DoorAction::Open; }
 
 // The doors that wait to stand open (true) or shut, each asked so while a player was in the way. The authority's: a
 // Client sees the door when it turns.

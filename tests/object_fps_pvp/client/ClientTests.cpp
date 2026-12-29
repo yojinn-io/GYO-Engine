@@ -18913,7 +18913,7 @@ TEST_CASE("client: a thing bound to others says what they will do: a door's line
     Setup setup(1, 4, 0, std::nullopt, {}, std::nullopt, {}, 0, {}, nullptr,
                 BoundRoom(FarDoor() + ", " + chest + ", " + lever(50, "2", door("open")) + ", " + lever(51, "4", door("close")) + ", " +
                           lever(52, "6", door("toggle")) + ", " + lever(53, "8", R"({"target": 53, "action": "toggle"}, {"target": 80, "action": "search"})") +
-                          ", " + lever(54, "12", "") + ", " + lever(55, "14", R"({"target": 54, "action": "turn_on"})")));
+                          ", " + lever(56, "10.6", door("open") + R"(, {"target": 54, "action": "toggle"})") + ", " + lever(54, "12", "") + ", " + lever(55, "14", R"({"target": 54, "action": "turn_on"})")));
     setup.Shown();
     K::World& match = GameWorld(*setup.match);
     const K::EntityId own = PW::OwnPlayer(setup.Sim());
@@ -18935,6 +18935,13 @@ TEST_CASE("client: a thing bound to others says what they will do: a door's line
     says(2.0F, 50, "");
     says(4.0F, 51, "[E] 閉める");
     says(6.0F, 52, "[E] 閉める");
+    // The first of two has nothing to do, the door being open: the second's line.
+    says(10.6F, 56, "[E] スイッチを入れる");
+    // Where a search may not be done the lever at the chest still turns: it says so, and does not speak of a search.
+    bool& items = setup.Sim().ResourceMut<PW::GameRules>()->tables.playerActions.dropAndTakeItems;
+    REQUIRE(std::exchange(items, false));
+    says(8.0F, 53, "[E] スイッチを入れる");
+    setup.Sim().ResourceMut<PW::GameRules>()->tables.playerActions.dropAndTakeItems = true;
 
     // A switch: its lines, and its color in the picture.
     const auto color = [&] { return setup.Client().Get<GYO::Engine::Render::Mesh3d>(PW::SceneEntity(54))->color; };

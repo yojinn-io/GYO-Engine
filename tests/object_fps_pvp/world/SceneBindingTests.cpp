@@ -140,6 +140,14 @@ TEST_CASE("world: bindings: a written used takes the place of what the thing doe
         empty.Use();
         REQUIRE(empty.Said().uses.size() == 1);
         CHECK_MESSAGE(empty.Said().acts.empty(), "[pvp-bind-empty]");
+        // Nor does any kind's System answer the use itself.
+        K::World& world = empty.World();
+        const auto* searching = world.Get<PW::Searching>(empty.player);
+        CHECK_MESSAGE((searching == nullptr || searching->holder == 0), "[pvp-bind-empty] nothing is searched");
+        CHECK_MESSAGE(world.Get<PW::RoundOver>(empty.player) == nullptr, "[pvp-bind-empty] nobody is out");
+        if (usable.set == "doors") CHECK_MESSAGE(!IsOpen(world, kThing), "[pvp-bind-empty] the door");
+        if (usable.set == "switches") CHECK_MESSAGE(!IsOn(world, kThing), "[pvp-bind-empty] the switch");
+        if (usable.set == "deploy") CHECK_MESSAGE(world.Get<PW::DeployState>(PW::SceneEntity(kThing))->ready == 0, "[pvp-bind-empty] the gate");
     }
     // Another event written says nothing of its use.
     Room other(Bound(kThing, "switches", SwitchData("[14.5, 0, 4.5]"), R"({"turned_on": []})"));
@@ -250,6 +258,22 @@ TEST_CASE("world: bindings: what an event asks is done in the file's order, and 
     CHECK_MESSAGE(play("turn_off", "turn_on") == on, "[pvp-bind-same]");
 }
 
+TEST_CASE("world: bindings: in one step what players use comes first, then what happened in the step before") {
+    // Used in two steps on end: in the second the use shuts the door, and the switch the first turned on opens it.
+    Room room(Bound(kThing, "switches", SwitchData("[14.5, 0, 4.5]"), R"({"used": [)" + Asks(kFarSwitch, "turn_on") + ", " + Asks(kFarDoor, "close") + "]}") + ", " +
+              FarSwitch(R"({"turned_on": [)" + Asks(kFarDoor, "open") + "]}") + ", " + FarDoor());
+    room.Press(room.player, PW::kPressInteract);
+    for (int i = 0; i < 6 && room.Said().uses.size() < 2; ++i) room.Run(1);
+    room.Release(room.player);
+    REQUIRE(room.Said().uses.size() == 2);
+    room.Run(8);
+    const auto asked = room.At(kFarDoor);
+    REQUIRE(asked.size() == 3);
+    REQUIRE_MESSAGE(asked[1].tick == asked[2].tick, "the use and the switch's event in one step");
+    CHECK_MESSAGE((asked[1].act.actor == room.player && asked[2].act.actor == 0), "[pvp-bind-uses-first]");
+    CHECK_MESSAGE(IsOpen(room.World(), kFarDoor), "[pvp-bind-uses-first] opened last");
+}
+
 TEST_CASE("world: bindings: an on that says what cannot be is refused, by its object and member") {
     const std::string door = Bound(1, "doors", DoorData("[5, 0, 10]"));
     const std::string chest = Bound(2, "chests", BoxAt("[5, 0, 5]", R"(, "slots": 12, "table": "crate_weapon")"));
@@ -347,6 +371,33 @@ TEST_CASE("world: doors: open and close leave a door that stands so, and wait wh
         room.Run(10);
         CHECK_MESSAGE(!IsOpen(room.World(), kFarDoor), "[pvp-door-waits] and asks no more");
     }
+    SUBCASE("close waits as open does") {
+        Room room(ask("close") + ", " + FarDoor(true));
+        const K::EntityId body = room.AddPlayer({5.5F, 0.0F, 10.0F});
+        room.Use();
+        room.Run(30);
+        CHECK_MESSAGE(IsOpen(room.World(), kFarDoor), "[pvp-door-waits] a body in the doorway");
+        room.World().GetMut<PW::PlayerBody>(body)->feet = {2.0F, 0.0F, 2.0F};
+        room.Run(3);
+        CHECK_MESSAGE(!IsOpen(room.World(), kFarDoor), "[pvp-door-waits] it shuts by itself");
+    }
+    SUBCASE("a hand at a door that waits neither ends the wait nor turns it the other way") {
+        // The door before the player, asked to open by the far switch, which another player uses; a third stands in its way.
+        Room room(Bound(kThing, "doors", DoorData("[14, 0, 4.5]")) + ", " + FarSwitch(R"({"turned_on": [)" + Asks(kThing, "open") + "]}"));
+        const K::EntityId other = room.AddPlayer({5.0F, 0.0F, 15.0F});
+        const K::EntityId body = room.AddPlayer({13.8F, 0.0F, 3.9F});
+        room.Press(other, PW::kPressInteract);
+        for (int i = 0; i < 4 && !IsOn(room.World(), kFarSwitch); ++i) room.Run(1);
+        room.Release(other);
+        room.Run(4);
+        REQUIRE(room.At(kThing).size() == 1);
+        room.Use();
+        REQUIRE(room.At(kThing).size() == 2);
+        CHECK_MESSAGE(!IsOpen(room.World(), kThing), "[pvp-door-waits-hand] still in the way");
+        room.World().GetMut<PW::PlayerBody>(body)->feet = {2.0F, 0.0F, 2.0F};
+        room.Run(10);
+        CHECK_MESSAGE(IsOpen(room.World(), kThing), "[pvp-door-waits-hand] it opens, and stays so");
+    }
     SUBCASE("a dead body is not in the way") {
         Room room(ask("open") + ", " + FarDoor());
         const K::EntityId body = room.AddPlayer(inOpenLeaf);
@@ -394,14 +445,13 @@ TEST_CASE("world: switches: a Client has a switch as the Match has it: turned wh
     CHECK_MESSAGE(IsOn(session.Client(0), kFarSwitch), "[pvp-switch-wire] turned while it plays");
 }
 
-TEST_CASE("world: bindings: of every kind, what can be used has used first and something to do; no name is there twice") {
+TEST_CASE("world: bindings: every kind that can be used has something to do; no name is there twice") {
     std::vector<std::string> usable;
     for (const PW::SceneKind& kind : PW::SceneKinds()) {
         CAPTURE(kind.name);
-        const bool used = std::ranges::find(kind.events, "used", &PW::KindEvent::name) != kind.events.end();
-        if (used) usable.push_back(kind.name);
-        CHECK_MESSAGE(used == !kind.events.empty(), "[pvp-bind-kinds]");
-        if (used) CHECK_MESSAGE((kind.events.front().name == "used" && !kind.actions.empty()), "[pvp-bind-kinds]");
+        if (kind.usable) usable.push_back(kind.name);
+        CHECK_MESSAGE((!kind.usable || !kind.actions.empty()), "[pvp-bind-kinds]");
+        CHECK_MESSAGE(std::ranges::find(kind.events, "used", &PW::KindEvent::name) == kind.events.end(), "[pvp-bind-kinds] used is not listed: usable says it");
         const auto once = [](const auto& list) {
             return std::ranges::all_of(list, [&](const auto& one) { return std::ranges::count(list, one.name, [](const auto& each) { return each.name; }) == 1; });
         };
@@ -413,6 +463,33 @@ TEST_CASE("world: bindings: of every kind, what can be used has used first and s
     std::ranges::sort(usable);
     std::ranges::sort(rooms);
     CHECK_MESSAGE(usable == rooms, "[pvp-bind-kinds] a kind that can be used is not in Usables (BindingSupport.hpp)");
+}
+
+TEST_CASE("world: bindings: what happens to a thing that cannot be used is not taken for its use") {
+    // The game's kinds and one of the test's own: nothing uses it, and it has one event and an action.
+    std::vector<PW::SceneKind> kinds = PW::SceneKinds();
+    PW::SceneKind lamp;
+    lamp.name = "lamps";
+    lamp.events = {{"burnt_out", {"切れた", "Burnt out"}}};
+    lamp.actions = {{"relight", {"つける", "Relight"}}};
+    lamp.build = [](O::WorldSetup&) {};
+    lamp.readScene = [](const auto&, const PW::SceneTables&, PW::SceneProblem&) { return std::optional<PW::SceneData>(PW::SceneData{}); };
+    kinds.push_back(lamp);
+    const auto linked = [&](const std::string& on) {
+        PW::SceneRead read = PW::ReadScene(R"({"version": 1, "id": "s", "objects": [)" + Bound(1, "lamps", "{}", on) + ", " +
+                                               Bound(2, "extracts", BoxAt("[5, 0, 5]")) + ", " + FarDoor() + "]}", kinds, PW::SceneTables{});
+        REQUIRE_MESSAGE(read.problems.empty(), read.problems.front().detail);
+        auto wrong = PW::LinkScene(read.scene, kinds, PW::SceneSite{ShippedContent()->arenas[0], ShippedContent()->characters.Player().bodySize});
+        return std::pair(std::move(read.scene), wrong ? wrong->detail : std::string());
+    };
+    const std::string refused = linked(R"({"burnt_out": [)" + Asks(2, "extract") + "]}").second;
+    CHECK_MESSAGE(refused.find("'extract' needs someone who uses it") != std::string::npos, "[pvp-bind-not-used] " << refused);
+    const auto [scene, none] = linked(R"({"burnt_out": [)" + Asks(kFarDoor, "open") + "]}");
+    REQUIRE_MESSAGE(none.empty(), none);
+    const PW::Bindings& bindings = scene.objects.front().bindings;
+    CHECK_MESSAGE(!bindings.events.contains(PW::kUsedEvent), "[pvp-bind-not-used] not its use");
+    CHECK_MESSAGE(PW::ActsOf(&bindings, PW::SceneEntity(1), 1) == std::vector{PW::BoundAct{PW::SceneEntity(kFarDoor), 1}}, "[pvp-bind-not-used] its own event");
+    CHECK_MESSAGE(PW::ActsOf(nullptr, PW::SceneEntity(1), 1).empty(), "[pvp-bind-not-used] nothing written, nothing done");
 }
 
 TEST_CASE("world: bindings: the training arena's switch opens and shuts its door") {

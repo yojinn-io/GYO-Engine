@@ -629,6 +629,7 @@ TEST_CASE("world: description: what a kind sends and what it can be asked are th
             return lines;
         };
         std::vector<std::string> events, actions;
+        if (played.usable) events.push_back("used");
         for (const PW::KindEvent& event : played.events) events.push_back(event.name);
         for (const PW::KindAction& action : played.actions) actions.push_back(action.name + (action.usedOnly ? " (used only)" : ""));
         CHECK_MESSAGE(told("events") == events, "[pvp-description-connections] the events of " << played.name);

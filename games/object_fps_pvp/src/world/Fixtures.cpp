@@ -339,7 +339,7 @@ Placeable PlaceableSwitch() { return PlaceableFixture({"スイッチ", "Switch"}
 SceneKind MerchantsKind() {
     SceneKind kind;
     kind.name = kMerchantsKind;
-    kind.events = {UsedEvent()};
+    kind.usable = true;
     kind.actions = {{"talk", {"話す", "Talk"}, true}};
     kind.build = [](O::WorldSetup& setup) {
         setup.Registrar().Component<MerchantStand>({.name = "MerchantStand"});
@@ -351,7 +351,7 @@ SceneKind MerchantsKind() {
 SceneKind StashKind() {
     SceneKind kind;
     kind.name = kStashKind;
-    kind.events = {UsedEvent()};
+    kind.usable = true;
     kind.actions = {{"open_stash", {"倉庫を開く", "Open the stash"}, true}};
     kind.build = [](O::WorldSetup& setup) {
         setup.Registrar().Component<StashChest>({.name = "StashChest"});
@@ -363,7 +363,7 @@ SceneKind StashKind() {
 SceneKind DeployKind() {
     SceneKind kind;
     kind.name = kDeployKind;
-    kind.events = {UsedEvent()};
+    kind.usable = true;
     kind.actions = {{"deploy", {"出発する", "Set off"}, true}};
     kind.build = [](O::WorldSetup& setup) {
         K::Registrar& r = setup.Registrar();
@@ -390,7 +390,7 @@ SceneKind DeployKind() {
 SceneKind ExtractsKind() {
     SceneKind kind;
     kind.name = kExtractsKind;
-    kind.events = {UsedEvent()};
+    kind.usable = true;
     kind.actions = {{"extract", {"撤離する", "Extract"}, true}};
     // Its component is JudgeRounds', which ends rounds on an arena without a point too (RegisterRoundEnd).
     kind.build = [](O::WorldSetup&) {};
@@ -401,7 +401,7 @@ SceneKind ExtractsKind() {
 SceneKind ChestsKind() {
     SceneKind kind;
     kind.name = kChestsKind;
-    kind.events = {UsedEvent()};
+    kind.usable = true;
     kind.actions = {{"search", {"調べる", "Search"}, true}};
     // Its components and what fills it are the core's (RegisterLootChests): the search asks every World for them.
     kind.build = [](O::WorldSetup&) {};
@@ -412,8 +412,9 @@ SceneKind ChestsKind() {
 SceneKind SwitchesKind() {
     SceneKind kind;
     kind.name = kSwitchesKind;
+    kind.usable = true;
     // In SwitchEvent's and SwitchAction's order.
-    kind.events = {UsedEvent(), {"turned_on", {"オンになった", "Turned on"}}, {"turned_off", {"オフになった", "Turned off"}}};
+    kind.events = {{"turned_on", {"オンになった", "Turned on"}}, {"turned_off", {"オフになった", "Turned off"}}};
     kind.actions = {{"toggle", {"切り替える", "Toggle"}}, {"turn_on", {"オンにする", "Turn on"}}, {"turn_off", {"オフにする", "Turn off"}}};
     // Its components and what turns it are the core's (RegisterSwitches), as a chest's.
     kind.build = [](O::WorldSetup&) {};

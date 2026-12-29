@@ -30,9 +30,11 @@ struct SwitchLight final {
 };
 void HashValue(K::Hasher&, const SwitchLight&);
 
-// Its kind's actions and events, by their places (world/Fixtures.cpp SwitchesKind).
+// Its kind's actions, by their places, and events, by their numbers (world/Fixtures.cpp SwitchesKind).
 enum class SwitchAction : std::uint32_t { Toggle, TurnOn, TurnOff };
-enum class SwitchEvent : std::uint32_t { Used, TurnedOn, TurnedOff };
+enum class SwitchEvent : std::uint32_t { TurnedOn = 1, TurnedOff };
+// Whether a switch asked to do it is to be on (on: it is). As OpenAfter (world/Doors.hpp), the rule of both ends.
+[[nodiscard]] constexpr bool OnAfter(const SwitchAction action, const bool on) { return action == SwitchAction::Toggle ? !on : action == SwitchAction::TurnOn; }
 
 // Registers SwitchState, SwitchLight and OperateSwitches.
 void RegisterSwitches(O::WorldSetup& setup);

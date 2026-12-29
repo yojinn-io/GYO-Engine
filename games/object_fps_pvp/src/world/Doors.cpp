@@ -111,7 +111,7 @@ K::SystemResult OperateDoors(K::MessageReader<Act> acts, K::Query<K::Write<DoorS
     for (const Act* act : acts.Read()) {
         if (!doors.Contains(act->target)) continue;
         const auto action = static_cast<DoorAction>(act->action);
-        const bool open = action == DoorAction::Toggle ? !stands(act->target) : action == DoorAction::Open;
+        const bool open = OpenAfter(action, stands(act->target));
         if (stands(act->target) != open) {
             if (auto done = turn(act->target, open); !done) return done;
         }
@@ -215,7 +215,7 @@ Placeable PlaceableDoor() {
 SceneKind DoorsKind() {
     SceneKind kind;
     kind.name = kDoorsKind;
-    kind.events = {UsedEvent()};
+    kind.usable = true;
     // In DoorAction's order.
     kind.actions = {{"toggle", {"開け閉めする", "Open or shut"}}, {"open", {"開ける", "Open"}}, {"close", {"閉める", "Shut"}}};
     kind.build = [](O::WorldSetup& setup) {

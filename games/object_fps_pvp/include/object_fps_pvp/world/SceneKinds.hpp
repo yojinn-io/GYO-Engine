@@ -121,14 +121,15 @@ struct SceneKind final {
     SceneReader readScene;
     // Over the whole file (empty: its objects stand alone).
     SceneLink link{};
-    // Each in the order its kind's code knows them by (world/Bindings.hpp). One that can be used has "used" first, and as
-    // its first action what using it does when nothing is written.
+    // It can be used: it has the event "used", and its first action is what that does when nothing is written.
+    bool usable = false;
+    // What else happens to it, and what it does; each in the order its kind's code knows them by (world/Bindings.hpp).
     std::vector<KindEvent> events{};
     std::vector<KindAction> actions{};
 };
 
-// The "used" event, of every kind that has it.
-[[nodiscard]] KindEvent UsedEvent();
+// The "used" event, of every usable kind.
+[[nodiscard]] const KindEvent& UsedEvent();
 
 // The game's own kinds, in registration order. A test may give its own table to LoadGameContent.
 [[nodiscard]] const std::vector<SceneKind>& SceneKinds();

@@ -149,8 +149,7 @@ std::optional<ActionFace> DoorFace(K::World& world, const K::EntityId id, const 
     if (state != nullptr && FindComponent<N::NotReceiving>(world, id) == nullptr) {
         const bool open = state->open != 0;
         // Asked to stand as it does, it does nothing.
-        const auto asked = static_cast<PW::DoorAction>(action);
-        if (asked != (open ? PW::DoorAction::Open : PW::DoorAction::Close)) face.line = open ? present::UiLine::DoorClose : present::UiLine::DoorOpen;
+        if (PW::OpenAfter(static_cast<PW::DoorAction>(action), open) != open) face.line = open ? present::UiLine::DoorClose : present::UiLine::DoorOpen;
     }
     return face;
 }
