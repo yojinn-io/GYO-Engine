@@ -7,7 +7,9 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <functional>
 #include <iterator>
+#include <map>
 #include <numeric>
 #include <optional>
 #include <string_view>
@@ -70,6 +72,15 @@ std::vector<std::string> LinesOf(const std::string& text) {
     return lines;
 }
 
+// What tells records apart, without what all of their files end with ("nailer/weapon.json").
+std::map<std::string, std::string, std::less<>> NamesOf(const std::vector<Entry>& entries) {
+    const auto endOf = [](const Entry& entry) { return entry.id.empty() ? std::string_view(entry.name).substr(std::min(entry.name.rfind('/'), entry.name.size())) : std::string_view(); };
+    const bool isShared = std::ranges::all_of(entries, [&](const Entry& entry) { return endOf(entry) == endOf(entries.front()); });
+    std::map<std::string, std::string, std::less<>> names;
+    for (const Entry& entry : entries) names[entry.path] = IdOf(entry).substr(0, IdOf(entry).size() - (isShared ? endOf(entry).size() : 0));
+    return names;
+}
+
 float WidthOf(const std::vector<std::string>& lines) {
     float widest = 0;
     for (const std::string& line : lines) widest = std::max(widest, ImGui::CalcTextSize(line.c_str()).x);
@@ -127,10 +138,13 @@ RecordTable::Asked RecordTable::Draw(const Gui::Speech& speech, const Shown& sho
     std::size_t lines = 1;
     for (const auto& name : names) lines = std::max(lines, name.size());
 
+    const auto ids = NamesOf(*entries);
     float widestTitle = 100;
     for (const Entry& entry : *entries) {
+        // With room for what is said once it is changed: the columns stay where they are.
         ImGui::PushFont(nullptr, Gui::kSmallSize);
-        const float below = ImGui::CalcTextSize((IdOf(entry) + " " + shown.stateOf(entry.path)).c_str()).x;
+        const float state = std::max(ImGui::CalcTextSize(speech("window.unsaved").c_str()).x, ImGui::CalcTextSize(speech("data.draft").c_str()).x);
+        const float below = ImGui::CalcTextSize(ids.at(entry.path).c_str()).x + ImGui::GetStyle().ItemSpacing.x + state;
         ImGui::PopFont();
         widestTitle = std::max({widestTitle, ImGui::CalcTextSize(shown.now.TitleOf(entry).c_str()).x, below});
     }
@@ -140,7 +154,7 @@ RecordTable::Asked RecordTable::Draw(const Gui::Speech& speech, const Shown& sho
     const float headerHigh = static_cast<float>(lines) * ImGui::GetTextLineHeight() + 2 * kAroundCell;
     // Every row has room for what a value was: the others do not move when one is changed.
     const float rowHigh = ImGui::GetFrameHeight() + ImGui::GetStyle().ItemSpacing.y + Gui::kSmallSize + 3 * kAroundCell;
-    const float all = headerHigh + rowHigh * static_cast<float>(entries->size()) + (wide > ImGui::GetContentRegionAvail().x ? ImGui::GetStyle().ScrollbarSize : 0) + 2;
+    const float all = headerHigh + rowHigh * static_cast<float>(entries->size()) + (wide > ImGui::GetContentRegionAvail().x ? ImGui::GetStyle().ScrollbarSize : 0);
     const float room = ImGui::GetContentRegionAvail().y - 2 * ImGui::GetTextLineHeightWithSpacing(); // for what is said under it
 
     bool isMissing = false;
@@ -177,7 +191,7 @@ RecordTable::Asked RecordTable::Draw(const Gui::Speech& speech, const Shown& sho
             ImGui::AlignTextToFramePadding();
             if (ImGui::Selectable((title + "###go").c_str())) asked.goesTo = path;
             ImGui::PushFont(nullptr, Gui::kSmallSize);
-            Gui::Colored(color::kMuted, IdOf(*entry) != title ? IdOf(*entry) : std::string());
+            Gui::Colored(color::kMuted, IdOf(*entry) != title ? ids.at(path) : std::string());
             if (const std::string state = shown.stateOf(path); !state.empty()) {
                 ImGui::SameLine();
                 Gui::Colored(color::kWarning, state);
