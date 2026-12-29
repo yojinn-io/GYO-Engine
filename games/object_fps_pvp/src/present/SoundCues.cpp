@@ -249,7 +249,8 @@ StereoGains SpatialGains(const Math::Vec3 listener, const float listenerYaw, con
     // Constant power: left = cos, right = sin of (pan + 1) * pi / 4, equal at the centre.
     const float angle = (pan + 1.0F) * std::numbers::pi_v<float> * 0.25F;
     const float scale = volume * falloff * std::numbers::sqrt2_v<float>;
-    return {Math::Min(4.0F, scale * std::cos(angle)), Math::Min(4.0F, scale * std::sin(angle))};
+    // (Straight to the right the angle rounds to a hair over pi / 2, whose cosine is below 0: no gain a sound may have.)
+    return {Math::Clamp(scale * std::cos(angle), 0.0F, 4.0F), Math::Clamp(scale * std::sin(angle), 0.0F, 4.0F)};
 }
 
 std::optional<StereoGains> HeardGains(const SoundCue cue, const Math::Vec3 listener, const float listenerYaw,

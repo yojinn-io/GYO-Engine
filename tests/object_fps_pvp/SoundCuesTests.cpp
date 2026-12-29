@@ -276,6 +276,8 @@ TEST_CASE("PvP spatial gains pan by bearing with constant power and fall off wit
     CHECK(right.right == doctest::Approx(std::sqrt(2.0F)));
     const auto left = SpatialGains({0, 0, 0}, 0, {-1, 0, 0}, 1, settings);
     CHECK(left.left > left.right);
+    // Neither is below 0, straight to a side too: the mixer takes no such gain.
+    CHECK_MESSAGE((right.left >= 0.0F && right.right >= 0.0F && left.left >= 0.0F && left.right >= 0.0F), "[pvp-sound-side] " << right.left << " " << left.right);
     // Turning the listener right puts a source ahead on its left.
     const auto turned = SpatialGains({0, 0, 0}, 1.5707964F, {0, 0, 1}, 1, settings);
     CHECK(turned.left > turned.right);

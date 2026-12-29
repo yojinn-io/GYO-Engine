@@ -10094,10 +10094,10 @@ TEST_CASE("client: marks: over the ground an attack covers and no other a mark i
                 if (filled.z > whole.z - 1e-4F) full.push_back(tick);
                 if (compared) continue;
                 compared = true;
-                // A grid finer than what a body could tell, and a hair on each side of every edge.
+                // A grid finer than what a body could tell (none of it on an edge), and a hair on each side of every edge.
                 std::vector<GYO::Engine::Math::Vec3> places;
                 for (int x = -14; x <= 14; ++x) {
-                    for (int z = -14; z <= 14; ++z) places.push_back(landing + GYO::Engine::Math::Vec3{0.253F * static_cast<float>(x), 0.0F, 0.253F * static_cast<float>(z)});
+                    for (int z = -14; z <= 14; ++z) places.push_back(landing + GYO::Engine::Math::Vec3{0.253F * static_cast<float>(x) + 0.05F, 0.0F, 0.253F * static_cast<float>(z) + 0.03F});
                 }
                 const GYO::Engine::Math::Vec3 way = GYO::Engine::Math::Normalize(landing - body.feet), side{way.z, 0.0F, -way.x};
                 const float length = GYO::Engine::Math::Distance(landing, body.feet);
@@ -10176,6 +10176,8 @@ TEST_CASE("client: marks: a part is shown open in the steps a shot meets it, and
                 REQUIRE(MarksOf(client).empty());
                 const std::uint64_t since = BeginAttack(game, 0, kMonsterAt + GYO::Engine::Math::Vec3{3.5F, 0.0F, 0.0F});
                 const std::uint64_t aim = since + about + 3 - static_cast<std::uint64_t>(3 - off);
+                // (More shots than its magazine holds.)
+                for (const K::EntityId id : game.Match().Keys<PW::Magazine>()) game.Match().GetMut<PW::Magazine>(id)->rounds = 10;
                 std::map<std::uint64_t, bool> open;
                 bool pressed = false;
                 for (int frame = 0; frame < 110; ++frame) {
