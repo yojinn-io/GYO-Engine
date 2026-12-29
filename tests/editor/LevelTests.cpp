@@ -838,6 +838,57 @@ TEST_CASE("a value is set, put into a group and taken out; a kind the descriptio
     CHECK(level.Remove(990).has_value());
 }
 
+TEST_CASE("a value in one of the cases of a thing is set, and none that the case does not have") {
+    const auto root = MakeTown("level-set-case");
+    std::string description = ReadFile(kContract / "description.json");
+    const std::string raw = R"({"name": "content", "type": "raw", "label": {"ja": "中身", "en": "Contents"}})";
+    REQUIRE(description.find(raw) != std::string::npos);
+    description.replace(description.find(raw), raw.size(), R"({"name": "content", "type": "one_of", "label": {"ja": "中身", "en": "Contents"}, "fields": [], "cases": [
+          {"by": "table", "label": {"ja": "表", "en": "A table"}, "fields": [{"name": "table", "type": "reference", "label": {"ja": "表", "en": "Table"}, "list": "loot_tables"}]},
+          {"by": "rounds", "label": {"ja": "弾", "en": "Rounds"}, "fields": [{"name": "rounds", "type": "integer", "label": {"ja": "弾", "en": "Rounds"}, "min": 0}]}]})");
+    WriteFile(root / "games/object_fps_pvp/editor/description.json", description);
+    WriteFile(ContentFolder(root) / kPath, R"({"version": 1, "objects": [{"id": 201, "set": "pickups", "data": {"at": [2, 1, 3], "yaw": 0, "content": {"table": "rare"}}}]})");
+    Session session = Open(root);
+    REQUIRE(session.level.Set(201, "content.table", "\"crate\"").has_value());
+    CHECK(Data(session.level, 201).find(R"("content":{"table":"crate"})") != std::string::npos);
+    CHECK_FALSE(session.level.Set(201, "content.slots", "5").has_value());
+    REQUIRE(session.level.Set(201, "content", R"({"rounds": 5})").has_value());
+    CHECK(session.level.Set(201, "content.rounds", "6").has_value());
+}
+
+TEST_CASE("a new thing has what its record says it needs, once the records are known") {
+    const auto root = MakeTown("level-new-by-record");
+    std::string description = ReadFile(kContract / "description.json");
+    const std::string raw = R"({"name": "content", "type": "raw", "label": {"ja": "中身", "en": "Contents"}})";
+    REQUIRE(description.find(raw) != std::string::npos);
+    const std::string kinds = ReadFile(kContract / "data/description.json");
+    const std::string end = "\n        ]}";
+    const std::size_t from = kinds.find(R"({"name": "content", "type": "one_of")");
+    description.replace(description.find(raw), raw.size(), kinds.substr(from, kinds.find(end, from) + end.size() - from));
+    description.erase(description.rfind('}'));
+    description += ", " + kinds.substr(kinds.find("\"records\""));
+    WriteFile(root / "games/object_fps_pvp/editor/description.json", description);
+    Session session = Open(root);
+    Level& level = session.level;
+    Project project = level.Game();
+    project.lists["items"] = {"nails"};
+    level.Use(std::make_shared<const Project>(project));
+    const auto made = [&] {
+        const auto id = Need(level.Add("pickups", {{2, 1, 12}, 0.0}));
+        return std::pair(Data(level, id), level.Check().size());
+    };
+    const auto [bare, unsaid] = made();
+    CHECK(bare.find("count") == std::string::npos);
+    CHECK(unsaid == 0);
+    const auto record = std::make_shared<const GYO::Engine::Json::Document>(Need(GYO::Engine::Json::Parse(R"({"stack": 50})")));
+    project.recordAt = [record](const std::string&, bool, std::string_view) { return std::optional(*record->Root().AsObject()); };
+    level.Use(std::make_shared<const Project>(std::move(project)));
+    CHECK(level.Check().size() == 1); // the one from before
+    const auto [whole, said] = made();
+    CHECK(whole.find(R"({"item":"nails","count":1})") != std::string::npos);
+    CHECK(said == 1);
+}
+
 TEST_CASE("the command line does one thing to a map, saves it through the game's check and says how it went") {
     const auto root = MakeTown("level-commands");
     WriteFile(root / "build/target/_build/core/content/object_fps_pvp/bake.json",

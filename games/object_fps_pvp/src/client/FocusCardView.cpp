@@ -60,7 +60,7 @@ K::SystemResult UseFocus(K::ResMut<ClientControls> controls, K::Res<FocusCard> c
     std::visit(PW::Overloaded{[](const OpensNothing&) {},
                               [&](const OpensContainer&) {
                                   ++controls->searchesAsked;
-                                  opened->target = *card->target;
+                                  opened->things = {*card->target};
                               },
                               [&](const OpensTalk& talk) {
                                   visit.Get() = MerchantVisit{talk.merchant, 0, std::nullopt, {}};
@@ -69,7 +69,7 @@ K::SystemResult UseFocus(K::ResMut<ClientControls> controls, K::Res<FocusCard> c
                               [&](const OpensStash&) { page->Request(GamePage::Stash); },
                               [&](const OpensWayOut&) {
                                   ++controls->exitsAsked;
-                                  opened->target = 0;
+                                  opened->things.clear();
                               }},
                focus->face->opens);
     return {};

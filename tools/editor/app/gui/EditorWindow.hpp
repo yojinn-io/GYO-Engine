@@ -124,8 +124,8 @@ private:
     [[nodiscard]] Workspace WorkspaceOf(const Project& project) const;
     // The data of the game as it is now, where it was looked at.
     void ReadData();
-    // The map's things can refer to a record as soon as there is one, saved or not.
-    void ShareLists();
+    // The map knows the records as they are, saved or not: its things refer to them, and what they need depends on them.
+    void ShareRecords();
     // Where all that is open is kept; of the map alone when one leaves only that.
     [[nodiscard]] KeptIn WhereKept(bool ofMapAlone = false) const;
     // Shows what the problem is about, in the workspace that has it.
@@ -184,6 +184,7 @@ private:
     std::optional<std::string> dialogError_;
 
     std::shared_ptr<const Project> project_;
+    std::shared_ptr<const data::Records> shared_; // those the project has
     std::optional<Workspace> workspace_;
     std::optional<Watch> sources_;
     bool rereads_ = false;            // they changed

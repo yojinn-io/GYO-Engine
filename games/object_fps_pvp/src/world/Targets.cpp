@@ -2,7 +2,7 @@
 
 #include "object_fps_pvp/sim/CombatRules.hpp"
 
-#include "world/FieldTable.hpp"
+#include "world/SceneFields.hpp"
 #include "world/Placeables.hpp"
 #include "world/Wielding.hpp"
 #include "object_fps_pvp/world/Components.hpp"
@@ -131,19 +131,12 @@ const FieldTable<TargetFields>& TargetTable() {
                     {.range = {.min = 0.0}, .initial = 3.0, .unit = "s", .refusal = "reset_seconds is negative"})
             .Choice("overhead", &TargetFields::bar, {"体力バーの表示", "Health bar"},
                     {{"engaged", TargetBar::Engaged, {"撃たれたとき", "When shot"}}, {"always", TargetBar::Always, {"いつも", "Always"}}})
-            .Text("name", &TargetFields::name, {"名前", "Name"}, kMaxTargetNameBytes)
+            .Text("name", &TargetFields::name, {"名前", "Name"}, {.maxBytes = kMaxTargetNameBytes})
             .Color("color", &TargetFields::color, {"色", "Color"}, {0.8, 0.2, 0.2});
     return table;
 }
 
-std::optional<SceneData> ReadTarget(const Json::ObjectView& data, const SceneTables& tables, std::string& error) {
-    TargetFields read;
-    try {
-        read = TargetTable().Read(data, tables, "a target");
-    } catch (const std::runtime_error& failure) {
-        error = failure.what();
-        return std::nullopt;
-    }
+SceneData TargetObject(const TargetFields& read) {
     const TargetShape shape{.at = read.at,
                             .yaw = read.yaw,
                             .size = read.size,
@@ -164,11 +157,14 @@ std::optional<SceneData> ReadTarget(const Json::ObjectView& data, const SceneTab
                      }};
 }
 
+std::optional<SceneData> ReadTarget(const Json::ObjectView& data, const SceneTables& tables, SceneProblem& problem) {
+    return ReadObject(TargetTable(), data, tables, "a target", problem, &TargetObject);
+}
+
 } // namespace
 
 Placeable PlaceableTarget() {
-    return {.kind = kTargetsKind,
-            .label = {"的", "Target"},
+    return {.label = {"的", "Target"},
             .icon = "target",
             .firstId = 101,
             .at = "at",

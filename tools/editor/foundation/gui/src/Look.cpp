@@ -80,6 +80,11 @@ void BesideIfRoom(const std::string& text) {
     if (ImGui::GetItemRectMax().x + ImGui::GetStyle().ItemSpacing.x + ButtonWidth(text) <= right) ImGui::SameLine();
 }
 
+bool Contains(const std::string_view text, const std::string_view part) {
+    const auto lower = [](const char c) { return c >= 'A' && c <= 'Z' ? static_cast<char>(c - 'A' + 'a') : c; };
+    return part.empty() || !std::ranges::search(text, part, {}, lower, lower).empty();
+}
+
 std::string Metres(const double number) {
     std::array<char, 32> text{};
     static_cast<void>(std::snprintf(text.data(), text.size(), "%.4g m", number));

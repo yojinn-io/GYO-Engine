@@ -23,6 +23,7 @@ inline constexpr ImU32 kSoft = IM_COL32(238, 242, 247, 255);
 inline constexpr ImU32 kGreen = IM_COL32(47, 125, 87, 255);
 inline constexpr ImU32 kGreenSoft = IM_COL32(225, 236, 230, 255);
 inline constexpr ImU32 kBlue = IM_COL32(41, 98, 184, 255);
+inline constexpr ImU32 kBlueSoft = IM_COL32(231, 238, 249, 255);
 inline constexpr ImU32 kChosen = IM_COL32(255, 138, 31, 255);
 inline constexpr ImU32 kError = IM_COL32(198, 40, 40, 255);
 inline constexpr ImU32 kWarning = IM_COL32(166, 98, 14, 255);
@@ -49,6 +50,8 @@ struct Speech final {
     [[nodiscard]] const std::string& operator()(const LocalText& text) const { return text.In(language); }
 };
 
+// Without minding capital letters; every text has an empty part.
+[[nodiscard]] bool Contains(std::string_view text, std::string_view part);
 // A length in metres, to four digits.
 [[nodiscard]] std::string Metres(double number);
 [[nodiscard]] ImU32 ColorOf(Severity severity) noexcept;
