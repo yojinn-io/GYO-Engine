@@ -2,8 +2,8 @@
 
 // How a changing sky (Skies.hpp, Sky::course) looks at a moment of the round (v8-product-pvp-black-hole-sky declaration
 // 2.1 and 3): how much of the leg's time limit is gone says which two looks it is between, and everything a look has is
-// mixed by how far between them it is (its numbers along a smooth curve through all the looks); the fog likewise, by its own list. The data knows no seconds: a shorter limit goes
-// through the same looks faster.
+// mixed by how far between them it is (its numbers along a smooth curve through all the looks); the fog likewise, by its
+// own list. The round's part of the data knows no seconds: a shorter limit goes through the same looks faster.
 
 #include "object_fps_pvp/present/Skies.hpp"
 

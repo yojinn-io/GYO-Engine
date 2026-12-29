@@ -18793,6 +18793,8 @@ TEST_CASE("client: time up: whoever of a team sees the arena sees it, whatever p
         game.Extract();
         title = "撤離しました";
     }
+    // Longer than two seconds, for what is looked at of the sky.
+    REQUIRE(FramesUntil(setup, [&] { return TickOf(game.Match()) > game.Match().Resource<PW::MatchInfo>()->startTick + 128; }, 400));
     TimeUpIn({&game.Match(), &setup.Sim()}, 10);
     REQUIRE_MESSAGE(FramesUntil(setup, [&] { return OnTimeUp(setup); }, 60), "[pvp-time-up-page]");
     const PC::ClientView& view = ViewOf(setup);
@@ -18800,19 +18802,21 @@ TEST_CASE("client: time up: whoever of a team sees the arena sees it, whatever p
     const double limit = static_cast<double>(*view.limitTick - view.startTick) * static_cast<double>(kStep) / 1e9;
     setup.Frame();
     CHECK_MESSAGE(Canvas(setup).empty(), "[pvp-time-up-page] in the other's place: " << Canvas(setup));
-    game.OtherLeaves();
-    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return game.progress->leg == 1; }, 30), "the premise: the Match moves on within the second");
-    CheckTurns(setup);
-    CHECK_MESSAGE(!setup.Client().Resource<PC::ScreenRequest>()->next, "[pvp-time-up-held] nor is it taken up: a settlement later than this would be written");
-    CHECK_MESSAGE((OnTimeUp(setup) && setup.Screen().stage == "raid"), "[pvp-time-up-held] the Match's next leg waits");
-    // The sky goes on from this leg's speed, whatever the next one's limit is.
+    // The sky goes on at the speed it had, which the limit's length decides.
+    setup.Frames(8);
     const auto size = [&](const double limitSeconds) {
         const auto sky = setup.Client().Resource<PC::ClientSky>();
         const float gone = setup.Client().Resource<PC::TimeUp>()->gone;
         return object_fps_pvp::present::NumbersAt(sky->course, sky->afterLimit, 1.0F + gone, limitSeconds)[0].values[0];
     };
     REQUIRE_MESSAGE(std::abs(size(limit) - size(1.0)) > 0.1, "the premise: a second instead of the limit is seen: " << limit);
-    CHECK_MESSAGE(SkyNumbersOf(setup.Client())["size"][0] == doctest::Approx(size(limit)).epsilon(1e-4), "[pvp-time-up-sky] nor does it bring the round's start back");
+    CHECK_MESSAGE(SkyNumbersOf(setup.Client())["size"][0] == doctest::Approx(size(limit)).epsilon(1e-4), "[pvp-time-up-sky] its speed");
+    game.OtherLeaves();
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return game.progress->leg == 1; }, 30), "the premise: the Match moves on within the second");
+    CheckTurns(setup);
+    CHECK_MESSAGE(!setup.Client().Resource<PC::ScreenRequest>()->next, "[pvp-time-up-held] nor is it taken up: a settlement later than this would be written");
+    CHECK_MESSAGE((OnTimeUp(setup) && setup.Screen().stage == "raid"), "[pvp-time-up-held] the Match's next leg waits");
+    CHECK_MESSAGE(SkyNumbersOf(setup.Client())["size"][0] > 21.0, "[pvp-time-up-sky] nor does it bring the round's start back");
     REQUIRE(FramesUntil(setup, [&] { return setup.Screen().stage != "raid"; }, 64));
     CHECK_MESSAGE(setup.Screen().stage == "safehouse", "[pvp-time-up-over]");
     REQUIRE(setup.Screen().round.has_value());

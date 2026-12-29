@@ -36,7 +36,6 @@ constexpr float kBehindAll = 1000.0F;
 // The moment of the round that is shown (none: nothing yet).
 struct ShownMoment final {
     std::optional<float> progress;
-    double limitSeconds = 1.0;
 };
 
 // The leg's time limit (1 without one: the moment stays 0, so any does).
@@ -63,8 +62,6 @@ K::SystemResult ShowSkyBox(K::Res<ClientSky> sky, K::Res<ClientView> sim, K::Res
         place->translation = camera.Read().translation + Math::Rotate(camera.Read().rotation, {0.0F, 0.0F, kBehindAll});
     }
     const float progress = MomentNow(*sim, *timeUp);
-    // After the limit the Match may be on its next leg already, whose limit is not this sky's.
-    if (!timeUp->since) shown->limitSeconds = LimitSecondsOf(*sim);
     if (shown->progress == progress) return {};
     // One whose shader or picture did not load is never complete: the box stays unseen, and the clear colour shows.
     if (!shown->progress && !view->Ready({sky->material}).complete) return {};
@@ -74,7 +71,7 @@ K::SystemResult ShowSkyBox(K::Res<ClientSky> sky, K::Res<ClientView> sim, K::Res
     auto layers = drawn.GetMut<R::RenderLayers>(kSkyBox);
     if (!on || !layers) return {};
     if (!shown->progress) layers->mask = 1U << kWorldLayer;
-    on->material = WithNumbers(*material, present::NumbersAt(sky->course, sky->afterLimit, progress, shown->limitSeconds));
+    on->material = WithNumbers(*material, present::NumbersAt(sky->course, sky->afterLimit, progress, LimitSecondsOf(*sim)));
     shown->progress = progress;
     return {};
 }

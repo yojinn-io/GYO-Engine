@@ -9,6 +9,7 @@
 #include <cmath>
 #include <cstddef>
 #include <fstream>
+#include <iterator>
 #include <optional>
 #include <sstream>
 #include <string>
@@ -236,7 +237,7 @@ TEST_CASE("PvP sky course: the looks after the limit are read, and go on from th
     CHECK_MESSAGE((size(0.5F) == 1.0 && scale(0.5F) == 1.0F), "[pvp-after-limit-mix] the round's");
     CHECK_MESSAGE((size(1.0F) == 1.0 && scale(1.0F) == 1.0F && density(1.0F) == 0.02F), "[pvp-after-limit-mix] from the last look");
     CHECK_MESSAGE((size(1.25F) == doctest::Approx(1.625) && scale(1.25F) == 0.75F && density(1.125F) == doctest::Approx(0.04F)), "[pvp-after-limit-mix]");
-    CHECK_MESSAGE((size(1.5F) == 3.0 && size(1.75F) == doctest::Approx(5.625) && scale(1.75F) == 0.25F), "[pvp-after-limit-mix]");
+    CHECK_MESSAGE((size(1.5F) == 3.0 && size(1.75F) == doctest::Approx(5.4375) && scale(1.75F) == 0.25F), "[pvp-after-limit-mix]");
     CHECK_MESSAGE((size(2.0F) == 9.0 && scale(2.0F) == 0.0F && density(2.0F) == 0.06F), "[pvp-after-limit-mix] and stays there");
     CHECK_MESSAGE(MomentOf(sky.course, std::nullopt, 1.5F).looks.data() == sky.course.data(), "[pvp-after-limit-mix] none: the course's last look stays");
     for (const SkyLook& look : sky.afterLimit->looks) CHECK_MESSAGE(look.light.diffuse == "d", "[pvp-after-limit-read] the last look's light");
@@ -307,8 +308,8 @@ TEST_CASE("PvP sky course: the shipped black hole grows from the start until it 
     constexpr double kFrame = 1.0 / 60.0;
     constexpr double kFactor = 1.3;
     constexpr double kUnseen = 0.5;
-    // From here on it may slow down: the last fifth of a second before all is black, when most of what is seen is the hole.
-    constexpr double kNearlyAll = 150.0;
+    // Ever faster, or nearly: a little slower than it has been, over many seconds, is not seen as standing still.
+    constexpr double kSlowest = 0.85;
     const double after = sky->afterLimit->seconds;
     for (const double limit : {900.0, 120.0, 30.0}) {
         CAPTURE(limit);
@@ -319,19 +320,21 @@ TEST_CASE("PvP sky course: the shipped black hole grows from the start until it 
         std::optional<double> speed;
         double least = 1e9;
         double jump = -1e9;
-        double brake = -1e9;
+        double slowest = 1.0;
+        double fastest = 0.0;
         for (int frame = 1; frame * kFrame < covered; ++frame) {
             const double now = NumbersAt(sky->course, sky->afterLimit, momentAt(frame * kFrame), limit)[radius].values[0];
             const double grows = (now - size) / kFrame;
             least = std::min(least, grows);
             if (speed) jump = std::max(jump, grows - kFactor * *speed);
-            if (speed && now < kNearlyAll) brake = std::max(brake, *speed - kFactor * grows);
+            fastest = std::max(fastest, grows);
+            slowest = std::min(slowest, grows / fastest);
             size = now;
             speed = grows;
         }
         CHECK_MESSAGE(least > 0.0, "[pvp-course-shipped-hole] it stops: " << least);
         CHECK_MESSAGE(jump <= kUnseen, "[pvp-course-shipped-hole] it is suddenly faster by " << jump);
-        CHECK_MESSAGE(brake <= kUnseen, "[pvp-course-shipped-hole] it is suddenly slower by " << brake);
+        CHECK_MESSAGE(slowest >= kSlowest, "[pvp-course-shipped-hole] it slows down to " << slowest);
         CHECK_MESSAGE(NumbersAt(sky->course, sky->afterLimit, momentAt(covered), limit)[radius].values[0] == 180.0, "[pvp-course-shipped-hole] the whole sky");
 
         // The fog about the limit, and to the end: no thinner than it was, and no other colour at once.

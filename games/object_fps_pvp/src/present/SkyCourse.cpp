@@ -46,6 +46,25 @@ double SpeedOn(const double before, const double beforeLong, const double after,
     return (weightBefore + weightAfter) / (weightBefore / before + weightAfter / after);
 }
 
+// The speed on every point of a curve, by the straight ways' speeds and how long they are (two at least).
+std::vector<double> SpeedsOn(const std::vector<double>& straight, const std::vector<double>& longs) {
+    const std::size_t last = straight.size();
+    if (last == 1) return {straight[0], straight[0]};
+    std::vector<double> speeds(last + 1);
+    for (std::size_t i = 1; i < last; ++i) speeds[i] = SpeedOn(straight[i - 1], longs[i - 1], straight[i], longs[i]);
+    // The ends have one way only: the speed with which the curve is not bent there, so that it neither starts nor ends slower.
+    speeds.front() = (3.0 * straight.front() - speeds[1]) / 2.0;
+    speeds.back() = (3.0 * straight.back() - speeds[last - 1]) / 2.0;
+    // Before a much faster way the mean is so fast that the slower one, whose length is given, would first slow down to make
+    // up for it. This is the most with which it does not.
+    for (std::size_t i = 1; i < last; ++i) {
+        if (std::abs(straight[i]) <= std::abs(straight[i - 1])) continue;
+        const double most = 3.0 * straight[i - 1] - 2.0 * speeds[i - 1];
+        if (most * straight[i - 1] > 0.0 && std::abs(speeds[i]) > std::abs(most)) speeds[i] = most;
+    }
+    return speeds;
+}
+
 } // namespace
 
 float CourseProgress(const std::uint64_t tick, const std::uint64_t startTick, const std::optional<std::uint64_t> limitTick) noexcept {
@@ -76,20 +95,19 @@ std::vector<SkyNumbers> NumbersAt(const std::span<const SkyLook> course, const s
     const auto to = static_cast<std::size_t>(std::distance(timed.begin(), next));
     const std::size_t from = to - 1;
     std::vector<SkyNumbers> mixed = timed[from].look->numbers;
-    const auto longIs = [&](const std::size_t part) { return timed[part + 1].at - timed[part].at; };
-    const double share = (now - timed[from].at) / longIs(from);
+    std::vector<double> longs(timed.size() - 1);
+    for (std::size_t part = 0; part < longs.size(); ++part) longs[part] = timed[part + 1].at - timed[part].at;
+    std::vector<double> straight(longs.size());
+    const double share = (now - timed[from].at) / longs[from];
+    const double rest = 1.0 - share;
     for (std::size_t i = 0; i < mixed.size(); ++i) {
         for (std::size_t k = 0; k < mixed[i].values.size(); ++k) {
             const auto value = [&](const std::size_t look) { return timed[look].look->numbers[i].values[k]; };
-            const auto straight = [&](const std::size_t part) { return (value(part + 1) - value(part)) / longIs(part); };
-            // At an end of the curve there is only one way.
-            const double here = straight(from);
-            const double leaving = from == 0 ? here : SpeedOn(straight(from - 1), longIs(from - 1), here, longIs(from));
-            const double coming = to + 1 == timed.size() ? here : SpeedOn(here, longIs(from), straight(to), longIs(to));
+            for (std::size_t part = 0; part < longs.size(); ++part) straight[part] = (value(part + 1) - value(part)) / longs[part];
+            const std::vector<double> speeds = SpeedsOn(straight, longs);
             // The cubic with these values and speeds at its two ends, from the straight way between them.
-            const double rest = 1.0 - share;
             mixed[i].values[k] = std::lerp(value(from), value(to), share) +
-                                 share * rest * longIs(from) * (rest * (leaving - here) - share * (coming - here));
+                                 share * rest * longs[from] * (rest * (speeds[from] - straight[from]) - share * (speeds[to] - straight[from]));
         }
     }
     return mixed;
