@@ -8,16 +8,17 @@
 #include "object_fps_pvp/world/GameSystems.hpp"
 #include "object_fps_pvp/world/Interaction.hpp"
 #include "object_fps_pvp/world/ItemRequests.hpp"
+#include "object_fps_pvp/world/MonsterLoot.hpp"
 #include "object_fps_pvp/world/PlayerActions.hpp"
 #include "object_fps_pvp/world/Search.hpp"
 #include "object_fps_pvp/world/Sight.hpp"
+#include "world/DropPlace.hpp"
 #include "world/GroundDerived.hpp"
 #include "world/Wielding.hpp"
 
 #include "engine/authority/Registrations.hpp"
 #include "engine/base/Assert.hpp"
 #include "engine/physics_3d/Collider.hpp"
-#include "engine/physics_3d/SpatialQuery.hpp"
 #include "engine/rollback/Registrations.hpp"
 #include "engine/world_time/TimeTypes.hpp"
 
@@ -39,38 +40,13 @@ namespace WT = GYO::Engine::WorldTime;
 
 namespace {
 
-// Where an item a player drops lands (declaration 4.3.4): drop_distance before its feet along its facing, facing as it
-// does; a wall between (the walls a shot meets, from the feet raised by the body's radius), a portal's doorway (it stays on
-// the player's side) or the bounds of where the player is past there -- the arena's, or its portal room's: at its feet. Either way its height is the first face below (a wall's top or the floor plane), looked for from
-// that raised height down to the kill height; none: its feet's. (A player in the air drops onto what is below it.)
-Base::Result<OnGround, P::Physics3dError> DropPlace(const Walls& walls, const GameRules& rules, const CharacterKindId kind, const PlayerBody& body) {
-    const float radius = KindOf(rules, kind).bodySize.radius;
-    const float distance = rules.tables.groundItems.dropDistance;
-    const Math::Vec3 ahead = sim::ViewDirection(body.yaw, 0.0F);
-    const Math::Vec3 raised = body.feet + Math::Vec3{0.0F, radius, 0.0F};
-    Math::Vec3 at = body.feet + ahead * distance;
-    const Math::Ray way{raised, ahead};
-    const PortalPair* in = rules.portalRooms.At(body.feet);
-    const bool outside = in != nullptr ? !in->room.Holds(at) : at.x < 0.0F || at.x > rules.arena.width || at.z < 0.0F || at.z > rules.arena.depth;
-    bool blocked = outside || rules.portalRooms.Ahead(way, distance).has_value();
-    if (!blocked) {
-        auto wall = P::CastRay(walls, way, distance);
-        if (!wall) return Base::Err(std::move(wall).error());
-        blocked = wall->has_value();
-    }
-    if (blocked) at = body.feet;
-    auto floor = GroundUnder(walls, rules, Math::Vec3{at.x, body.feet.y, at.z}, radius);
-    if (!floor) return Base::Err(std::move(floor).error());
-    return OnGround{*floor, body.yaw};
-}
-
 // The players as the moves read and write them: whose each is (a request is its user's), where it stands (a drop),
 // whether it lives, when it last picked something up; what it searches and what has been revealed to it
 // (world/Search.hpp). A change of the weapon in hand is SwitchWeapons' (declaration 4.3); a move only renames
 // the slot in hand when the weapon there changes weapon slots (HandFollows).
 using MovePlayers = K::Query<K::Read<Owner>, K::Read<CharacterKindId>, K::Read<PlayerBody>, K::Read<PlayerCombat>, K::Write<PickupRecord>, K::Write<Searching>, K::Write<Revealed>>;
 using MoveCommands = K::CommandsFor<K::Inserts<ItemIn, OnGround, Stack>,
-                                    K::Removes<ItemIn, OnGround, T::Transform, P::Collider, Sensor, Interactable, InteractionReach>>;
+                                    K::Removes<ItemIn, OnGround, T::Transform, P::Collider, Sensor, Interactable, InteractionReach, MonsterRemains>>;
 
 using MoveStacks = K::Query<K::Write<Stack>>;
 // The items one step moves (world/ItemStep.hpp), read through the System's Queries.
@@ -329,7 +305,11 @@ void Commit(const MoveItemStep& itemStep, ItemCommit& commit, MoveStacks& stacks
             stacks.GetMut<Stack>(change.item)->count = *now.count;
         }
     }
-    for (const K::EntityId item : itemStep.TakenOffGround()) commit.taken.Send(TakenOffGround{item});
+    for (const K::EntityId item : itemStep.TakenOffGround()) {
+        // What a monster left and somebody took is theirs: it goes no more when the monster's things do.
+        commit.commands.Remove<MonsterRemains>(item);
+        commit.taken.Send(TakenOffGround{item});
+    }
 }
 
 // The authority, FixedUpdate/PostUpdate after JudgeInteractions: every move of an item -- E at an item on the ground

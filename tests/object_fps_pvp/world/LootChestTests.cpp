@@ -23,23 +23,6 @@ namespace sim = object_fps_pvp::sim;
 
 namespace {
 
-// An item as (its slot, its definition, rounds, count).
-using Lying = std::tuple<std::uint32_t, std::uint32_t, std::uint32_t, std::uint32_t>;
-
-// What lies in a holder's slots, by slot.
-std::vector<Lying> In(K::World& world, const K::EntityId holder) {
-    std::vector<Lying> lying;
-    for (const K::EntityId id : world.Keys<PW::ItemIn>()) {
-        const PW::ItemIn& in = *world.Get<PW::ItemIn>(id);
-        if (in.holder != holder) continue;
-        const PW::Magazine* magazine = world.Get<PW::Magazine>(id);
-        const PW::Stack* stack = world.Get<PW::Stack>(id);
-        lying.emplace_back(in.slot, world.Get<PW::Item>(id)->definition, magazine != nullptr ? magazine->rounds : 0, stack != nullptr ? stack->count : 0);
-    }
-    std::sort(lying.begin(), lying.end());
-    return lying;
-}
-
 // What the chest's table gives with the World's seed: each item in the next slot from the first.
 std::vector<Lying> Rolled(K::World& world, const K::EntityId chest) {
     const PW::GameRules& rules = *world.Resource<PW::GameRules>();
@@ -50,14 +33,6 @@ std::vector<Lying> Rolled(K::World& world, const K::EntityId chest) {
                            made.stack ? made.stack->count : 0);
     }
     return lying;
-}
-
-K::EntityId SlotOf(K::World& world, const K::EntityId holder, const std::uint32_t slot) {
-    for (const K::EntityId id : world.Keys<PW::ItemIn>()) {
-        const PW::ItemIn& in = *world.Get<PW::ItemIn>(id);
-        if (in.holder == holder && in.slot == slot) return id;
-    }
-    return 0;
 }
 
 // The input that looks from a player's eye at the middle of the chest.

@@ -24,16 +24,7 @@ namespace {
 
 // What a chest's table gives, each item in the next slot from the first.
 CarriedPlan PlanChest(const GameRules& rules, const LootChest& chest, const Container& container, const LootKey& key) {
-    CarriedPlan plan;
-    for (ItemInstance& made : RollLoot(rules.loot, TablesOf(rules), chest.table, key)) {
-        PlannedItem item;
-        item.item = made.item;
-        item.slot = static_cast<std::uint32_t>(plan.items.size()) + 1;
-        item.weapon = made.weapon;
-        item.magazine = std::move(made.magazine);
-        item.stack = std::move(made.stack);
-        plan.items.push_back(std::move(item));
-    }
+    CarriedPlan plan = PlanFromFirstSlot(RollLoot(rules.loot, TablesOf(rules), chest.table, key));
     GYO_ASSERT(plan.items.size() <= SlotsOf(rules, container).size() && "a chest's table fits its slots (ReadChest)");
     return plan;
 }

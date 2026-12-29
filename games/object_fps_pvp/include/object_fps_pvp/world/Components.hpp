@@ -380,7 +380,8 @@ void HashValue(K::Hasher& h, const OnGround& v);
 // dead held itself -- each such item's ItemIn names the corpse with the slot it had, and what is inside a container
 // stays in it. character: the dead's kind (CharacterKindId), whose equipment slots are the corpse's; user: the dead
 // player's user (0: not a player), so a Client draws no corpse while that player still lies dead; at: on the floor
-// under the dead body; yaw: which way it lay; tick: the step it was left, where its death clip starts. Decision data,
+// under the dead body; yaw: which way it lay; tick: the step it was left, where its death clip starts; of: the entity that
+// died (a Client draws a monster's body or its corpse, never both; two dead of one step are told apart by nothing else). Decision data,
 // written once, never rolled back, replicated to everyone (what is on it is hidden: ShowPlayers).
 struct Corpse final {
     std::uint32_t character = 0;
@@ -388,9 +389,10 @@ struct Corpse final {
     Math::Vec3 at{};
     float yaw = 0.0F;
     std::uint64_t tick = 0;
+    K::EntityId of = 0;
     friend bool operator==(const Corpse& a, const Corpse& b) noexcept {
         return a.character == b.character && a.user == b.user && a.at.x == b.at.x && a.at.y == b.at.y && a.at.z == b.at.z &&
-               a.yaw == b.yaw && a.tick == b.tick;
+               a.yaw == b.yaw && a.tick == b.tick && a.of == b.of;
     }
 };
 void HashValue(K::Hasher& h, const Corpse& v);
