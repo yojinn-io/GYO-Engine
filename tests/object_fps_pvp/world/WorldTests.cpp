@@ -117,14 +117,17 @@ namespace {
 // A Client the game did not make: what it sends of its inputs goes through `change` first. Its own World plays them as
 // they were given, so what comes of the change is the Match's alone.
 void SendChanged(K::World& client, const std::function<void(PW::PlayerInput&)>& change) {
+    int changed = 0;
     for (const auto& entry : client.Resource<N::NetWorldLink>()->registry->inputs) {
         if (entry->key != K::KeyOf<PW::PlayerInput>()) continue;
+        ++changed;
         auto& codec = static_cast<N::InputOptions<PW::PlayerInput>*>(const_cast<void*>(entry->options.get()))->codec;
         codec.encode = [encode = codec.encode, change](N::NetWriter& writer, PW::PlayerInput input) {
             change(input);
             encode(writer, input);
         };
     }
+    REQUIRE(changed == 1);
 }
 
 } // namespace
@@ -174,12 +177,15 @@ TEST_CASE("world: an input with a number that is not finite is dropped at the Ma
     };
     REQUIRE(unread() == 0);
     const std::uint32_t senderShots = shots(sender), otherShots = shots(other);
-    bool reached = false;
+    bool reached = false, turned = false;
     for (int i = 0; i < 30; ++i) {
         session.Frame({i < 10 ? sent : looks, i == 5 ? firing(aims) : aims});
         reached = reached || match.Get<PW::PlayerInput>(sender)->Held(PW::kHoldReadyToGo);
+        const PW::PlayerBody& body = *match.Get<PW::PlayerBody>(sender);
+        turned = turned || !std::isfinite(body.yaw) || !std::isfinite(body.pitch);
     }
     CHECK_MESSAGE(!reached, "[pvp-input-finite] none of the bad inputs is played");
+    CHECK_MESSAGE(!turned, "[pvp-input-finite] the body's view stays a direction");
     CHECK_MESSAGE(shots(sender) == senderShots, "[pvp-input-finite] nor what they press");
     CHECK_MESSAGE(unread() > 0, "[pvp-input-finite] they are counted as unreadable");
     CHECK_MESSAGE(shots(other) == otherShots + 1, "[pvp-input-finite-other] the other player plays on");

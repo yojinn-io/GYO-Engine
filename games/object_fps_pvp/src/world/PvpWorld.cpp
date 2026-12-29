@@ -349,7 +349,8 @@ N::InputOptions<PlayerInput> InputOptions() {
                      },
                      [](N::NetReader& r, PlayerInput& v) {
                          // The bytes are whatever a Client sends. A number that is not finite would become the body's
-                         // view, and a ray along that is a program error to the physics: one Client would end the match.
+                         // step or its view, and a ray along that view is a program error to the physics: one Client would
+                         // end the match.
                          const auto number = [&r](float& value) { return r.Value(value) && std::isfinite(value); };
                          return number(v.forward) && number(v.right) && number(v.yaw) && number(v.pitch) &&
                                 r.Value(v.present) && r.Value(v.presses) && r.Value(v.holds) && r.Value(v.select);
