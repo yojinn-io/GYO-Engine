@@ -9,12 +9,14 @@
 
 #include "object_fps_pvp/world/Scene.hpp"
 #include "object_fps_pvp/world/ContentCheck.hpp"
+#include "object_fps_pvp/world/Merchants.hpp"
 
 #include "engine/json/Document.hpp"
 #include "engine/json/Writer.hpp"
 
 #include <algorithm>
 #include <filesystem>
+#include <iterator>
 #include <optional>
 #include <string>
 #include <vector>
@@ -247,6 +249,19 @@ TEST_CASE("world: check: the shipped files are right, the merchants too; one not
     REQUIRE(all.size() > 15);
     PW::ContentRead read = content.Read(given);
     Same(Problems(read), {}, "the shipped files");
+    // Of two files with one line id the later is wrong, and the editor takes the order of the description's records for the
+    // order they are read in.
+    Paths indexes;
+    const auto description = Json::Parse(ContentFolder::ReadText(PVP_DESCRIPTION));
+    REQUIRE(description.has_value());
+    const auto records = description.value().Root().AsObject().value().Find("records")->AsArray().value();
+    for (const auto record : records) {
+        const auto files = record.AsObject().value().Find("files")->AsObject().value();
+        indexes.emplace_back(files.Find("index")->AsString().value());
+    }
+    Paths readIndexes;
+    std::ranges::copy_if(read.checked, std::back_inserter(readIndexes), [&](const std::string& path) { return std::ranges::find(indexes, path) != indexes.end(); });
+    Same(readIndexes, indexes, "the lists are read in the records' order");
     std::ranges::sort(read.checked);
     std::ranges::sort(all);
     Same(read.checked, all, "the shipped files are checked");
@@ -387,10 +402,22 @@ TEST_CASE("world: check: an effect that is wrong stops the reading, by its membe
     twice.text.replace(twice.text.find("other"), 5, "another");
     stops(twice, "name.line");
 
+    // The list itself.
+    const PW::ContentRead broken = content.Read({{index.path, "{}"}, slow, item});
+    Same(Problems(broken), {index.path + " "}, "a list that does not read");
+    Same(Unread(broken), {slow.path + " < " + index.path, item.path + " < " + index.path}, "what waits for the list");
+    Same(Problems(content.Read({index, slow})), {index.path + " effects[1]"}, "a list that names a file not there");
+
     const PW::ReplacedFile taken = effect("quick", "item.nail_ammo.name", "200");
     Same(Problems(content.Read({index, slow, taken})), {item.path + " name.line"}, "an effect's line in an item");
     Same(Problems(content.Read({index, slow, effect("quick", "outfitter.greeting", "200")})), {"merchants/outfitter/merchant.json greeting.line"},
          "an effect's line in a merchant");
+    // The Client loads the merchants on its own, by the same rule.
+    PW::GameContent game = *ShippedContent();
+    std::string error;
+    CHECK_MESSAGE(PW::LoadMerchants(PVP_CONTENT_ROOT, game, error).has_value(), "[pvp-effect-check] " << error);
+    game.effects.push_back({.id = "quick", .name = {"outfitter.greeting", "other"}, .every = {}, .changes = object_fps_pvp::sim::EffectChanges{200}});
+    CHECK_FALSE_MESSAGE(PW::LoadMerchants(PVP_CONTENT_ROOT, game, error).has_value(), "[pvp-effect-check] an effect's line, as a merchant is loaded alone");
 }
 
 TEST_CASE("world: check: a line id with another text is said of the later file: an item's before a merchant's, a merchant's in the list's order") {

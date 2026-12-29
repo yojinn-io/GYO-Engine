@@ -4,6 +4,7 @@
 #include "data/JsonFields.hpp"
 #include "object_fps_pvp/sim/Arena.hpp"
 #include "object_fps_pvp/world/Fixtures.hpp"
+#include "object_fps_pvp/world/PvpWorld.hpp"
 #include "world/ContentLists.hpp"
 #include "world/ContentReading.hpp"
 #include "world/ItemContentFields.hpp"
@@ -89,7 +90,7 @@ std::optional<Merchant> ParseMerchant(const std::string_view text, const ItemTab
     return merchant;
 }
 
-MerchantContent ReadMerchants(ContentReading& reading, const ItemTables& tables, sim::LineTexts lines) {
+MerchantContent ReadMerchants(ContentReading& reading, const ItemTables& tables, sim::LineTexts& lines) {
     MerchantContent content;
     const auto files = reading.List(MerchantList(), ParseMerchantList);
     for (const ContentReading::File& file : files.value_or(std::vector<ContentReading::File>{})) {
@@ -118,12 +119,13 @@ MerchantContent ReadMerchants(ContentReading& reading, const ItemTables& tables,
     return content;
 }
 
-std::optional<MerchantContent> LoadMerchants(const std::string& root, const ItemTables& tables, std::string& error) {
+std::optional<MerchantContent> LoadMerchants(const std::string& root, const GameContent& game, std::string& error) {
     ContentReading reading(root);
     sim::LineTexts lines;
-    // The items' own were found right among themselves when they were read.
-    for (const sim::ItemDefinition& item : tables.items) (void)lines.Add(item);
-    MerchantContent content = ReadMerchants(reading, tables, std::move(lines));
+    // The game's own were found right among themselves when they were read.
+    for (const sim::EffectDefinition& effect : game.effects) (void)lines.Add(effect.name.line, effect.name.text, "name");
+    for (const sim::ItemDefinition& item : game.items) (void)lines.Add(item);
+    MerchantContent content = ReadMerchants(reading, ItemTables{game.weapons, game.items}, lines);
     const std::vector<ContentProblem>& problems = reading.Result().problems;
     error = problems.empty() ? std::string() : problems.front().error;
     if (!problems.empty()) return std::nullopt;

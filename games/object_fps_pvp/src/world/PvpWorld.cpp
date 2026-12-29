@@ -2262,7 +2262,7 @@ std::optional<data::Refusal> JoinItems(sim::ItemDefinition item, GameContent& co
 
 // The item table (items/items.json) and every file it lists, its slots checked against the character's and the
 // containers'. False: as ReadWeapons.
-bool ReadItems(ContentReading& reading, const character::CharacterDefinition& character, sim::LineTexts& lines, GameContent& content) {
+bool ReadItems(ContentReading& reading, const character::CharacterDefinition& character, GameContent& content, sim::LineTexts& lines) {
     const auto files = reading.List(sim::ItemFiles(), sim::ParseItemList);
     if (reading.Wrong()) return reading.Stop();
     const auto stop = [&](const ContentReading::File& file, data::Refusal refusal) {
@@ -2482,7 +2482,7 @@ bool ReadAll(ContentReading& reading, const bool merchants, std::vector<std::str
     // equipment of the players' profile.
     sim::LineTexts lines;
     if (!ReadArenas(reading, list, content) || !ReadWeapons(reading, content) || !ReadCharacters(reading, list, content) ||
-        !ReadEffects(reading, content.effects, lines) || !ReadItems(reading, content.characters.Player(), lines, content)) {
+        !ReadEffects(reading, content.effects, lines) || !ReadItems(reading, content.characters.Player(), content, lines)) {
         return false;
     }
     const std::string& root = reading.Root();

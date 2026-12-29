@@ -9,6 +9,7 @@
 #include <string>
 #include <string_view>
 #include <utility>
+#include <vector>
 
 namespace object_fps_pvp::world {
 
@@ -27,7 +28,7 @@ bool BeatsAt(const BodyEffect& on, const sim::EffectBeat& beat, const std::uint6
 }
 
 // The effects' list, no longer than BodyEffect::effect can number.
-std::optional<std::vector<std::string>> ParseList(const std::string_view text, std::string& error) {
+std::optional<std::vector<std::string>> ParseNumbered(const std::string_view text, std::string& error) {
     auto files = sim::ParseEffectList(text, error);
     if (!files || files->size() <= std::numeric_limits<decltype(BodyEffect::effect)>::max()) return files;
     error = "too many effects";
@@ -37,22 +38,22 @@ std::optional<std::vector<std::string>> ParseList(const std::string_view text, s
 } // namespace
 
 bool ReadEffects(ContentReading& reading, std::vector<sim::EffectDefinition>& effects, sim::LineTexts& lines) {
-    const auto files = reading.List(sim::EffectFiles(), ParseList);
+    const auto files = reading.List(sim::EffectFiles(), ParseNumbered);
     if (reading.Wrong()) return reading.Stop();
+    const auto stop = [&](const ContentReading::File& file, data::Refusal refusal) {
+        reading.Refuse(file.path, std::move(refusal));
+        return reading.Stop();
+    };
     for (const ContentReading::File& file : *files) {
         data::Refusal refusal;
         auto effect = sim::ParseEffect(*file.text, refusal);
-        const auto stop = [&](data::Refusal wrong) {
-            reading.Refuse(file.path, std::move(wrong));
-            return reading.Stop();
-        };
-        if (!effect) return stop(std::move(refusal));
+        if (!effect) return stop(file, std::move(refusal));
         if (std::ranges::find(effects, effect->id, &sim::EffectDefinition::id) != effects.end()) {
-            return stop({.member = "id",
-                         .message = data::Words{"同じIDの効果があります", "Another effect has this id"},
-                         .detail = "another effect has the id '" + effect->id + "'"});
+            return stop(file, {.member = "id",
+                               .message = data::Words{"同じIDの効果があります", "Another effect has this id"},
+                               .detail = "another effect has the id '" + effect->id + "'"});
         }
-        if (auto wrong = lines.Add(effect->name.line, effect->name.text, "name")) return stop(std::move(*wrong));
+        if (auto wrong = lines.Add(effect->name.line, effect->name.text, "name")) return stop(file, std::move(*wrong));
         effects.push_back(std::move(*effect));
     }
     for (const ContentReading::File& file : *files) reading.Read(file.path);
