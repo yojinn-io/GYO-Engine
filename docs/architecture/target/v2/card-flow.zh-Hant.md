@@ -77,7 +77,7 @@ AGENTS 不指到這裡（方案 D9）：路徑寫在開卡 brief 的固定項、
   4. 會變的規則有沒有被釘死在 Engine 裡；守衛是在守設計的本質，還是在擋誤用。
   5. 和別家成熟設計的取捨是否合理。**主參考**（`v8-arch-gyo2-hierarchy-bevy-and-primary-reference`）：ECS 相關的機制以 Bevy（含 lightyear、bevy_replicon、avian、rapier）為主參考；偏離 Bevy 或改用別家做法時，宣告與審查要寫明碰到哪些衝突點、要寫多少膠水；GYO 自己的設計（編排層、權威策略、異常分級、Module／Plugin）寫清楚和 Bevy 的接合點；Unity、Godot、flecs 當對照與查證，不當混搭的來源。
   6. **預設值放在資料、Engine 帶預設資料檔**（`v8-arch-gyo2-1210-defaults-in-data-all-modules`）：作者可能想換的規則值與外觀值（門檻、時間、顏色、尺寸等）寫在資料檔，Engine 附預設資料檔，建置時嵌入、作者用資產 id 換成自己的（先例：`world_performance_overlay` 的 `data/performance_overlay.ui.json`）；作者沒寫用預設、寫了覆蓋；程式碼不寫這些數字。演算法內部常數（例：數學上的 epsilon）不算。新 Module 一開始就照做；已合併的寫死值列在〈後續小事〉，下次動到該 Module 時一起搬。
-  7. **算出來的值交給有規定的一方，測試要用對方的規定檢查**（`v8-arch-gyo2-review-value-contract`）：程式算出一個值，再交給「不合規定就中止」的介面（音量、時間長度、比例等）時，算值那一側的測試直接用對方公開的檢查（沒有就照它寫明的範圍），並掃過輸入的整個範圍與邊界；只寫「大約等於」不夠。例：`SpatialGains` 在聲源位於正右方時算出約 −0.00000006，測試寫 `Approx(0)` 通過，`Mixer` 的 `IsValidGain` 不接受負數而中止遊戲；2026-10-30 寫進去，12-30 才由 Boss 的整合測試抓到。這是審查時看的一項，不為它加守衛。
+  7. **算出來的值交給有範圍規定的介面，測試要用對方的規定檢查**（`v8-arch-gyo2-review-value-contract`）：對方收到不合規定的值會中止時（例：音量），算值那一側的測試直接用對方公開的檢查，沒有就照它寫明的範圍；不能只寫「大約等於」。例：聲源在正右方時 `SpatialGains` 算出約 −0.00000006，測試的 `Approx(0)` 通過，`Mixer` 用 `IsValidGain` 檢查、不接受負數，遊戲中止。不為這一項加守衛。
 - **產出**：審查報告放主 checkout 的 `build/evidence/<批次>/`；結論寫進合併前核准頁的一節；要使用者定的設計問題在核准時一起交。
 
 ## 4. 驗證
