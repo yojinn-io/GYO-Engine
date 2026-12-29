@@ -8,6 +8,7 @@
 #include "object_fps_pvp/world/ItemTree.hpp"
 #include "object_fps_pvp/world/Brains.hpp"
 #include "object_fps_pvp/world/MonsterMind.hpp"
+#include "object_fps_pvp/world/MonsterRoute.hpp"
 #include "object_fps_pvp/world/MonsterStrike.hpp"
 #include "object_fps_pvp/world/Monsters.hpp"
 #include "object_fps_pvp/world/Pickups.hpp"
@@ -3007,6 +3008,7 @@ void BuildWorld(O::WorldSetup& setup, const WorldOptions& options, const WorldEn
     // What the scene's things are bound to and the switches, after every other registration.
     RegisterBindings(setup);
     RegisterSwitches(setup);
+    RegisterMonsterRoutes(setup);
 
     setup.Prepare([options, end](K::World& world) -> Base::Result<void, O::OrchestrationError> {
         const sim::ArenaContent& arena = options.content->arenas[options.arena];

@@ -5,6 +5,7 @@
 #include "object_fps_pvp/world/FinalStats.hpp"
 #include "object_fps_pvp/world/GameSystems.hpp"
 #include "object_fps_pvp/world/MonsterMind.hpp"
+#include "object_fps_pvp/world/MonsterRoute.hpp"
 #include "object_fps_pvp/world/MonsterStrike.hpp"
 #include "world/SceneFields.hpp"
 #include "world/Placeables.hpp"
@@ -96,7 +97,7 @@ K::SystemResult RemoveMonsters(K::Query<K::Read<MonsterHealth>, K::Read<Characte
 K::SystemResult SpawnMonsters(K::Query<K::Read<MonsterPoint>, K::Write<MonsterSlot>> points, K::Query<K::Read<MonsterHealth>> monsters,
                               K::Res<GameRules> rules, K::Res<WT::Tick> tick, K::Res<WT::ActiveTime> time,
                               K::Spawn<K::Bundle<CharacterKindId, MonsterBody, MonsterHealth>> spawn,
-                              K::CommandsFor<K::Inserts<PartHealth, MonsterBrain, MonsterIntent, MonsterFooting, MonsterAct>, K::Removes<>> commands) {
+                              K::CommandsFor<K::Inserts<PartHealth, MonsterBrain, MonsterIntent, MonsterFooting, MonsterRoute, MonsterAct>, K::Removes<>> commands) {
     for (const K::EntityId id : points.Entities()) {
         const MonsterPoint& point = *points.Get<MonsterPoint>(id);
         const MonsterSlot was = *points.Get<MonsterSlot>(id);
@@ -120,6 +121,7 @@ K::SystemResult SpawnMonsters(K::Query<K::Read<MonsterPoint>, K::Write<MonsterSl
                                                        .attackReady = std::vector<std::uint64_t>(KindOf(*rules, kind).attacks.size(), 0)});
                 commands.Insert(*monster, MonsterIntent{});
                 commands.Insert(*monster, MonsterFooting{.progressAt = point.at, .progressTick = tick->value});
+                commands.Insert(*monster, MonsterRoute{});
                 commands.Insert(*monster, MonsterAct{});
             }
             slot.monster = *monster;

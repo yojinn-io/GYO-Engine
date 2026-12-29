@@ -6,7 +6,9 @@
 //   FixedUpdate/Update      ThinkMonsters   after MovePlayers: every think_seconds, by its entity's number, not all in one
 //                                           step: whom it sees, then sim::Decide, then what its legs are to do or which
 //                                           attack it begins; in an attack it sees, and decides nothing until it is over
-//                           WalkMonsters    each step: it turns and walks where it is to go; one that falls out dies
+//                           (RouteMonsters: the way there, world/MonsterRoute.hpp)
+//                           WalkMonsters    each step: it turns and walks along its way, out of the others (MonsterCrowd.hpp);
+//                                           one that falls out dies
 //   FixedUpdate/PostUpdate  SenseMonsters   each step, after StrikePlayers: who shot this step, and whether at it
 //
 // All the authority's alone, and from the start tick on, as the players' input. Nothing here is replicated: a Client sees
@@ -21,6 +23,7 @@
 
 #include <cstdint>
 #include <optional>
+#include <string_view>
 #include <vector>
 
 namespace object_fps_pvp::world {
@@ -67,7 +70,7 @@ struct MonsterIntent final {
 void HashValue(K::Hasher& h, const MonsterIntent& v);
 
 // How its legs stand: what WalkBody keeps from step to step, and where and when it last came forward or had nowhere to
-// walk. Decision data, never rolled back, not replicated.
+// walk (at the end of a way that does not get where it is to go it still has). Decision data, never rolled back, not replicated.
 struct MonsterFooting final {
     float verticalVelocity = 0.0F;
     bool grounded = false;
@@ -75,6 +78,10 @@ struct MonsterFooting final {
     std::uint64_t progressTick = 0;
 };
 void HashValue(K::Hasher& h, const MonsterFooting& v);
+
+struct ThinkMonstersSystem final {
+    static constexpr std::string_view kName = "ThinkMonsters";
+};
 
 // The components and the Systems, in every World. Called after RegisterMonsterStrikes, so the authority numbers before them
 // stay.

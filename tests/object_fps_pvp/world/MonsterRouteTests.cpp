@@ -1,0 +1,494 @@
+// How a monster finds its way (world/MonsterRoute.hpp; monster-path declaration 7.2: P6 to P17), from outside: where it
+// comes to and when it looks for a way. On the shipped training arena with the shipped monster, and between boxes of the
+// tests' own on a surface drawn over them.
+#include <doctest/doctest.h>
+
+#include "MonsterTestSupport.hpp"
+#include "WorldTestSupport.hpp"
+
+#include "object_fps_pvp/world/Doors.hpp"
+#include "object_fps_pvp/world/MonsterCrowd.hpp"
+#include "object_fps_pvp/world/MonsterMind.hpp"
+#include "object_fps_pvp/world/MonsterRoute.hpp"
+#include "object_fps_pvp/world/WalkableGround.hpp"
+
+#include "engine/authority/Consistency.hpp"
+#include "engine/base/Error.hpp"
+#include "engine/navigation/NavMesh.hpp"
+
+#include <algorithm>
+#include <cmath>
+#include <cstddef>
+#include <cstdint>
+#include <map>
+#include <memory>
+#include <string>
+#include <utility>
+#include <vector>
+
+namespace {
+using namespace object_fps_pvp::test;
+namespace sim = object_fps_pvp::sim;
+namespace Nav = GYO::Engine::Navigation;
+
+// ---- On the shipped training arena: its block stands from (9, 9) to (11, 11), 2 m high.
+
+struct ShippedMatch : MonsterMatch {
+    explicit ShippedMatch(const Math::Vec3& from) : MonsterMatch(ContentAsShipped(), 0, 0, from) {}
+    const Math::Vec3& Feet(const K::EntityId monster) { return World().Get<PW::MonsterBody>(monster)->feet; }
+    void Put(const Math::Vec3& feet) { World().GetMut<PW::PlayerBody>(shooter)->feet = feet; }
+    void Tell(const K::EntityId monster, const Math::Vec3& place) {
+        World().GetMut<PW::MonsterBrain>(monster)->lastKnown = place;
+        World().GetMut<PW::MonsterBrain>(monster)->heard = true;
+    }
+    // The longest it goes without coming forward until it is at place, or for so long.
+    std::uint64_t LongestHeld(const K::EntityId monster, const Math::Vec3& place, const double seconds) {
+        std::uint64_t longest = 0;
+        for (std::uint64_t step = 0; step < Ticks(seconds) && OverGround(Feet(monster), place) > sim::kArriveMetres; ++step) {
+            Run(1);
+            longest = std::max(longest, TickOf(World()) - World().Get<PW::MonsterFooting>(monster)->progressTick);
+        }
+        return longest;
+    }
+};
+// Out of its sight and hearing wherever it goes in these tests.
+constexpr Math::Vec3 kFarCorner{19.5F, 0.0F, 0.5F};
+
+// ---- Between the tests' own boxes
+
+// Thinks so seldom that it does what the test says (Send).
+const std::string kPuppetBrain = R"({"version": 1, "id": "puppet", "think_seconds": 1000, "sight": {"metres": 0.1, "degrees": 1}, "hearing": 0, "states": [
+    {"name": "go", "do": {"action": "go", "to": "last_known"}}]})";
+
+const PW::GameContent& Walkers() {
+    static const PW::GameContent content = [] {
+        const ContentFolder folder;
+        folder.Kind("walker", R"({"version": 11, "body": {"height": 1.5, "radius": 0.5, "eye_height": 1.1},
+            "movement": {"mode": "walk", "movement_speed": 2.5, "step_height": 0.5, "turn_degrees_per_second": 720},
+            "attacks": [{"name": "slam", "damage": 25, "reach_metres": 1, "arc_degrees": 60, "windup_seconds": 0.8, "recovery_seconds": 0.6, "cooldown_seconds": 2}],
+            "health": {"maximum_hp": 100, "parts": [{"name": "body", "permille": 1000}]}, "remains_seconds": 5, "blocks": {"body": [1, 1, 1]}})",
+                    R"({"version": 2, "shapes": [{"part": "body", "kind": "box", "offset": [0, 0.75, 0], "half": [0.4, 0.75, 0.4]}]})");
+        folder.Write("characters/characters.json", R"({"version": 1, "player": "player", "characters": ["player", "walker"]})");
+        folder.Write("brains/puppet.json", kPuppetBrain);
+        folder.Write("brains/brains.json", R"({"version": 1, "brains": ["stalker.json", "puppet.json"]})");
+        folder.Write("spawns/stalker.json", R"({"version": 2, "id": "stalker", "character": "walker", "brain": "stalker"})");
+        folder.Write("spawns/puppet.json", R"({"version": 2, "id": "puppet", "character": "walker", "brain": "puppet"})");
+        folder.Write("spawns/post.json", R"({"version": 2, "id": "post", "character": "walker"})");
+        folder.Write("spawns/spawns.json", R"({"version": 1, "spawns": ["stalker.json", "puppet.json", "post.json"]})");
+        folder.BareArena();
+        std::string error;
+        auto loaded = PW::LoadGameContent(folder.root.string(), error);
+        REQUIRE_MESSAGE(loaded.has_value(), error);
+        PW::GameContent copy = WithoutSurfaces(*ShippedContent());
+        copy.characters = std::move(loaded->characters);
+        copy.characterDigest = loaded->characterDigest;
+        copy.brains = std::move(loaded->brains);
+        copy.monsterSpawns = std::move(loaded->monsterSpawns);
+        return copy;
+    }();
+    return content;
+}
+
+// The surface over the ground (20 m x 20 m) and the tops of the boxes for the walker, in squares of 0.25 m: what is half
+// a metre from every box that stands or hangs in its way. Two heights are never joined: there are no steps.
+Nav::NavMesh DrawnOver(const std::vector<Math::Aabb>& boxes) {
+    constexpr float kRadius = 0.5F, kRoom = 2.0625F, kCell = 0.25F;
+    Nav::NavMeshDocument index;
+    index.body = {"walker", kRadius, kRoom, 0.5F};
+    index.horizontalUnit = kCell;
+    index.verticalUnit = kCell;
+    index.tiles.push_back({});
+    Nav::NavTileDocument tile;
+    std::map<std::vector<std::int32_t>, std::uint32_t> known;
+    const auto draw = [&](const float height, const Math::Aabb& within) {
+        const auto cell = [](const float at) { return static_cast<std::int32_t>(std::lround(at / kCell)); };
+        for (std::int32_t x = cell(within.minimum.x + kRadius); x < cell(within.maximum.x - kRadius); ++x) {
+            for (std::int32_t z = cell(within.minimum.z + kRadius); z < cell(within.maximum.z - kRadius); ++z) {
+                const float middleX = (static_cast<float>(x) + 0.5F) * kCell, middleZ = (static_cast<float>(z) + 0.5F) * kCell;
+                const bool blocked = std::ranges::any_of(boxes, [&](const Math::Aabb& box) {
+                    return box.maximum.y > height && box.minimum.y < height + kRoom && middleX > box.minimum.x - kRadius && middleX < box.maximum.x + kRadius &&
+                           middleZ > box.minimum.z - kRadius && middleZ < box.maximum.z + kRadius;
+                });
+                if (blocked) continue;
+                Nav::NavPolygon polygon;
+                for (const auto& [cornerX, cornerZ] : {std::pair{x, z}, {x + 1, z}, {x + 1, z + 1}, {x, z + 1}}) {
+                    const auto found = known.try_emplace({cornerX, cell(height), cornerZ}, static_cast<std::uint32_t>(tile.vertices.size()));
+                    if (found.second) tile.vertices.push_back({cornerX, cell(height), cornerZ});
+                    polygon.push_back(found.first->second);
+                }
+                tile.polygonFloors.push_back({static_cast<std::uint32_t>(tile.floors.size())});
+                tile.floors.push_back(polygon);
+                tile.polygons.push_back(polygon);
+            }
+        }
+    };
+    draw(0.0F, {{0.0F, 0.0F, 0.0F}, {20.0F, 0.0F, 20.0F}});
+    for (const Math::Aabb& box : boxes) draw(box.maximum.y, box);
+    const Nav::NavTileDocument* const tiles[] = {&tile};
+    auto mesh = Nav::NavMesh::Build(index, tiles);
+    REQUIRE_MESSAGE(mesh.has_value(), (mesh ? std::string() : GYO::Engine::Base::Describe(mesh.error())));
+    return std::move(*mesh);
+}
+
+struct RouteMatch : MindMatch {
+    // drawn: what the surface knows of, when that is not what stands there.
+    RouteMatch(const std::string& objects, const std::vector<Math::Aabb>& boxes, const std::vector<Math::Aabb>& drawn, const Math::Vec3& from = kAway,
+               const sim::ArenaNav& limits = {})
+        : MindMatch(Furnished(Walkers(), objects), boxes, from) {
+        World().ResourceMut<PW::WalkableGround>()->surfaces.push_back(DrawnOver(drawn));
+        World().ResourceMut<PW::GameRules>()->arena.nav = limits;
+    }
+    RouteMatch(const std::string& objects, const std::vector<Math::Aabb>& boxes) : RouteMatch(objects, boxes, boxes) {}
+    void Send(const K::EntityId monster, const Math::Vec3& place) {
+        *World().GetMut<PW::MonsterIntent>(monster) = PW::MonsterIntent{.aim = PW::MonsterAim::Go, .place = place};
+    }
+    const PW::MonsterRoute& Route(const K::EntityId monster) { return *World().Get<PW::MonsterRoute>(monster); }
+    bool Arrived(const K::EntityId monster) {
+        return PW::HasArrived(Route(monster), Stood(monster).feet, 1.5F, World().Get<PW::MonsterIntent>(monster)->place);
+    }
+    // How often it found a way while it ran for so long.
+    int Searches(const K::EntityId monster, const double seconds) {
+        int searches = 0;
+        for (std::uint64_t step = 0; step < Ticks(seconds); ++step) {
+            const std::uint64_t before = Route(monster).foundTick;
+            Run(1);
+            if (Route(monster).foundTick != before) ++searches;
+        }
+        return searches;
+    }
+};
+std::string Puppet(const int id, const Math::Vec3& at) { return Point(id, "puppet", at, 0.0F); }
+sim::ArenaNav Limits(const std::uint32_t search, const std::uint32_t step) {
+    sim::ArenaNav limits;
+    limits.searchPolygons = search;
+    limits.stepPolygons = step;
+    return limits;
+}
+
+const std::vector<Math::Aabb> kNothing{};
+// Between kHome and what is behind it.
+const Math::Aabb kBlock{{3.0F, 0.0F, 8.0F}, {7.0F, 2.0F, 12.0F}};
+constexpr Math::Vec3 kBehind{5.0F, 0.0F, 14.0F};
+
+} // namespace
+
+TEST_CASE("world: ways: on the training arena it goes round the block to a shot fired behind it") {
+    const Math::Vec3 behind{10.0F, 0.0F, 8.0F};
+    ShippedMatch match(behind);
+    const K::EntityId monster = match.Out();
+    match.Fire({10.0F, 5.0F, 0.0F});
+    match.Release(match.shooter);
+    match.Put(kFarCorner);
+    const std::uint64_t held = match.LongestHeld(monster, behind, 8.0);
+    CHECK_MESSAGE(OverGround(match.Feet(monster), behind) <= sim::kArriveMetres, "[mp-shipped-block] it is there");
+    CHECK_MESSAGE(held < Ticks(1.0), "[mp-shipped-block] held for " << held);
+}
+
+TEST_CASE("world: ways: whoever runs round the block has it behind, and is struck where he stops") {
+    ShippedMatch match({10.0F, 0.0F, 12.0F});
+    const K::EntityId monster = match.Out();
+    const auto ready = match.World().Get<PW::MonsterBrain>(monster)->attackReady;
+    for (std::uint64_t& tick : match.World().GetMut<PW::MonsterBrain>(monster)->attackReady) tick = ~std::uint64_t{0};
+    // Once round at 2 m/s, 2 m from its middle.
+    const auto at = [](const float angle) { return Math::Vec3{10.0F + 2.0F * std::sin(angle), 0.0F, 10.0F + 2.0F * std::cos(angle)}; };
+    const int steps = static_cast<int>(Ticks(2.0 * kHalfTurn));
+    for (int step = 0; step <= steps; ++step) {
+        match.Put(at(2.0F * kHalfTurn * static_cast<float>(step) / static_cast<float>(steps)));
+        match.Run(1);
+    }
+    CHECK_MESSAGE(OverGround(match.Feet(monster), at(0.0F)) < 2.5F, "[mp-shipped-chase] behind him: " << OverGround(match.Feet(monster), at(0.0F)));
+    match.World().GetMut<PW::MonsterBrain>(monster)->attackReady = ready;
+    match.Run(static_cast<int>(Ticks(4.0)));
+    CHECK_MESSAGE(match.Combat(match.shooter).hp < 100'000U, "[mp-shipped-chase] struck");
+}
+
+TEST_CASE("world: ways: it goes round a door, shut or open") {
+    for (const std::uint8_t open : {std::uint8_t{0}, std::uint8_t{1}}) {
+        CAPTURE(open);
+        ShippedMatch match(kFarCorner);
+        const K::EntityId monster = match.Out();
+        match.World().GetMut<PW::DoorState>(PW::SceneEntity(1))->open = open;
+        match.World().GetMut<PW::MonsterBody>(monster)->feet = {14.5F, 0.0F, 6.0F};
+        match.Put({0.5F, 0.0F, 19.5F});
+        const Math::Vec3 through{14.5F, 0.0F, 2.0F};
+        match.Tell(monster, through);
+        const std::uint64_t held = match.LongestHeld(monster, through, 6.0);
+        CHECK_MESSAGE(OverGround(match.Feet(monster), through) <= sim::kArriveMetres, "[mp-shipped-door] it is there");
+        CHECK_MESSAGE(held < Ticks(0.25), "[mp-shipped-door] held for " << held);
+    }
+}
+
+TEST_CASE("world: ways: below a place it cannot get up to it stands as near as it can, turned to it, and looks for no other way") {
+    const Math::Aabb ledge{{8.0F, 0.0F, 8.0F}, {12.0F, 1.5F, 12.0F}};
+    RouteMatch match(Point(701, "stalker", kHome, 0.0F), {ledge});
+    const K::EntityId monster = match.Out();
+    match.Disarm(monster);
+    match.Put(match.shooter, {9.2F, 1.5F, 10.0F});
+    match.Run(static_cast<int>(Ticks(6.0)));
+    REQUIRE_MESSAGE(match.Mind(monster).seesTarget, "it sees him up there");
+    REQUIRE(match.Doing(monster) == "chase");
+    CHECK_MESSAGE(match.Route(monster).kind == PW::RouteKind::Nearest, "[mp-below-seen]");
+    const PW::MonsterBody stood = match.Stood(monster);
+    CHECK_MESSAGE(OverGround(stood.feet, {9.2F, 0.0F, 10.0F}) < 1.85F, "[mp-below-seen] beside the ledge");
+    CHECK_MESSAGE(std::abs(stood.yaw - std::atan2(9.2F - stood.feet.x, 10.0F - stood.feet.z)) < 0.05F, "[mp-below-seen] turned to him");
+    float moved = 0.0F;
+    int searches = 0;
+    for (std::uint64_t step = 0; step < Ticks(5.0); ++step) {
+        searches += match.Searches(monster, 1.0 / 64.0);
+        moved = std::max(moved, OverGround(match.Stood(monster).feet, stood.feet));
+    }
+    CHECK_MESSAGE(moved < 0.05F, "[mp-below-seen] it stands: " << moved);
+    CHECK_MESSAGE(searches == 0, "[mp-below-seen]");
+}
+
+TEST_CASE("world: ways: a shot from a place it cannot get up to: it goes near, gives up after a second, looks round and goes home") {
+    const Math::Aabb ledge{{8.0F, 0.0F, 8.0F}, {12.0F, 2.0F, 12.0F}};
+    RouteMatch match(Point(701, "stalker", kHome, kHalfTurn), {ledge}, {ledge}, {10.0F, 2.0F, 10.0F});
+    const K::EntityId monster = match.Out();
+    match.Shoot({10.0F, 9.0F, 11.0F});
+    match.Put(match.shooter, kAway);
+    CHECK_MESSAGE(match.Deeds(monster, 2, 1.0) == (std::vector<std::string>{"calm", "walk"}), "[mp-below-heard]");
+    std::uint64_t came = 0;
+    while (match.Doing(monster) == "walk") {
+        const Math::Vec3 before = match.Stood(monster).feet;
+        match.Run(1);
+        if (OverGround(before, match.Stood(monster).feet) > 0.01F) came = TickOf(match.World());
+    }
+    CHECK_MESSAGE(OverGround(match.Stood(monster).feet, {10.0F, 0.0F, 10.0F}) < 2.9F, "[mp-below-heard] at the ledge");
+    const std::uint64_t stood = TickOf(match.World()) - came;
+    CHECK_MESSAGE((stood >= Ticks(1.0) && stood <= Ticks(1.3)), "[mp-below-heard] a second: " << stood);
+    CHECK_MESSAGE(match.Deeds(monster, 2, 5.0) == (std::vector<std::string>{"look", "calm"}), "[mp-below-heard]");
+    match.Run(static_cast<int>(Ticks(5.0)));
+    CHECK_MESSAGE(OverGround(match.Stood(monster).feet, kHome) <= sim::kArriveMetres, "[mp-below-heard] home");
+}
+
+TEST_CASE("world: ways: under a place it is not there, with a surface or without") {
+    // A floor over the ground, and no way up.
+    const Math::Aabb upper{{2.0F, 3.0F, 8.0F}, {8.0F, 3.25F, 14.0F}};
+    for (const bool surface : {true, false}) {
+        CAPTURE(surface);
+        RouteMatch match(Puppet(701, kHome), {upper});
+        if (!surface) match.World().ResourceMut<PW::WalkableGround>()->surfaces.clear();
+        const K::EntityId monster = match.Out();
+        match.Send(monster, {5.0F, 3.25F, 11.0F});
+        match.Run(static_cast<int>(Ticks(6.0)));
+        CHECK_MESSAGE(OverGround(match.Stood(monster).feet, {5.0F, 0.0F, 11.0F}) < 0.6F, "[mp-floors] it is under it");
+        CHECK_MESSAGE(!match.Arrived(monster), "[mp-floors] and not there");
+        match.Send(monster, {5.0F, 0.0F, 11.0F});
+        match.Run(static_cast<int>(Ticks(2.0)));
+        CHECK_MESSAGE(match.Arrived(monster), "[mp-floors] on its own floor it is");
+    }
+}
+
+TEST_CASE("world: ways: a place off the surface: at a wall it is there; on a post it goes beside; high in the air it stays") {
+    const Math::Aabb wall{{0.0F, 0.0F, 10.0F}, {4.0F, 2.0F, 12.0F}}, post{{11.75F, 0.0F, 3.75F}, {12.25F, 2.0F, 4.25F}};
+    RouteMatch match(Puppet(701, kHome), {wall, post});
+    const K::EntityId monster = match.Out();
+    // In the corner of a wall and the arena's edge, where a player fits and it does not.
+    const Math::Vec3 corner{0.25F, 0.0F, 9.75F};
+    match.Send(monster, corner);
+    match.Run(static_cast<int>(Ticks(6.0)));
+    CHECK_MESSAGE(OverGround(match.Stood(monster).feet, corner) > sim::kArriveMetres, "[mp-off-wall] it cannot stand nearer");
+    CHECK_MESSAGE(match.Route(monster).kind == PW::RouteKind::Reaches, "[mp-off-wall]");
+    CHECK_MESSAGE(match.Arrived(monster), "[mp-off-wall]");
+    // A jump keeps its place.
+    match.Send(monster, {5.0F, 0.55F, 5.0F});
+    match.Run(1);
+    CHECK_MESSAGE(match.Route(monster).kind == PW::RouteKind::Reaches, "[mp-off-jump]");
+    match.Send(monster, {12.0F, 2.0F, 4.0F});
+    match.Run(static_cast<int>(Ticks(6.0)));
+    CHECK_MESSAGE(match.Route(monster).kind == PW::RouteKind::Nearest, "[mp-off-post]");
+    CHECK_MESSAGE(OverGround(match.Stood(monster).feet, {12.0F, 0.0F, 4.0F}) < 1.1F, "[mp-off-post] beside it");
+    CHECK_MESSAGE(!match.Arrived(monster), "[mp-off-post]");
+    const Math::Vec3 stood = match.Stood(monster).feet;
+    match.Send(monster, {5.0F, 9.0F, 5.0F});
+    CHECK_MESSAGE(match.Searches(monster, 3.0) == 1, "[mp-off-high]");
+    CHECK_MESSAGE(OverGround(match.Stood(monster).feet, stood) < 0.05F, "[mp-off-high] it has no way, and stays");
+}
+
+TEST_CASE("world: ways: one is looked for when the place moves, when it is off it and when it is held, and not else") {
+    RouteMatch match(Puppet(701, kHome), {kBlock});
+    const K::EntityId monster = match.Out();
+    match.Send(monster, kBehind);
+    CHECK_MESSAGE(match.Searches(monster, 1.5) == 1, "[mp-again-not] one way to a place");
+    // The place moves a little, then more.
+    match.Send(monster, kBehind + Math::Vec3{0.4F, 0.0F, 0.0F});
+    CHECK_MESSAGE(match.Searches(monster, 0.1) == 0, "[mp-again-moved]");
+    match.Send(monster, kBehind + Math::Vec3{0.6F, 0.0F, 0.0F});
+    CHECK_MESSAGE(match.Searches(monster, 0.1) == 1, "[mp-again-moved]");
+    // Beside its way a little, then more.
+    const Math::Vec3 on = match.Stood(monster).feet;
+    const float outward = on.x < 5.0F ? -1.0F : 1.0F;
+    match.World().GetMut<PW::MonsterBody>(monster)->feet.x += 0.7F * outward;
+    CHECK_MESSAGE(match.Searches(monster, 1.0 / 64.0) == 0, "[mp-again-off]");
+    match.World().GetMut<PW::MonsterBody>(monster)->feet.x += 0.7F * outward;
+    CHECK_MESSAGE(match.Searches(monster, 1.0 / 64.0) == 1, "[mp-again-off]");
+    CHECK_MESSAGE(match.Searches(monster, 8.0) == 0, "[mp-again-not] to the end");
+    CHECK_MESSAGE(match.Arrived(monster), "[mp-again-not]");
+}
+
+TEST_CASE("world: ways: held by what the surface does not know it looks again, once a second") {
+    RouteMatch match(Puppet(701, kHome), {kBlock}, kNothing);
+    const K::EntityId monster = match.Out();
+    match.Send(monster, kBehind);
+    // 3.5 m to the block, then held.
+    CHECK_MESSAGE(match.Searches(monster, 1.6) == 1, "[mp-again-held]");
+    const int searches = match.Searches(monster, 4.0);
+    CHECK_MESSAGE((searches >= 3 && searches <= 4), "[mp-again-held] " << searches);
+    CHECK_MESSAGE(TickOf(match.World()) - match.World().Get<PW::MonsterFooting>(monster)->progressTick > Ticks(3.0), "[mp-again-held] it does not come forward");
+}
+
+TEST_CASE("world: ways: a step looks for no more than its limit, for the longest waiting first; who waits is not held") {
+    RouteMatch match(Puppet(701, kHome) + ", " + Puppet(702, {8.0F, 0.0F, 4.0F}) + ", " + Puppet(703, {11.0F, 0.0F, 4.0F}), kNothing, kNothing, kAway,
+                     Limits(4096, 1));
+    std::vector<K::EntityId> monsters{match.Out(701), match.Out(702), match.Out(703)};
+    std::ranges::sort(monsters);
+    const auto found = [&](const std::size_t i) { return match.Route(monsters[i]).foundTick; };
+    const auto send = [&](const std::size_t i, const float z) { match.Send(monsters[i], {match.Stood(monsters[i]).feet.x, 0.0F, z}); };
+    for (std::size_t i = 0; i < 3; ++i) send(i, 14.0F);
+    match.Run(1);
+    const std::uint64_t first = TickOf(match.World());
+    CHECK_MESSAGE((found(0) == first && found(1) == 0U && found(2) == 0U), "[mp-step-limit] one a step");
+    // The first asks again: it is after the others now.
+    send(0, 16.0F);
+    match.Run(1);
+    CHECK_MESSAGE((found(0) == first && found(1) == first + 1 && found(2) == 0U), "[mp-step-order]");
+    CHECK_MESSAGE(match.World().Get<PW::MonsterFooting>(monsters[2])->progressTick == first + 1, "[mp-step-waits] who has no way stands and is not held");
+    CHECK_MESSAGE(OverGround(match.Stood(monsters[0]).feet, {match.Stood(monsters[0]).feet.x, 0.0F, 4.0F}) > 0.03F, "[mp-step-waits] who has one walks it on");
+    match.Run(1);
+    CHECK_MESSAGE((found(0) == first && found(2) == first + 2), "[mp-step-order]");
+    match.Run(1);
+    CHECK_MESSAGE(found(0) == first + 3, "[mp-step-order]");
+    match.World().ResourceMut<PW::GameRules>()->arena.nav = Limits(4096, 1024);
+    for (std::size_t i = 0; i < 3; ++i) send(i, 12.0F);
+    match.Run(1);
+    CHECK_MESSAGE((found(0) == first + 4 && found(1) == first + 4 && found(2) == first + 4), "[mp-step-limit] as many as fit");
+}
+
+TEST_CASE("world: ways: where the search stopped at its limit it looks again, and gives up once that gets it no nearer") {
+    RouteMatch open(Puppet(701, kHome), kNothing, kNothing, kAway, Limits(12, 1024));
+    const K::EntityId walker = open.Out();
+    open.Send(walker, {5.0F, 0.0F, 16.0F});
+    open.Run(1);
+    CHECK_MESSAGE(open.Route(walker).kind == PW::RouteKind::Unfinished, "[mp-limit]");
+    CHECK_MESSAGE(open.Searches(walker, 7.0) >= 2, "[mp-limit]");
+    CHECK_MESSAGE(open.Arrived(walker), "[mp-limit] a piece at a time");
+
+    // In a bag open behind it: round it is more than the search looks at.
+    const std::vector<Math::Aabb> bag{{{2.0F, 0.0F, 9.0F}, {8.0F, 2.0F, 9.5F}}, {{2.0F, 0.0F, 2.0F}, {2.5F, 2.0F, 9.0F}}, {{7.5F, 0.0F, 2.0F}, {8.0F, 2.0F, 9.0F}}};
+    RouteMatch bagged(Puppet(701, kHome), bag, bag, kAway, Limits(60, 1024));
+    const K::EntityId monster = bagged.Out();
+    bagged.Send(monster, kBehind);
+    bagged.Run(static_cast<int>(Ticks(4.0)));
+    CHECK_MESSAGE(bagged.Route(monster).kind == PW::RouteKind::Nearest, "[mp-limit-gives-up]");
+    CHECK_MESSAGE(bagged.Searches(monster, 3.0) == 0, "[mp-limit-gives-up]");
+    CHECK_MESSAGE(TickOf(bagged.World()) - bagged.World().Get<PW::MonsterFooting>(monster)->progressTick > Ticks(2.0), "[mp-limit-gives-up] it is held there");
+    // With the limit of a map it goes round.
+    bagged.World().ResourceMut<PW::GameRules>()->arena.nav = Limits(4096, 1024);
+    bagged.Send(monster, kBehind + Math::Vec3{0.6F, 0.0F, 0.0F});
+    bagged.Run(static_cast<int>(Ticks(12.0)));
+    CHECK_MESSAGE(bagged.Arrived(monster), "[mp-limit] the whole way");
+}
+
+TEST_CASE("world: ways: off the surface it goes straight, and finds its way once it is held on it") {
+    // No surface where it starts.
+    const Math::Aabb gone{{2.0F, 0.0F, 2.0F}, {8.0F, 2.0F, 6.0F}};
+    RouteMatch match(Puppet(701, kHome), {kBlock}, {kBlock, gone});
+    const K::EntityId monster = match.Out();
+    match.Send(monster, kBehind);
+    match.Run(1);
+    CHECK_MESSAGE(match.Route(monster).kind == PW::RouteKind::Straight, "[mp-start-off]");
+    match.Run(static_cast<int>(Ticks(10.0)));
+    CHECK_MESSAGE(match.Arrived(monster), "[mp-start-off]");
+    // One that fits no surface goes straight all the way.
+    match.World().ResourceMut<PW::WalkableGround>()->surfaces.clear();
+    match.Send(monster, kHome);
+    match.Run(static_cast<int>(Ticks(4.0)));
+    CHECK_MESSAGE(match.Route(monster).kind == PW::RouteKind::Straight, "[mp-no-surface]");
+    CHECK_MESSAGE(std::abs(match.Stood(monster).feet.z - 12.5F) < 0.05F, "[mp-no-surface] at the block: " << match.Stood(monster).feet.z);
+}
+
+TEST_CASE("world: ways: two that go to one place do not stand in one another, nor in a wall") {
+    RouteMatch match(Point(701, "stalker", kHome, 0.0F) + ", " + Point(702, "stalker", {6.0F, 0.0F, 4.0F}, 0.0F), kNothing);
+    const K::EntityId first = match.Out(701), second = match.Out(702);
+    match.Disarm(first);
+    match.Disarm(second);
+    match.Put(match.shooter, {5.5F, 0.0F, 9.0F});
+    float nearest = 10.0F;
+    for (std::uint64_t step = 0; step < Ticks(5.0); ++step) {
+        match.Run(1);
+        nearest = std::min(nearest, OverGround(match.Stood(first).feet, match.Stood(second).feet));
+    }
+    CHECK_MESSAGE(nearest > 0.9F, "[mp-apart] " << nearest);
+
+    const Math::Aabb wall{{0.0F, 0.0F, 10.0F}, {20.0F, 2.0F, 11.0F}};
+    RouteMatch walled(Puppet(701, {5.0F, 0.0F, 9.48F}) + ", " + Puppet(702, {5.0F, 0.0F, 9.0F}) + ", " + Point(703, "post", {10.0F, 0.0F, 5.0F}, 0.0F) + ", " +
+                          Puppet(704, {10.4F, 0.0F, 5.0F}),
+                      {wall});
+    const K::EntityId inner = walled.Out(701), outer = walled.Out(702), post = walled.Out(703), beside = walled.Out(704);
+    walled.Run(static_cast<int>(Ticks(1.0)));
+    CHECK_MESSAGE(walled.Stood(inner).feet.z < 9.51F, "[mp-apart-wall] " << walled.Stood(inner).feet.z);
+    CHECK_MESSAGE(OverGround(walled.Stood(inner).feet, walled.Stood(outer).feet) > 0.97F, "[mp-apart-wall]");
+    CHECK_MESSAGE(OverGround(walled.Stood(post).feet, {10.0F, 0.0F, 5.0F}) == 0.0F, "[mp-apart-post] what does not walk stands fast");
+    CHECK_MESSAGE(OverGround(walled.Stood(post).feet, walled.Stood(beside).feet) > 0.97F, "[mp-apart-post]");
+    // A body on the ground is in nobody's way.
+    walled.World().GetMut<PW::MonsterHealth>(outer)->hp = 0;
+    walled.World().GetMut<PW::MonsterHealth>(outer)->deathTick = TickOf(walled.World());
+    walled.World().GetMut<PW::MonsterBody>(inner)->feet = walled.Stood(outer).feet + Math::Vec3{0.3F, 0.0F, 0.0F};
+    const Math::Vec3 over = walled.Stood(inner).feet;
+    walled.Run(static_cast<int>(Ticks(0.5)));
+    CHECK_MESSAGE(OverGround(walled.Stood(inner).feet, over) < 0.01F, "[mp-apart-dead]");
+}
+
+TEST_CASE("world: ways: how far bodies that overlap are pushed") {
+    const auto body = [](const K::EntityId id, const Math::Vec3& feet, const bool moves = true) { return PW::CrowdBody{id, feet, 1.5F, 0.5F, moves}; };
+    const auto pushes = PW::PushedApart(std::vector{body(1, {0.0F, 0.0F, 0.0F}), body(2, {0.0F, 0.0F, 0.6F}), body(3, {0.0F, 1.5F, 0.0F}), body(4, {0.0F, 0.0F, 1.6F})});
+    CHECK_MESSAGE(pushes[0].z == doctest::Approx(-0.2F), "[mp-push] half of what they overlap by");
+    CHECK_MESSAGE(pushes[1].z == doctest::Approx(0.2F), "[mp-push] and the other half");
+    CHECK_MESSAGE((pushes[2].x == 0.0F && pushes[2].z == 0.0F), "[mp-push] one over the others");
+    CHECK_MESSAGE((pushes[3].x == 0.0F && pushes[3].z == doctest::Approx(0.0F)), "[mp-push] one that only touches");
+    const auto fast = PW::PushedApart(std::vector{body(1, {0.0F, 0.0F, 0.0F}, false), body(2, {0.0F, 0.0F, 0.6F}), body(3, {0.3F, 0.0F, 0.0F}, false)});
+    CHECK_MESSAGE((fast[0].z == 0.0F && fast[2].x == 0.0F), "[mp-push] what stands fast");
+    CHECK_MESSAGE(fast[1].z > 0.4F, "[mp-push] the other goes all the way");
+    const auto same = PW::PushedApart(std::vector{body(2, {}), body(1, {})});
+    CHECK_MESSAGE((same[0].x == doctest::Approx(-0.5F) && same[1].x == doctest::Approx(0.5F)), "[mp-push] in one place");
+}
+
+TEST_CASE("world: ways: the same inputs give the same steps") {
+    const auto play = [] {
+        RouteMatch match(Point(701, "stalker", kHome, 0.0F) + ", " + Point(702, "stalker", {8.0F, 0.0F, 4.0F}, 0.0F), {kBlock}, {kBlock}, kAway, Limits(4096, 64));
+        std::vector<std::uint64_t> digests;
+        for (int step = 0; step < 512; ++step) {
+            const float angle = 0.01F * static_cast<float>(step);
+            match.Put(match.shooter, {5.0F + 3.5F * std::sin(angle), 0.0F, 10.0F - 3.5F * std::cos(angle)});
+            match.Run(1);
+            const auto digest = GYO::Engine::Authority::Digest(match.World());
+            REQUIRE(static_cast<bool>(digest));
+            digests.push_back(*digest);
+        }
+        CHECK_MESSAGE(match.Route(match.Out(701)).foundTick != 0U, "they had ways to find");
+        return digests;
+    };
+    CHECK_MESSAGE(play() == play(), "[mp-same]");
+}
+
+TEST_CASE("world: ways: two Clients see it go round the door where the Match has it, and have no way of their own") {
+    const auto content = ContentAsShipped();
+    Session session(2, 4, 0, content, {}, 60, std::nullopt, content, Survival());
+    session.Frames(90);
+    K::World& match = session.Match();
+    const K::EntityId monster = match.Get<PW::MonsterSlot>(PW::SceneEntity(701))->monster;
+    // Out of sight of the players at their spawns.
+    const Math::Vec3 behind{14.5F, 0.0F, 2.0F};
+    match.GetMut<PW::MonsterBrain>(monster)->lastKnown = behind;
+    match.GetMut<PW::MonsterBrain>(monster)->heard = true;
+    const auto away = [&] { return OverGround(match.Get<PW::MonsterBody>(monster)->feet, behind); };
+    for (int frame = 0; frame < 700 && away() > sim::kArriveMetres; ++frame) session.Frames(1);
+    CHECK_MESSAGE(away() <= sim::kArriveMetres, "[mp-clients] it went there: " << away());
+    for (std::size_t client = 0; client < 2; ++client) {
+        K::World& seen = session.Client(client);
+        REQUIRE(seen.Get<PW::MonsterBody>(monster) != nullptr);
+        CHECK_MESSAGE(OverGround(seen.Get<PW::MonsterBody>(monster)->feet, match.Get<PW::MonsterBody>(monster)->feet) < 0.3F, "[mp-clients] where it is");
+        CHECK_MESSAGE(seen.Get<PW::MonsterRoute>(monster) == nullptr, "[mp-clients] its way is the Match's alone");
+    }
+}
