@@ -10340,11 +10340,13 @@ TEST_CASE("client: monsters: walked against over latency, one that stands in the
             if (at == judged.end()) continue;
             ++both;
             farthest = std::max(farthest, GYO::Engine::Math::Distance(feet, at->second));
-            nearest = std::min(nearest, kMonsterAt.z - 0.5F - at->second.z);
+            // To its box, 1 m wide and deep. (Walked against aslant, it is slid along, and past in the end.)
+            const float beside = std::max(std::abs(at->second.x - kMonsterAt.x) - 0.5F, 0.0F), before = std::max(std::abs(at->second.z - kMonsterAt.z) - 0.5F, 0.0F);
+            nearest = std::min(nearest, std::hypot(beside, before));
         }
         REQUIRE(both > 100U);
         CHECK_MESSAGE(farthest < 1e-3F, "[boss-solid-foreseen] " << farthest);
-        CHECK_MESSAGE(nearest == doctest::Approx(0.25F).epsilon(0.05), "[boss-solid-foreseen] against its face: " << nearest);
+        CHECK_MESSAGE(nearest == doctest::Approx(0.25F).epsilon(0.05), "[boss-solid-foreseen] against it, and never in it: " << nearest);
     }
 }
 
