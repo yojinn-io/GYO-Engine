@@ -439,8 +439,11 @@ TEST_CASE("world: landings: another kind is data alone: it walks, lunges, bares 
 TEST_CASE("world: landings: a Local World's monster lands on its player, and its parts go there") {
     auto product = BuildLocal(0, 9, {}, Furnished(Kinds(), Point(701, "tapper", {5.0F, 0.0F, 10.0F}, kHalfTurn)));
     K::World& world = GameWorld(*product);
+    // (The game begins once its player is ready.)
+    PW::PlayerInput ready{.present = 1};
+    ready.Hold(PW::kHoldReady, true);
     const auto step = [&] {
-        if (const K::EntityId player = PlayerOf(world, 9)) world.Insert(player, PW::PlayerInput{.present = 1});
+        if (const K::EntityId player = PlayerOf(world, 9)) world.Insert(player, ready);
         REQUIRE(static_cast<bool>(product->RunFrame()));
     };
     step();
