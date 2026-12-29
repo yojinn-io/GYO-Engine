@@ -45,7 +45,7 @@ public:
     [[nodiscard]] static std::vector<editor::gui::Hint> Hints(const editor::gui::Speech& speech);
 
     // Of what is looked at. A copy is a step of its kind's index: it is taken back where it is looked at, and brought
-    // again from its kind's page.
+    // again from its kind's page. So is one that is removed, which is brought back from there.
     void Undo();
     void Redo();
     [[nodiscard]] bool CanUndo() const { return !editing_.empty() || !UndoneIn().empty(); }
@@ -75,11 +75,6 @@ private:
     static constexpr std::size_t kOn = 1;
     static constexpr std::size_t kBack = static_cast<std::size_t>(-1);
 
-    // The copies made of a kind here, in the order of its index's steps.
-    struct Copies final {
-        std::vector<std::string> paths;
-        std::size_t made = 0; // those that are not taken back
-    };
 
     void Changed();
     // Changes the record by an operation. Why it could not; empty: it is changed.
@@ -107,6 +102,8 @@ private:
     // Whether one was made: the entry is no more then.
     [[nodiscard]] bool DrawCopy(const editor::gui::Speech& speech, const Entry& entry);
     [[nodiscard]] bool Copy(const Entry& entry);
+    // Whether it was: the entry is no more then. used: where the author clicked to go, of those that keep it.
+    [[nodiscard]] bool DrawRemove(const editor::gui::Speech& speech, const Entry& entry, std::optional<Use>& used);
 
     Session session_;
     std::uint64_t step_ = 1; // of all files together
@@ -134,10 +131,10 @@ private:
     std::string revealField_; // on the page
     std::string drawn_; // the place the page was of
     std::string editing_; // the file whose value is being typed or dragged; empty: none
-    std::map<std::string, Copies, std::less<>> copies_; // by the index
     std::string filter_;
     std::string newId_;
     std::string notCopied_; // why
+    std::string notRemoved_; // why
 
     // Said until the next change.
     std::optional<PendingSave::Outcomes> saved_;

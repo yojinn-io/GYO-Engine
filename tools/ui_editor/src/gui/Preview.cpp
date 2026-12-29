@@ -145,6 +145,15 @@ void BuildPreview(const EditorState& state, PreviewEntities& preview, const Worl
     };
     for (UiCanvas& canvas : copy.canvases) {
         ForEachImage(canvas.children, [&](UiElement& element) {
+            // A picture read from a value source is an asset id of the game's, which names no file here. Without the
+            // substitute it stays as written, and draws nothing.
+            if (element.textureSource) {
+                if (std::string id = substitute(); !id.empty()) {
+                    element.textureSource.reset();
+                    element.textureAsset = std::move(id);
+                }
+                return;
+            }
             const std::string path = element.textureAsset;
             const auto drawn = [&]() -> std::optional<std::string> {
                 if (editor.Broken().ReasonOf(PathField::OfTexture(canvas.id, element.id)) != nullptr) return std::nullopt;

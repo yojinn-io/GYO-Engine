@@ -514,7 +514,7 @@ Result<void> Editor::ChooseFile(const PathField& target, const std::string_view 
     if (!found) {
         const std::string where = target.kind == PathField::Kind::Font ? "fonts." + target.alias
                                                                        : target.canvas + "/" + target.element;
-        return Base::Err(Error::Make(ErrorCode::UnknownElement, "no font alias or image of that name", where));
+        return Base::Err(Error::Make(ErrorCode::UnknownElement, "no font alias or image with a file of that name", where));
     }
     draft.broken.Clear(target);
     history_.Commit(std::move(draft));

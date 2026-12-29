@@ -132,6 +132,12 @@ Reply Copy(Session& session, const Arguments& arguments) {
     return Changed(session, {}, "copied to", *path, {});
 }
 
+Reply Remove(Session& session, const Arguments& arguments) {
+    const auto record = RecordOf(session, arguments);
+    if (!record) return Base::Err(record.error());
+    return Changed(session, session.documents.Remove(*record), "removed", record->path, {});
+}
+
 Reply Check(Session& session, const Arguments&) {
     if (auto begun = session.check.Begin(session.ask, session.documents.Changed(), Session::Clock::now()); !begun) return Base::Err(std::move(begun).error());
     session.answer.reset();
@@ -175,6 +181,7 @@ OperationTable MakeOperations() {
     table.Add({std::string(op::kCopy), "A new record that begins as this one.",
                {kind, record, Positional(std::string(arg::kNewId), "The id of the new one")}, Effect::ChangesState},
               &Copy);
+    table.Add({std::string(op::kRemove), "Take a record nothing uses out of the game, and its file.", {kind, record}, Effect::ChangesState}, &Remove);
     table.Add({std::string(op::kCheck), "Ask the game about the data as it is here.", {}, Effect::ReadOnly}, &Check);
     table.Add({std::string(op::kSave), "Save: into the game's files what the game takes, the rest as drafts.", {}, Effect::WritesOutside}, &Save);
     return table;
