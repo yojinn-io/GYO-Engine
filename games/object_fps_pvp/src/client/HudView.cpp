@@ -9,6 +9,7 @@
 #include "client/GameReadiness.hpp"
 #include "client/HudShapes.hpp"
 #include "client/InventoryScreen.hpp"
+#include "client/RemoteView.hpp"
 #include "client/SystemMounts.hpp"
 #include "object_fps_pvp/client/Departure.hpp"
 #include "object_fps_pvp/present/FocusCard.hpp"
@@ -166,6 +167,24 @@ void SetWeapons(Ui::UiBindings& bindings, const InventorySnapshot& inventory, co
     bindings.Set("ammo_share", reloaded ? *reloaded : static_cast<double>(rounds) / std::max(held->magazine->capacity, 1U));
 }
 
+// The health of the monsters the own player is in the area of, of the kinds whose bar is the screen's (character::HealthBar),
+// one over another by their ids.
+using LivingMonsters = K::Query<K::Read<PW::CharacterKindId>, K::Read<PW::MonsterHealth>>;
+Ui::UiList MonsterBars(const RemoteView& remote, const LivingMonsters& monsters, const PW::GameRules& rules, const present::UiLines& lines) {
+    Ui::UiList rows;
+    for (const K::EntityId id : remote.here) {
+        const PW::MonsterHealth* health = monsters.Get<PW::MonsterHealth>(id);
+        if (health == nullptr || !health->Alive()) continue;
+        const character::CharacterDefinition& kind = PW::KindOf(rules, *monsters.Get<PW::CharacterKindId>(id));
+        if (kind.healthBar != character::HealthBar::Screen) continue;
+        Ui::UiListItem row;
+        row.fields["name"] = present::MonsterLabel(lines, kind.name).value_or(std::string());
+        row.fields["share"] = static_cast<double>(present::HealthFraction(health->hp, kind.stats.maximumHp));
+        rows.items.push_back(std::move(row));
+    }
+    return rows;
+}
+
 // The one thing the card under the crosshair says now, and how it is laid out: a name over a row, over two, or a row alone.
 void SetCard(Ui::UiBindings& bindings, const FocusCard& card, const HeldView* held, const PW::PlayerCombat& own, const ClientView& sim,
              const present::UiLines& lines, const std::optional<present::HudSettings::Weapons>& settings) {
@@ -229,6 +248,7 @@ Ui::UiBindings EmptyHud() {
     for (const char* id : {"health_share", "health_lost", "weapons_top", "ammo_share"}) bindings.Set(id, 0.0);
     bindings.Set("ammo", NameOf(present::Ammo::Enough));
     bindings.Set("weapons", Ui::UiList{});
+    bindings.Set("monsters", Ui::UiList{});
     bindings.Set("status", NameOf(HudStatus::None));
     bindings.Set("skip_key", std::string(kCutsceneSkipKey.name));
     bindings.Set("card_interact_key", std::string(kInteractKey.name));
@@ -259,7 +279,7 @@ K::SystemResult DecideHudNow(K::Res<ClientView> sim, K::Res<GamePageState> page,
 // The document's bindings, from the last picture of the Sim World (a connection that lags leaves them as they were).
 K::SystemResult FillHud(K::Res<HudShown> shown, K::Res<ClientView> sim, K::Res<ClientScreen> screen, K::Res<PW::GameRules> rules, K::Res<ShownInventory> inventory,
                         K::Res<FocusCard> card, K::Res<InterfaceLines> lines, K::Res<WT::ActiveTime> time, K::Query<K::Read<PW::PlayerCombat>, K::Read<PW::CharacterKindId>> players, K::Query<K::Read<HeldView>> helds,
-                        K::Local<present::HealthLoss> loss, K::Query<K::Write<Ui::UiBindings>> roots) {
+                        K::Res<RemoteView> remote, LivingMonsters monsters, K::Local<present::HealthLoss> loss, K::Query<K::Write<Ui::UiBindings>> roots) {
     auto root = roots.GetMut<Ui::UiBindings>(kHud);
     if (!root) return {};
     const present::HudSettings& settings = screen->presentation->hud;
@@ -293,6 +313,7 @@ K::SystemResult FillHud(K::Res<HudShown> shown, K::Res<ClientView> sim, K::Res<C
     const HeldView* held = helds.Get<HeldView>(sim->ownPlayer);
     if (show.card && own != nullptr) SetCard(bindings, *card, held, *own, *sim, lines->lines, settings.weapons);
     if (show.weapons && settings.weapons) SetWeapons(bindings, inventory->inventory, held, *sim, *rules, *settings.weapons);
+    if (show.names) bindings.Set("monsters", MonsterBars(*remote, monsters, *rules, lines->lines));
     if (!(root.Read().values == bindings.values)) root.Get() = std::move(bindings);
     return {};
 }

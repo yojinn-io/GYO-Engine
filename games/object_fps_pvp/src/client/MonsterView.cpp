@@ -5,6 +5,8 @@
 #include "client/SceneLight.hpp"
 #include "client/SystemMounts.hpp"
 #include "object_fps_pvp/client/Overhead.hpp"
+#include "object_fps_pvp/world/Areas.hpp"
+#include "object_fps_pvp/world/PvpWorld.hpp"
 #include "world/Corpses.hpp"
 
 #include "engine/base/Assert.hpp"
@@ -33,13 +35,18 @@ namespace WT = GYO::Engine::WorldTime;
 
 std::vector<MonsterSnapshot> MonstersOf(K::World& world) {
     std::vector<MonsterSnapshot> monsters;
+    const PW::PlayerBody* own = world.Get<PW::PlayerBody>(PW::OwnPlayer(world));
+    const PW::Area* ownArea = own != nullptr ? PW::AreaAt(world, own->feet) : nullptr;
     for (const K::EntityId id : world.Keys<PW::MonsterBody>()) {
         const PW::CharacterKindId* kind = world.Get<PW::CharacterKindId>(id);
         const PW::MonsterHealth* health = world.Get<PW::MonsterHealth>(id);
         if (kind == nullptr || health == nullptr) continue;
         // One without a brain has none, and never attacks.
         const PW::MonsterAct* act = world.Get<PW::MonsterAct>(id);
-        monsters.push_back(MonsterSnapshot{id, *kind, *world.Get<PW::MonsterBody>(id), *health, act != nullptr ? *act : PW::MonsterAct{}});
+        const PW::MonsterBody& body = *world.Get<PW::MonsterBody>(id);
+        // Of the area it stands in, for it never leaves the one its point is in (LinkMonsterPoints).
+        const bool here = ownArea != nullptr && ownArea->Holds(body.feet);
+        monsters.push_back(MonsterSnapshot{id, *kind, body, *health, act != nullptr ? *act : PW::MonsterAct{}, here});
     }
     std::sort(monsters.begin(), monsters.end(), [](const MonsterSnapshot& a, const MonsterSnapshot& b) { return a.id < b.id; });
     return monsters;
@@ -50,8 +57,10 @@ void ApplyMonsters(K::World& world, const WorldSnapshot& snapshot) {
     // A World that is the authority itself (Solo) confirms nothing: its picture is of its own tick.
     const std::uint64_t at = snapshot.view.latestConfirmed.value_or(snapshot.view.tick);
     std::set<K::EntityId> pictured;
+    remote.here.clear();
     for (const MonsterSnapshot& monster : snapshot.monsters) {
         pictured.insert(monster.id);
+        if (monster.here) remote.here.insert(monster.id);
         // Its kind never changes.
         if (world.Get<PW::CharacterKindId>(monster.id) == nullptr) world.Insert(monster.id, monster.kind);
         RemoteHistory<MonsterSample>& history = remote.monsters[monster.id];
@@ -65,11 +74,18 @@ void ApplyMonsters(K::World& world, const WorldSnapshot& snapshot) {
     }
 }
 
-std::vector<character::HitShape> MonsterShapes(const character::CharacterDefinition& kind, const PW::MonsterBody& body) {
+PW::ActMoment MomentNow(const RemoteView& remote, const ClientView& sim, const K::EntityId monster) {
+    const auto history = remote.monsters.find(monster);
+    if (history == remote.monsters.end() || history->second.samples.empty()) return {};
+    const MonsterSample& newest = history->second.samples.back();
+    return PW::MomentOf(newest.act, newest.health, sim.tick, sim.stepNanoseconds);
+}
+
+std::vector<PW::PlacedPart> MonsterPartsNow(const character::CharacterDefinition& kind, const PW::MonsterBody& body, const PW::ActMoment& moment) {
     // A monster of the Client's own content is drawn as blocks; a Match of other content (told, and left, a little
     // later) can name a kind with a model, whose shapes hang on a pose no monster has.
     if (kind.blocks.empty()) return {};
-    return character::PlaceHitShapes(kind.hitShapes, nullptr, body.feet, body.yaw);
+    return PW::PlaceParts(kind, body.feet, body.yaw, moment);
 }
 
 std::vector<character::HitShape> FallenShapes(const character::CharacterDefinition& kind, const PW::Corpse& corpse) {
@@ -176,7 +192,8 @@ K::SystemResult ShowMonsters(K::Res<ClientScreen> screen, K::Res<PW::GameRules> 
     MonsterPictures& kept = pictures.Get();
     const present::BlockBodySettings& settings = screen->presentation->blockBodies;
     const double now = static_cast<double>(time->elapsed) / 1e9;
-    // Its attack is timed on the timeline it is shown on, as where it stands is.
+    // An attack told by its body alone is timed on the timeline it is shown on, as where it stands is; one with landings,
+    // and the parts, on the own player's (MomentNow).
     const double shownTick = ShownTick(*remote, *sim);
     const auto seenTick = static_cast<std::uint64_t>(shownTick);
     struct Shown final {
@@ -185,13 +202,11 @@ K::SystemResult ShowMonsters(K::Res<ClientScreen> screen, K::Res<PW::GameRules> 
     };
     std::map<std::pair<K::EntityId, std::uint32_t>, Shown> shown;
     const auto show = [&](const K::EntityId id, const std::uint32_t kindId, const character::CharacterDefinition& kind,
-                          const std::vector<character::HitShape>& placed, const present::BlockLook look) {
-        for (std::uint32_t shape = 0; shape < placed.size(); ++shape) {
-            auto drawn = kept.shapes.find({kindId, shape});
-            if (drawn == kept.shapes.end()) drawn = kept.shapes.emplace(std::pair{kindId, shape}, DrawnShape(kind, shape, settings, *light)).first;
-            GYO_ASSERT(placed[shape].box && "a kind drawn as blocks has only boxes");
-            shown[{id, shape}] = Shown{T::Transform{placed[shape].a, placed[shape].box->rotation}, &drawn->second[static_cast<std::size_t>(look)]};
-        }
+                          const std::uint32_t shape, const character::HitShape& placed, const present::BlockLook look) {
+        auto drawn = kept.shapes.find({kindId, shape});
+        if (drawn == kept.shapes.end()) drawn = kept.shapes.emplace(std::pair{kindId, shape}, DrawnShape(kind, shape, settings, *light)).first;
+        GYO_ASSERT(placed.box && "a kind drawn as blocks has only boxes");
+        shown[{id, shape}] = Shown{T::Transform{placed.a, placed.box->rotation}, &drawn->second[static_cast<std::size_t>(look)]};
     };
     corpses.ForEach([&](const K::EntityId id, const PW::Corpse& corpse) {
         // As a player's corpse (PoseCharacters): not before its death is shown, nor after, when the timeline jumps back
@@ -201,7 +216,8 @@ K::SystemResult ShowMonsters(K::Res<ClientScreen> screen, K::Res<PW::GameRules> 
             return;
         }
         const character::CharacterDefinition& kind = PW::KindOf(*rules, corpse);
-        show(id, corpse.character, kind, FallenShapes(kind, corpse), present::BlockLook::Dead);
+        const std::vector<character::HitShape> lying = FallenShapes(kind, corpse);
+        for (std::uint32_t shape = 0; shape < lying.size(); ++shape) show(id, corpse.character, kind, shape, lying[shape], present::BlockLook::Dead);
         if (monsters.Contains(corpse.of)) kept.fallen.insert(corpse.of);
     });
     monsters.ForEach([&](const K::EntityId id, const PW::CharacterKindId& kindId, const PW::MonsterBody& body, const PW::MonsterHealth& health,
@@ -210,9 +226,14 @@ K::SystemResult ShowMonsters(K::Res<ClientScreen> screen, K::Res<PW::GameRules> 
         MonsterPictures::Seen& seen = kept.seen.try_emplace(id, MonsterPictures::Seen{health.hp, std::nullopt}).first->second;
         if (health.hp < seen.hp) seen.hurtAt = now;
         seen.hp = health.hp;
-        const bool windup = PW::PhaseOf(kind, act, seenTick, sim->stepNanoseconds) == PW::AttackPhase::Windup;
-        const present::BlockLook look = present::BlockLookAt(health.Alive(), windup, seen.hurtAt, now, settings);
-        if (!kept.fallen.contains(id)) show(id, kindId.value, kind, MonsterShapes(kind, body), look);
+        if (kept.fallen.contains(id)) return;
+        // One with landings is told on the ground (MarkGround).
+        const bool windup = PW::PhaseOf(kind, act, seenTick, sim->stepNanoseconds) == PW::AttackPhase::Windup && kind.attacks[act.attack].landings == 0;
+        const std::vector<PW::PlacedPart> placed = MonsterPartsNow(kind, body, MomentNow(*remote, *sim, id));
+        for (std::uint32_t shape = 0; shape < placed.size(); ++shape) {
+            const present::BlockState state{.alive = health.Alive(), .covered = placed[shape].covered, .windup = windup, .lastHurt = seen.hurtAt};
+            show(id, kindId.value, kind, shape, placed[shape].shape, present::BlockLookAt(state, now, settings));
+        }
     });
     std::erase_if(kept.seen, [&](const auto& entry) { return !monsters.Contains(entry.first); });
     std::erase_if(kept.fallen, [&](const K::EntityId id) { return !monsters.Contains(id); });
@@ -250,8 +271,8 @@ K::SystemResult TagMonsterOverheads(K::Res<ClientScreen> screen, K::Res<PW::Game
     monsters.ForEach([&](const K::EntityId id, const PW::CharacterKindId& kindId, const PW::MonsterBody& body, const PW::MonsterHealth& health) {
         auto now = labels.GetMut<Overhead>(id);
         const character::CharacterDefinition& kind = PW::KindOf(*rules, kindId);
-        // None over what is not drawn (MonsterShapes).
-        if (!health.Alive() || kind.blocks.empty()) {
+        // None over what is not drawn (MonsterPartsNow), or whose health is on the screen (FillHud).
+        if (!health.Alive() || kind.blocks.empty() || kind.healthBar == character::HealthBar::Screen) {
             if (now) commands.Remove<Overhead>(id);
             return;
         }

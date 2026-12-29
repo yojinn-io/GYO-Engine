@@ -7,7 +7,9 @@
 #include <bitset>
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <limits>
+#include <map>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -25,7 +27,7 @@ enum class SoundCue : std::uint8_t {
 };
 inline constexpr std::size_t SoundCueCount = 13;
 
-// audio/sfx.json (version 7: the shot cues without a clip or a group): the clip
+// audio/sfx.json (version 8: the shot cues without a clip or a group; the monsters'): the clip
 // each cue plays, its volume and group, how far a spatial cue carries, and the
 // spatial and footstep tuning. Content, so it is edited without code. The sounds
 // of animation events and of shots are the weapon's own data, not here (its
@@ -75,6 +77,18 @@ struct SoundSettings final {
     };
     // None: no footstep or landing.
     std::optional<Footsteps> footsteps;
+    // What the monsters of a character (by its name) sound like where they are (pvp-boss declaration 6.1). One not written
+    // is silent.
+    struct Monster final {
+        // Of an attack (by its name): as it begins, as it strikes, and as the part it exposes is covered again.
+        struct Attack final {
+            std::optional<Cue> begins, strikes, covers;
+        };
+        std::map<std::string, Attack, std::less<>> attacks;
+        // As one is dead.
+        std::optional<Cue> falls;
+    };
+    std::map<std::string, Monster, std::less<>> monsters;
 };
 
 // Refuses an unknown member of the file or of its cues (a misspelt name is not
@@ -152,6 +166,10 @@ struct StereoGains final {
 // played); else SpatialGains at the cue's volume, times the occluded gain when
 // the map stands between them (occluded: the caller's query of the map).
 [[nodiscard]] std::optional<StereoGains> HeardGains(SoundCue cue, GYO::Engine::Math::Vec3 listener, float listenerYaw,
+                                                    GYO::Engine::Math::Vec3 source, bool occluded,
+                                                    const SoundSettings& settings) noexcept;
+// ... of a cue that is not one of SoundCue's.
+[[nodiscard]] std::optional<StereoGains> HeardGains(const SoundSettings::Cue& cue, GYO::Engine::Math::Vec3 listener, float listenerYaw,
                                                     GYO::Engine::Math::Vec3 source, bool occluded,
                                                     const SoundSettings& settings) noexcept;
 

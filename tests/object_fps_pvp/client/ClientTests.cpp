@@ -2725,7 +2725,7 @@ TEST_CASE("client: the presentation reads without a cue its sound settings do no
 TEST_CASE("client: sound settings without groups sound none of the weapons' event sounds, and the client starts") {
     ContentFolder folder;
     CopyPresentationFiles(folder);
-    folder.Write("audio/sfx.json", "{\"version\": 7}");
+    folder.Write("audio/sfx.json", "{\"version\": 8}");
     std::string error;
     const auto presentation = PC::LoadPresentation(folder.root.string(), error);
     REQUIRE_MESSAGE(presentation.has_value(), "[pvp-sound-groups-absent] " << error);

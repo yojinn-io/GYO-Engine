@@ -15,6 +15,7 @@
 #include <deque>
 #include <map>
 #include <optional>
+#include <set>
 #include <string_view>
 #include <vector>
 
@@ -46,6 +47,7 @@ struct RemoteView final {
     present::InterpolationTimeline timeline;
     std::map<K::EntityId, RemoteHistory<RemoteSample>> players;
     std::map<K::EntityId, RemoteHistory<MonsterSample>> monsters;
+    std::set<K::EntityId> here;  // the monsters of the area the own player is in, by the newest picture (MonsterSnapshot::here)
     bool fresh = false;                                // a picture came since the last frame
     GYO::Engine::WorldTime::Nanoseconds pictureAt = 0;  // the frame's time when the last one came
     std::optional<GYO::Engine::WorldTime::Nanoseconds> lastFrameAt;

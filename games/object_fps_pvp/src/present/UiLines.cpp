@@ -99,7 +99,8 @@ struct NamedLines final {
 };
 constexpr NamedLines kSlots{"slot.", "slot", &UiLines::slots};
 constexpr NamedLines kHolders{"holder.", "holder", &UiLines::holders};
-constexpr std::array kNamed{kSlots, kHolders};
+constexpr NamedLines kMonsters{"monster.", "monster", &UiLines::monsters};
+constexpr std::array kNamed{kSlots, kHolders, kMonsters};
 
 constexpr bool EveryLineHasAnId() {
     for (const LineKind& kind : kKinds) {
@@ -117,7 +118,7 @@ constexpr bool NoLineReadsAsNamed() {
     }
     return true;
 }
-static_assert(NoLineReadsAsNamed(), "a line named slot.* or holder.* would be read as a slot's or a holder's");
+static_assert(NoLineReadsAsNamed(), "a line named as those the game's data names would be read as one of them");
 
 const std::array<LineKind, kUiLines>& Kinds() { return kKinds; }
 
@@ -214,9 +215,13 @@ std::vector<std::string> LeftOutSlots(const UiLines& lines, const std::span<cons
 
 std::vector<std::string> LeftOutHolders(const UiLines& lines, const std::span<const std::string> names) { return LeftOutNamed(lines, kHolders, names); }
 
+std::vector<std::string> LeftOutMonsters(const UiLines& lines, const std::span<const std::string> names) { return LeftOutNamed(lines, kMonsters, names); }
+
 std::optional<std::string> SlotLabel(const UiLines& lines, const std::string_view slot) { return LabelOf(lines, kSlots, slot); }
 
 std::optional<std::string> HolderLabel(const UiLines& lines, const std::string_view name) { return LabelOf(lines, kHolders, name); }
+
+std::optional<std::string> MonsterLabel(const UiLines& lines, const std::string_view character) { return LabelOf(lines, kMonsters, character); }
 
 std::optional<std::string> Say(const UiLines& lines, const UiLine line, const std::span<const Filled> values) {
     // The game gives what the line has, whatever the file's text uses (a program's error otherwise).

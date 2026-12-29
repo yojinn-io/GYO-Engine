@@ -32,6 +32,7 @@ void HashValue(K::Hasher& h, const Area& v);
 using Areas = K::Query<K::Read<Area>>;
 // The one a place is in (nullptr: none; where two touch, the lower id's). Good until the World changes.
 [[nodiscard]] const Area* AreaAt(const Areas& areas, const Math::Vec3& place);
+[[nodiscard]] const Area* AreaAt(const K::World& world, const Math::Vec3& place);
 
 inline constexpr const char* kAreasKind = "areas";
 // Its component is registered with the monsters' (RegisterMonsters), whose Systems read it in every World.

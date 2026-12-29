@@ -559,8 +559,9 @@ TEST_CASE("world: monsters: a point's data is checked, and the scene digest has 
 
 TEST_CASE("world: monsters: the shipped spawn brings the hooded spirit, its weak core on its front alone") {
     const PW::GameContent& content = *ShippedContent();
-    REQUIRE(content.monsterSpawns.size() == 1U);
-    const C::CharacterDefinition& kind = content.characters.kinds.at(content.monsterSpawns.front().character);
+    const auto spawn = std::find_if(content.monsterSpawns.begin(), content.monsterSpawns.end(), [](const PW::MonsterSpawn& one) { return one.id == "hooded_spirit"; });
+    REQUIRE(spawn != content.monsterSpawns.end());
+    const C::CharacterDefinition& kind = content.characters.kinds.at(spawn->character);
     CHECK(kind.name == "hooded_spirit");
     const auto struck = [&](const float yaw) {
         const auto hit = PW::StrikeStanding(kind, {}, yaw, {}, Math::Ray{{0.0F, 1.1F, 5.0F}, {0.0F, 0.0F, -1.0F}}, 100.0F, std::nullopt);

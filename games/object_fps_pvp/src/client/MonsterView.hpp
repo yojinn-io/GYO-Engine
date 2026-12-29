@@ -7,6 +7,7 @@
 #include "client/ClientExchange.hpp"
 #include "client/RemoteView.hpp"
 #include "object_fps_pvp/character/CharacterRig.hpp"
+#include "object_fps_pvp/world/MonsterParts.hpp"
 
 #include "engine/kernel/Kernel.hpp"
 #include "engine/orchestration/Orchestration.hpp"
@@ -24,8 +25,13 @@ namespace O = GYO::Engine::Orchestration;
 // timeline gets there.
 void ApplyMonsters(K::World& world, const WorldSnapshot& snapshot);
 
-// The shapes a monster stands as: the ones a shot is judged by.
-[[nodiscard]] std::vector<character::HitShape> MonsterShapes(const character::CharacterDefinition& kind, const PW::MonsterBody& body);
+// What a monster does at the own player's step, by the newest the Match confirmed of it (pvp-boss declaration 6.1). The Match
+// judges a step by where the own player stood and shot in it: on the timeline the others are shown at, a blow would strike
+// before it is seen to. An attack is told whole as it begins, so this is known ahead of what is confirmed.
+[[nodiscard]] PW::ActMoment MomentNow(const RemoteView& remote, const ClientView& sim, K::EntityId monster);
+// The shapes a monster stands as then: the ones a shot is judged by.
+[[nodiscard]] std::vector<PW::PlacedPart> MonsterPartsNow(const character::CharacterDefinition& kind, const PW::MonsterBody& body,
+                                                          const PW::ActMoment& moment);
 
 // The same shapes lying as its corpse: fallen backwards, its feet at the corpse's place and its back on the floor, where
 // the box the interaction meets lies (world::CorpseShapeOf).

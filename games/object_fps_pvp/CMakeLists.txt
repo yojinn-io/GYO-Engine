@@ -189,6 +189,9 @@ gyo_game_add_library(client OUT_TARGET object_fps_pvp_client
     src/client/InventoryView.cpp
     src/client/ItemRequestsSent.cpp
     src/client/MonsterView.cpp
+    src/client/MonsterContent.cpp
+    src/client/MonsterMarks.cpp
+    src/client/MonsterSounds.cpp
     src/client/OwnHurt.cpp
     src/client/PortalRoomsView.cpp
     src/client/RemoteView.cpp

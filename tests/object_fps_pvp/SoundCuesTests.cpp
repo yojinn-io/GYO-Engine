@@ -94,7 +94,7 @@ TEST_CASE("PvP sound settings parse the product content and reject bad values") 
     std::string error;
     // A file that writes only its version writes nothing else: every cue and every section is left out, and named
     // (sound-required declaration section 3; without the groups no cue plays, told once); without a version it is refused.
-    const auto onlyVersion = ParseSoundSettings("{\"version\":7}", error);
+    const auto onlyVersion = ParseSoundSettings("{\"version\":8}", error);
     REQUIRE_MESSAGE(onlyVersion, "[sound-only-version] " << error);
     for (const std::optional<SoundSettings::Cue>& cue : onlyVersion->cues) CHECK_FALSE(cue);
     CHECK_FALSE(onlyVersion->groups);
@@ -106,11 +106,11 @@ TEST_CASE("PvP sound settings parse the product content and reject bad values") 
     CHECK_FALSE(ParseSoundSettings("{}", error));
     CHECK_FALSE(error.empty());
     for (const auto& [what, text] : std::vector<std::pair<std::string, std::string>>{
-             {"version 6", Changed("\"version\": 7", "\"version\": 6")},
+             {"version 7", Changed("\"version\": 8", "\"version\": 7")},
              // Event sounds are the weapon's own data since version 3.
              {"version 2's animation_events",
-              Changed("\"version\": 7,",
-                      "\"version\": 7, \"animation_events\": {\"magazine_in\": {\"cue\": \"reload\", \"sync_seconds\": 0.33}},")},
+              Changed("\"version\": 8,",
+                      "\"version\": 8, \"animation_events\": {\"magazine_in\": {\"cue\": \"reload\", \"sync_seconds\": 0.33}},")},
              // Without the groups a written cue is still read whole (and then left out).
              {"no groups, a volume above 4",
               Changed("\"volume\": 0.9, \"group\"", "\"volume\": 9.0, \"group\"", Changed("\"groups\": { \"effects\": 1.0 },", ""))},

@@ -61,6 +61,14 @@ const Area* AreaAt(const Areas& areas, const Math::Vec3& place) {
     return nullptr;
 }
 
+const Area* AreaAt(const K::World& world, const Math::Vec3& place) {
+    for (const K::EntityId id : world.Keys<Area>()) {
+        const Area* const area = world.Get<Area>(id);
+        if (area->Holds(place)) return area;
+    }
+    return nullptr;
+}
+
 namespace {
 
 const FieldTable<Area>& AreaTable() {

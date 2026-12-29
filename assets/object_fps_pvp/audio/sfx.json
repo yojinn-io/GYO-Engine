@@ -1,5 +1,5 @@
 {
-  "version": 7,
+  "version": 8,
   "groups": { "effects": 1.0 },
   "cues": {
     "local_shot": { "volume": 0.8 },
@@ -15,6 +15,25 @@
     "dry_fire": { "clip": "object_fps_pvp.audio.dry_fire", "volume": 0.7, "maximum_distance": 10.0, "group": "effects" },
     "player_death": { "clip": "object_fps_pvp.audio.player_death", "volume": 1.0, "maximum_distance": 40.0, "group": "effects" },
     "item_pickup": { "clip": "object_fps_pvp.audio.item_pickup", "volume": 0.7, "maximum_distance": 10.0, "group": "effects" }
+  },
+  "monsters": {
+    "inn_keeper": {
+      "attacks": {
+        "slam_left": {
+          "begins": { "clip": "object_fps_pvp.audio.weapon_draw", "volume": 1.6, "maximum_distance": 45.0, "group": "effects" },
+          "strikes": { "clip": "object_fps_pvp.audio.door_close", "volume": 2.4, "maximum_distance": 60.0, "group": "effects" }
+        },
+        "slam_right": {
+          "begins": { "clip": "object_fps_pvp.audio.weapon_draw", "volume": 1.6, "maximum_distance": 45.0, "group": "effects" },
+          "strikes": { "clip": "object_fps_pvp.audio.door_close", "volume": 2.4, "maximum_distance": 60.0, "group": "effects" }
+        },
+        "sweep": {
+          "begins": { "clip": "object_fps_pvp.audio.weapon_holster", "volume": 2.0, "maximum_distance": 45.0, "group": "effects" },
+          "strikes": { "clip": "object_fps_pvp.audio.door_close", "volume": 2.8, "maximum_distance": 60.0, "group": "effects" }
+        }
+      },
+      "falls": { "clip": "object_fps_pvp.audio.player_death", "volume": 1.6, "maximum_distance": 60.0, "group": "effects" }
+    }
   },
   "spatial": { "reference_distance": 3.0, "minimum_gain": 0.08, "occluded_gain": 0.25 },
   "footsteps": { "stride_distance": 1.5, "teleport_distance": 2.0 }

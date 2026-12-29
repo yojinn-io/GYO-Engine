@@ -29,6 +29,7 @@
 #include "object_fps_pvp/client/DeveloperMode.hpp"
 #include "object_fps_pvp/client/InventoryView.hpp"
 #include "object_fps_pvp/client/LocalFiles.hpp"
+#include "object_fps_pvp/client/MonsterContent.hpp"
 #include "object_fps_pvp/client/OverlayLines.hpp"
 #include "object_fps_pvp/client/Screens.hpp"
 #include "object_fps_pvp/world/NetChannels.hpp"
@@ -816,6 +817,12 @@ int main(int argc, char** argv) {
         // What a standing holder is called (container-on-object declaration 2.5).
         for (const std::string& left : PC::LeftOutHolderLines(*game, presentation->lines)) {
             Log(GYO::Engine::Base::LogLevel::Warning, root + "/ui/lines.json does not write " + left);
+        }
+        for (const std::string& left : PC::LeftOutMonsterLines(game->characters, presentation->lines)) {
+            Log(GYO::Engine::Base::LogLevel::Warning, root + "/ui/lines.json does not write " + left);
+        }
+        for (const std::string& problem : PC::MonsterSoundProblems(game->characters, presentation->sound)) {
+            Log(GYO::Engine::Base::LogLevel::Warning, root + "/audio/sfx.json " + problem);
         }
         if (presentation->inventory.layout) {
             for (const std::string& left : PC::SlotPlaceProblems(*game, *presentation->inventory.layout)) {
