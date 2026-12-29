@@ -272,7 +272,9 @@ def seconds_at(share):
     return OPENING[-1][0]
 
 
-def two(v): return bytes(divmod(max(0, min(65535, round(v * 65535))), 256))
+def two(v):
+    if not 0 <= v <= 1: raise ValueError(f'{v} does not fit the table: another scale for it, here and in the shader')
+    return bytes(divmod(round(v * 65535), 256))
 
 
 def table_row(e, top, doubles):

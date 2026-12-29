@@ -235,6 +235,7 @@ float3 InTheHole(float3 direction, float3 hole, float theta, float pixel)
     const float left = -log2(max(eyes, 1e-6f));
     const float2 at = float2(atan2(direction.x, direction.z) / (2.0f * kPi) + 0.5f, (90.0f - asin(clamp(direction.y, -1.0f, 1.0f)) / kDegree) / kPanorama);
     if (left > kFirstEye || at.y >= 1.0f) return float3(0.0f, 0.0f, 0.0f);
+    // For what repeats alone (blinks, glances, the unsteady hand): as skies.json has it now, 2 s to double, 43.92 s in all.
     const float seconds = 43.92f - 2.0f * left;
 
     // The dim ones behind come slowly, up to the hole's edge.
