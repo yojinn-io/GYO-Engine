@@ -61,12 +61,4 @@ struct LootTable final {
     friend bool operator==(const LootTable&, const LootTable&) = default;
 };
 
-// A listed table that did not read: a file that names it is not wrong for that. id: none when not even that reads, and
-// any id not found may be its.
-struct UnreadTable final {
-    std::optional<std::string> id;
-    // The file that is wrong (from the content's root): its own, or the one it was not read because of.
-    std::string because;
-};
-
 } // namespace object_fps_pvp::world
