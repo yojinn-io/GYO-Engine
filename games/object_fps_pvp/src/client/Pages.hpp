@@ -46,6 +46,9 @@ enum class GamePage : std::uint8_t { Loading, Playing, Paused, Leaving, Talk, Sh
     return page == GamePage::Paused || page == GamePage::Settings || page == GamePage::TimeUp;
 }
 
+// The pages with the arena's picture alone, where the player looks round and does nothing else.
+[[nodiscard]] constexpr bool OnlyLooks(const std::optional<GamePage> page) noexcept { return page == GamePage::TimeUp; }
+
 } // namespace object_fps_pvp::client
 
 template <>

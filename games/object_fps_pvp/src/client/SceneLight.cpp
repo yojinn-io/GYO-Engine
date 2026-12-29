@@ -201,7 +201,7 @@ K::SystemResult LightCameras(K::Res<WA::AssetView> view, K::Res<SceneLight> ligh
         if (!known->light) return {};
         if (changes && known->light->sky) known->mix = MixOf(*light, *view);
     }
-    const float progress = RoundProgress(*sim, *timeUp);
+    const float progress = MomentNow(*sim, *timeUp);
     const present::SkyMoment moment = present::MomentOf(light->looks, sky->afterLimit, progress);
     const float scale = present::LightScaleAt(moment.looks, moment.place);
     // After the limit the pictures are the last look's, and only how much of them there is changes: every frame does.

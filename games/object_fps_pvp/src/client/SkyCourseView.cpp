@@ -55,7 +55,7 @@ K::SystemResult ShowSkyBox(K::Res<ClientSky> sky, K::Res<ClientView> sim, K::Res
     if (camera && place) {
         place->translation = camera.Read().translation + Math::Rotate(camera.Read().rotation, {0.0F, 0.0F, kBehindAll});
     }
-    const float progress = RoundProgress(*sim, *timeUp);
+    const float progress = MomentNow(*sim, *timeUp);
     if (shown->progress == progress) return {};
     // One whose shader or picture did not load is never complete: the box stays unseen, and the clear colour shows.
     if (!shown->progress && !view->Ready({sky->material}).complete) return {};
@@ -74,7 +74,7 @@ K::SystemResult ShowSkyBox(K::Res<ClientSky> sky, K::Res<ClientView> sim, K::Res
 K::SystemResult ShowCourseFog(K::Res<ClientSky> sky, K::Res<ClientView> sim, K::Res<TimeUp> timeUp, K::Local<ShownMoment> shown, K::Query<K::Read<R::DistanceFog>> fogged,
                               K::CommandsFor<K::Inserts<R::DistanceFog>, K::Removes<R::DistanceFog>> commands) {
     if (sky->course.empty()) return {};
-    const float progress = RoundProgress(*sim, *timeUp);
+    const float progress = MomentNow(*sim, *timeUp);
     if (shown->progress == progress) return {};
     shown->progress = progress;
     const present::SkyMoment moment = present::MomentOf(sky->course, sky->afterLimit, progress);
@@ -93,7 +93,7 @@ K::SystemResult ShowCourseFog(K::Res<ClientSky> sky, K::Res<ClientView> sim, K::
 
 } // namespace
 
-float RoundProgress(const ClientView& sim, const TimeUp& timeUp) noexcept {
+float MomentNow(const ClientView& sim, const TimeUp& timeUp) noexcept {
     return timeUp.since ? 1.0F + timeUp.gone : present::CourseProgress(sim.tick, sim.startTick, sim.limitTick);
 }
 

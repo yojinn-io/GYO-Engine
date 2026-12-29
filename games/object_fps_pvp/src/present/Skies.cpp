@@ -102,8 +102,7 @@ SkyAfterLimit ReadAfterLimit(const GYO::Engine::Json::Value& value, const std::s
         data::OnlyMembers(entry, {"at", "parameters", "light_scale", "fog"}, "a look after the limit");
         SkyLook look = ReadLook(entry);
         look.light = after.looks.front().light;
-        look.lightScale = data::Finite(data::Member(entry, "light_scale"), "light_scale");
-        if (look.lightScale < 0.0F) throw std::runtime_error("light_scale is not negative");
+        look.lightScale = data::NonNegative(data::Member(entry, "light_scale"), "light_scale");
         // Left out, the fog would thin out as the sky goes dark, and show the arena behind it.
         if (after.looks.front().fog && !look.fog) throw std::runtime_error("the sky '" + sky + "' has no fog in a look after the limit");
         AddLook(after.looks, std::move(look), sky);

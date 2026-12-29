@@ -709,7 +709,7 @@ K::SystemResult ReadControls(K::Res<I::ButtonInput<I::KeyCode>> keys, K::Res<I::
     frame.insideWindow = cursor->position.has_value();
     frame.uiHasPointer = boxShown;
     // With the time up there is no way out to give the pointer back for.
-    frame.escape = keys->JustPressed(I::KeyCode::Escape) && page->Current() != GamePage::TimeUp;
+    frame.escape = keys->JustPressed(I::KeyCode::Escape) && !OnlyLooks(page->Current());
     frame.click = mouse->JustPressed(I::MouseButton::Left);
     frame.jump = keys->JustPressed(I::KeyCode::Space);
     // The departure's cutscene's skip (taken only while it is offered: RunCutscene).
@@ -943,7 +943,7 @@ K::SystemResult PlaceCamera(K::Res<PW::GameRules> rules, K::Res<PW::LocalUser> u
             camera.Get() = t;
         });
     });
-    if (there || page->Current() != GamePage::TimeUp) return {};
+    if (there || !OnlyLooks(page->Current())) return {};
     cameras.ForEach([&](K::EntityId, K::Mut<T::Transform> camera) {
         camera.Get().rotation = ViewRotation(PW::FacingOf(*last, controls->controls.Yaw()), controls->controls.Pitch());
     });
@@ -2128,13 +2128,13 @@ K::SystemResult RevealUnderCover(K::Res<GameReadiness> readiness, K::Res<Departu
 K::SystemResult CoverHud(K::Res<CoverState> cover, K::Res<DeparturePhase> departure, K::Res<GamePageState> page,
                          K::Query<K::Write<R::RenderLayers>> cameras) {
     if (!cover->revealed) return {};
-    const bool timeUp = page->Current() == GamePage::TimeUp;
+    const bool onlyLooks = OnlyLooks(page->Current());
     const auto see = [&cameras](const K::EntityId camera, const std::uint32_t mask) {
         auto layers = cameras.GetMut<R::RenderLayers>(camera);
         if (layers && layers.Read().mask != mask) layers->mask = mask;
     };
-    see(kHudCamera, timeUp || page->Current() == GamePage::Round ? 0U : HudLayers(*departure));
-    see(kViewCamera, timeUp ? 0U : 1U << kViewLayer);
+    see(kHudCamera, onlyLooks || page->Current() == GamePage::Round ? 0U : HudLayers(*departure));
+    see(kViewCamera, onlyLooks ? 0U : 1U << kViewLayer);
     return {};
 }
 
@@ -3360,7 +3360,7 @@ void BuildGame(O::WorldSetup& setup, const ClientOptions& options, const ScreenC
         const std::optional<GamePage> page = world.Resource<GamePageState>()->Current();
         // Locked once the own player has set off (cutscene product-deploy-shot J9) or its time is up; ready to go on once
         // what comes next has loaded and its cutscene is over (revision 3, section 8.5).
-        step.locked = world.Resource<DeparturePhase>()->setOff || page == GamePage::TimeUp;
+        step.locked = world.Resource<DeparturePhase>()->setOff || OnlyLooks(page);
         step.readyToGo = world.Resource<DepartureLoad>()->readyToGo;
         const RemoteView& remote = *world.Resource<RemoteView>();
         exchange->AddControls(step, remote.timeline.synced ? std::optional<double>(remote.timeline.tick) : std::nullopt);

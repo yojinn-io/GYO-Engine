@@ -18,7 +18,13 @@ namespace {
 K::SystemResult FollowTimeUp(K::Res<WT::RealTime> real, K::Res<ClientSky> sky, K::Res<ClientView> sim, K::Res<GamePageState> shown,
                              K::Res<LeaveState> leave, K::Res<HandInState> handIn, K::ResMut<TimeUp> state, K::ResMut<ScreenRequest> request,
                              K::ResMut<GamePageRequest> page) {
-    if (!sky->afterLimit || state.Read().gone >= 1.0F) return {};
+    if (!sky->afterLimit) return {};
+    const bool here = shown->Current() == GamePage::TimeUp;
+    if (state.Read().gone >= 1.0F) {
+        // Nothing to change to came in the frame it was let go (the settlement did not come): as if there had been no page.
+        if (here) page->Request(handIn->round ? GamePage::Waiting : GamePage::Playing);
+        return {};
+    }
     if (!state.Read().since) {
         const bool reached = sim->limitTick && sim->tick >= *sim->limitTick;
         if (!reached || shown->Current() == GamePage::Loading || sim->departure || leave->started) return {};
@@ -30,12 +36,11 @@ K::SystemResult FollowTimeUp(K::Res<WT::RealTime> real, K::Res<ClientSky> sky, K
     state->gone = std::min(static_cast<float>(seconds) / sky->afterLimit->seconds, 1.0F);
     if (state.Read().gone < 1.0F) {
         // Again if another page was asked for in the frame the limit came.
-        if (shown->Current() != GamePage::TimeUp) page->Request(GamePage::TimeUp);
+        if (!here) page->Request(GamePage::TimeUp);
         return {};
     }
+    // The page stays for this frame: whoever has a screen to change to does it now, with no picture of the game between.
     request->held = false;
-    // With nothing to change to yet (the settlement did not come), as if there had been no page.
-    if (!request.Read().next) page->Request(handIn->round ? GamePage::Waiting : GamePage::Playing);
     return {};
 }
 

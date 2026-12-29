@@ -15166,8 +15166,8 @@ TEST_CASE("client: extraction: a single player still in the raid at the time lim
     Setup setup(1, 4, 0, PC::ScreenChange{}, directory.Utf8(), std::nullopt, {}, 0, {}, nullptr, RaidLimit(3.0));
     SoloSafehouse(setup);
     static_cast<void>(IntoRaid(setup));
-    // Under the shipped sky, which has something to show for it first.
-    REQUIRE(FramesUntil(setup, [&] { return setup.Client().Resource<PC::GamePageState>()->Current() == PC::GamePage::TimeUp; }, 400));
+    // The shipped sky may have something to show for it first (present::SkyAfterLimit).
+    static_cast<void>(FramesUntil(setup, [&] { return OnSafehouse(setup); }, 700));
     CheckNothingOut(setup, path, 0, "撤離できませんでした", "time_up", "時間切れ");
     CHECK_MESSAGE(setup.Binding("round_time") == "00:03", "[pvp-result-time] the whole limit: " << setup.Binding("round_time"));
 }
@@ -17898,6 +17898,8 @@ struct TestSkies final : TestContentRoot {
             round("round", "test.sky.round", "test.sky.wide", "test.sky.wide");
             round("ending", "test.sky.round", "test.sky.wide", "test.sky.wide");
             presentation.skies.skies.back().afterLimit = LooksAfter(presentation.skies.skies.back().course.back());
+            round("ending_even", "test.sky.round", "test.sky.wide", "test.sky.unread");
+            presentation.skies.skies.back().afterLimit = LooksAfter(presentation.skies.skies.back().course.back());
             round("ending_held", "test.sky.round", "test.sky.wide", "test.sky.held");
             presentation.skies.skies.back().afterLimit = LooksAfter(presentation.skies.skies.back().course.back());
             round("round_no_material", "test.sky.nowhere", "test.sky.wide", "test.sky.wide");
@@ -18701,6 +18703,7 @@ TEST_CASE("client: time up: a single player sees the sky's end for its seconds, 
     };
     const auto lit = pictures();
     REQUIRE(lit.front() != nullptr);
+    const std::uint64_t tick = TickOf(setup->Solo());
     const auto feet = setup->Solo().Get<PW::PlayerBody>(own)->feet;
     const std::uint32_t shots = setup->Solo().Get<PW::PlayerCombat>(own)->shots;
     int seen = 0;
@@ -18739,12 +18742,25 @@ TEST_CASE("client: time up: a single player sees the sky's end for its seconds, 
     CHECK_MESSAGE(pictures() == lit, "[pvp-time-up-light] the same pictures all along");
     CHECK_MESSAGE(GYO::Engine::Math::Length(setup->Solo().Get<PW::PlayerBody>(own)->feet - feet) < 1e-3F, "[pvp-time-up-keys] it does not walk");
     CHECK_MESSAGE(setup->Solo().Get<PW::PlayerCombat>(own)->shots == shots, "[pvp-time-up-keys] nor shoot");
+    CHECK_MESSAGE(TickOf(setup->Solo()) <= tick + 1, "[pvp-time-up-solo] its game is held");
     CHECK_MESSAGE((setup->Screen().stage == "raid" && OnTimeUp(*setup)), "[pvp-time-up-held] to the end");
     REQUIRE_MESSAGE(FramesUntil(*setup, [&] { return setup->Screen().stage != "raid"; }, 6), "[pvp-time-up-over]");
     CHECK_MESSAGE((OnSafehouse(*setup) && setup->Screen().leg == 0), "[pvp-time-up-over] where the round leads");
     REQUIRE(setup->Screen().round.has_value());
     CHECK_MESSAGE(setup->Screen().round->cause == PW::RoundCause::TimeUp, "[pvp-time-up-over]");
     CHECK_MESSAGE(SaveAt(path).record == (PC::PlayerRecord{2, 4}), "[pvp-time-up-saved] once");
+}
+
+TEST_CASE("client: time up: a light whose picture did not load goes out as well") {
+    const TestSkies skies;
+    const auto setup = SkyGame(RoundUnder("ending_even", 100.0));
+    setup->Shown();
+    TimeUpIn({&setup->Sim()}, 2);
+    REQUIRE(FramesUntil(*setup, [&] { return setup->Client().Resource<PC::TimeUp>()->gone > 0.4F; }, 400));
+    const float gone = setup->Client().Resource<PC::TimeUp>()->gone;
+    for (const K::EntityId camera : LitCameras(setup->Client())) {
+        CHECK_MESSAGE(setup->Client().Get<R::AmbientLight>(camera)->brightness == doctest::Approx(1.5F * 500.0F * (1.0F - gone)).epsilon(1e-3), "[pvp-time-up-light] " << gone);
+    }
 }
 
 TEST_CASE("client: time up: whoever of a team sees the arena sees it, whatever page is open, while the Match moves on; then home together") {
@@ -18771,6 +18787,7 @@ TEST_CASE("client: time up: whoever of a team sees the arena sees it, whatever p
     game.OtherLeaves();
     REQUIRE_MESSAGE(FramesUntil(setup, [&] { return game.progress->leg == 1; }, 30), "the premise: the Match moves on within the second");
     CheckTurns(setup);
+    CHECK_MESSAGE(!setup.Client().Resource<PC::ScreenRequest>()->next, "[pvp-time-up-held] nor is it taken up: a settlement later than this would be written");
     CHECK_MESSAGE((OnTimeUp(setup) && setup.Screen().stage == "raid"), "[pvp-time-up-held] the Match's next leg waits");
     CHECK_MESSAGE(SkyNumbersOf(setup.Client())["size"][0] > 16.0, "[pvp-time-up-sky] nor does it bring the round's start back");
     REQUIRE(FramesUntil(setup, [&] { return setup.Screen().stage != "raid"; }, 64));
@@ -18779,7 +18796,7 @@ TEST_CASE("client: time up: whoever of a team sees the arena sees it, whatever p
     CHECK_MESSAGE(setup.Screen().round->title == title, "[pvp-time-up-over] " << setup.Screen().round->title);
 }
 
-TEST_CASE("client: time up: nothing to go on to when it is over: back to the page before or the game, and it does not come again") {
+TEST_CASE("client: time up: nothing to go on to when it is over: back to waiting or the game, and it does not come again") {
     const TestSkies skies;
     TempDirectory directory;
     // Cut off later than its second and what is looked at after it.
@@ -18801,7 +18818,14 @@ TEST_CASE("client: time up: nothing to go on to when it is over: back to the pag
         TimeUpIn({&setup.Sim()}, 10);
     }
     REQUIRE_MESSAGE(FramesUntil(setup, [&] { return OnTimeUp(setup); }, 60), "[pvp-time-up-page]");
+    const auto at = [&] {
+        const auto* body = setup.Sim().Get<PW::PlayerBody>(PW::OwnPlayer(setup.Sim()));
+        return body != nullptr ? body->feet : GYO::Engine::Math::Vec3{};
+    };
+    const auto from = at();
+    setup.Next().keys.push_back(Key(I::KeyCode::W));
     const int frames = FramesOnTimeUp(setup);
+    CHECK_MESSAGE(GYO::Engine::Math::Length(at() - from) < 0.01F, "[pvp-time-up-lock] the game goes on, the player stays");
     CHECK_MESSAGE((frames >= 63 && frames <= 65), "[pvp-time-up-over] a second: " << frames);
     CHECK_MESSAGE(PageNow(setup) == after, "[pvp-time-up-over]");
     CHECK_MESSAGE(setup.Client().Get<R::RenderLayers>(PC::kViewCamera)->mask == 1U << PC::kViewLayer, "[pvp-time-up-over] the weapon is back");
@@ -18813,6 +18837,7 @@ TEST_CASE("client: time up: nothing to go on to when it is over: back to the pag
     CHECK_MESSAGE(again == 0, "[pvp-time-up-once]");
     CHECK_MESSAGE(SkyNumbersOf(setup.Client())["size"] == std::vector<double>{46.0}, "[pvp-time-up-once] the sky stays dark");
     if (after == PC::GamePage::Playing) {
+        CHECK_MESSAGE(GYO::Engine::Math::Length(at() - from) > 0.5F, "[pvp-time-up-lock] the key is still down: it walks now");
         REQUIRE_MESSAGE(FramesUntil(setup, [&] { return setup.Screen().screen == PC::Screen::ResumeMatch; }, 600), "[pvp-time-up-over] cut off as ever");
     }
 }
@@ -18855,9 +18880,17 @@ TEST_CASE("client: time up: not where the sky has nothing for it, where the roun
         CHECK_MESSAGE(!comes(30), "[pvp-time-up-none]");
         CHECK_MESSAGE(OnSafehouse(*setup), "[pvp-time-up-none]");
     }
-    SUBCASE("taken out before the limit") {
+    SUBCASE("no time limit") {
+        setup = SkyGame(TrainingUnder("ending"));
+        setup->Shown();
+        CHECK_MESSAGE(!comes(100), "[pvp-time-up-none]");
+        CHECK(!ViewOf(*setup).limitTick);
+    }
+    SUBCASE("the round over before the limit") {
         setup = SurvivalToEnd(directory);
-        GameWorld(*setup->match).ResourceMut<EndRounds>()->users.push_back(1);
+        EndRounds& ends = *GameWorld(*setup->match).ResourceMut<EndRounds>();
+        SUBCASE("taken out") { ends.users.push_back(1); }
+        SUBCASE("fallen") { ends.failed.push_back(1); }
         CHECK_MESSAGE(!comes(30), "[pvp-time-up-none]");
         CHECK_MESSAGE(OnSafehouse(*setup), "[pvp-time-up-none]");
     }
@@ -18932,6 +18965,7 @@ TEST_CASE("client: round sky: the shipped sky's material, its picture and its sh
         if (sky.course.empty()) continue;
         ++courses;
         CAPTURE(sky.id);
+        CHECK_MESSAGE(sky.afterLimit.has_value(), "[pvp-course-shipped]");
         const std::string material = textOf(sky.material, "material");
         std::smatch found;
         REQUIRE(std::regex_search(material, found, std::regex("\"image\": \"([^\"]+)\"")));

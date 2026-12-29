@@ -21,9 +21,8 @@
 namespace object_fps_pvp::client {
 
 // What everything that changes with the round goes by (present::MomentOf): how much of the leg's time limit is gone
-// (CourseProgress), and from 1 on how much of the time after it (TimeUp). By then the picture may be of a Match that plays
-// its next leg: the round is not asked again.
-[[nodiscard]] float RoundProgress(const ClientView& sim, const TimeUp& timeUp) noexcept;
+// (CourseProgress), and from 1 on how much of the time after it (TimeUp), whatever the round's clock says by then.
+[[nodiscard]] float MomentNow(const ClientView& sim, const TimeUp& timeUp) noexcept;
 
 void PutSkyBox(GYO::Kernel::World& world);
 void BuildSkyCourseView(GYO::Engine::Orchestration::WorldSetup& setup);
