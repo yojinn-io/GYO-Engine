@@ -16,6 +16,7 @@
 #include "object_fps_pvp/world/RoundEnd.hpp"
 #include "object_fps_pvp/world/Scene.hpp"
 
+#include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <filesystem>
@@ -36,13 +37,13 @@ constexpr PW::CharacterKindId kBlock{1}, kTotem{2};
 
 // A block with a weak core on its front, and a taller, thinner totem of three parts: a base, a mask with HP of its own
 // whose end is the totem's, and a crown nothing hurts.
-const std::string kBlockCharacter = R"({"version": 11, "body": {"height": 1.5, "radius": 0.5, "eye_height": 1.1},
+const std::string kBlockCharacter = R"({"version": 12, "body": {"height": 1.5, "radius": 0.5, "eye_height": 1.1},
     "health": {"maximum_hp": 100, "parts": [{"name": "body", "permille": 1000}, {"name": "core", "permille": 2000, "critical": true}]},
     "remains_seconds": 1, "blocks": {"body": [0.2, 0.2, 0.3], "core": [1, 0.4, 0]}})";
 const std::string kBlockHits = R"({"version": 2, "shapes": [
     {"part": "body", "kind": "box", "offset": [0, 0.75, 0], "half": [0.5, 0.75, 0.5]},
     {"part": "core", "kind": "box", "offset": [0, 1.1, 0.5], "half": [0.15, 0.15, 0.1]}]})";
-const std::string kTotemCharacter = R"({"version": 11, "body": {"height": 2.4, "radius": 0.3, "eye_height": 1.5},
+const std::string kTotemCharacter = R"({"version": 12, "body": {"height": 2.4, "radius": 0.3, "eye_height": 1.5},
     "health": {"maximum_hp": 90, "parts": [{"name": "base", "permille": 500},
         {"name": "mask", "permille": 1500, "maximum_hp": 50, "lethal": true}, {"name": "crown", "permille": 0}]},
     "remains_seconds": 0.5, "blocks": {"base": [0, 1, 0], "mask": [1, 1, 1], "crown": [1, 1, 0]}})";
@@ -52,7 +53,7 @@ const std::string kTotemHits = R"({"version": 2, "shapes": [
     {"part": "crown", "kind": "box", "offset": [0, 2.1, 0], "half": [0.2, 0.3, 0.2]}]})";
 
 std::string SpawnText(const std::string& id, const std::string& character) {
-    return R"({"version": 2, "id": ")" + id + R"(", "character": ")" + character + R"("})";
+    return R"({"version": 3, "id": ")" + id + R"(", "character": ")" + character + R"("})";
 }
 void WriteMonsters(const ContentFolder& folder) {
     folder.Kind("block", kBlockCharacter, kBlockHits);
@@ -478,12 +479,47 @@ TEST_CASE("world: monsters: a spawn that does not read stops the content, naming
     const auto block = [&](const std::string& text, const std::string& why) {
         refused([&](const ContentFolder& f) { f.Write("spawns/block.json", text); }, "spawns/block.json: " + why);
     };
-    const auto thinks = [](const std::string& brain) { return R"({"version": 2, "id": "a", "character": "block", "brain": ")" + brain + R"("})"; };
-    block(R"({"version": 1, "id": "a", "character": "block"})", "unsupported version");
-    block(R"({"version": 2, "id": "a", "character": "block", "loot": "b"})", "the spawn takes no 'loot'");
-    block(R"({"version": 2, "character": "block"})", "missing member id");
+    const auto thinks = [](const std::string& brain) { return R"({"version": 3, "id": "a", "character": "block", "brain": ")" + brain + R"("})"; };
+    // Version 2 had no loot.
+    block(R"({"version": 2, "id": "a", "character": "block"})", "unsupported version");
+    block(R"({"version": 3, "id": "a", "character": "block", "drops": "b"})", "the spawn takes no 'drops'");
+    block(R"({"version": 3, "character": "block"})", "missing member id");
     block(thinks("ghost"), "brain 'ghost' is not in brains/brains.json");
     block(thinks("stalker"), "brain 'stalker' goes and turns, and character 'block' has no movement");
+    const auto leaves = [&](const std::string& loot, const std::string& why) {
+        block(R"({"version": 3, "id": "a", "character": "block", "loot": )" + loot + "}", why);
+    };
+    leaves(R"("gun_kit")", "loot");
+    leaves(R"({"to": "ground"})", "missing member table");
+    leaves(R"({"table": "ghost"})", "loot.table 'ghost' is not in loot/loot.json");
+    leaves(R"({"table": "gun_kit", "to": "sky"})", "loot.to 'sky' is neither corpse nor ground");
+    leaves(R"({"table": "gun_kit", "to": "ground", "seconds": 0})", "loot.seconds");
+    leaves(R"({"table": "gun_kit", "to": "ground", "chance": 1})", "loot takes no 'chance'");
+    leaves(R"({"table": "gun_kit"})", "loot goes to a corpse, and character 'block' has no corpse_slots");
+    // One slot fewer than the table can give.
+    const auto fits = [&](const ContentFolder& f, const int slots) {
+        std::string text = kBlockCharacter;
+        text.replace(text.find("\"remains_seconds\""), 0, "\"corpse_slots\": " + std::to_string(slots) + ", ");
+        f.Kind("block", text, kBlockHits);
+        f.Write("spawns/block.json", R"({"version": 3, "id": "a_block", "character": "block", "loot": {"table": "gun_kit", "seconds": 2.5}})");
+    };
+    const auto kit = std::find_if(ShippedContent()->loot.begin(), ShippedContent()->loot.end(), [](const PW::LootTable& t) { return t.id == "gun_kit"; });
+    REQUIRE(kit != ShippedContent()->loot.end());
+    const int most = static_cast<int>(kit->maxItems);
+    refused([&](const ContentFolder& f) { fits(f, most - 1); }, "loot.table 'gun_kit' can give " + std::to_string(most) + " items, the corpse of character 'block' has " +
+                                                                  std::to_string(most - 1) + " slots");
+    {
+        const ContentFolder folder;
+        WriteMonsters(folder);
+        fits(folder, most);
+        std::string error;
+        const auto loaded = PW::LoadGameContent(folder.root.string(), error);
+        REQUIRE_MESSAGE(loaded.has_value(), "[ml-spawn] " << error);
+        const std::optional<PW::MonsterLoot>& loot = loaded->monsterSpawns.front().loot;
+        REQUIRE(loot.has_value());
+        CHECK_MESSAGE((loaded->loot.at(loot->table).id == "gun_kit" && loot->to == PW::LootPlace::Corpse && loot->seconds == 2.5), "[ml-spawn] left out: a corpse");
+        CHECK_MESSAGE(!loaded->monsterSpawns.back().loot, "[ml-spawn] none written");
+    }
     block(SpawnText("", "block"), "id is not of 1 to 64 bytes");
     block(SpawnText(std::string(65, 'a'), "block"), "id is not of 1 to 64 bytes");
     block(SpawnText("a", "ghost"), "character 'ghost' is not in characters/characters.json");
@@ -496,11 +532,11 @@ TEST_CASE("world: monsters: a spawn that does not read stops the content, naming
     C::CharacterTable played = Monsters().characters;
     played.player = kBlock.value;
     std::string error;
-    CHECK_FALSE_MESSAGE(PW::ParseMonsterSpawn(SpawnText("a", "block"), played, {}, error).has_value(), "[mb-spawn-refused] the players'");
+    CHECK_FALSE_MESSAGE(PW::ParseMonsterSpawn(SpawnText("a", "block"), played, {}, {}, error).has_value(), "[mb-spawn-refused] the players'");
     // A second kind with the players' model.
     C::CharacterTable posed = Monsters().characters;
     posed.kinds.at(kBlock.value).rig = posed.Player().rig;
-    CHECK_FALSE_MESSAGE(PW::ParseMonsterSpawn(SpawnText("a", "block"), posed, {}, error).has_value(), "[mb-spawn-refused] a model");
+    CHECK_FALSE_MESSAGE(PW::ParseMonsterSpawn(SpawnText("a", "block"), posed, {}, {}, error).has_value(), "[mb-spawn-refused] a model");
     CHECK_MESSAGE(error.find("character 'block' has a model") != std::string::npos, "[mb-spawn-refused] " << error);
 }
 
@@ -535,6 +571,26 @@ TEST_CASE("world: monsters: a point's data is checked, and the scene digest has 
     PW::GameContent other = Monsters();
     other.monsterSpawns.front().character = kTotem.value;
     CHECK_MESSAGE(digest(other, "a_block", kStand, 0.0F) != base, "[mb-point-digest] what the spawn brings");
+    // What it leaves, each value of it.
+    const auto leaves = [&](const PW::MonsterLoot& loot, const std::string& more = "") {
+        PW::GameContent copy = Monsters();
+        copy.monsterSpawns.front().loot = loot;
+        return digest(copy, "a_block", kStand, 0.0F, more);
+    };
+    const std::uint64_t loot = leaves({.table = 0});
+    CHECK_MESSAGE(loot != base, "[ml-point-digest] whether it leaves any");
+    CHECK_MESSAGE(leaves({.table = 1}) != loot, "[ml-point-digest] which table");
+    CHECK_MESSAGE(leaves({.table = 0, .to = PW::LootPlace::Ground}) != loot, "[ml-point-digest] where");
+    const std::uint64_t goes = leaves({.table = 0, .seconds = 2.0});
+    CHECK_MESSAGE(goes != loot, "[ml-point-digest] whether it goes");
+    CHECK_MESSAGE(leaves({.table = 0, .seconds = 3.0}) != goes, "[ml-point-digest] when");
+    // What comes again and again must go again.
+    PW::GameContent stays = Monsters();
+    stays.monsterSpawns.front().loot = PW::MonsterLoot{};
+    std::string error;
+    CHECK_FALSE_MESSAGE(Read(stays, Room(Point(701, "a_block", kStand, 0.0F, RespawnAfter(2.0))), error).has_value(), "[ml-point-refused]");
+    CHECK_MESSAGE(error.find("spawn 'a_block' has loot without seconds") != std::string::npos, "[ml-point-refused] " << error);
+    CHECK_MESSAGE(leaves({.table = 0, .seconds = 2.0}, RespawnAfter(2.0)) != 0U, "[ml-point-refused] with seconds it reads");
 }
 
 TEST_CASE("world: monsters: the shipped spawn brings the hooded spirit, its weak core on its front alone") {

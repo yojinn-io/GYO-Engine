@@ -105,6 +105,9 @@ struct CarriedPlan final {
     ActiveItem active;
 };
 
+// The items as a plan that puts each in the next slot of its holder, from the first (a loot chest's, a monster's corpse's).
+[[nodiscard]] CarriedPlan PlanFromFirstSlot(std::vector<ItemInstance> items);
+
 // Checks a user's list against the rules, each item where it is in the tree. An entry is refused when its id is no
 // item's, its holder (the character at the top, the container it is inside) has no slot of its name, the item does not
 // go in that kind of slot, an earlier entry of the holder took the slot, rounds is above the magazine's capacity or
