@@ -44,6 +44,7 @@ void ReadSceneObject(const Json::Value& item, const std::size_t index, const std
     if (!read) {
         problem.member = why.member;
         problem.message = why.message;
+        problem.because = why.because;
         throw std::runtime_error(OfKind(name) + why.detail);
     }
     scene.objects.push_back({.id = *problem.object, .kind = name, .data = std::move(*read)});
