@@ -525,6 +525,7 @@ TEST_CASE("world: shipped scenes: what stands in the way stands clear of the wal
     // The editor draws every monster as one box, smaller than such a one, and does not tell that it is stuck in a wall
     // (DescriptionTests.cpp's box of a monster point): this does, whatever monster it is and in whichever scene.
     namespace P = GYO::Engine::Physics3d;
+    namespace T = GYO::Engine::Transform;
     const auto content = ContentAsShipped();
     std::size_t stood = 0;
     for (std::size_t arena = 0; arena < content->arenas.size(); ++arena) {
