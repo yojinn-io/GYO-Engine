@@ -335,6 +335,51 @@ TEST_CASE("one that is removed goes with the next save, file and registration; u
     CHECK(project.Text("asset_catalog.json").find("example.loot.barn") != std::string::npos);
 }
 
+TEST_CASE("each step of an index has the record it is about as it was then, also where another has had its id since") {
+    const DataGame project("documents-remove-again");
+    Session session = project.Open();
+    Documents& open = session.documents;
+    const auto text = [&] { return Need(open.Find("loot_tables", "inn")).content->Text(); };
+    for (const bool isSaved : {false, true}) {
+        CAPTURE(isSaved);
+        REQUIRE(Copied(session, "loot_tables", "crate", "inn") == kInn);
+        REQUIRE(open.Set(kInn, kEntries + "[0].weight", "7").has_value());
+        const std::string first = text();
+        if (isSaved) REQUIRE(Save(session).at(kInn).state == SaveState::Saved);
+        REQUIRE(open.Remove(Need(open.Find("loot_tables", "inn"))).has_value());
+        CHECK(open.LastIn(kLoot) == kInn);
+        if (isSaved) REQUIRE(Save(session).at(kInn).state == SaveState::Saved);
+        REQUIRE(Copied(session, "loot_tables", "kit", "inn") == kInn);
+        const std::string second = text();
+        if (isSaved) REQUIRE(Save(session).at(kInn).state == SaveState::Saved);
+        REQUIRE(open.Undo(kLoot));
+        CHECK_FALSE(open.Find("loot_tables", "inn").has_value());
+        REQUIRE(open.Undo(kLoot));
+        CHECK(text() == first);
+        CHECK(open.CanUndo(kInn));
+        CHECK(Save(session).at(kInn).state == SaveState::Saved);
+        CHECK(Need(project.Open().documents.Find("loot_tables", "inn")).content->Text() == first);
+        REQUIRE(open.Redo(kLoot));
+        REQUIRE(open.Redo(kLoot));
+        CHECK(text() == second);
+        CHECK(Save(session).at(kInn).state == SaveState::Saved);
+        CHECK(Need(project.Open().documents.Find("loot_tables", "inn")).content->Text() == second);
+        REQUIRE(open.Remove(Need(open.Find("loot_tables", "inn"))).has_value());
+        Save(session);
+    }
+    // The draft of the one is none of the other's.
+    REQUIRE(Copied(session, "loot_tables", "crate", "inn") == kInn);
+    REQUIRE(open.Set(kInn, kEntries + "[0].weight", "7").has_value());
+    REQUIRE(open.Remove(Need(open.Find("loot_tables", "inn"))).has_value());
+    REQUIRE(Copied(session, "loot_tables", "crate", "inn") == kInn);
+    REQUIRE(open.Set(kInn, kEntries + "[0].item", "\"gone\"").has_value());
+    REQUIRE(Save(session).at(kInn).state == SaveState::Draft);
+    CHECK(open.Unkept().empty());
+    REQUIRE(open.Undo(kLoot));
+    REQUIRE(open.Undo(kLoot));
+    CHECK(open.Unkept() == Said{kInn, kLoot});
+}
+
 TEST_CASE("one that is used, or of a kind that takes no new ones, is not removed") {
     const DataGame project("documents-remove-used");
     Session session = project.Open();
@@ -348,6 +393,7 @@ TEST_CASE("one that is used, or of a kind that takes no new ones, is not removed
     REQUIRE_FALSE(smith.has_value());
     CHECK(smith.error().detail.find("merchants") != std::string::npos);
     CHECK(open.IsUntouched());
+    CHECK(again.documents.Unkept() == Said{kLoot});
 }
 
 TEST_CASE("an id that was mistyped and saved is put right: a copy under the right one, and the wrong one removed") {

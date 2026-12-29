@@ -75,11 +75,6 @@ private:
     static constexpr std::size_t kOn = 1;
     static constexpr std::size_t kBack = static_cast<std::size_t>(-1);
 
-    // The steps of a kind's index made here: the record that was made or removed in each.
-    struct IndexSteps final {
-        std::vector<std::string> paths;
-        std::size_t made = 0; // those that are not taken back
-    };
 
     void Changed();
     // Changes the record by an operation. Why it could not; empty: it is changed.
@@ -109,8 +104,6 @@ private:
     [[nodiscard]] bool Copy(const Entry& entry);
     // Whether it was: the entry is no more then. used: where the author clicked to go, of those that keep it.
     [[nodiscard]] bool DrawRemove(const editor::gui::Speech& speech, const Entry& entry, std::optional<Use>& used);
-    // The change that was just made is one of that index.
-    void NoteIndexStep(const std::string& index);
 
     Session session_;
     std::uint64_t step_ = 1; // of all files together
@@ -138,7 +131,6 @@ private:
     std::string revealField_; // on the page
     std::string drawn_; // the place the page was of
     std::string editing_; // the file whose value is being typed or dragged; empty: none
-    std::map<std::string, IndexSteps, std::less<>> indexSteps_; // by the index
     std::string filter_;
     std::string newId_;
     std::string notCopied_; // why

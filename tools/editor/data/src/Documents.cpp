@@ -97,12 +97,12 @@ const RecordKind* Documents::IndexOf(const std::string_view path) const {
     return kind == project_->description.records.end() ? nullptr : &*kind;
 }
 
-bool Documents::IsTakenBack(const std::string& path) const { return IndexOf(path) == nullptr && all_->EntryAt(path) == nullptr; }
+bool Documents::IsUnlisted(const std::string& path) const { return IndexOf(path) == nullptr && all_->EntryAt(path) == nullptr; }
 
 bool Documents::IsDone(const std::string& path, const Document& document) const {
     if (const RecordKind* const index = IndexOf(path)) return NameTheSame(*all_, disk_, *index);
     // One that is taken back goes with what its index says.
-    return IsTakenBack(path) || (disk_.EntryAt(path) != nullptr && VersionOf(document.file.Write()) == document.base);
+    return IsUnlisted(path) || (disk_.EntryAt(path) != nullptr && VersionOf(document.file.Write()) == document.base);
 }
 
 Problems Documents::Check() const {
@@ -312,6 +312,9 @@ Result<std::string> Documents::Copy(const Entry& from, const std::string_view id
     if (!index) return Base::Err(index.error());
     const std::size_t last = all_->Of(kind.name)->size();
     if (auto done = (*index)->file.Set({detail::JoinPlace(kind.member, last), detail::Quoted(NameIn(kind.index, path))}); !done) return Base::Err(std::move(done).error());
+    IndexStep step{path};
+    if (const auto before = documents_.find(path); before != documents_.end()) step.other = std::move(before->second.file);
+    indexSteps_[kind.index].insert_or_assign((*index)->file.StepNumber(), std::move(step));
     // As it begins, with no step back to what it was copied from.
     documents_.insert_or_assign(path, Document{DataFile::New(made.Now(), path), {}});
     Derive();
@@ -328,7 +331,10 @@ Result<void> Documents::Remove(const Entry& entry) {
     if (!index) return Base::Err(index.error());
     const auto& entries = *all_->Of(kind.name);
     const auto row = static_cast<std::size_t>(std::ranges::find(entries, entry.path, &Entry::path) - entries.begin());
-    return Commit(kind.index, {{detail::JoinPlace(kind.member, row), std::nullopt}});
+    if (auto done = (*index)->file.Set({detail::JoinPlace(kind.member, row), std::nullopt}); !done) return done;
+    indexSteps_[kind.index].insert_or_assign((*index)->file.StepNumber(), IndexStep{entry.path});
+    Derive();
+    return {};
 }
 
 Result<void> Documents::BeginDrag(const std::string& path) {
@@ -362,7 +368,10 @@ bool Documents::CanRedo(const std::string& path) const {
 
 bool Documents::Undo(const std::string& path) {
     const auto open = documents_.find(path);
-    if (open == documents_.end() || !open->second.file.Undo()) return false;
+    if (open == documents_.end()) return false;
+    const std::uint64_t step = open->second.file.StepNumber();
+    if (!open->second.file.Undo()) return false;
+    Turn(path, step);
     Derive();
     return true;
 }
@@ -370,15 +379,34 @@ bool Documents::Undo(const std::string& path) {
 bool Documents::Redo(const std::string& path) {
     const auto open = documents_.find(path);
     if (open == documents_.end() || !open->second.file.Redo()) return false;
+    Turn(path, open->second.file.StepNumber());
     Derive();
     return true;
+}
+
+void Documents::Turn(const std::string& index, const std::uint64_t step) {
+    const auto steps = indexSteps_.find(index);
+    if (steps == indexSteps_.end()) return;
+    const auto at = steps->second.find(step);
+    if (at == steps->second.end() || !at->second.other) return;
+    Document& document = documents_.at(at->second.path);
+    std::swap(document.file, *at->second.other);
+    if (document.kept) document.kept = 0; // the draft there is of no step of this one
+}
+
+std::string Documents::LastIn(const std::string& index) const {
+    const auto open = documents_.find(index);
+    const auto steps = indexSteps_.find(index);
+    if (open == documents_.end() || steps == indexSteps_.end()) return {};
+    const auto last = steps->second.find(open->second.file.StepNumber());
+    return last == steps->second.end() ? std::string() : last->second.path;
 }
 
 std::vector<std::string> Documents::Unkept() const {
     std::vector<std::string> paths;
     for (const auto& [path, document] : documents_) {
         const bool isKept = document.kept ? document.file.IsAt(*document.kept) : IsDone(path, document);
-        if (!isKept && !IsTakenBack(path)) paths.push_back(path);
+        if (!isKept && !IsUnlisted(path)) paths.push_back(path);
     }
     return paths;
 }

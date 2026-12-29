@@ -73,6 +73,8 @@ public:
     [[nodiscard]] bool CanRedo(const std::string& path) const;
     bool Undo(const std::string& path);
     bool Redo(const std::string& path);
+    // The record that the last step of that index put in or took out; empty: none did.
+    [[nodiscard]] std::string LastIn(const std::string& index) const;
 
     // No file was changed here, and none had a draft: read again, all of it would be as it is.
     [[nodiscard]] bool IsUntouched() const noexcept { return documents_.empty(); }
@@ -93,6 +95,11 @@ private:
         FileVersion base; // the version of the game's file it was made from
         std::optional<std::uint64_t> kept{}; // the step that is the draft there; none: there is none from here
     };
+    struct IndexStep final {
+        std::string path;
+        // What the record said on the other side of the step, when this one took the place of another with its id.
+        std::optional<DataFile> other{};
+    };
     struct List final {
         std::string place;
         const Field* field;
@@ -112,11 +119,13 @@ private:
     void Derive(); // all_, from the disk's and the documents
     void TakeUp(SaveRequest draft);
     [[nodiscard]] const RecordKind* IndexOf(std::string_view path) const;
-    // Made here, and taken back by a step of its index.
-    [[nodiscard]] bool IsTakenBack(const std::string& path) const;
+    // Its index does not name it at this step: it was made here and taken back, or taken out.
+    [[nodiscard]] bool IsUnlisted(const std::string& path) const;
     // Nothing of it is still to go into the game's files.
     [[nodiscard]] bool IsDone(const std::string& path, const Document& document) const;
     [[nodiscard]] Result<Document*> OpenOne(const std::string& path);
+    // The record a step of that index is about is as it was on the side the index has gone to.
+    void Turn(const std::string& index, std::uint64_t step);
     // To put one in or take one out: each of its rows is one of the kind's entries then, in their order.
     [[nodiscard]] Result<Document*> OpenIndex(const RecordKind& kind);
     [[nodiscard]] Result<List> ListAt(const std::string& path, std::string_view place) const;
@@ -131,6 +140,7 @@ private:
     std::shared_ptr<const Records> all_;
     std::optional<GYO::Engine::Asset::Content> catalogs_;
     std::map<std::string, Document, std::less<>> documents_;
+    std::map<std::string, std::map<std::uint64_t, IndexStep>, std::less<>> indexSteps_; // by the index and the step's number
     Problems draftsLeft_;
     std::string dragged_; // the file; empty: none
 };

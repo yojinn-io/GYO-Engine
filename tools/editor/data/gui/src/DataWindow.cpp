@@ -156,9 +156,7 @@ std::string DataWindow::UndoneIn() const {
     const std::string& place = Place();
     if (Document().CanUndo(place)) return place;
     const std::string& index = ShownKind().index;
-    const auto steps = indexSteps_.find(index);
-    const bool isLast = steps != indexSteps_.end() && steps->second.made > 0 && steps->second.paths[steps->second.made - 1] == place;
-    return isLast && Document().CanUndo(index) ? index : std::string();
+    return Document().LastIn(index) == place ? index : std::string();
 }
 
 std::string DataWindow::RedoneIn() const { return Document().CanRedo(Place()) ? Place() : std::string(); }
@@ -167,7 +165,6 @@ void DataWindow::Undo() {
     EndEdit();
     const std::string path = UndoneIn();
     if (path.empty() || !session_.documents.Undo(path)) return;
-    if (const auto steps = indexSteps_.find(path); steps != indexSteps_.end()) --steps->second.made;
     Changed();
 }
 
@@ -175,7 +172,6 @@ void DataWindow::Redo() {
     EndEdit();
     const std::string path = RedoneIn();
     if (path.empty() || !session_.documents.Redo(path)) return;
-    if (const auto steps = indexSteps_.find(path); steps != indexSteps_.end()) ++steps->second.made;
     Changed();
 }
 
@@ -256,15 +252,7 @@ bool DataWindow::Copy(const Entry& entry) {
         writer.String(newId_);
     });
     if (!notCopied_.empty()) return false;
-    NoteIndexStep(index);
     return GoTo(session_.changed);
-}
-
-void DataWindow::NoteIndexStep(const std::string& index) {
-    IndexSteps& steps = indexSteps_[index];
-    steps.paths.resize(steps.made);
-    steps.paths.push_back(session_.changed);
-    ++steps.made;
 }
 
 // ---- the list
@@ -454,16 +442,15 @@ bool DataWindow::DrawRemove(const Gui::Speech& speech, const Entry& entry, std::
     } else {
         ImGui::TextUnformatted(speech("data.remove_asks", {{"name", Document().All().TitleOf(entry)}}).c_str());
         Gui::Colored(color::kWarning, speech("data.remove_saves", {{"id", IdOf(entry)}}));
-        Gui::Colored(color::kMuted, speech("data.remove_undo", {{"key", std::string(Gui::kCommandKey)}}));
+        Gui::Colored(color::kMuted, speech("data.remove_file"));
+        Gui::Colored(color::kMuted, speech("data.remove_undo", {{"kind", speech(entry.kind->label)}, {"key", std::string(Gui::kCommandKey)}}));
         if (!notRemoved_.empty()) {
             Gui::Colored(color::kError, speech("data.cannot_change"));
             Gui::Colored(color::kMuted, notRemoved_);
         }
         if (ImGui::Button((speech("data.remove_now") + "###remove_now").c_str())) {
-            const std::string index = entry.kind->index;
             notRemoved_ = Do(op::kRemove, entry, [](Json::Writer&) {});
             isRemoved = notRemoved_.empty();
-            if (isRemoved) NoteIndexStep(index);
         }
     }
     if (isRemoved || used) ImGui::CloseCurrentPopup();

@@ -116,7 +116,7 @@ TEST_CASE("a thing on the map that names a table made just now goes into the gam
     CHECK(both.Text("asset_catalog.json").find("loot/inn.json") != std::string::npos);
 }
 
-TEST_CASE("what a map here names is not taken from under it, also when the game does not say so") {
+TEST_CASE("a table a map here names since its last save may go, and that map stays out of the game; one it is saved with may not") {
     Both both("together-removed");
     const auto save = [&] {
         REQUIRE(both.Begin().has_value());
