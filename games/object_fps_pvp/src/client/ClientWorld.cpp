@@ -309,6 +309,8 @@ struct HudText final {
     float pixels = 0.0F;
     std::shared_ptr<const IM::ImageData> image;
 };
+// The numbers a label's plate or bar was last made of, its alpha first (0: not drawn); the settings never change in a World.
+using LabelMade = std::array<float, 3>;
 struct ClientHud final {
     static constexpr bool kInSummary = false;
     TX::TextContext text;
@@ -327,6 +329,7 @@ struct ClientHud final {
     Math::Vec2 edgeOf;
     std::vector<present::HitFeedbackSample::Direction> arcs;
     present::HitMarkerSample cross;
+    std::map<K::EntityId, LabelMade> labels;
 };
 
 // How the connection ended, once it did (net's PeerDisconnected: refused, timed out, closed by the Match): in the
@@ -1676,6 +1679,7 @@ K::SystemResult ShowOverheads(K::Res<ClientScreen> screen, K::Res<WT::ActiveTime
         const auto found = shown.find(which.target);
         if (found == shown.end()) {
             despawn.Entity(part);
+            h.labels.erase(part);
             return;
         }
         const Shown& one = found->second;
@@ -1683,17 +1687,16 @@ K::SystemResult ShowOverheads(K::Res<ClientScreen> screen, K::Res<WT::ActiveTime
         (plate ? withPlate : withBar).insert(which.target);
         // (a bar's alpha is 0 without the settings' bar part or the thing's health)
         const float alpha = plate ? std::max(one.name ? one.nameAlpha : 0.0F, one.barAlpha) : one.barAlpha;
-        if (!one.at || alpha <= 0.0F) {
-            if (!shape.Read().vertices.empty()) shape.Get() = R::Shape2d{};
-            return;
+        const LabelPlaces places = placesOf(one);
+        LabelMade next{};
+        if (one.at && alpha > 0.0F) next = plate ? LabelMade{alpha, places.plate.width, places.plate.height} : LabelMade{alpha, *labels.Get<Overhead>(which.target)->health};
+        if (LabelMade& made = h.labels[part]; made != next) {
+            made = next;
+            shape.Get() = next == LabelMade{} ? R::Shape2d{}
+                          : plate             ? LabelPlate(s.plate, places, alpha)
+                                              : LabelBar(*s.bar, engaged && next[1] <= engaged->lowHealth, next[1], alpha);
         }
-        if (plate) {
-            shape.Get() = LabelPlate(s.plate, placesOf(one), alpha);
-        } else {
-            const float health = *labels.Get<Overhead>(which.target)->health;
-            shape.Get() = LabelBar(*s.bar, engaged && health <= engaged->lowHealth, health, alpha);
-        }
-        put(part, *one.at, plate ? 0.4F : 0.5F);
+        if (next != LabelMade{}) put(part, *one.at, plate ? 0.4F : 0.5F);
     });
     // The pieces of a new label: drawn from the next frame.
     for (const auto& [target, one] : shown) {

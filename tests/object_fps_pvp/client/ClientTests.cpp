@@ -8515,8 +8515,8 @@ TEST_CASE("client: overhead: the other player's name stands over its head where 
     const Math::Vec2 plate = PlateSize(setup, parts);
     CHECK_MESSAGE((SamePixel(plate.y * 720.0F / 1080.0F, 35.0F * 720.0F / 1080.0F) && plate.x > 24.0F && plate.x < 264.0F), "[pvp-hud-label-plate] " << plate.x << " by " << plate.y);
     GameWorld(*setup.match).Insert(rival, PW::PlayerName{std::string(40, 'W')});
-    CHECK_MESSAGE(FramesUntil(setup, [&] { return PlateSize(setup, parts).x > 240.0F; }, 60), "[pvp-hud-label-long]");
-    CHECK_MESSAGE(PlateSize(setup, parts).x < 265.0F, "[pvp-hud-label-long] " << PlateSize(setup, parts).x);
+    REQUIRE(FramesUntil(setup, [&] { return client.Get<R::Sprite>(parts.name)->customSize->x > 220.0F; }, 60));
+    CHECK_MESSAGE((PlateSize(setup, parts).x > 240.0F && PlateSize(setup, parts).x < 265.0F), "[pvp-hud-label-long] in the name's frame: " << PlateSize(setup, parts).x);
 }
 
 // The other player's body as the Match poses it (tp-holding declaration 3.2, 3.3, 3.5): the set of the weapon in its
@@ -9253,6 +9253,10 @@ TEST_CASE("client: overhead: a target's bar shows once the own shot hits it, by 
     REQUIRE(width.has_value());
     CHECK_MESSAGE(*width == doctest::Approx(s.label->bar->widthPixels * 125.0F / 150.0F).epsilon(0.01), "[pvp-overhead-target-fraction] " << *width);
     CHECK_MESSAGE((SamePixel(PlateSize(setup, parts).x, 124.0F) && SamePixel(PlateSize(setup, parts).y, 14.0F)), "[pvp-hud-label-plate] a bar alone");
+    // Half way through its fade it is weaker, its plate with it.
+    const auto strongest = [&](const K::EntityId part) { return std::ranges::max(ShapeOf(setup, part), {}, [](const R::Vertex2D& v) { return v.color.a; }).color.a; };
+    setup.Frames(static_cast<int>((s.engaged->holdSeconds + s.engaged->fadeSeconds * 0.5) * 64.0));
+    CHECK_MESSAGE((strongest(parts.bar) < 200 && strongest(parts.plate) < 150), "[pvp-hud-label-fade] " << int{strongest(parts.bar)} << ", " << int{strongest(parts.plate)});
     // After its hold and its fade: gone.
     setup.Frames(static_cast<int>((s.engaged->holdSeconds + s.engaged->fadeSeconds) * 64.0) + 16);
     CHECK_MESSAGE(client.Get<R::Shape2d>(parts.bar)->vertices.empty(), "[pvp-overhead-target-fade] the bar went");
@@ -9284,6 +9288,28 @@ TEST_CASE("client: overhead: an always target shows its name and its bar before 
     const auto width = FillWidth(*client.Get<R::Shape2d>(parts.bar));
     REQUIRE_MESSAGE(width.has_value(), "[pvp-overhead-target-always] its bar, full");
     CHECK(*width == doctest::Approx(setup.presentation->overhead.label->bar->widthPixels).epsilon(0.01));
+    // Nothing of it changed, nothing of it is written; its health changed, its bar is another in that frame.
+    const auto written = [&] {
+        return std::array{client.Stamps<R::Shape2d>(parts.plate)->second, client.Stamps<R::Sprite>(parts.name)->second, client.Stamps<T::Transform>(parts.name)->second,
+                          client.Stamps<R::Shape2d>(parts.bar)->second};
+    };
+    setup.Frames(10);
+    const auto before = written();
+    setup.Frames(5);
+    CHECK_MESSAGE(written() == before, "[pvp-hud-label-still]");
+    GameWorld(*setup.match).GetMut<PW::TargetState>(kBigTarget)->hp /= 2;
+    REQUIRE(FramesUntil(setup, [&] { return client.Get<PC::Overhead>(kBigTarget)->health != 1.0F; }));
+    CHECK_MESSAGE(FillWidth(*client.Get<R::Shape2d>(parts.bar)).value_or(*width) < *width * 0.6F, "[pvp-hud-label-health]");
+    // A larger window: in the frame the name's picture is another (30 high with the room around it, 33 before), its plate is.
+    setup.Next().sizes.push_back(W::WindowResized{{1920, 1080}, 1.0F, {}});
+    REQUIRE(FramesUntil(setup, [&] { return client.Get<R::Sprite>(parts.name)->customSize->y < 31.0F; }, 10));
+    CHECK_MESSAGE(PlateSize(setup, parts).y == doctest::Approx(47.0F).epsilon(0.005), "[pvp-hud-label-window] " << PlateSize(setup, parts).y);
+    // The crosshair on another: in the frame its name shows it has its plate, and this one is left the bar's.
+    const LabelParts other = PartsOf(client, PlayerOf(GameWorld(*setup.match), 2));
+    GameWorld(*setup.match).GetMut<PW::PlayerBody>(PlayerOf(GameWorld(*setup.match), 2))->feet = {15.0F, 0.0F, 14.5F};
+    REQUIRE(FramesUntil(setup, [&] { return NameShows(client, other.name); }));
+    CHECK_MESSAGE((PlateSize(setup, other).y == doctest::Approx(35.0F).epsilon(0.005) && !NameShows(client, parts.name) && SamePixel(PlateSize(setup, parts).y, 14.0F)),
+                  "[pvp-hud-label-aim] " << PlateSize(setup, other).y << ", " << PlateSize(setup, parts).y);
     // Broken (the Match's state): drawn darker.
     const R::Color8 whole = client.Get<R::Mesh3d>(kBigTarget)->color;
     GameWorld(*setup.match).GetMut<PW::TargetState>(kBigTarget)->hp = 0;
