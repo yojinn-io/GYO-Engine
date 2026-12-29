@@ -34,7 +34,7 @@ PW::ItemTables ShippedTables() {
 PC::MerchantContent ShippedMerchantContent() {
     std::string error;
     const auto game = ContentAsShipped();
-    auto merchants = PW::LoadMerchants(PVP_SHIPPED_ROOT, PW::ItemTables{game->weapons, game->items}, error);
+    auto merchants = PW::LoadMerchants(PVP_SHIPPED_ROOT, *game, error);
     REQUIRE_MESSAGE(merchants.has_value(), error);
     return std::move(*merchants);
 }
@@ -71,7 +71,7 @@ struct MerchantFolder final {
     }
     std::string Load(const std::string& expected) const {
         std::string error;
-        CHECK_FALSE(PW::LoadMerchants(root.string(), ShippedTables(), error).has_value());
+        CHECK_FALSE(PW::LoadMerchants(root.string(), *ShippedContent(), error).has_value());
         CHECK_MESSAGE(error.find(expected) != std::string::npos, error);
         return error;
     }
@@ -141,7 +141,7 @@ TEST_CASE("client: merchants: a file that may not be read is not, its error nami
         // The file as written here reads (the cases below differ from it in one thing).
         folder.Write("a/merchant.json", MerchantText());
         std::string error;
-        REQUIRE_MESSAGE(PW::LoadMerchants(folder.root.string(), ShippedTables(), error).has_value(), error);
+        REQUIRE_MESSAGE(PW::LoadMerchants(folder.root.string(), *ShippedContent(), error).has_value(), error);
 
         fails(MerchantText("outfitter", R"({"line": "a.greeting", "text": "hello"})", R"({"line": "a.no_room", "text": "no room"})",
                            R"([{"id": "kit", "name": "Kit", "items": [{"item": "nailer_v2", "rounds": 12}, {"item": "no_such", "count": 1}]}])"),

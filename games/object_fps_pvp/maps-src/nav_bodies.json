@@ -1,6 +1,7 @@
 {
   "version": 1,
   "bodies": [
-    { "name": "human", "radius": 0.25, "height": 1.8, "max_step": 0.5 }
+    { "name": "human", "radius": 0.25, "height": 1.8, "max_step": 0.5 },
+    { "name": "medium", "radius": 0.5, "height": 2.0625, "max_step": 0.5 }
   ]
 }

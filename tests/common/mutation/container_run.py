@@ -329,10 +329,10 @@ def container_options(name, role, *, network=False, cpus=None, memory_gib=None):
 
 
 def group(mutant):
-    """What a mutant's time depends on: its target, or the program its command runs."""
+    """What a mutant's time depends on: its test executables, or the program its command runs."""
     if "command" in mutant:
         return "command:" + Path(mutant["command"][0]).name.strip("{}")
-    return mutant["target"]
+    return " + ".join([mutant["target"], *mutant.get("other_targets", ())])
 
 
 # ---- reading a run ------------------------------------------------------------------------------------------------
@@ -1026,10 +1026,12 @@ def checked_tests(mutant, tests_of):
     executable it runs whose cases meet its own. tests_of(directory) lists the tests of a build directory ("{build}"
     stands for the build tree) as `ctest --show-only=json-v1` does. A check that runs a script runs the tests of the
     first executable ({exe:NAME}) it names, with the arguments after it; one that names none repeats no test. The
-    commands of "then" are checks too."""
-    if mutant.get("then"):
-        found = [t for command in (mutant["command"], *mutant["then"])
-                 for t in checked_tests({"command": command}, tests_of)]
+    commands of "then" and the executables of "other_targets" are checks too."""
+    checks = ([{"command": command} for command in (mutant["command"], *mutant["then"])] if mutant.get("then") else
+              [{"target": name} for name in (mutant["target"], *mutant["other_targets"])] if mutant.get("other_targets")
+              else [])
+    if checks:
+        found = [t for check in checks for t in checked_tests(check, tests_of)]
         return [t for n, t in enumerate(found) if t not in found[:n]]
     command = mutant.get("command")
     if command and command[0] == "ctest":

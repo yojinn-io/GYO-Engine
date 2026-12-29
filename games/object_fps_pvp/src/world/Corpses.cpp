@@ -123,9 +123,10 @@ N::Codec<Corpse> CorpseCodec() {
 }
 
 // The authority, FixedUpdate/PostUpdate in ItemMoveSet, before MoveItems: where the death rules leave the items on a
-// corpse (items.on_death), each player that died in this step (JudgeShots, StrikePlayers and MovePlayers, all before, wrote its death:
-// Dead since this tick; a respawn takes a positive time, so none died and came back in one step), by ascending id,
-// leaves what it holds itself on a corpse under its feet. By state, not a message: the fixed step writes none (rollback
+// corpse (items.on_death), each player that died in this step (JudgeShots, StrikePlayers, MovePlayers and ApplyEffects,
+// all before, wrote its death: Dead since this tick; a respawn takes a positive time, so none died and came back in one
+// step), by ascending id, leaves what it holds itself on a corpse under its feet. By state, not a message: the fixed step
+// writes none (rollback
 // RB-E8). Its commands apply at the stage's end: MoveItems, later in the step, still sees the items on the dead, whose
 // requests it refuses (NotAlive) and whose items no one else reaches. A player whose round is over (RoundOver) leaves
 // none: it is settled after this frame's steps, and what it carried when it extracted is what it takes out.
