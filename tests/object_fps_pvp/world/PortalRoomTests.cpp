@@ -529,7 +529,7 @@ TEST_CASE("world: portal rooms: what a scene may not say of them, over the whole
     const std::string shell = "object 0 (id 901): kind 'portal_shells': ", room = "object 1 (id 951): kind 'portal_rooms': ";
     says(ShellObject({.to = 952}) + ", " + RoomObject(), shell + "to 952 is no portal room");
     says(ShellObject({.to = 901}) + ", " + RoomObject(), shell + "to 901 is no portal room");
-    says(ShellAndRoom({.to = 0}), "to is not the id of an object");
+    says(ShellAndRoom({.to = 0}), shell + "to is not the id of an object");
     says(ShellAndRoom() + ", " + ShellObject({.at = {14.0F, 0.0F, 5.0F}}, 902),
          "object 2 (id 902): kind 'portal_shells': to 951 is the room another shell leads into (901)");
     for (const std::string wrong : {"0.9", "[0.9]", "[0.9, 2.1, 1]"}) {
