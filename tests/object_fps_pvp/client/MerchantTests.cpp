@@ -191,6 +191,12 @@ TEST_CASE("client: merchants: a file that may not be read is not, its error nami
                            R"([{"id": "kit", "name": "Kit", "items": [{"item": "nailer_v2", "rounds": "twelve"}]}])"),
               "offers[0].items[0].rounds", "[mc-load-errors] rounds that are not a number, named where");
     }
+    SUBCASE("a line id with another text in an item") {
+        folder.Write("merchants.json", R"({"version": 1, "merchants": ["a/merchant.json"]})");
+        folder.Write("a/merchant.json", MerchantText("outfitter", R"({"line": "item.nail_ammo.name", "text": "hello"})"));
+        const std::string error = folder.Load("a/merchant.json: the line 'item.nail_ammo.name' has another text");
+        CHECK_MESSAGE(error.find("merchants.json: ") == std::string::npos, "[mc-load-errors] ", error);
+    }
     SUBCASE("two merchants of one id") {
         folder.Write("merchants.json", R"({"version": 1, "merchants": ["a/merchant.json", "b/merchant.json"]})");
         folder.Write("a/merchant.json", MerchantText());
