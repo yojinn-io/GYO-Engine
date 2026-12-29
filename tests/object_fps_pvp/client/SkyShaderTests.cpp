@@ -29,6 +29,7 @@
 #include <iterator>
 #include <memory>
 #include <optional>
+#include <span>
 #include <string>
 #include <utility>
 #include <variant>
@@ -157,6 +158,7 @@ struct ShippedSky final {
     R::RenderTextures textures;
     R::RenderShaders shaders;
     R::ExtractedMaterial material;
+    R::ExtractedMaterial otherWayRound;  // the two eyes the index names for a direction in the other order
 
     ShippedSky() {
         const std::string source = PVP_CONTENT_ROOT;
@@ -179,6 +181,10 @@ struct ShippedSky final {
             desc.levels = picture.LevelCount();
             material.textures.push_back(textures.Create(desc, {picture.Bytes().begin(), picture.Bytes().end()}));
         }
+        std::vector<std::uint8_t> names(index.Bytes().begin(), index.Bytes().end());
+        for (std::size_t at = 0; at < names.size(); at += 4) std::swap_ranges(&names[at], &names[at] + 2, &names[at] + 2);
+        otherWayRound = material;
+        otherWayRound.textures.back() = textures.Create({index.Width(), index.Height(), R::TextureFilter::Nearest, R::TextureFormat::Rgba8Unorm}, std::move(names));
     }
 
     static I::ImageData Picture(const std::string& name, const bool mipmaps = false) {
@@ -430,4 +436,72 @@ TEST_CASE("sky shader: the eyes open in the hole and nowhere else, look aside un
         MESSAGE(seconds << " s: " << open.size() << " eyes");
     }
     MESSAGE("the lightest middle of one that looks aside " << dark << ", the darkest of one that looks at the viewer " << lit);
+
+    // Each in its turn and with the hole's edge past all of it: where one of the two is so and the other is not, the eye
+    // is not there yet. Not where one that is there reaches it.
+    int beforeTurn = 0;
+    int beforeEdge = 0;
+    for (const double limit : {900.0, 120.0}) {
+        for (double seconds = -12.0; seconds <= 2.0; seconds += 0.5) {
+            CAPTURE(limit);
+            CAPTURE(seconds);
+            const auto numbers = numbersAt(seconds, limit);
+            const float above = static_cast<float>(numberOf(numbers, "elevation")) * kDegree;
+            const M::Vec3 hole{std::cos(above) * std::sin(yaw), std::sin(above), std::cos(above) * std::cos(yaw)};
+            const double left = -std::log2(numberOf(numbers, "eyes"));
+            const double radius = numberOf(numbers, "radius");
+            const auto between = [](const M::Vec3 a, const M::Vec3 b) { return static_cast<double>(std::acos(std::clamp(M::Dot(a, b), -1.0F, 1.0F)) / kDegree); };
+            const auto turn = [&](const Eye& eye) { return (eye.begins - left) / (eye.begins - eye.open); };
+            const auto past = [&](const Eye& eye) { return (radius - 0.8 - between(eye.way, hole) - 1.1 * eye.size) / 7.0; };
+            std::vector<const Eye*> waiting;
+            for (const Eye& eye : eyes) {
+                const bool early = turn(eye) < -0.05 && past(eye) > 0.45;
+                const bool outside = turn(eye) > 0.45 && past(eye) < -0.05 && between(eye.way, hole) + 0.6 * eye.size < radius - 1.0;
+                if (!early && !outside) continue;
+                if (std::any_of(eyes.begin(), eyes.end(), [&](const Eye& other) {
+                        return std::min(turn(other), past(other)) > 0.0 && between(eye.way, other.way) < 2.4 * other.size + eye.size;
+                    })) continue;
+                waiting.push_back(&eye);
+                (early ? beforeTurn : beforeEdge) += 1;
+            }
+            std::vector<R::Pass3D> passes;
+            for (const std::string& without : {"", "eyes"}) {
+                const R::ExtractedMaterial drawn = shipped.With(numbers, report, without);
+                for (const Eye* eye : waiting) passes.push_back(pass(eye->way, 0.6 * eye->size, passes.size(), drawn));
+            }
+            if (passes.empty()) continue;
+            const auto squares = shipped.Draw(std::move(passes));
+            for (std::size_t n = 0; n < waiting.size(); ++n) {
+                const float with = M::DecodeSrgb(static_cast<float>(red(squares[n])) / 255.0F);
+                const float bare = M::DecodeSrgb(static_cast<float>(red(squares[n + waiting.size()])) / 255.0F);
+                // The dim ones behind are 0.085 at most.
+                CHECK_MESSAGE(with - bare < 0.1F, "[pvp-eyes-in-turn] " << with - bare << " of an eye whose turn is at " << turn(*waiting[n]) << ", the edge at " << past(*waiting[n]));
+            }
+        }
+    }
+    CHECK_MESSAGE((beforeTurn >= 10 && beforeEdge >= 10), "[pvp-eyes-in-turn] " << beforeTurn << " before their turn, " << beforeEdge << " before the edge");
+    MESSAGE(beforeTurn << " eyes before their turn, " << beforeEdge << " before the edge");
+
+    // Where two overlap both are drawn: which of them the index names first makes no difference.
+    std::vector<M::Vec3> both;
+    const std::span<const std::uint8_t> names = shipped.index.Pixels();
+    const auto nameAt = [&names](const std::size_t at) { return std::size_t{names[at]} * 256 + names[at + 1]; };
+    const auto now = numbersAt(2.0, 900.0);
+    const double doublings = -std::log2(numberOf(now, "eyes"));
+    const auto isOpen = [&](const std::size_t name) { return name > 0 && eyes[name - 1].open > doublings; };
+    for (std::size_t at = 0; at < names.size(); at += 4) {
+        if (!isOpen(nameAt(at)) || !isOpen(nameAt(at + 2)) || (at / 4) % 7 != 0) continue;
+        // The panorama's: from straight up to 102 degrees under it.
+        const float round = 2.0F * kPi * ((static_cast<float>(at / 4 % shipped.index.Width()) + 0.5F) / static_cast<float>(shipped.index.Width()) - 0.5F);
+        const float down = 102.0F * kDegree * (static_cast<float>(at / 4 / shipped.index.Width()) + 0.5F) / static_cast<float>(shipped.index.Height());
+        both.push_back({std::sin(down) * std::sin(round), std::cos(down), std::sin(down) * std::cos(round)});
+    }
+    REQUIRE_MESSAGE(both.size() > 100, "[pvp-eyes-overlap] " << both.size());
+    std::vector<R::Pass3D> passes;
+    for (R::ExtractedMaterial drawn : {shipped.With(now, report), shipped.With(now, report)}) {
+        if (!passes.empty()) drawn.textures = shipped.otherWayRound.textures;
+        for (std::size_t n = 0; n < both.size(); n += both.size() / 100) passes.push_back(pass(both[n], 0.3, passes.size(), drawn));
+    }
+    const auto squares = shipped.Draw(std::move(passes));
+    for (std::size_t n = 0; n < squares.size() / 2; ++n) CHECK_MESSAGE(squares[n] == squares[n + squares.size() / 2], "[pvp-eyes-overlap] place " << n);
 }
