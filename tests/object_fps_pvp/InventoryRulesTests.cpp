@@ -522,6 +522,7 @@ TEST_CASE("PvP death rules: the shipped rules respawn after three seconds; each 
     REQUIRE_MESSAGE(end.has_value(), error);
     CHECK_MESSAGE(end->after == AfterDeath::End, "[pvp-extract-death-read] the round ends");
     CHECK_MESSAGE(end->afterSeconds == 2.0, "[pvp-extract-death-read]");
+    CHECK_MESSAGE(!end->refillMagazines, "[pvp-res-refill-read] no respawn: nothing is filled");
     const std::string items = R"({"on_death": "keep"})";
     const auto death = [&items](const std::string& after, const std::string& version = "3") {
         return R"({"version": )" + version + R"(, "after_death": )" + after + R"(, "items": )" + items + "}";
