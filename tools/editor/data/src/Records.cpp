@@ -35,7 +35,7 @@ void VisitThings(const Json::ArrayView& things, const Description& description, 
         const auto id = detail::RequireUint(*thing, "id", "");
         const Kind* const kind = description.FindKind(detail::StringOr(*thing, "set"));
         const auto data = detail::RequireObject(*thing, "data", "");
-        if (id && kind != nullptr && data) visit(*id, *kind, *data);
+        if (id && kind != nullptr && data) visit(*id, *kind, *thing->Find("data"));
     }
 }
 
@@ -57,12 +57,6 @@ const Words& AllWords() {
         return std::move(*both);
     }();
     return words;
-}
-
-std::string WithId(std::string pattern, const std::string_view id) {
-    constexpr std::string_view kPlace = "{id}";
-    for (std::size_t at = pattern.find(kPlace); at != std::string::npos; at = pattern.find(kPlace, at + id.size())) pattern.replace(at, kPlace.size(), id);
-    return pattern;
 }
 
 Records Records::Read(std::shared_ptr<const Project> project) {
@@ -223,8 +217,8 @@ void Records::NoteScene(const std::string& scene) {
                              .detail = Base::Describe(things.error())});
         return;
     }
-    VisitThings(*things, project_->description, [&](const std::uint64_t id, const Kind& kind, const Json::ObjectView& data) {
-        NoteNamed(kind.fields, data, {scene, id, {}});
+    VisitThings(*things, project_->description, [&](const std::uint64_t id, const Kind& kind, const Json::Value data) {
+        NoteNamed(kind.fields, *data.AsObject(), {scene, id, {}});
     });
 }
 
@@ -238,14 +232,26 @@ Problems Records::WrongInScene(const std::string_view scene) const {
     const auto things = detail::RequireArray(file->second.content->Data(), "objects", "");
     if (!things) return {};
     Problems wrong;
-    VisitThings(*things, project_->description, [&](const std::uint64_t id, const Kind& kind, const Json::ObjectView& data) {
-        for (Problem& problem : CheckValues(kind.fields, data, lists_, At())) {
+    VisitThings(*things, project_->description, [&](const std::uint64_t id, const Kind& kind, const Json::Value data) {
+        for (Problem& problem : CheckValues(kind.fields, *data.AsObject(), lists_, At())) {
             problem.path = scene;
             problem.object = id;
             wrong.push_back(std::move(problem));
         }
     });
     return wrong;
+}
+
+std::optional<Records::Thing> Records::ThingAt(const std::string_view scene, const std::uint64_t id) const {
+    const auto file = files_.find(scene);
+    if (file == files_.end() || !file->second.content) return std::nullopt;
+    const auto things = detail::RequireArray(file->second.content->Data(), "objects", "");
+    std::optional<Thing> found;
+    if (!things) return found;
+    VisitThings(*things, project_->description, [&](const std::uint64_t one, const Kind& kind, const Json::Value data) {
+        if (one == id && !found) found = Thing{&kind, data};
+    });
+    return found;
 }
 
 std::vector<std::string> Records::NamedIn(const std::string_view path, const std::optional<std::uint64_t> object,

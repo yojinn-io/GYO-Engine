@@ -140,6 +140,12 @@ TEST_CASE("world: check: every object of a scene that does not read is said, by 
     CHECK_FALSE(read.problems[1].what.message->ja.empty());
     CHECK_FALSE(read.problems[1].what.message->en.empty());
 
+    // Of two members it does not take, the one the words name.
+    const auto two = content.Read({{kScene, SceneOf(Point(201, R"(, "weight": 3, "mass": 2)"))}}).problems;
+    REQUIRE(two.size() == 1);
+    CHECK_MESSAGE(two[0].what.detail.ends_with("a pickup point takes no '" + two[0].what.member + "'"),
+                  "[pvp-check-member] '" << two[0].what.member << "' of: " << two[0].what.detail);
+
     const PW::ItemTables items{ShippedContent()->weapons, ShippedContent()->items};
     std::string error;
     CHECK_FALSE(PW::ParseScene(scene, PW::SceneKinds(), {.items = items, .loot = ShippedContent()->loot, .monsterSpawns = {}}, error).has_value());
@@ -174,6 +180,15 @@ TEST_CASE("world: check: what is wrong over the whole scene is said of its objec
     const PW::ContentRead twice = content.Read({{kScene, SceneOf(Extract(601, "0"))}});
     CHECK_MESSAGE(twice.problems.size() == 1, "[pvp-check-two-arenas] an object that does not read: " << twice.problems.size());
     CHECK_MESSAGE(twice.checked.size() == 1, "[pvp-check-two-arenas] the scene was checked once");
+
+    // Another scene's object of the same id is another object.
+    std::string elsewhere = other;
+    REQUIRE(elsewhere.find(kScene) != std::string::npos);
+    elsewhere.replace(elsewhere.find(kScene), std::string(kScene).size(), "scenes/other.json");
+    content.folder.Arenas({{"pvp_arena.json", arena}, {"other.json", elsewhere}});
+    const auto both = content.Read({{kScene, SceneOf(shell)}, {"scenes/other.json", SceneOf(shell)}}).problems;
+    CHECK_MESSAGE(both.size() == 2, "[pvp-check-link] each scene's: " << both.size());
+    content.folder.Arenas({{"pvp_arena.json", arena}, {"other.json", other}});
 
     // The other arena goes on further: the room is far enough from the first alone. The scene is linked for each.
     const std::string apart = shell + ", " + ObjectOf(951, "portal_rooms", R"({"at": [10, 0, 226], "yaw": 3.14159265, "size": [16, 6, 16],
@@ -388,6 +403,9 @@ TEST_CASE("world: check: a scene that is no scene file was checked; behind anoth
     // A path of no kind is said whatever else does not read.
     CHECK_MESSAGE(content.Read({{"rules/base.json", "{}"}}).unknown.size() == 1, "[pvp-check-not-scene] behind the weapons");
     CHECK_MESSAGE(before.problems[0].what.detail.find("weapons.json") == std::string::npos, "[pvp-check-path] " << before.problems[0].what.detail);
+    // All that is said after the path, and no more.
+    CHECK_MESSAGE(before.problems[0].error == content.folder.root.string() + "/weapons/weapons.json: " + before.problems[0].what.detail,
+                  "[pvp-check-path] " << before.problems[0].what.detail);
 }
 
 #ifdef PVP_EDITOR_CONTRACT  // the editor is in the tree

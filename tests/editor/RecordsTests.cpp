@@ -173,6 +173,17 @@ TEST_CASE("what refers to a record: other records at any depth, and the things i
     CHECK(Uses(all, "weapons", "hands/weapon.json") == Said{});
 }
 
+TEST_CASE("a thing of a map is found by its scene and its id") {
+    const Example example("records-thing");
+    const Records all = example.Read();
+    const auto thing = all.ThingAt("scenes/town.json", 202);
+    REQUIRE(thing.has_value());
+    CHECK(thing->kind == all.Game().description.FindKind("pickups"));
+    CHECK(thing->data.AsObject()->Find("content")->AsObject()->Find("table")->AsString().value() == "kit");
+    CHECK_FALSE(all.ThingAt("scenes/town.json", 999).has_value());
+    CHECK_FALSE(all.ThingAt("scenes/gone.json", 202).has_value());
+}
+
 TEST_CASE("a name from others is the first one's in the index, and maps with one scene are one use") {
     const Example example("records-first");
     example.Change("items/items.json", "\"nails/item.json\"", "\"gold/item.json\", \"nails/item.json\"");
