@@ -18884,7 +18884,10 @@ TEST_CASE("client: hud: a Match of other content is told while the leave is bein
     Setup setup;
     setup.Shown();
     AskLeave(setup);
-    setup.Sim().SetResource(PW::ContentMismatch{.kind = PW::MismatchKind::Rules, .matchTeamRules = "coop"});
+    PW::ContentMismatch other;
+    other.kind = PW::MismatchKind::Rules;
+    other.matchTeamRules = "coop";
+    setup.Sim().SetResource(std::move(other));
     CHECK_MESSAGE(FramesUntil(setup, [&] { return HudWord(setup, "status_mismatch") == "ルール「coop」の規則が Match と違います"; }, 20),
                   "[pvp-hud-status-drawn] mismatch: " << HudWord(setup, "status_mismatch"));
 }
