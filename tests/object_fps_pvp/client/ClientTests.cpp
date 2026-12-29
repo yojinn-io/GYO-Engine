@@ -16910,6 +16910,14 @@ TEST_CASE("client: next leg: cut off before the raid's settlement came, the team
     CHECK_MESSAGE((save.record == PC::PlayerRecord{games, 0} && save.body.items.empty() && save.stash == stash), "[pvp-next-late-settlement] once: " << game.File());
 }
 
+TEST_CASE("client: next leg: a settlement that says the player goes on keeps it in the match, before anything is known of the team too") {
+    PW::CarriedOut out;
+    PC::ClientView sim;  // nothing known of the team
+    CHECK_FALSE_MESSAGE(PC::StaysInMatch(out, sim, true), "[pvp-next-late-settlement] no word that it goes on");
+    out.goesOn = true;
+    CHECK_MESSAGE(PC::StaysInMatch(out, sim, true), "[pvp-next-late-settlement] not sent out of the match");
+}
+
 TEST_CASE("client: next leg: cut off as the team sets off, found gone by the Match before that or only then: in the raid with what it held, and played on there once back") {
     TempDirectory directory;
     CarryGame game(directory);

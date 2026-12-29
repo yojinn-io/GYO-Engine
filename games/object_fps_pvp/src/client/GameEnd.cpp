@@ -572,7 +572,7 @@ K::SystemResult WriteOutcome(K::Res<GameOrigin> origin, K::Res<ClientView> sim, 
     HandInState& now = state.Get();
     now.settled = true;
     now.deathsWritten = written.has_value();
-    const bool stays = out.goesOn || (sim->teamWait && !sim->left) || !origin->takesCarried;
+    const bool stays = StaysInMatch(out, *sim, origin->takesCarried);
     if (!written || (!stays && !after)) {
         const std::string ended = failed ? "撤離できませんでした。" : "対戦が終わりました。";
         std::string said = ended + (written ? std::string("記録しました") : "記録できません: " + SaveText(written.error()));
