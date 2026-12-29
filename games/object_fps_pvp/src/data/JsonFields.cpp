@@ -138,6 +138,14 @@ double PositiveSeconds(const Json::Value& value, const std::string_view what) {
     return seconds;
 }
 
+std::uint32_t MilliPoints(const Json::Value& value, const std::string_view what) {
+    const double milli = Number(value, what) * 1000.0;
+    if (!std::isfinite(milli) || milli < 0 || milli > 4'294'967'295.0 || milli != std::floor(milli)) {
+        throw std::runtime_error(std::string{what} + " is not a whole number of milli-points from 0 to 2^32 - 1");
+    }
+    return static_cast<std::uint32_t>(milli);
+}
+
 float Share(const Json::Value& value, const std::string_view what) {
     const double number = Number(value, what);
     if (!(number >= 0.0 && number <= 1.0)) throw std::runtime_error(std::string{what} + " is not from 0 to 1");

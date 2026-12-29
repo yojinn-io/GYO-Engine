@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <atomic>
 #include <bit>
+#include <cstddef>
 #include <span>
 #include <utility>
 #include <vector>
@@ -15,6 +16,9 @@ std::atomic<std::uint64_t> nextId{1};
 // Text takes a width in 26.6 fixed point (2^23 pixels at most); no line is as wide as this, so a wider box breaks
 // the lines as this one does.
 constexpr float kWidestBreakPx = 4194304.0F;
+
+// The layouts kept past the frame they were asked for: a menu page has a hundred or two, a HUD some tens.
+constexpr std::size_t kKeptLayouts = 256;
 } // namespace
 
 UiText::UiText(Text::AtlasOptions atlas) : id_(nextId.fetch_add(1, std::memory_order_relaxed)), atlas_(atlas) {}
@@ -57,7 +61,7 @@ const Text::TextLayout* UiText::Layout(const std::string_view fontId, const floa
     Key key{std::string(fontId), std::bit_cast<std::uint32_t>(sizePx), align, maxWidthBits, std::string(utf8),
             fallbackRevision_};
     if (const auto found = layouts_.find(key); found != layouts_.end()) {
-        found->second.used = true;
+        found->second.used = frame_;
         return &found->second.layout;
     }
     // The layout's own font first, then the fallback order without it.
@@ -76,7 +80,7 @@ const Text::TextLayout* UiText::Layout(const std::string_view fontId, const floa
     Text::LayoutOptions options;
     options.align = align;
     options.maxWidth = breakWidth;
-    Entry entry{context_.Layout(shaped, options), true};
+    Entry entry{context_.Layout(shaped, options), frame_};
     const auto [placed, inserted] = layouts_.emplace(std::move(key), std::move(entry));
     (void)inserted;
     return &placed->second.layout;
@@ -87,14 +91,18 @@ Text::RasterResult UiText::Rasterize(const Text::TextLayout& layout) {
 }
 
 void UiText::EndFrame() {
-    for (auto it = layouts_.begin(); it != layouts_.end();) {
-        if (!it->second.used) {
-            it = layouts_.erase(it);
-        } else {
-            it->second.used = false;
-            ++it;
+    if (layouts_.size() > kKeptLayouts) {
+        std::vector<std::map<Key, Entry>::iterator> old;
+        for (auto it = layouts_.begin(); it != layouts_.end(); ++it) {
+            if (it->second.used != frame_) old.push_back(it);
         }
+        const std::size_t excess = std::min(layouts_.size() - kKeptLayouts, old.size());
+        const auto last = old.begin() + static_cast<std::ptrdiff_t>(excess);
+        std::partial_sort(old.begin(), last, old.end(),
+                          [](const auto& a, const auto& b) { return a->second.used < b->second.used; });
+        for (auto it = old.begin(); it != last; ++it) layouts_.erase(*it);
     }
+    ++frame_;
 }
 
 } // namespace GYO::Engine::Ui

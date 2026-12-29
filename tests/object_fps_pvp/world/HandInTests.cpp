@@ -6,8 +6,10 @@
 #include "WorldTestSupport.hpp"
 
 #include "object_fps_pvp/match/AdmissionRefusal.hpp"
+#include "object_fps_pvp/sim/GroundDirection.hpp"
 #include "object_fps_pvp/world/CarriedWire.hpp"
 #include "object_fps_pvp/world/ItemRequests.hpp"
+#include "object_fps_pvp/world/Monsters.hpp"
 #include "object_fps_pvp/world/RoundEnd.hpp"
 #include "object_fps_pvp/world/Search.hpp"
 
@@ -203,8 +205,9 @@ TEST_CASE("world: hand-in: the codecs read back what they write; an id longer th
     N::NetReader failedReader(bytes);
     REQUIRE(PW::CarriedOutCodec().decode(failedReader, outBack));
     CHECK_MESSAGE(outBack.result == PW::RoundResult::Failed, "[pvp-extract-wire] how the round ended");
-    // The result is followed by the report: its cause, two numbers of four bytes and an empty list's count.
-    const std::size_t cause = bytes.size() - 11;
+    // The result is followed by the report (its cause, two numbers of four bytes and an empty list's count) and the World's
+    // four bytes, and whether it is in the record and the player goes on.
+    const std::size_t cause = bytes.size() - 17;
     std::vector<std::byte> unknown = bytes;
     unknown[cause - 1] = std::byte{2};
     N::NetReader unknownReader(unknown);
@@ -268,13 +271,16 @@ TEST_CASE("world: hand-in: the codecs carry a tree: what is inside each item, at
                                        Entry("nail_ammo", "pocket_1", 0, 60)}};
     PW::HandInCarried back;
     CHECK_MESSAGE((RoundTrip(PW::HandInCarriedCodec(), handIn, back) && back == handIn), "[pvp-i4d-wire-tree]");
-    const PW::CarriedOut out{77, 5, {{3, "no item has this id"}}, handIn.items};
+    PW::CarriedOut out{77, 5, {{3, "no item has this id"}}, handIn.items};
+    out.world = 7;
+    SUBCASE("in the record") { out.counted = true; }
+    SUBCASE("goes on") { out.goesOn = true; }
     PW::CarriedOut outBack;
     REQUIRE(RoundTrip(PW::CarriedOutCodec(), out, outBack));
     outBack.peer = out.peer;
     CHECK_MESSAGE(outBack == out, "[pvp-i4d-wire-tree] CarriedOut");
     CHECK_MESSAGE(PW::HandInCarriedCodec().version == 2U, "[pvp-i4d-wire-version] the encoding changed");
-    CHECK_MESSAGE(PW::CarriedOutCodec().version == 4U, "[pvp-i4d-wire-version] 4: what the round came to");
+    CHECK_MESSAGE(PW::CarriedOutCodec().version == 5U, "[pvp-i4d-wire-version] 5: the World it was settled in, whether that is in the record, and whether its player goes on");
     CHECK_MESSAGE(PW::CarriedReceivedCodec().version == 1U, "[pvp-i4d-wire-version] the receipt's encoding did not");
     // 8 deep reads; 9 does not (the tree, not the message, is broken).
     REQUIRE(object_fps_pvp::test::Depth(Chain(8)) == 8U);
@@ -1272,24 +1278,26 @@ std::size_t ShippedStage(const std::string& id) {
 
 // A Match of the shipped cooperation on a trip of the test's own (the raid, the safehouse, the raid again), its program
 // moving on between frames; its Clients follow it. A gate's leg ends when the test says so (SetOff).
-struct CoopSession final : HandInSession {
+struct CoopSession : HandInSession {
     std::shared_ptr<PW::ExpeditionProgress> progress;
     std::size_t teamRules = 0;
     std::vector<std::shared_ptr<Leg>> legs;
 
-    explicit CoopSession(const int endpoints, const double handInSeconds = 15.0) : CoopSession(endpoints, handInSeconds, Trip()) {}
-    CoopSession(const int endpoints, const double handInSeconds, const std::pair<std::shared_ptr<PW::ExpeditionProgress>, std::shared_ptr<const PW::GameContent>>& trip)
-        : HandInSession(endpoints, trip.second, [handInSeconds, progress = trip.first](PW::WorldOptions& options) {
+    using TripContent = std::pair<std::shared_ptr<PW::ExpeditionProgress>, std::shared_ptr<const PW::GameContent>>;
+
+    explicit CoopSession(const int endpoints, const double handInSeconds = 15.0) : CoopSession(endpoints, handInSeconds, Trip(), Cooperation()) {}
+    CoopSession(const int endpoints, const double handInSeconds, const TripContent& trip, const std::size_t rules)
+        : HandInSession(endpoints, trip.second, [handInSeconds, rules, progress = trip.first](PW::WorldOptions& options) {
               HandInMatch(handInSeconds)(options);
-              options.teamRules = Cooperation();
+              options.teamRules = rules;
               options.expedition = progress;
-          }), progress(trip.first), teamRules(Cooperation()), legs(static_cast<std::size_t>(endpoints)) {}
+          }), progress(trip.first), teamRules(rules), legs(static_cast<std::size_t>(endpoints)) {}
     static std::size_t Cooperation() {
         const auto found = ShippedContent()->FindTeamRules("cooperation");
         REQUIRE(found.has_value());
         return *found;
     }
-    static std::pair<std::shared_ptr<PW::ExpeditionProgress>, std::shared_ptr<const PW::GameContent>> Trip() {
+    static TripContent Trip() {
         const auto [content, expedition] = WithExpedition(ShippedContent(), {Leg{0, ShippedStage("raid")}, Leg{0, ShippedStage("safehouse")}});
         return {std::make_shared<PW::ExpeditionProgress>(PW::ExpeditionProgress{expedition, 0, {}}), content};
     }
@@ -1300,7 +1308,7 @@ struct CoopSession final : HandInSession {
                                         0, teamRules, AddDriver, 0, LegOf(legs[endpoint]));
     }
     void BetweenFrames() override {
-        REQUIRE(static_cast<bool>(PW::MoveOnToNextLeg(*match, *content, *progress)));
+        REQUIRE(static_cast<bool>(PW::MoveOnToNextLeg(*match, *progress)));
         for (std::size_t i = 0; i < clients.size(); ++i) {
             if (!clients[i]) continue;
             const std::optional<PW::WorldLeg> next = Client(i).Resource<PW::LegFollow>()->moveTo;
@@ -1356,9 +1364,9 @@ TEST_CASE("world: cooperation: the raid is over once no connected player is stil
     CHECK_MESSAGE((home.settled == 0 && home.connected == 0), "[pvp-extract-wait-count] " << home.settled << " / " << home.connected);
 }
 
-TEST_CASE("world: legs: the Match moves on from a raid only where the players wait, and from the last leg nowhere") {
-    const auto moves = [](const std::size_t teamRules, const std::size_t leg, const PW::AfterLast afterLast) {
-        const auto [trip, expedition] = WithExpedition(ShippedContent(), {Leg{0, ShippedStage("raid")}, Leg{0, ShippedStage("safehouse")}});
+TEST_CASE("world: legs: the Match moves on from a raid only where the players wait or the next leg takes the carried items too, and from the last leg nowhere") {
+    const auto moves = [](const std::size_t teamRules, const std::size_t leg, const PW::AfterLast afterLast, const std::string& home = "safehouse") {
+        const auto [trip, expedition] = WithExpedition(ShippedContent(), {Leg{0, ShippedStage("raid")}, Leg{0, ShippedStage(home)}});
         auto content = std::make_shared<PW::GameContent>(*trip);
         content->expeditions[expedition].afterLast = afterLast;
         const auto progress = std::make_shared<PW::ExpeditionProgress>(PW::ExpeditionProgress{expedition, leg, {}});
@@ -1374,6 +1382,445 @@ TEST_CASE("world: legs: the Match moves on from a raid only where the players wa
     CHECK_FALSE_MESSAGE(moves(0, 0, PW::AfterLast::First), "[pvp-extract-moves-on] a raid each player leaves alone");
     CHECK_MESSAGE(moves(cooperation, 1, PW::AfterLast::First), "[pvp-extract-moves-on] the safehouse, back to the first");
     CHECK_FALSE_MESSAGE(moves(cooperation, 1, PW::AfterLast::Leave), "[pvp-extract-moves-on] the last leg");
+    for (const std::size_t rules : {std::size_t{0}, cooperation}) {
+        CAPTURE(rules);
+        CHECK_MESSAGE(moves(rules, 0, PW::AfterLast::First, "safehouse_carry"), "[pvp-extract-moves-on] both take the carried items");
+        CHECK_MESSAGE(moves(rules, 1, PW::AfterLast::First, "safehouse_carry"), "[pvp-extract-moves-on] both take the carried items");
+        CHECK_FALSE_MESSAGE(moves(rules, 1, PW::AfterLast::Leave, "safehouse_carry"), "[pvp-extract-moves-on] the last leg");
+    }
+}
+
+// ---- To the next leg with what one carries (pvp-save-next-leg declaration 4)
+
+namespace {
+
+// A trip whose two legs both take the carried items: the shipped carrying safehouse, then the raid. The players set off
+// when the test says so, as at a gate: each has its record, and says that it is ready to go. holdSeconds: the seat rules'.
+struct CarrySession final : CoopSession {
+    explicit CarrySession(const int endpoints, const std::size_t rules = Cooperation(), const std::optional<double> holdSeconds = std::nullopt,
+                          const double handInSeconds = 15.0)
+        : CoopSession(endpoints, handInSeconds, CarryTrip(holdSeconds), rules) {}
+    CarrySession(const int endpoints, const TripContent& trip) : CoopSession(endpoints, 15.0, trip, Cooperation()) {}
+    static TripContent CarryTrip(const std::optional<double> holdSeconds) {
+        const auto [content, expedition] =
+            WithExpedition(HoldContent(holdSeconds), {Leg{0, ShippedStage("safehouse_carry")}, Leg{0, ShippedStage("raid")}});
+        return {std::make_shared<PW::ExpeditionProgress>(PW::ExpeditionProgress{expedition, 0, {}}), content};
+    }
+    // What the Clients of these users hold, on the leg they are on.
+    std::set<std::uint64_t> readyToGo;
+    std::set<std::uint64_t> ready;
+    std::uint64_t moves = 0;
+    void BetweenFrames() override {
+        CoopSession::BetweenFrames();
+        if (std::exchange(moves, progress->moves) != progress->moves) readyToGo.clear();
+        for (std::size_t i = 0; i < clients.size(); ++i) {
+            auto* local = clients[i] ? N::LocalInput<PW::PlayerInput>(Client(i)) : nullptr;
+            if (local == nullptr) continue;
+            const std::uint64_t user = Client(i).Resource<PW::LocalUser>()->userId;
+            PW::PlayerInput input;
+            input.Hold(PW::kHoldReadyToGo, readyToGo.contains(user));
+            input.Hold(PW::kHoldReady, ready.contains(user));
+            const auto target = static_cast<std::uint32_t>(TickOf(Client(i)) + 1);
+            local->Set(target, input, N::ViewTime{target, 0});
+        }
+    }
+    // Every player there has set off; those of the users given say that they are ready to go.
+    void Depart(const std::set<std::uint64_t>& going) {
+        for (const K::EntityId id : Match().Keys<PW::Owner>()) Match().Insert(id, PW::DepartureRecord{});
+        readyToGo = going;
+        Match().ResourceMut<PW::LegEnd>()->ended = true;
+    }
+    // The Clients of these endpoints are on the leg the Match is on, connected, and the players that came along are there.
+    [[nodiscard]] bool Arrived(const std::vector<std::size_t>& endpoints) {
+        const PW::ExpeditionContent::Leg& leg = content->expeditions[progress->expedition].legs[progress->leg];
+        return FramesUntil([&] {
+            return std::ranges::all_of(endpoints, [&](const std::size_t i) { return legs[i]->stage == leg.stage && Connected(i); }) &&
+                   Seated(Match()).carriedOn.empty() && !Match().Resource<GYO::Engine::Orchestration::WorldGeneration>()->Generating();
+        });
+    }
+    [[nodiscard]] bool Playing() { return Match().Resource<PW::MatchInfo>()->phase == PW::MatchPhase::Playing; }
+    // The user's player, in a vacant seat it came along in.
+    [[nodiscard]] bool CameAlong(const std::uint64_t user) {
+        const auto& vacant = Seated(Match()).vacant;
+        return vacant.contains(user) && vacant.at(user).broughtOn;
+    }
+};
+
+std::vector<std::size_t> BothTeamRules() { return {0, CoopSession::Cooperation()}; }
+
+const std::vector<PW::CarriedItem> kSmall{{"nail_ammo", "pocket_1", 0, 42}};
+
+} // namespace
+
+TEST_CASE("world: next leg: whoever sets off is not settled: each comes along with what it holds now, whatever its Client hands in again") {
+    for (const std::size_t rules : BothTeamRules()) {
+        CAPTURE(rules);
+        CarrySession session(2, rules);
+        const K::EntityId one = SeatUser(session, 0, 1, 601);
+        const K::EntityId two = SeatUser(session, 1, 2, 602, kSmall);
+        K::World& before = session.Match();
+        // The nails change hands, and a magazine is shot at: what the map says, not what was handed in.
+        const K::EntityId nails = *before.Get<PW::HeldItems>(two)->begin();
+        before.Insert(nails, PW::ItemIn{one, 8U});  // a pocket free with the loadout
+        for (const K::EntityId id : before.Keys<PW::Magazine>()) {
+            const PW::ItemIn* in = before.Get<PW::ItemIn>(id);  // none: it lies on the ground
+            if (in != nullptr && in->holder == one) before.GetMut<PW::Magazine>(id)->rounds = 3;
+        }
+        const std::vector<PW::CarriedItem> held = PW::CarriedOf(before, one);
+        const std::size_t items = Items(before);
+        session.Depart({1, 2});
+        REQUIRE_MESSAGE(session.MovedTo(1), "[pvp-next-carry]");
+        CHECK_MESSAGE(session.progress->settled.empty(), "[pvp-next-carry] nobody was settled at the gate");
+        // The leg's walls are not in while it generates: a player put down then stands where they may be.
+        REQUIRE(session.Match().Resource<GYO::Engine::Orchestration::WorldGeneration>()->Generating());
+        session.Frame();
+        CHECK_MESSAGE(Seated(session.Match()).carriedOn.size() == 2, "[pvp-next-carry] nobody is put down before the leg is there");
+        REQUIRE(session.Arrived({0, 1}));
+        CHECK_MESSAGE((session.CameAlong(1) && session.CameAlong(2)), "[pvp-next-loading] there before their Clients are");
+        session.HandIn(0, 601);
+        session.HandIn(1, 602, kSmall);
+        REQUIRE_MESSAGE(session.FramesUntil([&] { return !session.Driver(0).receipts.empty() && !session.Driver(1).receipts.empty(); }, 120),
+                        "[pvp-next-carry] the same requests are taken");
+        K::World& after = session.Match();
+        CHECK_MESSAGE(PW::CarriedOf(after, PlayerOf(after, 1)) == held, "[pvp-next-carry-list-ignored] what it held as it set off");
+        CHECK_MESSAGE(PW::CarriedOf(after, PlayerOf(after, 2)).empty(), "[pvp-next-carry-list-ignored] what it gave away is not back");
+        CHECK_MESSAGE((PlayersOf(after, 1) == 1 && PlayersOf(after, 2) == 1), "[pvp-next-carry] one player each");
+        CHECK_MESSAGE(Items(after) == items, "[pvp-next-carry] as many items as before");
+        CHECK(Seated(after).vacant.empty());
+        CHECK_FALSE((session.seats->Left(1) || session.seats->Left(2)));
+        // Out of the second leg: settled with the request it entered the first with.
+        after.ResourceMut<EndRounds>()->users.push_back(1);
+        REQUIRE(session.FramesUntil([&] { return !session.Driver(0).outs.empty(); }, 60));
+        CHECK_MESSAGE(session.Driver(0).outs.front().request == 601, "[pvp-next-extract-settles]");
+        CHECK_MESSAGE(session.Driver(0).outs.front().items == held, "[pvp-next-extract-settles]");
+        CHECK_FALSE_MESSAGE(session.Driver(0).outs.front().goesOn, "[pvp-next-extract-settles] it waits for the others");
+    }
+}
+
+TEST_CASE("world: next leg: whoever comes along appears away from a living monster") {
+    // Alone, it would be put down at the first spawn, where the training ground's monster stands.
+    const Math::Vec3 there{11.5F, 0.0F, 14.5F}, away{2.0F, 0.0F, 2.0F};
+    const auto [progress, shipped] = CarrySession::CarryTrip(std::nullopt);
+    auto content = std::make_shared<PW::GameContent>(*shipped);
+    content->arenas.front().spawns = {{there, 0.0F}, {away, 0.0F}};
+    CarrySession session(1, {progress, content});
+    SeatUser(session, 0, 1, 611);
+    session.Depart({1});
+    REQUIRE(session.MovedTo(1));
+    REQUIRE(session.Arrived({0}));
+    REQUIRE(session.CameAlong(1));
+    K::World& match = session.Match();
+    const auto monsters = match.Keys<PW::MonsterBody>();
+    REQUIRE(monsters.size() == 1U);
+    REQUIRE(object_fps_pvp::sim::OverGround(match.Get<PW::MonsterBody>(monsters.front())->feet, there) < 0.01F);
+    CHECK_MESSAGE(object_fps_pvp::sim::OverGround(match.Get<PW::PlayerBody>(PlayerOf(match, 1))->feet, away) < 0.01F, "[ms-carry-away]");
+}
+
+TEST_CASE("world: next leg: the others are not left behind: one that set off and is not ready to go is waited for") {
+    for (const std::size_t rules : BothTeamRules()) {
+        CAPTURE(rules);
+        CarrySession session(2, rules);
+        SeatUser(session, 0, 1, 611);
+        SeatUser(session, 1, 2, 612);
+        session.Depart({1});
+        session.Frames(60);
+        CHECK_MESSAGE(session.progress->leg == 0, "[pvp-next-ready] user 2 is still loading");
+        CHECK_MESSAGE((PlayersOf(session.Match(), 1) == 1 && PlayersOf(session.Match(), 2) == 1), "[pvp-next-ready] nobody is settled");
+        session.Depart({1, 2});
+        CHECK_MESSAGE(session.MovedTo(1), "[pvp-next-ready]");
+    }
+}
+
+TEST_CASE("world: next leg: one that is away as the others set off is not waited for: its player comes along, and it takes it over when it is back") {
+    for (const std::size_t rules : BothTeamRules()) {
+        CAPTURE(rules);
+        CarrySession session(3, rules);
+        SeatUser(session, 0, 1, 621);
+        SeatUser(session, 1, 2, 622, kSmall);
+        session.Close(1);
+        REQUIRE(session.FramesUntil([&] { return Seated(session.Match()).vacant.contains(2); }, 60));
+        session.Depart({1});
+        REQUIRE_MESSAGE(session.MovedTo(1), "[pvp-next-away] it is not waited for");
+        CHECK_MESSAGE((session.progress->expectUsers == std::vector<std::uint64_t>{1}), "[pvp-next-away] nor is it at the start");
+        REQUIRE(session.Arrived({0}));
+        session.HandIn(0, 621);
+        REQUIRE(session.FramesUntil([&] { return !session.Driver(0).receipts.empty(); }, 120));
+        session.ready = {1};
+        REQUIRE_MESSAGE(session.FramesUntil([&] { return session.Playing(); }, 60), "[pvp-next-away] the start");
+        const K::EntityId player = PlayerOf(session.Match(), 2);
+        REQUIRE_MESSAGE((player != 0 && session.CameAlong(2)), "[pvp-next-away] its player is there");
+        CHECK_FALSE_MESSAGE(session.seats->Left(2), "[pvp-next-away] it may come back");
+        session.Connect(2, 2);
+        REQUIRE_MESSAGE(session.FramesUntil([&] { return session.Connected(2); }), "[pvp-next-away]");
+        session.HandIn(2, 622);
+        REQUIRE_MESSAGE(session.FramesUntil([&] { return !session.Driver(2).receipts.empty(); }, 120), "[pvp-next-away]");
+        CHECK_MESSAGE(PlayerOf(session.Match(), 2) == player, "[pvp-next-away] the same player");
+        CHECK_MESSAGE(PW::CarriedOf(session.Match(), player) == kSmall, "[pvp-next-away] with what it carried");
+    }
+}
+
+TEST_CASE("world: next leg: cooperation: one that came along and stays away has 30 s from the start of the leg, then it has failed") {
+    CarrySession session(2);
+    const int away = static_cast<int>(session.Match().Resource<PW::GameRules>()->tables.afterExtract.awaySeconds * 1000.0 / 16.0);
+    SeatUser(session, 0, 1, 631);
+    SeatUser(session, 1, 2, 632);
+    session.Close(1);
+    REQUIRE(session.FramesUntil([&] { return Seated(session.Match()).vacant.contains(2); }, 60));
+    session.Depart({1});
+    REQUIRE(session.MovedTo(1));
+    REQUIRE(session.Arrived({0}));
+    session.HandIn(0, 631);
+    REQUIRE(session.FramesUntil([&] { return !session.Driver(0).receipts.empty(); }, 120));
+    // Loading takes longer than the time to come back: it does not run yet.
+    session.Frames(away + 60);
+    REQUIRE_FALSE(session.Playing());
+    session.ready = {1};
+    REQUIRE(session.FramesUntil([&] { return session.Playing(); }, 60));
+    session.Extract(0, 1);
+    session.Frames(away - 180);
+    CHECK_MESSAGE((session.progress->leg == 1 && !session.seats->Left(2)), "[pvp-next-away-time] still awaited");
+    REQUIRE_MESSAGE(session.MovedTo(0, 240), "[pvp-next-away-time] not for longer");
+    CHECK_MESSAGE(session.seats->Left(2), "[pvp-next-away-time] failed");
+}
+
+TEST_CASE("world: next leg: the start waits for a Client to take its player over, its 60 s and a short hold too; with nobody connected it does not") {
+    // The test's Clients only load: their hand-ins are waited for.
+    CarrySession session(3, 0, 3.0, 600.0);
+    SeatUser(session, 0, 1, 641);
+    SeatUser(session, 1, 2, 642);
+    session.Depart({1, 2});
+    REQUIRE(session.MovedTo(1));
+    REQUIRE(session.Arrived({0, 1}));
+    SUBCASE("they load for 65 s: the match has not started, their seats are kept; then each plays") {
+        session.Frames(65 * 64);
+        REQUIRE((session.Connected(0) && session.Connected(1)));
+        CHECK_FALSE_MESSAGE(session.Playing(), "[pvp-next-loading] the 60 s begin when the first one has come");
+        CHECK_MESSAGE((session.CameAlong(1) && session.CameAlong(2)), "[pvp-next-loading] a hold of 3 s does not run while they load");
+        session.HandIn(0, 641);
+        REQUIRE_MESSAGE(session.FramesUntil([&] { return !session.Driver(0).receipts.empty(); }, 120), "[pvp-next-loading]");
+        CHECK_MESSAGE(PlayersOf(session.Match(), 1) == 1, "[pvp-next-loading]");
+    }
+    SUBCASE("one is cut off while it loads and comes back: the same player") {
+        const K::EntityId player = PlayerOf(session.Match(), 2);
+        session.Close(1);
+        session.Frames(30);
+        session.Connect(2, 2);
+        REQUIRE(session.FramesUntil([&] { return session.Connected(2); }));
+        session.HandIn(2, 642);
+        REQUIRE_MESSAGE(session.FramesUntil([&] { return !session.Driver(2).receipts.empty(); }, 120), "[pvp-next-loading] cut off while loading");
+        CHECK_MESSAGE(PlayerOf(session.Match(), 2) == player, "[pvp-next-loading] cut off while loading");
+    }
+    SUBCASE("one leaves while it loads: it has died, nobody waits for it") {
+        session.Driver(1).leave = 1;
+        REQUIRE(session.FramesUntil([&] { return session.Driver(1).left > 0; }, 60));
+        CHECK_MESSAGE(PlayersOf(session.Match(), 2) == 0, "[pvp-next-loading-left] its player does not stand there for ever");
+        CHECK_MESSAGE((session.seats->Left(2) && !Seated(session.Match()).vacant.contains(2)), "[pvp-next-loading-left]");
+    }
+    SUBCASE("both Clients are gone: the match starts without them, or it would never end") {
+        session.Close(0);
+        session.Close(1);
+        CHECK_MESSAGE(session.FramesUntil([&] { return session.Playing(); }, 62 * 64), "[pvp-next-nobody]");
+    }
+}
+
+TEST_CASE("world: next leg: a leg with a gate and an extraction point: one out is settled, one through the gate is not; both go on") {
+    CarrySession session(2);
+    SeatUser(session, 0, 1, 651);
+    SeatUser(session, 1, 2, 652, kSmall);
+    session.Extract(0, 1);
+    CHECK_FALSE_MESSAGE(session.Driver(0).outs.front().counted, "[pvp-next-record] settled at home");
+    session.Frames(30);
+    REQUIRE_MESSAGE(session.progress->leg == 0, "[pvp-next-gate-and-point] user 2 is still there");
+    session.Depart({2});
+    REQUIRE_MESSAGE(session.MovedTo(1), "[pvp-next-gate-and-point]");
+    CHECK_MESSAGE((session.progress->expectUsers == std::vector<std::uint64_t>{1, 2}), "[pvp-next-gate-and-point] both");
+    CHECK_MESSAGE((session.progress->carriedOn.size() == 1 && session.progress->carriedOn.contains(2)), "[pvp-next-gate-and-point]");
+    REQUIRE(session.Arrived({0, 1}));
+    session.HandIn(0, 653);
+    session.HandIn(1, 652);
+    REQUIRE_MESSAGE(session.FramesUntil([&] { return !session.Driver(0).receipts.empty() && !session.Driver(1).receipts.empty(); }, 120),
+                    "[pvp-next-gate-and-point] a new entry for the one settled, the same for the other");
+    CHECK(session.Driver(1).receipts.front().request == 652);
+    CHECK_FALSE((session.seats->Left(1) || session.seats->Left(2)));
+}
+
+TEST_CASE("world: next leg: one cut off as it was settled finds the others on the next leg that takes the carried items: it is told, and plays on there") {
+    CarrySession session(3);
+    SeatUser(session, 0, 1, 661);
+    SeatUser(session, 1, 2, 662);
+    session.Depart({1, 2});
+    REQUIRE(session.MovedTo(1));
+    REQUIRE(session.Arrived({0, 1}));
+    session.HandIn(0, 661);
+    session.HandIn(1, 662);
+    REQUIRE(session.FramesUntil([&] { return !session.Driver(0).receipts.empty() && !session.Driver(1).receipts.empty(); }, 120));
+    session.Extract(1, 2);
+    session.Close(1);
+    session.Match().ResourceMut<EndRounds>()->users.push_back(1);
+    REQUIRE(session.MovedTo(0));
+    session.Connect(2, 2);
+    REQUIRE(session.FramesUntil([&] { return session.Connected(2); }));
+    session.HandIn(2, 662);
+    REQUIRE_MESSAGE(session.FramesUntil([&] { return !session.Driver(2).outs.empty(); }, 60), "[pvp-next-late-settlement]");
+    session.Frames(10);
+    CHECK_MESSAGE((session.Driver(2).left == 0 && session.Driver(2).outs.front().goesOn), "[pvp-next-late-settlement] it is not told to leave");
+    CHECK_MESSAGE(session.Driver(2).outs.front().counted, "[pvp-next-record] of the raid, though the match is at home");
+    session.HandIn(2, 663);
+    REQUIRE_MESSAGE(session.FramesUntil([&] { return !session.Driver(2).receipts.empty(); }, 120), "[pvp-next-late-settlement]");
+    CHECK_MESSAGE(PlayersOf(session.Match(), 2) == 1, "[pvp-next-late-settlement] seated with a new entry");
+}
+
+TEST_CASE("world: next leg: one settled and not connected as the others set off has left: it gets its settlement and is told so, also where the carried items go on") {
+    CarrySession session(3);
+    SeatUser(session, 0, 1, 671);
+    SeatUser(session, 1, 2, 672);
+    session.Extract(1, 2);
+    session.Close(1);
+    session.Frames(30);
+    session.Depart({1});
+    REQUIRE(session.MovedTo(1));
+    CHECK_MESSAGE(session.seats->Left(2), "[pvp-next-left-told]");
+    session.Connect(2, 2);
+    REQUIRE(session.FramesUntil([&] { return session.Connected(2); }));
+    session.HandIn(2, 672);
+    REQUIRE_MESSAGE(session.FramesUntil([&] { return !session.Driver(2).outs.empty(); }, 60), "[pvp-next-left-told] its settlement");
+    CHECK_MESSAGE((session.Driver(2).left == 1 && !session.Driver(2).outs.front().goesOn), "[pvp-next-left-told] with it, that it has left");
+    session.HandIn(2, 673);
+    CHECK_MESSAGE(session.FramesUntil([&] { return !session.Connected(2); }, 60), "[pvp-next-left-told] not seated again");
+    CHECK_MESSAGE(PlayersOf(session.Match(), 2) == 0, "[pvp-next-left-told]");
+}
+
+TEST_CASE("world: next leg: cooperation: set off, and all dead before they were ready to go: where a failure leads, not on") {
+    CarrySession session(2);
+    SeatUser(session, 0, 1, 681);
+    SeatUser(session, 1, 2, 682);
+    SUBCASE("while they wait") {
+        session.Depart({});
+        session.Frames(10);
+        REQUIRE(session.progress->moves == 0);
+        session.Match().ResourceMut<EndRounds>()->failed = {1, 2};
+    }
+    SUBCASE("in the frame they would have gone") {
+        // Without a DepartureRecord a player goes as soon as the leg has ended.
+        for (const K::EntityId id : session.Match().Keys<PW::Owner>()) session.Match().Insert(id, PW::RoundOver{PW::RoundResult::Failed, 0});
+        session.Match().ResourceMut<PW::LegEnd>()->ended = true;
+    }
+    REQUIRE(session.FramesUntil([&] { return session.progress->moves == 1; }, 120));
+    CHECK_MESSAGE(session.progress->leg == 0, "[pvp-next-all-failed] " << session.progress->leg);
+    CHECK_MESSAGE(session.progress->carriedOn.empty(), "[pvp-next-all-failed] nobody comes along");
+}
+
+// Where the team goes after a raid (pvp-stage-item-rules declaration 8.4; J26, J27): the safehouse and two raids, the
+// first raid played.
+namespace {
+
+struct FailureSession final : CoopSession {
+    explicit FailureSession(const std::optional<std::size_t> afterFailure, const std::size_t leg = 1, const int endpoints = 2)
+        : CoopSession(endpoints, 15.0, Trip(afterFailure, leg), Cooperation()) {}
+    static std::pair<std::shared_ptr<PW::ExpeditionProgress>, std::shared_ptr<const PW::GameContent>> Trip(const std::optional<std::size_t> afterFailure, const std::size_t leg) {
+        const Leg raid{0, ShippedStage("raid")};
+        const auto [content, expedition] = WithExpedition(ShippedContent(), {Leg{0, ShippedStage("safehouse")}, raid, raid}, afterFailure);
+        return {std::make_shared<PW::ExpeditionProgress>(PW::ExpeditionProgress{expedition, leg, {}}), content};
+    }
+    // Until the match has moved on: the leg it is on then (none: it stays).
+    std::optional<std::size_t> MovesTo() {
+        if (!FramesUntil([&] { return progress->moves == 1; }, 120)) return std::nullopt;
+        return progress->leg;
+    }
+};
+
+} // namespace
+
+TEST_CASE("world: cooperation: a raid one player extracts from leads everyone to the next leg; one all fail, to the leg the expedition says") {
+    const std::vector<std::uint64_t> both{1, 2};
+    SUBCASE("one extracts, one fails") {
+        FailureSession session(0);
+        SeatUser(session, 0, 1, 371);
+        SeatUser(session, 1, 2, 372);
+        session.Match().ResourceMut<EndRounds>()->failed.push_back(1);
+        session.Frames(10);
+        session.Match().ResourceMut<EndRounds>()->users.push_back(2);
+        CHECK_MESSAGE(session.MovesTo() == std::optional<std::size_t>{2}, "[pvp-res-team-extracted] " << session.progress->leg);
+        CHECK_MESSAGE(session.progress->expectUsers == both, "[pvp-res-team-extracted] the one that failed too");
+    }
+    SUBCASE("the one that extracted is gone") {
+        FailureSession session(0);
+        SeatUser(session, 0, 1, 371);
+        SeatUser(session, 1, 2, 372);
+        session.Extract(0, 1);
+        session.Close(0);
+        session.Frames(10);
+        session.Match().ResourceMut<EndRounds>()->failed.push_back(2);
+        CHECK_MESSAGE(session.MovesTo() == std::optional<std::size_t>{2}, "[pvp-res-team-extracted-gone] " << session.progress->leg);
+    }
+    SUBCASE("all fail") {
+        std::size_t to = 0;
+        SUBCASE("back to the safehouse") {}
+        SUBCASE("the same raid again") { to = 1; }
+        FailureSession session(to);
+        SeatUser(session, 0, 1, 371);
+        SeatUser(session, 1, 2, 372);
+        session.Match().ResourceMut<EndRounds>()->failed = {1, 2};
+        CHECK_MESSAGE(session.MovesTo() == std::optional<std::size_t>{to}, "[pvp-res-team-failed] " << session.progress->leg);
+        CHECK_MESSAGE(session.progress->expectUsers == both, "[pvp-res-team-failed] all of them");
+    }
+    SUBCASE("set off from the safehouse") {
+        FailureSession session(2, 0, 1);
+        session.Connect(0, 1);
+        REQUIRE(session.FramesUntil([&] { return PlayersOf(session.Match(), 1) == 1; }));
+        session.Match().ResourceMut<PW::LegEnd>()->ended = true;
+        CHECK_MESSAGE(session.MovesTo() == std::optional<std::size_t>{1}, "[pvp-res-team-gate] " << session.progress->leg);
+    }
+}
+
+TEST_CASE("world: next leg: cooperation: cut off as all failed, the same raid played again: it gets its settlement and plays on, wherever the raid leads otherwise") {
+    // The last raid: extracted from, it leads to the safehouse, that takes nothing.
+    FailureSession session(2, 2, 3);
+    SeatUser(session, 0, 1, 391);
+    SeatUser(session, 1, 2, 392);
+    session.Match().ResourceMut<EndRounds>()->failed = {1, 2};
+    session.Frame(); // settled, the settlement on its way
+    session.Close(1);
+    REQUIRE(session.MovesTo() == std::optional<std::size_t>{2});
+    session.Connect(2, 2);
+    REQUIRE(session.FramesUntil([&] { return session.Connected(2); }));
+    session.HandIn(2, 392);
+    REQUIRE_MESSAGE(session.FramesUntil([&] { return !session.Driver(2).outs.empty(); }, 60), "[pvp-next-failed-again]");
+    session.Frames(10);
+    CHECK_MESSAGE((session.Driver(2).outs.front().goesOn && session.Driver(2).left == 0), "[pvp-next-failed-again] it is not told to leave");
+}
+
+TEST_CASE("world: cooperation: where a failure ends the expedition the match stays as all fail, and each player is told once that it may go; with one out it goes on") {
+    FailureSession session(std::nullopt, 1, 3);
+    SeatUser(session, 0, 1, 381);
+    SeatUser(session, 1, 2, 382);
+    SUBCASE("one extracts") {
+        session.Match().ResourceMut<EndRounds>()->failed.push_back(1);
+        session.Match().ResourceMut<EndRounds>()->users.push_back(2);
+        CHECK_MESSAGE(session.MovesTo() == std::optional<std::size_t>{2}, "[pvp-res-team-ends] " << session.progress->leg);
+    }
+    SUBCASE("all fail") {
+        session.Match().ResourceMut<EndRounds>()->failed = {1, 2};
+        CHECK_MESSAGE(!session.MovesTo().has_value(), "[pvp-res-team-ends] nowhere to go");
+        for (const std::size_t endpoint : {0U, 1U}) {
+            CHECK_MESSAGE(session.Driver(endpoint).outs.size() == 1, "[pvp-res-team-ends] settled");
+            CHECK_MESSAGE(session.Driver(endpoint).left == 1, "[pvp-res-team-ends-told] " << session.Driver(endpoint).left);
+        }
+    }
+    SUBCASE("all fail, one cut off before its settlement came: back, it gets both") {
+        session.Match().ResourceMut<EndRounds>()->failed = {1, 2};
+        session.Frame(); // settled, the settlement on its way
+        session.Close(1);
+        session.Frames(60);
+        session.Connect(2, 2);
+        REQUIRE(session.FramesUntil([&] { return session.Connected(2); }));
+        session.HandIn(2, 382);
+        REQUIRE_MESSAGE(session.FramesUntil([&] { return !session.Driver(2).outs.empty(); }, 60), "[pvp-res-team-ends-back]");
+        CHECK(session.Driver(2).outs.front().result == PW::RoundResult::Failed);
+        session.Frames(30);
+        CHECK_MESSAGE(session.Driver(2).left == 1, "[pvp-res-team-ends-back] " << session.Driver(2).left);
+        CHECK_MESSAGE(session.progress->moves == 0, "[pvp-res-team-ends-back]");
+    }
 }
 
 TEST_CASE("world: cooperation: one that is connected and not seated yet is waited for, until its hand-in is late") {
@@ -1528,11 +1975,11 @@ TEST_CASE("world: cooperation: the next leg waits until the World has sent every
     K::World& match = session.Match();
     match.ResourceMut<PW::NextLeg>()->due = true;
     match.ResourceMut<N::NetOutbox>()->messages.push_back({});
-    const auto held = PW::MoveOnToNextLeg(*session.match, *session.content, *session.progress);
+    const auto held = PW::MoveOnToNextLeg(*session.match, *session.progress);
     REQUIRE(static_cast<bool>(held));
     CHECK_MESSAGE((!*held && session.progress->leg == 0), "[pvp-extract-outbox] one would be lost with the World");
     match.ResourceMut<N::NetOutbox>()->messages.clear();
-    const auto moved = PW::MoveOnToNextLeg(*session.match, *session.content, *session.progress);
+    const auto moved = PW::MoveOnToNextLeg(*session.match, *session.progress);
     REQUIRE(static_cast<bool>(moved));
     CHECK((*moved && session.progress->leg == 1));
 }

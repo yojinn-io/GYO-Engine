@@ -35,12 +35,13 @@ int RunEditorWindow(const EditorPaths& paths) {
     }
     std::unique_ptr<O::Product> product = std::move(built).value();
     const O::RunnerExit exit = product->Run();
-    if (exit.code == O::RunnerExitCode::Failure) {
-        LogError(exit.reason);
-        return 1;
-    }
-    product->World(std::string(W::kDocumentWorld)).GetWorld().ResourceMut<EditorState>()->window->Closed();
-    return 0;
+    EditorWindow& window = *product->World(std::string(W::kDocumentWorld)).GetWorld().ResourceMut<EditorState>()->window;
+    if (exit.code == O::RunnerExitCode::Failure) LogError(exit.reason);
+    else window.Closed();
+    // What is played goes on without the window, and this program with it.
+    const auto plays = window.TakePlays();
+    product.reset();
+    return exit.code == O::RunnerExitCode::Failure ? 1 : 0;
 }
 
 } // namespace editor::app

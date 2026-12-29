@@ -11,6 +11,7 @@
 #include <memory>
 #include <numbers>
 #include <optional>
+#include <span>
 #include <string>
 #include <utility>
 #include <vector>
@@ -103,7 +104,11 @@ TEST_CASE("world: effects: the content's list may be empty; two of one id, or on
         folder.Write("effects/" + file, R"({"version": 1, "id": ")" + id + R"(", "name": {"line": ")" + line + R"(", "text": ")" + text +
                                             R"("}, "good": true, "changes": {"movement_speed": 1}})");
     };
-    const auto load = [&](std::string& error) { return PW::LoadEffects(folder.root.string(), error); };
+    const auto load = [&](std::string& error) -> std::optional<std::vector<sim::EffectDefinition>> {
+        auto content = PW::LoadGameContent(folder.root.string(), error);
+        if (!content) return std::nullopt;
+        return std::move(content->effects);
+    };
     std::string error;
     folder.Write("effects/effects.json", R"({"version": 1, "effects": []})");
     const auto none = load(error);
@@ -223,6 +228,15 @@ TEST_CASE("world: effects: beats fall on the full intervals from the start, the 
     CHECK_MESSAGE(After(500, {{kBleeding, 0, 0}}, 2 * second) == 500U, "[pvp-effect-stops] below it: nothing");
     CHECK_MESSAGE(After(20'000, {{kPoison, 0, 0}}, 2 * second) == 0U, "[pvp-effect-hp] nowhere to stop: all");
     CHECK_MESSAGE(After(20'000, {{kPoison, 0, 0}, {kHealing, 0, 0}}, 2 * second, false) == 22'000U, "[pvp-effect-harm] where the players are not hurt none takes");
+}
+
+// What lies past the span does the most there is, so that reading it would be seen.
+TEST_CASE("world: effects: the first number past the content's list is one this end does not know") {
+    const std::vector<sim::EffectDefinition> more{Beating("bleeding", 1.0, -1), Beating("past", 1.0, -30)};
+    const std::span<const sim::EffectDefinition> known = std::span(more).first(1);
+    const PW::BodyEffects past{{{1, 0, 0}}};
+    CHECK_MESSAGE(PW::HpAfterBeats(known, past, {.hp = 50'000, .maximumHp = 100'000, .harms = true}, sim::TicksFor(1.0, kStepNanos), kStepNanos) == 50'000U,
+                  "[pvp-effect-unknown]");
 }
 
 TEST_CASE("world: effects: one got again lasts to the later end and keeps its beats; of more than there may be the first to end goes") {

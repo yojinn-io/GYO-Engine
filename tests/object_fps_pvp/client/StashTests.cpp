@@ -489,7 +489,7 @@ TEST_CASE("client: stash: a pack goes into a pocket with what is in it, into the
     PC::PlayerSave entered = before;
     PC::StashRefused(entered, before.body.items, PW::PlanCarried(rules, 1, before.body.items).refused);
     CHECK_MESSAGE(entered == SaveOf({rest}, {kept}), "[pvp-pack-nested-old] entered with");
-    PC::SettleSoloGame(entered, std::vector<PW::CarriedItem>{rest}, 0);
+    PC::SettleSoloGame(entered, std::vector<PW::CarriedItem>{rest}, {1, 0});
     CHECK_MESSAGE((entered.body.items == std::vector<PW::CarriedItem>{rest} && entered.stash == std::vector<PC::StashedItem>{kept}),
                   "[pvp-pack-nested-old] the game over: in the stash, the rest carried");
     CHECK_MESSAGE(PC::TakeOut(rules, entered, 0).save.body.items == (std::vector<PW::CarriedItem>{rest, pocketed}), "[pvp-pack-nested-old] and out of it");

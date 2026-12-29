@@ -44,6 +44,8 @@ void OnlyMembers(const GYO::Engine::Json::ObjectView& object, std::initializer_l
 [[nodiscard]] float NonNegative(const GYO::Engine::Json::Value& value, std::string_view what);
 // A finite positive number of seconds, as it is written (a float would add a step to some: sim::TicksFor rounds up).
 [[nodiscard]] double PositiveSeconds(const GYO::Engine::Json::Value& value, std::string_view what);
+// A whole number of milli-points from 0 to 2^32 - 1, written in points.
+[[nodiscard]] std::uint32_t MilliPoints(const GYO::Engine::Json::Value& value, std::string_view what);
 // A number from 0 to 1.
 [[nodiscard]] float Share(const GYO::Engine::Json::Value& value, std::string_view what);
 // The member key as Positive; absent: fallback.

@@ -2,13 +2,13 @@
 
 // What stands in a safehouse (safehouse research #414 6.1; safehouse-phase1 declaration S1-J4) -- the merchants, the
 // stash chests and the deploy gates -- and a map's extraction points (pvp-extraction-loop declaration 2.1: what using one
-// does is world/RoundEnd.hpp) and loot chests (loot-tables declaration 2.4: what fills one is world/LootChests.hpp),
-// five scene kinds (world/SceneKinds.hpp) of one shape, a box standing on the
+// does is world/RoundEnd.hpp), loot chests (loot-tables declaration 2.4: what fills one is world/LootChests.hpp) and
+// switches (scene-binding declaration 4.3: what turns one is world/Switches.hpp), six scene kinds (world/SceneKinds.hpp) of one shape, a box standing on the
 // floor that a player's view meets (Interactable, a collider among the walls). Both ends put them before the first
 // frame from the same scene. What a merchant or a chest opens is the Client's page (S3, S4: not the Match's, as
 // opening a page changes no decision data); a gate is the leg's way out (S1-J5):
 //
-//   FixedUpdate/PostUpdate CountDepartures  the authority, after JudgeInteractions: who has set off is the team
+//   FixedUpdate/PostUpdate CountDepartures  the authority, after RunBindings: who has set off is the team
 //                                           rule's departure rule. Each: a player that uses a gate is given a
 //                                           DepartureRecord (world/Components.hpp) then, the one fact of it (its player
 //                                           gone, so is the fact: coming again he sets off anew). Together: a user that
@@ -95,10 +95,12 @@ inline constexpr const char* kStashKind = "stash";
 inline constexpr const char* kDeployKind = "deploy";
 inline constexpr const char* kExtractsKind = "extracts";
 inline constexpr const char* kChestsKind = "chests";
+inline constexpr const char* kSwitchesKind = "switches";
 [[nodiscard]] SceneKind MerchantsKind();
 [[nodiscard]] SceneKind StashKind();
 [[nodiscard]] SceneKind DeployKind();
 [[nodiscard]] SceneKind ExtractsKind();
 [[nodiscard]] SceneKind ChestsKind();
+[[nodiscard]] SceneKind SwitchesKind();
 
 } // namespace object_fps_pvp::world

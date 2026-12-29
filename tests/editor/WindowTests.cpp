@@ -398,14 +398,20 @@ std::string Data(User& user, const std::uint64_t id) {
     return object->Text();
 }
 
+// Where the game's stand-in finds what it is to do (InspectProbe.cpp).
+fs::path GivenOf(const fs::path& root) {
+    return Workspace(Utf8(root / "user"), "object_fps_pvp", Need(OpenProject(ProjectFolder(root))).folder).Folder();
+}
+
 // The game's program answers every question with these problems.
 void BuildGame(const fs::path& root, const std::string& problems = "[]") {
     WriteFile(root / "build/target/_build/core/content/object_fps_pvp/bake.json",
-              std::string(R"({"version": 1, "programs": {"inspect": ")") + GYO_EDITOR_INSPECT_PROBE + "\"}}");
-    const Workspace workspace(Utf8(root / "user"), "object_fps_pvp", Need(OpenProject(ProjectFolder(root))).folder);
-    WriteFile(workspace.Folder() + "/given_answer.json",
+              std::string(R"({"version": 1, "programs": {"inspect": ")") + GYO_EDITOR_INSPECT_PROBE + R"(", "main": ")" + GYO_EDITOR_INSPECT_PROBE +
+                  R"("}, "command": [")" + GYO_EDITOR_INSPECT_PROBE + R"(", "update", ")" + Utf8(GivenOf(root)) + "\"]}");
+    WriteFile(GivenOf(root) / "given_play_answer.json", ReadFile(kContract / "play_answer.json"));
+    WriteFile(GivenOf(root) / "given_answer.json",
               R"({"schema": "gyo.check_answer", "version": 1, "checked": ["scenes/town.json"], "problems": )" + problems + "}");
-    WriteFile(workspace.Folder() + "/given_description.json", ReadFile(DescriptionPath(ProjectFolder(root))));
+    WriteFile(GivenOf(root) / "given_description.json", ReadFile(DescriptionPath(ProjectFolder(root))));
 }
 
 bool Says(const std::string_view text) { return said.find(text) != std::string::npos; }
@@ -552,7 +558,7 @@ TEST_CASE("a map without a ground of its own is drawn with its floor, at its hei
 
 // The game does not answer while it is there.
 fs::path WaitOf(const fs::path& root) {
-    return fs::path(Workspace(Utf8(root / "user"), "object_fps_pvp", Need(OpenProject(ProjectFolder(root))).folder).Folder()) / "given_wait";
+    return GivenOf(root) / "given_wait";
 }
 
 
@@ -1369,6 +1375,26 @@ TEST_CASE("a button goes beside the one before it where there is room for all of
     CHECK(alsoDraw == nullptr);
 }
 
+TEST_CASE("the icon of playing is a full one") {
+    User user(MakeTown("window-play-icon"));
+    user.Settle();
+    alsoDraw = [] {
+        ImDrawList& list = *ImGui::GetWindowDrawList();
+        const int first = list.VtxBuffer.Size;
+        Gui::DrawIcon("play", {0, 0}, 22, IM_COL32_BLACK);
+        REQUIRE(list.VtxBuffer.Size == first + 4);
+        const ImDrawVert& low = list.VtxBuffer[first];
+        const ImDrawVert& high = list.VtxBuffer[first + 2];
+        const ImTextureData& picture = *ImGui::GetIO().Fonts->TexData;
+        const auto along = [](const float from, const float to, const int size) { return static_cast<int>((from + to) / 2 * static_cast<float>(size)); };
+        const auto* const pixel = static_cast<const std::uint8_t*>(
+            ImGui::GetIO().Fonts->TexData->GetPixelsAt(along(low.uv.x, high.uv.x, picture.Width), along(low.uv.y, high.uv.y, picture.Height)));
+        CHECK(pixel[picture.BytesPerPixel - 1] == 255); // the middle, of which an outline has nothing
+    };
+    user.Frames(1);
+    CHECK(alsoDraw == nullptr);
+}
+
 TEST_CASE("in both languages the words have their room in a narrow window as in a wide one") {
     const auto root = MakeTown("window-room");
     std::string scene = kScene;
@@ -1439,6 +1465,31 @@ TEST_CASE("in both languages the words have their room in a narrow window as in 
     const std::size_t inGroup = said.find("再出現までの時間");
     REQUIRE(inGroup != std::string::npos);
     CHECK(said.substr(inGroup, said.find("30", inGroup) - inGroup).find('\n') == std::string::npos);
+}
+
+TEST_CASE("in a narrow window the name of the game is shortened, and whole under the mouse") {
+    const auto root = MakeTown("window-title");
+    User user(root, ProjectFolder(root));
+    user.Settle();
+    context->Style.HoverStationaryDelay = context->Style.HoverDelayShort = 0;
+    const std::string title = "Object_FPS_PVP";
+    for (const Language language : {Language::Japanese, Language::English}) {
+        user.Window().Speak(language);
+        for (const std::int32_t width : {1600, 880}) {
+            CAPTURE(width);
+            user.World().ResourceMut<C::CameraTargetSizes>()->Set(C::kMainTarget, C::TargetSize{{width, 900}, 1.0F});
+            user.MoveTo(0, 0);
+            user.Settle();
+            const bool isShort = !Says(title);
+            if (width == 1600) CHECK_FALSE(isShort);
+            else if (language == Language::English) CHECK(isShort); // its words are the longer ones
+            CHECK(PartOf({"bar"}).ScrollMax.x == 0);
+            if (!isShort) continue;
+            CHECK(Says("…"));
+            user.MoveOver({"bar", "##game"});
+            user.Until([&] { return Says(title); });
+        }
+    }
 }
 
 TEST_CASE("the label of a place, which is over its numbers, does not push the other values aside") {
@@ -3341,6 +3392,251 @@ TEST_CASE("a build made while the editor is open is asked") {
     CHECK_FALSE(Says("まだビルドされていない"));
 }
 
+// The questions the game was opened with, by when.
+std::vector<std::string> Played(const fs::path& root) {
+    std::vector<std::string> questions;
+    std::error_code none;
+    for (const auto& one : fs::directory_iterator(GivenOf(root) / "played", none)) questions.push_back(one.path().filename().string());
+    std::ranges::sort(questions);
+    for (std::string& one : questions) one = ReadFile(GivenOf(root) / "played" / one);
+    return questions;
+}
+std::vector<double> PlaceIn(const std::string& question) {
+    const auto document = Need(GYO::Engine::Json::Parse(question));
+    std::vector<double> at;
+    for (const auto number : *document.Root().AsObject()->Find("at")->AsArray()) at.push_back(Need(number.AsDouble()));
+    REQUIRE(at.size() == 3);
+    return at;
+}
+const Widget kPlay{"bar", "###play"};
+const std::string kStarting = "ゲームを準備中";
+
+// The ground at a place, from over it.
+void LookAt(User& user, const float x, const float z, const float yaw = 0) {
+    LastView above;
+    above.map = "town";
+    above.pitch = 1.0;
+    above.yaw = yaw;
+    above.eye = {x - std::sin(yaw) * 10 / std::tan(1.0F), 11, z - std::cos(yaw) * 10 / std::tan(1.0F)};
+    user.Map().LookFrom(above);
+    user.Settle();
+}
+
+TEST_CASE("the game is played from the middle of the view, the way one looks, with what was changed") {
+    const auto root = MakeTown("window-play");
+    BuildGame(root);
+    WriteFile(GivenOf(root) / "given_play_wait", "");
+    User user(root, ProjectFolder(root));
+    user.Settle();
+    user.Map().Choose({804});
+    user.Tap(KeyCode::Delete);
+    LookAt(user, 12, 12, 0.5F);
+    user.Activate(kPlay);
+    user.Until([&] { return Played(root).size() == 1; });
+    CHECK(ReadFile(ContentFolder(root) / kPath).find("\"id\": 804,") == std::string::npos); // saved before
+    CHECK(ReadFile(GivenOf(root) / "updated") == ".");
+    const auto question = Need(GYO::Engine::Json::Parse(Played(root).front()));
+    const auto asked = *question.Root().AsObject();
+    CHECK(*asked.Find("map")->AsString() == "town");
+    CHECK(Need(asked.Find("yaw")->AsDouble()) == doctest::Approx(0.5));
+    const std::vector<double> at = PlaceIn(Played(root).front());
+    CHECK(at[0] == doctest::Approx(12).epsilon(0.02));
+    CHECK(at[1] == doctest::Approx(1));
+    CHECK(at[2] == doctest::Approx(12).epsilon(0.02));
+    user.Until([] { return !Says(kStarting); });
+    CHECK_FALSE(Says("そこには立てない"));
+    // Another beside it, with the key.
+    WriteFile(GivenOf(root) / "given_update_wait", "");
+    user.Command(KeyCode::P);
+    CHECK(Says(kStarting));
+    user.Command(KeyCode::P); // one at a time is started
+    fs::remove(GivenOf(root) / "given_update_wait");
+    user.Until([&] { return Played(root).size() == 2 && !Says(kStarting); });
+    user.Settle();
+    CHECK(Played(root).size() == 2);
+    const auto plays = user.Window().TakePlays();
+    CHECK(plays.size() == 2);
+    fs::remove(GivenOf(root) / "given_play_wait");
+}
+
+TEST_CASE("what is said of playing is of the game that is open") {
+    const auto root = MakeTown("window-play-other");
+    BuildGame(root);
+    WriteFile(GivenOf(root) / "given_play_wait", "");
+    WriteFile(GivenOf(root) / "given_play_status", "7");
+    User user(root, ProjectFolder(root));
+    user.Settle();
+    user.Command(KeyCode::P);
+    user.Until([&] { return Played(root).size() == 1 && !Says(kStarting); });
+    const auto other = MakeTown("window-play-other-one");
+    user.Window().OpenGame(ProjectFolder(other));
+    user.Settle();
+    fs::remove(GivenOf(root) / "given_play_wait");
+    user.Until([&] { return !fs::exists(GivenOf(root) / "work") || fs::is_empty(GivenOf(root) / "work"); }); // it is over
+    user.Settle();
+    CHECK_FALSE(Says("テストプレイが異常終了しました"));
+}
+
+TEST_CASE("the window that goes leaves the games that are played to who waits for them") {
+    const auto root = MakeTown("window-play-goes");
+    BuildGame(root);
+    const fs::path open = GivenOf(root) / "given_play_wait";
+    WriteFile(open, "");
+    std::vector<std::unique_ptr<editor::Play>> plays;
+    {
+        User user(root, ProjectFolder(root));
+        user.Settle();
+        user.Command(KeyCode::P);
+        user.Until([&] { return Played(root).size() == 1 && !Says(kStarting); });
+        WriteFile(GivenOf(root) / "given_update_wait", ""); // a second one is on its way
+        user.Command(KeyCode::P);
+        user.Until([&] { return ReadFile(GivenOf(root) / "updated") == ".."; });
+        plays = user.Window().TakePlays();
+    }
+    REQUIRE(plays.size() == 2);
+    static_cast<void>(plays.front()->Hear(editor::Play::Clock::now()));
+    CHECK_FALSE(plays.front()->IsOver());
+    // The second does not come any more, while the first is there.
+    fs::remove(GivenOf(root) / "given_update_wait");
+    const auto end = editor::Play::Clock::now() + std::chrono::seconds(20);
+    while (!plays.back()->IsOver()) {
+        REQUIRE(editor::Play::Clock::now() < end);
+        static_cast<void>(plays.back()->Hear(editor::Play::Clock::now()));
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    CHECK(Played(root).size() == 1);
+    fs::remove(open);
+    plays.clear();
+    CHECK(fs::is_empty(GivenOf(root) / "work")); // it was waited for: its files are gone
+}
+
+TEST_CASE("under a roof that is cut away one plays below it, not on it") {
+    const auto root = MakeTown("window-play-roof");
+    BuildGame(root);
+    User user(root, ProjectFolder(root));
+    user.Settle();
+    const auto height = [&] {
+        LookAt(user, 6.5F, 12);
+        const std::size_t before = Played(root).size();
+        user.Command(KeyCode::P);
+        user.Until([&] { return Played(root).size() > before && !Says(kStarting); });
+        return PlaceIn(Played(root).back())[1];
+    };
+    CHECK(height() == doctest::Approx(4)); // the wall's top
+    user.MoveOver({"roof", "##roof"});
+    user.Press(MouseButton::Left);
+    user.MoveBy(0, 100); // into the wall, not to the ground
+    user.Release(MouseButton::Left);
+    user.Settle();
+    CHECK(height() == doctest::Approx(1));
+}
+
+TEST_CASE("what is changed while it is saved is not asked about: the game is of what was there") {
+    const auto root = MakeTown("window-play-changed");
+    BuildGame(root);
+    User user(root, ProjectFolder(root));
+    user.Settle();
+    LookAt(user, 12, 12);
+    user.Map().Choose({804});
+    user.Tap(KeyCode::Delete);
+    WriteFile(WaitOf(root), "");
+    user.Command(KeyCode::P);
+    REQUIRE(user.Map().Saving());
+    user.Map().Choose({803});
+    user.Tap(KeyCode::Delete);
+    fs::remove(WaitOf(root));
+    user.Until([&] { return Played(root).size() == 1 && !Says(kStarting); });
+    CHECK_FALSE(Says("まだゲームに反映されていないファイルがあります"));
+    CHECK(Says("未保存"));
+    CHECK(ReadFile(ContentFolder(root) / kPath).find("\"id\": 804,") == std::string::npos);
+    CHECK(ReadFile(ContentFolder(root) / kPath).find("\"id\": 803,") != std::string::npos);
+}
+
+TEST_CASE("where nobody can stand nothing is played; a game that began elsewhere says so") {
+    const auto root = MakeTown("window-play-place");
+    BuildGame(root);
+    User user(root, ProjectFolder(root));
+    user.Settle();
+    LookAt(user, 40, 12);
+    user.Command(KeyCode::P);
+    user.Settle();
+    CHECK(Says("ここには立てません"));
+    CHECK_FALSE(Says(kStarting));
+    WriteFile(GivenOf(root) / "given_play_answer.json", ReadFile(kContract / "play_answer_moved.json"));
+    LookAt(user, 12, 12);
+    user.Command(KeyCode::P);
+    user.Settle();
+    CHECK_FALSE(Says("ここには立てません"));
+    user.Until([] { return Says("出現位置から始めました"); });
+    CHECK(Played(root).size() == 1);
+    user.Activate({"play", "###close"});
+    user.Settle();
+    CHECK_FALSE(Says("出現位置から始めました"));
+}
+
+TEST_CASE("what the game does not take is asked about before it is played without") {
+    const auto root = MakeTown("window-play-drafts");
+    BuildGame(root, R"([{"path": "scenes/town.json", "object": 803, "member": "table", "detail": "why"}])");
+    User user(root, ProjectFolder(root));
+    user.Settle();
+    user.Map().Choose({804});
+    user.Tap(KeyCode::Delete);
+    LookAt(user, 12, 12);
+    const std::string asked = "まだゲームに反映されていないファイルがあります：scenes/town.json";
+    user.Command(KeyCode::P);
+    user.Until([&] { return Says(asked); });
+    CHECK(Played(root).empty());
+    user.Activate({"play", "###fix"});
+    user.Settle();
+    CHECK_FALSE(Says(asked));
+    CHECK(Says("ゲームがこの物を読み込めません")); // the problems are shown
+    CHECK(Played(root).empty());
+    user.Command(KeyCode::P);
+    user.Until([&] { return Says(asked); });
+    user.Activate({"play", "###without"});
+    user.Until([&] { return Played(root).size() == 1; });
+    CHECK_FALSE(Says(asked));
+    CHECK(ReadFile(ContentFolder(root) / kPath).find("\"id\": 804,") != std::string::npos); // as it was
+}
+
+TEST_CASE("a game that does not come, and one with the content of before, are among the problems") {
+    const auto root = MakeTown("window-play-fails");
+    BuildGame(root);
+    const fs::path given = GivenOf(root);
+    User user(root, ProjectFolder(root));
+    user.Settle();
+    const auto play = [&] {
+        user.Command(KeyCode::P);
+        user.Until([] { return !Says(kStarting); });
+        user.Settle();
+    };
+    WriteFile(given / "given_update_status", "3");
+    play();
+    CHECK(Says("前の内容で始めます"));
+    CHECK(Says("exit status 3"));
+    CHECK_FALSE(Says("問題なし"));
+    CHECK(Says("said by the probe"));
+    CHECK(Played(root).size() == 1);
+    fs::remove(given / "given_update_status");
+    fs::remove(given / "given_play_answer.json");
+    WriteFile(given / "given_play_status", "1");
+    play();
+    CHECK_FALSE(Says("前の内容で始めます")); // of the one before
+    CHECK(Says("テストプレイを始められませんでした"));
+    CHECK(Says("exit status 1"));
+    // It is closed before it began: nothing is wrong.
+    WriteFile(given / "given_play_status", "0");
+    play();
+    CHECK_FALSE(Says("テストプレイを始められませんでした"));
+    WriteFile(given / "given_play_answer.json", ReadFile(kContract / "play_answer.json"));
+    WriteFile(given / "given_play_status", "7");
+    play();
+    user.Until([] { return Says("テストプレイが異常終了しました"); });
+    fs::remove(root / "build/target/_build/core/content/object_fps_pvp/bake.json");
+    play();
+    CHECK(Says("テストプレイを始められません。ゲームがまだビルドされていません"));
+}
+
 TEST_CASE("which of the two is not asked any more once there is nothing of mine") {
     const auto root = MakeTown("window-given-back");
     User user(root, ProjectFolder(root));
@@ -3561,6 +3857,60 @@ TEST_CASE("a copy is looked at at once and can be named on the map; it is taken 
     CHECK(data.Place() == "loot/crate.json");
     data.GoBack();
     CHECK(data.Place() == "loot/inn.json");
+}
+
+TEST_CASE("one that is used says where and leads there; one that is not is removed, and brought back where its kind is looked at") {
+    const auto root = MakeTownWithData("window-data-remove");
+    User user(root, ProjectFolder(root));
+    user.Settle();
+    user.Window().Show(true);
+    data::gui::DataWindow& data = DataOf(user);
+    const auto press = [&](const Widget& widget) {
+        user.Activate(widget);
+        user.Settle();
+    };
+    const auto popup = [] {
+        REQUIRE(context->OpenPopupStack.Size == 1);
+        return std::string(context->OpenPopupStack[0].Window->Name);
+    };
+    REQUIRE(data.GoTo("loot/kit.json"));
+    user.Settle();
+    user.MoveOver({"view", "##list"});
+    CHECK(PartOf({"page"}).Rect().Max.y <= user.Mouse().y); // it is on no row of the page
+    user.MoveOver({"page", "###remove"});
+    const float button = user.Mouse().y;
+    press({"page", "###remove"});
+    CHECK(PartOf({popup()}).Rect().Min.y > button + context->FontSize); // not over it
+    CHECK(Says("使っている所があるので、削除できません"));
+    CHECK_FALSE(Says("[ 削除する ]"));
+    press({popup(), "###use0"});
+    CHECK(data.Place() == "loot/crate.json");
+
+    CopyCrate(user, "inn");
+    CopyCrate(user, "barn");
+    REQUIRE(data.GoTo("loot/inn.json"));
+    user.Settle();
+    press({"page", "###remove"});
+    CHECK(Says("以前のセーブデータに inn があると"));
+    CHECK_FALSE(Says("使っている所があるので"));
+    CHECK_FALSE(Says("変更できませんでした")); // nothing was tried yet
+    press({popup(), "###remove_now"});
+    CHECK(data.Place() == "loot/loot.json");
+    CHECK_FALSE(data.Has("loot/inn.json"));
+    CHECK(context->OpenPopupStack.Size == 0);
+    user.Command(KeyCode::Z);
+    user.Settle();
+    CHECK(data.Place() == "loot/inn.json");
+    CHECK_FALSE(data.CanUndo()); // the last step there is the other one's
+    REQUIRE(data.GoTo("loot/barn.json"));
+    CHECK(data.CanUndo());
+    user.Settle();
+    CHECK(Says("削除する…"));
+    // The game takes no new ones of this kind.
+    REQUIRE(data.GoTo("weapons/nailer/weapon.json"));
+    user.Settle();
+    CHECK_FALSE(Says("削除する…"));
+    CHECK_FALSE(Says("複製する…"));
 }
 
 TEST_CASE("one save takes the map and the data, wherever it is asked for, and says what stays out of the game") {
@@ -3873,8 +4223,7 @@ TEST_CASE("a record's line has its text changed and keeps its id; a list that ne
     on.Press({"container", "###field.fill"});
     CHECK(on.Holds(R"("container":[{"name":"slot_1","kind":"pack"}])"));
     on.Press({"container", "###field.add"});
-    CHECK(on.Holds(R"({"name":"slot_1","kind":"pack"},{"name":"slot_1","kind":"pack"}])"));
-    CHECK(Says("枠 2")); // where the two are the same
+    CHECK(on.Holds(R"({"name":"slot_1","kind":"pack"},{"name":"slot_2","kind":"pack"}])"));
     on.Press({"container", "###field.take_out"});
     CHECK_FALSE(on.Holds("container"));
     on.user.Activate(on.At({"id", "##value"}));

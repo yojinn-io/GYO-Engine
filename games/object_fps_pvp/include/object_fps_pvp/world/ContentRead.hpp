@@ -1,12 +1,12 @@
 #pragma once
 
 // The game's content as it is read (world::LoadGameContent), with everything that keeps it from being read: what the level
-// editor is answered of a scene it has not saved yet (world/ContentCheck.hpp).
+// editor is answered of files it has not saved yet (world/ContentCheck.hpp).
 
 #include "object_fps_pvp/world/PvpWorld.hpp"
 #include "object_fps_pvp/world/SceneKinds.hpp"
 
-#include <map>
+#include <cstdint>
 #include <optional>
 #include <string>
 #include <vector>
@@ -22,19 +22,36 @@ struct ContentProblem final {
     std::string error;
 };
 
+// A file, or one object of a scene, that was not read to its end because another does not read. It is not known to be wrong.
+struct ContentUnread final {
+    std::string path;
+    std::optional<std::uint32_t> object;
+    // The file that is wrong; not one that was not read to its end itself.
+    std::string because;
+};
+
 struct ContentRead final {
     // None with a problem.
     std::optional<GameContent> content;
-    // In the order they were met. A file the others need stops the reading; the scenes need no other: each of them is read.
+    // In the order they were met. A weapon, an effect or an item stops the reading, as do the maps, the characters and the monsters'
+    // spawns; of the loot tables, the merchants and the scenes each is read, whatever the others are.
     std::vector<ContentProblem> problems;
-    // The replaced scenes that were read, whether or not they are right.
+    std::vector<ContentUnread> unread;
+    // Each replaced file is in one of these, or in unread: read to its end, whether or not it is right;
     std::vector<std::string> checked;
-    // The replaced files that are no arena's scene: then nothing else is read.
-    std::vector<std::string> notScenes;
+    // one that no list and no map names;
+    std::vector<std::string> unlisted;
+    // one of no kind this reads.
+    std::vector<std::string> unknown;
 };
 
-// replaced: texts read in place of the scene files at these paths (from the root).
-[[nodiscard]] ContentRead ReadGameContent(const std::string& root, const std::vector<SceneKind>& kinds,
-                                          const std::map<std::string, std::string>& replaced = {});
+// A text read in place of the file at this path (from the root), which need not be there.
+struct ReplacedFile final {
+    std::string path;
+    std::string text;
+};
+
+// Reads the content as LoadGameContent does, and the merchants, which a World does not need.
+[[nodiscard]] ContentRead CheckGameContent(const std::string& root, const std::vector<SceneKind>& kinds, const std::vector<ReplacedFile>& replaced);
 
 } // namespace object_fps_pvp::world
