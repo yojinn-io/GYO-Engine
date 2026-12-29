@@ -16725,9 +16725,19 @@ TEST_CASE("client: extraction: cooperation: a settlement that comes in the safeh
     REQUIRE(FramesUntil(setup, [&] { return game.InSafehouse() && Canvas(setup) != "loading"; }, 4000));
     setup.Frames(60);
     REQUIRE_MESSAGE(ReadBack(directory).body.match, game.File());
-    game.Match().ResourceMut<PW::SeatedPlayers>()->settledBefore = settled;
-    REQUIRE(FramesUntil(setup, [&] { return !ReadBack(directory).body.match; }, 400));
-    CHECK_MESSAGE(ReadBack(directory).record == (PC::PlayerRecord{1, 1}), "[pvp-res-record-late] " << game.File());
+    SUBCASE("it came") {
+        game.Match().ResourceMut<PW::SeatedPlayers>()->settledBefore = settled;
+        REQUIRE(FramesUntil(setup, [&] { return !ReadBack(directory).body.match; }, 400));
+        CHECK_MESSAGE(ReadBack(directory).record == (PC::PlayerRecord{1, 1}), "[pvp-res-record-late] " << game.File());
+    }
+    SUBCASE("the Match let go of the player before it came") {
+        for (const K::EntityId id : game.Match().Keys<N::Peer>()) {
+            const N::Peer& peer = *game.Match().Get<N::Peer>(id);
+            if (peer.userId == 1) setup.match->Buffer().Find<N::NetService>()->Server()->Close(peer.connectionId);
+        }
+        REQUIRE(FramesUntil(setup, [&] { return setup.Screen().screen == PC::Screen::Lobby; }, 400));
+        CHECK_MESSAGE(ReadBack(directory).record == (PC::PlayerRecord{1, 1}), "[pvp-next-record-deaths] the raid's, though not left from there: " << game.File());
+    }
 }
 
 // (pvp-stage-item-rules declaration 8.4, J27.)

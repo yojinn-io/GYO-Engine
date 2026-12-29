@@ -653,16 +653,14 @@ K::SystemResult GiveUpAttempt(K::Res<GameOrigin> origin, K::Res<EntryCarried> en
 }
 
 // Frame World, multiplayer, Main/Last: a game left otherwise than by its settlement or a leave that wrote them (the
-// connection's end, a failure) writes its deaths that are in the record (one write, the rest as it is). A game built again
+// connection's end, a failure) writes its deaths that are in the record (one write, the rest as it is), also from a leg that
+// takes nothing: joined again there, it may still hold those of the raid it was cut off from. A game built again
 // for the same Match is not left, nor one that goes to ResumeMatch (its deaths go along). A write that fails is logged
 // and said after the next screen's status; it is not tried again.
 K::SystemResult WriteDeathsOnLeave(K::Res<GameOrigin> origin, K::ResMut<ScreenRequest> request, K::Res<MultiDeaths> deaths,
                                    K::ResMut<HandInState> state) {
     const std::optional<ScreenChange>& next = request.Read().next;
-    if (origin->screen != Screen::MultiGame || !origin->takesCarried || !next || next->screen == Screen::MultiGame ||
-        next->screen == Screen::ResumeMatch) {
-        return {};
-    }
+    if (origin->screen != Screen::MultiGame || !next || next->screen == Screen::MultiGame || next->screen == Screen::ResumeMatch) return {};
     if (state.Read().settled || state.Read().deathsWritten || deaths->Recorded() == 0) return {};
     state->deathsWritten = true;
     const std::uint64_t count = deaths->Recorded();
