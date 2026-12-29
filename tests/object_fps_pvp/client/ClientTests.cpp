@@ -52,6 +52,7 @@
 #include "object_fps_pvp/client/Stash.hpp"
 #include "object_fps_pvp/present/HitFeedback.hpp"
 #include "object_fps_pvp/present/Skies.hpp"
+#include "object_fps_pvp/sim/GroundDirection.hpp"
 #include "object_fps_pvp/sim/PlayerAnimation.hpp"
 #include "object_fps_pvp/sim/WeaponRules.hpp"
 
