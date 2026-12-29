@@ -193,12 +193,23 @@ TEST_CASE("client: hud: the shapes around the crosshair and the labels' plates p
         CHECK_MESSAGE((HalfOf(Painted(ring, Out(look.radiusPixels - band, turns)), Ink(look.edgeColor, look.edgeAlpha)) &&
                        HalfOf(Painted(ring, Out(look.radiusPixels + band, turns)), Ink(look.edgeColor, look.edgeAlpha))), "[pvp-hud-ring-fade]");
     }
-    // A hit from the right: its arc there, as long as its settings say, and nowhere else.
+    // A hit from the right, from the left and from straight behind (the sample's bearing is within half a turn either way):
+    // its arc there, as long as its settings say, its ends fading out past that; nothing elsewhere.
     const auto& arc = *hits->direction;
-    const R::Shape2d arcs = HitArcs(arc, std::vector{present::HitFeedbackSample::Direction{std::numbers::pi_v<float> * 0.5F, 1.0F}});
-    const float length = arc.arcRadians / (2.0F * std::numbers::pi_v<float>);
-    for (const float turns : {0.25F, 0.25F - length * 0.4F, 0.25F + length * 0.4F}) CHECK_MESSAGE(Painted(arcs, Out(arc.radiusPixels, turns)) == Ink(arc.color, 1.0F), "[pvp-hud-arc-painted] " << turns);
-    for (const float turns : {0.0F, 0.5F, 0.75F, 0.25F - length * 0.6F, 0.25F + length * 0.6F}) CHECK_MESSAGE(Painted(arcs, Out(arc.radiusPixels, turns)).a == 0, "[pvp-hud-arc-painted] " << turns);
+    constexpr float kTurn = 2.0F * std::numbers::pi_v<float>;
+    const float half = arc.arcRadians / kTurn * 0.5F;
+    const float fade = 0.25F / arc.radiusPixels / kTurn;  // half way through the end's half unit
+    for (const float from : {0.25F, -0.25F, 0.5F}) {
+        CAPTURE(from);
+        const R::Shape2d arcs = HitArcs(arc, std::vector{present::HitFeedbackSample::Direction{from * kTurn, 1.0F}});
+        CHECK_MESSAGE(Painted(arcs, Out(arc.radiusPixels, from)) == Ink(arc.color, 1.0F), "[pvp-hud-arc-painted]");
+        CHECK_MESSAGE(Painted(arcs, Out(arc.radiusPixels, from + 0.5F)).a == 0, "[pvp-hud-arc-painted] not across from it");
+        for (const float side : {-1.0F, 1.0F}) {
+            CHECK_MESSAGE(Painted(arcs, Out(arc.radiusPixels, from + side * half * 0.8F)) == Ink(arc.color, 1.0F), "[pvp-hud-arc-painted] " << side);
+            CHECK_MESSAGE(HalfOf(Painted(arcs, Out(arc.radiusPixels, from + side * (half + fade))), Ink(arc.color, 1.0F)), "[pvp-hud-arc-ends] " << side);
+            CHECK_MESSAGE(Painted(arcs, Out(arc.radiusPixels, from + side * half * 1.2F)).a == 0, "[pvp-hud-arc-painted] past its end " << side);
+        }
+    }
     // A label's plate under a name and a bar.
     const LabelPlaces places = PlaceLabel(*overhead->label, Math::Vec2{80.0F, 20.0F}, true);
     const R::Shape2d plate = LabelPlate(overhead->label->plate, places, 1.0F);
