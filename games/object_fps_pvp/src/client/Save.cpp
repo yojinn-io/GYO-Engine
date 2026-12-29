@@ -361,6 +361,11 @@ void StashAll(PlayerSave& save, const std::span<const world::CarriedItem> items)
     for (const world::CarriedItem& item : items) AddToStash(save, item);
 }
 
+void AddToRecord(PlayerSave& save, const PlayerRecord& game) {
+    save.record.games += game.games;
+    save.record.deaths += game.deaths;
+}
+
 } // namespace
 
 void StashRefused(PlayerSave& save, const std::span<const world::CarriedItem> entered, const std::span<const world::CarriedRefusal> refused) {
@@ -371,52 +376,48 @@ void StashRefused(PlayerSave& save, const std::span<const world::CarriedItem> en
     save.body.items = std::move(split.kept);
 }
 
-void SettleSoloGame(PlayerSave& save, const std::span<const world::CarriedItem> now, const std::uint64_t deaths) {
-    ++save.record.games;
-    save.record.deaths += deaths;
+void SettleSoloGame(PlayerSave& save, const std::span<const world::CarriedItem> now, const PlayerRecord& game) {
+    AddToRecord(save, game);
     save.body.items.assign(now.begin(), now.end());
 }
 
-void FailSoloGame(PlayerSave& save, const std::uint64_t deaths) {
-    ++save.record.games;
-    save.record.deaths += deaths;
-}
+void FailSoloGame(PlayerSave& save, const PlayerRecord& game) { AddToRecord(save, game); }
 
 void TakeReceipt(PlayerSave& save, const std::uint64_t request, const std::span<const world::CarriedItem> entered,
-                 const std::span<const world::RefusedEntry> refused) {
+                 const std::span<const world::RefusedEntry> refused, const std::uint64_t games) {
     StashAll(save, SplitRefused(entered, RefusedOf(entered, refused)).refused);
     save.body.items.clear();
-    ++save.record.games;
+    save.record.games += games;
     if (save.body.match && save.body.match->request == request) save.body.match->received = true;
 }
 
 void SettleMultiGame(PlayerSave& save, const bool receiptTaken, const std::span<const world::CarriedItem> entered,
                      const std::span<const world::RefusedEntry> refused, const std::span<const world::CarriedItem> carriedOut,
-                     const std::uint64_t deaths) {
+                     const PlayerRecord& game) {
     if (!receiptTaken) {
         StashAll(save, SplitRefused(entered, RefusedOf(entered, refused)).refused);
-        ++save.record.games;
+        save.record.games += game.games;
     } else {
         StashAll(save, save.body.items);
     }
     save.body.items.assign(carriedOut.begin(), carriedOut.end());
-    save.record.deaths += deaths;
+    save.record.deaths += game.deaths;
     save.body.match.reset();
 }
 
-void AbandonEntry(PlayerSave& save, const std::uint64_t request, const std::uint64_t deaths) {
+void AbandonEntry(PlayerSave& save, const std::uint64_t request, const PlayerRecord& game) {
     if (!save.body.match || save.body.match->request != request) {
-        save.record.deaths += deaths;
+        save.record.deaths += game.deaths;
         return;
     }
-    // Received: the game was counted at its receipt, so its deaths and this leaving's are too. Not received: the
-    // game was never counted and the carried items never left the save, so the record does not change.
-    if (save.body.match->received) save.record.deaths += deaths + 1;
+    // Received: the game was counted at its receipt, so its deaths are too, and leaving it, one more death a game. Not
+    // received: the game was never counted and the carried items never left the save, so the record does not change.
+    if (save.body.match->received) save.record.deaths += game.deaths + game.games;
     save.body.match.reset();
 }
 
 void AbandonLastMatch(PlayerSave& save) {
-    if (save.body.match) AbandonEntry(save, save.body.match->request, 0);
+    if (save.body.match) AbandonEntry(save, save.body.match->request, GameInRecord(true, 0));
 }
 
 Base::Result<PlayerSave, SaveFailure> AbandonLastMatchInSave(const std::string& path) {
