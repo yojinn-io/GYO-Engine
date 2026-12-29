@@ -34,6 +34,7 @@ struct ItemOp final {
 //   NotPlaying   the game has not begun
 //   NotAlive     the player is dead
 //   WornFromSave the stage's players wear the save's items: only a change of the save moves them (sim::CarriedEntry::Worn)
+//   NotAllowedHere the stage does not let its players do it (sim/PlayerActionRules.hpp)
 //   Gone         the item is not there, or is not an item
 //   OutOfReach   the item, or the holder it goes into, is in neither the player's own tree nor the tree of the
 //                holder it is searching
@@ -64,7 +65,8 @@ enum class ItemRefusal : std::uint8_t {
     NotRevealed = 11,
     WornFromSave = 12,
     NotEmpty = 13,
+    NotAllowedHere = 14,
 };
-inline constexpr std::uint8_t kItemRefusals = static_cast<std::uint8_t>(ItemRefusal::NotEmpty) + 1;
+inline constexpr std::uint8_t kItemRefusals = static_cast<std::uint8_t>(ItemRefusal::NotAllowedHere) + 1;
 
 } // namespace object_fps_pvp::world

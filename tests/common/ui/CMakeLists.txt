@@ -16,7 +16,7 @@ add_test(NAME ui.contract COMMAND gyo_ui_contract_tests "--test-case=ui_contract
 set_tests_properties(ui.contract PROPERTIES LABELS "cpu" TIMEOUT 60 FAIL_REGULAR_EXPRESSION "test cases: +0 [|]")
 
 # The runtime, text, world_ui, ui_render, the lobby, the element entities and the appearance (ui.runtime ... ui.appearance).
-add_executable(gyo_ui_tests TestMain.cpp AnchorSourceTests.cpp AppearanceTests.cpp ColorSourceTests.cpp FrameTests.cpp ImageSourceTests.cpp RuntimeTests.cpp TextFieldTests.cpp TextPlacementTests.cpp UiPassTests.cpp WorldUiTests.cpp
+add_executable(gyo_ui_tests TestMain.cpp AnchorSourceTests.cpp AppearanceTests.cpp ColorSourceTests.cpp FrameTests.cpp ImageSourceTests.cpp ReuseTests.cpp RuntimeTests.cpp TextFieldTests.cpp TextPlacementTests.cpp UiPassTests.cpp WorldUiTests.cpp
     WrapBindingTests.cpp UiNodeTests.cpp UiPickingTests.cpp UiPointerTests.cpp)
 target_link_libraries(gyo_ui_tests PRIVATE GYO::Ui GYO::WorldUi GYO::UiRender GYO::Input GYO::Window GYO::WindowCamera GYO::Camera
     GYO::Transform GYO::EntityIds GYO::WorldAsset GYO::WorldRender GYO::RenderWorld GYO::CameraRender
@@ -47,8 +47,22 @@ add_test(NAME ui.nodes COMMAND gyo_ui_tests "--test-case=ui_nodes:*")
 add_test(NAME ui.appearance COMMAND gyo_ui_tests "--test-case=ui_appearance:*")
 add_test(NAME ui.picking COMMAND gyo_ui_tests "--test-case=ui_picking:*")
 add_test(NAME ui.pointer COMMAND gyo_ui_tests "--test-case=ui_pointer:*")
-set_tests_properties(ui.runtime ui.layout ui.text_field ui.world ui.render ui.lobby ui.nodes ui.appearance ui.picking ui.pointer PROPERTIES LABELS "cpu" TIMEOUT 60
+add_test(NAME ui.reuse COMMAND gyo_ui_tests "--test-case=ui_reuse:*")
+set_tests_properties(ui.runtime ui.layout ui.text_field ui.world ui.render ui.lobby ui.nodes ui.appearance ui.picking ui.pointer ui.reuse PROPERTIES LABELS "cpu" TIMEOUT 60
     FAIL_REGULAR_EXPRESSION "test cases: +0 [|]")
+
+# UiText's cache, counted by an operator new of its own: an executable of its own.
+add_executable(gyo_ui_text_cache_tests TestMain.cpp TextCacheTests.cpp)
+target_link_libraries(gyo_ui_text_cache_tests PRIVATE GYO::Ui gyo_test_support doctest::doctest)
+target_compile_definitions(gyo_ui_text_cache_tests PRIVATE
+    GYO_UI_TEST_FONT="${GYO_REPOSITORY_ROOT}/tests/common/text/fonts/BIZUDPGothic-Subset.ttf")
+if(MSVC)
+    target_compile_options(gyo_ui_text_cache_tests PRIVATE /W4 /permissive- /utf-8)
+else()
+    target_compile_options(gyo_ui_text_cache_tests PRIVATE -Wall -Wextra -Wpedantic)
+endif()
+add_test(NAME ui.text_cache COMMAND gyo_ui_text_cache_tests)
+set_tests_properties(ui.text_cache PROPERTIES LABELS "cpu" TIMEOUT 60)
 
 include("${GYO_REPOSITORY_ROOT}/tests/common/support/ExpectLinks.cmake")
 # UI-1: ui links Base, Math, the kernel (for EntityId and HashValue) and the Modules whose data it reads (json, text,
