@@ -118,7 +118,7 @@
       "fields": [
         {"name": "at", "type": "position", "label": {"ja": "位置", "en": "Position"}, "unit": "m"},
         {"name": "yaw", "type": "angle", "label": {"ja": "向き", "en": "Direction"}, "initial": 0.0},
-        {"name": "content", "type": "raw", "label": {"ja": "中身", "en": "Contents"}},
+        {"name": "content", "type": "one_of", "label": {"ja": "中身", "en": "Contents"}, "fields": [], "cases": [{"by": "item", "label": {"ja": "アイテム", "en": "An item"}, "fields": [{"name": "item", "type": "reference", "label": {"ja": "アイテム", "en": "Item"}, "list": "items"}, {"name": "rounds", "type": "integer", "label": {"ja": "弾", "en": "Rounds"}, "when": "item.weapon.rules.magazine", "min": 0, "max": 4294967295, "initial": 0}, {"name": "count", "type": "integer", "label": {"ja": "個数", "en": "Count"}, "when": "item.stack", "min": 1, "max": 4294967295, "initial": 1}]}, {"by": "table", "label": {"ja": "ドロップ表", "en": "A loot table"}, "fields": [{"name": "table", "type": "reference", "label": {"ja": "ドロップ表", "en": "Loot table"}, "list": "loot_tables"}]}]},
         {"name": "respawn", "type": "group", "label": {"ja": "再出現", "en": "Respawn"}, "optional": true, "fields": [{"name": "seconds", "type": "number", "label": {"ja": "再出現までの時間", "en": "Delay"}, "unit": "s", "above": 0.0, "initial": 30.0}]}
       ]
     },
@@ -362,8 +362,8 @@
       },
       "fields": [
         {"name": "id", "type": "id", "label": {"ja": "ID", "en": "Id"}, "max_bytes": 64},
-        {"name": "name", "type": "line", "label": {"ja": "名前", "en": "Name"}, "line": "item.{id}.name", "max_bytes": 128, "line_max_bytes": 64},
-        {"name": "description", "type": "line", "label": {"ja": "説明", "en": "Description"}, "optional": true, "line": "item.{id}.description", "max_bytes": 1024, "line_max_bytes": 64},
+        {"name": "name", "type": "line", "label": {"ja": "名前", "en": "Name"}, "line": "item.{id}.name", "max_bytes": 128, "line_max_bytes": 96},
+        {"name": "description", "type": "line", "label": {"ja": "説明", "en": "Description"}, "optional": true, "line": "item.{id}.description", "max_bytes": 1024, "line_max_bytes": 96},
         {"name": "slots", "type": "list", "label": {"ja": "入る場所", "en": "Slots it goes in"}, "min": 1, "of": {"type": "text", "label": {"ja": "場所の種類", "en": "Kind of slot"}, "min_bytes": 1, "max_bytes": 32, "initial": "pocket"}},
         {"name": "weapon", "type": "reference", "label": {"ja": "武器", "en": "Weapon"}, "optional": true, "list": "weapons", "written": "file"},
         {"name": "stack", "type": "integer", "label": {"ja": "重ねられる数", "en": "Stack"}, "optional": true, "min": 1, "max": 4294967295, "initial": 1},
@@ -371,6 +371,48 @@
         {"name": "container", "type": "list", "label": {"ja": "中の枠", "en": "Slots inside"}, "optional": true, "min": 1, "unique": "name", "of": {"type": "group", "label": {"ja": "枠", "en": "Slot"}, "fields": [{"name": "name", "type": "id", "label": {"ja": "名前", "en": "Name"}, "max_bytes": 32, "initial": "slot_1"}, {"name": "kind", "type": "text", "label": {"ja": "種類", "en": "Kind"}, "min_bytes": 1, "max_bytes": 32, "initial": "pack"}]}},
         {"name": "ground", "type": "group", "label": {"ja": "地面での形", "en": "On the ground"}, "fields": [{"name": "size", "type": "size", "label": {"ja": "大きさ", "en": "Size"}, "unit": "m", "initial": [0.2, 0.12, 0.15]}]},
         {"name": "look", "type": "group", "label": {"ja": "見た目", "en": "Look"}, "optional": true, "fields": [{"name": "color", "type": "color", "label": {"ja": "色", "en": "Color"}, "optional": true, "initial": [0.5, 0.5, 0.5]}]}
+      ]
+    },
+    {
+      "name": "loot_tables",
+      "label": {
+        "ja": "ドロップ表",
+        "en": "Loot tables"
+      },
+      "files": {
+        "index": "loot/loot.json",
+        "member": "tables",
+        "new": "loot/{id}.json"
+      },
+      "id": "id",
+      "register": {
+        "type": "text",
+        "id": "object_fps_pvp.loot.{id}"
+      },
+      "order": "referenced_first",
+      "fields": [
+        {"name": "id", "type": "id", "label": {"ja": "ID", "en": "Id"}, "max_bytes": 64},
+        {"name": "pools", "type": "list", "label": {"ja": "くじ", "en": "Pools"}, "min": 1, "of": {"type": "group", "label": {"ja": "くじ", "en": "Pool"}, "fields": [{"name": "rolls", "type": "span", "label": {"ja": "引く回数", "en": "Rolls"}, "min": 0, "max": 64, "initial": [1, 1]}, {"name": "entries", "type": "list", "label": {"ja": "出るもの", "en": "Entries"}, "min": 1, "chances": "weight", "of": {"type": "one_of", "label": {"ja": "出るもの", "en": "Entry"}, "fields": [{"name": "weight", "type": "integer", "label": {"ja": "重み", "en": "Weight"}, "min": 1, "max": 1000000, "initial": 1}], "cases": [{"by": "item", "label": {"ja": "アイテム", "en": "An item"}, "fields": [{"name": "item", "type": "reference", "label": {"ja": "アイテム", "en": "Item"}, "list": "items"}, {"name": "rounds", "type": "span", "label": {"ja": "弾", "en": "Rounds"}, "when": "item.weapon.rules.magazine", "min": 0, "max": 4294967295, "initial": [0, 0]}, {"name": "count", "type": "span", "label": {"ja": "個数", "en": "Count"}, "when": "item.stack", "min": 1, "max": 4294967295, "initial": [1, 1]}]}, {"by": "table", "label": {"ja": "別のドロップ表", "en": "Another table"}, "fields": [{"name": "table", "type": "reference", "label": {"ja": "ドロップ表", "en": "Loot table"}, "list": "loot_tables"}]}, {"by": "nothing", "label": {"ja": "何も出ない", "en": "Nothing"}, "fields": [{"name": "nothing", "type": "mark", "label": {"ja": "何も出ない", "en": "Nothing"}}]}]}}]}}
+      ]
+    },
+    {
+      "name": "merchants",
+      "label": {
+        "ja": "商人",
+        "en": "Merchants"
+      },
+      "files": {
+        "index": "merchants/merchants.json",
+        "member": "merchants"
+      },
+      "id": "id",
+      "title": "name",
+      "fields": [
+        {"name": "id", "type": "id", "label": {"ja": "ID", "en": "Id"}, "max_bytes": 64},
+        {"name": "name", "type": "text", "label": {"ja": "名前", "en": "Name"}, "min_bytes": 1},
+        {"name": "greeting", "type": "line", "label": {"ja": "あいさつ", "en": "Greeting"}, "line": "{id}.greeting"},
+        {"name": "no_room", "type": "line", "label": {"ja": "持ちきれないとき", "en": "When it does not fit"}, "line": "{id}.no_room"},
+        {"name": "offers", "type": "list", "label": {"ja": "品物", "en": "Offers"}, "min": 1, "unique": "id", "of": {"type": "group", "label": {"ja": "品物", "en": "Offer"}, "fields": [{"name": "id", "type": "id", "label": {"ja": "ID", "en": "Id"}, "max_bytes": 64, "initial": "offer_1"}, {"name": "name", "type": "text", "label": {"ja": "名前", "en": "Name"}, "min_bytes": 1, "initial": "新しい品物"}, {"name": "items", "type": "list", "label": {"ja": "中身", "en": "Items"}, "min": 1, "of": {"type": "group", "label": {"ja": "アイテム", "en": "Item"}, "fields": [{"name": "item", "type": "reference", "label": {"ja": "アイテム", "en": "Item"}, "list": "items"}, {"name": "rounds", "type": "integer", "label": {"ja": "弾", "en": "Rounds"}, "when": "item.weapon.rules.magazine", "min": 0, "max": 4294967295, "initial": 0}, {"name": "count", "type": "integer", "label": {"ja": "個数", "en": "Count"}, "when": "item.stack", "min": 1, "max": 4294967295, "initial": 1}]}}]}}
       ]
     }
   ]

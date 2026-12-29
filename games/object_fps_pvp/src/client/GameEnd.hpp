@@ -74,7 +74,7 @@ struct WriteOutcomeSystem final {
 
 // A multiplayer game with nothing in the save is left for the lobby. The player leaves the room too (it gives no connect any
 // more: a later game is a new room); the call goes on in the lobby, which the GatewayClient is carried to.
-void BackToLobby(const GameOrigin& origin, K::ResMut<GatewayClient>& gateway, ScreenRequest& request);
+void BackToLobby(const GameOrigin& origin, K::ResMut<GatewayClient>& gateway, ScreenRequest& request, std::string status);
 
 // Frame World: the types (in every screen, with the other Frame types); the Systems (the game screen); and what its
 // prepare function puts (what the game was entered with, change's: the list, the entry and the deaths so far).

@@ -55,16 +55,20 @@ K::SystemResult EnterWaitingLeave(K::Res<OverlayDocument> overlay, K::Res<Interf
 }
 
 // Runs on every page: one that ran on these two only would be given, its first time, the same actions of the pages before.
-// Not leaving goes back to where it was asked: the page if the game shows, the loading screen if it does not.
+// Not leaving goes back to where it was asked: the page if the game shows, the loading screen if it does not. Nobody is
+// asked once the Match lets the player go (ClientView::left): the whole team failed, and the expedition ends with that.
 K::SystemResult LeaveTheWait(K::MessageReader<Ui::UiAction> actions, K::Res<GamePageState> state, K::Res<GameOrigin> origin,
-                             K::Res<GameReadiness> readiness, K::Res<ClientView> sim,
+                             K::Res<GameReadiness> readiness, K::Res<ClientView> sim, K::Res<HandInState> handIn,
                              K::ResMut<GatewayClient> gateway, K::ResMut<ScreenRequest> request, K::ResMut<GamePageRequest> page) {
+    if (!request.Read().next && WaitsForTeam(*handIn, *sim) && sim->left) {
+        BackToLobby(*origin, gateway, request.Get(), "撤離できませんでした。記録しました");
+    }
     for (const Ui::UiAction* action : actions.Read()) {
         if (request.Read().next) continue;
         if (action->action == "pvp.wait_leave" && state->Current() == GamePage::Waiting) page->Request(GamePage::WaitingLeave);
         if (state->Current() != GamePage::WaitingLeave) continue;
         if (action->action == "pvp.leave_cancel") page->Request(readiness->ready && sim->started ? GamePage::Waiting : GamePage::Loading);
-        if (action->action == "pvp.leave") BackToLobby(*origin, gateway, request.Get());
+        if (action->action == "pvp.leave") BackToLobby(*origin, gateway, request.Get(), "撤退しました");
     }
     return {};
 }
