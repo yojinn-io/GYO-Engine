@@ -583,3 +583,38 @@ TEST_CASE("world: monster loot: a Local World leaves and clears a corpse as a Ma
     run(Ticks(1.0));
     CHECK_MESSAGE((!world.Alive(corpse) && world.Keys<PW::Item>().empty()), "[ml-local] gone with all of it");
 }
+
+TEST_CASE("world: monster loot: the shipped training ground's monster is killed, searched and a thing taken; another table in its spawn leaves that one's") {
+    // Another table: the spawn's alone, the scene as it is.
+    PW::GameContent other = *ContentAsShipped();
+    const auto crate = PW::FindLootTable(other.loot, "crate_weapon");
+    REQUIRE((crate.has_value() && other.monsterSpawns.front().loot.has_value()));
+    other.monsterSpawns.front().loot->table = *crate;
+    for (const auto& [content, table] : {std::pair{ContentAsShipped(), std::string("monster_small")}, std::pair{std::make_shared<const PW::GameContent>(other), std::string("crate_weapon")}}) {
+        CAPTURE(table);
+        LootMatch match(content);
+        K::World& world = match.World();
+        match.Run(2);
+        const K::EntityId monster = OutOf(world);
+        REQUIRE(monster != 0);
+        // A seed the first of the point leaves something with.
+        const PW::LootKey key = KeyOf(world, 701, 0);
+        std::uint64_t seed = 1;
+        while (Rolled(world, table, {seed, key.source, key.id, key.rolled}).empty()) ++seed;
+        world.ResourceMut<PW::LootSeed>()->value = seed;
+        const Math::Vec3 stood = world.Get<PW::MonsterBody>(monster)->feet;
+        const float yaw = world.Get<PW::MonsterBody>(monster)->yaw;
+        const K::EntityId corpse = match.Fell();
+        match.Run(2);
+        CHECK_MESSAGE(In(world, corpse) == Rolled(world, table, KeyOf(world, 701, 0)), "[ml-shipped] its table's");
+        CHECK_MESSAGE(PW::SlotsOf(*world.Resource<PW::GameRules>(), *world.Get<PW::Container>(corpse)).size() == 6U, "[ml-shipped] its slots");
+        const K::EntityId player = match.Carrying({}, stood + Math::Vec3{std::sin(yaw), 0.0F, std::cos(yaw)});
+        match.Run(2);
+        match.SearchWhole(player, corpse);
+        const K::EntityId first = SlotOf(world, corpse, 1);
+        REQUIRE(first != 0);
+        const bool gun = world.Get<PW::WeaponTiming>(first) != nullptr;
+        CHECK_MESSAGE(!match.Ask(player, Move(first, player, gun ? kPrimary : kPocket1)).refused, "[ml-shipped] taken");
+        CHECK_MESSAGE(world.Get<PW::ItemIn>(first)->holder == player, "[ml-shipped] taken");
+    }
+}

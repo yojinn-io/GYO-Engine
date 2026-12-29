@@ -55,6 +55,7 @@
     { "line": "stash.count", "text": "{count} 個" },
     { "line": "holder.chest", "text": "宝箱" },
     { "line": "holder.corpse_player", "text": "死体" },
+    { "line": "holder.corpse_hooded_spirit", "text": "モンスターの死体" },
     { "line": "team.wait", "text": "仲間を待っています（{settled}/{connected}）" },
     { "line": "team.leave", "text": "結果は記録済みです。仲間のところへは戻れません。" },
     { "line": "console.no_hit_shapes", "text": "いまは枠を付ける相手がいません。ほかのプレイヤーか的が現れると、枠が出ます（自分には出ません）" },

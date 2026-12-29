@@ -8,6 +8,7 @@
 #include "../world/PortalRoomSupport.hpp"
 #include "../world/WorldTestSupport.hpp"
 #include "client/GameEnd.hpp"
+#include "client/MonsterView.hpp"
 #include "client/SceneLight.hpp"
 #include "MerchantTestSupport.hpp"
 
@@ -9456,8 +9457,8 @@ struct MonsterSetup final {
     Setup setup;
     K::EntityId monster = 0;
     K::EntityId own = 0;
-    explicit MonsterSetup(std::shared_ptr<const PW::GameContent> content = WithMonster())
-        : setup(1, 4, 0, std::nullopt, {}, std::nullopt, {}, 0, {}, nullptr, std::move(content)) {
+    explicit MonsterSetup(std::shared_ptr<const PW::GameContent> content = WithMonster(), const std::uint32_t delayAdvances = 0)
+        : setup(1, 4, 0, std::nullopt, {}, std::nullopt, {}, delayAdvances, {}, nullptr, std::move(content)) {
         setup.Shown();
         StandBefore(setup, kMonsterAt, 3.0F);
         own = PW::OwnPlayer(setup.Sim());
@@ -12938,6 +12939,132 @@ TEST_CASE("client: a chest whose data names it a fridge is searched under that t
     REQUIRE(FramesUntil(setup, [&] { return CanvasShown(setup, "inventory"); }, 400));
     CHECK_MESSAGE(FramesUntil(setup, [&] { return LayoutOf(setup) == "standing 冷蔵庫"; }), "[pvp-holder-title] the single player's: " << LayoutOf(setup));
     CHECK_MESSAGE(FramesUntil(setup, [&] { return RowsOf(setup, "inv_opened").find("釘 ×25") != std::string::npos; }, 400), "[pvp-holder-title] its last slot shows");
+}
+
+// What a monster leaves, at the Client (pvp-monster-loot declaration L14, L15).
+namespace {
+// WithMonster's, which leaves a corpse of four slots with a gun kit in it, for so long.
+std::shared_ptr<const PW::GameContent> MonsterThatLeaves(const double seconds) {
+    auto content = std::make_shared<PW::GameContent>(*WithMonster());
+    const auto kind = std::ranges::find(content->characters.kinds, "hooded_spirit", &object_fps_pvp::character::CharacterDefinition::name);
+    REQUIRE(kind != content->characters.kinds.end());
+    kind->corpseSlots = 4;
+    const auto table = PW::FindLootTable(content->loot, "gun_kit");
+    REQUIRE(table.has_value());
+    content->monsterSpawns.front().loot = PW::MonsterLoot{.table = *table, .seconds = seconds};
+    return content;
+}
+// Dead from the World's next step on: the step its corpse is of.
+void SlayNext(K::World& authority, const K::EntityId monster) {
+    *authority.GetMut<PW::MonsterHealth>(monster) = PW::MonsterHealth{.hp = 0, .deathTick = TickOf(authority) + 1};
+}
+// How the monster's two boxes are drawn this frame: 'S' standing, 'L' lying, '-' none, '?' anything else.
+char DrawnAs(K::World& client) {
+    const std::vector<K::EntityId> boxes = BoxesOf(client);
+    if (boxes.empty()) return '-';
+    if (boxes.size() != 2U) return '?';
+    // The body's middle, then the core's: 1.2 and 1.6 m up standing, 0.5 and 1.0 m lying.
+    const float body = client.Get<T::Transform>(boxes[0])->translation.y, core = client.Get<T::Transform>(boxes[1])->translation.y;
+    const auto at = [&](const float bodyUp, const float coreUp) { return std::abs(body - bodyUp) < 0.001F && std::abs(core - coreUp) < 0.001F; };
+    return at(1.2F, 1.6F) ? 'S' : at(0.5F, 1.0F) ? 'L' : '?';
+}
+} // namespace
+
+TEST_CASE("client: monster loot: from the frame its death is shown a monster lies as its corpse, in no frame both or neither; the corpse gone first, it does not stand up again") {
+    using object_fps_pvp::present::BlockLook;
+    // The body stays its second: the corpse of half a second goes before it, the other stays.
+    static const std::shared_ptr<const PW::GameContent> brief = MonsterThatLeaves(0.5), lasting = MonsterThatLeaves(60.0);
+    for (const std::uint32_t delay : {0U, 3U}) {
+        for (const bool stays : {true, false}) {
+            CAPTURE(delay);
+            CAPTURE(stays);
+            MonsterSetup game(stays ? lasting : brief, delay);
+            Setup& setup = game.setup;
+            K::World& client = setup.Client();
+            REQUIRE(DrawnAs(client) == 'S');
+            SlayNext(game.Match(), game.monster);
+            // Until its own copy is gone, and before the next one comes.
+            std::string drawn;
+            for (int i = 0; i < 200 && client.Alive(game.monster); ++i) {
+                setup.Frame();
+                const char now = DrawnAs(client);
+                if (const PW::MonsterHealth* shown = client.Get<PW::MonsterHealth>(game.monster); shown != nullptr && now != '-') {
+                    CHECK_MESSAGE((now == 'L') == !shown->Alive(), "[ml-client-fall] frame " << i << ", drawn " << now);
+                }
+                if (drawn.empty() || drawn.back() != now) drawn += now;
+            }
+            REQUIRE(!client.Alive(game.monster));
+            CHECK_MESSAGE(drawn == (stays ? "SL" : "SL-"), "[ml-client-fall] " << drawn);
+            if (!stays) continue;
+            REQUIRE(game.Match().Keys<PW::Corpse>().size() == 1U);
+            const K::EntityId corpse = game.Match().Keys<PW::Corpse>().front();
+            const std::vector<K::EntityId> boxes = BoxesOf(client);
+            REQUIRE(boxes.size() == 2U);
+            // Where E meets it, dark, its core up (fallen away from the player it faced).
+            const T::Transform& body = *client.Get<T::Transform>(boxes[0]);
+            CHECK_MESSAGE(Math::Distance(body.translation, game.Match().Get<T::Transform>(corpse)->translation) < 0.001F, "[ml-client-place] its body is the box E meets");
+            CHECK_MESSAGE(Math::Distance(Math::Rotate(body.rotation, {0.0F, 1.0F, 0.0F}), {0.0F, 0.0F, 1.0F}) < 0.001F, "[ml-client-place] its head away");
+            CHECK_MESSAGE(Math::Distance(Math::Rotate(body.rotation, {0.0F, 0.0F, 1.0F}), {0.0F, 1.0F, 0.0F}) < 0.001F, "[ml-client-place] its front up");
+            const std::vector<Math::Vec3>& colors = client.Resource<PW::GameRules>()->characters.kinds[client.Get<PW::Corpse>(corpse)->character].blocks;
+            for (const std::size_t part : {0U, 1U}) CHECK_MESSAGE(FaceOf(client, boxes[part], 4) == FaceColor(setup, colors[part], BlockLook::Dead, 4), "[ml-client-dark]");
+        }
+    }
+    // The single player's.
+    TempDirectory directory;
+    Setup setup(1, 4, 0, PC::ScreenChange{.screen = PC::Screen::SoloGame, .arena = "pvp_training_v1"}, directory.Utf8(), std::nullopt, {}, 0, {},
+                nullptr, lasting);
+    PlaySolo(setup);
+    const K::EntityId monster = MonsterOf(setup.Solo());
+    REQUIRE(monster != 0);
+    REQUIRE(FramesUntil(setup, [&] { return DrawnAs(setup.Client()) == 'S'; }));
+    SlayNext(setup.Solo(), monster);
+    std::string drawn;
+    for (int i = 0; i < 200 && (i == 0 || setup.Client().Alive(monster)); ++i) {
+        setup.Frame();
+        const char now = DrawnAs(setup.Client());
+        if (drawn.empty() || drawn.back() != now) drawn += now;
+    }
+    CHECK_MESSAGE((drawn == "SL" || drawn == "L"), "[ml-client-fall] the single player's: " << drawn);
+}
+
+TEST_CASE("client: monster loot: the shipped monster lies in the box E meets, no part more than 0.1 m out of it") {
+    const auto& kinds = object_fps_pvp::test::ContentAsShipped()->characters.kinds;
+    const auto kind = std::ranges::find(kinds, "hooded_spirit", &object_fps_pvp::character::CharacterDefinition::name);
+    REQUIRE(kind != kinds.end());
+    const float r = kind->bodySize.radius, height = kind->bodySize.height;
+    const auto shapes = PC::FallenShapes(*kind, PW::Corpse{});
+    REQUIRE(shapes.size() == kind->hitShapes.size());
+    Math::Vec3 low{9.0F, 9.0F, 9.0F}, high{-9.0F, -9.0F, -9.0F};
+    for (const auto& shape : shapes) {
+        for (const float x : {-1.0F, 1.0F}) for (const float y : {-1.0F, 1.0F}) for (const float z : {-1.0F, 1.0F}) {
+            const Math::Vec3& half = shape.box->half;
+            const Math::Vec3 corner = shape.a + Math::Rotate(shape.box->rotation, {x * half.x, y * half.y, z * half.z});
+            low = {std::min(low.x, corner.x), std::min(low.y, corner.y), std::min(low.z, corner.z)};
+            high = {std::max(high.x, corner.x), std::max(high.y, corner.y), std::max(high.z, corner.z)};
+        }
+    }
+    CHECK_MESSAGE((low.x > -r - 0.001F && high.x < r + 0.001F && low.z > -height - 0.001F && high.z < 0.001F), "[ml-client-shipped] over the floor it is the box");
+    CHECK_MESSAGE((std::abs(low.y) < 0.001F && high.y < 2.0F * r + 0.101F), "[ml-client-shipped] on the floor, to " << high.y);
+}
+
+TEST_CASE("client: monster loot: the corpse is prompted to search; E opens its slots under its line, and shows what is found") {
+    static const std::shared_ptr<const PW::GameContent> content = MonsterThatLeaves(60.0);
+    MonsterSetup game(content);
+    Setup& setup = game.setup;
+    SlayNext(game.Match(), game.monster);
+    REQUIRE(FramesUntil(setup, [&] { return !setup.Sim().Keys<PW::Corpse>().empty(); }));
+    const K::EntityId corpse = setup.Sim().Keys<PW::Corpse>().front();
+    // A metre before its feet, looking down at its front end.
+    game.Match().GetMut<PW::PlayerBody>(game.own)->feet = {kMonsterAt.x, 0.0F, kMonsterAt.z - 1.0F};
+    setup.Next().motions.push_back(I::MouseMotion{{0.0F, std::atan2(1.6F - 0.5F, 1.2F) / 0.0025F}, {}});
+    setup.Frame();
+    REQUIRE_MESSAGE(FocusOn(setup, corpse), Prompt(setup));
+    CHECK_MESSAGE(FramesUntil(setup, [&] { return Prompt(setup) == "[E] 調べる"; }), "[ml-client-prompt] " << Prompt(setup));
+    CHECK_MESSAGE(PagesAfterE(setup, 200) == std::vector<std::string>{"standing モンスターの死体"}, "[ml-client-title]");
+    CHECK_MESSAGE(ListBinding(setup, "inv_opened")->items.size() == 4U, "[ml-client-slots]");
+    REQUIRE(FramesUntil(setup, [&] { return game.Match().Get<PW::Revealed>(game.own)->Done(corpse); }, 400));
+    setup.Frames(10);
+    CHECK_MESSAGE(RowsOf(setup, "inv_opened").find("×") != std::string::npos, "[ml-client-found] the ammunition: " << RowsOf(setup, "inv_opened"));
 }
 
 // The user's 2026-12-24 (a corpse's page flashed as it opened): the first frame the page is there it is laid out for what

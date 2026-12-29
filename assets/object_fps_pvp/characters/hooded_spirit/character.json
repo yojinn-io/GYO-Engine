@@ -14,5 +14,6 @@
     ]
   },
   "remains_seconds": 3,
+  "corpse_slots": 6,
   "blocks": { "body": [0.24, 0.20, 0.30], "core": [1.0, 0.45, 0.08] }
 }

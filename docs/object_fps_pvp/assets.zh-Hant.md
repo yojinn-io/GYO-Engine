@@ -61,7 +61,7 @@ assets/object_fps_pvp/
 │   ├── items.json                          物品定義表：列出每件的 item.json（路徑相對 items/，依路徑載入）
 │   └── <item>/item.json                    一件物品的定義：id、能放的格、武器、堆疊、彈種
 ├── loot/                                   戰利品表：loot.json 依序列出每張表的檔（表只能引用列在它前面的表）；
-│                                           training_supply.json〔訓練圖的補給〕、crate_common.json〔普通箱〕、crate_weapon.json〔武器箱〕、
+│                                           training_supply.json〔訓練圖的補給〕、crate_common.json〔普通箱〕、crate_weapon.json〔武器箱〕、monster_small.json〔小怪物〕、
 │                                           它們引用的 nailer_kit.json、rifle_kit.json、gun_kit.json〔一把槍和它的子彈〕
 ├── brains/                                 怪物的大腦：brains.json 列出每一個的檔（檔名，和它同一個資料夾）；<name>.json（version 1：id、多久想一次、
 │                                           看多遠多寬、聽力、狀態 states）。內容不進任何雜湊：只有 Match 用它
@@ -216,7 +216,7 @@ JSON 不能寫註解（嚴格 RFC 8259），所以換算寫在這裡，不寫在
 ### 3.7 怪物死後掉什麼（生成表的 `loot`、`character.json` 的 `corpse_slots`）
 
 ```json
-"loot": { "table": "gun_kit", "to": "corpse", "seconds": 60 }
+"loot": { "table": "monster_small", "to": "corpse", "seconds": 60 }
 ```
 
 | 欄位 | 意思 | 不寫 |
