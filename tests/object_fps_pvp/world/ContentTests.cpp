@@ -274,6 +274,10 @@ TEST_CASE("world: the character's body is read from its file into the rig: the b
     folder.Character("12", R"({"height": 1.8, "radius": 0.25, "eye_height": 1.6, "crouch_height": 1.2, "crouch_eye_height": 1.0})");
     CHECK_FALSE_MESSAGE(PW::LoadGameContent(folder.root.string(), error).has_value(), "[pvp-character-version] version 12 loaded");
     CHECK_MESSAGE(error.find("character.json: unsupported version") != std::string::npos, "[pvp-character-version] " << error);
+    // Version 13 had no solid_part and no health_bar: not read as version 14.
+    folder.Character("13", R"({"height": 1.8, "radius": 0.25, "eye_height": 1.6, "crouch_height": 1.2, "crouch_eye_height": 1.0})");
+    CHECK_FALSE_MESSAGE(PW::LoadGameContent(folder.root.string(), error).has_value(), "[pvp-character-version] version 13 loaded");
+    CHECK_MESSAGE(error.find("character.json: unsupported version") != std::string::npos, "[pvp-character-version] " << error);
 }
 
 TEST_CASE("world: the character's movement is read from its file into the rig and the rules; it is the character's digest, not the rules'") {

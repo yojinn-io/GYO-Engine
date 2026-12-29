@@ -95,7 +95,7 @@ PW::SceneRead ReadOf(const std::string& objects) {
     const PW::GameContent& content = *ShippedContent();
     const PW::ItemTables items{content.weapons, content.items};
     return PW::ReadScene(R"({"version": 1, "id": "s", "objects": [)" + objects + "]}", content.kinds,
-                         {.items = items, .loot = content.loot, .monsterSpawns = content.monsterSpawns});
+                         {.items = items, .loot = content.loot, .monsterSpawns = content.monsterSpawns, .characters = content.characters.kinds});
 }
 // The first thing wrong with a scene, read and then linked.
 std::optional<PW::SceneProblem> WrongWith(const std::string& objects) {

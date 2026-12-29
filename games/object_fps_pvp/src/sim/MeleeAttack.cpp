@@ -213,27 +213,31 @@ Math::Vec3 LandingFor(const MeleeAttack& attack, const UprightBody& striker, con
     return striker.feet + Math::Vec3{std::sin(way), 0.0F, std::cos(way)} * (striker.radius + attack.reachMetres);
 }
 
-namespace {
-// Whether a body is in a box from the striker's feet to a landing.
-bool InBox(const MeleeAttack& box, const UprightBody& striker, const Math::Vec3& landing, const UprightBody& struck) noexcept {
-    const float length = OverGround(striker.feet, landing);
-    if (!(length > 0.0F)) return false;
-    // The box's own axes: along it, and across.
-    const float alongX = (landing.x - striker.feet.x) / length, alongZ = (landing.z - striker.feet.z) / length;
-    const float x = struck.feet.x - striker.feet.x, z = struck.feet.z - striker.feet.z;
-    const float along = x * alongX + z * alongZ, across = x * alongZ - z * alongX;
-    return along >= 0.0F && along <= length && std::abs(across) <= 0.5F * box.widthMetres && HeightsMeet(striker.feet.y, box.heightMetres, struck);
+bool CoveredGround::Holds(const Math::Vec3& place) const noexcept {
+    if (radius > 0.0F) return OverGround(from, place) <= radius;
+    const float x = place.x - from.x, z = place.z - from.z;
+    const float along = x * way.x + z * way.z, across = x * way.z - z * way.x;
+    return along >= 0.0F && along <= length && std::abs(across) <= 0.5F * width;
 }
-} // namespace
 
-bool Covers(const MeleeAttack& attack, const UprightBody& striker, const Math::Vec3& landing, const UprightBody& struck) noexcept {
+std::optional<CoveredGround> GroundCovered(const MeleeAttack& attack, const Math::Vec3& strikerFeet, const Math::Vec3& landing) noexcept {
     switch (attack.shape) {
-        case AttackShape::Arc: return false;
-        case AttackShape::Circle: return OverGround(landing, struck.feet) <= attack.radiusMetres && HeightsMeet(landing.y, attack.heightMetres, struck);
-        case AttackShape::Box: return InBox(attack, striker, landing, struck);
+        case AttackShape::Arc: return std::nullopt;
+        case AttackShape::Circle: return CoveredGround{.from = landing, .radius = attack.radiusMetres};
+        case AttackShape::Box: {
+            const float length = OverGround(strikerFeet, landing);
+            if (!(length > 0.0F)) return std::nullopt;
+            const Math::Vec3 way{(landing.x - strikerFeet.x) / length, 0.0F, (landing.z - strikerFeet.z) / length};
+            return CoveredGround{.from = strikerFeet, .way = way, .length = length, .width = attack.widthMetres};
+        }
     }
     GYO_ASSERT(false && "every shape is above");
-    return false;
+    return std::nullopt;
+}
+
+bool Covers(const MeleeAttack& attack, const UprightBody& striker, const Math::Vec3& landing, const UprightBody& struck) noexcept {
+    const std::optional<CoveredGround> ground = GroundCovered(attack, striker.feet, landing);
+    return ground && ground->Holds(struck.feet) && HeightsMeet(ground->from.y, attack.heightMetres, struck);
 }
 
 std::uint32_t AttackDamage(const MeleeAttack& attack, const BodyPart& part) noexcept {

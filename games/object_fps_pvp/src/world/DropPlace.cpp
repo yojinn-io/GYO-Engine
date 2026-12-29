@@ -12,7 +12,8 @@ namespace object_fps_pvp::world {
 namespace Base = GYO::Engine::Base;
 namespace P = GYO::Engine::Physics3d;
 
-Base::Result<OnGround, P::Physics3dError> DropPlace(const Walls& walls, const GameRules& rules, const Math::Vec3& feet, const float radius, const float yaw) {
+template <WallsOrSightlines Query>
+Base::Result<OnGround, P::Physics3dError> DropPlace(const Query& walls, const GameRules& rules, const Math::Vec3& feet, const float radius, const float yaw) {
     const float distance = rules.tables.groundItems.dropDistance;
     const Math::Vec3 ahead = sim::ViewDirection(yaw, 0.0F);
     const Math::Vec3 raised = feet + Math::Vec3{0.0F, radius, 0.0F};
@@ -31,5 +32,7 @@ Base::Result<OnGround, P::Physics3dError> DropPlace(const Walls& walls, const Ga
     if (!floor) return Base::Err(std::move(floor).error());
     return OnGround{*floor, yaw};
 }
+template Base::Result<OnGround, P::Physics3dError> DropPlace(const Walls&, const GameRules&, const Math::Vec3&, float, float);
+template Base::Result<OnGround, P::Physics3dError> DropPlace(const Sightlines&, const GameRules&, const Math::Vec3&, float, float);
 
 } // namespace object_fps_pvp::world

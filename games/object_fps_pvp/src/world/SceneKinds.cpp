@@ -1,5 +1,6 @@
 #include "object_fps_pvp/world/SceneKinds.hpp"
 
+#include "object_fps_pvp/world/Areas.hpp"
 #include "object_fps_pvp/world/Doors.hpp"
 #include "object_fps_pvp/world/Fixtures.hpp"
 #include "object_fps_pvp/world/Monsters.hpp"
@@ -21,7 +22,7 @@ const std::vector<GameKind>& GameKinds() {
         {MerchantsKind(), PlaceableMerchant()}, {StashKind(), PlaceableStash()},    {DeployKind(), PlaceableDeploy()},
         {ExtractsKind(), PlaceableExtract()},   {ChestsKind(), PlaceableChest()},   {MonstersKind(), PlaceableMonster()},
         {PortalShellsKind(), PlaceablePortalShell()}, {PortalRoomsKind(), PlaceablePortalRoom()},
-        {SwitchesKind(), PlaceableSwitch()},
+        {SwitchesKind(), PlaceableSwitch()},    {AreasKind(), PlaceableArea()},
     };
     return kinds;
 }

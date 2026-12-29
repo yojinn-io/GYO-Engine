@@ -9519,7 +9519,7 @@ constexpr GYO::Engine::Math::Vec3 kMonsterAt{2.5F, 0.0F, 12.0F};
 // beside: another spawn, five metres to its side (empty: none).
 std::shared_ptr<const PW::GameContent> MonsterContent(const std::string& spawn, const std::string& beside = {}) {
     const ContentFolder folder;
-    folder.Kind("hooded_spirit", R"({"version": 13, "body": {"height": 2.4, "radius": 0.5, "eye_height": 1.6},
+    folder.Kind("hooded_spirit", R"({"version": 14, "body": {"height": 2.4, "radius": 0.5, "eye_height": 1.6},
         "health": {"maximum_hp": 150, "parts": [{"name": "body", "permille": 1000}, {"name": "core", "permille": 2000, "critical": true}]},
         "remains_seconds": 1, "blocks": {"body": [0.2, 0.2, 0.3], "core": [1, 0.4, 0]},
         "attacks": [{"name": "slam", "damage": 25, "reach_metres": 1, "arc_degrees": 60, "windup_seconds": 0.8, "recovery_seconds": 0.6,
@@ -9527,7 +9527,7 @@ std::shared_ptr<const PW::GameContent> MonsterContent(const std::string& spawn, 
                 R"({"version": 2, "shapes": [
         {"part": "body", "kind": "box", "offset": [0, 1.2, 0], "half": [0.5, 1.2, 0.5]},
         {"part": "core", "kind": "box", "offset": [0, 1.6, 0.5], "half": [0.15, 0.15, 0.1]}]})");
-    folder.Kind("totem", R"({"version": 13, "body": {"height": 2.6, "radius": 0.3, "eye_height": 1.6},
+    folder.Kind("totem", R"({"version": 14, "body": {"height": 2.6, "radius": 0.3, "eye_height": 1.6},
         "health": {"maximum_hp": 400, "parts": [{"name": "base", "permille": 500}, {"name": "mask", "permille": 1000, "critical": true},
             {"name": "crown", "permille": 0}]},
         "remains_seconds": 1, "blocks": {"base": [0, 0.5, 0], "mask": [0.5, 0.5, 0.5], "crown": [0.5, 0.5, 0]}})",
@@ -9549,7 +9549,7 @@ std::shared_ptr<const PW::GameContent> MonsterContent(const std::string& spawn, 
         "at": [2.5, 0, 12], "yaw": 3.14159265, "spawn": ")" + spawn + R"(", "respawn": {"seconds": 2}}})";
     if (!beside.empty()) objects += R"(, {"id": 702, "set": "monsters", "data": {"at": [7.5, 0, 12], "yaw": 3.14159265, "spawn": ")" + beside + R"("}})";
     auto scene = PW::ParseScene(R"({"version": 1, "id": "room", "objects": [)" + objects + "]}",
-                                copy->kinds, PW::SceneTables{PW::ItemTables{copy->weapons, copy->items}, copy->loot, copy->monsterSpawns}, error);
+                                copy->kinds, PW::SceneTables{PW::ItemTables{copy->weapons, copy->items}, copy->loot, copy->monsterSpawns, {}, copy->characters.kinds}, error);
     REQUIRE_MESSAGE(scene.has_value(), error);
     copy->scenes.at(0) = std::move(*scene);
     return copy;
@@ -11492,7 +11492,7 @@ struct TestCutscene final : TestContentRoot {
         REQUIRE(scene.find(named) != std::string::npos);
         scene.replace(scene.find(named), named.size(), kTestCutscene);
         std::string error;
-        auto read = PW::ParseScene(scene, copy->kinds, PW::SceneTables{{copy->weapons, copy->items}, copy->loot, copy->monsterSpawns}, error);
+        auto read = PW::ParseScene(scene, copy->kinds, PW::SceneTables{{copy->weapons, copy->items}, copy->loot, copy->monsterSpawns, {}, copy->characters.kinds}, error);
         REQUIRE_MESSAGE(read.has_value(), error);
         if (!options.sceneNamesIt) {
             for (PW::SceneObject& object : read->objects) object.data.timelines.clear();

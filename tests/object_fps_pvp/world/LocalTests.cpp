@@ -135,7 +135,7 @@ TEST_CASE("world: a Local World brings out its scene's monsters, and its player 
     std::string error;
     auto scene = PW::ParseScene(R"({"version": 1, "id": "room", "objects": [{"id": 701, "set": "monsters",
         "data": {"at": [5, 0, 6.3], "yaw": 3.14159265, "spawn": "hooded_spirit"}}]})",
-                                content->kinds, PW::SceneTables{PW::ItemTables{content->weapons, content->items}, content->loot, content->monsterSpawns}, error);
+                                content->kinds, PW::SceneTables{PW::ItemTables{content->weapons, content->items}, content->loot, content->monsterSpawns, {}, content->characters.kinds}, error);
     REQUIRE_MESSAGE(scene.has_value(), error);
     content->scenes[0] = std::move(*scene);
     auto product = BuildLocal(0, 9, {}, content);
@@ -167,7 +167,7 @@ TEST_CASE("world: a Local World's monster hunts its player and strikes it") {
     std::string error;
     auto scene = PW::ParseScene(R"({"version": 1, "id": "room", "objects": [{"id": 701, "set": "monsters",
         "data": {"at": [5, 0, 10], "yaw": 3.14159265, "spawn": "hooded_spirit"}}]})",
-                                content->kinds, PW::SceneTables{PW::ItemTables{content->weapons, content->items}, content->loot, content->monsterSpawns}, error);
+                                content->kinds, PW::SceneTables{PW::ItemTables{content->weapons, content->items}, content->loot, content->monsterSpawns, {}, content->characters.kinds}, error);
     REQUIRE_MESSAGE(scene.has_value(), error);
     content->scenes[0] = std::move(*scene);
     auto product = BuildLocal(0, 9, {}, content);

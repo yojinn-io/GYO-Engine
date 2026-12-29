@@ -810,7 +810,7 @@ sim::BodyPart StruckPart(const StatView& view, const K::EntityId target, const C
 
 // Each shot of the step, by its shooter's ascending id: what it meets first, and what that takes. Shot after shot, not
 // all placed first: one that dies or is hurt by a shot is so for the next.
-K::SystemResult JudgeShots(JudgedPlayers players, JudgedMonsters monsters, K::Query<K::Read<MonsterAct>> acts, Harm harm, Posing posing, Walls walls,
+K::SystemResult JudgeShots(JudgedPlayers players, JudgedMonsters monsters, K::Query<K::Read<MonsterAct>> acts, Harm harm, Posing posing, Sightlines walls,
                            K::Query<K::Read<Shootable>> shootable, K::Res<GameRules> rules, K::Res<WT::Tick> tick, K::Res<WT::ActiveTime> time) {
     const StepAt step{tick->value, StepNanos(*time)};
     const StatView view = ViewOf(*rules, harm.weapons.items);
@@ -2436,7 +2436,7 @@ bool ReadCharacters(ContentReading& reading, const std::vector<std::string>& lis
 // are read. Two arenas of one scene have its problems once.
 void ReadScenes(ContentReading& reading, const std::vector<std::string>& list, const std::vector<UnreadTable>& unreadLoot, GameContent& content) {
     ContentRead& read = reading.Result();
-    const SceneTables tables{ItemTables{content.weapons, content.items}, content.loot, content.monsterSpawns, unreadLoot};
+    const SceneTables tables{ItemTables{content.weapons, content.items}, content.loot, content.monsterSpawns, unreadLoot, content.characters.kinds};
     std::set<std::string> met;
     for (std::size_t a = 0; a < content.arenas.size(); ++a) {
         SceneContent& scene = content.scenes.emplace_back();
@@ -2704,6 +2704,7 @@ void BuildWorld(O::WorldSetup& setup, const WorldOptions& options, const WorldEn
     r.Component<PlayerMotion>({.name = "PlayerMotion"});
     r.Component<Shootable>({.name = "Shootable"});
     r.Component<Sensor>({.name = "Sensor"});
+    r.Component<MonsterSolid>({.name = "MonsterSolid"});
     r.Resource<GameRules>({.name = "GameRules"});
     r.Resource<MatchInfo>({.name = "MatchInfo"});
     r.Resource<LocalUser>({.name = "LocalUser"});

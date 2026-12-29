@@ -134,6 +134,7 @@ gyo_game_add_library(world OUT_TARGET object_fps_pvp_world
     src/world/MonsterStrike.cpp
     src/world/MonsterParts.cpp
     src/world/Monsters.cpp
+    src/world/Areas.cpp
     src/world/MoveItems.cpp
     src/world/WearItems.cpp
     src/world/Search.cpp

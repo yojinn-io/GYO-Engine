@@ -12,6 +12,7 @@
 // registered after the core's registrations, in the table's order, so the core's authority registration numbers and
 // wire ids do not move.
 
+#include "object_fps_pvp/character/CharacterDefinition.hpp"
 #include "object_fps_pvp/data/Refusal.hpp"
 #include "object_fps_pvp/data/Words.hpp"
 #include "object_fps_pvp/sim/Arena.hpp"
@@ -60,6 +61,8 @@ struct SceneTables final {
     std::span<const LootTable> loot;
     std::span<const MonsterSpawn> monsterSpawns;
     std::span<const UnreadTable> unreadLoot{};
+    // Every kind the spawns name (MonsterSpawn::character).
+    std::span<const character::CharacterDefinition> characters{};
 };
 
 // What keeps a scene file, or one of its objects, from being read. Its member is one of the object's data, or of the

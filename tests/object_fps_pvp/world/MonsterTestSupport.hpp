@@ -37,7 +37,7 @@ inline std::string Room(const std::string& objects) { return R"({"version": 1, "
 
 // A scene read against a content's own tables.
 inline std::optional<PW::SceneContent> Read(const PW::GameContent& content, const std::string& scene, std::string& error) {
-    return PW::ParseScene(scene, content.kinds, PW::SceneTables{PW::ItemTables{content.weapons, content.items}, content.loot, content.monsterSpawns}, error);
+    return PW::ParseScene(scene, content.kinds, PW::SceneTables{PW::ItemTables{content.weapons, content.items}, content.loot, content.monsterSpawns, {}, content.characters.kinds}, error);
 }
 
 inline std::uint64_t Ticks(const double seconds) { return object_fps_pvp::sim::TicksFor(seconds, static_cast<std::uint64_t>(kStep)); }

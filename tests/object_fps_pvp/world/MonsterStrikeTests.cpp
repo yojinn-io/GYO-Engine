@@ -29,7 +29,7 @@ std::string Attack(const std::string& name, const std::string& damage, const std
 }
 // (Its crouched height is never its own: a monster does not crouch.)
 std::string KindText(const std::string& attacks) {
-    return R"({"version": 13, "body": {"height": 1.5, "radius": 0.5, "eye_height": 1.1, "crouch_height": 1.2, "crouch_eye_height": 1.0},
+    return R"({"version": 14, "body": {"height": 1.5, "radius": 0.5, "eye_height": 1.1, "crouch_height": 1.2, "crouch_eye_height": 1.0},
         "movement": {"mode": "walk", "movement_speed": 2.5, "step_height": 0.5, "turn_degrees_per_second": 240}, "attacks": [)" +
            attacks + R"(], "health": {"maximum_hp": 100, "parts": [{"name": "body", "permille": 1000}]},
         "remains_seconds": 0.5, "blocks": {"body": [1, 1, 1]}})";
