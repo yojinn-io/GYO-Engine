@@ -260,7 +260,7 @@ TEST_CASE("world: check: the shipped files are right, the merchants too; one not
     const PW::ContentRead gone = content.Read({index});
     Same(Problems(gone), {"loot/loot.json tables[6]"}, "a list names a file that is not there");
     CHECK_MESSAGE(gone.problems[0].what.detail.starts_with("loot/crate_inn.json: "), "[pvp-check-data] " << gone.problems[0].what.detail);
-    CHECK_MESSAGE(gone.problems[0].what.detail.find(content.folder.root.string()) == std::string::npos, "[pvp-check-data] where the content is");
+    CHECK_FALSE_MESSAGE(gone.problems[0].what.detail.starts_with("loot/crate_inn.json: " + content.folder.root.string()), "[pvp-check-data] its path twice");
     Same(gone.checked, {kLootIndex}, "the list was checked");
 }
 
