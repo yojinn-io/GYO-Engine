@@ -626,7 +626,7 @@ private:
         const Field& of = list.fields.front();
         const Json::ObjectView object = *row.AsObject();
         const Field* const by = NamedBy(of, row);
-        const Rows rows = RowsOfCase(of, {Cell{row}});
+        const Rows rows = RowsOfCase(of, {Cell{row, std::nullopt}});
         Beside beside;
         std::size_t known = 2; // the weight, and what it gives
         for (const Field* const field : rows.own) {
