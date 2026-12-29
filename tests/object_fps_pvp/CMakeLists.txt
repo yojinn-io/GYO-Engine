@@ -196,8 +196,8 @@ endif()
 # a run too, so under 133 s by the estimate. The order is by file and line; look at it before cutting (doctest -ltc
 # -r=xml): a build that names some files by a relative path has another. The last range is the shortest, for the cases to
 # come; cut them again when one entry takes about twice another (doctest --duration=true gives each case's time).
-set(object_fps_pvp_client_ranges "1:15" "16:18" "19:70" "71:103" "104:162" "163:187" "188:221" "222:261" "262:271"
-    "272:276" "277:286" "287:316" "317:330" "331:351" "352:368" "369:377" "378:384" "385:396" "397:426" "427:")
+set(object_fps_pvp_client_ranges "1:15" "16:18" "19:70" "71:103" "104:162" "163:187" "188:227" "228:267" "268:277"
+    "278:282" "283:292" "293:322" "323:336" "337:357" "358:374" "375:383" "384:390" "391:402" "403:432" "433:")
 set(object_fps_pvp_client_part 0)
 foreach(range IN LISTS object_fps_pvp_client_ranges)
     math(EXPR object_fps_pvp_client_part "${object_fps_pvp_client_part} + 1")
