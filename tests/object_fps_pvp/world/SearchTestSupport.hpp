@@ -7,6 +7,7 @@
 #include "WorldTestSupport.hpp"
 
 #include "object_fps_pvp/sim/CombatRules.hpp"
+#include "object_fps_pvp/world/Loot.hpp"
 #include "object_fps_pvp/world/Search.hpp"
 
 #include "engine/transform/Transform.hpp"
@@ -48,6 +49,17 @@ inline K::EntityId SlotOf(K::World& world, const K::EntityId holder, const std::
         if (in.holder == holder && in.slot == slot) return id;
     }
     return 0;
+}
+
+// What a table gives for a key, each item in the next slot from the first.
+inline std::vector<Lying> RolledFrom(K::World& world, const std::uint32_t table, const PW::LootKey& key) {
+    const PW::GameRules& rules = *world.Resource<PW::GameRules>();
+    std::vector<Lying> lying;
+    for (const PW::ItemInstance& made : PW::RollLoot(rules.loot, PW::TablesOf(rules), table, key)) {
+        lying.emplace_back(static_cast<std::uint32_t>(lying.size()) + 1, made.item.definition, made.magazine ? made.magazine->rounds : 0,
+                           made.stack ? made.stack->count : 0);
+    }
+    return lying;
 }
 
 struct SearchMatch : ItemMatch {

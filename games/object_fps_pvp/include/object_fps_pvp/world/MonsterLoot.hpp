@@ -9,6 +9,7 @@
 //                                            is over; an emptied corpse as soon as nobody searches it
 //   FixedUpdate/PostUpdate  DropMonsterLoot  the authority, in ItemMoveSet before MoveItems: each dead monster that has not
 //                                            left its loot yet leaves it
+//   FixedUpdate/Last        KeepTaken        the authority: what somebody took off the ground is theirs, and goes no more
 
 #include "engine/kernel/Kernel.hpp"
 #include "engine/orchestration/Orchestration.hpp"
@@ -33,7 +34,7 @@ struct MonsterDrop final {
 };
 void HashValue(K::Hasher& h, const MonsterDrop& v);
 
-// On what a monster left: its corpse, or its item on the ground until somebody takes it (MoveItems). goneTick: the first
+// On what a monster left: its corpse, or its item on the ground until somebody takes it (KeepTaken). goneTick: the first
 // step it is gone at (kNever: it stays as long as the match). Decision data of the authority, never rolled back.
 struct MonsterRemains final {
     static constexpr std::uint64_t kNever = std::numeric_limits<std::uint64_t>::max();
@@ -42,7 +43,7 @@ struct MonsterRemains final {
 };
 void HashValue(K::Hasher& h, const MonsterRemains& v);
 
-// The components and the two Systems, in every World. After every other registration: the authority numbers before it stay.
+// The components and the Systems, in every World. After every other registration: the authority numbers before it stay.
 void RegisterMonsterLoot(O::WorldSetup& setup);
 
 } // namespace object_fps_pvp::world

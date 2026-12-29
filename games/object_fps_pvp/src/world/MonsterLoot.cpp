@@ -130,6 +130,16 @@ K::SystemResult ClearRemains(K::Query<K::Read<MonsterRemains>> left, K::Query<K:
     return {};
 }
 
+// The authority, FixedUpdate/Last as SearchItems: what a monster left and somebody took off the ground this step is
+// theirs and goes no more, also one dropped again in the same step.
+K::SystemResult KeepTaken(K::MessageReader<TakenOffGround> taken, K::Query<K::Read<MonsterRemains>> left,
+                          K::CommandsFor<K::Inserts<>, K::Removes<MonsterRemains>> commands) {
+    for (const TakenOffGround* message : taken.Read()) {
+        if (left.Contains(message->item)) commands.Remove<MonsterRemains>(message->item);
+    }
+    return {};
+}
+
 } // namespace
 
 void RegisterMonsterLoot(O::WorldSetup& setup) {
@@ -146,6 +156,9 @@ void RegisterMonsterLoot(O::WorldSetup& setup) {
     K::SystemOptions clear = FixedSystem("ClearRemains", std::string(O::DefaultSchedules::update), {}, Networked(setup));
     RB::RollbackEntry(setup).SkipDuringResimulation(clear);
     r.AddSystem<&ClearRemains>(std::move(clear));
+    K::SystemOptions keep = FixedSystem("KeepTaken", std::string(O::DefaultSchedules::last), {}, Networked(setup));
+    RB::RollbackEntry(setup).SkipDuringResimulation(keep);
+    r.AddSystem<&KeepTaken>(std::move(keep));
 }
 
 } // namespace object_fps_pvp::world

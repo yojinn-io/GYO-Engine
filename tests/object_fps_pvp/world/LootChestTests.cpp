@@ -23,16 +23,9 @@ namespace sim = object_fps_pvp::sim;
 
 namespace {
 
-// What the chest's table gives with the World's seed: each item in the next slot from the first.
+// What the chest's table gives with the World's seed.
 std::vector<Lying> Rolled(K::World& world, const K::EntityId chest) {
-    const PW::GameRules& rules = *world.Resource<PW::GameRules>();
-    std::vector<Lying> lying;
-    const PW::LootKey key{world.Resource<PW::LootSeed>()->value, PW::LootSource::Chest, chest, 0};
-    for (const PW::ItemInstance& made : PW::RollLoot(rules.loot, PW::TablesOf(rules), world.Get<PW::LootChest>(chest)->table, key)) {
-        lying.emplace_back(static_cast<std::uint32_t>(lying.size()) + 1, made.item.definition, made.magazine ? made.magazine->rounds : 0,
-                           made.stack ? made.stack->count : 0);
-    }
-    return lying;
+    return RolledFrom(world, world.Get<PW::LootChest>(chest)->table, {world.Resource<PW::LootSeed>()->value, PW::LootSource::Chest, chest, 0});
 }
 
 // The input that looks from a player's eye at the middle of the chest.

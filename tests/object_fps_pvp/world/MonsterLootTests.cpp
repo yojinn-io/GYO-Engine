@@ -78,15 +78,8 @@ std::shared_ptr<PW::GameContent> Leaving(const std::string& table, const std::op
     return Furnished(content, points);
 }
 
-// What a table gives for a key, each item in the next slot from the first.
 std::vector<Lying> Rolled(K::World& world, const std::string& table, const PW::LootKey& key) {
-    const PW::GameRules& rules = *world.Resource<PW::GameRules>();
-    std::vector<Lying> lying;
-    for (const PW::ItemInstance& made : PW::RollLoot(rules.loot, PW::TablesOf(rules), *PW::FindLootTable(rules.loot, table), key)) {
-        lying.emplace_back(static_cast<std::uint32_t>(lying.size()) + 1, made.item.definition, made.magazine ? made.magazine->rounds : 0,
-                           made.stack ? made.stack->count : 0);
-    }
-    return lying;
+    return RolledFrom(world, *PW::FindLootTable(world.Resource<PW::GameRules>()->loot, table), key);
 }
 PW::LootKey KeyOf(K::World& world, const std::uint32_t point, const std::uint64_t turn) {
     return {world.Resource<PW::LootSeed>()->value, PW::LootSource::Monster, PW::SceneEntity(point), turn};
@@ -147,21 +140,21 @@ TEST_CASE("world: monster loot: one shot dead leaves one corpse under it, its ta
     LootMatch match(Leaving("known", 60.0));
     K::World& world = match.World();
     const K::EntityId shooter = match.Carrying({Entry("nailer_v2", "primary", 12, 0)}, {5.0F, 0.0F, 4.0F});
-    world.GetMut<PW::ActiveItem>(shooter)->slot = kPrimary;
+    *world.GetMut<PW::ActiveItem>(shooter) = PW::ActiveItem::Holding(kPrimary);
     const K::EntityId monster = OutOf(world);
     REQUIRE(monster != 0U);
-    match.World().GetMut<PW::MonsterBody>(monster)->feet.y = 0.3F;
+    world.GetMut<PW::MonsterBody>(monster)->feet.y = 0.3F;  // (not on the floor)
     const PW::PlayerInput look = match.LookAtPoint(shooter, {5.0F, 0.8F, 8.6F});
-    const auto shoot = [&] {
+    const auto shoot = [&](const int wait) {
         match.Steer(shooter, look);
-        match.Run(60);
+        match.Run(wait);
         PW::PlayerInput press = look;
         press.Press(PW::kPressFire, true);
         match.Steer(shooter, press);
         match.Run(1);
         match.Steer(shooter, look);
     };
-    shoot();
+    shoot(60);
     REQUIRE_MESSAGE(!world.Get<PW::MonsterHealth>(monster)->Alive(), "the shot killed it");
     REQUIRE_MESSAGE(match.Corpses().size() == 1U, "[ml-corpse] in the step it died");
     const K::EntityId corpse = match.Corpses().front();
@@ -179,8 +172,11 @@ TEST_CASE("world: monster loot: one shot dead leaves one corpse under it, its ta
     REQUIRE(world.Get<PW::Container>(corpse) != nullptr);
     CHECK_MESSAGE(PW::SlotsOf(*world.Resource<PW::GameRules>(), *world.Get<PW::Container>(corpse)).size() == kSlots, "[ml-corpse-slots] its kind's");
     CHECK_MESSAGE(world.Get<PW::DisplayName>(corpse)->id == "corpse_beast", "[ml-corpse-slots] its name");
-    // Struck again while it lies there, and gone.
-    shoot();
+    // Shot at again while its body is there, and gone.
+    const std::uint32_t rounds = world.Get<PW::Magazine>(match.InSlot(shooter, kPrimary))->rounds;
+    shoot(14);
+    REQUIRE(world.Alive(monster));
+    REQUIRE_MESSAGE(world.Get<PW::Magazine>(match.InSlot(shooter, kPrimary))->rounds < rounds, "the second shot was fired");
     match.Run(static_cast<int>(Ticks(1.0)));
     REQUIRE(!world.Alive(monster));
     CHECK_MESSAGE(match.Corpses() == std::vector<K::EntityId>{corpse}, "[ml-once]");
@@ -232,7 +228,8 @@ TEST_CASE("world: monster loot: the n-th of a point leaves the same whenever it 
 TEST_CASE("world: monster loot: twenty killed at one point while a player takes, splits, puts in and drops: no item is nowhere, no round is made or lost") {
     LootMatch match(Leaving("varied", 3.0, Point(701, "beast", kStand, kHalfTurn, RespawnAfter(0.6))));
     K::World& world = match.World();
-    const K::EntityId player = match.Carrying({Entry("nail_ammo", "pocket_1", 0, 40)}, kBeside);
+    const K::EntityId player = match.Carrying({Entry("nail_ammo", "pocket_1", 0, 40), Entry("pack_basic", "backpack", 0, 0)}, kBeside);
+    const K::EntityId pack = match.InSlot(player, kBackpack);
     match.Run(3);
     using Counts = std::map<std::uint32_t, std::uint64_t>;  // by definition
     // What there is of each kind, under a holder with what is inside its items (0: anywhere).
@@ -297,7 +294,7 @@ TEST_CASE("world: monster loot: twenty killed at one point while a player takes,
         const auto its = std::find_if(corpses.begin(), corpses.end(), [&](const K::EntityId id) { return world.Get<PW::Corpse>(id)->of == monster; });
         REQUIRE(its != corpses.end());
         // As a search of it whole leaves the player.
-        world.GetMut<PW::Searching>(player).Get() = PW::Searching{.holder = *its};
+        *world.GetMut<PW::Searching>(player) = PW::Searching{.holder = *its};
         for (const Lying& item : In(world, *its)) world.GetMut<PW::Revealed>(player)->Add(*its, SlotOf(world, *its, std::get<0>(item)));
         step(2);
         const K::EntityId first = SlotOf(world, *its, 1);
@@ -310,7 +307,7 @@ TEST_CASE("world: monster loot: twenty killed at one point while a player takes,
             if (mine != 0 && ask(Move(mine, *its, kSlots))) ++putIn;
             break;
         case 2:
-            if (first != 0) ask(Stow(first, player));
+            if (first != 0) ask(Stow(first, pack));
             break;
         default:
             if (first != 0) ask(Drop(first));
@@ -512,7 +509,7 @@ TEST_CASE("world: monster loot: Clients have the corpse and nothing of what is i
     }
     // The first searches it whole and takes the nails.
     const K::EntityId nails = SlotOf(match, corpse, 1), gun = SlotOf(match, corpse, 3);
-    match.GetMut<PW::Searching>(one).Get() = PW::Searching{.holder = corpse};
+    *match.GetMut<PW::Searching>(one) = PW::Searching{.holder = corpse};
     session.Frames(static_cast<int>(Ticks(2.0)));
     REQUIRE(match.Get<PW::Revealed>(one)->Done(corpse));
     CHECK_MESSAGE(In(session.Client(0), corpse).size() == 3U, "[ml-hidden] the searcher has them");

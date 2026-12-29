@@ -488,3 +488,10 @@ v8-product-pvp-monster-loot
 
 - **提早收只對屍體**。第 4.4 節寫「一具屍體（或一件地上的東西）」，但掉在地上的空背包本身就是東西，看過一眼就消失不對；地上的東西只看期限。
 - `corpse_slots` 的上限和寶箱的格數是同一個常數，搬到 `sim/ItemDefinition.hpp`（角色在世界的下層，不能反過來引用）。
+
+兩個審查（2026-12-29，對象 `3e09f0f6d`）之後改的：
+
+- **東西被撿起時，由掉落這邊自己拿掉 `MonsterRemains`**（取代第 4.4 節的「`MoveItems` 在同一批拿掉」與第 8 節「不做」那列的說明）。新的 System `KeepTaken`（FixedUpdate／Last，和 `SearchItems` 同一段）讀 `TakenOffGround` 通知。理由：搬東西是共通的，不該認識怪物的 component。所以那個通知現在有兩個讀者，寶箱卡要拿掉它時要一起改。
+- L5 的第二槍改在身體還在時開，並確認真的開了火。
+- L10 的「不在牆裡」：場外由這批的測試守；牆由玩家丟東西的既有測試守（`ItemRequestTests.cpp`，`[pvp-i4m-drop-wall]`），兩邊走同一個 `DropPlace`。
+- 不採用的（純淨審查）：把 `MonsterRemains` 拆成兩個 component（屍體一律帶它，沒有期限的也要能提早收，拆開沒有少一個判斷）；`Corpse::of` 沒有讀者（第 2 個 PR 的 Client 用它把屍體接到倒下的怪物）；版本號改成具名常數、選填欄位不升版（全遊戲一致的寫法，不在這批改）；散落的半徑與排列寫進資料（目前沒有需要）。

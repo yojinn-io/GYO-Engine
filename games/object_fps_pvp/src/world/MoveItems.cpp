@@ -8,7 +8,6 @@
 #include "object_fps_pvp/world/GameSystems.hpp"
 #include "object_fps_pvp/world/Interaction.hpp"
 #include "object_fps_pvp/world/ItemRequests.hpp"
-#include "object_fps_pvp/world/MonsterLoot.hpp"
 #include "object_fps_pvp/world/PlayerActions.hpp"
 #include "object_fps_pvp/world/Search.hpp"
 #include "object_fps_pvp/world/Sight.hpp"
@@ -46,7 +45,7 @@ namespace {
 // the slot in hand when the weapon there changes weapon slots (HandFollows).
 using MovePlayers = K::Query<K::Read<Owner>, K::Read<CharacterKindId>, K::Read<PlayerBody>, K::Read<PlayerCombat>, K::Write<PickupRecord>, K::Write<Searching>, K::Write<Revealed>>;
 using MoveCommands = K::CommandsFor<K::Inserts<ItemIn, OnGround, Stack>,
-                                    K::Removes<ItemIn, OnGround, T::Transform, P::Collider, Sensor, Interactable, InteractionReach, MonsterRemains>>;
+                                    K::Removes<ItemIn, OnGround, T::Transform, P::Collider, Sensor, Interactable, InteractionReach>>;
 
 using MoveStacks = K::Query<K::Write<Stack>>;
 // The items one step moves (world/ItemStep.hpp), read through the System's Queries.
@@ -124,7 +123,7 @@ Base::Result<WorldSays, K::KernelError> SaysOf(MoveStep& step, const CharacterKi
         says.made = *spawned;
     }
     if (std::holds_alternative<DetachItem>(effect)) {
-        auto place = DropPlace(walls, step.rules, kind, body);
+        auto place = DropPlace(walls, step.rules, body.feet, KindOf(step.rules, kind).bodySize.radius, body.yaw);
         if (!place) return Base::Err(K::KernelError(K::KernelErrorCode::SystemFailed, "object_fps_pvp: a drop's ray failed: " + place.error().message));
         says.landing = *place;
     }
@@ -305,11 +304,7 @@ void Commit(const MoveItemStep& itemStep, ItemCommit& commit, MoveStacks& stacks
             stacks.GetMut<Stack>(change.item)->count = *now.count;
         }
     }
-    for (const K::EntityId item : itemStep.TakenOffGround()) {
-        // What a monster left and somebody took is theirs: it goes no more when the monster's things do.
-        commit.commands.Remove<MonsterRemains>(item);
-        commit.taken.Send(TakenOffGround{item});
-    }
+    for (const K::EntityId item : itemStep.TakenOffGround()) commit.taken.Send(TakenOffGround{item});
 }
 
 // The authority, FixedUpdate/PostUpdate after JudgeInteractions: every move of an item -- E at an item on the ground
