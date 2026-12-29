@@ -409,6 +409,7 @@ Engine 機制
 | `pvp-stage-item-rules-declaration.zh-Hant.md` 第 614 行還寫斷線的人「會被請離，不改」，#716 之後不是這樣 | #716 宣告第 4.2 節，2026-12-29 | 下次改那份文件，最晚存檔第 5 個 PR |
 | 編輯器的資料頁：把錯的數字改對後馬上存檔，舊的錯誤訊息還留著，約一秒後的自動檢查回來才消失（存進去的資料是對的） | 工具「資料」卡量 ⌘S 時重現，E8 沒有動到這段，2026-12-29 | 工具「資料」第 2 段動工，或使用者試用時提到 |
 | **Mac 在本機檢查的建置目錄直接跑全部 `cpu` 測試，`authority.authority_sources` 會失敗、`authority.sources_scan` 跟著不跑**：本機檢查的 Mac 段設了 `CCACHE_BASEDIR`，編出來的檔裡記的原始檔路徑變成相對路徑，這個測試認不得；那一段只建置、不跑測試，所以平常看不到。暫時的處理：刪掉該目錄 `gyo_authority_tests` 底下 `sources_fixture` 的 `.o` 再重建。要修就二選一：測試的掃描接受相對路徑，或 `build/ci/local/` 對這個目標不設 `CCACHE_BASEDIR`（規則類）〔會動到：`authority` 的測試、`build/ci/local/`〕 | 怪物繞路 M3 第 1 個 PR，2026-12-29（原因由卡片查出；刪檔重建後是否通過，等它的重跑結果） | #712 合併後：下一次改 `build/ci/local/` 或 `authority` 測試的卡一起處理 |
+| **編輯器照怪物的種類畫生成點的盒子大小**：現在所有怪物都畫 1×1.5×1 m；Boss 約 3×6×3 m，盒子裝不下，也就不會提醒牠卡在牆裡。Boss 第 2 個 PR 先把測試改成只要求裝得下會走的怪物，Boss 自己的位置另外用測試確認〔會動到：`games/object_fps_pvp/src/world/` 的 scene 種類說明、`tools/editor/` 畫物件盒子的地方、`tests/object_fps_pvp/world/DescriptionTests.cpp`〕 | Boss 第 2 個 PR 動工前核對，2026-12-30（宣告 `082966336` 第 9.2、12 節） | `v8-product-pvp-boss-inn` 合併後：工具「資料」第 2 步第 6 段（怪物的數值）一起做 |
 
 ### 觀察中（發生了才做，`leftovers` 讀不到）
 
