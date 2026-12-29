@@ -194,14 +194,24 @@ TEST_CASE("world: areas: a place is in one up to its sides, as it is turned; box
 }
 
 TEST_CASE("world: areas: a scene with two that overlap, one without a size, or a bar on the screen in none, is refused; they are in its digest") {
-    const auto refused = [](const std::string& objects, const std::string& why) {
+    // Read, and looked over as a whole (LinkScene), as the game's loader does.
+    const auto linked = [](const std::string& objects, std::string& error) {
+        auto scene = Read(Kinds(), Room(objects), error);
+        if (!scene) return scene;
+        if (const auto problem = PW::LinkScene(*scene, Kinds().kinds, PW::SceneSite{Kinds().arenas.front(), Kinds().characters.Player().bodySize})) {
+            error = problem->detail;
+            scene.reset();
+        }
+        return scene;
+    };
+    const auto refused = [&](const std::string& objects, const std::string& why) {
         std::string error;
-        CHECK_FALSE_MESSAGE(Read(Kinds(), Room(objects), error).has_value(), "[boss-area-refused] " << why);
+        CHECK_FALSE_MESSAGE(linked(objects, error).has_value(), "[boss-area-refused] " << why);
         CHECK_MESSAGE(error.find(why) != std::string::npos, "[boss-area-refused] " << error);
     };
-    const auto digest = [](const std::string& objects) {
+    const auto digest = [&](const std::string& objects) {
         std::string error;
-        const auto scene = Read(Kinds(), Room(objects), error);
+        const auto scene = linked(objects, error);
         REQUIRE_MESSAGE(scene.has_value(), "[boss-area-read] " << error);
         return PW::SceneDigest(*scene);
     };
@@ -222,6 +232,9 @@ TEST_CASE("world: solid part: what is shot, what it strikes and where its things
     const auto fight = [](const std::string& kind) {
         AreaMatch match(Alone(kind + "_deals"));
         const K::EntityId prey = match.AddPlayer(Around(3.0F, 200.0F));
+        // (It is after the prey before the shooter comes near.)
+        match.Run(static_cast<int>(Ticks(0.2)));
+        REQUIRE(match.Mind(match.monster).target == prey);
         std::vector<PW::ShotRecord> shots;
         for (const Math::Vec3& from : {Around(1.2F, 0.0F), Around(5.0F, 30.0F), Around(9.0F, 45.0F)}) {
             match.Put(match.shooter, from);
@@ -426,6 +439,19 @@ struct HallMatch : PlayedMatch {
     void RunTo(const std::uint64_t tick) {
         while (TickOf(World()) < tick) Run(1);
     }
+    // Whether the attack under way covers a place.
+    bool Covered(const Math::Vec3& place) {
+        const auto landings = Act().Landings();
+        return std::any_of(landings.begin(), landings.end(), [&](const Math::Vec3& landing) {
+            const auto ground = sim::GroundCovered(Kind(monster).attacks[Act().attack], stands.feet, landing);
+            return ground && ground->Holds(place);
+        });
+    }
+    // The nearest to a side of a place that it does not.
+    Math::Vec3 Aside(Math::Vec3 place) {
+        while (Covered(place)) place = place + Math::Vec3{std::cos(stands.yaw), 0.0F, -std::sin(stands.yaw)} * 0.05F;
+        return place;
+    }
 };
 } // namespace
 
@@ -452,17 +478,8 @@ TEST_CASE("world: the shipped hall: who stands still is struck by each attack, a
             REQUIRE_MESSAGE(since != 0U, "[boss-hall-begins]");
             match.Allow(std::nullopt);
             const auto steps = sim::StepsOf(kind.attacks[attack], static_cast<std::uint64_t>(kStep));
-            // Sideways, a hand's breadth past its ground.
-            Math::Vec3 aside = stood;
-            const auto covered = [&] {
-                const auto landings = match.Act().Landings();
-                return std::any_of(landings.begin(), landings.end(), [&](const Math::Vec3& landing) {
-                    const auto ground = sim::GroundCovered(kind.attacks[attack], match.stands.feet, landing);
-                    return ground && ground->Holds(aside);
-                });
-            };
-            REQUIRE_MESSAGE(covered(), "[boss-hall-dodge] it is aimed at who stands there");
-            while (covered()) aside = aside + Math::Vec3{std::cos(match.stands.yaw), 0.0F, -std::sin(match.stands.yaw)} * 0.05F;
+            REQUIRE_MESSAGE(match.Covered(stood), "[boss-hall-dodge] it is aimed at who stands there");
+            const Math::Vec3 aside = match.Aside(stood);
             match.RunTo(since + steps.strike - 1);
             if (leaves) match.World().GetMut<PW::PlayerBody>(player)->feet = aside;
             match.RunTo(since + steps.strike + 4);
@@ -491,7 +508,8 @@ TEST_CASE("world: the shipped hall: an attack that opens a part opens it to a sh
         REQUIRE(since != 0U);
         match.Allow(std::nullopt);
         const std::uint64_t strike = since + sim::StepsOf(kind.attacks[attack], static_cast<std::uint64_t>(kStep)).strike;
-        const Math::Vec3 eye = stood + Math::Vec3{0.0F, match.World().Resource<PW::GameRules>()->characters.Player().bodySize.eyeHeight, 0.0F};
+        // From where who got out of its way stands.
+        const Math::Vec3 eye = match.Aside(stood) + Math::Vec3{0.0F, match.World().Resource<PW::GameRules>()->characters.Player().bodySize.eyeHeight, 0.0F};
         const auto meets = [&](const std::uint64_t tick) {
             const auto moment = PW::MomentOf(match.Act(), *match.World().Get<PW::MonsterHealth>(match.monster), tick, static_cast<std::uint64_t>(kStep));
             const auto parts = PW::PlaceParts(kind, match.stands.feet, match.stands.yaw, moment);

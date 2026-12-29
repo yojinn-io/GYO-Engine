@@ -9998,6 +9998,7 @@ std::shared_ptr<const PW::GameContent> WithKeeper() {
         folder.Write("characters/characters.json", R"({"version": 1, "player": "player", "characters": ["player", "inn_keeper"]})");
         folder.Write("spawns/keeper.json", R"({"version": 3, "id": "keeper", "character": "inn_keeper"})");
         folder.Write("spawns/spawns.json", R"({"version": 1, "spawns": ["keeper.json"]})");
+        folder.BareArena();
         std::string error;
         auto loaded = PW::LoadGameContent(folder.root.string(), error);
         REQUIRE_MESSAGE(loaded.has_value(), error);
