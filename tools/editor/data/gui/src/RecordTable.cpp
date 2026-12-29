@@ -3,11 +3,14 @@
 #include "engine/json/Document.hpp"
 
 #include <imgui.h>
+#include <imgui_internal.h>
 
 #include <algorithm>
 #include <cstddef>
 #include <iterator>
+#include <numeric>
 #include <optional>
+#include <string_view>
 #include <tuple>
 #include <utility>
 
@@ -20,9 +23,10 @@ namespace color = editor::gui::color;
 namespace {
 
 constexpr float kAroundCell = 4;
-constexpr float kNarrowest = 64; // a column
-constexpr float kWidestLine = 84; // of a column's name, which goes on in the next line
-constexpr float kArrow = 18; // that says how it is sorted
+constexpr float kNarrowest = 60; // a column
+constexpr float kWidestLine = 72; // of a column's name, which goes on in the next line
+constexpr float kArrow = 14; // that says how it is sorted
+constexpr float kInCell = 6; // from a column's right end to its numbers, as Gui::DrawCell has it
 
 void AddColumns(const std::vector<Field>& fields, const std::string& within, std::vector<RecordTable::Column>& columns) {
     for (const Field& field : fields) {
@@ -55,7 +59,10 @@ std::vector<std::string> LinesOf(const std::string& text) {
     std::vector<std::string> lines;
     const char* const end = text.data() + text.size();
     for (const char* at = text.data(); at < end;) {
-        const char* const to = ImGui::GetFont()->CalcWordWrapPosition(ImGui::GetFontSize(), at, end, kWidestLine);
+        const char* to = ImGui::GetFont()->CalcWordWrapPosition(ImGui::GetFontSize(), at, end, kWidestLine);
+        // A long vowel does not begin a line: what is before it goes with it.
+        if (std::string_view(to, end).starts_with("ー")) to = ImTextFindPreviousUtf8Codepoint(at, to);
+        if (to == at) to = end;
         lines.emplace_back(at, to);
         at = std::find_if(to, end, [](const char one) { return one != ' '; });
     }
@@ -72,9 +79,10 @@ float WidthOf(const std::vector<std::string>& lines) {
 void Header(const std::vector<std::string>& lines, const bool isName) {
     const ImVec2 at = ImGui::GetCursorPos();
     const float room = ImGui::GetContentRegionAvail().x;
+    const bool isSorted = (ImGui::TableGetColumnFlags() & ImGuiTableColumnFlags_IsSorted) != 0;
     ImGui::TableHeader("###header");
     for (std::size_t i = 0; i < lines.size(); ++i) {
-        const float aside = isName ? 0 : room - kArrow - ImGui::CalcTextSize(lines[i].c_str()).x;
+        const float aside = isName ? 0 : room - (isSorted ? kArrow : kInCell) - ImGui::CalcTextSize(lines[i].c_str()).x;
         ImGui::SetCursorPos({at.x + aside, at.y + static_cast<float>(i) * ImGui::GetTextLineHeight()});
         Gui::Colored(color::kMuted, lines[i]);
     }
@@ -135,10 +143,13 @@ RecordTable::Asked RecordTable::Draw(const Gui::Speech& speech, const Shown& sho
 
     float widestTitle = 100;
     for (const Entry& entry : *entries) widestTitle = std::max(widestTitle, ImGui::CalcTextSize(shown.now.TitleOf(entry).c_str()).x);
+    std::vector<float> widths{std::min(widestTitle + kArrow, 260.0F)};
+    for (std::size_t i = 1; i < names.size(); ++i) widths.push_back(std::max(WidthOf(names[i]) + kArrow, kNarrowest));
+    const float wide = std::accumulate(widths.begin(), widths.end(), 2 * kAroundCell * static_cast<float>(widths.size()));
     const float headerHigh = static_cast<float>(lines) * ImGui::GetTextLineHeight() + 2 * kAroundCell;
     // Every row has room for what a value was: the others do not move when one is changed.
     const float rowHigh = ImGui::GetFrameHeight() + ImGui::GetStyle().ItemSpacing.y + Gui::kSmallSize + 3 * kAroundCell;
-    const float all = headerHigh + rowHigh * static_cast<float>(entries->size()) + ImGui::GetStyle().ScrollbarSize + 2;
+    const float all = headerHigh + rowHigh * static_cast<float>(entries->size()) + (wide > ImGui::GetContentRegionAvail().x ? ImGui::GetStyle().ScrollbarSize : 0) + 2;
     const float room = ImGui::GetContentRegionAvail().y - 2 * ImGui::GetTextLineHeightWithSpacing(); // for what is said under it
 
     bool isMissing = false;
@@ -150,10 +161,9 @@ RecordTable::Asked RecordTable::Draw(const Gui::Speech& speech, const Shown& sho
     if (ImGui::BeginTable("records", static_cast<int>(names.size()), kFlags, {0, std::min(all, std::max(room, headerHigh + 2 * rowHigh))})) {
         ImGui::TableSetupScrollFreeze(1, 1);
         // What ImGui's menu of the columns calls them is in one line.
-        ImGui::TableSetupColumn(names.front().front().c_str(), ImGuiTableColumnFlags_WidthFixed | ImGuiTableColumnFlags_NoHide, std::min(widestTitle + kArrow, 260.0F));
+        ImGui::TableSetupColumn(names.front().front().c_str(), ImGuiTableColumnFlags_WidthFixed | ImGuiTableColumnFlags_NoHide, widths.front());
         for (std::size_t i = 0; i < columns.size(); ++i) {
-            ImGui::TableSetupColumn(LabelOf(speech, *columns[i].field).c_str(), ImGuiTableColumnFlags_WidthFixed | ImGuiTableColumnFlags_PreferSortDescending,
-                                    std::max(WidthOf(names[i + 1]) + kArrow, kNarrowest));
+            ImGui::TableSetupColumn(LabelOf(speech, *columns[i].field).c_str(), ImGuiTableColumnFlags_WidthFixed | ImGuiTableColumnFlags_PreferSortDescending, widths[i + 1]);
         }
         ImGui::TableNextRow(ImGuiTableRowFlags_Headers, headerHigh);
         for (std::size_t i = 0; i < names.size(); ++i) {

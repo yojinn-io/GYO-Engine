@@ -548,12 +548,19 @@ private:
         const Columns columns = ColumnsOf(of, rows, beside);
 
         bool& showsWeights = *ImGui::GetStateStorage()->GetBoolRef(ImGui::GetID("weights"), false);
+        const std::string weights = speech_("field.weights");
+        const std::string heading = showsWeights ? speech_(WeightOf(field).label) : speech_("field.chance");
+        const float switchAt = columns.right - ButtonWidth(weights) - ImGui::GetFrameHeight();
+        const bool isRoom = columns.chance + ImGui::CalcTextSize(heading.c_str()).x + ImGui::GetStyle().ItemSpacing.x <= switchAt;
+        const auto drawSwitch = [&] { ImGui::Checkbox((weights + "###weights").c_str(), &showsWeights); };
+        if (!isRoom) drawSwitch(); // above it
         ImGui::AlignTextToFramePadding();
         ImGui::SetCursorPosX(columns.chance);
-        Colored(color::kMuted, showsWeights ? speech_(WeightOf(field).label) : speech_("field.chance"));
-        const std::string weights = speech_("field.weights");
-        ImGui::SameLine(columns.right - ButtonWidth(weights) - ImGui::GetFrameHeight());
-        ImGui::Checkbox((weights + "###weights").c_str(), &showsWeights);
+        Colored(color::kMuted, heading);
+        if (isRoom) {
+            ImGui::SameLine(switchAt);
+            drawSwitch();
+        }
 
         bool isMoved = false;
         for (std::size_t i = 0; i < rows.size(); ++i) {

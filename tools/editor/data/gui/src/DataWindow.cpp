@@ -611,7 +611,9 @@ std::vector<Gui::Hint> DataWindow::Hints(const Gui::Speech& speech) const {
     } else {
         add("hint.data_kind", "hint.data_all");
     }
-    add("hint.data_record", "hint.data_one");
+    // There a name is also what a row gives, and a click changes that.
+    if (Shown() == nullptr || !HasChances(kind.fields)) add("hint.data_record", "hint.data_one");
+    else add("hint.data_record", "field.give_another");
     hints.push_back({std::string(Gui::kCommandKey) + " Z", speech("window.undo")});
     return hints;
 }
