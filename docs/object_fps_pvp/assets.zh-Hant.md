@@ -136,7 +136,7 @@ assets/object_fps_pvp/
 arena 檔用選填的 `nav` 指名自己的面：
 
 ```json
-"nav": {"surfaces": ["object_fps_pvp.nav.pvp_arena.medium"], "search_polygons": 4096, "step_polygons": 1024}
+"nav": {"surfaces": ["object_fps_pvp.nav.pvp_arena.medium"], "search_polygons": 2048, "step_polygons": 1024}
 ```
 
 - `surfaces` 一份給一種身體大小，至少一份、不重複。怪物用裝得下自己的裡面最窄的（一樣窄取最矮的）：半徑不小於牠、高度**大於**身高＋台階高、台階不高於牠跨得過的。沒有一份裝得下，或沒有寫 `nav`，就直線走。
