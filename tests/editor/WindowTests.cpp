@@ -4340,10 +4340,10 @@ TEST_CASE("a chance that cannot be is said under its row, and what was typed on 
         on.user.Settle();
     };
     type("0");
-    CHECK(Says("0% にはできません。出ないようにするなら ✕ で外してください"));
+    CHECK(Says("0% にはできません。出ないようにするなら × で外してください"));
     CHECK_FALSE(DataOf(on.user).CanUndo());
     type("100"); // 1 and 10 come before it
-    CHECK(Says("100% にはできません。ほかのものを ✕ で外してください"));
+    CHECK(Says("100% にはできません。ほかのものを × で外してください"));
     CHECK_FALSE(Says("0% にはできません。出ない"));
     CHECK_FALSE(Says("変更できませんでした"));
     CHECK(on.Text() == before);

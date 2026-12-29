@@ -81,7 +81,7 @@ std::string Percent(const double chance) {
 
 // Over the text that was just drawn in the middle of the last widget. There is no bold font here.
 void Embolden(const std::string& text) {
-    constexpr float kAside = 0.7F;
+    constexpr float kAside = 1; // text is drawn at a whole pixel
     const ImVec2 low = ImGui::GetItemRectMin();
     const ImVec2 high = ImGui::GetItemRectMax();
     ImGui::RenderTextClippedEx(ImGui::GetWindowDrawList(), {low.x + kAside, low.y}, {high.x + kAside, high.y}, text.c_str(), nullptr, nullptr, {0.5F, 0.5F});

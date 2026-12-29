@@ -22,10 +22,11 @@ namespace color = editor::gui::color;
 
 namespace {
 
-constexpr float kAroundCell = 4;
+constexpr float kAroundCell = 3;
 constexpr float kNarrowest = 60; // a column
-constexpr float kWidestLine = 72; // of a column's name, which goes on in the next line
+constexpr float kWidestLine = 76; // of a column's name, which goes on in the next line
 constexpr float kArrow = 14; // that says how it is sorted
+constexpr float kBesideName = 10;
 constexpr float kInCell = 6; // from a column's right end to its numbers, as Gui::DrawCell has it
 
 void AddColumns(const std::vector<Field>& fields, const std::string& within, std::vector<RecordTable::Column>& columns) {
@@ -143,8 +144,8 @@ RecordTable::Asked RecordTable::Draw(const Gui::Speech& speech, const Shown& sho
 
     float widestTitle = 100;
     for (const Entry& entry : *entries) widestTitle = std::max(widestTitle, ImGui::CalcTextSize(shown.now.TitleOf(entry).c_str()).x);
-    std::vector<float> widths{std::min(widestTitle + kArrow, 260.0F)};
-    for (std::size_t i = 1; i < names.size(); ++i) widths.push_back(std::max(WidthOf(names[i]) + kArrow, kNarrowest));
+    std::vector<float> widths{std::min(widestTitle + kBesideName, 260.0F)};
+    for (std::size_t i = 1; i < names.size(); ++i) widths.push_back(std::max(WidthOf(names[i]) + kBesideName, kNarrowest));
     const float wide = std::accumulate(widths.begin(), widths.end(), 2 * kAroundCell * static_cast<float>(widths.size()));
     const float headerHigh = static_cast<float>(lines) * ImGui::GetTextLineHeight() + 2 * kAroundCell;
     // Every row has room for what a value was: the others do not move when one is changed.
