@@ -259,6 +259,8 @@ TEST_CASE("one taken out goes from the index and its file with it, but not while
     CHECK(Where(used.Held().front().problems) == Said{kCrate + " pools[0].entries[1].table", kTown + " 202 content.table"});
     CHECK(Away(used).empty());
     CHECK(Going(used) == Said{kNailer});
+    // Whether the crate still will cannot be read, so the other one is said.
+    CHECK(Held(given.Of({{kKit, {}}, {kCrate, "{"}}, {without("kit.json")})) == Said{kCrate + " save.draft_errors", kKit + " save.draft_used " + kTown + " 202"});
     // With what referred to it changed as well.
     const Batch both = given.Of({{kKit, {}}, given.But(kCrate, "\"table\": \"kit\"", "\"table\": \"old\""), given.But(kTown, "\"kit\"", "\"old\"")},
                                 {without("kit.json")});
