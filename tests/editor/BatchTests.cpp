@@ -90,6 +90,13 @@ Said Held(const Batch& batch) {
     return said;
 }
 
+// "path object member"
+Said Where(const Problems& problems) {
+    Said said;
+    for (const Problem& one : problems) said.push_back(one.path + " " + (one.object ? std::to_string(*one.object) + " " : "") + one.member);
+    return said;
+}
+
 Problem ErrorIn(const std::string& path, const std::string& member, const std::optional<std::uint64_t> object = {}) {
     return {.path = path, .object = object, .member = member, .message = Phrase{"check.file", {}}, .detail = "said"};
 }
@@ -248,7 +255,8 @@ TEST_CASE("one taken out goes from the index and its file with it, but not while
     CHECK(Going(free) == Said{kLoot});
     // The crate gives the kit, and so does a thing of the map. What the kit has in it goes on.
     const Batch used = given.Of({{kKit, {}}, given.But(kNailer, "16.125", "20")}, {without("kit.json")});
-    CHECK(Held(used) == Said{kKit + " save.draft_breaks " + kCrate});
+    CHECK(Held(used) == Said{kKit + " save.draft_used " + kCrate});
+    CHECK(Where(used.Held().front().problems) == Said{kCrate + " pools[0].entries[1].table", kTown + " 202 content.table"});
     CHECK(Away(used).empty());
     CHECK(Going(used) == Said{kNailer});
     // With what referred to it changed as well.
@@ -256,6 +264,36 @@ TEST_CASE("one taken out goes from the index and its file with it, but not while
                                 {without("kit.json")});
     CHECK(Held(both).empty());
     CHECK(Away(both) == Said{kKit});
+}
+
+TEST_CASE("one that is to go stays for the map that has it, whatever else is wrong there or in its list, and the map goes") {
+    const Given given("batch-away-map");
+    given.example.Write("loot/old.json", Table("old", R"("item": "pack")"));
+    given.example.Write("loot/broken.json", "{");
+    given.example.Write(kLoot, R"({"version": 1, "tables": ["kit.json", "crate.json", "old.json"]})");
+    const auto away = [&](std::vector<Part> parts, std::vector<std::string> stay = {"kit.json", "crate.json"}) {
+        parts.insert(parts.begin(), {"loot/old.json", {}});
+        return given.Of(std::move(parts), {given.Tables(stay)});
+    };
+    CHECK(Away(away({})) == Said{"loot/old.json"});
+    const Part names = given.But(kTown, "\"crate\"", "\"old\"");
+    // It only now names it: that one is not right, and it goes.
+    const Batch now = away({names});
+    CHECK(Held(now) == Said{kTown + " save.draft_errors"});
+    CHECK(Away(now) == Said{"loot/old.json"});
+
+    given.example.Write(kTown, *names.text);
+    const Said stays{"loot/old.json save.draft_used " + kTown + " 801"};
+    CHECK(Held(away({})) == stays);
+    // Changed at another place it still has it.
+    const Batch moved = away({given.But(kTown, "[1, 0, 1]", "[4, 0, 1]")});
+    CHECK(Held(moved) == stays);
+    CHECK(Going(moved) == Said{kTown});
+    given.example.Change(kTown, "\"yaw\": 0, \"table\"", "\"yaw\": \"north\", \"table\"");
+    CHECK(Held(away({})) == stays);
+    // Which ids there are is not known then.
+    given.example.Write(kLoot, R"({"version": 1, "tables": ["kit.json", "crate.json", "old.json", "broken.json"]})");
+    CHECK(Held(away({}, {"kit.json", "crate.json", "broken.json"})) == stays);
 }
 
 TEST_CASE("a new one goes into the index after the one it follows; an index that changed outside stays, with what it was to have") {

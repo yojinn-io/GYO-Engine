@@ -160,7 +160,6 @@ TEST_CASE("a table goes neither by undoing that it was made nor by removing it a
         const std::string list = both.Text("loot/loot.json");
         REQUIRE((isAgain ? both.data.Redo("loot/loot.json") : both.data.Undo("loot/loot.json")));
         const auto ended = save();
-        // Every thing that is in the way is said, with the map it is in.
         const auto& stays = Need(ended.at(kInn));
         CHECK(stays.state == SaveState::Draft);
         REQUIRE(stays.problems.size() == 1);
