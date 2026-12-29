@@ -368,6 +368,19 @@ std::vector<ImRect> LettersIn(const ImGuiWindow& part) {
     return letters;
 }
 
+// There is no bold font: a letter is drawn again a pixel beside.
+bool IsAnyBold() {
+    return std::ranges::any_of(context->Windows, [](const ImGuiWindow* const part) {
+        if (!part->WasActive) return false;
+        const std::vector<ImRect> letters = LettersIn(*part);
+        return std::ranges::any_of(letters, [&](const ImRect& one) {
+            return std::ranges::any_of(letters, [&](const ImRect& other) {
+                return other.Min.y == one.Min.y && std::abs(other.Min.x - one.Min.x - 1) < 0.1F && std::abs(other.GetWidth() - one.GetWidth()) < 0.01F;
+            });
+        });
+    });
+}
+
 // No word is over another. The pictures of letters beside each other may meet at their edges.
 bool IsTextApart(const ImGuiWindow& part) {
     const std::vector<ImRect> letters = LettersIn(part);
@@ -4731,6 +4744,8 @@ TEST_CASE("a chance is dragged in one step; near its ends a chance is said finer
 
 TEST_CASE("the weights are shown when they are asked for, and go back as weights") {
     const auto root = MakeTownWithData("window-weights");
+    WriteFile(ContentFolder(root) / "loot/kit.json", R"({"version": 1, "id": "kit", "pools": [{"rolls": [1, 1], "entries": [
+        {"weight": 2494, "item": "pack"}, {"weight": 7506, "nothing": true}]}]})");
     OnRecord on(root, "loot/crate.json");
     const std::string before = on.Text();
     CHECK(Says("1 回引くと出る確率"));
@@ -4755,6 +4770,66 @@ TEST_CASE("the weights are shown when they are asked for, and go back as weights
     CHECK(on.Text() == before);
     on.Press({"pools", "0", "entries", "###weights"});
     CHECK(Says("{ 60% }"));
+    // A chance that whole weights cannot bring back nearer is the one it was, though it is said as another.
+    on.Go("loot/kit.json");
+    on.Press({"pools", "0", "entries", "###weights"});
+    on.user.Enter(on.At({"pools", "0", "entries", "0", "##weight"}), "2496");
+    on.user.Tap(KeyCode::Enter);
+    on.user.Settle();
+    CHECK(Says("元 2494"));
+    on.Press({"pools", "0", "entries", "###weights"});
+    CHECK(Says("{ 25% }"));
+    CHECK_FALSE(Says("元 "));
+}
+
+TEST_CASE("what a row gives is in one line; what its file has wrong is under it, all of it") {
+    const auto root = MakeTownWithData("window-rows");
+    WriteFile(ContentFolder(root) / "loot/kit.json", R"({"version": 1, "id": "kit", "pools": [{"rolls": [1, 1], "entries": [
+        {"weight": 1, "item": "nailer"}, {"weight": 1, "item": 51733}, {"weight": 1, "item": "pack", "cuont": 3}, {"weight": 1, "item": "nails", "count": 7}]}]})");
+    OnRecord on(root, "loot/crate.json");
+    const auto entry = [&](const std::string& row, const Widget& part) {
+        Widget widget{"pools", "0", "entries", row};
+        widget.insert(widget.end(), part.begin(), part.end());
+        return on.At(widget);
+    };
+    const auto isInLine = [&](const std::string& row, const Widget& part) {
+        on.user.MoveOver(entry(row, {"##chance"}));
+        const float line = on.user.Mouse().y;
+        on.user.MoveOver(entry(row, part));
+        return std::abs(on.user.Mouse().y - line) < 14;
+    };
+    const auto goes = [&](const std::string& row) {
+        on.user.MoveOver(entry(row, {"###what"}));
+        for (int i = 0; i < 100; ++i) {
+            if (context->HoveredId == IdOf(entry(row, {"###field.go"}))) return true;
+            on.user.MoveBy(4);
+        }
+        return false;
+    };
+    CHECK(HowOften("個数") == 1);
+    CHECK(isInLine("0", {"count", "##least"}));
+    CHECK(goes("0"));
+    CHECK_FALSE(goes("3")); // nothing
+    // Which one was changed is seen, and what cannot be is said once.
+    on.user.Enter(entry("0", {"##chance"}), "50");
+    on.user.Tap(KeyCode::Enter);
+    on.user.Settle();
+    CHECK(Has(IM_COL32(157, 184, 223, 255))); // the other bars
+    on.user.Enter(entry("0", {"##chance"}), "0");
+    CHECK(HowOften("0% にはできません") == 1);
+    on.user.Tap(KeyCode::Escape);
+    on.Press({"pools", "0", "entries", "1", "###field.go"});
+    CHECK(DataOf(on.user).Place() == "loot/kit.json");
+
+    on.path = "loot/kit.json";
+    CHECK(Says("弾"));
+    CHECK_FALSE(isInLine("0", {"rounds", "###field.fill"}));
+    CHECK(Says("51733"));
+    CHECK(Says("cuont"));
+    CHECK_FALSE(isInLine("3", {"count", "###field.fill"}));
+    on.Press({"pools", "0", "entries", "3", "count", "###field.fill"});
+    CHECK(on.Holds(R"({"weight":1,"item":"nails","count":[1,1]})"));
+    CHECK(isInLine("3", {"count", "##least"}));
 }
 
 TEST_CASE("a weight that is wrong is mended where it is, digit by digit") {
@@ -4763,6 +4838,8 @@ TEST_CASE("a weight that is wrong is mended where it is, digit by digit") {
         {"weight": 0, "item": "nailer", "rounds": [1, 1]}, {"weight": 65, "nothing": true}]}]})");
     OnRecord on(root, "loot/kit.json");
     CHECK(Says("重みを直してください"));
+    on.Press({"pools", "0", "entries", "###field.add"}); // there is no room to make among them
+    CHECK(context->OpenPopupStack.Size == 0);
     on.user.Enter(on.At({"pools", "0", "entries", "0", "##weight"}), "35");
     on.user.Tap(KeyCode::Enter);
     on.user.Settle();
@@ -4860,6 +4937,7 @@ TEST_CASE("in the table one cell is left for another at once, and a new step end
     const std::string nailer = text(kNailer);
     const std::string hands = text(kHands);
     CHECK(HowOften("nailer") == 1); // what tells it from another of its name
+    CHECK_FALSE(IsAnyBold());
     on.user.Enter(damage(kNailer), "24");
     on.user.Enter(damage(kHands), "7");
     on.user.Tap(KeyCode::Escape);
@@ -4867,6 +4945,7 @@ TEST_CASE("in the table one cell is left for another at once, and a new step end
     CHECK(text(kNailer).find("\"shot_damage\":24") != std::string::npos);
     CHECK(text(kHands) == hands);
     CHECK(HowOften("未保存") == 2); // of the data, and under its name
+    CHECK(IsAnyBold());
 
     on.user.Command(KeyCode::Z);
     CHECK(text(kNailer) == nailer);
@@ -4977,6 +5056,46 @@ TEST_CASE("the table is the same for every kind that has a number; a kind withou
     on.Go("loot/loot.json");
     CHECK_FALSE(Says("列の名前を右クリック"));
     CHECK(Says("kit"));
+    on.user.Activate({"page", "records", "###loot/kit.json"});
+    on.user.Settle();
+    CHECK(DataOf(on.user).Place() == "loot/kit.json");
     on.Go("loot/kit.json");
     CHECK(Says("確率をドラッグ・ダブルクリック"));
+}
+
+TEST_CASE("in the table a name and what is under it are whole, a column's name ends where its numbers do, and a file that cannot be read has no numbers") {
+    const auto root = MakeTownWithData("window-table-drawn");
+    WriteFile(ContentFolder(root) / "items/nailer/item.json", "{");
+    OnRecord on(root, "items/nails/item.json");
+    on.user.Activate({"page", "###copy"});
+    on.user.Settle();
+    on.user.Command(KeyCode::A);
+    on.user.Type("nails_of_another_kind");
+    on.user.Tap(KeyCode::Enter);
+    on.user.Settle();
+    on.Go("items/items.json");
+    CHECK(HowOften("{ 50 }") == 2);
+    CHECK_FALSE(Says("元 ")); // it was nothing before
+    const ImGuiTable* table = nullptr;
+    for (int i = 0; i < context->Tables.GetMapSize(); ++i) {
+        const ImGuiTable* const one = context->Tables.TryGetMapData(i);
+        if (one != nullptr && one->LastFrameActive >= context->FrameCount - 1 && (one->Flags & ImGuiTableFlags_Sortable) != 0) table = one;
+    }
+    REQUIRE(table != nullptr);
+    const std::vector<ImRect> letters = LettersIn(*table->InnerWindow);
+    const ImGuiTableColumn& name = table->Columns[0];
+    for (const ImRect& one : letters) {
+        if (one.Min.x < name.WorkMaxX) CHECK(one.Max.x <= name.WorkMaxX + 1);
+    }
+    const auto stack = std::ranges::find_if(table->Columns, [&](const ImGuiTableColumn& one) { return std::string_view(ImGui::TableGetColumnName(table, static_cast<int>(&one - table->Columns.Data))).starts_with("重ねられる数"); });
+    REQUIRE(stack != table->Columns.DataEnd);
+    const float under = table->InnerWindow->InnerRect.Min.y + context->FontSize * 2 + 6;
+    ImRect head{FLT_MAX, FLT_MAX, -FLT_MAX, -FLT_MAX};
+    ImRect numbers = head;
+    for (const ImRect& one : letters) {
+        if (one.Min.x < stack->WorkMinX - 1 || one.Max.x > stack->WorkMaxX + 1) continue;
+        (one.Min.y < under ? head : numbers).Add(one);
+    }
+    CHECK(head.GetHeight() > context->FontSize); // two lines
+    CHECK(std::abs(head.Max.x - numbers.Max.x) < 3);
 }
