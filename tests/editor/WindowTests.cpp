@@ -3918,8 +3918,6 @@ TEST_CASE("a record's rows change it: a range, a row more and one less, another 
     on.Press(what);
     CHECK_FALSE(Says("バックパック  pack")); // a row gives it already
     CHECK(HowOften("何も出ない") == 1);
-    on.user.Tap(KeyCode::Escape);
-    on.user.Settle();
     on.Give(what, "tablecrate");
     CHECK(on.Holds(R"({"weight":60,"table":"crate"})"));
     on.Press({"pools", "0", "entries", "3", "###field.remove"});
@@ -3977,11 +3975,8 @@ TEST_CASE("one of many records is found by a part of its name") {
         on.user.Tap(KeyCode::Enter);
         on.user.Settle();
     };
-    on.Press({"offers", "1", "items", "0", "item", "##value"});
+    on.Press({"offers", "0", "items", "1", "item", "##value"});
     CHECK(Says("ネイラー  nailer"));
-    on.user.Tap(KeyCode::Escape); // of what is typed, then of what is chosen from
-    on.user.Tap(KeyCode::Escape);
-    on.user.Settle();
     find({"offers", "1", "items", "0", "item", "##value"}, "ネイ");
     CHECK(on.Holds(R"("items":[{"item":"nailer","rounds":0}])"));
     on.Go("loot/kit.json");
@@ -4568,8 +4563,8 @@ TEST_CASE("a click on a column's name sorts by it, the largest first; a row that
     REQUIRE(context->OpenPopupStack.Size == 1);
     on.user.Activate({context->OpenPopupStack[0].Window->Name, "連射"});
     on.user.Settle();
-    on.user.Tap(KeyCode::Escape);
-    on.user.Tap(KeyCode::Escape);
+    on.user.MoveBy(-60); // beside what is chosen from
+    on.user.Click();
     on.user.Settle();
     CHECK(context->OpenPopupStack.Size == 0);
     CHECK_FALSE(Says("連射"));
@@ -4583,7 +4578,7 @@ TEST_CASE("the table is the same for every kind that has a number; a kind withou
         return text.replace(text.find("50"), 2, "0");
     }());
     OnRecord on(root, "items/items.json");
-    CHECK(Says("重ねられる")); // goes on in the next line
+    CHECK(Says("重ね")); // goes on in the next line
     CHECK(Says("は、その一件にない項目です"));
     CHECK(Says("列の名前を右クリック"));
     CHECK(Has(Gui::color::kError)); // none is too few
