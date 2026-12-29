@@ -3581,7 +3581,10 @@ TEST_CASE("one that is used says where and leads there; one that is not is remov
     user.Settle();
     user.MoveOver({"view", "##list"});
     CHECK(PartOf({"page"}).Rect().Max.y <= user.Mouse().y); // it is on no row of the page
+    user.MoveOver({"page", "###remove"});
+    const float button = user.Mouse().y;
     press({"page", "###remove"});
+    CHECK(PartOf({popup()}).Rect().Min.y > button + context->FontSize); // not over it
     CHECK(Says("使っている所があるので、削除できません"));
     CHECK_FALSE(Says("[ 削除する ]"));
     press({popup(), "###use0"});
