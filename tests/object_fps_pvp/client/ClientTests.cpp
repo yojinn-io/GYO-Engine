@@ -19733,10 +19733,10 @@ TEST_CASE("client: time up: the sky's end shakes the camera alone: what the play
     Setup& setup = *game.setup;
     setup.Shown();
     const K::EntityId own = PW::OwnPlayer(setup.Sim());
-    // As the Match has it, while it plays this leg.
+    // Out of this Client, locked or not.
     const auto sent = [&]() -> std::optional<std::pair<float, float>> {
-        const auto* input = game.Match().Get<PW::PlayerInput>(own);
-        if (input == nullptr || input->present == 0) return std::nullopt;
+        const auto* input = setup.Sim().Get<PW::PlayerInput>(own);
+        if (input == nullptr) return std::nullopt;
         return std::pair{input->yaw, input->pitch};
     };
     const auto camera = [&] { return setup.Client().Get<GYO::Engine::Transform::Transform>(WorldCamera(setup.Client()))->rotation; };
@@ -19757,7 +19757,7 @@ TEST_CASE("client: time up: the sky's end shakes the camera alone: what the play
         furthestSent = std::max(furthestSent, off);
         CHECK_MESSAGE(now == aim, "[pvp-time-up-shake] what is sent, at " << gone());
     }
-    REQUIRE_MESSAGE(furthestSent > 0.0087F, "the premise: the camera is off by " << furthestSent << " while the Match still takes what is sent");
+    REQUIRE_MESSAGE(furthestSent > 0.0087F, "the premise: the camera is off by " << furthestSent << " while there is something sent");
     // Radians, near enough: more than half of the two degrees, and no more than they are.
     CHECK_MESSAGE((furthest > 0.0175F && furthest < 0.035F), "[pvp-time-up-shake] the camera, by " << furthest);
     const auto stands = camera();
@@ -19861,9 +19861,14 @@ TEST_CASE("client: time up: nothing to go on to when it is over: back to waiting
         QuickReconnect(start);
         start.config.net.timeoutAfter = std::chrono::seconds(4);
     };
-    CoopGame game(directory, CoopGame::RaidThenHome(), 0, slower, std::nullopt, 1, EveryArenaUnder("ending", HoldContent(30.0)));
+    CoopGame game(directory, CoopGame::RaidThenHome(), 0, slower, std::nullopt, 1, EveryArenaUnder("ending_shaken", HoldContent(30.0)));
     Setup& setup = *game.setup;
     PC::GamePage after = PC::GamePage::Playing;
+    // How far the camera leans to a side, near enough: the shake alone does that.
+    const auto leans = [&] {
+        const auto camera = setup.Client().Get<GYO::Engine::Transform::Transform>(WorldCamera(setup.Client()))->rotation;
+        return std::abs(GYO::Engine::Math::Rotate(camera, GYO::Engine::Math::Vec3{1.0F, 0.0F, 0.0F}).y);
+    };
     SUBCASE("the settlement does not come") {
         TimeUpIn({&game.Match(), &setup.Sim()}, 3);
         CutLink(setup, true);
@@ -19881,7 +19886,14 @@ TEST_CASE("client: time up: nothing to go on to when it is over: back to waiting
     };
     const auto from = at();
     setup.Next().keys.push_back(Key(I::KeyCode::W));
-    const int frames = FramesOnTimeUp(setup);
+    float leaned = 0.0F;
+    int frames = 0;
+    for (; OnTimeUp(setup) && frames < 200; ++frames) {
+        leaned = leans();
+        setup.Frame();
+    }
+    // While the others are waited for there is no player to look from: the camera is left where it was.
+    CHECK_MESSAGE((leaned > 0.01F && (leans() < 1e-4F) == (after == PC::GamePage::Playing)), "[pvp-time-up-over] off, and level again in the game: " << leaned << ", " << leans());
     CHECK_MESSAGE(GYO::Engine::Math::Length(at() - from) < 0.01F, "[pvp-time-up-lock] the game goes on, the player stays");
     CHECK_MESSAGE((frames >= 63 && frames <= 65), "[pvp-time-up-over] a second: " << frames);
     CHECK_MESSAGE(PageNow(setup) == after, "[pvp-time-up-over]");

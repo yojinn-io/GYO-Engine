@@ -647,7 +647,10 @@ TEST_CASE("sky shader: at the end the eyes shake, their red, green and blue apar
         }
     }
     REQUIRE_MESSAGE(seen.size() > 100, "[pvp-eyes-seen] " << seen.size());
-    const auto at = [&](const double seconds) { return shipped.Draw(views, shipped.With(Moment(shipped, seconds, 900.0).numbers, report)); };
+    const auto of = [&](const std::vector<ShippedSky::View>& some, const double seconds) { return shipped.Draw(some, shipped.With(Moment(shipped, seconds, 900.0).numbers, report)); };
+    const auto at = [&](const double seconds) { return of(views, seconds); };
+    std::array<double, 256> lightOf{};
+    for (std::size_t n = 0; n < lightOf.size(); ++n) lightOf[n] = static_cast<double>(M::DecodeSrgb(static_cast<float>(n) / 255.0F));
     // Of a colour: its light in all of it, and how far to the right of the eyes' middles it is, in half widths, on the mean.
     struct Colour final {
         double light = 0.0;
@@ -657,7 +660,7 @@ TEST_CASE("sky shader: at the end the eyes shake, their red, green and blue apar
         Colour sum;
         for (std::size_t square = 0; square < squares.size(); ++square) {
             for (std::size_t pixel = 0; pixel < kSide * kSide; ++pixel) {
-                const double light = static_cast<double>(M::DecodeSrgb(static_cast<float>(squares[square][pixel * 4 + which]) / 255.0F));
+                const double light = lightOf[squares[square][pixel * 4 + which]];
                 const double x = (static_cast<double>(square % kAcross) - 1.5) * 2.0 * kPart + ((static_cast<double>(pixel % kSide) + 0.5) / kSide * 2.0 - 1.0) * kPart;
                 sum.light += light;
                 sum.aside += light * x;
@@ -675,11 +678,17 @@ TEST_CASE("sky shader: at the end the eyes shake, their red, green and blue apar
     CHECK_MESSAGE((apart[1].light > 0.3 * apart[0].light && apart[2].light > 0.3 * apart[0].light), "[pvp-eyes-apart] " << apart[0].light << ", " << apart[1].light << ", " << apart[2].light);
     CHECK_MESSAGE((apart[0].aside + 0.02 < apart[2].aside && apart[2].aside + 0.02 < apart[1].aside), "[pvp-eyes-apart] " << apart[0].aside << ", " << apart[2].aside << ", " << apart[1].aside);
     CHECK_MESSAGE(at(all - 0.98) == at(all - 0.87), "[pvp-eyes-still] as it is over");
-    // The places jump 20 times a second; the light of all of it does not.
+    // The places jump 20 times a second; the light of all of it, as bright as it is seen, does not: it goes up once, as green
+    // and blue come. Of some of them: a software GPU takes long.
+    std::vector<ShippedSky::View> some;
+    for (std::size_t square = 0; square < views.size(); ++square) {
+        if (square / (kAcross * kAcross) % 5 == 0) some.push_back(views[square]);
+    }
     double before = 0.0;
-    for (double seconds = all - 2.0; seconds < all - 0.9; seconds += 0.05) {
-        const double light = colour(at(seconds), 0).light;
-        if (before > 0.0) CHECK_MESSAGE(std::abs(light / before - 1.0) < 0.1, "[pvp-eyes-flicker] " << light / before << " at " << seconds);
+    for (double seconds = all - 3.5; seconds < all - 0.9; seconds += 0.05) {
+        const Squares now = of(some, seconds);
+        const double light = 0.2126 * colour(now, 0).light + 0.7152 * colour(now, 1).light + 0.0722 * colour(now, 2).light;
+        if (before > 0.0) CHECK_MESSAGE((light / before > 0.9 && (seconds < all - 2.0 || light / before < 1.1)), "[pvp-eyes-flicker] " << light / before << " at " << seconds);
         before = light;
     }
 }

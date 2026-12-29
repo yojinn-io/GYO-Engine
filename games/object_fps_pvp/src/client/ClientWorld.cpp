@@ -831,8 +831,8 @@ K::SystemResult PlaceCamera(K::Res<PW::GameRules> rules, K::Res<PW::LocalUser> u
                             K::Query<K::Read<PW::Owner>, K::Read<PW::CharacterKindId>, K::Read<PW::PlayerBody>> players,
                             K::Query<K::Write<T::Transform>, K::With<EyeCamera>> cameras) {
     // The hit's shake and the sky's (once the time is over) reach the camera only: the view the player controls (its input,
-    // its shots) stays.
-    const present::CameraTilt end = sky->afterLimit && timeUp->since ? present::CameraTiltAt(*sky->afterLimit, timeUp->gone) : present::CameraTilt{};
+    // its shots) stays. The sky's leaves it off: only while there is nothing to aim at.
+    const present::CameraTilt end = sky->afterLimit && page->Current() == GamePage::TimeUp ? present::CameraTiltAt(*sky->afterLimit, timeUp->gone) : present::CameraTilt{};
     const auto look = [&](const PW::PlayerBody& body, const float pitch, const float roll) {
         return Math::Multiply(ViewRotation(PW::FacingOf(body, controls->controls.Yaw()), controls->controls.Pitch() + pitch + end.pitch),
                               Math::MakeQuaternionFromAxisAngle({0.0F, 0.0F, 1.0F}, roll + end.roll));

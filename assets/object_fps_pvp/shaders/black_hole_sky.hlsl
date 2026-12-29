@@ -49,7 +49,7 @@ cbuffer Sky : GYO_MATERIAL_PARAMETERS_REGISTER
     float3 haze_color;     // linear light of the haze at the horizon (the fog's colour), its strength and height
     float haze;
     float haze_height;
-    float eyes;            // the eyes' clock: 0 none, then doubling as the hole does, to 1 as it has taken the sky
+    float eyes;            // the eyes' clock: 0 none, then doubling as the hole does: 1 as it has taken the sky, and on
     float eyes_stare;      // 0: they look about, never at the viewer; 1: all of them at the viewer
     float eyes_shut;       // 1: all shut
     float eyes_shake;      // 0: they are steady, in red; to 1: they shake, their red, green and blue ever further apart
