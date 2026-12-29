@@ -825,7 +825,7 @@ int main(int argc, char** argv) {
         for (const std::string& left : object_fps_pvp::present::SkyProblems(game->arenas, presentation->skies)) {
             Log(GYO::Engine::Base::LogLevel::Warning, root + "/skies/skies.json " + left);
         }
-        auto merchants = PW::LoadMerchants(root, PW::ItemTables{game->weapons, game->items}, error);
+        auto merchants = PW::LoadMerchants(root, *game, error);
         if (!merchants) {
             loaded.error = error;
             return loaded;

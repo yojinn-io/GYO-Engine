@@ -3,6 +3,7 @@
 #include "engine/asset/LoadContext.hpp"
 #include "engine/audio/WavLoader.hpp"
 #include "engine/model/FbxLoader.hpp"
+#include "engine/navigation/NavMeshLoaders.hpp"
 #include "engine/voxel_map/VoxelMapLoaders.hpp"
 
 #include <algorithm>
@@ -18,6 +19,7 @@ namespace Asset = GYO::Engine::Asset;
 namespace Audio = GYO::Engine::Audio;
 namespace Base = GYO::Engine::Base;
 namespace Model = GYO::Engine::Model;
+namespace Navigation = GYO::Engine::Navigation;
 namespace VoxelMap = GYO::Engine::VoxelMap;
 
 template <class Loader>
@@ -70,6 +72,8 @@ Result<std::vector<Asset::DeclaredReference>> CheckAsLoaded(const Asset::Catalog
     if (entry.type == VoxelMap::VoxelRegionLoader::kTypeName) {
         return Declared<VoxelMap::VoxelRegionLoader>(entry, bytes, code);
     }
+    if (entry.type == Navigation::NavMeshLoader::kTypeName) return Declared<Navigation::NavMeshLoader>(entry, bytes, code);
+    if (entry.type == Navigation::NavTileLoader::kTypeName) return Declared<Navigation::NavTileLoader>(entry, bytes, code);
     return std::vector<Asset::DeclaredReference>{};
 }
 

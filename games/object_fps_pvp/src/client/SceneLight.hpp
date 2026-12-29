@@ -4,10 +4,12 @@
 // it, its things drawn with materials that take light; any other arena's things show their own colours, as they are.
 // Every leg builds the Frame World anew, so the light is the new arena's without a switch of its own.
 //
-//   prepare       PrepareSceneLight  the sky's two light pictures asked for, with the game's other assets
+//   prepare       PrepareSceneLight  the sky's two light pictures asked for, each look's of a sky that changes with the
+//                                    round, with the game's other assets
 //                 LitCamera          on each camera that draws the arena's things
-//   Main/Update   LightCameras       once both pictures are there, the sky's light on every LitCamera (one made later
-//                                    too); one that did not load: an even light instead, told once
+//   Main/Update   LightCameras       once the pictures are there, the sky's light on every LitCamera (one made later
+//                                    too), and as the round goes on, the mix of the two looks it is between; one that did
+//                                    not load: an even light instead, told once
 //   spawning      MaterialOf         the material of each thing of the arena's
 
 #include "object_fps_pvp/present/Skies.hpp"
@@ -23,7 +25,7 @@
 #include "engine/render/Drawables.hpp"
 #include "engine/voxel_map/VoxelMap.hpp"
 
-#include <optional>
+#include <vector>
 
 namespace object_fps_pvp::client {
 
@@ -45,13 +47,18 @@ void LightWholeView(const Insert& insert) {
     insert(GYO::Engine::Render::DepthPrepass{});
 }
 
-// The arena's light (a Resource). What waits for the game's assets waits for its pictures (empty: it has none).
-struct SceneLight final {
-    static constexpr bool kInSummary = false;
-    // None: the arena is not lit.
-    std::optional<present::SkyLight> light;
+// The two pictures of one look's light.
+struct LightPictures final {
     GYO::Engine::Asset::Handle<GYO::Engine::Image::ImageData> diffuse;
     GYO::Engine::Asset::Handle<GYO::Engine::Image::ImageData> specular;
+};
+
+// The arena's light (a Resource). What waits for the game's assets waits for its pictures.
+struct SceneLight final {
+    static constexpr bool kInSummary = false;
+    // The looks of its sky (one: a sky that does not change; empty: the arena is not lit), and each one's pictures.
+    std::vector<present::SkyLook> looks;
+    std::vector<LightPictures> pictures;
     // The sky's: the light comes from where the sky shows it.
     GYO::Engine::Math::Quaternion rotation{};
     present::SurfaceSettings surfaces;

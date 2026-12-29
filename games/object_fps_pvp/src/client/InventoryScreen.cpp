@@ -783,7 +783,7 @@ K::SystemResult AskItemOps(K::MessageReader<Ui::UiAction> actions, K::Res<Client
 // gone (taken by another, out of reach), once the Match has taken the E that opened it; Esc with the count box open
 // closes the box only, during a drag ends the drag only (nothing asked), and with a pack's window open closes the window only.
 // The own player hurt closes it too, whatever it shows (the user's 2026-12-25), its death with it: the page opens only
-// while the player is alive (OpenInventory), so a death under it is always seen as HP lost. Asked first: it is said for
+// while the player is alive (OpenInventory), so a death under it is always seen (OwnHurt). Asked first: it is said for
 // one frame, so an Esc of that frame that only closed the count box would leave the page open.
 // Before the frame's picking events: the keys are about the gestures as the frame found them (picking may end the drag
 // in the same frame).

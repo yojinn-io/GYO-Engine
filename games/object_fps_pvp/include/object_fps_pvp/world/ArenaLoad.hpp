@@ -4,12 +4,14 @@
 // 2 and 15.6): the map's index is requested from the Product's asset store, which reads the regions the index names;
 // once every region is there and the whole map is valid, what the World makes of it (the Match's walls, a Client's
 // pictures) is made on a worker, and the World holds its generation until then. A World that fails to read its map
-// stays generating and says why (MapLoad): what to do about it is the program's.
+// stays generating and says why (MapLoad): what to do about it is the program's. The authority reads the surfaces its
+// monsters walk on (sim::ArenaNav) with the map, in the same wait and for the same reasons.
 
 #include "object_fps_pvp/world/Components.hpp"
 
 #include "engine/asset/AssetExecutor.hpp"
 #include "engine/asset/Handle.hpp"
+#include "engine/navigation/NavMeshLoaders.hpp"
 #include "engine/voxel_map/VoxelMapLoaders.hpp"
 #include "engine/world_asset/AssetView.hpp"
 
@@ -40,7 +42,7 @@ struct MapLoad final {
     std::uint32_t done = 0;
     std::uint32_t total = 0;
     MapStage stage = MapStage::Reading;
-    // Failed: why (a region missing or not the index's, a spawn inside a wall).
+    // Failed: why (a region missing or not the index's, a spawn inside a wall, a surface baked from another map).
     std::string failure;
 
     friend bool operator==(const MapLoad&, const MapLoad&) = default;
@@ -60,6 +62,17 @@ struct MapReading final {
 };
 [[nodiscard]] MapReading ReadMap(const GYO::Engine::WorldAsset::AssetView& view,
                                  const GYO::Engine::Asset::Handle<GYO::Engine::VoxelMap::VoxelMapAsset>& map);
+
+// What a World's asset view has of a baked surface now, as MapReading: once complete, index and tiles (one per index entry,
+// in index order) point into the view. Whether it is one surface is NavMesh::Build's to say.
+struct SurfaceReading final {
+    bool complete = false;
+    const GYO::Engine::Navigation::NavMeshDocument* index = nullptr;
+    std::vector<const GYO::Engine::Navigation::NavTileDocument*> tiles;
+    std::string failure;
+};
+[[nodiscard]] SurfaceReading ReadSurface(const GYO::Engine::WorldAsset::AssetView& view,
+                                         const GYO::Engine::Asset::Handle<GYO::Engine::Navigation::NavMeshAsset>& surface);
 
 // A value made on an executor and taken by a System once it is there (Bevy's Task, polled each frame:
 // bevy/examples/async_tasks/async_compute.rs:66, :128). Without an executor it is made at once, on the caller's thread.

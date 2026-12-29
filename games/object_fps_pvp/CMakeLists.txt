@@ -52,6 +52,7 @@ gyo_game_add_library(logic OUT_TARGET object_fps_pvp_logic
     src/present/Overhead.cpp
     src/present/RoundTexts.cpp
     src/present/Skies.cpp
+    src/present/SkyCourse.cpp
     src/present/Surfaces.cpp
     src/present/SoundCues.cpp
     src/present/UiLines.cpp
@@ -66,6 +67,7 @@ gyo_game_add_library(logic OUT_TARGET object_fps_pvp_logic
     src/sim/DamageRules.cpp
     src/sim/DeathRules.cpp
     src/sim/DepartureRules.cpp
+    src/sim/EffectDefinition.cpp
     src/sim/EquipmentSlotsJson.cpp
     src/sim/ItemDefinition.cpp
     src/sim/MeleeAttack.cpp
@@ -96,7 +98,7 @@ target_include_directories(${object_fps_pvp_character} PRIVATE "${CMAKE_CURRENT_
 
 gyo_game_add_library(world OUT_TARGET object_fps_pvp_world
     PUBLIC_LIBRARIES ${object_fps_pvp_character} GYO::Kernel GYO::Orchestration GYO::WorldTime GYO::Rollback
-        GYO::Authority GYO::EntityIds GYO::Net GYO::Transform GYO::Physics3d GYO::Portal GYO::VoxelMap GYO::Asset GYO::WorldAsset GYO::Json
+        GYO::Authority GYO::EntityIds GYO::Net GYO::Transform GYO::Physics3d GYO::Portal GYO::VoxelMap GYO::Navigation GYO::Asset GYO::WorldAsset GYO::Json
     PRIVATE_LIBRARIES GYO::IO
     SOURCES
     src/data/ArenaMap.cpp
@@ -136,6 +138,7 @@ gyo_game_add_library(world OUT_TARGET object_fps_pvp_world
     src/world/Search.cpp
     src/world/ItemRequests.cpp
     src/world/SceneKinds.cpp
+    src/world/Effects.cpp
     src/world/Expeditions.cpp
     src/world/Rules.cpp
     src/world/Interaction.cpp
@@ -150,7 +153,8 @@ gyo_game_add_library(world OUT_TARGET object_fps_pvp_world
     src/world/SceneBindings.cpp
     src/world/Sight.cpp
     src/world/Switches.cpp
-    src/world/WalkBody.cpp)
+    src/world/WalkBody.cpp
+    src/world/WalkableGround.cpp)
 # The rule layers and the team rule files are read with the game's JSON helpers (src/data/JsonFields.hpp, in the logic library).
 target_include_directories(${object_fps_pvp_world} PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
 # PvpWorld.cpp's Systems and their templates pass MSVC's section limit of an object file (C1128).
@@ -213,8 +217,10 @@ gyo_game_add_library(client OUT_TARGET object_fps_pvp_client
     src/client/SettingsInForce.cpp
     src/client/SettingsPage.cpp
     src/client/Settings.cpp
+    src/client/SkyCourseView.cpp
     src/client/SkyView.cpp
     src/client/SoloScreen.cpp
+    src/client/TimeUpPage.cpp
     src/client/WireShapes.cpp
     src/client/WornSave.cpp)
 target_include_directories(${object_fps_pvp_client} PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
