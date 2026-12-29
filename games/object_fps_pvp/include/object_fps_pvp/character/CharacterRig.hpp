@@ -99,7 +99,8 @@ struct CharacterRig final {
 
 // Reads the model of a kind under root (the game's asset directory) and what animates it, with how it holds each of the
 // weapons (the weapon table, read: sim::ParseWeapon). kind: the kind as its character.json says (ParseCharacter);
-// characterText: that file, whose model members are read here. nullopt with error naming the file and what was wrong:
+// characterText: that file, whose model members are read here. nullopt with refusal, its path only a
+// weapon's (what is wrong is that file's: its rules, its hold), its detail naming any other file:
 // presentation.json not read (sim::ParsePresentation), its gait's clips not in the models; a weapon's rules not in the
 // catalog or not read (Animation::ParseRules), its hold no value of the profile's equipment; a library the catalog does not name,
 // a clip or node the files name that the models do not have, a library that leaves a body node unanimated that
@@ -107,7 +108,7 @@ struct CharacterRig final {
 // the masks not read or refused (Animation::Compile, AnimationModel::BuildMasks, AnimationModel::Bind), or naming a
 // dimension, parameter, clock or variant the game does not give or leaving out one it gives.
 [[nodiscard]] std::optional<CharacterRig> LoadCharacterRig(const std::string& root, const CharacterDefinition& kind, std::string_view characterText,
-                                                           const std::vector<sim::WeaponDefinition>& weapons, std::string& error);
+                                                           const std::vector<sim::WeaponDefinition>& weapons, data::FileRefusal& refusal);
 
 // What posing a body takes besides the body's fades, sized for the character once (MakeBodyPoser) and reused: posing
 // then allocates nothing but the model-space matrices the first time.

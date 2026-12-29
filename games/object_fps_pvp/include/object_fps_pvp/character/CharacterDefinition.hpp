@@ -4,6 +4,7 @@
 // and hitbox.json, and the table of them (characters/characters.json). What every kind has is here, with no model needed;
 // the model and its animation are the rig's (character/CharacterRig.hpp), which a kind may go without.
 
+#include "object_fps_pvp/data/Refusal.hpp"
 #include "object_fps_pvp/sim/BodyParts.hpp"
 #include "object_fps_pvp/sim/BodySize.hpp"
 #include "object_fps_pvp/sim/CharacterStats.hpp"
@@ -138,9 +139,12 @@ struct CharacterTable final {
 };
 
 // Reads every kind of the list under root (the game's asset directory), with how a kind with a model holds each of the
-// weapons (LoadCharacterRig). nullopt with error naming the kind, the file and what was wrong: the list, a character.json
+// weapons (LoadCharacterRig). nullopt with refusal, of the list, a weapon or a kind's folder: a character.json
 // (ParseCharacter), a rig or a hitbox.json not read, or a kind without a model with a shape that is not a box (only
 // boxes are drawn).
+[[nodiscard]] std::optional<CharacterTable> LoadCharacters(const std::string& root, const std::vector<sim::WeaponDefinition>& weapons,
+                                                           data::FileRefusal& refusal);
+// ... with error: the refusal's path under root, and its detail.
 [[nodiscard]] std::optional<CharacterTable> LoadCharacters(const std::string& root, const std::vector<sim::WeaponDefinition>& weapons,
                                                            std::string& error);
 
