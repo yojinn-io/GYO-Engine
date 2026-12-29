@@ -473,6 +473,24 @@ TEST_CASE("world: monster loot: on the ground it lies under the monster and arou
         const Math::Vec3 at = world.Get<PW::OnGround>(id)->position;
         CHECK_MESSAGE((at.x >= 0.0F && at.x <= 20.0F && at.z >= 0.0F && at.z <= 20.0F), "[ml-ground] inside: " << At(at));
     }
+    // A pack is a thing of its own, empty or not: looked into and left alone it stays until its time.
+    LootMatch looked(Leaving("known", 60.0, kOne, PW::LootPlace::Ground));
+    Slay(looked.World(), OutOf(looked.World()));
+    looked.Run(2);
+    K::EntityId pack = 0;
+    for (const K::EntityId id : looked.World().Keys<PW::OnGround>()) {
+        if (looked.World().Get<PW::Item>(id)->definition == looked.pack) pack = id;
+    }
+    REQUIRE(pack != 0U);
+    const K::EntityId looker = looked.Carrying({}, looked.World().Get<PW::OnGround>(pack)->position + Math::Vec3{0.0F, 0.0F, -0.9F});
+    looked.Run(2);
+    looked.Use(looker, pack);
+    looked.Run(10);
+    REQUIRE((looked.SearchOf(looker).holder == pack && looked.RevealedTo(looker).Done(pack)));
+    looked.Stand(looker, {5.0F, 0.0F, 3.0F});
+    looked.Run(5);
+    REQUIRE(looked.SearchOf(looker).holder == 0U);
+    CHECK_MESSAGE(looked.World().Alive(pack), "[ml-ground-emptied]");
     LootMatch stays(Leaving("known", std::nullopt, kOne, PW::LootPlace::Ground));
     Slay(stays.World(), OutOf(stays.World()));
     stays.Run(static_cast<int>(Ticks(4.0)));
