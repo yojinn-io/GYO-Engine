@@ -641,8 +641,8 @@
     "save-loadout-declaration 8.2"
    ],
    "file": "games/object_fps_pvp/src/client/Save.cpp",
-   "find": "    save.record.deaths += deaths;\n    save.body.items.assign(now.begin(), now.end());\n",
-   "replace": "    save.body.items.assign(now.begin(), now.end());\n",
+   "find": "    save.record.deaths += game.deaths;\n}\n\n} // namespace",
+   "replace": "}\n\n} // namespace",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: save: the single player's refused entries*",
    "expect": "sv-solo-record"
@@ -797,8 +797,8 @@
     "save-loadout-declaration 8.2"
    ],
    "file": "games/object_fps_pvp/src/client/Save.cpp",
-   "find": "    save.record.deaths += deaths;\n    save.body.match.reset();",
-   "replace": "    save.record.deaths += deaths;",
+   "find": "    save.record.deaths += game.deaths;\n    save.body.match.reset();",
+   "replace": "    save.record.deaths += game.deaths;",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: save: a settled game written back*",
    "expect": "sv-settle-entry-cleared"
@@ -1006,8 +1006,8 @@
     "save-loadout-declaration 17.11"
    ],
    "file": "games/object_fps_pvp/src/client/Save.cpp",
-   "find": "    if (save.body.match->received) save.record.deaths += deaths + 1;\n    save.body.match.reset();\n",
-   "replace": "    if (save.body.match->received) save.record.deaths += deaths + 1;\n",
+   "find": "save.record.deaths += game.deaths + game.games;\n    save.body.match.reset();\n",
+   "replace": "save.record.deaths += game.deaths + game.games;\n",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: resume: the menu's leave*",
    "expect": "ks-leave-entry-cleared"
@@ -1102,19 +1102,6 @@
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: training: a multiplayer*",
    "expect": "pvp-train-"
-  },
-  {
-   "id": "pvp-train-leave-writes",
-   "what": "a multiplayer game that took nothing writes its deaths on leaving",
-   "guards": [
-    "safehouse-phase1-declaration 2.5"
-   ],
-   "file": "games/object_fps_pvp/src/client/GameEnd.cpp",
-   "find": "    if (origin->screen != Screen::MultiGame || !origin->takesCarried || !next || next->screen == Screen::MultiGame ||",
-   "replace": "    if (origin->screen != Screen::MultiGame || !next || next->screen == Screen::MultiGame ||",
-   "target": "gyo_object_fps_pvp_client_tests",
-   "cases": "client: training: a multiplayer*",
-   "expect": "pvp-train-leave-writes"
   },
   {
    "id": "pvp-hand-in-list-at-entry",
@@ -1553,8 +1540,8 @@
     "pvp-extraction-loop declaration 5.1 J7"
    ],
    "file": "games/object_fps_pvp/src/client/Save.cpp",
-   "find": "    save.record.deaths += deaths;\n}\n\nvoid TakeReceipt",
-   "replace": "    save.record.deaths += deaths;\n    save.body.items.clear();\n}\n\nvoid TakeReceipt",
+   "find": "{ AddToRecord(save, game); }",
+   "replace": "{\n    AddToRecord(save, game);\n    save.body.items.clear();\n}",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: extraction: a single player who dies*",
    "expect": "pvp\\-extract\\-solo\\-kept"
@@ -1580,8 +1567,8 @@
     "pvp-extraction-loop declaration 5.1 J9"
    ],
    "file": "games/object_fps_pvp/src/client/GameEnd.cpp",
-   "find": "    if (!written || (!stays && !home)) {",
-   "replace": "    if (!written) LeaveRoom(*origin, gateway);\n    if (!written || (!stays && !home)) {",
+   "find": "    if (!written || (!stays && !after)) {",
+   "replace": "    if (!written) LeaveRoom(*origin, gateway);\n    if (!written || (!stays && !after)) {",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: extraction: survival: a settlement that cannot be written*",
    "expect": "pvp\\-extract\\-survival\\-unwritten"

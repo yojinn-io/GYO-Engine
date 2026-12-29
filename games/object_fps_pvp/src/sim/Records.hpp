@@ -10,7 +10,8 @@ namespace object_fps_pvp::sim {
 [[nodiscard]] data::RecordNote WeaponRecord();
 [[nodiscard]] data::RecordNote ItemRecord();
 
-// The weapon table's file, which an item's weapon is named in.
+// Where the weapons and the items are listed: what a field that names one says.
 [[nodiscard]] data::ContentList WeaponFiles();
+[[nodiscard]] data::ContentList ItemFiles();
 
 } // namespace object_fps_pvp::sim
