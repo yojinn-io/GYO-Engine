@@ -281,6 +281,8 @@ struct RoomChoices final {
 // What the player reads for a player (display-name declaration 5.3): the name they signed in with, or "Player <userId>"
 // when they have none. The room and the game's overhead labels show the same words.
 [[nodiscard]] std::string PlayerLabel(const present::UiLines& lines, std::uint64_t userId, std::string_view name);
+// A status with a note after it (an empty status: the note alone).
+[[nodiscard]] std::string WithNote(const present::UiLines& lines, std::string status, const std::string& note);
 
 // Whether the Sim World plays (connects) in this screen; whether the Solo World plays.
 [[nodiscard]] bool SimPlays(Screen screen) noexcept;

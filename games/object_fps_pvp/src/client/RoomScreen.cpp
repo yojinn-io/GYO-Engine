@@ -197,12 +197,12 @@ Ui::UiList PlatesOf(const present::UiLines& lines, const RoomState& state, const
     return plates;
 }
 
-// What the room waits for, in the player's words.
-std::string WaitingText(const present::UiLines& lines, const RoomState& state, const std::uint64_t self) {
-    if (!state.room) return Tell(lines, UiLine::RoomReading);
-    if (!ReadyOf(state, self)) return Tell(lines, UiLine::RoomPressReady);
-    if (!OwnerOf(state, self)) return Tell(lines, UiLine::RoomWaitOwner);
-    return Tell(lines, AllReady(state) ? UiLine::RoomAllReady : UiLine::RoomWaitOthers);
+// What the room waits for.
+UiLine WaitingLine(const RoomState& state, const std::uint64_t self) {
+    if (!state.room) return UiLine::RoomReading;
+    if (!ReadyOf(state, self)) return UiLine::RoomPressReady;
+    if (!OwnerOf(state, self)) return UiLine::RoomWaitOwner;
+    return AllReady(state) ? UiLine::RoomAllReady : UiLine::RoomWaitOthers;
 }
 
 void ShowRoom(const present::UiLines& lines, const RoomState& state, const std::uint64_t self, Ui::UiBindings& bindings) {
@@ -226,7 +226,7 @@ void ShowRoom(const present::UiLines& lines, const RoomState& state, const std::
     bindings.Set("main", owner ? std::string("開始") : ready);
     // The status line: the player's last word, else a read gone wrong, else the last start's failure, else what the room
     // waits for.
-    std::string status = WaitingText(lines, state, self);
+    std::string status = Tell(lines, WaitingLine(state, self));
     if (state.said) {
         status = *state.said;
     } else if (!state.problem.empty()) {
@@ -472,10 +472,10 @@ K::SystemResult RoomGateway(K::Res<WT::RealTime> time, K::Res<InterfaceLines> in
         return {};
     }
     const bool known = room.room.has_value();
-    const std::string waited = WaitingText(lines, room, self);
+    const UiLine waited = WaitingLine(room, self);
     if (Judge(lines, room, *result, self, now, request.Get(), roots) || room.starting) return {};
     // Someone got ready, or came: the word on the player's last action gives way to what the room waits for now.
-    if (known && result->tag == "room" && WaitingText(lines, room, self) != waited) room.said.reset();
+    if (known && result->tag == "room" && WaitingLine(room, self) != waited) room.said.reset();
     if (auto shown = bindings.GetMut<Ui::UiBindings>(kScreenRoot)) ShowRoom(lines, room, self, *shown);
     return {};
 }
@@ -510,11 +510,7 @@ void BuildRoom(O::WorldSetup& setup, const ScreenChange& change, const GatewayCo
         state.savePath = SavePath(context.dataDirectory);
         const auto save = ReadSave(state.savePath);
         state.gear = GearOf(lines, save, *game);
-        std::string told = change.status;
-        if (!save) {  // why the page cannot say the gear
-            const std::string why = SaveText(lines, save.error());
-            told = told.empty() ? why : Tell(lines, UiLine::StatusNote, {{"status", told}, {"note", why}});
-        }
+        std::string told = WithNote(lines, change.status, save ? std::string() : SaveText(lines, save.error()));  // (why the page cannot say the gear)
         if (!told.empty()) state.said = std::move(told);
         const auto* gateway = w.Resource<GatewayClient>();
         state.roomDocument = PlaceScreenDocument(w, RoomDocument(), "room", RoomBindings(lines, state, gateway != nullptr ? SelfOf(*gateway) : 0), {});

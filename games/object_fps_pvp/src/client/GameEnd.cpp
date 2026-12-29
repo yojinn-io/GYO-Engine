@@ -52,12 +52,6 @@ struct SoloEntry final {
     std::string problem{};
 };
 
-// A status with a note after it (an empty status: the note alone).
-std::string WithNote(const present::UiLines& lines, std::string status, const std::string& note) {
-    if (note.empty()) return status;
-    return status.empty() ? note : Tell(lines, UiLine::StatusNote, {{"status", std::move(status)}, {"note", note}});
-}
-
 // Single player: once the Solo World's player is made from the list it entered with, the entries the entry refused move
 // from the save's carried list to its stash, in one write (none refused: no write). A write that fails is logged and
 // not tried again here: the settlement does it in its own write when the player is taken out (EndSoloGame), and a game
