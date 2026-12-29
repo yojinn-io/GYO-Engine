@@ -260,6 +260,31 @@ TEST_CASE("PvP spatial gains pan by bearing with constant power and fall off wit
     CHECK(here.left == doctest::Approx(here.right));
 }
 
+TEST_CASE("PvP spatial gains are ones the mixer takes, from whichever side a sound comes") {
+    SoundSettings::Spatial settings;
+    settings.referenceDistance = 2;
+    settings.minimumGain = 0.1F;
+    // All round the listener, and closely about each of its four sides, where a gain comes to 0; near and far.
+    std::vector<float> bearings;
+    for (int i = 0; i < 3600; ++i) bearings.push_back(static_cast<float>(i) * 0.0017453293F);
+    for (const float side : {0.0F, 1.5707964F, 3.1415927F, 4.712389F}) {
+        for (int i = -100; i <= 100; ++i) bearings.push_back(side + static_cast<float>(i) * 1e-5F);
+    }
+    std::size_t refused = 0;
+    StereoGains worst{};
+    for (const float yaw : {0.0F, 0.7F, -2.5F}) {
+        for (const float metres : {0.5F, 1.0F, 30.0F}) {
+            for (const float bearing : bearings) {
+                const auto gains = SpatialGains({0, 0, 0}, yaw, {metres * std::sin(yaw + bearing), 0, metres * std::cos(yaw + bearing)}, 1, settings);
+                if (GYO::Engine::Audio::IsValidGain(gains.left) && GYO::Engine::Audio::IsValidGain(gains.right)) continue;
+                ++refused;
+                worst = gains;
+            }
+        }
+    }
+    CHECK_MESSAGE(refused == 0U, "[pvp-sound-side] " << refused << " refused, the last " << worst.left << " " << worst.right);
+}
+
 TEST_CASE("PvP footstep tracker steps every stride on the ground and lands once") {
     SoundSettings settings = ProductSettings();
     settings.footsteps = SoundSettings::Footsteps{.strideDistance = 1, .teleportDistance = 2};

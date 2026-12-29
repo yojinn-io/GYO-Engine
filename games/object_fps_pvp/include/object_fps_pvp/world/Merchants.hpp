@@ -24,6 +24,8 @@
 
 namespace object_fps_pvp::world {
 
+struct GameContent;
+
 // A line a merchant says: its id and its words.
 struct MerchantLine final {
     std::string line;
@@ -63,7 +65,7 @@ struct MerchantContent final {
 
 // The merchants under the content root (merchants/merchants.json and the files it names, relative to it): nullopt
 // with error naming the file and what is wrong; also two merchants with one id, and a line id whose text is another one
-// in an item or in another merchant.
-[[nodiscard]] std::optional<MerchantContent> LoadMerchants(const std::string& root, const ItemTables& tables, std::string& error);
+// in the game's content (an effect, an item) or in another merchant.
+[[nodiscard]] std::optional<MerchantContent> LoadMerchants(const std::string& root, const GameContent& content, std::string& error);
 
 } // namespace object_fps_pvp::world

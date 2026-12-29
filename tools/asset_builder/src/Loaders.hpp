@@ -12,8 +12,8 @@
 
 // Reading a registered file as the game reads it, through the loaders of the Engine's Modules: "sound" with the audio
 // Module's WavLoader, "model" with the model Module's FbxLoader under the entry's settings, "voxel_map" and
-// "voxel_region" with the voxel_map Module's loaders. The builder links these only; another type is registered by the
-// catalog's rules alone.
+// "voxel_region" with the voxel_map Module's loaders, "nav_mesh" and "nav_tile" with the navigation Module's. The builder
+// links these only; another type is registered by the catalog's rules alone.
 namespace asset_builder::detail {
 
 // The entry's file bytes load as its type's loader loads them, and the entry's format is the loader's: the references

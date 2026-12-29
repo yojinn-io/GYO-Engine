@@ -240,6 +240,7 @@ TEST_CASE("PvP sky course: the looks after the limit are read, and go on from th
     const auto scale = [&](const float moment) { return LightScaleAt(at(moment).looks, at(moment).place); };
     const auto density = [&](const float moment) { return FogOf(sky.fog, sky.afterLimit, moment)->density; };
     CHECK_MESSAGE((size(0.5F) == 1.0 && scale(0.5F) == 1.0F), "[pvp-after-limit-mix] the round's");
+    CHECK_MESSAGE((at(0.5F).looks.data() == sky.course.data() && density(0.45F) == doctest::Approx(0.015F)), "[pvp-after-limit-mix] not yet the last one's");
     CHECK_MESSAGE((size(1.0F) == 1.0 && scale(1.0F) == 1.0F && density(1.0F) == 0.02F), "[pvp-after-limit-mix] from the last look");
     CHECK_MESSAGE((size(1.25F) == doctest::Approx(1.625) && scale(1.25F) == 0.75F && density(1.125F) == doctest::Approx(0.04F)), "[pvp-after-limit-mix]");
     CHECK_MESSAGE((size(1.5F) == 3.0 && size(1.75F) == doctest::Approx(5.4375) && scale(1.75F) == 0.25F), "[pvp-after-limit-mix]");

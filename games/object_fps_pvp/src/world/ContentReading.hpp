@@ -5,6 +5,8 @@
 
 #include "data/ContentList.hpp"
 #include "object_fps_pvp/data/Refusal.hpp"
+#include "object_fps_pvp/sim/EffectDefinition.hpp"
+#include "object_fps_pvp/sim/ItemDefinition.hpp"
 #include "object_fps_pvp/world/ContentRead.hpp"
 #include "object_fps_pvp/world/ItemTables.hpp"
 #include "object_fps_pvp/world/LootTables.hpp"
@@ -69,6 +71,11 @@ private:
 
 [[nodiscard]] const std::string& IndexOf(const data::ContentList& list);
 
+// lines, of each of these: the lines of the content read before, which its own are held against and join.
+
+// effects/effects.json and the effects it lists. False: the reading stopped, for the first that is wrong.
+[[nodiscard]] bool ReadEffects(ContentReading& reading, std::vector<sim::EffectDefinition>& effects, sim::LineTexts& lines);
+
 struct LootTablesRead final {
     std::vector<LootTable> tables;
     std::vector<UnreadTable> unread;
@@ -79,7 +86,7 @@ struct LootTablesRead final {
 // that did not read.
 [[nodiscard]] std::uint32_t LootTableNamed(std::span<const LootTable> tables, std::span<const UnreadTable> unread, std::string_view id,
                                            const std::string& missing);
-// merchants/merchants.json and the merchants it lists: each of them, its lines against the items' and the others' before it.
-[[nodiscard]] MerchantContent ReadMerchants(ContentReading& reading, const ItemTables& tables);
+// merchants/merchants.json and the merchants it lists: each of them, whatever the others are.
+[[nodiscard]] MerchantContent ReadMerchants(ContentReading& reading, const ItemTables& tables, sim::LineTexts& lines);
 
 } // namespace object_fps_pvp::world

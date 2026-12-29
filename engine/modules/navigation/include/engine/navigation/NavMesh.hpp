@@ -105,17 +105,15 @@ private:
     std::vector<std::uint32_t> firstFloorUnder_{0};
 };
 
-// How far the walkable surface may be from a given point, in world units, sideways and up or down. The default asks
-// for a point exactly on the floor, which rounding seldom leaves: give a little of both, and up and down as much as
-// what asks may be off the floor under it (Body().maxStep where it is half over a step).
+// How far the walkable surface may be from a given point, in world units, sideways and up or down. 0 asks for a point
+// exactly on the floor, which rounding seldom leaves: give a little of both, and up and down as much as what asks may be
+// off the floor under it (Body().maxStep where it is half over a step).
 struct SearchReach final {
     float horizontal = 0.0F;
     float vertical = 0.0F;
 };
 
 struct PathOptions final {
-    // For the start and the goal.
-    SearchReach reach;
     // How many polygons the search may look at before it stops; 0 for no limit.
     std::uint32_t maxPolygons = 0;
 };
@@ -143,9 +141,11 @@ struct Path final {
     // The start (on the surface), every turn, and the end, which is left out where it is the start. A body goes straight
     // from each to the next.
     std::vector<Math::Vec3> points;
-    // The sum of the straight parts, heights included.
+    // The sum of the straight parts, sideways: what a body walks that goes up a step no slower than over the flat.
     float length = 0.0F;
     PathEnd end = PathEnd::Goal;
+    // How many polygons the search looked at, which is most of what it cost: for whoever shares a time among many.
+    std::uint32_t lookedAt = 0;
 };
 
 // The working memory of FindPath, kept between calls so that a search does not allocate it again. It holds no answer; two
@@ -158,7 +158,7 @@ public:
     PathSearch& operator=(PathSearch&&) noexcept;
 
 private:
-    friend NavigationResult<Path> FindPath(const NavMesh&, PathSearch&, Math::Vec3, Math::Vec3, const PathOptions&);
+    friend NavigationResult<Path> FindPath(const NavMesh&, PathSearch&, Math::Vec3, Math::Vec3, SearchReach, const PathOptions&);
     struct Memory;
     std::unique_ptr<Memory> memory_;
 };
@@ -173,8 +173,9 @@ private:
 // The path from start to goal: A* over the polygons by their sideways length, straightened (the funnel). It is short, not
 // proven shortest: the search goes through one point of each side, where the way to the goal would be shortest. A goal that
 // cannot be reached is an answer (Path::end), not an error. StartNotWalkable or GoalNotWalkable when there is no walkable
-// point within reach of one, InvalidQuery as for NearestPoint.
+// point within reach of one, InvalidQuery as for NearestPoint. The reach is for both, and is asked for: how far is far
+// enough goes by the body that asks, which this does not know.
 [[nodiscard]] NavigationResult<Path> FindPath(const NavMesh& mesh, PathSearch& search, Math::Vec3 start, Math::Vec3 goal,
-                                              const PathOptions& options);
+                                              SearchReach reach, const PathOptions& options = {});
 
 } // namespace GYO::Engine::Navigation

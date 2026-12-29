@@ -10,6 +10,7 @@
 #include "../world/WorldTestSupport.hpp"
 #include "client/FrameEntities.hpp"
 #include "client/GameEnd.hpp"
+#include "client/OwnHurt.hpp"
 #include "client/Pages.hpp"
 #include "client/SceneLight.hpp"
 #include "client/SkyView.hpp"
@@ -35,6 +36,7 @@
 #include "object_fps_pvp/client/Save.hpp"
 #include "object_fps_pvp/world/CarriedWire.hpp"
 #include "object_fps_pvp/world/Containers.hpp"
+#include "object_fps_pvp/world/Effects.hpp"
 #include "object_fps_pvp/world/Fixtures.hpp"
 #include "object_fps_pvp/world/Interaction.hpp"
 #include "object_fps_pvp/world/ItemTree.hpp"
@@ -13486,7 +13488,8 @@ namespace {
 // takes nothing, as armour may make one).
 void HitOwn(K::World& match, const K::EntityId own, const std::uint32_t milli) {
     match.GetMut<PW::HitLog>(own)->hits.push_back(PW::Hit{TickOf(match), PlayerOf(match, 2), object_fps_pvp::test::PartNamed("body")});
-    if (milli != 0) match.GetMut<PW::PlayerCombat>(own)->hp -= milli;
+    auto combat = match.GetMut<PW::PlayerCombat>(own);
+    PW::StruckTo(*combat, combat->hp - milli, TickOf(match));
 }
 // The items the player holds at the Match, a stack one.
 std::size_t ItemsHeld(K::World& match, const K::EntityId own) {
@@ -13564,7 +13567,7 @@ TEST_CASE("client: hurt: a chest half searched closes, and its search ends; E at
     }
 }
 
-// Hurt is HP lost, not a hit: a landing is in no HitLog, and a hit may take nothing.
+// Hurt is HP lost to a blow, not a hit: a landing is in no HitLog, and a hit may take nothing.
 TEST_CASE("client: hurt: a landing that takes HP closes the inventory, though nobody hit the player") {
     for (const std::uint32_t delay : {0U, 6U}) {
         CAPTURE(delay);
@@ -13592,6 +13595,87 @@ TEST_CASE("client: hurt: a hit that takes no HP leaves the inventory open") {
     REQUIRE(FramesUntil(setup, [&] { return setup.Client().Get<PW::HitLog>(own)->Count() == 1U; }));
     setup.Frames(20);
     CHECK_MESSAGE(PageOf(setup) == "inventory", "[pvp-hurt-nothing-taken] " << PageOf(setup));
+}
+
+// Bleeding strikes nobody: a page it closed could not be used to bandage it (pvp-effects-round1 declaration 4.4).
+TEST_CASE("client: hurt: what an effect takes leaves the inventory open, however often; struck in the step it gives more, it closes") {
+    auto content = std::make_shared<PW::GameContent>(*ShippedContent());
+    content->effects = {{.id = "bleeding", .name = {}, .every = sim::EffectBeat{0.25, -1, 1U}, .changes = {}}};
+    Setup setup(1, 4, 0, std::nullopt, {}, std::nullopt, {}, 6, {}, nullptr, content);
+    setup.Shown();
+    WithinRollback(setup);
+    K::World& match = GameWorld(*setup.match);
+    const K::EntityId own = PW::OwnPlayer(setup.Sim());
+    const std::uint32_t whole = match.Get<PW::PlayerCombat>(own)->hp;
+    OpenInventoryPage(setup);
+    PW::GiveEffect(*match.GetMut<PW::BodyEffects>(own), *match.Get<PW::PlayerCombat>(own), 0, TickOf(match), 0);
+    REQUIRE(FramesUntil(setup, [&] { return setup.Client().Get<PW::PlayerCombat>(own)->hp <= whole - 10'000; }, 400));
+    CHECK_MESSAGE(PageOf(setup) == "inventory", "[pvp-hurt-bleeding] " << PageOf(setup));
+    // More HP than it had, all the same struck.
+    match.GetMut<PW::PlayerCombat>(own)->hp = 50'000;
+    setup.Frames(20);
+    REQUIRE(PageOf(setup) == "inventory");
+    const std::uint32_t before = match.Get<PW::PlayerCombat>(own)->hp;
+    HitOwn(match, own, 1'000);
+    match.GetMut<PW::PlayerCombat>(own)->hp += 20'000;
+    REQUIRE(match.Get<PW::PlayerCombat>(own)->hp > before);
+    CHECK_MESSAGE(ClosesSoon(setup), "[pvp-hurt-healed] " << PageOf(setup));
+}
+TEST_CASE("client: hurt: a monster's blow closes the inventory") {
+    MonsterSetup game;
+    Setup& setup = game.setup;
+    OpenInventoryPage(setup);
+    // Right before the player, turned to it, it begins its attack.
+    K::World& match = game.Match();
+    match.GetMut<PW::MonsterBody>(game.monster)->feet = match.Get<PW::PlayerBody>(game.own)->feet + GYO::Engine::Math::Vec3{0.0F, 0.0F, 1.2F};
+    match.Insert(game.monster, PW::MonsterAct{0, TickOf(match)});
+    const std::uint32_t whole = match.Get<PW::PlayerCombat>(game.own)->hp;
+    setup.Frames(20);
+    REQUIRE_MESSAGE(PageOf(setup) == "inventory", "[pvp-hurt-monster] its windup hurts nobody");
+    CHECK_MESSAGE(FramesUntil(setup, [&] { return PageOf(setup) != "inventory"; }, 120), "[pvp-hurt-monster] " << PageOf(setup));
+    CHECK_MESSAGE(match.Get<PW::PlayerCombat>(game.own)->hp < whole, "the premise: struck");
+}
+TEST_CASE("client: hurt: falling out of the map closes the inventory") {
+    Setup setup;
+    setup.Shown();
+    K::World& match = GameWorld(*setup.match);
+    const K::EntityId own = PW::OwnPlayer(setup.Sim());
+    OpenInventoryPage(setup);
+    match.GetMut<PW::PlayerBody>(own)->feet.y = -1'000.0F;
+    CHECK_MESSAGE(FramesUntil(setup, [&] { return PageOf(setup) != "inventory"; }, 60), "[pvp-hurt-out] " << PageOf(setup));
+    CHECK_MESSAGE(match.Get<PW::PlayerCombat>(own)->life == sim::LifeState::Dead, "the premise: out of the map");
+    CHECK_MESSAGE(match.Get<PW::PlayerCombat>(own)->hurtTick != 0U, "[pvp-hurt-out] a blow as any");
+}
+// The first sight of the own player, with a blow it took before, is no hurt.
+TEST_CASE("client: hurt: struck before the connection is lost, it is not hurt when it is back") {
+    TempDirectory directory;
+    WriteStart(directory, MultiSave());
+    const auto content = HoldContent(30.0);
+    auto setup = MultiSetup(directory, 0, content, content, QuickReconnect);
+    REQUIRE(FramesUntil(*setup, [&] { return Received(directory) && PC::StatusOf(setup->Client()).playing; }, 2000));
+    K::World& match = GameWorld(*setup->match);
+    const K::EntityId player = PlayerOf(match, 1);
+    REQUIRE(player != 0);
+    HitOwn(match, player, 10'000);
+    const std::uint64_t struck = match.Get<PW::PlayerCombat>(player)->hurtTick;
+    REQUIRE(struck != 0U);
+    setup->Frames(10);
+    CutLink(*setup, true);
+    REQUIRE(FramesUntil(*setup, [&] { return setup->Screen().screen == PC::Screen::ResumeMatch; }, 400));
+    CutLink(*setup, false);
+    int seen = 0;
+    bool hurt = false;
+    for (int i = 0; i < 2000 && seen < 30; ++i) {
+        setup->Frames(1);
+        const auto* view = setup->Screen().screen == PC::Screen::MultiGame ? setup->Client().Resource<PC::ClientView>() : nullptr;
+        const auto* combat = view != nullptr && view->ownPlayer != 0 ? setup->Client().Get<PW::PlayerCombat>(view->ownPlayer) : nullptr;
+        if (combat == nullptr) continue;
+        CHECK(combat->hurtTick == struck);
+        ++seen;
+        hurt = hurt || setup->Client().Resource<PC::OwnHurt>()->now;
+    }
+    REQUIRE_MESSAGE(seen == 30, "the premise: back in the game");
+    CHECK_FALSE_MESSAGE(hurt, "[pvp-hurt-first-sight]");
 }
 
 // Hurt is said for one frame. An Esc of that very frame, which with the count box open closes the box alone, must not
@@ -19795,6 +19879,9 @@ TEST_CASE("client: time up: whoever of a team sees the arena sees it, whatever p
         game.Extract();
         title = "撤離しました";
     }
+    // The round begins well after the Match: how long its limit is is not the tick it ends at.
+    const std::uint64_t start = std::max<std::uint64_t>(TickOf(game.Match()), 128);
+    BeginAt(setup, start);
     // Longer than two seconds, for what is looked at of the sky.
     REQUIRE(FramesUntil(setup, [&] { return TickOf(game.Match()) > game.Match().Resource<PW::MatchInfo>()->startTick + 128; }, 400));
     TimeUpIn({&game.Match(), &setup.Sim()}, 10);
@@ -19812,6 +19899,9 @@ TEST_CASE("client: time up: whoever of a team sees the arena sees it, whatever p
         return object_fps_pvp::present::NumbersAt(sky->course, sky->afterLimit, 1.0F + gone, limitSeconds)[0].values[0];
     };
     REQUIRE_MESSAGE(std::abs(size(limit) - size(1.0)) > 0.1, "the premise: a second instead of the limit is seen: " << limit);
+    REQUIRE(view.startTick == start);
+    const double before = static_cast<double>(start) * static_cast<double>(kStep) / 1e9;
+    REQUIRE_MESSAGE(std::abs(size(limit) - size(limit + before)) > 0.1, "the premise: so is the time before the start: " << before);
     CHECK_MESSAGE(SkyNumbersOf(setup.Client())["size"][0] == doctest::Approx(size(limit)).epsilon(1e-4), "[pvp-time-up-sky] its speed");
     game.OtherLeaves();
     REQUIRE_MESSAGE(FramesUntil(setup, [&] { return game.progress->leg == 1; }, 30), "the premise: the Match moves on within the second");
