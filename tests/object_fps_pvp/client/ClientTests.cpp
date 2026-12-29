@@ -19836,6 +19836,9 @@ TEST_CASE("client: time up: whoever of a team sees the arena sees it, whatever p
         game.Extract();
         title = "撤離しました";
     }
+    // The round begins well after the Match: how long its limit is is not the tick it ends at.
+    const std::uint64_t start = std::max<std::uint64_t>(TickOf(game.Match()), 128);
+    BeginAt(setup, start);
     // Longer than two seconds, for what is looked at of the sky.
     REQUIRE(FramesUntil(setup, [&] { return TickOf(game.Match()) > game.Match().Resource<PW::MatchInfo>()->startTick + 128; }, 400));
     TimeUpIn({&game.Match(), &setup.Sim()}, 10);
@@ -19853,6 +19856,9 @@ TEST_CASE("client: time up: whoever of a team sees the arena sees it, whatever p
         return object_fps_pvp::present::NumbersAt(sky->course, sky->afterLimit, 1.0F + gone, limitSeconds)[0].values[0];
     };
     REQUIRE_MESSAGE(std::abs(size(limit) - size(1.0)) > 0.1, "the premise: a second instead of the limit is seen: " << limit);
+    REQUIRE(view.startTick == start);
+    const double before = static_cast<double>(start) * static_cast<double>(kStep) / 1e9;
+    REQUIRE_MESSAGE(std::abs(size(limit) - size(limit + before)) > 0.1, "the premise: so is the time before the start: " << before);
     CHECK_MESSAGE(SkyNumbersOf(setup.Client())["size"][0] == doctest::Approx(size(limit)).epsilon(1e-4), "[pvp-time-up-sky] its speed");
     game.OtherLeaves();
     REQUIRE_MESSAGE(FramesUntil(setup, [&] { return game.progress->leg == 1; }, 30), "the premise: the Match moves on within the second");
