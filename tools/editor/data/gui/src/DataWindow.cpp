@@ -251,7 +251,7 @@ std::string DataWindow::Do(const Entry& entry, const Gui::FieldEdits::Edit& edit
             writer.Double(std::stod(value));
             if (!edit.payer) return;
             writer.Key(arg::kPayer);
-            writer.Uint64(*edit.payer);
+            writer.Uint(*edit.payer);
         });
     }
     return {};
