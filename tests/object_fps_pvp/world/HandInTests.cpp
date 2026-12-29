@@ -1490,6 +1490,7 @@ TEST_CASE("world: next leg: whoever sets off is not settled: each comes along wi
         REQUIRE(session.FramesUntil([&] { return !session.Driver(0).outs.empty(); }, 60));
         CHECK_MESSAGE(session.Driver(0).outs.front().request == 601, "[pvp-next-extract-settles]");
         CHECK_MESSAGE(session.Driver(0).outs.front().items == held, "[pvp-next-extract-settles]");
+        CHECK_FALSE_MESSAGE(session.Driver(0).outs.front().goesOn, "[pvp-next-extract-settles] it waits for the others");
     }
 }
 

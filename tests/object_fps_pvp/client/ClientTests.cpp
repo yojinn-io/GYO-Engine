@@ -16899,7 +16899,10 @@ TEST_CASE("client: next leg: cut off before the raid's settlement came, the team
     REQUIRE_MESSAGE(ReadBack(directory).record.games == (received ? games - (home == "field" ? 1 : 0) : 0), "the premise: the raid's receipt " << game.File());
     CutLink(setup, false);
     std::uint64_t sends = 0;
+    bool joined = true;  // from the settlement on: the reconnection's give-up does not end the wait for the new receipt
     const auto anew = [&] {
+        const auto entry = ReadBack(directory).body.match;
+        if (game.On(home) && !(entry && entry->request == game.request)) joined = joined && setup.Client().Resource<PC::HandInState>()->joined;
         if (sendAgain && setup.Screen().screen == PC::Screen::MultiGame) {
             // Every frame's resend is due, long ago: the settlement's frame has one too.
             auto state = setup.Client().ResourceMut<PC::HandInState>();
@@ -16911,6 +16914,7 @@ TEST_CASE("client: next leg: cut off before the raid's settlement came, the team
     REQUIRE_MESSAGE(FramesUntil(setup, anew, 6000),
                     "[pvp-next-late-settlement] " << setup.Screen().status << game.File());
     if (sendAgain) CHECK_MESSAGE(sends > 2, "[pvp-next-late-settlement] the premise: sent again before it came");
+    CHECK_MESSAGE(joined, "[pvp-next-late-settlement] joined again");
     CHECK_MESSAGE(PW::CarriedOf(game.Match(), PlayerOf(game.Match(), 1)) == held, "[pvp-next-late-settlement] what it took out");
     CHECK_MESSAGE(ReadBack(directory).body.items.empty(), "[pvp-next-late-settlement] in the Match, not in the save too: " << game.File());
     CHECK_MESSAGE(FramesUntil(setup, [&] { return CanvasShown(setup, "round"); }, 400), "[pvp-next-late-settlement] the box: " << Canvas(setup));
