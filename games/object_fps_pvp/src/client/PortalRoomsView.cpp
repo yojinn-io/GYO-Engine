@@ -78,7 +78,7 @@ K::SystemResult DressPortalCameras(K::Res<PortalRoomsDrawn> drawn, K::Res<SceneL
                                    K::Query<K::Read<PV::PortalCamera>, K::Added<PV::PortalCamera>> cameras,
                                    K::CommandsFor<K::Inserts<LitCamera, R::DepthPrepass, R::Skybox>, K::Removes<>> commands) {
     cameras.ForEach([&](const K::EntityId camera, const PV::PortalCamera& made) {
-        if (light->light) LightWholeView([&](auto component) { commands.Insert(camera, std::move(component)); });
+        if (!light->looks.empty()) LightWholeView([&](auto component) { commands.Insert(camera, std::move(component)); });
         // Into a room no sky is seen: it is closed.
         if (drawn->sky && std::ranges::find(drawn->rooms, made.portal) != drawn->rooms.end()) commands.Insert(camera, *drawn->sky);
     });
