@@ -12311,7 +12311,7 @@ std::shared_ptr<const PC::MerchantContent> MerchantOf(const PW::GameContent& gam
         offers += (i == 1 ? "" : ",") + (R"({"id": "o)" + n + R"(", "name": ")" + n + R"(", "items": [{"item": "nail_ammo", "count": )" + n + "}]}");
     }
     std::string error;
-    auto merchant = PC::ParseMerchant(R"({"version": 1, "id": "outfitter", "name": "商人",)"
+    auto merchant = PW::ParseMerchant(R"({"version": 1, "id": "outfitter", "name": "商人",)"
                                       R"( "greeting": {"line": "o.greeting", "text": "hello"}, "no_room": {"line": "o.no_room", "text": "no room"},)"
                                       R"( "offers": [)" + offers + "]}",
                                       PW::ItemTables{game.weapons, game.items}, error);
@@ -16171,11 +16171,14 @@ TEST_CASE("client: extraction: survival: failed, the player is alone on the leg 
         CHECK_MESSAGE((OnSafehouse(*setup) && setup->Screen().leg == 0), "[pvp-res-failure-multi-out] " << setup->Screen().status);
     }
     SUBCASE("failed, and the expedition ends with it") {
-        auto setup = RoomGame(directory, std::nullopt, trip(std::nullopt), "test_trip");
+        auto setup = RoomGame(directory, gateway.Address(), trip(std::nullopt), "test_trip");
         GameWorld(*setup->match).ResourceMut<EndRounds>()->failed.push_back(1);
         over(*setup);
         CHECK_MESSAGE(setup->Screen().screen == PC::Screen::Lobby, "[pvp-res-failure-multi-leaves]");
         CHECK_MESSAGE(setup->Screen().status == "撤離できませんでした。記録しました", "[pvp-res-failure-multi-leaves] " << setup->Screen().status);
+        // The others play on: the player is still in their room (declaration 8.4), as after any game that ends on its own.
+        REQUIRE(RunUntil(*setup, [&] { return Asked(gateway, "GET", "/v1/rooms"); }));
+        CHECK_MESSAGE(LeavesAsked(gateway) == 0, "[pvp-res-failure-multi-leaves] the room is kept");
     }
 }
 

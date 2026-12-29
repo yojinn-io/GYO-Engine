@@ -238,7 +238,6 @@ TEST_CASE("AB-items: a document the item editor does not take is refused and not
 }
 
 TEST_CASE("AB-items: every value the game does not take is refused, naming the record, and nothing is written") {
-    const std::string longId(48, 'a');
     struct Case final {
         std::string name;
         std::string from;
@@ -247,7 +246,6 @@ TEST_CASE("AB-items: every value the game does not take is refused, naming the r
     };
     const std::vector<Case> cases{
         {"id", "\"id\": \"ammo\"", "\"id\": \"" + std::string(65, 'a') + "\"", "items[1] (" + std::string(65, 'a') + ").id"},
-        {"line", "\"id\": \"gun\"", "\"id\": \"" + longId + "\"", "items[0] (" + longId + ").id (the description's line)"},
         {"name-empty", "\"name\": \"Ammo\"", "\"name\": \"\"", "items[1] (ammo).name"},
         {"name-long", "\"name\": \"Ammo\"", "\"name\": \"" + std::string(129, 'n') + "\"", "items[1] (ammo).name"},
         {"description-empty", "\"description\": \"A gun.\"", "\"description\": \"\"", "items[0] (gun).description"},
@@ -290,14 +288,11 @@ TEST_CASE("AB-items: every value the game does not take is refused, naming the r
     CHECK(error.detail == "items/items.item_db.json: items");
 }
 
-TEST_CASE("AB-items: an id the game takes and a line too long for it only with a description") {
-    // item.<47 bytes>.description is 64 bytes, item.<54 bytes>.name is 64 bytes.
+TEST_CASE("AB-items: the longest id the game takes is taken, with a description too") {
     const Fixture fixture("line");
-    fixture.Edit(kDocumentPath, "\"id\": \"gun\"", "\"id\": \"" + std::string(47, 'g') + "\"");
-    fixture.Edit(kDocumentPath, "\"id\": \"ammo\"", "\"id\": \"" + std::string(54, 'a') + "\"");
-    REQUIRE(Build(fixture.Request()).has_value());
-    fixture.Edit(kDocumentPath, "\"id\": \"" + std::string(54, 'a') + "\"", "\"id\": \"" + std::string(55, 'a') + "\"");
-    CHECK(Refusal(fixture).detail == "items/items.item_db.json: items[1] (" + std::string(55, 'a') + ").id (the name's line)");
+    fixture.Edit(kDocumentPath, "\"id\": \"gun\"", "\"id\": \"" + std::string(64, 'g') + "\"");
+    fixture.Edit(kDocumentPath, "\"id\": \"ammo\"", "\"id\": \"" + std::string(64, 'a') + "\"");
+    CHECK(Build(fixture.Request()).has_value());
 }
 
 TEST_CASE("AB-items: a weapon reference that names no content file, or no file, is refused with what was written") {

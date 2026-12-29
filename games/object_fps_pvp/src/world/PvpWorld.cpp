@@ -17,6 +17,7 @@
 #include "object_fps_pvp/world/Sight.hpp"
 #include "object_fps_pvp/world/WalkBody.hpp"
 #include "object_fps_pvp/world/WearItems.hpp"
+#include "object_fps_pvp/world/ContentRead.hpp"
 #include "world/ContentText.hpp"
 #include "world/Corpses.hpp"
 #include "world/ItemStates.hpp"
@@ -2404,42 +2405,44 @@ GameRules GameRulesOf(const GameContent& content, const RuleTables& tables, cons
     return rules;
 }
 
-std::optional<GameContent> LoadGameContent(const std::string& root, std::string& error, const std::vector<SceneKind>& kinds) {
-    error.clear();
-    GYO::Engine::IO::FS::NativeFileSystem fs;
+namespace {
+
+// What the scenes need read before them: the arenas (list: their files), the weapons, the characters, the items and the
+// loot tables. false with error as LoadGameContent says it.
+bool LoadBeforeScenes(GYO::Engine::IO::FS::NativeFileSystem& fs, const std::string& root, std::vector<std::string>& list, GameContent& content,
+                      std::string& error) {
     const std::string maps = root + "/maps/";
-    GameContent content;
-    content.kinds = kinds;
     auto listText = ReadContentText(fs, maps + "arenas.json", error);
-    if (!listText) return std::nullopt;
-    auto list = sim::ParseArenaList(*listText, error);
-    if (!list) {
+    if (!listText) return false;
+    auto files = sim::ParseArenaList(*listText, error);
+    if (!files) {
         error = maps + "arenas.json: " + error;
-        return std::nullopt;
+        return false;
     }
-    for (const std::string& name : *list) {
+    list = std::move(*files);
+    for (const std::string& name : list) {
         auto arenaText = ReadContentText(fs, maps + name, error);
-        if (!arenaText) return std::nullopt;
+        if (!arenaText) return false;
         auto arena = sim::ParseArena(*arenaText, error);
         if (!arena) {
             error = maps + name + ": " + error;
-            return std::nullopt;
+            return false;
         }
         content.arenas.push_back(std::move(*arena));
     }
     // The weapons before the characters: each weapon's third_person names an equipment of the players' profile.
-    if (!LoadWeapons(fs, root, content, error)) return std::nullopt;
+    if (!LoadWeapons(fs, root, content, error)) return false;
     auto characters = character::LoadCharacters(root, content.weapons, error);
-    if (!characters) return std::nullopt;
+    if (!characters) return false;
     content.characters = std::move(*characters);
     // Every spawn leaves room for the players' body to the arena's bounds.
     for (std::size_t a = 0; a < content.arenas.size(); ++a) {
         const sim::ArenaContent& arena = content.arenas[a];
         for (std::size_t s = 0; s < arena.spawns.size(); ++s) {
             if (!sim::SpawnInBounds(arena, arena.spawns[s], content.characters.Player().bodySize.radius)) {
-                error = maps + (*list)[a] + ": spawn " + std::to_string(s) + " of arena '" + arena.id +
+                error = maps + list[a] + ": spawn " + std::to_string(s) + " of arena '" + arena.id +
                         "' is outside the bounds for the character's radius";
-                return std::nullopt;
+                return false;
             }
         }
     }
@@ -2452,58 +2455,121 @@ std::optional<GameContent> LoadGameContent(const std::string& root, std::string&
         const std::string named = root + "/characters/" + character.name + "/character.json: its default_weapon '" + character.defaultWeapon + "'";
         if (fallback == content.weapons.end()) {
             error = named + " is not in weapons/weapons.json";
-            return std::nullopt;
+            return false;
         }
         if (fallback->rules.magazine) {
             error = named + " has a magazine";
-            return std::nullopt;
+            return false;
         }
         if (kind == content.characters.player) content.defaultWeapon = static_cast<std::uint32_t>(fallback - content.weapons.begin());
     }
     content.characterDigest = CharacterDigest(content.characters);
-    if (!LoadItems(fs, root, content.characters.Player(), content, error)) return std::nullopt;
+    if (!LoadItems(fs, root, content.characters.Player(), content, error)) return false;
     const ItemTables items{content.weapons, content.items};
     auto loot = LoadLootTables(root, items, error);
-    if (!loot) return std::nullopt;
+    if (!loot) return false;
     content.loot = std::move(*loot);
     auto brains = LoadBrains(root, error);
-    if (!brains) return std::nullopt;
+    if (!brains) return false;
     content.brains = std::move(*brains);
     auto spawns = LoadMonsterSpawns(root, content.characters, content.brains, error);
-    if (!spawns) return std::nullopt;
+    if (!spawns) return false;
     content.monsterSpawns = std::move(*spawns);
+    return true;
+}
+
+// The problem an error of the content's readers says: it begins with the file's path, or names none.
+ContentProblem ProblemOf(const std::string& root, const std::string& error) {
+    ContentProblem problem{.path = {}, .what = {.object = {}, .member = {}, .message = {}, .detail = error}, .error = error};
+    const std::string under = root + "/";
+    const std::size_t end = error.starts_with(under) ? error.find(": ", under.size()) : std::string::npos;
+    if (end != std::string::npos) {
+        problem.path = error.substr(under.size(), end - under.size());
+        problem.what.detail = error.substr(end + 2);
+    }
+    return problem;
+}
+
+} // namespace
+
+ContentRead ReadGameContent(const std::string& root, const std::vector<SceneKind>& kinds, const std::map<std::string, std::string>& replaced) {
+    GYO::Engine::IO::FS::NativeFileSystem fs;
+    ContentRead read;
+    GameContent content;
+    content.kinds = kinds;
+    std::vector<std::string> list;
+    std::string error;
+    const auto stopped = [&]() -> ContentRead {
+        read.problems.push_back(ProblemOf(root, error));
+        return std::move(read);
+    };
+    const bool before = LoadBeforeScenes(fs, root, list, content, error);
+    // The arenas are the first read: once they are, what is no scene of theirs is known, whatever else does not read.
+    if (content.arenas.size() == list.size() && !list.empty()) {
+        for (const auto& [path, text] : replaced) {
+            if (std::none_of(content.arenas.begin(), content.arenas.end(), [&](const sim::ArenaContent& arena) { return arena.scene == path; })) {
+                read.notScenes.push_back(path);
+            }
+        }
+        if (!read.notScenes.empty()) return read;
+    }
+    if (!before) return stopped();
     // Each arena's scene, read with the kinds' table (each object's kind reads its data) once the tables its objects may
-    // name are read.
-    const SceneTables tables{items, content.loot, content.monsterSpawns};
+    // name are read. Two arenas of one scene have its problems once.
+    const SceneTables tables{ItemTables{content.weapons, content.items}, content.loot, content.monsterSpawns};
+    std::set<std::string> met;
     for (std::size_t a = 0; a < content.arenas.size(); ++a) {
         SceneContent scene;
         if (const std::optional<std::string>& relative = content.arenas[a].scene) {
             const std::string path = root + "/" + *relative;
-            auto sceneText = ReadContentText(fs, path, error);
-            if (!sceneText) {
-                error = maps + (*list)[a] + ": its scene: " + error;
-                return std::nullopt;
-            }
-            auto read = ParseScene(*sceneText, kinds, tables, error);
-            if (!read) {
-                error = maps + (*list)[a] + ": its scene " + path + ": " + error;
-                return std::nullopt;
-            }
-            scene = std::move(*read);
-            if (!LinkScene(scene, kinds, SceneSite{content.arenas[a], content.characters.Player().bodySize}, error)) {
-                error = maps + (*list)[a] + ": its scene " + path + ": " + error;
-                return std::nullopt;
+            const std::string its = root + "/maps/" + list[a] + ": its scene";
+            const bool first = met.insert(*relative).second;
+            const auto other = replaced.find(*relative);
+            const auto text = other != replaced.end() ? std::optional(other->second) : ReadContentText(fs, path, error);
+            if (!text) {
+                if (first) {
+                    read.problems.push_back(ProblemOf(root, error));
+                    read.problems.back().error = its + ": " + error;
+                }
+            } else {
+                SceneRead parsed = ReadScene(*text, kinds, tables);
+                if (first && other != replaced.end()) read.checked.push_back(*relative);
+                for (SceneProblem& problem : parsed.problems) {
+                    if (!first) break;
+                    std::string said = its + " " + path + ": " + problem.detail;
+                    read.problems.push_back({.path = *relative, .what = std::move(problem), .error = std::move(said)});
+                }
+                scene = std::move(parsed.scene);
+                // Over the whole file, once every object of it reads. Another arena of the same scene may have a fault of its
+                // own; an object is said once.
+                if (parsed.problems.empty()) {
+                    auto fault = LinkScene(scene, kinds, SceneSite{content.arenas[a], content.characters.Player().bodySize});
+                    if (fault && std::ranges::none_of(read.problems, [&](const ContentProblem& known) {
+                            return known.path == *relative && known.what.object == fault->object;
+                        })) {
+                        std::string said = its + " " + path + ": " + fault->detail;
+                        read.problems.push_back({.path = *relative, .what = std::move(*fault), .error = std::move(said)});
+                    }
+                }
             }
         }
         content.scenes.push_back(std::move(scene));
     }
     auto rules = LoadRules(root, error);
-    if (!rules) return std::nullopt;
+    if (!rules) return stopped();
     content.rules = std::move(*rules);
     auto expeditions = LoadExpeditions(root, content.arenas, content.rules.stages, error);
-    if (!expeditions) return std::nullopt;
+    if (!expeditions) return stopped();
     content.expeditions = std::move(*expeditions);
-    return content;
+    if (read.problems.empty()) read.content = std::move(content);
+    return read;
+}
+
+std::optional<GameContent> LoadGameContent(const std::string& root, std::string& error, const std::vector<SceneKind>& kinds) {
+    error.clear();
+    ContentRead read = ReadGameContent(root, kinds);
+    if (!read.problems.empty()) error = read.problems.front().error;
+    return std::move(read.content);
 }
 
 void ConfigureGame(O::ProductSetup& setup) {

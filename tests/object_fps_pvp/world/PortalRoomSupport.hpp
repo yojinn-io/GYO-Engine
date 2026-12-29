@@ -55,7 +55,10 @@ inline std::optional<PW::SceneContent> LinkedScene(const PW::GameContent& conten
     auto scene = PW::ParseScene(SceneOf(objects), content.kinds,
                                 PW::SceneTables{PW::ItemTables{content.weapons, content.items}, content.loot, content.monsterSpawns}, error);
     if (!scene) return std::nullopt;
-    if (!PW::LinkScene(*scene, content.kinds, PW::SceneSite{content.arenas.at(arena), content.characters.Player().bodySize}, error)) return std::nullopt;
+    if (const auto wrong = PW::LinkScene(*scene, content.kinds, PW::SceneSite{content.arenas.at(arena), content.characters.Player().bodySize})) {
+        error = wrong->detail;
+        return std::nullopt;
+    }
     return scene;
 }
 
