@@ -40,12 +40,18 @@ struct HandInState final {
     bool joined = false;
     bool settled = false;
     bool deathsWritten = false;
-    std::optional<RoundSummary> round;
+    std::optional<RoundSummary> round{};
 };
 
 // The player's round is settled and its team's is not: it waits for them, on the Waiting page or, joined again with no
 // picture of the game to come, on the loading screen.
 [[nodiscard]] inline bool WaitsForTeam(const HandInState& handIn, const ClientView& sim) noexcept { return handIn.settled && sim.teamWait.has_value(); }
+
+// Whether the player stays in the match once its settlement came: the Match says that it goes on here (which it may say
+// before it is known here who is waited for: the two come apart), the others are waited for, or nothing is carried on this stage.
+[[nodiscard]] inline bool StaysInMatch(const PW::CarriedOut& out, const ClientView& sim, const bool takesCarried) noexcept {
+    return out.goesOn || (sim.teamWait && !sim.left) || !takesCarried;
+}
 
 // The menu's leave of a multiplayer game (disconnect-keep-seat declaration 4.11): whether it began (the save written),
 // when its first and last LeaveMatch were asked (RealTime) and how many, and why the save could not be written (the
