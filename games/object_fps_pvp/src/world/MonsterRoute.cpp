@@ -118,32 +118,32 @@ bool EndWithin(const MonsterRoute& route, const Walks& walks, const float metres
            OnFloorOf(walks.feet, walks.shape.height, route.corners.back());
 }
 
-// One that stands at the end of its way.
-struct Stander final {
+// A living one with legs, as it stood before the step.
+struct Neighbour final {
     K::EntityId monster = 0;
     Math::Vec3 feet{};
     WalkShape shape;
-    Math::Vec3 end{};
+    // Where its way ends, if it is there.
+    std::optional<Math::Vec3> end;
 };
 
-// Whether it stands against one that is where it goes too.
-bool BehindOne(const MonsterRoute& route, const K::EntityId monster, const Walks& walks, const std::span<const Stander> standers) {
-    return !route.corners.empty() && std::ranges::any_of(standers, [&](const Stander& other) {
-        const float bodies = walks.shape.radius + other.shape.radius;
-        return other.monster != monster && OverGround(other.feet, walks.feet) <= bodies + kCornerMetres &&
-               other.feet.y < walks.feet.y + walks.shape.height && walks.feet.y < other.feet.y + other.shape.height &&
-               OverGround(other.end, route.corners.back()) <= bodies;
-    });
+bool Against(const Walks& walks, const Neighbour& other) {
+    return OverGround(other.feet, walks.feet) <= walks.shape.radius + other.shape.radius + kCornerMetres &&
+           other.feet.y < walks.feet.y + walks.shape.height && walks.feet.y < other.feet.y + other.shape.height;
 }
 
 // Whether it is at its way's end, or as near as it gets. There is room for one at the end: who comes after stands against
-// him, the next against that one, and so on outward. Else all but the first would press on for ever. Once there it stays
-// there while others push it about, until its way is another or it is off it.
-bool Ended(const MonsterRoute& route, const K::EntityId monster, const Walks& walks, const std::span<const Stander> standers) {
+// him, the next against that one, and so on outward. Else all but the first would press on for ever. Not before it is held:
+// it may still find room beside him. And only while he is there: when he goes or dies it comes on.
+bool Ended(const MonsterRoute& route, const K::EntityId monster, const Walks& walks, const std::span<const Neighbour> neighbours) {
     if (EndWithin(route, walks, kCornerMetres)) return true;
-    if (route.ended) return !OffWay(route, walks.feet, walks.shape.height);
-    // Not before it is held: it may still find room beside him.
-    return walks.held && ((route.next + 1 == route.corners.size() && EndWithin(route, walks, 2.0F * walks.shape.radius)) || BehindOne(route, monster, walks, standers));
+    if (route.corners.empty() || (!route.ended && !walks.held)) return false;
+    const Math::Vec3& end = route.corners.back();
+    const bool beside = route.next + 1 == route.corners.size() && EndWithin(route, walks, 2.0F * walks.shape.radius);
+    return std::ranges::any_of(neighbours, [&](const Neighbour& other) {
+        if (other.monster == monster || !Against(walks, other)) return false;
+        return beside || (other.end && OverGround(*other.end, end) <= kGoalMoved && OverGround(other.feet, end) < OverGround(walks.feet, end));
+    });
 }
 
 // Whether the way it has will not do any more. One that cannot get there and stands at its end asks only when the place moves.
@@ -227,12 +227,22 @@ K::SystemResult RouteMonsters(Travellers travellers, K::Res<WalkableGround> grou
         Walks walks;
     };
     // As they stood before this step's: who is asked first makes no difference.
-    std::vector<Stander> standers;
+    std::vector<Neighbour> neighbours;
     for (const K::EntityId id : travellers.Entities()) {
+        if (!travellers.Get<MonsterHealth>(id)->Alive()) continue;
         const auto& route = *travellers.Get<MonsterRoute>(id);
-        if (!route.ended || route.corners.empty() || !travellers.Get<MonsterHealth>(id)->Alive()) continue;
+        const auto& intent = *travellers.Get<MonsterIntent>(id);
+        const Math::Vec3& feet = travellers.Get<MonsterBody>(id)->feet;
         const character::CharacterDefinition& kind = KindOf(*rules, *travellers.Get<CharacterKindId>(id));
-        standers.push_back({id, travellers.Get<MonsterBody>(id)->feet, {sim::BodyHeight(kind.bodySize, false), kind.bodySize.radius}, route.corners.back()});
+        const float height = sim::BodyHeight(kind.bodySize, false);
+        std::optional<Math::Vec3> end;
+        if (route.ended && !route.corners.empty()) {
+            end = route.corners.back();
+        } else if (intent.aim == MonsterAim::Go && HasArrived(route, feet, height, intent.place)) {
+            // It was there without a way.
+            end = intent.place;
+        }
+        neighbours.push_back({id, feet, {height, kind.bodySize.radius}, end});
     }
     std::vector<Waiting> waiting;
     travellers.ForEach([&](const K::EntityId id, K::Mut<MonsterRoute> route, const MonsterIntent& intent, const MonsterFooting& footing,
@@ -245,7 +255,7 @@ K::SystemResult RouteMonsters(Travellers travellers, K::Res<WalkableGround> grou
         const auto rests = [&] {
             if (route.Read().waitsSince) route->waitsSince.reset();
         };
-        if (const bool ended = Ended(route.Read(), id, walks, standers); ended != route.Read().ended) route->ended = ended;
+        if (const bool ended = Ended(route.Read(), id, walks, neighbours); ended != route.Read().ended) route->ended = ended;
         if (intent.aim != MonsterAim::Go || HasArrived(route.Read(), body.feet, shape.height, intent.place)) return rests();
         const Nav::NavMesh* surface = SurfaceFor(*ground, shape, kind.movementAbility->stepHeight);
         if (surface == nullptr) {

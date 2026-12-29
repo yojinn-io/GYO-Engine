@@ -305,7 +305,7 @@ TEST_CASE("world: ways: many at one place, one that can be reached or not, stand
         std::vector<K::EntityId> monsters;
         for (std::uint32_t i = 0; i < 9; ++i) monsters.push_back(match.Out(701 + i));
         for (const K::EntityId monster : monsters) match.Send(monster, place);
-        match.Run(static_cast<int>(Ticks(8.0)));
+        match.Run(static_cast<int>(Ticks(10.0)));
         std::vector<Math::Vec3> stood;
         std::vector<std::uint64_t> found;
         for (const K::EntityId monster : monsters) {
@@ -315,13 +315,64 @@ TEST_CASE("world: ways: many at one place, one that can be reached or not, stand
         match.Run(static_cast<int>(Ticks(3.0)));
         for (std::size_t i = 0; i < monsters.size(); ++i) {
             CAPTURE(i);
-            CHECK_MESSAGE(match.Route(monsters[i]).ended, "[mp-crowd-many] there");
+            CHECK_MESSAGE((match.Route(monsters[i]).ended || match.Arrived(monsters[i])), "[mp-crowd-many] there");
             CHECK_MESSAGE(OverGround(match.Stood(monsters[i]).feet, stood[i]) < 0.02F, "[mp-crowd-many] still");
             CHECK_MESSAGE(match.Route(monsters[i]).foundTick == found[i], "[mp-crowd-many] and looks for no other way");
-            CHECK_MESSAGE(OverGround(stood[i], match.Route(monsters[i]).corners.back()) < 3.5F, "[mp-crowd-many] round it: " << OverGround(stood[i], match.Route(monsters[i]).corners.back()));
+            CHECK_MESSAGE(OverGround(stood[i], match.Route(monsters[i]).corners.back()) < 4.5F, "[mp-crowd-many] round it, not in a row of 8 m: " << OverGround(stood[i], match.Route(monsters[i]).corners.back()));
             for (std::size_t j = 0; j < i; ++j) CHECK_MESSAGE(OverGround(stood[i], stood[j]) > 0.9F, "[mp-crowd-many] side by side");
         }
     }
+}
+
+TEST_CASE("world: ways: in a passage one does not go through who stands there, and is not where he is") {
+    // 1.5 m wide, the bodies 1 m: beside him there is no room.
+    const std::vector<Math::Aabb> walls{{{3.0F, 0.0F, 6.0F}, {4.25F, 2.0F, 12.0F}}, {{5.75F, 0.0F, 6.0F}, {7.0F, 2.0F, 12.0F}}, {{0.0F, 0.0F, 6.0F}, {3.0F, 2.0F, 12.0F}}, {{7.0F, 0.0F, 6.0F}, {20.0F, 2.0F, 12.0F}}};
+    for (const float aside : {0.0F, 0.01F, 0.2F}) {
+        CAPTURE(aside);
+        RouteMatch match(Puppet(701, {5.0F, 0.0F, 9.0F}) + ", " + Puppet(702, {5.0F + aside, 0.0F, 4.0F}), walls);
+        const K::EntityId stands = match.Out(701), comes = match.Out(702);
+        match.Send(stands, {5.0F, 0.0F, 9.0F});
+        match.Send(comes, {5.0F, 0.0F, 14.0F});
+        float nearest = 10.0F;
+        for (std::uint64_t step = 0; step < Ticks(12.0); ++step) {
+            match.Run(1);
+            nearest = std::min(nearest, OverGround(match.Stood(stands).feet, match.Stood(comes).feet));
+        }
+        CHECK_MESSAGE(nearest > 0.9F, "[mp-crowd-passage] " << nearest);
+        CHECK_MESSAGE(match.Stood(comes).feet.z < match.Stood(stands).feet.z, "[mp-crowd-passage] behind him");
+        CHECK_MESSAGE(!match.Arrived(comes), "[mp-crowd-passage] it goes elsewhere");
+        CHECK_MESSAGE(OverGround(match.Stood(stands).feet, {5.0F, 0.0F, 9.0F}) < 0.05F, "[mp-crowd-passage] he stands");
+        // He is gone: on it goes.
+        match.World().GetMut<PW::MonsterHealth>(stands)->hp = 0;
+        match.World().GetMut<PW::MonsterHealth>(stands)->deathTick = TickOf(match.World());
+        match.Run(static_cast<int>(Ticks(4.0)));
+        CHECK_MESSAGE(match.Arrived(comes), "[mp-crowd-passage] and past");
+    }
+}
+
+TEST_CASE("world: ways: when who stands before it goes or dies, the next comes up; and it looks to where it goes") {
+    // A passage with one end: they stand in it one behind the other.
+    const std::vector<Math::Aabb> walls{{{0.0F, 0.0F, 6.0F}, {4.25F, 2.0F, 13.0F}}, {{5.75F, 0.0F, 6.0F}, {20.0F, 2.0F, 13.0F}}, {{4.25F, 0.0F, 12.0F}, {5.75F, 2.0F, 13.0F}}};
+    const Math::Vec3 place{5.0F, 0.0F, 11.0F};
+    RouteMatch match(Puppet(701, {5.0F, 0.0F, 5.0F}) + ", " + Puppet(702, {5.0F, 0.0F, 3.8F}) + ", " + Puppet(703, {5.0F, 0.0F, 2.6F}), walls);
+    const std::vector<K::EntityId> monsters{match.Out(701), match.Out(702), match.Out(703)};
+    for (const K::EntityId monster : monsters) match.Send(monster, place);
+    match.Run(static_cast<int>(Ticks(7.0)));
+    const auto away = [&](const std::size_t i) { return OverGround(match.Stood(monsters[i]).feet, place); };
+    CHECK_MESSAGE((away(0) < 0.3F && away(1) > 0.9F && away(2) > 1.9F), "[mp-crowd-next] " << away(0) << " " << away(1) << " " << away(2));
+    for (const K::EntityId monster : monsters) CHECK_MESSAGE(match.Arrived(monster), "[mp-crowd-next]");
+    match.World().GetMut<PW::MonsterBody>(monsters[2])->yaw = 2.0F;
+    match.Run(static_cast<int>(Ticks(1.0)));
+    CHECK_MESSAGE(std::abs(match.Stood(monsters[2]).yaw) < 0.1F, "[mp-crowd-next] it looks there: " << match.Stood(monsters[2]).yaw);
+    // The first dies; the second is sent away.
+    match.World().GetMut<PW::MonsterHealth>(monsters[0])->hp = 0;
+    match.World().GetMut<PW::MonsterHealth>(monsters[0])->deathTick = TickOf(match.World());
+    match.Run(static_cast<int>(Ticks(3.0)));
+    CHECK_MESSAGE((away(1) < 0.3F && away(2) > 0.9F && away(2) < 1.3F), "[mp-crowd-next] one up: " << away(1) << " " << away(2));
+    match.World().GetMut<PW::MonsterBody>(monsters[1])->feet = {15.0F, 0.0F, 3.0F};
+    match.Send(monsters[1], {15.0F, 0.0F, 3.0F});
+    match.Run(static_cast<int>(Ticks(3.0)));
+    CHECK_MESSAGE(away(2) < 0.3F, "[mp-crowd-next] the last: " << away(2));
 }
 
 TEST_CASE("world: ways: who comes after another does not push him into whom he stands before") {

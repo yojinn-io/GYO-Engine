@@ -27,7 +27,6 @@
 #include <cmath>
 #include <cstddef>
 #include <limits>
-#include <map>
 #include <numbers>
 #include <string>
 #include <string_view>
@@ -298,23 +297,24 @@ float Turned(const float yaw, const float wanted, const float most) {
 using Bodies = K::Query<K::Write<MonsterBody>, K::Write<MonsterHealth>, K::Read<CharacterKindId>>;
 using Legs = K::Query<K::Write<MonsterFooting>, K::Write<MonsterIntent>, K::Read<MonsterRoute>>;
 
-// How far each living monster is to go to be out of the others.
-std::map<K::EntityId, sim::GroundPoint> PushesOf(const Bodies& bodies, const Legs& legs, const GameRules& rules) {
+// The living monsters as they stand.
+std::vector<CrowdBody> CrowdOf(const Bodies& bodies, const Legs& legs, const GameRules& rules) {
     std::vector<CrowdBody> crowd;
     for (const K::EntityId id : bodies.Entities()) {
         if (!bodies.Get<MonsterHealth>(id)->Alive()) continue;
         const character::CharacterDefinition& kind = KindOf(rules, *bodies.Get<CharacterKindId>(id));
         const MonsterIntent* wants = legs.Get<MonsterIntent>(id);
         const MonsterRoute* route = legs.Get<MonsterRoute>(id);
-        const CrowdStance stance = !kind.movementAbility || wants == nullptr || route == nullptr ? CrowdStance::Fixed
-                                   : wants->aim == MonsterAim::Go && !route->ended ? CrowdStance::Goes
-                                                                             : CrowdStance::Stands;
-        crowd.push_back({id, bodies.Get<MonsterBody>(id)->feet, sim::BodyHeight(kind.bodySize, false), kind.bodySize.radius, stance});
+        const Math::Vec3& feet = bodies.Get<MonsterBody>(id)->feet;
+        const float height = sim::BodyHeight(kind.bodySize, false);
+        CrowdStance stance = CrowdStance::Fixed;
+        if (kind.movementAbility && wants != nullptr && route != nullptr) {
+            const bool goes = wants->aim == MonsterAim::Go && !route->ended && !HasArrived(*route, feet, height, wants->place);
+            stance = goes ? CrowdStance::Goes : CrowdStance::Stands;
+        }
+        crowd.push_back({id, feet, height, kind.bodySize.radius, stance});
     }
-    const std::vector<sim::GroundPoint> pushes = PushedApart(crowd);
-    std::map<K::EntityId, sim::GroundPoint> byMonster;
-    for (std::size_t i = 0; i < crowd.size(); ++i) byMonster.emplace(crowd[i].id, pushes[i]);
-    return byMonster;
+    return crowd;
 }
 
 // push, no farther than most.
@@ -330,7 +330,8 @@ K::SystemResult WalkMonsters(Bodies bodies, Legs legs, ItemQuery items, Walls wa
     if (!(seconds > 0.0) || !IsPlaying(*info, now)) return {};
     const StatView view = ViewOf(*rules, items);
     // As they stand before any of them walks: who comes first gains nothing.
-    const std::map<K::EntityId, sim::GroundPoint> pushes = PushesOf(bodies, legs, *rules);
+    const std::vector<CrowdBody> crowd = CrowdOf(bodies, legs, *rules);
+    const std::vector<sim::GroundPoint> pushes = PushedApart(crowd);
     std::optional<P::Physics3dError> failure;
     legs.ForEach([&](const K::EntityId id, K::Mut<MonsterFooting> footingCell, K::Mut<MonsterIntent> intent, const MonsterRoute& route) {
         if (failure) return;
@@ -364,7 +365,10 @@ K::SystemResult WalkMonsters(Bodies bodies, Legs legs, ItemQuery items, Walls wa
             }
             case MonsterAim::Go: {
                 if (HasArrived(route, body.feet, shape.height, wants.place)) {
-                    if (wants.yaw) body.yaw = Turned(body.yaw, *wants.yaw, mostTurn);
+                    // Kept from the place by who stands there, it looks to it.
+                    const bool there = OverGround(body.feet, wants.place) <= sim::kArriveMetres;
+                    const std::optional<float> to = wants.yaw || there ? wants.yaw : YawTo(body.feet, wants.place);
+                    if (to) body.yaw = Turned(body.yaw, *to, mostTurn);
                     break;
                 }
                 const std::optional<Math::Vec3> next = NextPoint(route, wants.place);
@@ -383,8 +387,9 @@ K::SystemResult WalkMonsters(Bodies bodies, Legs legs, ItemQuery items, Walls wa
             }
         }
         if (alive) {
-            const sim::GroundPoint push = AtMost(pushes.at(id), speed * step);
-            walk.displacement = {walk.displacement.x + push.x, walk.displacement.z + push.z};
+            const auto self = static_cast<std::size_t>(std::ranges::find(crowd, id, &CrowdBody::id) - crowd.begin());
+            const sim::GroundPoint own = ShortOfOthers(crowd, self, {walk.displacement.x, walk.displacement.z}), push = AtMost(pushes.at(self), speed * step);
+            walk.displacement = {own.x + push.x, own.z + push.z};
         }
         MonsterFooting& footing = footingCell.Get();
         Walker walker{.feet = body.feet, .verticalVelocity = footing.verticalVelocity, .grounded = footing.grounded};

@@ -9,6 +9,7 @@
 #include "engine/kernel/Kernel.hpp"
 #include "engine/math/linear/Vec3.hpp"
 
+#include <cstddef>
 #include <cstdint>
 #include <span>
 #include <vector>
@@ -36,5 +37,10 @@ struct CrowdBody final {
 // How far each goes over the ground to be out of the others, in their order: its share of what two overlap by, summed
 // over those it overlaps. Two in one place go apart along X, the lower id toward +X.
 [[nodiscard]] std::vector<sim::GroundPoint> PushedApart(std::span<const CrowdBody> bodies);
+
+// What is left of the step one of them is about to walk: as far toward each other one as there is room, and none toward one
+// it is well inside. Being pushed out of them is not enough: a wall beside takes its part of the push, and between it and
+// one who stands it would press through him little by little.
+[[nodiscard]] sim::GroundPoint ShortOfOthers(std::span<const CrowdBody> bodies, std::size_t self, sim::GroundPoint step);
 
 } // namespace object_fps_pvp::world
