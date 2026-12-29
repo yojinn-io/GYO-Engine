@@ -305,8 +305,9 @@ std::map<K::EntityId, sim::GroundPoint> PushesOf(const Bodies& bodies, const Leg
         if (!bodies.Get<MonsterHealth>(id)->Alive()) continue;
         const character::CharacterDefinition& kind = KindOf(rules, *bodies.Get<CharacterKindId>(id));
         const MonsterIntent* wants = legs.Get<MonsterIntent>(id);
-        const CrowdStance stance = !kind.movementAbility || wants == nullptr ? CrowdStance::Fixed
-                                   : wants->aim == MonsterAim::Go            ? CrowdStance::Goes
+        const MonsterRoute* route = legs.Get<MonsterRoute>(id);
+        const CrowdStance stance = !kind.movementAbility || wants == nullptr || route == nullptr ? CrowdStance::Fixed
+                                   : wants->aim == MonsterAim::Go && !route->ended ? CrowdStance::Goes
                                                                              : CrowdStance::Stands;
         crowd.push_back({id, bodies.Get<MonsterBody>(id)->feet, sim::BodyHeight(kind.bodySize, false), kind.bodySize.radius, stance});
     }

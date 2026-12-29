@@ -295,6 +295,35 @@ TEST_CASE("world: ways: two sent to one place are both there, one beside the oth
     CHECK_MESSAGE(OverGround(match.Stood(monsters[0]).feet, match.Stood(monsters[1]).feet) > 0.95F, "[mp-crowd-there]");
 }
 
+TEST_CASE("world: ways: many at one place, one that can be reached or not, stand round it and are still") {
+    const Math::Aabb ledge{{8.0F, 0.0F, 8.0F}, {12.0F, 1.5F, 12.0F}};
+    for (const Math::Vec3& place : {Math::Vec3{5.0F, 0.0F, 10.0F}, Math::Vec3{9.2F, 1.5F, 10.0F}}) {
+        CAPTURE(place.y);
+        std::string points;
+        for (int i = 0; i < 9; ++i) points += (i == 0 ? "" : ", ") + Puppet(701 + i, {2.5F + 1.2F * static_cast<float>(i % 3), 0.0F, 2.5F + 1.2F * static_cast<float>(i / 3)});
+        RouteMatch match(points, {ledge});
+        std::vector<K::EntityId> monsters;
+        for (std::uint32_t i = 0; i < 9; ++i) monsters.push_back(match.Out(701 + i));
+        for (const K::EntityId monster : monsters) match.Send(monster, place);
+        match.Run(static_cast<int>(Ticks(8.0)));
+        std::vector<Math::Vec3> stood;
+        std::vector<std::uint64_t> found;
+        for (const K::EntityId monster : monsters) {
+            stood.push_back(match.Stood(monster).feet);
+            found.push_back(match.Route(monster).foundTick);
+        }
+        match.Run(static_cast<int>(Ticks(3.0)));
+        for (std::size_t i = 0; i < monsters.size(); ++i) {
+            CAPTURE(i);
+            CHECK_MESSAGE(match.Route(monsters[i]).ended, "[mp-crowd-many] there");
+            CHECK_MESSAGE(OverGround(match.Stood(monsters[i]).feet, stood[i]) < 0.02F, "[mp-crowd-many] still");
+            CHECK_MESSAGE(match.Route(monsters[i]).foundTick == found[i], "[mp-crowd-many] and looks for no other way");
+            CHECK_MESSAGE(OverGround(stood[i], match.Route(monsters[i]).corners.back()) < 3.5F, "[mp-crowd-many] round it: " << OverGround(stood[i], match.Route(monsters[i]).corners.back()));
+            for (std::size_t j = 0; j < i; ++j) CHECK_MESSAGE(OverGround(stood[i], stood[j]) > 0.9F, "[mp-crowd-many] side by side");
+        }
+    }
+}
+
 TEST_CASE("world: ways: who comes after another does not push him into whom he stands before") {
     RouteMatch match(Point(701, "stalker", kHome, 0.0F) + ", " + Point(702, "stalker", {5.2F, 0.0F, 2.5F}, 0.0F), kNothing);
     const std::vector<K::EntityId> monsters{match.Out(701), match.Out(702)};

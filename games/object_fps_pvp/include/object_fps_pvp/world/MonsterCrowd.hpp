@@ -19,7 +19,7 @@ namespace object_fps_pvp::world {
 enum class CrowdStance : std::uint8_t {
     // It has no legs.
     Fixed,
-    // It faces somebody, or strikes: who comes after it does not push it into him.
+    // It faces somebody, strikes, or is where it goes: who comes after it does not push it into him, or from there.
     Stands,
     Goes,
 };
