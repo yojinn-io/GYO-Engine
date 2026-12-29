@@ -576,7 +576,7 @@ TEST_CASE("world: description: what it says a file of the content may be is what
     };
     const OwnTables tables = ListedTables();
     const std::map<std::string, File> files{
-        {"weapons", {2, {{"viewmodel", R"("viewmodel/a.json")"}}, {"weapons", "rules", "magazine"}, [](const std::string& text, std::string& error) { return PS::ParseWeapon(text, error).has_value(); }}},
+        {"weapons", {3, {{"viewmodel", R"("viewmodel/a.json")"}}, {"weapons", "rules", "magazine"}, [](const std::string& text, std::string& error) { return PS::ParseWeapon(text, error).has_value(); }}},
         // Two of what a use does, so that either may be left out: one that does nothing is refused (InventoryRulesTests),
         // as is an effect given twice.
         {"items", {5, {{"hp", ""}, {"cures", ""}}, {"ammo"}, [](const std::string& text, std::string& error) {
@@ -665,14 +665,10 @@ TEST_CASE("world: description: where it says the content, the maps and the playe
 }
 
 TEST_CASE("world: description: every kind of the game the editor places is in it, once") {
-    // The rooms behind portals: their fields for the editor come with their own picture (portal declaration 6.1).
-    const std::set<std::string> untold{"portal_shells", "portal_rooms"};
     std::vector<std::string> told;
     for (const Json::ObjectView& kind : Kinds()) told.push_back(Text(kind, "kind"));
     std::vector<std::string> played;
-    for (const PW::SceneKind& kind : PW::SceneKinds()) {
-        if (!untold.contains(kind.name)) played.push_back(kind.name);
-    }
+    for (const PW::SceneKind& kind : PW::SceneKinds()) played.push_back(kind.name);
     CHECK_MESSAGE(told == played, "[pvp-description-kinds] the description has " << told.size() << " kinds, the game " << played.size());
 
     // Each kind's new objects have ids of their own to begin from.

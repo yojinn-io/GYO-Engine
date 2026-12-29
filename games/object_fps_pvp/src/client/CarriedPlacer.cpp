@@ -191,4 +191,38 @@ PlacedIn CarriedPlacer::PlaceIn(const PW::PickupContent& item, const std::span<c
     return PlacedIn{std::nullopt, Put(item, contents, effects), takes.left};
 }
 
+SlotPath SlotPathOf(const PW::ItemTree& tree, const GYO::Kernel::EntityId item) {
+    SlotPath place;
+    for (const PW::HeldEntry* at = tree.Find(item); at != nullptr; at = tree.Find(at->in)) place.push_back(at->slot);
+    std::ranges::reverse(place);
+    return place;
+}
+
+GYO::Kernel::EntityId Followed(const PW::ItemTree& was, const PW::ItemTree& now, const GYO::Kernel::EntityId id, const std::optional<SlotPath>& from,
+                               const std::optional<SlotPath>& to) {
+    const PW::HeldEntry* before = was.Find(id);
+    if (before == nullptr) return 0;
+    SlotPath place = SlotPathOf(was, id);
+    const auto in = [&](const std::optional<SlotPath>& holder) {
+        return holder && holder->size() <= place.size() && std::equal(holder->begin(), holder->end(), place.begin());
+    };
+    // What went from one place to another took with it what is inside it.
+    const auto went = [&](const SlotPath& left, const std::optional<SlotPath>& there) {
+        if (!there) return false;
+        SlotPath after = *there;
+        after.insert(after.end(), place.begin() + static_cast<std::ptrdiff_t>(left.size()), place.end());
+        place = std::move(after);
+        return true;
+    };
+    if (in(from) ? !went(*from, to) : in(to) && !went(*to, from)) return 0;
+    GYO::Kernel::EntityId at = now.Root();
+    const PW::HeldEntry* after = nullptr;
+    for (const std::uint32_t slot : place) {
+        after = now.In(at, slot);
+        if (after == nullptr) return 0;
+        at = after->id;
+    }
+    return after != nullptr && after->item.definition == before->item.definition ? after->id : 0;
+}
+
 } // namespace object_fps_pvp::client

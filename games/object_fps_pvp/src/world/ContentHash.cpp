@@ -51,6 +51,7 @@ void HashValue(GYO::Kernel::Hasher& h, const WeaponRules& v) {
     HashValue(h, v.shotDamage);
     HashValue(h, v.maximumShotDamage);
     HashValue(h, v.shotRange);
+    HashValue(h, v.noiseMetres);
     HashValue(h, v.cooldownSeconds);
     HashValue(h, v.hideSeconds);
     HashValue(h, v.drawSeconds);
