@@ -43,7 +43,7 @@ struct MonsterRemains final {
 };
 void HashValue(K::Hasher& h, const MonsterRemains& v);
 
-// The components and the Systems, in every World. After every other registration: the authority numbers before it stay.
+// The components and the Systems, in every World. After every registration that was there before it: their authority numbers stay.
 void RegisterMonsterLoot(O::WorldSetup& setup);
 
 } // namespace object_fps_pvp::world
