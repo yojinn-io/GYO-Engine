@@ -1,0 +1,21 @@
+{
+  "version": 1,
+  "id": "portal_trial",
+  "objects": [
+    { "id": 901, "set": "portal_shells",
+      "data": { "at": [5.0, 0.0, 10.0], "yaw": 0.0, "size": [1.6, 2.7, 1.6], "opening": [0.9, 2.1],
+                "color": [0.16, 0.27, 0.45], "to": 951 } },
+    { "id": 951, "set": "portal_rooms",
+      "data": { "at": [400.0, 0.0, 0.0], "yaw": 0.0, "size": [16.0, 6.0, 16.0],
+                "floor_color": [0.32, 0.34, 0.38], "wall_color": [0.55, 0.6, 0.66], "ceiling_color": [0.75, 0.78, 0.82] } },
+    { "id": 801, "set": "chests",
+      "data": { "at": [400.0, 0.0, -8.0], "yaw": 0.0, "size": [1.6, 0.8, 1.0], "color": [0.6, 0.42, 0.2],
+                "slots": 12, "table": "training_supply" } },
+    { "id": 101, "set": "targets",
+      "data": { "at": [402.0, 0.0, -14.5], "yaw": 0.0, "size": [0.6, 1.8, 0.3], "health": 150,
+                "reset_seconds": 3.0, "overhead": "engaged", "color": [0.8, 0.2, 0.2] } },
+    { "id": 102, "set": "targets",
+      "data": { "at": [6.5, 0.0, 19.0], "yaw": 3.1415927, "size": [0.6, 1.8, 0.3], "health": 150,
+                "reset_seconds": 3.0, "overhead": "engaged", "color": [0.8, 0.2, 0.2] } }
+  ]
+}

@@ -4,6 +4,7 @@
 #include "object_fps_pvp/sim/Arena.hpp"
 #include "object_fps_pvp/world/Carried.hpp"
 #include "world/ContentText.hpp"
+#include "world/ItemContentFields.hpp"
 
 #include "engine/io/fs/NativeFileSystem.hpp"
 
@@ -76,13 +77,19 @@ std::vector<QuestObjective> ReadObjectives(const Json::ObjectView& quest, const 
     return objectives;
 }
 
+// What a reward's item is read against (world::ItemContentFields).
+struct RewardTables final {
+    PW::ItemTables items;
+};
+
 std::vector<StashedItem> ReadReward(const Json::ObjectView& quest, const PW::ItemTables& tables) {
     const auto reward = data::AsObject(data::Member(quest, "reward"), "reward");
     data::OnlyMembers(reward, {"items"}, "reward");
+    static const auto fields = PW::ItemContentFields<PW::PickupContent, RewardTables>();
     std::vector<StashedItem> items;
     for (const auto item : ReadList(reward, "items", "reward.items")) {
         const std::string at = "reward.items[" + std::to_string(items.size()) + "]";
-        const PW::PickupContent content = PW::ReadItemContent(data::AsObject(item, at), tables, at);
+        const PW::PickupContent content = fields.Read(data::AsObject(item, at), RewardTables{tables}, at, at + ".");
         items.push_back(StashedItem{tables.items[content.definition].id, content.rounds, content.count});
     }
     if (items.empty()) throw std::runtime_error("reward.items is empty");

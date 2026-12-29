@@ -85,14 +85,14 @@
 //                                   leg, or back to the room (the lobby, as above) after the last
 //                    EndSoloRound   single player: its round is over (world::RoundOver): extracted, what it carries is
 //                                   written into the save; failed, only the record; then the next leg, or the
-//                                   safehouse, where the box says what came of it (client/RoundPage.hpp)
+//                                   one the expedition says after a failure, where the box says what came of it (client/RoundPage.hpp)
 //   Multiplayer's save (save-loadout declaration 6.3, 6.5, 6.7; the game's entry, EntryCarried, from its ScreenChange)
 //   and its leaving (disconnect-keep-seat declaration 4.7, 4.11):
 //                    LeaveByMenu    the confirmed leave: the save first (the entry cleared, the leaving counted), then
 //                                   LeaveMatch asked of the Sim World every reconnect.leave_resend_seconds until LeftMatch,
 //                                   the connection's end or reconnect.leave_wait_seconds; then the lobby (a room) or the
 //                                   menu
-//                    CountOwnDeaths the own player's deaths (world::CountDeath on its copy)
+//                    CountOwnDeaths the own player's deaths (world::CountDeath on its copy) on a stage that takes the carried items
 //                    HandIn         once the content check passed: the save's entry written, then the hand-in asked of
 //                                   the Sim World, again every hand_in.resend_seconds until a receipt; none within
 //                                   hand_in.give_up_seconds: ResumeMatch (the entry stays)
@@ -102,10 +102,10 @@
 //                                   one more game, the entry received, in one write (a write that fails leaves)
 //                    WriteOutcome   the settlement (CarriedOut): written when the stage took the carried items, the deaths
 //                                   added, the entry cleared, in one write; then the room left and the expedition's
-//                                   safehouse as a single player, where the box says what came of it (pvp-extraction-loop
+//                                   safehouse (failed: the leg it says after a failure) as a single player, where the box says what came of it (pvp-extraction-loop
 //                                   declaration 2.4); an expedition without one, or a write that failed: the lobby. On a leg
 //                                   that waits for the others (ClientView::teamWait): the player stays, on the Waiting page
-//                                   (client/WaitingPage.hpp), until the Match moves on
+//                                   (client/WaitingPage.hpp), until the Match moves on or lets it go
 //                    SendGatewayCalls single player come from a multiplayer game: the call it left behind (the room's leave)
 //                                   goes on
 //   Main/Last        WriteDeathsOnLeave a game left otherwise: its deaths into the record (one write, the rest as it is)
@@ -383,6 +383,7 @@ struct ClientView final {
     GYO::Kernel::EntityId ownPlayer = 0;            // world::OwnPlayer of the Sim World (0: not yet)
     world::ContentMismatch mismatch;                // what differs from the Match's (kind None: nothing)
     world::MapLoad mapLoad;                         // how far the Sim (or Solo) World has come with its map
+    world::LocalStart start;                        // a Local World's: where its player first stood
     std::uint64_t deaths = 0;                       // a Local World's: its player's deaths so far (world::LocalDeaths)
     // The own player's departure (world::DepartureRecord; cutscene product-deploy-shot J5, J6): the gate it set off
     // from and that gate's cutscene (its timeline's asset id, world::DeployCutscene; empty: none). None: not set off.

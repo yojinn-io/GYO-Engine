@@ -4,6 +4,7 @@
 #include <doctest/doctest.h>
 
 #include "GateSupport.hpp"
+#include "MonsterTestSupport.hpp"
 #include "WorldTestSupport.hpp"
 
 #include "object_fps_pvp/character/CharacterDefinition.hpp"
@@ -52,7 +53,7 @@ const std::string kTotemHits = R"({"version": 2, "shapes": [
     {"part": "crown", "kind": "box", "offset": [0, 2.1, 0], "half": [0.2, 0.3, 0.2]}]})";
 
 std::string SpawnText(const std::string& id, const std::string& character) {
-    return R"({"version": 1, "id": ")" + id + R"(", "character": ")" + character + R"("})";
+    return R"({"version": 2, "id": ")" + id + R"(", "character": ")" + character + R"("})";
 }
 void WriteMonsters(const ContentFolder& folder) {
     folder.Kind("block", kBlockCharacter, kBlockHits);
@@ -80,18 +81,6 @@ const PW::GameContent& Monsters() {
     return content;
 }
 
-std::string At(const Math::Vec3& at) { return "[" + std::to_string(at.x) + ", " + std::to_string(at.y) + ", " + std::to_string(at.z) + "]"; }
-// A monster point of a scene.
-std::string Point(const int id, const std::string& spawn, const Math::Vec3& at, const float yaw, const std::string& more = "") {
-    return R"({"id": )" + std::to_string(id) + R"(, "set": "monsters", "data": {"at": )" + At(at) + R"(, "yaw": )" + std::to_string(yaw) +
-           R"(, "spawn": ")" + spawn + "\"" + more + "}}";
-}
-std::string Room(const std::string& objects) { return R"({"version": 1, "id": "room", "objects": [)" + objects + "]}"; }
-std::string RespawnAfter(const double seconds) { return R"(, "respawn": {"seconds": )" + std::to_string(seconds) + "}"; }
-
-std::optional<PW::SceneContent> Read(const PW::GameContent& content, const std::string& scene, std::string& error) {
-    return PW::ParseScene(scene, content.kinds, PW::SceneTables{PW::ItemTables{content.weapons, content.items}, content.loot, content.monsterSpawns}, error);
-}
 // The monsters' content with an arena furnished as said (the first: pvp_arena's).
 std::shared_ptr<PW::GameContent> Furnished(const std::string& objects, const std::size_t arena = 0) {
     auto copy = std::make_shared<PW::GameContent>(Monsters());
@@ -103,50 +92,9 @@ std::shared_ptr<PW::GameContent> Furnished(const std::string& objects, const std
 }
 
 constexpr Math::Vec3 kStand{5.0F, 0.0F, 9.0F};
-constexpr Math::Vec3 kShooter{5.0F, 0.0F, 4.0F};
 // The middles of the block's core and of its body, seen from the shooter.
 constexpr Math::Vec3 kCoreAt{5.0F, 1.1F, 8.4F};
 constexpr Math::Vec3 kBodyAt{5.0F, 0.4F, 8.5F};
-
-std::uint64_t Ticks(const double seconds) { return sim::TicksFor(seconds, static_cast<std::uint64_t>(kStep)); }
-
-// A Match with a shooter and what the scene brings out.
-struct MonsterMatch : PlayedMatch {
-    K::EntityId shooter = 0;
-    explicit MonsterMatch(std::shared_ptr<const PW::GameContent> content, const std::size_t stage = 0, const std::size_t arena = 0)
-        : PlayedMatch(std::move(content), Survival(), arena, {}, stage) {
-        shooter = AddPlayer(kShooter);
-        Run(4);
-    }
-    // The monster a point has out (0: none).
-    K::EntityId Out(const std::uint32_t point = 701) {
-        const PW::MonsterSlot* slot = World().Get<PW::MonsterSlot>(PW::SceneEntity(point));
-        REQUIRE(slot != nullptr);
-        return World().Alive(slot->monster) ? slot->monster : K::EntityId{0};
-    }
-    const PW::MonsterHealth& Health(const K::EntityId monster) {
-        const PW::MonsterHealth* health = World().Get<PW::MonsterHealth>(monster);
-        REQUIRE(health != nullptr);
-        return *health;
-    }
-    // One shot from the shooter's eye at a point, its weapon ready for it.
-    PW::ShotRecord Fire(const Math::Vec3& at) {
-        const Math::Vec3 eye = Body(shooter).feet + Math::Vec3{0.0F, World().Resource<PW::GameRules>()->characters.Player().bodySize.eyeHeight, 0.0F};
-        PW::PlayerInput look = LookFrom(eye, at);
-        Steer(shooter, look);
-        Run(14);
-        const std::uint64_t before = World().Get<PW::ShotRecord>(shooter)->tick;
-        look.Press(PW::kPressFire, true);
-        Steer(shooter, look);
-        Run(1);
-        const PW::ShotRecord shot = *World().Get<PW::ShotRecord>(shooter);
-        REQUIRE(shot.tick > before);
-        return shot;
-    }
-    void RunTo(const std::uint64_t tick) {
-        while (TickOf(World()) < tick) Run(1);
-    }
-};
 
 sim::HitPart Named(const PW::GameContent& content, const PW::CharacterKindId kind, const std::string_view part) {
     return content.characters.kinds.at(kind.value).parts.Named(part);
@@ -495,9 +443,12 @@ TEST_CASE("world: monsters: a spawn that does not read stops the content, naming
     const auto block = [&](const std::string& text, const std::string& why) {
         refused([&](const ContentFolder& f) { f.Write("spawns/block.json", text); }, "spawns/block.json: " + why);
     };
-    block(R"({"version": 2, "id": "a", "character": "block"})", "unsupported version");
-    block(R"({"version": 1, "id": "a", "character": "block", "brain": "b"})", "the spawn takes no 'brain'");
-    block(R"({"version": 1, "character": "block"})", "");
+    const auto thinks = [](const std::string& brain) { return R"({"version": 2, "id": "a", "character": "block", "brain": ")" + brain + R"("})"; };
+    block(R"({"version": 1, "id": "a", "character": "block"})", "unsupported version");
+    block(R"({"version": 2, "id": "a", "character": "block", "loot": "b"})", "the spawn takes no 'loot'");
+    block(R"({"version": 2, "character": "block"})", "missing member id");
+    block(thinks("ghost"), "brain 'ghost' is not in brains/brains.json");
+    block(thinks("stalker"), "brain 'stalker' goes and turns, and character 'block' has no movement");
     block(SpawnText("", "block"), "id is not of 1 to 64 bytes");
     block(SpawnText(std::string(65, 'a'), "block"), "id is not of 1 to 64 bytes");
     block(SpawnText("a", "ghost"), "character 'ghost' is not in characters/characters.json");
@@ -506,20 +457,15 @@ TEST_CASE("world: monsters: a spawn that does not read stops the content, naming
             "spawns/totem.json: another spawn has the id 'a_block'");
     refused([](const ContentFolder& f) { f.Write("spawns/spawns.json", R"({"version": 2, "spawns": ["block.json"]})"); }, "spawns/spawns.json: ");
     refused([](const ContentFolder& f) { std::filesystem::remove(f.root / "spawns/totem.json"); }, "spawns/totem.json");
-    refused([](const ContentFolder& f) {
-        std::string walks = kBlockCharacter;
-        walks.replace(walks.find("\"health\""), 0, R"("movement": {"mode": "walk", "movement_speed": 1, "turn_degrees_per_second": 90}, )");
-        f.Kind("block", walks, kBlockHits);
-    }, "spawns/block.json: character 'block' has a movement");
     // The players' kind, though nothing else of it is refused.
     C::CharacterTable played = Monsters().characters;
     played.player = kBlock.value;
     std::string error;
-    CHECK_FALSE_MESSAGE(PW::ParseMonsterSpawn(SpawnText("a", "block"), played, error).has_value(), "[mb-spawn-refused] the players'");
+    CHECK_FALSE_MESSAGE(PW::ParseMonsterSpawn(SpawnText("a", "block"), played, {}, error).has_value(), "[mb-spawn-refused] the players'");
     // A second kind with the players' model.
     C::CharacterTable posed = Monsters().characters;
     posed.kinds.at(kBlock.value).rig = posed.Player().rig;
-    CHECK_FALSE_MESSAGE(PW::ParseMonsterSpawn(SpawnText("a", "block"), posed, error).has_value(), "[mb-spawn-refused] a model");
+    CHECK_FALSE_MESSAGE(PW::ParseMonsterSpawn(SpawnText("a", "block"), posed, {}, error).has_value(), "[mb-spawn-refused] a model");
     CHECK_MESSAGE(error.find("character 'block' has a model") != std::string::npos, "[mb-spawn-refused] " << error);
 }
 

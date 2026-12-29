@@ -14,6 +14,7 @@ add_executable(gyo_object_fps_pvp_logic_tests
     ConfigTests.cpp
     ControlsTests.cpp
     BlockBodyTests.cpp
+    BrainTests.cpp
     DoorPictureTests.cpp
     FocusCardTests.cpp
     HitFeedbackTests.cpp
@@ -72,7 +73,7 @@ add_executable(gyo_object_fps_pvp_world_tests world/TestMain.cpp world/WorldTest
     world/NameTests.cpp world/InteractionTests.cpp world/SceneTests.cpp world/DoorTests.cpp world/SafehouseTests.cpp
     world/TargetTests.cpp world/InventoryTests.cpp world/PickupTests.cpp world/PlayerActionTests.cpp world/LootTests.cpp world/ItemRequestTests.cpp world/WearTests.cpp world/ItemPlanTests.cpp world/ItemStepTests.cpp world/ItemTreeTests.cpp world/SearchTests.cpp world/HandInTests.cpp world/SwitchTests.cpp world/HoldingTests.cpp world/DryFireTests.cpp world/LegSwitchTests.cpp
     world/AnimationBaselineTests.cpp world/AnimationProfileTests.cpp world/CorpseTests.cpp world/BodyHitTests.cpp world/WalkTests.cpp
-    world/CharacterKindTests.cpp world/MonsterTests.cpp world/ExtractionTests.cpp world/NavigationTests.cpp world/LootChestTests.cpp world/PortalRoomTests.cpp world/SceneFieldTests.cpp world/DescriptionTests.cpp
+    world/CharacterKindTests.cpp world/MonsterTests.cpp world/MonsterMindTests.cpp world/ExtractionTests.cpp world/NavigationTests.cpp world/LootChestTests.cpp world/PortalRoomTests.cpp world/SceneFieldTests.cpp world/DescriptionTests.cpp world/ContentCheckTests.cpp
     hitbox/ViewGrid.cpp hitbox/HitboxCoverage.cpp hitbox/HitboxCoverageTests.cpp hitbox/HitboxFit.cpp hitbox/HitboxFitTests.cpp)
 target_include_directories(gyo_object_fps_pvp_world_tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/world")
 target_link_libraries(gyo_object_fps_pvp_world_tests PRIVATE ${object_fps_pvp_world} GYO::Json GYO::Navigation doctest::doctest)
@@ -91,6 +92,14 @@ if(MSVC)
 else()
     target_compile_options(gyo_object_fps_pvp_world_tests PRIVATE -Wall -Wextra -Wpedantic)
 endif()
+# What the editor's contract has examples of (tools/editor/docs/game-contract.zh-Hant.md 3). Without the editor in the
+# tree the game's other tests stand (AGENTS.md 1.8).
+set(object_fps_pvp_editor_contract "${GYO_REPOSITORY_ROOT}/tests/editor/contract")
+if(EXISTS "${object_fps_pvp_editor_contract}")
+    target_compile_definitions(gyo_object_fps_pvp_world_tests PRIVATE PVP_EDITOR_CONTRACT="${object_fps_pvp_editor_contract}")
+else()
+    message(STATUS "object_fps_pvp: no tests/editor/contract, the tests of the editor's examples are not built")
+endif()
 add_test(NAME object_fps_pvp.world COMMAND gyo_object_fps_pvp_world_tests "--test-case=world:*")
 set_tests_properties(object_fps_pvp.world PROPERTIES LABELS "cpu" TIMEOUT 300
     FAIL_REGULAR_EXPRESSION "test cases: +0 [|]")
@@ -104,6 +113,13 @@ add_test(NAME object_fps_pvp.description
         "-DWORK=${CMAKE_CURRENT_BINARY_DIR}/description"
         -P "${CMAKE_CURRENT_SOURCE_DIR}/inspect/DescriptionFileTests.cmake")
 set_tests_properties(object_fps_pvp.description PROPERTIES LABELS "cpu" TIMEOUT 60)
+# How the program answers the level editor's check, and how it ends (tools-level-objects declaration 4).
+add_test(NAME object_fps_pvp.check
+    COMMAND "${CMAKE_COMMAND}" "-DINSPECT=$<TARGET_FILE:${object_fps_pvp_inspect}>"
+        "-DCONTENT=${GYO_REPOSITORY_ROOT}/assets/object_fps_pvp"
+        "-DWORK=${CMAKE_CURRENT_BINARY_DIR}/check"
+        -P "${CMAKE_CURRENT_SOURCE_DIR}/inspect/CheckProgramTests.cmake")
+set_tests_properties(object_fps_pvp.check PROPERTIES LABELS "cpu" TIMEOUT 60)
 
 # The search's measurement (inventory-i4-search declaration 6): run by hand, not a ctest.
 add_executable(gyo_object_fps_pvp_search_budget SearchBudget.cpp)
@@ -146,15 +162,15 @@ set_tests_properties(object_fps_pvp.core_script PROPERTIES LABELS "cpu" TIMEOUT 
 gyo_get_game_target(object_fps_pvp client object_fps_pvp_client)
 add_executable(gyo_object_fps_pvp_client_tests world/TestMain.cpp client/ClientTests.cpp client/HitMarkTests.cpp client/MerchantTests.cpp client/StashTests.cpp
     client/InventoryScreenTests.cpp
-    client/OverheadTests.cpp client/QuestTests.cpp client/SaveTests.cpp client/WireShapeTests.cpp client/ConsoleTests.cpp
+    client/OverheadTests.cpp client/PlayRequestTests.cpp client/QuestTests.cpp client/SaveTests.cpp client/WireShapeTests.cpp client/ConsoleTests.cpp
     client/DeveloperModeTests.cpp)
 # The game's src: SceneLight's materials, asked for directly (a model of several materials the test makes itself).
 target_include_directories(gyo_object_fps_pvp_client_tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/world" "${GYO_REPOSITORY_ROOT}/games/object_fps_pvp/src")
 # The Gateway's tests answer as the Gateway through gyo_test_loopback_listener (tests/common/os).
-target_link_libraries(gyo_object_fps_pvp_client_tests PRIVATE ${object_fps_pvp_client} GYO::Threads GYO::RenderWorld GYO::BootLogo GYO::Timeline GYO::WorldTimeline gyo_test_loopback_listener
+target_link_libraries(gyo_object_fps_pvp_client_tests PRIVATE ${object_fps_pvp_client} GYO::PortalView GYO::Threads GYO::RenderWorld GYO::BootLogo GYO::Timeline GYO::WorldTimeline gyo_test_loopback_listener
     doctest::doctest)
 gyo_product_units(gyo_object_fps_pvp_client_tests MODULES physics_3d render_world world_render camera_render sprite_render mesh_render visibility
-    world_picking world_ui ui_render world_timeline world_performance_overlay performance_overlay_render)
+    portal portal_view world_picking world_ui ui_render world_timeline world_performance_overlay performance_overlay_render)
 add_dependencies(gyo_object_fps_pvp_client_tests gyo_object_fps_pvp_tested_content)
 target_compile_definitions(gyo_object_fps_pvp_client_tests PRIVATE
     PVP_CONTENT_ROOT="${object_fps_pvp_tested}"
@@ -167,17 +183,17 @@ if(MSVC)
 else()
     target_compile_options(gyo_object_fps_pvp_client_tests PRIVATE -Wall -Wextra -Wpedantic)
 endif()
-# Seventeen ctest entries that run in parallel, each a range of the "client:" cases in their order (doctest's
+# Eighteen ctest entries that run in parallel, each a range of the "client:" cases in their order (doctest's
 # --first/--last; the last range is open, so a case added at the end is run): the cases wait for the maps the asset
 # threads read (Setup::Loaded), and one process took up to 118 s on the macOS runner (2026-11-26, big map #364). The
 # ranges are cut by the cases' time on the Windows runner, the slowest: it is estimated from each case's time on another
-# machine and the time each earlier range took on that runner (507 cases, 2026-12-28, by the times of a Mac: 100 s
-# to 119 s, the last 66 s). One run of that runner can take about 1.5 times another: a range is to stay under 200 s in such
+# machine and the time each earlier range took on that runner (545 cases, 2026-12-29, by the times of a Mac: at most
+# 117 s, the last 87 s). One run of that runner can take about 1.5 times another: a range is to stay under 200 s in such
 # a run too, so under 133 s by the estimate. The order is by file and line; look at it before cutting (doctest -ltc
 # -r=xml): a build that names some files by a relative path has another. The last range is the shortest, for the cases to
 # come; cut them again when one entry takes about twice another (doctest --duration=true gives each case's time).
-set(object_fps_pvp_client_ranges "1:15" "16:20" "21:81" "82:108" "109:168" "169:206" "207:239" "240:259" "260:266"
-    "267:277" "278:309" "310:335" "336:350" "351:356" "357:366" "367:388" "389:")
+set(object_fps_pvp_client_ranges "1:15" "16:20" "21:81" "82:103" "104:164" "165:199" "200:228" "229:260" "261:267"
+    "268:278" "279:307" "308:322" "323:345" "346:362" "363:366" "367:372" "373:392" "393:")
 set(object_fps_pvp_client_part 0)
 foreach(range IN LISTS object_fps_pvp_client_ranges)
     math(EXPR object_fps_pvp_client_part "${object_fps_pvp_client_part} + 1")
@@ -203,6 +219,19 @@ add_test(NAME object_fps_pvp.main_connect COMMAND ${object_fps_pvp_main} --frame
 set_tests_properties(object_fps_pvp.main_connect PROPERTIES LABELS "gpu" TIMEOUT 120)
 # An SDL assertion ends the run instead of showing SDL's dialog (SDL_ASSERT=abort; render-pipeline declaration 14.9).
 set_property(TEST object_fps_pvp.main object_fps_pvp.main_connect APPEND PROPERTY ENVIRONMENT "SDL_ASSERT=abort")
+
+# What the editor's contract has examples of (tools/editor/docs/game-contract.zh-Hant.md 4). Without the editor in the
+# tree the game's other tests stand (AGENTS.md 1.8). --play with a request that is not one: refused before the window
+# opens, with 2.
+set(object_fps_pvp_editor_contract "${GYO_REPOSITORY_ROOT}/tests/editor/contract")
+if(EXISTS "${object_fps_pvp_editor_contract}")
+    target_compile_definitions(gyo_object_fps_pvp_client_tests PRIVATE PVP_EDITOR_CONTRACT="${object_fps_pvp_editor_contract}")
+    add_test(NAME object_fps_pvp.main_play_request_wrong COMMAND "${CMAKE_COMMAND}" "-DPROGRAM=$<TARGET_FILE:${object_fps_pvp_main}>"
+        "-DREQUEST=${object_fps_pvp_editor_contract}/play_answer.json" -P "${CMAKE_CURRENT_SOURCE_DIR}/client/PlayRefused.cmake")
+    set_tests_properties(object_fps_pvp.main_play_request_wrong PROPERTIES LABELS "cpu" TIMEOUT 60)
+else()
+    message(STATUS "object_fps_pvp: no tests/editor/contract, the tests of the editor's examples are not built")
+endif()
 
 # The Match program: it reads the staged content, listens on a UDP port and
 # stops itself after 64 steps (one second). Label network: it opens a socket.

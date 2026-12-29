@@ -51,6 +51,7 @@ void HashValue(GYO::Kernel::Hasher& h, const WeaponRules& v) {
     HashValue(h, v.shotDamage);
     HashValue(h, v.maximumShotDamage);
     HashValue(h, v.shotRange);
+    HashValue(h, v.noiseMetres);
     HashValue(h, v.cooldownSeconds);
     HashValue(h, v.hideSeconds);
     HashValue(h, v.drawSeconds);
@@ -89,6 +90,7 @@ void HashValue(GYO::Kernel::Hasher& h, const ItemDefinition& v) {
 void HashValue(GYO::Kernel::Hasher& h, const DeathRules& v) {
     HashValue(h, static_cast<std::uint8_t>(v.after));
     HashValue(h, v.afterSeconds);
+    HashValue(h, static_cast<std::uint8_t>(v.refillMagazines ? 1 : 0));
     HashValue(h, static_cast<std::uint8_t>(v.onDeath));
 }
 
@@ -112,6 +114,8 @@ void HashValue(GYO::Kernel::Hasher& h, const PlayerActionRules& v) {
     HashValue(h, static_cast<std::uint8_t>(v.dropAndTakeItems ? 1 : 0));
     HashValue(h, static_cast<std::uint8_t>(v.fireGuns ? 1 : 0));
 }
+
+void HashValue(GYO::Kernel::Hasher& h, const RecordRules& v) { HashValue(h, static_cast<std::uint8_t>(v.counted.value_or(true) ? 1 : 0)); }
 
 void HashValue(GYO::Kernel::Hasher& h, const TeammateRules& v) { HashValue(h, static_cast<std::uint8_t>(v.friendlyFire ? 1 : 0)); }
 

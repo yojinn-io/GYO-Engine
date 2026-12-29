@@ -141,6 +141,8 @@ struct GameContent final {
     // The loot tables, in loot/loot.json's order (world/Loot.hpp).
     std::vector<LootTable> loot;
     character::CharacterTable characters;
+    // What the monsters think with (brains/brains.json, in its order; world/Brains.hpp).
+    std::vector<sim::Brain> brains;
     std::vector<MonsterSpawn> monsterSpawns;
     // The players' default weapon (its default_weapon resolved): an index into weapons.
     std::uint32_t defaultWeapon = 0;
@@ -190,14 +192,15 @@ struct ContentMismatch final {
 [[nodiscard]] GameRules GameRulesOf(const GameContent& content, const RuleTables& tables, std::size_t arena);
 
 // Reads the content under root (the game's asset directory), with the scene kinds' table (by default the game's).
-// nullopt with error naming the file and what was wrong: a file that does not read or parse (an arena, a rule layer, a
-// team rule, a rule table, the weapon table or a weapon, the item table or an item, a character), a default weapon not in the weapon
-// table or with a magazine, the monster spawns (world::LoadMonsterSpawns), rules that do not
-// compose (world::LoadRules), an item whose weapon is not in the weapon table, an item of a slot kind the players'
-// character has no slot of, two items of one id, an arena spawn that leaves no room for the players' radius to the bounds, or
-// an expedition that does not read or resolve (world/Expeditions.hpp) or of another's id. Whether its map
-// reads, and its spawns are free of its walls, is known when a World reads the map (MapLoad). An arena's scene that
-// does not read or parse (world::ParseScene) is that arena's failure.
+// nullopt with error naming the file and what was wrong: a file that does not read or parse (an arena, a rule layer,
+// a team rule, a rule table, the weapon table or a weapon, the item table or an item, a character), a default weapon
+// not in the weapon table or with a magazine, the brains (world::LoadBrains), the monster spawns
+// (world::LoadMonsterSpawns), rules that do not compose (world::LoadRules), an item whose weapon is not in the
+// weapon table, an item of a slot kind the players' character has no slot of, two items of one id, an arena spawn
+// that leaves no room for the players' radius to the bounds, or an expedition that does not read or resolve
+// (world/Expeditions.hpp) or of another's id. Whether its map reads, and its spawns are free of its walls, is known
+// when a World reads the map (MapLoad). An arena's scene that does not read or parse (world::ParseScene) is that
+// arena's failure.
 [[nodiscard]] std::optional<GameContent> LoadGameContent(const std::string& root, std::string& error,
                                                          const std::vector<SceneKind>& kinds = SceneKinds());
 
@@ -365,6 +368,8 @@ struct WorldOptions final {
     std::shared_ptr<Seats> seats{};
     // Local: the spawn index of the local player (taken modulo the arena's spawns; the product picks it at random).
     std::size_t spawn = 0;
+    // Local: where its player stands first instead, when a standing body has room there (none: at spawn).
+    std::optional<sim::SpawnPoint> start{};
     // The Match: the users the start waits for (the room's members; none: played from the first step), and how long
     // after the first player came it waits at most (0: no limit).
     std::vector<std::uint64_t> expectUsers{};
@@ -401,11 +406,20 @@ struct WorldOptions final {
 };
 
 
-// Local: where its player first stands (WorldOptions::spawn).
+// Local: where its player first stands (WorldOptions::spawn, start).
 struct LocalSpawn final {
     std::size_t index = 0;
+    std::optional<sim::SpawnPoint> start{};
 };
 void HashValue(K::Hasher&, const LocalSpawn&);
+
+// Local: where its player first stood (none: it is not there yet), and whether that is a spawn because LocalSpawn::start
+// had no room. For the program to tell; no rule reads it.
+struct LocalStart final {
+    static constexpr bool kInSummary = false;
+    std::optional<GYO::Engine::Math::Vec3> at{};
+    bool moved = false;
+};
 
 // The authority's start (StartMatch): the users it waits for, when the first player came, the deadline after that.
 struct MatchStart final {
@@ -482,17 +496,22 @@ struct LegFollow final {
 };
 
 // The Match: the leg after this one (safehouse-phase2 declaration E2-J2, J3). exists: the Match moves on from this leg
-// (WorldOptions::movesOn), to (the Peer aside: which one).
+// (WorldOptions::movesOn), to the leg `to` (an index into the expedition's: the one after this one, LegAfter; none:
+// this is the last).
 // Once the leg has ended (LegEnd) and every connected player that set off is ready to go, EndLeg sets due, once: the
 // users connected then are those the next leg waits for (expect), and the players in vacant seats depart. Where the
-// players wait after their rounds, MoveOnTogether sets it once nobody connected is still in one. The Match's
-// program reads it after the frame and builds the World again on the next leg (MoveOnToNextLeg); the new World tells
-// each Peer its leg (WorldLeg).
+// players wait after their rounds, MoveOnTogether sets it once nobody connected is still in one, and `to` is the
+// expedition's afterFailure when every round failed; with none it is never due, and the connections are let go
+// (hearing: those that can be told and were not yet). The Match's program reads it after the frame and builds the World
+// again on the next leg (MoveOnToNextLeg); the new World tells each Peer its leg (WorldLeg).
 struct NextLeg final {
     static constexpr bool kInSummary = false;
     bool exists = false;
     bool due = false;
     std::vector<std::uint64_t> expect;
+    std::optional<std::size_t> to;
+    std::optional<std::size_t> afterFailure;
+    std::set<K::EntityId> hearing;
 };
 
 // EndLeg as an order target (the Match's Main/Update, before SettleRounds).
@@ -509,12 +528,11 @@ void BuildWorld(O::WorldSetup& setup, const WorldOptions& options, WorldEnd end)
 [[nodiscard]] O::WorldDescription MatchWorld(WorldOptions options);
 // The Match's program between two frames (E2-J2): when its World's leg is over and a next one is due (NextLeg::due)
 // and every server message of the World went to its connection (net's NetOutbox is empty: a frame without a step
-// leaves them for the next; every Peer was told where it goes, NextLeg), progress moves on to it (LegAfter; its users:
+// leaves them for the next; every Peer was told where it goes, NextLeg), progress moves on to it (NextLeg::to; its users:
 // NextLeg::expect) and the World "Game" is built again from its description (which reads progress:
 // WorldOptions::expedition). true: it moved on. When the World cannot be built again, progress stays where it was (the
 // error is returned; the older World goes on, its next leg still due).
-[[nodiscard]] GYO::Engine::Base::Result<bool, O::OrchestrationError> MoveOnToNextLeg(O::Product& product, const GameContent& content,
-                                                                                     ExpeditionProgress& progress);
+[[nodiscard]] GYO::Engine::Base::Result<bool, O::OrchestrationError> MoveOnToNextLeg(O::Product& product, ExpeditionProgress& progress);
 [[nodiscard]] O::WorldDescription ClientWorld(WorldOptions options);
 [[nodiscard]] O::WorldDescription LocalWorld(WorldOptions options);
 

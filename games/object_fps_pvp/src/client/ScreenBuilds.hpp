@@ -103,8 +103,10 @@ void BuildMenu(O::WorldSetup& setup, const ScreenChange& change, const character
 // The start screen (boot-logo declaration 4.5, 4.6, revision 2): nothing of its own under the engine's boot logo. It
 // holds the Frame World's generation while content->load runs on jobs (none: at once, on the World's thread) and while
 // the screens' font loads (ScreenFont; one that fails is not waited for), fills content and, once generation has ended
-// (the boot logo faded too), goes to next. Content that did not load closes the window (FrameNotes::content).
-void BuildSplash(O::WorldSetup& setup, std::shared_ptr<ClientContent> content, ScreenChange next, GYO::Engine::Asset::AssetExecutor* jobs);
+// (the boot logo faded too), goes to next. Content that did not load closes the window (FrameNotes::content), and so does a
+// play asked for (next.play) that cannot begin (FrameNotes::play). dataDirectory: the player's (the play's save).
+void BuildSplash(O::WorldSetup& setup, std::shared_ptr<ClientContent> content, ScreenChange next, const std::string& dataDirectory,
+                 GYO::Engine::Asset::AssetExecutor* jobs);
 // dataDirectory: the player's (ClientStart); choices: what a room can be made with (the single player plays the solo team
 // rule, on any installed expedition); game: the installed content.
 void BuildSoloRoom(O::WorldSetup& setup, const ScreenChange& change, const std::string& dataDirectory, const RoomChoices& choices,
@@ -115,6 +117,16 @@ void BuildSoloRoom(O::WorldSetup& setup, const ScreenChange& change, const std::
 // keeps the player only from a stage that takes from it. For any other stage the save is not read.
 [[nodiscard]] GYO::Engine::Base::Result<ScreenChange, SaveFailure> EnterSoloGame(ScreenChange game, const sim::EntryRules& rules,
                                                                                 const std::string& savePath);
+// ... on a leg of an expedition (an index into its legs).
+[[nodiscard]] GYO::Engine::Base::Result<ScreenChange, SaveFailure> EnterSoloLeg(const world::GameContent& game, const world::ExpeditionContent& expedition,
+                                                                              std::size_t leg, const std::string& savePath);
+// The game the level editor asked for (client/PlayRequest.hpp), on the leg LegToPlay chooses. nullopt with error: no
+// expedition plays its map, or the save does not read.
+[[nodiscard]] std::optional<ScreenChange> EnterPlay(const world::GameContent& game, const PlayRequest& request, const std::string& savePath,
+                                                    std::string& error);
+// That game's answer, in the game screen (after BuildGameEnd): written as the game starts. What ends the game before
+// that (a map that does not load, the player's 中止) and an answer that is not written close the window.
+void BuildPlayAnswer(O::WorldSetup& setup, const PlayRequest& request);
 // What the Gateway's screens need from the Product: this player's directory (the device id), the Gateway, what a room can
 // be made with (the installed team rules and expeditions).
 struct GatewayContext final {
@@ -143,11 +155,11 @@ void BuildResume(O::WorldSetup& setup, const ScreenChange& change, const std::st
 // or --connect's game) when the flow began at the start (afterStart: ClientStart::afterSplash), else the lobby; status:
 // why.
 [[nodiscard]] ScreenChange AfterResume(bool atStart, const ScreenChange& afterStart, std::string status);
-// The game of a ResumeMatch is over (judged ended, given up or cancelled): before the screen is left, the save's entry (request;
-// none: the save has nothing of the game, and is not written) is
-// cleared and the leaving counted in one write (AbandonEntry: request, the game's deaths); then AfterResume with why (and
+// The game of a ResumeMatch is over (judged ended, given up or cancelled): before the screen is left, its entry in the save (none there:
+// the save has nothing of the game, and is not written) is
+// cleared and the leaving counted in one write (AbandonEntry, with the game's deaths, if the game is in the record); then AfterResume with why (and
 // the write's failure when it failed: the entry stays then, and the next start joins again).
-[[nodiscard]] ScreenChange EndResume(const std::string& savePath, std::optional<std::uint64_t> request, std::uint64_t deaths, bool atStart,
+[[nodiscard]] ScreenChange EndResume(const std::string& savePath, const EntryCarried& entry, std::uint64_t deaths, bool atStart,
                                      const ScreenChange& afterStart, std::string why);
 
 // The device id file in the player's directory.

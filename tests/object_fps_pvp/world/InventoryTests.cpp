@@ -969,6 +969,25 @@ TEST_CASE("world: a reload takes from the stacks on the body first, then from th
     CHECK_MESSAGE(match.World().Get<PW::Stack>(inPack)->count == 3U, "[pvp-i4m-reload-body-first] then seven from the pack");
 }
 
+// The user's 2026-12-23: a pack not worn is shut; a reload and a pickup do not use it (pvp-pack-window declaration 1.1).
+TEST_CASE("world: a reload does not take from a pack that is not worn") {
+    InventoryMatch match;
+    const K::EntityId a = match.AddPlayer({5, 0, 3}, 0.0F,
+                                          {Entry("nailer_v2", "primary", 0, 0), Entry("pack_basic", "pocket_1", 0, 0, {Entry("nail_ammo", "pack_1", 0, 10)}),
+                                           Entry("nail_ammo", "pocket_2", 0, 5)});
+    const K::EntityId inPack = PW::ItemInSlot(match.World(), PW::ItemInSlot(match.World(), a, 3), 1);
+    REQUIRE(inPack != 0);
+    match.Steer(a, Pressing(PW::kPressReload, 0.0F));
+    match.Run(1);
+    const std::uint64_t end = match.Timing(a).reloadEndTick;
+    REQUIRE(end != 0);
+    match.Steer(a, Input(0.0F));
+    match.RunTo(end);
+    CHECK_MESSAGE(match.Rounds(a) == 5U, "[pvp-pack-closed-reload] the pocket's five alone");
+    REQUIRE(match.World().Alive(inPack));
+    CHECK_MESSAGE(match.World().Get<PW::Stack>(inPack)->count == 10U, "[pvp-pack-closed-reload] the pack's stay");
+}
+
 TEST_CASE("world: a respawn fills every magazine and takes nothing from the stacks; ActiveItem goes back to the first weapon slot") {
     InventoryMatch match;
     const K::EntityId a = match.AddPlayer({5, 0, 3}, 0.0F, {{"nailer_v2", "primary", 3, 0}, {"nail_ammo", "pocket_1", 0, 40}});
@@ -990,6 +1009,24 @@ TEST_CASE("world: a respawn fills every magazine and takes nothing from the stac
     CHECK_MESSAGE(*match.World().Get<PW::WeaponTiming>(nailer) == PW::WeaponTiming{}, "[pvp-respawn-timing]");
     CHECK_MESSAGE(*match.World().Get<PW::WeaponTiming>(a) == PW::WeaponTiming{}, "[pvp-respawn-timing] the default weapon's too");
     CHECK_MESSAGE(match.StackIn(a, 3) == std::optional<std::uint32_t>{40}, "[pvp-respawn-no-take] the stacks untouched");
+}
+
+// By the death rules alone, whatever the stage does with the carried items (pvp-stage-item-rules declaration 8.3, J22).
+TEST_CASE("world: a respawn fills the magazines only where the death rules say so") {
+    for (const bool refills : {true, false}) {
+        CAPTURE(refills);
+        auto content = std::make_shared<PW::GameContent>(*ShippedContent());
+        content->rules.stages[Field()].layer.tables.death.refillMagazines = refills;
+        InventoryMatch match(content, Field());
+        const K::EntityId a = match.AddPlayer({5, 0, 3}, 0.0F, {{"nailer_v2", "primary", 9, 0}});
+        PW::PlayerCombat& combat = *match.World().GetMut<PW::PlayerCombat>(a);
+        combat.hp = 0;
+        combat.life = sim::LifeState::Dead;
+        combat.respawnTick = TickOf(match.World()) + 4;
+        match.Run(8);
+        REQUIRE(match.Combat(a).life == sim::LifeState::Alive);
+        CHECK_MESSAGE(match.Rounds(a) == (refills ? 12U : 9U), "[pvp-res-refill] " << match.Rounds(a));
+    }
 }
 
 // ---- The final values
