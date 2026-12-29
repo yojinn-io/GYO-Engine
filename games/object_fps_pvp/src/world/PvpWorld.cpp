@@ -2430,9 +2430,10 @@ bool ReadCharacters(ContentReading& reading, const std::vector<std::string>& lis
 
 // Each arena's scene, read with the kinds' table (each object's kind reads its data) once the tables its objects may name
 // are read. Two arenas of one scene have its problems once.
-void ReadScenes(ContentReading& reading, const std::vector<std::string>& list, const std::vector<UnreadTable>& unreadLoot, GameContent& content) {
+void ReadScenes(ContentReading& reading, const std::vector<std::string>& list, const std::vector<UnreadRecord>& unreadLoot,
+                const std::vector<UnreadRecord>& unreadSpawns, GameContent& content) {
     ContentRead& read = reading.Result();
-    const SceneTables tables{ItemTables{content.weapons, content.items}, content.loot, content.monsterSpawns, unreadLoot};
+    const SceneTables tables{ItemTables{content.weapons, content.items}, content.loot, content.monsterSpawns, unreadLoot, unreadSpawns};
     std::set<std::string> met;
     for (std::size_t a = 0; a < content.arenas.size(); ++a) {
         SceneContent& scene = content.scenes.emplace_back();
@@ -2493,10 +2494,10 @@ bool ReadAll(ContentReading& reading, const bool merchants, std::vector<std::str
     auto brains = LoadBrains(root, error);
     if (!brains) return reading.Stop(error);
     content.brains = std::move(*brains);
-    auto spawns = LoadMonsterSpawns(root, content.characters, content.brains, content.loot, error);
+    auto spawns = ReadMonsterSpawns(reading, content.characters, content.brains, content.loot, loot.unread, error);
     if (!spawns) return reading.Stop(error);
-    content.monsterSpawns = std::move(*spawns);
-    ReadScenes(reading, list, loot.unread, content);
+    content.monsterSpawns = std::move(spawns->spawns);
+    ReadScenes(reading, list, loot.unread, spawns->unread, content);
     auto rules = LoadRules(root, error);
     if (!rules) return reading.Stop(error);
     content.rules = std::move(*rules);

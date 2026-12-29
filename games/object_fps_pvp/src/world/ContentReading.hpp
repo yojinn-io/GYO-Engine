@@ -9,6 +9,7 @@
 #include "object_fps_pvp/world/ItemTables.hpp"
 #include "object_fps_pvp/world/LootTables.hpp"
 #include "object_fps_pvp/world/Merchants.hpp"
+#include "object_fps_pvp/world/MonsterSpawns.hpp"
 
 #include "engine/io/fs/NativeFileSystem.hpp"
 
@@ -71,14 +72,26 @@ private:
 
 struct LootTablesRead final {
     std::vector<LootTable> tables;
-    std::vector<UnreadTable> unread;
+    std::vector<UnreadRecord> unread;
 };
 // loot/loot.json and the tables it lists: each of them, whatever the others are.
 [[nodiscard]] LootTablesRead ReadLootTables(ContentReading& reading, const ItemTables& items);
-// The table of this id. Throws what refuses the member that names it, missing its words; data::NotRead when it may be one
-// that did not read.
-[[nodiscard]] std::uint32_t LootTableNamed(std::span<const LootTable> tables, std::span<const UnreadTable> unread, std::string_view id,
+// The id of a file that does not read (nullopt: it has none, or no id).
+[[nodiscard]] std::optional<std::string> IdOf(std::string_view text);
+// Refuses the name of one that was not found: missing its words; data::NotRead when it may be one that did not read.
+[[noreturn]] void RefuseName(std::span<const UnreadRecord> unread, std::string_view id, const std::string& missing);
+// The table of this id; RefuseName.
+[[nodiscard]] std::uint32_t LootTableNamed(std::span<const LootTable> tables, std::span<const UnreadRecord> unread, std::string_view id,
                                            const std::string& missing);
+struct MonsterSpawnsRead final {
+    std::vector<MonsterSpawn> spawns;
+    std::vector<UnreadRecord> unread;
+};
+// spawns/spawns.json and the files it lists. One whose loot table did not read waits for it, and the others are read;
+// nullopt with error naming the file and what was wrong: anything else that keeps one from being read, or two of one id.
+[[nodiscard]] std::optional<MonsterSpawnsRead> ReadMonsterSpawns(ContentReading& reading, const character::CharacterTable& characters,
+                                                                 std::span<const sim::Brain> brains, std::span<const LootTable> loot,
+                                                                 std::span<const UnreadRecord> unreadLoot, std::string& error);
 // merchants/merchants.json and the merchants it lists: each of them, its lines against the items' and the others' before it.
 [[nodiscard]] MerchantContent ReadMerchants(ContentReading& reading, const ItemTables& tables);
 

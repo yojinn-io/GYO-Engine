@@ -7,6 +7,7 @@
 #include "object_fps_pvp/world/MonsterLoot.hpp"
 #include "object_fps_pvp/world/MonsterMind.hpp"
 #include "object_fps_pvp/world/MonsterStrike.hpp"
+#include "world/ContentReading.hpp"
 #include "world/SceneFields.hpp"
 #include "world/Placeables.hpp"
 #include "world/Respawn.hpp"
@@ -144,7 +145,7 @@ struct PointFields final {
 
 std::uint32_t ReadSpawn(const std::string& id, const std::string& at, const SceneTables& tables) {
     const auto spawn = std::find_if(tables.monsterSpawns.begin(), tables.monsterSpawns.end(), [&](const MonsterSpawn& one) { return one.id == id; });
-    if (spawn == tables.monsterSpawns.end()) throw std::runtime_error(at + " '" + id + "' is not in spawns/spawns.json");
+    if (spawn == tables.monsterSpawns.end()) RefuseName(tables.unreadSpawns, id, at + " '" + id + "' is not in spawns/spawns.json");
     return static_cast<std::uint32_t>(spawn - tables.monsterSpawns.begin());
 }
 

@@ -303,6 +303,65 @@ TEST_CASE("world: check: each loot table and merchant that is wrong is said, onc
     Same(lists.checked, {kLootIndex, "merchants/merchants.json"}, "the lists were checked");
 }
 
+TEST_CASE("world: check: a monster's spawn whose loot table is wrong waits for it, and its points in a scene too; the rest is read") {
+    const Checked content;
+    const auto leaves = [](const std::string& table) {
+        return R"({"version": 3, "id": "leaver", "character": "hooded_spirit", "loot": {"table": ")" + table + R"(", "to": "ground", "seconds": 5}})";
+    };
+    content.folder.Write("spawns/leaver.json", leaves("gun_kit"));
+    content.folder.Write("spawns/spawns.json", R"({"version": 1, "spawns": ["leaver.json", "hooded_spirit.json"]})");
+    const auto monster = [](const std::uint32_t id, const std::string& spawn) {
+        return ObjectOf(id, "monsters", R"({"at": [1, 0, 1], "yaw": 0, "spawn": ")" + spawn + "\"}");
+    };
+    const PW::ReplacedFile scene{kScene, SceneOf(monster(701, "leaver") + ", " + monster(702, "hooded_spirit") + ", " + Extract(601, "0"))};
+    const PW::ReplacedFile kit = content.With("loot/nailer_kit.json", "[4, 12]", "[4, 13]");
+
+    const PW::ContentRead right = content.Read({scene});
+    Same(Problems(right), {std::string(kScene) + " 601 size"}, "with the tables right only the scene's own");
+    Same(Unread(right), {}, "with the tables right nothing waits");
+
+    // gun_kit names nailer_kit: the wrong one is said. What comes after the spawn is read: the other spawn, the scene.
+    const PW::ContentRead read = content.Read({scene, kit});
+    Same(Problems(read), {"loot/nailer_kit.json pools[0].entries[0].rounds", std::string(kScene) + " 601 size"}, "a spawn is not wrong for its table");
+    const std::string because = " < loot/nailer_kit.json";
+    const Paths waits{"spawns/leaver.json" + because, std::string(kScene) + " 701" + because};
+    Paths said = Unread(read);
+    std::erase_if(said, [](const std::string& line) { return line.starts_with("loot/"); });
+    Same(said, waits, "the spawn and its point, not the other's");
+    Same(read.checked, {kit.path}, "a scene with a point that waits is not checked");
+
+    // The list of tables itself: any table's name may be on it.
+    const PW::ContentRead list = content.Read({scene, {kLootIndex, "{}"}});
+    Same(Problems(list), {"loot/loot.json ", std::string(kScene) + " 601 size"}, "the list of tables");
+    Same(Unread(list), {"spawns/leaver.json < loot/loot.json", std::string(kScene) + " 701 < loot/loot.json"}, "what the list keeps waiting");
+
+    // A name nobody has is wrong beside a spawn that waits: the one that waits has another.
+    const PW::ContentRead other = content.Read({{kScene, SceneOf(monster(703, "no_such"))}, kit});
+    Same(Problems(other), {kit.path + " pools[0].entries[0].rounds", std::string(kScene) + " 703 spawn"}, "a monster nobody has");
+
+    // The game does not play it, and says the table.
+    std::string error;
+    const std::string shipped = ContentFolder::ReadText(content.folder.root / kit.path);
+    content.folder.Write(kit.path, kit.text);
+    CHECK_FALSE_MESSAGE(PW::LoadGameContent(content.folder.root.string(), error).has_value(), "[pvp-check-data] played with a table that is wrong");
+    CHECK_MESSAGE(error.find(kit.path + ": ") != std::string::npos, "[pvp-check-data] " << error);
+    content.folder.Write(kit.path, shipped);
+
+    // A spawn's file is of no kind that can be given, whether or not the one on the disk waits.
+    for (const auto& given : {std::vector<PW::ReplacedFile>{{"spawns/leaver.json", "{}"}}, std::vector<PW::ReplacedFile>{{"spawns/leaver.json", "{}"}, kit}}) {
+        CHECK_MESSAGE(content.Read(given).unknown == Paths{"spawns/leaver.json"}, "[pvp-check-not-scene] a spawn given with " << given.size() - 1 << " wrong tables");
+    }
+
+    // Its own mistake is one still, and stops the reading, also beside a table that is wrong.
+    content.folder.Write("spawns/leaver.json", R"({"version": 3, "id": "leaver", "character": "ghost", "loot": {"table": "gun_kit", "to": "ground", "seconds": 5}})");
+    Same(Problems(content.Read({scene, kit})), {kit.path + " pools[0].entries[0].rounds", "spawns/leaver.json "}, "its own mistake beside the table's");
+    // A table that is nobody's, with none that did not read.
+    content.folder.Write("spawns/leaver.json", leaves("no_such"));
+    const PW::ContentRead own = content.Read({scene});
+    Same(Problems(own), {"spawns/leaver.json "}, "a table nobody has");
+    Same(Unread(own), {std::string(kScene) + " < spawns/leaver.json"}, "its own mistake stops the reading");
+}
+
 TEST_CASE("world: check: a weapon or an item that is wrong stops the reading: one problem, and every other file given waits for it") {
     const Checked content;
     const PW::ReplacedFile weapon = content.With("weapons/patchwood_ak/weapon.json", "\"version\": 3", "\"version\": 1");
