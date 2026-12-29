@@ -445,6 +445,15 @@ TEST_CASE("world: switches: a Client has a switch as the Match has it: turned wh
     CHECK_MESSAGE(IsOn(session.Client(0), kFarSwitch), "[pvp-switch-wire] turned while it plays");
 }
 
+TEST_CASE("world: switches: a Client does not take a switch that is neither on nor off") {
+    const auto content = BoundRoom(FarSwitch());
+    Session session(1, 4, 0, content, {}, 60, std::nullopt, content);
+    session.Frames(90);
+    session.Match().GetMut<PW::SwitchState>(PW::SceneEntity(kFarSwitch))->on = 2;
+    session.Frames(30);
+    CHECK_MESSAGE(session.Client(0).Get<PW::SwitchState>(PW::SceneEntity(kFarSwitch))->on == 0, "[pvp-switch-wire-range]");
+}
+
 TEST_CASE("world: bindings: every kind that can be used has something to do; no name is there twice") {
     std::vector<std::string> usable;
     for (const PW::SceneKind& kind : PW::SceneKinds()) {
