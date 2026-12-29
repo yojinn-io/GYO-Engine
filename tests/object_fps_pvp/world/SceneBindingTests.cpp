@@ -719,6 +719,8 @@ TEST_CASE("world: linked state: a start that is not written is that of the objec
     const auto stands = [](const std::uint32_t id) {
         const auto content = BoundRoom(Group(true));
         PlayedMatch match(content, Survival());
+        // Put again and looked at before any step: a step would stand it right (PoseDoors).
+        PW::PutScene(content->scenes[0], match.World());
         return *match.World().Get<GYO::Engine::Transform::Transform>(PW::SceneEntity(id)) == PW::DoorPose(*match.World().Get<PW::DoorShape>(PW::SceneEntity(id)), true);
     };
     CHECK_MESSAGE(stands(kSecondDoor), "[ls-start] and it stands so");
