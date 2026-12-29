@@ -59,6 +59,8 @@ void ReadSceneObject(const Json::Value& item, const std::size_t index, const std
     SceneObject made{.id = *problem.object, .kind = name, .data = std::move(*read)};
     if (data::HasMember(object, kStateMember)) made.stateOf = ReadStateOf(data::Member(object, kStateMember), *found);
     if (data::HasMember(object, kBindingsMember)) made.on = ReadBindings(data::Member(object, kBindingsMember), *found);
+    // Its own; LinkStates gives one that has another's state that one's.
+    if (found->onOff) made.onOff = OnOffStart{.on = made.data.startsOn.value_or(false)};
     scene.objects.push_back(std::move(made));
 }
 
@@ -155,7 +157,7 @@ std::vector<K::EntityId> PutScene(const SceneContent& scene, K::World& world) {
     std::vector<K::EntityId> put;
     for (const SceneObject& object : scene.objects) {
         GYO_ASSERT(object.bindings.events.size() == object.on.size() && "LinkScene comes before");
-        GYO_ASSERT((object.onOff || (!object.stateOf && !object.data.startsOn)) && "LinkScene comes before");
+        GYO_ASSERT((!object.stateOf || object.onOff->follows != 0) && "LinkScene comes before");
         if (object.onOff) PutOnOff(world, SceneEntity(object.id), *object.onOff);
         object.data.put(world, SceneEntity(object.id));
         if (!object.on.empty()) world.Insert(SceneEntity(object.id), object.bindings);

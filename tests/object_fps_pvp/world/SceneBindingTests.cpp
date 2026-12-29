@@ -912,6 +912,7 @@ namespace {
 // What a Client of another build has registered besides, and why the Match would not have it.
 struct AnotherState final {
     std::uint8_t open = 0;
+    friend bool operator==(const AnotherState&, const AnotherState&) = default;
 };
 void HashValue(K::Hasher& h, const AnotherState& v) { HashValue(h, v.open); }
 struct Refusals final {
