@@ -12,6 +12,7 @@
 #include "object_fps_pvp/sim/CharacterStats.hpp"
 #include "object_fps_pvp/sim/DamageRules.hpp"
 #include "object_fps_pvp/sim/DeathRules.hpp"
+#include "object_fps_pvp/sim/EffectDefinition.hpp"
 #include "object_fps_pvp/sim/ItemDefinition.hpp"
 #include "object_fps_pvp/sim/MovementAbility.hpp"
 #include "object_fps_pvp/sim/MovementRules.hpp"
@@ -52,6 +53,8 @@ void HashValue(GYO::Kernel::Hasher& h, const WeaponRules& v);
 // (ItemLook), the picture's: not hashed.
 void HashValue(GYO::Kernel::Hasher& h, const ItemLine& v);
 void HashValue(GYO::Kernel::Hasher& h, const ItemDefinition& v);
+// An effect's definition, whole (each optional part with a byte saying whether it is there).
+void HashValue(GYO::Kernel::Hasher& h, const EffectDefinition& v);
 void HashValue(GYO::Kernel::Hasher& h, const DeathRules& v);
 void HashValue(GYO::Kernel::Hasher& h, const InteractionRules& v);
 void HashValue(GYO::Kernel::Hasher& h, const GroundItemRules& v);

@@ -52,6 +52,7 @@ gyo_game_add_library(logic OUT_TARGET object_fps_pvp_logic
     src/present/Overhead.cpp
     src/present/RoundTexts.cpp
     src/present/Skies.cpp
+    src/present/SkyCourse.cpp
     src/present/Surfaces.cpp
     src/present/SoundCues.cpp
     src/present/UiLines.cpp
@@ -66,6 +67,7 @@ gyo_game_add_library(logic OUT_TARGET object_fps_pvp_logic
     src/sim/DamageRules.cpp
     src/sim/DeathRules.cpp
     src/sim/DepartureRules.cpp
+    src/sim/EffectDefinition.cpp
     src/sim/EquipmentSlotsJson.cpp
     src/sim/ItemDefinition.cpp
     src/sim/MeleeAttack.cpp
@@ -138,6 +140,7 @@ gyo_game_add_library(world OUT_TARGET object_fps_pvp_world
     src/world/Search.cpp
     src/world/ItemRequests.cpp
     src/world/SceneKinds.cpp
+    src/world/Effects.cpp
     src/world/Expeditions.cpp
     src/world/Rules.cpp
     src/world/Interaction.cpp
@@ -216,8 +219,10 @@ gyo_game_add_library(client OUT_TARGET object_fps_pvp_client
     src/client/SettingsInForce.cpp
     src/client/SettingsPage.cpp
     src/client/Settings.cpp
+    src/client/SkyCourseView.cpp
     src/client/SkyView.cpp
     src/client/SoloScreen.cpp
+    src/client/TimeUpPage.cpp
     src/client/WireShapes.cpp
     src/client/WornSave.cpp)
 target_include_directories(${object_fps_pvp_client} PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
