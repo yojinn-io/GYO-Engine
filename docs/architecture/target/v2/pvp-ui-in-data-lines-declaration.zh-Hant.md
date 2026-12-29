@@ -37,15 +37,16 @@ return "Match に断られました" + "（" + 理由 + "）";    C++：說 end.
 
 **做**
 
-- 180 個字串變成 **143 句**，逐句在第 7 節。句子比字串少，是因為拼接的片段合成一句，而且同一句出現在好幾處的只寫一次。
-- 句子裡不含日文、玩家看得到的組字一起搬：`Player N`、`4x`、`Q / E`、背包的 `N / M`、商人的 `→` 與 `, `、沒有值時的橫線、大廳的 `Gateway: `。
+- 180 個字串變成 **144 句**，逐句在第 7 節。句子比字串少，是因為拼接的片段合成一句，而且同一句出現在好幾處的只寫一次。
+- 句子裡不含日文、玩家看得到的組字一起搬：`Player N`、`4x`、`Q / E`、背包的 `N / M`、沒有名字的地圖的 `N / M`、商人的 `→` 與 `, `、沒有值時的橫線、大廳的 `Gateway: `。
 - 所有畫面都拿得到句子表。
-- 兩處混進 log 的日文改成英文。
+- 混進 log 的日文改成英文（第 4.6 節）。
 
 **不做**
 
 - 只有一頁用的固定字（33 個）→ 第 2 批。
-- 大廳的 `N / M`（人數、頁碼、沒有名字的地圖）：前兩個是頁面的組字，第三個跟著一起處理 → 第 2 批。
+- 頁面自己的組字 → 第 2 批：大廳的人數與頁碼、商人的頁碼（`ClientWorld.cpp:2137`，清單漏列）、結算頁的 `× N` 與頁碼、載入進度的 `%`。
+- 值本身的寫法留在 C++：解析度 `1920 × 1080`、設定的 `%` 與小數。
 - 控制台、編輯器的名稱、`engine/`。
 - 已經在 `lines.json` 的 61 種句子，字與缺句時的行為都不改。
 
@@ -53,13 +54,14 @@ return "Match に断られました" + "（" + 理由 + "）";    C++：說 end.
 
 ### 4.1 說一句話
 
-- 加一個函式 `present::Tell(lines, line, values)`：回傳那一句；檔案沒寫時回傳**代號**（例 `end.timeout`）。這批的 143 句都用它。這是總宣告第 5.1 節定的行為：錯誤與狀態寧可顯示代號，也不要空白。
+- 加一個函式 `present::Tell(lines, line, values)`：回傳那一句；檔案沒寫時回傳**代號**（例 `end.timeout`）。這批的 144 句都用它。這是總宣告第 5.1 節定的行為：錯誤與狀態寧可顯示代號，也不要空白。
 - 既有的 `Say` 不動：操作提示缺句時照舊不顯示。
-- 出貨的檔不缺句已經有測試守著（`[pvp-presentation-lines]`），新的句子自動包含在內。
+- 出貨的檔不缺句已經有測試守著（`[pvp-ui-lines-shipped]`），新的句子自動包含在內。
+- 缺句時 log 的警告現在寫 `(what it says does not show)`，對顯示代號的句子不正確。改成中性的 `is not written`，`FocusCardTests.cpp:71` 的英文期望值跟著改一處。
 
 ### 4.2 句子表的對應不能錯位
 
-`kKinds` 靠順序和 `enum` 對應。現在 61 列，做完 204 列，錯一列會編譯照過而說錯話。所以每列寫上自己的 `UiLine`，用 `static_assert` 查順序；結尾手寫的個數也拿掉，改成自己數。
+`kKinds` 靠順序和 `enum` 對應。現在 61 列，做完 205 列，錯一列會編譯照過而說錯話。所以每列寫上自己的 `UiLine`，用 `static_assert` 查順序；結尾手寫的個數也拿掉，改成自己數。
 
 ```
 {"end.refused.why", {"detail"}, 1}   →   {UiLine::EndRefusedWhy, "end.refused.why", {"detail"}}
@@ -74,24 +76,30 @@ return "Match に断られました" + "（" + 理由 + "）";    C++：說 end.
 
 ### 4.4 每個畫面都有句子表
 
-- `InterfaceLines` 現在只登記在遊戲畫面〔讀 `FocusCardView.cpp:77`〕。總宣告第 5.1 節寫「型別已經在每個畫面登記」，**不對**；改成在各畫面共用的 `BuildScreenCommon` 登記並放值。
-- 啟動畫面例外：內容還沒載入，放空的表；它不說任何一句。
+- `InterfaceLines` 在每個畫面都登記了〔讀 `ClientWorld.cpp:3696`、`FocusCardView.cpp:77`〕，只有遊戲畫面放了值（`ClientWorld.cpp:2965`）。登記不動，放值移到各畫面共用的 `BuildScreenCommon`，刪掉遊戲畫面那一行。
+- 啟動畫面例外：內容還沒載入（`presentation` 可能是空指標），放空的表。它唯一會組的字是 `--play` 的錯誤，只進 log。
 - 組字的函式（`SaveText`、`GatewayErrorText`、`MismatchText`、`RecordText` 等）多一個句子表的參數。設定頁那張列表改存 `UiLine`，不存字。
-- 單人房在登記時就組好戰績那一行，那時還拿不到表，移到準備那一步。
+- 單人房在登記時就組好戰績與裝備（`SoloScreen.cpp:110`、`:115`），那時還拿不到 World 裡的表。照選單現在的做法，把表當參數傳進 `BuildSoloRoom`。
 
 ### 4.5 斷線原因改在 Frame World 說
 
 - Sim World 拿不到句子表。它現在組好整句（`ClientSessionEnd::reason`），經 `ClientView::endReason` 傳過去。
-- 原因（`endCause`）與附說明（`endDetail`）本來就一起傳，所以刪掉整句，Frame World 自己說。判斷要不要接回的規則只看這兩個值，不受影響。
+- 原因（`endCause`）與附說明（`endDetail`）本來就一起傳，所以刪掉整句，Frame World 自己說。
+- **`Refused` 要先解碼。** `endDetail` 是線路上的原文，例 `[refusal 8] the match is full`。現在 `EndText` 會換成名字，玩家看到的是 `…（the match is full）`；這一步要跟著搬。解不出代號的照原文，其他原因一律照原文。
+- `endDetail` 本身維持原文，判斷要不要接回的規則要讀裡面的代號。
+- `ClientStatus::endReason` 只有一條測試的失敗訊息在讀，一起刪。`FrameNotes::endReason` 留著，改填第 4.6 節的英文。
 
 ### 4.6 log 用英文
 
-- 存檔失敗用既有的 `Base::Describe(failure)`：錯誤代號、路徑、原因。`--play` 的兩處也一樣，它們只進 log。
-- 斷線原因記 net 的代號與附說明，例 `Refused: the match is full`。
+- 存檔失敗用既有的 `Base::Describe(failure)`：錯誤代號、路徑、原因。`--play` 的三處也一樣（`PlayRequest.cpp:142`、`:168`、`client_main.cpp:766`），它們只進 log。
+- 斷線原因記 net 的代號與解碼後的附說明，例 `Refused: the match is full`。
 
 ## 5. 怎麼證明字沒變
 
 1. **逐句**：搬之前，先寫一支暫時的測試，把每種斷線原因、不合的種類、Gateway 代碼、存檔失敗、開始失敗、設定的每列每個值、地圖與戰績的每種情形說出來的字存成一份。搬完再跑，逐字比對，**差異 0**。測試與兩份輸出放 `build/evidence/`，不進 repo。
+   - 搬前搬後給同樣的輸入、比輸出；函式換了位置沒關係。
+   - `Refused` 的輸入用 `EncodeAdmissionRefusal` 產生：每一種都跑，再加沒有代號的原文與空字串。既有測試只找 `the match is full`，漏了解碼也會過，所以靠這一項抓。
+   - 沒有寫在標頭檔的函式（`EndText`、`StartFailureText`、`StartingText`、`WaitingText`、`RoundStatus`、設定列的值）只在量測用的工作樹暫時開放，不進 PR。
 2. **流程裡的句子**（進出對戰、結算、接回）：同一支工具在完整的 Client 測試裡，記下每次換畫面帶的狀態行，和每個頁面收到的字。先用搬之前的程式跑兩次，排除每次都不同的欄位，再比對搬完的。測試走不到的句子列在核准頁。
 3. **既有測試的日文期望值不改**。`ClientTests.cpp` 有 584 處日文字串〔算〕，是第二個證人。會改的只有呼叫的寫法（多一個參數）。
 4. **新的測試**：`Tell` 缺句時回代號、有值時填值；選單、大廳、房間、接回四種畫面各一條，用改過字的句子表，確認畫面說的是表裡的字。
@@ -100,7 +108,7 @@ return "Match に断られました" + "（" + 理由 + "）";    C++：說 end.
 
 - **一個 PR**，估 **1,650 行**（含本文約 330 行），上限 2,000。其中約 550 行是一句一列的表（`lines.json`、`enum`、`kKinds`）。不拆：拆成兩個，中間那一版會有一半的畫面拿不到句子。
 - **模型／檔位**：實作 Opus／high；設計審查 Opus／high；純淨 Code Review Opus／high（遊戲層的 UI）。理由：上段；不碰 Engine 的機制。
-- **突變**：照現行規則跑改動行（最多 70 條，切掉的列出）。手寫的暫時突變守四件事，不進清單：兩句對調、缺句時回空字串、有附說明卻說沒有附說明的那句、某個畫面沒放句子表。
+- **突變**：照現行規則跑改動行（最多 70 條，切掉的列出）。手寫的暫時突變守五件事，不進清單：兩句對調、`Refused` 不解碼、缺句時回空字串、有附說明卻說沒有附說明的那句、某個畫面沒放句子表。
 - 清單裡 `mc-shop-carried-stage-given` 的 `find` 寫著要搬走的日文，會對不上；照規則不改清單，留給發版前的退役。
 - **平台**：Windows、Linux 的 CI。完整本機檢查一次。
 
@@ -124,7 +132,7 @@ return "Match に断られました" + "（" + 理由 + "）";    C++：說 end.
 
 **之後的批次**：第 2 批等這一批。批次 E（Engine 清單的 `columns`）等的卡也都合併了，和這一批不碰同一個檔，可以同時做，但要另寫細部。第 4 批還在等小視窗的第 2 個 PR `v8-product-pvp-pack-window-stash`。
 
-## 7. 143 句
+## 7. 144 句
 
 `{…}` 是 C++ 給的值。每句的字從現在的程式抄出，用腳本核對過：這一批的 180 個字串都在下面或既有的句子裡，沒有兩句的字相同。腳本在 `build/evidence/v8-product-pvp-ui-in-data/lines_batch.py`。
 
@@ -275,6 +283,7 @@ return "Match に断られました" + "（" + 理由 + "）";    C++：說 end.
 | `map.aim.extract_in` | 物資を集めて、{minutes} 分以内に撤離する |  |
 | `map.aim.untimed` | 制限時間なし |  |
 | `map.aim.timed` | 制限時間 {minutes} 分 |  |
+| `map.unnamed` | {at} / {count} | 沒有名字的地圖，大廳與單人房 |
 | `map.mode.solo` | シングルプレイ |  |
 | `map.mode.multi` | マルチプレイ |  |
 | `map.mode.timed` | {mode}・制限時間 {minutes} 分 |  |
