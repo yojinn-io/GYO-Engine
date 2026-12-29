@@ -449,13 +449,14 @@ TEST_CASE("world: use: a Client's own use, and what it leaves, is the Match's in
 
 namespace {
 
-constexpr std::uint32_t kQuick = kBackpack + 1;
+// After the backpack are two more pockets.
+constexpr std::uint32_t kQuick = kBackpack + 3;
 
 // Content's, the player with two slots of the kind quick after its others; what is used goes in them, in the pockets and in packs.
 std::shared_ptr<PW::GameContent> QuickContent() {
     auto content = Content();
     std::vector<sim::EquipmentSlot>& slots = content->characters.kinds[content->characters.player].equipmentSlots;
-    REQUIRE(slots.size() == kBackpack);
+    REQUIRE(slots.size() == kQuick - 1);
     slots.push_back({"quick", "quick"});
     slots.push_back({"quick_2", "quick"});
     for (sim::ItemDefinition& item : content->items) {
