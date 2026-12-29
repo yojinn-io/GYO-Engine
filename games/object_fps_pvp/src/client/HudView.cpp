@@ -325,7 +325,8 @@ K::SystemResult ShowRing(K::Res<HudShown> shown, K::Res<FocusCard> card, K::Res<
 // beside the document's blocks in every window.
 K::SystemResult FitHudCamera(K::Query<K::Read<Ui::UiRootState>> roots, K::Query<K::Write<C::Projection>> projections) {
     const auto* root = roots.Get<Ui::UiRootState>(kHud);
-    const auto canvas = root != nullptr ? Ui::CanvasFitOf(*root) : std::nullopt;
+    if (root == nullptr) return {};
+    const auto canvas = Ui::CanvasFitOf(*root);
     auto projection = projections.GetMut<C::Projection>(kHudCamera);
     if (!canvas || !projection) return {};
     const auto& seen = std::get<C::ScalingFixed>(std::get<C::OrthographicProjection>(projection.Read()).scalingMode);
