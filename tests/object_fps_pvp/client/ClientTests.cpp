@@ -16451,7 +16451,7 @@ TEST_CASE("client: extraction: survival: a settlement that cannot be written: th
         CHECK_MESSAGE(status.find("再起動") == std::string::npos, "[pvp-mark-unwritten-said] " << status);
     } else {
         CHECK_MESSAGE(status.starts_with("記録できません。"), "[pvp-extract-survival-unwritten] " << status);
-        CHECK_MESSAGE(notes.Last().find("記録を") != std::string::npos, "[pvp-extract-survival-unwritten] the log says why: " << notes.Last());
+        CHECK_MESSAGE(notes.Last().find("Failed: " + PC::SavePath(directory.Utf8()) + " (") != std::string::npos, "[pvp-extract-survival-unwritten] the log says why: " << notes.Last());
         CHECK_MESSAGE(status == "記録できません。対戦が残っていれば、ゲームの再起動で記録し直せます。新しく始めると失われます", "[pvp-mark-unwritten-said] " << status);
         // Whole on the lobby's line, in the font and at the point size (24) it is drawn in.
         REQUIRE(RunUntil(*setup, [&] { return CanvasShown(*setup, "lobby") && setup->Client().Resource<GYO::Engine::Ui::UiText>()->HasFont("object_fps_pvp.font.ui"); }));
