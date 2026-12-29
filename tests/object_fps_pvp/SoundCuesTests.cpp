@@ -231,6 +231,37 @@ TEST_CASE("PvP sound settings leave out a cue or a section the file does not wri
     }
 }
 
+TEST_CASE("PvP sound settings read what the monsters of a character sound like, each cue by its place, and refuse what is misspelt") {
+    const auto text = [](const std::string& monsters, const std::string& groups = R"("groups": {"effects": 1},)") {
+        return R"({"version": 8, )" + groups + R"("monsters": {)" + monsters + "}}";
+    };
+    const std::string cue = R"({"clip": "a.clip", "volume": 2, "maximum_distance": 45, "group": "effects"})";
+    std::string error;
+    const auto read = ParseSoundSettings(text(R"("golem": {"attacks": {"slam": {"begins": )" + cue + R"(, "covers": )" + cue + R"(}, "kick": {"strikes": )" + cue +
+                                              R"(}}}, "bat": {"falls": )" + cue + "}"), error);
+    REQUIRE_MESSAGE(read, error);
+    REQUIRE_MESSAGE(read->monsters.size() == 2U, "[boss-sound-read]");
+    const SoundSettings::Monster &golem = read->monsters.at("golem"), &bat = read->monsters.at("bat");
+    REQUIRE(golem.attacks.size() == 2U);
+    CHECK_MESSAGE((golem.attacks.at("slam").begins && !golem.attacks.at("slam").strikes && golem.attacks.at("slam").covers), "[boss-sound-read]");
+    CHECK_MESSAGE((!golem.attacks.at("kick").begins && golem.attacks.at("kick").strikes && !golem.attacks.at("kick").covers), "[boss-sound-read]");
+    CHECK_MESSAGE((!golem.falls && bat.falls && bat.attacks.empty()), "[boss-sound-read]");
+    CHECK_MESSAGE((bat.falls->clip == "a.clip" && bat.falls->volume == 2.0F && bat.falls->maximumDistance == 45.0F), "[boss-sound-read]");
+    // Without the groups none is played, as any other cue.
+    const auto silent = ParseSoundSettings(text(R"("bat": {"falls": )" + cue + "}", ""), error);
+    REQUIRE_MESSAGE(silent, error);
+    CHECK_MESSAGE(!silent->monsters.at("bat").falls, "[boss-sound-read] no groups");
+    for (const std::string& wrong : {R"("bat": {"fall": )" + cue + "}", R"("bat": {"attacks": {"bite": {"begin": )" + cue + "}}}",
+                                     std::string(R"("bat": {"falls": {"clip": "", "volume": 1, "group": "effects"}})"),
+                                     std::string(R"("bat": {"falls": {"clip": "a", "volume": 9, "group": "effects"}})"),
+                                     std::string(R"("bat": {"falls": {"clip": "a", "volume": 1, "group": "music"}})"),
+                                     std::string(R"("bat": {"falls": {"clip": "a", "volume": 1, "group": "effects", "pan": 1}})")}) {
+        CAPTURE(wrong);
+        CHECK_FALSE_MESSAGE(ParseSoundSettings(text(wrong), error), "[boss-sound-refused]");
+        CHECK_MESSAGE(!error.empty(), "[boss-sound-refused]");
+    }
+}
+
 TEST_CASE("PvP spatial gains pan by bearing with constant power and fall off with distance") {
     SoundSettings::Spatial settings;
     settings.referenceDistance = 2;

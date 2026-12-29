@@ -9971,6 +9971,343 @@ TEST_CASE("client: monsters: the single player's game shows its monster, hurt an
     CHECK_MESSAGE(FramesUntil(setup, [&] { return !setup.Client().Alive(monster); }, 120), "[mb-client-solo] gone");
 }
 
+// What the Client shows of a monster whose attacks land on the ground, that has an area and stands in the way (pvp-boss
+// declaration 10.2: A1, A4 to A6). It is named as the shipped one, for its name and its sounds; all else is the tests' own.
+namespace {
+constexpr GYO::Engine::Math::Vec3 kBeforeKeeper{kMonsterAt.x, 0.0F, kMonsterAt.z - 3.0F};
+// Of its first attack, a circle, and its second, a lane: seconds to the strike, and what the first opens.
+constexpr double kKeeperWindup = 0.8, kKeeperOpen = 0.4;
+
+std::shared_ptr<const PW::GameContent> WithKeeper() {
+    static const std::shared_ptr<const PW::GameContent> content = [] {
+        const ContentFolder folder;
+        folder.Kind("inn_keeper", R"({"version": 14, "body": {"height": 2.4, "radius": 0.5, "eye_height": 1.6}, "remains_seconds": 2,
+            "health": {"maximum_hp": 1000, "parts": [{"name": "body", "permille": 250}, {"name": "left", "permille": 500}, {"name": "core", "permille": 2000, "critical": true}]},
+            "blocks": {"body": [0.2, 0.2, 0.3], "left": [0.4, 0.3, 0.2], "core": [1, 0.4, 0]}, "solid_part": "body", "health_bar": "screen", "attacks": [
+            {"name": "slam_left", "damage": 5, "shape": "circle", "radius_metres": 1.5, "height_metres": 2, "reach_metres": 8,
+             "windup_seconds": 0.8, "recovery_seconds": 0.8, "cooldown_seconds": 2, "exposes": {"part": "core", "seconds": 0.4},
+             "moves": [{"part": "left", "landing": 1, "offset": [0, 0.5, 0], "above_metres": 2, "drop_seconds": 0.2, "return_seconds": 0.3}]},
+            {"name": "sweep", "damage": 5, "shape": "box", "width_metres": 2, "height_metres": 2, "reach_metres": 5,
+             "windup_seconds": 0.8, "recovery_seconds": 0.8, "cooldown_seconds": 2}]})",
+                    R"({"version": 2, "shapes": [
+            {"part": "body", "kind": "box", "offset": [0, 1.2, 0], "half": [0.5, 1.2, 0.5]},
+            {"part": "left", "kind": "box", "offset": [-0.9, 2, 0], "half": [0.2, 0.2, 0.2]},
+            {"part": "core", "kind": "box", "offset": [0, 1.6, 0.5], "half": [0.2, 0.2, 0.1]}]})");
+        folder.Write("characters/characters.json", R"({"version": 1, "player": "player", "characters": ["player", "inn_keeper"]})");
+        folder.Write("spawns/keeper.json", R"({"version": 3, "id": "keeper", "character": "inn_keeper"})");
+        folder.Write("spawns/spawns.json", R"({"version": 1, "spawns": ["keeper.json"]})");
+        std::string error;
+        auto loaded = PW::LoadGameContent(folder.root.string(), error);
+        REQUIRE_MESSAGE(loaded.has_value(), error);
+        auto copy = std::make_shared<PW::GameContent>(*ShippedContent());
+        copy->characters = std::move(loaded->characters);
+        copy->characterDigest = loaded->characterDigest;
+        copy->monsterSpawns = std::move(loaded->monsterSpawns);
+        // Its area goes from 6 m along +Z to 14 m.
+        auto scene = PW::ParseScene(R"({"version": 1, "id": "room", "objects": [
+            {"id": 701, "set": "monsters", "data": {"at": [2.5, 0, 12], "yaw": 3.14159265, "spawn": "keeper"}},
+            {"id": 1101, "set": "areas", "data": {"at": [2.5, 0, 10], "yaw": 0, "size": [5, 4, 8]}}]})",
+                                    copy->kinds, PW::SceneTables{PW::ItemTables{copy->weapons, copy->items}, copy->loot, copy->monsterSpawns, {}, copy->characters.kinds}, error);
+        REQUIRE_MESSAGE(scene.has_value(), error);
+        copy->scenes.at(0) = std::move(*scene);
+        return copy;
+    }();
+    return content;
+}
+std::uint64_t StepsIn(const double seconds) { return sim::TicksFor(seconds, static_cast<std::uint64_t>(kStep)); }
+
+// It begins an attack in the Match's step now: the step.
+std::uint64_t BeginAttack(MonsterSetup& game, const std::uint8_t attack, const GYO::Engine::Math::Vec3& landing) {
+    const std::uint64_t since = TickOf(game.Match());
+    game.Match().Insert(game.monster, PW::MonsterAct{attack, since, 1, {landing}});
+    return since;
+}
+
+// The flat meshes on the ground, the higher (what fills the mark) last.
+std::vector<K::EntityId> MarksOf(K::World& client) {
+    std::vector<K::EntityId> marks;
+    for (const K::EntityId id : client.Keys<R::Mesh3d>()) {
+        const auto* model = std::get_if<std::shared_ptr<const GYO::Engine::Model::ModelData>>(&client.Get<R::Mesh3d>(id)->model);
+        if (model == nullptr || *model == nullptr || (*model)->meshes.size() != 1U) continue;
+        if (const std::string& name = (*model)->meshes.front().name; name == "disc" || name == "rectangle") marks.push_back(id);
+    }
+    std::sort(marks.begin(), marks.end(), [&](const K::EntityId a, const K::EntityId b) {
+        return client.Get<T::Transform>(a)->translation.y < client.Get<T::Transform>(b)->translation.y;
+    });
+    return marks;
+}
+// Whether a place is over a flat mesh as it is drawn.
+bool DrawnOver(K::World& client, const K::EntityId mark, const GYO::Engine::Math::Vec3& place) {
+    const auto& mesh = std::get<std::shared_ptr<const GYO::Engine::Model::ModelData>>(client.Get<R::Mesh3d>(mark)->model)->meshes.front();
+    const T::Transform& at = *client.Get<T::Transform>(mark);
+    const auto corner = [&](const std::size_t i) {
+        const GYO::Engine::Math::Vec3& p = mesh.positions[mesh.indices[i]];
+        return GYO::Engine::Math::Rotate(at.rotation, GYO::Engine::Math::Vec3{p.x * at.scale.x, p.y * at.scale.y, p.z * at.scale.z}) + at.translation;
+    };
+    for (std::size_t i = 0; i < mesh.indices.size(); i += 3) {
+        const std::array<GYO::Engine::Math::Vec3, 3> corners{corner(i), corner(i + 1), corner(i + 2)};
+        bool left = true, right = true;
+        for (std::size_t side = 0; side < 3; ++side) {
+            const GYO::Engine::Math::Vec3 a = corners[side], b = corners[(side + 1) % 3];
+            const float turn = (b.x - a.x) * (place.z - a.z) - (b.z - a.z) * (place.x - a.x);
+            left = left && turn >= 0.0F;
+            right = right && turn <= 0.0F;
+        }
+        if (left || right) return true;
+    }
+    return false;
+}
+} // namespace
+
+TEST_CASE("client: marks: over the ground an attack covers and no other a mark is drawn, full at the very step it strikes, near and over latency") {
+    for (const std::uint32_t delay : {0U, 3U}) {
+        CAPTURE(delay);
+        MonsterSetup game(WithKeeper(), delay);
+        Setup& setup = game.setup;
+        K::World& client = setup.Client();
+        if (delay != 0) WithinRollback(setup);
+        const PW::MonsterBody body = *game.Match().Get<PW::MonsterBody>(game.monster);
+        const auto& kind = PW::KindOf(*client.Resource<PW::GameRules>(), *client.Get<PW::CharacterKindId>(game.monster));
+        const sim::UprightBody striker{body.feet, kind.bodySize.height, kind.bodySize.radius};
+        for (const std::uint8_t attack : {std::uint8_t{0}, std::uint8_t{1}}) {
+            CAPTURE(static_cast<int>(attack));
+            REQUIRE(MarksOf(client).empty());
+            // At the own player's side, who stands in it.
+            const GYO::Engine::Math::Vec3 landing = kBeforeKeeper + GYO::Engine::Math::Vec3{0.5F, 0.0F, -0.4F};
+            const std::uint64_t strike = BeginAttack(game, attack, landing) + StepsIn(kKeeperWindup);
+            // The steps a frame showed the mark in, and those it was full in.
+            std::vector<std::uint64_t> shown, full;
+            bool compared = false;
+            for (int frame = 0; frame < 110; ++frame) {
+                setup.Frame();
+                const std::vector<K::EntityId> marks = MarksOf(client);
+                if (marks.empty()) continue;
+                const std::uint64_t tick = client.Resource<PC::ClientView>()->tick;
+                shown.push_back(tick);
+                // (At its first step nothing is filled yet.)
+                if (marks.size() != 2U) continue;
+                const GYO::Engine::Math::Vec3 whole = client.Get<T::Transform>(marks[0])->scale, filled = client.Get<T::Transform>(marks[1])->scale;
+                CHECK_MESSAGE((filled.x <= whole.x + 1e-4F && filled.z <= whole.z + 1e-4F), "[boss-mark-fills]");
+                if (filled.z > whole.z - 1e-4F) full.push_back(tick);
+                if (compared) continue;
+                compared = true;
+                // A grid finer than what a body could tell, and a hair on each side of every edge.
+                std::vector<GYO::Engine::Math::Vec3> places;
+                for (int x = -14; x <= 14; ++x) {
+                    for (int z = -14; z <= 14; ++z) places.push_back(landing + GYO::Engine::Math::Vec3{0.253F * static_cast<float>(x), 0.0F, 0.253F * static_cast<float>(z)});
+                }
+                const GYO::Engine::Math::Vec3 way = GYO::Engine::Math::Normalize(landing - body.feet), side{way.z, 0.0F, -way.x};
+                const float length = GYO::Engine::Math::Distance(landing, body.feet);
+                for (const float off : {-0.01F, 0.01F}) {
+                    for (int i = 0; i < 48; ++i) {
+                        const float angle = 0.1309F * static_cast<float>(i);
+                        places.push_back(landing + GYO::Engine::Math::Vec3{std::sin(angle), 0.0F, std::cos(angle)} * (1.5F + off));
+                    }
+                    for (const float along : {0.2F, 0.5F, 0.9F}) {
+                        for (const float beside : {-1.0F, 1.0F}) places.push_back(body.feet + way * (along * length) + side * (beside * (1.0F + off)));
+                    }
+                    for (const float beside : {-0.9F, 0.0F, 0.9F}) {
+                        places.push_back(body.feet + way * (length + off) + side * beside);
+                        places.push_back(body.feet + way * off + side * beside);
+                    }
+                }
+                std::size_t in = 0, differ = 0;
+                for (const GYO::Engine::Math::Vec3& place : places) {
+                    const bool judged = sim::Covers(kind.attacks[attack], striker, landing, sim::UprightBody{place, 1.8F, 0.25F});
+                    if (judged) ++in;
+                    if (judged != DrawnOver(client, marks[0], place)) ++differ;
+                }
+                CHECK_MESSAGE(differ == 0U, "[boss-mark-ground] " << differ << " of " << places.size());
+                REQUIRE((in > 50U && in < places.size() - 50U));
+            }
+            REQUIRE_MESSAGE(compared, "[boss-mark-ground]");
+            const PW::HitLog& hits = *game.Match().Get<PW::HitLog>(game.own);
+            REQUIRE_MESSAGE(!hits.hits.empty(), "[boss-mark-time] who stands in it is struck");
+            CHECK_MESSAGE(hits.hits.back().tick == strike, "[boss-mark-time]");
+            CHECK_MESSAGE(full == std::vector<std::uint64_t>{strike}, "[boss-mark-time] full in the step it strikes, and in no other");
+            CHECK_MESSAGE(shown.back() == strike, "[boss-mark-time] and gone after it");
+        }
+    }
+}
+
+TEST_CASE("client: marks: a part is shown open in the steps a shot meets it, and in no other") {
+    for (const std::uint32_t delay : {0U, 3U}) {
+        CAPTURE(delay);
+        MonsterSetup game(WithKeeper(), delay);
+        Setup& setup = game.setup;
+        K::World& client = setup.Client();
+        if (delay != 0) WithinRollback(setup);
+        using object_fps_pvp::present::BlockLook;
+        const auto& kind = PW::KindOf(*client.Resource<PW::GameRules>(), *client.Get<PW::CharacterKindId>(game.monster));
+        const sim::HitPart core = kind.parts.Named("core"), body = kind.parts.Named("body");
+        // The core is drawn half before the body's face, at the eye's height: the box whose middle is there.
+        K::EntityId box = 0;
+        for (const K::EntityId id : BoxesOf(client)) {
+            if (std::abs(client.Get<T::Transform>(id)->translation.y - 1.6F) < 0.01F) box = id;
+        }
+        REQUIRE(box != 0);
+        const Rgb covered = FaceColor(setup, {1.0F, 0.4F, 0.0F}, BlockLook::Covered, 5);
+        REQUIRE(covered != FaceColor(setup, {1.0F, 0.4F, 0.0F}, BlockLook::Whole, 5));
+        std::size_t met = 0, missed = 0;
+        // Far from the own player: only the part matters. Shots for the steps about its opening and its closing.
+        const std::uint64_t opens = StepsIn(kKeeperWindup), closes = opens + StepsIn(kKeeperOpen);
+        for (const std::uint64_t about : {opens, closes}) {
+            for (int off = -3; off <= 3; ++off) {
+                CAPTURE(about);
+                CAPTURE(off);
+                setup.Frames(70);
+                REQUIRE(MarksOf(client).empty());
+                const std::uint64_t since = BeginAttack(game, 0, kMonsterAt + GYO::Engine::Math::Vec3{3.5F, 0.0F, 0.0F});
+                const std::uint64_t aim = since + about + 3 - static_cast<std::uint64_t>(3 - off);
+                std::map<std::uint64_t, bool> open;
+                bool pressed = false;
+                for (int frame = 0; frame < 110; ++frame) {
+                    I::MouseButtonInput click;
+                    click.button = I::MouseButton::Left;
+                    click.position = {640.0F, 360.0F};
+                    if (pressed) {
+                        click.state = I::ButtonState::Released;
+                        setup.Next().buttons.push_back(click);
+                        pressed = false;
+                    } else if (client.Resource<PC::ClientView>()->tick + 1 == aim) {
+                        click.state = I::ButtonState::Pressed;
+                        setup.Next().buttons.push_back(click);
+                        pressed = true;
+                    }
+                    setup.Frame();
+                    open[client.Resource<PC::ClientView>()->tick] = FaceOf(client, box, 5) != covered;
+                }
+                const PW::ShotRecord shot = *game.Match().Get<PW::ShotRecord>(game.own);
+                REQUIRE(shot.target == game.monster);
+                REQUIRE(shot.tick + 1 >= aim);
+                REQUIRE((open.contains(shot.tick) && shot.tick <= aim + 1));
+                CHECK_MESSAGE(shot.part == (open.at(shot.tick) ? core : body), "[boss-open-shown] in step " << shot.tick - since);
+                CHECK_MESSAGE(open.at(shot.tick) == (shot.tick >= since + opens && shot.tick < since + closes), "[boss-open-shown] in step " << shot.tick - since);
+                ++(shot.part == core ? met : missed);
+                game.Match().GetMut<PW::MonsterHealth>(game.monster)->hp = 1'000'000;
+            }
+        }
+        REQUIRE((met >= 4U && missed >= 4U));
+    }
+}
+
+TEST_CASE("client: marks: dead before it strikes, a monster marks nothing and its part stays where it was; its body does not tell the attack") {
+    using object_fps_pvp::present::BlockLook;
+    MonsterSetup game(WithKeeper());
+    Setup& setup = game.setup;
+    K::World& client = setup.Client();
+    const std::vector<K::EntityId> boxes = BoxesOf(client);
+    REQUIRE(boxes.size() == 3U);
+    const K::EntityId body = boxes[0], left = boxes[2];
+    const GYO::Engine::Math::Vec3 home = client.Get<T::Transform>(left)->translation;
+    BeginAttack(game, 0, kBeforeKeeper + GYO::Engine::Math::Vec3{0.0F, 0.0F, 0.5F});
+    setup.Frames(30);
+    REQUIRE(MarksOf(client).size() == 2U);
+    CHECK_MESSAGE(FaceOf(client, body, 5) == FaceColor(setup, {0.2F, 0.2F, 0.3F}, BlockLook::Whole, 5), "[boss-mark-instead]");
+    game.Match().GetMut<PW::MonsterHealth>(game.monster)->hp = 0;
+    game.Match().GetMut<PW::MonsterHealth>(game.monster)->deathTick = TickOf(game.Match());
+    setup.Frames(14);
+    CHECK_MESSAGE(MarksOf(client).empty(), "[boss-mark-dead]");
+    REQUIRE(BoxesOf(client).size() == 3U);
+    const GYO::Engine::Math::Vec3 stopped = client.Get<T::Transform>(left)->translation;
+    CHECK_MESSAGE(GYO::Engine::Math::Distance(stopped, home) > 0.5F, "[boss-mark-dead] on its way");
+    setup.Frames(40);
+    CHECK_MESSAGE(GYO::Engine::Math::Distance(client.Get<T::Transform>(left)->translation, stopped) < 1e-5F, "[boss-mark-dead] it stays");
+    CHECK(game.Match().Get<PW::HitLog>(game.own)->hits.empty());
+}
+
+TEST_CASE("client: monsters: a bar on the screen is there for whoever is in its monster's area, with its name and what it has left") {
+    MonsterSetup game(WithKeeper());
+    Setup& setup = game.setup;
+    K::World& client = setup.Client();
+    const auto share = [&]() -> std::optional<double> {
+        const auto width = [&](const char* id) -> std::optional<double> {
+            for (const K::EntityId entity : client.Entities()) {
+                const auto* node = client.Get<GYO::Engine::Ui::UiNode>(entity);
+                const auto* computed = client.Get<GYO::Engine::Ui::UiComputedNode>(entity);
+                if (node == nullptr || computed == nullptr || node->root != kHudRoot || node->element->id != id || !node->listItem) continue;
+                return static_cast<double>(computed->boundsPixels.width);
+            }
+            return std::nullopt;
+        };
+        const auto track = width("monster_track"), fill = width("monster_fill");
+        return track && fill ? std::optional<double>(*fill / *track) : std::nullopt;
+    };
+    const auto& name = object_fps_pvp::present::MonsterLabel(setup.presentation->lines, "inn_keeper");
+    REQUIRE((name.has_value() && !name->empty()));
+    CHECK_MESSAGE(HudWord(setup, "monster_name#0") == *name, "[boss-bar]");
+    CHECK_MESSAGE(share().value_or(0.0) == doctest::Approx(1.0), "[boss-bar] whole");
+    CHECK_MESSAGE(client.Get<PC::Overhead>(game.monster) == nullptr, "[boss-bar] none over its head");
+    game.Match().GetMut<PW::MonsterHealth>(game.monster)->hp = 400'000;
+    setup.Frames(20);
+    CHECK_MESSAGE(share().value_or(0.0) == doctest::Approx(0.4).epsilon(0.02), "[boss-bar] " << share().value_or(-1.0));
+    // Out of its area, and in again.
+    game.Match().GetMut<PW::PlayerBody>(game.own)->feet.z = 5.5F;
+    setup.Frames(20);
+    CHECK_MESSAGE(HudWord(setup, "monster_name#0").empty(), "[boss-bar-area]");
+    game.Match().GetMut<PW::PlayerBody>(game.own)->feet.z = 6.5F;
+    setup.Frames(20);
+    CHECK_MESSAGE(HudWord(setup, "monster_name#0") == *name, "[boss-bar-area] back");
+    game.Match().GetMut<PW::MonsterHealth>(game.monster)->hp = 0;
+    game.Match().GetMut<PW::MonsterHealth>(game.monster)->deathTick = TickOf(game.Match());
+    setup.Frames(20);
+    REQUIRE(client.Get<PW::MonsterHealth>(game.monster) != nullptr);
+    CHECK_MESSAGE(HudWord(setup, "monster_name#0").empty(), "[boss-bar-dead]");
+}
+
+TEST_CASE("client: monsters: an attack sounds as it begins, as it strikes and as it covers what it opened, each once, and a death once") {
+    MonsterSetup game(WithKeeper());
+    Setup& setup = game.setup;
+    const auto& sounds = setup.presentation->sound.monsters.at("inn_keeper");
+    const auto count = [](const auto& cue) { return cue ? std::uint64_t{1} : std::uint64_t{0}; };
+    const auto& slam = sounds.attacks.at("slam_left");
+    const std::uint64_t before = SoundsSubmitted(*setup.client);
+    // Beside the own player, whom it does not strike.
+    BeginAttack(game, 0, kBeforeKeeper + GYO::Engine::Math::Vec3{2.2F, 0.0F, 0.0F});
+    setup.Frames(24);
+    CHECK_MESSAGE(SoundsSubmitted(*setup.client) == before + count(slam.begins), "[boss-sound]");
+    setup.Frames(100);
+    CHECK_MESSAGE(SoundsSubmitted(*setup.client) == before + count(slam.begins) + count(slam.strikes) + count(slam.covers), "[boss-sound]");
+    REQUIRE(count(slam.begins) + count(slam.strikes) > 0U);
+    game.Match().GetMut<PW::MonsterHealth>(game.monster)->hp = 0;
+    game.Match().GetMut<PW::MonsterHealth>(game.monster)->deathTick = TickOf(game.Match());
+    const std::uint64_t alive = SoundsSubmitted(*setup.client);
+    setup.Frames(40);
+    CHECK_MESSAGE(SoundsSubmitted(*setup.client) == alive + count(sounds.falls), "[boss-sound-falls]");
+}
+
+TEST_CASE("client: monsters: walked against over latency, one that stands in the way stops the own player as the Match does, without a pull back") {
+    for (const float yaw : {0.0F, 0.12F}) {
+        CAPTURE(yaw);
+        MonsterSetup game(WithKeeper(), 3);
+        Setup& setup = game.setup;
+        REQUIRE(TurnTo(setup, game.Match(), game.own, yaw));
+        WithinRollback(setup);
+        std::map<std::uint64_t, GYO::Engine::Math::Vec3> foreseen, judged;
+        setup.Next().keys.push_back(Key(I::KeyCode::W));
+        for (int frame = 0; frame < 150; ++frame) {
+            setup.Frame();
+            // (As first foreseen: what comes later is put right by the Match.)
+            foreseen.try_emplace(TickOf(setup.Sim()), setup.Sim().Get<PW::PlayerBody>(game.own)->feet);
+            judged.try_emplace(TickOf(game.Match()), game.Match().Get<PW::PlayerBody>(game.own)->feet);
+        }
+        setup.Next().keys.push_back(Key(I::KeyCode::W, I::ButtonState::Released));
+        setup.Frames(10);
+        float farthest = 0.0F, nearest = 9.0F;
+        std::size_t both = 0;
+        for (const auto& [tick, feet] : foreseen) {
+            const auto at = judged.find(tick);
+            if (at == judged.end()) continue;
+            ++both;
+            farthest = std::max(farthest, GYO::Engine::Math::Distance(feet, at->second));
+            nearest = std::min(nearest, kMonsterAt.z - 0.5F - at->second.z);
+        }
+        REQUIRE(both > 100U);
+        CHECK_MESSAGE(farthest < 1e-3F, "[boss-solid-foreseen] " << farthest);
+        CHECK_MESSAGE(nearest == doctest::Approx(0.25F).epsilon(0.05), "[boss-solid-foreseen] against its face: " << nearest);
+    }
+}
+
 // ---- Multiplayer's save (save-loadout declaration 6.3, 6.5, 6.7, 17.3): a Match that seats a connection once its
 // hand-in came (HandInMatch), as the Match program does.
 
