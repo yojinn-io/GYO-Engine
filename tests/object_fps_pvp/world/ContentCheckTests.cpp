@@ -143,6 +143,7 @@ TEST_CASE("world: check: what is wrong over the whole scene is said of its objec
     content.folder.Arenas({{"pvp_arena.json", arena}, {"other.json", elsewhere}});
     const auto both = content.Read({{kScene, SceneOf(shell)}, {"scenes/other.json", SceneOf(shell)}}).problems;
     CHECK_MESSAGE(both.size() == 2, "[pvp-check-link] each scene's: " << both.size());
+    content.folder.Arenas({{"pvp_arena.json", arena}, {"other.json", other}});
 
     // The other arena goes on further: the room is far enough from the first alone. The scene is linked for each.
     const std::string apart = shell + ", " + ObjectOf(951, "portal_rooms", R"({"at": [10, 0, 226], "yaw": 3.14159265, "size": [16, 6, 16],
