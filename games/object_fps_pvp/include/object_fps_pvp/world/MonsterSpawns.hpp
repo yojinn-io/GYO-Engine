@@ -57,9 +57,4 @@ struct MonsterSpawn final {
 [[nodiscard]] std::optional<MonsterSpawn> ParseMonsterSpawn(std::string_view text, const character::CharacterTable& characters,
                                                             std::span<const sim::Brain> brains, std::span<const LootTable> loot, std::string& error);
 
-// Reads spawns/spawns.json under root (the game's asset directory) and the files it lists. nullopt with error naming the
-// file and what was wrong: also two entries of one id.
-[[nodiscard]] std::optional<std::vector<MonsterSpawn>> LoadMonsterSpawns(const std::string& root, const character::CharacterTable& characters,
-                                                                         std::span<const sim::Brain> brains, std::span<const LootTable> loot, std::string& error);
-
 } // namespace object_fps_pvp::world

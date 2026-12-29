@@ -59,7 +59,8 @@ struct SceneTables final {
     ItemTables items;
     std::span<const LootTable> loot;
     std::span<const MonsterSpawn> monsterSpawns;
-    std::span<const UnreadTable> unreadLoot{};
+    std::span<const UnreadRecord> unreadLoot{};
+    std::span<const UnreadRecord> unreadSpawns{};
 };
 
 // What keeps a scene file, or one of its objects, from being read. Its member is one of the object's data, or of the
