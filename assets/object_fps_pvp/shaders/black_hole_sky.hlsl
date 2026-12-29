@@ -52,6 +52,9 @@ cbuffer Sky : GYO_MATERIAL_PARAMETERS_REGISTER
     float eyes;            // the eyes' clock: 0 none, then doubling as the hole does, to 1 as it has taken the sky
     float eyes_stare;      // 0: they look about, never at the viewer; 1: all of them at the viewer
     float eyes_shut;       // 1: all shut
+    float eyes_shake;      // 0: they are steady, in red; to 1: they shake, their red, green and blue ever further apart
+    float eyes_still;      // 1: nothing of them moves, not even the unsteady hand
+    float eyes_split;      // how far at eyes_shake 1, in half widths of an eye (0: never)
 };
 
 #ifdef GYO_STAGE_VERTEX
@@ -154,8 +157,15 @@ float4 EyePicture(float2 corner, float2 at, float level)
     return eyesTexture.SampleLevel(eyesSampler, corner + kEyeCell * clamp(at, keep, 1.0f - keep), level);
 }
 
-// One eye's light, 0 to 1. seconds: of the eyes' clock; left: how often it has still to double; pixel: degrees.
-float EyeLight(float eye, float3 direction, float3 hole, float seconds, float left, float pixel)
+// Along an eye's own axes, from upright ones.
+float2 EyeTurned(float2 upright, bool flipped, float turn)
+{
+    if (flipped) upright.x = -upright.x;
+    return float2(cos(turn) * upright.x + sin(turn) * upright.y, -sin(turn) * upright.x + cos(turn) * upright.y);
+}
+
+// One eye's light, 0 to 1, of red, green and blue. seconds: of the eyes' clock; left: how often it has still to double; pixel: degrees.
+float3 EyeLight(float eye, float3 direction, float3 hole, float seconds, float left, float pixel)
 {
     float2 size;
     eyesTableTexture.GetDimensions(size.x, size.y);
@@ -175,16 +185,15 @@ float EyeLight(float eye, float3 direction, float3 hole, float seconds, float le
     // The dark cracks: first a hair of a line, all of it at once; it splits up and down, the pupil in it; only when it is
     // wide open do the lashes grow and the blood run. They shut the same way backwards.
     const float stage = min(opening, 1.0f - eyes_shut);
-    if (stage <= 0.0f) return 0.0f;
+    if (stage <= 0.0f) return float3(0.0f, 0.0f, 0.0f);
 
     // On it, 1 is half its width: seen upright, then in its own turn.
     const float3 right = normalize(float3(middle.z, 0.0f, -middle.x));
-    float2 upright = float2(dot(direction, right), dot(direction, cross(middle, right))) / (kDegree * halfWidth);
+    const float2 seen = float2(dot(direction, right), dot(direction, cross(middle, right))) / (kDegree * halfWidth);
     const float kindAndFlip = round(row3.y * 255.0f);
     const float kind = fmod(kindAndFlip, 8.0f);
-    if (kindAndFlip >= 8.0f) upright.x = -upright.x;
+    const bool flipped = kindAndFlip >= 8.0f;
     const float turn = Bytes(row2.xy) * 8.0f - 4.0f;
-    const float2 at = float2(cos(turn) * upright.x + sin(turn) * upright.y, -sin(turn) * upright.x + cos(turn) * upright.y);
 
     // Shut for about a sixth of a second every 2 to 6 seconds, low on the eye, where the blood is. Once
     // they look at the viewer none does: one that is shut just then opens, and none begins after it.
@@ -194,46 +203,65 @@ float EyeLight(float eye, float3 direction, float3 hole, float seconds, float le
     const float open = smoothstep(0.25f, 0.7f, stage);
     const float lashes = max(smoothstep(0.7f, 1.0f, stage), 0.01f);
 
-    // The picture has the lids wide open: they move by where they are read, the lashes with them.
-    const float bow = 1.0f - at.x * at.x;
-    const float wideUpper = 0.57f * bow * (1.0f + 0.16f * at.x);
-    const float wideLower = -0.40f * bow * (1.0f - 0.18f * at.x);
-    const float upper = lerp(lerp(0.05f * bow, wideUpper, open), -0.10f * wideUpper, open * (1.0f - blink));
-    const float lower = lerp(lerp(0.05f * bow, wideLower, open), 0.45f * wideLower, open * (1.0f - blink));
-    const bool above = 2.0f * at.y > upper + lower;
-    float off = (above ? at.y - upper : lower - at.y) / lerp(0.3f, 1.0f, open);
-    if (off > 0.06f) off = 0.06f + (off - 0.06f) / lashes;
-
     const float level = clamp(log2(100.0f / halfWidth * pixel), 0.0f, 4.0f);
-    const float2 corner = float2(kind, floor(frac(seconds * 2.0f + own.x) * 3.0f)) * kEyeCell;
-    float light = 0.0f;
-    const float2 onLids = float2((at.x + 1.6f) / 3.2f, (1.45f - (above ? wideUpper + off : wideLower - off)) / 2.4f);
-    if (all(onLids > 0.0f) && all(onLids < 1.0f))
-        light = EyePicture(corner, onLids, level).r * smoothstep(0.0f, 0.12f, stage);
+    const float2 corner = float2(kind, floor(frac((eyes_still > 0.5f ? 0.0f : seconds * 2.0f) + own.x) * 3.0f)) * kEyeCell;
 
-    const float between = smoothstep(lower, lower + 0.05f, at.y) * smoothstep(-upper, -upper + 0.05f, -at.y) * step(abs(at.x), 1.0f);
-    if (between > 0.0f)
+    // As it shakes it is drawn three times, its red one way, its green the other and its blue between: at a new place 20
+    // times a second, the pupil further than the lids. Only places change, so that the whole does not flicker.
+    const float far_apart = eyes_shake * eyes_split;
+    const int3 now = int3(int(eye), eyes_still > 0.5f ? 0 : int(floor(seconds * 20.0f)), 0);
+    const float2 jump = (float2(HashAt(now), HashAt(now + int3(0, 0, 1))) * 2.0f - 1.0f) * far_apart * 0.5f;
+    // A small eye's more of its own size, so that its colours are seen apart too.
+    const float apart = far_apart * (0.75f + 0.5f * HashAt(now + int3(0, 0, 2))) * (1.0f + 1.0f / halfWidth);
+    const float3 strength = float3(1.0f, smoothstep(0.05f, 0.5f, eyes_shake).xx);
+    float3 sum = float3(0.0f, 0.0f, 0.0f);
+    [loop]
+    for (int colour = 0; colour < (far_apart > 0.0f ? 3 : 1); ++colour)
     {
-        // Looking about it looks aside, the pupil (0.2 at most) clear of the middle: only all at once do they look at the viewer.
-        const float glance = floor(seconds * (0.5f + 0.5f * own.y) + own.x * 7.0f);
-        const float way = 2.0f * kPi * frac(own.x * 13.7f + glance * 0.618f);
-        const float aside = cos(way) < 0.0f ? -0.25f + 0.07f * cos(way) : 0.25f + 0.07f * cos(way);
-        const float2 onIris = at - float2(aside, 0.055f * sin(way)) * (1.0f - eyes_stare);
-        if (kind == 2.0f || kind == 5.0f || kind == 7.0f) light = max(light, 0.14f * between);
-        if (all(abs(onIris) < 0.5f))
-            light = max(light, between * EyePicture(corner, float2(0.5f + onIris.x, 0.5f - onIris.y), min(level + 1.5f, 4.0f)).g);
-    }
+        const float side = colour == 0 ? -1.0f : colour == 1 ? 1.0f : 0.0f;
+        const float2 moved = jump + side * apart * float2(0.86f, 0.5f);
+        const float2 upright = seen - moved;
+        const float2 at = EyeTurned(upright, flipped, turn);
+        // The picture has the lids wide open: they move by where they are read, the lashes with them.
+        const float bow = 1.0f - at.x * at.x;
+        const float wideUpper = 0.57f * bow * (1.0f + 0.16f * at.x);
+        const float wideLower = -0.40f * bow * (1.0f - 0.18f * at.x);
+        const float upper = lerp(lerp(0.05f * bow, wideUpper, open), -0.10f * wideUpper, open * (1.0f - blink));
+        const float lower = lerp(lerp(0.05f * bow, wideLower, open), 0.45f * wideLower, open * (1.0f - blink));
+        const bool above = 2.0f * at.y > upper + lower;
+        float off = (above ? at.y - upper : lower - at.y) / lerp(0.3f, 1.0f, open);
+        if (off > 0.06f) off = 0.06f + (off - 0.06f) / lashes;
 
-    // The blood runs down: no more of the picture than has run.
-    const float since = saturate((4.96f - left) / 4.2f);
-    const float flow = smoothstep(0.9f, 1.0f, stage) * smoothstep(0.6f * own.y, 0.6f * own.y + 0.4f, since * since);
-    const float2 onBlood = float2(0.5f + 0.5f * upright.x, (0.2f - upright.y) / 2.4f);
-    if (kind < 3.0f && flow > 0.02f && all(onBlood > 0.0f) && all(onBlood < 1.0f))
-    {
-        const float end = -0.25f - 1.75f * flow;
-        light = max(light, EyePicture(corner, onBlood, level).b * smoothstep(end, end + 0.06f, upright.y));
+        float light = 0.0f;
+        const float2 onLids = float2((at.x + 1.6f) / 3.2f, (1.45f - (above ? wideUpper + off : wideLower - off)) / 2.4f);
+        if (all(onLids > 0.0f) && all(onLids < 1.0f))
+            light = EyePicture(corner, onLids, level).r * smoothstep(0.0f, 0.12f, stage);
+
+        const float between = smoothstep(lower, lower + 0.05f, at.y) * smoothstep(-upper, -upper + 0.05f, -at.y) * step(abs(at.x), 1.0f);
+        if (between > 0.0f)
+        {
+            // Looking about it looks aside, the pupil (0.2 at most) clear of the middle: only all at once do they look at the viewer.
+            const float glance = floor(seconds * (0.5f + 0.5f * own.y) + own.x * 7.0f);
+            const float way = 2.0f * kPi * frac(own.x * 13.7f + glance * 0.618f);
+            const float aside = cos(way) < 0.0f ? -0.25f + 0.07f * cos(way) : 0.25f + 0.07f * cos(way);
+            const float2 onIris = at - float2(aside, 0.055f * sin(way)) * (1.0f - eyes_stare) - EyeTurned(1.7f * moved, flipped, turn);
+            if (kind == 2.0f || kind == 5.0f || kind == 7.0f) light = max(light, 0.14f * between);
+            if (all(abs(onIris) < 0.5f))
+                light = max(light, between * EyePicture(corner, float2(0.5f + onIris.x, 0.5f - onIris.y), min(level + 1.5f, 4.0f)).g);
+        }
+
+        // The blood runs down: no more of the picture than has run.
+        const float since = saturate((4.96f - left) / 4.2f);
+        const float flow = smoothstep(0.9f, 1.0f, stage) * smoothstep(0.6f * own.y, 0.6f * own.y + 0.4f, since * since);
+        const float2 onBlood = float2(0.5f + 0.5f * (flipped ? -upright.x : upright.x), (0.2f - upright.y) / 2.4f);
+        if (kind < 3.0f && flow > 0.02f && all(onBlood > 0.0f) && all(onBlood < 1.0f))
+        {
+            const float end = -0.25f - 1.75f * flow;
+            light = max(light, EyePicture(corner, onBlood, level).b * smoothstep(end, end + 0.06f, upright.y));
+        }
+        sum[colour] = light * light * strength[colour];
     }
-    return light * light;
+    return sum;
 }
 
 // The light of what is in the hole, theta degrees from its middle.
@@ -252,11 +280,11 @@ float3 InTheHole(float3 direction, float3 hole, float theta, float pixel)
     const float4 owners = eyesIndexTexture.SampleLevel(eyesIndexSampler, at, 0.0f);
     const float first = round(Bytes(owners.xy) * 65535.0f);
     const float second = round(Bytes(owners.zw) * 65535.0f);
-    float light = 0.0f;
+    float3 light = float3(0.0f, 0.0f, 0.0f);
     if (first > 0.0f) light = EyeLight(first, direction, hole, seconds, left, pixel);
     if (second > 0.0f) light = max(light, EyeLight(second, direction, hole, seconds, left, pixel));
-    return float3(0.085f, 0.0006f, 0.0004f) * (behind * behind * come * (1.0f - 0.8f * light) * smoothstep(0.0f, 2.0f, radius - edge - theta))
-         + float3(1.75f, 0.0f, 0.0f) * light;
+    return float3(0.085f, 0.0006f, 0.0004f) * (behind * behind * come * (1.0f - 0.8f * max(light.r, max(light.g, light.b))) * smoothstep(0.0f, 2.0f, radius - edge - theta))
+         + float3(1.75f, 0.9f, 1.75f) * light;
 }
 
 // The sky's light (linear, of the picture's scale) along a world direction. pixel: its width there, degrees.

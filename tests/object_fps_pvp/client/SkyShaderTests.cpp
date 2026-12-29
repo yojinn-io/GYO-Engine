@@ -323,6 +323,12 @@ struct Moment final {
 // Lower than this there is no picture of the eyes: one on the edge is cut there.
 bool InPictures(const Eye& eye) { return std::asin(eye.way.y) / kDegree > -12.0F; }
 
+// The most any colour of any pixel is.
+int Whitest(const std::vector<std::uint8_t>& square) {
+    int most = 0;
+    for (std::size_t at = 0; at < square.size(); ++at) most = at % 4 == 3 ? most : std::max<int>(most, square[at]);
+    return most;
+}
 // The brightest red of a square, and their mean, as light.
 float Most(const std::vector<std::uint8_t>& square) {
     std::uint8_t most = 0;
@@ -337,7 +343,7 @@ double Mean(const std::vector<std::uint8_t>& square) {
 
 } // namespace
 
-TEST_CASE("sky shader: every look of the changing sky is drawn as the light the scene gets from it was computed") {
+TEST_CASE("sky shader: every look of the changing sky that has a light of its own is drawn as that light was computed") {
     const std::string source = PVP_CONTENT_ROOT;
     ShippedSky shipped;
     const present::Sky* sky = &shipped.sky;
@@ -348,14 +354,26 @@ TEST_CASE("sky shader: every look of the changing sky is drawn as the light the 
         M::Vec3 want;
         float scale = 0.0F;
         bool nearSun = false;
+        std::size_t light = 0;
     };
     std::vector<Square> squares;
     std::vector<R::Pass3D> passes;
+    std::vector<I::HdrPixels> computed;
+    std::vector<R::ExtractedMaterial> materials;
+    const auto pass = [&](const Square& square, const std::size_t place) {
+        return PassOf(computed[square.light], square.at, static_cast<std::uint32_t>(place), square.scale / shipped.OwnNumber("brightness"), materials[square.light]);
+    };
     Texel sun;
+    std::vector<std::string> lights;
     for (std::size_t n = 0; n < sky->course.size(); ++n) {
         const present::SkyLook& look = sky->course[n];
-        const auto light = I::DecodeHdr(Bytes(source + "/skies/kiriyu_black_hole_" + std::to_string(n + 1) + ".hdr"));
-        REQUIRE(static_cast<bool>(light));
+        // One that has another's light looks a little different from it: black_hole_sky.py computes the first's.
+        if (std::find(lights.begin(), lights.end(), look.light.diffuse) != lights.end()) continue;
+        lights.push_back(look.light.diffuse);
+        auto decoded = I::DecodeHdr(Bytes(source + "/skies/kiriyu_black_hole_" + std::to_string(lights.size()) + ".hdr"));
+        REQUIRE(static_cast<bool>(decoded));
+        computed.push_back(std::move(*decoded));
+        const I::HdrPixels* light = &computed.back();
         if (n == 0) {
             const auto most = static_cast<std::uint32_t>(std::max_element(light->rgb.begin(), light->rgb.end()) - light->rgb.begin()) / 3U;
             sun = {most % light->width, most / light->width};
@@ -364,7 +382,7 @@ TEST_CASE("sky shader: every look of the changing sky is drawn as the light the 
         for (const R::NamedParameter& number : shipped.own) given.push_back(number.name);
         for (const present::SkyNumbers& number : look.numbers) given.push_back(number.name);
         R::MaterialReport report;
-        const R::ExtractedMaterial drawn = shipped.With(look.numbers, report);
+        materials.push_back(shipped.With(look.numbers, report));
         // A name written wrong, or a number the shader takes that no one gives, would only show in the picture.
         CHECK_MESSAGE(report.parametersNotUsed == 0, "[pvp-course-shader-numbers] the shader has no such number: " << report.lastParameterNotUsed);
         for (const R::ShaderParameter& taken : shipped.shader->layout.parameters) {
@@ -376,13 +394,27 @@ TEST_CASE("sky shader: every look of the changing sky is drawn as the light the 
             const float most = std::clamp(std::max({rgb[0], rgb[1], rgb[2]}), kDark, kBright);
             const float dx = static_cast<float>(at.x) - static_cast<float>(sun.x);
             const float dy = static_cast<float>(at.y) - static_cast<float>(sun.y);
-            squares.push_back({n, at, {rgb[0], rgb[1], rgb[2]}, kDrawnAt / most, dx * dx + dy * dy < 50.0F});
-            passes.push_back(PassOf(*light, at, static_cast<std::uint32_t>(squares.size() - 1), squares.back().scale / shipped.OwnNumber("brightness"), drawn));
+            squares.push_back({n, at, {rgb[0], rgb[1], rgb[2]}, kDrawnAt / most, dx * dx + dy * dy < 50.0F, computed.size() - 1});
+            passes.push_back(pass(squares.back(), squares.size() - 1));
         }
     }
-    REQUIRE(squares.size() > sky->course.size() * 40);
+    REQUIRE((lights.size() >= 7 && squares.size() > lights.size() * 40));
 
-    const std::vector<std::vector<std::uint8_t>> images = shipped.Draw(std::move(passes));
+    std::vector<std::vector<std::uint8_t>> images = shipped.Draw(std::move(passes));
+    // A place brighter than the picture holds (a bright thin ring across a dark texel) counts as less than it is: those
+    // squares once more, darker. By the sun nothing above kBright is compared.
+    std::vector<std::size_t> cut;
+    std::vector<R::Pass3D> again;
+    for (std::size_t i = 0; i < squares.size(); ++i) {
+        if (squares[i].nearSun || Whitest(images[i]) < 255) continue;
+        squares[i].scale *= kDrawnAt;
+        cut.push_back(i);
+        again.push_back(pass(squares[i], cut.size() - 1));
+    }
+    if (!again.empty()) {
+        const Squares darker = shipped.Draw(std::move(again));
+        for (std::size_t n = 0; n < cut.size(); ++n) images[cut[n]] = darker[n];
+    }
     std::array<float, 2> furthest{};
     for (std::size_t i = 0; i < squares.size(); ++i) {
         const Square& square = squares[i];
@@ -393,7 +425,8 @@ TEST_CASE("sky shader: every look of the changing sky is drawn as the light the 
         const std::array<float, 3> want{square.want.x, square.want.y, square.want.z};
         for (std::size_t c = 0; c < 3; ++c) {
             const float got = std::min(sum[c] / static_cast<float>(kSide * kSide) / square.scale, kBright);
-            const float off = std::abs(got - std::min(want[c], kBright)) * square.scale / kDrawnAt;
+            const float most = std::clamp(std::max({want[0], want[1], want[2]}), kDark, kBright);
+            const float off = std::abs(got - std::min(want[c], kBright)) / most;
             furthest[square.nearSun ? 0 : 1] = std::max(furthest[square.nearSun ? 0 : 1], off);
             CHECK_MESSAGE(off <= (square.nearSun ? kNearSun : kElsewhere), "[pvp-course-shader] look " << square.look + 1 << ", texel (" << square.at.x
                               << ", " << square.at.y << "), channel " << c << ": " << got << ", computed " << want[c]);
@@ -465,7 +498,8 @@ TEST_CASE("sky shader: the eyes look aside until the time is over and then all a
     double lit = 1.0;
     std::vector<double> moments{-4.0, -3.1, -2.2, -1.3, -0.4, 0.0};
     // None shuts from then on: a blink takes a fifth of a second.
-    for (double seconds = 1.25; seconds < shipped.sky.afterLimit->seconds - 0.4; seconds += 0.15) moments.push_back(seconds);
+    // Until they shake, that is: then the pupils are where they jump to.
+    for (double seconds = 1.25; Moment(shipped, seconds, 900.0).Number("eyes_shake") == 0.0; seconds += 0.15) moments.push_back(seconds);
     for (const double seconds : moments) {
         CAPTURE(seconds);
         const Moment now(shipped, seconds, 900.0);
@@ -587,6 +621,67 @@ TEST_CASE("sky shader: an eye cracks open, a line all at once that splits up and
     }
     CHECK_MESSAGE((*std::min_element(seen.begin(), seen.end()) >= 3 && lashes >= 3),
                   "[pvp-eyes-seen] lines " << seen[0] << ", split " << seen[1] << ", open " << seen[2] << ", shutting " << seen[3] << ", with lashes " << lashes);
+}
+
+// The user chose these (2026-12-30): red, then of three colours that come apart; before and after it nothing moves.
+TEST_CASE("sky shader: at the end the eyes shake, their red, green and blue apart, without a flicker of the whole, and stand still before and after") {
+    ShippedSky shipped;
+    const std::vector<Eye> eyes = EyesOf(shipped.Table());
+    R::MaterialReport report;
+    const double all = shipped.sky.afterLimit->seconds;
+    // Each eye in 4 x 4 squares, so that a pixel is a tenth of half its width.
+    constexpr int kAcross = 4;
+    constexpr double kPart = 0.4;
+    std::vector<const Eye*> seen;
+    std::vector<ShippedSky::View> views;
+    for (const Eye& eye : eyes) {
+        if (!InPictures(eye) || Moment(shipped, all - 1.2, 900.0).Opening(eye) < 1.0) continue;
+        seen.push_back(&eye);
+        const M::Vec3 middle = M::Normalize(eye.way);
+        const M::Vec3 right = M::Normalize(M::Vec3{middle.z, 0.0F, -middle.x});
+        const float part = static_cast<float>(kPart * 2.0 * eye.size) * kDegree;
+        for (int n = 0; n < kAcross * kAcross; ++n) {
+            const float x = static_cast<float>(n % kAcross) - 1.5F;
+            const float y = static_cast<float>(n / kAcross) - 1.5F;
+            views.push_back({middle + right * (x * part) + M::Cross(middle, right) * (y * part), kPart * eye.size});
+        }
+    }
+    REQUIRE_MESSAGE(seen.size() > 100, "[pvp-eyes-seen] " << seen.size());
+    const auto at = [&](const double seconds) { return shipped.Draw(views, shipped.With(Moment(shipped, seconds, 900.0).numbers, report)); };
+    // Of a colour: its light in all of it, and how far to the right of the eyes' middles it is, in half widths, on the mean.
+    struct Colour final {
+        double light = 0.0;
+        double aside = 0.0;
+    };
+    const auto colour = [&](const Squares& squares, const std::size_t which) {
+        Colour sum;
+        for (std::size_t square = 0; square < squares.size(); ++square) {
+            for (std::size_t pixel = 0; pixel < kSide * kSide; ++pixel) {
+                const double light = static_cast<double>(M::DecodeSrgb(static_cast<float>(squares[square][pixel * 4 + which]) / 255.0F));
+                const double x = (static_cast<double>(square % kAcross) - 1.5) * 2.0 * kPart + ((static_cast<double>(pixel % kSide) + 0.5) / kSide * 2.0 - 1.0) * kPart;
+                sum.light += light;
+                sum.aside += light * x;
+            }
+        }
+        if (sum.light > 0.0) sum.aside /= sum.light;
+        return sum;
+    };
+    const Squares still = at(all - 4.4);
+    CHECK_MESSAGE((colour(still, 0).light > 100.0 && colour(still, 1).light < 0.01 * colour(still, 0).light && colour(still, 2).light < 0.01 * colour(still, 0).light), "[pvp-eyes-red] red alone before it");
+    CHECK_MESSAGE(still == at(all - 3.6), "[pvp-eyes-still] a second before it");
+    const Squares shaken = at(all - 1.2);
+    CHECK_MESSAGE(shaken != at(all - 1.3), "[pvp-eyes-shake]");
+    const std::array<Colour, 3> apart{colour(shaken, 0), colour(shaken, 1), colour(shaken, 2)};
+    CHECK_MESSAGE((apart[1].light > 0.3 * apart[0].light && apart[2].light > 0.3 * apart[0].light), "[pvp-eyes-apart] " << apart[0].light << ", " << apart[1].light << ", " << apart[2].light);
+    CHECK_MESSAGE((apart[0].aside + 0.02 < apart[2].aside && apart[2].aside + 0.02 < apart[1].aside), "[pvp-eyes-apart] " << apart[0].aside << ", " << apart[2].aside << ", " << apart[1].aside);
+    CHECK_MESSAGE(at(all - 0.98) == at(all - 0.87), "[pvp-eyes-still] as it is over");
+    // The places jump 20 times a second; the light of all of it does not.
+    double before = 0.0;
+    for (double seconds = all - 2.0; seconds < all - 0.9; seconds += 0.05) {
+        const double light = colour(at(seconds), 0).light;
+        if (before > 0.0) CHECK_MESSAGE(std::abs(light / before - 1.0) < 0.1, "[pvp-eyes-flicker] " << light / before << " at " << seconds);
+        before = light;
+    }
 }
 
 TEST_CASE("sky shader: of two eyes that overlap both are drawn, some bleed, and dim ones show between them") {
