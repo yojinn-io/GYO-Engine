@@ -53,6 +53,13 @@ struct SkyLook final {
     float lightScale = 1.0F;
 };
 
+// Numbers that grow twice as fast every so many seconds and have these values at the last look after the limit. They do it all
+// the round, on top of its looks, so there is no moment at which it starts: it is seen for some doublings before the limit.
+struct SkySurge final {
+    float doublesSeconds = 0.0F;
+    std::vector<SkyNumbers> to;
+};
+
 // What a changing sky goes through once the time limit is reached, before the player sees what comes next.
 struct SkyAfterLimit final {
     float seconds = 0.0F;
@@ -60,6 +67,8 @@ struct SkyAfterLimit final {
     std::vector<SkyLook> looks;
     // Likewise from the fog's last (empty: none before and none here; none before: the first is written, at 0).
     std::vector<SkyFog> fog;
+    // None: every number goes by the looks alone.
+    std::optional<SkySurge> surge{};
 };
 
 // Either one picture, or a material whose look changes with the round (SkyCourse.hpp).
@@ -95,8 +104,9 @@ struct SkySettings final {
 // with a material and a brightness, a rotation or a light of its own (its looks say them), or without a course; a course
 // or a fog that is empty, does not start at 0, does not go forward or goes beyond 1; looks that differ in their numbers'
 // names or count; a fog's density below 0 or a colour outside 0 to 1; an after_limit without positive seconds or a course,
-// whose looks or fogs do not go forward from after 0 up to 1, or whose looks differ from the course's in their numbers, name
-// a light or a negative light_scale. What is wrong in a course or a fog is said with the sky, which entry of the list (from
+// whose looks or fogs do not go forward from after 0 up to 1, or whose looks give a number the course does not have (one they
+// leave out stays the course's last), a light or a negative light_scale; a surge without positive seconds, of a number the
+// course does not have or a look after the limit gives. What is wrong in a course or a fog is said with the sky, which entry of the list (from
 // 1) and the member.
 [[nodiscard]] std::optional<SkySettings> ParseSkySettings(const std::string& text, std::string& error);
 

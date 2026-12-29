@@ -2,6 +2,7 @@
 
 #include "client/ControlsState.hpp"
 #include "client/GameEnd.hpp"
+#include "client/GameReadiness.hpp"
 #include "client/Pages.hpp"
 #include "client/SkyView.hpp"
 #include "client/SystemMounts.hpp"
@@ -16,7 +17,7 @@ namespace SM = GYO::Engine::StateMachine;
 namespace {
 
 K::SystemResult FollowTimeUp(K::Res<WT::RealTime> real, K::Res<ClientSky> sky, K::Res<ClientView> sim, K::Res<GamePageState> shown,
-                             K::Res<LeaveState> leave, K::Res<HandInState> handIn, K::ResMut<TimeUp> state, K::ResMut<ScreenRequest> request,
+                             K::Res<GameReadiness> readiness, K::Res<LeaveState> leave, K::Res<HandInState> handIn, K::ResMut<TimeUp> state, K::ResMut<ScreenRequest> request,
                              K::ResMut<GamePageRequest> page) {
     if (!sky->afterLimit) return {};
     const bool here = shown->Current() == GamePage::TimeUp;
@@ -27,7 +28,9 @@ K::SystemResult FollowTimeUp(K::Res<WT::RealTime> real, K::Res<ClientSky> sky, K
     }
     if (!state.Read().since) {
         const bool reached = sim->limitTick && sim->tick >= *sim->limitTick;
-        if (!reached || shown->Current() == GamePage::Loading || sim->departure || leave->started) return {};
+        // Not by the page: a leave asked for on the loading screen has another one, with no arena behind it yet.
+        const bool seen = readiness->ready && sim->started;
+        if (!reached || !seen || sim->departure || leave->started) return {};
         state->since = real->elapsed;
         // Now, not once the page is there: a single player's round is settled in this same frame.
         request->held = true;

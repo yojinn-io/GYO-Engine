@@ -19131,7 +19131,12 @@ TEST_CASE("client: time up: the settlement comes only meanwhile, the Match on it
     REQUIRE(entry()->request == game.request);
     setup.first.first.SetOutgoingImpairment({});
     REQUIRE_MESSAGE(FramesUntil(setup, [&] { return !entry(); }, 40), "[pvp-time-up-late] written as it comes: " << game.File());
-    CHECK_MESSAGE((OnTimeUp(setup) && setup.Screen().stage == "raid"), "[pvp-time-up-late] to the end");
+    float gone = 0.0F;
+    while (setup.Screen().stage == "raid" && OnTimeUp(setup)) {
+        gone = setup.Client().Resource<PC::TimeUp>()->gone;
+        setup.Frame();
+    }
+    CHECK_MESSAGE(gone > 0.9F, "[pvp-time-up-late] to the end: " << gone);
     REQUIRE_MESSAGE(FramesUntil(setup, [&] { return game.EnteredAnew(); }, 4000), "[pvp-time-up-late] " << setup.Screen().status << game.File());
     CHECK_MESSAGE(FramesUntil(setup, [&] { return CanvasShown(setup, "round"); }, 400), "[pvp-time-up-late] the box: " << Canvas(setup));
     CHECK_MESSAGE((setup.Screen().stage == "safehouse_carry" && ReadBack(directory).record == PC::PlayerRecord{1, 0}), "[pvp-time-up-late] once: " << game.File());
@@ -19258,7 +19263,7 @@ TEST_CASE("client: time up: not where the sky has nothing for it, where the roun
         CHECK_MESSAGE(!comes(20), "[pvp-time-up-set-off]");
         CHECK(ViewOf(*setup).tick >= *ViewOf(*setup).limitTick);
     }
-    SUBCASE("still loading") {
+    SUBCASE("still loading, and the leave asked for there") {
         HeldImage held;
         setup = SkyGame(RoundUnder("ending_held", 100.0));
         REQUIRE(FramesUntil(*setup, [&] { return ViewOf(*setup).limitTick.has_value(); }, 2000));
@@ -19267,6 +19272,9 @@ TEST_CASE("client: time up: not where the sky has nothing for it, where the roun
         REQUIRE(FramesUntil(*setup, [&] { return ViewOf(*setup).tick >= *ViewOf(*setup).limitTick; }, 400));
         CHECK_MESSAGE(!comes(20), "[pvp-time-up-loading]");
         REQUIRE(PageNow(*setup) == PC::GamePage::Loading);
+        AskLeaveWhileLoading(*setup);
+        REQUIRE(PageNow(*setup) == PC::GamePage::Leaving);
+        CHECK_MESSAGE(!comes(20), "[pvp-time-up-loading] another page over it: the arena is not there all the same");
     }
 }
 

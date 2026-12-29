@@ -24,6 +24,11 @@ struct TimedLook final {
     const SkyLook* look = nullptr;
 };
 
+struct TimedValue final {
+    double at = 0.0;
+    double value = 0.0;
+};
+
 std::vector<TimedLook> OnTheClock(const std::span<const SkyLook> course, const std::optional<SkyAfterLimit>& after, const double limitSeconds) {
     std::vector<TimedLook> timed;
     for (const SkyLook& look : course) timed.push_back({static_cast<double>(look.at) * limitSeconds, &look});
@@ -55,14 +60,29 @@ std::vector<double> SpeedsOn(const std::vector<double>& straight, const std::vec
     // The ends have one way only: the speed with which the curve is not bent there, so that it neither starts nor ends slower.
     speeds.front() = (3.0 * straight.front() - speeds[1]) / 2.0;
     speeds.back() = (3.0 * straight.back() - speeds[last - 1]) / 2.0;
-    // Before a much faster way the mean is so fast that the slower one, whose length is given, would first slow down to make
-    // up for it. This is the most with which it does not.
-    for (std::size_t i = 1; i < last; ++i) {
-        if (std::abs(straight[i]) <= std::abs(straight[i - 1])) continue;
-        const double most = 3.0 * straight[i - 1] - 2.0 * speeds[i - 1];
-        if (most * straight[i - 1] > 0.0 && std::abs(speeds[i]) > std::abs(most)) speeds[i] = most;
-    }
     return speeds;
+}
+
+// A number at a time, by those it has at some times (one at least, forward). After the last: as it is, or going on with the
+// speed it has there.
+double Through(const std::vector<TimedValue>& points, const double now, const bool goesOn) {
+    if (points.size() == 1) return points.front().value;
+    std::vector<double> longs(points.size() - 1);
+    std::vector<double> straight(longs.size());
+    for (std::size_t part = 0; part < longs.size(); ++part) {
+        longs[part] = points[part + 1].at - points[part].at;
+        straight[part] = (points[part + 1].value - points[part].value) / longs[part];
+    }
+    const std::vector<double> speeds = SpeedsOn(straight, longs);
+    if (now >= points.back().at) return points.back().value + (goesOn ? speeds.back() * (now - points.back().at) : 0.0);
+    const auto next = std::ranges::upper_bound(points, now, {}, &TimedValue::at);
+    const auto to = static_cast<std::size_t>(std::distance(points.begin(), next));
+    const std::size_t from = to - 1;
+    const double share = (now - points[from].at) / longs[from];
+    const double rest = 1.0 - share;
+    // The cubic with these values and speeds at its two ends, from the straight way between them.
+    return std::lerp(points[from].value, points[to].value, share) +
+           share * rest * longs[from] * (rest * (speeds[from] - straight[from]) - share * (speeds[to] - straight[from]));
 }
 
 } // namespace
@@ -89,25 +109,25 @@ std::vector<SkyNumbers> NumbersAt(const std::span<const SkyLook> course, const s
     const std::vector<TimedLook> timed = OnTheClock(course, after, limitSeconds);
     const double now = moment <= 1.0F || !after ? static_cast<double>(moment) * limitSeconds
                                                 : limitSeconds + (static_cast<double>(moment) - 1.0) * static_cast<double>(after->seconds);
-    const auto next = std::ranges::upper_bound(timed, now, {}, &TimedLook::at);
-    if (next == timed.begin()) return timed.front().look->numbers;
-    if (next == timed.end()) return timed.back().look->numbers;
-    const auto to = static_cast<std::size_t>(std::distance(timed.begin(), next));
-    const std::size_t from = to - 1;
-    std::vector<SkyNumbers> mixed = timed[from].look->numbers;
-    std::vector<double> longs(timed.size() - 1);
-    for (std::size_t part = 0; part < longs.size(); ++part) longs[part] = timed[part + 1].at - timed[part].at;
-    std::vector<double> straight(longs.size());
-    const double share = (now - timed[from].at) / longs[from];
-    const double rest = 1.0 - share;
+    const double end = timed.back().at;
+    std::vector<SkyNumbers> mixed = timed.back().look->numbers;
     for (std::size_t i = 0; i < mixed.size(); ++i) {
+        const SkyNumbers* surged = nullptr;
+        if (after && after->surge) {
+            const auto found = std::ranges::find(after->surge->to, mixed[i].name, &SkyNumbers::name);
+            if (found != after->surge->to.end()) surged = &*found;
+        }
         for (std::size_t k = 0; k < mixed[i].values.size(); ++k) {
-            const auto value = [&](const std::size_t look) { return timed[look].look->numbers[i].values[k]; };
-            for (std::size_t part = 0; part < longs.size(); ++part) straight[part] = (value(part + 1) - value(part)) / longs[part];
-            const std::vector<double> speeds = SpeedsOn(straight, longs);
-            // The cubic with these values and speeds at its two ends, from the straight way between them.
-            mixed[i].values[k] = std::lerp(value(from), value(to), share) +
-                                 share * rest * longs[from] * (rest * (speeds[from] - straight[from]) - share * (speeds[to] - straight[from]));
+            std::vector<TimedValue> points;
+            for (const TimedLook& each : timed) {
+                // One that surges goes on past the limit as the round had it: held there, it would slow down before it.
+                if (surged == nullptr || each.at <= limitSeconds) points.push_back({each.at, each.look->numbers[i].values[k]});
+            }
+            double& value = mixed[i].values[k];
+            value = Through(points, now, surged != nullptr);
+            if (surged == nullptr) continue;
+            const double to = surged->values[k];
+            value = now >= end ? to : value + (to - Through(points, end, true)) * std::exp2((now - end) / static_cast<double>(after->surge->doublesSeconds));
         }
     }
     return mixed;

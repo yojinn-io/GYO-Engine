@@ -43,6 +43,10 @@ std::string Later(const std::string& at, const std::string& parameters = R"({"si
     return R"({"at": )" + at + R"(, "parameters": )" + parameters + more + "}";
 }
 
+std::string Surge(const std::string& seconds, const std::string& parameters = R"({"size": 1})") {
+    return R"(, "surge": {"doubles_seconds": )" + seconds + R"(, "parameters": )" + parameters + "}";
+}
+
 std::vector<SkyLook> ThreeLooks() {
     std::vector<SkyLook> course(3);
     course[0].numbers = {{"color", {0.0, 1.0, 2.0}}, {"size", {10.0}}};
@@ -251,12 +255,38 @@ TEST_CASE("PvP sky course: the looks after the limit are read, and go on from th
     CHECK_MESSAGE(FogOf(coming->skies.at(0).fog, coming->skies.at(0).afterLimit, 1.5F)->density == 0.01F, "[pvp-after-limit-mix] one that only comes then");
 }
 
+TEST_CASE("PvP sky course: a number that surges doubles its growth every so many seconds, on top of the round's, up to its last value") {
+    std::string error;
+    const std::string start = R"({"size": 0, "width": 3, "color": [1, 0], "zoom": 1})";
+    // It grows by 1 in a round of 100 s and would go on so; what is missing at the end, 4 s after the limit, is what surges.
+    const auto settings = ParseSkySettings(Course("[" + Look("0", start) + "," + Look("1", R"({"size": 1, "width": 3, "color": [1, 0], "zoom": 2})") + "]",
+                                                  R"(, "after_limit": {"seconds": 8, "course": [)" + Later("0.5", R"({"width": 5})") + "]" +
+                                                      Surge("2", R"({"size": 9.04, "color": [1, 8]})") + "}"), error);
+    REQUIRE_MESSAGE(settings.has_value(), error);
+    const Sky& sky = settings->skies.at(0);
+    const auto at = [&](const double seconds, const std::size_t number, const std::size_t value = 0) {
+        const double moment = seconds <= 0.0 ? 1.0 + seconds / 100.0 : 1.0 + seconds / 8.0;
+        return NumbersAt(sky.course, sky.afterLimit, static_cast<float>(moment), 100.0).at(number).values.at(value);
+    };
+    // By name: color, size, width, zoom.
+    for (const double seconds : {-12.0, -2.0, 0.0, 2.0}) {
+        CAPTURE(seconds);
+        const double share = std::exp2((seconds - 4.0) / 2.0);
+        CHECK_MESSAGE(at(seconds, 1) == doctest::Approx(1.0 + seconds / 100.0 + 8.0 * share).epsilon(1e-5), "[pvp-course-surge]");
+        CHECK_MESSAGE((at(seconds, 0, 0) == doctest::Approx(1.0) && at(seconds, 0, 1) == doctest::Approx(8.0 * share).epsilon(1e-5)), "[pvp-course-surge] each value its own");
+    }
+    CHECK_MESSAGE((at(4.0, 1) == doctest::Approx(9.04).epsilon(1e-6) && at(8.0, 1) == at(4.0, 1) && at(8.0, 0, 1) == 8.0), "[pvp-course-surge] there at the last look, and it stays");
+    CHECK_MESSAGE((at(-2.0, 2) == 3.0 && at(4.0, 2) == 5.0), "[pvp-course-surge] another goes by the looks");
+    CHECK_MESSAGE((at(0.0, 3) == 2.0 && at(4.0, 3) == 2.0), "[pvp-course-surge] one that no look after the limit has stays");
+}
+
 TEST_CASE("PvP sky course: what the file may not say of the time after the limit") {
     struct Refused {
         std::string text;
         std::string says;
     };
     const std::string one = "[" + Later("1") + "]";
+    const std::string none = "[" + Later("1", "{}") + "]";
     const std::string fog = R"(, "fog": [)" + FogText("0") + "]";
     for (const Refused& refused : std::vector<Refused>{
              {R"({"version": 1, "skies": [{"id": "a", "image": "i", "after_limit": {"seconds": 4, "course": )" + one + "}}]}", "after_limit"},
@@ -267,9 +297,13 @@ TEST_CASE("PvP sky course: what the file may not say of the time after the limit
              {AfterLimit("[" + Later("0") + "]"), "the course of the after_limit of the sky 'a', entry 1: at is not later"},
              {AfterLimit("[" + Later("0.5") + "," + Later("0.5") + "]"), "the course of the after_limit of the sky 'a', entry 2: at is not later"},
              {AfterLimit("[" + Later("1.1") + "]"), "at"},
-             {AfterLimit("[" + Later("1", R"({"width": 1})") + "]"), "same parameters"},
-             {AfterLimit("[" + Later("1", R"({"size": [1, 2]})") + "]"), "same parameters"},
+             {AfterLimit("[" + Later("1", R"({"width": 1})") + "]"), "entry 1: width is not one of the course's"},
+             {AfterLimit("[" + Later("1", R"({"size": [1, 2]})") + "]"), "entry 1: size is not one of the course's"},
              {AfterLimit("[" + Later("1", R"({"size": 1})", "") + "]"), "light_scale"},
+             {AfterLimit(one, "4", Surge("2")), "entry 1: the surge has size already"},
+             {AfterLimit(none, "4", Surge("0")), "doubles_seconds"},
+             {AfterLimit(none, "4", Surge("2", R"({"width": 1})")), "width is not one of the course's"},
+             {AfterLimit(none, "4", Surge("2", R"({"size": 1}, "from": 1)")), "from"},
              {AfterLimit("[" + Later("1", R"({"size": 1})", R"(, "light_scale": -0.1)") + "]"), "light_scale"},
              {AfterLimit("[" + Later("1", R"({"size": 1})", std::string(R"(, "light_scale": 1, )") + kLight) + "]"), "light"},
              {AfterLimit("[" + Later("1", R"({"size": 1})", R"(, "light_scale": 1)" + fog) + "]"), "fog"},
@@ -309,19 +343,22 @@ TEST_CASE("PvP sky course: the shipped black hole grows from the start until it 
     constexpr double kFactor = 1.3;
     constexpr double kUnseen = 0.5;
     // What is seen as sudden: every frame can keep to its factor, and a second still be 170 times as fast as the one before. So
-    // half a second is held against the half second before it, too. The number goes with the curve the user has yet to choose:
-    // today's is 53.3 times (this holds it only where it is), one that starts 5 s before the limit 1.41, 12 s before it 1.18.
-    constexpr double kSuddenly = 54.0;
+    // half a second is held against the half second before it, too, with nothing left out as unseen: that adds up in it. The
+    // surge the user chose (it doubles every 2 s) makes 1.19 of it; in a short round the looks alone change faster than that.
+    struct Round {
+        double limit;
+        double suddenly;
+    };
     constexpr std::size_t kHalfSecond = 30;
     // Ever faster, or nearly: a little slower than it has been, over many seconds, is not seen as standing still.
     constexpr double kSlowest = 0.85;
     const double after = sky->afterLimit->seconds;
-    for (const double limit : {900.0, 120.0, 30.0}) {
+    for (const auto& [limit, suddenly] : {Round{900.0, 1.2}, Round{120.0, 1.3}, Round{30.0, 1.8}}) {
         CAPTURE(limit);
         const auto momentAt = [&](const double seconds) { return static_cast<float>(seconds <= limit ? seconds / limit : 1.0 + (seconds - limit) / after); };
         const double covered = limit + after * static_cast<double>(sky->afterLimit->looks.back().at);
         double size = NumbersAt(sky->course, sky->afterLimit, 0.0F, limit)[radius].values[0];
-        CHECK_MESSAGE(size == 0.0, "[pvp-course-shipped-hole] none at the start");
+        CHECK_MESSAGE((size >= 0.0 && size < 0.01), "[pvp-course-shipped-hole] none at the start: " << size);
         std::optional<double> speed;
         std::vector<double> sizes{size};
         double sudden = -1e9;
@@ -342,11 +379,11 @@ TEST_CASE("PvP sky course: the shipped black hole grows from the start until it 
             if (sizes.size() <= 2 * kHalfSecond) continue;
             const double middle = sizes[sizes.size() - 1 - kHalfSecond];
             const double before = middle - sizes[sizes.size() - 1 - 2 * kHalfSecond];
-            sudden = std::max(sudden, (now - middle - 0.5 * kUnseen) / before);
+            sudden = std::max(sudden, (now - middle) / before);
         }
         CHECK_MESSAGE(least > 0.0, "[pvp-course-shipped-hole] it stops: " << least);
         CHECK_MESSAGE(jump <= kUnseen, "[pvp-course-shipped-hole] it is suddenly faster by " << jump);
-        CHECK_MESSAGE(sudden <= kSuddenly, "[pvp-course-shipped-hole] in half a second it is faster by " << sudden << " times");
+        CHECK_MESSAGE(sudden <= suddenly, "[pvp-course-shipped-hole] in half a second it is faster by " << sudden << " times");
         CHECK_MESSAGE(slowest >= kSlowest, "[pvp-course-shipped-hole] it slows down to " << slowest);
         CHECK_MESSAGE(NumbersAt(sky->course, sky->afterLimit, momentAt(covered), limit)[radius].values[0] == 180.0, "[pvp-course-shipped-hole] the whole sky");
 

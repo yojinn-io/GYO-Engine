@@ -44,7 +44,7 @@ struct SkyMoment final {
 // The numbers at a moment as MomentOf's: each look has its own on its time, and between them each number goes on without a
 // sudden change of its speed, never past the looks on either side of it. The round and the time after the limit are one
 // curve on the clock, so the speed goes on across the limit too: limitSeconds, more than 0, is what the round's part of
-// the moment is a share of. After the last look, or at a course's only one: as it is.
+// the moment is a share of. One that surges has its growth on top of the looks. After the last look, or at a course's only one: as it is.
 [[nodiscard]] std::vector<SkyNumbers> NumbersAt(std::span<const SkyLook> course, const std::optional<SkyAfterLimit>& after, float moment, double limitSeconds);
 
 // The fog at that moment (nullopt: none, where the list is empty or the density 0).

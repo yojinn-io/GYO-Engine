@@ -70,23 +70,15 @@
       {"at": 0.9, "color": [0.585, 0.036, 0.042], "density": 0.045},
       {"at": 1, "color": [0.55, 0.022, 0.034], "density": 0.045}
     ],
-    "after_limit": {"seconds": 4, "course": [
-      {"at": 0.4, "parameters": {
-         "elevation": 38, "radius": 62, "edge": 0.278, "lens": 36, "lens_soft": 0, "lens_far": 110, "swirl": 35, "swirl_width": 80,
-         "near_gain": 0.8, "near_far": 1.7, "cloud": 0.9, "arcs": 0.45, "arcs_far": 2.4, "light_cap": 2.5,
-         "ring": 3.5, "ring_at": 1.006, "ring_width": 0.597, "ring_color": [1, 0.22, 0.28], "halo": 0.6, "halo_width": 4.5, "halo_color": [1, 0.006, 0.03], "rays": 0.9, "rays_length": 16,
-         "ramp": 1, "ramp_scale": 0.8, "ramp_dark": [0.003, 0.0002, 0.0006], "ramp_mid": [0.075, 0.001, 0.004], "ramp_hot": [0.26, 0.005, 0.012],
-         "haze": 0.441, "haze_color": [0.361, 0.0112, 0.0193]},
-       "light_scale": 0.802},
-      {"at": 0.9, "parameters": {
-         "elevation": 38, "radius": 180, "edge": 0.8, "lens": 36, "lens_soft": 0, "lens_far": 110, "swirl": 35, "swirl_width": 80,
-         "near_gain": 0.8, "near_far": 1.7, "cloud": 0.9, "arcs": 0.45, "arcs_far": 2.4, "light_cap": 2.5,
-         "ring": 3.5, "ring_at": 1.006, "ring_width": 1.6, "ring_color": [1, 0.22, 0.28], "halo": 0.6, "halo_width": 4.5, "halo_color": [1, 0.006, 0.03], "rays": 0.9, "rays_length": 16,
-         "ramp": 1, "ramp_scale": 0.8, "ramp_dark": [0.003, 0.0002, 0.0006], "ramp_mid": [0.075, 0.001, 0.004], "ramp_hot": [0.26, 0.005, 0.012],
-         "haze": 0, "haze_color": [0, 0, 0]},
-       "light_scale": 0}
+    "after_limit": {"seconds": 4, "surge": {"doubles_seconds": 2, "parameters": {"radius": 180, "edge": 0.8, "ring_width": 1.6}}, "course": [
+      {"at": 0.25, "parameters": {"haze": 0.458, "haze_color": [0.375, 0.0117, 0.02]}, "light_scale": 0.833},
+      {"at": 0.5, "parameters": {"haze": 0.328, "haze_color": [0.269, 0.00836, 0.0143]}, "light_scale": 0.597},
+      {"at": 0.7, "parameters": {"haze": 0.187, "haze_color": [0.153, 0.00476, 0.00816]}, "light_scale": 0.34},
+      {"at": 0.9, "parameters": {"haze": 0, "haze_color": [0, 0, 0]}, "light_scale": 0}
     ], "fog": [
-      {"at": 0.4, "color": [0.441, 0.0177, 0.0273], "density": 0.0464},
+      {"at": 0.25, "color": [0.458, 0.0183, 0.0283], "density": 0.0462},
+      {"at": 0.5, "color": [0.328, 0.0131, 0.0203], "density": 0.0478},
+      {"at": 0.7, "color": [0.187, 0.00748, 0.0116], "density": 0.0496},
       {"at": 0.9, "color": [0, 0, 0], "density": 0.052}
     ]}}
   ]

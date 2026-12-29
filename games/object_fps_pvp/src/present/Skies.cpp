@@ -42,15 +42,13 @@ std::vector<double> ReadValues(const GYO::Engine::Json::Value& value, const std:
     return values;
 }
 
-// What a look of the course and one after the limit both say.
-SkyLook ReadLook(const GYO::Engine::Json::ObjectView& entry) {
-    SkyLook look;
-    look.at = data::Share(data::Member(entry, "at"), "at");
+std::vector<SkyNumbers> ReadNumbers(const GYO::Engine::Json::ObjectView& entry) {
+    std::vector<SkyNumbers> numbers;
     for (const auto& [name, number] : data::AsObject(data::Member(entry, "parameters"), "parameters")) {
-        look.numbers.push_back({std::string(name), ReadValues(number, std::string(name))});
+        numbers.push_back({std::string(name), ReadValues(number, std::string(name))});
     }
-    std::ranges::sort(look.numbers, {}, &SkyNumbers::name);
-    return look;
+    std::ranges::sort(numbers, {}, &SkyNumbers::name);
+    return numbers;
 }
 
 SkyFog ReadFog(const GYO::Engine::Json::Value& value) {
@@ -86,10 +84,11 @@ std::vector<Entry> ReadMoments(const GYO::Engine::Json::ObjectView& object, cons
 
 std::string TheSky(const std::string& id) { return "the sky '" + id + "'"; }
 
+bool Same(const SkyNumbers& a, const SkyNumbers& b) { return a.name == b.name && a.values.size() == b.values.size(); }
+
 void RequireSameNumbers(const std::vector<SkyLook>& looks, const std::string& sky) {
-    const auto same = [](const SkyNumbers& a, const SkyNumbers& b) { return a.name == b.name && a.values.size() == b.values.size(); };
     for (const SkyLook& look : looks) {
-        if (std::ranges::equal(look.numbers, looks.front().numbers, same)) continue;
+        if (std::ranges::equal(look.numbers, looks.front().numbers, Same)) continue;
         throw std::runtime_error("the looks of " + TheSky(sky) + " do not have the same parameters");
     }
 }
@@ -98,7 +97,9 @@ std::vector<SkyLook> ReadCourse(const GYO::Engine::Json::ObjectView& entry, cons
     const auto read = [&](const auto& item) {
         const auto written = data::AsObject(item, "a look");
         data::OnlyMembers(written, {"at", "parameters", "light"}, "a look");
-        SkyLook look = ReadLook(written);
+        SkyLook look;
+        look.at = data::Share(data::Member(written, "at"), "at");
+        look.numbers = ReadNumbers(written);
         look.light = ReadLight(data::Member(written, "light"), sky);
         return look;
     };
@@ -109,22 +110,40 @@ std::vector<SkyLook> ReadCourse(const GYO::Engine::Json::ObjectView& entry, cons
 
 SkyAfterLimit ReadAfterLimit(const GYO::Engine::Json::Value& value, const Sky& sky) {
     const auto object = data::AsObject(value, "after_limit");
-    data::OnlyMembers(object, {"seconds", "course", "fog"}, "after_limit");
+    data::OnlyMembers(object, {"seconds", "course", "fog", "surge"}, "after_limit");
     const std::string owner = "the after_limit of " + TheSky(sky.id);
     SkyAfterLimit after;
     after.seconds = data::Positive(data::Member(object, "seconds"), "seconds");
     after.looks = {sky.course.back()};
     after.looks.front().at = 0.0F;
+    // Of the numbers a sky has, by name and count.
+    const auto known = [&](const SkyNumbers& number) {
+        const std::vector<SkyNumbers>& all = sky.course.back().numbers;
+        const auto found = std::ranges::find_if(all, [&](const SkyNumbers& one) { return Same(one, number); });
+        if (found == all.end()) throw std::runtime_error(number.name + " is not one of the course's parameters, by name and count");
+        return static_cast<std::size_t>(std::distance(all.begin(), found));
+    };
+    if (data::HasMember(object, "surge")) {
+        const auto written = data::AsObject(data::Member(object, "surge"), "surge");
+        data::OnlyMembers(written, {"doubles_seconds", "parameters"}, "surge");
+        after.surge = {data::Positive(data::Member(written, "doubles_seconds"), "doubles_seconds"), ReadNumbers(written)};
+        for (const SkyNumbers& number : after.surge->to) static_cast<void>(known(number));
+    }
     const auto read = [&](const auto& item) {
         const auto written = data::AsObject(item, "a look after the limit");
         data::OnlyMembers(written, {"at", "parameters", "light_scale"}, "a look after the limit");
-        SkyLook look = ReadLook(written);
-        look.light = sky.course.back().light;
+        SkyLook look = sky.course.back();
+        look.at = data::Share(data::Member(written, "at"), "at");
+        for (SkyNumbers& number : ReadNumbers(written)) {
+            if (after.surge && std::ranges::find(after.surge->to, number.name, &SkyNumbers::name) != after.surge->to.end()) {
+                throw std::runtime_error("the surge has " + number.name + " already");
+            }
+            look.numbers[known(number)] = std::move(number);
+        }
         look.lightScale = data::NonNegative(data::Member(written, "light_scale"), "light_scale");
         return look;
     };
     after.looks = ReadMoments<SkyLook>(object, owner, "course", read, std::move(after.looks));
-    RequireSameNumbers(after.looks, sky.id);
     if (!sky.fog.empty()) after.fog = {{0.0F, sky.fog.back().color, sky.fog.back().density}};
     if (data::HasMember(object, "fog")) after.fog = ReadMoments<SkyFog>(object, owner, "fog", ReadFog, std::move(after.fog));
     return after;
