@@ -12,6 +12,7 @@
 // registered after the core's registrations, in the table's order, so the core's authority registration numbers and
 // wire ids do not move.
 
+#include "object_fps_pvp/data/Words.hpp"
 #include "object_fps_pvp/sim/Arena.hpp"
 #include "object_fps_pvp/sim/BodySize.hpp"
 #include "object_fps_pvp/world/ItemTables.hpp"
@@ -35,6 +36,7 @@ namespace object_fps_pvp::world {
 
 namespace K = GYO::Kernel;
 namespace O = GYO::Engine::Orchestration;
+using data::Words;
 
 // What a kind read from one object of a scene file: the digest of the values it read (into the scene digest), what it
 // puts on the object's entity (its components, before the first frame; the scene's glue decides the entity:
@@ -58,10 +60,23 @@ struct SceneTables final {
     std::span<const MonsterSpawn> monsterSpawns;
 };
 
+// What keeps a scene file, or one of its objects, from being read.
+struct SceneProblem final {
+    // The object's id. None: the file itself, or an object without an id a scene may give.
+    std::optional<std::uint32_t> object;
+    // The member of the object's data, one inside another behind its name ("respawn.seconds"). It may be one the kind does
+    // not take; empty: no one member.
+    std::string member;
+    // For who makes the level, when the kind has words for it.
+    std::optional<Words> message;
+    // What was wrong, for a log.
+    std::string detail;
+};
+
 // Reads one object of a scene file of the kind (its data, an object), against the tables it may name. nullopt with
-// error naming what was wrong.
+// problem saying what was wrong (the object it is of is the scene's to say).
 using SceneReader = std::function<std::optional<SceneData>(const GYO::Engine::Json::ObjectView& data, const SceneTables& tables,
-                                                          std::string& error)>;
+                                                          SceneProblem& problem)>;
 
 // Where a scene stands and who walks in it: what a kind's link holds the whole file against.
 struct SceneSite final {

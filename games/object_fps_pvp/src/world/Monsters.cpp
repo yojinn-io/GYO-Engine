@@ -1,11 +1,13 @@
 #include "object_fps_pvp/world/Monsters.hpp"
 
-#include "data/JsonFields.hpp"
 #include "object_fps_pvp/sim/CombatRules.hpp"
 #include "object_fps_pvp/world/ContentHash.hpp"
 #include "object_fps_pvp/world/FinalStats.hpp"
 #include "object_fps_pvp/world/GameSystems.hpp"
 #include "object_fps_pvp/world/MonsterMind.hpp"
+#include "world/SceneFields.hpp"
+#include "world/Placeables.hpp"
+#include "world/Respawn.hpp"
 
 #include "engine/authority/Registrations.hpp"
 #include "engine/base/Assert.hpp"
@@ -25,7 +27,6 @@ namespace object_fps_pvp::world {
 
 namespace A = GYO::Engine::Authority;
 namespace Base = GYO::Engine::Base;
-namespace Json = GYO::Engine::Json;
 namespace N = GYO::Engine::Net;
 namespace RB = GYO::Engine::Rollback;
 namespace WT = GYO::Engine::WorldTime;
@@ -124,40 +125,59 @@ K::SystemResult SpawnMonsters(K::Query<K::Read<MonsterPoint>, K::Write<MonsterSl
     return {};
 }
 
-// A point's data: at, yaw, spawn (the id of an entry of spawns/spawns.json) and an optional respawn {seconds}.
-std::optional<SceneData> ReadMonsterPoint(const Json::ObjectView& data, const SceneTables& tables, std::string& error) {
-    MonsterPoint point;
-    try {
-        data::OnlyMembers(data, {"at", "yaw", "spawn", "respawn"}, "a monster point");
-        point.at = data::Vector3(data::Member(data, "at"), "at");
-        point.yaw = data::Finite(data::Member(data, "yaw"), "yaw");
-        const std::string id = data::String(data::Member(data, "spawn"), "spawn");
-        const auto spawn = std::find_if(tables.monsterSpawns.begin(), tables.monsterSpawns.end(), [&](const MonsterSpawn& one) { return one.id == id; });
-        if (spawn == tables.monsterSpawns.end()) throw std::runtime_error("spawn '" + id + "' is not in spawns/spawns.json");
-        point.spawn = static_cast<std::uint32_t>(spawn - tables.monsterSpawns.begin());
-        if (data::HasMember(data, "respawn")) {
-            const auto respawn = data::AsObject(data::Member(data, "respawn"), "respawn");
-            data::OnlyMembers(respawn, {"seconds"}, "respawn");
-            point.respawnSeconds = data::Positive(data::Member(respawn, "seconds"), "respawn.seconds");
-        }
-    } catch (const std::runtime_error& failure) {
-        error = failure.what();
-        return std::nullopt;
-    }
-    // With what comes, not only its place in the table: two ends whose entries of one id differ differ in the scene.
-    const MonsterSpawn& spawn = tables.monsterSpawns[point.spawn];
-    K::Hasher h;
-    HashValue(h, std::string("gyo.object_fps_pvp.monster_point/1"));
-    HashValue(h, point);
-    HashValue(h, spawn.id);
-    HashValue(h, spawn.character);
-    return SceneData{Digest64(h), [point](K::World& world, const K::EntityId entity) {
-                         world.Insert(entity, point);
-                         world.Insert(entity, MonsterSlot{});
-                     }};
+// A point's data. spawn: an entry of the spawn table (its place in the content's). respawn: from a death.
+struct PointFields final {
+    Math::Vec3 at{};
+    float yaw = 0.0F;
+    std::uint32_t spawn = 0;
+    std::optional<RespawnFields> respawn;
+};
+
+std::uint32_t ReadSpawn(const std::string& id, const std::string& at, const SceneTables& tables) {
+    const auto spawn = std::find_if(tables.monsterSpawns.begin(), tables.monsterSpawns.end(), [&](const MonsterSpawn& one) { return one.id == id; });
+    if (spawn == tables.monsterSpawns.end()) throw std::runtime_error(at + " '" + id + "' is not in spawns/spawns.json");
+    return static_cast<std::uint32_t>(spawn - tables.monsterSpawns.begin());
+}
+
+const FieldTable<PointFields>& PointTable() {
+    static const FieldTable<PointFields> table = FieldTable<PointFields>()
+                                                     .Position("at", &PointFields::at, {"位置", "Position"})
+                                                     .Angle("yaw", &PointFields::yaw, {"向き", "Direction"}, {.initial = 0.0})
+                                                     .Reference("spawn", &PointFields::spawn, {"モンスターの種類", "Monster"}, MonsterSpawnList(), &ReadSpawn)
+                                                     .Group("respawn", &PointFields::respawn, {"再出現", "Respawn"}, RespawnTable());
+    return table;
+}
+
+std::optional<SceneData> ReadMonsterPoint(const Json::ObjectView& data, const SceneTables& tables, SceneProblem& problem) {
+    return ReadObject(PointTable(), data, tables, "a monster point", problem, [&](const PointFields& read) {
+        MonsterPoint point{.at = read.at, .yaw = read.yaw, .spawn = read.spawn, .respawnSeconds = {}};
+        if (read.respawn) point.respawnSeconds = read.respawn->seconds;
+        // With what comes, not only its place in the table: two ends whose entries of one id differ differ in the scene.
+        const MonsterSpawn& spawn = tables.monsterSpawns[point.spawn];
+        K::Hasher h;
+        HashValue(h, std::string("gyo.object_fps_pvp.monster_point/1"));
+        HashValue(h, point);
+        HashValue(h, spawn.id);
+        HashValue(h, spawn.character);
+        return SceneData{Digest64(h), [point](K::World& world, const K::EntityId entity) {
+                             world.Insert(entity, point);
+                             world.Insert(entity, MonsterSlot{});
+                         }};
+    });
 }
 
 } // namespace
+
+// The point itself is not seen in the game; the editor draws the space a monster takes.
+Placeable PlaceableMonster() {
+    return {.label = {"モンスター", "Monster"},
+            .icon = "monster",
+            .firstId = 701,
+            .at = "at",
+            .yaw = "yaw",
+            .box = {.size = std::array<double, 3>{1.0, 1.5, 1.0}, .pivot = {0.5, 0.0, 0.5}, .color = std::array<double, 3>{0.75, 0.25, 0.3}},
+            .fields = PointTable().Notes()};
+}
 
 SceneKind MonstersKind() {
     SceneKind kind;

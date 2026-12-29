@@ -10,7 +10,39 @@
     "height": "body.height",
     "radius": "body.radius"
   },
-  "lists": {},
+  "lists": {
+    "loot_tables": {
+      "label": {
+        "ja": "ドロップ表",
+        "en": "Loot tables"
+      },
+      "index": "loot/loot.json",
+      "member": "tables"
+    },
+    "merchants": {
+      "label": {
+        "ja": "商人",
+        "en": "Merchants"
+      },
+      "index": "merchants/merchants.json",
+      "member": "merchants"
+    },
+    "monster_spawns": {
+      "label": {
+        "ja": "モンスター",
+        "en": "Monsters"
+      },
+      "index": "spawns/spawns.json",
+      "member": "spawns"
+    },
+    "timelines": {
+      "label": {
+        "ja": "カットシーン",
+        "en": "Cutscenes"
+      },
+      "catalog_type": "timeline"
+    }
+  },
   "placeable": [
     {
       "kind": "doors",
@@ -91,6 +123,154 @@
       ]
     },
     {
+      "kind": "merchants",
+      "label": {
+        "ja": "商人",
+        "en": "Merchant"
+      },
+      "icon": "merchant",
+      "first_id": 301,
+      "at": "at",
+      "yaw": "yaw",
+      "box": {
+        "size": "size",
+        "pivot": [0.5, 0.0, 0.5],
+        "color": "color"
+      },
+      "against_wall": true,
+      "fields": [
+        {"name": "at", "type": "position", "label": {"ja": "位置", "en": "Position"}, "unit": "m"},
+        {"name": "yaw", "type": "angle", "label": {"ja": "向き", "en": "Direction"}, "initial": 0.0},
+        {"name": "size", "type": "size", "label": {"ja": "大きさ", "en": "Size"}, "unit": "m", "initial": [0.8, 1.8, 0.8]},
+        {"name": "color", "type": "color", "label": {"ja": "色", "en": "Color"}, "initial": [0.85, 0.6, 0.2]},
+        {"name": "reach", "type": "number", "label": {"ja": "操作できる距離", "en": "Use distance"}, "help": {"ja": "未入力なら、ルールの距離を使います", "en": "If empty, the distance in the rules is used"}, "unit": "m", "optional": true, "above": 0.0},
+        {"name": "merchant", "type": "reference", "label": {"ja": "商人の種類", "en": "Merchant"}, "list": "merchants"}
+      ]
+    },
+    {
+      "kind": "stash",
+      "label": {
+        "ja": "倉庫",
+        "en": "Stash"
+      },
+      "icon": "stash",
+      "first_id": 401,
+      "at": "at",
+      "yaw": "yaw",
+      "box": {
+        "size": "size",
+        "pivot": [0.5, 0.0, 0.5],
+        "color": "color"
+      },
+      "against_wall": true,
+      "fields": [
+        {"name": "at", "type": "position", "label": {"ja": "位置", "en": "Position"}, "unit": "m"},
+        {"name": "yaw", "type": "angle", "label": {"ja": "向き", "en": "Direction"}, "initial": 0.0},
+        {"name": "size", "type": "size", "label": {"ja": "大きさ", "en": "Size"}, "unit": "m", "initial": [1.2, 0.8, 0.8]},
+        {"name": "color", "type": "color", "label": {"ja": "色", "en": "Color"}, "initial": [0.45, 0.3, 0.15]},
+        {"name": "reach", "type": "number", "label": {"ja": "操作できる距離", "en": "Use distance"}, "help": {"ja": "未入力なら、ルールの距離を使います", "en": "If empty, the distance in the rules is used"}, "unit": "m", "optional": true, "above": 0.0}
+      ]
+    },
+    {
+      "kind": "deploy",
+      "label": {
+        "ja": "出発口",
+        "en": "Departure point"
+      },
+      "icon": "deploy",
+      "first_id": 501,
+      "at": "at",
+      "yaw": "yaw",
+      "box": {
+        "size": "size",
+        "pivot": [0.5, 0.0, 0.5],
+        "color": "color"
+      },
+      "against_wall": false,
+      "fields": [
+        {"name": "at", "type": "position", "label": {"ja": "位置", "en": "Position"}, "unit": "m"},
+        {"name": "yaw", "type": "angle", "label": {"ja": "向き", "en": "Direction"}, "initial": 0.0},
+        {"name": "size", "type": "size", "label": {"ja": "大きさ", "en": "Size"}, "unit": "m", "initial": [0.2, 2.2, 1.4]},
+        {"name": "color", "type": "color", "label": {"ja": "色", "en": "Color"}, "initial": [0.2, 0.6, 0.3]},
+        {"name": "reach", "type": "number", "label": {"ja": "操作できる距離", "en": "Use distance"}, "help": {"ja": "未入力なら、ルールの距離を使います", "en": "If empty, the distance in the rules is used"}, "unit": "m", "optional": true, "above": 0.0},
+        {"name": "cutscene", "type": "reference", "label": {"ja": "出発のカットシーン", "en": "Cutscene"}, "optional": true, "list": "timelines"}
+      ]
+    },
+    {
+      "kind": "extracts",
+      "label": {
+        "ja": "撤離地点",
+        "en": "Extraction point"
+      },
+      "icon": "extract",
+      "first_id": 601,
+      "at": "at",
+      "yaw": "yaw",
+      "box": {
+        "size": "size",
+        "pivot": [0.5, 0.0, 0.5],
+        "color": "color"
+      },
+      "against_wall": false,
+      "fields": [
+        {"name": "at", "type": "position", "label": {"ja": "位置", "en": "Position"}, "unit": "m"},
+        {"name": "yaw", "type": "angle", "label": {"ja": "向き", "en": "Direction"}, "initial": 0.0},
+        {"name": "size", "type": "size", "label": {"ja": "大きさ", "en": "Size"}, "unit": "m", "initial": [1.2, 2.4, 1.2]},
+        {"name": "color", "type": "color", "label": {"ja": "色", "en": "Color"}, "initial": [0.2, 0.8, 0.9]},
+        {"name": "reach", "type": "number", "label": {"ja": "操作できる距離", "en": "Use distance"}, "help": {"ja": "未入力なら、ルールの距離を使います", "en": "If empty, the distance in the rules is used"}, "unit": "m", "optional": true, "above": 0.0}
+      ]
+    },
+    {
+      "kind": "chests",
+      "label": {
+        "ja": "宝箱",
+        "en": "Chest"
+      },
+      "icon": "chest",
+      "first_id": 801,
+      "at": "at",
+      "yaw": "yaw",
+      "box": {
+        "size": "size",
+        "pivot": [0.5, 0.0, 0.5],
+        "color": "color"
+      },
+      "against_wall": true,
+      "fields": [
+        {"name": "at", "type": "position", "label": {"ja": "位置", "en": "Position"}, "unit": "m"},
+        {"name": "yaw", "type": "angle", "label": {"ja": "向き", "en": "Direction"}, "initial": 0.0},
+        {"name": "size", "type": "size", "label": {"ja": "大きさ", "en": "Size"}, "unit": "m", "initial": [1.0, 0.6, 0.6]},
+        {"name": "color", "type": "color", "label": {"ja": "色", "en": "Color"}, "initial": [0.45, 0.32, 0.18]},
+        {"name": "reach", "type": "number", "label": {"ja": "操作できる距離", "en": "Use distance"}, "help": {"ja": "未入力なら、ルールの距離を使います", "en": "If empty, the distance in the rules is used"}, "unit": "m", "optional": true, "above": 0.0},
+        {"name": "slots", "type": "integer", "label": {"ja": "枠の数", "en": "Slots"}, "min": 1, "max": 24, "initial": 12},
+        {"name": "table", "type": "reference", "label": {"ja": "ドロップ表", "en": "Loot table"}, "help": {"ja": "箱の中身を決める表", "en": "What the chest holds"}, "list": "loot_tables"},
+        {"name": "name", "type": "id", "label": {"ja": "名前の ID", "en": "Name Id"}, "optional": true, "max_bytes": 32}
+      ]
+    },
+    {
+      "kind": "monsters",
+      "label": {
+        "ja": "モンスター",
+        "en": "Monster"
+      },
+      "icon": "monster",
+      "first_id": 701,
+      "at": "at",
+      "yaw": "yaw",
+      "box": {
+        "size": [1.0, 1.5, 1.0],
+        "pivot": [0.5, 0.0, 0.5],
+        "color": [0.75, 0.25, 0.3]
+      },
+      "against_wall": false,
+      "fields": [
+        {"name": "at", "type": "position", "label": {"ja": "位置", "en": "Position"}, "unit": "m"},
+        {"name": "yaw", "type": "angle", "label": {"ja": "向き", "en": "Direction"}, "initial": 0.0},
+        {"name": "spawn", "type": "reference", "label": {"ja": "モンスターの種類", "en": "Monster"}, "list": "monster_spawns"},
+        {"name": "respawn", "type": "group", "label": {"ja": "再出現", "en": "Respawn"}, "optional": true, "fields": [{"name": "seconds", "type": "number", "label": {"ja": "再出現までの時間", "en": "Delay"}, "unit": "s", "above": 0.0, "initial": 30.0}]}
+      ]
+    },
+    {
       "kind": "portal_shells",
       "label": {
         "ja": "別の部屋へ通じる箱",
@@ -138,6 +318,59 @@
         {"name": "floor_color", "type": "color", "label": {"ja": "床の色", "en": "Floor color"}, "initial": [0.32, 0.34, 0.38]},
         {"name": "wall_color", "type": "color", "label": {"ja": "壁の色", "en": "Wall color"}, "initial": [0.55, 0.6, 0.66]},
         {"name": "ceiling_color", "type": "color", "label": {"ja": "天井の色", "en": "Ceiling color"}, "initial": [0.75, 0.78, 0.82]}
+      ]
+    }
+  ],
+  "records": [
+    {
+      "name": "weapons",
+      "label": {
+        "ja": "武器",
+        "en": "Weapons"
+      },
+      "files": {
+        "index": "weapons/weapons.json",
+        "member": "weapons"
+      },
+      "title_of": {
+        "record": "items",
+        "field": "weapon"
+      },
+      "fields": [
+        {"name": "rules", "type": "group", "label": {"ja": "性能", "en": "Rules"}, "fields": [{"name": "shot_damage", "type": "number", "label": {"ja": "ダメージ", "en": "Damage"}, "min": 0.0, "max": 4294967.295, "decimals": 3, "initial": 10.0}, {"name": "maximum_shot_damage", "type": "number", "label": {"ja": "最大ダメージ", "en": "Greatest damage"}, "min": 0.0, "max": 4294967.295, "decimals": 3, "initial": 20.0}, {"name": "shot_range", "type": "number", "label": {"ja": "射程", "en": "Range"}, "unit": "m", "above": 0.0, "initial": 100.0}, {"name": "noise_metres", "type": "number", "label": {"ja": "銃声が届く距離", "en": "How far a shot is heard"}, "help": {"ja": "0 なら誰にも聞こえません", "en": "0: nobody hears it"}, "unit": "m", "min": 0.0, "initial": 15.0}, {"name": "cooldown_seconds", "type": "number", "label": {"ja": "次に撃てるまで", "en": "Cooldown"}, "unit": "s", "above": 0.0, "initial": 0.5}, {"name": "hide_seconds", "type": "number", "label": {"ja": "しまう時間", "en": "Time to put away"}, "unit": "s", "above": 0.0, "initial": 0.4}, {"name": "draw_seconds", "type": "number", "label": {"ja": "取り出す時間", "en": "Time to take out"}, "unit": "s", "above": 0.0, "initial": 0.6}, {"name": "automatic", "type": "boolean", "label": {"ja": "連射", "en": "Automatic"}, "initial": false}, {"name": "magazine", "type": "group", "label": {"ja": "弾倉", "en": "Magazine"}, "optional": true, "fields": [{"name": "capacity", "type": "integer", "label": {"ja": "弾数", "en": "Capacity"}, "min": 1, "max": 4294967295, "initial": 10}, {"name": "reload_seconds", "type": "number", "label": {"ja": "リロードの時間", "en": "Reload time"}, "unit": "s", "above": 0.0, "initial": 1.5}, {"name": "caliber", "type": "text", "label": {"ja": "口径", "en": "Caliber"}, "min_bytes": 1, "max_bytes": 32, "initial": "nail"}]}]},
+        {"name": "third_person", "type": "group", "label": {"ja": "体での持ち方", "en": "How the body holds it"}, "optional": true, "fields": [{"name": "hold", "type": "text", "label": {"ja": "持ち方", "en": "Hold"}, "min_bytes": 1, "initial": "pistol"}, {"name": "rules", "type": "text", "label": {"ja": "専用のアニメーションルール", "en": "Animation rules of its own"}, "optional": true, "min_bytes": 1}, {"name": "shot_seconds", "type": "number", "label": {"ja": "撃つ動きの長さ", "en": "Length of the shot"}, "help": {"ja": "未入力なら、共通の長さを使います", "en": "If empty, the common length is used"}, "unit": "s", "optional": true, "above": 0.0}]},
+        {"name": "viewmodel", "type": "raw", "label": {"ja": "手元のモデル", "en": "First-person model"}},
+        {"name": "world", "type": "raw", "label": {"ja": "体が持つモデル", "en": "Third-person model"}, "optional": true}
+      ]
+    },
+    {
+      "name": "items",
+      "label": {
+        "ja": "アイテム",
+        "en": "Items"
+      },
+      "files": {
+        "index": "items/items.json",
+        "member": "items",
+        "new": "items/{id}/item.json"
+      },
+      "id": "id",
+      "title": "name",
+      "register": {
+        "type": "text",
+        "id": "object_fps_pvp.item.{id}"
+      },
+      "fields": [
+        {"name": "id", "type": "id", "label": {"ja": "ID", "en": "Id"}, "max_bytes": 64},
+        {"name": "name", "type": "line", "label": {"ja": "名前", "en": "Name"}, "line": "item.{id}.name", "max_bytes": 128, "line_max_bytes": 64},
+        {"name": "description", "type": "line", "label": {"ja": "説明", "en": "Description"}, "optional": true, "line": "item.{id}.description", "max_bytes": 1024, "line_max_bytes": 64},
+        {"name": "slots", "type": "list", "label": {"ja": "入る場所", "en": "Slots it goes in"}, "min": 1, "of": {"type": "text", "label": {"ja": "場所の種類", "en": "Kind of slot"}, "min_bytes": 1, "max_bytes": 32, "initial": "pocket"}},
+        {"name": "weapon", "type": "reference", "label": {"ja": "武器", "en": "Weapon"}, "optional": true, "list": "weapons", "written": "file"},
+        {"name": "stack", "type": "integer", "label": {"ja": "重ねられる数", "en": "Stack"}, "optional": true, "min": 1, "max": 4294967295, "initial": 1},
+        {"name": "ammo", "type": "group", "label": {"ja": "弾薬", "en": "Ammunition"}, "optional": true, "when": "stack", "fields": [{"name": "caliber", "type": "text", "label": {"ja": "口径", "en": "Caliber"}, "min_bytes": 1, "max_bytes": 32, "initial": "nail"}]},
+        {"name": "container", "type": "list", "label": {"ja": "中の枠", "en": "Slots inside"}, "optional": true, "min": 1, "unique": "name", "of": {"type": "group", "label": {"ja": "枠", "en": "Slot"}, "fields": [{"name": "name", "type": "id", "label": {"ja": "名前", "en": "Name"}, "max_bytes": 32, "initial": "slot_1"}, {"name": "kind", "type": "text", "label": {"ja": "種類", "en": "Kind"}, "min_bytes": 1, "max_bytes": 32, "initial": "pack"}]}},
+        {"name": "ground", "type": "group", "label": {"ja": "地面での形", "en": "On the ground"}, "fields": [{"name": "size", "type": "size", "label": {"ja": "大きさ", "en": "Size"}, "unit": "m", "initial": [0.2, 0.12, 0.15]}]},
+        {"name": "look", "type": "group", "label": {"ja": "見た目", "en": "Look"}, "optional": true, "fields": [{"name": "color", "type": "color", "label": {"ja": "色", "en": "Color"}, "optional": true, "initial": [0.5, 0.5, 0.5]}]}
       ]
     }
   ]
