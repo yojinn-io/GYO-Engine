@@ -23,9 +23,6 @@ namespace editor::data {
 // With the foundation's.
 [[nodiscard]] const Words& AllWords();
 
-// The description's pattern of a file, an id or a line with a record's id in it.
-[[nodiscard]] std::string WithId(std::string pattern, std::string_view id);
-
 struct Entry final {
     const RecordKind* kind; // the project's; there while a Records with the entry is
     std::string name; // the file as the index writes it: what a reference by file says
@@ -64,6 +61,14 @@ public:
     [[nodiscard]] std::string TitleOf(const Entry& entry) const;
     // In the order of the description's kinds, then the maps. Those in a file that cannot be read are not here.
     [[nodiscard]] std::vector<Use> UsesOf(const Entry& entry) const;
+
+    // A thing of a scene, for saying what a Use is in it; none when there is none, or none of a known kind. Good while this
+    // one is there.
+    struct Thing final {
+        const Kind* kind;
+        GYO::Engine::Json::Value data;
+    };
+    [[nodiscard]] std::optional<Thing> ThingAt(std::string_view scene, std::uint64_t id) const;
 
     // The files a place in a file refers to: a member and what is in it, everything when it is empty; in a scene of one
     // of its things. One that is not found is not here.
