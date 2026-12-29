@@ -187,17 +187,17 @@ if(MSVC)
 else()
     target_compile_options(gyo_object_fps_pvp_client_tests PRIVATE -Wall -Wextra -Wpedantic)
 endif()
-# Nineteen ctest entries that run in parallel, each a range of the "client:" cases in their order (doctest's
+# Twenty ctest entries that run in parallel, each a range of the "client:" cases in their order (doctest's
 # --first/--last; the last range is open, so a case added at the end is run): the cases wait for the maps the asset
 # threads read (Setup::Loaded), and one process took up to 118 s on the macOS runner (2026-11-26, big map #364). The
 # ranges are cut by the cases' time on the Windows runner, the slowest: it is estimated from each case's time on another
-# machine and the time each earlier range took on that runner (557 cases, 2026-12-29, by the times of a Mac: at most
-# 117 s, the last 102 s). One run of that runner can take about 1.5 times another: a range is to stay under 200 s in such
+# machine and the time each earlier range took on that runner (567 cases, 2026-12-29, by the times of a Linux host: at
+# most 126 s, the last 55 s). One run of that runner can take about 1.5 times another: a range is to stay under 200 s in such
 # a run too, so under 133 s by the estimate. The order is by file and line; look at it before cutting (doctest -ltc
 # -r=xml): a build that names some files by a relative path has another. The last range is the shortest, for the cases to
 # come; cut them again when one entry takes about twice another (doctest --duration=true gives each case's time).
-set(object_fps_pvp_client_ranges "1:15" "16:20" "21:81" "82:103" "104:164" "165:201" "202:230" "231:262" "263:269"
-    "270:280" "281:309" "310:324" "325:347" "348:359" "360:369" "370:373" "374:380" "381:399" "400:")
+set(object_fps_pvp_client_ranges "1:15" "16:18" "19:70" "71:103" "104:162" "163:188" "189:222" "223:257" "258:266"
+    "267:273" "274:303" "304:317" "318:341" "342:353" "354:366" "367:371" "372:379" "380:394" "395:430" "431:")
 set(object_fps_pvp_client_part 0)
 foreach(range IN LISTS object_fps_pvp_client_ranges)
     math(EXPR object_fps_pvp_client_part "${object_fps_pvp_client_part} + 1")
