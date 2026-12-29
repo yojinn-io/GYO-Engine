@@ -4800,6 +4800,7 @@ TEST_CASE("what a row gives is in one line; what its file has wrong is under it,
     };
     const auto goes = [&](const std::string& row) {
         on.user.MoveOver(entry(row, {"###what"}));
+        on.user.MoveBy(0, 8); // from its upper edge, which is above the button's
         for (int i = 0; i < 100; ++i) {
             if (context->HoveredId == IdOf(entry(row, {"###field.go"}))) return true;
             on.user.MoveBy(4);
@@ -4826,6 +4827,8 @@ TEST_CASE("what a row gives is in one line; what its file has wrong is under it,
     CHECK_FALSE(isInLine("0", {"rounds", "###field.fill"}));
     CHECK(Says("51733"));
     CHECK(Says("cuont"));
+    on.user.Wheel(-30); // to the last
+    on.user.Settle();
     CHECK_FALSE(isInLine("3", {"count", "###field.fill"}));
     on.Press({"pools", "0", "entries", "3", "count", "###field.fill"});
     CHECK(on.Holds(R"({"weight":1,"item":"nails","count":[1,1]})"));
