@@ -11,7 +11,9 @@ for the --build-dir) runs that command from the
 repository root instead of the target's executable, for checks that are
 scripts (a source guard, or a script that drives a built probe); with a
 "target" as well, that target is built first, and with "then" (a list of commands) as well, those run in turn while
-all before them passed: the other tests that check its file. A mutant with "platforms" (prefixes
+all before them passed: the other tests that check its file. A generated mutant may have "other_targets" (test
+executables that check its file too): all are built, and each runs only when those before it passed, so the mutant
+survives only them all; its timeout is for each. A mutant with "platforms" (prefixes
 of sys.platform, such as "win32", "darwin", "linux") runs only there: it
 mutates code that is compiled on those platforms only, and elsewhere it is
 reported as skipped and left out of the count. A catalog with a top-level "build" (a name of
@@ -164,11 +166,16 @@ def build_mismatches(build, cache):
             f"the build needs {value!r}" for name, value in build["cache"].items() if cache.get(name) != value]
 
 
+def executables_of(mutant):
+    """The test executables a mutant that has no "command" runs, in that order."""
+    return (mutant["target"], *mutant.get("other_targets", ()))
+
+
 def check_key(mutant):
     if "command" in mutant:
         return "command|" + mutant.get("target", "") + "|" + "\0\0".join(
             "\0".join(command) for command in (mutant["command"], *mutant.get("then", ())))
-    return mutant["target"] + "|" + mutant.get("cases", "")
+    return "+".join(executables_of(mutant)) + "|" + mutant.get("cases", "")
 
 
 def command_part(part, build_dir, cmake):
@@ -252,24 +259,31 @@ def check_in_steps(program, related, timeout):
 
 
 def check(mutant, build_dir, cmake, related=None):
-    """Build and test a mutant; related: its related_cases that pass unmutated, for a check in steps ("" for none),
-    or None to run its command as the catalog gives it."""
+    """Build and test a mutant; related: for a check in steps, {executable: its related_cases that pass unmutated} (an
+    executable without any may be left out), or None to run its command as the catalog gives it."""
     build_seconds = 0.0
     if mutant.get("target"):
-        status, output, build_seconds = timed([cmake, "--build", str(build_dir), "--target", mutant["target"]], 1800)
+        status, output, build_seconds = timed(
+            [cmake, "--build", str(build_dir), "--target", *executables_of(mutant)], 1800)
         if status != "passed":
             return Check("build_failed", output, build_seconds)
     if related is not None:
-        status, output, test_seconds, stage = check_in_steps(
-            str(executable(build_dir, mutant["target"])), related, mutant.get("timeout", 300))
-        return Check(status, output, build_seconds, test_seconds, stage)
+        test_seconds, stages = 0.0, []
+        for name in executables_of(mutant):
+            status, output, seconds, stage = check_in_steps(
+                str(executable(build_dir, name)), related.get(name, ""), mutant.get("timeout", 300))
+            test_seconds = round(test_seconds + seconds, 3)
+            stages.append(stage)
+            if status != "passed":
+                return Check(status, output, build_seconds, test_seconds, stage)
+        # Passed: "again" when any executable had to run again, for the baseline to see that one cannot stop early.
+        return Check(status, output, build_seconds, test_seconds, "again" if "again" in stages else "whole")
     if "command" in mutant:
         commands = [[command_part(part, build_dir, cmake) for part in command]
                     for command in (mutant["command"], *mutant.get("then", ()))]
     else:
-        commands = [[str(executable(build_dir, mutant["target"]))]]
-        if mutant.get("cases"):
-            commands[0].append("-tc=" + mutant["cases"])
+        cases = ["-tc=" + mutant["cases"]] if mutant.get("cases") else []
+        commands = [[str(executable(build_dir, name)), *cases] for name in executables_of(mutant)]
     test_seconds = 0.0
     for command in commands:
         status, output, seconds = timed(command, mutant.get("timeout", 300))
@@ -325,9 +339,9 @@ def killed_at(stages):
 
 
 def related_to_run(mutants, build_dir, head):
-    """{id: related_cases} of the mutants to check in steps. Related cases must pass on their own unmutated, in the
-    tree the baseline just built: ones that do not would kill every mutant of the file, so none are used for it. They
-    only make a kill quicker: catalogs that cannot be read name none."""
+    """{id: {executable: related_cases}} of the mutants to check in steps. Related cases must pass on their own
+    unmutated, in the tree the baseline just built: ones that do not would kill every mutant of the file, so none are
+    used for it. They only make a kill quicker: catalogs that cannot be read name none."""
     try:
         catalogs = catalogs_at(head, root=REPOSITORY) if mutants and head else {}
     except (ValueError, subprocess.CalledProcessError) as error:
@@ -344,9 +358,11 @@ def related_to_run(mutants, build_dir, head):
 
     found = {}
     for mutant in mutants:
-        related = related_cases(mutant, catalogs)
-        found[mutant["id"]] = related if related and usable(
-            mutant["file"], str(executable(build_dir, mutant["target"])), related, mutant.get("timeout", 300)) else ""
+        found[mutant["id"]] = {}
+        for name in executables_of(mutant):
+            related = related_cases({**mutant, "target": name}, catalogs)
+            if related and usable(mutant["file"], str(executable(build_dir, name)), related, mutant.get("timeout", 300)):
+                found[mutant["id"]][name] = related
     return found
 
 
@@ -507,11 +523,12 @@ def main():
         ledger.write(mutant, "skipped", clean=clean)
     mutants = file_by_file([m for m in mutants if m not in skipped])
     in_steps = [m for m in mutants if any_failure_kills(m)]
-    whole_only = set()  # targets a stop at a failure keeps from passing unmutated in one run (expected_failures)
+    # Those whose executables a stop at a failure keeps from passing unmutated in one run each (expected_failures).
+    whole_only = set()
     for mutant in {(check_key(m), m in in_steps): m for m in mutants}.values():
-        status, output, *_, stage = check(mutant, build_dir, args.cmake, "" if mutant in in_steps else None)
+        status, output, *_, stage = check(mutant, build_dir, args.cmake, {} if mutant in in_steps else None)
         if mutant in in_steps and (status, stage) != ("passed", "whole"):
-            whole_only.add(mutant["target"])
+            whole_only.add(executables_of(mutant))
             status, output, *_ = check(mutant, build_dir, args.cmake)
         if status != "passed":
             print(f"baseline {check_key(mutant)}: {status}\n{output[-2000:]}")
@@ -523,7 +540,7 @@ def main():
     except NoCount as error:
         print(f"baseline {error}")
         return 2
-    related = related_to_run([m for m in in_steps if m["target"] not in whole_only], build_dir, head)
+    related = related_to_run([m for m in in_steps if executables_of(m) not in whole_only], build_dir, head)
     killed, decided = 0, collections.Counter()
     for mutant in mutants:
         if mutant["id"] in unmatched:
@@ -559,7 +576,7 @@ def main():
         before, clean = clean, clean_at(head)
         ledger.write(mutant, outcome, result, both_clean(before, clean))
     # Rebuild the restored sources so the build tree matches the checkout again.
-    for target in sorted({m["target"] for m in mutants if "target" in m}):
+    for target in sorted({name for m in mutants if "target" in m for name in executables_of(m)}):
         run([args.cmake, "--build", str(build_dir), "--target", target], 1800)
     print(f"{killed}/{len(mutants)} killed" + (f", {len(skipped)} skipped on this platform" if skipped else ""))
     if killed > decided[None]:

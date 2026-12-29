@@ -642,6 +642,26 @@ class Generated(Case):
                                           settings_={**SETTINGS, "file_targets": {"src/lib.cpp": named}}).auto["mutants"]
                 self.assertEqual((auto["target"], auto.get("platforms")), expected)
 
+    def test_a_file_the_settings_name_several_targets_for_runs_them_in_that_order(self):
+        far = selection.Target("far_tests", "EXECUTABLE", "src/far", frozenset({"src/far/Far.cpp"}),
+                               frozenset({"lib"}), frozenset({"/b/far_tests"}))
+        # The ledgers' killers become first_cases whichever of the two executables holds them.
+        killed = [{"file": "src/lib.cpp", "outcome": "killed", "killed_by": [name]} for name in ("far", "Gamma [tag]", "gone")]
+        for named, others, checked, outside in (
+                (["t_tests", "far_tests"], ["far_tests"], ["t_tests", "far_tests"], {"src/lib.cpp": "far_tests"}),
+                (["gone_tests", "t_tests"], None, ["t_tests"], {}), (["t_tests"], None, ["t_tests"], {})):
+            with self.subTest(named):
+                self.repo = Repo()
+                base = self.repo.commit({**BASE_FILES, "src/far/Far.cpp": 'TEST_CASE("far") {\n}\n'})
+                head = self.repo.commit({"src/lib.cpp": LIBRARY.replace("count > 2 &&", "count > 3 &&")})
+                with mock.patch.object(selection, "recorded", lambda root: killed):
+                    result = selection.select(self.repo.repository, base, head, model(extra_targets=[far]), snapshot={},
+                                              settings_={**SETTINGS, "file_targets": {"src/lib.cpp": {"target": named}}})
+                [auto] = result.auto["mutants"]
+                self.assertEqual((auto["target"], auto.get("other_targets")), ("t_tests", others))
+                self.assertEqual((result.checked_by, result.outside_tests), ({"src/lib.cpp": checked}, outside))
+                self.assertEqual(auto["first_cases"], ["Gamma [tag]"] + (["far"] if others else []))
+
     def test_a_catalog_target_this_build_lacks_is_passed_over_for_the_generated_ones(self):
         mutants = catalog(*(mutant(f"w{n}", find="return value", replace=f"return {n}", target="win_only_tests",
                                    platforms=["win32"]) for n in range(3)),
@@ -1255,7 +1275,8 @@ class Settings(unittest.TestCase):
         self.assertIn("bitwise", str(stopped.exception))
         self.assertIn("line_share", str(stopped.exception))
         for named in ("t_tests", {}, {"target": "t_tests", "platforms": "linux"}, {"target": "t_tests", "platform": []},
-                      {"target": "t_tests", "platforms": ["windows"]}):
+                      {"target": "t_tests", "platforms": ["windows"]}, {"target": []}, {"target": ["t_tests", 1]},
+                      {"target": ["t_tests", "t_tests"]}):
             with self.subTest(named), self.assertRaises(selection.Unresolved) as stopped:
                 selection.checked_settings({**SETTINGS, "file_targets": {"src/lib.cpp": named}})
             self.assertIn("file_targets of src/lib.cpp", str(stopped.exception))
@@ -1273,7 +1294,7 @@ class Settings(unittest.TestCase):
         for path, named in selection.settings()["file_targets"].items():
             with self.subTest(path):
                 self.assertTrue(path in listed, "the file is gone")
-                self.assertTrue(named["target"] in targets, "no CMake file names the target")
+                self.assertLessEqual(set(selection.named_executables(named)), targets, "no CMake file names the target")
 
 
 class Parsing(unittest.TestCase):

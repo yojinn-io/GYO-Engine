@@ -113,12 +113,20 @@ class Main(unittest.TestCase):
             subprocess.run(["git", "-C", str(self.root), *arguments], check=True)
         self.alone = "passed"  # what the related cases give on the unmutated tree
         self.stopped = "passed"  # what the whole executable gives there when it stops at a failure
-        self.ran = []
+        self.ran, self.built = [], []
+
+    def other(self, command, timeout):
+        """A second executable, of the cases "near" (which never fails here) and "none"."""
+        broken = "none = 1" in (self.root / "a.cpp").read_text(encoding="utf-8")
+        return ("failed", failure("none"), 1.0) if broken and "-tc=near" not in command else ("passed", "", 1.0)
 
     def timed(self, command, timeout):
         if "--build" in command:
+            self.built.append(command[command.index("--target") + 1:])
             return "passed", "", 0.0
         self.ran.append(command[1:])
+        if command[0] == "other":
+            return self.other(command, timeout)
         source = (self.root / "a.cpp").read_text(encoding="utf-8")
         related = "-tc=near" in command
         for given in ((self.alone,) if related else (self.stopped,) if command[1:] else ()):
@@ -161,6 +169,30 @@ class Main(unittest.TestCase):
                 self.assertEqual("related cases of a.cpp: failed unmutated, not used" in text, self.alone == "failed")
                 self.assertIn(f"killed by: the cases run first {int(self.alone == 'passed')}, the whole executable "
                               f"{1 + (self.alone == 'failed')}, the whole executable run again 0", text)
+
+    def test_a_mutant_of_several_executables_is_killed_by_the_first_that_fails(self):
+        found, _ = self.run_main("near", "none", other_targets=["other"])
+        self.assertEqual(found, {"near": ("killed", "related", ["near"]), "none": ("killed", "whole", ["none"])})
+        self.assertEqual(set(map(tuple, self.built)), {("t", "other")})
+        # The second runs only after the first passed whole: two runs for near's related cases and the one that killed it.
+        self.ran.clear()
+        self.run_main("near", other_targets=["other"])
+        self.assertEqual(self.ran.count(["-tc=near", "--abort-after=1"]), 2)
+
+    def test_a_mutant_no_executable_fails_on_survives_them_all(self):
+        self.other = lambda command, timeout: ("passed", "", 1.0)
+        self.assertEqual(self.run_main("none", other_targets=["other"])[0], {"none": ("survived", "whole", [])})
+
+    def test_a_second_executable_that_cannot_stop_early_is_run_whole_with_the_first(self):
+        other = self.other
+        self.other = lambda command, timeout: ("failed", failure("none"), 1.0) if command[1:] else other(command, timeout)
+        found, _ = self.run_main("near", "none", other_targets=["other"])
+        self.assertEqual(found, {"near": ("killed", None, ["near"]), "none": ("killed", None, ["none"])})
+
+    def test_a_second_executable_that_fails_unmutated_stops_the_run(self):
+        self.other = lambda command, timeout: ("failed", failure("none"), 1.0)
+        with self.assertRaises(FileNotFoundError):  # no result was written
+            self.run_main("near", other_targets=["other"])
 
     def test_no_step_is_named_when_none_killed(self):
         self.assertNotIn("killed by:", self.run_main("none")[1])
