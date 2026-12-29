@@ -43,6 +43,8 @@ public:
     bool Redo() { return history_.Redo(); }
     // The step's own, also after Undo and Redo: what goes with a step is kept by it.
     [[nodiscard]] std::uint64_t StepNumber() const noexcept { return history_.Last().number; }
+    // That Redo brings again; 0: none.
+    [[nodiscard]] std::uint64_t NextStepNumber() const noexcept { return history_.NextNumber(); }
     // Whether it is as at that step: in a drag it may not be.
     [[nodiscard]] bool IsAt(const std::uint64_t step) const { return history_.IsAt(step); }
     // The changes from here to EndDrag are one step, or none after CancelDrag.
