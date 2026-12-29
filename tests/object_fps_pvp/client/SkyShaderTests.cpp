@@ -262,6 +262,18 @@ struct Eye final {
     int kind = 0;
     double ownX = 0.0;
     double ownY = 0.0;
+    double turn = 0.0;           // of its own, radians
+    bool flipped = false;
+
+    // The direction of a place on it: 1 is half its width, from corner to corner and up over it.
+    M::Vec3 At(const double along, const double over) const {
+        const M::Vec3 middle = M::Normalize(way);
+        const M::Vec3 right = M::Normalize(M::Vec3{middle.z, 0.0F, -middle.x});
+        const double across = (std::cos(turn) * along - std::sin(turn) * over) * (flipped ? -1.0 : 1.0);
+        const double up = std::sin(turn) * along + std::cos(turn) * over;
+        const float degrees = static_cast<float>(size) * kDegree;
+        return middle + right * (static_cast<float>(across) * degrees) + M::Cross(middle, right) * (static_cast<float>(up) * degrees);
+    }
 };
 std::vector<Eye> EyesOf(const I::ImageData& table) {
     std::vector<Eye> eyes;
@@ -270,7 +282,7 @@ std::vector<Eye> EyesOf(const I::ImageData& table) {
         const auto two = [at](const std::size_t from) { return (at[from] * 256.0 + at[from + 1]) / 65535.0; };
         const auto side = [&two](const std::size_t from) { return static_cast<float>(two(from) * 2.0 - 1.0); };
         const double begins = two(10) * 10.0;
-        eyes.push_back({{side(0), side(2), side(4)}, two(6) * 16.0, begins, begins - at[12] / 255.0 * 2.0, at[13] % 8, at[14] / 255.0, at[15] / 255.0});
+        eyes.push_back({{side(0), side(2), side(4)}, two(6) * 16.0, begins, begins - at[12] / 255.0 * 2.0, at[13] % 8, at[14] / 255.0, at[15] / 255.0, two(8) * 8.0 - 4.0, at[13] >= 8});
     }
     return eyes;
 }
@@ -510,6 +522,53 @@ TEST_CASE("sky shader: each eye opens in its turn, the first about 11 seconds be
         }
     }
     CHECK_MESSAGE((beforeTurn >= 10 && beforeEdge >= 10 && first >= 1), "[pvp-eyes-in-turn] " << beforeTurn << " before their turn, " << beforeEdge << " before the edge, " << first << " of the first");
+}
+
+// On single eyes: a square at each corner, on the wide lids, and over them where the lashes are.
+TEST_CASE("sky shader: an eye cracks open, a line all at once that splits up and down, the lashes last, and shuts the same way") {
+    ShippedSky shipped;
+    const std::vector<Eye> eyes = EyesOf(shipped.Table());
+    R::MaterialReport report;
+    enum class Stage { Line, Split, Open, Shutting };
+    std::array<int, 4> seen{};
+    int lashes = 0;
+    for (double seconds = -11.0; seconds <= -0.5; seconds += 0.125) {
+        CAPTURE(seconds);
+        const Moment now(shipped, seconds, 900.0);
+        for (const bool shutting : {false, true}) {
+            std::vector<present::SkyNumbers> numbers = now.numbers;
+            if (shutting) std::find_if(numbers.begin(), numbers.end(), [](const present::SkyNumbers& n) { return n.name == "eyes_shut"; })->values.at(0) = 0.8F;
+            std::vector<Stage> stages;
+            std::vector<ShippedSky::View> views;
+            for (const Eye& eye : eyes) {
+                const double opening = now.Opening(eye);
+                const bool alone = std::none_of(eyes.begin(), eyes.end(), [&](const Eye& other) {
+                    return &other != &eye && now.Opening(other) > 0.0 && Between(eye.way, other.way) < 1.5 * (other.size + eye.size);
+                });
+                const bool line = opening > 0.1 && opening < 0.24;
+                const bool split = opening > 0.63 && opening < 0.71;
+                if (!alone || now.Blinks(eye) || !InPictures(eye) || (shutting ? opening < 1.0 : !line && !split && opening < 1.0)) continue;
+                stages.push_back(shutting ? Stage::Shutting : line ? Stage::Line : split ? Stage::Split : Stage::Open);
+                ++seen[static_cast<std::size_t>(stages.back())];
+                for (const std::array<double, 2> at : {std::array{-0.7, 0.03}, {0.7, 0.03}, {0.0, 0.57}, {0.0, -0.40}, {0.0, 1.0}}) views.push_back({eye.At(at[0], at[1]), 0.14 * eye.size});
+            }
+            if (views.empty()) continue;
+            const Squares with = shipped.Draw(views, shipped.With(numbers, report));
+            const Squares bare = shipped.Draw(views, shipped.With(numbers, report, "eyes"));
+            for (std::size_t i = 0; i < stages.size(); ++i) {
+                const auto light = [&](const std::size_t place) { return Most(with[i * 5 + place]) - Most(bare[i * 5 + place]); };
+                const bool shut = stages[i] == Stage::Line || stages[i] == Stage::Shutting;
+                if (shut) CHECK_MESSAGE(std::min(light(0), light(1)) > 0.2F, "[pvp-eyes-line] " << light(0) << " and " << light(1) << " at its corners");
+                // The dim ones behind are 0.085 at most.
+                if (shut) CHECK_MESSAGE(std::max(light(2), light(3)) < 0.1F, "[pvp-eyes-line] " << light(2) << " over and " << light(3) << " under the line");
+                else CHECK_MESSAGE(std::min(light(2), light(3)) > 0.2F, "[pvp-eyes-split] " << light(2) << " and " << light(3) << " on its lids");
+                if (stages[i] != Stage::Open) CHECK_MESSAGE(light(4) < 0.1F, "[pvp-eyes-lashes-last] " << light(4) << " where the lashes will be");
+                else lashes += light(4) > 0.2F ? 1 : 0;
+            }
+        }
+    }
+    CHECK_MESSAGE((*std::min_element(seen.begin(), seen.end()) >= 3 && lashes >= 3),
+                  "[pvp-eyes-seen] lines " << seen[0] << ", split " << seen[1] << ", open " << seen[2] << ", shutting " << seen[3] << ", with lashes " << lashes);
 }
 
 TEST_CASE("sky shader: of two eyes that overlap both are drawn, some bleed, and dim ones show between them") {

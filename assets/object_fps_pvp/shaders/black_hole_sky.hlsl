@@ -170,7 +170,10 @@ float EyeLight(float eye, float3 direction, float3 hole, float seconds, float le
     const float turnCome = (Bytes(row2.zw) * 10.0f - left) / max(row3.x * 2.0f, 0.001f);
     const float past = radius - 0.8f - acos(clamp(dot(middle, hole), -1.0f, 1.0f)) / kDegree - 1.1f * halfWidth;
     const float opening = min(turnCome, past / 7.0f);
-    if (opening <= 0.0f) return 0.0f;
+    // The dark cracks: first a hair of a line, all of it at once; it splits up and down, the pupil in it; only when it is
+    // wide open do the lashes grow and the blood run. They shut the same way backwards.
+    const float stage = min(opening, 1.0f - eyes_shut);
+    if (stage <= 0.0f) return 0.0f;
 
     // On it, 1 is half its width: seen upright, then in its own turn.
     const float3 right = normalize(float3(middle.z, 0.0f, -middle.x));
@@ -181,20 +184,20 @@ float EyeLight(float eye, float3 direction, float3 hole, float seconds, float le
     const float turn = Bytes(row2.xy) * 8.0f - 4.0f;
     const float2 at = float2(cos(turn) * upright.x + sin(turn) * upright.y, -sin(turn) * upright.x + cos(turn) * upright.y);
 
-    // Shut for about a sixth of a second every 2 to 6 seconds. First the shut line is drawn from corner to corner.
+    // Shut for about a sixth of a second every 2 to 6 seconds, low on the eye, where the blood is.
     const float every = 2.0f + 4.0f * own.y;
     const float blink = smoothstep(0.0f, 0.09f, abs(frac(seconds / every + own.x) * every - 0.12f));
-    const float open = smoothstep(0.35f, 1.0f, opening) * blink * (1.0f - eyes_shut);
-    const float lashes = max(smoothstep(0.40f, 1.0f, opening), 0.05f);
+    const float open = smoothstep(0.25f, 0.7f, stage);
+    const float lashes = max(smoothstep(0.7f, 1.0f, stage), 0.01f);
 
     // The picture has the lids wide open: they move by where they are read, the lashes with them.
     const float bow = 1.0f - at.x * at.x;
     const float wideUpper = 0.57f * bow * (1.0f + 0.16f * at.x);
     const float wideLower = -0.40f * bow * (1.0f - 0.18f * at.x);
-    const float upper = wideUpper * lerp(-0.10f, 1.0f, open);
-    const float lower = wideLower * lerp(0.45f, 1.0f, open);
+    const float upper = lerp(lerp(0.05f * bow, wideUpper, open), -0.10f * wideUpper, open * (1.0f - blink));
+    const float lower = lerp(lerp(0.05f * bow, wideLower, open), 0.45f * wideLower, open * (1.0f - blink));
     const bool above = 2.0f * at.y > upper + lower;
-    float off = above ? at.y - upper : lower - at.y;
+    float off = (above ? at.y - upper : lower - at.y) / lerp(0.3f, 1.0f, open);
     if (off > 0.06f) off = 0.06f + (off - 0.06f) / lashes;
 
     const float level = clamp(log2(100.0f / halfWidth * pixel), 0.0f, 4.0f);
@@ -202,7 +205,7 @@ float EyeLight(float eye, float3 direction, float3 hole, float seconds, float le
     float light = 0.0f;
     const float2 onLids = float2((at.x + 1.6f) / 3.2f, (1.45f - (above ? wideUpper + off : wideLower - off)) / 2.4f);
     if (all(onLids > 0.0f) && all(onLids < 1.0f))
-        light = EyePicture(corner, onLids, level).r * step(at.x, -1.1f + 2.7f * smoothstep(0.0f, 0.45f, opening));
+        light = EyePicture(corner, onLids, level).r * smoothstep(0.0f, 0.12f, stage);
 
     const float between = smoothstep(lower, lower + 0.05f, at.y) * smoothstep(-upper, -upper + 0.05f, -at.y) * step(abs(at.x), 1.0f);
     if (between > 0.0f)
@@ -219,14 +222,14 @@ float EyeLight(float eye, float3 direction, float3 hole, float seconds, float le
 
     // The blood runs down: no more of the picture than has run.
     const float since = saturate((4.96f - left) / 4.2f);
-    const float flow = smoothstep(0.9f, 1.0f, opening) * smoothstep(0.6f * own.y, 0.6f * own.y + 0.4f, since * since);
+    const float flow = smoothstep(0.9f, 1.0f, stage) * smoothstep(0.6f * own.y, 0.6f * own.y + 0.4f, since * since);
     const float2 onBlood = float2(0.5f + 0.5f * upright.x, (0.2f - upright.y) / 2.4f);
     if (kind < 3.0f && flow > 0.02f && all(onBlood > 0.0f) && all(onBlood < 1.0f))
     {
         const float end = -0.25f - 1.75f * flow;
         light = max(light, EyePicture(corner, onBlood, level).b * smoothstep(end, end + 0.06f, upright.y));
     }
-    return light * light * (1.0f - smoothstep(0.55f, 1.0f, eyes_shut));
+    return light * light;
 }
 
 // The light of what is in the hole, theta degrees from its middle.
