@@ -98,7 +98,10 @@ public:
     [[nodiscard]] const HeldEntry* Find(K::EntityId id) const;
     // Whether the holder is the root or an item in the tree.
     [[nodiscard]] bool Holds(K::EntityId holder) const { return holder == root_ || Find(holder) != nullptr; }
-    // A holder's slot list (empty: an item that is no container, or one that is shut where it is, HoldsIn).
+    // A holder's slot list (empty: an item that is no container): what can be put into it and taken out of it by name.
+    [[nodiscard]] std::span<const sim::EquipmentSlot> AllSlotsOf(K::EntityId holder) const;
+    // The slots a holder is used through without being named (empty: as AllSlotsOf's, or it is shut where it is, HoldsIn):
+    // what is picked up goes into them, a reload takes from them, the page lists them.
     [[nodiscard]] std::span<const sim::EquipmentSlot> SlotsOf(K::EntityId holder) const;
     // The item in a holder's slot (none: the slot is free).
     [[nodiscard]] const HeldEntry* In(K::EntityId holder, std::uint32_t slot) const;
@@ -115,6 +118,9 @@ public:
     [[nodiscard]] std::vector<HeldPlace> Places() const;
     // The items in the places' order.
     [[nodiscard]] std::vector<const HeldEntry*> InPlaceOrder() const;
+    // The items inside the containers that are shut (AllSlotsOf without SlotsOf), in none of the places: container by
+    // container in pre-order, each one's by slot.
+    [[nodiscard]] std::vector<const HeldEntry*> ShutAway() const;
 
     // The changes a tree takes; each keeps its indexes (an entry's holder and slot change only through Move, Graft).
     void Add(const HeldEntry& entry);
