@@ -644,9 +644,9 @@ TEST_CASE("client: save: the file is written as before the body had its match, a
     SUBCASE("received on a leg (pvp-save-next-leg declaration 5.4)") {
         save.body.match = match;
         save.body.match->received = true;
-        save.body.match->leg = PC::EntryLeg{2, false};
+        save.body.match->leg = PC::EntryLeg{4294967295U, false};  // the highest there is
         save.quests = {{"nails", true}};
-        text = R"({"version":4,"carried":[)" + rest + entry(R"(true,"leg":{"world":2,"counted":false})") + R"(,"quests":[{"id":"nails","done":true}]})";
+        text = R"({"version":4,"carried":[)" + rest + entry(R"(true,"leg":{"world":4294967295,"counted":false})") + R"(,"quests":[{"id":"nails","done":true}]})";
     }
     SaveDirectory directory;
     REQUIRE(PC::WriteSave(directory.Save(), save).has_value());

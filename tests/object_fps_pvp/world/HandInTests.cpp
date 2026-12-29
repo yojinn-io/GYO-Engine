@@ -1468,6 +1468,10 @@ TEST_CASE("world: next leg: whoever sets off is not settled: each comes along wi
         session.Depart({1, 2});
         REQUIRE_MESSAGE(session.MovedTo(1), "[pvp-next-carry]");
         CHECK_MESSAGE(session.progress->settled.empty(), "[pvp-next-carry] nobody was settled at the gate");
+        // The leg's walls are not in while it generates: a player put down then stands where they may be.
+        REQUIRE(session.Match().Resource<GYO::Engine::Orchestration::WorldGeneration>()->Generating());
+        session.Frame();
+        CHECK_MESSAGE(Seated(session.Match()).carriedOn.size() == 2, "[pvp-next-carry] nobody is put down before the leg is there");
         REQUIRE(session.Arrived({0, 1}));
         CHECK_MESSAGE((session.CameAlong(1) && session.CameAlong(2)), "[pvp-next-loading] there before their Clients are");
         session.HandIn(0, 601);
