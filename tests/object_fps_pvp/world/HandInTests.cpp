@@ -6,8 +6,10 @@
 #include "WorldTestSupport.hpp"
 
 #include "object_fps_pvp/match/AdmissionRefusal.hpp"
+#include "object_fps_pvp/sim/GroundDirection.hpp"
 #include "object_fps_pvp/world/CarriedWire.hpp"
 #include "object_fps_pvp/world/ItemRequests.hpp"
+#include "object_fps_pvp/world/Monsters.hpp"
 #include "object_fps_pvp/world/RoundEnd.hpp"
 #include "object_fps_pvp/world/Search.hpp"
 
@@ -1398,6 +1400,7 @@ struct CarrySession final : CoopSession {
     explicit CarrySession(const int endpoints, const std::size_t rules = Cooperation(), const std::optional<double> holdSeconds = std::nullopt,
                           const double handInSeconds = 15.0)
         : CoopSession(endpoints, handInSeconds, CarryTrip(holdSeconds), rules) {}
+    CarrySession(const int endpoints, const TripContent& trip) : CoopSession(endpoints, 15.0, trip, Cooperation()) {}
     static TripContent CarryTrip(const std::optional<double> holdSeconds) {
         const auto [content, expedition] =
             WithExpedition(HoldContent(holdSeconds), {Leg{0, ShippedStage("safehouse_carry")}, Leg{0, ShippedStage("raid")}});
@@ -1492,6 +1495,25 @@ TEST_CASE("world: next leg: whoever sets off is not settled: each comes along wi
         CHECK_MESSAGE(session.Driver(0).outs.front().items == held, "[pvp-next-extract-settles]");
         CHECK_FALSE_MESSAGE(session.Driver(0).outs.front().goesOn, "[pvp-next-extract-settles] it waits for the others");
     }
+}
+
+TEST_CASE("world: next leg: whoever comes along appears away from a living monster") {
+    // Alone, it would be put down at the first spawn, where the training ground's monster stands.
+    const Math::Vec3 there{11.5F, 0.0F, 14.5F}, away{2.0F, 0.0F, 2.0F};
+    const auto [progress, shipped] = CarrySession::CarryTrip(std::nullopt);
+    auto content = std::make_shared<PW::GameContent>(*shipped);
+    content->arenas.front().spawns = {{there, 0.0F}, {away, 0.0F}};
+    CarrySession session(1, {progress, content});
+    SeatUser(session, 0, 1, 611);
+    session.Depart({1});
+    REQUIRE(session.MovedTo(1));
+    REQUIRE(session.Arrived({0}));
+    REQUIRE(session.CameAlong(1));
+    K::World& match = session.Match();
+    const auto monsters = match.Keys<PW::MonsterBody>();
+    REQUIRE(monsters.size() == 1U);
+    REQUIRE(object_fps_pvp::sim::OverGround(match.Get<PW::MonsterBody>(monsters.front())->feet, there) < 0.01F);
+    CHECK_MESSAGE(object_fps_pvp::sim::OverGround(match.Get<PW::PlayerBody>(PlayerOf(match, 1))->feet, away) < 0.01F, "[ms-carry-away]");
 }
 
 TEST_CASE("world: next leg: the others are not left behind: one that set off and is not ready to go is waited for") {

@@ -1,5 +1,6 @@
 #pragma once
 
+#include "editor/foundation/Play.hpp"
 #include "editor/foundation/Settings.hpp"
 #include "editor/foundation/Watch.hpp"
 #include "editor/foundation/gui/Fields.hpp"
@@ -92,6 +93,8 @@ public:
     void Choose(std::vector<std::uint64_t> ids);
     // The window closes, or another map opens: what is not saved was given up.
     void GiveUp() { session_.level.DropBackup(); }
+    // From the ground in the middle of the view, or beside it, the way one looks. None where nobody can stand there.
+    [[nodiscard]] std::optional<PlayRequest> PlayFrom() const;
     // Brings the chosen things to the middle of the view.
     void AimAtChosen();
     void CutAt(const float height) { view_.CutAt(height); }
