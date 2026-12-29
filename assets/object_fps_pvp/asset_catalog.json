@@ -5,6 +5,8 @@
     {"id": "object_fps_pvp.arena", "type": "text", "path": "maps/pvp_arena.json"},
     {"id": "object_fps_pvp.map.pvp_arena", "type": "voxel_map", "path": "maps/pvp_arena/map.json"},
     {"id": "object_fps_pvp.map.pvp_arena.r_0_0", "type": "voxel_region", "path": "maps/pvp_arena/regions/r_0_0_50fa801b2d7c2f45.json"},
+    {"id": "object_fps_pvp.nav.pvp_arena.medium", "type": "nav_mesh", "path": "maps/pvp_arena/nav/medium/nav.json"},
+    {"id": "object_fps_pvp.nav.pvp_arena.medium.tiles.t_0_0_d57c039fec72d193", "type": "nav_tile", "path": "maps/pvp_arena/nav/medium/tiles/t_0_0_d57c039fec72d193.json"},
     {"id": "object_fps_pvp.map.pvp_corners", "type": "voxel_map", "path": "maps/pvp_corners/map.json"},
     {"id": "object_fps_pvp.map.pvp_corners.r_0_0", "type": "voxel_region", "path": "maps/pvp_corners/regions/r_0_0_50fa801b2d7c2f45.json"},
     {"id": "object_fps_pvp.map.biome", "type": "voxel_map", "path": "maps/biome/map.json"},

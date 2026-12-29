@@ -49,7 +49,7 @@ struct ImportReport final {
 // Registers the file (PlanRegistration, PlannedCatalog, asset's WriteCatalog) and copies it into the content root. A type a loader of the
 // builder reads is checked as the game reads it: "sound" with the audio Module's WavLoader (48000 Hz PCM16), "model"
 // with the model Module's FbxLoader under the entry's settings, "voxel_map" and "voxel_region" with the voxel_map
-// Module's loaders; the path's format must be the loader's. Other types are registered by the catalog's rules only.
+// Module's loaders, "nav_mesh" and "nav_tile" with the navigation Module's; the path's format must be the loader's. Other types are registered by the catalog's rules only.
 // The files the loader names by path come with it, and theirs in turn: each is read from beside the file as written
 // (the file's folder joined with the written path), checked by its type's loader the same way, copied to the content
 // path the loader resolved, and registered as the type the loader names, in the file's catalog. Its id is the one
