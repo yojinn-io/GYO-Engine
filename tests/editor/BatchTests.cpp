@@ -289,6 +289,11 @@ TEST_CASE("one that is to go stays for the map that has it, whatever else is wro
     const Batch moved = away({given.But(kTown, "[1, 0, 1]", "[4, 0, 1]")});
     CHECK(Held(moved) == stays);
     CHECK(Going(moved) == Said{kTown});
+    // Changed to another there, but that has something else wrong.
+    Part other = given.But(kTown, "\"old\"", "\"crate\"");
+    CHECK(Held(away({other})).empty());
+    other.text->replace(other.text->find("\"yaw\": 0"), 8, "\"yaw\": \"\"");
+    CHECK(Held(away({other})) == Said{kTown + " save.draft_errors", "loot/old.json save.draft_waits " + kTown});
     given.example.Change(kTown, "\"yaw\": 0, \"table\"", "\"yaw\": \"north\", \"table\"");
     CHECK(Held(away({})) == stays);
     // Which ids there are is not known then.
