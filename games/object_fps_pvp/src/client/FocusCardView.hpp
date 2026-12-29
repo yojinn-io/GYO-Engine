@@ -4,7 +4,7 @@
 // ActionFace the picture carries of the thing looked at, never what kind of thing it is.
 //
 // Frame:
-//   Main/Update   PromptFocus  the focus card: the face's line and its info line (before ShowFocusCard)
+//   Main/Update   PromptFocus  the focus card: the face's name and lines (before FillHud)
 //                 UseFocus     E pressed at it: the page it opens, a way out used, a search asked
 
 #include "client/ClientExchange.hpp"
