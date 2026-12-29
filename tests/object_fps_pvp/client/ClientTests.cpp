@@ -7791,9 +7791,10 @@ LabelParts PartsOf(K::World& world, const K::EntityId target) {
 }
 
 // How large a label's plate is drawn (its edge fades out half a unit past it).
+// None drawn: no size, for the check that asks to fail (a REQUIRE that fails within a CHECK's expression locks doctest up).
 GYO::Engine::Math::Vec2 PlateSize(Setup& setup, const LabelParts& parts) {
     const auto& plate = ShapeOf(setup, parts.plate);
-    REQUIRE(!plate.empty());
+    if (plate.empty()) return {0.0F, 0.0F};
     const auto [left, right] = std::ranges::minmax(plate, {}, [](const R::Vertex2D& v) { return v.position.x; });
     const auto [low, high] = std::ranges::minmax(plate, {}, [](const R::Vertex2D& v) { return v.position.y; });
     return {right.position.x - left.position.x - 1.0F, high.position.y - low.position.y - 1.0F};
