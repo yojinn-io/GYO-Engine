@@ -117,6 +117,18 @@ inline GYO::Engine::Asset::AssetExecutor& TestJobs() {
     return jobs;
 }
 
+// The game's own content as it ships, for what is checked of its data: every weapon, item and loot table reads and names
+// what is there.
+inline std::shared_ptr<const PW::GameContent> ContentAsShipped() {
+    static const std::shared_ptr<const PW::GameContent> content = [] {
+        std::string error;
+        auto loaded = PW::LoadGameContent(PVP_SHIPPED_ROOT, error);
+        REQUIRE_MESSAGE(loaded.has_value(), error);
+        return std::make_shared<const PW::GameContent>(std::move(*loaded));
+    }();
+    return content;
+}
+
 // A Product that reads the shipped content's maps (the asset store on the content root, the game's loaders).
 inline void ReadShippedMaps(O::ProductDescription& description) {
     GYO::Engine::WorldAsset::AssetOptions assets;
@@ -133,11 +145,21 @@ inline void Generate(O::Product& product, const std::string_view world = "Game")
     REQUIRE_MESSAGE(!product.Generating(world), (load != nullptr ? load->failure : std::string("no MapLoad")));
 }
 
+// The content the tests play: the shipped one, with the tests' own weapons, items and loot tables (data/content) in place
+// of the shipped ones of the same names. A test may count on their values.
 inline std::shared_ptr<const PW::GameContent> ShippedContent() {
     static const std::shared_ptr<const PW::GameContent> content = [] {
         std::string error;
         auto loaded = PW::LoadGameContent(PVP_CONTENT_ROOT, error);
-        REQUIRE_MESSAGE(loaded.has_value(), error);
+        if (!loaded) {
+            // The shipped data alone reads: it is not wrong, the tests' own has fallen behind it.
+            std::string shippedError;
+            const bool behind = PW::LoadGameContent(PVP_SHIPPED_ROOT, shippedError).has_value();
+            REQUIRE_MESSAGE(false, error << (behind ? std::string("\n  The shipped content reads; with the tests' own weapons, items and loot tables it does not: they have fallen "
+                                                                 "behind. Change them in tests/object_fps_pvp/data/content (its README.md). It may be a member the readers now "
+                                                                 "want, or a shipped scene that gives more than their magazine or stack holds.")
+                                                   : std::string()));
+        }
         return std::make_shared<const PW::GameContent>(std::move(*loaded));
     }();
     return content;
@@ -924,7 +946,7 @@ struct ContentFolder {
         const std::filesystem::path shipped(PVP_CONTENT_ROOT);
         std::filesystem::create_directories(root / "maps");
         std::filesystem::create_directories(root / "expeditions");
-        for (const char* folder : {"characters", "animations", "rules", "plays", "team_rules", "stages", "scenes", "weapons", "items", "loot", "effects", "spawns"}) {
+        for (const char* folder : {"characters", "animations", "rules", "plays", "team_rules", "stages", "scenes", "weapons", "items", "loot", "effects", "brains", "spawns"}) {
             std::filesystem::copy(shipped / folder, root / folder, std::filesystem::copy_options::recursive);
         }
         std::filesystem::copy_file(shipped / "asset_catalog.json", root / "asset_catalog.json");

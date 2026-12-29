@@ -39,6 +39,9 @@ using Problems = std::vector<Problem>;
 // A line each, in English, for a command line.
 void Print(std::ostream& out, const Problems& problems, const Words& words);
 
+// The editor's own, then the game's: what the editor says itself is not said again.
+[[nodiscard]] Problems Together(const Problems& own, const Problems& games);
+
 [[nodiscard]] bool HasErrorIn(const Problems& problems, std::string_view path);
 
 } // namespace editor

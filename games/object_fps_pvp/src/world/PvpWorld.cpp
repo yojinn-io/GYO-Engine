@@ -6,6 +6,8 @@
 #include "object_fps_pvp/world/Interaction.hpp"
 #include "object_fps_pvp/world/NetChannels.hpp"
 #include "object_fps_pvp/world/ItemTree.hpp"
+#include "object_fps_pvp/world/Brains.hpp"
+#include "object_fps_pvp/world/MonsterMind.hpp"
 #include "object_fps_pvp/world/Monsters.hpp"
 #include "object_fps_pvp/world/Pickups.hpp"
 #include "object_fps_pvp/world/Player.hpp"
@@ -182,7 +184,11 @@ void HashValue(K::Hasher& h, const ActiveItem& v) {
 void HashValue(K::Hasher& h, const OnGround& v) {
     for (const float value : {v.position.x, v.position.y, v.position.z, v.yaw}) HashValue(h, value);
 }
-void HashValue(K::Hasher& h, const LocalSpawn& v) { HashValue(h, static_cast<std::uint64_t>(v.index)); }
+void HashValue(K::Hasher& h, const LocalSpawn& v) {
+    HashValue(h, static_cast<std::uint64_t>(v.index));
+    if (!v.start) return;
+    for (const float value : {v.start->position.x, v.start->position.y, v.start->position.z, v.start->yaw}) HashValue(h, value);
+}
 void HashValue(K::Hasher& h, const MatchStart& v) {
     for (const std::uint64_t user : v.expect) HashValue(h, user);
     HashValue(h, v.firstTick.value_or(0));
@@ -450,11 +456,6 @@ Base::Result<bool, P::Physics3dError> Fits(const Walls& walls, const Math::Vec3&
                                      });
     if (!visited) return Base::Err(std::move(visited).error());
     return !blocked;
-}
-
-K::SystemResult PhysicsFailed(const P::Physics3dError& error) {
-    return Base::Err(K::KernelError(K::KernelErrorCode::SystemFailed, "object_fps_pvp: a physics query failed",
-                                    Base::Describe(error)));
 }
 
 // A body whose middle went through a doorway in this step comes out of the other one: by its middle, as its feet are on the
@@ -1997,15 +1998,33 @@ K::SystemResult ShowPlayers(K::Query<K::Read<N::PeerControls>> controlling, K::Q
     return {};
 }
 
-// Local (a game without a Match): the local user's player, once, at the spawn LocalSpawn chose (a random one: single
-// player's randomness is not decision data two ends must agree on). It holds a PlayerInput the World writes itself.
+// Whether a standing body has room where a Local World was asked to begin: inside the arena's bounds (outside them are
+// the portals' rooms, which are no place of the map), not under its floor, above its kill height and free of the walls.
+// In the air is room: it falls.
+Base::Result<bool, P::Physics3dError> RoomToStart(const Walls& walls, const GameRules& rules, const Math::Vec3& feet) {
+    const sim::BodySize& size = rules.characters.Player().bodySize;
+    if (!sim::SpawnInBounds(rules.arena, {feet}, size.radius)) return false;
+    if ((rules.arena.floor && feet.y < *rules.arena.floor - kTouch) || !(feet.y > rules.arena.killHeight)) return false;
+    return Fits(walls, feet, {size.height, size.radius});
+}
+
+// Local (a game without a Match): the local user's player, once, where LocalSpawn::start asks if it has room there, else
+// at the spawn LocalSpawn chose (a random one: single player's randomness is not decision data two ends must agree on).
+// It holds a PlayerInput the World writes itself.
 K::SystemResult SpawnLocalPlayer(K::Query<K::Read<Owner>> players, K::Res<LocalUser> user, K::Res<LocalSpawn> chosen,
-                                 K::Res<GameRules> rules, K::Res<WT::Tick> tick, K::ResMut<CarriedAtEntry> carried, PlayerSpawn spawn, ItemSpawn spawnItem,
+                                 K::Res<GameRules> rules, K::Res<WT::Tick> tick, Walls walls, K::ResMut<LocalStart> start, K::ResMut<CarriedAtEntry> carried,
+                                 PlayerSpawn spawn, ItemSpawn spawnItem,
                                  K::CommandsFor<K::Inserts<WeaponTiming, Magazine, Stack, PartHealth>, K::Removes<>> commands) {
     bool there = false;
     players.ForEach([&](K::EntityId, const Owner& owner) { there = there || owner.userId == user->userId; });
     if (there) return {};
-    const sim::SpawnPoint& point = rules->arena.spawns[chosen->index % rules->arena.spawns.size()];
+    bool asked = false;
+    if (chosen->start) {
+        const auto room = RoomToStart(walls, *rules, chosen->start->position);
+        if (!room) return PhysicsFailed(room.error());
+        asked = *room;
+    }
+    const sim::SpawnPoint& point = asked ? *chosen->start : rules->arena.spawns[chosen->index % rules->arena.spawns.size()];
     // As it enters it has no items: its final values are the character's base values.
     PlayerCombat combat = FreshCombat(rules->characters.Player().stats, 1);
     combat.lifeTick = tick->value;
@@ -2013,6 +2032,7 @@ K::SystemResult SpawnLocalPlayer(K::Query<K::Read<Owner>> players, K::Res<LocalU
     auto id = SpawnPlayer(spawn, *rules, {.body = BodyAt(point), .combat = combat, .user = user->userId,
                                   .active = plan ? plan->active : ActiveItem::Holding(0)});
     if (!id) return Base::Err(std::move(id).error());
+    start.Get() = LocalStart{point.position, chosen->start && !asked};
     InsertPartHealth(*rules, *id, PlayerKind(*rules), commands);
     return SpawnCarried(plan, *id, spawnItem, commands);
 }
@@ -2320,6 +2340,7 @@ GameRules GameRulesOf(const GameContent& content, const RuleTables& tables, cons
     rules.effects = content.effects;
     rules.characters = content.characters;
     rules.monsterSpawns = content.monsterSpawns;
+    rules.brains = content.brains;
     rules.characterDigest = content.characterDigest;
     rules.defaultWeapon = content.defaultWeapon;
     rules.arenaDigest = ArenaDigest(content.arenas[arena]);
@@ -2395,7 +2416,10 @@ bool LoadBeforeScenes(GYO::Engine::IO::FS::NativeFileSystem& fs, const std::stri
     auto effects = LoadEffects(root, error);
     if (!effects) return false;
     content.effects = std::move(*effects);
-    auto spawns = LoadMonsterSpawns(root, content.characters, error);
+    auto brains = LoadBrains(root, error);
+    if (!brains) return false;
+    content.brains = std::move(*brains);
+    auto spawns = LoadMonsterSpawns(root, content.characters, content.brains, error);
     if (!spawns) return false;
     content.monsterSpawns = std::move(*spawns);
     return true;
@@ -2572,9 +2596,6 @@ namespace {
 struct StartMatchSystem final {
     static constexpr std::string_view kName = "StartMatch";
 };
-struct MovePlayersSystem final {
-    static constexpr std::string_view kName = "MovePlayers";
-};
 struct SwitchWeaponsSystem final {
     static constexpr std::string_view kName = "SwitchWeapons";
 };
@@ -2668,6 +2689,7 @@ void BuildWorld(O::WorldSetup& setup, const WorldOptions& options, const WorldEn
     r.Resource<ArenaLoading>({.name = "ArenaLoading"});
     r.Resource<ContentMismatch>({.name = "ContentMismatch"});
     r.Resource<LocalSpawn>({.name = "LocalSpawn"});
+    r.Resource<LocalStart>({.name = "LocalStart"});
     r.Resource<LocalDeaths>({.name = "LocalDeaths"});
     r.Resource<MatchStart>({.name = "MatchStart"});
     r.Resource<ActiveRules>({.name = "ActiveRules"});
@@ -2862,6 +2884,7 @@ void BuildWorld(O::WorldSetup& setup, const WorldOptions& options, const WorldEn
     A::AuthorityEntry(setup).Message<PickUpAsked>("PickUpAsked");
     // The monsters, after every other registration (monster-body declaration 4.2).
     RegisterMonsters(setup);
+    RegisterMonsterMinds(setup);
     // The effects on the bodies (pvp-effects-round1 declaration 4.1), after all of the above: every authority number and
     // wire id before them stays. A Client predicts its own player's, so they roll back.
     A::AuthorityEntry(setup).Component<BodyEffects>("BodyEffects");
@@ -2886,7 +2909,8 @@ void BuildWorld(O::WorldSetup& setup, const WorldOptions& options, const WorldEn
         world.SetResource(MapLoad{});
         world.SetResource(ArenaLoading{.map = arena.map, .announce = end != WorldEnd::Client, .jobs = options.jobs});
         world.SetResource(ContentMismatch{});
-        world.SetResource(LocalSpawn{options.spawn});
+        world.SetResource(LocalSpawn{options.spawn, options.start});
+        world.SetResource(LocalStart{});
         world.SetResource(LocalDeaths{});
         world.SetResource(LegEnd{});
         world.SetResource(CarriedAtEntry{options.carried, {}});

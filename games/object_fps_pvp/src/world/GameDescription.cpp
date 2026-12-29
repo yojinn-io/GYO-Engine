@@ -35,7 +35,8 @@ void WriteWords(Json::Writer& writer, const std::string_view key, const Words& w
     writer.EndObject();
 }
 
-void WriteThree(Json::Writer& writer, const std::array<double, 3>& numbers) {
+template <std::size_t Count>
+void WriteNumbers(Json::Writer& writer, const std::array<double, Count>& numbers) {
     writer.BeginArray();
     for (const double number : numbers) writer.Double(number);
     writer.EndArray();
@@ -82,7 +83,8 @@ void WriteInitial(Json::Writer& writer, const FieldInitial& initial) {
     writer.Key("initial");
     std::visit(Overloaded{[](std::monostate) {}, [&](const bool value) { writer.Bool(value); }, [&](const std::int64_t value) { writer.Int(value); },
                           [&](const double value) { writer.Double(value); }, [&](const std::string& value) { writer.String(value); },
-                          [&](const std::array<double, 3>& value) { WriteThree(writer, value); },
+                          [&](const std::array<double, 2>& value) { WriteNumbers(writer, value); },
+                          [&](const std::array<double, 3>& value) { WriteNumbers(writer, value); },
                           [&](const std::array<std::int64_t, 2>& value) {
                               writer.BeginArray();
                               for (const std::int64_t number : value) writer.Int(number);
@@ -212,13 +214,13 @@ void WriteBox(Json::Writer& writer, const PlaceableBox& box) {
                                for (const std::string& field : fields) writer.String(field);
                                writer.EndArray();
                            },
-                           [&](const std::array<double, 3>& numbers) { WriteThree(writer, numbers); }};
+                           [&](const std::array<double, 3>& numbers) { WriteNumbers(writer, numbers); }};
     writer.Key("box");
     writer.BeginObject();
     writer.Key("size");
     std::visit(value, box.size);
     writer.Key("pivot");
-    WriteThree(writer, box.pivot);
+    WriteNumbers(writer, box.pivot);
     writer.Key("color");
     std::visit(value, box.color);
     writer.EndObject();

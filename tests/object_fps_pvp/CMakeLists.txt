@@ -14,6 +14,7 @@ add_executable(gyo_object_fps_pvp_logic_tests
     ConfigTests.cpp
     ControlsTests.cpp
     BlockBodyTests.cpp
+    BrainTests.cpp
     DoorPictureTests.cpp
     FocusCardTests.cpp
     HitFeedbackTests.cpp
@@ -47,6 +48,23 @@ endif()
 add_test(NAME object_fps_pvp.logic COMMAND gyo_object_fps_pvp_logic_tests)
 set_tests_properties(object_fps_pvp.logic PROPERTIES LABELS "cpu" TIMEOUT 60)
 
+# The content the game's World and Client tests play (PVP_CONTENT_ROOT): the shipped content with the files of data/content
+# in place of the shipped ones -- the weapons, the items and the loot tables, whose values are their authors' to change,
+# not a test's to know. The lists stay the shipped ones: a new weapon or item is there, as shipped. What is checked of the
+# shipped data itself reads it where it is (PVP_SHIPPED_ROOT). The list of the files is written to a file of its own: the
+# content is laid out again when one goes, too.
+set(object_fps_pvp_shipped "${GYO_REPOSITORY_ROOT}/assets/object_fps_pvp")
+set(object_fps_pvp_tested "${CMAKE_CURRENT_BINARY_DIR}/content")
+file(GLOB_RECURSE object_fps_pvp_tested_files CONFIGURE_DEPENDS "${object_fps_pvp_shipped}/*" "${CMAKE_CURRENT_SOURCE_DIR}/data/content/*")
+file(CONFIGURE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/content-files.txt" CONTENT "${object_fps_pvp_tested_files}" @ONLY)
+add_custom_command(OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/content.stamp"
+    COMMAND "${CMAKE_COMMAND}" -E rm -rf "${object_fps_pvp_tested}"
+    COMMAND "${CMAKE_COMMAND}" -E copy_directory "${object_fps_pvp_shipped}" "${CMAKE_CURRENT_SOURCE_DIR}/data/content" "${object_fps_pvp_tested}"
+    COMMAND "${CMAKE_COMMAND}" -E touch "${CMAKE_CURRENT_BINARY_DIR}/content.stamp"
+    DEPENDS ${object_fps_pvp_tested_files} "${CMAKE_CURRENT_BINARY_DIR}/content-files.txt"
+    COMMENT "Laying out the content the object_fps_pvp tests play" VERBATIM)
+add_custom_target(gyo_object_fps_pvp_tested_content DEPENDS "${CMAKE_CURRENT_BINARY_DIR}/content.stamp")
+
 # The game in a World: a lone Match the test steers, and a Match with Clients over
 # the net Module's memory links (no socket), one fixed step a frame.
 gyo_get_game_target(object_fps_pvp world object_fps_pvp_world)
@@ -55,13 +73,15 @@ add_executable(gyo_object_fps_pvp_world_tests world/TestMain.cpp world/WorldTest
     world/NameTests.cpp world/InteractionTests.cpp world/SceneTests.cpp world/DoorTests.cpp world/SafehouseTests.cpp
     world/TargetTests.cpp world/InventoryTests.cpp world/PickupTests.cpp world/PlayerActionTests.cpp world/LootTests.cpp world/ItemRequestTests.cpp world/WearTests.cpp world/ItemPlanTests.cpp world/ItemStepTests.cpp world/ItemTreeTests.cpp world/SearchTests.cpp world/HandInTests.cpp world/SwitchTests.cpp world/HoldingTests.cpp world/DryFireTests.cpp world/EffectTests.cpp world/LegSwitchTests.cpp
     world/AnimationBaselineTests.cpp world/AnimationProfileTests.cpp world/CorpseTests.cpp world/BodyHitTests.cpp world/WalkTests.cpp
-    world/CharacterKindTests.cpp world/MonsterTests.cpp world/ExtractionTests.cpp world/NavigationTests.cpp world/LootChestTests.cpp world/PortalRoomTests.cpp world/SceneFieldTests.cpp world/DescriptionTests.cpp world/ContentCheckTests.cpp
+    world/CharacterKindTests.cpp world/MonsterTests.cpp world/MonsterMindTests.cpp world/ExtractionTests.cpp world/NavigationTests.cpp world/LootChestTests.cpp world/PortalRoomTests.cpp world/SceneFieldTests.cpp world/DescriptionTests.cpp world/ContentCheckTests.cpp
     hitbox/ViewGrid.cpp hitbox/HitboxCoverage.cpp hitbox/HitboxCoverageTests.cpp hitbox/HitboxFit.cpp hitbox/HitboxFitTests.cpp)
 target_include_directories(gyo_object_fps_pvp_world_tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/world")
 target_link_libraries(gyo_object_fps_pvp_world_tests PRIVATE ${object_fps_pvp_world} GYO::Json GYO::Navigation doctest::doctest)
 gyo_product_units(gyo_object_fps_pvp_world_tests MODULES physics_3d)
+add_dependencies(gyo_object_fps_pvp_world_tests gyo_object_fps_pvp_tested_content)
 target_compile_definitions(gyo_object_fps_pvp_world_tests PRIVATE
-    PVP_CONTENT_ROOT="${GYO_REPOSITORY_ROOT}/assets/object_fps_pvp"
+    PVP_CONTENT_ROOT="${object_fps_pvp_tested}"
+    PVP_SHIPPED_ROOT="${object_fps_pvp_shipped}"
     PVP_MAPS_SOURCE="${GYO_REPOSITORY_ROOT}/games/object_fps_pvp/maps-src"
     PVP_NAV_FIXTURE="${CMAKE_CURRENT_SOURCE_DIR}/world/fixtures/nav"
     PVP_DESCRIPTION="${GYO_REPOSITORY_ROOT}/games/object_fps_pvp/editor/description.json"
@@ -106,8 +126,10 @@ add_executable(gyo_object_fps_pvp_search_budget SearchBudget.cpp)
 target_include_directories(gyo_object_fps_pvp_search_budget PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}" "${CMAKE_CURRENT_SOURCE_DIR}/world")
 target_link_libraries(gyo_object_fps_pvp_search_budget PRIVATE ${object_fps_pvp_world} GYO::Json doctest::doctest)
 gyo_product_units(gyo_object_fps_pvp_search_budget MODULES physics_3d)
+add_dependencies(gyo_object_fps_pvp_search_budget gyo_object_fps_pvp_tested_content)
 target_compile_definitions(gyo_object_fps_pvp_search_budget PRIVATE
-    PVP_CONTENT_ROOT="${GYO_REPOSITORY_ROOT}/assets/object_fps_pvp"
+    PVP_CONTENT_ROOT="${object_fps_pvp_tested}"
+    PVP_SHIPPED_ROOT="${object_fps_pvp_shipped}"
     PVP_TEST_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/data")
 if(MSVC)
     target_compile_options(gyo_object_fps_pvp_search_budget PRIVATE /W4 /permissive- /utf-8 /bigobj)
@@ -122,7 +144,9 @@ endif()
 add_executable(gyo_object_fps_pvp_core_script script/CorePvpScript.cpp)
 target_link_libraries(gyo_object_fps_pvp_core_script PRIVATE ${object_fps_pvp_world})
 gyo_product_units(gyo_object_fps_pvp_core_script MODULES physics_3d)
-target_compile_definitions(gyo_object_fps_pvp_core_script PRIVATE PVP_CONTENT_ROOT="${GYO_REPOSITORY_ROOT}/assets/object_fps_pvp")
+# Its script is written for the weapons as they are there: how many shots a kill takes.
+add_dependencies(gyo_object_fps_pvp_core_script gyo_object_fps_pvp_tested_content)
+target_compile_definitions(gyo_object_fps_pvp_core_script PRIVATE PVP_CONTENT_ROOT="${object_fps_pvp_tested}")
 if(MSVC)
     target_compile_options(gyo_object_fps_pvp_core_script PRIVATE /W4 /permissive- /utf-8 /bigobj)
     target_compile_definitions(gyo_object_fps_pvp_core_script PRIVATE NOMINMAX)
@@ -138,17 +162,19 @@ set_tests_properties(object_fps_pvp.core_script PROPERTIES LABELS "cpu" TIMEOUT 
 gyo_get_game_target(object_fps_pvp client object_fps_pvp_client)
 add_executable(gyo_object_fps_pvp_client_tests world/TestMain.cpp client/ClientTests.cpp client/HitMarkTests.cpp client/MerchantTests.cpp client/StashTests.cpp
     client/InventoryScreenTests.cpp
-    client/OverheadTests.cpp client/QuestTests.cpp client/SaveTests.cpp client/WireShapeTests.cpp client/ConsoleTests.cpp
+    client/OverheadTests.cpp client/PlayRequestTests.cpp client/QuestTests.cpp client/SaveTests.cpp client/WireShapeTests.cpp client/ConsoleTests.cpp
     client/DeveloperModeTests.cpp)
 # The game's src: SceneLight's materials, asked for directly (a model of several materials the test makes itself).
 target_include_directories(gyo_object_fps_pvp_client_tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/world" "${GYO_REPOSITORY_ROOT}/games/object_fps_pvp/src")
 # The Gateway's tests answer as the Gateway through gyo_test_loopback_listener (tests/common/os).
-target_link_libraries(gyo_object_fps_pvp_client_tests PRIVATE ${object_fps_pvp_client} GYO::Threads GYO::RenderWorld GYO::BootLogo GYO::Timeline GYO::WorldTimeline gyo_test_loopback_listener
+target_link_libraries(gyo_object_fps_pvp_client_tests PRIVATE ${object_fps_pvp_client} GYO::PortalView GYO::Threads GYO::RenderWorld GYO::BootLogo GYO::Timeline GYO::WorldTimeline gyo_test_loopback_listener
     doctest::doctest)
 gyo_product_units(gyo_object_fps_pvp_client_tests MODULES physics_3d render_world world_render camera_render sprite_render mesh_render visibility
-    world_picking world_ui ui_render world_timeline world_performance_overlay performance_overlay_render)
+    portal portal_view world_picking world_ui ui_render world_timeline world_performance_overlay performance_overlay_render)
+add_dependencies(gyo_object_fps_pvp_client_tests gyo_object_fps_pvp_tested_content)
 target_compile_definitions(gyo_object_fps_pvp_client_tests PRIVATE
-    PVP_CONTENT_ROOT="${GYO_REPOSITORY_ROOT}/assets/object_fps_pvp")
+    PVP_CONTENT_ROOT="${object_fps_pvp_tested}"
+    PVP_SHIPPED_ROOT="${object_fps_pvp_shipped}")
 if(MSVC)
     target_compile_options(gyo_object_fps_pvp_client_tests PRIVATE /W4 /permissive- /utf-8 /bigobj)
     # The tests call the C library's getenv, which MSVC deprecates (C4996) for its own *_s functions.
@@ -194,6 +220,19 @@ set_tests_properties(object_fps_pvp.main_connect PROPERTIES LABELS "gpu" TIMEOUT
 # An SDL assertion ends the run instead of showing SDL's dialog (SDL_ASSERT=abort; render-pipeline declaration 14.9).
 set_property(TEST object_fps_pvp.main object_fps_pvp.main_connect APPEND PROPERTY ENVIRONMENT "SDL_ASSERT=abort")
 
+# What the editor's contract has examples of (tools/editor/docs/game-contract.zh-Hant.md 4). Without the editor in the
+# tree the game's other tests stand (AGENTS.md 1.8). --play with a request that is not one: refused before the window
+# opens, with 2.
+set(object_fps_pvp_editor_contract "${GYO_REPOSITORY_ROOT}/tests/editor/contract")
+if(EXISTS "${object_fps_pvp_editor_contract}")
+    target_compile_definitions(gyo_object_fps_pvp_client_tests PRIVATE PVP_EDITOR_CONTRACT="${object_fps_pvp_editor_contract}")
+    add_test(NAME object_fps_pvp.main_play_request_wrong COMMAND "${CMAKE_COMMAND}" "-DPROGRAM=$<TARGET_FILE:${object_fps_pvp_main}>"
+        "-DREQUEST=${object_fps_pvp_editor_contract}/play_answer.json" -P "${CMAKE_CURRENT_SOURCE_DIR}/client/PlayRefused.cmake")
+    set_tests_properties(object_fps_pvp.main_play_request_wrong PROPERTIES LABELS "cpu" TIMEOUT 60)
+else()
+    message(STATUS "object_fps_pvp: no tests/editor/contract, the tests of the editor's examples are not built")
+endif()
+
 # The Match program: it reads the staged content, listens on a UDP port and
 # stops itself after 64 steps (one second). Label network: it opens a socket.
 gyo_get_game_target(object_fps_pvp match object_fps_pvp_match)
@@ -227,11 +266,11 @@ set_tests_properties(object_fps_pvp.match_process PROPERTIES LABELS "network" TI
 
 # The whole line (game-flow declaration, segment 3): every service in one Go test process, real Matches, and the
 # Client test program's "network:" case through the Gateway over UDP; and its "network-room:" case (two Clients in one
-# room). Go on the host; label network.
+# room). The Matches play the content the Client's tests do: another's rules are refused. Go on the host; label network.
 gyo_get_game_target(object_fps_pvp match object_fps_pvp_match_for_client)
 add_test(NAME object_fps_pvp.gateway_client
     COMMAND "${CMAKE_COMMAND}" -E env GOWORK=off "GYO_PVP_MATCH=$<TARGET_FILE:${object_fps_pvp_match_for_client}>"
-        "GYO_PVP_CONTENT=${GYO_REPOSITORY_ROOT}/assets/object_fps_pvp"
+        "GYO_PVP_CONTENT=${object_fps_pvp_tested}"
         "GYO_PVP_CLIENT_TESTS=$<TARGET_FILE:gyo_object_fps_pvp_client_tests>"
         "${GYO_GO_EXECUTABLE}" test -count=1 -v -run "TestTheRealClientPlaysThroughTheGateway|TestTwoClientsInARoom" ./services/stack/
     WORKING_DIRECTORY "${GYO_REPOSITORY_ROOT}/games/object_fps_pvp")

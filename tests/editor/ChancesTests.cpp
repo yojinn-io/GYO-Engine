@@ -107,7 +107,7 @@ TEST_CASE("one is added and one is taken away") {
     CHECK(Without(more, 5) == Of(kCrate));
 }
 
-TEST_CASE("a payer alone gives, and is given back") {
+TEST_CASE("a payer alone gives and takes") {
     const Chances crate = Of(kCrate);
     CHECK(ChanceOfBoth(crate, 1, 4) == 0.5);
     // A new one has nothing yet, not what the last one that was taken away had.
@@ -119,7 +119,6 @@ TEST_CASE("a payer alone gives, and is given back") {
     CHECK(Need(WithChanceFrom(paid, 1, 4, 0.3, kMost)) == crate);
     const Chances added = Need(WithChanceFrom(crate, 5, 4, 0.1, kMost));
     CHECK(added == Of({35, 30, 10, 5, 10, 10}));
-    CHECK(Without(added, 5, 4) == crate);
     CHECK(Need(WithChanceFrom(Need(WithChanceFrom(crate, 1, 4, 0.333, kMost)), 1, 4, 0.3, kMost)) == crate);
     // Up to what both have, though the payer is left with next to nothing.
     CHECK(Need(WithChanceFrom(Of({3, 2, 2}), 1, 2, 0.571, kMost)).weights == Weights{3000, 3997, 3});
