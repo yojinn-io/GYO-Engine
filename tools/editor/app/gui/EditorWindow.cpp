@@ -32,6 +32,7 @@ constexpr float kStateApart = 24; // what the bar has at its right
 constexpr float kProblemsHeight = 180;
 constexpr float kListWidth = 310;
 constexpr float kPropertiesWidth = 350;
+constexpr float kSideMargin = 14; // of the buttons that show and hide the sides
 
 const Words& AllWords() {
     static const Words words = [] {
@@ -755,13 +756,14 @@ void EditorWindow::DrawPlaces(const gui::Speech& speech, Frame& frame) {
         }
         ImGui::TableNextColumn();
         // The picture goes to the edges, text does not.
-        const ImGuiChildFlags edges = map_ && !wanted_ && !showsData_ ? ImGuiChildFlags_None : ImGuiChildFlags_AlwaysUseWindowPadding;
-        ImGui::BeginChild(showsData_ ? "page" : "view", {0, height}, edges,
-                          showsData_ ? ImGuiWindowFlags_None : ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
+        const ImGuiChildFlags edges = (map_ && !wanted_) || showsData_ ? ImGuiChildFlags_None : ImGuiChildFlags_AlwaysUseWindowPadding;
+        ImGui::BeginChild("view", {0, height}, edges, ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
         if (wanted_) wanted_->said = true; // the data's page has nothing to say of it
         if (showsData_) {
+            // The button to the list is under it, not on its rows.
+            ImGui::BeginChild("page", {0, height - ImGui::GetFrameHeight() - 2 * kSideMargin}, ImGuiChildFlags_AlwaysUseWindowPadding);
             if (const auto use = data_->DrawPage(speech)) GoTo({.path = use->path, .object = use->object, .member = use->member});
-            ImGui::Dummy({0, 2 * ImGui::GetFrameHeight()}); // the last row can be scrolled out from under the buttons
+            ImGui::EndChild();
         } else if (wanted_) {
             ImGui::TextUnformatted(speech("level.loading").c_str());
         } else if (map_) {
@@ -785,18 +787,17 @@ void EditorWindow::DrawPlaces(const gui::Speech& speech, Frame& frame) {
 }
 
 void EditorWindow::DrawSideButtons(const gui::Speech& speech) {
-    constexpr float kMargin = 14;
     const float side = ImGui::GetFrameHeight();
     const ImVec2 low = ImGui::GetWindowPos();
     const ImVec2 size = ImGui::GetWindowSize();
     const auto button = [&](const char* name, const float x, const ImGuiDir away, const ImGuiDir back, bool& shows) {
-        ImGui::SetCursorScreenPos({x, low.y + size.y - side - kMargin});
+        ImGui::SetCursorScreenPos({x, low.y + size.y - side - kSideMargin});
         if (ImGui::ArrowButton(name, shows ? away : back)) shows = !shows;
         ImGui::SetItemTooltip("%s", speech(shows ? "window.hide_side" : "window.show_side").c_str());
     };
-    button("##list", low.x + kMargin, ImGuiDir_Left, ImGuiDir_Right, showsList_);
+    button("##list", low.x + kSideMargin, ImGuiDir_Left, ImGuiDir_Right, showsList_);
     if (showsData_) return; // it has none there
-    button("##properties", low.x + size.x - side - kMargin, ImGuiDir_Right, ImGuiDir_Left, showsProperties_);
+    button("##properties", low.x + size.x - side - kSideMargin, ImGuiDir_Right, ImGuiDir_Left, showsProperties_);
 }
 
 // ---- the Product

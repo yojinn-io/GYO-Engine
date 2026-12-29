@@ -324,6 +324,17 @@ struct ResolvedPlace final {
         reads.text = std::move(text).value();
         return resolveTextColor();
     };
+    const auto resolveTexture = [&]() -> UiResult<void> {
+        if (!element.textureSource) {
+            reads.textureAsset = element.textureAsset;
+            return {};
+        }
+        auto texture = ResolveScalar(document, bindings, *element.textureSource, item);
+        if (!texture) return Base::Err(std::move(texture).error());
+        // Validate types the source string; ResolveBinding and the item's shape check the value.
+        reads.textureAsset = std::get<std::string>(std::move(texture).value());
+        return {};
+    };
     const auto resolveValue = [&]() -> UiResult<void> {
         auto value = ResolveBinding(document, bindings, element.binding);
         if (!value) return Base::Err(std::move(value).error());
@@ -335,13 +346,13 @@ struct ResolvedPlace final {
     case UiElementType::Container:
         break;
     case UiElementType::Panel:
-    case UiElementType::Image: {
-        auto color = resolveColor(element.color);
-        if (!color) return Base::Err(std::move(color).error());
-        reads.color = color.value();
-        if (element.border) resolved = resolveColors({{&element.border->color, &reads.border.normal}});
+        resolved = resolveColors({{&element.color, &reads.color}});
+        if (resolved && element.border) resolved = resolveColors({{&element.border->color, &reads.border.normal}});
         break;
-    }
+    case UiElementType::Image:
+        resolved = resolveColors({{&element.color, &reads.color}});
+        if (resolved) resolved = resolveTexture();
+        break;
     case UiElementType::Text:
         resolved = resolveText();
         break;

@@ -47,14 +47,6 @@ struct SoloEntry final {
     std::string problem{};
 };
 
-// Multiplayer: the own player's deaths in this game (world::CountDeath on its copy, as a Local World counts its
-// player's).
-struct MultiDeaths final {
-    static constexpr bool kInSummary = false;
-    std::uint64_t count = 0;
-    std::uint64_t respawnSeen = 0;
-};
-
 // A status with a note after it (an empty status: the note alone).
 std::string WithNote(std::string status, const std::string& note) {
     if (note.empty()) return status;
@@ -112,6 +104,9 @@ SaveEntry EntryOf(const GameOrigin& origin, const std::uint64_t request, const s
     return entry;
 }
 
+// The leg the game is on: the Match World sim mirrors, on the stage played.
+EntryLeg LegOf(const GameOrigin& origin, const ClientView& sim) { return EntryLeg{sim.generation.value_or(0), origin.counts}; }
+
 // The ResumeMatch this game is in, elapsed later (an attempt that has not joined: its flow goes on; else one begins with
 // the game's connection, of the Match sim shows). A round settled here is over for this Match World only (settledIn).
 ResumeState ResumeOf(const GameOrigin& origin, const HandInState& state, const std::uint64_t request, const ClientView& sim,
@@ -132,8 +127,7 @@ ResumeState ResumeOf(const GameOrigin& origin, const HandInState& state, const s
 void CarryOn(ScreenChange& change, std::optional<EntryCarried> entry, const MultiDeaths& deaths, const HandInState& state) {
     if (state.settled) return;
     change.entry = std::move(entry);
-    change.deaths = deaths.count;
-    change.deathSeen = deaths.respawnSeen;
+    change.deaths = deaths;
 }
 
 // The game goes to ResumeMatch (disconnect-keep-seat declaration 4.7, entrance 1): the connection timed out, or no
@@ -152,7 +146,7 @@ ScreenChange ResumeChange(const GameOrigin& origin, const HandInState& state, co
 void EndAttempt(const GameOrigin& origin, const EntryCarried& entry, const MultiDeaths& deaths, HandInState& state, ScreenRequest& request,
                 std::string why) {
     state.deathsWritten = true;
-    request.next = EndResume(origin.savePath, entry, deaths.count, origin.resume->atStart, origin.afterStart, std::move(why));
+    request.next = EndResume(origin.savePath, entry, deaths.Recorded(), origin.resume->atStart, origin.afterStart, std::move(why));
 }
 
 // The kinds of items in the list, what is inside others too, in the order they come.
@@ -375,7 +369,7 @@ K::SystemResult LeaveByMenu(K::MessageReader<Ui::UiAction> actions, K::Res<GameO
             // Not by the stage's rules (takesCarried): an attempt of a ResumeMatch plays the first installed stage until
             // the Match says which leg it is on, and its entry is in the save all the same.
             if (entry->inSave) {
-                const auto abandoned = RewriteSave(origin->savePath, [&](PlayerSave& save) { AbandonEntry(save, entry->request, GameInRecord(entry->counted, deaths->count)); });
+                const auto abandoned = RewriteSave(origin->savePath, [&](PlayerSave& save) { AbandonEntry(save, entry->request, deaths->Recorded()); });
                 if (!abandoned) {
                     leave->problem = "離れられません: " + SaveText(abandoned.error());
                     if (auto bindings = roots.GetMut<Ui::UiBindings>(kOverlay)) bindings->Set("leave_status", leave.Read().problem);
@@ -406,17 +400,18 @@ K::SystemResult LeaveByMenu(K::MessageReader<Ui::UiAction> actions, K::Res<GameO
 
 // Frame World, multiplayer: the own player's deaths (CountDeath on the copy the picture gives), on a stage that takes the
 // carried items. On any other a death is no one's: counted, it would go on to a settlement that comes late, or into the
-// next game.
+// next game. The first on another leg than the last one puts those of that leg with the earlier ones.
 K::SystemResult CountOwnDeaths(K::Query<K::Read<PW::Owner>, K::Read<PW::PlayerCombat>> players, K::Res<PW::LocalUser> user,
-                               K::Res<GameOrigin> origin, K::ResMut<MultiDeaths> deaths) {
+                               K::Res<GameOrigin> origin, K::Res<ClientView> sim, K::ResMut<MultiDeaths> deaths) {
     if (origin->screen != Screen::MultiGame || !origin->takesCarried) return {};
     players.ForEach([&](K::EntityId, const PW::Owner& owner, const PW::PlayerCombat& combat) {
         if (owner.userId != user->userId) return;
-        std::uint64_t seen = deaths.Read().respawnSeen;
-        if (PW::CountDeath(combat, seen)) {
-            deaths->respawnSeen = seen;
-            ++deaths->count;
-        }
+        const MultiDeaths& before = deaths.Read();
+        const EntryLeg leg = LegOf(*origin, *sim);
+        const bool sameLeg = before.leg.world == leg.world;
+        std::uint64_t seen = sameLeg ? before.respawnSeen : 0;
+        if (!PW::CountDeath(combat, seen)) return;
+        deaths.Get() = MultiDeaths{leg, before.On(leg.world) + 1, seen, sameLeg ? before.earlier : before.Recorded()};
     });
     return {};
 }
@@ -483,14 +478,12 @@ K::SystemResult HandIn(K::Res<GameOrigin> origin, K::Res<ClientView> sim, K::Res
                 return {};
             }
             entry->inSave = true;
-            // Here, not when the entry was made: it is made as the room is entered, on a stage that may not count.
-            entry->counted = origin->counts;
         }
         HandInState& asked = state.Get();
         asked.sent = true;
         asked.firstSent = now;
         asked.lastSent = now;
-        asked.sends = 1;
+        ++asked.sends;
         return {};
     }
     const HandInState& asked = state.Read();
@@ -506,9 +499,9 @@ K::SystemResult HandIn(K::Res<GameOrigin> origin, K::Res<ClientView> sim, K::Res
 }
 
 // Frame World, multiplayer: a receipt of this game's request ends the sends. The first one this game has is taken
-// into the save in one write (TakeReceipt: the carried list emptied, the refused entries to the stash, one more game if it is in the
-// record, the entry received); a later one changes nothing (nor one after the player left: the entry is cleared, what the save
-// carries stays). A write that fails leaves the game, the entry kept (the Match keeps the player; the next start joins
+// into the save in one write (TakeReceipt: the carried list emptied, the refused entries to the stash, the entry received, its
+// leg reached); of a later one only a leg not reached yet is written (ReachLeg), and nothing of one after the player left (the
+// entry is cleared, what the save carries stays). A write that fails leaves the game, the entry kept (the Match keeps the player; the next start joins
 // again and takes the receipt then).
 K::SystemResult WriteReceipt(K::Res<GameOrigin> origin, K::Res<ClientView> sim, K::Res<LeaveState> leave, K::ResMut<EntryCarried> entry,
                             K::ResMut<HandInState> state, K::ResMut<ScreenRequest> request) {
@@ -520,14 +513,22 @@ K::SystemResult WriteReceipt(K::Res<GameOrigin> origin, K::Res<ClientView> sim, 
         state->answered = true;
         state->joined = true;
     }
-    if (entry.Read().receipt) return {};
     const EntryCarried& entered = entry.Read();
-    const auto written = RewriteSave(origin->savePath, [&](PlayerSave& save) { TakeReceipt(save, entered.request, entered.items, sim->receipt->refused, GameInRecord(entered.counted, 0).games); });
+    const EntryLeg leg = LegOf(*origin, *sim);
+    if (entered.receipt && entered.leg == leg) return {};
+    const auto written = RewriteSave(origin->savePath, [&](PlayerSave& save) {
+        if (entered.receipt) {
+            ReachLeg(save, entered.request, leg);
+        } else {
+            TakeReceipt(save, entered.request, entered.items, sim->receipt->refused, leg);
+        }
+    });
     if (!written) {
         LeaveGame(request.Get(), "記録を書けません: " + SaveText(written.error()));
         return {};
     }
     entry->receipt = true;
+    entry->leg = leg;
     return {};
 }
 
@@ -542,7 +543,9 @@ K::SystemResult WriteReceipt(K::Res<GameOrigin> origin, K::Res<ClientView> sim, 
 // (ClientView::teamWait), waiting for them (HandInState::round: the Waiting page); on a leg that takes nothing, whose Match
 // answered what HandIn asked about, there, wearing what it carried out. Not in a later raid than its own: the Match
 // says with the settlement that it may leave. Either way the round's box is shown on that next leg.
-K::SystemResult WriteOutcome(K::Res<GameOrigin> origin, K::Res<ClientView> sim, K::ResMut<EntryCarried> entry, K::Res<MultiDeaths> deaths,
+// The settlement of an earlier Match World (it did not come before the team went on) with which the player goes on here
+// (CarriedOut::goesOn): on the same connection, with a new entry.
+K::SystemResult WriteOutcome(K::Res<GameOrigin> origin, K::Res<ClientView> sim, K::ResMut<EntryCarried> entry, K::ResMut<MultiDeaths> deaths,
                             K::Res<LeaveState> leave, K::ResMut<GatewayClient> gateway, K::ResMut<HandInState> state,
                             K::ResMut<WornSave> worn, K::ResMut<ReturnedRound> returned, K::ResMut<ScreenRequest> request) {
     if (origin->screen != Screen::MultiGame || request.Read().next || leave->started || state.Read().settled || !sim->outcome) return {};
@@ -564,12 +567,12 @@ K::SystemResult WriteOutcome(K::Res<GameOrigin> origin, K::Res<ClientView> sim, 
     const EntryCarried& entered = entry.Read();
     if (out.request != entered.request) return {};
     const auto written = RewriteSave(origin->savePath, [&](PlayerSave& save) {
-        SettleMultiGame(save, entered.receipt, entered.items, out.refused, out.items, GameInRecord(entered.counted, deaths->count));
+        SettleMultiGame(save, entered.receipt, entered.items, out, deaths->Recorded());
     });
     HandInState& now = state.Get();
     now.settled = true;
     now.deathsWritten = written.has_value();
-    const bool stays = (sim->teamWait && !sim->left) || !origin->takesCarried;
+    const bool stays = StaysInMatch(out, *sim, origin->takesCarried);
     if (!written || (!stays && !after)) {
         const std::string ended = failed ? "撤離できませんでした。" : "対戦が終わりました。";
         std::string said = ended + (written ? std::string("記録しました") : "記録できません: " + SaveText(written.error()));
@@ -588,7 +591,15 @@ K::SystemResult WriteOutcome(K::Res<GameOrigin> origin, K::Res<ClientView> sim, 
     entry->inSave = false;
     RoundSummary round{.title = failed ? "撤離できませんでした" : "撤離しました", .cause = out.report.cause, .seconds = out.report.seconds,
                        .playersKilled = out.report.playersKilled, .items = ItemsOf(failed ? out.report.lost : written->body.items),
-                       .deaths = deaths->count, .record = "記録しました", .recorded = true};
+                       .deaths = deaths->On(out.world), .record = "記録しました", .recorded = true};
+    if (out.goesOn) {
+        entry.Get() = NewEntry();
+        deaths.Get() = MultiDeaths{};
+        // The sends go on counting: the Sim World sends for each new count.
+        now = HandInState{.sends = now.sends, .joined = true};
+        returned->round = std::move(round);
+        return {};
+    }
     if (stays) {
         if (origin->takesCarried) {
             now.round = std::move(round);
@@ -642,19 +653,17 @@ K::SystemResult GiveUpAttempt(K::Res<GameOrigin> origin, K::Res<EntryCarried> en
 }
 
 // Frame World, multiplayer, Main/Last: a game left otherwise than by its settlement or a leave that wrote them (the
-// connection's end, a failure) writes its deaths into the record (one write, the rest as it is), if it is in the record. A game built again
+// connection's end, a failure) writes its deaths that are in the record (one write, the rest as it is), also from a leg that
+// takes nothing: joined again there, it may still hold those of the raid it was cut off from. A game built again
 // for the same Match is not left, nor one that goes to ResumeMatch (its deaths go along). A write that fails is logged
 // and said after the next screen's status; it is not tried again.
-K::SystemResult WriteDeathsOnLeave(K::Res<GameOrigin> origin, K::Res<EntryCarried> entry, K::ResMut<ScreenRequest> request, K::Res<MultiDeaths> deaths,
+K::SystemResult WriteDeathsOnLeave(K::Res<GameOrigin> origin, K::ResMut<ScreenRequest> request, K::Res<MultiDeaths> deaths,
                                    K::ResMut<HandInState> state) {
     const std::optional<ScreenChange>& next = request.Read().next;
-    if (origin->screen != Screen::MultiGame || !origin->takesCarried || !entry->counted || !next || next->screen == Screen::MultiGame ||
-        next->screen == Screen::ResumeMatch) {
-        return {};
-    }
-    if (state.Read().settled || state.Read().deathsWritten || deaths->count == 0) return {};
+    if (origin->screen != Screen::MultiGame || !next || next->screen == Screen::MultiGame || next->screen == Screen::ResumeMatch) return {};
+    if (state.Read().settled || state.Read().deathsWritten || deaths->Recorded() == 0) return {};
     state->deathsWritten = true;
-    const std::uint64_t count = deaths->count;
+    const std::uint64_t count = deaths->Recorded();
     const auto written = RewriteSave(origin->savePath, [count](PlayerSave& save) { save.record.deaths += count; });
     if (!written) {
         LogSaveFailure("the game's deaths", written.error());
@@ -847,7 +856,7 @@ void PrepareGameEnd(K::World& world, const ScreenChange& change) {
     world.SetResource(SoloEntry{change.carried});
     world.SetResource(change.entry.value_or(EntryCarried{}));
     world.SetResource(HandInState{});
-    world.SetResource(MultiDeaths{change.deaths, change.deathSeen});
+    world.SetResource(change.deaths);
     world.SetResource(LeaveState{});
 }
 
