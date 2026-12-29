@@ -22,6 +22,7 @@ inline constexpr std::string_view kAddRow = "data.add_row";
 inline constexpr std::string_view kRemoveRow = "data.remove_row";
 inline constexpr std::string_view kSetChance = "data.set_chance";
 inline constexpr std::string_view kCopy = "data.copy";
+inline constexpr std::string_view kRemove = "data.remove";
 inline constexpr std::string_view kCheck = "data.check";
 inline constexpr std::string_view kSave = "data.save";
 } // namespace op

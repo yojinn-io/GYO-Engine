@@ -47,7 +47,13 @@ const Table<Merchant>& MerchantFields() {
 
 } // namespace
 
-data::RecordNote MerchantRecord() { return {.files = MerchantList(), .id = "id", .title = "name", .fields = MerchantFields().Notes()}; }
+data::RecordNote MerchantRecord() {
+    return {.files = MerchantList(),
+            .added = data::RecordNote::New{.file = "merchants/{id}/merchant.json", .type = "text", .id = "object_fps_pvp.merchant.{id}"},
+            .id = "id",
+            .title = "name",
+            .fields = MerchantFields().Notes()};
+}
 
 const Merchant* MerchantContent::Find(const std::string_view id) const {
     const auto found = std::find_if(merchants.begin(), merchants.end(), [&](const Merchant& merchant) { return merchant.id == id; });

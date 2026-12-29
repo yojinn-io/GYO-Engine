@@ -27,6 +27,12 @@ constexpr float kStill = 1.0F;
 
 const std::string& IdOf(const Entry& entry) { return entry.id.empty() ? entry.name : entry.id; }
 
+// Of the button that was just drawn, which stays in sight; where there is no room it is moved.
+bool BeginPopupUnder(const char* const name) {
+    ImGui::SetNextWindowPos({ImGui::GetItemRectMin().x, ImGui::GetItemRectMax().y + ImGui::GetStyle().ItemSpacing.y}, ImGuiCond_Appearing);
+    return ImGui::BeginPopup(name);
+}
+
 } // namespace
 
 DataWindow::DataWindow(std::shared_ptr<const Project> project, Workspace workspace)
@@ -156,9 +162,7 @@ std::string DataWindow::UndoneIn() const {
     const std::string& place = Place();
     if (Document().CanUndo(place)) return place;
     const std::string& index = ShownKind().index;
-    const auto copies = copies_.find(index);
-    const bool isLast = copies != copies_.end() && copies->second.made > 0 && copies->second.paths[copies->second.made - 1] == place;
-    return isLast && Document().CanUndo(index) ? index : std::string();
+    return Document().LastIn(index) == place ? index : std::string();
 }
 
 std::string DataWindow::RedoneIn() const { return Document().CanRedo(Place()) ? Place() : std::string(); }
@@ -167,7 +171,6 @@ void DataWindow::Undo() {
     EndEdit();
     const std::string path = UndoneIn();
     if (path.empty() || !session_.documents.Undo(path)) return;
-    if (const auto copies = copies_.find(path); copies != copies_.end()) --copies->second.made;
     Changed();
 }
 
@@ -175,7 +178,6 @@ void DataWindow::Redo() {
     EndEdit();
     const std::string path = RedoneIn();
     if (path.empty() || !session_.documents.Redo(path)) return;
-    if (const auto copies = copies_.find(path); copies != copies_.end()) ++copies->second.made;
     Changed();
 }
 
@@ -256,10 +258,6 @@ bool DataWindow::Copy(const Entry& entry) {
         writer.String(newId_);
     });
     if (!notCopied_.empty()) return false;
-    Copies& copies = copies_[index];
-    copies.paths.resize(copies.made);
-    copies.paths.push_back(session_.changed);
-    ++copies.made;
     return GoTo(session_.changed);
 }
 
@@ -360,7 +358,13 @@ std::optional<Use> DataWindow::DrawRecord(const Gui::Speech& speech, const Entry
     Gui::Title(Document().All().TitleOf(entry));
     Gui::ColoredWrapped(color::kMuted, speech(entry.kind->label) + "  " + IdOf(entry) + "  " + entry.path);
     if (const char* const state = StateOf(entry.path)) Gui::Colored(color::kWarning, speech(state));
-    if (!entry.kind->newFile.empty() && entry.content && DrawCopy(speech, entry)) return std::nullopt;
+    if (!entry.kind->newFile.empty() && entry.content) {
+        if (DrawCopy(speech, entry)) return std::nullopt;
+        ImGui::SameLine();
+        std::optional<Use> used;
+        if (DrawRemove(speech, entry, used)) return std::nullopt;
+        if (used) return GoTo(used->path, used->member) ? std::nullopt : used;
+    }
     Problems own;
     for (const Problem& problem : problems_) {
         if (problem.path != entry.path) continue;
@@ -417,7 +421,7 @@ bool DataWindow::DrawCopy(const Gui::Speech& speech, const Entry& entry) {
         notCopied_.clear();
         ImGui::OpenPopup("copy");
     }
-    if (!ImGui::BeginPopup("copy")) return false;
+    if (!BeginPopupUnder("copy")) return false;
     Gui::Colored(color::kMuted, speech("data.new_id"));
     if (ImGui::IsWindowAppearing()) ImGui::SetKeyboardFocusHere();
     const bool entered = ImGui::InputText("##new_id", &newId_, ImGuiInputTextFlags_EnterReturnsTrue | ImGuiInputTextFlags_AutoSelectAll);
@@ -429,6 +433,35 @@ bool DataWindow::DrawCopy(const Gui::Speech& speech, const Entry& entry) {
     if (isMade) ImGui::CloseCurrentPopup();
     ImGui::EndPopup();
     return isMade;
+}
+
+bool DataWindow::DrawRemove(const Gui::Speech& speech, const Entry& entry, std::optional<Use>& used) {
+    if (ImGui::Button((speech("data.remove") + "###remove").c_str())) {
+        notRemoved_.clear();
+        ImGui::OpenPopup("remove");
+    }
+    if (!BeginPopupUnder("remove")) return false;
+    bool isRemoved = false;
+    if (!Document().All().UsesOf(entry).empty()) {
+        Gui::Colored(color::kError, speech("data.remove_used"));
+        used = DrawUses(speech, entry);
+    } else {
+        ImGui::TextUnformatted(speech("data.remove_asks", {{"name", Document().All().TitleOf(entry)}}).c_str());
+        Gui::Colored(color::kWarning, speech("data.remove_saves", {{"id", IdOf(entry)}}));
+        Gui::Colored(color::kMuted, speech("data.remove_file"));
+        Gui::Colored(color::kMuted, speech("data.remove_undo", {{"kind", speech(entry.kind->label)}, {"key", std::string(Gui::kCommandKey)}}));
+        if (!notRemoved_.empty()) {
+            Gui::Colored(color::kError, speech("data.cannot_change"));
+            Gui::Colored(color::kMuted, notRemoved_);
+        }
+        if (ImGui::Button((speech("data.remove_now") + "###remove_now").c_str())) {
+            notRemoved_ = Do(op::kRemove, entry, [](Json::Writer&) {});
+            isRemoved = notRemoved_.empty();
+        }
+    }
+    if (isRemoved || used) ImGui::CloseCurrentPopup();
+    ImGui::EndPopup();
+    return isRemoved;
 }
 
 void DataWindow::DrawKind(const Gui::Speech& speech, const RecordKind& kind) {
