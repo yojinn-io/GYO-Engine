@@ -750,7 +750,7 @@ TEST_CASE("world: linked state: a state that cannot be is refused, by its object
     };
     const std::vector<Refused> all{
         {with("1"), "state", "state: wrong kind (expected Object", false},
-        {with("{}"), "state", "of", false},
+        {with("{}"), "state.of", "missing member of", false},
         {with(R"({"of": 0})"), "state.of", "of is not 1 to 99999", false},
         {with(R"({"of": 1, "inverted": true})"), "state.inverted", "takes no 'inverted'", false},
         {with(R"({"of": 99})"), "state.of", "state.of: no object 99", true},
@@ -767,7 +767,7 @@ TEST_CASE("world: linked state: a state that cannot be is refused, by its object
         const auto wrong = WrongWith(refused.objects);
         REQUIRE_MESSAGE(wrong.has_value(), "[ls-refused]");
         CHECK_MESSAGE(wrong->object == 9, "[ls-refused] the object");
-        if (refused.member != "state" || refused.words) CHECK_MESSAGE(wrong->member == refused.member, "[ls-refused] the member: " << wrong->member);
+        CHECK_MESSAGE(wrong->member == refused.member, "[ls-refused] the member: " << wrong->member);
         CHECK_MESSAGE(wrong->detail.find(refused.says) != std::string::npos, "[ls-refused] " << wrong->detail);
         CHECK_MESSAGE(wrong->detail.starts_with("object 3 (id 9): kind 'switches': "), "[ls-refused] " << wrong->detail);
         CHECK_MESSAGE(wrong->message.has_value() == refused.words, "[ls-refused] the editor's words");

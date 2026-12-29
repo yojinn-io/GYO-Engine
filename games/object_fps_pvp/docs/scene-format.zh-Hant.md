@@ -122,7 +122,7 @@ Game 只讀這個檔；之後的 scene 編輯工具只寫這個檔，兩邊只�
 
 | 寫錯 | 訊息的例子 |
 |---|---|
-| `of` 缺、不是 1～99 999；有別的成員 | `of is not 1 to 99999` |
+| `of` 缺、不是 1～99 999；有別的成員 | `missing member of`；`of is not 1 to 99999`；`takes no 'inverted'` |
 | 自己沒有開和關 | `state: 'chests' is not on or off` |
 | 沒有那個物件；指到自己 | `state.of: no object 99`；`state.of: it is the object itself` |
 | 對方沒有開和關 | `state.of: 'chests' is not on or off` |

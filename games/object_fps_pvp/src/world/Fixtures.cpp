@@ -429,8 +429,8 @@ SceneKind SwitchesKind() {
     // In OnOffEvent's and OnOffAction's order.
     kind.events = {{"turned_on", {"オンになった", "Turned on"}}, {"turned_off", {"オフになった", "Turned off"}}};
     kind.actions = {{"toggle", {"切り替える", "Toggle"}}, {"turn_on", {"オンにする", "Turn on"}}, {"turn_off", {"オフにする", "Turn off"}}};
-    // Its components are the core's, as a chest's, and what turns it is what turns all that is on or off (RegisterOnOff).
-    kind.build = [](O::WorldSetup&) {};
+    // How it is and what turns it are those of all that is on or off (RegisterOnOff).
+    kind.build = [](O::WorldSetup& setup) { setup.Registrar().Component<SwitchLight>({.name = "SwitchLight"}); };
     kind.readScene = &ReadSwitch;
     return kind;
 }

@@ -85,6 +85,17 @@ const Kept kKeptFixtures[] = {
      11228974982380774156ULL},
 };
 
+// Computed from what the reader hashed before a switch could have the state of another.
+const Kept kKeptSwitches[] = {
+    {"a switch, every member", "switches",
+     R"({"at": [3.3, 1.1, 8.7], "yaw": -1.7, "size": [0.2, 0.3, 0.1], "color": [0.4, 0.3, 0.2], "color_on": [0.1, 0.9, 0.2], "starts_on": true,
+         "reach": 2.7})",
+     7273937627633271756ULL},
+    {"a switch without its reach, off", "switches",
+     R"({"at": [3.3, 1.1, 8.7], "yaw": -1.7, "size": [0.2, 0.3, 0.1], "color": [0.4, 0.3, 0.2], "color_on": [0.1, 0.9, 0.2], "starts_on": false})",
+     11884109158692979886ULL},
+};
+
 const Kept kKeptMonsters[] = {
     {"a monster point that brings out another", "monsters", R"({"at": [4.4, 0.1, -2.7], "yaw": -1.3, "spawn": "second", "respawn": {"seconds": 7.3}})",
      2138073788306241923ULL},
@@ -110,6 +121,10 @@ TEST_CASE("world: scene fields: each kind reads its data as it did before its ta
 
 TEST_CASE("world: scene fields: each fixture reads its data as it did before its table: the scene digest is the one kept") {
     CheckKept(kKeptFixtures, 13416182420742089259ULL);
+}
+
+TEST_CASE("world: scene fields: a switch that has no other's state is compared as before there was any: the scene digest is the one kept") {
+    CheckKept(kKeptSwitches, 17857011354066843420ULL);
 }
 
 TEST_CASE("world: scene fields: a monster point reads its data as it did before its table: the scene digest is the one kept") {
