@@ -992,8 +992,9 @@ PlayerCombat FreshCombat(const sim::CharacterStats& stats, const std::uint32_t l
 }
 
 // The Match (and a Local World), where the death rules respawn the dead (else JudgeRounds ends their round): a dead
-// player reappears after the rules' time at the farthest free spawn, with its items: each weapon's magazine full (no rounds taken from its stacks) and its timing cleared (its default weapon's
-// too, on the player), and ActiveItem on the first slot that holds a weapon (0: none, its default weapon).
+// player reappears after the rules' time at the farthest free spawn, with its items: each weapon's magazine full where
+// those rules say so (refill_magazines; no rounds taken from its stacks), its timing cleared (its default weapon's too,
+// on the player), and ActiveItem on the first slot that holds a weapon (0: none, its default weapon).
 K::SystemResult RespawnPlayers(K::Query<K::Write<PlayerBody>, K::Write<PlayerCombat>, K::Write<HitLog>, K::Read<CharacterKindId>> players,
                                K::Query<K::Write<N::DiffHistory<HitLog>>> hitHistories, K::Query<K::Write<PartHealth>> partHealths,
                                K::Query<K::Write<ActiveItem>> active, HeldQuery held, ItemQuery items,
@@ -1043,8 +1044,7 @@ K::SystemResult RespawnPlayers(K::Query<K::Write<PlayerBody>, K::Write<PlayerCom
                 if (!weapon) continue;
                 if (auto timing = timings.GetMut<WeaponTiming>(item); timing && !(timing.Read() == WeaponTiming{})) timing.Get() = WeaponTiming{};
                 auto magazine = magazines.GetMut<Magazine>(item);
-                // A magazine worn is a copy of the save's: it stays as the save has it.
-                if (!rules->tables.entry.Wears() && weapon->magazine && magazine && magazine.Read().rounds != weapon->magazine->capacity) magazine->rounds = weapon->magazine->capacity;
+                if (rules->tables.death.refillMagazines && weapon->magazine && magazine && magazine.Read().rounds != weapon->magazine->capacity) magazine->rounds = weapon->magazine->capacity;
             }
         }
         const ActiveItem first = ActiveItem::Holding(FirstWeaponSlot(*rules, holding));
@@ -1630,11 +1630,16 @@ K::SystemResult EndLeg(K::Res<LegEnd> leg, K::Res<GameRules> rules, K::Res<Seate
 // leg due (once) when a round was settled and no connected user is still in one. One that is connected and not seated
 // yet is still in one. One that is away (a vacant seat) is waited for until the rules' away_seconds since its connection
 // ended are over -- long over already, it is not waited for anew -- and has failed then. The next leg waits for the users
-// connected.
+// connected. It is the one after this leg when a round here was extracted (its player may be gone since), and those that failed
+// go on with the others; when all failed, the one the expedition says (NextLeg::afterFailure). With none the match goes
+// nowhere: every connection is let go instead (LeftMatch, once for each Client World: also one that comes back later for its
+// settlement, once it can hear it: net's PeerReady).
 K::SystemResult MoveOnTogether(K::Res<GameRules> rules, K::Res<WT::Tick> tick, K::Res<WT::FixedTime> fixed,
                                K::Res<SeatedPlayers> seated, K::Res<MatchSeats> seats, K::Query<K::Read<N::Peer>> peers,
-                               K::ResMut<MatchInfo> info, K::ResMut<NextLeg> next, K::MessageWriter<EndRound> ends) {
+                               K::ResMut<MatchInfo> info, K::ResMut<NextLeg> next, K::MessageWriter<EndRound> ends,
+                               K::MessageReader<N::PeerReady> ready, K::MessageWriter<LeftMatch> lefts) {
     if (!seated->waitsForTeam) return {};
+    for (const N::PeerReady* peer : ready.Read()) next->hearing.insert(peer->peer);
     std::set<std::uint64_t> connected;
     peers.ForEach([&](K::EntityId, const N::Peer& peer) {
         if (!HasLeft(*seats, peer.userId)) connected.insert(peer.userId);
@@ -1656,6 +1661,20 @@ K::SystemResult MoveOnTogether(K::Res<GameRules> rules, K::Res<WT::Tick> tick, K
         }
     }
     if (awaited) return {};
+    const bool extracted = std::ranges::any_of(seated->settled, [](const auto& user) {
+        return std::ranges::any_of(user.second, [](const auto& settlement) { return settlement.second.result == RoundResult::Extracted; });
+    });
+    if (!extracted) {
+        if (!next.Read().afterFailure) {
+            peers.ForEach([&](const K::EntityId id, const N::Peer& peer) {
+                if (HasLeft(*seats, peer.userId) || !next.Read().hearing.contains(id)) return;
+                next->hearing.erase(id);
+                lefts.Send(LeftMatch{id});
+            });
+            return {};
+        }
+        next->to = next.Read().afterFailure;
+    }
     next->due = true;
     next->expect.assign(connected.begin(), connected.end());
     return {};
@@ -2836,7 +2855,14 @@ void BuildWorld(O::WorldSetup& setup, const WorldOptions& options, const WorldEn
         const std::uint64_t moves = options.expedition ? options.expedition->moves : 0;
         world.SetResource(LootSeed{end == WorldEnd::Client ? 0 : LootSeedOf(options.lootSeed, moves)});
         if (end == WorldEnd::Match) world.SetResource(PlayerNames{options.playerNames});
-        world.SetResource(NextLeg{.exists = end == WorldEnd::Match && options.movesOn, .due = false, .expect = {}});
+        NextLeg next;
+        next.exists = end == WorldEnd::Match && options.movesOn;
+        if (options.expedition) {
+            const ExpeditionContent& expedition = options.content->expeditions[options.expedition->expedition];
+            next.to = LegAfter(expedition, options.expedition->leg);
+            next.afterFailure = expedition.afterFailure;
+        }
+        world.SetResource(std::move(next));
         if (end != WorldEnd::Local) {
             world.SetResource(ThisLeg{WorldLeg{0, arena.id, options.content->rules.teamRules[options.teamRules].id,
                                                options.content->rules.stages[options.stage].id}});
@@ -2932,17 +2958,16 @@ O::WorldDescription Describe(WorldOptions options, const N::NetRole role) {
 
 O::WorldDescription MatchWorld(WorldOptions options) { return Describe(std::move(options), N::NetRole::Server); }
 
-Base::Result<bool, O::OrchestrationError> MoveOnToNextLeg(O::Product& product, const GameContent& content, ExpeditionProgress& progress) {
+Base::Result<bool, O::OrchestrationError> MoveOnToNextLeg(O::Product& product, ExpeditionProgress& progress) {
     const K::World& world = std::as_const(product.World("Game").GetWorld());
     const NextLeg* next = world.Resource<NextLeg>();
     if (next == nullptr || !next->due) return false;
     // What the World still holds would be lost with it: a settlement sent in a frame without a step, for one.
     if (const auto* outbox = world.Resource<N::NetOutbox>(); outbox != nullptr && !outbox->messages.empty()) return false;
-    const std::optional<std::size_t> after = LegAfter(content.expeditions[progress.expedition], progress.leg);
-    GYO_ASSERT(after.has_value() && "NextLeg is due only when the expedition has a leg after this one");
+    GYO_ASSERT(next->to.has_value() && "NextLeg is due only with a leg to go to");
     // The description reads progress as it builds the World: moved on first, put back when it cannot be built.
     ExpeditionProgress before = progress;
-    progress.leg = *after;
+    progress.leg = *next->to;
     ++progress.moves;
     progress.expectUsers = next->expect;
     const SeatedPlayers& seated = *world.Resource<SeatedPlayers>();

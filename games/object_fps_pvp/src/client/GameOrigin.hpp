@@ -30,6 +30,9 @@ struct GameOrigin final {
     // Whether the game takes the carried items from the save (the stage's entry rules), and so writes back what the
     // player has when it ends: not, it neither reads nor hands in, nor writes the save in any way.
     bool takesCarried = false;
+    // Whether it is in the player's record (world::CountsInRecord). Multiplayer: of the stage played; what a game's end
+    // writes goes by what its entry noted (EntryCarried::counted).
+    bool counts = false;
     // Whether the player wears a copy of the save's carried items (the same rules): the save is read and never written back.
     bool wearsCarried = false;
     std::string expedition;  // the screen's (ScreenChange::expedition): the single player's room comes back to it
