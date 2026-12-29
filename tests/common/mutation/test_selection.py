@@ -656,9 +656,11 @@ class Generated(Case):
                 head = self.repo.commit({"src/lib.cpp": LIBRARY.replace("count > 2 &&", "count > 3 &&")})
                 with mock.patch.object(selection, "recorded", lambda root: killed):
                     result = selection.select(self.repo.repository, base, head, model(extra_targets=[far]), snapshot={},
-                                              settings_={**SETTINGS, "file_targets": {"src/lib.cpp": {"target": named}}})
+                                              settings_={**SETTINGS, "file_targets": {
+                                                  "src/lib.cpp": {"target": named, "platforms": [sys.platform]}}})
                 [auto] = result.auto["mutants"]
-                self.assertEqual((auto["target"], auto.get("other_targets")), ("t_tests", others))
+                self.assertEqual((auto["target"], auto.get("other_targets"), auto["platforms"]),
+                                 ("t_tests", others, [sys.platform]))
                 self.assertEqual((result.checked_by, result.outside_tests), ({"src/lib.cpp": checked}, outside))
                 self.assertEqual(auto["first_cases"], ["Gamma [tag]"] + (["far"] if others else []))
 

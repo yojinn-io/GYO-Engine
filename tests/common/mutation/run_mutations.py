@@ -13,7 +13,7 @@ scripts (a source guard, or a script that drives a built probe); with a
 "target" as well, that target is built first, and with "then" (a list of commands) as well, those run in turn while
 all before them passed: the other tests that check its file. A generated mutant may have "other_targets" (test
 executables that check its file too): all are built, and each runs only when those before it passed, so the mutant
-survives only them all; its timeout is for each. A mutant with "platforms" (prefixes
+survives only them all; its timeout is for each run. A mutant with "platforms" (prefixes
 of sys.platform, such as "win32", "darwin", "linux") runs only there: it
 mutates code that is compiled on those platforms only, and elsewhere it is
 reported as skipped and left out of the count. A catalog with a top-level "build" (a name of
