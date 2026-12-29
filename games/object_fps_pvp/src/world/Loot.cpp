@@ -25,7 +25,7 @@ namespace {
 struct LootFileTables final {
     ItemTables items;
     std::span<const LootTable> before;
-    std::span<const UnreadTable> unread;
+    std::span<const UnreadRecord> unread;
 };
 template <typename Fields>
 using Table = data::FieldTable<Fields, LootFileTables>;
@@ -159,14 +159,10 @@ std::optional<std::uint32_t> FindLootTable(const std::span<const LootTable> tabl
     return static_cast<std::uint32_t>(found - tables.begin());
 }
 
-std::uint32_t LootTableNamed(const std::span<const LootTable> tables, const std::span<const UnreadTable> unread, const std::string_view id,
+std::uint32_t LootTableNamed(const std::span<const LootTable> tables, const std::span<const UnreadRecord> unread, const std::string_view id,
                              const std::string& missing) {
     if (const auto found = FindLootTable(tables, id)) return *found;
-    const auto unreadOf = [&](const std::optional<std::string>& its) { return std::ranges::find(unread, its, &UnreadTable::id); };
-    auto its = unreadOf(std::string(id));
-    if (its == unread.end()) its = unreadOf(std::nullopt);
-    if (its != unread.end()) throw data::NotRead(its->because);
-    throw std::runtime_error(missing);
+    RefuseName(unread, id, missing);
 }
 
 namespace {
@@ -185,15 +181,6 @@ std::optional<std::vector<std::string>> ParseLootList(const std::string_view tex
     auto files = data::ReadOrRefuse(refusal, [&] { return data::ParseFileList(text, "tables", "loot table", "a loot table file"); });
     error = std::move(refusal.detail);
     return files;
-}
-
-// The id of a table that does not read (nullopt: it is no id).
-std::optional<std::string> IdOf(const std::string_view text) {
-    data::Refusal ignored;
-    return data::ReadOrRefuse(ignored, [&] {
-        const auto document = data::ParseDocument(text);
-        return data::ReadIdField(sim::kMaxContentIdBytes, data::Member(data::AsObject(document.Root(), "the loot table"), "id"), "id");
-    });
 }
 
 } // namespace

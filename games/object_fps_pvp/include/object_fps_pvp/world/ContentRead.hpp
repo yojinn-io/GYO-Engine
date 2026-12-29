@@ -33,8 +33,9 @@ struct ContentUnread final {
 struct ContentRead final {
     // None with a problem.
     std::optional<GameContent> content;
-    // In the order they were met. A weapon, an effect or an item stops the reading, as do the maps, the characters and the monsters'
-    // spawns; of the loot tables, the merchants and the scenes each is read, whatever the others are.
+    // In the order they were met. A weapon, an effect or an item stops the reading, as do the maps, the characters and the
+    // monsters' spawns (one whose loot table is wrong only waits for it); of the loot tables, the merchants and the scenes
+    // each is read, whatever the others are.
     std::vector<ContentProblem> problems;
     std::vector<ContentUnread> unread;
     // Each replaced file is in one of these, or in unread: read to its end, whether or not it is right;

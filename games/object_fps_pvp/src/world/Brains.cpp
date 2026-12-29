@@ -9,7 +9,7 @@ namespace object_fps_pvp::world {
 
 std::optional<std::vector<sim::Brain>> LoadBrains(const std::string& root, std::string& error) {
     std::vector<sim::Brain> brains;
-    const auto take = [&](const std::string_view text, std::string& wrong) {
+    const auto take = [&](const std::string&, const std::string_view text, std::string& wrong) {
         auto brain = sim::ParseBrain(text, wrong);
         if (!brain) return false;
         if (std::any_of(brains.begin(), brains.end(), [&](const sim::Brain& before) { return before.id == brain->id; })) {

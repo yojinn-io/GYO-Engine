@@ -8,6 +8,7 @@
 #include "object_fps_pvp/world/NetChannels.hpp"
 #include "object_fps_pvp/world/ItemTree.hpp"
 #include "object_fps_pvp/world/Brains.hpp"
+#include "object_fps_pvp/world/MonsterLoot.hpp"
 #include "object_fps_pvp/world/MonsterMind.hpp"
 #include "object_fps_pvp/world/MonsterStrike.hpp"
 #include "object_fps_pvp/world/Monsters.hpp"
@@ -26,6 +27,7 @@
 #include "world/ContentReading.hpp"
 #include "world/ContentText.hpp"
 #include "world/Corpses.hpp"
+#include "world/DespawnHeld.hpp"
 #include "world/Hurting.hpp"
 #include "world/ItemStates.hpp"
 #include "world/Wielding.hpp"
@@ -1153,17 +1155,6 @@ std::vector<RefusedEntry> ReceiptRefusals(const CarriedPlan& plan) {
     refused.reserve(plan.refused.size());
     for (const CarriedRefusal& refusal : plan.refused) refused.push_back(RefusedEntry{refusal.index, refusal.reason});
     return refused;
-}
-
-// Removes the items holder holds, each container's own first (deepest first): no item is left without an ItemIn while
-// it is not on the ground (inventory-i4-data declaration 4.8).
-void DespawnHeld(const K::EntityId holder, const HeldQuery& held, K::Despawn& despawn) {
-    if (const HeldItems* list = held.Get<HeldItems>(holder)) {
-        for (const K::EntityId item : *list) {
-            DespawnHeld(item, held, despawn);
-            despawn.Entity(item);
-        }
-    }
 }
 
 // A player departs (disconnect-keep-seat declaration 4.4; the user's decision Q4 A): the items it holds are removed,
@@ -2596,9 +2587,10 @@ bool ReadCharacters(ContentReading& reading, const std::vector<std::string>& lis
 
 // Each arena's scene, read with the kinds' table (each object's kind reads its data) once the tables its objects may name
 // are read. Two arenas of one scene have its problems once.
-void ReadScenes(ContentReading& reading, const std::vector<std::string>& list, const std::vector<UnreadTable>& unreadLoot, GameContent& content) {
+void ReadScenes(ContentReading& reading, const std::vector<std::string>& list, const std::vector<UnreadRecord>& unreadLoot,
+                const std::vector<UnreadRecord>& unreadSpawns, GameContent& content) {
     ContentRead& read = reading.Result();
-    const SceneTables tables{ItemTables{content.weapons, content.items}, content.loot, content.monsterSpawns, unreadLoot};
+    const SceneTables tables{ItemTables{content.weapons, content.items}, content.loot, content.monsterSpawns, unreadLoot, unreadSpawns};
     std::set<std::string> met;
     for (std::size_t a = 0; a < content.arenas.size(); ++a) {
         SceneContent& scene = content.scenes.emplace_back();
@@ -2660,10 +2652,10 @@ bool ReadAll(ContentReading& reading, const bool merchants, std::vector<std::str
     auto brains = LoadBrains(root, error);
     if (!brains) return reading.Stop(error);
     content.brains = std::move(*brains);
-    auto spawns = LoadMonsterSpawns(root, content.characters, content.brains, error);
+    auto spawns = ReadMonsterSpawns(reading, content.characters, content.brains, content.loot, loot.unread, error);
     if (!spawns) return reading.Stop(error);
-    content.monsterSpawns = std::move(*spawns);
-    ReadScenes(reading, list, loot.unread, content);
+    content.monsterSpawns = std::move(spawns->spawns);
+    ReadScenes(reading, list, loot.unread, spawns->unread, content);
     auto rules = LoadRules(root, error);
     if (!rules) return reading.Stop(error);
     content.rules = std::move(*rules);
@@ -3081,6 +3073,7 @@ void BuildWorld(O::WorldSetup& setup, const WorldOptions& options, const WorldEn
     RegisterMonsters(setup);
     RegisterMonsterStrikes(setup);
     RegisterMonsterMinds(setup);
+    RegisterMonsterLoot(setup);
     // What the scene's things are bound to and what is on or off, after every other registration.
     RegisterBindings(setup);
     RegisterOnOff(setup);

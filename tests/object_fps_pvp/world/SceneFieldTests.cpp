@@ -96,10 +96,12 @@ const Kept kKeptSwitches[] = {
      11884109158692979886ULL},
 };
 
+// Kept again when what a monster leaves came into a point's digest (monster_point/2): with that taken out, the digests
+// from before the table came back.
 const Kept kKeptMonsters[] = {
     {"a monster point that brings out another", "monsters", R"({"at": [4.4, 0.1, -2.7], "yaw": -1.3, "spawn": "second", "respawn": {"seconds": 7.3}})",
-     2138073788306241923ULL},
-    {"a monster point without its respawn", "monsters", R"({"at": [4.4, 0.1, -2.7], "yaw": 0.7, "spawn": "first"})", 5335302430545691135ULL},
+     6350851176750079015ULL},
+    {"a monster point without its respawn", "monsters", R"({"at": [4.4, 0.1, -2.7], "yaw": 0.7, "spawn": "first"})", 10101390946179423032ULL},
 };
 
 void CheckKept(const std::span<const Kept> objects, const std::uint64_t digestOfAll) {
@@ -128,7 +130,7 @@ TEST_CASE("world: scene fields: a switch that has no other's state is compared a
 }
 
 TEST_CASE("world: scene fields: a monster point reads its data as it did before its table: the scene digest is the one kept") {
-    CheckKept(kKeptMonsters, 18079047086926274014ULL);
+    CheckKept(kKeptMonsters, 2175222939566150997ULL);
 }
 
 TEST_CASE("world: scene fields: what the scene digest leaves out, the picture's, is read as it says") {
