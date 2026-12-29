@@ -19,6 +19,7 @@
 #include "engine/math/linear/Vec3.hpp"
 #include "engine/orchestration/Orchestration.hpp"
 
+#include <cstdint>
 #include <optional>
 #include <string_view>
 #include <utility>
@@ -43,7 +44,7 @@ void BuildInteractionFocus(O::WorldSetup& setup);
 [[nodiscard]] std::vector<DoorSnapshot> DoorsOf(K::World& world);
 [[nodiscard]] std::optional<K::EntityId> FocusOf(const K::World& world);
 // A door's answer to FaceOf: the key opens or shuts it; nothing said while the Match is not sending that door.
-[[nodiscard]] std::optional<ActionFace> DoorFace(K::World& world, K::EntityId id);
+[[nodiscard]] std::optional<ActionFace> DoorFace(K::World& world, K::EntityId id, std::uint32_t action);
 
 // Frame World: the doors' resource (in every screen, with the other Frame types), and their System (the game screen).
 void RegisterDoorViewTypes(O::WorldSetup& setup);

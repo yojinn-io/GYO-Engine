@@ -4,6 +4,7 @@
 // Messages are written by a test System where sdl_window writes them.
 #include <doctest/doctest.h>
 
+#include "../world/BindingSupport.hpp"
 #include "../world/ChestTestSupport.hpp"
 #include "../world/PortalRoomSupport.hpp"
 #include "../world/WorldTestSupport.hpp"
@@ -19550,4 +19551,110 @@ TEST_CASE("client: portal rooms: in the shipped trial arena the player sees into
     CHECK_MESSAGE((draws(out) && !draws(in)), "[portal-trial] in the room its doorway is seen, the shell's not");
     REQUIRE_MESSAGE(walk([&] { return feet().x < 300.0F; }), "[portal-trial] out: " << feet().x << ", " << feet().z);
     CHECK_MESSAGE((std::abs(feet().x - 5.0F) < 0.5F && feet().z > 10.0F), "[portal-trial] " << feet().x << ", " << feet().z);
+}
+
+// ---- What a scene's things are bound to (scene-binding declaration 8, SB-10 and SB-11): E says what it will do, and not
+// at what. The rooms are the world's tests' (BindingSupport.hpp), where the Match does what is said here.
+
+namespace {
+
+// The own player 1 m before a thing at (x, 0, z), looking at it.
+bool LookAtThing(Setup& setup, const float x, const float z, const std::uint32_t id) {
+    K::World& match = GameWorld(*setup.match);
+    match.GetMut<PW::PlayerBody>(PW::OwnPlayer(setup.Sim()))->feet = {x, 0.0F, z - 1.0F};
+    return FocusOn(setup, PW::SceneEntity(id));
+}
+
+} // namespace
+
+TEST_CASE("client: every kind that can be used says what E does at it; one bound to nothing says nothing") {
+    std::string objects;
+    std::uint32_t id = kThing;
+    int x = 2;
+    for (const Usable& usable : Usables()) {
+        objects += (objects.empty() ? "" : ", ") + Bound(id, usable.set, usable.dataAt(std::to_string(x), "4")) + ", " +
+                   Bound(id + 20, usable.set, usable.dataAt(std::to_string(x), "14"), R"({"used": []})");
+        ++id;
+        x += 2;
+    }
+    Setup setup(1, 4, 0, std::nullopt, {}, std::nullopt, {}, 0, {}, nullptr, BoundRoom(objects));
+    setup.Shown();
+    REQUIRE(TurnTo(setup, GameWorld(*setup.match), PW::OwnPlayer(setup.Sim()), 0.0F));
+    id = kThing;
+    x = 2;
+    for (const Usable& usable : Usables()) {
+        CAPTURE(usable.set);
+        REQUIRE(LookAtThing(setup, static_cast<float>(x), 4.0F, id));
+        CHECK_MESSAGE(FramesUntil(setup, [&] { return Prompt(setup) == usable.prompt; }, 60), "[pvp-bind-prompt] " << Prompt(setup));
+        REQUIRE(LookAtThing(setup, static_cast<float>(x), 14.0F, id + 20));
+        setup.Frames(5);
+        CHECK_MESSAGE(Prompt(setup).empty(), "[pvp-bind-prompt-none] " << Prompt(setup));
+        ++id;
+        x += 2;
+    }
+}
+
+TEST_CASE("client: a thing bound to others says what they will do: a door's line as the door stands, a chest's before a switch's; a switch shows whether it is on") {
+    const auto lever = [](const std::uint32_t id, const std::string& x, const std::string& acts) {
+        return Bound(id, "switches", SwitchData("[" + x + ", 0, 4]"), acts.empty() ? std::string() : R"({"used": [)" + acts + "]}");
+    };
+    const auto door = [](const std::string& action) { return R"({"target": 70, "action": ")" + action + R"("})"; };
+    const std::string chest = Bound(80, "chests", BoxAt("[9.2, 0, 4]", R"(, "slots": 12, "table": "known_crate", "name": "chest")"));
+    Setup setup(1, 4, 0, std::nullopt, {}, std::nullopt, {}, 0, {}, nullptr,
+                BoundRoom(FarDoor() + ", " + chest + ", " + lever(50, "2", door("open")) + ", " + lever(51, "4", door("close")) + ", " +
+                          lever(52, "6", door("toggle")) + ", " + lever(53, "8", R"({"target": 53, "action": "toggle"}, {"target": 80, "action": "search"})") +
+                          ", " + lever(56, "10.6", door("open") + R"(, {"target": 54, "action": "toggle"})") + ", " + lever(54, "12", "") + ", " + lever(55, "14", R"({"target": 54, "action": "turn_on"})")));
+    setup.Shown();
+    K::World& match = GameWorld(*setup.match);
+    const K::EntityId own = PW::OwnPlayer(setup.Sim());
+    REQUIRE(TurnTo(setup, match, own, 0.0F));
+    const auto says = [&](const float x, const std::uint32_t id, const std::string& prompt) {
+        REQUIRE(LookAtThing(setup, x, 4.0F, id));
+        setup.Frames(5);
+        CHECK_MESSAGE(Prompt(setup) == prompt, "[pvp-bind-prompt-target] " << id << ": " << Prompt(setup));
+    };
+    says(4.0F, 51, "");
+    says(6.0F, 52, "[E] 開ける");
+    says(2.0F, 50, "[E] 開ける");
+    // The door not sent: nothing is known of what would happen.
+    setup.Sim().Insert(PW::SceneEntity(kFarDoor), N::NotReceiving{});
+    says(2.0F, 50, "");
+    REQUIRE(static_cast<bool>(setup.Sim().Remove<N::NotReceiving>(PW::SceneEntity(kFarDoor))));
+    TapE(setup);
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return IsOpen(setup.Sim(), kFarDoor); }), "E opens what it says");
+    says(2.0F, 50, "");
+    says(4.0F, 51, "[E] 閉める");
+    says(6.0F, 52, "[E] 閉める");
+    // The first of two has nothing to do, the door being open: the second's line.
+    says(10.6F, 56, "[E] スイッチを入れる");
+    // Where a search may not be done the lever at the chest still turns: it says so, and does not speak of a search.
+    bool& items = setup.Sim().ResourceMut<PW::GameRules>()->tables.playerActions.dropAndTakeItems;
+    REQUIRE(std::exchange(items, false));
+    says(8.0F, 53, "[E] スイッチを入れる");
+    setup.Sim().ResourceMut<PW::GameRules>()->tables.playerActions.dropAndTakeItems = true;
+
+    // A switch: its lines, and its color in the picture.
+    const auto color = [&] { return setup.Client().Get<GYO::Engine::Render::Mesh3d>(PW::SceneEntity(54))->color; };
+    const GYO::Engine::Render::Color8 off = color();
+    says(14.0F, 55, "[E] スイッチを入れる");
+    says(12.0F, 54, "[E] スイッチを入れる");
+    TapE(setup);
+    CHECK_MESSAGE(FramesUntil(setup, [&] { return Prompt(setup) == "[E] スイッチを切る"; }, 120), "[pvp-switch-prompt] " << Prompt(setup));
+    CHECK_MESSAGE((color() == GYO::Engine::Render::Color8{0, 255, 0, 255}), "[pvp-switch-shown] on");
+    says(14.0F, 55, "");
+    says(12.0F, 54, "[E] スイッチを切る");
+    setup.Sim().Insert(PW::SceneEntity(54), N::NotReceiving{});
+    says(12.0F, 54, "");
+    REQUIRE(static_cast<bool>(setup.Sim().Remove<N::NotReceiving>(PW::SceneEntity(54))));
+    TapE(setup);
+    CHECK_MESSAGE(FramesUntil(setup, [&] { return color() == off; }, 120), "[pvp-switch-shown] off again");
+
+    // The lever at the chest beside it: the chest's page, of the chest's name, with the chest's items.
+    says(8.0F, 53, "[E] 調べる");
+    TapE(setup);
+    CHECK_MESSAGE(FramesUntil(setup, [&] { return CanvasShown(setup, "inventory"); }, 400), "[pvp-bind-opens]");
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return match.Get<PW::Searching>(own)->holder == PW::SceneEntity(80); }), "[pvp-bind-opens] the chest is searched");
+    CHECK_MESSAGE(FramesUntil(setup, [&] { return LayoutOf(setup) == "standing 宝箱"; }), "[pvp-bind-opens] " << LayoutOf(setup));
+    CHECK_MESSAGE(FramesUntil(setup, [&] { return RowsOf(setup, "inv_opened").find("釘 ×25") != std::string::npos; }, 400),
+                  "[pvp-bind-opens] " << RowsOf(setup, "inv_opened"));
 }

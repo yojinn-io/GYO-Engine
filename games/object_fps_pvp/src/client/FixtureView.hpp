@@ -9,6 +9,7 @@
 #include "engine/kernel/Kernel.hpp"
 #include "engine/orchestration/Orchestration.hpp"
 
+#include <cstdint>
 #include <optional>
 #include <vector>
 
@@ -22,7 +23,8 @@ struct ShownFixture final {
     PW::FixtureShape shape;
 };
 
-// Of the Sim (or Solo) World, for its picture: every entity with a FixtureShape, by ascending id.
+// Of the Sim (or Solo) World, for its picture: every entity with a FixtureShape, by ascending id; a switch
+// that is on in its color then.
 [[nodiscard]] std::vector<FixtureSnapshot> FixturesOf(K::World& world);
 
 // Solo World: its player came from a multiplayer game (ScreenChange::afterMulti), so a gate says it goes without the others.
@@ -32,11 +34,13 @@ struct LeftTheOthers final {
 };
 
 // The fixtures' answers to FaceOf: a merchant opens its talk, a stash chest the stash page; a deploy gate sets off
-// (DeployAction), an extraction point ends the round, taking out what the player carries.
-[[nodiscard]] std::optional<ActionFace> MerchantFace(K::World& world, K::EntityId id);
-[[nodiscard]] std::optional<ActionFace> StashFace(K::World& world, K::EntityId id);
-[[nodiscard]] std::optional<ActionFace> DeployFace(K::World& world, K::EntityId id);
-[[nodiscard]] std::optional<ActionFace> ExtractFace(K::World& world, K::EntityId id);
+// (DeployAction), an extraction point ends the round, taking out what the player carries; a switch is turned on or off. action:
+// one of the kind's, by its place (SceneKind::actions); it matters to a kind with several.
+[[nodiscard]] std::optional<ActionFace> MerchantFace(K::World& world, K::EntityId id, std::uint32_t action);
+[[nodiscard]] std::optional<ActionFace> StashFace(K::World& world, K::EntityId id, std::uint32_t action);
+[[nodiscard]] std::optional<ActionFace> DeployFace(K::World& world, K::EntityId id, std::uint32_t action);
+[[nodiscard]] std::optional<ActionFace> ExtractFace(K::World& world, K::EntityId id, std::uint32_t action);
+[[nodiscard]] std::optional<ActionFace> SwitchFace(K::World& world, K::EntityId id, std::uint32_t action);
 
 // Frame World, the exchange in: each fixture of the picture on the entity of its id; one no longer in it goes.
 void ApplyFixtures(K::World& world, const WorldSnapshot& snapshot);
