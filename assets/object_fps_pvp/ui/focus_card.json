@@ -1,4 +1,4 @@
-{ "version": 2, "below_crosshair_pixels": 60, "line_gap_pixels": 4, "max_width_pixels": 480,
-  "action": { "text_pixels": 28, "color": [1.0, 1.0, 1.0] },
-  "info": { "text_pixels": 22, "color": [0.85, 0.85, 0.85] },
-  "hold": { "radius_pixels": 28, "thickness_pixels": 6, "rest_alpha": 0.3, "color": [1.0, 1.0, 1.0] } }
+{ "version": 3,
+  "ring": { "radius_pixels": 42, "width_pixels": 6, "edge_pixels": 2.5, "edge_color": [0.086, 0.094, 0.106], "edge_alpha": 0.7,
+            "rest_color": [0.949, 0.953, 0.961], "rest_alpha": 0.3, "hold_color": [1.0, 1.0, 1.0], "reload_color": [0.961, 0.627, 0.424] }
+}
