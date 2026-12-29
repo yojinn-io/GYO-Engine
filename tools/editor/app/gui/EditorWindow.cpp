@@ -587,8 +587,9 @@ void EditorWindow::Draw(Frame& frame) {
     const ImGuiViewport& all = *ImGui::GetMainViewport();
     ImGui::SetNextWindowPos(all.WorkPos);
     ImGui::SetNextWindowSize(all.WorkSize);
-    constexpr ImGuiWindowFlags kWhole = ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings |
-                                        ImGuiWindowFlags_NoBringToFrontOnFocus | ImGuiWindowFlags_NoNav;
+    // Its place is not kept, but it cannot say so: how its tables are sorted would not be either.
+    constexpr ImGuiWindowFlags kWhole =
+        ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoBringToFrontOnFocus | ImGuiWindowFlags_NoNav;
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, {0, 0});
     ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, {0, 0});
     const bool drawn = ImGui::Begin("editor", nullptr, kWhole);
@@ -863,7 +864,7 @@ void EditorWindow::DrawNoMap(const gui::Speech& speech) const {
 
 void EditorWindow::DrawPlaces(const gui::Speech& speech, Frame& frame) {
     const float width = ImGui::GetContentRegionAvail().x;
-    const std::size_t lines = showsData_ ? gui::HintLines(data::gui::DataWindow::Hints(speech), width) : map_ ? level::gui::LevelWindow::HintLines(speech, width) : 1;
+    const std::size_t lines = showsData_ ? gui::HintLines(data_->Hints(speech), width) : map_ ? level::gui::LevelWindow::HintLines(speech, width) : 1;
     const float hints = kHintsHeight + static_cast<float>(lines - 1) * ImGui::GetTextLineHeightWithSpacing();
     const float height = ImGui::GetContentRegionAvail().y - hints -
                          (showsProblems_ ? kProblemsHeight + ImGui::GetStyle().ItemSpacing.y : 0);
@@ -914,7 +915,7 @@ void EditorWindow::DrawPlaces(const gui::Speech& speech, Frame& frame) {
     if (showsProblems_) DrawProblems(speech);
     if (!map_ && !showsData_) return;
     ImGui::SetCursorPos({0, ImGui::GetCursorPosY() + 9});
-    gui::DrawHints(showsData_ ? data::gui::DataWindow::Hints(speech) : map_->Hints(speech));
+    gui::DrawHints(showsData_ ? data_->Hints(speech) : map_->Hints(speech));
 }
 
 void EditorWindow::DrawSideButtons(const gui::Speech& speech) {

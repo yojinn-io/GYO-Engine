@@ -73,6 +73,9 @@ public:
     [[nodiscard]] bool CanRedo(const std::string& path) const;
     bool Undo(const std::string& path);
     bool Redo(const std::string& path);
+    // Which of its steps a file is at, and which one Redo brings again; 0: none. What a step was about is known by it.
+    [[nodiscard]] std::uint64_t StepOf(const std::string& path) const;
+    [[nodiscard]] std::uint64_t NextStepOf(const std::string& path) const;
     // The record that the last step of that index put in; empty: it put in none.
     [[nodiscard]] std::string LastIn(const std::string& index) const;
 
