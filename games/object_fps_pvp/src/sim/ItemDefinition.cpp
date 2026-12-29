@@ -61,17 +61,16 @@ const Table<ItemFields>& ItemTable() {
             .Line("description", &ItemFields::description, {"説明", "Description"},
                   {.line = "item.{id}.description", .maxBytes = kMaxItemDescriptionBytes, .lineMaxBytes = kMaxLineBytes})
             .List("slots", &ItemFields::slots, {"入る場所", "Slots it goes in"}, data::TextElement<data::NoTables>({"場所の種類", "Kind of slot"}, kindFrom("pocket")),
-                  {.min = 1, .refusal = "slots names no kind"})
+                  {.min = 1, .refusal = "names no kind"})
             .FileReference("weapon", &ItemFields::weapon, {"武器", "Weapon"}, WeaponFiles())
-            .Integer("stack", &ItemFields::stack, {"重ねられる数", "Stack"}, 1, {.min = 1.0, .max = 4'294'967'295.0},
-                     "stack is not a whole number from 1 to 2^32 - 1")
+            .Integer("stack", &ItemFields::stack, {"重ねられる数", "Stack"}, 1, {.min = 1.0, .max = data::kMostUnsigned32})
             .Group("ammo", &ItemFields::ammo, {"弾薬", "Ammunition"},
                    Table<AmmoFields>().Text("caliber", &AmmoFields::caliber, {"口径", "Caliber"},
                                             {.notEmpty = true, .maxBytes = kMaxCaliberBytes, .initial = "nail"})
-                       .Others([](std::string_view, const GYO::Engine::Json::Value&) { return true; }))
-            .When("stack", [](const ItemFields& read, const data::NoTables&) { return read.stack.has_value(); })
+                       .Others(&data::AnyOther))
+            .When("stack", [](const ItemFields& read, const data::NoTables&) { return read.stack.has_value(); }, "ammo without stack")
             .List("container", &ItemFields::container, {"中の枠", "Slots inside"}, data::GroupElement({"枠", "Slot"}, slot),
-                  {.min = 1, .refusal = "container names no slot", .unique = "name"})
+                  {.min = 1, .refusal = "names no slot", .unique = "name"})
             .Group("ground", &ItemFields::ground, {"地面での形", "On the ground"},
                    Table<GroundShape>().Size("size", &GroundShape::size, {"大きさ", "Size"}, {0.2, 0.12, 0.15}))
             .Group("look", &ItemFields::look, {"見た目", "Look"},
@@ -96,8 +95,10 @@ ItemFields ReadItemFile(const std::string_view text) {
 
 } // namespace
 
+data::ContentList ItemFiles() { return {"items", {"アイテム", "Items"}, data::ListedFiles{"items/items.json", "items"}}; }
+
 data::RecordNote ItemRecord() {
-    return {.files = {"items", {"アイテム", "Items"}, data::ListedFiles{"items/items.json", "items"}},
+    return {.files = ItemFiles(),
             .added = data::RecordNote::New{.file = "items/{id}/item.json", .type = "text", .id = "object_fps_pvp.item.{id}"},
             .id = "id",
             .title = "name",

@@ -127,7 +127,7 @@ const FieldTable<DoorFields>& DoorTable() {
             .Angle("swing", &DoorFields::swing, {"開く角度", "Opening angle"},
                    {.range = {.min = -pi, .max = pi, .nonzero = true},
                     .initial = 1.5707963,
-                    .refusal = "swing is not 0 < |swing| <= pi",
+                    .refusal = "is not 0 < |swing| <= pi",
                     .help = Words{"マイナスなら反対側に開きます", "Negative: opens the other way"}})
             .Boolean("open", &DoorFields::open, {"最初から開いている", "Starts open"}, false)
             .Color("color", &DoorFields::color, {"色", "Color"}, {0.55, 0.35, 0.2})

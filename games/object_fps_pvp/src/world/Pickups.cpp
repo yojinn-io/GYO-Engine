@@ -1,6 +1,5 @@
 #include "object_fps_pvp/world/Pickups.hpp"
 
-#include "data/JsonFields.hpp"
 #include "object_fps_pvp/world/ContentHash.hpp"
 #include "object_fps_pvp/world/FinalStats.hpp"
 #include "object_fps_pvp/world/GameSystems.hpp"
@@ -8,7 +7,7 @@
 
 #include "object_fps_pvp/world/Sight.hpp"
 #include "world/SceneFields.hpp"
-#include "world/ItemContentJson.hpp"
+#include "world/ItemContentFields.hpp"
 #include "world/Overloaded.hpp"
 #include "world/Placeables.hpp"
 #include "world/Respawn.hpp"
@@ -124,46 +123,33 @@ K::SystemResult SpawnPickups(K::Query<K::Read<PickupPoint>, K::Write<PickupSlot>
     }
     return {};
 }
-} // namespace
 
-PickupContent ReadItemContent(const Json::ObjectView& what, const ItemTables& tables, const std::string_view name) {
-    const std::string at(name);
-    data::OnlyMembers(what, {"item", "rounds", "count"}, at);
-    PickupContent content;
-    content.definition = ReadItemNamed(what, tables, at);
-    const auto whole = [&](const char* key) -> std::uint32_t {
-        if (!data::HasMember(what, key)) return 0;
-        return data::Unsigned32(data::Member(what, key), at + "." + key);
-    };
-    content.rounds = whole("rounds");
-    content.count = whole("count");
-    std::string reason;
-    if (!PlanInstance(tables, content.definition, content.rounds, content.count, reason)) throw std::runtime_error(at + ": " + reason);
-    return content;
-}
+// What a point places: an item, or what a loot table that gives at most one gives (a point has one place).
+struct ContentFields final {
+    std::variant<PickupContent, PickupLoot> gives;
+};
 
-namespace {
-
-// A point's content: {item, rounds (a weapon with a magazine), count (an item that stacks)}, or {table}: the id of a loot
-// table that gives at most one item (a point has one place).
-std::variant<PickupContent, PickupLoot> ReadPointContent(const Json::Value& value, const std::string&, const SceneTables& tables) {
-    const Json::ObjectView what = data::AsObject(value, "content");
-    if (!data::HasMember(what, "table")) return ReadItemContent(what, tables.items, "content");
-    data::OnlyMembers(what, {"table"}, "content with a table");
-    const std::string id = data::String(data::Member(what, "table"), "content.table");
-    const std::optional<std::uint32_t> table = FindLootTable(tables.loot, id);
-    if (!table) throw std::runtime_error("content.table '" + id + "' is no loot table's id");
-    if (const std::uint32_t most = tables.loot[*table].maxItems; most > 1) {
-        throw std::runtime_error("content.table '" + id + "' can give " + std::to_string(most) + " items: a pickup point places one");
-    }
-    return PickupLoot{*table};
+FieldTable<ContentFields> ContentTable() {
+    const auto loot = FieldTable<PickupLoot>().Reference(
+        "table", &PickupLoot::table, {"ドロップ表", "Loot table"}, LootTableList(),
+        [](const std::string& id, const std::string& at, const SceneTables& tables) {
+            const std::optional<std::uint32_t> table = FindLootTable(tables.loot, id);
+            if (!table) throw std::runtime_error(at + " '" + id + "' is no loot table's id");
+            if (const std::uint32_t most = tables.loot[*table].maxItems; most > 1) {
+                throw std::runtime_error(at + " '" + id + "' can give " + std::to_string(most) + " items: a pickup point places one");
+            }
+            return *table;
+        });
+    return FieldTable<ContentFields>()
+        .Case("item", &ContentFields::gives, {"アイテム", "An item"}, ItemContentFields<PickupContent, SceneTables>())
+        .Case("table", &ContentFields::gives, {"ドロップ表", "A loot table"}, loot);
 }
 
 // A point's data; an optional respawn.
 struct PointFields final {
     Math::Vec3 at{};
     float yaw = 0.0F;
-    std::variant<PickupContent, PickupLoot> content;
+    ContentFields content;
     std::optional<RespawnFields> respawn;
 };
 
@@ -172,13 +158,13 @@ const FieldTable<PointFields>& PointTable() {
         FieldTable<PointFields>()
             .Position("at", &PointFields::at, {"位置", "Position"})
             .Angle("yaw", &PointFields::yaw, {"向き", "Direction"}, {.initial = 0.0})
-            .Raw("content", &PointFields::content, {"中身", "Contents"}, &ReadPointContent)
+            .Group("content", &PointFields::content, {"中身", "Contents"}, ContentTable())
             .Group("respawn", &PointFields::respawn, {"再出現", "Respawn"}, RespawnTable());
     return table;
 }
 
 SceneData PointObject(const PointFields& read) {
-    PickupPoint point{.at = read.at, .yaw = read.yaw, .content = read.content, .respawn = {}};
+    PickupPoint point{.at = read.at, .yaw = read.yaw, .content = read.content.gives, .respawn = {}};
     if (read.respawn) point.respawn = PickupRespawn{read.respawn->seconds};
     K::Hasher h;
     HashValue(h, std::string("gyo.object_fps_pvp.pickup_point/2"));
