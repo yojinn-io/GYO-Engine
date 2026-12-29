@@ -19114,6 +19114,29 @@ TEST_CASE("client: time up: whoever of a team sees the arena sees it, whatever p
     CHECK_MESSAGE(setup.Screen().round->title == title, "[pvp-time-up-over] " << setup.Screen().round->title);
 }
 
+TEST_CASE("client: time up: the settlement comes only meanwhile, the Match on its next leg: written, and the team goes on there with its box and a new entry") {
+    const TestSkies skies;
+    TempDirectory directory;
+    CarryGame game(directory, "safehouse_carry", EveryArenaUnder("ending", HoldContent(30.0)));
+    Setup& setup = *game.setup;
+    static_cast<void>(game.IntoTheRaid());
+    setup.Shown();
+    // What the Match sends is lost until it has moved on; then it is sent again.
+    N::MemoryLinkImpairment link;
+    link.lossPer10000 = 10000;
+    setup.first.first.SetOutgoingImpairment(link);
+    TimeUpIn({&game.Match(), &setup.Sim()}, 10);
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return OnTimeUp(setup) && game.progress->leg == 0; }, 60), "the premise: at home, and here the time up");
+    const auto entry = [&] { return ReadBack(directory).body.match; };
+    REQUIRE(entry()->request == game.request);
+    setup.first.first.SetOutgoingImpairment({});
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return !entry(); }, 40), "[pvp-time-up-late] written as it comes: " << game.File());
+    CHECK_MESSAGE((OnTimeUp(setup) && setup.Screen().stage == "raid"), "[pvp-time-up-late] to the end");
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return game.EnteredAnew(); }, 4000), "[pvp-time-up-late] " << setup.Screen().status << game.File());
+    CHECK_MESSAGE(FramesUntil(setup, [&] { return CanvasShown(setup, "round"); }, 400), "[pvp-time-up-late] the box: " << Canvas(setup));
+    CHECK_MESSAGE((setup.Screen().stage == "safehouse_carry" && ReadBack(directory).record == PC::PlayerRecord{1, 0}), "[pvp-time-up-late] once: " << game.File());
+}
+
 TEST_CASE("client: time up: nothing to go on to when it is over: back to waiting or the game, and it does not come again") {
     const TestSkies skies;
     TempDirectory directory;
