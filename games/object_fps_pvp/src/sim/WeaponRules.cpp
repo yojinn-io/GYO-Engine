@@ -1,47 +1,78 @@
 #include "object_fps_pvp/sim/WeaponRules.hpp"
 
+#include "data/FieldTable.hpp"
 #include "data/JsonFields.hpp"
+#include "sim/Records.hpp"
 
 #include <algorithm>
-#include <cmath>
 #include <stdexcept>
 
 namespace object_fps_pvp::sim {
 
-namespace Json = GYO::Engine::Json;
-
 namespace {
 
-// A whole number of milli-points from 0 to 2^32 - 1, written in points.
-std::uint32_t MilliPoints(const Json::Value& value, const std::string_view what) {
-    const double milli = data::Number(value, what) * 1000.0;
-    if (!std::isfinite(milli) || milli < 0 || milli > 4'294'967'295.0 || milli != std::floor(milli)) {
-        throw std::runtime_error(std::string{what} + " is not a whole number of milli-points from 0 to 2^32 - 1");
-    }
-    return static_cast<std::uint32_t>(milli);
+template <typename Fields>
+using Table = data::FieldTable<Fields, data::NoTables>;
+
+// A damage, in points: at most three decimals, so whole milli-points.
+data::NumberSpec Points(const double initial) {
+    return {.range = {.min = 0.0, .max = data::kMostUnsigned32 / 1000.0}, .initial = initial,
+            .refusal = "is not a whole number of milli-points from 0 to 2^32 - 1", .decimals = 3};
+}
+// A span of time, as a double.
+data::NumberSpec Seconds(const std::optional<double> initial = {}, std::optional<data::Words> help = {}) {
+    return {.range = {.above = 0.0}, .initial = initial, .unit = "s", .refusal = "is not a finite positive number", .help = std::move(help)};
 }
 
-using data::PositiveSeconds;
-
-// A name: a string of 1 byte or more.
-std::string Named(const Json::Value& value, const std::string_view what) {
-    std::string name = data::String(value, what);
-    if (name.empty()) throw std::runtime_error(std::string{what} + " is empty");
-    return name;
-}
-
-MagazineRules ReadMagazine(const Json::ObjectView& json) {
-    MagazineRules magazine;
-    const std::uint64_t capacity = data::Unsigned(data::Member(json, "capacity"), "magazine.capacity");
-    if (capacity < 1 || capacity > 4'294'967'295ULL) throw std::runtime_error("magazine.capacity is not a whole number from 1 to 2^32 - 1");
-    magazine.capacity = static_cast<std::uint32_t>(capacity);
-    magazine.reloadSeconds = PositiveSeconds(data::Member(json, "reload_seconds"), "magazine.reload_seconds");
-    magazine.caliber = data::String(data::Member(json, "caliber"), "magazine.caliber");
-    if (magazine.caliber.empty() || magazine.caliber.size() > kMaxCaliberBytes) throw std::runtime_error("magazine.caliber is 1 to 32 bytes");
-    return magazine;
+// A weapon file has always been read past the members it does not know, but in third_person (tools-data declaration 4.2).
+const Table<WeaponDefinition>& WeaponTable() {
+    static const Table<WeaponDefinition> table = [] {
+        const auto magazine = Table<MagazineRules>()
+                                  .Integer("capacity", &MagazineRules::capacity, {"弾数", "Capacity"}, 10, {.min = 1.0, .max = data::kMostUnsigned32})
+                                  .Number("reload_seconds", &MagazineRules::reloadSeconds, {"リロードの時間", "Reload time"},
+                                          Seconds(1.5))
+                                  .Text("caliber", &MagazineRules::caliber, {"口径", "Caliber"},
+                                        {.notEmpty = true, .maxBytes = kMaxCaliberBytes, .initial = "nail"})
+                                  .Others(&data::AnyOther);
+        const auto rules =
+            Table<WeaponRules>()
+                .Number("shot_damage", &WeaponRules::shotDamage, {"ダメージ", "Damage"}, Points(10.0))
+                .Number("maximum_shot_damage", &WeaponRules::maximumShotDamage, {"最大ダメージ", "Greatest damage"},
+                        Points(20.0))
+                .Number("shot_range", &WeaponRules::shotRange, {"射程", "Range"}, {.range = {.above = 0.0}, .initial = 100.0, .unit = "m"})
+                .Number("noise_metres", &WeaponRules::noiseMetres, {"銃声が届く距離", "How far a shot is heard"},
+                        {.range = {.min = 0.0}, .initial = 15.0, .unit = "m", .refusal = "is below 0",
+                         .help = data::Words{"0 なら誰にも聞こえません", "0: nobody hears it"}})
+                .Number("cooldown_seconds", &WeaponRules::cooldownSeconds, {"次に撃てるまで", "Cooldown"}, Seconds(0.5))
+                .Number("hide_seconds", &WeaponRules::hideSeconds, {"しまう時間", "Time to put away"}, Seconds(0.4))
+                .Number("draw_seconds", &WeaponRules::drawSeconds, {"取り出す時間", "Time to take out"}, Seconds(0.6))
+                .Boolean("automatic", &WeaponRules::automatic, {"連射", "Automatic"}, false)
+                .Group("magazine", &WeaponRules::magazine, {"弾倉", "Magazine"}, magazine)
+                .Others(&data::AnyOther);
+        const auto hold = Table<ThirdPersonHold>()
+                              .Text("hold", &ThirdPersonHold::hold, {"持ち方", "Hold"}, {.notEmpty = true, .initial = "pistol"})
+                              .Text("rules", &ThirdPersonHold::rules, {"専用のアニメーションルール", "Animation rules of its own"}, {.notEmpty = true})
+                              .Number("shot_seconds", &ThirdPersonHold::shotSeconds, {"撃つ動きの長さ", "Length of the shot"},
+                                      Seconds({}, data::Words{"未入力なら、共通の長さを使います", "If empty, the common length is used"}));
+        const auto path = [](const GYO::Engine::Json::Value& value, const std::string& at, const data::NoTables&) { return data::ContentPath(value, at); };
+        return Table<WeaponDefinition>()
+            .Version(3)
+            .Group("rules", &WeaponDefinition::rules, {"性能", "Rules"}, rules)
+            .Group("third_person", &WeaponDefinition::thirdPerson, {"体での持ち方", "How the body holds it"}, hold)
+            .Raw("viewmodel", &WeaponDefinition::viewmodel, {"手元のモデル", "First-person model"}, path)
+            .Raw("world", &WeaponDefinition::world, {"体が持つモデル", "Third-person model"}, path)
+            .Others(&data::AnyOther);
+    }();
+    return table;
 }
 
 } // namespace
+
+data::ContentList WeaponFiles() { return {"weapons", {"武器", "Weapons"}, data::ListedFiles{"weapons/weapons.json", "weapons"}}; }
+
+data::RecordNote WeaponRecord() {
+    return {.files = WeaponFiles(), .titleOf = data::RecordNote::TitleOf{"items", "weapon"}, .fields = WeaponTable().Notes()};
+}
 
 std::optional<std::vector<std::string>> ParseWeaponList(const std::string_view text, std::string& error) {
     error.clear();
@@ -69,31 +100,7 @@ std::optional<WeaponDefinition> ParseWeapon(const std::string_view text, std::st
     error.clear();
     try {
         const auto document = data::ParseDocument(text);
-        const auto json = data::AsObject(document.Root(), "the weapon");
-        if (data::Integer(data::Member(json, "version"), "version") != 3) throw std::runtime_error("unsupported version");
-        const auto rules = data::AsObject(data::Member(json, "rules"), "rules");
-        WeaponDefinition weapon;
-        weapon.rules.shotDamage = MilliPoints(data::Member(rules, "shot_damage"), "shot_damage");
-        weapon.rules.maximumShotDamage = MilliPoints(data::Member(rules, "maximum_shot_damage"), "maximum_shot_damage");
-        weapon.rules.shotRange = data::Positive(data::Member(rules, "shot_range"), "shot_range");
-        weapon.rules.noiseMetres = data::NonNegative(data::Member(rules, "noise_metres"), "noise_metres");
-        weapon.rules.cooldownSeconds = PositiveSeconds(data::Member(rules, "cooldown_seconds"), "cooldown_seconds");
-        weapon.rules.hideSeconds = PositiveSeconds(data::Member(rules, "hide_seconds"), "hide_seconds");
-        weapon.rules.drawSeconds = PositiveSeconds(data::Member(rules, "draw_seconds"), "draw_seconds");
-        weapon.rules.automatic = data::Boolean(data::Member(rules, "automatic"), "automatic");
-        if (data::HasMember(rules, "magazine")) weapon.rules.magazine = ReadMagazine(data::AsObject(data::Member(rules, "magazine"), "magazine"));
-        if (data::HasMember(json, "third_person")) {
-            const auto table = data::AsObject(data::Member(json, "third_person"), "third_person");
-            data::OnlyMembers(table, {"hold", "rules", "shot_seconds"}, "third_person");
-            ThirdPersonHold read;
-            read.hold = Named(data::Member(table, "hold"), "third_person hold");
-            if (data::HasMember(table, "rules")) read.rules = Named(data::Member(table, "rules"), "third_person rules");
-            if (data::HasMember(table, "shot_seconds")) read.shotSeconds = PositiveSeconds(data::Member(table, "shot_seconds"), "third_person shot_seconds");
-            weapon.thirdPerson = std::move(read);
-        }
-        weapon.viewmodel = data::ContentPath(data::Member(json, "viewmodel"), "viewmodel");
-        if (data::HasMember(json, "world")) weapon.world = data::ContentPath(data::Member(json, "world"), "world");
-        return weapon;
+        return WeaponTable().Read(data::AsObject(document.Root(), "the weapon"), {}, "the weapon");
     } catch (const std::exception& exception) {
         error = exception.what();
         return std::nullopt;

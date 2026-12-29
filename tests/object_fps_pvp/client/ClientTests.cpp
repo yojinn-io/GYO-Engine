@@ -3686,8 +3686,8 @@ std::shared_ptr<const PW::GameContent> TwoExpeditions() {
     const auto training = content->FindArena("pvp_training_v1");
     const auto corners = content->FindArena("pvp_corners_v1");
     REQUIRE((training && corners));
-    content->expeditions = {PW::ExpeditionContent{"trip", "旅", {{*corners}}, PW::AfterLast::Leave},
-                            PW::ExpeditionContent{"fixed", "固定", {{*training}}, PW::AfterLast::Leave}};
+    content->expeditions = {PW::ExpeditionContent{"trip", "旅", {{*corners}}, PW::AfterLast::Leave, std::nullopt},
+                            PW::ExpeditionContent{"fixed", "固定", {{*training}}, PW::AfterLast::Leave, std::nullopt}};
     return content;
 }
 
@@ -10500,6 +10500,83 @@ TEST_CASE("client: resume: the Match's seat given up before the attempt: the gam
     CHECK(OrphanItems(GameWorld(*setup->match)).empty());
 }
 
+// A game not in the record (pvp-stage-item-rules declaration 8.2, J18): what the ways a multiplayer game ends write. The
+// numbers of one that is are the cases beside this one.
+TEST_CASE("client: multiplayer: on a stage that takes the items and is not in the record: each way the game ends writes the items, no game and no death") {
+    TempDirectory directory;
+    WriteStart(directory, MultiSave());
+    const auto content = Uncounted(HoldContent(30.0), "field");
+    auto setup = MultiSetup(directory, 0, content, content, QuickReconnect);
+    REQUIRE(FramesUntil(*setup, [&] { return Received(directory); }, 2000));
+    CHECK_MESSAGE((ReadBack(directory).body.items.empty() && ReadBack(directory).record == PC::PlayerRecord{}), "[pvp-res-record-receipt]");
+    setup->Shown();
+    KillAtMatch(*setup);
+    const K::EntityId own = PlayerOf(GameWorld(*setup->match), 1);
+    REQUIRE_MESSAGE(FramesUntil(*setup, [&] { return setup->Client().Get<PW::PlayerCombat>(own)->life == sim::LifeState::Dead; }, 60), "the premise: the death was seen");
+    setup->Frames(60);
+    const auto over = [&](const int frames = 400) {
+        REQUIRE(FramesUntil(*setup, [&] { const PC::Screen now = setup->Screen().screen; return now == PC::Screen::Lobby || now == PC::Screen::Menu; }, frames));
+        const PC::PlayerSave save = ReadBack(directory);
+        CHECK_MESSAGE(save.record == PC::PlayerRecord{}, "[pvp-res-record-multi] " << save.record.games << ", " << save.record.deaths);
+        return save;
+    };
+    SUBCASE("settled") {
+        GameWorld(*setup->match).ResourceMut<EndRounds>()->users.push_back(1);
+        CHECK_MESSAGE(over().body.items == PlayerLoadout(), "[pvp-res-record-multi] what it carried out is written");
+    }
+    SUBCASE("left by the menu") {
+        AskLeave(*setup);
+        ConfirmLeave(*setup);
+        CHECK(!over().body.match);
+    }
+    SUBCASE("closed by the Match") {
+        const std::optional<std::uint32_t> connection = [&]() -> std::optional<std::uint32_t> {
+            for (const K::EntityId id : GameWorld(*setup->match).Keys<N::Peer>()) {
+                if (const auto* peer = GameWorld(*setup->match).Get<N::Peer>(id); peer->userId == 1) return peer->connectionId;
+            }
+            return std::nullopt;
+        }();
+        REQUIRE(connection.has_value());
+        setup->match->Buffer().Find<N::NetService>()->Server()->Close(*connection);
+        CHECK_MESSAGE(over().body.match.has_value(), "the entry kept");
+    }
+    SUBCASE("cut off, the seat given up meanwhile") {
+        GameWorld(*setup->match).ResourceMut<PW::GameRules>()->tables.seat.holdSeconds = 0.25;
+        CutLink(*setup, true);
+        REQUIRE(FramesUntil(*setup, [&] { return setup->Screen().screen == PC::Screen::ResumeMatch; }, 400));
+        REQUIRE(FramesUntil(*setup, [&] { return PlayerOf(GameWorld(*setup->match), 1) == 0; }, 64 * 12));
+        CutLink(*setup, false);
+        CHECK(!over(64 * 5).body.match);
+    }
+}
+
+TEST_CASE("client: resume: a game not in the record given up on the reconnection's screen adds no death; one the save alone still knows counts") {
+    TempDirectory directory;
+    const PC::SaveEntry entry{0x9f3c2a7b11d04e58ULL, kMatchId, 7, PC::EntryRoom{3, "127.0.0.1:1"}, 30.0, true};
+    WriteStart(directory, EntrySave(entry));
+    const PC::PlayerRecord before = ReadBack(directory).record;
+    // As a game cut off goes there: with its entry and its two deaths. counted: what that game's stage said.
+    PC::EntryCarried carried{.request = entry.request, .items = MultiSave().body.items, .receipt = true, .inSave = true};
+    std::uint64_t deaths = 3;
+    SUBCASE("in the record") {}
+    SUBCASE("not in it") {
+        carried.counted = false;
+        deaths = 0;
+    }
+    Setup setup(1, 4, 0, PC::ScreenChange{.screen = PC::Screen::ResumeMatch, .entry = carried, .deaths = 2, .resume = PC::ResumeState{.entry = entry}}, directory.Utf8());
+    setup.Load();
+    REQUIRE(Canvas(setup) == "resume");
+    setup.Press(I::KeyCode::Enter);
+    setup.Load();
+    REQUIRE(Canvas(setup) == "resume_cancel");
+    setup.Press(I::KeyCode::Tab);
+    setup.Press(I::KeyCode::Enter);
+    REQUIRE(FramesUntil(setup, [&] { return setup.Screen().screen == PC::Screen::Lobby; }, 60));
+    const PC::PlayerSave save = ReadBack(directory);
+    CHECK(!save.body.match);
+    CHECK_MESSAGE(save.record == (PC::PlayerRecord{before.games, before.deaths + deaths}), "[pvp-res-record-resume] " << save.record.deaths);
+}
+
 TEST_CASE("client: resume: a Match other than the entry's is handed nothing: the game is over") {
     TempDirectory directory;
     WriteStart(directory, MultiSave());
@@ -12220,7 +12297,7 @@ std::shared_ptr<const PC::MerchantContent> MerchantOf(const PW::GameContent& gam
         offers += (i == 1 ? "" : ",") + (R"({"id": "o)" + n + R"(", "name": ")" + n + R"(", "items": [{"item": "nail_ammo", "count": )" + n + "}]}");
     }
     std::string error;
-    auto merchant = PC::ParseMerchant(R"({"version": 1, "id": "outfitter", "name": "商人",)"
+    auto merchant = PW::ParseMerchant(R"({"version": 1, "id": "outfitter", "name": "商人",)"
                                       R"( "greeting": {"line": "o.greeting", "text": "hello"}, "no_room": {"line": "o.no_room", "text": "no room"},)"
                                       R"( "offers": [)" + offers + "]}",
                                       PW::ItemTables{game.weapons, game.items}, error);
@@ -14284,7 +14361,7 @@ struct LegsGame {
                                             options.expedition = progress;
                                         });
         OtherFollows(*setup, content, Leg{SafehouseArena(), SafehouseStage()}, Survival(), otherTold);
-        setup->afterMatchFrame = [this] { REQUIRE(static_cast<bool>(PW::MoveOnToNextLeg(*setup->match, *content, *progress))); };
+        setup->afterMatchFrame = [this] { REQUIRE(static_cast<bool>(PW::MoveOnToNextLeg(*setup->match, *progress))); };
     }
     K::World& Match() { return GameWorld(*setup->match); }
     // The connection the Client holds: its id and the handshake's salt (a new connection has another salt; the id may
@@ -14448,6 +14525,34 @@ TEST_CASE("client: legs: the leg that takes the carried items is handed them in 
     CHECK_MESSAGE(save.body.items.empty(), "[pvp-legs-hand-in] the carried list is the Match's now");
     CHECK_MESSAGE(PlayerOf(game.Match(), 1) != 0, "[pvp-legs-hand-in] seated at the Match");
     CHECK(MatchItems(setup) >= 5);
+}
+
+// The record is of the game the items went into (pvp-stage-item-rules declaration 8.2; J19, J20): entered from a leg that is
+// not in it, a leg that is counts, and its deaths alone.
+TEST_CASE("client: legs: the deaths on a leg that takes nothing are in no game's record; the leg after it counts itself and its own") {
+    TempDirectory directory;
+    LegsGame game(directory, Leg{BareArena(), Field()});
+    Setup& setup = *game.setup;
+    setup.Shown();
+    // For longer than the next leg's own death takes to come: its respawn tick is then the earlier one.
+    setup.Frames(1500);
+    for (int death = 0; death < 2; ++death) {
+        KillAtMatch(setup);
+        setup.Frames(90);
+    }
+    const std::uint64_t last = TickOf(game.Match());
+    const PW::PlayerInput look = game.AtGate();
+    OtherUsesGate(setup, look);
+    TapE(setup);
+    REQUIRE(FramesUntil(setup, [&] { return setup.Screen().stage == "field" && Received(directory); }, 6000));
+    CHECK_MESSAGE(ReadBack(directory).record == (PC::PlayerRecord{1, 0}), "[pvp-res-record-from-home] the game counts");
+    REQUIRE(FramesUntil(setup, [&] { return PC::StatusOf(setup.Client()).playing; }, 2000));
+    KillAtMatch(setup);
+    REQUIRE_MESSAGE(TickOf(game.Match()) + 20 < last, "the premise: " << TickOf(game.Match()) << ", after " << last);
+    setup.Frames(90);
+    game.Match().ResourceMut<EndRounds>()->users.push_back(1);
+    REQUIRE(FramesUntil(setup, [&] { return setup.Screen().screen != PC::Screen::MultiGame; }, 200));
+    CHECK_MESSAGE(ReadBack(directory).record == (PC::PlayerRecord{1, 1}), "[pvp-res-record-own-deaths] " << ReadBack(directory).record.deaths);
 }
 
 namespace {
@@ -15105,6 +15210,96 @@ TEST_CASE("client: extraction: a single player who gives the raid up on the paus
     CHECK_MESSAGE(FileText(path) == before, "[pvp-extract-home-leave] the save untouched");
 }
 
+// Where a round leads, and whether it is in the record (pvp-stage-item-rules declaration 8.2, 8.4; J17, J24): the last of a
+// safehouse and two raids, entered with the save's items.
+namespace {
+
+std::unique_ptr<Setup> LastRaid(const TempDirectory& directory, const std::optional<std::size_t> afterFailure,
+                                const std::shared_ptr<const PW::GameContent>& base = ShippedContent(), const std::string& arena = "pvp_corners_v1") {
+    REQUIRE(PC::WriteSave(PC::SavePath(directory.Utf8()), RaidSave()).has_value());
+    const std::size_t raid = *base->FindStage("raid");
+    const auto trip = WithExpedition(base, {Leg{SafehouseArena(), SafehouseStage()}, Leg{BareArena(), raid}, Leg{*base->FindArena(arena), raid}}, afterFailure);
+    auto setup = std::make_unique<Setup>(1, 4, 0,
+                                         PC::ScreenChange{.screen = PC::Screen::SoloGame, .arena = arena, .expedition = "test_trip", .stage = "raid", .leg = 2,
+                                                          .carried = RaidSave().body.items},
+                                         directory.Utf8(), std::nullopt, std::vector<std::uint64_t>{}, 0, std::function<void(PC::ClientStart&)>{}, nullptr, trip.first);
+    REQUIRE(FramesUntil(*setup, [&] { return PC::StatusOf(setup->Client()).playing; }, 20'000));
+    PlaySolo(*setup);
+    return setup;
+}
+
+// The raid fails: the player falls out of the map, or gives it up on the pause.
+void FailRaid(Setup& setup, const bool died) {
+    if (died) {
+        setup.Solo().GetMut<PW::PlayerBody>(PW::OwnPlayer(setup.Solo()))->feet.y = setup.Solo().Resource<PW::GameRules>()->arena.killHeight - 1.0F;
+    } else {
+        TapEscape(setup);
+        REQUIRE(FramesUntil(setup, [&] { return CanvasShown(setup, "pause"); }, 400));
+        PressWayOut(setup);
+    }
+    REQUIRE(FramesUntil(setup, [&] { return setup.Screen().screen != PC::Screen::SoloGame || setup.Screen().leg != 2; }, 600));
+}
+
+} // namespace
+
+TEST_CASE("client: extraction: a single player whose raid failed goes to the leg the expedition says, or to the room") {
+    for (const bool died : {true, false}) {
+        CAPTURE(died);
+        {
+            TempDirectory directory;
+            auto setup = LastRaid(directory, 1);
+            FailRaid(*setup, died);
+            const PC::ScreenChange& now = setup->Screen();
+            CHECK_MESSAGE((now.screen == PC::Screen::SoloGame && now.leg == 1 && now.stage == "raid" && now.arena == "pvp_corners_v1"), "[pvp-res-failure-solo] " << now.leg);
+            CHECK_MESSAGE(now.carried == RaidSave().body.items, "[pvp-res-failure-solo] with what the save carries");
+            CHECK_MESSAGE(now.round.has_value(), "[pvp-res-failure-solo] and the round's box");
+        }
+        {
+            TempDirectory directory;
+            auto setup = LastRaid(directory, std::nullopt);
+            FailRaid(*setup, died);
+            CHECK_MESSAGE((setup->Screen().screen == PC::Screen::SoloRoom && setup->Screen().expedition == "test_trip"), "[pvp-res-failure-solo-leaves] " << setup->Screen().status);
+        }
+    }
+}
+
+TEST_CASE("client: extraction: where a raid that failed is played again, giving it up leads to the room") {
+    TempDirectory directory;
+    auto setup = LastRaid(directory, 2);
+    FailRaid(*setup, false);
+    CHECK_MESSAGE((setup->Screen().screen == PC::Screen::SoloRoom && setup->Screen().expedition == "test_trip"), "[pvp-res-failure-again-left] " << setup->Screen().leg);
+}
+
+TEST_CASE("client: extraction: a single player's raid not in the record: the items are written, no game and no death; out, the way is after_last's") {
+    const auto content = Uncounted(ShippedContent(), "raid");
+    std::vector<PW::CarriedItem> kept = RaidSave().body.items;
+    TempDirectory directory;
+    std::unique_ptr<Setup> setup;
+    SUBCASE("out") {
+        setup = LastRaid(directory, 1, content, "kiriyu_extraction_250m");
+        const K::EntityId own = PW::OwnPlayer(setup->Solo());
+        setup->Solo().GetMut<PW::Magazine>(PW::ItemInSlot(setup->Solo(), own, 1))->rounds = 2;
+        kept.front().rounds = 2;
+        StandAtPoint(*setup, own);
+        REQUIRE(FramesUntil(*setup, [&] { return Prompt(*setup) == "[E] 撤離する"; }));
+        TapE(*setup);
+        REQUIRE(FramesUntil(*setup, [&] { return setup->Screen().leg != 2; }, 400));
+        CHECK_MESSAGE((OnSafehouse(*setup) && setup->Screen().leg == 0), "[pvp-res-failure-not-out] " << setup->Screen().leg);
+    }
+    SUBCASE("dead") {
+        setup = LastRaid(directory, 1, content);
+        FailRaid(*setup, true);
+        CHECK_MESSAGE(setup->Screen().round->deaths == 1, "the box says it all the same");
+    }
+    SUBCASE("given up") {
+        setup = LastRaid(directory, 1, content);
+        FailRaid(*setup, false);
+    }
+    const PC::PlayerSave save = SaveAt(PC::SavePath(directory.Utf8()));
+    CHECK_MESSAGE(save.record == RaidSave().record, "[pvp-res-record-solo] " << save.record.games << ", " << save.record.deaths);
+    CHECK_MESSAGE(save.body.items == kept, "[pvp-res-record-solo] " << FileText(PC::SavePath(directory.Utf8())));
+}
+
 TEST_CASE("client: rooms: the pause names the arena as the expedition played does, not as another that begins there") {
     auto content = std::make_shared<PW::GameContent>(*TwoExpeditions());
     content->expeditions[1].legs = content->expeditions[0].legs;
@@ -15557,13 +15752,15 @@ const std::string kAlonePrompt = "[E] 一人で出発する";
 // A multiplayer game of a Gateway's room 3 (none given: a Gateway nobody answers at) whose map is the shipped expedition,
 // handed in and played, against a hand-in Match (the leg it plays does not matter here: what the settlement does is the
 // expedition's).
-std::unique_ptr<Setup> RoomGame(const TempDirectory& directory, std::optional<GYO::Engine::OS::SocketAddress> gateway = std::nullopt) {
+// content, expedition: another map.
+std::unique_ptr<Setup> RoomGame(const TempDirectory& directory, std::optional<GYO::Engine::OS::SocketAddress> gateway = std::nullopt,
+                                std::shared_ptr<const PW::GameContent> content = ShippedContent(), const std::string& expedition = "safehouse_team") {
     WriteStart(directory, MultiSave());
     PC::ScreenChange game = GameScreen();
     game.room = 3;
-    game.expedition = "safehouse_team";
+    game.expedition = expedition;
     auto setup = std::make_unique<Setup>(1, 4, 0, game, directory.Utf8(), gateway, std::vector<std::uint64_t>{}, 0,
-                                         std::function<void(PC::ClientStart&)>{}, nullptr, ShippedContent(), 0, nullptr, HandInMatch());
+                                         std::function<void(PC::ClientStart&)>{}, nullptr, std::move(content), 0, nullptr, HandInMatch());
     REQUIRE(FramesUntil(*setup, [&] { return Received(directory); }, 2000));
     REQUIRE(FramesUntil(*setup, [&] { return PC::StatusOf(setup->Client()).playing; }, 2000));
     return setup;
@@ -15884,6 +16081,73 @@ TEST_CASE("client: extraction: survival: failed: nothing carried, the entry clea
     PlayHome(*setup);
 }
 
+// (pvp-stage-item-rules declaration 8.4; J25, J28.)
+TEST_CASE("client: extraction: survival: failed, the player is alone on the leg the expedition says; out, on the first") {
+    const auto trip = [](const std::optional<std::size_t> afterFailure) {
+        const std::size_t raid = *ShippedContent()->FindStage("raid");
+        return WithExpedition(ShippedContent(), {Leg{SafehouseArena(), SafehouseStage()}, Leg{BareArena(), raid}}, afterFailure).first;
+    };
+    TempDirectory directory;
+    FakeGateway gateway;
+    const auto over = [](Setup& setup) { REQUIRE(FramesUntil(setup, [&] { return setup.Screen().screen != PC::Screen::MultiGame; }, 200)); };
+    SUBCASE("failed") {
+        auto setup = RoomGame(directory, gateway.Address(), trip(1), "test_trip");
+        GameWorld(*setup->match).ResourceMut<EndRounds>()->failed.push_back(1);
+        over(*setup);
+        CHECK_MESSAGE((setup->Screen().screen == PC::Screen::SoloGame && setup->Screen().leg == 1 && setup->Screen().stage == "raid"), "[pvp-res-failure-multi] " << setup->Screen().status);
+        CHECK_MESSAGE(setup->Screen().afterMulti, "[pvp-res-failure-multi] its way out is the lobby");
+        CHECK_MESSAGE(RunUntil(*setup, [&] { return LeavesAsked(gateway) == 1; }), "[pvp-res-failure-multi] the room is left");
+    }
+    SUBCASE("out") {
+        auto setup = RoomGame(directory, std::nullopt, trip(1), "test_trip");
+        GameWorld(*setup->match).ResourceMut<EndRounds>()->users.push_back(1);
+        over(*setup);
+        CHECK_MESSAGE((OnSafehouse(*setup) && setup->Screen().leg == 0), "[pvp-res-failure-multi-out] " << setup->Screen().status);
+    }
+    SUBCASE("failed, and the expedition ends with it") {
+        auto setup = RoomGame(directory, gateway.Address(), trip(std::nullopt), "test_trip");
+        GameWorld(*setup->match).ResourceMut<EndRounds>()->failed.push_back(1);
+        over(*setup);
+        CHECK_MESSAGE(setup->Screen().screen == PC::Screen::Lobby, "[pvp-res-failure-multi-leaves]");
+        CHECK_MESSAGE(setup->Screen().status == "撤離できませんでした。記録しました", "[pvp-res-failure-multi-leaves] " << setup->Screen().status);
+        // The others play on: the player is still in their room (declaration 8.4), as after any game that ends on its own.
+        REQUIRE(RunUntil(*setup, [&] { return Asked(gateway, "GET", "/v1/rooms"); }));
+        CHECK_MESSAGE(LeavesAsked(gateway) == 0, "[pvp-res-failure-multi-leaves] the room is kept");
+    }
+}
+
+TEST_CASE("client: extraction: a multiplayer game that takes nothing, its time over: alone on the leg the expedition says, or the lobby; nothing written") {
+    const auto limited = WithStageRules(ShippedContent(), "training", "time_limit", R"({"version": 1, "seconds": 3})");
+    const std::size_t training = *ShippedContent()->FindStage("training");
+    std::optional<std::size_t> to = 0;
+    SUBCASE("a leg") {}
+    SUBCASE("none") { to.reset(); }
+    const auto content = WithExpedition(limited, {Leg{SafehouseArena(), SafehouseStage()}, Leg{BareArena(), training}}, to).first;
+    TempDirectory directory;
+    WriteStart(directory, MultiSave());
+    const std::string before = FileText(PC::SavePath(directory.Utf8()));
+    PC::ScreenChange game = GameScreen();
+    game.room = 3;
+    game.expedition = "test_trip";
+    FakeGateway gateway;
+    Setup setup(1, 4, BareArena(), game, directory.Utf8(), gateway.Address(), {}, 0, {}, nullptr, content, Survival(), nullptr, [training](PW::WorldOptions& options) {
+        HandInMatch()(options);
+        options.stage = training;
+    });
+    REQUIRE(FramesUntil(setup, [&] { return PlayerOf(GameWorld(*setup.match), 1) != 0; }, 2000));
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return setup.Screen().screen != PC::Screen::MultiGame; }, 3000), "[pvp-res-failure-nothing] the time is over");
+    if (to) {
+        CHECK_MESSAGE((OnSafehouse(setup) && setup.Screen().afterMulti), "[pvp-res-failure-nothing] " << setup.Screen().status);
+        REQUIRE(setup.Screen().round.has_value());
+        CHECK_MESSAGE(setup.Screen().round->cause == PW::RoundCause::TimeUp, "[pvp-res-failure-nothing] the box says why");
+        CHECK_MESSAGE(RunUntil(setup, [&] { return LeavesAsked(gateway) == 1; }), "[pvp-res-failure-nothing] the room is left");
+    } else {
+        CHECK_MESSAGE(setup.Screen().screen == PC::Screen::Lobby, "[pvp-res-failure-nothing]");
+        CHECK_MESSAGE(setup.Screen().status == "対戦が終わりました。記録しません", "[pvp-res-failure-nothing] " << setup.Screen().status);
+    }
+    CHECK_MESSAGE(FileText(PC::SavePath(directory.Utf8())) == before, "[pvp-res-failure-nothing] " << FileText(PC::SavePath(directory.Utf8())));
+}
+
 TEST_CASE("client: extraction: survival: a settlement that cannot be written: the lobby says so, once, and of what was taken out how to have it written; the room is kept for the next try") {
     TempDirectory directory;
     FakeGateway gateway;
@@ -15979,12 +16243,13 @@ struct CoopGame {
 
     // Handed in and played. room: the Gateway's room it came from (0: the Match's address).
     explicit CoopGame(const TempDirectory& given, const std::uint64_t room = 0, const std::function<void(PC::ClientStart&)>& adjust = QuickReconnect,
-                      std::optional<GYO::Engine::OS::SocketAddress> gateway = std::nullopt) : directory(given) {
+                      std::optional<GYO::Engine::OS::SocketAddress> gateway = std::nullopt, const std::optional<std::size_t> afterFailure = 0)
+        : directory(given) {
         WriteStart(directory, MultiSave());
         const auto raid = ShippedContent()->FindStage("raid");
         const auto cooperation = ShippedContent()->FindTeamRules("cooperation");
         REQUIRE((raid && cooperation));
-        auto [trip, expedition] = WithExpedition(HoldContent(30.0), {Leg{BareArena(), *raid}, Leg{SafehouseArena(), SafehouseStage()}});
+        auto [trip, expedition] = WithExpedition(HoldContent(30.0), {Leg{BareArena(), *raid}, Leg{SafehouseArena(), SafehouseStage()}}, afterFailure);
         content = std::move(trip);
         progress = std::make_shared<PW::ExpeditionProgress>(PW::ExpeditionProgress{expedition, 0, {}});
         PC::ScreenChange game = GameScreen();
@@ -15994,7 +16259,7 @@ struct CoopGame {
                                             HandInMatch(600.0)(options);
                                             options.expedition = progress;
                                         });
-        setup->afterMatchFrame = [this] { REQUIRE(static_cast<bool>(PW::MoveOnToNextLeg(*setup->match, *content, *progress))); };
+        setup->afterMatchFrame = [this] { REQUIRE(static_cast<bool>(PW::MoveOnToNextLeg(*setup->match, *progress))); };
         REQUIRE_MESSAGE(FramesUntil(*setup, [&] { return Received(directory); }, 3000), setup->Screen().status);
         setup->Shown();
         request = ReadBack(directory).body.match->request;
@@ -16119,7 +16384,7 @@ TEST_CASE("client: hideout: in a Match, with a team: an author's own safehouse i
                     options.stage = stage;
                     options.expedition = progress;
                 });
-    setup.afterMatchFrame = [&] { REQUIRE(static_cast<bool>(PW::MoveOnToNextLeg(*setup.match, content, *progress))); };
+    setup.afterMatchFrame = [&] { REQUIRE(static_cast<bool>(PW::MoveOnToNextLeg(*setup.match, *progress))); };
     OtherFollows(setup, hideout.game, Leg{*content.FindArena("hideout"), *content.FindStage("hideout")}, *content.FindTeamRules("cooperation"),
                  std::make_shared<LegsTold>());
     setup.Shown();
@@ -16310,6 +16575,76 @@ TEST_CASE("client: extraction: cooperation: cut off before the settlement came: 
     const std::string before = game.File();
     setup.Frames(200);
     CHECK_MESSAGE(game.File() == before, "[pvp-extract-coop-late] once");
+}
+
+// By the raid it is of, not the safehouse it comes in (pvp-stage-item-rules declaration 8.2, J19).
+TEST_CASE("client: extraction: cooperation: a settlement that comes in the safehouse is in the record, its deaths too") {
+    TempDirectory directory;
+    // Home though all fail: the raid is this trip's first leg.
+    CoopGame game(directory, 0, QuickReconnect, std::nullopt, 1);
+    Setup& setup = *game.setup;
+    KillAtMatch(setup);
+    const K::EntityId own = PlayerOf(game.Match(), 1);
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return setup.Client().Get<PW::PlayerCombat>(own)->life == sim::LifeState::Dead; }, 20), "the premise: the death was seen");
+    setup.Frames(2);
+    CutLink(setup, true);
+    REQUIRE_MESSAGE(ReadBack(directory).body.match, "the premise: cut off before its round, which the death ends, was settled");
+    game.OtherLeaves();
+    game.CutOff();
+    REQUIRE(game.progress->leg == 1);
+    REQUIRE(setup.Screen().deaths == 1);
+    // The Match answers late: it does not know the settlement until the safehouse is played.
+    const auto settled = std::exchange(game.Match().ResourceMut<PW::SeatedPlayers>()->settledBefore, {});
+    REQUIRE(settled.contains(1));
+    CutLink(setup, false);
+    REQUIRE(FramesUntil(setup, [&] { return game.InSafehouse() && Canvas(setup) != "loading"; }, 4000));
+    setup.Frames(60);
+    REQUIRE_MESSAGE(ReadBack(directory).body.match, game.File());
+    game.Match().ResourceMut<PW::SeatedPlayers>()->settledBefore = settled;
+    REQUIRE(FramesUntil(setup, [&] { return !ReadBack(directory).body.match; }, 400));
+    CHECK_MESSAGE(ReadBack(directory).record == (PC::PlayerRecord{1, 1}), "[pvp-res-record-late] " << game.File());
+}
+
+// (pvp-stage-item-rules declaration 8.4, J27.)
+TEST_CASE("client: extraction: cooperation: where a failure ends the expedition, all failed: out of the room to the lobby, the settlement written") {
+    TempDirectory directory;
+    std::unique_ptr<CoopGame> game;
+    FakeGateway gateway;
+    const auto ended = [&] {
+        Setup& setup = *game->setup;
+        REQUIRE_MESSAGE(FramesUntil(setup, [&] { return setup.Screen().screen == PC::Screen::Lobby; }, 3000), "[pvp-res-team-ends-client] " << Canvas(setup));
+        CHECK_MESSAGE(setup.Screen().status == "撤離できませんでした。記録しました", "[pvp-res-team-ends-client] " << setup.Screen().status);
+        const PC::PlayerSave save = ReadBack(directory);
+        CHECK_MESSAGE((!save.body.match && save.body.items.empty() && save.record == PC::PlayerRecord{1, 0}), "[pvp-res-team-ends-client] " << game->File());
+        CHECK_MESSAGE(game->progress->moves == 0, "[pvp-res-team-ends-client] the match goes nowhere");
+    };
+    const auto fail = [&] { game->Match().ResourceMut<EndRounds>()->failed.push_back(1); };
+    SUBCASE("while it waits for the other") {
+        game = std::make_unique<CoopGame>(directory, 3, QuickReconnect, gateway.Address(), std::nullopt);
+        fail();
+        REQUIRE(FramesUntil(*game->setup, [&] { return CanvasShown(*game->setup, "waiting"); }, 200));
+        game->OtherLeaves();
+        ended();
+        CHECK_MESSAGE(RunUntil(*game->setup, [&] { return LeavesAsked(gateway) == 1; }), "[pvp-res-team-ends-client] the room is left");
+    }
+    SUBCASE("cut off before its settlement came") {
+        game = std::make_unique<CoopGame>(directory, 0, QuickReconnect, std::nullopt, std::nullopt);
+        CutLink(*game->setup, true);
+        fail();
+        game->OtherLeaves();
+        game->CutOff();
+        CutLink(*game->setup, false);
+        ended();
+    }
+    SUBCASE("cut off while it waited") {
+        game = std::make_unique<CoopGame>(directory, 0, QuickReconnect, std::nullopt, std::nullopt);
+        fail();
+        REQUIRE(FramesUntil(*game->setup, [&] { return CanvasShown(*game->setup, "waiting"); }, 200));
+        game->CutOff();
+        game->OtherLeaves();
+        CutLink(*game->setup, false);
+        ended();
+    }
 }
 
 TEST_CASE("client: extraction: cooperation: the settlement comes while the safehouse is played: worn, and its box shown") {

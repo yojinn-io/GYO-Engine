@@ -17,6 +17,7 @@
 #include "object_fps_pvp/world/Sight.hpp"
 #include "object_fps_pvp/world/WalkBody.hpp"
 #include "object_fps_pvp/world/WearItems.hpp"
+#include "object_fps_pvp/world/ContentRead.hpp"
 #include "world/ContentText.hpp"
 #include "world/Corpses.hpp"
 #include "world/ItemStates.hpp"
@@ -991,8 +992,9 @@ PlayerCombat FreshCombat(const sim::CharacterStats& stats, const std::uint32_t l
 }
 
 // The Match (and a Local World), where the death rules respawn the dead (else JudgeRounds ends their round): a dead
-// player reappears after the rules' time at the farthest free spawn, with its items: each weapon's magazine full (no rounds taken from its stacks) and its timing cleared (its default weapon's
-// too, on the player), and ActiveItem on the first slot that holds a weapon (0: none, its default weapon).
+// player reappears after the rules' time at the farthest free spawn, with its items: each weapon's magazine full where
+// those rules say so (refill_magazines; no rounds taken from its stacks), its timing cleared (its default weapon's too,
+// on the player), and ActiveItem on the first slot that holds a weapon (0: none, its default weapon).
 K::SystemResult RespawnPlayers(K::Query<K::Write<PlayerBody>, K::Write<PlayerCombat>, K::Write<HitLog>, K::Read<CharacterKindId>> players,
                                K::Query<K::Write<N::DiffHistory<HitLog>>> hitHistories, K::Query<K::Write<PartHealth>> partHealths,
                                K::Query<K::Write<ActiveItem>> active, HeldQuery held, ItemQuery items,
@@ -1042,8 +1044,7 @@ K::SystemResult RespawnPlayers(K::Query<K::Write<PlayerBody>, K::Write<PlayerCom
                 if (!weapon) continue;
                 if (auto timing = timings.GetMut<WeaponTiming>(item); timing && !(timing.Read() == WeaponTiming{})) timing.Get() = WeaponTiming{};
                 auto magazine = magazines.GetMut<Magazine>(item);
-                // A magazine worn is a copy of the save's: it stays as the save has it.
-                if (!rules->tables.entry.Wears() && weapon->magazine && magazine && magazine.Read().rounds != weapon->magazine->capacity) magazine->rounds = weapon->magazine->capacity;
+                if (rules->tables.death.refillMagazines && weapon->magazine && magazine && magazine.Read().rounds != weapon->magazine->capacity) magazine->rounds = weapon->magazine->capacity;
             }
         }
         const ActiveItem first = ActiveItem::Holding(FirstWeaponSlot(*rules, holding));
@@ -1629,11 +1630,16 @@ K::SystemResult EndLeg(K::Res<LegEnd> leg, K::Res<GameRules> rules, K::Res<Seate
 // leg due (once) when a round was settled and no connected user is still in one. One that is connected and not seated
 // yet is still in one. One that is away (a vacant seat) is waited for until the rules' away_seconds since its connection
 // ended are over -- long over already, it is not waited for anew -- and has failed then. The next leg waits for the users
-// connected.
+// connected. It is the one after this leg when a round here was extracted (its player may be gone since), and those that failed
+// go on with the others; when all failed, the one the expedition says (NextLeg::afterFailure). With none the match goes
+// nowhere: every connection is let go instead (LeftMatch, once for each Client World: also one that comes back later for its
+// settlement, once it can hear it: net's PeerReady).
 K::SystemResult MoveOnTogether(K::Res<GameRules> rules, K::Res<WT::Tick> tick, K::Res<WT::FixedTime> fixed,
                                K::Res<SeatedPlayers> seated, K::Res<MatchSeats> seats, K::Query<K::Read<N::Peer>> peers,
-                               K::ResMut<MatchInfo> info, K::ResMut<NextLeg> next, K::MessageWriter<EndRound> ends) {
+                               K::ResMut<MatchInfo> info, K::ResMut<NextLeg> next, K::MessageWriter<EndRound> ends,
+                               K::MessageReader<N::PeerReady> ready, K::MessageWriter<LeftMatch> lefts) {
     if (!seated->waitsForTeam) return {};
+    for (const N::PeerReady* peer : ready.Read()) next->hearing.insert(peer->peer);
     std::set<std::uint64_t> connected;
     peers.ForEach([&](K::EntityId, const N::Peer& peer) {
         if (!HasLeft(*seats, peer.userId)) connected.insert(peer.userId);
@@ -1655,6 +1661,20 @@ K::SystemResult MoveOnTogether(K::Res<GameRules> rules, K::Res<WT::Tick> tick, K
         }
     }
     if (awaited) return {};
+    const bool extracted = std::ranges::any_of(seated->settled, [](const auto& user) {
+        return std::ranges::any_of(user.second, [](const auto& settlement) { return settlement.second.result == RoundResult::Extracted; });
+    });
+    if (!extracted) {
+        if (!next.Read().afterFailure) {
+            peers.ForEach([&](const K::EntityId id, const N::Peer& peer) {
+                if (HasLeft(*seats, peer.userId) || !next.Read().hearing.contains(id)) return;
+                next->hearing.erase(id);
+                lefts.Send(LeftMatch{id});
+            });
+            return {};
+        }
+        next->to = next.Read().afterFailure;
+    }
     next->due = true;
     next->expect.assign(connected.begin(), connected.end());
     return {};
@@ -2278,42 +2298,44 @@ GameRules GameRulesOf(const GameContent& content, const RuleTables& tables, cons
     return rules;
 }
 
-std::optional<GameContent> LoadGameContent(const std::string& root, std::string& error, const std::vector<SceneKind>& kinds) {
-    error.clear();
-    GYO::Engine::IO::FS::NativeFileSystem fs;
+namespace {
+
+// What the scenes need read before them: the arenas (list: their files), the weapons, the characters, the items and the
+// loot tables. false with error as LoadGameContent says it.
+bool LoadBeforeScenes(GYO::Engine::IO::FS::NativeFileSystem& fs, const std::string& root, std::vector<std::string>& list, GameContent& content,
+                      std::string& error) {
     const std::string maps = root + "/maps/";
-    GameContent content;
-    content.kinds = kinds;
     auto listText = ReadContentText(fs, maps + "arenas.json", error);
-    if (!listText) return std::nullopt;
-    auto list = sim::ParseArenaList(*listText, error);
-    if (!list) {
+    if (!listText) return false;
+    auto files = sim::ParseArenaList(*listText, error);
+    if (!files) {
         error = maps + "arenas.json: " + error;
-        return std::nullopt;
+        return false;
     }
-    for (const std::string& name : *list) {
+    list = std::move(*files);
+    for (const std::string& name : list) {
         auto arenaText = ReadContentText(fs, maps + name, error);
-        if (!arenaText) return std::nullopt;
+        if (!arenaText) return false;
         auto arena = sim::ParseArena(*arenaText, error);
         if (!arena) {
             error = maps + name + ": " + error;
-            return std::nullopt;
+            return false;
         }
         content.arenas.push_back(std::move(*arena));
     }
     // The weapons before the characters: each weapon's third_person names an equipment of the players' profile.
-    if (!LoadWeapons(fs, root, content, error)) return std::nullopt;
+    if (!LoadWeapons(fs, root, content, error)) return false;
     auto characters = character::LoadCharacters(root, content.weapons, error);
-    if (!characters) return std::nullopt;
+    if (!characters) return false;
     content.characters = std::move(*characters);
     // Every spawn leaves room for the players' body to the arena's bounds.
     for (std::size_t a = 0; a < content.arenas.size(); ++a) {
         const sim::ArenaContent& arena = content.arenas[a];
         for (std::size_t s = 0; s < arena.spawns.size(); ++s) {
             if (!sim::SpawnInBounds(arena, arena.spawns[s], content.characters.Player().bodySize.radius)) {
-                error = maps + (*list)[a] + ": spawn " + std::to_string(s) + " of arena '" + arena.id +
+                error = maps + list[a] + ": spawn " + std::to_string(s) + " of arena '" + arena.id +
                         "' is outside the bounds for the character's radius";
-                return std::nullopt;
+                return false;
             }
         }
     }
@@ -2326,58 +2348,121 @@ std::optional<GameContent> LoadGameContent(const std::string& root, std::string&
         const std::string named = root + "/characters/" + character.name + "/character.json: its default_weapon '" + character.defaultWeapon + "'";
         if (fallback == content.weapons.end()) {
             error = named + " is not in weapons/weapons.json";
-            return std::nullopt;
+            return false;
         }
         if (fallback->rules.magazine) {
             error = named + " has a magazine";
-            return std::nullopt;
+            return false;
         }
         if (kind == content.characters.player) content.defaultWeapon = static_cast<std::uint32_t>(fallback - content.weapons.begin());
     }
     content.characterDigest = CharacterDigest(content.characters);
-    if (!LoadItems(fs, root, content.characters.Player(), content, error)) return std::nullopt;
+    if (!LoadItems(fs, root, content.characters.Player(), content, error)) return false;
     const ItemTables items{content.weapons, content.items};
     auto loot = LoadLootTables(root, items, error);
-    if (!loot) return std::nullopt;
+    if (!loot) return false;
     content.loot = std::move(*loot);
     auto brains = LoadBrains(root, error);
-    if (!brains) return std::nullopt;
+    if (!brains) return false;
     content.brains = std::move(*brains);
     auto spawns = LoadMonsterSpawns(root, content.characters, content.brains, error);
-    if (!spawns) return std::nullopt;
+    if (!spawns) return false;
     content.monsterSpawns = std::move(*spawns);
+    return true;
+}
+
+// The problem an error of the content's readers says: it begins with the file's path, or names none.
+ContentProblem ProblemOf(const std::string& root, const std::string& error) {
+    ContentProblem problem{.path = {}, .what = {.object = {}, .member = {}, .message = {}, .detail = error}, .error = error};
+    const std::string under = root + "/";
+    const std::size_t end = error.starts_with(under) ? error.find(": ", under.size()) : std::string::npos;
+    if (end != std::string::npos) {
+        problem.path = error.substr(under.size(), end - under.size());
+        problem.what.detail = error.substr(end + 2);
+    }
+    return problem;
+}
+
+} // namespace
+
+ContentRead ReadGameContent(const std::string& root, const std::vector<SceneKind>& kinds, const std::map<std::string, std::string>& replaced) {
+    GYO::Engine::IO::FS::NativeFileSystem fs;
+    ContentRead read;
+    GameContent content;
+    content.kinds = kinds;
+    std::vector<std::string> list;
+    std::string error;
+    const auto stopped = [&]() -> ContentRead {
+        read.problems.push_back(ProblemOf(root, error));
+        return std::move(read);
+    };
+    const bool before = LoadBeforeScenes(fs, root, list, content, error);
+    // The arenas are the first read: once they are, what is no scene of theirs is known, whatever else does not read.
+    if (content.arenas.size() == list.size() && !list.empty()) {
+        for (const auto& [path, text] : replaced) {
+            if (std::none_of(content.arenas.begin(), content.arenas.end(), [&](const sim::ArenaContent& arena) { return arena.scene == path; })) {
+                read.notScenes.push_back(path);
+            }
+        }
+        if (!read.notScenes.empty()) return read;
+    }
+    if (!before) return stopped();
     // Each arena's scene, read with the kinds' table (each object's kind reads its data) once the tables its objects may
-    // name are read.
-    const SceneTables tables{items, content.loot, content.monsterSpawns};
+    // name are read. Two arenas of one scene have its problems once.
+    const SceneTables tables{ItemTables{content.weapons, content.items}, content.loot, content.monsterSpawns};
+    std::set<std::string> met;
     for (std::size_t a = 0; a < content.arenas.size(); ++a) {
         SceneContent scene;
         if (const std::optional<std::string>& relative = content.arenas[a].scene) {
             const std::string path = root + "/" + *relative;
-            auto sceneText = ReadContentText(fs, path, error);
-            if (!sceneText) {
-                error = maps + (*list)[a] + ": its scene: " + error;
-                return std::nullopt;
-            }
-            auto read = ParseScene(*sceneText, kinds, tables, error);
-            if (!read) {
-                error = maps + (*list)[a] + ": its scene " + path + ": " + error;
-                return std::nullopt;
-            }
-            scene = std::move(*read);
-            if (!LinkScene(scene, kinds, SceneSite{content.arenas[a], content.characters.Player().bodySize}, error)) {
-                error = maps + (*list)[a] + ": its scene " + path + ": " + error;
-                return std::nullopt;
+            const std::string its = root + "/maps/" + list[a] + ": its scene";
+            const bool first = met.insert(*relative).second;
+            const auto other = replaced.find(*relative);
+            const auto text = other != replaced.end() ? std::optional(other->second) : ReadContentText(fs, path, error);
+            if (!text) {
+                if (first) {
+                    read.problems.push_back(ProblemOf(root, error));
+                    read.problems.back().error = its + ": " + error;
+                }
+            } else {
+                SceneRead parsed = ReadScene(*text, kinds, tables);
+                if (first && other != replaced.end()) read.checked.push_back(*relative);
+                for (SceneProblem& problem : parsed.problems) {
+                    if (!first) break;
+                    std::string said = its + " " + path + ": " + problem.detail;
+                    read.problems.push_back({.path = *relative, .what = std::move(problem), .error = std::move(said)});
+                }
+                scene = std::move(parsed.scene);
+                // Over the whole file, once every object of it reads. Another arena of the same scene may have a fault of its
+                // own; an object is said once.
+                if (parsed.problems.empty()) {
+                    auto fault = LinkScene(scene, kinds, SceneSite{content.arenas[a], content.characters.Player().bodySize});
+                    if (fault && std::ranges::none_of(read.problems, [&](const ContentProblem& known) {
+                            return known.path == *relative && known.what.object == fault->object;
+                        })) {
+                        std::string said = its + " " + path + ": " + fault->detail;
+                        read.problems.push_back({.path = *relative, .what = std::move(*fault), .error = std::move(said)});
+                    }
+                }
             }
         }
         content.scenes.push_back(std::move(scene));
     }
     auto rules = LoadRules(root, error);
-    if (!rules) return std::nullopt;
+    if (!rules) return stopped();
     content.rules = std::move(*rules);
     auto expeditions = LoadExpeditions(root, content.arenas, content.rules.stages, error);
-    if (!expeditions) return std::nullopt;
+    if (!expeditions) return stopped();
     content.expeditions = std::move(*expeditions);
-    return content;
+    if (read.problems.empty()) read.content = std::move(content);
+    return read;
+}
+
+std::optional<GameContent> LoadGameContent(const std::string& root, std::string& error, const std::vector<SceneKind>& kinds) {
+    error.clear();
+    ContentRead read = ReadGameContent(root, kinds);
+    if (!read.problems.empty()) error = read.problems.front().error;
+    return std::move(read.content);
 }
 
 void ConfigureGame(O::ProductSetup& setup) {
@@ -2770,7 +2855,14 @@ void BuildWorld(O::WorldSetup& setup, const WorldOptions& options, const WorldEn
         const std::uint64_t moves = options.expedition ? options.expedition->moves : 0;
         world.SetResource(LootSeed{end == WorldEnd::Client ? 0 : LootSeedOf(options.lootSeed, moves)});
         if (end == WorldEnd::Match) world.SetResource(PlayerNames{options.playerNames});
-        world.SetResource(NextLeg{.exists = end == WorldEnd::Match && options.movesOn, .due = false, .expect = {}});
+        NextLeg next;
+        next.exists = end == WorldEnd::Match && options.movesOn;
+        if (options.expedition) {
+            const ExpeditionContent& expedition = options.content->expeditions[options.expedition->expedition];
+            next.to = LegAfter(expedition, options.expedition->leg);
+            next.afterFailure = expedition.afterFailure;
+        }
+        world.SetResource(std::move(next));
         if (end != WorldEnd::Local) {
             world.SetResource(ThisLeg{WorldLeg{0, arena.id, options.content->rules.teamRules[options.teamRules].id,
                                                options.content->rules.stages[options.stage].id}});
@@ -2866,17 +2958,16 @@ O::WorldDescription Describe(WorldOptions options, const N::NetRole role) {
 
 O::WorldDescription MatchWorld(WorldOptions options) { return Describe(std::move(options), N::NetRole::Server); }
 
-Base::Result<bool, O::OrchestrationError> MoveOnToNextLeg(O::Product& product, const GameContent& content, ExpeditionProgress& progress) {
+Base::Result<bool, O::OrchestrationError> MoveOnToNextLeg(O::Product& product, ExpeditionProgress& progress) {
     const K::World& world = std::as_const(product.World("Game").GetWorld());
     const NextLeg* next = world.Resource<NextLeg>();
     if (next == nullptr || !next->due) return false;
     // What the World still holds would be lost with it: a settlement sent in a frame without a step, for one.
     if (const auto* outbox = world.Resource<N::NetOutbox>(); outbox != nullptr && !outbox->messages.empty()) return false;
-    const std::optional<std::size_t> after = LegAfter(content.expeditions[progress.expedition], progress.leg);
-    GYO_ASSERT(after.has_value() && "NextLeg is due only when the expedition has a leg after this one");
+    GYO_ASSERT(next->to.has_value() && "NextLeg is due only with a leg to go to");
     // The description reads progress as it builds the World: moved on first, put back when it cannot be built.
     ExpeditionProgress before = progress;
-    progress.leg = *after;
+    progress.leg = *next->to;
     ++progress.moves;
     progress.expectUsers = next->expect;
     const SeatedPlayers& seated = *world.Resource<SeatedPlayers>();

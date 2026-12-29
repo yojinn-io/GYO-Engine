@@ -558,9 +558,10 @@ TEST_CASE("world: loot chest: a scene's chest reads strictly, naming the object;
     refused(R"(, "slots": 12)", "table");
     refused(R"(, "table": "known_crate")", "slots");
     refused(R"(, "slots": 12, "table": "known_crate", "lock": 1)", "a loot chest takes no 'lock'");
-    for (const std::string name : {R"("")", R"("Fridge")", R"("冷蔵庫")", R"("a.b")"}) {
-        refused(R"(, "slots": 12, "table": "known_crate", "name": )" + name, "name is not 1 to 32 of a to z, 0 to 9 and _");
+    for (const std::string name : {R"("Fridge")", R"("冷蔵庫")", R"("a.b")"}) {
+        refused(R"(, "slots": 12, "table": "known_crate", "name": )" + name, "is not only a to z, 0 to 9 and _");
     }
-    refused(R"(, "slots": 12, "table": "known_crate", "name": ")" + std::string(33, 'z') + R"(")", "name is not 1 to 32");
+    refused(R"(, "slots": 12, "table": "known_crate", "name": "")", "name is 1 to 32 bytes");
+    refused(R"(, "slots": 12, "table": "known_crate", "name": ")" + std::string(33, 'z') + R"(")", "name is 1 to 32 bytes");
     refused(R"(, "slots": 12, "table": "known_crate", "name": 3)", "name");
 }

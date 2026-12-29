@@ -5,7 +5,7 @@
 #include "object_fps_pvp/world/ContentHash.hpp"
 #include "object_fps_pvp/world/GameSystems.hpp"
 #include "object_fps_pvp/world/Interaction.hpp"
-#include "world/FieldTable.hpp"
+#include "world/SceneFields.hpp"
 #include "world/Placeables.hpp"
 
 #include "engine/authority/Registrations.hpp"
@@ -127,7 +127,7 @@ const FieldTable<DoorFields>& DoorTable() {
             .Angle("swing", &DoorFields::swing, {"開く角度", "Opening angle"},
                    {.range = {.min = -pi, .max = pi, .nonzero = true},
                     .initial = 1.5707963,
-                    .refusal = "swing is not 0 < |swing| <= pi",
+                    .refusal = "is not 0 < |swing| <= pi",
                     .help = Words{"マイナスなら反対側に開きます", "Negative: opens the other way"}})
             .Boolean("open", &DoorFields::open, {"最初から開いている", "Starts open"}, false)
             .Color("color", &DoorFields::color, {"色", "Color"}, {0.55, 0.35, 0.2})
@@ -136,14 +136,7 @@ const FieldTable<DoorFields>& DoorTable() {
     return table;
 }
 
-std::optional<SceneData> ReadDoor(const Json::ObjectView& data, const SceneTables& tables, std::string& error) {
-    DoorFields read;
-    try {
-        read = DoorTable().Read(data, tables, "a door");
-    } catch (const std::runtime_error& failure) {
-        error = failure.what();
-        return std::nullopt;
-    }
+SceneData DoorObject(const DoorFields& read) {
     const DoorShape shape{.hinge = read.hinge,
                           .yaw = read.yaw,
                           .width = read.width,
@@ -173,11 +166,14 @@ std::optional<SceneData> ReadDoor(const Json::ObjectView& data, const SceneTable
                      }};
 }
 
+std::optional<SceneData> ReadDoor(const Json::ObjectView& data, const SceneTables& tables, SceneProblem& problem) {
+    return ReadObject(DoorTable(), data, tables, "a door", problem, &DoorObject);
+}
+
 } // namespace
 
 Placeable PlaceableDoor() {
-    return {.kind = kDoorsKind,
-            .label = {"扉", "Door"},
+    return {.label = {"扉", "Door"},
             .icon = "door",
             .firstId = 1,
             .at = "hinge",
