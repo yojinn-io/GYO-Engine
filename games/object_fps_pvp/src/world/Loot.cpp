@@ -5,13 +5,12 @@
 #include "object_fps_pvp/sim/Arena.hpp"
 #include "object_fps_pvp/world/ContentHash.hpp"
 #include "world/ContentLists.hpp"
-#include "world/ContentText.hpp"
+#include "world/ContentReading.hpp"
 #include "world/ItemContentFields.hpp"
 #include "world/Overloaded.hpp"
 #include "world/Records.hpp"
 
 #include "engine/base/Assert.hpp"
-#include "engine/io/fs/NativeFileSystem.hpp"
 
 #include <algorithm>
 #include <stdexcept>
@@ -26,6 +25,7 @@ namespace {
 struct LootFileTables final {
     ItemTables items;
     std::span<const LootTable> before;
+    std::span<const UnreadTable> unread;
 };
 template <typename Fields>
 using Table = data::FieldTable<Fields, LootFileTables>;
@@ -53,9 +53,7 @@ const Table<LootTable>& LootFields() {
         const auto other = Table<LootTableRef>().Reference(
             "table", &LootTableRef::table, {"ドロップ表", "Loot table"}, LootTableList(),
             [](const std::string& id, const std::string& at, const LootFileTables& tables) {
-                const std::optional<std::uint32_t> found = FindLootTable(tables.before, id);
-                if (!found) throw std::runtime_error(at + " '" + id + "' is not listed before this one in loot/loot.json");
-                return *found;
+                return LootTableNamed(tables.before, tables.unread, id, at + " '" + id + "' is not listed before this one in loot/loot.json");
             });
         const auto entry = Table<LootEntry>()
                                .Integer("weight", &LootEntry::weight, {"重み", "Weight"}, 1, {.min = 1.0, .max = kMaxLootWeight})
@@ -161,45 +159,75 @@ std::optional<std::uint32_t> FindLootTable(const std::span<const LootTable> tabl
     return static_cast<std::uint32_t>(found - tables.begin());
 }
 
-std::optional<LootTable> ParseLootTable(const std::string_view text, const ItemTables& items, const std::span<const LootTable> before, std::string& error) {
-    error.clear();
-    try {
-        const auto document = data::ParseDocument(text);
-        LootTable table = LootFields().Read(data::AsObject(document.Root(), "the loot table"), {items, before}, "the loot table");
-        table.maxItems = static_cast<std::uint32_t>(MostOf(table, before));
-        return table;
-    } catch (const std::exception& exception) {
-        error = exception.what();
-        return std::nullopt;
-    }
+std::uint32_t LootTableNamed(const std::span<const LootTable> tables, const std::span<const UnreadTable> unread, const std::string_view id,
+                             const std::string& missing) {
+    if (const auto found = FindLootTable(tables, id)) return *found;
+    const auto unreadOf = [&](const std::optional<std::string>& its) { return std::ranges::find(unread, its, &UnreadTable::id); };
+    auto its = unreadOf(std::string(id));
+    if (its == unread.end()) its = unreadOf(std::nullopt);
+    if (its != unread.end()) throw data::NotRead(its->because);
+    throw std::runtime_error(missing);
 }
 
-std::optional<std::vector<LootTable>> LoadLootTables(const std::string& root, const ItemTables& items, std::string& error) {
-    error.clear();
-    GYO::Engine::IO::FS::NativeFileSystem fs;
-    const std::string folder = root + "/loot/";
-    const std::string listPath = folder + "loot.json";
-    const auto listText = ReadContentText(fs, listPath, error);
-    if (!listText) return std::nullopt;
-    std::vector<std::string> files;
-    try {
-        files = data::ParseFileList(*listText, "tables", "loot table", "a loot table file");
-    } catch (const std::exception& exception) {
-        error = listPath + ": " + exception.what();
-        return std::nullopt;
+namespace {
+
+std::optional<LootTable> ParseTable(const std::string_view text, const LootFileTables& named, data::Refusal& refusal) {
+    return data::ReadOrRefuse(refusal, [&] {
+        const auto document = data::ParseDocument(text);
+        LootTable table = LootFields().Read(data::AsObject(document.Root(), "the loot table"), named, "the loot table");
+        table.maxItems = static_cast<std::uint32_t>(MostOf(table, named.before));
+        return table;
+    });
+}
+
+std::optional<std::vector<std::string>> ParseLootList(const std::string_view text, std::string& error) {
+    data::Refusal refusal;
+    auto files = data::ReadOrRefuse(refusal, [&] { return data::ParseFileList(text, "tables", "loot table", "a loot table file"); });
+    error = std::move(refusal.detail);
+    return files;
+}
+
+// The id of a table that does not read (nullopt: it is no id).
+std::optional<std::string> IdOf(const std::string_view text) {
+    data::Refusal ignored;
+    return data::ReadOrRefuse(ignored, [&] {
+        const auto document = data::ParseDocument(text);
+        return data::ReadIdField(sim::kMaxContentIdBytes, data::Member(data::AsObject(document.Root(), "the loot table"), "id"), "id");
+    });
+}
+
+} // namespace
+
+std::optional<LootTable> ParseLootTable(const std::string_view text, const ItemTables& items, const std::span<const LootTable> before, std::string& error) {
+    data::Refusal refusal;
+    auto table = ParseTable(text, {items, before, {}}, refusal);
+    error = std::move(refusal.detail);
+    return table;
+}
+
+LootTablesRead ReadLootTables(ContentReading& reading, const ItemTables& items) {
+    LootTablesRead read;
+    const std::string index = IndexOf(LootTableList());
+    const auto files = reading.List(LootTableList(), ParseLootList);
+    if (!files) {
+        read.unread.push_back({.id = {}, .because = index});
+        return read;
     }
-    std::vector<LootTable> tables;
-    for (const std::string& name : files) {
-        const auto text = ReadContentText(fs, folder + name, error);
-        if (!text) return std::nullopt;
-        auto table = ParseLootTable(*text, items, tables, error);
-        if (!table) {
-            error = folder + name + ": " + error;
-            return std::nullopt;
+    for (const ContentReading::File& file : *files) {
+        if (!file.text) {
+            read.unread.push_back({.id = {}, .because = index});
+            continue;
         }
-        tables.push_back(std::move(*table));
+        data::Refusal refusal;
+        if (auto table = ParseTable(*file.text, {items, read.tables, read.unread}, refusal)) {
+            read.tables.push_back(std::move(*table));
+            reading.Read(file.path);
+        } else {
+            read.unread.push_back({.id = IdOf(*file.text), .because = refusal.because.value_or(file.path)});
+            reading.Refuse(file.path, std::move(refusal));
+        }
     }
-    return tables;
+    return read;
 }
 
 void HashValue(K::Hasher& h, const LootTable& v) {
