@@ -23,7 +23,7 @@ std::optional<std::string> ReadContentText(GYO::Engine::IO::FS::NativeFileSystem
     return std::move(*text);
 }
 
-bool ReadListed(const ListedFolder& list, const std::function<bool(std::string_view text, std::string& error)>& take, std::string& error) {
+bool ReadListed(const ListedFolder& list, const std::function<bool(const std::string& file, std::string_view text, std::string& error)>& take, std::string& error) {
     GYO::Engine::IO::FS::NativeFileSystem fs;
     const std::string listPath = list.folder + std::string{list.file};
     const auto listText = ReadContentText(fs, listPath, error);
@@ -38,7 +38,7 @@ bool ReadListed(const ListedFolder& list, const std::function<bool(std::string_v
     for (const std::string& file : files) {
         const auto text = ReadContentText(fs, list.folder + file, error);
         if (!text) return false;
-        if (!take(*text, error)) {
+        if (!take(file, *text, error)) {
             error = list.folder + file + ": " + error;
             return false;
         }
