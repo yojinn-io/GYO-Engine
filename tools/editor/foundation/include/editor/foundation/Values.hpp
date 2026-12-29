@@ -67,6 +67,10 @@ struct Placement final {
 // editor only shows as written, for a line, whose id is not known here, and for a reference into an empty list.
 [[nodiscard]] std::optional<std::string> StartValue(const Field& field, const ListIds& lists, const RecordAt& recordAt = {});
 
+// What one more of a list is, from what any begins with. Where each has a name of its own, it gets one none has yet: it
+// counts on from the last one's, or from its own.
+[[nodiscard]] std::optional<std::string> StartRow(const Field& list, const std::optional<GYO::Engine::Json::Value>& rows, std::optional<std::string> start);
+
 // The description's pattern of a file, an id or a line with a record's id in it.
 [[nodiscard]] std::string WithId(std::string pattern, std::string_view id);
 
