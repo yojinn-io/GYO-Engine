@@ -390,6 +390,29 @@ TEST_CASE("world: strikes: one it kills leaves a corpse with its items in that s
     CHECK_MESSAGE(OverGround(match.Body(prey).feet, kHome + Math::Vec3{0.0F, 0.0F, -1.5F}) < 0.01F, "[ms-respawn-away] a dead one is nobody to keep away from");
 }
 
+TEST_CASE("world: strikes: one comes back where only a dead player lies, and over a monster's head: the living alone are in its way, as tall as they are") {
+    // Whether one comes back at the only spawn there is, with another player there.
+    const auto comesBack = [](const Math::Vec3& at, const Math::Vec3& there, const bool dead = false) {
+        auto content = With("post");
+        content->arenas.front().spawns = {{at, 0.0F}};
+        StrikeMatch match(content);
+        const K::EntityId other = match.AddPlayer(there);
+        if (dead) match.Kill(other);
+        match.Kill(match.shooter);
+        match.World().GetMut<PW::PlayerCombat>(match.shooter)->respawnTick = 0;
+        match.Run(2);
+        return match.Combat(match.shooter).life == sim::LifeState::Alive;
+    };
+    const Math::Vec3 at{17.0F, 0.0F, 16.0F}, up{0.0F, 1.5F, 0.0F};
+    CHECK_MESSAGE(comesBack(at, at, true), "[ms-respawn-dead]");
+    CHECK_MESSAGE(!comesBack(at, at), "[ms-respawn-dead] a living one");
+    // It comes back standing, 1.8 m tall: one in the air over the spawn is in its way.
+    CHECK_MESSAGE(!comesBack(at, at + up), "[ms-respawn-under]");
+    // The monster is 1.5 m tall.
+    CHECK_MESSAGE(comesBack(kHome + Math::Vec3{0.0F, 1.7F, 0.0F}, kAway), "[ms-respawn-over]");
+    CHECK_MESSAGE(!comesBack(kHome + Math::Vec3{0.0F, 1.4F, 0.0F}, kAway), "[ms-respawn-over] into it");
+}
+
 TEST_CASE("world: strikes: another way to fight is data alone: a quick jab before it, a wide sweep round it") {
     StrikeMatch match(With("twofold"));
     const auto name = [&] { return PW::KindOf(*match.World().Resource<PW::GameRules>(), *match.World().Get<PW::CharacterKindId>(match.monster)).attacks.at(match.Act().attack).name; };
