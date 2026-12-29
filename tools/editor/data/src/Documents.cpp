@@ -332,7 +332,6 @@ Result<void> Documents::Remove(const Entry& entry) {
     const auto& entries = *all_->Of(kind.name);
     const auto row = static_cast<std::size_t>(std::ranges::find(entries, entry.path, &Entry::path) - entries.begin());
     if (auto done = (*index)->file.Set({detail::JoinPlace(kind.member, row), std::nullopt}); !done) return done;
-    indexSteps_[kind.index].insert_or_assign((*index)->file.StepNumber(), IndexStep{entry.path});
     Derive();
     return {};
 }

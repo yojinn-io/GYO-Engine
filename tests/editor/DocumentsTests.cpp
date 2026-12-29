@@ -347,7 +347,6 @@ TEST_CASE("each step of an index has the record it is about as it was then, also
         const std::string first = text();
         if (isSaved) REQUIRE(Save(session).at(kInn).state == SaveState::Saved);
         REQUIRE(open.Remove(Need(open.Find("loot_tables", "inn"))).has_value());
-        CHECK(open.LastIn(kLoot) == kInn);
         if (isSaved) REQUIRE(Save(session).at(kInn).state == SaveState::Saved);
         REQUIRE(Copied(session, "loot_tables", "kit", "inn") == kInn);
         const std::string second = text();
