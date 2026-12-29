@@ -8749,7 +8749,7 @@ TEST_CASE("client: overhead: turned away the name hides; the other player gone, 
     setup.Next().motions.push_back(I::MouseMotion{{-std::numbers::pi_v<float> / 0.0025F, 0.0F}, {}});
     setup.Frames(2);
     CHECK(NameShows(client, parts.name));
-    CHECK_MESSAGE((!ShapeOf(setup, parts.plate).empty() && SamePixel(PlateSize(setup, parts).y, 35.0F)), "[pvp-hud-label-back] its plate, as large as before");
+    CHECK_MESSAGE((!ShapeOf(setup, parts.plate).empty() && ShapeOf(setup, parts.plate).front().color.a == 191 && SamePixel(PlateSize(setup, parts).x, 115.5F) && SamePixel(PlateSize(setup, parts).y, 36.0F)), "[pvp-hud-label-back] its plate as before");
     // The other Client closes: its label's pieces go with it.
     auto* service = setup.other->Buffer().Find<N::NetService>();
     REQUIRE(service != nullptr);
