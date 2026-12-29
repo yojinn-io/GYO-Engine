@@ -23,10 +23,10 @@ namespace {
 constexpr auto kStepNanos = static_cast<std::uint64_t>(kStep);
 
 sim::EffectDefinition Beating(const std::string& id, const double seconds, const std::int64_t hp, const std::optional<std::uint32_t> stopsAt = std::nullopt) {
-    return {.id = id, .name = {"effect." + id + ".name", id}, .every = sim::EffectBeat{seconds, hp, stopsAt}};
+    return {.id = id, .name = {"effect." + id + ".name", id}, .every = sim::EffectBeat{seconds, hp, stopsAt}, .changes = {}};
 }
 sim::EffectDefinition Walking(const std::string& id, const std::int64_t speed) {
-    return {.id = id, .name = {"effect." + id + ".name", id}, .changes = sim::EffectChanges{speed}};
+    return {.id = id, .name = {"effect." + id + ".name", id}, .every = {}, .changes = sim::EffectChanges{speed}};
 }
 
 // The effects of these tests, by their place in the list.

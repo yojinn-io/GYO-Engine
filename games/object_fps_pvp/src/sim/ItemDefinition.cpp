@@ -91,10 +91,10 @@ Table<UseFields> UseTable() {
 ItemTake TakeOf(TakeFields read) {
     ItemTake take{.seconds = read.seconds, .walk = read.walk, .hp = read.hp, .gives = {}, .cures = {}};
     if (read.gives) {
-        for (GivenFields& each : *read.gives) take.gives.push_back({.effect = {.id = std::move(each.effect)}, .seconds = each.seconds});
+        for (GivenFields& each : *read.gives) take.gives.push_back({.effect = {.id = std::move(each.effect), .effect = std::nullopt}, .seconds = each.seconds});
     }
     if (read.cures) {
-        for (std::string& id : *read.cures) take.cures.push_back({.id = std::move(id)});
+        for (std::string& id : *read.cures) take.cures.push_back({.id = std::move(id), .effect = std::nullopt});
     }
     return take;
 }
