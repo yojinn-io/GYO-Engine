@@ -1,0 +1,1 @@
+{ "version": 3, "after_death": { "respawn": { "seconds": 3, "refill_magazines": false } }, "items": { "on_death": "keep" } }

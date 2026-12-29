@@ -591,21 +591,24 @@ TEST_CASE("PvP death rules: the shipped rules respawn after three seconds; each 
     const auto shipped = ParseDeathRules(ReadShipped("rules/death_rules.json"), error);
     REQUIRE_MESSAGE(shipped.has_value(), error);
     CHECK_MESSAGE(shipped->afterSeconds == 3.0, "[pvp-death-read]");
-    const auto other = ParseDeathRules(R"({"version": 2, "after_death": {"respawn": {"seconds": 0.25}}, "items": {"on_death": "corpse"}})", error);
+    const auto other = ParseDeathRules(R"({"version": 3, "after_death": {"respawn": {"seconds": 0.25, "refill_magazines": false}}, "items": {"on_death": "corpse"}})", error);
     REQUIRE_MESSAGE(other.has_value(), error);
     CHECK_MESSAGE(other->afterSeconds == 0.25, "[pvp-death-read]");
     CHECK_MESSAGE(other->after == AfterDeath::Respawn, "[pvp-extract-death-read]");
-    const auto end = ParseDeathRules(R"({"version": 2, "after_death": {"end": {"seconds": 2}}, "items": {"on_death": "corpse"}})", error);
+    CHECK_MESSAGE((shipped->refillMagazines && !other->refillMagazines), "[pvp-res-refill-read]");
+    const auto end = ParseDeathRules(R"({"version": 3, "after_death": {"end": {"seconds": 2}}, "items": {"on_death": "corpse"}})", error);
     REQUIRE_MESSAGE(end.has_value(), error);
     CHECK_MESSAGE(end->after == AfterDeath::End, "[pvp-extract-death-read] the round ends");
     CHECK_MESSAGE(end->afterSeconds == 2.0, "[pvp-extract-death-read]");
+    CHECK_MESSAGE(!end->refillMagazines, "[pvp-res-refill-read] no respawn: nothing is filled");
     const std::string items = R"({"on_death": "keep"})";
-    const auto death = [&items](const std::string& after, const std::string& version = "2") {
+    const auto death = [&items](const std::string& after, const std::string& version = "3") {
         return R"({"version": )" + version + R"(, "after_death": )" + after + R"(, "items": )" + items + "}";
     };
     const std::vector<std::pair<std::string, std::string>> refused = {
         {death(R"({"respawn": {"seconds": 3}})", "1"), "unsupported version"},
-        {R"({"version": 2, "items": )" + items + "}", "missing member after_death"},
+        {death(R"({"respawn": {"seconds": 3}})", "2"), "unsupported version"},
+        {R"({"version": 3, "items": )" + items + "}", "missing member after_death"},
         {death("3"), "after_death"},
         {death("[]"), "after_death"},
         {death("{}"), "after_death names 0 ways, not one"},
@@ -614,10 +617,15 @@ TEST_CASE("PvP death rules: the shipped rules respawn after three seconds; each 
         {death(R"({"respawn": 3})"), "after_death.respawn"},
         {death(R"({"respawn": {"seconds": 3}, "end": {"seconds": 3}})"), "after_death names 2 ways, not one"},
         {death(R"({"end": {"seconds": 0}})"), "after_death.end.seconds is not a finite positive number"},
-        {death(R"({"respawn": {}})"), "missing member seconds"},
-        {death(R"({"respawn": {"seconds": 0}})"), "after_death.respawn.seconds is not a finite positive number"},
-        {death(R"({"respawn": {"seconds": -3}})"), "after_death.respawn.seconds is not a finite positive number"},
-        {death(R"({"respawn": {"seconds": "3"}})"), "after_death.respawn.seconds"},
+        {death(R"({"respawn": {"refill_magazines": true}})"), "missing member seconds"},
+        {death(R"({"respawn": {"seconds": 0, "refill_magazines": true}})"), "after_death.respawn.seconds is not a finite positive number"},
+        {death(R"({"respawn": {"seconds": -3, "refill_magazines": true}})"), "after_death.respawn.seconds is not a finite positive number"},
+        {death(R"({"respawn": {"seconds": "3", "refill_magazines": true}})"), "after_death.respawn.seconds"},
+        // What a respawn does with the magazines is said, and a round that ends does none of it.
+        {death(R"({"respawn": {"seconds": 3}})"), "missing member refill_magazines"},
+        {death(R"({"respawn": {"seconds": 3, "refill_magazines": 1}})"), "after_death.respawn.refill_magazines"},
+        {death(R"({"respawn": {"seconds": 3, "refill_magazines": true, "heal": 1}})"), "after_death.respawn takes no 'heal'"},
+        {death(R"({"end": {"seconds": 3, "refill_magazines": false}})"), "after_death.end takes no 'refill_magazines'"},
     };
     for (const auto& pair : refused) {
         const auto& text = pair.first;
@@ -641,7 +649,7 @@ TEST_CASE("PvP death rules: items: the shipped values, each word read, and each 
     CHECK(training->afterSeconds == 3.0);
     CHECK_MESSAGE(training->onDeath == ItemsOnDeath::Corpse, "[pvp-i4death-items-shipped] death_training.json on_death");
     const auto rules = [](const std::string& items, const std::string& more = "") {
-        return R"({"version": 2, "after_death": {"respawn": {"seconds": 3}}, "items": )" + items + more + "}";
+        return R"({"version": 3, "after_death": {"respawn": {"seconds": 3, "refill_magazines": true}}, "items": )" + items + more + "}";
     };
     const auto read = [&](const std::string& onDeath) {
         std::string why;
@@ -652,7 +660,7 @@ TEST_CASE("PvP death rules: items: the shipped values, each word read, and each 
     CHECK_MESSAGE(read("keep").onDeath == ItemsOnDeath::Keep, "[pvp-i4death-items-read]");
     CHECK_MESSAGE(read("corpse").onDeath == ItemsOnDeath::Corpse, "[pvp-i4death-items-read]");
     const std::vector<std::pair<std::string, std::string>> refused = {
-        {R"({"version": 2, "after_death": {"respawn": {"seconds": 3}}})", "missing member items"},
+        {R"({"version": 3, "after_death": {"respawn": {"seconds": 3, "refill_magazines": true}}})", "missing member items"},
         {rules("[]"), "items"},
         {rules("{}"), "missing member on_death"},
         {rules(R"({"on_death": "drop"})"), "items.on_death is neither 'keep' nor 'corpse': 'drop'"},

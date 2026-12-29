@@ -426,7 +426,7 @@ int main(int argc, char** argv) {
         const std::uint64_t played = ticksBefore + (tick != nullptr ? tick->value : 0);
         if (ticks > 0 && played >= static_cast<std::uint64_t>(ticks)) break;
         // Between two frames: the next leg, once it is due.
-        auto moved = PW::MoveOnToNextLeg(*product, *shared, *progress);
+        auto moved = PW::MoveOnToNextLeg(*product, *progress);
         if (!moved) {
             Log(GYO::Engine::Base::LogLevel::Error, "the match could not move on to the next leg: " + moved.error().message + " " + moved.error().detail);
             return 1;
