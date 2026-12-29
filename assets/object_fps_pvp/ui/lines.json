@@ -2,6 +2,8 @@
   "lines": [
     { "line": "prompt.door.open", "text": "[{key}] 開ける" },
     { "line": "prompt.door.close", "text": "[{key}] 閉める" },
+    { "line": "prompt.switch.on", "text": "[{key}] スイッチを入れる" },
+    { "line": "prompt.switch.off", "text": "[{key}] スイッチを切る" },
     { "line": "prompt.pickup", "text": "[{key}] 拾う" },
     { "line": "prompt.pickup.full", "text": "持ちきれない" },
     { "line": "prompt.search", "text": "[{key}] 調べる" },

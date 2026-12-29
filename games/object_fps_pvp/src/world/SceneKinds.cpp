@@ -10,12 +10,18 @@
 
 namespace object_fps_pvp::world {
 
+const KindEvent& UsedEvent() {
+    static const KindEvent used{"used", {"使われた", "Used"}};
+    return used;
+}
+
 const std::vector<GameKind>& GameKinds() {
     static const std::vector<GameKind> kinds{
         {DoorsKind(), PlaceableDoor()},         {TargetsKind(), PlaceableTarget()}, {PickupsKind(), PlaceablePickup()},
         {MerchantsKind(), PlaceableMerchant()}, {StashKind(), PlaceableStash()},    {DeployKind(), PlaceableDeploy()},
         {ExtractsKind(), PlaceableExtract()},   {ChestsKind(), PlaceableChest()},   {MonstersKind(), PlaceableMonster()},
         {PortalShellsKind(), PlaceablePortalShell()}, {PortalRoomsKind(), PlaceablePortalRoom()},
+        {SwitchesKind(), PlaceableSwitch()},
     };
     return kinds;
 }

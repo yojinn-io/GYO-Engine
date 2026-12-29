@@ -10,7 +10,7 @@
 //
 //   FixedUpdate/First      PoseGroundItems  both ends: an item on the ground gets its box, pose, Interactable and the
 //                                           rules' ground item reach; one picked up loses them
-//   FixedUpdate/PostUpdate MoveItems        the authority, in ItemMoveSet, after JudgeInteractions: each Interacted and
+//   FixedUpdate/PostUpdate MoveItems        the authority, in ItemMoveSet, after RunBindings: each Act (E) and
 //                                           PickUpAsked at an item on the ground and each request waiting in the
 //                                           ItemInbox, by the actor's ascending id (its E first, then its pickup, then
 //                                           its requests as put); each move sees where the step's earlier ones left the
