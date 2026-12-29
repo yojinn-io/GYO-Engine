@@ -19317,8 +19317,10 @@ TEST_CASE("client: round sky: the shipped sky's material, its picture and its sh
         CHECK_MESSAGE(sky.afterLimit.has_value(), "[pvp-course-shipped]");
         const std::string material = textOf(sky.material, "material");
         std::smatch found;
-        REQUIRE(std::regex_search(material, found, std::regex("\"image\": \"([^\"]+)\"")));
-        CHECK_MESSAGE(!textOf(found[1], "image").empty(), "[pvp-course-shipped]");
+        const std::regex image("\"image\": \"([^\"]+)\"");
+        const std::vector<std::smatch> images(std::sregex_iterator(material.begin(), material.end(), image), std::sregex_iterator());
+        CHECK_MESSAGE(!images.empty(), "[pvp-course-shipped]");
+        for (const std::smatch& each : images) CHECK_MESSAGE(!textOf(each[1], "image").empty(), "[pvp-course-shipped] " << each[1]);
         REQUIRE(std::regex_search(material, found, std::regex("\"shader\": \"([^\"]+)\"")));
         CHECK_MESSAGE(!textOf(found[1], "shader").empty(), "[pvp-course-shipped]");
     }
