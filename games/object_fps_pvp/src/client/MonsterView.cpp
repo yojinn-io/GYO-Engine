@@ -81,6 +81,13 @@ PW::ActMoment MomentNow(const RemoteView& remote, const ClientView& sim, const K
     return PW::MomentOf(newest.act, newest.health, sim.tick, sim.stepNanoseconds);
 }
 
+PW::ActMoment MomentTold(const RemoteView& remote, const ClientView& sim, const K::EntityId monster, const character::CharacterDefinition& kind,
+                         const PW::MonsterAct& act, const PW::MonsterHealth& health) {
+    const PW::ActMoment now = MomentNow(remote, sim, monster);
+    if (now.act.attack < kind.attacks.size() && kind.attacks[now.act.attack].landings > 0) return now;
+    return PW::MomentOf(act, health, static_cast<std::uint64_t>(ShownTick(remote, sim)), sim.stepNanoseconds);
+}
+
 std::vector<PW::PlacedPart> MonsterPartsNow(const character::CharacterDefinition& kind, const PW::MonsterBody& body, const PW::ActMoment& moment) {
     // A monster of the Client's own content is drawn as blocks; a Match of other content (told, and left, a little
     // later) can name a kind with a model, whose shapes hang on a pose no monster has.
@@ -192,10 +199,7 @@ K::SystemResult ShowMonsters(K::Res<ClientScreen> screen, K::Res<PW::GameRules> 
     MonsterPictures& kept = pictures.Get();
     const present::BlockBodySettings& settings = screen->presentation->blockBodies;
     const double now = static_cast<double>(time->elapsed) / 1e9;
-    // An attack told by its body alone is timed on the timeline it is shown on, as where it stands is; one with landings,
-    // and the parts, on the own player's (MomentNow).
     const double shownTick = ShownTick(*remote, *sim);
-    const auto seenTick = static_cast<std::uint64_t>(shownTick);
     struct Shown final {
         T::Transform at;
         const MonsterPictures::Look* look = nullptr;
@@ -227,11 +231,12 @@ K::SystemResult ShowMonsters(K::Res<ClientScreen> screen, K::Res<PW::GameRules> 
         if (health.hp < seen.hp) seen.hurtAt = now;
         seen.hp = health.hp;
         if (kept.fallen.contains(id)) return;
+        const PW::ActMoment told = MomentTold(*remote, *sim, id, kind, act, health);
         // One with landings is told on the ground (MarkGround).
-        const bool windup = PW::PhaseOf(kind, act, seenTick, sim->stepNanoseconds) == PW::AttackPhase::Windup && kind.attacks[act.attack].landings == 0;
+        const bool windup = PW::PhaseOf(kind, told.act, told.tick, told.stepNanoseconds) == PW::AttackPhase::Windup && kind.attacks[told.act.attack].landings == 0;
         const std::vector<PW::PlacedPart> placed = MonsterPartsNow(kind, body, MomentNow(*remote, *sim, id));
         for (std::uint32_t shape = 0; shape < placed.size(); ++shape) {
-            const present::BlockState state{.alive = health.Alive(), .covered = placed[shape].covered, .windup = windup, .lastHurt = seen.hurtAt};
+            const present::BlockState state{.alive = !told.stopped.has_value(), .covered = placed[shape].covered, .windup = windup, .lastHurt = seen.hurtAt};
             show(id, kindId.value, kind, shape, placed[shape].shape, present::BlockLookAt(state, now, settings));
         }
     });

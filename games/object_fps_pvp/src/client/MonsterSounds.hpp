@@ -1,8 +1,7 @@
 #pragma once
 
 // When a monster sounds (pvp-boss declaration 6.1): as an attack begins, as it strikes, as the part it exposes is covered
-// again, and as the monster is dead. Told by the own player's step, as its marks on the ground are (MomentNow), so it is
-// heard as it is seen. What sounds then is audio/sfx.json's monsters, by the character's and the attack's names.
+// again, and as the monster is dead. Told at the moment its look is (MomentTold), so it is heard as it is seen. What sounds then is audio/sfx.json's monsters, by the character's and the attack's names.
 
 #include "object_fps_pvp/character/CharacterDefinition.hpp"
 #include "object_fps_pvp/present/SoundCues.hpp"

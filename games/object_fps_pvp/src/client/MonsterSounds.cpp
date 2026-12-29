@@ -4,7 +4,6 @@
 #include "client/MonsterView.hpp"
 #include "client/RemoteView.hpp"
 #include "client/SystemMounts.hpp"
-#include "object_fps_pvp/sim/CombatRules.hpp"
 #include "object_fps_pvp/sim/MeleeAttack.hpp"
 
 #include <algorithm>
@@ -35,12 +34,12 @@ std::vector<MonsterMoment> MonsterSoundWatch::Observe(const character::Character
         const sim::MeleeAttack& attack = kind.attacks[act.attack];
         const auto tell = [&](const std::uint64_t at, const MonsterMoment what) {
             // (The step it died in is not its any more: StrikePlayers.)
-            if (at > *told_ && at <= moment.tick && (!dead || at < *moment.stopped)) moments.push_back(what);
+            if (at > *told_ && at <= moment.tick && !moment.CutShortBy(at)) moments.push_back(what);
         };
-        const std::uint64_t strike = since_ + sim::StepsOf(attack, moment.stepNanoseconds).strike;
+        const sim::AttackSteps steps = sim::StepsOf(attack, moment.stepNanoseconds);
         tell(since_, MonsterMoment::Begins);
-        tell(strike, MonsterMoment::Strikes);
-        if (attack.exposes) tell(strike + sim::TicksFor(attack.exposes->seconds, moment.stepNanoseconds), MonsterMoment::Covers);
+        tell(since_ + steps.strike, MonsterMoment::Strikes);
+        if (attack.exposes) tell(since_ + steps.covers, MonsterMoment::Covers);
     }
     told_ = std::max(*told_, moment.tick);
     if (dead && !fallen_) moments.push_back(MonsterMoment::Falls);
@@ -88,13 +87,14 @@ struct MonsterEars final {
 };
 
 K::SystemResult HearMonsters(K::Res<ClientScreen> screen, K::Res<PW::GameRules> rules, K::Res<RemoteView> remote, K::Res<ClientView> sim,
-                             K::Query<K::Read<PW::CharacterKindId>, K::Read<PW::MonsterBody>> monsters, K::Local<MonsterEars> ears,
+                             K::Query<K::Read<PW::CharacterKindId>, K::Read<PW::MonsterBody>, K::Read<PW::MonsterHealth>, K::Read<PW::MonsterAct>> monsters, K::Local<MonsterEars> ears,
                              K::ResMut<MonsterSounds> sounds) {
     const present::SoundSettings& settings = screen->presentation->sound;
     std::vector<PlacedSound> now;
-    monsters.ForEach([&](const K::EntityId id, const PW::CharacterKindId& kindId, const PW::MonsterBody& body) {
+    monsters.ForEach([&](const K::EntityId id, const PW::CharacterKindId& kindId, const PW::MonsterBody& body, const PW::MonsterHealth& health,
+                         const PW::MonsterAct& act) {
         const character::CharacterDefinition& kind = PW::KindOf(*rules, kindId);
-        const PW::ActMoment moment = MomentNow(*remote, *sim, id);
+        const PW::ActMoment moment = MomentTold(*remote, *sim, id, kind, act, health);
         const std::vector<MonsterMoment> moments = ears->watches[id].Observe(kind, moment);
         const auto written = settings.monsters.find(kind.name);
         if (written == settings.monsters.end()) return;

@@ -163,7 +163,10 @@ std::optional<std::vector<MeleeAttack>> ParseAttacks(const std::string_view char
 
 AttackSteps StepsOf(const MeleeAttack& attack, const std::uint64_t stepNanoseconds) noexcept {
     const std::uint64_t strike = TicksFor(attack.windupSeconds, stepNanoseconds);
-    return {strike, strike + TicksFor(attack.recoverySeconds, stepNanoseconds), TicksFor(attack.cooldownSeconds, stepNanoseconds)};
+    return {.strike = strike,
+            .over = strike + TicksFor(attack.recoverySeconds, stepNanoseconds),
+            .ready = TicksFor(attack.cooldownSeconds, stepNanoseconds),
+            .covers = strike + (attack.exposes ? TicksFor(attack.exposes->seconds, stepNanoseconds) : 0)};
 }
 
 float GapBetween(const UprightBody& a, const UprightBody& b) noexcept {

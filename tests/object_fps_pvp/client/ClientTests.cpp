@@ -9988,7 +9988,8 @@ std::shared_ptr<const PW::GameContent> WithKeeper() {
              "windup_seconds": 0.8, "recovery_seconds": 0.8, "cooldown_seconds": 2, "exposes": {"part": "core", "seconds": 0.4},
              "moves": [{"part": "left", "landing": 1, "offset": [0, 0.5, 0], "above_metres": 2, "drop_seconds": 0.2, "return_seconds": 0.3}]},
             {"name": "sweep", "damage": 5, "shape": "box", "width_metres": 2, "height_metres": 2, "reach_metres": 5,
-             "windup_seconds": 0.8, "recovery_seconds": 0.8, "cooldown_seconds": 2}]})",
+             "windup_seconds": 0.8, "recovery_seconds": 0.8, "cooldown_seconds": 2},
+            {"name": "slam_right", "damage": 5, "reach_metres": 1, "arc_degrees": 60, "windup_seconds": 0.8, "recovery_seconds": 0.8, "cooldown_seconds": 2}]})",
                     R"({"version": 2, "shapes": [
             {"part": "body", "kind": "box", "offset": [0, 1.2, 0], "half": [0.5, 1.2, 0.5]},
             {"part": "left", "kind": "box", "offset": [-0.9, 2, 0], "half": [0.2, 0.2, 0.2]},
@@ -10274,6 +10275,27 @@ TEST_CASE("client: monsters: an attack sounds as it begins, as it strikes and as
     const std::uint64_t alive = SoundsSubmitted(*setup.client);
     setup.Frames(40);
     CHECK_MESSAGE(SoundsSubmitted(*setup.client) == alive + count(sounds.falls), "[boss-sound-falls]");
+}
+
+TEST_CASE("client: monsters: an attack that its body tells sounds in the frame its body tells it, over latency too") {
+    using object_fps_pvp::present::BlockLook;
+    MonsterSetup game(WithKeeper(), 3);
+    Setup& setup = game.setup;
+    WithinRollback(setup);
+    REQUIRE(setup.presentation->sound.monsters.at("inn_keeper").attacks.at("slam_right").begins.has_value());
+    const K::EntityId body = BoxesOf(setup.Client()).front();
+    const Rgb telling = FaceColor(setup, {0.2F, 0.2F, 0.3F}, BlockLook::Windup, 5);
+    const std::uint64_t before = SoundsSubmitted(*setup.client);
+    // (The third is an arc: it has no landings.)
+    game.Match().Insert(game.monster, PW::MonsterAct{2, TickOf(game.Match())});
+    int told = -1, heard = -1;
+    for (int frame = 0; frame < 60; ++frame) {
+        setup.Frame();
+        if (told < 0 && FaceOf(setup.Client(), body, 5) == telling) told = frame;
+        if (heard < 0 && SoundsSubmitted(*setup.client) > before) heard = frame;
+    }
+    REQUIRE(told > 0);
+    CHECK_MESSAGE(heard == told, "[boss-sound-seen] heard in frame " << heard << ", seen in " << told);
 }
 
 TEST_CASE("client: monsters: walked against over latency, one that stands in the way stops the own player as the Match does, without a pull back") {

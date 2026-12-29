@@ -32,7 +32,7 @@ namespace R = GYO::Engine::Render;
 namespace T = GYO::Engine::Transform;
 
 std::vector<GroundMark> GroundMarksOf(const character::CharacterDefinition& kind, const PW::MonsterBody& body, const PW::ActMoment& moment) {
-    if (moment.stopped && moment.tick >= *moment.stopped) return {};
+    if (moment.CutShortBy(moment.tick)) return {};
     const PW::AttackPhase phase = PW::PhaseOf(kind, moment.act, moment.tick, moment.stepNanoseconds);
     if (phase != PW::AttackPhase::Windup && phase != PW::AttackPhase::Strike) return {};
     const sim::MeleeAttack& attack = kind.attacks[moment.act.attack];

@@ -120,6 +120,7 @@ TEST_CASE("PvP sound settings parse the product content and reject bad values") 
              {"a cue's group not among the groups", Changed("\"volume\": 0.9, \"group\": \"effects\"", "\"volume\": 0.9, \"group\": \"music\"")},
              {"a shot cue with a clip", Changed("\"local_shot\": { \"volume\": 0.8 }",
                                                 "\"local_shot\": { \"clip\": \"object_fps_pvp.audio.gun_shoot\", \"volume\": 0.8 }")},
+             {"a shot cue with a member no cue has", Changed("\"local_shot\": { \"volume\": 0.8 }", "\"local_shot\": { \"volume\": 0.8, \"maximum_distanse\": 9 }")},
              {"a shot cue with a group", Changed("\"remote_shot\": { \"volume\": 1.0,", "\"remote_shot\": { \"group\": \"effects\", \"volume\": 1.0,")},
              {"a volume above 4", Changed("\"volume\": 0.8", "\"volume\": 9.0")},
              {"a cue with an empty clip", Changed("\"hit_taken\": { \"clip\": \"object_fps_pvp.audio.hit_flesh\"", "\"hit_taken\": { \"clip\": \"\"")},

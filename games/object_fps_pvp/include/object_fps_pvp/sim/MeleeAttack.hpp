@@ -101,11 +101,13 @@ inline constexpr std::size_t kMaxAttacks = std::numeric_limits<std::uint8_t>::ma
 // windup, a return or an exposure longer than the recovery, more than kMaxAttacks.
 [[nodiscard]] std::optional<std::vector<MeleeAttack>> ParseAttacks(std::string_view characterText, const BodyParts& parts, std::string& error);
 
-// The steps after its begin at which it strikes, is over, and may begin again.
+// The steps after its begin at which it strikes, is over, may begin again, and covers again what it exposes as it strikes
+// (as it strikes, if it exposes nothing).
 struct AttackSteps final {
     std::uint64_t strike = 0;
     std::uint64_t over = 0;
     std::uint64_t ready = 0;
+    std::uint64_t covers = 0;
 };
 [[nodiscard]] AttackSteps StepsOf(const MeleeAttack& attack, std::uint64_t stepNanoseconds) noexcept;
 

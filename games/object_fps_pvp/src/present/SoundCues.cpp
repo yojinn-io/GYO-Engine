@@ -137,6 +137,7 @@ std::optional<SoundSettings> ParseSoundSettings(const std::string& text, std::st
             }
             if (data::HasMember(entry, "clip") || data::HasMember(entry, "group"))
                 throw std::runtime_error("a shot cue's clip and group are its weapon's shot sound's");
+            data::OnlyMembers(entry, {"volume", "maximum_distance"}, CueNames[i]);
             settings.cues[i] = ReadLoudness(entry);
         }
         if (const auto spatial = section("spatial")) {
