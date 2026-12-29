@@ -710,8 +710,10 @@ ScreenChange GameAgainOn(const GameOrigin& from, const std::string& arena, const
 K::SystemResult LeaveOnEnd(K::Res<ClientView> sim, K::Res<PW::MapLoad> map, K::Res<GameOrigin> origin, K::Res<EntryCarried> entry,
                            K::Res<SoloEntry> solo, K::Res<MultiDeaths> deaths, K::Res<WT::RealTime> real, K::Res<GamePageState> page,
                            K::Res<LeaveState> leave, K::ResMut<HandInState> handIn, K::ResMut<FrameNotes> notes, K::ResMut<ScreenRequest> request) {
-    if (request.Read().next || leave->started) return {};
-    // A settlement that came with the end is written first (WriteOutcome): what ended it is still there after.
+    // While the change is held (FollowTimeUp) nothing is decided here: a settlement on its way still finds this World, and is
+    // written as it comes (WriteOutcome).
+    if (request.Read().next || request.Read().held || leave->started) return {};
+    // A settlement that came with the end is written first: what ended it is still there after.
     if (sim->outcome && sim->outcome->request == entry->request && !handIn.Read().settled) return {};
     if (ConfirmsLeave(page->Current()) && !sim->movedTo) return {};
     const GameOrigin& from = *origin;

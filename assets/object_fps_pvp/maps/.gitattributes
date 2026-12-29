@@ -2,3 +2,5 @@
 # (rule R3), so keep them exactly as committed on every platform (no line-ending conversion).
 */map.json -text
 */regions/*.json -text
+# The baked surfaces (gyo.nav_mesh index and gyo.nav_tile files): the index binds each tile's bytes in the same way.
+*/nav/** -text

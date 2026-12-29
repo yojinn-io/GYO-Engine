@@ -125,7 +125,7 @@
    │  ├─ QB3 `v8-product-pvp-quest-kill`｜照種類累計擊殺、隊伍規則｜等 QB1、結算頁第 2 個 PR、怪物本體第 2 個 PR、撤離合作、正式地圖有怪物
    │  └─ QB4 `v8-product-pvp-quest-mark`｜「碰到目標」｜等 QB3、PZ1
    ├─ 黑洞天空 `v8-product-pvp-black-hole-sky`｜2026-12-28 第 1 個 PR 核准動工（`local_43af1eba`）；第 2 個 PR 是時間到時幾秒的演出，動工前再核准
-   ├─ **後備計劃**：時間到了不馬上失敗（使用者 2026-12-28，原話「這個記載後備計劃中」）｜還可以撤離，但持續扣血或湧出怪物，最後更刺激。現在選的是「規則不變、演出幾秒再結算」；玩過覺得太平淡時再拿出來談。要先有：足夠的怪物（M2、M3）、撤離與合作等待的規則重談、平衡重調；演出沿用黑洞天空第 2 個 PR
+   ├─ **後備計劃**：時間到了不馬上失敗（使用者 2026-12-28，原話「這個記載後備計劃中」）｜還可以撤離，但持續扣血或湧出怪物，最後更刺激。現在選的是「規則不變、演出幾秒再結算」；玩過覺得太平淡時再拿出來談。要先有：足夠的怪物（M2、M3）、撤離與合作等待的規則重談、平衡重調；演出沿用黑洞天空第 2 個 PR（另寫宣告；`pvp-black-hole-sky-declaration.zh-Hant.md` 第 9 節 Q1 B）
    └─ 解謎｜同一份研究
       ├─ PZ1 `v8-product-pvp-puzzle-gate`｜開關的狀態、條件、門記住要求、第一個謎題｜等物件互動第 4 批（正式地圖有可用的房間，研究第 8 節）
       └─ PZ2 `v8-product-pvp-puzzle-key`｜要鑰匙的鎖與提示｜等 PZ1
@@ -400,6 +400,7 @@
 │  └─ 安全屋的 Goxel 圖（使用者做；S2 開工前提醒）
 └─ 更後面
    ├─ 正式地圖的天空（Poly Haven CC0）｜第 1 個 PR `-sky`：三張 `kiriyu_*` 抬頭看得到 `kloofendal_28d_misty_puresky`（2k，`v8-product-pvp-map-sky-asset-2k`）；使用者在遊戲裡看過，通過（#644）。第 2 個 PR `-light`：天空的環境光照亮這三張圖，AK 的鐵有金屬感；宣告 `pvp-map-sky-declaration.zh-Hant.md`
+   ├─ 撤離圖的天空隨剩餘時間變成黑洞（`v8-product-pvp-black-hole-sky`；宣告 `pvp-black-hole-sky-declaration.zh-Hant.md`）｜第 1 個 PR：天空、環境光、反射、霧照時限的比例連續變，其他地圖不變；第 2 個 PR `claude/pvp-black-hole-sky-timeout`：時間到先演 4 秒黑洞吞掉天空再到結算
    ├─ 場景物件：Goxel 方塊模型 → Blender 轉 FBX（Q3 B）
    ├─ 角色與怪物：Blender 低多邊形、要骨架（Q3 B）；第一隻怪物 Hooded spirits（Q4 A）
    ├─ CG：2D 圖＋即時過場（Q1 A＋B）
