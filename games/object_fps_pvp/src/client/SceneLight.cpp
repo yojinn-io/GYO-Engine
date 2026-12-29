@@ -236,7 +236,7 @@ bool PrepareSceneLight(K::World& world, const sim::ArenaContent& arena, const pr
     SceneLight light;
     const present::Sky* sky = present::SkyOf(arena, skies);
     if (sky != nullptr) light.looks = sky->course;
-    if (sky != nullptr && sky->light) light.looks.push_back(present::SkyLook{.at = 0.0F, .numbers = {}, .light = *sky->light, .fog = {}});
+    if (sky != nullptr && sky->light) light.looks.push_back(present::SkyLook{.at = 0.0F, .numbers = {}, .light = *sky->light});
     const WA::AssetRequests& requests = *world.Resource<WA::AssetRequests>();
     for (const present::SkyLook& look : light.looks) {
         light.pictures.push_back({requests.Load<IM::ImageData>(A::AssetId(look.light.diffuse)), requests.Load<IM::ImageData>(A::AssetId(look.light.specular))});

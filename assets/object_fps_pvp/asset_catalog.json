@@ -143,6 +143,8 @@
     {"id": "object_fps_pvp.sky.kiriyu_black_hole.5.specular", "type": "image", "path": "skies/kiriyu_black_hole_5_specular.ibl"},
     {"id": "object_fps_pvp.sky.kiriyu_black_hole.6.diffuse", "type": "image", "path": "skies/kiriyu_black_hole_6_diffuse.ibl"},
     {"id": "object_fps_pvp.sky.kiriyu_black_hole.6.specular", "type": "image", "path": "skies/kiriyu_black_hole_6_specular.ibl"},
+    {"id": "object_fps_pvp.sky.kiriyu_black_hole.7.diffuse", "type": "image", "path": "skies/kiriyu_black_hole_7_diffuse.ibl"},
+    {"id": "object_fps_pvp.sky.kiriyu_black_hole.7.specular", "type": "image", "path": "skies/kiriyu_black_hole_7_specular.ibl"},
     {"id": "object_fps_pvp.shader.black_hole_sky", "type": "shader", "path": "shaders/black_hole_sky.hlsl", "settings": {"use": "material", "variants": ["encoded", "linear"], "stages": ["vertex", "fragment"]}},
     {"id": "object_fps_pvp.surfaces", "type": "text", "path": "surfaces/surfaces.json"},
     {"id": "object_fps_pvp.font.ui", "type": "font", "path": "fonts/BIZUDPGothic-Regular.ttf"},

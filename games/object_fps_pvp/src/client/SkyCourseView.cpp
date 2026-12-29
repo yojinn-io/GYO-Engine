@@ -72,11 +72,11 @@ K::SystemResult ShowSkyBox(K::Res<ClientSky> sky, K::Res<ClientView> sim, K::Res
 
 K::SystemResult ShowCourseFog(K::Res<ClientSky> sky, K::Res<ClientView> sim, K::Local<ShownMoment> shown, K::Query<K::Read<R::DistanceFog>> fogged,
                               K::CommandsFor<K::Inserts<R::DistanceFog>, K::Removes<R::DistanceFog>> commands) {
-    if (sky->course.empty()) return {};
+    if (sky->fog.empty()) return {};
     const float progress = RoundProgress(*sim);
     if (shown->progress == progress) return {};
     shown->progress = progress;
-    const std::optional<present::SkyFog> fog = present::FogAt(sky->course, present::PlaceIn(sky->course, progress));
+    const std::optional<present::SkyFog> fog = present::FogAt(sky->fog, progress);
     if (fog) {
         const auto byte = [](const float light) { return static_cast<std::uint8_t>(std::lround(Math::EncodeSrgb(light) * 255.0F)); };
         R::DistanceFog around;

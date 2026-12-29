@@ -44,7 +44,7 @@ std::vector<double> ReadValues(const GYO::Engine::Json::Value& value, const std:
 
 SkyLook ReadLook(const GYO::Engine::Json::Value& value, const std::string& sky) {
     const auto entry = data::AsObject(value, "a look");
-    data::OnlyMembers(entry, {"at", "parameters", "light", "fog"}, "a look");
+    data::OnlyMembers(entry, {"at", "parameters", "light"}, "a look");
     SkyLook look;
     look.at = data::Share(data::Member(entry, "at"), "at");
     for (const auto& [name, number] : data::AsObject(data::Member(entry, "parameters"), "parameters")) {
@@ -52,30 +52,44 @@ SkyLook ReadLook(const GYO::Engine::Json::Value& value, const std::string& sky) 
     }
     std::ranges::sort(look.numbers, {}, &SkyNumbers::name);
     look.light = ReadLight(data::Member(entry, "light"), sky);
-    if (data::HasMember(entry, "fog")) {
-        const auto fog = data::AsObject(data::Member(entry, "fog"), "fog");
-        data::OnlyMembers(fog, {"color", "density"}, "fog");
-        look.fog = SkyFog{data::Color(data::Member(fog, "color"), "color"), data::Positive(data::Member(fog, "density"), "density")};
-    }
     return look;
 }
 
-std::vector<SkyLook> ReadCourse(const GYO::Engine::Json::Value& value, const std::string& sky) {
-    const auto looks = value.AsArray();
-    if (!looks) throw std::runtime_error("the course of the sky '" + sky + "' is not an array");
-    std::vector<SkyLook> course;
-    for (const auto item : looks.value()) {
-        SkyLook look = ReadLook(item, sky);
-        if (course.empty() ? look.at != 0.0F : look.at <= course.back().at) {
-            throw std::runtime_error("the course of the sky '" + sky + "' does not go from 0 forward");
+SkyFog ReadFog(const GYO::Engine::Json::Value& value) {
+    const auto entry = data::AsObject(value, "a fog");
+    data::OnlyMembers(entry, {"at", "color", "density"}, "a fog");
+    return {data::Share(data::Member(entry, "at"), "at"), data::Color(data::Member(entry, "color"), "color"),
+            data::NonNegative(data::Member(entry, "density"), "density")};
+}
+
+// A sky's list of what it is at moments of the round, each entry by read; an error says the sky, the list and the entry.
+template <typename Entry, typename Read>
+std::vector<Entry> ReadMoments(const GYO::Engine::Json::ObjectView& sky, const std::string& id, const std::string& list, const Read& read) {
+    const std::string whose = "the " + list + " of the sky '" + id + "'";
+    const auto items = data::Member(sky, list).AsArray();
+    if (!items) throw std::runtime_error(whose + " is not an array");
+    std::vector<Entry> entries;
+    for (const auto item : items.value()) {
+        try {
+            Entry entry = read(item);
+            if (entries.empty() && entry.at != 0.0F) throw std::runtime_error("at is not 0, as the first's is");
+            if (!entries.empty() && entry.at <= entries.back().at) throw std::runtime_error("at is not later than the one before");
+            entries.push_back(std::move(entry));
+        } catch (const std::exception& exception) {
+            throw std::runtime_error(whose + ", entry " + std::to_string(entries.size() + 1) + ": " + exception.what());
         }
-        const auto same = [](const SkyNumbers& a, const SkyNumbers& b) { return a.name == b.name && a.values.size() == b.values.size(); };
-        if (!course.empty() && !std::ranges::equal(look.numbers, course.front().numbers, same)) {
-            throw std::runtime_error("the looks of the sky '" + sky + "' do not have the same parameters");
-        }
-        course.push_back(std::move(look));
     }
-    if (course.empty()) throw std::runtime_error("the course of the sky '" + sky + "' is empty");
+    if (entries.empty()) throw std::runtime_error(whose + " is empty");
+    return entries;
+}
+
+std::vector<SkyLook> ReadCourse(const GYO::Engine::Json::ObjectView& entry, const std::string& sky) {
+    std::vector<SkyLook> course = ReadMoments<SkyLook>(entry, sky, "course", [&](const auto& item) { return ReadLook(item, sky); });
+    const auto same = [](const SkyNumbers& a, const SkyNumbers& b) { return a.name == b.name && a.values.size() == b.values.size(); };
+    for (const SkyLook& look : course) {
+        if (std::ranges::equal(look.numbers, course.front().numbers, same)) continue;
+        throw std::runtime_error("the looks of the sky '" + sky + "' do not have the same parameters");
+    }
     return course;
 }
 
@@ -98,9 +112,10 @@ std::optional<SkySettings> ParseSkySettings(const std::string& text, std::string
             if (sky.id.empty()) throw std::runtime_error("a sky's id is empty");
             if (Find(settings.skies, sky.id) != nullptr) throw std::runtime_error("the sky '" + sky.id + "' is written twice");
             if (data::HasMember(entry, "material")) {
-                data::OnlyMembers(entry, {"id", "material", "course"}, "a sky with a material");
+                data::OnlyMembers(entry, {"id", "material", "course", "fog"}, "a sky with a material");
                 sky.material = AssetIdOf(entry, "material", sky.id);
-                sky.course = ReadCourse(data::Member(entry, "course"), sky.id);
+                sky.course = ReadCourse(entry, sky.id);
+                if (data::HasMember(entry, "fog")) sky.fog = ReadMoments<SkyFog>(entry, sky.id, "fog", ReadFog);
                 settings.skies.push_back(std::move(sky));
                 continue;
             }

@@ -33,21 +33,22 @@ struct SkyNumbers final {
     std::vector<double> values;
 };
 
-// The fog of the arena, thicker with the distance's square.
+// The fog of the arena at one moment of the round, thicker with the distance's square.
 struct SkyFog final {
+    // Of the round's time limit: 0 its start, 1 its end.
+    float at = 0.0F;
     // Linear light, 0 to 1.
     GYO::Engine::Math::Vec3 color{};
     // Per metre; 0: none.
     float density = 0.0F;
 };
 
-// How a changing sky looks at one moment of the round, and what it gives the arena (none: no fog).
+// How a changing sky looks at one moment of the round, and the light it gives the arena.
 struct SkyLook final {
-    // Of the round's time limit: 0 its start, 1 its end.
+    // As a fog's.
     float at = 0.0F;
     std::vector<SkyNumbers> numbers;
     SkyLight light;
-    std::optional<SkyFog> fog;
 };
 
 // Either one picture, or a material whose look changes with the round (SkyCourse.hpp).
@@ -65,6 +66,9 @@ struct Sky final {
     // all with the same numbers.
     std::string material{};
     std::vector<SkyLook> course{};
+    // The arena's fog under a changing sky (empty: none), with times of its own, so that one is moved without the other:
+    // the first at 0, each later than the one before.
+    std::vector<SkyFog> fog{};
 };
 
 // skies/skies.json (version 1).
@@ -76,7 +80,9 @@ struct SkySettings final {
 // brightness that is not finite and positive, a rotation that is not finite; a light without both its cubes, with an
 // intensity that is not finite and positive or a desaturation outside 0 to 1; a sky with both a picture and a material; one
 // with a material and a brightness, a rotation or a light of its own (its looks say them), or without a course; a course
-// that does not start at 0, does not go forward or goes beyond 1, or whose looks differ in their numbers' names or count.
+// or a fog that is empty, does not start at 0, does not go forward or goes beyond 1; looks that differ in their numbers'
+// names or count; a fog's density below 0 or a colour outside 0 to 1. What is wrong in a course or a fog is said with the
+// sky, which entry of the list (from 1) and the member.
 [[nodiscard]] std::optional<SkySettings> ParseSkySettings(const std::string& text, std::string& error);
 
 // The sky an arena names (nullptr: it names none, or one the list does not have).
