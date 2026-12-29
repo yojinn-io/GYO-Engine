@@ -181,6 +181,9 @@ class Main(unittest.TestCase):
         self.assertEqual(found, {"near": ("killed", "related", ["near"]), "none": ("killed", "whole", ["none"])})
         self.assertEqual(set(map(tuple, self.built)), {("t", "other")})
         self.assertEqual(self.rebuilt, ["other", "t"])  # from the restored source: no mutant stays in either
+        # A second each: the related cases and the whole of the first, and the whole of the second.
+        last = json.loads((self.out / "l.jsonl").read_text(encoding="utf-8").splitlines()[-1])
+        self.assertEqual((last["id"], last["test_seconds"]), ("none", 3.0))
         # The second runs only after the first passed whole: two runs for near's related cases and the one that killed it.
         self.ran.clear()
         self.run_main("near", other_targets=["other"])
