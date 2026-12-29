@@ -32,7 +32,7 @@ sim::Hurting HurtPart(PartHealths& partHealths, const K::EntityId target, const 
 std::uint32_t TakeHit(Harm& harm, const GameRules& rules, HurtPlayer player, const Hit& hit, const sim::BodyPart& part, const std::uint32_t amount,
                       const std::uint64_t stepNanos) {
     const sim::Hurting hurt = HurtPart(harm.partHealths, player.id, hit.part, part, player.combat.Read().hp, amount);
-    player.combat->hp = hurt.left.hp;
+    StruckTo(player.combat.Get(), hurt.left.hp, hit.tick);
     (void)N::ApplyDiff(player.hits, harm.hitHistories.GetMut<N::DiffHistory<HitLog>>(player.id), HitLog::Diff{HitLog::Diff::Op::Add, hit});
     if (hurt.left.hp == 0) {
         Die(player.combat.Get(), harm.weapons.Of(rules, player.id), harm.weapons.timings, rules.tables.death, hit.tick, stepNanos);
