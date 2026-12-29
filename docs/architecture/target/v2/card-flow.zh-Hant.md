@@ -334,7 +334,7 @@ release 之外沒有定期的報告或清點。流程哪裡慢，有人提出時
 - `cmake`、`ninja`、`gh` 不在 Claude 的 Bash 的 PATH 上，用絕對路徑（它們只經 `~/.zshrc` 加進 PATH，Claude 的 Bash 不載入）。
 - 等背景任務不輪詢：不寫 `until`／`sleep` 迴圈；背景任務結束會自動通知。harness 通知不到的外部狀態，用一個有上限的等待（使用者 11-29）。派子代理時把這句寫進交代。
 - 證據與本機產物放主 checkout 的 `build/evidence/<批次>/`（git 不追蹤），不放 home；正式文件只寫結論、數字與證據的所在（使用者 10-31：證據不上 GitHub，也不放 home）。
-  - 工作樹會話的 Write 工具寫不進主 checkout。使用者 2026-12-29 明確允許（`v8-arch-gyo2-evidence-by-shell`）：工作樹會話可以用 shell 指令，把自己這一批的證據寫進主 checkout 的 `build/evidence/` 底下、屬於自己這一批的資料夾（`<批次>/`，和 `mutation-temporary/<自己的分支名>/`）。不改也不刪別批的檔，不寫主 checkout 的其他位置；`blocked.tsv` 照第 7 節〈擋下的紀錄〉只追加一行。這是對這一種寫入的允許，不是「被擋就換工具」的通則：指令也被擋下，或要寫的地方不在這裡列的範圍，就停下交使用者。
+  - 工作樹會話的 Write、Edit 寫不進主 checkout，不必先試。使用者 2026-12-29 明確允許（`v8-arch-gyo2-evidence-by-shell`）用 shell 指令，把自己這一批的證據與本機產物寫進主 checkout 的 `build/evidence/<批次>/`；手寫突變寫 `build/evidence/mutation-temporary/<自己的分支名>/`（第 4.3 節），`blocked.tsv` 只追加（第 7 節）。不改也不刪別張卡的檔（同一批的資料夾裡也一樣），不寫主 checkout 的其他位置。還留在卡片工作樹裡的證據，合併前由主會話複製過去。流程裡的程式（本機檢查、時間盒、突變）寫它們自己的固定位置，照各節。這只允許這一種寫入，不是「被擋就換工具」的通則：指令也被擋下，或要寫別的地方，就照第 7 節停下回報。
   - 暫存區或 side-session-notes 裡的草稿、審查結果，只要正式文件拿它當出處，就先複製進 `build/evidence/<批次>/`，文件寫機器與路徑（可加 SHA-256），拿不到的原始輸出寫「未保存」；文件不寫「原稿在暫存區」。
 - Linux 主機：只經 `docker --context gyo-linux`，不 SSH、不 bind mount、不 `--privileged`、不掛 docker.sock；映像、容器、volume 名稱以 `gyo-` 開頭；不碰使用者原有的映像、容器與 volume。突變重跑由主會話排順序，各卡等通知才開；同時只有一個 seed，開跑前當場確認沒有別的 seed、CPU 合計 ≤ 16（12-16 起的排隊規則）。本機檢查的 Linux 段另有自己的鎖與讓位規則（`build/ci/local/local_check.py` 的 `Host`）。
 - 讓電腦休眠前，逐卡用 `get_session` 確認沒有在跑（11-17 把正在寫宣告的卡中途休眠；看清單的狀態或卡片上一則回報不夠）。
