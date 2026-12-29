@@ -969,6 +969,25 @@ TEST_CASE("world: a reload takes from the stacks on the body first, then from th
     CHECK_MESSAGE(match.World().Get<PW::Stack>(inPack)->count == 3U, "[pvp-i4m-reload-body-first] then seven from the pack");
 }
 
+// The user's 2026-12-23: a pack not worn is shut; a reload and a pickup do not use it (pvp-pack-window declaration 1.1).
+TEST_CASE("world: a reload does not take from a pack that is not worn") {
+    InventoryMatch match;
+    const K::EntityId a = match.AddPlayer({5, 0, 3}, 0.0F,
+                                          {Entry("nailer_v2", "primary", 0, 0), Entry("pack_basic", "pocket_1", 0, 0, {Entry("nail_ammo", "pack_1", 0, 10)}),
+                                           Entry("nail_ammo", "pocket_2", 0, 5)});
+    const K::EntityId inPack = PW::ItemInSlot(match.World(), PW::ItemInSlot(match.World(), a, 3), 1);
+    REQUIRE(inPack != 0);
+    match.Steer(a, Pressing(PW::kPressReload, 0.0F));
+    match.Run(1);
+    const std::uint64_t end = match.Timing(a).reloadEndTick;
+    REQUIRE(end != 0);
+    match.Steer(a, Input(0.0F));
+    match.RunTo(end);
+    CHECK_MESSAGE(match.Rounds(a) == 5U, "[pvp-pack-closed-reload] the pocket's five alone");
+    REQUIRE(match.World().Alive(inPack));
+    CHECK_MESSAGE(match.World().Get<PW::Stack>(inPack)->count == 10U, "[pvp-pack-closed-reload] the pack's stay");
+}
+
 TEST_CASE("world: a respawn fills every magazine and takes nothing from the stacks; ActiveItem goes back to the first weapon slot") {
     InventoryMatch match;
     const K::EntityId a = match.AddPlayer({5, 0, 3}, 0.0F, {{"nailer_v2", "primary", 3, 0}, {"nail_ammo", "pocket_1", 0, 40}});

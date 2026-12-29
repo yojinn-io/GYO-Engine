@@ -386,6 +386,7 @@ struct ClientView final {
     GYO::Kernel::EntityId ownPlayer = 0;            // world::OwnPlayer of the Sim World (0: not yet)
     world::ContentMismatch mismatch;                // what differs from the Match's (kind None: nothing)
     world::MapLoad mapLoad;                         // how far the Sim (or Solo) World has come with its map
+    world::LocalStart start;                        // a Local World's: where its player first stood
     std::uint64_t deaths = 0;                       // a Local World's: its player's deaths so far (world::LocalDeaths)
     // The own player's departure (world::DepartureRecord; cutscene product-deploy-shot J5, J6): the gate it set off
     // from and that gate's cutscene (its timeline's asset id, world::DeployCutscene; empty: none). None: not set off.

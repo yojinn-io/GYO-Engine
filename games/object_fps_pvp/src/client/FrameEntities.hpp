@@ -38,5 +38,6 @@ inline constexpr std::uint32_t kViewLayer = 1;         // the first-person weapo
 inline constexpr std::uint32_t kHudLayer = 2;          // the HUD's shapes: the HUD camera's
 inline constexpr std::uint32_t kNameLayer = 3;         // the labels over the heads: the HUD camera's too, while they show (HudShown)
 inline constexpr std::uint32_t kRoundFigureLayer = 4;  // the figure of the round's page: that page's camera's only
+inline constexpr std::uint32_t kPortalLayer = 5;       // what is seen in a doorway, as the world camera sees it: that camera's only
 
 } // namespace object_fps_pvp::client
