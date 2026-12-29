@@ -5,7 +5,9 @@
 #include "engine/base/Assert.hpp"
 #include "engine/json/Writer.hpp"
 
+#include <algorithm>
 #include <stdexcept>
+#include <utility>
 
 namespace object_fps_pvp::world {
 
@@ -45,8 +47,11 @@ std::optional<CheckRequest> ParseCheckRequest(const std::string_view text, std::
         if (!replace) throw std::runtime_error("replace is not an array");
         for (const auto item : replace.value()) {
             const auto one = data::AsObject(item, "a member of replace");
-            const std::string path = data::ContentPath(data::Member(one, "path"), "path");
-            if (!request.replace.emplace(path, FileName(one, "file")).second) throw std::runtime_error("replace has '" + path + "' twice");
+            std::string path = data::ContentPath(data::Member(one, "path"), "path");
+            if (std::ranges::find(request.replace, path, &CheckRequest::Replaced::path) != request.replace.end()) {
+                throw std::runtime_error("replace has '" + path + "' twice");
+            }
+            request.replace.push_back({.path = std::move(path), .file = FileName(one, "file")});
         }
         return request;
     } catch (const std::runtime_error& failure) {
@@ -87,6 +92,27 @@ std::string CheckAnswerText(const ContentRead& read) {
         writer.EndObject();
     }
     writer.EndArray();
+    if (!read.unread.empty()) {
+        writer.Key("unread");
+        writer.BeginArray();
+        for (const ContentUnread& unread : read.unread) {
+            writer.BeginObject();
+            WriteText(writer, "path", unread.path);
+            if (unread.object) {
+                writer.Key("object");
+                writer.Uint(*unread.object);
+            }
+            WriteText(writer, "because", unread.because);
+            writer.EndObject();
+        }
+        writer.EndArray();
+    }
+    if (!read.unlisted.empty()) {
+        writer.Key("unlisted");
+        writer.BeginArray();
+        for (const std::string& path : read.unlisted) writer.String(path);
+        writer.EndArray();
+    }
     writer.EndObject();
     const bool written = writer.Finish().has_value();
     GYO_ASSERT(written && "an answer is JSON");

@@ -1,4 +1,4 @@
-// Reading gyo.ui v1 to v10 (ported from master's engine/ui/src/UiDocumentCodec.cpp). The text is parsed by the JSON
+// Reading gyo.ui v1 to v11 (ported from master's engine/ui/src/UiDocumentCodec.cpp). The text is parsed by the JSON
 // Module (strict RFC 8259: a repeated key, a byte order mark or invalid UTF-8 is InvalidJson); the tree is then read
 // into a UiDocument with master's rules: the same required and optional keys, defaults, unknown keys rejected, and
 // failures located by the same JSON Pointers. Parse validates what it read (UiValidation.cpp).
@@ -238,7 +238,7 @@ private:
 
 [[nodiscard]] UiValueReference ParseValueReference(Reader& reader, const OptionalValue& value, const std::string& path);
 
-// A value source standing alone (an anchor's or a position's axis, visible): exactly one of binding or item_field.
+// A value source standing alone (an anchor's or a position's axis, visible, a picture): exactly one of binding or item_field.
 [[nodiscard]] UiValueReference ParseValueSource(Reader& reader, const OptionalValue& value, const std::string& path) {
     static_cast<void>(reader.ObjectWithKeys(value, {"binding", "item_field"}, path));
     return ParseValueReference(reader, value, path);
@@ -678,14 +678,21 @@ UiElement ParseElement(Reader& reader, const OptionalValue& value, const std::st
         }
         ParseBox(reader, object, result, path);
         break;
-    case UiElementType::Image:
-        result.textureAsset = reader.String(reader.Required(object, "texture_asset", path), path + "/texture_asset");
+    case UiElementType::Image: {
+        // From version 11 a value source in place of the id.
+        const OptionalValue texture = reader.Required(object, "texture_asset", path);
+        if (texture && texture->AsObject()) {
+            result.textureSource = ParseValueSource(reader, texture, path + "/texture_asset");
+        } else {
+            result.textureAsset = reader.String(texture, path + "/texture_asset");
+        }
         if (const OptionalValue sourceUv = Reader::Find(object, "source_uv")) {
             result.sourceUv = ParseRect4(reader, sourceUv, path + "/source_uv");
         }
         if (const OptionalValue tint = Reader::Find(object, "tint")) result.color = ParseColorSource(reader, tint, path + "/tint");
         if (const OptionalValue slice = Reader::Find(object, "slice")) result.slice = ParseSlice(reader, slice, path + "/slice");
         break;
+    }
     case UiElementType::Text:
         ParseTextVisual(reader, object, result, path, false);
         break;

@@ -82,7 +82,9 @@ gyo_ui_editor pvp_menu.json           # a game's gyo.ui, imported
   member. `document` is a `gyo.ui` document: everything in it is the ui
   Module's to check, with all of its rules, but for two kinds of member that
   name files here instead of asset ids: the values of `fonts`, and every
-  image element's `texture_asset` (in a list's template too).
+  image element's `texture_asset` (in a list's template too). A
+  `texture_asset` read from a binding or a list item names no file: it reads
+  the game's asset ids, and the preview draws a checker in its place.
 - The editor writes the document as the codec writes it (two-space
   indentation, a trailing newline); read and written again, it comes back
   byte for byte.
@@ -120,7 +122,8 @@ name ending in `.ui_source.json`); the game's file is never written.
   (design canvas, fonts, colours, actions, bindings) are set from their
   `gyo.ui` text and checked by the codec as they are set. A member that needs
   a later `gyo.ui` version (a text field: 2; `radius`, `border`, `slice` and
-  `show_value`: 9; an anchor read from a binding or a list item: 10) raises the document's version.
+  `show_value`: 9; an anchor read from a binding or a list item: 10; a
+  `texture_asset` read from one: 11) raises the document's version.
 - Frames, round corners and nine-part images are written in that text too,
   and drawn in the preview as the game draws them:
 

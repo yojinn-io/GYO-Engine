@@ -19,6 +19,8 @@
 #include "object_fps_pvp/world/WalkBody.hpp"
 #include "object_fps_pvp/world/WearItems.hpp"
 #include "object_fps_pvp/world/ContentRead.hpp"
+#include "sim/Records.hpp"
+#include "world/ContentReading.hpp"
 #include "world/ContentText.hpp"
 #include "world/Corpses.hpp"
 #include "world/Hurting.hpp"
@@ -2117,62 +2119,61 @@ K::SystemResult LoadArena(K::Res<WA::AssetRequests> requests, K::Res<WA::AssetVi
 }
 
 
-// The weapon table (weapons/weapons.json) and every file it lists. False with error naming the file and what was wrong.
-bool LoadWeapons(GYO::Engine::IO::FS::NativeFileSystem& fs, const std::string& root, GameContent& content, std::string& error) {
-    const std::string weapons = root + "/weapons/";
-    auto weaponList = ReadContentText(fs, weapons + "weapons.json", error);
-    if (!weaponList) return false;
-    auto weaponPaths = sim::ParseWeaponList(*weaponList, error);
-    if (!weaponPaths) {
-        error = weapons + "weapons.json: " + error;
-        return false;
-    }
-    for (const std::string& path : *weaponPaths) {
-        auto text = ReadContentText(fs, weapons + path, error);
-        if (!text) return false;
-        auto weapon = sim::ParseWeapon(*text, error);
+// The weapon table (weapons/weapons.json) and every file it lists. False: the reading stopped at the first problem, for
+// what follows names weapons.
+bool ReadWeapons(ContentReading& reading, GameContent& content) {
+    const auto files = reading.List(sim::WeaponFiles(), sim::ParseWeaponList);
+    if (reading.Wrong()) return reading.Stop();
+    for (const ContentReading::File& file : *files) {
+        data::Refusal refusal;
+        auto weapon = sim::ParseWeapon(*file.text, refusal);
         if (!weapon) {
-            error = weapons + path + ": " + error;
-            return false;
+            reading.Refuse(file.path, std::move(refusal));
+            return reading.Stop();
         }
-        weapon->path = path;
+        weapon->path = file.name;
         content.weapons.push_back(std::move(*weapon));
     }
+    for (const ContentReading::File& file : *files) reading.Read(file.path);
     return true;
 }
 
-// The item table (items/items.json) and every file it lists; each item's weapon resolved to its index in the weapon
-// table, its slots checked against the character's and the containers'. False with error naming the file and what was wrong.
-bool LoadItems(GYO::Engine::IO::FS::NativeFileSystem& fs, const std::string& root, const character::CharacterDefinition& character,
-               GameContent& content, std::string& error) {
-    const std::string items = root + "/items/";
-    auto itemList = ReadContentText(fs, items + "items.json", error);
-    if (!itemList) return false;
-    auto itemPaths = sim::ParseItemList(*itemList, error);
-    if (!itemPaths) {
-        error = items + "items.json: " + error;
-        return false;
+// What is wrong with an item among those read before it, which it joins; its weapon resolved to its index in the table.
+std::optional<data::Refusal> JoinItems(sim::ItemDefinition item, GameContent& content, sim::LineTexts& lines) {
+    if (std::ranges::find(content.items, item.id, &sim::ItemDefinition::id) != content.items.end()) {
+        return data::Refusal{.member = "id",
+                             .message = data::Words{"同じIDのアイテムがあります", "Another item has this id"},
+                             .detail = "another item has the id '" + item.id + "'"};
     }
-    const auto fail = [&](const std::string& path, const std::string& why) {
-        error = items + path + ": " + why;
-        return false;
+    if (item.weaponPath) {
+        const auto found = std::ranges::find(content.weapons, *item.weaponPath, &sim::WeaponDefinition::path);
+        if (found == content.weapons.end()) {
+            return data::Refusal{.member = "weapon",
+                                 .message = data::Words{"武器の一覧にありません", "Not in the list of weapons"},
+                                 .detail = "its weapon '" + *item.weaponPath + "' is not in weapons/weapons.json"};
+        }
+        item.weapon = static_cast<std::uint32_t>(found - content.weapons.begin());
+    }
+    auto wrong = lines.Add(item);
+    content.items.push_back(std::move(item));
+    return wrong;
+}
+
+// The item table (items/items.json) and every file it lists, its slots checked against the character's and the
+// containers'. False: as ReadWeapons.
+bool ReadItems(ContentReading& reading, const character::CharacterDefinition& character, GameContent& content) {
+    const auto files = reading.List(sim::ItemFiles(), sim::ParseItemList);
+    if (reading.Wrong()) return reading.Stop();
+    const auto stop = [&](const ContentReading::File& file, data::Refusal refusal) {
+        reading.Refuse(file.path, std::move(refusal));
+        return reading.Stop();
     };
-    for (const std::string& path : *itemPaths) {
-        auto text = ReadContentText(fs, items + path, error);
-        if (!text) return false;
-        auto item = sim::ParseItem(*text, error);
-        if (!item) return fail(path, error);
-        for (const sim::ItemDefinition& other : content.items) {
-            if (other.id == item->id) return fail(path, "another item has the id '" + item->id + "'");
-        }
-        if (item->weaponPath) {
-            const auto found = std::find_if(content.weapons.begin(), content.weapons.end(),
-                                            [&](const sim::WeaponDefinition& weapon) { return weapon.path == *item->weaponPath; });
-            if (found == content.weapons.end()) return fail(path, "its weapon '" + *item->weaponPath + "' is not in weapons/weapons.json");
-            item->weapon = static_cast<std::uint32_t>(found - content.weapons.begin());
-        }
-        content.items.push_back(std::move(*item));
-        if (const auto line = sim::LineWithTwoTexts(content.items)) return fail(path, "the line '" + *line + "' has another text in another place");
+    sim::LineTexts lines;
+    for (const ContentReading::File& file : *files) {
+        data::Refusal refusal;
+        auto item = sim::ParseItem(*file.text, refusal);
+        if (!item) return stop(file, std::move(refusal));
+        if (auto wrong = JoinItems(std::move(*item), content, lines)) return stop(file, std::move(*wrong));
     }
     // Each kind an item names has a slot to go in: the character's, or one inside any item (inventory-i4-data
     // declaration 4.1). After the whole table: a container may come after the items that go in it.
@@ -2182,11 +2183,14 @@ bool LoadItems(GYO::Engine::IO::FS::NativeFileSystem& fs, const std::string& roo
         for (const sim::EquipmentSlot& slot : item.container) kinds.insert(slot.kind);
     }
     for (std::size_t index = 0; index < content.items.size(); ++index) {
-        for (const std::string& kind : content.items[index].slots) {
-            if (kinds.contains(kind)) continue;
-            return fail((*itemPaths)[index], "the character has no equipment slot of the kind '" + kind + "', nor does any item's container");
-        }
+        const std::vector<std::string>& slots = content.items[index].slots;
+        const auto none = std::ranges::find_if(slots, [&](const std::string& kind) { return !kinds.contains(kind); });
+        if (none == slots.end()) continue;
+        return stop((*files)[index], {.member = "slots[" + std::to_string(none - slots.begin()) + "]",
+                                      .message = data::Words{"この種類の枠がどこにもありません", "Nothing has a slot of this kind"},
+                                      .detail = "the character has no equipment slot of the kind '" + *none + "', nor does any item's container"});
     }
+    for (const ContentReading::File& file : *files) reading.Read(file.path);
     return true;
 }
 
@@ -2268,42 +2272,43 @@ GameRules GameRulesOf(const GameContent& content, const RuleTables& tables, cons
 
 namespace {
 
-// What the scenes need read before them: the arenas (list: their files), the weapons, the characters, the items and the
-// loot tables. false with error as LoadGameContent says it.
-bool LoadBeforeScenes(GYO::Engine::IO::FS::NativeFileSystem& fs, const std::string& root, std::vector<std::string>& list, GameContent& content,
-                      std::string& error) {
-    const std::string maps = root + "/maps/";
+// The arenas (list: their files). False: the reading stopped.
+bool ReadArenas(ContentReading& reading, std::vector<std::string>& list, GameContent& content) {
+    GYO::Engine::IO::FS::NativeFileSystem fs;
+    std::string error;
+    const std::string maps = reading.Root() + "/maps/";
     auto listText = ReadContentText(fs, maps + "arenas.json", error);
-    if (!listText) return false;
+    if (!listText) return reading.Stop(error);
     auto files = sim::ParseArenaList(*listText, error);
-    if (!files) {
-        error = maps + "arenas.json: " + error;
-        return false;
-    }
+    if (!files) return reading.Stop(maps + "arenas.json: " + error);
     list = std::move(*files);
     for (const std::string& name : list) {
         auto arenaText = ReadContentText(fs, maps + name, error);
-        if (!arenaText) return false;
+        if (!arenaText) return reading.Stop(error);
         auto arena = sim::ParseArena(*arenaText, error);
-        if (!arena) {
-            error = maps + name + ": " + error;
-            return false;
-        }
+        if (!arena) return reading.Stop(maps + name + ": " + error);
         content.arenas.push_back(std::move(*arena));
     }
-    // The weapons before the characters: each weapon's third_person names an equipment of the players' profile.
-    if (!LoadWeapons(fs, root, content, error)) return false;
-    auto characters = character::LoadCharacters(root, content.weapons, error);
-    if (!characters) return false;
+    return true;
+}
+
+// The characters, and what the arenas and the weapons owe them. False: the reading stopped.
+bool ReadCharacters(ContentReading& reading, const std::vector<std::string>& list, GameContent& content) {
+    const std::string& root = reading.Root();
+    data::FileRefusal refusal;
+    auto characters = character::LoadCharacters(root, content.weapons, refusal);
+    if (!characters) {
+        reading.Refuse(refusal.path, std::move(refusal.what));
+        return reading.Stop();
+    }
     content.characters = std::move(*characters);
     // Every spawn leaves room for the players' body to the arena's bounds.
     for (std::size_t a = 0; a < content.arenas.size(); ++a) {
         const sim::ArenaContent& arena = content.arenas[a];
         for (std::size_t s = 0; s < arena.spawns.size(); ++s) {
             if (!sim::SpawnInBounds(arena, arena.spawns[s], content.characters.Player().bodySize.radius)) {
-                error = maps + list[a] + ": spawn " + std::to_string(s) + " of arena '" + arena.id +
-                        "' is outside the bounds for the character's radius";
-                return false;
+                return reading.Stop(root + "/maps/" + list[a] + ": spawn " + std::to_string(s) + " of arena '" + arena.id +
+                                    "' is outside the bounds for the character's radius");
             }
         }
     }
@@ -2314,121 +2319,119 @@ bool LoadBeforeScenes(GYO::Engine::IO::FS::NativeFileSystem& fs, const std::stri
         const auto fallback = std::find_if(content.weapons.begin(), content.weapons.end(),
                                            [&](const sim::WeaponDefinition& weapon) { return weapon.path == character.defaultWeapon; });
         const std::string named = root + "/characters/" + character.name + "/character.json: its default_weapon '" + character.defaultWeapon + "'";
-        if (fallback == content.weapons.end()) {
-            error = named + " is not in weapons/weapons.json";
-            return false;
-        }
-        if (fallback->rules.magazine) {
-            error = named + " has a magazine";
-            return false;
-        }
+        if (fallback == content.weapons.end()) return reading.Stop(named + " is not in weapons/weapons.json");
+        if (fallback->rules.magazine) return reading.Stop(named + " has a magazine");
         if (kind == content.characters.player) content.defaultWeapon = static_cast<std::uint32_t>(fallback - content.weapons.begin());
     }
     content.characterDigest = CharacterDigest(content.characters);
-    if (!LoadItems(fs, root, content.characters.Player(), content, error)) return false;
-    const ItemTables items{content.weapons, content.items};
-    auto loot = LoadLootTables(root, items, error);
-    if (!loot) return false;
-    content.loot = std::move(*loot);
-    auto brains = LoadBrains(root, error);
-    if (!brains) return false;
-    content.brains = std::move(*brains);
-    auto spawns = LoadMonsterSpawns(root, content.characters, content.brains, error);
-    if (!spawns) return false;
-    content.monsterSpawns = std::move(*spawns);
     return true;
 }
 
-// The problem an error of the content's readers says: it begins with the file's path, or names none.
-ContentProblem ProblemOf(const std::string& root, const std::string& error) {
-    ContentProblem problem{.path = {}, .what = {.object = {}, .member = {}, .message = {}, .detail = error}, .error = error};
-    const std::string under = root + "/";
-    const std::size_t end = error.starts_with(under) ? error.find(": ", under.size()) : std::string::npos;
-    if (end != std::string::npos) {
-        problem.path = error.substr(under.size(), end - under.size());
-        problem.what.detail = error.substr(end + 2);
+// Each arena's scene, read with the kinds' table (each object's kind reads its data) once the tables its objects may name
+// are read. Two arenas of one scene have its problems once.
+void ReadScenes(ContentReading& reading, const std::vector<std::string>& list, const std::vector<UnreadTable>& unreadLoot, GameContent& content) {
+    ContentRead& read = reading.Result();
+    const SceneTables tables{ItemTables{content.weapons, content.items}, content.loot, content.monsterSpawns, unreadLoot};
+    std::set<std::string> met;
+    for (std::size_t a = 0; a < content.arenas.size(); ++a) {
+        SceneContent& scene = content.scenes.emplace_back();
+        const std::optional<std::string>& relative = content.arenas[a].scene;
+        if (!relative) continue;
+        const std::string path = reading.Root() + "/" + *relative;
+        const std::string its = reading.Root() + "/maps/" + list[a] + ": its scene";
+        const auto refuse = [&](SceneProblem problem) {
+            if (problem.because) {
+                read.unread.push_back({.path = *relative, .object = problem.object, .because = std::move(*problem.because)});
+                return;
+            }
+            std::string said = its + " " + path + ": " + problem.detail;
+            read.problems.push_back({.path = *relative, .what = std::move(problem), .error = std::move(said)});
+        };
+        const bool first = met.insert(*relative).second;
+        std::string why;
+        const auto text = reading.Text(*relative, why);
+        if (!text) {
+            if (first) {
+                std::string said = its + ": " + path + ": " + why;
+                read.problems.push_back({.path = *relative, .what = {.detail = std::move(why)}, .error = std::move(said)});
+            }
+            continue;
+        }
+        SceneRead parsed = ReadScene(*text, content.kinds, tables);
+        if (first) {
+            if (std::ranges::none_of(parsed.problems, [](const SceneProblem& problem) { return problem.because.has_value(); })) reading.Read(*relative);
+            for (SceneProblem& problem : parsed.problems) refuse(std::move(problem));
+        }
+        scene = std::move(parsed.scene);
+        // Over the whole file, once every object of it reads. Another arena of the same scene may have a fault of its own;
+        // an object is said once.
+        if (!parsed.problems.empty()) continue;
+        auto fault = LinkScene(scene, content.kinds, SceneSite{content.arenas[a], content.characters.Player().bodySize});
+        if (fault && std::ranges::none_of(read.problems, [&](const ContentProblem& known) {
+                return known.path == *relative && known.what.object == fault->object;
+            })) {
+            refuse(std::move(*fault));
+        }
     }
-    return problem;
 }
 
-} // namespace
+// Everything a World is made with. merchants: read too, though no World needs them. False: the reading stopped.
+bool ReadAll(ContentReading& reading, const bool merchants, std::vector<std::string>& list, GameContent& content) {
+    // The arenas first: they name the scenes. The weapons before the characters: each weapon's third_person names an
+    // equipment of the players' profile.
+    if (!ReadArenas(reading, list, content) || !ReadWeapons(reading, content) || !ReadCharacters(reading, list, content) ||
+        !ReadItems(reading, content.characters.Player(), content)) {
+        return false;
+    }
+    const std::string& root = reading.Root();
+    const ItemTables items{content.weapons, content.items};
+    LootTablesRead loot = ReadLootTables(reading, items);
+    content.loot = std::move(loot.tables);
+    if (merchants) (void)ReadMerchants(reading, items);
+    std::string error;
+    auto brains = LoadBrains(root, error);
+    if (!brains) return reading.Stop(error);
+    content.brains = std::move(*brains);
+    auto spawns = LoadMonsterSpawns(root, content.characters, content.brains, error);
+    if (!spawns) return reading.Stop(error);
+    content.monsterSpawns = std::move(*spawns);
+    ReadScenes(reading, list, loot.unread, content);
+    auto rules = LoadRules(root, error);
+    if (!rules) return reading.Stop(error);
+    content.rules = std::move(*rules);
+    auto expeditions = LoadExpeditions(root, content.arenas, content.rules.stages, error);
+    if (!expeditions) return reading.Stop(error);
+    content.expeditions = std::move(*expeditions);
+    return true;
+}
 
-ContentRead ReadGameContent(const std::string& root, const std::vector<SceneKind>& kinds, const std::map<std::string, std::string>& replaced) {
-    GYO::Engine::IO::FS::NativeFileSystem fs;
-    ContentRead read;
+ContentRead ReadContent(ContentReading&& reading, const std::vector<SceneKind>& kinds, const bool merchants) {
     GameContent content;
     content.kinds = kinds;
     std::vector<std::string> list;
-    std::string error;
-    const auto stopped = [&]() -> ContentRead {
-        read.problems.push_back(ProblemOf(root, error));
-        return std::move(read);
-    };
-    const bool before = LoadBeforeScenes(fs, root, list, content, error);
-    // The arenas are the first read: once they are, what is no scene of theirs is known, whatever else does not read.
-    if (content.arenas.size() == list.size() && !list.empty()) {
-        for (const auto& [path, text] : replaced) {
-            if (std::none_of(content.arenas.begin(), content.arenas.end(), [&](const sim::ArenaContent& arena) { return arena.scene == path; })) {
-                read.notScenes.push_back(path);
-            }
+    (void)ReadAll(reading, merchants, list, content);
+    std::optional<std::set<std::string>> scenes;
+    if (!list.empty() && content.arenas.size() == list.size()) {
+        scenes.emplace();
+        for (const sim::ArenaContent& arena : content.arenas) {
+            if (arena.scene) scenes->insert(*arena.scene);
         }
-        if (!read.notScenes.empty()) return read;
     }
-    if (!before) return stopped();
-    // Each arena's scene, read with the kinds' table (each object's kind reads its data) once the tables its objects may
-    // name are read. Two arenas of one scene have its problems once.
-    const SceneTables tables{ItemTables{content.weapons, content.items}, content.loot, content.monsterSpawns};
-    std::set<std::string> met;
-    for (std::size_t a = 0; a < content.arenas.size(); ++a) {
-        SceneContent scene;
-        if (const std::optional<std::string>& relative = content.arenas[a].scene) {
-            const std::string path = root + "/" + *relative;
-            const std::string its = root + "/maps/" + list[a] + ": its scene";
-            const bool first = met.insert(*relative).second;
-            const auto other = replaced.find(*relative);
-            const auto text = other != replaced.end() ? std::optional(other->second) : ReadContentText(fs, path, error);
-            if (!text) {
-                if (first) {
-                    read.problems.push_back(ProblemOf(root, error));
-                    read.problems.back().error = its + ": " + error;
-                }
-            } else {
-                SceneRead parsed = ReadScene(*text, kinds, tables);
-                if (first && other != replaced.end()) read.checked.push_back(*relative);
-                for (SceneProblem& problem : parsed.problems) {
-                    if (!first) break;
-                    std::string said = its + " " + path + ": " + problem.detail;
-                    read.problems.push_back({.path = *relative, .what = std::move(problem), .error = std::move(said)});
-                }
-                scene = std::move(parsed.scene);
-                // Over the whole file, once every object of it reads. Another arena of the same scene may have a fault of its
-                // own; an object is said once.
-                if (parsed.problems.empty()) {
-                    auto fault = LinkScene(scene, kinds, SceneSite{content.arenas[a], content.characters.Player().bodySize});
-                    if (fault && std::ranges::none_of(read.problems, [&](const ContentProblem& known) {
-                            return known.path == *relative && known.what.object == fault->object;
-                        })) {
-                        std::string said = its + " " + path + ": " + fault->detail;
-                        read.problems.push_back({.path = *relative, .what = std::move(*fault), .error = std::move(said)});
-                    }
-                }
-            }
-        }
-        content.scenes.push_back(std::move(scene));
-    }
-    auto rules = LoadRules(root, error);
-    if (!rules) return stopped();
-    content.rules = std::move(*rules);
-    auto expeditions = LoadExpeditions(root, content.arenas, content.rules.stages, error);
-    if (!expeditions) return stopped();
-    content.expeditions = std::move(*expeditions);
+    reading.Finish(scenes);
+    ContentRead read = std::move(reading.Result());
     if (read.problems.empty()) read.content = std::move(content);
     return read;
 }
 
+} // namespace
+
+ContentRead CheckGameContent(const std::string& root, const std::vector<SceneKind>& kinds, const std::vector<ReplacedFile>& replaced) {
+    return ReadContent(ContentReading(root, replaced), kinds, true);
+}
+
 std::optional<GameContent> LoadGameContent(const std::string& root, std::string& error, const std::vector<SceneKind>& kinds) {
     error.clear();
-    ContentRead read = ReadGameContent(root, kinds);
+    ContentRead read = ReadContent(ContentReading(root), kinds, false);
     if (!read.problems.empty()) error = read.problems.front().error;
     return std::move(read.content);
 }

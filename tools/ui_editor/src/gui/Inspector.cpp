@@ -117,7 +117,12 @@ private:
         if (s_.rectEdit == RectEdit::Field && !ImGui::IsAnyItemActive()) view_.EndRectEdit(false);
         if (element->type == Ui::UiElementType::Image) {
             ImGui::Separator();
-            FileRow(PathField::OfTexture(s_.canvas, element->id), element->textureAsset, "image");
+            if (element->textureSource) {
+                ImGui::TextWrapped("image: read from \"%s\"; the preview draws a checker in its place.",
+                                   element->textureSource->id.c_str());
+            } else {
+                FileRow(PathField::OfTexture(s_.canvas, element->id), element->textureAsset, "image");
+            }
         }
         ImGui::Separator();
         ImGui::TextDisabled("The element as gyo.ui (its children aside):");
