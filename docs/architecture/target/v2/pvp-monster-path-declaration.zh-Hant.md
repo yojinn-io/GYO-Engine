@@ -284,7 +284,7 @@ WalkMonsters    照舊轉身、走路；朝「路上的下一個轉角」走，�
 - `NavigationTests.cpp`：`solids` 剛好一個 → 地面那一個加上盒子（**判定有變**，由 P5 繼續守）；資料改讀出貨的 `medium`；名字 `human` → `medium`。測試自己的 fixture 刪掉，`verify-nav` 改比出貨的目錄。
 - `QueryTests.cpp`、`NavBakeTests.cpp`、`NavSurvey.hpp`：呼叫的寫法；有高低差的 `length` 期望值。
 - `NavBakeTests.cpp` 的 `CheckShipped("pvp_arena")`：直接讀 `maps-src/pvp_arena.nav.json`，所以會改成用半徑 0.5、多六個盒子的面重跑。「路長超過最短 1.1 倍的不到 5%」要重新成立；不成立就停下回報，不改門檻。
-- **`MonsterMindTests.cpp`、`MonsterStrikeTests.cpp` 的小世界**：它們複製出貨的內容，只換掉牆，所以會帶著訓練場的面，路會照不存在的方塊繞。做法：測試的內容一律清掉 `nav`，繼續測直線走；要測路的另寫有面的小世界。判定不變。
+- **`MonsterTests.cpp`、`MonsterMindTests.cpp`、`MonsterStrikeTests.cpp` 的小世界**：它們複製出貨的內容，只換掉牆，所以會帶著訓練場的面，路會照不存在的方塊繞。做法：測試的內容一律清掉 `nav`，繼續測直線走；要測路的另寫有面的小世界。判定不變。
 - `MonsterStrikeTests.cpp:493`（出貨的訓練場）會改走路線；判定應該不變。
 
 ### 7.4 突變

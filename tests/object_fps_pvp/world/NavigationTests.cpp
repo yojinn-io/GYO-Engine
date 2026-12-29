@@ -257,12 +257,13 @@ TEST_CASE("world: navigation: the bake's settings say the arena's floor and ever
         const object_fps_pvp::sim::ArenaContent* const arena = shipped.first;
         CAPTURE(arena->id);
         const BakeSettings settings = SettingsOf(surface);
-        if (arena->floor) {
-            // The map has no floor voxels; the author wrote the floor for the bake a second time.
-            const Math::Aabb ground{{0.0F, *arena->floor - 1.0F, 0.0F}, {arena->width, *arena->floor, arena->depth}};
-            const bool floored = std::ranges::any_of(settings.solids, [&](const Math::Aabb& solid) { return Holds(solid, ground) && Holds(ground, solid); });
-            CHECK_MESSAGE(floored, "[mp-nav-floor] " << settings.file);
-        }
+        // The map has no floor voxels; the author wrote the floor for the bake a second time.
+        const auto isFloor = [&](const Math::Aabb& solid) {
+            if (!arena->floor) return false;
+            const Math::Aabb floor{{0.0F, *arena->floor - 1.0F, 0.0F}, {arena->width, *arena->floor, arena->depth}};
+            return Holds(solid, floor) && Holds(floor, solid);
+        };
+        CHECK_MESSAGE((!arena->floor || std::ranges::any_of(settings.solids, isFloor)), "[mp-nav-floor] " << settings.file);
         PlayedMatch match(ContentAsShipped(), 0, IndexOf(arena->id));
         // What each solid but the floor is for.
         std::vector<bool> used(settings.solids.size(), false);
@@ -294,8 +295,7 @@ TEST_CASE("world: navigation: the bake's settings say the arena's floor and ever
         }
         for (std::size_t solid = 0; solid < used.size(); ++solid) {
             const Math::Aabb& box = settings.solids[solid];
-            const bool ground = arena->floor && box.maximum.y <= *arena->floor;
-            CHECK_MESSAGE((ground || used[solid]), "[mp-nav-solids-used] nothing of the scene is in this solid of " << settings.file
+            CHECK_MESSAGE((isFloor(box) || used[solid]), "[mp-nav-solids-used] nothing of the scene is in this solid of " << settings.file
                                                        << ": take it out and bake again: " << SolidLine(box, settings));
         }
     }
