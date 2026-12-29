@@ -4,6 +4,7 @@
 #include <doctest/doctest.h>
 
 #include "object_fps_pvp/present/SkyCourse.hpp"
+#include "object_fps_pvp/world/Config.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -480,6 +481,11 @@ TEST_CASE("PvP sky course: the shipped eyes: the first about 12 s before the lim
         REQUIRE(found != numbers.end());
         return found->values.at(0);
     };
+    // A team's next leg may take what is carried: its Match waits while this is seen, and as long as before it was there.
+    std::string error;
+    const auto match = object_fps_pvp::world::ReadMatchConfig(PVP_CONTENT_ROOT, error);
+    REQUIRE_MESSAGE(match.has_value(), error);
+    CHECK_MESSAGE(match->handInTimeoutSeconds >= 15.0 + sky->afterLimit->seconds, "[pvp-eyes-hand-in] " << match->handInTimeoutSeconds);
     CHECK_MESSAGE(at("eyes", 0.0F, std::nullopt) == 0.0, "[pvp-eyes-clock] a round without a limit has none");
     for (const double limit : {900.0, 120.0, 30.0}) {
         CAPTURE(limit);
