@@ -103,7 +103,11 @@ TEST_CASE("world: effects: the content's list may be empty; two of one id, or on
         folder.Write("effects/" + file, R"({"version": 1, "id": ")" + id + R"(", "name": {"line": ")" + line + R"(", "text": ")" + text +
                                             R"("}, "good": true, "changes": {"movement_speed": 1}})");
     };
-    const auto load = [&](std::string& error) { return PW::LoadEffects(folder.root.string(), error); };
+    const auto load = [&](std::string& error) -> std::optional<std::vector<sim::EffectDefinition>> {
+        auto content = PW::LoadGameContent(folder.root.string(), error);
+        if (!content) return std::nullopt;
+        return std::move(content->effects);
+    };
     std::string error;
     folder.Write("effects/effects.json", R"({"version": 1, "effects": []})");
     const auto none = load(error);

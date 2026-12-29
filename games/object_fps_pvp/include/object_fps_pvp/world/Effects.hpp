@@ -7,16 +7,9 @@
 #include "object_fps_pvp/world/Components.hpp"
 
 #include <cstdint>
-#include <optional>
 #include <span>
-#include <string>
-#include <vector>
 
 namespace object_fps_pvp::world {
-
-// Reads effects/effects.json under root (the game's asset directory) and the effects it lists. nullopt with error naming
-// the file and what was wrong: two of one id, one line id with two texts and more than BodyEffect::effect can number too.
-[[nodiscard]] std::optional<std::vector<sim::EffectDefinition>> LoadEffects(const std::string& root, std::string& error);
 
 // Gives a body an effect at a tick, until end (0: until it is cured). Only the living get one: the blow that kills
 // leaves nothing. One it has already keeps its start, so its beats stay where they were, and lasts to the later end. Of

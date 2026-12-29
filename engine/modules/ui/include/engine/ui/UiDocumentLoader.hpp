@@ -2,7 +2,7 @@
 
 // The gyo.ui loader: asset type "ui", format json (docs/architecture/target/v2/ui.zh-Hant.md, section 4.2). Load
 // reads and validates the document (UiDocumentCodec::Parse) and declares a reference by id for every font of its
-// "fonts" and every texture_asset of its image elements. No settings. A product registers it with
+// "fonts" and every texture_asset its image elements write. No settings. A product registers it with
 // AssetLoaderRegistry::Register<UiDocumentLoader>().
 
 #include <array>

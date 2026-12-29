@@ -58,7 +58,7 @@ void WriteStringMap(Json::Writer& writer, const std::map<std::string, std::strin
 
 void WriteValueReference(Json::Writer& writer, const UiValueReference& reference);
 
-// A value source standing alone (an anchor's or a position's axis, visible).
+// A value source standing alone (an anchor's or a position's axis, visible, a picture).
 void WriteValueSource(Json::Writer& writer, const UiValueReference& reference) {
     writer.BeginObject();
     WriteValueReference(writer, reference);
@@ -394,7 +394,11 @@ void WriteElement(Json::Writer& writer, const UiElement& element) {
         break;
     case UiElementType::Image:
         writer.Key("texture_asset");
-        writer.String(element.textureAsset);
+        if (element.textureSource) {
+            WriteValueSource(writer, *element.textureSource);
+        } else {
+            writer.String(element.textureAsset);
+        }
         writer.Key("source_uv");
         writer.BeginArray();
         writer.Double(static_cast<double>(element.sourceUv.x));

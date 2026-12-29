@@ -75,6 +75,11 @@ struct PlayerRecord final {
     std::uint64_t deaths = 0;
     friend bool operator==(const PlayerRecord&, const PlayerRecord&) = default;
 };
+// What a game adds to the record: itself and the deaths in it, or nothing when it is not in the record
+// (world::CountsInRecord). The functions below add what they are given; whether a game counts is not the save's to know.
+[[nodiscard]] constexpr PlayerRecord GameInRecord(const bool counted, const std::uint64_t deaths) noexcept {
+    return counted ? PlayerRecord{1, deaths} : PlayerRecord{};
+}
 
 // Where an entry's game is: a room of a Gateway (its address), or a Match reached by its address.
 struct EntryRoom final {
@@ -153,40 +158,40 @@ void StashRefused(PlayerSave& save, std::span<const world::CarriedItem> entered,
 // and no stack); the carried list is the caller's to change.
 void AddToStash(PlayerSave& save, const world::CarriedItem& item);
 
-// A single player's game settled (save-loadout declaration 6.2, 6.7): one more game, its deaths added, and the carried
+// A single player's game settled (save-loadout declaration 6.2, 6.7): the game added to the record, and the carried
 // list is what the player has now. Only a game that took the carried items is settled (sim::EntryRules).
-void SettleSoloGame(PlayerSave& save, std::span<const world::CarriedItem> now, std::uint64_t deaths);
+void SettleSoloGame(PlayerSave& save, std::span<const world::CarriedItem> now, const PlayerRecord& game);
 
-// A single player's round that failed, or was given up (pvp-extraction-loop declaration 2.3): one more game and its
-// deaths; the carried list stays what the player entered with. Not so at a Match: there the items were handed in, and a
+// A single player's round that failed, or was given up (pvp-extraction-loop declaration 2.3): the game added to the
+// record; the carried list stays what the player entered with. Not so at a Match: there the items were handed in, and a
 // failed round is settled with none (SettleMultiGame).
-void FailSoloGame(PlayerSave& save, std::uint64_t deaths);
+void FailSoloGame(PlayerSave& save, const PlayerRecord& game);
 
 // The Match's first receipt of a multiplayer entry (save-loadout declaration 6.3 point 4, 6.7): the carried list is
 // in the Match now (empty here), the entries of entered it refused (RefusedEntry::index, in pre-order as StashRefused;
-// one outside entered is no entry) go to the stash with their state and what is inside them, one more game, and the entry's receipt is written (when the save's entry is
-// this request's).
+// one outside entered is no entry) go to the stash with their state and what is inside them, the games added to the record (its
+// deaths come with the settlement), and the entry's receipt is written (when the save's entry is this request's).
 void TakeReceipt(PlayerSave& save, std::uint64_t request, std::span<const world::CarriedItem> entered,
-                 std::span<const world::RefusedEntry> refused);
+                 std::span<const world::RefusedEntry> refused, std::uint64_t games);
 
 // A multiplayer game the Match settled (CarriedOut; save-loadout declaration 6.5, 6.7, 17.3), in one write: when the
-// receipt was not taken (it was lost) its step first (the refused entries to the stash, one more game) and the carried
+// receipt was not taken (it was lost) its step first (the refused entries to the stash, the game counted) and the carried
 // list -- the entered list then -- is replaced below, not stashed; when it was, a carried list that is not empty (two
 // Clients on one directory) goes to the stash, not lost. Then the carried list is what the player carried out; the
 // game's deaths are added; the entry is cleared.
 void SettleMultiGame(PlayerSave& save, bool receiptTaken, std::span<const world::CarriedItem> entered,
-                     std::span<const world::RefusedEntry> refused, std::span<const world::CarriedItem> carriedOut, std::uint64_t deaths);
+                     std::span<const world::RefusedEntry> refused, std::span<const world::CarriedItem> carriedOut, const PlayerRecord& game);
 
 // A multiplayer game given up for good (the menu's leave, or ResumeMatch judging the game ended or the player cancelling
 // it; disconnect-keep-seat declaration 4.7, 4.11), in one write. When the save's entry is this request's it is cleared,
 // and the record changes only when its receipt was written (the game was counted and the carried list went to the
-// Match): the deaths the game counted and this leaving's one more. Not received: the record does not change. An entry
-// of another request stays as it is, and the game's deaths are added.
-void AbandonEntry(PlayerSave& save, std::uint64_t request, std::uint64_t deaths);
+// Match): the game's deaths and one more for leaving it (none when it is not in the record: game is nothing). Not
+// received: the record does not change. An entry of another request stays as it is, and the game's deaths are added.
+void AbandonEntry(PlayerSave& save, std::uint64_t request, const PlayerRecord& game);
 
 // A new game that uses what the player carries begins: the match the save still names is given up (AbandonEntry, with no
-// deaths of that game: it wrote them as it was left, and those it could not write are not known here). None named: the
-// save is as it was.
+// deaths of that game: it wrote them as it was left, and those it could not write are not known here; the leaving counts,
+// as the save does not say whether that game does). None named: the save is as it was.
 void AbandonLastMatch(PlayerSave& save);
 // The same for the save at path, written only when it named one; the save after it.
 [[nodiscard]] GYO::Engine::Base::Result<PlayerSave, SaveFailure> AbandonLastMatchInSave(const std::string& path);
