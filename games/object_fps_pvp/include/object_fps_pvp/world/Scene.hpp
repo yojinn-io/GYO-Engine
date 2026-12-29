@@ -43,16 +43,25 @@ struct SceneContent final {
     PortalRooms portalRooms{};
 };
 
+// A scene file as far as it reads: without a problem, all of it.
+struct SceneRead final {
+    SceneContent scene;
+    // Every object that does not read, in the file's order, each with the first thing wrong with it; or the one thing that
+    // keeps the file itself from being read.
+    std::vector<SceneProblem> problems;
+};
+[[nodiscard]] SceneRead ReadScene(std::string_view text, const std::vector<SceneKind>& kinds, const SceneTables& tables);
+
 // Reads a scene file with the kinds' table, against the tables its objects may name (SceneKinds.hpp's SceneTables).
-// nullopt with error naming the object (its index and id) and what was wrong: a member missing or of the wrong kind,
+// nullopt with error, ReadScene's first problem, naming the object (its index and id) and what was wrong: a member missing or of the wrong kind,
 // the version is not 1, the id is not 1 to 64 characters, an object's id is not 1 to kMaxSceneObjectId or is another
 // object's, its kind is not in the table, or what the kind's reader says.
 [[nodiscard]] std::optional<SceneContent> ParseScene(std::string_view text, const std::vector<SceneKind>& kinds, const SceneTables& tables,
                                                      std::string& error);
 
-// The second half of reading a scene, when every object is read: each kind's link, in the kinds' order. false with error
-// naming the object and what was wrong. A scene is put into a World only after it.
-[[nodiscard]] bool LinkScene(SceneContent& scene, const std::vector<SceneKind>& kinds, const SceneSite& site, std::string& error);
+// The second half of reading a scene, when every object is read: each kind's link, in the kinds' order. The first thing
+// wrong, naming the object; none: linked. A scene is put into a World only after it.
+[[nodiscard]] std::optional<SceneProblem> LinkScene(SceneContent& scene, const std::vector<SceneKind>& kinds, const SceneSite& site);
 
 // The scene's digest (MatchInfo::sceneDigest): every object, each by its id, its kind's name and the digest of what its
 // reader read; a scene without objects has the empty one's digest.

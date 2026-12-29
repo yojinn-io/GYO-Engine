@@ -11,11 +11,12 @@
 
 namespace object_fps_pvp::test {
 
-// A gun with a magazine of 12, nails that stack to 60, and a table that gives at most one item.
+// A gun with a magazine of 12, nails that stack to 60, tables that give at most one item, and two spawns.
 struct OwnTables final {
     std::vector<object_fps_pvp::sim::WeaponDefinition> weapons;
     std::vector<object_fps_pvp::sim::ItemDefinition> items;
     std::vector<object_fps_pvp::world::LootTable> loot;
+    std::vector<object_fps_pvp::world::MonsterSpawn> monsterSpawns{{.id = "first", .character = 1}, {.id = "second", .character = 3}};
 
     OwnTables() {
         weapons.resize(1);
@@ -31,7 +32,7 @@ struct OwnTables final {
         loot[1].id = "supply";
         loot[1].maxItems = 1;
     }
-    [[nodiscard]] object_fps_pvp::world::SceneTables Named() const { return {.items = {weapons, items}, .loot = loot, .monsterSpawns = {}}; }
+    [[nodiscard]] object_fps_pvp::world::SceneTables Named() const { return {.items = {weapons, items}, .loot = loot, .monsterSpawns = monsterSpawns}; }
 };
 
 inline std::string SceneOf(const std::string& objects) { return R"({"version": 1, "id": "kept", "objects": [)" + objects + "]}"; }
