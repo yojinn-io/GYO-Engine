@@ -480,7 +480,8 @@ TEST_CASE("world: check: each answer the data contract gives as one that reads i
     const auto paths = [](const Json::ObjectView& answer, const std::string_view name) {
         Paths all;
         if (const auto member = answer.Find(name)) {
-            for (const auto path : member->AsArray().value()) all.emplace_back(path.AsString().value());
+            const auto listed = member->AsArray();
+            for (const auto path : listed.value()) all.emplace_back(path.AsString().value());
         }
         return all;
     };
@@ -492,21 +493,24 @@ TEST_CASE("world: check: each answer the data contract gives as one that reads i
         return all;
     };
     std::size_t tried = 0;
-    for (const auto item : cases.value().Root().AsObject().value().Find("answers")->AsArray().value()) {
+    const auto answers = cases.value().Root().AsObject().value().Find("answers")->AsArray();
+    for (const auto item : answers.value()) {
         const auto one = item.AsObject().value();
         if (!one.Find("reads")->AsBool().value()) continue;
         const auto answer = one.Find("text")->AsObject().value();
         PW::ContentRead read;
         read.checked = paths(answer, "checked");
         read.unlisted = paths(answer, "unlisted");
-        for (const auto each : answer.Find("problems")->AsArray().value()) {
+        const auto problems = answer.Find("problems")->AsArray();
+        for (const auto each : problems.value()) {
             const auto problem = each.AsObject().value();
             read.problems.push_back({.path = text(problem, "path"),
                                      .what = {.object = number(problem), .member = text(problem, "member"), .detail = text(problem, "detail")},
                                      .error = {}});
         }
         if (const auto unread = answer.Find("unread")) {
-            for (const auto each : unread->AsArray().value()) {
+            const auto waiting = unread->AsArray();
+            for (const auto each : waiting.value()) {
                 const auto file = each.AsObject().value();
                 read.unread.push_back({.path = text(file, "path"), .object = number(file), .because = text(file, "because")});
             }
