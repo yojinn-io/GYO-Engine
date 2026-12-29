@@ -591,20 +591,25 @@ TEST_CASE("world: quick: only the quick slot's own stack used up is followed, an
     SUBCASE("a stack elsewhere used up") {
         QuickMatch match(list);
         REQUIRE(!match.Ask(match.player, Move(match.bandage, match.player, kFreePocket)).refused);
+        const K::EntityId other = match.InSlot(match.player, kPocket1 + 2);
         match.RunTo(match.Begin(match.InSlot(match.player, kPocket1 + 1)).endTick);
         match.Run(3);
         REQUIRE(match.Carried("syrup") == 1U);
         CHECK_MESSAGE(match.InSlot(match.player, kQuick) == 0U, "[pvp-quick-kept]");
+        CHECK_MESSAGE((match.InSlot(match.player, kPocket1 + 1) == 0U && match.InSlot(match.player, kPocket1 + 2) == other), "[pvp-quick-kept] a pocket is not filled");
     }
     SUBCASE("another put there in the same step") {
         QuickMatch match(list);
         match.Quick();
         match.RunTo(match.Using().endTick - 1);
         const K::EntityId syrup = match.InSlot(match.player, kPocket1 + 1);
+        const K::EntityId next = match.InSlot(match.player, kPocket1);
         put(match, Move(syrup, match.player, kQuick));
         match.Run(1);
         REQUIRE(match.Carried("bandage") == 2U);
         CHECK_MESSAGE(match.InSlot(match.player, kQuick) == syrup, "[pvp-quick-kept]");
+        // Filled before the player's own move, the slot would end the same, but the next stack would have been moved.
+        CHECK_MESSAGE(match.InSlot(match.player, kPocket1) == next, "[pvp-quick-kept] the next stays where it was");
     }
 }
 
