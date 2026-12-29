@@ -106,7 +106,7 @@ assets/object_fps_pvp/
 | 操作設定 | `controls/controls.json` | |
 | Match 規則資料 | `rules/<topic>.json`，列進同一份 catalog | 主題名，小寫 snake_case |
 | 地圖 | `maps/`，arena 和它引用的烘焙地圖放在一起 | `pvp_<name>.json`、`pvp_<name>.voxel_mesh.json` |
-| 怪物走的面 | `maps/<地圖>/nav/<身體>/`：`nav.json` 與 `tiles/`，由 `voxel_map_editor bake-nav` 烘出，不手改。作者寫的設定在 `games/object_fps_pvp/maps-src/`：`<地圖>.nav.json`、`nav_bodies.json`（第 3.0 節） | `<身體>` 是 `nav_bodies.json` 裡的名字；id 是 `object_fps_pvp.nav.<地圖>.<身體>`，塊接 `.t_<x>_<z>` |
+| 怪物走的面 | `maps/<地圖>/nav/<身體>/`：`nav.json` 與 `tiles/`，由 `voxel_map_editor bake-nav` 烘出，不手改。作者寫的設定在 `games/object_fps_pvp/maps-src/`：`<地圖>.nav.json`、`nav_bodies.json`（第 3.0 節） | `<身體>` 是 `nav_bodies.json` 裡的名字；id 是 `object_fps_pvp.nav.<地圖>.<身體>`；塊的 id 由 `asset_builder` 取（接 `.tiles.` 與檔名），沒有人用它指名 |
 | 只有測試用的素材 | `tests/object_fps_pvp/fixtures/`，不出貨（第 7 節） | |
 | 原始檔、交付包、原始錄音 | repo 外（第 8 節） | 依交付版本 |
 | 生成腳本（例如程序生成的音效） | `apps/object_fps_pvp/<子目錄>/` | 腳本裡不寫 AssetId |
@@ -141,9 +141,9 @@ arena 檔用選填的 `nav` 指名自己的面：
 
 移動了門、靶子、箱子等會擋人的東西，或改了地圖以後，做三步。忘了哪一步，測試都會失敗並說出要做什麼：
 
-1. 在 `<地圖>.nav.json` 的 `solids` 改成同樣的盒子（門要有關著與打開兩個）。
+1. 在 `<地圖>.nav.json` 的 `solids` 改成同樣的盒子（門要有關著與打開兩個）；東西移走了，舊的盒子也要刪。
 2. 重烘：`voxel_map_editor bake-nav <地圖資料夾> <地圖>.nav.json nav_bodies.json <地圖資料夾>/nav`。改 `nav_bodies.json` 會讓所有地圖的面都過期，要一起重烘。
-3. 重新登記：塊的檔名帶內容的 hash，重烘會換名字，`asset_catalog.json` 裡那幾行要跟著換（`asset_builder import` 會連塊一起登記；舊的塊那幾行自己刪）。
+3. 重新登記：塊的檔名帶內容的 hash，內容變了就換名字。用 `asset_builder import` 再匯入一次索引，它會連新的塊一起登記；再把 `asset_catalog.json` 裡舊的塊那幾行刪掉。
 
 ### 3.1 放置規則（2026-11-28，武器模型研究第 14.4 節）
 

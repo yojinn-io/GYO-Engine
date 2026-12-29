@@ -76,6 +76,7 @@
 #include <string>
 #include <string_view>
 #include <tuple>
+#include <type_traits>
 #include <utility>
 #include <vector>
 
@@ -2142,30 +2143,38 @@ K::SystemResult FollowMatchContent(K::Res<MatchInfo> info, K::Res<GameRules> rul
 }
 
 // A baked surface as it was read, copied for the worker that builds it.
-struct SurfaceText final {
+struct SurfaceDocuments final {
     // Its asset id.
-    std::string name;
+    std::string id;
     Nav::NavMeshDocument index;
     std::vector<Nav::NavTileDocument> tiles;
 };
 
 // What a World makes of its map, on a worker: the walls the map's boxes build (BoxSet::Build: S0 measured seconds for a
-// million boxes) and the surfaces its monsters walk on. Or why it cannot.
-struct GroundBuilt final {
+// million boxes) and the surfaces its monsters walk on.
+struct ArenaBuilt final {
     P::BoxSet walls;
     std::vector<Nav::NavMesh> surfaces;
+    // Why it cannot be made (empty: it is).
+    std::string failure;
 };
-using GroundResult = Base::Result<GroundBuilt, std::string>;
 
-GroundResult BuildGround(const data::ArenaMap& map, const std::vector<SurfaceText>& surfaces) {
+ArenaBuilt BuildArena(const data::ArenaMap& map, const std::vector<SurfaceDocuments>& surfaces) {
+    ArenaBuilt built;
     auto walls = P::BoxSet::Build(data::MapColliders(map));
-    if (!walls) return Base::Err("the walls do not build: " + Base::Describe(walls.error()));
-    GroundBuilt built{std::move(walls).value(), {}};
-    for (const SurfaceText& surface : surfaces) {
+    if (!walls) {
+        built.failure = "the walls do not build: " + Base::Describe(walls.error());
+        return built;
+    }
+    built.walls = std::move(walls).value();
+    for (const SurfaceDocuments& surface : surfaces) {
         std::vector<const Nav::NavTileDocument*> tiles;
         for (const Nav::NavTileDocument& tile : surface.tiles) tiles.push_back(&tile);
         auto mesh = Nav::NavMesh::Build(surface.index, tiles);
-        if (!mesh) return Base::Err(surface.name + " does not build: " + Base::Describe(mesh.error()));
+        if (!mesh) {
+            built.failure = surface.id + " does not build: " + Base::Describe(mesh.error());
+            return built;
+        }
         built.surfaces.push_back(std::move(mesh).value());
     }
     return built;
@@ -2184,30 +2193,35 @@ struct ArenaLoading final {
     // The surfaces' asset ids (sim::ArenaNav::surfaces; the authority's alone) and what they are read by, in that order.
     std::vector<std::string> surfaces{};
     std::vector<AS::Handle<Nav::NavMeshAsset>> surfaceHandles{};
-    WorkerTask<GroundResult> ground{};
+    WorkerTask<ArenaBuilt> building{};
 };
 
-// The arena's surfaces, copied once every one is read (until then nothing), or why one will not do on the map with this
-// SHA-256.
-Base::Result<std::optional<std::vector<SurfaceText>>, std::string> ReadSurfaces(const WA::AssetView& view, const ArenaLoading& arena,
-                                                                               const std::string& mapSha256) {
+// The arena's surfaces, copied once every one is read (complete), or why one will not do.
+struct SurfacesRead final {
+    bool complete = false;
+    std::vector<SurfaceDocuments> surfaces;
+    std::string failure;
+};
+SurfacesRead ReadSurfaces(const WA::AssetView& view, const ArenaLoading& arena, const std::string& mapSha256) {
+    SurfacesRead read;
     std::vector<SurfaceReading> readings;
     for (std::size_t i = 0; i < arena.surfaces.size(); ++i) {
         SurfaceReading reading = ReadSurface(view, arena.surfaceHandles[i]);
-        if (!reading.failure.empty()) return Base::Err(arena.surfaces[i] + ": " + reading.failure);
-        if (!reading.complete) return std::optional<std::vector<SurfaceText>>{};
         // Another map's walls: a way on it goes through some of these.
-        if (reading.index->mapSha256 != mapSha256) {
-            return Base::Err(arena.surfaces[i] + ": baked from another map than " + arena.map + ": bake it again (voxel_map_editor bake-nav)");
+        if (reading.complete && reading.index->mapSha256 != mapSha256) reading.failure = "baked from another map than " + arena.map;
+        if (!reading.failure.empty()) {
+            read.failure = arena.surfaces[i] + ": " + reading.failure;
+            return read;
         }
         readings.push_back(std::move(reading));
     }
-    std::vector<SurfaceText> texts;
+    read.complete = std::ranges::all_of(readings, &SurfaceReading::complete);
+    if (!read.complete) return read;
     for (std::size_t i = 0; i < readings.size(); ++i) {
-        SurfaceText& text = texts.emplace_back(SurfaceText{arena.surfaces[i], *readings[i].index, {}});
-        for (const Nav::NavTileDocument* tile : readings[i].tiles) text.tiles.push_back(*tile);
+        SurfaceDocuments& surface = read.surfaces.emplace_back(SurfaceDocuments{arena.surfaces[i], *readings[i].index, {}});
+        for (const Nav::NavTileDocument* tile : readings[i].tiles) surface.tiles.push_back(*tile);
     }
-    return std::optional(std::move(texts));
+    return read;
 }
 
 // Why a spawn of the arena is inside its walls, or nothing (whether bodies overlap is decided when they spawn).
@@ -2265,27 +2279,27 @@ K::SystemResult LoadArena(K::Res<WA::AssetRequests> requests, K::Res<WA::AssetVi
             load->total = reading.total;
         }
         if (!reading.complete) return hold();
-        auto surfaces = ReadSurfaces(*view, arena, reading.index->textSha256);
-        if (!surfaces) {
-            fail(surfaces.error());
+        SurfacesRead surfaces = ReadSurfaces(*view, arena, reading.index->textSha256);
+        if (!surfaces.failure.empty()) {
+            fail(std::move(surfaces.failure));
             return hold();
         }
-        if (!*surfaces) return hold();
+        if (!surfaces.complete) return hold();
         data::ArenaMap boxes = data::CopyMapPart(*reading.index, reading.regions, data::MapPart::Walls);
         arena.handle = {};
         arena.surfaceHandles.clear();
-        arena.ground = WorkerTask<GroundResult>::Start(
-            arena.jobs, [boxes = std::move(boxes), texts = std::move(**surfaces)] { return BuildGround(boxes, texts); });
+        arena.building = WorkerTask<ArenaBuilt>::Start(
+            arena.jobs, [boxes = std::move(boxes), documents = std::move(surfaces.surfaces)] { return BuildArena(boxes, documents); });
         load->stage = MapStage::Building;
         return hold();
     }
-    std::optional<GroundResult> built = arena.ground.Take();
+    std::optional<ArenaBuilt> built = arena.building.Take();
     if (!built) return hold();
-    if (!*built) {
-        fail(arena.map + ": " + built->error());
+    if (!built->failure.empty()) {
+        fail(arena.map + ": " + built->failure);
         return hold();
     }
-    P::BoxSet boxes = std::move((*built)->walls);
+    P::BoxSet boxes = std::move(built->walls);
     if (auto inside = SpawnInWall(rules.Read().arena, rules.Read().characters.Player().bodySize, boxes)) {
         fail(std::move(*inside));
         return hold();
@@ -2294,7 +2308,7 @@ K::SystemResult LoadArena(K::Res<WA::AssetRequests> requests, K::Res<WA::AssetVi
     rules->wallsDigest = digest;
     if (arena.announce) info->wallsDigest = digest;
     walls.Insert(kArenaEntity, P::Collider{P::Shape{std::move(boxes)}});
-    ground->surfaces = std::move((*built)->surfaces);
+    ground->surfaces = std::move(built->surfaces);
     load->stage = MapStage::Done;
     return {};
 }
@@ -2623,21 +2637,14 @@ void ConfigureGame(O::ProductSetup& setup) {
         setup.Report("NoAssetStore", "the asset store is not there (world_asset is not carried): the maps cannot be read");
         return;
     }
-    if (auto map = registry->template Register<VM::VoxelMapLoader>(); !map) {
-        setup.Report("LoaderRefused", "the voxel_map loader was refused: " + Base::Describe(map.error()));
-        return;
-    }
-    if (auto region = registry->template Register<VM::VoxelRegionLoader>(); !region) {
-        setup.Report("LoaderRefused", "the voxel_region loader was refused: " + Base::Describe(region.error()));
-        return;
-    }
-    if (auto surface = registry->template Register<Nav::NavMeshLoader>(); !surface) {
-        setup.Report("LoaderRefused", "the nav_mesh loader was refused: " + Base::Describe(surface.error()));
-        return;
-    }
-    if (auto tile = registry->template Register<Nav::NavTileLoader>(); !tile) {
-        setup.Report("LoaderRefused", "the nav_tile loader was refused: " + Base::Describe(tile.error()));
-    }
+    // The first that is refused ends it.
+    const auto add = [&]<class Loader>(std::type_identity<Loader>) {
+        auto added = registry->template Register<Loader>();
+        if (!added) setup.Report("LoaderRefused", "the " + std::string(Loader::kTypeName) + " loader was refused: " + Base::Describe(added.error()));
+        return static_cast<bool>(added);
+    };
+    static_cast<void>(add(std::type_identity<VM::VoxelMapLoader>{}) && add(std::type_identity<VM::VoxelRegionLoader>{}) &&
+                      add(std::type_identity<Nav::NavMeshLoader>{}) && add(std::type_identity<Nav::NavTileLoader>{}));
 }
 
 std::uint32_t Seats::Count() const {
@@ -3022,11 +3029,11 @@ void BuildWorld(O::WorldSetup& setup, const WorldOptions& options, const WorldEn
         }
         world.SetResource(std::move(seated));
         world.SetResource(MapLoad{});
-        const bool walked = end != WorldEnd::Client && arena.nav;
+        const bool authority = end != WorldEnd::Client;
         world.SetResource(ArenaLoading{.map = arena.map,
-                                       .announce = end != WorldEnd::Client,
+                                       .announce = authority,
                                        .jobs = options.jobs,
-                                       .surfaces = walked ? arena.nav->surfaces : std::vector<std::string>{}});
+                                       .surfaces = authority && arena.nav ? arena.nav->surfaces : std::vector<std::string>{}});
         world.SetResource(WalkableGround{});
         world.SetResource(ContentMismatch{});
         world.SetResource(LocalSpawn{options.spawn, options.start});

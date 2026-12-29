@@ -20,6 +20,7 @@
 #include <algorithm>
 #include <cmath>
 #include <fstream>
+#include <map>
 #include <set>
 #include <span>
 #include <sstream>
@@ -263,7 +264,9 @@ TEST_CASE("world: navigation: the bake's settings say the arena's floor and ever
             CHECK_MESSAGE(floored, "[mp-nav-floor] " << settings.file);
         }
         PlayedMatch match(ContentAsShipped(), 0, IndexOf(arena->id));
-        std::size_t checked = 0;
+        // What each solid but the floor is for.
+        std::vector<bool> used(settings.solids.size(), false);
+        std::map<K::EntityId, std::vector<Math::Aabb>> poses;
         // A door takes room where it stands shut and where it stands open.
         for (const std::uint8_t open : {std::uint8_t{0}, std::uint8_t{1}}) {
             for (const K::EntityId id : match.World().Entities()) {
@@ -272,13 +275,29 @@ TEST_CASE("world: navigation: the bake's settings say the arena's floor and ever
             match.Run(2);
             for (const auto& standing : Standing(match.World())) {
                 const Math::Aabb& box = standing.second;
-                ++checked;
-                const bool held = std::ranges::any_of(settings.solids, [&](const Math::Aabb& solid) { return Holds(solid, box); });
+                poses[standing.first].push_back(box);
+                bool held = false;
+                for (std::size_t solid = 0; solid < used.size(); ++solid) {
+                    if (!Holds(settings.solids[solid], box)) continue;
+                    held = true;
+                    used[solid] = true;
+                }
                 CHECK_MESSAGE(held, "[mp-nav-solids] scene object " << standing.first - PW::kSceneEntityBase << " is in no solid of " << settings.file
                                                                     << ": add this one and bake again: " << SolidLine(box, settings));
             }
         }
-        CHECK(checked > 0);
+        CHECK_FALSE(poses.empty());
+        for (const auto& [id, stood] : poses) {
+            if (match.World().Get<PW::DoorState>(id) == nullptr) continue;
+            REQUIRE(stood.size() == 2U);
+            CHECK_MESSAGE(!(Holds(stood[0], stood[1]) && Holds(stood[1], stood[0])), "the door was asked for both ways it stands");
+        }
+        for (std::size_t solid = 0; solid < used.size(); ++solid) {
+            const Math::Aabb& box = settings.solids[solid];
+            const bool ground = arena->floor && box.maximum.y <= *arena->floor;
+            CHECK_MESSAGE((ground || used[solid]), "[mp-nav-solids-used] nothing of the scene is in this solid of " << settings.file
+                                                       << ": take it out and bake again: " << SolidLine(box, settings));
+        }
     }
 }
 
@@ -321,12 +340,14 @@ TEST_CASE("world: navigation: a body finds its way on the narrowest surface it f
         return surface == nullptr ? std::string("none") : surface->Body().name;
     };
     CHECK_MESSAGE(chosen({1.5F, 0.5F}, 0.5F) == "none", "[mp-nav-choice] an arena without surfaces");
-    // Not in the order of their sizes.
+    // Neither the first nor the last that fits is the one.
     baked("huge", 2.0F, 4.0625F, 0.5F);
-    baked("tall", 0.5F, 3.0625F, 0.5F);
+    baked("low steps", 0.5F, 2.0625F, 0.25F);
     baked("medium", 0.5F, 2.0625F, 0.5F);
+    baked("low steps too", 0.5F, 2.0625F, 0.25F);
     baked("thin", 0.25F, 1.8F, 0.5F);
-    CHECK_MESSAGE(chosen({1.5F, 0.5F}, 0.5F) == "medium", "[mp-nav-choice] the narrowest, then the lowest");
+    baked("tall", 0.5F, 3.0625F, 0.5F);
+    CHECK_MESSAGE(chosen({1.5F, 0.5F}, 0.5F) == "medium", "[mp-nav-choice] the narrowest, then the lowest, then the highest steps");
     CHECK_MESSAGE(chosen({1.0F, 0.25F}, 0.5F) == "thin", "[mp-nav-choice] as wide as it");
     CHECK_MESSAGE(chosen({1.0F, 0.3F}, 0.5F) == "medium", "[mp-nav-choice] wider than the narrowest");
     // Its height and its step together: as high as the surface's room is one too high.
@@ -334,5 +355,6 @@ TEST_CASE("world: navigation: a body finds its way on the narrowest surface it f
     CHECK_MESSAGE(chosen({1.5F, 0.6F}, 0.5F) == "huge", "[mp-nav-choice] only the widest");
     CHECK_MESSAGE(chosen({1.5F, 2.5F}, 0.5F) == "none", "[mp-nav-choice] wider than any");
     // One that takes lower steps than the surface has.
-    CHECK_MESSAGE(chosen({1.5F, 0.5F}, 0.25F) == "none", "[mp-nav-choice] a step it cannot take");
+    CHECK_MESSAGE(chosen({1.5F, 0.5F}, 0.25F).starts_with("low steps"), "[mp-nav-choice] steps it cannot take");
+    CHECK_MESSAGE(chosen({1.5F, 0.5F}, 0.125F) == "none", "[mp-nav-choice] steps it cannot take, on any");
 }

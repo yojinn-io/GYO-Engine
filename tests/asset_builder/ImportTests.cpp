@@ -296,8 +296,7 @@ TEST_CASE("AB-refs: a baked surface comes with its tiles, and a file that is non
         REQUIRE(imported->references.size() == 1);
         CHECK_MESSAGE(imported->references.front().type == "nav_tile", "[ab-nav]");
         CHECK_MESSAGE(imported->references.front().path.starts_with("maps/a/nav/medium/tiles/"), "[ab-nav] " << imported->references.front().path);
-        const Asset::CatalogEntry* entry = Entry(fixture.Content(), "game.nav.a.medium");
-        REQUIRE(entry != nullptr);
+        CHECK_MESSAGE(Entry(fixture.Content(), "game.nav.a.medium") != nullptr, "[ab-nav]");
     }
     SUBCASE("an index that is not one") {
         WriteText(fixture.inbox / "medium" / "nav.json", "{}\n");

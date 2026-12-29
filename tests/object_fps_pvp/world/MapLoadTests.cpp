@@ -18,7 +18,6 @@
 #include <deque>
 #include <filesystem>
 #include <fstream>
-#include <iterator>
 #include <mutex>
 #include <random>
 #include <thread>
@@ -71,19 +70,6 @@ struct MapCopy {
         std::error_code ignored;
         fs::remove_all(root, ignored);
     }
-    // Puts other bytes in the place of a text once in a file under the root.
-    void Replace(const std::string& file, const std::string& from, const std::string& to) const {
-        std::string text;
-        {
-            std::ifstream in(root / file, std::ios::binary);
-            text.assign(std::istreambuf_iterator<char>(in), {});
-        }
-        const std::size_t at = text.find(from);
-        REQUIRE_MESSAGE(at != std::string::npos, file << ": " << from);
-        text.replace(at, from.size(), to);
-        std::ofstream out(root / file, std::ios::binary);
-        out << text;
-    }
     fs::path Region(const std::string& map, const std::size_t index) const {
         std::vector<fs::path> regions;
         for (const auto& entry : fs::directory_iterator(root / "maps" / map / "regions")) regions.push_back(entry.path());
@@ -92,6 +78,15 @@ struct MapCopy {
         return regions[index];
     }
 };
+
+// Puts another text in the place of one that is in a file.
+void ReplaceIn(const fs::path& file, const std::string& from, const std::string& to) {
+    std::string text = ContentFolder::ReadText(file);
+    const std::size_t at = text.find(from);
+    REQUIRE_MESSAGE(at != std::string::npos, from);
+    text.replace(at, from.size(), to);
+    std::ofstream(file, std::ios::binary) << text;
+}
 
 const PW::MapLoad& LoadOf(O::Product& product) { return *GameWorld(product).Resource<PW::MapLoad>(); }
 
@@ -207,18 +202,23 @@ namespace {
 // The training arena, whose monsters have a surface to walk on.
 constexpr const char* kNavMap = "pvp_arena";
 constexpr const char* kNavId = "object_fps_pvp.nav.pvp_arena.medium";
-const std::string kNavIndex = "maps/pvp_arena/nav/medium/nav.json";
+constexpr const char* kNavFolder = "maps/pvp_arena/nav/medium";
 
-// The first tile's file as the index names it.
-std::string NavTileOf(const MapCopy& copy) {
-    for (const auto& entry : fs::directory_iterator(copy.root / "maps/pvp_arena/nav/medium/tiles")) return entry.path().filename().string();
-    REQUIRE(false);
-    return {};
+fs::path NavIndexOf(const MapCopy& copy) { return copy.root / kNavFolder / "nav.json"; }
+// A tile's file.
+fs::path NavTileOf(const MapCopy& copy) {
+    const fs::directory_iterator tile(copy.root / kNavFolder / "tiles");
+    REQUIRE(tile != fs::directory_iterator{});
+    return tile->path();
 }
 
 } // namespace
 
 TEST_CASE("world: a World generates until the surface its monsters walk on is read and built with the walls") {
+    // Whichever comes last, the map or the surface: the oldest job first, or the newest.
+    bool newestFirst = false;
+    SUBCASE("the map first") {}
+    SUBCASE("the surface first") { newestFirst = true; }
     HeldJobs assets;
     HeldJobs built;
     auto product = LocalOn(ArenaIndex("pvp_training_v1"), assets, &built);
@@ -229,7 +229,7 @@ TEST_CASE("world: a World generates until the surface its monsters walk on is re
         REQUIRE(static_cast<bool>(product->RunFrame()));
         if (LoadOf(*product).stage != PW::MapStage::Reading) break;
         CHECK_MESSAGE(built.Waiting() == 0U, "[mp-nav-load] nothing is built before the surface is read");
-        if (assets.RunOne()) ++read;
+        if (assets.Waiting() > 0U && assets.RunAt(newestFirst ? assets.Waiting() - 1 : 0)) ++read;
     }
     CHECK_MESSAGE(read == 4U, "[mp-nav-load] the map, its region, the surface and its tile");
     REQUIRE(LoadOf(*product).stage == PW::MapStage::Building);
@@ -253,33 +253,29 @@ TEST_CASE("world: a surface that is missing, is not one or is another map's fail
         REQUIRE(static_cast<bool>(product->RunFrame()));
         CHECK_MESSAGE(product->Generating("Game"), "[mp-nav-failure] still generating");
         CHECK_MESSAGE(load.failure.find(kNavId) != std::string::npos, "[mp-nav-failure] which surface: " << load.failure);
+        CAPTURE(load.failure);
         return load.failure;
     };
     SUBCASE("a tile that is not there") {
         MapCopy copy(kNavMap);
-        fs::remove(copy.root / "maps/pvp_arena/nav/medium/tiles" / NavTileOf(copy));
-        (void)failure(copy);
+        fs::remove(NavTileOf(copy));
+        CHECK(failure(copy).find(std::string(kNavId) + ".tiles") != std::string::npos);
     }
     SUBCASE("a tile that is not the index's") {
         MapCopy copy(kNavMap);
-        std::ofstream(copy.root / "maps/pvp_arena/nav/medium/tiles" / NavTileOf(copy), std::ios::binary | std::ios::app) << ' ';
+        std::ofstream(NavTileOf(copy), std::ios::binary | std::ios::app) << ' ';
         CHECK(failure(copy).find("does not build") != std::string::npos);
     }
     SUBCASE("an index that is none") {
         MapCopy copy(kNavMap);
-        copy.Replace(kNavIndex, "gyo.nav_mesh", "gyo.nav_other");
-        (void)failure(copy);
+        ReplaceIn(NavIndexOf(copy), "gyo.nav_mesh", "gyo.nav_other");
+        CHECK(failure(copy).find(AS::ToString(AS::AssetLoadFailureCode::LoaderFailed)) != std::string::npos);
     }
     SUBCASE("a surface baked from another map") {
         MapCopy copy(kNavMap);
-        std::string text;
-        {
-            std::ifstream in(copy.root / kNavIndex, std::ios::binary);
-            text.assign(std::istreambuf_iterator<char>(in), {});
-        }
-        const std::string key = "\"map_sha256\": \"";
-        const std::string sha = text.substr(text.find(key) + key.size(), 64);
-        copy.Replace(kNavIndex, sha, std::string(64, '0'));
+        const auto index = GYO::Engine::Navigation::ParseNavMesh(ContentFolder::ReadText(NavIndexOf(copy)));
+        REQUIRE(index.has_value());
+        ReplaceIn(NavIndexOf(copy), index->mapSha256, std::string(64, '0'));
         CHECK(failure(copy).find("another map") != std::string::npos);
     }
 }
@@ -440,4 +436,9 @@ TEST_CASE("world: the Match keeps none of its map once its walls are built") {
     // Its region (the faces are there): pvp_arena has one.
     const AS::AssetProbe region = diagnostics->Probe(AS::AssetId(ShippedContent()->arenas[0].map + ".r_0_0"));
     CHECK_MESSAGE(region.state != AS::AssetState::Loaded, "[pvp-map-released] the map's region is not held: " << AS::ToString(region.state));
+    // Nor the surface it walks its monsters on, with its tiles.
+    REQUIRE(ShippedContent()->arenas[0].nav.has_value());
+    for (const std::string& id : ShippedContent()->arenas[0].nav->surfaces) {
+        CHECK_MESSAGE(diagnostics->Probe(AS::AssetId(id)).state != AS::AssetState::Loaded, "[mp-nav-released] " << id);
+    }
 }

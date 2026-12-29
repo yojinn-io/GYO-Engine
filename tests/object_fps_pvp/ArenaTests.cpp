@@ -263,7 +263,7 @@ TEST_CASE("PvP arena: the surfaces an arena names, and how much of them a search
     const auto plain = sim::ParseArena(arena(R"("nav": {"surfaces": ["nav.b", "nav.a"]}, )"), error);
     REQUIRE_MESSAGE(plain.has_value(), error);
     REQUIRE(plain->nav.has_value());
-    CHECK_MESSAGE(plain->nav->surfaces == std::vector<std::string>{"nav.b", "nav.a"}, "[mp-arena-nav] in the order written");
+    CHECK_MESSAGE((plain->nav->surfaces == std::vector<std::string>{"nav.b", "nav.a"}), "[mp-arena-nav] in the order written");
     CHECK_MESSAGE(plain->nav->searchPolygons == 4096U, "[mp-arena-nav] a search's limit when not written");
     CHECK_MESSAGE(plain->nav->stepPolygons == 1024U, "[mp-arena-nav] a step's limit when not written");
     const auto limited = sim::ParseArena(arena(R"("nav": {"surfaces": ["nav.a"], "search_polygons": 1, "step_polygons": 7}, )"), error);

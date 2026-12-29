@@ -65,8 +65,9 @@ inline constexpr std::size_t kMaximumSpawns = 64;
 
 // Reads an arena file. nullopt with error when a member is missing or of the wrong kind, the version is not 5, the id
 // is not 1 to 64 characters, a size is not finite and positive, the map or the sky is empty, the scene is not a path
-// inside the content, the nav names no surface, one twice or an empty one, a member of it is unknown or a limit of it is not 1 or more, the kill height is not finite or not below the floor, there are not 2 to 64 spawns, or a spawn is below the
-// floor, not above the kill height or outside [0, width] x [0, depth]. Whether a spawn leaves room for the character's
+// inside the content, the nav names no surface, one twice or an empty one, a member of it is unknown or a limit of it is
+// not 1 or more, the kill height is not finite or not below the floor, there are not 2 to 64 spawns, or a spawn is below
+// the floor, not above the kill height or outside [0, width] x [0, depth]. Whether a spawn leaves room for the character's
 // radius to the bounds is LoadGameContent's to say (it has the character); whether it is free of the walls and of the
 // other spawns needs the geometry: the World checks it when it builds the arena.
 [[nodiscard]] std::optional<ArenaContent> ParseArena(std::string_view text, std::string& error);

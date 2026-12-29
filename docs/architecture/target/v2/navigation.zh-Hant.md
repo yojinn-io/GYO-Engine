@@ -10,7 +10,7 @@ Owner：Engine。由來：[第 1 批的宣告](navigation-declaration.zh-Hant.md
 
 ```text
 作者畫完地圖                                     遊戲執行時
-voxel_map_editor bake-nav                        FindPath(mesh, search, {5,0,10}, {15,0,10}, {})
+voxel_map_editor bake-nav                        FindPath(mesh, search, {5,0,10}, {15,0,10}, {0.5F, 0.6F})
 ├─ 讀地圖的碰撞盒＋作者補的實心盒                  ├─ 起點、終點落在哪一片
 ├─ Recast 算出這種身體能站的面                     ├─ 一片一片找最短的走法（A*）
 ├─ 逐格再查一次「站在這裡會不會碰到東西」           └─ 拉直成轉角點：起點 → 柱子的角 → 另一個角 → 終點

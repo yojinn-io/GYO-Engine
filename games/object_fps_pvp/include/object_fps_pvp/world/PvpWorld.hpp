@@ -46,7 +46,8 @@
 //                                                the Match World of its own leg, or the leg to build the game on again
 //                                                (LegFollow::moveTo)
 //   Main/Update         LoadArena                every end, while the World generates: its arena's map from the asset
-//                                                store, then the walls on a worker (world/ArenaLoad.hpp; MapLoad)
+//                                                store, and the authority's surfaces, then both built on a worker
+//                                                (world/ArenaLoad.hpp; MapLoad, WalkableGround)
 //   Main/PreUpdate      FollowMatchContent       Client only: whether it plays the Match's team rule and arena with
 //                                                the same content (MatchInfo); if not, ContentMismatch (a World plays
 //                                                one team rule and one arena: another one is another World)
@@ -204,7 +205,8 @@ struct ContentMismatch final {
 [[nodiscard]] std::optional<GameContent> LoadGameContent(const std::string& root, std::string& error,
                                                          const std::vector<SceneKind>& kinds = SceneKinds());
 
-// What a Product playing the game needs besides its Worlds: the map's loaders (voxel_map's) in its asset store
+// What a Product playing the game needs besides its Worlds: the loaders of the maps (voxel_map's) and of the
+// surfaces baked from them (navigation's) in its asset store
 // (world_asset, with AssetOptions naming the content root and an executor). A Product's configure calls it.
 void ConfigureGame(O::ProductSetup& setup);
 
