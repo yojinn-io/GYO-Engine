@@ -36,7 +36,7 @@ if(GYO_TOOL_VARIANT STREQUAL "gui")
         GYO_EDITOR_WORK="${CMAKE_CURRENT_BINARY_DIR}/window-work")
     add_dependencies(gyo_editor_window_tests gyo_editor_inspect_probe)
     add_test(NAME gyo_editor_window_tests COMMAND gyo_editor_window_tests)
-    set_tests_properties(gyo_editor_window_tests PROPERTIES LABELS "cpu" TIMEOUT 240)
+    set_tests_properties(gyo_editor_window_tests PROPERTIES LABELS "cpu" TIMEOUT 120)
     list(APPEND _gyo_editor_test_targets gyo_editor_window_tests)
     # The same Product drawn by sdl_gpu's device on a picture, through the adapter's interface as sdl_gpu's own tests: no
     # window. Label gpu: L1 runs it on Lavapipe and WARP, a machine with a GPU elsewhere.

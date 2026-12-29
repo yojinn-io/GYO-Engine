@@ -232,10 +232,12 @@ public:
             return context->HoveredId == IdOf(widget);
         };
         if (const auto was = foundAt_.find(widget); was != foundAt_.end() && isAt(was->second.x, was->second.y)) return;
+        const ImRect around = Around(widget);
         std::vector<float> across{0.25F, 0.75F, 0.5F, 0.9F};
         for (float x = place.GetWidth(); x > 0; x -= 24) across.push_back(x / place.GetWidth()); // a small one
         for (const float x : across) {
             for (float down = 4; down < place.GetHeight(); down += 8) {
+                if (!around.Contains(ImVec2{place.Min.x + place.GetWidth() * x, place.Min.y + down})) continue;
                 if (!isAt(place.GetWidth() * x, down)) continue;
                 foundAt_[widget] = {place.GetWidth() * x, down};
                 return;
@@ -314,6 +316,19 @@ public:
     void Type(std::string text) { Send(I::TextCommitted{std::move(text)}); }
 
 private:
+    // A little more than the widget, as ImGui frames one that is asked for; all of its part where it frames none.
+    // To try the mouse in all of a part takes thousands of frames when the widget is small.
+    ImRect Around(const Widget& widget) {
+        alsoDraw = [&widget] { ImGui::DebugLocateItem(IdOf(widget)); };
+        Frames(1);
+        const ImGuiViewportP& viewport = *context->Viewports[0];
+        ImRect around(FLT_MAX, FLT_MAX, -FLT_MAX, -FLT_MAX);
+        if (viewport.BgFgDrawListsLastFrame[1] == context->FrameCount) {
+            const ImVector<ImDrawVert>& corners = viewport.BgFgDrawLists[1]->VtxBuffer;
+            for (int i = 0; i + 4 < corners.Size; ++i) around.Add(corners[i].pos); // the last four are a line to the mouse
+        }
+        return around.Min.x <= around.Max.x ? around : PartOf(widget).Rect();
+    }
     void Send(Event event) {
         eventsToSend.push_back(std::move(event));
         Frames(2);
