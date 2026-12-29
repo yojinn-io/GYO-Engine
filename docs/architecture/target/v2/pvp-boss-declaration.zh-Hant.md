@@ -181,7 +181,7 @@ M2 的一招是「從身體往前的弧形」。加上 `shape`，**不寫就是 
 | `radius_metres` | 圓的半徑。只有 `circle` | `circle` 必填 |
 | `width_metres` | 長條的寬。只有 `box`。長條從自己的腳下往落點的方向，長度＝身體半徑＋`reach_metres`，剛好蓋到「搆得到」的最遠處 | `box` 必填 |
 | `height_metres` | 往上多高算打到：`circle` 從落點的地面、`box` 從自己的腳算起 | `circle`、`box` 必填 |
-| `reach_metres` | 從身體表面量起，和 M2 同一種量法。`circle`：落點的中心最遠多遠 | 必填 |
+| `reach_metres` | 從怪物的身體表面量起。`arc`（M2 的）量到對方的身體表面；`circle`、`box` 量到對方**腳的中心**，和「打到誰」用同一個點，所以對準得到、又站著不動的人一定打得到 | 必填 |
 | `arc_degrees` | M2 的。只有 `arc` | `arc` 必填 |
 | `aim` | 對準誰：`target`（大腦現在的目標）；`turns`（看得到的活人輪流） | `target` |
 | `landings` | 幾個落點，1～4。每個落點對準不同的人；人不夠時落點就變少，指到那個落點的部位這次不動 | 1 |
@@ -228,7 +228,7 @@ M2 的一招是「從身體往前的弧形」。加上 `shape`，**不寫就是 
 - **候選的人**：M2 的感知看得到、活著、水平距離在 `reach_metres` 內。`target` 只看現在的目標。
 - **輪流**：取編號大於「上一次對準的人」的第一個，到底了從頭來。`MonsterBrain` 多記一個「上一次對準誰」（M2 的 component，不送 Client）。
 - **落點**：那個人腳下的地面（`GroundUnder`）。跳起來也一樣是地面。`box` 的落點是朝那個人的那一端，高度用自己的腳，不往下找地面（遠端可能在牆外）。和人的水平位置重合時，方向用自己面向的方向。
-- **`attack_ready`**（M2 的條件）對 `circle`、`box` 的意思：冷卻好了，而且至少有一個候選的人。
+- **`attack_ready`**（M2 的條件）對 `circle`、`box` 的意思：冷卻好了，而且至少有一個候選的人。`box` 選人時和弧形一樣再問一次牆，也看高度有沒有重疊；`circle` 從上面落下，看得到就算。沒有候選的人時，大腦就算沒問 `attack_ready` 也不會開始這一招，站著等。
 - **打到誰**：活著、腳的中心在範圍裡（畫在地上的就是這個範圍）、從腳到頭和 `height_metres` 有重疊、中間沒有牆。一招對同一個人最多扣一次，兩個圈重疊也一樣。
   - 牆怎麼查：`circle` 從落點上方 `height_metres` 的一半查到玩家身體的中心，`box` 和 M2 的弧形相同，從怪物的眼睛查。
 - 扣血、`players_take_damage`、死亡、受擊方向，都走 M2 的同一段。
@@ -236,7 +236,7 @@ M2 的一招是「從身體往前的弧形」。加上 `shape`，**不寫就是 
 
 ### 5.3 部位的位置與命中
 
-- 新的純函式 `PlacedParts`：給種類、站的位置、`MonsterAct`、時間、在哪一步被打斷，回每個盒子在哪、哪些現在蓋住。**Match 判子彈、Client 畫圖、準心的名字都用這一個。** 沒有出招時，結果和現在的 `PlaceHitShapes` 相同。
+- 新的純函式 `PlaceParts`（`world/MonsterParts.hpp`）：給種類、站的位置，和一個 `ActMoment`（`MonsterAct`、時間、在哪一步被打斷），回每個盒子在哪、哪些現在蓋住。**Match 判子彈、Client 畫圖、準心的名字都用這一個。** 沒有出招時，結果和現在的 `PlaceHitShapes` 相同。
 - `StrikeStanding`（`src/world/BodyHits.cpp:40`）改收它的結果。蓋住的盒子先拿掉再判。
 - `enclosing` 是「包住整個身體的膠囊，沒碰到就不用細算」（`:42-45`）。部位飛出去時這個前提不成立，所以有部位離開原位的那段時間不用它。
 - 飛出去的部位不擋玩家走路，擋子彈（它是身體的一部分）。
@@ -255,7 +255,7 @@ M2 的一招是「從身體往前的弧形」。加上 `shape`，**不寫就是 
 |---|---|
 | `ThinkMonsters` | 出招時選落點、寫進 `MonsterAct` |
 | `StrikePlayers` | 用第 5.2 節的範圍判定 |
-| `JudgeShots` | 用 `PlacedParts` 的結果判命中 |
+| `JudgeShots` | 用 `PlaceParts` 的結果判命中 |
 
 `JudgeShots` 的 System 參數多讀一個 `MonsterAct`。
 
@@ -431,7 +431,7 @@ M2 的三個 PR 都合併了，D1～D8 對過程式。**第 4、5 節的資料�
 
 | # | 結果 | 程式在哪 |
 |---|---|---|
-| D1 | 相符。`character.json` 現在是版本 11。`ParseAttacks` 讀招式時不知道有哪些部位，所以 `moves`、`exposes` 的部位名字由 `ParseCharacter` 對 | `src/sim/MeleeAttack.cpp:24`、`src/character/CharacterDefinition.cpp:205` |
+| D1 | 相符。`character.json` 現在是版本 11。`ParseAttacks` 讀招式時不知道有哪些部位，所以第 1 個 PR 讓 `ParseCharacter` 把部位表傳進去，由 `ParseAttacks` 對 `moves`、`exposes` 的名字 | `src/sim/MeleeAttack.cpp:24`、`src/character/CharacterDefinition.cpp:205` |
 | D2 | 相符：招式 1 byte、開始的 tick 8 bytes。沒有大腦的怪物沒有這個 component | `include/…/world/MonsterStrike.hpp:28` |
 | D3 | 相符：扣血是共用的 `TakeHit` | `src/world/Hurting.hpp` |
 | D4 | **如預期不同**：`Look` 只留下一個目標。把「看得到哪些活人」拆成一個函式，`Look` 的行為不變。寫 `lastKnown` 的地方有兩處，不是一處：`Look` 與 `SenseMonsters`（第 2 個 PR 的區域兩處都要篩） | `src/world/MonsterMind.cpp:111`、`:178` |
@@ -443,7 +443,7 @@ M2 的三個 PR 都合併了，D1～D8 對過程式。**第 4、5 節的資料�
 
 1. **`attack_ready` 看不看距離**：M2 的弧形不看，距離由 `target_within` 另外問（`MonsterStrike.hpp:45-47`）。`circle`、`box` 要看 `reach_metres`，因為沒有人在範圍內就沒有落點。弧形的意思不變。
 2. **命中的延遲補償（[#701](https://github.com/yojinn-io/GYO-Engine/pull/701)，還沒合併）**會用開槍的人當時看到的位置判怪物。身體的位置照它回看；**飛出去的部位與露出不回看，用子彈那一步算**，因為第 2 個 PR 用自己玩家預測的那一步畫它們（第 6.1 節）。兩邊都改 `JudgeShots` 裡判怪物的那一行，後合併的跟上。
-3. **Client 畫部位與準心**（`MonsterShapes`）留到第 2 個 PR 換成 `PlacedParts`。第 1 個 PR 沒有種類用到新欄位，畫面不會不同。
+3. **Client 畫部位與準心**（`MonsterShapes`）留到第 2 個 PR 換成 `PlaceParts`。第 1 個 PR 沒有種類用到新欄位，畫面不會不同。
 
 **和怪物行為的設計卡（感知、仇恨）會碰到的地方**：`brains/*.json` 的格式、感知的欄位、選目標的規則都不改。碰得到的只有四處：`aim`（一招對準誰）、「看得到哪些活人」的函式、`MonsterBrain` 多記的「上一次對準誰」、上面第 1 件。
 
@@ -464,7 +464,7 @@ M2 的三個 PR 都合併了，D1～D8 對過程式。**第 4、5 節的資料�
 | K7 | 打擊在第 `windup` 步；之前走開的不扣；打擊前打死牠就不扣，範圍從死的那一步起就不存在，部位停住、弱點不露出 |
 | K8 | 蓋住的部位：子彈打到後面的身體，倍率是身體的。露出的第一步與最後一步打得到，前後各一步打不到 |
 | K9 | 會動的部位：在預告的上方、打擊那一步在落點、收招結束回到原位；子彈打得到飛出去的部位，包括遠到原本的膠囊外面時 |
-| K10 | 沒有出招時，`PlacedParts` 和 `PlaceHitShapes` 逐位元相同 |
+| K10 | 沒有出招時，`PlaceParts` 和 `PlaceHitShapes` 逐位元相同 |
 | K11 | 兩個 Client 與中途加入的第三個，落點、部位的位置、死亡後停住的樣子都等於 Match；單機的 World 結果相同 |
 | K12 | 同樣的資料與輸入跑兩次，每一步的權威端摘要相同 |
 | K13 | 核心 PvP 腳本改前改後相同（`rest`、`res`、`input` 行） |
