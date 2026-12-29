@@ -93,9 +93,4 @@ void PlaceGatewayClient(K::World& world, const ClientStart& start, const bool ne
     world.SetResource(GatewayClient(start.gateway, GatewaySignIn{std::move(device), start.name}, std::move(error)));
 }
 
-std::string WithNote(const present::UiLines& lines, std::string status, const std::string& note) {
-    if (note.empty()) return status;
-    return status.empty() ? note : Tell(lines, UiLine::StatusNote, {{"status", std::move(status)}, {"note", note}});
-}
-
 } // namespace object_fps_pvp::client

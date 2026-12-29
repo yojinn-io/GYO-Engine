@@ -376,6 +376,11 @@ void TakePageRoot(PageRoots& roots, const K::EntityId id) {
     roots.Remove<Ui::UiBindings>(id);
 }
 
+std::string WithNote(const present::UiLines& lines, std::string status, const std::string& note) {
+    if (note.empty()) return status;
+    return status.empty() ? note : present::Tell(lines, present::UiLine::StatusNote, {{"status", std::move(status)}, {"note", note}});
+}
+
 void BuildScreenCommon(O::WorldSetup& setup, const present::UiLines& lines) {
     K::Registrar& r = setup.Registrar();
     const auto* director = setup.ProductBuffer().Find<ScreenDirector>();

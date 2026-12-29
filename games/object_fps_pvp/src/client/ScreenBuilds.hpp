@@ -101,6 +101,8 @@ GYO::Engine::Asset::Handle<GYO::Engine::Ui::UiAsset> PlaceScreenDocument(K::Worl
 // lines: the interface's texts, put for every System that says one (InterfaceLines; none written in the start screen, which
 // says nothing).
 void BuildScreenCommon(O::WorldSetup& setup, const present::UiLines& lines);
+// A status with a note after it (an empty status: the note alone).
+[[nodiscard]] std::string WithNote(const present::UiLines& lines, std::string status, const std::string& note);
 
 // The screens' own parts.
 // player: the players' kind of character (the figures on the menu and in the rooms); lines: the interface's texts.
