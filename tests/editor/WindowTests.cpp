@@ -398,12 +398,12 @@ std::string Data(User& user, const std::uint64_t id) {
     return object->Text();
 }
 
-// The game's program answers every question with these problems.
 // Where the game's stand-in finds what it is to do (InspectProbe.cpp).
 fs::path GivenOf(const fs::path& root) {
     return Workspace(Utf8(root / "user"), "object_fps_pvp", Need(OpenProject(ProjectFolder(root))).folder).Folder();
 }
 
+// The game's program answers every question with these problems.
 void BuildGame(const fs::path& root, const std::string& problems = "[]") {
     WriteFile(root / "build/target/_build/core/content/object_fps_pvp/bake.json",
               std::string(R"({"version": 1, "programs": {"inspect": ")") + GYO_EDITOR_INSPECT_PROBE + R"(", "main": ")" + GYO_EDITOR_INSPECT_PROBE +
