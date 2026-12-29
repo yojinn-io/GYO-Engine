@@ -8,7 +8,9 @@
 #include "SearchTestSupport.hpp"
 
 #include "object_fps_pvp/world/Areas.hpp"
+#include "object_fps_pvp/world/BodyHits.hpp"
 #include "object_fps_pvp/world/MonsterLoot.hpp"
+#include "object_fps_pvp/world/MonsterParts.hpp"
 #include "object_fps_pvp/world/MonsterStrike.hpp"
 
 #include <algorithm>
@@ -454,7 +456,7 @@ TEST_CASE("world: the shipped hall: who stands still is struck by each attack, a
                 });
             };
             REQUIRE_MESSAGE(covered(), "[boss-hall-dodge] it is aimed at who stands there");
-            while (covered()) aside += Math::Vec3{std::cos(match.stands.yaw), 0.0F, -std::sin(match.stands.yaw)} * 0.05F;
+            while (covered()) aside = aside + Math::Vec3{std::cos(match.stands.yaw), 0.0F, -std::sin(match.stands.yaw)} * 0.05F;
             match.RunTo(since + steps.strike - 1);
             if (leaves) match.World().GetMut<PW::PlayerBody>(player)->feet = aside;
             match.RunTo(since + steps.strike + 4);
