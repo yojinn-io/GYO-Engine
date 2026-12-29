@@ -10,6 +10,8 @@
 #include "object_fps_pvp/sim/Arena.hpp"
 #include "object_fps_pvp/sim/ItemDefinition.hpp"
 #include "object_fps_pvp/sim/WeaponRules.hpp"
+#include "object_fps_pvp/world/Loot.hpp"
+#include "object_fps_pvp/world/Merchants.hpp"
 #include "object_fps_pvp/world/Scene.hpp"
 
 #include "engine/json/Document.hpp"
@@ -19,6 +21,7 @@
 #include <cmath>
 #include <filesystem>
 #include <functional>
+#include <limits>
 #include <map>
 #include <optional>
 #include <set>
@@ -114,15 +117,21 @@ Data Without(Data data, const std::string& name) {
     return data;
 }
 
-std::vector<Json::ObjectView> Fields(const Json::ObjectView& of) {
-    return Objects(The(of, "fields"));
+using FieldList = std::vector<Json::ObjectView>;
+// The fields of a kind, a group, or what the cases of a one_of share (which may be none).
+FieldList Fields(const Json::ObjectView& of) {
+    return The(of, "fields").AsArray().value().Size() == 0 ? FieldList{} : Objects(The(of, "fields"));
 }
-Json::ObjectView Field(const Json::ObjectView& of, const std::string& name) {
-    for (const Json::ObjectView& field : Fields(of)) {
-        if (Text(field, "name") == name) return field;
-    }
-    FAIL("no field " << name);
-    return of;
+Json::ObjectView Field(const FieldList& fields, const std::string& name) {
+    const auto found = std::find_if(fields.begin(), fields.end(), [&](const Json::ObjectView& field) { return Text(field, "name") == name; });
+    REQUIRE_MESSAGE(found != fields.end(), "no field " << name);
+    return *found;
+}
+// All a one_of has when it is this case.
+FieldList FieldsOf(const Json::ObjectView& oneOf, const Json::ObjectView& which) {
+    FieldList fields = Fields(oneOf);
+    for (const Json::ObjectView& field : Fields(which)) fields.push_back(field);
+    return fields;
 }
 
 std::filesystem::path Content() {
@@ -175,23 +184,62 @@ std::vector<std::string> ReadList(const std::string& name, const bool files = fa
 // What a reference field's file may write.
 std::vector<std::string> Named(const Json::ObjectView& field) { return ReadList(Text(field, "list"), field.Find("written").has_value()); }
 
-// The data a kind's new object has: each field's initial value, or one its type takes; without the optional ones. raw:
-// what the raw fields hold, which only the game knows.
-Data NewData(const Json::ObjectView& of, const std::map<std::string, std::string>& raw);
+// A file of a kind, by what a reference field writes of it.
+Json::ObjectView RecordNamed(const Json::ObjectView& field, const std::string& written) {
+    static std::map<std::string, Json::Document> files;
+    const std::string list = Text(field, "list");
+    const std::vector<std::string> names = Named(field);
+    const auto found = std::find(names.begin(), names.end(), written);
+    REQUIRE_MESSAGE(found != names.end(), written << " is not in " << list);
+    const std::string file = ReadList(list, true)[static_cast<std::size_t>(found - names.begin())];
+    const std::filesystem::path path = (Content() / Text(Listed(list), "index")).parent_path() / file;
+    if (!files.contains(path.string())) files.emplace(path.string(), Json::Parse(ContentFolder::ReadText(path)).value());
+    return Object(files.at(path.string()).Root());
+}
+FieldList FieldsOfRecord(const std::string& name) {
+    for (const Json::ObjectView& record : Records()) {
+        if (Text(record, "name") == name) return Fields(record);
+    }
+    FAIL("no kind of file " << name);
+    return {};
+}
+// Whether the way of a when is there to its end, from an object of the fields (data-contract 2.2).
+bool Reaches(const FieldList& fields, const Json::ObjectView& object, const std::string& way) {
+    const std::size_t dot = way.find('.');
+    const std::string name = way.substr(0, dot);
+    const auto value = object.Find(name);
+    if (!value || dot == std::string::npos) return value.has_value();
+    const Json::ObjectView field = Field(fields, name);
+    const std::string rest = way.substr(dot + 1);
+    if (Text(field, "type") != "reference") return Reaches(Fields(field), Object(*value), rest);
+    return Reaches(FieldsOfRecord(Text(field, "list")), RecordNamed(field, std::string(value->AsString().value())), rest);
+}
+bool Reaches(const FieldList& fields, const Data& data, const std::string& way) {
+    const auto object = Json::Parse(Written(data));
+    REQUIRE(object.has_value());
+    return Reaches(fields, Object(object.value().Root()), way);
+}
+
+// The data a kind's new object has: each field's initial value, or one its type takes; without the optional ones and
+// those whose when is not there. raw: what the raw fields hold, which only the game knows. data: what is said already.
+Data NewData(const FieldList& fields, const std::map<std::string, std::string>& raw, Data data = {});
 std::string ListOf(const Json::ObjectView& list, std::size_t count, const std::map<std::string, std::string>& raw);
 std::string NewValue(const Json::ObjectView& field, const std::map<std::string, std::string>& raw) {
     if (const auto initial = field.Find("initial")) return Written(*initial);
     const std::string type = Text(field, "type");
     if (type == "position") return "[1.5, 0.0, -2.5]";
     if (type == "text" || type == "id") return "\"a\"";
-    if (type == "line") return R"({"line": "a", "text": "a"})";
+    // As it is written for a new one, so no two of an object are of one line id.
+    if (type == "line") return R"({"line": ")" + Text(field, "line") + R"(", "text": "a"})";
+    if (type == "mark") return "true";
+    if (type == "one_of") return Written(NewData(FieldsOf(field, Objects(The(field, "cases")).front()), raw));
     if (type == "list") return ListOf(field, static_cast<std::size_t>(Bound(field, "min").value_or(0.0)), raw);
     if (type == "reference") {
         const std::vector<std::string> ids = Named(field);
         REQUIRE_MESSAGE(!ids.empty(), "[pvp-description-list] nothing in " << Text(field, "list"));
         return "\"" + ids.front() + "\"";
     }
-    if (type == "group") return Written(NewData(field, raw));
+    if (type == "group") return Written(NewData(Fields(field), raw));
     if (type == "raw") {
         const auto known = raw.find(Text(field, "name"));
         REQUIRE_MESSAGE(known != raw.end(), "the test knows no value of the raw field " << Text(field, "name"));
@@ -201,17 +249,21 @@ std::string NewValue(const Json::ObjectView& field, const std::map<std::string, 
     const auto above = Bound(field, "above");
     return Number(above ? *above + 1.0 : Bound(field, "min").value_or(1.0), type == "integer");
 }
-Data NewData(const Json::ObjectView& of, const std::map<std::string, std::string>& raw) {
-    Data data;
-    for (const Json::ObjectView& field : Fields(of)) {
-        if (!Says(field, "optional")) data.emplace_back(Text(field, "name"), NewValue(field, raw));
+bool Has(const Data& data, const std::string& name) {
+    return std::any_of(data.begin(), data.end(), [&](const auto& member) { return member.first == name; });
+}
+Data NewData(const FieldList& fields, const std::map<std::string, std::string>& raw, Data data) {
+    for (const Json::ObjectView& field : fields) {
+        const std::string name = Text(field, "name");
+        if (Says(field, "optional") || Has(data, name) || (field.Find("when") && !Reaches(fields, data, Text(field, "when")))) continue;
+        data.emplace_back(name, NewValue(field, raw));
     }
     return data;
 }
 
 // What the last of a list is: as each of it is, but that no other has its name when no two may.
 std::string LastOf(const Json::ObjectView& list, const std::size_t place, const std::string& value) {
-    return list.Find("unique") ? Written(With(NewData(Object(The(list, "of")), {}), Text(list, "unique"), "\"e" + std::to_string(place) + "\"")) : value;
+    return list.Find("unique") ? Written(With(NewData(Fields(Object(The(list, "of"))), {}), Text(list, "unique"), "\"e" + std::to_string(place) + "\"")) : value;
 }
 std::string ListOf(const Json::ObjectView& list, const std::size_t count, const std::map<std::string, std::string>& raw) {
     std::string text;
@@ -284,28 +336,81 @@ std::vector<Tried> ThreeOf(const std::vector<std::pair<double, bool>>& numbers) 
 constexpr std::string_view kUnlisted = "no_such_member";
 
 std::vector<Tried> ValuesOf(const Json::ObjectView& field, const std::map<std::string, std::string>& raw);
-std::vector<Tried> GroupsOf(const Json::ObjectView& group, const std::map<std::string, std::string>& raw) {
-    const Data whole = NewData(group, raw);
-    const std::string own = group.Find("name") ? Text(group, "name") : std::string();
-    std::vector<Tried> tried{{Written(whole), true}, {Written(With(whole, std::string(kUnlisted), "1")), false, own}, {"1", false}};
-    for (const Json::ObjectView& field : Fields(group)) {
-        const std::string name = Text(field, "name");
-        Data with = whole;
-        if (field.Find("when")) {
-            // It is only there with another of the object's own fields.
-            const std::string when = Text(field, "when");
-            REQUIRE_MESSAGE(when.find('.') == std::string::npos, "the test walks no way through a reference: " << when);
-            tried.push_back({Written(With(Without(whole, when), name, NewValue(field, raw))), false});
-            with = With(whole, when, NewValue(Field(group, when), raw));
+// The field whose greatest value is held down further by what only the game knows (a rule): all that the table gives.
+// LootTests has it.
+bool GreatestIsTheGames(const std::string& name) { return name == "rolls"; }
+
+// object: its name, or none.
+std::vector<Tried> GroupsOf(const FieldList& fields, const std::map<std::string, std::string>& raw, const std::string& object = {}) {
+    // Where a when walks through a reference: what is there is another with each thing it may name.
+    std::string from;
+    for (const Json::ObjectView& field : fields) {
+        if (const auto when = field.Find("when")) {
+            const std::string way(when->AsString().value());
+            if (way.find('.') != std::string::npos) from = way.substr(0, way.find('.'));
         }
-        tried.push_back({Written(Without(with, name)), Says(field, "optional")});
-        for (const Tried& value : ValuesOf(field, raw)) tried.push_back({Written(With(with, name, value.value)), value.taken, value.unlistedIn});
+    }
+    std::vector<Data> wholes;
+    if (from.empty()) {
+        wholes.push_back(NewData(fields, raw));
+    } else {
+        for (const std::string& named : Named(Field(fields, from))) wholes.push_back(NewData(fields, raw, {{from, "\"" + named + "\""}}));
+    }
+    std::vector<Tried> tried{{"1", false}};
+    for (const Data& whole : wholes) {
+        tried.push_back({Written(whole), true});
+        tried.push_back({Written(With(whole, std::string(kUnlisted), "1")), false, object});
+        for (const Json::ObjectView& field : fields) {
+            const std::string name = Text(field, "name");
+            Data with = whole;
+            if (const auto when = field.Find("when")) {
+                // It is only there with another of the object's own fields, or with something of what one names.
+                const std::string way(when->AsString().value());
+                const bool own = way.find('.') == std::string::npos;
+                if (own || !Reaches(fields, whole, way)) tried.push_back({Written(With(own ? Without(whole, way) : whole, name, NewValue(field, raw))), false});
+                if (own) with = With(whole, way, NewValue(Field(fields, way), raw));
+                if (!Reaches(fields, with, way)) continue;
+            }
+            tried.push_back({Written(Without(with, name)), Says(field, "optional")});
+            if (name == from) continue;
+            const std::string greatest = GreatestIsTheGames(name) ? Number(Bound(field, "max").value(), true) : "";
+            for (const Tried& value : ValuesOf(field, raw)) {
+                if (value.taken && !greatest.empty() && value.value.find(greatest) != std::string::npos) continue;
+                tried.push_back({Written(With(with, name, value.value)), value.taken, value.unlistedIn});
+            }
+        }
     }
     return tried;
 }
 
-std::vector<Tried> TextsOf(const Json::ObjectView& field, const std::string& least, const std::string& most) {
-    std::vector<Tried> tried{{"1", false}, {"\"\"", !Bound(field, least).has_value()}};
+std::vector<Tried> CasesOf(const Json::ObjectView& oneOf, const std::map<std::string, std::string>& raw) {
+    std::vector<Tried> tried{{Written(NewData(Fields(oneOf), raw)), false}};
+    const std::vector<Json::ObjectView> cases = Objects(The(oneOf, "cases"));
+    for (const Json::ObjectView& which : cases) {
+        const FieldList fields = FieldsOf(oneOf, which);
+        for (Tried& each : GroupsOf(fields, raw)) tried.push_back(std::move(each));
+        const Data whole = NewData(fields, raw);
+        for (const Json::ObjectView& other : cases) {
+            for (const Json::ObjectView& field : Fields(other)) {
+                const std::string name = Text(field, "name");
+                const bool own = std::any_of(fields.begin(), fields.end(), [&](const Json::ObjectView& of) { return Text(of, "name") == name; });
+                if (!own) tried.push_back({Written(With(whole, name, NewValue(field, raw))), false});
+            }
+        }
+    }
+    return tried;
+}
+
+std::vector<Tried> SpansOf(const Json::ObjectView& span) {
+    const double min = Bound(span, "min").value();
+    const double max = Bound(span, "max").value();
+    const auto both = [](const double least, const double most) { return "[" + Number(least, true) + ", " + Number(most, true) + "]"; };
+    return {{both(min, min + 1.0), true}, {both(min, max), true}, {both(max, max), true}, {both(min - 1.0, min + 1.0), false}, {both(min, max + 1.0), false},
+            {both(min + 2.0, min + 1.0), false}, {"[" + Number(min, true) + "]", false}, {"[1, 1, 1]", false}, {"[1, 1.5]", false}, {"1", false}};
+}
+
+std::vector<Tried> TextsOf(const Json::ObjectView& field, const bool empty, const std::string& most) {
+    std::vector<Tried> tried{{"1", false}, {"\"\"", empty}};
     const auto bytes = Bound(field, most);
     const auto size = static_cast<std::size_t>(bytes.value_or(4096.0));
     tried.push_back({"\"" + std::string(size, 'a') + "\"", true});
@@ -338,9 +443,9 @@ std::vector<Tried> ValuesOf(const Json::ObjectView& field, const std::map<std::s
     if (type == "number" || type == "angle") return NumbersOf(field, false);
     if (type == "integer") return NumbersOf(field, true);
     if (type == "boolean") return {{"true", true}, {"false", true}, {"1", false}};
-    if (type == "text") return TextsOf(field, "min_bytes", "max_bytes");
+    if (type == "text") return TextsOf(field, !field.Find("min_bytes"), "max_bytes");
     if (type == "id") {
-        std::vector<Tried> tried = TextsOf(field, "max_bytes", "max_bytes");
+        std::vector<Tried> tried = TextsOf(field, false, "max_bytes");
         tried.push_back({"\"az_09\"", true});
         for (const std::string other : {"A", "a-b", "a.b", "a b", "a/b", "あ"}) tried.push_back({"\"" + other + "\"", false});
         return tried;
@@ -348,8 +453,8 @@ std::vector<Tried> ValuesOf(const Json::ObjectView& field, const std::map<std::s
     if (type == "line") {
         const std::string text = R"(, "text": "a"})";
         std::vector<Tried> tried{{"\"a\"", false}, {R"({"line": "a"})", false}, {R"({"text": "a"})", false}, {R"({"line": "a", "other": 1)" + text, false}};
-        for (const Tried& value : TextsOf(field, "max_bytes", "line_max_bytes")) tried.push_back({R"({"line": )" + value.value + text, value.taken});
-        for (const Tried& value : TextsOf(field, "max_bytes", "max_bytes")) tried.push_back({R"({"line": "a", "text": )" + value.value + "}", value.taken});
+        for (const Tried& value : TextsOf(field, false, "line_max_bytes")) tried.push_back({R"({"line": )" + value.value + text, value.taken});
+        for (const Tried& value : TextsOf(field, false, "max_bytes")) tried.push_back({R"({"line": "a", "text": )" + value.value + "}", value.taken});
         return tried;
     }
     if (type == "list") return ListsOf(field, raw);
@@ -368,7 +473,10 @@ std::vector<Tried> ValuesOf(const Json::ObjectView& field, const std::map<std::s
     if (type == "position") return ThreeOf({{-1e4, true}, {1e4, true}});
     if (type == "size") return ThreeOf({{0.0, false}, {Off(0.0, 1.0), true}, {1e4, true}});
     if (type == "color") return ThreeOf({{0.0, true}, {1.0, true}, {Off(0.0, -1.0), false}, {Off(1.0, 1.0), false}});
-    if (type == "group") return GroupsOf(field, raw);
+    if (type == "group") return GroupsOf(Fields(field), raw, field.Find("name") ? Text(field, "name") : std::string());
+    if (type == "one_of") return CasesOf(field, raw);
+    if (type == "span") return SpansOf(field);
+    if (type == "mark") return {{"true", true}, {"false", false}, {"1", false}};
     if (type == "raw") return {};
     FAIL("the test tries no values of the type " << type);
     return {};
@@ -398,14 +506,30 @@ void BothLanguages(const Json::Value& value, const std::string& where, std::size
     }
 }
 
-} // namespace
-
-TEST_CASE("world: description: what it says a field may be is what the game takes") {
-    // What only the game knows of a raw field, by kind.
-    const std::map<std::string, std::map<std::string, std::string>> raw{{"pickups", {{"content", R"({"item": "nails", "count": 1})"}}}};
+// The tables of the description's lists. The items and the weapons as their files have them, but for what a stack and a
+// magazine hold, which is as much as a field may say: an author may change it, and that a number is above it is a rule's
+// to say (LootTests, PickupTests). Each loot table gives one item: how many a table gives next to the places there are is
+// no field's to say.
+OwnTables ListedTables() {
+    namespace PS = object_fps_pvp::sim;
     OwnTables tables;
-    // The loot tables of the description's list, each of one item: how many a table gives next to the slots there are is no
-    // field's to say.
+    std::string error;
+    const auto text = [](const std::string& list, const std::string& file) {
+        return ContentFolder::ReadText((Content() / Text(Listed(list), "index")).parent_path() / file);
+    };
+    const std::vector<std::string> weapons = ReadList("weapons", true);
+    tables.weapons.clear();
+    constexpr std::uint32_t most = std::numeric_limits<std::uint32_t>::max();
+    for (const std::string& file : weapons) {
+        PS::WeaponDefinition& weapon = tables.weapons.emplace_back(PS::ParseWeapon(text("weapons", file), error).value());
+        if (weapon.rules.magazine) weapon.rules.magazine->capacity = most;
+    }
+    tables.items.clear();
+    for (const std::string& file : ReadList("items", true)) {
+        PS::ItemDefinition& item = tables.items.emplace_back(PS::ParseItem(text("items", file), error).value());
+        if (item.stack) item.stack = most;
+        if (item.weaponPath) item.weapon = static_cast<std::uint32_t>(std::find(weapons.begin(), weapons.end(), *item.weaponPath) - weapons.begin());
+    }
     tables.loot.clear();
     for (const std::string& id : ReadList("loot_tables")) {
         tables.loot.emplace_back();
@@ -414,12 +538,18 @@ TEST_CASE("world: description: what it says a field may be is what the game take
     }
     tables.monsterSpawns.clear();
     for (const std::string& id : ReadList("monster_spawns")) tables.monsterSpawns.push_back({.id = id, .character = 1});
+    return tables;
+}
+
+} // namespace
+
+TEST_CASE("world: description: what it says a field may be is what the game takes") {
+    const OwnTables tables = ListedTables();
     for (const Json::ObjectView& kind : Kinds()) {
         const std::string name = Text(kind, "kind");
         const auto firstId = static_cast<std::uint32_t>(The(kind, "first_id").AsUint64().value());
-        const auto known = raw.find(name);
         // The kind's data is read as a group's fields are; its values name what was tried when the game says otherwise.
-        for (const Tried& tried : GroupsOf(kind, known == raw.end() ? std::map<std::string, std::string>{} : known->second)) {
+        for (const Tried& tried : GroupsOf(Fields(kind), {})) {
             std::string error;
             const bool taken = PW::ParseScene(SceneOf(ObjectOf(firstId, name, tried.value)), PW::SceneKinds(), tables.Named(), error).has_value();
             CHECK_MESSAGE(taken == tried.taken, "[pvp-description-range] " << name << " " << tried.value << ": the description says "
@@ -440,6 +570,7 @@ TEST_CASE("world: description: what it says a file of the content may be is what
         std::set<std::string> others;
         std::function<bool(const std::string&, std::string&)> read;
     };
+    const OwnTables tables = ListedTables();
     const std::map<std::string, File> files{
         {"weapons", {3, {{"viewmodel", R"("viewmodel/a.json")"}}, {"weapons", "rules", "magazine"}, [](const std::string& text, std::string& error) { return PS::ParseWeapon(text, error).has_value(); }}},
         {"items", {4, {}, {"ammo"}, [](const std::string& text, std::string& error) {
@@ -448,12 +579,18 @@ TEST_CASE("world: description: what it says a file of the content may be is what
              CHECK_MESSAGE(PS::ParseItemLook(text, other).has_value() == item, "[pvp-description-readers] " << text << ": " << error << other);
              return item;
          }}},
+        {"loot_tables", {1, {}, {}, [&](const std::string& text, std::string& error) {
+             return PW::ParseLootTable(text, tables.Named().items, tables.loot, error).has_value();
+         }}},
+        {"merchants", {1, {}, {}, [&](const std::string& text, std::string& error) {
+             return PW::ParseMerchant(text, tables.Named().items, error).has_value();
+         }}},
     };
     for (const Json::ObjectView& record : Records()) {
         const std::string name = Text(record, "name");
         const auto file = files.find(name);
         REQUIRE_MESSAGE(file != files.end(), "the test has no reader of " << name);
-        for (const Tried& tried : GroupsOf(record, file->second.raw)) {
+        for (const Tried& tried : GroupsOf(Fields(record), file->second.raw, name)) {
             const bool other = tried.unlistedIn && file->second.others.contains(*tried.unlistedIn);
             std::string text = tried.value;
             if (text.front() == '{') text.insert(1, "\"version\": " + std::to_string(file->second.version) + ", ");

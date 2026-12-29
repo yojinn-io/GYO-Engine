@@ -14,51 +14,46 @@ namespace {
 template <typename Fields>
 using Table = data::FieldTable<Fields, data::NoTables>;
 
-constexpr double kMost32 = 4'294'967'295.0;
-
 // A damage, in points: at most three decimals, so whole milli-points.
-data::NumberSpec Points(const std::string& at, const double initial) {
-    return {.range = {.min = 0.0, .max = kMost32 / 1000.0}, .initial = initial,
-            .refusal = at + " is not a whole number of milli-points from 0 to 2^32 - 1", .decimals = 3};
+data::NumberSpec Points(const double initial) {
+    return {.range = {.min = 0.0, .max = data::kMostUnsigned32 / 1000.0}, .initial = initial,
+            .refusal = "is not a whole number of milli-points from 0 to 2^32 - 1", .decimals = 3};
 }
 // A span of time, as a double.
-data::NumberSpec Seconds(const std::string& at, const std::optional<double> initial = {}, std::optional<data::Words> help = {}) {
-    return {.range = {.above = 0.0}, .initial = initial, .unit = "s", .refusal = at + " is not a finite positive number", .help = std::move(help)};
+data::NumberSpec Seconds(const std::optional<double> initial = {}, std::optional<data::Words> help = {}) {
+    return {.range = {.above = 0.0}, .initial = initial, .unit = "s", .refusal = "is not a finite positive number", .help = std::move(help)};
 }
 
 // A weapon file has always been read past the members it does not know, but in third_person (tools-data declaration 4.2).
-constexpr auto kAnyOther = [](std::string_view, const GYO::Engine::Json::Value&) { return true; };
-
 const Table<WeaponDefinition>& WeaponTable() {
     static const Table<WeaponDefinition> table = [] {
         const auto magazine = Table<MagazineRules>()
-                                  .Integer("capacity", &MagazineRules::capacity, {"弾数", "Capacity"}, 10, {.min = 1.0, .max = kMost32},
-                                           "rules.magazine.capacity is not a whole number from 1 to 2^32 - 1")
+                                  .Integer("capacity", &MagazineRules::capacity, {"弾数", "Capacity"}, 10, {.min = 1.0, .max = data::kMostUnsigned32})
                                   .Number("reload_seconds", &MagazineRules::reloadSeconds, {"リロードの時間", "Reload time"},
-                                          Seconds("rules.magazine.reload_seconds", 1.5))
+                                          Seconds(1.5))
                                   .Text("caliber", &MagazineRules::caliber, {"口径", "Caliber"},
                                         {.notEmpty = true, .maxBytes = kMaxCaliberBytes, .initial = "nail"})
-                                  .Others(kAnyOther);
+                                  .Others(&data::AnyOther);
         const auto rules =
             Table<WeaponRules>()
-                .Number("shot_damage", &WeaponRules::shotDamage, {"ダメージ", "Damage"}, Points("rules.shot_damage", 10.0))
+                .Number("shot_damage", &WeaponRules::shotDamage, {"ダメージ", "Damage"}, Points(10.0))
                 .Number("maximum_shot_damage", &WeaponRules::maximumShotDamage, {"最大ダメージ", "Greatest damage"},
-                        Points("rules.maximum_shot_damage", 20.0))
+                        Points(20.0))
                 .Number("shot_range", &WeaponRules::shotRange, {"射程", "Range"}, {.range = {.above = 0.0}, .initial = 100.0, .unit = "m"})
                 .Number("noise_metres", &WeaponRules::noiseMetres, {"銃声が届く距離", "How far a shot is heard"},
-                        {.range = {.min = 0.0}, .initial = 15.0, .unit = "m", .refusal = "rules.noise_metres is below 0",
+                        {.range = {.min = 0.0}, .initial = 15.0, .unit = "m", .refusal = "is below 0",
                          .help = data::Words{"0 なら誰にも聞こえません", "0: nobody hears it"}})
-                .Number("cooldown_seconds", &WeaponRules::cooldownSeconds, {"次に撃てるまで", "Cooldown"}, Seconds("rules.cooldown_seconds", 0.5))
-                .Number("hide_seconds", &WeaponRules::hideSeconds, {"しまう時間", "Time to put away"}, Seconds("rules.hide_seconds", 0.4))
-                .Number("draw_seconds", &WeaponRules::drawSeconds, {"取り出す時間", "Time to take out"}, Seconds("rules.draw_seconds", 0.6))
+                .Number("cooldown_seconds", &WeaponRules::cooldownSeconds, {"次に撃てるまで", "Cooldown"}, Seconds(0.5))
+                .Number("hide_seconds", &WeaponRules::hideSeconds, {"しまう時間", "Time to put away"}, Seconds(0.4))
+                .Number("draw_seconds", &WeaponRules::drawSeconds, {"取り出す時間", "Time to take out"}, Seconds(0.6))
                 .Boolean("automatic", &WeaponRules::automatic, {"連射", "Automatic"}, false)
                 .Group("magazine", &WeaponRules::magazine, {"弾倉", "Magazine"}, magazine)
-                .Others(kAnyOther);
+                .Others(&data::AnyOther);
         const auto hold = Table<ThirdPersonHold>()
                               .Text("hold", &ThirdPersonHold::hold, {"持ち方", "Hold"}, {.notEmpty = true, .initial = "pistol"})
                               .Text("rules", &ThirdPersonHold::rules, {"専用のアニメーションルール", "Animation rules of its own"}, {.notEmpty = true})
                               .Number("shot_seconds", &ThirdPersonHold::shotSeconds, {"撃つ動きの長さ", "Length of the shot"},
-                                      Seconds("third_person.shot_seconds", {}, data::Words{"未入力なら、共通の長さを使います", "If empty, the common length is used"}));
+                                      Seconds({}, data::Words{"未入力なら、共通の長さを使います", "If empty, the common length is used"}));
         const auto path = [](const GYO::Engine::Json::Value& value, const std::string& at, const data::NoTables&) { return data::ContentPath(value, at); };
         return Table<WeaponDefinition>()
             .Version(3)
@@ -66,7 +61,7 @@ const Table<WeaponDefinition>& WeaponTable() {
             .Group("third_person", &WeaponDefinition::thirdPerson, {"体での持ち方", "How the body holds it"}, hold)
             .Raw("viewmodel", &WeaponDefinition::viewmodel, {"手元のモデル", "First-person model"}, path)
             .Raw("world", &WeaponDefinition::world, {"体が持つモデル", "Third-person model"}, path)
-            .Others(kAnyOther);
+            .Others(&data::AnyOther);
     }();
     return table;
 }

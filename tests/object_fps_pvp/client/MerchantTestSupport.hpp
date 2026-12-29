@@ -17,7 +17,7 @@ namespace object_fps_pvp::test {
 // "outfitter" (the merchant the shipped safehouse stands): a kit of the Nailer and two boxes of nails, and a backpack.
 inline client::MerchantContent OwnMerchants(const world::ItemTables& tables) {
     std::string error;
-    auto merchant = client::ParseMerchant(R"({"version": 1, "id": "outfitter", "name": "店の人",
+    auto merchant = world::ParseMerchant(R"({"version": 1, "id": "outfitter", "name": "店の人",
         "greeting": {"line": "own.greeting", "text": "いらっしゃい。"}, "no_room": {"line": "own.no_room", "text": "もう持てません。"},
         "offers": [{"id": "kit", "name": "Kit", "items": [{"item": "nailer_v2", "rounds": 12}, {"item": "nail_ammo", "count": 60}, {"item": "nail_ammo", "count": 60}]},
                    {"id": "backpack", "name": "Backpack", "items": [{"item": "pack_basic"}]}]})",
