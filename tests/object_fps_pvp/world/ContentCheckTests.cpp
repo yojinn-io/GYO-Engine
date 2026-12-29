@@ -260,6 +260,7 @@ TEST_CASE("world: check: the shipped files are right, the merchants too; one not
     const PW::ContentRead gone = content.Read({index});
     Same(Problems(gone), {"loot/loot.json tables[6]"}, "a list names a file that is not there");
     CHECK_MESSAGE(gone.problems[0].what.detail.starts_with("loot/crate_inn.json: "), "[pvp-check-data] " << gone.problems[0].what.detail);
+    CHECK_MESSAGE(gone.problems[0].what.detail.find(content.folder.root.string()) == std::string::npos, "[pvp-check-data] where the content is");
     Same(gone.checked, {kLootIndex}, "the list was checked");
 }
 
@@ -375,6 +376,10 @@ TEST_CASE("world: check: a line id with another text is said of the later file: 
     Same(said(smith("outfitter", own, own)), {second + " no_room"}, "one line id in one merchant");
     Same(said(smith("outfitter", own, R"({"line": "smith.b", "text": "b"})")), {second + " id"}, "two merchants of one id");
     Same(Problems(content.Read({content.With(first, "outfitter.greeting", "item.nail_ammo.name")})), {first + " greeting.line"}, "the shipped merchant");
+    // A World needs no merchant: it loads, whatever the merchants are.
+    content.folder.Write(first, "{");
+    std::string error;
+    CHECK_MESSAGE(PW::LoadGameContent(content.folder.root.string(), error).has_value(), "[pvp-check-data] a World without merchants: " << error);
 }
 
 TEST_CASE("world: check: a scene that is no scene file was checked; behind another file that does not read it was not") {
@@ -391,6 +396,7 @@ TEST_CASE("world: check: a scene that is no scene file was checked; behind anoth
     const PW::ContentRead later = content.Read({{kScene, SceneOf(Extract(601, "0"))}});
     REQUIRE_MESSAGE(later.problems.size() == 2, "[pvp-check-later] the rules' problem is said too");
     CHECK(later.problems[1].path == "stages/stages.json");
+    CHECK(later.problems[1].error == content.folder.root.string() + "/stages/stages.json: " + later.problems[1].what.detail);
     CHECK(later.checked == std::vector<std::string>{kScene});
     content.folder.Write("stages/stages.json", stages);
 
