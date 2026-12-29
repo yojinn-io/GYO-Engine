@@ -3563,6 +3563,48 @@ TEST_CASE("a copy is looked at at once and can be named on the map; it is taken 
     CHECK(data.Place() == "loot/inn.json");
 }
 
+TEST_CASE("one that is used says where and leads there; one that is not is removed, and brought back where its kind is looked at") {
+    const auto root = MakeTownWithData("window-data-remove");
+    User user(root, ProjectFolder(root));
+    user.Settle();
+    user.Window().Show(true);
+    data::gui::DataWindow& data = DataOf(user);
+    const auto press = [&](const Widget& widget) {
+        user.Activate(widget);
+        user.Settle();
+    };
+    const auto popup = [] {
+        REQUIRE(context->OpenPopupStack.Size == 1);
+        return std::string(context->OpenPopupStack[0].Window->Name);
+    };
+    REQUIRE(data.GoTo("loot/kit.json"));
+    user.Settle();
+    user.MoveOver({"view", "##list"});
+    CHECK(PartOf({"page"}).Rect().Max.y <= user.Mouse().y); // it is on no row of the page
+    press({"page", "###remove"});
+    CHECK(Says("使っている所があるので、削除できません"));
+    CHECK_FALSE(Says("[ 削除する ]"));
+    press({popup(), "###use0"});
+    CHECK(data.Place() == "loot/crate.json");
+
+    CopyCrate(user, "inn");
+    CopyCrate(user, "barn");
+    REQUIRE(data.GoTo("loot/inn.json"));
+    user.Settle();
+    press({"page", "###remove"});
+    CHECK(Says("以前のセーブデータに inn があると"));
+    CHECK_FALSE(Says("使っている所があるので"));
+    press({popup(), "###remove_now"});
+    CHECK(data.Place() == "loot/loot.json");
+    CHECK_FALSE(data.Has("loot/inn.json"));
+    user.Command(KeyCode::Z);
+    user.Settle();
+    CHECK(data.Place() == "loot/inn.json");
+    CHECK_FALSE(data.CanUndo()); // the last step there is the other one's
+    REQUIRE(data.GoTo("loot/barn.json"));
+    CHECK(data.CanUndo());
+}
+
 TEST_CASE("one save takes the map and the data, wherever it is asked for, and says what stays out of the game") {
     const auto root = MakeTownWithData("window-data-save");
     User user(root, ProjectFolder(root));
@@ -3873,8 +3915,7 @@ TEST_CASE("a record's line has its text changed and keeps its id; a list that ne
     on.Press({"container", "###field.fill"});
     CHECK(on.Holds(R"("container":[{"name":"slot_1","kind":"pack"}])"));
     on.Press({"container", "###field.add"});
-    CHECK(on.Holds(R"({"name":"slot_1","kind":"pack"},{"name":"slot_1","kind":"pack"}])"));
-    CHECK(Says("枠 2")); // where the two are the same
+    CHECK(on.Holds(R"({"name":"slot_1","kind":"pack"},{"name":"slot_2","kind":"pack"}])"));
     on.Press({"container", "###field.take_out"});
     CHECK_FALSE(on.Holds("container"));
     on.user.Activate(on.At({"id", "##value"}));

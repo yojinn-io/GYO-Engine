@@ -116,6 +116,30 @@ TEST_CASE("a thing on the map that names a table made just now goes into the gam
     CHECK(both.Text("asset_catalog.json").find("loot/inn.json") != std::string::npos);
 }
 
+TEST_CASE("what a map here names is not taken from under it, also when the game does not say so") {
+    Both both("together-removed");
+    const auto save = [&] {
+        REQUIRE(both.Begin().has_value());
+        return both.End();
+    };
+    REQUIRE(both.data.Copy(Need(both.data.Find("loot_tables", "crate")), "inn").has_value());
+    save();
+    // The map that names it is not saved yet: the table may go here, and that map is not right any more.
+    REQUIRE(both.map.Set(801, "table", "\"inn\"").has_value());
+    REQUIRE(both.data.Remove(Need(both.data.Find("loot_tables", "inn"))).has_value());
+    const auto ended = save();
+    CHECK(Need(ended.at(kTown)).state == SaveState::Draft);
+    CHECK_FALSE(Need(ended.at(kTown)).problems.empty());
+    CHECK(both.Text(kTown).find("inn") == std::string::npos);
+    CHECK(both.Text("loot/loot.json").find("inn") == std::string::npos);
+    REQUIRE(both.data.Undo("loot/loot.json"));
+    save();
+    CHECK(both.IsAllInFile());
+    CHECK(both.Text(kTown).find("inn") != std::string::npos);
+    CHECK_FALSE(both.data.Remove(Need(both.data.Find("loot_tables", "inn"))).has_value()); // it is saved, so it is known
+    REQUIRE(both.data.Remove(Need(both.data.Find("loot_tables", "crate"))).has_value());   // and that it left this one
+}
+
 TEST_CASE("a save that cannot begin leaves both unsaved, and one that is asked for while another goes on changes nothing") {
     for (const std::string& path : {kTown, kCrate}) {
         CAPTURE(path);

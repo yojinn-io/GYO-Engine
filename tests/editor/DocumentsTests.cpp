@@ -247,6 +247,9 @@ TEST_CASE("a row is added to a list that is not there, as a new one starts or as
     CHECK(Need(open.AddRow(nails, "container")) == "container[0]");
     CHECK(Need(open.AddRow(nails, "container", R"({"name": "two", "kind": "pack"})")) == "container[1]");
     CHECK(Need(open.Find("items", "nails")).content->Text().find(R"("container":[{"name":"slot_1","kind":"pack"},{"name":"two","kind":"pack"}])") != std::string::npos);
+    REQUIRE(open.AddRow(nails, "container").has_value());
+    CHECK(Need(open.Find("items", "nails")).content->Text().find(R"({"name":"two","kind":"pack"},{"name":"slot_2","kind":"pack"}])") != std::string::npos);
+    CHECK(open.Undo(nails));
     CHECK(open.Undo(nails));
     CHECK(open.Undo(nails));
     CHECK(Need(open.Find("items", "nails")).content->Text().find("container") == std::string::npos);
@@ -290,6 +293,84 @@ TEST_CASE("a copy is a step of its index: taken back it is gone from the game to
     REQUIRE(open.Undo(kLoot));
     CHECK(Save(session).at(kInn).why == Phrase{"save.removed", {}});
     CHECK(project.All() == before);
+}
+
+TEST_CASE("one that is removed goes with the next save, file and registration; until then and after it Undo brings it back as it was") {
+    const DataGame project("documents-remove");
+    const auto before = [&] {
+        Session session = project.Open();
+        REQUIRE(Copied(session, "loot_tables", "crate", "barn") == "loot/barn.json");
+        REQUIRE(Save(session).at("loot/barn.json").state == SaveState::Saved);
+        REQUIRE(Copied(session, "loot_tables", "crate", "inn") == kInn);
+        REQUIRE(Save(session).at(kInn).state == SaveState::Saved);
+        return project.All();
+    }();
+    // The editor was closed since: no step leads back to where they were not.
+    Session session = project.Open();
+    Documents& open = session.documents;
+    REQUIRE(open.Set("loot/barn.json", kEntries + "[0].weight", "7").has_value());
+    const std::string mine = Need(open.Find("loot_tables", "barn")).content->Text();
+    REQUIRE(open.Remove(Need(open.Find("loot_tables", "barn"))).has_value());
+    CHECK(Tables(open) == Said{"kit", "crate", "inn"}); // not the last of them
+    CHECK(open.Unkept() == Said{kLoot});
+    CHECK(project.All() == before);
+    REQUIRE(open.Undo(kLoot));
+    CHECK(Tables(open) == Said{"kit", "crate", "barn", "inn"});
+    CHECK(Need(open.Find("loot_tables", "barn")).content->Text() == mine);
+    REQUIRE(open.Redo(kLoot));
+
+    auto ended = Save(session);
+    CHECK(ended.at("loot/barn.json").why == Phrase{"save.removed", {}});
+    CHECK(ended.at(kLoot).state == SaveState::Saved);
+    CHECK_FALSE(project.Has("loot/barn.json"));
+    CHECK(project.Has(kInn));
+    CHECK(project.Text("asset_catalog.json").find("example.loot.barn") == std::string::npos);
+    CHECK(project.Text("asset_catalog.json").find("example.loot.inn") != std::string::npos);
+    CHECK(open.Unkept().empty());
+    CHECK(open.Drafted().empty());
+
+    REQUIRE(open.Undo(kLoot));
+    CHECK(Save(session).at("loot/barn.json").state == SaveState::Saved);
+    CHECK(Need(project.Open().documents.Find("loot_tables", "barn")).content->Text() == mine);
+    CHECK(project.Text("asset_catalog.json").find("example.loot.barn") != std::string::npos);
+}
+
+TEST_CASE("one that is used, or of a kind that takes no new ones, is not removed") {
+    const DataGame project("documents-remove-used");
+    Session session = project.Open();
+    Documents& open = session.documents;
+    CHECK_FALSE(open.Remove(Need(open.Find("loot_tables", "kit"))).has_value());
+    CHECK_FALSE(open.Remove(Need(open.Find("loot_tables", "crate"))).has_value()); // by a map alone
+    project.example.Change("scenes/town.json", R"("table": "crate")", R"("table": "kit")");
+    Session again = project.Open();
+    CHECK(again.documents.Remove(Need(again.documents.Find("loot_tables", "crate"))).has_value());
+    const auto smith = again.documents.Remove(Need(again.documents.Find("merchants", "smith")));
+    REQUIRE_FALSE(smith.has_value());
+    CHECK(smith.error().detail.find("merchants") != std::string::npos);
+    CHECK(open.IsUntouched());
+}
+
+TEST_CASE("an id that was mistyped and saved is put right: a copy under the right one, and the wrong one removed") {
+    const DataGame project("documents-mistyped");
+    {
+        Session session = project.Open();
+        const std::string path = Copied(session, "items", "nails", "scarp");
+        REQUIRE(session.documents.Set(path, "name.text", "\"鉄くず\"").has_value());
+        REQUIRE(Save(session).at(path).state == SaveState::Saved);
+    }
+    Session session = project.Open();
+    const std::string path = Copied(session, "items", "scarp", "scrap");
+    REQUIRE(session.documents.Remove(Need(session.documents.Find("items", "scarp"))).has_value());
+    Save(session);
+    CHECK_FALSE(project.Has("items/scarp/item.json"));
+    CHECK(project.Text("items/items.json").find("scarp") == std::string::npos);
+    CHECK(project.Text("asset_catalog.json").find("scarp") == std::string::npos);
+    CHECK(project.Text(path).find("鉄くず") != std::string::npos);
+    CHECK(project.Text(path).find("scarp") == std::string::npos);
+    CHECK(project.Text("asset_catalog.json").find(path) != std::string::npos);
+    // Nothing but the removal had it open, and its file is gone.
+    REQUIRE(session.documents.Undo("items/items.json"));
+    CHECK(Need(session.documents.Find("items", "scarp")).content->Text().find("鉄くず") != std::string::npos);
 }
 
 TEST_CASE("a copy has its own id and lines, and is refused where there is one") {
@@ -664,6 +745,10 @@ TEST_CASE("the command line does what the window does, and says how it ended") {
     CHECK(run({"data.set", "loot_tables", "barn", kEntries + "[1].table", "\"gone\""}, taken) == 5);
     CHECK(run({"data.copy", "loot_tables", "kit", "den"}, taken) == 0);
     CHECK(project.Has("loot/den.json"));
+    CHECK(run({"data.remove", "loot_tables", "den"}, taken) == 0);
+    CHECK(said.find("removed loot/den.json\n") != std::string::npos);
+    CHECK_FALSE(project.Has("loot/den.json"));
+    CHECK(run({"data.remove", "loot_tables", "kit"}, taken) == 4);
     CHECK_FALSE(project.Has("loot/barn.json"));
     // What it says already is still not in the game; a save is about everything.
     CHECK(run({"data.set", "loot_tables", "inn", kEntries + "[1].table", "\"gone\""}, taken) == 5);

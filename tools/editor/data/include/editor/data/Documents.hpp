@@ -57,6 +57,9 @@ public:
     // A new record that says what this one does, under an id of its own. It is a step of its kind's index: Undo there takes
     // it back, and Redo brings it again with what was changed in it since. Its content path.
     [[nodiscard]] Result<std::string> Copy(const Entry& from, std::string_view id);
+    // Out of its index, and with the next save its file and its registration go. A step of the index as well: Undo there
+    // brings it back as it was. Only one nothing uses, of a kind that takes new ones.
+    [[nodiscard]] Result<void> Remove(const Entry& entry);
 
     // The changes of that file from here to EndDrag are one step, or none after CancelDrag. One at a time; it is not saved
     // before it has ended.
@@ -114,6 +117,8 @@ private:
     // Nothing of it is still to go into the game's files.
     [[nodiscard]] bool IsDone(const std::string& path, const Document& document) const;
     [[nodiscard]] Result<Document*> OpenOne(const std::string& path);
+    // To put one in or take one out: each of its rows is one of the kind's entries then, in their order.
+    [[nodiscard]] Result<Document*> OpenIndex(const RecordKind& kind);
     [[nodiscard]] Result<List> ListAt(const std::string& path, std::string_view place) const;
     [[nodiscard]] Result<std::pair<List, std::size_t>> RowAt(const std::string& path, std::string_view row) const;
     // As one step, with the new chances of a list.

@@ -143,6 +143,16 @@ Result<Documents::Document*> Documents::OpenOne(const std::string& path) {
     return &documents_.emplace(path, Document{std::move(*file), version}).first->second;
 }
 
+Result<Documents::Document*> Documents::OpenIndex(const RecordKind& kind) {
+    const auto index = OpenOne(kind.index);
+    if (!index) return Base::Err(index.error());
+    // One with a name that is none, or is there twice, would lose it in a save.
+    const auto rows = detail::RequireArray((*index)->file.Now()->Data(), kind.member, kind.index);
+    const auto* const entries = all_->Of(kind.name);
+    if (!rows || entries == nullptr || rows->Size() != entries->size()) return Base::Err(detail::Invalid("the index is not right: put it right first", kind.index));
+    return *index;
+}
+
 Result<void> Documents::List::CanShare(const std::optional<std::size_t> row, const std::optional<std::size_t> payer) const {
     if (most == 0) return Base::Err(UnknownOne("none of the list is picked by chance", place));
     if (!notWeight.empty()) return Base::Err(detail::Invalid("not a weight: put it right first", notWeight));
@@ -225,7 +235,10 @@ Result<std::string> Documents::AddRow(const std::string& path, const std::string
         if (auto can = list->CanShare(); !can) return Base::Err(std::move(can).error());
     }
     if (list->size == 0 && chance && *chance != 1.0) return Base::Err(Cannot("the first of a list has all of the chance", std::string(place)));
-    if (!value) value = StartValue(of, all_->Lists(), all_->At());
+    if (!value) {
+        const auto now = FindValue(all_->EntryAt(path)->content->Root(), place);
+        value = StartRow(*list->field, now, StartValue(of, all_->Lists(), all_->At()));
+    }
     if (!value) return Base::Err(Cannot("a new one needs a value that is not in the description", std::string(place)));
     const auto given = Json::Parse(*value);
     if (!given) return Base::Err(detail::Invalid("not a JSON value", Base::CauseDetail(given.error(), place)));
@@ -295,17 +308,27 @@ Result<std::string> Documents::Copy(const Entry& from, const std::string_view id
     });
     DataFile made = DataFile::New(from.content, path);
     if (auto done = made.Set(changes); !done) return Base::Err(std::move(done).error());
-    const auto index = OpenOne(kind.index);
+    const auto index = OpenIndex(kind);
     if (!index) return Base::Err(index.error());
-    // One with a name that is none, or is there twice, would lose it in a save.
-    const auto rows = detail::RequireArray((*index)->file.Now()->Data(), kind.member, kind.index);
-    const auto* const entries = all_->Of(kind.name);
-    if (!rows || entries == nullptr || rows->Size() != entries->size()) return Base::Err(detail::Invalid("the index is not right: put it right first", kind.index));
-    if (auto done = (*index)->file.Set({detail::JoinPlace(kind.member, rows->Size()), detail::Quoted(NameIn(kind.index, path))}); !done) return Base::Err(std::move(done).error());
+    const std::size_t last = all_->Of(kind.name)->size();
+    if (auto done = (*index)->file.Set({detail::JoinPlace(kind.member, last), detail::Quoted(NameIn(kind.index, path))}); !done) return Base::Err(std::move(done).error());
     // As it begins, with no step back to what it was copied from.
     documents_.insert_or_assign(path, Document{DataFile::New(made.Now(), path), {}});
     Derive();
     return path;
+}
+
+Result<void> Documents::Remove(const Entry& entry) {
+    const RecordKind& kind = *entry.kind;
+    if (kind.newFile.empty()) return Base::Err(Cannot("the game takes no new ones of this kind, so none goes", kind.name));
+    if (const auto uses = all_->UsesOf(entry); !uses.empty()) return Base::Err(Cannot("it is used", uses.front().path + " " + uses.front().member));
+    // What it says is held here from now on: the save takes the file away, and Undo may come after it.
+    if (const auto open = OpenOne(entry.path); !open) return Base::Err(open.error());
+    const auto index = OpenIndex(kind);
+    if (!index) return Base::Err(index.error());
+    const auto& entries = *all_->Of(kind.name);
+    const auto row = static_cast<std::size_t>(std::ranges::find(entries, entry.path, &Entry::path) - entries.begin());
+    return Commit(kind.index, {{detail::JoinPlace(kind.member, row), std::nullopt}});
 }
 
 Result<void> Documents::BeginDrag(const std::string& path) {
