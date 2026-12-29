@@ -34,6 +34,8 @@ namespace object_fps_pvp::present {
 enum class UiLine : std::uint8_t {
     DoorOpen,        // prompt.door.open: {key}
     DoorClose,       // prompt.door.close: {key}
+    SwitchOn,        // prompt.switch.on: {key} (turns it on)
+    SwitchOff,       // prompt.switch.off: {key}
     Pickup,          // prompt.pickup: {key}
     PickupFull,      // prompt.pickup.full
     Search,          // prompt.search: {key}
