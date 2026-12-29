@@ -29,6 +29,9 @@ void ApplyMonsters(K::World& world, const WorldSnapshot& snapshot);
 // judges a step by where the own player stood and shot in it: on the timeline the others are shown at, a blow would strike
 // before it is seen to. An attack is told whole as it begins, so this is known ahead of what is confirmed.
 [[nodiscard]] PW::ActMoment MomentNow(const RemoteView& remote, const ClientView& sim, K::EntityId monster);
+// Where it stood then, from where the ground its attack covers is told. (Where it is shown, given, may still be behind: one
+// that walked up to strike.) None known: as it is shown.
+[[nodiscard]] const PW::MonsterBody& BodyNow(const RemoteView& remote, K::EntityId monster, const PW::MonsterBody& shown);
 // When its look and its sounds tell what it does. One whose attack has landings, which are marked on the ground: MomentNow.
 // Any other tells its attack by its body alone, on the timeline it is shown on (ShownTick), as where it stands is: act and
 // health are those shown.

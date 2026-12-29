@@ -124,7 +124,7 @@ K::SystemResult MarkGround(K::Res<ClientScreen> screen, K::Res<PW::GameRules> ru
     };
     std::map<std::tuple<K::EntityId, std::uint32_t, bool>, Shown> shown;
     monsters.ForEach([&](const K::EntityId id, const PW::CharacterKindId& kind, const PW::MonsterBody& body) {
-        const std::vector<GroundMark> marks = GroundMarksOf(PW::KindOf(*rules, kind), body, MomentNow(*remote, *sim, id));
+        const std::vector<GroundMark> marks = GroundMarksOf(PW::KindOf(*rules, kind), BodyNow(*remote, id, body), MomentNow(*remote, *sim, id));
         for (std::uint32_t landing = 0; landing < marks.size(); ++landing) {
             const sim::CoveredGround& ground = marks[landing].ground;
             const auto& model = ground.radius > 0.0F ? models->disc : models->rectangle;

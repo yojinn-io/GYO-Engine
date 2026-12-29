@@ -104,7 +104,7 @@ K::SystemResult HearMonsters(K::Res<ClientScreen> screen, K::Res<PW::GameRules> 
             const sim::MeleeAttack* attack = moment.act.attack < kind.attacks.size() ? &kind.attacks[moment.act.attack] : nullptr;
             const auto* cue = CueOf(written->second, attack != nullptr ? attack->name : std::string(), what);
             if (cue == nullptr || !*cue) continue;
-            const std::vector<Math::Vec3> struck = what == MonsterMoment::Strikes ? StruckPlaces(*attack, body.feet, moment.act.Landings()) : std::vector<Math::Vec3>{};
+            const std::vector<Math::Vec3> struck = what == MonsterMoment::Strikes ? StruckPlaces(*attack, BodyNow(*remote, id, body).feet, moment.act.Landings()) : std::vector<Math::Vec3>{};
             if (struck.empty()) now.push_back({**cue, middle});
             for (const Math::Vec3& at : struck) now.push_back({**cue, at});
         }

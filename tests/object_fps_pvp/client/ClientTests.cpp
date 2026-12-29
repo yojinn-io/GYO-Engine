@@ -10131,6 +10131,20 @@ TEST_CASE("client: marks: over the ground an attack covers and no other a mark i
     }
 }
 
+TEST_CASE("client: marks: a lane is marked from where the monster stood as it began, though it is still shown on its way there") {
+    MonsterSetup game(WithKeeper(), 3);
+    Setup& setup = game.setup;
+    K::World& client = setup.Client();
+    WithinRollback(setup);
+    // (As if it had just come from there.)
+    const GYO::Engine::Math::Vec3 feet = game.Match().Get<PW::MonsterBody>(game.monster)->feet + GYO::Engine::Math::Vec3{0.8F, 0.0F, 0.0F};
+    game.Match().GetMut<PW::MonsterBody>(game.monster)->feet = feet;
+    BeginAttack(game, 1, kBeforeKeeper);
+    REQUIRE(FramesUntil(setup, [&] { return !MarksOf(client).empty(); }));
+    REQUIRE(sim::OverGround(client.Get<PW::MonsterBody>(game.monster)->feet, feet) > 0.1F);
+    CHECK_MESSAGE(sim::OverGround(client.Get<T::Transform>(MarksOf(client).front())->translation, feet) < 1e-3F, "[boss-mark-from]");
+}
+
 TEST_CASE("client: marks: a part is shown open in the steps a shot meets it, and in no other") {
     for (const std::uint32_t delay : {0U, 3U}) {
         CAPTURE(delay);

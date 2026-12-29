@@ -81,6 +81,11 @@ PW::ActMoment MomentNow(const RemoteView& remote, const ClientView& sim, const K
     return PW::MomentOf(newest.act, newest.health, sim.tick, sim.stepNanoseconds);
 }
 
+const PW::MonsterBody& BodyNow(const RemoteView& remote, const K::EntityId monster, const PW::MonsterBody& shown) {
+    const auto history = remote.monsters.find(monster);
+    return history == remote.monsters.end() || history->second.samples.empty() ? shown : history->second.samples.back().body;
+}
+
 PW::ActMoment MomentTold(const RemoteView& remote, const ClientView& sim, const K::EntityId monster, const character::CharacterDefinition& kind,
                          const PW::MonsterAct& act, const PW::MonsterHealth& health) {
     const PW::ActMoment now = MomentNow(remote, sim, monster);
