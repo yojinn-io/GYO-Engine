@@ -307,9 +307,9 @@ ShownStash StashOf(const PW::GameRules& rules, PlayerSave save, std::string resu
 }
 
 // The save read into the page; one that does not read: empty lists, and what it says.
-ShownStash ReadStash(const PW::GameRules& rules, const std::string& path, const bool withStash) {
+ShownStash ReadStash(const PW::GameRules& rules, const present::UiLines& lines, const std::string& path, const bool withStash) {
     auto save = ReadSave(path);
-    if (!save) return StashOf(rules, PlayerSave{}, SaveText(save.error()), withStash);
+    if (!save) return StashOf(rules, PlayerSave{}, SaveText(lines, save.error()), withStash);
     return StashOf(rules, std::move(*save), {}, withStash);
 }
 
@@ -833,7 +833,7 @@ K::SystemResult EnterSavePage(K::Res<GameOrigin> origin, K::Res<InterfaceLines> 
                              K::ResMut<Opened> opened, LaidOut laidOut, K::Res<InventoryPresentation> presentation, K::Res<WT::RealTime> real,
                              OverlayRoots roots) {
     if (withStash && !opened.Read().things.empty()) opened->things.clear();
-    ShowRead(stash.Get(), worn.Get(), ReadStash(*rules, origin->savePath, withStash));
+    ShowRead(stash.Get(), worn.Get(), ReadStash(*rules, lines->lines, origin->savePath, withStash));
     InventoryGesture& g = gesture.Get();
     g = Afresh(g);
     LayOut(g, stash->inventory, lines->lines, presentation->presentation->inventory.layout);
@@ -946,8 +946,8 @@ void MoveShown(const StashDrop& drop, const GameOrigin& origin, const PW::GameRu
     } else {
         // Not read or not written: the lists as the file is now.
         LogSaveFailure("a stash move", moved.error());
-        ShowRead(shown, worn, ReadStash(rules, path, shown.inventory.stash));
-        g.refused = SaveText(moved.error());
+        ShowRead(shown, worn, ReadStash(rules, lines, path, shown.inventory.stash));
+        g.refused = SaveText(lines, moved.error());
         Note(what + " refused: the save");
     }
     if (page.window == 0) return;

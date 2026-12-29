@@ -4,6 +4,7 @@
 // what their stages' rules say of each.
 
 #include "object_fps_pvp/client/Screens.hpp"
+#include "object_fps_pvp/present/UiLines.hpp"
 #include "object_fps_pvp/world/PvpWorld.hpp"
 
 #include <cstddef>
@@ -20,7 +21,7 @@ namespace object_fps_pvp::client {
 
 // What a page that picks a map says between its ◀ and ▶: the map's name, or without one its place in the list ("5 / 7"),
 // which is all that tells it from the others.
-[[nodiscard]] std::string PickedMapText(const std::vector<ExpeditionChoice>& maps, std::size_t at);
+[[nodiscard]] std::string PickedMapText(const present::UiLines& lines, const std::vector<ExpeditionChoice>& maps, std::size_t at);
 
 // An arena in the player's words: the name of the expedition played when it begins there, else that of the first one that
 // does; empty: no name for the player.

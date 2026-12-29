@@ -52,6 +52,15 @@ TEST_CASE("UI lines: the shipped file says every line the game knows; a line's p
     CHECK(LineId(UiLine::ItemRounds) == "item.rounds");
 }
 
+// What the player is told either way (an end, a failure): a line left out says its id rather than nothing.
+TEST_CASE("UI lines: a line told is filled as one said; left out, it is its id") {
+    const UiLines lines = Read(LinesText({{"end.timeout", "切れました"}, {"end.refused.why", "断られました（{detail}）"}}));
+    CHECK_MESSAGE(Tell(lines, UiLine::EndTimeout) == "切れました", "[pvp-ui-lines-tell]");
+    CHECK_MESSAGE(Tell(lines, UiLine::EndRefusedWhy, {{"detail", "満員"}}) == "断られました（満員）", "[pvp-ui-lines-tell]");
+    CHECK_MESSAGE(Tell(lines, UiLine::EndRefused) == "end.refused", "[pvp-ui-lines-tell-left-out]");
+    CHECK_MESSAGE(Tell(lines, UiLine::EndMap, {{"why", "x"}}) == "end.map", "[pvp-ui-lines-tell-left-out] its values are not shown");
+}
+
 // Why the stash page moved nothing: these lines have nothing to fill (one said to have a placeholder is a program's error).
 TEST_CASE("UI lines: the stash's refusals without a placeholder are said as the file writes them") {
     const UiLines lines = Read(Shipped("ui/lines.json"));
@@ -68,7 +77,7 @@ TEST_CASE("UI lines: a line left out does not show and is named; a placeholder t
     CHECK_MESSAGE(!Say(lines, UiLine::DoorOpen, {}).has_value(), "[pvp-ui-lines-left-out] not shown");
     const auto left = LeftOut(lines);
     CHECK_MESSAGE(left.size() == kUiLines - 2, "[pvp-ui-lines-left-out] each missing line once");
-    CHECK_MESSAGE(left.front() == "the line prompt.door.open (what it says does not show)", "[pvp-ui-lines-left-out] " << left.front());
+    CHECK_MESSAGE(left.front() == "the line prompt.door.open", "[pvp-ui-lines-left-out] " << left.front());
     CHECK_MESSAGE(Say(lines, UiLine::ItemLeft, {{"count", "7"}}) == std::optional<std::string>{"77"}, "[pvp-ui-lines-say] twice, at both ends");
     CHECK_MESSAGE(Say(lines, UiLine::ItemCount, {{"name", "釘"}, {"count", "3"}}) == std::optional<std::string>{"3 釘"}, "[pvp-ui-lines-say] in its order");
     // An item's label: the count's line, the rounds' line, or the name alone (and the name alone without the line).

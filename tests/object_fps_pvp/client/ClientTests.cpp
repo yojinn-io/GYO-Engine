@@ -11,6 +11,7 @@
 #include "client/GameEnd.hpp"
 #include "client/SceneLight.hpp"
 #include "MerchantTestSupport.hpp"
+#include "ShippedLines.hpp"
 
 #include "client/ClientExchange.hpp"
 #include "client/FrameEntities.hpp"
@@ -3712,6 +3713,7 @@ TEST_CASE("client: a Match that refuses (no seat) ends the connection: back to t
     REQUIRE_MESSAGE(setup.Screen().screen == PC::Screen::Lobby, "[pvp-session-end] the game screen went back to the lobby");
     CHECK_MESSAGE(setup.Screen().status.find("断られました") != std::string::npos, setup.Screen().status);
     CHECK_MESSAGE(setup.Screen().status.find("the match is full") != std::string::npos, setup.Screen().status);
+    CHECK_MESSAGE(setup.Screen().status == "Match に断られました（the match is full）", "[pvp-session-end-refusal] the refusal's name, not its code");
     CHECK_MESSAGE(setup.Notes().endReason.find("the match is full") != std::string::npos,
                   "[pvp-notes-carried] the reason is noted for the program, carried into the lobby's Frame World");
     CHECK_FALSE_MESSAGE(setup.Client().Resource<W::WindowRequest>()->close, "[pvp-screen-window-stays] the window stays open");
@@ -4929,8 +4931,8 @@ TEST_CASE("client: name: the session is opened with the name; the room's names a
                               "\"members\":[{\"userId\":7,\"name\":1,\"ready\":true}]}",
                               error)
                      .has_value());
-    CHECK_MESSAGE(PC::PlayerLabel(12, "") == "Player 12", "[pvp-label-fallback]");
-    CHECK_MESSAGE(PC::PlayerLabel(12, "甲 A") == "甲 A", "[pvp-label-name]");
+    CHECK_MESSAGE(PC::PlayerLabel(ShippedLines(), 12, "") == "Player 12", "[pvp-label-fallback]");
+    CHECK_MESSAGE(PC::PlayerLabel(ShippedLines(), 12, "甲 A") == "甲 A", "[pvp-label-name]");
 }
 
 TEST_CASE("client: name: the lobby signs in with the start's name; the room shows each member's name") {
@@ -5679,11 +5681,11 @@ TEST_CASE("client: gateway: a room whose match ended sends the room back to the 
 }
 
 TEST_CASE("client: gateway: the error codes in the player's words; a call without an answer times out; the device id is kept") {
-    const auto text = [](std::string code, const int status = 409) {
+    const auto text = [lines = ShippedLines()](std::string code, const int status = 409) {
         PC::GatewayResult result;
         result.status = status;
         result.errorCode = std::move(code);
-        return PC::GatewayErrorText(result, "1.2.3.4:5");
+        return PC::GatewayErrorText(lines, result, "1.2.3.4:5");
     };
     CHECK(text("unreachable", 0) == "Gateway（1.2.3.4:5）に接続できません");
     CHECK(text("timeout", 0) == "Gateway（1.2.3.4:5）から応答がありません");
@@ -8523,7 +8525,7 @@ TEST_CASE("client: overhead: the other player's name stands over its head where 
     const auto* label = client.Get<PC::Overhead>(rival);
     REQUIRE_MESSAGE(label != nullptr, "[pvp-overhead-player] the other player has a label");
     const auto* name = client.Get<PW::PlayerName>(rival);
-    CHECK_MESSAGE(label->label == PC::PlayerLabel(2, name != nullptr ? name->text : std::string_view{}), "[pvp-overhead-player-name] " << label->label);
+    CHECK_MESSAGE(label->label == PC::PlayerLabel(ShippedLines(), 2, name != nullptr ? name->text : std::string_view{}), "[pvp-overhead-player-name] " << label->label);
     CHECK_MESSAGE(!label->health.has_value(), "[pvp-overhead-player-no-bar] a player has no health bar");
     // Over the head: above the body's top.
     CHECK(label->anchor.y > client.Get<PW::PlayerBody>(rival)->feet.y + 1.6F);
@@ -9077,7 +9079,7 @@ TEST_CASE("network: through the Gateway: a room made, readied and started, playe
     REQUIRE_MESSAGE(RunUntil(client, [&] { return client.Screen().screen == PC::Screen::MultiGame; }, 40), "started: " << client.Binding("status"));
     N::NetService& net = *client.product->Buffer().Find<N::NetService>();
     REQUIRE_MESSAGE(RunUntil(client, [&] { return PC::StatusOf(client.Frame()).playing; }, 40),
-                    "[pvp-gw-e2e-playing] the own player came from the Match: " << PC::StatusOf(client.Frame()).endReason << " / screen "
+                    "[pvp-gw-e2e-playing] the own player came from the Match: " << client.Frame().Resource<PC::FrameNotes>()->endReason << " / screen "
                         << static_cast<int>(client.Screen().screen) << " (" << client.Screen().status << ") / session " << (net.Client() != nullptr)
                         << " / link failures " << net.LinkFailures() << " / target "
                         << HasResource<N::NetConnectTarget>(client.product->World("Sim").GetWorld()) << " / connected "
@@ -9992,7 +9994,7 @@ bool WearSaid(Act&& act) {
 
 PC::PlayerSave ReadBack(const TempDirectory& directory) {
     auto save = PC::ReadSave(PC::SavePath(directory.Utf8()));
-    REQUIRE_MESSAGE(save.has_value(), (save ? std::string() : PC::SaveText(save.error())));
+    REQUIRE_MESSAGE(save.has_value(), (save ? std::string() : GYO::Engine::Base::Describe(save.error())));
     return *save;
 }
 
@@ -10757,6 +10759,41 @@ TEST_CASE("client: resume: a game given up on the reconnection's screen: its dea
     const PC::PlayerSave save = ReadBack(directory);
     CHECK(!save.body.match);
     CHECK_MESSAGE(save.record == (PC::PlayerRecord{before.games, before.deaths + deaths}), "[pvp-res-record-resume] [pvp-next-record-deaths] " << save.record.deaths);
+}
+
+// Each screen has the interface's texts: what it says is the file's, whatever is written there.
+TEST_CASE("client: the menu, the lobby, a room and a game to join again say the lines file's words") {
+    TempDirectory directory;
+    FakeGateway gateway;
+    PC::ScreenChange first;
+    std::string said;
+    SUBCASE("the menu") { said = "menu's own"; }
+    SUBCASE("the lobby") {
+        first = LobbyFirst();
+        said = "lobby's own";
+    }
+    SUBCASE("a room") {
+        first = PC::ScreenChange{.screen = PC::Screen::Room, .room = 3};
+        said = "room's own";
+    }
+    SUBCASE("a game to join again") {
+        const PC::SaveEntry entry{0x9f3c2a7b11d04e58ULL, kMatchId, 7, PC::EntryRoom{3, "127.0.0.1:1"}, 30.0, true, std::nullopt};
+        WriteStart(directory, EntrySave(entry));
+        first = PC::ScreenChange{.screen = PC::Screen::ResumeMatch, .resume = PC::ResumeState{.entry = entry, .atStart = true}};
+        said = "try ";
+    }
+    setupPresentation = [](PC::PresentationContent& presentation) {
+        std::string error;
+        auto lines = object_fps_pvp::present::ParseUiLines(R"({"version": 1, "lines": [
+            {"line": "menu.pick", "text": "menu's own"}, {"line": "lobby.pick", "text": "lobby's own"},
+            {"line": "room.press_ready", "text": "room's own"}, {"line": "resume.attempts", "text": "try {attempts}"}]})", error);
+        REQUIRE_MESSAGE(lines.has_value(), error);
+        presentation.lines = std::move(*lines);
+    };
+    Setup setup(1, 4, 0, first, directory.Utf8(), gateway.Address());
+    setupPresentation = nullptr;
+    setup.Load();
+    CHECK_MESSAGE(FramesUntil(setup, [&] { return setup.Binding("status").starts_with(said); }), "[pvp-ui-lines-screen] " << setup.Binding("status"));
 }
 
 TEST_CASE("client: resume: a Match other than the entry's is handed nothing: the game is over") {
