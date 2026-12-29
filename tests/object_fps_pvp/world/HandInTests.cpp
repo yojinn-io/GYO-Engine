@@ -1460,7 +1460,8 @@ TEST_CASE("world: next leg: whoever sets off is not settled: each comes along wi
         const K::EntityId nails = *before.Get<PW::HeldItems>(two)->begin();
         before.Insert(nails, PW::ItemIn{one, 8U});  // a pocket free with the loadout
         for (const K::EntityId id : before.Keys<PW::Magazine>()) {
-            if (before.Get<PW::ItemIn>(id)->holder == one) before.GetMut<PW::Magazine>(id)->rounds = 3;
+            const PW::ItemIn* in = before.Get<PW::ItemIn>(id);  // none: it lies on the ground
+            if (in != nullptr && in->holder == one) before.GetMut<PW::Magazine>(id)->rounds = 3;
         }
         const std::vector<PW::CarriedItem> held = PW::CarriedOf(before, one);
         const std::size_t items = Items(before);
