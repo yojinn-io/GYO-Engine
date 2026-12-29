@@ -6,6 +6,8 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <utility>
+#include <vector>
 
 // The editor's file access, through engine/io. Paths are native, UTF-8, '/' separated.
 namespace editor {
@@ -26,5 +28,23 @@ using FileVersion = std::optional<std::uint64_t>;
 [[nodiscard]] std::string UniqueName();
 // No file is a success.
 [[nodiscard]] Result<void> RemoveIfPresent(const std::string& path);
+
+namespace detail {
+
+// Removes the files of a question when it is over. What stays is only litter in the editor's own folder.
+class Litter final {
+public:
+    explicit Litter(std::vector<std::string> paths) : paths_(std::move(paths)) {}
+    Litter(const Litter&) = delete;
+    Litter& operator=(const Litter&) = delete;
+    ~Litter() {
+        for (const std::string& path : paths_) static_cast<void>(RemoveIfPresent(path));
+    }
+
+private:
+    std::vector<std::string> paths_;
+};
+
+} // namespace detail
 
 } // namespace editor

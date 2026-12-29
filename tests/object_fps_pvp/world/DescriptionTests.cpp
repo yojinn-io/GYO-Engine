@@ -754,6 +754,30 @@ TEST_CASE("world: description: the fields a kind is placed and drawn by are ther
     }
 }
 
+TEST_CASE("world: description: what a kind sends and what it can be asked are the game's, in its order") {
+    std::size_t at = 0;
+    for (const Json::ObjectView& kind : Kinds()) {
+        const PW::SceneKind& played = PW::SceneKinds().at(at++);
+        const auto told = [&](const std::string& list) {
+            std::vector<std::string> lines;
+            if (!kind.Find(list)) return lines;
+            const auto members = The(kind, list).AsArray();
+            for (const auto one : members.value()) {
+                const Json::ObjectView each = Object(one);
+                const auto used = each.Find("used_only");
+                lines.push_back(Text(each, "name") + (used && used->AsBool().value() ? " (used only)" : ""));
+            }
+            return lines;
+        };
+        std::vector<std::string> events, actions;
+        if (played.usable) events.push_back("used");
+        for (const PW::KindEvent& event : played.events) events.push_back(event.name);
+        for (const PW::KindAction& action : played.actions) actions.push_back(action.name + (action.usedOnly ? " (used only)" : ""));
+        CHECK_MESSAGE(told("events") == events, "[pvp-description-connections] the events of " << played.name);
+        CHECK_MESSAGE(told("actions") == actions, "[pvp-description-connections] the actions of " << played.name);
+    }
+}
+
 TEST_CASE("world: description: every kind names its icon") {
     for (const Json::ObjectView& kind : Kinds()) {
         const auto icon = kind.Find("icon");

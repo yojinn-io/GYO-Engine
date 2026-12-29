@@ -141,13 +141,15 @@ std::optional<K::EntityId> FocusOf(const K::World& world) {
     return focus != nullptr ? focus->target : std::nullopt;
 }
 
-std::optional<ActionFace> DoorFace(K::World& world, const K::EntityId id) {
+std::optional<ActionFace> DoorFace(K::World& world, const K::EntityId id, const std::uint32_t action) {
     if (FindComponent<PW::DoorShape>(world, id) == nullptr) return std::nullopt;
     ActionFace face;
     // A World with net is told by the Match what it is not sending (net's NotReceiving); one without (Solo) has it all.
     const PW::DoorState* state = FindComponent<PW::DoorState>(world, id);
     if (state != nullptr && FindComponent<N::NotReceiving>(world, id) == nullptr) {
-        face.line = state->open != 0 ? present::UiLine::DoorClose : present::UiLine::DoorOpen;
+        const bool open = state->open != 0;
+        // Asked to stand as it does, it does nothing.
+        if (PW::OpenAfter(static_cast<PW::DoorAction>(action), open) != open) face.line = open ? present::UiLine::DoorClose : present::UiLine::DoorOpen;
     }
     return face;
 }

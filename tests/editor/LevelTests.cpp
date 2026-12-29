@@ -950,3 +950,33 @@ TEST_CASE("the command line does one thing to a map, saves it through the game's
     CHECK(run("level.list", {}, "nowhere") == 3);
     CHECK(CommandsHelp().find("gyo_editor level.remove <game folder> <map> ") != std::string::npos);
 }
+
+TEST_CASE("one stands on the ground nearest to a point, in no wall and in no thing, up to two metres off") {
+    const auto root = MakeTown("level-standing");
+    const Session session = Open(root);
+    const Level& level = session.level;
+    const auto at = [&](const Math::Vec3 point) { return level.StandingBy(point); };
+    const auto isAt = [](const std::optional<Math::Vec3>& foot, const Math::Vec3 expected) {
+        return foot && Math::Length(*foot - expected) < 1e-3F;
+    };
+    CHECK(isAt(at({12, 1, 12}), {12, 1, 12}));
+    CHECK(isAt(at({12, 3, 12}), {12, 1, 12})); // over the ground: on it
+    // The wall is from x = 6 to 7, up to y = 4, and a person 0.35 m to each side.
+    CHECK(isAt(at({6, 2, 12}), {5.5F, 1, 12}));
+    CHECK(isAt(at({6.5F, 4, 12}), {6.5F, 4, 12})); // on it
+    CHECK(isAt(at({5.651F, 1, 12}), {5.401F, 1, 12})); // a millimetre in it: the game has no room there
+    // At the edge of the wall's top: rather up there than nearer to the side and three metres down.
+    CHECK(isAt(at({7.36F, 4, 12}), {6.86F, 4, 12}));
+    // On the chest, which is 0.6 m to each side, 0.3 m the other way.
+    const auto beside = at({2, 1.6F, 3});
+    REQUIRE(beside.has_value());
+    CHECK(beside->y == doctest::Approx(1));
+    CHECK((std::abs(beside->x - 2) >= 0.5F + 0.35F || std::abs(beside->z - 3) >= 0.3F + 0.35F));
+    CHECK(Math::Length(*beside - Math::Vec3{2, 1, 3}) <= 0.8F);
+    // The map ends at 16; a little off it there is still ground to stand on beside, far off it none.
+    CHECK(isAt(at({15.8F, 1, 12}), {15.55F, 1, 12}));
+    CHECK(isAt(at({0.2F, 1, 12}), {0.45F, 1, 12})); // it begins at 0
+    CHECK_FALSE(at({18.5F, 1, 12}).has_value());
+    CHECK_FALSE(at({17.3F, 1, 17.3F}).has_value()); // two metres in all, not to each side
+    CHECK_FALSE(at({-3, 1, 12}).has_value());
+}
