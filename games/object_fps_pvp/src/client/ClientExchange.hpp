@@ -12,6 +12,7 @@
 #include "object_fps_pvp/world/Doors.hpp"
 #include "object_fps_pvp/world/FixtureShape.hpp"
 #include "object_fps_pvp/world/ItemRequests.hpp"
+#include "object_fps_pvp/world/MonsterStrike.hpp"
 #include "object_fps_pvp/world/Monsters.hpp"
 #include "object_fps_pvp/world/PvpWorld.hpp"
 #include "object_fps_pvp/world/Targets.hpp"
@@ -53,13 +54,16 @@ struct HeldView final {
         friend bool operator==(const MagazineView&, const MagazineView&) = default;
     };
     std::uint32_t weapon = 0;
-    std::string item;  // its item definition's id (the HUD names the weapon by it; empty: the default weapon, no item)
+    std::uint32_t slot = 0;  // the holder's slot it is in (0: no item)
     std::optional<MagazineView> magazine;
     std::optional<std::uint32_t> rounds;
     std::optional<std::uint32_t> carried;
     std::uint64_t reloadEndTick = 0;
     // The change of weapons under way (everyone's is seen: ActiveItem is public).
     PW::HeldChange change;
+    // What the stage lets its player do with it now (world::JudgeAction); set only where rounds is known.
+    bool mayFire = false;
+    bool mayReload = false;
     friend bool operator==(const HeldView&, const HeldView&) = default;
 };
 
@@ -115,12 +119,14 @@ struct InteractableSnapshot final {
     GYO::Engine::Physics3d::Shape shape;
     GYO::Engine::Physics3d::Pose pose;
 };
-// A monster as the Sim World has it (monster-body declaration 4.6): what it is, where it stands and what it has left.
+// A monster as the Sim World has it (monster-body declaration 4.6): what it is, where it stands, what
+// it has left and the last attack it began.
 struct MonsterSnapshot final {
     K::EntityId id = 0;
     PW::CharacterKindId kind;
     PW::MonsterBody body;
     PW::MonsterHealth health;
+    PW::MonsterAct act;
 };
 struct WorldSnapshot final {
     std::uint64_t version = 0;

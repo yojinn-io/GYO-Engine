@@ -7,6 +7,7 @@
 #include <cstdint>
 #include <map>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -20,9 +21,13 @@ struct GameBuild final {
     std::string directory;
     // The product's executables by role.
     std::map<std::string, std::string, std::less<>> programs;
+    // Brings the content the game reads up to date with the project's; empty: there is nothing to run.
+    std::vector<std::string> command{};
 
     // The one that answers the editor; none when the build has none.
     [[nodiscard]] std::optional<std::string> Inspect() const;
+    // The game itself; as well.
+    [[nodiscard]] std::optional<std::string> Main() const;
 };
 
 // NotBuilt when the directory has no bake.json of the product; InvalidFormat for one this editor does not read. One
@@ -37,6 +42,10 @@ struct GameBuild final {
 // another one would otherwise be answered by the other's program. main does not tell which is newest: every build
 // writes it to one place. NotBuilt when there is none; detail names the builds that could not be read.
 [[nodiscard]] Result<GameBuild> FindBuild(const std::string& projectFolder, const std::string& product);
+
+// Waits for a program to end well; what it printed, only the end of it when that is long. NotBuilt when there is no such
+// program; ProgramFailed, with that, when it ends in another way.
+[[nodiscard]] Result<std::string> RunProgram(std::span<const std::string> command);
 
 struct CheckRequest final {
     struct Replacement final {

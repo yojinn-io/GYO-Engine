@@ -61,6 +61,8 @@ void Title(std::string_view text);
 // The files a save did not put into the game's, each with why.
 void DrawLeftOut(const Speech& speech, const PendingSave::Outcomes& outcomes);
 [[nodiscard]] float ButtonWidth(const std::string& text);
+// As much of a text as there is room for, and "…" where that is not all of it.
+[[nodiscard]] std::string Shortened(const std::string& text, float width);
 // A button of that text is next: beside the last item where there is room for all of it, or else below.
 void BesideIfRoom(const std::string& text);
 // A line to click whose text goes on below when it is too long, as a path is.

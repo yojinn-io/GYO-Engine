@@ -46,6 +46,7 @@ gyo_game_add_library(logic OUT_TARGET object_fps_pvp_logic
     src/present/FocusCard.cpp
     src/present/InteractHold.cpp
     src/present/HitFeedback.cpp
+    src/present/Hud.cpp
     src/present/Interpolation.cpp
     src/present/InventoryTooltip.cpp
     src/present/Overhead.cpp
@@ -67,6 +68,7 @@ gyo_game_add_library(logic OUT_TARGET object_fps_pvp_logic
     src/sim/DepartureRules.cpp
     src/sim/EquipmentSlotsJson.cpp
     src/sim/ItemDefinition.cpp
+    src/sim/MeleeAttack.cpp
     src/sim/Movement.cpp
     src/sim/MovementAbility.cpp
     src/sim/MovementRules.cpp
@@ -99,6 +101,7 @@ gyo_game_add_library(world OUT_TARGET object_fps_pvp_world
     SOURCES
     src/data/ArenaMap.cpp
     src/world/ArenaLoad.cpp
+    src/world/Bindings.cpp
     src/world/BodyHits.cpp
     src/world/Carried.cpp
     src/world/CarriedWire.cpp
@@ -117,6 +120,7 @@ gyo_game_add_library(world OUT_TARGET object_fps_pvp_world
     src/world/GameDescription.cpp
     src/world/GameSystems.cpp
     src/world/GroundItems.cpp
+    src/world/Hurting.cpp
     src/world/ItemPlans.cpp
     src/world/ItemTree.cpp
     src/world/Loot.cpp
@@ -125,6 +129,7 @@ gyo_game_add_library(world OUT_TARGET object_fps_pvp_world
     src/world/Brains.cpp
     src/world/MonsterMind.cpp
     src/world/MonsterSpawns.cpp
+    src/world/MonsterStrike.cpp
     src/world/Monsters.cpp
     src/world/MoveItems.cpp
     src/world/WearItems.cpp
@@ -142,7 +147,9 @@ gyo_game_add_library(world OUT_TARGET object_fps_pvp_world
     src/world/RoundReport.cpp
     src/world/PvpWorld.cpp
     src/world/Scene.cpp
+    src/world/SceneBindings.cpp
     src/world/Sight.cpp
+    src/world/Switches.cpp
     src/world/WalkBody.cpp)
 # The rule layers and the team rule files are read with the game's JSON helpers (src/data/JsonFields.hpp, in the logic library).
 target_include_directories(${object_fps_pvp_world} PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
@@ -162,6 +169,8 @@ gyo_game_add_library(client OUT_TARGET object_fps_pvp_client
     src/client/Gateway.cpp
     src/client/GatewayScreen.cpp
     src/client/HitMarks.cpp
+    src/client/HudShapes.cpp
+    src/client/HudView.cpp
     src/client/DepartureView.cpp
     src/client/Console.cpp
     src/client/DeveloperConsole.cpp

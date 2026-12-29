@@ -57,6 +57,13 @@ public:
     void CutAt(float height);
     [[nodiscard]] float Cut() const noexcept { return cut_; }
     [[nodiscard]] ImVec2 Middle() const noexcept;
+    // What the middle of the view shows, and the way one looks at it; none where it shows nothing. Before the view was drawn,
+    // that of the whole map.
+    struct Ahead final {
+        GYO::Engine::Math::Vec3 point;
+        float yaw;
+    };
+    [[nodiscard]] std::optional<Ahead> InMiddle(const Solid& walls) const;
     [[nodiscard]] Hold Held() const noexcept { return hold_; }
 
     // The view takes the space there is, and the mouse there moves the eye: about the box when there is one.
@@ -76,7 +83,8 @@ private:
     void Show(Picture& picture);
     void ShowPerson(Picture& picture) const;
 
-    [[nodiscard]] GYO::Engine::Math::Ray Ahead() const;
+    // From the south, over the map.
+    [[nodiscard]] editor::gui::FlyView OverAll() const;
     // The point in the middle of the view that the eye goes about: what is there when it is first asked for, then as far
     // ahead as the eye was brought to it, so that going nearer and back ends where it began.
     [[nodiscard]] GYO::Engine::Math::Vec3 LookedAt(const Solid& walls);

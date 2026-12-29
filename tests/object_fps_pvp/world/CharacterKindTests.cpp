@@ -37,13 +37,13 @@ constexpr PW::CharacterKindId kCube{0}, kPlayer{1}, kPost{2};
 constexpr PW::CharacterKindId kUnknown{200};
 
 // A low cube without a model that walks slowly, and a post that does not move.
-const std::string kCubeCharacter = R"({"version": 10,
+const std::string kCubeCharacter = R"({"version": 11,
     "body": {"height": 0.8, "radius": 0.4, "eye_height": 0.5},
     "movement": {"mode": "walk", "movement_speed": 1, "turn_degrees_per_second": 90},
     "health": {"maximum_hp": 60, "parts": [{"name": "shell", "permille": 200}, {"name": "core", "permille": 1500, "maximum_hp": 20}]},
     "equipment_slots": [{"name": "maw", "kind": "weapon"}, {"name": "belly", "kind": "pocket"}],
     "remains_seconds": 3, "blocks": {"shell": [0.5, 0.5, 0.5], "core": [1, 0, 0]}})";
-const std::string kPostCharacter = R"({"version": 10, "body": {"height": 2, "radius": 0.3, "eye_height": 1.8},
+const std::string kPostCharacter = R"({"version": 11, "body": {"height": 2, "radius": 0.3, "eye_height": 1.8},
     "health": {"maximum_hp": 10, "parts": [{"name": "wood", "permille": 1000}]}, "remains_seconds": 0.5, "blocks": {"wood": [0, 1, 0]}})";
 const std::string kCubeHits = R"({"version": 2, "label_part": "core", "shapes": [
     {"part": "shell", "kind": "box", "offset": [0, 0.2, 0], "half": [0.4, 0.2, 0.4]},
@@ -347,6 +347,23 @@ TEST_CASE("world: kinds: the characters' digest follows every kind's values of p
     CHECK_MESSAGE(cube([](auto& k) { k.parts.list.back().permille += 1; }) != base, "[mb-digest-kind] a part");
     CHECK_MESSAGE(cube([](auto& k) { k.equipmentSlots.pop_back(); }) != base, "[mb-digest-kind] its slots");
     CHECK_MESSAGE(cube([](auto& k) { k.defaultWeapon = "unarmed/weapon.json"; }) != base, "[mb-digest-kind] its default weapon");
+    // Its attacks, each value of one.
+    const auto armed = [&](const auto& change) {
+        return cube([&](auto& k) {
+            sim::MeleeAttack slam{"slam", 25'000, 1.0F, 60.0F, 0.8, 0.6, 2.0};
+            change(slam);
+            k.attacks.push_back(slam);
+        });
+    };
+    const std::uint64_t slams = armed([](sim::MeleeAttack&) {});
+    CHECK_MESSAGE(slams != base, "[ms-digest] whether it attacks");
+    CHECK_MESSAGE(armed([](sim::MeleeAttack& a) { a.name = "poke"; }) != slams, "[ms-digest]");
+    CHECK_MESSAGE(armed([](sim::MeleeAttack& a) { a.damage += 1; }) != slams, "[ms-digest]");
+    CHECK_MESSAGE(armed([](sim::MeleeAttack& a) { a.reachMetres += 0.1F; }) != slams, "[ms-digest]");
+    CHECK_MESSAGE(armed([](sim::MeleeAttack& a) { a.arcDegrees += 1.0F; }) != slams, "[ms-digest]");
+    CHECK_MESSAGE(armed([](sim::MeleeAttack& a) { a.windupSeconds += 0.1; }) != slams, "[ms-digest]");
+    CHECK_MESSAGE(armed([](sim::MeleeAttack& a) { a.recoverySeconds += 0.1; }) != slams, "[ms-digest]");
+    CHECK_MESSAGE(armed([](sim::MeleeAttack& a) { a.cooldownSeconds += 0.1; }) != slams, "[ms-digest]");
     CHECK_MESSAGE(cube([](auto& k) { *k.remainsSeconds += 1.0; }) != base, "[mb-digest-kind] how long it lies dead");
     CHECK_MESSAGE(cube([](auto& k) { k.remainsSeconds.reset(); }) != base, "[mb-digest-kind] whether it goes");
     CHECK_MESSAGE(cube([](auto& k) { k.hitShapes.front().half.x += 0.1F; }) != base, "[mb-digest-kind] a hit shape");

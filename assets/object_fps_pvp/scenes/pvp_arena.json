@@ -48,6 +48,11 @@
                 "respawn": { "seconds": 10.0 } } },
     { "id": 701, "set": "monsters",
       "data": { "at": [11.5, 0.0, 14.5], "yaw": 3.1415927, "spawn": "hooded_spirit",
-                "respawn": { "seconds": 5.0 } } }
+                "respawn": { "seconds": 5.0 } } },
+    { "id": 1001, "set": "switches",
+      "data": { "at": [16.2, 0.0, 4.0], "yaw": 3.1415927, "size": [0.3, 1.7, 0.2], "color": [0.35, 0.35, 0.35],
+                "color_on": [0.3, 0.85, 0.4], "starts_on": false },
+      "on": { "turned_on": [{ "target": 1, "action": "open" }],
+              "turned_off": [{ "target": 1, "action": "close" }] } }
   ]
 }
