@@ -28,8 +28,8 @@ K::SystemResult FollowTimeUp(K::Res<WT::RealTime> real, K::Res<ClientSky> sky, K
     }
     if (!state.Read().since) {
         const bool reached = sim->limitTick && sim->tick >= *sim->limitTick;
-        // Not by the page: a leave asked for on the loading screen has another one, with no arena behind it yet.
-        const bool seen = readiness->ready && sim->started;
+        // Not by the page alone: a leave asked for on the loading screen has another one, with no arena behind it yet.
+        const bool seen = readiness->ready && shown->Current() != GamePage::Loading;
         if (!reached || !seen || sim->departure || leave->started) return {};
         state->since = real->elapsed;
         // Now, not once the page is there: a single player's round is settled in this same frame.

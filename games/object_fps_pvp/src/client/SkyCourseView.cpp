@@ -38,9 +38,9 @@ struct ShownMoment final {
     std::optional<float> progress;
 };
 
-// The leg's time limit (1 without one: the moment stays 0, so any does).
-double LimitSecondsOf(const ClientView& sim) noexcept {
-    if (!sim.limitTick || *sim.limitTick <= sim.startTick || sim.stepNanoseconds == 0) return 1.0;
+// The leg's time limit.
+std::optional<double> LimitSecondsOf(const ClientView& sim) noexcept {
+    if (!sim.limitTick || *sim.limitTick <= sim.startTick || sim.stepNanoseconds == 0) return std::nullopt;
     return static_cast<double>(*sim.limitTick - sim.startTick) * static_cast<double>(sim.stepNanoseconds) / 1e9;
 }
 

@@ -105,7 +105,9 @@ float LightScaleAt(const std::span<const SkyLook> course, const CoursePlace& pla
 }
 
 std::vector<SkyNumbers> NumbersAt(const std::span<const SkyLook> course, const std::optional<SkyAfterLimit>& after, const float moment,
-                                  const double limitSeconds) {
+                                  const std::optional<double> limit) {
+    if (!limit) return course.front().numbers;
+    const double limitSeconds = *limit;
     const std::vector<TimedLook> timed = OnTheClock(course, after, limitSeconds);
     const double now = moment <= 1.0F || !after ? static_cast<double>(moment) * limitSeconds
                                                 : limitSeconds + (static_cast<double>(moment) - 1.0) * static_cast<double>(after->seconds);

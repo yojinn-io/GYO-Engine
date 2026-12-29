@@ -278,6 +278,7 @@ TEST_CASE("PvP sky course: a number that surges doubles its growth every so many
     CHECK_MESSAGE((at(4.0, 1) == doctest::Approx(9.04).epsilon(1e-6) && at(8.0, 1) == at(4.0, 1) && at(8.0, 0, 1) == 8.0), "[pvp-course-surge] there at the last look, and it stays");
     CHECK_MESSAGE((at(-2.0, 2) == 3.0 && at(4.0, 2) == 5.0), "[pvp-course-surge] another goes by the looks");
     CHECK_MESSAGE((at(0.0, 3) == 2.0 && at(4.0, 3) == 2.0), "[pvp-course-surge] one that no look after the limit has stays");
+    CHECK_MESSAGE(NumbersAt(sky.course, sky.afterLimit, 0.0F, std::nullopt).at(1).values.at(0) == 0.0, "[pvp-course-surge] no limit to go up to: none of it");
 }
 
 TEST_CASE("PvP sky course: what the file may not say of the time after the limit") {
@@ -303,7 +304,11 @@ TEST_CASE("PvP sky course: what the file may not say of the time after the limit
              {AfterLimit(one, "4", Surge("2")), "entry 1: the surge has size already"},
              {AfterLimit(none, "4", Surge("0")), "doubles_seconds"},
              {AfterLimit(none, "4", Surge("2", R"({"width": 1})")), "width is not one of the course's"},
+             {AfterLimit(none, "4", Surge("2", R"({"size": [1, 2]})")), "size is not one of the course's"},
              {AfterLimit(none, "4", Surge("2", R"({"size": 1}, "from": 1)")), "from"},
+             {AfterLimit(none, "4", R"(, "surge": 2)"), "surge"},
+             {AfterLimit(none, "4", R"(, "surge": {"doubles_seconds": 2})"), "parameters"},
+             {AfterLimit(none, "4", R"(, "surge": {"parameters": {}})"), "doubles_seconds"},
              {AfterLimit("[" + Later("1", R"({"size": 1})", R"(, "light_scale": -0.1)") + "]"), "light_scale"},
              {AfterLimit("[" + Later("1", R"({"size": 1})", std::string(R"(, "light_scale": 1, )") + kLight) + "]"), "light"},
              {AfterLimit("[" + Later("1", R"({"size": 1})", R"(, "light_scale": 1)" + fog) + "]"), "fog"},
@@ -386,6 +391,16 @@ TEST_CASE("PvP sky course: the shipped black hole grows from the start until it 
         CHECK_MESSAGE(sudden <= suddenly, "[pvp-course-shipped-hole] in half a second it is faster by " << sudden << " times");
         CHECK_MESSAGE(slowest >= kSlowest, "[pvp-course-shipped-hole] it slows down to " << slowest);
         CHECK_MESSAGE(NumbersAt(sky->course, sky->afterLimit, momentAt(covered), limit)[radius].values[0] == 180.0, "[pvp-course-shipped-hole] the whole sky");
+        // At the limit: how much of the surge is seen before it, about 12 s of it. A time to double of 1.9 or 2.1 s is not this.
+        if (limit == 900.0) CHECK_MESSAGE(sizes[54000] == doctest::Approx(75.1).epsilon(0.02), "[pvp-course-shipped-hole] at the limit");
+        // Black, all three of them: what is left of any is seen in the last of it.
+        const std::vector<SkyNumbers> last = NumbersAt(sky->course, sky->afterLimit, 2.0F, limit);
+        const auto of = [&](const std::string& name) { return std::ranges::find(last, name, &SkyNumbers::name)->values; };
+        const SkyFog dark = FogOf(sky->fog, sky->afterLimit, 2.0F).value();
+        CHECK_MESSAGE((of("haze") == std::vector<double>{0.0} && of("haze_color") == std::vector<double>(3, 0.0)), "[pvp-course-shipped-black] the sky");
+        CHECK_MESSAGE(sky->afterLimit->looks.back().lightScale == 0.0F, "[pvp-course-shipped-black] the light");
+        CHECK_MESSAGE((dark.color.x == 0.0F && dark.color.y == 0.0F && dark.color.z == 0.0F), "[pvp-course-shipped-black] the fog");
+        CHECK_MESSAGE((of("edge")[0] == doctest::Approx(0.8) && of("ring_width")[0] == doctest::Approx(1.6)), "[pvp-course-shipped-hole] its rim grows with it");
 
         // The fog about the limit, and to the end: no thinner than it was, and no other colour at once.
         std::optional<SkyFog> fog = FogOf(sky->fog, sky->afterLimit, momentAt(limit - 1.0));
