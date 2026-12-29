@@ -13366,7 +13366,7 @@ TEST_CASE("client: hurt: a hit that takes no HP leaves the inventory open") {
 // Bleeding strikes nobody: a page it closed could not be used to bandage it (pvp-effects-round1 declaration 4.4).
 TEST_CASE("client: hurt: what an effect takes leaves the inventory open, however often; struck in the step it gives more, it closes") {
     auto content = std::make_shared<PW::GameContent>(*ShippedContent());
-    content->effects = {{.id = "bleeding", .every = sim::EffectBeat{0.25, -1, 1U}}};
+    content->effects = {{.id = "bleeding", .name = {}, .every = sim::EffectBeat{0.25, -1, 1U}, .changes = {}}};
     Setup setup(1, 4, 0, std::nullopt, {}, std::nullopt, {}, 6, {}, nullptr, content);
     setup.Shown();
     WithinRollback(setup);
