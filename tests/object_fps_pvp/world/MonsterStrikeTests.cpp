@@ -27,8 +27,9 @@ const std::string kHits = R"({"version": 2, "shapes": [{"part": "body", "kind": 
 std::string Attack(const std::string& name, const std::string& damage, const std::string& arc, const std::string& times) {
     return R"({"name": ")" + name + R"(", "damage": )" + damage + R"(, "reach_metres": 1, "arc_degrees": )" + arc + ", " + times + "}";
 }
+// (Its crouched height is never its own: a monster does not crouch.)
 std::string KindText(const std::string& attacks) {
-    return R"({"version": 11, "body": {"height": 1.5, "radius": 0.5, "eye_height": 1.1},
+    return R"({"version": 11, "body": {"height": 1.5, "radius": 0.5, "eye_height": 1.1, "crouch_height": 1.2, "crouch_eye_height": 1.0},
         "movement": {"mode": "walk", "movement_speed": 2.5, "step_height": 0.5, "turn_degrees_per_second": 240}, "attacks": [)" +
            attacks + R"(], "health": {"maximum_hp": 100, "parts": [{"name": "body", "permille": 1000}]},
         "remains_seconds": 0.5, "blocks": {"body": [1, 1, 1]}})";
@@ -168,6 +169,20 @@ TEST_CASE("world: strikes: a wall between takes the blow; one on a block higher 
         CHECK_MESSAGE(match.Begins(3.0) == 0U, "[ms-wall-ready] nor does it begin at one it sees and would not strike");
         CHECK_MESSAGE(match.Mind(match.monster).seesTarget, "[ms-wall-ready]");
     }
+    // Lower: from its eyes to the middle of a player who stands (0.9 m) it is over it, to one who crouches (0.6 m) it is not.
+    const std::vector<Math::Aabb> curb{{{3.0F, 0.0F, 4.65F}, {5.2F, 0.9F, 4.8F}}};
+    CHECK_MESSAGE(Struck(Before(0.6F), curb, aside) == kDamage, "[ms-curb]");
+    {
+        StrikeMatch match(With("post"), curb);
+        PW::PlayerInput crouched{.present = 1};
+        crouched.Hold(PW::kHoldCrouch, true);
+        match.Steer(match.shooter, crouched);
+        CHECK_MESSAGE(match.LostTo(Before(0.6F), aside) == 0U, "[ms-curb] crouched behind it");
+        CHECK_MESSAGE(match.Body(match.shooter).crouched != 0, "[ms-curb]");
+    }
+    // A block lower than it: their heights meet.
+    const std::vector<Math::Aabb> step{{{5.05F, 0.0F, 4.9F}, {7.0F, 1.3F, 7.0F}}};
+    CHECK_MESSAGE(Struck({5.3F, 1.3F, 5.2F}, step, {4.6F, 0.0F, 5.15F}) == kDamage, "[ms-block-low]");
     // On the edge of a block two metres high, within its reach and before it.
     const std::vector<Math::Aabb> block{{{5.05F, 0.0F, 4.9F}, {7.0F, 2.0F, 7.0F}}};
     const Math::Vec3 beside{4.6F, 0.0F, 5.15F}, over{5.3F, 2.0F, 5.2F};
@@ -244,6 +259,19 @@ TEST_CASE("world: strikes: it does not begin again before its cooldown is over, 
     CHECK_MESSAGE(match.Stood(match.monster) == begun, "[ms-rooted]");
     match.Run(static_cast<int>(Ticks(0.3)));
     CHECK_MESSAGE(!(match.Stood(match.monster) == begun), "[ms-rooted] then it goes on");
+}
+
+TEST_CASE("world: strikes: it begins again in the very step its cooldown is over, when it thinks in that one") {
+    StrikeMatch match(With("eager"));
+    match.World().GetMut<PW::PlayerCombat>(match.shooter)->hp = 1'000'000;
+    match.Put(match.shooter, Before(0.4F));
+    const std::uint64_t since = match.Begins();
+    REQUIRE(since != 0U);
+    // It began in a thought: so many thoughts later is another one, over the attack.
+    const std::uint64_t ready = since + 14 * Ticks(0.1);
+    REQUIRE(ready > since + Ticks(kWindup) + Ticks(kRecovery));
+    match.World().GetMut<PW::MonsterBrain>(match.monster)->attackReady.at(0) = ready;
+    CHECK_MESSAGE(match.Begins() == ready, "[ms-cooldown-over]");
 }
 
 TEST_CASE("world: strikes: over its attack and in its cooldown, the stalker turns to whom it could strike") {
