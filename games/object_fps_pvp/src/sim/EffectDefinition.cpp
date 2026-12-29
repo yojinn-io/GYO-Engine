@@ -7,6 +7,7 @@
 #include "sim/Records.hpp"
 
 #include <stdexcept>
+#include <utility>
 
 namespace object_fps_pvp::sim {
 
@@ -69,15 +70,18 @@ std::optional<std::vector<std::string>> ParseEffectList(const std::string_view t
     }
 }
 
-std::optional<EffectDefinition> ParseEffect(const std::string_view text, std::string& error) {
-    error.clear();
-    try {
+std::optional<EffectDefinition> ParseEffect(const std::string_view text, data::Refusal& refusal) {
+    return data::ReadOrRefuse(refusal, [&] {
         const auto document = data::ParseDocument(text);
         return EffectTable().Read(data::AsObject(document.Root(), "the effect"), {}, "the effect");
-    } catch (const std::exception& exception) {
-        error = exception.what();
-        return std::nullopt;
-    }
+    });
+}
+
+std::optional<EffectDefinition> ParseEffect(const std::string_view text, std::string& error) {
+    data::Refusal refusal;
+    auto effect = ParseEffect(text, refusal);
+    error = std::move(refusal.detail);
+    return effect;
 }
 
 } // namespace object_fps_pvp::sim

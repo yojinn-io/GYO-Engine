@@ -20,6 +20,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 #include <numbers>
 
 using namespace object_fps_pvp::test;
@@ -109,6 +110,90 @@ TEST_CASE("world: a held input keeps the holds and drops every press; the input'
     REQUIRE(options->codec.decode(reader, read));
     CHECK_MESSAGE(read == every, "[pvp-input-codec] the codec reads back every key");
     CHECK(options->codec.version == 6);
+}
+
+namespace {
+
+// A Client the game did not make: what it sends of its inputs goes through `change` first. Its own World plays them as
+// they were given, so what comes of the change is the Match's alone.
+void SendChanged(K::World& client, const std::function<void(PW::PlayerInput&)>& change) {
+    int changed = 0;
+    for (const auto& entry : client.Resource<N::NetWorldLink>()->registry->inputs) {
+        if (entry->key != K::KeyOf<PW::PlayerInput>()) continue;
+        ++changed;
+        auto& codec = static_cast<N::InputOptions<PW::PlayerInput>*>(const_cast<void*>(entry->options.get()))->codec;
+        codec.encode = [encode = codec.encode, change](N::NetWriter& writer, PW::PlayerInput input) {
+            change(input);
+            encode(writer, input);
+        };
+    }
+    REQUIRE(changed == 1);
+}
+
+} // namespace
+
+TEST_CASE("world: an input with a number that is not finite is dropped at the Match, which goes on for everyone") {
+    struct Bad final {
+        float PW::PlayerInput::* field = nullptr;
+        float value = 0.0F;
+        bool acts = true;  // the bad inputs fire too; else they only turn the body the other player shoots at
+    } bad;
+    constexpr float kNaN = std::numeric_limits<float>::quiet_NaN(), kInfinity = std::numeric_limits<float>::infinity();
+    for (const auto& [name, field] : {std::pair{"forward", &PW::PlayerInput::forward}, std::pair{"right", &PW::PlayerInput::right},
+                                      std::pair{"yaw", &PW::PlayerInput::yaw}, std::pair{"pitch", &PW::PlayerInput::pitch}}) {
+        for (const float value : {kNaN, kInfinity, -kInfinity}) {
+            SUBCASE((std::string(name) + " " + std::to_string(value)).c_str()) { bad = {field, value}; }
+        }
+    }
+    SUBCASE("yaw nan, of a body shot at") { bad = {&PW::PlayerInput::yaw, kNaN, false}; }
+
+    Session session(2, 4);
+    session.Frames(90);
+    K::World& match = session.Match();
+    const K::EntityId sender = PlayerOf(match, 1), other = PlayerOf(match, 2);
+    REQUIRE((sender != 0 && other != 0));
+    match.GetMut<PW::PlayerBody>(sender)->feet = {5, 0, 8};
+    match.GetMut<PW::PlayerBody>(other)->feet = {5, 0, 3};
+    // They look at each other; the other's shot goes at the sender's chest.
+    const PW::PlayerInput looks = Input(0, 0, std::numbers::pi_v<float>);
+    const PW::PlayerInput aims = Input(0, 0, 0, std::atan2(0.4F, 5.0F));
+    const auto firing = [](PW::PlayerInput input) {
+        input.Press(PW::kPressFire, true);
+        return input;
+    };
+    // The bad inputs are marked by a key nothing else here holds.
+    SendChanged(session.Client(0), [bad](PW::PlayerInput& input) {
+        if (input.Held(PW::kHoldReadyToGo)) input.*bad.field = bad.value;
+    });
+    PW::PlayerInput sent = bad.acts ? firing(looks) : looks;
+    sent.Hold(PW::kHoldReadyToGo, true);
+    session.Frames(30, {looks, aims});
+
+    const auto shots = [&](const K::EntityId player) { return match.Get<PW::PlayerCombat>(player)->shots; };
+    const auto unread = [&] {
+        std::uint64_t count = 0;
+        for (const K::EntityId id : match.Keys<N::PeerLedger>()) count += match.Get<N::PeerLedger>(id)->drops[static_cast<std::size_t>(N::ReplicaDrop::Malformed)];
+        return count;
+    };
+    REQUIRE(unread() == 0);
+    const std::uint32_t senderShots = shots(sender), otherShots = shots(other);
+    bool reached = false, turned = false;
+    for (int i = 0; i < 30; ++i) {
+        session.Frame({i < 10 ? sent : looks, i == 5 ? firing(aims) : aims});
+        reached = reached || match.Get<PW::PlayerInput>(sender)->Held(PW::kHoldReadyToGo);
+        const PW::PlayerBody& body = *match.Get<PW::PlayerBody>(sender);
+        turned = turned || !std::isfinite(body.yaw) || !std::isfinite(body.pitch);
+    }
+    CHECK_MESSAGE(!reached, "[pvp-input-finite] none of the bad inputs is played");
+    CHECK_MESSAGE(!turned, "[pvp-input-finite] the body's view stays a direction");
+    CHECK_MESSAGE(shots(sender) == senderShots, "[pvp-input-finite] nor what they press");
+    CHECK_MESSAGE(unread() > 0, "[pvp-input-finite] they are counted as unreadable");
+    CHECK_MESSAGE(shots(other) == otherShots + 1, "[pvp-input-finite-other] the other player plays on");
+    CHECK_MESSAGE(match.Get<PW::ShotRecord>(other)->target == sender, "[pvp-input-finite-other] and hits the sender's body");
+    // The sender is not put out: its next good input is played.
+    session.Frame({firing(looks), aims});
+    session.Frames(20, {looks, aims});
+    CHECK_MESSAGE(shots(sender) == senderShots + 1, "[pvp-input-finite] the good inputs after them are played");
 }
 
 TEST_CASE("world: a HitLog operation the game does not know is refused and leaves the HitLog as it was") {

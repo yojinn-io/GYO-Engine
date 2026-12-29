@@ -37,6 +37,8 @@
 //   picking's hover and press (no hover on a canvas whose focus follows the pointer) (glyphs
 //   drawn into the atlas, as Bevy's text_system does in the main world), the pictures requested, input's
 //   TextInputRequest while a field is edited.
+//   A root none of whose inputs changed keeps its layout and draw list (Design Invariant UI-20): UiComputedNode,
+//   UiNodeReads and UiRootState are world_ui's to write, and what another System does to them may stay.
 //
 // Not in UiSet, picking's UI backend (Bevy's ui_picking):
 //

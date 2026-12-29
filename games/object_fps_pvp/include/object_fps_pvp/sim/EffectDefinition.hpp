@@ -57,5 +57,7 @@ inline constexpr std::int64_t kMostEffectChange = 10'000;
 // Reads an effect file. nullopt with error: the first member that is not what its fields' table says
 // (EffectDefinition.cpp), which the level editor is told of.
 [[nodiscard]] std::optional<EffectDefinition> ParseEffect(std::string_view text, std::string& error);
+// ... with refusal saying which member.
+[[nodiscard]] std::optional<EffectDefinition> ParseEffect(std::string_view text, data::Refusal& refusal);
 
 } // namespace object_fps_pvp::sim

@@ -63,7 +63,7 @@ K::SystemResult JudgeInteractions(K::Query<K::Read<PlayerBody>, K::Read<PlayerCo
         }
         if (!*found) continue;
         if (uses) interacted.Send(Interacted{actor, **found, now});
-        if (picksUp) pickUps.Send(PickUpAsked{actor, **found, now});
+        if (picksUp) pickUps.Send(PickUpAsked{actor, **found});
     }
     return {};
 }

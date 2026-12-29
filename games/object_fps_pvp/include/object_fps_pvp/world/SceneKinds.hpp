@@ -12,6 +12,7 @@
 // registered after the core's registrations, in the table's order, so the core's authority registration numbers and
 // wire ids do not move.
 
+#include "object_fps_pvp/data/Refusal.hpp"
 #include "object_fps_pvp/data/Words.hpp"
 #include "object_fps_pvp/sim/Arena.hpp"
 #include "object_fps_pvp/sim/BodySize.hpp"
@@ -58,20 +59,12 @@ struct SceneTables final {
     ItemTables items;
     std::span<const LootTable> loot;
     std::span<const MonsterSpawn> monsterSpawns;
+    std::span<const UnreadTable> unreadLoot{};
 };
 
-// What keeps a scene file, or one of its objects, from being read.
-struct SceneProblem final {
-    // The object's id. None: the file itself, or an object without an id a scene may give.
-    std::optional<std::uint32_t> object;
-    // The member of the object's data, one inside another behind its name ("respawn.seconds"). It may be one the kind does
-    // not take; empty: no one member.
-    std::string member;
-    // For who makes the level, when the kind has words for it.
-    std::optional<Words> message;
-    // What was wrong, for a log.
-    std::string detail;
-};
+// What keeps a scene file, or one of its objects, from being read. Its member is one of the object's data, or of the
+// object itself ("on.used[0].action").
+using SceneProblem = data::Refusal;
 
 // Reads one object of a scene file of the kind (its data, an object), against the tables it may name. nullopt with
 // problem saying what was wrong (the object it is of is the scene's to say).
@@ -89,12 +82,28 @@ struct SceneSite final {
 struct SceneFault final {
     std::size_t object = 0;
     std::string what;
+    // As SceneProblem's.
+    std::string member{};
+    std::optional<Words> message{};
 };
 
 struct SceneContent;
 // What one object alone cannot tell, once every object of the file is read: whether the one it names is there, how far it
 // is from the others and the map. It also finishes the objects that need one another (their put).
 using SceneLink = std::function<std::optional<SceneFault>(SceneContent& scene, const SceneSite& site)>;
+
+// Something that happens to an object of a kind, and something it does when asked: by the names an "on" writes
+// (scene-format 3.1), with the editor's words for them.
+struct KindEvent final {
+    std::string name;
+    Words label;
+};
+struct KindAction final {
+    std::string name;
+    Words label;
+    // It is done to the player that uses the thing (a search, a page, a way out), so it can only follow from a use.
+    bool usedOnly = false;
+};
 
 struct SceneKind final {
     // Its name (ASCII, as the game's names): an object's "set" in a scene file.
@@ -105,7 +114,15 @@ struct SceneKind final {
     SceneReader readScene;
     // Over the whole file (empty: its objects stand alone).
     SceneLink link{};
+    // It can be used: it has the event "used", and its first action is what that does when nothing is written.
+    bool usable = false;
+    // What else happens to it, and what it does; each in the order its kind's code knows them by (world/Bindings.hpp).
+    std::vector<KindEvent> events{};
+    std::vector<KindAction> actions{};
 };
+
+// The "used" event, of every usable kind.
+[[nodiscard]] const KindEvent& UsedEvent();
 
 // The game's own kinds, in registration order. A test may give its own table to LoadGameContent.
 [[nodiscard]] const std::vector<SceneKind>& SceneKinds();

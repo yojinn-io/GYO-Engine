@@ -1013,6 +1013,12 @@ class CheckedTests(unittest.TestCase):
                              {"name": "c", "command": ["/b/three"]}]}
         mutant = {"command": ["{python}", "check.py"], "then": [["{exe:two}"], ["{exe:one}"], ["{exe:two}"]]}
         self.assertEqual([t["name"] for t in container_run.checked_tests(mutant, tests.get)], ["b", "a"])
+        self.assertEqual([t["name"] for t in container_run.checked_tests(
+            {"target": "three", "other_targets": ["one"]}, tests.get)], ["c", "a"])
+
+    def test_the_time_of_several_executables_is_not_that_of_the_first(self):
+        self.assertEqual([container_run.group(m) for m in ({"target": "a"}, {"target": "a", "other_targets": ["b"]})],
+                         ["a", "a + b"])
 
 
 class FakeRunner:

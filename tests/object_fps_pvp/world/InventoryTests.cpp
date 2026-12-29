@@ -1031,6 +1031,24 @@ TEST_CASE("world: a respawn fills every magazine and takes nothing from the stac
     CHECK_MESSAGE(match.StackIn(a, 3) == std::optional<std::uint32_t>{40}, "[pvp-respawn-no-take] the stacks untouched");
 }
 
+// By the death rules alone, whatever the stage does with the carried items (pvp-stage-item-rules declaration 8.3, J22).
+TEST_CASE("world: a respawn fills the magazines only where the death rules say so") {
+    for (const bool refills : {true, false}) {
+        CAPTURE(refills);
+        auto content = std::make_shared<PW::GameContent>(*ShippedContent());
+        content->rules.stages[Field()].layer.tables.death.refillMagazines = refills;
+        InventoryMatch match(content, Field());
+        const K::EntityId a = match.AddPlayer({5, 0, 3}, 0.0F, {{"nailer_v2", "primary", 9, 0}});
+        PW::PlayerCombat& combat = *match.World().GetMut<PW::PlayerCombat>(a);
+        combat.hp = 0;
+        combat.life = sim::LifeState::Dead;
+        combat.respawnTick = TickOf(match.World()) + 4;
+        match.Run(8);
+        REQUIRE(match.Combat(a).life == sim::LifeState::Alive);
+        CHECK_MESSAGE(match.Rounds(a) == (refills ? 12U : 9U), "[pvp-res-refill] " << match.Rounds(a));
+    }
+}
+
 // ---- The final values
 
 TEST_CASE("world: a shot deals the target's share of its character's health; the respawn gives the character's HP after the rules' death time") {

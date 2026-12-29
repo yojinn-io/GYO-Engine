@@ -55,8 +55,7 @@ struct ResumeFlow final {
     static constexpr bool kInSummary = false;
     ResumeState state;
     EntryCarried carried;
-    std::uint64_t deaths = 0;
-    std::uint64_t deathSeen = 0;
+    MultiDeaths deaths;
     std::uint64_t room = 0;
     std::string savePath;
     world::ReconnectSeconds seconds;
@@ -80,7 +79,7 @@ void ShowStatus(const ResumeFlow& flow, Ui::UiBindings& bindings) {
 
 // The game is over for this Client (EndResume: the entry cleared, the leaving counted, before the screen is left).
 ScreenChange End(const ResumeFlow& flow, std::string why) {
-    return EndResume(flow.savePath, flow.carried.inSave ? std::optional(flow.carried.request) : std::nullopt, flow.deaths, flow.state.atStart, flow.afterStart, std::move(why));
+    return EndResume(flow.savePath, flow.carried, flow.deaths.Recorded(), flow.state.atStart, flow.afterStart, std::move(why));
 }
 
 // An attempt: the game, connected to target as the entry's user, with the entry's request and list (ScreenChange::entry:
@@ -93,7 +92,7 @@ ScreenChange Attempt(const ResumeFlow& flow, N::NetConnectTarget target, const s
     std::optional<EntryCarried> entry;
     if (flow.carried.inSave) entry = flow.carried;
     return ScreenChange{.screen = Screen::MultiGame, .connect = std::move(target), .room = flow.room, .entry = std::move(entry),
-                        .deaths = flow.deaths, .deathSeen = flow.deathSeen, .resume = std::move(resume)};
+                        .deaths = flow.deaths, .resume = std::move(resume)};
 }
 
 // The room's answer to a read (a Gateway's entry): its connect for this user, an attempt; the room gone, its match ended,
@@ -224,10 +223,10 @@ ScreenChange AfterResume(const bool atStart, const ScreenChange& afterStart, std
     return next;
 }
 
-ScreenChange EndResume(const std::string& savePath, const std::optional<std::uint64_t> request, const std::uint64_t deaths, const bool atStart,
+ScreenChange EndResume(const std::string& savePath, const EntryCarried& entry, const std::uint64_t deaths, const bool atStart,
                        const ScreenChange& afterStart, std::string why) {
-    if (request) {
-        const auto written = RewriteSave(savePath, [&](PlayerSave& save) { AbandonEntry(save, *request, deaths); });
+    if (entry.inSave) {
+        const auto written = RewriteSave(savePath, [&](PlayerSave& save) { AbandonEntry(save, entry.request, deaths); });
         if (!written) why += "（記録を書けません: " + SaveText(written.error()) + "）";
     }
     return AfterResume(atStart, afterStart, std::move(why));
@@ -244,7 +243,6 @@ void BuildResume(O::WorldSetup& setup, const ScreenChange& change, const std::st
         ResumeFlow flow;
         flow.state = change.resume.value_or(ResumeState{});
         flow.deaths = change.deaths;
-        flow.deathSeen = change.deathSeen;
         flow.savePath = SavePath(dataDirectory);
         flow.seconds = start.config.reconnect;
         flow.afterStart = start.afterSplash;
@@ -263,7 +261,7 @@ void BuildResume(O::WorldSetup& setup, const ScreenChange& change, const std::st
             // At the start the list is the save's: still the carried list before the receipt was written, in the Match
             // after.
             flow.carried = change.entry.value_or(
-                EntryCarried{save->body.match->request, save->body.match->received ? std::vector<world::CarriedItem>{} : save->body.items, save->body.match->received, true});
+                EntryCarried{save->body.match->request, save->body.match->received ? std::vector<world::CarriedItem>{} : save->body.items, save->body.match->received, true, save->body.match->leg});
         }
         if (!flow.over) {
             if (const auto* room = std::get_if<EntryRoom>(&flow.state.entry.where)) {

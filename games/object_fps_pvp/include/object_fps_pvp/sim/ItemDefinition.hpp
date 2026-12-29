@@ -29,10 +29,13 @@
 // the picture's alone (ItemLook: a Client reads it; another one does not change the play): the colour it is drawn in
 // (optional, mid grey without) and its picture, an id of the asset catalog (optional).
 
+#include "object_fps_pvp/data/Refusal.hpp"
+
 #include "engine/math/linear/Vec3.hpp"
 
 #include <algorithm>
 #include <cstdint>
+#include <map>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -147,12 +150,22 @@ inline constexpr std::uint32_t kWholeWalk = 1000;
 // member may be is its fields' table's (ItemDefinition.cpp), which the level editor is told of. nullopt with error:
 // the first member that is not that, the look's and one no item has (but in ammo) included.
 [[nodiscard]] std::optional<ItemDefinition> ParseItem(std::string_view text, std::string& error);
+// ... with refusal saying which member.
+[[nodiscard]] std::optional<ItemDefinition> ParseItem(std::string_view text, data::Refusal& refusal);
 
 // Reads an item file's look (its id and look only). nullopt with error: as ParseItem.
 [[nodiscard]] std::optional<ItemLook> ParseItemLook(std::string_view text, std::string& error);
 
-// A line id that names two texts among the items' names and descriptions (an item's own two included): the first such
-// line id, or nullopt.
-[[nodiscard]] std::optional<std::string> LineWithTwoTexts(const std::vector<ItemDefinition>& items);
+// The lines of the content's files, in the order the files are read: a line id has one text, whichever file says it.
+class LineTexts final {
+public:
+    // The line the file's member says. What is wrong with it: the id has another text already.
+    [[nodiscard]] std::optional<data::Refusal> Add(const std::string& line, const std::string& text, const std::string& member);
+    // An item's name and description.
+    [[nodiscard]] std::optional<data::Refusal> Add(const ItemDefinition& item);
+
+private:
+    std::map<std::string, std::string> texts_;
+};
 
 } // namespace object_fps_pvp::sim

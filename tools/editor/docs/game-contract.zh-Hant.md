@@ -64,6 +64,8 @@ gyo_<product>-inspect describe <寫到哪個檔>
 | `box` | 3D 裡的盒子。`size`：一個 `size` 欄位的名字、三個 `number` 欄位的名字（寬、高、深），或固定的三個大於 0 的數。`pivot`：位置落在盒子的哪裡，三個 0～1。`color`：一個欄位的名字，或固定的顏色 |
 | `against_wall` | 靠近牆時，背面（−Z）轉向牆 |
 | `fields` | `data` 的每一個成員，照屬性欄要顯示的順序。沒有列出的成員，遊戲不收 |
+| `events` | 選填：這一種會發生的事，每一筆有 `name`（場景檔 `on` 的鍵）與 `label`。沒寫＝沒有 |
+| `actions` | 選填：這一種會做的動作，每一筆有 `name`（`on` 裡的 `action`）與 `label`；`used_only` 是 `true` 時，只能接在 `used` 上，而且一個 `used` 至多一個。沒寫＝沒有。第一個是 `on` 沒寫 `used` 時做的 |
 
 ### 2.3 欄位
 
@@ -96,25 +98,28 @@ gyo_<product>-inspect describe <寫到哪個檔>
 gyo_<product>-inspect check <問的檔> <答的檔>
 ```
 
-**問** `gyo.check_request`：`content` 是內容根；`replace` 是一串 `{"path", "file"}`：讀 `path` 時，改讀 `file`。只收地圖引用的場景檔。
+**問** `gyo.check_request`：`content` 是內容根；`replace` 是一串 `{"path", "file"}`：讀 `path` 時，改讀 `file`。收哪些檔、沒有人提到的檔怎麼辦，見 `data-contract` 第 4 節。
 
 **答** `gyo.check_answer`：
 
 | 成員 | 意思 |
 |---|---|
-| `checked` | `replace` 裡真的讀到、檢查過的 `path`。前面的檔（物品、掉落表…）壞了就輪不到場景，這時不在裡面 |
-| `problems[].path` | 選填：哪個檔。場景的錯一定寫；其他檔的錯，認得出是哪個檔才寫。沒有時工具直接顯示 `detail` |
+| `checked` | `replace` 裡真的讀到底、檢查過的 `path`。前面的檔壞了、輪不到的不在裡面 |
+| `unread` | 選填：因為別的檔壞了，沒有查完的檔或物件（`data-contract` 第 4 節） |
+| `unlisted` | 選填：`replace` 裡種類認得、但沒有任何總清單或地圖提到的 `path`。沒有查，也不在 `checked` 裡 |
+| `problems[].path` | 選填：哪個檔。場景的錯一定寫；其他檔的錯，認得出是哪個檔才寫，只認得出資料夾時寫資料夾。沒有時工具直接顯示 `detail` |
 | `problems[].object` | 選填：場景裡那個東西的編號 |
 | `problems[].member` | 選填：哪一欄。`group` 裡面用 `.`，例 `respawn.seconds`。可以是說明檔沒有的名字：遊戲說「不收這個成員」時，指的就是它 |
 | `problems[].message` | 選填：給作者看的一句。沒有時由工具說一句通用的 |
 | `problems[].detail` | 遊戲原本的英文訊息，不含檔名 |
 
 - 列出**每一個**讀不進的物件，但一個物件最多一條：讀到它的第一個錯就換下一個。修好之後再檢查，才看得到它的下一個錯。
+- 物件之間的檢查（例：傳送門通往的房間在不在），要等場景的每個物件都讀得進才做，一次只說第一個。
 - 場景檔本身壞了（不是 JSON、`version` 不對）也算檢查過：`checked` 裡有它，`problems` 有一條沒有 `object` 的。
 
 結束碼：0＝檢查跑完了，有沒有問題看答的檔；1＝沒跑成，不寫答的檔，原因在 stderr；2＝參數或問的檔不對。
 
-工具的用法：`checked` 有這個場景、`problems` 沒有它的錯，才寫進遊戲讀的那一份。
+工具的用法：`checked` 有這個檔、`problems` 沒有它的錯，才寫進遊戲讀的那一份。`unread`、`unlisted` 裡的，和三處都沒有的，留成草稿。
 
 ## 4. 從某處開始玩
 

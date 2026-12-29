@@ -1,17 +1,21 @@
 #include "object_fps_pvp/world/MonsterMind.hpp"
 
 #include "object_fps_pvp/sim/CombatRules.hpp"
+#include "object_fps_pvp/sim/GroundDirection.hpp"
+#include "object_fps_pvp/sim/MeleeAttack.hpp"
 #include "object_fps_pvp/sim/Movement.hpp"
 #include "object_fps_pvp/sim/PlanarMovement.hpp"
 #include "object_fps_pvp/world/FinalStats.hpp"
 #include "object_fps_pvp/world/GameSystems.hpp"
 #include "object_fps_pvp/world/GroundItems.hpp"
+#include "object_fps_pvp/world/MonsterStrike.hpp"
 #include "object_fps_pvp/world/Sight.hpp"
 #include "object_fps_pvp/world/WalkBody.hpp"
 #include "world/Overloaded.hpp"
 #include "world/Wielding.hpp"
 
 #include "engine/authority/Registrations.hpp"
+#include "engine/base/Assert.hpp"
 #include "engine/base/Result.hpp"
 #include "engine/math/scalar/Angle.hpp"
 #include "engine/rollback/Registrations.hpp"
@@ -19,9 +23,11 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstddef>
 #include <limits>
 #include <numbers>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <variant>
 #include <vector>
@@ -61,6 +67,8 @@ void HashValue(K::Hasher& h, const MonsterBrain& v) {
     if (v.lastKnown) HashPlace(h, *v.lastKnown);
     HashFlag(h, v.heard);
     HashFlag(h, v.hurt);
+    HashValue(h, static_cast<std::uint64_t>(v.attackReady.size()));
+    for (const std::uint64_t ready : v.attackReady) HashValue(h, ready);
 }
 
 void HashValue(K::Hasher& h, const MonsterIntent& v) {
@@ -84,14 +92,9 @@ constexpr float kFullTurn = 2.0F * std::numbers::pi_v<float>;
 // How far over the ground its legs come before it has come forward: more than a body pressed at a wall trembles by.
 constexpr float kProgressMetres = 0.05F;
 
-float OverGround(const Math::Vec3& from, const Math::Vec3& to) { return std::hypot(to.x - from.x, to.z - from.z); }
+using sim::OverGround;
+using sim::YawTo;
 bool Arrived(const Math::Vec3& feet, const Math::Vec3& place) { return OverGround(feet, place) <= sim::kArriveMetres; }
-// The yaw from one place to another (0 looks at +Z and turns toward +X); none for one right over the other.
-std::optional<float> YawTo(const Math::Vec3& from, const Math::Vec3& to) {
-    const float x = to.x - from.x, z = to.z - from.z;
-    if (x == 0.0F && z == 0.0F) return std::nullopt;
-    return std::atan2(x, z);
-}
 
 // ---- What it perceives
 
@@ -213,6 +216,8 @@ Base::Result<void, P::Physics3dError> Look(const Walls& walls, const GameRules& 
 MonsterIntent IntentOf(const sim::BrainDecision& decision, const MonsterBrain& mind, const MonsterIntent& before) {
     const auto toLastKnown = [&](const MonsterAim aim) { return mind.lastKnown ? MonsterIntent{.aim = aim, .place = *mind.lastKnown} : MonsterIntent{}; };
     return std::visit(Overloaded{[](const sim::Stand&) { return MonsterIntent{}; },
+                                 // Turned as it is until the attack is over: who steps aside in its windup is not struck.
+                                 [](const sim::Attack&) { return MonsterIntent{}; },
                                  [&](const sim::GoTo& go) {
                                      if (go.place == sim::BrainPlace::LastKnown) return toLastKnown(MonsterAim::Go);
                                      return MonsterIntent{.aim = MonsterAim::Go, .place = mind.home, .yaw = mind.homeYaw};
@@ -225,7 +230,7 @@ MonsterIntent IntentOf(const sim::BrainDecision& decision, const MonsterBrain& m
                       decision.action);
 }
 
-using Thinkers = K::Query<K::Write<MonsterBrain>, K::Write<MonsterIntent>, K::Read<MonsterFooting>, K::Read<MonsterBody>, K::Read<MonsterHealth>,
+using Thinkers = K::Query<K::Write<MonsterBrain>, K::Write<MonsterIntent>, K::Write<MonsterAct>, K::Read<MonsterFooting>, K::Read<MonsterBody>, K::Read<MonsterHealth>,
                           K::Read<CharacterKindId>>;
 
 K::SystemResult ThinkMonsters(Thinkers thinkers, Seen players, Walls walls, K::Res<GameRules> rules, K::Res<MatchInfo> info, K::Res<WT::Tick> tick,
@@ -234,7 +239,7 @@ K::SystemResult ThinkMonsters(Thinkers thinkers, Seen players, Walls walls, K::R
     const auto nanos = static_cast<std::uint64_t>(time->delta);
     if (nanos == 0 || !IsPlaying(*info, now)) return {};
     std::optional<P::Physics3dError> failure;
-    thinkers.ForEach([&](const K::EntityId id, K::Mut<MonsterBrain> cell, K::Mut<MonsterIntent> intent, const MonsterFooting& footing,
+    thinkers.ForEach([&](const K::EntityId id, K::Mut<MonsterBrain> cell, K::Mut<MonsterIntent> intent, K::Mut<MonsterAct> act, const MonsterFooting& footing,
                          const MonsterBody& body, const MonsterHealth& health, const CharacterKindId& kindId) {
         const sim::Brain& brain = rules->brains[cell.Read().brain];
         if (failure || !health.Alive() || (now + id) % sim::TicksFor(brain.thinkSeconds, nanos) != 0) return;
@@ -244,13 +249,25 @@ K::SystemResult ThinkMonsters(Thinkers thinkers, Seen players, Walls walls, K::R
             failure = std::move(looked).error();
             return;
         }
+        // What it hears meanwhile it is told of once it is over.
+        if (PhaseOf(kind, act.Read(), now, nanos) != AttackPhase::None) return;
         sim::BrainFacts facts{.tick = now, .stepNanos = nanos};
         facts.hasTarget = mind.target != 0;
         facts.seesTarget = mind.seesTarget;
         facts.seenTick = mind.seenTick;
         if (facts.hasTarget && mind.lastKnown) {
-            const float both = kind.bodySize.radius + KindOf(*rules, *players.Get<CharacterKindId>(mind.target)).bodySize.radius;
-            facts.targetDistance = std::max(OverGround(body.feet, *mind.lastKnown) - both, 0.0F);
+            sim::UprightBody target = UprightOf(KindOf(*rules, *players.Get<CharacterKindId>(mind.target)), *players.Get<PlayerBody>(mind.target));
+            // (Seen, that is where it is.)
+            target.feet = *mind.lastKnown;
+            facts.targetDistance = sim::GapBetween(UprightOf(kind, body), target);
+            if (facts.seesTarget) {
+                auto ready = ReadyAttacks(walls, kind, mind.attackReady, body, target, now);
+                if (!ready) {
+                    failure = std::move(ready).error();
+                    return;
+                }
+                facts.readyAttacks = std::move(*ready);
+            }
         }
         facts.healthShare = static_cast<float>(health.hp) / static_cast<float>(kind.stats.maximumHp);
         facts.heard = std::exchange(mind.heard, false);
@@ -261,6 +278,7 @@ K::SystemResult ThinkMonsters(Thinkers thinkers, Seen players, Walls walls, K::R
         const sim::BrainDecision decision = sim::Decide(brain, mind.standing, facts);
         mind.standing = decision.standing;
         *intent = IntentOf(decision, mind, intent.Read());
+        if (const auto* attack = std::get_if<sim::Attack>(&decision.action)) BeginAttack(kind, attack->name, now, nanos, mind.attackReady, act);
     });
     if (failure) return PhysicsFailed(*failure);
     return {};
@@ -373,7 +391,7 @@ void RegisterMonsterMinds(O::WorldSetup& setup) {
     RB::RollbackEntry(setup).SkipDuringResimulation(walk);
     r.AddSystem<&WalkMonsters>(std::move(walk));
     // Before what moves the shooter and what is in its hand: it hears the shot from where, and of what, it was.
-    K::SystemOptions sense = FixedSystem("SenseMonsters", std::string(O::DefaultSchedules::postUpdate), {JudgeShotsSystem{}}, networked);
+    K::SystemOptions sense = FixedSystem("SenseMonsters", std::string(O::DefaultSchedules::postUpdate), {StrikePlayersSystem{}}, networked);
     sense.mounts.front().before = {RespawnPlayersSystem{}, ItemMoveSet{}};
     RB::RollbackEntry(setup).SkipDuringResimulation(sense);
     r.AddSystem<&SenseMonsters>(std::move(sense));

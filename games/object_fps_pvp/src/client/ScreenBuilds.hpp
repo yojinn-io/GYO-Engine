@@ -49,6 +49,9 @@ void PutPageRoot(PageRoots& roots, K::EntityId id, GYO::Engine::Asset::Handle<GY
                  GYO::Engine::Ui::UiBindings bindings, K::EntityId camera = kScreenCamera, std::int32_t order = 0);
 void TakePageRoot(PageRoots& roots, K::EntityId id);
 
+// A multiplayer game's entry not handed in yet, under a request of its own.
+[[nodiscard]] EntryCarried NewEntry();
+
 // The screen entered for change, coming from the screen from (save-loadout declaration 6.3 point 1): a multiplayer game
 // without an entry takes one from the save (its carried list, under a new request); a save that does not read keeps the
 // player out: back to the room or the lobby it came from (the menu otherwise), with why. Any other change as it is.
@@ -155,11 +158,11 @@ void BuildResume(O::WorldSetup& setup, const ScreenChange& change, const std::st
 // or --connect's game) when the flow began at the start (afterStart: ClientStart::afterSplash), else the lobby; status:
 // why.
 [[nodiscard]] ScreenChange AfterResume(bool atStart, const ScreenChange& afterStart, std::string status);
-// The game of a ResumeMatch is over (judged ended, given up or cancelled): before the screen is left, the save's entry (request;
-// none: the save has nothing of the game, and is not written) is
-// cleared and the leaving counted in one write (AbandonEntry: request, the game's deaths); then AfterResume with why (and
+// The game of a ResumeMatch is over (judged ended, given up or cancelled): before the screen is left, its entry in the save (none there:
+// the save has nothing of the game, and is not written) is
+// cleared and the leaving counted in one write (AbandonEntry, with the game's deaths that are in the record); then AfterResume with why (and
 // the write's failure when it failed: the entry stays then, and the next start joins again).
-[[nodiscard]] ScreenChange EndResume(const std::string& savePath, std::optional<std::uint64_t> request, std::uint64_t deaths, bool atStart,
+[[nodiscard]] ScreenChange EndResume(const std::string& savePath, const EntryCarried& entry, std::uint64_t deaths, bool atStart,
                                      const ScreenChange& afterStart, std::string why);
 
 // The device id file in the player's directory.

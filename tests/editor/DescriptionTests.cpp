@@ -2,6 +2,7 @@
 // of values the description asks for, a new thing's values, and the text in both languages.
 #include "editor/foundation/Description.hpp"
 #include "editor/foundation/GameProgram.hpp"
+#include "editor/foundation/Play.hpp"
 #include "editor/foundation/Values.hpp"
 
 #include "TestSupport.hpp"
@@ -80,8 +81,10 @@ TEST_CASE("the contract's examples read, or do not, as its list says") {
             CHECK(ParseDescription(text).has_value() == *one.Find("reads")->AsBool());
         } else if (format == "gyo.check_answer") {
             CHECK(ParseCheckAnswer(text).has_value() == *one.Find("reads")->AsBool());
+        } else if (format == "gyo.play_answer") {
+            CHECK(ParsePlayAnswer(text).has_value() == *one.Find("reads")->AsBool());
         } else {
-            CHECK((format == "gyo.check_request" || format == "gyo.play_request" || format == "gyo.play_answer"));
+            CHECK((format == "gyo.check_request" || format == "gyo.play_request"));
             continue; // the game reads it
         }
         ++read;

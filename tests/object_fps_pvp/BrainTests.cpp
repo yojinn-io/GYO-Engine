@@ -73,20 +73,27 @@ TEST_CASE("PvP brains: the shipped stalker reads: calm, a search of two steps, a
     CHECK(brain->hearing == 1.0F);
     std::vector<std::string> names;
     for (const BrainState& state : brain->states) names.push_back(state.name);
-    REQUIRE(names == (std::vector<std::string>{"calm", "search", "walk", "look", "hunt", "face", "chase"}));
+    REQUIRE(names == (std::vector<std::string>{"calm", "search", "walk", "look", "hunt", "slam", "face", "chase"}));
     const BrainState &calm = brain->states[0], &search = brain->states[1], &walk = brain->states[2], &look = brain->states[3], &hunt = brain->states[4],
-                     &face = brain->states[5], &chase = brain->states[6];
+                     &slam = brain->states[5], &face = brain->states[6], &chase = brain->states[7];
     CHECK_MESSAGE(calm.action == BrainAction{GoTo{BrainPlace::Home}}, "[mm-read]");
     CHECK_MESSAGE(calm.to.front() == (BrainTransition{4, {{BrainConditionKind::SeesTarget, 0.0}}}), "[mm-read]");
     CHECK_MESSAGE((search.kind == BrainStateKind::Steps && search.inner == std::vector<std::uint32_t>{2, 3}), "[mm-read] its steps");
     CHECK_MESSAGE((walk.level == 1U && walk.parent == std::optional<std::uint32_t>{1}), "[mm-read] where a step is");
     CHECK_MESSAGE(walk.to.at(1) == (BrainTransition{3, {{BrainConditionKind::Stuck, 1.0}}}), "[mm-read] a value");
     CHECK_MESSAGE(look.action == BrainAction{LookAround{1.0F}}, "[mm-read]");
-    CHECK_MESSAGE((hunt.kind == BrainStateKind::Choices && hunt.inner == std::vector<std::uint32_t>{5, 6}), "[mm-read] its choices");
+    CHECK_MESSAGE((hunt.kind == BrainStateKind::Choices && hunt.inner == std::vector<std::uint32_t>{5, 6, 7}), "[mm-read] its choices");
+    CHECK_MESSAGE(slam.action == BrainAction{Attack{"slam"}}, "[ms-brain-read]");
+    CHECK_MESSAGE(slam.when.back() == (BrainCondition{BrainConditionKind::AttackReady, 0.0, "slam"}), "[ms-brain-read]");
     CHECK_MESSAGE((face.score == BrainScore{2.0F, {}} && face.when.size() == 1U), "[mm-read]");
     CHECK_MESSAGE((chase.action == BrainAction{GoTo{BrainPlace::LastKnown}} && chase.when.empty()), "[mm-read]");
     CHECK_MESSAGE(Moves(*brain), "[mm-moves]");
     CHECK_MESSAGE(!Moves(Read(Standing("a"))), "[mm-moves] one that only stands");
+    const Brain rooted = Read(R"({"name": "a", "do": {"action": "attack", "attack": "bite"}, "to": [)" + To("b", Is("attack_ready", R"("attack": "spit")")) +
+                              "]}, " + Standing("b"));
+    CHECK_MESSAGE(!Moves(rooted), "[ms-brain-legs] an attack takes none");
+    CHECK_MESSAGE(AttacksOf(rooted) == (std::vector<std::string>{"bite", "spit"}), "[ms-brain-attacks] what it does and what it asks");
+    CHECK_MESSAGE(AttacksOf(*brain) == (std::vector<std::string>{"slam", "slam"}), "[ms-brain-attacks] a choice's when too");
 }
 
 TEST_CASE("PvP brains: each thing a brain may not say is refused, naming the state") {
@@ -131,6 +138,8 @@ TEST_CASE("PvP brains: each thing a brain may not say is refused, naming the sta
     action(R"({"action": "face_target", "turns": 1})", "face_target takes no 'turns'");
     action(R"({"action": "look_around"})", "missing member turns");
     action(R"({"action": "look_around", "turns": 0})", "turns is not a finite positive number");
+    action(R"({"action": "attack"})", "missing member attack");
+    action(R"({"action": "attack", "attack": "slam", "to": "home"})", "attack takes no 'to'");
     // A to and its conditions.
     states(Standing("a", To("ghost", Is("heard"))), "state 'a': its to 'ghost' is no state");
     states(Standing("a", R"({"state": "a"})"), "state 'a': missing member when");
@@ -141,6 +150,8 @@ TEST_CASE("PvP brains: each thing a brain may not say is refused, naming the sta
     states(Standing("a", To("a", Is("in_state"))), "missing member seconds");
     states(Standing("a", To("a", Is("in_state", R"("seconds": 0)"))), "in_state.seconds is not a finite positive number");
     states(Standing("a", To("a", Is("target_within", R"("metres": -1)"))), "target_within.metres is not a finite positive number");
+    states(Standing("a", To("a", Is("attack_ready"))), "missing member attack");
+    states(Standing("a", To("a", Is("attack_ready", R"("attack": 1)"))), "attack_ready.attack");
     states(Standing("a", To("a", Is("arrived"))), "condition 'arrived' is only asked of a state that goes");
     states(R"({"name": "a", "steps": [)" + Standing("b") + R"(], "to": [)" + To("a", Is("stuck", R"("seconds": 1)")) + "]}",
            "condition 'stuck' is only asked of a state that goes");
@@ -320,6 +331,11 @@ TEST_CASE("PvP brains: each condition holds when what it asks is so, and not bef
     CHECK_MESSAGE(within(0.5F, true), "[mm-condition] target_within");
     CHECK_MESSAGE(!within(0.51F, true), "[mm-condition] target_within");
     CHECK_MESSAGE(!within(0.5F, false), "[mm-condition] target_within: it must see it");
+    const auto ready = [&](const char* attack) {
+        return holds(Is("attack_ready", R"("attack": "slam")"), [&](BrainFacts& f) { f.readyAttacks = {"poke", attack}; });
+    };
+    CHECK_MESSAGE(ready("slam"), "[ms-brain-ready]");
+    CHECK_MESSAGE(!ready("kick"), "[ms-brain-ready] others are");
     CHECK_MESSAGE(holds(Is("arrived"), [](BrainFacts& f) { f.atHome = true; }), "[mm-condition]");
     CHECK_MESSAGE(!holds(Is("arrived"), [](BrainFacts& f) { f.atLastKnown = true; }), "[mm-condition] somewhere else");
     const auto stuck = [&](const std::uint64_t progress, const bool there = false) {

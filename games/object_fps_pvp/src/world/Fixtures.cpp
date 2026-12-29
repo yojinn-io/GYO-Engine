@@ -1,5 +1,6 @@
 #include "object_fps_pvp/world/Fixtures.hpp"
 
+#include "object_fps_pvp/world/Bindings.hpp"
 #include "object_fps_pvp/world/Components.hpp"
 #include "object_fps_pvp/world/Containers.hpp"
 #include "object_fps_pvp/world/ContentHash.hpp"
@@ -7,6 +8,8 @@
 #include "object_fps_pvp/world/Interaction.hpp"
 #include "object_fps_pvp/world/Loot.hpp"
 #include "object_fps_pvp/world/PvpWorld.hpp"
+#include "object_fps_pvp/world/Switches.hpp"
+#include "world/ContentReading.hpp"
 #include "world/Placeables.hpp"
 
 #include "engine/authority/Registrations.hpp"
@@ -170,9 +173,7 @@ struct ChestFields final {
 };
 
 std::uint32_t ReadLootTable(const std::string& id, const std::string& at, const SceneTables& tables) {
-    const std::optional<std::uint32_t> table = FindLootTable(tables.loot, id);
-    if (!table) throw std::runtime_error(at + " '" + id + "' is no loot table's id");
-    return *table;
+    return LootTableNamed(tables.loot, tables.unreadLoot, id, at + " '" + id + "' is no loot table's id");
 }
 
 std::optional<std::string> MoreThanItsSlots(const ChestFields& read, const SceneTables& tables) {
@@ -243,7 +244,35 @@ std::optional<SceneData> ReadDeploy(const Json::ObjectView& data, const SceneTab
     });
 }
 
-// The authority, FixedUpdate/PostUpdate after JudgeInteractions: each Interacted whose target is a gate sets its
+// color_on: its color while it is on (the picture's: not in the digest). starts_on: how it stands at first, which is no
+// change: it sends no event.
+struct SwitchFields final {
+    FixtureFields fixture;
+    Math::Vec3 colorOn{};
+    bool startsOn = false;
+};
+
+const FieldTable<SwitchFields>& SwitchTable() {
+    static const FieldTable<SwitchFields> table =
+        FieldTable<SwitchFields>()
+            .Part(&SwitchFields::fixture, FixtureTable({0.2, 0.3, 0.1}, {0.35, 0.35, 0.35}))
+            .Color("color_on", &SwitchFields::colorOn, {"オンの色", "Color when on"}, {0.3, 0.85, 0.4})
+            .Boolean("starts_on", &SwitchFields::startsOn, {"最初からオン", "Starts on"}, false);
+    return table;
+}
+
+std::optional<SceneData> ReadSwitch(const Json::ObjectView& data, const SceneTables& tables, SceneProblem& problem) {
+    return ReadObject(SwitchTable(), data, tables, "a switch", problem, [](const SwitchFields& read) {
+        SceneData scene = FixtureObject("gyo.object_fps_pvp.switch/1", read.fixture, SwitchState{static_cast<std::uint8_t>(read.startsOn ? 1 : 0)});
+        scene.put = [put = std::move(scene.put), light = SwitchLight{read.colorOn}](K::World& world, const K::EntityId entity) {
+            put(world, entity);
+            world.Insert(entity, light);
+        };
+        return scene;
+    });
+}
+
+// The authority, FixedUpdate/PostUpdate after RunBindings: each Act whose target is a gate sets its
 // player off, by the team rule's departure rule (cutscene product-deploy-shot J22, R1 B). Each: the player that used the
 // gate is given a DepartureRecord naming it, once (the record is the one fact: a settled player is gone with it, so
 // coming again he sets off anew; a player in a vacant seat keeps it). Together: its user is kept in Departures (once;
@@ -252,7 +281,7 @@ std::optional<SceneData> ReadDeploy(const Json::ObjectView& data, const SceneTab
 // the first gate). The players counted are the connected ones (a player in a vacant seat is not: its user is away and
 // does not hold the others). Every gate says how many of them have set off; when one at least is counted and all of
 // them have, the leg ends (LegEnd, once).
-K::SystemResult CountDepartures(K::MessageReader<Interacted> interacted, K::Query<K::Read<DeployGate>, K::Write<DeployState>> gates,
+K::SystemResult CountDepartures(K::MessageReader<Act> acts, K::Query<K::Read<DeployGate>, K::Write<DeployState>> gates,
                                 K::Query<K::Read<Owner>, K::Read<PlayerBody>> players, K::Res<SeatedPlayers> seated,
                                 K::ResMut<Departures> departures, K::ResMut<LegEnd> leg, K::Res<GameRules> rules,
                                 K::Query<K::Read<DepartureRecord>> departed,
@@ -261,13 +290,13 @@ K::SystemResult CountDepartures(K::MessageReader<Interacted> interacted, K::Quer
     const bool together = rules->tables.departure.together;
     // Each: the players set off in this step (the commands apply after the System).
     std::set<K::EntityId> setOff;
-    for (const Interacted* used : interacted.Read()) {
-        if (!gates.Contains(used->target)) continue;
-        usedGate = used->target;
-        const Owner* owner = players.Get<Owner>(used->actor);
+    for (const Act* act : acts.Read()) {
+        if (!gates.Contains(act->target)) continue;
+        usedGate = act->target;
+        const Owner* owner = players.Get<Owner>(act->actor);
         if (!together) {
-            if (owner != nullptr && !departed.Contains(used->actor) && setOff.insert(used->actor).second) {
-                records.Insert(used->actor, DepartureRecord{used->target});
+            if (owner != nullptr && !departed.Contains(act->actor) && setOff.insert(act->actor).second) {
+                records.Insert(act->actor, DepartureRecord{act->target});
             }
             continue;
         }
@@ -304,10 +333,13 @@ Placeable PlaceableStash() { return PlaceableFixture({"倉庫", "Stash"}, "stash
 Placeable PlaceableDeploy() { return PlaceableFixture({"出発口", "Departure point"}, "deploy", 501, false, DeployTable().Notes()); }
 Placeable PlaceableExtract() { return PlaceableFixture({"撤離地点", "Extraction point"}, "extract", 601, false, ExtractTable().Notes()); }
 Placeable PlaceableChest() { return PlaceableFixture({"宝箱", "Chest"}, "chest", 801, true, ChestTable().Notes()); }
+Placeable PlaceableSwitch() { return PlaceableFixture({"スイッチ", "Switch"}, "switch", 1001, true, SwitchTable().Notes()); }
 
 SceneKind MerchantsKind() {
     SceneKind kind;
     kind.name = kMerchantsKind;
+    kind.usable = true;
+    kind.actions = {{"talk", {"話す", "Talk"}, true}};
     kind.build = [](O::WorldSetup& setup) {
         setup.Registrar().Component<MerchantStand>({.name = "MerchantStand"});
     };
@@ -318,6 +350,8 @@ SceneKind MerchantsKind() {
 SceneKind StashKind() {
     SceneKind kind;
     kind.name = kStashKind;
+    kind.usable = true;
+    kind.actions = {{"open_stash", {"倉庫を開く", "Open the stash"}, true}};
     kind.build = [](O::WorldSetup& setup) {
         setup.Registrar().Component<StashChest>({.name = "StashChest"});
     };
@@ -328,6 +362,8 @@ SceneKind StashKind() {
 SceneKind DeployKind() {
     SceneKind kind;
     kind.name = kDeployKind;
+    kind.usable = true;
+    kind.actions = {{"deploy", {"出発する", "Set off"}, true}};
     kind.build = [](O::WorldSetup& setup) {
         K::Registrar& r = setup.Registrar();
         r.Component<DeployGate>({.name = "DeployGate"});
@@ -338,7 +374,7 @@ SceneKind DeployKind() {
         // It writes DepartureRecord, decision data that does not roll back: like the pickup (world/MoveItems.cpp) it is
         // truly never resimulated (the Match does not roll back, a Client does not run it), and says so for AU-E6.
         K::SystemOptions count =
-            FixedSystem("CountDepartures", std::string(O::DefaultSchedules::postUpdate), {JudgeInteractionsSystem{}}, Networked(setup));
+            FixedSystem("CountDepartures", std::string(O::DefaultSchedules::postUpdate), {RunBindingsSystem{}}, Networked(setup));
         RB::RollbackEntry(setup).SkipDuringResimulation(count);
         r.AddSystem<&CountDepartures>(std::move(count));
         setup.Prepare([](K::World& world) -> GYO::Engine::Base::Result<void, O::OrchestrationError> {
@@ -353,6 +389,8 @@ SceneKind DeployKind() {
 SceneKind ExtractsKind() {
     SceneKind kind;
     kind.name = kExtractsKind;
+    kind.usable = true;
+    kind.actions = {{"extract", {"撤離する", "Extract"}, true}};
     // Its component is JudgeRounds', which ends rounds on an arena without a point too (RegisterRoundEnd).
     kind.build = [](O::WorldSetup&) {};
     kind.readScene = &ReadExtract;
@@ -362,9 +400,24 @@ SceneKind ExtractsKind() {
 SceneKind ChestsKind() {
     SceneKind kind;
     kind.name = kChestsKind;
+    kind.usable = true;
+    kind.actions = {{"search", {"調べる", "Search"}, true}};
     // Its components and what fills it are the core's (RegisterLootChests): the search asks every World for them.
     kind.build = [](O::WorldSetup&) {};
     kind.readScene = &ReadChest;
+    return kind;
+}
+
+SceneKind SwitchesKind() {
+    SceneKind kind;
+    kind.name = kSwitchesKind;
+    kind.usable = true;
+    // In SwitchEvent's and SwitchAction's order.
+    kind.events = {{"turned_on", {"オンになった", "Turned on"}}, {"turned_off", {"オフになった", "Turned off"}}};
+    kind.actions = {{"toggle", {"切り替える", "Toggle"}}, {"turn_on", {"オンにする", "Turn on"}}, {"turn_off", {"オフにする", "Turn off"}}};
+    // Its components and what turns it are the core's (RegisterSwitches), as a chest's.
+    kind.build = [](O::WorldSetup&) {};
+    kind.readScene = &ReadSwitch;
     return kind;
 }
 

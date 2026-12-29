@@ -198,9 +198,8 @@ std::optional<std::vector<std::string>> ParseItemList(const std::string_view tex
     }
 }
 
-std::optional<ItemDefinition> ParseItem(const std::string_view text, std::string& error) {
-    error.clear();
-    try {
+std::optional<ItemDefinition> ParseItem(const std::string_view text, data::Refusal& refusal) {
+    return data::ReadOrRefuse(refusal, [&] {
         ItemFields read = ReadItemFile(text);
         ItemDefinition item;
         item.id = std::move(read.id);
@@ -214,10 +213,14 @@ std::optional<ItemDefinition> ParseItem(const std::string_view text, std::string
         if (read.use) item.take = TakeOf(std::move(read.use->take));
         item.ground = read.ground;
         return item;
-    } catch (const std::exception& exception) {
-        error = exception.what();
-        return std::nullopt;
-    }
+    });
+}
+
+std::optional<ItemDefinition> ParseItem(const std::string_view text, std::string& error) {
+    data::Refusal refusal;
+    auto item = ParseItem(text, refusal);
+    error = std::move(refusal.detail);
+    return item;
 }
 
 std::optional<ItemLook> ParseItemLook(const std::string_view text, std::string& error) {
@@ -235,18 +238,18 @@ std::optional<ItemLook> ParseItemLook(const std::string_view text, std::string& 
     }
 }
 
-std::optional<std::string> LineWithTwoTexts(const std::vector<ItemDefinition>& items) {
-    std::map<std::string, std::string> texts;
-    // A line id met before with another text.
-    const auto conflicts = [&](const ItemLine& line) {
-        const auto [found, fresh] = texts.try_emplace(line.line, line.text);
-        return !fresh && found->second != line.text;
-    };
-    for (const ItemDefinition& item : items) {
-        if (conflicts(item.name)) return item.name.line;
-        if (item.description && conflicts(*item.description)) return item.description->line;
-    }
-    return std::nullopt;
+std::optional<data::Refusal> LineTexts::Add(const std::string& line, const std::string& text, const std::string& member) {
+    const auto [found, fresh] = texts_.try_emplace(line, text);
+    if (fresh || found->second == text) return std::nullopt;
+    return data::Refusal{.member = member + ".line",
+                         .message = data::Words{"同じ台詞IDの別の文があります", "Another text has this line id"},
+                         .detail = "the line '" + line + "' has another text in another place"};
+}
+
+std::optional<data::Refusal> LineTexts::Add(const ItemDefinition& item) {
+    auto wrong = Add(item.name.line, item.name.text, "name");
+    if (!wrong && item.description) wrong = Add(item.description->line, item.description->text, "description");
+    return wrong;
 }
 
 } // namespace object_fps_pvp::sim
