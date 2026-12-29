@@ -36,7 +36,14 @@ constexpr float kBehindAll = 1000.0F;
 // The moment of the round that is shown (none: nothing yet).
 struct ShownMoment final {
     std::optional<float> progress;
+    double limitSeconds = 1.0;
 };
+
+// The leg's time limit (1 without one: the moment stays 0, so any does).
+double LimitSecondsOf(const ClientView& sim) noexcept {
+    if (!sim.limitTick || *sim.limitTick <= sim.startTick || sim.stepNanoseconds == 0) return 1.0;
+    return static_cast<double>(*sim.limitTick - sim.startTick) * static_cast<double>(sim.stepNanoseconds) / 1e9;
+}
 
 // The material as its file gives it, with the numbers of a moment.
 std::shared_ptr<const R::Material3d> WithNumbers(R::Material3d material, std::vector<present::SkyNumbers> numbers) {
@@ -56,6 +63,8 @@ K::SystemResult ShowSkyBox(K::Res<ClientSky> sky, K::Res<ClientView> sim, K::Res
         place->translation = camera.Read().translation + Math::Rotate(camera.Read().rotation, {0.0F, 0.0F, kBehindAll});
     }
     const float progress = MomentNow(*sim, *timeUp);
+    // After the limit the Match may be on its next leg already, whose limit is not this sky's.
+    if (!timeUp->since) shown->limitSeconds = LimitSecondsOf(*sim);
     if (shown->progress == progress) return {};
     // One whose shader or picture did not load is never complete: the box stays unseen, and the clear colour shows.
     if (!shown->progress && !view->Ready({sky->material}).complete) return {};
@@ -65,8 +74,7 @@ K::SystemResult ShowSkyBox(K::Res<ClientSky> sky, K::Res<ClientView> sim, K::Res
     auto layers = drawn.GetMut<R::RenderLayers>(kSkyBox);
     if (!on || !layers) return {};
     if (!shown->progress) layers->mask = 1U << kWorldLayer;
-    const present::SkyMoment moment = present::MomentOf(sky->course, sky->afterLimit, progress);
-    on->material = WithNumbers(*material, present::NumbersAt(moment.looks, moment.place));
+    on->material = WithNumbers(*material, present::NumbersAt(sky->course, sky->afterLimit, progress, shown->limitSeconds));
     shown->progress = progress;
     return {};
 }

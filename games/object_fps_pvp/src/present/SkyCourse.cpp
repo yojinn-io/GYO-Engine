@@ -18,6 +18,34 @@ template <typename Entry> CoursePlace PlaceAmong(const std::span<const Entry> en
     return {from, to, (progress - entries[from].at) / (entries[to].at - entries[from].at)};
 }
 
+// A look and when it is, in seconds from the round's start.
+struct TimedLook final {
+    double at = 0.0;
+    const SkyLook* look = nullptr;
+};
+
+std::vector<TimedLook> OnTheClock(const std::span<const SkyLook> course, const std::optional<SkyAfterLimit>& after, const double limitSeconds) {
+    std::vector<TimedLook> timed;
+    for (const SkyLook& look : course) timed.push_back({static_cast<double>(look.at) * limitSeconds, &look});
+    if (!after) return timed;
+    for (const SkyLook& look : after->looks) {
+        const double at = limitSeconds + static_cast<double>(look.at) * static_cast<double>(after->seconds);
+        // The first is the course's last look: there already, where that one is at the limit itself.
+        if (at > timed.back().at) timed.push_back({at, &look});
+    }
+    return timed;
+}
+
+// The speed on a point of a curve, of those of the straight ways to it and from it and how long they are: their weighted
+// harmonic mean, and 0 where the values turn or stand (Fritsch and Butland's, as the usual PCHIP). With it the curve does
+// not go past a point, which a mean of the two does.
+double SpeedOn(const double before, const double beforeLong, const double after, const double afterLong) noexcept {
+    if (before * after <= 0.0) return 0.0;
+    const double weightBefore = 2.0 * afterLong + beforeLong;
+    const double weightAfter = afterLong + 2.0 * beforeLong;
+    return (weightBefore + weightAfter) / (weightBefore / before + weightAfter / after);
+}
+
 } // namespace
 
 float CourseProgress(const std::uint64_t tick, const std::uint64_t startTick, const std::optional<std::uint64_t> limitTick) noexcept {
@@ -37,12 +65,31 @@ float LightScaleAt(const std::span<const SkyLook> course, const CoursePlace& pla
     return std::lerp(course[place.from].lightScale, course[place.to].lightScale, place.share);
 }
 
-std::vector<SkyNumbers> NumbersAt(const std::span<const SkyLook> course, const CoursePlace& place) {
-    std::vector<SkyNumbers> mixed = course[place.from].numbers;
-    const std::vector<SkyNumbers>& to = course[place.to].numbers;
+std::vector<SkyNumbers> NumbersAt(const std::span<const SkyLook> course, const std::optional<SkyAfterLimit>& after, const float moment,
+                                  const double limitSeconds) {
+    const std::vector<TimedLook> timed = OnTheClock(course, after, limitSeconds);
+    const double now = moment <= 1.0F || !after ? static_cast<double>(moment) * limitSeconds
+                                                : limitSeconds + (static_cast<double>(moment) - 1.0) * static_cast<double>(after->seconds);
+    const auto next = std::ranges::upper_bound(timed, now, {}, &TimedLook::at);
+    if (next == timed.begin()) return timed.front().look->numbers;
+    if (next == timed.end()) return timed.back().look->numbers;
+    const auto to = static_cast<std::size_t>(std::distance(timed.begin(), next));
+    const std::size_t from = to - 1;
+    std::vector<SkyNumbers> mixed = timed[from].look->numbers;
+    const auto longIs = [&](const std::size_t part) { return timed[part + 1].at - timed[part].at; };
+    const double share = (now - timed[from].at) / longIs(from);
     for (std::size_t i = 0; i < mixed.size(); ++i) {
         for (std::size_t k = 0; k < mixed[i].values.size(); ++k) {
-            mixed[i].values[k] = std::lerp(mixed[i].values[k], to[i].values[k], static_cast<double>(place.share));
+            const auto value = [&](const std::size_t look) { return timed[look].look->numbers[i].values[k]; };
+            const auto straight = [&](const std::size_t part) { return (value(part + 1) - value(part)) / longIs(part); };
+            // At an end of the curve there is only one way.
+            const double here = straight(from);
+            const double leaving = from == 0 ? here : SpeedOn(straight(from - 1), longIs(from - 1), here, longIs(from));
+            const double coming = to + 1 == timed.size() ? here : SpeedOn(here, longIs(from), straight(to), longIs(to));
+            // The cubic with these values and speeds at its two ends, from the straight way between them.
+            const double rest = 1.0 - share;
+            mixed[i].values[k] = std::lerp(value(from), value(to), share) +
+                                 share * rest * longIs(from) * (rest * (leaving - here) - share * (coming - here));
         }
     }
     return mixed;

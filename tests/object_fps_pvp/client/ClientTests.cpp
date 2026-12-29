@@ -11,6 +11,7 @@
 #include "client/GameEnd.hpp"
 #include "client/Pages.hpp"
 #include "client/SceneLight.hpp"
+#include "client/SkyView.hpp"
 #include "client/TimeUpPage.hpp"
 #include "MerchantTestSupport.hpp"
 
@@ -47,6 +48,7 @@
 #include "object_fps_pvp/client/Stash.hpp"
 #include "object_fps_pvp/present/HitFeedback.hpp"
 #include "object_fps_pvp/present/Skies.hpp"
+#include "object_fps_pvp/present/SkyCourse.hpp"
 #include "object_fps_pvp/sim/PlayerAnimation.hpp"
 #include "object_fps_pvp/sim/WeaponRules.hpp"
 
@@ -17799,11 +17801,11 @@ constexpr std::array<float, 3> kLightColor{1.0F, 0.5F, 0.25F};
 float WideLane(const std::size_t lane) { return lane % 4 == 3 ? 1.0F : kLightColor[lane % 4] * static_cast<float>(1 + lane / 4 % 7); }
 
 // The looks of a sky that changes with the round, a fifth of it in all: the second twice as bright, half its colour taken
-// out; the last with that light's specular picture given.
+// out; the last with that light's specular picture given. Its size and its green go straight: the mixing is SkyCourseTests'.
 std::vector<object_fps_pvp::present::SkyLook> RoundLooks(const std::string& light, const std::string& last) {
     return {{0.0F, {{"size", {1.0}}, {"tint", {1.0, 0.5, 0.0}}}, {light, light, 500.0F, 0.0F}},
-            {0.1F, {{"size", {11.0}}, {"tint", {0.0, 0.5, 1.0}}}, {light, light, 1000.0F, 0.5F}},
-            {0.2F, {{"size", {16.0}}, {"tint", {0.0, 0.0, 0.0}}}, {light, last, 250.0F, 0.0F}}};
+            {0.1F, {{"size", {11.0}}, {"tint", {0.0, 0.25, 1.0}}}, {light, light, 1000.0F, 0.5F}},
+            {0.2F, {{"size", {21.0}}, {"tint", {0.0, 0.0, 0.0}}}, {light, last, 250.0F, 0.0F}}};
 }
 // Its fog: none at the start, and at other times than the looks'.
 const std::vector<object_fps_pvp::present::SkyFog> kRoundFog{
@@ -17815,10 +17817,10 @@ object_fps_pvp::present::SkyAfterLimit LooksAfter(object_fps_pvp::present::SkyLo
     fog.at = 0.0F;
     std::vector<object_fps_pvp::present::SkyLook> looks(3, last);
     looks[1].at = 0.5F;
-    looks[1].numbers[0].values = {26.0};
+    looks[1].numbers[0].values = {41.0};
     looks[1].lightScale = 0.5F;
     looks[2].at = 0.875F;
-    looks[2].numbers[0].values = {46.0};
+    looks[2].numbers[0].values = {56.0};
     looks[2].lightScale = 0.0F;
     return {1.0F, std::move(looks), {fog, {0.5F, fog.color, fog.density}, {0.875F, {}, fog.density}}};
 }
@@ -17901,6 +17903,10 @@ struct TestSkies final : TestContentRoot {
             };
             round("round", "test.sky.round", "test.sky.wide", "test.sky.wide");
             round("ending", "test.sky.round", "test.sky.wide", "test.sky.wide");
+            presentation.skies.skies.back().afterLimit = LooksAfter(presentation.skies.skies.back().course.back());
+            // Its size goes on until the limit itself.
+            round("ending_moving", "test.sky.round", "test.sky.wide", "test.sky.wide");
+            presentation.skies.skies.back().course.back().at = 1.0F;
             presentation.skies.skies.back().afterLimit = LooksAfter(presentation.skies.skies.back().course.back());
             round("ending_even", "test.sky.round", "test.sky.wide", "test.sky.unread");
             presentation.skies.skies.back().afterLimit = LooksAfter(presentation.skies.skies.back().course.back());
@@ -18501,8 +18507,8 @@ TEST_CASE("client: round sky: the box and the fog follow how much of the round i
         const float gone = GoneOf(*setup);
         CHECK(gone == doctest::Approx(share).epsilon(0.01).scale(1.0));
         auto numbers = SkyNumbersOf(world);
-        const double size = gone < 0.1F ? 1.0 + 100.0 * gone : (gone < 0.2F ? 11.0 + 50.0 * (gone - 0.1F) : 16.0);
-        const double green = gone < 0.1F ? 0.5 : (gone < 0.2F ? 0.5 - 5.0 * (gone - 0.1F) : 0.0);
+        const double size = gone < 0.2F ? 1.0 + 100.0 * gone : 21.0;
+        const double green = gone < 0.2F ? 0.5 - 2.5 * gone : 0.0;
         REQUIRE_MESSAGE((numbers["size"].size() == 1 && numbers["tint"].size() == 3), "[pvp-course-numbers]");
         CHECK_MESSAGE(numbers["size"][0] == doctest::Approx(size).epsilon(1e-4), "[pvp-course-numbers] " << numbers["size"][0]);
         CHECK_MESSAGE(numbers["tint"][1] == doctest::Approx(green).epsilon(1e-4), "[pvp-course-numbers] " << numbers["tint"][1]);
@@ -18700,7 +18706,7 @@ TEST_CASE("client: time up: a single player sees the sky's end for its seconds, 
     REQUIRE_MESSAGE(FramesUntil(*setup, [&] { return OnTimeUp(*setup); }, 30), "[pvp-time-up-page]");
     CHECK_MESSAGE(SaveAt(path).record == (PC::PlayerRecord{2, 4}), "[pvp-time-up-saved] at once");
     CHECK_MESSAGE(setup->Screen().stage == "raid", "[pvp-time-up-held]");
-    CHECK_MESSAGE(SkyNumbersOf(world)["size"] == std::vector<double>{16.0}, "[pvp-time-up-sky] from the last look");
+    CHECK_MESSAGE(SkyNumbersOf(world)["size"] == std::vector<double>{21.0}, "[pvp-time-up-sky] from the last look");
     const auto pictures = [&] {
         std::vector<std::shared_ptr<const IM::ImageData>> all;
         for (const K::EntityId camera : LitCameras(world)) all.push_back(HeldPicture(world.Get<R::EnvironmentMapLight>(camera)->diffuseMap));
@@ -18736,12 +18742,14 @@ TEST_CASE("client: time up: a single player sees the sky's end for its seconds, 
     on(20);
     // Not the frames of CheckTurns, whose number the pointer decides: by the sky's own clock.
     REQUIRE_MESSAGE((gone() > 0.3 && gone() < 0.5), "[pvp-time-up-over] its time goes on: " << gone());
-    CHECK_MESSAGE(SkyNumbersOf(world)["size"][0] == doctest::Approx(16.0 + 20.0 * gone()).epsilon(1e-3), "[pvp-time-up-sky] " << gone());
+    // The last look stood for most of the round: from there, ever faster, to the next one after half a second.
+    const double half = 2.0 * gone();
+    CHECK_MESSAGE(SkyNumbersOf(world)["size"][0] == doctest::Approx(21.0 + 20.0 * half * half * (2.0 - half)).epsilon(1e-3), "[pvp-time-up-sky] " << gone());
     for (const K::EntityId camera : LitCameras(world)) {
         CHECK_MESSAGE(world.Get<R::EnvironmentMapLight>(camera)->intensity == doctest::Approx(500.0 * (1.0 - gone())).epsilon(1e-3), "[pvp-time-up-light] " << gone());
     }
     while (gone() < 0.95) on(1);
-    CHECK_MESSAGE(SkyNumbersOf(world)["size"] == std::vector<double>{46.0}, "[pvp-time-up-sky]");
+    CHECK_MESSAGE(SkyNumbersOf(world)["size"] == std::vector<double>{56.0}, "[pvp-time-up-sky]");
     for (const K::EntityId camera : LitCameras(world)) CHECK_MESSAGE(world.Get<R::EnvironmentMapLight>(camera)->intensity == 0.0F, "[pvp-time-up-light] none left");
     CHECK_MESSAGE(world.Get<R::DistanceFog>(WorldCamera(world))->color.r == 0, "[pvp-time-up-fog] black too");
     CHECK_MESSAGE(pictures() == lit, "[pvp-time-up-light] the same pictures all along");
@@ -18771,7 +18779,7 @@ TEST_CASE("client: time up: a light whose picture did not load goes out as well"
 TEST_CASE("client: time up: whoever of a team sees the arena sees it, whatever page is open, while the Match moves on; then home together") {
     const TestSkies skies;
     TempDirectory directory;
-    CoopGame game(directory, 0, QuickReconnect, std::nullopt, 1, EveryArenaUnder("ending", HoldContent(30.0)));
+    CoopGame game(directory, 0, QuickReconnect, std::nullopt, 1, EveryArenaUnder("ending_moving", HoldContent(30.0)));
     Setup& setup = *game.setup;
     std::string title = "撤離できませんでした";
     SUBCASE("playing") {}
@@ -18787,6 +18795,9 @@ TEST_CASE("client: time up: whoever of a team sees the arena sees it, whatever p
     }
     TimeUpIn({&game.Match(), &setup.Sim()}, 10);
     REQUIRE_MESSAGE(FramesUntil(setup, [&] { return OnTimeUp(setup); }, 60), "[pvp-time-up-page]");
+    const PC::ClientView& view = ViewOf(setup);
+    REQUIRE(view.limitTick.has_value());
+    const double limit = static_cast<double>(*view.limitTick - view.startTick) * static_cast<double>(kStep) / 1e9;
     setup.Frame();
     CHECK_MESSAGE(Canvas(setup).empty(), "[pvp-time-up-page] in the other's place: " << Canvas(setup));
     game.OtherLeaves();
@@ -18794,7 +18805,14 @@ TEST_CASE("client: time up: whoever of a team sees the arena sees it, whatever p
     CheckTurns(setup);
     CHECK_MESSAGE(!setup.Client().Resource<PC::ScreenRequest>()->next, "[pvp-time-up-held] nor is it taken up: a settlement later than this would be written");
     CHECK_MESSAGE((OnTimeUp(setup) && setup.Screen().stage == "raid"), "[pvp-time-up-held] the Match's next leg waits");
-    CHECK_MESSAGE(SkyNumbersOf(setup.Client())["size"][0] > 16.0, "[pvp-time-up-sky] nor does it bring the round's start back");
+    // The sky goes on from this leg's speed, whatever the next one's limit is.
+    const auto size = [&](const double limitSeconds) {
+        const auto sky = setup.Client().Resource<PC::ClientSky>();
+        const float gone = setup.Client().Resource<PC::TimeUp>()->gone;
+        return object_fps_pvp::present::NumbersAt(sky->course, sky->afterLimit, 1.0F + gone, limitSeconds)[0].values[0];
+    };
+    REQUIRE_MESSAGE(std::abs(size(limit) - size(1.0)) > 0.1, "the premise: a second instead of the limit is seen: " << limit);
+    CHECK_MESSAGE(SkyNumbersOf(setup.Client())["size"][0] == doctest::Approx(size(limit)).epsilon(1e-4), "[pvp-time-up-sky] nor does it bring the round's start back");
     REQUIRE(FramesUntil(setup, [&] { return setup.Screen().stage != "raid"; }, 64));
     CHECK_MESSAGE(setup.Screen().stage == "safehouse", "[pvp-time-up-over]");
     REQUIRE(setup.Screen().round.has_value());
@@ -18840,7 +18858,7 @@ TEST_CASE("client: time up: nothing to go on to when it is over: back to waiting
         again += OnTimeUp(setup) ? 1 : 0;
     }
     CHECK_MESSAGE(again == 0, "[pvp-time-up-once]");
-    CHECK_MESSAGE(SkyNumbersOf(setup.Client())["size"] == std::vector<double>{46.0}, "[pvp-time-up-once] the sky stays dark");
+    CHECK_MESSAGE(SkyNumbersOf(setup.Client())["size"] == std::vector<double>{56.0}, "[pvp-time-up-once] the sky stays dark");
     if (after == PC::GamePage::Playing) {
         CHECK_MESSAGE(GYO::Engine::Math::Length(at() - from) > 0.5F, "[pvp-time-up-lock] the key is still down: it walks now");
         REQUIRE_MESSAGE(FramesUntil(setup, [&] { return setup.Screen().screen == PC::Screen::ResumeMatch; }, 600), "[pvp-time-up-over] cut off as ever");
