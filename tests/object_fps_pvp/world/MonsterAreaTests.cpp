@@ -520,3 +520,55 @@ TEST_CASE("world: the shipped hall: outside its door nothing is begun; at the do
     });
     CHECK_MESSAGE(reaches, "[boss-hall-door] a lane");
 }
+
+TEST_CASE("world: shipped scenes: what stands in the way stands clear of the walls") {
+    // The editor draws every monster as one box, smaller than such a one, and does not tell that it is stuck in a wall
+    // (DescriptionTests.cpp's box of a monster point): this does, whatever monster it is and in whichever scene.
+    namespace P = GYO::Engine::Physics3d;
+    const auto content = ContentAsShipped();
+    std::size_t stood = 0;
+    for (std::size_t arena = 0; arena < content->arenas.size(); ++arena) {
+        const auto& objects = content->scenes.at(arena).objects;
+        if (std::none_of(objects.begin(), objects.end(), [](const PW::SceneObject& object) { return object.kind == PW::kMonstersKind; })) continue;
+        PlayedMatch match(content, Survival(), arena);
+        match.Run(4);
+        K::World& world = match.World();
+        for (const K::EntityId id : world.Keys<PW::MonsterSolid>()) {
+            CAPTURE(arena);
+            CAPTURE(id);
+            ++stood;
+            const T::Transform& at = *world.Get<T::Transform>(id);
+            const Math::Vec3 half = std::get<P::Cuboid>(world.Get<P::Collider>(id)->shape).halfExtents;
+            // Upright capsules side by side, which fill it but for a centimetre (what it stands on touches it).
+            constexpr float kRadius = 0.18F, kApart = 0.25F, kClear = 0.01F;
+            REQUIRE(std::min({half.x, half.y, half.z}) > kRadius + kClear);
+            const auto places = [&](const float reach) {
+                const float most = reach - kRadius - kClear;
+                const int gaps = static_cast<int>(std::ceil(2.0F * most / kApart));
+                std::vector<float> all;
+                for (int i = 0; i <= gaps; ++i) all.push_back(-most + 2.0F * most * static_cast<float>(i) / static_cast<float>(gaps));
+                return all;
+            };
+            const float up = half.y - kRadius - kClear;
+            std::size_t walls = 0;
+            for (const K::EntityId other : world.Keys<P::Collider>()) {
+                if (other == id || world.Get<PW::Sensor>(other) != nullptr || world.Get<K::ChildOf>(other) != nullptr) continue;
+                const T::Transform& stands = *world.Get<T::Transform>(other);
+                ++walls;
+                std::size_t within = 0;
+                for (const float x : places(half.x)) {
+                    for (const float z : places(half.z)) {
+                        const P::Shape post{P::Capsule{Math::Vec3{x, -up, z}, Math::Vec3{x, up, z}, kRadius}};
+                        const auto contact = P::FindContact(post, P::Pose{at.translation, at.rotation}, world.Get<P::Collider>(other)->shape,
+                                                            P::Pose{stands.translation, stands.rotation}, 0.0F);
+                        REQUIRE(contact.has_value());
+                        if (contact->has_value()) ++within;
+                    }
+                }
+                CHECK_MESSAGE(within == 0U, "[boss-solid-clear] collider " << other << " is in it at " << within << " places");
+            }
+            REQUIRE(walls > 0U);
+        }
+    }
+    REQUIRE(stood > 0U);
+}
