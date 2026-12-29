@@ -99,7 +99,7 @@ struct Room : PlayedMatch {
         return how;
     }
     // How often this happened to the thing.
-    std::ptrdiff_t Times(const std::uint32_t id, const PW::OnOffEvent event) {
+    std::ptrdiff_t TimesByNextStep(const std::uint32_t id, const PW::OnOffEvent event) {
         Run(1);  // it is heard of in the step after
         return std::ranges::count(Said().events, std::pair(PW::SceneEntity(id), static_cast<std::uint32_t>(event)));
     }
@@ -574,7 +574,7 @@ constexpr Math::Vec3 kInNeither{2.0F, 0.0F, 2.0F};
 
 TEST_CASE("world: linked state: a door of its own does with one act a step what it did before there was any") {
     // The doors' System of before (OperateDoors, #706), for one door: how it stands, and what it waits to be.
-    struct Before final {
+    struct LoneDoor final {
         bool open = false;
         std::optional<bool> asked;
         void Step(const std::optional<PW::OnOffAction> action, const bool blocked) {
@@ -583,7 +583,7 @@ TEST_CASE("world: linked state: a door of its own does with one act a step what 
                 if (!(blocked && to == cannot)) open = to;
             };
             if (action) {
-                const bool to = PW::OnAfter(*action, open);
+                const bool to = *PW::OnAfter(static_cast<std::uint32_t>(*action), open);
                 if (open != to) turn(to);
                 if (open == to) asked.reset();
                 else if (*action != Toggle) asked = to;
@@ -593,7 +593,7 @@ TEST_CASE("world: linked state: a door of its own does with one act a step what 
                 if (open == *asked) asked.reset();
             }
         }
-    } before;
+    } rule;
     Room room(FarDoor());
     const K::EntityId body = room.AddPlayer(kInNeither);
     std::uint32_t dice = 1;
@@ -603,13 +603,13 @@ TEST_CASE("world: linked state: a door of its own does with one act a step what 
         const std::uint32_t act = (dice >> 16U) % 6U;
         const bool blocked = ((dice >> 24U) & 3U) != 0;
         const std::optional<PW::OnOffAction> action = act < PW::kOnOffActions ? std::optional(static_cast<PW::OnOffAction>(act)) : std::nullopt;
-        room.World().GetMut<PW::PlayerBody>(body)->feet = !blocked ? kInNeither : before.open ? kInShut : kInOpen;
-        const bool was = before.open;
-        before.Step(action, blocked);
+        room.World().GetMut<PW::PlayerBody>(body)->feet = !blocked ? kInNeither : rule.open ? kInShut : kInOpen;
+        const bool was = rule.open;
+        rule.Step(action, blocked);
         room.Ask(action ? std::vector<std::pair<std::uint32_t, PW::OnOffAction>>{{kFarDoor, *action}} : std::vector<std::pair<std::uint32_t, PW::OnOffAction>>{});
-        REQUIRE_MESSAGE(IsOpen(room.World(), kFarDoor) == before.open, "[ls-door-as-before] step " << i);
-        turned += was != before.open ? 1 : 0;
-        waited += before.asked ? 1 : 0;
+        REQUIRE_MESSAGE(IsOpen(room.World(), kFarDoor) == rule.open, "[ls-door-as-before] step " << i);
+        turned += was != rule.open ? 1 : 0;
+        waited += rule.asked ? 1 : 0;
     }
     CHECK_MESSAGE((turned > 50 && waited > 50), "both were played: " << turned << ", " << waited);
 }
@@ -625,10 +625,10 @@ TEST_CASE("world: linked state: whichever is turned, all that have the state are
         ++round;
         room.Ask({{by, Toggle}});
         CHECK_MESSAGE(room.How(kGroup) == "1111", "[ls-together] " << room.How(kGroup));
-        for (const std::uint32_t id : kGroup) CHECK_MESSAGE(room.Times(id, OnOffEvent::TurnedOn) == round, "[ls-event] " << id);
+        for (const std::uint32_t id : kGroup) CHECK_MESSAGE(room.TimesByNextStep(id, OnOffEvent::TurnedOn) == round, "[ls-event] " << id);
         room.Ask({{by, Toggle}});
         CHECK_MESSAGE(room.How(kGroup) == "0000", "[ls-together] " << room.How(kGroup));
-        for (const std::uint32_t id : kGroup) CHECK_MESSAGE(room.Times(id, OnOffEvent::TurnedOff) == round, "[ls-event] " << id);
+        for (const std::uint32_t id : kGroup) CHECK_MESSAGE(room.TimesByNextStep(id, OnOffEvent::TurnedOff) == round, "[ls-event] " << id);
     }
 }
 
@@ -639,7 +639,7 @@ TEST_CASE("world: linked state: with somebody in the door's way the switches tur
         REQUIRE_MESSAGE(room.How(kGroup) == "1101", "[ls-waits] " << room.How(kGroup));
         room.Run(30);
         REQUIRE_MESSAGE(room.How(kGroup) == "1101", "[ls-waits] " << room.How(kGroup));
-        CHECK_MESSAGE(room.Times(kFarDoor, OnOffEvent::TurnedOn) == 0, "[ls-waits-event] not open yet");
+        CHECK_MESSAGE(room.TimesByNextStep(kFarDoor, OnOffEvent::TurnedOn) == 0, "[ls-waits-event] not open yet");
         return body;
     };
     const auto leave = [](Room& room, const K::EntityId body) { room.World().GetMut<PW::PlayerBody>(body)->feet = kInNeither; };
@@ -649,7 +649,7 @@ TEST_CASE("world: linked state: with somebody in the door's way the switches tur
         leave(room, body);
         room.Run(3);
         CHECK_MESSAGE(room.How(kGroup) == "1111", "[ls-waits] " << room.How(kGroup));
-        CHECK_MESSAGE(room.Times(kFarDoor, OnOffEvent::TurnedOn) == 1, "[ls-waits-event] once, when it is open");
+        CHECK_MESSAGE(room.TimesByNextStep(kFarDoor, OnOffEvent::TurnedOn) == 1, "[ls-waits-event] once, when it is open");
     }
     SUBCASE("a switch pressed again ends the wait") {
         Room room(Group());
@@ -659,7 +659,7 @@ TEST_CASE("world: linked state: with somebody in the door's way the switches tur
         leave(room, body);
         room.Run(10);
         CHECK_MESSAGE(room.How(kGroup) == "0000", "[ls-waits-ended] " << room.How(kGroup));
-        CHECK_MESSAGE(room.Times(kFarDoor, OnOffEvent::TurnedOn) == 0, "[ls-waits-ended] it never opened");
+        CHECK_MESSAGE(room.TimesByNextStep(kFarDoor, OnOffEvent::TurnedOn) == 0, "[ls-waits-ended] it never opened");
     }
     SUBCASE("a hand at the door that waits changes nothing") {
         Room room(Group());
@@ -797,7 +797,7 @@ TEST_CASE("world: linked state: a Client has each as it is: a switch that is on,
     PW::PlayerCombat alive;
     alive.hp = 100;
     PW::PutPlayer(session.Match(), body, {.body = {.feet = kInOpen}, .combat = alive, .user = 99, .active = {}});
-    session.Match().GetMut<PW::Wanted>(PW::SceneEntity(kFarDoor))->on = true;
+    session.Match().GetMut<PW::OnOffWanted>(PW::SceneEntity(kFarDoor))->on = true;
     session.Frames(90);
     const auto how = [&] {
         std::string all;
@@ -862,9 +862,8 @@ TEST_CASE("world: linked state: what is told with on: a switch for nothing, one 
 TEST_CASE("world: linked state: a kind of a test's own that says it is on or off is linked as the game's are") {
     PW::SceneKind lamps;
     lamps.name = "lamps";
-    lamps.onOff = true;
-    lamps.events = {{"lit", {"ついた", "Lit"}}, {"out", {"消えた", "Out"}}};
-    lamps.actions = {{"toggle", {"切り替える", "Toggle"}}, {"light", {"つける", "Light"}}, {"put_out", {"消す", "Put out"}}, {"break", {"割る", "Break"}}};
+    lamps.actions = {{"break", {"割る", "Break"}}};
+    PW::MakeOnOff(lamps, {{"lit", {"ついた", "Lit"}}, {"out", {"消えた", "Out"}}, {"toggle", {"切り替える", "Toggle"}}, {"light", {"つける", "Light"}}, {"put_out", {"消す", "Put out"}}});
     lamps.build = [](O::WorldSetup&) {};
     lamps.readScene = [](const auto&, const PW::SceneTables&, PW::SceneProblem&) {
         PW::SceneData data;

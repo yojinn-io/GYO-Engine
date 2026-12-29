@@ -137,7 +137,12 @@ std::uint32_t ReadStateOf(const Json::Value& state, const SceneKind& kind) {
 std::optional<SceneFault> LinkStates(SceneContent& scene, const std::vector<SceneKind>& kinds) {
     for (std::size_t at = 0; at < scene.objects.size(); ++at) {
         SceneObject& object = scene.objects[at];
-        if (!object.stateOf) continue;
+        object.onOff.reset();
+        if (!KindNamed(kinds, object.kind).onOff) continue;
+        if (!object.stateOf) {
+            object.onOff = OnOffStart{.on = object.data.startsOn.value_or(false)};
+            continue;
+        }
         const std::uint32_t id = *object.stateOf;
         if (id == object.id) return FaultAt(at, "state.of", "it is the object itself", {"自分自身にはつなげません", "An object cannot have its own state"});
         const auto other = std::ranges::find(scene.objects, id, &SceneObject::id);

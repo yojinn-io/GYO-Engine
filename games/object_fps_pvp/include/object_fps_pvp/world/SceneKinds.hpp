@@ -121,10 +121,18 @@ struct SceneKind final {
     // What else happens to it, and what it does; each in the order its kind's code knows them by (world/Bindings.hpp).
     std::vector<KindEvent> events{};
     std::vector<KindAction> actions{};
-    // Its things are on or off (world/OnOff.hpp), and one may have another's state (its object's "state"): its events begin
-    // with what they turned to, its actions with what turns them, in OnOffEvent's and OnOffAction's order.
+    // Its things are on or off (world/OnOff.hpp), and one may have another's state (its object's "state"): MakeOnOff
+    // says so.
     bool onOff = false;
 };
+
+// Makes a kind one whose things are on or off: its events and actions begin with these, in OnOffEvent's and OnOffAction's
+// order, before any of its own. Its readScene gives SceneData::startsOn.
+struct OnOffWords final {
+    KindEvent turnedOn, turnedOff;
+    KindAction toggle, turnOn, turnOff;
+};
+void MakeOnOff(SceneKind& kind, OnOffWords words);
 
 // The "used" event, of every usable kind.
 [[nodiscard]] const KindEvent& UsedEvent();

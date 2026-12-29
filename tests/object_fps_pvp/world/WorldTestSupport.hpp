@@ -769,8 +769,8 @@ struct Session {
 // so that no step turns it back (world/OnOff.hpp).
 inline void SetOnOff(K::World& world, const K::EntityId thing, const std::uint8_t on) {
     world.GetMut<PW::OnOffState>(thing)->on = on;
-    const auto* follows = world.Get<PW::Follows>(thing);
-    world.GetMut<PW::Wanted>(follows != nullptr ? follows->thing : thing)->on = on != 0;
+    const auto* follows = world.Get<PW::OnOffFollows>(thing);
+    world.GetMut<PW::OnOffWanted>(follows != nullptr ? follows->thing : thing)->on = on != 0;
 }
 
 // The rule tables a Match plays with a team rule of a content (GameContent::RulesOf at the multiplayer end).

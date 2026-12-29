@@ -78,7 +78,7 @@ std::optional<ActionFace> SwitchFace(K::World& world, const K::EntityId id, cons
     const auto* state = FindComponent<PW::OnOffState>(world, id);
     if (state != nullptr && FindComponent<N::NotReceiving>(world, id) == nullptr) {
         const bool on = state->on != 0;
-        if (PW::OnAfter(static_cast<PW::OnOffAction>(action), on) != on) face.line = on ? present::UiLine::SwitchOff : present::UiLine::SwitchOn;
+        if (PW::OnAfter(action, on).value_or(on) != on) face.line = on ? present::UiLine::SwitchOff : present::UiLine::SwitchOn;
     }
     return face;
 }

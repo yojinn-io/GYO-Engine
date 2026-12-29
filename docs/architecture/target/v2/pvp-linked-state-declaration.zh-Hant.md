@@ -191,15 +191,15 @@ Object_PvP，機制（遊戲層），上段（動 scene 資料格式與兩端比
 
 | 東西 | 做什麼 | 認得種類嗎 |
 |---|---|---|
-| `OnOffState{on}`（新，暫名） | 現在的樣子。取代 `DoorState` 與 `SwitchState`，一種 codec、一次登記 | 否 |
-| `Wanted`、`Follows`（新，暫名） | 主人身上「要的樣子」；其他成員身上「我的主人是誰」 | 否 |
-| `HeldBack`（新，暫名） | 「現在轉不過去」。由種類自己的 System 寫，機制只讀 | 否 |
-| `SettleOnOff`（新，暫名） | 第 4.2 節的四步 | 否 |
-| 門 | 算 `HeldBack`；擺門板（`PoseDoors` 不變） | 門自己的 |
+| `OnOffState{on}`（新） | 現在的樣子。取代 `DoorState` 與 `SwitchState`，一種 codec、一次登記 | 否 |
+| `OnOffWanted`、`OnOffFollows`（新） | 主人身上「要的樣子」；其他成員身上「我的主人是誰」 | 否 |
+| `OnOffHeld`（新） | 「現在轉不過去」。由種類自己的 System 寫，機制只讀 | 否 |
+| `SettleOnOff`（新） | 第 4.2 節的四步 | 否 |
+| 門 | 算 `OnOffHeld`；擺門板（`PoseDoors` 不變） | 門自己的 |
 | 開關 | 只剩顏色。`OperateSwitches` 拿掉 | 開關自己的 |
 
-- 種類要加入，寫三樣：說自己有開和關、動作與事件的名字、讀檔時交出一開始的樣子。需要慢一點跟上的，再加一個寫 `HeldBack` 的 System。
-- `Wanted`、`Follows`、`HeldBack` 照 `DoorsAsked` 的先例：每一種 World 都登記，Client 不用。
+- 種類要加入，寫三樣：說自己有開和關、動作與事件的名字、讀檔時交出一開始的樣子。需要慢一點跟上的，再加一個寫 `OnOffHeld` 的 System。
+- `OnOffWanted`、`OnOffFollows`、`OnOffHeld` 照 `DoorsAsked` 的先例：每一種 World 都登記，Client 不用。
 
 ### 4.4 Client
 
@@ -388,7 +388,7 @@ Object_PvP，機制（遊戲層），上段（動 scene 資料格式與兩端比
 
 - 設計只在紙上與模型裡走過，沒有試做；行數是估計。
 - 編輯器放一扇沒寫 `open` 的門：讀了它處理可省略欄位的程式，沒有實際開來看。現在的說明檔沒有「可省略的是或否」這種欄位，這是第一個，動工時要看一次屬性欄。
-- 暫名（`OnOffState`、`Wanted`、`Follows`、`HeldBack`、`SettleOnOff`）動工時照周圍的寫法定，不另外問。場景檔的 `state`、`of` 與說明檔的 `state` 是資料的名字，核准後就不再改。
+- 暫名已在動工時定案：`OnOffState`、`OnOffWanted`、`OnOffFollows`、`OnOffHeld`、`SettleOnOff`（原本的 `Wanted`、`Follows`、`HeldBack` 照同組的寫法加上 `OnOff`）。場景檔的 `state`、`of` 與說明檔的 `state` 是資料的名字，核准後就不再改。
 
 ## 13. 敵對式檢查（2026-12-30，Opus／high）
 

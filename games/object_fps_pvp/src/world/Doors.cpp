@@ -83,11 +83,11 @@ Base::Result<bool, K::KernelError> InTheWay(const DoorBodies& players, const Gam
     return false;
 }
 
-K::SystemResult HoldDoors(K::Query<K::Read<OnOffState>, K::Read<DoorShape>, K::Write<HeldBack>> doors, DoorBodies players, K::Res<GameRules> rules) {
+K::SystemResult HoldDoors(K::Query<K::Read<OnOffState>, K::Read<DoorShape>, K::Write<OnOffHeld>> doors, DoorBodies players, K::Res<GameRules> rules) {
     for (const K::EntityId door : doors.Entities()) {
         auto blocked = InTheWay(players, *rules, *doors.Get<DoorShape>(door), doors.Get<OnOffState>(door)->on == 0);
         if (!blocked) return Base::Err(std::move(blocked).error());
-        if (doors.Get<HeldBack>(door)->held != *blocked) doors.GetMut<HeldBack>(door)->held = *blocked;
+        if (doors.Get<OnOffHeld>(door)->held != *blocked) doors.GetMut<OnOffHeld>(door)->held = *blocked;
     }
     return {};
 }
@@ -141,7 +141,7 @@ SceneData DoorObject(const DoorFields& read) {
     K::Hasher h;
     HashValue(h, std::string("gyo.object_fps_pvp.door/1"));
     HashValue(h, shape);
-    HashValue(h, OnOffState{static_cast<std::uint8_t>(read.open.value_or(false) ? 1 : 0)});
+    HashValue(h, read.open.value_or(false));
     // A door with its own reach hashes it after a mark; one without hashes as before.
     if (reach) {
         HashValue(h, std::string("reach"));
@@ -153,7 +153,7 @@ SceneData DoorObject(const DoorFields& read) {
     data.put = [shape, reach](K::World& world, const K::EntityId entity) {
         if (reach) world.Insert(entity, *reach);
         world.Insert(entity, shape);
-        world.Insert(entity, HeldBack{});
+        world.Insert(entity, OnOffHeld{});
         world.Insert(entity, Interactable{});
         world.Insert(entity, P::Collider{P::Shape{DoorLeaf(shape)}});
         // The scene has put its state by now (PutScene): it may be another object's.
@@ -182,10 +182,12 @@ SceneKind DoorsKind() {
     SceneKind kind;
     kind.name = kDoorsKind;
     kind.usable = true;
-    kind.onOff = true;
-    // Open is on (OnOffEvent's and OnOffAction's order).
-    kind.events = {{"opened", {"開いた", "Opened"}}, {"closed", {"閉まった", "Shut"}}};
-    kind.actions = {{"toggle", {"開け閉めする", "Open or shut"}}, {"open", {"開ける", "Open"}}, {"close", {"閉める", "Shut"}}};
+    // Open is on.
+    MakeOnOff(kind, {.turnedOn = {"opened", {"開いた", "Opened"}},
+                     .turnedOff = {"closed", {"閉まった", "Shut"}},
+                     .toggle = {"toggle", {"開け閉めする", "Open or shut"}},
+                     .turnOn = {"open", {"開ける", "Open"}},
+                     .turnOff = {"close", {"閉める", "Shut"}}});
     kind.build = [](O::WorldSetup& setup) {
         K::Registrar& r = setup.Registrar();
         r.Component<DoorShape>({.name = "DoorShape"});
