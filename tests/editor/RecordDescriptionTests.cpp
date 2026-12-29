@@ -384,6 +384,21 @@ TEST_CASE("records: a new thing starts with the first case, as many as a list mu
     // Two that may not be the same would both start as the one.
     Field slots = FieldAt(description.FindRecord("items")->fields, "container");
     CHECK(StartValue(slots, {}).has_value());
+    // One more has the next name none has.
+    const std::string start = *StartValue(slots.fields.front(), {});
+    const auto next = [&](const std::string& names) {
+        const auto rows = Need(Json::Parse(names));
+        const auto row = Need(Json::Parse(*StartRow(slots, rows.Root(), start)));
+        return std::string(*row.Root().AsObject()->Find("name")->AsString());
+    };
+    CHECK(StartRow(slots, {}, start) == start);
+    for (const auto& [names, name] : std::vector<std::pair<std::string, std::string>>{
+             {"[]", "slot_1"}, {R"([{"name": "slot_1"}])", "slot_2"}, {R"([{"name": "pack_18"}])", "pack_19"}, {R"([{"name": "pack_99"}])", "pack_100"},
+             {R"([{"name": "slot_1"}, {"name": "back"}])", "slot_2"}, {R"([{"name": "a_3"}, {"name": "a_1"}, {"name": "a_2"}])", "a_4"}, {R"([{"name": "9"}])", "10"},
+             {R"([{"name": "a_09"}])", "a_10"}, {R"([3, {"name": 4}])", "slot_1"}}) {
+        CAPTURE(names);
+        CHECK(next(names) == name);
+    }
     slots.min = 2;
     CHECK_FALSE(StartValue(slots, {}).has_value());
     Field much;
