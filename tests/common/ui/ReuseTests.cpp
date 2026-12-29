@@ -40,11 +40,11 @@ std::string At(const int x, const int y, const int width, const bool fit = false
 }
 const std::string kLook = R"("background": {"normal": "n", "focused": "f", "pressed": "r", "hovered": "g"}, )";
 
-// The panel is as wide as the text "hp" in it; "red" and "green" have no elements.
-const std::string kPage = R"({"schema": "gyo.ui", "version": 10, "design_canvas": {"size": [200, 100], "scale_mode": "fit"},
+// The panel is as wide as the text "hp" in it; "red" and "green" have no elements; the picture is the one "icon" names.
+const std::string kPage = R"({"schema": "gyo.ui", "version": 11, "design_canvas": {"size": [200, 100], "scale_mode": "fit"},
   "fonts": {"ui": "test.font"}, "default_font": "ui", "colors": {"r": "#FF0000", "g": "#00FF00", "n": "#202020", "f": "#404040"},
   "actions": [{"id": "act", "payload": "none"}, {"id": "rename", "payload": "string"}],
-  "bindings": [{"id": "hp", "type": "string"}, {"id": "name", "type": "string"},
+  "bindings": [{"id": "hp", "type": "string"}, {"id": "name", "type": "string"}, {"id": "icon", "type": "string"},
                {"id": "items", "type": "list<object>", "item_fields": {"label": "string"}}],
   "canvases": [{"id": "red", "backdrop_color": "r", "focus_order": [], "children": []},
     {"id": "green", "backdrop_color": "g", "focus_order": [], "children": []},
@@ -57,7 +57,8 @@ const std::string kPage = R"({"schema": "gyo.ui", "version": 10, "design_canvas"
       {"type": "button", "id": "two", )" + At(50, 0, 40) + kLook + R"("text": {"literal": "two"}, "action": "act"},
       {"type": "text_field", "id": "field", )" + At(0, 40, 90) + kLook + R"("binding": "name", "max_length": 16, "action": "rename"},
       {"type": "fixed_step_list", "id": "list", )" + At(100, 40, 90) + R"("binding": "items", "max_items": 4, "item_step": [0, 10],
-       "template": [{"type": "text", "id": "label", "text": {"item_field": "label"}}]}]}]})";
+       "template": [{"type": "text", "id": "label", "text": {"item_field": "label"}}]},
+      {"type": "image", "id": "picture", )" + At(0, 70, 20) + R"("texture_asset": {"binding": "icon"}}]}]})";
 
 Ui::UiList Items(const std::vector<std::string>& labels) {
     Ui::UiList list;
@@ -65,7 +66,7 @@ Ui::UiList Items(const std::vector<std::string>& labels) {
     return list;
 }
 Ui::UiBindingTable Values(const std::string& hp) {
-    return {{"hp", hp}, {"name", std::string("ab")}, {"items", Items({"x", "y"})}};
+    return {{"hp", hp}, {"name", std::string("ab")}, {"icon", std::string()}, {"items", Items({"x", "y"})}};
 }
 Ui::UiBindings Bindings(const std::string& hp) {
     const Ui::UiBindingTable values = Values(hp);
@@ -79,6 +80,10 @@ bool Same(const T& a, const T& b) {
 }
 bool Same(const Ui::UiDrawCommand& a, const Ui::UiDrawCommand& b) {
     if (const auto* quad = std::get_if<Ui::UiQuadDraw>(&a)) return b.index() == a.index() && Same(*quad, std::get<Ui::UiQuadDraw>(b));
+    if (const auto* image = std::get_if<Ui::UiImageDraw>(&a)) {
+        const auto* other = std::get_if<Ui::UiImageDraw>(&b);
+        return other != nullptr && image->textureAsset == other->textureAsset && Same(image->rect, other->rect) && Same(image->clip, other->clip);
+    }
     const auto* glyph = std::get_if<Ui::UiGlyphDraw>(&a);  // the page draws nothing else
     return glyph != nullptr && b.index() == a.index() && Same(*glyph, std::get<Ui::UiGlyphDraw>(b));
 }
@@ -234,6 +239,23 @@ TEST_CASE("ui_reuse: L2 the bindings by value: the same ones written every frame
     pair.Both([](UiWorld& ui) { ui.World().ResourceMut<UiWorld::Hooks>()->beforeLayout = {}; });
     pair.InUpdate({});
     pair.Changes("[ui-reuse-binding-removed]", [](UiWorld& ui) { ui.World().Remove<Ui::UiBindings>(kOther); }, kOther);
+}
+
+TEST_CASE("ui_reuse: L2 a picture's id alone, which no layout shows, is drawn anew in the frame it changes") {
+    Pair pair;
+    // None, one, another (as wide and as high), none again.
+    for (const std::string icon : {"icons.one", "icons.two", ""}) {
+        pair.Settle();
+        pair.values["icon"] = icon;
+        CHECK_MESSAGE(!pair.Keeps("[ui-reuse-picture]"), "[ui-reuse-picture] " << icon);
+        const auto drawn = All<Ui::UiImageDraw>(pair.ui.State().drawList);
+        CHECK_MESSAGE(drawn.size() == (icon.empty() ? 0U : 1U), "[ui-reuse-picture] " << icon);
+        for (const Ui::UiImageDraw& image : drawn) {
+            CHECK_MESSAGE(image.textureAsset == icon, "[ui-reuse-picture] " << image.textureAsset);
+            CHECK_MESSAGE(pair.ui.State().Texture(icon) != nullptr, "[ui-reuse-picture] asked for in that frame");
+        }
+        CHECK_MESSAGE(pair.Keeps("[ui-reuse-picture]"), "[ui-reuse-picture] drawn anew once");
+    }
 }
 
 TEST_CASE("ui_reuse: L3 the viewport's size; its place alone keeps the picture and is written") {

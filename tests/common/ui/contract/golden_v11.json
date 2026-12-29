@@ -1,0 +1,54 @@
+{
+  "schema": "gyo.ui",
+  "version": 11,
+  "design_canvas": { "size": [200, 100], "scale_mode": "fit" },
+  "fonts": { "ui": "test.font" },
+  "default_font": "ui",
+  "colors": { "background": "#000000FF", "white": "#FFFFFFFF" },
+  "actions": [],
+  "bindings": [
+    { "id": "quick", "type": "string", "preview": "icons.bandage" },
+    { "id": "rows", "type": "list<object>", "item_fields": { "icon": "string", "name": "string" },
+      "preview": [{ "icon": "icons.potion", "name": "Potion" }] }
+  ],
+  "canvases": [
+    {
+      "id": "main",
+      "backdrop_color": "background",
+      "focus_order": [],
+      "children": [
+        {
+          "type": "image",
+          "id": "quick_icon",
+          "rect": { "anchor_min": [0, 0], "anchor_max": [0, 0], "pivot": [0, 0], "position": [10, 10], "size_delta": [16, 16] },
+          "texture_asset": { "binding": "quick" },
+          "source_uv": [0, 0, 1, 1],
+          "tint": { "color": "white" }
+        },
+        {
+          "type": "image",
+          "id": "frame",
+          "rect": { "anchor_min": [0, 0], "anchor_max": [0, 0], "pivot": [0, 0], "position": [40, 10], "size_delta": [16, 16] },
+          "texture_asset": "ui.frame",
+          "source_uv": [0, 0, 1, 1]
+        },
+        {
+          "type": "fixed_step_list",
+          "id": "row_list",
+          "binding": "rows",
+          "max_items": 4,
+          "item_step": [0, 20],
+          "template": [
+            {
+              "type": "image",
+              "id": "row_icon",
+              "rect": { "anchor_min": [0, 0], "anchor_max": [0, 0], "size_delta": [16, 16] },
+              "texture_asset": { "item_field": "icon" },
+              "source_uv": [0, 0, 1, 1]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
