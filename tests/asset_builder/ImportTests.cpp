@@ -283,6 +283,32 @@ TEST_CASE("AB-refs: a voxel map comes with its regions, registered under ids mad
     REQUIRE(Entry(content, "game.map.biome") != nullptr);
 }
 
+TEST_CASE("AB-refs: a baked surface comes with its tiles, and a file that is none is refused") {
+    const Fixture fixture("refs-nav");
+    const fs::path from = fs::path(GYO_REPOSITORY_ASSETS) / "object_fps_pvp" / "maps" / "pvp_arena" / "nav" / "medium";
+    fs::create_directories(fixture.inbox);
+    fs::copy(from, fixture.inbox / "medium", fs::copy_options::recursive);
+    const ImportRequest request = fixture.Request("medium/nav.json", "maps/a/nav/medium/nav.json", "game.nav.a.medium", "nav_mesh");
+    SUBCASE("as baked") {
+        const auto imported = ImportAsset(request);
+        REQUIRE(imported.has_value());
+        CHECK(imported->unresolved.empty());
+        REQUIRE(imported->references.size() == 1);
+        CHECK_MESSAGE(imported->references.front().type == "nav_tile", "[ab-nav]");
+        CHECK_MESSAGE(imported->references.front().path.starts_with("maps/a/nav/medium/tiles/"), "[ab-nav] " << imported->references.front().path);
+        const Asset::CatalogEntry* entry = Entry(fixture.Content(), "game.nav.a.medium");
+        REQUIRE(entry != nullptr);
+    }
+    SUBCASE("an index that is not one") {
+        WriteText(fixture.inbox / "medium" / "nav.json", "{}\n");
+        CHECK_MESSAGE(Refusal(fixture, request) == ErrorCode::InvalidImport, "[ab-nav]");
+    }
+    SUBCASE("a tile that is not one") {
+        for (const auto& tile : fs::directory_iterator(fixture.inbox / "medium" / "tiles")) WriteText(tile.path(), "{}\n");
+        CHECK_MESSAGE(Refusal(fixture, request) == ErrorCode::InvalidImport, "[ab-nav]");
+    }
+}
+
 TEST_CASE("AB-refs: a region already registered at its path keeps its id, and the same bytes are not copied") {
     const Fixture fixture("refs-kept");
     CopyBiome(fixture);
