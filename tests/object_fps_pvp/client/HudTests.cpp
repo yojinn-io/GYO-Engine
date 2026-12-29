@@ -60,11 +60,14 @@ std::string Shipped(const char* name) {
 namespace Math = GYO::Engine::Math;
 namespace R = GYO::Engine::Render;
 
+// What a shape whose indices are wrong paints, everywhere: no colour of the game's and not clear, so each check of it
+// fails. Not a REQUIRE in Painted: one that fails within a CHECK's expression locks doctest up, and the run times out.
+constexpr R::Color8 kBroken{1, 2, 3, 4};
+
 // What a shape paints at a point: the last of its triangles that shows there, the alpha as it runs between the corners
 // (none: clear). The corners alone do not say it: a shape without its triangles has every one of them.
 R::Color8 Painted(const R::Shape2d& shape, const Math::Vec2 at) {
-    REQUIRE(shape.indices.size() % 3 == 0);
-    REQUIRE_MESSAGE(std::ranges::all_of(shape.indices, [&](const std::uint32_t i) { return i < shape.vertices.size(); }), "[pvp-hud-shape-indices]");
+    if (shape.indices.size() % 3 != 0 || std::ranges::any_of(shape.indices, [&](const std::uint32_t i) { return i >= shape.vertices.size(); })) return kBroken;
     const auto cross = [](const Math::Vec2 a, const Math::Vec2 b) { return a.x * b.y - a.y * b.x; };
     R::Color8 painted{0, 0, 0, 0};
     for (std::size_t i = 0; i < shape.indices.size(); i += 3) {
