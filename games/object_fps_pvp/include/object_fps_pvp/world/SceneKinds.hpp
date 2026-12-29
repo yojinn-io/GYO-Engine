@@ -12,6 +12,7 @@
 // registered after the core's registrations, in the table's order, so the core's authority registration numbers and
 // wire ids do not move.
 
+#include "object_fps_pvp/data/Refusal.hpp"
 #include "object_fps_pvp/data/Words.hpp"
 #include "object_fps_pvp/sim/Arena.hpp"
 #include "object_fps_pvp/sim/BodySize.hpp"
@@ -58,20 +59,11 @@ struct SceneTables final {
     ItemTables items;
     std::span<const LootTable> loot;
     std::span<const MonsterSpawn> monsterSpawns;
+    std::span<const UnreadTable> unreadLoot{};
 };
 
 // What keeps a scene file, or one of its objects, from being read.
-struct SceneProblem final {
-    // The object's id. None: the file itself, or an object without an id a scene may give.
-    std::optional<std::uint32_t> object;
-    // The member of the object's data, one inside another behind its name ("respawn.seconds"). It may be one the kind does
-    // not take; empty: no one member.
-    std::string member;
-    // For who makes the level, when the kind has words for it.
-    std::optional<Words> message;
-    // What was wrong, for a log.
-    std::string detail;
-};
+using SceneProblem = data::Refusal;
 
 // Reads one object of a scene file of the kind (its data, an object), against the tables it may name. nullopt with
 // problem saying what was wrong (the object it is of is the scene's to say).

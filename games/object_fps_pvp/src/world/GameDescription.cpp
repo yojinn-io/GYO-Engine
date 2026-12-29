@@ -1,6 +1,5 @@
 #include "world/GameDescription.hpp"
 
-#include "sim/Records.hpp"
 #include "world/Overloaded.hpp"
 #include "world/Placeables.hpp"
 #include "world/Records.hpp"
@@ -302,7 +301,7 @@ std::string DescribeGame() {
     writer.EndArray();
     writer.Key("records");
     writer.BeginArray();
-    for (const RecordNote& record : {sim::WeaponRecord(), sim::ItemRecord(), LootTableRecord(), MerchantRecord()}) WriteRecord(writer, record);
+    for (const RecordNote& record : ContentRecords()) WriteRecord(writer, record);
     writer.EndArray();
     writer.EndObject();
     const bool written = writer.Finish().has_value();

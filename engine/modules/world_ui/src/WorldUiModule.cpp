@@ -7,6 +7,7 @@
 #include <optional>
 #include <span>
 #include <string>
+#include <tuple>
 #include <unordered_map>
 #include <unordered_set>
 #include <utility>
@@ -329,6 +330,50 @@ struct UiPointerFrames final {
     std::unordered_set<Kernel::EntityId> heldSliders;
 };
 
+// What each root was last laid out and drawn with: while none of it changes the root keeps its layout and draw list
+// (Design Invariant UI-20). By root (Unity's unit, not Bevy's node): the bindings are on the root, and which element
+// reads which is kept nowhere. world_ui's own, a Resource as UiPointerFrames is.
+struct UiReuse final {
+    static constexpr bool kInSummary = false;
+    // UiText's Id and FontRevision.
+    using Fonts = std::pair<std::uint64_t, std::uint64_t>;
+    // What a layout reads: the document (held: a new one could be put at a freed one's address) and canvas, the
+    // viewport's size, the fonts, the revisions of the bindings and of the tree.
+    using LaidWith = std::tuple<std::shared_ptr<const Ui::UiDocument>, std::string, float, float, Fonts, std::uint64_t,
+                                std::uint64_t>;
+    // What a draw list reads besides: the fonts, the focus, whether it is shown, the element activated by the keys.
+    using DrawnWith = std::tuple<Fonts, std::optional<Kernel::EntityId>, bool, std::optional<Kernel::EntityId>>;
+    struct Root final {
+        // The bindings, compared by value: a component removed leaves no stamp, and an author may write the same values
+        // every frame. table is made once for each change; each reader keeps the revision it last read.
+        std::vector<std::pair<std::string, Ui::UiBindingValue>> values;
+        std::shared_ptr<const Ui::UiBindingTable> table = std::make_shared<const Ui::UiBindingTable>();
+        std::uint64_t revision = 1;
+        // The revision the lists' rows were last brought to.
+        std::uint64_t rowsRevision = 0;
+        std::optional<LaidWith> laid;
+        // LayoutUi kept the layout this frame.
+        bool kept = false;
+        DrawnWith drawn;
+        // An element was drawn hovered, pressed or edited: what the picture shows, since the element may have gone to
+        // another root by now, and an edit's end reaches it a frame late when input and layout share a stage.
+        bool drewLive = false;
+
+        void Bind(const Ui::UiBindings& now) {
+            if (now.values == values) return;
+            values = now.values;
+            table = std::make_shared<const Ui::UiBindingTable>(now.Table());
+            ++revision;
+        }
+    };
+    std::unordered_map<Kernel::EntityId, Root> roots;
+    // An entity of the elements' tree, the changed stamp of the component that puts it there and the write number of its
+    // Children (none: it has none).
+    using TreeCell = std::tuple<Kernel::EntityId, Kernel::ChangeStamp, std::optional<std::uint64_t>>;
+    std::vector<TreeCell> tree;
+    std::uint64_t treeRevision = 0;
+};
+
 // The author's appearance and pointer defaults are ones to use: until both are, no root is laid out or takes input
 // (UI-11).
 bool DataUsable(const UiAppearanceState& appearance, const UiPointerDefaultsState& pointer) {
@@ -464,6 +509,11 @@ SystemResult UpdateUi(Kernel::Query<Kernel::Read<Ui::UiRoot>, Kernel::Write<Ui::
         if (focused) {
             if (const Ui::UiEditing* edit = editing.Get<Ui::UiEditing>(*focused)) was = *edit;
         }
+        // Without input only an edit under way has something to do (it may end): a HUD is not laid out here.
+        if (!root.acceptsInput && !was) {
+            state.activated.reset();
+            return;
+        }
         std::optional<Ui::UiEditing> edit = was;
         auto updated = Ui::InteractUiNodes(queries, id, state, BindingsOf(bindings, id), local, pointer, *pointerDefaults,
                                            root.filter,
@@ -526,18 +576,24 @@ Input::TextInputRequest RequestFor(const Ui::UiRootState& state) {
 
 using LaidOutQuery = Kernel::Query<Kernel::Read<Ui::UiNode>, Kernel::Read<Ui::UiNodeReads>, Kernel::Read<Ui::UiComputedNode>>;
 
-// What composing reads of the pointer: picking's hover and the elements held.
+// What composing reads of the pointer: picking's hover and the elements held (looked for once an element is hovered).
 struct PointerLook final {
     const Picking::PickingState& picking;
-    const std::unordered_set<Kernel::EntityId>& held;
-    bool hoverMovesFocus = false;
+    NodesQuery& nodes;
+    ParentsQuery& parents;
+    std::optional<std::unordered_set<Kernel::EntityId>> held;
+
+    bool Holds(const Kernel::EntityId element) {
+        if (!held) held = HeldElements(nodes, parents, picking);
+        return held->contains(element);
+    }
 };
 
 // The element entities of root shown in the last layout, in draw order, with the edit of the field being edited and
 // the pointer on each (UI-14): hovered unless the canvas's focus follows the pointer (that one shows the focus alone),
 // pressed while a pointer that pressed it is still on it (Godot's pressing_inside).
 std::vector<Ui::UiLaidOutElement> LaidOut(LaidOutQuery& nodes, EditingQuery& editing, const Ui::UiRootState& state,
-                                          const PointerLook& pointer) {
+                                          PointerLook& pointer, const bool hoverMovesFocus) {
     std::vector<Ui::UiLaidOutElement> elements;
     elements.reserve(state.stack.size());
     for (const Kernel::EntityId id : state.stack) {
@@ -547,8 +603,8 @@ std::vector<Ui::UiLaidOutElement> LaidOut(LaidOutQuery& nodes, EditingQuery& edi
         if (node == nullptr || reads == nullptr || computed == nullptr) continue;
         const bool hovered = pointer.picking.IsHovered(id);
         elements.push_back({node->element.get(), computed->boundsPixels, computed->clipPixels, reads, id,
-                            editing.Get<Ui::UiEditing>(id), hovered && !pointer.hoverMovesFocus,
-                            hovered && pointer.held.contains(id), computed->radiusPixels});
+                            editing.Get<Ui::UiEditing>(id), hovered && !hoverMovesFocus,
+                            hovered && pointer.Holds(id), computed->radiusPixels});
     }
     return elements;
 }
@@ -559,12 +615,27 @@ SystemResult ComposeUi(Kernel::Query<Kernel::Write<Ui::UiRootState>> roots, Laid
                        Kernel::ResMut<Input::TextInputRequest> textInputRequest,
                        Kernel::Res<Ui::UiAppearance> appearance, Kernel::Res<Picking::PickingState> picking,
                        NodesQuery elementNodes, ParentsQuery parents,
-                       Kernel::Res<Ui::UiPointerDefaults> pointerDefaults) {
+                       Kernel::Res<Ui::UiPointerDefaults> pointerDefaults, Kernel::ResMut<UiReuse> reuseMut,
+                       Kernel::Query<Kernel::Changed<Ui::UiNode>> rewritten) {
     Ui::UiText& text = textMut.Get();
+    UiReuse& reuse = reuseMut.Get();
     std::optional<Input::TextInputRequest> wish;
-    const std::unordered_set<Kernel::EntityId> held = HeldElements(elementNodes, parents, *picking);
-    roots.ForEach([&](Kernel::EntityId, Kernel::Mut<Ui::UiRootState> stateMut) {
+    PointerLook pointer{*picking, elementNodes, parents, std::nullopt};
+    const bool newLook = appearance.Changed();
+    roots.ForEach([&](const Kernel::EntityId id, Kernel::Mut<Ui::UiRootState> stateMut) {
         Ui::UiRootState& state = stateMut.Get();
+        UiReuse::Root& last = reuse.roots[id];
+        // The fonts again: a root after this one may have brought one since LayoutUi took this root's. An edit is looked
+        // for on every element: with input in this stage the focus has moved on while the edit it ended is still there.
+        // So is an element an author took away or wrote (since this System last ran) after LayoutUi's look at the tree.
+        const UiReuse::DrawnWith now{UiReuse::Fonts{text.Id(), text.FontRevision()}, state.focused, state.focusVisible,
+                                     state.activated};
+        if (last.kept && state.shown && !state.failure && !newLook && last.drawn == now && !last.drewLive &&
+            !picking->IsHovered(id) && std::all_of(state.stack.begin(), state.stack.end(), [&](const Kernel::EntityId node) {
+                return nodes.Contains(node) && !rewritten.Contains(node) && !editing.Contains(node);
+            })) {
+            return;
+        }
         // The skipped elements are the layout's (LayoutUi, this frame).
         state.shown = false;
         state.drawList.commands.clear();
@@ -573,7 +644,11 @@ SystemResult ComposeUi(Kernel::Query<Kernel::Write<Ui::UiRootState>> roots, Laid
         // not read yet).
         if (state.spawnedDocument == nullptr || !state.camera) return;
         const std::vector<Ui::UiLaidOutElement> elements =
-            LaidOut(nodes, editing, state, PointerLook{*picking, held, HoverMovesFocus(state, *pointerDefaults)});
+            LaidOut(nodes, editing, state, pointer, HoverMovesFocus(state, *pointerDefaults));
+        last.drawn = now;
+        last.drewLive = std::any_of(elements.begin(), elements.end(), [](const Ui::UiLaidOutElement& element) {
+            return element.hovered || element.pressed || element.editing != nullptr;
+        });
         auto composed = Ui::ComposeUiNodes(state, elements, *appearance, text);
         if (!composed) {
             state.failure = std::move(composed).error();
@@ -618,28 +693,47 @@ SystemResult LayoutUi(Kernel::Query<Kernel::Read<Ui::UiRoot>, Kernel::Write<Ui::
                            ListItemsQuery listItems, Kernel::Query<Kernel::Write<Ui::UiComputedNode>> computed,
                            Kernel::Query<Kernel::Write<Ui::UiNodeReads>> nodeReads,
                            Kernel::Res<UiAppearanceState> appearanceState,
-                           Kernel::Res<UiPointerDefaultsState> pointerState) {
+                           Kernel::Res<UiPointerDefaultsState> pointerState, Kernel::ResMut<UiReuse> reuseMut) {
     const Ui::UiNodeQueries queries{children, nodes, rows, listItems};
-    std::unordered_map<Kernel::EntityId, Ui::UiComputedNode> laidOut;
+    UiReuse& reuse = reuseMut.Get();
+    for (auto& [id, last] : reuse.roots) last.kept = false;
+    // None: laid out before and kept.
+    std::unordered_map<Kernel::EntityId, std::optional<Ui::UiComputedNode>> laidOut;
     std::vector<Ui::UiNodeReads> reads;
     roots.ForEach([&](const Kernel::EntityId id, const Ui::UiRoot& root, Kernel::Mut<Ui::UiRootState> stateMut) {
         Ui::UiRootState& state = stateMut.Get();
-        state.skipped.clear();
-        state.stack.clear();
+        UiReuse::Root& last = reuse.roots[id];
         // The author's appearance or pointer defaults not read yet: nothing is laid out and the root is drawn on no
         // camera (UI-11).
         const std::optional<CameraView> camera =
             DataUsable(*appearanceState, *pointerState) ? CameraOf(root, cameras, targets) : std::nullopt;
-        if (!camera) {
+        if (camera) {
+            SetViewport(*camera, state);
+        } else {
             state.camera.reset();
-            return;
         }
-        SetViewport(*camera, state);
-        if (state.spawnedDocument == nullptr) return;
-        AddFonts(root, *assets, text.Get(), state);
+        std::optional<UiReuse::LaidWith> with;
+        if (camera && state.spawnedDocument != nullptr) {
+            // The fonts first: one that arrived this frame is what the texts are measured with.
+            AddFonts(root, *assets, text.Get(), state);
+            const Ui::UiBindings* bound = bindings.Get<Ui::UiBindings>(id);
+            last.Bind(bound != nullptr ? *bound : Ui::UiBindings{});
+            with.emplace(state.spawnedDocument, state.spawnedCanvas, state.viewport.width, state.viewport.height,
+                         UiReuse::Fonts{text.Read().Id(), text.Read().FontRevision()}, last.revision, reuse.treeRevision);
+            if (state.shown && !state.failure && last.laid == with) {
+                last.kept = true;
+                // The elements it laid out, not those whose UiNode names it: an author may have moved one here.
+                for (const Kernel::EntityId node : state.stack) laidOut[node] = std::nullopt;
+                return;
+            }
+        }
+        last.laid.reset();
+        state.skipped.clear();
+        state.stack.clear();
+        if (!with) return;
         reads.clear();
-        auto layout = Ui::LayoutUiNodes(queries, id, *state.spawnedDocument, BindingsOf(bindings, id), state.viewport,
-                                        text.Get(), &reads);
+        auto layout = Ui::LayoutUiNodes(queries, id, *state.spawnedDocument, *last.table, state.viewport, text.Get(),
+                                        &reads);
         if (!layout) {
             state.failure = std::move(layout).error();
             return;
@@ -658,10 +752,12 @@ SystemResult LayoutUi(Kernel::Query<Kernel::Read<Ui::UiRoot>, Kernel::Write<Ui::
             }
         }
         state.skipped = std::move(layout.value().skipped);
+        last.laid = std::move(with);
     });
     computed.ForEach([&](const Kernel::EntityId id, Kernel::Mut<Ui::UiComputedNode> cell) {
         const auto found = laidOut.find(id);
-        const Ui::UiComputedNode next = found != laidOut.end() ? found->second : Ui::UiComputedNode{};
+        if (found != laidOut.end() && !found->second) return;
+        const Ui::UiComputedNode next = found != laidOut.end() ? *found->second : Ui::UiComputedNode{};
         if (!SameComputed(cell.Read(), next)) cell.Get() = next;
     });
     return {};
@@ -817,6 +913,33 @@ Base::Result<Carried, Kernel::KernelError> CarriedFrom(Exclusive& world, const s
     return carried;
 }
 
+// The elements' tree as it is (UiReuse::tree). What is written after this call takes a later stamp, but this System's own
+// changes; an element moved changes the Children it left and those it joined.
+std::vector<UiReuse::TreeCell> TreeOf(Exclusive& world) {
+    std::vector<UiReuse::TreeCell> tree;
+    // A root is only there: an author may write it every frame, and what a layout reads of it is compared by value.
+    world.ReadColumn<Ui::UiRoot>([&tree](const Kernel::EntityId id, Kernel::ChangeStamp, Kernel::ChangeStamp,
+                                         const Ui::UiRoot&) { tree.push_back({id, 0, {}}); });
+    const auto add = [&tree](const Kernel::EntityId id, Kernel::ChangeStamp, const Kernel::ChangeStamp changed,
+                             const auto&) { tree.push_back({id, changed, {}}); };
+    world.ReadColumn<Ui::UiNode>(add);
+    world.ReadColumn<Ui::UiListItems>(add);
+    world.ReadColumn<Ui::UiListRow>(add);
+    for (auto& [id, changed, childrenWrite] : tree) childrenWrite = world.LastWrite<Kernel::Children>(id);
+    return tree;
+}
+
+// root's bindings, and whether they changed since its lists' rows were last brought to them (the caller does it now).
+// Neither call here fails: they tell whether the value is there, and UiReuse always is (Prepare puts it in).
+auto BindRoot(Exclusive& world, const Kernel::EntityId root) {
+    return world.Modify<UiReuse>([&](UiReuse& reuse) {
+        UiReuse::Root& last = reuse.roots[root];
+        const auto read = world.Read<Ui::UiBindings>(root, [&last](const Ui::UiBindings& now) { last.Bind(now); });
+        if (!read.value()) last.Bind({});
+        return std::pair(last.table, std::exchange(last.rowsRevision, last.revision) != last.revision);
+    });
+}
+
 // SyncUiNodes (two Systems, one mount each: SyncUiNodes before UpdateUi, SyncUiNodesForLayout before LayoutUi,
 // so the rows a list's binding asks for in Update are there when the frame is laid out): each root's elements spawned
 // for its document and canvas, spawned again whole when either changes (the document reloaded included; Bevy's
@@ -827,7 +950,8 @@ Base::Result<Carried, Kernel::KernelError> CarriedFrom(Exclusive& world, const s
 // does not validate, or a canvas it does not have, spawns nothing and is the root's failure (UI-3), tried again each
 // frame. Its changes are made now (ExclusiveWorld): a stage has no sync point of its own before its end, and the
 // Systems after it in the stage read the entities. frameStart: the first of the frame, which clears the roots'
-// failures of the last frame.
+// failures of the last frame; the other one records the tree LayoutUi reads: an author's change to it between the two
+// is laid out in the next frame (as Bevy's, bevy_ui/src/lib.rs:193-202).
 SystemResult SyncNodes(Exclusive& world, const bool frameStart) {
     struct RootRef final {
         Kernel::EntityId id{};
@@ -853,6 +977,16 @@ SystemResult SyncNodes(Exclusive& world, const bool frameStart) {
     const auto isRoot = [&roots](const Kernel::EntityId id) {
         return std::any_of(roots.begin(), roots.end(), [id](const RootRef& root) { return root.id == id; });
     };
+    std::vector<UiReuse::TreeCell> tree = TreeOf(world);
+    auto changed = world.Modify<UiReuse>([&](UiReuse& reuse) {
+        // What is kept of an entity that is no longer a root holds its document: it goes.
+        std::erase_if(reuse.roots, [&isRoot](const auto& last) { return !isRoot(last.first); });
+        return reuse.tree != tree;
+    });
+    if (!changed) return Base::Err(std::move(changed).error());
+    // Not the tree last laid out: every list's rows are looked at.
+    const bool treeChanged = changed.value().value_or(true);
+    const Kernel::ChangeStamp untouched = world.Stamp();
     for (const NodeRef& node : nodes) {
         if (isRoot(node.root)) continue;
         if (auto gone = world.Despawn(node.id); !gone) return Base::Err(std::move(gone).error());
@@ -896,12 +1030,14 @@ SystemResult SyncNodes(Exclusive& world, const bool frameStart) {
         });
         if (!shown) return Base::Err(std::move(shown).error());
         const std::shared_ptr<const Ui::UiDocument> document = shown.value().value_or(nullptr);
-        auto table = world.Read<Ui::UiBindings>(root.id, [](const Ui::UiBindings& bindings) { return bindings.Table(); });
-        if (!table) return Base::Err(std::move(table).error());
-        const Ui::UiBindingTable bindings = std::move(table).value().value_or(Ui::UiBindingTable{});
+        auto bound = BindRoot(world, root.id);
+        if (!bound) return Base::Err(std::move(bound).error());
+        const auto& [table, rowsDue] = *bound.value();
+        const Ui::UiBindingTable& bindings = *table;
 
         const Spawned& before = *spawned.value();
         if (document != nullptr && document == before.document && root.canvas == before.canvas) {
+            if (!treeChanged && !rowsDue) continue;
             Spawner spawner{world, root.id, *document, bindings};
             for (const NodeRef& node : nodes) {
                 if (node.root != root.id || node.list == nullptr) continue;
@@ -968,6 +1104,15 @@ SystemResult SyncNodes(Exclusive& world, const bool frameStart) {
         });
         if (!recorded) return Base::Err(std::move(recorded).error());
     }
+    if (frameStart) return {};
+    // Looked at again after a change of this sync's own (each takes a new stamp), so it is laid out this frame.
+    if (world.Stamp() != untouched) tree = TreeOf(world);
+    auto recorded = world.Modify<UiReuse>([&tree](UiReuse& reuse) {
+        if (reuse.tree == tree) return;
+        reuse.tree = std::move(tree);
+        ++reuse.treeRevision;
+    });
+    if (!recorded) return Base::Err(std::move(recorded).error());
     return {};
 }
 
@@ -1161,6 +1306,7 @@ void WorldUiModule::Build(Orchestration::WorldSetup& setup) {
         afterPicking.push_back(WorldPicking::PickingHoverSet{});
     }
     r.Resource<UiPointerFrames>({.name = "UiPointerFrames"});
+    r.Resource<UiReuse>({.name = "UiReuse"});
     r.AddSystem<&CollectUiPointer>(InSet(std::string(CollectUiPointerSystem::kName), options.inputSchedule,
                                          options.inputStage, std::move(afterPicking)));
     afterInput.push_back(CollectUiPointerSystem{});
@@ -1204,6 +1350,7 @@ void WorldUiModule::Build(Orchestration::WorldSetup& setup) {
         WorldAsset::PutAuthorOverlay(world, appearance, asset);
         WorldAsset::PutAuthorOverlay(world, pointer, pointerAsset);
         world.SetResource(UiPointerFrames{});
+        world.SetResource(UiReuse{});
         return {};
     });
 }
