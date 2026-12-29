@@ -530,3 +530,22 @@ TEST_CASE("world: check: each answer the data contract gives as one that reads i
 }
 
 #endif
+
+TEST_CASE("world: check: what an object is bound to is said of it: with the others' while it is read, then over the whole scene") {
+    const Checked content;
+    const auto lever = [](const std::uint32_t id, const std::string& on) {
+        return R"({"id": )" + std::to_string(id) + R"(, "set": "switches", "data": {"at": [1, 0, 1], "yaw": 0, "size": [1, 1, 1], "color": [0, 0, 0],
+            "color_on": [0, 1, 0], "starts_on": false}, "on": )" + on + "}";
+    };
+    const auto said = [&](const std::string& objects) { return content.Read({{kScene, SceneOf(objects)}}).problems; };
+    const std::string nowhere = lever(1001, R"({"turned_on": [{"target": 99, "action": "open"}]})");
+    const auto alone = said(nowhere);
+    REQUIRE_MESSAGE(alone.size() == 1, "[pvp-check-bound] " << alone.size() << " problems");
+    CHECK_MESSAGE((alone[0].what.object == 1001 && alone[0].what.member == "on.turned_on[0].target"), "[pvp-check-bound] " << alone[0].what.member);
+    CHECK_MESSAGE(alone[0].what.detail == "object 0 (id 1001): kind 'switches': on.turned_on[0].target: no object 99", "[pvp-check-bound] " << alone[0].what.detail);
+    CHECK_MESSAGE((alone[0].what.message && !alone[0].what.message->ja.empty() && !alone[0].what.message->en.empty()), "[pvp-check-bound] the editor's words");
+    const auto both = said(nowhere + ", " + lever(1002, R"({"opened": []})") + ", " + Extract(601, "0"));
+    REQUIRE_MESSAGE(both.size() == 2, "[pvp-check-bound] " << both.size() << " problems");
+    CHECK_MESSAGE((both[0].what.object == 1002 && both[0].what.member == "on.opened"), "[pvp-check-bound] " << both[0].what.detail);
+    CHECK(both[1].what.object == 601);
+}

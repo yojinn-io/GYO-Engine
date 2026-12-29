@@ -52,10 +52,12 @@ K::SystemResult PhysicsFailed(const P::Physics3dError& error) {
     return Base::Err(K::KernelError(K::KernelErrorCode::SystemFailed, "object_fps_pvp: a physics query failed", Base::Describe(error)));
 }
 
+P::Capsule BodyCapsule(const sim::UprightBody& body) {
+    return P::Capsule{body.feet + Math::Vec3{0.0F, body.radius, 0.0F}, body.feet + Math::Vec3{0.0F, body.height - body.radius, 0.0F}, body.radius};
+}
+
 P::Capsule BodyCapsule(const sim::BodySize& size, const PlayerBody& body) {
-    const float height = sim::BodyHeight(size, body.crouched != 0);
-    const float r = size.radius;
-    return P::Capsule{body.feet + Math::Vec3{0.0F, r, 0.0F}, body.feet + Math::Vec3{0.0F, height - r, 0.0F}, r};
+    return BodyCapsule(sim::UprightBody{body.feet, sim::BodyHeight(size, body.crouched != 0), size.radius});
 }
 
 bool IsPlaying(const MatchInfo& info, const std::uint64_t tick) { return info.phase == MatchPhase::Playing && tick >= info.startTick; }

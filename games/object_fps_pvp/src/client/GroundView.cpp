@@ -45,7 +45,7 @@ std::vector<GroundItemSnapshot> GroundItemsOf(K::World& world) {
     return ground;
 }
 
-std::optional<ActionFace> GroundFace(K::World& world, const K::EntityId id) {
+std::optional<ActionFace> GroundFace(K::World& world, const K::EntityId id, std::uint32_t) {
     if (FindComponent<PW::OnGround>(world, id) == nullptr) return std::nullopt;
     const PW::Item* item = FindComponent<PW::Item>(world, id);
     const auto* rules = FindResource<PW::GameRules>(world);
@@ -66,7 +66,7 @@ std::optional<ActionFace> GroundFace(K::World& world, const K::EntityId id) {
     face.about = NamedCount{rules->items[item->definition].name.text, count};
     if (searched) {
         face.line = fits ? present::UiLine::SearchPickup : present::UiLine::SearchFull;
-        face.opens = OpensContainer{};
+        face.opens = OpensContainer{id};
         face.hold = HoldToPickUp{fits};
     } else {
         face.line = fits ? present::UiLine::Pickup : present::UiLine::PickupFull;

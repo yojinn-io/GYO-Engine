@@ -36,6 +36,11 @@ std::optional<MonsterSpawn> ParseMonsterSpawn(const std::string_view text, const
             if (sim::Moves(*brain) && !kind->movementAbility) {
                 throw std::runtime_error("brain '" + id + "' goes and turns, and character '" + name + "' has no movement");
             }
+            for (const std::string& attack : sim::AttacksOf(*brain)) {
+                if (std::none_of(kind->attacks.begin(), kind->attacks.end(), [&](const sim::MeleeAttack& one) { return one.name == attack; })) {
+                    throw std::runtime_error("brain '" + id + "' names the attack '" + attack + "', and character '" + name + "' has none of that name");
+                }
+            }
             spawn.brain = static_cast<std::uint32_t>(brain - brains.begin());
         }
         return spawn;

@@ -4,7 +4,7 @@
 // it was played, whom it killed and, when it failed, what was lost with it. The authority counts it, as a Client sees
 // only the latest states and may miss what lies between two of them:
 //
-//   FixedUpdate/PostUpdate TallyRounds  after JudgeShots: each death of this step to its killer's RoundTally, and what
+//   FixedUpdate/PostUpdate TallyRounds  after JudgeShots and StrikePlayers: each death of this step to its killer's RoundTally, and what
 //                                       the dead carried to its own, before the death rules move the items
 //
 // No rule reads any of it, and nothing of it is replicated: the Match sends the report once, with the settlement

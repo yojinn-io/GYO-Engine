@@ -104,10 +104,10 @@ std::string FileOf(Members members, const Members& own) {
 const std::string kBody = R"({"height": 1.8, "radius": 0.25, "eye_height": 1.6, "crouch_height": 1.2, "crouch_eye_height": 1.0})";
 const std::string kHealth = R"({"maximum_hp": 100, "parts": [{"name": "body", "permille": 1000}]})";
 // The players' kind, with a model; and one without, that does not move.
-const Members kPlayers{{"version", "10"}, {"body", kBody}, {"movement", R"({"mode": "walk", "movement_speed": 3})"}, {"health", kHealth},
+const Members kPlayers{{"version", "11"}, {"body", kBody}, {"movement", R"({"mode": "walk", "movement_speed": 3})"}, {"health", kHealth},
                        {"equipment_slots", "[]"}, {"default_weapon", R"("fists/weapon.json")"}, {"model_asset_id", R"("m")"},
                        {"animation_profile_asset_id", R"("p")"}, {"bone_masks_asset_id", R"("b")"}, {"animation_binding", "{}"}};
-const Members kBlocks{{"version", "10"}, {"body", kBody}, {"health", kHealth}, {"remains_seconds", "0.5"}, {"blocks", R"({"body": [1, 1, 1]})"}};
+const Members kBlocks{{"version", "11"}, {"body", kBody}, {"health", kHealth}, {"remains_seconds", "0.5"}, {"blocks", R"({"body": [1, 1, 1]})"}};
 } // namespace
 
 TEST_CASE("PvP characters: what a character file of the players' kind and of another must have, and must not") {
@@ -126,6 +126,12 @@ TEST_CASE("PvP characters: what a character file of the players' kind and of ano
     CHECK(blocks->blocks.size() == 1);
     CHECK(blocks->equipmentSlots.empty());
     CHECK(blocks->defaultWeapon.empty());
+    CHECK_MESSAGE(blocks->attacks.empty(), "[ms-character] none written: it deals none");
+    const std::string kAttacks = R"([{"name": "slam", "damage": 25, "reach_metres": 1, "arc_degrees": 60,
+        "windup_seconds": 0.8, "recovery_seconds": 0.6, "cooldown_seconds": 2}])";
+    const auto armed = C::ParseCharacter(FileOf(kBlocks, {{"attacks", kAttacks}}), false, error);
+    REQUIRE_MESSAGE(armed.has_value(), error);
+    CHECK_MESSAGE((armed->attacks.size() == 1U && armed->attacks.front().name == "slam"), "[ms-character]");
 
     struct Refused {
         bool player;
@@ -133,8 +139,8 @@ TEST_CASE("PvP characters: what a character file of the players' kind and of ano
         std::string why;
     };
     const std::vector<Refused> refused{
-        {true, {{"version", "9"}}, "unsupported version"},
-        {true, {{"version", "11"}}, "unsupported version"},
+        {true, {{"version", "10"}}, "unsupported version"},
+        {true, {{"version", "12"}}, "unsupported version"},
         {true, {{"body", ""}}, "missing member body"},
         {true, {{"movement", ""}}, "missing member movement"},
         {false, {{"movement", "{}"}}, "missing member mode"},
@@ -154,6 +160,9 @@ TEST_CASE("PvP characters: what a character file of the players' kind and of ano
         {true, {{"model_asset_id", ""}, {"animation_profile_asset_id", ""}, {"bone_masks_asset_id", ""}, {"animation_binding", ""}},
          "the players' character without a model"},
         {true, {{"remains_seconds", "3"}}, "remains_seconds of the players' character"},
+        // Its hand is the players' weapon; what a kind's own attacks may not say is sim::ParseAttacks'.
+        {true, {{"attacks", kAttacks}}, "attacks of the players' character"},
+        {false, {{"attacks", "[]"}}, "attacks does not have 1 to 255 attacks"},
         {false, {{"blocks", ""}}, "missing member blocks"},
         {false, {{"blocks", "{}"}}, "blocks has no color for the part 'body'"},
         {false, {{"remains_seconds", ""}}, "missing member remains_seconds"},

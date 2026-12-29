@@ -35,7 +35,9 @@ std::vector<MonsterSnapshot> MonstersOf(K::World& world) {
         const PW::CharacterKindId* kind = world.Get<PW::CharacterKindId>(id);
         const PW::MonsterHealth* health = world.Get<PW::MonsterHealth>(id);
         if (kind == nullptr || health == nullptr) continue;
-        monsters.push_back(MonsterSnapshot{id, *kind, *world.Get<PW::MonsterBody>(id), *health});
+        // One without a brain has none, and never attacks.
+        const PW::MonsterAct* act = world.Get<PW::MonsterAct>(id);
+        monsters.push_back(MonsterSnapshot{id, *kind, *world.Get<PW::MonsterBody>(id), *health, act != nullptr ? *act : PW::MonsterAct{}});
     }
     std::sort(monsters.begin(), monsters.end(), [](const MonsterSnapshot& a, const MonsterSnapshot& b) { return a.id < b.id; });
     return monsters;
@@ -53,7 +55,7 @@ void ApplyMonsters(K::World& world, const WorldSnapshot& snapshot) {
         RemoteHistory<MonsterSample>& history = remote.monsters[monster.id];
         history.goneAt.reset();
         if (history.samples.empty() || history.samples.back().tick < at) {
-            history.samples.push_back(MonsterSample{at, monster.body, monster.health});
+            history.samples.push_back(MonsterSample{at, monster.body, monster.health, monster.act});
         }
     }
     for (auto& [id, history] : remote.monsters) {
@@ -72,8 +74,9 @@ namespace {
 
 // Frame World: every monster's copy is its history at the timeline's tick.
 K::SystemResult InterpolateMonsters(K::ResMut<RemoteView> remote, K::Query<K::Write<PW::MonsterBody>> bodies,
-                                    K::Query<K::Write<PW::MonsterHealth>> healths,
-                                    K::CommandsFor<K::Inserts<PW::MonsterBody, PW::MonsterHealth>, K::Removes<>> commands, K::Despawn despawn) {
+                                    K::Query<K::Write<PW::MonsterHealth>> healths, K::Query<K::Write<PW::MonsterAct>> acts,
+                                    K::CommandsFor<K::Inserts<PW::MonsterBody, PW::MonsterHealth, PW::MonsterAct>, K::Removes<>> commands,
+                                    K::Despawn despawn) {
     RemoteView& view = remote.Get();
     // Written only when changed: the Systems that read them see what changed as it changes.
     const auto write = [&commands](const K::EntityId id, auto& query, const auto& value) {
@@ -94,6 +97,7 @@ K::SystemResult InterpolateMonsters(K::ResMut<RemoteView> remote, K::Query<K::Wr
         const MonsterSample shown = ShownNow(it->second, view.timeline);
         write(it->first, bodies, shown.body);
         write(it->first, healths, shown.health);
+        write(it->first, acts, shown.act);
         ++it;
     }
     return {};
@@ -144,24 +148,29 @@ MonsterPictures::Drawn DrawnShape(const character::CharacterDefinition& kind, co
 // Frame World, Main/Update: every monster as the boxes a shot is judged by, one entity each, where it stands and in the
 // colours of its look. A box goes with its monster.
 K::SystemResult ShowMonsters(K::Res<ClientScreen> screen, K::Res<PW::GameRules> rules, K::Res<WT::ActiveTime> time, K::Res<SceneLight> light,
-                             K::Query<K::Read<PW::CharacterKindId>, K::Read<PW::MonsterBody>, K::Read<PW::MonsterHealth>> monsters,
+                             K::Res<RemoteView> remote, K::Res<ClientView> sim,
+                             K::Query<K::Read<PW::CharacterKindId>, K::Read<PW::MonsterBody>, K::Read<PW::MonsterHealth>, K::Read<PW::MonsterAct>> monsters,
                              K::Query<K::Read<MonsterPart>, K::Write<T::Transform>, K::Write<R::Mesh3d>, K::Write<R::MeshMaterial3d>> parts,
                              K::ResMut<MonsterPictures> pictures,
                              K::Spawn<K::Bundle<R::Mesh3d, R::MeshMaterial3d, T::Transform, T::GlobalTransform, MonsterPart>> spawn, K::Despawn despawn) {
     MonsterPictures& kept = pictures.Get();
     const present::BlockBodySettings& settings = screen->presentation->blockBodies;
     const double now = static_cast<double>(time->elapsed) / 1e9;
+    // Its attack is timed on the timeline it is shown on, as where it stands is.
+    const auto seenTick = static_cast<std::uint64_t>(ShownTick(*remote, *sim));
     struct Shown final {
         T::Transform at;
         const MonsterPictures::Look* look = nullptr;
     };
     std::map<std::pair<K::EntityId, std::uint32_t>, Shown> shown;
-    monsters.ForEach([&](const K::EntityId id, const PW::CharacterKindId& kindId, const PW::MonsterBody& body, const PW::MonsterHealth& health) {
+    monsters.ForEach([&](const K::EntityId id, const PW::CharacterKindId& kindId, const PW::MonsterBody& body, const PW::MonsterHealth& health,
+                         const PW::MonsterAct& act) {
         const character::CharacterDefinition& kind = PW::KindOf(*rules, kindId);
         MonsterPictures::Seen& seen = kept.seen.try_emplace(id, MonsterPictures::Seen{health.hp, std::nullopt}).first->second;
         if (health.hp < seen.hp) seen.hurtAt = now;
         seen.hp = health.hp;
-        const present::BlockLook look = present::BlockLookAt(health.Alive(), seen.hurtAt, now, settings);
+        const bool windup = PW::PhaseOf(kind, act, seenTick, sim->stepNanoseconds) == PW::AttackPhase::Windup;
+        const present::BlockLook look = present::BlockLookAt(health.Alive(), windup, seen.hurtAt, now, settings);
         const std::vector<character::HitShape> placed = MonsterShapes(kind, body);
         for (std::uint32_t shape = 0; shape < placed.size(); ++shape) {
             auto drawn = kept.shapes.find({kindId.value, shape});
@@ -228,6 +237,7 @@ void RegisterMonsterViewTypes(O::WorldSetup& setup) {
     // The Sim World's monsters, as copies (the same names: one game, two Worlds).
     r.Component<PW::MonsterBody>({.name = "MonsterBody"});
     r.Component<PW::MonsterHealth>({.name = "MonsterHealth"});
+    r.Component<PW::MonsterAct>({.name = "MonsterAct"});
     r.Component<MonsterPart>({.name = "object_fps_pvp.MonsterPart"});
     r.Resource<MonsterPictures>({.name = "object_fps_pvp.MonsterPictures"});
 }

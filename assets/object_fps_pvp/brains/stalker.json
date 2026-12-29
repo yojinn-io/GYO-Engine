@@ -32,6 +32,8 @@
         { "state": "search", "when": [{ "is": "target_unseen", "seconds": 1 }] }
       ],
       "choices": [
+        { "name": "slam", "score": 3, "when": [{ "is": "target_within", "metres": 0.6 }, { "is": "attack_ready", "attack": "slam" }],
+          "do": { "action": "attack", "attack": "slam" } },
         { "name": "face", "score": 2, "when": [{ "is": "target_within", "metres": 0.6 }], "do": { "action": "face_target" } },
         { "name": "chase", "score": 1, "do": { "action": "go", "to": "last_known" } }
       ] }

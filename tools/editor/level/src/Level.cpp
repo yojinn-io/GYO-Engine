@@ -12,6 +12,7 @@
 #include <algorithm>
 #include <cmath>
 #include <iterator>
+#include <limits>
 #include <utility>
 
 namespace editor::level {
@@ -19,6 +20,7 @@ namespace {
 
 namespace Base = GYO::Engine::Base;
 namespace Json = GYO::Engine::Json;
+namespace Math = GYO::Engine::Math;
 using Object = std::shared_ptr<const SceneObject>;
 
 // To a tenth of a millimetre, and angles as the files have them (-1.5707963): turned a quarter and back, a thing's line
@@ -284,6 +286,48 @@ Result<void> Level::Remove(const std::uint64_t id) {
     return {};
 }
 
+bool Level::IsOnMap(const Math::Vec3 point) const {
+    return point.x >= 0 && point.z >= 0 && (!map_.width || point.x <= *map_.width) && (!map_.depth || point.z <= *map_.depth);
+}
+
+std::optional<Math::Vec3> Level::StandingBy(const Math::Vec3 point) const {
+    constexpr int kSteps = 8; // to each side
+    constexpr float kStep = 0.25F;
+    // The ground a point lies on is under this.
+    constexpr float kOver = 0.1F;
+    // What Fits lets pass, and the game may not.
+    constexpr float kApart = 0.002F;
+    std::vector<ObjectBox> things;
+    for (const Object& object : Objects().objects) {
+        const Kind* kind = project_->description.FindKind(object->Kind());
+        if (const auto box = kind != nullptr ? BoxOf(*kind, object->Data()) : std::nullopt) things.push_back(*box);
+    }
+    std::vector<Math::Vec3> aside;
+    for (int x = -kSteps; x <= kSteps; ++x) {
+        for (int z = -kSteps; z <= kSteps; ++z) {
+            if (x * x + z * z <= kSteps * kSteps) aside.push_back(Math::Vec3{static_cast<float>(x), 0, static_cast<float>(z)} * kStep);
+        }
+    }
+    std::ranges::stable_sort(aside, {}, [](const Math::Vec3 by) { return Math::Dot(by, by); });
+    // Without its size the point itself is looked at, and the game sees to the rest.
+    const PlayerSize player = project_->player.value_or(PlayerSize{});
+    const Math::Vec3 half{static_cast<float>(player.radius), static_cast<float>(player.height) / 2, static_cast<float>(player.radius)};
+    std::optional<Math::Vec3> nearest;
+    float farthest = std::numeric_limits<float>::infinity();
+    for (const Math::Vec3 by : aside) {
+        if (Math::Length(by) >= farthest) break;
+        const auto foot = solid_.GroundAt({point + by + Math::Vec3{0, kOver, 0}, {0, -1, 0}});
+        if (!foot || !IsOnMap(*foot - half) || !IsOnMap(*foot + half)) continue;
+        if (Math::Length(*foot - point) >= farthest) continue;
+        const ObjectBox body{*foot + Math::Vec3{0, half.y, 0}, half + Math::Vec3{kApart, 0, kApart}, 0};
+        const Solid person({{body.center - body.half, body.center + body.half}}, std::nullopt);
+        if (!solid_.Fits(body) || !std::ranges::all_of(things, [&](const ObjectBox& thing) { return person.Fits(thing); })) continue;
+        nearest = foot;
+        farthest = Math::Length(*foot - point);
+    }
+    return nearest;
+}
+
 Problems Level::Check(const Scene& scene) const {
     Problems problems;
     for (const Object& object : scene.objects) {
@@ -294,10 +338,8 @@ Problems Level::Check(const Scene& scene) const {
             const auto warn = [&](const char* word) {
                 found.push_back({.severity = Severity::Warning, .member = kind->at, .message = Phrase{word, {}}});
             };
-            const bool isOff = box->center.x < 0 || box->center.z < 0 || (map_.width && box->center.x > *map_.width) ||
-                               (map_.depth && box->center.z > *map_.depth);
             if (!solid_.Fits(*box)) warn("level.in_wall");
-            else if (isOff) warn("level.off_map");
+            else if (!IsOnMap(box->center)) warn("level.off_map");
             else if (!solid_.Holds(*box)) warn("level.in_air");
         }
         for (Problem& problem : found) {
