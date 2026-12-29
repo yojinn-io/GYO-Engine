@@ -47,7 +47,8 @@ MonsterLoot ReadLoot(const GYO::Engine::Json::Value& value, const character::Cha
 
 std::optional<MonsterSpawn> ParseSpawn(const std::string_view text, const SpawnFileTables& named, data::Refusal& refusal) {
     return data::ReadOrRefuse(refusal, [&] {
-        const auto& [characters, brains, loot, unreadLoot] = named;
+        const character::CharacterTable& characters = named.characters;
+        const std::span<const sim::Brain> brains = named.brains;
         const auto document = data::ParseDocument(text);
         const auto json = data::AsObject(document.Root(), "the spawn");
         data::OnlyMembers(json, {"version", "id", "character", "brain", "loot"}, "the spawn");

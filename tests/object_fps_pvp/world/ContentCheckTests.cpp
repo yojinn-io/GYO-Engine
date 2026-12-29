@@ -334,7 +334,27 @@ TEST_CASE("world: check: a monster's spawn whose loot table is wrong waits for i
     Same(Problems(list), {"loot/loot.json ", std::string(kScene) + " 601 size"}, "the list of tables");
     Same(Unread(list), {"spawns/leaver.json < loot/loot.json", std::string(kScene) + " 701 < loot/loot.json"}, "what the list keeps waiting");
 
-    // Its own mistake is one still, and stops the reading: a table that is nobody's, with none that did not read.
+    // A name nobody has is wrong beside a spawn that waits: the one that waits has another.
+    const PW::ContentRead other = content.Read({{kScene, SceneOf(monster(703, "no_such"))}, kit});
+    Same(Problems(other), {kit.path + " pools[0].entries[0].rounds", std::string(kScene) + " 703 spawn"}, "a monster nobody has");
+
+    // The game does not play it, and says the table.
+    std::string error;
+    const std::string shipped = ContentFolder::ReadText(content.folder.root / kit.path);
+    content.folder.Write(kit.path, kit.text);
+    CHECK_FALSE_MESSAGE(PW::LoadGameContent(content.folder.root.string(), error).has_value(), "[pvp-check-data] played with a table that is wrong");
+    CHECK_MESSAGE(error.find(kit.path + ": ") != std::string::npos, "[pvp-check-data] " << error);
+    content.folder.Write(kit.path, shipped);
+
+    // A spawn's file is of no kind that can be given, whether or not the one on the disk waits.
+    for (const auto& given : {std::vector<PW::ReplacedFile>{{"spawns/leaver.json", "{}"}}, std::vector<PW::ReplacedFile>{{"spawns/leaver.json", "{}"}, kit}}) {
+        CHECK_MESSAGE(content.Read(given).unknown == Paths{"spawns/leaver.json"}, "[pvp-check-not-scene] a spawn given with " << given.size() - 1 << " wrong tables");
+    }
+
+    // Its own mistake is one still, and stops the reading, also beside a table that is wrong.
+    content.folder.Write("spawns/leaver.json", R"({"version": 3, "id": "leaver", "character": "ghost", "loot": {"table": "gun_kit", "to": "ground", "seconds": 5}})");
+    Same(Problems(content.Read({scene, kit})), {kit.path + " pools[0].entries[0].rounds", "spawns/leaver.json "}, "its own mistake beside the table's");
+    // A table that is nobody's, with none that did not read.
     content.folder.Write("spawns/leaver.json", leaves("no_such"));
     const PW::ContentRead own = content.Read({scene});
     Same(Problems(own), {"spawns/leaver.json "}, "a table nobody has");
