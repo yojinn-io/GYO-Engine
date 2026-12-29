@@ -53,19 +53,21 @@ SystemResult SpawnUiCamera(Kernel::ResMut<UiCamera> camera, Kernel::ResMut<World
 }
 
 void DrawPrompt(CloseGuard& guard) {
-    // The title, and an id of its own: a tool's popup of the same title is another popup.
-    constexpr const char* kPrompt = "Unsaved changes##imgui_tool_window.ClosePrompt";
-    if (guard.Asking() && !ImGui::IsPopupOpen(kPrompt)) ImGui::OpenPopup(kPrompt);
-    if (!ImGui::BeginPopupModal(kPrompt, nullptr, ImGuiWindowFlags_AlwaysAutoResize)) return;
+    const PromptText& text = guard.Text();
+    // The title, and an id of its own (after ###, whatever the title): a tool's popup of the same title is another popup.
+    // The buttons' ids too: two may say the same in another language.
+    const std::string prompt = text.title + "###imgui_tool_window.ClosePrompt";
+    if (guard.Asking() && !ImGui::IsPopupOpen(prompt.c_str())) ImGui::OpenPopup(prompt.c_str());
+    if (!ImGui::BeginPopupModal(prompt.c_str(), nullptr, ImGuiWindowFlags_AlwaysAutoResize)) return;
     ImGui::TextUnformatted(guard.Message().c_str());
     // Godot's three (editor/editor_node.cpp): Save only when the tool saves on it.
     if (guard.SaveOffered()) {
-        if (ImGui::Button("Save")) guard.Answer(CloseAnswer::Save);
+        if (ImGui::Button((text.save + "###save").c_str())) guard.Answer(CloseAnswer::Save);
         ImGui::SameLine();
     }
-    if (ImGui::Button("Don't Save")) guard.Answer(CloseAnswer::Discard);
+    if (ImGui::Button((text.discard + "###discard").c_str())) guard.Answer(CloseAnswer::Discard);
     ImGui::SameLine();
-    if (ImGui::Button("Cancel")) guard.Answer(CloseAnswer::KeepEditing);
+    if (ImGui::Button((text.cancel + "###cancel").c_str())) guard.Answer(CloseAnswer::KeepEditing);
     // Answered here or by the tool.
     if (!guard.Asking()) ImGui::CloseCurrentPopup();
     ImGui::EndPopup();

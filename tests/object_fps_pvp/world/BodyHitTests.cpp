@@ -130,7 +130,7 @@ TEST_CASE("world: hits: a part that does not block lets the part behind it count
     CHECK_MESSAGE(Struck(cube, front, {}, 0.0F, 4.0F).empty(), "[lt-through-only-before-wall] a wall in front");
     CHECK_MESSAGE(Struck(cube, front, {}, 0.0F, through->distance).empty(), "[lt-through-only-before-wall] a wall at its face");
     // Two bodies: the second stands between the first's shell and its core's side. The one met first is the shot's.
-    const std::vector<sim::PlayerHitCandidate> bodies{{7, through->distance, through->part}, {3, 4.5F, sim::HitPart{1}}};
+    const std::vector<sim::BodyHitCandidate> bodies{{7, through->distance, through->part}, {3, 4.5F, sim::HitPart{1}}};
     CHECK_MESSAGE(sim::ChooseShotOutcome(std::nullopt, bodies, 100.0F).target == 7U, "[lt-first-contact] the body met first");
 }
 

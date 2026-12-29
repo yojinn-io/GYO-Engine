@@ -5,6 +5,7 @@
   "solo": true,
   "rules": {
     "teammates": "rules/teammates_friendly_fire.json",
-    "departure": "rules/departure_each.json"
+    "departure": "rules/departure_each.json",
+    "after_extract": "rules/after_extract_leave.json"
   }
 }

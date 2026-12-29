@@ -35,33 +35,38 @@ static const float kSsaoHalfPi = 1.5707963267948966192313216916398f;
 static const float kSsaoFarthest = 65000.0f;
 
 // The view-space position on the ray through uv (0, 0 the viewport's top left, 1, 1 its bottom right) at view-space
-// depth viewZ: the ray's points at the depth target's values 0 and 0.5, taken back to view space, and the point between
-// them at that depth (a perspective's ray through the eye, an orthographic's parallel to z alike).
+// depth viewZ: the points of its line at the depth target's values 0 and 0.5, taken back to view space, and the point
+// of that line at that depth (a perspective's ray through the eye, an orthographic's parallel to z alike). With a slanted
+// near plane (PerspectiveProjection::nearClipPlane) one of the two may lie at infinity (w 0): the line's direction is
+// taken before the division by w, and its start is the one farther from that.
 float3 SsaoViewPositionAt(float2 uv, float viewZ)
 {
     const float2 ndc = float2(uv.x * 2.0f - 1.0f, 1.0f - 2.0f * uv.y);
-    float4 a = mul(float4(ndc, 0.0f, 1.0f), viewFromClip);
-    float4 b = mul(float4(ndc, 0.5f, 1.0f), viewFromClip);
-    a.xyz /= a.w;
-    b.xyz /= b.w;
-    const float t = (viewZ - a.z) / (b.z - a.z);
-    return lerp(a.xyz, b.xyz, t);
+    const float4 a = mul(float4(ndc, 0.0f, 1.0f), viewFromClip);
+    const float4 b = mul(float4(ndc, 0.5f, 1.0f), viewFromClip);
+    const float3 along = b.xyz * a.w - a.xyz * b.w;
+    const float3 start = abs(a.w) >= abs(b.w) ? a.xyz / a.w : b.xyz / b.w;
+    return start + along * ((viewZ - start.z) / along.z);
 }
 
-// The view-space depth of the depth target's value depth at uv.
+// The view-space depth of the depth target's value depth at uv. The clear's 1, nothing drawn there: the farthest, whatever
+// the projection, as a slanted near plane tilts the far plane with it and would put that 1 elsewhere at each pixel.
 float SsaoViewDepthOf(float2 uv, float depth)
 {
+    if (depth >= 1.0f) return kSsaoFarthest;
     const float2 ndc = float2(uv.x * 2.0f - 1.0f, 1.0f - 2.0f * uv.y);
     const float4 p = mul(float4(ndc, depth, 1.0f), viewFromClip);
     return p.w > 0.0f ? min(p.z / p.w, kSsaoFarthest) : kSsaoFarthest;
 }
 
-// Bevy's fast_acos (bevy_render/src/maths.wesl:154-159).
+// Bevy's fast_acos (bevy_render/src/maths.wesl:154-159). An x a rounding past 1 (the dot product of two unit
+// vectors along one line can be that) is taken as 1: the root of less than 0 is a NaN, which each GPU turns into a hidden
+// or an open horizon as it likes (Bevy leaves it so).
 float SsaoFastAcos(float x)
 {
     const float ax = abs(x);
     float res = -0.156583f * ax + kSsaoHalfPi;
-    res *= sqrt(1.0f - ax);
+    res *= sqrt(max(1.0f - ax, 0.0f));
     return x >= 0.0f ? res : kSsaoPi - res;
 }
 

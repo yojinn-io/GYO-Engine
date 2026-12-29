@@ -1,5 +1,5 @@
 {
-  "description": "The tunable numbers of selection.py (v8-arch-gyo2-harness-mutation-select 4.4): an author changes them here, not in the program. cap_per_file is 10.8's 7 (calibrated at milestones by the miss rate); line_share is the least share of the cap kept for the changed lines (10.8: at least half); counted_* say which changed files the cap counts (program files: sources and tests); fixture_ignored_* say which changed files in a test directory are not a fixture of its executable; test_directory_names are the directory names whose files count as test files; document_directories hold documents, which no source of the selection reads as code; document_extensions name documents anywhere (neither is a fixture of a command); test_helpers are the files (fnmatch patterns) in a test directory that tests import to run, not products, so no mutant is generated on them (v8-arch-gyo2-harness-mutation-python revision 3); operator_order is the order of generated mutants (an operator with usefulness_threshold classified survivors in the ledgers is ranked by its share of test gaps, in the places of the ranked ones); auto_timeout is a generated mutant's check timeout in seconds.",
+  "description": "The tunable numbers of selection.py (v8-arch-gyo2-harness-mutation-select 4.4): an author changes them here, not in the program. cap_per_file is 10.8's 7; line_share is the least share of the cap kept for the changed lines (10.8: at least half); counted_* say which changed files the cap counts (program files: sources and tests); fixture_ignored_* say which changed files in a test directory are not a fixture of its executable; test_directory_names are the directory names whose files count as test files; document_directories hold documents, which no source of the selection reads as code; document_extensions name documents anywhere (neither is a fixture of a command); test_helpers are the files (fnmatch patterns) in a test directory that tests import to run, not products, so no mutant is generated on them (v8-arch-gyo2-harness-mutation-python revision 3); operator_order is the order of generated mutants (an operator with usefulness_threshold classified survivors in the ledgers is ranked by its share of test gaps, in the places of the ranked ones); file_targets names, by path, the test executable that checks a C or C++ file's generated mutants (and the platforms it does so on) where the nearest one by directory and includes is not the one with the file's tests; auto_timeout is a generated mutant's check timeout in seconds.",
   "cap_per_file": 7,
   "line_share": 0.5,
   "counted_extensions": [
@@ -51,5 +51,49 @@
   ],
   "test_helpers": [
     "tests/common/ci/game_copy_integration.py"
-  ]
+  ],
+  "file_targets": {
+    "engine/core/math/include/engine/math/scalar/Keyframes.hpp": {"target": "gyo_model_animation_tests"},
+    "engine/core/os/src/common/PathAsStored.hpp": {"target": "gyo_os_tests", "platforms": ["darwin"]},
+    "engine/core/os/src/common/PollingFileWatch.cpp": {"target": "gyo_os_file_watch_tests"},
+    "engine/core/os/src/common/SocketAddress.cpp": {"target": "gyo_os_tests"},
+    "engine/core/os/src/sys/linux/FileWatch.cpp": {"target": "gyo_os_file_watch_tests", "platforms": ["linux"]},
+    "engine/core/os/src/sys/windows/DatagramSocket.cpp": {"target": "gyo_os_tests", "platforms": ["win32"]},
+    "engine/core/os/src/sys/windows/Files.cpp": {"target": "gyo_os_tests", "platforms": ["win32"]},
+    "engine/core/os/src/sys/windows/Process.cpp": {"target": "gyo_os_tests", "platforms": ["win32"]},
+    "engine/core/os/src/sys/windows/Thread.cpp": {"target": "gyo_os_tests", "platforms": ["win32"]},
+    "engine/modules/animation_model/src/BoneMasksCodec.cpp": {"target": "gyo_animation_model_contract_tests"},
+    "engine/modules/asset/src/AddedValues.cpp": {"target": "gyo_asset_tests"},
+    "engine/modules/model/src/adapters/mikktspace/MikkTSpace.cpp": {"target": "gyo_model_tangent_tests"},
+    "engine/modules/model/src/adapters/ufbx/UfbxImport.cpp": {"target": "gyo_model_fbx_tests"},
+    "engine/modules/performance_overlay_render/src/GraphPass.cpp": {"target": "gyo_performance_overlay_tests"},
+    "engine/modules/picking/include/engine/picking/Events.hpp": {"target": "gyo_world_picking_tests"},
+    "engine/modules/portal_view/include/engine/portal_view/PortalViewModule.hpp": {"target": "gyo_portal_tests"},
+    "engine/modules/portal_view/src/PortalViewModule.cpp": {"target": "gyo_portal_tests"},
+    "engine/modules/render_world/src/RenderWorldModule.cpp": {"target": "gyo_render_tests"},
+    "engine/modules/text/src/adapters/freetype/FreeTypeRaster.cpp": {"target": "gyo_text_tests"},
+    "engine/modules/text/src/adapters/libunibreak/Segmentation.cpp": {"target": "gyo_text_tests"},
+    "engine/modules/ui/src/UiValidation.cpp": {"target": "gyo_ui_contract_tests"},
+    "engine/modules/ui_render/src/UiRenderModule.cpp": {"target": "gyo_ui_tests"},
+    "engine/modules/ui_render/src/UiShapes.cpp": {"target": "gyo_ui_tests"},
+    "engine/modules/window/src/WindowModule.cpp": {"target": "gyo_input_tests"},
+    "engine/modules/window_camera/src/WindowCameraModule.cpp": {"target": "gyo_input_tests"},
+    "games/object_fps_pvp/include/object_fps_pvp/data/Utf8.hpp": {"target": "gyo_object_fps_pvp_client_tests"},
+    "games/object_fps_pvp/include/object_fps_pvp/sim/BodyParts.hpp": {"target": "gyo_object_fps_pvp_world_tests"},
+    "games/object_fps_pvp/include/object_fps_pvp/sim/MovementRules.hpp": {"target": "gyo_object_fps_pvp_client_tests"},
+    "games/object_fps_pvp/src/data/ArenaMap.cpp": {"target": "gyo_object_fps_pvp_logic_tests"},
+    "games/object_fps_pvp/src/match/AdmissionRefusal.cpp": {"target": "gyo_object_fps_pvp_logic_tests"},
+    "games/object_fps_pvp/src/present/HitFeedback.cpp": {"target": "gyo_object_fps_pvp_logic_tests"},
+    "games/object_fps_pvp/src/present/Interpolation.cpp": {"target": "gyo_object_fps_pvp_client_tests"},
+    "games/object_fps_pvp/src/present/Skies.cpp": {"target": "gyo_object_fps_pvp_logic_tests"},
+    "games/object_fps_pvp/src/sim/Arena.cpp": {"target": "gyo_object_fps_pvp_logic_tests"},
+    "games/object_fps_pvp/src/sim/BodyParts.cpp": {"target": "gyo_object_fps_pvp_world_tests"},
+    "games/object_fps_pvp/src/sim/CombatRules.cpp": {"target": "gyo_object_fps_pvp_logic_tests"},
+    "games/object_fps_pvp/src/sim/PlayerAnimation.cpp": {"target": "gyo_object_fps_pvp_logic_tests"},
+    "games/object_fps_pvp/src/sim/WeaponRules.cpp": {"target": "gyo_object_fps_pvp_logic_tests"},
+    "games/object_fps_pvp/src/world/Config.cpp": {"target": "gyo_object_fps_pvp_logic_tests"},
+    "games/object_fps_pvp/src/world/Merchants.cpp": {"target": "gyo_object_fps_pvp_client_tests"},
+    "plugins/sdl_gpu/src/adapters/sdl/ShaderTool.cpp": {"target": "gyo_sdl_gpu_tests"},
+    "tools/editor/foundation/gui/src/Fields.cpp": {"target": "gyo_editor_window_tests"}
+  }
 }

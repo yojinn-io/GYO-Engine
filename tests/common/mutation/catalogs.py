@@ -2,6 +2,7 @@
 run_mutations.py and ledger.py import it, and it imports nothing of theirs (the standard library and git only), so
 container_run.py ships it into its containers beside itself (v8-arch-gyo2-harness-mutation-select, review 12-21)."""
 import fnmatch
+import functools
 import json
 import subprocess
 from pathlib import Path
@@ -93,6 +94,24 @@ def doctest_filters(text):
 def doctest_filters_of(arguments):
     """The case filters of a doctest executable's arguments, or None when they filter nothing (every case runs)."""
     return [f for a in arguments for o in CASE_OPTIONS if a.startswith(o) for f in doctest_filters(a[len(o):])] or None
+
+
+def overlap(first, second):
+    """Whether two doctest case filters (wildcards * and ?, case ignored, as doctest matches) select a name in
+    common."""
+    first, second = first.lower(), second.lower()
+
+    @functools.cache
+    def from_(i, j):
+        if i < len(first) and first[i] == "*":
+            return from_(i + 1, j) or (j < len(second) and from_(i, j + 1))
+        if j < len(second) and second[j] == "*":
+            return from_(i, j + 1) or (i < len(first) and from_(i + 1, j))
+        if i == len(first) or j == len(second):
+            return i == len(first) and j == len(second)
+        return (first[i] == second[j] or "?" in (first[i], second[j])) and from_(i + 1, j + 1)
+
+    return from_(0, 0)
 
 
 def default_base_ref(root=REPOSITORY):

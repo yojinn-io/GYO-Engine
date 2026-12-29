@@ -11,24 +11,55 @@
 
 namespace object_fps_pvp::world {
 
+namespace Json = GYO::Engine::Json;
+
 namespace {
 
 // The member of a scene object that names its kind (scene-format: "set", the kind of object).
 constexpr const char* kKindMember = "set";
 
+// What an error says of an object of a kind, before what is wrong with it.
+std::string ObjectAt(const std::size_t index, const std::uint64_t id) {
+    return "object " + std::to_string(index) + " (id " + std::to_string(id) + "): ";
+}
+std::string OfKind(const std::string& kind) { return "kind '" + kind + "': "; }
+
+// Reads one object into the scene; ids: those of the objects before it. The first thing wrong is thrown, with problem
+// saying what is known of it by then.
+void ReadSceneObject(const Json::Value& item, const std::size_t index, const std::vector<SceneKind>& kinds, const SceneTables& tables,
+                     std::set<std::uint64_t>& ids, SceneContent& scene, SceneProblem& problem) {
+    problem.detail = "object " + std::to_string(index) + ": ";
+    const auto object = data::AsObject(item, "an object");
+    const std::uint64_t id = data::Unsigned(data::Member(object, "id"), "id");
+    if (id == 0 || id > kMaxSceneObjectId) throw std::runtime_error("id is not 1 to " + std::to_string(kMaxSceneObjectId));
+    problem.object = static_cast<std::uint32_t>(id);
+    problem.detail = ObjectAt(index, id);
+    if (!ids.insert(id).second) throw std::runtime_error("id is another object's");
+    const std::string name = data::String(data::Member(object, kKindMember), kKindMember);
+    const auto found = std::find_if(kinds.begin(), kinds.end(), [&](const SceneKind& kind) { return kind.name == name; });
+    if (found == kinds.end()) throw std::runtime_error("the game has no scene kind '" + name + "'");
+    const auto fields = data::AsObject(data::Member(object, "data"), "data");
+    SceneProblem why;
+    auto read = found->readScene(fields, tables, why);
+    if (!read) {
+        problem.member = why.member;
+        problem.message = why.message;
+        problem.because = why.because;
+        throw std::runtime_error(OfKind(name) + why.detail);
+    }
+    scene.objects.push_back({.id = *problem.object, .kind = name, .data = std::move(*read)});
+}
+
 } // namespace
 
-std::optional<SceneContent> ParseScene(const std::string_view text, const std::vector<SceneKind>& kinds, const SceneTables& tables,
-                                       std::string& error) {
-    error.clear();
-    std::string where;
+SceneRead ReadScene(const std::string_view text, const std::vector<SceneKind>& kinds, const SceneTables& tables) {
+    SceneRead read;
     try {
         const auto document = data::ParseDocument(text);
         const auto json = data::AsObject(document.Root(), "the scene");
         if (data::Integer(data::Member(json, "version"), "version") != 1) throw std::runtime_error("unsupported scene version");
-        SceneContent scene;
-        scene.id = data::String(data::Member(json, "id"), "id");
-        if (scene.id.empty() || scene.id.size() > sim::kMaxContentIdBytes) {
+        read.scene.id = data::String(data::Member(json, "id"), "id");
+        if (read.scene.id.empty() || read.scene.id.size() > sim::kMaxContentIdBytes) {
             throw std::runtime_error("id is 1 to " + std::to_string(sim::kMaxContentIdBytes) + " bytes");
         }
         const auto objects = data::Member(json, "objects").AsArray();
@@ -36,31 +67,38 @@ std::optional<SceneContent> ParseScene(const std::string_view text, const std::v
         std::size_t index = 0;
         std::set<std::uint64_t> ids;
         for (const auto item : objects.value()) {
-            const std::string at = "object " + std::to_string(index++);
-            where = at + ": ";
-            const auto object = data::AsObject(item, "an object");
-            const std::uint64_t id = data::Unsigned(data::Member(object, "id"), "id");
-            if (id == 0 || id > kMaxSceneObjectId) throw std::runtime_error("id is not 1 to " + std::to_string(kMaxSceneObjectId));
-            where = at + " (id " + std::to_string(id) + "): ";
-            if (!ids.insert(id).second) throw std::runtime_error("id is another object's");
-            const std::string name = data::String(data::Member(object, kKindMember), kKindMember);
-            const auto found = std::find_if(kinds.begin(), kinds.end(), [&](const SceneKind& kind) { return kind.name == name; });
-            if (found == kinds.end()) throw std::runtime_error("the game has no scene kind '" + name + "'");
-            const auto fields = data::AsObject(data::Member(object, "data"), "data");
-            SceneObject read;
-            read.id = static_cast<std::uint32_t>(id);
-            read.kind = name;
-            std::string why;
-            auto data = found->readScene(fields, tables, why);
-            if (!data) throw std::runtime_error("kind '" + name + "': " + why);
-            read.data = std::move(*data);
-            scene.objects.push_back(std::move(read));
+            SceneProblem problem;
+            try {
+                ReadSceneObject(item, index++, kinds, tables, ids, read.scene, problem);
+            } catch (const std::exception& exception) {
+                problem.detail += exception.what();
+                read.problems.push_back(std::move(problem));
+            }
         }
-        return scene;
     } catch (const std::exception& exception) {
-        error = where + exception.what();
-        return std::nullopt;
+        read.problems.push_back({.object = {}, .member = {}, .message = {}, .detail = exception.what()});
     }
+    return read;
+}
+
+std::optional<SceneContent> ParseScene(const std::string_view text, const std::vector<SceneKind>& kinds, const SceneTables& tables,
+                                       std::string& error) {
+    error.clear();
+    SceneRead read = ReadScene(text, kinds, tables);
+    if (read.problems.empty()) return std::move(read.scene);
+    error = std::move(read.problems.front().detail);
+    return std::nullopt;
+}
+
+std::optional<SceneProblem> LinkScene(SceneContent& scene, const std::vector<SceneKind>& kinds, const SceneSite& site) {
+    for (const SceneKind& kind : kinds) {
+        if (!kind.link) continue;
+        if (const std::optional<SceneFault> fault = kind.link(scene, site)) {
+            const SceneObject& object = scene.objects.at(fault->object);
+            return SceneProblem{.object = object.id, .member = {}, .message = {}, .detail = ObjectAt(fault->object, object.id) + OfKind(object.kind) + fault->what};
+        }
+    }
+    return std::nullopt;
 }
 
 std::uint64_t SceneDigest(const SceneContent& scene) {

@@ -2,6 +2,7 @@
 
 #include "asset_builder/Manifest.hpp"
 #include "asset_builder/OutputRecord.hpp"
+#include "asset_builder/CatalogEdits.hpp"
 #include "asset_builder/Registration.hpp"
 
 #include "ContentAccess.hpp"
@@ -52,7 +53,7 @@ struct Plan final {
     std::vector<PlannedOutput> outputs;
     std::vector<RegistrationRequest> registrations;
     std::vector<Removal> removals;
-    detail::CatalogPlan catalogs;
+    CatalogPlan catalogs;
     std::optional<std::string> record; // the output record's text, when a build writes it anew
 };
 
@@ -455,7 +456,7 @@ Result<void> PlanRegistrations(const BuildRequest& request, std::vector<MadeOutp
         return std::any_of(plan.removals.begin(), plan.removals.end(),
                            [&](const Removal& removal) { return removal.move && removal.id == request.id; });
     });
-    auto catalogs = detail::PlanCatalogEdits(plan.content, plan.registrations, deregistered);
+    auto catalogs = PlanCatalogEdits(plan.content, plan.registrations, deregistered);
     if (!catalogs) return Base::Err(std::move(catalogs).error());
     plan.catalogs = std::move(catalogs).value();
     return {};
@@ -572,8 +573,8 @@ Result<BuildReport> Build(const BuildRequest& request) {
     // one says.
     std::optional<detail::FileWrite> record;
     if (plan->record) record = detail::FileWrite{std::string(kOutputRecordName), detail::AsBytes(*plan->record)};
-    auto written = detail::WriteContent(request.contentRoot, plan->content, files, plan->catalogs.edits, report.removed,
-                                        plan->catalogs.planned, record ? &*record : nullptr);
+    auto written = detail::WriteContent(request.contentRoot, files, plan->catalogs.edits, report.removed, plan->catalogs.planned,
+                                        record ? &*record : nullptr);
     if (!written) return Base::Err(std::move(written).error());
     report.written = std::move(written).value();
     for (const RegistrationRequest& registration : plan->registrations) report.registered.push_back(registration.id);

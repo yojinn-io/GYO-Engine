@@ -7,6 +7,7 @@
 #include <vector>
 
 #include "engine/base/Result.hpp"
+#include "engine/camera_render/CameraRenderModule.hpp"
 #include "engine/kernel/Params.hpp"
 #include "engine/kernel/Registry.hpp"
 #include "engine/kernel/World.hpp"
@@ -14,6 +15,7 @@
 #include "engine/render/Drawables.hpp"
 #include "engine/render/Pipeline2d.hpp"
 #include "engine/render/RenderCommands.hpp"
+#include "engine/render/RenderTargets.hpp"
 #include "engine/render/RenderTextures.hpp"
 #include "engine/render_world/RenderWorldModule.hpp"
 #include "engine/transform/Transform.hpp"
@@ -40,14 +42,14 @@ SystemResult ExtractSprites2d(Kernel::Extract<Kernel::Read<Render::Sprite>> spri
                               Kernel::Extract<Kernel::Read<Transform::GlobalTransform>> globals,
                               Kernel::Extract<Kernel::Read<Render::RenderLayers>> layers,
                               Kernel::ExtractRes<WorldAsset::AssetView> assets, Kernel::ResMut<Render::Extracted2dItems> out,
-                              Kernel::ResMut<Render::RenderImages> images, Kernel::ResMut<Render::RenderTextures> textures) {
+                              Kernel::ResMut<Render::RenderImages> images, Kernel::ResMut<Render::RenderTextures> textures,
+                              Kernel::Res<Render::TargetTextures> targets) {
     const WorldAsset::AssetView* view = assets.Present() ? &*assets : nullptr;
     std::vector<Render::Extracted2dItem> items;
     Render::RenderImages& cache = images.Get();
     Render::RenderTextures& texs = textures.Get();
     const auto textureOf = [&](const Render::ImageRef& image, const Render::TextureFilter filter, Math::Vec2& size) {
-        Render::ResolvedImage resolved = Render::ResolveImage(image, filter, view);
-        return cache.Use(resolved.key, resolved.data, std::move(resolved.holder), texs, size);
+        return Render::TextureOf(image, filter, Render::TextureFormat::Rgba8Unorm, view, cache, texs, *targets, size);
     };
     sprites.ForEach([&](const Kernel::EntityId id, const Render::Sprite& sprite) {
         const Transform::GlobalTransform* g = globals.Get(id);
@@ -111,6 +113,8 @@ void SpriteRenderModule::Build(Orchestration::WorldSetup& setup) {
     Kernel::Mount extractMount;
     extractMount.schedule = std::string(RenderWorld::kExtractSchedule);
     extractMount.stage = std::string(RenderWorld::kExtractSchedule);
+    // The source's render targets have their textures (TargetTextures).
+    extractMount.after.push_back(CameraRender::ExtractCameraSettingsSystem{});
     extract.mounts.push_back(std::move(extractMount));
     r.AddSystem<&ExtractSprites2d>(std::move(extract));
 

@@ -1,0 +1,4 @@
+{"version": 1, "id": "smith", "name": "鍛冶屋", "greeting": {"line": "smith.greeting", "text": "いらっしゃい。"}, "no_room": {"line": "smith.no_room", "text": "持ちきれないな。"},
+ "offers": [
+  {"id": "nailer_kit", "name": "ネイラー一式", "items": [{"item": "nailer", "rounds": 10}, {"item": "nails", "count": 50}]},
+  {"id": "pack", "name": "バックパック", "items": [{"item": "pack"}]}]}

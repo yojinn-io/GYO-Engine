@@ -8,6 +8,7 @@
 #include "object_fps_pvp/world/GameSystems.hpp"
 #include "object_fps_pvp/world/Interaction.hpp"
 #include "object_fps_pvp/world/ItemRequests.hpp"
+#include "object_fps_pvp/world/PlayerActions.hpp"
 #include "object_fps_pvp/world/Search.hpp"
 #include "object_fps_pvp/world/Sight.hpp"
 #include "world/GroundDerived.hpp"
@@ -39,8 +40,8 @@ namespace WT = GYO::Engine::WorldTime;
 namespace {
 
 // Where an item a player drops lands (declaration 4.3.4): drop_distance before its feet along its facing, facing as it
-// does; a wall between (the walls a shot meets, from the feet raised by the body's radius) or the arena's bounds past
-// there: at its feet. Either way its height is the first face below (a wall's top or the floor plane), looked for from
+// does; a wall between (the walls a shot meets, from the feet raised by the body's radius), a portal's doorway (it stays on
+// the player's side) or the bounds of where the player is past there -- the arena's, or its portal room's: at its feet. Either way its height is the first face below (a wall's top or the floor plane), looked for from
 // that raised height down to the kill height; none: its feet's. (A player in the air drops onto what is below it.)
 Base::Result<OnGround, P::Physics3dError> DropPlace(const Walls& walls, const GameRules& rules, const CharacterKindId kind, const PlayerBody& body) {
     const float radius = KindOf(rules, kind).bodySize.radius;
@@ -48,9 +49,12 @@ Base::Result<OnGround, P::Physics3dError> DropPlace(const Walls& walls, const Ga
     const Math::Vec3 ahead = sim::ViewDirection(body.yaw, 0.0F);
     const Math::Vec3 raised = body.feet + Math::Vec3{0.0F, radius, 0.0F};
     Math::Vec3 at = body.feet + ahead * distance;
-    bool blocked = at.x < 0.0F || at.x > rules.arena.width || at.z < 0.0F || at.z > rules.arena.depth;
+    const Math::Ray way{raised, ahead};
+    const PortalPair* in = rules.portalRooms.At(body.feet);
+    const bool outside = in != nullptr ? !in->room.Holds(at) : at.x < 0.0F || at.x > rules.arena.width || at.z < 0.0F || at.z > rules.arena.depth;
+    bool blocked = outside || rules.portalRooms.Ahead(way, distance).has_value();
     if (!blocked) {
-        auto wall = P::CastRay(walls, Math::Ray{raised, ahead}, distance);
+        auto wall = P::CastRay(walls, way, distance);
         if (!wall) return Base::Err(std::move(wall).error());
         blocked = wall->has_value();
     }
@@ -135,34 +139,29 @@ struct MoveOutcome final {
     std::uint32_t left = 0;
 };
 
-// One request on the actor's trees (declaration 4.3; inventory-i4-search declaration 4.5): PlanMove decides, then the
-// step applies its effect. The actor reaches its own tree and the tree of the holder it searches.
-Base::Result<MoveOutcome, K::KernelError> Carry(MoveStep& step, ItemTree& own, const K::EntityId actor, const CharacterKindId kind, const PlayerBody& body,
-                                                const Walls& walls, const ItemOp& op) {
-    ItemTree* searched = step.itemStep.SearchedTree(step.players.Get<Searching>(actor)->holder);
-    std::optional<SearchedReach> reach;
-    if (searched != nullptr) reach.emplace(*searched, *step.players.Get<Revealed>(actor));
-    const MoveDecision decision = PlanMove(MoveReach{own, reach}, op);
-    // In no tree reached: held by another, or on the ground: out of reach; never there or gone in this step: gone.
-    if (std::holds_alternative<NotHeld>(decision)) return MoveOutcome{step.itemStep.Exists(op.item) ? ItemRefusal::OutOfReach : ItemRefusal::Gone, 0};
-    if (const ItemRefusal* refused = std::get_if<ItemRefusal>(&decision)) return MoveOutcome{*refused, 0};
-    const MovePlan& plan = std::get<MovePlan>(decision);
-    // What only the World tells the effect: a new stack's entity; where a dropped item lands.
+// What only the World tells an effect: a new stack's entity; where a dropped item lands.
+Base::Result<WorldSays, K::KernelError> SaysOf(MoveStep& step, const CharacterKindId kind, const PlayerBody& body, const Walls& walls, const MoveEffect& effect) {
     WorldSays says;
-    if (const SplitNew* split = std::get_if<SplitNew>(&plan.effect)) {
+    if (const SplitNew* split = std::get_if<SplitNew>(&effect)) {
         auto spawned = step.effects.spawn.New(split->item, ItemIn{split->holder, split->slot});
         if (!spawned) return Base::Err(std::move(spawned).error());
         says.made = *spawned;
     }
-    if (std::holds_alternative<DetachItem>(plan.effect)) {
+    if (std::holds_alternative<DetachItem>(effect)) {
         auto place = DropPlace(walls, step.rules, kind, body);
         if (!place) return Base::Err(K::KernelError(K::KernelErrorCode::SystemFailed, "object_fps_pvp: a drop's ray failed: " + place.error().message));
         says.landing = *place;
     }
+    return says;
+}
+
+// One effect of an actor's request (from: the tree its item comes from), with what follows it: a reload stopped, a weapon
+// taken, what the actor knows of the tree it searches (searched; nullptr: none).
+void CarryOut(MoveStep& step, const ItemTree& own, const ItemTree* searched, const K::EntityId actor, const Reached from, const MoveEffect& effect, const WorldSays& says) {
     std::vector<K::EntityId> moved;
-    if (const PlaceItem* place = std::get_if<PlaceItem>(&plan.effect)) moved = {place->item};
-    if (const SwapItems* swap = std::get_if<SwapItems>(&plan.effect)) moved = {swap->item, swap->with};
-    if (const DetachItem* detach = std::get_if<DetachItem>(&plan.effect)) moved = {detach->item};
+    if (const PlaceItem* place = std::get_if<PlaceItem>(&effect)) moved = {place->item};
+    if (const SwapItems* swap = std::get_if<SwapItems>(&effect)) moved = {swap->item, swap->with};
+    if (const DetachItem* detach = std::get_if<DetachItem>(&effect)) moved = {detach->item};
     const auto wieldable = [&](const K::EntityId id) {
         const HeldEntry* entry = own.Find(id);
         return entry != nullptr && InWeaponSlot(step.rules, *entry, actor);
@@ -171,7 +170,7 @@ Base::Result<MoveOutcome, K::KernelError> Carry(MoveStep& step, ItemTree& own, c
     for (const K::EntityId id : moved) {
         if (wieldable(id)) wielded.insert(id);
     }
-    const std::vector<K::EntityId> joined = step.itemStep.Apply(plan.effect, says);
+    const std::vector<K::EntityId> joined = step.itemStep.Apply(effect, says);
     for (const K::EntityId id : moved) {
         // From one of the actor's weapon slots to another: nothing of the weapon changes but its slot.
         if (wielded.contains(id) && wieldable(id)) continue;
@@ -189,12 +188,31 @@ Base::Result<MoveOutcome, K::KernelError> Carry(MoveStep& step, ItemTree& own, c
     }
     // So it knows a container it carried and drops, with all in it (own-drop-known declaration 1): nothing to search for.
     // Not one dropped out of the holder it searches: what is inside that may not be revealed to it.
-    if (const DetachItem* detach = std::get_if<DetachItem>(&plan.effect); detach != nullptr && plan.from == Reached::Own) {
+    if (const DetachItem* detach = std::get_if<DetachItem>(&effect); detach != nullptr && from == Reached::Own) {
         if (const ItemTree* inside = step.itemStep.SearchedTree(detach->item)) {
             auto revealed = step.players.GetMut<Revealed>(actor);
             for (const HeldEntry& entry : inside->Entries()) revealed->Add(detach->item, entry.id);
             revealed->AddDone(detach->item);
         }
+    }
+}
+
+// One request on the actor's trees (declaration 4.3; inventory-i4-search declaration 4.5): PlanMove decides, then the
+// step applies its effects. The actor reaches its own tree and the tree of the holder it searches.
+Base::Result<MoveOutcome, K::KernelError> Carry(MoveStep& step, ItemTree& own, const K::EntityId actor, const CharacterKindId kind, const PlayerBody& body,
+                                                const Walls& walls, const ItemOp& op) {
+    ItemTree* searched = step.itemStep.SearchedTree(step.players.Get<Searching>(actor)->holder);
+    std::optional<SearchedReach> reach;
+    if (searched != nullptr) reach.emplace(*searched, *step.players.Get<Revealed>(actor));
+    const MoveDecision decision = PlanMove(MoveReach{own, reach}, op);
+    // In no tree reached: held by another, or on the ground: out of reach; never there or gone in this step: gone.
+    if (std::holds_alternative<NotHeld>(decision)) return MoveOutcome{step.itemStep.Exists(op.item) ? ItemRefusal::OutOfReach : ItemRefusal::Gone, 0};
+    if (const ItemRefusal* refused = std::get_if<ItemRefusal>(&decision)) return MoveOutcome{*refused, 0};
+    const MovePlan& plan = std::get<MovePlan>(decision);
+    for (const MoveEffect& effect : plan.effects) {
+        auto says = SaysOf(step, kind, body, walls, effect);
+        if (!says) return Base::Err(std::move(says).error());
+        CarryOut(step, own, searched, actor, plan.from, effect, *says);
     }
     return MoveOutcome{std::nullopt, plan.left};
 }
@@ -222,15 +240,9 @@ void PickUp(MoveStep& step, ItemTree& tree, const K::EntityId actor, const K::En
     }
 }
 
-// E: at a holder -- a container on the ground, a corpse, a loot chest -- its search begins (another the actor was searching
-// is interrupted: Interrupt; SearchItems times the first item), or goes on if it is the one it searches; any other item on the ground is
-// picked up (PickUp); at anything else, nothing.
-void Interact(MoveStep& step, ItemTree& tree, const Interacted& used) {
-    // A holder as the step has left it: one that stands there, or a container lying on the ground.
-    if (step.itemStep.SearchedTree(used.target) == nullptr) {
-        PickUp(step, tree, used.actor, used.target, used.tick);
-        return;
-    }
+// E at a holder: its search begins (another the actor was searching is interrupted: Interrupt; SearchItems times the first
+// item), or goes on if it is the one it searches.
+void Search(MoveStep& step, const Interacted& used) {
     if (auto searching = step.players.GetMut<Searching>(used.actor); searching && searching.Read().holder != used.target) {
         Interrupt(searching.Get(), step.players.GetMut<Revealed>(used.actor).Get());
         searching.Get() = Searching{used.target, 0};
@@ -263,6 +275,27 @@ void HandFollows(MoveStep& step, const ItemReads& reads, const ItemTree& tree, c
         return entry != nullptr && InWeaponSlot(step.rules, *entry, actor);
     });
     if (kept != step.taken.end()) step.effects.weapons.Send(WeaponTaken{actor, *kept, step.now});
+}
+
+PlayerAction ActionOf(const ItemOpKind kind) {
+    switch (kind) {
+    case ItemOpKind::Move:
+    case ItemOpKind::Split:
+    case ItemOpKind::Stow: return PlayerAction::Move;
+    case ItemOpKind::Drop: return PlayerAction::Drop;
+    }
+    GYO_ASSERT(false);
+    return PlayerAction::Move;
+}
+
+// The item a request names, as the step has left it, in what the actor reaches and knows (nullptr: not there, or not revealed
+// to it, which Carry refuses: no rule's reason tells what a hidden item is).
+const Item* RequestedItem(MoveStep& step, const ItemTree& own, const K::EntityId actor, const K::EntityId item) {
+    if (const HeldEntry* entry = own.Find(item)) return &entry->item;
+    const ItemTree* searched = step.itemStep.SearchedTree(step.players.Get<Searching>(actor)->holder);
+    if (searched == nullptr || !step.players.Get<Revealed>(actor)->Has(searched->Root(), item)) return nullptr;
+    const HeldEntry* entry = searched->Find(item);
+    return entry != nullptr ? &entry->item : nullptr;
 }
 
 // A request asked again: the result kept for it.
@@ -334,32 +367,41 @@ K::SystemResult MoveItems(K::MessageReader<Interacted> interacted, K::MessageRea
     if (work.empty()) return {};
     MoveItemStep itemStep(*rules, reads.held, reads.items, reads.stacks, reads.holders.ground, reads.holders.standing);
     MoveStep step{*rules, itemStep, players, writes.effects, requests.tick->value};
-    const bool playing = requests.info->phase == MatchPhase::Playing && requests.tick->value >= requests.info->startTick;
-    // What the players wear is a copy of the save's (sim::CarriedEntry::Worn): WearItems alone changes it.
-    const bool worn = rules->tables.entry.Wears();
+    const bool playing = IsPlaying(*requests.info, requests.tick->value);
     for (const auto& [actor, todo] : work) {
         ItemTree& tree = itemStep.PlayerTree(actor);
         step.taken.clear();
-        if (!worn) {
-            for (const Interacted* used : todo.uses) Interact(step, tree, *used);
-            // Only a container is held at: the gun behind a pack another took meanwhile is not picked up in its place.
-            for (const PickUpAsked* asked : todo.pickUps) {
-                if (itemStep.SearchedTree(asked->target) != nullptr) PickUp(step, tree, asked->actor, asked->target, asked->tick);
+        const bool alive = players.Get<PlayerCombat>(actor)->life == sim::LifeState::Alive;
+        const auto refusal = [&](const PlayerAction action, const Item* item) {
+            return JudgeAction({.action = action, .rules = *rules, .playing = playing, .alive = alive, .item = item});
+        };
+        const auto mayAt = [&](const PlayerAction action, const K::EntityId target) {
+            const LyingItem* lying = itemStep.OnGroundNow(target);
+            return !refusal(action, lying != nullptr ? &lying->item : nullptr);
+        };
+        for (const Interacted* used : todo.uses) {
+            // A holder -- a container on the ground, a corpse, a loot chest -- is searched, another item on the ground picked
+            // up; at anything else E is not the items'.
+            const bool holder = itemStep.SearchedTree(used->target) != nullptr;
+            if (!mayAt(holder ? PlayerAction::Search : PlayerAction::PickUp, used->target)) continue;
+            if (holder) {
+                Search(step, *used);
+            } else {
+                PickUp(step, tree, used->actor, used->target, used->tick);
             }
+        }
+        // Only a container is held at: the gun behind a pack another took meanwhile is not picked up in its place.
+        for (const PickUpAsked* asked : todo.pickUps) {
+            if (itemStep.SearchedTree(asked->target) == nullptr) continue;
+            if (mayAt(PlayerAction::PickUp, asked->target)) PickUp(step, tree, asked->actor, asked->target, asked->tick);
         }
         for (const ItemAsked& request : todo.requests) {
             if (const ItemRequestRecord::Kept* kept = requests.record.Read().Find(request.user, request.request)) {
                 requests.outbox->Put(AnswerOf(request, *kept));
                 continue;
             }
-            MoveOutcome outcome;
-            if (!playing) {
-                outcome.refused = ItemRefusal::NotPlaying;
-            } else if (players.Get<PlayerCombat>(actor)->life != sim::LifeState::Alive) {
-                outcome.refused = ItemRefusal::NotAlive;
-            } else if (worn) {
-                outcome.refused = ItemRefusal::WornFromSave;
-            } else {
+            MoveOutcome outcome{refusal(ActionOf(request.op.kind), RequestedItem(step, tree, actor, request.op.item))};
+            if (!outcome.refused) {
                 auto carried = Carry(step, tree, actor, *players.Get<CharacterKindId>(actor), *players.Get<PlayerBody>(actor), walls, request.op);
                 if (!carried) return Base::Err(std::move(carried).error());
                 outcome = *carried;

@@ -1,12 +1,12 @@
 # Engine 的效能 HUD（`engine/modules/performance_overlay`、`world_performance_overlay`、`performance_overlay_render`）
 
-更新：2026-12-23（預設文件改用 `expand`，框貼著視區真正的右上角，`v8-arch-gyo2-ui-expand`）；2026-12-07（過長的行改用省略號，`v8-arch-gyo2-ui-text-overrun`）；2026-12-06（`v8-arch-gyo2-performance-overlay-restyle`：外觀搬到一份 gyo.ui 文件、版面照 Metal HUD、依好壞上色、記憶體；[重排的宣告](performance-overlay-restyle-declaration.zh-Hant.md)，使用者 2026-12-05 核准、記憶體選 B）。前一版：2026-12-05（新頁，`v8-arch-gyo2-performance-overlay`；[事前宣告](performance-overlay-declaration.zh-Hant.md)修訂 1，使用者核准「選 B，核准，開始」）。**Design Invariants 的最終文字在合併前核准定**。
+更新：2026-12-28（Object_PvP 的開關從設定頁改到開發者控制台，`v8-product-pvp-performance-console`）；2026-12-23（預設文件改用 `expand`，框貼著視區真正的右上角，`v8-arch-gyo2-ui-expand`）；2026-12-07（過長的行改用省略號，`v8-arch-gyo2-ui-text-overrun`）；2026-12-06（`v8-arch-gyo2-performance-overlay-restyle`：外觀搬到一份 gyo.ui 文件、版面照 Metal HUD、依好壞上色、記憶體；[重排的宣告](performance-overlay-restyle-declaration.zh-Hant.md)，使用者 2026-12-05 核准、記憶體選 B）。前一版：2026-12-05（新頁，`v8-arch-gyo2-performance-overlay`；[事前宣告](performance-overlay-declaration.zh-Hant.md)修訂 1，使用者核准「選 B，核准，開始」）。**Design Invariants 的最終文字在合併前核准定**。
 
-Owner：架構。程式：`engine/modules/performance_overlay/`（程式庫，`GYO::Engine::PerformanceOverlay`，target `GYO::PerformanceOverlay`：資料型別與約定）、`engine/modules/world_performance_overlay/`（`GYO::Engine::WorldPerformanceOverlay`，target `GYO::WorldPerformanceOverlay`，登記單位 `WorldPerformanceOverlayModule`；預設文件 `data/performance_overlay.ui.json`）、`engine/modules/performance_overlay_render/`（`GYO::Engine::PerformanceOverlayRender`，target `GYO::PerformanceOverlayRender`，登記單位 `PerformanceOverlayRenderModule`）。行為測試：`tests/common/performance_overlay/`（ctest `performance_overlay.module`；作者文件在 `content/`）、`tests/common/os/ProcessTests.cpp`（記憶體）、Object_PvP 的設定頁與暫停畫面（`tests/object_fps_pvp/client/ClientTests.cpp`「client: settings: …」「the pause's switch …」）。
+Owner：架構。程式：`engine/modules/performance_overlay/`（程式庫，`GYO::Engine::PerformanceOverlay`，target `GYO::PerformanceOverlay`：資料型別與約定）、`engine/modules/world_performance_overlay/`（`GYO::Engine::WorldPerformanceOverlay`，target `GYO::WorldPerformanceOverlay`，登記單位 `WorldPerformanceOverlayModule`；預設文件 `data/performance_overlay.ui.json`）、`engine/modules/performance_overlay_render/`（`GYO::Engine::PerformanceOverlayRender`，target `GYO::PerformanceOverlayRender`，登記單位 `PerformanceOverlayRenderModule`）。行為測試：`tests/common/performance_overlay/`（ctest `performance_overlay.module`；作者文件在 `content/`）、`tests/common/os/ProcessTests.cpp`（記憶體）、Object_PvP 的控制台與設定（`tests/object_fps_pvp/client/ClientTests.cpp`「client: the developer console: show_performance …」「client: settings: the performance overlay …」）。
 
 ## 一個例子
 
-使用者在 Windows 上玩 Object_PvP，覺得畫面一頓一頓的。遊戲中按 Esc，暫停畫面的「パフォーマンス表示: オフ」按一下變成オン：畫面右上角馬上出現一塊黑色的框，照 Metal HUD 排成兩欄：`FPS 58.9`、`Frame 17.0 ms`、`Max 41.6 ms`、`Memory 234.4 MiB`，標籤靠左、數值靠右；正常的數值是白字，比目標慢的是橘字，比最低幀率還慢的是紅字。下面是最近 120 幀的長條（一條一幀，越高越慢；好的是藍色、普通橘色、差的紅色），中間一條白線是目標（1／60 秒）。再下面是 Client 加的幾行（GPU 名稱與驅動、視窗像素與 present mode、錄製的 CPU 時間、GPU 看到做完的時刻），框跟著行數變高。HUD 關著時也一直在量，所以打開的那一刻，前面兩秒的長條就在。設定存進 `settings.json`，下次啟動照舊；主菜單的「設定」也有同一個開關（按「適用」生效）。
+使用者在 Windows 上玩 Object_PvP，覺得畫面一頓一頓的。先在「設定」→「操作」打開「開発者モード」、按「適用」；遊戲中按 1 左邊的鍵開控制台，打 `show_performance 1` 按 Enter：畫面右上角馬上出現一塊黑色的框，照 Metal HUD 排成兩欄：`FPS 58.9`、`Frame 17.0 ms`、`Max 41.6 ms`、`Memory 234.4 MiB`，標籤靠左、數值靠右；正常的數值是白字，比目標慢的是橘字，比最低幀率還慢的是紅字。下面是最近 120 幀的長條（一條一幀，越高越慢；好的是藍色、普通橘色、差的紅色），中間一條白線是目標（1／60 秒）。再下面是 Client 加的幾行（GPU 名稱與驅動、視窗像素與 present mode、錄製的 CPU 時間、GPU 看到做完的時刻），框跟著行數變高。HUD 關著時也一直在量，所以打開的那一刻，前面兩秒的長條就在。設定存進 `settings.json`，下次啟動照舊；`show_performance 0` 關掉。
 
 換一款用 GYO 做的解謎遊戲：作者只要把 `world_performance_overlay`、`performance_overlay_render` 列進 units、給一個字型 asset 的 id，就有同樣的框。作者想把框擺到左下角、只留 FPS 和曲線：從預設文件複製一份 gyo.ui 文件，刪掉不要的元素、移動 `graph`，放進自己的 catalog，選項 `document` 給它的 id。
 
@@ -61,13 +61,15 @@ GYO::PerformanceOverlay、GYO::Render、GYO::RenderWorld、GYO::CameraRender、G
 - **PO-5 asset 出問題要說出來。** 字型或文件被拒絕或載入失敗時，`PerformanceOverlayFailure` 說是哪個 id、為什麼，不換別的字型或文件；文件少了曲線的顏色時，說少了哪些；OS 層讀不到記憶體時，帶出它的 `OSError`。只說發生了什麼，怎麼處理由作者決定。
 - **PO-6 外觀是資料。** 版面、顏色、字級、位置、標籤的文字都在 gyo.ui 文件裡，作者可以整份換掉；Module 只認第 2 節的約定。數字的格式與單位、長條與目標線的幾何由 Module 決定（同 Bevy `fps_overlay.rs:266`、Godot `node_3d_editor_viewport.cpp:3781`）。（2026-12-06 使用者核准這個寫法，HANDOFF `v8-arch-gyo2-perf-hud-restyle-q3-q5`；另一個寫法見第 6 節第 4 點。）
 
-守衛：`performance_overlay.module`（`tests/common/performance_overlay/PerformanceOverlayTests.cpp`，標籤 `[po-…]`、`[rs-…]`）、Object_PvP 的設定頁與暫停畫面（`[pvp-settings-overlay…]`、`[pvp-pause-overlay…]`）。突變：`tests/common/performance_overlay/performance_overlay_mutations.json`。
+守衛：`performance_overlay.module`（`tests/common/performance_overlay/PerformanceOverlayTests.cpp`，標籤 `[po-…]`、`[rs-…]`）、Object_PvP 的控制台與設定（`[pvp-overlay-…]`、`[pvp-settings-overlay…]`、`[pvp-settings-no-overlay-row]`）。突變：`tests/common/performance_overlay/performance_overlay_mutations.json`（已於 #674 刪除）。
 
 ## 4. Object_PvP 的接法
 
 - Frame World 列 `world_performance_overlay`，Render World 列 `performance_overlay_render`；產品選項 `PerformanceOverlayFor(settings)`：`visible` 照玩家的設定，字型是 UI 的字型 asset `object_fps_pvp.font.ui`（`kUiFont`，和 UI 共用同一份），用預設文件（不給 `document`）。
 - **設定**：`ClientSettings::performanceOverlay`（預設 false），`settings.json` 的可省略鍵 `"performanceOverlay"`（沒有＝false；版本號不變）。
-- **兩個開關**：主菜單的「設定」頁（action `pvp.performance_overlay`：改選的值，按「適用」生效並存檔，同 VSync）；遊戲中按 Esc 的暫停畫面（action `pvp.pause_performance_overlay`：按一下立刻生效並存檔；存不了記 log，這次執行照樣切換）。兩處都用 `SaveSettingsFile`（沒有路徑時不存）。
+- **一個開關**：開發者控制台的 `show_performance 0/1`（`src/client/Console.cpp`），打了立刻生效並存檔（`SaveSettingsFile`，沒有路徑時不存）。`ConsoleAccess::Always`：它只顯示機器的數字，不看對局允不允許。控制台只在遊戲中（單人、多人）打得開；主選單與大廳沒有控制台，照存下的值顯示。
+- **和開發者模式無關**：值是 1 就顯示，模式開著或關著都一樣；模式只決定控制台打不打得開。所以模式關著時要關掉它，得先開模式、進控制台打 `show_performance 0`。
+- **量準確的數字**：開開發者模式 → 控制台打 `show_performance 1` → 關掉開發者模式 → 重開遊戲。數字還在，而且不含 GPU 驗證層（前提是沒有設環境變數 `GYO_GPU_VALIDATION`）。開發者模式開著啟動時會要求驗證層（`client_main.cpp`），機器有裝的話，數字含它的成本〔讀，沒有量過多少〕。
 - **接線**：每個畫面的 Frame World 一個 `PreUpdate` 的 System（`FollowPerformanceOverlay`），`ClientSettings::performanceOverlay` 和 `PerformanceOverlayConfig::visible` 不同時寫過去（玩家的設定是唯一的來源；`PerformanceOverlayConfig` 本身也帶過畫面的切換）。
 - **GPU 的行**（`client_main.cpp` 的 `OverlayLines`，只在設定打開時）：Frame World 的 `ExchangeIn` 讀 `SDLGPUStatus`，寫成「標籤＋數值」：GPU 名稱（`DeviceName()`；名稱太長，獨佔一行、數值空，照 Metal HUD 的裝置那一行）與 `Driver`／驅動（`DriverName()`，另起一行，照 Godot 系統資訊把驅動和顯卡名稱分開；名稱比一行長時尾巴會被裁掉，驅動照樣看得到；這兩行由 client 程式庫的 `GpuLines` 組）、`Window`／視窗像素與 present mode、`Record`／上一幀各 pass 錄製的 CPU 時間加總、`GPU done <=`／`LastFrameSeenDone()` 的 `within`（是 device 看到做完的上限，不是 GPU 的時間）。
 

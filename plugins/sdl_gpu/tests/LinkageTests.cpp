@@ -220,7 +220,8 @@ TEST_CASE("sdl_gpu linkage: every pair of render's ABI links on Direct3D 12") {
                                   Abi::kBloomDownsampleFragmentSource, Abi::kBloomUpsampleFragmentSource, Abi::kDepthOfFieldGaussianFragmentSource,
                                   Abi::kDepthOfFieldBokehFirstFragmentSource, Abi::kDepthOfFieldBokehSecondFragmentSource,
                                   Abi::kMotionBlurFragmentSource});
-    AddTests(fullscreenPixel, {"test_invert", "test_shift", "test_constant", "test_reads_position", "test_depth_equal", "test_motion_bytes"}, Fragment);
+    AddTests(fullscreenPixel, {"test_invert", "test_shift", "test_constant", "test_reads_position", "test_depth_equal", "test_motion_bytes", "test_ssao_acos"},
+             Fragment);
     AddEmbedded(vertex2D, {Abi::kPass2DVertexSource});
     AddEmbedded(pixel2D, {Abi::kPass2DFragmentSource, Abi::kPass2DLinearFragmentSource});
     AddEmbedded(vertex3D, {Abi::kMesh3DVertexSource, Abi::kParticleBillboardVertexSource, Abi::kParticleVelocityVertexSource, Abi::kTrailVertexSource,
@@ -232,7 +233,9 @@ TEST_CASE("sdl_gpu linkage: every pair of render's ABI links on Direct3D 12") {
                            Abi::kStandardLinearDitherFragmentSource, Abi::kStandardUnlitDitherFragmentSource,
                            Abi::kStandardUnlitLinearDitherFragmentSource, Abi::kStandardDecalFragmentSource,
                            Abi::kStandardDecalLinearFragmentSource, Abi::kStandardUnlitDecalFragmentSource,
-                           Abi::kStandardUnlitDecalLinearFragmentSource});
+                           Abi::kStandardUnlitDecalLinearFragmentSource, Abi::kScreenTextureFragmentSource,
+                           Abi::kScreenTextureLinearFragmentSource, Abi::kScreenTextureDitherFragmentSource,
+                           Abi::kScreenTextureLinearDitherFragmentSource});
     AddTests(material,
              {"test_material_tint", "test_material_two", "test_material_swap", "test_material_view", "test_material_vertex", "test_layout",
               "test_view_slot_0", "test_view_slot_1", "test_view_slot_2", "test_view_slot_3", "test_view_slot_4", "test_view_slot_5", "test_reads_colour"},
@@ -276,13 +279,13 @@ TEST_CASE("sdl_gpu linkage: every pair of render's ABI links on Direct3D 12") {
     Check(pairs, skyVertex, skyPixel);
 
 #if GYO_SDL_GPU_TEST_DXIL
-    // Every shader was found with DXIL, so no pair was skipped: 1 x 17 + 1 x 2 + 7 x 48 + 8 x 1 + 7 x 1 + 7 x 2 + 2 x 4
+    // Every shader was found with DXIL, so no pair was skipped: 1 x 18 + 1 x 2 + 7 x 52 + 8 x 1 + 7 x 1 + 7 x 2 + 2 x 4
     // + 7 x 4 + 1 x 2 (a material's processed shader has a dithered variant of each).
     CHECK(fullscreenVertex.size() == 1);
-    CHECK(fullscreenPixel.size() == 17);
+    CHECK(fullscreenPixel.size() == 18);
     CHECK(pixel2D.size() == 2);
     CHECK(vertex3D.size() == 7);
-    CHECK(material.size() == 48);
+    CHECK(material.size() == 52);
     CHECK(depthVertices.size() == 8);
     CHECK(depthDitherPixel.size() == 1);
     CHECK(prepassPixel.size() == 2);
@@ -290,7 +293,7 @@ TEST_CASE("sdl_gpu linkage: every pair of render's ABI links on Direct3D 12") {
     CHECK(motionPixel.size() == 4);
     CHECK(motionStaticPixel.size() == 4);
     CHECK(skyPixel.size() == 2);
-    CHECK(pairs.checked == 422);
+    CHECK(pairs.checked == 451);
 #else
     // No DXIL in this build: none embedded, nothing to read.
     for (const EmbeddedShader& shader : EmbeddedShaders()) {

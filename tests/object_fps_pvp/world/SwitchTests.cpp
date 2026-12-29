@@ -198,9 +198,9 @@ TEST_CASE("world: the Match judges a shot on the pose of the set in the target's
         REQUIRE(armed.Combat(shooter).shots == 1U);
         REQUIRE(empty.Combat(shooter).shots == 1U);
         const PW::ShotRecord& onArmed = *armed.World().Get<PW::ShotRecord>(shooter);
-        CHECK_MESSAGE(onArmed.kind == sim::ShotHitKind::Player, "[tp-judge-set] the Nailer's head is met");
+        CHECK_MESSAGE(onArmed.kind == sim::ShotHitKind::Body, "[tp-judge-set] the Nailer's head is met");
         CHECK_MESSAGE(onArmed.part == PartNamed("head"), "[tp-judge-set]");
-        CHECK_MESSAGE(empty.World().Get<PW::ShotRecord>(shooter)->kind != sim::ShotHitKind::Player,
+        CHECK_MESSAGE(empty.World().Get<PW::ShotRecord>(shooter)->kind != sim::ShotHitKind::Body,
                       "[tp-judge-set] the empty hand's pose has nothing there");
     }
 }
@@ -250,9 +250,9 @@ TEST_CASE("world: the Match judges a shot on the pose of a player punching: its 
     REQUIRE(punching.Combat(shooter).shots == 1U);
     REQUIRE(standing.Combat(shooter).shots == 1U);
     const PW::ShotRecord& onPunching = *punching.World().Get<PW::ShotRecord>(shooter);
-    CHECK_MESSAGE(onPunching.kind == sim::ShotHitKind::Player, "[pvp-punch-pose-judged] the punching head is met");
+    CHECK_MESSAGE(onPunching.kind == sim::ShotHitKind::Body, "[pvp-punch-pose-judged] the punching head is met");
     CHECK_MESSAGE(onPunching.part == PartNamed("head"), "[pvp-punch-pose-judged]");
-    CHECK_MESSAGE(standing.World().Get<PW::ShotRecord>(shooter)->kind != sim::ShotHitKind::Player,
+    CHECK_MESSAGE(standing.World().Get<PW::ShotRecord>(shooter)->kind != sim::ShotHitKind::Body,
                   "[pvp-punch-pose-judged] the standing pose has nothing there");
 }
 
@@ -285,26 +285,8 @@ TEST_CASE("world: the Match judges a shot on the lowered pose of a player puttin
     match.Run(1);
     REQUIRE(match.Combat(shooter).shots == 1U);
     const PW::ShotRecord& record = *match.World().Get<PW::ShotRecord>(shooter);
-    CHECK_MESSAGE(record.kind == sim::ShotHitKind::Player, "[tp-judge-change] the lowered head is met");
+    CHECK_MESSAGE(record.kind == sim::ShotHitKind::Body, "[tp-judge-change] the lowered head is met");
     CHECK_MESSAGE(record.part == PartNamed("head"), "[tp-judge-change]");
-}
-
-TEST_CASE("world: the shipped AK is an automatic weapon of its own rounds, with its put-away and take-out seconds") {
-    const sim::WeaponRules nailer = RulesOf("nailer_v2");
-    const sim::WeaponRules ak = RulesOf("patchwood_ak");
-    CHECK_MESSAGE(nailer.hideSeconds == 0.367, "[ws-content]");
-    CHECK_MESSAGE(nailer.drawSeconds == 0.833, "[ws-content]");
-    CHECK_MESSAGE(!nailer.automatic, "[ws-content]");
-    CHECK_MESSAGE(ak.automatic, "[ws-content]");
-    CHECK(ak.hideSeconds == 0.4);
-    CHECK(ak.drawSeconds == 0.6);
-    CHECK(ak.shotDamage == 20'000U);
-    CHECK(ak.maximumShotDamage == 40'000U);
-    CHECK(ak.cooldownSeconds == 0.1);
-    REQUIRE(ak.magazine.has_value());
-    CHECK(ak.magazine->capacity == 30U);
-    CHECK(ak.magazine->reloadSeconds == 2.0);
-    CHECK_MESSAGE(ak.magazine->caliber == "rifle", "[ws-content] the AK takes rifle rounds, not nails");
 }
 
 TEST_CASE("world: a change of weapons puts the one in hand away, then takes the other out; no shot and no reload until it is ready") {

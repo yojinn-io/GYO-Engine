@@ -187,7 +187,7 @@ FPS、平均、最長都用同一套規則（FPS 用平均幀間隔判）。門�
 | 作者的行（`:349-359`，前 8 行） | 作者寫什麼就顯示什麼 | 型別改成標籤＋數值，不再截成 8 行 | RS-T3 |
 | `[po-font-failed]`、`[po-font-ok]`（`:415-432`） | 字型出問題要說出來（PO-5） | 型別改名 | 同樣的判定，改用新名字；文件的失敗由 RS-T4 加上 |
 
-**相關的突變**（D184：只跑相關的）：`tests/common/performance_overlay/performance_overlay_mutations.json` 裡 `find` 落在這次改動範圍的那些（`po-lines-dropped`、`po-font-failure-untold`、`po-graph-*`），換成新的寫法；再加 `rs-level-boundary`（把 1.05 改成 1.0）、`rs-level-bad`（`>` 改成 `>=`）、`rs-binding-undeclared-written`、`rs-graph-colour-fallback`（少顏色時改用寫死的顏色）、`rs-graph-area-fixed`（曲線位置不跟文件）。PR 合併前在背景把這個檔案完整跑一次。
+**相關的突變**（D184：只跑相關的）：`tests/common/performance_overlay/performance_overlay_mutations.json` 裡 `find` 落在這次改動範圍的那些（`po-lines-dropped`、`po-font-failure-untold`、`po-graph-*`），換成新的寫法；再加 `rs-level-boundary`（把 1.05 改成 1.0）、`rs-level-bad`（`>` 改成 `>=`）、`rs-binding-undeclared-written`、`rs-graph-colour-fallback`（少顏色時改用寫死的顏色）、`rs-graph-area-fixed`（曲線位置不跟文件）。PR 合併前在背景把這個檔案完整跑一次。（這份清單已於 #674 刪除。）
 
 ## 7. 給使用者看的截圖（三平台各一張）
 
@@ -256,7 +256,7 @@ v8-arch-gyo2-performance-overlay-restyle
 
 **測試用的作者文件**（`tests/common/performance_overlay/content/`）：`author`（只宣告 `fps`，`graph` 擺在別處）、`no_graph`（沒有 `graph`，也沒有曲線的顏色：確認沒有曲線的文件不會被要求曲線的顏色）、`no_bad`（有 `graph`、少了 `graph_bad`）。
 
-**突變**（第 6 節列的是計畫時的名字，實際的名字以 `performance_overlay_mutations.json` 為準）：改了 `po-lines-dropped`、`po-font-failure-untold`；新增 `rs-document-failure-untold`、`rs-level-no-slack`、`rs-level-bad-at-slowest`、`rs-level-max-by-mean`、`rs-level-target-fixed`、`rs-memory-unread`、`rs-undeclared-written`、`rs-author-document-ignored`、`rs-graph-element-ignored`、`rs-no-graph-asks-colours`、`rs-missing-colour-drawn`、`rs-missing-colour-untold`、`rs-graph-one-colour`、`rs-graph-colour-linear`、`rs-target-line-misplaced`。第 6 節的 `rs-graph-colour-fallback`（少了顏色時用寫死的顏色）沒有加：程式裡沒有寫死的顏色可以退回去，少了顏色就不畫，由 `rs-missing-colour-drawn` 守。
+**突變**（第 6 節列的是計畫時的名字，實際的名字以 `performance_overlay_mutations.json` 為準；這份清單已於 #674 刪除）：改了 `po-lines-dropped`、`po-font-failure-untold`；新增 `rs-document-failure-untold`、`rs-level-no-slack`、`rs-level-bad-at-slowest`、`rs-level-max-by-mean`、`rs-level-target-fixed`、`rs-memory-unread`、`rs-undeclared-written`、`rs-author-document-ignored`、`rs-graph-element-ignored`、`rs-no-graph-asks-colours`、`rs-missing-colour-drawn`、`rs-missing-colour-untold`、`rs-graph-one-colour`、`rs-graph-colour-linear`、`rs-target-line-misplaced`。第 6 節的 `rs-graph-colour-fallback`（少了顏色時用寫死的顏色）沒有加：程式裡沒有寫死的顏色可以退回去，少了顏色就不畫，由 `rs-missing-colour-drawn` 守。
 
 **macOS 截圖後的調整**（`06-restyle-macos-window-gpu-overlap.jpg`）：`GPU` 那一行的數值（`AMD Radeon Pro 5500M (metal)`）太長，靠右對齊時蓋到左邊的標籤。改成照 Metal HUD 的裝置那一行：GPU 名稱當標籤、數值留空，獨佔一行（約定本來就允許數值空時標籤佔整行）。只改 Object_PvP 的 `OverlayLines`，不改 Module 和預設文件。
 

@@ -1,0 +1,211 @@
+#pragma once
+
+#include "editor/data/gui/DataWindow.hpp"
+#include "editor/foundation/Project.hpp"
+#include "editor/foundation/Saving.hpp"
+#include "editor/foundation/Settings.hpp"
+#include "editor/foundation/Watch.hpp"
+#include "editor/level/gui/LevelWindow.hpp"
+
+#include "engine/kernel/Kernel.hpp"
+#include "engine/orchestration/Product.hpp"
+#include "engine/window/Window.hpp"
+#include "plugins/imgui_tool_window/CloseGuard.hpp"
+#include "plugins/imgui_tool_window/Dialogs.hpp"
+
+#include <cstdint>
+#include <memory>
+#include <optional>
+#include <string>
+#include <vector>
+
+// The editor's window: which game is open, what this computer remembers, and the places of a workspace's parts (the
+// tools' design, section 4.1). The workspaces are the maps' and, for a game that has
+// kinds of data, the data's; what they have open is saved and checked together, here.
+namespace editor::app {
+
+struct EditorPaths final {
+    std::string userFolder;
+    // The game to open; empty: the one opened last.
+    std::string game;
+};
+
+class EditorWindow final {
+public:
+    struct Frame final {
+        GYO::Kernel::MessageWriter<GYO::Engine::Window::ShowFileDialog>& dialogs;
+        GYO::Plugins::ImguiToolWindow::DialogTags& tags;
+        level::gui::Picture& picture;
+        GYO::Plugins::ImguiToolWindow::CloseGuard& guard;
+    };
+
+    explicit EditorWindow(EditorPaths paths);
+    EditorWindow(const EditorWindow&) = delete;
+    EditorWindow& operator=(const EditorWindow&) = delete;
+    ~EditorWindow() { Remember(); }
+
+    void Draw(Frame& frame);
+    void Answer(const GYO::Engine::Window::FileDialogResult& result);
+
+    // At once, whatever is not saved. What does not open is said on the window. The game that was open stays then; the
+    // map that was does not.
+    void OpenGame(const std::string& folder);
+    void OpenMap(std::string id);
+    // The window has closed as one asked it to. Without this the backup of what is not saved stays, and is asked about the next
+    // time.
+    void Closed();
+    void Speak(Language language);
+
+    [[nodiscard]] Language Spoken() const noexcept { return settings_.language; }
+    [[nodiscard]] const Project* Game() const noexcept { return project_.get(); }
+    // None while none is open.
+    [[nodiscard]] level::gui::LevelWindow* Map() noexcept { return map_ ? &*map_ : nullptr; }
+    // None for a game without kinds of data.
+    [[nodiscard]] data::gui::DataWindow* Data() noexcept { return data_ ? &*data_ : nullptr; }
+    // Which of the two is shown.
+    void Show(bool data);
+    [[nodiscard]] bool ShowsData() const noexcept { return showsData_; }
+    // Everything that is open, together; while one goes on, once more after it.
+    void Save();
+    [[nodiscard]] bool Saving() const noexcept { return wantsSave_ || (save_ && save_->Going()) || (map_ && map_->Saving()); }
+    // The game found above a folder that is none.
+    [[nodiscard]] const std::optional<Project>& Found() const noexcept { return found_; }
+
+private:
+    enum class Purpose : std::uint8_t { GameFolder = 1, BuildFolder };
+    struct Refused final {
+        bool isNoGame = false;
+        std::string detail;
+    };
+    // A map is read after a frame that says so.
+    struct Wanted final {
+        std::string map;
+        bool said = false;
+        bool byItself = false; // nobody asked for it
+        std::optional<Problem> at{}; // the thing in it to go to
+    };
+    struct NotOpened final {
+        std::string map;
+        std::string why;
+    };
+
+    // Where one goes from the map that is open, once its changes are saved or given up.
+    struct Leaving final {
+        enum class To : std::uint8_t { Game = 1, Map } to;
+        std::string name;
+        bool asked = false;
+        std::optional<Problem> at{};
+    };
+
+    // What the game said and how a save ended; then what is to be saved and asked now.
+    void HearGame(SharedSave::Clock::time_point now);
+    void BeginSave(SharedSave::Clock::time_point now);
+    void AskGame(GameCheck::Clock::time_point now);
+    // The one open maps and data are of; it may be another than the one that is read by now.
+    [[nodiscard]] std::shared_ptr<const Project> GameOfOpen() const;
+    [[nodiscard]] Workspace WorkspaceOf(const Project& project) const;
+    // The data of the game as it is now, where it was looked at.
+    void ReadData();
+    // The map knows the records as they are, saved or not: its things refer to them, and what they need depends on them.
+    void ShareRecords();
+    // Where all that is open is kept; of the map alone when one leaves only that.
+    [[nodiscard]] KeptIn WhereKept(bool ofMapAlone = false) const;
+    // Shows what the problem is about, in the workspace that has it.
+    void GoTo(const Problem& problem);
+
+    void Leave(GYO::Plugins::ImguiToolWindow::CloseGuard& guard);
+    // What the prompt before losing changes says, and the save it may ask for.
+    void Guard(const gui::Speech& speech, GYO::Plugins::ImguiToolWindow::CloseGuard& guard);
+    void UseKeys();
+
+    void ReadWanted(level::gui::Picture& picture);
+    // Keeps where the map was looked at from.
+    void Remember();
+    void CloseMap();
+    // Settings that were not read are put aside first: they may be a newer editor's.
+    void KeepSettings();
+    void AskFolder(Frame& frame, Purpose purpose);
+
+    // The game's files that others changed are read again.
+    void LookOutside(Watch::Clock::time_point now);
+    // By its folder, for this computer; none: the newest.
+    void ChooseBuild(const std::optional<std::string>& folder);
+    // Finds the one to ask by now; the game is asked again when it is another.
+    void LookAtBuild();
+    // Whether the build is of the description that is here. One at a time: a program that hangs is not begun again.
+    void CompareDescription();
+    void HearDescription(Background<std::string>::Clock::time_point now);
+    // What is wrong with the game's files and its build.
+    [[nodiscard]] Problems GameProblems() const;
+
+    void DrawStart(const gui::Speech& speech, Frame& frame);
+    void DrawBar(const gui::Speech& speech, Frame& frame);
+    void DrawWorkspaces(const gui::Speech& speech);
+    void DrawState(const gui::Speech& speech);
+    void DrawProblems(const gui::Speech& speech);
+    [[nodiscard]] std::string SettingsTrouble(const gui::Speech& speech) const;
+    void DrawProjectProblems(const gui::Speech& speech) const;
+    void DrawGameMenu(const gui::Speech& speech, Frame& frame);
+    void DrawLanguages();
+    void DrawBuild(const gui::Speech& speech, Frame& frame);
+    void DrawBuildGone(const gui::Speech& speech, Frame& frame);
+    void DrawPlaces(const gui::Speech& speech, Frame& frame);
+    // The buttons that put the sides away, at the foot of what is between them.
+    void DrawSideButtons(const gui::Speech& speech);
+    void DrawMaps(const gui::Speech& speech);
+    void DrawNoMap(const gui::Speech& speech) const;
+
+    EditorPaths paths_;
+    Settings settings_;
+    std::string settingsError_;
+    std::string settingsUnread_; // why; said until the window closes
+    std::optional<std::string> settingsAside_; // where they are kept
+    GYO::Plugins::ImguiToolWindow::DialogBook<Purpose> dialogs_;
+    std::optional<std::string> dialogError_;
+
+    std::shared_ptr<const Project> project_;
+    std::shared_ptr<const data::Records> shared_; // those the project has
+    std::optional<Workspace> workspace_;
+    std::optional<Watch> sources_;
+    bool rereads_ = false;            // they changed
+    std::optional<Problem> notReread_; // why they are not read again
+    std::optional<std::string> chosenBuild_;
+    std::optional<GameBuild> build_; // the one that is asked, as last looked at
+    std::string noBuild_;            // why there is none
+    std::vector<SeenFile> buildFiles_;
+    std::optional<Watch::Clock::time_point> buildLooked_;
+    std::optional<std::string> notABuild_; // the folder that was chosen last, and why it is none
+    std::optional<Background<std::string>> describes_;
+    bool describesAgain_ = false;
+    std::optional<Problem> notOfBuild_;
+    std::optional<Refused> refused_;
+    std::optional<Project> found_;
+
+    std::optional<Wanted> wanted_;
+    std::optional<level::gui::LevelWindow> map_;
+    std::optional<data::gui::DataWindow> data_;
+    bool showsData_ = false;
+    std::optional<SharedSave> save_; // the last one
+    bool wantsSave_ = false;
+    GameCheck check_;
+    std::optional<NotOpened> notOpened_;
+    std::optional<Leaving> leaving_;
+    bool showsProblems_ = false;
+    bool showsList_ = true;
+    bool showsProperties_ = true;
+    float stateWidth_ = 0; // of what is at the bar's right, as last drawn
+    bool saidBelow_ = false; // what the bar says of trouble has a line of its own: there was no room beside the state
+    bool looks_ = false; // the look is on
+};
+
+struct EditorState final {
+    static constexpr bool kInSummary = false;
+    std::unique_ptr<EditorWindow> window;
+};
+
+// windowed adds the backends (sdl_window, sdl_gpu); without them it runs frame by frame, for a test.
+[[nodiscard]] GYO::Engine::Orchestration::ProductDescription DescribeEditor(const EditorPaths& paths, bool windowed);
+// Until the window closes. The exit status: 0 closed, 1 it did not start or a frame failed.
+[[nodiscard]] int RunEditorWindow(const EditorPaths& paths);
+
+} // namespace editor::app

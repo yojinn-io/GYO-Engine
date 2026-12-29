@@ -25,10 +25,13 @@
 // the picture's alone (ItemLook: a Client reads it; another one does not change the play): the colour it is drawn in
 // (optional, mid grey without).
 
+#include "object_fps_pvp/data/Refusal.hpp"
+
 #include "engine/math/linear/Vec3.hpp"
 
 #include <algorithm>
 #include <cstdint>
+#include <map>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -56,7 +59,7 @@ struct ItemLine final {
 // slots name). An item in it says which by its place in its holder's list, from 1 (ItemIn::slot). wield: a weapon in it
 // can be held in hand; without it the slot only carries. wear: what is in it is worn (world::HoldsIn: an item that can be
 // worn is open only there). A character's slots alone say either, never a container's. any: every item goes in it, whatever
-// its kind. No file says it: only the game's own lists have such slots (a loot chest's, world/Fixtures.hpp ChestSlots), so
+// its kind. No file says it: only the game's own lists have such slots (a loot chest's, world/Containers.hpp SlotsOf), so
 // what files give is hashed without it.
 struct EquipmentSlot final {
     std::string name;
@@ -100,8 +103,8 @@ struct ItemLook final {
 // The longest item id, and the longest slot name or kind, in bytes.
 inline constexpr std::size_t kMaxItemIdBytes = 64;
 inline constexpr std::size_t kMaxSlotBytes = 32;
-// The longest line id, name and description, in bytes.
-inline constexpr std::size_t kMaxLineBytes = 64;
+// The longest line id, name and description, in bytes. A line id has the item's own in it: item.<id>.description.
+inline constexpr std::size_t kMaxLineBytes = 96;
 inline constexpr std::size_t kMaxItemNameBytes = 128;
 inline constexpr std::size_t kMaxItemDescriptionBytes = 1024;
 
@@ -109,21 +112,26 @@ inline constexpr std::size_t kMaxItemDescriptionBytes = 1024;
 // twice, or no item.
 [[nodiscard]] std::optional<std::vector<std::string>> ParseItemList(std::string_view text, std::string& error);
 
-// Reads an item file's definition (its weapon left unresolved: weaponPath only; its look not read). nullopt with error:
-// not version 4; id not of 1 to 64 bytes; name missing, or name or description not an object of only a line of 1 to 64
-// bytes and a text of 1 to 128 (a description's: 1024) bytes; slots not an array of 1 to 32 byte strings, or empty;
-// weapon not a path inside the content; stack not a whole number from 1 to 2^32 - 1; ammo not an object or its caliber
-// not of 1 to 32 bytes; ammo without stack; weapon with stack; container not an array of slots (each { name, kind } of 1
-// to 32 bytes, names apart) or empty, or with stack; ground missing, not an object of only a size, or its size not three
-// positive numbers.
+// Reads an item file's definition (its weapon left unresolved: weaponPath only). What each member may be is its fields'
+// table's (ItemDefinition.cpp), which the level editor is told of. nullopt with error: the first member that is not that,
+// the look's and one no item has (but in ammo) included.
 [[nodiscard]] std::optional<ItemDefinition> ParseItem(std::string_view text, std::string& error);
+// ... with refusal saying which member.
+[[nodiscard]] std::optional<ItemDefinition> ParseItem(std::string_view text, data::Refusal& refusal);
 
-// Reads an item file's look (its id and look only). nullopt with error: not version 4; id not of 1 to 64 bytes; look not
-// an object of only a colour, or a colour channel not 0 to 1.
+// Reads an item file's look (its id and look only). nullopt with error: as ParseItem.
 [[nodiscard]] std::optional<ItemLook> ParseItemLook(std::string_view text, std::string& error);
 
-// A line id that names two texts among the items' names and descriptions (an item's own two included): the first such
-// line id, or nullopt.
-[[nodiscard]] std::optional<std::string> LineWithTwoTexts(const std::vector<ItemDefinition>& items);
+// The lines of the content's files, in the order the files are read: a line id has one text, whichever file says it.
+class LineTexts final {
+public:
+    // The line the file's member says. What is wrong with it: the id has another text already.
+    [[nodiscard]] std::optional<data::Refusal> Add(const std::string& line, const std::string& text, const std::string& member);
+    // An item's name and description.
+    [[nodiscard]] std::optional<data::Refusal> Add(const ItemDefinition& item);
+
+private:
+    std::map<std::string, std::string> texts_;
+};
 
 } // namespace object_fps_pvp::sim

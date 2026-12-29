@@ -1,0 +1,815 @@
+#include "editor/foundation/gui/Fields.hpp"
+
+#include "editor/foundation/JsonRead.hpp"
+#include "editor/foundation/gui/Icons.hpp"
+
+#include "engine/json/Writer.hpp"
+
+#include <misc/cpp/imgui_stdlib.h>
+
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <cstdio>
+#include <functional>
+#include <numbers>
+#include <string_view>
+#include <utility>
+
+namespace editor::gui {
+namespace {
+
+namespace Json = GYO::Engine::Json;
+
+// Where the values begin, in parts of the pane's width: beside the longest label, but no nearer and no farther than this.
+constexpr float kValuesAt = 0.38F;
+constexpr float kValuesAtMost = 0.55F;
+constexpr float kGroupIndent = 16;
+// Of a row, however wide the window is: a value is not far from its label.
+constexpr float kWidest = 640;
+// How small a side is dragged, in metres.
+constexpr double kSmallest = 0.01;
+// What a pixel of dragging changes.
+constexpr float kMetresPerPixel = 0.05F;
+constexpr float kDegreesPerPixel = 1;
+constexpr float kWholePerPixel = 0.1F;
+// A space that a line does not end at: a number is never on another line than its letter or its unit.
+constexpr const char* kKeptTogether = "\xC2\xA0";
+// Ten digits: enough for any length or angle, and 2.35 does not come out as 2.3500000000000001.
+constexpr const char* kNumber = "%.10g";
+// A right angle, written to seven digits in radians, is 90 in degrees.
+constexpr const char* kDegrees = "%.7g";
+
+std::string Digits(const double number, const char* format = kNumber) {
+    std::array<char, 32> text{};
+    static_cast<void>(std::snprintf(text.data(), text.size(), format, number));
+    return text.data();
+}
+
+std::string Quoted(const std::string_view words) {
+    std::string text;
+    Json::Writer writer(text);
+    writer.String(words);
+    return writer.Finish() ? text : "\"\"";
+}
+
+// The number between what is said before and after it, for Dear ImGui's format.
+std::string Format(const std::string_view before, const char* number, const std::string_view after) {
+    std::string text;
+    const auto add = [&](const std::string_view words) {
+        for (const char c : words) text.append(c == '%' ? 2 : 1, c);
+    };
+    if (!before.empty()) add(std::string(before) + kKeptTogether);
+    text += number;
+    if (!after.empty()) add((after == "°" ? "" : kKeptTogether) + std::string(after));
+    return text;
+}
+
+void Label(const ImU32 color, const std::string_view label, const std::string& help) {
+    ImGui::AlignTextToFramePadding();
+    ColoredWrapped(color, label);
+    if (!help.empty()) ImGui::SetItemTooltip("%s", help.c_str());
+}
+
+float Wide() { return std::min(ImGui::GetWindowWidth(), kWidest); }
+// Where a row ends, from the window's left.
+float RightEnd() { return std::min(ImGui::GetCursorPosX() + ImGui::GetContentRegionAvail().x, kWidest); }
+
+// The value goes beside its label, or under one that is too long for that.
+void ToValue(const float part) {
+    const float at = Wide() * part;
+    if (ImGui::GetItemRectMax().x + ImGui::GetStyle().ItemSpacing.x <= ImGui::GetWindowPos().x + at) ImGui::SameLine(at);
+    else ImGui::SetCursorPosX(at);
+}
+
+void Unknown(const Speech& speech, const std::string_view name, const std::string& value, const float valuesAt) {
+    Label(color::kMuted, name, speech("field.unknown"));
+    ToValue(valuesAt);
+    ColoredWrapped(color::kMuted, value);
+}
+
+// How far the labels go that have their value beside them.
+float LabelsTo(const Speech& speech, const std::vector<Field>& fields) {
+    float widest = 0;
+    for (const Field& field : fields) {
+        const bool isBeside = field.type != FieldType::Group && field.type != FieldType::List && field.type != FieldType::Position && field.type != FieldType::Size;
+        if (isBeside) widest = std::max(widest, ImGui::CalcTextSize(speech(field.label).c_str()).x);
+        widest = std::max(widest, kGroupIndent + LabelsTo(speech, field.fields));
+        for (const Case& one : field.cases) widest = std::max(widest, kGroupIndent + LabelsTo(speech, one.fields));
+    }
+    return widest;
+}
+
+float ValuesAt(const Speech& speech, const std::vector<Field>& fields) {
+    const float at = ImGui::GetCursorPosX() + LabelsTo(speech, fields) + ImGui::GetStyle().ItemSpacing.x + 1;
+    return std::clamp(at / Wide(), kValuesAt, kValuesAtMost);
+}
+
+using Value = std::optional<Json::Value>;
+
+std::string TextOf(const Value& value) { return value ? detail::TextOf(*value) : "null"; }
+
+// A number of another writing is no other number.
+bool IsSame(const Value& one, const Value& other) {
+    if (TextOf(one) == TextOf(other)) return true;
+    if (!one || !other) return false;
+    if (one->AsDouble() && other->AsDouble()) return *one->AsDouble() == *other->AsDouble();
+    const auto three = detail::ThreeNumbers(*one);
+    return three && three == detail::ThreeNumbers(*other);
+}
+
+// The rows of a list; none for what is none.
+std::vector<Json::Value> RowsOf(const Value& value) {
+    std::vector<Json::Value> rows;
+    if (!value) return rows;
+    if (const auto list = value->AsArray()) {
+        for (const Json::Value row : *list) rows.push_back(row);
+    }
+    return rows;
+}
+
+// The one it is; none when it is several of them, or none.
+const Case* CaseOf(const Field& field, const Value& value) {
+    if (!value) return nullptr;
+    const auto object = value->AsObject();
+    const Case* is = nullptr;
+    for (const Case& one : field.cases) {
+        if (!object || !object->Find(one.by)) continue;
+        if (is != nullptr) return nullptr;
+        is = &one;
+    }
+    return is;
+}
+
+// Whether each row is where it was, so that a row and the one in the file are the same one: which it is is said by the case and
+// what that names, by the member no two of them share, or by all of it. One that is new at its place still is that place's;
+// one that was at a place where another is now has moved.
+bool IsInPlace(const Field& list, const Value& now, const Value& saved) {
+    const auto names = [&](const Value& value) {
+        std::vector<std::string> all;
+        for (const Json::Value& row : RowsOf(value)) {
+            const Case* const is = CaseOf(list.fields.front(), row);
+            const std::string by = is != nullptr ? is->by : list.unique;
+            const auto own = row.AsObject() ? row.AsObject()->Find(by) : std::nullopt;
+            all.push_back(own ? by + TextOf(own) : TextOf(row));
+        }
+        return all;
+    };
+    const std::vector<std::string> here = names(now);
+    const std::vector<std::string> there = names(saved);
+    if (here.size() != there.size()) return false;
+    for (std::size_t i = 0; i < here.size(); ++i) {
+        for (std::size_t other = 0; other < here.size(); ++other) {
+            if (here[i] != there[i] && here[other] != there[other] && here[i] == there[other]) return false;
+        }
+    }
+    return true;
+}
+
+// Whether a place is that one, or in it.
+bool IsWithin(const std::string_view member, const std::string_view path) {
+    return member.starts_with(path) && (member.size() == path.size() || member[path.size()] == '.' || member[path.size()] == '[');
+}
+
+class Fields final {
+public:
+    // What one thing has where a row is.
+    struct Cell final {
+        Value now;
+        Value saved;
+        bool isInFile = false;
+    };
+
+    // of: each thing's object, whose fields they are. What only another case of a one_of has is foreign.
+    struct Rows final {
+        std::vector<const Field*> own;
+        std::vector<const Field*> foreign{};
+        bool showsForeign = true; // to be taken out
+        const Field* unsaid = nullptr; // the case is said already
+    };
+
+    Fields(const Speech& speech, const FieldsShown& shown)
+        : speech_(speech), shown_(shown), several_(speech("field.several")), valuesAt_(ValuesAt(speech, shown.fields)), isSaid_(shown.problems.size()) {}
+
+    static std::vector<const Field*> All(const std::vector<Field>& fields) {
+        std::vector<const Field*> all;
+        for (const Field& field : fields) all.push_back(&field);
+        return all;
+    }
+
+    void Draw(const Rows& rows, const std::vector<Cell>& of, const std::string& within) {
+        const auto in = [&](const std::string_view name) {
+            const auto find = [&](const Value& group) { return group && group->AsObject() ? group->AsObject()->Find(name) : std::nullopt; };
+            std::vector<Cell> cells;
+            for (const Cell& one : of) cells.push_back({find(one.now), find(one.saved), one.isInFile});
+            return cells;
+        };
+        const auto draw = [&](const Field& field, const bool isForeign) {
+            const auto mayBeIn = [&](const Cell& one) { return MayBeIn(field, *one.now->AsObject(), shown_.referred.at); };
+            const bool belongs = !isForeign && std::ranges::any_of(of, mayBeIn);
+            const std::vector<Cell> cells = in(field.name);
+            if (!belongs && std::ranges::none_of(cells, [](const Cell& one) { return one.now.has_value(); })) return;
+            const std::string path = detail::Join(within, field.name);
+            const std::size_t before = edits.made.size();
+            ImGui::PushID(field.name.c_str());
+            Row(field, cells, path, {.label = speech_(field.label), .canGo = field.optional || !belongs});
+            ImGui::PopID();
+            // One of several may not have it at all: it is given nothing.
+            for (std::size_t one = 0; one < of.size(); ++one) {
+                if (cells[one].now || (!isForeign && mayBeIn(of[one]))) continue;
+                for (std::size_t i = before; i < edits.made.size(); ++i) edits.made[i].values[one].reset();
+            }
+            for (std::size_t i = before, end = edits.made.size(); i < end; ++i) {
+                if (edits.made[i].member == path) Follow(rows.own, of, within, field.name, edits.made[i].values);
+            }
+        };
+        for (const Field* const field : rows.own) {
+            if (field != rows.unsaid) draw(*field, false);
+        }
+        for (const Field* const field : rows.showsForeign ? rows.foreign : std::vector<const Field*>{}) draw(*field, true);
+        std::vector<std::string_view> unknown;
+        const auto isKnown = [&](const std::string_view name) {
+            const auto isIt = [&](const Field* const field) { return field->name == name; };
+            return std::ranges::any_of(rows.own, isIt) || std::ranges::any_of(rows.foreign, isIt);
+        };
+        for (const Cell& one : of) {
+            for (const Json::Member& member : *one.now->AsObject()) {
+                if (isKnown(member.key) || std::ranges::find(unknown, member.key) != unknown.end()) continue;
+                unknown.push_back(member.key);
+                Unknown(speech_, member.key, IsMixed(in(member.key)) ? several_ : detail::TextOf(member.value), valuesAt_);
+            }
+        }
+    }
+
+    // Those that no row had a place for.
+    void SayTheRest() {
+        for (std::size_t i = 0; i < isSaid_.size(); ++i) {
+            const Problem& problem = shown_.problems[i];
+            if (!isSaid_[i] && !problem.member.empty()) Say(problem, NameOfPlace(speech_, shown_.fields, shown_.things.front().data, problem.member) + "  ");
+        }
+    }
+
+    FieldEdits edits;
+
+private:
+    struct Head final {
+        std::string label;
+        bool canGo = false;
+        bool isRow = false; // of a list
+    };
+    // A button at the right end of a row, and what it makes of the value.
+    struct Button final {
+        const char* word;
+        const char* icon;
+        std::vector<std::optional<std::string>> to;
+        FieldEdits::Act act = FieldEdits::Act::Set;
+    };
+
+    static bool IsMixed(const std::vector<Cell>& cells) {
+        return std::ranges::any_of(cells, [&](const Cell& one) { return !IsSame(one.now, cells.front().now); });
+    }
+
+    std::vector<std::optional<std::string>> Everyones(const std::string& value) const { return std::vector(shown_.things.size(), std::optional(value)); }
+    void Change(const std::string& path, const std::string& value) { edits.made.push_back({path, Everyones(value)}); }
+
+    // The other fields of the objects one member of which gets these values.
+    void Follow(const std::vector<const Field*>& fields, const std::vector<Cell>& of, const std::string& within, const std::string& member,
+                const std::vector<std::optional<std::string>> values) {
+        for (const Field* const field : fields) {
+            FieldEdits::Edit edit{detail::Join(within, field->name), {}};
+            for (std::size_t i = 0; i < of.size(); ++i) {
+                auto& value = edit.values.emplace_back();
+                const auto with = values[i] ? detail::WithMember(detail::TextOf(*of[i].now), member, *values[i] == "null" ? std::nullopt : std::optional<std::string_view>(*values[i]))
+                                            : Result<std::string>(std::string("{}"));
+                const auto object = Json::Parse(with ? *with : "{}");
+                const Json::ObjectView now = *object->Root().AsObject();
+                if (!values[i]) continue;
+                value = Following(*field, now, member, shown_.lists, shown_.referred.at);
+                // As it is in the file again, it has what it had there.
+                if (field->when.empty() || field->when.front().member != member || now.Find(field->name) || !MayBeIn(*field, now, shown_.referred.at)) continue;
+                const auto there = [&](const std::string_view name) { return of[i].saved && of[i].saved->AsObject() ? of[i].saved->AsObject()->Find(name) : std::nullopt; };
+                if (there(field->name) && IsSame(now.Find(member), there(member))) value = TextOf(there(field->name));
+            }
+            if (std::ranges::any_of(edit.values, [](const auto& value) { return value.has_value(); })) edits.made.push_back(std::move(edit));
+        }
+    }
+
+    void Say(const Problem& problem, const std::string& where = {}) {
+        ColoredWrapped(ColorOf(problem.severity), where + problem.Message(speech_.words, speech_.language));
+        if (!problem.detail.empty()) ImGui::SetItemTooltip("%s", problem.detail.c_str());
+    }
+
+    void Row(const Field& field, const std::vector<Cell>& cells, const std::string& path, const Head& head) {
+        const auto holds = [&](const Cell& one) { return Holds(field, one.now); };
+        // What there is to go on from, whichever of them has it.
+        const auto usable = std::ranges::find_if(cells, holds);
+        const bool isUsable = usable != cells.end();
+        const Value& value = isUsable ? usable->now : cells.front().now;
+        mixed_ = IsMixed(cells);
+        // What is in it has rows of its own.
+        const bool isGroup = field.type == FieldType::Group;
+        const bool isList = field.type == FieldType::List;
+        const bool isOneOf = field.type == FieldType::OneOf;
+        const bool isOpen = std::ranges::all_of(cells, holds) && (isGroup || isOneOf || (isList && !mixed_));
+        const auto isChanged = [](const Cell& one) { return one.isInFile && !IsSame(one.now, one.saved); };
+        const auto isChangedHere = [&](const Cell& one) {
+            const bool isInside = isOpen && (isGroup || (isList ? IsInPlace(field, one.now, one.saved) : CaseOf(field, one.now) == CaseOf(field, one.saved)));
+            return isChanged(one) && !isInside;
+        };
+        const bool isFixed = path == shown_.idField;
+        const float right = RightEnd();
+        Label(std::ranges::any_of(cells, isChanged) ? color::kInk : color::kMuted, head.label, speech_(field.help));
+        std::vector<Button> buttons;
+        if (std::ranges::any_of(cells, isChangedHere) && !isFixed) {
+            Button back{"field.back", "reset", {}};
+            bool can = true;
+            for (const Cell& one : cells) {
+                back.to.push_back(isChanged(one) ? std::optional(TextOf(one.saved)) : std::nullopt);
+                can &= !isChanged(one) || one.saved || !head.canGo; // else it is taken out
+            }
+            if (can) buttons.push_back(std::move(back));
+        }
+        const bool isThere = std::ranges::any_of(cells, [](const Cell& one) { return one.now.has_value(); });
+        if (head.isRow) buttons.push_back({"field.remove", "close", Everyones("null"), FieldEdits::Act::RemoveRow});
+        else if (head.canGo && field.type != FieldType::Raw && isThere) buttons.push_back({"field.take_out", "close", Everyones("null")});
+        const bool goes = shown_.goes && field.type == FieldType::Reference && isUsable && !mixed_ && IsListed(field, *value->AsString());
+        const float each = ImGui::GetFrameHeight() + ImGui::GetStyle().ItemInnerSpacing.x;
+        const float wide = each * static_cast<float>(buttons.size() + (goes ? 1 : 0));
+        if (isOpen ? shown_.reveal == path : IsWithin(shown_.reveal, path)) ImGui::SetScrollHereY();
+        const auto drawButtons = [&] {
+            float at = right - wide + ImGui::GetStyle().ItemInnerSpacing.x;
+            if (goes) {
+                ImGui::SameLine(at);
+                if (IconButton("forward", speech_("field.go"), "###field.go")) edits.goesTo = FieldEdits::Reference{field.list, field.byFile, std::string(*value->AsString())};
+                at += each;
+            }
+            for (const Button& button : buttons) {
+                ImGui::SameLine(at);
+                if (IconButton(button.icon, speech_(button.word), "###" + std::string(button.word))) edits.made.push_back({path, button.to, button.act});
+                at += each;
+            }
+        };
+        const auto toValue = [&] {
+            ToValue(valuesAt_);
+            ImGui::SetNextItemWidth(right - ImGui::GetCursorPosX() - wide);
+        };
+        const auto sayProblems = [&] {
+            for (std::size_t i = 0; i < isSaid_.size(); ++i) {
+                const std::string& member = shown_.problems[i].member;
+                if (isOpen ? member != path : !IsWithin(member, path)) continue;
+                Say(shown_.problems[i]);
+                isSaid_[i] = true;
+            }
+        };
+        if (isOpen) {
+            if (isOneOf) {
+                toValue();
+                Cases(field, cells, path);
+            }
+            drawButtons();
+            sayProblems();
+            ImGui::Indent(kGroupIndent);
+            if (isList) List(field, cells, path);
+            else Draw(isOneOf ? RowsOfCase(field, cells) : Rows{All(field.fields)}, cells, path);
+            ImGui::Unindent(kGroupIndent);
+            return;
+        }
+        if (isUsable && (field.type == FieldType::Position || field.type == FieldType::Size)) {
+            drawButtons();
+            Three_(field, *value, cells, path);
+        } else {
+            toValue();
+            // Two numbers, or a line with its id, are not given to several that differ.
+            const bool isWhole = field.type == FieldType::Span || field.type == FieldType::Line;
+            const bool isShown = isGroup || isList || isOneOf || field.type == FieldType::Mark || isFixed;
+            const bool isEdited = isUsable && !isShown && !(isWhole && mixed_);
+            if (isEdited) Edit(field, *value, path);
+            else AsWritten(field, cells, path, right - wide, drawButtons);
+            if (isEdited) drawButtons();
+        }
+        sayProblems();
+    }
+
+    void List(const Field& field, const std::vector<Cell>& cells, const std::string& path) {
+        const Field& of = field.fields.front();
+        const std::size_t size = RowsOf(cells.front().now).size();
+        std::vector<std::vector<Cell>> rows(size); // each with every thing's
+        for (const Cell& one : cells) {
+            const std::vector<Json::Value> now = RowsOf(one.now);
+            const std::vector<Json::Value> saved = RowsOf(one.saved);
+            const bool isInFile = one.isInFile && IsInPlace(field, one.now, one.saved);
+            for (std::size_t i = 0; i < size; ++i) rows[i].push_back({now[i], isInFile ? Value(saved[i]) : std::nullopt, isInFile});
+        }
+        for (std::size_t i = 0; i < size; ++i) {
+            ImGui::PushID(std::to_string(i).c_str());
+            Row(of, rows[i], detail::JoinPlace(path, i), {.label = speech_(of.label) + " " + std::to_string(i + 1), .isRow = true});
+            ImGui::PopID();
+        }
+        const auto start = StartRow(field, cells.front().now, StartOf(of));
+        ImGui::BeginDisabled(!start);
+        if (ImGui::Button((speech_("field.add") + "###field.add").c_str())) {
+            edits.made.push_back({detail::JoinPlace(path, size), Everyones(*start), FieldEdits::Act::AddRow});
+        }
+        ImGui::EndDisabled();
+    }
+
+    // Of several of different cases, only what all of them share.
+    static Rows RowsOfCase(const Field& field, const std::vector<Cell>& cells) {
+        Rows rows{All(field.fields)};
+        const Case* const is = CaseOf(field, cells.front().now);
+        const bool isMixed = std::ranges::any_of(cells, [&](const Cell& one) { return CaseOf(field, one.now) != is; });
+        rows.showsForeign = !isMixed;
+        const auto isIn = [](const std::vector<const Field*>& all, const std::string& name) {
+            return std::ranges::any_of(all, [&](const Field* const one) { return one->name == name; });
+        };
+        if (is != nullptr && !isMixed) {
+            for (const Field& own : is->fields) {
+                rows.own.push_back(&own);
+                if (own.name == is->by && own.type == FieldType::Mark && std::ranges::all_of(cells, [&](const Cell& one) { return Holds(own, one.now->AsObject()->Find(own.name)); })) {
+                    rows.unsaid = &own;
+                }
+            }
+        }
+        for (const Case& other : field.cases) {
+            for (const Field& one : other.fields) {
+                if (!isIn(rows.own, one.name) && !isIn(rows.foreign, one.name)) rows.foreign.push_back(&one);
+            }
+        }
+        return rows;
+    }
+
+    void Cases(const Field& field, const std::vector<Cell>& cells, const std::string& path) {
+        const Case* const is = CaseOf(field, cells.front().now);
+        const bool isMixed = std::ranges::any_of(cells, [&](const Cell& one) { return CaseOf(field, one.now) != is; });
+        if (!ImGui::BeginCombo("##case", (isMixed ? several_ : is != nullptr ? speech_(is->label) : speech_("field.none")).c_str())) return;
+        for (const Case& one : field.cases) {
+            const bool isIt = !isMixed && is == &one;
+            FieldEdits::Edit edit{path, {}};
+            for (const Cell& cell : cells) edit.values.push_back(CaseOf(field, cell.now) == &one ? std::nullopt : AsCase(field, *cell.now, one, shown_.lists, shown_.referred.at));
+            const bool can = isIt || std::ranges::any_of(edit.values, [](const auto& value) { return value.has_value(); });
+            const bool isChosen = ImGui::Selectable((speech_(one.label) + "###" + one.by).c_str(), isIt, can ? ImGuiSelectableFlags_None : ImGuiSelectableFlags_Disabled);
+            if (isChosen && !isIt) edits.made.push_back(std::move(edit));
+        }
+        ImGui::EndCombo();
+    }
+
+    // As StartValue, and a line of a record.
+    std::optional<std::string> StartOf(const Field& field) const {
+        if (field.type != FieldType::Line || field.line.empty() || shown_.id.empty()) return StartValue(field, shown_.lists, shown_.referred.at);
+        return R"({"line": )" + Quoted(WithId(field.line, shown_.id)) + R"(, "text": ""})";
+    }
+
+    [[nodiscard]] bool IsListed(const Field& field, const std::string_view id) const {
+        const auto list = shown_.lists.find(ListKey(field.list, field.byFile));
+        return list != shown_.lists.end() && std::ranges::find(list->second, id) != list->second.end();
+    }
+
+    // Whether it is a value of the field's type.
+    static bool Holds(const Field& field, const Value& value) {
+        if (!value) return false;
+        switch (field.type) {
+        case FieldType::Number:
+        case FieldType::Angle: return value->AsDouble().has_value();
+        case FieldType::Integer: return value->IsIntegerLiteral() && value->AsInt64();
+        case FieldType::Boolean: return value->AsBool().has_value();
+        case FieldType::Text:
+        case FieldType::Id:
+        case FieldType::Choice:
+        case FieldType::Reference: return value->AsString().has_value();
+        case FieldType::Color:
+        case FieldType::Position:
+        case FieldType::Size: return detail::ThreeNumbers(*value).has_value();
+        case FieldType::Group:
+        case FieldType::OneOf: return value->AsObject().has_value();
+        case FieldType::List: return value->AsArray().has_value();
+        case FieldType::Span: {
+            const std::vector<Json::Value> both = RowsOf(value);
+            return both.size() == 2 && std::ranges::all_of(both, [](const Json::Value& one) { return one.IsIntegerLiteral() && one.AsInt64(); });
+        }
+        case FieldType::Line: {
+            const auto text = value->AsObject() ? value->AsObject()->Find("text") : std::nullopt;
+            return text && text->AsString();
+        }
+        case FieldType::Mark: return value->AsBool() && *value->AsBool();
+        case FieldType::Raw: break;
+        }
+        return false;
+    }
+
+    // Empty, what the field cannot be, or what is only shown; and what those that are can go on from. What drawBack draws
+    // begins at right.
+    void AsWritten(const Field& field, const std::vector<Cell>& cells, const std::string& path, const float right, const std::function<void()>& drawBack) {
+        const Value& value = cells.front().now;
+        const float at = ImGui::GetCursorPosX();
+        ImGui::PushTextWrapPos(right);
+        Colored(value ? color::kInk : color::kMuted, mixed_ ? several_ : !value ? speech_("field.none") : field.type == FieldType::Mark && Holds(field, value) ? speech_("field.yes") : Holds(field, value) && value->AsString() ? std::string(*value->AsString()) : detail::TextOf(*value));
+        ImGui::PopTextWrapPos();
+        const auto start = std::ranges::all_of(cells, [&](const Cell& one) { return Holds(field, one.now); }) ? std::nullopt : StartOf(field);
+        if (!start) return drawBack();
+        const std::string fill = speech_("field.fill");
+        // Under what is too long for it to go beside, and then under all of the row: there may be no room between either.
+        const bool isBeside = ImGui::GetItemRectMax().x - ImGui::GetWindowPos().x + ImGui::GetStyle().ItemSpacing.x + ButtonWidth(fill) <= right;
+        if (isBeside) {
+            ImGui::SameLine();
+        } else {
+            drawBack();
+            ImGui::SetCursorPosX(at);
+        }
+        if (ImGui::Button((fill + "###field.fill").c_str())) {
+            FieldEdits::Edit edit{path, {}};
+            for (const Cell& one : cells) edit.values.push_back(Holds(field, one.now) ? std::nullopt : start);
+            edits.made.push_back(std::move(edit));
+        }
+        if (isBeside) drawBack();
+    }
+
+    // The widget before this: whether it goes on being used. What it gives back at Escape is the text it began with, which
+    // may not be the value there was.
+    void Followed() {
+        const bool isLeft = ImGui::IsItemDeactivated();
+        const bool isEscape = ImGui::IsKeyPressed(ImGuiKey_Escape, false);
+        edits.goesOn |= ImGui::IsItemActive();
+        edits.hasEnded |= isLeft && !isEscape;
+        edits.isGivenUp |= isLeft && isEscape;
+    }
+
+    // Where several differ there is no number to begin at, so one is only typed; the field goes on as this until that ends.
+    enum Typing : int { kNotTyped, kTyped, kGiven };
+    int& TypingOf(const char* id) { return *ImGui::GetStateStorage()->GetIntRef(ImGui::GetID(id), kNotTyped); }
+
+    std::string Typed(const char* id, const ImGuiInputTextFlags flags) {
+        std::string text;
+        ImGui::InputTextWithHint(id, several_.c_str(), &text, flags);
+        Followed();
+        int& typing = TypingOf(id);
+        if (!ImGui::IsItemActive()) {
+            typing = kNotTyped;
+        } else if (typing == kNotTyped || (typing == kGiven && text.empty())) {
+            edits.isGivenUp |= typing == kGiven; // emptied: several again
+            typing = kTyped;
+        }
+        return text;
+    }
+    void Given(const char* id) {
+        if (int& typing = TypingOf(id); typing == kTyped) typing = kGiven;
+    }
+
+    std::optional<double> Number(const char* id, double number, const Field& field, const char* digits, const std::string& format, const float speed, const double scale) {
+        if (mixed_ || TypingOf(id) != kNotTyped) {
+            const std::string text = Typed(id, ImGuiInputTextFlags_CharsDecimal);
+            char* end = nullptr;
+            const double typed = std::strtod(text.c_str(), &end);
+            if (end == text.c_str() || !std::isfinite(typed)) return std::nullopt;
+            Given(id);
+            return typed / scale;
+        }
+        double shown = std::strtod(Digits(number * scale, digits).c_str(), nullptr);
+        const auto bound = [&](const std::optional<double>& one) { return one.value_or(0) * scale; };
+        const double least = bound(field.min);
+        const double most = bound(field.max);
+        // A bound is for dragging; a number that is typed is taken and what is wrong with it said.
+        const bool moved = ImGui::DragScalar(id, ImGuiDataType_Double, &shown, speed, field.min ? &least : nullptr, field.max ? &most : nullptr, format.c_str());
+        Followed();
+        if (!moved || !std::isfinite(shown)) return std::nullopt;
+        // Dragged, to a tenth of a millimetre; typed, as it is.
+        if (ImGui::IsMouseDown(ImGuiMouseButton_Left)) shown = std::round(shown * 1e4) / 1e4 + 0.0;
+        return shown / scale;
+    }
+
+    void Three_(const Field& field, const Json::Value& value, const std::vector<Cell>& cells, const std::string& path) {
+        const bool isPlace = field.type == FieldType::Position;
+        const std::array<double, 3> three = *detail::ThreeNumbers(value);
+        // What is not changed stays as it is written, each thing's own. One without three numbers has none of its own for
+        // the other two: it keeps what it has.
+        std::vector<std::vector<std::string>> written;
+        for (const Cell& cell : cells) {
+            auto& parts = written.emplace_back();
+            if (!Holds(field, cell.now)) continue;
+            for (const Json::Value one : *cell.now->AsArray()) parts.push_back(detail::TextOf(one));
+        }
+        Field bounds;
+        if (!isPlace) bounds.min = kSmallest;
+        const std::array names{std::string(isPlace ? "X" : speech_("field.wide")), speech_("field.high"), std::string(isPlace ? "Z" : speech_("field.deep"))};
+        const float between = ImGui::GetStyle().ItemInnerSpacing.x;
+        const float width = (RightEnd() - ImGui::GetCursorPosX() - 2 * between) / 3;
+        bool changed = false;
+        for (std::size_t i = 0; i < three.size(); ++i) {
+            if (i > 0) ImGui::SameLine(0, between);
+            ImGui::SetNextItemWidth(width);
+            mixed_ = std::ranges::any_of(cells, [&](const Cell& one) {
+                const auto its = one.now ? detail::ThreeNumbers(*one.now) : std::nullopt;
+                return !its || (*its)[i] != three[i];
+            });
+            const auto number = Number(("##" + std::to_string(i)).c_str(), three[i], bounds, kNumber, Format(names[i], mixed_ ? several_.c_str() : kNumber, {}), kMetresPerPixel, 1);
+            if (mixed_) ImGui::SetItemTooltip("%s", names[i].c_str()); // no room beside what it says
+            if (!number) continue;
+            for (auto& parts : written) {
+                if (!parts.empty()) parts[i] = Digits(*number);
+            }
+            changed = true;
+        }
+        if (!changed) return;
+        FieldEdits::Edit edit{path, {}};
+        for (const auto& parts : written) {
+            if (parts.empty()) edit.values.push_back(std::nullopt);
+            else edit.values.push_back("[" + parts[0] + "," + parts[1] + "," + parts[2] + "]");
+        }
+        edits.made.push_back(std::move(edit));
+    }
+
+    // nameOf: what is shown for a value.
+    void Choices(const std::string& now, const std::string& path, const std::vector<std::string>& choices, const std::function<std::string(const std::string&)>& nameOf,
+                 const bool isFiltered) {
+        if (!ImGui::BeginCombo("##value", (mixed_ ? several_ : nameOf(now)).c_str(), ImGuiComboFlags_HeightLarge)) return;
+        static std::string part; // one is open at a time
+        bool isEntered = false;
+        if (isFiltered) {
+            if (ImGui::IsWindowAppearing()) {
+                part.clear();
+                ImGui::SetKeyboardFocusHere();
+            }
+            ImGui::SetNextItemWidth(-1);
+            isEntered = ImGui::InputText("##part", &part, ImGuiInputTextFlags_EnterReturnsTrue) && !part.empty();
+        }
+        for (const std::string& value : choices) {
+            const std::string name = nameOf(value);
+            if (isFiltered && !Contains(name, part)) continue;
+            const bool isTaken = ImGui::Selectable((name + "###" + value).c_str(), !mixed_ && value == now) || std::exchange(isEntered, false);
+            if (!isTaken) continue;
+            if (mixed_ || value != now) Change(path, Quoted(value));
+            ImGui::CloseCurrentPopup();
+        }
+        ImGui::EndCombo();
+    }
+
+    bool Whole(const char* id, std::int64_t& whole, const Field& field, const std::string& unit) {
+        const auto bound = [](const std::optional<double>& one) { return static_cast<std::int64_t>(one.value_or(0)); };
+        const std::int64_t least = bound(field.min);
+        const std::int64_t most = bound(field.max);
+        const bool isChanged = ImGui::DragScalar(id, ImGuiDataType_S64, &whole, kWholePerPixel, field.min ? &least : nullptr, field.max ? &most : nullptr, Format({}, "%lld", unit).c_str());
+        Followed();
+        return isChanged;
+    }
+
+    // A value it Holds.
+    void Edit(const Field& field, const Json::Value& value, const std::string& path) {
+        switch (field.type) {
+        case FieldType::Number:
+        case FieldType::Angle: {
+            const bool isAngle = field.type == FieldType::Angle;
+            const char* digits = isAngle ? kDegrees : kNumber;
+            const auto to = Number("##value", *value.AsDouble(), field, digits, mixed_ ? several_ : Format({}, digits, isAngle ? "°" : field.unit),
+                                   isAngle ? kDegreesPerPixel : kMetresPerPixel, isAngle ? 180 / std::numbers::pi : 1);
+            // An angle to the digits the files have.
+            if (to) Change(path, isAngle ? Digits(std::round(*to * 1e7) / 1e7 + 0.0) : Digits(*to));
+            return;
+        }
+        case FieldType::Integer: {
+            if (mixed_ || TypingOf("##value") != kNotTyped) {
+                const auto to = Number("##value", 0, field, kNumber, several_, kWholePerPixel, 1);
+                if (to && std::abs(*to) < 1e15) Change(path, std::to_string(std::llround(*to)));
+                return;
+            }
+            std::int64_t whole = *value.AsInt64();
+            if (Whole("##value", whole, field, field.unit)) Change(path, std::to_string(whole));
+            return;
+        }
+        case FieldType::Span: {
+            const std::vector<Json::Value> both = RowsOf(value);
+            std::int64_t least = *both[0].AsInt64();
+            std::int64_t most = *both[1].AsInt64();
+            const float between = ImGui::GetStyle().ItemInnerSpacing.x;
+            const float width = (ImGui::CalcItemWidth() - 2 * between - ImGui::CalcTextSize("~").x) / 2;
+            ImGui::SetNextItemWidth(width);
+            bool isGiven = Whole("##least", least, field, {});
+            ImGui::SameLine(0, between);
+            ImGui::AlignTextToFramePadding();
+            ImGui::TextUnformatted("~");
+            ImGui::SameLine(0, between);
+            ImGui::SetNextItemWidth(width);
+            isGiven |= Whole("##most", most, field, field.unit);
+            if (isGiven) Change(path, "[" + std::to_string(least) + ", " + std::to_string(most) + "]");
+            return;
+        }
+        case FieldType::Line: {
+            std::string text = detail::StringOr(*value.AsObject(), "text");
+            const bool isGiven = ImGui::InputText("##value", &text);
+            Followed();
+            ImGui::SetItemTooltip("%s", detail::StringOr(*value.AsObject(), "line").c_str());
+            if (isGiven) Change(detail::Join(path, "text"), Quoted(text));
+            return;
+        }
+        case FieldType::Boolean: {
+            bool yes = *value.AsBool() && !mixed_; // the first click is a yes
+            const std::string says = mixed_ ? several_ : speech_(yes ? "field.yes" : "field.no");
+            if (ImGui::Checkbox((says + "###value").c_str(), &yes)) Change(path, yes ? "true" : "false");
+            return;
+        }
+        case FieldType::Text:
+        case FieldType::Id: {
+            if (mixed_ || TypingOf("##value") != kNotTyped) {
+                const std::string typed = Typed("##value", ImGuiInputTextFlags_None);
+                if (typed.empty()) return;
+                Given("##value");
+                Change(path, Quoted(typed));
+                return;
+            }
+            std::string text(*value.AsString());
+            const bool isGiven = ImGui::InputText("##value", &text);
+            Followed();
+            if (isGiven) Change(path, Quoted(text));
+            return;
+        }
+        case FieldType::Choice:
+        case FieldType::Reference: {
+            const bool isReference = field.type == FieldType::Reference;
+            std::vector<std::string> choices;
+            for (const Choice& choice : field.choices) choices.push_back(choice.value);
+            if (const auto list = shown_.lists.find(ListKey(field.list, field.byFile)); isReference && list != shown_.lists.end()) choices = list->second;
+            const auto nameOf = [&](const std::string& one) {
+                if (isReference) {
+                    const std::string title = shown_.referred.titleOf ? shown_.referred.titleOf(field.list, field.byFile, one) : std::string();
+                    return title.empty() || title == one ? one : title + "  " + one;
+                }
+                const auto choice = std::ranges::find(field.choices, one, &Choice::value);
+                return choice != field.choices.end() ? speech_(choice->label) : one;
+            };
+            if (isReference) ImGui::PushStyleColor(ImGuiCol_FrameBg, color::kBlueSoft);
+            Choices(std::string(*value.AsString()), path, choices, nameOf, isReference);
+            if (isReference) ImGui::PopStyleColor();
+            return;
+        }
+        case FieldType::Color: {
+            const std::array<double, 3> rgb = *detail::ThreeNumbers(value);
+            std::array<float, 3> parts{};
+            std::ranges::transform(rgb, parts.begin(), [](const double part) { return static_cast<float>(part); });
+            if (ImGui::ColorEdit3("##value", parts.data(), ImGuiColorEditFlags_NoInputs | ImGuiColorEditFlags_Float | ImGuiColorEditFlags_NoLabel)) {
+                const auto part = [&](const std::size_t i) { return Digits(static_cast<double>(parts[i]), "%.3g"); };
+                Change(path, "[" + part(0) + "," + part(1) + "," + part(2) + "]");
+            }
+            Followed();
+            if (mixed_) {
+                ImGui::SameLine();
+                Colored(color::kMuted, several_);
+            }
+            return;
+        }
+        case FieldType::Position:
+        case FieldType::Size:
+        case FieldType::Group:
+        case FieldType::List:
+        case FieldType::OneOf:
+        case FieldType::Mark:
+        case FieldType::Raw: break;
+        }
+    }
+
+    const Speech& speech_;
+    const FieldsShown& shown_;
+    const std::string several_;
+    const float valuesAt_;
+    bool mixed_ = false; // the row's, or the number's
+    std::vector<bool> isSaid_; // each problem
+};
+
+} // namespace
+
+FieldEdits DrawFields(const Speech& speech, const FieldsShown& shown) {
+    Fields fields(speech, shown);
+    std::vector<Fields::Cell> cells;
+    for (const FieldsShown::Thing& thing : shown.things) cells.push_back({thing.data, thing.saved, thing.saved.has_value()});
+    fields.Draw({Fields::All(shown.fields)}, cells, {});
+    fields.SayTheRest();
+    return std::move(fields.edits);
+}
+
+std::string NameOfPlace(const Speech& speech, const std::vector<Field>& fields, const Json::Value& data, const std::string_view member) {
+    const auto steps = detail::StepsOf(member);
+    if (!steps) return std::string(member);
+    std::string path;
+    std::vector<std::string> names;
+    const Field* last = nullptr;
+    for (const detail::PathStep& step : *steps) {
+        if (const auto* const row = std::get_if<std::size_t>(&step)) {
+            path = detail::JoinPlace(path, *row);
+            const std::string list = std::exchange(names.back(), {});
+            names.back() = (last != nullptr && last->type == FieldType::List ? speech(last->fields.front().label) : list) + " " + std::to_string(*row + 1);
+            continue;
+        }
+        const std::string_view key = std::get<std::string_view>(step);
+        path = detail::Join(path, key);
+        const Field* const field = FindField(fields, data, path);
+        if (field != nullptr && field == last) continue; // a line's text
+        names.push_back(field != nullptr ? speech(field->label) : std::string(key));
+        last = field;
+    }
+    std::string name;
+    for (const std::string& one : names) name += (name.empty() ? "" : " / ") + one;
+    return name;
+}
+
+void DrawUnknown(const Speech& speech, const std::string_view name, const std::string& value) {
+    Unknown(speech, name, value, kValuesAt);
+}
+
+} // namespace editor::gui

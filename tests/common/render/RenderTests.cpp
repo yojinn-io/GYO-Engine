@@ -831,7 +831,8 @@ TEST_CASE("render: MaterialShaderOf gives a built-in fragment shader its dithere
                                                                            {R::FragmentKey(R::ColourSpace::Linear), "standard_linear.frag"},
                                                                            {R::FragmentKey(R::ColourSpace::Linear, true), "standard_linear_dither.frag"}}),
                   "[lf-builtin-dithered] each colour space's built-in one, then its dithered one");
-    for (const std::string_view name : {"mesh3d.frag", "mesh3d_linear.frag", "standard_unlit.frag", "standard_unlit_linear.frag"}) {
+    for (const std::string_view name : {"mesh3d.frag", "mesh3d_linear.frag", "screen_texture.frag", "screen_texture_linear.frag", "standard_unlit.frag",
+                                        "standard_unlit_linear.frag"}) {
         CHECK_MESSAGE(R::ShaderAbi::DitheredFragmentOf(name) == std::string(name.substr(0, name.size() - 5)) + "_dither.frag",
                       "[lf-builtin-dithered-all] " << std::string(name) << ": its dithered one");
     }
@@ -867,7 +868,7 @@ TEST_CASE("render: a material's vertexShader stands for its shader's vertex stag
     own.variants.insert(own.variants.begin(), R::NamedShaderVariant{R::VertexKey(), "a.vert"});
     material.shader = own;
     material.parameters = std::vector<std::uint8_t>{};
-    const std::optional<R::ExtractedMaterial> plain = R::ExtractMaterial(material, nullptr, images, textures, shaders, report);
+    const std::optional<R::ExtractedMaterial> plain = R::ExtractMaterial(material, nullptr, images, textures, {}, shaders, report);
     REQUIRE(plain.has_value());
     const auto nameOf = [&](const R::ExtractedMaterial& m, const R::ShaderVariantKey key) {
         const std::string* name = shaders.NameOf(R::ShaderIdFor(m, key));
@@ -878,7 +879,7 @@ TEST_CASE("render: a material's vertexShader stands for its shader's vertex stag
     R::MaterialShader billboard;
     billboard.variants = {R::NamedShaderVariant{R::VertexKey(), "b.vert"}};
     material.vertexShader = billboard;
-    const std::optional<R::ExtractedMaterial> given = R::ExtractMaterial(material, nullptr, images, textures, shaders, report);
+    const std::optional<R::ExtractedMaterial> given = R::ExtractMaterial(material, nullptr, images, textures, {}, shaders, report);
     REQUIRE(given.has_value());
     CHECK_MESSAGE((nameOf(*given, R::VertexKey()) == "b.vert" && nameOf(*given, R::FragmentKey(R::ColourSpace::Encoded)) == "a.frag"),
                   "[e0-vertex-shader-overrides] the vertexShader's vertex stage, the shader's fragment stage");
@@ -887,7 +888,7 @@ TEST_CASE("render: a material's vertexShader stands for its shader's vertex stag
     CHECK_MESSAGE((R::AddMaterial(pass, *plain) == 0 && R::AddMaterial(pass, *given) == 1 && R::AddMaterial(pass, *plain) == 0),
                   "[e0-material-vertex-differs] two entries in a pass's materials, each found again");
     material.vertexShader = R::MaterialShaderOf("c.frag", "");
-    CHECK_MESSAGE((!R::ExtractMaterial(material, nullptr, images, textures, shaders, report).has_value() && report.materialsRefused == 1),
+    CHECK_MESSAGE((!R::ExtractMaterial(material, nullptr, images, textures, {}, shaders, report).has_value() && report.materialsRefused == 1),
                   "[e0-vertex-shader-none] a vertexShader of no vertex variant: refused, told");
     R::ExtractedMaterial set;
     R::SetShader(set, R::FragmentKey(R::ColourSpace::Linear), R::ShaderId{3});

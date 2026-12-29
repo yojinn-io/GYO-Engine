@@ -16,12 +16,17 @@
 //                                              the user's data directory (default: "default"): the single player's
 //                                              save and the device id the Gateway knows this player by; two Clients
 //                                              on one machine take two names
-//   gyo_object_fps_pvp --verbose               logs the connection, the own player and the drawing driver
+//   gyo_object_fps_pvp --play FILE             plays a map from the place FILE asks for, as the level editor does
+//                                              (client/PlayRequest.hpp; tools/editor/docs/game-contract.zh-Hant.md 4),
+//                                              with a copy of what the profile's save carries
+//   gyo_object_fps_pvp --verbose               logs the connection, the own player and the drawing driver (the settings'
+//                                              developer mode does so too, and more: client/DeveloperMode.hpp)
 //
 // Controls: click (or Tab) to take the mouse; W A S D to move, mouse to look, Space to jump, left Ctrl to crouch,
 // left click to fire, R to reload; Tab or Esc gives the mouse back.
 
 #include "object_fps_pvp/client/ClientWorld.hpp"
+#include "object_fps_pvp/client/DeveloperMode.hpp"
 #include "object_fps_pvp/client/InventoryView.hpp"
 #include "object_fps_pvp/client/LocalFiles.hpp"
 #include "object_fps_pvp/client/OverlayLines.hpp"
@@ -228,9 +233,8 @@ K::SystemResult WatchFrame(K::Res<WT::RealTime> time, K::MessageReader<W::Window
         watch->laidOut = std::move(now);
     }
     for (const PC::GatewayCallRecord& call : gateway->TakeCalls()) {
-        const std::string answer = call.status != 0 ? std::to_string(call.status) + (call.errorCode.empty() ? "" : " " + call.errorCode) : call.errorCode;
-        Log(GYO::Engine::Base::LogLevel::Info, "gateway: " + call.method + " " + call.target + " (" + call.tag + (call.session ? ", its session" : "") +
-                                                   ") -> " + answer + " in " + Milliseconds(call.took) + ", waited " + Milliseconds(call.waited) + at);
+        Log(GYO::Engine::Base::LogLevel::Info,
+            "gateway: " + PC::Describe(call) + " in " + Milliseconds(call.took) + ", waited " + Milliseconds(call.waited) + at);
     }
     return {};
 }
@@ -464,7 +468,7 @@ std::vector<PO::PerformanceOverlayLine> OverlayLines(const GYO::Plugins::SDLGPU:
 
 // The Client's Product from its first screen, until its window closes.
 int RunProduct(PC::ClientStart start, const std::uint64_t userId, std::shared_ptr<PC::ClientContent> content, const std::string& contentRoot,
-               WA::WorkerPoolExecutor& executor, WA::WorkerPoolExecutor& compute, const bool verbose) {
+               WA::WorkerPoolExecutor& executor, WA::WorkerPoolExecutor& compute, const bool verbose, const bool developer) {
     const std::int64_t frames = start.frames;
     const GYO::Engine::Math::Vec2i resolution = start.settings.resolution;
     const W::WindowMode windowMode = start.settings.window;
@@ -552,6 +556,12 @@ int RunProduct(PC::ClientStart start, const std::uint64_t userId, std::shared_pt
         };
     }
     description.worlds.push_back(std::move(renderWorld));
+    std::vector<std::string> diagnosed;
+    if (developer) {
+        diagnosed = PC::ForwardDiagnostics(description);
+        // Unset otherwise: GYO_GPU_VALIDATION decides.
+        description.options.Set(GYO::Plugins::SDLGPU::SDLGPUOptions{.validation = true});
+    }
     description.configure = [](O::ProductSetup& setup) { PC::ConfigureClient(setup); };
 
     W::WindowSettings window;
@@ -607,6 +617,7 @@ int RunProduct(PC::ClientStart start, const std::uint64_t userId, std::shared_pt
     if (verbose) watch.emplace(heartbeat);
     const O::RunnerExit exit = product->Run();
     watch.reset();
+    if (developer) PC::TakeLastDiagnostics(*product, diagnosed);
     // The window closed: tell the Match now (the disconnect packets, sent at once), so it takes the player off
     // without waiting for the timeout (lightyear's netcode client sends its disconnect packets the same way).
     if (auto* service = product->Buffer().Find<N::NetService>(); service != nullptr && product->HasWorld("Sim")) {
@@ -635,6 +646,10 @@ int RunProduct(PC::ClientStart start, const std::uint64_t userId, std::shared_pt
         Log(GYO::Engine::Base::LogLevel::Error, "the content did not load: " + notes.content);
         return 1;
     }
+    if (!notes.play.empty()) {
+        Log(GYO::Engine::Base::LogLevel::Error, "--play: the game asked for did not begin: " + notes.play);
+        return 1;
+    }
     if (verbose && !notes.endReason.empty()) Log(GYO::Engine::Base::LogLevel::Info, "the last connection ended: " + notes.endReason);
     int code = CheckDrawing(*product, frames, exit);
     if (frames > 0 && code == 0) {
@@ -659,7 +674,8 @@ int main(int argc, char** argv) {
     std::optional<std::string> contentRoot;
     std::string profile = "default";
     GYO::Engine::OS::SocketAddress gateway = GYO::Engine::OS::SocketAddress::Loopback(7700);
-    bool verbose = false;
+    std::optional<PC::PlayRequest> play;
+    bool verboseAsked = false;
     for (int index = 1; index < argc; ++index) {
         const std::string_view argument(argv[index]);
         const bool hasValue = index + 1 < argc;
@@ -695,11 +711,18 @@ int main(int argc, char** argv) {
                 Log(GYO::Engine::Base::LogLevel::Error, "--profile takes a name without / or \\");
                 return 2;
             }
+        } else if (argument == "--play" && hasValue) {
+            std::string error;
+            play = PC::ReadPlayRequest(argv[++index], error);
+            if (!play) {
+                Log(GYO::Engine::Base::LogLevel::Error, "--play " + std::string(argv[index]) + ": " + error);
+                return 2;
+            }
         } else if (argument == "--verbose") {
-            verbose = true;
+            verboseAsked = true;
         } else {
             Log(GYO::Engine::Base::LogLevel::Error, "unknown argument '" + std::string(argument) +
-                                                        "' (--connect A.B.C.D:P, --user N, --frames N, --content DIR, --gateway A.B.C.D:P, --profile NAME, --verbose)");
+                                                        "' (--connect A.B.C.D:P, --user N, --frames N, --content DIR, --gateway A.B.C.D:P, --profile NAME, --play FILE, --verbose)");
             return 2;
         }
     }
@@ -707,6 +730,62 @@ int main(int argc, char** argv) {
         std::random_device device;
         userId = (std::uint64_t{device()} << 32 | device()) | 1;
     }
+    PC::ClientStart start;
+    start.frames = frames;
+    start.gateway = gateway;
+    // This player's files: <the place>/<profile>, the settings in <the place> (the machine's, not the profile's). The
+    // place is the user's data directory, or beside the program when a file named "portable" is there (PC::DataPlace).
+    // None found: nothing is saved (the screens say so).
+    //
+    // What is to be said of it waits for the developer mode's log, which only the settings tell of.
+    std::vector<std::pair<GYO::Engine::Base::LogLevel, std::string>> early;
+    std::optional<std::string> executable;
+    if (auto path = GYO::Engine::OS::Process::ExecutablePath()) {
+        executable = std::move(*path);
+    } else {
+        early.push_back({GYO::Engine::Base::LogLevel::Warning, "the program's path is not known, no portable mode: " + GYO::Engine::Base::Describe(path.error())});
+    }
+    std::optional<std::string> userData;
+    if (auto data = GYO::Engine::OS::Files::UserDataDirectory("GYO", GYO_GAME_ID)) {
+        userData = std::move(*data);
+    } else if (!executable) {
+        early.push_back({GYO::Engine::Base::LogLevel::Warning, "no user data directory: " + GYO::Engine::Base::Describe(data.error())});
+    }
+    const auto exists = [](const std::string& path) {
+        const auto found = GYO::Engine::OS::Files::Exists(path);
+        return found && *found;
+    };
+    if (const auto place = PC::ChooseDataPlace(executable, exists, userData)) {
+        early.push_back({GYO::Engine::Base::LogLevel::Info,
+                         (place->portable ? "portable mode: the files are beside the program, in " : "the files are in the user's data directory, ") +
+                             place->directory});
+        start.dataDirectory = place->directory + "/" + profile;
+        if (play) {
+            auto made = PC::PrepareToolProfile(place->directory, profile);
+            if (!made) {
+                Log(GYO::Engine::Base::LogLevel::Error, "--play: its save was not written: " + PC::SaveText(made.error()));
+                return 1;
+            }
+            start.dataDirectory = std::move(made->directory);
+            if (!made->problem.empty()) early.push_back({GYO::Engine::Base::LogLevel::Warning, "--play: the player's save was not read, the game begins with empty hands: " + made->problem});
+        }
+        start.settingsPath = place->directory + "/settings.json";
+        PC::LoadedSettings loaded = PC::LoadSettings(start.settingsPath);
+        if (!loaded.problem.empty()) early.push_back({GYO::Engine::Base::LogLevel::Warning, "the settings were not read, the defaults are used: " + loaded.problem});
+        start.settings = loaded.settings;
+    } else {
+        early.push_back({GYO::Engine::Base::LogLevel::Warning, "no place for the files, nothing will be saved"});
+    }
+    // The developer mode, as the settings say when the program starts (client/DeveloperMode.hpp). The log is installed
+    // here, before any other thread starts, and declared here, so that it ends after the threads and the Product: SDL's
+    // threads log too.
+    const bool developer = PC::DeveloperRecords(start.settings, frames);
+    PC::DeveloperLog log;
+    if (developer) log = PC::StartDeveloperLog(PC::DeveloperLogDirectory(start.settingsPath), userData);
+    for (const auto& [level, text] : early) Log(level, text);
+    if (!log.path.empty()) Log(GYO::Engine::Base::LogLevel::Info, "developer mode: the log is " + log.path);
+    if (!log.problem.empty()) Log(GYO::Engine::Base::LogLevel::Warning, "developer mode: no log file: " + log.problem);
+    const bool verbose = verboseAsked || developer;
     if (!contentRoot) contentRoot = ContentRoot();
     if (!contentRoot) {
         Log(GYO::Engine::Base::LogLevel::Error, "the executable's directory is unknown, so the content cannot be found");
@@ -734,12 +813,19 @@ int main(int argc, char** argv) {
         for (const std::string& left : PC::LeftOutSlotLines(*game, presentation->lines)) {
             Log(GYO::Engine::Base::LogLevel::Warning, root + "/ui/lines.json does not write " + left);
         }
+        // What a standing holder is called (container-on-object declaration 2.5).
+        for (const std::string& left : PC::LeftOutHolderLines(*game, presentation->lines)) {
+            Log(GYO::Engine::Base::LogLevel::Warning, root + "/ui/lines.json does not write " + left);
+        }
         if (presentation->inventory.layout) {
             for (const std::string& left : PC::SlotPlaceProblems(*game, *presentation->inventory.layout)) {
                 Log(GYO::Engine::Base::LogLevel::Warning, root + "/ui/inventory.json " + left);
             }
         }
-        auto merchants = PC::LoadMerchants(root, PW::ItemTables{game->weapons, game->items}, error);
+        for (const std::string& left : object_fps_pvp::present::SkyProblems(game->arenas, presentation->skies)) {
+            Log(GYO::Engine::Base::LogLevel::Warning, root + "/skies/skies.json " + left);
+        }
+        auto merchants = PW::LoadMerchants(root, PW::ItemTables{game->weapons, game->items}, error);
         if (!merchants) {
             loaded.error = error;
             return loaded;
@@ -777,41 +863,7 @@ int main(int argc, char** argv) {
         Log(GYO::Engine::Base::LogLevel::Error, "the client's settings did not load: " + configError);
         return 1;
     }
-    PC::ClientStart start;
     start.config = std::move(*config);
-    start.frames = frames;
-    start.gateway = gateway;
-    // This player's files: <the place>/<profile>, the settings in <the place> (the machine's, not the profile's). The
-    // place is the user's data directory, or beside the program when a file named "portable" is there (PC::DataPlace).
-    // None found: nothing is saved (the screens say so).
-    std::optional<std::string> executable;
-    if (auto path = GYO::Engine::OS::Process::ExecutablePath()) {
-        executable = std::move(*path);
-    } else {
-        Log(GYO::Engine::Base::LogLevel::Warning, "the program's path is not known, no portable mode: " + GYO::Engine::Base::Describe(path.error()));
-    }
-    std::optional<std::string> userData;
-    if (auto data = GYO::Engine::OS::Files::UserDataDirectory("GYO", GYO_GAME_ID)) {
-        userData = std::move(*data);
-    } else if (!executable) {
-        Log(GYO::Engine::Base::LogLevel::Warning, "no user data directory: " + GYO::Engine::Base::Describe(data.error()));
-    }
-    const auto exists = [](const std::string& path) {
-        const auto found = GYO::Engine::OS::Files::Exists(path);
-        return found && *found;
-    };
-    if (const auto place = PC::ChooseDataPlace(executable, exists, userData)) {
-        Log(GYO::Engine::Base::LogLevel::Info, std::string(place->portable ? "portable mode: the files are beside the program, in "
-                                                                           : "the files are in the user's data directory, ") +
-                                                   place->directory);
-        start.dataDirectory = place->directory + "/" + profile;
-        start.settingsPath = place->directory + "/settings.json";
-        PC::LoadedSettings loaded = PC::LoadSettings(start.settingsPath);
-        if (!loaded.problem.empty()) Log(GYO::Engine::Base::LogLevel::Warning, "the settings were not read, the defaults are used: " + loaded.problem);
-        start.settings = loaded.settings;
-    } else {
-        Log(GYO::Engine::Base::LogLevel::Warning, "no place for the files, nothing will be saved");
-    }
     // The name this player signs in with: the settings' name, or the machine's host name (display-name declaration
     // 4.1). Not logged: a host name often holds the person's own name (its section 6).
     start.name = PC::PlayerNameCandidate(start.settings, []() -> std::optional<std::string> {
@@ -825,5 +877,6 @@ int main(int argc, char** argv) {
     // The start screen first (the content loads there), then the menu, or --connect's game.
     start.first = PC::ScreenChange{.screen = PC::Screen::Splash};
     if (connect) start.afterSplash = PC::ScreenChange{.screen = PC::Screen::MultiGame, .connect = N::NetConnectTarget{*connect, userId, {}}};
-    return RunProduct(std::move(start), userId, std::move(content), *contentRoot, executor, compute, verbose);
+    if (play) start.afterSplash = PC::ScreenChange{.screen = PC::Screen::SoloGame, .play = std::move(play)};
+    return RunProduct(std::move(start), userId, std::move(content), *contentRoot, executor, compute, verbose, developer);
 }

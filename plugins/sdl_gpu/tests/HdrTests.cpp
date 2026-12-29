@@ -25,6 +25,8 @@
 #include "engine/render/Compose.hpp"
 #include "engine/render/Drawables.hpp"
 #include "engine/render/Pipeline2d.hpp"
+#include "engine/render/Pipeline3d.hpp"
+#include "engine/render/RenderTargets.hpp"
 
 #include "TestMaterials.hpp"
 #include "GPUDevice.hpp"
@@ -412,6 +414,65 @@ TEST_CASE("sdl_gpu hdr: the tonemapping pass grades as Bevy's ColorGrading befor
         const R::Color8 expected = CG::GradeToBytes(g.method, {g.light[0], g.light[1], g.light[2]}, g.grading);
         CHECK_MESSAGE(p.Near(0, 0, 8, 8, expected, 2), std::string(g.tag));
     }
+}
+
+TEST_CASE("sdl_gpu hdr: the screen texture material shows another camera's picture pixel for pixel, on bytes and on a Hdr camera, graded once") {
+    HdrCase c;
+    // What the source's camera target 5 is in the render World: bytes, as large as the main target.
+    const R::TextureId screen = c.Target(R::RenderTargetDesc{kSize});
+    R::TargetTextures targets;
+    targets.entries = {{5, screen}};
+    R::RenderImages images;
+    R::MaterialReport report;
+    const std::optional<R::ExtractedMaterial> shown =
+        R::ExtractMaterial(R::ScreenTextureMaterial(GYO::Engine::Camera::CameraTarget{5}), nullptr, images, c.textures, targets, TestShaderNames(), report);
+    REQUIRE_MESSAGE((shown.has_value() && shown->textures == std::vector<R::TextureId>{screen}), "[gs-extracted]");
+    constexpr R::Color8 kTop{40, 90, 160, 255};
+    constexpr R::Color8 kRight{200, 130, 60, 255};
+    // Camera 0 draws on the target: red, its top two rows kTop, its right half below them kRight. Camera 1 shows it on
+    // the left half of the main target (Scene's rectangle, whose uv runs over the whole picture).
+    const auto frame = [&](const std::optional<R::TextureId> hdr, const bool graded, const R::TextureId mapped) {
+        R::ExtractedCameras cameras;
+        cameras.cameras = {ComposedCamera(0, Viewport(0, 8), kRed, std::nullopt, false), ComposedCamera(1, Viewport(0, 8), kBlue, hdr)};
+        cameras.cameras[0].target = screen;
+        R::CameraPasses passes;
+        passes.byCamera.resize(2);
+        R::Pass2D picture;
+        picture.target = screen;
+        Quad2D(picture, Rect{4, 0, 4, 8}, kRight);
+        Quad2D(picture, Rect{0, 0, 8, 2}, kTop);
+        passes.byCamera[0][R::CameraPhase::Transparent].push_back(std::move(picture));
+        R::Pass3D scene = Scene(R::PhaseTarget(cameras.cameras[1], R::CameraPhase::Opaque), kWhite);
+        scene.materials = {*shown};
+        // The right half: the same red given as a colour, to grade beside the picture's.
+        R::Pass3D beside = Scene(scene.target, kRed);
+        beside.clipFromWorld = M::Multiply(M::MakeTranslation({1.0F, 0.0F, 0.0F}), beside.clipFromWorld);
+        passes.byCamera[1][R::CameraPhase::Opaque].push_back(std::move(scene));
+        passes.byCamera[1][R::CameraPhase::Opaque].push_back(std::move(beside));
+        if (graded) {
+            R::ColorGrading grading;
+            grading.global.exposure = -1.0F;
+            passes.byCamera[1][R::CameraPhase::PostProcess].push_back(R::TonemappingPass(TestShaderNames(), *hdr, mapped, std::nullopt, Method::Linear,
+                                                                                         R::ViewColorGradingOf(grading), R::BlendMode::Opaque));
+            cameras.cameras[1].picture->second = mapped;
+            cameras.cameras[1].secondCurrent = true;
+        }
+        R::RenderCommands commands;
+        R::ComposePasses(cameras, passes, TestShaderNames(), commands);
+        const Picture p = c.Frame(commands);
+        CHECK_MESSAGE(p.tally.skippedDraws == 0, "[gs-drawn] " << p.tally.lastRefusal);
+        return p;
+    };
+    const Picture bytes = frame(std::nullopt, false, {});
+    CHECK_MESSAGE((bytes.Near(0, 0, 4, 2, kTop, 0) && bytes.Near(0, 2, 4, 8, kRed, 0) && bytes.Near(4, 0, 8, 8, kRed, 0)),
+                  "[gs-same-pixels] each pixel the picture's at the same place, not by the mesh's uv");
+    const R::TextureId picture = c.HdrPicture();
+    const R::TextureId mapped = c.HdrPicture();
+    const Picture light = frame(picture, false, mapped);
+    CHECK_MESSAGE((light.Near(0, 0, 4, 2, kTop) && light.Near(0, 2, 4, 8, kRed)), "[gs-hdr-same] on a Hdr camera the same colours");
+    const Picture graded = frame(picture, true, mapped);
+    const R::Color8 once = graded.At(6, 4);
+    CHECK_MESSAGE((once.r < 230 && graded.Near(0, 2, 4, 8, once)), "[gs-graded-once] the camera's grading on the picture as on a colour beside it");
 }
 
 } // namespace GYO::Plugins::SDLGPU

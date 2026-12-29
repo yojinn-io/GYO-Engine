@@ -252,21 +252,21 @@ TEST_CASE("render shader data: a vertexShader of parameters lays them out as the
     material.shader = std::shared_ptr<const R::ShaderData>(fragment);
     material.parameters = std::vector<R::NamedParameter>{{"offset", {1.0, 2.0, 3.0, 1.0}}};
     material.vertexShader = vertexOf(offset);
-    CHECK_MESSAGE(R::ExtractMaterial(material, nullptr, images, textures, shaders, report).has_value(),
+    CHECK_MESSAGE(R::ExtractMaterial(material, nullptr, images, textures, {}, shaders, report).has_value(),
                   "[e0-vertex-layout-same] the same parameters at the same offsets: drawn");
     material.vertexShader = vertexOf(R::ShaderLayout{});
-    CHECK_MESSAGE(R::ExtractMaterial(material, nullptr, images, textures, shaders, report).has_value(),
+    CHECK_MESSAGE(R::ExtractMaterial(material, nullptr, images, textures, {}, shaders, report).has_value(),
                   "[e0-vertex-layout-none] a vertex stage that declares no parameters: drawn");
     R::ShaderLayout moved = offset;
     moved.parameterBytes = 32;
     moved.parameters = {R::ShaderParameter{"weights", 0, R::ShaderParameterType::Float4}, R::ShaderParameter{"offset", 16, R::ShaderParameterType::Float4}};
     material.vertexShader = vertexOf(moved);
-    CHECK_MESSAGE((!R::ExtractMaterial(material, nullptr, images, textures, shaders, report).has_value() && report.materialsRefused == 1),
+    CHECK_MESSAGE((!R::ExtractMaterial(material, nullptr, images, textures, {}, shaders, report).has_value() && report.materialsRefused == 1),
                   "[e0-vertex-layout-differs] parameters laid out otherwise: refused, told");
     material.shader = R::MaterialShaderOf("a.frag", "");
     material.parameters = std::vector<std::uint8_t>(16, 0);
     material.vertexShader = vertexOf(offset);
-    CHECK_MESSAGE((!R::ExtractMaterial(material, nullptr, images, textures, shaders, report).has_value() && report.materialsRefused == 2),
+    CHECK_MESSAGE((!R::ExtractMaterial(material, nullptr, images, textures, {}, shaders, report).has_value() && report.materialsRefused == 2),
                   "[e0-vertex-layout-builtin] parameters for a built-in shader of no reflection to match: refused, told");
 }
 

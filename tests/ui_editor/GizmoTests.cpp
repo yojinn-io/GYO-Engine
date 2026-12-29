@@ -200,6 +200,11 @@ TEST_CASE("The gizmo leaves alone an element world_ui lays out by members it doe
         Ui::UiRectTransform source;
         source.positionSources[axis] = Ui::UiValueReference{Ui::UiValueReferenceKind::Binding, "binding.x"};
         CHECK_MESSAGE(GizmoUnsupported(source), "a position read from a binding");
+        for (const auto sources : {&Ui::UiRectTransform::anchorMinSources, &Ui::UiRectTransform::anchorMaxSources}) {
+            Ui::UiRectTransform anchor;
+            (anchor.*sources)[axis] = Ui::UiValueReference{Ui::UiValueReferenceKind::Binding, "binding.x"};
+            CHECK_MESSAGE(GizmoUnsupported(anchor), "an anchor read from a binding");
+        }
         Ui::UiRectTransform fit;
         fit.fitContent = std::array<bool, 2>{axis == 0, axis == 1};
         CHECK_MESSAGE(GizmoUnsupported(fit), "a size from the content");

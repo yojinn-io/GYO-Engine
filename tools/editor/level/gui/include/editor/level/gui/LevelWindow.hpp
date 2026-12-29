@@ -1,0 +1,229 @@
+#pragma once
+
+#include "editor/foundation/Settings.hpp"
+#include "editor/foundation/Watch.hpp"
+#include "editor/foundation/gui/Fields.hpp"
+#include "editor/foundation/gui/Look.hpp"
+#include "editor/level/Operations.hpp"
+#include "editor/level/gui/Hand.hpp"
+#include "editor/level/gui/MapView.hpp"
+#include "editor/level/gui/Picture.hpp"
+
+#include "engine/json/Writer.hpp"
+
+#include <cstdint>
+#include <functional>
+#include <memory>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
+
+// The maps' workspace: one map, the things in it, those that are chosen and those the mouse holds. Every change goes
+// through the workspace's operations. The editor's window gives each part its place.
+namespace editor::level::gui {
+
+// The line around what is being chosen.
+inline constexpr ImU32 kFrameColor = IM_COL32(255, 138, 30, 255);
+
+class LevelWindow final {
+public:
+    [[nodiscard]] static Result<LevelWindow> Open(std::shared_ptr<const Project> project, Workspace workspace, const std::string& map);
+
+    // From where it was looked at last; one of another map is not used.
+    void LookFrom(const LastView& last);
+    // Fills in where it is looked at from; false, and nothing is, before it was.
+    [[nodiscard]] bool WriteView(LastView& last) const;
+
+    // Once a frame, before what is drawn: what follows from the last changes.
+    void Update(Session::Clock::time_point now);
+    // The same game read again.
+    void Follow(std::shared_ptr<const Project> project);
+    // What the map is by itself has changed since it was opened, and nothing here would be lost by opening it again.
+    [[nodiscard]] bool IsToReopen() const { return mapChanged_ && !notReopened_ && !IsBusy() && Document().WhereKept() != KeptIn::Nowhere; }
+    // Something is held, typed or saved: not to be changed under the hand.
+    [[nodiscard]] bool IsBusy() const { return hand_ || editing_ || Saving(); }
+    // The game is to be asked again: another program answers.
+    void AskAgain() { session_.checked = session_.saving = 0; } // nor is what a save hears now the newest
+    // Nothing changed for a while, and the game was not asked about this since.
+    [[nodiscard]] bool WantsCheck() const;
+    // It is being asked: about the map as it is now, or, when it is not to be, without it.
+    [[nodiscard]] std::optional<Candidate> Asked();
+    void Hear(const Result<CheckAnswer>& answer);
+
+    // The window saves everything that is open together: a request, then its beginning, then its end or why it did not begin.
+    [[nodiscard]] bool TakeSaveRequest() { return std::exchange(wantsSave_, false); }
+    [[nodiscard]] Savable& SaveBegins();
+    [[nodiscard]] Savable& Part() noexcept { return session_.level; }
+    void NotSaved(const Error& error);
+    void Saved(const PendingSave::Outcomes& outcomes);
+    // Another workspace is shown.
+    void LookAway() { EndEdit(); }
+    // It could not be: what is here stays, until something changes again.
+    void NotReopened(std::string why) { notReopened_ = std::move(why); }
+    // What can be placed, and the things there are.
+    void DrawList(const editor::gui::Speech& speech);
+    void DrawView(const editor::gui::Speech& speech, Picture& picture);
+    void DrawProperties(const editor::gui::Speech& speech, const editor::gui::Referred& referred = {});
+    // The one the author clicked; none otherwise. Good until the next change.
+    [[nodiscard]] const Problem* DrawProblems(const editor::gui::Speech& speech);
+    // Chooses the thing it is about and shows the field. False, and nothing is done, when it is about none here.
+    bool GoTo(const Problem& problem);
+    // What the mouse and the keys do now.
+    [[nodiscard]] std::vector<editor::gui::Hint> Hints(const editor::gui::Speech& speech) const;
+    // The most lines they take, whatever is chosen: the view does not change its size when something is.
+    [[nodiscard]] static std::size_t HintLines(const editor::gui::Speech& speech, float width);
+
+    void Undo();
+    void Redo();
+    void Save();
+    [[nodiscard]] bool CanUndo() const { return editing_ || Document().CanUndo(); }
+    // Until the game has answered.
+    [[nodiscard]] bool Saving() const noexcept { return wantsSave_ || session_.level.Saving(); }
+
+    [[nodiscard]] const Level& Document() const noexcept { return session_.level; }
+    // The editor's and the game's.
+    [[nodiscard]] const Problems& Wrong() const noexcept { return problems_; }
+
+    // In the order they were chosen in.
+    [[nodiscard]] const std::vector<std::uint64_t>& Chosen() const noexcept { return chosen_; }
+    // Those that are there, and no others.
+    void Choose(std::vector<std::uint64_t> ids);
+    // The window closes, or another map opens: what is not saved was given up.
+    void GiveUp() { session_.level.DropBackup(); }
+    // Brings the chosen things to the middle of the view.
+    void AimAtChosen();
+    void CutAt(const float height) { view_.CutAt(height); }
+    // Where the view is on the screen, once it was drawn.
+    [[nodiscard]] ImVec2 MiddleOfView() const noexcept { return view_.Middle(); }
+    [[nodiscard]] const editor::gui::FlyView& View() const noexcept { return view_.Eye(); }
+
+private:
+    struct Picked final {
+        ImVec2 at;
+        std::vector<std::uint64_t> things;
+    };
+    // The left button went down in the view.
+    struct Pressed final {
+        ImVec2 at;
+        GYO::Engine::Math::Ray ray;
+        std::vector<std::uint64_t> things;
+        std::optional<editor::gui::Handle> handle; // it is over the things
+        bool isShift = false;
+        bool draws = false; // a frame around things to choose
+    };
+    // Said over the view until the next change.
+    struct Notice final {
+        Phrase words;
+        std::string detail;
+        bool isGood = false;
+    };
+
+    LevelWindow(Session session, MapView view);
+
+    // What there is to say of a map that was just read.
+    void Opened();
+    // What others made of the map's file and its draft.
+    void LookOutside(Session::Clock::time_point now);
+    void LookOutside();
+    void TakeOutside();
+    // Asks for one of the two versions.
+    void AskWhich(Level::Theirs theirs);
+    // Follows the document, the cut and the hand.
+    void Refresh();
+    void ShowThings(Picture& picture);
+
+    // Calls an operation; what it cannot do is said. The id of what it made or changed.
+    std::optional<std::uint64_t> Do(std::string_view operation, const std::function<void(GYO::Engine::Json::Writer&)>& arguments = {});
+    void Refused(const Error& error);
+    // What was said about the document before is not said on.
+    void Changed();
+    // It is another document: what the game said is not about it.
+    void Another();
+    void Remove();
+    // One step, or none when a change cannot be made.
+    void AsOne(const std::function<bool()>& changes);
+    void UseKeys();
+    void UseMouse(const MapView::Seen& seen);
+    void TakeHold();
+    void LetGo();
+    void PickAt(const Pressed& pressed);
+    void ChooseIn(const MapView::Seen& seen, ImVec2 from, ImVec2 mouse, bool more);
+    // Chooses it as well, or no more.
+    void ChooseMore(std::uint64_t id);
+    // A value that is dragged or typed is one step: it ends when no field goes on being used.
+    void EndEdit();
+    void ChooseVersion(bool mine);
+    void AnswerLeft(bool takes);
+
+    void DrawTray(const editor::gui::Speech& speech);
+    void DrawThings(const editor::gui::Speech& speech, const MapView::Seen& seen) const;
+    void DrawFrame(const MapView::Seen& seen, const ObjectBox& box, ImU32 color) const;
+    void DrawHeld(const editor::gui::Speech& speech, const MapView::Seen& seen) const;
+    void DrawHandles(const MapView::Seen& seen) const;
+    void DrawNotice(const editor::gui::Speech& speech, const MapView::Seen& seen, float under);
+    void DrawDifferences(const editor::gui::Speech& speech) const;
+
+    // Whether it is about a thing in this map: the game may name one of another map's.
+    [[nodiscard]] bool IsHere(const Problem& problem) const;
+    [[nodiscard]] const editor::Kind* KindOf(const SceneObject& object) const;
+    [[nodiscard]] std::string NameOf(const editor::gui::Speech& speech, const SceneObject& object) const;
+    // In either language, or by its number.
+    [[nodiscard]] bool IsFound(const editor::gui::Speech& speech, const SceneObject& object) const;
+    [[nodiscard]] std::optional<ObjectBox> BoxOf(const SceneObject& object) const;
+    [[nodiscard]] bool IsChosen(std::uint64_t id) const;
+    // Around all that are chosen.
+    [[nodiscard]] std::optional<ObjectBox> ChosenBox() const;
+    // Those of the chosen that can be moved, as they are.
+    [[nodiscard]] std::vector<Hand::Thing> ChosenThings() const;
+    // In the middle of what is chosen, or held.
+    [[nodiscard]] std::optional<Three> HandlesAt() const;
+    [[nodiscard]] std::optional<editor::gui::Handles> HandlesIn(const MapView::Seen& seen) const;
+    [[nodiscard]] const Hand::Thing* HeldAs(const SceneObject& shown) const;
+    // The things as the view shows them, the held ones where they are held.
+    [[nodiscard]] std::vector<std::shared_ptr<const SceneObject>> InView() const;
+
+    Session session_;
+    Watch watch_; // the map's file and its draft
+    MapView view_;
+    std::vector<std::optional<Problem>> whyNoNew_; // of each kind the description has
+    bool trayPressed_ = false;
+
+    // The things as they were last looked at.
+    bool checked_ = false;
+    std::vector<std::shared_ptr<const SceneObject>> followed_;
+    Problems own_;
+    Problems problems_;
+    // What the game was last heard to say about the map, and why it said nothing.
+    Problems games_;
+    std::optional<Phrase> unheard_;
+    float still_ = 0; // seconds since the last change
+    bool thingsChanged_ = true;
+    float shownCut_ = kNoCut;
+
+    std::vector<std::uint64_t> chosen_;
+    bool reveal_ = false; // the last of them, in the list
+    std::string revealField_;
+    std::string filter_;
+    std::optional<Picked> picked_;
+    std::optional<Pressed> pressed_;
+    std::optional<Hand> hand_;
+    bool editing_ = false;
+
+    std::optional<Notice> notice_;
+    PendingSave::Outcomes others_; // the files the last save left out of the game; said as long
+    std::optional<Phrase> aside_; // where the version not chosen is; said until the next change
+    std::string unread_;          // backups that cannot be read, as long
+    std::optional<std::string> noBackup_; // why
+    std::optional<Phrase> twoVersions_; // another's was found: said until one is chosen
+    std::optional<Scene> theirs_;       // the other of the two, as long as it can be read
+    std::optional<Notice> outside_;     // why what is outside is not here, as long as it is so
+    bool lookOutside_ = true;           // at first too: it may have changed since it was read
+    bool mapChanged_ = false;
+    std::optional<std::string> notReopened_; // why
+    bool wantsSave_ = false;
+    bool hears_ = false; // what the game is asked is about this
+};
+
+} // namespace editor::level::gui

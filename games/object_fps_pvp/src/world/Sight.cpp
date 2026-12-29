@@ -4,12 +4,16 @@
 #include "object_fps_pvp/sim/BodySize.hpp"
 #include "object_fps_pvp/sim/MovementRules.hpp"
 
+#include "engine/math/scalar/Angle.hpp"
 #include "engine/physics_3d/SpatialQuery.hpp"
 
 namespace object_fps_pvp::world {
 
 namespace Base = GYO::Engine::Base;
 namespace P = GYO::Engine::Physics3d;
+
+float FacingOf(const PlayerBody& body, const float inputYaw) { return Math::WrapRadians(inputYaw + body.viewBasis); }
+float InputYawOf(const PlayerBody& body) { return Math::WrapRadians(body.yaw - body.viewBasis); }
 
 Math::Ray ViewRay(const sim::BodySize& size, const PlayerBody& body) {
     const float eye = sim::EyeHeight(size, body.crouched != 0);
@@ -36,15 +40,31 @@ Base::Result<Math::Vec3, P::Physics3dError> GroundUnder(const Walls& walls, cons
     return Math::Vec3{at.x, below ? top - *below : at.y, at.z};
 }
 
-P::Capsule BodyCapsule(const sim::BodySize& size, const PlayerBody& body) {
-    const float height = sim::BodyHeight(size, body.crouched != 0);
-    const float r = size.radius;
-    return P::Capsule{body.feet + Math::Vec3{0.0F, r, 0.0F}, body.feet + Math::Vec3{0.0F, height - r, 0.0F}, r};
+Base::Result<bool, P::Physics3dError> ClearBetween(const Walls& walls, const Math::Vec3& from, const Math::Vec3& to) {
+    const float distance = Math::Distance(from, to);
+    if (!(distance > 0.0F)) return true;
+    auto wall = P::CastRay(walls, Math::Ray{from, (to - from) * (1.0F / distance)}, distance);
+    if (!wall) return Base::Err(std::move(wall).error());
+    return !wall->has_value();
 }
+
+K::SystemResult PhysicsFailed(const P::Physics3dError& error) {
+    return Base::Err(K::KernelError(K::KernelErrorCode::SystemFailed, "object_fps_pvp: a physics query failed", Base::Describe(error)));
+}
+
+P::Capsule BodyCapsule(const sim::UprightBody& body) {
+    return P::Capsule{body.feet + Math::Vec3{0.0F, body.radius, 0.0F}, body.feet + Math::Vec3{0.0F, body.height - body.radius, 0.0F}, body.radius};
+}
+
+P::Capsule BodyCapsule(const sim::BodySize& size, const PlayerBody& body) {
+    return BodyCapsule(sim::UprightBody{body.feet, sim::BodyHeight(size, body.crouched != 0), size.radius});
+}
+
+bool IsPlaying(const MatchInfo& info, const std::uint64_t tick) { return info.phase == MatchPhase::Playing && tick >= info.startTick; }
 
 const PlayerInput& Playable(const PlayerInput& input, const MatchInfo& info, const std::uint64_t tick) {
     static const PlayerInput none{};
-    return info.phase == MatchPhase::Playing && tick >= info.startTick ? input : none;
+    return IsPlaying(info, tick) ? input : none;
 }
 
 } // namespace object_fps_pvp::world

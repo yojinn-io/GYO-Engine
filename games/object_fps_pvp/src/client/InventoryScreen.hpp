@@ -18,8 +18,12 @@
 // A click on an item selects it: the page says what it is, 装備 asks it to the first free slot whose item can be held
 // (none free: the page says so; nothing is swapped), X asks its Drop. An item is asked about once until the answer comes.
 //
+// A double click on a pack that is not worn opens its window (InventorySnapshot::window; one at a time, over the other
+// column than the carried): its slots, dragged from and to as any. Esc closes it before the page; it closes as the pack is
+// worn, dropped or out of reach.
+//
 // Its gestures come from the picking (inventory-i4-ui declaration 4.3): an item dragged from its slot and released onto
-// another slot asks a Move there; with Shift held as the drag began, a stack asks its count in a box first (Esc or
+// another slot asks a Move there, onto a pack a Stow into it; with Shift held as the drag began, a stack asks its count in a box first (Esc or
 // 取消 closes the box, 確定 asks the Split); released off every list, a Drop; back onto its own slot or between slots,
 // nothing. Off every list is the page's bottom bar or outside the window. The ops go to the Sim (or Solo) World through
 // the exchange, which sends each as a request. The pointer resting on an item shows its tooltip after the delay
@@ -38,7 +42,9 @@
 #include "engine/kernel/Kernel.hpp"
 #include "engine/orchestration/Orchestration.hpp"
 
+#include <algorithm>
 #include <memory>
+#include <string_view>
 #include <vector>
 
 namespace object_fps_pvp::client {
@@ -56,22 +62,30 @@ struct ShownInventory final {
     bool gone = false;
 };
 
-// Frame World: what the player opened (0: the inventory page is one's own alone). E writes what it was pressed at, Tab 0,
-// and the page left forgets it. Not what the Match has searched: that stays after all is found (for what is dragged out of
-// it), so a holder closed long ago would open again.
+// Frame World: what the player opened, in the order it did (none: the inventory page is one's own alone). E writes what it
+// was pressed at, Tab none; a double click on a container shut in it or in one's own adds that; the page left forgets all.
+// Of what kind each is says where it is: the holder searched is the page's other column, a container in a tree its
+// window. A page of the save has ids of its own (places in its list), never beside a search: a stage that wears the
+// save's items searches nothing, and each page forgets all as it is left. Not what the Match has searched: that stays
+// after all is found (for what is dragged out of it), so a holder closed long ago would open again.
 struct Opened final {
     static constexpr bool kInSummary = false;
-    GYO::Kernel::EntityId target = 0;
+    std::vector<GYO::Kernel::EntityId> things;
+    [[nodiscard]] bool Has(const GYO::Kernel::EntityId id) const noexcept { return std::ranges::find(things, id) != things.end(); }
 };
-// Whether the inventory has the target searched and what is in it.
-[[nodiscard]] inline bool Searches(const InventorySnapshot& inventory, const GYO::Kernel::EntityId target) noexcept {
-    return target != 0 && inventory.searching.holder == target && !inventory.searched.empty();
+// ForgetOpened as an order target (UseFocus writes Opened after it).
+struct ForgetOpenedSystem final {
+    static constexpr std::string_view kName = "object_fps_pvp.ForgetOpened";
+};
+// Whether the inventory has one of what was opened searched, and what is in it.
+[[nodiscard]] inline bool Searches(const InventorySnapshot& inventory, const Opened& opened) noexcept {
+    return inventory.searching.holder != 0 && opened.Has(inventory.searching.holder) && !inventory.searched.empty();
 }
 // The inventory without what is searched.
 inline void HideSearched(InventorySnapshot& inventory) {
     inventory.searching = {};
     inventory.searched.clear();
-    inventory.corpse = inventory.chest = false;
+    std::erase_if(inventory.shut, [](const InventoryShutSnapshot& shut) { return shut.searched; });
 }
 
 // Frame World: the types (in every screen, with the other Frame types) and the pages' Systems (the game screen).

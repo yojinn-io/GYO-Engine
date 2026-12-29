@@ -102,7 +102,7 @@ void Controls::Apply(const ControlsFrame& frame) noexcept {
         pointerRequested_ = false;
         const float radiansPerCount = MouseRadiansPerCount * frame.mouseSensitivity;
         yaw_ = GYO::Engine::Math::WrapRadians(yaw_ + frame.motion.x * radiansPerCount);
-        pitch_ = std::clamp(pitch_ + frame.motion.y * radiansPerCount, -sim::MaximumPitchRadians, sim::MaximumPitchRadians);
+        pitch_ = std::clamp(pitch_ + frame.motion.y * radiansPerCount * frame.mouseVerticalScale, -sim::MaximumPitchRadians, sim::MaximumPitchRadians);
     }
     held_ = frame;
 }

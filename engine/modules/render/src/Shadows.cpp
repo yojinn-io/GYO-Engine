@@ -159,7 +159,9 @@ std::vector<ShadowCascade> CascadesFor(const ExtractedCamera& camera, const Math
                                        const std::uint32_t mapSize) {
     std::vector<ShadowCascade> out;
     if (!camera.computed.valid || !camera.view.valid || mapSize == 0) return out;
-    const std::optional<Math::Matrix4> viewFromClip = Math::Inverse(camera.computed.clipFromView);
+    // The view's shape without its nearClipPlane: with one, a slice's four corners are not at one depth (CornersAt).
+    const Math::Matrix4& clipFromView = camera.computed.ordinaryClipFromView;
+    const std::optional<Math::Matrix4> viewFromClip = Math::Inverse(clipFromView);
     const std::optional<Math::Matrix4> worldFromView = Math::Inverse(camera.view.viewFromWorld);
     if (!viewFromClip || !worldFromView) return out;
     const Math::Matrix4 lightFromView = Math::Multiply(lightFromWorld, *worldFromView);
@@ -169,8 +171,8 @@ std::vector<ShadowCascade> CascadesFor(const ExtractedCamera& camera, const Math
     for (std::size_t i = 0; i < count; ++i) {
         const float nearBound = i == 0 ? config.MinimumDistance() : overlapFactor * bounds[i - 1];
         const float farBound = bounds[i];
-        const std::optional<std::array<Math::Vec3, 4>> nearCorners = CornersAt(camera.computed.clipFromView, *viewFromClip, nearBound);
-        const std::optional<std::array<Math::Vec3, 4>> farCorners = CornersAt(camera.computed.clipFromView, *viewFromClip, farBound);
+        const std::optional<std::array<Math::Vec3, 4>> nearCorners = CornersAt(clipFromView, *viewFromClip, nearBound);
+        const std::optional<std::array<Math::Vec3, 4>> farCorners = CornersAt(clipFromView, *viewFromClip, farBound);
         if (!nearCorners || !farCorners) continue;
         std::array<Math::Vec3, 8> corners{};
         std::copy(nearCorners->begin(), nearCorners->end(), corners.begin());

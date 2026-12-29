@@ -1,0 +1,20 @@
+{
+ "version": 1,
+ "description": "Declared mutants of the author's near plane (PerspectiveProjection::nearClipPlane) and of a drawable that shows what a camera draws (ImageRef's CameraTarget, ScreenTextureMaterial, ExtractedCamera::undrawnTargets) and of which passes cut what lies before their near plane (clipDepth) (docs/architecture/target/v2/portal-declaration.zh-Hant.md section 3, v8-arch-gyo2-portal-render, v8-arch-gyo2-portal-near-clip; camera CM-8, render RD-35, RD-36). One per independently wrong decision (tests/common/mutation/README.md). Not added: the order after camera_render's ExtractCameraSettings in sprite_render, mesh_render and effect_render (without it the Kernel still runs them after, as camera_render is registered first, so no test can tell).",
+ "mutants": [
+  {
+   "id": "cm-hash-near-plane-empty",
+   "what": "the summary hashes nothing of nearClipPlane",
+   "guards": [
+    "camera CM-3",
+    "portal-declaration 3"
+   ],
+   "file": "engine/modules/camera/include/engine/camera/Camera.hpp",
+   "find": "        Kernel::HashValue(h, p->nearClipPlane.has_value());\n        if (p->nearClipPlane) {",
+   "replace": "        if (false) {",
+   "target": "gyo_camera_tests",
+   "cases": "camera: the summary*",
+   "expect": "\\[cm\\-hash\\-near\\-plane\\]"
+  }
+ ]
+}

@@ -17,6 +17,7 @@
 #include <fstream>
 #include <iterator>
 #include <random>
+#include <set>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -94,20 +95,21 @@ bool SameTransform(const Model::LocalTransform& a, const Model::LocalTransform& 
            a.scale.x == b.scale.x && a.scale.y == b.scale.y && a.scale.z == b.scale.z;
 }
 
-// A copy of the character's files (and the models they name) under a temporary root.
+// A copy of the player's character's files (and the models they name) under a temporary root, the only character there.
 struct CharacterFolder {
     std::filesystem::path root;
     CharacterFolder() {
         std::random_device random;
         root = std::filesystem::temp_directory_path() / ("gyo_pvp_character_" + std::to_string(random()));
         const std::filesystem::path shipped(PVP_CONTENT_ROOT);
-        for (const char* file : {"asset_catalog.json", "characters/characters.json", "characters/player/character.json", "characters/player/presentation.json",
+        for (const char* file : {"asset_catalog.json", "characters/player/character.json", "characters/player/presentation.json",
                                  "characters/player/hitbox.json", "characters/player/animation_profile.json",
                                  "characters/player/bone_masks.json", "characters/player/models/Player_V20.fbx",
                                  "characters/player/animations/boxing_guard.fbx", "animations/ual_mannequin/UAL1_Standard.fbx"}) {
             std::filesystem::create_directories((root / file).parent_path());
             std::filesystem::copy_file(shipped / file, root / file);
         }
+        std::ofstream(root / "characters/characters.json", std::ios::binary) << R"({"version": 1, "player": "player", "characters": ["player"]})";
     }
     // character.json's animation_binding.unanimated_nodes replaced (the text of the member's value).
     void Unanimated(const std::string& nodes) const {
@@ -205,23 +207,25 @@ bool IdleLike(const C::CharacterRig& rig, const sim::AnimationInput& acting) {
 } // namespace
 
 TEST_CASE("world: the shipped weapons hold as their files say; no weapon in hand holds none; one pool, each clip once (pvp-hold)") {
-    const PW::GameContent& content = *ShippedContent();
+    const PW::GameContent& content = *ContentAsShipped();
     const C::CharacterRig& rig = *content.characters.Player().rig;
-    REQUIRE(content.weapons.size() == 3U);
-    // By holding: no weapon, the Nailer, the AK, the fists (the weapon table's order).
-    CHECK_MESSAGE(ValueNames(rig, rig.slots.equipment) == (std::vector<std::string>{"none", "pistol", "rifle", "unarmed"}),
-                  "[pvp-equipment-shipped] each weapon's hold");
-    CHECK_MESSAGE(ValueNames(rig, rig.slots.weapon) == (std::vector<std::string>{"none", "none", "none", "none"}),
-                  "[pvp-equipment-shipped] no shipped weapon has rules of its own");
-    // The character's 15 roles, the 6 pistol clips and the 2 punches: 23 clips, none twice, each one the profile plays.
-    CHECK_MESSAGE(rig.clips.size() == 23U, "[tp-pool-shared]");
-    CHECK_MESSAGE(rig.profile.clips.size() == rig.clips.size(), "[tp-pool-shared] every pool clip is the profile's");
-    // Each weapon's shot span: its third_person's (the same value as the presentation's).
-    REQUIRE(rig.rules.shotSecondsByHolding.size() == content.weapons.size() + 1);
-    CHECK_MESSAGE(rig.rules.shotSecondsByHolding[0] == rig.rules.shotSeconds, "[tp-shot-seconds] no weapon: the presentation's");
-    CHECK_MESSAGE(rig.rules.shotSecondsByHolding[1] == 0.1666667, "[tp-shot-seconds] the Nailer's");
-    CHECK_MESSAGE(rig.rules.shotSecondsByHolding[2] == 0.1666667, "[tp-shot-seconds] the AK's");
-    CHECK_MESSAGE(rig.rules.shotSecondsByHolding[3] == 0.5, "[tp-shot-seconds] the fists', whichever punch");
+    // By holding: no weapon, then the weapon table's order; each as its file's third_person says.
+    std::vector<std::string> holds{"none"};
+    std::vector<std::string> own{"none"};
+    std::vector<double> spans{rig.rules.shotSeconds};
+    for (const sim::WeaponDefinition& weapon : content.weapons) {
+        const sim::ThirdPersonHold held = weapon.thirdPerson.value_or(sim::ThirdPersonHold{.hold = "none", .rules = {}, .shotSeconds = {}});
+        holds.push_back(held.hold);
+        own.push_back(held.rules ? weapon.path : "none");
+        spans.push_back(held.shotSeconds.value_or(rig.rules.shotSeconds));
+    }
+    CHECK_MESSAGE(ValueNames(rig, rig.slots.equipment) == holds, "[pvp-equipment-shipped] each weapon's hold");
+    CHECK_MESSAGE(ValueNames(rig, rig.slots.weapon) == own, "[pvp-equipment-shipped] the weapons with rules of their own");
+    // One pool for the character and every weapon: each clip once, each one the profile plays.
+    const std::set<Anim::ClipName> played(rig.profile.clips.begin(), rig.profile.clips.end());
+    CHECK_MESSAGE(played.size() == rig.profile.clips.size(), "[tp-pool-shared] none twice");
+    CHECK_MESSAGE(rig.clips.size() == played.size(), "[tp-pool-shared] every pool clip is the profile's");
+    CHECK_MESSAGE(rig.rules.shotSecondsByHolding == spans, "[tp-shot-seconds] each weapon's own, the presentation's without one");
 }
 
 TEST_CASE("world: the hold in hand poses the upper body; the lowered pose and a shot without a clip; the legs stay the gait's") {
@@ -332,8 +336,8 @@ TEST_CASE("world: a weapon of a new hold plays rules of its own or the profile's
         {"id": "action.shoot", "layer": "action", "when": {"firing": "yes"}, "priority": 10, "reference": {"same_clip_at": 0},
          "source": {"clip": {"library": "object_fps_pvp.model.animation.ual1_mannequin", "clip": "Armature|Hit_Chest"}, "time": {"mode": "progress", "clock": "shot"}}}]})");
     std::string error;
-    auto bow = sim::ParseWeapon(R"({"version": 2,
-        "rules": {"shot_damage": 10, "maximum_shot_damage": 20, "shot_range": 30, "cooldown_seconds": 0.5, "hide_seconds": 0.2,
+    auto bow = sim::ParseWeapon(R"({"version": 3,
+        "rules": {"shot_damage": 10, "maximum_shot_damage": 20, "shot_range": 30, "noise_metres": 5, "cooldown_seconds": 0.5, "hide_seconds": 0.2,
                   "draw_seconds": 0.2, "automatic": false},
         "third_person": {"hold": "bow", "rules": "test.bow_rules"},
         "viewmodel": "viewmodel/bow.json"})",

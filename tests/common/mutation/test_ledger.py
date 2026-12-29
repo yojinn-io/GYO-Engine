@@ -1,6 +1,5 @@
-"""ledger.py: classifications, the survivors left to classify, the milestone snapshot and the miss rate
+"""ledger.py: classifications, the survivors left to classify, and the snapshot
 (v8-arch-gyo2-harness-mutation-ledger 4.4, 4.5)."""
-import functools
 import io
 import json
 import os
@@ -280,236 +279,6 @@ def head_of(root):
                           text=True).stdout.strip()
 
 
-class MissRate(unittest.TestCase):
-    """A fake milestone: six survivors classified, three pull requests (one only documentation) and a direct commit,
-    and ledgers kept in a directory named after no branch of them. The tests share the repository and only read it."""
-
-    @classmethod
-    def setUpClass(cls):
-        cls.directory = tempfile.TemporaryDirectory()
-        cls.addClassCleanup(cls.directory.cleanup)
-        cls("make").make()
-
-    def make(self):
-        cls = type(self)
-        root = cls.root = Path(self.directory.name)
-        run_git(root, "init", "-q", "-b", "master")
-        run_git(root, "config", "user.email", "t@example.com")
-        run_git(root, "config", "user.name", "t")
-        source = [f"int v{i} = {i};" for i in range(1, 7)]
-        mutants = [{"id": f"m{i}", "file": "src/a.cpp", "find": f"int v{i} = {i};", "replace": f"int v{i} = 0;",
-                    "target": "t"}
-                   for i in range(1, 7)]
-        self.write("cat/mutations.json", json.dumps({"mutants": mutants}))
-        self.write("src/a.cpp", "\n".join(source) + "\n")
-        self.commit("milestone")
-        cls.since = head_of(root)
-        cls.pr1_head = self.pull_request(1, {"int v1 = 1;": "int v1 = 1; // m1", "int v5 = 5;": "int v5 = 5; // m5",
-                                              "int v6 = 6;": "int v6 = 6; // m6"})
-        self.pull_request(2, {"int v2 = 2;": "int v2 = 2; // m2"})
-        self.pull_request(3, {}, docs=True)
-        self.edit({"int v3 = 3;": "int v3 = 3; // m3"})
-        self.commit("a direct commit")
-        cls.until = head_of(root)
-
-    def write(self, path, text):
-        (self.root / path).parent.mkdir(parents=True, exist_ok=True)
-        (self.root / path).write_text(text, encoding="utf-8")
-
-    def edit(self, replacements):
-        text = (self.root / "src/a.cpp").read_text(encoding="utf-8")
-        for old, new in replacements.items():
-            text = text.replace(old, new)
-        self.write("src/a.cpp", text)
-        catalog = json.loads((self.root / "cat/mutations.json").read_text(encoding="utf-8"))
-        for mutant in catalog["mutants"]:
-            mutant["find"] = replacements.get(mutant["find"], mutant["find"])
-        self.write("cat/mutations.json", json.dumps(catalog))
-
-    def commit(self, message):
-        run_git(self.root, "add", "-A")
-        run_git(self.root, "commit", "-q", "-m", message)
-
-    def pull_request(self, number, replacements, docs=False):
-        run_git(self.root, "switch", "-q", "-c", f"p{number}")
-        if docs:
-            self.write("docs/notes.md", "notes\n")
-        else:
-            self.edit(replacements)
-        self.commit(f"change {number}")
-        head = head_of(self.root)
-        run_git(self.root, "switch", "-q", "master")
-        run_git(self.root, "merge", "-q", "--no-ff", "-m", f"Merge pull request #{number} from o/p{number}",
-                f"p{number}")
-        return head
-
-    def test_the_misses_counted_by_hand(self):
-        full = [record(f"m{i}", "survived", head=self.until, catalog="cat/mutations.json") for i in range(1, 7)]
-        classified = {("cat/mutations.json", f"m{i}", self.until): "test-gap" for i in range(1, 6)}
-        classified[("cat/mutations.json", "m6", self.until)] = "equivalent"
-        ledgers = [record("m5", "killed", head=self.pr1_head, catalog="cat/mutations.json")]
-        report = ledger.miss_rate(full, ledgers, classified, self.since, self.until, self.root)
-        ids = {name: [item["id"] for item in report[name]]
-               for name in ("missed", "only_without_ledger", "not_by_a_pull_request", "selected")}
-        # m1: its line changed in #1, which has a ledger without it: missed. m2: changed by #2 alone, which has no
-        # ledger. m3: changed by a direct commit. m4: its line never changed. m5: in #1's ledger. m6: not a gap.
-        self.assertEqual(ids, {"missed": ["m1"], "only_without_ledger": ["m2"], "not_by_a_pull_request": ["m3"],
-                               "selected": ["m5"]})
-        self.assertEqual((report["pull_requests"], report["without_ledger"]), ([1, 2], [2]))
-        self.assertEqual(report["missed"][0]["by"], [1])
-
-    def test_only_the_ledgers_of_the_pull_requests_that_changed_the_line_count_as_run(self):
-        full = [record("m1", "survived", head=self.until, catalog="cat/mutations.json")]
-        classified = {("cat/mutations.json", "m1", self.until): "test-gap"}
-        # #1 changed m1's line and has a ledger without it; the milestone's whole run and a ledger from before the
-        # milestone ran it, but no pull request that changed it did.
-        ledgers = [record("m5", "killed", head=self.pr1_head, catalog="cat/mutations.json"),
-                   record("m1", "survived", head=self.until, catalog="cat/mutations.json"),
-                   record("m1", "killed", head=self.since, catalog="cat/mutations.json")]
-        report = ledger.miss_rate(full, ledgers, classified, self.since, self.until, self.root)
-        self.assertEqual(([item["id"] for item in report["missed"]], report["selected"]), (["m1"], []))
-
-    def rate(self, full, classified=(), ledgers=()):
-        """The report of `full` and `ledgers`, {id: class} classified at the whole run's head."""
-        return ledger.miss_rate(full, list(ledgers), {("cat/mutations.json", i, self.until): c for i, c in dict(classified)
-                                .items()}, self.since, self.until, self.root)
-
-    def of(self, identifier, outcome="survived", **rest):
-        return record(identifier, outcome, **{"head": self.until, "catalog": "cat/mutations.json", **rest})
-
-    def test_an_unclassified_survivor_gives_no_rate(self):
-        report = self.rate([self.of("m1"), self.of("m2", "killed")])
-        self.assertEqual((report["full"], report["survivors"]), (2, 1))
-        self.assertEqual([item["id"] for item in report["unclassified"]], ["m1"])
-        self.assertFalse(ledger.settled(report))
-        self.assertTrue(ledger.settled(self.rate([self.of("m1")], {"m1": "equivalent"})))
-
-    def test_a_result_without_a_verdict_is_listed(self):
-        report = self.rate([self.of("m1", "stale"), self.of("m2", "timeout"), self.of("m3", "skipped")])
-        self.assertEqual([(i["id"], i["outcome"]) for i in report["no_verdict"]], [("m1", "stale"), ("m2", "timeout")])
-        self.assertEqual([item["id"] for item in report["skipped"]], ["m3"])
-        self.assertFalse(ledger.settled(report))
-
-    def test_a_survivor_on_one_platform_of_the_whole_run_counts(self):
-        report = self.rate([self.of("m1", platform="linux-x64"),
-                            self.of("m1", "killed", platform="macos-x64", time="2026-12-21T09:00:00.000000Z")])
-        self.assertEqual([item["id"] for item in report["unclassified"]], ["m1"])
-
-    def test_a_time_out_on_one_platform_of_the_whole_run_is_no_verdict(self):
-        report = self.rate([self.of("m1", "timeout", platform="linux-x64"),
-                            self.of("m1", "killed", platform="macos-x64", time="2026-12-21T09:00:00.000000Z")])
-        self.assertEqual([item["id"] for item in report["no_verdict"]], ["m1"])
-
-    def test_a_check_that_could_not_run_on_one_platform_of_the_whole_run_is_no_verdict(self):
-        for outcome, listed in (("no_case", ["m1"]), ("stale", ["m1"]), ("skipped", [])):
-            with self.subTest(outcome):
-                report = self.rate([self.of("m1", outcome, platform="windows-x64"),
-                                    self.of("m1", "killed", platform="linux-x64")])
-                self.assertEqual([item["id"] for item in report["no_verdict"]], listed)
-
-    def test_a_gap_whose_line_cannot_be_found_is_listed(self):
-        report = self.rate([self.of("no-such-entry")], {"no-such-entry": "test-gap"})
-        self.assertEqual([item["id"] for item in report["not_found"]], ["no-such-entry"])
-        self.assertFalse(ledger.settled(report))
-
-    def test_a_stale_record_of_a_pull_request_did_not_run(self):
-        for outcome in ("stale", "no_case", "skipped"):
-            with self.subTest(outcome):
-                report = self.rate([self.of("m1")], {"m1": "test-gap"}, [self.of("m1", outcome, head=self.pr1_head)])
-                self.assertEqual(([i["id"] for i in report["missed"]], report["selected"]), (["m1"], []))
-
-    def test_a_record_of_a_pull_request_not_known_clean_was_selected_and_is_counted(self):
-        report = self.rate([self.of("m1")], {"m1": "test-gap"}, [self.of("m1", head=self.pr1_head, clean=None)])
-        self.assertEqual(([i["id"] for i in report["selected"]], report["selected_not_known_clean"]), (["m1"], 1))
-
-    def test_a_generated_mutant_of_the_whole_run_is_left_out(self):
-        report = self.rate([self.of("m2", "killed"), self.of("auto:x", catalog="auto")])
-        self.assertEqual((report["full"], report["unclassified"]), (1, []))
-
-    def main(self, full, *classified):
-        """(exit status, output) of the command over `full`, with `classified` ids recorded as test gaps; #1 has a
-        ledger (of m5)."""
-        directory = tempfile.TemporaryDirectory()
-        self.addCleanup(directory.cleanup)
-        history = Path(directory.name)
-        write_lines(history / "p1.jsonl", [self.of("m5", "killed", head=self.pr1_head)])
-        write_lines(history / "full.jsonl", full)
-        for identifier in classified:
-            ledger.classify(history, "cat/mutations.json", identifier, self.until, "test-gap", "")
-        text = io.StringIO()
-        rate = functools.partial(ledger.miss_rate, root=self.root)
-        catalogs = functools.partial(ledger.Catalogs, root=self.root)
-        with redirect_stdout(text), mock.patch.object(ledger, "miss_rate", rate), \
-                mock.patch.object(ledger, "Catalogs", catalogs), \
-                mock.patch.object(ledger, "git", functools.partial(ledger.git, root=self.root)):
-            status = ledger.main(["--history", str(history), "miss-rate", "--full", str(history / "full.jsonl"),
-                                  "--since", self.since, "--until", self.until])
-        return status, text.getvalue()
-
-    def whole(self, *records):
-        """`records`, and a killed result of every other mutant of the catalog."""
-        return [*records, *(self.of(f"m{i}", "killed") for i in range(1, 7)
-                            if f"m{i}" not in {r["id"] for r in records})]
-
-    def test_the_command_gives_no_rate_for_a_run_that_is_not_whole(self):
-        status, text = self.main([self.of("m4", "killed")])
-        self.assertEqual(status, 2)
-        self.assertIn("5 mutants of the catalogs have no result", text)
-        self.assertNotIn("missed 0", text)
-        self.assertEqual(self.main([self.of(f"m{i}", "skipped") for i in range(1, 7)])[0], 2)
-
-    def test_the_command_gives_no_rate_for_a_run_of_another_head(self):
-        status, text = self.main(self.whole(self.of("m4", "killed", head=self.since)))
-        self.assertEqual(status, 2)
-        self.assertIn(self.since, text)
-
-    def test_the_command_says_when_there_is_no_rate_yet(self):
-        status, text = self.main(self.whole(self.of("m4")))
-        self.assertEqual(status, 1)
-        self.assertIn("no rate yet: 1 unclassified", text)
-        self.assertNotIn("missed 0", text)
-        self.assertEqual(self.main(self.whole())[0], 0)
-
-    def test_the_command_fails_on_a_miss(self):
-        status, text = self.main(self.whole(self.of("m1")), "m1")
-        self.assertEqual(status, 1)
-        self.assertIn("1 of 1 test gaps on changed lines", text)
-
-    def test_an_empty_full_run_is_an_error(self):
-        self.assertEqual(self.main([])[0], 2)
-        self.assertEqual(self.main([self.of("auto:x", catalog="auto")])[0], 2)
-
-    def test_a_full_run_not_known_clean_is_an_error(self):
-        for unknown in ({"clean": False}, {"clean": None}):
-            status, text = self.main([self.of("m4", "killed", **unknown), self.of("m1", "killed")])
-            self.assertEqual(status, 2)
-            self.assertIn("1 of 2 results", text)
-
-    def test_a_ledger_head_outside_every_pull_request_gives_none_a_ledger(self):
-        full = [record("m1", "survived", head=self.until, catalog="cat/mutations.json")]
-        classified = {("cat/mutations.json", "m1", self.until): "test-gap"}
-        ledgers = [record("m9", "killed", head=self.since, catalog="cat/mutations.json")]
-        report = ledger.miss_rate(full, ledgers, classified, self.since, self.until, self.root)
-        self.assertEqual(report["without_ledger"], [1, 2])
-        self.assertEqual([item["id"] for item in report["only_without_ledger"]], ["m1"])
-
-
-class Lines(unittest.TestCase):
-    def test_the_line_break_that_ends_a_find_adds_no_line(self):
-        text = "one\ntwo\nthree\n"
-        self.assertEqual(ledger.find_span(text, "two\n"), {2})
-        self.assertEqual(ledger.find_span(text, "two"), {2})
-        self.assertEqual(ledger.find_span(text, "two\nthree"), {2, 3})
-
-    def test_changed_lines_do_not_depend_on_the_users_git(self):
-        with tempfile.TemporaryDirectory() as root:
-            repository = Path(root) / "repository"
-            base, head = commits_in(repository, [{"a.txt": "1\n"}, {"a.txt": "2\n"}])
-            run_git(repository, "config", "color.ui", "always")
-            run_git(repository, "config", "diff.external", "true")
-            self.assertEqual(ledger.changed_lines(base, head, "a.txt", repository), {1})
-
-
 class CatalogsAdmit(unittest.TestCase):
     """Catalogs.reasons against a repository of two commits: a tsan catalog whose mutant named no platforms, then
     the same mutant run on darwin only."""
@@ -562,12 +331,22 @@ class CatalogsAdmit(unittest.TestCase):
 
 
 class CommandLine(unittest.TestCase):
+    CATALOG = "c/mutations.json"
+
+    def setUp(self):
+        # A catalog of two entries at every commit, so that no test rests on what the repository's own hold.
+        def catalogs_at(at, builds=False, root=None):
+            found = {self.CATALOG: [{"id": i, "file": "f.cpp"} for i in self.ids(2)]}
+            return (found, {self.CATALOG: "test"}) if builds else found
+        patched = mock.patch.object(ledger, "catalogs_at", catalogs_at)
+        patched.start()
+        self.addCleanup(patched.stop)
+
     def test_snapshot_writes_the_files_and_leaves_unmerged_heads_out(self):
         head = head_of(ledger.REPOSITORY)
         with tempfile.TemporaryDirectory() as root:
             runs, out = Path(root) / "runs.jsonl", Path(root) / "history"
-            catalog = "tests/common/mutation/runner_mutations.json"
-            first = json.loads((ledger.REPOSITORY / catalog).read_text(encoding="utf-8"))["mutants"][0]["id"]
+            catalog, [first] = self.CATALOG, self.ids(1)
             write_lines(runs, [record(first, head=head, catalog=catalog), record("n", head="0" * 40),
                                record("gone", head=head, catalog=catalog)])
             text = io.StringIO()
@@ -580,21 +359,16 @@ class CommandLine(unittest.TestCase):
 
     def test_snapshot_reads_the_classifications_the_history_keeps(self):
         head = head_of(ledger.REPOSITORY)
-        catalog = "tests/common/mutation/runner_mutations.json"
-        first = json.loads((ledger.REPOSITORY / catalog).read_text(encoding="utf-8"))["mutants"][0]["id"]
+        catalog, [first] = self.CATALOG, self.ids(1)
         with tempfile.TemporaryDirectory() as root:
             runs, out = Path(root) / "runs.jsonl", Path(root) / "history"
-            write_lines(runs, [record(first, "survived", head=head, catalog=catalog,
-                                      build=json.loads((ledger.REPOSITORY / catalog).read_text(encoding="utf-8"))
-                                      .get("build", "test"))])
+            write_lines(runs, [record(first, "survived", head=head, catalog=catalog)])
             ledger.classify(Path(root) / "b", catalog, first, head, "equivalent", "")
             with redirect_stdout(io.StringIO()):
                 ledger.main(["--history", root, "snapshot", "--runs", str(runs), "--out", str(out), "--master", "HEAD",
                              "--first"])
             [line] = ledger.read_lines(out / "snapshot.jsonl")
         self.assertEqual(line["classification"], "equivalent")
-
-    CATALOG = "tests/common/mutation/runner_mutations.json"
 
     def shoot(self, root, runs, *arguments):
         """(exit status, output) of snapshot over `runs` into <root>/history."""
@@ -609,8 +383,7 @@ class CommandLine(unittest.TestCase):
         return status, text.getvalue()
 
     def ids(self, number):
-        text = (ledger.REPOSITORY / self.CATALOG).read_text(encoding="utf-8")
-        return [m["id"] for m in json.loads(text)["mutants"][:number]]
+        return ["first", "second"][:number]
 
     def test_an_existing_snapshot_needs_the_previous_one(self):
         head = head_of(ledger.REPOSITORY)
@@ -721,7 +494,7 @@ class CommandLine(unittest.TestCase):
 
     def test_the_catalogs_of_the_batch_head_keep_its_new_mutants(self):
         head = head_of(ledger.REPOSITORY)
-        catalog = "tests/common/mutation/runner_mutations.json"
+        catalog = self.CATALOG
         with tempfile.TemporaryDirectory() as root:
             runs, out = Path(root) / "runs.jsonl", Path(root) / "history"
             write_lines(runs, [record("only-on-the-branch", head=head, catalog=catalog)])

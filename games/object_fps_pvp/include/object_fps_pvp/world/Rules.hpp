@@ -30,11 +30,15 @@
 // connection ended), harm (sim/HarmRules.hpp, neither; none: the players are hurt), teammates
 // (sim/TeammateRules.hpp, neither; none: a player's shot hurts another) and departure (sim/DepartureRules.hpp,
 // neither; none: the players set off together) and search (sim/SearchRules.hpp, both: how a player searches a holder that
-// is no player) and time_limit (sim/TimeLimitRules.hpp, neither; none: a leg has no limit). The weapons
+// is no player) and time_limit (sim/TimeLimitRules.hpp, neither; none: a leg has no limit) and
+// after_extract (sim/AfterExtractRules.hpp, neither; none: a player whose round is over leaves the match) and
+// player_actions (sim/PlayerActionRules.hpp, neither; none: the players drop and take items and fire) and record
+// (sim/RecordRules.hpp, neither; none: a game that takes the carried items is in the player's record). The weapons
 // and the items are the game's content (sim/WeaponRules.hpp, sim/ItemDefinition.hpp), the same in every match, and go
 // into every rules digest. The arena a match plays adapts to the rules: it decides none of them (arena-rules-split
 // declaration).
 
+#include "object_fps_pvp/sim/AfterExtractRules.hpp"
 #include "object_fps_pvp/sim/DamageRules.hpp"
 #include "object_fps_pvp/sim/DeathRules.hpp"
 #include "object_fps_pvp/sim/DepartureRules.hpp"
@@ -42,7 +46,9 @@
 #include "object_fps_pvp/sim/HarmRules.hpp"
 #include "object_fps_pvp/sim/ItemDefinition.hpp"
 #include "object_fps_pvp/sim/MovementRules.hpp"
+#include "object_fps_pvp/sim/PlayerActionRules.hpp"
 #include "object_fps_pvp/sim/ReachRules.hpp"
+#include "object_fps_pvp/sim/RecordRules.hpp"
 #include "object_fps_pvp/sim/SearchRules.hpp"
 #include "object_fps_pvp/sim/SeatRules.hpp"
 #include "object_fps_pvp/sim/TeammateRules.hpp"
@@ -108,11 +114,17 @@ struct RuleTables final {
     sim::EntryRules entry;
     sim::SeatRules seat;
     sim::HarmRules harm;
+    sim::PlayerActionRules playerActions;
+    sim::RecordRules record;
     sim::TeammateRules teammates;
     sim::DepartureRules departure;
     sim::SearchRules search;
     sim::TimeLimitRules timeLimit;
+    sim::AfterExtractRules afterExtract;
 };
+
+// Whether a game played with these rules is in the player's record (sim/RecordRules.hpp).
+[[nodiscard]] inline bool CountsInRecord(const RuleTables& tables) noexcept { return tables.entry.Takes() && tables.record.counted.value_or(true); }
 
 // Which end's rules a World plays: the solo end (a Local World) or the multiplayer end (the Match, a Client).
 enum class PlayEnd : std::uint8_t { Solo, Multi };
@@ -169,8 +181,8 @@ struct ActiveRules final {
 // composition a World can play (each team rule with the multiplayer end, the solo team rule with the solo end, each
 // with every stage) is checked here, so that ComposeRules cannot fail. nullopt with error naming the file and what was
 // wrong: a file that does not read or parse, a rule kind the game does not know, one kind in two layers of a
-// composition (naming both), a composition without a kind its end requires, two team rules or two stages of one id, or
-// not exactly one solo team rule.
+// composition (naming both), a composition without a kind its end requires, one whose players wear the save's items and
+// may drop and take items (naming the stage), two team rules or two stages of one id, or not exactly one solo team rule.
 [[nodiscard]] std::optional<InstalledRules> LoadRules(const std::string& root, std::string& error);
 
 // The rule tables of the common rules, the end's, the team rule's (an index into rules.teamRules) and the stage's (an

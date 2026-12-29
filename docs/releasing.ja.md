@@ -153,7 +153,7 @@ Branch protection（または ruleset）で master の required status check に
 1. **Tag は動かさない。** Prepare Release は Draft を作る時点で tag を作成し、同名 tag は同じ commit を指す場合だけ再利用します。Source commit を変える時は新しい version を使います。公開済みの version は変更しません。
 2. **公開は手動。** Draft を確認してから人が **Publish release** を押します（または `gh release edit <tag> --draft=false`）。Publish は再 build しません。
 3. **master は当日中に直すか revert する。** master 完全実行が失敗すると全 train の snapshot が止まり、次の Prepare Release の前提も崩れます。
-4. **Prepare Release は、完全実行（L1 + Quick、`CI gate`）が成功した master の commit からだけ実行する。** Workflow 自体は任意の branch を受け付け、この条件を検査しません。実行前に 10.5 節の手順 1 で確認します。
+4. **Prepare Release は、完全実行（L1 + Quick、`CI gate`）が成功した master の commit からだけ実行する。** Workflow 自体は任意の branch を受け付け、この条件を検査しません。実行前に 10.5 節の手順 1 で確認します。その前に、ミューテーションの全量を走らせるかをユーザーに尋ねます（`docs/architecture/target/v2/card-flow.zh-Hant.md` 第 9 節）。全量は正式リリースのときだけ走らせ、結果の分類は Publish の前に終えます。Snapshot と Package trial では走らせません。
 5. `.github/`、`build/ci/`、`build/acceptance/`、パッケージング CMake を変える PR は、L1 がパッケージングと install 後の検証を実行しないため、merge 前に `package` label または **Package trial** の手動実行で、Quick パッケージングが通ることを確認します。Open な PR のある branch で Cross-platform CI を手動実行しても L1 だけです。
 6. ローカルの tests や workflow の静的検査は、リモートの各 platform や Draft の成功を意味しません。公開する revision の Actions Summary、必須 jobs、検証報告、添付を根拠にします。`docs/dev_logs/` の過去の記録は当時の commit の結果です。
 
@@ -260,7 +260,7 @@ Tag 末尾の 7 文字は master commit の SHA です。説明欄の「CI verif
 
 ### 10.5 Tools のリリースを準備して公開する
 
-1. 対象の master commit で完全実行が成功していることを確認します（規則 4）。
+1. ミューテーションの全量を走らせるかをユーザーに尋ね（規則 4）、対象の master commit で完全実行が成功していることを確認します。
 
    ```sh
    git fetch origin && git rev-parse origin/master
