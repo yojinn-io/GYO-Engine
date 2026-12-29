@@ -10,6 +10,7 @@
 #include "engine/kernel/Kernel.hpp"
 #include "engine/orchestration/Orchestration.hpp"
 
+#include <cstdint>
 #include <optional>
 #include <vector>
 
@@ -25,7 +26,7 @@ struct ShownGroundItem final {
 // An item on the ground's answer to FaceOf: the key picks it up, or it does not fit (PlanPickup: the Match's rule); at a
 // container tapped it searches and opens it, held it picks it up when it fits, whether it is being searched or not. Its
 // name and count are the info.
-[[nodiscard]] std::optional<ActionFace> GroundFace(K::World& world, K::EntityId id);
+[[nodiscard]] std::optional<ActionFace> GroundFace(K::World& world, K::EntityId id, std::uint32_t action);
 
 // Frame World, the exchange in: each item of the picture on the entity of its id, drawn in its item's look (an item with
 // none among looks: mid grey); an item no longer in it goes.
