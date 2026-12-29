@@ -227,13 +227,19 @@ public:
     }
     void MoveOver(const Widget& widget) {
         const ImRect place = PartOf(widget).Rect();
+        const auto isAt = [&](const float x, const float down) {
+            at_ = {place.Min.x + x, place.Min.y + down};
+            Send(I::CursorMoved{at_});
+            return context->HoveredId == IdOf(widget);
+        };
+        if (const auto was = foundAt_.find(widget); was != foundAt_.end() && isAt(was->second.x, was->second.y)) return;
         std::vector<float> across{0.25F, 0.75F, 0.5F, 0.9F};
         for (float x = place.GetWidth(); x > 0; x -= 24) across.push_back(x / place.GetWidth()); // a small one
         for (const float x : across) {
-            for (float down = place.Min.y + 4; down < place.Max.y; down += 8) {
-                at_ = {place.Min.x + place.GetWidth() * x, down};
-                Send(I::CursorMoved{at_});
-                if (context->HoveredId == IdOf(widget)) return;
+            for (float down = 4; down < place.GetHeight(); down += 8) {
+                if (!isAt(place.GetWidth() * x, down)) continue;
+                foundAt_[widget] = {place.GetWidth() * x, down};
+                return;
             }
         }
         FAIL("there is no " << widget.back());
@@ -315,6 +321,7 @@ private:
 
     std::unique_ptr<O::Product> product_;
     Math::Vec2 at_{};
+    std::map<Widget, ImVec2> foundAt_; // in its part of the window, to be tried first the next time
     std::map<I::KeyModifier, bool> held_;
 };
 
@@ -4561,6 +4568,7 @@ TEST_CASE("a click on a column's name sorts by it, the largest first; a row that
     REQUIRE(context->OpenPopupStack.Size == 1);
     on.user.Activate({context->OpenPopupStack[0].Window->Name, "連射"});
     on.user.Settle();
+    on.user.Tap(KeyCode::Escape);
     on.user.Tap(KeyCode::Escape);
     on.user.Settle();
     CHECK(context->OpenPopupStack.Size == 0);
