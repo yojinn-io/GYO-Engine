@@ -3597,15 +3597,24 @@ TEST_CASE("one that is used says where and leads there; one that is not is remov
     press({"page", "###remove"});
     CHECK(Says("以前のセーブデータに inn があると"));
     CHECK_FALSE(Says("使っている所があるので"));
+    CHECK_FALSE(Says("変更できませんでした")); // nothing was tried yet
     press({popup(), "###remove_now"});
     CHECK(data.Place() == "loot/loot.json");
     CHECK_FALSE(data.Has("loot/inn.json"));
+    CHECK(context->OpenPopupStack.Size == 0);
     user.Command(KeyCode::Z);
     user.Settle();
     CHECK(data.Place() == "loot/inn.json");
     CHECK_FALSE(data.CanUndo()); // the last step there is the other one's
     REQUIRE(data.GoTo("loot/barn.json"));
     CHECK(data.CanUndo());
+    user.Settle();
+    CHECK(Says("削除する…"));
+    // The game takes no new ones of this kind.
+    REQUIRE(data.GoTo("weapons/nailer/weapon.json"));
+    user.Settle();
+    CHECK_FALSE(Says("削除する…"));
+    CHECK_FALSE(Says("複製する…"));
 }
 
 TEST_CASE("one save takes the map and the data, wherever it is asked for, and says what stays out of the game") {

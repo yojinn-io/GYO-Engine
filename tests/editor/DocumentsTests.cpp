@@ -366,17 +366,22 @@ TEST_CASE("each step of an index has the record it is about as it was then, also
         REQUIRE(open.Remove(Need(open.Find("loot_tables", "inn"))).has_value());
         Save(session);
     }
-    // The draft of the one is none of the other's.
-    REQUIRE(Copied(session, "loot_tables", "crate", "inn") == kInn);
-    REQUIRE(open.Set(kInn, kEntries + "[0].weight", "7").has_value());
-    REQUIRE(open.Remove(Need(open.Find("loot_tables", "inn"))).has_value());
-    REQUIRE(Copied(session, "loot_tables", "crate", "inn") == kInn);
-    REQUIRE(open.Set(kInn, kEntries + "[0].item", "\"gone\"").has_value());
-    REQUIRE(Save(session).at(kInn).state == SaveState::Draft);
-    CHECK(open.Unkept().empty());
-    REQUIRE(open.Undo(kLoot));
-    REQUIRE(open.Undo(kLoot));
-    CHECK(open.Unkept() == Said{kInn, kLoot});
+    // The draft of the one is none of the other's, changed since it was made or not.
+    for (const bool isChanged : {true, false}) {
+        CAPTURE(isChanged);
+        REQUIRE(Copied(session, "loot_tables", "crate", "inn") == kInn);
+        if (isChanged) REQUIRE(open.Set(kInn, kEntries + "[0].weight", "7").has_value());
+        REQUIRE(open.Remove(Need(open.Find("loot_tables", "inn"))).has_value());
+        REQUIRE(Copied(session, "loot_tables", "crate", "inn") == kInn);
+        REQUIRE(open.Set(kInn, kEntries + "[0].item", "\"gone\"").has_value());
+        REQUIRE(Save(session).at(kInn).state == SaveState::Draft);
+        CHECK(open.Unkept().empty());
+        REQUIRE(open.Undo(kLoot));
+        REQUIRE(open.Undo(kLoot));
+        CHECK(open.Unkept() == Said{kInn, kLoot});
+        REQUIRE(open.Remove(Need(open.Find("loot_tables", "inn"))).has_value());
+        Save(session);
+    }
 }
 
 TEST_CASE("one that is used, or of a kind that takes no new ones, is not removed") {
@@ -416,6 +421,12 @@ TEST_CASE("an id that was mistyped and saved is put right: a copy under the righ
     // Nothing but the removal had it open, and its file is gone.
     REQUIRE(session.documents.Undo("items/items.json"));
     CHECK(Need(session.documents.Find("items", "scarp")).content->Text().find("鉄くず") != std::string::npos);
+    // Removed with nothing put in before it.
+    Session again = project.Open();
+    REQUIRE(again.documents.Remove(Need(again.documents.Find("items", "scrap"))).has_value());
+    CHECK(again.documents.LastIn("items/items.json").empty());
+    REQUIRE(again.documents.Undo("items/items.json"));
+    CHECK(again.documents.LastIn("items/items.json").empty());
 }
 
 TEST_CASE("a copy has its own id and lines, and is refused where there is one") {
