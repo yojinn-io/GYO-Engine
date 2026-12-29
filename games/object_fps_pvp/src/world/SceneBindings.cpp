@@ -110,7 +110,7 @@ std::optional<SceneFault> LinkBindings(SceneContent& scene, const std::vector<Sc
         for (const auto& [name, written] : object.on) {
             const std::optional<std::uint32_t> event = EventOf(KindNamed(kinds, object.kind), name);
             GYO_ASSERT(event && "ReadBindings refuses an event the kind does not have");
-            std::vector<BoundAct>& acts = object.bindings.events[*event];
+            std::vector<BoundAct>& acts = object.bindings.events.emplace_back(EventActs{.event = *event, .acts = {}}).acts;
             bool taken = false;
             for (std::size_t i = 0; i < written.size(); ++i) {
                 const auto joined = Join(scene, kinds, written[i], *event == kUsedEvent);
@@ -126,6 +126,8 @@ std::optional<SceneFault> LinkBindings(SceneContent& scene, const std::vector<Sc
                 acts.push_back(one.act);
             }
         }
+        // They were read in their names' order.
+        std::ranges::sort(object.bindings.events, {}, &EventActs::event);
     }
     return std::nullopt;
 }

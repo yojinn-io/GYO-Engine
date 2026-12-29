@@ -5,6 +5,7 @@
 
 #include "engine/authority/Registrations.hpp"
 
+#include <algorithm>
 #include <set>
 #include <string>
 #include <tuple>
@@ -27,7 +28,8 @@ void HashValue(K::Hasher& h, const Bindings& v) {
 
 std::vector<BoundAct> ActsOf(const Bindings* bindings, const K::EntityId thing, const std::uint32_t event) {
     if (bindings != nullptr) {
-        if (const auto written = bindings->events.find(event); written != bindings->events.end()) return written->second;
+        const auto written = std::ranges::find(bindings->events, event, &EventActs::event);
+        if (written != bindings->events.end()) return written->acts;
     }
     if (event == kUsedEvent) return {BoundAct{thing, kFirstAction}};
     return {};

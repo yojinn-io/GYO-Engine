@@ -496,7 +496,7 @@ TEST_CASE("world: bindings: what happens to a thing that cannot be used is not t
     const auto [scene, none] = linked(R"({"burnt_out": [)" + Asks(kFarDoor, "open") + "]}");
     REQUIRE_MESSAGE(none.empty(), none);
     const PW::Bindings& bindings = scene.objects.front().bindings;
-    CHECK_MESSAGE(!bindings.events.contains(PW::kUsedEvent), "[pvp-bind-not-used] not its use");
+    CHECK_MESSAGE(std::ranges::find(bindings.events, PW::kUsedEvent, &PW::EventActs::event) == bindings.events.end(), "[pvp-bind-not-used] not its use");
     CHECK_MESSAGE((PW::ActsOf(&bindings, PW::SceneEntity(1), 1) == std::vector{PW::BoundAct{PW::SceneEntity(kFarDoor), 1}}), "[pvp-bind-not-used] its own event");
     CHECK_MESSAGE(PW::ActsOf(nullptr, PW::SceneEntity(1), 1).empty(), "[pvp-bind-not-used] nothing written, nothing done");
 }
@@ -505,6 +505,10 @@ TEST_CASE("world: bindings: the training arena's switch opens and shuts its door
     PlayedMatch match(ShippedContent(), Survival());
     const auto* at = match.World().Get<PW::FixtureShape>(PW::SceneEntity(1001));
     REQUIRE(at != nullptr);
+    // Read as turned_off, turned_on (their names' order); its hash is that of the events in their numbers' order.
+    const auto* bound = match.World().Get<PW::Bindings>(PW::SceneEntity(1001));
+    REQUIRE(bound != nullptr);
+    CHECK_MESSAGE((bound->events.size() == 2 && std::ranges::is_sorted(bound->events, {}, &PW::EventActs::event)), "[pvp-bind-order] by event");
     const K::EntityId player = match.AddPlayer(at->at - Math::Vec3{0.0F, 0.0F, 1.0F});
     match.Run(2);
     for (const bool open : {true, false}) {

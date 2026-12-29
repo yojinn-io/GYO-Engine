@@ -17,7 +17,6 @@
 #include "engine/orchestration/Orchestration.hpp"
 
 #include <cstdint>
-#include <map>
 #include <string_view>
 #include <vector>
 
@@ -39,11 +38,17 @@ struct BoundAct final {
 };
 void HashValue(K::Hasher&, const BoundAct&);
 
-// What a thing's events are bound to, each in the file's order; an event not there is not written, one with none does
-// nothing. Only on a thing whose object writes any. Not decision data: both ends read it from the same scene (the scene
-// digest).
+// What one event asks for, in the file's order; none: it does nothing.
+struct EventActs final {
+    std::uint32_t event = kUsedEvent;
+    std::vector<BoundAct> acts;
+};
+
+// What a thing's events are bound to, each event once and in ascending order; one not there is not written. Only on a
+// thing whose object writes any. Not decision data: both ends read it from the same scene (the scene digest).
 struct Bindings final {
-    std::map<std::uint32_t, std::vector<BoundAct>> events;
+    // Not a std::map: a component moves without throwing, and MSVC's std::map does not promise that (its move may allocate).
+    std::vector<EventActs> events;
 };
 void HashValue(K::Hasher&, const Bindings&);
 
