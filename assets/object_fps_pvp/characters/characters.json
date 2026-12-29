@@ -1,5 +1,5 @@
 {
   "version": 1,
   "player": "player",
-  "characters": ["player", "hooded_spirit"]
+  "characters": ["player", "hooded_spirit", "inn_keeper"]
 }

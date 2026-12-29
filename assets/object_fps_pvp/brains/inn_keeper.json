@@ -1,0 +1,19 @@
+{
+  "version": 1,
+  "id": "inn_keeper",
+  "think_seconds": 0.1,
+  "sight": { "metres": 20, "degrees": 360 },
+  "hearing": 1,
+  "states": [
+    { "name": "calm", "do": { "action": "stand" },
+      "to": [{ "state": "fight", "when": [{ "is": "sees_target" }] }] },
+    { "name": "fight",
+      "to": [{ "state": "calm", "when": [{ "is": "no_target" }] }, { "state": "calm", "when": [{ "is": "target_unseen", "seconds": 3 }] }],
+      "choices": [
+        { "name": "sweep", "score": 4, "when": [{ "is": "attack_ready", "attack": "sweep" }], "do": { "action": "attack", "attack": "sweep" } },
+        { "name": "slam_left", "score": 3, "when": [{ "is": "attack_ready", "attack": "slam_left" }], "do": { "action": "attack", "attack": "slam_left" } },
+        { "name": "slam_right", "score": 2, "when": [{ "is": "attack_ready", "attack": "slam_right" }], "do": { "action": "attack", "attack": "slam_right" } },
+        { "name": "wait", "score": 1, "do": { "action": "stand" } }
+      ] }
+  ]
+}
