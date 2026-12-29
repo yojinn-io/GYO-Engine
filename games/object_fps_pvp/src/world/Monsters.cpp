@@ -4,6 +4,7 @@
 #include "object_fps_pvp/world/ContentHash.hpp"
 #include "object_fps_pvp/world/FinalStats.hpp"
 #include "object_fps_pvp/world/GameSystems.hpp"
+#include "object_fps_pvp/world/MonsterMind.hpp"
 #include "world/SceneFields.hpp"
 #include "world/Placeables.hpp"
 #include "world/Respawn.hpp"
@@ -93,7 +94,7 @@ K::SystemResult RemoveMonsters(K::Query<K::Read<MonsterHealth>, K::Read<Characte
 K::SystemResult SpawnMonsters(K::Query<K::Read<MonsterPoint>, K::Write<MonsterSlot>> points, K::Query<K::Read<MonsterHealth>> monsters,
                               K::Res<GameRules> rules, K::Res<WT::Tick> tick, K::Res<WT::ActiveTime> time,
                               K::Spawn<K::Bundle<CharacterKindId, MonsterBody, MonsterHealth>> spawn,
-                              K::CommandsFor<K::Inserts<PartHealth>, K::Removes<>> commands) {
+                              K::CommandsFor<K::Inserts<PartHealth, MonsterBrain, MonsterIntent, MonsterFooting>, K::Removes<>> commands) {
     for (const K::EntityId id : points.Entities()) {
         const MonsterPoint& point = *points.Get<MonsterPoint>(id);
         const MonsterSlot was = *points.Get<MonsterSlot>(id);
@@ -108,9 +109,15 @@ K::SystemResult SpawnMonsters(K::Query<K::Read<MonsterPoint>, K::Write<MonsterSl
                 return Base::Err(K::KernelError(K::KernelErrorCode::SystemFailed, "object_fps_pvp: a monster point's spawn is not in the table"));
             }
             const CharacterKindId kind{rules->monsterSpawns[point.spawn].character};
-            auto monster = spawn.New(kind, MonsterBody{point.at, Math::WrapRadians(point.yaw)}, MonsterHealth{.hp = KindOf(*rules, kind).stats.maximumHp});
+            const float yaw = Math::WrapRadians(point.yaw);
+            auto monster = spawn.New(kind, MonsterBody{point.at, yaw}, MonsterHealth{.hp = KindOf(*rules, kind).stats.maximumHp});
             if (!monster) return Base::Err(std::move(monster).error());
             if (std::optional<PartHealth> whole = WholePartHealth(*rules, *monster, kind)) commands.Insert(*monster, std::move(*whole));
+            if (const std::optional<std::uint32_t> brain = rules->monsterSpawns[point.spawn].brain) {
+                commands.Insert(*monster, MonsterBrain{.brain = *brain, .home = point.at, .homeYaw = yaw});
+                commands.Insert(*monster, MonsterIntent{});
+                commands.Insert(*monster, MonsterFooting{.progressAt = point.at, .progressTick = tick->value});
+            }
             slot.monster = *monster;
         }
         if (!(slot == was)) *points.GetMut<MonsterSlot>(id) = slot;
@@ -195,10 +202,10 @@ void RegisterMonsters(O::WorldSetup& setup) {
     }
     // Writers of decision data that does not roll back: never resimulated (as MoveItems, RegisterGroundItems).
     const std::string update(O::DefaultSchedules::update);
-    K::SystemOptions spawn = FixedSystem("SpawnMonsters", update, {}, networked);
+    K::SystemOptions spawn = FixedSystem(std::string(SpawnMonstersSystem::kName), update, {}, networked);
     RB::RollbackEntry(setup).SkipDuringResimulation(spawn);
     r.AddSystem<&SpawnMonsters>(std::move(spawn));
-    K::SystemOptions remove = FixedSystem("RemoveMonsters", update, {}, networked);
+    K::SystemOptions remove = FixedSystem(std::string(RemoveMonstersSystem::kName), update, {}, networked);
     RB::RollbackEntry(setup).SkipDuringResimulation(remove);
     r.AddSystem<&RemoveMonsters>(std::move(remove));
 }

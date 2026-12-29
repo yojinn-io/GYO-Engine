@@ -40,6 +40,9 @@ const Table<WeaponDefinition>& WeaponTable() {
                 .Number("maximum_shot_damage", &WeaponRules::maximumShotDamage, {"最大ダメージ", "Greatest damage"},
                         Points(20.0))
                 .Number("shot_range", &WeaponRules::shotRange, {"射程", "Range"}, {.range = {.above = 0.0}, .initial = 100.0, .unit = "m"})
+                .Number("noise_metres", &WeaponRules::noiseMetres, {"銃声が届く距離", "How far a shot is heard"},
+                        {.range = {.min = 0.0}, .initial = 15.0, .unit = "m", .refusal = "is below 0",
+                         .help = data::Words{"0 なら誰にも聞こえません", "0: nobody hears it"}})
                 .Number("cooldown_seconds", &WeaponRules::cooldownSeconds, {"次に撃てるまで", "Cooldown"}, Seconds(0.5))
                 .Number("hide_seconds", &WeaponRules::hideSeconds, {"しまう時間", "Time to put away"}, Seconds(0.4))
                 .Number("draw_seconds", &WeaponRules::drawSeconds, {"取り出す時間", "Time to take out"}, Seconds(0.6))
@@ -53,7 +56,7 @@ const Table<WeaponDefinition>& WeaponTable() {
                                       Seconds({}, data::Words{"未入力なら、共通の長さを使います", "If empty, the common length is used"}));
         const auto path = [](const GYO::Engine::Json::Value& value, const std::string& at, const data::NoTables&) { return data::ContentPath(value, at); };
         return Table<WeaponDefinition>()
-            .Version(2)
+            .Version(3)
             .Group("rules", &WeaponDefinition::rules, {"性能", "Rules"}, rules)
             .Group("third_person", &WeaponDefinition::thirdPerson, {"体での持ち方", "How the body holds it"}, hold)
             .Raw("viewmodel", &WeaponDefinition::viewmodel, {"手元のモデル", "First-person model"}, path)

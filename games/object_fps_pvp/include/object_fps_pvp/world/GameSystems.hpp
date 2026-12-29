@@ -18,6 +18,9 @@ namespace K = GYO::Kernel;
 namespace O = GYO::Engine::Orchestration;
 
 // The core's Systems another System runs after.
+struct MovePlayersSystem final {
+    static constexpr std::string_view kName = "MovePlayers";
+};
 struct UseWeaponsSystem final {
     static constexpr std::string_view kName = "UseWeapons";
 };

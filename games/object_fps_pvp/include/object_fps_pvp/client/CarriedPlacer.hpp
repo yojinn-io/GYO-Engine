@@ -104,4 +104,15 @@ private:
     std::vector<std::vector<std::size_t>> paths_;
 };
 
+// Where an item of a carried tree is: the slots that reach it, from the character's down. Its id is its number in the list,
+// another after a move; its place says which it is then.
+using SlotPath = std::vector<std::uint32_t>;
+[[nodiscard]] SlotPath SlotPathOf(const world::ItemTree& tree, GYO::Kernel::EntityId item);
+
+// The id in now of the item that had this id in was, after the item at from (none: one from outside the list) went into
+// the slot at to (none: out of the list, or into what was there), what was there taking its place. 0: it is not in now
+// (no item of its kind is where it should be).
+[[nodiscard]] GYO::Kernel::EntityId Followed(const world::ItemTree& was, const world::ItemTree& now, GYO::Kernel::EntityId id,
+                                             const std::optional<SlotPath>& from, const std::optional<SlotPath>& to);
+
 } // namespace object_fps_pvp::client

@@ -17,6 +17,7 @@
 
 #include "engine/kernel/Kernel.hpp"
 #include "object_fps_pvp/client/Gateway.hpp"
+#include "object_fps_pvp/client/PlayRequest.hpp"
 #include "object_fps_pvp/client/Save.hpp"
 #include "object_fps_pvp/client/Settings.hpp"
 #include "object_fps_pvp/sim/EntryRules.hpp"
@@ -144,6 +145,10 @@ struct ScreenChange final {
     // SoloGame: what the player enters carrying (the save's carried list, read by EnterSoloGame when the stage takes it;
     // none otherwise).
     std::vector<world::CarriedItem> carried{};
+    // SoloGame: the level editor's request it is played for (client/PlayRequest.hpp): the player begins where it asks and
+    // the game answers it; no game after it does. In ClientStart::afterSplash the rest of the change is made from it once
+    // the content is there (EnterPlay).
+    std::optional<PlayRequest> play{};
     // MultiGame: its entry. Given by a game built again for the same Match (another team rule or arena: LeaveOnEnd) and
     // by ResumeMatch (the entry it joins again); none: entering the screen makes a new one (EnterGame), whose carried
     // list the first hand-in reads from the save (HandIn).
@@ -176,6 +181,7 @@ struct FrameNotes final {
     std::string endReason{};         // why the last connection ended
     std::string map{};               // why the game's map did not load
     std::string content{};           // why the content did not load (the start screen closes the window)
+    std::string play{};              // why the play the level editor asked for did not begin (the window closes)
 };
 
 // The screen now, the Product's one (O-15). Written only between frames, by ChangeScreen.
@@ -203,8 +209,8 @@ struct ClientStart final {
     std::string settingsPath;
     // The name this player signs in with at the Gateway (PlayerNameCandidate; empty: none).
     std::string name;
-    // Where the start screen goes once the content is loaded and the boot logo has faded (the menu, or --connect's
-    // game).
+    // Where the start screen goes once the content is loaded and the boot logo has faded (the menu, --connect's game or
+    // --play's).
     ScreenChange afterSplash;
     // The content's client/client.json (world/Config.hpp; the program reads it before it starts).
     world::ClientConfig config;

@@ -483,6 +483,9 @@ struct GameRules final {
     character::CharacterTable characters;
     // What the monster points bring out (spawns/spawns.json, in its order). A MonsterPoint names an index into it.
     std::vector<MonsterSpawn> monsterSpawns;
+    // What they think with (brains/brains.json, in its order). A MonsterSpawn names an index into it. The authority's alone
+    // uses it: a Client of other brains plays all the same, so they are in no digest.
+    std::vector<sim::Brain> brains;
     // The players' default weapon (GameContent::defaultWeapon, an index into weapons: what ActiveItem 0 holds,
     // FinalWeaponRules).
     std::uint32_t defaultWeapon = 0;

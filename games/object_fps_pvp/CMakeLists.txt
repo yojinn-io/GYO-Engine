@@ -59,6 +59,7 @@ gyo_game_add_library(logic OUT_TARGET object_fps_pvp_logic
     src/sim/BlockColors.cpp
     src/sim/BodyParts.cpp
     src/sim/BodySize.cpp
+    src/sim/Brain.cpp
     src/sim/CharacterList.cpp
     src/sim/CombatRules.cpp
     src/sim/DamageRules.cpp
@@ -120,6 +121,8 @@ gyo_game_add_library(world OUT_TARGET object_fps_pvp_world
     src/world/Loot.cpp
     src/world/Merchants.cpp
     src/world/LootChests.cpp
+    src/world/Brains.cpp
+    src/world/MonsterMind.cpp
     src/world/MonsterSpawns.cpp
     src/world/Monsters.cpp
     src/world/MoveItems.cpp
@@ -152,7 +155,7 @@ endif()
 gyo_game_add_library(client OUT_TARGET object_fps_pvp_client
     PUBLIC_LIBRARIES ${object_fps_pvp_world} GYO::Asset GYO::Audio GYO::Camera GYO::Image GYO::Input GYO::Model GYO::Render
         GYO::Text GYO::Ui GYO::Window GYO::WorldAsset GYO::OS GYO::Http GYO::IO GYO::StateMachine GYO::SaveVersion GYO::PerformanceOverlay GYO::Logging
-    PRIVATE_LIBRARIES GYO::Json GYO::Picking GYO::RenderWorld GYO::MeshRender GYO::Timeline GYO::WorldTimeline GYO::WorldLogging
+    PRIVATE_LIBRARIES GYO::Json GYO::Picking GYO::PortalView GYO::RenderWorld GYO::MeshRender GYO::Timeline GYO::WorldTimeline GYO::WorldLogging
     SOURCES
     src/client/ActionFace.cpp
     src/client/BoxModel.cpp
@@ -175,6 +178,7 @@ gyo_game_add_library(client OUT_TARGET object_fps_pvp_client
     src/client/ItemRequestsSent.cpp
     src/client/MonsterView.cpp
     src/client/OwnHurt.cpp
+    src/client/PortalRoomsView.cpp
     src/client/RemoteView.cpp
     src/client/TargetView.cpp
     src/client/LobbyScreen.cpp
@@ -185,6 +189,7 @@ gyo_game_add_library(client OUT_TARGET object_fps_pvp_client
     src/client/Stash.cpp
     src/client/Overhead.cpp
     src/client/OverlayLines.cpp
+    src/client/PlayRequest.cpp
     src/client/Quests.cpp
     src/client/ResumeScreen.cpp
     src/client/RoomScreen.cpp
@@ -215,7 +220,7 @@ gyo_game_add_executable(main MAIN OUT_TARGET object_fps_pvp_main
     SOURCES
     src/client_main.cpp)
 gyo_product_units(${object_fps_pvp_main} MODULES physics_3d render_world world_render camera_render sprite_render mesh_render visibility
-    world_picking world_ui ui_render world_timeline world_performance_overlay performance_overlay_render
+    portal portal_view world_picking world_ui ui_render world_timeline world_performance_overlay performance_overlay_render
     PLUGINS sdl_window sdl_audio sdl_gpu)
 
 gyo_game_add_executable(match OUT_TARGET object_fps_pvp_match

@@ -563,8 +563,8 @@
     "inventory-i2-declaration 7.3"
    ],
    "file": "games/object_fps_pvp/src/world/ItemPlans.cpp",
-   "find": "            if (entry == nullptr || entry->item.definition != item.definition || !entry->count || *entry->count >= *definition.stack) continue;",
-   "replace": "            if (entry == nullptr || tree.DefinitionOf(entry->item)->ammoCaliber != definition.ammoCaliber || !entry->count || *entry->count >= *definition.stack) continue;",
+   "find": "there->item.definition != what.item.definition || !there->count) continue;",
+   "replace": "into.DefinitionOf(there->item)->ammoCaliber != into.DefinitionOf(what.item)->ammoCaliber || !there->count) continue;",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: pickups: PlanPickup*",
    "expect": "pu-plan-stack"

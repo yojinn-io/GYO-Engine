@@ -1,5 +1,6 @@
 #include "editor/foundation/gui/Look.hpp"
 
+#include <algorithm>
 #include <array>
 #include <cstdio>
 
@@ -55,11 +56,24 @@ void ColoredWrapped(const ImU32 color, const std::string_view text) {
     ImGui::PopTextWrapPos();
 }
 
+void DrawLeftOut(const Speech& speech, const PendingSave::Outcomes& outcomes) {
+    for (const auto& [path, outcome] : outcomes) {
+        if (outcome && outcome->state == SaveState::Saved) continue;
+        ColoredWrapped(outcome ? color::kWarning : color::kError, path + "\n" + (outcome ? speech(outcome->why.word, outcome->why.values) : speech("save.failed")));
+        if (!outcome) ColoredWrapped(color::kMuted, GYO::Engine::Base::Describe(outcome.error()));
+    }
+}
+
 float ButtonWidth(const std::string& text) { return ImGui::CalcTextSize(text.c_str()).x + 2 * ImGui::GetStyle().FramePadding.x; }
 
 void BesideIfRoom(const std::string& text) {
     const float right = ImGui::GetCursorScreenPos().x + ImGui::GetContentRegionAvail().x;
     if (ImGui::GetItemRectMax().x + ImGui::GetStyle().ItemSpacing.x + ButtonWidth(text) <= right) ImGui::SameLine();
+}
+
+bool Contains(const std::string_view text, const std::string_view part) {
+    const auto lower = [](const char c) { return c >= 'A' && c <= 'Z' ? static_cast<char>(c - 'A' + 'a') : c; };
+    return part.empty() || !std::ranges::search(text, part, {}, lower, lower).empty();
 }
 
 std::string Metres(const double number) {
