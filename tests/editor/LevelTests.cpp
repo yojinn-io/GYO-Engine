@@ -975,6 +975,8 @@ TEST_CASE("one stands on the ground nearest to a point, in no wall and in no thi
     CHECK(Math::Length(*beside - Math::Vec3{2, 1, 3}) <= 0.8F);
     // The map ends at 16; a little off it there is still ground to stand on beside, far off it none.
     CHECK(isAt(at({15.8F, 1, 12}), {15.55F, 1, 12}));
+    CHECK(isAt(at({0.2F, 1, 12}), {0.45F, 1, 12})); // it begins at 0
     CHECK_FALSE(at({18.5F, 1, 12}).has_value());
+    CHECK_FALSE(at({17.3F, 1, 17.3F}).has_value()); // two metres in all, not to each side
     CHECK_FALSE(at({-3, 1, 12}).has_value());
 }

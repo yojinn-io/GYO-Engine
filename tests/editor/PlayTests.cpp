@@ -187,4 +187,9 @@ TEST_CASE("of what a program prints only the end is kept, from the beginning of 
     std::erase(kept, '\r'); // Windows ends its lines with it as well
     CHECK(kept.starts_with("line "));
     CHECK(kept.ends_with("line 3999\nsaid by the probe"));
+    // What is short is kept whole.
+    WriteFile(given / "given_print", "one\ntwo\n");
+    kept = Need(RunProgram(BuildIn(given).command));
+    std::erase(kept, '\r');
+    CHECK(kept == "one\ntwo\nsaid by the probe");
 }
