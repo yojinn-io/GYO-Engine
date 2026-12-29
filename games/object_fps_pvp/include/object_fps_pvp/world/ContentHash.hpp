@@ -23,6 +23,7 @@
 #include "object_fps_pvp/sim/HarmRules.hpp"
 #include "object_fps_pvp/sim/LagCompensationRules.hpp"
 #include "object_fps_pvp/sim/PlayerActionRules.hpp"
+#include "object_fps_pvp/sim/RecordRules.hpp"
 #include "object_fps_pvp/sim/SeatRules.hpp"
 #include "object_fps_pvp/sim/TeammateRules.hpp"
 #include "object_fps_pvp/sim/TimeLimitRules.hpp"
@@ -58,6 +59,8 @@ void HashValue(GYO::Kernel::Hasher& h, const EntryRules& v);
 void HashValue(GYO::Kernel::Hasher& h, const SeatRules& v);
 void HashValue(GYO::Kernel::Hasher& h, const HarmRules& v);
 void HashValue(GYO::Kernel::Hasher& h, const PlayerActionRules& v);
+// (Left out and said true are the same rules.)
+void HashValue(GYO::Kernel::Hasher& h, const RecordRules& v);
 void HashValue(GYO::Kernel::Hasher& h, const TeammateRules& v);
 void HashValue(GYO::Kernel::Hasher& h, const DepartureRules& v);
 void HashValue(GYO::Kernel::Hasher& h, const TimeLimitRules& v);

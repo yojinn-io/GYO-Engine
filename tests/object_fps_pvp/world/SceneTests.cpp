@@ -34,13 +34,13 @@ PW::SceneKind SizedKind(const std::string& name) {
     PW::SceneKind kind;
     kind.name = name;
     kind.build = [name](O::WorldSetup& setup) { setup.Registrar().Component<Thing>({.name = name}); };
-    kind.readScene = [](const Json::ObjectView& data, const PW::SceneTables&, std::string& error) -> std::optional<PW::SceneData> {
+    kind.readScene = [](const Json::ObjectView& data, const PW::SceneTables&, PW::SceneProblem& problem) -> std::optional<PW::SceneData> {
         std::uint64_t size = 0;
         if (const auto value = data.Find("size")) {
             if (const auto number = value->AsUint64()) size = *number;
         }
         if (size == 0) {
-            error = "size is not a positive whole number";
+            problem.detail = "size is not a positive whole number";
             return std::nullopt;
         }
         const auto read = static_cast<std::uint32_t>(size);

@@ -570,16 +570,18 @@ inline std::optional<Leg> LegNamed(const PW::GameContent& content, const PW::Wor
     return Leg{*arena, *stage};
 }
 
-// A copy of content with an expedition of the test's own last, on legs, back to the first after the last; the copy
-// and the expedition's index (for an ExpeditionProgress).
+// A copy of content with an expedition of the test's own last, on legs, back to the first after the last and, unless told,
+// after a failure; the copy and the expedition's index (for an ExpeditionProgress).
 inline std::pair<std::shared_ptr<const PW::GameContent>, std::size_t> WithExpedition(const std::shared_ptr<const PW::GameContent>& content,
-                                                                                    const std::vector<Leg>& legs) {
+                                                                                    const std::vector<Leg>& legs,
+                                                                                    const std::optional<std::size_t> afterFailure = 0) {
     auto copy = std::make_shared<PW::GameContent>(*content);
     PW::ExpeditionContent trip;
     trip.id = "test_trip";
     trip.name = "test_trip";
     for (const Leg& leg : legs) trip.legs.push_back({leg.arena, leg.stage});
     trip.afterLast = PW::AfterLast::First;
+    trip.afterFailure = afterFailure;
     copy->expeditions.push_back(std::move(trip));
     const std::size_t index = copy->expeditions.size() - 1;
     return {std::move(copy), index};
@@ -913,23 +915,34 @@ inline std::shared_ptr<PW::GameContent> WithTeamRules(const RulesFolder& folder)
     return copy;
 }
 
-// A copy of content with a stage's player_actions said (the shipped stage's file naming a table of the test's).
-inline std::shared_ptr<PW::GameContent> WithPlayerActions(const std::shared_ptr<const PW::GameContent>& content, const std::string& stage,
-                                                          const object_fps_pvp::sim::PlayerActionRules& actions) {
+// A copy of content with a stage's rules of a kind it does not name said (the shipped stage's file naming a table of the
+// test's).
+inline std::shared_ptr<PW::GameContent> WithStageRules(const std::shared_ptr<const PW::GameContent>& content, const std::string& stage,
+                                                       const std::string& kind, const std::string& table) {
     RulesFolder folder;
-    const auto flag = [](const bool value) { return value ? "true" : "false"; };
-    folder.Write("rules/actions.json", std::string(R"({"version": 1, "drop_and_take_items": )") + flag(actions.dropAndTakeItems) + R"(, "fire_guns": )" +
-                                           flag(actions.fireGuns) + "}");
+    folder.Write("rules/said.json", table);
     std::ifstream in(folder.root / "stages" / (stage + ".json"), std::ios::binary);
     std::string text{std::istreambuf_iterator<char>(in), {}};
     const std::string rules = "\"rules\": {";
-    REQUIRE((text.find(rules) != std::string::npos && text.find("player_actions") == std::string::npos));
-    text.insert(text.find(rules) + rules.size(), R"("player_actions": "rules/actions.json",)");
+    REQUIRE((text.find(rules) != std::string::npos && text.find("\"" + kind + "\"") == std::string::npos));
+    text.insert(text.find(rules) + rules.size(), "\"" + kind + R"(": "rules/said.json",)");
     folder.Write("stages/" + stage + ".json", text);
     auto copy = std::make_shared<PW::GameContent>(*content);
     const std::size_t index = *copy->FindStage(stage);
     copy->rules.stages[index] = WithTeamRules(folder)->rules.stages[index];
     return copy;
+}
+
+inline std::shared_ptr<PW::GameContent> WithPlayerActions(const std::shared_ptr<const PW::GameContent>& content, const std::string& stage,
+                                                          const object_fps_pvp::sim::PlayerActionRules& actions) {
+    const auto flag = [](const bool value) { return value ? "true" : "false"; };
+    return WithStageRules(content, stage, "player_actions", std::string(R"({"version": 1, "drop_and_take_items": )") + flag(actions.dropAndTakeItems) +
+                                                                R"(, "fire_guns": )" + flag(actions.fireGuns) + "}");
+}
+
+// A copy of content whose games on a stage that takes the carried items are not in the record.
+inline std::shared_ptr<PW::GameContent> Uncounted(const std::shared_ptr<const PW::GameContent>& content, const std::string& stage) {
+    return WithStageRules(content, stage, "record", R"({"version": 1, "counted": false})");
 }
 
 // The shipped content with two team rules of its own, the interaction rules from each team rule (not the common
@@ -990,8 +1003,8 @@ struct ContentFolder {
             if (!arena) continue;
             expeditions += (first ? "\"" : ", \"") + arena->id + ".json\"";
             first = false;
-            Write("expeditions/" + arena->id + ".json", R"({"version": 3, "id": ")" + arena->id + R"(", "name": ")" + arena->id +
-                                                            R"(", "legs": [{"arena": ")" + arena->id + R"(", "stage": "training"}], "after_last": "leave"})");
+            Write("expeditions/" + arena->id + ".json", R"({"version": 4, "id": ")" + arena->id + R"(", "name": ")" + arena->id +
+                                                            R"(", "legs": [{"arena": ")" + arena->id + R"(", "stage": "training"}], "after_last": "leave", "after_failure": "leave"})");
         }
         Write("maps/arenas.json", list + "]}");
         Write("expeditions/expeditions.json", expeditions + "]}");
@@ -1050,10 +1063,10 @@ inline void AddHideout(const std::filesystem::path& root, const std::string& act
                                         "scenes/safehouse_team.json", "scenes/hideout.json"));
     write("scenes/hideout.json", replaced(ContentFolder::ReadText(shipped / "scenes/safehouse_team.json"), "\"id\": \"safehouse_team\"", "\"id\": \"hideout\""));
     write("rules/hideout_actions.json", actions);
-    write("stages/hideout.json", R"({"version": 1, "id": "hideout", "rules": {"death": "rules/death_rules.json", "harm": "rules/harm_none.json",)"
+    write("stages/hideout.json", R"({"version": 1, "id": "hideout", "rules": {"death": "rules/death_safehouse.json", "record": "rules/record_none.json", "harm": "rules/harm_none.json",)"
                                  R"( "entry": "rules/entry_worn.json", "player_actions": "rules/hideout_actions.json"}})");
-    write("expeditions/hideout.json", R"({"version": 3, "id": "hideout", "name": "隠れ家", "legs": [{"arena": "hideout", "stage": "hideout"}, {"arena": ")" +
-                                          raidArena + R"(", "stage": "raid"}], "after_last": "first"})");
+    write("expeditions/hideout.json", R"({"version": 4, "id": "hideout", "name": "隠れ家", "legs": [{"arena": "hideout", "stage": "hideout"}, {"arena": ")" +
+                                          raidArena + R"(", "stage": "raid"}], "after_last": "first", "after_failure": {"leg": 0}})");
 }
 inline const std::string kHideoutActions = R"({"version": 1, "drop_and_take_items": false, "fire_guns": true})";
 
