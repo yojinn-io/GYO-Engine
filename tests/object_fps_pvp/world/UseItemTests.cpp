@@ -38,9 +38,9 @@ enum : std::uint16_t { kBleeding, kPoison, kSlow };
 // then gives it.
 std::shared_ptr<PW::GameContent> Content() {
     auto content = std::make_shared<PW::GameContent>(*ShippedContent());
-    content->effects = {{.id = "bleeding", .name = {"effect.bleeding.name", "b"}, .every = sim::EffectBeat{2.0, -1, 1U}},
-                        {.id = "poison", .name = {"effect.poison.name", "p"}, .every = sim::EffectBeat{2.0, -30, std::nullopt}},
-                        {.id = "slow", .name = {"effect.slow.name", "s"}, .changes = sim::EffectChanges{-200}}};
+    content->effects = {{.id = "bleeding", .name = {"effect.bleeding.name", "b"}, .every = sim::EffectBeat{2.0, -1, 1U}, .changes = {}},
+                        {.id = "poison", .name = {"effect.poison.name", "p"}, .every = sim::EffectBeat{2.0, -30, std::nullopt}, .changes = {}},
+                        {.id = "slow", .name = {"effect.slow.name", "s"}, .every = {}, .changes = sim::EffectChanges{-200}}};
     sim::ItemDefinition item = content->items[*PW::FindItem(MatchRules(*content), "nail_ammo")];
     item.ammoCaliber.reset();
     item.stack = 5;
