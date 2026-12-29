@@ -274,9 +274,9 @@ TEST_CASE("world: check: each loot table and merchant that is wrong is said, onc
     const PW::ContentRead read = content.Read({{kScene, SceneOf(objects)}, kit, training, merchant});
     Same(Problems(read), {"loot/training_supply.json pools[0].entries[0].weight", "loot/nailer_kit.json pools[0].entries[0].rounds",
                           "merchants/outfitter/merchant.json offers[0].items[1].count", std::string(kScene) + " 202 content.table"}, "each kind");
-    // gun_kit names nailer_kit, and the crates gun_kit: the wrong one is said, not the one between.
+    // gun_kit names nailer_kit, and the crates and the monster's gun_kit: the wrong one is said, not the one between.
     Same(Unread(read), {"loot/gun_kit.json < loot/nailer_kit.json", "loot/crate_common.json < loot/nailer_kit.json",
-                        "loot/crate_weapon.json < loot/nailer_kit.json", std::string(kScene) + " 801 < loot/nailer_kit.json",
+                        "loot/crate_weapon.json < loot/nailer_kit.json", "loot/monster_small.json < loot/nailer_kit.json", std::string(kScene) + " 801 < loot/nailer_kit.json",
                         std::string(kScene) + " 201 < loot/training_supply.json"}, "what needs a table");
     Same(read.checked, {"loot/training_supply.json", "loot/nailer_kit.json", "merchants/outfitter/merchant.json"}, "a scene with an object not read is not checked");
 
@@ -286,13 +286,14 @@ TEST_CASE("world: check: each loot table and merchant that is wrong is said, onc
     Same(Unread(broken), {std::string(kScene) + " 201 < loot/training_supply.json", std::string(kScene) + " 202 < loot/training_supply.json"}, "an unknown id");
     // The file whose id it is goes before one that comes earlier and has none.
     const PW::ContentRead both = content.Read({{training.path, "{"}, kit});
-    Same(Unread(both), {"loot/gun_kit.json < loot/nailer_kit.json", "loot/crate_common.json < loot/nailer_kit.json", "loot/crate_weapon.json < loot/nailer_kit.json"},
+    Same(Unread(both), {"loot/gun_kit.json < loot/nailer_kit.json", "loot/crate_common.json < loot/nailer_kit.json", "loot/crate_weapon.json < loot/nailer_kit.json",
+                        "loot/monster_small.json < loot/nailer_kit.json"},
          "two that are wrong");
 
     // A table named twice by the list waits once.
     const PW::ReplacedFile again = content.With(kLootIndex, "\"gun_kit.json\"", "\"gun_kit.json\", \"gun_kit.json\"");
     Same(Unread(content.Read({again, kit})), {"loot/gun_kit.json < loot/nailer_kit.json", "loot/crate_common.json < loot/nailer_kit.json",
-                                              "loot/crate_weapon.json < loot/nailer_kit.json"}, "a table on the list twice");
+                                              "loot/crate_weapon.json < loot/nailer_kit.json", "loot/monster_small.json < loot/nailer_kit.json"}, "a table on the list twice");
 
     // The lists themselves: nobody knows what is on them.
     const PW::ContentRead lists = content.Read({{kLootIndex, "{}"}, {"merchants/merchants.json", "{}"}, kit, merchant, {kScene, SceneOf(Point(201, ""))}});
@@ -530,3 +531,22 @@ TEST_CASE("world: check: each answer the data contract gives as one that reads i
 }
 
 #endif
+
+TEST_CASE("world: check: what an object is bound to is said of it: with the others' while it is read, then over the whole scene") {
+    const Checked content;
+    const auto lever = [](const std::uint32_t id, const std::string& on) {
+        return R"({"id": )" + std::to_string(id) + R"(, "set": "switches", "data": {"at": [1, 0, 1], "yaw": 0, "size": [1, 1, 1], "color": [0, 0, 0],
+            "color_on": [0, 1, 0], "starts_on": false}, "on": )" + on + "}";
+    };
+    const auto said = [&](const std::string& objects) { return content.Read({{kScene, SceneOf(objects)}}).problems; };
+    const std::string nowhere = lever(1001, R"({"turned_on": [{"target": 99, "action": "open"}]})");
+    const auto alone = said(nowhere);
+    REQUIRE_MESSAGE(alone.size() == 1, "[pvp-check-bound] " << alone.size() << " problems");
+    CHECK_MESSAGE((alone[0].what.object == 1001 && alone[0].what.member == "on.turned_on[0].target"), "[pvp-check-bound] " << alone[0].what.member);
+    CHECK_MESSAGE(alone[0].what.detail == "object 0 (id 1001): kind 'switches': on.turned_on[0].target: no object 99", "[pvp-check-bound] " << alone[0].what.detail);
+    CHECK_MESSAGE((alone[0].what.message && !alone[0].what.message->ja.empty() && !alone[0].what.message->en.empty()), "[pvp-check-bound] the editor's words");
+    const auto both = said(nowhere + ", " + lever(1002, R"({"opened": []})") + ", " + Extract(601, "0"));
+    REQUIRE_MESSAGE(both.size() == 2, "[pvp-check-bound] " << both.size() << " problems");
+    CHECK_MESSAGE((both[0].what.object == 1002 && both[0].what.member == "on.opened"), "[pvp-check-bound] " << both[0].what.detail);
+    CHECK(both[1].what.object == 601);
+}

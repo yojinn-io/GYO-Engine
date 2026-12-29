@@ -54,6 +54,7 @@ struct Placeable final {
 [[nodiscard]] Placeable PlaceableMonster();
 [[nodiscard]] Placeable PlaceablePortalShell();
 [[nodiscard]] Placeable PlaceablePortalRoom();
+[[nodiscard]] Placeable PlaceableSwitch();
 
 // One of the game's own kinds. Both must be said, so a kind is not left out of the editor unseen; nullopt: the editor is
 // not told of it, shows its objects as they are and places none.

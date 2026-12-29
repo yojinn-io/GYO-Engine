@@ -36,8 +36,7 @@ struct Container final {
 };
 void HashValue(K::Hasher&, const Container&);
 
-// The most slots a scene may give a holder (the page shows any number, turning pages: client/InventoryView.hpp).
-inline constexpr std::uint32_t kMaxNumberedSlots = 24;
+using sim::kMaxNumberedSlots;
 // A container's slot list. The numbered ones are the first slots of a list that is never gone; a body's are the rules'.
 [[nodiscard]] std::span<const sim::EquipmentSlot> SlotsOf(const GameRules& rules, const Container& container);
 
@@ -49,6 +48,8 @@ struct DisplayName final {
 void HashValue(K::Hasher&, const DisplayName&);
 
 inline constexpr std::size_t kMaxDisplayNameBytes = 32;
+// Whether one of the kind can leave a corpse: a kind without a slot of either sort leaves none.
+[[nodiscard]] bool LeavesCorpse(const character::CharacterDefinition& kind);
 // What a corpse of the kind is called: corpse_<the kind's folder>. A folder with another letter than a line's id may have
 // (data::IsLineName) has a corpse no line can name: it shows no title, and the Client tells so as it starts.
 [[nodiscard]] std::string CorpseNameId(const character::CharacterDefinition& kind);

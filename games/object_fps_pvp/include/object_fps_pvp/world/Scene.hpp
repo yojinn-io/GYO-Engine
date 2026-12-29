@@ -7,12 +7,14 @@
 // file, so an object's entity has the same id at both ends (SceneEntity): a scene's objects are not spawned over the
 // wire, they are put at every end before the first frame.
 
+#include "object_fps_pvp/world/Bindings.hpp"
 #include "object_fps_pvp/world/PortalRooms.hpp"
 #include "object_fps_pvp/world/SceneKinds.hpp"
 
 #include "engine/kernel/Kernel.hpp"
 
 #include <cstdint>
+#include <map>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -27,12 +29,24 @@ inline constexpr std::uint32_t kMaxSceneObjectId = 99'999;
 
 [[nodiscard]] constexpr K::EntityId SceneEntity(const std::uint32_t id) noexcept { return kSceneEntityBase + id; }
 
+// One act of an "on": the object it asks, by its id, and one of that object's actions, by its name.
+struct WrittenAct final {
+    std::uint32_t target = 0;
+    std::string action;
+};
+void HashValue(K::Hasher&, const WrittenAct&);
+// By the event's name; in each, the file's order.
+using WrittenBindings = std::map<std::string, std::vector<WrittenAct>>;
+
 // One object: its id in the scene (its stable identity: a tool never gives a removed one's id to another), the name of
 // its kind and what the kind's reader read.
 struct SceneObject final {
     std::uint32_t id = 0;
     std::string kind;
     SceneData data;
+    // Its "on" as written, and joined to the objects it names (LinkScene; empty before).
+    WrittenBindings on{};
+    Bindings bindings{};
 };
 
 // A scene as read: its id and its objects in the file's order. An arena without a scene has none (an empty id).
@@ -55,19 +69,20 @@ struct SceneRead final {
 // Reads a scene file with the kinds' table, against the tables its objects may name (SceneKinds.hpp's SceneTables).
 // nullopt with error, ReadScene's first problem, naming the object (its index and id) and what was wrong: a member missing or of the wrong kind,
 // the version is not 1, the id is not 1 to 64 characters, an object's id is not 1 to kMaxSceneObjectId or is another
-// object's, its kind is not in the table, or what the kind's reader says.
+// object's, its kind is not in the table, what the kind's reader says, a member no object has, or an event the kind does not.
 [[nodiscard]] std::optional<SceneContent> ParseScene(std::string_view text, const std::vector<SceneKind>& kinds, const SceneTables& tables,
                                                      std::string& error);
 
-// The second half of reading a scene, when every object is read: each kind's link, in the kinds' order. The first thing
-// wrong, naming the object; none: linked. A scene is put into a World only after it.
+// The second half of reading a scene, when every object is read: what the objects' "on" names, then each kind's link, in
+// the kinds' order. The first thing wrong, naming the object; none: linked. A scene is put into a World only after it.
 [[nodiscard]] std::optional<SceneProblem> LinkScene(SceneContent& scene, const std::vector<SceneKind>& kinds, const SceneSite& site);
 
 // The scene's digest (MatchInfo::sceneDigest): every object, each by its id, its kind's name and the digest of what its
-// reader read; a scene without objects has the empty one's digest.
+// reader read, and its "on" when it writes one; a scene without objects has the empty one's digest.
 [[nodiscard]] std::uint64_t SceneDigest(const SceneContent& scene);
 
-// Puts every object into a World (its reader's put on SceneEntity of its id), in the file's order; the entities it put.
+// Puts every object into a World (its reader's put on SceneEntity of its id, and its Bindings when it writes an "on"), in
+// the file's order; the entities it put.
 std::vector<K::EntityId> PutScene(const SceneContent& scene, K::World& world);
 
 } // namespace object_fps_pvp::world

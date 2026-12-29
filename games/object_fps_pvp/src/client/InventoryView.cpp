@@ -55,9 +55,8 @@ std::vector<std::string> LeftOutHolderLines(const PW::GameContent& game, const p
     for (const PW::SceneContent& scene : game.scenes) {
         for (const PW::SceneObject& object : scene.objects) std::ranges::for_each(object.data.names, add);
     }
-    // A kind that has no slots leaves no corpse.
     for (const character::CharacterDefinition& kind : game.characters.kinds) {
-        if (!kind.equipmentSlots.empty()) add(PW::CorpseNameId(kind));
+        if (PW::LeavesCorpse(kind)) add(PW::CorpseNameId(kind));
     }
     return present::LeftOutHolders(lines, names);
 }

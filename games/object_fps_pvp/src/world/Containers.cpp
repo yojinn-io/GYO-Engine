@@ -31,6 +31,7 @@ std::span<const sim::EquipmentSlot> SlotsOf(const GameRules& rules, const Contai
                       container.slots);
 }
 
+bool LeavesCorpse(const character::CharacterDefinition& kind) { return !kind.equipmentSlots.empty() || kind.corpseSlots != 0; }
 std::string CorpseNameId(const character::CharacterDefinition& kind) { return "corpse_" + kind.name; }
 
 void RegisterContainers(O::WorldSetup& setup) {

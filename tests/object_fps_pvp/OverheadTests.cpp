@@ -35,7 +35,7 @@ TEST_CASE("Overhead settings come from the product file and reject invalid value
     REQUIRE(settings.label.has_value());
     const OverheadSettings::Label& label = *settings.label;
     CHECK(label.headClearanceMetres == doctest::Approx(0.35));
-    CHECK(label.name->textPixels == doctest::Approx(18));
+    CHECK(label.name->textPixels == doctest::Approx(20));
     CHECK(settings.engaged->lowHealth == doctest::Approx(0.3));
     CHECK(settings.engaged->holdSeconds == doctest::Approx(3.0));
     CHECK(settings.engaged->fadeSeconds == doctest::Approx(1.0));
@@ -46,13 +46,17 @@ TEST_CASE("Overhead settings come from the product file and reject invalid value
     CHECK(label.name->scaleMinimum == doctest::Approx(0.6));
     const std::string text = ProductSettingsText();
     for (const auto& [from, to, named] : std::vector<std::tuple<std::string, std::string, std::string>>{
-             {"\"version\": 2", "\"version\": 1", "version"},
+             {"\"version\": 3", "\"version\": 2", "version"},
              {"\"head_clearance_metres\": 0.35", "\"head_clearance_metres\": -0.1", "head_clearance_metres"},
-             {"\"text_pixels\": 18", "\"text_pixels\": 0", "text_pixels"},
-             {"\"color\": [1.0, 1.0, 1.0]", "\"color\": [1.0, 1.0]", "name.color"},
-             {"\"width_pixels\": 72", "\"width_pixels\": -72", "width_pixels"},
-             {"\"back_alpha\": 0.55", "\"back_alpha\": 1.5", "back_alpha"},
-             {"\"low_color\": [0.95, 0.25, 0.2]", "\"low_color\": [1.95, 0.25, 0.2]", "bar.low_color"},
+             {"\"text_pixels\": 20", "\"text_pixels\": 0", "text_pixels"},
+             {"\"max_width_pixels\": 240", "\"max_width_pixels\": 0", "max_width_pixels"},
+             {"\"alpha\": 0.75", "\"alpha\": 0", "alpha"},
+             {"\"pad_side_pixels\": 12, ", "", "pad_side_pixels"},
+             {"\"plate\"", "\"board\"", "board"},
+             {"240, \"color\": [0.949, 0.953, 0.961]", "240, \"color\": [0.949, 0.953]", "name.color"},
+             {"\"width_pixels\": 116", "\"width_pixels\": -116", "width_pixels"},
+             {"\"back_alpha\": 0.22", "\"back_alpha\": 1.5", "back_alpha"},
+             {"\"low_color\": [1.0,", "\"low_color\": [1.95,", "bar.low_color"},
              {"\"low_health\": 0.3", "\"low_health\": 1", "low_health"},
              {"\"low_health\": 0.3", "\"low_health\": 0", "low_health"},
              {"\"hold_seconds\": 3.0", "\"hold_seconds\": -1", "hold_seconds"},
@@ -158,10 +162,10 @@ TEST_CASE("Overhead settings: a part left out does not show and is told; a part 
     CHECK_FALSE_MESSAGE(ParseOverheadSettings(without("\"hold_seconds\": 3.0, ", ""), error).has_value(), "[pvp-overhead-part-whole]");
     CHECK(error.find("hold_seconds") != std::string::npos);
     // A member it does not know is still refused, at the top and inside a part.
-    CHECK_FALSE_MESSAGE(ParseOverheadSettings(without("\"version\": 2,", "\"version\": 2, \"glow\": 1,"), error).has_value(),
+    CHECK_FALSE_MESSAGE(ParseOverheadSettings(without("\"version\": 3,", "\"version\": 3, \"glow\": 1,"), error).has_value(),
                         "[pvp-overhead-unknown-member]");
     CHECK(error.find("glow") != std::string::npos);
-    CHECK_FALSE(ParseOverheadSettings(without("\"gap_pixels\": 4,", "\"gap_pixels\": 4, \"gap\": 4,"), error).has_value());
+    CHECK_FALSE(ParseOverheadSettings(without("\"gap_pixels\": 3,", "\"gap_pixels\": 3, \"gap\": 4,"), error).has_value());
     CHECK(error.find("'gap'") != std::string::npos);
 }
 
@@ -176,7 +180,7 @@ std::size_t Naming(const std::vector<std::string>& lines, const std::string& par
 
 TEST_CASE("Overhead settings with none of the parts: each is left out and told, the head clearance needs no word") {
     std::string error;
-    const auto settings = ParseOverheadSettings(R"({"version": 2})", error);
+    const auto settings = ParseOverheadSettings(R"({"version": 3})", error);
     REQUIRE_MESSAGE(settings, error);
     const std::vector<std::string> told = LeftOut(*settings);
     for (const char* part : {"name", "bar", "engaged"}) CHECK_MESSAGE(Naming(told, part) == 1, "[pvp-overhead-omitted] " << part);
@@ -185,14 +189,17 @@ TEST_CASE("Overhead settings with none of the parts: each is left out and told, 
     CHECK_FALSE(settings->engaged.has_value());
 }
 
-constexpr std::string_view kName = R"("name": { "text_pixels": 18, "color": [1, 1, 1], "aim": { "linger_seconds": 0.3, "fade_seconds": 0.2 },
+constexpr std::string_view kName = R"("name": { "text_pixels": 18, "max_width_pixels": 240, "color": [1, 1, 1], "aim": { "linger_seconds": 0.3, "fade_seconds": 0.2 },
     "scale": { "full_metres": 10, "min_scale": 0.6 } })";
 constexpr std::string_view kBar = R"("bar": { "width_pixels": 72, "height_pixels": 6, "gap_pixels": 4, "back_color": [0, 0, 0],
     "back_alpha": 0.5, "fill_color": [1, 1, 1], "low_color": [1, 0, 0] })";
 
-// A settings file of version 2 with these members.
+constexpr std::string_view kPlate = R"("plate": { "color": [0, 0, 0], "alpha": 0.5, "pad_top_pixels": 4, "pad_side_pixels": 12, "pad_bottom_pixels": 5,
+    "radius_pixels": 8, "bar_pad_pixels": 4, "bar_radius_pixels": 5 })";
+
+// A settings file of version 3 with these members.
 std::string SettingsWith(const std::vector<std::string_view>& members) {
-    std::string text = R"({"version": 2)";
+    std::string text = R"({"version": 3)";
     for (const std::string_view member : members) text += ", " + std::string(member);
     return text + "}";
 }
@@ -208,14 +215,14 @@ TEST_CASE("Overhead settings: the head clearance places a name or a bar; without
         CHECK(error.find("head_clearance_metres") != std::string::npos);
     }
     // With it, one part is enough; the other is left out and told.
-    const auto withName = ParseOverheadSettings(SettingsWith({R"("head_clearance_metres": 0.35)", kName}), error);
+    const auto withName = ParseOverheadSettings(SettingsWith({R"("head_clearance_metres": 0.35)", kPlate, kName}), error);
     REQUIRE_MESSAGE(withName, error);
     REQUIRE_MESSAGE(withName->label.has_value(), "[pvp-overhead-label-with-one-part]");
     CHECK(withName->label->headClearanceMetres == doctest::Approx(0.35));
     CHECK(withName->label->name.has_value());
     CHECK_FALSE(withName->label->bar.has_value());
     CHECK(Naming(LeftOut(*withName), "bar") == 1);
-    const auto withBar = ParseOverheadSettings(SettingsWith({R"("head_clearance_metres": 0.35)", kBar}), error);
+    const auto withBar = ParseOverheadSettings(SettingsWith({R"("head_clearance_metres": 0.35)", kPlate, kBar}), error);
     REQUIRE_MESSAGE(withBar, error);
     REQUIRE_MESSAGE(withBar->label.has_value(), "[pvp-overhead-label-with-one-part]");
     CHECK(withBar->label->bar.has_value());

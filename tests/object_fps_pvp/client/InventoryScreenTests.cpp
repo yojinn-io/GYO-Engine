@@ -777,7 +777,7 @@ TEST_CASE("client: inventory: the shipped lines name every slot of the game; a s
 TEST_CASE("client: inventory: the shipped lines name every holder of the game: its scenes' and the corpses of the kinds that have slots; one not named is told") {
     CHECK_MESSAGE(PC::LeftOutHolderLines(*object_fps_pvp::test::ShippedContent(), ShippedLines()).empty(), "[pvp-holder-left-out] the shipped content");
     PW::GameContent content = *object_fps_pvp::test::ShippedContent();
-    // Two objects of one name, and a kind without a slot: it leaves no corpse.
+    // Two objects of one name, a kind without a slot (it leaves no corpse) and one whose corpse alone has some.
     content.scenes[0].objects.clear();
     PW::SceneData fridge;
     fridge.names = {"fridge"};
@@ -786,10 +786,15 @@ TEST_CASE("client: inventory: the shipped lines name every holder of the game: i
     object_fps_pvp::character::CharacterDefinition bare = content.characters.Player();
     bare.name = "bare";
     bare.equipmentSlots.clear();
+    content.characters.kinds.assign({content.characters.Player(), bare});
+    content.characters.player = 0;
+    bare.name = "beast";
+    bare.corpseSlots = 6;
     content.characters.kinds.push_back(bare);
-    CHECK_MESSAGE(PC::LeftOutHolderLines(content, ShippedLines()) == std::vector<std::string>{"the line holder.fridge (the holder's name does not show)"}, "[pvp-holder-left-out]");
+    CHECK_MESSAGE(PC::LeftOutHolderLines(content, ShippedLines()) == (std::vector<std::string>{"the line holder.fridge (the holder's name does not show)", "the line holder.corpse_beast (the holder's name does not show)"}), "[pvp-holder-left-out]");
     CHECK_MESSAGE(PC::LeftOutHolderLines(content, present::UiLines{}) ==
-                      (std::vector<std::string>{"the line holder.fridge (the holder's name does not show)", "the line holder.corpse_player (the holder's name does not show)"}),
+                      (std::vector<std::string>{"the line holder.fridge (the holder's name does not show)", "the line holder.corpse_player (the holder's name does not show)",
+                                                "the line holder.corpse_beast (the holder's name does not show)"}),
                   "[pvp-holder-left-out] each once");
 }
 

@@ -7,7 +7,7 @@
 //   gyo_object_fps_pvp_core_script [--report] [--check] [--carry-ak] [--team-rules <id>] [--arena <id>]
 //
 // Each frame also prints, per World, a "rest" line (the authority digest without PlayerInput's and CharacterKindId's
-// terms) and an "input" line per player (PlayerInput's fields): the A/B of a change of PlayerInput's form compares those instead of the
+// terms, nor MonsterSlot's and Corpse's) and an "input" line per player (PlayerInput's fields): the A/B of a change of PlayerInput's form compares those instead of the
 // digest (interact-door declaration 9.3).
 //
 // And "res" lines per player, by user id: its body, its life, the magazine and timing of the weapon it holds, its shot
@@ -42,6 +42,7 @@
 
 #include "object_fps_pvp/world/Carried.hpp"
 #include "object_fps_pvp/world/FinalStats.hpp"
+#include "object_fps_pvp/world/Monsters.hpp"
 #include "object_fps_pvp/world/NetChannels.hpp"
 #include "object_fps_pvp/world/Player.hpp"
 #include "object_fps_pvp/world/PvpWorld.hpp"
@@ -195,16 +196,19 @@ std::string DigestOf(K::World& world) {
     return Hex(*digest);
 }
 
-// The authority digest without PlayerInput's and CharacterKindId's terms: the digest is a sum of one term per decision
+// The authority digest without the terms of PlayerInput, CharacterKindId, MonsterSlot and Corpse: the digest is a sum of one term per decision
 // type (mod 2^64), so a term is taken out by the type's registration (interact-door declaration 9.3 (i); the kind of a
-// character is a type the older side of the A/B does not have: pvp-monster-body declaration 10.1 K1).
+// character is a type the older side of the A/B does not have: pvp-monster-body declaration 10.1 K1; the slot of a monster point and a corpse
+// have a field more than there: pvp-monster-loot declaration L1).
 std::string RestOf(K::World& world) {
     const auto digest = A::Digest(world);
     if (!digest) return "error:" + digest.error().message;
     const A::AuthorityRegistry* registry = world.Resource<A::AuthorityRegistry>();
     std::uint64_t left = 0;
     for (const A::DataRecord& record : registry->data) {
-        if (record.key != K::KeyOf<PW::PlayerInput>() && record.key != K::KeyOf<PW::CharacterKindId>()) continue;
+        const bool leftOut = record.key == K::KeyOf<PW::PlayerInput>() || record.key == K::KeyOf<PW::CharacterKindId>() ||
+                              record.key == K::KeyOf<PW::MonsterSlot>() || record.key == K::KeyOf<PW::Corpse>();
+        if (!leftOut) continue;
         if (record.options.digestExclude || record.ops->digest == nullptr) continue;
         left += record.ops->digest(world, record.seq);
     }

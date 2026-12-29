@@ -70,6 +70,10 @@ struct EquipmentSlot final {
     friend bool operator==(const EquipmentSlot&, const EquipmentSlot&) = default;
 };
 
+// The most slots a file may give a holder whose slots are numbered: a scene's chest, a kind's corpse (the page shows any
+// number, turning pages: client/InventoryView.hpp).
+inline constexpr std::uint32_t kMaxNumberedSlots = 24;
+
 struct ItemDefinition final {
     std::string id;
     ItemLine name;

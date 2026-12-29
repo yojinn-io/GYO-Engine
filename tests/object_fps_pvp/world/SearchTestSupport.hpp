@@ -7,13 +7,16 @@
 #include "WorldTestSupport.hpp"
 
 #include "object_fps_pvp/sim/CombatRules.hpp"
+#include "object_fps_pvp/world/Loot.hpp"
 #include "object_fps_pvp/world/Search.hpp"
 
 #include "engine/transform/Transform.hpp"
 #include "engine/world_time/TimeTypes.hpp"
 
+#include <algorithm>
 #include <cstdint>
 #include <memory>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -21,6 +24,43 @@ namespace object_fps_pvp::test {
 
 inline constexpr Math::Vec3 kFeet{4.5F, 0.0F, 4.0F};
 inline constexpr Math::Vec3 kBefore{4.5F, 0.0F, 5.0F};
+
+// An item as (its slot, its definition, rounds, count).
+using Lying = std::tuple<std::uint32_t, std::uint32_t, std::uint32_t, std::uint32_t>;
+
+// What lies in a holder's slots, by slot.
+inline std::vector<Lying> In(K::World& world, const K::EntityId holder) {
+    std::vector<Lying> lying;
+    for (const K::EntityId id : world.Keys<PW::ItemIn>()) {
+        const PW::ItemIn& in = *world.Get<PW::ItemIn>(id);
+        if (in.holder != holder) continue;
+        const PW::Magazine* magazine = world.Get<PW::Magazine>(id);
+        const PW::Stack* stack = world.Get<PW::Stack>(id);
+        lying.emplace_back(in.slot, world.Get<PW::Item>(id)->definition, magazine != nullptr ? magazine->rounds : 0, stack != nullptr ? stack->count : 0);
+    }
+    std::sort(lying.begin(), lying.end());
+    return lying;
+}
+
+// The item in a slot of a holder (0: none).
+inline K::EntityId SlotOf(K::World& world, const K::EntityId holder, const std::uint32_t slot) {
+    for (const K::EntityId id : world.Keys<PW::ItemIn>()) {
+        const PW::ItemIn& in = *world.Get<PW::ItemIn>(id);
+        if (in.holder == holder && in.slot == slot) return id;
+    }
+    return 0;
+}
+
+// What a table gives for a key, each item in the next slot from the first.
+inline std::vector<Lying> RolledFrom(K::World& world, const std::uint32_t table, const PW::LootKey& key) {
+    const PW::GameRules& rules = *world.Resource<PW::GameRules>();
+    std::vector<Lying> lying;
+    for (const PW::ItemInstance& made : PW::RollLoot(rules.loot, PW::TablesOf(rules), table, key)) {
+        lying.emplace_back(static_cast<std::uint32_t>(lying.size()) + 1, made.item.definition, made.magazine ? made.magazine->rounds : 0,
+                           made.stack ? made.stack->count : 0);
+    }
+    return lying;
+}
 
 struct SearchMatch : ItemMatch {
     std::uint32_t pack = 0;

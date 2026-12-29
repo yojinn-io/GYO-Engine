@@ -1,4 +1,5 @@
 #include "object_fps_pvp/world/PvpWorld.hpp"
+#include "object_fps_pvp/world/Bindings.hpp"
 #include "object_fps_pvp/world/BodyHits.hpp"
 #include "object_fps_pvp/world/FinalStats.hpp"
 #include "object_fps_pvp/world/FixtureShape.hpp"
@@ -6,6 +7,7 @@
 #include "object_fps_pvp/world/NetChannels.hpp"
 #include "object_fps_pvp/world/ItemTree.hpp"
 #include "object_fps_pvp/world/Brains.hpp"
+#include "object_fps_pvp/world/MonsterLoot.hpp"
 #include "object_fps_pvp/world/MonsterMind.hpp"
 #include "object_fps_pvp/world/MonsterStrike.hpp"
 #include "object_fps_pvp/world/Monsters.hpp"
@@ -16,6 +18,7 @@
 #include "object_fps_pvp/world/RoundReport.hpp"
 #include "object_fps_pvp/world/Search.hpp"
 #include "object_fps_pvp/world/Sight.hpp"
+#include "object_fps_pvp/world/Switches.hpp"
 #include "object_fps_pvp/world/WalkBody.hpp"
 #include "object_fps_pvp/world/WearItems.hpp"
 #include "object_fps_pvp/world/ContentRead.hpp"
@@ -23,6 +26,7 @@
 #include "world/ContentReading.hpp"
 #include "world/ContentText.hpp"
 #include "world/Corpses.hpp"
+#include "world/DespawnHeld.hpp"
 #include "world/Hurting.hpp"
 #include "world/ItemStates.hpp"
 #include "world/Wielding.hpp"
@@ -1081,17 +1085,6 @@ std::vector<RefusedEntry> ReceiptRefusals(const CarriedPlan& plan) {
     refused.reserve(plan.refused.size());
     for (const CarriedRefusal& refusal : plan.refused) refused.push_back(RefusedEntry{refusal.index, refusal.reason});
     return refused;
-}
-
-// Removes the items holder holds, each container's own first (deepest first): no item is left without an ItemIn while
-// it is not on the ground (inventory-i4-data declaration 4.8).
-void DespawnHeld(const K::EntityId holder, const HeldQuery& held, K::Despawn& despawn) {
-    if (const HeldItems* list = held.Get<HeldItems>(holder)) {
-        for (const K::EntityId item : *list) {
-            DespawnHeld(item, held, despawn);
-            despawn.Entity(item);
-        }
-    }
 }
 
 // A player departs (disconnect-keep-seat declaration 4.4; the user's decision Q4 A): the items it holds are removed,
@@ -2504,7 +2497,7 @@ bool ReadAll(ContentReading& reading, const bool merchants, std::vector<std::str
     auto brains = LoadBrains(root, error);
     if (!brains) return reading.Stop(error);
     content.brains = std::move(*brains);
-    auto spawns = LoadMonsterSpawns(root, content.characters, content.brains, error);
+    auto spawns = LoadMonsterSpawns(root, content.characters, content.brains, content.loot, error);
     if (!spawns) return reading.Stop(error);
     content.monsterSpawns = std::move(*spawns);
     ReadScenes(reading, list, loot.unread, content);
@@ -2919,6 +2912,10 @@ void BuildWorld(O::WorldSetup& setup, const WorldOptions& options, const WorldEn
     RegisterMonsters(setup);
     RegisterMonsterStrikes(setup);
     RegisterMonsterMinds(setup);
+    RegisterMonsterLoot(setup);
+    // What the scene's things are bound to and the switches, after every other registration.
+    RegisterBindings(setup);
+    RegisterSwitches(setup);
 
     setup.Prepare([options, end](K::World& world) -> Base::Result<void, O::OrchestrationError> {
         const sim::ArenaContent& arena = options.content->arenas[options.arena];

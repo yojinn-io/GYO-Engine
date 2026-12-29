@@ -5,6 +5,7 @@
 #include "client/SceneLight.hpp"
 #include "client/SystemMounts.hpp"
 #include "object_fps_pvp/client/Overhead.hpp"
+#include "world/Corpses.hpp"
 
 #include "engine/base/Assert.hpp"
 #include "engine/render/Drawables.hpp"
@@ -15,6 +16,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <map>
+#include <numbers>
 #include <optional>
 #include <set>
 #include <string>
@@ -70,6 +72,21 @@ std::vector<character::HitShape> MonsterShapes(const character::CharacterDefinit
     return character::PlaceHitShapes(kind.hitShapes, nullptr, body.feet, body.yaw);
 }
 
+std::vector<character::HitShape> FallenShapes(const character::CharacterDefinition& kind, const PW::Corpse& corpse) {
+    if (kind.blocks.empty()) return {};
+    // Its up turns to its back, its front to up.
+    const Math::Quaternion back = Math::MakeQuaternionFromAxisAngle(Math::Vec3{1.0F, 0.0F, 0.0F}, -0.5F * std::numbers::pi_v<float>);
+    const Math::Vec3 raised{0.0F, kind.bodySize.radius, 0.0F};
+    std::vector<character::HitShape> shapes = character::PlaceHitShapes(kind.hitShapes, nullptr, Math::Vec3{}, 0.0F);
+    for (character::HitShape& shape : shapes) {
+        GYO_ASSERT(shape.box && "a kind drawn as blocks has only boxes");
+        const T::Transform lying = PW::CorpsePose(PW::CorpseShape{Math::Rotate(back, shape.a) + raised, shape.box->half}, corpse);
+        shape.a = shape.b = lying.translation;
+        shape.box->rotation = Math::Multiply(lying.rotation, Math::Multiply(back, shape.box->rotation));
+    }
+    return shapes;
+}
+
 namespace {
 
 // Frame World: every monster's copy is its history at the timeline's tick.
@@ -103,7 +120,7 @@ K::SystemResult InterpolateMonsters(K::ResMut<RemoteView> remote, K::Query<K::Wr
     return {};
 }
 
-// One shape of a drawn monster (of; its index in the kind's shapes).
+// One shape of a drawn monster or of its corpse (of; its index in the kind's shapes).
 struct MonsterPart final {
     static constexpr bool kInSummary = false;
     K::EntityId of = 0;
@@ -111,7 +128,8 @@ struct MonsterPart final {
 };
 
 // What drawing the monsters keeps: how each shape is drawn in each look (every monster of a kind draws the same ones), and
-// each monster's health as last shown, to see it fall.
+// each monster's health as last shown, to see it fall. fallen: the monsters shown as their corpse, each until its own copy
+// goes: the corpse may go first (at once, a monster when the timeline gets there), and it stands no more then either.
 struct MonsterPictures final {
     static constexpr bool kInSummary = false;
     struct Look final {
@@ -119,12 +137,13 @@ struct MonsterPictures final {
         R::MeshMaterial3d material;
     };
     using Drawn = std::array<Look, present::kBlockLooks.size()>;
-    std::map<std::pair<std::uint8_t, std::uint32_t>, Drawn> shapes;
+    std::map<std::pair<std::uint32_t, std::uint32_t>, Drawn> shapes;
     struct Seen final {
         std::uint32_t hp = 0;
         std::optional<double> hurtAt;
     };
     std::map<K::EntityId, Seen> seen;
+    std::set<K::EntityId> fallen;
 };
 
 MonsterPictures::Drawn DrawnShape(const character::CharacterDefinition& kind, const std::size_t shape, present::BlockBodySettings settings,
@@ -146,23 +165,45 @@ MonsterPictures::Drawn DrawnShape(const character::CharacterDefinition& kind, co
 }
 
 // Frame World, Main/Update: every monster as the boxes a shot is judged by, one entity each, where it stands and in the
-// colours of its look. A box goes with its monster.
+// colours of its look; a corpse of a kind drawn so, lying and dark from the frame its death is shown, in the monster's
+// place. A box goes with what it is of.
 K::SystemResult ShowMonsters(K::Res<ClientScreen> screen, K::Res<PW::GameRules> rules, K::Res<WT::ActiveTime> time, K::Res<SceneLight> light,
                              K::Res<RemoteView> remote, K::Res<ClientView> sim,
                              K::Query<K::Read<PW::CharacterKindId>, K::Read<PW::MonsterBody>, K::Read<PW::MonsterHealth>, K::Read<PW::MonsterAct>> monsters,
-                             K::Query<K::Read<MonsterPart>, K::Write<T::Transform>, K::Write<R::Mesh3d>, K::Write<R::MeshMaterial3d>> parts,
+                             K::Query<K::Read<PW::Corpse>> corpses, K::Query<K::Read<MonsterPart>, K::Write<T::Transform>, K::Write<R::Mesh3d>, K::Write<R::MeshMaterial3d>> parts,
                              K::ResMut<MonsterPictures> pictures,
                              K::Spawn<K::Bundle<R::Mesh3d, R::MeshMaterial3d, T::Transform, T::GlobalTransform, MonsterPart>> spawn, K::Despawn despawn) {
     MonsterPictures& kept = pictures.Get();
     const present::BlockBodySettings& settings = screen->presentation->blockBodies;
     const double now = static_cast<double>(time->elapsed) / 1e9;
     // Its attack is timed on the timeline it is shown on, as where it stands is.
-    const auto seenTick = static_cast<std::uint64_t>(ShownTick(*remote, *sim));
+    const double shownTick = ShownTick(*remote, *sim);
+    const auto seenTick = static_cast<std::uint64_t>(shownTick);
     struct Shown final {
         T::Transform at;
         const MonsterPictures::Look* look = nullptr;
     };
     std::map<std::pair<K::EntityId, std::uint32_t>, Shown> shown;
+    const auto show = [&](const K::EntityId id, const std::uint32_t kindId, const character::CharacterDefinition& kind,
+                          const std::vector<character::HitShape>& placed, const present::BlockLook look) {
+        for (std::uint32_t shape = 0; shape < placed.size(); ++shape) {
+            auto drawn = kept.shapes.find({kindId, shape});
+            if (drawn == kept.shapes.end()) drawn = kept.shapes.emplace(std::pair{kindId, shape}, DrawnShape(kind, shape, settings, *light)).first;
+            GYO_ASSERT(placed[shape].box && "a kind drawn as blocks has only boxes");
+            shown[{id, shape}] = Shown{T::Transform{placed[shape].a, placed[shape].box->rotation}, &drawn->second[static_cast<std::size_t>(look)]};
+        }
+    };
+    corpses.ForEach([&](const K::EntityId id, const PW::Corpse& corpse) {
+        // As a player's corpse (PoseCharacters): not before its death is shown, nor after, when the timeline jumps back
+        // before it (present::Advance): the monster stands until then.
+        if (shownTick < static_cast<double>(corpse.tick)) {
+            kept.fallen.erase(corpse.of);
+            return;
+        }
+        const character::CharacterDefinition& kind = PW::KindOf(*rules, corpse);
+        show(id, corpse.character, kind, FallenShapes(kind, corpse), present::BlockLook::Dead);
+        if (monsters.Contains(corpse.of)) kept.fallen.insert(corpse.of);
+    });
     monsters.ForEach([&](const K::EntityId id, const PW::CharacterKindId& kindId, const PW::MonsterBody& body, const PW::MonsterHealth& health,
                          const PW::MonsterAct& act) {
         const character::CharacterDefinition& kind = PW::KindOf(*rules, kindId);
@@ -171,15 +212,10 @@ K::SystemResult ShowMonsters(K::Res<ClientScreen> screen, K::Res<PW::GameRules> 
         seen.hp = health.hp;
         const bool windup = PW::PhaseOf(kind, act, seenTick, sim->stepNanoseconds) == PW::AttackPhase::Windup;
         const present::BlockLook look = present::BlockLookAt(health.Alive(), windup, seen.hurtAt, now, settings);
-        const std::vector<character::HitShape> placed = MonsterShapes(kind, body);
-        for (std::uint32_t shape = 0; shape < placed.size(); ++shape) {
-            auto drawn = kept.shapes.find({kindId.value, shape});
-            if (drawn == kept.shapes.end()) drawn = kept.shapes.emplace(std::pair{kindId.value, shape}, DrawnShape(kind, shape, settings, *light)).first;
-            GYO_ASSERT(placed[shape].box && "a kind drawn as blocks has only boxes");
-            shown[{id, shape}] = Shown{T::Transform{placed[shape].a, placed[shape].box->rotation}, &drawn->second[static_cast<std::size_t>(look)]};
-        }
+        if (!kept.fallen.contains(id)) show(id, kindId.value, kind, MonsterShapes(kind, body), look);
     });
     std::erase_if(kept.seen, [&](const auto& entry) { return !monsters.Contains(entry.first); });
+    std::erase_if(kept.fallen, [&](const K::EntityId id) { return !monsters.Contains(id); });
     parts.ForEach([&](const K::EntityId part, const MonsterPart& which, K::Mut<T::Transform> transform, K::Mut<R::Mesh3d> mesh,
                       K::Mut<R::MeshMaterial3d> material) {
         const auto found = shown.find({which.of, which.shape});
