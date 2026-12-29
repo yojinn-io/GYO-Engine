@@ -304,7 +304,8 @@ public:
         Release(MouseButton::Left);
         Press(MouseButton::Left, true);
         Release(MouseButton::Left);
-        Type(text);
+        if (std::ranges::any_of(text, [](const char one) { return static_cast<unsigned char>(one) >= 0x80; })) return Type(text);
+        for (const char one : text) Type(std::string(1, one)); // a value after each
     }
     void Activate(Widget widget) {
         toPress = std::move(widget);
@@ -4967,7 +4968,8 @@ TEST_CASE("the table is the same for every kind that has a number; a kind withou
     CHECK(Says("重ね")); // goes on in the next line
     CHECK(Says("は、その一件にない項目です"));
     CHECK(Says("列の名前を右クリック"));
-    CHECK(Has(Gui::color::kError)); // none is too few
+    on.user.MoveOver({"page", "items", "records", "items/nails/item.json", "stack", "##value"});
+    CHECK(std::ranges::any_of(Drawn(Gui::color::kError), [&](const ImVec2 one) { return std::abs(one.y - on.user.Mouse().y) < 12; })); // none is too few
     on.user.Activate({"page", "items", "records", "items/pack/item.json", "###go"});
     on.user.Settle();
     CHECK(DataOf(on.user).Place() == "items/pack/item.json");
