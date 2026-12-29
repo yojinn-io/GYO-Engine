@@ -31,7 +31,7 @@ namespace object_fps_pvp::world {
 namespace O = GYO::Engine::Orchestration;
 
 // The Systems that move items at the authority (integration S11, inventory-i4-death declaration Q2 D): one set of the
-// fixed schedule, after JudgeShots, ordered as a whole; one rule of where an item may go. Its members: LeaveCorpses (a
+// fixed schedule, after JudgeShots and StrikePlayers, ordered as a whole; one rule of where an item may go. Its members: LeaveCorpses (a
 // death's items to a corpse: world/Corpses.hpp) before MoveItems (E and the requests). A new way an item moves at the
 // authority joins it.
 struct ItemMoveSet final : K::SetLabel {

@@ -1,6 +1,6 @@
 # PvP 素材標準（object_fps_pvp）
 
-更新：2026-12-29（第 2 節的規則樹加 `rules/death_safehouse.json`、`rules/record_none.json`：`v8-product-pvp-stage-result-rules`）；2026-12-28（第 2、3 節加效果表 `effects/`：`v8-product-pvp-effects`）；2026-12-28（第 2、3 節加 `brains/`，`weapon.json` version 3、生成表 version 2：`v8-product-pvp-monster-brain`）；2026-12-28（第 2 節的規則樹加 `rules/player_actions_none.json`：`v8-product-pvp-stage-item-rules`）；2026-12-22（第 2 節的規則樹加 `rules/death_raid.json`、`rules/time_limit_raid.json`：`v8-product-pvp-extraction-loop`）；2026-12-10（第 2 節的規則樹加 `rules/death_training.json`：`v8-arch-gyo2-inventory-i4-death`）；2026-12-03（第 2 節的規則三層 `rules/`、`plays/`、`team_rules/`，第 3 節的「模式」改掉：`v8-arch-gyo2-map-is-map`）；2026-11-30（第 2、3 節加武器規則表、物品定義表與 `rules/death_rules.json`：`v8-arch-gyo2-inventory-i1`）；2026-11-30（第 3 節加遊戲的 shader 一列：`v8-arch-gyo2-asset-processing`）；2026-11-28（第 2、3 節與第 3.1 節：`v8-arch-gyo2-weapon-model-apply`）。Owner：`object_fps_pvp`。決定與批次見 [asset-layout 計畫](plans/v8/asset-layout.md)。
+更新：2026-12-29（第 2 節的 `character.json` version 11、`hooded_spirit`、`spawns/`；加第 3.6 節的招式：`v8-product-pvp-monster-brain`）；2026-12-29（第 2 節的規則樹加 `rules/death_safehouse.json`、`rules/record_none.json`：`v8-product-pvp-stage-result-rules`）；2026-12-28（第 2、3 節加效果表 `effects/`：`v8-product-pvp-effects`）；2026-12-28（第 2、3 節加 `brains/`，`weapon.json` version 3、生成表 version 2：`v8-product-pvp-monster-brain`）；2026-12-28（第 2 節的規則樹加 `rules/player_actions_none.json`：`v8-product-pvp-stage-item-rules`）；2026-12-22（第 2 節的規則樹加 `rules/death_raid.json`、`rules/time_limit_raid.json`：`v8-product-pvp-extraction-loop`）；2026-12-10（第 2 節的規則樹加 `rules/death_training.json`：`v8-arch-gyo2-inventory-i4-death`）；2026-12-03（第 2 節的規則三層 `rules/`、`plays/`、`team_rules/`，第 3 節的「模式」改掉：`v8-arch-gyo2-map-is-map`）；2026-11-30（第 2、3 節加武器規則表、物品定義表與 `rules/death_rules.json`：`v8-arch-gyo2-inventory-i1`）；2026-11-30（第 3 節加遊戲的 shader 一列：`v8-arch-gyo2-asset-processing`）；2026-11-28（第 2、3 節與第 3.1 節：`v8-arch-gyo2-weapon-model-apply`）。Owner：`object_fps_pvp`。決定與批次見 [asset-layout 計畫](plans/v8/asset-layout.md)。
 
 本文件規定 `assets/object_fps_pvp/` 底下的檔案放哪裡、怎麼命名、怎麼記錄來源。檢查寫在 `tests/object_fps_pvp/test_asset_catalog.py`（CTest `object_fps_pvp.asset_catalog`）。
 
@@ -24,7 +24,7 @@
 assets/object_fps_pvp/
 ├── content.json, asset_catalog.json        Engine 契約（2 個 manifest）
 ├── characters/
-│   ├── player/                             character.json（version 10：身體、移動能力、預設武器 default_weapon、裝備欄、health、動畫的綁定；3.2、3.3 節）、
+│   ├── player/                             character.json（version 11：身體、移動能力、預設武器 default_weapon、裝備欄、health、動畫的綁定；3.2、3.3 節）、
 │   │                                       presentation.json（version 2：步態的兩支片段、掛點 sockets 等）、hitbox.json、
 │   │                                       animation_profile.json、bone_masks.json（第三人稱的動畫，3.5 節）
 │   │   ├── models/                         Player_V20.fbx
@@ -34,7 +34,7 @@ assets/object_fps_pvp/
 │   │       ├── models/                     完整骨架＋手臂網格，無片段
 │   │       ├── animations/                 空手的片段（有才建，第 3.1 節第 5 條）
 │   │       └── textures/
-│   ├── hooded_spirit/                      沒有模型的角色（方塊）：character.json（顏色 blocks、死後留多久 remains_seconds，不寫模型與動畫）、hitbox.json（只有盒子）
+│   ├── hooded_spirit/                      沒有模型的角色（方塊）：character.json（顏色 blocks、死後留多久 remains_seconds、走路 movement、招式 attacks〔3.6 節〕，不寫模型與動畫）、hitbox.json（只有盒子）
 │   └── hairstyles/<name>/                  配件
 ├── weapons/
 │   └── weapons.json                        武器規則表：列出每把的 weapon.json（路徑相對 weapons/，依路徑載入）
@@ -201,6 +201,21 @@ JSON 不能寫註解（嚴格 RFC 8259），所以換算寫在這裡，不寫在
 - `presentation.json` 的 `locomotion.walk`、`locomotion.jog`：步態的兩支片段（`{ "clip": { "library", "clip" }, "native_speed" }`），片段長度乘原速是一個步態週期走的距離；要和 Profile 的 `gait` 規則用同一支片段。
 - 片段都在角色身上 retarget 一次（同一個片段庫的同一支只一份）；片段庫要涵蓋身體的每個節點，否則照 `character.json` 的 `animation_binding.unanimated_nodes` 列名。
 - 宣告：`docs/architecture/target/v2/animation-profile-declaration.zh-Hant.md`（第 3 節是三份 Data Contract）。
+
+### 3.6 角色自己的招式（`character.json` 的 `attacks`）
+
+怪物用身體打人的招式，一個一筆；大腦（`brains/<name>.json`）用 `name` 指它：`{"action": "attack", "attack": "slam"}` 是出這一招，`{"is": "attack_ready", "attack": "slam"}` 是問現在能不能出。不寫就沒有招式；玩家的檔案不能寫（玩家用手上的武器）。
+
+| 值 | 意思 | `hooded_spirit` 的 `slam` |
+|---|---|---|
+| `damage` | 傷害，還要乘被打的人那個部位的倍率 | 25 |
+| `reach_metres` | 打得到多遠：兩個身體表面之間的水平距離 | 1.0 |
+| `arc_degrees` | 正前方多寬（整個角度，最多 360） | 60 |
+| `windup_seconds` | 開始後多久才打出去。這段時間身體變色（`ui/block_bodies.json` 的 `windup`），站著、方向不變，玩家可以躲開 | 0.8 |
+| `recovery_seconds` | 打完之後還要站多久 | 0.6 |
+| `cooldown_seconds` | 從開始算起，多久之後才能再出這一招 | 2.0 |
+
+`ui/block_bodies.json` 的 `windup`：`color` 是預告的顏色，`share` 是往那個顏色靠多少（0 是不變，1 是整個變成那個顏色）；整段不寫就看不到預告。格式的細節在 [怪物大腦的宣告](../architecture/target/v2/pvp-monster-brain-declaration.zh-Hant.md)第 4.2 節。
 
 ## 4. 命名
 

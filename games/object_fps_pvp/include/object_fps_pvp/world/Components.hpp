@@ -428,7 +428,7 @@ void HashValue(K::Hasher& h, const Corpse& v);
 
 // What each part of a character has left of its own HP, in milli-points, by the part's number less one (0 too for a part
 // that has none of its own). Only a character of a kind with such a part has it, from its spawn; whole again at a
-// player's respawn (WholePartHealth). Written only at the authority (JudgeShots, RespawnPlayers), never rolled back.
+// player's respawn (WholePartHealth). Written only at the authority (JudgeShots, StrikePlayers, RespawnPlayers), never rolled back.
 struct PartHealth final {
     std::vector<std::uint32_t> hp;
     friend bool operator==(const PartHealth&, const PartHealth&) = default;
