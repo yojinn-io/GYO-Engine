@@ -596,7 +596,7 @@ J4 與 J5 用 `taken` 的場地，是因為在那裡 `worn` 是 `false`：程式
 
 **「失敗」**：在撤離圖死亡（死了就結束的場地）、時間到、單人按「撤離せずに戻る」。中途離開多人對局、斷線回不去，仍然回大廳，不看這一欄。
 
-`leg` 是 `legs` 的第幾個，從 0 起。超出範圍、負數、不是整數，載入時報錯。指到失敗的那一段自己也可以，就是重打。
+`leg` 是 `legs` 的第幾個，從 0 起。超出範圍、負數、不是整數，載入時報錯。指到失敗的那一段自己也可以，就是重打。單人在那裡按「撤離せずに戻る」回房間或大廳，不重打，不然沒有別的路可以離開（實作後的審查，2026-12-29）。
 
 | 怎麼玩 | 失敗後 | 現在 |
 |---|---|---|
@@ -609,7 +609,7 @@ J4 與 J5 用 `taken` 的場地，是因為在那裡 `worn` 是 `false`：程式
 
 - `after_last` 只剩「最後一段之後去哪」。**撤離成功**後的去處、「在家時按離開回房間」（`AtHome`）都照舊看它，不改。
 - **合作怎麼決定**：`NextLeg` 多記「要去第幾段」。建立 World 時先填 `LegAfter`，所以從出發門走的那條路（`EndLeg`，`PvpWorld.cpp:1545`）不變。`MoveOnTogether` 找到該走時，這一段**沒有任何人撤離**才改成 `after_failure` 的段。撤離後才斷線或離開的人也算「有人撤離」。`MoveOnToNextLeg` 照它走，不再自己算（`:2772` 起）。
-- **全員失敗又是 `leave`**：Match 沒有段可去，不設 `due`；把還連著的人記為離開，各送一則現有的 `LeftMatch`。等待中的 Client 收到就走現有的 `BackToLobby`。連線內容不變。
+- **全員失敗又是 `leave`**：Match 沒有段可去，不設 `due`；給還連著的人各送一則現有的 `LeftMatch`。實作時改成不把他們記為離開：記了，剛斷線、還沒收到結算的人就連不回來拿結算。只送給已經收得到訊息的連線（net 的 `PeerReady`），連回來的人也會收到。等待中的 Client 收到就走現有的 `BackToLobby`。連線內容不變。
 - 合作只在「帶東西進去、而且有下一段」時才互相等（`PvpWorld.cpp:2662`、`:2737`）。其他情況每個人各自結束，照表裡「各自回家」或「不帶東西」那一列。
 - 要去的那一段若也收東西，結算還沒收到就斷線的人，連回來時會被請離。現在從 A 到 B 就是這樣（`PvpWorld.cpp:1243-1250`），不改。
 - 「各自回家」的 `leave` 回大廳時，照現有的做法不離開房間（`LeaveGame`）。
@@ -676,7 +676,7 @@ J9 的新安全屋在這個 PR 補上三個值：`death` 寫「不補」、`reco
 | `WorldTestSupport.hpp:553-564` 的 `WithExpedition`（自己組遠征） | 填 `{ "leg": 0 }`，和它現在的 `after_last: first` 同一段 |
 | `HandInTests.cpp:1529`、`LootTests.cpp:352`、`ClientTests.cpp:15009-15011`、`:15134`（直接設 `due`） | 預計不用改：建立 World 時已填好下一段 |
 | `SaveTests.cpp`、`StashTests.cpp:440` 呼叫存檔函式的地方 | 多傳「加多少」，期望的數字不變 |
-| `RuleLayerTests.cpp:494`、`:507`（把 `entry` 換成 `worn`） | 要配「不補」的死亡規則才載得進去。第 2 個 PR 時同一處先要配「不能丟」，見第 6.4 節 |
+| `RuleLayerTests.cpp:494`、`:507`（把 `entry` 換成 `worn`），與「`worn` 又可以丟」那一條的兩個場地 | 要配「不補」的死亡規則才載得進去。第 2 個 PR 時同一處先要配「不能丟」，見第 6.4 節 |
 | 突變：找的那一行會改寫。補子彈：`pvp-respawn-no-refill`、`pvp-wear-respawn-fills`、`pvp-i4death-parse-v1`。戰績：`pvp-solo-game-number-fixed`、`sv-solo-deaths-not-added`、`pvp-extract-solo-failure-empties`、`sv-receipt-no-game`、`sv-settle-entry-kept`、`ks-leave-keeps-entry`、`ks-abandon-no-death`、`sv-leave-no-deaths`、`sv-leave-deaths-drops-rest`、`pvp-train-leave-writes`。失敗後：`pvp-legs-same-arena`、`pvp-train-outcome-ignored`、`pvp-extract-survival-unwritten-leaves-room` | 靠讀程式列的，可能有漏；動工時以突變工具的「找不到」為準 |
 
 ### 8.8 和存檔設計的順序

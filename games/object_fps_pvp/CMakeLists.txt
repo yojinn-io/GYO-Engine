@@ -76,6 +76,7 @@ gyo_game_add_library(logic OUT_TARGET object_fps_pvp_logic
     src/sim/HarmRules.cpp
     src/sim/PlayerActionRules.cpp
     src/sim/ReachRules.cpp
+    src/sim/RecordRules.cpp
     src/sim/SearchRules.cpp
     src/sim/SeatRules.cpp
     src/sim/TeammateRules.cpp
@@ -105,6 +106,7 @@ gyo_game_add_library(world OUT_TARGET object_fps_pvp_world
     src/world/Corpses.cpp
     src/world/Containers.cpp
     src/world/ContentHash.cpp
+    src/world/ContentReading.cpp
     src/world/ContentText.cpp
     src/world/Doors.cpp
     src/world/ContentCheck.cpp

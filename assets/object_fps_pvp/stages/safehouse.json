@@ -2,9 +2,10 @@
   "version": 1,
   "id": "safehouse",
   "rules": {
-    "death": "rules/death_rules.json",
+    "death": "rules/death_safehouse.json",
     "harm": "rules/harm_none.json",
     "entry": "rules/entry_worn.json",
-    "player_actions": "rules/player_actions_none.json"
+    "player_actions": "rules/player_actions_none.json",
+    "record": "rules/record_none.json"
   }
 }

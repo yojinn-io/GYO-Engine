@@ -7,6 +7,7 @@
 
 #include "object_fps_pvp/world/Sight.hpp"
 #include "world/SceneFields.hpp"
+#include "world/ContentReading.hpp"
 #include "world/ItemContentFields.hpp"
 #include "world/Overloaded.hpp"
 #include "world/Placeables.hpp"
@@ -133,12 +134,11 @@ FieldTable<ContentFields> ContentTable() {
     const auto loot = FieldTable<PickupLoot>().Reference(
         "table", &PickupLoot::table, {"ドロップ表", "Loot table"}, LootTableList(),
         [](const std::string& id, const std::string& at, const SceneTables& tables) {
-            const std::optional<std::uint32_t> table = FindLootTable(tables.loot, id);
-            if (!table) throw std::runtime_error(at + " '" + id + "' is no loot table's id");
-            if (const std::uint32_t most = tables.loot[*table].maxItems; most > 1) {
+            const std::uint32_t table = LootTableNamed(tables.loot, tables.unreadLoot, id, at + " '" + id + "' is no loot table's id");
+            if (const std::uint32_t most = tables.loot[table].maxItems; most > 1) {
                 throw std::runtime_error(at + " '" + id + "' can give " + std::to_string(most) + " items: a pickup point places one");
             }
-            return *table;
+            return table;
         });
     return FieldTable<ContentFields>()
         .Case("item", &ContentFields::gives, {"アイテム", "An item"}, ItemContentFields<PickupContent, SceneTables>())

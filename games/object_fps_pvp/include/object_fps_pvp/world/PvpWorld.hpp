@@ -496,17 +496,22 @@ struct LegFollow final {
 };
 
 // The Match: the leg after this one (safehouse-phase2 declaration E2-J2, J3). exists: the Match moves on from this leg
-// (WorldOptions::movesOn), to (the Peer aside: which one).
+// (WorldOptions::movesOn), to the leg `to` (an index into the expedition's: the one after this one, LegAfter; none:
+// this is the last).
 // Once the leg has ended (LegEnd) and every connected player that set off is ready to go, EndLeg sets due, once: the
 // users connected then are those the next leg waits for (expect), and the players in vacant seats depart. Where the
-// players wait after their rounds, MoveOnTogether sets it once nobody connected is still in one. The Match's
-// program reads it after the frame and builds the World again on the next leg (MoveOnToNextLeg); the new World tells
-// each Peer its leg (WorldLeg).
+// players wait after their rounds, MoveOnTogether sets it once nobody connected is still in one, and `to` is the
+// expedition's afterFailure when every round failed; with none it is never due, and the connections are let go
+// (hearing: those that can be told and were not yet). The Match's program reads it after the frame and builds the World
+// again on the next leg (MoveOnToNextLeg); the new World tells each Peer its leg (WorldLeg).
 struct NextLeg final {
     static constexpr bool kInSummary = false;
     bool exists = false;
     bool due = false;
     std::vector<std::uint64_t> expect;
+    std::optional<std::size_t> to;
+    std::optional<std::size_t> afterFailure;
+    std::set<K::EntityId> hearing;
 };
 
 // EndLeg as an order target (the Match's Main/Update, before SettleRounds).
@@ -523,12 +528,11 @@ void BuildWorld(O::WorldSetup& setup, const WorldOptions& options, WorldEnd end)
 [[nodiscard]] O::WorldDescription MatchWorld(WorldOptions options);
 // The Match's program between two frames (E2-J2): when its World's leg is over and a next one is due (NextLeg::due)
 // and every server message of the World went to its connection (net's NetOutbox is empty: a frame without a step
-// leaves them for the next; every Peer was told where it goes, NextLeg), progress moves on to it (LegAfter; its users:
+// leaves them for the next; every Peer was told where it goes, NextLeg), progress moves on to it (NextLeg::to; its users:
 // NextLeg::expect) and the World "Game" is built again from its description (which reads progress:
 // WorldOptions::expedition). true: it moved on. When the World cannot be built again, progress stays where it was (the
 // error is returned; the older World goes on, its next leg still due).
-[[nodiscard]] GYO::Engine::Base::Result<bool, O::OrchestrationError> MoveOnToNextLeg(O::Product& product, const GameContent& content,
-                                                                                     ExpeditionProgress& progress);
+[[nodiscard]] GYO::Engine::Base::Result<bool, O::OrchestrationError> MoveOnToNextLeg(O::Product& product, ExpeditionProgress& progress);
 [[nodiscard]] O::WorldDescription ClientWorld(WorldOptions options);
 [[nodiscard]] O::WorldDescription LocalWorld(WorldOptions options);
 
