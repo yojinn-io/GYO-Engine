@@ -158,10 +158,9 @@ K::SystemOptions At(std::string name, const std::string_view stage, std::vector<
 std::unique_ptr<O::Product> Build(const app::EditorPaths& paths) {
     O::ProductDescription description = app::DescribeEditor(paths, false);
     REQUIRE(description.worlds.size() == 2);
-    // No imgui.ini from a test.
+    // imgui.ini beside the rest of what a test keeps, and not the user's own.
     GYO::Plugins::WorldImgui::WorldImguiOptions imgui;
-    imgui.settingsDirectory.reset();
-    imgui.settingsApplication.clear();
+    imgui.settingsDirectory = paths.userFolder;
     description.worlds[0].options.Set(std::move(imgui));
     description.worlds[0].build = [build = description.worlds[0].build](O::WorldSetup& setup) {
         build(setup);
@@ -4635,6 +4634,31 @@ TEST_CASE("a click on a column's name sorts by it, the largest first; a row that
     CHECK(context->OpenPopupStack.Size == 0);
     CHECK_FALSE(Says("連射"));
     CHECK(Says("ダメージ"));
+}
+
+TEST_CASE("how the table is sorted and which columns it shows is as it was when the editor is opened again") {
+    const auto root = MakeTownWithData("window-table-kept");
+    {
+        OnRecord on(root, "weapons/weapons.json");
+        CHECK(said.rfind("ネイラー") < said.rfind("hands"));
+        CHECK_FALSE(Says("hands/weapon.json")); // no more than tells it from the others
+        const Widget damage{"page", "weapons", "records", "rules.shot_damage", "###header"};
+        for (int i = 0; i < 2; ++i) {
+            on.user.MoveOver(damage);
+            on.user.Click();
+            on.user.Settle();
+        }
+        CHECK(said.rfind("hands") < said.rfind("ネイラー"));
+        on.user.Press(MouseButton::Right);
+        on.user.Release(MouseButton::Right);
+        on.user.Settle();
+        REQUIRE(context->OpenPopupStack.Size == 1);
+        on.user.Activate({context->OpenPopupStack[0].Window->Name, "###rules.automatic"});
+        on.user.Settle();
+    }
+    OnRecord on(root, "weapons/weapons.json");
+    CHECK(said.rfind("hands") < said.rfind("ネイラー"));
+    CHECK_FALSE(Says("連射"));
 }
 
 TEST_CASE("the table is the same for every kind that has a number; a kind without one lists its names") {

@@ -139,6 +139,10 @@ RecordTable::Asked RecordTable::Draw(const Gui::Speech& speech, const Shown& sho
     for (const auto& name : names) lines = std::max(lines, name.size());
 
     const auto ids = NamesOf(*entries);
+    const auto titleOf = [&](const Entry& entry) {
+        const std::string title = shown.now.TitleOf(entry);
+        return title == IdOf(entry) ? ids.at(entry.path) : title;
+    };
     float widestTitle = 100;
     for (const Entry& entry : *entries) {
         // With room for what is said once it is changed: the columns stay where they are.
@@ -146,7 +150,7 @@ RecordTable::Asked RecordTable::Draw(const Gui::Speech& speech, const Shown& sho
         const float state = std::max(ImGui::CalcTextSize(speech("window.unsaved").c_str()).x, ImGui::CalcTextSize(speech("data.draft").c_str()).x);
         const float below = ImGui::CalcTextSize(ids.at(entry.path).c_str()).x + ImGui::GetStyle().ItemSpacing.x + state;
         ImGui::PopFont();
-        widestTitle = std::max({widestTitle, ImGui::CalcTextSize(shown.now.TitleOf(entry).c_str()).x, below});
+        widestTitle = std::max({widestTitle, ImGui::CalcTextSize(titleOf(entry).c_str()).x, below});
     }
     std::vector<float> widths{std::min(widestTitle + kBesideName, 260.0F)};
     for (std::size_t i = 1; i < names.size(); ++i) widths.push_back(std::max(WidthOf(names[i]) + kBesideName, kNarrowest));
@@ -187,11 +191,11 @@ RecordTable::Asked RecordTable::Draw(const Gui::Speech& speech, const Shown& sho
             ImGui::TableNextRow(ImGuiTableRowFlags_None, rowHigh);
             ImGui::PushID(path.c_str());
             ImGui::TableNextColumn();
-            const std::string title = shown.now.TitleOf(*entry);
+            const std::string title = titleOf(*entry);
             ImGui::AlignTextToFramePadding();
             if (ImGui::Selectable((title + "###go").c_str())) asked.goesTo = path;
             ImGui::PushFont(nullptr, Gui::kSmallSize);
-            Gui::Colored(color::kMuted, IdOf(*entry) != title ? ids.at(path) : std::string());
+            Gui::Colored(color::kMuted, ids.at(path) != title ? ids.at(path) : std::string());
             if (const std::string state = shown.stateOf(path); !state.empty()) {
                 ImGui::SameLine();
                 Gui::Colored(color::kWarning, state);
