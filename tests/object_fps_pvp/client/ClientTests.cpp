@@ -18691,6 +18691,7 @@ TEST_CASE("client: time up: a single player sees the sky's end for its seconds, 
     const auto setup = LastRaid(directory, 0, EveryArenaUnder("ending"));
     K::World& world = setup->Client();
     const K::EntityId own = PW::OwnPlayer(setup->Solo());
+    CHECK_MESSAGE(!world.Resource<PC::TimeUp>()->since, "[pvp-time-up-early] not before the limit");
     TimeUpIn({&setup->Solo()}, 10);
     REQUIRE_MESSAGE(FramesUntil(*setup, [&] { return OnTimeUp(*setup); }, 30), "[pvp-time-up-page]");
     CHECK_MESSAGE(SaveAt(path).record == (PC::PlayerRecord{2, 4}), "[pvp-time-up-saved] at once");
@@ -18730,7 +18731,7 @@ TEST_CASE("client: time up: a single player sees the sky's end for its seconds, 
     const auto gone = [&] { return static_cast<double>(world.Resource<PC::TimeUp>()->gone); };
     on(20);
     // Not the frames of CheckTurns, whose number the pointer decides: by the sky's own clock.
-    REQUIRE((gone() > 0.3 && gone() < 0.5));
+    REQUIRE_MESSAGE((gone() > 0.3 && gone() < 0.5), "[pvp-time-up-over] its time goes on: " << gone());
     CHECK_MESSAGE(SkyNumbersOf(world)["size"][0] == doctest::Approx(16.0 + 20.0 * gone()).epsilon(1e-3), "[pvp-time-up-sky] " << gone());
     for (const K::EntityId camera : LitCameras(world)) {
         CHECK_MESSAGE(world.Get<R::EnvironmentMapLight>(camera)->intensity == doctest::Approx(500.0 * (1.0 - gone())).epsilon(1e-3), "[pvp-time-up-light] " << gone());
