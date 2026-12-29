@@ -7,10 +7,12 @@
 #include "WorldTestSupport.hpp"
 
 #include "engine/asset/AssetStore.hpp"
+#include "engine/navigation/NavMeshLoaders.hpp"
 #include "engine/net/NetService.hpp"
 #include "engine/physics_3d/Collider.hpp"
 #include "engine/world_asset/WorkerPoolExecutor.hpp"
 #include "engine/threads/WorkerPool.hpp"
+#include "engine/voxel_map/VoxelMapLoaders.hpp"
 #include "object_fps_pvp/world/NetChannels.hpp"
 #include "object_fps_pvp/world/WalkableGround.hpp"
 
@@ -18,6 +20,7 @@
 #include <deque>
 #include <filesystem>
 #include <fstream>
+#include <functional>
 #include <mutex>
 #include <random>
 #include <thread>
@@ -25,6 +28,7 @@
 
 using namespace object_fps_pvp::test;
 namespace AS = GYO::Engine::Asset;
+namespace VM = GYO::Engine::VoxelMap;
 namespace WA = GYO::Engine::WorldAsset;
 namespace fs = std::filesystem;
 
@@ -37,17 +41,18 @@ std::size_t ArenaIndex(const std::string& id) {
 }
 
 // A Local World on the arena, reading the content under root with the asset jobs on assets and the walls built on
-// walls (none: in the System). Built, not generated.
+// walls (none: in the System), with the loaders configure registers (the game's). Built, not generated.
 std::unique_ptr<O::Product> LocalOn(const std::size_t arena, AS::AssetExecutor& assets, AS::AssetExecutor* walls,
                                     const std::string& root = PVP_CONTENT_ROOT,
-                                    std::shared_ptr<const PW::GameContent> content = ShippedContent()) {
+                                    std::shared_ptr<const PW::GameContent> content = ShippedContent(),
+                                    std::function<void(O::ProductSetup&)> configure = PW::ConfigureGame) {
     O::ProductDescription description;
     description.name = "pvp-solo";
     WA::AssetOptions options;
     options.contentRoot = root;
     options.executor = &assets;
     description.options.Set(options);
-    description.configure = [](O::ProductSetup& setup) { PW::ConfigureGame(setup); };
+    description.configure = std::move(configure);
     description.worlds.push_back(Stepped(PW::LocalWorld({.content = std::move(content), .arena = arena, .localUser = 9, .jobs = walls})));
     auto built = O::Product::Build(std::move(description), O::MakeRegisteredUnits());
     REQUIRE_MESSAGE(static_cast<bool>(built), Reported(built));
@@ -291,6 +296,20 @@ TEST_CASE("world: a surface that is missing, is not one or is another map's fail
         ReplaceIn(NavIndexOf(copy), index->mapSha256, std::string(64, '0'));
         CHECK(failure(copy).find("another map") != std::string::npos);
     }
+}
+
+TEST_CASE("world: a surface whose tiles have no loader fails with its reason") {
+    // The store skips what a surface names and nobody reads: no failure of its own.
+    const auto noTiles = [](O::ProductSetup& setup) {
+        auto& loaders = *setup.Buffer().Find<AS::AssetLoaderRegistry>();
+        REQUIRE(static_cast<bool>(loaders.Register<VM::VoxelMapLoader>()));
+        REQUIRE(static_cast<bool>(loaders.Register<VM::VoxelRegionLoader>()));
+        REQUIRE(static_cast<bool>(loaders.Register<GYO::Engine::Navigation::NavMeshLoader>()));
+    };
+    auto product = LocalOn(ArenaIndex("pvp_training_v1"), TestJobs(), nullptr, PVP_CONTENT_ROOT, ShippedContent(), noTiles);
+    UntilSettled(*product);
+    CHECK_MESSAGE(LoadOf(*product).stage == PW::MapStage::Failed, "[mp-nav-no-loader]");
+    CHECK_MESSAGE(LoadOf(*product).failure.find(std::string(kNavId) + ": no loader") != std::string::npos, "[mp-nav-no-loader] " << LoadOf(*product).failure);
 }
 
 TEST_CASE("world: a Client plays an arena without reading the surface its Match walks its monsters on") {
