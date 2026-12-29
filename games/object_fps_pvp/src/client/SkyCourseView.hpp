@@ -2,7 +2,7 @@
 
 // The sky of an arena that changes with the round (present::Sky::course; v8-product-pvp-black-hole-sky declaration 3): its
 // material on a box that goes with the camera, and the arena's fog, both mixed anew at every step of the Sim World from the
-// two looks the round is between. Its light: SceneLight.hpp.
+// two looks, or the two fogs of the fog's own list, that the round is between. Its light: SceneLight.hpp.
 //
 //   prepare       PutSkyBox        the box, seeing no layer (PrepareSky, where the arena's sky has a course)
 //   Main/Update   ShowSkyBox       once the material is there with its shader and its picture: the box in the world's layer,

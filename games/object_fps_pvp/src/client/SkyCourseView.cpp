@@ -77,8 +77,7 @@ K::SystemResult ShowCourseFog(K::Res<ClientSky> sky, K::Res<ClientView> sim, K::
     const float progress = MomentNow(*sim, *timeUp);
     if (shown->progress == progress) return {};
     shown->progress = progress;
-    const present::SkyMoment moment = present::MomentOf(sky->course, sky->afterLimit, progress);
-    const std::optional<present::SkyFog> fog = present::FogAt(moment.looks, moment.place);
+    const std::optional<present::SkyFog> fog = present::FogOf(sky->fog, sky->afterLimit, progress);
     if (fog) {
         const auto byte = [](const float light) { return static_cast<std::uint8_t>(std::lround(Math::EncodeSrgb(light) * 255.0F)); };
         R::DistanceFog around;

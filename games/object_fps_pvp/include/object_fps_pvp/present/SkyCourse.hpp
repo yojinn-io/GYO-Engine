@@ -2,7 +2,8 @@
 
 // How a changing sky (Skies.hpp, Sky::course) looks at a moment of the round (v8-product-pvp-black-hole-sky declaration
 // 2.1 and 3): how much of the leg's time limit is gone says which two looks it is between, and everything a look has is
-// mixed by how far between them it is. The data knows no seconds: a shorter limit goes through the same looks faster.
+// mixed by how far between them it is; the fog likewise, by its own list. The data knows no seconds: a shorter limit goes
+// through the same looks faster.
 
 #include "object_fps_pvp/present/Skies.hpp"
 
@@ -40,9 +41,11 @@ struct SkyMoment final {
 // The share of the light there.
 [[nodiscard]] float LightScaleAt(std::span<const SkyLook> course, const CoursePlace& place) noexcept;
 
-// The numbers and the fog there. Where one of the two looks has no fog, the other's colour thins out: its colour is not
-// mixed with that of none.
 [[nodiscard]] std::vector<SkyNumbers> NumbersAt(std::span<const SkyLook> course, const CoursePlace& place);
-[[nodiscard]] std::optional<SkyFog> FogAt(std::span<const SkyLook> course, const CoursePlace& place) noexcept;
+
+// The fog at that moment (nullopt: none, where the list is empty or the density 0).
+[[nodiscard]] std::optional<SkyFog> FogAt(std::span<const SkyFog> fog, float progress) noexcept;
+// ... at a moment as MomentOf's.
+[[nodiscard]] std::optional<SkyFog> FogOf(std::span<const SkyFog> fog, const std::optional<SkyAfterLimit>& after, float moment) noexcept;
 
 } // namespace object_fps_pvp::present

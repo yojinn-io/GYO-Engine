@@ -17799,16 +17799,20 @@ constexpr std::array<float, 3> kLightColor{1.0F, 0.5F, 0.25F};
 float WideLane(const std::size_t lane) { return lane % 4 == 3 ? 1.0F : kLightColor[lane % 4] * static_cast<float>(1 + lane / 4 % 7); }
 
 // The looks of a sky that changes with the round, a fifth of it in all: the second twice as bright, half its colour taken
-// out, with a fog the first does not have; the last with that light's specular picture given.
+// out; the last with that light's specular picture given.
 std::vector<object_fps_pvp::present::SkyLook> RoundLooks(const std::string& light, const std::string& last) {
-    using object_fps_pvp::present::SkyFog;
-    return {{0.0F, {{"size", {1.0}}, {"tint", {1.0, 0.5, 0.0}}}, {light, light, 500.0F, 0.0F}, std::nullopt},
-            {0.1F, {{"size", {11.0}}, {"tint", {0.0, 0.5, 1.0}}}, {light, light, 1000.0F, 0.5F}, SkyFog{{0.5F, 0.0F, 1.0F}, 0.02F}},
-            {0.2F, {{"size", {16.0}}, {"tint", {0.0, 0.0, 0.0}}}, {light, last, 250.0F, 0.0F}, SkyFog{{0.5F, 0.0F, 0.0F}, 0.04F}}};
+    return {{0.0F, {{"size", {1.0}}, {"tint", {1.0, 0.5, 0.0}}}, {light, light, 500.0F, 0.0F}},
+            {0.1F, {{"size", {11.0}}, {"tint", {0.0, 0.5, 1.0}}}, {light, light, 1000.0F, 0.5F}},
+            {0.2F, {{"size", {16.0}}, {"tint", {0.0, 0.0, 0.0}}}, {light, last, 250.0F, 0.0F}}};
 }
+// Its fog: none at the start, and at other times than the looks'.
+const std::vector<object_fps_pvp::present::SkyFog> kRoundFog{
+    {0.0F, {0.5F, 0.0F, 1.0F}, 0.0F}, {0.12F, {0.5F, 0.0F, 1.0F}, 0.012F}, {0.25F, {0.5F, 0.0F, 0.0F}, 0.05F}};
 // A second (64 frames) after the limit: half the light at its middle, none and a black fog from nine tenths of it.
 object_fps_pvp::present::SkyAfterLimit LooksAfter(object_fps_pvp::present::SkyLook last) {
     last.at = 0.0F;
+    object_fps_pvp::present::SkyFog fog = kRoundFog.back();
+    fog.at = 0.0F;
     std::vector<object_fps_pvp::present::SkyLook> looks(3, last);
     looks[1].at = 0.5F;
     looks[1].numbers[0].values = {26.0};
@@ -17816,8 +17820,7 @@ object_fps_pvp::present::SkyAfterLimit LooksAfter(object_fps_pvp::present::SkyLo
     looks[2].at = 0.875F;
     looks[2].numbers[0].values = {46.0};
     looks[2].lightScale = 0.0F;
-    looks[2].fog->color = {};
-    return {1.0F, std::move(looks)};
+    return {1.0F, std::move(looks), {fog, {0.5F, fog.color, fog.density}, {0.875F, {}, fog.density}}};
 }
 struct TestSkies final : TestContentRoot {
     TestSkies() {
@@ -17893,6 +17896,7 @@ struct TestSkies final : TestContentRoot {
                 sky.id = id;
                 sky.material = material;
                 sky.course = RoundLooks(diffuse, last);
+                sky.fog = kRoundFog;
                 presentation.skies.skies.push_back(std::move(sky));
             };
             round("round", "test.sky.round", "test.sky.wide", "test.sky.wide");
@@ -18503,7 +18507,7 @@ TEST_CASE("client: round sky: the box and the fog follow how much of the round i
         CHECK_MESSAGE(numbers["size"][0] == doctest::Approx(size).epsilon(1e-4), "[pvp-course-numbers] " << numbers["size"][0]);
         CHECK_MESSAGE(numbers["tint"][1] == doctest::Approx(green).epsilon(1e-4), "[pvp-course-numbers] " << numbers["tint"][1]);
         CHECK_MESSAGE(numbers["yaw"] == std::vector<double>{7.0}, "[pvp-course-numbers] the file's own");
-        const float density = gone < 0.1F ? 0.2F * gone : (gone < 0.2F ? 0.02F + 0.2F * (gone - 0.1F) : 0.04F);
+        const float density = gone < 0.12F ? 0.1F * gone : (gone < 0.25F ? 0.012F + 0.038F / 0.13F * (gone - 0.12F) : 0.05F);
         REQUIRE_MESSAGE(WithFog(world) == std::vector<K::EntityId>{WorldCamera(world)}, "[pvp-course-fog] the world camera's alone");
         const R::DistanceFog& fog = *world.Get<R::DistanceFog>(WorldCamera(world));
         const auto* squared = std::get_if<R::DistanceFog::ExponentialSquared>(&fog.falloff);

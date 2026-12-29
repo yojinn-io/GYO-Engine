@@ -22,13 +22,14 @@
 
 namespace object_fps_pvp::client {
 
-// The arena's sky (a Resource): its cube, or the material and the looks of one that changes with the round
-// (SkyCourseView.hpp); all empty when it has none. What waits for the game's assets waits for it.
+// The arena's sky (a Resource): its cube, or the material, the looks and the fog of one that changes with the
+// round (SkyCourseView.hpp); all empty when it has none. What waits for the game's assets waits for it.
 struct ClientSky final {
     static constexpr bool kInSummary = false;
     GYO::Engine::Asset::Handle<GYO::Engine::Image::ImageData> image;
     GYO::Engine::Asset::Handle<GYO::Engine::Render::Material3d> material;
     std::vector<present::SkyLook> course;
+    std::vector<present::SkyFog> fog;
     std::optional<present::SkyAfterLimit> afterLimit;
 };
 
