@@ -303,6 +303,28 @@ TEST_CASE("An image file is added to the AssetStore and drawn by ui_render while
                                                           << withSubstitute << " against " << withoutImage << ")");
 }
 
+TEST_CASE("A picture read from a binding is drawn in the preview as the substitute, and is no problem") {
+    // The textures of the preview's pass with an image that reads the binding, and with it a text field that declares it.
+    const auto drawnTextures = [](const bool image) {
+        auto product = Make({});
+        ui_editor::Editor& editor = EditorIn(*product);
+        Add(editor, "text_field");
+        if (image) {
+            const std::string binding = editor.Document().bindings.back().id;
+            const std::string id = Add(editor, "image");
+            REQUIRE(editor.SetElement("main", id, R"({"type": "image", "id": "icon", "texture_asset": {"binding": ")" +
+                                                      binding + R"("}})"));
+        }
+        Frames(*product, 6);
+        REQUIRE(RootState(*product).shown);
+        REQUIRE(observed.previewPasses >= 1);
+        CHECK(gui::PreviewProblems(DocumentWorld(*product)).empty());
+        return observed.previewTextures.size();
+    };
+    const std::size_t without = drawnTextures(false);
+    CHECK_MESSAGE(drawnTextures(true) == without + 1, "[ui-editor-picture] the substitute is one more texture");
+}
+
 TEST_CASE("A font file that is not a font is a problem of the preview") {
     auto product = Make({});
     REQUIRE(EditorIn(*product).ChooseFile(PathField::OfFont("default"), kPng));

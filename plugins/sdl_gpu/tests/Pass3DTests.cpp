@@ -222,6 +222,27 @@ TEST_CASE("sdl_gpu pass3d: depth: the nearer hides the farther, equal depth draw
     }
 }
 
+TEST_CASE("sdl_gpu pass3d: depths past near and far are clamped; with clipDepth what lies there is cut away") {
+    // The two kinds of pass in one frame: neither takes the other's pipeline.
+    R::RenderCommands commands;
+    commands.passes.push_back(Cleared(kBlue));
+    for (const bool clips : {false, true}) {
+        R::Pass3D pass = Scene();
+        pass.clipDepth = clips;
+        const float bottom = clips ? 0.0F : 4.0F;  // the picture's lower half; its upper
+        Quad(pass, 0, bottom, 2, bottom + 4, -0.5F, kRed);
+        Quad(pass, 2, bottom, 4, bottom + 4, 1.5F, kGreen);
+        Quad(pass, 4, bottom, 6, bottom + 4, 0.5F, kYellow);
+        commands.passes.push_back(std::move(pass));
+    }
+    const Picture p = Draw(commands);
+    CHECK_MESSAGE(p.All(0, 0, 2, 4, kRed), "[g3-clamp-near] drawn before near");
+    CHECK_MESSAGE(p.All(2, 0, 4, 4, kGreen), "[g3-clamp-far] drawn past far");
+    CHECK_MESSAGE(p.All(0, 4, 2, 8, kBlue), "[g3-clip-near] cut away before near");
+    CHECK_MESSAGE(p.All(2, 4, 4, 8, kBlue), "[g3-clip-far] cut away past far");
+    CHECK_MESSAGE((p.All(4, 0, 6, 4, kYellow) && p.All(4, 4, 6, 8, kYellow)), "[g3-clip-between] drawn between either way");
+}
+
 TEST_CASE("sdl_gpu pass3d: cull Back leaves out triangles clockwise on the screen; None keeps both") {
     // Left: counter-clockwise on the screen (world y up), covering pixel (0, 7). Right: clockwise, covering (4, 7).
     const auto scene = [](const R::CullMode cull) {

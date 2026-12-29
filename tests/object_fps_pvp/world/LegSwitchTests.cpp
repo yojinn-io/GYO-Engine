@@ -4,6 +4,7 @@
 // Clients' connections, the World generations, and the spawns a Client refused while it still had the older World.
 
 #include "GateSupport.hpp"
+#include "PortalRoomSupport.hpp"
 #include "WorldTestSupport.hpp"
 
 #include "object_fps_pvp/match/AdmissionRefusal.hpp"
@@ -11,10 +12,12 @@
 #include <algorithm>
 #include <array>
 #include <chrono>
+#include <cmath>
 #include <map>
 #include <memory>
 #include <optional>
 #include <set>
+#include <string>
 #include <vector>
 
 namespace {
@@ -275,7 +278,7 @@ struct LegSession {
             if (const PW::NextLeg* next = Match().Resource<PW::NextLeg>(); next != nullptr && next->due) {
                 dues.push_back(Due{Players(Match()).size(), Match().Resource<PW::SeatedPlayers>()->byPeer.size()});
             }
-            auto moved = PW::MoveOnToNextLeg(*match, *content, *progress);
+            auto moved = PW::MoveOnToNextLeg(*match, *progress);
             REQUIRE(static_cast<bool>(moved));
             if (*moved) *leg = Current();
         }
@@ -621,6 +624,40 @@ TEST_CASE("world: legs: the match plays the next leg on the same seats and id, a
     CHECK_MESSAGE(s.seats->Taken() == 3, "[pvp-legs-same-seats]");
     CHECK_MESSAGE(ConnectionOf(*s.Of(1).product) == connection1, "[pvp-legs-same-seats] on the same connections");
     CHECK_MESSAGE(s.match->Buffer().Find<N::NetService>()->Generation() == 3, "two replacements");
+}
+
+// Portal declaration 5.5 (f): the next leg has nothing of the room its player left from, nor of the turn of the doorway.
+TEST_CASE("world: legs: a player in a portal's room as the match moves on stands on the next leg's map and faces as its mouse says") {
+    const std::string gate = ObjectOf(501, "deploy", R"({"at": [9.0, 0.0, 7.0], "yaw": 0.0, "size": [0.2, 2.2, 1.4], "color": [0.2, 0.6, 0.3]})");
+    // Two metres before the gate's players, its doorway towards them: a quarter turn from its room's.
+    const auto content = FurnishedWith(gate + ", " + ShellAndRoom({.at = {6.0F, 0.0F, 6.6F}, .yaw = kAlongX}), SafehouseArena());
+    Trip trip(WithExpedition(content, {Safehouse(), Corners()}), {1, 2});
+    LegSession& s = trip.s;
+    trip.Use(1, Ready::Yes);
+    // Set off, user 1 walks into the room; the match waits for user 2.
+    PW::PlayerInput walk = Before(Ready::Yes);
+    walk.yaw = -kAlongX;
+    walk.forward = 1.0F;
+    s.inputs[1] = walk;
+    const auto body = [&](K::World& world) { return *world.Get<PW::PlayerBody>(PlayerOf(s.Match(), 1)); };
+    REQUIRE_MESSAGE(s.FramesUntil([&] { return body(s.Match()).crossings == 1; }, 200), "[portal-leg] into the room");
+    s.Frames(20);
+    REQUIRE(body(s.Match()).feet.x > 300.0F);
+    REQUIRE(std::abs(body(s.Match()).viewBasis) > 1.0F);
+    REQUIRE(s.progress->leg == 0);
+    trip.Use(2, Ready::Yes);
+    REQUIRE_MESSAGE(s.FramesUntil([&] { return s.progress->leg == 1; }, 10), "[portal-leg] the match moves on with one in the room");
+    REQUIRE_MESSAGE(s.FramesUntil([&] { return AllOn(s, {1, 2}) && trip.Phase() == PW::MatchPhase::Playing; }, 900), "[portal-leg] " << NotOn(s, {1, 2}));
+    CheckOnLeg(s, {1, 2}, Corners(), "the next leg");
+    s.Frames(30);
+    for (K::World* world : {&s.Match(), &s.ClientWorld(1)}) {
+        CHECK_MESSAGE(world->Resource<PW::GameRules>()->portalRooms.pairs.empty(), "[portal-leg] no rooms there");
+        const PW::PlayerBody now = body(*world);
+        CHECK_MESSAGE((now.feet.x > 0.0F && now.feet.x < 20.0F && now.feet.z > 0.0F && now.feet.z < 20.0F), "[portal-leg] on the map");
+        CHECK_MESSAGE(now.crossings == 0U, "[portal-leg]");
+        CHECK_MESSAGE(now.viewBasis == 0.0F, "[portal-leg] nothing of the doorway's turn");
+        CHECK_MESSAGE(std::abs(now.yaw + kAlongX) < 1e-4F, "[portal-leg] as its mouse says: " << now.yaw);
+    }
 }
 
 // World generation gate, revision 2 (declaration 3): each Match World tells each Peer its leg when it connects; a Client

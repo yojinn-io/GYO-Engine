@@ -1,4 +1,4 @@
-// Reading gyo.ui v1 to v9 (ported from master's engine/ui/src/UiDocumentCodec.cpp). The text is parsed by the JSON
+// Reading gyo.ui v1 to v11 (ported from master's engine/ui/src/UiDocumentCodec.cpp). The text is parsed by the JSON
 // Module (strict RFC 8259: a repeated key, a byte order mark or invalid UTF-8 is InvalidJson); the tree is then read
 // into a UiDocument with master's rules: the same required and optional keys, defaults, unknown keys rejected, and
 // failures located by the same JSON Pointers. Parse validates what it read (UiValidation.cpp).
@@ -16,6 +16,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -237,14 +238,15 @@ private:
 
 [[nodiscard]] UiValueReference ParseValueReference(Reader& reader, const OptionalValue& value, const std::string& path);
 
-// A value source standing alone (a position's axis, visible): exactly one of binding or item_field.
+// A value source standing alone (an anchor's or a position's axis, visible, a picture): exactly one of binding or item_field.
 [[nodiscard]] UiValueReference ParseValueSource(Reader& reader, const OptionalValue& value, const std::string& path) {
     static_cast<void>(reader.ObjectWithKeys(value, {"binding", "item_field"}, path));
     return ParseValueReference(reader, value, path);
 }
 
-// A position: per axis a number or (version 4) a value source.
-void ParsePosition(Reader& reader, const OptionalValue& value, const std::string& path, UiRectTransform& rect) {
+// A position (from version 4) or an anchor (from version 10): per axis a number or a value source.
+void ParsePoint(Reader& reader, const OptionalValue& value, const std::string& path, Math::Vec2& numbers,
+                std::array<std::optional<UiValueReference>, 2>& sources) {
     const OptionalArray array = reader.Array(value, "expected a two-element array", path);
     if (!array) return;
     if (array->Size() != 2) {
@@ -255,14 +257,9 @@ void ParsePosition(Reader& reader, const OptionalValue& value, const std::string
     for (const Json::Value element : *array) {
         const std::string axisPath = path + "/" + std::to_string(axis);
         if (element.AsObject()) {
-            rect.positionSources[axis] = ParseValueSource(reader, element, axisPath);
+            sources[axis] = ParseValueSource(reader, element, axisPath);
         } else {
-            const float number = ToFloat(reader.Number(element, axisPath));
-            if (axis == 0) {
-                rect.position.x = number;
-            } else {
-                rect.position.y = number;
-            }
+            (axis == 0 ? numbers.x : numbers.y) = ToFloat(reader.Number(element, axisPath));
         }
         ++axis;
     }
@@ -275,12 +272,16 @@ void ParsePosition(Reader& reader, const OptionalValue& value, const std::string
         path);
     // A member not written keeps UiRectTransform's (the element fills its parent).
     UiRectTransform result;
-    for (const auto& [key, member] : {std::pair{"anchor_min", &result.anchorMin}, std::pair{"anchor_max", &result.anchorMax},
-                                      std::pair{"pivot", &result.pivot}, std::pair{"size_delta", &result.sizeDelta}}) {
+    for (const auto& [key, member] : {std::pair{"pivot", &result.pivot}, std::pair{"size_delta", &result.sizeDelta}}) {
         if (const OptionalValue found = Reader::Find(object, key)) *member = ParseFloat2(reader, found, path + "/" + key);
     }
-    if (const OptionalValue position = Reader::Find(object, "position")) {
-        ParsePosition(reader, position, path + "/position", result);
+    for (const auto& [key, numbers, sources] :
+         {std::tuple{"anchor_min", &result.anchorMin, &result.anchorMinSources},
+          std::tuple{"anchor_max", &result.anchorMax, &result.anchorMaxSources},
+          std::tuple{"position", &result.position, &result.positionSources}}) {
+        if (const OptionalValue found = Reader::Find(object, key)) {
+            ParsePoint(reader, found, path + "/" + key, *numbers, *sources);
+        }
     }
     if (const OptionalValue fit = Reader::Find(object, "fit_content")) {
         const std::string fitPath = path + "/fit_content";
@@ -677,14 +678,21 @@ UiElement ParseElement(Reader& reader, const OptionalValue& value, const std::st
         }
         ParseBox(reader, object, result, path);
         break;
-    case UiElementType::Image:
-        result.textureAsset = reader.String(reader.Required(object, "texture_asset", path), path + "/texture_asset");
+    case UiElementType::Image: {
+        // From version 11 a value source in place of the id.
+        const OptionalValue texture = reader.Required(object, "texture_asset", path);
+        if (texture && texture->AsObject()) {
+            result.textureSource = ParseValueSource(reader, texture, path + "/texture_asset");
+        } else {
+            result.textureAsset = reader.String(texture, path + "/texture_asset");
+        }
         if (const OptionalValue sourceUv = Reader::Find(object, "source_uv")) {
             result.sourceUv = ParseRect4(reader, sourceUv, path + "/source_uv");
         }
         if (const OptionalValue tint = Reader::Find(object, "tint")) result.color = ParseColorSource(reader, tint, path + "/tint");
         if (const OptionalValue slice = Reader::Find(object, "slice")) result.slice = ParseSlice(reader, slice, path + "/slice");
         break;
+    }
     case UiElementType::Text:
         ParseTextVisual(reader, object, result, path, false);
         break;

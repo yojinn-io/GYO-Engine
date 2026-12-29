@@ -41,7 +41,7 @@
 //                                   (and shaken by a hit: the camera only, not the view the player controls)
 //                    MoveBodies     a stand-in body for every other living player follows it (or goes)
 //                    AddBodies      ... and is made for one that has none
-//                    GatherOccluders after ShowDoors: the scene's boxes as drawn (a door's leaf as swung, a target),
+//                    GatherOccluders after ShowDoors: the scene's boxes as drawn (a door's leaf as swung, a target, a portal's shell),
 //                                   with the map's walls what the sounds and the labels ask stands between
 //                    PlaySounds     shots, hits, footsteps (present/SoundCues), at the moment of the frame
 //                    NoteOwnHits    the own ShotRecord: when the own player last hit what (the labels' bars)
@@ -55,7 +55,8 @@
 //                    LeaveOnEnd     the connection ended, the Match's content differs, or a map did not load: back to
 //                                   the lobby (the Match plays another arena or team rule this Client has, or moved on
 //                                   to its next leg: the game again on it, on the same connection); a connection that timed out with the entry in the save: ResumeMatch; an
-//                                   attempt's end judged (JudgeAttemptEnd: over, or ResumeMatch again)
+//                                   attempt's end judged (JudgeAttemptEnd: over, or ResumeMatch again); while the leave is
+//                                   being confirmed (GamePage::Leaving) only the Match's next leg is followed
 //                    TrackReadiness the loading (game-flow declaration 3.5): the game's assets with their
 //                                   dependencies and both Worlds' maps (the progress), the warm-up (two frames shown with no draw skipped
 //                                   after them, DrawnFrames), the own player from the Match, then one more frame: ready
@@ -67,39 +68,44 @@
 //                                   when the pause's box is not shown and the game takes the pointer
 //                    Resume         pvp.resume: Playing again; the game takes the pointer once the pause's box is gone
 //                                   (as a click does)
-//                    SwitchPerformanceOverlay pvp.performance_overlay on the pause: the settings in force show or
-//                                   hide the engine's performance overlay at once, and are saved
+//                    OpenSettings   pvp.settings on the pause: the settings page (GamePage::Settings,
+//                                   client/SettingsPage.hpp), the single player's game still stopped; closed, the
+//                                   pause again (LeaveSettings)
 //                    StashRefusedEntries single player: once its player is made, the entries the entry refused move
 //                                   from the save's carried list to its stash (client/Save.hpp)
-//                    Evacuate       pvp.evacuate: single player settles the game (the Solo World's deaths, and its
-//                                   player's items when the mode writes the result back) into the save and goes to the
-//                                   menu; where the arena has an extraction point it gives the round up instead (the save's
-//                                   carried list as it was), back to the expedition's safehouse; from the safehouse, to
-//                                   the room (the lobby, come from a multiplayer game); multiplayer, once the entry is in the
+//                    Evacuate       pvp.evacuate: single player gives the round up (where the stage takes the
+//                                   carried items: one more game and its deaths into the save, its carried list as it
+//                                   was), back to the expedition's safehouse; from the safehouse, from a stage that takes
+//                                   nothing or without a safehouse, to the room (the lobby, come from a multiplayer game);
+//                                   multiplayer, once the entry is in the
 //                                   save, asks the leave's confirmation (GamePage::Leaving), before it goes back to the lobby
 //                                   (the connection closes)
 //                    EndSoloLeg     single player: the Solo World's leg ended (its LegEnd: every player set off at a
-//                                   deploy gate) settles the game as Evacuate does and goes on to the expedition's next
+//                                   deploy gate) settles the game into the save (what the player carries too) and goes on to the expedition's next
 //                                   leg, or back to the room (the lobby, as above) after the last
 //                    EndSoloRound   single player: its round is over (world::RoundOver): extracted, what it carries is
 //                                   written into the save; failed, only the record; then the next leg, or the
-//                                   safehouse, where the box says what came of it (client/RoundPage.hpp)
+//                                   one the expedition says after a failure, where the box says what came of it (client/RoundPage.hpp)
 //   Multiplayer's save (save-loadout declaration 6.3, 6.5, 6.7; the game's entry, EntryCarried, from its ScreenChange)
 //   and its leaving (disconnect-keep-seat declaration 4.7, 4.11):
 //                    LeaveByMenu    the confirmed leave: the save first (the entry cleared, the leaving counted), then
-//                                   LeaveMatch asked of the Sim World every reconnect.leave_resend_seconds until LeftMatch
-//                                   or reconnect.leave_wait_seconds; then the lobby (a room) or the menu
-//                    CountOwnDeaths the own player's deaths (world::CountDeath on its copy)
+//                                   LeaveMatch asked of the Sim World every reconnect.leave_resend_seconds until LeftMatch,
+//                                   the connection's end or reconnect.leave_wait_seconds; then the lobby (a room) or the
+//                                   menu
+//                    CountOwnDeaths the own player's deaths (world::CountDeath on its copy) on a stage that takes the carried items
 //                    HandIn         once the content check passed: the save's entry written, then the hand-in asked of
 //                                   the Sim World, again every hand_in.resend_seconds until a receipt; none within
 //                                   hand_in.give_up_seconds: ResumeMatch (the entry stays)
+//                    JoinAgain      an attempt of ResumeMatch with nothing to hand in: joined once it plays the Match's leg
 //                    GiveUpAttempt  an attempt of ResumeMatch not answered by the entry's hold_seconds (if any): the game is over
 //                    WriteReceipt   the first receipt: the carried list to the Match, the refused entries to the stash,
 //                                   one more game, the entry received, in one write (a write that fails leaves)
 //                    WriteOutcome   the settlement (CarriedOut): written when the stage took the carried items, the deaths
 //                                   added, the entry cleared, in one write; then the room left and the expedition's
-//                                   safehouse as a single player, where the box says what came of it (pvp-extraction-loop
-//                                   declaration 2.4); an expedition without one, or a write that failed: the lobby
+//                                   safehouse (failed: the leg it says after a failure) as a single player, where the box says what came of it (pvp-extraction-loop
+//                                   declaration 2.4); an expedition without one, or a write that failed: the lobby. On a leg
+//                                   that waits for the others (ClientView::teamWait): the player stays, on the Waiting page
+//                                   (client/WaitingPage.hpp), until the Match moves on or lets it go
 //                    SendGatewayCalls single player come from a multiplayer game: the call it left behind (the room's leave)
 //                                   goes on
 //   Main/Last        WriteDeathsOnLeave a game left otherwise: its deaths into the record (one write, the rest as it is)
@@ -111,11 +117,14 @@
 #include "object_fps_pvp/client/Merchants.hpp"
 #include "object_fps_pvp/client/NamedKey.hpp"
 #include "object_fps_pvp/present/Controls.hpp"
+#include "object_fps_pvp/present/BlockBodies.hpp"
 #include "object_fps_pvp/present/DoorPicture.hpp"
 #include "object_fps_pvp/present/FocusCard.hpp"
 #include "object_fps_pvp/present/HitFeedback.hpp"
 #include "object_fps_pvp/present/InventoryTooltip.hpp"
 #include "object_fps_pvp/present/Overhead.hpp"
+#include "object_fps_pvp/present/Skies.hpp"
+#include "object_fps_pvp/present/Surfaces.hpp"
 #include "object_fps_pvp/present/SoundCues.hpp"
 #include "object_fps_pvp/present/UiLines.hpp"
 #include "object_fps_pvp/world/Doors.hpp"
@@ -274,10 +283,13 @@ struct PresentationContent final {
     present::ControlsSettings controls;
     present::HitFeedbackSettings hitFeedback;
     present::DoorPictureSettings doors;
+    present::BlockBodySettings blockBodies;
     present::OverheadSettings overhead;
     present::UiLines lines;
     present::FocusCardSettings focusCard;
     present::InventorySettings inventory;
+    present::SkySettings skies;
+    present::SurfaceSettings surfaces;
     // By weapon, in the weapon table's order (weapons/weapons.json; an Item's weapon is an index into it).
     std::vector<ViewmodelDefinition> viewmodels;
     // Every item's look (items/items.json's files), found by the item's id.
@@ -287,8 +299,8 @@ struct PresentationContent final {
     std::vector<std::string> leftOut;
 };
 
-// Reads it from the game's asset directory (audio/sfx.json, ui/hit_feedback.json, ui/doors.json, ui/overhead.json,
-// ui/lines.json, ui/focus_card.json, ui/inventory.json, controls/controls.json, for each weapon of weapons/weapons.json the definitions its
+// Reads it from the game's asset directory (audio/sfx.json, ui/hit_feedback.json, ui/doors.json, ui/block_bodies.json, ui/overhead.json,
+// ui/lines.json, ui/focus_card.json, ui/inventory.json, skies/skies.json, surfaces/surfaces.json, controls/controls.json, for each weapon of weapons/weapons.json the definitions its
 // weapon.json names: viewmodel and world, relative to its folder, through the catalog, and each item file's look);
 // nullopt with error naming the file. A presentation file
 // that is not there, or a part of one it does not have, is no error: what it gives does not show
@@ -326,7 +338,7 @@ struct ClientOptions final {
 };
 
 // The Product's part (its configure): the ClientExchange and the ScreenDirector (from the product option ClientStart;
-// none: the menu), the game's loaders join the asset store (the map's, world::ConfigureGame; fbx, png, fonts, sounds,
+// none: the menu), the game's loaders join the asset store (the map's, world::ConfigureGame; fbx, png, ktx2, fonts, sounds,
 // gyo.ui documents), and a submitter of sdl_audio's mixer when there is one (none: the Client is silent).
 void ConfigureClient(O::ProductSetup& setup);
 
@@ -371,6 +383,7 @@ struct ClientView final {
     GYO::Kernel::EntityId ownPlayer = 0;            // world::OwnPlayer of the Sim World (0: not yet)
     world::ContentMismatch mismatch;                // what differs from the Match's (kind None: nothing)
     world::MapLoad mapLoad;                         // how far the Sim (or Solo) World has come with its map
+    world::LocalStart start;                        // a Local World's: where its player first stood
     std::uint64_t deaths = 0;                       // a Local World's: its player's deaths so far (world::LocalDeaths)
     // The own player's departure (world::DepartureRecord; cutscene product-deploy-shot J5, J6): the gate it set off
     // from and that gate's cutscene (its timeline's asset id, world::DeployCutscene; empty: none). None: not set off.
@@ -380,6 +393,7 @@ struct ClientView final {
     };
     std::optional<Departure> departure;
     std::optional<world::RoundResult> roundOver;    // a Local World's: how its player's round ended (world::RoundOver; none: it goes on)
+    std::optional<world::RoundReport> report;       // a Local World's: what the round came to, or would if it failed now
     std::uint32_t exitsAnswered = 0;                // StepInput::exitsAsked as of the last step the authority confirmed
     std::uint32_t stopsAnswered = 0;                // ... and StepInput::stopsAsked
     std::uint32_t searchesAnswered = 0;             // ... and StepInput::searchesAsked
@@ -387,10 +401,18 @@ struct ClientView final {
     std::vector<world::CarriedItem> carried;        // what the own player carries now (world::CarriedOf; empty: none yet)
     std::vector<world::CarriedRefusal> refused;     // this user's entries the World's entry refused (world::CarriedAtEntry)
     std::uint64_t matchId = 0;                      // the Match's id (world::MatchInfo::matchId; 0: not known yet)
+    std::optional<std::uint32_t> generation;        // the Match World this one mirrors (net's NetReplicaState; none: not known yet)
     std::optional<world::CarriedReceived> receipt;  // the newest receipt of the Match's on this connection
     std::optional<world::CarriedOut> outcome;       // the newest settlement of the Match's on this connection
     bool left = false;                              // the Match let the player leave (world::LeftMatch)
     bool started = false;                           // the match has started (world::MatchInfo::phase)
+    bool begun = false;                             // ... and its start tick is reached: the players may act (world::IsPlaying)
+    // Who the leg waits for (world::MatchInfo): of the users connected, how many rounds are settled. None: nobody waits on this leg.
+    struct TeamWait final {
+        std::uint32_t settled = 0;
+        std::uint32_t connected = 0;
+    };
+    std::optional<TeamWait> teamWait;
     // The leg to build the game on again (safehouse-phase2 declaration E2-e; world-generation-gate declaration revision
     // 2, 3): the Sim World's world::LegFollow::moveTo. None: it follows the Match World it mirrors.
     struct MatchLeg final {
@@ -407,12 +429,11 @@ struct ClientView final {
 
 // The doors the Frame World shows (a Resource of the Frame World; interact-door declaration section 8), from the Sim
 // World's pictures: each door's shape, its last state from the Sim World (none: it never had one; a state the Match
-// stops sending stays), whether the Match is sending it now (net's NotReceiving: no prompt then), how far its picture
-// has swung toward its state (0 shut, 1 open), and its picture's entity (0: not made yet); the swing's pace.
+// stops sending stays), how far its picture has swung toward its state (0 shut, 1 open), and its picture's entity (0: not
+// made yet); the swing's pace.
 struct ShownDoor final {
     world::DoorShape shape;
     std::optional<world::DoorState> state;
-    bool receiving = false;
     float turned = 0.0F;
     GYO::Kernel::EntityId picture = 0;
 };
@@ -438,8 +459,8 @@ struct InterfaceLines final {
 };
 
 // The focus card (focus-card declaration 3.4; a Resource of the Frame World): the focus, what the interaction key does to
-// it now (action; empty: nothing) and up to present::kFocusCardInfoLines lines about it, in the player's words. The
-// focus's kind writes it (the line its state calls for), the HUD shows it. Another target clears these. Of the interaction
+// it now (action; empty: nothing) and up to present::kFocusCardInfoLines lines about it, in the player's words, as the
+// focus says of itself (client/ActionFace.hpp); the HUD shows it. Of the interaction
 // key's hold (present::InteractHold; ReadControls writes them, whatever the focus): how far it has come, 0 to 1 (hold; none:
 // no ring), and what came of the last one, shown in place of the action and the info while it is said (notice).
 struct FocusCard final {

@@ -5,18 +5,23 @@
 #include "WorldTestSupport.hpp"
 
 #include "object_fps_pvp/world/ContentHash.hpp"
+#include "object_fps_pvp/world/Monsters.hpp"
+#include "object_fps_pvp/world/Scene.hpp"
+
+#include "engine/physics_3d/Collider.hpp"
 
 using namespace object_fps_pvp::test;
 
 namespace {
 
 std::unique_ptr<O::Product> BuildLocal(const std::size_t spawn, const std::uint64_t user = 9, std::vector<PW::CarriedItem> carried = {},
-                                       std::shared_ptr<const PW::GameContent> content = ShippedContent()) {
+                                       std::shared_ptr<const PW::GameContent> content = ShippedContent(),
+                                       std::optional<object_fps_pvp::sim::SpawnPoint> start = std::nullopt) {
     O::ProductDescription description;
     description.name = "pvp-solo";
     ReadShippedMaps(description);
     description.worlds.push_back(
-        Stepped(PW::LocalWorld({.content = std::move(content), .arena = 0, .localUser = user, .spawn = spawn, .carried = {{user, std::move(carried)}}})));
+        Stepped(PW::LocalWorld({.content = std::move(content), .arena = 0, .localUser = user, .spawn = spawn, .start = start, .carried = {{user, std::move(carried)}}})));
     auto built = O::Product::Build(std::move(description), O::MakeRegisteredUnits());
     REQUIRE_MESSAGE(static_cast<bool>(built), Reported(built));
     auto product = std::move(built).value();
@@ -57,6 +62,80 @@ TEST_CASE("world: a Local World seats its own player at the spawn it was given, 
     CHECK_MESSAGE(GYO::Engine::Math::Length(world.Get<PW::PlayerBody>(player)->feet - start) > 0.5F, "[pvp-local-moves]");
 }
 
+TEST_CASE("world: a Local World's player begins where it is asked to when it has room there, else at its spawn, and the World says which") {
+    using GYO::Engine::Math::Vec3;
+    const object_fps_pvp::sim::ArenaContent& arena = ShippedContent()->arenas[0];
+    REQUIRE(arena.floor.has_value());
+    const Vec3 spawn = arena.spawns[1].position;
+    Vec3 inWall{};
+    // Where the player is after the first frame, the way it faces, and what the World says of it.
+    const auto began = [&](const std::optional<object_fps_pvp::sim::SpawnPoint> start,
+                           const std::shared_ptr<const PW::GameContent>& content = ShippedContent()) {
+        auto product = BuildLocal(1, 9, {}, content, start);
+        K::World& world = GameWorld(*product);
+        REQUIRE_FALSE(world.Resource<PW::LocalStart>()->at.has_value());
+        REQUIRE(static_cast<bool>(product->RunFrame()));
+        const K::EntityId player = PlayerOf(world, 9);
+        REQUIRE(player != 0);
+        const auto& walls = std::get<GYO::Engine::Physics3d::BoxSet>(world.Get<GYO::Engine::Physics3d::Collider>(PW::kArenaEntity)->shape);
+        // The middle of a wall inside the arena's bounds.
+        for (const auto& box : walls.Boxes()) {
+            const Vec3 middle = (box.minimum + box.maximum) * 0.5F;
+            if (middle.x > 1.0F && middle.x < arena.width - 1.0F && middle.z > 1.0F && middle.z < arena.depth - 1.0F && box.minimum.y < 1.0F && box.maximum.y > 0.5F) {
+                inWall = {middle.x, *arena.floor, middle.z};
+            }
+        }
+        return std::pair{*world.Get<PW::PlayerBody>(player), *world.Resource<PW::LocalStart>()};
+    };
+    const auto near = [](const Vec3& a, const Vec3& b) { return GYO::Engine::Math::Length(a - b) < 1e-3F; };
+
+    const Vec3 asked{spawn.x + 0.5F, *arena.floor, spawn.z};
+    const auto [body, said] = began(object_fps_pvp::sim::SpawnPoint{asked, 1.25F});
+    CHECK_MESSAGE((near(body.feet, asked) && body.yaw == 1.25F), "[pvp-play-start] the player is where it was asked to be, facing as asked");
+    CHECK_MESSAGE((said.at && near(*said.at, asked) && !said.moved), "[pvp-play-start] and the World says so");
+
+    const Vec3 inAir{asked.x, *arena.floor + 2.0F, asked.z};
+    const auto [flying, saidFlying] = began(object_fps_pvp::sim::SpawnPoint{inAir, 0.0F});
+    CHECK_MESSAGE((saidFlying.at && near(*saidFlying.at, inAir) && !saidFlying.moved), "[pvp-play-start] in the air is room: it falls");
+
+    REQUIRE_MESSAGE(inWall.x != 0.0F, "the arena has a wall inside its bounds");
+    // Outside the bounds past the wall around them, so nothing but the bounds is in the way.
+    const Vec3 none[] = {inWall, {asked.x, *arena.floor - 0.5F, asked.z}, {-3.0F, *arena.floor, asked.z}, {asked.x, *arena.floor, arena.depth + 3.0F}};
+    for (const Vec3& at : none) {
+        CAPTURE(at.x);
+        CAPTURE(at.y);
+        CAPTURE(at.z);
+        const auto [moved, saidMoved] = began(object_fps_pvp::sim::SpawnPoint{at, 1.25F});
+        CHECK_MESSAGE(near(moved.feet, spawn), "[pvp-play-start-no-room] at its spawn");
+        CHECK_MESSAGE((saidMoved.at && near(*saidMoved.at, spawn) && saidMoved.moved), "[pvp-play-start-no-room] and the World says it was moved");
+    }
+
+    // An arena without a floor: under its kill height.
+    auto open = std::make_shared<PW::GameContent>(*ShippedContent());
+    open->arenas[0].floor.reset();
+    const Vec3 fallen{asked.x, open->arenas[0].killHeight - 1.0F, asked.z};
+    const auto [kept, saidKept] = began(object_fps_pvp::sim::SpawnPoint{fallen, 0.0F}, open);
+    CHECK_MESSAGE((near(kept.feet, spawn) && saidKept.moved), "[pvp-play-start-no-room] not under the kill height");
+
+    const auto [usual, saidUsual] = began(std::nullopt);
+    CHECK(near(usual.feet, spawn));
+    CHECK_MESSAGE((saidUsual.at && near(*saidUsual.at, spawn) && !saidUsual.moved), "[pvp-play-start] nothing asked, nothing moved");
+}
+
+TEST_CASE("world: where a Local World's player is asked to begin is in its digest, every number of it") {
+    const auto hashed = [](const std::optional<object_fps_pvp::sim::SpawnPoint>& start) {
+        K::Hasher h;
+        HashValue(h, PW::LocalSpawn{1, start});
+        return std::vector<std::byte>(h.Data().begin(), h.Data().end());
+    };
+    const auto asked = hashed(object_fps_pvp::sim::SpawnPoint{{1.0F, 2.0F, 3.0F}, 4.0F});
+    CHECK_MESSAGE((asked != hashed(std::nullopt)), "[pvp-play-start-digest] asked or not");
+    CHECK_MESSAGE((asked != hashed(object_fps_pvp::sim::SpawnPoint{{1.5F, 2.0F, 3.0F}, 4.0F})), "[pvp-play-start-digest] x");
+    CHECK_MESSAGE((asked != hashed(object_fps_pvp::sim::SpawnPoint{{1.0F, 2.5F, 3.0F}, 4.0F})), "[pvp-play-start-digest] y");
+    CHECK_MESSAGE((asked != hashed(object_fps_pvp::sim::SpawnPoint{{1.0F, 2.0F, 3.5F}, 4.0F})), "[pvp-play-start-digest] z");
+    CHECK_MESSAGE((asked != hashed(object_fps_pvp::sim::SpawnPoint{{1.0F, 2.0F, 3.0F}, 4.5F})), "[pvp-play-start-digest] the way it faces");
+}
+
 TEST_CASE("world: a Local World's player of a kind with parts of their own HP has them whole") {
     auto content = std::make_shared<PW::GameContent>(*ShippedContent());
     PartOf(PlayerKindOf(*content), "leg").maximumHp = 30'000;
@@ -68,6 +147,62 @@ TEST_CASE("world: a Local World's player of a kind with parts of their own HP ha
     const PW::PartHealth* health = GameWorld(*product).Get<PW::PartHealth>(player);
     REQUIRE_MESSAGE(health != nullptr, "[lt-local-spawn-whole]");
     CHECK_MESSAGE((health->hp == std::vector<std::uint32_t>{0, 0, 30'000, 0}), "[lt-local-spawn-whole]");
+}
+
+TEST_CASE("world: a Local World brings out its scene's monsters, and its player kills one") {
+    auto content = std::make_shared<PW::GameContent>(*ShippedContent());
+    std::string error;
+    auto scene = PW::ParseScene(R"({"version": 1, "id": "room", "objects": [{"id": 701, "set": "monsters",
+        "data": {"at": [5, 0, 6.3], "yaw": 3.14159265, "spawn": "hooded_spirit"}}]})",
+                                content->kinds, PW::SceneTables{PW::ItemTables{content->weapons, content->items}, content->loot, content->monsterSpawns}, error);
+    REQUIRE_MESSAGE(scene.has_value(), error);
+    content->scenes[0] = std::move(*scene);
+    auto product = BuildLocal(0, 9, {}, content);
+    K::World& world = GameWorld(*product);
+    const auto run = [&](const int frames, const bool punch) {
+        for (int i = 0; i < frames; ++i) {
+            if (const K::EntityId player = PlayerOf(world, 9)) {
+                PW::PlayerInput input{.pitch = 0.4F, .present = 1};
+                input.Hold(PW::kHoldReady, true);
+                input.Press(PW::kPressFire, punch);
+                world.Insert(player, input);
+            }
+            REQUIRE(static_cast<bool>(product->RunFrame()));
+        }
+    };
+    run(10, false);
+    const std::vector<K::EntityId> monsters = world.Keys<PW::MonsterBody>();
+    REQUIRE_MESSAGE(monsters.size() == 1, "[mb-local] it is there");
+    world.GetMut<PW::MonsterHealth>(monsters.front())->hp = 1;
+    run(1, true);
+    CHECK_MESSAGE(!world.Get<PW::MonsterHealth>(monsters.front())->Alive(), "[mb-local] a punch kills it");
+    CHECK_MESSAGE(world.Get<PW::MonsterHealth>(monsters.front())->killer == PlayerOf(world, 9), "[mb-local]");
+    run(64 * 3 + 2, false);
+    CHECK_MESSAGE(world.Keys<PW::MonsterBody>().empty(), "[mb-local] and it goes");
+}
+
+TEST_CASE("world: a Local World's monster hunts its player and strikes it") {
+    auto content = std::make_shared<PW::GameContent>(*ContentAsShipped());
+    std::string error;
+    auto scene = PW::ParseScene(R"({"version": 1, "id": "room", "objects": [{"id": 701, "set": "monsters",
+        "data": {"at": [5, 0, 10], "yaw": 3.14159265, "spawn": "hooded_spirit"}}]})",
+                                content->kinds, PW::SceneTables{PW::ItemTables{content->weapons, content->items}, content->loot, content->monsterSpawns}, error);
+    REQUIRE_MESSAGE(scene.has_value(), error);
+    content->scenes[0] = std::move(*scene);
+    auto product = BuildLocal(0, 9, {}, content);
+    K::World& world = GameWorld(*product);
+    // It stands and does nothing but be ready.
+    PW::PlayerInput ready{.present = 1};
+    ready.Hold(PW::kHoldReady, true);
+    for (int step = 0; step < 64 * 5; ++step) {
+        if (const K::EntityId player = PlayerOf(world, 9)) world.Insert(player, ready);
+        REQUIRE(static_cast<bool>(product->RunFrame()));
+    }
+    const K::EntityId player = PlayerOf(world, 9);
+    REQUIRE(player != 0);
+    CHECK_MESSAGE(world.Get<PW::PlayerCombat>(player)->hp < 100'000U, "[ms-local]");
+    REQUIRE(world.Get<PW::HitLog>(player)->Last() != nullptr);
+    CHECK_MESSAGE(world.Get<PW::HitLog>(player)->Last()->attacker == world.Keys<PW::MonsterBody>().front(), "[ms-local]");
 }
 
 TEST_CASE("world: a Local World's spawn index wraps around the arena's spawns") {

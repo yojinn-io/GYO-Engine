@@ -1,0 +1,1 @@
+{"version": 4, "id": "nailer", "name": {"line": "item.nailer.name", "text": "ネイラー"}, "slots": ["weapon", "pack"], "weapon": "nailer/weapon.json", "ground": {"size": [0.4, 0.1, 0.2]}}

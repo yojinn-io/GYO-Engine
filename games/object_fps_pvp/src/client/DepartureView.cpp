@@ -106,9 +106,10 @@ K::SystemResult ClosePages(K::Res<DeparturePhase> phase, K::ResMut<GamePageReque
     return {};
 }
 
-// The cutscene's camera, off until a cutscene plays: the world camera's projection and clear colour, letterboxed by the
+// The cutscene's camera, off until a cutscene plays: the world camera's projection, clear colour and sky, letterboxed by the
 // timeline (camera.letterbox), seeing no layer until the game shows (RenderLayers 0, as the other cameras).
-void PutCutsceneCamera(K::World& world, const C::Projection& projection, const R::ClearColorConfig& clear) {
+void PutCutsceneCamera(K::World& world, const C::Projection& projection, const R::ClearColorConfig& clear,
+                       const std::optional<R::Skybox>& sky) {
     const T::Transform at{};
     world.Insert(kCutsceneCamera, at);
     world.Insert(kCutsceneCamera, T::GlobalTransform{T::ToMatrix(at)});
@@ -122,7 +123,22 @@ void PutCutsceneCamera(K::World& world, const C::Projection& projection, const R
     world.Insert(kCutsceneCamera, C::ComputedCamera{});
     world.Insert(kCutsceneCamera, C::CameraView{});
     world.Insert(kCutsceneCamera, clear);
+    if (sky) world.Insert(kCutsceneCamera, *sky);
     world.Insert(kCutsceneCamera, C::Letterbox{});
+    // Around the letterboxed picture the window has the first camera's clear colour as it is, and the picture has its own
+    // through the brightness (SettingsInForce.hpp). So a camera of the world's kind goes first, over the whole window: it
+    // sees no layer (RevealUnderCover leaves it so) and has only its clear colour, the picture's, through the same.
+    world.Insert(kCutsceneSurround, at);
+    world.Insert(kCutsceneSurround, T::GlobalTransform{T::ToMatrix(at)});
+    world.Insert(kCutsceneSurround, R::RenderLayers{0});
+    camera.order = -1;
+    world.Insert(kCutsceneSurround, camera);
+    world.Insert(kCutsceneSurround, C::Camera3d{});
+    world.Insert(kCutsceneSurround, C::CameraTarget{});
+    world.Insert(kCutsceneSurround, projection);
+    world.Insert(kCutsceneSurround, C::ComputedCamera{});
+    world.Insert(kCutsceneSurround, C::CameraView{});
+    world.Insert(kCutsceneSurround, clear);
 }
 
 // Enter InCutscene: the gate bound and the timeline put on the cutscene's player from its start (revision 3, V2 A: the
@@ -140,6 +156,7 @@ K::SystemResult BeginCutscene(K::Res<ClientView> sim, K::Res<WA::AssetView> view
     player.timeline = run->timeline;
     commands.Insert(kCutscenePlayer, std::move(player));
     if (auto camera = cameras.GetMut<C::Camera>(kCutsceneCamera)) camera->active = true;
+    if (auto surround = cameras.GetMut<C::Camera>(kCutsceneSurround)) surround->active = true;
     eyes.ForEach([&cameras](const K::EntityId eye, const EyeCamera&) {
         if (auto camera = cameras.GetMut<C::Camera>(eye); camera && camera.Read().active) camera->active = false;
     });
@@ -155,7 +172,7 @@ K::SystemResult RunCutscene(K::Res<GamePageState> page, K::Res<CutscenePlayback>
                             K::ResMut<CutsceneSkip> skip, K::ResMut<DepartureRequest> request) {
     auto player = players.GetMut<WTL::TimelinePlayer>(kCutscenePlayer);
     if (!player) return {};
-    const bool paused = playback->stopsOnPause && page->Current() == GamePage::Paused;
+    const bool paused = playback->stopsOnPause && HoldsSoloGame(page->Current());
     if (player.Read().playhead.paused != paused) player->playhead.paused = paused;
     const bool offered = !player.Read().playhead.finished && view->Ready(std::vector<WA::UntypedHandle>{next->handle}).complete;
     if (skip.Read().offered != offered) skip->offered = offered;
@@ -274,7 +291,7 @@ void PrepareDepartureView(K::World& world, DepartureViewSetup setup) {
     CutsceneAssets assets;
     const WA::AssetRequests& requests = *world.Resource<WA::AssetRequests>();
     for (const std::string& id : setup.timelines) assets.timelines.emplace(id, requests.Load<TL::Timeline>(A::AssetId(id)));
-    PutCutsceneCamera(world, setup.projection, setup.clear);
+    PutCutsceneCamera(world, setup.projection, setup.clear, setup.sky);
     // The cutscene's player, its camera bound from the start; BeginCutscene binds the gate and gives it the timeline.
     WTL::TimelineBindings bindings;
     bindings.Set(std::string(kCutsceneCameraBinding), kCutsceneCamera);

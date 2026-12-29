@@ -4,11 +4,13 @@
 // and hitbox.json, and the table of them (characters/characters.json). What every kind has is here, with no model needed;
 // the model and its animation are the rig's (character/CharacterRig.hpp), which a kind may go without.
 
+#include "object_fps_pvp/data/Refusal.hpp"
 #include "object_fps_pvp/sim/BodyParts.hpp"
 #include "object_fps_pvp/sim/BodySize.hpp"
 #include "object_fps_pvp/sim/CharacterStats.hpp"
 #include "object_fps_pvp/sim/CombatRules.hpp"
 #include "object_fps_pvp/sim/ItemDefinition.hpp"
+#include "object_fps_pvp/sim/MeleeAttack.hpp"
 #include "object_fps_pvp/sim/MovementAbility.hpp"
 #include "object_fps_pvp/sim/WeaponRules.hpp"
 
@@ -50,6 +52,20 @@ struct HitShapeDefinition final {
     float radius = 0.0F;
 };
 
+// An upright capsule on the entity's own axis, in world units from where it stands: a turn of the entity leaves it as it
+// is.
+struct UprightCapsule final {
+    // The ends of its middle line.
+    float bottom = 0.0F;
+    float top = 0.0F;
+    float radius = 0.0F;
+};
+
+// One around all of the shapes, boxes on the entity (at least one), wherever the entity stands and faces: a ray that
+// misses it meets none of them (monster-body declaration 4.3). A little wider than they are, so that no rounding of a
+// placed shape reaches past it.
+[[nodiscard]] UprightCapsule EnclosingCapsule(const std::vector<HitShapeDefinition>& boxes);
+
 // A kind's hit shapes as hitbox.json gives them.
 struct HitShapes final {
     std::vector<HitShapeDefinition> shapes;
@@ -73,7 +89,7 @@ struct CharacterDefinition final {
     std::string name;
     // The body it plays with (character.json's body): collision, shots, the camera, and its model's scale.
     sim::BodySize bodySize;
-    // What its legs can do (character.json's movement): the speeds and the jump, under the world's gravity. nullopt: it
+    // What its legs can do (character.json's movement): the speeds, the jump and the step, under the world's gravity. nullopt: it
     // does not move.
     std::optional<sim::MovementAbility> movementAbility;
     // Its base values and its parts (character.json's health) and its equipment slots, in order (character.json's
@@ -81,6 +97,8 @@ struct CharacterDefinition final {
     sim::CharacterStats stats;
     sim::BodyParts parts;
     std::vector<sim::EquipmentSlot> equipmentSlots;
+    // The blows it deals with its own body (character.json's attacks; none: it deals none).
+    std::vector<sim::MeleeAttack> attacks;
     // The weapon it fights with when its hand holds no item (character.json's default_weapon: a weapon file, relative
     // to weapons/ as the weapon table names it; the table resolves it, world::LoadGameContent; empty: none). It is no
     // item: no entity, no slot.
@@ -91,6 +109,8 @@ struct CharacterDefinition final {
     // Without a model: the color of each part's shapes, in the parts' order (sim::ParseBlockColors). Empty: it has one.
     std::vector<Math::Vec3> blocks;
     std::vector<HitShapeDefinition> hitShapes;
+    // Around the hit shapes (EnclosingCapsule). nullopt: a kind with a model, whose pose moves them.
+    std::optional<UprightCapsule> enclosing;
     // The hit shape the name over its head hangs from (HitShapes::label).
     std::optional<std::size_t> labelShape;
     // Its model and what animates it (nullptr: a kind without a model, whose shapes all hang on the entity).
@@ -101,12 +121,13 @@ struct CharacterDefinition final {
 // (monster-body declaration 4.4).
 inline constexpr double kLeastRemainsSeconds = 0.5;
 
-// Reads a character.json (version 9) but for its model: all of a CharacterDefinition save its name, its hit shapes and
+// Reads a character.json (version 11) but for its model: all of a CharacterDefinition save its name, its hit shapes and
 // its rig. player: whether it is the kind the players play. nullopt with error: another version; the body, the movement
-// (absent: it does not move) or the health not read (sim::ParseBodySize, ParseMovementAbility, ParseHealth); some of the
-// members of a model (model_asset_id, animation_profile_asset_id, bone_masks_asset_id, animation_binding) without the
-// others; blocks with a model, or neither (sim::ParseBlockColors); for the players' kind, blocks or remains_seconds, no
-// equipment slots or no default weapon; for another, no remains_seconds or one under kLeastRemainsSeconds.
+// (absent: it does not move), the attacks (absent: it has none) or the health not read (sim::ParseBodySize,
+// ParseMovementAbility, ParseAttacks, ParseHealth); some of the members of a model (model_asset_id,
+// animation_profile_asset_id, bone_masks_asset_id, animation_binding) without the others; blocks with a model, or neither
+// (sim::ParseBlockColors); for the players' kind, blocks, remains_seconds or attacks, no equipment slots or no default
+// weapon; for another, no remains_seconds or one under kLeastRemainsSeconds.
 [[nodiscard]] std::optional<CharacterDefinition> ParseCharacter(std::string_view text, bool player, std::string& error);
 
 // The kinds of character of the game (characters/characters.json, sim::ParseCharacterList), each by its place in the list.
@@ -122,9 +143,12 @@ struct CharacterTable final {
 };
 
 // Reads every kind of the list under root (the game's asset directory), with how a kind with a model holds each of the
-// weapons (LoadCharacterRig). nullopt with error naming the kind, the file and what was wrong: the list, a character.json
+// weapons (LoadCharacterRig). nullopt with refusal, of the list, a weapon or a kind's folder: a character.json
 // (ParseCharacter), a rig or a hitbox.json not read, or a kind without a model with a shape that is not a box (only
 // boxes are drawn).
+[[nodiscard]] std::optional<CharacterTable> LoadCharacters(const std::string& root, const std::vector<sim::WeaponDefinition>& weapons,
+                                                           data::FileRefusal& refusal);
+// ... with error: the refusal's path under root, and its detail.
 [[nodiscard]] std::optional<CharacterTable> LoadCharacters(const std::string& root, const std::vector<sim::WeaponDefinition>& weapons,
                                                            std::string& error);
 

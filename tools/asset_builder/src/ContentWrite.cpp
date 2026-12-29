@@ -5,7 +5,6 @@
 
 #include "engine/asset/ContentPath.hpp"
 
-#include <algorithm>
 #include <utility>
 
 namespace asset_builder::detail {
@@ -22,43 +21,7 @@ std::string Join(const std::vector<std::string>& paths) {
 
 } // namespace
 
-Asset::Content WithoutEntries(const Asset::Content& content, const std::span<const std::string> removals) {
-    Asset::Content left = content;
-    for (Asset::Catalog& catalog : left.catalogs) {
-        std::erase_if(catalog.assets, [&](const Asset::CatalogEntry& entry) {
-            return std::find(removals.begin(), removals.end(), entry.id.Text()) != removals.end();
-        });
-    }
-    return left;
-}
-
-Result<CatalogPlan> PlanCatalogEdits(const Asset::Content& content, const std::span<const RegistrationRequest> requests,
-                                     const std::span<const std::string> removals) {
-    CatalogPlan plan;
-    plan.planned = WithoutEntries(content, removals);
-    for (const RegistrationRequest& request : requests) {
-        // Against what the requests before it leave, so an entry one moves away no longer holds its old path.
-        auto planned = PlanRegistration(plan.planned, request);
-        if (!planned) return Base::Err(std::move(planned).error());
-        Asset::Catalog& catalog = plan.planned.catalogs[planned->catalog];
-        catalog = PlannedCatalog(catalog, request);
-        plan.registrations.push_back(std::move(planned).value());
-    }
-    for (std::size_t catalog = 0; catalog < content.catalogs.size(); ++catalog) {
-        const Asset::Catalog& planned = plan.planned.catalogs[catalog];
-        if (planned == content.catalogs[catalog]) continue; // nothing to change: the file is left as it is
-        auto text = Asset::WriteCatalog(planned, Asset::CatalogLayout::Lines);
-        if (!text) {
-            return Base::Err(Error::Make(ErrorCode::InvalidCatalog, "the catalog cannot be written",
-                                         content.manifest.catalogs[catalog] + ": " + Base::Describe(text.error())));
-        }
-        plan.edits.push_back({catalog, std::move(text).value()});
-    }
-    return plan;
-}
-
-Result<std::vector<std::string>> WriteContent(const std::string& root, const Asset::Content& content,
-                                              const std::span<const FileWrite> files,
+Result<std::vector<std::string>> WriteContent(const std::string& root, const std::span<const FileWrite> files,
                                               const std::span<const CatalogEdit> edits,
                                               const std::span<const std::string> deletions, const Asset::Content& planned,
                                               const FileWrite* const last) {
@@ -76,7 +39,7 @@ Result<std::vector<std::string>> WriteContent(const std::string& root, const Ass
         if (auto done = write(file.contentPath, file.bytes); !done) return Base::Err(std::move(done).error());
     }
     for (const CatalogEdit& edit : edits) {
-        if (auto done = write(content.manifest.catalogs[edit.catalog], AsBytes(edit.text)); !done) {
+        if (auto done = write(edit.contentPath, AsBytes(edit.text)); !done) {
             return Base::Err(std::move(done).error());
         }
     }

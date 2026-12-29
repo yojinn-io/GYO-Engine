@@ -2751,6 +2751,17 @@ TEST_CASE("render_extract: DepthOfField alone gives a 3D camera a picture; on a 
                   "[dof-world-msaa-skipped] Msaa: no depth of field (SDL samples no multisampled depth), counted");
 
     game.Remove<R::Msaa>(2);
+    for (const bool slanted : {true, false}) {
+        C::PerspectiveProjection projection;
+        projection.nearClipPlane = M::Plane{slanted ? M::Vec3{0.28F, 0.0F, 0.96F} : M::Vec3{0.0F, 0.0F, 1.0F}, 1.0F};
+        game.Insert(2, C::Projection{projection});
+        Frames(*p);
+        camera = ExtractedOf(*p, 2);
+        REQUIRE(camera != nullptr);
+        CHECK_MESSAGE((camera->depthOfField.has_value() != slanted && camera->depthOfFieldSkipped == slanted && status->DepthOfFieldSkipped() == (slanted ? 1U : 0U)),
+                      "[dof-world-near-plane] a slanted nearClipPlane: not drawn, counted; one across the view: drawn");
+    }
+
     game.Remove<C::Camera3d>(2);
     game.Insert(2, C::Camera2d{});
     Frames(*p);
@@ -2916,4 +2927,172 @@ TEST_CASE("render_extract: world_render keeps the meshes' frame before for a cam
         CHECK_MESSAGE((prepass->instances[0].world.values[12] == 1.0F && prepass->previousInstances[0].world.values[12] == 0.0F),
                       "[mb-world-previous-extracted] its prepass takes the frame before's place (not only for TAA)");
     }
+}
+
+// ---- A drawable shows what a camera draws (ImageRef's CameraTarget; ExtractedCamera::undrawnTargets)
+
+namespace {
+
+// A World with a camera 1 (order 0) on the main target and a camera 2 of this order on a target of 64 x 32, both seeing
+// the mesh 3, which shows that target with the screen texture material.
+struct Monitor final {
+    std::unique_ptr<O::Product> product = Make(Render({"entity_ids", "render_world", "camera_render", "sprite_render", "mesh_render"}));
+    C::CameraTarget target{};
+
+    explicit Monitor(const std::int32_t order) {
+        K::World& game = World();
+        game.ResourceMut<C::CameraTargetSizes>()->Set(C::kMainTarget, C::TargetSize{{64, 32}, 1.0F});
+        target = game.ResourceMut<R::RenderTargets>()->Create(R::SourceTargetDesc{R::TargetSize{64, 32}});
+        Camera3dAt(game, 1);
+        Camera3dAt(game, 2);
+        C::Camera second;
+        second.order = order;
+        game.Insert(2, second);
+        game.Insert(2, target);
+        R::Mesh3d mesh;
+        mesh.model = HeldTriangle(1.0F);
+        game.Insert(3, mesh);
+        Show(R::ScreenTextureMaterial(target));
+        Place(game, 3, 0.0F, 0.0F, 0.0F);
+    }
+    [[nodiscard]] K::World& World() const { return GameOf(*product); }
+    [[nodiscard]] K::World& Drawn() const { return product->World("Render").GetWorld(); }
+    void Show(R::Material3d material) const { World().Insert(3, R::MeshMaterial3d{std::make_shared<const R::Material3d>(std::move(material)), {}}); }
+    // The render target made for the source's; none: TextureId{}.
+    [[nodiscard]] R::TextureId Texture() const {
+        const R::TextureId* made = Drawn().Resource<R::TargetTextures>()->Find(target);
+        return made != nullptr ? *made : R::TextureId{};
+    }
+    // How many draws of the last frame on on sample the target; a frame that would break RP-3 fails the case.
+    [[nodiscard]] std::size_t Shown(const std::optional<R::TextureId> on = std::nullopt) const {
+        const Seen& frame = seen.back();
+        CHECK_MESSAGE(!Unwritten(frame.all, frame.retained, *Drawn().Resource<R::RenderTextures>()), "[ct-rp3] nothing samples a target without a picture");
+        std::size_t draws = 0;
+        for (const R::RenderPass& pass : frame.all) {
+            if (const auto* p3 = std::get_if<R::Pass3D>(&pass); p3 != nullptr && p3->target == on) {
+                for (const R::Draw3D& draw : p3->draws) draws += p3->materials[draw.material].textures == std::vector<R::TextureId>{Texture()} ? 1 : 0;
+            } else if (const auto* p2 = std::get_if<R::Pass2D>(&pass); p2 != nullptr && p2->target == on) {
+                for (const R::Draw2D& draw : p2->draws) draws += draw.texture == Texture() ? 1 : 0;
+            }
+        }
+        return draws;
+    }
+};
+
+} // namespace
+
+TEST_CASE("render_extract: a mesh shows a camera's picture once an earlier camera drew it this frame, not on the picture itself") {
+    const Monitor before(-1);
+    Frames(*before.product);
+    REQUIRE(before.Texture() != R::TextureId{});
+    CHECK_MESSAGE(before.Shown() == 1, "[ct-shown] the main camera draws the mesh with the target's texture, in the first frame");
+    CHECK_MESSAGE(before.Shown(before.Texture()) == 0, "[ct-not-on-itself] the camera of the picture does not draw it on itself");
+
+    const Monitor after(1);
+    Frames(*after.product, 2);
+    CHECK_MESSAGE(after.Shown() == 0, "[ct-order] drawn after the main camera: no picture for it, not drawn");
+}
+
+TEST_CASE("render_extract: the picture of a camera that does not clear is shown from the frame after it first drew") {
+    const Monitor c(-1);
+    K::World& game = c.World();
+    game.Insert(2, R::ClearColorConfig{R::ClearColorConfig::Mode::None, {}});
+    // Something of its own to draw: the mesh that shows its picture is not drawn on it.
+    R::Mesh3d mesh;
+    mesh.model = HeldTriangle(1.0F);
+    game.Insert(4, mesh);
+    Place(game, 4, 0.0F, 0.0F, 0.0F);
+    Frames(*c.product);
+    CHECK_MESSAGE(c.Shown() == 0, "[ct-no-clear] an earlier camera that does not clear may leave its target without a picture");
+    Frames(*c.product);
+    CHECK_MESSAGE((c.Shown() == 1 && PassesOn(seen.back().all, c.Texture()) > 0), "[ct-no-clear-next] what is there is a frame's picture, drawn over again");
+}
+
+TEST_CASE("render_extract: a camera's picture stays when the camera is gone and its target is not") {
+    const Monitor c(-1);
+    Frames(*c.product);
+    REQUIRE(c.Shown() == 1);
+    c.World().Despawn(2);
+    Frames(*c.product);
+    CHECK_MESSAGE((c.Shown() == 1 && Retains(seen.back(), c.Texture())), "[ct-camera-gone] no camera names the target: its last picture stands");
+}
+
+TEST_CASE("render_extract: a second camera on a target does not draw the target's own picture on it") {
+    const Monitor c(-2);
+    K::World& game = c.World();
+    Camera3dAt(game, 5, -1);
+    game.Insert(5, R::ClearColorConfig{R::ClearColorConfig::Mode::None, {}});
+    game.Insert(5, c.target);
+    Frames(*c.product);
+    REQUIRE(ExtractedOf(*c.product, 5) != nullptr);
+    CHECK_MESSAGE(c.Shown(c.Texture()) == 0, "[ct-own-target] an earlier camera drew it, but this one draws on it");
+    CHECK_MESSAGE(c.Shown() == 1, "[ct-shown] the main camera after both shows it");
+}
+
+TEST_CASE("render_extract: a camera's picture is shown while its target is retained; not before the first one, nor once the target is let go") {
+    const Monitor c(-1);
+    C::Camera off;
+    off.order = -1;
+    off.active = false;
+    c.World().Insert(2, off);
+    Frames(*c.product, 2);
+    CHECK_MESSAGE(c.Shown() == 0, "[ct-never-drawn] a camera that never drew: the mesh is not drawn");
+    off.active = true;
+    c.World().Insert(2, off);
+    Frames(*c.product);
+    CHECK_MESSAGE(c.Shown() == 1, "[ct-shown] once it draws");
+    off.active = false;
+    c.World().Insert(2, off);
+    Frames(*c.product);
+    CHECK_MESSAGE((c.Shown() == 1 && Retains(seen.back(), c.Texture())), "[ct-retained] its last picture stays while the target is retained");
+    c.World().Insert(2, C::kMainTarget);
+    c.World().ResourceMut<R::RenderTargets>()->Release(c.target);
+    Frames(*c.product);
+    CHECK_MESSAGE((c.Texture() == R::TextureId{} && Draws3d() == 0), "[ct-let-go] no live target: not drawn");
+}
+
+TEST_CASE("render_extract: a sprite shows a camera's picture at its target's size, under the same rule") {
+    const Monitor c(-1);
+    K::World& game = c.World();
+    Camera2dAt(game, 1);
+    game.Remove<C::Camera3d>(1);
+    R::Sprite sprite;
+    sprite.image = c.target;
+    game.Insert(4, sprite);
+    Place(game, 4, 0.0F, 0.0F, 0.0F);
+    Frames(*c.product);
+    REQUIRE_MESSAGE(c.Shown() == 1, "[ct-sprite] drawn with the target's texture");
+    const auto* items = c.Drawn().Resource<R::Extracted2dItems>();
+    REQUIRE(items->items.size() == 1);
+    float width = 0.0F;
+    float height = 0.0F;
+    for (const auto& a : items->items[0].vertices) {
+        for (const auto& b : items->items[0].vertices) {
+            width = std::fmax(width, a.position.x - b.position.x);
+            height = std::fmax(height, a.position.y - b.position.y);
+        }
+    }
+    CHECK_MESSAGE((width == 64.0F && height == 32.0F), "[ct-sprite-size] 64 x 32");
+    C::Camera off;
+    off.order = 1;
+    game.Insert(2, off);
+    Frames(*c.product);
+    CHECK_MESSAGE(c.Shown() == 0, "[ct-sprite-order] its camera after the sprite's: not drawn");
+}
+
+TEST_CASE("render_extract: a camera's picture asked decoded by a material, or as a sky, is refused and told") {
+    const Monitor c(-1);
+    R::Material3d decoded = R::UnlitMaterial(c.target);
+    decoded.textures[0].format = R::TextureFormat::Rgba8UnormSrgb;
+    c.Show(decoded);
+    R::Skybox sky;
+    sky.image = c.target;
+    c.World().Insert(1, sky);
+    Frames(*c.product, 2);
+    const auto* status = std::as_const(c.product->Buffer()).Find<GYO::Engine::MeshRender::MeshRenderStatus>();
+    REQUIRE(status != nullptr);
+    CHECK_MESSAGE((c.Shown() == 0 && status->Materials().materialsRefused == 1), "[ct-decoded-refused] not drawn, told through MeshRenderStatus");
+    const auto* images = c.Drawn().Resource<R::RenderImages>();
+    CHECK_MESSAGE((!ExtractedOf(*c.product, 1)->skybox && images->Refused() == 1 && !images->LastRefusal().empty()),
+                  "[ct-sky-refused] no sky; counted once, not every frame");
 }

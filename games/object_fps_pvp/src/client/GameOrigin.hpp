@@ -30,20 +30,23 @@ struct GameOrigin final {
     // Whether the game takes the carried items from the save (the stage's entry rules), and so writes back what the
     // player has when it ends: not, it neither reads nor hands in, nor writes the save in any way.
     bool takesCarried = false;
+    // Whether it is in the player's record (world::CountsInRecord). Multiplayer: of the stage played (EntryLeg::counted, noted
+    // as the leg is reached: what is written later may come once the player is on another).
+    bool counts = false;
     // Whether the player wears a copy of the save's carried items (the same rules): the save is read and never written back.
     bool wearsCarried = false;
     std::string expedition;  // the screen's (ScreenChange::expedition): the single player's room comes back to it
     std::size_t leg = 0;     // single player: the leg of that expedition (ScreenChange::leg)
     bool afterMulti = false;  // single player: come from a multiplayer game (ScreenChange::afterMulti)
-    // Whether the arena's scene has an extraction point: a single player who leaves by the pause then takes nothing out
-    // (without one, the pause is the only way out, and does).
-    bool extraction = false;
     std::optional<GYO::Engine::Net::NetConnectTarget> connect;  // the screen's (ScreenChange::connect): the game again on another arena
     std::shared_ptr<const world::GameContent> game;  // the arenas and team rules this Client has
     world::HandInSeconds handIn;
     std::uint64_t user = 0;
     std::string gateway;
     std::optional<double> holdSeconds;
+    // Whether the team goes on together after a round (sim::AfterExtractRules::Waits): a player cut off with nothing in the
+    // save joins the Match again too.
+    bool staysTogether = false;
     world::ReconnectSeconds reconnect;
     std::optional<ResumeState> resume;
     ScreenChange afterStart;

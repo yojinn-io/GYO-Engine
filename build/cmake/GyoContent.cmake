@@ -164,15 +164,24 @@ function(_gyo_content_target name python arguments depends)
     endif()
 endfunction()
 
-# bake.json (version 1) of one product: the command that brings its content up to date and the report its assembly
-# writes, so a tool runs it without knowing where cmake is, how the content target is named or where the report goes
-# (asset.zh-Hant.md section 10).
+# A program of the product, by its role: bake.json says where it is.
+function(gyo_record_product_program product role target)
+    set_property(GLOBAL APPEND PROPERTY "GYO_CONTENT_${product}_PROGRAM_ROLES" "${role}")
+    set_property(GLOBAL APPEND PROPERTY "GYO_CONTENT_${product}_PROGRAM_TARGETS" "${target}")
+endfunction()
+
+# bake.json (version 1) of one product: the command that brings its content up to date, the report its assembly
+# writes, and the product's programs, so a tool runs them without knowing where cmake is, how the content target is
+# named or where the report and the programs go (asset.zh-Hant.md section 10).
 function(_gyo_content_bake_file product path report)
     set(command "${CMAKE_COMMAND}" --build "${CMAKE_BINARY_DIR}" --target "gyo_${product}--content")
+    set(only "")
     get_property(multi_config GLOBAL PROPERTY GENERATOR_IS_MULTI_CONFIG)
     if(multi_config)
         list(GET CMAKE_CONFIGURATION_TYPES 0 configuration)
         list(APPEND command --config "${configuration}")
+        # A program is at another path in each configuration, and the file is one: it says the command's.
+        set(only CONDITION "$<CONFIG:${configuration}>")
     endif()
     _gyo_content_json_string("${product}" quoted_product)
     set(document "{\"version\":1,\"command\":[]}")
@@ -185,7 +194,15 @@ function(_gyo_content_bake_file product path report)
         string(JSON document SET "${document}" command ${index} "${quoted}")
         math(EXPR index "${index} + 1")
     endforeach()
-    file(GENERATE OUTPUT "${path}" CONTENT "${document}\n")
+    get_property(roles GLOBAL PROPERTY "GYO_CONTENT_${product}_PROGRAM_ROLES")
+    get_property(targets GLOBAL PROPERTY "GYO_CONTENT_${product}_PROGRAM_TARGETS")
+    if(roles)
+        string(JSON document SET "${document}" programs "{}")
+        foreach(role target IN ZIP_LISTS roles targets)
+            string(JSON document SET "${document}" programs "${role}" "\"$<TARGET_FILE:${target}>\"")
+        endforeach()
+    endif()
+    file(GENERATE OUTPUT "${path}" CONTENT "${document}\n" ${only})
 endfunction()
 
 # Called once every product and Plugin is configured (build/cmake/GyoBuild.cmake).

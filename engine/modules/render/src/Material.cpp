@@ -114,6 +114,14 @@ Material3d UnlitMaterial(ImageRef image, const TextureFilter filter, const Blend
     return material;
 }
 
+Material3d ScreenTextureMaterial(ImageRef image) {
+    Material3d material;
+    material.shader = MaterialShaderOf(ShaderAbi::ShaderName(ShaderAbi::kScreenTextureFragmentSource),
+                                       ShaderAbi::ShaderName(ShaderAbi::kScreenTextureLinearFragmentSource));
+    material.textures.push_back(MaterialTexture{std::move(image)});
+    return material;
+}
+
 std::optional<Material3d> MaterialOf(const Mesh3d& mesh, const MeshMaterial3d* given, const WorldAsset::AssetView* view, bool& fromContent) {
     fromContent = false;
     if (given != nullptr && !given->file.Id().Empty()) {
@@ -238,22 +246,25 @@ std::vector<std::uint8_t> PackParameters(const std::vector<NamedParameter>& para
 }
 
 std::optional<ExtractedMaterial> ExtractMaterial(const Material3d& material, const WorldAsset::AssetView* view, RenderImages& images,
-                                                 RenderTextures& textures, RenderShaders& shaders, MaterialReport& report) {
-    ExtractedMaterial out;
-    out.textures.reserve(material.textures.size());
-    for (const MaterialTexture& texture : material.textures) {
-        ResolvedImage image = ResolveImage(texture.image, texture.filter, view);
-        image.key.format = texture.format;
-        Math::Vec2 size{};
-        const std::optional<TextureId> id = images.Use(image.key, image.data, std::move(image.holder), textures, size);
-        if (!id) return std::nullopt;
-        out.textures.push_back(*id);
-    }
+                                                 RenderTextures& textures, const TargetTextures& targets, RenderShaders& shaders,
+                                                 MaterialReport& report) {
     const auto refuse = [&report](std::string why) -> std::optional<ExtractedMaterial> {
         ++report.materialsRefused;
         report.lastRefusal = std::move(why);
         return std::nullopt;
     };
+    ExtractedMaterial out;
+    out.textures.reserve(material.textures.size());
+    for (const MaterialTexture& texture : material.textures) {
+        // A render target has one format and no sRGB view: its bytes would be taken for light.
+        if (std::holds_alternative<Camera::CameraTarget>(texture.image) && SampledAsLinear(texture.format)) {
+            return refuse("a material asks a camera's picture decoded to linear light; it is sampled as bytes");
+        }
+        Math::Vec2 size{};
+        const std::optional<TextureId> id = TextureOf(texture.image, texture.filter, texture.format, view, images, textures, targets, size);
+        if (!id) return std::nullopt;
+        out.textures.push_back(*id);
+    }
     // A game shader: content, so its misfits with the material are the data's (the backend skips and counts them).
     const ResolvedShader game = ResolveShader(material.shader, view);
     if (!std::holds_alternative<MaterialShader>(material.shader)) {

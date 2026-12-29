@@ -135,7 +135,7 @@
 | `ShadowFilteringMethod::Temporal` | C1 不做 | 要 TAA（D3） | RC-C1-1 |
 | 層數上限照裝置 | 固定 256 | CPU 測試要可重現；256 是 Vulkan 的保證值 | 方向光到不了（40 層），C2 再計數 |
 | 陰影 pass 直接畫進 Depth 32 的 2D array 的層 | 畫在 2D 暫存深度、再複製進只當取樣用的 2D array 的層 | SDL_GPU 3.4 不讓 2D array 當深度目標（`SDL_gpu.c:1346-1348`；CUBE／CUBE_ARRAY 不受限） | 只在 `sdl_gpu` adapter 裡（資料側、shader ABI、比較取樣不變）。代價：每層一次整層複製（2048² 的 32 位元深度＝16 MB，4 層一盞光每幀 64 MB）、每張 array 一張暫存深度。**SDL 解除限制後拿掉**（`RecordPassDepth` 的 array 分支） |
-| 只有方向光的陰影 pipeline 不 clip 深度（`UNCLIPPED_DEPTH_ORTHO`） | 所有 mesh pipeline 都 clamp（**使用者 Q2 A**，2026-12-04） | 三平台一致：SDL 的 `enable_depth_clip` 零初始化即 false（clamp）、預設就是 clamp，D3D12 不論設定一律 clamp（`SDL_gpu.h:1826-1829`）；只給陰影 pass 的話 D3D12 上相機的 pass 仍會 clamp，三平台不一致 | 無；`PassDepth::depthClamp` 不必存在 |
+| 只有方向光的陰影 pipeline 不 clip 深度（`UNCLIPPED_DEPTH_ORTHO`） | 所有 mesh pipeline 都 clamp（**使用者 Q2 A**，2026-12-04） | 三平台一致：SDL 的 `enable_depth_clip` 零初始化即 false（clamp）、預設就是 clamp，D3D12 不論設定一律 clamp（`SDL_gpu.h:1826-1829`）（2026-12-27 更正：D3D12 可以 clip，見第 2.13 節 Q2）；只給陰影 pass 的話 D3D12 上相機的 pass 仍會 clamp，三平台不一致 | 無；`PassDepth::depthClamp` 不必存在 |
 | 混合材質預設投影：一律加 `MAY_DISCARD`（`bevy_pbr/src/render/light.rs:2586-2592`），prepass 丟掉幾乎透明的片段（`pbr_prepass_functions.wesl` 的 `PREMULTIPLIED_ALPHA_CUTOFF = 0.05`）；不投影用 `NotShadowCaster`（`bevy_light/src/lib.rs:264`） | **預設值照 Godot，和 Bevy 相反**（使用者 Q1 A，2026-12-04）：`blend != Opaque` 不投影。Godot 有 alpha 的材質預設不投影（`scene_shader_forward_clustered.cpp:254-259` 的 `casts_shadows()`），要投影由作者開 `depth_prepass_alpha`（`render_forward_clustered.cpp:4328-4333`） | GYO 的陰影 pass 沒有材質的 fragment stage，照 Bevy 會投出實心的影子 | 無；「每個物件投不投影」的開關交作者選，記成 RC-C1-8 |
 | 沒有陰影時仍從 cache 取 1 層、1×1 的 array（`light.rs:1525-1538` 的 `max(1)`） | 一層都不需要時不取；`lighting.shadows` 沒有值，後端綁備用 | 後端本來就有備用貼圖（第 1.2 節第 1 點） | 無 |
 | 陰影貼圖固定 `Depth32Float`（`render/mod.rs:19-20`） | 裝置的深度格式（D32、D24 或 D16，`GPUDevice` 照支援選） | `RenderTargetFormat::Depth` 的既有規則（A1）：後端選、至少 16 位元 | 精度較低的裝置上 bias 可能要調；三平台的 CI 都是 D32 |
@@ -202,7 +202,7 @@
 
 ### 2.9 實作補充（C1，2026-12-03）
 
-1. **`PassDepth::depthClamp` 拿掉**（第 1.2 節第 3 點、第 2.3 節第 5 點）：SDL 的 `SDL_GPURasterizerState::enable_depth_clip` 零初始化是 false＝clamp，B 段以來所有 mesh pipeline 都是 clamp；D3D12 不論設定一律 clamp（`SDL_gpu.h:1826-1829`）。欄位不必存在（AGENTS §2.2）；pipeline 改成明寫，`[gs-clamp]` 在 Lavapipe 上確認近面外的投影物仍投影。
+1. **`PassDepth::depthClamp` 拿掉**（第 1.2 節第 3 點、第 2.3 節第 5 點）：SDL 的 `SDL_GPURasterizerState::enable_depth_clip` 零初始化是 false＝clamp，B 段以來所有 mesh pipeline 都是 clamp；D3D12 不論設定一律 clamp（`SDL_gpu.h:1826-1829`）（2026-12-27 更正：D3D12 可以 clip，見第 2.13 節 Q2）。欄位不必存在（AGENTS §2.2）；pipeline 改成明寫，`[gs-clamp]` 在 Lavapipe 上確認近面外的投影物仍投影。
 2. **`ShadowMapsDropped` 拿掉**（第 2.3 節第 4 點）：方向光最多 `kMaxDirectionalLights`（10）×`kMaxCascadesPerLight`（4）＝40 層，到不了 256，計數永遠是 0；改成 `static_assert`。C2 的聚光共用 array 時才會放不下，屆時加計數。
 3. **2D array 的深度目標**：見第 2.3 節第 8 點與偏離表（使用者選 A）。
 4. **view 的貼圖在 C1 怎麼讀**：DXC 會剝掉沒讀的資源，`standard*.frag` 五格都要讀。C1 只有第 0 格有實值；其他四格照「備用的不改變畫面」讀：點光取樣參考深度 0（`LESS_OR_EQUAL` 永遠為 1）、環境貼圖以黑的 cube 加 0、AO 以白貼圖乘 1。C2～C4 換成各自的式子（`Shadows.hlsli` 的 `PointShadow`、`ViewEnvironment*`、`ViewAmbientOcclusion`）。
@@ -274,11 +274,12 @@
    - 證據：偏離表那一列、第 2.10 節。
    - **答：A**。偏離表那一列改寫成「預設值照 Godot，和 Bevy 相反」（附兩家的檔名與行號）；「每個物件投不投影」的開關記成 RC-C1-8，排在 C2 以後（E0／C4 讓陰影 pass 能讀材質之後）。
 2. **depth clamp 是所有 mesh pipeline 的設定**（純粹 S11）
-   - 機制：SDL 的 `enable_depth_clip` 零初始化即 clamp，D3D12 不論設定一律 clamp（`SDL_gpu.h:1826-1829`）；C1 只是明寫。相機的畫面因此不裁 far 之外的深度（夾在 far）。
+   - 機制：SDL 的 `enable_depth_clip` 零初始化即 clamp，D3D12 不論設定一律 clamp（`SDL_gpu.h:1826-1829`）（2026-12-27 更正：D3D12 可以 clip，見第 2.13 節 Q2）；C1 只是明寫。相機的畫面因此不裁 far 之外的深度（夾在 far）。
    - A（建議）：維持全域 clamp（三平台本來就一致；D3D12 也做不到 clip）。
    - B：做成 `PassDepth` 的屬性、只給陰影 pass；但 D3D12 上相機的 pass 仍會 clamp，三平台不一致。
    - 證據：偏離表、第 2.9 節第 1 點。
    - **答：A**。維持全域 depth clamp。理由：三平台一致，SDL 預設也是 clamp（`SDL_gpu.h:1826-1829`）。
+   - **2026-12-27 更正**（`v8-arch-gyo2-portal-near-clip`，使用者核准）：上面的「D3D12 不論設定一律 clamp」「D3D12 做不到 clip」是錯的前提。`SDL_gpu.h` 那段說的是 clip 之外**還會** clamp（clamp+clip），不是不 clip；SDL 的 D3D12 後端照設定寫 `DepthClipEnable`（`SDL_gpu_d3d12.c:3068`）。所以三平台都能逐 pipeline 選（這是讀原始碼得到的，沒有在 D3D12 上跑過）。陰影 pass 要 clamp 的理由不變；改的是相機：`nearClipPlane` 生效的相機，`Pass3D` 與它的 prepass 裁切（`clipDepth`），其他相機仍 clamp。第 2.3 節末的偏離表、第 2.9 節第 1 點、第 3.7 節第 5 點寫的「一律 clamp」「沒有開關」，都以這一點為準。
 3. **五格 view 貼圖 ABI 的成本**（純粹 B1 剩餘、第二輪 S3、S4、第三輪 S5、S6）
    - 機制：第 1.2 節第 1 點定下「打光的 shader 宣告全部五格或都不宣告」，後端以「取樣器數＝貼圖數＋5」判斷；DXC 會剝掉沒讀的資源，所以 C1 只有陰影一格有生產者時，其他四格每 pixel 仍各讀一次（佔位）、裝置要建得出備用貼圖、內容的材質少給 5 張貼圖會被誤判、暫存器表要手寫 12 組、`Pbr.hlsli` 以巨集切換。
    - A（現狀）：維持五格，C2～C4 填值時換掉佔位。

@@ -1,0 +1,25 @@
+{
+  "schema": "gyo.game_description",
+  "version": 1,
+  "product": "sample",
+  "title": "Sample",
+  "content": "content",
+  "maps": "arenas.json",
+  "player": {"file": "character.json", "height": "body.height", "radius": "body.radius"},
+  "lists": {},
+  "placeable": [
+    {
+      "kind": "crates",
+      "label": {"ja": "箱", "en": "Crate"},
+      "first_id": 1,
+      "at": "at",
+      "yaw": "yaw",
+      "box": {"size": [1, 1, 1], "pivot": [0.5, 0, 0.5], "color": [0.5, 0.4, 0.2]},
+      "against_wall": false,
+      "fields": [
+        {"name": "at", "type": "position", "label": {"ja": "位置", "en": "Position"}, "unit": "m"},
+        {"name": "yaw", "type": "angle", "label": {"ja": "向き", "en": "Direction"}, "initial": 0}
+      ]
+    }
+  ]
+}

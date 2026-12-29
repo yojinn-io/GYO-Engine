@@ -1,6 +1,7 @@
 package rooms
 
 import (
+	"bytes"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -102,5 +103,28 @@ func TestANameHeaderThatIsNotBase64urlIsTheInternalProtocolsFault(t *testing.T) 
 		if status, out := send(route.method, route.path, "not base64!"); status != http.StatusInternalServerError || out["error"] != "invalid_name_header" {
 			t.Fatalf("%s %s with a bad name header: %d %v, want 500 invalid_name_header", route.method, route.path, status, out)
 		}
+	}
+}
+
+func TestARoomIDHasSixDigitsAndIsNoOtherRooms(t *testing.T) {
+	// rand.Int reads three bytes a number here: 0, 0 again, then 1.
+	random := bytes.NewReader([]byte{0, 0, 0, 0, 0, 0, 0, 0, 1})
+	rooms := map[uint64]*room{}
+	first, err := newRoomID(random, rooms)
+	if err != nil || first != 100_000 {
+		t.Fatalf("[room-id-six-digits] the smallest id: %d %v", first, err)
+	}
+	rooms[first] = &room{id: first}
+	second, err := newRoomID(random, rooms)
+	if err != nil || second != 100_001 {
+		t.Fatalf("[room-id-taken] an id a room has was given again: %d %v", second, err)
+	}
+	// The largest offset, 899999 (0x0dbb9f).
+	largest, err := newRoomID(bytes.NewReader([]byte{0x0d, 0xbb, 0x9f}), rooms)
+	if err != nil || largest != 999_999 {
+		t.Fatalf("[room-id-six-digits] the largest id: %d %v", largest, err)
+	}
+	if _, err := newRoomID(bytes.NewReader(nil), rooms); err == nil {
+		t.Fatal("[room-id-no-random] no random bytes gave an id")
 	}
 }

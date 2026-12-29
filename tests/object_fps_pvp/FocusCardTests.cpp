@@ -58,6 +58,8 @@ TEST_CASE("UI lines: the stash's refusals without a placeholder are said as the 
     CHECK_MESSAGE(Say(lines, UiLine::StashNoSlot, {}) == std::optional<std::string>{"空いている枠がありません"}, "[pvp-stash-refusal-lines]");
     CHECK_MESSAGE(Say(lines, UiLine::StashNoRoom, {}) == std::optional<std::string>{"入る場所がありません"}, "[pvp-stash-refusal-lines]");
     CHECK_MESSAGE(Say(lines, UiLine::StashCarriedStage, {}) == std::optional<std::string>{"ここでは使えません"}, "[pvp-stash-refusal-lines]");
+    CHECK_MESSAGE(Say(lines, UiLine::StashUnsettled, {}) == std::optional<std::string>{"前の対戦の持ち物がまだ確定していません。ゲームを起動し直してください"},
+                  "[pvp-stash-refusal-lines]");
 }
 
 TEST_CASE("UI lines: a line left out does not show and is named; a placeholder twice or at the ends is filled each time") {
@@ -101,8 +103,30 @@ TEST_CASE("UI lines: what a lines file may not say is refused, naming it") {
         CHECK_MESSAGE(error.find(named) != std::string::npos, "[pvp-ui-lines-refused] " << error << " names " << named);
     }
     std::string error;
+    // {} names no placeholder: no line has it, whatever others it has.
+    for (std::size_t line = 0; line < kUiLines; ++line) {
+        const std::string id(LineId(static_cast<UiLine>(line)));
+        CHECK_FALSE_MESSAGE(ParseUiLines(LinesText({{id, "{}"}}), error).has_value(), "[pvp-ui-lines-refused] {} in " << id);
+    }
     CHECK_MESSAGE(ParseUiLines(LinesText({{"prompt.pickup", std::string(256, 't')}}), error).has_value(), "[pvp-ui-lines-longest] " << error);
     CHECK_MESSAGE(ParseUiLines(LinesText({}), error).has_value(), "[pvp-ui-lines-left-out] no line is a file too: " << error);
+}
+
+TEST_CASE("UI lines: a holder's line is holder.<its name>, apart from the slots'; no placeholder") {
+    const UiLines lines = Read(LinesText({{"holder.fridge", "冷蔵庫"}, {"slot.fridge", "枠"}}));
+    CHECK_MESSAGE(HolderLabel(lines, "fridge") == std::optional<std::string>{"冷蔵庫"}, "[pvp-holder-line]");
+    CHECK_MESSAGE(SlotLabel(lines, "fridge") == std::optional<std::string>{"枠"}, "[pvp-holder-line] a slot of the same name is another line");
+    CHECK_MESSAGE(!HolderLabel(lines, "chest").has_value(), "[pvp-holder-line] not written: none");
+    const std::vector<std::pair<std::string, std::string>> refused = {
+        {LinesText({{"holder.Fridge", "x"}}), "lines[0]: the line 'holder.Fridge' names no holder"},
+        {LinesText({{"holder.fridge", "{key}"}}), "has no placeholder {key}"},
+        {LinesText({{"holder.fridge", "a"}, {"holder.fridge", "b"}}), "lines[1]: the line 'holder.fridge' is written twice"},
+    };
+    for (const auto& [text, named] : refused) {
+        std::string error;
+        CHECK_FALSE_MESSAGE(ParseUiLines(text, error).has_value(), "[pvp-holder-line] " << text);
+        CHECK_MESSAGE(error.find(named) != std::string::npos, "[pvp-holder-line] " << error);
+    }
 }
 
 TEST_CASE("UI lines: a slot's line is slot.<its name>, of any slot; the shipped file names the character's and the backpack's slots") {

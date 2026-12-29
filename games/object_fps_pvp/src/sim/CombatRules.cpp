@@ -10,9 +10,12 @@ namespace object_fps_pvp::sim {
 
 namespace Math = GYO::Engine::Math;
 
+std::uint32_t ScaledDamage(const std::uint32_t amount, const BodyPart& part, const std::uint32_t most) noexcept {
+    return static_cast<std::uint32_t>(std::min<std::uint64_t>(std::uint64_t{amount} * part.permille / 1000, most));
+}
+
 std::uint32_t ShotDamage(const WeaponRules& weapon, const BodyPart& part) noexcept {
-    const std::uint64_t scaled = std::uint64_t{weapon.shotDamage} * part.permille / 1000;
-    return static_cast<std::uint32_t>(std::min<std::uint64_t>(scaled, weapon.maximumShotDamage));
+    return ScaledDamage(weapon.shotDamage, part, weapon.maximumShotDamage);
 }
 
 Hurting Hurt(const HitPoints& before, const BodyPart* part, const std::uint32_t amount) noexcept {
@@ -42,17 +45,17 @@ Math::Vec3 ViewDirection(const float yaw, const float pitch) noexcept {
     return Math::Normalize(Math::Vec3{std::sin(yaw) * cosinePitch, -std::sin(pitch), std::cos(yaw) * cosinePitch});
 }
 
-ShotOutcome ChooseShotOutcome(const std::optional<WorldHitCandidate> world, const std::span<const PlayerHitCandidate> players,
+ShotOutcome ChooseShotOutcome(const std::optional<WorldHitCandidate> world, const std::span<const BodyHitCandidate> bodies,
                               const float range) noexcept {
     ShotOutcome closest{ShotHitKind::Miss, 0, range, HitPart::None};
     if (world && world->distance <= range) closest = {ShotHitKind::World, world->target, world->distance, HitPart::None};
-    for (const PlayerHitCandidate& candidate : players) {
+    for (const BodyHitCandidate& candidate : bodies) {
         if (candidate.distance > range) continue;
         const bool nearer = candidate.distance < closest.distance;
         const bool tie = candidate.distance == closest.distance &&
                          (closest.kind == ShotHitKind::Miss ||
-                          (closest.kind == ShotHitKind::Player && candidate.player < closest.target));
-        if (nearer || tie) closest = {ShotHitKind::Player, candidate.player, candidate.distance, candidate.part};
+                          (closest.kind == ShotHitKind::Body && candidate.body < closest.target));
+        if (nearer || tie) closest = {ShotHitKind::Body, candidate.body, candidate.distance, candidate.part};
     }
     return closest;
 }

@@ -17,10 +17,13 @@
 
 #include "engine/kernel/Kernel.hpp"
 #include "object_fps_pvp/client/Gateway.hpp"
+#include "object_fps_pvp/client/PlayRequest.hpp"
 #include "object_fps_pvp/client/Save.hpp"
 #include "object_fps_pvp/client/Settings.hpp"
+#include "object_fps_pvp/sim/EntryRules.hpp"
 #include "object_fps_pvp/world/Carried.hpp"
 #include "object_fps_pvp/world/Config.hpp"
+#include "object_fps_pvp/world/RoundReport.hpp"
 
 #include "engine/net/NetService.hpp"
 #include "engine/os/SocketAddress.hpp"
@@ -50,14 +53,32 @@ enum class Screen : std::uint8_t {
 };
 
 // A multiplayer game's entry (save-loadout declaration 6.3 point 1): its request (drawn once, kept for the game), the
-// list it hands in (the save's carried list when the game was entered) and whether the Match's receipt was taken into
-// the save. Only in memory: a Client that crashes loses it, as it loses what it carried.
+// list it hands in (the save's carried list when the game was entered), whether the Match's receipt was taken into
+// the save, whether the save has the entry (written before the first hand-in, until the game is settled or left), and the
+// last leg a receipt was written on (SaveEntry::leg, as the save has it).
 struct EntryCarried final {
     static constexpr bool kInSummary = false;
     std::uint64_t request = 0;
     std::vector<world::CarriedItem> items;
     bool receipt = false;
+    bool inSave = false;
+    std::optional<EntryLeg> leg{};
     friend bool operator==(const EntryCarried&, const EntryCarried&) = default;
+};
+
+// A multiplayer game's deaths of the own player (world::CountDeath on its copy), until they are written with the game's
+// end: those of the leg it last died on, the respawn tick of the last one counted there (a leg's ticks begin anew), and
+// those of the legs before it that are in the record. Only in memory: a Client that crashes loses them.
+struct MultiDeaths final {
+    static constexpr bool kInSummary = false;
+    EntryLeg leg{};
+    std::uint64_t count = 0;
+    std::uint64_t respawnSeen = 0;
+    std::uint64_t earlier = 0;
+    // Those the record takes; those on one leg.
+    [[nodiscard]] std::uint64_t Recorded() const noexcept { return earlier + (leg.counted ? count : 0); }
+    [[nodiscard]] std::uint64_t On(const std::uint32_t world) const noexcept { return leg.world == world ? count : 0; }
+    friend bool operator==(const MultiDeaths&, const MultiDeaths&) = default;
 };
 
 // A ResumeMatch under way (disconnect-keep-seat declaration 4.7), carried by its screens (the "再接続中…" screen and
@@ -66,12 +87,16 @@ struct EntryCarried final {
 // began and how many were made, whether it began when the Client started (then an ended game goes on to
 // ClientStart::afterSplash; else to the lobby), and the connection the game had when it began in the game (its Match,
 // the entry's address; none at the start: the entry's address is read).
+// A player of a team that stays together joins again with nothing in the save too (pvp-extraction-loop declaration 2.5):
+// entry then only says where the game is, and settledIn the raid the player's round was settled in (that Match World's
+// generation; none: in no raid): nothing is handed in there, and a later raid takes a new entry.
 struct ResumeState final {
     SaveEntry entry{};
     std::int64_t spent = 0;
     std::optional<std::int64_t> lastAttempt{};
     std::uint64_t attempts = 0;
     bool atStart = false;
+    std::optional<std::uint32_t> settledIn{};
     std::optional<GYO::Engine::Net::NetConnectTarget> connect{};
 };
 
@@ -83,14 +108,28 @@ struct ResumeState final {
 enum class ResumeVerdict : std::uint8_t { Ended, Retry };
 [[nodiscard]] ResumeVerdict JudgeAttemptEnd(GYO::Engine::Net::DisconnectReason reason, std::string_view detail) noexcept;
 
-// What a single player's round came to (pvp-extraction-loop declaration 2.6), for the box the game shows once the player
-// is back on a leg: how it ended, in the player's words; what the save's carried list was written with (empty: nothing was
-// taken out); the round's deaths; and whether the save was written (or why not).
+// One kind of item on the round's page: how many of it, and how many places it took (a stack is one).
+struct RoundItem final {
+    std::string item;
+    std::uint64_t quantity = 0;
+    std::uint64_t pieces = 0;
+    friend bool operator==(const RoundItem&, const RoundItem&) = default;
+};
+
+// What a round came to (pvp-result-page declaration), for the page the game shows once the player is back on a leg: how
+// it ended, in the player's words for a status line and as its cause; how long it was played and whom it killed; what
+// was taken out, or when it failed what is gone (packs' contents too, a kind once); the round's deaths; whether the save
+// was written, or why not; and whether a failed round left the player what it set out with.
 struct RoundSummary final {
     std::string title;
-    std::vector<world::CarriedItem> items{};
+    world::RoundCause cause = world::RoundCause::Extracted;
+    std::uint32_t seconds = 0;
+    std::uint32_t playersKilled = 0;
+    std::vector<RoundItem> items{};
     std::uint64_t deaths = 0;
     std::string record{};
+    bool recorded = false;
+    bool kept = false;
 };
 
 // A screen to go to and what it needs.
@@ -122,18 +161,20 @@ struct ScreenChange final {
     // SoloGame: what the player enters carrying (the save's carried list, read by EnterSoloGame when the stage takes it;
     // none otherwise).
     std::vector<world::CarriedItem> carried{};
+    // SoloGame: the level editor's request it is played for (client/PlayRequest.hpp): the player begins where it asks and
+    // the game answers it; no game after it does. In ClientStart::afterSplash the rest of the change is made from it once
+    // the content is there (EnterPlay).
+    std::optional<PlayRequest> play{};
     // MultiGame: its entry. Given by a game built again for the same Match (another team rule or arena: LeaveOnEnd) and
     // by ResumeMatch (the entry it joins again); none: entering the screen makes a new one (EnterGame), whose carried
     // list the first hand-in reads from the save (HandIn).
     // ResumeMatch: the game's entry when it came from the game (none: the save's, at the start).
     std::optional<EntryCarried> entry{};
-    // MultiGame, ResumeMatch: the deaths the game counted so far (a game joined again goes on counting), and the respawn
-    // tick of the last one counted (world::CountDeath: the same death is not counted again).
-    std::uint64_t deaths = 0;
-    std::uint64_t deathSeen = 0;
+    // MultiGame, ResumeMatch: the deaths the game counted so far (a game joined again goes on counting).
+    MultiDeaths deaths{};
     // ResumeMatch, and a MultiGame that is its attempt.
     std::optional<ResumeState> resume{};
-    // SoloGame: the round the player comes back from (none: it does not come from one).
+    // SoloGame, MultiGame: the round the player comes back from (none: it does not come from one).
     std::optional<RoundSummary> round{};
 };
 
@@ -154,6 +195,7 @@ struct FrameNotes final {
     std::string endReason{};         // why the last connection ended
     std::string map{};               // why the game's map did not load
     std::string content{};           // why the content did not load (the start screen closes the window)
+    std::string play{};              // why the play the level editor asked for did not begin (the window closes)
 };
 
 // The screen now, the Product's one (O-15). Written only between frames, by ChangeScreen.
@@ -181,8 +223,8 @@ struct ClientStart final {
     std::string settingsPath;
     // The name this player signs in with at the Gateway (PlayerNameCandidate; empty: none).
     std::string name;
-    // Where the start screen goes once the content is loaded and the boot logo has faded (the menu, or --connect's
-    // game).
+    // Where the start screen goes once the content is loaded and the boot logo has faded (the menu, --connect's game or
+    // --play's).
     ScreenChange afterSplash;
     // The content's client/client.json (world/Config.hpp; the program reads it before it starts).
     world::ClientConfig config;
@@ -193,14 +235,20 @@ struct ClientStart final {
 [[nodiscard]] std::optional<GYO::Engine::OS::SocketAddress> ParseMatchAddress(std::string_view text);
 
 // What a room can choose as its map: an installed expedition (world::ExpeditionContent), its id, the name the player
-// reads, the arena and the stage of its first leg, by id, and whether the single player's game on it takes the carried
-// items from the save (the solo rules' entry on that stage: the single player's room reads the save only then).
+// reads (empty where it has none yet: its file repeats the id), the arena and the stage of its first leg, by id, and what the
+// single player's game there does with the save's carried items (the solo rules' entry on that stage).
+// timeLimitSeconds: the time limit of the first of its legs that has one (each leg counts its own, and the first leg may be
+// a safehouse without one; none: no leg has one, or not known). hasExtraction: a leg has a place to evacuate from.
 struct ExpeditionChoice final {
     std::string id{};
     std::string name{};
     std::string arena{};
     std::string stage{};
-    bool soloTakesCarried = false;
+    sim::EntryRules soloEntry{};
+    std::optional<std::uint32_t> timeLimitSeconds{};
+    bool hasExtraction = false;
+    // Some leg of it has the player with what the save carries (its entry takes it or wears it).
+    bool bringsCarried = false;
 };
 
 // A team rule a room can be made with: an installed team rule (world::TeamRulesContent), its id and the name the player reads.
@@ -227,6 +275,8 @@ struct RoomChoices final {
 // A room's map: the installed expedition (one this Client does not have: its id for its name, no arena and no stage --
 // the Match says what it plays).
 [[nodiscard]] ExpeditionChoice ChoiceOf(const std::vector<ExpeditionChoice>& expeditions, std::string_view expedition);
+// A room's number as the player reads it: six digits in two groups ("481 603"); one of another length as it is.
+[[nodiscard]] std::string RoomNumberText(std::uint64_t room);
 // What the player reads for a player (display-name declaration 5.3): the name they signed in with, or "Player <userId>"
 // when they have none. The room and the game's overhead labels show the same words.
 [[nodiscard]] std::string PlayerLabel(std::uint64_t userId, std::string_view name);

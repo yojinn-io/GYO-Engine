@@ -36,9 +36,14 @@ ArenaContent Arena() {
 
 } // namespace
 
+namespace {
+// The players' character as shipped.
+constexpr MovementAbility kShipped{.movementSpeed = 3.0F, .crouchSpeedScale = 0.5F, .jumpSpeed = 4.64758F};
+} // namespace
+
 TEST_CASE("PvP movement rules: a jump peaks at the character's jump under the world's gravity whatever the step") {
-    // The default character under the default world: 0.6 m (the shipped jump, assets.zh-Hant.md 3.2).
-    const Movement movement = MovementOf(MovementAbility{}, MovementRules{});
+    // The shipped character under the shipped world: 0.6 m (assets.zh-Hant.md 3.2).
+    const Movement movement = MovementOf(kShipped, MovementRules{});
     const float jumpHeight = 0.6F;
     for (const double step : {1.0 / 64, 1.0 / 60, 1.0 / 30}) {
         CAPTURE(step);
@@ -175,46 +180,78 @@ TEST_CASE("PvP movement rules: what a movement rules file says and what it refus
 TEST_CASE("PvP movement ability: what a character's movement says and what it refuses") {
     const auto character = [](const std::string& movement) { return R"({"version": 4, "movement": )" + movement + "}"; };
     std::string error;
-    // Its mode alone: the defaults. (A character without a movement does not move: whoever reads the file asks first.)
-    const auto walks = ParseMovementAbility(character(R"({"mode": "walk"})"), error);
+    // What it leaves out it cannot do. (A character without a movement does not move: whoever reads the file asks first.)
+    const auto walks = ParseMovementAbility(character(R"({"mode": "walk", "movement_speed": 2})"), true, error);
     REQUIRE_MESSAGE(walks.has_value(), error);
-    CHECK(*walks == MovementAbility{});
+    CHECK_MESSAGE(*walks == MovementAbility{.movementSpeed = 2.0F}, "[mm-movement-absent]");
+    CHECK_MESSAGE(walks->jumpSpeed == 0.0F, "[mm-movement-absent] no jump: " << walks->jumpSpeed);
+    CHECK_MESSAGE(walks->crouchSpeedScale == 0.0F, "[mm-movement-absent] no crouch: " << walks->crouchSpeedScale);
+    CHECK_MESSAGE(walks->sprintSpeedScale == 1.0F, "[mm-movement-absent] the sprint is the walk: " << walks->sprintSpeedScale);
+    CHECK_MESSAGE(walks->stepHeight == 0.0F, "[mm-movement-absent] no step: " << walks->stepHeight);
     for (const auto& [text, why] : std::vector<std::pair<std::string, std::string>>{
              {R"({"version": 4})", "missing member movement"},
              {character("{}"), "missing member mode"},
-             {character(R"({"mode": "fly"})"), "movement has no mode 'fly'"}}) {
+             {character(R"({"mode": "fly"})"), "movement has no mode 'fly'"},
+             {character(R"({"mode": "walk"})"), "missing member movement_speed"}}) {
         CAPTURE(text);
-        CHECK_FALSE_MESSAGE(ParseMovementAbility(text, error).has_value(), "[mb-movement-mode] " << text);
+        CHECK_FALSE_MESSAGE(ParseMovementAbility(text, true, error).has_value(), "[mb-movement-mode] " << text);
         CHECK_MESSAGE(error == why, "[mb-movement-mode] " << error);
     }
     const auto walk = [&](const std::string& members) { return character(R"({"mode": "walk", )" + members + "}"); };
     const auto named = ParseMovementAbility(
-        walk(R"("movement_speed": 5, "crouch_speed_scale": 0.25, "jump_speed": 6, "sprint_speed_scale": 1.5)"), error);
+        walk(R"("movement_speed": 5, "crouch_speed_scale": 0.25, "jump_speed": 6, "sprint_speed_scale": 1.5)"), true, error);
     REQUIRE_MESSAGE(named.has_value(), error);
     CHECK_MESSAGE(named->movementSpeed == 5.0F, "[pvp-movement-ability-read] movement_speed");
     CHECK_MESSAGE(named->crouchSpeedScale == 0.25F, "[pvp-movement-ability-read] crouch_speed_scale");
     CHECK_MESSAGE(named->jumpSpeed == 6.0F, "[pvp-movement-ability-read] jump_speed");
     CHECK_MESSAGE(named->sprintSpeedScale == 1.5F, "[pvp-movement-ability-read] sprint_speed_scale");
-    // The default jump is the shipped one: 0.6 m under the default gravity, to the float.
-    CHECK(MovementAbility{}.jumpSpeed == std::sqrt(2 * MovementRules{}.gravity * 0.6F));
-    for (const std::string bad : {R"("movement_speed": 0)", R"("movement_speed": -1)", R"("jump_speed": 0)", R"("jump_speed": "4")",
-                                  R"("jump_speed": 1e39)", R"("crouch_speed_scale": 0)", R"("sprint_speed_scale": -1)"}) {
+    // The shipped jump: 0.6 m under the default gravity, to the float.
+    CHECK(kShipped.jumpSpeed == std::sqrt(2 * MovementRules{}.gravity * 0.6F));
+    const auto refused = [&](const std::string& members, const bool player = true) {
+        return !ParseMovementAbility(walk(members), player, error).has_value();
+    };
+    CHECK_MESSAGE(refused(R"("movement_speed": 0)"), "[pvp-movement-ability-read] no speed");
+    for (const std::string bad : {R"("movement_speed": -1)", R"("movement_speed": 3, "jump_speed": 0)", R"("movement_speed": 3, "jump_speed": "4")",
+                                  R"("movement_speed": 3, "jump_speed": 1e39)", R"("movement_speed": 3, "crouch_speed_scale": 0)",
+                                  R"("movement_speed": 3, "sprint_speed_scale": -1)"}) {
         CAPTURE(bad);
-        CHECK_FALSE_MESSAGE(ParseMovementAbility(walk(bad), error).has_value(), "[pvp-movement-ability-read] " << bad);
+        CHECK_MESSAGE(refused(bad), "[pvp-movement-ability-read] " << bad);
     }
-    CHECK_FALSE_MESSAGE(ParseMovementAbility(character("[]"), error).has_value(), "[pvp-movement-ability-read] not an object");
+    CHECK_FALSE_MESSAGE(ParseMovementAbility(character("[]"), true, error).has_value(), "[pvp-movement-ability-read] not an object");
     // The scales: crouching in (0, 1], sprinting in (0, 3].
-    CHECK_FALSE(ParseMovementAbility(walk(R"("crouch_speed_scale": 1.5)"), error).has_value());
+    CHECK(refused(R"("movement_speed": 3, "crouch_speed_scale": 1.5)"));
     CHECK(error == "crouch_speed_scale is above 1");
-    CHECK_FALSE(ParseMovementAbility(walk(R"("sprint_speed_scale": 3.5)"), error).has_value());
+    CHECK(refused(R"("movement_speed": 3, "sprint_speed_scale": 3.5)"));
     CHECK_MESSAGE(error == "sprint_speed_scale is above 3", "[pvp-movement-ability-sprint-range] " << error);
-    CHECK(ParseMovementAbility(walk(R"("crouch_speed_scale": 1, "sprint_speed_scale": 3)"), error).has_value());
+    CHECK_FALSE(refused(R"("movement_speed": 3, "crouch_speed_scale": 1, "sprint_speed_scale": 3)"));
     // A member it does not know: the world's gravity, the old jump height.
     for (const char* member : {"gravity", "jump_height", "hold_jump"}) {
         CAPTURE(member);
-        CHECK_FALSE(ParseMovementAbility(walk("\"" + std::string(member) + "\": 1"), error).has_value());
+        CHECK(refused("\"" + std::string(member) + "\": 1"));
         CHECK_MESSAGE(error == std::string("movement takes no '") + member + "'", "[pvp-movement-ability-only] " << error);
     }
+}
+
+TEST_CASE("PvP movement ability: a step height and a turn are another character's, not the players'") {
+    std::string error;
+    const auto read = [&](const std::string& members, const bool player) {
+        return ParseMovementAbility(R"({"movement": {"mode": "walk", "movement_speed": 2.5)" + members + "}}", player, error);
+    };
+    const auto monster = read(R"(, "step_height": 0.5, "turn_degrees_per_second": 240)", false);
+    REQUIRE_MESSAGE(monster.has_value(), error);
+    CHECK_MESSAGE(monster->stepHeight == 0.5F, "[mm-movement-step]");
+    CHECK_MESSAGE(monster->turnDegreesPerSecond == 240.0F, "[mm-movement-turn]");
+    CHECK_FALSE_MESSAGE(read("", false).has_value(), "[mm-movement-turn] it must say how fast it turns");
+    CHECK_MESSAGE(error == "missing member turn_degrees_per_second", "[mm-movement-turn] " << error);
+    CHECK_MESSAGE(read(R"(, "turn_degrees_per_second": 240)", false).has_value(), "[mm-movement-step] it need not step: " << error);
+    for (const std::string name : {"step_height", "turn_degrees_per_second"}) {
+        for (const std::string value : {"1", "0"}) {
+            CHECK_FALSE_MESSAGE(read(", \"" + name + "\": " + value, true).has_value(), "[mm-movement-players] " << name);
+            CHECK_MESSAGE(error == name + " of the players' character", "[mm-movement-players] " << error);
+        }
+    }
+    MovementRules world;
+    CHECK_MESSAGE(MovementOf(*monster, world).stepHeight == 0.5F, "[mm-movement-step] the body moves with it");
 }
 
 TEST_CASE("PvP damage rules: what a damage rules file says and what it refuses") {
@@ -365,9 +402,9 @@ TEST_CASE("PvP combat rules: the shot's outcome and its ties") {
     CHECK(miss.kind == ShotHitKind::Miss);
     CHECK(miss.distance == range);
     // The nearest wins.
-    const std::vector<PlayerHitCandidate> two{{7, 5.0F, HitPart{1}}, {3, 4.0F, HitPart{3}}};
+    const std::vector<BodyHitCandidate> two{{7, 5.0F, HitPart{1}}, {3, 4.0F, HitPart{3}}};
     ShotOutcome nearest = ChooseShotOutcome(WorldHitCandidate{10.0F, 0}, two, range);
-    CHECK(nearest.kind == ShotHitKind::Player);
+    CHECK(nearest.kind == ShotHitKind::Body);
     CHECK(nearest.target == 3);
     CHECK(nearest.part == HitPart{3});
     // A wall nearer than the players stops the shot.
@@ -386,10 +423,10 @@ TEST_CASE("PvP combat rules: the shot's outcome and its ties") {
     CHECK(ChooseShotOutcome(WorldHitCandidate{150.0F, 3'100'101}, {}, range).kind == ShotHitKind::Miss);
     CHECK(ChooseShotOutcome(WorldHitCandidate{150.0F, 3'100'101}, {}, range).target == 0);
     // Players at one distance: the lowest id, whatever the order.
-    const std::vector<PlayerHitCandidate> tied{{9, 6.0F, HitPart{1}}, {4, 6.0F, HitPart{1}}, {6, 6.0F, HitPart{1}}};
+    const std::vector<BodyHitCandidate> tied{{9, 6.0F, HitPart{1}}, {4, 6.0F, HitPart{1}}, {6, 6.0F, HitPart{1}}};
     CHECK(ChooseShotOutcome(std::nullopt, tied, range).target == 4);
     // Beyond the range: not hit.
-    const std::vector<PlayerHitCandidate> far{{1, 150.0F, HitPart{1}}};
+    const std::vector<BodyHitCandidate> far{{1, 150.0F, HitPart{1}}};
     CHECK(ChooseShotOutcome(std::nullopt, far, range).kind == ShotHitKind::Miss);
 }
 

@@ -4,6 +4,7 @@
 // the eye's view at the colliders, stopped by the floor plane, from the input a player has by the step; a spawn and a
 // door's turn ask whether they meet a body where it stands.
 
+#include "object_fps_pvp/sim/MeleeAttack.hpp"
 #include "object_fps_pvp/world/Components.hpp"
 
 #include "engine/base/Result.hpp"
@@ -34,6 +35,10 @@ using Walls = K::Query<K::Read<GYO::Engine::Physics3d::Collider>, K::Read<GYO::E
 // Every collider not under a parent, the Sensors too: what a view reaching for something meets first (FindInteraction).
 using Colliders = K::Query<K::Read<GYO::Engine::Physics3d::Collider>, K::Read<GYO::Engine::Transform::Transform>, K::Without<K::ChildOf>>;
 
+// The way a body faces for its input's yaw, and back (PlayerBody::viewBasis).
+[[nodiscard]] float FacingOf(const PlayerBody& body, float inputYaw);
+[[nodiscard]] float InputYawOf(const PlayerBody& body);
+
 // The ray from a body's eye along its view. size: its kind's.
 [[nodiscard]] Math::Ray ViewRay(const sim::BodySize& size, const PlayerBody& body);
 
@@ -47,12 +52,22 @@ using Colliders = K::Query<K::Read<GYO::Engine::Physics3d::Collider>, K::Read<GY
 [[nodiscard]] GYO::Engine::Base::Result<Math::Vec3, GYO::Engine::Physics3d::Physics3dError> GroundUnder(const Walls& walls, const GameRules& rules,
                                                                                                        Math::Vec3 at, float lift);
 
+// Whether no wall is between two places of the arena. (The floor plane never is: everything stands on it, on one side.)
+[[nodiscard]] GYO::Engine::Base::Result<bool, GYO::Engine::Physics3d::Physics3dError> ClearBetween(const Walls& walls, const Math::Vec3& from,
+                                                                                                  const Math::Vec3& to);
+
+// A physics query's error as a System's.
+[[nodiscard]] K::SystemResult PhysicsFailed(const GYO::Engine::Physics3d::Physics3dError& error);
+
 // The body's stance capsule: where a body stands, for placing a spawn and turning a door (shots meet its hit shapes).
 // size: its kind's.
 [[nodiscard]] GYO::Engine::Physics3d::Capsule BodyCapsule(const sim::BodySize& size, const PlayerBody& body);
+[[nodiscard]] GYO::Engine::Physics3d::Capsule BodyCapsule(const sim::UprightBody& body);
 
-// Before the start the players wait: their input is none (they neither move, turn, fire nor interact). By the step, so
-// a Client simulating the steps around the start again gives each the Match's answer.
+// Whether the game has begun at the step. By the step, so a Client simulating the steps around the start again gives each
+// the Match's answer.
+[[nodiscard]] bool IsPlaying(const MatchInfo& info, std::uint64_t tick);
+// Before the start the players wait: their input is none (they neither move, turn nor interact).
 [[nodiscard]] const PlayerInput& Playable(const PlayerInput& input, const MatchInfo& info, std::uint64_t tick);
 
 } // namespace object_fps_pvp::world

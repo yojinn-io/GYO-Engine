@@ -1,0 +1,35 @@
+#include "client/RemoteView.hpp"
+
+#include <algorithm>
+
+namespace object_fps_pvp::client {
+
+double ShownTick(const RemoteView& remote, const ClientView& sim) noexcept {
+    return remote.timeline.synced ? std::max(remote.timeline.tick, 0.0) : static_cast<double>(sim.latestConfirmed.value_or(sim.tick));
+}
+
+// present::BlendPose: where it stands and looks, not across a new life or a portal.
+RemoteSample Blend(const RemoteSample& a, const RemoteSample& b, const double fraction) {
+    RemoteSample out = a;
+    if (!a.body || !b.body) return out;
+    const auto pose = [](const RemoteSample& sample) {
+        return present::RemotePose{sample.body->feet, sample.body->yaw, sample.body->pitch, sample.combat ? sample.combat->lifeTick : 0,
+                                   sample.body->crossings};
+    };
+    const present::RemotePose blended = present::BlendPose(pose(a), pose(b), fraction);
+    out.body->feet = blended.feet;
+    out.body->yaw = blended.yaw;
+    out.body->pitch = blended.pitch;
+    return out;
+}
+
+MonsterSample Blend(const MonsterSample& a, const MonsterSample& b, const double fraction) {
+    MonsterSample out = a;
+    // A monster has one life: the next one of its point is another entity.
+    const present::RemotePose blended = present::BlendPose({.feet = a.body.feet, .yaw = a.body.yaw}, {.feet = b.body.feet, .yaw = b.body.yaw}, fraction);
+    out.body.feet = blended.feet;
+    out.body.yaw = blended.yaw;
+    return out;
+}
+
+} // namespace object_fps_pvp::client

@@ -7,11 +7,15 @@
 //
 //   expeditions/expeditions.json   version 1: the expedition files, plain names next to it, in order; the first is the
 //                                  default
-//   expeditions/<id>.json          version 3: { id, name, legs: [{ arena, stage }...], after_last: "first" | "leave" }
-//                                  (version 2: a leg was an arena alone; version 1: a leg had a mode)
+//   expeditions/<id>.json          version 4: { id, name, legs: [{ arena, stage }...], after_last: "first" | "leave",
+//                                  after_failure: { "leg": N } | "leave" }
+//                                  (version 3: a failure followed after_last; version 2: a leg was an arena alone; version 1: a leg had a mode)
 //
 // after_last says what follows the last leg: "first", the first leg again (safehouse -> map -> safehouse, and out once
-// more); "leave", the players leave (to the lobby, or the single player's room).
+// more); "leave", the players leave (to the lobby, or the single player's room). after_failure says where a round that
+// failed leads, whichever leg it was on (pvp-stage-item-rules declaration 8.4): the leg N, counted from 0 (the one that
+// failed too: it is played again); "leave", as after the last. A team that goes on together follows it when no one
+// extracted; else those that failed go on with the others.
 
 #include "object_fps_pvp/sim/Arena.hpp"
 #include "object_fps_pvp/world/Rules.hpp"
@@ -38,14 +42,16 @@ struct ExpeditionFile final {
     std::string name;
     std::vector<Leg> legs;
     AfterLast afterLast = AfterLast::Leave;
+    // The leg after a failure; none: the players leave.
+    std::optional<std::size_t> afterFailure;
 };
 
 // Reads expeditions/expeditions.json. nullopt with error: not version 1, not a list of plain file names, or empty.
 [[nodiscard]] std::optional<std::vector<std::string>> ParseExpeditionList(std::string_view text, std::string& error);
 
-// Reads an expedition file. nullopt with error: a member missing or of the wrong kind, not version 3, an id not of 1 to
-// 64 characters (as an arena's), another member (of the file or a leg), no legs, a leg's arena or stage empty, or an
-// after_last it does not know. Whether the arenas and the stages are installed is ResolveExpedition's to say.
+// Reads an expedition file. nullopt with error: a member missing or of the wrong kind, not version 4, an id not of 1 to
+// 64 characters (as an arena's), another member (of the file or a leg), no legs, a leg's arena or stage empty, an
+// after_last it does not know, or an after_failure that is neither "leave" nor one of the legs. Whether the arenas and the stages are installed is ResolveExpedition's to say.
 [[nodiscard]] std::optional<ExpeditionFile> ParseExpedition(std::string_view text, std::string& error);
 
 // One installed expedition, its legs by index into the installed arenas and stages (InstalledRules::stages).
@@ -58,6 +64,7 @@ struct ExpeditionContent final {
     std::string name;
     std::vector<Leg> legs;
     AfterLast afterLast = AfterLast::Leave;
+    std::optional<std::size_t> afterFailure;
 };
 
 // An expedition file against the installed arenas and stages. nullopt with error: a leg's arena or stage not installed.

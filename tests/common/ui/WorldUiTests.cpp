@@ -783,6 +783,37 @@ Ui::UiBindings LobbyBindings(std::string address = "127.0.0.1:8080") {
 
 } // namespace
 
+TEST_CASE("ui_lobby: a document whose picture is read from a binding refers to its written pictures alone, and is complete") {
+    WorldAssetTest::Content content("ui-picture-read");
+    content.Add("test.page", "ui", "ui/page.json", R"json({
+      "schema": "gyo.ui", "version": 11, "design_canvas": {"size": [100, 100], "scale_mode": "fit"},
+      "fonts": {"ui": "test.font"}, "default_font": "ui", "colors": {"bg": "#00000000"}, "actions": [],
+      "bindings": [{"id": "icon", "type": "string"}],
+      "canvases": [{"id": "main", "backdrop_color": "bg", "focus_order": [], "children": [
+        {"type": "image", "id": "read", "texture_asset": {"binding": "icon"}}]}]
+    })json").Add("test.font", "font", "fonts/ui.ttf", GYO::Test::UiSupport::ReadFile(GYO_UI_TEST_FONT)).Write();
+    AssetTest::ControlledExecutor executor;
+    GYO::Engine::WorldAsset::AssetOptions options;
+    options.contentRoot = content.Root();
+    options.executor = &executor;
+    auto p = Make(true, &options);
+    const auto* registry = std::as_const(p->Buffer()).Find<GYO::Engine::Asset::AssetLoaderRegistry>();
+    REQUIRE(registry != nullptr);
+    REQUIRE(static_cast<bool>(registry->Register<Ui::UiDocumentLoader>()));
+    REQUIRE(static_cast<bool>(registry->Register<GYO::Engine::Text::FontLoader>()));
+    K::World& game = GameOf(*p);
+    const auto page = game.ResourceMut<GYO::Engine::WorldAsset::AssetRequests>()->Load<Ui::UiAsset>(GYO::Engine::Asset::AssetId("test.page"));
+    for (int i = 0; i < 5; ++i) {
+        executor.RunAll();
+        Frames(*p);
+    }
+    const auto& assets = *game.Resource<GYO::Engine::WorldAsset::AssetView>();
+    const Ui::UiAsset* read = assets.Get(page);
+    REQUIRE_MESSAGE(read != nullptr, (assets.Failure(page) != nullptr ? assets.Failure(page)->detail : std::string("not read")));
+    CHECK_MESSAGE(read->textures.empty(), "[ui-image-reference] a read picture is no reference of the document");
+    CHECK_MESSAGE(assets.Ready({page}).complete, "[ui-image-reference]");
+}
+
 TEST_CASE("ui_lobby: the lobby loads through world_asset with its font, and keys, clicks and the input method drive it") {
     WorldAssetTest::Content content("ui-lobby");
     content.Add("object_fps_pvp.ui.lobby", "ui", "ui/pvp_lobby.json", GYO::Test::UiSupport::ReadFile(GYO_UI_TEST_LOBBY))

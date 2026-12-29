@@ -23,6 +23,7 @@
 #include "engine/window/WindowModule.hpp"
 #include "plugins/imgui_render/ImguiRenderPlugin.hpp"
 #include "plugins/imgui_tool_window/CloseGuard.hpp"
+#include "plugins/imgui_tool_window/DialogWidgets.hpp"
 #include "plugins/imgui_tool_window/Dialogs.hpp"
 #include "plugins/imgui_tool_window/ToolProduct.hpp"
 #include "plugins/imgui_tool_window/ImguiToolWindowPlugin.hpp"
@@ -219,6 +220,37 @@ TEST_CASE("After a failed dialog nothing waits, and a fallback dialog's answer s
     CHECK_FALSE(book.Take(Result(again.tag, W::FileDialogOutcome::Chosen, "late.wav")));
 }
 
+TEST_CASE("A tool waits for its dialog until the operator stops it") {
+    ImGuiContext* before = ImGui::GetCurrentContext();
+    ImGuiContext* context = ImGui::CreateContext();
+    ImGui::SetCurrentContext(context);
+    ImGuiIO& io = ImGui::GetIO();
+    io.IniFilename = nullptr;
+    io.DisplaySize = {900, 600};
+    io.BackendFlags |= ImGuiBackendFlags_RendererHasTextures;
+    DialogTags tags;
+    DialogBook<Purpose> book;
+    static_cast<void>(book.Ask(tags, Purpose::Open, {}));
+    const auto stopped = [&](const bool pressed) {
+        io.AddMouseButtonEvent(ImGuiMouseButton_Left, pressed);
+        ImGui::NewFrame();
+        ImGui::Begin("tool");
+        const bool stop = DrawDialogWaiting(book, "w", "s");
+        const ImVec2 button = ImGui::GetItemRectMin();
+        ImGui::End();
+        ImGui::EndFrame();
+        io.AddMousePosEvent(button.x + 2, button.y + 2);
+        return stop;
+    };
+    for (int frame = 0; frame < 3; ++frame) CHECK_FALSE(stopped(false));
+    CHECK_FALSE(stopped(true));
+    CHECK(book.Waiting());
+    CHECK(stopped(false));
+    CHECK_FALSE(book.Waiting());
+    ImGui::DestroyContext(context);
+    ImGui::SetCurrentContext(before);
+}
+
 TEST_CASE("With unsaved changes a close request asks; the window closes on the answer that discards") {
     auto product = Make("The map is not saved.");
     Frames(*product, 2);
@@ -361,6 +393,30 @@ TEST_CASE("The Save answer goes on only when the save succeeded") {
         guard.SaveDone(true);
         CHECK(guard.TakeClosing());
         CHECK_FALSE(guard.TakeReplace());
+    }
+}
+
+TEST_CASE("A prompt that is up speaks the language the tool changes to") {
+    auto product = Make("");
+    Frames(*product, 2); // the prompt goes to the middle of a view whose size is known
+    Guard(*product).SetUnsaved(true);
+    Guard(*product).OfferSave(true);
+    CHECK_FALSE(Guard(*product).ReplaceRequested());
+    // Each of the texts, longer than it was; two buttons may say the same.
+    PromptText text{"m", "t", "b", "b", "b"};
+    const auto drawn = [&] {
+        Guard(*product).SetText(text);
+        Frames(*product, 3);
+        CHECK(Guard(*product).Asking());
+        return observed.uiVertices;
+    };
+    std::size_t before = drawn();
+    for (std::string PromptText::* one :
+         {&PromptText::message, &PromptText::save, &PromptText::discard, &PromptText::cancel, &PromptText::title}) {
+        text.*one += "longer";
+        const std::size_t after = drawn();
+        CHECK_MESSAGE(after > before, "[tools-window-prompt-text] a longer text was not drawn");
+        before = after;
     }
 }
 

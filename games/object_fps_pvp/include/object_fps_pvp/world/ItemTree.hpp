@@ -12,7 +12,7 @@
 
 #include "object_fps_pvp/world/Carried.hpp"
 #include "object_fps_pvp/world/Components.hpp"
-#include "object_fps_pvp/world/Fixtures.hpp"
+#include "object_fps_pvp/world/Containers.hpp"
 
 #include "engine/kernel/Kernel.hpp"
 
@@ -22,7 +22,6 @@
 #include <optional>
 #include <span>
 #include <string_view>
-#include <type_traits>
 #include <vector>
 
 namespace object_fps_pvp::world {
@@ -50,35 +49,18 @@ struct HeldPlace final {
 using PickupHeldQuery = K::Query<K::Read<HeldItems>>;
 using PickupInQuery = K::Query<K::Read<Item>, K::Read<ItemIn>>;
 
-// A corpse's slot list: its kind's.
-[[nodiscard]] inline std::span<const sim::EquipmentSlot> CorpseSlots(const GameRules& rules, const Corpse& corpse) {
-    return KindOf(rules, corpse).equipmentSlots;
-}
+// The standing holders as a System reads them.
+using StandingHolders = K::Query<K::Read<Container>>;
 
 // The slot list of a holder that stands where it is and is searched there (never picked up); nullopt: the entity is none.
-// The one place that says which kinds there are and what slots they have: the search, the moves and the Client's page all
-// ask here (StandingHolders reads each kind's component). holders gives each kind's component (a Get<T>(id): StandingHolders, or a World).
+// The one place that says what slots they have: the search and the moves ask here (the Client's page, its
+// Container: SlotsOf). holders gives
+// each one's Container (a Get<T>(id): StandingHolders, or a World).
 template <class Holders>
 [[nodiscard]] std::optional<std::span<const sim::EquipmentSlot>> StandingSlots(const GameRules& rules, const Holders& holders, const K::EntityId id) {
-    if (const Corpse* corpse = holders.template Get<Corpse>(id)) return CorpseSlots(rules, *corpse);
-    if (const LootChest* chest = holders.template Get<LootChest>(id)) return ChestSlots(*chest);
-    return std::nullopt;
+    const Container* container = holders.template Get<Container>(id);
+    return container != nullptr ? std::optional(SlotsOf(rules, *container)) : std::nullopt;
 }
-
-// The standing holders as a System reads them, as one parameter (a named struct; target/kernel DI-KS 1).
-struct StandingHolders final {
-    using ParamFields = K::TypeList<K::Query<K::Read<Corpse>>, K::Query<K::Read<LootChest>>>;
-    K::Query<K::Read<Corpse>> corpses;
-    K::Query<K::Read<LootChest>> chests;
-    template <class T>
-    [[nodiscard]] const T* Get(const K::EntityId id) const {
-        if constexpr (std::is_same_v<T, LootChest>) {
-            return chests.template Get<T>(id);
-        } else {
-            return corpses.template Get<T>(id);
-        }
-    }
-};
 
 class ItemTree final {
 public:
@@ -116,7 +98,10 @@ public:
     [[nodiscard]] const HeldEntry* Find(K::EntityId id) const;
     // Whether the holder is the root or an item in the tree.
     [[nodiscard]] bool Holds(K::EntityId holder) const { return holder == root_ || Find(holder) != nullptr; }
-    // A holder's slot list (empty: an item that is no container, or one that is shut where it is, HoldsIn).
+    // A holder's slot list (empty: an item that is no container): what can be put into it and taken out of it by name.
+    [[nodiscard]] std::span<const sim::EquipmentSlot> AllSlotsOf(K::EntityId holder) const;
+    // The slots a holder is used through without being named (empty: as AllSlotsOf's, or it is shut where it is, HoldsIn):
+    // what is picked up goes into them, a reload takes from them, the page lists them.
     [[nodiscard]] std::span<const sim::EquipmentSlot> SlotsOf(K::EntityId holder) const;
     // The item in a holder's slot (none: the slot is free).
     [[nodiscard]] const HeldEntry* In(K::EntityId holder, std::uint32_t slot) const;
@@ -133,6 +118,9 @@ public:
     [[nodiscard]] std::vector<HeldPlace> Places() const;
     // The items in the places' order.
     [[nodiscard]] std::vector<const HeldEntry*> InPlaceOrder() const;
+    // The items inside the containers that are shut (AllSlotsOf without SlotsOf), in none of the places: container by
+    // container in pre-order, each one's by slot.
+    [[nodiscard]] std::vector<const HeldEntry*> ShutAway() const;
 
     // The changes a tree takes; each keeps its indexes (an entry's holder and slot change only through Move, Graft).
     void Add(const HeldEntry& entry);

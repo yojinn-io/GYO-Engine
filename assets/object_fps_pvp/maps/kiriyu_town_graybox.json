@@ -4,6 +4,7 @@
   "width": 100,
   "depth": 100,
   "map": "object_fps_pvp.map.kiriyu_town_graybox",
+  "sky": "kiriyu_mist",
   "kill_height": -13,
   "spawns": [
     {"position": [8.75, 9, 89.25], "yaw": 2.35619449},

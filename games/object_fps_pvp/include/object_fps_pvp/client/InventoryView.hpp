@@ -51,19 +51,35 @@ struct InventorySlotSnapshot final {
     std::optional<sim::EquipmentSlot> takes = std::nullopt;
     friend bool operator==(const InventorySlotSnapshot&, const InventorySlotSnapshot&) = default;
 };
-// A holder's slots in their order: the own player's (item none) or a container's (the container as an item).
+// A holder that stands where it is, as the page tells it (world/Containers.hpp): its name's id (empty: it has none), and
+// whether its slots are a body's (laid out as a character's, not in a grid).
+struct InventoryStandingSnapshot final {
+    std::string name;
+    bool body = false;
+    friend bool operator==(const InventoryStandingSnapshot&, const InventoryStandingSnapshot&) = default;
+};
+// A holder's slots in their order: the own player's (item none), a container's (the container as an item) or a standing
+// holder's (standing).
 struct InventoryRegionSnapshot final {
     GYO::Kernel::EntityId holder = 0;
     std::optional<InventoryItemSnapshot> item;
     std::vector<InventorySlotSnapshot> slots;
+    std::optional<InventoryStandingSnapshot> standing = std::nullopt;
     friend bool operator==(const InventoryRegionSnapshot&, const InventoryRegionSnapshot&) = default;
+};
+// A container that is shut where it is (world::HoldsIn: carried, not worn), its slots all of them; searched: it is in the
+// holder searched (its slots only what is shown), else the own player's.
+struct InventoryShutSnapshot final {
+    InventoryRegionSnapshot region;
+    bool searched = false;
+    friend bool operator==(const InventoryShutSnapshot&, const InventoryShutSnapshot&) = default;
 };
 // own: the own player's slots (none: no own player); worn: the containers of its tree, each a region, in its tree's
 // order (none hard-coded: as deep as the tree goes); searching: its search (holder 0: none); searched: the holder it
 // searches and the containers in it, what is shown to it only (empty: not searching); last: the latest result of its
 // requests; refusal: the latest refused one (another's result may have come after it in the same frame); next: the
-// number its next request takes; stash: what is opened is the stash (the stash page), no search; corpse, chest: the
-// holder searched is one (neither: a container on the ground).
+// number its next request takes; stash: what is opened is the stash (the stash page), no search; shut: the containers
+// shut in either tree, which no list of the page shows; window: the one of them its window shows (0: no window).
 struct InventorySnapshot final {
     std::optional<InventoryRegionSnapshot> own;
     std::vector<InventoryRegionSnapshot> worn;
@@ -73,15 +89,19 @@ struct InventorySnapshot final {
     std::optional<world::ItemRequestResult> refusal;
     std::uint64_t next = 0;
     bool stash = false;
-    bool corpse = false;
-    bool chest = false;
+    std::vector<InventoryShutSnapshot> shut;
+    GYO::Kernel::EntityId window = 0;
     friend bool operator==(const InventorySnapshot&, const InventorySnapshot&) = default;
 };
 // Of the game's slots (the character's, then each item's container's, each name once), those whose slot.<name> line
 // the lines do not write (present::LeftOutSlots).
 [[nodiscard]] std::vector<std::string> LeftOutSlotLines(const world::GameContent& game, const present::UiLines& lines);
-// What of the layout's places does not fit the character, one line each: a place of a slot it does not have; a slot shown
-// nowhere (more without a place of their own than the pockets' grid has cells).
+// Of the names the game's holders are shown by (its scenes', then the corpse's of each kind that has slots, each once),
+// those whose holder.<name> line the lines do not write (present::LeftOutHolders).
+[[nodiscard]] std::vector<std::string> LeftOutHolderLines(const world::GameContent& game, const present::UiLines& lines);
+// What of the layout's places does not fit the game, one line each: a place of a slot the character does not have; a slot
+// shown nowhere (more of the character's without a place of their own than the pockets' grid has cells, more of a
+// container's than the window of one shut shows, the pack's grid).
 [[nodiscard]] std::vector<std::string> SlotPlaceProblems(const world::GameContent& game, const present::InventoryLayout& layout);
 
 // A place of the page: a slot (from 1) of a holder and the item in it, if any (slot 0: the holder itself, no slot).
@@ -91,18 +111,23 @@ struct InventoryRow final {
     std::optional<InventoryItemSnapshot> item;
     friend bool operator==(const InventoryRow&, const InventoryRow&) = default;
 };
-// The inventory's slot there (nullptr: it has none).
+// The container shut that the page's window shows (nullptr: no window).
+[[nodiscard]] const InventoryShutSnapshot* WindowOf(const InventorySnapshot& inventory) noexcept;
+// The container of this id shut in the inventory (nullptr: none).
+[[nodiscard]] const InventoryShutSnapshot* FindShut(const InventorySnapshot& inventory, GYO::Kernel::EntityId id) noexcept;
+// The slot there of those the page shows, its window's too (nullptr: it has none).
 [[nodiscard]] const InventorySlotSnapshot* FindSlot(const InventorySnapshot& inventory, GYO::Kernel::EntityId holder, std::uint32_t slot) noexcept;
-// The slot that holds this item (nullptr: none).
+// The slot of those that holds this item (nullptr: none).
 [[nodiscard]] const InventorySlotSnapshot* FindSlotOf(const InventorySnapshot& inventory, GYO::Kernel::EntityId item) noexcept;
 // Where the item of a row is now: its slot when that still holds it, else the slot it went to (an item with an id).
 // None: gone.
 [[nodiscard]] std::optional<InventoryRow> RowNow(const InventorySnapshot& inventory, const InventoryRow& was);
 
 // The page's lists: the character's weapon slots and its other equipment, its pockets (and, while a holder is searched,
-// after them the equipment that has a place there: present::SlotPlace::atSearched), the slots of the containers it wears, and those of what is opened (the holder it searches; on the stash page, the stash).
-enum class InventoryList : std::uint8_t { Weapon, Gear, Pocket, Pack, Opened };
-inline constexpr std::size_t kInventoryLists = static_cast<std::size_t>(InventoryList::Opened) + 1;
+// after them the equipment that has a place there: present::SlotPlace::atSearched), the slots of the containers it wears, those of what is opened (the holder it searches; on the stash page, the stash),
+// and those of the container its window shows.
+enum class InventoryList : std::uint8_t { Weapon, Gear, Pocket, Pack, Opened, Window };
+inline constexpr std::size_t kInventoryLists = static_cast<std::size_t>(InventoryList::Window) + 1;
 // A list's binding, and the list of a binding (none: not one of the page's).
 [[nodiscard]] std::string_view BindingOf(InventoryList list) noexcept;
 [[nodiscard]] std::optional<InventoryList> InventoryListOf(std::string_view binding) noexcept;
@@ -117,7 +142,7 @@ struct InventoryPageState final {
 // The page's cells, by InventoryList: each list's rows and the list as the canvas binds it, one list item per row: x, y
 // (its place in the list), label (its slot.<name> line, empty when not written), item (the item as it reads; empty:
 // none), name and count (the same in two: a stack's count or a weapon's rounds, empty when there is none), key (the
-// number key of the slot), filled, selected, waiting (its item waits for a request's result). A list that turns has the
+// number key of the slot), filled, selected (its item, or the container the window shows), waiting (its item waits for a request's result). A list that turns has the
 // rows of its page only; pages: how many there are (from 1), page: the one shown (the last, when it is past it). The
 // stash's page is filled with free rows of slot 0. A corpse's slots, its character's, are all on every page; what it wears turns.
 struct InventoryCells final {
@@ -129,6 +154,7 @@ struct InventoryCells final {
     };
     std::array<List, kInventoryLists> lists;
     std::optional<std::array<float, 2>> carried;  // where the pockets and the pack stand in the page's inv_stage (none: no layout)
+    std::optional<std::array<float, 2>> window;   // where the window stands there (none: no window)
     bool wear = false;                            // the pockets' list has equipment too
     [[nodiscard]] const List& Of(const InventoryList list) const noexcept { return lists[static_cast<std::size_t>(list)]; }
 };
@@ -146,6 +172,10 @@ struct InventoryEquip final {
 };
 [[nodiscard]] InventoryEquip EquipOf(const world::GameRules& rules, const InventorySnapshot& inventory, const std::optional<InventoryRow>& selected);
 
+// Whether an item let go on this row goes into the container that is in it: one of the container's slots takes the item
+// (a pack goes in none of a pack's: the two change places).
+[[nodiscard]] bool StowsInto(const world::GameRules& rules, const InventoryRow& from, const std::optional<InventoryRow>& to);
+
 // What a drag of an item released asks (inventory-i4-ui declaration 4.3): nothing; a request to send (op); or, a stack
 // split, the count to ask first (op: the Split without its count).
 enum class InventoryDropKind : std::uint8_t { Nothing, Send, AskCount };
@@ -156,9 +186,10 @@ struct InventoryDrop final {
 };
 // from: the row the drag began at; to: the row it was released on (none: no row); onPage: released on the page (a list
 // or not; its bottom bar is off it); split: Shift held as the drag began. Onto another slot: Move there (a stack of two
-// or more with split: the count asked, then Split); off the page: Drop; back onto its own slot or anywhere else on the
+// or more with split: the count asked, then Split), or onto a container it goes into (StowsInto): Stow (with split: the
+// count asked first; already in it: nothing); off the page: Drop; back onto its own slot or anywhere else on the
 // page: nothing. Whether it may move is the authority's (a refusal comes back as the result).
-[[nodiscard]] InventoryDrop DropOf(const InventoryRow& from, const std::optional<InventoryRow>& to, bool onPage, bool split);
+[[nodiscard]] InventoryDrop DropOf(const world::GameRules& rules, const InventoryRow& from, const std::optional<InventoryRow>& to, bool onPage, bool split);
 
 // What letting go of a row dragged on another would do to what one wears: nothing (the slot is none of one's own that
 // wears the item, or it changes places with one's own); wears it; or cannot, one's own being worn and the item another
@@ -166,24 +197,25 @@ struct InventoryDrop final {
 // about already counts as gone: the Match takes the requests in their order.
 enum class WearDrop : std::uint8_t { Nothing, Wears, Taken };
 [[nodiscard]] WearDrop WearDropOf(const world::GameRules& rules, const InventorySnapshot& inventory, const InventoryRow& from, const std::optional<InventoryRow>& to);
-// Whether the row dragged is over another slot that its item does not go in (sim::GoesIn), which the page says before it
-// is let go; false over the stash.
+// Whether the row dragged is over another slot that its item goes neither in (sim::GoesIn) nor into the container there
+// (StowsInto), which the page says before it is let go; false over the stash.
 [[nodiscard]] bool OverWrongKind(const world::GameRules& rules, const InventorySnapshot& inventory, const InventoryRow& from, const std::optional<InventoryRow>& to);
 
 // What a drag released on the stash page asks (inventory-i4-ui declaration 4.7). What is opened there is the stash: its
 // rows' holder is stash, their slot the stashed item's place in it plus one. A carried item onto the stash (a row of it
 // or between them): put away; a stashed item onto a carried slot: taken out into it; a carried item onto another carried
-// slot: moved there. Anything else (its own slot, off every list): nothing. Whether it may move is the save's (the
+// slot: moved there; either onto a carried container it goes into (StowsInto): into that (stow), where there is room. Anything else (its own slot, off every list): nothing. Whether it may move is the save's (the
 // move's refusal says why not).
 enum class StashDropKind : std::uint8_t { Nothing, PutAway, TakeOut, Move };
 struct StashDrop final {
     StashDropKind kind = StashDropKind::Nothing;
     InventoryRow from;
     InventoryRow to;
+    bool stow = false;
     friend bool operator==(const StashDrop&, const StashDrop&) = default;
 };
-[[nodiscard]] StashDrop StashDropOf(const InventoryRow& from, const std::optional<InventoryRow>& to, std::optional<InventoryList> list,
-                                   GYO::Kernel::EntityId stash);
+[[nodiscard]] StashDrop StashDropOf(const world::GameRules& rules, const InventoryRow& from, const std::optional<InventoryRow>& to,
+                                   std::optional<InventoryList> list, GYO::Kernel::EntityId stash);
 
 // The count box of a split (a slider from 0 to 1): from 1 to maximum (the stack less one, so a part stays), at initial
 // (half) as it opens. None: the stack does not split (no count, or fewer than two).
@@ -217,6 +249,7 @@ struct SplitCount final {
 void SetCells(GYO::Engine::Ui::UiBindings& bindings, const InventoryCells& cells);
 // The page's bindings (assets/object_fps_pvp/ui/pvp_inventory.json) but for its lists (SetCells): inv_pack_paged,
 // inv_pack_page, inv_opened_paged and inv_opened_page (a list of more than one page, and "page / pages"), inv_page,
+// inv_standing_name (what the standing holder searched is called: its holder.<name> line, empty when not written),
 // inv_worn_shown and inv_opened_shown (the equipment, on the left, or what is opened, on the right), inv_corpse_shown and
 // inv_corpse_pack_shown (a corpse's titles, and those of the pack it wears), inv_wear_shown (InventoryCells::wear), inv_placed (there is
 // a layout: the carried part, the pockets and the pack, shows), inv_carried_x and inv_carried_y (its place),

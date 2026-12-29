@@ -14,6 +14,7 @@
 #include "object_fps_pvp/world/GameSystems.hpp"
 #include "object_fps_pvp/world/Interaction.hpp"
 #include "object_fps_pvp/world/RoundEnd.hpp"
+#include "object_fps_pvp/world/RoundReport.hpp"
 #include "object_fps_pvp/world/Scene.hpp"
 #include "object_fps_pvp/world/Sight.hpp"
 
@@ -229,10 +230,10 @@ TEST_CASE("world: extraction: the shipped raid's map has extraction points and l
         REQUIRE_MESSAGE(!points.empty(), "[pvp-extract-walk] the raid's map has a point");
         // What a player walks to and uses, and what stands in the way: each point, each chest.
         std::map<K::EntityId, PW::FixtureShape> places;
-        for (const K::EntityId point : points) places[point] = match.World().Get<PW::ExtractPoint>(point)->shape;
+        for (const K::EntityId point : points) places[point] = *match.World().Get<PW::FixtureShape>(point);
         const std::vector<K::EntityId> chests = match.World().Keys<PW::LootChest>();
         REQUIRE_MESSAGE(!chests.empty(), "[pvp-chest-walk] the raid's map has a chest");
-        for (const K::EntityId chest : chests) places[chest] = match.World().Get<PW::LootChest>(chest)->shape;
+        for (const K::EntityId chest : chests) places[chest] = *match.World().Get<PW::FixtureShape>(chest);
         for (const auto& [place, shape] : places) grid.fixtures.push_back(shape);
         const auto& spawns = grid.rules.arena.spawns;
         for (std::size_t spawn = 0; spawn < spawns.size(); ++spawn) {
@@ -276,7 +277,7 @@ TEST_CASE("world: extraction: of the shipped fields only the extraction map's ha
         const bool has = std::any_of(objects.begin(), objects.end(), [](const PW::SceneObject& object) { return object.kind == PW::kExtractsKind; });
         CHECK_MESSAGE(has == (expedition.id == "kiriyu_extraction_250m"), "[pvp-extract-fields-same]");
     }
-    CHECK_MESSAGE(fields == 5, "[pvp-extract-fields-same] the fields looked at: " << fields);
+    CHECK_MESSAGE(fields == 6, "[pvp-extract-fields-same] the fields looked at: " << fields);
 }
 
 TEST_CASE("world: extraction: the time limit rules read strictly; unsaid, a leg has none; the value is in the rules digest") {
@@ -399,6 +400,37 @@ TEST_CASE("world: extraction: in a session: the one who extracts is settled with
     session.Frames(40, {std::nullopt, walk});
     const Math::Vec3 after = match.Get<PW::PlayerBody>(two)->feet;
     CHECK_MESSAGE(std::hypot(after.x - before.x, after.z - before.z) > 0.5F, "[pvp-extract-one] its Client still controls it");
+}
+
+// ---- What a round came to (pvp-result-page declaration 2.1).
+
+TEST_CASE("world: extraction: the report: how the round ended and how long it was played, from the start of the match on the leg") {
+    const std::uint64_t second = Ticks(1.0);
+    PW::MatchInfo info;
+    info.phase = PW::MatchPhase::Playing;
+    info.startTick = 100;
+    PW::PlayerCombat combat;
+    const PW::RoundTally tally{3, {{"nail_ammo", "pocket_1", 0, 60}}};
+    const std::vector<PW::CarriedItem> now = {{"nailer_v2", "primary", 5, 0}};
+    const auto report = [&](const PW::RoundResult result, const std::uint64_t over) {
+        const PW::RoundOver ended{result, over};
+        return PW::ReportRound(result, &ended, combat, tally, now, info, over + 5 * second, static_cast<std::uint64_t>(kStep));
+    };
+    const PW::RoundReport out = report(PW::RoundResult::Extracted, 100 + 90 * second);
+    CHECK_MESSAGE(out == (PW::RoundReport{PW::RoundCause::Extracted, 90, 3, {}}), "[pvp-result-report] out: nothing lost, " << out.seconds);
+    const PW::RoundReport late = report(PW::RoundResult::Failed, 100 + 90 * second);
+    CHECK_MESSAGE(late == (PW::RoundReport{PW::RoundCause::TimeUp, 90, 3, now}), "[pvp-result-report] too late, with what it has on it");
+    // It died two seconds before its round was over: whatever ended it, it died, and what it had then is lost.
+    combat.life = sim::LifeState::Dead;
+    combat.lifeTick = 100 + 88 * second;
+    const PW::RoundReport died = report(PW::RoundResult::Failed, 100 + 90 * second);
+    CHECK_MESSAGE(died == (PW::RoundReport{PW::RoundCause::Died, 88, 3, tally.carriedAtDeath}), "[pvp-result-report-died] " << died.seconds);
+    // Dead in the step after its round was over, before the frame settled it: too late, not dead.
+    combat.lifeTick = 100 + 90 * second + 1;
+    CHECK_MESSAGE(report(PW::RoundResult::Failed, 100 + 90 * second) == late, "[pvp-result-report] a death after the end is not the round's");
+    // Before the match starts nothing is played.
+    info.phase = PW::MatchPhase::Waiting;
+    CHECK_MESSAGE(report(PW::RoundResult::Extracted, 100 + 90 * second).seconds == 0U, "[pvp-result-report]");
 }
 
 // ---- Failing.

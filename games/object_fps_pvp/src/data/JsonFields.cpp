@@ -1,5 +1,6 @@
 #include "data/JsonFields.hpp"
 
+#include <algorithm>
 #include <cmath>
 #include <limits>
 #include <stdexcept>
@@ -108,6 +109,10 @@ GYO::Engine::Math::Vec3 Color(const Json::Value& value, const std::string_view w
 }
 
 void OnlyMembers(const Json::ObjectView& object, const std::initializer_list<std::string_view> names, const std::string_view what) {
+    OnlyMembers(object, std::span<const std::string_view>(names.begin(), names.size()), what);
+}
+
+void OnlyMembers(const Json::ObjectView& object, const std::span<const std::string_view> names, const std::string_view what) {
     for (const auto member : object) {
         bool known = false;
         for (const std::string_view name : names) known = known || member.key == name;
@@ -119,6 +124,32 @@ float Positive(const Json::Value& value, const std::string_view what) {
     const auto number = static_cast<float>(Number(value, what));
     if (!std::isfinite(number) || number <= 0) throw std::runtime_error(std::string{what} + " is not a finite positive number");
     return number;
+}
+
+float NonNegative(const Json::Value& value, const std::string_view what) {
+    const float number = Finite(value, what);
+    if (number < 0) throw std::runtime_error(std::string{what} + " is below 0");
+    return number;
+}
+
+double PositiveSeconds(const Json::Value& value, const std::string_view what) {
+    const double seconds = Number(value, what);
+    if (!std::isfinite(seconds) || !(seconds > 0)) throw std::runtime_error(std::string{what} + " is not a finite positive number");
+    return seconds;
+}
+
+std::uint32_t MilliPoints(const Json::Value& value, const std::string_view what) {
+    const double milli = Number(value, what) * 1000.0;
+    if (!std::isfinite(milli) || milli < 0 || milli > 4'294'967'295.0 || milli != std::floor(milli)) {
+        throw std::runtime_error(std::string{what} + " is not a whole number of milli-points from 0 to 2^32 - 1");
+    }
+    return static_cast<std::uint32_t>(milli);
+}
+
+float Share(const Json::Value& value, const std::string_view what) {
+    const double number = Number(value, what);
+    if (!(number >= 0.0 && number <= 1.0)) throw std::runtime_error(std::string{what} + " is not from 0 to 1");
+    return static_cast<float>(number);
 }
 
 float PositiveOr(const Json::ObjectView& object, const std::string_view key, const float fallback) {
@@ -146,6 +177,12 @@ std::string PlainFileName(const Json::Value& value, const std::string_view what)
         throw std::runtime_error(std::string{what} + " is not a plain file name: " + name);
     }
     return name;
+}
+
+bool IsLineName(const std::string_view name) noexcept {
+    return !name.empty() && std::all_of(name.begin(), name.end(), [](const char c) {
+        return (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_';
+    });
 }
 
 std::vector<std::string> ParseFileList(const std::string_view text, const std::string_view member, const std::string_view noun,

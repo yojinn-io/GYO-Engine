@@ -248,6 +248,8 @@ TEST_CASE("sdl_gpu shaders: the crossfade's dithered shaders use what their plai
                              Pair{Abi::kStandardLinearFragmentSource, Abi::kStandardLinearDitherFragmentSource},
                              Pair{Abi::kStandardUnlitFragmentSource, Abi::kStandardUnlitDitherFragmentSource},
                              Pair{Abi::kStandardUnlitLinearFragmentSource, Abi::kStandardUnlitLinearDitherFragmentSource},
+                             Pair{Abi::kScreenTextureFragmentSource, Abi::kScreenTextureDitherFragmentSource},
+                             Pair{Abi::kScreenTextureLinearFragmentSource, Abi::kScreenTextureLinearDitherFragmentSource},
                              Pair{Abi::kDepthFragmentSource, Abi::kDepthDitherFragmentSource},
                              Pair{Abi::kPrepassNormalFragmentSource, Abi::kPrepassNormalDitherFragmentSource}}) {
         const G::EmbeddedShader* plain = find(pair.plain);

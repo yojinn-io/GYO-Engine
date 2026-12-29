@@ -27,7 +27,7 @@ inline constexpr std::uint8_t kBothEnds = kSoloEnd | kMultiEnd;
 inline constexpr std::uint8_t kNoEnd = 0;
 
 // What the rules digest says first: its format (a change to what it takes is a new tag).
-inline constexpr std::string_view kRulesDigestTag = "gyo.object_fps_pvp.rules/16";
+inline constexpr std::string_view kRulesDigestTag = "gyo.object_fps_pvp.rules/20";
 
 // A rule kind the game knows: its name in a layer's rules, the ends a match must have it at (none: it may be left out,
 // RuleTables' value is played), how its file is read into the tables, how a composition takes it from the layer that
@@ -72,10 +72,13 @@ constexpr RuleKind kRuleKinds[] = {
     Kind<&RuleTables::entry, &sim::ParseEntryRules>("entry", kBothEnds),
     Kind<&RuleTables::seat, &sim::ParseSeatRules>("seat", kMultiEnd),
     Kind<&RuleTables::harm, &sim::ParseHarmRules>("harm", kNoEnd),
+    Kind<&RuleTables::playerActions, &sim::ParsePlayerActionRules>("player_actions", kNoEnd),
+    Kind<&RuleTables::record, &sim::ParseRecordRules>("record", kNoEnd),
     Kind<&RuleTables::teammates, &sim::ParseTeammateRules>("teammates", kNoEnd),
     Kind<&RuleTables::departure, &sim::ParseDepartureRules>("departure", kNoEnd),
     Kind<&RuleTables::search, &sim::ParseSearchRules>("search", kBothEnds),
     Kind<&RuleTables::timeLimit, &sim::ParseTimeLimitRules>("time_limit", kNoEnd),
+    Kind<&RuleTables::afterExtract, &sim::ParseAfterExtractRules>("after_extract", kNoEnd),
 };
 inline constexpr std::size_t kKindCount = std::size(kRuleKinds);
 static_assert(kKindCount <= 32, "RuleLayer::kinds has a bit per kind");
@@ -137,6 +140,25 @@ bool Compose(const std::vector<const RuleLayer*>& layers, const PlayEnd end, Rul
             error = "no layer names " + std::string(rule.name) + " rules (" + names + ")";
             return false;
         }
+    }
+    return true;
+}
+
+// Whether the kinds composed go together; error says why not (pvp-stage-item-rules declaration 3, 8.2, 8.3). What is worn
+// is a copy: dropped, the save would still have the item, and the next list said would put it on the player again; a
+// magazine filled again would be no copy any more. A game that takes nothing leaves the save as it is, its record too.
+bool KindsAgree(const RuleTables& tables, const std::string& stage, std::string& error) {
+    if (tables.entry.Wears() && tables.playerActions.dropAndTakeItems) {
+        error = stage + ": entry says \"worn\", so its player_actions must say \"drop_and_take_items\": false (left out, they allow it)";
+        return false;
+    }
+    if (tables.entry.Wears() && tables.death.refillMagazines) {
+        error = stage + ": entry says \"worn\", so its death must say \"refill_magazines\": false";
+        return false;
+    }
+    if (!tables.entry.Takes() && tables.record.counted.value_or(false)) {
+        error = stage + ": record says \"counted\": true, so its entry must say \"taken\" (a game that takes nothing is in no record)";
+        return false;
     }
     return true;
 }
@@ -307,12 +329,15 @@ std::optional<InstalledRules> LoadRules(const std::string& root, std::string& er
         rules.stages.push_back(StageContent{file->id, std::move(*layer)});
     }
     // Every composition a World can play, checked once.
-    RuleTables composed;
     for (std::size_t stage = 0; stage < rules.stages.size(); ++stage) {
+        const auto plays = [&](const PlayEnd end, const std::size_t index) {
+            RuleTables composed;
+            return Compose(LayersOf(rules, end, index, stage), end, composed, error) && KindsAgree(composed, rules.stages[stage].layer.path, error);
+        };
         for (std::size_t index = 0; index < rules.teamRules.size(); ++index) {
-            if (!Compose(LayersOf(rules, PlayEnd::Multi, index, stage), PlayEnd::Multi, composed, error)) return std::nullopt;
+            if (!plays(PlayEnd::Multi, index)) return std::nullopt;
         }
-        if (!Compose(LayersOf(rules, PlayEnd::Solo, rules.solo, stage), PlayEnd::Solo, composed, error)) return std::nullopt;
+        if (!plays(PlayEnd::Solo, rules.solo)) return std::nullopt;
     }
     return rules;
 }

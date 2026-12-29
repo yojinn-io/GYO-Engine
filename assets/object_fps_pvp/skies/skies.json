@@ -1,0 +1,8 @@
+{
+  "version": 1,
+  "skies": [
+    {"id": "kiriyu_mist", "image": "object_fps_pvp.sky.kiriyu_mist", "brightness": 1000, "rotation_degrees": 0,
+     "light": {"diffuse": "object_fps_pvp.sky.kiriyu_mist.diffuse", "specular": "object_fps_pvp.sky.kiriyu_mist.specular",
+               "intensity": 1000, "diffuse_desaturation": 0.75}}
+  ]
+}

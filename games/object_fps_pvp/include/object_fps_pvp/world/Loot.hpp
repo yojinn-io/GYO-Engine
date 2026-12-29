@@ -44,10 +44,6 @@ inline constexpr std::uint32_t kMaxLootWeight = 1'000'000;
 [[nodiscard]] std::optional<LootTable> ParseLootTable(std::string_view text, const ItemTables& items, std::span<const LootTable> before,
                                                       std::string& error);
 
-// Reads loot/loot.json under root (the game's asset directory) and the tables it lists. nullopt with error naming the
-// file and what was wrong.
-[[nodiscard]] std::optional<std::vector<LootTable>> LoadLootTables(const std::string& root, const ItemTables& items, std::string& error);
-
 // The index of the table whose id this is (nullopt: none).
 [[nodiscard]] std::optional<std::uint32_t> FindLootTable(std::span<const LootTable> tables, std::string_view id);
 

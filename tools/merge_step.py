@@ -2,11 +2,9 @@
 """The mechanical parts of the main session's merge step. It never merges, never commits and never writes the HANDOFF.
 
 ``rule-class``  whether a change may be merged under the standing permission, or waits for the user (exit 3).
-``milestone``   how many merged pull requests changed programs since the last milestone (exit 3 when one is due).
-``catalogs``    whether every mutation catalog entry's find is there once in the tree the merge would make (exit 3
-                when one is not). Each pull request's own merge commit may pass while their merge does not: a
-                documentation-only change, which card-flow 5.2 lets a later merge reuse L1 over, can add an entry on
-                a line another pull request rewrites.
+``catalogs``    whether the mutation catalogs can be read and hold no more entries than they may in the tree the merge
+                would make (exit 3 when not). It also lists the entries that do not match the program there; those
+                wait for the next release and block nothing.
 ``unclassified``  which mutation results of the pull request's branch have no classification yet (exit 3 when any), by
                 the ledger's own command (tests/common/mutation/ledger.py), and which programs and tests changed after
                 the last commit that has results. It shows, and blocks nothing: a result of an earlier commit counts
@@ -54,7 +52,6 @@ import ci_scope  # noqa: E402
 
 VERDICT = 3
 RULES = HERE / "rule_paths.json"
-MILESTONES = HERE / "milestones.json"
 MERGE_SUBJECT = re.compile(r"^Merge pull request #(\d+) ")
 
 LOCAL_CHECK = HERE.parent / "build" / "ci" / "local" / "local_check.json"
@@ -106,31 +103,18 @@ def mutants(text: str | None, where: str) -> dict[str, dict]:
     return found
 
 
-def guard_changes(root: Path, base: str, head: str, path: str, ignores) -> tuple[list[str], list[str]]:
-    """(weakened, to review) for one mutant list. Deleting a guarding mutant, or taking any clause off its guards,
-    always weakens the check. Any other changed field may tighten it, follow a rewrite of the code or loosen it; a
-    program cannot tell which, so the main session judges each one before merging."""
+def list_changes(root: Path, base: str, head: str, path: str) -> list[str]:
+    """The entries one mutant list gained and lost, for the main session to look at: one is added only for the reasons
+    of the mutation README, and taken out before a release (card-flow 9). No change of a list is rule-class."""
     before = mutants(show(root, base, path), f"{base}:{path}")
     after = mutants(show(root, head, path), f"{head}:{path}")
-    weakened, review = [], []
-    for identifier, mutant in before.items():
-        if not mutant.get("guards"):
-            continue
-        now = after.get(identifier)
-        if now is None:
-            weakened.append(f"{path}: guarding mutant {identifier} deleted")
-            continue
-        dropped = sorted(set(mutant["guards"]) - set(now.get("guards") or []))
-        if dropped:
-            weakened.append(f"{path}: mutant {identifier} no longer guards {dropped}")
-        changed = sorted(key for key in set(mutant) | set(now) if key not in ignores and now.get(key) != mutant.get(key))
-        if changed:
-            review.append(f"{path}: {', '.join(changed)} of guarding mutant {identifier} changed")
-    return weakened, review
+    return [f"{path}: {len(ids)} {what}: {', '.join(ids)}" for what, ids in (
+        ("new entries to keep for long", [i for i in after if i not in before]),
+        ("entries taken out", [i for i in before if i not in after])) if ids]
 
 
 def rule_reasons(root: Path, base: str, head: str, rules: dict) -> tuple[list[str], list[str]]:
-    """(why the change is rule-class, guarding mutants the main session checks before merging)."""
+    """(why the change is rule-class, what the main session checks before merging)."""
     start = git(root, "merge-base", base, head).strip()
     reasons, review = [], []
     for path in ci_scope.diff_paths(root, start, head):
@@ -144,9 +128,7 @@ def rule_reasons(root: Path, base: str, head: str, rules: dict) -> tuple[list[st
                 break
         else:
             if fnmatch.fnmatchcase(Path(path).name, rules["mutant_lists"]):
-                weakened, changed = guard_changes(root, start, head, path, rules["mutant_review_ignores"])
-                reasons.extend(weakened)
-                review.extend(changed)
+                review.extend(list_changes(root, start, head, path))
     return reasons, review
 
 
@@ -158,7 +140,7 @@ def contains(root: Path, revision: str, commit: str) -> bool:
 def code_merges(root: Path, since: str, head: str) -> list[int]:
     """Pull requests merged on the first-parent line after `since` whose merge changed more than documentation."""
     if not contains(root, head, since):
-        raise ValueError(f"the last milestone {since} is not an ancestor of {head}")
+        raise ValueError(f"{since} is not an ancestor of {head}")
     numbers = []
     for line in git(root, "log", "--first-parent", "--merges", "--format=%H %s", f"{since}..{head}").splitlines():
         commit, _, subject = line.partition(" ")
@@ -166,16 +148,6 @@ def code_merges(root: Path, since: str, head: str) -> list[int]:
         if match and not ci_scope.docs_only(ci_scope.diff_paths(root, f"{commit}^1", commit)):
             numbers.append(int(match.group(1)))
     return sorted(numbers)
-
-
-def milestone_due(root: Path, head: str, milestones: dict, every: int) -> tuple[bool, str]:
-    if not milestones["milestones"]:
-        raise ValueError("no milestone recorded to count from")
-    last = milestones["milestones"][-1]
-    merged = code_merges(root, last["commit"], head)
-    summary = (f"{len(merged)}/{every} program-changing pull requests since {last['commit']} ({last['date']}): "
-               f"{' '.join(f'#{n}' for n in merged) or 'none'}")
-    return len(merged) >= every, summary
 
 
 def document(root: Path, revision: str, path: str) -> str:
@@ -335,8 +307,7 @@ def run_rule_class(root: Path, arguments) -> int:
         print(reason)
     print("rule-class: wait for the user's word" if reasons else "not rule-class")
     if review:
-        print("for the main session to judge before merging (tightened, rewritten with the code, or loosened;"
-              " loosened makes it rule-class):")
+        print("for the main session to judge before merging (a changed path that loosens a check makes it rule-class):")
         for item in review:
             print(f"  {item}")
     # Shown here because this step cannot be skipped, while the one that lists them after a merge can be forgotten.
@@ -355,16 +326,6 @@ def run_rule_class(root: Path, arguments) -> int:
     return VERDICT if reasons else 0
 
 
-def run_milestone(root: Path, arguments) -> int:
-    due, summary = milestone_due(root, arguments.head,
-                                 settings_at(root, arguments.head, arguments.milestones, MILESTONES),
-                                 settings_at(root, arguments.head, arguments.rules, RULES)["milestone_every_code_prs"])
-    print(summary)
-    if due:
-        print("a milestone is due")
-    return VERDICT if due else 0
-
-
 def run_catalogs(root: Path, arguments) -> int:
     merged = subprocess.run(["git", "-C", str(root), "merge-tree", "--write-tree", arguments.base, arguments.head],
                             capture_output=True, text=True)
@@ -375,11 +336,12 @@ def run_catalogs(root: Path, arguments) -> int:
     tree = merged.stdout.split("\n", 1)[0].strip()
     # The target repository's own check, run as the CI job runs it; its 3 is a verdict, anything else an error.
     check = subprocess.run([sys.executable, "-B", str(root / "tests" / "common" / "mutation" / "catalog_finds.py"),
-                            "--tree", tree], cwd=root, capture_output=True, text=True)
+                            "--tree", tree, "--since", arguments.base], cwd=root, capture_output=True, text=True)
     print(check.stdout, end="")
     print(check.stderr, end="", file=sys.stderr)
     if check.returncode == VERDICT:
-        print(f"catalogs: merging {arguments.head} would leave a stale find on {arguments.base}")
+        print(f"catalogs: merging {arguments.head} would leave catalogs on {arguments.base} that cannot be read, or "
+              f"too many entries")
     return check.returncode if check.returncode in (0, VERDICT) else 1
 
 
@@ -445,16 +407,12 @@ def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--root", type=Path, default=HERE.parent)
     parser.add_argument("--rules", type=Path, help="default: tools/rule_paths.json at the merge base (rule-class),"
-                        " at --base (unclassified) or at --head (milestone, leftovers)")
+                        " at --base (unclassified) or at --head (leftovers)")
     commands = parser.add_subparsers(dest="command", required=True)
     rule = commands.add_parser("rule-class")
     rule.add_argument("--base", default="origin/master")
     rule.add_argument("--head", required=True)
     rule.set_defaults(run=run_rule_class)
-    milestone = commands.add_parser("milestone")
-    milestone.add_argument("--head", default="origin/master")
-    milestone.add_argument("--milestones", type=Path, help="default: tools/milestones.json at --head")
-    milestone.set_defaults(run=run_milestone)
     catalogs = commands.add_parser("catalogs")
     catalogs.add_argument("--base", default="origin/master")
     catalogs.add_argument("--head", required=True)

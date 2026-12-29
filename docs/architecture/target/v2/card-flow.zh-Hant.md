@@ -97,11 +97,22 @@ AGENTS 不指到這裡（方案 D9）：路徑寫在開卡 brief 的固定項、
 
 `-1217-mutation-principle`：突變只檢查「這次的改動有沒有被測試守住」，只跑自己這一層、只跑改動處——(1) 改動行上的突變，(2) 本批新加或改過的突變，(3) 殺它的測試本批被改過的突變；沒動的層不跑。不因碰到一個檔就跑整個檔或整份清單。
 
-- 合併條件：上面三種在選取的上限內跑完、被上限切掉的在核准頁逐條列出、存活都在核准頁分好類（`-1219-merge-waits-mutation`）。上限（取捨的順序見 `tests/common/mutation/README.md`〈選択〉）：係數 × 改動的檔數（原始檔、測試檔、fixture、清單；係數在 `tests/common/mutation/select.json`，算法在 `tests/common/mutation/selection.py`）；本批條款的突變不計入上限、全部跑（使用者 12-21 Q6-A，`harness-mutation-select-declaration.zh-Hant.md` 第 13 節）。存活不擋合併（`-1219-survivors-do-not-block`）：宣告條文內的缺口在同一個 PR 補，帶 `guards` 的條目存活也算（不論是哪一份宣告的條文）；其餘登記到〈後續小事〉，或留到里程碑。
-- Linux 主機不可用（連不上或磁碟不足；排隊不算）時記「突變未跑」，可以合併，主機恢復後補跑（`-1219-merge-waits-mutation` 的降級）。
-- 日常以改動行的自動產生為主，新的人手條目只寫宣告裡的條款（方案 10.3 合判「高」）；既有的條目不刪，去留等里程碑看漏抓率再判。
-- 全量只在里程碑跑（第 9 節；方案 10.2 第 3 點、10.8），每 PR 不再做「改動檔案上的既有突變」的完整重跑。
-- 純改名的批只跑 `find`／`expect` 受影響的突變；發版時跑完整目錄（純改名：使用者 11-22 #269，`v8-arch-gyo2-naming-cleanup-merged`；發版：舊線的 D185，`docs/architecture/plans/os-subsystem/HANDOFF.md`）。
+- 合併條件：上面三種在選取的上限內跑完、被上限切掉的在核准頁逐條列出、存活都在核准頁分好類（`-1219-merge-waits-mutation`）。上限（取捨的順序見 `tests/common/mutation/README.md`〈選択〉）：係數 × 改動的檔數（原始檔、測試檔、fixture、清單；係數在 `tests/common/mutation/select.json`，算法在 `tests/common/mutation/selection.py`）；本批條款的突變不計入上限、全部跑（使用者 12-21 Q6-A，`harness-mutation-select-declaration.zh-Hant.md` 第 13 節）。存活不擋合併（`-1219-survivors-do-not-block`）：宣告條文內的缺口在同一個 PR 補，帶 `guards` 的條目存活也算（不論是哪一份宣告的條文）；其餘登記到〈後續小事〉。
+- Linux 主機不可用（連不上或磁碟不足；排隊不算）時記「突變未跑」，可以合併，主機恢復後補跑（`-1219-merge-waits-mutation` 的降級）；合併時登記到〈後續小事〉，補跑完才刪那一列。
+- **突變預設不留**（使用者 2026-12-28，`v8-arch-gyo2-mutation-keep-few`；理由：搬到 master 後 67 個改到清單的合併共加了 1,525 條、只刪 16 條，加的全都寫了 `guards`，「只寫宣告條款」擋不住增加）。從這條規則合併之後開的 PR 算起；在那之前加進清單的，由清單瘦身一起篩。
+  - **寫在哪**：日常靠改動行的自動產生，它本來就不進清單。宣告的條款要用手寫突變證明時，寫在主 checkout 的 `build/evidence/mutation-temporary/<分支名>/mutations.json`（git 不追蹤），commit 好程式後在本機用 `run_mutations.py --build-dir <建置目錄> --catalog <絕對路徑>` 跑。`container_run.py` 只讀 commit 裡的清單，所以只能在 Linux 容器跑的，先 commit 進清單，跑完在合併前拿掉。
+  - **證據在哪**：清單留在上面的位置，結果由 runner 自動寫進 `build/evidence/mutation-history/<分支名>/`，都不進 repo。核准頁列 id、改法、抓到它的測試、跑的 commit；之後又改了那個檔或那個測試，就重跑那一條。
+  - **檢查怎麼算過**：`unclassified` 讀的是結果，暫時突變的存活與沒有判定的照樣會列出，要分類。`catalogs` 與 `rule-class` 只看 repo 裡的清單，看不到暫時突變；改由核准頁列出，主會話合併前核對每一條手寫突變證明的條款都有結果。
+  - **進長期清單**要兩個條件都成立：(a) 自動產生的代替不了它；(b) 壞了會很嚴重，只有存檔、網路協議、Kernel 保證、安全四類。同一行有自動突變不等於能代替，要會讓守同一件事的斷言失敗才算（抽查 100 條同一行的，讀程式判斷有 24 條代替不了；逐條判定在主 checkout 的 `build/evidence/mutation-slim/auto-sample-verdicts.tsv`）。兩個條件的細目與 Kernel 保證的列舉在 `tests/common/mutation/README.md`〈残す基準〉。守衛腳本的突變也照這兩個條件，不另外保留。卡片在核准頁逐條寫理由，主會話合併前決定，拿不準的問使用者。
+  - **長期清單的總條數上限**：1,000（使用者 2026-12-28：「上限1000。（先調高預算，但是這個是極限，省著點用）」）。這是極限，不是目標：進清單的兩個條件照舊，不因為還有空間就放寬。到了上限，要先拿掉一條才能加一條，不提議調高。程式的數字在 `tests/common/mutation/catalog_finds.py` 的 `MOST_ENTRIES`，超過時它回報不通過（CI、本機檢查與 `merge_step.py catalogs` 都會跑到）。它每次都印出目前的條數；`merge_step.py catalogs` 另外印出比合併前多或少幾條。
+  - **代價**：自動突變只涵蓋這個 PR 改到的 C／C++ 與 Python 產品程式行。只改測試的 PR 不會產生突變；沒改到的產品行、shader、CMake、Go、資料檔，和找不到可改運算子的行也不涵蓋。測試被改弱時靠第 4.4 節〈改判定的檢證〉發現，那是人看的，沒有程式會擋。發 release 的全量也只跑長期清單，看不到丟掉的突變。
+  - **既有條目已照這兩個條件篩過**（`v8-arch-gyo2-mutation-catalog-slim`）。約 4,500 條只照檔案的位置或一行說明判，沒有逐條對過程式，所以可能有丟錯的；發現時照兩個條件加回來。文件或註解提到、清單裡卻找不到的突變，是當時用來確認、後來拿掉的，不是漏登記。要查或要找回時，刪除前的完整清單在 commit `b3c20c076`：`git show b3c20c076:<清單的路徑>`；判定在主 checkout 的 `build/evidence/mutation-slim/names-final.tsv`：逐條判的寫了理由，`judged_by` 是 `path` 的沒有。
+- **退役只在發 release 前做**（使用者 2026-12-28：「可以，寫成退役規則，排在 #674 後面」，`v8-arch-gyo2-mutation-retirement`；做法在第 9 節）。平常的 PR 不退役，也不審條目的改寫：
+  - 對不上程式的條目（檔案不在、`find` 不是剛好一處、`cases` 選不到測試、`target` 或執行檔不在建置裡、`replace` 用到這次刪掉的名稱），這次碰到的就跳過並印在 `does not match the program any more`，不擋合併；PR 不用改清單。對得上又被選到的照跑；跑了才發現是條目過期的（例：測試搬到別的執行檔而 `no_case`），分類寫「條目過期，留到 release」。
+  - 仍然會停的：清單或它指的檔案讀不懂、條目缺欄位、總條數超過上限、這個 PR 自己新加或改過的條目對不上。
+  - **代價**：進清單的都是自動突變代替不了的。改到那一行的 PR 只剩自動突變（Go 與資料檔連自動突變都沒有），直到下次 release 修好才補回來。期間測試若被改弱，靠第 4.4 節〈改判定的檢證〉。
+- 全量只在發 release 時跑（第 9 節），每 PR 不再做「改動檔案上的既有突變」的完整重跑。
+- 純改名的批只跑 `find`／`expect` 受影響的突變；發版時跑完整目錄（純改名：使用者 11-22 #269，`v8-arch-gyo2-naming-cleanup-merged`；發版：舊線的 D185，`docs/architecture/plans/os-subsystem/HANDOFF.md`）。因改名而對不上、這個 PR 沒有改寫的，照上面跳過。
 
 ### 4.4 停止條件、時間盒、改判定的檢證
 
@@ -111,7 +122,7 @@ AGENTS 不指到這裡（方案 D9）：路徑寫在開卡 brief 的固定項、
   - 判定（門）裡提到的每個對象，都在「範圍」裡、不在「不碰」裡；門的數字用範圍內改得到的東西算，範圍外的殘留另列「交後批」（11-12 兩份宣告的門照原文不成立，都是執行者開工後才發現）。
   - 搬檔、目錄重組的批，逐支查守衛「用目錄 glob 定掃描範圍」的地方（`git grep -n "glob(\|rglob(\|SOURCE *=\|INCLUDE *=" tests/<owner>/*.py`），每個 glob 問「搬走的檔還在範圍內嗎」；守衛的改動寫進判定。檔搬出目錄後守衛靜默縮小覆蓋、測試照樣綠（11-12 `-zones`）。
   - 總宣告（多個子批）只寫方向、契約、要使用者同意的條文改前改後；突變編號、測試行號等細節留給子批宣告。窄複查只修 blocker 與方向、條文層級的 should，其餘記成「子批宣告定」；blocker 0、方向已定，就停在這一版交核准，不一輪輪修訂（11-23 一份宣告修訂到第 21 版，後幾版的意見多在自己加的細節上）。
-- **改判定的檢證**：Test 或守衛的判定改變時，照 `agents/navigator.md` 検証者的五點寫：守的性質、放寬的面、收緊的面、放寬的性質由誰繼續守、證據的位置。不另定格式。
+- **改判定的檢證**：Test 或守衛的判定改變時，照 `agents/navigator.md` 検証者的五點寫：守的性質、放寬的面、收緊的面、放寬的性質由誰繼續守、證據的位置。不另定格式。刪掉或放寬測試時，「由誰繼續守」要用一條暫時突變證明（第 4.3 節）：弄壞那個性質，指名的測試會失敗。不再需要那個性質的，寫明理由，不用跑。
 - **探測要有逾時**：一次性的探測、probe 測試一律加逾時（Python 的 subprocess timeout 或 CTest 的 TIMEOUT），結束後確認程序已經不在；卡住時先 `sample <pid>` 看堆疊（11-27 一個 probe 卡死約 3 小時，父程序先結束，沒人發現）。doctest 的 `*_MESSAGE` 不直接呼叫 `.error()`：`-s` 下成功的斷言也會把訊息字串化，在成功的 `Result` 上觸發 assert，接著 signal handler 死鎖；改用只在失敗時才取錯誤的 helper。
 
 ### 4.5 批次標記
@@ -132,7 +143,7 @@ PR 以功能線為準、盡量少開：一條功能線一個 PR（量測、實�
 ≥ 2000 行        12 個 PR，9 個有失敗（75%），失敗 17 次；其中平台警告 8 次
 ```
 
-樣本只有 30 個，行數含文件；大的 PR 程式也多，所以這是相關、不是因果。里程碑時用 `tools/pr_timing.py` 重算，數字變了就改這裡。
+樣本只有 30 個，行數含文件；大的 PR 程式也多，所以這是相關、不是因果。
 
 ### 4.7 合併前核准頁（PR 說明）
 
@@ -175,38 +186,29 @@ PR 以功能線為準、盡量少開：一條功能線一個 PR（量測、實�
   3. 突變已分類（第 4.3 節）；
   4. `git merge-tree` 對當時的 master 乾淨。
 - **規則類 PR** 不在常設授權內，每次等使用者說「合併」：`python3 tools/merge_step.py rule-class --base origin/master --head <PR 的 head>` 結束碼 3 的就是（0＝不是；其他結束碼是工具出錯，不是判定）。清單用 merge base 上的那一份，PR 改清單放寬不了自己的判定。問「合併」之前固定跑一次敵對式檢查（Opus／high，只給成果物與元要求），結果寫在核准頁（第 4.7 節）（`-1219-rule-pr-and-loop-close`）。清單漏掉的檔，由敵對式檢查與設計審查補抓，抓到就補進 `tools/rule_paths.json`（12-20 process-doc 的敵對式檢查補了 `.claude/` 整個目錄、巢狀的 `CLAUDE.md`／`AGENTS.md`、`.mcp.json`、`build/ci/` 整個目錄、`.github/` 整個目錄、各處的 `run_mutations.py`）。
-  - **核對路徑**（`rule_paths.json` 的 `review_paths`：`tests/common/CMakeLists.txt`、`tools/milestones.json`）：改了就列進主會話核對清單，不影響結束碼；判成放寬的（例：拿掉 `add_subdirectory(ci)`、在 `milestones.json` 追加一筆不是里程碑的紀錄）改算規則類。理由：加測試目錄、主會話追加里程碑紀錄是常態，放寬與否程式判不了。
-  - **帶 `guards` 的突變條目**（`-1220-guards-expect-review`）：
-    - 刪掉它、或拿掉它的 `guards`：算規則類。刪除一定降低驗證強度。
-    - 拿掉 `guards` 裡的任何一條條款：同上，算規則類（主會話 12-20）。
-    - 改了它的其他欄位（`expect`、`find`、`replace`、`file`、`command`、`cases` 等；只有說明文字 `what` 不看，見 `tools/rule_paths.json` 的 `mutant_review_ignores`）：不自動算規則類。`rule-class` 把這些條目列成「主會話核對清單」，不影響結束碼。主會話合併前逐條判斷是收緊、跟著程式改寫、還是放寬，結果記在核准頁；判成放寬的，那個 PR 改算規則類。理由：產品 PR 改程式時跟著改 `expect` 是常態；收緊還是放寬程式判不了。
-- **仍由使用者定或先問**（`v8-arch-gyo2-1223-standing-open-archive-mac`；開卡、封存、Mac 建置放手之後剩下的；另有第 9 節的退役、`agents/navigator.md`〈モデルを決める人〉的模型與檔位、`agents/effort-gearbox.md` 的 ultracode）：動工前核准、新方向或改已定的順序、推翻決定、Engine 公開介面、規則類的合併、看得到的畫面與操作、下載、起遊戲視窗（給使用者看的由測試卡問，第 4.8 節；其他由要開的卡先問）、全量測試、重負載的本機量測（第 11 節）、在 Mac 上用除錯器（第 11 節）、刪 GitHub 上的其他東西（卡片自己已合併的分支除外）。問某張卡的事之前，主會話先用 `list_events` 看那張卡到最新一筆（使用者在那裡說的話、還在跑的回合，不只看最後一則回報），免得問使用者已經在那裡定過的事（`-1223-direct-decisions-to-main`）。
+  - **核對路徑**（`rule_paths.json` 的 `review_paths`：`tests/common/CMakeLists.txt`）：改了就列進主會話核對清單，不影響結束碼；判成放寬的（例：拿掉 `add_subdirectory(ci)`）改算規則類。理由：加測試目錄是常態，放寬與否程式判不了。
+  - **突變清單的條目**：增、刪、改都不算規則類（`v8-arch-gyo2-mutation-retirement`，取代 `-1220-guards-expect-review`）。`rule-class` 把新加的與刪掉的列成「主會話核對清單」，不影響結束碼：新加的照第 4.3 節的兩個條件看；平常的 PR 不刪條目（到了上限、拿一條換一條的除外），刪了就問卡片原因。
+- **仍由使用者定或先問**（`v8-arch-gyo2-1223-standing-open-archive-mac`；開卡、封存、Mac 建置放手之後剩下的；另有機制台帳的退役、`agents/navigator.md`〈モデルを決める人〉的模型與檔位、`agents/effort-gearbox.md` 的 ultracode）：動工前核准、新方向或改已定的順序、推翻決定、Engine 公開介面、規則類的合併、看得到的畫面與操作、下載、起遊戲視窗（給使用者看的由測試卡問，第 4.8 節；其他由要開的卡先問）、全量測試、重負載的本機量測（第 11 節）、在 Mac 上用除錯器（第 11 節）、刪 GitHub 上的其他東西（卡片自己已合併的分支除外）。問某張卡的事之前，主會話先用 `list_events` 看那張卡到最新一筆（使用者在那裡說的話、還在跑的回合，不只看最後一則回報），免得問使用者已經在那裡定過的事（`-1223-direct-decisions-to-main`）。
 - **交題給使用者**（使用者 2026-12-23，`v8-arch-gyo2-milestone-1-answers`）：主會話是核心路由，題目照第 2 節〈交題的寫法〉寫；轉達卡片的題目時六項都留著，缺的先向卡片問齊再問使用者。
 
 ### 5.2 「L1 綠」的定義
 
 合併時，最新一次 `pull_request` run 測的 merge commit，它的 base 必須等於當下 master 的 tip。不等時：master 新加的 commit 只動文件，可以沿用；有動到程式，就跟上主線一次再讓 L1 重算。「跟上主線」的 merge 只在最後一輪 L1 之前做一次，中途不跟（方案第 5 節，主會話 12-20）。理由：`ci_scope.py` 的 docs-increment 沿用 L1 的條件是「base 是該 commit 的祖先」；中途一跟，之後只改文件的 commit 都會讓 L1 整套重跑。
 
-沿用的前提之一，是 `python3 tools/merge_step.py catalogs --base origin/master --head <head>` 通過（結束碼 0；3 是判定「合併後會有過期的 `find`」，其他非 0 是工具出錯）。它對 `git merge-tree --write-tree` 寫出的樹（合併後 master 的樣子）跑突變清單的 `find` 檢查（`tests/common/mutation/catalog_finds.py`，CI 的 job `catalogs` 跑的同一支）。
-
-它守的缺口：
-- 兩個 PR 各自的 merge commit 都通過 job `catalogs`，合併起來卻會留下過期的 `find`。
-- 例：只改文件的 PR 在 `docs/` 底下的清單加一條條目，指向程式檔 X；另一個 PR 改了 X。
-- 只改文件的 commit 照上面可以沿用 L1，所以沒有任何一次 CI 看過合併後的樹。
-- 不擋的話，過期的 `find` 要等 master 的 push run 才抓到，在修好之前，之後每個 PR 的 job `catalogs` 都會紅（`v8-arch-gyo2-harness-catalog-find-check` 修訂 8）。
+沿用的前提之一，是 `python3 tools/merge_step.py catalogs --base origin/master --head <head>` 通過（結束碼 0；3 是判定「合併後的清單讀不懂或超過上限」，其他非 0 是工具出錯）。它對 `git merge-tree --write-tree` 寫出的樹（合併後 master 的樣子）跑 `tests/common/mutation/catalog_finds.py`（CI 的 job `catalogs` 跑的同一支），也列出那時對不上的條目，不擋。
 
 ### 5.3 合併步驟（主會話）
 
 `-1216-merge-when-done` 的步驟，加上 `-1210-merge-steps-followups-and-card-notice`、`-1212-followup-triggers`、`-1220-main-checkout-ff`、`-1220-hook-reads-launcher-dir`：
 
-1. `python3 tools/merge_step.py rule-class --base origin/master --head <head>`（第 5.1 節）：結束碼 3 → 停，等使用者說「合併」；核對清單逐條判（收緊／跟著程式改寫／放寬），結果記在核准頁，有放寬的也停。
-   - **突變清單 0 條過期**（`v8-arch-gyo2-harness-catalog-find-check` 修訂 8）：`python3 tools/merge_step.py catalogs --base origin/master --head <head>`，結束碼 3 → 停、退回卡片（第 5.2 節）。主會話自己的 PR 也跑。
+1. `python3 tools/merge_step.py rule-class --base origin/master --head <head>`（第 5.1 節）：結束碼 3 → 停，等使用者說「合併」；核對清單逐條判，結果記在核准頁：路徑判收緊／放寬，有放寬的也停；突變條目照第 5.1 節。
+   - **突變清單讀得懂、沒有超過上限**：`python3 tools/merge_step.py catalogs --base origin/master --head <head>`，結束碼 3 → 停、退回卡片（第 5.2 節）。主會話自己的 PR 也跑。
    - **突變都有分類**：`python3 tools/merge_step.py unclassified --branch <PR 的分支> --head <PR 的 head>`（只列出、不擋）。0＝台帳裡的結果都分類了；3＝有存活，或沒有判定的結果（逾時、錯的失敗、`killed, not known to be of a clean checkout`）沒分類，是哪一種看它印的每一列（寫著 `survived` 的，不論有沒有後綴都是存活；`killed, not known…` 若是舊執行器寫的，是舊紀錄，由主會話判）：對照核准頁，真的沒分類就退回卡片；1＝沒有台帳或工具出錯，核對分支名，以及核准頁有沒有寫「沒有突變」或「突變未跑」。0 只代表台帳裡的結果都判過：最後一行列出最新有結果的 commit 之後，這個 PR 自己又改了哪些產品與測試檔，有列出的就對照核准頁；該跑的有沒有跑完，仍看核准頁。
    - **文件段 0 條**（主會話 12-21）：`python3 -B -c "import sys; sys.path.insert(0, 'build/ci/local'); import local_check as l; f = l.document_findings(l.Repository(l.Runner(l.Path('.'))), 'origin/master', '<head>'); print(*f, sep='\n'); sys.exit(bool(f))"`，有輸出就停、退回卡片。主會話自己的文件 PR 也跑。理由：文件段查的是整個 tree，L1 不跑它；master 帶著 finding 合併，之後跟上 master 的卡都會記成「不通過」。
 2. PR 轉成 ready。
 3. `gh pr merge <N> --merge --match-head-commit <head>`（`<head>` 和第 1 步同一個；repo 設定不允許 auto-merge）。
 4. 取消 PR 那邊還在跑的 run。
-5. HANDOFF 加一列合併列，**只寫一行**：merge commit、核准頁連結、四條件的結論、規則對照；數字留在核准頁（方案 D1）。合併前核准時要求改了東西，就在這一列加一句改了什麼（第 8 節的未定項靠它數）。代號寫成 `…-merge-<PR 號碼>`，第 13 步靠它對。
+5. HANDOFF 加一列合併列，**只寫一行**：merge commit、核准頁連結、四條件的結論、規則對照；數字留在核准頁（方案 D1）。合併前核准時要求改了東西，就在這一列加一句改了什麼（第 8 節的未定項靠它數）。代號寫成 `…-merge-<PR 號碼>`，第 12 步靠它對。
 6. 主 checkout 與主會話的工作樹都跟上 origin/master：主 checkout `git -C <主 checkout> merge --ff-only origin/master`（在 master 上、沒有未提交的改動才做，不符合就跳過並記下，不 stash、不切分支）；主會話的工作樹 detach 到最新的 origin/master。每次都做，不分 PR 有沒有改到 hook：hook 從啟動該會話的 project 目錄讀（12-20 實測：由主會話開的卡讀主會話的工作樹；「`${CLAUDE_PROJECT_DIR}` 指向開卡會話的目錄」「從主 checkout 開的會話讀主 checkout」是推論，未直接證實；`-1220-hook-reads-launcher-dir`，隨 #548 進 master）。
 7. master dispatch cross-platform。
    - 看 `macos.yml` 的 job `macOS / macos-arm64` 最近一次有結論（`success` 或 `failure`）的結果，看 job、不看 run：`failure` 就登記〈後續小事〉，不擋合併；沒跑到的不登記、不等。
@@ -214,16 +216,15 @@ PR 以功能線為準、盡量少開：一條功能線一個 PR（量測、實�
 8. **搬後續**：把合併前核准頁列的「後續」逐條對照〈後續小事〉：新的加、重複的併成一列、已處理的標 commit。
 9. **列出觸發到的後續**：先看 `python3 tools/merge_step.py leftovers` 列出的列；它只認「`#N` 合併後」與「`<批次代號>` 合併後」，其他寫法（`feature-lines.zh-Hant.md` 的「待開卡」還有）照舊用 `#N` 搜，觸發條件到齊、而且屬於這三類的由主會話直接開卡：使用者核准過的順序裡的下一張、已登記的小修正、harness／文件／流程的後續；開了哪些寫進合併通知（`v8-arch-gyo2-1223-standing-open-archive-mac`）。其他的、和那一列自己寫了先問的，先問（第 5.1 節）；沒有就寫「沒有觸發到的後續」。
 10. **通知卡片**：告訴被合併的卡合併結果，請它對 origin/master 核對殘留再做最後回報。**也通知在等這次合併的卡**（feature-lines、各卡最後一則回報、Linux 主機排隊輪到的卡）動工。
-11. `python3 tools/merge_step.py milestone`：結束碼 3 就開里程碑（第 9 節；其他非 0 是工具出錯）。
-12. 卡片做完時（第 6 節），`python3 tools/merge_step.py cold-store <批次代號>`：第一行標了該代號的檔 `git rm` 出工作樹、`docs/cold-index.tsv` 追加列，兩者都只暫存，和那次的 HANDOFF 列同一個 commit（方案 10.9）。在 master 上跑：`HEAD` 不在 `origin/master` 上、對到 0 份、索引或標記檔有未提交的改動，都是結束碼 1，什麼都不動。該批沒有帶標記的檔（例：沒有宣告的小修）就跳過這一步。查冷庫用 `python3 tools/cold_lookup.py <代號或原路徑> [--page N]`。
-13. **列出漏做的**（`v8-arch-gyo2-harness-merge-leftovers`）：上面的補記 commit 之後、push 之前，跑 `python3 tools/merge_step.py leftovers`。它列出沒有合併列的 PR、還沒搬冷庫的已合併批次、觸發已到卻沒處理的後續；只列出，不改檔、不擋合併。
-    - 結束碼 3 → 補做；漏的是冷庫時，先回到 `origin/master` 上的 commit 做第 12 步並 commit，再併回補記分支（`docs/cold-index.tsv` 衝突時兩邊的列都留）。要留著的（例：卡片還沒做最後回報）在第 14 步的通知寫明理由。0＝認得出的部分沒有遺漏；其他是工具出錯。
+11. 卡片做完時（第 6 節），`python3 tools/merge_step.py cold-store <批次代號>`：第一行標了該代號的檔 `git rm` 出工作樹、`docs/cold-index.tsv` 追加列，兩者都只暫存，和那次的 HANDOFF 列同一個 commit（方案 10.9）。在 master 上跑：`HEAD` 不在 `origin/master` 上、對到 0 份、索引或標記檔有未提交的改動，都是結束碼 1，什麼都不動。該批沒有帶標記的檔（例：沒有宣告的小修）就跳過這一步。查冷庫用 `python3 tools/cold_lookup.py <代號或原路徑> [--page N]`。
+12. **列出漏做的**（`v8-arch-gyo2-harness-merge-leftovers`）：上面的補記 commit 之後、push 之前，跑 `python3 tools/merge_step.py leftovers`。它列出沒有合併列的 PR、還沒搬冷庫的已合併批次、觸發已到卻沒處理的後續；只列出，不改檔、不擋合併。
+    - 結束碼 3 → 補做；漏的是冷庫時，先回到 `origin/master` 上的 commit 做第 11 步並 commit，再併回補記分支（`docs/cold-index.tsv` 衝突時兩邊的列都留）。要留著的（例：卡片還沒做最後回報）在第 13 步的通知寫明理由。0＝認得出的部分沒有遺漏；其他是工具出錯。
     - 最後兩行印出沒有判的（在等哪些 PR 與批次、幾列認不出、哪幾批因為有未合併的 commit 而跳過），所以「none」不等於全部沒有遺漏。限界見 `merge_step.py --help`。
     - 決定延後的列改寫成新的觸發條件，不引用舊觸發的原文，否則每次都會列出。
     - 第 1 步的 `rule-class` 最後也會印出同一份：這一步忘了跑時，下一次合併前還看得到。它不影響那一步的判定與結束碼。
-14. 合併後一則通知使用者（常設授權的合併）。
+13. 合併後一則通知使用者（常設授權的合併）。
 
-HANDOFF 的「現況」：每批開始、到里程碑（子批完成、PR 開或合併、驗收、決定）、停下時，和那件工作同一變更更新；停下等使用者或回報里程碑之前，先更新現況再回報。「等你決定」只列真的要使用者定的，定了就搬進決定列（使用者 2026-10-02「交接文件也是一個記錄器」；10-09 加現況節，因為 HANDOFF 一再落後於實際）。
+HANDOFF 的「現況」：每批開始、有進展（子批完成、PR 開或合併、驗收、決定）、停下時，和那件工作同一變更更新；停下等使用者或回報進展之前，先更新現況再回報。「等你決定」只列真的要使用者定的，定了就搬進決定列（使用者 2026-10-02「交接文件也是一個記錄器」；10-09 加現況節，因為 HANDOFF 一再落後於實際）。
 
 主會話處理完卡片轉來的事，同一回合回覆那張卡：做了什麼、記在哪、它回報裡哪些已過時（使用者 12-10）。
 
@@ -236,8 +237,8 @@ HANDOFF 的「現況」：每批開始、到里程碑（子批完成、PR 開或
   2. **合併時列出觸發到的後續**：第 5.3 節第 9 步。
   3. **〈後續小事〉的觸發只寫 `leftovers` 認得的形式**（使用者 2026-12-23，`v8-arch-gyo2-milestone-1-answers`；理由：清點時 301 個觸發它讀不懂，至少 26 列早就到期卻沒人做）：
      - 寫「`#N` 合併後：做什麼」或「`<批次代號>` 合併後：開哪張卡」。
-     - 原本會寫「下一次動 X 的批」的：把 X（檔名、目錄或 Module 名）寫進「項目」欄，結尾用〔會動到：X〕，開卡前才搜得到（第 2 節）；觸發寫收它的那張卡要等哪個批次合併；還不知道哪張卡收，就寫下一個里程碑的代號。
-     - 事件型（「再出現時」「第一次對外開放之前」）放〈觀察中〉，不放主表；里程碑時逐列看。
+     - 原本會寫「下一次動 X 的批」的：把 X（檔名、目錄或 Module 名）寫進「項目」欄，結尾用〔會動到：X〕，開卡前才搜得到（第 2 節）；觸發寫收它的那張卡要等哪個批次合併；還不知道哪張卡收，就放〈觀察中〉（開卡前搜得到，第 2 節；發 release 時逐列看，第 9 節）。
+     - 事件型（「再出現時」「第一次對外開放之前」）放〈觀察中〉，不放主表。
 - **整條線先記下來**：會分成多張卡的功能線，開第一張卡時先在 `feature-lines.zh-Hant.md` 寫出整棵樹（已合併、進行中、排隊、更後面），合併後改狀態（使用者 12-09：單張卡被列成可封存，以為整條線做完了）。
 - **機制缺口**：卡片或研究查出新的 Engine 機制缺口，同一變更加進批次表〈機制層總覽〉；合併後改狀態、不刪列；遊戲功能不放這裡；被問到機制現況時先讀這一節（使用者 12-02：「機制這邊，你先記下。要不然又忘了。」）。
 - **〈後續小事〉的「什麼時候做」欄不可空**：本機檢查的文件段擋下這欄空著的列（`-1219-rule-pr-and-loop-close`）。
@@ -248,13 +249,13 @@ L1 失敗的分類取自 10.1 的 22 次（`pr-timing/l1_failure_classes.tsv`）
 
 | 失敗 | 退回到 | 做什麼 |
 |---|---|---|
-| L1：平台警告（GCC／MSVC 才有的警告） | 本機檢查 | 修；本機檢查的 Linux 段或 Mac 段該抓卻沒抓到時，查檢查內容的洞（里程碑的退回） |
+| L1：平台警告（GCC／MSVC 才有的警告） | 本機檢查 | 修；本機檢查的 Linux 段或 Mac 段該抓卻沒抓到時，查檢查內容的洞 |
 | L1：回歸（測試失敗） | 實作 | 照 AGENTS §2 第 5 項：重現 → 失敗的 Test → 修 |
 | L1：平台其他（只在某平台的行為差異） | 實作 | 修。本機抓不到，留給 L1（方案 10.2 第 2 點）；同類第二次出現時，考慮進本機檢查（本批定） |
 | L1：CI 本身（runner、下載、配額、結果 `abandoned`） | 不退回 | 不是程式的問題，從失敗率裡分開算（方案 10.2 第 2 點）；重跑一次並記下 run id，同一原因第二次 → 交主會話（本批定） |
 | L1：合併交互（跟上主線後才出現） | 跟上主線那一步 | 歸到合併順序與相依（第 10 節；方案 10.2 第 2 點）；在卡的分支上修，不改 master（本批定） |
 | L1：不穩定 | 實作（找修因） | 要修，不靠重跑通過（方案 10.7 補充 3，Google 的做法）；修好前記進〈後續小事〉並寫觸發條件 |
-| 本機檢查降級（主機不可用） | 不退回 | 照降級規則放行並記下；次數在里程碑看 |
+| 本機檢查降級（主機不可用） | 不退回 | 照降級規則放行並記下；常發生就檢討主機的可用性 |
 | 被檢查、hook 或權限擋下 | 停下回報 | 先停下回報，不換別的方法完成同一件事（使用者 2026-12-23，`v8-arch-gyo2-milestone-1-answers`）；檢查或 hook 指出程式、文件、步驟的問題時，把那個問題修掉、再過同一道，不算換方法，不必停；只改寫指令讓它通過就是換方法，權限擋下的一律先停；本表其他列已寫明怎麼做的，照那一列。不硬做、不叫使用者自己去跑；把擋下的經過、對象、推測的原因、還原紀錄回報主會話（主會話自己被擋，回報使用者）。不論有沒有停，每次都記一行（已有紀錄的除外），見表後〈擋下的紀錄〉。轉述使用者的話給別的會話時，標明那句是對誰說的（12-17 branch 清理） |
 | 時間盒超時 | 停下回報 | 回報四件事（第 4.4 節），由主會話或使用者定要不要繼續 |
 | 突變存活 | 核准頁 | 照第 4.3 節分類 |
@@ -270,6 +271,7 @@ printf '%s\t%s\t%s\t%s\t%s\t%s\n' "$(date +%F)" '誰' '在做什麼' '被哪一�
 
 - 每個工作樹都寫到同一個檔；只追加，不改別人的行。寫規則的名字，不貼被擋的命令原文（可能再被擋一次，也可能帶到機密）。
 - 已有紀錄的不重複記：L1（GitHub 的 run）、本機檢查（`build/evidence/local-check/records.jsonl`）、push 關卡（同目錄的 `blocks.jsonl`）。
+- 不定期統計。要調整某一條規則或機制時，先看它有沒有紀錄：`awk -F'\t' '{n[$5]++; print} END {for (k in n) print n[k], k}' <主 checkout>/build/evidence/blocked.tsv`。
 
 ## 8. 風險 × 驗證器
 
@@ -286,26 +288,36 @@ printf '%s\t%s\t%s\t%s\t%s\t%s\n' "$(date +%F)" '誰' '在做什麼' '被哪一�
 | 審查的輪數 | 不設上限，看時間盒 | `-1219-timebox-field-hint-hook` |
 | 本機檢查 | 每個 tree | 第 4.1 節 |
 | L1（Windows、Linux） | 每 PR | 第 4.2 節 |
-| 突變 | 第 4.3 節的三種；人手清單只給宣告的條款（不分上段下段） | `-1217-mutation-principle`；方案 10.3 |
+| 突變 | 第 4.3 節的三種；宣告條款的手寫突變用暫時清單，長期留的照第 4.3 節的兩個條件（不分上段下段） | `-1217-mutation-principle`；方案 10.3 |
 | 合併 | 常設授權四條件；規則類等使用者說「合併」 | 第 5.1 節 |
 
-未定（方案 10.2 第 4 點）：下段的卡能不能只留動工前核准、不經合併前核准頁。現在兩道都留：milestone-1 時沒有數據，從那時起在合併列記「合併前核准時改了東西」（第 5.3 節第 5 步），下個里程碑再看（主會話 2026-12-23）。
+未定（方案 10.2 第 4 點）：下段的卡能不能只留動工前核准、不經合併前核准頁。現在兩道都留；合併列記著「合併前核准時改了東西」的有哪些（第 5.3 節第 5 步），要改時看那些列（主會話 2026-12-23）。
 
-## 9. 里程碑
+## 9. 全量突變（只在發 release 時）
 
-- **觸發**：搬 master 這類大合併之前，或每合併 **23 個改程式的 PR**，先到者觸發（方案 10.5；23 取自 10.1：最近 30 個 PR 裡改程式的是 23 個，約 7 天）。`tools/merge_step.py milestone` 數，從 `tools/milestones.json` 最後一筆的 commit 起算；第一筆是 #539（`59df6e32c`）。
-- **報告**（下面都要有才算完成；完成時主會話在 `tools/milestones.json` 追加一筆）：
-  - 快照 commit；
-  - 校準的數字：漏抓率、本機檢查 hook 的三個數、降級次數、時間盒超時次數；`tools/pr_timing.py` 重算 10.1 的環節耗時與 token（10.6），比較調整前後同類 PR 的中位數；「審查 token ÷ 實作 token」；
-  - 突變全量（方案 10.2 第 3 點、10.8；漏抓率靠它對答案），存活開修正卡；降級記「突變未跑」的 PR 核對有沒有補跑。先把全量的存活分類完再算漏抓率：`ledger.py miss-rate` 印出 `no rate` 時數字不算數（有漏抓時結束碼也是 1，那時數字有效）；產生快照（`ledger.py snapshot`）要帶 `--previous`；
-  - 抽跑被切掉的自動突變（使用者 2026-12-23，`v8-arch-gyo2-milestone-1-answers`；理由：全量只跑清單，漏抓率看不到自動突變）：這個里程碑期間合併的 PR 裡，被上限切掉、又沒人補跑的自動突變（名單在各 PR 的核准頁），隨機抽最多 200 條，不足就全跑，在各 PR 自己的 head 上跑（自動清單只寫選中的：先暫時放寬 `select.json` 的 `cap_per_file` 重新產生、用 `--json` 另存，不蓋掉原本的選取檔；改回後用 `run_mutations.py --only` 跑）；缺口的比例和「照上限有跑的」並列。這個比例還沒有定門檻，交主會話判；
-  - 擋下的次數、誤擋的比例、要調整哪一條：`blocked.tsv` 用 `awk -F'\t' '{n[$5]++; print} END {for (k in n) print n[k], k}' <主 checkout>/build/evidence/blocked.tsv`，加上第 7 節列的已有紀錄（使用者 2026-12-23，同上）；
-  - 機制台帳逐列清點：每列只能是留、提退役、改條件（`-1220-mechanism-ledger`）。既有的規則或機制碰到時，補進台帳；
-  - 〈後續小事〉逐列清點：每列只能是已完成（寫 commit）、改期（寫新的觸發條件）、不做（寫理由）；
-  - 問使用者一次：這一輪哪裡最慢、最煩（10.7 補充 5，不做問卷系統）。
-- **退回**（數字超過門檻 → 動作，交主會話）：漏抓率 > 0 → 調高上限係數；L1 仍失敗在本機檢查該抓的類 → 查檢查內容的洞；降級次數多 → 檢討主機的可用性；時間盒超時多 → 看估時方法。
-- **退役**：機制台帳（`harness-mechanism-ledger.zh-Hant.md`）每列的退役條件在里程碑時看。例：時間盒提示連續兩個里程碑超時率 < 10%（樣本 ≥ 10）就退役提示的部分，欄位與規則留著；退役由主會話在報告裡提、使用者定。
-- 流程文件本身也是校準的對象：每個里程碑看哪一環變慢，對應改這份。
+使用者 2026-12-28，`v8-arch-gyo2-full-mutation-at-release`；原話「不是說不跑全量，而是改哪跑哪嗎？」「發release才會跑全量才對。」
+
+- **平常不跑全量**：每個 PR 只跑改動選到的突變（第 4.3 節）。不照 PR 數、時間或大合併觸發。
+- **release 是使用者說要發正式版的那一次**（`Prepare Release` 之前）。每次合併自動產生的 `*-snapshot-*` 不算，試包（`package-trial.yml`）也不算。
+- **先退役，再跑全量**（使用者 2026-12-28，`v8-arch-gyo2-mutation-retirement`）。用一個 PR 集中做，對象是準備發的 commit：
+  1. 找對不上的：`python3 -B tests/common/mutation/catalog_finds.py` 印出的；處理完，再跑 `python3 -B tests/common/mutation/selection.py --base <上次 release 的 commit> --build-dir <建置目錄>`，看 `does not match the program any more` 的幾行（建置裡沒有的目標、已刪的名稱只有它看得到）。印 `the selection cannot be made` 時，先處理它列的再重跑。這兩個都看不到的，全量才會以 `no_case`、`build_failed`、`wrong_failure` 或 baseline 失敗出現：測試搬到別的執行檔或加了 `skip`、`command` 指的對象不在、`replace` 編不過、`expect` 的訊息變了；照同樣的條件修或退役，併進全量的結果一起交使用者。
+  2. 符合一項就退役：(a) 它指的程式已經不在，或改到對不上；(b) 自動突變已能代替；(c) 壞了不屬於存檔、網路協議、Kernel 保證、安全四類。(b)(c) 照 `tests/common/mutation/README.md`〈残す基準〉看整份清單。
+  3. 例外：四類裡對不上的先修到對得上；它守的功能已經拿掉，才退役。
+  4. 退役名單（每條一行理由）與修了哪些給使用者看，他說一次就合併。
+- **開跑前先問使用者**，附條數與預估時間，同意才開跑：
+  - 條數：`tests/common/mutation/container_run.py plan --scope all` 印出來。
+  - 時間：`plan.json` 的 `seconds` 加總除以段數（用上一次 `run.json` 的段數，目前 5）。最慢的一段會比平均長（`milestone-1` 的五段是 5.9～13.6 小時）。
+  - 範圍：不管發哪個 train（`tools` 或某個遊戲）都跑全部；要縮小由使用者當時定。同一批發好幾個 train 時只跑一次。
+- **對象**是準備發的那個 master commit。跑的期間 master 往前走，不重跑：中間的 PR 各自跑過選到的突變。
+- **公開（Publish）之前**：存活與沒有判定的逐條分類，測試缺口開修正卡，結果交使用者；有缺口時發不發由使用者定。
+- **之後**：
+  - 更新快照：`ledger.py snapshot --previous <上一份>`；
+  - 機制台帳逐列看一次（`harness-mechanism-ledger.zh-Hant.md`）；
+  - 批次表的〈觀察中〉逐列看一次：已經發生的移到主表，沒有歸屬的這時定哪張卡收。
+
+全量只跑清單，不含自動突變；被 PR 上限切掉的自動突變只列在那個 PR 的核准頁，之後不再抽查（12-23 定的抽跑最多 200 條取消：一次都沒跑過，沒有里程碑之後也沒有跑它的時機）。
+
+release 之外沒有定期的報告或清點。流程哪裡慢，有人提出時再量（以前的統計程式：`git show 1858f2347:tools/pr_timing.py`）。
 
 ## 10. 合併順序與相依
 
@@ -322,7 +334,7 @@ printf '%s\t%s\t%s\t%s\t%s\t%s\n' "$(date +%F)" '誰' '在做什麼' '被哪一�
 - `cmake`、`ninja`、`gh` 不在 Claude 的 Bash 的 PATH 上，用絕對路徑（它們只經 `~/.zshrc` 加進 PATH，Claude 的 Bash 不載入）。
 - 等背景任務不輪詢：不寫 `until`／`sleep` 迴圈；背景任務結束會自動通知。harness 通知不到的外部狀態，用一個有上限的等待（使用者 11-29）。派子代理時把這句寫進交代。
 - 證據與本機產物放主 checkout 的 `build/evidence/<批次>/`（git 不追蹤），不放 home；正式文件只寫結論、數字與證據的所在（使用者 10-31：證據不上 GitHub，也不放 home）。
-  - 工作樹會話裡，Write 工具寫主 checkout 的路徑會被 hook 擋，`build/evidence/` 這類未追蹤位置改用 shell 寫，並在 PR 說明註明。
+  - 工作樹會話的 Write、Edit 寫不進主 checkout，不必先試。使用者 2026-12-29 明確允許（`v8-arch-gyo2-evidence-by-shell`）用 shell 指令，把自己這一批的證據與本機產物寫進主 checkout 的 `build/evidence/<批次>/`；手寫突變寫 `build/evidence/mutation-temporary/<自己的分支名>/`（第 4.3 節），`blocked.tsv` 只追加（第 7 節）。不改也不刪別張卡的檔（同一批的資料夾裡也一樣），不寫主 checkout 的其他位置。還留在卡片工作樹裡的證據，合併前由主會話複製過去。流程裡的程式（本機檢查、時間盒、突變）寫它們自己的固定位置，照各節。這只允許這一種寫入，不是「被擋就換工具」的通則：指令也被擋下，或要寫別的地方，就照第 7 節停下回報。
   - 暫存區或 side-session-notes 裡的草稿、審查結果，只要正式文件拿它當出處，就先複製進 `build/evidence/<批次>/`，文件寫機器與路徑（可加 SHA-256），拿不到的原始輸出寫「未保存」；文件不寫「原稿在暫存區」。
 - Linux 主機：只經 `docker --context gyo-linux`，不 SSH、不 bind mount、不 `--privileged`、不掛 docker.sock；映像、容器、volume 名稱以 `gyo-` 開頭；不碰使用者原有的映像、容器與 volume。突變重跑由主會話排順序，各卡等通知才開；同時只有一個 seed，開跑前當場確認沒有別的 seed、CPU 合計 ≤ 16（12-16 起的排隊規則）。本機檢查的 Linux 段另有自己的鎖與讓位規則（`build/ci/local/local_check.py` 的 `Host`）。
 - 讓電腦休眠前，逐卡用 `get_session` 確認沒有在跑（11-17 把正在寫宣告的卡中途休眠；看清單的狀態或卡片上一則回報不夠）。

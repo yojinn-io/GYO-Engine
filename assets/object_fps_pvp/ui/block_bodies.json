@@ -1,0 +1,7 @@
+{
+  "version": 1,
+  "faces": { "top": 1.25, "side": 1.0, "front": 0.82, "bottom": 0.63 },
+  "hit": { "lighten": 0.38, "seconds": 0.1 },
+  "windup": { "color": [1.0, 0.05, 0.05], "share": 0.75 },
+  "dead": { "shade": 0.35 }
+}

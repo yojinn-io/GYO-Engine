@@ -6,6 +6,8 @@
 # as the game reads them, with the audio and model Modules' loaders (GYO::Audio, GYO::Model). It links no game: a
 # converter holds the knowledge of the formats it writes, and tests/asset_builder holds it equal to the game's.
 # Files go through engine/io, JSON through the json Module.
+add_subdirectory(registration)
+
 add_library(gyo_asset_builder_core STATIC
     src/Bake.cpp
     src/Build.cpp
@@ -20,7 +22,6 @@ add_library(gyo_asset_builder_core STATIC
     src/Manifest.cpp
     src/OutputRecord.cpp
     src/Operations.cpp
-    src/Registration.cpp
     src/StrictJson.cpp
 )
 target_include_directories(gyo_asset_builder_core
@@ -28,7 +29,7 @@ target_include_directories(gyo_asset_builder_core
     PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
 target_compile_features(gyo_asset_builder_core PUBLIC cxx_std_20)
 target_link_libraries(gyo_asset_builder_core
-    PUBLIC GYO::Base GYO::Asset GYO::Shell GYO::Json
+    PUBLIC gyo_asset_builder_registration GYO::Base GYO::Asset GYO::Shell GYO::Json
     PRIVATE GYO::Audio GYO::Model GYO::VoxelMap GYO::IO GYO::OS
 )
 

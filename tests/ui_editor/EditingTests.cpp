@@ -230,6 +230,60 @@ TEST_CASE("A frame written into an element raises an older document's version an
     CHECK(saved->radius == std::array<float, 4>{12.0F, 12.0F, 12.0F, 12.0F});
 }
 
+TEST_CASE("An anchor read from a binding raises an older document's version and is saved") {
+    const auto folder = WorkDirectory("anchor");
+    const auto document = folder / "v6.ui_source.json";
+    WriteText(document, SourceNaming("ui.ttf", "logo.png", "icon.png"));
+    Editor editor;
+    REQUIRE(editor.Open(Utf8(document)));
+    REQUIRE(editor.Document().version == 6);
+    // The slider declares the number binding the panel reads.
+    auto slider = editor.AddElement("main", std::nullopt, "horizontal_slider");
+    REQUIRE(slider);
+    REQUIRE_FALSE(editor.Document().bindings.empty());
+    const Ui::UiValueReference share{Ui::UiValueReferenceKind::Binding, editor.Document().bindings.back().id};
+    REQUIRE(editor.SetElement("main", *slider, R"({"type": "panel", "id": "bar", "rect": {"anchor_max": [{"binding": ")" +
+                                                   share.id + R"("}, 1]}})"));
+    CHECK_MESSAGE(editor.Document().version == 10, "[ui-editor-anchor] " << editor.Document().version);
+    REQUIRE(editor.Save());
+    Editor again;
+    REQUIRE(again.Open(Utf8(document)));
+    CHECK(again.Document().version == 10);
+    const auto& children = again.Document().canvases.front().children;
+    const auto saved = std::find_if(children.begin(), children.end(), [](const Ui::UiElement& child) { return child.id == "bar"; });
+    REQUIRE(saved != children.end());
+    CHECK_MESSAGE(saved->rect.anchorMaxSources[0] == share, "[ui-editor-anchor] not saved");
+}
+
+TEST_CASE("A picture read from a binding names no file: its broken reference goes, and it is saved as written") {
+    const auto folder = WorkDirectory("picture");
+    const auto document = folder / "v6.ui_source.json";
+    WriteText(document, SourceNaming("ui.ttf", "/not-relative.png", "icon.png"));
+    Editor editor;
+    REQUIRE(editor.Open(Utf8(document)));
+    REQUIRE(editor.BrokenReferences().size() == 1);
+    // The text field declares the string binding the image reads.
+    REQUIRE(editor.AddElement("main", std::nullopt, "text_field"));
+    REQUIRE_FALSE(editor.Document().bindings.empty());
+    const Ui::UiValueReference icon{Ui::UiValueReferenceKind::Binding, editor.Document().bindings.back().id};
+    const std::string read = R"({"type": "image", "id": "logo", "texture_asset": {"binding": ")" + icon.id + R"("}})";
+    REQUIRE(editor.SetElement("main", "logo", read));
+    CHECK_MESSAGE(editor.Document().version == 11, "[ui-editor-picture] " << editor.Document().version);
+    CHECK_MESSAGE(editor.BrokenReferences().empty(), "[ui-editor-picture]");
+    CHECK_MESSAGE(editor.MissingFiles().size() == 2, "[ui-editor-picture] the font and the row's icon");
+    CHECK_FALSE_MESSAGE(editor.ChooseFile(PathField::OfTexture("main", "logo"), "a.png"), "[ui-editor-picture] it has no file");
+    REQUIRE(editor.Save());
+    Editor again;
+    REQUIRE(again.Open(Utf8(document)));
+    const UiElement& saved = Main(again).children.front();
+    CHECK_MESSAGE(saved.textureSource == icon, "[ui-editor-picture] not saved");
+    CHECK(saved.textureAsset.empty());
+    // A file given in its place is one again.
+    REQUIRE(again.SetElement("main", "logo", R"({"type": "image", "id": "logo", "texture_asset": "a.png"})"));
+    CHECK_FALSE(Main(again).children.front().textureSource);
+    CHECK(again.ChooseFile(PathField::OfTexture("main", "logo"), Utf8(folder / "b.png")));
+}
+
 TEST_CASE("A removed element takes everything below it, and their ids leave the focus order") {
     Editor editor = Chosen();
     auto panel = editor.AddElement("main", std::nullopt, "panel");

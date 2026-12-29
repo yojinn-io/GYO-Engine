@@ -7,6 +7,7 @@
 
 #include "object_fps_pvp/world/Components.hpp"
 #include "object_fps_pvp/world/FinalStats.hpp"
+#include "object_fps_pvp/world/RoundReport.hpp"
 #include "object_fps_pvp/world/Search.hpp"
 
 #include "engine/kernel/Kernel.hpp"
@@ -29,7 +30,7 @@ struct PlayerStart final {
 // A player's components. A player keeps its default weapon's timing (WeaponTiming) itself: the default weapon is no
 // item. It carries its search's state (world/Search.hpp) from the start: no search, nothing revealed.
 using PlayerBundle = K::Bundle<PlayerBody, PlayerCombat, ShotRecord, HitLog, PickupRecord, Owner, PlayerInput, PlayerMotion,
-                               ActiveItem, WeaponTiming, Searching, Revealed, CharacterKindId>;
+                               ActiveItem, WeaponTiming, Searching, Revealed, RoundTally, CharacterKindId>;
 
 namespace detail {
 template <class Bundle>
@@ -43,7 +44,7 @@ struct PartsOf<K::Bundle<C...>> {
 // A player's components with their first values, in PlayerBundle's order.
 [[nodiscard]] inline detail::PartsOf<PlayerBundle>::Type PlayerParts(const PlayerStart& start, const CharacterKindId kind) {
     return {start.body,    start.combat,   ShotRecord{}, HitLog{},       PickupRecord{}, Owner{start.user},
-            PlayerInput{}, PlayerMotion{}, start.active, WeaponTiming{}, Searching{},    Revealed{}, kind};
+            PlayerInput{}, PlayerMotion{}, start.active, WeaponTiming{}, Searching{},    Revealed{}, RoundTally{}, kind};
 }
 
 // Puts a player's components on an id the caller chose: what the entry spawns, for a test or a script that puts its

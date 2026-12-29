@@ -19,6 +19,9 @@ namespace object_fps_pvp::sim {
     return milliPoints / 1000 + (milliPoints % 1000 != 0 ? 1U : 0U);
 }
 
+// Damage dealt to a part: amount x the part's permille / 1000, at most `most`.
+[[nodiscard]] std::uint32_t ScaledDamage(std::uint32_t amount, const BodyPart& part, std::uint32_t most) noexcept;
+
 // The damage of one hit on a part: the weapon's shotDamage x the part's permille / 1000, at most the weapon's
 // maximumShotDamage (both final values: world/FinalStats.hpp). What the target has left is Hurt's. HP and damage are in
 // milli-points (100 HP is 100000).
@@ -53,9 +56,9 @@ struct Hurting final {
 // The unit direction a view looks at: yaw 0 looks at +Z and turns toward +X; a positive pitch looks down.
 [[nodiscard]] GYO::Engine::Math::Vec3 ViewDirection(float yaw, float pitch) noexcept;
 
-// What a shot met first: nothing within range, the world (whatever it is: the core dealt no damage), or a player (the
-// core dealt the damage).
-enum class ShotHitKind : std::uint8_t { Miss = 0, World = 1, Player = 2 };
+// What a shot met first: nothing within range, the world (whatever it is: the core dealt no damage), or a character's
+// body, a player's or a monster's (the core dealt the damage).
+enum class ShotHitKind : std::uint8_t { Miss = 0, World = 1, Body = 2 };
 
 // A shot's nearest hit on the world: how far, and the entity it met (0: none to name, as the floor or a wall nothing
 // is to answer for).
@@ -64,14 +67,14 @@ struct WorldHitCandidate final {
     std::uint64_t target = 0;
 };
 
-// One player's candidate hit on a shot's ray: how far the ray first meets it, and the part it strikes.
-struct PlayerHitCandidate final {
-    std::uint64_t player = 0;
+// One body's candidate hit on a shot's ray: how far the ray first meets it, and the part it strikes.
+struct BodyHitCandidate final {
+    std::uint64_t body = 0;
     float distance = 0.0F;
     HitPart part = HitPart::None;
 };
 
-// What the shot met first: target is the player hit, or the world's entity the world candidate named (0: none).
+// What the shot met first: target is the character hit, or the world's entity the world candidate named (0: none).
 struct ShotOutcome final {
     ShotHitKind kind = ShotHitKind::Miss;
     std::uint64_t target = 0;
@@ -79,9 +82,9 @@ struct ShotOutcome final {
     HitPart part = HitPart::None;
 };
 
-// The shot's outcome from the nearest world hit (nullopt: none within range) and each player's nearest hit: the
-// nearest wins; a world hit at the same distance as a player wins; between players at one distance the lowest id.
-[[nodiscard]] ShotOutcome ChooseShotOutcome(std::optional<WorldHitCandidate> world, std::span<const PlayerHitCandidate> players,
+// The shot's outcome from the nearest world hit (nullopt: none within range) and each body's nearest hit: the
+// nearest wins; a world hit at the same distance as a body wins; between bodies at one distance the lowest id.
+[[nodiscard]] ShotOutcome ChooseShotOutcome(std::optional<WorldHitCandidate> world, std::span<const BodyHitCandidate> bodies,
                                             float range) noexcept;
 
 // The spawn to (re)appear at: among the spawns where a body can be placed (placeable), the one whose nearest living

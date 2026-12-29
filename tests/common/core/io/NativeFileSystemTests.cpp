@@ -405,6 +405,7 @@ public:
     std::vector<std::pair<std::string, std::string>> moved;
     std::vector<std::string> removed;
     bool failWrites = false;
+    bool failMoves = false;
 
     const char* Name() const noexcept override { return "Recording"; }
     IOResult<std::unique_ptr<Stream::IStream>> Open(const Path::Uri& uri, const Stream::FileOpenMode mode) override {
@@ -422,6 +423,7 @@ public:
     }
     IOResult<void> Move(const Path::Uri& from, const Path::Uri& to) override {
         moved.emplace_back(from.path.Str(), to.path.Str());
+        if (failMoves) return GYO::Engine::Base::Err(IOError::Make(IOErrorCode::WriteFailed, "the move is refused"));
         return native_.Move(from, to);
     }
     IOResult<std::string> ToNativePathString(const Path::Uri& uri) override { return native_.ToNativePathString(uri); }
@@ -461,6 +463,18 @@ TEST_CASE("NativeFileSystem atomic writes go through a temporary file and a move
     REQUIRE(failing.opened.size() == 1);
     CHECK(failing.moved.empty());
     CHECK(failing.removed == std::vector<std::string>{failing.opened.front()});
+    CHECK(ReadBack(tree.Native("export.json")) == "new");
+
+    // The last step refused: all the bytes were written, and the target is still the old file.
+    RecordingFileSystem unmoved;
+    unmoved.failMoves = true;
+    const std::string later = "later";
+    const auto refused = Helpers::WriteFileAtomically(
+        unmoved, tree.Uri("export.json"), {reinterpret_cast<const std::byte*>(later.data()), later.size()});
+    REQUIRE_FALSE(refused);
+    CHECK(refused.error().message == "the move is refused");
+    REQUIRE(unmoved.opened.size() == 1);
+    CHECK(unmoved.removed == std::vector<std::string>{unmoved.opened.front()});
     CHECK(ReadBack(tree.Native("export.json")) == "new");
     CHECK_FALSE(std::filesystem::exists(FromUtf8(tree.Native()) / "export.json.tmp"));
     std::size_t entries = 0;

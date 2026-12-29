@@ -6,6 +6,7 @@
 // wherever this header is included.
 
 #include "object_fps_pvp/character/CharacterRig.hpp"
+#include "object_fps_pvp/sim/AfterExtractRules.hpp"
 #include "object_fps_pvp/sim/Arena.hpp"
 #include "object_fps_pvp/sim/BodySize.hpp"
 #include "object_fps_pvp/sim/CharacterStats.hpp"
@@ -20,6 +21,9 @@
 #include "object_fps_pvp/sim/EntryRules.hpp"
 #include "object_fps_pvp/sim/DepartureRules.hpp"
 #include "object_fps_pvp/sim/HarmRules.hpp"
+#include "object_fps_pvp/sim/MeleeAttack.hpp"
+#include "object_fps_pvp/sim/PlayerActionRules.hpp"
+#include "object_fps_pvp/sim/RecordRules.hpp"
 #include "object_fps_pvp/sim/SeatRules.hpp"
 #include "object_fps_pvp/sim/TeammateRules.hpp"
 #include "object_fps_pvp/sim/TimeLimitRules.hpp"
@@ -37,7 +41,7 @@ void HashValue(GYO::Kernel::Hasher& h, const DamageRules& v);
 void HashValue(GYO::Kernel::Hasher& h, const BodySize& v);
 void HashValue(GYO::Kernel::Hasher& h, const SpawnPoint& v);
 // An arena's own values (MatchInfo::arenaDigest): its map, bounds, floor, kill height and spawns. Not its id (compared
-// on its own) nor its scene (the scene's content is compared on its own).
+// on its own) nor its scene (the scene's content is compared on its own) nor its sky (the picture, not the play).
 void HashValue(GYO::Kernel::Hasher& h, const ArenaContent& v);
 // A weapon's rules (the rules digest): what every weapon has, then whether it has a magazine and, if so, the
 // magazine's. Not its files (the picture, not the play).
@@ -54,11 +58,16 @@ void HashValue(GYO::Kernel::Hasher& h, const SearchRules& v);
 void HashValue(GYO::Kernel::Hasher& h, const EntryRules& v);
 void HashValue(GYO::Kernel::Hasher& h, const SeatRules& v);
 void HashValue(GYO::Kernel::Hasher& h, const HarmRules& v);
+void HashValue(GYO::Kernel::Hasher& h, const PlayerActionRules& v);
+// (Left out and said true are the same rules.)
+void HashValue(GYO::Kernel::Hasher& h, const RecordRules& v);
 void HashValue(GYO::Kernel::Hasher& h, const TeammateRules& v);
 void HashValue(GYO::Kernel::Hasher& h, const DepartureRules& v);
 void HashValue(GYO::Kernel::Hasher& h, const TimeLimitRules& v);
+void HashValue(GYO::Kernel::Hasher& h, const AfterExtractRules& v);
 void HashValue(GYO::Kernel::Hasher& h, const CharacterStats& v);
 void HashValue(GYO::Kernel::Hasher& h, const EquipmentSlot& v);
+void HashValue(GYO::Kernel::Hasher& h, const MeleeAttack& v);
 void HashValue(GYO::Kernel::Hasher& h, const AnimationRules& v);
 } // namespace object_fps_pvp::sim
 

@@ -30,6 +30,7 @@
 | `state_machine` | — | no | World の大域状態：現在値、要求、enter／exit の Schedule、子状態、実行条件 | [state-machine](../architecture/target/v2/state-machine.zh-Hant.md) |
 | `transform` | ○ | yes | Entity の姿勢：`Transform`、導出される `GlobalTransform`、親子への伝播 | [transform](../architecture/target/v2/transform.zh-Hant.md) |
 | `camera` | ○ | yes | カメラの設定、目標、透視／正射影、2D／3D の印、座標の換算 | [camera](../architecture/target/v2/camera.zh-Hant.md) |
+| `portal` | ○ | no | つながった二つの開口：片方に入った点・向き・回転がもう片方のどこに出るか、移動や ray が通り抜けたか | [portal](../architecture/target/v2/portal.zh-Hant.md) |
 | `physics_3d` | ○ | no | 剛体のない 3D 物理：形、姿勢、ray・接触・shape cast の問い合わせ、静的な箱 | [physics-3d](../architecture/target/v2/physics-3d.zh-Hant.md) |
 
 ## 3. 入力と窓
@@ -73,6 +74,7 @@
 | `render_world` | ○ | no | 描画の World の中心：抜き出しの Schedule、render のデータ | [render](../architecture/target/v2/render.zh-Hant.md) |
 | `world_render` | ○ | no | source World 側：描けるもの（`Sprite`、`Shape2d`、`Mesh3d`、`SkinPose`、`RenderLayers`）の登録 | [render](../architecture/target/v2/render.zh-Hant.md) |
 | `visibility` | ○ | no | 3D カメラごとの `VisibleEntities`（AABB による culling） | [render](../architecture/target/v2/render.zh-Hant.md) |
+| `portal_view` | ○ | no | `portal` の開口の向こうの絵：見るカメラと開口ごとに、向こう側のカメラ、絵、開口に貼る面。見えない間は描かない | [portal-view](../architecture/target/v2/portal-view.zh-Hant.md) |
 | `camera_render` | ○ | no | source のカメラを描画の World へ毎フレーム抜き出す | [render](../architecture/target/v2/render.zh-Hant.md) |
 | `sprite_render` | ○ | no | sprite と 2D 図形を抜き出し、一つの 2D pass にする | [render](../architecture/target/v2/render.zh-Hant.md) |
 | `mesh_render` | ○ | no | `Mesh3d` と光を抜き出し、mesh を保持し、CPU で skin する | [render](../architecture/target/v2/render.zh-Hant.md) |

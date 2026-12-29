@@ -61,6 +61,21 @@ SystemResult ExtractRenderTargets(Kernel::ExtractRes<Render::RenderTargets> sour
     return {};
 }
 
+// Each camera's ExtractedCamera::undrawnTargets, the cameras in the order they draw. A camera before it that clears drew
+// its target whatever it saw; one that does not clear may draw nothing, and so is not counted on (what it draws over is
+// retained once a frame drew it).
+void FindUndrawnTargets(std::vector<Render::ExtractedCamera>& cameras, const std::vector<Render::TextureId>& retained,
+                        const Render::TargetTextures& mapped) {
+    std::vector<Render::TextureId> drawn = retained;
+    for (Render::ExtractedCamera& camera : cameras) {
+        for (const Render::TargetTextures::Entry& entry : mapped.entries) {
+            const bool ready = std::find(drawn.begin(), drawn.end(), entry.texture) != drawn.end();
+            if (!ready || camera.target == entry.texture) camera.undrawnTargets.push_back(entry.texture);
+        }
+        if (camera.target && camera.clear) drawn.push_back(*camera.target);
+    }
+}
+
 SystemResult ExtractCameras(Kernel::Extract<Kernel::Read<Camera::Camera>> cameras,
                             Kernel::Extract<Kernel::Read<Camera::ComputedCamera>> computed,
                             Kernel::Extract<Kernel::Read<Camera::CameraTarget>> targets,
@@ -75,19 +90,11 @@ SystemResult ExtractCameras(Kernel::Extract<Kernel::Read<Camera::Camera>> camera
                             Kernel::ExtractRes<Render::ClearColor> clearColor, Kernel::Res<Render::TargetTextures> mapped,
                             Kernel::Res<Render::RenderTextures> textures, Kernel::ResMut<Render::ExtractedCameras> out,
                             Kernel::ResMut<Render::CameraPasses> passes) {
-    // Each camera that draws, and whether it waits (Disabled, its target with a picture: it draws only when another
-    // camera draws its target); each render target a camera names, and whether one of them draws on it this frame
-    // (render-pipeline declaration 14.11: the decision is the target's).
+    // Each camera that can draw, and whether it waits (Disabled, its target with a picture: it draws only when another
+    // camera draws its target); the targets of those that do not wait (render-pipeline declaration 14.11: the decision
+    // is the target's).
     std::vector<std::pair<Render::ExtractedCamera, bool>> list;
-    std::vector<std::pair<Render::TextureId, bool>> named;
-    const auto name = [&](const Render::TextureId texture, const bool drawing) {
-        const auto it = std::find_if(named.begin(), named.end(), [&](const auto& n) { return n.first == texture; });
-        if (it == named.end()) {
-            named.emplace_back(texture, drawing);
-        } else {
-            it->second = it->second || drawing;
-        }
-    };
+    std::vector<Render::TextureId> drawnOn;
     const Render::Color8 defaultClear = clearColor.Present() ? clearColor->color : Render::ClearColor{}.color;
     cameras.ForEach([&](const Kernel::EntityId id, const Camera::Camera& camera) {
         // The pass target its CameraTarget maps to; a target the source has none for (let go after the camera was
@@ -99,16 +106,15 @@ SystemResult ExtractCameras(Kernel::Extract<Kernel::Read<Camera::Camera>> camera
             if (made == nullptr) return;
             passTarget = *made;
         }
-        // Not drawing this frame: inactive, its projection or view not valid.
+        // Not drawing this frame: inactive, its projection or view not valid. Its target may still be retained, below.
         const Camera::ComputedCamera* c = computed.Get(id);
         const Camera::CameraView* v = views.Get(id);
-        const bool drawable = camera.active && c != nullptr && c->valid && v != nullptr && v->valid;
+        if (!camera.active || c == nullptr || !c->valid || v == nullptr || !v->valid) return;
         // Waiting: its TargetUpdate says not to draw this frame and its target has a picture to stand for this frame's
         // (one with none is drawn: the camera draws as one updating every frame; the main target keeps none).
         const Render::TargetUpdate* update = updates.Get(id);
         const bool waits = update != nullptr && update->mode == Render::TargetUpdate::Mode::Disabled && textures->HasPicture(passTarget);
-        if (passTarget) name(*passTarget, drawable && !waits);
-        if (!drawable) return;
+        if (passTarget && !waits) drawnOn.push_back(*passTarget);
         Render::ExtractedCamera e;
         e.entity = id;
         e.order = camera.order;
@@ -131,24 +137,27 @@ SystemResult ExtractCameras(Kernel::Extract<Kernel::Read<Camera::Camera>> camera
         if (const Render::CulledEntities* culledHere = culled.Get(id)) e.culled = culledHere->entities;
         list.emplace_back(std::move(e), waits);
     });
-    // A target none of whose cameras draws this frame stands as a frame drew it: retained (one never drawn at its size
-    // is not: a pass sampling it is RP-3's error; one drawn whose picture the GPU did not get, the backend skips what
-    // samples it and counts). Its waiting cameras are not extracted; on a target another camera draws, they draw.
+    // A waiting camera is not extracted; on a target another camera draws, it draws.
     // Waiting goes by the picture (the backend's receipt: a camera that can draw draws one without it again);
     // retaining by what the program drew (an inactive camera cannot draw again: render-pipeline declaration 14.14).
     std::vector<Render::ExtractedCamera> drawing;
     for (auto& [e, waits] : list) {
-        const auto on = std::find_if(named.begin(), named.end(), [&](const auto& n) { return e.target && n.first == *e.target; });
-        if (!waits || (on != named.end() && on->second)) drawing.push_back(std::move(e));
+        const bool shared = std::any_of(drawnOn.begin(), drawnOn.end(), [&](const Render::TextureId on) { return e.target == on; });
+        if (!waits || shared) drawing.push_back(std::move(e));
     }
+    // A target no camera clears this frame stands as a frame drew it, whether a camera still draws over it, none does or
+    // none is left: retained (one never drawn at its size is not: a pass sampling it is RP-3's error; one drawn whose
+    // picture the GPU did not get, the backend skips what samples it and counts).
     std::vector<Render::TextureId> retained;
-    for (const auto& [texture, drawn] : named) {
-        if (!drawn && textures->WasDrawn(texture)) retained.push_back(texture);
+    for (const Render::TargetTextures::Entry& entry : mapped->entries) {
+        const bool cleared = std::any_of(drawing.begin(), drawing.end(), [&](const auto& e) { return e.clear && e.target == entry.texture; });
+        if (!cleared && textures->WasDrawn(entry.texture)) retained.push_back(entry.texture);
     }
-    out.Get().retained = std::move(retained);
     // Entities come in ascending order; a stable sort by order keeps the entity order among equal orders.
     std::stable_sort(drawing.begin(), drawing.end(), [](const auto& a, const auto& b) { return a.order < b.order; });
+    FindUndrawnTargets(drawing, retained, *mapped);
     passes.Get().byCamera.assign(drawing.size(), {});
+    out.Get().retained = std::move(retained);
     out.Get().cameras = std::move(drawing);
     return {};
 }
@@ -205,9 +214,15 @@ SystemResult ExtractCameraMotion(Kernel::Extract<Kernel::Read<Render::TemporalAn
     return {};
 }
 
+// Whether the camera's near plane is not across its view direction (PerspectiveProjection::nearClipPlane): its depth then
+// depends on x and y too.
+bool HasSlantedDepth(const Camera::ComputedCamera& camera) noexcept {
+    return camera.clipFromView.values[2] != 0.0F || camera.clipFromView.values[6] != 0.0F;
+}
+
 // After ExtractCameras: each 3D camera's DepthOfField (render-pipeline G declaration 1.2 point 2; DepthOfField.hpp),
-// its circle of confusion's scale from its projection; a camera with Msaa above Off does not draw it (depthOfFieldSkipped,
-// counted); a camera drawing it has its picture read and rewritten (postProcessed). Before ExtractCameraSettings, whose
+// its circle of confusion's scale from its projection; a camera with Msaa above Off or a slanted depth (its shader takes a depth
+// for a view distance) does not draw it (depthOfFieldSkipped, counted); a camera drawing it has its picture read and rewritten (postProcessed). Before ExtractCameraSettings, whose
 // picture need follows it (a System of its own, as ExtractCameraMotion: ExtractCameraSettings takes as many parameters as
 // a System may).
 SystemResult ExtractDepthOfField(Kernel::Extract<Kernel::Read<Render::DepthOfField>> dofs, Kernel::Extract<Kernel::Read<Render::Msaa>> msaas,
@@ -217,6 +232,7 @@ SystemResult ExtractDepthOfField(Kernel::Extract<Kernel::Read<Render::DepthOfFie
         if (!camera.is3d || dof == nullptr) continue;
         const Render::Msaa* m = msaas.Get(camera.entity);
         camera.depthOfFieldSkipped = Render::IsMultisampled(m != nullptr ? static_cast<std::uint32_t>(m->samples) : 1);
+        camera.depthOfFieldSkipped = camera.depthOfFieldSkipped || HasSlantedDepth(camera.computed);
         if (camera.depthOfFieldSkipped) continue;
         camera.depthOfField = Render::ViewDepthOfFieldOf(*dof, camera.computed.clipFromView);
         camera.postProcessed = true;

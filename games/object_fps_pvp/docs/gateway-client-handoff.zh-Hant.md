@@ -35,6 +35,7 @@
 - `Bearer`＝`Authorization: Bearer <sessionToken>`（24 小時）。`Idempotency-Key`：Client 自己產生（每個操作一把，重試用同一把；最長 128 字元）；同一把鍵的成功結果會原樣再回一次，被拒絕的不記，可以用同一把鍵再試。
 - 請求 body 最大 4096 bytes、不收未知欄位。
 - `connect`＝`{"server":"A.B.C.D:P","userId":7,"token":"<114 個 hex>"}`。**只有 started 房間的成員、而且只有呼叫者自己的那一份**。token 2 分鐘到期；成員每次 GET started 房間都會拿到新的一張（Match 還在就重簽），所以**建遊戲 World 之前、以及重連之前，先 GET 一次房間**拿新的 connect。
+- 房間的 `id` 是 6 位數的隨機數字（100000～999999），不和現有的房間重複（`v8-product-pvp-lobby-screens` Q1-B；之前是隨機起點往上加、最多 15 位）。JSON 裡仍是數字。
 - 房間的變化用輪詢 `GET /v1/rooms/{id}`（建議 0.5～1 秒一次）。
 - 開始的結果看房間（2026-12-16 起）：`starting` 期間 rooms 在背景向 matches 要 Match；拿到 → `started`；拿不到 → 回 `open`，房間多一個 `start_error`（錯誤碼，如 `no_match_available`、`allocation_failed`），到下一次 `start` 前都在，所有成員都讀得到。`starting`／`started` 的房間再 `start`，回房間現況（200）。
 - 錯誤碼（全部）：

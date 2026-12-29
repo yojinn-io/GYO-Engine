@@ -68,7 +68,7 @@ LINE, ENTRY, TEST, GENERATED, CLAUSE = "line", "entry", "test", "auto", "clause"
 REQUIRED = {"cap_per_file": int, "line_share": float, "counted_extensions": list, "counted_names": list,
             "fixture_ignored_extensions": list, "fixture_ignored_names": list, "operator_order": list,
             "usefulness_threshold": int, "auto_timeout": int, "test_directory_names": list,
-            "document_directories": list, "document_extensions": list, "test_helpers": list}
+            "document_directories": list, "document_extensions": list, "test_helpers": list, "file_targets": dict}
 
 
 class Reason(typing.NamedTuple):
@@ -96,6 +96,11 @@ def settings(path=SETTINGS):
     return checked_settings(data, path)
 
 
+def is_file_target(named):
+    return (isinstance(named, dict) and set(named) <= {"target", "platforms"} and isinstance(named.get("target"), str)
+            and isinstance(named.get("platforms", []), list) and set(named.get("platforms", [])) <= {"linux", "darwin", "win32"})
+
+
 def checked_settings(data, where="settings"):
     # bool is an int to isinstance; a setting of true is no number.
     problems = [f"{name} is missing or not a {kind.__name__}" for name, kind in REQUIRED.items()
@@ -107,6 +112,8 @@ def checked_settings(data, where="settings"):
         problems += [] if data["cap_per_file"] >= 1 else ["cap_per_file is below 1"]
         problems += [] if 0 <= data["line_share"] <= 1 else ["line_share is not between 0 and 1"]
         problems += [] if data["usefulness_threshold"] >= 1 else ["usefulness_threshold is below 1"]
+        problems += [f"file_targets of {path} is not {{target, and platforms when only those build the file}}"
+                     for path, named in data["file_targets"].items() if not is_file_target(named)]
     if problems:
         raise Unresolved([f"{where}: {problem}" for problem in problems])
     return data
@@ -369,7 +376,8 @@ def matching(text, at, opening, closing):
     return len(text)
 
 
-CASE_MACRO = re.compile(r"\b(TEST_CASE_FIXTURE|TEST_CASE_TEMPLATE|TEST_CASE|SCENARIO)\s*\(")
+CASE_MACRO = re.compile(r"\b((?:DOCTEST_)?(?:TEST_CASE|SCENARIO)(?:_\w+)?)\s*\(")
+READ_MACROS = ("TEST_CASE_FIXTURE", "TEST_CASE_TEMPLATE", "TEST_CASE", "SCENARIO")
 LITERAL = re.compile(r'"((?:[^"\\\n]|\\.)*)"')
 
 
@@ -384,9 +392,22 @@ def unescape(literal):
     return re.sub(r"\\(.)", lambda m: {"n": "\n", "t": "\t"}.get(m.group(1), m.group(1)), literal)
 
 
-def cases_of(text):
-    """The doctest cases of a C++ source: each one's name as doctest reports it and the lines from its macro to the
-    end of its body."""
+@dataclasses.dataclass(frozen=True)
+class CaseMacro:
+    macro: str
+    written: tuple  # its name: the text of each string literal, and None where something else makes a part of it
+    first: int
+    last: int
+    read: bool  # False: not one of READ_MACROS, or a raw string, a coded character or a comment is in the name
+
+    def name(self, unwritten=""):
+        """The name as doctest reports it, `unwritten` in the place of each part that no literal writes."""
+        name = "".join(unwritten if part is None else part for part in self.written)
+        return "  Scenario: " + name if self.macro == "SCENARIO" else name
+
+
+def case_macros(text):
+    """The doctest case macros of a C++ source, each with its name and the lines from it to the end of its body."""
     masked = mask(text)
     starts = line_starts(text)
     cases = []
@@ -403,13 +424,28 @@ def cases_of(text):
         arguments.append((split, closed))
         start, end = arguments[1 if match.group(1) == "TEST_CASE_FIXTURE" and len(arguments) > 1 else 0]
         decorated = masked.find("*", start, end)
-        name = "".join(unescape(m.group(1)) for m in LITERAL.finditer(text[start:end if decorated < 0 else decorated]))
-        if match.group(1) == "SCENARIO":
-            name = "  Scenario: " + name
+        end = end if decorated < 0 else decorated
+        written, at = [], start
+        for literal in LITERAL.finditer(text[start:end]):
+            if masked[at:start + literal.start()].strip():
+                written.append(None)
+            written.append(unescape(literal.group(1)))
+            at = start + literal.end()
+        if masked[at:end].strip():
+            written.append(None)
         body = masked.find("{", closed)
         last = matching(masked, body, "{", "}") if body >= 0 else closed
-        cases.append(Case(name, line_of(starts, match.start()), line_of(starts, min(last, len(text) - 1))))
+        read = match.group(1) in READ_MACROS and not re.search(r"\\[xuU0-7]", text[start:end]) \
+            and not re.search(r'R""|/[/*]', LITERAL.sub('""', text[start:end]))
+        cases.append(CaseMacro(match.group(1), tuple(written), line_of(starts, match.start()),
+                               line_of(starts, min(last, len(text) - 1)), read))
     return cases
+
+
+def cases_of(text):
+    """The doctest cases of a C++ source: each one's name as doctest reports it and the lines from its macro to the
+    end of its body."""
+    return [Case(macro.name(), macro.first, macro.last) for macro in case_macros(text) if macro.macro in READ_MACROS]
 
 
 def code_lines(text):
@@ -750,9 +786,12 @@ class Cxx:
         text = chooser.repository.text(chooser.head, path) or chooser.repository.text(chooser.base, path) or ""
         return bool(cases_of(text)) or is_test_path(path, chooser.test_names)
 
-    def catalog_target(self, chooser, path):
-        """(target, its platforms) most of the file's catalog mutants run, the platforms when they all name the same;
-        None when no mutant that runs an executable by itself names one of this build."""
+    def named_target(self, chooser, path):
+        """(target, its platforms) file_targets of the settings names for a file, else those most of its catalog
+        mutants run, the platforms when they all name the same; None when neither names a target of this build."""
+        chosen = chooser.settings["file_targets"].get(path)
+        if chosen and chosen["target"] in chooser.model.targets:
+            return chosen["target"], chosen.get("platforms")
         targets, platforms = collections.Counter(), set()
         for mutants in chooser.at_head.values():
             for mutant in mutants:
@@ -768,11 +807,11 @@ class Cxx:
                 list(platforms.pop()) if len(platforms) == 1 and () not in platforms else None)
 
     def target_of(self, chooser, path):
-        """The Run of a generated mutant of path: catalog_target's, else the test executable that is about the file,
+        """The Run of a generated mutant of path: named_target's, else the test executable that is about the file,
         of all that depend on what builds it; None when no test executable does, NOT_BUILT when this platform's build
         does not build it."""
         model = chooser.model
-        known = self.catalog_target(chooser, path)
+        known = self.named_target(chooser, path)
         if known:
             target, platforms = known
         else:
@@ -1239,16 +1278,36 @@ def generated(path, text, lines, operators):
     return made, skipped
 
 
+def recorded(ledger_root):
+    """Every line of the run ledgers under ledger_root that can be read; none without one."""
+    if ledger_root is None or not Path(ledger_root).is_dir():
+        return []
+    return [record for path in ledger.run_files(ledger_root) for record in ledger.readable_lines(path)]
+
+
+def first_cases(kills, names):
+    """Few of the cases `names` that between them killed every mutant of `kills` ([the cases that killed one]) that a
+    case of `names` killed: the one that killed most, then the one that killed most of the rest, and so on. All of them
+    would take longer than they save: 45.4 h against 43.5 h on 990 recorded mutants of the pvp client."""
+    named = {name.rstrip(): name for name in names}  # as run_mutations.CASE_NAME reads a killer
+    left, chosen = [killed for killed in (named.keys() & set(kill) for kill in kills) if killed], []
+    while left:
+        count = collections.Counter(name for killed in left for name in killed)
+        best = min(count, key=lambda name: (-count[name], name))
+        chosen.append(named[best])
+        left = [killed for killed in left if best not in killed]
+    return sorted(chosen)
+
+
 def operator_order(settings_, ledger_root=None):
     """The order generated mutants are taken in. Each operator with at least usefulness_threshold classified survivors
     in the ledgers (the latest result of each mutant) is ranked by the share of those that were test gaps, highest
     first, in the places the fixed order of select.json gives the ranked ones; the others keep their places."""
     fixed = list(settings_["operator_order"])
-    if ledger_root is None or not Path(ledger_root).is_dir():
+    records = [r for r in recorded(ledger_root) if r.get("catalog") == AUTO and r.get("head")]
+    if not records:
         return fixed
     known = ledger.classifications(ledger.classification_files(ledger_root))
-    records = [r for path in ledger.run_files(ledger_root) for r in ledger.read_lines(path)
-               if r.get("catalog") == AUTO and r.get("head")]
     survivors, gaps = collections.Counter(), collections.Counter()
     for record in ledger.latest(records).values():
         classification = known.get((record["catalog"], record["id"], record["head"]))
@@ -1269,6 +1328,7 @@ class Found:
     spans: dict = dataclasses.field(default_factory=dict)       # (catalog, id): (file, first line, last line)
     auto: dict = dataclasses.field(default_factory=dict)        # id: generated mutant
     errors: list = dataclasses.field(default_factory=list)
+    unmatched: dict = dataclasses.field(default_factory=dict)   # (catalog, id): why it does not match the program
     untested: dict = dataclasses.field(default_factory=lambda: collections.defaultdict(set))
     not_built: dict = dataclasses.field(default_factory=lambda: collections.defaultdict(set))
     other_platform: dict = dataclasses.field(default_factory=dict)  # path: changed lines whose mutants run elsewhere
@@ -1336,6 +1396,7 @@ class Chooser:
         self.killers = snapshot if snapshot is not None else self.read_snapshot()
         names = {m["target"] for ms in self.at_head.values() for m in ms if "target" in m}
         names |= {name for ms in self.at_head.values() for m in ms for _, name in executables_named(m)}
+        names |= {chosen["target"] for chosen in settings_["file_targets"].values()}
         self.model = model.with_tests(names & set(model.targets))
         self.test_names = set(settings_["test_directory_names"])
         self.documents = tuple(d.rstrip("/") + "/" for d in settings_["document_directories"])
@@ -1507,18 +1568,44 @@ class Chooser:
         return path in self.diff.paths
 
     def check_find(self, catalog, mutant, found):
-        """The span of a catalog mutant's find at the head, or None with an error recorded."""
+        """The span of a catalog mutant's find at the head, or None with the mutant put in found.unmatched."""
         path = mutant["file"]
         data = self.repository.blob(self.head, path)
         if data is None:
-            found.errors.append(f"{catalog} {mutant['id']}: {path} is not at the head (removed or renamed); "
-                                f"retire or rewrite the mutant in this change")
+            found.unmatched[catalog, mutant["id"]] = f"{path} is not at the head (removed or renamed)"
             return None
         span = span_of(data, mutant["find"])
         if isinstance(span, int):
-            found.errors.append(f"{catalog} {mutant['id']}: find is in {path} {span} times at the head, not once")
+            found.unmatched[catalog, mutant["id"]] = f"find is in {path} {span} times at the head, not once"
             return None
         return span
+
+    def leave_unmatched(self, found):
+        """Puts each chosen mutant that stopped matching the program in an earlier change in found.unmatched too: no
+        check keeps the entries of the files this change left alone up to date."""
+        for catalog, mutants in self.at_head.items():
+            for mutant in mutants:
+                if found.reasons.get((catalog, mutant["id"])):
+                    if "file" in mutant:
+                        self.check_find(catalog, mutant, found)
+                    if why := self.no_case(mutant):
+                        found.unmatched[catalog, mutant["id"]] = why
+
+    def no_case(self, mutant):
+        """Why a filter of a mutant's "cases" selects no test case, or None. The cases of its target answer for nearly
+        all; a name that a macro writes is only known from every source."""
+        target = self.model.targets.get(mutant.get("target"))
+        if target and all(any(wildcard(name, f) for name in self.cases_in(mutant["target"]))
+                          for f in doctest_filters(mutant.get("cases", ""))):
+            return None
+        import catalog_finds  # Here: it imports this module
+        return catalog_finds.case_failure_of(mutant, self.case_names)
+
+    @functools.cached_property
+    def case_names(self):
+        import catalog_finds
+        texts = {p: self.repository.text(self.head, p) for p in self.repository.files(self.head) if p.endswith(CXX)}
+        return catalog_finds.CaseNames({p: t for p, t in texts.items() if re.search("TEST_CASE|SCENARIO", t)})
 
     def catalog_sources(self, found):
         renamed = {new: old for old, new in self.diff.renamed.items()}
@@ -1710,14 +1797,13 @@ class Chooser:
                 brought = set(re.findall(r"\b[A-Za-z_]\w{2,}\b", mutant.get("replace", ""))) - set(
                     re.findall(r"\b[A-Za-z_]\w{2,}\b", mutant.get("find", "")))
                 for name in brought & removed:
-                    users[name].append(f"{catalog} {mutant['id']}")
+                    users[name].append((catalog, mutant["id"]))
         if not users:
             return
         present = self.words_at_head(sorted(users), found)
         for name in sorted(set(users) - present):
             for user in users[name]:
-                found.errors.append(f"{user}: its replace uses {name}, which this change removed from the code; "
-                                    f"rewrite or retire it in this change")
+                found.unmatched[user] = f"its replace uses {name}, which this change removed from the code"
 
     def words_at_head(self, names, found):
         """The names that are a whole word of a text file at the head outside the documents and the catalogs. One grep lists
@@ -1768,6 +1854,7 @@ class Selection:
     no_mutant: dict     # path: [lines] of changed code that a test runs and no mutant of this selection changes
     no_language: list   # the changed files no mutant is generated for, but those whose own mutants cover the change
     own_runner: list
+    unmatched: dict     # (catalog, id): why it is not run: this change met it and it does not match, or it is not built
     skipped_lines: int
     clauses: list
     outside_tests: dict  # path: the executable outside the test directories its generated mutants run
@@ -1783,8 +1870,8 @@ class Selection:
                         for c, i in self.cut],
                 "untested": self.untested, "not_built": self.not_built, "other_platform": self.other_platform,
                 "no_mutant": self.no_mutant, "no_language": self.no_language, "own_runner": self.own_runner,
-                "skipped_lines": self.skipped_lines, "clauses": self.clauses, "outside_tests": self.outside_tests,
-                "checked_by": self.checked_by}
+                "unmatched": keyed(self.unmatched), "skipped_lines": self.skipped_lines, "clauses": self.clauses,
+                "outside_tests": self.outside_tests, "checked_by": self.checked_by}
 
     def through(self, key):
         """The helper or fixture a mutant was chosen through; "" when anything else chose it too."""
@@ -1820,6 +1907,8 @@ class Selection:
                          + (", outside the test directories" if path in self.outside_tests else ""))
         for catalog in self.own_runner:
             lines.append(f"  run by its own runner, not here: {catalog}")
+        for (catalog, identifier), why in sorted(self.unmatched.items()):
+            lines.append(f"  not run, does not match the program any more: {catalog} {identifier}: {why}")
         if self.skipped_lines:
             lines.append(f"  changed lines whose generated find is not once in its file: {self.skipped_lines}")
         return lines
@@ -1866,20 +1955,20 @@ def take_clauses(chooser, found, labels):
                 found.reasons[(catalog, mutant["id"])].append(Reason(CLAUSE, held[0]))
 
 
-def unbuilt_names(at_head, found, model, platform):
-    """What the chosen catalog mutants that run on `platform` name and the build does not define: a target, or an
-    executable of a command ({exe:NAME})."""
-    errors = []
+def unbuilt_names(at_head, model, platform):
+    """{(catalog, id): what a catalog mutant that runs on `platform` names and the build does not define}: a target, or
+    an executable of a command ({exe:NAME}). Chosen or not: nothing else says so before a release runs them all."""
+    unbuilt = {}
     for catalog, mutants in sorted(at_head.items()):
         for mutant in mutants:
-            if (catalog, mutant["id"]) not in found.reasons or not runs_on(mutant, platform):
+            if not runs_on(mutant, platform):
                 continue
             if mutant.get("target") and mutant["target"] not in model.targets:
-                errors.append(f"{catalog}: target {mutant['target']} is not a target of the build")
+                unbuilt[catalog, mutant["id"]] = f"target {mutant['target']} is not a target of the build"
             for part, name in executables_named(mutant):
                 if name not in model.targets:
-                    errors.append(f"{catalog} {mutant['id']}: {part} names no target of the build")
-    return errors
+                    unbuilt[catalog, mutant["id"]] = f"{part} names no target of the build"
+    return unbuilt
 
 
 def covered_lines(found, chooser, platform):
@@ -1945,9 +2034,16 @@ def select(repository, base, head, model, *, settings_=None, clauses=(), ledger_
     found = chooser.find(order, platform)
     labels = set(clauses) | found.new_labels
     take_clauses(chooser, found, labels)
-    found.errors.extend(unbuilt_names(chooser.at_head, found, model, platform))
+    chooser.leave_unmatched(found)
+    found.unmatched.update(unbuilt_names(chooser.at_head, model, platform))
+    # One the program moved away from is left out and listed (card-flow 4.3); one this change wrote has to match.
+    found.errors.extend(f"{catalog} {identifier}: {why}; this change added or edited it"
+                        for (catalog, identifier), why in found.unmatched.items()
+                        if any(r.kind == ENTRY for r in found.reasons.get((catalog, identifier), ())))
     if found.errors:
         raise Unresolved(found.errors)
+    for key in found.unmatched:
+        found.reasons.pop(key, None)
     files = program_files(chooser.diff, repository, settings_)
     cap = settings_["cap_per_file"] * len(files)
     covered = covered_lines(found, chooser, platform)
@@ -1961,6 +2057,14 @@ def select(repository, base, head, model, *, settings_=None, clauses=(), ledger_
     auto_mutants = [{k: v for k, v in found.auto[i].items() if k not in ("line", "demoted")}
                     | {"what": "generated on a changed line (v8-arch-gyo2-harness-mutation-select 4.3)"}
                     for i in run.get(AUTO, [])]
+    kills = collections.defaultdict(list)
+    for record in recorded(ledger_root) if auto_mutants else ():
+        if record.get("outcome") == "killed" and record.get("killed_by"):
+            kills[record.get("file")].append(record["killed_by"])
+    for mutant in auto_mutants:
+        cases = first_cases(kills[mutant["file"]], chooser.cases_in(mutant["target"])) if "target" in mutant else []
+        if cases:
+            mutant["first_cases"] = cases
     return Selection(
         base=base, head=head, run=dict(run), reasons=dict(found.reasons), layers=layers, cut=cut,
         cap=cap, files=len(files), auto={"name": AUTO, "build": DEFAULT_BUILD, "mutants": auto_mutants},
@@ -1969,7 +2073,7 @@ def select(repository, base, head, model, *, settings_=None, clauses=(), ledger_
         other_platform=uncovered(found.other_platform, covered),
         no_mutant=uncovered(found.no_mutant, covered),
         no_language=sorted(p for p, v in found.no_language.items() if not v or uncovered({p: v}, covered)),
-        own_runner=found.own_runner,
+        own_runner=found.own_runner, unmatched=found.unmatched,
         skipped_lines=found.skipped_lines, clauses=sorted(labels), outside_tests=dict(found.outside_tests),
         checked_by=dict(found.checked_by))
 

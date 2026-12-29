@@ -1,0 +1,117 @@
+# The editor of a game's content: one program whose workspaces (the maps' objects first) stand on one foundation. It
+# links no game: what a game can place and check it learns from files the game's own program writes
+# (docs/game-contract.zh-Hant.md). Dependencies go one way: app -> a workspace -> foundation -> the Engine; a workspace
+# links the foundation and no other workspace.
+add_library(gyo_editor_foundation STATIC
+    foundation/src/Description.cpp
+    foundation/src/Files.cpp
+    foundation/src/GameProgram.cpp
+    foundation/src/JsonRead.cpp
+    foundation/src/Problems.cpp
+    foundation/src/Project.cpp
+    foundation/src/Saving.cpp
+    foundation/src/Settings.cpp
+    foundation/src/Values.cpp
+    foundation/src/Watch.cpp
+    foundation/src/Words.cpp
+)
+target_include_directories(gyo_editor_foundation
+    PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/foundation/include"
+    PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/foundation/src")
+target_compile_features(gyo_editor_foundation PUBLIC cxx_std_20)
+find_package(Threads REQUIRED)
+target_link_libraries(gyo_editor_foundation
+    PUBLIC GYO::Asset GYO::Base GYO::Json
+    PRIVATE GYO::IO GYO::OS Threads::Threads
+)
+# The text people see, in both languages.
+gyo_embed_text(gyo_editor_foundation FILE foundation/words.json NAMESPACE editor::detail
+    FUNCTION FoundationWordsText HEADER WordsText.hpp)
+
+# What a workspace's window stands on; without Dear ImGui it is only computed.
+add_library(gyo_editor_foundation_gui STATIC foundation/gui/src/FlyView.cpp)
+target_include_directories(gyo_editor_foundation_gui PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/foundation/gui/include")
+target_link_libraries(gyo_editor_foundation_gui PUBLIC gyo_editor_foundation GYO::Camera GYO::Math GYO::Transform)
+target_compile_features(gyo_editor_foundation_gui PUBLIC cxx_std_20)
+
+add_library(gyo_editor_level STATIC
+    level/src/Level.cpp
+    level/src/MapShape.cpp
+    level/src/Operations.cpp
+    level/src/Picking.cpp
+    level/src/Placing.cpp
+    level/src/Scene.cpp
+)
+target_include_directories(gyo_editor_level
+    PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/level/include"
+    PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/level/src")
+target_link_libraries(gyo_editor_level
+    PUBLIC gyo_editor_foundation GYO::Json GYO::Math GYO::Shell GYO::VoxelMap
+    PRIVATE GYO::Asset
+)
+gyo_embed_text(gyo_editor_level FILE level/words.json NAMESPACE editor::detail
+    FUNCTION LevelWordsText HEADER LevelWordsText.hpp)
+
+# The game's data other than its maps: weapons, items, loot tables, merchants, by the kinds its description says.
+add_library(gyo_editor_data STATIC data/src/Batch.cpp data/src/Chances.cpp data/src/DataFile.cpp data/src/Documents.cpp
+    data/src/Operations.cpp data/src/Records.cpp data/src/SaveAll.cpp)
+target_include_directories(gyo_editor_data
+    PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/data/include"
+    PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/data/src")
+# Registration in the catalogs is AssetBuilder's: it may not be in this build itself.
+add_subdirectory(../asset_builder/registration asset_builder_registration)
+target_link_libraries(gyo_editor_data PUBLIC gyo_editor_foundation gyo_asset_builder_registration GYO::Asset GYO::Json GYO::Shell)
+gyo_embed_text(gyo_editor_data FILE data/words.json NAMESPACE editor::detail
+    FUNCTION DataWordsText HEADER DataWordsText.hpp)
+
+add_executable(gyo_editor app/Main.cpp)
+target_link_libraries(gyo_editor PRIVATE gyo_editor_data gyo_editor_level GYO::OS)
+set(_gyo_editor_targets gyo_editor_foundation gyo_editor_foundation_gui gyo_editor_level gyo_editor_data gyo_editor)
+if(GYO_TOOL_VARIANT STREQUAL "gui")
+    # The window: Dear ImGui in imgui_tool_window's Product, the map a 3D camera's picture of Mesh3ds. The libraries have
+    # no backend; the executable carries sdl_window and sdl_gpu, the window's test none (tests/editor).
+    target_sources(gyo_editor_foundation_gui PRIVATE foundation/gui/src/Fields.cpp foundation/gui/src/Handles.cpp
+        foundation/gui/src/Icons.cpp foundation/gui/src/Look.cpp)
+    gyo_embed_text(gyo_editor_foundation_gui FILE foundation/icons/bootstrap-icons.ttf NAMESPACE editor::detail
+        FUNCTION IconsFont HEADER IconsFont.hpp)
+    gyo_third_party_license(gyo_editor_foundation_gui NAME "Bootstrap Icons (font)" FILES foundation/icons/bootstrap-icons-LICENSE.txt)
+    target_include_directories(gyo_editor_foundation_gui PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/foundation/gui/src")
+    target_link_libraries(gyo_editor_foundation_gui PUBLIC GYO::Imgui GYO::Json)
+
+    add_library(gyo_editor_level_gui STATIC
+        level/gui/src/Hand.cpp
+        level/gui/src/LevelWindow.cpp
+        level/gui/src/MapView.cpp
+        level/gui/src/Models.cpp
+        level/gui/src/Picture.cpp)
+    target_include_directories(gyo_editor_level_gui
+        PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/level/gui/include"
+        PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/level/gui/src")
+    target_link_libraries(gyo_editor_level_gui
+        PUBLIC gyo_editor_level gyo_editor_foundation_gui GYO::Image GYO::Kernel GYO::Model GYO::Orchestration GYO::Render)
+
+    add_library(gyo_editor_data_gui STATIC data/gui/src/DataWindow.cpp)
+    target_include_directories(gyo_editor_data_gui PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/data/gui/include")
+    target_link_libraries(gyo_editor_data_gui PUBLIC gyo_editor_data gyo_editor_foundation_gui)
+
+    add_library(gyo_editor_window STATIC app/gui/EditorWindow.cpp)
+    target_include_directories(gyo_editor_window PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/app/gui")
+    target_link_libraries(gyo_editor_window PUBLIC gyo_editor_data_gui gyo_editor_level_gui GYO::ImguiToolWindow GYO::Window)
+
+    target_sources(gyo_editor PRIVATE app/gui/RunEditor.cpp)
+    target_compile_definitions(gyo_editor PRIVATE GYO_EDITOR_GUI=1)
+    target_link_libraries(gyo_editor PRIVATE gyo_editor_window)
+    include("${GYO_REPOSITORY_ROOT}/plugins/imgui_tool_window/ToolProductUnits.cmake")
+    gyo_tool_product_units(gyo_editor MODULES mesh_render PLUGINS sdl_window sdl_gpu)
+    list(APPEND _gyo_editor_targets gyo_editor_level_gui gyo_editor_data_gui gyo_editor_window)
+endif()
+gyo_tool_install_target(TARGET gyo_editor ROLE main)
+
+foreach(_target IN LISTS _gyo_editor_targets)
+    if(MSVC)
+        target_compile_options(${_target} PRIVATE /W4 /permissive- /utf-8)
+        target_compile_definitions(${_target} PRIVATE NOMINMAX)
+    else()
+        target_compile_options(${_target} PRIVATE -Wall -Wextra -Wpedantic)
+    endif()
+endforeach()

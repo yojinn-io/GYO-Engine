@@ -14,6 +14,7 @@ import unittest
 from pathlib import Path, PurePosixPath
 from unittest import mock
 
+import catalogs
 import container_run
 
 
@@ -99,6 +100,28 @@ class Split(unittest.TestCase):
         self.assertEqual(container_run.split(selection, 2, files, seconds),
                          [{"c.json": ["slow"]}, {"c.json": ["q1", "q2", "r1", "r2", "t1", "t2"]}])
 
+    def split_seconds(self, segments, **files):
+        """The split of a catalog of {file: [seconds]}, whose mutants are named <file><number>."""
+        seconds = {f"{file}{n}": s for file, each in files.items() for n, s in enumerate(each)}
+        parts = container_run.split({"c.json": list(seconds)}, segments, {"c.json": {i: i[0] for i in seconds}},
+                                    {"c.json": seconds})
+        ids = [i for part in parts for i in part["c.json"]]
+        self.assertEqual(sorted(ids), sorted(seconds))  # every mutant once
+        return parts, [sum(seconds[i] for i in part["c.json"]) for part in parts]
+
+    def test_a_file_longer_than_an_even_share_is_dealt_in_pieces(self):
+        parts, loads = self.split_seconds(4, a=[400.0] * 60, b=[400.0] * 5, c=[400.0] * 5)
+        self.assertLessEqual(max(loads), 1.25 * sum(loads) / 4)
+        for file in "bc":
+            self.assertEqual(sum(any(i[0] == file for i in part["c.json"]) for part in parts), 1)
+
+    def test_no_piece_is_expected_to_take_less_than_the_least(self):
+        least = container_run.PIECE_SECONDS
+        for whole, pieces in ((least * 1.9, 1), (least * 2.1, 2), (least * 3.5, 3)):
+            with self.subTest(whole=whole):
+                self.assertEqual(len(self.split_seconds(6, a=[whole / 70] * 70)[0]), pieces)
+        self.assertEqual(self.split_seconds(4, a=[2 * least - 100, 100])[1], [2 * least])  # its pieces are not even
+
 
 class ExpectedSeconds(unittest.TestCase):
     """How long plan expects each mutant to take, from what earlier runs left under the evidence root."""
@@ -120,10 +143,30 @@ class ExpectedSeconds(unittest.TestCase):
         return {"catalog": "c.json", "id": identifier, "platform": platform, "outcome": outcome, "time": time,
                 "build_seconds": build, "test_seconds": test}
 
-    def test_a_mutant_never_timed_takes_its_files_median_or_else_the_median_of_all(self):
+    def test_a_mutant_never_timed_takes_its_files_mean_or_else_the_mean_of_all(self):
         seconds = self.expected([{"c.json": {"m1": 10.0, "m2": 30.0, "m3": 80.0, "n1": 2.0}}])
-        self.assertEqual(seconds["c.json"], {"m1": 10.0, "m2": 30.0, "m3": 80.0, "n1": 2.0, "w1": 30.0})
-        self.assertEqual(seconds["d.json"], {"d1": 30.0, "d2": 20.0})
+        self.assertEqual(seconds["c.json"], {"m1": 10.0, "m2": 30.0, "m3": 80.0, "n1": 2.0, "w1": 40.0})
+        self.assertEqual(seconds["d.json"], {"d1": 40.0, "d2": 30.5})
+        # One whose file nobody knows any more, such as a summary's of a mutant since deleted, counts once in all.
+        self.assertEqual(self.expected([{"c.json": {"gone": 10.0, "m1": 100.0}}])["d.json"]["d2"], 55.0)
+
+    def test_a_file_never_timed_takes_the_mean_of_the_nearest_folder_that_was(self):
+        files = {"t1": "g/a/x/1.cpp", "t2": "g/a/2.cpp", "t3": "g/3.cpp", "t4": "4.cpp",
+                 "u1": "g/a/x/new.cpp", "u2": "g/a/y/new.cpp", "u3": "g/b/new.cpp", "u4": "h/new.cpp"}
+        self.head = {"c.json": [mutant(i, file=f) for i, f in files.items()]}
+        seconds = self.expected([{"c.json": {"t1": 10.0, "t2": 20.0, "t3": 60.0, "t4": 110.0}}])["c.json"]
+        self.assertEqual([seconds[i] for i in ("u1", "u2", "u3", "u4")], [10.0, 15.0, 30.0, 50.0])
+
+    def test_generated_mutants_and_the_catalogs_ones_say_nothing_of_each_other(self):
+        # The first run a whole executable, the others the cases they name.
+        generated = {"catalog": "auto", "file": "a.cpp"}
+        self.head = {**self.head, container_run.GENERATED: [mutant("auto:a.cpp:2:return")]}
+        ledger = [self.record("m1", 4.0), {**self.record("auto:a.cpp:1:return", 399.0), **generated}]
+        seconds = self.expected(ledger=ledger)
+        self.assertEqual((seconds["c.json"]["m2"], seconds["c.json"]["n1"]), (5.0, 5.0))
+        self.assertEqual(seconds[container_run.GENERATED], {"auto:a.cpp:2:return": 400.0})
+        # Until its kind was timed, one takes the mean of all.
+        self.assertEqual(self.expected(ledger=ledger[:1])[container_run.GENERATED], {"auto:a.cpp:2:return": 5.0})
 
     def test_the_newest_ledger_line_wins_over_the_summaries_median(self):
         summaries = [{"c.json": {"m1": 10.0, "m2": 30.0}}, {"c.json": {"m1": 11.0}}, {"c.json": {"m1": 90.0}}]
@@ -145,8 +188,6 @@ class ExpectedSeconds(unittest.TestCase):
         seconds = self.expected(ledger=ledger)
         self.assertEqual(seconds[container_run.GENERATED],
                          {"auto:a.cpp:1:relational": 41.0, "auto:a.cpp:2:relational": 46.0})
-        # One no longer there still says how long its file takes, the catalogs' mutants included.
-        self.assertEqual((seconds["c.json"]["m1"], seconds["c.json"]["n1"]), (46.0, 8.0))
 
     def test_with_nothing_timed_all_take_the_same(self):
         self.assertEqual(self.expected()["c.json"], dict.fromkeys(["m1", "m2", "m3", "n1", "w1"], 1.0))
@@ -573,34 +614,32 @@ class StartDealsTheSeedsTree(Starting, unittest.TestCase):
 
 
 class MakeAPlan(unittest.TestCase):
-    def test_the_plan_names_each_mutants_file(self):
-        catalog = "tests/common/mutation/runner_mutations.json"
-        mutants = json.loads((container_run.REPOSITORY / catalog).read_text())["mutants"][:2]
-        with tempfile.TemporaryDirectory() as root, contextlib.redirect_stdout(io.StringIO()):
+    CATALOG = "c/mutations.json"
+
+    def plan(self, *before):
+        """The plan of a catalog of two mutants, m1 and m2, with the summaries `before` of earlier runs."""
+        catalogs = {self.CATALOG: [mutant("m1", target="t_tests"), mutant("m2", target="t_tests")]}
+        with tempfile.TemporaryDirectory() as root, contextlib.redirect_stdout(io.StringIO()), \
+                mock.patch.object(container_run, "catalogs_with", return_value=(catalogs, {self.CATALOG: "test"})), \
+                mock.patch.object(container_run, "catalogs_at", return_value=catalogs):
+            for summary in before:
+                container_run.State(root, "before").save("summary.json", summary)
             state = container_run.State(root, "n")
-            container_run.make_plan(state, "HEAD", "HEAD", "all", {catalog: [m["id"] for m in mutants]})
-            self.assertEqual(state.load("plan.json")["files"], {catalog: {m["id"]: m["file"] for m in mutants}})
+            container_run.make_plan(state, "HEAD", "HEAD", "all")
+            return state.load("plan.json")
+
+    def test_the_plan_names_each_mutants_file(self):
+        file = mutant("m1")["file"]
+        self.assertEqual(self.plan()["files"], {self.CATALOG: {"m1": file, "m2": file}})
 
     def test_the_plan_says_how_long_each_mutant_is_expected_to_take(self):
-        catalog = "tests/common/mutation/runner_mutations.json"
-        ids = [m["id"] for m in json.loads((container_run.REPOSITORY / catalog).read_text())["mutants"][:2]]
-        with tempfile.TemporaryDirectory() as root, contextlib.redirect_stdout(io.StringIO()):
-            container_run.State(root, "before").save("summary.json", {"seconds": {catalog: {ids[0]: 7.0}}})
-            state = container_run.State(root, "n")
-            container_run.make_plan(state, "HEAD", "HEAD", "all", {catalog: ids})
-            self.assertEqual(state.load("plan.json")["seconds"], {catalog: dict.fromkeys(ids, 7.0)})
-
+        self.assertEqual(self.plan({"seconds": {self.CATALOG: {"m1": 7.0}}})["seconds"],
+                         {self.CATALOG: {"m1": 7.0, "m2": 7.0}})
 
     def test_the_plan_names_the_branch_it_was_made_on(self):
-        catalog = "tests/common/mutation/runner_mutations.json"
-        first = json.loads((container_run.REPOSITORY / catalog).read_text())["mutants"][0]["id"]
         branch = subprocess.run(["git", "-C", str(container_run.REPOSITORY), "rev-parse", "--abbrev-ref", "HEAD"],
                                 stdout=subprocess.PIPE, text=True).stdout.strip()
-        with tempfile.TemporaryDirectory() as root, contextlib.redirect_stdout(io.StringIO()):
-            state = container_run.State(root, "n")
-            container_run.make_plan(state, "HEAD", "HEAD", "all", {catalog: [first]})
-            self.assertEqual(state.load("plan.json")["branch"], "detached" if branch == "HEAD" else branch)
-
+        self.assertEqual(self.plan()["branch"], "detached" if branch == "HEAD" else branch)
 
     def test_a_catalog_with_its_own_runner_is_left_out_and_named(self):
         own = "own/mutations.json"
@@ -799,8 +838,28 @@ class GatherTheLedger(unittest.TestCase):
         self.assertEqual(path, "mutation-history/claude/x/n.jsonl")
         self.assertEqual(text, "1\n2\n3\n")
 
+    def test_a_segment_cut_off_in_a_line_leaves_the_next_ones_lines_whole(self):
+        self.assertEqual(self.gather([[("a.jsonl", "1\n2")], [("a.jsonl", "")], [("a.jsonl", "3\n")]],
+                                     {"branch": "b"})[1], "1\n2\n3\n")
+
     def test_runs_without_a_ledger_give_none(self):
         self.assertEqual(self.gather([[(None, None)]], {"branch": "b"}), (None, None))
+
+    def test_the_report_says_which_step_killed_how_many(self):
+        lines = [{"outcome": "killed", "stage": "related"}, {"outcome": "killed", "stage": "whole"},
+                 {"outcome": "survived", "stage": "whole"}, {"outcome": "killed", "stage": None}, {"outcome": "killed"},
+                 {"outcome": "killed", "stage": "related"}]
+        with tempfile.TemporaryDirectory() as root:
+            path = Path(root) / "n.jsonl"
+            path.write_text("".join(json.dumps(line) + "\n" for line in lines), encoding="utf-8")
+            stages = container_run.stages(path.as_posix())
+            path.write_text(path.read_text(encoding="utf-8")[:-5], encoding="utf-8")  # the last line is cut off
+            cut_off = container_run.stages(path.as_posix())
+        self.assertEqual((stages, cut_off, container_run.stages(None)), ({"related": 2, "whole": 1}, {"related": 1, "whole": 1}, {}))
+        summary = {"name": "n", "head": "h", "base": "b", "scope": "change", "run": {}, "versions": None, "valid": True,
+                   "counts": {}, "segments": [], "outcomes": {}, "seconds": {}, "first": {}, "stages": stages}
+        self.assertIn("killed by: the cases run first 2, the whole executable 1, the whole executable run again 0\n",
+                      container_run.summary_text({"not_on_linux": {}, "groups": {}}, summary))
 
     def test_a_plan_from_before_branches_is_detached(self):
         self.assertEqual(self.gather([[("a.jsonl", "1\n")]], {})[0], "mutation-history/detached/n.jsonl")
@@ -848,7 +907,8 @@ class CollectKeepsTheLedger(unittest.TestCase):
             state = container_run.State(root, "n")
             state.save("plan.json", dict(Judge.plan, branch="claude/x", not_on_linux={}))
             state.save("run.json", {"image": "i", "segments": [{"c.json": ["m1", "m3"]}, {"c.json": ["m2"]}]})
-            for index, (ids, line) in enumerate(((["m1", "m3"], "1\n"), (["m2"], "2\n"))):
+            for index, (ids, line) in enumerate(((["m1", "m3"], "{}\n"),
+                                                  (["m2"], '{"outcome": "killed", "stage": "related"}\n'))):
                 out = state.directory / f"seg{index}" / "out"
                 out.mkdir(parents=True)
                 (out / "c_cpu.log").write_text(Judge.texts[(index, "c_cpu.log")], encoding="utf-8")
@@ -860,7 +920,8 @@ class CollectKeepsTheLedger(unittest.TestCase):
             summary = container_run.collect(FetchedDocker(), state)
             path = Path(root) / "mutation-history" / "claude" / "x" / "n.jsonl"
             self.assertEqual(summary["ledger"], path.as_posix())
-            self.assertEqual(path.read_text(encoding="utf-8"), "1\n2\n")
+            self.assertEqual(path.read_text(encoding="utf-8"), '{}\n{"outcome": "killed", "stage": "related"}\n')
+            self.assertEqual(summary["stages"], {"related": 1})
 
 
 class BuildsOfAPlan(unittest.TestCase):
@@ -935,15 +996,15 @@ HOST_TOOLS = [ctest_test("process_texture_gap", "shader", "gyo_shader_host_tools
 
 class CaseFilters(unittest.TestCase):
     def test_filters_meet_when_a_name_matches_both(self):
-        self.assertTrue(container_run.overlap("sdl_gpu shadow: the view's shadow fallbacks*", "sdl_gpu shadow:*"))
-        self.assertTrue(container_run.overlap("sdl_gpu shadow:*", "sdl_gpu shadow: the view's shadow fallbacks*"))
-        self.assertTrue(container_run.overlap("ab*", "a*c"))
-        self.assertTrue(container_run.overlap("SDL_GPU Frames:*", "sdl_gpu frames:?"))
+        self.assertTrue(catalogs.overlap("sdl_gpu shadow: the view's shadow fallbacks*", "sdl_gpu shadow:*"))
+        self.assertTrue(catalogs.overlap("sdl_gpu shadow:*", "sdl_gpu shadow: the view's shadow fallbacks*"))
+        self.assertTrue(catalogs.overlap("ab*", "a*c"))
+        self.assertTrue(catalogs.overlap("SDL_GPU Frames:*", "sdl_gpu frames:?"))
 
     def test_filters_that_no_name_matches_both_do_not_meet(self):
-        self.assertFalse(container_run.overlap("sdl_gpu frames:*", "sdl_gpu contracts:*"))
-        self.assertFalse(container_run.overlap("a?c", "abcd"))
-        self.assertFalse(container_run.overlap("*x", "*y"))
+        self.assertFalse(catalogs.overlap("sdl_gpu frames:*", "sdl_gpu contracts:*"))
+        self.assertFalse(catalogs.overlap("a?c", "abcd"))
+        self.assertFalse(catalogs.overlap("*x", "*y"))
 
 
 class CheckedTests(unittest.TestCase):

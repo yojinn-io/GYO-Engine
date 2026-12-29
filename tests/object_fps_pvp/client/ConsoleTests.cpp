@@ -6,6 +6,7 @@
 
 #include <string>
 #include <string_view>
+#include <vector>
 
 namespace {
 namespace PC = object_fps_pvp::client;
@@ -15,10 +16,11 @@ struct Console final {
     PC::DeveloperRights rights;
     PC::ClientSettings settings;
     PC::ConsoleLog log;
+    std::vector<PC::AskedCheck> asked;
 
     // The last line printed by it.
     std::string Run(const std::string_view line) {
-        PC::RunConsoleLine(registry, rights, line, settings, log);
+        PC::RunConsoleLine(line, {registry, rights, settings, log, asked});
         return log.View(1);
     }
 };
@@ -37,6 +39,24 @@ TEST_CASE("client: console: a name alone prints its variable, with a value sets 
     CHECK_MESSAGE(console.settings.showInteractables, "[pvp-console-set]");
     console.Run("developer 1");
     CHECK_MESSAGE(console.settings.developerMode, "[pvp-console-set]");
+}
+
+TEST_CASE("client: console: a check set to 1 is asked for, once, and no other line asks for one") {
+    Console console;
+    for (int again = 0; again < 2; ++again) {
+        console.Run("show_usables 1");
+        REQUIRE_MESSAGE(console.asked.size() == 1, "[pvp-console-turned-on] set to 1, though it may have been 1: " << console.asked.size());
+        CHECK_MESSAGE((console.asked.front().value == &PC::ClientSettings::showInteractables), "[pvp-console-turned-on] that one");
+        if (again == 1) console.asked.clear();
+    }
+    for (const std::string_view line : {"show_usables", "show_usables 0", "show_usables 2", "help", "no_such_name", ""}) {
+        CAPTURE(line);
+        console.Run(line);
+        CHECK_MESSAGE(console.asked.empty(), "[pvp-console-turned-on]");
+    }
+    console.rights.checks = false;
+    console.Run("show_usables 1");
+    CHECK_MESSAGE(console.asked.empty(), "[pvp-console-turned-on] refused");
 }
 
 TEST_CASE("client: console: a value that is none, a name that is none and an empty line change nothing") {
@@ -67,6 +87,8 @@ TEST_CASE("client: console: what needs to be allowed is not set while it is not,
     console.settings.showHitShapes = true;
     CHECK_MESSAGE(!PC::ShowsCheck(console.settings, console.rights, &PC::ClientSettings::showHitShapes), "[pvp-console-not-shown]");
     // The others are the player's in any game.
+    CHECK_MESSAGE(console.Run("show_performance 1") == "show_performance = 1", "[pvp-console-always]");
+    CHECK_MESSAGE(console.settings.performanceOverlay, "[pvp-console-always]");
     CHECK_MESSAGE(console.Run("developer 0") == "developer = 0", "[pvp-console-always]");
 }
 
@@ -74,13 +96,29 @@ TEST_CASE("client: console: help lists every name or one, clear empties the outp
     Console console;
     console.Run("help");
     const std::string all = console.log.View(100);
-    for (const PC::ConsoleEntry& entry : console.registry.Entries()) {
-        CHECK_MESSAGE(all.find("\n" + std::string(PC::NameOf(entry)) + "  -  ") != std::string::npos, "[pvp-console-help] " << PC::NameOf(entry));
+    for (const PC::ConsoleCommand& command : console.registry.Commands()) {
+        CHECK_MESSAGE(all.find("\n" + std::string(command.name) + "  -  ") != std::string::npos, "[pvp-console-help] " << command.name);
     }
     CHECK_MESSAGE(console.Run("help clear").starts_with("clear  -  "), "[pvp-console-help]");
     CHECK(console.Run("help nothing") == "ありません: nothing");
     console.Run("clear");
     CHECK_MESSAGE(console.log.View(100).empty(), "[pvp-console-clear]");
+}
+
+TEST_CASE("client: console: a command registered is run, helped with and completed, with nothing else told of it") {
+    Console console;
+    std::vector<std::string> given;
+    console.registry.Add({"test_command", "what it does", [&given](const PC::ConsoleCall& call) {
+        given.assign(call.arguments.begin(), call.arguments.end());
+        call.settings.name = "by the command";
+        call.log.Print("done");
+    }});
+    CHECK_MESSAGE(console.Run("TEST_command one two") == "done", "[pvp-console-registered]");
+    CHECK_MESSAGE((given == std::vector<std::string>{"one", "two"}), "[pvp-console-registered] its arguments, without the name");
+    CHECK_MESSAGE(console.settings.name == "by the command", "[pvp-console-registered] the settings are the page's");
+    CHECK_MESSAGE(console.Run("help") == "test_command  -  what it does", "[pvp-console-registered]");
+    CHECK_MESSAGE(console.Run("help test_command") == "test_command  -  what it does", "[pvp-console-registered]");
+    CHECK_MESSAGE(PC::CompleteConsoleName(console.registry, "tes", console.log) == "test_command ", "[pvp-console-registered]");
 }
 
 TEST_CASE("client: console: a name is completed as far as the names agree") {
@@ -89,7 +127,7 @@ TEST_CASE("client: console: a name is completed as far as the names agree") {
     CHECK(PC::CompleteConsoleName(console.registry, "SHOW_H", console.log) == "show_hitboxes ");
     CHECK(console.log.View(100).empty());
     CHECK_MESSAGE(PC::CompleteConsoleName(console.registry, "s", console.log) == "show_", "[pvp-console-complete-common]");
-    CHECK_MESSAGE(console.log.View(100) == "  show_hitboxes\n  show_usables", "[pvp-console-complete-common] and says which");
+    CHECK_MESSAGE(console.log.View(100) == "  show_hitboxes\n  show_usables\n  show_performance", "[pvp-console-complete-common] and says which");
     for (const std::string_view text : {"", "x", "show_hitboxes 1"}) {
         CHECK_MESSAGE(PC::CompleteConsoleName(console.registry, text, console.log) == text, "[pvp-console-complete-none]");
     }

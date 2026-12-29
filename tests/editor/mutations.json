@@ -1,0 +1,215 @@
+{
+ "version": 1,
+ "description": "Mutants of the editor (tools/editor). The foundation's reading of a game's description, the checks of values and a new thing's values, the text in two languages, opening a project, asking the game's program, saving and undo, the objects of a map, and the window (its target is only in a build of the gui variant); tools-level-objects-declaration section 9. One per independently wrong decision (tests/common/mutation/README.md, criteria 1 to 3 and 9). Run from the repository root: python3 -B tests/common/mutation/run_mutations.py --build-dir <build> --cmake <cmake> --catalog tests/editor/mutations.json.",
+ "mutants": [
+  {
+   "id": "editor-save-game-error",
+   "what": "the game's errors do not hold a save back",
+   "guards": [
+    "tools-level-objects-declaration K-11"
+   ],
+   "file": "tools/editor/data/src/Batch.cpp",
+   "find": "if (HasErrorIn(errors, path)) {",
+   "replace": "if (HasErrorIn(errors, path) && path.empty()) {",
+   "target": "gyo_editor_tests",
+   "cases": "with an error\\, or without the game*",
+   "expect": "outcome\\.state == SaveState::Draft[\\s\\S]*?game-error"
+  },
+  {
+   "id": "editor-save-draft-first",
+   "what": "the draft is not written when the save begins",
+   "guards": [
+    "tools-level-objects-declaration K-11",
+    "tools-level-objects-declaration K-12"
+   ],
+   "file": "tools/editor/foundation/src/Saving.cpp",
+   "find": "workspace.Keep(KeptKind::Draft, request.contentPath",
+   "replace": "workspace.Keep(KeptKind::SetAside, request.contentPath",
+   "target": "gyo_editor_tests",
+   "cases": "a save is a draft before*",
+   "expect": "fixture\\.Draft\\(\\)\\.has_value\\(\\)"
+  },
+  {
+   "id": "editor-kept-base",
+   "what": "a kept document's base is taken from its own text",
+   "guards": [
+    "tools-level-objects-declaration K-13"
+   ],
+   "file": "tools/editor/foundation/src/Saving.cpp",
+   "find": "FileVersion{*base->AsUint64()}",
+   "replace": "VersionOf(*kept)",
+   "target": "gyo_editor_tests",
+   "cases": "with an error\\, or without the game*",
+   "expect": "draft->base == VersionOf\\(kOld\\)"
+  },
+  {
+   "id": "editor-workspace-apart",
+   "what": "two checkouts of a game share their drafts",
+   "guards": [
+    "tools-level-objects-declaration 第 8.3 節"
+   ],
+   "file": "tools/editor/foundation/src/Saving.cpp",
+   "find": "Hex(Base::Fnv1a64(OneSpelling(projectFolder)))",
+   "replace": "Hex(Base::Fnv1a64(product))",
+   "target": "gyo_editor_tests",
+   "cases": "two checkouts*",
+   "expect": "one\\.Folder\\(\\) != other\\.Folder\\(\\)"
+  },
+  {
+   "id": "editor-history-saved",
+   "what": "the end of a save marks the step that is there then, not the one it took",
+   "guards": [
+    "tools-level-objects-declaration 第 8.6 節"
+   ],
+   "file": "tools/editor/foundation/include/editor/foundation/History.hpp",
+   "find": "{ saved_ = number; }",
+   "replace": "{ saved_ = number == 0 ? number : Last().number; }",
+   "target": "gyo_editor_tests",
+   "cases": "a save that ends after other steps*",
+   "expect": "history\\.Unsaved\\(\\)"
+  },
+  {
+   "id": "editor-save-replaces",
+   "what": "a file is written into instead of replaced",
+   "guards": [
+    "tools-level-objects-declaration K-12"
+   ],
+   "file": "tools/editor/foundation/src/Files.cpp",
+   "find": "    auto written = Io::Helpers::WriteFileAtomically(files, uri.value(), Base::ConstSpan<std::byte>(bytes, text.size()),\n                                                    {.createParentDirectories = true});",
+   "replace": "    if (auto there = Io::Helpers::OpenWriteTruncate(files, uri.value())) {\n        if (Io::Helpers::WriteAllToStream(**there, Base::ConstSpan<std::byte>(bytes, text.size()))) return {};\n    }\n    auto written = Io::Helpers::WriteFileAtomically(files, uri.value(), Base::ConstSpan<std::byte>(bytes, text.size()),\n                                                    {.createParentDirectories = true});",
+   "target": "gyo_editor_tests",
+   "cases": "what the game checked and found right*",
+   "expect": "before\\.json"
+  },
+  {
+   "id": "editor-level-outer-members",
+   "what": "members of the file the editor does not know are dropped",
+   "guards": [
+    "tools-level-objects-declaration K-9"
+   ],
+   "file": "tools/editor/level/src/Scene.cpp",
+   "find": "        } else {\n            writer.Key(member.key);\n            Json::WriteValue(writer, member.value);\n        }\n    }\n",
+   "replace": "        } else if (member.key == \"version\" || member.key == \"id\") {\n            writer.Key(member.key);\n            Json::WriteValue(writer, member.value);\n        }\n    }\n",
+   "target": "gyo_editor_tests",
+   "cases": "saved without a change*",
+   "expect": "LinesNotIn\\(kScene"
+  },
+  {
+   "id": "editor-level-draft-base",
+   "what": "a draft taken up again is made from the game's file as it is now",
+   "guards": [
+    "tools-level-objects-declaration K-13"
+   ],
+   "file": "tools/editor/level/src/Level.cpp",
+   "find": "base = (*draft)->base;",
+   "replace": "base = VersionOf(*text);",
+   "target": "gyo_editor_tests",
+   "cases": "a draft taken up again*",
+   "expect": "ChangedOutside"
+  },
+  {
+   "id": "editor-level-draft-of-another",
+   "what": "a save without a change drops a draft made elsewhere",
+   "guards": [
+    "tools-level-objects-declaration 第 8.3 節"
+   ],
+   "file": "tools/editor/level/src/Level.cpp",
+   "find": "if (draft_ && draft && *draft && VersionOf((*draft)->text) == draft_->version) {",
+   "replace": "if (draft && *draft) {",
+   "target": "gyo_editor_tests",
+   "cases": "a draft taken back*",
+   "expect": "workspace\\.Read"
+  },
+  {
+   "id": "editor-versions-mine-aside",
+   "what": "the version not kept is gone",
+   "guards": [
+    "tools-level-objects-declaration 第 8.4 節"
+   ],
+   "file": "tools/editor/level/src/Level.cpp",
+   "find": "auto aside = SetAside(*theirs);",
+   "replace": "Result<std::string> aside{std::string()};",
+   "target": "gyo_editor_tests",
+   "cases": "another's version*",
+   "expect": "AsideText|has_value|kept"
+  },
+  {
+   "id": "editor-versions-theirs-aside",
+   "what": "mine is gone when theirs is taken",
+   "guards": [
+    "tools-level-objects-declaration 第 8.4 節"
+   ],
+   "file": "tools/editor/level/src/Level.cpp",
+   "find": "auto aside = SetAside({mine->text, base_});",
+   "replace": "Result<std::string> aside{std::string()};",
+   "target": "gyo_editor_tests",
+   "cases": "another's version*",
+   "expect": "AsideText|has_value|kept"
+  },
+  {
+   "id": "editor-versions-aside-one",
+   "what": "what is set aside takes the place of what was before",
+   "guards": [
+    "tools-level-objects-declaration 第 8.4 節"
+   ],
+   "file": "tools/editor/level/src/Level.cpp",
+   "find": "*map_.scene + \".\" + std::to_string(*VersionOf(kept.text))",
+   "replace": "*map_.scene",
+   "target": "gyo_editor_tests",
+   "cases": "another's version*",
+   "expect": "first"
+  },
+  {
+   "id": "editor-left-base",
+   "what": "a backup taken up goes over what others changed in the file since",
+   "guards": [
+    "tools-level-objects-declaration K-13"
+   ],
+   "file": "tools/editor/level/src/Level.cpp",
+   "find": "    base_ = left->base;\n",
+   "replace": "",
+   "target": "gyo_editor_tests",
+   "cases": "a backup that was left*",
+   "expect": "ChangedOutside"
+  },
+  {
+   "id": "editor-backup-over-others",
+   "what": "all windows of a map write their backup into one file",
+   "guards": [
+    "tools-level-objects-declaration 第 8.3 節"
+   ],
+   "file": "tools/editor/level/src/Level.cpp",
+   "find": "backup_(Workspace::OneMoreOf(*map_.scene))",
+   "replace": "backup_(*map_.scene + \".1.json\")",
+   "target": "gyo_editor_tests",
+   "cases": "two editors of one map*",
+   "expect": "Backups"
+  },
+  {
+   "id": "editor-left-as-read",
+   "what": "the backup of another window is taken as it was when the map was opened",
+   "guards": [
+    "tools-level-objects-declaration 第 8.3 節"
+   ],
+   "file": "tools/editor/level/src/Level.cpp",
+   "find": "    return *now ? std::move(**now) : left_.front().kept;",
+   "replace": "    return left_.front().kept;",
+   "target": "gyo_editor_tests",
+   "cases": "a backup that was left*",
+   "expect": "10"
+  },
+  {
+   "id": "editor-window-no-backup",
+   "what": "the window writes no backup",
+   "guards": [
+    "tools-level-objects-declaration 第 8.3 節"
+   ],
+   "file": "tools/editor/level/gui/src/LevelWindow.cpp",
+   "find": "session_.level.BackUp(now); !kept",
+   "replace": "Result<void>(); !kept",
+   "target": "gyo_editor_window_tests",
+   "cases": "after a crash*",
+   "expect": "isThere"
+  }
+ ]
+}

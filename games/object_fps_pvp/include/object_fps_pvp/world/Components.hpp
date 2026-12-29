@@ -18,6 +18,9 @@
 #include "object_fps_pvp/sim/WeaponRules.hpp"
 #include "object_fps_pvp/world/ItemTables.hpp"
 #include "object_fps_pvp/world/LootTables.hpp"
+#include "object_fps_pvp/world/MonsterSpawns.hpp"
+#include "object_fps_pvp/world/PlayerActions.hpp"
+#include "object_fps_pvp/world/PortalRooms.hpp"
 #include "object_fps_pvp/world/Rules.hpp"
 
 #include "engine/animation/Resolve.hpp"
@@ -46,6 +49,13 @@ struct PlayerBody final {
     float pitch = 0.0F;
     std::uint8_t grounded = 1;
     std::uint8_t crouched = 0;
+    // The way it faces is its input's yaw turned by this: what the portals it went through have turned it by in this life. The
+    // input is the mouse's own direction, which nothing but the mouse changes, so a step simulated again finds the same
+    // input and turns it again.
+    float viewBasis = 0.0F;
+    // The portals it went through in this life. A picture between two states of other counts is of one of them, never of a
+    // place between the two.
+    std::uint32_t crossings = 0;
     // Bit by bit (each float compares its bits), the same equality HashValue hashes: a rollback compares with it.
     friend bool operator==(const PlayerBody& a, const PlayerBody& b) noexcept;
 };
@@ -54,7 +64,7 @@ inline bool operator==(const PlayerBody& a, const PlayerBody& b) noexcept {
     const auto same = [](const float x, const float y) { return std::bit_cast<std::uint32_t>(x) == std::bit_cast<std::uint32_t>(y); };
     return same(a.feet.x, b.feet.x) && same(a.feet.y, b.feet.y) && same(a.feet.z, b.feet.z) &&
            same(a.verticalVelocity, b.verticalVelocity) && same(a.yaw, b.yaw) && same(a.pitch, b.pitch) &&
-           a.grounded == b.grounded && a.crouched == b.crouched;
+           a.grounded == b.grounded && a.crouched == b.crouched && same(a.viewBasis, b.viewBasis) && a.crossings == b.crossings;
 }
 
 // A player's life and its shots. Ticks are the World's fixed steps. The weapon's magazine and timing are on the weapon
@@ -78,7 +88,7 @@ struct PlayerCombat final {
     friend bool operator==(const PlayerCombat&, const PlayerCombat&) = default;
 };
 
-// A collider a shot answers for (a target, later a monster or a crate): when it is the first thing a shot meets,
+// A collider a shot answers for (a target; later a crate): when it is the first thing a shot meets,
 // JudgeShots names it in the ShotRecord (kind World, target the entity) and the set it belongs to decides what the hit
 // does. The core deals it no damage and knows no kind of it (overhead-ui declaration 3.5, O8 (a')). Not decision data,
 // not replicated: put at both ends from the scene; the authority's set takes it away while its thing answers for no
@@ -89,8 +99,8 @@ struct Shootable final {
     friend void HashValue(K::Hasher&, const Shootable&) {}
 };
 
-// The Match's judgement of a player's last shot (written only at the Match): kind Player, target the player hit (the
-// core dealt the damage); part, the number of the struck part in the target's kind (KindOf: only its own list says what
+// The Match's judgement of a player's last shot (written only at the Match): kind Body, target the character hit, a
+// player or a monster (the core dealt the damage); part, the number of the struck part in the target's kind (KindOf: only its own list says what
 // the number means); distance, how far the shot first met the target; kind World, target the Shootable met (0: the floor, or a collider that is not Shootable), no
 // damage; kind Miss, target 0.
 struct ShotRecord final {
@@ -386,8 +396,8 @@ struct Corpse final {
 void HashValue(K::Hasher& h, const Corpse& v);
 
 // What each part of a character has left of its own HP, in milli-points, by the part's number less one (0 too for a part
-// that has none of its own). Only a character of a kind with such a part has it, from its spawn; whole again at its
-// respawn (WholePartHealth). Written only at the authority (JudgeShots, RespawnPlayers).
+// that has none of its own). Only a character of a kind with such a part has it, from its spawn; whole again at a
+// player's respawn (WholePartHealth). Written only at the authority (JudgeShots, StrikePlayers, RespawnPlayers), never rolled back.
 struct PartHealth final {
     std::vector<std::uint32_t> hp;
     friend bool operator==(const PartHealth&, const PartHealth&) = default;
@@ -402,6 +412,8 @@ struct GameRules final {
     sim::ArenaContent arena;
     // The composed rule tables (GameContent::RulesOf): a new rule kind is RuleTables', not a member here.
     RuleTables tables;
+    // What the stage lets a player do (JudgeAction): the program's rows, the same at every end, which read the tables.
+    std::vector<ActionRule> actionRules = StageActionRules();
     // The game's weapons and items (GameContent's: the same for every team rule). An Item names an index into items.
     std::vector<sim::WeaponDefinition> weapons;
     std::vector<sim::ItemDefinition> items;
@@ -410,6 +422,11 @@ struct GameRules final {
     // The kinds of character. What is asked of an entity is asked of its own kind (KindOf); what is asked before there
     // is one, or only of a player, of the players' (characters.Player()).
     character::CharacterTable characters;
+    // What the monster points bring out (spawns/spawns.json, in its order). A MonsterPoint names an index into it.
+    std::vector<MonsterSpawn> monsterSpawns;
+    // What they think with (brains/brains.json, in its order). A MonsterSpawn names an index into it. The authority's alone
+    // uses it: a Client of other brains plays all the same, so they are in no digest.
+    std::vector<sim::Brain> brains;
     // The players' default weapon (GameContent::defaultWeapon, an index into weapons: what ActiveItem 0 holds,
     // FinalWeaponRules).
     std::uint32_t defaultWeapon = 0;
@@ -421,6 +438,8 @@ struct GameRules final {
     std::uint64_t arenaDigest = 0;
     // The arena's scene (world::SceneDigest: every object it places): a Client compares it with the Match's.
     std::uint64_t sceneDigest = 0;
+    // The rooms its scene's portals lead into (SceneContent::portalRooms).
+    PortalRooms portalRooms;
 };
 
 // The kind of character of a number: an entity's kind is looked up through KindOf alone (CharacterTable::Of).
@@ -457,6 +476,10 @@ struct MatchInfo final {
     std::uint64_t startTick = 0;
     // The match's id (not 0 at a Match: --match-id, or one drawn at random when it starts).
     std::uint64_t matchId = 0;
+    // Where the players wait for each other after their rounds (sim::AfterExtract::Wait): the users connected, and of them
+    // those whose round is settled (both 0 elsewhere).
+    std::uint32_t connected = 0;
+    std::uint32_t settled = 0;
     friend bool operator==(const MatchInfo&, const MatchInfo&) = default;
 };
 

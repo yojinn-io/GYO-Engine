@@ -37,28 +37,27 @@ constexpr PW::CharacterKindId kCube{0}, kPlayer{1}, kPost{2};
 constexpr PW::CharacterKindId kUnknown{200};
 
 // A low cube without a model that walks slowly, and a post that does not move.
-const std::string kCubeCharacter = R"({"version": 9,
+const std::string kCubeCharacter = R"({"version": 11,
     "body": {"height": 0.8, "radius": 0.4, "eye_height": 0.5},
-    "movement": {"mode": "walk", "movement_speed": 1},
+    "movement": {"mode": "walk", "movement_speed": 1, "turn_degrees_per_second": 90},
     "health": {"maximum_hp": 60, "parts": [{"name": "shell", "permille": 200}, {"name": "core", "permille": 1500, "maximum_hp": 20}]},
     "equipment_slots": [{"name": "maw", "kind": "weapon"}, {"name": "belly", "kind": "pocket"}],
     "remains_seconds": 3, "blocks": {"shell": [0.5, 0.5, 0.5], "core": [1, 0, 0]}})";
-const std::string kPostCharacter = R"({"version": 9, "body": {"height": 2, "radius": 0.3, "eye_height": 1.8},
+const std::string kPostCharacter = R"({"version": 11, "body": {"height": 2, "radius": 0.3, "eye_height": 1.8},
     "health": {"maximum_hp": 10, "parts": [{"name": "wood", "permille": 1000}]}, "remains_seconds": 0.5, "blocks": {"wood": [0, 1, 0]}})";
 const std::string kCubeHits = R"({"version": 2, "label_part": "core", "shapes": [
     {"part": "shell", "kind": "box", "offset": [0, 0.2, 0], "half": [0.4, 0.2, 0.4]},
     {"part": "core", "kind": "box", "offset": [0, 0.6, 0], "half": [0.4, 0.2, 0.4]}]})";
 const std::string kPostHits = R"({"version": 2, "shapes": [{"part": "wood", "kind": "box", "offset": [0, 1, 0], "half": [0.3, 1, 0.3]}]})";
 
-void WriteKind(const ContentFolder& folder, const std::string& name, const std::string& character, const std::string& hits) {
-    std::filesystem::create_directories(folder.root / "characters" / name);
-    folder.Write("characters/" + name + "/character.json", character);
-    folder.Write("characters/" + name + "/hitbox.json", hits);
-}
 void WriteKinds(const ContentFolder& folder) {
-    WriteKind(folder, "cube", kCubeCharacter, kCubeHits);
-    WriteKind(folder, "post", kPostCharacter, kPostHits);
+    folder.Kind("cube", kCubeCharacter, kCubeHits);
+    folder.Kind("post", kPostCharacter, kPostHits);
     folder.Write("characters/characters.json", R"({"version": 1, "player": "player", "characters": ["cube", "player", "post"]})");
+    // The spawns name kinds of the list: the shipped one's is not in it.
+    folder.Write("spawns/spawns.json", R"({"version": 1, "spawns": ["post.json"]})");
+    folder.BareArena();
+    folder.Write("spawns/post.json", R"({"version": 2, "id": "post", "character": "post"})");
 }
 // The shipped content with the cube and the post beside the players' kind.
 std::shared_ptr<const PW::GameContent> ThreeKinds() {
@@ -215,9 +214,11 @@ TEST_CASE("world: kinds: a corpse is its dead's: its slots and its box; who come
     const K::EntityId ofCube = kill(cube);
     const K::EntityId ofPlayer = kill(player);
     match.Run(2);
-    const auto slots = [&](const K::EntityId corpse) { return PW::CorpseSlots(rules, *match.World().Get<PW::Corpse>(corpse)); };
+    const auto slots = [&](const K::EntityId corpse) { return PW::StandingSlots(rules, match.World(), corpse).value(); };
     CHECK_MESSAGE(match.World().Get<PW::Corpse>(ofCube)->character == kCube.value, "[mb-kind-corpse]");
     CHECK_MESSAGE(match.World().Get<PW::Corpse>(ofPlayer)->character == kPlayer.value, "[mb-kind-corpse]");
+    CHECK_MESSAGE(match.World().Get<PW::DisplayName>(ofCube)->id == "corpse_" + rules.characters.kinds[kCube.value].name, "[mb-kind-corpse-name]");
+    CHECK_MESSAGE(match.World().Get<PW::DisplayName>(ofPlayer)->id == "corpse_" + rules.characters.Player().name, "[mb-kind-corpse-name]");
     REQUIRE_MESSAGE(slots(ofCube).size() == 2U, "[mb-kind-corpse-slots]");
     CHECK_MESSAGE(slots(ofCube)[0].name == "maw", "[mb-kind-corpse-slots]");
     CHECK_MESSAGE(slots(ofPlayer).size() == rules.characters.Player().equipmentSlots.size(), "[mb-kind-corpse-slots]");
@@ -251,7 +252,34 @@ TEST_CASE("world: kinds: a number the table does not have is a kind of nothing: 
     const K::EntityId corpse = match.nextItem++;
     match.World().Insert(corpse, PW::Corpse{.character = kUnknown.value, .user = 9'000, .at = {7.0F, 0.0F, 7.0F}, .yaw = 0.0F, .tick = TickOf(match.World())});
     match.Run(4);
-    CHECK_MESSAGE(PW::CorpseSlots(rules, *match.World().Get<PW::Corpse>(corpse)).empty(), "[mb-kind-unknown] its corpse");
+    const auto slots = PW::StandingSlots(rules, match.World(), corpse);
+    CHECK_MESSAGE((slots.has_value() && slots->empty()), "[mb-kind-unknown] its corpse");
+}
+
+// What a corpse holds and is called is not sent: a Client works it out of the corpse (container-on-object 2.2), in the
+// step after the corpse came at the latest.
+TEST_CASE("world: kinds: a Client gives a corpse the slots and the name of its own kind, as the Match does, in the step after it came") {
+    Session session(1, 4, 0, ThreeKinds(), {}, 60, std::nullopt, ThreeKinds());
+    session.Frames(90);
+    const auto rules = [](K::World& world) -> const PW::GameRules& { return *world.Resource<PW::GameRules>(); };
+    for (const PW::CharacterKindId kind : {kCube, kPlayer}) {
+        CAPTURE(int{kind.value});
+        const K::EntityId corpse = 7'300'001 + kind.value;
+        session.Match().Insert(corpse, PW::Corpse{.character = kind.value, .user = 9'000, .at = {7.0F, 0.0F, 7.0F}, .yaw = 0.0F, .tick = TickOf(session.Match())});
+        int waited = 0;
+        for (; waited < 120 && session.Client(0).Get<PW::Corpse>(corpse) == nullptr; ++waited) session.Frames(1);
+        REQUIRE(session.Client(0).Get<PW::Corpse>(corpse) != nullptr);
+        for (const std::uint64_t came = TickOf(session.Client(0)); waited < 240 && session.Client(0).Get<PW::Container>(corpse) == nullptr && TickOf(session.Client(0)) == came; ++waited) {
+            session.Frames(1);
+        }
+        REQUIRE_MESSAGE(session.Client(0).Get<PW::Container>(corpse) != nullptr, "[pvp-container-client] a step later at the latest");
+        for (K::World* world : {&session.Match(), &session.Client(0)}) {
+            const auto slots = PW::StandingSlots(rules(*world), *world, corpse);
+            REQUIRE_MESSAGE(slots.has_value(), "[pvp-container-client]");
+            CHECK_MESSAGE(std::ranges::equal(*slots, PW::KindOf(rules(*world), kind).equipmentSlots), "[pvp-container-client]");
+            CHECK_MESSAGE(world->Get<PW::DisplayName>(corpse)->id == PW::CorpseNameId(PW::KindOf(rules(*world), kind)), "[pvp-container-client]");
+        }
+    }
 }
 
 TEST_CASE("world: kinds: a kind that does not load stops the content, naming it and its file") {
@@ -319,6 +347,23 @@ TEST_CASE("world: kinds: the characters' digest follows every kind's values of p
     CHECK_MESSAGE(cube([](auto& k) { k.parts.list.back().permille += 1; }) != base, "[mb-digest-kind] a part");
     CHECK_MESSAGE(cube([](auto& k) { k.equipmentSlots.pop_back(); }) != base, "[mb-digest-kind] its slots");
     CHECK_MESSAGE(cube([](auto& k) { k.defaultWeapon = "unarmed/weapon.json"; }) != base, "[mb-digest-kind] its default weapon");
+    // Its attacks, each value of one.
+    const auto armed = [&](const auto& change) {
+        return cube([&](auto& k) {
+            sim::MeleeAttack slam{"slam", 25'000, 1.0F, 60.0F, 0.8, 0.6, 2.0};
+            change(slam);
+            k.attacks.push_back(slam);
+        });
+    };
+    const std::uint64_t slams = armed([](sim::MeleeAttack&) {});
+    CHECK_MESSAGE(slams != base, "[ms-digest] whether it attacks");
+    CHECK_MESSAGE(armed([](sim::MeleeAttack& a) { a.name = "poke"; }) != slams, "[ms-digest]");
+    CHECK_MESSAGE(armed([](sim::MeleeAttack& a) { a.damage += 1; }) != slams, "[ms-digest]");
+    CHECK_MESSAGE(armed([](sim::MeleeAttack& a) { a.reachMetres += 0.1F; }) != slams, "[ms-digest]");
+    CHECK_MESSAGE(armed([](sim::MeleeAttack& a) { a.arcDegrees += 1.0F; }) != slams, "[ms-digest]");
+    CHECK_MESSAGE(armed([](sim::MeleeAttack& a) { a.windupSeconds += 0.1; }) != slams, "[ms-digest]");
+    CHECK_MESSAGE(armed([](sim::MeleeAttack& a) { a.recoverySeconds += 0.1; }) != slams, "[ms-digest]");
+    CHECK_MESSAGE(armed([](sim::MeleeAttack& a) { a.cooldownSeconds += 0.1; }) != slams, "[ms-digest]");
     CHECK_MESSAGE(cube([](auto& k) { *k.remainsSeconds += 1.0; }) != base, "[mb-digest-kind] how long it lies dead");
     CHECK_MESSAGE(cube([](auto& k) { k.remainsSeconds.reset(); }) != base, "[mb-digest-kind] whether it goes");
     CHECK_MESSAGE(cube([](auto& k) { k.hitShapes.front().half.x += 0.1F; }) != base, "[mb-digest-kind] a hit shape");

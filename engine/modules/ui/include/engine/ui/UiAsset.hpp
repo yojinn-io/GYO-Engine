@@ -22,7 +22,7 @@ struct UiAsset final {
     std::shared_ptr<const UiDocument> document;
     // By font asset id (the values of the document's "fonts").
     std::map<std::string, Asset::AssetRef<Text::FontData>, std::less<>> fonts;
-    // By image asset id (the texture_asset of its image elements).
+    // By image asset id (the texture_asset its image elements write; not one read from a value source).
     std::map<std::string, Asset::AssetRef<Image::ImageData>, std::less<>> textures;
 };
 

@@ -1,6 +1,6 @@
 #pragma once
 
-// The kinds of object a scene file places (map-is-map declaration 3.2): doors, targets, pickup points. A scene object is
+// The kinds of object a scene file places (map-is-map declaration 3.2): doors, targets, pickup points, monsters. A scene object is
 // the map's content, as its walls are: an arena whose scene places it has it, whatever rules the match plays with, and
 // an arena whose scene places none has none. Every kind is registered in every World (its components, Replicate,
 // authority and Systems: the net protocol hash and the consistency fingerprint do not depend on the arena); its
@@ -12,13 +12,20 @@
 // registered after the core's registrations, in the table's order, so the core's authority registration numbers and
 // wire ids do not move.
 
+#include "object_fps_pvp/data/Refusal.hpp"
+#include "object_fps_pvp/data/Words.hpp"
+#include "object_fps_pvp/sim/Arena.hpp"
+#include "object_fps_pvp/sim/BodySize.hpp"
 #include "object_fps_pvp/world/ItemTables.hpp"
 #include "object_fps_pvp/world/LootTables.hpp"
+#include "object_fps_pvp/world/MonsterSpawns.hpp"
 
 #include "engine/json/Document.hpp"
 #include "engine/kernel/Kernel.hpp"
 #include "engine/orchestration/Orchestration.hpp"
 
+#include <any>
+#include <cstddef>
 #include <cstdint>
 #include <functional>
 #include <optional>
@@ -30,15 +37,20 @@ namespace object_fps_pvp::world {
 
 namespace K = GYO::Kernel;
 namespace O = GYO::Engine::Orchestration;
+using data::Words;
 
 // What a kind read from one object of a scene file: the digest of the values it read (into the scene digest), what it
 // puts on the object's entity (its components, before the first frame; the scene's glue decides the entity:
-// world/Scene.hpp SceneEntity), and the timelines it names (asset ids: a Client loads them with the game screen, as the
-// scene's assets; cutscene product-deploy-shot J2).
+// world/Scene.hpp SceneEntity), the timelines it names (asset ids: a Client loads them with the game screen, as the
+// scene's assets; cutscene product-deploy-shot J2) and the names it is shown by (DisplayName ids: a Client tells which its
+// lines do not write).
 struct SceneData final {
     std::uint64_t digest = 0;
     std::function<void(K::World&, K::EntityId)> put;
     std::vector<std::string> timelines{};
+    std::vector<std::string> names{};
+    // What the kind's link reads again (empty: it has none, or needs nothing of this object). Only the kind knows its type.
+    std::any read{};
 };
 
 // The content's tables a scene's objects may name something of: a kind that names another table is a member here, not
@@ -46,12 +58,35 @@ struct SceneData final {
 struct SceneTables final {
     ItemTables items;
     std::span<const LootTable> loot;
+    std::span<const MonsterSpawn> monsterSpawns;
+    std::span<const UnreadTable> unreadLoot{};
 };
 
+// What keeps a scene file, or one of its objects, from being read.
+using SceneProblem = data::Refusal;
+
 // Reads one object of a scene file of the kind (its data, an object), against the tables it may name. nullopt with
-// error naming what was wrong.
+// problem saying what was wrong (the object it is of is the scene's to say).
 using SceneReader = std::function<std::optional<SceneData>(const GYO::Engine::Json::ObjectView& data, const SceneTables& tables,
-                                                          std::string& error)>;
+                                                          SceneProblem& problem)>;
+
+// Where a scene stands and who walks in it: what a kind's link holds the whole file against.
+struct SceneSite final {
+    const sim::ArenaContent& arena;
+    // The players' body.
+    const sim::BodySize& player;
+};
+
+// What a link found wrong: the object at fault (its place in the file) and what is wrong with it.
+struct SceneFault final {
+    std::size_t object = 0;
+    std::string what;
+};
+
+struct SceneContent;
+// What one object alone cannot tell, once every object of the file is read: whether the one it names is there, how far it
+// is from the others and the map. It also finishes the objects that need one another (their put).
+using SceneLink = std::function<std::optional<SceneFault>(SceneContent& scene, const SceneSite& site)>;
 
 struct SceneKind final {
     // Its name (ASCII, as the game's names): an object's "set" in a scene file.
@@ -60,6 +95,8 @@ struct SceneKind final {
     std::function<void(O::WorldSetup&)> build;
     // Its objects in a scene file.
     SceneReader readScene;
+    // Over the whole file (empty: its objects stand alone).
+    SceneLink link{};
 };
 
 // The game's own kinds, in registration order. A test may give its own table to LoadGameContent.

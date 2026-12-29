@@ -2,14 +2,30 @@
 
 #include "object_fps_pvp/world/Doors.hpp"
 #include "object_fps_pvp/world/Fixtures.hpp"
+#include "object_fps_pvp/world/Monsters.hpp"
 #include "object_fps_pvp/world/Pickups.hpp"
+#include "object_fps_pvp/world/PortalScene.hpp"
 #include "object_fps_pvp/world/Targets.hpp"
+#include "world/Placeables.hpp"
 
 namespace object_fps_pvp::world {
 
+const std::vector<GameKind>& GameKinds() {
+    static const std::vector<GameKind> kinds{
+        {DoorsKind(), PlaceableDoor()},         {TargetsKind(), PlaceableTarget()}, {PickupsKind(), PlaceablePickup()},
+        {MerchantsKind(), PlaceableMerchant()}, {StashKind(), PlaceableStash()},    {DeployKind(), PlaceableDeploy()},
+        {ExtractsKind(), PlaceableExtract()},   {ChestsKind(), PlaceableChest()},   {MonstersKind(), PlaceableMonster()},
+        {PortalShellsKind(), PlaceablePortalShell()}, {PortalRoomsKind(), PlaceablePortalRoom()},
+    };
+    return kinds;
+}
+
 const std::vector<SceneKind>& SceneKinds() {
-    static const std::vector<SceneKind> kinds{DoorsKind(),     TargetsKind(), PickupsKind(), MerchantsKind(),
-                                              StashKind(), DeployKind(),  ExtractsKind(), ChestsKind()};
+    static const std::vector<SceneKind> kinds = [] {
+        std::vector<SceneKind> scene;
+        for (const GameKind& kind : GameKinds()) scene.push_back(kind.scene);
+        return scene;
+    }();
     return kinds;
 }
 
