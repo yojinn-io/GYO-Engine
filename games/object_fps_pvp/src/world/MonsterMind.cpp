@@ -304,8 +304,11 @@ std::map<K::EntityId, sim::GroundPoint> PushesOf(const Bodies& bodies, const Leg
     for (const K::EntityId id : bodies.Entities()) {
         if (!bodies.Get<MonsterHealth>(id)->Alive()) continue;
         const character::CharacterDefinition& kind = KindOf(rules, *bodies.Get<CharacterKindId>(id));
-        crowd.push_back({id, bodies.Get<MonsterBody>(id)->feet, sim::BodyHeight(kind.bodySize, false), kind.bodySize.radius,
-                         kind.movementAbility.has_value() && legs.Get<MonsterFooting>(id) != nullptr});
+        const MonsterIntent* wants = legs.Get<MonsterIntent>(id);
+        const CrowdStance stance = !kind.movementAbility || wants == nullptr ? CrowdStance::Fixed
+                                   : wants->aim == MonsterAim::Go            ? CrowdStance::Goes
+                                                                             : CrowdStance::Stands;
+        crowd.push_back({id, bodies.Get<MonsterBody>(id)->feet, sim::BodyHeight(kind.bodySize, false), kind.bodySize.radius, stance});
     }
     const std::vector<sim::GroundPoint> pushes = PushedApart(crowd);
     std::map<K::EntityId, sim::GroundPoint> byMonster;
@@ -363,7 +366,7 @@ K::SystemResult WalkMonsters(Bodies bodies, Legs legs, ItemQuery items, Walls wa
                     if (wants.yaw) body.yaw = Turned(body.yaw, *wants.yaw, mostTurn);
                     break;
                 }
-                const std::optional<Math::Vec3> next = NextPoint(route, body.feet, shape.height, wants.place);
+                const std::optional<Math::Vec3> next = NextPoint(route, wants.place);
                 const float to = YawTo(body.feet, next.value_or(wants.place)).value_or(body.yaw);
                 body.yaw = Turned(body.yaw, to, mostTurn);
                 if (!next) {

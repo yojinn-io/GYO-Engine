@@ -3008,6 +3008,7 @@ void BuildWorld(O::WorldSetup& setup, const WorldOptions& options, const WorldEn
     // What the scene's things are bound to and the switches, after every other registration.
     RegisterBindings(setup);
     RegisterSwitches(setup);
+    // The monsters' ways, last: every authority number before them stays.
     RegisterMonsterRoutes(setup);
 
     setup.Prepare([options, end](K::World& world) -> Base::Result<void, O::OrchestrationError> {

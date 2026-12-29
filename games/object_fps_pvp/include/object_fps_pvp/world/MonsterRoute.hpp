@@ -43,7 +43,11 @@ struct MonsterRoute final {
     // From where it was found to its end (None, Straight: empty), and which of them it goes to.
     std::vector<Math::Vec3> corners{};
     std::uint32_t next = 0;
+    // It is at the end, or as near as those who stand there let it.
+    bool ended = false;
+    // When it was found, and where the monster stood.
     std::uint64_t foundTick = 0;
+    Math::Vec3 foundAt{};
     // Since when it waits for a new one (nothing: it does not).
     std::optional<std::uint64_t> waitsSince{};
 };
@@ -54,7 +58,7 @@ void HashValue(K::Hasher& h, const MonsterRoute& v);
 [[nodiscard]] bool HasArrived(const MonsterRoute& route, const Math::Vec3& feet, float height, const Math::Vec3& place);
 
 // Where its legs go now on the way to place. Nothing: it is at the way's end, or has none yet.
-[[nodiscard]] std::optional<Math::Vec3> NextPoint(const MonsterRoute& route, const Math::Vec3& feet, float height, const Math::Vec3& place);
+[[nodiscard]] std::optional<Math::Vec3> NextPoint(const MonsterRoute& route, const Math::Vec3& place);
 
 struct RouteMonstersSystem final {
     static constexpr std::string_view kName = "RouteMonsters";

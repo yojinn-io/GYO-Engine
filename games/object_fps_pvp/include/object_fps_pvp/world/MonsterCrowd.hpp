@@ -9,10 +9,20 @@
 #include "engine/kernel/Kernel.hpp"
 #include "engine/math/linear/Vec3.hpp"
 
+#include <cstdint>
 #include <span>
 #include <vector>
 
 namespace object_fps_pvp::world {
+
+// Who makes room for whom: of two the one more ready to, all of it; two alike half each, and two Fixed ones none.
+enum class CrowdStance : std::uint8_t {
+    // It has no legs.
+    Fixed,
+    // It faces somebody, or strikes: who comes after it does not push it into him.
+    Stands,
+    Goes,
+};
 
 // A living monster among the others: an upright cylinder.
 struct CrowdBody final {
@@ -20,12 +30,11 @@ struct CrowdBody final {
     Math::Vec3 feet{};
     float height = 0.0F;
     float radius = 0.0F;
-    // One that does not stands fast: the other goes all the way.
-    bool moves = false;
+    CrowdStance stance = CrowdStance::Fixed;
 };
 
-// How far each goes over the ground to be out of the others, in their order: half of what two overlap by, summed over
-// those it overlaps. Two in one place go apart along X, the lower id toward +X.
+// How far each goes over the ground to be out of the others, in their order: its share of what two overlap by, summed
+// over those it overlaps. Two in one place go apart along X, the lower id toward +X.
 [[nodiscard]] std::vector<sim::GroundPoint> PushedApart(std::span<const CrowdBody> bodies);
 
 } // namespace object_fps_pvp::world

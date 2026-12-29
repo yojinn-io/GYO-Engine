@@ -9,6 +9,7 @@
 #include "object_fps_pvp/world/WalkableGround.hpp"
 
 #include "engine/authority/Registrations.hpp"
+#include "engine/base/Assert.hpp"
 #include "engine/base/Error.hpp"
 #include "engine/base/Result.hpp"
 #include "engine/math/linear/Vec2.hpp"
@@ -39,7 +40,9 @@ void HashValue(K::Hasher& h, const MonsterRoute& v) {
     HashValue(h, static_cast<std::uint64_t>(v.corners.size()));
     for (const Math::Vec3& corner : v.corners) place(corner);
     HashValue(h, v.next);
+    HashValue(h, static_cast<std::uint8_t>(v.ended ? 1 : 0));
     HashValue(h, v.foundTick);
+    place(v.foundAt);
     HashValue(h, static_cast<std::uint8_t>(v.waitsSince ? 1 : 0));
     HashValue(h, v.waitsSince.value_or(0));
 }
@@ -50,16 +53,18 @@ using sim::OverGround;
 
 // How near a corner it turns to the next, and its way's end is the end: more than a step of it, less than its arrival.
 constexpr float kCornerMetres = 0.1F;
-// How far the place may move before its way is looked for again: a runner has gone that far in a sixth of a second.
+// How far the place may move over the ground before its way is looked for again: a runner has gone that far in a sixth of
+// a second. And how far up or down it is still on the same floor: a player's jump, a step half climbed.
 constexpr float kGoalMoved = 0.5F;
+constexpr float kSameFloor = 0.625F;
 // How far it may be from its way: others push it a little all the time.
 constexpr float kOffWay = 1.0F;
-// Held on its way for so long, it looks for another, not more often than so. (A brain gives up later than that.)
+// Held for so long it does not come forward. It looks for another way then, not more often than so, and only from another
+// place than before: from the same one it is the same way.
 constexpr double kHeldSeconds = 0.25;
 constexpr double kLeastAgeSeconds = 1.0;
-// How far over the ground a place off the surface is still the place: who stands at a wall is nearer to it than the
-// monster can be. And how far one is still worth going near.
-constexpr float kAtPlace = 0.5F;
+constexpr float kElsewhere = 0.25F;
+// How far from a place off the surface it is still worth going near.
 constexpr float kNearPlace = 2.0F;
 // One stopped by the search's limit is looked for again at its end, and gone on only if the new end is this much nearer.
 constexpr float kNearer = 0.5F;
@@ -69,21 +74,21 @@ constexpr std::uint32_t kLeastSearch = 64;
 bool Same(const Math::Vec3& a, const Math::Vec3& b) { return a.x == b.x && a.y == b.y && a.z == b.z; }
 bool OnFloorOf(const Math::Vec3& feet, const float height, const Math::Vec3& place) { return std::abs(feet.y - place.y) < height; }
 
-bool AtEnd(const MonsterRoute& route, const Math::Vec3& feet, const float height) {
-    return !route.corners.empty() && OverGround(feet, route.corners.back()) <= kCornerMetres && OnFloorOf(feet, height, route.corners.back());
+bool GoalMoved(const MonsterRoute& route, const Math::Vec3& place) {
+    return OverGround(route.goal, place) > kGoalMoved || std::abs(route.goal.y - place.y) > kSameFloor;
 }
 
 Math::Vec2 Aside(const Math::Vec3& from, const Math::Vec3& to) { return {to.x - from.x, to.z - from.z}; }
 
-// How far over the ground it is from the stretch of its way it walks. (Not up or down: over a stair the floor leaves the
-// straight between two corners.)
-float FromWay(const MonsterRoute& route, const Math::Vec3& feet) {
+// Whether it is beside the stretch of its way it walks, or on another floor than it. (Over a stair the floor leaves the
+// straight between two corners, but not the heights between theirs by a body's.)
+bool OffWay(const MonsterRoute& route, const Math::Vec3& feet, const float height) {
     const Math::Vec3& to = route.corners[route.next];
     const Math::Vec3& from = route.corners[route.next == 0 ? 0 : route.next - 1];
     const Math::Vec2 stretch = Aside(from, to), off = Aside(from, feet);
     const float squared = Math::Dot(stretch, stretch);
     const float along = squared > 0.0F ? std::clamp(Math::Dot(off, stretch) / squared, 0.0F, 1.0F) : 0.0F;
-    return Math::Length(off - stretch * along);
+    return Math::Length(off - stretch * along) > kOffWay || feet.y <= std::min(from.y, to.y) - height || feet.y >= std::max(from.y, to.y) + height;
 }
 
 // Turns to the next corner at this one, or past it: pushed over it, it does not go back for it.
@@ -99,29 +104,45 @@ void PassCorners(MonsterRoute& route, const Math::Vec3& feet) {
 // A living monster on its way to a place.
 struct Walks final {
     Math::Vec3 feet{};
-    float height = 0.0F;
+    WalkShape shape;
     Math::Vec3 place{};
+    // It has not come forward for kHeldSeconds, on the way it has now.
+    bool held = false;
     std::uint64_t now = 0;
     std::uint64_t stepNanos = 0;
 };
 
+bool EndWithin(const MonsterRoute& route, const Walks& walks, const float metres) {
+    return !route.corners.empty() && OverGround(walks.feet, route.corners.back()) <= metres &&
+           OnFloorOf(walks.feet, walks.shape.height, route.corners.back());
+}
+
+// Whether it is at its way's end. Others who came to it first keep it a body away at most: held there it is at the end
+// too, and stays so while they push it about. Else it would press on for ever, and they with it.
+bool Ended(const MonsterRoute& route, const Walks& walks) {
+    if (EndWithin(route, walks, kCornerMetres)) return true;
+    return (route.ended || (walks.held && route.next + 1 == route.corners.size())) && EndWithin(route, walks, 2.0F * walks.shape.radius);
+}
+
 // Whether the way it has will not do any more. One that cannot get there and stands at its end asks only when the place moves.
-bool NeedsWay(const MonsterRoute& route, const Walks& walks, const std::uint64_t progressTick) {
-    if (route.kind == RouteKind::None || Math::Distance(route.goal, walks.place) > kGoalMoved) return true;
-    const bool atEnd = AtEnd(route, walks.feet, walks.height);
-    if (atEnd && route.kind == RouteKind::Unfinished) return true;
+bool NeedsWay(const MonsterRoute& route, const Walks& walks) {
+    if (route.kind == RouteKind::None || GoalMoved(route, walks.place)) return true;
+    if (route.ended && route.kind == RouteKind::Unfinished) return true;
     // It came to where the place was, and that is not yet where the place is.
-    if (atEnd && route.kind == RouteKind::Reaches && !Same(route.goal, walks.place)) return true;
-    if (!route.corners.empty() && FromWay(route, walks.feet) > kOffWay) return true;
-    return !atEnd && walks.now >= progressTick + sim::TicksFor(kHeldSeconds, walks.stepNanos) &&
-           walks.now >= route.foundTick + sim::TicksFor(kLeastAgeSeconds, walks.stepNanos);
+    if (route.ended && route.kind == RouteKind::Reaches && !Same(route.goal, walks.place)) return true;
+    if (!route.corners.empty() && OffWay(route, walks.feet, walks.shape.height)) return true;
+    if (walks.now < route.foundTick + sim::TicksFor(kLeastAgeSeconds, walks.stepNanos)) return false;
+    // It may have come onto the surface.
+    if (route.kind == RouteKind::Straight) return true;
+    return !route.ended && walks.held && OverGround(route.foundAt, walks.feet) > kElsewhere;
 }
 
 // Finds route anew. Gives how many polygons that looked at.
 Nav::NavigationResult<std::uint32_t> FindWay(const Nav::NavMesh& surface, Nav::PathSearch& search, const std::uint32_t mostPolygons,
                                              const Walks& walks, MonsterRoute& route) {
-    // Half over a step its feet are a step off the floor under it; a hair more for the rounding of the baked heights.
-    const Nav::SearchReach at{kAtPlace, surface.Body().maxStep * 1.125F};
+    // Who stands at a wall is nearer to it than the monster can be, by no more than its radius. Half over a step feet are a
+    // step off the floor under them.
+    const Nav::SearchReach at{surface.Body().radius, std::max(surface.Body().maxStep, kSameFloor)};
     const Nav::PathOptions options{.maxPolygons = mostPolygons};
     bool beside = false;
     auto found = Nav::FindPath(surface, search, walks.feet, walks.place, at, options);
@@ -134,26 +155,28 @@ Nav::NavigationResult<std::uint32_t> FindWay(const Nav::NavMesh& surface, Nav::P
             found = Nav::FindPath(surface, search, walks.feet, **near, at, options);
         }
     }
-    const MonsterRoute before = std::exchange(route, MonsterRoute{.goal = walks.place, .foundTick = walks.now});
+    const MonsterRoute before = std::exchange(route, MonsterRoute{.goal = walks.place, .foundTick = walks.now, .foundAt = walks.feet});
     if (!found) {
         if (found.error().code == Nav::NavigationErrorCode::StartNotWalkable) {
             route.kind = RouteKind::Straight;
             return 0U;
         }
         if (found.error().code != Nav::NavigationErrorCode::GoalNotWalkable) return Base::Err(std::move(found).error());
-        // Nowhere near the place can be stood: what way it had it walks to its end.
+        // Nowhere near the place can be stood: what way it had it walks to its end, if it is on it.
+        const bool keeps = !before.corners.empty() && !OffWay(before, walks.feet, walks.shape.height);
         route.kind = RouteKind::Nearest;
-        route.corners = before.corners.empty() ? std::vector{walks.feet} : before.corners;
-        route.next = before.next;
+        route.corners = keeps ? before.corners : std::vector{walks.feet};
+        route.next = keeps ? before.next : 0;
+        route.ended = !keeps || before.ended;
         return 0U;
     }
     // Looked for again where the last one stopped: walked on only if it gets nearer, or it would wander for ever.
-    if (before.kind == RouteKind::Unfinished && found->end != Nav::PathEnd::Goal && AtEnd(before, walks.feet, walks.height) &&
-        Math::Distance(before.goal, walks.place) <= kGoalMoved &&
+    if (before.kind == RouteKind::Unfinished && found->end != Nav::PathEnd::Goal && before.ended && !GoalMoved(before, walks.place) &&
         Math::Distance(found->points.back(), walks.place) > Math::Distance(before.corners.back(), walks.place) - kNearer) {
         route.kind = RouteKind::Nearest;
         route.corners = before.corners;
         route.next = before.next;
+        route.ended = true;
         return found->lookedAt;
     }
     switch (found->end) {
@@ -163,6 +186,7 @@ Nav::NavigationResult<std::uint32_t> FindWay(const Nav::NavMesh& surface, Nav::P
     }
     route.corners = std::move(found->points);
     PassCorners(route, walks.feet);
+    route.ended = EndWithin(route, walks, kCornerMetres);
     return found->lookedAt;
 }
 
@@ -186,10 +210,12 @@ K::SystemResult RouteMonsters(Travellers travellers, K::Res<WalkableGround> grou
         const character::CharacterDefinition& kind = KindOf(*rules, kindId);
         if (!health.Alive() || !kind.movementAbility) return;
         const WalkShape shape{sim::BodyHeight(kind.bodySize, false), kind.bodySize.radius};
-        const Walks walks{body.feet, shape.height, intent.place, now, nanos};
+        const std::uint64_t cameForward = std::max(footing.progressTick, route.Read().foundTick);
+        const Walks walks{body.feet, shape, intent.place, now >= cameForward + sim::TicksFor(kHeldSeconds, nanos), now, nanos};
         const auto rests = [&] {
             if (route.Read().waitsSince) route->waitsSince.reset();
         };
+        if (const bool ended = Ended(route.Read(), walks); ended != route.Read().ended) route->ended = ended;
         if (intent.aim != MonsterAim::Go || HasArrived(route.Read(), body.feet, shape.height, intent.place)) return rests();
         const Nav::NavMesh* surface = SurfaceFor(*ground, shape, kind.movementAbility->stepHeight);
         if (surface == nullptr) {
@@ -197,13 +223,13 @@ K::SystemResult RouteMonsters(Travellers travellers, K::Res<WalkableGround> grou
             return;
         }
         if (route.Read().next + 1 < route.Read().corners.size()) PassCorners(route.Get(), body.feet);
-        if (!NeedsWay(route.Read(), walks, footing.progressTick)) return rests();
+        if (!NeedsWay(route.Read(), walks)) return rests();
         if (!route.Read().waitsSince) route->waitsSince = now;
         waiting.push_back({*route.Read().waitsSince, id, surface, walks});
     });
     if (waiting.empty()) return {};
-    // An arena with a surface has its limits (sim::ArenaNav).
-    const sim::ArenaNav limits = rules->arena.nav.value_or(sim::ArenaNav{});
+    GYO_ASSERT(rules->arena.nav && "a surface is one of the arena's sim::ArenaNav");
+    const sim::ArenaNav& limits = *rules->arena.nav;
     std::ranges::sort(waiting, {}, [](const Waiting& one) { return std::tuple(one.since, one.monster); });
     std::uint32_t looked = 0;
     for (const Waiting& one : waiting) {
@@ -221,12 +247,12 @@ K::SystemResult RouteMonsters(Travellers travellers, K::Res<WalkableGround> grou
 
 bool HasArrived(const MonsterRoute& route, const Math::Vec3& feet, const float height, const Math::Vec3& place) {
     if (OverGround(feet, place) <= sim::kArriveMetres && OnFloorOf(feet, height, place)) return true;
-    return route.kind == RouteKind::Reaches && Same(route.goal, place) && AtEnd(route, feet, height);
+    return route.kind == RouteKind::Reaches && Same(route.goal, place) && route.ended;
 }
 
-std::optional<Math::Vec3> NextPoint(const MonsterRoute& route, const Math::Vec3& feet, const float height, const Math::Vec3& place) {
+std::optional<Math::Vec3> NextPoint(const MonsterRoute& route, const Math::Vec3& place) {
     if (route.kind == RouteKind::Straight) return place;
-    if (route.kind == RouteKind::None || AtEnd(route, feet, height)) return std::nullopt;
+    if (route.kind == RouteKind::None || route.ended) return std::nullopt;
     return route.corners[route.next];
 }
 
