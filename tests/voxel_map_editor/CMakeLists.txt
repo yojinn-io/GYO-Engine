@@ -15,18 +15,25 @@ target_compile_definitions(gyo_voxel_map_editor_tests PRIVATE
 # Real maps where the repository has some. Only the folder of the product is asked for: a map that moved fails.
 set(_gyo_nav_product object_fps_pvp)
 if(IS_DIRECTORY "${GYO_REPOSITORY_ROOT}/games/${_gyo_nav_product}")
-    set(_gyo_nav_map "${GYO_REPOSITORY_ROOT}/assets/${_gyo_nav_product}/maps/pvp_arena")
     set(_gyo_nav_source "${GYO_REPOSITORY_ROOT}/games/${_gyo_nav_product}/maps-src")
     target_compile_definitions(gyo_voxel_map_editor_tests PRIVATE
         GYO_SHIPPED_MAPS="${GYO_REPOSITORY_ROOT}/assets/${_gyo_nav_product}/maps"
         GYO_SHIPPED_MAP_SETTINGS="${_gyo_nav_source}"
         GYO_SHIPPED_MAP_BODIES="${_gyo_nav_source}/nav_bodies.json")
-    # The baked data the game's tests carry is what this tool would bake now. By hand when it is not: bake-nav with the
-    # same four arguments.
-    add_test(NAME gyo_voxel_map_editor.shipped_nav
-        COMMAND gyo_voxel_map_editor verify-nav "${_gyo_nav_map}" "${_gyo_nav_source}/pvp_arena.nav.json"
-            "${_gyo_nav_source}/nav_bodies.json" "${GYO_REPOSITORY_ROOT}/tests/${_gyo_nav_product}/world/fixtures/nav")
-    set_tests_properties(gyo_voxel_map_editor.shipped_nav PROPERTIES LABELS "cpu" TIMEOUT 60)
+    # The baked data each map ships with is what this tool would bake now. By hand when it is not: bake-nav with the same
+    # four arguments.
+    file(GLOB _gyo_nav_shipped CONFIGURE_DEPENDS "${GYO_REPOSITORY_ROOT}/assets/${_gyo_nav_product}/maps/*/nav")
+    if(NOT _gyo_nav_shipped)
+        message(FATAL_ERROR "No map of ${_gyo_nav_product} ships baked navigation data (maps/<map>/nav)")
+    endif()
+    foreach(_gyo_nav_directory IN LISTS _gyo_nav_shipped)
+        cmake_path(GET _gyo_nav_directory PARENT_PATH _gyo_nav_map)
+        cmake_path(GET _gyo_nav_map FILENAME _gyo_nav_name)
+        add_test(NAME gyo_voxel_map_editor.shipped_nav.${_gyo_nav_name}
+            COMMAND gyo_voxel_map_editor verify-nav "${_gyo_nav_map}" "${_gyo_nav_source}/${_gyo_nav_name}.nav.json"
+                "${_gyo_nav_source}/nav_bodies.json" "${_gyo_nav_directory}")
+        set_tests_properties(gyo_voxel_map_editor.shipped_nav.${_gyo_nav_name} PROPERTIES LABELS "cpu" TIMEOUT 60)
+    endforeach()
 endif()
 if(MSVC)
     target_compile_options(gyo_voxel_map_editor_tests PRIVATE /W4 /permissive- /utf-8)

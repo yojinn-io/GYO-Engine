@@ -18,13 +18,19 @@
 #include "engine/render/Drawables.hpp"
 
 #include <optional>
+#include <vector>
 
 namespace object_fps_pvp::client {
 
-// The arena's sky's cube (a Resource): empty when it has none. What waits for the game's assets waits for it.
+// The arena's sky (a Resource): its cube, or the material, the looks and the fog of one that changes with the
+// round (SkyCourseView.hpp); all empty when it has none. What waits for the game's assets waits for it.
 struct ClientSky final {
     static constexpr bool kInSummary = false;
     GYO::Engine::Asset::Handle<GYO::Engine::Image::ImageData> image;
+    GYO::Engine::Asset::Handle<GYO::Engine::Render::Material3d> material;
+    std::vector<present::SkyLook> course;
+    std::vector<present::SkyFog> fog;
+    std::optional<present::SkyAfterLimit> afterLimit;
 };
 
 // The type (in every screen, with the other Frame types); and the game screen's System, which tells once that the sky did
@@ -32,8 +38,9 @@ struct ClientSky final {
 void RegisterSkyTypes(GYO::Engine::Orchestration::WorldSetup& setup);
 void BuildSkyView(GYO::Engine::Orchestration::WorldSetup& setup);
 
-// In the game screen's prepare: puts ClientSky, the cube asked for, and gives the arena's Skybox whole (none: the arena
-// has no sky, and the clear colour shows). A cube that does not load is not drawn: the clear colour, too.
+// In the game screen's prepare: puts ClientSky, the cube or the material asked for, and gives the arena's Skybox whole
+// (none: the arena has no sky, and the clear colour shows, or one that changes, which has a box of its own). One that does
+// not load is not drawn: the clear colour, too.
 [[nodiscard]] std::optional<GYO::Engine::Render::Skybox> PrepareSky(GYO::Kernel::World& world, const sim::ArenaContent& arena,
                                                                     const present::SkySettings& skies);
 

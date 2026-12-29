@@ -103,7 +103,7 @@ TEST_CASE("client: hud: each page leaves of it what the design says") {
              {GamePage::Paused, "HWUN"},      {GamePage::Leaving, "THWUN"},    {GamePage::Talk, "THWUN"},
              {GamePage::Shop, "THWUN"},       {GamePage::Settings, ""},        {GamePage::Inventory, ""},
              {GamePage::Stash, ""},           {GamePage::Round, ""},           {GamePage::Waiting, ""},
-             {GamePage::WaitingLeave, ""}}) {
+             {GamePage::WaitingLeave, ""},    {GamePage::TimeUp, ""}}) {
         CAPTURE(static_cast<int>(page));
         HudMoment moment = Playing();
         moment.page = page;
