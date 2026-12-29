@@ -97,12 +97,12 @@ const RecordKind* Documents::IndexOf(const std::string_view path) const {
     return kind == project_->description.records.end() ? nullptr : &*kind;
 }
 
-bool Documents::IsTakenBack(const std::string& path) const { return IndexOf(path) == nullptr && all_->EntryAt(path) == nullptr; }
+bool Documents::IsUnlisted(const std::string& path) const { return IndexOf(path) == nullptr && all_->EntryAt(path) == nullptr; }
 
 bool Documents::IsDone(const std::string& path, const Document& document) const {
     if (const RecordKind* const index = IndexOf(path)) return NameTheSame(*all_, disk_, *index);
     // One that is taken back goes with what its index says.
-    return IsTakenBack(path) || (disk_.EntryAt(path) != nullptr && VersionOf(document.file.Write()) == document.base);
+    return IsUnlisted(path) || (disk_.EntryAt(path) != nullptr && VersionOf(document.file.Write()) == document.base);
 }
 
 Problems Documents::Check() const {
@@ -141,6 +141,16 @@ Result<Documents::Document*> Documents::OpenOne(const std::string& path) {
         return Base::Err(Error::Make(ErrorCode::ChangedOutside, "it changed outside the editor: open the game again", path));
     }
     return &documents_.emplace(path, Document{std::move(*file), version}).first->second;
+}
+
+Result<Documents::Document*> Documents::OpenIndex(const RecordKind& kind) {
+    const auto index = OpenOne(kind.index);
+    if (!index) return Base::Err(index.error());
+    // One with a name that is none, or is there twice, would lose it in a save.
+    const auto rows = detail::RequireArray((*index)->file.Now()->Data(), kind.member, kind.index);
+    const auto* const entries = all_->Of(kind.name);
+    if (!rows || entries == nullptr || rows->Size() != entries->size()) return Base::Err(detail::Invalid("the index is not right: put it right first", kind.index));
+    return *index;
 }
 
 Result<void> Documents::List::CanShare(const std::optional<std::size_t> row, const std::optional<std::size_t> payer) const {
@@ -225,7 +235,10 @@ Result<std::string> Documents::AddRow(const std::string& path, const std::string
         if (auto can = list->CanShare(); !can) return Base::Err(std::move(can).error());
     }
     if (list->size == 0 && chance && *chance != 1.0) return Base::Err(Cannot("the first of a list has all of the chance", std::string(place)));
-    if (!value) value = StartValue(of, all_->Lists(), all_->At());
+    if (!value) {
+        const auto now = FindValue(all_->EntryAt(path)->content->Root(), place);
+        value = StartRow(*list->field, now, StartValue(of, all_->Lists(), all_->At()));
+    }
     if (!value) return Base::Err(Cannot("a new one needs a value that is not in the description", std::string(place)));
     const auto given = Json::Parse(*value);
     if (!given) return Base::Err(detail::Invalid("not a JSON value", Base::CauseDetail(given.error(), place)));
@@ -295,17 +308,32 @@ Result<std::string> Documents::Copy(const Entry& from, const std::string_view id
     });
     DataFile made = DataFile::New(from.content, path);
     if (auto done = made.Set(changes); !done) return Base::Err(std::move(done).error());
-    const auto index = OpenOne(kind.index);
+    const auto index = OpenIndex(kind);
     if (!index) return Base::Err(index.error());
-    // One with a name that is none, or is there twice, would lose it in a save.
-    const auto rows = detail::RequireArray((*index)->file.Now()->Data(), kind.member, kind.index);
-    const auto* const entries = all_->Of(kind.name);
-    if (!rows || entries == nullptr || rows->Size() != entries->size()) return Base::Err(detail::Invalid("the index is not right: put it right first", kind.index));
-    if (auto done = (*index)->file.Set({detail::JoinPlace(kind.member, rows->Size()), detail::Quoted(NameIn(kind.index, path))}); !done) return Base::Err(std::move(done).error());
+    const std::size_t last = all_->Of(kind.name)->size();
+    if (auto done = (*index)->file.Set({detail::JoinPlace(kind.member, last), detail::Quoted(NameIn(kind.index, path))}); !done) return Base::Err(std::move(done).error());
+    IndexStep step{path};
+    if (const auto before = documents_.find(path); before != documents_.end()) step.other = std::move(before->second.file);
+    indexSteps_[kind.index].insert_or_assign((*index)->file.StepNumber(), std::move(step));
     // As it begins, with no step back to what it was copied from.
     documents_.insert_or_assign(path, Document{DataFile::New(made.Now(), path), {}});
     Derive();
     return path;
+}
+
+Result<void> Documents::Remove(const Entry& entry) {
+    const RecordKind& kind = *entry.kind;
+    if (kind.newFile.empty()) return Base::Err(Cannot("the game takes no new ones of this kind, so none goes", kind.name));
+    if (const auto uses = all_->UsesOf(entry); !uses.empty()) return Base::Err(Cannot("it is used", uses.front().path + " " + uses.front().member));
+    // What it says is held here from now on: the save takes the file away, and Undo may come after it.
+    if (const auto open = OpenOne(entry.path); !open) return Base::Err(open.error());
+    const auto index = OpenIndex(kind);
+    if (!index) return Base::Err(index.error());
+    const auto& entries = *all_->Of(kind.name);
+    const auto row = static_cast<std::size_t>(std::ranges::find(entries, entry.path, &Entry::path) - entries.begin());
+    if (auto done = (*index)->file.Set({detail::JoinPlace(kind.member, row), std::nullopt}); !done) return done;
+    Derive();
+    return {};
 }
 
 Result<void> Documents::BeginDrag(const std::string& path) {
@@ -339,7 +367,10 @@ bool Documents::CanRedo(const std::string& path) const {
 
 bool Documents::Undo(const std::string& path) {
     const auto open = documents_.find(path);
-    if (open == documents_.end() || !open->second.file.Undo()) return false;
+    if (open == documents_.end()) return false;
+    const std::uint64_t step = open->second.file.StepNumber();
+    if (!open->second.file.Undo()) return false;
+    Turn(path, step);
     Derive();
     return true;
 }
@@ -347,15 +378,34 @@ bool Documents::Undo(const std::string& path) {
 bool Documents::Redo(const std::string& path) {
     const auto open = documents_.find(path);
     if (open == documents_.end() || !open->second.file.Redo()) return false;
+    Turn(path, open->second.file.StepNumber());
     Derive();
     return true;
+}
+
+void Documents::Turn(const std::string& index, const std::uint64_t step) {
+    const auto steps = indexSteps_.find(index);
+    if (steps == indexSteps_.end()) return;
+    const auto at = steps->second.find(step);
+    if (at == steps->second.end() || !at->second.other) return;
+    Document& document = documents_.at(at->second.path);
+    std::swap(document.file, *at->second.other);
+    if (document.kept) document.kept = 0; // the draft there is of no step of this one
+}
+
+std::string Documents::LastIn(const std::string& index) const {
+    const auto open = documents_.find(index);
+    const auto steps = indexSteps_.find(index);
+    if (open == documents_.end() || steps == indexSteps_.end()) return {};
+    const auto last = steps->second.find(open->second.file.StepNumber());
+    return last == steps->second.end() ? std::string() : last->second.path;
 }
 
 std::vector<std::string> Documents::Unkept() const {
     std::vector<std::string> paths;
     for (const auto& [path, document] : documents_) {
         const bool isKept = document.kept ? document.file.IsAt(*document.kept) : IsDone(path, document);
-        if (!isKept && !IsTakenBack(path)) paths.push_back(path);
+        if (!isKept && !IsUnlisted(path)) paths.push_back(path);
     }
     return paths;
 }

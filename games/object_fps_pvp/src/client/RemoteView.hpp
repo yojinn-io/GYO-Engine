@@ -33,6 +33,7 @@ struct MonsterSample final {
     std::uint64_t tick = 0;
     PW::MonsterBody body;
     PW::MonsterHealth health;
+    PW::MonsterAct act;
 };
 
 template <typename Sample>
@@ -49,6 +50,10 @@ struct RemoteView final {
     GYO::Engine::WorldTime::Nanoseconds pictureAt = 0;  // the frame's time when the last one came
     std::optional<GYO::Engine::WorldTime::Nanoseconds> lastFrameAt;
 };
+
+// The tick the others are shown at: the timeline's; before it runs, the newest the Match confirmed (none, as in a World
+// that is the authority itself: its own). What they did is timed on it, not on the own player's predicted step.
+[[nodiscard]] double ShownTick(const RemoteView& remote, const ClientView& sim) noexcept;
 
 // The System that moves the timeline (ClientWorld.cpp); what is shown on it comes after.
 struct InterpolateRemotesSystem final {

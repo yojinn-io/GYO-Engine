@@ -66,6 +66,15 @@ void DrawLeftOut(const Speech& speech, const PendingSave::Outcomes& outcomes) {
 
 float ButtonWidth(const std::string& text) { return ImGui::CalcTextSize(text.c_str()).x + 2 * ImGui::GetStyle().FramePadding.x; }
 
+std::string Shortened(const std::string& text, const float width) {
+    constexpr const char* kMore = "…";
+    if (ImGui::CalcTextSize(text.c_str()).x <= width) return text;
+    const char* rest = nullptr;
+    const float room = std::max(width - ImGui::CalcTextSize(kMore).x, 0.0F);
+    ImGui::GetFont()->CalcTextSizeA(ImGui::GetFontSize(), room, 0, text.data(), text.data() + text.size(), &rest);
+    return std::string(text.data(), rest) + kMore;
+}
+
 void BesideIfRoom(const std::string& text) {
     const float right = ImGui::GetCursorScreenPos().x + ImGui::GetContentRegionAvail().x;
     if (ImGui::GetItemRectMax().x + ImGui::GetStyle().ItemSpacing.x + ButtonWidth(text) <= right) ImGui::SameLine();

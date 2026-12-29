@@ -38,6 +38,7 @@ constexpr auto kConditions = std::to_array<ConditionForm>({
     {"target_unseen", BrainConditionKind::TargetUnseen, "seconds", Asked::Anywhere},
     {"no_target", BrainConditionKind::NoTarget, "", Asked::Anywhere},
     {"target_within", BrainConditionKind::TargetWithin, "metres", Asked::Anywhere},
+    {"attack_ready", BrainConditionKind::AttackReady, "attack", Asked::Anywhere},
     {"heard", BrainConditionKind::Heard, "", Asked::InTo},
     {"hurt", BrainConditionKind::Hurt, "", Asked::InTo},
     {"arrived", BrainConditionKind::Arrived, "", Asked::InToOfGo},
@@ -88,6 +89,10 @@ BrainAction ReadAction(const Json::Value& json) {
         data::OnlyMembers(action, {"action", "turns"}, "look_around");
         return LookAround{data::Positive(data::Member(action, "turns"), "turns")};
     }
+    if (name == "attack") {
+        data::OnlyMembers(action, {"action", "attack"}, "attack");
+        return Attack{data::String(data::Member(action, "attack"), "attack")};
+    }
     throw std::runtime_error("action '" + name + "' is not known");
 }
 
@@ -106,7 +111,13 @@ std::vector<BrainCondition> ReadConditions(const Json::Value& json, const bool i
             data::OnlyMembers(condition, {"is"}, name);
         } else {
             data::OnlyMembers(condition, {"is", form->value}, name);
-            read.value = data::PositiveSeconds(data::Member(condition, form->value), name + "." + std::string{form->value});
+            const auto value = data::Member(condition, form->value);
+            const std::string what = name + "." + std::string{form->value};
+            if (form->is == BrainConditionKind::AttackReady) {
+                read.attack = data::String(value, what);
+            } else {
+                read.value = data::PositiveSeconds(value, what);
+            }
         }
         conditions.push_back(read);
     }
@@ -298,6 +309,8 @@ bool Holds(const BrainCondition& condition, const BrainState& state, const Brain
         case BrainConditionKind::TargetUnseen: return facts.hasTarget && !facts.seesTarget && passedSince(facts.seenTick);
         case BrainConditionKind::NoTarget: return !facts.hasTarget;
         case BrainConditionKind::TargetWithin: return facts.seesTarget && static_cast<double>(facts.targetDistance) <= condition.value;
+        case BrainConditionKind::AttackReady:
+            return std::find(facts.readyAttacks.begin(), facts.readyAttacks.end(), condition.attack) != facts.readyAttacks.end();
         case BrainConditionKind::Heard: return facts.heard;
         case BrainConditionKind::Hurt: return facts.hurt;
         case BrainConditionKind::Arrived: return At(std::get<GoTo>(state.action).place, facts);
@@ -353,8 +366,24 @@ std::uint32_t Pick(const Brain& brain, const BrainState& choices, const BrainSta
 } // namespace
 
 bool Moves(const Brain& brain) noexcept {
-    return std::any_of(brain.states.begin(), brain.states.end(),
-                       [](const BrainState& state) { return state.kind == BrainStateKind::Do && !std::holds_alternative<Stand>(state.action); });
+    return std::any_of(brain.states.begin(), brain.states.end(), [](const BrainState& state) {
+        return state.kind == BrainStateKind::Do && !std::holds_alternative<Stand>(state.action) && !std::holds_alternative<Attack>(state.action);
+    });
+}
+
+std::vector<std::string> AttacksOf(const Brain& brain) {
+    std::vector<std::string> names;
+    const auto asked = [&names](const std::vector<BrainCondition>& when) {
+        for (const BrainCondition& condition : when) {
+            if (condition.is == BrainConditionKind::AttackReady) names.push_back(condition.attack);
+        }
+    };
+    for (const BrainState& state : brain.states) {
+        if (const Attack* attack = std::get_if<Attack>(&state.action)) names.push_back(attack->name);
+        asked(state.when);
+        for (const BrainTransition& to : state.to) asked(to.when);
+    }
+    return names;
 }
 
 std::optional<Brain> ParseBrain(const std::string_view text, std::string& error) {

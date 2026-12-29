@@ -67,7 +67,15 @@ J::ArrayView List(const J::ObjectView& object, const std::string_view key) {
     return array.value();
 }
 
-SaveEntry ReadEntry(const J::ObjectView& json) {
+// The save's version that brought contents (an earlier save's items hold nothing).
+constexpr std::uint32_t kContainersSince = 2;
+// ... the one that brought quests,
+constexpr std::uint32_t kQuestsSince = 3;
+// ... and the one that brought the entry's leg.
+constexpr std::uint32_t kLegSince = 4;
+static_assert(kLegSince <= kSaveVersion.Current(), "a save with a leg is written as a version this build reads");
+
+SaveEntry ReadEntry(const J::ObjectView& json, const std::uint64_t version) {
     SaveEntry entry;
     entry.request = FromHex(data::Member(json, "request"), "entry.request");
     entry.match = FromHex(data::Member(json, "match"), "entry.match");
@@ -87,14 +95,15 @@ SaveEntry ReadEntry(const J::ObjectView& json) {
         entry.holdSeconds = seconds;
     }
     entry.received = data::Boolean(data::Member(json, "received"), "entry.received");
+    if (data::HasMember(json, "leg")) {
+        if (version < kLegSince) throw std::runtime_error("entry.leg in a version " + std::to_string(version) + " save: it came with version " + std::to_string(kLegSince));
+        const J::ObjectView leg = data::AsObject(data::Member(json, "leg"), "entry.leg");
+        const std::uint64_t world = data::Unsigned(data::Member(leg, "world"), "entry.leg.world");
+        if (world > std::numeric_limits<std::uint32_t>::max()) throw std::runtime_error("entry.leg.world is above 2^32 - 1");
+        entry.leg = EntryLeg{static_cast<std::uint32_t>(world), data::Boolean(data::Member(leg, "counted"), "entry.leg.counted")};
+    }
     return entry;
 }
-
-// The save's version that brought contents (an earlier save's items hold nothing).
-constexpr std::uint32_t kContainersSince = 2;
-// ... and the one that brought quests.
-constexpr std::uint32_t kQuestsSince = 3;
-static_assert(kQuestsSince <= kSaveVersion.Current(), "a save with quests is written as a version this build reads");
 
 // The items inside a container (contents; absent: none), each as carried's, the container at depth (the top 1).
 std::vector<world::CarriedItem> ReadContents(const J::ObjectView& item, std::uint64_t version, std::uint32_t depth);
@@ -149,7 +158,7 @@ PlayerSave DecodeSave(const std::string_view text) {
     const J::ObjectView record = data::AsObject(data::Member(root, "record"), "record");
     save.record.games = data::Unsigned(data::Member(record, "games"), "record.games");
     save.record.deaths = data::Unsigned(data::Member(record, "deaths"), "record.deaths");
-    if (data::HasMember(root, "entry")) save.body.match = ReadEntry(data::AsObject(data::Member(root, "entry"), "entry"));
+    if (data::HasMember(root, "entry")) save.body.match = ReadEntry(data::AsObject(data::Member(root, "entry"), "entry"), version);
     save.quests = ReadQuests(root, version);
     return save;
 }
@@ -187,13 +196,19 @@ void WriteCarried(J::Writer& writer, const world::CarriedItem& item) {
     writer.EndObject();
 }
 
+// The oldest version that has what is in the save.
+std::uint32_t VersionOf(const PlayerSave& save) {
+    if (save.body.match && save.body.match->leg) return kLegSince;
+    return save.quests.empty() ? kContainersSince : kQuestsSince;
+}
+
 // The save as the file's text. A failed Finish leaves out empty: it is an error, never a text to write.
 J::JsonResult<std::string> EncodeSave(const PlayerSave& save) {
     std::string out;
     J::Writer writer(out);
     writer.BeginObject();
     writer.Key("version");
-    writer.Uint(save.quests.empty() ? kContainersSince : kQuestsSince);
+    writer.Uint(VersionOf(save));
     writer.Key("carried");
     writer.BeginArray();
     for (const world::CarriedItem& item : save.body.items) WriteCarried(writer, item);
@@ -244,6 +259,15 @@ J::JsonResult<std::string> EncodeSave(const PlayerSave& save) {
         }
         writer.Key("received");
         writer.Bool(entry.received);
+        if (entry.leg) {
+            writer.Key("leg");
+            writer.BeginObject();
+            writer.Key("world");
+            writer.Uint(entry.leg->world);
+            writer.Key("counted");
+            writer.Bool(entry.leg->counted);
+            writer.EndObject();
+        }
         writer.EndObject();
     }
     if (!save.quests.empty()) {
@@ -384,40 +408,46 @@ void SettleSoloGame(PlayerSave& save, const std::span<const world::CarriedItem> 
 void FailSoloGame(PlayerSave& save, const PlayerRecord& game) { AddToRecord(save, game); }
 
 void TakeReceipt(PlayerSave& save, const std::uint64_t request, const std::span<const world::CarriedItem> entered,
-                 const std::span<const world::RefusedEntry> refused, const std::uint64_t games) {
+                 const std::span<const world::RefusedEntry> refused, const EntryLeg& leg) {
     StashAll(save, SplitRefused(entered, RefusedOf(entered, refused)).refused);
     save.body.items.clear();
-    save.record.games += games;
+    ReachLeg(save, request, leg);
     if (save.body.match && save.body.match->request == request) save.body.match->received = true;
 }
 
+void ReachLeg(PlayerSave& save, const std::uint64_t request, const EntryLeg& leg) {
+    if (!save.body.match || save.body.match->request != request) return;
+    std::optional<EntryLeg>& last = save.body.match->leg;
+    if (last && last->world == leg.world) return;
+    last = leg;
+    if (leg.counted) ++save.record.games;
+}
+
 void SettleMultiGame(PlayerSave& save, const bool receiptTaken, const std::span<const world::CarriedItem> entered,
-                     const std::span<const world::RefusedEntry> refused, const std::span<const world::CarriedItem> carriedOut,
-                     const PlayerRecord& game) {
+                     const world::CarriedOut& out, const std::uint64_t deaths) {
     if (!receiptTaken) {
-        StashAll(save, SplitRefused(entered, RefusedOf(entered, refused)).refused);
-        save.record.games += game.games;
+        StashAll(save, SplitRefused(entered, RefusedOf(entered, std::span(out.refused))).refused);
     } else {
         StashAll(save, save.body.items);
     }
-    save.body.items.assign(carriedOut.begin(), carriedOut.end());
-    save.record.deaths += game.deaths;
+    ReachLeg(save, out.request, EntryLeg{out.world, out.counted});
+    save.body.items = out.items;
+    save.record.deaths += deaths;
     save.body.match.reset();
 }
 
-void AbandonEntry(PlayerSave& save, const std::uint64_t request, const PlayerRecord& game) {
+void AbandonEntry(PlayerSave& save, const std::uint64_t request, const std::uint64_t deaths) {
     if (!save.body.match || save.body.match->request != request) {
-        save.record.deaths += game.deaths;
+        save.record.deaths += deaths;
         return;
     }
-    // Received: the game was counted at its receipt, so its deaths are too, and leaving it, one more death a game. Not
-    // received: the game was never counted and the carried items never left the save, so the record does not change.
-    if (save.body.match->received) save.record.deaths += game.deaths + game.games;
+    // Not received: the game was never counted and the carried items never left the save, so the record does not change.
+    if (save.body.match->received) save.record.deaths += deaths + (save.body.match->leg.value_or(EntryLeg{}).counted ? 1 : 0);
     save.body.match.reset();
 }
 
 void AbandonLastMatch(PlayerSave& save) {
-    if (save.body.match) AbandonEntry(save, save.body.match->request, GameInRecord(true, 0));
+    if (save.body.match) AbandonEntry(save, save.body.match->request, 0);
 }
 
 Base::Result<PlayerSave, SaveFailure> AbandonLastMatchInSave(const std::string& path) {

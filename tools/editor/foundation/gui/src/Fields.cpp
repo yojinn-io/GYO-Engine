@@ -405,7 +405,7 @@ private:
             Row(of, rows[i], detail::JoinPlace(path, i), {.label = speech_(of.label) + " " + std::to_string(i + 1), .isRow = true});
             ImGui::PopID();
         }
-        const auto start = StartOf(of);
+        const auto start = StartRow(field, cells.front().now, StartOf(of));
         ImGui::BeginDisabled(!start);
         if (ImGui::Button((speech_("field.add") + "###field.add").c_str())) {
             edits.made.push_back({detail::JoinPlace(path, size), Everyones(*start), FieldEdits::Act::AddRow});

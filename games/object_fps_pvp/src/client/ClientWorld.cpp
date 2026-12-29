@@ -956,8 +956,7 @@ K::SystemResult PoseCharacters(K::Res<PW::GameRules> rules, K::Res<PW::LocalUser
     // The other players are timed on the interpolation timeline (their copies are their states at its tick), not on
     // this Client's predicted step: their shots, hits and lives are timed on it (lightyear: an interpolated entity has
     // its own timeline, crates/replication/interpolation/src/timeline.rs). Before it is timed: the confirmed point.
-    const double shownTick = remote->timeline.synced ? std::max(remote->timeline.tick, 0.0)
-                                                     : static_cast<double>(sim->latestConfirmed ? *sim->latestConfirmed : sim->tick);
+    const double shownTick = ShownTick(*remote, *sim);
     const auto seen = static_cast<std::uint64_t>(shownTick);
     const double shownSeconds = shownTick * static_cast<double>(step) / 1e9;
     // Each shown player's and corpse's pose this frame, its kind and where it stands.
@@ -1267,6 +1266,7 @@ K::SystemResult ShowOwnHits(K::Res<PW::LocalUser> user, K::Res<ClientControls> c
                         K::Res<ClientAssets> assets, K::Res<WA::AssetView> view, K::Res<WT::ActiveTime> time,
                         K::Res<ClientScreen> screen, K::Res<PW::GameRules> rules, K::Res<HudShown> shown,
                         K::Query<K::Read<PW::Owner>, K::Read<PW::PlayerBody>, K::Read<PW::PlayerCombat>, K::Read<PW::HitLog>> players,
+                        K::Query<K::Read<PW::MonsterBody>> monsters,
                         K::Query<K::Write<R::Shape2d>> shapes, K::ResMut<ClientHud> hud) {
     ClientHud& h = hud.Get();
     if (!h.font) {
@@ -1289,6 +1289,7 @@ K::SystemResult ShowOwnHits(K::Res<PW::LocalUser> user, K::Res<ClientControls> c
         combat = &c;
         hits = &r;
     });
+    monsters.ForEach([&](const K::EntityId id, const PW::MonsterBody& b) { feet[id] = b.feet; });
     const double now = static_cast<double>(time->elapsed) / 1e9;
     present::HitFeedbackSample feedback;
     if (body != nullptr) {
@@ -3064,8 +3065,9 @@ void BuildGame(O::WorldSetup& setup, const ClientOptions& options, const ScreenC
     setup.Prepare([options, port, origin, change, user, played, tables, map, here, player = start->name, developerNote = std::move(developerNote)](K::World& world) -> Base::Result<void, O::OrchestrationError> {
         world.SetResource(origin);
         PrepareGameEnd(world, change);
-        // A leg that takes nothing may be told of the round after it began (WriteOutcome), where the team stays together.
-        PrepareRoundPage(world, change.round, player, origin.staysTogether && !origin.takesCarried);
+        // Where the team stays together, a leg may be told of the round before it after it began (WriteOutcome): one that takes
+        // nothing, and one entered with that round's entry still in the save.
+        PrepareRoundPage(world, change.round, player, origin.staysTogether && (!origin.takesCarried || (change.entry && change.entry->inSave)));
         world.SetResource(GameReadiness{});
         world.SetResource(CoverState{});
         if (world.Resource<DrawnFrames>() == nullptr) world.SetResource(DrawnFrames{});
@@ -3239,7 +3241,8 @@ void BuildGame(O::WorldSetup& setup, const ClientOptions& options, const ScreenC
         exchange->SetPaused(solo && HoldsSoloGame(world.Resource<GamePageState>()->Current()));
         exchange->SetShowsInteractables(ShowsCheck(*world.Resource<ClientSettings>(), *world.Resource<DeveloperRights>(), &ClientSettings::showInteractables));
         // Multiplayer: the hand-in's sends asked so far (HandIn), and the leave's (LeaveByMenu), for the Sim World to send.
-        if (const HandInState& handIn = *world.Resource<HandInState>(); handIn.sends != 0) {
+        // Not one asked in the frame a new entry took the old one's place (WriteOutcome): what that carries is not read yet.
+        if (const HandInState& handIn = *world.Resource<HandInState>(); handIn.sent) {
             const EntryCarried& carried = *world.Resource<EntryCarried>();
             exchange->AskHandIn(PW::HandInCarried{carried.request, carried.items}, handIn.sends);
         }
