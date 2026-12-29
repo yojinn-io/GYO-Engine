@@ -65,16 +65,15 @@ struct Prey final {
     sim::UprightBody body{};
 };
 struct Quarry final {
-    // Whom it is after (nullopt: it does not see it).
-    std::optional<Prey> target{};
-    // All it sees, by ascending id. Asked only of a kind that aims at them (sim::AttackAim::Turns).
+    // Whom it is after, one of seen (0: it sees nobody).
+    K::EntityId target = 0;
+    // All it sees, by ascending id.
     std::vector<Prey> seen{};
 };
 
-// The attacks that may begin now, by name: past their cooldown, and somebody is where they go, behind no wall. An arc goes
-// where the target is within it and at a height it is at too, however far: a brain asks that apart (target_within). One
-// with landings needs somebody within its reach, to have one. ready: from which tick each of its kind's attacks may begin
-// again (MonsterBrain::attackReady).
+// The attacks that may begin now, by name: the cooldown is over, and there is somebody to aim at. That is one of those
+// the attack goes to (sim::AttackAim), where it may be aimed (sim::Aimed), and, of one that goes out from the body, behind
+// no wall. ready: from which tick each of its kind's attacks may begin again (MonsterBrain::attackReady).
 [[nodiscard]] GYO::Engine::Base::Result<std::vector<std::string_view>, GYO::Engine::Physics3d::Physics3dError> ReadyAttacks(
     const Walls& walls, const Attacker& attacker, const std::vector<std::uint64_t>& ready, const Quarry& quarry, std::uint64_t now);
 

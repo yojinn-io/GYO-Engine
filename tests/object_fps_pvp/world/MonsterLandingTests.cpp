@@ -183,13 +183,14 @@ TEST_CASE("world: landings: they are chosen as the attack begins, on the ground 
 TEST_CASE("world: landings: by turns: each it sees in its reach, one after another, who is gone passed over") {
     LandingMatch match("tapper");
     std::vector<K::EntityId> prey;
-    for (const float degrees : {0.0F, 70.0F, 140.0F}) prey.push_back(match.AddPlayer(Around(4.0F, degrees)));
+    // (With nothing in hand, so that one leaves by itself.)
+    for (const float degrees : {0.0F, 70.0F, 140.0F}) prey.push_back(match.AddPlayer(Around(4.0F, degrees), 0.0F, {}));
     for (const K::EntityId id : prey) match.World().GetMut<PW::PlayerCombat>(id)->hp = 1'000'000;
     const auto aimed = [&]() -> std::size_t {
         REQUIRE(match.Begins() != 0U);
         REQUIRE(match.Act().Landings().size() == 1U);
         for (std::size_t i = 0; i < prey.size(); ++i) {
-            if (OverGround(match.Act().Landings().front(), match.Body(prey[i]).feet) < 0.01F) return i;
+            if (match.World().Alive(prey[i]) && OverGround(match.Act().Landings().front(), match.Body(prey[i]).feet) < 0.01F) return i;
         }
         return prey.size();
     };
@@ -198,6 +199,12 @@ TEST_CASE("world: landings: by turns: each it sees in its reach, one after anoth
     for (const std::size_t next : {2U, 0U, 2U}) CHECK_MESSAGE(aimed() == next, "[pb-turns] the dead one passed over");
     match.Put(prey[2], kAway);
     for (const std::size_t next : {0U, 0U}) CHECK_MESSAGE(aimed() == next, "[pb-turns] one out of its reach too");
+    match.Put(prey[2], Around(4.0F, 140.0F));
+    CHECK_MESSAGE(aimed() == 2U, "[pb-turns] back again");
+    // Whom it aimed at last leaves the match: it goes on from there.
+    match.World().Despawn(prey[2]);
+    prey.push_back(match.AddPlayer(Around(4.0F, 200.0F), 0.0F, {}));
+    for (const std::size_t next : {3U, 0U, 3U}) CHECK_MESSAGE(aimed() == next, "[pb-turns] the one who left passed over");
 }
 
 TEST_CASE("world: landings: one for each of two; of one alone there is one, and the other part stays") {
@@ -503,4 +510,14 @@ TEST_CASE("world: landings: the same players, the same steps: the same Match, tw
         return digests;
     };
     CHECK_MESSAGE(run() == run(), "[pb-same]");
+    // Whom it aimed at last decides whom it aims at next: two ends that differ in it differ.
+    LandingMatch match("pounder");
+    const auto digest = [&] {
+        const auto of = GYO::Engine::Authority::Digest(match.World());
+        REQUIRE(static_cast<bool>(of));
+        return *of;
+    };
+    const std::uint64_t before = digest();
+    match.World().GetMut<PW::MonsterBrain>(match.monster)->lastAimed += 1;
+    CHECK_MESSAGE(digest() != before, "[pb-same] whom it aimed at last");
 }

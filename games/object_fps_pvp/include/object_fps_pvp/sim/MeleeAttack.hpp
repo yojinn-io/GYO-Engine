@@ -119,16 +119,15 @@ struct UprightBody final {
 // How far over the ground the surfaces of two bodies are from one another (0: they touch or overlap).
 [[nodiscard]] float GapBetween(const UprightBody& a, const UprightBody& b) noexcept;
 
-// Whether a body is where an attack of a striker facing yaw goes: within its arc, and at a height the striker's own body
-// is at too. However far it is.
+// Whether an attack of a striker facing yaw may be aimed at a body. An arc: it is within the arc and at a height the
+// striker's own body is at too, however far. One with landings: its middle is where a landing may be (reachMetres), and,
+// of a box, it is at a height the box is at.
 [[nodiscard]] bool Aimed(const MeleeAttack& attack, const UprightBody& striker, float yaw, const UprightBody& struck) noexcept;
-// ... and near enough.
+// Whether an arc strikes a body: it is aimed at it, and near enough.
 [[nodiscard]] bool Reaches(const MeleeAttack& attack, const UprightBody& striker, float yaw, const UprightBody& struck) noexcept;
 
 // The attacks with landings (a circle, a box). A body is struck by where its feet are: the place it sees itself stand on.
 //
-// Whether one may be aimed at a body: its middle within reach, and, of a box, at a height the box is at.
-[[nodiscard]] bool MayLandAt(const MeleeAttack& attack, const UprightBody& striker, const UprightBody& struck) noexcept;
 // The landing of one aimed at a body whose ground is at a place: that place; a box's far end toward it (right over the
 // striker: the way it is turned).
 [[nodiscard]] GYO::Engine::Math::Vec3 LandingFor(const MeleeAttack& attack, const UprightBody& striker, float yaw, const GYO::Engine::Math::Vec3& ground) noexcept;

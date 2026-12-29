@@ -218,8 +218,8 @@ TEST_CASE("PvP attacks: a circle covers whose feet are within it, at its height,
     CHECK_MESSAGE(!covers({4.0F, 3.01F, 4.0F}), "[pb-circle-height] over it");
     CHECK_MESSAGE(covers({4.0F, -0.79F, 4.0F}), "[pb-circle-height]");
     CHECK_MESSAGE(!covers({4.0F, -0.81F, 4.0F}), "[pb-circle-height] under it");
-    CHECK_MESSAGE(MayLandAt(circle, kStriker, {{6.49F, 9.0F, 0.0F}, 1.8F, 0.25F}), "[pb-within] from its surface to the other's middle, at any height");
-    CHECK_MESSAGE(!MayLandAt(circle, kStriker, {{6.51F, 0.0F, 0.0F}, 1.8F, 0.25F}), "[pb-within]");
+    CHECK_MESSAGE(Aimed(circle, kStriker, 0.0F, {{6.49F, 9.0F, 0.0F}, 1.8F, 0.25F}), "[pb-within] from its surface to the other's middle, at any height");
+    CHECK_MESSAGE(!Aimed(circle, kStriker, 0.0F, {{6.51F, 0.0F, 0.0F}, 1.8F, 0.25F}), "[pb-within]");
     const Vec3 ground{1.0F, 0.5F, 2.0F};
     const Vec3 lands = LandingFor(circle, kStriker, 0.0F, ground);
     CHECK_MESSAGE((lands.x == ground.x && lands.y == ground.y && lands.z == ground.z), "[pb-circle] where it is aimed");
@@ -253,10 +253,10 @@ TEST_CASE("PvP attacks: a box goes from the striker's feet toward whom it is aim
         CHECK_MESSAGE(!covers(place(3.0F, 0.0F, -1.81F)), "[pb-box-height] under it");
         // Whoever may be aimed at and stays is struck: also from as far as it may be.
         const UprightBody farthest{place(6.499F, 0.0F), 1.8F, 0.25F};
-        CHECK_MESSAGE(MayLandAt(box, striker, farthest), "[pb-box-farthest]");
+        CHECK_MESSAGE(Aimed(box, striker, 0.0F, farthest), "[pb-box-farthest]");
         CHECK_MESSAGE(Covers(box, striker, LandingFor(box, striker, 0.0F, farthest.feet), farthest), "[pb-box-farthest]");
-        CHECK_MESSAGE(!MayLandAt(box, striker, {place(6.501F, 0.0F), 1.8F, 0.25F}), "[pb-box-farthest]");
-        CHECK_MESSAGE(!MayLandAt(box, striker, {place(3.0F, 0.0F, 2.01F), 1.8F, 0.25F}), "[pb-box-height] nor aimed at");
+        CHECK_MESSAGE(!Aimed(box, striker, 0.0F, {place(6.501F, 0.0F), 1.8F, 0.25F}), "[pb-box-farthest]");
+        CHECK_MESSAGE(!Aimed(box, striker, 0.0F, {place(3.0F, 0.0F, 2.01F), 1.8F, 0.25F}), "[pb-box-height] nor aimed at");
     }
     const Vec3 turned = LandingFor(box, striker, 90.0F * kDegree, striker.feet);
     CHECK_MESSAGE(turned.x == doctest::Approx(7.5F), "[pb-box-over] in one place: the way it is turned");

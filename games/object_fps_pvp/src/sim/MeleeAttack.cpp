@@ -177,6 +177,10 @@ bool HeightsMeet(const float bottom, const float height, const UprightBody& body
 } // namespace
 
 bool Aimed(const MeleeAttack& attack, const UprightBody& striker, const float yaw, const UprightBody& struck) noexcept {
+    if (attack.shape != AttackShape::Arc) {
+        if (OverGround(striker.feet, struck.feet) > striker.radius + attack.reachMetres) return false;
+        return attack.shape == AttackShape::Circle || HeightsMeet(striker.feet.y, attack.heightMetres, struck);
+    }
     // One standing right under or over it is at any side.
     if (const std::optional<float> to = YawTo(striker.feet, struck.feet)) {
         if (std::abs(Math::WrapRadians(*to - yaw)) > Math::DegreesToRadians(0.5F * attack.arcDegrees)) return false;
@@ -186,11 +190,6 @@ bool Aimed(const MeleeAttack& attack, const UprightBody& striker, const float ya
 
 bool Reaches(const MeleeAttack& attack, const UprightBody& striker, const float yaw, const UprightBody& struck) noexcept {
     return GapBetween(striker, struck) <= attack.reachMetres && Aimed(attack, striker, yaw, struck);
-}
-
-bool MayLandAt(const MeleeAttack& attack, const UprightBody& striker, const UprightBody& struck) noexcept {
-    if (OverGround(striker.feet, struck.feet) > striker.radius + attack.reachMetres) return false;
-    return attack.shape != AttackShape::Box || HeightsMeet(striker.feet.y, attack.heightMetres, struck);
 }
 
 Math::Vec3 LandingFor(const MeleeAttack& attack, const UprightBody& striker, const float yaw, const Math::Vec3& ground) noexcept {

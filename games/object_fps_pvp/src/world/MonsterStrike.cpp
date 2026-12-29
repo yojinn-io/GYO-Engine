@@ -63,25 +63,23 @@ Base::Result<bool, P::Physics3dError> Open(const Walls& walls, const character::
     return ClearBetween(walls, body.feet + Math::Vec3{0.0F, kind.bodySize.eyeHeight, 0.0F}, MiddleOf(target));
 }
 
-// Those an attack with landings may be aimed at now: its target, or all it sees. (A circle comes down from over the ground
-// it is told on: to see whom it goes to is enough. A box goes out from the body, as an arc.)
+// Those an attack may be aimed at now, by ascending id. (A circle comes down from over the ground it is told on: to see
+// whom it goes to is enough. The others go out from the body.)
 Base::Result<std::vector<Prey>, P::Physics3dError> AimableAt(const Walls& walls, const Attacker& attacker, const sim::MeleeAttack& attack,
                                                              const Quarry& quarry) {
+    const sim::UprightBody from = UprightOf(attacker.kind, attacker.body);
     std::vector<Prey> aimable;
-    if (attack.aim == sim::AttackAim::Turns) {
-        aimable = quarry.seen;
-    } else if (quarry.target) {
-        aimable.push_back(*quarry.target);
+    for (const Prey& prey : quarry.seen) {
+        if (attack.aim == sim::AttackAim::Target && prey.id != quarry.target) continue;
+        if (!sim::Aimed(attack, from, attacker.body.yaw, prey.body)) continue;
+        if (attack.shape != sim::AttackShape::Circle) {
+            auto open = Open(walls, attacker.kind, attacker.body, prey.body);
+            if (!open) return Base::Err(std::move(open).error());
+            if (!*open) continue;
+        }
+        aimable.push_back(prey);
     }
-    std::erase_if(aimable, [&](const Prey& prey) { return !sim::MayLandAt(attack, UprightOf(attacker.kind, attacker.body), prey.body); });
-    if (attack.shape != sim::AttackShape::Box) return aimable;
-    std::vector<Prey> open;
-    for (const Prey& prey : aimable) {
-        auto clear = Open(walls, attacker.kind, attacker.body, prey.body);
-        if (!clear) return Base::Err(std::move(clear).error());
-        if (*clear) open.push_back(prey);
-    }
-    return open;
+    return aimable;
 }
 
 } // namespace
@@ -92,24 +90,11 @@ Base::Result<std::vector<std::string_view>, P::Physics3dError> ReadyAttacks(cons
     const character::CharacterDefinition& kind = attacker.kind;
     GYO_ASSERT(ready.size() == kind.attacks.size() && "a monster is spawned with a tick for each of its kind's attacks");
     std::vector<std::string_view> names;
-    // Whether no wall is before the target: asked once, by the first arc that goes to it.
-    std::optional<bool> targetOpen;
     for (std::size_t i = 0; i < kind.attacks.size(); ++i) {
-        const sim::MeleeAttack& attack = kind.attacks[i];
         if (now < ready[i]) continue;
-        if (attack.shape != sim::AttackShape::Arc) {
-            auto aimable = AimableAt(walls, attacker, attack, quarry);
-            if (!aimable) return Base::Err(std::move(aimable).error());
-            if (!aimable->empty()) names.push_back(attack.name);
-            continue;
-        }
-        if (!quarry.target || !sim::Aimed(attack, UprightOf(kind, attacker.body), attacker.body.yaw, quarry.target->body)) continue;
-        if (!targetOpen) {
-            auto open = Open(walls, kind, attacker.body, quarry.target->body);
-            if (!open) return Base::Err(std::move(open).error());
-            targetOpen = *open;
-        }
-        if (*targetOpen) names.push_back(attack.name);
+        auto aimable = AimableAt(walls, attacker, kind.attacks[i], quarry);
+        if (!aimable) return Base::Err(std::move(aimable).error());
+        if (!aimable->empty()) names.push_back(kind.attacks[i].name);
     }
     return names;
 }
@@ -127,7 +112,8 @@ Base::Result<void, P::Physics3dError> BeginAttack(const Walls& walls, const Game
         auto aimable = AimableAt(walls, attacker, *found, quarry);
         if (!aimable) return Base::Err(std::move(aimable).error());
         if (aimable->empty()) return {};
-        // By ascending id from the one after whom the last went to, and round: who left is passed over.
+        // By ascending id from the one after whom the last went to, and round. (That one may be dead or gone: its id still
+        // says from where.)
         const auto next = std::find_if(aimable->begin(), aimable->end(), [&](const Prey& prey) { return prey.id > memory.lastAimed; });
         std::rotate(aimable->begin(), next, aimable->end());
         for (const Prey& prey : *aimable) {
