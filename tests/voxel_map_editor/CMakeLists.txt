@@ -21,11 +21,11 @@ if(IS_DIRECTORY "${GYO_REPOSITORY_ROOT}/games/${_gyo_nav_product}")
         GYO_SHIPPED_MAPS="${GYO_REPOSITORY_ROOT}/assets/${_gyo_nav_product}/maps"
         GYO_SHIPPED_MAP_SETTINGS="${_gyo_nav_source}"
         GYO_SHIPPED_MAP_BODIES="${_gyo_nav_source}/nav_bodies.json")
-    # The baked data the game's tests carry is what this tool would bake now. By hand when it is not: bake-nav with the
+    # The baked data the game ships is what this tool would bake now. By hand when it is not: bake-nav with the
     # same four arguments.
     add_test(NAME gyo_voxel_map_editor.shipped_nav
         COMMAND gyo_voxel_map_editor verify-nav "${_gyo_nav_map}" "${_gyo_nav_source}/pvp_arena.nav.json"
-            "${_gyo_nav_source}/nav_bodies.json" "${GYO_REPOSITORY_ROOT}/tests/${_gyo_nav_product}/world/fixtures/nav")
+            "${_gyo_nav_source}/nav_bodies.json" "${_gyo_nav_map}/nav")
     set_tests_properties(gyo_voxel_map_editor.shipped_nav PROPERTIES LABELS "cpu" TIMEOUT 60)
 endif()
 if(MSVC)

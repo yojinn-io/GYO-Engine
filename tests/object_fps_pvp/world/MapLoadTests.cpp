@@ -12,11 +12,13 @@
 #include "engine/world_asset/WorkerPoolExecutor.hpp"
 #include "engine/threads/WorkerPool.hpp"
 #include "object_fps_pvp/world/NetChannels.hpp"
+#include "object_fps_pvp/world/WalkableGround.hpp"
 
 #include <algorithm>
 #include <deque>
 #include <filesystem>
 #include <fstream>
+#include <iterator>
 #include <mutex>
 #include <random>
 #include <thread>
@@ -68,6 +70,19 @@ struct MapCopy {
     ~MapCopy() {
         std::error_code ignored;
         fs::remove_all(root, ignored);
+    }
+    // Puts other bytes in the place of a text once in a file under the root.
+    void Replace(const std::string& file, const std::string& from, const std::string& to) const {
+        std::string text;
+        {
+            std::ifstream in(root / file, std::ios::binary);
+            text.assign(std::istreambuf_iterator<char>(in), {});
+        }
+        const std::size_t at = text.find(from);
+        REQUIRE_MESSAGE(at != std::string::npos, file << ": " << from);
+        text.replace(at, from.size(), to);
+        std::ofstream out(root / file, std::ios::binary);
+        out << text;
     }
     fs::path Region(const std::string& map, const std::size_t index) const {
         std::vector<fs::path> regions;
@@ -185,6 +200,105 @@ TEST_CASE("world: a map with a region missing or not the index's fails with its 
         CHECK_MESSAGE(load.failure.find("R3") != std::string::npos, load.failure);
         CHECK(product->Generating("Game"));
     }
+}
+
+namespace {
+
+// The training arena, whose monsters have a surface to walk on.
+constexpr const char* kNavMap = "pvp_arena";
+constexpr const char* kNavId = "object_fps_pvp.nav.pvp_arena.medium";
+const std::string kNavIndex = "maps/pvp_arena/nav/medium/nav.json";
+
+// The first tile's file as the index names it.
+std::string NavTileOf(const MapCopy& copy) {
+    for (const auto& entry : fs::directory_iterator(copy.root / "maps/pvp_arena/nav/medium/tiles")) return entry.path().filename().string();
+    REQUIRE(false);
+    return {};
+}
+
+} // namespace
+
+TEST_CASE("world: a World generates until the surface its monsters walk on is read and built with the walls") {
+    HeldJobs assets;
+    HeldJobs built;
+    auto product = LocalOn(ArenaIndex("pvp_training_v1"), assets, &built);
+    K::World& world = GameWorld(*product);
+    // Every file but one read (a frame asks for what those name): still reading.
+    std::size_t read = 0;
+    for (int frame = 0; frame < 64 && LoadOf(*product).stage == PW::MapStage::Reading; ++frame) {
+        REQUIRE(static_cast<bool>(product->RunFrame()));
+        if (LoadOf(*product).stage != PW::MapStage::Reading) break;
+        CHECK_MESSAGE(built.Waiting() == 0U, "[mp-nav-load] nothing is built before the surface is read");
+        if (assets.RunOne()) ++read;
+    }
+    CHECK_MESSAGE(read == 4U, "[mp-nav-load] the map, its region, the surface and its tile");
+    REQUIRE(LoadOf(*product).stage == PW::MapStage::Building);
+    CHECK_MESSAGE(world.Resource<PW::WalkableGround>()->surfaces.empty(), "[mp-nav-load] no surface before the walls");
+    CHECK(product->Generating("Game"));
+    REQUIRE(built.RunOne());
+    REQUIRE(static_cast<bool>(product->RunFrame()));
+    CHECK_FALSE(product->Generating("Game"));
+    const auto& surfaces = world.Resource<PW::WalkableGround>()->surfaces;
+    REQUIRE_MESSAGE(surfaces.size() == 1U, "[mp-nav-load] built with the walls");
+    CHECK(surfaces.front().Body().name == "medium");
+    CHECK(surfaces.front().PolygonCount() > 0U);
+}
+
+TEST_CASE("world: a surface that is missing, is not one or is another map's fails with its reason, and the World keeps generating") {
+    const auto failure = [](const MapCopy& copy) {
+        auto product = LocalOn(ArenaIndex("pvp_training_v1"), TestJobs(), nullptr, copy.root.string());
+        UntilSettled(*product);
+        const PW::MapLoad load = LoadOf(*product);
+        CHECK_MESSAGE(load.stage == PW::MapStage::Failed, "[mp-nav-failure]");
+        REQUIRE(static_cast<bool>(product->RunFrame()));
+        CHECK_MESSAGE(product->Generating("Game"), "[mp-nav-failure] still generating");
+        CHECK_MESSAGE(load.failure.find(kNavId) != std::string::npos, "[mp-nav-failure] which surface: " << load.failure);
+        return load.failure;
+    };
+    SUBCASE("a tile that is not there") {
+        MapCopy copy(kNavMap);
+        fs::remove(copy.root / "maps/pvp_arena/nav/medium/tiles" / NavTileOf(copy));
+        (void)failure(copy);
+    }
+    SUBCASE("a tile that is not the index's") {
+        MapCopy copy(kNavMap);
+        std::ofstream(copy.root / "maps/pvp_arena/nav/medium/tiles" / NavTileOf(copy), std::ios::binary | std::ios::app) << ' ';
+        CHECK(failure(copy).find("does not build") != std::string::npos);
+    }
+    SUBCASE("an index that is none") {
+        MapCopy copy(kNavMap);
+        copy.Replace(kNavIndex, "gyo.nav_mesh", "gyo.nav_other");
+        (void)failure(copy);
+    }
+    SUBCASE("a surface baked from another map") {
+        MapCopy copy(kNavMap);
+        std::string text;
+        {
+            std::ifstream in(copy.root / kNavIndex, std::ios::binary);
+            text.assign(std::istreambuf_iterator<char>(in), {});
+        }
+        const std::string key = "\"map_sha256\": \"";
+        const std::string sha = text.substr(text.find(key) + key.size(), 64);
+        copy.Replace(kNavIndex, sha, std::string(64, '0'));
+        CHECK(failure(copy).find("another map") != std::string::npos);
+    }
+}
+
+TEST_CASE("world: a Client plays an arena without reading the surface its Match walks its monsters on") {
+    const std::size_t arena = ArenaIndex("pvp_training_v1");
+    // No such asset: whoever asks for it fails.
+    auto content = std::make_shared<PW::GameContent>(*ShippedContent());
+    content->arenas[arena].nav.emplace().surfaces = {"nav.none"};
+    auto alone = LocalOn(arena, TestJobs(), nullptr, PVP_CONTENT_ROOT, content);
+    UntilSettled(*alone);
+    CHECK_MESSAGE(LoadOf(*alone).stage == PW::MapStage::Failed, "[mp-nav-authority] an authority wants it");
+    CHECK_MESSAGE(LoadOf(*alone).failure.find("nav.none") != std::string::npos, LoadOf(*alone).failure);
+
+    std::pair<N::MemoryLink, N::MemoryLink> link = N::MemoryLink::Pair({});
+    auto client = BuildClient(content, std::make_shared<N::MemoryLink>(link.second), 1, [] { return N::NetTime{}; }, arena);
+    UntilSettled(*client);
+    CHECK_MESSAGE(LoadOf(*client).stage == PW::MapStage::Done, "[mp-nav-authority] a Client does not: " << LoadOf(*client).failure);
+    CHECK_MESSAGE(GameWorld(*client).Resource<PW::WalkableGround>()->surfaces.empty(), "[mp-nav-authority] nor has it any");
 }
 
 TEST_CASE("world: an arena whose spawn is inside its map's walls fails, naming the spawn") {

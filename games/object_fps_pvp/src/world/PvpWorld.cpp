@@ -19,6 +19,7 @@
 #include "object_fps_pvp/world/Sight.hpp"
 #include "object_fps_pvp/world/Switches.hpp"
 #include "object_fps_pvp/world/WalkBody.hpp"
+#include "object_fps_pvp/world/WalkableGround.hpp"
 #include "object_fps_pvp/world/WearItems.hpp"
 #include "object_fps_pvp/world/ContentRead.hpp"
 #include "sim/Records.hpp"
@@ -47,6 +48,7 @@
 #include "engine/io/helpers/ReadAllText.hpp"
 #include "engine/math/scalar/Angle.hpp"
 #include "engine/math/scalar/Scalar.hpp"
+#include "engine/navigation/NavMeshLoaders.hpp"
 #include "engine/net/NetModule.hpp"
 #include "engine/orchestration/WorldGeneration.hpp"
 #include "engine/net/Replication.hpp"
@@ -88,6 +90,7 @@ namespace WT = GYO::Engine::WorldTime;
 namespace E = GYO::Engine::EntityIds;
 namespace Base = GYO::Engine::Base;
 namespace AS = GYO::Engine::Asset;
+namespace Nav = GYO::Engine::Navigation;
 namespace VM = GYO::Engine::VoxelMap;
 namespace WA = GYO::Engine::WorldAsset;
 
@@ -2138,8 +2141,35 @@ K::SystemResult FollowMatchContent(K::Res<MatchInfo> info, K::Res<GameRules> rul
     return {};
 }
 
-// The walls the map's boxes build (BoxSet::Build: S0 measured seconds for a million boxes, so a worker builds them).
-using WallsBuilt = Base::Result<P::BoxSet, P::Physics3dError>;
+// A baked surface as it was read, copied for the worker that builds it.
+struct SurfaceText final {
+    // Its asset id.
+    std::string name;
+    Nav::NavMeshDocument index;
+    std::vector<Nav::NavTileDocument> tiles;
+};
+
+// What a World makes of its map, on a worker: the walls the map's boxes build (BoxSet::Build: S0 measured seconds for a
+// million boxes) and the surfaces its monsters walk on. Or why it cannot.
+struct GroundBuilt final {
+    P::BoxSet walls;
+    std::vector<Nav::NavMesh> surfaces;
+};
+using GroundResult = Base::Result<GroundBuilt, std::string>;
+
+GroundResult BuildGround(const data::ArenaMap& map, const std::vector<SurfaceText>& surfaces) {
+    auto walls = P::BoxSet::Build(data::MapColliders(map));
+    if (!walls) return Base::Err("the walls do not build: " + Base::Describe(walls.error()));
+    GroundBuilt built{std::move(walls).value(), {}};
+    for (const SurfaceText& surface : surfaces) {
+        std::vector<const Nav::NavTileDocument*> tiles;
+        for (const Nav::NavTileDocument& tile : surface.tiles) tiles.push_back(&tile);
+        auto mesh = Nav::NavMesh::Build(surface.index, tiles);
+        if (!mesh) return Base::Err(surface.name + " does not build: " + Base::Describe(mesh.error()));
+        built.surfaces.push_back(std::move(mesh).value());
+    }
+    return built;
+}
 
 // A World's map while it is read: LoadArena's state. Nothing of it is decision data (the World generates until it is
 // done; only the walls it ends with count, and they are in GameRules::wallsDigest).
@@ -2151,8 +2181,34 @@ struct ArenaLoading final {
     bool announce = false;
     AS::AssetExecutor* jobs = nullptr;
     AS::Handle<VM::VoxelMapAsset> handle{};
-    WorkerTask<WallsBuilt> walls{};
+    // The surfaces' asset ids (sim::ArenaNav::surfaces; the authority's alone) and what they are read by, in that order.
+    std::vector<std::string> surfaces{};
+    std::vector<AS::Handle<Nav::NavMeshAsset>> surfaceHandles{};
+    WorkerTask<GroundResult> ground{};
 };
+
+// The arena's surfaces, copied once every one is read (until then nothing), or why one will not do on the map with this
+// SHA-256.
+Base::Result<std::optional<std::vector<SurfaceText>>, std::string> ReadSurfaces(const WA::AssetView& view, const ArenaLoading& arena,
+                                                                               const std::string& mapSha256) {
+    std::vector<SurfaceReading> readings;
+    for (std::size_t i = 0; i < arena.surfaces.size(); ++i) {
+        SurfaceReading reading = ReadSurface(view, arena.surfaceHandles[i]);
+        if (!reading.failure.empty()) return Base::Err(arena.surfaces[i] + ": " + reading.failure);
+        if (!reading.complete) return std::optional<std::vector<SurfaceText>>{};
+        // Another map's walls: a way on it goes through some of these.
+        if (reading.index->mapSha256 != mapSha256) {
+            return Base::Err(arena.surfaces[i] + ": baked from another map than " + arena.map + ": bake it again (voxel_map_editor bake-nav)");
+        }
+        readings.push_back(std::move(reading));
+    }
+    std::vector<SurfaceText> texts;
+    for (std::size_t i = 0; i < readings.size(); ++i) {
+        SurfaceText& text = texts.emplace_back(SurfaceText{arena.surfaces[i], *readings[i].index, {}});
+        for (const Nav::NavTileDocument* tile : readings[i].tiles) text.tiles.push_back(*tile);
+    }
+    return std::optional(std::move(texts));
+}
 
 // Why a spawn of the arena is inside its walls, or nothing (whether bodies overlap is decided when they spawn).
 std::optional<std::string> SpawnInWall(const sim::ArenaContent& arena, const sim::BodySize& size, const P::BoxSet& walls) {
@@ -2170,12 +2226,14 @@ std::optional<std::string> SpawnInWall(const sim::ArenaContent& arena, const sim
 }
 
 // Every end, Main/Update while the World generates (world/ArenaLoad.hpp): the arena's map from the asset store, then
-// its walls, built from its boxes on the worker, into kArenaEntity's Collider. The World generates until they are in;
-// a map that fails keeps it generating, and MapLoad says why. Only the boxes reach the worker and the handle goes once
-// they are copied: the World never keeps the map's faces.
+// its walls, built from its boxes on the worker, into kArenaEntity's Collider; with them the authority's surfaces, into
+// WalkableGround. The World generates until they are in; a map or a surface that fails keeps it generating, and MapLoad
+// says why. Only the boxes and the surfaces reach the worker and the handles go once they are copied: the World never
+// keeps the map's faces.
 K::SystemResult LoadArena(K::Res<WA::AssetRequests> requests, K::Res<WA::AssetView> view, K::ResMut<ArenaLoading> loading,
                           K::ResMut<MapLoad> load, K::ResMut<GameRules> rules, K::ResMut<MatchInfo> info,
-                          K::ResMut<O::WorldGeneration> generation, K::CommandsFor<K::Inserts<P::Collider>, K::Removes<>> walls) {
+                          K::ResMut<O::WorldGeneration> generation, K::ResMut<WalkableGround> ground,
+                          K::CommandsFor<K::Inserts<P::Collider>, K::Removes<>> walls) {
     const MapStage stage = load.Read().stage;
     if (stage == MapStage::Done) return {};
     // Every frame but the one the map is done in holds the generation.
@@ -2187,12 +2245,16 @@ K::SystemResult LoadArena(K::Res<WA::AssetRequests> requests, K::Res<WA::AssetVi
     ArenaLoading& arena = loading.Get();
     const auto fail = [&](std::string why) {
         arena.handle = {};
+        arena.surfaceHandles.clear();
         MapLoad& now = load.Get();
         now.stage = MapStage::Failed;
         now.failure = std::move(why);
     };
     if (stage == MapStage::Reading) {
-        if (arena.handle.Id().Empty()) arena.handle = requests->Load<VM::VoxelMapAsset>(AS::AssetId(arena.map));
+        if (arena.handle.Id().Empty()) {
+            arena.handle = requests->Load<VM::VoxelMapAsset>(AS::AssetId(arena.map));
+            for (const std::string& id : arena.surfaces) arena.surfaceHandles.push_back(requests->Load<Nav::NavMeshAsset>(AS::AssetId(id)));
+        }
         const MapReading reading = ReadMap(*view, arena.handle);
         if (!reading.failure.empty()) {
             fail(arena.map + ": " + reading.failure);
@@ -2203,19 +2265,27 @@ K::SystemResult LoadArena(K::Res<WA::AssetRequests> requests, K::Res<WA::AssetVi
             load->total = reading.total;
         }
         if (!reading.complete) return hold();
+        auto surfaces = ReadSurfaces(*view, arena, reading.index->textSha256);
+        if (!surfaces) {
+            fail(surfaces.error());
+            return hold();
+        }
+        if (!*surfaces) return hold();
         data::ArenaMap boxes = data::CopyMapPart(*reading.index, reading.regions, data::MapPart::Walls);
         arena.handle = {};
-        arena.walls = WorkerTask<WallsBuilt>::Start(arena.jobs, [boxes = std::move(boxes)] { return P::BoxSet::Build(data::MapColliders(boxes)); });
+        arena.surfaceHandles.clear();
+        arena.ground = WorkerTask<GroundResult>::Start(
+            arena.jobs, [boxes = std::move(boxes), texts = std::move(**surfaces)] { return BuildGround(boxes, texts); });
         load->stage = MapStage::Building;
         return hold();
     }
-    std::optional<WallsBuilt> built = arena.walls.Take();
+    std::optional<GroundResult> built = arena.ground.Take();
     if (!built) return hold();
     if (!*built) {
-        fail(arena.map + ": the walls do not build: " + Base::Describe(built->error()));
+        fail(arena.map + ": " + built->error());
         return hold();
     }
-    P::BoxSet boxes = std::move(**built);
+    P::BoxSet boxes = std::move((*built)->walls);
     if (auto inside = SpawnInWall(rules.Read().arena, rules.Read().characters.Player().bodySize, boxes)) {
         fail(std::move(*inside));
         return hold();
@@ -2224,6 +2294,7 @@ K::SystemResult LoadArena(K::Res<WA::AssetRequests> requests, K::Res<WA::AssetVi
     rules->wallsDigest = digest;
     if (arena.announce) info->wallsDigest = digest;
     walls.Insert(kArenaEntity, P::Collider{P::Shape{std::move(boxes)}});
+    ground->surfaces = std::move((*built)->surfaces);
     load->stage = MapStage::Done;
     return {};
 }
@@ -2558,6 +2629,14 @@ void ConfigureGame(O::ProductSetup& setup) {
     }
     if (auto region = registry->template Register<VM::VoxelRegionLoader>(); !region) {
         setup.Report("LoaderRefused", "the voxel_region loader was refused: " + Base::Describe(region.error()));
+        return;
+    }
+    if (auto surface = registry->template Register<Nav::NavMeshLoader>(); !surface) {
+        setup.Report("LoaderRefused", "the nav_mesh loader was refused: " + Base::Describe(surface.error()));
+        return;
+    }
+    if (auto tile = registry->template Register<Nav::NavTileLoader>(); !tile) {
+        setup.Report("LoaderRefused", "the nav_tile loader was refused: " + Base::Describe(tile.error()));
     }
 }
 
@@ -2716,6 +2795,7 @@ void BuildWorld(O::WorldSetup& setup, const WorldOptions& options, const WorldEn
     r.Resource<SeatedPlayers>({.name = "SeatedPlayers"});
     r.Resource<MapLoad>({.name = "MapLoad"});
     r.Resource<ArenaLoading>({.name = "ArenaLoading"});
+    r.Resource<WalkableGround>({.name = "WalkableGround"});
     r.Resource<ContentMismatch>({.name = "ContentMismatch"});
     r.Resource<LocalSpawn>({.name = "LocalSpawn"});
     r.Resource<LocalStart>({.name = "LocalStart"});
@@ -2942,7 +3022,12 @@ void BuildWorld(O::WorldSetup& setup, const WorldOptions& options, const WorldEn
         }
         world.SetResource(std::move(seated));
         world.SetResource(MapLoad{});
-        world.SetResource(ArenaLoading{.map = arena.map, .announce = end != WorldEnd::Client, .jobs = options.jobs});
+        const bool walked = end != WorldEnd::Client && arena.nav;
+        world.SetResource(ArenaLoading{.map = arena.map,
+                                       .announce = end != WorldEnd::Client,
+                                       .jobs = options.jobs,
+                                       .surfaces = walked ? arena.nav->surfaces : std::vector<std::string>{}});
+        world.SetResource(WalkableGround{});
         world.SetResource(ContentMismatch{});
         world.SetResource(LocalSpawn{options.spawn, options.start});
         world.SetResource(LocalStart{});
