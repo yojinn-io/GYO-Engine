@@ -3920,9 +3920,14 @@ TEST_CASE("a record's rows change it: a range, a row more and one less, another 
     CHECK(HowOften("何も出ない") == 1);
     on.Give(what, "tablecrate");
     CHECK(on.Holds(R"({"weight":60,"table":"crate"})"));
+    on.Press({"pools", "0", "entries", "###field.back"});
+    CHECK(on.Text() == before);
+    on.Give(what, "itemnailer");
+    on.Give(what, "itemnails"); // it has the count again that it had
+    CHECK(on.Text() == before);
     on.Press({"pools", "0", "entries", "3", "###field.remove"});
     on.Give(what, "nothingtrue");
-    CHECK(on.Holds(R"({"weight":60,"nothing":true})"));
+    CHECK(on.Holds(R"("nothing":true})"));
     on.Press({"pools", "0", "entries", "###field.back"});
     CHECK(on.Text() == before);
 
@@ -4351,6 +4356,14 @@ TEST_CASE("a chance that cannot be is said under its row, and what was typed on 
     type("61");
     CHECK_FALSE(Says("にはできません"));
     CHECK(Says("{ 61% }"));
+    on.user.Enter(on.At({"pools", "0", "entries", "0", "##chance"}), "0");
+    CHECK(Says("0% にはできません"));
+    on.user.Tap(KeyCode::Escape);
+    on.user.Settle();
+    CHECK_FALSE(Says("にはできません"));
+    CHECK(Says("{ 61% }"));
+    type("1e-320");
+    CHECK(Says("この確率にすると、重みが大きくなりすぎます"));
     type("0");
     on.Go("loot/kit.json");
     CHECK_FALSE(Says("にはできません"));
@@ -4437,8 +4450,30 @@ TEST_CASE("the weights are shown when they are asked for, and go back as weights
     CHECK_FALSE(Says("元の比率のまま")); // they gave nothing
     on.Press({"pools", "0", "entries", "0", "###field.back"});
     CHECK(on.Text() == before);
+    // One that is none on the way to one that is, is typed on.
+    on.user.Enter(on.At({"pools", "0", "entries", "0", "##weight"}), "05");
+    on.user.Tap(KeyCode::Enter);
+    on.user.Settle();
+    CHECK(on.Holds(R"([{"weight":5,"item":"nails")"));
+    on.user.Command(KeyCode::Z);
+    CHECK(on.Text() == before);
     on.Press({"pools", "0", "entries", "###weights"});
     CHECK(Says("{ 60% }"));
+}
+
+TEST_CASE("a weight that is wrong is mended where it is, digit by digit") {
+    const auto root = MakeTownWithData("window-weight-wrong");
+    WriteFile(ContentFolder(root) / "loot/kit.json", R"({"version": 1, "id": "kit", "pools": [{"rolls": [1, 1], "entries": [
+        {"weight": 0, "item": "nailer", "rounds": [1, 1]}, {"weight": 65, "nothing": true}]}]})");
+    OnRecord on(root, "loot/kit.json");
+    CHECK(Says("重みを直してください"));
+    on.user.Enter(on.At({"pools", "0", "entries", "0", "##weight"}), "35");
+    on.user.Tap(KeyCode::Enter);
+    on.user.Settle();
+    CHECK(on.Chances() == std::vector<double>{0.35, 0.65});
+    CHECK_FALSE(Says("重みを直してください"));
+    on.Press({"pools", "0", "entries", "###weights"});
+    CHECK(Says("{ 35% }"));
 }
 
 TEST_CASE("the records of a kind are side by side with all their numbers, changed there and taken back there") {
@@ -4516,6 +4551,37 @@ TEST_CASE("the records of a kind are side by side with all their numbers, change
     CHECK(saved.find("\"cooldown_seconds\": 0.16666666666666666") != std::string::npos);
     CHECK_FALSE(Says("元 "));
 
+}
+
+TEST_CASE("in the table one cell is left for another at once, and a new step ends what could be brought again") {
+    const auto root = MakeTownWithData("window-table-steps");
+    OnRecord on(root, "weapons/weapons.json");
+    data::gui::DataWindow& data = DataOf(on.user);
+    const auto damage = [](const std::string& path) { return Widget{"page", "weapons", "records", path, "rules.shot_damage", "##value"}; };
+    const auto text = [&](const std::string& path) { return data.Document().All().EntryAt(path)->content->Text(); };
+    const std::string kNailer = "weapons/nailer/weapon.json";
+    const std::string kHands = "weapons/hands/weapon.json";
+    const std::string nailer = text(kNailer);
+    const std::string hands = text(kHands);
+    CHECK(HowOften("nailer") == 1); // what tells it from another of its name
+    on.user.Enter(damage(kNailer), "24");
+    on.user.Enter(damage(kHands), "7");
+    on.user.Tap(KeyCode::Escape);
+    on.user.Settle();
+    CHECK(text(kNailer).find("\"shot_damage\":24") != std::string::npos);
+    CHECK(text(kHands) == hands);
+    CHECK(HowOften("未保存") == 1);
+
+    on.user.Command(KeyCode::Z);
+    CHECK(text(kNailer) == nailer);
+    CHECK(data.CanRedo());
+    on.user.Enter(damage(kHands), "7");
+    on.user.Tap(KeyCode::Enter);
+    on.user.Settle();
+    CHECK_FALSE(data.CanRedo()); // whichever record's it was
+    on.user.Command(KeyCode::Z);
+    CHECK(text(kHands) == hands);
+    CHECK_FALSE(data.CanUndo());
 }
 
 TEST_CASE("a click on a column's name sorts by it, the largest first; a row that is changed stays until that ends") {

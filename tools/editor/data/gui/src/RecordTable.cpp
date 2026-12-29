@@ -89,21 +89,6 @@ void Header(const std::vector<std::string>& lines, const bool isName) {
     }
 }
 
-// One cell may be left in the very frame another is taken hold of. Of two records it is the other one's change that goes on.
-void Together(RecordTable::Asked& asked, const Entry& entry, Gui::FieldEdits edits) {
-    const bool isUsed = !edits.made.empty() || edits.goesOn;
-    if (!isUsed && !edits.hasEnded && !edits.isGivenUp) return;
-    if (asked.edited == &entry) {
-        std::ranges::move(edits.made, std::back_inserter(asked.edits.made));
-        asked.edits.goesOn |= edits.goesOn;
-        asked.edits.hasEnded |= edits.hasEnded;
-        asked.edits.isGivenUp |= edits.isGivenUp;
-    } else if (asked.edited == nullptr || isUsed) {
-        asked.edited = &entry;
-        asked.edits = std::move(edits);
-    }
-}
-
 } // namespace
 
 std::vector<RecordTable::Column> RecordTable::ColumnsOf(const RecordKind& kind) {
@@ -143,7 +128,12 @@ RecordTable::Asked RecordTable::Draw(const Gui::Speech& speech, const Shown& sho
     for (const auto& name : names) lines = std::max(lines, name.size());
 
     float widestTitle = 100;
-    for (const Entry& entry : *entries) widestTitle = std::max(widestTitle, ImGui::CalcTextSize(shown.now.TitleOf(entry).c_str()).x);
+    for (const Entry& entry : *entries) {
+        ImGui::PushFont(nullptr, Gui::kSmallSize);
+        const float below = ImGui::CalcTextSize((IdOf(entry) + " " + shown.stateOf(entry.path)).c_str()).x;
+        ImGui::PopFont();
+        widestTitle = std::max({widestTitle, ImGui::CalcTextSize(shown.now.TitleOf(entry).c_str()).x, below});
+    }
     std::vector<float> widths{std::min(widestTitle + kBesideName, 260.0F)};
     for (std::size_t i = 1; i < names.size(); ++i) widths.push_back(std::max(WidthOf(names[i]) + kBesideName, kNarrowest));
     const float wide = std::accumulate(widths.begin(), widths.end(), 2 * kAroundCell * static_cast<float>(widths.size()));
@@ -164,7 +154,7 @@ RecordTable::Asked RecordTable::Draw(const Gui::Speech& speech, const Shown& sho
         // What ImGui's menu of the columns calls them is in one line.
         ImGui::TableSetupColumn(names.front().front().c_str(), ImGuiTableColumnFlags_WidthFixed | ImGuiTableColumnFlags_NoHide, widths.front());
         for (std::size_t i = 0; i < columns.size(); ++i) {
-            ImGui::TableSetupColumn(LabelOf(speech, *columns[i].field).c_str(), ImGuiTableColumnFlags_WidthFixed | ImGuiTableColumnFlags_PreferSortDescending, widths[i + 1]);
+            ImGui::TableSetupColumn((LabelOf(speech, *columns[i].field) + "###" + columns[i].member).c_str(), ImGuiTableColumnFlags_WidthFixed | ImGuiTableColumnFlags_PreferSortDescending, widths[i + 1]);
         }
         ImGui::TableNextRow(ImGuiTableRowFlags_Headers, headerHigh);
         for (std::size_t i = 0; i < names.size(); ++i) {
@@ -185,12 +175,14 @@ RecordTable::Asked RecordTable::Draw(const Gui::Speech& speech, const Shown& sho
             ImGui::TableNextColumn();
             const std::string title = shown.now.TitleOf(*entry);
             ImGui::AlignTextToFramePadding();
-            if (ImGui::Selectable((title + "###go").c_str())) asked.goesTo = entry;
-            if (!entry->id.empty() && entry->id != title) {
-                ImGui::PushFont(nullptr, Gui::kSmallSize);
-                Gui::Colored(color::kMuted, entry->id);
-                ImGui::PopFont();
+            if (ImGui::Selectable((title + "###go").c_str())) asked.goesTo = path;
+            ImGui::PushFont(nullptr, Gui::kSmallSize);
+            Gui::Colored(color::kMuted, IdOf(*entry) != title ? IdOf(*entry) : std::string());
+            if (const std::string state = shown.stateOf(path); !state.empty()) {
+                ImGui::SameLine();
+                Gui::Colored(color::kWarning, state);
             }
+            ImGui::PopFont();
             for (const Column& column : columns) {
                 if (!ImGui::TableNextColumn() || !entry->content) continue;
                 ImGui::PushID(column.member.c_str());
@@ -198,7 +190,7 @@ RecordTable::Asked RecordTable::Draw(const Gui::Speech& speech, const Shown& sho
                 Gui::FieldEdits edits = Gui::DrawCell(speech, {.field = *column.field, .member = column.member, .thing = {entry->content->Root(), before}, .problems = own});
                 isMissing |= !FindValue(entry->content->Root(), column.member);
                 ImGui::PopID();
-                Together(asked, *entry, std::move(edits));
+                if (!edits.made.empty() || edits.goesOn || edits.hasEnded || edits.isGivenUp) asked.edits.emplace_back(*entry, std::move(edits));
             }
             ImGui::PopID();
         }
@@ -207,6 +199,7 @@ RecordTable::Asked RecordTable::Draw(const Gui::Speech& speech, const Shown& sho
     ImGui::PopStyleColor();
     ImGui::PopStyleVar();
     ImGui::PopID();
+    std::ranges::stable_partition(asked.edits, [](const auto& one) { return !one.second.goesOn; });
     if (isMissing) Gui::ColoredWrapped(color::kMuted, speech("data.not_there"));
     return asked;
 }

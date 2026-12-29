@@ -10,6 +10,7 @@
 #include <misc/cpp/imgui_stdlib.h>
 
 #include <algorithm>
+#include <cstdlib>
 #include <iterator>
 #include <utility>
 
@@ -25,7 +26,11 @@ namespace {
 // How long nothing changes before the game is asked, in seconds.
 constexpr float kStill = 1.0F;
 
-const std::string& IdOf(const Entry& entry) { return entry.id.empty() ? entry.name : entry.id; }
+// "pools[0].entries[2]": the list, and which one in it.
+std::pair<std::string, std::size_t> ListAndRow(const std::string& member) {
+    const std::size_t at = member.rfind('[');
+    return {member.substr(0, at), std::stoul(member.substr(at + 1))};
+}
 
 bool HasChances(const std::vector<Field>& fields) {
     return std::ranges::any_of(fields, [](const Field& field) { return !field.chances.empty() || HasChances(field.fields); });
@@ -182,9 +187,11 @@ std::string DataWindow::RedoneIn() const {
     return first != done->second.end() ? first->path : std::string();
 }
 
-void DataWindow::DoneOnPage(const std::string& path) {
-    const std::string& index = ShownKind().index;
-    pageSteps_[index].push_back({path, Document().StepOf(path)});
+void DataWindow::DoneOnPage(const std::string& index, const std::string& path) {
+    std::vector<PageStep>& done = pageSteps_[index];
+    // What was taken back is not brought again after another step, whichever file's it is.
+    std::erase_if(done, [&](const PageStep& one) { return Document().StepOf(one.path) < one.step; });
+    done.push_back({path, Document().StepOf(path)});
 }
 
 void DataWindow::Undo() {
@@ -234,7 +241,7 @@ std::string DataWindow::Do(const Entry& entry, const Gui::FieldEdits::Edit& edit
     case Act::AddRow:
         return Do(op::kAddRow, entry, [&](Json::Writer& writer) {
             writer.Key(arg::kList);
-            writer.String(member.substr(0, member.rfind('[')));
+            writer.String(ListAndRow(edit.member).first);
             writer.Key(arg::kValue);
             writer.String(value);
         });
@@ -248,7 +255,7 @@ std::string DataWindow::Do(const Entry& entry, const Gui::FieldEdits::Edit& edit
             writer.Key(arg::kRow);
             writer.String(member);
             writer.Key(arg::kChance);
-            writer.Double(std::stod(value));
+            writer.Double(std::strtod(value.c_str(), nullptr));
             if (!edit.payer) return;
             writer.Key(arg::kPayer);
             writer.Uint(*edit.payer);
@@ -266,10 +273,11 @@ void DataWindow::EndEdit() {
     const std::uint64_t step = Document().StepOf(path);
     if (step == before) return;
     if (chance_ && chance_->path == path) chance_->step = step;
-    if (IndexOf(editingAt_) != nullptr) pageSteps_[editingAt_].push_back({path, step});
+    if (IndexOf(editingAt_) != nullptr) DoneOnPage(editingAt_, path);
 }
 
 void DataWindow::GiveUpEdit() {
+    refused_.reset();
     if (std::exchange(editing_, {}).empty()) return;
     session_.documents.CancelDrag();
     Changed();
@@ -284,10 +292,9 @@ void DataWindow::Apply(const Entry entry, const Gui::FieldEdits& edits) {
     if (begins) {
         chance_.reset();
         if (edits.made.front().act == Gui::FieldEdits::Act::SetChance) {
-            const std::string& row = edits.made.front().member;
-            const std::string list = row.substr(0, row.rfind('['));
+            const auto [list, row] = ListAndRow(edits.made.front().member);
             const auto before = Document().ChancesOf(entry.path, list);
-            if (before) chance_ = Chance{entry.path, 0, {list, std::stoul(row.substr(row.rfind('[') + 1)), *before}};
+            if (before) chance_ = Chance{entry.path, 0, {list, row, *before}};
         }
         if (const auto begun = session_.documents.BeginDrag(entry.path); !begun) {
             notChanged_ = Base::Describe(begun.error());
@@ -303,7 +310,7 @@ void DataWindow::Apply(const Entry entry, const Gui::FieldEdits& edits) {
             // What was typed on the way to it was not meant.
             GiveUpEdit();
             chance_.reset();
-            refused_ = {edit.member, std::stod(*edit.values.front())};
+            refused_ = {edit.member, std::strtod(edit.values.front()->c_str(), nullptr)};
             return;
         }
         if (begins) GiveUpEdit(); // all of it or nothing
@@ -337,7 +344,7 @@ bool DataWindow::Copy(const Entry& entry) {
         writer.String(newId_);
     });
     if (!notCopied_.empty()) return false;
-    DoneOnPage(index);
+    DoneOnPage(index, index);
     return GoTo(session_.changed);
 }
 
@@ -540,7 +547,7 @@ bool DataWindow::DrawRemove(const Gui::Speech& speech, const Entry& entry, std::
         if (ImGui::Button((speech("data.remove_now") + "###remove_now").c_str())) {
             notRemoved_ = Do(op::kRemove, entry, [](Json::Writer&) {});
             isRemoved = notRemoved_.empty();
-            if (isRemoved) DoneOnPage(ShownKind().index);
+            if (isRemoved) DoneOnPage(ShownKind().index, ShownKind().index);
         }
     }
     if (isRemoved || used) ImGui::CloseCurrentPopup();
@@ -573,9 +580,11 @@ void DataWindow::DrawKind(const Gui::Speech& speech, const RecordKind& kind) {
         if (problem.path == kind.index) Gui::ColoredWrapped(Gui::ColorOf(problem.severity), problem.Message(speech.words, speech.language));
     }
     if (RecordTable::ColumnsOf(kind).empty()) return DrawNames(speech, kind);
-    const auto asked = table_.Draw(speech, {.kind = kind, .now = Document().All(), .saved = Document().OnDisk(), .problems = problems_, .isEdited = !editing_.empty()});
-    if (asked.edited != nullptr) Apply(*asked.edited, asked.edits); // it is no more after this
-    else if (asked.goesTo != nullptr) GoTo(asked.goesTo->path);
+    const auto asked = table_.Draw(speech, {.kind = kind, .now = Document().All(), .saved = Document().OnDisk(), .problems = problems_,
+                                            .stateOf = [&](const std::string& path) { const char* const state = StateOf(path); return state != nullptr ? speech(state) : std::string(); },
+                                            .isEdited = !editing_.empty()});
+    for (const auto& [entry, edits] : asked.edits) Apply(entry, edits);
+    if (!asked.goesTo.empty()) GoTo(asked.goesTo);
 }
 
 const Problem* DataWindow::DrawProblems(const Gui::Speech& speech, const bool saysWhyNot) const {

@@ -92,7 +92,7 @@ private:
     [[nodiscard]] const RecordKind& ShownKind() const { return *Document().All().Kinds().FindRecord(visited_[at_].kind); }
     // The file whose step is taken back or brought again; empty: there is none.
     [[nodiscard]] std::string UndoneIn() const;
-    void DoneOnPage(const std::string& path); // that file's last step, on the kind's page or of its index
+    void DoneOnPage(const std::string& index, const std::string& path); // that file's last step, on the page of that index
     [[nodiscard]] std::string RedoneIn() const;
     [[nodiscard]] std::optional<std::size_t> Next(std::size_t step) const;
     void Step(std::size_t step);

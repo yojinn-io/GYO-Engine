@@ -79,6 +79,11 @@ std::string Percent(const double chance) {
     return Decimals(chance * 100, decimals);
 }
 
+// As far as it is said, or as near as whole weights bring a chance back (data::ChanceError).
+bool LooksSame(const double chance, const double was) {
+    return Percent(chance) == Percent(was) || std::abs(chance - was) <= std::min(0.0005, was / 20);
+}
+
 // Over the text that was just drawn in the middle of the last widget. There is no bold font here.
 void Embolden(const std::string& text) {
     constexpr float kAside = 1; // text is drawn at a whole pixel
@@ -378,6 +383,12 @@ private:
         if (!problem.detail.empty()) ImGui::SetItemTooltip("%s", problem.detail.c_str());
     }
 
+    [[nodiscard]] bool HasChances(const Field& list) const { return shown_.chances && !list.chances.empty() && list.fields.front().type == FieldType::OneOf; }
+    // Whether every row can go back by itself.
+    [[nodiscard]] bool HasSameRows(const Field& list, const Cell& cell) const {
+        return HasChances(list) ? NamesOf(list, cell.now) == NamesOf(list, cell.saved) : IsInPlace(list, cell.now, cell.saved);
+    }
+
     void Row(const Field& field, const std::vector<Cell>& cells, const std::string& path, const Head& head) {
         const auto holds = [&](const Cell& one) { return Holds(field, one.now); };
         // What there is to go on from, whichever of them has it.
@@ -392,7 +403,7 @@ private:
         const bool isOpen = std::ranges::all_of(cells, holds) && (isGroup || isOneOf || (isList && !mixed_));
         const auto isChanged = [](const Cell& one) { return one.isInFile && !IsSame(one.now, one.saved); };
         const auto isChangedHere = [&](const Cell& one) {
-            const bool isInside = isOpen && (isGroup || (isList ? IsInPlace(field, one.now, one.saved) : CaseOf(field, one.now) == CaseOf(field, one.saved)));
+            const bool isInside = isOpen && (isGroup || (isList ? HasSameRows(field, one) : CaseOf(field, one.now) == CaseOf(field, one.saved)));
             return isChanged(one) && !isInside;
         };
         const bool isFixed = path == shown_.idField;
@@ -448,7 +459,7 @@ private:
             drawButtons();
             sayProblems();
             ImGui::Indent(kGroupIndent);
-            if (isList && shown_.chances && !field.chances.empty() && field.fields.front().type == FieldType::OneOf) ChanceList(field, cells.front(), path);
+            if (isList && HasChances(field)) ChanceList(field, cells.front(), path);
             else if (isList) List(field, cells, path);
             else Draw(isOneOf ? RowsOfCase(field, cells) : Rows{All(field.fields)}, cells, path);
             ImGui::Unindent(kGroupIndent);
@@ -525,6 +536,12 @@ private:
         float right = 0;
     };
 
+    // The rows the file has.
+    struct Before final {
+        std::vector<Json::Value> rows;
+        std::vector<std::string> names;
+    };
+
     // What a row says beside its chance and what it gives.
     struct Beside final {
         std::vector<const Field*> all;
@@ -537,22 +554,29 @@ private:
         const std::vector<Json::Value> rows = RowsOf(cell.now);
         const auto now = ChancesOf(field, cell.now);
         if (!now) ColoredWrapped(color::kError, speech_("field.bad_weights"));
-        if (!now || std::ranges::any_of(rows, [&](const Json::Value& row) { return CaseOf(of, row) == nullptr; })) return List(field, {cell}, path);
+        const auto isRow = [&](const Json::Value& row) { return CaseOf(of, row) != nullptr && Holds(WeightOf(field), row.AsObject()->Find(field.chances)); };
+        if (!std::ranges::all_of(rows, isRow)) return List(field, {cell}, path);
 
         const auto was = cell.isInFile ? ChancesOf(field, cell.saved) : std::nullopt;
-        const std::vector<Json::Value> saved = was ? RowsOf(cell.saved) : std::vector<Json::Value>{};
+        const Before before = cell.isInFile ? Before{RowsOf(cell.saved), NamesOf(field, cell.saved)} : Before{};
         const std::vector<std::string> names = NamesOf(field, cell.now);
-        const auto places = PlacesIn(was ? NamesOf(field, cell.saved) : std::vector<std::string>{}, names);
+        const auto places = PlacesIn(before.names, names);
         std::vector<Beside> beside;
         for (const Json::Value& row : rows) beside.push_back(BesideOf(field, row));
         const Columns columns = ColumnsOf(of, rows, beside);
 
         bool& showsWeights = *ImGui::GetStateStorage()->GetBoolRef(ImGui::GetID("weights"), false);
+        // They stay when none is wrong any more: the one that was is still being typed.
+        if (!now) showsWeights = true;
         const std::string weights = speech_("field.weights");
         const std::string heading = showsWeights ? speech_(WeightOf(field).label) : speech_("field.chance");
         const float switchAt = columns.right - ButtonWidth(weights) - ImGui::GetFrameHeight();
         const bool isRoom = columns.chance + ImGui::CalcTextSize(heading.c_str()).x + ImGui::GetStyle().ItemSpacing.x <= switchAt;
-        const auto drawSwitch = [&] { ImGui::Checkbox((weights + "###weights").c_str(), &showsWeights); };
+        const auto drawSwitch = [&] {
+            ImGui::BeginDisabled(!now);
+            ImGui::Checkbox((weights + "###weights").c_str(), &showsWeights);
+            ImGui::EndDisabled();
+        };
         if (!isRoom) drawSwitch(); // above it
         ImGui::AlignTextToFramePadding();
         ImGui::SetCursorPosX(columns.chance);
@@ -565,20 +589,21 @@ private:
         bool isMoved = false;
         for (std::size_t i = 0; i < rows.size(); ++i) {
             const std::string place = detail::JoinPlace(path, i);
-            const auto its = places[i] ? std::optional((*was)[*places[i]]) : std::nullopt;
-            isMoved |= its && Percent(*its) != Percent((*now)[i]);
+            const Value itsRow = places[i] ? Value(before.rows[*places[i]]) : std::nullopt;
+            const auto its = was && places[i] ? std::optional((*was)[*places[i]]) : std::nullopt;
+            isMoved |= now && its && !LooksSame((*now)[i], *its);
             ImGui::PushID(std::to_string(i).c_str());
             ImGui::Separator();
-            WhatItGives(field, rows[i], names, columns, place, was && !places[i]);
-            if (beside[i].isPlain && columns.besideWide > 0 && !beside[i].all.empty()) InLine(*beside[i].all.front(), rows[i], places[i] ? Value(saved[*places[i]]) : std::nullopt, columns, place);
-            if (showsWeights) Weight(field, rows[i], places[i] ? Value(saved[*places[i]]) : std::nullopt, columns, place);
+            WhatItGives(field, rows[i], names, before, columns, place, cell.isInFile && !places[i]);
+            if (beside[i].isPlain && columns.besideWide > 0 && !beside[i].all.empty()) InLine(*beside[i].all.front(), rows[i], itsRow, columns, place);
+            if (showsWeights) Weight(field, rows[i], itsRow, columns, place);
             else Chance((*now)[i], its, rows.size(), columns, place);
-            Bar((*now)[i], its, columns, IsLast(path, i));
+            if (now) Bar((*now)[i], its, columns, IsLast(path, i));
             ImGui::SameLine(columns.right - ImGui::GetFrameHeight());
             if (IconButton("close", speech_("field.remove"), "###field.remove")) edits.made.push_back({place, Everyones("null"), FieldEdits::Act::RemoveRow});
             if (IsWithin(shown_.reveal, place)) ImGui::SetScrollHereY();
             if (!beside[i].isPlain || (columns.besideWide == 0 && !beside[i].all.empty())) {
-                const Cell row{rows[i], places[i] ? Value(saved[*places[i]]) : std::nullopt, places[i].has_value()};
+                const Cell row{rows[i], itsRow, places[i].has_value()};
                 Rows under = RowsOfCase(of, {row});
                 under.unsaid = {&WeightOf(field), NamedBy(of, rows[i])};
                 ImGui::Indent(kGroupIndent);
@@ -598,10 +623,10 @@ private:
         }
         ImGui::Separator();
         const auto start = StartOf(of);
-        ImGui::BeginDisabled(!start);
+        ImGui::BeginDisabled(!start || !now); // a wrong weight can make no room
         if (ImGui::Button(AddsOne(of).c_str())) ImGui::OpenPopup("add");
         ImGui::EndDisabled();
-        if (const auto row = start ? Chosen("add", of, *start, names) : std::nullopt) {
+        if (const auto row = start ? Chosen("add", field, *start, names, before) : std::nullopt) {
             edits.made.push_back({detail::JoinPlace(path, rows.size()), Everyones(*row), FieldEdits::Act::AddRow});
         }
         if (isMoved && !showsWeights) {
@@ -610,7 +635,7 @@ private:
             ImGui::SetCursorPosX(std::max(ImGui::GetCursorPosX(), columns.right - ImGui::CalcTextSize(line.c_str()).x));
             Colored(color::kMuted, line);
         }
-        WhoGave(of, rows, *now, columns, path);
+        if (now) WhoGave(of, rows, *now, columns, path);
     }
 
     [[nodiscard]] bool IsLast(const std::string& path, const std::size_t row) const {
@@ -681,7 +706,8 @@ private:
         return columns;
     }
 
-    void WhatItGives(const Field& list, const Json::Value& row, const std::vector<std::string>& names, const Columns& columns, const std::string& place, const bool isNew) {
+    void WhatItGives(const Field& list, const Json::Value& row, const std::vector<std::string>& names, const Before& before, const Columns& columns, const std::string& place,
+                     const bool isNew) {
         const Field& of = list.fields.front();
         const Field& by = *NamedBy(of, row);
         const float inner = ImGui::GetStyle().ItemInnerSpacing.x;
@@ -695,7 +721,7 @@ private:
         if (ImGui::Selectable((name + "###what").c_str(), false, ImGuiSelectableFlags_None, {wide, ImGui::GetFrameHeight()})) ImGui::OpenPopup("another");
         ImGui::PopStyleVar();
         ImGui::SetItemTooltip("%s", speech_("field.give_another").c_str());
-        if (const auto another = Chosen("another", of, detail::TextOf(row), names)) Change(place, *another);
+        if (const auto another = Chosen("another", list, detail::TextOf(row), names, before)) Change(place, *another);
         if (isNew) {
             ImGui::SameLine(0, inner);
             Colored(color::kWarning, isNewSaid);
@@ -748,7 +774,7 @@ private:
         Followed();
         ImGui::EndDisabled();
         if (moved && std::isfinite(shown)) give((ImGui::IsMouseDown(ImGuiMouseButton_Left) ? std::round(shown * 10) / 10 : shown) / 100);
-        if (!was || Percent(*was) == says) return;
+        if (!was || LooksSame(chance, *was)) return;
         if (!isTyped) Embolden(says + "%");
         if (GoesBack(Percent(*was) + "%", size > 1 && *was < 1, columns)) give(*was);
     }
@@ -776,7 +802,7 @@ private:
         };
         fill(1, color::kSoft);
         fill(chance, isLast ? color::kBlue : kFull);
-        if (was && Percent(*was) != Percent(chance)) {
+        if (was && !LooksSame(chance, *was)) {
             const float line = at.x + columns.barWide * static_cast<float>(*was);
             list.AddRectFilled({line - 1.5F, middle - kHigh}, {line + 1.5F, middle + kHigh}, color::kInk);
         }
@@ -788,7 +814,7 @@ private:
         const auto& last = shown_.chances->last;
         if (!last || last->list != path || last->before.size() != now.size() || last->row >= now.size()) return;
         const double change = now[last->row] - last->before[last->row];
-        if (Percent(now[last->row]) == Percent(last->before[last->row])) return;
+        if (LooksSame(now[last->row], last->before[last->row])) return;
         const bool isTaken = change > 0;
         const auto isNothing = [&](const Json::Value& row) { return NamedBy(of, row)->type == FieldType::Mark; };
         const auto payer = static_cast<std::size_t>(std::ranges::find_if(rows, isNothing) - rows.begin());
@@ -813,7 +839,8 @@ private:
     }
 
     // What a row may give, of all cases, but not what one gives already: that row, made from this one, once it is chosen.
-    std::optional<std::string> Chosen(const char* const popup, const Field& of, const std::string& from, const std::vector<std::string>& taken) {
+    std::optional<std::string> Chosen(const char* const popup, const Field& list, const std::string& from, const std::vector<std::string>& taken, const Before& before) {
+        const Field& of = list.fields.front();
         ImGui::SetNextWindowSizeConstraints({320, 0}, {420, 380});
         if (!ImGui::BeginPopup(popup)) return std::nullopt;
         const bool isEntered = PartTyped();
@@ -832,7 +859,7 @@ private:
                     ImGui::SameLine();
                     Colored(color::kMuted, value);
                 }
-                if (isIt) chosen = RowAs(of, from, one, json);
+                if (isIt) chosen = RowAs(list, from, one, json, before);
             }
         }
         if (chosen) ImGui::CloseCurrentPopup();
@@ -841,8 +868,15 @@ private:
     }
 
     // A row that gives this in place of what it gave, with what goes with that.
-    [[nodiscard]] std::optional<std::string> RowAs(const Field& of, const std::string& from, const Case& to, const std::string& value) const {
+    [[nodiscard]] std::optional<std::string> RowAs(const Field& list, const std::string& from, const Case& to, const std::string& value, const Before& before) const {
+        const Field& of = list.fields.front();
         const auto row = Json::Parse(from);
+        // As it is in the file again, it has what it had there, but for its chance.
+        if (const auto there = std::ranges::find(before.names, to.by + value); there != before.names.end()) {
+            const auto weight = row->Root().AsObject()->Find(list.chances);
+            return *detail::WithMember(TextOf(before.rows[static_cast<std::size_t>(there - before.names.begin())]), list.chances,
+                                       weight ? std::optional<std::string>(TextOf(weight)) : std::nullopt);
+        }
         auto text = CaseOf(of, row->Root()) == &to ? std::optional(from) : AsCase(of, row->Root(), to, shown_.lists, shown_.referred.at);
         if (!text) return std::nullopt;
         const auto change = [&](const std::string& member, const std::string& is) {
