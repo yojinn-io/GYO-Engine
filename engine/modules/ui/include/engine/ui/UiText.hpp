@@ -40,6 +40,9 @@ public:
     [[nodiscard]] Text::TextResult<void> AddFallbackFont(std::string id, const Text::FontData& data,
                                                          std::uint32_t faceIndex = 0);
     [[nodiscard]] bool HasFont(std::string_view id) const;
+    // Grows each time a font is added or joins the fallback order: a picture made at the same revision of the same
+    // UiText (Id) found the same fonts.
+    [[nodiscard]] std::uint64_t FontRevision() const noexcept { return fonts_.size() + fallbackRevision_; }
 
     // The layout of utf8 in the font id at sizePx pixels per em. Without maxWidth its lines break only at mandatory
     // breaks and each is aligned within the widest; with it they also break to fit maxWidth pixels and each is aligned
@@ -54,7 +57,9 @@ public:
 
     [[nodiscard]] const Text::GlyphAtlas& Atlas() const noexcept { return atlas_; }
 
-    // Forgets the layouts no Layout call asked for since the previous EndFrame.
+    // Forgets the layouts asked for longest ago once more than a fixed number are held; never one asked for since the
+    // previous EndFrame. The rest stay: a UI drawn again from its last picture asks for none of its texts, and wants
+    // them back once one of them changes.
     void EndFrame();
 
     // Which UiText this is: unique per process, kept by a move. A renderer that caches the atlas's pages keys them by
@@ -79,7 +84,8 @@ private:
     };
     struct Entry {
         Text::TextLayout layout;
-        bool used = true;
+        // The frame (frame_) that last asked for it.
+        std::uint64_t used = 0;
     };
 
     std::uint64_t id_ = 0;
@@ -90,6 +96,8 @@ private:
     // One more each time fallbacks_ changes; never less.
     std::uint64_t fallbackRevision_ = 0;
     std::map<Key, Entry> layouts_;
+    // The EndFrame calls so far.
+    std::uint64_t frame_ = 0;
 };
 
 } // namespace GYO::Engine::Ui
