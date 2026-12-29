@@ -308,6 +308,11 @@ TEST_CASE("PvP sky course: the shipped black hole grows from the start until it 
     constexpr double kFrame = 1.0 / 60.0;
     constexpr double kFactor = 1.3;
     constexpr double kUnseen = 0.5;
+    // What is seen as sudden: every frame can keep to its factor, and a second still be 170 times as fast as the one before. So
+    // half a second is held against the half second before it, too. The number goes with the curve the user has yet to choose:
+    // today's is 53.3 times (this holds it only where it is), one that starts 5 s before the limit 1.41, 12 s before it 1.18.
+    constexpr double kSuddenly = 54.0;
+    constexpr std::size_t kHalfSecond = 30;
     // Ever faster, or nearly: a little slower than it has been, over many seconds, is not seen as standing still.
     constexpr double kSlowest = 0.85;
     const double after = sky->afterLimit->seconds;
@@ -318,6 +323,8 @@ TEST_CASE("PvP sky course: the shipped black hole grows from the start until it 
         double size = NumbersAt(sky->course, sky->afterLimit, 0.0F, limit)[radius].values[0];
         CHECK_MESSAGE(size == 0.0, "[pvp-course-shipped-hole] none at the start");
         std::optional<double> speed;
+        std::vector<double> sizes{size};
+        double sudden = -1e9;
         double least = 1e9;
         double jump = -1e9;
         double slowest = 1.0;
@@ -331,9 +338,15 @@ TEST_CASE("PvP sky course: the shipped black hole grows from the start until it 
             slowest = std::min(slowest, grows / fastest);
             size = now;
             speed = grows;
+            sizes.push_back(now);
+            if (sizes.size() <= 2 * kHalfSecond) continue;
+            const double middle = sizes[sizes.size() - 1 - kHalfSecond];
+            const double before = middle - sizes[sizes.size() - 1 - 2 * kHalfSecond];
+            sudden = std::max(sudden, (now - middle - 0.5 * kUnseen) / before);
         }
         CHECK_MESSAGE(least > 0.0, "[pvp-course-shipped-hole] it stops: " << least);
         CHECK_MESSAGE(jump <= kUnseen, "[pvp-course-shipped-hole] it is suddenly faster by " << jump);
+        CHECK_MESSAGE(sudden <= kSuddenly, "[pvp-course-shipped-hole] in half a second it is faster by " << sudden << " times");
         CHECK_MESSAGE(slowest >= kSlowest, "[pvp-course-shipped-hole] it slows down to " << slowest);
         CHECK_MESSAGE(NumbersAt(sky->course, sky->afterLimit, momentAt(covered), limit)[radius].values[0] == 180.0, "[pvp-course-shipped-hole] the whole sky");
 
