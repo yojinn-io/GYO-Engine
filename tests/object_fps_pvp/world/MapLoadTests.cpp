@@ -244,6 +244,19 @@ TEST_CASE("world: a World generates until the surface its monsters walk on is re
     CHECK(surfaces.front().PolygonCount() > 0U);
 }
 
+TEST_CASE("world: a World has every surface its arena names") {
+    const std::size_t arena = ArenaIndex("pvp_training_v1");
+    // One is all that ships: named twice, which only the arena's file may not.
+    auto content = std::make_shared<PW::GameContent>(*ShippedContent());
+    content->arenas[arena].nav.emplace().surfaces = {kNavId, kNavId};
+    auto product = LocalOn(arena, TestJobs(), nullptr, PVP_CONTENT_ROOT, content);
+    UntilSettled(*product);
+    REQUIRE_MESSAGE(LoadOf(*product).stage == PW::MapStage::Done, LoadOf(*product).failure);
+    const auto& surfaces = GameWorld(*product).Resource<PW::WalkableGround>()->surfaces;
+    REQUIRE_MESSAGE(surfaces.size() == 2U, "[mp-nav-every]");
+    CHECK_MESSAGE((surfaces[0].PolygonCount() > 0U && surfaces[0].PolygonCount() == surfaces[1].PolygonCount()), "[mp-nav-every]");
+}
+
 TEST_CASE("world: a surface that is missing, is not one or is another map's fails with its reason, and the World keeps generating") {
     const auto failure = [](const MapCopy& copy) {
         auto product = LocalOn(ArenaIndex("pvp_training_v1"), TestJobs(), nullptr, copy.root.string());
