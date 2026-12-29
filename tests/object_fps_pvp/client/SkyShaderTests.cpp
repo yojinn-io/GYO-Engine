@@ -26,6 +26,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <iterator>
 #include <memory>
 #include <optional>
 #include <string>
@@ -176,7 +177,7 @@ struct ShippedSky final {
                                               {table, R::TextureFilter::Nearest}, {index, R::TextureFilter::Nearest}}) {
             R::TextureDesc desc{picture.Width(), picture.Height(), filter, R::TextureFormat::Rgba8Unorm};
             desc.levels = picture.LevelCount();
-            material.textures.push_back(textures.Create(desc, {picture.Pixels().begin(), picture.Pixels().end()}));
+            material.textures.push_back(textures.Create(desc, {picture.Bytes().begin(), picture.Bytes().end()}));
         }
     }
 
@@ -204,7 +205,7 @@ struct ShippedSky final {
         const std::size_t count = passes.size();
         const R::TargetSize size{kColumns * kSide, (static_cast<std::uint32_t>(count) + kColumns - 1) / kColumns * kSide};
         R::RenderCommands commands;
-        commands.passes = std::move(passes);
+        commands.passes.assign(std::make_move_iterator(passes.begin()), std::make_move_iterator(passes.end()));
         G::FrameTally tally;
         R::RenderFrameReceipt receipt;
         const auto image = (*device)->Capture(textures.Pending(), {}, commands, shaders, size, tally, receipt);
@@ -389,8 +390,12 @@ TEST_CASE("sky shader: the eyes open in the hole and nowhere else, look aside un
         }
     }
 
-    // Where a viewer is looked at from: the middle of the eye, a tenth of it wide. The eyes with a blot for a pupil: a
-    // ring's line may cross its middle as it looks aside. Not one that is shut just then, or not yet open.
+    // Where a viewer is looked at from: the middle of the eye, and 0.08 of its half width about it. A pupil there covers
+    // it; a stroke that crosses it does not, but a ring is three strokes side by side: of the eyes that look aside only
+    // those with a blot for a pupil. Not one that is shut just then or not yet open, nor one whose middle is under the pictures.
+    const auto blot = [](const Eye& eye) { return eye.kind == 1 || eye.kind == 4 || eye.kind == 6; };
+    double dark = 0.0;
+    double lit = 1.0;
     for (const double seconds : {-4.0, -3.1, -2.2, -1.3, -0.4, 0.0, 1.25, 1.9, 2.6, 3.3}) {
         CAPTURE(seconds);
         const auto numbers = numbersAt(seconds, 900.0);
@@ -407,16 +412,22 @@ TEST_CASE("sky shader: the eyes open in the hole and nowhere else, look aside un
             const double blink = (43.92 - 2.0 * left) / every + eye.ownX;
             if (eye.open < left || numberOf(numbers, "radius") < 0.8 + away + 1.1 * eye.size + 7.0) continue;
             if (std::abs((blink - std::floor(blink)) * every - 0.12) < 0.1) continue;
-            if (eye.kind != 1 && eye.kind != 4 && eye.kind != 6 && seconds <= 0.0) continue;
+            if (!blot(eye) && seconds <= 0.0) continue;
+            if (std::asin(eye.way.y) / kDegree < -12.0F) continue;
             open.push_back(n);
-            passes.push_back(pass(eye.way, 0.05 * eye.size, passes.size(), drawn));
+            passes.push_back(pass(eye.way, 0.08 * eye.size, passes.size(), drawn));
         }
         REQUIRE_MESSAGE(open.size() >= 3, "[pvp-eyes-seen] " << open.size() << " are open");
         const auto squares = shipped.Draw(std::move(passes));
         for (std::size_t i = 0; i < open.size(); ++i) {
-            if (seconds <= 0.0) CHECK_MESSAGE(red(squares[i]) < 90, "[pvp-eyes-aside] eye " << open[i] << " looks at the viewer: " << int{red(squares[i])});
-            else CHECK_MESSAGE(red(squares[i]) > 90, "[pvp-eyes-at-viewer] eye " << open[i] << " looks past the viewer: " << int{red(squares[i])});
+            double light = 0.0;
+            for (std::size_t at = 0; at < squares[i].size(); at += 4) light += static_cast<double>(M::DecodeSrgb(static_cast<float>(squares[i][at]) / 255.0F)) / (kSide * kSide);
+            if (seconds <= 0.0) dark = std::max(dark, light);
+            else if (blot(eyes[open[i]])) lit = std::min(lit, light);
+            if (seconds <= 0.0) CHECK_MESSAGE(light < 0.5, "[pvp-eyes-aside] eye " << open[i] << " looks at the viewer: " << light);
+            else CHECK_MESSAGE(light > (blot(eyes[open[i]]) ? 0.6 : 0.2), "[pvp-eyes-at-viewer] eye " << open[i] << " looks past the viewer: " << light);
         }
         MESSAGE(seconds << " s: " << open.size() << " eyes");
     }
+    MESSAGE("the lightest middle of one that looks aside " << dark << ", the darkest of one that looks at the viewer " << lit);
 }

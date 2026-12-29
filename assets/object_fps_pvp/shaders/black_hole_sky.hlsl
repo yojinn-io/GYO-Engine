@@ -207,11 +207,11 @@ float EyeLight(float eye, float3 direction, float3 hole, float seconds, float le
     const float between = smoothstep(lower, lower + 0.05f, at.y) * smoothstep(-upper, -upper + 0.05f, -at.y) * step(abs(at.x), 1.0f);
     if (between > 0.0f)
     {
-        // Looking about it looks aside, the pupil clear of the middle: only all at once do they look at the viewer.
+        // Looking about it looks aside, the pupil (0.2 at most) clear of the middle: only all at once do they look at the viewer.
         const float glance = floor(seconds * (0.5f + 0.5f * own.y) + own.x * 7.0f);
         const float way = 2.0f * kPi * frac(own.x * 13.7f + glance * 0.618f);
-        const float aside = cos(way) < 0.0f ? -0.55f + 0.45f * cos(way) : 0.55f + 0.45f * cos(way);
-        const float2 onIris = at - float2(0.30f * aside, 0.055f * sin(way)) * (1.0f - eyes_stare);
+        const float aside = cos(way) < 0.0f ? -0.25f + 0.07f * cos(way) : 0.25f + 0.07f * cos(way);
+        const float2 onIris = at - float2(aside, 0.055f * sin(way)) * (1.0f - eyes_stare);
         if (kind == 2.0f || kind == 5.0f || kind == 7.0f) light = max(light, 0.14f * between);
         if (all(abs(onIris) < 0.5f))
             light = max(light, between * EyePicture(corner, float2(0.5f + onIris.x, 0.5f - onIris.y), min(level + 1.5f, 4.0f)).g);

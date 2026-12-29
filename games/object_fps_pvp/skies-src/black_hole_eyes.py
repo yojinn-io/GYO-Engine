@@ -306,13 +306,13 @@ def index_rows(eyes):
                 across, over = math.degrees(dot(d, right)) / e['size'] * (-1 if e['flip'] else 1), math.degrees(dot(d, up)) / e['size']
                 q = c * across + s * over, -s * across + c * over
                 if (abs(q[0]) < 1.5 + more and -0.85 - more < q[1] < 1.2 + more) or (e['bleeds'] and abs(across) < 0.7 + more and -2.05 - more < over < 0):
-                    owners[y * width + x % width].append(n)
+                    owners[y * width + x % width].append((math.hypot(*q), n))
     rows = []
     for y in range(height):
         row = bytearray()
-        for own in owners[y * width:(y + 1) * width]:       # more than two: the largest
-            own = sorted(own, key=lambda n: -eyes[n]['size'])[:2]
-            row += b''.join(bytes(divmod(n + 1, 256)) for n in own) + bytes(4 - 2 * len(own))
+        for own in owners[y * width:(y + 1) * width]:
+            own = sorted(own)[:2]       # more than two: the ones it is nearest the middle of, so that no eye has a hole in it
+            row += b''.join(bytes(divmod(n + 1, 256)) for _, n in own) + bytes(4 - 2 * len(own))
         rows.append(bytes(row))
     return rows
 
