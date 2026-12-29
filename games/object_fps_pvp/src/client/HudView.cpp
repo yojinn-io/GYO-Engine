@@ -169,7 +169,7 @@ void SetWeapons(Ui::UiBindings& bindings, const InventorySnapshot& inventory, co
 // The one thing the card under the crosshair says now, and how it is laid out: a name over a row, over two, or a row alone.
 void SetCard(Ui::UiBindings& bindings, const FocusCard& card, const HeldView* held, const PW::PlayerCombat& own, const ClientView& sim,
              const present::UiLines& lines, const std::optional<present::HudSettings::Weapons>& settings) {
-    present::CardMoment moment{.thing = !card.said.rows.empty(), .notice = !card.notice.empty()};
+    present::CardMoment moment{.thing = !card.said.rows.empty(), .notice = !card.notice.empty(), .failed = card.failed};
     if (held != nullptr && held->rounds && held->carried) {
         moment.magazine = true;
         moment.rounds = *held->rounds;

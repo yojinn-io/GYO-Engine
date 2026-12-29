@@ -33,12 +33,14 @@ struct FocusCardSettings final {
 // What the settings do not write, one line each (a file that is there writes the whole ring: none).
 [[nodiscard]] std::vector<std::string> LeftOut(const FocusCardSettings& settings);
 
-// Which one thing the card says: what the view would use, what came of the last hold, that no round is left to shoot, or
-// that the weapon wants reloading.
+// Which one thing the card says, the first of: a pickup asked for that did not come (Notice; the user's,
+// v8-product-pvp-hud-pick-failure-first), what the view would use, what else came of the last hold (Notice), that no round
+// is left to shoot, that the weapon wants reloading.
 enum class CardSays : std::uint8_t { Nothing, Thing, Notice, NoRounds, Reload };
 struct CardMoment final {
     bool thing = false;   // something is looked at that says what the key does
     bool notice = false;  // the last hold's outcome is still said
+    bool failed = false;  // and it is that the pickup did not come
     // Of the held weapon; without a magazine none of it says anything.
     bool magazine = false;
     std::uint32_t rounds = 0;

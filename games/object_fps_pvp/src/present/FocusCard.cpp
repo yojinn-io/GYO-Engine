@@ -50,6 +50,7 @@ std::vector<std::string> LeftOut(const FocusCardSettings& settings) {
 }
 
 CardSays CardSaysOf(const CardMoment& moment) noexcept {
+    if (moment.notice && moment.failed) return CardSays::Notice;
     if (moment.thing) return CardSays::Thing;
     if (moment.notice) return CardSays::Notice;
     if (!moment.magazine || moment.rounds > 0) return CardSays::Nothing;

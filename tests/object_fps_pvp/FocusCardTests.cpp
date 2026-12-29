@@ -196,14 +196,15 @@ TEST_CASE("Focus card settings: the shipped file; without one, no ring; each thi
     }
 }
 
-TEST_CASE("Focus card: the one thing it says, the first of what there is: the thing looked at, a hold's outcome, no round left, a reload") {
+TEST_CASE("Focus card: the one thing it says, the first of what there is: a pickup that failed, the thing looked at, another outcome of a hold, no round left, a reload") {
     const auto says = [](const auto& change) {
         // Everything at once; the rounds are none here, so that no round left and a reload exclude each other by carried.
         CardMoment moment{.thing = true, .notice = true, .magazine = true, .dry = true, .mayFire = true, .mayReload = true};
         change(moment);
         return CardSaysOf(moment);
     };
-    CHECK_MESSAGE(says([](CardMoment&) {}) == CardSays::Thing, "[pvp-hud-card-order]");
+    CHECK_MESSAGE(says([](CardMoment& m) { m.failed = true; }) == CardSays::Notice, "[pvp-hud-card-failed]");
+    CHECK_MESSAGE(says([](CardMoment&) {}) == CardSays::Thing, "[pvp-hud-card-order] [pvp-hud-card-stopped]");
     CHECK_MESSAGE(says([](CardMoment& m) { m.thing = false; }) == CardSays::Notice, "[pvp-hud-card-order]");
     const auto weapon = [&](const auto& change) {
         return says([&](CardMoment& m) {

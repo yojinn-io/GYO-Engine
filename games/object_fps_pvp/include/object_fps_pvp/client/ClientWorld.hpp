@@ -467,8 +467,8 @@ struct InterfaceLines final {
 // says of itself (client/ActionFace.hpp): its name (empty: none), whether it is known to hold others, and what the
 // interaction key does to it now, a row each (none: nothing is said of it). Of the interaction
 // key's hold (present::InteractHold; ReadControls writes them, whatever the focus): how far it has come, 0 to 1 (hold; none:
-// no ring), and what came of the last one, while it is said (notice). The HUD shows one thing of all this
-// (present::CardSaysOf).
+// no ring), and what came of the last one, while it is said (notice; failed: the pickup did not come). The HUD shows one
+// thing of all this (present::CardSaysOf).
 struct FocusCard final {
     static constexpr bool kInSummary = false;
     struct Row final {
@@ -486,6 +486,7 @@ struct FocusCard final {
     Said said;
     std::optional<float> hold;
     std::string notice;
+    bool failed = false;
 };
 
 // What the Client shows, for its program and its tests.

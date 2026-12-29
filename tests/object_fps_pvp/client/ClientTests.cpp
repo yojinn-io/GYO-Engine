@@ -2264,6 +2264,8 @@ float RingDone(Setup& setup) {
     return turn > 0.0F ? turn : turn + 1.0F;
 }
 
+void CutLink(Setup& setup, bool cut);
+
 } // namespace
 
 // A pack on the ground (the user's 2026-12-24): tapped, E opens and searches it; held, it is picked up whole. The card says
@@ -2391,6 +2393,26 @@ TEST_CASE("client: a hold at a pack ended by another focus, by a page or by anot
         setup.Frames(20);
         nothingCame("taken");
         CHECK(match.Get<PW::ItemIn>(at.pack)->holder == rival);
+    }
+    SUBCASE("asked for, and nothing came") {
+        // Stopped, and the pack looked at again meanwhile: the pack.
+        ELet(setup, true);
+        setup.Frames(FramesOf(0.2));
+        setup.Next().motions.push_back(I::MouseMotion{{0.0F, -1.2F / 0.0025F}, {}});
+        REQUIRE(FramesUntil(setup, [&] { return CardRows(setup) == "拾うのをやめた"; }, 10));
+        ELet(setup, false);
+        setup.Next().motions.push_back(I::MouseMotion{{0.0F, 1.2F / 0.0025F}, {}});
+        REQUIRE(FramesUntil(setup, [&] { return !CardOf(setup).said.rows.empty(); }, 20));
+        CHECK_MESSAGE((CardRows(setup) == kPackPrompt && CardOf(setup).notice == "拾うのをやめた"), "[pvp-hud-card-stopped-drawn] " << CardRows(setup));
+        // The Match hears nothing: over the pack for a second, in white alone; then the pack.
+        CutLink(setup, true);
+        ELet(setup, true);
+        CHECK_MESSAGE(FramesUntil(setup, [&] { return CardRows(setup) == "拾えなかった"; }, FramesOf(1.4)), "[pvp-hud-card-failed-drawn] " << CardRows(setup));
+        CHECK_MESSAGE((CardOf(setup).target == at.pack && !CardOf(setup).said.rows.empty() && CardName(setup).empty() && HudColored(setup, "card_reason", "#F2F3F5FF")), "[pvp-hud-card-failed-drawn] the pack in view");
+        setup.Frames(FramesOf(0.9));
+        CHECK_MESSAGE(CardRows(setup) == "拾えなかった", "[pvp-hud-card-failed-drawn] a second: " << CardRows(setup));
+        setup.Frames(FramesOf(0.2));
+        CHECK_MESSAGE(CardRows(setup) == kPackPrompt, "[pvp-hud-card-failed-drawn] then the pack: " << CardRows(setup));
     }
 }
 

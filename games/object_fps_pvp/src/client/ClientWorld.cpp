@@ -562,6 +562,7 @@ present::InteractHold::Asks AskOfE(present::InteractHold& hold, HeldAt& at, pres
     if (at.card.Read().hold != hold.Progress()) at.card->hold = hold.Progress();
     std::string notice = HoldText(hold.Said(), at.lines->lines);
     if (at.card.Read().notice != notice) at.card->notice = std::move(notice);
+    if (const bool failed = hold.Said() == present::InteractHold::Says::Failed; at.card.Read().failed != failed) at.card->failed = failed;
     return asks;
 }
 
