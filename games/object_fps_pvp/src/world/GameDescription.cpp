@@ -225,6 +225,35 @@ void WriteBox(Json::Writer& writer, const PlaceableBox& box) {
     writer.EndObject();
 }
 
+// What happens to an object of the kind, and what it can be asked (nothing for a kind without).
+void WriteConnections(Json::Writer& writer, const SceneKind& kind) {
+    const auto named = [&](const std::string& name, const Words& label) {
+        writer.BeginObject();
+        WriteText(writer, "name", name);
+        WriteWords(writer, "label", label);
+    };
+    if (kind.usable || !kind.events.empty()) {
+        writer.Key("events");
+        writer.BeginArray();
+        const auto event = [&](const KindEvent& one) {
+            named(one.name, one.label);
+            writer.EndObject();
+        };
+        if (kind.usable) event(UsedEvent());
+        for (const KindEvent& one : kind.events) event(one);
+        writer.EndArray();
+    }
+    if (kind.actions.empty()) return;
+    writer.Key("actions");
+    writer.BeginArray();
+    for (const KindAction& action : kind.actions) {
+        named(action.name, action.label);
+        WriteTrue(writer, "used_only", action.usedOnly);
+        writer.EndObject();
+    }
+    writer.EndArray();
+}
+
 void WriteRecord(Json::Writer& writer, const RecordNote& record) {
     const auto& listed = std::get<ListedFiles>(record.files.source);
     writer.BeginObject();
@@ -296,6 +325,7 @@ std::string DescribeGame() {
         writer.Key("against_wall");
         writer.Bool(placeable.againstWall);
         WriteFields(writer, placeable.fields);
+        WriteConnections(writer, kind.scene);
         writer.EndObject();
     }
     writer.EndArray();

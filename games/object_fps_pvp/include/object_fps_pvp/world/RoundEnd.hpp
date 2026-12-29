@@ -5,7 +5,7 @@
 // where the death rules end the round, or it was still there when the leg's time limit was over. The result is a fact on
 // the player (RoundOver), once, written in the step it happened:
 //
-//   FixedUpdate/PostUpdate JudgeRounds  the authority, after JudgeInteractions: extracted first, so a player that uses a
+//   FixedUpdate/PostUpdate JudgeRounds  the authority, after RunBindings: extracted first, so a player that uses a
 //                                       point in the limit's last step is out
 //
 // What follows is each authority's: the Match settles the player in the same frame (EndLeg writes its EndRound,

@@ -4,6 +4,7 @@
 // the eye's view at the colliders, stopped by the floor plane, from the input a player has by the step; a spawn and a
 // door's turn ask whether they meet a body where it stands.
 
+#include "object_fps_pvp/sim/MeleeAttack.hpp"
 #include "object_fps_pvp/world/Components.hpp"
 
 #include "engine/base/Result.hpp"
@@ -61,6 +62,7 @@ using Colliders = K::Query<K::Read<GYO::Engine::Physics3d::Collider>, K::Read<GY
 // The body's stance capsule: where a body stands, for placing a spawn and turning a door (shots meet its hit shapes).
 // size: its kind's.
 [[nodiscard]] GYO::Engine::Physics3d::Capsule BodyCapsule(const sim::BodySize& size, const PlayerBody& body);
+[[nodiscard]] GYO::Engine::Physics3d::Capsule BodyCapsule(const sim::UprightBody& body);
 
 // Whether the game has begun at the step. By the step, so a Client simulating the steps around the start again gives each
 // the Match's answer.
