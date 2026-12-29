@@ -8,11 +8,12 @@
 
 namespace object_fps_pvp::client {
 
-// Frame World. Hurt is HP lost, whatever took it: a landing is in no HitLog, and a hit that took nothing is in it. Death
-// (all of it lost) is one too.
+// Frame World. Hurt is being struck and losing HP by it (PlayerCombat::hurtTick), or no longer living: dead, whatever it
+// died of, or gone from the match. Bleeding is none: it would end them again and again. A landing is in no HitLog, and a
+// hit that took nothing is in it, so neither the log nor the HP tells.
 struct OwnHurt final {
     static constexpr bool kInSummary = false;
-    // Less HP in this frame than in the last one: true for that frame alone.
+    // Since the last frame: true for that frame alone.
     bool now = false;
 };
 

@@ -66,6 +66,7 @@ gyo_game_add_library(logic OUT_TARGET object_fps_pvp_logic
     src/sim/DamageRules.cpp
     src/sim/DeathRules.cpp
     src/sim/DepartureRules.cpp
+    src/sim/EffectDefinition.cpp
     src/sim/EquipmentSlotsJson.cpp
     src/sim/ItemDefinition.cpp
     src/sim/MeleeAttack.cpp
@@ -136,6 +137,7 @@ gyo_game_add_library(world OUT_TARGET object_fps_pvp_world
     src/world/Search.cpp
     src/world/ItemRequests.cpp
     src/world/SceneKinds.cpp
+    src/world/Effects.cpp
     src/world/Expeditions.cpp
     src/world/Rules.cpp
     src/world/Interaction.cpp

@@ -9,12 +9,14 @@
 
 #include "object_fps_pvp/world/Scene.hpp"
 #include "object_fps_pvp/world/ContentCheck.hpp"
+#include "object_fps_pvp/world/Merchants.hpp"
 
 #include "engine/json/Document.hpp"
 #include "engine/json/Writer.hpp"
 
 #include <algorithm>
 #include <filesystem>
+#include <iterator>
 #include <optional>
 #include <string>
 #include <vector>
@@ -235,7 +237,7 @@ TEST_CASE("world: check: the shipped files are right, the merchants too; one not
     const Checked content;
     Paths all;
     std::vector<PW::ReplacedFile> given;
-    for (const char* kind : {"weapons", "items", "loot", "merchants"}) {
+    for (const char* kind : {"weapons", "effects", "items", "loot", "merchants"}) {
         for (const auto& file : std::filesystem::recursive_directory_iterator(content.folder.root / kind)) {
             const std::string name = file.path().filename().string();
             if (name != "weapon.json" && name != "item.json" && name != "merchant.json" && file.path().parent_path().filename() != kind) continue;
@@ -247,6 +249,19 @@ TEST_CASE("world: check: the shipped files are right, the merchants too; one not
     REQUIRE(all.size() > 15);
     PW::ContentRead read = content.Read(given);
     Same(Problems(read), {}, "the shipped files");
+    // Of two files with one line id the later is wrong, and the editor takes the order of the description's records for the
+    // order they are read in.
+    Paths indexes;
+    const auto description = Json::Parse(ContentFolder::ReadText(PVP_DESCRIPTION));
+    REQUIRE(description.has_value());
+    const auto records = description.value().Root().AsObject().value().Find("records")->AsArray().value();
+    for (const auto record : records) {
+        const auto files = record.AsObject().value().Find("files")->AsObject().value();
+        indexes.emplace_back(files.Find("index")->AsString().value());
+    }
+    Paths readIndexes;
+    std::ranges::copy_if(read.checked, std::back_inserter(readIndexes), [&](const std::string& path) { return std::ranges::find(indexes, path) != indexes.end(); });
+    Same(readIndexes, indexes, "the lists are read in the records' order");
     std::ranges::sort(read.checked);
     std::ranges::sort(all);
     Same(read.checked, all, "the shipped files are checked");
@@ -357,6 +372,52 @@ TEST_CASE("world: check: a weapon or an item that is wrong stops the reading: on
     const PW::ContentRead maps = content.Read({scene, item, {"rules/base.txt", ""}});
     Same(Unread(maps), {std::string(kScene) + " < maps/pvp_arena.json", item.path + " < maps/pvp_arena.json"}, "a map");
     Same(maps.unknown, {"rules/base.txt"}, "a file of no kind, though the maps do not read");
+}
+
+TEST_CASE("world: check: an effect that is wrong stops the reading, by its member; its line is the content's, before the items' and the merchants'") {
+    const Checked content;
+    const PW::ReplacedFile index{"effects/effects.json", R"({"version": 1, "effects": ["slow.json", "quick.json"]})"};
+    const auto effect = [](const std::string& id, const std::string& line, const std::string& change) {
+        return PW::ReplacedFile{"effects/" + id + ".json", R"({"version": 1, "id": ")" + id + R"(", "name": {"line": ")" + line +
+                                                               R"(", "text": "other"}, "good": false, "changes": {"movement_speed": )" + change + "}}"};
+    };
+    const PW::ReplacedFile slow = effect("slow", "effect.slow.name", "-200");
+    const PW::ReplacedFile quick = effect("quick", "effect.quick.name", "200");
+    const PW::ReplacedFile item = content.With("items/nail_ammo/item.json", "{", "{");
+    const PW::ContentRead right = content.Read({index, slow, quick});
+    Same(Problems(right), {}, "two effects");
+    Same(right.checked, {index.path, slow.path, quick.path}, "the effects and their list are checked");
+    REQUIRE(right.content.has_value());
+    CHECK_MESSAGE(right.content->effects.size() == 2U, "[pvp-effect-check] the effects given are the content's");
+
+    const auto stops = [&](PW::ReplacedFile wrong, const std::string& member) {
+        wrong.path = quick.path;
+        const PW::ContentRead read = content.Read({index, slow, wrong, item});
+        Same(Problems(read), {quick.path + " " + member}, "an effect");
+        Same(Unread(read), {slow.path + " < " + quick.path, item.path + " < " + quick.path}, "what waits for it");
+    };
+    stops(effect("quick", "effect.quick.name", "10001"), "changes.movement_speed");
+    stops(effect("slow", "effect.quick.name", "200"), "id");
+    PW::ReplacedFile twice = effect("quick", "effect.slow.name", "200");
+    twice.text.replace(twice.text.find("other"), 5, "another");
+    stops(twice, "name.line");
+
+    // The list itself.
+    const PW::ContentRead broken = content.Read({{index.path, "{}"}, slow, item});
+    Same(Problems(broken), {index.path + " "}, "a list that does not read");
+    Same(Unread(broken), {slow.path + " < " + index.path, item.path + " < " + index.path}, "what waits for the list");
+    Same(Problems(content.Read({index, slow})), {index.path + " effects[1]"}, "a list that names a file not there");
+
+    const PW::ReplacedFile taken = effect("quick", "item.nail_ammo.name", "200");
+    Same(Problems(content.Read({index, slow, taken})), {item.path + " name.line"}, "an effect's line in an item");
+    Same(Problems(content.Read({index, slow, effect("quick", "outfitter.greeting", "200")})), {"merchants/outfitter/merchant.json greeting.line"},
+         "an effect's line in a merchant");
+    // The Client loads the merchants on its own, by the same rule.
+    PW::GameContent game = *ShippedContent();
+    std::string error;
+    CHECK_MESSAGE(PW::LoadMerchants(PVP_CONTENT_ROOT, game, error).has_value(), "[pvp-effect-check] " << error);
+    game.effects.push_back({.id = "quick", .name = {"outfitter.greeting", "other"}, .every = {}, .changes = object_fps_pvp::sim::EffectChanges{200}});
+    CHECK_FALSE_MESSAGE(PW::LoadMerchants(PVP_CONTENT_ROOT, game, error).has_value(), "[pvp-effect-check] an effect's line, as a merchant is loaded alone");
 }
 
 TEST_CASE("world: check: a line id with another text is said of the later file: an item's before a merchant's, a merchant's in the list's order") {
