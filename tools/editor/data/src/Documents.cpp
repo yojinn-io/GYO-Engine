@@ -365,6 +365,16 @@ bool Documents::CanRedo(const std::string& path) const {
     return open != documents_.end() && open->second.file.CanRedo();
 }
 
+std::uint64_t Documents::StepOf(const std::string& path) const {
+    const auto open = documents_.find(path);
+    return open != documents_.end() ? open->second.file.StepNumber() : 0;
+}
+
+std::uint64_t Documents::NextStepOf(const std::string& path) const {
+    const auto open = documents_.find(path);
+    return open != documents_.end() ? open->second.file.NextStepNumber() : 0;
+}
+
 bool Documents::Undo(const std::string& path) {
     const auto open = documents_.find(path);
     if (open == documents_.end()) return false;

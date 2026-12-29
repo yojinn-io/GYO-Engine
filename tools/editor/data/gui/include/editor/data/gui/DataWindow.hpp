@@ -1,6 +1,7 @@
 #pragma once
 
 #include "editor/data/Operations.hpp"
+#include "editor/data/gui/RecordTable.hpp"
 #include "editor/foundation/gui/Fields.hpp"
 #include "editor/foundation/gui/Look.hpp"
 
@@ -42,10 +43,11 @@ public:
     [[nodiscard]] std::optional<Use> DrawPage(const editor::gui::Speech& speech);
     // The one the author clicked; none otherwise. Good until the next change. saysWhyNot: also why the game said nothing.
     [[nodiscard]] const Problem* DrawProblems(const editor::gui::Speech& speech, bool saysWhyNot) const;
-    [[nodiscard]] static std::vector<editor::gui::Hint> Hints(const editor::gui::Speech& speech);
+    [[nodiscard]] std::vector<editor::gui::Hint> Hints(const editor::gui::Speech& speech) const;
 
     // Of what is looked at. A copy is a step of its kind's index: it is taken back where it is looked at, and brought
-    // again from its kind's page. So is one that is removed, which is brought back from there.
+    // again from its kind's page. So is one that is removed, which is brought back from there. What was changed in a
+    // kind's table is taken back there too, as long as the record was not changed on its own page since.
     void Undo();
     void Redo();
     [[nodiscard]] bool CanUndo() const { return !editing_.empty() || !UndoneIn().empty(); }
@@ -75,10 +77,12 @@ private:
     static constexpr std::size_t kOn = 1;
     static constexpr std::size_t kBack = static_cast<std::size_t>(-1);
 
-
     void Changed();
     // Changes the record by an operation. Why it could not; empty: it is changed.
     [[nodiscard]] std::string Do(std::string_view operation, const Entry& entry, const std::function<void(GYO::Engine::Json::Writer&)>& arguments);
+    [[nodiscard]] std::string Do(const Entry& entry, const editor::gui::FieldEdits::Edit& edit);
+    // In place of the last change of a chance: one alone pays for it.
+    void HavePay(const Entry& entry, const editor::gui::FieldEdits::Edit& edit);
     // The entry is a copy: a change makes others in its place.
     void Apply(Entry entry, const editor::gui::FieldEdits& edits);
     void EndEdit();
@@ -88,6 +92,7 @@ private:
     [[nodiscard]] const RecordKind& ShownKind() const { return *Document().All().Kinds().FindRecord(visited_[at_].kind); }
     // The file whose step is taken back or brought again; empty: there is none.
     [[nodiscard]] std::string UndoneIn() const;
+    void DoneOnPage(const std::string& path); // that file's last step, on the kind's page or of its index
     [[nodiscard]] std::string RedoneIn() const;
     [[nodiscard]] std::optional<std::size_t> Next(std::size_t step) const;
     void Step(std::size_t step);
@@ -99,6 +104,8 @@ private:
     // The one that is clicked.
     [[nodiscard]] std::optional<Use> DrawUses(const editor::gui::Speech& speech, const Entry& entry) const;
     void DrawKind(const editor::gui::Speech& speech, const RecordKind& kind);
+    // Those of a kind without a number of its own.
+    void DrawNames(const editor::gui::Speech& speech, const RecordKind& kind);
     // Whether one was made: the entry is no more then.
     [[nodiscard]] bool DrawCopy(const editor::gui::Speech& speech, const Entry& entry);
     [[nodiscard]] bool Copy(const Entry& entry);
@@ -131,6 +138,22 @@ private:
     std::string revealField_; // on the page
     std::string drawn_; // the place the page was of
     std::string editing_; // the file whose value is being typed or dragged; empty: none
+    std::string editingAt_; // and the place where
+    // What was done on each kind's page, by its index, in that order; those that were taken back too.
+    struct PageStep final {
+        std::string path;
+        std::uint64_t step;
+    };
+    std::map<std::string, std::vector<PageStep>, std::less<>> pageSteps_;
+    RecordTable table_;
+    // The chance that was changed last: said of while that is the file's last step.
+    struct Chance final {
+        std::string path;
+        std::uint64_t step = 0;
+        editor::gui::ChancesShown::Change change;
+    };
+    std::optional<Chance> chance_;
+    std::optional<editor::gui::ChancesShown::Refused> refused_; // on the page that is shown; until the next change
     std::string filter_;
     std::string newId_;
     std::string notCopied_; // why

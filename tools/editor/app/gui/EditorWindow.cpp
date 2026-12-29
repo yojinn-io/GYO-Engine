@@ -732,7 +732,7 @@ void EditorWindow::DrawNoMap(const gui::Speech& speech) const {
 
 void EditorWindow::DrawPlaces(const gui::Speech& speech, Frame& frame) {
     const float width = ImGui::GetContentRegionAvail().x;
-    const std::size_t lines = showsData_ ? gui::HintLines(data::gui::DataWindow::Hints(speech), width) : map_ ? level::gui::LevelWindow::HintLines(speech, width) : 1;
+    const std::size_t lines = showsData_ ? gui::HintLines(data_->Hints(speech), width) : map_ ? level::gui::LevelWindow::HintLines(speech, width) : 1;
     const float hints = kHintsHeight + static_cast<float>(lines - 1) * ImGui::GetTextLineHeightWithSpacing();
     const float height = ImGui::GetContentRegionAvail().y - hints -
                          (showsProblems_ ? kProblemsHeight + ImGui::GetStyle().ItemSpacing.y : 0);
@@ -783,7 +783,7 @@ void EditorWindow::DrawPlaces(const gui::Speech& speech, Frame& frame) {
     if (showsProblems_) DrawProblems(speech);
     if (!map_ && !showsData_) return;
     ImGui::SetCursorPos({0, ImGui::GetCursorPosY() + 9});
-    gui::DrawHints(showsData_ ? data::gui::DataWindow::Hints(speech) : map_->Hints(speech));
+    gui::DrawHints(showsData_ ? data_->Hints(speech) : map_->Hints(speech));
 }
 
 void EditorWindow::DrawSideButtons(const gui::Speech& speech) {
