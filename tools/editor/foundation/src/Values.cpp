@@ -499,6 +499,29 @@ std::optional<std::string> StartValue(const Field& field, const ListIds& lists, 
     return Starter(lists, recordAt, true).Value(field, field.name);
 }
 
+std::optional<std::string> StartRow(const Field& list, const std::optional<Json::Value>& rows, std::optional<std::string> start) {
+    const auto all = rows ? std::optional(rows->AsArray()) : std::nullopt;
+    if (!start || list.unique.empty() || !all || !*all) return start;
+    const auto nameOf = [&](const Json::Value& row) {
+        const auto object = row.AsObject();
+        return object ? detail::StringOr(*object, list.unique) : std::string();
+    };
+    std::set<std::string> taken;
+    std::string name = nameOf(Json::Parse(*start)->Root());
+    std::string last;
+    for (const auto row : **all) taken.insert(last = nameOf(row));
+    const auto isDigit = [](const char one) { return one >= '0' && one <= '9'; };
+    if (!last.empty() && isDigit(last.back())) name = std::move(last);
+    while (taken.contains(name)) {
+        // One up, as on paper: a number of any length, and what comes before it stays.
+        std::size_t at = name.size();
+        while (at > 0 && name[at - 1] == '9') name[--at] = '0';
+        if (at > 0 && isDigit(name[at - 1])) ++name[at - 1];
+        else name.insert(at, at == name.size() ? "_2" : "1");
+    }
+    return *detail::WithMember(*start, list.unique, detail::Quoted(name));
+}
+
 Result<std::string> NewValues(const Kind& kind, const Placement& where, const ListIds& lists, const RecordAt& recordAt) {
     if (!std::ranges::all_of(where.at, [](const double number) { return std::isfinite(number); }) || !std::isfinite(where.yaw.value_or(0))) {
         return Base::Err(Error::Make(ErrorCode::CannotPlace, "the place is not a number", kind.kind));

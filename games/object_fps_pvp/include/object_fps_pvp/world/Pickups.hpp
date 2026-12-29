@@ -38,11 +38,6 @@ struct PickupContent final {
     friend bool operator==(const PickupContent&, const PickupContent&) = default;
 };
 
-// An item and its state as content writes them ({item: its id, rounds: a weapon with a magazine names it (an empty one
-// 0), count: an item that stacks names it; neither names the other's, not even as 0}), checked by PlanInstance: a
-// point's content, a merchant's offered item. Throws std::runtime_error naming the member under `name`.
-[[nodiscard]] PickupContent ReadItemContent(const GYO::Engine::Json::ObjectView& what, const ItemTables& tables, std::string_view name);
-
 // What a table's roll gives instead (an index into GameRules::loot): a table that gives at most one item, or none.
 struct PickupLoot final {
     std::uint32_t table = 0;

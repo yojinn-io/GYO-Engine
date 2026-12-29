@@ -159,7 +159,7 @@ std::optional<std::string> EditorView::FileOf(const PathField& field) const {
     }
     const UiCanvas* canvas = detail::FindCanvas(document, field.canvas);
     const UiElement* element = canvas != nullptr ? detail::FindElement(canvas->children, field.element) : nullptr;
-    if (element == nullptr) return std::nullopt;
+    if (element == nullptr || element->textureSource) return std::nullopt;
     return element->textureAsset;
 }
 

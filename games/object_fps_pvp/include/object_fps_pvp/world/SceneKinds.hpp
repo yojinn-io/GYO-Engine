@@ -12,6 +12,8 @@
 // registered after the core's registrations, in the table's order, so the core's authority registration numbers and
 // wire ids do not move.
 
+#include "object_fps_pvp/data/Refusal.hpp"
+#include "object_fps_pvp/data/Words.hpp"
 #include "object_fps_pvp/sim/Arena.hpp"
 #include "object_fps_pvp/sim/BodySize.hpp"
 #include "object_fps_pvp/world/ItemTables.hpp"
@@ -35,6 +37,7 @@ namespace object_fps_pvp::world {
 
 namespace K = GYO::Kernel;
 namespace O = GYO::Engine::Orchestration;
+using data::Words;
 
 // What a kind read from one object of a scene file: the digest of the values it read (into the scene digest), what it
 // puts on the object's entity (its components, before the first frame; the scene's glue decides the entity:
@@ -56,12 +59,16 @@ struct SceneTables final {
     ItemTables items;
     std::span<const LootTable> loot;
     std::span<const MonsterSpawn> monsterSpawns;
+    std::span<const UnreadTable> unreadLoot{};
 };
 
+// What keeps a scene file, or one of its objects, from being read.
+using SceneProblem = data::Refusal;
+
 // Reads one object of a scene file of the kind (its data, an object), against the tables it may name. nullopt with
-// error naming what was wrong.
+// problem saying what was wrong (the object it is of is the scene's to say).
 using SceneReader = std::function<std::optional<SceneData>(const GYO::Engine::Json::ObjectView& data, const SceneTables& tables,
-                                                          std::string& error)>;
+                                                          SceneProblem& problem)>;
 
 // Where a scene stands and who walks in it: what a kind's link holds the whole file against.
 struct SceneSite final {

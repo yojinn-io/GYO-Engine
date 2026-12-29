@@ -3154,6 +3154,7 @@ void BuildGame(O::WorldSetup& setup, const ClientOptions& options, const ScreenC
     GYO_ASSERT(start != nullptr && "the Client's Worlds need ConfigureClient (it keeps their ClientStart)");
     const std::uint64_t user = LocalUserOf(change, options);
     GameOrigin origin{.screen = change.screen, .room = change.room, .savePath = SavePath(dataDirectory), .takesCarried = tables.entry.Takes(),
+                      .counts = PW::CountsInRecord(tables),
                       .wearsCarried = tables.entry.Wears(),
                       .expedition = change.expedition, .connect = change.connect, .game = options.content->game,
                       .handIn = start->config.handIn, .user = user, .gateway = start->gateway.ToString(),
@@ -3169,8 +3170,9 @@ void BuildGame(O::WorldSetup& setup, const ClientOptions& options, const ScreenC
     setup.Prepare([options, port, origin, change, user, played, tables, map, here, player = start->name, developerNote = std::move(developerNote)](K::World& world) -> Base::Result<void, O::OrchestrationError> {
         world.SetResource(origin);
         PrepareGameEnd(world, change);
-        // A leg that takes nothing may be told of the round after it began (WriteOutcome), where the team stays together.
-        PrepareRoundPage(world, change.round, player, origin.staysTogether && !origin.takesCarried);
+        // Where the team stays together, a leg may be told of the round before it after it began (WriteOutcome): one that takes
+        // nothing, and one entered with that round's entry still in the save.
+        PrepareRoundPage(world, change.round, player, origin.staysTogether && (!origin.takesCarried || (change.entry && change.entry->inSave)));
         world.SetResource(GameReadiness{});
         world.SetResource(CoverState{});
         if (world.Resource<DrawnFrames>() == nullptr) world.SetResource(DrawnFrames{});
@@ -3352,7 +3354,8 @@ void BuildGame(O::WorldSetup& setup, const ClientOptions& options, const ScreenC
         exchange->SetPaused(solo && HoldsSoloGame(world.Resource<GamePageState>()->Current()));
         exchange->SetShowsInteractables(ShowsCheck(*world.Resource<ClientSettings>(), *world.Resource<DeveloperRights>(), &ClientSettings::showInteractables));
         // Multiplayer: the hand-in's sends asked so far (HandIn), and the leave's (LeaveByMenu), for the Sim World to send.
-        if (const HandInState& handIn = *world.Resource<HandInState>(); handIn.sends != 0) {
+        // Not one asked in the frame a new entry took the old one's place (WriteOutcome): what that carries is not read yet.
+        if (const HandInState& handIn = *world.Resource<HandInState>(); handIn.sent) {
             const EntryCarried& carried = *world.Resource<EntryCarried>();
             exchange->AskHandIn(PW::HandInCarried{carried.request, carried.items}, handIn.sends);
         }

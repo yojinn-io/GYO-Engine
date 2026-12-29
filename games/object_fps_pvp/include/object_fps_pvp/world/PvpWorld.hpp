@@ -235,6 +235,8 @@ public:
     [[nodiscard]] bool Left(std::uint64_t userId) const;
     // The users seated: with an open connection or a held seat.
     [[nodiscard]] std::uint32_t Taken() const;
+    // Whether any user has an open connection.
+    [[nodiscard]] bool AnyConnected() const;
 
 private:
     // Taken, under the lock.
@@ -262,10 +264,22 @@ struct HandInEntry final {
 };
 
 // A seat whose connection ended (disconnect-keep-seat declaration 4.2): its player, which stays in the World with its
-// input cleared, and the tick it was left at.
+// input cleared, and the tick it was left at. broughtOn: its player came along from the leg before (SeatCarriedOn) and no
+// connection of its user has taken it over here yet (its Client is loading, or away): its time runs from the match's
+// start (AwayTicks), and the start does not count it as come (StartMatch).
 struct VacantSeat final {
     K::EntityId player = 0;
     std::uint64_t sinceTick = 0;
+    bool broughtOn = false;
+};
+
+// A user's player on its way to the next leg (pvp-save-next-leg declaration 4.1): the entry it was made from, and what it
+// holds as the leg ends. The hand-in is the match's: the user's Client hands the same request in on the next leg and
+// takes the player over; the list it sends is not read.
+struct CarriedOn final {
+    std::uint64_t request = 0;
+    std::vector<RefusedEntry> refused;
+    std::vector<CarriedItem> items;
 };
 
 // A hand-in kept for its connection's seat: whose, its request and its list.
@@ -302,6 +316,11 @@ struct SeatedPlayers final {
     std::map<std::uint64_t, std::map<std::uint64_t, CarriedOut>> settled;
     // ExpeditionProgress::settled, as this World found it, less those whose users handed another request in since.
     std::map<std::uint64_t, CarriedOut> settledBefore;
+    // ExpeditionProgress::carriedOn, as this World found it, until SeatCarriedOn has made their players. Nobody is seated and
+    // no hand-in is read before.
+    std::map<std::uint64_t, CarriedOn> carriedOn;
+    // ExpeditionProgress::cameCarrying: where it did not, one that comes for an earlier settlement does not play here.
+    bool cameCarrying = false;
     std::vector<K::EntityId> leavingAsDead;
 };
 
@@ -351,6 +370,10 @@ struct ExpeditionProgress final {
     // Each user's last settlement in an earlier World of the match (its CarriedOut may not have come: the connection ended
     // first), until the user hands another request in (SeatedPlayers::settledBefore).
     std::map<std::uint64_t, CarriedOut> settled{};
+    // The players that came along from the leg before, by user (NextLeg::carries; none else).
+    std::map<std::uint64_t, CarriedOn> carriedOn{};
+    // Whether the leg before took the carried items (whichever leg it leads to: a failure's may be another than the next).
+    bool cameCarrying = false;
 };
 
 struct WorldOptions final {
@@ -401,8 +424,10 @@ struct WorldOptions final {
     std::shared_ptr<const ExpeditionProgress> expedition{};
     // The Match: this leg has one after it the Match moves on to (NextLeg::exists): the expedition has a leg after it
     // and this leg's stage does not take the carried items, or its players wait for each other after their rounds
-    // (sim::AfterExtract::Wait); else a leg that takes them ends each player's match.
+    // (sim::AfterExtract::Wait), or the next leg takes them too; else a leg that takes them ends each player's match.
     bool movesOn = false;
+    // The Match: this leg and the next one both take the carried items (NextLeg::carries).
+    bool carriesOn = false;
 };
 
 
@@ -496,17 +521,25 @@ struct LegFollow final {
 };
 
 // The Match: the leg after this one (safehouse-phase2 declaration E2-J2, J3). exists: the Match moves on from this leg
-// (WorldOptions::movesOn), to (the Peer aside: which one).
+// (WorldOptions::movesOn), to the leg `to` (an index into the expedition's: the one after this one, LegAfter; none:
+// this is the last).
 // Once the leg has ended (LegEnd) and every connected player that set off is ready to go, EndLeg sets due, once: the
 // users connected then are those the next leg waits for (expect), and the players in vacant seats depart. Where the
-// players wait after their rounds, MoveOnTogether sets it once nobody connected is still in one. The Match's
-// program reads it after the frame and builds the World again on the next leg (MoveOnToNextLeg); the new World tells
-// each Peer its leg (WorldLeg).
+// players wait after their rounds, MoveOnTogether sets it once nobody connected is still in one, and `to` is the
+// expedition's afterFailure when every round failed; with none it is never due, and the connections are let go
+// (hearing: those that can be told and were not yet). carries: this leg and the next one take the carried items: whoever
+// sets off at a gate is not settled, and every player there, one in a vacant seat too, comes along with what it holds
+// (ExpeditionProgress::carriedOn). The Match's program reads it after the frame and builds the World again on the next
+// leg (MoveOnToNextLeg); the new World tells each Peer its leg (WorldLeg).
 struct NextLeg final {
     static constexpr bool kInSummary = false;
     bool exists = false;
+    bool carries = false;
     bool due = false;
     std::vector<std::uint64_t> expect;
+    std::optional<std::size_t> to;
+    std::optional<std::size_t> afterFailure;
+    std::set<K::EntityId> hearing;
 };
 
 // EndLeg as an order target (the Match's Main/Update, before SettleRounds).
@@ -523,12 +556,11 @@ void BuildWorld(O::WorldSetup& setup, const WorldOptions& options, WorldEnd end)
 [[nodiscard]] O::WorldDescription MatchWorld(WorldOptions options);
 // The Match's program between two frames (E2-J2): when its World's leg is over and a next one is due (NextLeg::due)
 // and every server message of the World went to its connection (net's NetOutbox is empty: a frame without a step
-// leaves them for the next; every Peer was told where it goes, NextLeg), progress moves on to it (LegAfter; its users:
+// leaves them for the next; every Peer was told where it goes, NextLeg), progress moves on to it (NextLeg::to; its users:
 // NextLeg::expect) and the World "Game" is built again from its description (which reads progress:
 // WorldOptions::expedition). true: it moved on. When the World cannot be built again, progress stays where it was (the
 // error is returned; the older World goes on, its next leg still due).
-[[nodiscard]] GYO::Engine::Base::Result<bool, O::OrchestrationError> MoveOnToNextLeg(O::Product& product, const GameContent& content,
-                                                                                     ExpeditionProgress& progress);
+[[nodiscard]] GYO::Engine::Base::Result<bool, O::OrchestrationError> MoveOnToNextLeg(O::Product& product, ExpeditionProgress& progress);
 [[nodiscard]] O::WorldDescription ClientWorld(WorldOptions options);
 [[nodiscard]] O::WorldDescription LocalWorld(WorldOptions options);
 

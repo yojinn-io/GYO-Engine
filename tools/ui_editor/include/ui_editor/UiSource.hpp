@@ -60,7 +60,8 @@ struct ReadDocument final {
 
 // A path member of a document by what it belongs to, not by where it is (an element's index changes as elements come
 // and go): the file of a font alias (document.fonts), or the image file of an image element (texture_asset), named by
-// its canvas and its id (the codec keeps element ids unique in a canvas, its lists' templates included).
+// its canvas and its id (the codec keeps element ids unique in a canvas, its lists' templates included). An image
+// whose picture is read from a value source has none: it reads the game's asset ids.
 struct PathField final {
     enum class Kind : std::uint8_t { Font = 1, Texture };
     Kind kind = Kind::Font;
@@ -81,7 +82,7 @@ namespace detail {
 template <class Elements, class Visit>
 Result<void> ForEachTexture(Elements& elements, const std::string& canvas, Visit& visit) {
     for (auto& element : elements) {
-        if (element.type == GYO::Engine::Ui::UiElementType::Image) {
+        if (element.type == GYO::Engine::Ui::UiElementType::Image && !element.textureSource) {
             const std::string where = "canvases." + canvas + "." + element.id + ".texture_asset";
             if (auto done = visit(element.textureAsset, where, PathField::OfTexture(canvas, element.id)); !done) {
                 return done;

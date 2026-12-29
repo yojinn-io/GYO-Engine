@@ -133,6 +133,22 @@ TEST_CASE("AB-items IT-1: the item database's outputs read as an item table in i
     }
 }
 
+TEST_CASE("AB-items IT-1: the longest id: the lines made from it are ones the game reads") {
+    const Fixture fixture("longest");
+    fixture.Edit("\"id\": \"nail_ammo\"", "\"id\": \"" + std::string(64, 'a') + "\"");
+    fixture.Edit("\"name\": \"釘\",", "\"name\": \"釘\", \"description\": \"釘\",");
+    const auto built = Build(fixture.Request());
+    REQUIRE_MESSAGE(built.has_value(), (built ? std::string() : built.error().detail));
+    std::size_t longest = 0;
+    for (const std::string& path : ItemList(ReadText(fixture.root / "items/items.json"))) {
+        CAPTURE(path);
+        const std::string text = ReadText(fixture.root / "items" / path);
+        CHECK(GameReads(text));
+        if (text.find("item." + std::string(64, 'a') + ".description") != std::string::npos) ++longest;
+    }
+    CHECK(longest == 1);
+}
+
 TEST_CASE("AB-items IT-3: every value of an item file AssetBuilder refuses, the game's readers refuse as well") {
     // One value, as the database writes it and as an item file does.
     struct Rule final {
@@ -150,9 +166,6 @@ TEST_CASE("AB-items IT-3: every value of an item file AssetBuilder refuses, the 
     const std::vector<Rule> rules{
         {"id", "\"id\": \"nail_ammo\"", "\"id\": \"" + id65 + "\"", "nail_ammo/item.json", "\"id\": \"nail_ammo\"",
          "\"id\": \"" + id65 + "\""},
-        // AssetBuilder writes the line from the id: a line the game refuses is an id too long for it.
-        {"line", "\"id\": \"nail_ammo\"", "\"id\": \"" + std::string(55, 'a') + "\"", "nail_ammo/item.json",
-         "\"line\": \"item.nail_ammo.name\"", "\"line\": \"item." + std::string(55, 'a') + ".name\""},
         {"name empty", "\"name\": \"釘\"", "\"name\": \"\"", "nail_ammo/item.json", "\"text\": \"釘\"", "\"text\": \"\""},
         {"name long", "\"name\": \"釘\"", "\"name\": \"" + std::string(129, 'n') + "\"", "nail_ammo/item.json", "\"text\": \"釘\"",
          "\"text\": \"" + std::string(129, 'n') + "\""},

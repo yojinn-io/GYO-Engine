@@ -3,8 +3,8 @@
 #include "object_fps_pvp/world/ContentHash.hpp"
 #include "object_fps_pvp/world/PortalRooms.hpp"
 #include "object_fps_pvp/world/Scene.hpp"
-#include "world/FieldTable.hpp"
 #include "world/Placeables.hpp"
+#include "world/SceneFields.hpp"
 
 #include "engine/base/Assert.hpp"
 #include "engine/math/geometry/Aabb.hpp"
@@ -65,7 +65,7 @@ const FieldTable<PortalShell>& ShellTable() {
             .Raw("opening", &PortalShell::opening, {"入口の幅と高さ", "Opening"}, &ReadOpening, std::array<double, 2>{0.9, 2.1})
             .Color("color", &PortalShell::color, {"色", "Color"}, {0.16, 0.27, 0.45})
             .Integer("to", &PortalShell::to, {"行き先の部屋", "Leads to"}, kFirstRoom, {.min = 1, .max = kMaxSceneObjectId},
-                     "to is not the id of an object");
+                     "is not the id of an object");
     return table;
 }
 
@@ -89,14 +89,7 @@ void HashPlace(K::Hasher& h, const Math::Vec3& at, const float yaw, const Math::
 }
 
 // The colors are the picture's: two ends of other colors play together, as a door's do.
-std::optional<SceneData> ReadShell(const Json::ObjectView& data, const SceneTables& tables, std::string& error) {
-    PortalShell shell;
-    try {
-        shell = ShellTable().Read(data, tables, "a portal shell");
-    } catch (const std::runtime_error& failure) {
-        error = failure.what();
-        return std::nullopt;
-    }
+SceneData ShellObject(const PortalShell& shell) {
     K::Hasher h;
     HashValue(h, std::string("gyo.object_fps_pvp.portal_shell/1"));
     HashPlace(h, shell.at, shell.yaw, shell.size);
@@ -106,18 +99,19 @@ std::optional<SceneData> ReadShell(const Json::ObjectView& data, const SceneTabl
     return SceneData{.digest = Digest64(h), .put = &PutUnlinked, .read = shell};
 }
 
-std::optional<SceneData> ReadRoom(const Json::ObjectView& data, const SceneTables& tables, std::string& error) {
-    PortalRoom room;
-    try {
-        room = RoomTable().Read(data, tables, "a portal room");
-    } catch (const std::runtime_error& failure) {
-        error = failure.what();
-        return std::nullopt;
-    }
+SceneData RoomObject(const PortalRoom& room) {
     K::Hasher h;
     HashValue(h, std::string("gyo.object_fps_pvp.portal_room/1"));
     HashPlace(h, room.at, room.yaw, room.size);
     return SceneData{.digest = Digest64(h), .put = &PutUnlinked, .read = room};
+}
+
+std::optional<SceneData> ReadShell(const Json::ObjectView& data, const SceneTables& tables, SceneProblem& problem) {
+    return ReadObject(ShellTable(), data, tables, "a portal shell", problem, &ShellObject);
+}
+
+std::optional<SceneData> ReadRoom(const Json::ObjectView& data, const SceneTables& tables, SceneProblem& problem) {
+    return ReadObject(RoomTable(), data, tables, "a portal room", problem, &RoomObject);
 }
 
 // How far back the space behind a shell's doorway goes, and so the one behind its room's.
@@ -325,8 +319,7 @@ std::vector<LinkedPortal> PortalsOf(const SceneContent& scene) {
 }
 
 Placeable PlaceablePortalShell() {
-    return {.kind = kPortalShellsKind,
-            .label = {"別の部屋へ通じる箱", "Box leading to a room"},
+    return {.label = {"別の部屋へ通じる箱", "Box leading to a room"},
             .icon = "door",
             .firstId = kFirstShell,
             .at = "at",
@@ -336,8 +329,7 @@ Placeable PlaceablePortalShell() {
 }
 
 Placeable PlaceablePortalRoom() {
-    return {.kind = kPortalRoomsKind,
-            .label = {"箱の中の部屋", "Room inside a box"},
+    return {.label = {"箱の中の部屋", "Room inside a box"},
             .icon = "prop",
             .firstId = kFirstRoom,
             .at = "at",

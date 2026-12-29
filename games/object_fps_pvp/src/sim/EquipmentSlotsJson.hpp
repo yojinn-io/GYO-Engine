@@ -1,7 +1,7 @@
 #pragma once
 
-// Reading a list of equipment slots from JSON, shared by the character's equipment_slots (character.json) and an item's
-// container (item.json): one shape, one reading.
+// Reading a character's equipment slots (character.json's equipment_slots). An item's container is read by its item's
+// table (ItemDefinition.cpp).
 
 #include "object_fps_pvp/sim/ItemDefinition.hpp"
 

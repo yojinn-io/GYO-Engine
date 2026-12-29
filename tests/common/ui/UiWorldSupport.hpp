@@ -14,6 +14,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <string>
@@ -76,6 +77,7 @@ public:
         world.SetResource(ShowAsk{});
         world.SetResource(ActionLog{});
         world.SetResource(PointerQueue{});
+        world.SetResource(Hooks{});
         Resize(viewport);
         Camera(world);
         Ui::UiRoot root;
@@ -259,7 +261,27 @@ public:
 
     static constexpr Picking::PointerId kMouse{Picking::PointerId::Kind::Mouse, 0};
 
+    // What Systems of the test run in every Update, and within UiSet: between world_ui's second sync and its layout,
+    // between its layout and its drawing.
+    using Hook = std::function<void(Kernel::ExclusiveWorld<>&)>;
+    struct Hooks final {
+        static constexpr bool kInSummary = false;
+        Hook update;
+        Hook beforeLayout;
+        Hook beforeCompose;
+    };
+
 private:
+    struct SyncLabel final { static constexpr std::string_view kName = "SyncUiNodesForLayout"; };
+    struct LayoutLabel final { static constexpr std::string_view kName = "LayoutUi"; };
+    struct ComposeLabel final { static constexpr std::string_view kName = "ComposeUi"; };
+    template <Hook Hooks::*kHook>
+    static Kernel::SystemResult RunHook(Kernel::ExclusiveWorld<> world) {
+        auto hook = world.Read<Hooks>([](const Hooks& hooks) { return hooks.*kHook; });
+        if (hook && *hook.value()) (*hook.value())(world);
+        return {};
+    }
+
     static constexpr Kernel::EntityId kCamera = 1;
 
     // The mouse's input the test queued for the next frame (an author's writer in picking's PickingInputSet).
@@ -433,6 +455,7 @@ private:
             setup.Registrar().Resource<ShowAsk>({.name = "TestShowAsk"});
             setup.Registrar().Resource<ActionLog>({.name = "TestActionLog"});
             setup.Registrar().Resource<PointerQueue>({.name = "TestPointerQueue"});
+            setup.Registrar().Resource<Hooks>({.name = "TestHooks"});
             Kernel::SystemOptions pointers;
             pointers.name = "TestWritePointers";
             Kernel::Mount pointerMount;
@@ -451,7 +474,18 @@ private:
             options.name = "TestShowAsked";
             setup.Registrar().AddSystem<&ShowAsked>(options);
             options.name = "TestLogActions";
-            setup.Registrar().AddSystem<&LogActions>(std::move(options));
+            setup.Registrar().AddSystem<&LogActions>(options);
+            options.name = "TestUpdateHook";
+            setup.Registrar().AddSystem<&RunHook<&Hooks::update>>(options);
+            options.name = "TestBeforeLayoutHook";
+            options.mounts.front().stage = std::string(O::DefaultSchedules::postUpdate);
+            options.mounts.front().after = {SyncLabel{}};
+            options.mounts.front().before = {LayoutLabel{}};
+            setup.Registrar().AddSystem<&RunHook<&Hooks::beforeLayout>>(options);
+            options.name = "TestBeforeComposeHook";
+            options.mounts.front().after = {LayoutLabel{}};
+            options.mounts.front().before = {ComposeLabel{}};
+            setup.Registrar().AddSystem<&RunHook<&Hooks::beforeCompose>>(std::move(options));
         };
         description.worlds.push_back(std::move(game));
         auto built = O::Product::Build(std::move(description), std::move(units));

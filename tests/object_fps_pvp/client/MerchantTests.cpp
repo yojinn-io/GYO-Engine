@@ -34,7 +34,7 @@ PW::ItemTables ShippedTables() {
 PC::MerchantContent ShippedMerchantContent() {
     std::string error;
     const auto game = ContentAsShipped();
-    auto merchants = PC::LoadMerchants(PVP_SHIPPED_ROOT, PW::ItemTables{game->weapons, game->items}, error);
+    auto merchants = PW::LoadMerchants(PVP_SHIPPED_ROOT, PW::ItemTables{game->weapons, game->items}, error);
     REQUIRE_MESSAGE(merchants.has_value(), error);
     return std::move(*merchants);
 }
@@ -71,7 +71,7 @@ struct MerchantFolder final {
     }
     std::string Load(const std::string& expected) const {
         std::string error;
-        CHECK_FALSE(PC::LoadMerchants(root.string(), ShippedTables(), error).has_value());
+        CHECK_FALSE(PW::LoadMerchants(root.string(), ShippedTables(), error).has_value());
         CHECK_MESSAGE(error.find(expected) != std::string::npos, error);
         return error;
     }
@@ -141,11 +141,17 @@ TEST_CASE("client: merchants: a file that may not be read is not, its error nami
         // The file as written here reads (the cases below differ from it in one thing).
         folder.Write("a/merchant.json", MerchantText());
         std::string error;
-        REQUIRE_MESSAGE(PC::LoadMerchants(folder.root.string(), ShippedTables(), error).has_value(), error);
+        REQUIRE_MESSAGE(PW::LoadMerchants(folder.root.string(), ShippedTables(), error).has_value(), error);
 
         fails(MerchantText("outfitter", R"({"line": "a.greeting", "text": "hello"})", R"({"line": "a.no_room", "text": "no room"})",
                            R"([{"id": "kit", "name": "Kit", "items": [{"item": "nailer_v2", "rounds": 12}, {"item": "no_such", "count": 1}]}])"),
               "offers[0].items[1].item 'no_such'", "[mc-load-errors] an item no item table has");
+        const auto nameless = [](const std::string& name) {
+            std::string text = MerchantText();
+            return text.replace(text.find(name), name.size(), R"("name": "")");
+        };
+        fails(nameless(R"("name": "Merchant")"), ": name is empty", "[mc-load-errors] a merchant without a name");
+        fails(nameless(R"("name": "Kit")"), "offers[0].name is empty", "[mc-load-errors] an offer without a name");
         fails(MerchantText("outfitter", R"({"line": "a.greeting", "text": "hello"})", R"({"line": "a.no_room", "text": "no room"})",
                            R"([{"id": "kit", "name": "Kit", "items": [{"item": "nailer_v2", "rounds": 13}]}])"),
               "offers[0].items[0]", "[mc-load-errors] more rounds than the magazine (PlanInstance)");
@@ -170,7 +176,7 @@ TEST_CASE("client: merchants: a file that may not be read is not, its error nami
                            R"([{"id": "kit", "name": "Kit", "items": []}])"),
               "offers[0].items is empty", "[mc-load-errors] an offer of nothing");
         fails(MerchantText(""), "id", "[mc-load-errors] an empty id");
-        fails(MerchantText(std::string(PW::kMaxMerchantIdBytes + 1, 'm')), "id is not 1 to", "[mc-load-errors] an id too long for a scene to name");
+        fails(MerchantText(std::string(PW::kMaxMerchantIdBytes + 1, 'm')), "id is 1 to 64 bytes", "[mc-load-errors] an id too long for a scene to name");
         fails("{ not json", "a/merchant.json", "[mc-load-errors] not JSON");
         fails(R"({"version": 2, "id": "a", "name": "A", "greeting": {"line": "a.g", "text": "g"}, "no_room": {"line": "a.n", "text": "n"},)"
               R"( "offers": [{"id": "kit", "name": "Kit", "items": [{"item": "nailer_v2", "rounds": 12}]}]})",
@@ -184,6 +190,12 @@ TEST_CASE("client: merchants: a file that may not be read is not, its error nami
         fails(MerchantText("outfitter", R"({"line": "a.greeting", "text": "hello"})", R"({"line": "a.no_room", "text": "no room"})",
                            R"([{"id": "kit", "name": "Kit", "items": [{"item": "nailer_v2", "rounds": "twelve"}]}])"),
               "offers[0].items[0].rounds", "[mc-load-errors] rounds that are not a number, named where");
+    }
+    SUBCASE("a line id with another text in an item") {
+        folder.Write("merchants.json", R"({"version": 1, "merchants": ["a/merchant.json"]})");
+        folder.Write("a/merchant.json", MerchantText("outfitter", R"({"line": "item.nail_ammo.name", "text": "hello"})"));
+        const std::string error = folder.Load("a/merchant.json: the line 'item.nail_ammo.name' has another text");
+        CHECK_MESSAGE(error.find("merchants.json: ") == std::string::npos, "[mc-load-errors] ", error);
     }
     SUBCASE("two merchants of one id") {
         folder.Write("merchants.json", R"({"version": 1, "merchants": ["a/merchant.json", "b/merchant.json"]})");
