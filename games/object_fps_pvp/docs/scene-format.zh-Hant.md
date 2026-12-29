@@ -30,8 +30,11 @@ Game 只讀這個檔；之後的 scene 編輯工具只寫這個檔，兩邊只�
 | `id` | scene 的名字，1～64 bytes | 缺、空、超過 64 |
 | `objects` | 物件的陣列，照檔內順序放進 World | 不是陣列 |
 | `objects[].id` | 物件的**穩定身分**：正整數 1～99 999，scene 內唯一 | 0、超過範圍、和另一個物件相同 |
-| `objects[].set` | 物件的種類（scene 的種類 `SceneKind` 的名字：`doors`、`targets`、`pickups`、`merchants`、`stash`、`deploy`、`extracts`、`chests`、`monsters`、`portal_shells`、`portal_rooms`）。欄位名沿用 `set`，意思是「物件的種類」（map-is-map 宣告 3.2：改名要重寫出貨 scene 與測試，卡片判不改） | 遊戲沒有這一種 |
+| `objects[].set` | 物件的種類（scene 的種類 `SceneKind` 的名字：`doors`、`targets`、`pickups`、`merchants`、`stash`、`deploy`、`extracts`、`chests`、`monsters`、`portal_shells`、`portal_rooms`、`switches`）。欄位名沿用 `set`，意思是「物件的種類」（map-is-map 宣告 3.2：改名要重寫出貨 scene 與測試，卡片判不改） | 遊戲沒有這一種 |
 | `objects[].data` | 那一種物件自己的資料（物件），由種類的 `readScene` 解析 | 不是物件、或種類的 reader 說的 |
+| `objects[].on` | 選填：這個物件發生什麼事時，要哪些物件做什麼（第 3.1 節） | 第 3.1 節 |
+
+- 物件的最外層只收這四個成員，多的讀取失敗（例 `an object takes no 'On'`）。
 
 - 錯誤訊息寫出是第幾個物件、它的 `id`、哪一欄：例 `object 2 (id 7): kind 'doors': width is not positive`。
 - 每個物件都讀完之後，再把整份檔檢查一次（`LinkScene`；種類的 `link`）：只看一個物件看不出來的事，例如指到的另一個物件在不在。錯誤的寫法相同。
@@ -50,12 +53,50 @@ Game 只讀這個檔；之後的 scene 編輯工具只寫這個檔，兩邊只�
   - 怪物的生成點（`monsters`）從 701 起（怪物本體宣告第 3.4 節）。
   - 寶箱（`chests`）從 801 起（寶箱與戰利品表宣告；701 起是怪物）。
   - 傳送門的外殼（`portal_shells`）從 901 起、房間（`portal_rooms`）從 951 起（傳送門宣告第 6.1 節）。
+  - 開關（`switches`）從 1001 起（場景綁定宣告）。
   - 之後由工具負責分配。
 - **`last_ids`**：檔案頂層的選填成員，例 `"last_ids": { "chests": 809 }`：這一種曾經用到幾號。只有刪掉的正好是這一種最大的號時才寫，否則看現有的物件就知道。寫檔的人（工具或手寫）分配新號時要跳過它。Game 不讀它，也不進 `sceneDigest`（[tools-level-objects-declaration.zh-Hant.md](../../../docs/architecture/target/v2/tools-level-objects-declaration.zh-Hant.md) 第 8.5 節）。
 
+### 3.1 `on`：發生什麼事時，要哪些物件做什麼
+
+[場景綁定宣告](../../../docs/architecture/target/v2/pvp-scene-binding-declaration.zh-Hant.md)第 3 節。物件會「發生事件」，也會「做動作」；`on` 把兩邊接起來。按 E 只是讓看著的物件發生 `used`，會怎麼樣由它接到的動作決定。
+
+```json
+{ "id": 1001, "set": "switches", "data": { "...": "開關自己的欄位" },
+  "on": { "turned_on":  [{ "target": 1, "action": "open" }],
+          "turned_off": [{ "target": 1, "action": "close" }] } }
+```
+
+- 鍵是**這個物件自己的種類**的事件；值是一串，每一筆是「要哪個物件（同一份 scene 的 `id`）做它的哪個動作」。
+- **沒寫 `used`**：按 E 就做這個物件自己的第一個動作（門：開關門；寶箱：翻找……）。**寫了就取代它**：要保留原來的反應，就把自己也列進去。寫成空的 `[]`，按 E 沒有反應、也沒有提示。
+- 別的事件沒寫就是沒有事會跟著發生。
+
+| 種類 | 事件 | 動作（第一個是沒寫 `used` 時做的） |
+|---|---|---|
+| `doors` | `used` | `toggle`（開著就關、關著就開）、`open`、`close` |
+| `switches` | `used`、`turned_on`、`turned_off` | `toggle`、`turn_on`、`turn_off` |
+| `chests` | `used` | `search`※ |
+| `merchants` | `used` | `talk`※ |
+| `stash` | `used` | `open_stash`※ |
+| `deploy` | `used` | `deploy`※ |
+| `extracts` | `used` | `extract`※ |
+| `targets`、`pickups`、`monsters`、`portal_shells`、`portal_rooms` | 無 | 無 |
+
+※ 要有人按：只能接在 `used`，一個 `used` 最多一個。
+
+執行（權威端）：
+
+- 開關引發的事在**下一步**才發生：這一步按開關，下一步門才動。接成一圈（A 開 B、B 開 A）時每步轉一次，不會卡住。
+- 同一步裡，同一個人（或沒有人）對同一個物件的同一個動作只做一次。
+- 門要轉的位置有活著的玩家時不動。`open`、`close` 會**記住**，等人走開就轉；`toggle` 不記，再按一次就好。後來的 `open`、`close` 取代先前記住的。
+- `turned_on`、`turned_off` 只在狀態真的變了的時候發生；`starts_on` 是一開始的樣子，不算發生。
+- 碰得到的距離算的是**按的那個物件**，不是被要求的那個。所以把開關的 `used` 接到遠處寶箱的 `search` 時，人站得離寶箱太遠，翻找馬上就停；這種接法不檢查。
+
+讀取失敗的情形：`on` 不是物件；這一種沒有那個事件（`'doors' has no event 'opened'`）；值不是一串；`target` 不是 1～99 999 或這份 scene 沒有那個物件（`no object 99`）；`target` 的種類沒有那個動作；※ 接在 `used` 以外；一個 `used` 有兩個以上的※。
+
 ## 4. 比對（兩端是否讀同一份）
 
-- `MatchInfo::sceneDigest`：這一場的 scene 的**全部物件**，每個物件的 `id`、種類名、種類的 reader 讀到的值（用 Kernel 的 Hasher，不 hash 檔案位元組；照 `id` 排序，檔內順序不算）。不看這一場的規則：同一張圖、不同的規則，值相同。
+- `MatchInfo::sceneDigest`：這一場的 scene 的**全部物件**，每個物件的 `id`、種類名、種類的 reader 讀到的值（用 Kernel 的 Hasher，不 hash 檔案位元組；照 `id` 排序，檔內順序不算），和有寫時的 `on`。不看這一場的規則：同一張圖、不同的規則，值相同。
 - Client 的值和 Match 不同：`ContentMismatch{Scene}`，帶原因回大廳。
 - arena 沒有 scene、或 scene 沒有物件：空集合的值，兩端相同。
 
@@ -68,27 +109,29 @@ Game 只讀這個檔；之後的 scene 編輯工具只寫這個檔，兩邊只�
 
 - version 1：本頁。
 - 改格式（加必填欄位、改意思）時版本加一，舊版本讀取失敗（Client 與 Match 從同一個 commit 建，沒有舊檔要讀）。
-- 各種類 `data` 的欄位由那一種定，寫在那一種的說明（門：宣告 5.1「門的 `data`」；靶子 `targets`：頭頂 UI 宣告 3.5，欄位名照 11.2 第 1 列的 `reset_seconds`；商人、倉庫箱、出發口、撤離點、寶箱：下面第 6.1 節；怪物的生成點：第 6.2 節；傳送門的外殼與房間：第 6.3 節）。
+- 各種類 `data` 的欄位由那一種定，寫在那一種的說明（門：宣告 5.1「門的 `data`」；靶子 `targets`：頭頂 UI 宣告 3.5，欄位名照 11.2 第 1 列的 `reset_seconds`；商人、倉庫箱、出發口、撤離點、寶箱、開關：下面第 6.1 節；怪物的生成點：第 6.2 節；傳送門的外殼與房間：第 6.3 節）。
 
-### 6.1 商人、倉庫箱、出發口、撤離點、寶箱的 `data`
+### 6.1 商人、倉庫箱、出發口、撤離點、寶箱、開關的 `data`
 
-[安全屋第一期宣告](../../../docs/architecture/target/v2/safehouse-phase1-declaration.zh-Hant.md)第 3 節 S1-J4；撤離點見[撤離與回程宣告](../../../docs/architecture/target/v2/pvp-extraction-loop-declaration.zh-Hant.md)第 2 節；寶箱見[寶箱與戰利品表宣告](../../../docs/architecture/target/v2/pvp-loot-tables-declaration.zh-Hant.md)第 2.4 節。五種同一個形：一個立在地上的盒子，視線碰得到（`Interactable`、碰撞體）。
+[安全屋第一期宣告](../../../docs/architecture/target/v2/safehouse-phase1-declaration.zh-Hant.md)第 3 節 S1-J4；撤離點見[撤離與回程宣告](../../../docs/architecture/target/v2/pvp-extraction-loop-declaration.zh-Hant.md)第 2 節；寶箱見[寶箱與戰利品表宣告](../../../docs/architecture/target/v2/pvp-loot-tables-declaration.zh-Hant.md)第 2.4 節；開關見[場景綁定宣告](../../../docs/architecture/target/v2/pvp-scene-binding-declaration.zh-Hant.md)第 4.3 節。六種同一個形：一個立在地上的盒子，視線碰得到（`Interactable`、碰撞體）。
 
 | 欄位 | 種類 | 意思 | 讀不進的情形 |
 |---|---|---|---|
-| `at` | 五種 | 盒子底面中心 `[x, y, z]`（公尺） | 缺、不是三個有限數 |
-| `yaw` | 五種 | 繞 +Y 轉的角度（和 `PlayerBody` 的 yaw 同義） | 缺、不是有限數 |
-| `size` | 五種 | 寬、高、深 `[x, y, z]`（公尺） | 缺、有一個不是正數 |
-| `color` | 五種 | 畫面的顏色 `[r, g, b]`，各 0～1；**不進** `sceneDigest`（只是畫面，和門的顏色一樣） | 缺、有一個不在 0～1 |
-| `reach` | 五種，可省略 | 從眼睛起算能用到它的距離（公尺）；省略＝規則的 `interaction.reach` | 不是正數 |
+| `at` | 六種 | 盒子底面中心 `[x, y, z]`（公尺） | 缺、不是三個有限數 |
+| `yaw` | 六種 | 繞 +Y 轉的角度（和 `PlayerBody` 的 yaw 同義） | 缺、不是有限數 |
+| `size` | 六種 | 寬、高、深 `[x, y, z]`（公尺） | 缺、有一個不是正數 |
+| `color` | 六種 | 畫面的顏色 `[r, g, b]`，各 0～1；**不進** `sceneDigest`（只是畫面，和門的顏色一樣） | 缺、有一個不在 0～1 |
+| `reach` | 六種，可省略 | 從眼睛起算能用到它的距離（公尺）；省略＝規則的 `interaction.reach` | 不是正數 |
 | `cutscene` | 只有 `deploy`，可省略 | 從這個出發口出發時 Client 播的過場：timeline 的 asset id（[過場宣告 product-deploy-shot](../../../docs/architecture/target/v2/cutscene-product-deploy-shot-declaration.zh-Hant.md) J3、修訂 3 第 8.4 節）。權威端不讀 timeline、不檢查 id；id 錯了（catalog 裡沒有、不是 timeline、讀不了）是那個 Client 不播，照沒有過場處理。省略＝沒有過場 | 不是字串 |
 | `merchant` | 只有 `merchants` | 哪一位商人（商人資料的 id，1～64 bytes）；scene 不檢查它存不存在，由 Client 的商人頁讀：對到 `merchants/merchants.json` 所列商人的 `id`；對不到時交流頁寫原因、交易頁沒有交易（[商人宣告](../../../docs/architecture/target/v2/merchant-declaration.zh-Hant.md)第 4.2 節） | 缺、空、超過 64 bytes |
 | `slots` | 只有 `chests` | 幾格，1～24；每一格什麼物品都放得下。放在身上物品是存檔的階段（安全屋）時，按 E 只開畫面、不會開始翻找 | 缺、不在 1～24 |
 | `table` | 只有 `chests` | 裝什麼：戰利品表的 id（`loot/`）。權威端在每個 World 的第一個固定步擲一次，從第 1 格往後放，之後不補 | 缺、沒有這張表、表最多會出的件數比 `slots` 多 |
 | `name` | 只有 `chests`，可省略 | 叫什麼：名字的代號，翻找時右欄的標題。文字寫在 `assets/object_fps_pvp/ui/lines.json` 的 `holder.<代號>`；沒有那一行時標題空白，Client 啟動時記一筆 warning。省略＝`chest`（「宝箱」）。例：`"name": "fridge"` 加一行 `{ "line": "holder.fridge", "text": "冷蔵庫" }` 就是冰箱 | 不是字串、不是 1～32 個 `a`～`z`、`0`～`9`、`_` |
+| `color_on` | 只有 `switches` | 開著時的顏色（關著是 `color`）；**不進** `sceneDigest` | 缺、有一個不在 0～1 |
+| `starts_on` | 只有 `switches` | 一開始是不是開著 | 缺、不是 `true`／`false` |
 
 - 每一種只收自己的欄位，多的欄位讀取失敗（例 `a stash chest takes no 'merchant'`）。
-- `sceneDigest` 收：種類、盒子（`at`、`yaw`、`size`）、`merchant`、`slots`、`table`（表在清單裡的順位；表的內容由 `rulesDigest` 收）、有寫時的 `reach`；出發口的 `cutscene` 與寶箱的 `name` **不進**（只是畫面，權威端不看它）。
+- `sceneDigest` 收：種類、盒子（`at`、`yaw`、`size`）、`merchant`、`slots`、`table`（表在清單裡的順位；表的內容由 `rulesDigest` 收）、`starts_on`、有寫時的 `reach`；出發口的 `cutscene` 與寶箱的 `name` **不進**（只是畫面，權威端不看它）。
 - 出發口另外帶一個「幾人出發了／幾人要出發」（`DeployState`），由權威端（Match、Local World）算、送到 Client；全員出發，這一段就結束（宣告 S1-J5）。出發的玩家拿到的出發紀錄（`DepartureRecord`）只寫出發口；Client 播那個出發口的 `cutscene`，過場結束而且下一處載好時說「好了」，Match 等那個玩家說「好了」（或他在保留座位中）才結束他的這一局（過場宣告修訂 3 第 8.5 節）。
 
 ### 6.2 怪物的生成點（`monsters`）的 `data`
@@ -137,4 +180,4 @@ Game 只讀這個檔；之後的 scene 編輯工具只寫這個檔，兩邊只�
 工具（`gyo_editor`）不自己寫一份種類與欄位的知識，兩件事都問遊戲（檔案的形式見 [game-contract.zh-Hant.md](../../../tools/editor/docs/game-contract.zh-Hant.md)）：
 
 - **有哪些種類、每一種有哪些欄位與範圍**：`games/object_fps_pvp/editor/description.json`，由 `gyo_object_fps_pvp-inspect describe` 照讀檔用的同一張欄位表寫出。改了欄位就要重寫這個檔；沒重寫時 `object_fps_pvp.description` 測試會失敗。
-- **還沒存的場景讀不讀得進**：`gyo_object_fps_pvp-inspect check` 用和遊戲相同的程式讀，列出每一個讀不進的物件（`id`、哪一欄、為什麼；一個物件只寫第一個錯）。物件之間的檢查（外殼與房間，第 6 節）要等每個物件都讀得進才做，一次只寫第一個錯。遊戲自己讀檔時，遇到的第一個錯就是清單的第一條。
+- **還沒存的場景讀不讀得進**：`gyo_object_fps_pvp-inspect check` 用和遊戲相同的程式讀，列出每一個讀不進的物件（`id`、哪一欄、為什麼；一個物件只寫第一個錯）。物件之間的檢查（`on` 指到的物件，第 3.1 節；外殼與房間，第 6 節）要等每個物件都讀得進才做，一次只寫第一個錯。遊戲自己讀檔時，遇到的第一個錯就是清單的第一條。

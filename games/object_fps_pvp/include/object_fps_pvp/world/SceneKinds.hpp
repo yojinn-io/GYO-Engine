@@ -64,8 +64,8 @@ struct SceneTables final {
 struct SceneProblem final {
     // The object's id. None: the file itself, or an object without an id a scene may give.
     std::optional<std::uint32_t> object;
-    // The member of the object's data, one inside another behind its name ("respawn.seconds"). It may be one the kind does
-    // not take; empty: no one member.
+    // The member of the object's data, one inside another behind its name ("respawn.seconds"), or of the object itself
+    // ("on.used[0].action"). It may be one the kind does not take; empty: no one member.
     std::string member;
     // For who makes the level, when the kind has words for it.
     std::optional<Words> message;
@@ -89,12 +89,28 @@ struct SceneSite final {
 struct SceneFault final {
     std::size_t object = 0;
     std::string what;
+    // As SceneProblem's.
+    std::string member{};
+    std::optional<Words> message{};
 };
 
 struct SceneContent;
 // What one object alone cannot tell, once every object of the file is read: whether the one it names is there, how far it
 // is from the others and the map. It also finishes the objects that need one another (their put).
 using SceneLink = std::function<std::optional<SceneFault>(SceneContent& scene, const SceneSite& site)>;
+
+// Something that happens to an object of a kind, and something it does when asked: by the names an "on" writes
+// (scene-format 3.1), with the editor's words for them.
+struct KindEvent final {
+    std::string name;
+    Words label;
+};
+struct KindAction final {
+    std::string name;
+    Words label;
+    // It is done to the player that uses the thing (a search, a page, a way out), so it can only follow from a use.
+    bool usedOnly = false;
+};
 
 struct SceneKind final {
     // Its name (ASCII, as the game's names): an object's "set" in a scene file.
@@ -105,7 +121,14 @@ struct SceneKind final {
     SceneReader readScene;
     // Over the whole file (empty: its objects stand alone).
     SceneLink link{};
+    // Each in the order its kind's code knows them by (world/Bindings.hpp). One that can be used has "used" first, and as
+    // its first action what using it does when nothing is written.
+    std::vector<KindEvent> events{};
+    std::vector<KindAction> actions{};
 };
+
+// The "used" event, of every kind that has it.
+[[nodiscard]] KindEvent UsedEvent();
 
 // The game's own kinds, in registration order. A test may give its own table to LoadGameContent.
 [[nodiscard]] const std::vector<SceneKind>& SceneKinds();

@@ -1,4 +1,5 @@
 #include "object_fps_pvp/world/PvpWorld.hpp"
+#include "object_fps_pvp/world/Bindings.hpp"
 #include "object_fps_pvp/world/BodyHits.hpp"
 #include "object_fps_pvp/world/FinalStats.hpp"
 #include "object_fps_pvp/world/FixtureShape.hpp"
@@ -15,6 +16,7 @@
 #include "object_fps_pvp/world/RoundReport.hpp"
 #include "object_fps_pvp/world/Search.hpp"
 #include "object_fps_pvp/world/Sight.hpp"
+#include "object_fps_pvp/world/Switches.hpp"
 #include "object_fps_pvp/world/WalkBody.hpp"
 #include "object_fps_pvp/world/WearItems.hpp"
 #include "object_fps_pvp/world/ContentRead.hpp"
@@ -2808,6 +2810,9 @@ void BuildWorld(O::WorldSetup& setup, const WorldOptions& options, const WorldEn
     // The monsters, after every other registration (monster-body declaration 4.2).
     RegisterMonsters(setup);
     RegisterMonsterMinds(setup);
+    // What the scene's things are bound to and the switches, after every other registration.
+    RegisterBindings(setup);
+    RegisterSwitches(setup);
 
     setup.Prepare([options, end](K::World& world) -> Base::Result<void, O::OrchestrationError> {
         const sim::ArenaContent& arena = options.content->arenas[options.arena];

@@ -29,6 +29,8 @@ struct LineKind final {
 constexpr std::array<LineKind, kUiLines> kKinds{{
     {"prompt.door.open", {"key"}, 1},
     {"prompt.door.close", {"key"}, 1},
+    {"prompt.switch.on", {"key"}, 1},
+    {"prompt.switch.off", {"key"}, 1},
     {"prompt.pickup", {"key"}, 1},
     {"prompt.pickup.full", {}, 0},
     {"prompt.search", {"key"}, 1},
