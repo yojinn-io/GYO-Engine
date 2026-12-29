@@ -35,6 +35,11 @@ constexpr R::Color8 kFloorColor{150, 156, 150, 255};
 constexpr R::Color8 kPersonColor{70, 105, 165, 255};
 constexpr R::Color8 kHeadColor{225, 185, 155, 255};
 
+// The way an eye looks.
+Math::Ray RayOf(const Gui::FlyView& eye) {
+    return {eye.eye, Math::Rotate(Gui::TransformOf(eye).rotation, {0, 0, 1})};
+}
+
 } // namespace
 
 Piece Block(const Math::Vec3 center, const float yaw, const Math::Vec3 size, const R::Color8 rgba) {
@@ -96,12 +101,23 @@ ImVec2 MapView::Middle() const noexcept {
     return {corner_.x + size_.x / 2, corner_.y + size_.y / 2};
 }
 
-Math::Ray MapView::Ahead() const {
-    return {eye_.eye, Math::Rotate(Gui::TransformOf(eye_).rotation, {0, 0, 1})};
+Gui::FlyView MapView::OverAll() const {
+    const auto [center, radius] = Whole();
+    Gui::FlyView eye;
+    Gui::Turn(eye, 0, 0.8F);
+    Gui::Aim(eye, center, radius, Aspect());
+    return eye;
+}
+
+std::optional<MapView::Ahead> MapView::InMiddle(const Solid& walls) const {
+    const Gui::FlyView eye = lookAtAll_ ? OverAll() : eye_;
+    const Math::Ray ahead = RayOf(eye);
+    const auto t = walls.SolidAt(ahead, cut_);
+    return t ? std::optional(Ahead{Math::PointAt(ahead, *t), eye.yaw}) : std::nullopt;
 }
 
 Math::Vec3 MapView::LookedAt(const Solid& walls) {
-    const Math::Ray ahead = Ahead();
+    const Math::Ray ahead = RayOf(eye_);
     if (!away_) away_ = std::max(walls.SolidAt(ahead, cut_).value_or(kAheadOfNothing), Nearest());
     return ahead.origin + ahead.direction * *away_;
 }
@@ -114,7 +130,7 @@ std::pair<Math::Vec3, float> MapView::Whole() const {
 }
 
 void MapView::StandPerson(const Solid& walls) {
-    person_ = walls.GroundAt(Ahead(), cut_);
+    person_ = walls.GroundAt(RayOf(eye_), cut_);
     personChanged_ = true;
 }
 
@@ -217,14 +233,10 @@ MapView::Seen MapView::Draw(const Solid& walls, const std::optional<ObjectBox>& 
     corner_ = ImGui::GetCursorScreenPos();
     size_ = {std::max(space.x, 16.0F), std::max(space.y, 16.0F)};
     if (std::exchange(lookAtAll_, false)) {
-        // From the south, over the map.
-        const auto [center, radius] = Whole();
         zooming_.reset();
-        eye_ = {};
-        Gui::Turn(eye_, 0, 0.8F);
-        Gui::Aim(eye_, center, radius, Aspect());
+        eye_ = OverAll();
         // To the ground there, which may be over the lowest of the map.
-        away_ = walls.SolidAt(Ahead(), cut_).value_or(Math::Length(center - eye_.eye));
+        away_ = walls.SolidAt(RayOf(eye_), cut_).value_or(Math::Length(Whole().first - eye_.eye));
         if (!person_) StandPerson(walls);
     }
     ImGui::SetNextItemAllowOverlap();
