@@ -80,7 +80,7 @@ void ShowStatus(const ResumeFlow& flow, Ui::UiBindings& bindings) {
 
 // The game is over for this Client (EndResume: the entry cleared, the leaving counted, before the screen is left).
 ScreenChange End(const ResumeFlow& flow, std::string why) {
-    return EndResume(flow.savePath, flow.carried.inSave ? std::optional(flow.carried.request) : std::nullopt, flow.deaths, flow.state.atStart, flow.afterStart, std::move(why));
+    return EndResume(flow.savePath, flow.carried, flow.deaths, flow.state.atStart, flow.afterStart, std::move(why));
 }
 
 // An attempt: the game, connected to target as the entry's user, with the entry's request and list (ScreenChange::entry:
@@ -224,10 +224,10 @@ ScreenChange AfterResume(const bool atStart, const ScreenChange& afterStart, std
     return next;
 }
 
-ScreenChange EndResume(const std::string& savePath, const std::optional<std::uint64_t> request, const std::uint64_t deaths, const bool atStart,
+ScreenChange EndResume(const std::string& savePath, const EntryCarried& entry, const std::uint64_t deaths, const bool atStart,
                        const ScreenChange& afterStart, std::string why) {
-    if (request) {
-        const auto written = RewriteSave(savePath, [&](PlayerSave& save) { AbandonEntry(save, *request, deaths); });
+    if (entry.inSave) {
+        const auto written = RewriteSave(savePath, [&](PlayerSave& save) { AbandonEntry(save, entry.request, GameInRecord(entry.counted, deaths)); });
         if (!written) why += "（記録を書けません: " + SaveText(written.error()) + "）";
     }
     return AfterResume(atStart, afterStart, std::move(why));

@@ -1,7 +1,8 @@
 {
-  "version": 3,
+  "version": 4,
   "id": "kiriyu_extraction_250m",
   "name": "kiriyu_extraction_250m",
   "legs": [ { "arena": "kiriyu_extraction_250m", "stage": "field" } ],
-  "after_last": "leave"
+  "after_last": "leave",
+  "after_failure": "leave"
 }

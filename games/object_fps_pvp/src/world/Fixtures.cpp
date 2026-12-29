@@ -9,6 +9,7 @@
 #include "object_fps_pvp/world/Loot.hpp"
 #include "object_fps_pvp/world/PvpWorld.hpp"
 #include "object_fps_pvp/world/Switches.hpp"
+#include "world/ContentReading.hpp"
 #include "world/Placeables.hpp"
 
 #include "engine/authority/Registrations.hpp"
@@ -172,9 +173,7 @@ struct ChestFields final {
 };
 
 std::uint32_t ReadLootTable(const std::string& id, const std::string& at, const SceneTables& tables) {
-    const std::optional<std::uint32_t> table = FindLootTable(tables.loot, id);
-    if (!table) throw std::runtime_error(at + " '" + id + "' is no loot table's id");
-    return *table;
+    return LootTableNamed(tables.loot, tables.unreadLoot, id, at + " '" + id + "' is no loot table's id");
 }
 
 std::optional<std::string> MoreThanItsSlots(const ChestFields& read, const SceneTables& tables) {

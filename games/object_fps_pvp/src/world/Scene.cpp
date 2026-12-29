@@ -49,7 +49,10 @@ void ReadSceneObject(const Json::Value& item, const std::size_t index, const std
     SceneProblem why;
     auto read = found->readScene(fields, tables, why);
     if (!read) {
-        throw data::FieldRefused(why.member, OfKind(name) + why.detail, why.message);
+        problem.member = why.member;
+        problem.message = why.message;
+        problem.because = why.because;
+        throw std::runtime_error(OfKind(name) + why.detail);
     }
     WrittenBindings on;
     if (data::HasMember(object, kBindingsMember)) {
