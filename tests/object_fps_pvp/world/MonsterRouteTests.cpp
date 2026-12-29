@@ -342,6 +342,15 @@ TEST_CASE("world: ways: in a passage one does not go through who stands there, a
         CHECK_MESSAGE(match.Stood(comes).feet.z < match.Stood(stands).feet.z, "[mp-crowd-passage] behind him");
         CHECK_MESSAGE(!match.Arrived(comes), "[mp-crowd-passage] it goes elsewhere");
         CHECK_MESSAGE(OverGround(match.Stood(stands).feet, {5.0F, 0.0F, 9.0F}) < 0.05F, "[mp-crowd-passage] he stands");
+        // Put into him, near his middle: it comes out where it came from, and he is not moved.
+        match.World().GetMut<PW::MonsterBody>(comes)->feet = {5.0F + aside, 0.0F, 8.9F};
+        float moved = 0.0F;
+        for (std::uint64_t step = 0; step < Ticks(3.0); ++step) {
+            match.Run(1);
+            moved = std::max(moved, OverGround(match.Stood(stands).feet, {5.0F, 0.0F, 9.0F}));
+        }
+        CHECK_MESSAGE(match.Stood(comes).feet.z < 8.1F, "[mp-crowd-passage] out of him again: " << match.Stood(comes).feet.z);
+        CHECK_MESSAGE(moved < 0.05F, "[mp-crowd-passage] he is not moved: " << moved);
         // He is gone: on it goes.
         match.World().GetMut<PW::MonsterHealth>(stands)->hp = 0;
         match.World().GetMut<PW::MonsterHealth>(stands)->deathTick = TickOf(match.World());
@@ -387,6 +396,22 @@ TEST_CASE("world: ways: who comes after another does not push him into whom he s
         for (const K::EntityId monster : monsters) nearest = std::min(nearest, OverGround(match.Stood(monster).feet, prey));
     }
     CHECK_MESSAGE(nearest > 0.75F + 0.2F, "[mp-crowd-prey] " << nearest);
+    // One that is on its way comes to be partly in the one before. (Two that stand would share it.)
+    const auto away = [&](const K::EntityId monster) { return OverGround(match.Stood(monster).feet, prey); };
+    const bool firstBefore = away(monsters[0]) < away(monsters[1]);
+    const K::EntityId before = monsters[firstBefore ? 0 : 1], behind = monsters[firstBefore ? 1 : 0];
+    const Math::Vec3 stood = match.Stood(before).feet;
+    const auto putBehind = [&](const float metres) {
+        const float back = 1.0F + metres / OverGround(stood, prey);
+        match.World().GetMut<PW::MonsterBody>(behind)->feet = {prey.x + (stood.x - prey.x) * back, 0.0F, prey.z + (stood.z - prey.z) * back};
+    };
+    putBehind(3.0F);
+    match.Run(static_cast<int>(Ticks(0.25)));
+    REQUIRE(match.World().Get<PW::MonsterIntent>(behind)->aim == PW::MonsterAim::Go);
+    putBehind(0.4F);
+    match.Run(static_cast<int>(Ticks(1.0)));
+    CHECK_MESSAGE(OverGround(match.Stood(before).feet, stood) < 0.02F, "[mp-crowd-prey] the one before is not moved: " << OverGround(match.Stood(before).feet, stood));
+    CHECK_MESSAGE(OverGround(match.Stood(before).feet, match.Stood(behind).feet) > 0.95F, "[mp-crowd-prey] the one behind goes back");
 }
 
 TEST_CASE("world: ways: a shot from a place it cannot get up to: it goes near, gives up after a second, looks round and goes home") {
