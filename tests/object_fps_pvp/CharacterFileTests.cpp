@@ -165,7 +165,7 @@ TEST_CASE("PvP characters: what a character file of the players' kind and of ano
         {false, {{"attacks", "[]"}}, "attacks does not have 1 to 255 attacks"},
         // A part an attack names is one of this character's.
         {false, {{"attacks", R"([{"name": "slam", "damage": 25, "reach_metres": 1, "arc_degrees": 60, "windup_seconds": 0.8, "recovery_seconds": 0.6,
-            "cooldown_seconds": 2, "exposes": {"part": "core", "seconds": 0.5}}])"}}, "attack 'slam': the character has no part 'core'"},
+            "cooldown_seconds": 2, "exposes": {"part": "core", "seconds": 0.5}}])"}}, "attack 'slam': exposes: the character has no part 'core'"},
         {false, {{"blocks", ""}}, "missing member blocks"},
         {false, {{"blocks", "{}"}}, "blocks has no color for the part 'body'"},
         {false, {{"remains_seconds", ""}}, "missing member remains_seconds"},

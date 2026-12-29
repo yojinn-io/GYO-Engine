@@ -150,7 +150,7 @@ TEST_CASE("PvP attacks: one with landings reads as it is written; without a shap
     CHECK_MESSAGE((circle.aim == AttackAim::Turns && circle.landings == 2), "[pb-read]");
     REQUIRE(circle.moves.size() == 1U);
     CHECK_MESSAGE(circle.moves.front() == (PartMove{HitPart{2}, 0, {0.0F, 1.0F, 0.5F}, 3.0F, 0.2, 0.4}), "[pb-read] the first landing is 1 in the file");
-    CHECK_MESSAGE(circle.exposes == Exposure{HitPart{3}, 0.6}, "[pb-read]");
+    CHECK_MESSAGE(circle.exposes == (Exposure{HitPart{3}, 0.6}), "[pb-read]");
     const MeleeAttack box = Read(Landing("box"));
     CHECK_MESSAGE((box.shape == AttackShape::Box && box.widthMetres == 3.0F && box.aim == AttackAim::Target && box.landings == 1), "[pb-read] one, at its target");
     CHECK_MESSAGE(Read({{"exposes", R"({"part": "core", "seconds": 0.6})"}}).exposes.has_value(), "[pb-read] an arc may too");
@@ -187,7 +187,7 @@ TEST_CASE("PvP attacks: what one with landings may not say is refused, naming it
         REQUIRE(at != std::string::npos);
         refused(Landing("circle", {{"moves", "[" + move.replace(at, from.size(), to) + "]"}}), why);
     };
-    moving(R"("fist")", R"("tail")", "the character has no part 'tail'");
+    moving(R"("fist")", R"("tail")", "moves: the character has no part 'tail'");
     moving(R"("landing": 1)", R"("landing": 2)", "landing is not 1 to 1");
     moving(R"("landing": 1)", R"("landing": 0)", "landing is not 1 to 1");
     moving(R"("above_metres": 3)", R"("above_metres": -1)", "above_metres");
@@ -197,7 +197,7 @@ TEST_CASE("PvP attacks: what one with landings may not say is refused, naming it
     refused(Landing("circle", {{"moves", "[" + kMove + ", " + kMove + "]"}}), "moves the part 'fist' twice");
     refused(Landing("circle", {{"moves", "{}"}}), "moves is not an array");
     // What it exposes, of any shape.
-    refused({{"exposes", R"({"part": "tail", "seconds": 0.5})"}}, "the character has no part 'tail'");
+    refused({{"exposes", R"({"part": "tail", "seconds": 0.5})"}}, "exposes: the character has no part 'tail'");
     refused({{"exposes", R"({"part": "core", "seconds": 0.7})"}}, "exposes a part for longer than recovery_seconds");
     refused({{"exposes", R"({"part": "core", "seconds": 0})"}}, "exposes' seconds");
     refused({{"exposes", R"({"part": "core"})"}}, "missing member seconds");

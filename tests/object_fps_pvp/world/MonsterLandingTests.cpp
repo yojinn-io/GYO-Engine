@@ -263,9 +263,9 @@ TEST_CASE("world: landings: a circle strikes whose feet are in it, all of them, 
     CHECK_MESSAGE(lost("tapper", {at}, {beside(1.01F)}) == Losses{0}, "[pb-circle-edge]");
     CHECK_MESSAGE(lost("tapper", {at}, {at + Math::Vec3{0.0F, 2.5F, 0.0F}}) == Losses{0}, "[pb-circle-over]");
     // Two circles over one another, both in both.
-    CHECK_MESSAGE(lost("pounder", {at, beside(0.6F)}, {at, beside(0.6F)}) == Losses{kDamage, kDamage}, "[pb-circle-once]");
+    CHECK_MESSAGE(lost("pounder", {at, beside(0.6F)}, {at, beside(0.6F)}) == (Losses{kDamage, kDamage}), "[pb-circle-once]");
     // Whom it was not aimed at too.
-    CHECK_MESSAGE(lost("tapper", {at, beside(3.0F)}, {at, beside(0.7F)}) == Losses{kDamage, kDamage}, "[pb-circle-all]");
+    CHECK_MESSAGE(lost("tapper", {at, beside(3.0F)}, {at, beside(0.7F)}) == (Losses{kDamage, kDamage}), "[pb-circle-all]");
     // A wall between its middle and the player, none between the monster and either.
     const std::vector<Math::Aabb> wall{{{at.x + 0.3F, 0.0F, 6.5F}, {at.x + 0.4F, 3.0F, 9.5F}}};
     CHECK_MESSAGE(lost("tapper", {at}, {beside(0.8F)}, wall) == Losses{0}, "[pb-circle-wall]");
@@ -434,6 +434,35 @@ TEST_CASE("world: landings: another kind is data alone: it walks, lunges, bares 
     CHECK_MESSAGE(shot.target == match.monster, "[pb-other]");
     CHECK_MESSAGE(match.Kind().parts.Find(shot.part)->name == "tail", "[pb-other]");
     CHECK_MESSAGE(!match.Health(match.monster).Alive(), "[pb-other]");
+}
+
+TEST_CASE("world: landings: a Local World's monster lands on its player, and its parts go there") {
+    auto product = BuildLocal(0, 9, {}, Furnished(Kinds(), Point(701, "tapper", {5.0F, 0.0F, 10.0F}, kHalfTurn)));
+    K::World& world = GameWorld(*product);
+    const auto step = [&] {
+        if (const K::EntityId player = PlayerOf(world, 9)) world.Insert(player, PW::PlayerInput{.present = 1});
+        REQUIRE(static_cast<bool>(product->RunFrame()));
+    };
+    step();
+    REQUIRE(world.Keys<PW::MonsterBody>().size() == 1U);
+    const K::EntityId monster = world.Keys<PW::MonsterBody>().front();
+    const auto act = [&] { return *world.Get<PW::MonsterAct>(monster); };
+    for (int i = 0; i < 64 * 5 && act().since == 0; ++i) step();
+    const std::uint64_t since = act().since;
+    REQUIRE_MESSAGE(since != 0U, "[pb-local]");
+    const K::EntityId player = PlayerOf(world, 9);
+    REQUIRE(act().Landings().size() == 1U);
+    const Math::Vec3 landing = act().Landings().front();
+    CHECK_MESSAGE(OverGround(landing, world.Get<PW::PlayerBody>(player)->feet) < 0.01F, "[pb-local]");
+    const std::uint32_t whole = world.Get<PW::PlayerCombat>(player)->hp;
+    const std::uint64_t strike = since + Ticks(kWindup);
+    while (TickOf(world) < strike) step();
+    CHECK_MESSAGE(whole - world.Get<PW::PlayerCombat>(player)->hp == kDamage, "[pb-local]");
+    const PW::MonsterBody& body = *world.Get<PW::MonsterBody>(monster);
+    const auto placed = PW::PlaceParts(KindNamed("tapper"), body.feet, body.yaw,
+                                       PW::MomentOf(act(), *world.Get<PW::MonsterHealth>(monster), strike, static_cast<std::uint64_t>(kStep)));
+    CHECK_MESSAGE(std::abs(Apart(PartAt(placed, KindNamed("tapper"), "left"), landing) - std::hypot(1.0F, 0.5F)) < 1e-3F, "[pb-local] its fist on it");
+    CHECK_MESSAGE(!placed.back().covered, "[pb-local] its eye open");
 }
 
 TEST_CASE("world: landings: two Clients, and a third that comes in the middle, place each part as the Match does, of a dead one too") {

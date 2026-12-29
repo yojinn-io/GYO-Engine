@@ -65,7 +65,7 @@ struct Prey final {
     sim::UprightBody body{};
 };
 struct Quarry final {
-    // Whom it is after, one of seen (0: it sees nobody).
+    // Whom it is after: one of seen, unless that is empty.
     K::EntityId target = 0;
     // All it sees, by ascending id.
     std::vector<Prey> seen{};
@@ -83,8 +83,7 @@ struct AttackMemory final {
     // Whom the last landing by turns went to (0: nobody yet).
     K::EntityId& lastAimed;
 };
-// Begins the attack of a name, unless it may not begin again yet, or it goes to landings and there is nobody to aim at:
-// then the monster stands and waits.
+// Begins the attack of a name if it may begin now (ReadyAttacks says when); else the monster stands and waits.
 [[nodiscard]] GYO::Engine::Base::Result<void, GYO::Engine::Physics3d::Physics3dError> BeginAttack(
     const Walls& walls, const GameRules& rules, const Attacker& attacker, std::string_view name, const Quarry& quarry, std::uint64_t now,
     std::uint64_t stepNanoseconds, const AttackMemory& memory, K::Mut<MonsterAct>& act);

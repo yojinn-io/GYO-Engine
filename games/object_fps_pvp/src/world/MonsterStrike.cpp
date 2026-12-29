@@ -63,8 +63,8 @@ Base::Result<bool, P::Physics3dError> Open(const Walls& walls, const character::
     return ClearBetween(walls, body.feet + Math::Vec3{0.0F, kind.bodySize.eyeHeight, 0.0F}, MiddleOf(target));
 }
 
-// Those an attack may be aimed at now, by ascending id. (A circle comes down from over the ground it is told on: to see
-// whom it goes to is enough. The others go out from the body.)
+// Those an attack may be aimed at now, by ascending id. (To see whom one goes to that does not go out from the body is
+// enough.)
 Base::Result<std::vector<Prey>, P::Physics3dError> AimableAt(const Walls& walls, const Attacker& attacker, const sim::MeleeAttack& attack,
                                                              const Quarry& quarry) {
     const sim::UprightBody from = UprightOf(attacker.kind, attacker.body);
@@ -72,7 +72,7 @@ Base::Result<std::vector<Prey>, P::Physics3dError> AimableAt(const Walls& walls,
     for (const Prey& prey : quarry.seen) {
         if (attack.aim == sim::AttackAim::Target && prey.id != quarry.target) continue;
         if (!sim::Aimed(attack, from, attacker.body.yaw, prey.body)) continue;
-        if (attack.shape != sim::AttackShape::Circle) {
+        if (sim::GoesOutFromBody(attack.shape)) {
             auto open = Open(walls, attacker.kind, attacker.body, prey.body);
             if (!open) return Base::Err(std::move(open).error());
             if (!*open) continue;
@@ -107,22 +107,26 @@ Base::Result<void, P::Physics3dError> BeginAttack(const Walls& walls, const Game
     GYO_ASSERT(found != attacks.end() && "a spawn's character has every attack its brain names (ParseMonsterSpawn)");
     const auto index = static_cast<std::size_t>(found - attacks.begin());
     if (now < memory.ready[index]) return {};
+    auto aimable = AimableAt(walls, attacker, *found, quarry);
+    if (!aimable) return Base::Err(std::move(aimable).error());
+    if (aimable->empty()) return {};
     MonsterAct begun{.attack = static_cast<std::uint8_t>(index), .since = now};
-    if (found->shape != sim::AttackShape::Arc) {
-        auto aimable = AimableAt(walls, attacker, *found, quarry);
-        if (!aimable) return Base::Err(std::move(aimable).error());
-        if (aimable->empty()) return {};
-        // By ascending id from the one after whom the last went to, and round. (That one may be dead or gone: its id still
-        // says from where.)
-        const auto next = std::find_if(aimable->begin(), aimable->end(), [&](const Prey& prey) { return prey.id > memory.lastAimed; });
-        std::rotate(aimable->begin(), next, aimable->end());
-        for (const Prey& prey : *aimable) {
-            if (begun.landings == found->landings) break;
+    // By ascending id from the one after whom the last went to, and round. (That one may be dead or gone: its id still
+    // says from where.)
+    const auto next = std::find_if(aimable->begin(), aimable->end(), [&](const Prey& prey) { return prey.id > memory.lastAimed; });
+    std::rotate(aimable->begin(), next, aimable->end());
+    for (const Prey& prey : *aimable) {
+        // (An arc has none.)
+        if (begun.landings == found->landings) break;
+        Math::Vec3 at = prey.body.feet;
+        // (A box lies at the height of the striker's feet.)
+        if (found->shape == sim::AttackShape::Circle) {
             auto ground = GroundUnder(walls, rules, prey.body.feet, prey.body.radius);
             if (!ground) return Base::Err(std::move(ground).error());
-            begun.at[begun.landings++] = sim::LandingFor(*found, UprightOf(attacker.kind, attacker.body), attacker.body.yaw, *ground);
-            if (found->aim == sim::AttackAim::Turns) memory.lastAimed = prey.id;
+            at = *ground;
         }
+        begun.at[begun.landings++] = sim::LandingFor(*found, UprightOf(attacker.kind, attacker.body), attacker.body.yaw, at);
+        if (found->aim == sim::AttackAim::Turns) memory.lastAimed = prey.id;
     }
     *act = begun;
     memory.ready[index] = now + sim::StepsOf(*found, stepNanoseconds).ready;
@@ -165,7 +169,7 @@ Base::Result<bool, P::Physics3dError> Meets(const Walls& walls, const Attacker& 
     }
     for (const Math::Vec3& landing : act.Landings()) {
         if (!sim::Covers(attack, from, landing, struck)) continue;
-        auto open = attack.shape == sim::AttackShape::Box
+        auto open = sim::GoesOutFromBody(attack.shape)
                         ? Open(walls, attacker.kind, attacker.body, struck)
                         : ClearBetween(walls, landing + Math::Vec3{0.0F, 0.5F * attack.heightMetres, 0.0F}, MiddleOf(struck));
         if (!open || *open) return open;

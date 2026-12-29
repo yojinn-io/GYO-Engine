@@ -764,6 +764,22 @@ struct Session {
     }
 };
 
+// A single player's World (WorldEnd::Local) on the content's first arena.
+inline std::unique_ptr<O::Product> BuildLocal(const std::size_t spawn, const std::uint64_t user = 9, std::vector<PW::CarriedItem> carried = {},
+                                              std::shared_ptr<const PW::GameContent> content = ShippedContent(),
+                                              std::optional<object_fps_pvp::sim::SpawnPoint> start = std::nullopt) {
+    O::ProductDescription description;
+    description.name = "pvp-solo";
+    ReadShippedMaps(description);
+    description.worlds.push_back(
+        Stepped(PW::LocalWorld({.content = std::move(content), .arena = 0, .localUser = user, .spawn = spawn, .start = start, .carried = {{user, std::move(carried)}}})));
+    auto built = O::Product::Build(std::move(description), O::MakeRegisteredUnits());
+    REQUIRE_MESSAGE(static_cast<bool>(built), Reported(built));
+    auto product = std::move(built).value();
+    Generate(*product);
+    return product;
+}
+
 // The rule tables a Match plays with a team rule of a content (GameContent::RulesOf at the multiplayer end).
 inline PW::RuleTables MatchTables(const PW::GameContent& content, const std::size_t teamRules = 0, const std::size_t stage = 0) {
     return content.RulesOf(PW::WorldEnd::Match, teamRules, stage).tables;

@@ -4,6 +4,7 @@
 #include "object_fps_pvp/sim/CombatRules.hpp"
 #include "object_fps_pvp/sim/GroundDirection.hpp"
 
+#include "engine/base/Assert.hpp"
 #include "engine/math/scalar/Angle.hpp"
 
 #include <algorithm>
@@ -38,10 +39,10 @@ AttackAim ReadAim(const Json::ObjectView& json) {
     if (aim == "turns") return AttackAim::Turns;
     throw std::runtime_error("aim '" + aim + "' is not target or turns");
 }
-HitPart ReadPart(const Json::ObjectView& json, const BodyParts& parts) {
+HitPart ReadPart(const Json::ObjectView& json, const BodyParts& parts, const std::string_view member) {
     const std::string name = data::String(data::Member(json, "part"), "part");
     const HitPart part = parts.Named(name);
-    if (part == HitPart::None) throw std::runtime_error("the character has no part '" + name + "'");
+    if (part == HitPart::None) throw std::runtime_error(std::string(member) + ": the character has no part '" + name + "'");
     return part;
 }
 // A whole number from 1 to most.
@@ -55,7 +56,7 @@ PartMove ReadMove(const Json::Value& value, const MeleeAttack& attack, const Bod
     const auto json = data::AsObject(value, "a move");
     data::OnlyMembers(json, {"part", "landing", "offset", "above_metres", "drop_seconds", "return_seconds"}, "a move");
     PartMove move;
-    move.part = ReadPart(json, parts);
+    move.part = ReadPart(json, parts, "moves");
     move.landing = static_cast<std::uint8_t>(ReadCount(data::Member(json, "landing"), "landing", attack.landings) - 1);
     move.offset = data::Vector3(data::Member(json, "offset"), "offset");
     move.aboveMetres = data::NonNegative(data::Member(json, "above_metres"), "above_metres");
@@ -87,7 +88,7 @@ void ReadLandings(const Json::ObjectView& json, const BodyParts& parts, MeleeAtt
 Exposure ReadExposure(const Json::Value& value, const MeleeAttack& attack, const BodyParts& parts) {
     const auto json = data::AsObject(value, "exposes");
     data::OnlyMembers(json, {"part", "seconds"}, "exposes");
-    const Exposure exposure{ReadPart(json, parts), data::PositiveSeconds(data::Member(json, "seconds"), "exposes' seconds")};
+    const Exposure exposure{ReadPart(json, parts, "exposes"), data::PositiveSeconds(data::Member(json, "seconds"), "exposes' seconds")};
     if (exposure.seconds > attack.recoverySeconds) throw std::runtime_error("exposes a part for longer than recovery_seconds");
     return exposure;
 }
@@ -176,16 +177,30 @@ bool HeightsMeet(const float bottom, const float height, const UprightBody& body
 }
 } // namespace
 
+bool GoesOutFromBody(const AttackShape shape) noexcept {
+    switch (shape) {
+        case AttackShape::Arc:
+        case AttackShape::Box: return true;
+        case AttackShape::Circle: return false;
+    }
+    GYO_ASSERT(false && "every shape is above");
+    return false;
+}
+
 bool Aimed(const MeleeAttack& attack, const UprightBody& striker, const float yaw, const UprightBody& struck) noexcept {
-    if (attack.shape != AttackShape::Arc) {
-        if (OverGround(striker.feet, struck.feet) > striker.radius + attack.reachMetres) return false;
-        return attack.shape == AttackShape::Circle || HeightsMeet(striker.feet.y, attack.heightMetres, struck);
+    const bool landingReaches = OverGround(striker.feet, struck.feet) <= striker.radius + attack.reachMetres;
+    switch (attack.shape) {
+        case AttackShape::Arc: {
+            // One standing right under or over it is at any side.
+            const std::optional<float> to = YawTo(striker.feet, struck.feet);
+            if (to && std::abs(Math::WrapRadians(*to - yaw)) > Math::DegreesToRadians(0.5F * attack.arcDegrees)) return false;
+            return HeightsMeet(striker.feet.y, striker.height, struck);
+        }
+        case AttackShape::Circle: return landingReaches;
+        case AttackShape::Box: return landingReaches && HeightsMeet(striker.feet.y, attack.heightMetres, struck);
     }
-    // One standing right under or over it is at any side.
-    if (const std::optional<float> to = YawTo(striker.feet, struck.feet)) {
-        if (std::abs(Math::WrapRadians(*to - yaw)) > Math::DegreesToRadians(0.5F * attack.arcDegrees)) return false;
-    }
-    return HeightsMeet(striker.feet.y, striker.height, struck);
+    GYO_ASSERT(false && "every shape is above");
+    return false;
 }
 
 bool Reaches(const MeleeAttack& attack, const UprightBody& striker, const float yaw, const UprightBody& struck) noexcept {
@@ -198,17 +213,27 @@ Math::Vec3 LandingFor(const MeleeAttack& attack, const UprightBody& striker, con
     return striker.feet + Math::Vec3{std::sin(way), 0.0F, std::cos(way)} * (striker.radius + attack.reachMetres);
 }
 
-bool Covers(const MeleeAttack& attack, const UprightBody& striker, const Math::Vec3& landing, const UprightBody& struck) noexcept {
-    if (attack.shape != AttackShape::Box) {
-        return OverGround(landing, struck.feet) <= attack.radiusMetres && HeightsMeet(landing.y, attack.heightMetres, struck);
-    }
+namespace {
+// Whether a body is in a box from the striker's feet to a landing.
+bool InBox(const MeleeAttack& box, const UprightBody& striker, const Math::Vec3& landing, const UprightBody& struck) noexcept {
     const float length = OverGround(striker.feet, landing);
     if (!(length > 0.0F)) return false;
     // The box's own axes: along it, and across.
     const float alongX = (landing.x - striker.feet.x) / length, alongZ = (landing.z - striker.feet.z) / length;
     const float x = struck.feet.x - striker.feet.x, z = struck.feet.z - striker.feet.z;
     const float along = x * alongX + z * alongZ, across = x * alongZ - z * alongX;
-    return along >= 0.0F && along <= length && std::abs(across) <= 0.5F * attack.widthMetres && HeightsMeet(striker.feet.y, attack.heightMetres, struck);
+    return along >= 0.0F && along <= length && std::abs(across) <= 0.5F * box.widthMetres && HeightsMeet(striker.feet.y, box.heightMetres, struck);
+}
+} // namespace
+
+bool Covers(const MeleeAttack& attack, const UprightBody& striker, const Math::Vec3& landing, const UprightBody& struck) noexcept {
+    switch (attack.shape) {
+        case AttackShape::Arc: return false;
+        case AttackShape::Circle: return OverGround(landing, struck.feet) <= attack.radiusMetres && HeightsMeet(landing.y, attack.heightMetres, struck);
+        case AttackShape::Box: return InBox(attack, striker, landing, struck);
+    }
+    GYO_ASSERT(false && "every shape is above");
+    return false;
 }
 
 std::uint32_t AttackDamage(const MeleeAttack& attack, const BodyPart& part) noexcept {

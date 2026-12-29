@@ -119,6 +119,10 @@ struct UprightBody final {
 // How far over the ground the surfaces of two bodies are from one another (0: they touch or overlap).
 [[nodiscard]] float GapBetween(const UprightBody& a, const UprightBody& b) noexcept;
 
+// Whether an attack goes out from the striker's body, so that a wall between the two takes it. (A circle comes down on its
+// landing.)
+[[nodiscard]] bool GoesOutFromBody(AttackShape shape) noexcept;
+
 // Whether an attack of a striker facing yaw may be aimed at a body. An arc: it is within the arc and at a height the
 // striker's own body is at too, however far. One with landings: its middle is where a landing may be (reachMetres), and,
 // of a box, it is at a height the box is at.
@@ -131,7 +135,7 @@ struct UprightBody final {
 // The landing of one aimed at a body whose ground is at a place: that place; a box's far end toward it (right over the
 // striker: the way it is turned).
 [[nodiscard]] GYO::Engine::Math::Vec3 LandingFor(const MeleeAttack& attack, const UprightBody& striker, float yaw, const GYO::Engine::Math::Vec3& ground) noexcept;
-// Whether a body is in what the attack covers from a landing.
+// Whether a body is in what the attack covers from a landing (an arc covers nothing: Reaches).
 [[nodiscard]] bool Covers(const MeleeAttack& attack, const UprightBody& striker, const GYO::Engine::Math::Vec3& landing, const UprightBody& struck) noexcept;
 
 // The damage of an attack on a part: its damage x the part's permille / 1000. What the struck has left is Hurt's.

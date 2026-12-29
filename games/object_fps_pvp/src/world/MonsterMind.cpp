@@ -259,7 +259,7 @@ K::SystemResult ThinkMonsters(Thinkers thinkers, Seen players, Walls walls, K::R
             target.feet = *mind.lastKnown;
             facts.targetDistance = sim::GapBetween(UprightOf(kind, body), target);
         }
-        const Quarry quarry{mind.seesTarget ? mind.target : K::EntityId{0}, std::move(*seen)};
+        const Quarry quarry{mind.target, std::move(*seen)};
         auto ready = ReadyAttacks(walls, attacker, mind.attackReady, quarry, now);
         if (!ready) {
             failure = std::move(ready).error();
