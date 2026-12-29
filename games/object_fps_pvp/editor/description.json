@@ -403,10 +403,15 @@
       },
       "files": {
         "index": "merchants/merchants.json",
-        "member": "merchants"
+        "member": "merchants",
+        "new": "merchants/{id}/merchant.json"
       },
       "id": "id",
       "title": "name",
+      "register": {
+        "type": "text",
+        "id": "object_fps_pvp.merchant.{id}"
+      },
       "fields": [
         {"name": "id", "type": "id", "label": {"ja": "ID", "en": "Id"}, "max_bytes": 64},
         {"name": "name", "type": "text", "label": {"ja": "名前", "en": "Name"}, "min_bytes": 1},

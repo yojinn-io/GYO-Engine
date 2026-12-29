@@ -90,6 +90,16 @@ bool IsRegistered(const Asset::Content& catalogs, const std::string& path) {
     });
 }
 
+// With what is wrong in the maps' scenes: that a thing there names what is not is not always found by the game.
+Problems WrongAnywhere(const Records& all) {
+    Problems problems = all.Wrong();
+    std::set<std::string> scenes; // two maps may have one
+    for (const MapEntry& map : all.Game().maps) {
+        if (map.scene && scenes.insert(*map.scene).second) std::ranges::copy(all.WrongInScene(*map.scene), std::back_inserter(problems));
+    }
+    return problems;
+}
+
 } // namespace
 
 Problems Unregistered(const Records& all, const Asset::Content& catalogs) {
@@ -413,7 +423,7 @@ void Batch::CheckIndexes(Reasons& reasons) const {
 
 void Batch::Settle() {
     std::set<Place> before;
-    for (const Problem& problem : now_.Wrong()) {
+    for (const Problem& problem : WrongAnywhere(now_)) {
         if (problem.severity == Severity::Error) before.insert({problem.path, problem.object});
     }
     Reasons reasons;
@@ -431,7 +441,7 @@ void Batch::Settle() {
         CheckRegistrations(reasons);
         DropHeld(reasons);
         // What an index says of a file that stays by now is nobody else's.
-        if (reasons.empty()) Outside(with_.Wrong(), before, reasons);
+        if (reasons.empty()) Outside(WrongAnywhere(with_), before, reasons);
     } while (Hold(std::move(reasons)));
 }
 

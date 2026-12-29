@@ -140,6 +140,38 @@ TEST_CASE("a table a map here names since its last save may go, and that map sta
     REQUIRE(both.data.Remove(Need(both.data.Find("loot_tables", "crate"))).has_value());   // and that it left this one
 }
 
+TEST_CASE("a table goes neither by undoing that it was made nor by removing it again once a saved map names it") {
+    for (const bool isAgain : {false, true}) {
+        CAPTURE(isAgain);
+        Both both("together-named");
+        const auto save = [&] {
+            REQUIRE(both.Begin().has_value());
+            return both.End();
+        };
+        REQUIRE(both.data.Copy(Need(both.data.Find("loot_tables", "crate")), "inn").has_value());
+        save();
+        if (isAgain) {
+            REQUIRE(both.data.Remove(Need(both.data.Find("loot_tables", "inn"))).has_value());
+            REQUIRE(both.data.Undo("loot/loot.json"));
+        }
+        REQUIRE(both.map.Set(801, "table", "\"inn\"").has_value());
+        save();
+        REQUIRE(both.IsAllInFile());
+        const std::string list = both.Text("loot/loot.json");
+        REQUIRE((isAgain ? both.data.Redo("loot/loot.json") : both.data.Undo("loot/loot.json")));
+        const auto ended = save();
+        // Every thing that is in the way is said, with the map it is in.
+        const auto& stays = Need(ended.at(kInn));
+        CHECK(stays.state == SaveState::Draft);
+        REQUIRE(stays.problems.size() == 1);
+        CHECK(stays.problems.front().path == kTown);
+        CHECK(stays.problems.front().object == 801);
+        CHECK(both.Text("loot/loot.json") == list);
+        CHECK(fs::exists(both.example.root / "content" / kInn));
+        CHECK(both.Text("asset_catalog.json").find(kInn) != std::string::npos);
+    }
+}
+
 TEST_CASE("a save that cannot begin leaves both unsaved, and one that is asked for while another goes on changes nothing") {
     for (const std::string& path : {kTown, kCrate}) {
         CAPTURE(path);
