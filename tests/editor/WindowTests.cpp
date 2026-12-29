@@ -3972,10 +3972,10 @@ TEST_CASE("one of many records is found by a part of its name") {
     };
     on.Press({"offers", "1", "items", "0", "item", "##value"});
     CHECK(Says("ネイラー  nailer"));
+    on.user.Tap(KeyCode::Escape); // of what is typed, then of what is chosen from
     on.user.Tap(KeyCode::Escape);
     on.user.Settle();
     find({"offers", "1", "items", "0", "item", "##value"}, "ネイ");
-    INFO(on.Text());
     CHECK(on.Holds(R"("items":[{"item":"nailer","rounds":0}])"));
     on.Go("loot/kit.json");
     find({"pools", "0", "entries", "0", "###what"}, "パック");
@@ -4032,7 +4032,7 @@ TEST_CASE("what is being typed is saved, and given up, with the rest of the reco
 
 TEST_CASE("a problem goes to its row, says there what the game says, and names it as the rows do") {
     const auto root = MakeTownWithData("window-record-problem");
-    BuildGameWithData(root, R"([{"path": "loot/crate.json", "member": "pools[0].entries[3].weight", "message": {"ja": "軽すぎます", "en": "too light"}}, {"path": "loot/crate.json", "member": "pools[0].later", "detail": "of no row"}])");
+    BuildGameWithData(root, R"([{"path": "loot/crate.json", "member": "pools[0].entries[3].weight", "detail": "d", "message": {"ja": "軽すぎます", "en": "too light"}}, {"path": "loot/crate.json", "member": "pools[0].later", "detail": "of no row"}])");
     OnRecord on(root, "loot/kit.json");
     on.user.Until([&] { return DataOf(on.user).Wrong().size() == 2; });
     on.user.Activate({"bar", "###problems"});
@@ -4563,6 +4563,7 @@ TEST_CASE("a click on a column's name sorts by it, the largest first; a row that
     on.user.Settle();
     on.user.Tap(KeyCode::Escape);
     on.user.Settle();
+    CHECK(context->OpenPopupStack.Size == 0);
     CHECK_FALSE(Says("連射"));
     CHECK(Says("ダメージ"));
 }
@@ -4574,7 +4575,7 @@ TEST_CASE("the table is the same for every kind that has a number; a kind withou
         return text.replace(text.find("50"), 2, "0");
     }());
     OnRecord on(root, "items/items.json");
-    CHECK(Says("重ねられる数"));
+    CHECK(Says("重ねられる")); // goes on in the next line
     CHECK(Says("は、その一件にない項目です"));
     CHECK(Says("列の名前を右クリック"));
     CHECK(Has(Gui::color::kError)); // none is too few
