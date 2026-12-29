@@ -7,6 +7,7 @@ add_library(gyo_editor_foundation STATIC
     foundation/src/Files.cpp
     foundation/src/GameProgram.cpp
     foundation/src/JsonRead.cpp
+    foundation/src/Play.cpp
     foundation/src/Problems.cpp
     foundation/src/Project.cpp
     foundation/src/Saving.cpp

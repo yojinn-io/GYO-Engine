@@ -11,15 +11,12 @@
 
 #include "engine/authority/Consistency.hpp"
 #include "engine/math/scalar/Angle.hpp"
-#include "engine/physics_3d/Collider.hpp"
-#include "engine/physics_3d/Shapes.hpp"
 
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <memory>
-#include <numbers>
 #include <optional>
 #include <string>
 #include <utility>
@@ -27,16 +24,13 @@
 
 namespace {
 using namespace object_fps_pvp::test;
-namespace P = GYO::Engine::Physics3d;
 namespace sim = object_fps_pvp::sim;
-
-constexpr float kHalfTurn = std::numbers::pi_v<float>;
-constexpr float kDegree = kHalfTurn / 180.0F;
 
 const std::string kHits = R"({"version": 2, "shapes": [{"part": "body", "kind": "box", "offset": [0, 0.75, 0], "half": [0.4, 0.75, 0.4]}]})";
 std::string KindText(const std::string& speed) {
-    return R"({"version": 10, "body": {"height": 1.5, "radius": 0.5, "eye_height": 1.1},
+    return R"({"version": 11, "body": {"height": 1.5, "radius": 0.5, "eye_height": 1.1},
         "movement": {"mode": "walk", "movement_speed": )" + speed + R"(, "step_height": 0.5, "turn_degrees_per_second": 240},
+        "attacks": [{"name": "slam", "damage": 25, "reach_metres": 1, "arc_degrees": 60, "windup_seconds": 0.8, "recovery_seconds": 0.6, "cooldown_seconds": 2}],
         "health": {"maximum_hp": 100, "parts": [{"name": "body", "permille": 1000}]}, "remains_seconds": 0.5, "blocks": {"body": [1, 1, 1]}})";
 }
 
@@ -95,86 +89,10 @@ const PW::GameContent& Minds() {
     }();
     return content;
 }
-std::shared_ptr<PW::GameContent> Furnished(const std::string& objects) {
-    auto copy = std::make_shared<PW::GameContent>(Minds());
-    std::string error;
-    auto scene = Read(*copy, Room(objects), error);
-    REQUIRE_MESSAGE(scene.has_value(), error);
-    copy->scenes.front() = std::move(*scene);
-    return copy;
-}
+std::shared_ptr<PW::GameContent> Furnished(const std::string& objects) { return object_fps_pvp::test::Furnished(Minds(), objects); }
 
-// Out of everybody's sight, and heard by nobody.
-constexpr Math::Vec3 kAway{19.0F, 0.0F, 19.0F};
-// Where the monsters stand, looking along +Z.
-constexpr Math::Vec3 kHome{5.0F, 0.0F, 4.0F};
-
-// A Match whose walls are the test's own boxes over the arena's floor (20 m x 20 m).
-struct MindMatch : MonsterMatch {
-    MindMatch(std::shared_ptr<const PW::GameContent> content, std::vector<Math::Aabb> boxes, const Math::Vec3& from = kAway)
-        : MonsterMatch(std::move(content), 0, 0, from) {
-        // (A set of boxes has one at least: this one is under the floor.)
-        boxes.push_back({{0.0F, -9.0F, 0.0F}, {1.0F, -8.0F, 1.0F}});
-        auto built = P::BoxSet::Build(boxes);
-        REQUIRE(static_cast<bool>(built));
-        World().Insert(PW::kArenaEntity, P::Collider{P::Shape{std::move(*built)}});
-    }
-    const PW::MonsterBrain& Mind(const K::EntityId monster) {
-        const PW::MonsterBrain* mind = World().Get<PW::MonsterBrain>(monster);
-        REQUIRE(mind != nullptr);
-        return *mind;
-    }
-    const PW::MonsterBody& Stood(const K::EntityId monster) { return *World().Get<PW::MonsterBody>(monster); }
-    // One shot (Fire), and the trigger let go.
-    PW::ShotRecord Shoot(const Math::Vec3& at) {
-        const PW::ShotRecord shot = Fire(at);
-        Release(shooter);
-        return shot;
-    }
-    // Dead, and staying so.
-    void Kill(const K::EntityId player) {
-        World().GetMut<PW::PlayerCombat>(player)->life = sim::LifeState::Dead;
-        World().GetMut<PW::PlayerCombat>(player)->respawnTick = ~std::uint64_t{0};
-    }
-    // The name of what it does.
-    std::string Doing(const K::EntityId monster) {
-        const PW::MonsterBrain& mind = Mind(monster);
-        if (!mind.standing) return "";
-        return World().Resource<PW::GameRules>()->brains.at(mind.brain).states.at(mind.standing->doing.value()).name;
-    }
-    void Put(const K::EntityId player, const Math::Vec3& feet, const bool crouched = false) {
-        World().GetMut<PW::PlayerBody>(player)->feet = feet;
-        World().GetMut<PW::PlayerBody>(player)->crouched = crouched ? 1 : 0;
-    }
-    // Whether a monster that is after nobody sees the player once it stands there.
-    bool Sees(const K::EntityId monster, const K::EntityId player, const Math::Vec3& feet, const bool crouched = false) {
-        Put(player, feet, crouched);
-        World().GetMut<PW::MonsterBrain>(monster)->target = 0;
-        World().GetMut<PW::MonsterBrain>(monster)->seesTarget = false;
-        return Still(monster) == player;
-    }
-    // Whom it sees after it has thought once more (0: nobody).
-    K::EntityId Still(const K::EntityId monster) {
-        Run(static_cast<int>(Ticks(0.1)));
-        return Mind(monster).seesTarget ? Mind(monster).target : K::EntityId{0};
-    }
-    // What it does until it has done so many things, or for so long: each once as it turns to it.
-    std::vector<std::string> Deeds(const K::EntityId monster, const std::size_t most, const double seconds) {
-        std::vector<std::string> deeds{Doing(monster)};
-        for (std::uint64_t step = 0; step < Ticks(seconds) && deeds.size() < most; ++step) {
-            Run(1);
-            if (Doing(monster) != deeds.back()) deeds.push_back(Doing(monster));
-        }
-        return deeds;
-    }
-};
 using Names = std::vector<std::string>;
 
-float OverGround(const Math::Vec3& a, const Math::Vec3& b) { return std::hypot(a.x - b.x, a.z - b.z); }
-// A place so far from the monsters' home, at an angle from +Z.
-Math::Vec3 Around(const float metres, const float degrees) {
-    return kHome + Math::Vec3{metres * std::sin(degrees * kDegree), 0.0F, metres * std::cos(degrees * kDegree)};
-}
 } // namespace
 
 TEST_CASE("world: minds: a monster sees a living player near enough before it, with no wall between their eyes") {
@@ -315,8 +233,10 @@ TEST_CASE("world: minds: a shot that strikes it tells more than one it hears; wh
 }
 
 TEST_CASE("world: minds: the stalker hunts whom it sees, stops short of it, looks for it where it was, and goes home") {
+    // (How it strikes whom it has come to is MonsterStrikeTests.cpp's.)
     MindMatch match(Furnished(Point(701, "stalker", kHome, 0.0F)), {});
     const K::EntityId monster = match.Out();
+    match.Disarm(monster);
     match.Run(32);
     CHECK_MESSAGE(match.Doing(monster) == "calm", "[mm-stalker]");
     CHECK_MESSAGE(OverGround(match.Stood(monster).feet, kHome) < 0.01F, "[mm-stalker] it stays");
@@ -451,7 +371,7 @@ TEST_CASE("world: minds: shots are sensed before what moves the shooter and its 
             return edge.first == first && edge.second == second && edge.source == K::OrderSource::Declared;
         });
     };
-    CHECK_MESSAGE(declared("JudgeShots", "SenseMonsters"), "[mm-order]");
+    CHECK_MESSAGE(declared("StrikePlayers", "SenseMonsters"), "[mm-order]");
     CHECK_MESSAGE(declared("SenseMonsters", "RespawnPlayers"), "[mm-order]");
     CHECK_MESSAGE(declared("SenseMonsters", "LeaveCorpses"), "[mm-order] and all of ItemMoveSet");
     CHECK_MESSAGE(declared("MovePlayers", "ThinkMonsters"), "[mm-order]");

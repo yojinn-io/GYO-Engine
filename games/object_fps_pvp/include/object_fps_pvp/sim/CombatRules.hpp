@@ -19,6 +19,9 @@ namespace object_fps_pvp::sim {
     return milliPoints / 1000 + (milliPoints % 1000 != 0 ? 1U : 0U);
 }
 
+// Damage dealt to a part: amount x the part's permille / 1000, at most `most`.
+[[nodiscard]] std::uint32_t ScaledDamage(std::uint32_t amount, const BodyPart& part, std::uint32_t most) noexcept;
+
 // The damage of one hit on a part: the weapon's shotDamage x the part's permille / 1000, at most the weapon's
 // maximumShotDamage (both final values: world/FinalStats.hpp). What the target has left is Hurt's. HP and damage are in
 // milli-points (100 HP is 100000).
