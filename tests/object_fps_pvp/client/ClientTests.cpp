@@ -10275,7 +10275,10 @@ TEST_CASE("client: monsters: a bar on the screen is there for whoever is in its 
 }
 
 TEST_CASE("client: monsters: an attack sounds as it begins, as it strikes and as it covers what it opened, each once, and a death once") {
+    // No other cue is written: the shipped monsters' clips are other cues' too, which would load them for these.
+    setupPresentation = [](PC::PresentationContent& presentation) { presentation.sound.cues = {}; };
     MonsterSetup game(WithKeeper());
+    setupPresentation = nullptr;
     Setup& setup = game.setup;
     const auto& sounds = setup.presentation->sound.monsters.at("inn_keeper");
     const auto count = [](const auto& cue) { return cue ? std::uint64_t{1} : std::uint64_t{0}; };
