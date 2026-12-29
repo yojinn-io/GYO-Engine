@@ -16,6 +16,7 @@
 
 #include "engine/base/Result.hpp"
 #include "engine/kernel/Kernel.hpp"
+#include "engine/net/Codec.hpp"
 #include "engine/physics_3d/Physics3dError.hpp"
 
 #include <algorithm>
@@ -43,6 +44,8 @@ struct MonsterAct final {
     }
 };
 void HashValue(K::Hasher& h, const MonsterAct& v);
+// (More landings than there may be are refused.)
+[[nodiscard]] GYO::Engine::Net::Codec<MonsterAct> MonsterActCodec();
 
 // Where an attack is at a tick.
 enum class AttackPhase : std::uint8_t { None, Windup, Strike, Recovery };

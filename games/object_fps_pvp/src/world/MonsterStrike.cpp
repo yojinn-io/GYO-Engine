@@ -133,8 +133,6 @@ Base::Result<void, P::Physics3dError> BeginAttack(const Walls& walls, const Game
     return {};
 }
 
-namespace {
-
 N::Codec<MonsterAct> MonsterActCodec() {
     return {[](N::NetWriter& w, const MonsterAct& v) {
                 w.Value(v.attack);
@@ -153,6 +151,8 @@ N::Codec<MonsterAct> MonsterActCodec() {
             },
             2};
 }
+
+namespace {
 
 using Strikers = K::Query<K::Read<MonsterAct>, K::Read<MonsterBody>, K::Read<MonsterHealth>, K::Read<CharacterKindId>>;
 // (A player SeatPlayers has not seated, without a PlayerMotion, is not in the match.)

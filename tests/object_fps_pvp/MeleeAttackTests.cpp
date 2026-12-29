@@ -179,6 +179,7 @@ TEST_CASE("PvP attacks: what one with landings may not say is refused, naming it
     refused(Landing("circle", {{"aim", R"("all")"}}), "aim 'all' is not target or turns");
     refused(Landing("circle", {{"aim", R"("turns")"}, {"landings", "0"}}), "landings is not 1 to 4");
     refused(Landing("circle", {{"aim", R"("turns")"}, {"landings", "5"}}), "landings is not 1 to 4");
+    refused(Landing("circle", {{"aim", R"("turns")"}, {"landings", "1.5"}}), "landings");
     refused(Landing("circle", {{"landings", "2"}}), "several landings at one target");
     // A move.
     const auto moving = [&](const std::string& from, const std::string& to, const std::string& why) {
@@ -190,7 +191,22 @@ TEST_CASE("PvP attacks: what one with landings may not say is refused, naming it
     moving(R"("fist")", R"("tail")", "moves: the character has no part 'tail'");
     moving(R"("landing": 1)", R"("landing": 2)", "landing is not 1 to 1");
     moving(R"("landing": 1)", R"("landing": 0)", "landing is not 1 to 1");
+    moving(R"("landing": 1)", R"("landing": 1.5)", "landing");
+    moving(R"([0, 1, 0.5])", "[0, 1]", "offset is three numbers");
+    moving(R"([0, 1, 0.5])", R"([0, 1, "far"])", "offset");
     moving(R"("above_metres": 3)", R"("above_metres": -1)", "above_metres");
+    for (const std::string seconds : {"0", "-0.1"}) {
+        moving(R"("drop_seconds": 0.2)", R"("drop_seconds": )" + seconds, "drop_seconds is not a finite positive number");
+        moving(R"("return_seconds": 0.4)", R"("return_seconds": )" + seconds, "return_seconds is not a finite positive number");
+    }
+    for (const auto& [written, member] : std::vector<std::pair<std::string, std::string>>{{R"("part": "fist", )", "part"},
+                                                                                          {R"("landing": 1, )", "landing"},
+                                                                                          {R"("offset": [0, 1, 0.5], )", "offset"},
+                                                                                          {R"("above_metres": 3, )", "above_metres"},
+                                                                                          {R"("drop_seconds": 0.2, )", "drop_seconds"},
+                                                                                          {R"(, "return_seconds": 0.4)", "return_seconds"}}) {
+        moving(written, "", "missing member " + member);
+    }
     moving(R"("drop_seconds": 0.2)", R"("drop_seconds": 0.9)", "drop_seconds is longer than windup_seconds");
     moving(R"("return_seconds": 0.4)", R"("return_seconds": 0.7)", "return_seconds is longer than recovery_seconds");
     moving(R"("part")", R"("speed": 1, "part")", "a move takes no 'speed'");
@@ -201,6 +217,7 @@ TEST_CASE("PvP attacks: what one with landings may not say is refused, naming it
     refused({{"exposes", R"({"part": "core", "seconds": 0.7})"}}, "exposes a part for longer than recovery_seconds");
     refused({{"exposes", R"({"part": "core", "seconds": 0})"}}, "exposes' seconds");
     refused({{"exposes", R"({"part": "core"})"}}, "missing member seconds");
+    refused({{"exposes", R"({"seconds": 0.5})"}}, "missing member part");
     refused({{"exposes", R"({"part": "core", "seconds": 0.5, "most": 1})"}}, "exposes takes no 'most'");
 }
 

@@ -3,6 +3,7 @@
 // unlike one another: what they do is their files' alone.
 #include <doctest/doctest.h>
 
+#include "CarriedTestSupport.hpp"
 #include "MonsterTestSupport.hpp"
 #include "WorldTestSupport.hpp"
 
@@ -30,8 +31,8 @@ namespace C = object_fps_pvp::character;
 // It stands. Its two fists come down on two players, and its eye opens as they do.
 constexpr double kWindup = 1.0, kDrop = 0.25, kRecovery = 1.0, kReturn = 0.5, kOpen = 0.5;
 constexpr std::uint32_t kDamage = 10'000;
-std::string Pound(const std::string& name, const std::string& landings) {
-    return R"({"name": ")" + name + R"(", "damage": 10, "shape": "circle", "radius_metres": 1, "height_metres": 2, "reach_metres": 6, "aim": "turns", "landings": )" +
+std::string Pound(const std::string& name, const std::string& landings, const std::string& aim = "turns") {
+    return R"({"name": ")" + name + R"(", "damage": 10, "shape": "circle", "radius_metres": 1, "height_metres": 2, "reach_metres": 6, "aim": ")" + aim + R"(", "landings": )" +
            landings + R"(, "windup_seconds": 1, "recovery_seconds": 1, "cooldown_seconds": 2.5, "exposes": {"part": "eye", "seconds": 0.5}, "moves": [
             {"part": "left", "landing": 1, "offset": [0, 1, 0.5], "above_metres": 3, "drop_seconds": 0.25, "return_seconds": 0.5})" +
            (landings == "2" ? R"(, {"part": "right", "landing": 2, "offset": [0, 1, 0], "above_metres": 3, "drop_seconds": 0.25, "return_seconds": 0.5})" : "") + "]}";
@@ -74,6 +75,9 @@ std::string Dealer(const std::string& id, const std::string& attack, const bool 
 // A lane as wide as a body, at whom it sees by turns.
 const std::string kSweep = R"({"name": "sweep", "damage": 10, "shape": "box", "width_metres": 2, "height_metres": 2, "reach_metres": 5, "aim": "turns",
     "windup_seconds": 1, "recovery_seconds": 1, "cooldown_seconds": 2.5})";
+// Before it alone, though it sees all round.
+const std::string kSlap = R"({"name": "slap", "damage": 10, "reach_metres": 3, "arc_degrees": 60, "windup_seconds": 1, "recovery_seconds": 1,
+    "cooldown_seconds": 2.5})";
 
 const PW::GameContent& Kinds() {
     static const PW::GameContent content = [] {
@@ -81,19 +85,25 @@ const PW::GameContent& Kinds() {
         folder.Kind("pounder", PounderText(Pound("pound", "2")), kPounderHits);
         folder.Kind("tapper", PounderText(Pound("tap", "1")), kPounderHits);
         folder.Kind("sweeper", PounderText(kSweep), kPounderHits);
+        folder.Kind("marker", PounderText(Pound("mark", "1", "target")), kPounderHits);
+        folder.Kind("slapper", PounderText(kSlap), kPounderHits);
         folder.Kind("crawler", kCrawler, kCrawlerHits);
-        folder.Write("characters/characters.json", R"({"version": 1, "player": "player", "characters": ["player", "pounder", "tapper", "sweeper", "crawler"]})");
+        folder.Write("characters/characters.json", R"({"version": 1, "player": "player", "characters": ["player", "pounder", "tapper", "sweeper", "marker", "slapper", "crawler"]})");
         folder.Write("brains/pounder.json", Dealer("pounder", "pound"));
         folder.Write("brains/tapper.json", Dealer("tapper", "tap"));
         folder.Write("brains/eager.json", Dealer("eager", "tap", false));
         folder.Write("brains/sweeper.json", Dealer("sweeper", "sweep"));
+        folder.Write("brains/marker.json", Dealer("marker", "mark"));
+        folder.Write("brains/slapper.json", Dealer("slapper", "slap"));
+        folder.Write("brains/wild.json", Dealer("wild", "slap", false));
         folder.Write("brains/crawler.json", kCrawl);
-        folder.Write("brains/brains.json", R"({"version": 1, "brains": ["pounder.json", "tapper.json", "eager.json", "sweeper.json", "crawler.json"]})");
+        folder.Write("brains/brains.json", R"({"version": 1, "brains": ["pounder.json", "tapper.json", "eager.json", "sweeper.json", "marker.json", "slapper.json", "wild.json", "crawler.json"]})");
         for (const auto& [id, character] : std::vector<std::pair<std::string, std::string>>{
-                 {"pounder", "pounder"}, {"tapper", "tapper"}, {"eager", "tapper"}, {"sweeper", "sweeper"}, {"crawler", "crawler"}}) {
+                 {"pounder", "pounder"}, {"tapper", "tapper"}, {"eager", "tapper"}, {"sweeper", "sweeper"}, {"marker", "marker"},
+                 {"slapper", "slapper"}, {"wild", "slapper"}, {"crawler", "crawler"}}) {
             folder.Write("spawns/" + id + ".json", R"({"version": 2, "id": ")" + id + R"(", "character": ")" + character + R"(", "brain": ")" + id + "\"}");
         }
-        folder.Write("spawns/spawns.json", R"({"version": 1, "spawns": ["pounder.json", "tapper.json", "eager.json", "sweeper.json", "crawler.json"]})");
+        folder.Write("spawns/spawns.json", R"({"version": 1, "spawns": ["pounder.json", "tapper.json", "eager.json", "sweeper.json", "marker.json", "slapper.json", "wild.json", "crawler.json"]})");
         folder.BareArena();
         std::string error;
         auto loaded = PW::LoadGameContent(folder.root.string(), error);
@@ -207,6 +217,31 @@ TEST_CASE("world: landings: by turns: each it sees in its reach, one after anoth
     for (const std::size_t next : {3U, 0U, 3U}) CHECK_MESSAGE(aimed() == next, "[pb-turns] the one who left passed over");
 }
 
+TEST_CASE("world: landings: at its target: another it could strike better is no reason to begin, nor where it goes") {
+    // Whom it is after, first out of the attack's way (beyond the circle's reach, beside the arc), then in it.
+    struct Case {
+        const char* spawn;
+        Math::Vec3 out, in;
+    };
+    for (const Case& one : {Case{"marker", Around(9.0F, 90.0F), Around(4.0F, 90.0F)}, Case{"slapper", Around(3.0F, 90.0F), Around(3.0F, 0.0F)},
+                            Case{"wild", Around(3.0F, 90.0F), Around(3.0F, 0.0F)}}) {
+        CAPTURE(one.spawn);
+        LandingMatch match(one.spawn);
+        // The other has the lower id: the first of those it sees.
+        const K::EntityId other = match.AddPlayer(kAway);
+        const K::EntityId prey = match.AddPlayer(one.out);
+        CHECK_MESSAGE(match.Begins(1.0) == 0U, "[pb-target] nobody to aim at");
+        match.Put(other, Around(2.0F, 0.0F));
+        CHECK_MESSAGE(match.Begins(1.0) == 0U, "[pb-target] the other alone");
+        REQUIRE(match.Mind(match.monster).target == prey);
+        match.Put(prey, one.in);
+        REQUIRE_MESSAGE(match.Begins(1.0) != 0U, "[pb-target]");
+        if (std::string_view(one.spawn) != "marker") continue;
+        REQUIRE(match.Act().Landings().size() == 1U);
+        CHECK_MESSAGE(OverGround(match.Act().Landings().front(), one.in) < 0.01F, "[pb-target] at the one it is after");
+    }
+}
+
 TEST_CASE("world: landings: one for each of two; of one alone there is one, and the other part stays") {
     for (const int players : {2, 1, 3}) {
         CAPTURE(players);
@@ -223,7 +258,11 @@ TEST_CASE("world: landings: one for each of two; of one alone there is one, and 
         for (std::size_t i = 0; i < landings.size(); ++i) CHECK_MESSAGE(OverGround(landings[i], at[i]) < 0.01F, "[pb-count]");
         const auto placed = PW::PlaceParts(match.Kind(), kHome, 0.0F, {match.Act(), since + Ticks(kWindup), static_cast<std::uint64_t>(kStep), std::nullopt});
         const float moved = Apart(PartAt(placed, match.Kind(), "right"), kHome + Math::Vec3{-1.5F, 1.0F, 0.0F});
-        CHECK_MESSAGE((moved > 1.0F) == (players > 1), "[pb-count] " << moved);
+        if (players > 1) {
+            CHECK_MESSAGE(moved > 1.0F, "[pb-count] " << moved);
+        } else {
+            CHECK_MESSAGE(moved < 1e-4F, "[pb-count] it stays: " << moved);
+        }
         CHECK_MESSAGE(Apart(PartAt(placed, match.Kind(), "left"), kHome + Math::Vec3{1.5F, 1.0F, 0.0F}) > 1.0F, "[pb-count]");
     }
 }
@@ -326,6 +365,10 @@ TEST_CASE("world: parts: of one that does nothing they are placed as ever, what 
                 CHECK_MESSAGE(placed[i].shape.part == plain[i].part, "[pb-parts-rest]");
                 CHECK_MESSAGE(Apart(placed[i].shape.a, plain[i].a) == 0.0F, "[pb-parts-rest]");
                 CHECK_MESSAGE(Apart(placed[i].shape.b, plain[i].b) == 0.0F, "[pb-parts-rest]");
+                REQUIRE((placed[i].shape.box && plain[i].box));
+                CHECK_MESSAGE(Apart(placed[i].shape.box->half, plain[i].box->half) == 0.0F, "[pb-parts-rest]");
+                const Math::Quaternion &turned = placed[i].shape.box->rotation, &as = plain[i].box->rotation;
+                CHECK_MESSAGE((turned.x == as.x && turned.y == as.y && turned.z == as.z && turned.w == as.w), "[pb-parts-rest]");
                 const std::string& part = kind.parts.Find(plain[i].part)->name;
                 const bool weak = (std::string_view(name) == "pounder" && part == "eye") || (std::string_view(name) == "crawler" && part == "tail");
                 CHECK_MESSAGE(placed[i].covered == weak, "[pb-parts-covered] " << part);
@@ -468,6 +511,30 @@ TEST_CASE("world: landings: a Local World's monster lands on its player, and its
     CHECK_MESSAGE(!placed.back().covered, "[pb-local] its eye open");
 }
 
+TEST_CASE("world: landings: on the wire they come back as they were; more than there may be, or fewer than it says, are refused") {
+    // As the codec writes one: so many landings said, so many there.
+    const auto read = [](const std::uint8_t said, const std::size_t there, PW::MonsterAct& back) {
+        std::vector<std::byte> bytes;
+        N::NetWriter writer(bytes);
+        writer.Value(std::uint8_t{1});
+        writer.Value(std::uint64_t{70});
+        writer.Value(said);
+        for (std::size_t i = 0; i < 3 * there; ++i) writer.Value(static_cast<float>(i));
+        N::NetReader reader(bytes);
+        return PW::MonsterActCodec().decode(reader, back) && reader.Remaining() == 0;
+    };
+    const PW::MonsterAct full{1, 70, 4, {Math::Vec3{0.0F, 1.0F, 2.0F}, Math::Vec3{3.0F, 4.0F, 5.0F}, Math::Vec3{6.0F, 7.0F, 8.0F}, Math::Vec3{9.0F, 10.0F, 11.0F}}};
+    for (const PW::MonsterAct& act : {PW::MonsterAct{}, full}) {
+        PW::MonsterAct back;
+        CHECK_MESSAGE((RoundTrip(PW::MonsterActCodec(), act, back) && back == act), "[pb-wire]");
+    }
+    PW::MonsterAct back;
+    CHECK_MESSAGE((read(4, 4, back) && back == full), "[pb-wire]");
+    CHECK_MESSAGE(!read(5, 5, back), "[pb-wire-refused]");
+    CHECK_MESSAGE(!read(255, 255, back), "[pb-wire-refused]");
+    CHECK_MESSAGE(!read(2, 1, back), "[pb-wire-refused] cut short");
+}
+
 TEST_CASE("world: landings: two Clients, and a third that comes in the middle, place each part as the Match does, of a dead one too") {
     const auto content = Furnished(Kinds(), Point(701, "pounder", {8.0F, 0.0F, 8.5F}, 0.5F));
     Session session(3, 4, 0, content, {}, 60, std::nullopt, content, Survival());
@@ -532,8 +599,8 @@ TEST_CASE("world: landings: the same players, the same steps: the same Match, tw
         LandingMatch match("pounder");
         for (const float degrees : {0.0F, 80.0F, 170.0F}) match.AddPlayer(Around(4.0F, degrees));
         std::vector<std::uint64_t> digests;
-        for (int i = 0; i < 40; ++i) {
-            match.Run(10);
+        for (int i = 0; i < 400; ++i) {
+            match.Run(1);
             const auto digest = GYO::Engine::Authority::Digest(match.World());
             REQUIRE(static_cast<bool>(digest));
             digests.push_back(*digest);
