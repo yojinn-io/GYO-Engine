@@ -100,6 +100,10 @@ TEST_CASE("PvP attacks: it strikes a windup after it began, is over a recovery l
     CHECK_MESSAGE(steps.strike == 52U, "[ms-steps] 0.8 s: 51.2 steps");
     CHECK_MESSAGE(steps.over == 52U + 39U, "[ms-steps] 0.6 s more: 38.4 steps");
     CHECK_MESSAGE(steps.ready == 128U, "[ms-steps] 2 s from its begin");
+    CHECK_MESSAGE(steps.covers == steps.strike, "[ms-steps-covers] it exposes nothing");
+    const AttackSteps exposing = StepsOf(Read({{"exposes", R"({"part": "core", "seconds": 0.5})"}}), 15'625'000);
+    CHECK_MESSAGE(exposing.strike == 52U, "[ms-steps-covers]");
+    CHECK_MESSAGE(exposing.covers == 52U + 32U, "[ms-steps-covers] 0.5 s after it strikes");
 }
 
 TEST_CASE("PvP attacks: it reaches a body near enough, in its arc and at its height, measured between their surfaces") {
@@ -283,6 +287,22 @@ TEST_CASE("PvP attacks: a box goes from the striker's feet toward whom it is aim
     const Vec3 turned = LandingFor(box, striker, 90.0F * kDegree, striker.feet);
     CHECK_MESSAGE(turned.x == doctest::Approx(7.5F), "[pb-box-over] in one place: the way it is turned");
     CHECK_MESSAGE(turned.z == doctest::Approx(-1.0F), "[pb-box-over]");
+}
+
+TEST_CASE("PvP attacks: the edge of the ground an attack covers is in it; a box that goes nowhere covers none") {
+    const auto circle = GroundCovered(Read(Landing("circle")), kStriker.feet, {4.0F, 0.0F, 4.0F});
+    REQUIRE(circle.has_value());
+    CHECK_MESSAGE(circle->Holds({7.0F, 0.0F, 4.0F}), "[pb-ground-edge]");
+    CHECK_MESSAGE(circle->Holds({4.0F, 0.0F, 1.0F}), "[pb-ground-edge]");
+    const MeleeAttack box = Read(Landing("box"));
+    const auto ground = GroundCovered(box, kStriker.feet, {0.0F, 0.0F, 6.5F});
+    REQUIRE(ground.has_value());
+    for (const Vec3& place : {Vec3{0.0F, 0.0F, 6.5F}, Vec3{0.0F, 0.0F, 0.0F}, Vec3{1.5F, 0.0F, 3.0F}, Vec3{-1.5F, 0.0F, 3.0F}}) {
+        CAPTURE(place.x);
+        CAPTURE(place.z);
+        CHECK_MESSAGE(ground->Holds(place), "[pb-ground-edge]");
+    }
+    CHECK_MESSAGE(!GroundCovered(box, kStriker.feet, kStriker.feet).has_value(), "[pb-ground-none]");
 }
 
 TEST_CASE("PvP attacks: a part takes its share of the damage") {

@@ -178,6 +178,15 @@ TEST_CASE("world: areas: a place is in one up to its sides, as it is turned; box
     CHECK_MESSAGE(!turned.Holds({2.0F, 1.0F, 5.1F}), "[boss-area-holds]");
     CHECK_MESSAGE(!turned.Holds({2.0F, 3.1F, 3.0F}), "[boss-area-holds] over it");
     CHECK_MESSAGE(!turned.Holds({2.0F, 0.9F, 3.0F}), "[boss-area-holds] under it");
+    CHECK_MESSAGE(turned.Holds({2.0F, 3.0F, 3.0F}), "[boss-area-holds] at its top");
+    CHECK_MESSAGE(turned.Holds({2.0F, 1.0F, 3.0F}), "[boss-area-holds] at its bottom");
+    // Turned by a sixth of a half turn, a long one goes one way over the ground and not the way mirrored.
+    const float slant = kHalfTurn / 6.0F, alongX = 3.5F * std::cos(slant), alongZ = 3.5F * std::sin(slant);
+    const PW::Area slanted{{0.0F, 0.0F, 0.0F}, slant, {8.0F, 2.0F, 1.0F}};
+    for (const float end : {1.0F, -1.0F}) {
+        CHECK_MESSAGE(slanted.Holds({end * alongX, 1.0F, -end * alongZ}), "[boss-area-slanted]");
+        CHECK_MESSAGE(!slanted.Holds({end * alongX, 1.0F, end * alongZ}), "[boss-area-slanted] mirrored");
+    }
     const PW::Area room{{0.0F, 0.0F, 0.0F}, 0.0F, {4.0F, 3.0F, 4.0F}};
     const auto overlap = [&](const PW::Area& other) {
         const bool one = PW::Overlap(room, other);
