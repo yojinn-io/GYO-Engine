@@ -33,7 +33,7 @@ enum class LootPlace : std::uint8_t { Corpse = 1, Ground = 2 };
 struct MonsterLoot final {
     std::uint32_t table = 0;
     LootPlace to = LootPlace::Corpse;
-    std::optional<double> seconds;
+    std::optional<double> seconds{};
     friend bool operator==(const MonsterLoot&, const MonsterLoot&) = default;
 };
 
