@@ -18368,10 +18368,38 @@ TEST_CASE("client: hud: the weapons in their slots' order, the one in hand highe
     CHECK_MESSAGE((HudWord(setup, "other_name#0") == "ネイラー" && boxes.at("weapon_row#0").height == doctest::Approx(44.0F * kUnit) &&
                    boxes.at("weapon_row#1").height == doctest::Approx(76.0F * kUnit) && boxes.at("weapon_row#0").y < boxes.at("weapon_row#1").y),
                   "[pvp-hud-weapon-order] slot 1's above slot 2's");
+    // Both put away: neither is the one in hand.
+    setup.Next().keys.push_back(Key(I::KeyCode::F, I::ButtonState::Pressed));
+    setup.Frames(static_cast<int>(std::ceil(setup.presentation->controls.holsterHoldSeconds * 60.0)) + 10);
+    setup.Next().keys.push_back(Key(I::KeyCode::F, I::ButtonState::Released));
+    CHECK_MESSAGE(FramesUntil(setup, [&] { return HudWord(setup, "other_name#0") == "ネイラー" && HudWord(setup, "other_name#1") == "パッチウッド AK"; }, 200),
+                  "[pvp-hud-weapon-away] " << HudWord(setup, "held_name#0") << HudWord(setup, "held_name#1"));
     // No weapon: no block.
     for (const std::uint32_t slot : {1U, 2U}) match.Despawn(PW::ItemInSlot(match, own, slot));
     CHECK_MESSAGE(FramesUntil(setup, [&] { return HudBoxes(setup).count("weapons_plate") == 0; }, 200), "[pvp-hud-weapon-none]");
     CHECK_MESSAGE(HudWord(setup, "health_points") == "100", "[pvp-hud-weapon-none] the rest stays");
+}
+
+// None is shipped (the fists are no item): the second weapon without its magazine, in every World, once the map's own of it
+// (with rounds) are made.
+TEST_CASE("client: hud: a weapon without a magazine is its name alone: no rounds, nothing carried, no line") {
+    Setup setup;
+    setup.Shown();
+    K::World& match = GameWorld(*setup.match);
+    for (K::World* world : {&match, &setup.Sim(), &setup.Client()}) {
+        auto& weapons = world->ResourceMut<PW::GameRules>()->weapons;
+        const auto weapon = std::ranges::find_if(weapons, [](const sim::WeaponDefinition& one) { return one.path.find("patchwood_ak") != std::string::npos; });
+        REQUIRE(weapon != weapons.end());
+        weapon->rules.magazine.reset();
+    }
+    static_cast<void>(GiveItem(match, 6'710'001, "patchwood_ak", PW::OwnPlayer(setup.Sim()), 2));
+    REQUIRE(FramesUntil(setup, [&] { return HudWord(setup, "other_name#1") == "パッチウッド AK"; }));
+    CHECK_MESSAGE((HudWord(setup, "other_rounds#1").empty() && HudWord(setup, "held_rounds#0") == "12"), "[pvp-hud-weapon-uncounted] " << HudWord(setup, "other_rounds#1"));
+    TapKey(setup, I::KeyCode::Digit2);
+    REQUIRE(FramesUntil(setup, [&] { return HudWord(setup, "held_name#1") == "パッチウッド AK"; }, 200));
+    CHECK_MESSAGE((HudWord(setup, "held_rounds#1").empty() && HudWord(setup, "held_reserve#1").empty() && HudWord(setup, "held_reserve_past#1").empty()),
+                  "[pvp-hud-weapon-uncounted] in hand");
+    CHECK_MESSAGE(HudBoxes(setup).count("held_track#1") == 0, "[pvp-hud-weapon-uncounted] no line");
 }
 
 TEST_CASE("client: hud: low HP and a short time left are told; the pause leaves the HP and no crosshair; dead, that alone") {
@@ -18389,6 +18417,7 @@ TEST_CASE("client: hud: low HP and a short time left are told; the pause leaves 
     CHECK_MESSAGE(flag("health_low"), "[pvp-hud-health-low] the share itself is low");
     CHECK_MESSAGE((HudColored(setup, "health_points", "#FF8A78FF") && HudColored(setup, "health_fill", "#FF8A78FF")), "[pvp-hud-health-color] low");
     CHECK_MESSAGE(HudBoxes(setup).count("crosshair_up") == 1, "[pvp-hud-crosshair]");
+    CHECK_MESSAGE(HudBoxes(setup).count("status_plate") == 0, "[pvp-hud-status-none] nothing to say, no plate");
     TapEscape(setup);
     REQUIRE(FramesUntil(setup, [&] { return CanvasShown(setup, "pause"); }, 400));
     setup.Frames(2);
@@ -18397,6 +18426,7 @@ TEST_CASE("client: hud: low HP and a short time left are told; the pause leaves 
     REQUIRE(FramesUntil(setup, [&] { return HudBoxes(setup).count("crosshair_up") == 1; }, 60));
     KillAtMatch(setup);
     REQUIRE_MESSAGE(FramesUntil(setup, [&] { return HudWord(setup, "dead_words") == "倒されました"; }, 60), "[pvp-hud-dead-drawn]");
+    CHECK_MESSAGE(HudBoxes(setup).count("status_plate") == 0, "[pvp-hud-status-none] dead: its own words, without the plate");
     const bool respawns = match.Resource<PW::GameRules>()->tables.death.after == sim::AfterDeath::Respawn;
     auto words = HudWords(setup);
     words.erase("time_label");
@@ -18441,6 +18471,15 @@ TEST_CASE("client: hud: before the own player is there it says why, on a plate u
     GameWorld(*setup.match).Despawn(PlayerOf(GameWorld(*setup.match), 1));
     REQUIRE_MESSAGE(FramesUntil(setup, [&] { return HudWord(setup, "status_words") == "参加しています…"; }, 400), "[pvp-hud-status-drawn] joining");
     CHECK_MESSAGE(HudWords(setup).size() == 1, "[pvp-hud-status-drawn] alone");
+}
+
+TEST_CASE("client: hud: a Match of other content is told while the leave is being confirmed (else the game is left at once)") {
+    Setup setup;
+    setup.Shown();
+    AskLeave(setup);
+    setup.Sim().SetResource(PW::ContentMismatch{.kind = PW::MismatchKind::Rules, .matchTeamRules = "coop"});
+    CHECK_MESSAGE(FramesUntil(setup, [&] { return HudWord(setup, "status_mismatch") == "ルール「coop」の規則が Match と違います"; }, 20),
+                  "[pvp-hud-status-drawn] mismatch: " << HudWord(setup, "status_mismatch"));
 }
 
 // ---- Played for the level editor's request (client/PlayRequest.hpp; tools-level-objects declaration 5, K-7 and K-8).
