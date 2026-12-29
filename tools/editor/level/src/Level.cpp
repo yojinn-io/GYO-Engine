@@ -204,7 +204,7 @@ Result<Object> Level::Made(const std::string_view kind, const std::string_view d
 Result<Object> Level::NewOne(const std::string_view kind, const Placement& place) const {
     const Kind* known = project_->description.FindKind(kind);
     if (known == nullptr) return Base::Err(UnknownOne("the game's description has no such kind", std::string(kind)));
-    const auto data = NewValues(*known, AsWritten(place), project_->lists);
+    const auto data = NewValues(*known, AsWritten(place), project_->lists, project_->recordAt);
     return data ? Made(kind, *data, Objects()) : Base::Err(data.error());
 }
 
@@ -262,7 +262,7 @@ Result<void> Level::Set(const std::uint64_t id, const std::string_view field, co
     if (!object) return Base::Err(object.error());
     const Kind* kind = project_->description.FindKind((*object)->Kind());
     if (kind == nullptr) return Base::Err(UnknownOne("the game's description has no such kind", (*object)->Kind()));
-    const Field* known = kind->FindField(field);
+    const Field* known = FindField(kind->fields, *(*object)->Root().AsObject()->Find("data"), field);
     if (known == nullptr) return Base::Err(UnknownOne("the kind has no such field", std::string(field)));
     if (known->type == FieldType::Raw) return Base::Err(UnknownOne("the editor does not know what the field holds", std::string(field)));
     const auto given = Json::Parse(value);
@@ -289,7 +289,7 @@ Problems Level::Check(const Scene& scene) const {
     for (const Object& object : scene.objects) {
         const Kind* kind = project_->description.FindKind(object->Kind());
         if (kind == nullptr) continue; // the description may be older than the game, which will say
-        Problems found = CheckValues(kind->fields, object->Data(), project_->lists);
+        Problems found = CheckValues(kind->fields, object->Data(), project_->lists, project_->recordAt);
         if (const auto box = BoxOf(*kind, object->Data())) {
             const auto warn = [&](const char* word) {
                 found.push_back({.severity = Severity::Warning, .member = kind->at, .message = Phrase{word, {}}});
