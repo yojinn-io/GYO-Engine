@@ -1666,10 +1666,17 @@ TEST_CASE("world: next leg: cooperation: set off, and all dead before they were 
     CarrySession session(2);
     SeatUser(session, 0, 1, 681);
     SeatUser(session, 1, 2, 682);
-    session.Depart({});
-    session.Frames(10);
-    REQUIRE(session.progress->moves == 0);
-    session.Match().ResourceMut<EndRounds>()->failed = {1, 2};
+    SUBCASE("while they wait") {
+        session.Depart({});
+        session.Frames(10);
+        REQUIRE(session.progress->moves == 0);
+        session.Match().ResourceMut<EndRounds>()->failed = {1, 2};
+    }
+    SUBCASE("in the frame they would have gone") {
+        // Without a DepartureRecord a player goes as soon as the leg has ended.
+        for (const K::EntityId id : session.Match().Keys<PW::Owner>()) session.Match().Insert(id, PW::RoundOver{PW::RoundResult::Failed, 0});
+        session.Match().ResourceMut<PW::LegEnd>()->ended = true;
+    }
     REQUIRE(session.FramesUntil([&] { return session.progress->moves == 1; }, 120));
     CHECK_MESSAGE(session.progress->leg == 0, "[pvp-next-all-failed] " << session.progress->leg);
     CHECK_MESSAGE(session.progress->carriedOn.empty(), "[pvp-next-all-failed] nobody comes along");
