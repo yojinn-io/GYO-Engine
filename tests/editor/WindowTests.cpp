@@ -4570,7 +4570,7 @@ TEST_CASE("in the table one cell is left for another at once, and a new step end
     on.user.Settle();
     CHECK(text(kNailer).find("\"shot_damage\":24") != std::string::npos);
     CHECK(text(kHands) == hands);
-    CHECK(HowOften("未保存") == 1);
+    CHECK(HowOften("未保存") == 2); // of the data, and under its name
 
     on.user.Command(KeyCode::Z);
     CHECK(text(kNailer) == nailer);
@@ -4627,7 +4627,7 @@ TEST_CASE("a click on a column's name sorts by it, the largest first; a row that
     CHECK(Says("連射"));
     click(header("rules.shot_damage"), MouseButton::Right);
     REQUIRE(context->OpenPopupStack.Size == 1);
-    on.user.Activate({context->OpenPopupStack[0].Window->Name, "連射"});
+    on.user.Activate({context->OpenPopupStack[0].Window->Name, "###rules.automatic"});
     on.user.Settle();
     on.user.MoveBy(-60); // beside what is chosen from
     on.user.Click();
