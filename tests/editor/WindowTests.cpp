@@ -3865,6 +3865,15 @@ struct OnRecord final {
         user.Activate({"##Combo_00", "###" + choice});
         user.Settle();
     }
+    // Another thing for a row of a list one is picked from, or one more such row: from what opens under the button.
+    void Give(const Widget& button, const std::string& what) {
+        Press(button);
+        REQUIRE(context->OpenPopupStack.Size == 1);
+        user.Activate({context->OpenPopupStack[0].Window->Name, "###" + what});
+        user.Settle();
+        CHECK(context->OpenPopupStack.Size == 0);
+    }
+    [[nodiscard]] std::vector<double> Chances(const std::string& list = "pools[0].entries") { return DataOf(user).Document().ChancesOf(path, list).value(); }
     [[nodiscard]] std::string Text() {
         const data::Entry* const entry = user.Window().Data()->Document().All().EntryAt(path);
         REQUIRE(entry != nullptr);
@@ -3883,7 +3892,6 @@ TEST_CASE("a record's rows change it: a range, a row more and one less, another 
     OnRecord on(root, "loot/crate.json");
     const std::string before = on.Text();
     CHECK_FALSE(Says("設定する")); // nothing is missing
-    const auto in = [&](const std::string& part, const std::string& last) { return Widget{"pools", "0", "entries", "0", part, last}; };
     on.user.MoveOver(on.At({"pools", "0", "rolls", "##most"}));
     on.user.Enter(on.At({"pools", "0", "rolls", "##most"}), "12");
     on.user.Tap(KeyCode::Enter);
@@ -3893,26 +3901,34 @@ TEST_CASE("a record's rows change it: a range, a row more and one less, another 
     CHECK(on.Text() == before);
     CHECK_FALSE(DataOf(on.user).CanUndo());
 
-    on.Pick(in("item", "##value"), "nailer");
-    CHECK(on.Holds(R"("item":"nailer","rounds":[0,0]})"));
+    const Widget what{"pools", "0", "entries", "0", "###what"};
+    on.Give(what, "itemnailer");
+    CHECK(on.Holds(R"({"weight":60,"item":"nailer","rounds":[0,0]})"));
     CHECK_FALSE(on.Holds("[10,40]"));
     on.user.Command(KeyCode::Z); // it all went together
     CHECK(on.Text() == before);
 
-    on.Pick({"pools", "0", "entries", "0", "##case"}, "nothing");
-    CHECK(on.Holds(R"({"weight":60,"nothing":true})"));
-    on.Pick({"pools", "0", "entries", "0", "##case"}, "table");
-    CHECK(on.Holds(R"({"weight":60,"table":"kit"})"));
-    on.Press({"pools", "0", "entries", "0", "###field.back"});
-    CHECK(on.Holds(R"({"weight":60,"item":"nails","count":[10,40]})"));
-
-    on.Press({"pools", "0", "entries", "###field.add"});
-    CHECK(DataOf(on.user).Document().ChancesOf(on.path, "pools[0].entries").value().size() == 5);
-    CHECK(DataOf(on.user).Document().ChancesOf(on.path, "pools[0].entries").value()[4] == doctest::Approx(0.1).epsilon(1e-2));
-    on.Press({"pools", "0", "entries", "4", "###field.remove"});
-    CHECK(DataOf(on.user).Document().ChancesOf(on.path, "pools[0].entries").value()[0] == doctest::Approx(0.6));
+    on.Press(what);
+    CHECK_FALSE(Says("バックパック  pack")); // a row gives it already
+    CHECK(HowOften("何も出ない") == 1);
+    on.user.Tap(KeyCode::Escape);
+    on.user.Settle();
+    on.Give(what, "tablecrate");
+    CHECK(on.Holds(R"({"weight":60,"table":"crate"})"));
     on.Press({"pools", "0", "entries", "3", "###field.remove"});
-    CHECK(DataOf(on.user).Document().ChancesOf(on.path, "pools[0].entries").value()[0] == doctest::Approx(0.75));
+    on.Give(what, "nothingtrue");
+    CHECK(on.Holds(R"({"weight":60,"nothing":true})"));
+    on.Press({"pools", "0", "entries", "###field.back"});
+    CHECK(on.Text() == before);
+
+    on.Give({"pools", "0", "entries", "###field.add"}, "itemnailer");
+    REQUIRE(on.Chances().size() == 5);
+    CHECK(on.Chances()[4] == doctest::Approx(0.1).epsilon(1e-2));
+    CHECK(on.Holds(R"("item":"nailer","rounds":[0,0]})"));
+    on.Press({"pools", "0", "entries", "4", "###field.remove"});
+    CHECK(on.Chances()[0] == doctest::Approx(0.6));
+    on.Press({"pools", "0", "entries", "3", "###field.remove"});
+    CHECK(on.Chances()[0] == doctest::Approx(0.75));
 }
 
 TEST_CASE("a record's line has its text changed and keeps its id; a list that need not be there comes and goes; its id is only shown") {
@@ -3946,15 +3962,25 @@ TEST_CASE("a record's line has its text changed and keeps its id; a list that ne
 
 TEST_CASE("one of many records is found by a part of its name") {
     const auto root = MakeTownWithData("window-record-find");
-    OnRecord on(root, "loot/crate.json");
-    on.user.Activate(on.At({"pools", "0", "entries", "0", "item", "##value"}));
-    on.user.Settle();
+    OnRecord on(root, "merchants/smith/merchant.json");
+    const auto find = [&](const Widget& button, const std::string& part) {
+        on.Press(button);
+        on.user.Type(part);
+        on.user.Settle();
+        on.user.Tap(KeyCode::Enter);
+        on.user.Settle();
+    };
+    on.Press({"offers", "1", "items", "0", "item", "##value"});
     CHECK(Says("ネイラー  nailer"));
-    on.user.Type("パック");
+    on.user.Tap(KeyCode::Escape);
     on.user.Settle();
-    on.user.Tap(KeyCode::Enter);
-    on.user.Settle();
-    CHECK(on.Holds(R"({"weight":60,"item":"pack"})"));
+    find({"offers", "1", "items", "0", "item", "##value"}, "ネイ");
+    CHECK(on.Holds(R"("items":[{"item":"nailer","rounds":0}])"));
+    on.Go("loot/kit.json");
+    find({"pools", "0", "entries", "0", "###what"}, "パック");
+    CHECK(on.Holds(R"({"weight":1,"item":"pack"})"));
+    find({"pools", "0", "entries", "0", "###what"}, "crat"); // of another case, by its id
+    CHECK(on.Holds(R"({"weight":1,"table":"crate"})"));
 }
 
 TEST_CASE("a record says who uses it, and a click goes there, to a map's thing too") {
@@ -4011,22 +4037,24 @@ TEST_CASE("a problem goes to its row, says there what the game says, and names i
     on.user.Activate({"bar", "###problems"});
     on.user.Settle();
     CHECK(Says("くじ 1 / 出るもの 4 / 重み"));
+    on.user.World().ResourceMut<C::CameraTargetSizes>()->Set(C::kMainTarget, C::TargetSize{{1440, 600}, 1.0F});
     on.user.Activate({"problems", "###data0"});
     on.user.Settle();
     CHECK(DataOf(on.user).Place() == "loot/crate.json");
     CHECK(FindPart("page")->Scroll.y > 0);
+    CHECK(HowOften("too light") == 1); // under its row, which is not the weight's
     CHECK(HowOften("くじ 1 / later") == 2); // in the list and on the page
 }
 
 TEST_CASE("a reference goes back with what the file had beside it; Enter alone chooses nothing") {
     const auto root = MakeTownWithData("window-record-back");
-    OnRecord on(root, "loot/crate.json");
+    OnRecord on(root, "merchants/smith/merchant.json");
     const std::string before = on.Text();
-    on.Pick({"pools", "0", "entries", "0", "item", "##value"}, "nailer");
-    REQUIRE(on.Text() != before);
-    on.Press({"pools", "0", "entries", "0", "item", "###field.back"});
+    on.Pick({"offers", "0", "items", "0", "item", "##value"}, "nails");
+    REQUIRE(on.Holds(R"([{"item":"nails","count":1},)"));
+    on.Press({"offers", "0", "items", "0", "item", "###field.back"});
     CHECK(on.Text() == before);
-    on.user.Activate(on.At({"pools", "0", "entries", "2", "item", "##value"}));
+    on.user.Activate(on.At({"offers", "1", "items", "0", "item", "##value"}));
     on.user.Settle();
     on.user.Tap(KeyCode::Enter);
     on.user.Settle();
@@ -4051,9 +4079,11 @@ TEST_CASE("what may be left out comes back with what it depends on, and a row th
     CHECK(on.Holds("\"stack\":50"));
     CHECK(ammo());
     on.Go("loot/kit.json");
+    CHECK(Says("重みに問題があるので、確率を表示できません"));
     on.Press({"pools", "0", "entries", "0", "###field.fill"});
     CHECK(on.Holds(R"({"weight":1,"item":"nailer","rounds":[0,0]})"));
-    on.Pick({"pools", "0", "entries", "0", "item", "##value"}, "nails");
+    CHECK_FALSE(Says("重みに問題がある"));
+    on.Give({"pools", "0", "entries", "0", "###what"}, "itemnails");
     CHECK(on.Holds(R"({"weight":1,"item":"nails","count":[1,1]})"));
 }
 
@@ -4110,10 +4140,10 @@ TEST_CASE("what a file has wrong is shown where it is and can be mended; what is
     CHECK(on.Holds(R"("name":{"line":"item.nails.name","text":""})"));
 
     // What the file has beside one item is not another's.
-    on.Go("loot/crate.json");
-    on.Pick({"pools", "0", "entries", "0", "item", "##value"}, "nailer");
-    on.Pick({"pools", "0", "entries", "0", "item", "##value"}, "pack");
-    CHECK(on.Holds(R"({"weight":60,"item":"pack","count":[1,1]})"));
+    on.Go("merchants/smith/merchant.json");
+    on.Pick({"offers", "0", "items", "1", "item", "##value"}, "nailer");
+    on.Pick({"offers", "0", "items", "1", "item", "##value"}, "pack");
+    CHECK(on.Holds(R"({"item":"pack","count":1})"));
 }
 
 TEST_CASE("a number that is typed and another that is dragged right after are two steps back") {
@@ -4133,15 +4163,15 @@ TEST_CASE("a number that is typed and another that is dragged right after are tw
 
 TEST_CASE("a row that is in another's place is not brought back to what that one was; the list is") {
     const auto root = MakeTownWithData("window-record-place");
-    OnRecord on(root, "loot/crate.json");
+    OnRecord on(root, "merchants/smith/merchant.json");
     const std::string before = on.Text();
-    on.Press({"pools", "0", "entries", "0", "###field.remove"});
-    on.Press({"pools", "0", "entries", "###field.add"});
+    on.Press({"offers", "0", "###field.remove"});
+    on.Press({"offers", "###field.add"});
     const std::string moved = on.Text();
     REQUIRE(moved != before);
-    on.Press({"pools", "0", "entries", "0", "###field.back"});
+    on.Press({"offers", "0", "###field.back"});
     CHECK(on.Text() == moved);
-    on.Press({"pools", "0", "entries", "###field.back"});
+    on.Press({"offers", "###field.back"});
     CHECK(on.Text() == before);
 }
 
@@ -4183,11 +4213,13 @@ TEST_CASE("the button takes back what is being typed into a record, and Escape a
 
 TEST_CASE("another record is shown from its top") {
     const auto root = MakeTownWithData("window-record-top");
-    OnRecord on(root, "loot/crate.json");
-    on.user.MoveOver(on.At({"pools", "0", "rolls", "##most"}));
+    OnRecord on(root, "merchants/smith/merchant.json");
+    on.user.World().ResourceMut<C::CameraTargetSizes>()->Set(C::kMainTarget, C::TargetSize{{1440, 420}, 1.0F});
+    on.user.MoveOver(on.At({"name", "##value"}));
     for (int i = 0; i < 5; ++i) on.user.Wheel(-3);
     REQUIRE(FindPart("page")->Scroll.y > 0);
-    on.Go("merchants/smith/merchant.json");
+    on.Go("loot/crate.json");
+    REQUIRE(FindPart("page")->ScrollMax.y > 0);
     CHECK(FindPart("page")->Scroll.y == 0);
 }
 
@@ -4231,4 +4263,326 @@ TEST_CASE("what a map's things need is as the data has it now, and one of severa
     on.Press({"weapon", "###field.take_out"});
     REQUIRE(on.user.Map().Wrong().size() == 1);
     CHECK(on.user.Map().Wrong().front().member == "content.rounds");
+}
+
+TEST_CASE("a chance is typed and the others make room as they were to each other; that is said, and one alone can pay for it") {
+    const auto root = MakeTownWithData("window-chance");
+    OnRecord on(root, "loot/crate.json");
+    const std::string before = on.Text();
+    const Widget nails{"pools", "0", "entries", "0", "##chance"};
+    CHECK(Says("{ 60% }"));
+    CHECK_FALSE(Says("元 "));
+    CHECK_FALSE(Says("黒い線は変える前"));
+    on.user.Enter(on.At(nails), "80");
+    on.user.Tap(KeyCode::Enter);
+    on.user.Settle();
+    CHECK(on.Holds(R"([{"weight":160,"item":"nails","count":[10,40]},{"weight":15,)"));
+    CHECK(on.Chances()[3] == doctest::Approx(0.1));
+    for (const char* const says : {"{ 80% }", "{ 7.5% }", "{ 2.5% }", "{ 10% }", "元 60%", "元 15%", "元 5%", "元 20%", "黒い線は変える前。合計はいつも 100%"}) CHECK(Says(says));
+    CHECK(Says("ほかの 3 個が、元の比率のまま合計 20% 減りました"));
+    // It has just as much as is needed, and none would be left.
+    CHECK(Says("「何も出ない」は 20% しかなく、足りません"));
+    on.user.Activate({"gave", "###payer"});
+    CHECK(on.Chances()[0] == doctest::Approx(0.8));
+    CHECK(on.Chances()[1] == doctest::Approx(0.075));
+
+    on.user.Enter(on.At(nails), "70");
+    on.user.Tap(KeyCode::Enter);
+    on.user.Settle();
+    // Of this change, not of all since the file.
+    CHECK(Says("ほかの 3 個が、元の比率のまま合計 10% 増えました"));
+    on.user.Command(KeyCode::Z);
+    on.user.Settle();
+    CHECK(Says("合計 20% 減りました"));
+    on.user.Command(KeyCode::Z);
+    on.user.Settle();
+    CHECK(on.Text() == before);
+    CHECK_FALSE(Says("元の比率のまま"));
+
+    on.user.Enter(on.At(nails), "70");
+    on.user.Tap(KeyCode::Enter);
+    on.user.Settle();
+    CHECK_FALSE(Says("足りません"));
+    on.user.Activate({"gave", "###payer"});
+    on.user.Settle();
+    CHECK(on.Chances() == std::vector<double>{0.7, 0.15, 0.05, 0.1});
+    CHECK_FALSE(Says("元の比率のまま"));
+    on.user.Command(KeyCode::Z); // in place of the change, not after it
+    CHECK(on.Text() == before);
+
+    on.user.Enter(on.At(nails), "50");
+    on.user.Tap(KeyCode::Enter);
+    on.user.Settle();
+    CHECK(Says("「何も出ない」だけを増やす"));
+    on.user.Activate({"gave", "###payer"});
+    CHECK(on.Chances() == std::vector<double>{0.5, 0.15, 0.05, 0.3});
+    // One that gives nothing cannot pay for itself.
+    on.user.Enter(on.At({"pools", "0", "entries", "3", "##chance"}), "50");
+    on.user.Tap(KeyCode::Enter);
+    on.user.Settle();
+    CHECK(Says("ほかの 3 個が"));
+    CHECK_FALSE(Says("だけを減らす"));
+}
+
+TEST_CASE("a chance that cannot be is said under its row, and what was typed on the way to it is not kept") {
+    const auto root = MakeTownWithData("window-chance-refused");
+    WriteFile(ContentFolder(root) / "loot/kit.json", R"({"version": 1, "id": "kit", "pools": [
+        {"rolls": [1, 1], "entries": [{"weight": 1000000, "item": "nailer", "rounds": [1, 1]}, {"weight": 999999, "nothing": true}]},
+        {"rolls": [1, 1], "entries": [{"weight": 7, "nothing": true}]}]})");
+    OnRecord on(root, "loot/crate.json");
+    const std::string before = on.Text();
+    const auto type = [&](const std::string& text) {
+        on.user.Enter(on.At({"pools", "0", "entries", "0", "##chance"}), text);
+        on.user.Tap(KeyCode::Enter);
+        on.user.Settle();
+    };
+    type("0");
+    CHECK(Says("0% にはできません。出ないようにするなら ✕ で外してください"));
+    CHECK_FALSE(DataOf(on.user).CanUndo());
+    type("100"); // 1 and 10 come before it
+    CHECK(Says("100% にはできません。ほかのものを ✕ で外してください"));
+    CHECK_FALSE(Says("0% にはできません。出ない"));
+    CHECK_FALSE(Says("変更できませんでした"));
+    CHECK(on.Text() == before);
+    CHECK_FALSE(DataOf(on.user).CanUndo());
+    type("61");
+    CHECK_FALSE(Says("にはできません"));
+    CHECK(Says("{ 61% }"));
+    type("0");
+    on.Go("loot/kit.json");
+    CHECK_FALSE(Says("にはできません"));
+    type("99.5");
+    CHECK(Says("この確率にすると、重みが大きくなりすぎます"));
+    CHECK_FALSE(DataOf(on.user).CanUndo());
+    // One alone has all of it, whatever its weight.
+    CHECK(Says("{ 100% }"));
+    on.user.MoveOver(on.At({"pools", "1", "rolls", "##most"}));
+    on.user.Activate(on.At({"pools", "1", "entries", "0", "##chance"}));
+    CHECK(context->ActiveId != IdOf(on.At({"pools", "1", "entries", "0", "##chance"})));
+}
+
+TEST_CASE("each row goes back to the chance it had in the file, wherever it is by now") {
+    const auto root = MakeTownWithData("window-chance-back");
+    OnRecord on(root, "loot/crate.json");
+    on.Give({"pools", "0", "entries", "###field.add"}, "itemnailer");
+    CHECK(Says("新規"));
+    CHECK(Says("{ 54% }"));
+    CHECK(Says("{ 10% }"));
+    for (const char* const says : {"元 60%", "元 15%", "元 5%", "元 20%"}) CHECK(HowOften(says) == 1);
+    // Their weights are others by now: it is the chance that comes back.
+    on.Press({"pools", "0", "entries", "1", "###field.back"});
+    CHECK(on.Chances()[1] == doctest::Approx(0.15).epsilon(2e-3));
+    CHECK(on.Chances()[0] / on.Chances()[2] == doctest::Approx(12));
+    CHECK_FALSE(Says("元 15%"));
+    CHECK(Says("元 60%"));
+    // The first goes, and the others are still themselves.
+    on.Press({"pools", "0", "entries", "0", "###field.remove"});
+    CHECK_FALSE(Says("元 60%"));
+    CHECK(HowOften("元 ") == 3);
+    CHECK(HowOften("新規") == 1);
+    on.Press({"pools", "0", "entries", "2", "###field.back"});
+    CHECK(on.Chances()[2] == doctest::Approx(0.2).epsilon(3e-3));
+    // A new record has nothing it was.
+    CopyCrate(on.user, "inn");
+    on.Go("loot/inn.json");
+    on.user.Enter(on.At({"pools", "0", "entries", "0", "##chance"}), "50");
+    on.user.Tap(KeyCode::Enter);
+    on.user.Settle();
+    CHECK_FALSE(Says("元 "));
+    CHECK_FALSE(Says("新規"));
+    CHECK(Says("元の比率のまま"));
+}
+
+TEST_CASE("a chance is dragged in one step; near its ends a chance is said finer") {
+    const auto root = MakeTownWithData("window-chance-drag");
+    WriteFile(ContentFolder(root) / "loot/kit.json", R"({"version": 1, "id": "kit", "pools": [{"rolls": [1, 1], "entries": [
+        {"weight": 4, "item": "nailer", "rounds": [1, 1]}, {"weight": 25, "item": "pack"}, {"weight": 9971, "nothing": true}]}]})");
+    OnRecord on(root, "loot/crate.json");
+    const std::string before = on.Text();
+    on.user.MoveOver(on.At({"pools", "0", "entries", "1", "##chance"}));
+    on.user.Press(MouseButton::Left);
+    on.user.MoveBy(40);
+    on.user.MoveBy(60);
+    const double dragged = on.Chances()[1];
+    CHECK(dragged > 0.2);
+    CHECK(Says("元の比率のまま合計")); // while it is dragged too
+    on.user.Release(MouseButton::Left);
+    on.user.Settle();
+    CHECK(on.Chances()[0] / on.Chances()[2] == doctest::Approx(12));
+    on.user.Command(KeyCode::Z);
+    CHECK(on.Text() == before);
+    CHECK_FALSE(DataOf(on.user).CanUndo());
+    on.Go("loot/kit.json");
+    for (const char* const says : {"{ 0.04% }", "{ 0.25% }", "{ 99.71% }"}) CHECK(Says(says));
+}
+
+TEST_CASE("the weights are shown when they are asked for, and go back as weights") {
+    const auto root = MakeTownWithData("window-weights");
+    OnRecord on(root, "loot/crate.json");
+    const std::string before = on.Text();
+    CHECK(Says("1 回引くと出る確率"));
+    on.Press({"pools", "0", "entries", "###weights"});
+    CHECK_FALSE(Says("1 回引くと出る確率"));
+    CHECK(Says("{ 60 }"));
+    on.user.Enter(on.At({"pools", "0", "entries", "0", "##weight"}), "20");
+    on.user.Tap(KeyCode::Enter);
+    on.user.Settle();
+    CHECK(on.Holds(R"([{"weight":20,"item":"nails")"));
+    CHECK(HowOften("元 ") == 1); // the others' weights are what they were
+    CHECK(Says("元 60"));
+    CHECK_FALSE(Says("元の比率のまま")); // they gave nothing
+    on.Press({"pools", "0", "entries", "0", "###field.back"});
+    CHECK(on.Text() == before);
+    on.Press({"pools", "0", "entries", "###weights"});
+    CHECK(Says("{ 60% }"));
+}
+
+TEST_CASE("the records of a kind are side by side with all their numbers, changed there and taken back there") {
+    const auto root = MakeTownWithData("window-table");
+    const fs::path nailer = ContentFolder(root) / "weapons/nailer/weapon.json";
+    std::string written = ReadFile(nailer);
+    written.replace(written.find("0.25"), 4, "0.16666666666666666");
+    WriteFile(nailer, written);
+    BuildGameWithData(root);
+    const fs::path answer = Workspace(Utf8(root / "user"), "object_fps_pvp", Need(OpenProject(ProjectFolder(root))).folder).Folder() + "/given_answer.json";
+    std::string answered = ReadFile(answer);
+    answered.insert(answered.find("\"loot/crate.json\""), "\"weapons/nailer/weapon.json\", \"weapons/hands/weapon.json\", ");
+    WriteFile(answer, answered);
+    OnRecord on(root, "weapons/weapons.json");
+    data::gui::DataWindow& data = DataOf(on.user);
+    const std::string kNailer = "weapons/nailer/weapon.json";
+    const std::string kHands = "weapons/hands/weapon.json";
+    const auto cell = [](const std::string& path, const std::string& member, const std::string& what = "##value") { return Widget{"page", "weapons", "records", path, member, what}; };
+    const auto text = [&](const std::string& path) { return data.Document().All().EntryAt(path)->content->Text(); };
+    const std::string before = text(kNailer);
+    for (const char* const says : {"名前", "ダメージ", "弾数", "ネイラー", "{ 16.125 }", "{ 0.167 }", "{ 10 }", "いいえ"}) CHECK(Says(says));
+    CHECK(HowOften("\xE2\x80\x94") == 2); // the hands have no magazine, which is said
+    CHECK_FALSE(Says("口径")); // no number
+    CHECK_FALSE(data.CanUndo());
+
+    // It is in full where it is typed, and left as it is written when nothing is.
+    on.user.MoveOver(cell(kNailer, "rules.cooldown_seconds"));
+    on.user.Click();
+    on.user.Press(MouseButton::Left, true);
+    on.user.Release(MouseButton::Left);
+    CHECK(Says("0.1666666667"));
+    on.user.Tap(KeyCode::Enter);
+    CHECK_FALSE(data.CanUndo());
+
+    on.user.Enter(cell(kNailer, "rules.shot_damage"), "24");
+    on.user.Tap(KeyCode::Enter);
+    on.user.Settle();
+    CHECK(Says("{ 24 }"));
+    CHECK(Says("元 16.125"));
+    on.user.Activate(cell(kHands, "rules.automatic", "###value"));
+    on.user.Settle();
+    CHECK(text(kHands).find("\"automatic\":true") != std::string::npos);
+    CHECK(Says("元 いいえ"));
+    on.user.Command(KeyCode::Z); // the last first, whichever record's it is
+    CHECK(text(kHands).find("\"automatic\":false") != std::string::npos);
+    CHECK(text(kNailer) != before);
+    on.user.Command(KeyCode::Z);
+    CHECK(text(kNailer) == before);
+    CHECK_FALSE(data.CanUndo());
+    CHECK(data.Place() == "weapons/weapons.json");
+    on.user.Command(KeyCode::Y);
+    CHECK(text(kNailer).find("\"shot_damage\":24") != std::string::npos);
+    CHECK(text(kHands).find("\"automatic\":false") != std::string::npos);
+    on.user.Command(KeyCode::Y);
+    CHECK_FALSE(data.CanRedo());
+    on.user.Command(KeyCode::Z);
+
+    // What was changed on its own page since is taken back there.
+    on.Go(kNailer);
+    on.user.Enter(on.At({"rules", "magazine", "capacity", "##value"}), "12");
+    on.user.Tap(KeyCode::Enter);
+    on.Go("weapons/weapons.json");
+    CHECK_FALSE(data.CanUndo());
+    on.Go(kNailer);
+    on.user.Command(KeyCode::Z);
+    on.Go("weapons/weapons.json");
+    CHECK(data.CanUndo());
+
+    on.user.Command(KeyCode::S);
+    on.user.Until([&] { return !on.user.Window().Saving(); });
+    on.user.Settle();
+    CHECK(data.WhereKept() == KeptIn::File);
+    const std::string saved = ReadFile(nailer);
+    CHECK(saved.find("\"shot_damage\": 24") != std::string::npos);
+    CHECK(saved.find("\"cooldown_seconds\": 0.16666666666666666") != std::string::npos);
+    CHECK_FALSE(Says("元 "));
+
+}
+
+TEST_CASE("a click on a column's name sorts by it, the largest first; a row that is changed stays until that ends") {
+    const auto root = MakeTownWithData("window-table-sorted");
+    OnRecord on(root, "weapons/weapons.json");
+    const auto header = [](const std::string& member) { return Widget{"page", "weapons", "records", member, "###header"}; };
+    const auto damage = [](const std::string& path) { return Widget{"page", "weapons", "records", path, "rules.shot_damage", "##value"}; };
+    const auto order = [&] {
+        const std::size_t nailer = said.rfind("ネイラー");
+        const std::size_t hands = said.rfind("hands");
+        REQUIRE((nailer != std::string::npos && hands != std::string::npos));
+        return nailer < hands ? "nailer first" : "hands first";
+    };
+    const auto click = [&](const Widget& widget, const MouseButton button = MouseButton::Left) {
+        on.user.MoveOver(widget);
+        on.user.Press(button);
+        on.user.Release(button);
+        on.user.Settle();
+    };
+    CHECK(order() == std::string("nailer first")); // as the index has them
+    click(header("rules.shot_damage"));
+    CHECK(order() == std::string("nailer first"));
+    click(header("rules.shot_damage"));
+    CHECK(order() == std::string("hands first"));
+    click(header("rules.shot_damage"));
+    CHECK(order() == std::string("nailer first"));
+    // One without the value is last either way.
+    click(header("rules.magazine.capacity"));
+    CHECK(order() == std::string("nailer first"));
+    click(header("rules.magazine.capacity"));
+    CHECK(order() == std::string("nailer first"));
+    click(header("rules.shot_damage"));
+    REQUIRE(order() == std::string("nailer first"));
+    on.user.Enter(damage("weapons/hands/weapon.json"), "99");
+    CHECK(DataOf(on.user).Document().All().EntryAt("weapons/hands/weapon.json")->content->Text().find("\"shot_damage\":99") != std::string::npos);
+    CHECK(order() == std::string("nailer first"));
+    on.user.Tap(KeyCode::Enter);
+    on.user.Settle();
+    CHECK(order() == std::string("hands first"));
+    CHECK_FALSE(DataOf(on.user).Document().Changed().empty());
+    CHECK(DataOf(on.user).Document().Changed().size() == 1); // the index is as it was
+
+    CHECK(Says("連射"));
+    click(header("rules.shot_damage"), MouseButton::Right);
+    REQUIRE(context->OpenPopupStack.Size == 1);
+    on.user.Activate({context->OpenPopupStack[0].Window->Name, "連射"});
+    on.user.Settle();
+    on.user.Tap(KeyCode::Escape);
+    on.user.Settle();
+    CHECK_FALSE(Says("連射"));
+    CHECK(Says("ダメージ"));
+}
+
+TEST_CASE("the table is the same for every kind that has a number; a kind without one lists its names") {
+    const auto root = MakeTownWithData("window-table-kinds");
+    WriteFile(ContentFolder(root) / "items/nails/item.json", [&] {
+        std::string text = ReadFile(ContentFolder(root) / "items/nails/item.json");
+        return text.replace(text.find("50"), 2, "0");
+    }());
+    OnRecord on(root, "items/items.json");
+    CHECK(Says("重ねられる数"));
+    CHECK(Says("は、その一件にない項目です"));
+    CHECK(Says("列の名前を右クリック"));
+    CHECK(Has(Gui::color::kError)); // none is too few
+    on.user.Activate({"page", "items", "records", "items/pack/item.json", "###go"});
+    on.user.Settle();
+    CHECK(DataOf(on.user).Place() == "items/pack/item.json");
+    CHECK_FALSE(Says("列の名前を右クリック"));
+    on.Go("loot/loot.json");
+    CHECK_FALSE(Says("列の名前を右クリック"));
+    CHECK(Says("kit"));
+    on.Go("loot/kit.json");
+    CHECK(Says("確率をドラッグ・ダブルクリック"));
 }
