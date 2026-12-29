@@ -55,6 +55,7 @@
 #include "object_fps_pvp/present/Controls.hpp"
 #include "object_fps_pvp/present/Interpolation.hpp"
 #include "object_fps_pvp/present/RoundTexts.hpp"
+#include "object_fps_pvp/present/SkyCourse.hpp"
 #include "object_fps_pvp/sim/CombatRules.hpp"
 #include "object_fps_pvp/world/BodyHits.hpp"
 #include "object_fps_pvp/world/FinalStats.hpp"
@@ -826,8 +827,16 @@ K::SystemResult ShowArena(K::Res<WA::AssetRequests> requests, K::Res<WA::AssetVi
 // for it: PW::FacingOf). With the time up they go on turning where they are once the player is out of the World.
 K::SystemResult PlaceCamera(K::Res<PW::GameRules> rules, K::Res<PW::LocalUser> user, K::Res<ClientControls> controls,
                             K::Res<ClientHud> hud, K::Res<GamePageState> page, K::Local<PW::PlayerBody> last,
+                            K::Res<ClientSky> sky, K::Res<TimeUp> timeUp,
                             K::Query<K::Read<PW::Owner>, K::Read<PW::CharacterKindId>, K::Read<PW::PlayerBody>> players,
                             K::Query<K::Write<T::Transform>, K::With<EyeCamera>> cameras) {
+    // The hit's shake and the sky's (once the time is over) reach the camera only: the view the player controls (its input,
+    // its shots) stays.
+    const present::CameraTilt end = sky->afterLimit && timeUp->since ? present::CameraTiltAt(*sky->afterLimit, timeUp->gone) : present::CameraTilt{};
+    const auto look = [&](const PW::PlayerBody& body, const float pitch, const float roll) {
+        return Math::Multiply(ViewRotation(PW::FacingOf(body, controls->controls.Yaw()), controls->controls.Pitch() + pitch + end.pitch),
+                              Math::MakeQuaternionFromAxisAngle({0.0F, 0.0F, 1.0F}, roll + end.roll));
+    };
     bool there = false;
     players.ForEach([&](K::EntityId, const PW::Owner& owner, const PW::CharacterKindId& kind, const PW::PlayerBody& body) {
         if (owner.userId != user->userId) return;
@@ -837,15 +846,13 @@ K::SystemResult PlaceCamera(K::Res<PW::GameRules> rules, K::Res<PW::LocalUser> u
         cameras.ForEach([&](K::EntityId, K::Mut<T::Transform> camera) {
             T::Transform t = camera.Read();
             t.translation = body.feet + Math::Vec3{0.0F, eye, 0.0F};
-            // The hit's shake reaches the camera only: the view the player controls (its input, its shots) stays.
-            t.rotation = Math::Multiply(ViewRotation(PW::FacingOf(body, controls->controls.Yaw()), controls->controls.Pitch() + hud->sample.shakePitchRadians),
-                                        Math::MakeQuaternionFromAxisAngle({0.0F, 0.0F, 1.0F}, hud->sample.shakeRollRadians));
+            t.rotation = look(body, hud->sample.shakePitchRadians, hud->sample.shakeRollRadians);
             camera.Get() = t;
         });
     });
     if (there || !OnlyLooks(page->Current())) return {};
     cameras.ForEach([&](K::EntityId, K::Mut<T::Transform> camera) {
-        camera.Get().rotation = ViewRotation(PW::FacingOf(*last, controls->controls.Yaw()), controls->controls.Pitch());
+        camera.Get().rotation = look(*last, 0.0F, 0.0F);
     });
     return {};
 }

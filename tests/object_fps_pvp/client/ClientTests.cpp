@@ -18372,6 +18372,9 @@ struct TestSkies final : TestContentRoot {
             round("ending_moving", "test.sky.round", "test.sky.wide", "test.sky.wide");
             presentation.skies.skies.back().course.back().at = 1.0F;
             presentation.skies.skies.back().afterLimit = LooksAfter(presentation.skies.skies.back().course.back());
+            round("ending_shaken", "test.sky.round", "test.sky.wide", "test.sky.wide");
+            presentation.skies.skies.back().afterLimit = LooksAfter(presentation.skies.skies.back().course.back());
+            presentation.skies.skies.back().afterLimit->cameraShake = {{0.0F, 2.0F}, {0.5F, 2.0F}};
             round("ending_even", "test.sky.round", "test.sky.wide", "test.sky.unread");
             presentation.skies.skies.back().afterLimit = LooksAfter(presentation.skies.skies.back().course.back());
             round("ending_held", "test.sky.round", "test.sky.wide", "test.sky.held");
@@ -19721,6 +19724,46 @@ TEST_CASE("client: time up: a single player sees the sky's end for its seconds, 
     REQUIRE(setup->Screen().round.has_value());
     CHECK_MESSAGE(setup->Screen().round->cause == PW::RoundCause::TimeUp, "[pvp-time-up-over]");
     CHECK_MESSAGE(SaveAt(path).record == (PC::PlayerRecord{2, 4}), "[pvp-time-up-saved] once");
+}
+
+TEST_CASE("client: time up: the sky's end shakes the camera alone: what the player sends looks where it did, and then the camera stands") {
+    const TestSkies skies;
+    TempDirectory directory;
+    CoopGame game(directory, CoopGame::RaidThenHome(), 0, QuickReconnect, std::nullopt, 1, EveryArenaUnder("ending_shaken", HoldContent(30.0)));
+    Setup& setup = *game.setup;
+    setup.Shown();
+    const K::EntityId own = PW::OwnPlayer(setup.Sim());
+    // As the Match has it, while it plays this leg.
+    const auto sent = [&]() -> std::optional<std::pair<float, float>> {
+        const auto* input = game.Match().Get<PW::PlayerInput>(own);
+        if (input == nullptr || input->present == 0) return std::nullopt;
+        return std::pair{input->yaw, input->pitch};
+    };
+    const auto camera = [&] { return setup.Client().Get<GYO::Engine::Transform::Transform>(WorldCamera(setup.Client()))->rotation; };
+    const auto aim = sent();
+    REQUIRE(aim.has_value());
+    const auto view = Forward(setup);
+    TimeUpIn({&game.Match(), &setup.Sim()}, 10);
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return OnTimeUp(setup); }, 60), "[pvp-time-up-page]");
+    const auto gone = [&] { return setup.Client().Resource<PC::TimeUp>()->gone; };
+    float furthest = 0.0F;
+    float furthestSent = 0.0F;
+    while (gone() < 0.5F) {
+        setup.Frame();
+        const float off = GYO::Engine::Math::Length(Forward(setup) - view);
+        furthest = std::max(furthest, off);
+        const auto now = sent();
+        if (!now) continue;
+        furthestSent = std::max(furthestSent, off);
+        CHECK_MESSAGE(now == aim, "[pvp-time-up-shake] what is sent, at " << gone());
+    }
+    REQUIRE_MESSAGE(furthestSent > 0.0087F, "the premise: the camera is off by " << furthestSent << " while the Match still takes what is sent");
+    // Radians, near enough: more than half of the two degrees, and no more than they are.
+    CHECK_MESSAGE((furthest > 0.0175F && furthest < 0.035F), "[pvp-time-up-shake] the camera, by " << furthest);
+    const auto stands = camera();
+    setup.Frames(4);
+    const auto later = camera();
+    CHECK_MESSAGE((OnTimeUp(setup) && later.x == stands.x && later.y == stands.y && later.z == stands.z && later.w == stands.w), "[pvp-time-up-shake] it stands");
 }
 
 TEST_CASE("client: time up: a light whose picture did not load goes out as well") {

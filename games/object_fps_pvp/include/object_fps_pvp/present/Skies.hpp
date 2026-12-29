@@ -60,6 +60,12 @@ struct SkySurge final {
     std::vector<SkyNumbers> to;
 };
 
+// How far the camera shakes at one moment.
+struct SkyCameraShake final {
+    float at = 0.0F;
+    float degrees = 0.0F;
+};
+
 // What a changing sky goes through once the time limit is reached, before the player sees what comes next.
 struct SkyAfterLimit final {
     float seconds = 0.0F;
@@ -69,6 +75,8 @@ struct SkyAfterLimit final {
     std::vector<SkyFog> fog;
     // None: every number goes by the looks alone.
     std::optional<SkySurge> surge{};
+    // Empty: the camera is steady. From the last on it stands still, as it was then.
+    std::vector<SkyCameraShake> cameraShake{};
 };
 
 // Either one picture, or a material whose look changes with the round (SkyCourse.hpp).
