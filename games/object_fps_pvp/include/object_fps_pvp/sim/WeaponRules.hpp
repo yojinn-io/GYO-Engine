@@ -19,6 +19,8 @@
 // relative to the weapon's folder (world optional: none, nothing is drawn in the third person's hand); only a Client
 // reads them.
 
+#include "object_fps_pvp/data/Refusal.hpp"
+
 #include <cstdint>
 #include <optional>
 #include <string>
@@ -88,5 +90,7 @@ inline constexpr std::size_t kMaxCaliberBytes = 32;
 // (character/CharacterRig.hpp). nullopt with error: the first member that is not that. One no weapon has is
 // passed by, but in third_person.
 [[nodiscard]] std::optional<WeaponDefinition> ParseWeapon(std::string_view text, std::string& error);
+// ... with refusal saying which member.
+[[nodiscard]] std::optional<WeaponDefinition> ParseWeapon(std::string_view text, data::Refusal& refusal);
 
 } // namespace object_fps_pvp::sim
