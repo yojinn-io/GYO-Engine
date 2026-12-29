@@ -12,6 +12,7 @@
 #include "object_fps_pvp/world/Doors.hpp"
 #include "object_fps_pvp/world/FixtureShape.hpp"
 #include "object_fps_pvp/world/ItemRequests.hpp"
+#include "object_fps_pvp/world/MonsterStrike.hpp"
 #include "object_fps_pvp/world/Monsters.hpp"
 #include "object_fps_pvp/world/PvpWorld.hpp"
 #include "object_fps_pvp/world/Targets.hpp"
@@ -115,12 +116,14 @@ struct InteractableSnapshot final {
     GYO::Engine::Physics3d::Shape shape;
     GYO::Engine::Physics3d::Pose pose;
 };
-// A monster as the Sim World has it (monster-body declaration 4.6): what it is, where it stands and what it has left.
+// A monster as the Sim World has it (monster-body declaration 4.6): what it is, where it stands, what
+// it has left and the last attack it began.
 struct MonsterSnapshot final {
     K::EntityId id = 0;
     PW::CharacterKindId kind;
     PW::MonsterBody body;
     PW::MonsterHealth health;
+    PW::MonsterAct act;
 };
 struct WorldSnapshot final {
     std::uint64_t version = 0;

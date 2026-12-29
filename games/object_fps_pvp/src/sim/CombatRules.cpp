@@ -10,9 +10,12 @@ namespace object_fps_pvp::sim {
 
 namespace Math = GYO::Engine::Math;
 
+std::uint32_t ScaledDamage(const std::uint32_t amount, const BodyPart& part, const std::uint32_t most) noexcept {
+    return static_cast<std::uint32_t>(std::min<std::uint64_t>(std::uint64_t{amount} * part.permille / 1000, most));
+}
+
 std::uint32_t ShotDamage(const WeaponRules& weapon, const BodyPart& part) noexcept {
-    const std::uint64_t scaled = std::uint64_t{weapon.shotDamage} * part.permille / 1000;
-    return static_cast<std::uint32_t>(std::min<std::uint64_t>(scaled, weapon.maximumShotDamage));
+    return ScaledDamage(weapon.shotDamage, part, weapon.maximumShotDamage);
 }
 
 Hurting Hurt(const HitPoints& before, const BodyPart* part, const std::uint32_t amount) noexcept {

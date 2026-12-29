@@ -30,7 +30,7 @@ std::optional<BlockBodySettings> ParseBlockBodySettings(const std::string& text,
         const auto document = data::ParseDocument(text);
         const auto json = data::AsObject(document.Root(), "the settings");
         if (data::Integer(data::Member(json, "version"), "version") != 1) throw std::runtime_error("unsupported version");
-        data::OnlyMembers(json, {"version", "faces", "hit", "dead"}, "the settings");
+        data::OnlyMembers(json, {"version", "faces", "hit", "windup", "dead"}, "the settings");
         BlockBodySettings settings;
         if (data::HasMember(json, "faces")) {
             const auto faces = data::AsObject(data::Member(json, "faces"), "faces");
@@ -43,6 +43,11 @@ std::optional<BlockBodySettings> ParseBlockBodySettings(const std::string& text,
             data::OnlyMembers(hit, {"lighten", "seconds"}, "hit");
             settings.hit = BlockBodySettings::Hit{static_cast<float>(Within(hit, "lighten", 1)), Within(hit, "seconds", 10)};
             if (settings.hit->seconds <= 0) throw std::runtime_error("seconds is positive (leave the hit part out for none)");
+        }
+        if (data::HasMember(json, "windup")) {
+            const auto windup = data::AsObject(data::Member(json, "windup"), "windup");
+            data::OnlyMembers(windup, {"color", "share"}, "windup");
+            settings.windup = BlockBodySettings::Windup{data::Color(data::Member(windup, "color"), "windup.color"), static_cast<float>(Within(windup, "share", 1))};
         }
         if (data::HasMember(json, "dead")) {
             const auto dead = data::AsObject(data::Member(json, "dead"), "dead");
@@ -60,22 +65,31 @@ std::vector<std::string> LeftOut(const BlockBodySettings& settings) {
     std::vector<std::string> lines;
     if (!settings.faces) lines.emplace_back("the faces part (a block's faces are all of one colour)");
     if (!settings.hit) lines.emplace_back("the hit part (a hit does not lighten a body)");
+    if (!settings.windup) lines.emplace_back("the windup part (a body about to strike does not show it)");
     if (!settings.dead) lines.emplace_back("the dead part (a dead body looks alive)");
     return lines;
 }
 
-BlockLook BlockLookAt(const bool alive, const std::optional<double> lastHurt, const double nowSeconds, const BlockBodySettings& settings) noexcept {
+BlockLook BlockLookAt(const bool alive, const bool windup, const std::optional<double> lastHurt, const double nowSeconds, const BlockBodySettings& settings) noexcept {
     if (!alive) return BlockLook::Dead;
+    if (windup && settings.windup) return BlockLook::Windup;
     return settings.hit && lastHurt && nowSeconds - *lastHurt < settings.hit->seconds ? BlockLook::Hit : BlockLook::Whole;
 }
 
 BoxFaceColors BlockFaceColors(const Math::Vec3 color, const BlockLook look, const BlockBodySettings& settings) noexcept {
     const BlockBodySettings::Faces faces = settings.faces.value_or(BlockBodySettings::Faces{1.0F, 1.0F, 1.0F, 1.0F});
-    const float lighten = look == BlockLook::Hit && settings.hit ? settings.hit->lighten : 0.0F;
+    // What the look mixes in, and how much of it.
+    Math::Vec3 toward{1.0F, 1.0F, 1.0F};
+    float share = 0.0F;
+    if (look == BlockLook::Hit && settings.hit) share = settings.hit->lighten;
+    if (look == BlockLook::Windup && settings.windup) {
+        toward = settings.windup->color;
+        share = settings.windup->share;
+    }
     const float dead = look == BlockLook::Dead && settings.dead ? settings.dead->shade : 1.0F;
     const auto face = [&](const float shade) {
-        const auto component = [&](const float value) { return std::clamp((value + (1.0F - value) * lighten) * shade * dead, 0.0F, 1.0F); };
-        return Math::Vec3{component(color.x), component(color.y), component(color.z)};
+        const auto component = [&](const float value, const float to) { return std::clamp((value + (to - value) * share) * shade * dead, 0.0F, 1.0F); };
+        return Math::Vec3{component(color.x, toward.x), component(color.y, toward.y), component(color.z, toward.z)};
     };
     BoxFaceColors colors;
     const auto set = [&colors](const BoxFace which, const Math::Vec3& value) { colors[static_cast<std::size_t>(which)] = value; };
