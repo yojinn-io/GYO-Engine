@@ -196,12 +196,17 @@ TEST_CASE("world: ways: whoever runs round the block has it after him, and is st
     // Once round at 2 m/s, 2 m from its middle.
     const int steps = static_cast<int>(Ticks(2.0 * kHalfTurn));
     std::uint64_t held = 0;
+    float farthest = 0.0F;
     for (int step = 0; step <= steps; ++step) {
-        match.Put(at(2.0F * kHalfTurn * static_cast<float>(step) / static_cast<float>(steps)));
+        const Math::Vec3 prey = at(2.0F * kHalfTurn * static_cast<float>(step) / static_cast<float>(steps));
+        match.Put(prey);
         match.Run(1);
+        farthest = std::max(farthest, OverGround(match.Feet(monster), prey));
         held = std::max(held, TickOf(match.World()) - match.World().Get<PW::MonsterFooting>(monster)->progressTick);
     }
     CHECK_MESSAGE(held < Ticks(0.25), "[mp-shipped-chase] held for " << held);
+    // It goes to where he is, not first to where he was: 4 m from him at the start, and never more.
+    CHECK_MESSAGE(farthest < 4.2F, "[mp-shipped-chase] the farthest from him: " << farthest);
     match.Run(static_cast<int>(Ticks(2.0)));
     CHECK_MESSAGE(OverGround(match.Feet(monster), at(0.0F)) < 1.5F, "[mp-shipped-chase] at him: " << OverGround(match.Feet(monster), at(0.0F)));
     match.World().GetMut<PW::MonsterBrain>(monster)->attackReady = ready;
@@ -312,7 +317,7 @@ TEST_CASE("world: ways: a shot from a place it cannot get up to: it goes near, g
     match.Put(match.shooter, kAway);
     CHECK_MESSAGE(match.Deeds(monster, 2, 1.0) == (std::vector<std::string>{"calm", "walk"}), "[mp-below-heard]");
     std::uint64_t came = 0;
-    while (match.Doing(monster) == "walk") {
+    for (std::uint64_t step = 0; step < Ticks(10.0) && match.Doing(monster) == "walk"; ++step) {
         const Math::Vec3 before = match.Stood(monster).feet;
         match.Run(1);
         if (OverGround(before, match.Stood(monster).feet) > 0.01F) came = TickOf(match.World());
