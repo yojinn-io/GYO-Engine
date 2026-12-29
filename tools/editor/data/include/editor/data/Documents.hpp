@@ -73,7 +73,7 @@ public:
     [[nodiscard]] bool CanRedo(const std::string& path) const;
     bool Undo(const std::string& path);
     bool Redo(const std::string& path);
-    // The record that the last step of that index put in or took out; empty: none did.
+    // The record that the last step of that index put in; empty: it put in none.
     [[nodiscard]] std::string LastIn(const std::string& index) const;
 
     // No file was changed here, and none had a draft: read again, all of it would be as it is.
