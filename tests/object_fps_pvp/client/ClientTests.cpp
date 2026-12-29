@@ -16902,7 +16902,7 @@ TEST_CASE("client: next leg: cut off before the raid's settlement came, the team
     bool joined = true;  // from the settlement on: the reconnection's give-up does not end the wait for the new receipt
     const auto anew = [&] {
         const auto entry = ReadBack(directory).body.match;
-        if (game.On(home) && !(entry && entry->request == game.request)) joined = joined && setup.Client().Resource<PC::HandInState>()->joined;
+        if (setup.Screen().stage == home && !(entry && entry->request == game.request)) joined = joined && setup.Client().Resource<PC::HandInState>()->joined;
         if (sendAgain && setup.Screen().screen == PC::Screen::MultiGame) {
             // Every frame's resend is due, long ago: the settlement's frame has one too.
             auto state = setup.Client().ResourceMut<PC::HandInState>();
