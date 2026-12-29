@@ -967,7 +967,7 @@ struct ContentFolder {
         const std::filesystem::path shipped(PVP_CONTENT_ROOT);
         std::filesystem::create_directories(root / "maps");
         std::filesystem::create_directories(root / "expeditions");
-        for (const char* folder : {"characters", "animations", "rules", "plays", "team_rules", "stages", "scenes", "weapons", "items", "loot", "brains", "spawns"}) {
+        for (const char* folder : {"characters", "animations", "rules", "plays", "team_rules", "stages", "scenes", "weapons", "items", "loot", "merchants", "brains", "spawns"}) {
             std::filesystem::copy(shipped / folder, root / folder, std::filesystem::copy_options::recursive);
         }
         std::filesystem::copy_file(shipped / "asset_catalog.json", root / "asset_catalog.json");

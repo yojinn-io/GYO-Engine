@@ -24,14 +24,9 @@ using FieldTable = data::FieldTable<Fields, SceneTables>;
 // A kind's reader (SceneReader) by its table: make has the fields read, and makes of them what the scene has of the
 // object. nullopt with problem: the first thing wrong.
 template <typename Fields, typename Make>
-[[nodiscard]] std::optional<SceneData> ReadObject(const FieldTable<Fields>& table, const Json::ObjectView& data, const SceneTables& tables,
+[[nodiscard]] std::optional<SceneData> ReadObject(const FieldTable<Fields>& table, const Json::ObjectView& object, const SceneTables& tables,
                                                   const std::string_view what, SceneProblem& problem, Make&& make) {
-    try {
-        return make(table.Read(data, tables, what));
-    } catch (const FieldRefused& refused) {
-        problem = {.object = {}, .member = refused.Member(), .message = refused.Message(), .detail = refused.what()};
-        return std::nullopt;
-    }
+    return data::ReadOrRefuse(problem, [&] { return make(table.Read(object, tables, what)); });
 }
 
 } // namespace object_fps_pvp::world
