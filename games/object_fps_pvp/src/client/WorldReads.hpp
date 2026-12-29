@@ -23,13 +23,15 @@ template <class T>
 }
 
 // Whether what the own player looks at may be acted on so now, by the rules the Match asks (world::JudgeAction). It lives:
-// a dead one looks at nothing (InteractionFocus). item: the thing's, nullptr when it is none (a chest, a corpse).
-[[nodiscard]] inline bool MayDo(const GYO::Kernel::World& world, const world::PlayerAction action, const world::Item* item) {
+// a dead one looks at nothing (InteractionFocus). item: the thing's, nullptr when it is none (a chest, a corpse); or the weapon in
+// hand with its final rules.
+[[nodiscard]] inline bool MayDo(const GYO::Kernel::World& world, const world::PlayerAction action, const world::Item* item,
+                         const sim::WeaponRules* weapon = nullptr) {
     const auto* rules = FindResource<world::GameRules>(world);
     const auto* info = FindResource<world::MatchInfo>(world);
     const auto* tick = FindResource<GYO::Engine::WorldTime::Tick>(world);
     if (rules == nullptr || info == nullptr || tick == nullptr) return false;
-    return !world::JudgeAction({.action = action, .rules = *rules, .playing = world::IsPlaying(*info, tick->value), .alive = true, .item = item});
+    return !world::JudgeAction({.action = action, .rules = *rules, .playing = world::IsPlaying(*info, tick->value), .alive = true, .item = item, .weapon = weapon});
 }
 
 } // namespace object_fps_pvp::client

@@ -44,23 +44,23 @@ LifeHitRecord Own(std::uint32_t damageCount, std::uint64_t lifeGeneration = 1, s
 
 TEST_CASE("Hit feedback settings come from the product file and reject invalid values") {
     const auto settings = ProductSettings();
-    CHECK(settings.flash->peakAlpha == doctest::Approx(0.35));
+    CHECK((settings.flash->peakAlpha == doctest::Approx(0.5) && settings.flash->clearShare == doctest::Approx(0.62)));
     CHECK(settings.flash->seconds == doctest::Approx(0.3));
-    CHECK(settings.hpHighlight->seconds == doctest::Approx(0.6));
     CHECK(settings.direction->seconds == doctest::Approx(1.0));
-    CHECK(settings.direction->dots == 7);
+    CHECK((settings.low->peakAlpha == doctest::Approx(0.3) && settings.low->clearShare == doctest::Approx(0.66) && settings.low->seconds == doctest::Approx(3.0)));
+    CHECK((settings.direction->radiusPixels == 190 && settings.direction->widthPixels == 8 && settings.direction->edgePixels == 2.5F));
     CHECK(settings.shake->pitchRadians == doctest::Approx(std::numbers::pi / 180));
     CHECK(settings.shake->seconds == doctest::Approx(0.25));
     CHECK(settings.hitMarker->seconds == doctest::Approx(0.25));
-    CHECK(settings.hitMarker->gapPixels == doctest::Approx(6));
+    CHECK((settings.hitMarker->fromPixels == 18 && settings.hitMarker->toPixels == 34 && settings.hitMarker->widthPixels == 4));
     CHECK(settings.hitMarker->color != settings.hitMarker->headColor);
     const auto text = ProductSettingsText();
     for (const auto& [from, to] : std::vector<std::pair<std::string, std::string>>{
-             {"\"version\": 3", "\"version\": 2"}, {"\"peak_alpha\": 0.35", "\"peak_alpha\": 0"},
-             {"\"peak_alpha\": 0.35", "\"peak_alpha\": 1.5"}, {"\"dots\": 7", "\"dots\": 1"},
-             {"\"seconds\": 0.25", "\"seconds\": -0.25"}, {"[0.85, 0.05, 0.05]", "[1.85, 0.05, 0.05]"},
-             {"\"shake\"", "\"wobble\""}, {"\"hit_marker\"", "\"marker\""}, {"\"gap_pixels\": 6", "\"gap_pixels\": 0"},
-             {"\"head_color\": [1.0, 0.85, 0.2]", "\"head_color\": [1.0, 0.85]"}}) {
+             {"\"version\": 5", "\"version\": 4"}, {"\"peak_alpha\": 0.5", "\"peak_alpha\": 0"},
+             {"\"peak_alpha\": 0.5", "\"peak_alpha\": 1.5"}, {"\"clear_share\": 0.66", "\"clear_share\": 1"},
+             {"\"seconds\": 0.25", "\"seconds\": -0.25"}, {"[0.839,", "[1.839,"},
+             {"\"shake\"", "\"wobble\""}, {"\"hit_marker\"", "\"marker\""}, {"\"to_pixels\": 34", "\"to_pixels\": 18"},
+             {"\"head_color\": [1.0, 0.851, 0.2]", "\"head_color\": [1.0, 0.851]"}}) {
         CAPTURE(to);
         auto changed = text;
         const auto at = changed.find(from);
@@ -77,21 +77,44 @@ TEST_CASE("Hit feedback starts once per new hit and never replays old or late sn
     LocalHitFeedback feedback;
     // The first state seen (a join) never plays, even with earlier hits in it.
     feedback.Observe(Own(2), LifeState::Alive, Self, 10.0);
-    CHECK(feedback.Sample(10.0, 0, settings).flashAlpha == 0);
+    CHECK(feedback.Sample(10.0, 0, settings).edge.alpha == 0);
     // A new hit starts the effect at its observation time.
     feedback.Observe(Own(3), LifeState::Alive, Self, 11.0);
-    CHECK(feedback.Sample(11.0, 0, settings).flashAlpha == doctest::Approx(settings.flash->peakAlpha));
-    CHECK(feedback.Sample(11.15, 0, settings).flashAlpha == doctest::Approx(settings.flash->peakAlpha / 2));
-    CHECK(feedback.Sample(11.31, 0, settings).flashAlpha == 0);
+    CHECK(feedback.Sample(11.0, 0, settings).edge.alpha == doctest::Approx(settings.flash->peakAlpha));
+    CHECK(feedback.Sample(11.15, 0, settings).edge.alpha == doctest::Approx(settings.flash->peakAlpha / 2));
+    CHECK(feedback.Sample(11.31, 0, settings).edge.alpha == 0);
     // A duplicate or late snapshot with the same or an older count does not restart it.
     feedback.Observe(Own(3), LifeState::Alive, Self, 11.2);
     feedback.Observe(Own(2), LifeState::Alive, Self, 11.25);
-    CHECK(feedback.Sample(11.31, 0, settings).flashAlpha == 0);
+    CHECK(feedback.Sample(11.31, 0, settings).edge.alpha == 0);
     // Several hits at once start one effect.
     feedback.Observe(Own(6), LifeState::Alive, Self, 12.0);
-    CHECK(feedback.Sample(12.0, 0, settings).flashAlpha == doctest::Approx(settings.flash->peakAlpha));
-    CHECK(feedback.Sample(12.5, 0, settings).hpHighlighted);
-    CHECK_FALSE(feedback.Sample(12.61, 0, settings).hpHighlighted);
+    CHECK(feedback.Sample(12.0, 0, settings).edge.alpha == doctest::Approx(settings.flash->peakAlpha));
+}
+
+TEST_CASE("Hit feedback: after a hit that leaves little HP the edge stays red three seconds, then fades; the flash over it first") {
+    const auto settings = ProductSettings();
+    LocalHitFeedback feedback;
+    feedback.Observe(Own(1), LifeState::Alive, Self, 9.0);
+    LifeHitRecord low = Own(1);
+    low.low = true;
+    feedback.Observe(low, LifeState::Alive, Self, 9.5);
+    CHECK_MESSAGE(feedback.Sample(9.5, 0, settings).edge.alpha == 0, "[pvp-hud-low-edge] little HP without a new hit (a join): nothing");
+    low.attackers.push_back(EastAttacker);
+    feedback.Observe(low, LifeState::Alive, Self, 10.0);
+    CHECK_MESSAGE(feedback.Sample(10.0, 0, settings).edge.clearShare == settings.flash->clearShare, "[pvp-hud-low-edge] the flash first");
+    for (const double at : {10.3, 11.5, 12.99}) {
+        const auto edge = feedback.Sample(at, 0, settings).edge;
+        CHECK_MESSAGE((edge.alpha == settings.low->peakAlpha && edge.clearShare == settings.low->clearShare), "[pvp-hud-low-edge] steady at " << at);
+    }
+    CHECK_MESSAGE(feedback.Sample(13.0 + settings.low->fadeSeconds / 2, 0, settings).edge.alpha == doctest::Approx(settings.low->peakAlpha / 2), "[pvp-hud-low-edge] fades");
+    CHECK_MESSAGE(feedback.Sample(13.0 + settings.low->fadeSeconds, 0, settings).edge.alpha == 0, "[pvp-hud-low-edge] gone");
+    // A hit that leaves enough: the flash alone.
+    LifeHitRecord enough = low;
+    enough.low = false;
+    enough.attackers.push_back(EastAttacker);
+    feedback.Observe(enough, LifeState::Alive, Self, 20.0);
+    CHECK_MESSAGE(feedback.Sample(20.5, 0, settings).edge.alpha == 0, "[pvp-hud-low-edge] enough HP");
 }
 
 TEST_CASE("Hit feedback is isolated per life and suppressed by death") {
@@ -100,13 +123,12 @@ TEST_CASE("Hit feedback is isolated per life and suppressed by death") {
     feedback.Observe(Own(0), LifeState::Alive, Self, 1.0);
     // The first state of a new life, already hit, does not replay.
     feedback.Observe(Own(1, 2), LifeState::Alive, Self, 2.0);
-    CHECK(feedback.Sample(2.0, 0, settings).flashAlpha == 0);
+    CHECK(feedback.Sample(2.0, 0, settings).edge.alpha == 0);
     CHECK(feedback.Sample(2.0, 0, settings).directions.empty());
     // The fatal hit shows death only.
     feedback.Observe(Own(2, 2), LifeState::Dead, Self, 3.0);
     const auto dead = feedback.Sample(3.0, 0, settings);
-    CHECK(dead.flashAlpha == 0);
-    CHECK_FALSE(dead.hpHighlighted);
+    CHECK(dead.edge.alpha == 0);
     CHECK(dead.directions.empty());
     CHECK(dead.shakePitchRadians == 0);
 }
@@ -154,7 +176,7 @@ TEST_CASE("Hit direction points at the attacker from the same snapshot and turns
     absent.Observe(Own(0), LifeState::Alive, Self, 0.0);
     absent.Observe(Own(1, 1, std::nullopt), LifeState::Alive, Self, 1.0);
     CHECK(absent.Sample(1.0, 0, settings).directions.empty());
-    CHECK(absent.Sample(1.0, 0, settings).flashAlpha > 0);
+    CHECK(absent.Sample(1.0, 0, settings).edge.alpha > 0);
     same.Observe(Own(0), LifeState::Alive, Self, 0.0);
     same.Observe(Own(1, 1, Self), LifeState::Alive, Self, 1.0);
     CHECK(same.Sample(1.0, 0, settings).directions.empty());
@@ -327,8 +349,8 @@ TEST_CASE("Hit feedback settings: the kill's colour and seconds") {
     const auto text = ProductSettingsText();
     for (const auto& [from, to] : std::vector<std::pair<std::string, std::string>>{
              {"\"kill\"", "\"killed\""},
-             {"\"color\": [1.0, 0.15, 0.1]", "\"color\": [1.0, 0.15]"},
-             {"\"color\": [1.0, 0.15, 0.1]", "\"color\": [1.0, 1.15, 0.1]"},
+             {"\"color\": [1.0, 0.231, 0.149]", "\"color\": [1.0, 0.231]"},
+             {"\"color\": [1.0, 0.231, 0.149]", "\"color\": [1.0, 1.231, 0.149]"},
              {"\"seconds\": 0.6 } }", "\"seconds\": 0 } }"}}) {
         CAPTURE(to);
         auto changed = text;
@@ -354,7 +376,7 @@ TEST_CASE("Hit feedback settings: a section left out does not show and is told; 
     const auto flashAt = changed.find("  \"flash\"");
     REQUIRE(flashAt != std::string::npos);
     changed.erase(flashAt, changed.find('\n', flashAt) + 1 - flashAt);
-    const std::string kill = ",\n                  \"kill\": { \"color\": [1.0, 0.15, 0.1], \"seconds\": 0.6 }";
+    const std::string kill = ",\n                  \"kill\": { \"color\": [1.0, 0.231, 0.149], \"seconds\": 0.6 }";
     const auto killAt = changed.find(kill);
     REQUIRE(killAt != std::string::npos);
     changed.erase(killAt, kill.size());
@@ -363,7 +385,7 @@ TEST_CASE("Hit feedback settings: a section left out does not show and is told; 
     CHECK_FALSE_MESSAGE(settings->flash, "[pvp-hit-feedback-section-optional]");
     REQUIRE(settings->hitMarker);
     CHECK_FALSE_MESSAGE(settings->hitMarker->kill, "[pvp-hit-feedback-section-optional]");
-    CHECK(settings->hpHighlight);
+    CHECK(settings->direction);
     const std::vector<std::string> leftOut = LeftOut(*settings);
     REQUIRE_MESSAGE(leftOut.size() == 2, "[pvp-hit-feedback-omitted] each section left out is told once");
     CHECK(leftOut[0].find("the flash section") != std::string::npos);
@@ -374,8 +396,8 @@ TEST_CASE("Hit feedback settings: a section left out does not show and is told; 
     feedback.Observe(Own(0), LifeState::Alive, Self, 10.0);
     feedback.Observe(Own(1), LifeState::Alive, Self, 11.0);
     const HitFeedbackSample sample = feedback.Sample(11.1, 0, *settings);
-    CHECK_MESSAGE(sample.flashAlpha == 0.0F, "[pvp-hit-feedback-section-optional] no flash section: no flash");
-    CHECK(sample.hpHighlighted);
+    CHECK_MESSAGE(sample.edge.alpha == 0.0F, "[pvp-hit-feedback-section-optional] no flash section: no flash");
+    CHECK(sample.directions.size() == 1);
     // No kill section: a kill leaves the marker as it is.
     HitMarker marker;
     marker.Observe(1, false, false, 1.0);

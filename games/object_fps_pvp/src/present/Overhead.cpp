@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <cmath>
 #include <stdexcept>
+#include <utility>
 
 namespace object_fps_pvp::present {
 
@@ -53,8 +54,8 @@ std::optional<OverheadSettings> ParseOverheadSettings(const std::string& text, s
     try {
         const auto document = data::ParseDocument(text);
         const auto json = data::AsObject(document.Root(), "the settings");
-        if (data::Integer(data::Member(json, "version"), "version") != 2) throw std::runtime_error("unsupported version");
-        data::OnlyMembers(json, {"version", "head_clearance_metres", "name", "bar", "engaged"}, "the settings");
+        if (data::Integer(data::Member(json, "version"), "version") != 3) throw std::runtime_error("unsupported version");
+        data::OnlyMembers(json, {"version", "head_clearance_metres", "plate", "name", "bar", "engaged"}, "the settings");
         OverheadSettings settings;
         std::optional<float> clearance;
         if (data::HasMember(json, "head_clearance_metres")) {
@@ -67,6 +68,7 @@ std::optional<OverheadSettings> ParseOverheadSettings(const std::string& text, s
             const auto name = data::AsObject(data::Member(json, "name"), "name");
             OverheadSettings::Name& n = readName.emplace();
             n.textPixels = Positive(name, "text_pixels");
+            n.maxWidthPixels = Positive(name, "max_width_pixels");
             n.color = Color(data::Member(name, "color"), "name.color");
             const auto aim = data::AsObject(data::Member(name, "aim"), "name.aim");
             n.aimLingerSeconds = Seconds(aim, "linger_seconds");
@@ -74,7 +76,7 @@ std::optional<OverheadSettings> ParseOverheadSettings(const std::string& text, s
             const auto scale = data::AsObject(data::Member(name, "scale"), "name.scale");
             n.scaleFullMetres = Positive(scale, "full_metres");
             n.scaleMinimum = Fraction(scale, "min_scale", false);
-            data::OnlyMembers(name, {"text_pixels", "color", "aim", "scale"}, "name");
+            data::OnlyMembers(name, {"text_pixels", "max_width_pixels", "color", "aim", "scale"}, "name");
             data::OnlyMembers(aim, {"linger_seconds", "fade_seconds"}, "name.aim");
             data::OnlyMembers(scale, {"full_metres", "min_scale"}, "name.scale");
         }
@@ -101,7 +103,14 @@ std::optional<OverheadSettings> ParseOverheadSettings(const std::string& text, s
         // over a head depends on the heads).
         if (readName || readBar) {
             if (!clearance) throw std::runtime_error("head_clearance_metres is needed with a name or a bar");
-            settings.label = OverheadSettings::Label{*clearance, std::move(readName), std::move(readBar)};
+            const auto plate = data::AsObject(data::Member(json, "plate"), "plate");
+            OverheadSettings::Plate p{.color = Color(data::Member(plate, "color"), "plate.color"), .alpha = Fraction(plate, "alpha", false)};
+            for (const auto& [key, into] : {std::pair{"pad_top_pixels", &p.padTopPixels}, {"pad_side_pixels", &p.padSidePixels}, {"pad_bottom_pixels", &p.padBottomPixels},
+                                            {"radius_pixels", &p.radiusPixels}, {"bar_pad_pixels", &p.barPadPixels}, {"bar_radius_pixels", &p.barRadiusPixels}}) {
+                *into = Positive(plate, key);
+            }
+            data::OnlyMembers(plate, {"color", "alpha", "pad_top_pixels", "pad_side_pixels", "pad_bottom_pixels", "radius_pixels", "bar_pad_pixels", "bar_radius_pixels"}, "plate");
+            settings.label = OverheadSettings::Label{*clearance, p, std::move(readName), std::move(readBar)};
         }
         return settings;
     } catch (const std::exception& exception) {
