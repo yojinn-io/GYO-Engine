@@ -43,6 +43,12 @@ public:
     bool Redo() { return history_.Redo(); }
     // The step's own, also after Undo and Redo: what goes with a step is kept by it.
     [[nodiscard]] std::uint64_t StepNumber() const noexcept { return history_.Last().number; }
+    // Whether it is as at that step: in a drag it may not be.
+    [[nodiscard]] bool IsAt(const std::uint64_t step) const { return history_.IsAt(step); }
+    // The changes from here to EndDrag are one step, or none after CancelDrag.
+    void BeginDrag() { history_.BeginTransaction(); }
+    void EndDrag() { history_.EndTransaction(); }
+    void CancelDrag() { history_.CancelTransaction(); }
 
     // The chances of a list as they were set at this step or before it: Chances::scale is not in the file. The list may
     // say others by now.

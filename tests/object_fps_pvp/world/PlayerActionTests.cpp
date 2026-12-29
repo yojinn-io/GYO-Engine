@@ -131,18 +131,20 @@ TEST_CASE("world: player actions: with no rule of the stage's what holds in ever
     // In a Match of the safehouse: neither kind of move is done, nor a reload.
     PlayedMatch match(ShippedContent(), Survival(), 0, &WithItemDriver, Stage("safehouse"));
     match.World().ResourceMut<PW::GameRules>()->actionRules.clear();
-    const K::EntityId player = match.AddPlayer({6.5F, 0.0F, 4.0F}, 0.0F, {Entry("nailer_v2", "primary", 5, 0), Entry("nail_ammo", "pocket_1", 0, 40)});
+    const K::EntityId player = match.AddPlayer({6.5F, 0.0F, 4.0F}, 0.0F, {Entry("nailer_v2", "primary", 5, 0), Entry("nail_ammo", "pocket_1", 0, 40), Entry("pack_basic", "backpack", 0, 0)});
     match.Run(130);
     const K::EntityId nails = PW::ItemInSlot(match.World(), player, kPocket1);
     REQUIRE(nails != 0);
     const std::uint64_t user = match.World().Get<PW::Owner>(player)->userId;
     match.World().ResourceMut<PW::ItemInbox>()->Put(PW::ItemAsked{user, 0, 1, Move(nails, player, kPocket1 + 1)});
     match.World().ResourceMut<PW::ItemInbox>()->Put(PW::ItemAsked{user, 0, 2, Split(nails, player, kPocket1 + 1, 10)});
+    match.World().ResourceMut<PW::ItemInbox>()->Put(PW::ItemAsked{user, 0, 3, Stow(nails, PW::ItemInSlot(match.World(), player, 7))});
     match.Run(10);
     const auto& results = match.World().Resource<ItemDriver>()->results;
-    REQUIRE(results.size() == 2U);
+    REQUIRE(results.size() == 3U);
     CHECK_MESSAGE(results[0].refused == ItemRefusal::WornFromSave, "[pvp-act-always-match] a move");
     CHECK_MESSAGE(results[1].refused == ItemRefusal::WornFromSave, "[pvp-act-always-match] a split");
+    CHECK_MESSAGE(results[2].refused == ItemRefusal::WornFromSave, "[pvp-act-always-match] a Stow");
     match.Tap(player, PW::kPressReload);
     CHECK_MESSAGE(match.Timing(player).reloadEndTick == 0U, "[pvp-act-always-match] a reload");
 }

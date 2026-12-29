@@ -16,16 +16,19 @@ namespace K = GYO::Kernel;
 //          slot list): whole into a free slot, or as much of a stack as fits onto a stack of the same item there;
 //   Split  count of a stack (1 to its count - 1) into the holder's slot: a new item in a free slot, or onto a stack of
 //          the same item there;
-//   Drop   the item (whole: a stack all of it, a container with what is inside it) to the ground before the player.
-enum class ItemOpKind : std::uint8_t { Move = 0, Split = 1, Drop = 2 };
-inline constexpr std::uint8_t kItemOpKinds = static_cast<std::uint8_t>(ItemOpKind::Drop) + 1;
+//   Drop   the item (whole: a stack all of it, a container with what is inside it) to the ground before the player;
+//   Stow   the item, or count of a stack (0: all of it), into the container holder, the authority choosing where: first
+//          onto its stacks of the same item, then into its first free slot (slot: 0). A Client cannot choose: a slot it
+//          sees as empty may hold an item not revealed to it.
+enum class ItemOpKind : std::uint8_t { Move = 0, Split = 1, Drop = 2, Stow = 3 };
+inline constexpr std::uint8_t kItemOpKinds = static_cast<std::uint8_t>(ItemOpKind::Stow) + 1;
 
 struct ItemOp final {
     ItemOpKind kind = ItemOpKind::Move;
     K::EntityId item = 0;
-    K::EntityId holder = 0;   // Move, Split
+    K::EntityId holder = 0;   // Move, Split, Stow
     std::uint32_t slot = 0;   // Move, Split
-    std::uint32_t count = 0;  // Split
+    std::uint32_t count = 0;  // Split, Stow
     friend bool operator==(const ItemOp&, const ItemOp&) = default;
 };
 
@@ -40,15 +43,17 @@ struct ItemOp final {
 //                holder it is searching
 //   NotRevealed  the item, or the holder it goes into, is in the tree of the holder the player is searching and has
 //                not been revealed to it (inventory-i4-search declaration 4.5)
-//   NoSuchSlot   the holder has no such slot
+//   NoSuchSlot   the holder has no such slot (a Stow: it is no container carried in a tree reached)
 //   WrongKind    the slot's kind is none the item goes in
 //   NotEmpty     the item, or the one it would change places with, has others in it, and goes only empty where it would go
-//                (PlaceProblem::NotEmpty: a pack into a chest)
+//                (no request is refused so any more; the stash's words still: client/Stash.hpp)
 //   Cycle        the holder is the item, or inside it
 //   TooDeep      the item's tree would go deeper than kMaxCarriedDepth
 //   SlotTaken    another item is in the slot, nothing of the item goes onto it, and the two do not change places (that
-//                one does not go where the item was; one is worn and the other another holder's; a split changes no places)
-//   BadCount     the split's count is not 1 to the stack's count - 1, or the item is not a stack
+//                one does not go where the item was; one is worn and the other another holder's; a split changes no
+//                places); a Stow: the container has no room for any of it
+//   BadCount     the count of a split, or of a Stow of some of a stack, is not 1 to the stack's count - 1, or the item is
+//                not a stack
 enum class ItemRefusal : std::uint8_t {
     NoPlayer = 0,
     NotPlaying = 1,
