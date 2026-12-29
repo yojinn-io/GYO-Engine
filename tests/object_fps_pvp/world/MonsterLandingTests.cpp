@@ -280,6 +280,18 @@ TEST_CASE("world: landings: nobody in its reach: it does not begin, though its b
     }
 }
 
+TEST_CASE("world: landings: a brain that asks is told an attack is ready in the very step its cooldown is over") {
+    LandingMatch match("tapper");
+    match.AddPlayer(Around(4.0F, 0.0F));
+    const std::uint64_t since = match.Begins();
+    REQUIRE(since != 0U);
+    // It began in a thought: so many thoughts later is another one, over the attack.
+    const std::uint64_t ready = since + 24 * Ticks(0.1);
+    REQUIRE(ready > since + Ticks(kWindup) + Ticks(kRecovery));
+    match.World().GetMut<PW::MonsterBrain>(match.monster)->attackReady.at(0) = ready;
+    CHECK_MESSAGE(match.Begins() == ready, "[pb-ready-over]");
+}
+
 TEST_CASE("world: landings: a circle strikes whose feet are in it, all of them, each once; not over it, nor behind a wall") {
     const auto lost = [](const std::string& spawn, const std::vector<Math::Vec3>& first, const std::vector<Math::Vec3>& then, std::vector<Math::Aabb> boxes = {}) {
         LandingMatch match(spawn, std::move(boxes));
@@ -397,6 +409,10 @@ TEST_CASE("world: parts: one goes over its landing in the windup, down as it str
     CHECK_MESSAGE(Apart(left(strike), down) < 1e-4F, "[pb-move] on it as it strikes");
     CHECK_MESSAGE(Apart(left(returns), down) < 1e-4F, "[pb-move]");
     CHECK_MESSAGE(Apart(left(over), home) < 1e-4F, "[pb-move] back");
+    // Both its ends: a box's are one.
+    for (const std::uint64_t tick : {drops, strike}) {
+        for (const PW::PlacedPart& part : placed(tick)) CHECK_MESSAGE(Apart(part.shape.a, part.shape.b) == 0.0F, "[pb-move-ends]");
+    }
     // Without a jump: no step takes it farther than a fast fist goes.
     for (std::uint64_t tick = kSince; tick < over; ++tick) {
         if (Apart(left(tick), left(tick + 1)) > 0.5F) CHECK_MESSAGE(false, "[pb-move-smooth] at " << tick - kSince);

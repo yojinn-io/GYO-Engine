@@ -151,6 +151,11 @@ TEST_CASE("PvP attacks: one with landings reads as it is written; without a shap
     REQUIRE(circle.moves.size() == 1U);
     CHECK_MESSAGE(circle.moves.front() == (PartMove{HitPart{2}, 0, {0.0F, 1.0F, 0.5F}, 3.0F, 0.2, 0.4}), "[pb-read] the first landing is 1 in the file");
     CHECK_MESSAGE(circle.exposes == (Exposure{HitPart{3}, 0.6}), "[pb-read]");
+    // As long as the time it is in, at most.
+    const MeleeAttack longest = Read(Landing("circle", {{"moves", R"([{"part": "fist", "landing": 1, "offset": [0, 1, 0.5], "above_metres": 3,
+        "drop_seconds": 0.8, "return_seconds": 0.6}])"}}));
+    REQUIRE(longest.moves.size() == 1U);
+    CHECK_MESSAGE((longest.moves.front().dropSeconds == 0.8 && longest.moves.front().returnSeconds == 0.6), "[pb-read-longest]");
     const MeleeAttack box = Read(Landing("box"));
     CHECK_MESSAGE((box.shape == AttackShape::Box && box.widthMetres == 3.0F && box.aim == AttackAim::Target && box.landings == 1), "[pb-read] one, at its target");
     CHECK_MESSAGE(Read({{"exposes", R"({"part": "core", "seconds": 0.6})"}}).exposes.has_value(), "[pb-read] an arc may too");

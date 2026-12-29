@@ -48,9 +48,8 @@ Math::Vec3 MiddleOf(const character::CharacterDefinition& kind, const sim::HitPa
 
 Math::Vec3 Turned(const Math::Vec3& offset, const float yaw) { return Math::TransformPoint(Math::MakeRotationY(yaw), offset); }
 
-// From one place to another, slow at both ends: so many of so many steps (none to go: there).
+// From one place to another, slow at both ends: so many of so many steps, fewer than all of them.
 Math::Vec3 Between(const Math::Vec3& from, const Math::Vec3& to, const std::uint64_t passed, const std::uint64_t steps) {
-    if (passed >= steps) return to;
     const float share = static_cast<float>(passed) / static_cast<float>(steps);
     return Math::Lerp(from, to, share * share * (3.0F - 2.0F * share));
 }
