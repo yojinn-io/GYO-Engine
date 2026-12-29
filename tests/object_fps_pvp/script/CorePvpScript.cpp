@@ -6,8 +6,7 @@
 //
 //   gyo_object_fps_pvp_core_script [--report] [--check] [--carry-ak] [--team-rules <id>] [--arena <id>]
 //
-// Each frame also prints, per World, a "rest" line (the authority digest without PlayerInput's and CharacterKindId's
-// terms) and an "input" line per player (PlayerInput's fields): the A/B of a change of PlayerInput's form compares those instead of the
+// Each frame also prints, per World, a "rest" line (the authority digest without the terms of the types RestOf names) and an "input" line per player (PlayerInput's fields): the A/B of a change of PlayerInput's form compares those instead of the
 // digest (interact-door declaration 9.3).
 //
 // And "res" lines per player, by user id: its body, its life, the magazine and timing of the weapon it holds, its shot
