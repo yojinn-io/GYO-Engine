@@ -1,6 +1,6 @@
 # PvP 素材標準（object_fps_pvp）
 
-更新：2026-12-30（`character.json` version 13；第 3.6 節加有落點的招式、會動的部位、露出的部位：`v8-product-pvp-boss-attacks`）；2026-12-29（第 2、3 節的生成表 version 3、`character.json` version 12，加第 3.7 節的掉落：`v8-product-pvp-monster-loot`）；2026-12-29（第 2 節的 `character.json` version 11、`hooded_spirit`、`spawns/`；加第 3.6 節的招式：`v8-product-pvp-monster-brain`）；2026-12-29（第 2 節的規則樹加 `rules/death_safehouse.json`、`rules/record_none.json`：`v8-product-pvp-stage-result-rules`）；2026-12-28（第 2、3 節加 `brains/`，`weapon.json` version 3、生成表 version 2：`v8-product-pvp-monster-brain`）；2026-12-28（第 2 節的規則樹加 `rules/player_actions_none.json`：`v8-product-pvp-stage-item-rules`）；2026-12-22（第 2 節的規則樹加 `rules/death_raid.json`、`rules/time_limit_raid.json`：`v8-product-pvp-extraction-loop`）；2026-12-10（第 2 節的規則樹加 `rules/death_training.json`：`v8-arch-gyo2-inventory-i4-death`）；2026-12-03（第 2 節的規則三層 `rules/`、`plays/`、`team_rules/`，第 3 節的「模式」改掉：`v8-arch-gyo2-map-is-map`）；2026-11-30（第 2、3 節加武器規則表、物品定義表與 `rules/death_rules.json`：`v8-arch-gyo2-inventory-i1`）；2026-11-30（第 3 節加遊戲的 shader 一列：`v8-arch-gyo2-asset-processing`）；2026-11-28（第 2、3 節與第 3.1 節：`v8-arch-gyo2-weapon-model-apply`）。Owner：`object_fps_pvp`。決定與批次見 [asset-layout 計畫](plans/v8/asset-layout.md)。
+更新：2026-12-30（`character.json` version 14、`ui/block_bodies.json` version 2、`audio/sfx.json` version 8，加 `inn_keeper` 與第 3.8 節：`v8-product-pvp-boss-inn`）；2026-12-30（`character.json` version 13；第 3.6 節加有落點的招式、會動的部位、露出的部位：`v8-product-pvp-boss-attacks`）；2026-12-29（第 2、3 節的生成表 version 3、`character.json` version 12，加第 3.7 節的掉落：`v8-product-pvp-monster-loot`）；2026-12-29（第 2 節的 `character.json` version 11、`hooded_spirit`、`spawns/`；加第 3.6 節的招式：`v8-product-pvp-monster-brain`）；2026-12-29（第 2 節的規則樹加 `rules/death_safehouse.json`、`rules/record_none.json`：`v8-product-pvp-stage-result-rules`）；2026-12-28（第 2、3 節加 `brains/`，`weapon.json` version 3、生成表 version 2：`v8-product-pvp-monster-brain`）；2026-12-28（第 2 節的規則樹加 `rules/player_actions_none.json`：`v8-product-pvp-stage-item-rules`）；2026-12-22（第 2 節的規則樹加 `rules/death_raid.json`、`rules/time_limit_raid.json`：`v8-product-pvp-extraction-loop`）；2026-12-10（第 2 節的規則樹加 `rules/death_training.json`：`v8-arch-gyo2-inventory-i4-death`）；2026-12-03（第 2 節的規則三層 `rules/`、`plays/`、`team_rules/`，第 3 節的「模式」改掉：`v8-arch-gyo2-map-is-map`）；2026-11-30（第 2、3 節加武器規則表、物品定義表與 `rules/death_rules.json`：`v8-arch-gyo2-inventory-i1`）；2026-11-30（第 3 節加遊戲的 shader 一列：`v8-arch-gyo2-asset-processing`）；2026-11-28（第 2、3 節與第 3.1 節：`v8-arch-gyo2-weapon-model-apply`）。Owner：`object_fps_pvp`。決定與批次見 [asset-layout 計畫](plans/v8/asset-layout.md)。
 
 本文件規定 `assets/object_fps_pvp/` 底下的檔案放哪裡、怎麼命名、怎麼記錄來源。檢查寫在 `tests/object_fps_pvp/test_asset_catalog.py`（CTest `object_fps_pvp.asset_catalog`）。
 
@@ -24,7 +24,7 @@
 assets/object_fps_pvp/
 ├── content.json, asset_catalog.json        Engine 契約（2 個 manifest）
 ├── characters/
-│   ├── player/                             character.json（version 13：身體、移動能力、預設武器 default_weapon、裝備欄、health、動畫的綁定；3.2、3.3 節）、
+│   ├── player/                             character.json（version 14：身體、移動能力、預設武器 default_weapon、裝備欄、health、動畫的綁定；3.2、3.3 節）、
 │   │                                       presentation.json（version 2：步態的兩支片段、掛點 sockets 等）、hitbox.json、
 │   │                                       animation_profile.json、bone_masks.json（第三人稱的動畫，3.5 節）
 │   │   ├── models/                         Player_V20.fbx
@@ -35,6 +35,7 @@ assets/object_fps_pvp/
 │   │       ├── animations/                 空手的片段（有才建，第 3.1 節第 5 條）
 │   │       └── textures/
 │   ├── hooded_spirit/                      沒有模型的角色（方塊）：character.json（顏色 blocks、死後留多久 remains_seconds、走路 movement、招式 attacks〔3.6 節〕，不寫模型與動畫）、hitbox.json（只有盒子）
+│   ├── inn_keeper/                         同上，不會走：有落點的招式、會動與會露出的部位（3.6 節）、擋路的部位與畫面上方的血條（3.8 節）
 │   └── hairstyles/<name>/                  配件
 ├── weapons/
 │   └── weapons.json                        武器規則表：列出每把的 weapon.json（路徑相對 weapons/，依路徑載入）
@@ -102,7 +103,7 @@ assets/object_fps_pvp/
 | 字型 | `fonts/` | 交付檔名 |
 | 音效 | `audio/[<group>/]<name>.wav`（48 kHz PCM16，Engine 的音效契約） | 小寫 snake_case |
 | 遊戲的 shader（HLSL） | `shaders/`（放在 `assets/object_fps_pvp/` 底下，不放 `games/` 的程式碼旁；Engine 的基礎 shader 在 Engine 與 Plugin）。catalog 照一般 asset 一個一個登記，建置時由處理器轉成各平台的檔（[asset 頁](../architecture/target/v2/asset.zh-Hant.md)第 10 節） | 小寫 snake_case |
-| 音效設定 | `audio/sfx.json`（version 7：開槍的 cue 只有音量與距離，聲音是武器的） | |
+| 音效設定 | `audio/sfx.json`（version 8：開槍的 cue 只有音量與距離，聲音是武器的；怪物的聲音見第 3.8 節） | |
 | 操作設定 | `controls/controls.json` | |
 | Match 規則資料 | `rules/<topic>.json`，列進同一份 catalog | 主題名，小寫 snake_case |
 | 地圖 | `maps/`，arena 和它引用的烘焙地圖放在一起 | `pvp_<name>.json`、`pvp_<name>.voxel_mesh.json` |
@@ -226,9 +227,9 @@ JSON 不能寫註解（嚴格 RFC 8259），所以換算寫在這裡，不寫在
 
 三種 `shape` 都能寫 `exposes`：`{"part": "core", "seconds": 0.5}`，從打擊那一刻起，這個部位打得到這麼久（不能比 `recovery_seconds` 長）。被任何一招這樣寫到的部位，其他時間都是蓋住的，子彈會打到它後面的東西。
 
-現在出貨的角色都還沒有用到落點、`moves`、`exposes`；範圍也還沒有畫在地上。格式的細節在 [Boss 的宣告](../architecture/target/v2/pvp-boss-declaration.zh-Hant.md)第 4 節。
+出貨的例子是 `inn_keeper`。範圍會畫在地上，從招式開始長到打擊的那一刻填滿（第 3.8 節）。格式的細節在 [Boss 的宣告](../architecture/target/v2/pvp-boss-declaration.zh-Hant.md)第 4 節。
 
-`ui/block_bodies.json` 的 `windup`：`color` 是預告的顏色，`share` 是往那個顏色靠多少（0 是不變，1 是整個變成那個顏色）；整段不寫就看不到預告。格式的細節在 [怪物大腦的宣告](../architecture/target/v2/pvp-monster-brain-declaration.zh-Hant.md)第 4.2 節。
+`ui/block_bodies.json` 的 `windup`：`color` 是預告的顏色，`share` 是往那個顏色靠多少（0 是不變，1 是整個變成那個顏色）；整段不寫就看不到預告。它只用在沒有落點的招式（`arc`）；有落點的看地上的範圍。格式的細節在 [怪物大腦的宣告](../architecture/target/v2/pvp-monster-brain-declaration.zh-Hant.md)第 4.2 節。
 
 ### 3.7 怪物死後掉什麼（生成表的 `loot`、`character.json` 的 `corpse_slots`）
 
@@ -244,6 +245,26 @@ JSON 不能寫註解（嚴格 RFC 8259），所以換算寫在這裡，不寫在
 
 - 不寫 `loot`：什麼都不留。
 - `corpse_slots`（`character.json`，1～24）：這種角色的屍體有幾格。`to` 是 `corpse` 時必填，而且不能少於那張表最多可能給的件數。玩家的角色與寫了裝備格的角色不能寫：它們的屍體用裝備格。
+
+### 3.8 擋路的怪物與牠的畫面、名字、聲音
+
+`character.json` 的兩個選填值（玩家的檔案不能寫）：
+
+| 值 | 意思 | 不寫 |
+|---|---|---|
+| `solid_part` | 哪個部位擋路：玩家走不進去。子彈、怪物的視線與招式不受影響。角色不能有 `movement` 或模型，這個部位在 `hitbox.json` 要剛好一個盒子，而且不能寫在任何一招的 `moves` 裡 | 玩家可以穿過去 |
+| `health_bar` | `overhead`：血條在頭上，打過牠才出現；`screen`：在畫面上方，同一個區域（[scene 格式](../../games/object_fps_pvp/docs/scene-format.zh-Hant.md)第 6.4 節）裡的人都看得到 | `overhead` |
+
+其他在畫面資料裡。整段不寫都讀得進去，那一樣就不畫、不放，Client 啟動時記一筆 warning：
+
+| 檔案 | 值 | 意思 |
+|---|---|---|
+| `ui/block_bodies.json` | `covered.shade` | 蓋住的部位（第 3.6 節的 `exposes`）的顏色乘多少：越小越暗 |
+| `ui/block_bodies.json` | `marks.whole`、`marks.filling` | 地上的範圍：整塊的顏色，和從中心（`box` 從怪物腳下）長出來的那塊。各有 `color` 與 `opacity`（0～1） |
+| `ui/block_bodies.json` | `marks.lift_metres` | 範圍畫在離地多高的地方 |
+| `ui/lines.json` | `monster.<角色的資料夾名>` | 畫面上方血條的名字。例：`{ "line": "monster.inn_keeper", "text": "帳場の大男" }` |
+| `ui/pvp_hud.json` | `monster_rows` | 畫面上方血條的位置、大小、最多幾條 |
+| `audio/sfx.json` | `monsters.<角色的資料夾名>` | 牠的聲音：`falls` 是倒下；`attacks.<招式名>` 下的 `begins` 是招式開始、`strikes` 是打擊、`covers` 是露出的部位蓋回去。每一個都是一筆 cue（`clip`、`volume`、可省的 `maximum_distance`、`group`），不寫就沒有那個聲音。角色或招式的名字對不上時記一筆 warning |
 
 ## 4. 命名
 
