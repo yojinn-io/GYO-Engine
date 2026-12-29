@@ -416,6 +416,7 @@ Engine 機制
 | `gyo.ui` 的字級乘上縮放超過 16384 時，排版會中止（`TextContext.cpp:174`）；驗證只要求大於 0。要在編輯器或文件多打幾個零才會碰到〔會動到：`engine/modules/ui/src/UiValidation.cpp`〕 | 查同類錯誤的報告，2026-12-30（`v8-arch-gyo2-review-value-contract`；只讀程式，沒有實際跑過） | 下次動到 `UiValidation.cpp` 時 |
 | **自動突變的時限 900 秒不夠跑整套客戶端測試**：`gyo_object_fps_pvp_client_tests` 在 Linux 2 核約 785 秒到超過 900 秒，基準一逾時，整段 0 條有結果（#720 白跑 45 分鐘）。先由各卡只在自己的計劃檔改成 2,700 秒；長期要調 `auto_timeout`，或讓基準不必在一條裡跑完整套〔會動到：`tests/common/mutation/select.json`，規則類〕 | 黑洞天空卡回報，2026-12-30；主會話讀過 `run_mutations.py` 核對 | #712 合併後，和別的突變工具修正一起出規則類 PR |
 | **net：輸入訊息讀到一半失敗時，略過清理**：`Replication.hpp` 的 `fill` 遇到讀不懂的一步就先返回，前面已存的步留著、後面刪除舊步的迴圈不跑。有人持續故意送「前幾步好、最後一步壞」的訊息時，存的輸入一直變多，之後一則正常訊息要一筆一筆從頭刪，Match 會卡住（審查者粗估累積 30 分鐘約卡 20 秒，沒有重現過）。改法：讀不讀得懂都清理，並一次刪掉整段〔會動到：`engine/modules/net/include/engine/net/Replication.hpp`〕 | 延遲補償卡做 `claude/pvp-input-finite` 時的審查，2026-12-30；主會話讀過 `fill` 核對 | `claude/pvp-input-finite` 合併後（Engine 的錯誤修正，先寫會失敗的測試） |
+| **關閉再重開 PR 後的第一輪 CI，可能取到舊的合併版本**：GitHub 還沒重算 merge ref 就觸發，`ci_scope.py` 照舊的 base 判定「之前驗過」而略過 L1，`CI gate` 仍是綠的（#712 的 run 52582175430 測 `3f85910f5`，當時 master 是 `2727525e7`）。只看事後抓的 merge ref 看不出來，要看 `Select CI scope` 的 log「HEAD is now at … into <base>」，而且 `L1 /` 的 job 真的有跑；不對就再重開一次。合併腳本會另外比對 base〔會動到：`card-flow.zh-Hant.md` 第 5.2 節，規則類〕 | 主會話，2026-12-30 | 下次出 card-flow 的規則類 PR 時 |
 
 ### 觀察中（發生了才做，`leftovers` 讀不到）
 
