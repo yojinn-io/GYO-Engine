@@ -44,8 +44,9 @@ constexpr float kDegree = kPi / 180.0F;
 // Each point is a texel of the computed light, the mean of 8 x 8 directions: drawn as a square of 8 x 8 pixels.
 constexpr std::uint32_t kSide = 8;
 constexpr std::uint32_t kColumns = 20;
-// How bright a square is drawn, of the most the picture holds: its brightest directions still fit.
-constexpr float kDrawnAt = 0.25F;
+// How bright a square is drawn, of the most the picture holds: its brightest directions still fit (the thin ring across a
+// dark texel is 6 times as bright as the texel).
+constexpr float kDrawnAt = 0.125F;
 // The picture's eight bits end near light 6, so by the sun it is only as bright as white: what is above this is not
 // compared. The rest there differs by up to 0.24 and elsewhere by 0.032, of the texel's light (computed on the CPU).
 constexpr float kBright = 4.0F;
