@@ -132,6 +132,7 @@ gyo_game_add_library(world OUT_TARGET object_fps_pvp_world
     src/world/MonsterStrike.cpp
     src/world/Monsters.cpp
     src/world/MoveItems.cpp
+    src/world/OnOff.cpp
     src/world/WearItems.cpp
     src/world/Search.cpp
     src/world/ItemRequests.cpp
@@ -149,7 +150,6 @@ gyo_game_add_library(world OUT_TARGET object_fps_pvp_world
     src/world/Scene.cpp
     src/world/SceneBindings.cpp
     src/world/Sight.cpp
-    src/world/Switches.cpp
     src/world/WalkBody.cpp)
 # The rule layers and the team rule files are read with the game's JSON helpers (src/data/JsonFields.hpp, in the logic library).
 target_include_directories(${object_fps_pvp_world} PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")

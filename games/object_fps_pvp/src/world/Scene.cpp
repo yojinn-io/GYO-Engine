@@ -22,6 +22,7 @@ namespace {
 // The member of a scene object that names its kind (scene-format: "set", the kind of object).
 constexpr const char* kKindMember = "set";
 constexpr const char* kBindingsMember = "on";
+constexpr const char* kStateMember = "state";
 
 // What an error says of an object of a kind, before what is wrong with it.
 std::string ObjectAt(const std::size_t index, const std::uint64_t id) {
@@ -41,7 +42,7 @@ void ReadSceneObject(const Json::Value& item, const std::size_t index, const std
     problem.detail = ObjectAt(index, id);
     if (!ids.insert(id).second) throw std::runtime_error("id is another object's");
     // A misspelt "on" would leave the object doing what it always does, and nothing would say why.
-    data::OnlyFields(object, {"id", kKindMember, "data", kBindingsMember}, "an object", {});
+    data::OnlyFields(object, {"id", kKindMember, "data", kBindingsMember, kStateMember}, "an object", {});
     const std::string name = data::String(data::Member(object, kKindMember), kKindMember);
     const auto found = std::find_if(kinds.begin(), kinds.end(), [&](const SceneKind& kind) { return kind.name == name; });
     if (found == kinds.end()) throw std::runtime_error("the game has no scene kind '" + name + "'");
@@ -54,12 +55,12 @@ void ReadSceneObject(const Json::Value& item, const std::size_t index, const std
         problem.because = why.because;
         throw std::runtime_error(OfKind(name) + why.detail);
     }
-    WrittenBindings on;
-    if (data::HasMember(object, kBindingsMember)) {
-        problem.detail += OfKind(name);
-        on = ReadBindings(data::Member(object, kBindingsMember), *found);
-    }
-    scene.objects.push_back({.id = *problem.object, .kind = name, .data = std::move(*read), .on = std::move(on)});
+    problem.detail += OfKind(name);
+    SceneObject made{.id = *problem.object, .kind = name, .data = std::move(*read)};
+    if (data::HasMember(object, kStateMember)) made.stateOf = ReadStateOf(data::Member(object, kStateMember), *found);
+    if (data::HasMember(object, kBindingsMember)) made.on = ReadBindings(data::Member(object, kBindingsMember), *found);
+    if (found->onOff) made.onOff = OnOffStart{.on = made.data.startsOn.value_or(false)};
+    scene.objects.push_back(std::move(made));
 }
 
 } // namespace
@@ -108,7 +109,8 @@ std::optional<SceneContent> ParseScene(const std::string_view text, const std::v
 }
 
 std::optional<SceneProblem> LinkScene(SceneContent& scene, const std::vector<SceneKind>& kinds, const SceneSite& site) {
-    std::optional<SceneFault> fault = LinkBindings(scene, kinds);
+    std::optional<SceneFault> fault = LinkStates(scene, kinds);
+    if (!fault) fault = LinkBindings(scene, kinds);
     for (const SceneKind& kind : kinds) {
         if (!fault && kind.link) fault = kind.link(scene, site);
     }
@@ -135,7 +137,11 @@ std::uint64_t SceneDigest(const SceneContent& scene) {
         HashValue(h, object->id);
         HashValue(h, object->kind);
         HashValue(h, object->data.digest);
-        // After a mark, and only where one is written: an object without it hashes as before.
+        // Each after a mark, and only where it is written: an object without it hashes as before.
+        if (object->stateOf) {
+            HashValue(h, std::string(kStateMember));
+            HashValue(h, *object->stateOf);
+        }
         if (object->on.empty()) continue;
         HashValue(h, std::string(kBindingsMember));
         for (const auto& [event, acts] : object->on) {
@@ -150,6 +156,8 @@ std::vector<K::EntityId> PutScene(const SceneContent& scene, K::World& world) {
     std::vector<K::EntityId> put;
     for (const SceneObject& object : scene.objects) {
         GYO_ASSERT(object.bindings.events.size() == object.on.size() && "LinkScene comes before");
+        GYO_ASSERT((!object.stateOf || object.onOff->follows != 0) && "LinkScene comes before");
+        if (object.onOff) PutOnOff(world, SceneEntity(object.id), *object.onOff);
         object.data.put(world, SceneEntity(object.id));
         if (!object.on.empty()) world.Insert(SceneEntity(object.id), object.bindings);
         put.push_back(SceneEntity(object.id));

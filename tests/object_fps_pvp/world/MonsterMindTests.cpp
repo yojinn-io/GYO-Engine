@@ -129,7 +129,7 @@ TEST_CASE("world: minds: a shut door hides a player, an open one does not") {
         "swing": 1.5707963, "open": false, "color": [0.55, 0.35, 0.2]}}, )";
     MindMatch match(Furnished(door + Point(701, "watch", kHome, 0.0F)), {});
     CHECK_MESSAGE(!match.Sees(match.Out(), match.shooter, Around(5.0F, 0.0F)), "[mm-see-door] shut");
-    match.World().GetMut<PW::DoorState>(PW::SceneEntity(1))->open = 1;
+    SetOnOff(match.World(), PW::SceneEntity(1), 1);
     match.Run(1);
     CHECK_MESSAGE(match.Sees(match.Out(), match.shooter, Around(5.0F, 0.0F)), "[mm-see-door] open");
 }

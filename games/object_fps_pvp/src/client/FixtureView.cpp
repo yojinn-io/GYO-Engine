@@ -5,7 +5,7 @@
 #include "client/WorldReads.hpp"
 #include "object_fps_pvp/world/Fixtures.hpp"
 #include "object_fps_pvp/world/PvpWorld.hpp"
-#include "object_fps_pvp/world/Switches.hpp"
+#include "object_fps_pvp/world/OnOff.hpp"
 
 #include "engine/math/linear/Quaternion.hpp"
 #include "engine/net/Replication.hpp"
@@ -37,7 +37,7 @@ std::vector<FixtureSnapshot> FixturesOf(K::World& world) {
     std::vector<FixtureSnapshot> fixtures;
     for (const K::EntityId id : world.Keys<PW::FixtureShape>()) {
         FixtureSnapshot& fixture = fixtures.emplace_back(FixtureSnapshot{id, *world.Get<PW::FixtureShape>(id)});
-        const auto* state = FindComponent<PW::SwitchState>(world, id);
+        const auto* state = FindComponent<PW::OnOffState>(world, id);
         const auto* light = FindComponent<PW::SwitchLight>(world, id);
         if (state != nullptr && light != nullptr && state->on != 0) fixture.shape.color = light->on;
     }
@@ -75,10 +75,10 @@ std::optional<ActionFace> SwitchFace(K::World& world, const K::EntityId id, cons
     if (FindComponent<PW::SwitchLight>(world, id) == nullptr) return std::nullopt;
     ActionFace face;
     // Its state as the Match sends it, as a door's.
-    const auto* state = FindComponent<PW::SwitchState>(world, id);
+    const auto* state = FindComponent<PW::OnOffState>(world, id);
     if (state != nullptr && FindComponent<N::NotReceiving>(world, id) == nullptr) {
         const bool on = state->on != 0;
-        if (PW::OnAfter(static_cast<PW::SwitchAction>(action), on) != on) face.line = on ? present::UiLine::SwitchOff : present::UiLine::SwitchOn;
+        if (PW::OnAfter(static_cast<PW::OnOffAction>(action), on) != on) face.line = on ? present::UiLine::SwitchOff : present::UiLine::SwitchOn;
     }
     return face;
 }

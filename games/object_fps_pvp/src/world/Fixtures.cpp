@@ -7,8 +7,8 @@
 #include "object_fps_pvp/world/GameSystems.hpp"
 #include "object_fps_pvp/world/Interaction.hpp"
 #include "object_fps_pvp/world/Loot.hpp"
+#include "object_fps_pvp/world/OnOff.hpp"
 #include "object_fps_pvp/world/PvpWorld.hpp"
-#include "object_fps_pvp/world/Switches.hpp"
 #include "world/ContentReading.hpp"
 #include "world/Placeables.hpp"
 
@@ -25,6 +25,7 @@
 #include <optional>
 #include <stdexcept>
 #include <string>
+#include <type_traits>
 #include <utility>
 #include <vector>
 
@@ -42,6 +43,11 @@ void HashValue(K::Hasher& h, const DeployCutscene& v) { HashValue(h, v.timeline)
 void HashValue(K::Hasher& h, const DeployState& v) {
     HashValue(h, v.ready);
     HashValue(h, v.needed);
+}
+void HashValue(K::Hasher& h, const SwitchLight& v) {
+    HashValue(h, v.on.x);
+    HashValue(h, v.on.y);
+    HashValue(h, v.on.z);
 }
 void HashValue(K::Hasher& h, const Departures& v) {
     HashValue(h, static_cast<std::uint64_t>(v.users.size()));
@@ -92,6 +98,12 @@ Placeable PlaceableFixture(Words label, std::string icon, const std::uint32_t fi
             .fields = std::move(fields)};
 }
 
+// How it stands is the scene's to put (PutScene), which knows whose state it has; here it is only hashed.
+template <typename Own>
+void PutOwn(K::World& world, const K::EntityId entity, const Own& own) {
+    if constexpr (!std::is_same_v<Own, OnOffState>) world.Insert(entity, own);
+}
+
 // The object of a fixture: the digest of what its reader read (its kind's tag, its box, not its color, its components'
 // values, and its reach after a mark when it has one), and its entity: its shape, the kind's components, Interactable, the
 // collider and its pose.
@@ -111,7 +123,7 @@ SceneData FixtureObject(const std::string& tag, const FixtureFields& read, Own..
     return SceneData{Digest64(h), [shape, reach, ... own = std::move(own)](K::World& world, const K::EntityId entity) {
                          if (reach) world.Insert(entity, *reach);
                          world.Insert(entity, shape);
-                         (world.Insert(entity, own), ...);
+                         (PutOwn(world, entity, own), ...);
                          world.Insert(entity, Interactable{});
                          world.Insert(entity, P::Collider{P::Shape{FixtureBox(shape)}});
                          world.Insert(entity, FixturePose(shape));
@@ -245,11 +257,11 @@ std::optional<SceneData> ReadDeploy(const Json::ObjectView& data, const SceneTab
 }
 
 // color_on: its color while it is on (the picture's: not in the digest). starts_on: how it stands at first, which is no
-// change: it sends no event.
+// change: it sends no event; not written, as the object whose state it has, else off.
 struct SwitchFields final {
     FixtureFields fixture;
     Math::Vec3 colorOn{};
-    bool startsOn = false;
+    std::optional<bool> startsOn;
 };
 
 const FieldTable<SwitchFields>& SwitchTable() {
@@ -263,7 +275,8 @@ const FieldTable<SwitchFields>& SwitchTable() {
 
 std::optional<SceneData> ReadSwitch(const Json::ObjectView& data, const SceneTables& tables, SceneProblem& problem) {
     return ReadObject(SwitchTable(), data, tables, "a switch", problem, [](const SwitchFields& read) {
-        SceneData scene = FixtureObject("gyo.object_fps_pvp.switch/1", read.fixture, SwitchState{static_cast<std::uint8_t>(read.startsOn ? 1 : 0)});
+        SceneData scene = FixtureObject("gyo.object_fps_pvp.switch/1", read.fixture, OnOffState{static_cast<std::uint8_t>(read.startsOn.value_or(false) ? 1 : 0)});
+        scene.startsOn = read.startsOn;
         scene.put = [put = std::move(scene.put), light = SwitchLight{read.colorOn}](K::World& world, const K::EntityId entity) {
             put(world, entity);
             world.Insert(entity, light);
@@ -412,10 +425,11 @@ SceneKind SwitchesKind() {
     SceneKind kind;
     kind.name = kSwitchesKind;
     kind.usable = true;
-    // In SwitchEvent's and SwitchAction's order.
+    kind.onOff = true;
+    // In OnOffEvent's and OnOffAction's order.
     kind.events = {{"turned_on", {"オンになった", "Turned on"}}, {"turned_off", {"オフになった", "Turned off"}}};
     kind.actions = {{"toggle", {"切り替える", "Toggle"}}, {"turn_on", {"オンにする", "Turn on"}}, {"turn_off", {"オフにする", "Turn off"}}};
-    // Its components and what turns it are the core's (RegisterSwitches), as a chest's.
+    // Its components are the core's, as a chest's, and what turns it is what turns all that is on or off (RegisterOnOff).
     kind.build = [](O::WorldSetup&) {};
     kind.readScene = &ReadSwitch;
     return kind;

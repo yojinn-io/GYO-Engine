@@ -1,5 +1,5 @@
-// What a scene's objects are bound to (world/Bindings.hpp, world/Switches.hpp; scene-binding declaration 3, 4 and 8,
-// clauses SB-1 to SB-9 and SB-12), from outside: a lone Match on a room of the test's own, a player using what stands
+// What a scene's objects are bound to (world/Bindings.hpp; scene-binding declaration 3, 4 and 8, clauses SB-1 to
+// SB-9 and SB-12), and what has the state of another (world/OnOff.hpp; linked-state declaration 7.1, LS-1 to LS-15), from outside: a lone Match on a room of the test's own, a player using what stands
 // before it. What a Client says of the same rooms is ClientTests' (SB-10, SB-11).
 #include <doctest/doctest.h>
 
@@ -13,11 +13,17 @@
 #include "object_fps_pvp/world/Scene.hpp"
 #include "object_fps_pvp/world/Search.hpp"
 
+#include "engine/authority/Registrations.hpp"
+#include "engine/net/Replication.hpp"
+#include "engine/transform/Transform.hpp"
+
 #include <algorithm>
 #include <functional>
+#include <numbers>
 #include <optional>
 #include <string>
 #include <tuple>
+#include <utility>
 #include <vector>
 
 using namespace object_fps_pvp::test;
@@ -34,11 +40,20 @@ struct Heard final {
         PW::Act act;
     };
     std::vector<Asked> acts;
+    std::vector<std::pair<K::EntityId, std::uint32_t>> events;
+    // What the next step's Acts are to have, behind its own: (thing, action), nobody using it.
+    std::vector<std::pair<K::EntityId, std::uint32_t>> toAsk;
 };
 
-K::SystemResult Hear(K::MessageReader<PW::Interacted> interacted, K::MessageReader<PW::Act> acts, K::Res<GYO::Engine::WorldTime::Tick> tick, K::ResMut<Heard> heard) {
+K::SystemResult Hear(K::MessageReader<PW::Interacted> interacted, K::MessageReader<PW::Act> acts, K::MessageReader<PW::SceneEvent> events,
+                    K::Res<GYO::Engine::WorldTime::Tick> tick, K::ResMut<Heard> heard) {
     for (const PW::Interacted* one : interacted.Read()) heard->uses.push_back(one->tick);
     for (const PW::Act* one : acts.Read()) heard->acts.push_back({tick->value, *one});
+    for (const PW::SceneEvent* one : events.Read()) heard->events.emplace_back(one->object, one->event);
+    return {};
+}
+K::SystemResult AskNow(K::MessageWriter<PW::Act> acts, K::ResMut<Heard> heard) {
+    for (const auto& [thing, action] : std::exchange(heard->toAsk, {})) acts.Send(PW::Act{0, thing, action});
     return {};
 }
 
@@ -47,6 +62,9 @@ O::WorldDescription Hearing(O::WorldDescription world) {
         inner(setup);
         setup.Registrar().Resource<Heard>({.name = "test.Heard"});
         setup.Registrar().AddSystem<&Hear>(PW::FixedSystem("test.Hear", std::string(O::DefaultSchedules::postUpdate), {PW::RunBindingsSystem{}}));
+        K::SystemOptions ask = PW::FixedSystem("test.AskNow", std::string(O::DefaultSchedules::postUpdate), {PW::RunBindingsSystem{}});
+        ask.mounts.front().before = {PW::SettleOnOffSystem{}};
+        setup.Registrar().AddSystem<&AskNow>(std::move(ask));
         setup.Prepare([](K::World& w) -> GYO::Engine::Base::Result<void, O::OrchestrationError> {
             w.SetResource(Heard{});
             return {};
@@ -57,7 +75,8 @@ O::WorldDescription Hearing(O::WorldDescription world) {
 
 struct Room : PlayedMatch {
     K::EntityId player = 0;
-    explicit Room(const std::string& objects) : PlayedMatch(BoundRoom(objects), Survival(), 0, &Hearing) {
+    explicit Room(const std::string& objects) : Room(BoundRoom(objects)) {}
+    explicit Room(const std::shared_ptr<PW::GameContent>& content) : PlayedMatch(content, Survival(), 0, &Hearing) {
         player = AddPlayer(kBeforeThing);
         Run(2);
     }
@@ -67,6 +86,22 @@ struct Room : PlayedMatch {
         std::vector<Heard::Asked> at;
         std::ranges::copy_if(Said().acts, std::back_inserter(at), [&](const Heard::Asked& one) { return one.act.target == PW::SceneEntity(id); });
         return at;
+    }
+    // One step in which the things are asked so, in this order (an action by its place).
+    void Ask(const std::vector<std::pair<std::uint32_t, PW::OnOffAction>>& asks) {
+        for (const auto& [id, action] : asks) World().ResourceMut<Heard>()->toAsk.emplace_back(PW::SceneEntity(id), static_cast<std::uint32_t>(action));
+        Run(1);
+    }
+    // How the things are, a letter each: 1 on (open), 0 off.
+    std::string How(const std::vector<std::uint32_t>& ids) {
+        std::string how;
+        for (const std::uint32_t id : ids) how += IsOn(World(), id) ? '1' : '0';
+        return how;
+    }
+    // How often this happened to the thing.
+    std::ptrdiff_t Times(const std::uint32_t id, const PW::OnOffEvent event) {
+        Run(1);  // it is heard of in the step after
+        return std::ranges::count(Said().events, std::pair(PW::SceneEntity(id), static_cast<std::uint32_t>(event)));
     }
     // E in one step alone (PlayedMatch::Tap presses it in every step of its frames), then a little on.
     void Use() {
@@ -358,7 +393,7 @@ TEST_CASE("world: doors: open and close leave a door that stands so, and wait wh
         }
     }
     SUBCASE("open waits, until the body is gone") {
-        Room room(ask("open") + ", " + FarDoor());
+        Room room(ask("open") + ", " + FarDoor() + ", " + FarSwitch(R"({"used": [)" + Asks(kFarDoor, "close") + "]}"));
         const K::EntityId body = room.AddPlayer(inOpenLeaf);
         room.Use();
         room.Run(30);
@@ -366,8 +401,9 @@ TEST_CASE("world: doors: open and close leave a door that stands so, and wait wh
         room.World().GetMut<PW::PlayerBody>(body)->feet = {2.0F, 0.0F, 2.0F};
         room.Run(3);
         CHECK_MESSAGE(IsOpen(room.World(), kFarDoor), "[pvp-door-waits] it opens by itself");
-        // Asked once, done once: shut by hand it stays shut.
-        room.World().GetMut<PW::DoorState>(PW::SceneEntity(kFarDoor))->open = 0;
+        // Asked once, done once: shut again it stays shut.
+        room.World().GetMut<PW::PlayerBody>(body)->feet = {5.0F, 0.0F, 15.0F};
+        room.Tap(body);
         room.Run(10);
         CHECK_MESSAGE(!IsOpen(room.World(), kFarDoor), "[pvp-door-waits] and asks no more");
     }
@@ -435,12 +471,12 @@ TEST_CASE("world: switches: a Client has a switch as the Match has it: turned wh
     const auto content = BoundRoom(FarSwitch() + ", " + Bound(61, "switches", SwitchData("[8, 0, 16]")));
     Session session(1, 4, 0, content, {}, 60, std::nullopt, content);
     // Before the Client is in: as one that comes back finds it.
-    session.Match().GetMut<PW::SwitchState>(PW::SceneEntity(61))->on = 1;
+    SetOnOff(session.Match(), PW::SceneEntity(61), 1);
     REQUIRE_FALSE(IsOn(session.Client(0), 61));
     session.Frames(90);
     CHECK_MESSAGE(IsOn(session.Client(0), 61), "[pvp-switch-wire] turned before it joined");
     CHECK_FALSE(IsOn(session.Client(0), kFarSwitch));
-    session.Match().GetMut<PW::SwitchState>(PW::SceneEntity(kFarSwitch))->on = 1;
+    SetOnOff(session.Match(), PW::SceneEntity(kFarSwitch), 1);
     session.Frames(30);
     CHECK_MESSAGE(IsOn(session.Client(0), kFarSwitch), "[pvp-switch-wire] turned while it plays");
 }
@@ -449,9 +485,9 @@ TEST_CASE("world: switches: a Client does not take a switch that is neither on n
     const auto content = BoundRoom(FarSwitch());
     Session session(1, 4, 0, content, {}, 60, std::nullopt, content);
     session.Frames(90);
-    session.Match().GetMut<PW::SwitchState>(PW::SceneEntity(kFarSwitch))->on = 2;
+    SetOnOff(session.Match(), PW::SceneEntity(kFarSwitch), 2);
     session.Frames(30);
-    CHECK_MESSAGE(session.Client(0).Get<PW::SwitchState>(PW::SceneEntity(kFarSwitch))->on == 0, "[pvp-switch-wire-range]");
+    CHECK_MESSAGE(session.Client(0).Get<PW::OnOffState>(PW::SceneEntity(kFarSwitch))->on == 0, "[pvp-switch-wire-range]");
 }
 
 TEST_CASE("world: bindings: every kind that can be used has something to do; no name is there twice") {
@@ -501,21 +537,438 @@ TEST_CASE("world: bindings: what happens to a thing that cannot be used is not t
     CHECK_MESSAGE(PW::ActsOf(nullptr, PW::SceneEntity(1), 1).empty(), "[pvp-bind-not-used] nothing written, nothing done");
 }
 
-TEST_CASE("world: bindings: the training arena's switch opens and shuts its door") {
+TEST_CASE("world: bindings: an object's events are kept in their numbers' order, however they were read") {
+    // Read as turned_off, turned_on (their names' order); the hash is that of the events in their numbers' order.
+    Room room(FarSwitch(R"({"turned_on": [], "turned_off": []})"));
+    const auto* bound = room.World().Get<PW::Bindings>(PW::SceneEntity(kFarSwitch));
+    REQUIRE(bound != nullptr);
+    CHECK_MESSAGE((bound->events.size() == 2 && std::ranges::is_sorted(bound->events, {}, &PW::EventActs::event)), "[pvp-bind-order] by event");
+}
+
+// ---- What has the state of another (world/OnOff.hpp).
+
+namespace {
+
+using enum PW::OnOffAction;
+using PW::OnOffEvent;
+
+// A door (70), two switches (50, 60) and a second door (71) with its state; no "starts_on" and "open" but the first door's.
+constexpr std::uint32_t kSecondDoor = 71;
+const std::vector<std::uint32_t> kGroup{kThing, kFarSwitch, kFarDoor, kSecondDoor};
+std::string WithoutStart(std::string object) {
+    for (const std::string start : {R"(, "starts_on": false)", R"("open": false, )"}) {
+        if (const auto at = object.find(start); at != std::string::npos) object.erase(at, start.size());
+    }
+    return object;
+}
+std::string Group(const bool open = false) {
+    return Linked(WithoutStart(Bound(kThing, "switches", SwitchData("[14.5, 0, 4.5]"))), kFarDoor) + ", " + Linked(WithoutStart(FarSwitch()), kFarDoor) + ", " +
+           FarDoor(open) + ", " + Linked(WithoutStart(Bound(kSecondDoor, "doors", DoorData("[9, 0, 16]"))), kFarDoor);
+}
+// In the open leaf of the first door, in its shut one, and in neither.
+constexpr Math::Vec3 kInOpen{5.0F, 0.0F, 9.5F};
+constexpr Math::Vec3 kInShut{5.5F, 0.0F, 10.0F};
+constexpr Math::Vec3 kInNeither{2.0F, 0.0F, 2.0F};
+
+} // namespace
+
+TEST_CASE("world: linked state: a door of its own does with one act a step what it did before there was any") {
+    // The doors' System of before (OperateDoors, #706), for one door: how it stands, and what it waits to be.
+    struct Before final {
+        bool open = false;
+        std::optional<bool> asked;
+        void Step(const std::optional<PW::OnOffAction> action, const bool blocked) {
+            const bool cannot = !open;  // the one pose somebody may stand in is the other one
+            const auto turn = [&](const bool to) {
+                if (!(blocked && to == cannot)) open = to;
+            };
+            if (action) {
+                const bool to = PW::OnAfter(*action, open);
+                if (open != to) turn(to);
+                if (open == to) asked.reset();
+                else if (*action != Toggle) asked = to;
+            }
+            if (asked) {
+                turn(*asked);
+                if (open == *asked) asked.reset();
+            }
+        }
+    } before;
+    Room room(FarDoor());
+    const K::EntityId body = room.AddPlayer(kInNeither);
+    std::uint32_t dice = 1;
+    int turned = 0, waited = 0;
+    for (int i = 0; i < 600; ++i) {
+        dice = dice * 1664525U + 1013904223U;
+        const std::uint32_t act = (dice >> 16U) % 6U;
+        const bool blocked = ((dice >> 24U) & 3U) != 0;
+        const std::optional<PW::OnOffAction> action = act < PW::kOnOffActions ? std::optional(static_cast<PW::OnOffAction>(act)) : std::nullopt;
+        room.World().GetMut<PW::PlayerBody>(body)->feet = !blocked ? kInNeither : before.open ? kInShut : kInOpen;
+        const bool was = before.open;
+        before.Step(action, blocked);
+        room.Ask(action ? std::vector<std::pair<std::uint32_t, PW::OnOffAction>>{{kFarDoor, *action}} : std::vector<std::pair<std::uint32_t, PW::OnOffAction>>{});
+        REQUIRE_MESSAGE(IsOpen(room.World(), kFarDoor) == before.open, "[ls-door-as-before] step " << i);
+        turned += was != before.open ? 1 : 0;
+        waited += before.asked ? 1 : 0;
+    }
+    CHECK_MESSAGE((turned > 50 && waited > 50), "both were played: " << turned << ", " << waited);
+}
+
+TEST_CASE("world: linked state: whichever is turned, all that have the state are so in that step, each with its own event") {
+    Room room(Group());
+    CHECK(room.How(kGroup) == "0000");
+    room.Run(4);
+    CHECK_MESSAGE(room.Said().events.empty(), "[ls-start-no-event]");
+    std::ptrdiff_t round = 0;
+    for (const std::uint32_t by : kGroup) {
+        CAPTURE(by);
+        ++round;
+        room.Ask({{by, Toggle}});
+        CHECK_MESSAGE(room.How(kGroup) == "1111", "[ls-together] " << room.How(kGroup));
+        for (const std::uint32_t id : kGroup) CHECK_MESSAGE(room.Times(id, OnOffEvent::TurnedOn) == round, "[ls-event] " << id);
+        room.Ask({{by, Toggle}});
+        CHECK_MESSAGE(room.How(kGroup) == "0000", "[ls-together] " << room.How(kGroup));
+        for (const std::uint32_t id : kGroup) CHECK_MESSAGE(room.Times(id, OnOffEvent::TurnedOff) == round, "[ls-event] " << id);
+    }
+}
+
+TEST_CASE("world: linked state: with somebody in the door's way the switches turn at once and the door waits") {
+    const auto blocked = [](Room& room) {
+        const K::EntityId body = room.AddPlayer(kInOpen);
+        room.Ask({{kThing, Toggle}});
+        REQUIRE_MESSAGE(room.How(kGroup) == "1101", "[ls-waits] " << room.How(kGroup));
+        room.Run(30);
+        REQUIRE_MESSAGE(room.How(kGroup) == "1101", "[ls-waits] " << room.How(kGroup));
+        CHECK_MESSAGE(room.Times(kFarDoor, OnOffEvent::TurnedOn) == 0, "[ls-waits-event] not open yet");
+        return body;
+    };
+    const auto leave = [](Room& room, const K::EntityId body) { room.World().GetMut<PW::PlayerBody>(body)->feet = kInNeither; };
+    SUBCASE("it opens once nobody is") {
+        Room room(Group());
+        const K::EntityId body = blocked(room);
+        leave(room, body);
+        room.Run(3);
+        CHECK_MESSAGE(room.How(kGroup) == "1111", "[ls-waits] " << room.How(kGroup));
+        CHECK_MESSAGE(room.Times(kFarDoor, OnOffEvent::TurnedOn) == 1, "[ls-waits-event] once, when it is open");
+    }
+    SUBCASE("a switch pressed again ends the wait") {
+        Room room(Group());
+        const K::EntityId body = blocked(room);
+        room.Ask({{kFarSwitch, Toggle}});
+        CHECK_MESSAGE(room.How(kGroup) == "0000", "[ls-waits-ended] " << room.How(kGroup));
+        leave(room, body);
+        room.Run(10);
+        CHECK_MESSAGE(room.How(kGroup) == "0000", "[ls-waits-ended] " << room.How(kGroup));
+        CHECK_MESSAGE(room.Times(kFarDoor, OnOffEvent::TurnedOn) == 0, "[ls-waits-ended] it never opened");
+    }
+    SUBCASE("a hand at the door that waits changes nothing") {
+        Room room(Group());
+        const K::EntityId body = blocked(room);
+        room.Ask({{kFarDoor, Toggle}});
+        CHECK_MESSAGE(room.How(kGroup) == "1101", "[ls-waits-hand] " << room.How(kGroup));
+        leave(room, body);
+        room.Run(3);
+        CHECK_MESSAGE(room.How(kGroup) == "1111", "[ls-waits-hand] " << room.How(kGroup));
+    }
+    SUBCASE("a hand at the door nobody asked yet turns nothing on") {
+        Room room(Group());
+        room.AddPlayer(kInOpen);
+        room.Ask({{kFarDoor, Toggle}});
+        CHECK_MESSAGE(room.How(kGroup) == "0000", "[ls-waits-hand] " << room.How(kGroup));
+    }
+}
+
+TEST_CASE("world: linked state: in one step, what was asked last holds; toggles that undo each other ask for nothing") {
+    using Asks = std::vector<std::pair<std::uint32_t, PW::OnOffAction>>;
+    const auto after = [](const bool on, const Asks& asks) {
+        Room room(Group(on));
+        room.Ask(asks);
+        return room.How(kGroup);
+    };
+    CHECK_MESSAGE(after(false, {{kThing, Toggle}, {kThing, Toggle}}) == "0000", "[ls-step] two at one switch");
+    CHECK_MESSAGE(after(false, {{kThing, Toggle}, {kFarSwitch, Toggle}}) == "1111", "[ls-step] one at each of two: both asked for on");
+    CHECK_MESSAGE(after(true, {{kThing, Toggle}, {kFarDoor, TurnOn}}) == "1111", "[ls-step-last] the door asked open last");
+    CHECK_MESSAGE(after(true, {{kFarDoor, TurnOn}, {kThing, Toggle}}) == "0000", "[ls-step-last] the switch last");
+    CHECK_MESSAGE(after(false, {{kFarDoor, Toggle}, {kThing, Toggle}, {kFarDoor, TurnOff}}) == "0000", "[ls-step-last] by a thing's last act, not its first");
+    CHECK_MESSAGE(after(false, {{kThing, TurnOn}, {kFarDoor, Toggle}, {kFarDoor, Toggle}}) == "1111", "[ls-step] the two at the door ask nothing");
+    // The same input does the same, step for step.
+    const auto play = [] {
+        Room room(Group());
+        const K::EntityId body = room.AddPlayer(kInNeither);
+        std::uint32_t dice = 7;
+        std::vector<std::string> steps;
+        for (int i = 0; i < 200; ++i) {
+            Asks asks;
+            for (int n = 0; n < 3; ++n) {
+                dice = dice * 1664525U + 1013904223U;
+                if (((dice >> 28U) & 3U) == 0) asks.emplace_back(kGroup[(dice >> 16U) % kGroup.size()], static_cast<PW::OnOffAction>((dice >> 20U) % 3U));
+            }
+            const bool open = IsOpen(room.World(), kFarDoor);
+            room.World().GetMut<PW::PlayerBody>(body)->feet = i % 7 < 3 ? kInNeither : open ? kInShut : kInOpen;
+            room.Ask(asks);
+            steps.push_back(room.How(kGroup));
+        }
+        return steps;
+    };
+    CHECK_MESSAGE(play() == play(), "[ls-same]");
+}
+
+TEST_CASE("world: linked state: a start that is not written is that of the object it is linked to; without one, off") {
+    Room open(Group(true));
+    CHECK_MESSAGE(open.How(kGroup) == "1111", "[ls-start] " << open.How(kGroup));
+    const auto stands = [](const std::uint32_t id) {
+        const auto content = BoundRoom(Group(true));
+        PlayedMatch match(content, Survival());
+        return *match.World().Get<GYO::Engine::Transform::Transform>(PW::SceneEntity(id)) == PW::DoorPose(*match.World().Get<PW::DoorShape>(PW::SceneEntity(id)), true);
+    };
+    CHECK_MESSAGE(stands(kSecondDoor), "[ls-start] and it stands so");
+    Room off(WithoutStart(FarDoor()) + ", " + WithoutStart(FarSwitch()));
+    CHECK_MESSAGE(off.How({kFarDoor, kFarSwitch}) == "00", "[ls-start] neither written nor linked");
+    CHECK_MESSAGE(DigestOf(WithoutStart(FarDoor()) + ", " + WithoutStart(FarSwitch())) == DigestOf(FarDoor() + ", " + FarSwitch()), "[ls-start] as if written off");
+}
+
+TEST_CASE("world: linked state: a state that cannot be is refused, by its object and member") {
+    const std::string chest = Bound(2, "chests", BoxAt("[5, 0, 5]", R"(, "slots": 12, "table": "crate_weapon")"));
+    const std::string others = Bound(1, "doors", DoorData("[5, 0, 10]")) + ", " + chest + ", " + Linked(Bound(8, "switches", SwitchData("[10, 0, 5]")), 1) + ", ";
+    const auto with = [&](const std::string& state, const std::string& on = {}, const bool startsOn = false) {
+        std::string object = Bound(9, "switches", SwitchData("[8, 0, 5]", startsOn), on);
+        object.pop_back();
+        return others + object + R"(, "state": )" + state + "}";
+    };
+    const std::string linked = R"({"of": 1})";
+    const auto fine = [&](const std::string& objects) {
+        const auto wrong = WrongWith(objects);
+        CHECK_MESSAGE(!wrong.has_value(), "[ls-refused] " << wrong->detail);
+    };
+    fine(with(linked));
+    fine(with(linked, R"({"used": [)" + Asks(9, "turn_on") + "]}"));  // its own: the whole group's
+    struct Refused final {
+        std::string objects;
+        std::string member;
+        std::string says;
+        bool words;
+    };
+    const std::vector<Refused> all{
+        {with("1"), "state", "state: wrong kind (expected Object", false},
+        {with("{}"), "state", "of", false},
+        {with(R"({"of": 0})"), "state.of", "of is not 1 to 99999", false},
+        {with(R"({"of": 1, "inverted": true})"), "state.inverted", "takes no 'inverted'", false},
+        {with(R"({"of": 99})"), "state.of", "state.of: no object 99", true},
+        {with(R"({"of": 9})"), "state.of", "state.of: it is the object itself", true},
+        {with(R"({"of": 2})"), "state.of", "state.of: 'chests' is not on or off", true},
+        {with(R"({"of": 8})"), "state.of", "state.of: object 8 has object 1's state: name 1", true},
+        {with(linked, {}, true), "state", "state: starts on, object 1 starts off", true},
+        {with(linked, R"({"turned_on": [)" + Asks(1, "open") + "]}"), "on.turned_on[0].target", "object 1 has the same state already", true},
+        {with(linked, R"({"used": [)" + Asks(9, "toggle") + ", " + Asks(1, "toggle") + "]}"), "on.used[1].target", "object 1 has the same state already", true},
+        {with(linked, R"({"used": [)" + Asks(8, "turn_off") + "]}"), "on.used[0].target", "object 8 has the same state already", true},
+    };
+    for (const Refused& refused : all) {
+        CAPTURE(refused.says);
+        const auto wrong = WrongWith(refused.objects);
+        REQUIRE_MESSAGE(wrong.has_value(), "[ls-refused]");
+        CHECK_MESSAGE(wrong->object == 9, "[ls-refused] the object");
+        if (refused.member != "state" || refused.words) CHECK_MESSAGE(wrong->member == refused.member, "[ls-refused] the member: " << wrong->member);
+        CHECK_MESSAGE(wrong->detail.find(refused.says) != std::string::npos, "[ls-refused] " << wrong->detail);
+        CHECK_MESSAGE(wrong->detail.starts_with("object 3 (id 9): kind 'switches': "), "[ls-refused] " << wrong->detail);
+        CHECK_MESSAGE(wrong->message.has_value() == refused.words, "[ls-refused] the editor's words");
+    }
+    // The object named asks one that has its state, and a kind that is neither on nor off.
+    const auto back = WrongWith(Bound(1, "doors", DoorData("[5, 0, 10]"), R"({"opened": [)" + Asks(8, "turn_on") + "]}") + ", " + Linked(Bound(8, "switches", SwitchData("[10, 0, 5]")), 1));
+    REQUIRE_MESSAGE(back.has_value(), "[ls-refused]");
+    CHECK_MESSAGE((back->object == 1 && back->member == "on.opened[0].target"), "[ls-refused] " << back->detail);
+    const auto neither = WrongWith(FarDoor() + ", " + Linked(chest, kFarDoor));
+    REQUIRE_MESSAGE(neither.has_value(), "[ls-refused]");
+    CHECK_MESSAGE((neither->member == "state" && neither->detail.ends_with("state: 'chests' is not on or off")), "[ls-refused] " << neither->detail);
+}
+
+TEST_CASE("world: linked state: the scene's digest has whose state each has") {
+    const std::string doors = FarDoor() + ", " + Bound(kSecondDoor, "doors", DoorData("[9, 0, 16]")) + ", ";
+    const std::uint64_t first = DigestOf(doors + Linked(FarSwitch(), kFarDoor));
+    CHECK_MESSAGE(first != DigestOf(doors + FarSwitch()), "[ls-digest] linked or not");
+    CHECK_MESSAGE(first != DigestOf(doors + Linked(FarSwitch(), kSecondDoor)), "[ls-digest] to which");
+    CHECK_MESSAGE(first == DigestOf(Linked(FarSwitch(), kFarDoor) + ", " + doors.substr(0, doors.size() - 2)), "[ls-digest] the file's order");
+}
+
+TEST_CASE("world: linked state: a Client has each as it is: a switch that is on, and its door still shut") {
+    const auto content = BoundRoom(Group());
+    Session session(1, 4, 0, content, {}, 60, std::nullopt, content);
+    // Before the Client is in: somebody in the door's way, and a switch turned on.
+    constexpr K::EntityId body = 5'000'001;
+    PW::PlayerCombat alive;
+    alive.hp = 100;
+    PW::PutPlayer(session.Match(), body, {.body = {.feet = kInOpen}, .combat = alive, .user = 99, .active = {}});
+    session.Match().GetMut<PW::Wanted>(PW::SceneEntity(kFarDoor))->on = true;
+    session.Frames(90);
+    const auto how = [&] {
+        std::string all;
+        for (const std::uint32_t id : kGroup) all += IsOn(session.Client(0), id) ? '1' : '0';
+        return all;
+    };
+    CHECK_MESSAGE(how() == "1101", "[ls-client] as one that joins finds them: " << how());
+    session.Match().GetMut<PW::PlayerBody>(body)->feet = kInNeither;
+    session.Frames(30);
+    CHECK_MESSAGE(how() == "1111", "[ls-client] and the door when it opens: " << how());
+}
+
+TEST_CASE("world: linked state: what is told with on: a switch for nothing, one that only opens, a door that shuts another") {
+    SUBCASE("a switch bound to nothing turns, and nothing else does") {
+        Room room(FarSwitch() + ", " + FarDoor());
+        room.Ask({{kFarSwitch, Toggle}});
+        room.Run(4);
+        CHECK_MESSAGE(room.How({kFarSwitch, kFarDoor}) == "10", "[ls-on-nothing]");
+    }
+    SUBCASE("a switch that only opens") {
+        std::string door = Bound(kFarDoor, "doors", DoorData("[5, 0, 10]"), R"({"used": []})");
+        Room room(Bound(kThing, "switches", SwitchData("[14.5, 0, 4.5]"), R"({"used": [)" + Asks(kThing, "turn_on") + R"(], "turned_on": [)" + Asks(kFarDoor, "open") + "]}") +
+                  ", " + door);
+        for (int i = 0; i < 3; ++i) {
+            room.Use();
+            CHECK_MESSAGE(room.How({kThing, kFarDoor}) == "11", "[ls-on-only-opens]");
+        }
+        // Nor does a hand at the door shut it.
+        const K::EntityId hand = room.AddPlayer({5.5F, 0.0F, 9.2F}, -std::numbers::pi_v<float> / 2);
+        const std::size_t uses = room.Said().uses.size();
+        room.Tap(hand, PW::kPressInteract, -std::numbers::pi_v<float> / 2);
+        REQUIRE_MESSAGE(room.Said().uses.size() > uses, "it was used");
+        CHECK_MESSAGE(IsOpen(room.World(), kFarDoor), "[ls-on-only-opens] by hand");
+    }
+    SUBCASE("of two doors, one that opens shuts the other") {
+        const auto shuts = [](const std::uint32_t id, const std::string& hinge, const std::uint32_t other) {
+            return Bound(id, "doors", DoorData(hinge), R"({"opened": [)" + Asks(other, "close") + "]}");
+        };
+        Room room(shuts(kFarDoor, "[5, 0, 10]", kSecondDoor) + ", " + shuts(kSecondDoor, "[9, 0, 16]", kFarDoor));
+        const std::vector<std::uint32_t> doors{kFarDoor, kSecondDoor};
+        room.Ask({{kFarDoor, Toggle}});
+        room.Run(8);
+        CHECK_MESSAGE(room.How(doors) == "10", "[ls-on-one-open]");
+        room.Ask({{kSecondDoor, Toggle}});
+        CHECK_MESSAGE(room.How(doors) == "11", "[ls-on-one-open] for one step");
+        room.Run(1);
+        CHECK_MESSAGE(room.How(doors) == "01", "[ls-on-one-open]");
+        room.Run(8);
+        CHECK_MESSAGE(room.How(doors) == "01", "[ls-on-one-open] and it goes no further");
+        // Shut by hand, it asks nothing of the other.
+        room.Ask({{kSecondDoor, Toggle}});
+        // Both opened in one step: both are shut, and stay so.
+        room.Ask({{kFarDoor, Toggle}, {kSecondDoor, Toggle}});
+        REQUIRE(room.How(doors) == "11");
+        room.Run(1);
+        CHECK_MESSAGE(room.How(doors) == "00", "[ls-on-both]");
+        room.Run(8);
+        CHECK_MESSAGE(room.How(doors) == "00", "[ls-on-both] and stay so");
+    }
+}
+
+TEST_CASE("world: linked state: a kind of a test's own that says it is on or off is linked as the game's are") {
+    PW::SceneKind lamps;
+    lamps.name = "lamps";
+    lamps.onOff = true;
+    lamps.events = {{"lit", {"ついた", "Lit"}}, {"out", {"消えた", "Out"}}};
+    lamps.actions = {{"toggle", {"切り替える", "Toggle"}}, {"light", {"つける", "Light"}}, {"put_out", {"消す", "Put out"}}, {"break", {"割る", "Break"}}};
+    lamps.build = [](O::WorldSetup&) {};
+    lamps.readScene = [](const auto&, const PW::SceneTables&, PW::SceneProblem&) {
+        PW::SceneData data;
+        data.put = [](K::World&, K::EntityId) {};
+        return std::optional(data);
+    };
+    auto content = std::make_shared<PW::GameContent>(*ShippedContent());
+    content->kinds.push_back(lamps);
+    std::string error;
+    auto scene = PW::ParseScene(R"({"version": 1, "id": "s", "objects": [)" + FarDoor(true) + ", " + Linked(Bound(1, "lamps", "{}"), kFarDoor) + ", " +
+                                    FarSwitch(R"({"turned_on": [)" + Asks(1, "break") + "]}") + "]}", content->kinds, PW::SceneTables{}, error);
+    REQUIRE_MESSAGE(scene.has_value(), error);
+    content->scenes[0] = std::move(*scene);
+    const auto wrong = PW::LinkScene(content->scenes[0], content->kinds, PW::SceneSite{content->arenas[0], content->characters.Player().bodySize});
+    REQUIRE_MESSAGE(!wrong.has_value(), wrong->detail);
+    Room room(content);
+    CHECK_MESSAGE(room.How({1, kFarDoor}) == "11", "[ls-kind] it starts as the door does");
+    room.Ask({{1, Toggle}});
+    CHECK_MESSAGE(room.How({1, kFarDoor}) == "00", "[ls-kind] it turns the door");
+    room.Ask({{kFarDoor, Toggle}});
+    CHECK_MESSAGE(room.How({1, kFarDoor}) == "11", "[ls-kind] the door turns it");
+    // An action of its own behind the three is its System's, not a turn.
+    room.Ask({{kFarSwitch, Toggle}});
+    room.Run(4);
+    REQUIRE(room.At(1).back().act.action == 3);
+    CHECK_MESSAGE(room.How({1, kFarDoor}) == "11", "[ls-kind-own-action]");
+}
+
+TEST_CASE("world: linked state: the events and the actions of a kind that is on or off begin with those of all such, in their order") {
+    using Names = std::vector<std::string>;
+    std::vector<std::tuple<std::string, Names, Names>> onOff;
+    for (const PW::SceneKind& kind : PW::SceneKinds()) {
+        if (!kind.onOff) continue;
+        REQUIRE((kind.events.size() >= 2 && kind.actions.size() >= PW::kOnOffActions));
+        Names events, actions;
+        for (std::size_t i = 0; i < 2; ++i) events.push_back(kind.events[i].name);
+        for (std::size_t i = 0; i < PW::kOnOffActions; ++i) actions.push_back(kind.actions[i].name);
+        onOff.emplace_back(kind.name, events, actions);
+    }
+    CHECK_MESSAGE((onOff == decltype(onOff){{"doors", {"opened", "closed"}, {"toggle", "open", "close"}},
+                                            {"switches", {"turned_on", "turned_off"}, {"toggle", "turn_on", "turn_off"}}}), "[ls-kinds]");
+}
+
+namespace {
+
+// What a Client of another build has registered besides, and why the Match would not have it.
+struct AnotherState final {
+    std::uint8_t open = 0;
+};
+void HashValue(K::Hasher& h, const AnotherState& v) { HashValue(h, v.open); }
+struct Refusals final {
+    static constexpr bool kInSummary = false;
+    std::vector<N::ServerWorldRefused> all;
+};
+K::SystemResult HearRefusals(K::MessageReader<N::ServerWorldRefused> refused, K::ResMut<Refusals> refusals) {
+    for (const N::ServerWorldRefused* one : refused.Read()) refusals->all.push_back(*one);
+    return {};
+}
+
+} // namespace
+
+TEST_CASE("world: linked state: a Client whose replicated components are others is refused before it has anything of the World") {
+    auto content = std::make_shared<PW::GameContent>(*ShippedContent());
+    PW::SceneKind old;
+    old.name = "old_doors";
+    old.build = [](O::WorldSetup& setup) {
+        GYO::Engine::Authority::AuthorityEntry(setup).Component<AnotherState>("DoorState");
+        N::NetEntry(setup).Replicate<AnotherState>("DoorState", {[](N::NetWriter& w, const AnotherState& v) { w.Value(v.open); },
+                                                                 [](N::NetReader& r, AnotherState& v) { return r.Value(v.open); }, 1});
+        setup.Registrar().Resource<Refusals>({.name = "test.Refusals"});
+        setup.Registrar().AddSystem<&HearRefusals>(PW::FrameSystem("test.HearRefusals", std::string(O::DefaultSchedules::update)));
+        setup.Prepare([](K::World& w) -> GYO::Engine::Base::Result<void, O::OrchestrationError> {
+            w.SetResource(Refusals{});
+            return {};
+        });
+    };
+    content->kinds.push_back(old);
+    Session session(1, 4, 0, content);
+    SetOnOff(session.Match(), PW::SceneEntity(1), 1);
+    session.Frames(90);
+    const auto& refused = session.Client(0).Resource<Refusals>()->all;
+    REQUIRE_MESSAGE(refused.size() == 1, "[ls-other-build]");
+    CHECK_MESSAGE(refused[0].reason == N::DisconnectReason::ProtocolMismatch, "[ls-other-build] " << refused[0].detail);
+    CHECK_MESSAGE(!IsOpen(session.Client(0), 1), "[ls-other-build] it was sent nothing");
+}
+
+TEST_CASE("world: linked state: the training arena's switch and door are one from both sides") {
     PlayedMatch match(ShippedContent(), Survival());
     const auto* at = match.World().Get<PW::FixtureShape>(PW::SceneEntity(1001));
     REQUIRE(at != nullptr);
-    // Read as turned_off, turned_on (their names' order); its hash is that of the events in their numbers' order.
-    const auto* bound = match.World().Get<PW::Bindings>(PW::SceneEntity(1001));
-    REQUIRE(bound != nullptr);
-    CHECK_MESSAGE((bound->events.size() == 2 && std::ranges::is_sorted(bound->events, {}, &PW::EventActs::event)), "[pvp-bind-order] by event");
-    const K::EntityId player = match.AddPlayer(at->at - Math::Vec3{0.0F, 0.0F, 1.0F});
+    const K::EntityId atSwitch = match.AddPlayer(at->at - Math::Vec3{0.0F, 0.0F, 1.0F});
+    const K::EntityId atDoor = match.AddPlayer({14.5F, 0.0F, 3.5F});
     match.Run(2);
-    for (const bool open : {true, false}) {
-        match.Press(player, PW::kPressInteract);
+    const auto use = [&](const K::EntityId player, const float yaw, const bool open) {
+        match.Press(player, PW::kPressInteract, yaw);
         for (int i = 0; i < 4 && IsOn(match.World(), 1001) != open; ++i) match.Run(1);
-        match.Release(player);
+        match.Release(player, yaw);
         match.Run(8);
-        CHECK_MESSAGE(IsOpen(match.World(), 1) == open, "[pvp-bind-training]");
-    }
+        CHECK_MESSAGE((IsOpen(match.World(), 1) == open && IsOn(match.World(), 1001) == open), "[pvp-bind-training] " << (player == atDoor ? "the door" : "the switch"));
+    };
+    // The open leaf stands along the hinge's side: it is shut looking along -X.
+    constexpr float atOpenLeaf = -std::numbers::pi_v<float> / 2;
+    use(atSwitch, 0.0F, true);
+    use(atDoor, atOpenLeaf, false);
+    use(atDoor, 0.0F, true);
+    use(atSwitch, 0.0F, false);
 }

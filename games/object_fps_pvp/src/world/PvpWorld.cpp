@@ -17,7 +17,6 @@
 #include "object_fps_pvp/world/RoundReport.hpp"
 #include "object_fps_pvp/world/Search.hpp"
 #include "object_fps_pvp/world/Sight.hpp"
-#include "object_fps_pvp/world/Switches.hpp"
 #include "object_fps_pvp/world/WalkBody.hpp"
 #include "object_fps_pvp/world/WearItems.hpp"
 #include "object_fps_pvp/world/ContentRead.hpp"
@@ -2917,9 +2916,9 @@ void BuildWorld(O::WorldSetup& setup, const WorldOptions& options, const WorldEn
     RegisterMonsters(setup);
     RegisterMonsterStrikes(setup);
     RegisterMonsterMinds(setup);
-    // What the scene's things are bound to and the switches, after every other registration.
+    // What the scene's things are bound to and what is on or off, after every other registration.
     RegisterBindings(setup);
-    RegisterSwitches(setup);
+    RegisterOnOff(setup);
 
     setup.Prepare([options, end](K::World& world) -> Base::Result<void, O::OrchestrationError> {
         const sim::ArenaContent& arena = options.content->arenas[options.arena];

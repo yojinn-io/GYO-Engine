@@ -771,6 +771,7 @@ TEST_CASE("world: description: what a kind sends and what it can be asked are th
         for (const PW::KindAction& action : played.actions) actions.push_back(action.name + (action.usedOnly ? " (used only)" : ""));
         CHECK_MESSAGE(told("events") == events, "[pvp-description-connections] the events of " << played.name);
         CHECK_MESSAGE(told("actions") == actions, "[pvp-description-connections] the actions of " << played.name);
+        CHECK_MESSAGE(Says(kind, "state") == played.onOff, "[pvp-description-connections] whether it is on or off: " << played.name);
     }
 }
 

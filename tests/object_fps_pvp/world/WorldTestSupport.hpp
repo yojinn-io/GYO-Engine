@@ -11,6 +11,7 @@
 #include "object_fps_pvp/world/FinalStats.hpp"
 #include "object_fps_pvp/world/ItemRequests.hpp"
 #include "object_fps_pvp/world/NetChannels.hpp"
+#include "object_fps_pvp/world/OnOff.hpp"
 #include "object_fps_pvp/world/Player.hpp"
 #include "object_fps_pvp/world/PvpWorld.hpp"
 #include "object_fps_pvp/world/Search.hpp"
@@ -763,6 +764,14 @@ struct Session {
         for (int i = 0; i < n; ++i) Frame(inputs);
     }
 };
+
+// A thing of the scene made on (1) or off (0) at its authority: how it is, and how it and all that have its state are to be,
+// so that no step turns it back (world/OnOff.hpp).
+inline void SetOnOff(K::World& world, const K::EntityId thing, const std::uint8_t on) {
+    world.GetMut<PW::OnOffState>(thing)->on = on;
+    const auto* follows = world.Get<PW::Follows>(thing);
+    world.GetMut<PW::Wanted>(follows != nullptr ? follows->thing : thing)->on = on != 0;
+}
 
 // The rule tables a Match plays with a team rule of a content (GameContent::RulesOf at the multiplayer end).
 inline PW::RuleTables MatchTables(const PW::GameContent& content, const std::size_t teamRules = 0, const std::size_t stage = 0) {
