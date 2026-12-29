@@ -12,6 +12,7 @@
 
 #include "client/ClientExchange.hpp"
 #include "client/FrameEntities.hpp"
+#include "client/HudShapes.hpp"
 #include "object_fps_pvp/character/CharacterRig.hpp"
 #include "object_fps_pvp/client/ActionFace.hpp"
 #include "object_fps_pvp/client/Console.hpp"
@@ -780,6 +781,13 @@ std::map<std::string, GYO::Engine::Math::Rect> HudBoxes(Setup& setup) {
         boxes[node->element->id + (node->listItem ? "#" + std::to_string(*node->listItem) : "")] = computed->boundsPixels;
     }
     return boxes;
+}
+// The ways the card stands that show: a row alone, a name over one, two rows. One of them at a time makes its height.
+std::string CardWays(Setup& setup) {
+    const auto boxes = HudBoxes(setup);
+    std::string said;
+    for (const char* id : {"card_bare", "card_name_one", "card_upper"}) said += boxes.contains(id) ? std::string(id) + ";" : std::string();
+    return said;
 }
 
 } // namespace
@@ -2147,6 +2155,7 @@ TEST_CASE("client: an item on the ground is drawn and prompted, as not fitting w
     for (const K::EntityId id : pockets) REQUIRE(match.Despawn(id));
     REQUIRE_MESSAGE(FramesUntil(setup, [&] { return prompt() == "[E] 拾う"; }), "[pu-prompt] room: " << prompt());
     CHECK_MESSAGE(CardName(setup) == "釘 ×60", "[pvp-focus-card-pickup-info]");
+    CHECK_MESSAGE(CardWays(setup) == "card_name_one;", "[pvp-hud-card-ways] a name over a row: " << CardWays(setup));
     match.GetMut<PW::Stack>(box)->count = 40;
     CHECK_MESSAGE(FramesUntil(setup, [&] { return CardName(setup) == "釘 ×40"; }), "[pvp-focus-card-pickup-info] its count alone changed");
     // E: the Match picks it up; nothing on the ground before the player: no prompt.
@@ -9275,6 +9284,12 @@ TEST_CASE("client: overhead: a target's bar shows once the own shot hits it, by 
     const auto width = FillWidth(*client.Get<R::Shape2d>(parts.bar));
     REQUIRE(width.has_value());
     CHECK_MESSAGE(*width == doctest::Approx(s.label->bar->widthPixels * 125.0F / 150.0F).epsilon(0.01), "[pvp-overhead-target-fraction] " << *width);
+    // (the fill's vertices come after its track's, as many)
+    const auto fill = [&] {
+        const auto& bar = ShapeOf(setup, parts.bar);
+        return bar.empty() ? R::Color8{0, 0, 0, 0} : bar[bar.size() / 2].color;
+    };
+    CHECK_MESSAGE(fill() == PC::Ink(s.label->bar->fillColor, 1.0F), "[pvp-hud-label-low] much left: the bar's own colour");
     CHECK_MESSAGE((SamePixel(PlateSize(setup, parts).x, 124.0F) && SamePixel(PlateSize(setup, parts).y, 14.0F)), "[pvp-hud-label-plate] a bar alone");
     // Half way through its fade it is weaker, its plate with it.
     const auto strongest = [&](const K::EntityId part) { return std::ranges::max(ShapeOf(setup, part), {}, [](const R::Vertex2D& v) { return v.color.a; }).color.a; };
@@ -9283,9 +9298,18 @@ TEST_CASE("client: overhead: a target's bar shows once the own shot hits it, by 
     // After its hold and its fade: gone.
     setup.Frames(static_cast<int>((s.engaged->holdSeconds + s.engaged->fadeSeconds) * 64.0) + 16);
     CHECK_MESSAGE(client.Get<R::Shape2d>(parts.bar)->vertices.empty(), "[pvp-overhead-target-fade] the bar went");
-    // Hit again; the Match stops sending its state (net's NotReceiving at the Sim World): only what has no state, no bar.
-    Judged(setup, kSmallTarget, 25'000);
-    REQUIRE(FramesUntil(setup, [&] { return !client.Get<R::Shape2d>(parts.bar)->vertices.empty(); }));
+    // Hit again, with little left: the low health's colour.
+    Judged(setup, kSmallTarget, 85'000);
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return fill() == PC::Ink(s.label->bar->lowColor, 1.0F); }, 60), "[pvp-hud-label-low] 40 of 150");
+    // From behind the pillar in the middle of the map nothing of it is drawn, though its time is not over: back before it,
+    // it shows again.
+    const auto drawn = [&] { return std::pair{!ShapeOf(setup, parts.bar).empty(), !ShapeOf(setup, parts.plate).empty()}; };
+    StandBefore(setup, {18.0F, 0.0F, 16.0F}, 14.5F);
+    CHECK_MESSAGE(client.Get<PC::Overhead>(kSmallTarget)->health.has_value(), "the premise: its state still comes");
+    CHECK_MESSAGE(drawn() == std::pair(false, false), "[pvp-hud-label-hidden] " << drawn().first << ", " << drawn().second);
+    StandBefore(setup, {2.5F, 0.0F, 16.0F}, 3.0F);
+    CHECK_MESSAGE(drawn() == std::pair(true, true), "[pvp-hud-label-hidden] seen again " << drawn().first << ", " << drawn().second);
+    // The Match stops sending its state (net's NotReceiving at the Sim World): only what has no state, no bar.
     setup.Sim().Insert(kSmallTarget, GYO::Engine::Net::NotReceiving{});
     REQUIRE_MESSAGE(FramesUntil(setup, [&] { return client.Get<PW::TargetState>(kSmallTarget) == nullptr; }),
                     "[pvp-overhead-target-no-state] not sent: the picture has no state");
@@ -18572,10 +18596,12 @@ TEST_CASE("client: hud: an empty weapon asks for its reload, orange, and rings w
     REQUIRE_MESSAGE(FramesUntil(setup, [&] { return CardRows(setup) == "[R] 装填"; }), "[pvp-hud-card-reload-drawn] " << CardRows(setup));
     CHECK_MESSAGE((HudColored(setup, "card_words", "#F5A06CFF") && HudColored(setup, "card_key", "#F5A06CFF")), "[pvp-hud-card-colors]");
     CHECK_MESSAGE(SamePixel(HudBoxes(setup).at("card_plate").height, 60.0F * kUnit), "[pvp-hud-card-places] a row alone");
+    CHECK_MESSAGE(CardWays(setup) == "card_bare;", "[pvp-hud-card-ways] a row alone: " << CardWays(setup));
     // At the pack: the pack's words, and the reload's ring; E held at it, the hold's alone.
     LookAtPack(setup);
     REQUIRE_MESSAGE(FramesUntil(setup, [&] { return CardRows(setup) == kPackPrompt; }), "[pvp-hud-card-order-drawn] " << CardRows(setup));
     CHECK_MESSAGE(HudColored(setup, "card_words", "#F2F3F5FF"), "[pvp-hud-card-colors]");
+    CHECK_MESSAGE(CardWays(setup) == "card_upper;", "[pvp-hud-card-ways] a name over two rows: " << CardWays(setup));
     TapKey(setup, I::KeyCode::R);
     REQUIRE_MESSAGE(FramesUntil(setup, [&] { return RingDone(setup) > 0.05F; }, 60), "[pvp-hud-ring-reload]");
     const auto bright = [&] {
