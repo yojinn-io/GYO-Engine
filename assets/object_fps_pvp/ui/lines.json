@@ -2,6 +2,8 @@
   "lines": [
     { "line": "prompt.door.open", "text": "開ける" },
     { "line": "prompt.door.close", "text": "閉める" },
+    { "line": "prompt.switch.on", "text": "スイッチを入れる" },
+    { "line": "prompt.switch.off", "text": "スイッチを切る" },
     { "line": "prompt.pickup", "text": "拾う" },
     { "line": "prompt.pickup.full", "text": "持ちきれない" },
     { "line": "prompt.pickup.hold", "text": "長押し 拾う" },

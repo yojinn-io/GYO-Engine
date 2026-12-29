@@ -1,7 +1,8 @@
 #pragma once
 
 // How the Client shows a body drawn as blocks (a character kind without a model; monster-body declaration 4.6):
-// nothing lights a block, so what tells its sides apart, that it was hit and that it is dead is in its colours.
+// nothing lights a block, so what tells its sides apart, that it was hit, that it is about to strike and that it is dead is
+// in its colours.
 // Content, so it is edited without code: ui/block_bodies.json. Presentation only: no rule reads it.
 
 #include "engine/math/linear/Vec3.hpp"
@@ -29,6 +30,12 @@ struct BlockBodySettings final {
         double seconds{};
     };
     std::optional<Hit> hit;
+    // A body in the windup of an attack is this much of the way to a colour (0: as it is, 1: all of that colour).
+    struct Windup final {
+        GYO::Engine::Math::Vec3 color{};
+        float share{};
+    };
+    std::optional<Windup> windup;
     // A dead body's colours are multiplied by this.
     struct Dead final {
         float shade{};
@@ -43,11 +50,13 @@ struct BlockBodySettings final {
 // What the settings do not write, one line each: the part and what so does not show.
 [[nodiscard]] std::vector<std::string> LeftOut(const BlockBodySettings& settings);
 
-enum class BlockLook : std::uint8_t { Whole, Hit, Dead };
-inline constexpr std::array kBlockLooks{BlockLook::Whole, BlockLook::Hit, BlockLook::Dead};
+enum class BlockLook : std::uint8_t { Whole, Hit, Windup, Dead };
+inline constexpr std::array kBlockLooks{BlockLook::Whole, BlockLook::Hit, BlockLook::Windup, BlockLook::Dead};
 
-// How a body looks now. lastHurt: when it was last seen to lose health (none: never), on the clock of now.
-[[nodiscard]] BlockLook BlockLookAt(bool alive, std::optional<double> lastHurt, double nowSeconds, const BlockBodySettings& settings) noexcept;
+// How a body looks now. windup: whether an attack of it is about to strike, which shows over a hit: whoever shoots it all
+// the while must see it too. lastHurt: when it was last seen to lose health (none: never), on the clock of now.
+[[nodiscard]] BlockLook BlockLookAt(bool alive, bool windup, std::optional<double> lastHurt, double nowSeconds,
+                                    const BlockBodySettings& settings) noexcept;
 
 // A box's faces, in its own space (+Z is a body's front). The order the colours are given in, and the pixels of a box's
 // picture (client/BoxModel).

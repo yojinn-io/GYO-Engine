@@ -26,7 +26,10 @@ namespace object_fps_pvp::client {
 
 // What the key opens: a kind of page, or the way out; not a kind of thing.
 struct OpensNothing final {};
-struct OpensContainer final {};  // the inventory at the thing, once the Match searches it
+// The inventory at what is searched, once the Match does; not always the thing looked at (world/Bindings.hpp).
+struct OpensContainer final {
+    GYO::Kernel::EntityId container = 0;
+};
 struct OpensTalk final {
     std::string merchant;  // its id in the merchants' data
 };
@@ -57,9 +60,11 @@ struct ActionFace final {
     std::optional<HoldToPickUp> hold{};  // said under the line; none: a hold is as a tap
 };
 
-// What the thing says of itself; nullopt: no kind knows it. Another kind of thing adds its function to the list. A kind's
-// nullopt says "not one of mine" and lets the next be asked; one of its own it cannot answer for now is a face without a
-// line, so that no other kind answers in its place.
+// What using the thing does, said by the things that do it: each it is bound to (world::ActsOf; the thing itself when
+// nothing is written) is asked for its action. Of several, the one that opens something, or else the first with a line:
+// the prompt has room for one. nullopt: no kind knows it, or it is bound to nothing. Another kind of thing adds its
+// function to the list. A kind's nullopt says "not one of mine" and lets the next be asked; one of its own it cannot
+// answer for now is a face without a line, so that no other kind answers in its place.
 [[nodiscard]] std::optional<ActionFace> FaceOf(GYO::Kernel::World& world, GYO::Kernel::EntityId id);
 
 // A deploy gate's, under the team rule's departure rules: the key sets off, and, when the players set off together, how

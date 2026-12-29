@@ -1,8 +1,12 @@
 #include "object_fps_pvp/world/Scene.hpp"
 
+#include "data/FieldTable.hpp"
 #include "data/JsonFields.hpp"
 #include "object_fps_pvp/sim/Arena.hpp"
 #include "object_fps_pvp/world/ContentHash.hpp"
+#include "world/SceneBindings.hpp"
+
+#include "engine/base/Assert.hpp"
 
 #include <algorithm>
 #include <set>
@@ -17,6 +21,7 @@ namespace {
 
 // The member of a scene object that names its kind (scene-format: "set", the kind of object).
 constexpr const char* kKindMember = "set";
+constexpr const char* kBindingsMember = "on";
 
 // What an error says of an object of a kind, before what is wrong with it.
 std::string ObjectAt(const std::size_t index, const std::uint64_t id) {
@@ -35,6 +40,8 @@ void ReadSceneObject(const Json::Value& item, const std::size_t index, const std
     problem.object = static_cast<std::uint32_t>(id);
     problem.detail = ObjectAt(index, id);
     if (!ids.insert(id).second) throw std::runtime_error("id is another object's");
+    // A misspelt "on" would leave the object doing what it always does, and nothing would say why.
+    data::OnlyFields(object, {"id", kKindMember, "data", kBindingsMember}, "an object", {});
     const std::string name = data::String(data::Member(object, kKindMember), kKindMember);
     const auto found = std::find_if(kinds.begin(), kinds.end(), [&](const SceneKind& kind) { return kind.name == name; });
     if (found == kinds.end()) throw std::runtime_error("the game has no scene kind '" + name + "'");
@@ -47,7 +54,12 @@ void ReadSceneObject(const Json::Value& item, const std::size_t index, const std
         problem.because = why.because;
         throw std::runtime_error(OfKind(name) + why.detail);
     }
-    scene.objects.push_back({.id = *problem.object, .kind = name, .data = std::move(*read)});
+    WrittenBindings on;
+    if (data::HasMember(object, kBindingsMember)) {
+        problem.detail += OfKind(name);
+        on = ReadBindings(data::Member(object, kBindingsMember), *found);
+    }
+    scene.objects.push_back({.id = *problem.object, .kind = name, .data = std::move(*read), .on = std::move(on)});
 }
 
 } // namespace
@@ -70,6 +82,11 @@ SceneRead ReadScene(const std::string_view text, const std::vector<SceneKind>& k
             SceneProblem problem;
             try {
                 ReadSceneObject(item, index++, kinds, tables, ids, read.scene, problem);
+            } catch (const data::FieldRefused& refused) {
+                problem.member = refused.Member();
+                problem.message = refused.Message();
+                problem.detail += refused.what();
+                read.problems.push_back(std::move(problem));
             } catch (const std::exception& exception) {
                 problem.detail += exception.what();
                 read.problems.push_back(std::move(problem));
@@ -91,14 +108,19 @@ std::optional<SceneContent> ParseScene(const std::string_view text, const std::v
 }
 
 std::optional<SceneProblem> LinkScene(SceneContent& scene, const std::vector<SceneKind>& kinds, const SceneSite& site) {
+    std::optional<SceneFault> fault = LinkBindings(scene, kinds);
     for (const SceneKind& kind : kinds) {
-        if (!kind.link) continue;
-        if (const std::optional<SceneFault> fault = kind.link(scene, site)) {
-            const SceneObject& object = scene.objects.at(fault->object);
-            return SceneProblem{.object = object.id, .member = {}, .message = {}, .detail = ObjectAt(fault->object, object.id) + OfKind(object.kind) + fault->what};
-        }
+        if (!fault && kind.link) fault = kind.link(scene, site);
     }
-    return std::nullopt;
+    if (!fault) return std::nullopt;
+    const SceneObject& object = scene.objects.at(fault->object);
+    return SceneProblem{.object = object.id, .member = std::move(fault->member), .message = std::move(fault->message),
+                        .detail = ObjectAt(fault->object, object.id) + OfKind(object.kind) + fault->what};
+}
+
+void HashValue(K::Hasher& h, const WrittenAct& v) {
+    HashValue(h, v.target);
+    HashValue(h, v.action);
 }
 
 std::uint64_t SceneDigest(const SceneContent& scene) {
@@ -113,6 +135,13 @@ std::uint64_t SceneDigest(const SceneContent& scene) {
         HashValue(h, object->id);
         HashValue(h, object->kind);
         HashValue(h, object->data.digest);
+        // After a mark, and only where one is written: an object without it hashes as before.
+        if (object->on.empty()) continue;
+        HashValue(h, std::string(kBindingsMember));
+        for (const auto& [event, acts] : object->on) {
+            HashValue(h, event);
+            HashValue(h, acts);
+        }
     }
     return Digest64(h);
 }
@@ -120,7 +149,9 @@ std::uint64_t SceneDigest(const SceneContent& scene) {
 std::vector<K::EntityId> PutScene(const SceneContent& scene, K::World& world) {
     std::vector<K::EntityId> put;
     for (const SceneObject& object : scene.objects) {
+        GYO_ASSERT(object.bindings.events.size() == object.on.size() && "LinkScene comes before");
         object.data.put(world, SceneEntity(object.id));
+        if (!object.on.empty()) world.Insert(SceneEntity(object.id), object.bindings);
         put.push_back(SceneEntity(object.id));
     }
     return put;

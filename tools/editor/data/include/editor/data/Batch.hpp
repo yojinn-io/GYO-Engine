@@ -97,6 +97,9 @@ private:
     [[nodiscard]] const Entry* ListedIn(const Records& all, const std::string& path) const;
     // How the going ones that no catalog has are to be in one.
     [[nodiscard]] std::vector<asset_builder::RegistrationRequest> Requests() const;
+    // Holds what is to go while a file that refers to it on the disk still will. It asks for that and not for what is wrong
+    // then: a place where something was wrong before would not tell, and the game does not say all of it.
+    void CheckRemovals(Reasons& reasons) const;
     // Holds what the indexes do not go with: one that cannot be read, a name without a file, a part that is not in one.
     void CheckIndexes(Reasons& reasons) const;
     // Holds those a catalog cannot take.

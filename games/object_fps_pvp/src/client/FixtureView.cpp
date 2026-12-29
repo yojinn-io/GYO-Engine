@@ -5,6 +5,7 @@
 #include "client/WorldReads.hpp"
 #include "object_fps_pvp/world/Fixtures.hpp"
 #include "object_fps_pvp/world/PvpWorld.hpp"
+#include "object_fps_pvp/world/Switches.hpp"
 
 #include "engine/math/linear/Quaternion.hpp"
 #include "engine/net/Replication.hpp"
@@ -34,23 +35,28 @@ R::Color8 FixtureColor(const PW::FixtureShape& shape) {
 
 std::vector<FixtureSnapshot> FixturesOf(K::World& world) {
     std::vector<FixtureSnapshot> fixtures;
-    for (const K::EntityId id : world.Keys<PW::FixtureShape>()) fixtures.push_back(FixtureSnapshot{id, *world.Get<PW::FixtureShape>(id)});
+    for (const K::EntityId id : world.Keys<PW::FixtureShape>()) {
+        FixtureSnapshot& fixture = fixtures.emplace_back(FixtureSnapshot{id, *world.Get<PW::FixtureShape>(id)});
+        const auto* state = FindComponent<PW::SwitchState>(world, id);
+        const auto* light = FindComponent<PW::SwitchLight>(world, id);
+        if (state != nullptr && light != nullptr && state->on != 0) fixture.shape.color = light->on;
+    }
     std::sort(fixtures.begin(), fixtures.end(), [](const FixtureSnapshot& a, const FixtureSnapshot& b) { return a.id < b.id; });
     return fixtures;
 }
 
-std::optional<ActionFace> MerchantFace(K::World& world, const K::EntityId id) {
+std::optional<ActionFace> MerchantFace(K::World& world, const K::EntityId id, std::uint32_t) {
     const auto* stand = FindComponent<PW::MerchantStand>(world, id);
     if (stand == nullptr) return std::nullopt;
     return ActionFace{.line = present::UiLine::Merchant, .opens = OpensTalk{stand->merchant}};
 }
 
-std::optional<ActionFace> StashFace(K::World& world, const K::EntityId id) {
+std::optional<ActionFace> StashFace(K::World& world, const K::EntityId id, std::uint32_t) {
     if (FindComponent<PW::StashChest>(world, id) == nullptr) return std::nullopt;
     return ActionFace{.line = present::UiLine::Stash, .opens = OpensStash{}};
 }
 
-std::optional<ActionFace> DeployFace(K::World& world, const K::EntityId id) {
+std::optional<ActionFace> DeployFace(K::World& world, const K::EntityId id, std::uint32_t) {
     if (FindComponent<PW::DeployGate>(world, id) == nullptr) return std::nullopt;
     const auto* rules = FindResource<PW::GameRules>(world);
     if (rules == nullptr) return ActionFace{.opens = OpensWayOut{}};
@@ -60,16 +66,36 @@ std::optional<ActionFace> DeployFace(K::World& world, const K::EntityId id) {
     return DeployAction(sent, rules->tables.departure, left != nullptr && left->value);
 }
 
-std::optional<ActionFace> ExtractFace(K::World& world, const K::EntityId id) {
+std::optional<ActionFace> ExtractFace(K::World& world, const K::EntityId id, std::uint32_t) {
     if (FindComponent<PW::ExtractPoint>(world, id) == nullptr) return std::nullopt;
     return ActionFace{.line = present::UiLine::Extract, .opens = OpensWayOut{}};
+}
+
+std::optional<ActionFace> SwitchFace(K::World& world, const K::EntityId id, const std::uint32_t action) {
+    if (FindComponent<PW::SwitchLight>(world, id) == nullptr) return std::nullopt;
+    ActionFace face;
+    // Its state as the Match sends it, as a door's.
+    const auto* state = FindComponent<PW::SwitchState>(world, id);
+    if (state != nullptr && FindComponent<N::NotReceiving>(world, id) == nullptr) {
+        const bool on = state->on != 0;
+        if (PW::OnAfter(static_cast<PW::SwitchAction>(action), on) != on) face.line = on ? present::UiLine::SwitchOff : present::UiLine::SwitchOn;
+    }
+    return face;
 }
 
 void ApplyFixtures(K::World& world, const WorldSnapshot& snapshot) {
     std::set<K::EntityId> pictured;
     for (const FixtureSnapshot& fixture : snapshot.fixtures) {
         pictured.insert(fixture.id);
-        if (world.Get<ShownFixture>(fixture.id) != nullptr) continue;
+        if (world.Get<ShownFixture>(fixture.id) != nullptr) {
+            // Its color alone may change (a switch's).
+            const R::Color8 color = FixtureColor(fixture.shape);
+            if (const R::Mesh3d* mesh = world.Get<R::Mesh3d>(fixture.id); mesh != nullptr && !(mesh->color == color)) {
+                world.GetMut<R::Mesh3d>(fixture.id)->color = color;
+                world.Insert(fixture.id, ShownFixture{fixture.shape});
+            }
+            continue;
+        }
         // Its box from its bottom's centre, where the scene stands it (a fixture does not move). A World's own insert takes no
         // hook: the GlobalTransform mesh_render draws by is put with the Transform.
         const T::Transform at{fixture.shape.at, Math::MakeQuaternionFromAxisAngle(Math::Vec3{0.0F, 1.0F, 0.0F}, fixture.shape.yaw)};

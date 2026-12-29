@@ -51,9 +51,9 @@ K::SystemResult UseFocus(K::ResMut<ClientControls> controls, K::Res<FocusCard> c
                          K::ResMut<MerchantVisit> visit, K::ResMut<GamePageRequest> page) {
     if (!controls.Read().interactPressed || !card->target || !focus->face) return {};
     std::visit(PW::Overloaded{[](const OpensNothing&) {},
-                              [&](const OpensContainer&) {
+                              [&](const OpensContainer& searched) {
                                   ++controls->searchesAsked;
-                                  opened->things = {*card->target};
+                                  opened->things = {searched.container};
                               },
                               [&](const OpensTalk& talk) {
                                   visit.Get() = MerchantVisit{talk.merchant, 0, std::nullopt, {}};
