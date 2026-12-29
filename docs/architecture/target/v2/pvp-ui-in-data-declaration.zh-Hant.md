@@ -223,7 +223,7 @@ python3 -B build/ci/local/hint_hook.py timebox stop
 - (a) 第 6 節第 1、2 項的差異大於 0，而且不在 Q1 裡（第 3 批改成和核准的設計圖不同）。
 - (b) 除了 `RoundTextsTests.cpp` 的 8 處，有 1 個以上現有測試的日文期望值必須改才會過。
 - (c) 第 1～4 批需要改 `engine/` 底下的任何檔。
-- (d) HUD 讓每幀 CPU 時間的中位數增加超過 0.2 ms（約是 60 FPS 一幀的 1.2%；數字是我定的）。到了先查 `acceptsInput = false` 時多排的那一次。
+- (d) 整套新 HUD 讓每幀 CPU 時間的中位數增加：內容沒變的幀超過 0.2 ms，或有變的幀超過 0.5 ms。原本是一個數字 0.2 ms；使用者 2026-12-28 核准改成兩個（理由與量到的數字見 `pvp-hud-declaration.zh-Hant.md` 第 6 節）。
 - (e) 任何一批超過估計行數的 1.5 倍。
 - (f) 動工前在當時的 master 重數，字串和 230 差超過 15%：先更新清單再動工。
 
