@@ -34,6 +34,7 @@ gyo_game_add_library(logic OUT_TARGET object_fps_pvp_logic
     PUBLIC_LIBRARIES GYO::Math
     PRIVATE_LIBRARIES GYO::Json
     SOURCES
+    src/data/FieldTable.cpp
     src/data/JsonFields.cpp
     src/match/AdmissionRefusal.cpp
     src/match/AdmissionToken.cpp
@@ -107,7 +108,7 @@ gyo_game_add_library(world OUT_TARGET object_fps_pvp_world
     src/world/ContentHash.cpp
     src/world/ContentText.cpp
     src/world/Doors.cpp
-    src/world/FieldTable.cpp
+    src/world/ContentCheck.cpp
     src/world/Fixtures.cpp
     src/world/FixtureShape.cpp
     src/world/FinalStats.cpp

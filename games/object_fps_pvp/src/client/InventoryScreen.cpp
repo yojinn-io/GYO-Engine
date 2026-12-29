@@ -24,6 +24,7 @@
 #include "object_fps_pvp/present/InventoryTooltip.hpp"
 
 #include "engine/base/Log.hpp"
+#include "engine/input/Input.hpp"
 #include "engine/math/linear/Vec2.hpp"
 #include "engine/picking/Events.hpp"
 #include "engine/state_machine/Names.hpp"
@@ -44,6 +45,7 @@
 namespace object_fps_pvp::client {
 
 namespace Base = GYO::Engine::Base;
+namespace I = GYO::Engine::Input;
 namespace M = GYO::Engine::Math;
 namespace P = GYO::Engine::Picking;
 namespace SM = GYO::Engine::StateMachine;
@@ -52,16 +54,19 @@ namespace WT = GYO::Engine::WorldTime;
 
 namespace {
 
-// The regions a holder's tree shows: the holder's own slots (item: the holder as an item; none for a player), then each
-// container in it, in the tree's order, whose item shows (shows: whether an item of the tree is shown to the own player;
-// an item not shown leaves its slot free and its container out).
+// The regions a holder's tree shows, in open: the holder's own slots (item: the holder as an item; none for a player),
+// then each container in it, in the tree's order, whose item shows (shows: whether an item of the tree is shown to the own
+// player; an item not shown leaves its slot free and its container out); in shut, those of the containers shut in it.
+struct TreeRegions final {
+    std::vector<InventoryRegionSnapshot> open;
+    std::vector<InventoryRegionSnapshot> shut;
+};
 template <class Shows, class ItemOf>
-std::vector<InventoryRegionSnapshot> RegionsOf(const PW::ItemTree& tree, std::optional<InventoryItemSnapshot> holder, const Shows& shows,
-                                               const ItemOf& itemOf) {
-    std::vector<InventoryRegionSnapshot> regions;
-    const auto region = [&](const K::EntityId id, std::optional<InventoryItemSnapshot> item) {
+TreeRegions RegionsOf(const PW::ItemTree& tree, std::optional<InventoryItemSnapshot> holder, const Shows& shows, const ItemOf& itemOf) {
+    TreeRegions regions;
+    const auto region = [&](std::vector<InventoryRegionSnapshot>& into, const K::EntityId id, std::optional<InventoryItemSnapshot> item) {
         InventoryRegionSnapshot made{id, std::move(item), {}};
-        const std::span<const sim::EquipmentSlot> slots = tree.SlotsOf(id);
+        const std::span<const sim::EquipmentSlot> slots = tree.AllSlotsOf(id);
         for (std::uint32_t slot = 1; slot <= slots.size(); ++slot) {
             InventorySlotSnapshot shown{id, slot, slots[slot - 1].name, std::nullopt, slots[slot - 1]};
             if (const PW::HeldEntry* entry = tree.In(id, slot); entry != nullptr && shows(*entry)) {
@@ -70,9 +75,9 @@ std::vector<InventoryRegionSnapshot> RegionsOf(const PW::ItemTree& tree, std::op
             }
             made.slots.push_back(std::move(shown));
         }
-        regions.push_back(std::move(made));
+        into.push_back(std::move(made));
     };
-    region(tree.Root(), std::move(holder));
+    region(regions.open, tree.Root(), std::move(holder));
     std::set<K::EntityId> hidden;
     for (const PW::HeldEntry& entry : tree.Entries()) {
         // Pre-order: a container comes before what is inside it.
@@ -80,9 +85,16 @@ std::vector<InventoryRegionSnapshot> RegionsOf(const PW::ItemTree& tree, std::op
             hidden.insert(entry.id);
             continue;
         }
-        if (!tree.SlotsOf(entry.id).empty()) region(entry.id, itemOf(entry));
+        if (tree.AllSlotsOf(entry.id).empty()) continue;
+        region(tree.SlotsOf(entry.id).empty() ? regions.shut : regions.open, entry.id, itemOf(entry));
     }
     return regions;
+}
+// Those of the own player's tree put into the inventory.
+void PutOwn(InventorySnapshot& inventory, TreeRegions regions) {
+    inventory.own = std::move(regions.open.front());
+    inventory.worn.assign(std::make_move_iterator(regions.open.begin() + 1), std::make_move_iterator(regions.open.end()));
+    for (InventoryRegionSnapshot& shut : regions.shut) inventory.shut.push_back({std::move(shut), false});
 }
 
 } // namespace
@@ -114,9 +126,7 @@ InventorySnapshot InventoryOf(K::World& world) {
     };
     const auto all = [](const PW::HeldEntry&) { return true; };
     const PW::ItemTree tree = PW::ItemTree::OfPlayer(*rules, world, world, world, own);
-    std::vector<InventoryRegionSnapshot> regions = RegionsOf(tree, std::nullopt, all, itemOf);
-    inventory.own = std::move(regions.front());
-    inventory.worn.assign(std::make_move_iterator(regions.begin() + 1), std::make_move_iterator(regions.end()));
+    PutOwn(inventory, RegionsOf(tree, std::nullopt, all, itemOf));
     const auto* searching = FindComponent<PW::Searching>(world, own);
     if (searching == nullptr) return inventory;
     inventory.searching = *searching;
@@ -139,7 +149,9 @@ InventorySnapshot InventoryOf(K::World& world) {
     }
     const auto* revealed = FindComponent<PW::Revealed>(world, own);
     const auto shown = [&](const PW::HeldEntry& entry) { return revealed == nullptr || revealed->Has(searching->holder, entry.id); };
-    inventory.searched = RegionsOf(*searched, std::move(head), shown, itemOf);
+    TreeRegions regions = RegionsOf(*searched, std::move(head), shown, itemOf);
+    inventory.searched = std::move(regions.open);
+    for (InventoryRegionSnapshot& shut : regions.shut) inventory.shut.push_back({std::move(shut), true});
     inventory.searched.front().standing = std::move(standing);
     return inventory;
 }
@@ -152,6 +164,7 @@ namespace {
 // dragged, from its row, and whether Shift was held as it began. released: a drag released, not yet taken by the page
 // (where: the row it was released on, the list, whether on the page at all). pointer: where the pointer is (the window's
 // logical pixels; none: not known yet). asking: a split's count box open, the Split it asks and the count chosen.
+// clicked: the item last clicked and when (real seconds), the first of a double click.
 // hovered: the row the pointer rests on (free or not) and the element under it. tooltip: its wait. ops: those asked, not yet taken by
 // the exchange. asked: those whose request the picture does not have yet, by the number it will take (seen: the number
 // next as it was asked). refused: why the last thing asked moved nothing, until the next click, drag or request.
@@ -173,6 +186,10 @@ struct InventoryGesture final {
         SplitCount count;
         std::uint32_t chosen = 1;
     };
+    struct Clicked final {
+        K::EntityId item = 0;
+        double at = 0.0;
+    };
     struct Asked final {
         K::EntityId item = 0;
         std::uint64_t seen = 0;
@@ -187,6 +204,7 @@ struct InventoryGesture final {
     std::optional<Release> released;
     std::optional<M::Vec2> pointer;
     std::optional<CountAsk> asking;
+    std::optional<Clicked> clicked;
     std::optional<InventoryRow> hovered;
     K::EntityId hoveredElement = 0;
     present::TooltipWait tooltip;
@@ -268,9 +286,7 @@ ShownStash StashOf(const PW::GameRules& rules, PlayerSave save, std::string resu
         return item;
     };
     const auto all = [](const PW::HeldEntry&) { return true; };
-    std::vector<InventoryRegionSnapshot> regions = RegionsOf(placer.Tree(), std::nullopt, all, carriedOf);
-    shown.inventory.own = std::move(regions.front());
-    shown.inventory.worn.assign(std::make_move_iterator(regions.begin() + 1), std::make_move_iterator(regions.end()));
+    PutOwn(shown.inventory, RegionsOf(placer.Tree(), std::nullopt, all, carriedOf));
     if (withStash) {
         InventoryRegionSnapshot stash{kStashHolder, std::nullopt, {}};
         for (std::size_t i = 0; i < save.stash.size(); ++i) {
@@ -379,6 +395,7 @@ bool LayOut(InventoryGesture& g, const InventorySnapshot& inventory, const prese
         if (marked->own) mark(*marked->own);
         std::for_each(marked->worn.begin(), marked->worn.end(), mark);
         std::for_each(marked->searched.begin(), marked->searched.end(), mark);
+        for (InventoryShutSnapshot& shut : marked->shut) mark(shut.region);
     }
     const InventorySnapshot& now = marked ? *marked : inventory;
     const K::EntityId opened = now.searched.empty() ? 0 : now.searched.front().holder;
@@ -405,7 +422,9 @@ void Ask(InventoryGesture& g, const PW::ItemOp& op) {
     g.ops.push_back(op);
     g.refused.clear();
     if (slot == nullptr) return;
-    const std::string to = op.kind == PW::ItemOpKind::Drop ? "the ground" : SlotText(g.shown, InventoryRow{op.holder, op.slot, std::nullopt});
+    const std::string to = op.kind == PW::ItemOpKind::Drop ? "the ground"
+                           : op.slot == 0                  ? "into " + std::to_string(op.holder)
+                                                           : SlotText(g.shown, InventoryRow{op.holder, op.slot, std::nullopt});
     // By the item's id: NoteItemResults notes its result (an item has one request at a time).
     Note("item " + std::to_string(op.item) + " asked: " + slot->item->item + " from " + SlotText(g.shown, {slot->holder, slot->slot, std::nullopt}) + " to " + to);
 }
@@ -530,19 +549,19 @@ double RealSeconds(const WT::RealTime& real) { return static_cast<double>(real.e
 bool SearchAnswered(const ClientControls& controls, const ClientView& view) { return controls.searchesAsked == view.searchesAnswered; }
 
 // What E was pressed at is forgotten once no page will show it: the Match took the E and does not search it, or another
-// page came first. The inventory page forgets it as it is left (LeaveOpened).
+// page came first, or the stash's page was left. The inventory page forgets it as it is left (LeaveOpened): the search may
+// go on for some frames more, and would open the page again.
 K::SystemResult ForgetOpened(K::Res<GamePageState> page, K::Res<ClientControls> controls, K::Res<ClientView> view, K::Res<ShownInventory> shown,
                              K::ResMut<Opened> opened) {
-    const K::EntityId target = opened.Read().target;
-    if (target == 0 || page->Current() == GamePage::Inventory) return {};
-    const bool begun = Searches(shown->inventory, target) && !shown->gone;
-    if (page->Current() != GamePage::Playing || (SearchAnswered(*controls, *view) && !begun)) opened->target = 0;
+    if (opened.Read().things.empty() || page->Current() == GamePage::Inventory || page->Current() == GamePage::Stash) return {};
+    const bool begun = Searches(shown->inventory, opened.Read()) && !shown->gone;
+    if (page->Current() != GamePage::Playing || (SearchAnswered(*controls, *view) && !begun)) opened->things.clear();
     return {};
 }
 
 // GamePage.Exit.Inventory.
 K::SystemResult LeaveOpened(K::ResMut<Opened> opened) {
-    opened->target = 0;
+    opened->things.clear();
     return {};
 }
 
@@ -554,19 +573,50 @@ K::SystemResult LeaveOpened(K::ResMut<Opened> opened) {
 // (and is not kept) until the authority has answered; answered and not set off (the others still to come), it opens again.
 K::SystemResult OpenInventory(K::Res<ClientControls> controls, K::Res<ClientView> view, K::Query<K::Read<PW::PlayerCombat>> combats,
                               K::Res<ShownInventory> shown, K::ResMut<Opened> opened, K::ResMut<GamePageRequest> page) {
-    if (controls->tabPressed) opened->target = 0;
-    const bool begun = Searches(shown->inventory, opened.Read().target) && !shown->gone;
+    if (controls->tabPressed) opened->things.clear();
+    const bool begun = Searches(shown->inventory, opened.Read()) && !shown->gone;
     const bool asked = controls->tabPressed || begun;
     const bool answered = controls->exitsAsked == view->exitsAnswered;
     if (asked && answered && OwnAlive(*view, combats)) page->Request(GamePage::Inventory);
     return {};
 }
 
+// What the inventory's window is of: the last opened of the containers shut in it (0: no window).
+K::EntityId OpenedWindow(const Opened& opened, const InventorySnapshot& inventory) {
+    const auto last = std::find_if(opened.things.rbegin(), opened.things.rend(), [&](const K::EntityId id) { return FindShut(inventory, id) != nullptr; });
+    return last != opened.things.rend() ? *last : 0;
+}
+InventorySnapshot WithWindow(InventorySnapshot inventory, const Opened& opened) {
+    inventory.window = OpenedWindow(opened, inventory);
+    return inventory;
+}
+
 // What the page shows of the inventory: what is searched only when it is what was opened.
 InventorySnapshot OnPage(const ShownInventory& shown, const Opened& opened) {
     InventorySnapshot page = shown.inventory;
-    if (!Searches(page, opened.target)) HideSearched(page);
-    return page;
+    if (!Searches(page, opened)) HideSearched(page);
+    return WithWindow(std::move(page), opened);
+}
+
+// A container shut in the inventory opened: its window in the place of another's (one at a time).
+void OpenWindow(K::ResMut<Opened>& opened, const InventorySnapshot& inventory, const K::EntityId id) {
+    if (OpenedWindow(opened.Read(), inventory) == id) return;
+    std::erase_if(opened->things, [&](const K::EntityId thing) { return FindShut(inventory, thing) != nullptr; });
+    opened->things.push_back(id);
+}
+
+// The page's window closed, by Esc (false: there is none).
+bool CloseWindow(K::ResMut<Opened>& opened, const InventorySnapshot& shown) {
+    if (shown.window == 0) return false;
+    std::erase(opened->things, shown.window);
+    return true;
+}
+
+// A container opened that is shut in the inventory no more (worn, dropped, out of reach) is forgotten: it does not open
+// again by itself. What is searched stays: what becomes of it is the page's to say (CloseInventory).
+void ForgetGone(K::ResMut<Opened>& opened, const InventorySnapshot& inventory, const K::EntityId searched) {
+    const auto gone = [&](const K::EntityId id) { return id != searched && FindShut(inventory, id) == nullptr; };
+    if (std::ranges::any_of(opened.Read().things, gone)) std::erase_if(opened->things, gone);
 }
 
 // No gesture under way: where the pointer is stays known, and the ops asked still go, their items still waiting.
@@ -595,15 +645,29 @@ K::SystemResult EnterInventory(K::Res<ShownInventory> shown, K::Res<Opened> open
 // A page (the inventory or the stash): the picking's events of the page (the Mouse's left button). A drag begun at an
 // item's slot is followed; released, it is left for the page (released) with where: the elements under the pointer as
 // the button went up (PointerReleased, then DragEnded: picking's order), the dragged one among them (picking sends it no
-// Dropped: an entity is never its own drop target). A click on an item selects it. The row the pointer rests on is followed for
+// Dropped: an entity is never its own drop target). A click on an item selects it; a second one on the same item within the
+// time of a double click opens its window when it is a container shut (not with Ctrl held). The count is of the item, not
+// of the element (picking's own): a cell has several, and another item may come under the pointer in between. The row the pointer rests on is followed for
 // the tooltip. While the count box is open no drag begins and nothing is selected.
-K::SystemResult DragOnPage(K::MessageReader<P::PickingMessage> messages, UiNodes nodes, K::ResMut<InventoryGesture> gesture,
-                           K::Res<InventoryPresentation> presentation, K::Res<WT::RealTime> real) {
+K::SystemResult DragOnPage(K::MessageReader<P::PickingMessage> messages, UiNodes nodes, K::ResMut<InventoryGesture> gesture, K::ResMut<Opened> opened,
+                           K::Res<I::ButtonInput<I::KeyCode>> keys, K::Res<InventoryPresentation> presentation, K::Res<WT::RealTime> real) {
     const std::vector<const P::PickingMessage*> read = messages.Read();
     InventoryGesture& g = gesture.Get();
     std::optional<InventoryRow> releasedOn;
     std::optional<InventoryList> releasedList;
     bool releasedOnPage = false;
+    const auto click = [&](const K::EntityId item, const bool counts) {
+        const std::optional<double>& within = presentation->presentation->inventory.doubleClickSeconds;
+        const double now = RealSeconds(*real);
+        const std::optional<InventoryGesture::Clicked> before = std::exchange(g.clicked, std::nullopt);
+        // An item of the stash has no id.
+        if (!counts || !within || item == 0) return;
+        if (!before || before->item != item || now - before->at > *within) {
+            g.clicked = InventoryGesture::Clicked{item, now};
+        } else if (FindShut(g.shown, item) != nullptr) {
+            OpenWindow(opened, g.shown, item);
+        }
+    };
     for (const P::PickingMessage* message : read) {
         std::visit(
             [&](const auto& event) {
@@ -614,15 +678,17 @@ K::SystemResult DragOnPage(K::MessageReader<P::PickingMessage> messages, UiNodes
                     if (event.button != P::PointerButton::Primary || g.asking) return;
                     PagePlace place = PlaceOf(event.target, event.path, nodes, g.cells);
                     if (place.row && place.row->item && place.row->slot != 0) {
-                        g.drag = InventoryGesture::Drag{std::move(*place.row), event.modifiers.Has(GYO::Engine::Input::KeyModifier::Shift)};
+                        g.drag = InventoryGesture::Drag{std::move(*place.row), event.modifiers.Has(I::KeyModifier::Shift)};
                         g.refused.clear();
+                        g.clicked.reset();
                     }
                 } else if constexpr (std::is_same_v<Event, P::PointerClicked>) {
                     if (event.button != P::PointerButton::Primary || g.asking) return;
                     g.refused.clear();
-                    if (PagePlace place = PlaceOf(event.target, event.path, nodes, g.cells); place.row && place.row->item) {
-                        g.page.selected = std::move(place.row);
-                    }
+                    PagePlace place = PlaceOf(event.target, event.path, nodes, g.cells);
+                    const bool item = place.row && place.row->item;
+                    click(item ? place.row->item->id : 0, !(keys->Pressed(I::KeyCode::ControlLeft) || keys->Pressed(I::KeyCode::ControlRight)));
+                    if (item) g.page.selected = std::move(place.row);
                 } else if constexpr (std::is_same_v<Event, P::PointerReleased>) {
                     if (event.button != P::PointerButton::Primary || !g.drag) return;
                     PagePlace place = PlaceOf(event.target, event.path, nodes, g.cells);
@@ -670,7 +736,7 @@ K::SystemResult AskItemOps(K::MessageReader<Ui::UiAction> actions, K::Res<Client
     if (gesture.Read().released) {
         InventoryGesture& g = gesture.Get();
         const InventoryGesture::Release released = *std::exchange(g.released, std::nullopt);
-        const InventoryDrop drop = DropOf(released.from, released.to, released.onPage, released.split);
+        const InventoryDrop drop = DropOf(*rules, released.from, released.to, released.onPage, released.split);
         if (WearDropOf(*rules, g.shown, released.from, released.to) == WearDrop::Taken) {
             const std::string& worn = FindSlot(g.shown, released.to->holder, released.to->slot)->item->name;
             g.refused = present::Say(lines->lines, present::UiLine::ItemWornFirst, {{"item", worn}}).value_or(std::string());
@@ -715,14 +781,14 @@ K::SystemResult AskItemOps(K::MessageReader<Ui::UiAction> actions, K::Res<Client
 
 // Inventory: Tab or Esc closes it (the game takes the pointer as the box goes: EnterPlaying), and so does what was opened
 // gone (taken by another, out of reach), once the Match has taken the E that opened it; Esc with the count box open
-// closes the box only, and during a drag ends the drag only (nothing asked).
+// closes the box only, during a drag ends the drag only (nothing asked), and with a pack's window open closes the window only.
 // The own player hurt closes it too, whatever it shows (the user's 2026-12-25), its death with it: the page opens only
 // while the player is alive (OpenInventory), so a death under it is always seen as HP lost. Asked first: it is said for
 // one frame, so an Esc of that frame that only closed the count box would leave the page open.
 // Before the frame's picking events: the keys are about the gestures as the frame found them (picking may end the drag
 // in the same frame).
 K::SystemResult CloseInventory(K::Res<ClientControls> controls, K::Res<ClientView> view, K::Res<ShownInventory> shown, K::Res<OwnHurt> hurt,
-                               K::ResMut<GamePageRequest> page, K::ResMut<InventoryGesture> gesture) {
+                               K::ResMut<GamePageRequest> page, K::ResMut<InventoryGesture> gesture, K::ResMut<Opened> opened) {
     const bool gone = shown->gone && SearchAnswered(*controls, *view);
     if (hurt->now) {
         page->Request(GamePage::Playing);
@@ -730,6 +796,8 @@ K::SystemResult CloseInventory(K::Res<ClientControls> controls, K::Res<ClientVie
         gesture->asking.reset();
     } else if (controls->escapePressed && gesture.Read().drag) {
         gesture->drag.reset();
+    } else if (controls->escapePressed && CloseWindow(opened, gesture.Read().shown)) {
+        return {};
     } else if (controls->tabPressed || controls->escapePressed || gone) {
         page->Request(GamePage::Playing);
     }
@@ -737,11 +805,12 @@ K::SystemResult CloseInventory(K::Res<ClientControls> controls, K::Res<ClientVie
 }
 
 // Inventory: each frame the page follows the picture and the gestures.
-K::SystemResult ShowInventory(K::Res<ShownInventory> shown, K::Res<Opened> opened, K::Res<InterfaceLines> lines, K::Res<ClientView> view,
+K::SystemResult ShowInventory(K::Res<ShownInventory> shown, K::ResMut<Opened> opened, K::Res<InterfaceLines> lines, K::Res<ClientView> view,
                               K::Res<PW::GameRules> rules, K::ResMut<InventoryGesture> gesture, LaidOut laidOut,
                               K::Res<InventoryPresentation> presentation, K::Res<WT::RealTime> real, PageRoots roots) {
     InventoryGesture& g = gesture.Get();
-    const bool laid = LayOut(g, OnPage(*shown, *opened), lines->lines, presentation->presentation->inventory.layout);
+    ForgetGone(opened, shown->inventory, shown->inventory.searching.holder);
+    const bool laid = LayOut(g, OnPage(*shown, opened.Read()), lines->lines, presentation->presentation->inventory.layout);
     Ui::UiBindings bindings = WithGestures(InventoryPageBindings(g, *lines, *view, *rules), *lines, *rules, g, roots.Get<Ui::UiRootState>(kOverlay), laidOut,
                                            *presentation->presentation, RealSeconds(*real));
     if (laid) SetCells(bindings, g.cells);
@@ -757,11 +826,13 @@ void ShowRead(ShownStash& shown, WornSave& worn, ShownStash read) {
 }
 
 // GamePage.Enter.Stash, and (withStash false) GamePage.Enter.Inventory where the player wears the save's items: the save
-// read, no result yet (or why it does not read); no gesture under way.
+// read, no result yet (or why it does not read); no gesture under way. The stash's page shows nothing opened before it.
 template <bool withStash>
 K::SystemResult EnterSavePage(K::Res<GameOrigin> origin, K::Res<InterfaceLines> lines, K::Res<ClientView> view,
                              K::Res<PW::GameRules> rules, K::ResMut<ShownStash> stash, K::ResMut<InventoryGesture> gesture, K::ResMut<WornSave> worn,
-                             LaidOut laidOut, K::Res<InventoryPresentation> presentation, K::Res<WT::RealTime> real, OverlayRoots roots) {
+                             K::ResMut<Opened> opened, LaidOut laidOut, K::Res<InventoryPresentation> presentation, K::Res<WT::RealTime> real,
+                             OverlayRoots roots) {
+    if (withStash && !opened.Read().things.empty()) opened->things.clear();
     ShowRead(stash.Get(), worn.Get(), ReadStash(*rules, origin->savePath, withStash));
     InventoryGesture& g = gesture.Get();
     g = Afresh(g);
@@ -797,25 +868,32 @@ std::string StashRefusalText(const StashRefusal& refusal, const std::string& ite
     return {};
 }
 
-// What a move says: where the item went (put away: the stash; else its slot, by its label), or why nothing moved.
-std::string StashMoveText(const StashMove& moved, const bool away, const PW::GameRules& rules, const present::UiLines& lines) {
+// What a move says: where the item went (put away: the stash; else its slot, by its label; it was there: nothing), what
+// of a stack a container had no room for (stow), or why nothing moved.
+std::string StashMoveText(const StashMove& moved, const StashDrop& drop, const PW::GameRules& rules, const present::UiLines& lines) {
     if (moved.refused) return StashRefusalText(*moved.refused, moved.item.item, lines);
     const std::string item = present::ItemLabel(lines, present::ItemName(rules.items, moved.item.item), moved.item.rounds, moved.item.count);
-    if (away) return present::Say(lines, present::UiLine::StashPutAway, {{"item", item}}).value_or(std::string());
-    // Dragged or equipped to one slot.
+    if (drop.kind == StashDropKind::PutAway) return present::Say(lines, present::UiLine::StashPutAway, {{"item", item}}).value_or(std::string());
+    if (drop.stow && moved.left != 0) return present::Say(lines, present::UiLine::ItemLeft, {{"count", std::to_string(moved.left)}}).value_or(std::string());
+    // It was there already (also when the save was written elsewhere since it was shown).
+    if (moved.slots.empty()) return {};
+    // Dragged or equipped to one slot; into a container, the first it went to.
     const std::string& slot = moved.slots.front();
     const std::string label = present::SlotLabel(lines, slot).value_or(slot);
     return present::Say(lines, present::UiLine::StashMoved, {{"item", item}, {"slot", label}}).value_or(std::string());
 }
 
 // What a page of the save asks done to it (one read and, when it moved, one write); the page then shows the save the move
-// left and what it says, and where the player wears the save's items it wears those now. A stage that takes the carried
-// items moves nothing.
+// left and what it says, and where the player wears the save's items it wears those now. A pack whose window is open keeps
+// it where it is then (the items' ids are their places in the list: Followed). A stage that takes the carried items moves
+// nothing.
 void MoveShown(const StashDrop& drop, const GameOrigin& origin, const PW::GameRules& rules, const present::UiLines& lines, ShownStash& shown,
-               InventoryGesture& g, WornSave& worn) {
+               InventoryGesture& g, K::ResMut<Opened>& opened, WornSave& worn) {
     g.refused.clear();
-    const std::string what = drop.from.item->item + " from " + SlotText(shown.inventory, drop.from) + " to " +
-                             (drop.kind == StashDropKind::PutAway ? "the stash" : SlotText(shown.inventory, drop.to));
+    // The page's slots are the window's too, which the shown list itself does not have.
+    const InventorySnapshot page = WithWindow(shown.inventory, opened.Read());
+    const std::string what = drop.from.item->item + " from " + SlotText(page, drop.from) + " to " +
+                             (drop.kind == StashDropKind::PutAway ? "the stash" : (drop.stow ? "into " : "") + SlotText(page, drop.to));
     if (origin.takesCarried) {
         g.refused = present::Say(lines, present::UiLine::StashCarriedStage, {}).value_or(std::string());
         Note(what + " refused: " + std::string(present::LineId(present::UiLine::StashCarriedStage)));
@@ -830,23 +908,38 @@ void MoveShown(const StashDrop& drop, const GameOrigin& origin, const PW::GameRu
     };
     // The name of a carried holder's slot.
     const auto slotOf = [&](const InventoryRow& row) -> std::string {
-        const InventorySlotSnapshot* slot = FindSlot(shown.inventory, row.holder, row.slot);
+        const InventorySlotSnapshot* slot = FindSlot(page, row.holder, row.slot);
         return slot != nullptr ? slot->name : std::string();
     };
     const std::optional<std::span<const std::size_t>> item = drop.kind == StashDropKind::TakeOut ? std::span<const std::size_t>{} : pathOf(drop.from.item->id);
-    const std::optional<std::span<const std::size_t>> holder = drop.kind == StashDropKind::PutAway ? std::span<const std::size_t>{} : pathOf(drop.to.holder);
+    const std::optional<std::span<const std::size_t>> holder = drop.kind == StashDropKind::PutAway ? std::span<const std::size_t>{} : pathOf(drop.stow ? drop.to.item->id : drop.to.holder);
     if (!item || !holder) return;
+    const std::string named = drop.stow ? std::string() : slotOf(drop.to);
+    const std::optional<std::string_view> slot = drop.stow ? std::nullopt : std::optional<std::string_view>(named);
     auto moved = [&]() -> Base::Result<StashMove, SaveFailure> {
         if (drop.kind == StashDropKind::PutAway) return PutAwayInSave(path, rules, *item, drop.from.item->item);
-        if (drop.kind == StashDropKind::TakeOut) return TakeOutToSave(path, rules, drop.from.slot - 1, *holder, slotOf(drop.to), drop.from.item->item);
-        return MoveCarriedInSave(path, rules, *item, *holder, slotOf(drop.to), drop.from.item->item);
+        if (drop.kind == StashDropKind::TakeOut) return TakeOutToSave(path, rules, drop.from.slot - 1, *holder, slot, drop.from.item->item);
+        return MoveCarriedInSave(path, rules, *item, *holder, slot, drop.from.item->item);
     }();
-    // The items' ids are their places in the list: in another list (moved, or changed behind the page) the one selected
-    // may name another item.
-    if (!moved || moved->save != shown.save) g.page.selected.reset();
+    // The items' ids are their places in the list: in another list (moved, or changed behind the page) the one selected or
+    // clicked may name another item.
+    if (!moved || moved->save != shown.save) {
+        g.page.selected.reset();
+        g.clicked.reset();
+    }
+    const CarriedPlacer was(rules, shown.save.body.items);
+    std::optional<SlotPath> from;
+    std::optional<SlotPath> to;
+    if (moved && !moved->refused) {
+        if (drop.kind != StashDropKind::TakeOut) from = SlotPathOf(was.Tree(), drop.from.item->id);
+        if (drop.kind != StashDropKind::PutAway && !drop.stow) {
+            to = SlotPathOf(was.Tree(), drop.to.holder);
+            to->push_back(drop.to.slot);
+        }
+    }
     if (moved) {
         WearWritten(worn, moved->save.body.items);  // refused too: the save as it is now, which may have changed behind the page
-        std::string said = StashMoveText(*moved, drop.kind == StashDropKind::PutAway, rules, lines);
+        std::string said = StashMoveText(*moved, drop, rules, lines);
         if (moved->refused) g.refused = std::exchange(said, {});
         shown = StashOf(rules, std::move(moved->save), std::move(said), shown.inventory.stash);
         Note(what + (moved->refused ? std::string(" refused: ") + ToString(moved->refused->code) : " done"));
@@ -857,6 +950,11 @@ void MoveShown(const StashDrop& drop, const GameOrigin& origin, const PW::GameRu
         g.refused = SaveText(moved.error());
         Note(what + " refused: the save");
     }
+    if (page.window == 0) return;
+    const K::EntityId now = Followed(was.Tree(), CarriedPlacer(rules, shown.save.body.items).Tree(), page.window, from, to);
+    if (now == page.window) return;
+    std::erase(opened->things, page.window);
+    if (now != 0) opened->things.push_back(now);
 }
 
 // A page of the save (the stash; the inventory where the player wears the save's items): a drag released does what
@@ -866,12 +964,12 @@ void MoveShown(const StashDrop& drop, const GameOrigin& origin, const PW::GameRu
 // the slot EquipOf gives (all taken: the page says so). ◀ and ▶ turn a list's page.
 K::SystemResult MoveInSavePage(K::MessageReader<Ui::UiAction> actions, K::Res<ClientControls> controls, K::Res<GameOrigin> origin, K::Res<PW::GameRules> rules,
                                K::Res<ClientView> view, K::Res<InterfaceLines> lines, K::ResMut<ShownStash> stash, K::ResMut<InventoryGesture> gesture,
-                               K::ResMut<WornSave> worn) {
+                               K::ResMut<Opened> opened, K::ResMut<WornSave> worn) {
     StashDrop drop;
     if (gesture.Read().released) {
         InventoryGesture& g = gesture.Get();
         const InventoryGesture::Release released = *std::exchange(g.released, std::nullopt);
-        drop = StashDropOf(released.from, released.to, released.list, kStashHolder);
+        drop = StashDropOf(*rules, released.from, released.to, released.list, kStashHolder);
         const bool back = released.from.holder == kStashHolder && released.list == InventoryList::Opened;
         if (drop.kind == StashDropKind::Nothing && !released.to && !back) {
             Miss(g, released.from, lines->lines, released.onPage ? std::nullopt : DropRefusal(*rules, *view, *released.from.item));
@@ -892,15 +990,18 @@ K::SystemResult MoveInSavePage(K::MessageReader<Ui::UiAction> actions, K::Res<Cl
                                                       now.page.selected->holder != kStashHolder) {
         drop = StashDrop{StashDropKind::PutAway, *now.page.selected, {}};
     }
-    if (drop.kind != StashDropKind::Nothing) MoveShown(drop, *origin, *rules, lines->lines, stash.Get(), gesture.Get(), worn.Get());
+    if (drop.kind != StashDropKind::Nothing) MoveShown(drop, *origin, *rules, lines->lines, stash.Get(), gesture.Get(), opened, worn.Get());
     return {};
 }
 
 // Stash: Tab or Esc goes back to the game (which takes the pointer as the box goes: EnterPlaying); during a drag Esc
-// ends the drag only. Before the frame's picking events, as CloseInventory.
-K::SystemResult CloseStash(K::Res<ClientControls> controls, K::ResMut<GamePageRequest> page, K::ResMut<InventoryGesture> gesture) {
+// ends the drag only, and with a pack's window open closes the window only. Before the frame's picking events, as
+// CloseInventory.
+K::SystemResult CloseStash(K::Res<ClientControls> controls, K::ResMut<GamePageRequest> page, K::ResMut<InventoryGesture> gesture, K::ResMut<Opened> opened) {
     if (controls->escapePressed && gesture.Read().drag) {
         gesture->drag.reset();
+    } else if (controls->escapePressed && CloseWindow(opened, gesture.Read().shown)) {
+        return {};
     } else if (controls->tabPressed || controls->escapePressed) {
         page->Request(GamePage::Playing);
     }
@@ -908,11 +1009,12 @@ K::SystemResult CloseStash(K::Res<ClientControls> controls, K::ResMut<GamePageRe
 }
 
 // A page of the save: each frame it follows the save it shows and the gestures.
-K::SystemResult ShowSavePage(K::Res<ShownStash> stash, K::Res<InterfaceLines> lines, K::Res<ClientView> view, K::Res<PW::GameRules> rules,
+K::SystemResult ShowSavePage(K::Res<ShownStash> stash, K::Res<ShownInventory> world, K::ResMut<Opened> opened, K::Res<InterfaceLines> lines, K::Res<ClientView> view, K::Res<PW::GameRules> rules,
                           K::ResMut<InventoryGesture> gesture, LaidOut laidOut, K::Res<InventoryPresentation> presentation, K::Res<WT::RealTime> real,
                           PageRoots roots) {
     InventoryGesture& g = gesture.Get();
-    const bool laid = LayOut(g, stash->inventory, lines->lines, presentation->presentation->inventory.layout);
+    ForgetGone(opened, stash->inventory, world->inventory.searching.holder);
+    const bool laid = LayOut(g, WithWindow(stash->inventory, opened.Read()), lines->lines, presentation->presentation->inventory.layout);
     Ui::UiBindings bindings = WithGestures(StashPageBindings(g, stash->result, *lines, *view, *rules), *lines, *rules, g,
                                            roots.Get<Ui::UiRootState>(kOverlay), laidOut, *presentation->presentation, RealSeconds(*real));
     if (laid) SetCells(bindings, g.cells);

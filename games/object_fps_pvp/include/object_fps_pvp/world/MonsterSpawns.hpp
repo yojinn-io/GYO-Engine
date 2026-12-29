@@ -27,7 +27,7 @@ struct MonsterSpawn final {
     std::uint8_t character = 0;
     // What it thinks with: its place in the table of brains (none: it does not think). Only the authority's: not in the
     // scene's digest, nor is what a brain says in any.
-    std::optional<std::uint32_t> brain;
+    std::optional<std::uint32_t> brain{};
     friend bool operator==(const MonsterSpawn&, const MonsterSpawn&) = default;
 };
 

@@ -7,10 +7,11 @@
 #include "object_fps_pvp/world/Interaction.hpp"
 
 #include "object_fps_pvp/world/Sight.hpp"
-#include "world/FieldTable.hpp"
+#include "world/SceneFields.hpp"
 #include "world/ItemContentJson.hpp"
 #include "world/Overloaded.hpp"
 #include "world/Placeables.hpp"
+#include "world/Respawn.hpp"
 
 #include "engine/authority/Registrations.hpp"
 #include "engine/base/Assert.hpp"
@@ -159,9 +160,6 @@ std::variant<PickupContent, PickupLoot> ReadPointContent(const Json::Value& valu
 }
 
 // A point's data; an optional respawn.
-struct RespawnFields final {
-    float seconds = 0.0F;
-};
 struct PointFields final {
     Math::Vec3 at{};
     float yaw = 0.0F;
@@ -175,20 +173,11 @@ const FieldTable<PointFields>& PointTable() {
             .Position("at", &PointFields::at, {"位置", "Position"})
             .Angle("yaw", &PointFields::yaw, {"向き", "Direction"}, {.initial = 0.0})
             .Raw("content", &PointFields::content, {"中身", "Contents"}, &ReadPointContent)
-            .Group("respawn", &PointFields::respawn, {"再出現", "Respawn"},
-                   FieldTable<RespawnFields>().Number("seconds", &RespawnFields::seconds, {"再出現までの時間", "Delay"},
-                                                      {.range = {.above = 0.0}, .initial = 30.0, .unit = "s"}));
+            .Group("respawn", &PointFields::respawn, {"再出現", "Respawn"}, RespawnTable());
     return table;
 }
 
-std::optional<SceneData> ReadPickupPoint(const Json::ObjectView& data, const SceneTables& tables, std::string& error) {
-    PointFields read;
-    try {
-        read = PointTable().Read(data, tables, "a pickup point");
-    } catch (const std::runtime_error& failure) {
-        error = failure.what();
-        return std::nullopt;
-    }
+SceneData PointObject(const PointFields& read) {
     PickupPoint point{.at = read.at, .yaw = read.yaw, .content = read.content, .respawn = {}};
     if (read.respawn) point.respawn = PickupRespawn{read.respawn->seconds};
     K::Hasher h;
@@ -199,11 +188,14 @@ std::optional<SceneData> ReadPickupPoint(const Json::ObjectView& data, const Sce
                          world.Insert(entity, PickupSlot{});
                      }};
 }
+
+std::optional<SceneData> ReadPickupPoint(const Json::ObjectView& data, const SceneTables& tables, SceneProblem& problem) {
+    return ReadObject(PointTable(), data, tables, "a pickup point", problem, &PointObject);
+}
 } // namespace
 
 Placeable PlaceablePickup() {
-    return {.kind = kPickupsKind,
-            .label = {"拾えるアイテム", "Pickup"},
+    return {.label = {"拾えるアイテム", "Pickup"},
             .icon = "pickup",
             .firstId = 201,
             .at = "at",

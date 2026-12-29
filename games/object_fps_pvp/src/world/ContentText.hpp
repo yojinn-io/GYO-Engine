@@ -15,7 +15,7 @@ namespace object_fps_pvp::world {
 [[nodiscard]] std::optional<std::string> ReadContentText(GYO::Engine::IO::FS::NativeFileSystem& fs, const std::string& path, std::string& error);
 
 // A folder's list of content files (data::ParseFileList's: member, noun and entry are its words).
-struct ContentList final {
+struct ListedFolder final {
     // With its slash, and the list's own file in it.
     std::string folder;
     std::string_view file;
@@ -25,6 +25,6 @@ struct ContentList final {
 };
 // Reads the list and gives take the text of each file it names, in its order. False with error naming the file, at the
 // first that does not read or that take refuses (false, with what was wrong in its error).
-[[nodiscard]] bool ReadListed(const ContentList& list, const std::function<bool(std::string_view text, std::string& error)>& take, std::string& error);
+[[nodiscard]] bool ReadListed(const ListedFolder& list, const std::function<bool(std::string_view text, std::string& error)>& take, std::string& error);
 
 } // namespace object_fps_pvp::world
