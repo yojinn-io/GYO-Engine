@@ -142,9 +142,9 @@ std::string Text(const Path& path) {
     return text;
 }
 
-std::string Find(const NavMesh& mesh, const Math::Vec3 start, const Math::Vec3 goal, const PathOptions& options = {}) {
+std::string Find(const NavMesh& mesh, const Math::Vec3 start, const Math::Vec3 goal, const SearchReach reach = {}, const PathOptions& options = {}) {
     PathSearch search;
-    const auto path = FindPath(mesh, search, start, goal, options);
+    const auto path = FindPath(mesh, search, start, goal, reach, options);
     return path ? Text(*path) : ToString(path.error().code);
 }
 
@@ -335,7 +335,7 @@ TEST_CASE("path: ends on the floor asked for where it turns at the goal itself")
         const auto path = FindPath(mesh, search, {0.5F, 0, 2.5F}, {1, height, 1}, {});
         REQUIRE(path.has_value());
         CHECK(Text(*path) == "Goal 0.5,0,2.5 " + Text(Math::Vec3{1, height, 1}));
-        CHECK(path->length == doctest::Approx(std::sqrt(0.25 + 2.25 + height * height)));
+        CHECK(path->length == doctest::Approx(std::sqrt(0.25 + 2.25)));
     }
     CHECK(Find(mesh, {1, 2, 1}, {1, 1, 1}) == "Goal 1,2,1");
 }
@@ -351,9 +351,8 @@ TEST_CASE("path: starts, turns and ends on the floor, whatever the height of the
         const NavMesh mesh = Build(surface);
         const auto path = FindPath(mesh, search, {0.5F, 0, 2.5F}, {2.5F, 3, 0.5F}, {});
         REQUIRE(path.has_value());
-        double length = 0.0;
-        for (std::size_t i = 0; i + 1 < path->points.size(); ++i) length += Math::Length(path->points[i + 1] - path->points[i]);
-        CHECK(path->length == doctest::Approx(length));
+        // Sideways: the same whatever the heights it goes over.
+        CHECK(path->length == doctest::Approx(std::sqrt(0.25 + 2.25) + std::sqrt(2.25 + 0.25)));
         return Text(*path);
     };
     CHECK(corner(0) == "Goal 0.5,0,2.5 1,0,1 2.5,3,0.5");
@@ -422,7 +421,7 @@ TEST_CASE("path: chooses the same way however the map is turned") {
             Surface surface = Draw(way.rows);
             for (Math::Vec3i& vertex : surface.tile.vertices) vertex = turned(vertex);
             PathSearch search;
-            const auto path = FindPath(Build(surface), search, turned(way.start), turned(way.goal), {{0.001F, 0}, 0});
+            const auto path = FindPath(Build(surface), search, turned(way.start), turned(way.goal), {0.001F, 0});
             REQUIRE(path.has_value());
             CHECK(path->length == doctest::Approx(5.0 * way.shortest));
         }
@@ -457,18 +456,40 @@ TEST_CASE("path: a goal that cannot be reached ends at the nearest point that ca
 
 TEST_CASE("path: the limit of polygons to look at ends it early, and says so") {
     const NavMesh mesh = Build(Draw({"00000"}));
-    const auto limited = [&](const std::uint32_t limit) { return Find(mesh, {0.5F, 0, 0.5F}, {4.5F, 0, 0.5F}, {{}, limit}); };
+    const auto limited = [&](const std::uint32_t limit) { return Find(mesh, {0.5F, 0, 0.5F}, {4.5F, 0, 0.5F}, {}, {.maxPolygons = limit}); };
     CHECK(limited(1) == "SearchLimit 0.5,0,0.5 1,0,0.5");
     CHECK(limited(3) == "SearchLimit 0.5,0,0.5 3,0,0.5");
     CHECK(limited(4) == "Goal 0.5,0,0.5 4.5,0,0.5");
     CHECK(limited(0) == "Goal 0.5,0,0.5 4.5,0,0.5");
     // Everything there is was looked at: not the limit's doing.
-    CHECK(Find(Build(Draw({"0.0"})), {0.5F, 0, 0.5F}, {2.5F, 0, 0.5F}, {{}, 1}) == "NearestReachable 0.5,0,0.5 1,0,0.5");
+    CHECK(Find(Build(Draw({"0.0"})), {0.5F, 0, 0.5F}, {2.5F, 0, 0.5F}, {}, {.maxPolygons = 1}) == "NearestReachable 0.5,0,0.5 1,0,0.5");
 }
+
+TEST_CASE("path: says how many polygons it looked at") {
+    PathSearch search;
+    const auto lookedAt = [&](const Drawing& rows, const Math::Vec3 goal, const std::uint32_t limit) {
+        const auto path = FindPath(Build(Draw(rows)), search, {0.5F, 0, 0.5F}, goal, {}, {.maxPolygons = limit});
+        REQUIRE(path.has_value());
+        return path->lookedAt;
+    };
+    CHECK(lookedAt({"00000"}, {0.75F, 0, 0.5F}, 0) == 0U);
+    // Each before the goal's.
+    CHECK(lookedAt({"00000"}, {4.5F, 0, 0.5F}, 0) == 4U);
+    CHECK(lookedAt({"00000"}, {4.5F, 0, 0.5F}, 3) == 3U);
+    // All that can be reached.
+    CHECK(lookedAt({"00.0"}, {3.5F, 0, 0.5F}, 0) == 2U);
+}
+
+// The reach is asked for: what a body may be off the surface by, the Module does not guess.
+template <class... Reach>
+concept FindsPathGiven = requires(const NavMesh& mesh, PathSearch& search, Math::Vec3 point, Reach... reach) {
+    FindPath(mesh, search, point, point, reach...);
+};
+static_assert(FindsPathGiven<SearchReach> && !FindsPathGiven<>);
 
 TEST_CASE("path: starts and ends on the surface within reach, and a start or goal without one is an error") {
     const NavMesh mesh = Build(Draw({"00"}));
-    const PathOptions reach{{0.5F, 1.0F}, 0};
+    const SearchReach reach{0.5F, 1.0F};
     CHECK(Find(mesh, {-0.5F, 1, 0.5F}, {2.5F, -1, 0.5F}, reach) == "Goal 0,0,0.5 2,0,0.5");
     CHECK(Find(mesh, {-0.6F, 0, 0.5F}, {1, 0, 0.5F}, reach) == "StartNotWalkable");
     CHECK(Find(mesh, {1, 1.1F, 0.5F}, {1, 0, 0.5F}, reach) == "StartNotWalkable");
@@ -478,7 +499,7 @@ TEST_CASE("path: starts and ends on the surface within reach, and a start or goa
     CHECK(Find(mesh, {1, 0, 0.5F}, {1, -0.1F, 0.5F}) == "GoalNotWalkable");
     CHECK(Find(mesh, {kNan, 0, 0}, {1, 0, 0.5F}) == "InvalidQuery");
     CHECK(Find(mesh, {1, 0, 0.5F}, {1, 0, kInfinity}) == "InvalidQuery");
-    CHECK(Find(mesh, {1, 0, 0.5F}, {1, 0, 0.5F}, {{-1, 0}, 0}) == "InvalidQuery");
+    CHECK(Find(mesh, {1, 0, 0.5F}, {1, 0, 0.5F}, {-1, 0}) == "InvalidQuery");
 }
 
 TEST_CASE("path: goes on from tile to tile, both ways") {

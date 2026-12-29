@@ -7,6 +7,7 @@
 
 #include "engine/json/Document.hpp"
 
+#include <cstddef>
 #include <cstdint>
 #include <functional>
 #include <optional>
@@ -22,6 +23,23 @@ struct Referred final {
     RecordAt at{};
     // Its name for people; empty for one that is not there or has none.
     std::function<std::string(const std::string& list, bool byFile, std::string_view value)> titleOf{};
+};
+
+// For who can turn a chance into weights: a list that one is picked from by chance then has its chances to change.
+struct ChancesShown final {
+    struct Change final {
+        std::string list;
+        std::size_t row = 0;
+        std::vector<double> before; // each row's chance
+    };
+    struct Refused final {
+        std::string row;
+        double chance = 0;
+    };
+    // The one that was changed last, while nothing else was since.
+    std::optional<Change> last{};
+    // What was asked for and cannot be.
+    std::optional<Refused> refused{};
 };
 
 struct FieldsShown final {
@@ -41,6 +59,7 @@ struct FieldsShown final {
     std::string id{};
     std::string idField{};
     bool goes = false; // to what a reference names, when it is clicked
+    std::optional<ChancesShown> chances{}; // none: such a list has its weights
 };
 
 struct FieldEdits final {
@@ -48,6 +67,7 @@ struct FieldEdits final {
         Set = 1,
         AddRow,    // the member is the place after the list's last, or a list that is not there with this one row
         RemoveRow, // the member is the row
+        SetChance, // the member is the row, the value its chance, 0 to 1
     };
     struct Edit final {
         std::string member; // as a problem names it, "pools[0].entries[2].weight"
@@ -55,6 +75,8 @@ struct FieldEdits final {
         std::vector<std::optional<std::string>> values;
         // For who has more to do with a row than to set it.
         Act act = Act::Set;
+        // Of a chance: the row that alone gives or gets the difference, in place of what the last change did.
+        std::optional<std::size_t> payer{};
     };
     struct Reference final {
         std::string list;
@@ -79,6 +101,15 @@ struct FieldEdits final {
 // that differ are only shown. A field that does not belong where it is has a row only while it is there. A problem at no row
 // is said under them all.
 [[nodiscard]] FieldEdits DrawFields(const Speech& speech, const FieldsShown& shown);
+// One number or yes-or-no of a thing in a column of a table, at the column's right end: bold and over what the file has once
+// it is another. A number is shown to three decimals, and in full while it is changed. One that is not there is a line.
+struct CellShown final {
+    const Field& field;
+    std::string member; // "rules.magazine.capacity"
+    FieldsShown::Thing thing;
+    const Problems& problems;
+};
+[[nodiscard]] FieldEdits DrawCell(const Speech& speech, const CellShown& shown);
 // A place as the rows name it, "Pools 1 / Entries 3 / Weight"; what the fields do not have is as it is written.
 [[nodiscard]] std::string NameOfPlace(const Speech& speech, const std::vector<Field>& fields, const GYO::Engine::Json::Value& data, std::string_view member);
 // A member the editor does not know, which it keeps.

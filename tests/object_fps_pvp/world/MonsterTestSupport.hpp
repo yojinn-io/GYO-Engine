@@ -40,6 +40,13 @@ inline std::optional<PW::SceneContent> Read(const PW::GameContent& content, cons
     return PW::ParseScene(scene, content.kinds, PW::SceneTables{PW::ItemTables{content.weapons, content.items}, content.loot, content.monsterSpawns}, error);
 }
 
+// A content whose arenas have no surface to find a way on: its monsters go straight. The tests here put walls of their own,
+// and the shipped surface knows the shipped ones.
+inline PW::GameContent WithoutSurfaces(PW::GameContent content) {
+    for (auto& arena : content.arenas) arena.nav.reset();
+    return content;
+}
+
 inline std::uint64_t Ticks(const double seconds) { return object_fps_pvp::sim::TicksFor(seconds, static_cast<std::uint64_t>(kStep)); }
 
 inline constexpr Math::Vec3 kShooter{5.0F, 0.0F, 4.0F};

@@ -71,7 +71,7 @@ const PW::GameContent& Monsters() {
         std::string error;
         auto loaded = PW::LoadGameContent(folder.root.string(), error);
         REQUIRE_MESSAGE(loaded.has_value(), error);
-        PW::GameContent copy = *ShippedContent();
+        PW::GameContent copy = WithoutSurfaces(*ShippedContent());
         copy.characters = std::move(loaded->characters);
         copy.characterDigest = loaded->characterDigest;
         copy.monsterSpawns = std::move(loaded->monsterSpawns);
