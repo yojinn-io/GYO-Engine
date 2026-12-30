@@ -208,9 +208,9 @@ Base::Result<MoveOutcome, K::KernelError> Carry(MoveStep& step, ItemTree& own, c
     return MoveOutcome{std::nullopt, plan.left};
 }
 
-// An item of a tree as it is outside the World (CarriedOf's form). count: how many of a stack go (none: all).
-CarriedItem AsCarried(const ItemReads& reads, const ItemTree& tree, const HeldEntry& entry, const std::optional<std::uint32_t> count = std::nullopt) {
-    CarriedItem item{tree.DefinitionOf(entry.item)->id, tree.AllSlotsOf(entry.in)[entry.slot - 1].name, 0, count ? *count : entry.count.value_or(0), {}};
+// An item of a tree as it is outside the World (CarriedOf's form), a stack whole.
+CarriedItem AsCarried(const ItemReads& reads, const ItemTree& tree, const HeldEntry& entry) {
+    CarriedItem item{tree.DefinitionOf(entry.item)->id, tree.AllSlotsOf(entry.in)[entry.slot - 1].name, 0, entry.count.value_or(0), {}};
     if (const Magazine* magazine = reads.magazines.Get<Magazine>(entry.id)) item.rounds = magazine->rounds;
     for (std::uint32_t slot = 1; slot <= tree.AllSlotsOf(entry.id).size(); ++slot) {
         if (const HeldEntry* inside = tree.In(entry.id, slot)) item.contents.push_back(AsCarried(reads, tree, *inside));
@@ -241,7 +241,8 @@ MoveOutcome PutAway(MoveStep& step, const ItemReads& reads, const ItemTree& own,
     for (const ItemPart& part : parts) {
         const HeldEntry& entry = *own.Find(part.item);
         const std::optional<std::uint32_t> some = part.count != 0 && part.count < *entry.count ? std::optional(part.count) : std::nullopt;
-        outcome.back.push_back(AsCarried(reads, own, entry, some));
+        CarriedItem& gone = outcome.back.emplace_back(AsCarried(reads, own, entry));
+        if (some) gone.count = *some;
         step.itemStep.Remove(part.item, some);
     }
     return outcome;
