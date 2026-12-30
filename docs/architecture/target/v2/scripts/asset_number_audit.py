@@ -1,0 +1,475 @@
+#!/usr/bin/env python3
+"""The numbers of Object_PvP's models (research/asset-number-audit.zh-Hant.md): measures them, and judges reworked files.
+
+  python3 asset_number_audit.py summary                 every FBX: unit, size, scales, front, clips, paths left in it
+  python3 asset_number_audit.py numbers                 what the JSON says beside what the models say
+  python3 asset_number_audit.py hits NEW_ROOT           the 18 hit shapes on the reworked player, clip by clip
+  python3 asset_number_audit.py check NEW_ROOT [FILE]   the reworked files against the present ones; exit 1 on a fault
+  python3 asset_number_audit.py reader                  the reading proposed (fronts come out as +Z) against the present one
+
+NEW_ROOT holds the reworked files under the same relative paths as assets/object_fps_pvp. --old ROOT: compare with
+another root than the checkout's. --turned: the reworked files face Blender +Y instead of -Y. --ufbx DIR: the ufbx
+source (else the build's own _deps/ufbx-src, else $UFBX). Needs clang or cc; no Python package. Nothing is written into the
+repository. Files are read with the options of the engine's loader, so model space here is the game's.
+"""
+import argparse, concurrent.futures, glob, hashlib, json, math, os, re, subprocess, sys, tempfile
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+REPO = os.path.abspath(os.path.join(HERE, *[".."] * 5))
+ASSETS = os.path.join(REPO, "assets", "object_fps_pvp")
+PLAYER = "characters/player/models/Player_V20.fbx"
+UAL = "animations/ual_mannequin/UAL1_Standard.fbx"
+UAL2 = "animations/ual_mannequin/UAL2_Standard.fbx"
+BOX = "characters/player/animations/boxing_guard.fbx"
+BODY_HEIGHT = 1.8  # character.json, body.height
+
+# --- reading ---------------------------------------------------------------------------------------------------------
+
+def tool(ufbx, *flags):
+    """Builds asset_audit_dump.c once per source, in the temporary directory."""
+    found = [ufbx, os.environ.get("UFBX")]
+    top = subprocess.run(["git", "-C", REPO, "worktree", "list", "--porcelain"], capture_output=True, text=True).stdout
+    for tree in re.findall(r"^worktree (.+)$", top, re.M)[:1] + [REPO]:
+        found += glob.glob(os.path.join(tree, "build", "target", "_build", "*", "_deps", "ufbx-src"))
+    source = next((d for d in found if d and os.path.exists(os.path.join(d, "ufbx.c"))), None)
+    if not source: sys.exit("no ufbx source: give --ufbx DIR")
+    text = open(os.path.join(HERE, "asset_audit_dump.c"), "rb").read()
+    out = os.path.join(tempfile.gettempdir(), "gyo_asset_audit_" + hashlib.sha256(text + source.encode() + " ".join(flags).encode()).hexdigest()[:12])
+    if not os.path.exists(out):
+        made = f"{out}.{os.getpid()}"  # several checks may start at once
+        subprocess.run(["cc", "-O2", *flags, "-I", source, os.path.join(HERE, "asset_audit_dump.c"), os.path.join(source, "ufbx.c"), "-lm", "-o", made], check=True)
+        os.replace(made, out)
+    return out
+
+TOOL = None
+def load(path, *what):
+    return json.loads(subprocess.run([TOOL, path, *what], capture_output=True, check=True).stdout)
+
+def strings_left(path):
+    """Paths of somebody's machine in the file's bytes (compressed arrays are numbers, not text)."""
+    data = open(path, "rb").read()
+    found = re.findall(rb"(?:/Users/|/home/|/private/|[A-Z]:[\\/](?=[A-Za-z_]{3}))[ -~]{3,90}", data)
+    return sorted({f.decode("ascii", "replace") for f in found})
+
+# --- matrices: twelve numbers, column by column, as ufbx has them ------------------------------------------------------
+
+def qrot(q, v):
+    x, y, z, w = q
+    t = (2 * (y * v[2] - z * v[1]), 2 * (z * v[0] - x * v[2]), 2 * (x * v[1] - y * v[0]))
+    return (v[0] + w * t[0] + y * t[2] - z * t[1], v[1] + w * t[1] + z * t[0] - x * t[2], v[2] + w * t[2] + x * t[1] - y * t[0])
+def mat(t, q, s):
+    return [*qrot(q, (s[0], 0, 0)), *qrot(q, (0, s[1], 0)), *qrot(q, (0, 0, s[2])), *t]
+def mul(a, b):
+    out = []
+    for c in range(4):
+        x, y, z = b[c * 3:c * 3 + 3]
+        out += [a[i] * x + a[3 + i] * y + a[6 + i] * z + (a[9 + i] if c == 3 else 0.0) for i in range(3)]
+    return out
+def point(m, p): return [m[i] * p[0] + m[3 + i] * p[1] + m[6 + i] * p[2] + m[9 + i] for i in range(3)]
+def unit(v):
+    n = math.sqrt(sum(x * x for x in v)) or 1.0
+    return [x / n for x in v]
+def turn(m): return [*unit(m[0:3]), *unit(m[3:6]), *unit(m[6:9]), 0, 0, 0]
+def flip(m): return [m[0], m[3], m[6], m[1], m[4], m[7], m[2], m[5], m[8], 0, 0, 0]
+def inverse(m):
+    """Of a similarity."""
+    s2 = sum(x * x for x in m[0:3])
+    r = [x / s2 for x in flip(m)[:9]] + [0, 0, 0]
+    return r[:9] + [-x for x in point(r, m[9:])]
+def far(a, b): return math.dist(a, b)
+def angle(a, b):
+    """Degrees between two rotations."""
+    d = math.sqrt(sum((x - y) ** 2 for x, y in zip(turn(a)[:9], turn(b)[:9])))
+    return math.degrees(2 * math.asin(min(1.0, d / math.sqrt(8))))
+def rows(*r): return [r[j][i] for i in range(4) for j in range(3)]
+SWAP = rows([1, 0, 0, 0], [0, 0, 1, 0], [0, 1, 0, 0])
+def engine(m): return mul(mul(SWAP, m), SWAP)  # a Blender motion of the whole as the engine's model space has it now
+def in_blender(w):
+    """A node's world matrix in Blender, from the engine's: the reading mirrors a node's own Z axis."""
+    return mul(mul(SWAP, w), rows([1, 0, 0, 0], [0, 1, 0, 0], [0, 0, -1, 0]))
+def about_z(degrees, scale=1.0, lift=0.0):
+    c, s = (round(f(math.radians(degrees)), 12) * scale for f in (math.cos, math.sin))
+    return rows([c, -s, 0, 0], [s, c, 0, 0], [0, 0, scale, lift])
+
+def rest(d):
+    out = []
+    for n in d["nodes"]:
+        l = n["local"]
+        m = mat(l["t"], l["r"], l["s"])
+        out.append(m if n["parent"] < 0 else mul(out[n["parent"]], m))
+    return out
+def named(d): return {n["name"]: n["id"] for n in d["nodes"]}
+def box(d):
+    return [min(m["lo"][a] for m in d["meshes"]) for a in range(3)], [max(m["hi"][a] for m in d["meshes"]) for a in range(3)]
+def text(v, n=4): return "(" + ", ".join(f"{x:.{n}f}" for x in v) + ")"
+
+# --- the engine's Retarget (engine/modules/model/src/Retarget.cpp) -----------------------------------------------------
+
+class Body:
+    """A player's model with the numbers that make it 1.8 m: scale and floor (1 and 0 once the file is of real size)."""
+    def __init__(self, root):
+        self.d = load(os.path.join(root, PLAYER)); self.w = rest(self.d); self.n = named(self.d)
+        lo, hi = box(self.d)
+        self.height, self.floor = hi[1] - lo[1], lo[1]
+        self.scale = BODY_HEIGHT / self.height
+
+class Clips:
+    def __init__(self, root, names):
+        self.of = {}
+        for lib in {l for l, _ in names}:
+            d = load(os.path.join(root, lib), "--keys")
+            self.of[lib] = (d, rest(d), named(d), {c["name"]: c["frames"] for c in d["clips"]})
+
+def retarget(body, clips, lib, clip, k, step):
+    d, source, names, frames = clips.of[lib]
+    plan = []
+    for n in body.d["nodes"]:
+        l, p = n["local"], n["parent"]
+        L = mat(l["t"], l["r"], l["s"])
+        j = names.get(n["name"])
+        if p < 0 or j is None or n["kind"] == "mesh": plan.append((p, L, None)); continue
+        q = d["nodes"][j]["parent"]
+        across = mul(flip(turn(body.w[p])), turn(source[q]))
+        still = mul(inverse(source[q]), source[j])
+        plan.append((p, L, (j, q, across, still, mul(mul(flip(turn(still)), flip(across)), turn(L)))))
+    out = []
+    for F in frames[clip][::step]:
+        w = []
+        for p, L, moved in plan:
+            if moved:
+                j, q, across, still, after = moved
+                now = mul(inverse(F[q]), F[j])
+                R = mul(mul(across, turn(now)), after)
+                t = point(across, [a - b for a, b in zip(now[9:], still[9:])])
+                s = [math.sqrt(sum(x * x for x in L[c * 3:c * 3 + 3])) for c in range(3)]
+                L = [R[c * 3 + e] * s[c] for c in range(3) for e in range(3)] + [a + k * b for a, b in zip(L[9:], t)]
+            w.append(L if p < 0 else mul(w[p], L))
+        out.append(w)
+    return out
+
+def used():
+    """The clips the player's animation profile names."""
+    found = set()
+    def walk(o):
+        if isinstance(o, dict):
+            if "library" in o: found.add((UAL if "ual1" in o["library"] else BOX, o["clip"]))
+            for v in o.values(): walk(v)
+        elif isinstance(o, list):
+            for v in o: walk(v)
+    walk(json.load(open(os.path.join(ASSETS, "characters/player/animation_profile.json"))))
+    return sorted(found)
+
+SHAPES = json.load(open(os.path.join(ASSETS, "characters/player/hitbox.json")))["shapes"]
+def shape_ends(body, w, grow):
+    """Both ends of the hit shapes in metres, from the feet (PlaceHitShapes). grow: the offsets' factor in the file's units."""
+    out = []
+    for h in SHAPES:
+        for bone, offset in (("from", "offset"), ("to", "offset_to")):
+            p = point(w[body.n[h[bone]]], [x * grow for x in h[offset]])
+            out.append([body.scale * p[0], body.scale * (p[1] - body.floor), body.scale * p[2]])
+    return out
+
+def pelvis_ratio(body, clips, lib=UAL):
+    """Of the player's skeleton to that of the clips' file: each file has its own (1 where it is the player's)."""
+    _, source, names, _ = clips.of[lib]
+    return body.scale * (body.w[body.n["pelvis"]][10] - body.floor) / source[names["pelvis"]][10]
+
+# --- commands ----------------------------------------------------------------------------------------------------------
+
+def summary(old):
+    for f in sorted(glob.glob(os.path.join(old, "**", "*.fbx"), recursive=True)):
+        d = load(f)
+        print(os.path.relpath(f, old))
+        odd = [f"{n['name']} {n['local']['s'][0]:.4g}" for n in d["nodes"] if max(abs(s - 1) for s in n["local"]["s"]) > 1e-4]
+        print(f"  unit {d['raw']['unit_metres']:g} m, bones {sum(n['kind'] == 'bone' for n in d['nodes'])}, scales other than 1: {', '.join(odd) or 'none'}")
+        if d["meshes"]:
+            lo, hi = box(d)
+            print(f"  meshes {len(d['meshes'])}, size x y z {text([h - l for h, l in zip(hi, lo)])} m, lowest {lo[1]:.4f}")
+        w, n = rest(d), named(d)
+        if "ball_l" in n and "foot_l" in n:
+            print("  toes toward engine", "+Z" if w[n["ball_l"]][11] > w[n["foot_l"]][11] else "-Z")
+        if d["clips"]: print(f"  clips {len(d['clips'])}")
+        # counted, not shown: what they say is somebody's
+        print(f"  machine paths {len(strings_left(f))}")
+
+def numbers(old):
+    body, clips = Body(old), Clips(old, used())
+    p = json.load(open(os.path.join(ASSETS, "characters/player/presentation.json")))
+    print(f"player: {body.height:.5f} high, lowest {body.floor:.4f}; drawn times {body.scale:.6f}")
+    eye = [m for m in body.d["meshes"] if body.d["nodes"][m["node"]]["name"].startswith("Face pupil")]
+    print("eyes at", ", ".join(f"{body.scale * ((m['lo'][1] + m['hi'][1]) / 2 - body.floor):.4f} m" for m in eye))
+    print(f"translation scale in metres: now {0.3125 * body.scale:.5f}, by the pelvis' height {pelvis_ratio(body, clips):.5f}")
+    # On the player, in metres. Only a foot on the ground tells the speed: a jog is in the air most of the time, and there
+    # the lower foot moves as it likes. On the ground: the ball within `near` of the lowest it gets in the clip.
+    for key, clip in (("walk", "Armature|Walk_Loop"), ("jog", "Armature|Jog_Fwd_Loop")):
+        F, found = retarget(body, clips, UAL, clip, 0.3125, 1), []
+        at = lambda w, foot: [body.scale * x for x in w[body.n[foot]][9:]]
+        steps = [(*min((at(a, foot)[1], foot) for foot in ("ball_l", "ball_r")), a, b) for a, b in zip(F, F[1:])]
+        low = min(x[0] for x in steps)
+        for near in (0.02, 0.05, 0.08):
+            v = sorted(abs(at(b, foot)[2] - at(a, foot)[2]) * 60 for h, foot, a, b in steps if h < low + near)
+            found.append(f"{v[len(v) // 2]:.2f} ({len(v)} of {len(steps)} frames, within {near * 1000:.0f} mm)")
+        print(f"{key}: the foot on the ground goes back at {', '.join(found)} m/s; the JSON says {p['locomotion'][key]['native_speed']}")
+    grip = json.load(open(os.path.join(ASSETS, "weapons/patchwood_ak/world/character.json")))["grip"]
+    for name, clip in (("up", "Armature|Pistol_Aim_Up"), ("down", "Armature|Pistol_Aim_Down")):
+        w = retarget(body, clips, UAL, clip, 0.3125, 10 ** 6)[0]
+        barrel = unit(mul(w[body.n["hand_r"]], mat(grip["translation"], grip["rotation_xyzw"], (1, 1, 1)))[0:3])
+        print(f"aim {name}: the barrel is at {math.degrees(math.asin(barrel[1])):.2f} degrees; the JSON says {math.degrees(p['aim'][name + '_pitch_radians']):.2f}")
+
+def hit_errors(a_root, b_root, factor_of):
+    names = used()
+    old, was = Body(a_root), Clips(a_root, names)
+    new, now = (old, was) if a_root == b_root else (Body(b_root), Clips(b_root, names))
+    k = {lib: factor_of(new, now, lib) for lib in {l for l, _ in names}}
+    around = rows([-1, 0, 0, 0], [0, 1, 0, 0], [0, 0, -1, 0])
+    # the reworked files may face the other way in today's model space: the shapes are compared in the body's own front
+    way = lambda b: b.w[b.n["ball_l"]][11] > b.w[b.n["foot_l"]][11]
+    same = way(old) == way(new)
+    worst = {}
+    for lib, clip in names:
+        a, b = retarget(old, was, lib, clip, 0.3125, 2), retarget(new, now, lib, clip, k[lib] / new.scale, 2)
+        e = 0.0
+        for x, y in zip(a, b):
+            for p, q in zip(shape_ends(old, x, 1.0), shape_ends(new, y, old.scale / new.scale)):
+                e = max(e, far(p, q if same else point(around, q)))
+        worst[clip.split("|")[1]] = e * 1000
+    return k, worst
+
+def hits(old, new):
+    fine = False
+    kept = 0.3125 * Body(old).scale
+    for name, factor in (("the present factor", lambda b, c, l: kept), ("by the pelvis' height", pelvis_ratio), ("1", lambda b, c, l: 1.0)):
+        k, worst = hit_errors(old, new, factor)
+        order = sorted(worst.items(), key=lambda x: -x[1])
+        print(f"translation scale {', '.join(f'{x:.5f}' for x in k.values())} ({name}): worst {order[0][1]:.3f} mm;", ", ".join(f"{c} {e:.2f}" for c, e in order[:5]))
+        if name == "by the pelvis' height": fine = order[0][1] <= 0.1
+    return fine
+
+# What each reworked file is, from the present one: the map in Blender coordinates, and the points it gains
+# (parent, position, ahead, up; None: reported, not judged).
+AK_CLIPS = rows([0.1961628, 0.9802870, -0.0236112, -0.3040930], [-0.9732623, 0.1975786, 0.1171458, -0.3162100], [0.1195015, 0.0000003, 0.9928340, -0.2853690])
+MARK_CLIPS = rows([1, 0, 0, -0.0694761], [0, 0.9897476, 0.1428276, -0.7157580], [0, -0.1428276, 0.9897476, -1.6636505])
+SAME = about_z(0)
+FRONT, RIGHT, UP = (0, -1, 0), (1, 0, 0), (0, 0, 1)
+HAND = rows([-0.021719, 0.982384, -0.185608, -0.745938], [0.04675, -0.18445, -0.981729, 0.082466], [-0.99867, -0.03, -0.04192, 1.380357])
+def orders():
+    v = "weapons/{}/viewmodel/animations/{}.fbx"
+    out = {
+        "weapons/patchwood_ak/world/models/Patchwood_AK_TPS.fbx": (about_z(-90), {"grip": ("Patchwood AK", (0, 0.0175, -0.045), FRONT, UP), "muzzle": ("Patchwood AK", (0, -0.6341, 0.0997), FRONT, UP)}),
+        "weapons/nailer_v2/world/models/Nailer_TPS.fbx": (about_z(0, 0.34881249), {"grip": ("Nailer2_World_LOD0", (0, 0.104, 0.115), FRONT, UP), "muzzle": ("Nailer2_World_LOD0", (0, -0.156, 0.269), FRONT, UP)}),
+        "weapons/patchwood_ak/viewmodel/models/Patchwood_AK_FPS.fbx": (SAME, {"grip": ("Patchwood AK", (-0.0175, 0, -0.045), RIGHT, UP), "muzzle": ("Patchwood AK", (0.6341, 0, 0.0997), RIGHT, UP)}),
+        "weapons/nailer_v2/viewmodel/models/Nailer_FPS.fbx": (SAME, {"grip": ("main_j", None, None, None), "muzzle": ("main_j", None, None, None)}),
+        "characters/player/arms/models/Arms.fbx": (SAME, {}),
+        "characters/player/arms/models/Punch_Arms_FPS.fbx": (SAME, {}),
+        PLAYER: (None, {"weapon_r": ("hand_r", tuple(HAND[9:]), tuple(-x for x in HAND[3:6]), tuple(HAND[6:9]))}),
+        BOX: (None, {}), UAL: (None, {}), UAL2: (None, {}),
+    }
+    for f in glob.glob(os.path.join(ASSETS, "weapons", "*", "viewmodel", "animations", "*.fbx")):
+        out[os.path.relpath(f, ASSETS).replace(os.sep, "/")] = (AK_CLIPS if "patchwood_ak" in f else MARK_CLIPS, {})
+    return out
+
+def judge(old_root, new_root, f, turned):
+    move, gains = orders()[f]
+    if f in (BOX, UAL, UAL2): return judge_baked(old_root, new_root, f, turned)
+    is_clip = "/animations/" in "/" + f
+    a, b = (load(os.path.join(r, f), "--keys" if is_clip else "--vertices") for r in (old_root, new_root))
+    faults, notes = [], []
+    def limit(what, value, most, how="mm"):
+        (faults if not value <= most else notes).append(f"{what}: {value:.4f} {how} (at most {most:g})")
+    if move is None:
+        lo, hi = box(a); k = BODY_HEIGHT / (hi[1] - lo[1]); move = about_z(180, k, -lo[1] * k)
+        l, h = box(b)
+        limit("height from 1.8 m", abs(h[1] - l[1] - BODY_HEIGHT) * 1000, 1); limit("lowest point from 0", abs(l[1]) * 1000, 1)
+    # A viewmodel's part files stay as they are whichever way a file faces; everything with a front of its own turns.
+    if turned and move is not SAME: move = mul(about_z(180), move)
+    T = engine(move)
+
+    if abs(b["raw"]["unit_metres"] - 1) > 1e-6: faults.append(f"unit {b['raw']['unit_metres']:g} m, not 1")
+    for kind, nodes in (("", b["nodes"]), ("written ", b["raw"]["nodes"])):
+        odd = [n["name"] for n in nodes if max(abs(s - 1) for s in n["local"]["s"]) > 1e-4]
+        if odd: faults.append(f"{kind}scale other than 1: {odd[:6]}")
+    parent = lambda d: {n["name"]: d["nodes"][n["parent"]]["name"] if n["parent"] >= 0 else None for n in d["nodes"]}
+    pa, pb = parent(a), parent(b)
+    meshes = {n["name"] for n in a["nodes"] if n["kind"] == "mesh"}
+    lost = [n for n in pa if n not in pb and not (is_clip and n in meshes)]
+    if lost: faults.append(f"nodes gone: {lost[:6]}")
+    more = [n for n in pb if n not in pa and n not in gains]
+    if more: faults.append(f"nodes nobody asked for: {more[:6]}")
+    moved = [n for n in pa if n in pb and pa[n] != pb[n]]
+    if moved: faults.append(f"other parents: {moved[:6]}")
+    if [n["name"] for n in a["nodes"] if n["kind"] == "bone"] != [n["name"] for n in b["nodes"] if n["kind"] == "bone"]: faults.append("the bones' order changed")
+    if is_clip and b["meshes"]: faults.append(f"{len(b['meshes'])} meshes in a file of clips")
+    if not is_clip and b["clips"] and not a["clips"]: faults.append(f"{len(b['clips'])} clips in a model")
+    if any(t["embedded"] for t in b["textures"]): faults.append("a texture inside the file")
+    if not is_clip and sorted(t["relative"] for t in a["textures"]) != sorted(t["relative"] for t in b["textures"]): faults.append(f"textures: {[t['relative'] for t in b['textures']]}")
+    left = strings_left(os.path.join(new_root, f))
+    if left: faults.append(f"{len(left)} machine paths left")
+
+    na, nb, wa, wb = named(a), named(b), rest(a), rest(b)
+    holders = {n["parent"] for n in a["nodes"] if n["kind"] == "bone" and a["nodes"][n["parent"]]["kind"] != "bone"}
+    kept = [(na[n], nb[n]) for n in na if n in nb and n not in meshes and na[n] not in holders and pa[n] is not None]
+    if kept:
+        want = {i: mul(T, wa[i]) for i, _ in kept}
+        limit("bones and points at rest", max(far(want[i][9:], wb[j][9:]) for i, j in kept) * 1000, 0.1)
+        by = max(angle(want[i], wb[j]) for i, j in kept)
+        if is_clip or any(n["kind"] == "bone" for n in a["nodes"]) or move is SAME: limit("... turned", by, 0.05, "degrees")
+    if not is_clip:
+        ma, mb = ({d["nodes"][m["node"]]["name"]: m for m in d["meshes"]} for d in (a, b))
+        if set(ma) != set(mb): faults.append(f"meshes: {sorted(set(ma) ^ set(mb))[:6]}")
+        worst = turned_by = uv = share = 0.0
+        name_of = lambda d, held: {d["nodes"][j]["name"]: w for j, w in held if j >= 0}
+        for n in set(ma) & set(mb):
+            x, y = ma[n], mb[n]
+            if x["materials"] != y["materials"]: faults.append(f"{n}: materials {y['materials']}")
+            if (x["vertices"], len(x["corners"])) != (y["vertices"], len(y["corners"])):
+                faults.append(f"{n}: {x['vertices']} vertices became {y['vertices']}"); continue
+            for p, q in zip(x["points"], y["points"]):
+                worst = max(worst, far(point(T, p[:3]), q[:3]))
+                g, h = name_of(a, p[4]), name_of(b, q[4])
+                share = max([share] + [abs(g.get(j, 0) - h.get(j, 0)) for j in {*g, *h}])
+            for p, q in zip(x["corners"], y["corners"]):
+                uv = max(uv, abs(p[1] - q[1]), abs(p[2] - q[2]))
+                turned_by = max(turned_by, far(unit(point(turn(T), p[3:6])), q[3:6]))
+        limit("vertices", worst * 1000, 0.1); limit("weights", share, 0.002, ""); limit("texture coordinates", uv, 1e-4, "")
+        limit("normals", math.degrees(turned_by), 1, "degrees")
+    ca, cb = ({c["name"]: c for c in d["clips"]} for d in (a, b))
+    if set(ca) != set(cb): faults.append(f"clips: {sorted(set(ca) ^ set(cb))[:6]}")
+    if is_clip:
+        at = by = length = 0.0; where = ""
+        for c in set(ca) & set(cb):
+            length = max(length, abs(ca[c]["seconds"] - cb[c]["seconds"]))
+            for k, (F, G) in enumerate(zip(ca[c]["frames"], cb[c]["frames"])):
+                for i, j in kept:
+                    m = mul(T, F[i]); e = far(m[9:], G[j][9:])
+                    if e > at: at, where = e, f" ({c}, frame {k}, {a['nodes'][i]['name']})"
+                    by = max(by, angle(m, G[j]))
+        limit("clip length", length, 1e-3, "s"); limit("every frame" + where, at * 1000, 0.1); limit("... turned", by, 0.05, "degrees")
+    for n, (under, where, ahead, up) in gains.items():
+        if n not in nb: faults.append(f"no {n}"); continue
+        if pb[n] != under: faults.append(f"{n} under {pb[n]}, not {under}")
+        m = in_blender(wb[nb[n]])
+        here, front, top = m[9:], [-x for x in unit(m[3:6])], unit(m[6:9])
+        if where is None: notes.append(f"{n} at {text(here)}, ahead {text(front)}, up {text(top)}"); continue
+        if turned and move is not SAME:
+            half = about_z(180); where, ahead, up = (point(half, v) for v in (where, ahead, up))
+        limit(f"{n} at {text(here)}", far(here, where) * 1000, 1)
+        limit(f"{n}'s axes", max(math.degrees(far(front, unit(ahead))), math.degrees(far(top, unit(up)))), 0.1, "degrees")
+    return faults, notes
+
+def judge_baked(old_root, new_root, f, turned):
+    """A library's clips baked onto the reworked player's skeleton: every bone where the game puts it today."""
+    global TOOL
+    faults, notes = [], []
+    def limit(what, value, most, how="mm"):
+        (faults if not value <= most else notes).append(f"{what}: {value:.4f} {how} (at most {most:g})")
+    path = os.path.join(new_root, f)
+    old, b = Body(old_root), load(path, "--keys")
+    clips = Clips(old_root, [(f, None)])
+    a, _, theirs, frames = clips.of[f]
+    if abs(b["raw"]["unit_metres"] - 1) > 1e-6: faults.append(f"unit {b['raw']['unit_metres']:g} m, not 1")
+    odd = [n["name"] for d in (b["nodes"], b["raw"]["nodes"]) for n in d if max(abs(s - 1) for s in n["local"]["s"]) > 1e-4]
+    if odd: faults.append(f"scale other than 1: {odd[:6]}")
+    if b["meshes"]: faults.append(f"{len(b['meshes'])} meshes in a file of clips")
+    left = strings_left(path)
+    if left: faults.append(f"{len(left)} machine paths left")
+    nb, wb = named(b), rest(b)
+    bones = [n["name"] for n in old.d["nodes"] if n["kind"] == "bone"]
+    if [n["name"] for n in b["nodes"] if n["kind"] == "bone"] != bones: faults.append("not the player's bones in the player's order"); return faults, notes
+    above = lambda d, n: d["nodes"][d["nodes"][named(d)[n]]["parent"]]["name"]
+    if any(above(old.d, n) != above(b, n) for n in bones): faults.append("other parents")
+    k = old.scale
+    T = engine(mul(about_z(180) if turned else SAME, about_z(180, k, -old.floor * k)))
+    limit("the pose at rest is the player's", max(far(point(T, old.w[old.n[n]][9:]), wb[nb[n]][9:]) for n in bones) * 1000, 0.1)
+    limit("... turned", max(angle(mul(T, old.w[old.n[n]]), wb[nb[n]]) for n in bones), 0.05, "degrees")
+    ca, cb = ({c["name"]: c for c in d["clips"]} for d in (a, b))
+    if set(ca) != set(cb): faults.append(f"clips: {sorted(set(ca) ^ set(cb))[:6]}")
+    names = sorted(set(ca) & set(cb))
+    if names: limit("clip length", max(abs(ca[c]["seconds"] - cb[c]["seconds"]) for c in names), 1e-3, "s")
+    # As strict as AnimationBaselineTests (0.05 mm, 0.01 degrees), which also samples between the 60ths of a second.
+    def compare(what, clips, cb):
+        at = by = 0.0; where = ""
+        for c in names:
+            for i, w in enumerate(retarget(old, clips, f, c, 0.3125, 1)):
+                if i >= len(cb[c]["frames"]): break
+                G = cb[c]["frames"][i]
+                for n in bones:
+                    m = mul(T, w[old.n[n]]); e = far(m[9:], G[nb[n]][9:])
+                    if e > at: at, where = e, f" ({c}, frame {i}, {n})"
+                    by = max(by, angle(m, G[nb[n]]))
+        limit(what + where, at * 1000, 0.05); limit("... turned", by, 0.01, "degrees")
+    compare("every frame", clips, cb)
+    whole = TOOL
+    try:
+        TOOL = tool(None, "-DBETWEEN=0.37")
+        compare("between the frames", Clips(old_root, [(f, None)]), {c["name"]: c for c in load(path, "--keys")["clips"]})
+    finally:
+        TOOL = whole
+    return faults, notes
+
+def reader(old, ufbx):
+    """The proposed reading is the present one turned half round, and nothing else: no left for right, no face turned over."""
+    global TOOL
+    now, ahead = TOOL, tool(ufbx, "-DFRONT_AHEAD")
+    half = rows([-1, 0, 0, 0], [0, 1, 0, 0], [0, 0, -1, 0])
+    own = half  # what it does to a node's own axes
+    fine = True
+    for f in sorted(glob.glob(os.path.join(old, "**", "*.fbx"), recursive=True)):
+        TOOL = now; a = load(f, "--vertices"); TOOL = ahead; b = load(f, "--vertices")
+        TOOL = now
+        wa, wb = rest(a), rest(b)
+        place = max(far(point(half, p[9:]), q[9:]) for p, q in zip(wa, wb)) * 1000
+        axes = max(angle(mul(mul(half, p), own), q) for p, q in zip(wa, wb))
+        vertex = normal = uv = 0.0; faces = over = differ = 0
+        for x, y in zip(a["meshes"], b["meshes"]):
+            P, Q = x["points"], y["points"]
+            vertex = max([vertex] + [far(point(half, p[:3]), q[:3]) * 1000 for p, q in zip(P, Q)])
+            for p, q in zip(x["corners"], y["corners"]):
+                normal = max(normal, far(point(half, p[3:6]), q[3:6])); uv = max(uv, abs(p[1] - q[1]), abs(p[2] - q[2])); differ += p[0] != q[0]
+            at = 0
+            for size in x["faces"]:
+                side = []
+                for M, C in ((P, x["corners"]), (Q, y["corners"])):
+                    c = C[at:at + size]; u, v, w = (M[c[i][0]][:3] for i in range(3))
+                    g, h = [s - t for s, t in zip(v, u)], [s - t for s, t in zip(w, u)]
+                    cross = [g[1] * h[2] - g[2] * h[1], g[2] * h[0] - g[0] * h[2], g[0] * h[1] - g[1] * h[0]]
+                    side.append(sum(s * t for s, t in zip(cross, c[0][3:6])))
+                at += size; faces += 1; over += (side[0] > 0) != (side[1] > 0) and max(map(abs, side)) > 1e-9
+        good = place < 0.01 and axes < 0.01 and vertex < 0.01 and normal < 1e-3 and uv < 1e-6 and not over and not differ
+        fine = fine and good
+        print(f"{'OK' if good else 'NG'}  {os.path.relpath(f, old)}: nodes {place:.4f} mm, their axes {axes:.4f} degrees, vertices {vertex:.4f} mm, normals {normal:.5f}, "
+              f"texture coordinates {uv:.6f}; of {faces} faces {over} turned over")
+    return fine
+
+def check(old, new, only, turned):
+    files = [f for f in orders() if (not only or only in f) and os.path.exists(os.path.join(new, f))]
+    if not files: sys.exit(f"none of the files asked for is under {new}")
+    fine = True
+    with concurrent.futures.ProcessPoolExecutor(max_workers=4) as pool:
+        for f, (faults, notes) in zip(files, pool.map(judge, *zip(*[(old, new, f, turned) for f in files]))):
+            print(("NG  " if faults else "OK  ") + f)
+            for x in faults: print("    NG", x)
+            for x in notes: print("      ", x)
+            fine = fine and not faults
+    missing = [f for f in orders() if f not in files]
+    if missing and not only: print("not handed in:", *missing, sep="\n    ")
+    return fine
+
+def main():
+    global TOOL
+    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    p.add_argument("command", choices=["summary", "numbers", "hits", "check", "reader"])
+    p.add_argument("new", nargs="?"); p.add_argument("only", nargs="?")
+    p.add_argument("--old", default=ASSETS); p.add_argument("--ufbx"); p.add_argument("--turned", action="store_true")
+    a = p.parse_args()
+    if a.ufbx: os.environ["UFBX"] = a.ufbx  # for the worker processes too
+    TOOL = os.environ["GYO_ASSET_AUDIT_TOOL"] = tool(None)
+    if a.command in ("hits", "check") and not a.new: p.error("needs NEW_ROOT")
+    if a.command == "summary": summary(a.old)
+    elif a.command == "numbers": numbers(a.old)
+    elif a.command == "reader": return 0 if reader(a.old, a.ufbx) else 1
+    elif a.command == "hits": return 0 if hits(a.old, a.new) else 1
+    else: return 0 if check(a.old, a.new, a.only, a.turned) else 1
+    return 0
+
+TOOL = os.environ.get("GYO_ASSET_AUDIT_TOOL")  # a worker process starts with it
+if __name__ == "__main__": sys.exit(main())
