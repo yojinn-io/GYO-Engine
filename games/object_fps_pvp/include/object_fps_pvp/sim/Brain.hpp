@@ -67,7 +67,7 @@ enum class BrainConditionKind : std::uint8_t {
     NoTarget,
     // It sees it, and between the two bodies are at most value metres over the ground.
     TargetWithin,
-    // It sees it, attack may begin again, and it is where that would go (sim::Aimed), however far.
+    // attack may begin now: its cooldown is over, and there is somebody to aim it at (world::ReadyAttacks).
     AttackReady,
     // Since it last thought.
     Heard,
