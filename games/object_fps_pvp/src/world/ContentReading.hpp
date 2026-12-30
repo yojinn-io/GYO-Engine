@@ -102,11 +102,11 @@ struct MonsterSpawnsRead final {
     std::vector<MonsterSpawn> spawns;
     std::vector<UnreadRecord> unread;
 };
-// spawns/spawns.json and the files it lists. One whose loot table did not read waits for it, and the others are read;
-// nullopt with error naming the file and what was wrong: anything else that keeps one from being read, or two of one id.
-[[nodiscard]] std::optional<MonsterSpawnsRead> ReadMonsterSpawns(ContentReading& reading, const character::CharacterTable& characters,
-                                                                 std::span<const sim::Brain> brains, std::span<const LootTable> loot,
-                                                                 std::span<const UnreadRecord> unreadLoot, std::string& error);
+// spawns/spawns.json and the files it lists: each of them, whatever the others are. One whose loot table did not read
+// waits for it.
+[[nodiscard]] MonsterSpawnsRead ReadMonsterSpawns(ContentReading& reading, const character::CharacterTable& characters,
+                                                  std::span<const sim::Brain> brains, std::span<const LootTable> loot,
+                                                  std::span<const UnreadRecord> unreadLoot);
 // merchants/merchants.json and the merchants it lists: each of them, whatever the others are.
 [[nodiscard]] MerchantContent ReadMerchants(ContentReading& reading, const ItemTables& tables, sim::LineTexts& lines);
 // Every line a merchant says; what is wrong with the first that has another text already.

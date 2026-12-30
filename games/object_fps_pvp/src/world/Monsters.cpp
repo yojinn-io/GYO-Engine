@@ -165,8 +165,8 @@ const FieldTable<PointFields>& PointTable() {
                                                      .Reference("spawn", &PointFields::spawn, {"モンスターの種類", "Monster"}, MonsterSpawnList(), &ReadSpawn)
                                                      .Group("respawn", &PointFields::respawn, {"再出現", "Respawn"}, RespawnTable())
                                                      .Rule("respawn",
-                                                           {"このモンスターのドロップには消えるまでの時間がないので、再出現できません",
-                                                            "This monster's loot has no time to go, so it cannot come again"},
+                                                           {"このモンスターのドロップは消えないので、再出現できません。データの「モンスター」で「消えるまでの時間」を入れるか、この「再出現」をなくしてください",
+                                                            "What this monster leaves never goes, so it cannot come again: give its monster in the data a time to go, or take this out"},
                                                            &LootThatStays);
     return table;
 }

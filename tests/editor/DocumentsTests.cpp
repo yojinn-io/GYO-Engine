@@ -429,6 +429,41 @@ TEST_CASE("an id that was mistyped and saved is put right: a copy under the righ
     CHECK(again.documents.LastIn("items/items.json").empty());
 }
 
+#ifdef GYO_EDITOR_GAME_DESCRIPTION
+TEST_CASE("a monster of the shipped game is copied, changed and removed, and the editor finds nothing wrong on the way") {
+    // Nothing is saved, so the game's files stay as they are.
+    const auto folder = fs::path(GYO_EDITOR_GAME_DESCRIPTION).parent_path().parent_path();
+    Session session = Need(OpenSession(Utf8(folder), Utf8(WorkFolder("documents-monster")), &PlanSave));
+    Documents& open = session.documents;
+    const auto* const monsters = open.All().Of("monster_spawns");
+    REQUIRE((monsters != nullptr && !monsters->empty()));
+    const std::string first = monsters->front().id;
+    const std::size_t count = monsters->size();
+    const std::string path = Copied(session, "monster_spawns", first, "copied_one");
+    CHECK(path == "spawns/copied_one.json");
+    const std::string table = open.All().Of("loot_tables")->front().id;
+    REQUIRE(open.Set(path, "loot", R"({"table": ")" + table + R"(", "to": "ground", "seconds": 5})").has_value());
+    REQUIRE(open.Set(path, "loot.seconds", "2.5").has_value());
+    REQUIRE(open.Set(path, "brain", "null").has_value());
+    // Whose body it is is only shown.
+    CHECK_FALSE(open.Set(path, "character", "\"player\"").has_value());
+    const auto wrong = [&] {
+        const Problems all = open.Check();
+        return std::ranges::count_if(all, [&](const Problem& one) { return one.path == path; });
+    };
+    CHECK(wrong() == 0);
+    for (const auto& [member, value] : {std::pair{"loot.seconds", "0"}, {"loot.table", "\"nobody_s\""}, {"loot.to", "\"sky\""}, {"brain", "\"nobody_s\""}}) {
+        CAPTURE(member);
+        REQUIRE(open.Set(path, member, value).has_value());
+        CHECK(wrong() == 1);
+        REQUIRE(open.Undo(path));
+    }
+    REQUIRE(open.Remove(Need(open.Find("monster_spawns", "copied_one"))).has_value());
+    CHECK(open.All().Of("monster_spawns")->size() == count);
+    CHECK_FALSE(open.Find("monster_spawns", "copied_one").has_value());
+}
+#endif
+
 TEST_CASE("a copy has its own id and lines, and is refused where there is one") {
     const DataGame project("documents-copy-id");
     Session session = project.Open();
