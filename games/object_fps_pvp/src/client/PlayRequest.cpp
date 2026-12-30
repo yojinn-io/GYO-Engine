@@ -139,7 +139,7 @@ std::optional<ScreenChange> EnterPlay(const world::GameContent& game, const Play
     }
     auto entered = EnterSoloLeg(game, game.expeditions[played->expedition], played->leg, savePath);
     if (!entered) {
-        error = SaveText(entered.error());
+        error = Base::Describe(entered.error());
         return std::nullopt;
     }
     entered->play = request;
@@ -165,7 +165,7 @@ Base::Result<ToolProfile, SaveFailure> PrepareToolProfile(const std::string& pla
     if (auto own = ReadSave(SavePath(place + "/" + std::string(profile)))) {
         save.body.items = std::move(own->body.items);
     } else {
-        made.problem = SaveText(own.error());
+        made.problem = Base::Describe(own.error());
     }
     if (auto written = WriteSave(SavePath(made.directory), save); !written) return Base::Err(std::move(written).error());
     return made;

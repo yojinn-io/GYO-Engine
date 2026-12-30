@@ -47,8 +47,9 @@ sim::EntryRules SoloEntryRules(const world::GameContent& game, const std::size_t
     return game.RulesOf(world::WorldEnd::Local, game.rules.solo, stage).tables.entry;
 }
 
-std::string PickedMapText(const std::vector<ExpeditionChoice>& maps, const std::size_t at) {
-    return maps[at].name.empty() ? std::to_string(at + 1) + " / " + std::to_string(maps.size()) : maps[at].name;
+std::string PickedMapText(const present::UiLines& lines, const std::vector<ExpeditionChoice>& maps, const std::size_t at) {
+    if (!maps[at].name.empty()) return maps[at].name;
+    return present::Tell(lines, present::UiLine::MapUnnamed, {{"at", std::to_string(at + 1)}, {"count", std::to_string(maps.size())}});
 }
 
 std::string ArenaName(const std::vector<ExpeditionChoice>& maps, const std::string_view played, const std::string_view arena) {

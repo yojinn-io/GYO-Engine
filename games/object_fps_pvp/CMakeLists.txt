@@ -134,6 +134,7 @@ gyo_game_add_library(world OUT_TARGET object_fps_pvp_world
     src/world/MonsterMind.cpp
     src/world/MonsterSpawns.cpp
     src/world/MonsterStrike.cpp
+    src/world/MonsterParts.cpp
     src/world/Monsters.cpp
     src/world/MoveItems.cpp
     src/world/WearItems.cpp
@@ -141,6 +142,7 @@ gyo_game_add_library(world OUT_TARGET object_fps_pvp_world
     src/world/ItemRequests.cpp
     src/world/SceneKinds.cpp
     src/world/Effects.cpp
+    src/world/UseItems.cpp
     src/world/Expeditions.cpp
     src/world/Rules.cpp
     src/world/Interaction.cpp

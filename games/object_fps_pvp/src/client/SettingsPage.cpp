@@ -5,6 +5,7 @@
 #include "gyo/GameConfig.hpp"
 
 #include "object_fps_pvp/client/NamedKey.hpp"
+#include "object_fps_pvp/present/UiLines.hpp"
 
 #include "engine/asset/AssetStore.hpp"
 #include "engine/base/Log.hpp"
@@ -33,13 +34,14 @@ namespace Ui = GYO::Engine::Ui;
 namespace W = GYO::Engine::Window;
 namespace WA = GYO::Engine::WorldAsset;
 
+using present::Tell;
+using present::UiLine;
+
 namespace {
 
 struct CloseUnshownSettingsSystem final {
     static constexpr std::string_view kName = "object_fps_pvp.CloseUnshownSettings";
 };
-
-constexpr std::string_view kInvitation = "変更したら「適用」を押してください";
 
 // ---- The table of the settings: each tab's rows, from the top.
 
@@ -64,9 +66,9 @@ enum class RowKind : std::uint8_t {
 };
 
 struct SettingsRow final {
-    std::string_view name;
+    UiLine name;
     RowKind kind;
-    std::string (*words)(const ClientSettings&);
+    std::string (*words)(const present::UiLines&, const ClientSettings&);
     // The value before (-1) or the next (+1); a slider's are its range's steps.
     void (*turn)(ClientSettings&, int direction);
     void (*restore)(ClientSettings& to, const ClientSettings& defaults);
@@ -82,8 +84,8 @@ void Restore(ClientSettings& to, const ClientSettings& defaults) {
     to.*Member = defaults.*Member;
 }
 template <auto Member>
-std::string OnOrOff(const ClientSettings& settings) {
-    return settings.*Member ? "オン" : "オフ";
+std::string OnOrOff(const present::UiLines& lines, const ClientSettings& settings) {
+    return Tell(lines, settings.*Member ? UiLine::SettingsOn : UiLine::SettingsOff);
 }
 
 bool Borderless(const ClientSettings& settings) { return settings.window == W::WindowMode::BorderlessFullscreen; }
@@ -95,51 +97,63 @@ std::string Printed(const char* const format, const double value) {
     return std::string(text.data());
 }
 template <auto Member>
-std::string Percent(const ClientSettings& settings) {
+std::string Percent(const present::UiLines&, const ClientSettings& settings) {
     return Printed("%.0f%%", settings.*Member * 100.0);
 }
 template <auto Member>
-std::string Hundredths(const ClientSettings& settings) {
+std::string Hundredths(const present::UiLines&, const ClientSettings& settings) {
     return Printed("%.2f", settings.*Member);
 }
 
 // A row of a number, and one of a switch with the arrows: each of one setting.
 template <auto Member>
-constexpr SettingsRow SliderRow(const std::string_view name, std::string (*const words)(const ClientSettings&), const double minimum,
-                                const double maximum, const double step) {
+constexpr SettingsRow SliderRow(const UiLine name, std::string (*const words)(const present::UiLines&, const ClientSettings&),
+                                const double minimum, const double maximum, const double step) {
     return {name, RowKind::Slider, words, nullptr, &Restore<Member>, Range{Member, minimum, maximum, step}};
 }
 template <auto Member>
-constexpr SettingsRow OnOffRow(const std::string_view name) {
+constexpr SettingsRow OnOffRow(const UiLine name) {
     return {name, RowKind::Choice, &OnOrOff<Member>, &Flip<Member>, &Restore<Member>};
 }
 
 constexpr std::array kDisplay{
-    SettingsRow{"表示モード", RowKind::Choice, [](const ClientSettings& s) { return std::string(Borderless(s) ? "全画面（枠なし）" : "ウィンドウ"); },
+    SettingsRow{UiLine::SettingsDisplayMode, RowKind::Choice,
+                [](const present::UiLines& lines, const ClientSettings& s) {
+                    return Tell(lines, Borderless(s) ? UiLine::SettingsDisplayModeBorderless : UiLine::SettingsDisplayModeWindowed);
+                },
                 [](ClientSettings& s, int) { s.window = Borderless(s) ? W::WindowMode::Windowed : W::WindowMode::BorderlessFullscreen; },
                 &Restore<&ClientSettings::window>},
     // Fullscreen takes the screen's size: the size chosen is the window's when it is a window again.
-    SettingsRow{"解像度", RowKind::Choice, [](const ClientSettings& s) { return ResolutionText(s.resolution) + (Borderless(s) ? "（ウィンドウ時）" : ""); },
+    SettingsRow{UiLine::SettingsResolution, RowKind::Choice,
+                [](const present::UiLines& lines, const ClientSettings& s) {
+                    const std::string size = ResolutionText(s.resolution);
+                    return Borderless(s) ? Tell(lines, UiLine::SettingsResolutionWindowed, {{"resolution", size}}) : size;
+                },
                 [](ClientSettings& s, const int direction) { s.resolution = NextResolution(s.resolution, direction); },
                 &Restore<&ClientSettings::resolution>},
-    SettingsRow{"アンチエイリアス", RowKind::Choice,
-                [](const ClientSettings& s) { return s.antiAliasing == kAntiAliasingOff ? std::string("オフ") : std::to_string(s.antiAliasing) + "x"; },
+    SettingsRow{UiLine::SettingsAntiAliasing, RowKind::Choice,
+                [](const present::UiLines& lines, const ClientSettings& s) {
+                    if (s.antiAliasing == kAntiAliasingOff) return Tell(lines, UiLine::SettingsOff);
+                    return Tell(lines, UiLine::SettingsAntiAliasingSamples, {{"samples", std::to_string(s.antiAliasing)}});
+                },
                 [](ClientSettings& s, const int direction) { s.antiAliasing = NextAntiAliasing(s.antiAliasing, direction); },
                 &Restore<&ClientSettings::antiAliasing>},
-    OnOffRow<&ClientSettings::vsync>("垂直同期（VSync）"),
-    SliderRow<&ClientSettings::brightness>("明るさ", &Percent<&ClientSettings::brightness>, 0.5, 1.5, 0.05),
+    OnOffRow<&ClientSettings::vsync>(UiLine::SettingsVsync),
+    SliderRow<&ClientSettings::brightness>(UiLine::SettingsBrightness, &Percent<&ClientSettings::brightness>, 0.5, 1.5, 0.05),
 };
 
 constexpr std::array kSound{
-    SliderRow<&ClientSettings::masterVolume>("全体の音量", &Percent<&ClientSettings::masterVolume>, 0.0, 1.0, 0.05),
+    SliderRow<&ClientSettings::masterVolume>(UiLine::SettingsVolume, &Percent<&ClientSettings::masterVolume>, 0.0, 1.0, 0.05),
 };
 
 constexpr std::array kControls{
-    SliderRow<&ClientSettings::mouseSensitivity>("マウス感度", &Hundredths<&ClientSettings::mouseSensitivity>, 0.1, 3.0, 0.05),
-    SliderRow<&ClientSettings::mouseVerticalScale>("上下の感度の倍率", &Hundredths<&ClientSettings::mouseVerticalScale>, 0.5, 2.0, 0.05),
-    OnOffRow<&ClientSettings::mouseInvertY>("上下反転"),
-    SettingsRow{"開発者モード", RowKind::Switch,
-                [](const ClientSettings& s) { return std::string(s.developerMode ? "オン（押すとオフ）" : "オフ（押すとオン）"); },
+    SliderRow<&ClientSettings::mouseSensitivity>(UiLine::SettingsMouse, &Hundredths<&ClientSettings::mouseSensitivity>, 0.1, 3.0, 0.05),
+    SliderRow<&ClientSettings::mouseVerticalScale>(UiLine::SettingsMouseVertical, &Hundredths<&ClientSettings::mouseVerticalScale>, 0.5, 2.0, 0.05),
+    OnOffRow<&ClientSettings::mouseInvertY>(UiLine::SettingsMouseInvert),
+    SettingsRow{UiLine::SettingsDeveloper, RowKind::Switch,
+                [](const present::UiLines& lines, const ClientSettings& s) {
+                    return Tell(lines, s.developerMode ? UiLine::SettingsDeveloperIsOn : UiLine::SettingsDeveloperIsOff);
+                },
                 &Flip<&ClientSettings::developerMode>, &Restore<&ClientSettings::developerMode>},
 };
 
@@ -185,11 +199,11 @@ std::optional<std::size_t> FocusedRow(const SettingsTab tab, const Ui::UiRootSta
     return std::nullopt;
 }
 
-Ui::UiBindings Shown(const SettingsPage& page, const std::optional<std::size_t> focused) {
+Ui::UiBindings Shown(const present::UiLines& lines, const SettingsPage& page, const std::optional<std::size_t> focused) {
     Ui::UiBindings bindings;
     bindings.Set("over_game", page.overGame);
     bindings.Set("tab", std::string(kTabs[static_cast<std::size_t>(page.tab)].word));
-    bindings.Set("tab_keys", std::string(kPreviousTabKey.name) + " / " + std::string(kNextTabKey.name));
+    bindings.Set("tab_keys", Tell(lines, UiLine::SettingsTabKeys, {{"previous", std::string(kPreviousTabKey.name)}, {"next", std::string(kNextTabKey.name)}}));
     bindings.Set("settings_status", page.status);
     for (std::size_t at = 0; at < kRows; ++at) {
         const std::string number = "_" + std::to_string(at);
@@ -198,8 +212,8 @@ Ui::UiBindings Shown(const SettingsPage& page, const std::optional<std::size_t> 
         const SettingsRow& row = RowsOf(page.tab)[there ? at : 0];
         const bool slider = row.kind == RowKind::Slider;
         bindings.Set("on" + number, focused == at);
-        bindings.Set("name" + number, std::string(row.name));
-        bindings.Set("value" + number, row.words(page.edited));
+        bindings.Set("name" + number, Tell(lines, row.name));
+        bindings.Set("value" + number, row.words(lines, page.edited));
         bindings.Set("shown" + number, there);
         bindings.Set("choice" + number, there && !slider);
         bindings.Set("arrows" + number, there && row.kind == RowKind::Choice);
@@ -211,13 +225,13 @@ Ui::UiBindings Shown(const SettingsPage& page, const std::optional<std::size_t> 
 }
 
 // Put anew, the page has the focus on its first row (its document's default).
-void PutPage(PageRoots& roots, const SettingsPage& page) {
-    PutPageRoot(roots, page.root, page.document, "settings", Shown(page, 0), page.camera);
+void PutPage(const present::UiLines& lines, PageRoots& roots, const SettingsPage& page) {
+    PutPageRoot(roots, page.root, page.document, "settings", Shown(lines, page, 0), page.camera);
 }
 
-// ---- What the player does.
+// ---- What the player does. The page says to press 適用 again after each change.
 
-void Turn(SettingsPage& page, const std::size_t at, const int direction) {
+void Turn(const present::UiLines& lines, SettingsPage& page, const std::size_t at, const int direction) {
     const SettingsRow& row = RowsOf(page.tab)[at];
     if (row.kind == RowKind::Slider) {
         double& value = page.edited.*row.range.value;
@@ -227,33 +241,34 @@ void Turn(SettingsPage& page, const std::size_t at, const int direction) {
     } else {
         row.turn(page.edited, direction);
     }
-    page.status = kInvitation;
+    page.status = Tell(lines, UiLine::SettingsPick);
 }
 
-void Slide(SettingsPage& page, const std::size_t at, const double share) {
+void Slide(const present::UiLines& lines, SettingsPage& page, const std::size_t at, const double share) {
     const SettingsRow& row = RowsOf(page.tab)[at];
     if (row.kind != RowKind::Slider) return;
     page.edited.*row.range.value = OnStep(row.range, row.range.minimum + share * (row.range.maximum - row.range.minimum));
-    page.status = kInvitation;
+    page.status = Tell(lines, UiLine::SettingsPick);
 }
 
 // The tab the player sees, back to what a new player has; in force once applied, as any change.
-void RestoreTab(SettingsPage& page) {
+void RestoreTab(const present::UiLines& lines, SettingsPage& page) {
     const ClientSettings defaults;
     for (const SettingsRow& row : RowsOf(page.tab)) row.restore(page.edited, defaults);
-    page.status = kInvitation;
+    page.status = Tell(lines, UiLine::SettingsPick);
 }
 
 // The choice starts from the settings in force, the window's mode as the window has it (the player may have changed it:
 // macOS's green button).
-K::SystemResult EnterSettings(K::Res<ClientSettings> settings, K::Res<W::WindowState> window, K::ResMut<SettingsPage> page, PageRoots roots) {
+K::SystemResult EnterSettings(K::Res<ClientSettings> settings, K::Res<W::WindowState> window, K::Res<InterfaceLines> lines,
+                              K::ResMut<SettingsPage> page, PageRoots roots) {
     page->edited = *settings;
     if (window->known) page->edited.window = window->mode;
     page->tab = SettingsTab::Display;
-    page->status = kInvitation;
+    page->status = Tell(lines->lines, UiLine::SettingsPick);
     page->closing = false;
     page->problem.clear();
-    PutPage(roots, page.Read());
+    PutPage(lines->lines, roots, page.Read());
     return {};
 }
 
@@ -262,7 +277,8 @@ K::SystemResult ExitSettings(K::Res<SettingsPage> page, PageRoots roots) {
     return {};
 }
 
-K::SystemResult CloseUnshown(K::Res<WA::AssetView> assets, K::Query<K::Read<Ui::UiRootState>> states, K::ResMut<SettingsPage> page) {
+K::SystemResult CloseUnshown(K::Res<WA::AssetView> assets, K::Query<K::Read<Ui::UiRootState>> states, K::Res<InterfaceLines> lines,
+                             K::ResMut<SettingsPage> page) {
     const Ui::UiRootState* state = states.Get<Ui::UiRootState>(page.Read().root);
     std::string why;
     if (assets->State(page.Read().document) == A::AssetState::Failed) {
@@ -274,7 +290,7 @@ K::SystemResult CloseUnshown(K::Res<WA::AssetView> assets, K::Query<K::Read<Ui::
         return {};
     }
     Base::Log(Base::LogLevel::Warning, GYO_GAME_ID, "the settings page cannot be shown: " + why);
-    page->problem = "設定画面を表示できません";
+    page->problem = Tell(lines->lines, UiLine::SettingsNotShown);
     page->closing = true;
     return {};
 }
@@ -283,21 +299,20 @@ K::SystemResult CloseUnshown(K::Res<WA::AssetView> assets, K::Query<K::Read<Ui::
 // VSync: the Render World's Presentation, CopyPresentation; the mouse: ReadControls; the volume and the
 // picture: SettingsInForce.hpp; the developer mode: the game screen's console, DeveloperConsole.hpp, and from the next
 // start what it records, DeveloperMode.hpp) and saves it.
-void Apply(SettingsPage& page, ClientSettings& settings, const SettingsFile& file, const WindowFit& fit, K::MessageWriter<W::ResizeWindow>& resize,
-           K::MessageWriter<W::SetWindowMode>& mode) {
+void Apply(const present::UiLines& lines, SettingsPage& page, ClientSettings& settings, const SettingsFile& file, const WindowFit& fit,
+           K::MessageWriter<W::ResizeWindow>& resize, K::MessageWriter<W::SetWindowMode>& mode) {
     // Sent each time (the same size again is harmless, and the window may not be at it: the OS clamps it); in logical
     // pixels at the window's scale factor.
     resize.Send(W::ResizeWindow{WindowSizeFor(page.edited.resolution, fit.scale)});
     mode.Send(W::SetWindowMode{page.edited.window});
     const bool records = page.edited.developerMode && !settings.developerMode;
     settings = page.edited;
-    page.status = "適用しました";
     if (auto saved = SaveSettingsFile(file, page.edited); !saved) {
-        page.status += "。保存できません: " + Base::Describe(saved.error());
+        page.status = Tell(lines, UiLine::SettingsAppliedNotSaved, {{"why", Base::Describe(saved.error())}});
     } else if (records && !page.developerNote.empty()) {
         page.status = page.developerNote;
     } else {
-        page.status += *saved ? "。保存しました" : "（保存先がないため、保存していません）";
+        page.status = Tell(lines, *saved ? UiLine::SettingsAppliedSaved : UiLine::SettingsAppliedNowhere);
     }
 }
 
@@ -305,11 +320,12 @@ void Apply(SettingsPage& page, ClientSettings& settings, const SettingsFile& fil
 // one too, by the document's step, far less than half of any setting's, so it stays where it is until Turn.
 K::SystemResult SettingsActions(K::MessageReader<Ui::UiAction> actions, K::Res<Ui::UiInput> input, K::Res<I::ButtonInput<I::KeyCode>> keys,
                                 K::Query<K::Read<Ui::UiRootState>> states, K::Query<K::Write<Ui::UiBindings>> shown, K::Res<SettingsFile> file,
-                                K::Res<WindowFit> fit, K::ResMut<SettingsPage> state, K::ResMut<ClientSettings> settings,
+                                K::Res<WindowFit> fit, K::Res<InterfaceLines> interfaceLines, K::ResMut<SettingsPage> state, K::ResMut<ClientSettings> settings,
                                 K::MessageWriter<W::ResizeWindow> resize, K::MessageWriter<W::SetWindowMode> mode, PageRoots roots) {
     const Ui::UiRootState* root = states.Get<Ui::UiRootState>(state.Read().root);
     // Nothing the player could see to change.
     if (root == nullptr || !root->shown) return {};
+    const present::UiLines& lines = interfaceLines->lines;
     SettingsPage& page = state.Get();
     // What is pressed is of the tab shown, whichever is next.
     SettingsTab next = page.tab;
@@ -320,27 +336,27 @@ K::SystemResult SettingsActions(K::MessageReader<Ui::UiAction> actions, K::Res<U
             if (id == kTabs[tab].action) next = static_cast<SettingsTab>(tab);
         }
         // A slider's row takes the focus by a press, and nothing else.
-        if (id == "pvp.settings_row" && row && RowsOf(page.tab)[*row].kind != RowKind::Slider) Turn(page, *row, 1);
-        if (id == "pvp.settings_next" && row) Turn(page, *row, 1);
-        if (id == "pvp.settings_prev" && row) Turn(page, *row, -1);
-        if (id == "pvp.settings_slider" && row) Slide(page, *row, std::get<double>(action->payload));
-        if (id == "pvp.settings_defaults") RestoreTab(page);
-        if (id == "pvp.apply") Apply(page, settings.Get(), *file, *fit, resize, mode);
+        if (id == "pvp.settings_row" && row && RowsOf(page.tab)[*row].kind != RowKind::Slider) Turn(lines, page, *row, 1);
+        if (id == "pvp.settings_next" && row) Turn(lines, page, *row, 1);
+        if (id == "pvp.settings_prev" && row) Turn(lines, page, *row, -1);
+        if (id == "pvp.settings_slider" && row) Slide(lines, page, *row, std::get<double>(action->payload));
+        if (id == "pvp.settings_defaults") RestoreTab(lines, page);
+        if (id == "pvp.apply") Apply(lines, page, settings.Get(), *file, *fit, resize, mode);
         if (id == "pvp.settings_back") page.closing = true;
     }
     const std::optional<std::size_t> focused = FocusedRow(page.tab, *root);
     const int turned = static_cast<int>(input->adjustNextPressed) - static_cast<int>(input->adjustPreviousPressed);
-    if (turned != 0 && focused && RowsOf(page.tab)[*focused].kind != RowKind::Switch) Turn(page, *focused, turned);
+    if (turned != 0 && focused && RowsOf(page.tab)[*focused].kind != RowKind::Switch) Turn(lines, page, *focused, turned);
     if (keys->JustPressed(kPreviousTabKey.key)) next = Beside(next, -1);
     if (keys->JustPressed(kNextTabKey.key)) next = Beside(next, 1);
     if (page.closing) return {};
     if (next != page.tab) {
         page.tab = next;
         // The page put again: the focus is world_ui's to give.
-        PutPage(roots, page);
+        PutPage(lines, roots, page);
         return {};
     }
-    Ui::UiBindings now = Shown(page, focused);
+    Ui::UiBindings now = Shown(lines, page, focused);
     if (auto bindings = shown.GetMut<Ui::UiBindings>(page.root); bindings && bindings.Read().values != now.values) bindings.Get() = std::move(now);
     return {};
 }

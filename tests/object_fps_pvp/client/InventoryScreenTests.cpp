@@ -3,6 +3,7 @@
 // in a running Client: ClientTests.cpp.
 #include <doctest/doctest.h>
 
+#include "ShippedLines.hpp"
 #include "WorldTestSupport.hpp"
 
 #include "object_fps_pvp/client/InventoryView.hpp"
@@ -23,19 +24,9 @@
 namespace PC = object_fps_pvp::client;
 namespace PW = object_fps_pvp::world;
 namespace present = object_fps_pvp::present;
+using object_fps_pvp::test::ShippedLines;
 
 namespace {
-
-present::UiLines ShippedLines() {
-    std::ifstream file(std::string(PVP_CONTENT_ROOT) + "/ui/lines.json", std::ios::binary);
-    REQUIRE(file);
-    std::stringstream text;
-    text << file.rdbuf();
-    std::string error;
-    auto lines = present::ParseUiLines(text.str(), error);
-    REQUIRE_MESSAGE(lines.has_value(), error);
-    return *lines;
-}
 
 PC::InventoryItemSnapshot Item(const GYO::Kernel::EntityId id, const std::string& name, const std::optional<std::uint32_t> count, const std::uint32_t rounds = 0,
                                const bool waiting = false) {
@@ -588,7 +579,8 @@ TEST_CASE("client: inventory: each refusal says its refusal.item line of the shi
         {PW::ItemRefusal::TooDeep, "refusal.item.too_deep"},         {PW::ItemRefusal::SlotTaken, "refusal.item.slot_taken"},
         {PW::ItemRefusal::BadCount, "refusal.item.bad_count"},       {PW::ItemRefusal::NotRevealed, "refusal.item.not_revealed"},
         {PW::ItemRefusal::WornFromSave, "refusal.item.worn_from_save"}, {PW::ItemRefusal::NotEmpty, "refusal.item.not_empty"},
-        {PW::ItemRefusal::NotAllowedHere, "refusal.item.not_allowed_here"},
+        {PW::ItemRefusal::NotAllowedHere, "refusal.item.not_allowed_here"}, {PW::ItemRefusal::HandsBusy, "refusal.item.hands_busy"},
+        {PW::ItemRefusal::UseDoesNothing, "refusal.item.use_does_nothing"},
     };
     REQUIRE(said.size() == PW::kItemRefusals);
     for (const auto& [refusal, id] : said) {

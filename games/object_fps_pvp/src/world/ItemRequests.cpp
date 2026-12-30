@@ -80,8 +80,8 @@ N::Codec<ItemRequest> ItemRequestCodec() {
                 w.Value(v.request);
                 WriteOp(w, v.op);
             },
-            // 2: Stow.
-            [](N::NetReader& r, ItemRequest& v) { return r.Value(v.request) && ReadOp(r, v.op); }, 2};
+            // 2: Stow. 3: Use.
+            [](N::NetReader& r, ItemRequest& v) { return r.Value(v.request) && ReadOp(r, v.op); }, 3};
 }
 
 // The Peer is not on the wire (the recipient's); a Client reads 0. A refusal is a byte: 0 for none, else the refusal

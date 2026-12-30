@@ -16,6 +16,7 @@
 #include "client/SkyView.hpp"
 #include "client/TimeUpPage.hpp"
 #include "MerchantTestSupport.hpp"
+#include "ShippedLines.hpp"
 
 #include "client/ClientExchange.hpp"
 #include "client/FrameEntities.hpp"
@@ -3068,6 +3069,17 @@ TEST_CASE("client: a change of weapons plays Hide, then Draw, each stretched ove
         CHECK_MESSAGE(pick.clip == &hide, "[ws-clip-hide]");
         CHECK_MESSAGE(std::abs(pick.seconds - 0.25F * hide.Duration()) < 1e-5F, "[ws-clip-stretch] a quarter of the way");
         CHECK_MESSAGE(pick.abandoned.empty(), "[pvp-viewmodel-abandoned] none");
+        // Kept down (its player uses an item): the end of Hide for as long as it is; without that, no longer.
+        input.keptDown = true;
+        input.seconds = 14.0;
+        pick = PC::ViewmodelClipAt(viewmodel, input);
+        CHECK_MESSAGE((pick.clip == &hide && std::abs(pick.seconds - hide.Duration()) < 1e-5F), "[pvp-use-clip] it stays down");
+        input.seconds = 9.9;
+        CHECK_MESSAGE(PC::ViewmodelClipAt(viewmodel, input).clip != &hide, "[pvp-use-clip] not before");
+        input.keptDown = false;
+        input.seconds = 14.0;
+        CHECK_MESSAGE(PC::ViewmodelClipAt(viewmodel, input).clip != &hide, "[pvp-use-clip]");
+        input.seconds = 10.25;
         // Even mid-reload or right after a shot: the change comes first.
         input.reloadStart = 9.5;
         input.reloadEnd = 12.0;
@@ -3720,6 +3732,7 @@ TEST_CASE("client: a Match that refuses (no seat) ends the connection: back to t
     REQUIRE_MESSAGE(setup.Screen().screen == PC::Screen::Lobby, "[pvp-session-end] the game screen went back to the lobby");
     CHECK_MESSAGE(setup.Screen().status.find("断られました") != std::string::npos, setup.Screen().status);
     CHECK_MESSAGE(setup.Screen().status.find("the match is full") != std::string::npos, setup.Screen().status);
+    CHECK_MESSAGE(setup.Screen().status == "Match に断られました（the match is full）", "[pvp-session-end-refusal] the refusal's name, not its code");
     CHECK_MESSAGE(setup.Notes().endReason.find("the match is full") != std::string::npos,
                   "[pvp-notes-carried] the reason is noted for the program, carried into the lobby's Frame World");
     CHECK_FALSE_MESSAGE(setup.Client().Resource<W::WindowRequest>()->close, "[pvp-screen-window-stays] the window stays open");
@@ -4937,8 +4950,8 @@ TEST_CASE("client: name: the session is opened with the name; the room's names a
                               "\"members\":[{\"userId\":7,\"name\":1,\"ready\":true}]}",
                               error)
                      .has_value());
-    CHECK_MESSAGE(PC::PlayerLabel(12, "") == "Player 12", "[pvp-label-fallback]");
-    CHECK_MESSAGE(PC::PlayerLabel(12, "甲 A") == "甲 A", "[pvp-label-name]");
+    CHECK_MESSAGE(PC::PlayerLabel(ShippedLines(), 12, "") == "Player 12", "[pvp-label-fallback]");
+    CHECK_MESSAGE(PC::PlayerLabel(ShippedLines(), 12, "甲 A") == "甲 A", "[pvp-label-name]");
 }
 
 TEST_CASE("client: name: the lobby signs in with the start's name; the room shows each member's name") {
@@ -5181,6 +5194,8 @@ TEST_CASE("client: gateway: a listed room is joined; a lost session is opened ag
         CHECK_MESSAGE(PageBinding(setup, "room", "owner") == "false", "[pvp-room-start-owner]");
         CHECK_MESSAGE(setup.Binding("main") == "準備する", "[pvp-room-start-owner] " << setup.Binding("main"));
         CHECK_MESSAGE(MiddlesOf(setup, {"start"}).empty(), "[pvp-room-start-hidden] no such button to press");
+        CHECK_MESSAGE(FramesUntil(setup, [&] { return ListLine(setup, 1, "members", "tag") == "自分" && ListLine(setup, 2, "members", "tag") == "部屋主"; }),
+                      "[pvp-room-tags] " << ListLine(setup, 1, "members", "tag") << " / " << ListLine(setup, 2, "members", "tag"));
         setup.Press(I::KeyCode::Space);
         REQUIRE_MESSAGE(FramesUntil(setup, [&] { return Asked(gateway, "POST", "/v1/rooms/5/ready"); }), "[pvp-room-start-refused] Space readies");
         // The word on the player's last action (C: the room's number copied) stays through the reads of the room that follow.
@@ -5434,6 +5449,7 @@ TEST_CASE("client: gateway: a member's loading page comes with the room starting
     REQUIRE_MESSAGE(RunUntil(setup, [&] { return Canvas(setup) == "starting"; }), "[pvp-room-start-member-loading] " << Canvas(setup));
     CHECK_MESSAGE(RunUntil(setup, [&] { return setup.Binding("loading").find("対戦サーバーを起動しています") == 0; }),
                   "[pvp-room-start-member-loading] " << setup.Binding("loading"));
+    CHECK_MESSAGE(setup.Binding("mode").starts_with("マルチプレイ"), "[pvp-room-start-member-loading] " << setup.Binding("mode"));
     gateway.FailStart("no_match_available");
     REQUIRE_MESSAGE(RunUntil(setup, [&] { return Canvas(setup) == "room"; }), "[pvp-room-start-failed-back] " << Canvas(setup));
     CHECK_MESSAGE(RunUntil(setup, [&] { return setup.Binding("status") == "対戦を始められませんでした（対戦サーバーを用意できません）。部屋主がもう一度開始できます"; }),
@@ -5557,8 +5573,12 @@ TEST_CASE("client: gateway: reads of the room going wrong on the loading page sa
     CHECK_MESSAGE(RunUntil(setup, [&] { return setup.Binding("loading") == "Gateway: busy（再試行しています）"; }),
                   "[pvp-room-starting-read-problem] " << setup.Binding("loading"));
     CHECK(Canvas(setup) == "starting");
+    const auto now = [&setup] { return setup.Client().Resource<GYO::Engine::WorldTime::RealTime>()->elapsed; };
+    const std::int64_t wrongSince = now();
     // 30 s of the Client's time with every read gone wrong: the room's page (its way out), saying why.
     REQUIRE_MESSAGE(RunUntil(setup, [&] { return Canvas(setup) == "room"; }, 20000), "[pvp-room-starting-read-problem] " << Canvas(setup));
+    // (the page said so a frame or two after the first of them)
+    CHECK_MESSAGE(now() - wrongSince >= 29'900'000'000, "[pvp-room-starting-read-problem] given up after " << (now() - wrongSince) << " ns");
     CHECK_MESSAGE(setup.Binding("status") == "Gateway: busy", "[pvp-room-starting-read-problem] " << setup.Binding("status"));
 }
 
@@ -5687,11 +5707,11 @@ TEST_CASE("client: gateway: a room whose match ended sends the room back to the 
 }
 
 TEST_CASE("client: gateway: the error codes in the player's words; a call without an answer times out; the device id is kept") {
-    const auto text = [](std::string code, const int status = 409) {
+    const auto text = [lines = ShippedLines()](std::string code, const int status = 409) {
         PC::GatewayResult result;
         result.status = status;
         result.errorCode = std::move(code);
-        return PC::GatewayErrorText(result, "1.2.3.4:5");
+        return PC::GatewayErrorText(lines, result, "1.2.3.4:5");
     };
     CHECK(text("unreachable", 0) == "Gateway（1.2.3.4:5）に接続できません");
     CHECK(text("timeout", 0) == "Gateway（1.2.3.4:5）から応答がありません");
@@ -8531,7 +8551,7 @@ TEST_CASE("client: overhead: the other player's name stands over its head where 
     const auto* label = client.Get<PC::Overhead>(rival);
     REQUIRE_MESSAGE(label != nullptr, "[pvp-overhead-player] the other player has a label");
     const auto* name = client.Get<PW::PlayerName>(rival);
-    CHECK_MESSAGE(label->label == PC::PlayerLabel(2, name != nullptr ? name->text : std::string_view{}), "[pvp-overhead-player-name] " << label->label);
+    CHECK_MESSAGE(label->label == PC::PlayerLabel(ShippedLines(), 2, name != nullptr ? name->text : std::string_view{}), "[pvp-overhead-player-name] " << label->label);
     CHECK_MESSAGE(!label->health.has_value(), "[pvp-overhead-player-no-bar] a player has no health bar");
     // Over the head: above the body's top.
     CHECK(label->anchor.y > client.Get<PW::PlayerBody>(rival)->feet.y + 1.6F);
@@ -8715,6 +8735,39 @@ TEST_CASE("client: the other player's body is posed as the Match poses it: its w
         CHECK_MESSAGE(lowered > kLowered, "[tp-client-lowered] the head goes down while the weapon is taken out");
         CHECK_MESSAGE(apart(seen[end - 1].head, seen[end - 1].tick, lag, standing) < kSame, "[tp-client-lowered] back once out");
     }
+}
+
+TEST_CASE("client: the other player using an item is shown with its weapon kept down, as the Match poses it") {
+    namespace Math = GYO::Engine::Math;
+    auto content = std::make_shared<PW::GameContent>(*ShippedContent());
+    for (sim::ItemDefinition& item : content->items) {
+        if (item.id == "nail_ammo") item.take = sim::ItemTake{.seconds = 60.0, .walk = 1000, .hp = 1, .gives = {}, .cures = {}};
+    }
+    Setup setup(1, 4, 0, std::nullopt, {}, std::nullopt, {}, 0, {}, nullptr, content);
+    setup.Shown();
+    const K::EntityId rival = RivalBefore(setup, 4.0F);
+    K::World& match = GameWorld(*setup.match);
+    const K::EntityId nails = PW::ItemInSlot(match, rival, 3);
+    REQUIRE(nails != 0);
+    const std::uint64_t now = TickOf(match);
+    const HeldPose standing = HeldPoseOf(match, rival);
+    *match.GetMut<PW::ItemUse>(rival) = PW::ItemUse{nails, match.Get<PW::Item>(nails)->definition, now, now + 100'000};
+    setup.Frames(120);
+    const HeldPose held = HeldPoseOf(match, rival);
+    REQUIRE((held.change.usingSince == now && held.holding != 0U));
+    const Math::Vec3 head = setup.Client().Get<PC::Overhead>(rival)->anchor - Math::Vec3{0.0F, setup.presentation->overhead.label->headClearanceMetres, 0.0F};
+    // The nearest of the Match's heads of the last second (the Client shows it some steps late, between two of them).
+    const auto nearest = [&](const PW::HeldChange& change) {
+        float least = std::numeric_limits<float>::max();
+        for (std::uint64_t t = TickOf(match) - 60; t <= TickOf(match); ++t) least = std::min(least, Math::Length(HeadOf(ShapesOf(match, rival, t, held.holding, change)) - head));
+        return least;
+    };
+    // The lowered pose takes the head about 2 cm down ([tp-client-lowered]).
+    // Measured before they are told of: what a message calls while it is written may check nothing itself.
+    const float lowered = nearest(held.change);
+    const float upright = nearest(standing.change);
+    CHECK_MESSAGE(lowered < 1e-3F, "[pvp-use-pose-client] " << lowered);
+    CHECK_MESSAGE(upright > 0.003F, "[pvp-use-pose-client] not the standing one " << upright);
 }
 
 // The Client carries each other player's fades of the animation profile from frame to frame, as the Match keeps them
@@ -9085,7 +9138,7 @@ TEST_CASE("network: through the Gateway: a room made, readied and started, playe
     REQUIRE_MESSAGE(RunUntil(client, [&] { return client.Screen().screen == PC::Screen::MultiGame; }, 40), "started: " << client.Binding("status"));
     N::NetService& net = *client.product->Buffer().Find<N::NetService>();
     REQUIRE_MESSAGE(RunUntil(client, [&] { return PC::StatusOf(client.Frame()).playing; }, 40),
-                    "[pvp-gw-e2e-playing] the own player came from the Match: " << PC::StatusOf(client.Frame()).endReason << " / screen "
+                    "[pvp-gw-e2e-playing] the own player came from the Match: " << client.Frame().Resource<PC::FrameNotes>()->endReason << " / screen "
                         << static_cast<int>(client.Screen().screen) << " (" << client.Screen().status << ") / session " << (net.Client() != nullptr)
                         << " / link failures " << net.LinkFailures() << " / target "
                         << HasResource<N::NetConnectTarget>(client.product->World("Sim").GetWorld()) << " / connected "
@@ -9524,7 +9577,7 @@ constexpr GYO::Engine::Math::Vec3 kMonsterAt{2.5F, 0.0F, 12.0F};
 // beside: another spawn, five metres to its side (empty: none).
 std::shared_ptr<const PW::GameContent> MonsterContent(const std::string& spawn, const std::string& beside = {}) {
     const ContentFolder folder;
-    folder.Kind("hooded_spirit", R"({"version": 12, "body": {"height": 2.4, "radius": 0.5, "eye_height": 1.6},
+    folder.Kind("hooded_spirit", R"({"version": 13, "body": {"height": 2.4, "radius": 0.5, "eye_height": 1.6},
         "health": {"maximum_hp": 150, "parts": [{"name": "body", "permille": 1000}, {"name": "core", "permille": 2000, "critical": true}]},
         "remains_seconds": 1, "blocks": {"body": [0.2, 0.2, 0.3], "core": [1, 0.4, 0]},
         "attacks": [{"name": "slam", "damage": 25, "reach_metres": 1, "arc_degrees": 60, "windup_seconds": 0.8, "recovery_seconds": 0.6,
@@ -9532,7 +9585,7 @@ std::shared_ptr<const PW::GameContent> MonsterContent(const std::string& spawn, 
                 R"({"version": 2, "shapes": [
         {"part": "body", "kind": "box", "offset": [0, 1.2, 0], "half": [0.5, 1.2, 0.5]},
         {"part": "core", "kind": "box", "offset": [0, 1.6, 0.5], "half": [0.15, 0.15, 0.1]}]})");
-    folder.Kind("totem", R"({"version": 12, "body": {"height": 2.6, "radius": 0.3, "eye_height": 1.6},
+    folder.Kind("totem", R"({"version": 13, "body": {"height": 2.6, "radius": 0.3, "eye_height": 1.6},
         "health": {"maximum_hp": 400, "parts": [{"name": "base", "permille": 500}, {"name": "mask", "permille": 1000, "critical": true},
             {"name": "crown", "permille": 0}]},
         "remains_seconds": 1, "blocks": {"base": [0, 0.5, 0], "mask": [0.5, 0.5, 0.5], "crown": [0.5, 0.5, 0]}})",
@@ -10000,7 +10053,7 @@ bool WearSaid(Act&& act) {
 
 PC::PlayerSave ReadBack(const TempDirectory& directory) {
     auto save = PC::ReadSave(PC::SavePath(directory.Utf8()));
-    REQUIRE_MESSAGE(save.has_value(), (save ? std::string() : PC::SaveText(save.error())));
+    REQUIRE_MESSAGE(save.has_value(), (save ? std::string() : GYO::Engine::Base::Describe(save.error())));
     return *save;
 }
 
@@ -10767,6 +10820,41 @@ TEST_CASE("client: resume: a game given up on the reconnection's screen: its dea
     CHECK_MESSAGE(save.record == (PC::PlayerRecord{before.games, before.deaths + deaths}), "[pvp-res-record-resume] [pvp-next-record-deaths] " << save.record.deaths);
 }
 
+// Each screen has the interface's texts: what it says is the file's, whatever is written there.
+TEST_CASE("client: the menu, the lobby, a room and a game to join again say the lines file's words") {
+    TempDirectory directory;
+    FakeGateway gateway;
+    PC::ScreenChange first;
+    std::string said;
+    SUBCASE("the menu") { said = "menu's own"; }
+    SUBCASE("the lobby") {
+        first = LobbyFirst();
+        said = "lobby's own";
+    }
+    SUBCASE("a room") {
+        first = PC::ScreenChange{.screen = PC::Screen::Room, .room = 3};
+        said = "room's own";
+    }
+    SUBCASE("a game to join again") {
+        const PC::SaveEntry entry{0x9f3c2a7b11d04e58ULL, kMatchId, 7, PC::EntryRoom{3, "127.0.0.1:1"}, 30.0, true, std::nullopt};
+        WriteStart(directory, EntrySave(entry));
+        first = PC::ScreenChange{.screen = PC::Screen::ResumeMatch, .resume = PC::ResumeState{.entry = entry, .atStart = true}};
+        said = "try ";
+    }
+    setupPresentation = [](PC::PresentationContent& presentation) {
+        std::string error;
+        auto lines = object_fps_pvp::present::ParseUiLines(R"({"version": 1, "lines": [
+            {"line": "menu.pick", "text": "menu's own"}, {"line": "lobby.pick", "text": "lobby's own"},
+            {"line": "room.press_ready", "text": "room's own"}, {"line": "resume.attempts", "text": "try {attempts}"}]})", error);
+        REQUIRE_MESSAGE(lines.has_value(), error);
+        presentation.lines = std::move(*lines);
+    };
+    Setup setup(1, 4, 0, first, directory.Utf8(), gateway.Address());
+    setupPresentation = nullptr;
+    setup.Load();
+    CHECK_MESSAGE(FramesUntil(setup, [&] { return setup.Binding("status").starts_with(said); }), "[pvp-ui-lines-screen] " << setup.Binding("status"));
+}
+
 TEST_CASE("client: resume: a Match other than the entry's is handed nothing: the game is over") {
     TempDirectory directory;
     WriteStart(directory, MultiSave());
@@ -11044,6 +11132,10 @@ TEST_CASE("client: resume: through the entry's Gateway: a new connect from the r
             return n;
         };
         REQUIRE_MESSAGE(FramesUntil(*setup, [&] { return reads() >= 2; }, 400), "[ks-resume-retries]");
+        // The page counts every attempt, also when it was told the same as the last one.
+        setup->Load();
+        const std::string counted = setup->Binding("status");
+        CHECK_MESSAGE(FramesUntil(*setup, [&] { return setup->Binding("status") != counted; }, 1000), "[ks-resume-retries] " << counted);
         CHECK(setup->Screen().screen == PC::Screen::ResumeMatch);
         CHECK_MESSAGE(ReadBack(directory).body.match.has_value(), "[ks-resume-retries] the entry kept");
     }
@@ -16506,7 +16598,7 @@ TEST_CASE("client: extraction: survival: a settlement that cannot be written: th
         CHECK_MESSAGE(status.find("再起動") == std::string::npos, "[pvp-mark-unwritten-said] " << status);
     } else {
         CHECK_MESSAGE(status.starts_with("記録できません。"), "[pvp-extract-survival-unwritten] " << status);
-        CHECK_MESSAGE(notes.Last().find("記録を") != std::string::npos, "[pvp-extract-survival-unwritten] the log says why: " << notes.Last());
+        CHECK_MESSAGE(notes.Last().find("Failed: " + PC::SavePath(directory.Utf8()) + " (") != std::string::npos, "[pvp-extract-survival-unwritten] the log says why: " << notes.Last());
         CHECK_MESSAGE(status == "記録できません。対戦が残っていれば、ゲームの再起動で記録し直せます。新しく始めると失われます", "[pvp-mark-unwritten-said] " << status);
         // Whole on the lobby's line, in the font and at the point size (24) it is drawn in.
         REQUIRE(RunUntil(*setup, [&] { return CanvasShown(*setup, "lobby") && setup->Client().Resource<GYO::Engine::Ui::UiText>()->HasFont("object_fps_pvp.font.ui"); }));

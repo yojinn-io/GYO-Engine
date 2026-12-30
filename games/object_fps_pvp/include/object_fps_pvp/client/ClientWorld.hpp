@@ -427,9 +427,8 @@ struct ClientView final {
     };
     std::optional<MatchLeg> movedTo;
     bool ended = false;                             // the connection ended (refused, timed out, closed by the Match)
-    std::string endReason;                          // why, in the player's words
-    std::optional<GYO::Engine::Net::DisconnectReason> endCause;  // ... and net's reason (none: not ended)
-    std::string endDetail;                          // ... and its detail (a refusal's text)
+    std::optional<GYO::Engine::Net::DisconnectReason> endCause;  // why: net's reason (none: not ended)
+    std::string endDetail;                          // ... and its detail, as it came (a refusal's code and text)
 };
 
 // The doors the Frame World shows (a Resource of the Frame World; interact-door declaration section 8), from the Sim
@@ -458,7 +457,8 @@ struct InteractionFocus final {
 inline constexpr NamedKey kInteractKey{GYO::Engine::Input::KeyCode::E, "E"};
 inline constexpr NamedKey kReloadKey{GYO::Engine::Input::KeyCode::R, "R"};
 
-// The interface's texts (ui/lines.json) for the Frame World's Systems that say things (a Resource of the Frame World).
+// The interface's texts (ui/lines.json) for the Frame World's Systems that say things (a Resource of the Frame World, in
+// every screen; none is written in the start screen, whose content may not be loaded yet).
 struct InterfaceLines final {
     static constexpr bool kInSummary = false;
     present::UiLines lines;
@@ -500,7 +500,6 @@ struct ClientStatus final {
     bool captured = false; // it has the pointer
     std::string mismatch;  // the content mismatch, if any
     bool ended = false;    // the connection ended (refused, timed out, closed by the Match)
-    std::string endReason; // why, in the player's words
 };
 // Of the Frame World.
 [[nodiscard]] ClientStatus StatusOf(GYO::Kernel::World& world);

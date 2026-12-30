@@ -11,83 +11,228 @@ namespace object_fps_pvp::present {
 
 namespace {
 
-// A line the game knows: its id and the placeholders its text may use (and the game gives each time it says it).
+// A line the game knows: its id and the placeholders its text may use (and the game gives each time it says it; the rest
+// are empty).
 struct LineKind final {
+    UiLine line = UiLine::Count;
     std::string_view id;
     std::array<std::string_view, 3> placeholders{};
-    std::size_t placeholderCount = 0;
 
-    [[nodiscard]] constexpr bool Has(const std::string_view name) const {
-        for (std::size_t i = 0; i < placeholderCount; ++i) {
-            if (placeholders[i] == name) return true;
-        }
-        return false;
+    [[nodiscard]] constexpr std::size_t PlaceholderCount() const {
+        return static_cast<std::size_t>(std::ranges::count_if(placeholders, [](const std::string_view name) { return !name.empty(); }));
     }
+    [[nodiscard]] constexpr bool Has(const std::string_view name) const { return !name.empty() && std::ranges::find(placeholders, name) != placeholders.end(); }
 };
 
 // In UiLine's order.
 constexpr std::array<LineKind, kUiLines> kKinds{{
-    {"prompt.door.open", {}, 0},
-    {"prompt.door.close", {}, 0},
-    {"prompt.switch.on", {}, 0},
-    {"prompt.switch.off", {}, 0},
-    {"prompt.pickup", {}, 0},
-    {"prompt.pickup.full", {}, 0},
-    {"prompt.pickup.hold", {}, 0},
-    {"prompt.search", {}, 0},
-    {"prompt.hold.stopped", {}, 0},
-    {"prompt.hold.failed", {}, 0},
-    {"prompt.reload", {}, 0},
-    {"prompt.no_rounds", {}, 0},
-    {"prompt.merchant", {}, 0},
-    {"prompt.stash", {}, 0},
-    {"prompt.deploy", {}, 0},
-    {"prompt.deploy.together", {"ready", "needed"}, 2},
-    {"prompt.deploy.alone", {}, 0},
-    {"prompt.extract", {}, 0},
-    {"item.count", {"name", "count"}, 2},
-    {"item.rounds", {"name", "rounds"}, 2},
-    {"item.left", {"count"}, 1},
-    {"item.missed", {}, 0},
-    {"item.drop", {}, 0},
-    {"item.wear", {"item"}, 1},
-    {"item.wear.taken", {"item"}, 1},
-    {"item.not_here", {"item"}, 1},
-    {"item.worn_first", {"item"}, 1},
-    {"item.holds", {}, 0},
-    {"item.window", {"item", "place"}, 2},
-    {"item.place_of", {"holder", "slot"}, 2},
-    {"item.put_away", {}, 0},
-    {"refusal.item.no_player", {}, 0},
-    {"refusal.item.not_playing", {}, 0},
-    {"refusal.item.not_alive", {}, 0},
-    {"refusal.item.gone", {}, 0},
-    {"refusal.item.out_of_reach", {}, 0},
-    {"refusal.item.no_such_slot", {}, 0},
-    {"refusal.item.wrong_kind", {}, 0},
-    {"refusal.item.cycle", {}, 0},
-    {"refusal.item.too_deep", {}, 0},
-    {"refusal.item.slot_taken", {}, 0},
-    {"refusal.item.bad_count", {}, 0},
-    {"refusal.item.not_revealed", {}, 0},
-    {"refusal.item.worn_from_save", {}, 0},
-    {"refusal.item.not_empty", {}, 0},
-    {"refusal.item.not_allowed_here", {}, 0},
-    {"refusal.stash.no_entry", {}, 0},
-    {"refusal.stash.unknown_item", {"item"}, 1},
-    {"refusal.stash.bad_state", {"item", "reason"}, 2},
-    {"refusal.stash.no_slot", {}, 0},
-    {"refusal.stash.no_room", {}, 0},
-    {"refusal.stash.carried_stage", {}, 0},
-    {"refusal.stash.unsettled", {}, 0},
-    {"stash.put_away", {"item"}, 1},
-    {"stash.moved", {"item", "slot"}, 2},
-    {"stash.count", {"count"}, 1},
-    {"team.wait", {"settled", "connected"}, 2},
-    {"team.leave", {}, 0},
-    {"console.no_hit_shapes", {}, 0},
-    {"console.no_usables", {}, 0},
-    {"settings.developer.on", {"folder"}, 1},
+    {UiLine::DoorOpen, "prompt.door.open"},
+    {UiLine::DoorClose, "prompt.door.close"},
+    {UiLine::SwitchOn, "prompt.switch.on"},
+    {UiLine::SwitchOff, "prompt.switch.off"},
+    {UiLine::Pickup, "prompt.pickup"},
+    {UiLine::PickupFull, "prompt.pickup.full"},
+    {UiLine::PickupHold, "prompt.pickup.hold"},
+    {UiLine::Search, "prompt.search"},
+    {UiLine::HoldStopped, "prompt.hold.stopped"},
+    {UiLine::HoldFailed, "prompt.hold.failed"},
+    {UiLine::Reload, "prompt.reload"},
+    {UiLine::NoRounds, "prompt.no_rounds"},
+    {UiLine::Merchant, "prompt.merchant"},
+    {UiLine::Stash, "prompt.stash"},
+    {UiLine::Deploy, "prompt.deploy"},
+    {UiLine::DeployTogether, "prompt.deploy.together", {"ready", "needed"}},
+    {UiLine::DeployAlone, "prompt.deploy.alone"},
+    {UiLine::Extract, "prompt.extract"},
+    {UiLine::ItemCount, "item.count", {"name", "count"}},
+    {UiLine::ItemRounds, "item.rounds", {"name", "rounds"}},
+    {UiLine::ItemLeft, "item.left", {"count"}},
+    {UiLine::ItemMissed, "item.missed"},
+    {UiLine::ItemDrop, "item.drop"},
+    {UiLine::ItemWear, "item.wear", {"item"}},
+    {UiLine::ItemWearTaken, "item.wear.taken", {"item"}},
+    {UiLine::ItemNotHere, "item.not_here", {"item"}},
+    {UiLine::ItemWornFirst, "item.worn_first", {"item"}},
+    {UiLine::ItemHolds, "item.holds"},
+    {UiLine::ItemWindow, "item.window", {"item", "place"}},
+    {UiLine::ItemPlaceOf, "item.place_of", {"holder", "slot"}},
+    {UiLine::ItemPutAway, "item.put_away"},
+    {UiLine::RefusalNoPlayer, "refusal.item.no_player"},
+    {UiLine::RefusalNotPlaying, "refusal.item.not_playing"},
+    {UiLine::RefusalNotAlive, "refusal.item.not_alive"},
+    {UiLine::RefusalGone, "refusal.item.gone"},
+    {UiLine::RefusalOutOfReach, "refusal.item.out_of_reach"},
+    {UiLine::RefusalNoSuchSlot, "refusal.item.no_such_slot"},
+    {UiLine::RefusalWrongKind, "refusal.item.wrong_kind"},
+    {UiLine::RefusalCycle, "refusal.item.cycle"},
+    {UiLine::RefusalTooDeep, "refusal.item.too_deep"},
+    {UiLine::RefusalSlotTaken, "refusal.item.slot_taken"},
+    {UiLine::RefusalBadCount, "refusal.item.bad_count"},
+    {UiLine::RefusalNotRevealed, "refusal.item.not_revealed"},
+    {UiLine::RefusalWornFromSave, "refusal.item.worn_from_save"},
+    {UiLine::RefusalNotEmpty, "refusal.item.not_empty"},
+    {UiLine::RefusalNotAllowedHere, "refusal.item.not_allowed_here"},
+    {UiLine::RefusalHandsBusy, "refusal.item.hands_busy"},
+    {UiLine::RefusalUseDoesNothing, "refusal.item.use_does_nothing"},
+    {UiLine::StashNoEntry, "refusal.stash.no_entry"},
+    {UiLine::StashUnknownItem, "refusal.stash.unknown_item", {"item"}},
+    {UiLine::StashBadState, "refusal.stash.bad_state", {"item", "reason"}},
+    {UiLine::StashNoSlot, "refusal.stash.no_slot"},
+    {UiLine::StashNoRoom, "refusal.stash.no_room"},
+    {UiLine::StashCarriedStage, "refusal.stash.carried_stage"},
+    {UiLine::StashUnsettled, "refusal.stash.unsettled"},
+    {UiLine::StashPutAway, "stash.put_away", {"item"}},
+    {UiLine::StashMoved, "stash.moved", {"item", "slot"}},
+    {UiLine::StashCount, "stash.count", {"count"}},
+    {UiLine::TeamWait, "team.wait", {"settled", "connected"}},
+    {UiLine::TeamLeave, "team.leave"},
+    {UiLine::ConsoleNoHitShapes, "console.no_hit_shapes"},
+    {UiLine::ConsoleNoUsables, "console.no_usables"},
+    {UiLine::SettingsDeveloperOn, "settings.developer.on", {"folder"}},
+    {UiLine::EndRefused, "end.refused"},
+    {UiLine::EndRefusedWhy, "end.refused.why", {"detail"}},
+    {UiLine::EndNoAnswer, "end.no_answer"},
+    {UiLine::EndNoAnswerRoom, "end.no_answer.room"},
+    {UiLine::EndTimeout, "end.timeout"},
+    {UiLine::EndClosedByMatch, "end.closed_by_match"},
+    {UiLine::EndClosed, "end.closed"},
+    {UiLine::EndOther, "end.other", {"reason"}},
+    {UiLine::EndOtherWhy, "end.other.why", {"reason", "detail"}},
+    {UiLine::EndContentRules, "end.content.rules", {"rules"}},
+    {UiLine::EndContentCharacter, "end.content.character"},
+    {UiLine::EndContentArena, "end.content.arena", {"arena"}},
+    {UiLine::EndContentScene, "end.content.scene", {"arena"}},
+    {UiLine::EndContentWalls, "end.content.walls", {"arena"}},
+    {UiLine::EndMap, "end.map", {"why"}},
+    {UiLine::EndNextMap, "end.next_map", {"arena", "stage"}},
+    {UiLine::MatchNotEntered, "match.not_entered", {"why"}},
+    {UiLine::MatchAnother, "match.another"},
+    {UiLine::MatchAnotherOver, "match.another.over"},
+    {UiLine::MatchOver, "match.over"},
+    {UiLine::MatchNoReceipt, "match.no_receipt"},
+    {UiLine::MatchReceiptNotWritten, "match.receipt_not_written", {"why"}},
+    {UiLine::MatchNotLeft, "match.not_left", {"why"}},
+    {UiLine::MatchLeft, "match.left"},
+    {UiLine::MatchGivenUp, "match.given_up"},
+    {UiLine::MatchDeathsNotWritten, "match.deaths_not_written", {"why"}},
+    {UiLine::MatchWithdrawn, "match.withdrawn"},
+    {UiLine::RoundExtracted, "round.extracted"},
+    {UiLine::RoundFailed, "round.failed"},
+    {UiLine::RoundBack, "round.back"},
+    {UiLine::RoundGaveUp, "round.gave_up"},
+    {UiLine::RoundDeparted, "round.departed"},
+    {UiLine::RoundAborted, "round.aborted"},
+    {UiLine::RoundRecorded, "round.recorded"},
+    {UiLine::RoundNotRecorded, "round.not_recorded"},
+    {UiLine::RoundRecordFailed, "round.record_failed", {"why"}},
+    {UiLine::RoundRecordLater, "round.record_later"},
+    {UiLine::RoundStatus, "round.status", {"title", "deaths", "record"}},
+    {UiLine::RoundEndedRecorded, "round.ended.recorded"},
+    {UiLine::RoundEndedNotRecorded, "round.ended.not_recorded"},
+    {UiLine::RoundFailedRecorded, "round.failed.recorded"},
+    {UiLine::RoundFailedNotRecorded, "round.failed.not_recorded"},
+    {UiLine::RoundFailedRecordFailed, "round.failed.record_failed", {"why"}},
+    {UiLine::RoundRefusedNotStashed, "round.refused_not_stashed", {"why"}},
+    {UiLine::RoundItemsLost, "round.items_lost"},
+    {UiLine::StatusNote, "status.note", {"status", "note"}},
+    {UiLine::SaveNoDirectory, "save.no_directory"},
+    {UiLine::SaveUnreadable, "save.unreadable", {"detail"}},
+    {UiLine::SaveBad, "save.bad", {"detail"}},
+    {UiLine::SaveUnwritable, "save.unwritable", {"detail"}},
+    {UiLine::GatewayNoDevice, "gateway.no_device"},
+    {UiLine::GatewayNoDeviceWhy, "gateway.no_device.why", {"detail"}},
+    {UiLine::GatewayUnreachable, "gateway.unreachable", {"gateway"}},
+    {UiLine::GatewayTimeout, "gateway.timeout", {"gateway"}},
+    {UiLine::GatewayRoomFull, "gateway.room_full"},
+    {UiLine::GatewayRoomStarted, "gateway.room_started"},
+    {UiLine::GatewayRoomNotFound, "gateway.room_not_found"},
+    {UiLine::GatewayNotMember, "gateway.not_member"},
+    {UiLine::GatewayMatchEnded, "gateway.match_ended"},
+    {UiLine::GatewayNotOwner, "gateway.not_owner"},
+    {UiLine::GatewayNotAllReady, "gateway.not_all_ready"},
+    {UiLine::GatewayNoMatch, "gateway.no_match"},
+    {UiLine::GatewayUnknownChoice, "gateway.unknown_choice"},
+    {UiLine::GatewayHttp, "gateway.http", {"status"}},
+    {UiLine::GatewayHttpWhy, "gateway.http.why", {"status", "detail"}},
+    {UiLine::GatewayOther, "gateway.other", {"code"}},
+    {UiLine::GatewayOtherWhy, "gateway.other.why", {"code", "detail"}},
+    {UiLine::GatewayUnreadable, "gateway.unreadable", {"why"}},
+    {UiLine::GatewayConnectUnreadable, "gateway.connect_unreadable", {"address"}},
+    {UiLine::MenuPick, "menu.pick"},
+    {UiLine::SoloPick, "solo.pick"},
+    {UiLine::LobbyPick, "lobby.pick"},
+    {UiLine::LobbyAsking, "lobby.asking"},
+    {UiLine::LobbyRoomGone, "lobby.room_gone"},
+    {UiLine::LobbyGateway, "lobby.gateway", {"gateway"}},
+    {UiLine::ResumeAttempts, "resume.attempts", {"attempts"}},
+    {UiLine::ResumeNotMember, "resume.not_member"},
+    {UiLine::ResumeAnotherUser, "resume.another_user"},
+    {UiLine::ResumeEntryUnreadable, "resume.entry_unreadable"},
+    {UiLine::ResumeGatewayUnreadable, "resume.gateway_unreadable", {"gateway"}},
+    {UiLine::ResumeNotJoined, "resume.not_joined", {"why"}},
+    {UiLine::ResumeAbandoned, "resume.abandoned"},
+    {UiLine::ResumeRecordNotWritten, "resume.record_not_written", {"status", "why"}},
+    {UiLine::RoomNoServer, "room.no_server"},
+    {UiLine::RoomServerFailed, "room.server_failed"},
+    {UiLine::RoomStartFailedOwner, "room.start_failed.owner", {"why"}},
+    {UiLine::RoomStartFailedMember, "room.start_failed.member", {"why"}},
+    {UiLine::RoomRetrying, "room.retrying", {"problem"}},
+    {UiLine::RoomStarting, "room.starting"},
+    {UiLine::RoomServerStarting, "room.server_starting", {"seconds"}},
+    {UiLine::RoomTagOwner, "room.tag.owner"},
+    {UiLine::RoomTagOwn, "room.tag.own"},
+    {UiLine::RoomTagBoth, "room.tag.both"},
+    {UiLine::RoomReading, "room.reading"},
+    {UiLine::RoomPressReady, "room.press_ready"},
+    {UiLine::RoomWaitOwner, "room.wait_owner"},
+    {UiLine::RoomAllReady, "room.all_ready"},
+    {UiLine::RoomWaitOthers, "room.wait_others"},
+    {UiLine::RoomNumberCopied, "room.number_copied"},
+    {UiLine::MapAimExtract, "map.aim.extract"},
+    {UiLine::MapAimExtractIn, "map.aim.extract_in", {"minutes"}},
+    {UiLine::MapAimUntimed, "map.aim.untimed"},
+    {UiLine::MapAimTimed, "map.aim.timed", {"minutes"}},
+    {UiLine::MapUnnamed, "map.unnamed", {"at", "count"}},
+    {UiLine::MapModeSolo, "map.mode.solo"},
+    {UiLine::MapModeMulti, "map.mode.multi"},
+    {UiLine::MapModeTimed, "map.mode.timed", {"mode", "minutes"}},
+    {UiLine::GearNone, "gear.none"},
+    {UiLine::GearAnd, "gear.and", {"before", "item"}},
+    {UiLine::GearPack, "gear.pack", {"held", "room"}},
+    {UiLine::GearNotTaken, "gear.not_taken"},
+    {UiLine::RecordNone, "record.none"},
+    {UiLine::RecordGames, "record.games", {"games", "deaths"}},
+    {UiLine::ValueUnknown, "value.unknown"},
+    {UiLine::PlayerUnnamed, "player.unnamed", {"id"}},
+    {UiLine::MerchantUnknown, "merchant.unknown", {"merchant"}},
+    {UiLine::MerchantNotHere, "merchant.not_here"},
+    {UiLine::MerchantGiven, "merchant.given", {"item", "slots"}},
+    {UiLine::MerchantGivenAnd, "merchant.given.and", {"before", "given"}},
+    {UiLine::MerchantGivenSlot, "merchant.given.slot", {"before", "slot"}},
+    {UiLine::SettingsPick, "settings.pick"},
+    {UiLine::SettingsOn, "settings.on"},
+    {UiLine::SettingsOff, "settings.off"},
+    {UiLine::SettingsDisplayMode, "settings.display_mode"},
+    {UiLine::SettingsDisplayModeBorderless, "settings.display_mode.borderless"},
+    {UiLine::SettingsDisplayModeWindowed, "settings.display_mode.windowed"},
+    {UiLine::SettingsResolution, "settings.resolution"},
+    {UiLine::SettingsResolutionWindowed, "settings.resolution.windowed", {"resolution"}},
+    {UiLine::SettingsAntiAliasing, "settings.anti_aliasing"},
+    {UiLine::SettingsAntiAliasingSamples, "settings.anti_aliasing.samples", {"samples"}},
+    {UiLine::SettingsVsync, "settings.vsync"},
+    {UiLine::SettingsBrightness, "settings.brightness"},
+    {UiLine::SettingsVolume, "settings.volume"},
+    {UiLine::SettingsMouse, "settings.mouse"},
+    {UiLine::SettingsMouseVertical, "settings.mouse_vertical"},
+    {UiLine::SettingsMouseInvert, "settings.mouse_invert"},
+    {UiLine::SettingsDeveloper, "settings.developer"},
+    {UiLine::SettingsDeveloperIsOn, "settings.developer.is_on"},
+    {UiLine::SettingsDeveloperIsOff, "settings.developer.is_off"},
+    {UiLine::SettingsTabKeys, "settings.tab_keys", {"previous", "next"}},
+    {UiLine::SettingsNotShown, "settings.not_shown"},
+    {UiLine::SettingsAppliedSaved, "settings.applied.saved"},
+    {UiLine::SettingsAppliedNotSaved, "settings.applied.not_saved", {"why"}},
+    {UiLine::SettingsAppliedNowhere, "settings.applied.nowhere"},
 }};
 
 // The lines named by the game's data: <prefix><name>, the name data::IsLineName, no placeholder.
@@ -101,13 +246,14 @@ constexpr NamedLines kSlots{"slot.", "slot", &UiLines::slots};
 constexpr NamedLines kHolders{"holder.", "holder", &UiLines::holders};
 constexpr std::array kNamed{kSlots, kHolders};
 
-constexpr bool EveryLineHasAnId() {
-    for (const LineKind& kind : kKinds) {
-        if (kind.id.empty()) return false;
+// Each line is found by its place: a row out of it would say another's words.
+constexpr bool EveryLineInItsPlace() {
+    for (std::size_t i = 0; i < kKinds.size(); ++i) {
+        if (kKinds[i].line != static_cast<UiLine>(i)) return false;
     }
     return true;
 }
-static_assert(EveryLineHasAnId(), "each UiLine has its row in kKinds");
+static_assert(EveryLineInItsPlace(), "each UiLine has its row in kKinds, in the order of UiLine");
 
 constexpr bool NoLineReadsAsNamed() {
     for (const LineKind& kind : kKinds) {
@@ -205,7 +351,7 @@ std::optional<UiLines> ParseUiLines(const std::string& text, std::string& error)
 std::vector<std::string> LeftOut(const UiLines& lines) {
     std::vector<std::string> left;
     for (std::size_t i = 0; i < kUiLines; ++i) {
-        if (!lines.texts[i]) left.push_back("the line " + std::string(Kinds()[i].id) + " (what it says does not show)");
+        if (!lines.texts[i]) left.push_back("the line " + std::string(Kinds()[i].id));
     }
     return left;
 }
@@ -220,7 +366,7 @@ std::optional<std::string> HolderLabel(const UiLines& lines, const std::string_v
 
 std::optional<std::string> Say(const UiLines& lines, const UiLine line, const std::span<const Filled> values) {
     // The game gives what the line has, whatever the file's text uses (a program's error otherwise).
-    GYO_ASSERT(values.size() == KindOf(line).placeholderCount && "every placeholder of the line is given, once");
+    GYO_ASSERT(values.size() == KindOf(line).PlaceholderCount() && "every placeholder of the line is given, once");
     for (const Filled& filled : values) GYO_ASSERT(KindOf(line).Has(filled.placeholder) && "only placeholders the line has are given");
     const std::optional<std::string>& text = lines.texts[static_cast<std::size_t>(line)];
     if (!text) return std::nullopt;
@@ -241,6 +387,9 @@ std::optional<std::string> Say(const UiLines& lines, const UiLine line, const st
     return Say(lines, line, std::span<const Filled>(values.begin(), values.size()));
 }
 
+std::string Tell(const UiLines& lines, const UiLine line, const std::initializer_list<Filled> values) {
+    return Say(lines, line, values).value_or(std::string(LineId(line)));
+}
 
 std::string ItemLabel(const UiLines& lines, const std::string_view name, const std::uint32_t rounds, const std::uint32_t count) {
     std::optional<std::string> said;

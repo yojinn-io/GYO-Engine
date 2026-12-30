@@ -238,8 +238,8 @@ std::string NewValue(const Json::ObjectView& field, const std::map<std::string, 
     if (type == "list") return ListOf(field, static_cast<std::size_t>(Bound(field, "min").value_or(0.0)), raw);
     if (type == "reference") {
         const std::vector<std::string> ids = Named(field);
-        REQUIRE_MESSAGE(!ids.empty(), "[pvp-description-list] nothing in " << Text(field, "list"));
-        return "\"" + ids.front() + "\"";
+        // The shipped content may have none of a kind yet: any name then, which a reader that knows the list refuses.
+        return "\"" + (ids.empty() ? "a" : ids.front()) + "\"";
     }
     if (type == "group") return Written(NewData(Fields(field), raw));
     if (type == "raw") {
@@ -571,16 +571,20 @@ TEST_CASE("world: description: what it says a file of the content may be is what
         std::map<std::string, std::string> raw;
         std::set<std::string> others;
         std::function<bool(const std::string&, std::string&)> read;
+        // How the refusal of a rule between the elements of one list ends, which no range of a field tells.
+        std::string between = {};
     };
     const OwnTables tables = ListedTables();
     const std::map<std::string, File> files{
         {"weapons", {3, {{"viewmodel", R"("viewmodel/a.json")"}}, {"weapons", "rules", "magazine"}, [](const std::string& text, std::string& error) { return PS::ParseWeapon(text, error).has_value(); }}},
-        {"items", {4, {}, {"ammo"}, [](const std::string& text, std::string& error) {
+        // Two of what a use does, so that either may be left out: one that does nothing is refused (InventoryRulesTests),
+        // as is an effect given twice.
+        {"items", {5, {{"hp", ""}, {"cures", ""}}, {"ammo"}, [](const std::string& text, std::string& error) {
              const bool item = PS::ParseItem(text, error).has_value();
              std::string other;
              CHECK_MESSAGE(PS::ParseItemLook(text, other).has_value() == item, "[pvp-description-readers] " << text << ": " << error << other);
              return item;
-         }}},
+         }, "' twice"}},
         {"loot_tables", {1, {}, {}, [&](const std::string& text, std::string& error) {
              return PW::ParseLootTable(text, tables.Named().items, tables.loot, error).has_value();
          }}},
@@ -600,6 +604,7 @@ TEST_CASE("world: description: what it says a file of the content may be is what
             if (text.front() == '{') text.insert(1, "\"version\": " + std::to_string(file->second.version) + ", ");
             std::string error;
             const bool taken = file->second.read(text, error);
+            if (!taken && tried.taken && !file->second.between.empty() && error.ends_with(file->second.between)) continue;
             CHECK_MESSAGE(taken == (tried.taken || other), "[pvp-description-range] " << name << " " << text << ": the description says "
                                                                           << std::string(tried.taken || other ? "taken" : "refused") << "; the game: " << (taken ? std::string("taken") : error));
         }

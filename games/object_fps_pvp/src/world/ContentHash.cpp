@@ -69,6 +69,19 @@ void HashValue(GYO::Kernel::Hasher& h, const ItemLine& v) {
     HashValue(h, v.text);
 }
 
+void HashValue(GYO::Kernel::Hasher& h, const ItemTake& v) {
+    HashValue(h, v.seconds);
+    HashValue(h, v.walk);
+    HashValue(h, v.hp.value_or(0));  // one that gives some gives 1 or more
+    HashValue(h, static_cast<std::uint64_t>(v.gives.size()));
+    for (const GivenEffect& given : v.gives) {
+        HashValue(h, given.effect.id);
+        HashValue(h, given.seconds.value_or(0.0));  // more than 0 when it says any
+    }
+    HashValue(h, static_cast<std::uint64_t>(v.cures.size()));
+    for (const NamedEffect& cured : v.cures) HashValue(h, cured.id);
+}
+
 void HashValue(GYO::Kernel::Hasher& h, const ItemDefinition& v) {
     HashValue(h, v.id);
     HashValue(h, v.name);
@@ -83,6 +96,8 @@ void HashValue(GYO::Kernel::Hasher& h, const ItemDefinition& v) {
     HashValue(h, v.ammoCaliber.value_or(std::string()));
     HashValue(h, static_cast<std::uint64_t>(v.container.size()));
     for (const EquipmentSlot& slot : v.container) HashValue(h, slot);
+    HashValue(h, static_cast<std::uint8_t>(v.take.has_value() ? 1 : 0));
+    if (v.take) HashValue(h, *v.take);
     // Its box on the ground (who reaches it).
     for (const float value : {v.ground.size.x, v.ground.size.y, v.ground.size.z}) HashValue(h, value);
 }
@@ -128,6 +143,7 @@ void HashValue(GYO::Kernel::Hasher& h, const HarmRules& v) { HashValue(h, static
 void HashValue(GYO::Kernel::Hasher& h, const PlayerActionRules& v) {
     HashValue(h, static_cast<std::uint8_t>(v.dropAndTakeItems ? 1 : 0));
     HashValue(h, static_cast<std::uint8_t>(v.fireGuns ? 1 : 0));
+    HashValue(h, static_cast<std::uint8_t>(v.useItems ? 1 : 0));
 }
 
 void HashValue(GYO::Kernel::Hasher& h, const RecordRules& v) { HashValue(h, static_cast<std::uint8_t>(v.counted.value_or(true) ? 1 : 0)); }
@@ -181,6 +197,25 @@ void HashValue(GYO::Kernel::Hasher& h, const MeleeAttack& v) {
     HashValue(h, v.windupSeconds);
     HashValue(h, v.recoverySeconds);
     HashValue(h, v.cooldownSeconds);
+    HashValue(h, static_cast<std::uint8_t>(v.shape));
+    HashValue(h, v.radiusMetres);
+    HashValue(h, v.widthMetres);
+    HashValue(h, v.heightMetres);
+    HashValue(h, static_cast<std::uint8_t>(v.aim));
+    HashValue(h, v.landings);
+    HashValue(h, static_cast<std::uint64_t>(v.moves.size()));
+    for (const PartMove& move : v.moves) {
+        HashValue(h, static_cast<std::uint8_t>(move.part));
+        HashValue(h, move.landing);
+        for (const float value : {move.offset.x, move.offset.y, move.offset.z, move.aboveMetres}) HashValue(h, value);
+        HashValue(h, move.dropSeconds);
+        HashValue(h, move.returnSeconds);
+    }
+    HashValue(h, static_cast<std::uint8_t>(v.exposes.has_value()));
+    if (v.exposes) {
+        HashValue(h, static_cast<std::uint8_t>(v.exposes->part));
+        HashValue(h, v.exposes->seconds);
+    }
 }
 
 void HashValue(GYO::Kernel::Hasher& h, const AnimationRules& v) {
@@ -330,7 +365,7 @@ void HashKind(K::Hasher& h, const character::CharacterDefinition& kind) {
 
 std::uint64_t CharacterDigest(const character::CharacterTable& characters) {
     K::Hasher h;
-    HashValue(h, std::string("gyo.object_fps_pvp.characters/3"));
+    HashValue(h, std::string("gyo.object_fps_pvp.characters/4"));
     HashValue(h, characters.player);
     HashValue(h, static_cast<std::uint64_t>(characters.kinds.size()));
     for (const character::CharacterDefinition& kind : characters.kinds) HashKind(h, kind);
