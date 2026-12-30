@@ -444,10 +444,9 @@ public:
     // The id of something of a list of the content: reader (the id, the field's name, tables) makes the member's value of
     // it, and throws for one the game does not take.
     template <typename Member, typename Reader>
-    FieldTable& Reference(std::string name, Member Fields::*member, Words label, ContentList list, Reader reader, std::optional<Words> help = {}) {
+    FieldTable& Reference(std::string name, Member Fields::*member, Words label, ContentList list, Reader reader) {
         auto one = ReferenceElement<Tables>(std::move(label), std::move(list), std::move(reader));
         one.note.name = std::move(name);
-        one.note.help = std::move(help);
         return Add(std::move(one.note), member, std::move(one.read));
     }
     // Something of a list of the content, by the file the list names it with. That the list has it is said where the list is
