@@ -3,6 +3,8 @@
 #include "sim/Records.hpp"
 #include "world/ContentReading.hpp"
 
+#include "engine/base/Assert.hpp"
+
 #include <algorithm>
 #include <limits>
 #include <optional>
@@ -75,9 +77,12 @@ void GiveEffect(BodyEffects& body, const PlayerCombat& whose, const std::uint16_
 
 void GiveEffects(K::Mut<BodyEffects>& body, const PlayerCombat& whose, const std::span<const sim::GivenEffect> given, const std::uint64_t now,
                  const std::uint64_t stepNanoseconds) {
+    BodyEffects after = body.Read();
     for (const sim::GivenEffect& each : given) {
-        GiveEffect(body.Get(), whose, *each.effect.effect, now, each.seconds ? now + sim::TicksFor(*each.seconds, stepNanoseconds) : 0);
+        GYO_ASSERT(each.effect.effect && "LoadGameContent found every effect that is given");
+        GiveEffect(after, whose, *each.effect.effect, now, each.seconds ? now + sim::TicksFor(*each.seconds, stepNanoseconds) : 0);
     }
+    if (after != body.Read()) body.Get() = std::move(after);
 }
 
 std::uint32_t HpAfterBeats(const std::span<const sim::EffectDefinition> effects, const BodyEffects& body, const EffectsOnHp& on,

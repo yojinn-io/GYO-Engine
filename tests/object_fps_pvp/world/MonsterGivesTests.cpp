@@ -112,20 +112,30 @@ using Effects = std::vector<PW::BodyEffect>;
 
 TEST_CASE("world: gives: everybody a blow strikes gets each of its effects from that step on, for as long as it says; nobody else any") {
     GivesMatch match("bite");
-    const K::EntityId near = match.AddPlayer(Off(0.4F)), behind = match.AddPlayer(Off(0.4F, 180.0F)), beyond = match.AddPlayer(Off(1.5F, 90.0F));
+    const K::EntityId front = match.AddPlayer(Off(0.4F)), behind = match.AddPlayer(Off(0.4F, 180.0F)), beyond = match.AddPlayer(Off(1.5F, 90.0F));
     const std::uint64_t strike = match.Strikes();
     match.RunTo(strike - 1);
-    CHECK_MESSAGE(match.On(near).empty(), "[mg-gives] told, not dealt");
+    CHECK_MESSAGE(match.On(front).empty(), "[mg-gives] told, not dealt");
     match.RunTo(strike);
     const Effects given{{kBleeding, strike, 0}, {kLame, strike, strike + Ticks(kLameSeconds)}};
-    CHECK_MESSAGE(match.On(near) == given, "[mg-gives]");
+    CHECK_MESSAGE(match.On(front) == given, "[mg-gives]");
     CHECK_MESSAGE(match.On(behind) == given, "[mg-gives] each it strikes");
     REQUIRE(match.Lost(beyond) == 0U);
     CHECK_MESSAGE(match.On(beyond).empty(), "[mg-missed] out of its reach");
-    CHECK_MESSAGE(match.Lost(near) == kDamage, "[mg-gives] the blow itself");
+    CHECK_MESSAGE(match.Lost(front) == kDamage, "[mg-gives] the blow itself");
     match.RunTo(strike + Ticks(2.0));
-    CHECK_MESSAGE(match.Lost(near) == kDamage + 1'000U, "[mg-gives] it bleeds a full interval later");
-    CHECK_MESSAGE(match.On(near) == (Effects{{kBleeding, strike, 0}}), "[mg-gives] the other is over");
+    CHECK_MESSAGE(match.Lost(front) == kDamage + 1'000U, "[mg-gives] it bleeds a full interval later");
+    CHECK_MESSAGE(match.On(front) == (Effects{{kBleeding, strike, 0}}), "[mg-gives] the other is over");
+}
+
+TEST_CASE("world: gives: one struck keeps the effects it has: what it bleeds of already goes on with its own beats, to the later end") {
+    GivesMatch match("bite");
+    const K::EntityId prey = match.AddPlayer(Off(0.4F));
+    const std::uint64_t strike = match.Strikes(), before = strike - 10;
+    const PW::BodyEffect swift{kSwift, before, 0}, bleeding{kBleeding, before, strike + 1};
+    match.World().GetMut<PW::BodyEffects>(prey)->list = {swift, bleeding};
+    match.RunTo(strike);
+    CHECK_MESSAGE(match.On(prey) == (Effects{swift, {kBleeding, before, 0}, {kLame, strike, strike + Ticks(kLameSeconds)}}), "[mg-again]");
 }
 
 TEST_CASE("world: gives: an attack gives its own effects, not those of another of the same monster") {

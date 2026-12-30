@@ -3,7 +3,7 @@
 // The effects something gives, as its file lists them: "gives": [{ "effect": "bleeding", "seconds": 30 }]. An item and a
 // character's attack write the same, so the fields and what is refused of them are said once.
 
-#include "object_fps_pvp/sim/ItemDefinition.hpp"
+#include "object_fps_pvp/sim/GivenEffect.hpp"
 
 #include "data/FieldTable.hpp"
 

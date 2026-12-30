@@ -8,7 +8,7 @@
 // box go to landings, places chosen as it begins and never moved after: whoever leaves them in the windup is not struck.
 
 #include "object_fps_pvp/sim/BodyParts.hpp"
-#include "object_fps_pvp/sim/ItemDefinition.hpp"
+#include "object_fps_pvp/sim/GivenEffect.hpp"
 
 #include "engine/math/linear/Vec3.hpp"
 
