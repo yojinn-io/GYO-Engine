@@ -233,11 +233,11 @@ TEST_CASE("world: check: the text given is read, not the file; a file that is no
     }
 }
 
-TEST_CASE("world: check: the shipped files are right, the merchants and the quests too; one not on the disk yet is read when a list given names it") {
+TEST_CASE("world: check: the shipped files are right, the merchants, the quests and the monsters too; one not on the disk yet is read when a list given names it") {
     const Checked content;
     Paths all;
     std::vector<PW::ReplacedFile> given;
-    for (const char* kind : {"weapons", "effects", "items", "loot", "merchants", "quests"}) {
+    for (const char* kind : {"weapons", "effects", "items", "loot", "merchants", "quests", "spawns"}) {
         for (const auto& file : std::filesystem::recursive_directory_iterator(content.folder.root / kind)) {
             const std::string name = file.path().filename().string();
             if (name != "weapon.json" && name != "item.json" && name != "merchant.json" && name != "quest.json" && file.path().parent_path().filename() != kind) continue;
@@ -362,19 +362,101 @@ TEST_CASE("world: check: a monster's spawn whose loot table is wrong waits for i
     CHECK_MESSAGE(error.find(kit.path + ": ") != std::string::npos, "[pvp-check-data] " << error);
     content.folder.Write(kit.path, shipped);
 
-    // A spawn's file is of no kind that can be given, whether or not the one on the disk waits.
-    for (const auto& given : {std::vector<PW::ReplacedFile>{{"spawns/leaver.json", "{}"}}, std::vector<PW::ReplacedFile>{{"spawns/leaver.json", "{}"}, kit}}) {
-        CHECK_MESSAGE(content.Read(given).unknown == Paths{"spawns/leaver.json"}, "[pvp-check-not-scene] a spawn given with " << given.size() - 1 << " wrong tables");
-    }
+    // A spawn's file that is given is read, whether or not the one on the disk waits.
+    const PW::ReplacedFile empty{"spawns/leaver.json", "{}"};
+    Same(Problems(content.Read({empty})), {empty.path + " version"}, "a spawn given");
+    const PW::ContentRead beside = content.Read({empty, kit});
+    Same(Problems(beside), {kit.path + " pools[0].entries[0].rounds", empty.path + " version"}, "a spawn given beside a table that is wrong");
+    Same(beside.checked, {kit.path, empty.path}, "both were checked");
 
-    // Its own mistake is one still, and stops the reading, also beside a table that is wrong.
+    // Its own mistake is said beside the table's, and only its own point waits for it.
     content.folder.Write("spawns/leaver.json", R"({"version": 3, "id": "leaver", "character": "ghost", "loot": {"table": "gun_kit", "to": "ground", "seconds": 5}})");
-    Same(Problems(content.Read({scene, kit})), {kit.path + " pools[0].entries[0].rounds", "spawns/leaver.json "}, "its own mistake beside the table's");
+    Same(Problems(content.Read({scene, kit})), {kit.path + " pools[0].entries[0].rounds", "spawns/leaver.json character", std::string(kScene) + " 601 size"}, "its own mistake beside the table's");
     // A table that is nobody's, with none that did not read.
     content.folder.Write("spawns/leaver.json", leaves("no_such"));
     const PW::ContentRead own = content.Read({scene});
-    Same(Problems(own), {"spawns/leaver.json "}, "a table nobody has");
-    Same(Unread(own), {std::string(kScene) + " < spawns/leaver.json"}, "its own mistake stops the reading");
+    Same(Problems(own), {"spawns/leaver.json loot.table", std::string(kScene) + " 601 size"}, "a table nobody has");
+    Same(Unread(own), {std::string(kScene) + " 701 < spawns/leaver.json"}, "its point waits, the other's does not");
+
+    // The list of spawns itself: any monster's name may be on it, and only the points wait.
+    const PW::ContentRead spawns = content.Read({scene, {"spawns/spawns.json", "{"}});
+    Same(Problems(spawns), {"spawns/spawns.json ", std::string(kScene) + " 601 size"}, "the list of spawns");
+    Same(Unread(spawns), {std::string(kScene) + " 701 < spawns/spawns.json", std::string(kScene) + " 702 < spawns/spawns.json"}, "what the list keeps waiting");
+}
+
+TEST_CASE("world: check: a monster's spawn that is wrong says in words what to change, at its field; one that is new is read") {
+    const Checked content;
+    const auto kind = [](const std::string& more) {
+        return R"({"version": 16, "body": {"height": 1.5, "radius": 0.5, "eye_height": 1.1}, "health": {"maximum_hp": 100, "parts": [{"name": "body", "permille": 1000}]},
+            "remains_seconds": 1, "blocks": {"body": [1, 1, 1]})" + more + "}";
+    };
+    const std::string hits = R"({"version": 2, "shapes": [{"part": "body", "kind": "box", "offset": [0, 0.75, 0], "half": [0.4, 0.75, 0.4]}]})";
+    // One that stands and has no slots, and one that walks, hits nobody and has a slot fewer than gun_kit gives.
+    content.folder.Kind("post", kind(""), hits);
+    content.folder.Kind("walker", kind(R"(, "movement": {"mode": "walk", "movement_speed": 2, "step_height": 0.5, "turn_degrees_per_second": 240}, "corpse_slots": 1,
+        "corpse_name": {"line": "character.walker.corpse_name", "text": "walker"})"), hits);
+    content.folder.Write("characters/characters.json", R"({"version": 1, "player": "player", "characters": ["player", "post", "walker"]})");
+    const auto brain = [](const std::string& id, const std::string& action) {
+        return R"({"version": 1, "id": ")" + id + R"(", "think_seconds": 0.1, "sight": {"metres": 8, "degrees": 120}, "hearing": 0, "states": [{"name": "only", "do": )" + action + "}]}";
+    };
+    content.folder.Write("brains/goes.json", brain("goes", R"({"action": "go", "to": "home"})"));
+    content.folder.Write("brains/bites.json", brain("bites", R"({"action": "attack", "attack": "bite"})"));
+    content.folder.Write("brains/brains.json", R"({"version": 1, "brains": ["goes.json", "bites.json"]})");
+    content.folder.Write("spawns/old.json", R"({"version": 3, "id": "old", "character": "post"})");
+    content.folder.Write("spawns/spawns.json", R"({"version": 1, "spawns": ["old.json"]})");
+
+    // Not on the disk yet, neither its file nor its name on the list.
+    const PW::ReplacedFile list{"spawns/spawns.json", R"({"version": 1, "spawns": ["old.json", "new.json"]})"};
+    const auto monster = [](const std::uint32_t id, const std::string& spawn) {
+        return ObjectOf(id, "monsters", R"({"at": [1, 0, 1], "yaw": 0, "spawn": ")" + spawn + "\"}");
+    };
+    const PW::ReplacedFile scene{kScene, SceneOf(monster(701, "old") + ", " + monster(702, "new"))};
+    const auto fresh = [&](const std::string& character, const std::string& more, const std::string& id = "new") {
+        return PW::ReplacedFile{"spawns/new.json", R"({"version": 3, "id": ")" + id + R"(", "character": ")" + character + "\"" + more + "}"};
+    };
+    const PW::ReplacedFile good = fresh("walker", R"(, "brain": "goes", "loot": {"table": "gun_kit", "to": "ground", "seconds": 5})");
+    const PW::ContentRead right = content.Read({scene, list, good});
+    Same(Problems(right), {}, "a new spawn");
+    Same(right.checked, {list.path, good.path, kScene}, "a new spawn, its list and what names it");
+    REQUIRE((right.content.has_value() && right.content->monsterSpawns.size() == 2U && right.content->monsterSpawns[1].loot.has_value()));
+    CHECK_MESSAGE((right.content->monsterSpawns[1].id == "new" && right.content->monsterSpawns[1].loot->to == PW::LootPlace::Ground &&
+                   right.content->monsterSpawns[1].loot->seconds == 5.0), "[pvp-check-data] a new spawn is what its file says");
+    Same(content.Read({good}).unlisted, {good.path}, "one that its list does not name");
+
+    // member: where; words: something of what is said to who makes it; others: the problems besides.
+    const auto says = [&](const PW::ReplacedFile& file, const std::string& member, const std::string& words, const Paths& others = {}) {
+        CAPTURE(file.text);
+        const PW::ContentRead read = content.Read({scene, list, file});
+        Paths expected{file.path + " " + member};
+        expected.insert(expected.end(), others.begin(), others.end());
+        Same(Problems(read), expected, "one that is wrong");
+        REQUIRE((!read.problems.empty() && read.problems[0].what.message.has_value()));
+        CHECK_MESSAGE(read.problems[0].what.message->ja.find(words) != std::string::npos, "[pvp-check-data] " << read.problems[0].what.message->ja);
+        // The point of the one that reads was read. The other's waits, but for one that has another's id: that nobody is "new" is known.
+        Same(Unread(read), others.empty() ? Paths{std::string(kScene) + " 702 < " + file.path} : Paths{}, "what waits for it");
+    };
+    says(fresh("player", ""), "character", "プレイヤー");
+    says(fresh("post", R"(, "brain": "goes")"), "brain", "動けない");
+    says(fresh("walker", R"(, "brain": "bites")"), "brain", "「bite」");
+    says(fresh("post", R"(, "loot": {"table": "gun_kit"})"), "loot", "足もとの地面");
+    says(fresh("walker", R"(, "loot": {"table": "gun_kit"})"), "loot.table", "2個出ることがありますが、死体の枠は1個");
+    says(fresh("walker", "", "old"), "id", "同じID", {std::string(kScene) + " 702 spawn"});
+
+    // One that is brought out again and again, and what it leaves stays: said of the point, which alone knows.
+    const PW::ReplacedFile stays = fresh("walker", R"(, "loot": {"table": "gun_kit", "to": "ground"})");
+    const PW::ReplacedFile again{kScene, SceneOf(ObjectOf(702, "monsters", R"({"at": [1, 0, 1], "yaw": 0, "spawn": "new", "respawn": {"seconds": 5}})"))};
+    const PW::ContentRead piles = content.Read({again, list, stays});
+    Same(Problems(piles), {std::string(kScene) + " 702 respawn"}, "one that comes again and leaves what stays");
+    REQUIRE((piles.problems.size() == 1U && piles.problems[0].what.message.has_value()));
+    CHECK_MESSAGE(piles.problems[0].what.message->ja.find("消えるまでの時間") != std::string::npos, "[pvp-check-data] " << piles.problems[0].what.message->ja);
+
+    // One with a model: the player's body, with what only another's file has.
+    std::filesystem::copy(content.folder.root / "characters/player", content.folder.root / "characters/double", std::filesystem::copy_options::recursive);
+    std::string twin = content.With("characters/player/character.json", R"("movement": {)", R"("movement": {"turn_degrees_per_second": 240, )").text;
+    twin.insert(twin.find('{') + 1, R"("remains_seconds": 1, )");
+    content.folder.Write("characters/double/character.json", twin);
+    content.folder.Write("characters/characters.json", R"({"version": 1, "player": "player", "characters": ["player", "post", "walker", "double"]})");
+    says(fresh("double", ""), "character", "モデル");
 }
 
 TEST_CASE("world: check: a weapon or an item that is wrong stops the reading: one problem, and every other file given waits for it") {
@@ -430,7 +512,6 @@ TEST_CASE("world: check: a weapon or an item that is wrong stops the reading: on
     };
     place("characters/characters.json", "characters/characters.json");
     place("characters/player/character.json", "characters/player");
-    place("spawns/spawns.json", "spawns/spawns.json");
     place("maps/arenas.json", "maps/arenas.json");
 
     // The maps say which scenes there are, and a map does not read.
