@@ -78,7 +78,7 @@ struct EquipmentSlot final {
 // number, turning pages: client/InventoryView.hpp).
 inline constexpr std::uint32_t kMaxNumberedSlots = 24;
 
-// An effect an item gives or cures (sim/EffectDefinition.hpp): its id, and its index in the effect table once the
+// An effect an item or an attack gives, or an item cures (sim/EffectDefinition.hpp): its id, and its index in the effect table once the
 // tables are read (world::LoadGameContent; none before).
 struct NamedEffect final {
     std::string id;

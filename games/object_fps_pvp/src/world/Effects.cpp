@@ -73,6 +73,13 @@ void GiveEffect(BodyEffects& body, const PlayerCombat& whose, const std::uint16_
     body.list.erase(std::min_element(body.list.begin(), body.list.end(), [](const BodyEffect& a, const BodyEffect& b) { return a.Until() < b.Until(); }));
 }
 
+void GiveEffects(K::Mut<BodyEffects>& body, const PlayerCombat& whose, const std::span<const sim::GivenEffect> given, const std::uint64_t now,
+                 const std::uint64_t stepNanoseconds) {
+    for (const sim::GivenEffect& each : given) {
+        GiveEffect(body.Get(), whose, *each.effect.effect, now, each.seconds ? now + sim::TicksFor(*each.seconds, stepNanoseconds) : 0);
+    }
+}
+
 std::uint32_t HpAfterBeats(const std::span<const sim::EffectDefinition> effects, const BodyEffects& body, const EffectsOnHp& on,
                            const std::uint64_t now, const std::uint64_t stepNanoseconds) {
     std::vector<std::uint16_t> beating;

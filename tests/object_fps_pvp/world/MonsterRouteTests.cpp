@@ -63,7 +63,7 @@ const std::string kPuppetBrain = R"({"version": 1, "id": "puppet", "think_second
 const PW::GameContent& Walkers() {
     static const PW::GameContent content = [] {
         const ContentFolder folder;
-        folder.Kind("walker", R"({"version": 14, "body": {"height": 1.5, "radius": 0.5, "eye_height": 1.1},
+        folder.Kind("walker", R"({"version": 15, "body": {"height": 1.5, "radius": 0.5, "eye_height": 1.1},
             "movement": {"mode": "walk", "movement_speed": 2.5, "step_height": 0.5, "turn_degrees_per_second": 720},
             "attacks": [{"name": "slam", "damage": 25, "reach_metres": 1, "arc_degrees": 60, "windup_seconds": 0.8, "recovery_seconds": 0.6, "cooldown_seconds": 2}],
             "health": {"maximum_hp": 100, "parts": [{"name": "body", "permille": 1000}]}, "remains_seconds": 5, "blocks": {"body": [1, 1, 1]}})",

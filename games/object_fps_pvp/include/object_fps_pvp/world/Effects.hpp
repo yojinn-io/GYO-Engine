@@ -16,6 +16,9 @@ namespace object_fps_pvp::world {
 // more than BodyEffects::kMost, the new one among them, the one that ends first goes, one to be cured last of all, and of
 // two that end together the one got first.
 void GiveEffect(BodyEffects& body, const PlayerCombat& whose, std::uint16_t effect, std::uint64_t now, std::uint64_t end);
+// ... each of these, from now on for as long as it says.
+void GiveEffects(K::Mut<BodyEffects>& body, const PlayerCombat& whose, std::span<const sim::GivenEffect> given, std::uint64_t now,
+                 std::uint64_t stepNanoseconds);
 
 // What a body's effects may do to its HP: hp and its most, in milli-points; harms: whether they may take any (the
 // stage's sim::HarmRules).

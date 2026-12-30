@@ -2405,26 +2405,44 @@ bool ReadWeapons(ContentReading& reading, GameContent& content) {
     return true;
 }
 
-// The effects an item names, resolved to their indexes in the effect table. What is wrong with the first that is not
-// there, if any.
-std::optional<data::Refusal> FindEffects(const std::vector<sim::EffectDefinition>& effects, sim::ItemTake& take) {
-    const auto find = [&](sim::NamedEffect& named, std::string member) -> std::optional<data::Refusal> {
-        const auto found = std::ranges::find(effects, named.id, &sim::EffectDefinition::id);
-        if (found == effects.end()) {
-            return data::Refusal{.member = std::move(member),
-                                 .message = data::Words{"効果の一覧にありません", "Not in the list of effects"},
-                                 .detail = "its effect '" + named.id + "' is not in effects/effects.json"};
-        }
-        named.effect = static_cast<std::uint16_t>(found - effects.begin());
-        return std::nullopt;
-    };
-    for (std::size_t index = 0; index < take.gives.size(); ++index) {
-        if (auto wrong = find(take.gives[index].effect, "use.take.gives[" + std::to_string(index) + "].effect")) return wrong;
+// An effect a member of a file names, resolved to its index in the effect table. What is wrong if it is not there.
+std::optional<data::Refusal> FindEffect(const std::vector<sim::EffectDefinition>& effects, sim::NamedEffect& named, std::string member) {
+    const auto found = std::ranges::find(effects, named.id, &sim::EffectDefinition::id);
+    if (found == effects.end()) {
+        return data::Refusal{.member = std::move(member),
+                             .message = data::Words{"効果の一覧にありません", "Not in the list of effects"},
+                             .detail = "its effect '" + named.id + "' is not in effects/effects.json"};
     }
-    for (std::size_t index = 0; index < take.cures.size(); ++index) {
-        if (auto wrong = find(take.cures[index], "use.take.cures[" + std::to_string(index) + "]")) return wrong;
+    named.effect = static_cast<std::uint16_t>(found - effects.begin());
+    return std::nullopt;
+}
+// ... each of those a member gives. What is wrong with the first that is not there, if any.
+std::optional<data::Refusal> FindGiven(const std::vector<sim::EffectDefinition>& effects, std::vector<sim::GivenEffect>& gives, const std::string& member) {
+    for (std::size_t index = 0; index < gives.size(); ++index) {
+        if (auto wrong = FindEffect(effects, gives[index].effect, member + "[" + std::to_string(index) + "].effect")) return wrong;
     }
     return std::nullopt;
+}
+// ... each an item gives or cures.
+std::optional<data::Refusal> FindEffects(const std::vector<sim::EffectDefinition>& effects, sim::ItemTake& take) {
+    if (auto wrong = FindGiven(effects, take.gives, "use.take.gives")) return wrong;
+    for (std::size_t index = 0; index < take.cures.size(); ++index) {
+        if (auto wrong = FindEffect(effects, take.cures[index], "use.take.cures[" + std::to_string(index) + "]")) return wrong;
+    }
+    return std::nullopt;
+}
+
+// ... each a character's attack gives: the characters are read before the effects. False: the reading stopped.
+bool FindAttackEffects(ContentReading& reading, GameContent& content) {
+    for (character::CharacterDefinition& kind : content.characters.kinds) {
+        for (std::size_t index = 0; index < kind.attacks.size(); ++index) {
+            if (auto wrong = FindGiven(content.effects, kind.attacks[index].gives, "attacks[" + std::to_string(index) + "].gives")) {
+                reading.Refuse("characters/" + kind.name + "/character.json", std::move(*wrong));
+                return reading.Stop();
+            }
+        }
+    }
+    return true;
 }
 
 // What is wrong with an item among those read before it, which it joins; its weapon and effects resolved to their
@@ -2682,7 +2700,8 @@ bool ReadAll(ContentReading& reading, const bool merchants, std::vector<std::str
     // equipment of the players' profile.
     sim::LineTexts lines;
     if (!ReadArenas(reading, list, content) || !ReadWeapons(reading, content) || !ReadCharacters(reading, list, content, lines) ||
-        !ReadEffects(reading, content.effects, lines) || !ReadItems(reading, content.characters.Player(), content, lines)) {
+        !ReadEffects(reading, content.effects, lines) || !FindAttackEffects(reading, content) ||
+        !ReadItems(reading, content.characters.Player(), content, lines)) {
         return false;
     }
     const std::string& root = reading.Root();

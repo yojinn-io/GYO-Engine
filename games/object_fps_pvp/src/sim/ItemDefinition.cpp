@@ -5,11 +5,11 @@
 
 #include "data/FieldTable.hpp"
 #include "data/JsonFields.hpp"
+#include "sim/GivesField.hpp"
 #include "sim/Records.hpp"
 
 #include <algorithm>
 #include <map>
-#include <set>
 #include <stdexcept>
 
 namespace object_fps_pvp::sim {
@@ -27,15 +27,11 @@ struct LookFields final {
     std::optional<GYO::Engine::Math::Vec3> color;
     std::optional<std::string> icon;
 };
-struct GivenFields final {
-    std::string effect;
-    std::optional<double> seconds;
-};
 struct TakeFields final {
     double seconds = 0.0;
     std::uint32_t walk = 0;
     std::optional<std::uint32_t> hp;
-    std::optional<std::vector<GivenFields>> gives;
+    GivesList gives;
     std::optional<std::vector<std::string>> cures;
 };
 // The ways of using an item: one so far.
@@ -59,40 +55,23 @@ struct ItemFields final {
 Table<UseFields> UseTable() {
     // That the effect is there is said where the tables are read (world::LoadGameContent).
     const auto anId = [](const std::string& id, const std::string&, const data::NoTables&) { return id; };
-    const data::FieldRange seconds{.max = kMostEffectSeconds, .above = 0.0};
-    const std::string notSeconds = "is not above 0 and at most a day";
-    const auto given = Table<GivenFields>()
-                           .Reference("effect", &GivenFields::effect, {"効果", "Effect"}, EffectFiles(), anId)
-                           .Number("seconds", &GivenFields::seconds, {"続く時間", "Lasts"},
-                                   {.range = seconds, .initial = 30.0, .unit = "s", .refusal = notSeconds,
-                                    .help = data::Words{"なければ、治すまで続く", "Without it, until it is cured"}});
-    const auto take =
+    auto take =
         Table<TakeFields>()
-            .Number("seconds", &TakeFields::seconds, {"使う時間", "Takes"}, {.range = seconds, .initial = 3.0, .unit = "s", .refusal = notSeconds})
+            .Number("seconds", &TakeFields::seconds, {"使う時間", "Takes"}, {.range = EffectSeconds(), .initial = 3.0, .unit = "s", .refusal = kNotEffectSeconds})
             .Integer("walk", &TakeFields::walk, {"使う間の歩く速さ（千分率）", "Walking speed meanwhile (thousandths)"}, 500,
                      {.min = 0.0, .max = static_cast<double>(kWholeWalk)})
-            .Integer("hp", &TakeFields::hp, {"戻る体力", "HP back"}, 20, {.min = 1.0, .max = static_cast<double>(kMostEffectPoints)})
-            .List("gives", &TakeFields::gives, {"与える効果", "Gives"}, data::GroupElement({"効果", "Effect"}, given), {.min = 1})
-            .List("cures", &TakeFields::cures, {"治す効果", "Cures"}, data::ReferenceElement<data::NoTables>({"効果", "Effect"}, EffectFiles(), anId), {.min = 1})
-            .Rule("hp", {"「戻る体力」「与える効果」「治す効果」のどれかが必要です", "It does nothing: no HP, no effect given, none cured"},
-                  [](const TakeFields& read, const data::NoTables&) {
-                      return !read.hp && !read.gives && !read.cures ? std::optional<std::string>("none of hp, gives and cures: it does nothing") : std::nullopt;
-                  })
-            .Rule("gives", {"同じ効果が二つあります", "One effect twice"}, [](const TakeFields& read, const data::NoTables&) -> std::optional<std::string> {
-                std::set<std::string> before;
-                for (const GivenFields& each : read.gives.value_or(std::vector<GivenFields>{})) {
-                    if (!before.insert(each.effect).second) return "gives the effect '" + each.effect + "' twice";
-                }
-                return std::nullopt;
-            });
+            .Integer("hp", &TakeFields::hp, {"戻る体力", "HP back"}, 20, {.min = 1.0, .max = static_cast<double>(kMostEffectPoints)});
+    AddGives(take, &TakeFields::gives);
+    take.List("cures", &TakeFields::cures, {"治す効果", "Cures"}, data::ReferenceElement<data::NoTables>({"効果", "Effect"}, EffectFiles(), anId), {.min = 1})
+        .Rule("hp", {"「戻る体力」「与える効果」「治す効果」のどれかが必要です", "It does nothing: no HP, no effect given, none cured"},
+              [](const TakeFields& read, const data::NoTables&) {
+                  return !read.hp && !read.gives && !read.cures ? std::optional<std::string>("none of hp, gives and cures: it does nothing") : std::nullopt;
+              });
     return Table<UseFields>().Group("take", &UseFields::take, {"飲む・巻く", "Take"}, take);
 }
 
 ItemTake TakeOf(TakeFields read) {
-    ItemTake take{.seconds = read.seconds, .walk = read.walk, .hp = read.hp, .gives = {}, .cures = {}};
-    if (read.gives) {
-        for (GivenFields& each : *read.gives) take.gives.push_back({.effect = {.id = std::move(each.effect), .effect = std::nullopt}, .seconds = each.seconds});
-    }
+    ItemTake take{.seconds = read.seconds, .walk = read.walk, .hp = read.hp, .gives = GivenOf(std::move(read.gives)), .cures = {}};
     if (read.cures) {
         for (std::string& id : *read.cures) take.cures.push_back({.id = std::move(id), .effect = std::nullopt});
     }
