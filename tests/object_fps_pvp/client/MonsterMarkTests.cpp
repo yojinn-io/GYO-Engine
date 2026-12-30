@@ -103,19 +103,18 @@ TEST_CASE("client: monster sounds: each moment is told once, however the steps c
     CHECK_MESSAGE(watch({At(kStrike + 1, 0, kStrike), At(kStrike + 9, 0, kStrike)}).empty(), "[boss-sound-dead] first seen dead");
 }
 
-TEST_CASE("client: monster content: sounds of a character or an attack the game has not, and a bar without a name, are told") {
+TEST_CASE("client: monster content: sounds of an attack its character has not, and a bar without a name, are told") {
     C::CharacterTable characters;
     characters.kinds = {C::CharacterDefinition{}, Kind()};
     characters.kinds[0].name = "player";
-    present::SoundSettings sounds;
-    sounds.monsters["stone"].attacks["drop"];
-    CHECK_MESSAGE(PC::MonsterSoundProblems(characters, sounds).empty(), "[boss-sound-names]");
-    sounds.monsters["stone"].attacks["dorp"];
-    sounds.monsters["ston"];
-    const std::vector<std::string> problems = PC::MonsterSoundProblems(characters, sounds);
-    REQUIRE_MESSAGE(problems.size() == 2U, "[boss-sound-names]");
-    CHECK_MESSAGE((problems[0] + problems[1]).find("dorp") != std::string::npos, "[boss-sound-names] " << problems[0]);
-    CHECK_MESSAGE((problems[0] + problems[1]).find("ston,") != std::string::npos, "[boss-sound-names] " << problems[1]);
+    PC::PresentationContent presentation;
+    CHECK_MESSAGE(PC::MonsterSoundProblems(characters, presentation).empty(), "[boss-sound-names] none read");
+    presentation.monsterCues["stone"].attacks["drop"];
+    CHECK_MESSAGE(PC::MonsterSoundProblems(characters, presentation).empty(), "[boss-sound-names]");
+    presentation.monsterCues["stone"].attacks["dorp"];
+    const std::vector<std::string> problems = PC::MonsterSoundProblems(characters, presentation);
+    REQUIRE_MESSAGE(problems.size() == 1U, "[boss-sound-names]");
+    CHECK_MESSAGE(problems[0].find("characters/stone/character.json has the sounds of the attack dorp") == 0U, "[boss-sound-names] " << problems[0]);
     present::UiLines lines;
     CHECK_MESSAGE(PC::LeftOutMonsterLines(characters, lines).empty(), "[boss-bar-name] over its head it has none");
     characters.kinds[1].healthBar = C::HealthBar::Screen;

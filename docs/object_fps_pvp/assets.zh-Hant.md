@@ -1,6 +1,6 @@
 # PvP 素材標準（object_fps_pvp）
 
-更新：2026-12-30（`character.json` version 15、`ui/block_bodies.json` version 2、`audio/sfx.json` version 8，加 `inn_keeper` 與第 3.8 節：`v8-product-pvp-boss-inn`）；2026-12-30（`character.json` version 14，第 3.7 節加屍體的名字 `corpse_name`：`v8-product-pvp-monster-loot`）；2026-12-30（`character.json` version 13；第 3.6 節加有落點的招式、會動的部位、露出的部位：`v8-product-pvp-boss-attacks`）；2026-12-29（第 2、3 節的生成表 version 3、`character.json` version 12，加第 3.7 節的掉落：`v8-product-pvp-monster-loot`）；2026-12-29（第 2 節的 `character.json` version 11、`hooded_spirit`、`spawns/`；加第 3.6 節的招式：`v8-product-pvp-monster-brain`）；2026-12-29（第 2 節的規則樹加 `rules/death_safehouse.json`、`rules/record_none.json`：`v8-product-pvp-stage-result-rules`）；2026-12-28（第 2、3 節加效果表 `effects/`：`v8-product-pvp-effects`）；2026-12-28（第 2、3 節加 `brains/`，`weapon.json` version 3、生成表 version 2：`v8-product-pvp-monster-brain`）；2026-12-28（第 2 節的規則樹加 `rules/player_actions_none.json`：`v8-product-pvp-stage-item-rules`）；2026-12-22（第 2 節的規則樹加 `rules/death_raid.json`、`rules/time_limit_raid.json`：`v8-product-pvp-extraction-loop`）；2026-12-10（第 2 節的規則樹加 `rules/death_training.json`：`v8-arch-gyo2-inventory-i4-death`）；2026-12-03（第 2 節的規則三層 `rules/`、`plays/`、`team_rules/`，第 3 節的「模式」改掉：`v8-arch-gyo2-map-is-map`）；2026-11-30（第 2、3 節加武器規則表、物品定義表與 `rules/death_rules.json`：`v8-arch-gyo2-inventory-i1`）；2026-11-30（第 3 節加遊戲的 shader 一列：`v8-arch-gyo2-asset-processing`）；2026-11-28（第 2、3 節與第 3.1 節：`v8-arch-gyo2-weapon-model-apply`）。Owner：`object_fps_pvp`。決定與批次見 [asset-layout 計畫](plans/v8/asset-layout.md)。
+更新：2026-12-30（`character.json` version 15、`ui/block_bodies.json` version 2，加 `inn_keeper` 與第 3.8 節：`v8-product-pvp-boss-inn`）；2026-12-30（`character.json` version 14，第 3.7 節加屍體的名字 `corpse_name`：`v8-product-pvp-monster-loot`）；2026-12-30（`character.json` version 13；第 3.6 節加有落點的招式、會動的部位、露出的部位：`v8-product-pvp-boss-attacks`）；2026-12-29（第 2、3 節的生成表 version 3、`character.json` version 12，加第 3.7 節的掉落：`v8-product-pvp-monster-loot`）；2026-12-29（第 2 節的 `character.json` version 11、`hooded_spirit`、`spawns/`；加第 3.6 節的招式：`v8-product-pvp-monster-brain`）；2026-12-29（第 2 節的規則樹加 `rules/death_safehouse.json`、`rules/record_none.json`：`v8-product-pvp-stage-result-rules`）；2026-12-28（第 2、3 節加效果表 `effects/`：`v8-product-pvp-effects`）；2026-12-28（第 2、3 節加 `brains/`，`weapon.json` version 3、生成表 version 2：`v8-product-pvp-monster-brain`）；2026-12-28（第 2 節的規則樹加 `rules/player_actions_none.json`：`v8-product-pvp-stage-item-rules`）；2026-12-22（第 2 節的規則樹加 `rules/death_raid.json`、`rules/time_limit_raid.json`：`v8-product-pvp-extraction-loop`）；2026-12-10（第 2 節的規則樹加 `rules/death_training.json`：`v8-arch-gyo2-inventory-i4-death`）；2026-12-03（第 2 節的規則三層 `rules/`、`plays/`、`team_rules/`，第 3 節的「模式」改掉：`v8-arch-gyo2-map-is-map`）；2026-11-30（第 2、3 節加武器規則表、物品定義表與 `rules/death_rules.json`：`v8-arch-gyo2-inventory-i1`）；2026-11-30（第 3 節加遊戲的 shader 一列：`v8-arch-gyo2-asset-processing`）；2026-11-28（第 2、3 節與第 3.1 節：`v8-arch-gyo2-weapon-model-apply`）。Owner：`object_fps_pvp`。決定與批次見 [asset-layout 計畫](plans/v8/asset-layout.md)。
 
 本文件規定 `assets/object_fps_pvp/` 底下的檔案放哪裡、怎麼命名、怎麼記錄來源。檢查寫在 `tests/object_fps_pvp/test_asset_catalog.py`（CTest `object_fps_pvp.asset_catalog`）。
 
@@ -107,7 +107,7 @@ assets/object_fps_pvp/
 | 字型 | `fonts/` | 交付檔名 |
 | 音效 | `audio/[<group>/]<name>.wav`（48 kHz PCM16，Engine 的音效契約） | 小寫 snake_case |
 | 遊戲的 shader（HLSL） | `shaders/`（放在 `assets/object_fps_pvp/` 底下，不放 `games/` 的程式碼旁；Engine 的基礎 shader 在 Engine 與 Plugin）。catalog 照一般 asset 一個一個登記，建置時由處理器轉成各平台的檔（[asset 頁](../architecture/target/v2/asset.zh-Hant.md)第 10 節） | 小寫 snake_case |
-| 音效設定 | `audio/sfx.json`（version 8：開槍的 cue 只有音量與距離，聲音是武器的；怪物的聲音見第 3.8 節） | |
+| 音效設定 | `audio/sfx.json`（version 7：開槍的 cue 只有音量與距離，聲音是武器的；怪物的聲音在牠的 `character.json`，第 3.8 節） | |
 | 操作設定 | `controls/controls.json` | |
 | Match 規則資料 | `rules/<topic>.json`，列進同一份 catalog | 主題名，小寫 snake_case |
 | 地圖 | `maps/`，arena 和它引用的烘焙地圖放在一起 | `pvp_<name>.json`、`pvp_<name>.voxel_mesh.json` |
@@ -272,14 +272,15 @@ JSON 不能寫註解（嚴格 RFC 8259），所以換算寫在這裡，不寫在
 
 ### 3.8 擋路的怪物與牠的畫面、名字、聲音
 
-`character.json` 的兩個選填值（玩家的檔案不能寫）：
+`character.json` 的三個選填值（玩家的檔案不能寫）：
 
 | 值 | 意思 | 不寫 |
 |---|---|---|
 | `solid_part` | 哪個部位擋路：玩家走不進去。子彈、怪物的視線與招式不受影響。角色不能有 `movement` 或模型，這個部位在 `hitbox.json` 要剛好一個盒子，而且不能寫在任何一招的 `moves` 裡 | 玩家可以穿過去 |
 | `health_bar` | `overhead`：血條在頭上，打過牠才出現；`screen`：在畫面上方，同一個區域（[scene 格式](../../games/object_fps_pvp/docs/scene-format.zh-Hant.md)第 6.4 節）裡的人都看得到 | `overhead` |
+| `sounds` | 牠的聲音：`falls` 是倒下；`attacks.<招式名>` 下的 `begins` 是招式開始、`strikes` 是打擊、`covers` 是露出的部位蓋回去。每一個都是一筆 cue，寫法和 `audio/sfx.json` 的相同（`clip`、`volume`、可省的 `maximum_distance`、`group`；音量組用那個檔的）。只有 Client 讀；招式的名字對不上時記一筆 warning | 哪一個不寫，就沒有那個聲音 |
 
-其他在畫面資料裡。整段不寫都讀得進去，那一樣就不畫、不放，Client 啟動時記一筆 warning：
+其他在畫面資料裡。整段不寫都讀得進去，那一樣就不畫，Client 啟動時記一筆 warning：
 
 | 檔案 | 值 | 意思 |
 |---|---|---|
@@ -288,7 +289,6 @@ JSON 不能寫註解（嚴格 RFC 8259），所以換算寫在這裡，不寫在
 | `ui/block_bodies.json` | `marks.lift_metres` | 範圍畫在離地多高的地方 |
 | `ui/lines.json` | `monster.<角色的資料夾名>` | 畫面上方血條的名字。例：`{ "line": "monster.inn_keeper", "text": "帳場の大男" }` |
 | `ui/pvp_hud.json` | `monster_rows` | 畫面上方血條的位置、大小、最多幾條 |
-| `audio/sfx.json` | `monsters.<角色的資料夾名>` | 牠的聲音：`falls` 是倒下；`attacks.<招式名>` 下的 `begins` 是招式開始、`strikes` 是打擊、`covers` 是露出的部位蓋回去。每一個都是一筆 cue（`clip`、`volume`、可省的 `maximum_distance`、`group`），不寫就沒有那個聲音。角色或招式的名字對不上時記一筆 warning |
 
 ## 4. 命名
 

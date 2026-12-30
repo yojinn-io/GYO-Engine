@@ -141,8 +141,8 @@ struct CharacterDefinition final {
 // (monster-body declaration 4.4).
 inline constexpr double kLeastRemainsSeconds = 0.5;
 
-// Reads a character.json (version 15) but for its model: all of a CharacterDefinition save its name, its hit shapes and
-// its rig. player: whether it is the kind the players play. nullopt with refusal: another version; the body, the movement
+// Reads a character.json (version 15) but for its model and its sounds (present::ParseMonsterCues'): all of a
+// CharacterDefinition save its name, its hit shapes and its rig. player: whether it is the kind the players play. nullopt with refusal: another version; the body, the movement
 // (absent: it does not move), the attacks (absent: it has none) or the health not read (sim::ParseBodySize,
 // ParseMovementAbility, ParseAttacks, ParseHealth); some of the members of a model (model_asset_id,
 // animation_profile_asset_id, bone_masks_asset_id, animation_binding) without the others; blocks with a model, or neither
@@ -150,7 +150,8 @@ inline constexpr double kLeastRemainsSeconds = 0.5;
 // weapon; for another, no remains_seconds or one under kLeastRemainsSeconds; corpse_slots not of 1 to
 // sim::kMaxNumberedSlots, or of a kind with equipment slots (which are its corpse's); a corpse_name that is no line and
 // text (as an item's name), or none for a kind whose corpse has slots; a solid_part of a kind that moves or has a model,
-// that is none of its parts, or that an attack moves; a health_bar of the players' kind, or neither overhead nor screen.
+// that is none of its parts, or that an attack moves; a health_bar of the players' kind, or neither overhead nor screen;
+// sounds of the players' kind.
 [[nodiscard]] std::optional<CharacterDefinition> ParseCharacter(std::string_view text, bool player, data::Refusal& refusal);
 // ... with error: the refusal's detail.
 [[nodiscard]] std::optional<CharacterDefinition> ParseCharacter(std::string_view text, bool player, std::string& error);

@@ -171,6 +171,7 @@ TEST_CASE("PvP characters: what a character file of the players' kind and of ano
         {true, {{"remains_seconds", "3"}}, "remains_seconds of the players' character"},
         // Its hand is the players' weapon; what a kind's own attacks may not say is sim::ParseAttacks'.
         {true, {{"attacks", kAttacks}}, "attacks of the players' character"},
+        {true, {{"sounds", "{}"}}, "sounds of the players' character"},
         {false, {{"attacks", "[]"}}, "attacks does not have 1 to 255 attacks"},
         // A part an attack names is one of this character's.
         {false, {{"attacks", R"([{"name": "slam", "damage": 25, "reach_metres": 1, "arc_degrees": 60, "windup_seconds": 0.8, "recovery_seconds": 0.6,

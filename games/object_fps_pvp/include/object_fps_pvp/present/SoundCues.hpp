@@ -27,7 +27,7 @@ enum class SoundCue : std::uint8_t {
 };
 inline constexpr std::size_t SoundCueCount = 13;
 
-// audio/sfx.json (version 8: the shot cues without a clip or a group; the monsters'): the clip
+// audio/sfx.json (version 7: the shot cues without a clip or a group): the clip
 // each cue plays, its volume and group, how far a spatial cue carries, and the
 // spatial and footstep tuning. Content, so it is edited without code. The sounds
 // of animation events and of shots are the weapon's own data, not here (its
@@ -77,18 +77,6 @@ struct SoundSettings final {
     };
     // None: no footstep or landing.
     std::optional<Footsteps> footsteps;
-    // What the monsters of a character (by its name) sound like where they are (pvp-boss declaration 6.1). One not written
-    // is silent.
-    struct Monster final {
-        // Of an attack (by its name): as it begins, as it strikes, and as the part it exposes is covered again.
-        struct Attack final {
-            std::optional<Cue> begins, strikes, covers;
-        };
-        std::map<std::string, Attack, std::less<>> attacks;
-        // As one is dead.
-        std::optional<Cue> falls;
-    };
-    std::map<std::string, Monster, std::less<>> monsters;
 };
 
 // Refuses an unknown member of the file or of its cues (a misspelt name is not
@@ -97,6 +85,22 @@ struct SoundSettings final {
 // What the settings leave out, one phrase each (the cue or the section, and what
 // is then not played), for the caller to tell: none when every cue and section is there.
 [[nodiscard]] std::vector<std::string> LeftOut(const SoundSettings& settings);
+
+// What the monsters of a character sound like where they are (its character.json's sounds; pvp-boss declaration 6.1).
+// One not written is silent.
+struct MonsterCues final {
+    // Of an attack (by its name): as it begins, as it strikes, and as the part it exposes is covered again.
+    struct Attack final {
+        std::optional<SoundSettings::Cue> begins, strikes, covers;
+    };
+    std::map<std::string, Attack, std::less<>> attacks;
+    // As one is dead.
+    std::optional<SoundSettings::Cue> falls;
+};
+// Reads the sounds of a character.json's text (none written: nothing sounds); its other members are character::ParseCharacter's.
+// { "attacks": { "<name>": { "begins", "strikes", "covers" } }, "falls" }, each left out or a cue as sfx.json's. nullopt with
+// error: a member unknown, or a cue sfx.json could not have. Settings without groups: the cues are read, and none is kept.
+[[nodiscard]] std::optional<MonsterCues> ParseMonsterCues(const std::string& text, const SoundSettings& settings, std::string& error);
 
 // LocalShot and RemoteShot: their sound is the shooter's weapon's.
 [[nodiscard]] bool IsShotCue(SoundCue cue) noexcept;

@@ -229,7 +229,7 @@ std::optional<CharacterDefinition> ParseCharacter(const std::string_view text, c
         // A member left out has a meaning (it does not move, does not crouch, has no slots): a misspelt one is refused.
         data::OnlyMembers(json, {"version", "model_asset_id", "animation_profile_asset_id", "bone_masks_asset_id", "animation_binding", "body", "movement",
                                  "default_weapon", "equipment_slots", "health", "blocks", "remains_seconds", "corpse_slots", "corpse_name", "attacks",
-                                 "solid_part", "health_bar"}, "the character");
+                                 "solid_part", "health_bar", "sounds"}, "the character");
         CharacterDefinition kind;
         kind.bodySize = Taken(sim::ParseBodySize(text, error), error);
         if (player || data::HasMember(json, "movement")) kind.movementAbility = Taken(sim::ParseMovementAbility(text, player, error), error);
@@ -275,6 +275,8 @@ std::optional<CharacterDefinition> ParseCharacter(const std::string_view text, c
             if (player) throw std::runtime_error("health_bar of the players' character: it is a monster's");
             kind.healthBar = ReadHealthBar(json);
         }
+        // What it sounds like is the picture's alone (present::ParseMonsterCues reads it).
+        if (player && data::HasMember(json, "sounds")) throw std::runtime_error("sounds of the players' character: they are a monster's");
         return kind;
     });
 }

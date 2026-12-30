@@ -58,6 +58,7 @@
 #include "object_fps_pvp/present/Interpolation.hpp"
 #include "object_fps_pvp/present/RoundTexts.hpp"
 #include "object_fps_pvp/present/SkyCourse.hpp"
+#include "object_fps_pvp/sim/CharacterList.hpp"
 #include "object_fps_pvp/sim/CombatRules.hpp"
 #include "object_fps_pvp/world/BodyHits.hpp"
 #include "object_fps_pvp/world/FinalStats.hpp"
@@ -534,8 +535,10 @@ K::SystemResult RequestAssets(K::Res<WA::AssetRequests> requests, K::Res<ClientS
         // A shot cue has no clip of its own (its weapon's shot sound is requested above).
         if (cue && !cue->clip.empty() && a.clips.count(cue->clip) == 0) a.clips[cue->clip] = requests->Load<AU::Clip>(A::AssetId(cue->clip));
     }
-    for (const std::string& clip : MonsterClips(screen->presentation->sound)) {
-        if (a.clips.count(clip) == 0) a.clips[clip] = requests->Load<AU::Clip>(A::AssetId(clip));
+    for (const auto& [name, cues] : screen->presentation->monsterCues) {
+        for (const std::string& clip : MonsterClips(cues)) {
+            if (a.clips.count(clip) == 0) a.clips[clip] = requests->Load<AU::Clip>(A::AssetId(clip));
+        }
     }
     return {};
 }
@@ -3598,6 +3601,15 @@ std::optional<PresentationContent> LoadPresentation(const std::string& root, std
             auto look = sim::ParseItemLook(files.TextAt("items/" + path), error);
             if (!look) throw std::runtime_error(root + "/items/" + path + ": " + error);
             content.itemLooks.push_back(std::move(*look));
+        }
+        // Every character's sounds (the picture's part of its file too).
+        const auto characters = sim::ParseCharacterList(files.TextAt("characters/characters.json"), error);
+        if (!characters) throw std::runtime_error(root + "/characters/characters.json: " + error);
+        for (const std::string& name : characters->names) {
+            const std::string path = "characters/" + name + "/character.json";
+            auto cues = present::ParseMonsterCues(files.TextAt(path), content.sound, error);
+            if (!cues) throw std::runtime_error(root + "/" + path + ": " + error);
+            content.monsterCues[name] = std::move(*cues);
         }
     } catch (const std::exception& exception) {
         error = exception.what();

@@ -19,7 +19,7 @@
 |---|---|
 | Engine | **不動**（公開介面、Design Invariants、`engine/**` 任何一個檔） |
 | wire | 第 1 個：M2 的 `MonsterAct` 加落點。第 3 個：新增一個複製的 component。net 的格式不變 |
-| 遊戲的資料格式 | `character.json`（第 1、2、3 個各升一次）、`ui/block_bodies.json`、`audio/sfx.json`、`brains/`（多一個條件）、生成點（多一個欄位）、scene 多一種物件（在 `scenes/`）。**新欄位都可以不寫**，現有的怪物檔除了版本號不用改 |
+| 遊戲的資料格式 | `character.json`（第 1、2、3 個各升一次）、`ui/block_bodies.json`、`brains/`（多一個條件）、生成點（多一個欄位）、scene 多一種物件（在 `scenes/`）。**新欄位都可以不寫**，現有的怪物檔除了版本號不用改 |
 
 ---
 
@@ -117,7 +117,8 @@
 | 換房間、換地圖 | `scenes/<地圖>.json` 的區域物件與生成點，要一起搬；漏搬會在載入時拒絕 | 2 |
 | 各部位的顏色 | `character.json` 的 `blocks` | 現在就可以 |
 | 紅圈的顏色、蓋住時多暗 | `ui/block_bodies.json`。**所有怪物共用**，改了大家一起變 | 2 |
-| 聲音、血條的名字 | `audio/sfx.json`、`ui/lines.json` | 2 |
+| 聲音 | `character.json` 的 `sounds`（第 9.3 節） | 2 |
+| 血條的名字 | `ui/lines.json` | 2 |
 | 階段數、門檻、每階段用哪些招 | `brains/<大腦>.json` | 3 |
 | 拿掉手下、換種類、換數量、換位置 | 招式的 `wakes`；scene 的生成點 | 3 |
 | 一輪的上限改比例，或拿掉 | `exposes.most_share` | 3 |
@@ -284,7 +285,7 @@ M2 的一招是「從身體往前的弧形」。加上 `shape`，**不寫就是 
 | **用哪一個時間畫** | 範圍、部位的位置、露出，都用**自己玩家的預測走到的那一步**算，不用其他人與怪物的內插時間。Match 判第 N 步時，用的就是玩家在自己畫面第 N 步的位置與子彈；用內插的時間畫，會比判定晚「來回延遲＋內插」，變成圈還沒長滿就被打到。招式的內容收到時就全部知道，所以算得出來。代價：延遲高時，圈一出現就已經長了一點；死亡要等通知，手可能多動一下。身體的位置與 M2 的弧形預告照舊用內插的時間 |
 | **蓋住與露出** | `ui/block_bodies.json` 加 `covered.shade`：蓋住的部位變暗；露出時是它自己的顏色 |
 | **上方血條** | `character.json` 加 `"health_bar": "screen"`：人在牠的區域裡時，畫面上方（剩餘時間的下面）顯示名字和血條，頭上的不畫。同一個區域有兩隻時照編號上下排。畫法用新的 HUD：`ui/pvp_hud.json` 的一段清單，顏色與底板沿用它的。名字在 `ui/lines.json` 的 `monster.<角色>`；沒寫就只有血條，啟動時記一筆 warning |
-| **聲音** | `audio/sfx.json` 加 `monsters`：哪個種類的哪一招，在開始、打擊、蓋上時放哪個檔；另外一個是倒下時。沒寫就沒有聲音。第一版用現有的檔 |
+| **聲音** | `character.json` 加 `sounds`（第 9.3 節）：哪一招在開始、打擊、蓋上時放哪個檔；另外一個是倒下時。沒寫就沒有聲音。第一版用現有的檔 |
 | **資料** | 第 7 節的第 2 個 PR 部分，放進 `scenes/kiriyu_extraction_250m.json`，位置是旅館大廳 |
 
 ### 6.2 第 3 個 PR `-boss-arena`：階段與戰鬥規則
@@ -460,7 +461,7 @@ M2 的三個 PR 都合併了，D1～D8 對過程式。**第 4、5 節的資料�
 | D9（M4 的屍體） | 相符：`Corpse::of` 停止畫站著的那隻，躺平照 `CorpseShapeOf`。**找地面的射線有兩處，不是一處**：放進屍體的 `SpawnCorpse`、散在地上的 `ScatterPlace`（第二件以後走 `DropPlace`，也從牠自己的盒子裡出發）。兩處都換 |
 | D10（M4 的掉落） | 相符，第 3 個 PR 用 |
 | 跨物件的載入檢查 | **已經有了**：`SceneKind::link` 與 `SceneData::read`（傳送門、綁定那兩批做的）。不用新做，只加兩條規則 |
-| `character.json` 的版本 | M4 是 12，第 1 個 PR 13，這個 PR 14 |
+| `character.json` 的版本 | M4 是 12，第 1 個 PR 13，這個 PR 14。**後來改成 15**：M4 的第 2 個 PR 加屍體的名字，用掉 14 |
 | 區域的欄位 | 原本寫 `centre`、`half`。測試規定遊戲的每一種 scene 物件都要能在編輯器裡擺，編輯器要求位置、方向、大小三個欄位，所以改成 `at`、`yaw`、`size`。因此區域可以轉向，重疊的檢查也照轉過的盒子算 |
 | 編輯器裡怪物生成點的盒子 | 編輯器對所有怪物只畫一種大小的盒子（1×1.5×1 m），測試要求它裝得下每一種怪物。改成 3×6×3 m 的話，小怪物放在一般房間裡都會被警告「卡在牆裡」。**改測試**：只要求裝得下會走的怪物（判準是那個種類有沒有寫 `movement`，不看名字）；照種類的大小畫列進第 12 節。主會話 2026-12-30 同意，條件三個：會走的一種都不能漏，配手寫突變（`pi-editor-box-small`、`pi-editor-box-low`）；這是放寬既有判定，由檢證者核對後寫進核准頁；編輯器不再提醒的那一種要有別的地方看得到——新測試「shipped scenes: a monster that does not walk stands clear of the walls」對每張出貨地圖上不會走的怪物（和放寬的範圍相同），確認擋路的盒子沒有陷進牆裡；沒有 `solid_part` 的看身體的大小（突變 `pi-solid-in-wall`） |
 | 新 HUD（#713） | 血條與血量是 `ui/pvp_hud.json` 的一段，資料由 `src/client/HudView.cpp` 的 `FillHud` 填。上方血條照同一套，不用另外的畫法 |
@@ -479,6 +480,25 @@ M2 的三個 PR 都合併了，D1～D8 對過程式。**第 4、5 節的資料�
 
 - 這個 PR 先合併：由繞路的卡烘撤離圖時加上，這裡不用做事。
 - 撤離圖的尋路面先合併：這個 PR 要在 `maps-src/kiriyu_extraction_250m.nav.json` 的 `solids` 加這個盒子並重烘（步驟在 `docs/object_fps_pvp/assets.zh-Hant.md` 第 3.0 節，隨 #719 進來）。跟上 master 時先查這個檔在不在。
+
+### 9.3 第 2 個 PR 寫完後的改動：怪物自己的東西和怪物資料放在一起（2026-12-30）
+
+使用者試玩怪物掉落後的原話（主會話轉達）：「屍體，每個怪物都不一樣，應該和怪物資料是一起的。」屍體的名字在 M4 的第 2 個 PR 搬進 `character.json`；主會話裁定，這個 PR 的聲音照同一個方向搬。**行為不變，只換寫在哪裡。**
+
+**聲音**：從 `audio/sfx.json` 的 `monsters` 搬到那隻怪物的 `character.json`。
+
+```json
+"sounds": {
+  "attacks": { "sweep": { "begins": { "clip": "…", "volume": 2.0, "maximum_distance": 45.0, "group": "effects" }, "strikes": { … }, "covers": { … } } },
+  "falls": { … }
+}
+```
+
+- 每一筆的寫法和 `sfx.json` 的 cue 相同。音量組、距離的規則是大家共用的，留在 `sfx.json`；它回到 version 7，和 master 相同。
+- **誰讀**：和物品的 `look` 一樣，同一個檔讀兩次。`character::ParseCharacter` 只認得這個欄位名，不讀內容（玩家的檔案寫了就拒絕）；內容由 Client 的 `present::ParseMonsterCues` 讀，存在 `PresentationContent::monsterCues`，用角色的名字查。`world` 與 `character` 不引用聲音的型別。
+- **不進 `characterDigest`**，和方塊的顏色一樣：兩端的聲音不同不影響遊玩。
+- 寫錯（多出的欄位、沒有這個音量組、沒有檔名）：Client 啟動時拒絕，指出是哪個 `character.json`。Match 不讀，所以不會發現，和物品的 `look` 相同。
+- 招式的名字對不上：照舊只記一筆 warning。「遊戲沒有這個角色」不會再發生，那個檢查刪掉。
 
 ---
 
@@ -511,7 +531,7 @@ M2 的三個 PR 都合併了，D1～D8 對過程式。**第 4、5 節的資料�
 - A3 **擋路不擋子彈**：(a) 打牠的子彈、牠看人、牠打人、牠掉東西找地面，結果和拿掉 `solid_part` 時相同。(b) 玩家貼著牠丟東西，落在自己腳下、撿得到。(c) 隔著牠按 E 用不到後面的東西。(d) 載入時的拒絕各一案：`movement`、在 `moves` 裡、`respawn`、沒有這個部位、不是剛好一個盒子、有模型的角色。
 - A4 **走不進去**：(a) 沿著四個面推著走一圈，不會穿進去、不會卡住。(b) 來回延遲 100 ms 時，Client 預測的位置和 Match 相同，沒有拉回。(c) 死後還站著時照樣擋，消失後走得過去。
 - A5 **出貨的旅館**：(a) 走進大廳站著不動會被砸到，照範圍走開不會。(b) 弱點打得到，扣的血照資料的倍率。(c) 站在門外，牠不出招；進出大廳時上方血條出現與消失。(d) 推掃碰得到門口。秒數、半徑、位置都從資料讀，使用者改數值時不會變紅。
-- A6 **畫面的資料**：`block_bodies.json` 的 `marks`、`covered`，`sfx.json` 的 `monsters`，`lines.json` 的 `monster.<角色>`：寫錯的拒絕、沒寫的照規則不畫或不放並記一筆。聲音每一件只放一次，中途看到的不補放。
+- A6 **畫面的資料**：`block_bodies.json` 的 `marks`、`covered`，`character.json` 的 `sounds`，`lines.json` 的 `monster.<角色>`：寫錯的拒絕、沒寫的照規則不畫或不放並記一筆。聲音每一件只放一次，中途看到的不補放。
 
 第 3 個：
 

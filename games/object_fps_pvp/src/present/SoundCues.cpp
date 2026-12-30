@@ -23,7 +23,7 @@ constexpr auto CueNames = std::to_array<const char*>({"local_shot", "remote_shot
                                                        "dry_fire", "player_death", "item_pickup"});
 static_assert(CueNames.size() == SoundCueCount, "a name for every cue");
 
-constexpr std::int64_t kSettingsVersion = 8;
+constexpr std::int64_t kSettingsVersion = 7;
 constexpr std::int64_t kEventSoundsVersion = 2;
 
 float Bounded(const Json::Value& value, const float low, const float high, const char* what) {
@@ -63,14 +63,14 @@ std::optional<SoundSettings::Cue> ReadClipCue(const Json::ObjectView& entry, con
     return cue;
 }
 
-SoundSettings::Monster ReadMonster(const Json::ObjectView& monster, const std::string& what, const SoundSettings& settings) {
+MonsterCues ReadMonsterCues(const Json::ObjectView& monster, const std::string& what, const SoundSettings& settings) {
     data::OnlyMembers(monster, {"attacks", "falls"}, what);
     const auto cueOf = [&](const Json::ObjectView& of, const char* member, const std::string& at) -> std::optional<SoundSettings::Cue> {
         if (!data::HasMember(of, member)) return std::nullopt;
         const std::string name = at + "." + member;
         return ReadClipCue(data::AsObject(data::Member(of, member), name), name, settings);
     };
-    SoundSettings::Monster read;
+    MonsterCues read;
     read.falls = cueOf(monster, "falls", what);
     if (!data::HasMember(monster, "attacks")) return read;
     for (const auto entry : data::AsObject(data::Member(monster, "attacks"), what + ".attacks")) {
@@ -106,7 +106,7 @@ std::optional<SoundSettings> ParseSoundSettings(const std::string& text, std::st
         // still carrying it would sound nothing it names.
         if (data::HasMember(json, "animation_events"))
             throw std::runtime_error("animation event sounds are the weapon's event sounds, not animation_events");
-        data::OnlyMembers(json, {"version", "groups", "cues", "spatial", "footsteps", "monsters"}, "the settings");
+        data::OnlyMembers(json, {"version", "groups", "cues", "spatial", "footsteps"}, "the settings");
         SoundSettings settings;
         // What is not written is left out (not played); what is written is read whole.
         const auto section = [&](const char* name) -> std::optional<Json::ObjectView> {
@@ -151,15 +151,22 @@ std::optional<SoundSettings> ParseSoundSettings(const std::string& text, std::st
                 .strideDistance = Bounded(data::Member(*footsteps, "stride_distance"), 0.01F, 100, "the stride is positive"),
                 .teleportDistance = Bounded(data::Member(*footsteps, "teleport_distance"), 0.01F, 1000, "the teleport distance is positive")};
         }
-        if (const auto monsters = section("monsters")) {
-            for (const auto monster : *monsters) {
-                const std::string what = "monsters." + std::string(monster.key);
-                settings.monsters[std::string(monster.key)] = ReadMonster(data::AsObject(monster.value, what), what, settings);
-            }
-        }
         return settings;
     } catch (const std::exception& failure) {
         error = std::string("sound settings: ") + failure.what();
+        return std::nullopt;
+    }
+}
+
+std::optional<MonsterCues> ParseMonsterCues(const std::string& text, const SoundSettings& settings, std::string& error) {
+    error.clear();
+    try {
+        const auto document = data::ParseDocument(text);
+        const auto json = data::AsObject(document.Root(), "the character");
+        if (!data::HasMember(json, "sounds")) return MonsterCues{};
+        return ReadMonsterCues(data::AsObject(data::Member(json, "sounds"), "sounds"), "sounds", settings);
+    } catch (const std::exception& failure) {
+        error = failure.what();
         return std::nullopt;
     }
 }

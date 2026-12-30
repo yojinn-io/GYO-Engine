@@ -346,7 +346,7 @@ TEST_CASE("world: kinds: the line of a corpse's name has one text in the whole c
                   "[ml-corpse-name-line] an item's");
 }
 
-TEST_CASE("world: kinds: the characters' digest follows every kind's values of play, not the colors of its blocks or its corpse's name") {
+TEST_CASE("world: kinds: the characters' digest follows every kind's values of play, not the colors of its blocks, its corpse's name or its sounds") {
     const C::CharacterTable& kinds = ThreeKinds()->characters;
     const std::uint64_t base = PW::CharacterDigest(kinds);
     CHECK(base != ShippedContent()->characterDigest);
@@ -421,4 +421,12 @@ TEST_CASE("world: kinds: the characters' digest follows every kind's values of p
     CHECK_MESSAGE(cube([&](auto& k) { k.rig = kinds.Player().rig; }) != base, "[mb-digest-kind] whether it has a model");
     CHECK_MESSAGE(cube([](auto& k) { k.blocks.front().x += 0.1F; }) == base, "[mb-digest-colors] the picture's alone");
     CHECK_MESSAGE(cube([](auto& k) { k.corpseName->text = "x"; }) == base, "[ml-digest-corpse-name] the picture's alone");
+    const ContentFolder folder;
+    WriteKinds(folder);
+    std::string sounding = kCubeCharacter;
+    folder.Kind("cube", sounding.insert(sounding.find("\"remains_seconds\""), R"("sounds": {"falls": {"clip": "a", "volume": 1, "group": "effects"}}, )"), kCubeHits);
+    std::string error;
+    const auto sounds = PW::LoadGameContent(folder.root.string(), error);
+    REQUIRE_MESSAGE(sounds.has_value(), error);
+    CHECK_MESSAGE(sounds->characterDigest == base, "[boss-digest-sounds] the picture's alone");
 }

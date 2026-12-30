@@ -2735,7 +2735,7 @@ TEST_CASE("client: the presentation reads without a cue its sound settings do no
 TEST_CASE("client: sound settings without groups sound none of the weapons' event sounds, and the client starts") {
     ContentFolder folder;
     CopyPresentationFiles(folder);
-    folder.Write("audio/sfx.json", "{\"version\": 8}");
+    folder.Write("audio/sfx.json", "{\"version\": 7}");
     std::string error;
     const auto presentation = PC::LoadPresentation(folder.root.string(), error);
     REQUIRE_MESSAGE(presentation.has_value(), "[pvp-sound-groups-absent] " << error);
@@ -2762,7 +2762,7 @@ TEST_CASE("client: sound settings without groups sound none of the weapons' even
 
 // The interface's texts, the focus card and the items' looks are the presentation's (focus-card declaration 3.3, 3.4,
 // 3.1): the shipped files read whole; without the texts or the card's settings the presentation loads and names each.
-TEST_CASE("client: the presentation reads the interface's texts, the focus card's settings and every item's look") {
+TEST_CASE("client: the presentation reads the interface's texts, the focus card's settings, every item's look and every character's sounds") {
     std::string error;
     const auto shipped = PC::LoadPresentation(PVP_CONTENT_ROOT, error);
     REQUIRE_MESSAGE(shipped.has_value(), error);
@@ -2774,6 +2774,19 @@ TEST_CASE("client: the presentation reads the interface's texts, the focus card'
     for (const auto& item : ShippedContent()->items) items.push_back(item.id);
     CHECK_MESSAGE(looked == items,
                   "[pvp-presentation-item-looks] each item's, in the table's order");
+    REQUIRE_MESSAGE(shipped->monsterCues.count("inn_keeper") == 1U, "[boss-sound-loaded]");
+    CHECK_MESSAGE(shipped->monsterCues.at("inn_keeper").falls.has_value(), "[boss-sound-loaded]");
+    {
+        // A sound of a group the settings do not have: the character's file is named.
+        ContentFolder folder;
+        CopyPresentationFiles(folder);
+        std::string text = ContentFolder::ReadText(folder.root / "characters" / "inn_keeper" / "character.json");
+        const std::string group = R"("group": "effects")";
+        REQUIRE(text.find(group) != std::string::npos);
+        folder.Write("characters/inn_keeper/character.json", text.replace(text.find(group), group.size(), R"("group": "music")"));
+        CHECK_FALSE_MESSAGE(PC::LoadPresentation(folder.root.string(), error).has_value(), "[boss-sound-loaded]");
+        CHECK_MESSAGE(error.find("characters/inn_keeper/character.json: ") != std::string::npos, "[boss-sound-loaded] " << error);
+    }
     for (const char* file : {"lines.json", "focus_card.json"}) {
         ContentFolder folder;
         CopyPresentationFiles(folder);
@@ -10356,7 +10369,7 @@ TEST_CASE("client: monsters: an attack sounds as it begins, as it strikes and as
     MonsterSetup game(WithKeeper());
     setupPresentation = nullptr;
     Setup& setup = game.setup;
-    const auto& sounds = setup.presentation->sound.monsters.at("inn_keeper");
+    const auto& sounds = setup.presentation->monsterCues.at("inn_keeper");
     const auto count = [](const auto& cue) { return cue ? std::uint64_t{1} : std::uint64_t{0}; };
     const auto& slam = sounds.attacks.at("slam_left");
     const std::uint64_t before = SoundsSubmitted(*setup.client);
@@ -10379,7 +10392,7 @@ TEST_CASE("client: monsters: an attack that its body tells sounds in the frame i
     MonsterSetup game(WithKeeper(), 3);
     Setup& setup = game.setup;
     WithinRollback(setup);
-    REQUIRE(setup.presentation->sound.monsters.at("inn_keeper").attacks.at("slam_right").begins.has_value());
+    REQUIRE(setup.presentation->monsterCues.at("inn_keeper").attacks.at("slam_right").begins.has_value());
     const K::EntityId body = BoxesOf(setup.Client()).front();
     const Rgb telling = FaceColor(setup, {0.2F, 0.2F, 0.3F}, BlockLook::Windup, 5);
     const std::uint64_t before = SoundsSubmitted(*setup.client);

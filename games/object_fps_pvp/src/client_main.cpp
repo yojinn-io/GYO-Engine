@@ -821,8 +821,8 @@ int main(int argc, char** argv) {
         for (const std::string& left : PC::LeftOutMonsterLines(game->characters, presentation->lines)) {
             Log(GYO::Engine::Base::LogLevel::Warning, root + "/ui/lines.json does not write " + left);
         }
-        for (const std::string& problem : PC::MonsterSoundProblems(game->characters, presentation->sound)) {
-            Log(GYO::Engine::Base::LogLevel::Warning, root + "/audio/sfx.json " + problem);
+        for (const std::string& problem : PC::MonsterSoundProblems(game->characters, *presentation)) {
+            Log(GYO::Engine::Base::LogLevel::Warning, root + "/" + problem);
         }
         if (presentation->inventory.layout) {
             for (const std::string& left : PC::SlotPlaceProblems(*game, *presentation->inventory.layout)) {

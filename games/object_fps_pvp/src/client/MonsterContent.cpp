@@ -12,17 +12,14 @@ std::vector<std::string> LeftOutMonsterLines(const character::CharacterTable& ch
     return present::LeftOutMonsters(lines, names);
 }
 
-std::vector<std::string> MonsterSoundProblems(const character::CharacterTable& characters, const present::SoundSettings& settings) {
+std::vector<std::string> MonsterSoundProblems(const character::CharacterTable& characters, const PresentationContent& presentation) {
     std::vector<std::string> problems;
-    for (const auto& [name, monster] : settings.monsters) {
-        const auto kind = std::find_if(characters.kinds.begin(), characters.kinds.end(), [&](const auto& one) { return one.name == name; });
-        if (kind == characters.kinds.end()) {
-            problems.push_back("has the sounds of the character " + name + ", which the game has not");
-            continue;
-        }
-        for (const auto& [attackName, attack] : monster.attacks) {
-            if (std::none_of(kind->attacks.begin(), kind->attacks.end(), [&](const sim::MeleeAttack& one) { return one.name == attackName; })) {
-                problems.push_back("has the sounds of the attack " + attackName + ", which the character " + name + " has not");
+    for (const character::CharacterDefinition& kind : characters.kinds) {
+        const auto cues = presentation.monsterCues.find(kind.name);
+        if (cues == presentation.monsterCues.end()) continue;
+        for (const auto& [name, attack] : cues->second.attacks) {
+            if (std::none_of(kind.attacks.begin(), kind.attacks.end(), [&](const sim::MeleeAttack& one) { return one.name == name; })) {
+                problems.push_back("characters/" + kind.name + "/character.json has the sounds of the attack " + name + ", which it has not");
             }
         }
     }

@@ -49,18 +49,7 @@ std::vector<MonsterMoment> MonsterSoundWatch::Observe(const character::Character
 
 namespace {
 
-// Calls each for every cue of a character's.
-template <typename Each>
-void ForEachCue(const present::SoundSettings::Monster& monster, Each each) {
-    for (const auto& [name, attack] : monster.attacks) {
-        for (const auto* cue : {&attack.begins, &attack.strikes, &attack.covers}) {
-            if (*cue) each(**cue);
-        }
-    }
-    if (monster.falls) each(*monster.falls);
-}
-
-const std::optional<present::SoundSettings::Cue>* CueOf(const present::SoundSettings::Monster& sounds, const std::string& attackName, const MonsterMoment moment) {
+const std::optional<present::SoundSettings::Cue>* CueOf(const present::MonsterCues& sounds, const std::string& attackName, const MonsterMoment moment) {
     if (moment == MonsterMoment::Falls) return &sounds.falls;
     const auto attack = sounds.attacks.find(attackName);
     if (attack == sounds.attacks.end()) return nullptr;
@@ -89,15 +78,15 @@ struct MonsterEars final {
 K::SystemResult HearMonsters(K::Res<ClientScreen> screen, K::Res<PW::GameRules> rules, K::Res<RemoteView> remote, K::Res<ClientView> sim,
                              K::Query<K::Read<PW::CharacterKindId>, K::Read<PW::MonsterBody>, K::Read<PW::MonsterHealth>, K::Read<PW::MonsterAct>> monsters, K::Local<MonsterEars> ears,
                              K::ResMut<MonsterSounds> sounds) {
-    const present::SoundSettings& settings = screen->presentation->sound;
+    const auto& cues = screen->presentation->monsterCues;
     std::vector<PlacedSound> now;
     monsters.ForEach([&](const K::EntityId id, const PW::CharacterKindId& kindId, const PW::MonsterBody& body, const PW::MonsterHealth& health,
                          const PW::MonsterAct& act) {
         const character::CharacterDefinition& kind = PW::KindOf(*rules, kindId);
         const PW::ActMoment moment = MomentTold(*remote, *sim, id, kind, act, health);
         const std::vector<MonsterMoment> moments = ears->watches[id].Observe(kind, moment);
-        const auto written = settings.monsters.find(kind.name);
-        if (written == settings.monsters.end()) return;
+        const auto written = cues.find(kind.name);
+        if (written == cues.end()) return;
         const Math::Vec3 middle = body.feet + Math::Vec3{0.0F, 0.5F * kind.bodySize.height, 0.0F};
         for (const MonsterMoment what : moments) {
             // (Only a fall is told of a monster without an attack of its kind's.)
@@ -116,11 +105,17 @@ K::SystemResult HearMonsters(K::Res<ClientScreen> screen, K::Res<PW::GameRules> 
 
 } // namespace
 
-std::vector<std::string> MonsterClips(const present::SoundSettings& settings) {
+std::vector<std::string> MonsterClips(const present::MonsterCues& cues) {
     std::vector<std::string> clips;
-    for (const auto& [name, monster] : settings.monsters) {
-        ForEachCue(monster, [&](const present::SoundSettings::Cue& cue) { clips.push_back(cue.clip); });
+    const auto add = [&clips](const std::optional<present::SoundSettings::Cue>& cue) {
+        if (cue) clips.push_back(cue->clip);
+    };
+    for (const auto& [name, attack] : cues.attacks) {
+        add(attack.begins);
+        add(attack.strikes);
+        add(attack.covers);
     }
+    add(cues.falls);
     return clips;
 }
 
