@@ -231,6 +231,7 @@ E 沒有可以看的。第 1 輪的試玩在 F1＋F2 合併後，案例在上層
 ## 9. 〈後續小事〉與待開卡
 
 - 用 `MeleeAttack`、`MonsterStrike`、`character.json`、`effects` 搜 `rebuild-batch-plan.zh-Hant.md`〈後續小事〉：「角色屬性的欄位表收成一處」**這次不做**，由工具 2-2 做；用這些關鍵字沒有搜到別的列。沒有逐列讀完。
+- **要登記的一列**（主會話收尾時搬）：測試裡 `character.json` 的版本號收成一處。現在 11 個測試檔、18 行各自寫死，每升一版都要逐一改，漏改或兩邊撞號都不會有訊號；專門驗版本的 `ContentTests.cpp` 維持寫死。來源：E 的純淨 Code Review L4（2026-12-30）。什麼時候做：工具「資料」2-2 換角色檔的格式時，或下一次升版本。會動到：`tests/object_fps_pvp/` 的 `CharacterFileTests`、`client/ClientTests`、`world/` 的 `CharacterKind`、`Monster*`、`Walk` 各測試檔。
 - 待開卡：沒有新的。要登記的一項是第 3 節給工具 2-2 的 `gives`。
 
 ---
