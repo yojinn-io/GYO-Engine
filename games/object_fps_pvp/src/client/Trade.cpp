@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <limits>
 #include <string>
+#include <utility>
 
 namespace object_fps_pvp::client {
 
@@ -74,6 +75,21 @@ std::uint64_t HeldOf(const PW::ItemTree& own, const std::uint32_t definition) {
     std::uint64_t held = 0;
     for (const PW::HeldEntry* entry : PayableOf(own, definition)) held += entry->count.value_or(1);
     return held;
+}
+
+std::vector<PaidPart> PaidWith(const PW::ItemTree& own, const PW::ItemPrice& price, const GYO::Kernel::EntityId inHand) {
+    std::vector<const PW::HeldEntry*> payable = PayableOf(own, price.definition);
+    std::ranges::reverse(payable);
+    std::ranges::stable_sort(payable, {}, [&](const PW::HeldEntry* entry) { return std::pair(entry->count.value_or(1), entry->id == inHand); });
+    std::vector<PaidPart> paid;
+    std::uint32_t left = price.count;
+    for (const PW::HeldEntry* entry : payable) {
+        if (left == 0) break;
+        paid.push_back({entry, std::min(left, entry->count.value_or(1))});
+        left -= paid.back().count;
+    }
+    GYO_ASSERT(left == 0 && "a price is paid once enough is held: WhyNotTaken says so first");
+    return paid;
 }
 
 std::optional<OfferRefusal> WhyNotTaken(const PW::MerchantOffer& offer, const std::uint32_t taken, const PW::ItemTree& own) {

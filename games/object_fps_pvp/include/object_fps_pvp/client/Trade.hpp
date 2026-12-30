@@ -9,6 +9,8 @@
 #include "object_fps_pvp/world/ItemTree.hpp"
 #include "object_fps_pvp/world/Merchants.hpp"
 
+#include "engine/kernel/Kernel.hpp"
+
 #include <cstddef>
 #include <cstdint>
 #include <optional>
@@ -32,6 +34,16 @@ namespace object_fps_pvp::client {
 [[nodiscard]] std::vector<const world::HeldEntry*> PayableOf(const world::ItemTree& own, std::uint32_t definition);
 // How many those are together (one that does not stack: 1).
 [[nodiscard]] std::uint64_t HeldOf(const world::ItemTree& own, std::uint32_t definition);
+
+// One of those a price is paid from (the tree's, as PayableOf's), and how many of it go.
+struct PaidPart final {
+    const world::HeldEntry* from = nullptr;
+    std::uint32_t count = 0;
+};
+// What a part of a price takes, of enough held (WhyNotTaken): the smallest stacks first, as a slot freed is room for what is
+// bought (the user's Q1 A). Of those as large, the last place first, so what is in the pack before what is on the player;
+// the item in hand (0: none) after the others.
+[[nodiscard]] std::vector<PaidPart> PaidWith(const world::ItemTree& own, const world::ItemPrice& price, GYO::Kernel::EntityId inHand);
 
 // Why an offer cannot be taken, before whether it fits is asked: it was taken as often as it may be, or a part of its price
 // (its place in the offer's cost) is not held, and how many are.

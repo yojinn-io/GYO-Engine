@@ -11,6 +11,7 @@
 #include <limits>
 #include <optional>
 #include <string>
+#include <utility>
 #include <variant>
 #include <vector>
 
@@ -127,6 +128,36 @@ TEST_CASE("client: trade: what is held to pay with, and why an offer is not to b
     offer.limit = 2;
     CHECK_MESSAGE(PC::WhyNotTaken(offer, 1, own) == PC::OfferRefusal(PC::CannotPay{1, 60}), "[pvp-merchant-refusal] once more");
     CHECK_MESSAGE(PC::WhyNotTaken(offer, 2, own) == PC::OfferRefusal(PC::SoldOut{}), "[pvp-merchant-refusal] taken as often as it may be comes first");
+}
+
+TEST_CASE("client: trade: what a price is paid from: the smallest stacks first; of those as large the last place first, the one in hand last") {
+    const Items items;
+    using Paid = std::vector<std::pair<K::EntityId, std::uint32_t>>;
+    const auto paid = [](const PW::ItemTree& own, const PW::ItemPrice& price, const K::EntityId inHand = 0) {
+        Paid parts;
+        for (const PC::PaidPart& part : PC::PaidWith(own, price, inHand)) parts.emplace_back(part.from->id, part.count);
+        return parts;
+    };
+    // 1000, 300 and 50 held, 200 to pay: 1000 and 150 are left. The largest is in the pack: how many comes before where.
+    const PW::ItemTree coins = items.Carrying({{10, items.Slot("backpack"), PW::Item{items.pack}, std::nullopt, kPlayer},
+                                               {11, items.Slot("pocket_1"), PW::Item{items.nails}, 50, kPlayer},
+                                               {12, items.Slot("pocket_2"), PW::Item{items.nails}, 300, kPlayer},
+                                               {13, 1, PW::Item{items.nails}, 1000, 10}});
+    CHECK_MESSAGE((paid(coins, {items.nails, 200}) == Paid{{11, 50}, {12, 150}}), "[pvp-merchant-pay-order] the smallest first");
+    CHECK_MESSAGE((paid(coins, {items.nails, 50}) == Paid{{11, 50}}), "[pvp-merchant-pay-order] nothing of the next once it is paid");
+    CHECK_MESSAGE((paid(coins, {items.nails, 1350}) == Paid{{11, 50}, {12, 300}, {13, 1000}}), "[pvp-merchant-pay-order] all there is");
+
+    const PW::ItemTree same = items.Carrying({{10, items.Slot("backpack"), PW::Item{items.pack}, std::nullopt, kPlayer},
+                                              {11, items.Slot("pocket_1"), PW::Item{items.nails}, 60, kPlayer},
+                                              {12, items.Slot("pocket_6"), PW::Item{items.nails}, 60, kPlayer},
+                                              {13, 1, PW::Item{items.nails}, 60, 10},
+                                              {14, 2, PW::Item{items.nails}, 60, 10},
+                                              {15, items.Slot("primary"), PW::Item{items.gun}, std::nullopt, kPlayer},
+                                              {16, items.Slot("secondary"), PW::Item{items.gun}, std::nullopt, kPlayer},
+                                              {17, 3, PW::Item{items.gun}, std::nullopt, 10}});
+    CHECK_MESSAGE((paid(same, {items.nails, 200}) == Paid{{14, 60}, {13, 60}, {12, 60}, {11, 20}}), "[pvp-merchant-pay-order] as large: the pack's first, the last place first");
+    CHECK_MESSAGE((paid(same, {items.gun, 3}) == Paid{{17, 1}, {16, 1}, {15, 1}}), "[pvp-merchant-pay-order] what does not stack");
+    CHECK_MESSAGE((paid(same, {items.gun, 3}, 16) == Paid{{17, 1}, {15, 1}, {16, 1}}), "[pvp-merchant-pay-order] the one in hand last");
 }
 
 TEST_CASE("client: trade: what a merchant pays: the value at its rate, all together rounded down once; what it does not buy") {
