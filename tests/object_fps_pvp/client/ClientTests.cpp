@@ -10,6 +10,7 @@
 #include "../world/WorldTestSupport.hpp"
 #include "client/FrameEntities.hpp"
 #include "client/GameEnd.hpp"
+#include "client/ItemRequestsSent.hpp"
 #include "client/MonsterView.hpp"
 #include "client/OwnHurt.hpp"
 #include "client/Pages.hpp"
@@ -18028,6 +18029,63 @@ TEST_CASE("client: next leg: cut off as the team sets off, found gone by the Mat
     CHECK_MESSAGE(PW::CarriedOf(game.Match(), PlayerOf(game.Match(), 1)) == held, "[pvp-next-away-client] with what it held");
     game.Reached(before);
     CHECK_MESSAGE(game.Walks(), "[pvp-next-away-client] played on");
+}
+
+// The items' ids start over with each leg's World: a request is of the leg it was asked on (pvp-save-stash-anywhere
+// declaration 3.2, K4).
+TEST_CASE("client: next leg: a drop asked on the leg before is not carried out on this one, whether it got to the Match or only its answer was lost") {
+    TempDirectory directory;
+    CarryGame game(directory);
+    Setup& setup = *game.setup;
+    const K::EntityId player = PlayerOf(game.Match(), 1);
+    const K::EntityId inHand = PW::ItemTree::InSlot(game.Match(), game.Match(), player, game.Match().Get<PW::ActiveItem>(player)->slot);
+    REQUIRE(inHand != 0);
+    REQUIRE(FramesUntil(setup, [&] { return PC::StatusOf(setup.Client()).captured; }, 400));
+    bool arrives = false;
+    bool cut = false;
+    SUBCASE("it did not get there; followed") {}
+    SUBCASE("it did not get there; cut off") { cut = true; }
+    SUBCASE("only its answer was lost; followed") { arrives = true; }
+    SUBCASE("only its answer was lost; cut off") { arrives = cut = true; }
+    N::MemoryLinkImpairment lost;
+    lost.lossPer10000 = 10000;
+    N::MemoryLink& speaks = arrives ? setup.first.first : setup.first.second;
+    speaks.SetOutgoingImpairment(lost);
+    setup.Next().keys.push_back(Key(I::KeyCode::G));
+    setup.Frame();
+    setup.Next().keys.push_back(Key(I::KeyCode::G, I::ButtonState::Released));
+    setup.Frames(10);
+    REQUIRE_MESSAGE((game.Match().Resource<PW::ItemRequestRecord>()->KeptOf(1) != nullptr) == arrives, "the premise: whether the Match has it");
+    REQUIRE((game.Match().Get<PW::OnGround>(inHand) != nullptr) == arrives);
+    const std::vector<PW::CarriedItem> held = PW::CarriedOf(game.Match(), player);
+    if (cut) {
+        // Found gone before the team sets off: the next leg does not wait for it, and has begun when it is back (before
+        // that nothing is carried out at all).
+        CutLink(setup, true);
+        REQUIRE(FramesUntil(setup, [&] { return game.Match().Resource<PW::SeatedPlayers>()->vacant.contains(1); }, 2000));
+    }
+    game.Match().ResourceMut<PW::LegEnd>()->ended = true;
+    REQUIRE(FramesUntil(setup, [&] { return game.progress->leg == 1; }, 60));
+    if (cut) {
+        REQUIRE(FramesUntil(setup, [&] { return setup.Screen().screen == PC::Screen::ResumeMatch; }, 400));
+        REQUIRE(FramesUntil(setup, [&] { return PW::IsPlaying(*game.Match().Resource<PW::MatchInfo>(), TickOf(game.Match())); }, 6000));
+        REQUIRE(setup.Screen().screen == PC::Screen::ResumeMatch);
+        CutLink(setup, false);
+    } else {
+        speaks.SetOutgoingImpairment({});
+    }
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return game.On("raid"); }, 6000), setup.Screen().status);
+    const K::EntityId own = PlayerOf(game.Match(), 1);
+    const PW::HeldItems& holds = *game.Match().Get<PW::HeldItems>(own);
+    REQUIRE_MESSAGE(std::find(holds.begin(), holds.end(), inHand) != holds.end(), "the premise: the id asked of is one of its items on this leg too");
+    // Asked again, and answered.
+    const auto waits = [&] {
+        const auto* requests = setup.Sim().Resource<PC::ClientItemRequests>();
+        return requests->carried.has_value() || !requests->pending.empty();
+    };
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return !waits(); }, 400), "[pvp-stash-next-leg] answered");
+    setup.Frames(10);
+    CHECK_MESSAGE(PW::CarriedOf(game.Match(), own) == held, "[pvp-stash-next-leg] nothing of this leg dropped");
 }
 
 TEST_CASE("client: extraction: cooperation: the settlement came once joined again, the others still playing: the way out costs nothing") {
