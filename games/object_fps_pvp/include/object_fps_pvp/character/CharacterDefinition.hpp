@@ -124,7 +124,7 @@ struct CharacterDefinition final {
 // (monster-body declaration 4.4).
 inline constexpr double kLeastRemainsSeconds = 0.5;
 
-// Reads a character.json (version 12) but for its model: all of a CharacterDefinition save its name, its hit shapes and
+// Reads a character.json (version 13) but for its model: all of a CharacterDefinition save its name, its hit shapes and
 // its rig. player: whether it is the kind the players play. nullopt with error: another version; the body, the movement
 // (absent: it does not move), the attacks (absent: it has none) or the health not read (sim::ParseBodySize,
 // ParseMovementAbility, ParseAttacks, ParseHealth); some of the members of a model (model_asset_id,

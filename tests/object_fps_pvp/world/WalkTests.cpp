@@ -34,7 +34,7 @@ constexpr float kHalfTurn = std::numbers::pi_v<float>;
 constexpr PW::CharacterKindId kWide{1}, kThin{2}, kFlat{3}, kLow{4};
 
 std::string KindText(const std::string& body, const std::string& movement) {
-    return R"({"version": 12, "body": )" + body + R"(, "movement": )" + movement +
+    return R"({"version": 13, "body": )" + body + R"(, "movement": )" + movement +
            R"(, "health": {"maximum_hp": 10, "parts": [{"name": "body", "permille": 1000}]}, "remains_seconds": 1, "blocks": {"body": [1, 1, 1]}})";
 }
 constexpr const char* kWideBody = R"({"height": 1.5, "radius": 0.5, "eye_height": 1.1})";
@@ -50,7 +50,7 @@ std::shared_ptr<const PW::GameContent> Walkers() {
         folder.Kind("flat", KindText(kWideBody, R"({"mode": "walk", "movement_speed": 2.5, "turn_degrees_per_second": 240})"), kHits);
         folder.Write("spawns/spawns.json", R"({"version": 1, "spawns": ["post.json"]})");
         folder.BareArena();
-        folder.Kind("post", R"({"version": 12, "body": {"height": 1, "radius": 0.3, "eye_height": 0.9},
+        folder.Kind("post", R"({"version": 13, "body": {"height": 1, "radius": 0.3, "eye_height": 0.9},
             "health": {"maximum_hp": 10, "parts": [{"name": "body", "permille": 1000}]}, "remains_seconds": 1, "blocks": {"body": [1, 1, 1]}})", kHits);
         folder.Kind("low", KindText(kThinBody, R"({"mode": "walk", "movement_speed": 2.5, "crouch_speed_scale": 0.5, "turn_degrees_per_second": 240})"), kHits);
         folder.Write("characters/characters.json", R"({"version": 1, "player": "player", "characters": ["player", "wide", "thin", "flat", "low", "post"]})");
