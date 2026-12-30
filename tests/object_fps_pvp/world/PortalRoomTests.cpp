@@ -336,6 +336,26 @@ TEST_CASE("world: portal rooms: a shot goes through the doorway once, with what 
     CHECK_MESSAGE(match.Fire(shooter, {400.0F, 1.2F, 3.0F}).target == target, "[portal-shot-out]");
 }
 
+TEST_CASE("world: portal rooms: a shot meets one gone out of the room since where its shooter saw it, and never on the way between the two") {
+    PortalMatch match(Rewinding(300, FurnishedWith(ShellAndRoom())));
+    const K::EntityId shooter = match.AddPlayer({5.0F, 0.0F, 13.0F}, kIn);
+    const K::EntityId target = match.AddPlayer({400.0F, 0.0F, -5.0F}, 0.0F);
+    match.Run(20);
+    const std::uint64_t inside = TickOf(match.World());
+    const Math::Vec3 out{8.0F, 0.0F, 7.0F};
+    {
+        auto body = match.World().GetMut<PW::PlayerBody>(target);
+        body->feet = out;
+        body->crossings = 1;
+    }
+    match.Run(1);
+    // Its chest in the room, as it is seen through the doorway, at a time between the step before and the one it came out in.
+    const Math::Vec3 seen{5.0F, 1.2F, 5.0F};
+    CHECK_MESSAGE(match.FireSeeing(shooter, seen, static_cast<double>(inside) + 0.5).target == target, "[pvp-lag-portal]");
+    match.Run(14);
+    CHECK_MESSAGE(match.FireSeeing(shooter, seen, static_cast<double>(inside + 1)).kind == sim::ShotHitKind::World, "[pvp-lag-portal] out of it by then");
+}
+
 TEST_CASE("world: portal rooms: of two shells each leads into its own room, and a shot out of one does not go into the other") {
     // The second faces the first, 4 m before it.
     PortalMatch match(ShellAndRoom() + ", " + ShellObject({.at = {5.0F, 0.0F, 14.0F}, .yaw = kPi, .to = 952}, 902) + ", " +

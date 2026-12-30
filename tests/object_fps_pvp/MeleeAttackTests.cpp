@@ -77,6 +77,23 @@ TEST_CASE("PvP attacks: an attack reads as it is written, in the file's order; w
     }
     refused(Slam({{"damage", "0.0005"}}), "damage is not a whole number of milli-points");
     refused(Slam({{"arc_degrees", "361"}}), "arc_degrees is above 360");
+    // The effects it gives, as an item's.
+    const MeleeAttack gives = Read({{"gives", R"([{"effect": "bleeding"}, {"effect": "lame", "seconds": 1.5}])"}});
+    REQUIRE_MESSAGE(gives.gives.size() == 2U, "[mg-read]");
+    CHECK_MESSAGE((gives.gives[0].effect.id == "bleeding" && !gives.gives[0].seconds), "[mg-read]");
+    CHECK_MESSAGE((gives.gives[1].effect.id == "lame" && gives.gives[1].seconds == 1.5), "[mg-read]");
+    CHECK_MESSAGE(Read().gives.empty(), "[mg-read] none written");
+    for (const auto& [text, why] : std::vector<std::pair<std::string, std::string>>{
+             {"[]", "gives"},
+             {R"({"effect": "bleeding"})", "gives"},
+             {R"([{"effect": "bleeding"}, {"effect": "bleeding"}])", "gives the effect 'bleeding' twice"},
+             {R"([{"seconds": 1}])", "effect"},
+             {R"([{"effect": "bleeding", "seconds": 0}])", "gives[0].seconds is not above 0 and at most a day"},
+             {R"([{"effect": "bleeding", "seconds": 86401}])", "gives[0].seconds is not above 0 and at most a day"},
+             {R"([{"effect": "bleeding", "chance": 1}])", "chance"}}) {
+        refused(Slam() + ", " + Slam({{"name", R"("bite")"}, {"gives", text}}), "attack 'bite': ");
+        CHECK_MESSAGE(error.find(why) != std::string::npos, "[mg-refused] expected '" << why << "', read: " << error);
+    }
     CHECK_FALSE(ParseAttacks(R"({"attacks": {}})", kParts, error).has_value());
     CHECK_MESSAGE(error == "attacks is not an array", "[ms-refused] " << error);
     std::string many;

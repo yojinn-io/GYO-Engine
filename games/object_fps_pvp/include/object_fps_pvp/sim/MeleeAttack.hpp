@@ -8,6 +8,7 @@
 // box go to landings, places chosen as it begins and never moved after: whoever leaves them in the windup is not struck.
 
 #include "object_fps_pvp/sim/BodyParts.hpp"
+#include "object_fps_pvp/sim/GivenEffect.hpp"
 
 #include "engine/math/linear/Vec3.hpp"
 
@@ -87,6 +88,8 @@ struct MeleeAttack final {
     std::uint8_t landings = 0;
     std::vector<PartMove> moves{};
     std::optional<Exposure> exposes{};
+    // The effects those it strikes get, if they live (pvp-effects-monster declaration 4).
+    std::vector<GivenEffect> gives{};
     friend bool operator==(const MeleeAttack&, const MeleeAttack&) = default;
 };
 
@@ -98,7 +101,8 @@ inline constexpr std::size_t kMaxAttacks = std::numeric_limits<std::uint8_t>::ma
 // one twice, a damage that is not a whole number of milli-points, another number that is not finite and positive (a
 // move's offset is any finite place, its above_metres may be 0), an arc above 360, not 1 to kMaxLandings landings, several
 // at one target, a part the character has not or that moves twice, a landing the attack has not, a drop longer than the
-// windup, a return or an exposure longer than the recovery, more than kMaxAttacks.
+// windup, a return or an exposure longer than the recovery, a gives that is empty or has one effect twice, more than
+// kMaxAttacks. That the effects it gives are there is said where the tables are read (world::LoadGameContent).
 [[nodiscard]] std::optional<std::vector<MeleeAttack>> ParseAttacks(std::string_view characterText, const BodyParts& parts, std::string& error);
 
 // The steps after its begin at which it strikes, is over, may begin again, and covers again what it exposes as it strikes

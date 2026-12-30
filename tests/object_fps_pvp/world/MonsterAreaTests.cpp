@@ -14,6 +14,7 @@
 #include "object_fps_pvp/world/MonsterStrike.hpp"
 
 #include "engine/math/linear/Quaternion.hpp"
+#include "engine/transform/Transform.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -38,7 +39,7 @@ const std::string kTap = R"({"name": "tap", "damage": 10, "shape": "circle", "ra
     "moves": [{"part": "arm", "landing": 1, "offset": [0, 1, 0], "above_metres": 1, "drop_seconds": 0.25, "return_seconds": 0.25}]})";
 // A trunk that is as wide as it is deep, and an arm. more: other members of its file.
 std::string TrunkText(const std::string& more) {
-    return R"({"version": 16, "body": {"height": 3, "radius": 0.75, "eye_height": 2}, "attacks": [)" + kTap + R"(], "health": {"maximum_hp": 1000,
+    return R"({"version": 17, "body": {"height": 3, "radius": 0.75, "eye_height": 2}, "attacks": [)" + kTap + R"(], "health": {"maximum_hp": 1000,
         "parts": [{"name": "trunk", "permille": 1000}, {"name": "arm", "permille": 500}]}, "remains_seconds": 2, "corpse_slots": 4,
         "corpse_name": {"line": "character.trunk.corpse_name", "text": "幹の残骸"},
         "blocks": {"trunk": [1, 1, 1], "arm": [1, 1, 1]})" + more + "}";
@@ -296,6 +297,26 @@ TEST_CASE("world: solid part: what is shot, what it strikes and where its things
     float nearest = 9.0F;
     for (const K::EntityId id : lying) nearest = std::min(nearest, std::abs(match.World().Get<PW::OnGround>(id)->position.z - kHome.z));
     CHECK_MESSAGE(nearest > kHalfTrunk, "[boss-solid-loot-beside] " << nearest);
+}
+
+TEST_CASE("world: solid part: a shot judged where its shooter saw the monster goes through the box that stands now") {
+    // One with a solid part does not walk: in a game it was where it is. Here its body is moved, and its box stays, to tell
+    // the two: the shot's way is through the box, to where the body was, and nowhere near where it is.
+    MindMatch match(Rewinding(300, Furnished(Kinds(), Alone("solid"))), {}, kHome + Math::Vec3{0.0F, 0.0F, 8.0F});
+    const K::EntityId monster = match.Out();
+    const auto stands = [&](const Math::Vec3& off, const int steps) {
+        match.World().GetMut<PW::MonsterBody>(monster)->feet = kHome + off;
+        match.Run(steps);
+    };
+    const Math::Vec3 behind{0.0F, 0.0F, -3.0F};
+    stands(behind, 14);
+    const std::uint64_t seen = TickOf(match.World());
+    stands({4.0F, 0.0F, 0.0F}, 5);
+    REQUIRE(match.World().Get<PW::MonsterSolid>(monster) != nullptr);
+    REQUIRE(match.World().Get<GYO::Engine::Transform::Transform>(monster)->translation.z == doctest::Approx(kHome.z));
+    const PW::ShotRecord shot = match.FireSeeing(match.shooter, kHome + behind + Math::Vec3{0.0F, 1.5F, 0.0F}, static_cast<double>(seen));
+    CHECK_MESSAGE(shot.target == monster, "[boss-solid-seen]");
+    CHECK_MESSAGE(shot.distance > 9.0F, "[boss-solid-seen] at the body, past the box " << shot.distance);
 }
 
 TEST_CASE("world: solid part: what is dropped against it lies at the player's feet, and nothing behind it is used through it") {

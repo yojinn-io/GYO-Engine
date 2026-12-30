@@ -28,7 +28,7 @@ namespace C = object_fps_pvp::character;
 namespace sim = object_fps_pvp::sim;
 
 constexpr std::uint32_t kSlots = 5;
-const std::string kBeast = R"({"version": 16, "body": {"height": 1.5, "radius": 0.5, "eye_height": 1.1},
+const std::string kBeast = R"({"version": 17, "body": {"height": 1.5, "radius": 0.5, "eye_height": 1.1},
     "health": {"maximum_hp": 25, "parts": [{"name": "body", "permille": 1000}]},
     "remains_seconds": 0.5, "corpse_slots": 5, "corpse_name": {"line": "character.beast.corpse_name", "text": "獣の死体"}, "blocks": {"body": [0.2, 0.2, 0.3]}})";
 const std::string kBeastHits = R"({"version": 2, "shapes": [{"part": "body", "kind": "box", "offset": [0, 0.75, 0], "half": [0.5, 0.75, 0.5]}]})";
@@ -600,14 +600,15 @@ TEST_CASE("world: monster loot: a Local World leaves and clears a corpse as a Ma
     CHECK_MESSAGE((!world.Alive(corpse) && world.Keys<PW::Item>().empty()), "[ml-local] gone with all of it");
 }
 
-TEST_CASE("world: monster loot: the shipped training ground's monster is killed, searched and a thing taken; another table in its spawn leaves that one's") {
-    // Another table: the spawn's alone, the scene as it is.
-    PW::GameContent other = *ContentAsShipped();
-    const auto crate = PW::FindLootTable(other.loot, "crate_weapon");
-    REQUIRE((crate.has_value() && other.monsterSpawns.front().loot.has_value()));
-    other.monsterSpawns.front().loot->table = *crate;
-    for (const auto& [content, table] : {std::pair{ContentAsShipped(), std::string("monster_small")}, std::pair{std::make_shared<const PW::GameContent>(other), std::string("crate_weapon")}}) {
+TEST_CASE("world: monster loot: the shipped training ground's monster is killed, searched and a thing taken: of the table its spawn names") {
+    // What the shipped spawn leaves, where and for how long is its author's to change: here only the scene is as shipped.
+    for (const std::string table : {"monster_small", "crate_weapon"}) {
         CAPTURE(table);
+        const auto content = std::make_shared<PW::GameContent>(*ContentAsShipped());
+        const auto index = PW::FindLootTable(content->loot, table);
+        const auto spawn = std::find_if(content->monsterSpawns.begin(), content->monsterSpawns.end(), [](const PW::MonsterSpawn& one) { return one.id == "hooded_spirit"; });
+        REQUIRE((index.has_value() && spawn != content->monsterSpawns.end()));
+        spawn->loot = PW::MonsterLoot{.table = *index, .seconds = 60.0};
         LootMatch match(content);
         K::World& world = match.World();
         match.Run(2);
