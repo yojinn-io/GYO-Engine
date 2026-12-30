@@ -79,6 +79,7 @@ gyo_game_add_library(logic OUT_TARGET object_fps_pvp_logic
     src/sim/PlayerAnimation.cpp
     src/sim/EntryRules.cpp
     src/sim/HarmRules.cpp
+    src/sim/LagCompensationRules.cpp
     src/sim/PlayerActionRules.cpp
     src/sim/ReachRules.cpp
     src/sim/RecordRules.cpp
@@ -105,6 +106,7 @@ gyo_game_add_library(world OUT_TARGET object_fps_pvp_world
     src/data/ArenaMap.cpp
     src/world/ArenaLoad.cpp
     src/world/Bindings.cpp
+    src/world/BodyHistory.cpp
     src/world/BodyHits.cpp
     src/world/Carried.cpp
     src/world/CarriedWire.cpp
