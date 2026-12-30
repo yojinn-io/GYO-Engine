@@ -124,6 +124,21 @@ struct CharacterFolder {
         text.replace(at, text.find(']', at) + 1 - at, "\"unanimated_nodes\": " + nodes);
         std::ofstream(file, std::ios::binary | std::ios::trunc) << text;
     }
+    // character.json's animation_binding replaced (the text of the member's value).
+    void Binding(const std::string& value) const {
+        const std::filesystem::path file = root / "characters/player/character.json";
+        std::string text;
+        {
+            std::ifstream in(file, std::ios::binary);
+            text.assign(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
+        }
+        const std::string member = "\"animation_binding\": ";
+        const std::size_t at = text.find(member);
+        REQUIRE(at != std::string::npos);
+        const std::size_t from = at + member.size();
+        text.replace(from, text.find('}', from) + 1 - from, value);
+        std::ofstream(file, std::ios::binary | std::ios::trunc) << text;
+    }
     // A text of characters/player/animation_profile.json replaced.
     void Profile(const std::string& from, const std::string& to) const { Replace("characters/player/animation_profile.json", from, to); }
     // A text of a file of the folder replaced.
@@ -477,6 +492,110 @@ TEST_CASE("world: a library that leaves a body node unanimated that the characte
     CHECK_MESSAGE(error.find("IncompatibleSkeleton") != std::string::npos, "[pvp-profile-coverage] " << error);
     CHECK_MESSAGE(error.find("Face brow L") != std::string::npos, "[pvp-profile-coverage] names the node: " << error);
     CHECK_MESSAGE(error.find("Player_LowPoly") == std::string::npos, "[pvp-profile-coverage] not a declared one: " << error);
+}
+
+TEST_CASE("world: a character that lists no still nodes: only the bones its skin moves must be animated") {
+    std::string error;
+    CharacterFolder folder;
+    // The mesh's node and the face's are moved by no skin.
+    folder.Binding(R"({ "translation_scale": 0.3125 })");
+    CHECK_MESSAGE(LoadPlayerRig(folder.root.string(), {}, error).has_value(), "[rs-coverage] " << error);
+    folder.Binding(R"({ "translation_scale": 0.3125, "ignored_source_nodes": ["hand_r"] })");
+    CHECK_FALSE_MESSAGE(LoadPlayerRig(folder.root.string(), {}, error).has_value(), "[rs-coverage] a bone of the skin left still");
+    CHECK_MESSAGE(error.find("IncompatibleSkeleton") != std::string::npos, "[rs-coverage] " << error);
+    CHECK_MESSAGE(error.find("hand_r") != std::string::npos, "[rs-coverage] names the bone: " << error);
+    CHECK_MESSAGE(error.find("Player_LowPoly") == std::string::npos, "[rs-coverage] not a node no skin moves: " << error);
+}
+
+TEST_CASE("world: how much larger a body is than its clips' skeleton is told from the two skeletons") {
+    // A root on the ground, the hips and a hand off it, and a node no skin moves.
+    const auto skeleton = [](const float size, const std::string& hips) {
+        Model::ModelData model;
+        const auto node = [&model](std::string name, const std::uint32_t parent, const Math::Vec3& at) {
+            Model::Node made;
+            made.name = std::move(name);
+            made.parent = parent;
+            made.rest.translation = at;
+            model.nodes.push_back(std::move(made));
+        };
+        node("root", Model::kNoParent, {0, 0.005F * size, 0});
+        node(hips, 0, {0, 0.9F * size, 0});
+        node("hand", 1, {0.5F * size, 0.4F * size, 0});
+        node("hat", 1, {0, 5.0F, 0});
+        model.skins.emplace_back().joints = {0, 1, 2};
+        return model;
+    };
+    const Model::ModelData clips = skeleton(1.0F, "mixamorig:Hips");
+    CHECK_MESSAGE(C::LibraryScale(clips, clips) == std::optional<float>{1.0F}, "[rs-scale] the same skeleton");
+    const auto twice = C::LibraryScale(clips, skeleton(2.0F, "mixamorig:Hips"));
+    REQUIRE_MESSAGE(twice.has_value(), "[rs-scale]");
+    CHECK_MESSAGE(*twice == doctest::Approx(2.0F), "[rs-scale] the body over the clips, whatever the hips are called");
+    // A rounding apart is the same; a bone moved is not.
+    Model::ModelData rounded = clips;
+    rounded.nodes[1].rest.translation.y += 0.00005F;
+    CHECK_MESSAGE(C::LibraryScale(clips, rounded) == std::optional<float>{1.0F}, "[rs-scale] what an exporter rounds off");
+    rounded.nodes[1].rest.translation.y += 0.09F;
+    CHECK_MESSAGE(*C::LibraryScale(clips, rounded) == doctest::Approx(0.99505F / 0.905F), "[rs-scale] another proportion");
+    // Only the root on the ground is shared: its height says nothing.
+    Model::ModelData stranger = skeleton(2.0F, "pelvis");
+    stranger.nodes[2].name = "other hand";
+    CHECK_MESSAGE(!C::LibraryScale(clips, stranger).has_value(), "[rs-scale] no bone off the ground in both");
+}
+
+TEST_CASE("world: a character that writes no scale is given the one its models have; one that writes it keeps it") {
+    std::string error;
+    CharacterFolder folder;
+    const auto shipped = LoadPlayerRig(folder.root.string(), {}, error);
+    REQUIRE_MESSAGE(shipped.has_value(), error);
+    folder.Binding(R"({ "ignored_source_nodes": ["Mannequin"] })");
+    const auto told = LoadPlayerRig(folder.root.string(), {}, error);
+    REQUIRE_MESSAGE(told.has_value(), error);
+    folder.Binding(R"({ "ignored_source_nodes": ["Mannequin"], "translation_scale": 0.625 })");
+    const auto written = LoadPlayerRig(folder.root.string(), {}, error);
+    REQUIRE_MESSAGE(written.has_value(), error);
+    // How far the hips are from their rest, posed idle.
+    const auto hips = shipped->body->FindNode("pelvis");
+    REQUIRE(hips.has_value());
+    const auto swing = [&](const C::CharacterRig& rig) {
+        return Math::Length(Compose(rig, Holding(0)).local[*hips].translation - rig.body->nodes[*hips].rest.translation);
+    };
+    REQUIRE(swing(*shipped) > 1e-4F);
+    CHECK_MESSAGE(swing(*told) == doctest::Approx(swing(*shipped)).epsilon(0.02), "[rs-scale-told] what the file wrote by hand");
+    CHECK_MESSAGE(swing(*written) == doctest::Approx(2.0F * swing(*shipped)).epsilon(0.001), "[rs-old-scale] what the file writes is used");
+}
+
+TEST_CASE("world: a weapon hangs from the hand's own node where the pose has it") {
+    std::string error;
+    CharacterFolder folder;
+    auto rig = LoadPlayerRig(folder.root.string(), {}, error);
+    REQUIRE_MESSAGE(rig.has_value(), error);
+    CHECK_MESSAGE(!C::SocketNode(*rig, sim::kWeaponNode).has_value(), "[rs-weapon-node] this body has none");
+    CHECK_MESSAGE(!C::SocketNode(*rig, "hand_l").has_value(), "[rs-weapon-node] no other node of the body is a socket");
+    // The body with the node, as a model made with it.
+    const auto hand = rig->body->FindNode("hand_r");
+    REQUIRE(hand.has_value());
+    auto body = std::make_shared<Model::ModelData>(*rig->body);
+    Model::Node hold;
+    hold.name = std::string(sim::kWeaponNode);
+    hold.parent = *hand;
+    hold.rest.translation = {0.0F, 0.1F, 0.0F};
+    body->nodes.push_back(hold);
+    rig->body = body;
+    const auto node = C::SocketNode(*rig, sim::kWeaponNode);
+    REQUIRE_MESSAGE(node.has_value(), "[rs-weapon-node]");
+    CHECK_MESSAGE(*node == body->nodes.size() - 1, "[rs-weapon-node]");
+    std::vector<Model::LocalTransform> local(body->nodes.size());
+    Model::RestPose(body->nodes, local);
+    std::vector<Math::Matrix4> pose;
+    const auto weaponAt = [&] {
+        C::ModelSpace(*rig, local, pose);
+        const Math::Matrix4 world = C::WeaponToWorld(*rig, pose, {}, 0.0F, *node, C::GripMatrix(sim::WeaponGrip{}));
+        return Math::TransformPoint(world, Math::Vec3{});
+    };
+    const Math::Vec3 before = weaponAt();
+    // A clip of its own moves it in the hand.
+    local[*node].translation = {0.0F, 0.3F, 0.0F};
+    CHECK_MESSAGE(Math::Length(weaponAt() - before) == doctest::Approx(0.2F * rig->scale), "[rs-weapon-node-posed]");
 }
 
 TEST_CASE("world: a profile that declares what the game does not give stops the load, naming it (pvp-profile)") {

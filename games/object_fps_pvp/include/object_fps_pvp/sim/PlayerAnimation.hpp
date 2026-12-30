@@ -60,16 +60,24 @@ struct PresentationFile final {
     float aimDownRadians = 0;
     // The character's sockets (weapon-switch declaration 3.2 H1): the places an item in its hand hangs from, each a
     // name and the body node it is, in the file's order ("sockets": { "<socket>": "<node>", ... }). A weapon's grip
-    // names the socket; the character does not know its weapons.
+    // names the socket; the character does not know its weapons. Left out: none (only a version 1 grip names one).
     std::vector<std::pair<std::string, std::string>> sockets;
 };
 // nullopt with error: not version 2, a member missing or of the wrong kind, a number not finite or not positive where
 // it must be, the jog not faster than the walk, a socket's node not a string, or a socket named twice.
 [[nodiscard]] std::optional<PresentationFile> ParsePresentation(std::string_view text, std::string& error);
 
-// How the third person holds a weapon (its world definition, weapons/<w>/world/character.json version 1:
-// { "model_asset_id": ..., "grip": { "socket": "hand_r", "translation": [x, y, z], "rotation_xyzw": [x, y, z, w],
-// "scale": s } }): the character's socket it hangs from and its fixed placement there.
+// The nodes a model carries for what is held, the same names in every model: where a character's hand holds a weapon, and
+// where a weapon is held.
+inline constexpr std::string_view kWeaponNode = "weapon_r";
+inline constexpr std::string_view kGripNode = "grip";
+
+// How the third person holds a weapon (its world definition, weapons/<w>/world/character.json).
+// Version 1: { "model_asset_id": ..., "grip": { "socket": "hand_r", "translation": [x, y, z], "rotation_xyzw": [x, y, z, w],
+// "scale": s } }: the character's socket it hangs from and its fixed placement there.
+// Version 2: { "model_asset_id": ..., "grip": { "translation": [x, y, z], "rotation_xyzw": [x, y, z, w] } }: the weapon's
+// kGripNode at the character's kWeaponNode; the grip, or either of its members, may be left out: an adjustment in the
+// hand's space, none when it is not written.
 struct WeaponGrip final {
     std::string socket;
     GYO::Engine::Math::Vec3 translation{};
@@ -79,8 +87,9 @@ struct WeaponGrip final {
 struct HeldWeaponFile final {
     std::string model;  // the model's asset id
     WeaponGrip grip;
+    bool byGripNode = false;  // version 2: the grip is where the weapon's kGripNode goes, not its origin
 };
-// nullopt with error: not version 1, a member missing or of the wrong kind, the translation not three finite numbers,
+// nullopt with error: not version 1 or 2, a member missing or of the wrong kind, the translation not three finite numbers,
 // the rotation not four, the scale not a finite positive number.
 [[nodiscard]] std::optional<HeldWeaponFile> ParseHeldWeapon(std::string_view text, std::string& error);
 [[nodiscard]] AnimationRules MakeAnimationRules(const PresentationFile& file, double walkClipSeconds, double jogClipSeconds);

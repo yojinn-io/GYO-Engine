@@ -104,11 +104,19 @@ struct CharacterRig final {
 // presentation.json not read (sim::ParsePresentation), its gait's clips not in the models; a weapon's rules not in the
 // catalog or not read (Animation::ParseRules), its hold no value of the profile's equipment; a library the catalog does not name,
 // a clip or node the files name that the models do not have, a library that leaves a body node unanimated that
-// animation_binding's unanimated_nodes does not name (AnimationModel::CheckCoverage), a retarget refused; the profile or
+// animation_binding's unanimated_nodes does not name (AnimationModel::CheckCoverage; not written: that a skin of the body
+// moves), or whose scale cannot be told (LibraryScale; not asked when animation_binding writes a translation_scale), a
+// retarget refused; the profile or
 // the masks not read or refused (Animation::Compile, AnimationModel::BuildMasks, AnimationModel::Bind), or naming a
 // dimension, parameter, clock or variant the game does not give or leaving out one it gives.
 [[nodiscard]] std::optional<CharacterRig> LoadCharacterRig(const std::string& root, const CharacterDefinition& kind, std::string_view characterText,
                                                            const std::vector<sim::WeaponDefinition>& weapons, data::FileRefusal& refusal);
+
+// How much larger the body is than the skeleton its clips were made on: what their translations are multiplied by. 1 when
+// the bones both have stand at the same places at rest; else the ratio of the heights of the first such bone from the root
+// that is off the ground. No bone is known by its name: skeletons call their hips differently. Only the bones a skin of
+// the body moves are looked at. nullopt: no such bone.
+[[nodiscard]] std::optional<float> LibraryScale(const Model::ModelData& library, const Model::ModelData& body);
 
 // What posing a body takes besides the body's fades, sized for the character once (MakeBodyPoser) and reused: posing
 // then allocates nothing but the model-space matrices the first time.
@@ -171,14 +179,15 @@ struct PosedBody final {
 [[nodiscard]] std::vector<HitShape> PlaceHitShapes(const CharacterDefinition& kind, const std::vector<Math::Matrix4>& modelSpace,
                                                    const Math::Vec3& feet, float yaw);
 
-// The body node of a socket (nullopt: the character has no socket of that name).
+// The body node of a socket (nullopt: the character has no socket of that name): one the presentation names, or the
+// model's own weapon node (sim::kWeaponNode).
 [[nodiscard]] std::optional<std::uint32_t> SocketNode(const CharacterRig& rig, std::string_view socket);
 
-// A weapon's grip as a matrix on its socket's node.
+// A weapon's grip as a matrix on its socket's node (a file on the models' own nodes: its adjustment alone).
 [[nodiscard]] Math::Matrix4 GripMatrix(const sim::WeaponGrip& grip);
 
 // The third-person weapon's world matrix: its grip (GripMatrix) on the socket's node (SocketNode), times the body's
-// placement.
+// placement. The node is where the pose has it, not where the model's file has it: a clip may move the hand's hold.
 [[nodiscard]] Math::Matrix4 WeaponToWorld(const CharacterRig& rig, const std::vector<Math::Matrix4>& modelSpace, const Math::Vec3& feet,
                                           float yaw, std::uint32_t socketNode, const Math::Matrix4& grip);
 

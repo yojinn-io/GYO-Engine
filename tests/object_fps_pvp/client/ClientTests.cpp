@@ -3686,6 +3686,103 @@ TEST_CASE("client: each weapon's third-person grip names a socket of the charact
     }
 }
 
+// A gun whose files hold it by its own grip node (version 2): in the hand that node is at the hand's, before the eye the
+// model is where it was made, and a kick turns it about that node. The files of version 1 beside it are read as before.
+TEST_CASE("client: a gun held by its own grip node: in the hand, before the eye, and as it kicks") {
+    TempDirectory copy;
+    std::filesystem::copy(PVP_CONTENT_ROOT, copy.path, std::filesystem::copy_options::recursive);
+    const auto write = [&copy](const std::string& path, const std::string& text) {
+        std::ofstream(copy.path / "weapons" / path, std::ios::binary | std::ios::trunc) << text;
+    };
+    const auto world = [&](const std::string& weapon, const std::string& model, const std::string& grip) {
+        write(weapon + "/world/character.json", R"({"version": 2, "model_asset_id": "object_fps_pvp.model.weapon.)" + model + R"(.world")" + grip + "}");
+    };
+    const auto first = [&](const std::string& version, const std::string& moved) {
+        write("nailer_v2/viewmodel/nailer_v2_viewmodel.json",
+              R"({"version": )" + version + R"(, "model_asset_id": "object_fps_pvp.model.nailer_v2", "arms_model_asset_id": "object_fps_pvp.model.player.arms",)"
+              R"( "animation_set_asset_id": "object_fps_pvp.animset.nailer_v2.viewmodel", "vertical_fov_degrees": 55.0, "near_clip": 0.01, "far_clip": 5.0,)"
+              R"( "recoil": {"kick_degrees": 4.0, "recovery_per_second": 18.0})" + moved + "}");
+    };
+    const auto load = [&copy] {
+        std::string error;
+        auto presentation = PC::LoadPresentation(copy.Utf8(), error);
+        REQUIRE_MESSAGE(presentation.has_value(), error);
+        return std::move(*presentation);
+    };
+    const auto shipped = load();
+    // Where the grip node is in a model at rest.
+    const auto gripOf = [](const std::string& file) {
+        std::ifstream in(std::string(PVP_CONTENT_ROOT) + "/" + file, std::ios::binary);
+        const std::string raw((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+        std::vector<std::byte> bytes(raw.size());
+        std::memcpy(bytes.data(), raw.data(), raw.size());
+        GYO::Engine::Model::FbxSettings settings;
+        settings.textures = false;
+        GYO::Engine::Asset::LoadContext context(GYO::Engine::Asset::AssetId("test.gun"), file, bytes.size());
+        const auto model = GYO::Engine::Model::FbxLoader{}.Load(bytes, settings, context);
+        REQUIRE_MESSAGE(model.has_value(), file);
+        const auto grip = model->FindNode("grip");
+        REQUIRE_MESSAGE(grip.has_value(), file);
+        std::vector<GYO::Engine::Model::LocalTransform> local(model->nodes.size());
+        GYO::Engine::Model::RestPose(model->nodes, local);
+        std::vector<Math::Matrix4> nodes(local.size());
+        GYO::Engine::Model::ComputeModelSpace(model->nodes, local, nodes);
+        return nodes[*grip];
+    };
+    const auto apart = [](const Math::Matrix4& a, const Math::Matrix4& b) {
+        float largest = 0.0F;
+        for (int i = 0; i < 16; ++i) largest = std::max(largest, std::abs(a.values[i] - b.values[i]));
+        return largest;
+    };
+    const Math::Matrix4 grip = gripOf("weapons/nailer_v2/world/models/Nailer_TPS.fbx");
+
+    world("nailer_v2", "nailer_v2", "");
+    first("2", "");
+    const auto bare = load();
+    const PC::ViewmodelDefinition& nailer = bare.viewmodels[0];
+    REQUIRE(nailer.held.has_value());
+    CHECK_MESSAGE(nailer.held->socket == "weapon_r", "[rs-grip]");
+    CHECK_MESSAGE(apart(Math::Multiply(nailer.held->grip, grip), Math::MakeScale({1, 1, 1})) < 1e-5F, "[rs-grip] the weapon's node at the hand's");
+    const T::Transform rest = PC::ViewmodelPlacement(nailer);
+    CHECK_MESSAGE(Math::Length(rest.translation) < 1e-6F, "[rs-eye] the model's origin is the eye");
+    CHECK_MESSAGE(std::abs(rest.rotation.w) > 0.999999F, "[rs-eye] and not turned");
+    // The kick: the grip node of the Idle's start stays.
+    CHECK_MESSAGE(Math::Length(nailer.anchor) > 0.05F, "[rs-kick] not about the eye");
+    {
+        const PC::ViewmodelClip& idle = ClipOf(nailer, PC::kViewmodelIdle);
+        std::vector<GYO::Engine::Model::LocalTransform> sampled(idle.source->nodes.size());
+        GYO::Engine::Model::SampleClip(idle.source->nodes, idle.source->clips[idle.clip], 0.0F, GYO::Engine::Model::Wrap::Clamp, sampled);
+        std::vector<Math::Matrix4> nodes;
+        PC::PoseViewmodelModel(*nailer.models.front().model, idle.bindings.front(), sampled, nodes);
+        const Math::Vec3 held = Math::TransformPoint(nodes[*nailer.models.front().model->FindNode("grip")], Math::Vec3{});
+        const T::Transform kicked = PC::ViewmodelPlacement(nailer, nailer.recoilKickRadians);
+        CHECK_MESSAGE(Math::Length(Math::Rotate(kicked.rotation, held) + kicked.translation - held) < 1e-5F, "[rs-kick] its grip stays");
+        CHECK_MESSAGE(Math::Rotate(kicked.rotation, Math::Vec3{0, 0, 1}).y > 0.0F, "[rs-kick] and it turns up");
+    }
+    // The other gun's files are of version 1: as before.
+    CHECK_MESSAGE(apart(bare.viewmodels[1].held->grip, shipped.viewmodels[1].held->grip) == 0.0F, "[rs-old-grip]");
+    CHECK_MESSAGE(Math::Length(bare.viewmodels[1].offset - shipped.viewmodels[1].offset) == 0.0F, "[rs-old-eye]");
+
+    // An adjustment: in the hand's space, before the grip is taken off; and the whole before the eye.
+    world("nailer_v2", "nailer_v2", R"(, "grip": {"translation": [0.1, 0.2, 0.3], "rotation_xyzw": [0, 0, 0.70710678, 0.70710678]})");
+    first("2", R"(, "offset_meters": [0.01, 0.02, 0.03], "rotation_degrees": [0, 90, 0])");
+    // A gun without the node: held at its origin.
+    world("patchwood_ak", "patchwood_ak", "");
+    const auto moved = load();
+    const Math::Matrix4 adjusted = Math::ComposeTRS({0.1F, 0.2F, 0.3F}, Math::Quaternion{0, 0, 0.70710678F, 0.70710678F}, {1, 1, 1});
+    CHECK_MESSAGE(apart(Math::Multiply(moved.viewmodels[0].held->grip, grip), adjusted) < 1e-5F, "[rs-grip-moved]");
+    const T::Transform turned = PC::ViewmodelPlacement(moved.viewmodels[0]);
+    CHECK_MESSAGE(Math::Length(turned.translation - Math::Vec3{0.01F, 0.02F, 0.03F}) < 1e-6F, "[rs-eye-moved]");
+    CHECK_MESSAGE(Math::Length(Math::Rotate(turned.rotation, Math::Vec3{0, 0, 1}) - Math::Vec3{1, 0, 0}) < 1e-5F, "[rs-eye-moved] turned about the eye");
+    CHECK_MESSAGE(apart(moved.viewmodels[1].held->grip, Math::MakeScale({1, 1, 1})) == 0.0F, "[rs-grip-none]");
+
+    // A version nobody made.
+    first("3", "");
+    std::string error;
+    CHECK_FALSE_MESSAGE(PC::LoadPresentation(copy.Utf8(), error).has_value(), "[rs-eye-version]");
+    CHECK_MESSAGE(error.find("unsupported version") != std::string::npos, error);
+}
+
 // A presentation file not there is no error: what it gives does not show, and the load names it once (leftOut); the
 // files there are read as before.
 TEST_CASE("client: a presentation file not there: the presentation loads, its effects are left out and told") {
