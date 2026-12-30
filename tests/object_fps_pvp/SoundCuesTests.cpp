@@ -238,8 +238,10 @@ TEST_CASE("PvP sound settings: a character's file says what its monsters sound l
     std::string error;
     const auto settings = ParseSoundSettings(R"({"version": 7, "groups": {"effects": 1}})", error);
     REQUIRE_MESSAGE(settings, error);
-    // (Its other members are not this reader's.)
-    const auto text = [](const std::string& sounds) { return R"({"version": 1, "attacks": [], "sounds": {)" + sounds + "}}"; };
+    // (Of its other members this reader takes its attacks' names, and whether they expose.)
+    const auto text = [](const std::string& sounds) {
+        return R"({"version": 1, "attacks": [{"name": "slam", "exposes": {}}, {"name": "kick"}], "sounds": {)" + sounds + "}}";
+    };
     const std::string cue = R"({"clip": "a.clip", "volume": 2, "maximum_distance": 45, "group": "effects"})";
     const std::string whole = text(R"("attacks": {"slam": {"begins": )" + cue + R"(, "covers": )" + cue + R"(}, "kick": {"strikes": )" + cue + R"(}}, "falls": )" + cue);
     const auto read = ParseMonsterCues(whole, *settings, error);
@@ -259,7 +261,7 @@ TEST_CASE("PvP sound settings: a character's file says what its monsters sound l
     const auto silent = ParseMonsterCues(whole, SoundSettings{}, error);
     REQUIRE_MESSAGE(silent, error);
     CHECK_MESSAGE((!silent->falls && !silent->attacks.at("slam").begins), "[boss-sound-read] no groups");
-    for (const std::string& wrong : {R"("fall": )" + cue, R"("attacks": {"bite": {"begin": )" + cue + "}}",
+    for (const std::string& wrong : {R"("fall": )" + cue, R"("attacks": {"slam": {"begin": )" + cue + "}}",
                                      std::string(R"("falls": {"clip": "", "volume": 1, "group": "effects"})"),
                                      std::string(R"("falls": {"clip": "a", "volume": 9, "group": "effects"})"),
                                      std::string(R"("falls": {"clip": "a", "volume": 1, "group": "music"})"),
@@ -268,6 +270,13 @@ TEST_CASE("PvP sound settings: a character's file says what its monsters sound l
         CHECK_FALSE_MESSAGE(ParseMonsterCues(text(wrong), *settings, error), "[boss-sound-refused]");
         CHECK_MESSAGE(!error.empty(), "[boss-sound-refused]");
     }
+    // Which one is said; what could never sound is refused.
+    const auto refused = [&](const std::string& character) { return ParseMonsterCues(character, *settings, error) ? std::string() : error; };
+    CHECK_MESSAGE(refused(text(R"("attacks": {"slam": {"strikes": {"clip": "a", "volume": 9, "group": "effects"}}})")) == "sounds.attacks.slam.strikes: volumes are in [0, 4]",
+                  "[boss-sound-which]");
+    CHECK_MESSAGE(refused(text(R"("attacks": {"salm": {"begins": )" + cue + "}}")) == "sounds.attacks.salm is of no attack the character has", "[boss-sound-names]");
+    CHECK_MESSAGE(refused(R"({"sounds": {"attacks": {"slam": {}}}})") == "sounds.attacks.slam is of no attack the character has", "[boss-sound-names] it has none");
+    CHECK_MESSAGE(refused(text(R"("attacks": {"kick": {"covers": )" + cue + "}}")) == "sounds.attacks.kick.covers is of an attack that exposes nothing", "[boss-sound-names]");
 }
 
 TEST_CASE("PvP spatial gains pan by bearing with constant power and fall off with distance") {
@@ -328,7 +337,7 @@ TEST_CASE("PvP sound settings: a character's file says what its moods and its st
     std::string error;
     const auto settings = ParseSoundSettings(R"({"version": 7, "groups": {"effects": 1}})", error);
     REQUIRE_MESSAGE(settings, error);
-    const auto text = [](const std::string& sounds) { return R"({"version": 1, "moods": ["calm"], "sounds": {)" + sounds + "}}"; };
+    const auto text = [](const std::string& sounds) { return R"({"version": 1, "moods": ["calm", "hunt", "wary", "dull"], "sounds": {)" + sounds + "}}"; };
     const std::string cue = R"("clip": "a.clip", "volume": 2, "maximum_distance": 45, "group": "effects")";
     const std::string whole = text(R"("moods": {"calm": {"again": {)" + cue + R"(, "seconds": 2, "to_seconds": 3}}, "hunt": {"enter": {)" + cue +
                                    R"(, "quiet_seconds": 10}, "again": {)" + cue + R"(, "seconds": 0.7}}, "wary": {"enter": {)" + cue +
@@ -348,20 +357,23 @@ TEST_CASE("PvP sound settings: a character's file says what its moods and its st
     const auto silent = ParseMonsterCues(whole, SoundSettings{}, error);
     REQUIRE_MESSAGE(silent, error);
     CHECK_MESSAGE((!silent->moods.at("hunt").enter && !silent->moods.at("hunt").again && !silent->footsteps), "[mv-read] no groups");
-    const auto mood = [&](const std::string& more) { return text(R"("moods": {"m": {)" + more + "}}"); };
+    const auto mood = [&](const std::string& more) { return text(R"("moods": {"calm": {)" + more + "}}"); };
     const std::vector<std::pair<std::string, std::string>> refused{
         {text(R"("moods": [])"), "sounds.moods"},
-        {mood(R"("leave": {})"), "sounds.moods.m takes no 'leave'"},
+        {text(R"("moods": {"clam": {}})"), "sounds.moods.clam is of no mood the character has"},
+        {R"({"sounds": {"moods": {"calm": {}}}})", "sounds.moods.calm is of no mood the character has"},
+        {mood(R"("enter": {"clip": "a", "volume": 9, "group": "effects"})"), "sounds.moods.calm.enter: volumes are in [0, 4]"},
+        {mood(R"("leave": {})"), "sounds.moods.calm takes no 'leave'"},
         {mood(R"("enter": {"volume": 1, "group": "effects"})"), "missing member clip"},
-        {mood(R"("enter": {)" + cue + R"(, "seconds": 1})"), "sounds.moods.m.enter takes no 'seconds'"},
-        {mood(R"("enter": {)" + cue + R"(, "quiet_seconds": 0})"), "sounds.moods.m.enter.quiet_seconds"},
+        {mood(R"("enter": {)" + cue + R"(, "seconds": 1})"), "sounds.moods.calm.enter: the cue takes no 'seconds'"},
+        {mood(R"("enter": {)" + cue + R"(, "quiet_seconds": 0})"), "sounds.moods.calm.enter: quiet_seconds"},
         {mood(R"("again": {)" + cue + "}"), "missing member seconds"},
-        {mood(R"("again": {)" + cue + R"(, "seconds": 0})"), "sounds.moods.m.again.seconds"},
-        {mood(R"("again": {)" + cue + R"(, "seconds": 2, "to_seconds": 1.9})"), "sounds.moods.m.again.to_seconds is under its seconds"},
-        {mood(R"("again": {)" + cue + R"(, "seconds": 2, "quiet_seconds": 1})"), "sounds.moods.m.again takes no 'quiet_seconds'"},
+        {mood(R"("again": {)" + cue + R"(, "seconds": 0})"), "sounds.moods.calm.again: seconds"},
+        {mood(R"("again": {)" + cue + R"(, "seconds": 2, "to_seconds": 1.9})"), "sounds.moods.calm.again: to_seconds is under its seconds"},
+        {mood(R"("again": {)" + cue + R"(, "seconds": 2, "quiet_seconds": 1})"), "sounds.moods.calm.again: the cue takes no 'quiet_seconds'"},
         {text(R"("footsteps": {)" + cue + "}"), "missing member stride_metres"},
-        {text(R"("footsteps": {)" + cue + R"(, "stride_metres": 0})"), "sounds.footsteps.stride_metres"},
-        {text(R"("footsteps": {)" + cue + R"(, "stride_metres": 1, "seconds": 1})"), "sounds.footsteps takes no 'seconds'"},
+        {text(R"("footsteps": {)" + cue + R"(, "stride_metres": 0})"), "sounds.footsteps: stride_metres"},
+        {text(R"("footsteps": {)" + cue + R"(, "stride_metres": 1, "seconds": 1})"), "sounds.footsteps: the cue takes no 'seconds'"},
     };
     for (const auto& [wrong, why] : refused) {
         CAPTURE(wrong);

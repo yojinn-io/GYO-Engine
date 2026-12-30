@@ -70,55 +70,95 @@ std::optional<SoundSettings::Cue> ReadClipCue(const Json::ObjectView& entry, con
     return cue;
 }
 
+// What one cue's reader makes of a member of it; what is wrong with it is told with its place.
+template <class Read>
+auto ReadAt(const Json::ObjectView& of, const char* member, const std::string& place, const Read& read) {
+    try {
+        return read(data::AsObject(data::Member(of, member), "the cue"));
+    } catch (const std::exception& wrong) {
+        throw std::runtime_error(place + "." + member + ": " + wrong.what());
+    }
+}
+
 MonsterCues::Mood ReadMoodCues(const Json::ObjectView& mood, const std::string& what, const SoundSettings& settings) {
     data::OnlyMembers(mood, {"enter", "again"}, what);
     MonsterCues::Mood read;
     if (data::HasMember(mood, "enter")) {
-        const std::string at = what + ".enter";
-        const auto entry = data::AsObject(data::Member(mood, "enter"), at);
-        const auto cue = ReadClipCue(entry, at, settings, {"quiet_seconds"});
-        const double quiet = data::HasMember(entry, "quiet_seconds") ? data::PositiveSeconds(data::Member(entry, "quiet_seconds"), at + ".quiet_seconds") : 0.0;
-        if (cue) read.enter = {*cue, quiet};
+        read.enter = ReadAt(mood, "enter", what, [&](const Json::ObjectView& entry) -> std::optional<MonsterCues::Enter> {
+            const auto cue = ReadClipCue(entry, "the cue", settings, {"quiet_seconds"});
+            const double quiet = data::HasMember(entry, "quiet_seconds") ? data::PositiveSeconds(data::Member(entry, "quiet_seconds"), "quiet_seconds") : 0.0;
+            if (!cue) return std::nullopt;
+            return MonsterCues::Enter{*cue, quiet};
+        });
     }
     if (data::HasMember(mood, "again")) {
-        const std::string at = what + ".again";
-        const auto entry = data::AsObject(data::Member(mood, "again"), at);
-        const auto cue = ReadClipCue(entry, at, settings, {"seconds", "to_seconds"});
-        const double from = data::PositiveSeconds(data::Member(entry, "seconds"), at + ".seconds");
-        const double to = data::HasMember(entry, "to_seconds") ? data::PositiveSeconds(data::Member(entry, "to_seconds"), at + ".to_seconds") : from;
-        if (to < from) throw std::runtime_error(at + ".to_seconds is under its seconds");
-        if (cue) read.again = {*cue, from, to};
+        read.again = ReadAt(mood, "again", what, [&](const Json::ObjectView& entry) -> std::optional<MonsterCues::Again> {
+            const auto cue = ReadClipCue(entry, "the cue", settings, {"seconds", "to_seconds"});
+            const double from = data::PositiveSeconds(data::Member(entry, "seconds"), "seconds");
+            const double to = data::HasMember(entry, "to_seconds") ? data::PositiveSeconds(data::Member(entry, "to_seconds"), "to_seconds") : from;
+            if (to < from) throw std::runtime_error("to_seconds is under its seconds");
+            if (!cue) return std::nullopt;
+            return MonsterCues::Again{*cue, from, to};
+        });
     }
     return read;
 }
 
-MonsterCues ReadMonsterCues(const Json::ObjectView& monster, const std::string& what, const SoundSettings& settings) {
+// An attack of the character's file, by its name.
+Json::ObjectView AttackNamed(const Json::ObjectView& character, const std::string_view name, const std::string& what) {
+    if (data::HasMember(character, "attacks")) {
+        const auto attacks = data::Member(character, "attacks").AsArray();
+        if (!attacks) throw std::runtime_error("attacks is no array");
+        for (const auto entry : *attacks) {
+            const auto attack = data::AsObject(entry, "an attack");
+            if (data::String(data::Member(attack, "name"), "name") == name) return attack;
+        }
+    }
+    throw std::runtime_error(what + " is of no attack the character has");
+}
+
+bool HasMood(const Json::ObjectView& character, const std::string_view name) {
+    if (!data::HasMember(character, "moods")) return false;
+    const auto moods = data::Member(character, "moods").AsArray();
+    if (!moods) throw std::runtime_error("moods is no array");
+    for (const auto mood : *moods) {
+        if (data::String(mood, "a mood") == name) return true;
+    }
+    return false;
+}
+
+MonsterCues ReadMonsterCues(const Json::ObjectView& character, const SoundSettings& settings) {
+    const std::string what = "sounds";
+    const auto monster = data::AsObject(data::Member(character, "sounds"), what);
     data::OnlyMembers(monster, {"attacks", "falls", "moods", "footsteps"}, what);
     const auto cueOf = [&](const Json::ObjectView& of, const char* member, const std::string& at) -> std::optional<SoundSettings::Cue> {
         if (!data::HasMember(of, member)) return std::nullopt;
-        const std::string name = at + "." + member;
-        return ReadClipCue(data::AsObject(data::Member(of, member), name), name, settings);
+        return ReadAt(of, member, at, [&](const Json::ObjectView& entry) { return ReadClipCue(entry, "the cue", settings); });
     };
     MonsterCues read;
     read.falls = cueOf(monster, "falls", what);
     if (data::HasMember(monster, "moods")) {
         for (const auto entry : data::AsObject(data::Member(monster, "moods"), what + ".moods")) {
             const std::string at = what + ".moods." + std::string(entry.key);
+            if (!HasMood(character, entry.key)) throw std::runtime_error(at + " is of no mood the character has");
             read.moods[std::string(entry.key)] = ReadMoodCues(data::AsObject(entry.value, at), at, settings);
         }
     }
     if (data::HasMember(monster, "footsteps")) {
-        const std::string at = what + ".footsteps";
-        const auto entry = data::AsObject(data::Member(monster, "footsteps"), at);
-        const auto cue = ReadClipCue(entry, at, settings, {"stride_metres"});
-        const float stride = data::Positive(data::Member(entry, "stride_metres"), at + ".stride_metres");
-        if (cue) read.footsteps = {*cue, stride};
+        read.footsteps = ReadAt(monster, "footsteps", what, [&](const Json::ObjectView& entry) -> std::optional<MonsterCues::Footsteps> {
+            const auto cue = ReadClipCue(entry, "the cue", settings, {"stride_metres"});
+            const float stride = data::Positive(data::Member(entry, "stride_metres"), "stride_metres");
+            if (!cue) return std::nullopt;
+            return MonsterCues::Footsteps{*cue, stride};
+        });
     }
     if (!data::HasMember(monster, "attacks")) return read;
     for (const auto entry : data::AsObject(data::Member(monster, "attacks"), what + ".attacks")) {
         const std::string at = what + ".attacks." + std::string(entry.key);
         const auto attack = data::AsObject(entry.value, at);
         data::OnlyMembers(attack, {"begins", "strikes", "covers"}, at);
+        const bool exposes = data::HasMember(AttackNamed(character, entry.key, at), "exposes");
+        if (!exposes && data::HasMember(attack, "covers")) throw std::runtime_error(at + ".covers is of an attack that exposes nothing");
         read.attacks[std::string(entry.key)] = {cueOf(attack, "begins", at), cueOf(attack, "strikes", at), cueOf(attack, "covers", at)};
     }
     return read;
@@ -206,7 +246,7 @@ std::optional<MonsterCues> ParseMonsterCues(const std::string& text, const Sound
         const auto document = data::ParseDocument(text);
         const auto json = data::AsObject(document.Root(), "the character");
         if (!data::HasMember(json, "sounds")) return MonsterCues{};
-        return ReadMonsterCues(data::AsObject(data::Member(json, "sounds"), "sounds"), "sounds", settings);
+        return ReadMonsterCues(json, settings);
     } catch (const std::exception& failure) {
         error = failure.what();
         return std::nullopt;

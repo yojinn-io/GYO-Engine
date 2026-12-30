@@ -130,7 +130,7 @@ std::optional<MerchantContent> LoadMerchants(const std::string& root, const Game
     sim::LineTexts lines;
     // The game's own were found right among themselves when they were read.
     for (const character::CharacterDefinition& kind : game.characters.kinds) {
-        if (kind.corpseName) (void)lines.Add(kind.corpseName->line, kind.corpseName->text, "corpse_name");
+        (void)character::AddLines(lines, kind);
     }
     for (const sim::EffectDefinition& effect : game.effects) (void)lines.Add(effect.name.line, effect.name.text, "name");
     for (const sim::ItemDefinition& item : game.items) (void)lines.Add(item);

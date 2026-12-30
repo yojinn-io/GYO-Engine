@@ -10063,18 +10063,21 @@ TEST_CASE("client: monsters: the single player's game shows its monster, hurt an
 }
 
 // What the Client shows of a monster whose attacks land on the ground, that has an area and stands in the way (pvp-boss
-// declaration 10.2: A1, A4 to A6). It is named as the shipped one, for its name and its sounds; all else is the tests' own.
+// declaration 10.2: A1, A4 to A6). It goes by the shipped one's folder, for its sounds; all else is the tests' own.
 namespace {
 constexpr GYO::Engine::Math::Vec3 kBeforeKeeper{kMonsterAt.x, 0.0F, kMonsterAt.z - 3.0F};
 // Of its first attack, a circle, and its second, a lane: seconds to the strike, and what the first opens.
 constexpr double kKeeperWindup = 0.8, kKeeperOpen = 0.4;
 
-std::shared_ptr<const PW::GameContent> WithKeeper() {
-    static const std::shared_ptr<const PW::GameContent> content = [] {
+// two: another beside it, of a higher id.
+std::shared_ptr<const PW::GameContent> WithKeeper(const bool two = false) {
+    static std::array<std::shared_ptr<const PW::GameContent>, 2> made;
+    auto& content = made[two ? 1 : 0];
+    if (!content) content = [two]() -> std::shared_ptr<const PW::GameContent> {
         const ContentFolder folder;
         folder.Kind("inn_keeper", R"({"version": 16, "body": {"height": 2.4, "radius": 0.5, "eye_height": 1.6}, "remains_seconds": 2,
             "health": {"maximum_hp": 1000, "parts": [{"name": "body", "permille": 250}, {"name": "left", "permille": 500}, {"name": "core", "permille": 2000, "critical": true}]},
-            "blocks": {"body": [0.2, 0.2, 0.3], "left": [0.4, 0.3, 0.2], "core": [1, 0.4, 0]}, "solid_part": "body", "health_bar": "screen", "attacks": [
+            "blocks": {"body": [0.2, 0.2, 0.3], "left": [0.4, 0.3, 0.2], "core": [1, 0.4, 0]}, "solid_part": "body", "health_bar": "screen", "name": {"line": "character.inn_keeper.name", "text": "Keeper"}, "attacks": [
             {"name": "slam_left", "damage": 5, "shape": "circle", "radius_metres": 1.5, "height_metres": 2, "reach_metres": 8,
              "windup_seconds": 0.8, "recovery_seconds": 0.8, "cooldown_seconds": 2, "exposes": {"part": "core", "seconds": 0.4},
              "moves": [{"part": "left", "landing": 1, "offset": [0, 0.5, 0], "above_metres": 2, "drop_seconds": 0.2, "return_seconds": 0.3}]},
@@ -10097,7 +10100,8 @@ std::shared_ptr<const PW::GameContent> WithKeeper() {
         copy->characterDigest = loaded->characterDigest;
         copy->monsterSpawns = std::move(loaded->monsterSpawns);
         // Its area goes from 6 m along +Z to 14 m.
-        auto scene = PW::ParseScene(R"({"version": 1, "id": "room", "objects": [
+        const std::string other = R"({"id": 702, "set": "monsters", "data": {"at": [4.3, 0, 12], "yaw": 3.14159265, "spawn": "keeper"}},)";
+        auto scene = PW::ParseScene(R"({"version": 1, "id": "room", "objects": [)" + (two ? other : std::string()) + R"(
             {"id": 701, "set": "monsters", "data": {"at": [2.5, 0, 12], "yaw": 3.14159265, "spawn": "keeper"}},
             {"id": 1101, "set": "areas", "data": {"at": [2.5, 0, 10], "yaw": 0, "size": [5, 4, 8]}}]})",
                                     copy->kinds, PW::SceneTables{PW::ItemTables{copy->weapons, copy->items}, copy->loot, copy->monsterSpawns, {}, {}, copy->characters.kinds}, error);
@@ -10329,12 +10333,12 @@ TEST_CASE("client: monsters: a bar on the screen is there for whoever is in its 
     MonsterSetup game(WithKeeper());
     Setup& setup = game.setup;
     K::World& client = setup.Client();
-    const auto share = [&]() -> std::optional<double> {
+    const auto shareOf = [](K::World& client, const std::size_t row) -> std::optional<double> {
         const auto width = [&](const char* id) -> std::optional<double> {
             for (const K::EntityId entity : client.Entities()) {
                 const auto* node = client.Get<GYO::Engine::Ui::UiNode>(entity);
                 const auto* computed = client.Get<GYO::Engine::Ui::UiComputedNode>(entity);
-                if (node == nullptr || computed == nullptr || node->root != kHudRoot || node->element->id != id || !node->listItem) continue;
+                if (node == nullptr || computed == nullptr || node->root != kHudRoot || node->element->id != id || node->listItem != row) continue;
                 return static_cast<double>(computed->boundsPixels.width);
             }
             return std::nullopt;
@@ -10342,9 +10346,9 @@ TEST_CASE("client: monsters: a bar on the screen is there for whoever is in its 
         const auto track = width("monster_track"), fill = width("monster_fill");
         return track && fill ? std::optional<double>(*fill / *track) : std::nullopt;
     };
-    const auto& name = object_fps_pvp::present::MonsterLabel(setup.presentation->lines, "inn_keeper");
-    REQUIRE((name.has_value() && !name->empty()));
-    CHECK_MESSAGE(HudWord(setup, "monster_name#0") == *name, "[boss-bar]");
+    const auto share = [&] { return shareOf(client, 0); };
+    CHECK_MESSAGE(HudWord(setup, "monster_name#0") == "Keeper", "[boss-bar]");
+    CHECK_MESSAGE(HudWord(setup, "monster_name#1").empty(), "[boss-bar] one");
     CHECK_MESSAGE(share().value_or(0.0) == doctest::Approx(1.0), "[boss-bar] whole");
     CHECK_MESSAGE(client.Get<PC::Overhead>(game.monster) == nullptr, "[boss-bar] none over its head");
     game.Match().GetMut<PW::MonsterHealth>(game.monster)->hp = 400'000;
@@ -10356,36 +10360,47 @@ TEST_CASE("client: monsters: a bar on the screen is there for whoever is in its 
     CHECK_MESSAGE(HudWord(setup, "monster_name#0").empty(), "[boss-bar-area]");
     game.Match().GetMut<PW::PlayerBody>(game.own)->feet.z = 6.5F;
     setup.Frames(20);
-    CHECK_MESSAGE(HudWord(setup, "monster_name#0") == *name, "[boss-bar-area] back");
+    CHECK_MESSAGE(HudWord(setup, "monster_name#0") == "Keeper", "[boss-bar-area] back");
     game.Match().GetMut<PW::MonsterHealth>(game.monster)->hp = 0;
     game.Match().GetMut<PW::MonsterHealth>(game.monster)->deathTick = TickOf(game.Match());
     setup.Frames(20);
     REQUIRE(client.Get<PW::MonsterHealth>(game.monster) != nullptr);
     CHECK_MESSAGE(HudWord(setup, "monster_name#0").empty(), "[boss-bar-dead]");
+    // Two in one area: a bar each, by their ids.
+    MonsterSetup both(WithKeeper(true));
+    const auto monsters = both.Match().Keys<PW::MonsterHealth>();
+    REQUIRE(monsters.size() == 2U);
+    both.Match().GetMut<PW::MonsterHealth>(*std::max_element(monsters.begin(), monsters.end()))->hp = 400'000;
+    both.setup.Frames(20);
+    CHECK_MESSAGE((HudWord(both.setup, "monster_name#0") == "Keeper" && HudWord(both.setup, "monster_name#1") == "Keeper"), "[boss-bar-two]");
+    CHECK_MESSAGE(shareOf(both.setup.Client(), 0).value_or(0.0) == doctest::Approx(1.0), "[boss-bar-two] the first by its id is whole");
+    CHECK_MESSAGE(shareOf(both.setup.Client(), 1).value_or(0.0) == doctest::Approx(0.4).epsilon(0.02), "[boss-bar-two] " << shareOf(both.setup.Client(), 1).value_or(-1.0));
 }
 
 TEST_CASE("client: monsters: an attack sounds as it begins, as it strikes and as it covers what it opened, each once, and a death once") {
     // No other cue is written: the shipped monsters' clips are other cues' too, which would load them for these.
-    setupPresentation = [](PC::PresentationContent& presentation) { presentation.sound.cues = {}; };
+    setupPresentation = [](PC::PresentationContent& presentation) {
+        presentation.sound.cues = {};
+        // All three of the attack's, whatever the shipped one writes.
+        auto& sounds = presentation.monsterCues.at("inn_keeper");
+        sounds.attacks["slam_left"] = {sounds.falls, sounds.falls, sounds.falls};
+    };
     MonsterSetup game(WithKeeper());
     setupPresentation = nullptr;
     Setup& setup = game.setup;
-    const auto& sounds = setup.presentation->monsterCues.at("inn_keeper");
-    const auto count = [](const auto& cue) { return cue ? std::uint64_t{1} : std::uint64_t{0}; };
-    const auto& slam = sounds.attacks.at("slam_left");
+    REQUIRE(setup.presentation->monsterCues.at("inn_keeper").falls.has_value());
     const std::uint64_t before = SoundsSubmitted(*setup.client);
     // Beside the own player, whom it does not strike.
     BeginAttack(game, 0, kBeforeKeeper + GYO::Engine::Math::Vec3{2.2F, 0.0F, 0.0F});
     setup.Frames(24);
-    CHECK_MESSAGE(SoundsSubmitted(*setup.client) == before + count(slam.begins), "[boss-sound]");
+    CHECK_MESSAGE(SoundsSubmitted(*setup.client) == before + 1U, "[boss-sound]");
     setup.Frames(100);
-    CHECK_MESSAGE(SoundsSubmitted(*setup.client) == before + count(slam.begins) + count(slam.strikes) + count(slam.covers), "[boss-sound]");
-    REQUIRE(count(slam.begins) + count(slam.strikes) > 0U);
+    CHECK_MESSAGE(SoundsSubmitted(*setup.client) == before + 3U, "[boss-sound]");
     game.Match().GetMut<PW::MonsterHealth>(game.monster)->hp = 0;
     game.Match().GetMut<PW::MonsterHealth>(game.monster)->deathTick = TickOf(game.Match());
     const std::uint64_t alive = SoundsSubmitted(*setup.client);
     setup.Frames(40);
-    CHECK_MESSAGE(SoundsSubmitted(*setup.client) == alive + count(sounds.falls), "[boss-sound-falls]");
+    CHECK_MESSAGE(SoundsSubmitted(*setup.client) == alive + 1U, "[boss-sound-falls]");
 }
 
 TEST_CASE("client: monsters: an attack that its body tells sounds in the frame its body tells it, over latency too") {

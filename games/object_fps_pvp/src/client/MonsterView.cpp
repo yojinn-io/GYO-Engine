@@ -45,7 +45,8 @@ std::vector<MonsterSnapshot> MonstersOf(K::World& world) {
         const PW::MonsterAct* act = world.Get<PW::MonsterAct>(id);
         const PW::MonsterMood* mood = world.Get<PW::MonsterMood>(id);
         const PW::MonsterBody& body = *world.Get<PW::MonsterBody>(id);
-        // Of the area it stands in, for it never leaves the one its point is in (LinkMonsterPoints).
+        // Of the area it stands in. The Match asks which its point is in: the same, but while one that walks is led or
+        // pushed out of it (pvp-boss declaration 6.1).
         const bool here = ownArea != nullptr && ownArea->Holds(body.feet);
         monsters.push_back(MonsterSnapshot{id, *kind, body, *health, act != nullptr ? *act : PW::MonsterAct{},
                                            mood != nullptr ? *mood : PW::MonsterMood{}, here});

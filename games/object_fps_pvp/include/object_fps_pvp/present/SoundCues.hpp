@@ -125,7 +125,8 @@ struct MonsterCues final {
 // { "attacks": { "<name>": { "begins", "strikes", "covers" } }, "falls", "moods": { "<name>": { "enter", "again" } },
 // "footsteps" }, each left out or a cue as sfx.json's; beside it an enter may have quiet_seconds, an again has seconds and may
 // have to_seconds (left out: always as long), the footsteps have stride_metres. nullopt with error: a member unknown, a cue
-// sfx.json could not have, seconds or a stride not positive, or to_seconds under seconds. Settings without groups: the cues
+// sfx.json could not have, seconds or a stride not positive, to_seconds under seconds, sounds of an attack or a mood the
+// character has not, or a covers of an attack that exposes nothing (each would never sound). Settings without groups: the cues
 // are read, and none is kept.
 [[nodiscard]] std::optional<MonsterCues> ParseMonsterCues(const std::string& text, const SoundSettings& settings, std::string& error);
 // The clips they name, for whoever loads them.

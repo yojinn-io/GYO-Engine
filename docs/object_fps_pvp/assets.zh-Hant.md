@@ -272,13 +272,14 @@ JSON 不能寫註解（嚴格 RFC 8259），所以換算寫在這裡，不寫在
 
 ### 3.8 擋路的怪物與牠的畫面、名字、聲音
 
-`character.json` 的三個選填值（玩家的檔案不能寫）：
+`character.json` 的四個值（`name` 以外，玩家的檔案不能寫）：
 
 | 值 | 意思 | 不寫 |
 |---|---|---|
 | `solid_part` | 哪個部位擋路：玩家走不進去。子彈、怪物的視線與招式不受影響。角色不能有 `movement` 或模型，這個部位在 `hitbox.json` 要剛好一個盒子，而且不能寫在任何一招的 `moves` 裡 | 玩家可以穿過去 |
 | `health_bar` | `overhead`：血條在頭上，打過牠才出現；`screen`：在畫面上方，同一個區域（[scene 格式](../../games/object_fps_pvp/docs/scene-format.zh-Hant.md)第 6.4 節）裡的人都看得到 | `overhead` |
-| `sounds` | 牠的聲音：`falls` 是倒下；`attacks.<招式名>` 下的 `begins` 是招式開始、`strikes` 是打擊、`covers` 是露出的部位蓋回去。每一個都是一筆 cue，寫法和 `audio/sfx.json` 的相同（`clip`、`volume`、可省的 `maximum_distance`、`group`；音量組用那個檔的）。只有 Client 讀；招式的名字對不上時記一筆 warning | 哪一個不寫，就沒有那個聲音 |
+| `name` | 畫面上方血條的名字。寫法和 `corpse_name` 相同。例：`{ "line": "character.inn_keeper.name", "text": "帳場の大男" }` | `health_bar` 是 `screen` 時必填；`overhead` 不顯示名字，可以不寫 |
+| `sounds` | 牠的聲音：`falls` 是倒下；`attacks.<招式名>` 下的 `begins` 是招式開始、`strikes` 是打擊、`covers` 是露出的部位蓋回去。每一個都是一筆 cue，寫法和 `audio/sfx.json` 的相同（`clip`、`volume`、可省的 `maximum_distance`、`group`；音量組用那個檔的）。只有 Client 讀；牠沒有的招式、不露出部位的招式寫了 `covers`，都拒絕 | 哪一個不寫，就沒有那個聲音 |
 
 其他在畫面資料裡。整段不寫都讀得進去，那一樣就不畫，Client 啟動時記一筆 warning：
 
@@ -287,7 +288,6 @@ JSON 不能寫註解（嚴格 RFC 8259），所以換算寫在這裡，不寫在
 | `ui/block_bodies.json` | `covered.shade` | 蓋住的部位（第 3.6 節的 `exposes`）的顏色乘多少：越小越暗 |
 | `ui/block_bodies.json` | `marks.whole`、`marks.filling` | 地上的範圍：整塊的顏色，和從中心（`box` 從怪物腳下）長出來的那塊。各有 `color` 與 `opacity`（0～1） |
 | `ui/block_bodies.json` | `marks.lift_metres` | 範圍畫在離地多高的地方 |
-| `ui/lines.json` | `monster.<角色的資料夾名>` | 畫面上方血條的名字。例：`{ "line": "monster.inn_keeper", "text": "帳場の大男" }` |
 | `ui/pvp_hud.json` | `monster_rows` | 畫面上方血條的位置、大小、最多幾條 |
 
 ### 3.9 怪物的樣子與牠的聲音（`character.json` 的 `moods` 與 `sounds`）
@@ -316,7 +316,7 @@ JSON 不能寫註解（嚴格 RFC 8259），所以換算寫在這裡，不寫在
 | `moods.<名字>.again` | 在這種樣子裡，每隔 `seconds` 到 `to_seconds` 秒一次，第一次在變成它之後過一個間隔 | 沒有；`to_seconds` 不寫就是固定隔 `seconds` 秒 |
 | `footsteps` 與它的 `stride_metres` | 走路的聲音，走幾公尺一步。一次移動超過 `audio/sfx.json` 的 `footsteps.teleport_distance` 不算走路；那一段沒寫，怪物也沒有腳步聲 | 沒有 |
 
-- `moods` 的名字與順序要兩端相同（Match 只送第幾個），聲音可以不同。`sounds.moods` 寫了 `moods` 沒有的名字時，記一筆 warning。
+- `moods` 的名字與順序要兩端相同（Match 只送第幾個），聲音可以不同。`sounds.moods` 寫了 `moods` 沒有的名字，拒絕。
 - 現在的六個 `audio/monster_*.wav` 是暫用的，由 `games/object_fps_pvp/sounds-src/placeholder_monster_sounds.py` 產生；換成正式的聲音時直接蓋掉檔案。
 
 ## 4. 命名

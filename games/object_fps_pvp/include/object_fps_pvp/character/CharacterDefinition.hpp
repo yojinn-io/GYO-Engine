@@ -121,6 +121,8 @@ struct CharacterDefinition final {
     // None: it stops nobody). It has one shape, and the kind does not move.
     sim::HitPart solidPart = sim::HitPart::None;
     HealthBar healthBar = HealthBar::Overhead;
+    // What it is called where its health shows on the screen (character.json's name; nullopt: none written). The picture's.
+    std::optional<sim::ItemLine> shownName;
     // How many numbered slots its corpse has (character.json's corpse_slots; 0: none, its corpse's are its equipment
     // slots). Of the kind, not of what a monster drops: a Client is told the kind of a corpse and nothing more of it.
     std::uint32_t corpseSlots = 0;
@@ -136,6 +138,9 @@ struct CharacterDefinition final {
     // Its model and what animates it (nullptr: a kind without a model, whose shapes all hang on the entity).
     std::shared_ptr<const CharacterRig> rig;
 };
+
+// The lines its file says, to those of the content. What is wrong: one has another text already.
+[[nodiscard]] std::optional<data::Refusal> AddLines(sim::LineTexts& lines, const CharacterDefinition& kind);
 
 // The shape of its solid part (nullptr: none).
 [[nodiscard]] const HitShapeDefinition* SolidShape(const CharacterDefinition& kind) noexcept;
@@ -154,7 +159,7 @@ inline constexpr double kLeastRemainsSeconds = 0.5;
 // sim::kMaxNumberedSlots, or of a kind with equipment slots (which are its corpse's); a corpse_name that is no line and
 // text (as an item's name), or none for a kind whose corpse has slots; a solid_part of a kind that moves or has a model,
 // that is none of its parts, or that an attack moves; a health_bar of the players' kind, or neither overhead nor screen;
-// sounds of the players' kind.
+// a name that is no line and text, or none for a kind whose health shows on the screen; sounds of the players' kind.
 [[nodiscard]] std::optional<CharacterDefinition> ParseCharacter(std::string_view text, bool player, data::Refusal& refusal);
 // ... with error: the refusal's detail.
 [[nodiscard]] std::optional<CharacterDefinition> ParseCharacter(std::string_view text, bool player, std::string& error);

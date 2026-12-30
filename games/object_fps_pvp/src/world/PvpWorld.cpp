@@ -2596,8 +2596,7 @@ bool ReadCharacters(ContentReading& reading, const std::vector<std::string>& lis
     }
     content.characters = std::move(*characters);
     for (const character::CharacterDefinition& kind : content.characters.kinds) {
-        if (!kind.corpseName) continue;
-        if (auto wrong = lines.Add(kind.corpseName->line, kind.corpseName->text, "corpse_name")) {
+        if (auto wrong = character::AddLines(lines, kind)) {
             reading.Refuse("characters/" + kind.name + "/character.json", std::move(*wrong));
             return reading.Stop();
         }
