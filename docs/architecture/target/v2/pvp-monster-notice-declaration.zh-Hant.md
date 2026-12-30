@@ -2,7 +2,7 @@
 # 怪物會起疑、聽得到牠在想什麼（怪物的行為第 1 批）：事前宣告
 
 2026-12-30，作者 Opus 5.6／high。上層：主會話（架構師）。設計：`research/monster-behaviour-design.zh-Hant.md`。
-**狀態：待審，還沒核准動工，沒有寫程式。**
+**狀態：2026-12-30 使用者在主會話核准動工（第 1 批，1a、1b 兩個 PR）。**
 
 以 #731（怪物繞路）與 Boss 第 2 個 PR 合併後的樣子為準；行號照 `claude/pvp-monster-path-walk` `213018483`，Boss 的照本機分支 `claude/pvp-boss-inn` `430120ee6`，動工時重新核對。路徑省略 `games/object_fps_pvp/`；`include/…/`＝`include/object_fps_pvp/`；資料在 `assets/object_fps_pvp/`；測試在 `tests/object_fps_pvp/`。
 

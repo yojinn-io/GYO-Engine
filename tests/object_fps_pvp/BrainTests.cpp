@@ -82,8 +82,8 @@ TEST_CASE("PvP brains: the shipped stalker reads: calm, wary in three steps, a l
     CHECK_MESSAGE(state("calm").to.front() == (BrainTransition{11, {{BrainConditionKind::SeesTarget, 0.0}}}), "[mm-read]");
     CHECK_MESSAGE(state("calm").to.at(2) == (BrainTransition{1, {{BrainConditionKind::Suspects, 0.0}}}), "[mn-read]");
     CHECK_MESSAGE(state("stare").to.front() == (BrainTransition{3, {{BrainConditionKind::InState, 1.0, 1.5}}}), "[mn-read] a time drawn");
-    CHECK_MESSAGE(state("check").action == BrainAction{GoTo{BrainPlace::LastKnown, 0.5F}}, "[mn-read] slowly");
-    CHECK_MESSAGE(state("peer").action == BrainAction{Glance{{-70.0F, 70.0F, 180.0F}, 0.6}}, "[mn-read]");
+    CHECK_MESSAGE((state("check").action == BrainAction{GoTo{BrainPlace::LastKnown, 0.5F}}), "[mn-read] slowly");
+    CHECK_MESSAGE((state("peer").action == BrainAction{Glance{{-70.0F, 70.0F, 180.0F}, 0.6}}), "[mn-read]");
     CHECK_MESSAGE((state("search").kind == BrainStateKind::Steps && state("search").inner == std::vector<std::uint32_t>{9, 10}), "[mm-read] its steps");
     CHECK_MESSAGE((state("walk").level == 1U && state("walk").parent == std::optional<std::uint32_t>{8}), "[mm-read] where a step is");
     CHECK_MESSAGE(state("walk").to.at(1) == (BrainTransition{10, {{BrainConditionKind::Stuck, 1.0}}}), "[mm-read] a value");
@@ -241,7 +241,7 @@ TEST_CASE("PvP brains: each thing a brain may not say is refused, naming the sta
 TEST_CASE("PvP brains: a state's mood is its own, or that of the state it is in; a decision says that of what it does") {
     Mind mind(R"({"name": "search", "mood": "wary", "to": [)" + To("hunt", Is("sees_target")) + R"(], "steps": [)" + Standing("walk", To("look", Is("heard"))) +
               R"(, {"name": "look", "mood": "lost", "do": {"action": "stand"}}]}, {"name": "hunt", "mood": "hunt", "to": [)" + To("still", Is("no_target")) +
-              R"(], "choices": [{"name": "strike", "mood": "rage", "score": 2, "when": [)" + Is("hurt") +
+              R"(], "choices": [{"name": "strike", "mood": "rage", "score": 2, "when": [)" + Is("target_within", R"("metres": 1)") +
               R"(], "do": {"action": "stand"}}, {"name": "chase", "score": 1, "do": {"action": "stand"}}]}, )" + Standing("still"));
     CHECK_MESSAGE(FirstMood(mind.brain) == "wary", "[mv-first-mood] its first step's");
     CHECK_MESSAGE(FirstMood(Read(R"({"name": "a", "mood": "x", "steps": [{"name": "b", "mood": "y", "do": {"action": "stand"}}]})")) == "y", "[mv-first-mood]");
@@ -255,7 +255,7 @@ TEST_CASE("PvP brains: a state's mood is its own, or that of the state it is in;
     mind.facts.seesTarget = mind.facts.hasTarget = true;
     REQUIRE(mind.Think() == "chase");
     CHECK_MESSAGE(mind.last.mood == "hunt", "[mv-mood-outer] an option without one");
-    mind.facts.hurt = true;
+    mind.facts.targetDistance = 0.5F;
     REQUIRE(mind.Think() == "strike");
     CHECK_MESSAGE(mind.last.mood == "rage", "[mv-mood-own] an option with one");
     mind.facts = BrainFacts{.tick = mind.facts.tick, .stepNanos = kNanos};

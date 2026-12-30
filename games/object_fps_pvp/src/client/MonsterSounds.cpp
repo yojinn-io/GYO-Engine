@@ -114,7 +114,8 @@ K::SystemResult HearMonsters(K::Res<ClientScreen> screen, K::Res<PW::GameRules> 
             if (struck.empty()) now.push_back({**cue, middle});
             for (const Math::Vec3& at : struck) now.push_back({**cue, at});
         }
-        const present::MonsterLook look{.mood = sim::MoodName(kind.moods, mood.mood), .alive = health.hp != 0, .feet = body.feet};
+        // (Dead from the step its fall is told: one breath after it would be one too many.)
+        const present::MonsterLook look{.mood = sim::MoodName(kind.moods, mood.mood), .alive = !moment.stopped, .feet = body.feet};
         for (const present::SoundSettings::Cue* cue : watch.voice.Observe(written->second, look, seconds, farthestStep)) now.push_back({*cue, middle});
     });
     std::erase_if(ears->watches, [&](const auto& entry) { return !monsters.Contains(entry.first); });

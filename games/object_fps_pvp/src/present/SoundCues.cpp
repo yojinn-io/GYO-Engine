@@ -340,35 +340,44 @@ std::optional<StereoGains> HeardGains(const SoundSettings::Cue& cue, const Math:
     return gains;
 }
 
+bool StrideTracker::Jumps(const Math::Vec3 position, const float teleportDistance) const noexcept {
+    return !last_ || PlanarDistance(*last_, position) > teleportDistance;
+}
+
+void StrideTracker::Restart(const Math::Vec3 position) noexcept {
+    last_ = position;
+    travelled_ = 0;
+}
+
+bool StrideTracker::Walk(const Math::Vec3 position, const float strideDistance, const float teleportDistance) noexcept {
+    if (Jumps(position, teleportDistance)) {
+        Restart(position);
+        return false;
+    }
+    travelled_ += PlanarDistance(*last_, position);
+    last_ = position;
+    if (travelled_ < strideDistance) return false;
+    travelled_ = std::fmod(travelled_, strideDistance);
+    return true;
+}
+
 FootstepTracker::Step FootstepTracker::Observe(const Math::Vec3 position, const bool grounded, const bool crouched,
                                                const std::uint64_t lifeGeneration,
                                                const std::optional<SoundSettings::Footsteps>& tuning) noexcept {
     if (!tuning) return Step::None;
-    if (!started_ || life_ != lifeGeneration || PlanarDistance(last_, position) > tuning->teleportDistance) {
-        started_ = true;
-        life_ = lifeGeneration;
-        last_ = position;
-        grounded_ = grounded;
-        travelled_ = 0;
-        return Step::None;
-    }
-    const float moved = PlanarDistance(last_, position);
-    last_ = position;
+    const bool begins = life_ != lifeGeneration || strides_.Jumps(position, tuning->teleportDistance);
     const bool landed = grounded && !grounded_;
+    life_ = lifeGeneration;
     grounded_ = grounded;
-    if (landed) {
-        travelled_ = 0;
-        return Step::Landing;
+    if (begins || landed || (grounded && crouched)) {
+        strides_.Restart(position);
+        return landed && !begins ? Step::Landing : Step::None;
     }
-    if (!grounded) return Step::None;
-    if (crouched) {
-        travelled_ = 0;
+    if (!grounded) {
+        strides_.Carry(position);
         return Step::None;
     }
-    travelled_ += moved;
-    if (travelled_ < tuning->strideDistance) return Step::None;
-    travelled_ = std::fmod(travelled_, tuning->strideDistance);
-    return Step::Footstep;
+    return strides_.Walk(position, tuning->strideDistance, tuning->teleportDistance) ? Step::Footstep : Step::None;
 }
 
 bool RecordWatch::Observe(const std::uint64_t tick) noexcept {

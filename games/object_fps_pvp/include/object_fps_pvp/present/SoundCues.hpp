@@ -213,6 +213,25 @@ struct StereoGains final {
     return outcome == HitFeedbackOutcome::Played || outcome == HitFeedbackOutcome::SuppressedDead;
 }
 
+// How far a body walks: a step for every stride it covers over the ground. A
+// teleport (and its first place) begins the count again.
+class StrideTracker final {
+public:
+    // Whether being at position now begins the count again.
+    [[nodiscard]] bool Jumps(GYO::Engine::Math::Vec3 position, float teleportDistance) const noexcept;
+    // Counts from there.
+    void Restart(GYO::Engine::Math::Vec3 position) noexcept;
+    // It is there without having walked: what it had covered stays.
+    void Carry(GYO::Engine::Math::Vec3 position) noexcept { last_ = position; }
+    // It walked there: whether it takes a step now.
+    [[nodiscard]] bool Walk(GYO::Engine::Math::Vec3 position, float strideDistance, float teleportDistance) noexcept;
+
+private:
+    // nullopt: nowhere yet.
+    std::optional<GYO::Engine::Math::Vec3> last_;
+    float travelled_{};
+};
+
 // Footsteps of one presented body: a step for every stride of planar distance
 // covered while grounded and standing (a crouched walk is silent, and the
 // distance it covers does not count toward the next step), and a landing when
@@ -226,11 +245,9 @@ public:
                                const std::optional<SoundSettings::Footsteps>& tuning) noexcept;
 
 private:
-    bool started_{};
-    GYO::Engine::Math::Vec3 last_{};
+    StrideTracker strides_;
     bool grounded_{};
     std::uint64_t life_{};
-    float travelled_{};
 };
 
 // A record a player's state keeps of something it does again and again (a tick,
