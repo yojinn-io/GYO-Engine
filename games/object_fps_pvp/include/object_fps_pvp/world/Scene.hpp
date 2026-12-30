@@ -8,6 +8,7 @@
 // wire, they are put at every end before the first frame.
 
 #include "object_fps_pvp/world/Bindings.hpp"
+#include "object_fps_pvp/world/OnOff.hpp"
 #include "object_fps_pvp/world/PortalRooms.hpp"
 #include "object_fps_pvp/world/SceneKinds.hpp"
 
@@ -47,6 +48,10 @@ struct SceneObject final {
     // Its "on" as written, and joined to the objects it names (LinkScene; empty before).
     WrittenBindings on{};
     Bindings bindings{};
+    // The object whose state it has (its "state"; none: its own), and how it starts (none: its kind is not on or off; before
+    // LinkScene as it is written).
+    std::optional<std::uint32_t> stateOf{};
+    std::optional<OnOffStart> onOff{};
 };
 
 // A scene as read: its id and its objects in the file's order. An arena without a scene has none (an empty id).
@@ -73,16 +78,16 @@ struct SceneRead final {
 [[nodiscard]] std::optional<SceneContent> ParseScene(std::string_view text, const std::vector<SceneKind>& kinds, const SceneTables& tables,
                                                      std::string& error);
 
-// The second half of reading a scene, when every object is read: what the objects' "on" names, then each kind's link, in
+// The second half of reading a scene, when every object is read: what the objects' "state" and "on" name, then each kind's link, in
 // the kinds' order. The first thing wrong, naming the object; none: linked. A scene is put into a World only after it.
 [[nodiscard]] std::optional<SceneProblem> LinkScene(SceneContent& scene, const std::vector<SceneKind>& kinds, const SceneSite& site);
 
 // The scene's digest (MatchInfo::sceneDigest): every object, each by its id, its kind's name and the digest of what its
-// reader read, and its "on" when it writes one; a scene without objects has the empty one's digest.
+// reader read, and its "state" and its "on" when it writes them; a scene without objects has the empty one's digest.
 [[nodiscard]] std::uint64_t SceneDigest(const SceneContent& scene);
 
-// Puts every object into a World (its reader's put on SceneEntity of its id, and its Bindings when it writes an "on"), in
-// the file's order; the entities it put.
+// Puts every object into a World (on SceneEntity of its id: how it starts when it is on or off, then its reader's put, and
+// its Bindings when it writes an "on"), in the file's order; the entities it put.
 std::vector<K::EntityId> PutScene(const SceneContent& scene, K::World& world);
 
 } // namespace object_fps_pvp::world

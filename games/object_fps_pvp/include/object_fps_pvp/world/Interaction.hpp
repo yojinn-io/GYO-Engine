@@ -4,7 +4,7 @@
 // container on the ground, kPressPickUp: PickUpAsked), the
 // Match casts that step's view (the shot's ray) and, when the first collider it meets within reach is Interactable,
 // writes Interacted. What that does is the target's: what its "used" is bound to (world/Bindings.hpp), each done by the
-// System of the kind asked, which looks at its own component there (the doors: DoorState). The skeleton knows no kind and no prompt (Bevy's picking: the
+// System of the kind asked, which looks at its own component there (the doors: OnOffState). The skeleton knows no kind and no prompt (Bevy's picking: the
 // hit in one place, each author's System looks at the target's components). How far a player reaches a target is the
 // target's own when it carries one (InteractionReach), else the rules' (GameRules::interaction): an optional component that
 // overrides a default (inventory-i2 declaration 4.4).

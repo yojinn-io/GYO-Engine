@@ -19,7 +19,6 @@
 #include "object_fps_pvp/world/RoundReport.hpp"
 #include "object_fps_pvp/world/Search.hpp"
 #include "object_fps_pvp/world/Sight.hpp"
-#include "object_fps_pvp/world/Switches.hpp"
 #include "object_fps_pvp/world/UseItems.hpp"
 #include "object_fps_pvp/world/WalkBody.hpp"
 #include "object_fps_pvp/world/WalkableGround.hpp"
@@ -3104,9 +3103,9 @@ void BuildWorld(O::WorldSetup& setup, const WorldOptions& options, const WorldEn
     RegisterMonsterStrikes(setup);
     RegisterMonsterMinds(setup);
     RegisterMonsterLoot(setup);
-    // What the scene's things are bound to and the switches, after every other registration.
+    // What the scene's things are bound to and what is on or off, after every other registration.
     RegisterBindings(setup);
-    RegisterSwitches(setup);
+    RegisterOnOff(setup);
     // The effects on the bodies (pvp-effects-round1 declaration 4.1), after all of the above: every authority number and
     // wire id before them stays. A Client predicts its own player's, so they roll back.
     A::AuthorityEntry(setup).Component<BodyEffects>("BodyEffects");
