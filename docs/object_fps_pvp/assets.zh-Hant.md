@@ -349,7 +349,7 @@ JSON 不能寫註解（嚴格 RFC 8259），所以換算寫在這裡，不寫在
 |---|---|
 | 條件 `suspects` | 看得到某個人，還沒確定，察覺已經到 `wary_at`；牠另外有確定的人，或剛被別人打到時，不成立 |
 | 條件 `in_state` 的 `to_seconds`（可省） | 待多久在 `seconds` 到它之間，每次進入時決定 |
-| 動作 `go` 的 `speed_scale`（可省，不寫是 1） | 走多快，乘角色的 `movement_speed` |
+| 動作 `go` 的 `speed_scale`（可省，不寫是 1） | 走多快，乘角色的 `movement_speed`。乘出來低於每秒約 0.2 公尺時，正常走也會被當成卡住 |
 | 動作 `glance`：`{ "action": "glance", "degrees": [-70, 70, 180], "hold_seconds": 0.6 }` | 從開始時面向的方向算，依序轉到每個角度，各停 `hold_seconds` 秒。取代 `look_around` |
 
 - `stalker` 的 `walk_off` 秒數要比 `calm` 的呼吸間隔（`sounds.moods.calm.again.to_seconds`）長，躲著的人才聽得出牠走了；有測試守。

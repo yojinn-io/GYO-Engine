@@ -367,7 +367,7 @@ TEST_CASE("world: minds: it turns no faster than its kind does, on the spot unti
     match.Put(match.shooter, kAway);
     const float most = 240.0F * kDegree / 64.0F;
     float turned = 0.0F, round = 0.0F, farthest = 0.0F, looking = 0.0F;
-    bool backwards = false;
+    bool backwards = false, lookedBack = false;
     for (int step = 0; step < 28 * 64; ++step) {
         const PW::MonsterBody before = match.Stood(monster);
         match.Run(1);
@@ -378,10 +378,14 @@ TEST_CASE("world: minds: it turns no faster than its kind does, on the spot unti
         const float moved = OverGround(before.feet, now.feet);
         farthest = std::max(farthest, moved);
         if (match.Doing(monster) == "check") looking = std::max(looking, moved);
-        // Toward +Z, where the shot was, on the way there.
-        backwards = backwards || (match.Doing(monster) == "check" && now.feet.z < before.feet.z - 1e-4F);
+        // Toward +Z, where the shot was, on the way there; and home toward -Z once it looked back, turned to +Z as it begins.
+        lookedBack = lookedBack || match.Doing(monster) == "look_back";
+        backwards = backwards || (match.Doing(monster) == "check" && now.feet.z < before.feet.z - 1e-4F) ||
+                    (lookedBack && now.feet.z > before.feet.z + 1e-4F);
     }
     CHECK_MESSAGE(turned == doctest::Approx(most).epsilon(0.01), "[mm-turn] " << turned);
+    REQUIRE((lookedBack && match.Doing(monster) == "calm"));
+    CHECK_MESSAGE(OverGround(match.Stood(monster).feet, kHome) <= 0.26F, "[mm-turn] home");
     CHECK_MESSAGE(!backwards, "[mm-turn] it does not walk away from what it turns to");
     CHECK_MESSAGE(farthest == doctest::Approx(2.5F / 64.0F).epsilon(0.02), "[mm-walk-speed] " << farthest);
     CHECK_MESSAGE(looking == doctest::Approx(0.5F * 2.5F / 64.0F).epsilon(0.02), "[mn-pace] " << looking);

@@ -1,5 +1,6 @@
 #include <doctest/doctest.h>
 
+#include "object_fps_pvp/present/MonsterVoice.hpp"
 #include "object_fps_pvp/present/SoundCues.hpp"
 #include "object_fps_pvp/sim/Brain.hpp"
 #include "object_fps_pvp/sim/CharacterList.hpp"
@@ -398,7 +399,17 @@ TEST_CASE("PvP sound settings: the shipped stalker breathes once at least betwee
     REQUIRE_MESSAGE(cues, error);
     const auto mood = cues->moods.find(leaves->mood);
     REQUIRE((mood != cues->moods.end() && mood->second.again));
-    CHECK_MESSAGE(mood->second.again->toSeconds < leaves->to[0].when[0].value, "[mn-breath]");
+    const double leaving = leaves->to[0].when[0].value;
+    CHECK_MESSAGE(mood->second.again->toSeconds < leaving, "[mn-breath]");
+    for (std::uint64_t monster = 1; monster <= 20; ++monster) {
+        MonsterVoiceWatch voice(monster);
+        static_cast<void>(voice.Observe(*cues, {.mood = "wary"}, 0.0, std::nullopt));
+        std::size_t breaths = 0;
+        for (int frame = 0; frame < static_cast<int>(leaving * 60.0); ++frame) {
+            breaths += voice.Observe(*cues, {.mood = leaves->mood}, 0.1 + static_cast<double>(frame) / 60.0, std::nullopt).size();
+        }
+        CHECK_MESSAGE(breaths >= 1U, "[mn-breath] of " << monster);
+    }
     const auto gains = HeardGains(mood->second.again->cue, {0, 0, 0}, 0, {0, 0, 6}, true, settings);
     REQUIRE_MESSAGE(gains, "[mn-breath] 6 m away");
     CHECK_MESSAGE((gains->left > 0.0F && gains->right > 0.0F), "[mn-breath]");

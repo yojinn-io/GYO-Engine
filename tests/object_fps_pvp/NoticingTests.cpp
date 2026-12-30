@@ -57,6 +57,14 @@ TEST_CASE("PvP noticing: how long it takes goes by the zone: near, far and betwe
     const Sight atOnce{.zones = {{360.0F, 0.0F, 20.0F}}};
     CHECK_MESSAGE(!TakesTime(atOnce), "[mn-at-once]");
     CHECK_MESSAGE(SecondsToNotice(atOnce, 19.0F, 3.0F, true).value_or(-1.0) == 0.0, "[mn-at-once] crouched too");
+    // Near it at once, and farther off after a while: the one sight takes both.
+    Eyeing both;
+    both.sight.zones.push_back({360.0F, 0.0F, 1.5F});
+    CHECK_MESSAGE(TakesTime(both.sight), "[mn-mixed]");
+    const std::optional<double> close = SecondsToNotice(both.sight, 1.4F, std::numbers::pi_v<float>, true);
+    REQUIRE(close == std::optional(0.0));
+    both.Looks(1, close);
+    CHECK_MESSAGE(both.notice.certain, "[mn-mixed]");
     CHECK_MESSAGE(!SecondsToNotice({}, 0.0F, 0.0F, false), "[mn-blind]");
 }
 

@@ -438,7 +438,8 @@ TEST_CASE("world: ways: a shot from a place it cannot get up to: it goes near, g
     }
     CHECK_MESSAGE(OverGround(match.Stood(monster).feet, {10.0F, 0.0F, 10.0F}) < 2.9F, "[mp-below-heard] at the ledge");
     const std::uint64_t stood = TickOf(match.World()) - came;
-    CHECK_MESSAGE((stood >= Ticks(1.0) && stood <= Ticks(1.3)), "[mp-below-heard] a second: " << stood);
+    // (At half its pace its legs count as come forward every third step: its second may begin two before it last moved.)
+    CHECK_MESSAGE((stood >= Ticks(1.0) - 2U && stood <= Ticks(1.3)), "[mp-below-heard] a second: " << stood);
     CHECK_MESSAGE(match.Deeds(monster, 4, 12.0) == (std::vector<std::string>{"peer", "walk_off", "look_back", "calm"}), "[mp-below-heard]");
     match.Run(static_cast<int>(Ticks(5.0)));
     CHECK_MESSAGE(OverGround(match.Stood(monster).feet, kHome) <= sim::kArriveMetres, "[mp-below-heard] home");

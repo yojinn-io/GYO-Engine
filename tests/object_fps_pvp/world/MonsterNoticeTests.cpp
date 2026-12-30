@@ -126,7 +126,7 @@ TEST_CASE("world: noticing: whom it half noticed it stares at, looks for where h
     CHECK_MESSAGE(match.Mind(match.monster).notices.empty(), "[mn-forget]");
 }
 
-TEST_CASE("world: noticing: it notices each player by himself, and nothing is left of one who dies") {
+TEST_CASE("world: noticing: it notices each player by himself, and nothing is left of one who dies or leaves") {
     NoticeMatch match;
     const K::EntityId first = match.shooter, second = match.AddPlayer(From(7.5F, 30.0F));
     match.Put(first, From(4.0F, 0.0F));
@@ -137,6 +137,12 @@ TEST_CASE("world: noticing: it notices each player by himself, and nothing is le
     match.Kill(second);
     match.Run(static_cast<int>(Ticks(0.1)));
     CHECK_MESSAGE(!match.Noticed(second), "[mn-dead]");
+    const K::EntityId third = match.AddPlayer(From(7.5F, 30.0F));
+    match.Run(static_cast<int>(Ticks(0.3)));
+    REQUIRE(match.Noticed(third));
+    match.World().Despawn(third);
+    match.Run(static_cast<int>(Ticks(0.1)));
+    CHECK_MESSAGE(!match.Noticed(third), "[mn-gone]");
     match.Kill(first);
     match.Run(static_cast<int>(Ticks(0.1)));
     CHECK_MESSAGE(match.Mind(match.monster).notices.empty(), "[mn-dead]");
@@ -158,7 +164,8 @@ TEST_CASE("world: noticing: one it suspects does not turn it from whom it has ju
         CHECK_MESSAGE(match.Astray(seen) < 0.01F, "[mn-first-lost]");
     }
     SUBCASE("shot from") {
-        const Math::Vec3 from = From(6.0F, 180.0F);
+        // (On the second's side of right behind it: it turns past them.)
+        const Math::Vec3 from = From(6.0F, 175.0F);
         NoticeMatch match({}, from);
         const K::EntityId first = match.shooter, second = match.AddPlayer(kAway);
         REQUIRE(match.Shoot(kMiddle + Math::Vec3{0.0F, 0.75F, 0.0F}).target == match.monster);
@@ -178,11 +185,11 @@ TEST_CASE("world: noticing: one it suspects does not turn it from whom it has ju
 
 TEST_CASE("world: noticing: behind a wall he may go where he likes: it knows where he was") {
     // Before it and behind it.
-    const std::vector<Math::Aabb> walls{{{7.0F, 0.0F, 14.0F}, {13.0F, 3.0F, 14.2F}}, {{7.0F, 0.0F, 5.8F}, {13.0F, 3.0F, 6.0F}}};
+    const std::vector<Math::Aabb> walls{{{6.0F, 0.0F, 14.0F}, {15.0F, 3.0F, 14.2F}}, {{6.0F, 0.0F, 5.8F}, {15.0F, 3.0F, 6.0F}}};
     const auto hides = [](NoticeMatch& match, const Math::Vec3& seen, const float z) {
         float astray = 0.0F;
         for (std::uint64_t step = 0; step < Ticks(3.0); ++step) {
-            match.Put(match.shooter, {10.0F + std::min(0.02F * static_cast<float>(step), 2.5F), 0.0F, z});
+            match.Put(match.shooter, {10.0F + std::min(0.02F * static_cast<float>(step), 3.0F), 0.0F, z});
             match.Run(1);
             astray = std::max(astray, match.Astray(seen));
         }
@@ -191,8 +198,9 @@ TEST_CASE("world: noticing: behind a wall he may go where he likes: it knows whe
     const Math::Vec3 before{10.0F, 0.0F, 13.3F}, behind{10.0F, 0.0F, 6.7F};
     SUBCASE("suspected") {
         NoticeMatch match(walls, before);
-        REQUIRE(match.Until([&] { return match.Doing(match.monster) == "stare"; }, 2.0));
-        REQUIRE(!match.Certain(match.shooter));
+        // So sure of him that it suspects him for a second yet, out of view.
+        REQUIRE(match.Until([&] { return match.Noticed(match.shooter).value_or(sim::Notice{}).share > 0.65F; }, 2.0));
+        REQUIRE((!match.Certain(match.shooter) && match.Doing(match.monster) == "stare"));
         hides(match, before, 15.5F);
     }
     SUBCASE("hunted") {
@@ -217,7 +225,7 @@ TEST_CASE("world: noticing: shot from behind it turns, and is after him once it 
         const auto steps = match.Until([&] { return match.Doing(match.monster) == "chase"; }, 2.0);
         REQUIRE(steps);
         // Half a second to turn to where its sight has him, and a thought at either end.
-        CHECK_MESSAGE((*steps >= Ticks(0.45) && *steps <= Ticks(0.73)), "[mn-shot-behind] " << *steps);
+        CHECK_MESSAGE((*steps >= Ticks(0.5) && *steps <= Ticks(0.7)), "[mn-shot-behind] " << *steps);
     }
     // Before it again after so long, 5 m away, where he would have a second yet.
     const auto certainAfter = [&](const double seconds) {
@@ -244,14 +252,12 @@ TEST_CASE("world: noticing: one it hunted and lost it is certain of again sooner
     REQUIRE(lost);
     CHECK_MESSAGE((*lost >= Ticks(0.85) && *lost <= Ticks(1.15)), "[mn-lost] " << *lost);
     REQUIRE(match.Until([&] { return match.Doing(match.monster) == "walk" || match.Doing(match.monster) == "look"; }, 0.5));
-    const auto again = [&](const K::EntityId player) {
-        match.Place(kMiddle, 0.0F);
-        match.Put(player, From(3.5F, 0.0F));
-        return match.Until([&] { return match.Certain(player); }, 3.0);
-    };
-    const auto known = again(match.shooter);
-    REQUIRE(known);
-    CHECK_MESSAGE((*known >= Ticks(0.45) && *known <= Ticks(0.95)), "[mn-again] " << *known);
+    match.Place(kMiddle, 0.0F);
+    match.Put(match.shooter, From(4.0F, 0.0F));
+    const auto again = match.Until([&] { return match.Doing(match.monster) == "chase"; }, 3.0);
+    REQUIRE(again);
+    // (A stranger it would want 0.9 s for, for it comes nearer all the while; NoticingTests.cpp has what it keeps.)
+    CHECK_MESSAGE((*again >= Ticks(0.45) && *again <= Ticks(0.8)), "[mn-again] " << *again);
 }
 
 TEST_CASE("world: noticing: shot after shot it goes on to where the last was, and does not stop to stare") {
@@ -269,6 +275,37 @@ TEST_CASE("world: noticing: shot after shot it goes on to where the last was, an
     while (!deeds.empty() && deeds.front() == "calm") deeds.erase(deeds.begin());
     CHECK_MESSAGE(deeds == (Names{"stare", "check"}), "[mn-shots]");
     CHECK_MESSAGE(match.Stood(match.monster).feet.z > 1.0F + 1.25F * 8.0F, "[mn-shots] " << match.Stood(match.monster).feet.z);
+}
+
+TEST_CASE("world: noticing: of two it suspects it is after the one it is the surest of; and one who crouches it notices later") {
+    {
+        NoticeMatch match;
+        match.Put(match.shooter, From(7.5F, 0.0F));
+        const Math::Vec3 close = From(4.0F, 30.0F);
+        const K::EntityId second = match.AddPlayer(close);
+        match.Run(static_cast<int>(Ticks(1.0)));
+        for (const K::EntityId one : {match.shooter, second}) {
+            REQUIRE((match.Noticed(one) && !match.Certain(one) && match.Noticed(one)->share >= 0.4F));
+        }
+        CHECK_MESSAGE(match.Astray(close) < 0.01F, "[mn-surest]");
+    }
+    for (const bool crouched : {false, true}) {
+        NoticeMatch match;
+        match.Put(match.shooter, From(6.0F, 0.0F), crouched);
+        match.Run(static_cast<int>(Ticks(1.0)));
+        CHECK_MESSAGE(match.Doing(match.monster) == (crouched ? "calm" : "stare"), "[mn-crouched]");
+        CHECK_MESSAGE(match.Noticed(match.shooter), "[mn-crouched]");
+    }
+}
+
+TEST_CASE("world: noticing: a shot it only hears tells it where, and not of whom") {
+    const Math::Vec3 from = From(6.0F, 180.0F);
+    NoticeMatch match({}, from);
+    REQUIRE(match.Shoot(from + Math::Vec3{0.0F, 1.6F, -3.0F}).target == 0U);
+    match.Run(static_cast<int>(Ticks(0.2)));
+    CHECK_MESSAGE(match.Doing(match.monster) == "stare", "[mn-heard]");
+    CHECK_MESSAGE(match.Astray(from) < 0.01F, "[mn-heard]");
+    CHECK_MESSAGE(match.Mind(match.monster).notices.empty(), "[mn-heard]");
 }
 
 TEST_CASE("world: noticing: a sight that takes no time is certain at once, no longer than it sees, and remembers nobody") {

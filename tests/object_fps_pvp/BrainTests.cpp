@@ -75,19 +75,18 @@ TEST_CASE("PvP brains: the shipped stalker reads: calm, wary in three steps, a l
     for (const BrainState& state : brain->states) names.push_back(state.name);
     REQUIRE(names == (std::vector<std::string>{"calm", "wary", "stare", "check", "peer", "leave", "walk_off", "look_back", "search", "walk", "look", "hunt", "slam",
                                                "face", "chase"}));
-    const auto state = [&](const char* name) -> const BrainState& {
-        return brain->states.at(static_cast<std::size_t>(std::find(names.begin(), names.end(), name) - names.begin()));
-    };
+    const auto at = [&](const char* name) { return static_cast<std::uint32_t>(std::find(names.begin(), names.end(), name) - names.begin()); };
+    const auto state = [&](const char* name) -> const BrainState& { return brain->states.at(at(name)); };
     CHECK_MESSAGE(state("calm").action == BrainAction{GoTo{BrainPlace::Home}}, "[mm-read]");
-    CHECK_MESSAGE(state("calm").to.front() == (BrainTransition{11, {{BrainConditionKind::SeesTarget, 0.0}}}), "[mm-read]");
-    CHECK_MESSAGE(state("calm").to.at(2) == (BrainTransition{1, {{BrainConditionKind::Suspects, 0.0}}}), "[mn-read]");
-    CHECK_MESSAGE(state("stare").to.front() == (BrainTransition{3, {{BrainConditionKind::InState, 1.0, 1.5}}}), "[mn-read] a time drawn");
+    CHECK_MESSAGE(state("calm").to.front() == (BrainTransition{at("hunt"), {{BrainConditionKind::SeesTarget, 0.0}}}), "[mm-read]");
+    CHECK_MESSAGE(state("calm").to.at(2) == (BrainTransition{at("wary"), {{BrainConditionKind::Suspects, 0.0}}}), "[mn-read]");
+    CHECK_MESSAGE(state("stare").to.front() == (BrainTransition{at("check"), {{BrainConditionKind::InState, 1.0, 1.5}}}), "[mn-read] a time drawn");
     CHECK_MESSAGE((state("check").action == BrainAction{GoTo{BrainPlace::LastKnown, 0.5F}}), "[mn-read] slowly");
     CHECK_MESSAGE((state("peer").action == BrainAction{Glance{{-70.0F, 70.0F, 180.0F}, 0.6}}), "[mn-read]");
-    CHECK_MESSAGE((state("search").kind == BrainStateKind::Steps && state("search").inner == std::vector<std::uint32_t>{9, 10}), "[mm-read] its steps");
-    CHECK_MESSAGE((state("walk").level == 1U && state("walk").parent == std::optional<std::uint32_t>{8}), "[mm-read] where a step is");
-    CHECK_MESSAGE(state("walk").to.at(1) == (BrainTransition{10, {{BrainConditionKind::Stuck, 1.0}}}), "[mm-read] a value");
-    CHECK_MESSAGE((state("hunt").kind == BrainStateKind::Choices && state("hunt").inner == std::vector<std::uint32_t>{12, 13, 14}), "[mm-read] its choices");
+    CHECK_MESSAGE((state("search").kind == BrainStateKind::Steps && state("search").inner == std::vector<std::uint32_t>{at("walk"), at("look")}), "[mm-read] its steps");
+    CHECK_MESSAGE((state("walk").level == 1U && state("walk").parent == std::optional<std::uint32_t>{at("search")}), "[mm-read] where a step is");
+    CHECK_MESSAGE(state("walk").to.at(1) == (BrainTransition{at("look"), {{BrainConditionKind::Stuck, 1.0}}}), "[mm-read] a value");
+    CHECK_MESSAGE((state("hunt").kind == BrainStateKind::Choices && state("hunt").inner == std::vector<std::uint32_t>{at("slam"), at("face"), at("chase")}), "[mm-read] its choices");
     CHECK_MESSAGE(state("slam").action == BrainAction{Attack{"slam"}}, "[ms-brain-read]");
     CHECK_MESSAGE(state("slam").when.back() == (BrainCondition{BrainConditionKind::AttackReady, 0.0, 0.0, "slam"}), "[ms-brain-read]");
     CHECK_MESSAGE((state("face").score == BrainScore{2.0F, {}} && state("face").when.size() == 1U), "[mm-read]");
@@ -422,8 +421,8 @@ TEST_CASE("PvP brains: each condition holds when what it asks is so, and not bef
 }
 
 TEST_CASE("PvP brains: in_state with a to_seconds is over at a time between the two, another each time it is entered, the same for the same monster and step") {
-    // How long each of twenty stays was, in steps; it thinks every step.
-    const auto stays = [](const std::uint64_t self) {
+    // How long each of twenty stays was, in steps; it thinks every so many.
+    const auto stays = [](const std::uint64_t self, const std::uint64_t every = 1) {
         const std::string to = Is("in_state", R"("seconds": 1, "to_seconds": 1.5)");
         Mind mind(Standing("a", To("b", to)) + ", " + Standing("b", To("a", to)));
         mind.facts.self = self;
@@ -431,7 +430,7 @@ TEST_CASE("PvP brains: in_state with a to_seconds is over at a time between the 
         std::string at = mind.Think();
         std::uint64_t since = mind.facts.tick;
         while (lengths.size() < 20U && mind.facts.tick < 1000 + 40 * kSecond) {
-            const std::string now = mind.Think();
+            const std::string now = mind.Think(every);
             if (now == at) continue;
             lengths.push_back(mind.facts.tick - since);
             since = mind.facts.tick;
@@ -444,6 +443,7 @@ TEST_CASE("PvP brains: in_state with a to_seconds is over at a time between the 
     CHECK_MESSAGE(mine == stays(7), "[mn-drawn-same]");
     CHECK_MESSAGE(mine != stays(8), "[mn-drawn-other] another monster");
     for (const std::uint64_t length : mine) CHECK_MESSAGE((length >= kSecond && length <= kSecond * 3 / 2), "[mn-drawn-range] " << length);
+    for (const std::uint64_t length : stays(7, 7)) CHECK_MESSAGE((length >= kSecond && length < kSecond * 3 / 2 + 7), "[mn-drawn-late] a thought at most: " << length);
     std::sort(mine.begin(), mine.end());
     CHECK_MESSAGE(std::unique(mine.begin(), mine.end()) - mine.begin() >= 3, "[mn-drawn-varied]");
 }

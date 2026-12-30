@@ -23,7 +23,8 @@ std::optional<double> SecondsToNotice(const Sight& sight, const float metres, co
     std::optional<double> quickest;
     for (const SightZone& zone : sight.zones) {
         if (metres < zone.fromMetres || metres > zone.toMetres) continue;
-        if (asideRadians > GYO::Engine::Math::DegreesToRadians(0.5F * zone.degrees)) continue;
+        // (All round it holds whatever half a turn is rounded to.)
+        if (zone.degrees < 360.0F && asideRadians > GYO::Engine::Math::DegreesToRadians(0.5F * zone.degrees)) continue;
         const double along = static_cast<double>((metres - zone.fromMetres) / (zone.toMetres - zone.fromMetres));
         const double seconds = (zone.nearSeconds + (zone.farSeconds - zone.nearSeconds) * along) * (crouched ? static_cast<double>(sight.crouchScale) : 1.0);
         quickest = std::min(quickest.value_or(seconds), seconds);

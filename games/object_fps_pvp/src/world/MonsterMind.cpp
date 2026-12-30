@@ -129,10 +129,14 @@ struct ShotFired final {
     K::EntityId struck = 0;
 };
 
-// What it has noticed of a player, an empty one if nothing yet.
+// What it has noticed of a player, an empty one put in if nothing yet.
 sim::Notice& NoticeIn(std::vector<MonsterNotice>& notices, const K::EntityId player) {
     const auto at = std::ranges::lower_bound(notices, player, {}, &MonsterNotice::player);
     return (at != notices.end() && at->player == player ? at : notices.insert(at, {player, {}}))->notice;
+}
+sim::Notice NoticeOf(const std::vector<MonsterNotice>& notices, const K::EntityId player) {
+    const auto at = std::ranges::lower_bound(notices, player, {}, &MonsterNotice::player);
+    return at != notices.end() && at->player == player ? at->notice : sim::Notice{};
 }
 
 // Every step, though it thinks only now and then: a ShotRecord keeps a player's last shot alone. It is told where the
@@ -155,12 +159,16 @@ K::SystemResult SenseMonsters(Minds minds, Shooters shooters, Areas areas, Activ
         const Area* const area = AreaAt(areas, mind.Read().home);
         // The nearest of those that struck it, and of those it hears.
         std::optional<Math::Vec3> struckFrom, heard;
+        std::vector<K::EntityId> strikers;
         const auto nearer = [&](std::optional<Math::Vec3>& place, const Math::Vec3& from) {
             if (!place || Math::Distance(from, body.feet) < Math::Distance(*place, body.feet)) place = from;
         };
         for (const ShotFired& shot : shots) {
             if (area != nullptr && !area->Holds(shot.from)) continue;
-            if (shot.struck == id) nearer(struckFrom, shot.from);
+            if (shot.struck == id) {
+                nearer(struckFrom, shot.from);
+                strikers.push_back(shot.shooter);
+            }
             if (shot.noiseMetres > 0.0F && Math::Distance(shot.from, body.feet) <= shot.noiseMetres * brain.hearing) nearer(heard, shot.from);
         }
         if (!struckFrom && !heard) return;
@@ -172,10 +180,8 @@ K::SystemResult SenseMonsters(Minds minds, Shooters shooters, Areas areas, Activ
         } else if (!knows.seesTarget && !knows.hurt) {
             knows.lastKnown = heard;
         }
-        if (struckFrom && sim::TakesTime(brain.sight)) {
-            for (const ShotFired& shot : shots) {
-                if (shot.struck == id && (area == nullptr || area->Holds(shot.from))) NoticeIn(knows.notices, shot.shooter).struckTick = tick->value;
-            }
+        if (sim::TakesTime(brain.sight)) {
+            for (const K::EntityId striker : strikers) NoticeIn(knows.notices, striker).struckTick = tick->value;
         }
         knows.heard = knows.heard || heard.has_value();
         knows.hurt = knows.hurt || struckFrom.has_value();
@@ -229,6 +235,7 @@ Base::Result<Perceived, P::Physics3dError> Perceive(const Sightlines& walls, con
     const sim::Sight& sight = looker.brain.sight;
     const bool takesTime = sim::TakesTime(sight);
     Perceived perceived;
+    // By ascending id, as Entities gives them.
     std::vector<MonsterNotice> notices;
     float surest = 0.0F;
     bool busy = false;
@@ -240,7 +247,7 @@ Base::Result<Perceived, P::Physics3dError> Perceive(const Sightlines& walls, con
         if (!seconds) return Base::Err(seconds.error());
         const bool inView = seconds.value().has_value();
         if (takesTime) {
-            sim::Notice& notice = NoticeIn(mind.notices, id);
+            sim::Notice notice = NoticeOf(mind.notices, id);
             sim::Look(notice, sight, seconds.value(), time);
             if (sim::Forgotten(notice, sight, time)) continue;
             notices.push_back({id, notice});
