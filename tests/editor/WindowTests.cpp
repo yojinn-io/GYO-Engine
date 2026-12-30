@@ -2125,6 +2125,416 @@ TEST_CASE("several are chosen with Shift, in the list or by a frame, and are mov
     CHECK(lookedAtFrom() == doctest::Approx(distance));
 }
 
+namespace {
+
+// Doors on the ground before the wall, seen from above with a chest and a target; each with what is written of it here.
+fs::path MakeDoors(const std::string& name, const std::map<int, std::string>& links = {}) {
+    const auto root = MakeTown(name);
+    std::string objects;
+    const auto add = [&](const int id, const std::string& kind, const std::string& data) {
+        const auto more = links.find(id);
+        objects += (objects.empty() ? "" : ",\n") + (R"({"id": )" + std::to_string(id)) + R"(, "set": ")" + kind + R"(", "data": {)" + data + "}" +
+                   (more != links.end() ? ", " + more->second : "") + "}";
+    };
+    const auto door = [&](const int id, const std::string& at) {
+        add(id, "doors", R"("hinge": )" + at + R"(, "yaw": 0.0, "width": 1.0, "height": 2.1, "thickness": 0.1, "swing": 1.5, "open": false, "color": [0.4, 0.3, 0.2])");
+    };
+    door(1, "[1.0, 1.0, 3.0]");
+    door(2, "[4.0, 1.0, 3.0]");
+    door(3, "[1.0, 1.0, 9.0]");
+    door(4, "[4.0, 1.0, 9.0]");
+    add(101, "targets", R"("at": [0.5, 1, 6], "yaw": 0, "size": [0.6, 1.8, 0.3], "health": 150, "reset_seconds": 3, "overhead": "always", "color": [0.8, 0.2, 0.2])");
+    add(803, "chests", R"("at": [3.0, 1, 6], "yaw": 0, "size": [1, 0.6, 0.6], "color": [0.45, 0.32, 0.18], "slots": 6, "table": "rare")");
+    WriteFile(ContentFolder(root) / kPath, R"({"version": 1, "id": "town", "objects": [)" + objects + "]}");
+    return root;
+}
+
+constexpr Math::Vec3 kOnDoor1{1.5F, 1.8F, 2.95F};
+constexpr Math::Vec3 kOnDoor2{4.5F, 1.8F, 2.95F};
+constexpr Math::Vec3 kOnDoor3{1.5F, 1.8F, 8.95F};
+constexpr Math::Vec3 kOnDoor4{4.5F, 1.8F, 8.95F};
+constexpr Math::Vec3 kOnTarget{0.5F, 2, 5.85F};
+constexpr Math::Vec3 kOnChest{3, 1.6F, 5.9F};
+
+// Not in what is around the map's picture, where the same colors are.
+std::vector<ImVec2> InPicture(const ImU32 color) {
+    auto all = Drawn(color);
+    const ImRect view = PartOf({"view"}).Rect();
+    std::erase_if(all, [&](const ImVec2 one) { return !view.Contains(one); });
+    return all;
+}
+
+// It is all that is blue there while the chosen thing is in no state of another's.
+ImVec2 DotOf() {
+    const auto corners = InPicture(Gui::color::kBlue);
+    REQUIRE_FALSE(corners.empty());
+    ImRect around(corners.front(), corners.front());
+    for (const ImVec2 corner : corners) around.Add(corner);
+    return around.GetCenter();
+}
+
+void MoveAt(User& user, const ImVec2 point) { user.MoveBy(point.x - user.Mouse().x, point.y - user.Mouse().y); }
+
+void PullFrom(User& user, const ImVec2 dot, const Math::Vec3 to) {
+    MoveAt(user, dot);
+    user.Press(MouseButton::Left);
+    user.MoveBy(20, 10);
+    user.MoveTo(to);
+}
+
+void Pull(User& user, const ImVec2 dot, const Math::Vec3 to) {
+    PullFrom(user, dot, to);
+    user.Release(MouseButton::Left);
+    user.Frames(2);
+}
+
+void PressAsked(User& user, const std::string& what) {
+    REQUIRE(context->OpenPopupStack.Size == 1);
+    user.Activate({context->OpenPopupStack[0].Window->Name, what});
+}
+
+std::string SceneText(User& user) { return Need(user.Map().Document().Written()).text; }
+
+std::vector<std::string> LinksIn(User& user) {
+    std::vector<std::string> all;
+    for (const level::Link& link : level::LinksOf(user.Map().Document().Objects())) {
+        all.push_back(std::to_string(link.from) + " " + link.At() + ">" + std::to_string(link.to) + (link.act ? " " + link.act->action : ""));
+    }
+    return all;
+}
+using Links = std::vector<std::string>;
+
+// On the line, away from what is in its middle and at its ends.
+ImVec2 OnLine(const ImU32 color, const Math::Vec3 near, User& user) {
+    user.MoveTo(near);
+    const ImVec2 at = user.Mouse();
+    const auto line = InPicture(color);
+    REQUIRE_FALSE(line.empty());
+    return *std::ranges::min_element(line, {}, [&](const ImVec2 one) { return std::hypot(one.x - at.x, one.y - at.y); });
+}
+
+} // namespace
+
+TEST_CASE("a link is pulled from the dot of what is chosen to one that is lit, and is what the command line makes") {
+    const auto root = MakeDoors("window-link");
+    User user(root, ProjectFolder(root));
+    user.Settle();
+    LookDown(user);
+    const std::string before = SceneText(user);
+    CHECK(InPicture(Gui::color::kBlue).empty());
+    user.Map().Choose({1, 2});
+    user.Settle();
+    CHECK(InPicture(Gui::color::kBlue).empty());
+    user.Map().Choose({101}); // nothing happens to a target
+    user.Settle();
+    CHECK(InPicture(Gui::color::kBlue).empty());
+    user.Map().Choose({1});
+    user.Settle();
+    const ImVec2 dot = DotOf();
+
+    PullFrom(user, dot, kOnDoor2);
+    CHECK(Says("扉 2　離すとつなぎます"));
+    CHECK(Says("光っている物につなぐ"));
+    user.Command(KeyCode::Z); // not under the hand
+    // Escape, and where there is nothing: nothing is asked.
+    user.Tap(KeyCode::Escape);
+    CHECK_FALSE(Says("離すとつなぎます"));
+    user.Release(MouseButton::Left);
+    CHECK(context->OpenPopupStack.Size == 0);
+    Pull(user, dot, {3, 1, 12});
+    CHECK(context->OpenPopupStack.Size == 0);
+    // On one that can do nothing, why.
+    PullFrom(user, dot, kOnTarget);
+    CHECK_FALSE(Says("離すとつなぎます"));
+    user.Release(MouseButton::Left);
+    CHECK(context->OpenPopupStack.Size == 0);
+    CHECK(Says("的 101 にできる動作はありません"));
+    // Asked and given up.
+    for (const bool isKey : {true, false}) {
+        Pull(user, dot, kOnDoor2);
+        CHECK(Says("扉 1 と 扉 2"));
+        if (isKey) user.Tap(KeyCode::Escape);
+        else PressAsked(user, "###cancel");
+        CHECK(context->OpenPopupStack.Size == 0);
+    }
+    CHECK(SceneText(user) == before);
+    CHECK_FALSE(user.Map().CanUndo());
+    CHECK(user.Map().Chosen() == Ids{1});
+
+    Pull(user, dot, kOnDoor2);
+    PressAsked(user, "###connect");
+    CHECK(LinksIn(user) == Links{"1 state>2"});
+    const Workspace other(Utf8(root / "other"), "object_fps_pvp", ProjectFolder(root));
+    auto level = Need(level::Level::Open(user.Map().Document().Shared(), other, "town", user.Map().Document().Walls()));
+    static_cast<void>(Need(level.Connect(1, 2, {})));
+    CHECK(SceneText(user) == Need(level.Written()).text);
+    CHECK(user.Map().Chosen() == Ids{1});
+    user.Command(KeyCode::Z);
+    CHECK(SceneText(user) == before);
+
+    // As an act, the event and the action chosen.
+    Pull(user, dot, kOnDoor2);
+    PressAsked(user, "###act");
+    PressAsked(user, "##event");
+    REQUIRE(context->OpenPopupStack.Size == 2);
+    user.Activate({context->OpenPopupStack[1].Window->Name, "###opened"});
+    PressAsked(user, "##action");
+    REQUIRE(context->OpenPopupStack.Size == 2);
+    user.Activate({context->OpenPopupStack[1].Window->Name, "###close"});
+    PressAsked(user, "###connect");
+    CHECK(LinksIn(user) == Links{"1 on.opened[0]>2 close"});
+    CHECK(Says("開いた → 閉める"));
+}
+
+TEST_CASE("before it is made one is told what else a link does: whom it joins, what it takes away") {
+    const auto root = MakeDoors("window-link-asks", {{2, R"("state": {"of": 4})"}, {3, R"("state": {"of": 4}, "on": {"opened": [{"target": 1, "action": "open"}]})"}});
+    User user(root, ProjectFolder(root));
+    user.Settle();
+    LookDown(user);
+    user.Map().Choose({1});
+    user.Settle();
+    const ImVec2 dot = DotOf();
+    Pull(user, dot, kOnDoor2);
+    CHECK(Says("扉 4 の組に加わります"));
+    CHECK(Says("いらなくなるつなぎ 1 本を外します"));
+    PressAsked(user, "###act");
+    CHECK_FALSE(Says("の組に加わります"));
+    PressAsked(user, "###same");
+    CHECK(Says("扉 4 の組に加わります"));
+    PressAsked(user, "###connect");
+    CHECK(LinksIn(user) == Links{"1 state>4", "2 state>4", "3 state>4"});
+    user.Map().Choose({803});
+    user.Settle();
+    Pull(user, DotOf(), kOnDoor1);
+    CHECK_FALSE(Says("ずっと同じ状態にする"));
+    PressAsked(user, "###connect");
+    CHECK(LinksIn(user) == Links{"1 state>4", "2 state>4", "3 state>4", "803 on.used[0]>803 search", "803 on.used[1]>1 toggle"});
+}
+
+TEST_CASE("a click on a link chooses it: it is changed, its end goes to another, and Delete takes it alone") {
+    const auto root = MakeDoors("window-link-edit", {{1, R"("on": {"opened": [{"target": 2, "action": "close"}]})"}});
+    User user(root, ProjectFolder(root));
+    user.Settle();
+    LookDown(user);
+    CHECK_FALSE(Says("開いた → 閉める")); // of what is chosen alone
+    const auto chooseIt = [&] {
+        user.Map().Choose({2}); // seen from either end
+        user.Settle();
+        CHECK(Says("開いた → 閉める"));
+        MoveAt(user, OnLine(Gui::color::kGreen, kOnDoor1, user));
+        user.Click();
+        user.Settle();
+    };
+    chooseIt();
+    REQUIRE(user.Map().ChosenLink().has_value());
+    CHECK(user.Map().ChosenLink()->to == 2);
+    CHECK(user.Map().Chosen().empty());
+    CHECK(Says("扉 1 → 扉 2"));
+    user.Activate({"properties", "##action"});
+    REQUIRE(context->OpenPopupStack.Size == 1);
+    user.Activate({context->OpenPopupStack[0].Window->Name, "###open"});
+    CHECK(LinksIn(user) == Links{"1 on.opened[0]>2 open"});
+    CHECK(user.Map().ChosenLink().has_value());
+    user.Activate({"properties", "###same"});
+    CHECK(LinksIn(user) == Links{"1 state>2"});
+    CHECK(user.Map().ChosenLink()->At() == "state");
+    user.Command(KeyCode::Z);
+    user.Command(KeyCode::Z);
+    CHECK(LinksIn(user) == Links{"1 on.opened[0]>2 close"});
+
+    // The white ends of a chosen one: the lower right is at the thing it goes to.
+    chooseIt();
+    const auto ends = InPicture(Gui::color::kChosen);
+    const ImVec2 end = *std::ranges::max_element(ends, {}, [](const ImVec2 one) { return one.x; });
+    MoveAt(user, {end.x - 6, end.y});
+    user.Press(MouseButton::Left);
+    user.MoveBy(20, 10);
+    user.MoveTo(kOnDoor4);
+    CHECK(Says("扉 4　離すとつなぎます"));
+    user.Release(MouseButton::Left);
+    user.Settle();
+    CHECK(LinksIn(user) == Links{"1 on.opened[0]>4 close"}); // the same way: nothing is asked
+    CHECK(user.Map().ChosenLink()->to == 4);
+    user.Tap(KeyCode::Delete);
+    CHECK(LinksIn(user).empty());
+    CHECK(user.Map().Document().Objects().objects.size() == 6);
+    user.Command(KeyCode::Z);
+    CHECK(LinksIn(user) == Links{"1 on.opened[0]>4 close"});
+}
+
+TEST_CASE("the links of what is chosen are shown, of a group all; each of several between two can be clicked") {
+    const std::string both = R"("on": {"opened": [{"target": 4, "action": "open"}], "closed": [{"target": 4, "action": "close"}]})";
+    const auto root = MakeDoors("window-links-shown", {{1, R"("state": {"of": 2})"}, {3, R"("state": {"of": 2}, )" + both}});
+    User user(root, ProjectFolder(root));
+    user.Settle();
+    LookDown(user);
+    const auto lines = [&](const Ids& chosen) {
+        user.Map().Choose(chosen);
+        user.Settle();
+        return InPicture(Gui::color::kBlue).size();
+    };
+    CHECK(lines({}) == 0);
+    CHECK(lines({803, 101}) == 0);
+    const std::size_t whole = lines({2});
+    CHECK(lines({1}) == whole); // from one that is not in the middle too
+    CHECK_FALSE(Says("開いた → 開ける"));
+    lines({4});
+    CHECK(Says("開いた → 開ける"));
+    CHECK(Says("閉まった → 閉める"));
+    // Each has its height; from the middle of the upper one down there is the other.
+    std::vector<std::string> found;
+    user.MoveTo((kOnDoor3 + kOnDoor4) * 0.5F);
+    const ImVec2 foot = user.Mouse();
+    for (float up = 0; up < 260; up += 4) {
+        lines({4});
+        MoveAt(user, {foot.x + 30, foot.y - up});
+        user.Click();
+        if (const auto& link = user.Map().ChosenLink(); link && std::ranges::find(found, link->At()) == found.end()) found.push_back(link->At());
+    }
+    CHECK(found == std::vector<std::string>{"on.opened[0]", "on.closed[0]"});
+}
+
+TEST_CASE("the properties list the links of a thing, lead to the other one and take a link out") {
+    const auto root = MakeDoors("window-links-listed", {{1, R"("state": {"of": 2}, "on": {"opened": [{"target": 1, "action": "close"}, {"target": 803, "action": "search"}], "used": []})"},
+                                                        {3, R"("state": {"of": 2})"}, {4, R"("on": {"closed": [{"target": 1, "action": "open"}, {"target": 99, "action": "open"}]})"}});
+    User user(root, ProjectFolder(root));
+    user.Settle();
+    user.Map().Choose({1});
+    user.Settle();
+    for (const char* const line : {"開いた → 自分を閉める", "開いた → 宝箱 803：調べる", "使われた → なし", "扉 4：閉まった → 開ける"}) {
+        CAPTURE(line);
+        CHECK(Says(line));
+    }
+    user.Activate({"properties", "###show 3state"});
+    CHECK(user.Map().Chosen() == Ids{3});
+    // The one that all follow leaves nobody: the chosen one leaves it.
+    user.Settle();
+    user.Activate({"properties", "###remove 3state"});
+    CHECK(LinksIn(user).size() == 5);
+    user.Map().Choose({1});
+    user.Settle();
+    user.Activate({"properties", "###remove 1on.opened[0]"});
+    CHECK(LinksIn(user) == Links{"1 state>2", "1 on.opened[0]>803 search", "4 on.closed[0]>1 open", "4 on.closed[1]>99 open"});
+    user.Map().Choose({4});
+    user.Settle();
+    CHECK(Says("相手がありません（番号 99）"));
+    CHECK(Says("{ ? }"));
+    user.Activate({"properties", "###remove 4on.closed[1]"});
+    CHECK_FALSE(Says("{ ? }"));
+}
+
+TEST_CASE("a problem of a link leads to the link, one of an event to the links of the thing") {
+    const auto root = MakeDoors("window-links-wrong", {{1, R"("state": {"of": 2}, "on": {"opened": [{"target": 803, "action": "search"}]})"}, {4, R"("on": {"closed": [{"target": 99, "action": "open"}]})"}});
+    const auto problem = [](const std::string& id, const std::string& member) {
+        return R"({"path": "scenes/town.json", "object": )" + id + R"(, "member": ")" + member + R"(", "detail": "x", "message": {"ja": "wrong )" + member + R"(", "en": "e"}})";
+    };
+    BuildGame(root, "[" + problem("1", "on.opened[0].action") + ", " + problem("1", "state.of") + ", " + problem("4", "on.closed[0].target") + ", " + problem("1", "on.used") + "]");
+    User user(root, ProjectFolder(root));
+    user.Settle();
+    user.Until([&] { return !user.Map().Wrong().empty(); });
+    REQUIRE(user.Map().Wrong().size() == 4);
+    user.Activate({"bar", "###problems"});
+    CHECK(Says("つなぎ：開いた → 宝箱 803"));
+    CHECK(Says("つなぎ：扉 2"));
+    for (std::size_t i = 0; i < 4; ++i) {
+        const std::string member = user.Map().Wrong()[i].member;
+        CAPTURE(member);
+        user.Map().Choose({});
+        user.Activate({"problems", "###" + std::to_string(i)});
+        user.Settle();
+        CHECK(HowOften("wrong " + member) == 2); // in the list and with the link
+        if (member == "on.used") {
+            CHECK(user.Map().Chosen() == Ids{1});
+            CHECK_FALSE(user.Map().ChosenLink().has_value());
+        } else {
+            REQUIRE(user.Map().ChosenLink().has_value());
+            CHECK(member.starts_with(user.Map().ChosenLink()->At() + "."));
+        }
+        if (member == "on.closed[0].target") CHECK(Says("相手がありません（番号 99）"));
+    }
+}
+
+TEST_CASE("things copied together are connected as the originals are, in the step that copies them") {
+    const auto root = MakeDoors("window-links-copied", {{1, R"("state": {"of": 2}, "on": {"opened": [{"target": 1, "action": "close"}, {"target": 803, "action": "search"}]})"}, {3, R"("state": {"of": 2})"}});
+    User user(root, ProjectFolder(root));
+    user.Settle();
+    LookDown(user);
+    const std::string before = SceneText(user);
+    const Links were = LinksIn(user);
+    user.Map().Choose({1, 2});
+    user.Key(KeyCode::ShiftLeft, ButtonState::Pressed);
+    user.MoveTo(kOnDoor1);
+    user.Press(MouseButton::Left);
+    user.MoveTo(kOnDoor1 + Math::Vec3{0, 0, 2});
+    user.MoveTo(kOnDoor1 + Math::Vec3{0, 0, 3.5F});
+    user.Release(MouseButton::Left);
+    user.Key(KeyCode::ShiftLeft, ButtonState::Released);
+    const Ids made = user.Map().Chosen();
+    REQUIRE(made.size() == 2);
+    REQUIRE(made != Ids{1, 2});
+    const std::string one = std::to_string(made[0]);
+    Links now = were;
+    now.push_back(one + " state>" + std::to_string(made[1]));
+    now.push_back(one + " on.opened[0]>" + one + " close");
+    CHECK(LinksIn(user) == now);
+    user.Command(KeyCode::Z);
+    CHECK(SceneText(user) == before);
+}
+
+TEST_CASE("what is taken out says how many links went with it, each once") {
+    const auto root = MakeDoors("window-links-went", {{1, R"("state": {"of": 2}, "on": {"opened": [{"target": 1, "action": "close"}, {"target": 4, "action": "open"}]})"}, {3, R"("state": {"of": 2})"},
+                                                      {803, R"("on": {"used": [{"target": 2, "action": "open"}]})"}});
+    User user(root, ProjectFolder(root));
+    user.Settle();
+    const std::string before = SceneText(user);
+    user.Map().Choose({2});
+    user.Tap(KeyCode::Delete);
+    CHECK(Says("扉 2 と、つなぎ 3 本を削除しました"));
+    CHECK(Says("宝箱 803：使うと、もとの動作（調べる）に戻ります"));
+    CHECK(LinksIn(user) == Links{"1 on.opened[0]>1 close", "1 on.opened[1]>4 open"});
+    user.Command(KeyCode::Z);
+    CHECK_FALSE(Says("削除しました"));
+    CHECK(SceneText(user) == before);
+    // Both ends of two of them; what is gone itself does nothing again.
+    user.Map().Choose({1, 2, 803});
+    user.Tap(KeyCode::Delete);
+    CHECK(Says("3 個と、つなぎ 4 本を削除しました"));
+    CHECK_FALSE(Says("もとの動作"));
+    user.Command(KeyCode::Z);
+    CHECK(SceneText(user) == before);
+    user.Map().Choose({101});
+    user.Tap(KeyCode::Delete);
+    CHECK_FALSE(Says("削除しました")); // it had none
+}
+
+TEST_CASE("in both languages what is said of links has its room") {
+    const auto root = MakeDoors("window-links-room", {{1, R"("state": {"of": 2}, "on": {"opened": [{"target": 1, "action": "close"}, {"target": 803, "action": "search"}]})"}, {4, R"("on": {"closed": [{"target": 1, "action": "toggle"}]})"}});
+    User user(root, ProjectFolder(root));
+    user.Settle();
+    LookDown(user);
+    const auto fits = [&](const std::string& part) {
+        CAPTURE(part);
+        CHECK(PartOf({part}).ScrollMax.x == 0);
+        CHECK(IsTextApart(PartOf({part})));
+    };
+    for (const Language language : {Language::Japanese, Language::English}) {
+        user.Window().Speak(language);
+        user.Map().Choose({1});
+        user.Settle();
+        fits("properties");
+        user.Map().ChooseLink(level::LinksOf(user.Map().Document().Objects()).front());
+        user.Settle();
+        fits("properties");
+        user.Map().Choose({3});
+        user.Settle();
+        Pull(user, DotOf(), kOnDoor1);
+        user.Settle();
+        REQUIRE(context->OpenPopupStack.Size == 1);
+        fits(context->OpenPopupStack[0].Window->Name);
+        user.Tap(KeyCode::Escape);
+    }
+}
+
 TEST_CASE("while the mouse has hold of a thing, the keys do not take it away") {
     const auto root = MakeTown("window-hold-keys");
     User user(root, ProjectFolder(root));

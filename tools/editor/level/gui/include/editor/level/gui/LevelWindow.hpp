@@ -7,8 +7,10 @@
 #include "editor/foundation/gui/Look.hpp"
 #include "editor/level/Operations.hpp"
 #include "editor/level/gui/Hand.hpp"
+#include "editor/level/gui/LinkPanels.hpp"
 #include "editor/level/gui/MapView.hpp"
 #include "editor/level/gui/Picture.hpp"
+#include "editor/level/gui/Wires.hpp"
 
 #include "engine/json/Writer.hpp"
 
@@ -22,7 +24,8 @@
 #include <vector>
 
 // The maps' workspace: one map, the things in it, those that are chosen and those the mouse holds. Every change goes
-// through the workspace's operations. The editor's window gives each part its place.
+// through the workspace's operations, or for links through the level's functions these call: what else a link's change did
+// is more than an operation answers. The editor's window gives each part its place.
 namespace editor::level::gui {
 
 // The line around what is being chosen.
@@ -44,7 +47,7 @@ public:
     // What the map is by itself has changed since it was opened, and nothing here would be lost by opening it again.
     [[nodiscard]] bool IsToReopen() const { return mapChanged_ && !notReopened_ && !IsBusy() && Document().WhereKept() != KeptIn::Nowhere; }
     // Something is held, typed or saved: not to be changed under the hand.
-    [[nodiscard]] bool IsBusy() const { return hand_ || editing_ || Saving(); }
+    [[nodiscard]] bool IsBusy() const { return hand_ || wires_.Pulled() || asked_ || editing_ || Saving(); }
     // The game is to be asked again: another program answers.
     void AskAgain() { session_.checked = session_.saving = 0; } // nor is what a save hears now the newest
     // Nothing changed for a while, and the game was not asked about this since.
@@ -89,8 +92,11 @@ public:
 
     // In the order they were chosen in.
     [[nodiscard]] const std::vector<std::uint64_t>& Chosen() const noexcept { return chosen_; }
-    // Those that are there, and no others.
+    // Those that are there, and no others; no link.
     void Choose(std::vector<std::uint64_t> ids);
+    [[nodiscard]] const std::optional<Link>& ChosenLink() const noexcept { return wires_.Chosen(); }
+    // And no thing.
+    void ChooseLink(const Link& link);
     // The window closes, or another map opens: what is not saved was given up.
     void GiveUp() { session_.level.DropBackup(); }
     // From the ground in the middle of the view, or beside it, the way one looks. None where nobody can stand there.
@@ -113,6 +119,7 @@ private:
         GYO::Engine::Math::Ray ray;
         std::vector<std::uint64_t> things;
         std::optional<editor::gui::Handle> handle; // it is over the things
+        std::optional<Wires::Grip> wire;           // as is this; not both
         bool isShift = false;
         bool draws = false; // a frame around things to choose
     };
@@ -121,6 +128,14 @@ private:
         Phrase words;
         std::string detail;
         bool isGood = false;
+    };
+    // Two that the mouse connected: in which way is asked beside them.
+    struct Asked final {
+        Connect link;
+        LinkOffer offer;
+        ImVec2 at;
+        LinkNote note{}; // what that would do
+        bool isNew = true;
     };
 
     LevelWindow(Session session, MapView view);
@@ -145,6 +160,12 @@ private:
     // It is another document: what the game said is not about it.
     void Another();
     void Remove();
+    // The note of a change to the links; what it cannot do is said.
+    std::optional<LinkNote> Relinked(Result<LinkNote> done);
+    void Fulfil(const LinkWish& wish);
+    void Make(const Connect& link);
+    void LetGoOfLink();
+    void AskAbout(Connect link, LinkOffer offer);
     // One step, or none when a change cannot be made.
     void AsOne(const std::function<bool()>& changes);
     void UseKeys();
@@ -161,10 +182,13 @@ private:
     void AnswerLeft(bool takes);
 
     void DrawTray(const editor::gui::Speech& speech);
-    void DrawThings(const editor::gui::Speech& speech, const MapView::Seen& seen) const;
+    void DrawThings(const editor::gui::Speech& speech, const MapView::Seen& seen);
     void DrawFrame(const MapView::Seen& seen, const ObjectBox& box, ImU32 color) const;
     void DrawHeld(const editor::gui::Speech& speech, const MapView::Seen& seen) const;
     void DrawHandles(const MapView::Seen& seen) const;
+    void DrawAsked(const editor::gui::Speech& speech);
+    void DrawLinks(const editor::gui::Speech& speech, const SceneObject& object, const Problems& problems);
+    void DrawChosenLink(const editor::gui::Speech& speech);
     void DrawNotice(const editor::gui::Speech& speech, const MapView::Seen& seen, float under);
     void DrawDifferences(const editor::gui::Speech& speech) const;
 
@@ -172,11 +196,13 @@ private:
     [[nodiscard]] bool IsHere(const Problem& problem) const;
     [[nodiscard]] const editor::Kind* KindOf(const SceneObject& object) const;
     [[nodiscard]] std::string NameOf(const editor::gui::Speech& speech, const SceneObject& object) const;
+    // The link a problem is about; none for one that is about an event, or about no link.
+    [[nodiscard]] const Link* LinkOf(const Problem& problem) const;
     // In either language, or by its number.
     [[nodiscard]] bool IsFound(const editor::gui::Speech& speech, const SceneObject& object) const;
     [[nodiscard]] std::optional<ObjectBox> BoxOf(const SceneObject& object) const;
     [[nodiscard]] bool IsChosen(std::uint64_t id) const;
-    // Around all that are chosen.
+    // Around all that are chosen, or the two of the chosen link.
     [[nodiscard]] std::optional<ObjectBox> ChosenBox() const;
     // Those of the chosen that can be moved, as they are.
     [[nodiscard]] std::vector<Hand::Thing> ChosenThings() const;
@@ -212,9 +238,13 @@ private:
     std::optional<Picked> picked_;
     std::optional<Pressed> pressed_;
     std::optional<Hand> hand_;
+    Wires wires_;
+    std::optional<Asked> asked_;
+    bool revealLinks_ = false; // in the properties
     bool editing_ = false;
 
     std::optional<Notice> notice_;
+    LinksSaid linksSaid_; // as long
     PendingSave::Outcomes others_; // the files the last save left out of the game; said as long
     std::optional<Phrase> aside_; // where the version not chosen is; said until the next change
     std::string unread_;          // backups that cannot be read, as long

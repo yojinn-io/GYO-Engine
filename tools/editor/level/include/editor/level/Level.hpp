@@ -78,8 +78,9 @@ public:
     [[nodiscard]] Result<void> Set(std::uint64_t id, std::string_view field, std::string_view value);
     // Also a thing of a kind the description does not have. The links of it go too.
     [[nodiscard]] Result<LinkNote> Remove(std::uint64_t id);
-    // act: none for the same state (Links.hpp: Connected, Disconnected).
+    // act: none for the same state (Links.hpp: Connected, Reconnected, Disconnected).
     [[nodiscard]] Result<LinkNote> Connect(std::uint64_t from, std::uint64_t to, const std::optional<LinkAct>& act);
+    [[nodiscard]] Result<LinkNote> Reconnect(const Link& instead, std::uint64_t from, std::uint64_t to, const std::optional<LinkAct>& act);
     [[nodiscard]] Result<LinkNote> Disconnect(std::uint64_t from, std::string_view at);
     // Of things copied together (original, copy): the copies are connected as the originals are to each other.
     void LinkCopies(std::span<const std::pair<std::uint64_t, std::uint64_t>> copies);

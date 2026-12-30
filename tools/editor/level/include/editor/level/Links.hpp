@@ -42,6 +42,8 @@ struct Link final {
 [[nodiscard]] std::vector<Link> LinksOf(const Scene& scene);
 // Whether an object's links are written as the format has them. Those that are not stay as they are.
 [[nodiscard]] bool CanRead(const SceneObject& object);
+// The events for which it is written that nothing is done.
+[[nodiscard]] std::vector<std::string> SilentEventsOf(const SceneObject& object);
 // All that are in the same state as the one, itself among them, in the objects' order. Only what is on or off has one: a
 // link to anything else is to nobody, as is one to a thing that is not there.
 [[nodiscard]] std::vector<std::uint64_t> GroupOf(const Description& description, const Scene& scene, std::uint64_t id);
@@ -67,8 +69,10 @@ struct LinkOffer final {
     std::optional<NoLink> why{}; // nothing is offered
 
     [[nodiscard]] bool Any() const noexcept { return same || !acts.empty(); }
+    [[nodiscard]] bool Has(const std::optional<LinkAct>& act) const;
 };
-[[nodiscard]] LinkOffer OfferOf(const Description& description, const Scene& scene, std::uint64_t from, std::uint64_t to);
+// instead: a link of the scene whose place the new one would take.
+[[nodiscard]] LinkOffer OfferOf(const Description& description, const Scene& scene, std::uint64_t from, std::uint64_t to, const Link* instead = nullptr);
 
 // What a change did beside what was asked.
 struct LinkNote final {
@@ -94,6 +98,10 @@ struct Linked final {
 // act: none for the same state. CannotConnect for what is not offered.
 [[nodiscard]] Result<Linked> Connected(const Description& description, const Scene& scene, std::uint64_t from, std::uint64_t to,
                                        const std::optional<LinkAct>& act);
+// The new one in the place of one that is there. What the author wrote a used thing to do stays but for that one: its
+// usual action does not come back beside it.
+[[nodiscard]] Result<Linked> Reconnected(const Description& description, const Scene& scene, const Link& instead, std::uint64_t from, std::uint64_t to,
+                                         const std::optional<LinkAct>& act);
 // at: Link::At. Unknown when there is no such link, CannotConnect when those of the thing cannot be read.
 [[nodiscard]] Result<Linked> Disconnected(const Description& description, const Scene& scene, std::uint64_t from, std::string_view at);
 // Without the thing and every link of it.

@@ -301,6 +301,12 @@ Result<LinkNote> Level::Connect(const std::uint64_t from, const std::uint64_t to
     return Take(std::move(*linked));
 }
 
+Result<LinkNote> Level::Reconnect(const Link& instead, const std::uint64_t from, const std::uint64_t to, const std::optional<LinkAct>& act) {
+    auto linked = Reconnected(project_->description, Objects(), instead, from, to, act);
+    if (!linked) return Base::Err(std::move(linked).error());
+    return Take(std::move(*linked));
+}
+
 Result<LinkNote> Level::Disconnect(const std::uint64_t from, const std::string_view at) {
     auto linked = Disconnected(project_->description, Objects(), from, at);
     if (!linked) return Base::Err(std::move(linked).error());

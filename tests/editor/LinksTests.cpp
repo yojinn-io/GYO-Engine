@@ -279,6 +279,39 @@ TEST_CASE("used, a thing goes on doing what it did, unless what is new takes its
     CHECK(Said(Cut(both, 3, "on.used[0]").scene) == "3 used[0]>5 raise");
 }
 
+TEST_CASE("a link in the place of another changes nothing but that one") {
+    const auto instead = [](const Scene& scene, const std::string& at, const std::uint64_t from, const std::uint64_t to, const std::optional<LinkAct>& act) {
+        const std::vector<Link> links = LinksOf(scene);
+        const auto old = std::ranges::find_if(links, [&](const Link& one) { return std::to_string(one.from) + " " + one.At() == at; });
+        REQUIRE(old != links.end());
+        CHECK(OfferOf(Other(), scene, from, to, &*old).Has(act));
+        return Need(Reconnected(Other(), scene, *old, from, to, act));
+    };
+    // Where it was, among those of its event. What the author took from a used thing does not come back.
+    const Scene scene = SceneOf({{1, "lamps", R"("on": {"used": [{"target": 5, "action": "raise"}, {"target": 2, "action": "blink"}]})"}, {2, "lamps"}, {3, "bells"},
+                                 {4, "gongs"}, {5, "gates"}, {6, "gates"}, {7, "lamps", R"("state": {"of": 2})"}, {8, "lamps"}});
+    Linked linked = instead(scene, "1 on.used[0]", 1, 6, LinkAct{"used", "raise"});
+    CHECK(Said(linked.scene) == "1 used[0]>6 raise, 1 used[1]>2 blink, 7 state>2");
+    CHECK(linked.note.usualBack.empty());
+    for (const std::uint64_t other : {2, 3, 4, 5, 6, 7, 8}) CHECK(linked.scene.Find(other) == scene.Find(other));
+    // To another event; from another thing, which goes on doing what it did; into the other kind of link and out of it.
+    CHECK(Said(instead(scene, "1 on.used[0]", 1, 5, LinkAct{"lit", "raise"}).scene) == "1 used[0]>2 blink, 1 lit[0]>5 raise, 7 state>2");
+    CHECK(Said(instead(scene, "1 on.used[0]", 3, 5, LinkAct{"used", "raise"}).scene) ==
+          "1 used[0]>2 blink, 3 used[0]>3 ring, 3 used[1]>5 raise, 7 state>2");
+    CHECK(Said(instead(scene, "1 on.used[1]", 1, 2, {}).scene) == "1 used[0]>5 raise, 1 state>2, 7 state>2");
+    CHECK(Said(instead(scene, "7 state", 7, 2, LinkAct{"dark", "put_out"}).scene) == "1 used[0]>5 raise, 1 used[1]>2 blink, 7 dark[0]>2 put_out");
+    CHECK(Said(instead(scene, "7 state", 7, 8, {}).scene) == "1 used[0]>5 raise, 1 used[1]>2 blink, 7 state>8");
+    // It is no hindrance to itself: only one can need someone, and that one is on its way.
+    const Scene only = SceneOf({{3, "bells", R"("on": {"used": [{"target": 4, "action": "strike"}]})"}, {4, "gongs"}, {9, "gongs"}, {5, "gates"}});
+    CHECK_FALSE(OfferOf(Other(), only, 3, 9).Any());
+    CHECK(Said(instead(only, "3 on.used[0]", 3, 9, LinkAct{"used", "strike"}).scene) == "3 used[0]>9 strike");
+    CHECK(Said(instead(only, "3 on.used[0]", 3, 5, LinkAct{"used", "raise"}).scene) == "3 used[0]>5 raise");
+    // Not one that is not there, nor to what it cannot be.
+    const Link gone{.from = 1, .to = 5, .act = LinkAct{"lit", "raise"}};
+    CHECK(Reconnected(Other(), scene, gone, 1, 6, LinkAct{"used", "raise"}).error().code == ErrorCode::Unknown);
+    CHECK(Reconnected(Other(), scene, LinksOf(scene).front(), 1, 6, {}).error().code == ErrorCode::CannotConnect);
+}
+
 TEST_CASE("one link is taken out by what the game calls it, and the others stay as they were") {
     const Scene scene = SceneOf({{1, "lamps", R"("state": {"of": 2}, "on": {"lit": [{"target": 5, "action": "raise"}, {"target": 5, "action": "raise"}, {"target": 9, "action": "x"}]}, "note": 1.50)"},
                                  {2, "lamps"}, {5, "gates"}});

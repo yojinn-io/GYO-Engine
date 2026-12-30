@@ -172,6 +172,9 @@ public:
         }
     }
 
+    // Another act for the same event, where the one was.
+    void Replace(const Link& link, const std::uint64_t target, const std::string_view action) { Write(link.from, link.At(), OneAct(target, action)); }
+
     void TakeOut(const Link& link) {
         Write(link.from, link.At(), std::nullopt);
         if (link.act) Tidy(link.from, link.act->event);
@@ -328,6 +331,28 @@ std::optional<NoLink> WhyNotAct(const Description& description, const Scene& sce
     return isTaken ? std::optional(NoLink::OneIsEnough) : std::nullopt;
 }
 
+std::optional<NoLink> WhyNot(const Description& description, const Scene& scene, const std::uint64_t from, const std::uint64_t to,
+                             const std::optional<LinkAct>& act) {
+    if (const auto never = WhyNever(description, scene, from, to)) return never;
+    return act ? WhyNotAct(description, scene, from, to, *act) : WhyNotSame(description, scene, from, to);
+}
+
+// With nothing else put right: another link takes its place.
+Scene Loosened(const Description& description, const Scene& scene, const Link& link) {
+    Changing changing(description, scene);
+    changing.Write(link.from, link.At(), std::nullopt);
+    return std::move(changing).Done().scene;
+}
+
+void Make(const Description& description, Changing& changing, const std::uint64_t from, const std::uint64_t to, const std::optional<LinkAct>& act) {
+    if (act) MakeAct(description, changing, from, to, *act);
+    else MakeSame(description, changing, from, to);
+}
+
+Error CannotConnect(const NoLink why, const std::uint64_t from, const std::uint64_t to) {
+    return Error::Make(ErrorCode::CannotConnect, Said(why), std::to_string(from) + " to " + std::to_string(to));
+}
+
 } // namespace
 
 std::string Link::At() const {
@@ -346,6 +371,14 @@ std::vector<Link> LinksOf(const Scene& scene) {
 
 bool CanRead(const SceneObject& object) { return ReadLinks(object).canRead; }
 
+std::vector<std::string> SilentEventsOf(const SceneObject& object) {
+    Written written = ReadLinks(object);
+    std::erase_if(written.events, [&](const std::string& event) {
+        return std::ranges::any_of(written.acts, [&](const Link& one) { return one.act->event == event; });
+    });
+    return std::move(written.events);
+}
+
 std::vector<std::uint64_t> GroupOf(const Description& description, const Scene& scene, const std::uint64_t id) {
     const Followed followed = FollowedIn(description, scene);
     const std::uint64_t end = EndOf(followed, id);
@@ -356,7 +389,10 @@ std::vector<std::uint64_t> GroupOf(const Description& description, const Scene& 
     return group;
 }
 
-LinkOffer OfferOf(const Description& description, const Scene& scene, const std::uint64_t from, const std::uint64_t to) {
+bool LinkOffer::Has(const std::optional<LinkAct>& act) const { return act ? std::ranges::find(acts, *act) != acts.end() : same; }
+
+LinkOffer OfferOf(const Description& description, const Scene& scene, const std::uint64_t from, const std::uint64_t to, const Link* const instead) {
+    if (instead != nullptr) return OfferOf(description, Loosened(description, scene, *instead), from, to);
     if (const auto never = WhyNever(description, scene, from, to)) return {.why = never};
     LinkOffer offer;
     const auto notSame = WhyNotSame(description, scene, from, to);
@@ -380,12 +416,29 @@ Result<Linked> Connected(const Description& description, const Scene& scene, con
     for (const std::uint64_t id : {from, to}) {
         if (!scene.Find(id)) return Base::Err(NoSuch(id));
     }
-    auto why = WhyNever(description, scene, from, to);
-    if (!why) why = act ? WhyNotAct(description, scene, from, to, *act) : WhyNotSame(description, scene, from, to);
-    if (why) return Base::Err(Error::Make(ErrorCode::CannotConnect, Said(*why), std::to_string(from) + " to " + std::to_string(to)));
+    if (const auto why = WhyNot(description, scene, from, to, act)) return Base::Err(CannotConnect(*why, from, to));
     Changing changing(description, scene);
-    if (act) MakeAct(description, changing, from, to, *act);
-    else MakeSame(description, changing, from, to);
+    Make(description, changing, from, to, act);
+    return std::move(changing).Done();
+}
+
+Result<Linked> Reconnected(const Description& description, const Scene& scene, const Link& instead, const std::uint64_t from, const std::uint64_t to,
+                           const std::optional<LinkAct>& act) {
+    for (const std::uint64_t id : {from, to}) {
+        if (!scene.Find(id)) return Base::Err(NoSuch(id));
+    }
+    const std::vector<Link> links = LinksOf(scene);
+    if (std::ranges::find(links, instead) == links.end()) {
+        return Base::Err(Error::Make(ErrorCode::Unknown, "there is no such link", detail::Join(std::to_string(instead.from), instead.At())));
+    }
+    if (const auto why = WhyNot(description, Loosened(description, scene, instead), from, to, act)) return Base::Err(CannotConnect(*why, from, to));
+    Changing changing(description, scene);
+    if (act && instead.act && from == instead.from && act->event == instead.act->event) {
+        changing.Replace(instead, to, act->action);
+    } else {
+        changing.TakeOut(instead);
+        Make(description, changing, from, to, act);
+    }
     return std::move(changing).Done();
 }
 
