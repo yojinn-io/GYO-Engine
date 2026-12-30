@@ -458,20 +458,21 @@ Base::Result<PlayerSave, SaveFailure> AbandonLastMatchInSave(const std::string& 
     });
 }
 
-std::string SaveText(const SaveFailure& failure) {
+std::string SaveText(const present::UiLines& lines, const SaveFailure& failure) {
+    using present::UiLine;
     switch (failure.code) {
-    case SaveFailureCode::NoDirectory: return "保存先がありません";
-    case SaveFailureCode::ReadFailed: return "記録を読めません（" + failure.detail + "）";
-    case SaveFailureCode::BadSave: return "記録の形式が違います（" + failure.detail + "）";
-    case SaveFailureCode::WriteFailed: return "記録を書けません（" + failure.detail + "）";
-    case SaveFailureCode::Unsettled: return "前の対戦の持ち物がまだ確定していません。ゲームを起動し直してください";
+    case SaveFailureCode::NoDirectory: return present::Tell(lines, UiLine::SaveNoDirectory);
+    case SaveFailureCode::ReadFailed: return present::Tell(lines, UiLine::SaveUnreadable, {{"detail", failure.detail}});
+    case SaveFailureCode::BadSave: return present::Tell(lines, UiLine::SaveBad, {{"detail", failure.detail}});
+    case SaveFailureCode::WriteFailed: return present::Tell(lines, UiLine::SaveUnwritable, {{"detail", failure.detail}});
+    case SaveFailureCode::Unsettled: return present::Tell(lines, UiLine::StashUnsettled);
     }
     return failure.message;
 }
 
 void LogSaveFailure(const std::string_view what, const SaveFailure& failure) {
     GYO::Engine::Base::Log(GYO::Engine::Base::LogLevel::Warning, GYO_GAME_ID,
-                           "the save was not written (" + std::string(what) + "): " + SaveText(failure));
+                           "the save was not written (" + std::string(what) + "): " + GYO::Engine::Base::Describe(failure));
 }
 
 } // namespace object_fps_pvp::client
