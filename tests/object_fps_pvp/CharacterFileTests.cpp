@@ -148,7 +148,7 @@ TEST_CASE("PvP characters: what a character file of the players' kind and of ano
         std::string why;
     };
     const std::vector<Refused> refused{
-        {true, {{"version", "13"}}, "unsupported version"},
+        {true, {{"version", "14"}}, "unsupported version"},
         {true, {{"version", "16"}}, "unsupported version"},
         {true, {{"body", ""}}, "missing member body"},
         {true, {{"movement", ""}}, "missing member movement"},
