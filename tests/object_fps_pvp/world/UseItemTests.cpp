@@ -8,6 +8,7 @@
 #include "object_fps_pvp/world/Effects.hpp"
 #include "object_fps_pvp/world/UseItems.hpp"
 
+#include <algorithm>
 #include <functional>
 #include <map>
 #include <memory>
@@ -454,4 +455,264 @@ TEST_CASE("world: use: a Client's own use, and what it leaves, is the Match's in
     session.Frames(static_cast<int>(Ticks(1.0)) + 60);
     REQUIRE(match.Get<PW::BodyEffects>(one)->list.size() == 1U);
     CHECK_MESSAGE(*own.Get<PW::BodyEffects>(one) == *match.Get<PW::BodyEffects>(one), "[pvp-use-net] given");
+}
+
+// ---- Q (pvp-effects-round1 declaration 4.6)
+
+namespace {
+
+// After the backpack are two more pockets.
+constexpr std::uint32_t kQuick = kBackpack + 3;
+
+// Content's, the player with two slots of the kind quick after its others; what is used goes in them, in the pockets and in packs.
+std::shared_ptr<PW::GameContent> QuickContent() {
+    auto content = Content();
+    std::vector<sim::EquipmentSlot>& slots = content->characters.kinds[content->characters.player].equipmentSlots;
+    REQUIRE(slots.size() == kQuick - 1);
+    slots.push_back({"quick", "quick"});
+    slots.push_back({"quick_2", "quick"});
+    for (sim::ItemDefinition& item : content->items) {
+        if (item.take) item.slots = {"quick", "pocket", "pack"};
+    }
+    return content;
+}
+
+struct QuickMatch : UseMatch {
+    explicit QuickMatch(const std::vector<PW::CarriedItem>& list, std::shared_ptr<const PW::GameContent> content = QuickContent()) : UseMatch(list, std::move(content)) {
+        bandage = InSlot(player, kQuick);
+    }
+    // Q for one step.
+    void Quick() {
+        Press(PW::kPressQuickUse);
+        Run(1);
+        Release(player);
+    }
+    // How many of an item the player carries, wherever.
+    std::uint32_t Carried(const std::string& id) { return CarriedOf(World(), player, id); }
+    static std::uint32_t CarriedOf(K::World& world, const K::EntityId of, const std::string& id) {
+        const PW::GameRules& rules = *world.Resource<PW::GameRules>();
+        const PW::ItemTree tree = PW::ItemTree::OfPlayer(rules, world, world, world, of);
+        std::uint32_t count = 0;
+        for (const PW::HeldEntry& entry : tree.Entries()) {
+            if (entry.item.definition == *PW::FindItem(rules, id)) count += *entry.count;
+        }
+        return count;
+    }
+};
+
+} // namespace
+
+TEST_CASE("world: quick: Q uses the item in the first quick slot; Q again ends it for nothing") {
+    QuickMatch match({Entry("nailer_v2", "primary", 1, 0), Entry("nail_ammo", "pocket_1", 0, 60), Entry("bandage", "quick", 0, 2), Entry("syrup", "quick_2", 0, 1)});
+    match.Press(PW::kPressReload);
+    match.Run(2);
+    match.Release(match.player);
+    REQUIRE_MESSAGE(match.Timing(match.player).reloadEndTick != 0U, "the premise: it reloads");
+    match.Quick();
+    const PW::ItemUse use = match.Using();
+    CHECK_MESSAGE((use.item == match.bandage && use.startTick == match.Now() && use.endTick == use.startTick + Ticks(3.0)), "[pvp-quick-first]");
+    CHECK_MESSAGE(match.Timing(match.player).reloadEndTick == 0U, "[pvp-quick-first] the reload stops");
+    match.Run(6);
+    CHECK_MESSAGE(match.Using() == use, "[pvp-quick-first] one press");
+    match.Quick();
+    CHECK_MESSAGE(!match.Using().Using(), "[pvp-quick-again] ends it");
+    CHECK_MESSAGE(match.Hand().readyTick == match.Now() + Ticks(match.RulesIn(kPrimary).drawSeconds), "[pvp-quick-again] the weapon taken out");
+    match.Quick();
+    CHECK_MESSAGE(!match.Using().Using(), "[pvp-quick-busy] not while it is taken out");
+    match.RunTo(use.endTick + 4);
+    CHECK_MESSAGE((match.CountOf(match.bandage) == 2U && match.Hp() == 50'000U), "[pvp-quick-again] none used");
+
+    // One begun by a request ends the same.
+    match.Begin(match.InSlot(match.player, kQuick + 1));
+    match.Quick();
+    CHECK_MESSAGE((!match.Using().Using() && match.Carried("syrup") == 1U), "[pvp-quick-again] whichever it is");
+    match.RunTo(match.Hand().readyTick);
+    // In the very step it is over: over, and no other begun.
+    match.Quick();
+    const std::uint64_t end = match.Using().endTick;
+    match.RunTo(end - 1);
+    match.Quick();
+    CHECK_MESSAGE((match.Now() == end && match.CountOf(match.bandage) == 1U && match.Hp() == 70'000U && !match.Using().Using()), "[pvp-quick-over]");
+}
+
+TEST_CASE("world: quick: Q does nothing with no quick slot, nothing in it, or an item of no use now") {
+    const auto nothing = [](UseMatch& match, const std::string& what) {
+        const PW::ActiveItem hand = match.Hand();
+        match.Press(PW::kPressQuickUse);
+        match.Run(1);
+        match.Release(match.player);
+        CHECK_MESSAGE((!match.Using().Using() && match.Hand() == hand), "[pvp-quick-none] " << what);
+    };
+    UseMatch without;
+    nothing(without, "no such slot");
+    // The second quick slot is not Q's.
+    QuickMatch empty({Entry("nailer_v2", "primary", 5, 0), Entry("bandage", "quick_2", 0, 2)});
+    nothing(empty, "nothing in it");
+    QuickMatch full({Entry("nailer_v2", "primary", 5, 0), Entry("bandage", "quick", 0, 2)});
+    full.SetHp(100'000);
+    nothing(full, "HP full");
+}
+
+TEST_CASE("world: quick: the last of the stack used up, the next of the same comes: the pockets', then the pack's, in slot order; no more, none") {
+    QuickMatch match({Entry("nailer_v2", "primary", 5, 0), Entry("pack_basic", "backpack", 0, 0), Entry("bandage", "quick", 0, 1), Entry("syrup", "pocket_1", 0, 1),
+                      Entry("bandage", "pocket_3", 0, 1), Entry("bandage", "pocket_4", 0, 1)});
+    const K::EntityId pack = match.InSlot(match.player, kBackpack);
+    const std::uint32_t bandages = match.World().Get<PW::Item>(match.bandage)->definition;
+    const K::EntityId packed = match.Put(bandages, pack, 1, 1);
+    const std::vector<K::EntityId> next{match.InSlot(match.player, kPocket1 + 2), match.InSlot(match.player, kPocket1 + 3), packed};
+    match.Run(1);
+    std::uint32_t carried = match.Carried("bandage");
+    REQUIRE(carried == 4U);
+    const auto useUp = [&] {
+        match.SetHp(10'000);
+        match.RunTo(std::max(match.Now(), match.Hand().readyTick));
+        match.Quick();
+        REQUIRE(match.Using().Using());
+        match.RunTo(match.Using().endTick);
+        CHECK_MESSAGE(match.Carried("bandage") == --carried, "[pvp-quick-refill] one less");
+    };
+    for (const K::EntityId stack : next) {
+        useUp();
+        CHECK_MESSAGE(match.InSlot(match.player, kQuick) == stack, "[pvp-quick-refill] in the order, in that step");
+    }
+    useUp();
+    match.Run(3);
+    CHECK_MESSAGE((match.InSlot(match.player, kQuick) == 0U && match.Carried("bandage") == 0U), "[pvp-quick-refill] none left");
+    CHECK_MESSAGE(match.InSlot(match.player, kPocket1) != 0U, "[pvp-quick-refill] another item is no next");
+}
+
+TEST_CASE("world: quick: only the quick slot's own stack used up is followed, and what the player puts there itself stays") {
+    const std::vector<PW::CarriedItem> list{Entry("nailer_v2", "primary", 5, 0), Entry("bandage", "quick", 0, 1), Entry("bandage", "pocket_1", 0, 2), Entry("syrup", "pocket_2", 0, 1),
+                                            Entry("syrup", "pocket_3", 0, 1)};
+    const auto put = [](QuickMatch& match, const PW::ItemOp& op) { match.World().ResourceMut<PW::ItemInbox>()->Put(PW::ItemAsked{match.World().Get<PW::Owner>(match.player)->userId, 0, ++match.number, op}); };
+    SUBCASE("moved away") {
+        QuickMatch match(list);
+        REQUIRE(!match.Ask(match.player, Move(match.bandage, match.player, kFreePocket)).refused);
+        CHECK_MESSAGE((match.InSlot(match.player, kQuick) == 0U && match.Carried("bandage") == 3U), "[pvp-quick-kept]");
+    }
+    SUBCASE("dropped") {
+        QuickMatch match(list);
+        REQUIRE(!match.Ask(match.player, Drop(match.bandage)).refused);
+        CHECK_MESSAGE((match.InSlot(match.player, kQuick) == 0U && match.Carried("bandage") == 2U), "[pvp-quick-kept]");
+    }
+    SUBCASE("joined to others") {
+        QuickMatch match(list);
+        REQUIRE(!match.Ask(match.player, Move(match.bandage, match.player, kPocket1)).refused);
+        CHECK_MESSAGE((match.InSlot(match.player, kQuick) == 0U && match.Carried("bandage") == 3U), "[pvp-quick-kept]");
+    }
+    SUBCASE("a stack elsewhere used up") {
+        QuickMatch match(list);
+        REQUIRE(!match.Ask(match.player, Move(match.bandage, match.player, kFreePocket)).refused);
+        const K::EntityId other = match.InSlot(match.player, kPocket1 + 2);
+        match.RunTo(match.Begin(match.InSlot(match.player, kPocket1 + 1)).endTick);
+        match.Run(3);
+        REQUIRE(match.Carried("syrup") == 1U);
+        CHECK_MESSAGE(match.InSlot(match.player, kQuick) == 0U, "[pvp-quick-kept]");
+        CHECK_MESSAGE((match.InSlot(match.player, kPocket1 + 1) == 0U && match.InSlot(match.player, kPocket1 + 2) == other), "[pvp-quick-kept] a pocket is not filled");
+    }
+    SUBCASE("another put there in the same step") {
+        QuickMatch match(list);
+        match.Quick();
+        match.RunTo(match.Using().endTick - 1);
+        const K::EntityId syrup = match.InSlot(match.player, kPocket1 + 1);
+        const K::EntityId next = match.InSlot(match.player, kPocket1);
+        put(match, Move(syrup, match.player, kQuick));
+        match.Run(1);
+        REQUIRE(match.Carried("bandage") == 2U);
+        CHECK_MESSAGE(match.InSlot(match.player, kQuick) == syrup, "[pvp-quick-kept]");
+        // Filled before the player's own move, the slot would end the same, but the next stack would have been moved.
+        CHECK_MESSAGE(match.InSlot(match.player, kPocket1) == next, "[pvp-quick-kept] the next stays where it was");
+    }
+}
+
+TEST_CASE("world: quick: a player that dies as its last is used up gets no other: what it carried is its corpse's") {
+    QuickMatch match({Entry("nailer_v2", "primary", 5, 0), Entry("bandage", "quick", 0, 1), Entry("bandage", "pocket_1", 0, 2)});
+    const K::EntityId next = match.InSlot(match.player, kPocket1);
+    match.SetHp(5'000);
+    match.Quick();
+    const std::uint64_t end = match.Using().endTick;
+    // 20 HP come back, 30 go in the same step.
+    match.RunTo(end - Ticks(2.0));
+    match.Give(kPoison, match.Now());
+    match.RunTo(end);
+    REQUIRE_MESSAGE((match.Combat(match.player).life != sim::LifeState::Alive && match.World().Get<PW::Item>(match.bandage) == nullptr), "the premise: used up, and dead");
+    CHECK_MESSAGE(match.InSlot(match.player, kQuick) == 0U, "[pvp-quick-dead]");
+    const PW::ItemIn* in = match.World().Get<PW::ItemIn>(next);
+    CHECK_MESSAGE((in != nullptr && in->slot == kPocket1), "[pvp-quick-dead] where it was, the corpse's or its own");
+}
+
+// J15: a press the Match never has in time.
+TEST_CASE("world: quick: a Q the Match does not get begins nothing there; the Client's own use goes back, the item kept") {
+    Session session(1, 4, 0, QuickContent(), {}, 60, std::nullopt, QuickContent(), Survival(), {},
+                    {{1, {Entry("nailer_v2", "primary", 5, 0), Entry("bandage", "quick", 0, 2)}}}, &WithItemDriver, {}, {.fixedDelaySteps = 3});
+    PW::PlayerInput input;
+    input.present = 1;
+    session.Frames(150, {input});
+    K::World& match = session.Match();
+    K::World& own = session.Client(0);
+    const K::EntityId one = PlayerOf(match, 1);
+    match.GetMut<PW::PlayerCombat>(one)->hp = 50'000;
+    session.Frames(30, {input});
+    // The link stands still from the press on, for longer than the Client is ahead.
+    PW::PlayerInput press = input;
+    press.Press(PW::kPressQuickUse, true);
+    bool began = false;
+    for (int frame = 0; frame < 25; ++frame) {
+        const auto target = static_cast<std::uint32_t>(TickOf(own) + 1);
+        N::LocalInput<PW::PlayerInput>(own)->Set(target, frame == 0 ? press : input, N::ViewTime{target, 0});
+        REQUIRE(static_cast<bool>(session.match->RunFrame()));
+        REQUIRE(static_cast<bool>(session.clients[0]->RunFrame()));
+        *session.clock += Ms(16);
+        began = began || own.Get<PW::ItemUse>(one)->Using();
+        CHECK_FALSE_MESSAGE(match.Get<PW::ItemUse>(one)->Using(), "[pvp-quick-lost]");
+    }
+    REQUIRE_MESSAGE(began, "the premise: the Client begins it at once");
+    for (int frame = 0; frame < 120; ++frame) {
+        session.Frame({input});
+        CHECK_FALSE_MESSAGE(match.Get<PW::ItemUse>(one)->Using(), "[pvp-quick-lost]");
+    }
+    CHECK_MESSAGE(!own.Get<PW::ItemUse>(one)->Using(), "[pvp-quick-lost] goes back");
+    CHECK_MESSAGE((QuickMatch::CarriedOf(own, one, "bandage") == 2U && own.Get<PW::PlayerCombat>(one)->hp == 50'000U), "[pvp-quick-lost] the item kept");
+    CHECK_MESSAGE(*own.Get<PW::ActiveItem>(one) == *match.Get<PW::ActiveItem>(one), "[pvp-quick-lost] the weapon as the Match's");
+}
+
+// J15: the fists are out in 0.1 s, sooner than the next stack comes over 160 ms there and back.
+TEST_CASE("world: quick: empty-handed, Q again right after the last was used up: both ends agree in the end, one used a time") {
+    Session session(1, 4, 0, QuickContent(), {}, 60, std::nullopt, QuickContent(), Survival(), {},
+                    {{1, {Entry("bandage", "quick", 0, 1), Entry("bandage", "pocket_2", 0, 3)}}}, &WithItemDriver, {}, {.fixedDelaySteps = 5});
+    PW::PlayerInput input;
+    input.present = 1;
+    session.Frames(150, {input});
+    K::World& match = session.Match();
+    K::World& own = session.Client(0);
+    const K::EntityId one = PlayerOf(match, 1);
+    match.GetMut<PW::PlayerCombat>(one)->hp = 20'000;
+    session.Frames(30, {input});
+    PW::PlayerInput press = input;
+    press.Press(PW::kPressQuickUse, true);
+    session.Frame({press});
+    REQUIRE(own.Get<PW::ItemUse>(one)->Using());
+    const K::EntityId next = PW::ItemInSlot(match, one, kPocket1 + 1);
+    const auto until = [&](const auto& done) {
+        for (int frame = 0; frame < 300 && !done(); ++frame) session.Frame({input});
+        REQUIRE(done());
+    };
+    until([&] { return !own.Get<PW::ItemUse>(one)->Using(); });
+    until([&] { return own.Get<PW::ActiveItem>(one)->Ready(TickOf(own) + 1); });
+    session.Frame({press});
+    const std::uint64_t pressed = TickOf(own);
+    CHECK_MESSAGE(!own.Get<PW::ItemUse>(one)->Using(), "[pvp-quick-early] its own stack is at 0 still");
+    // The Match had the next already: it begins at the press, and the Client, told of it, from there too.
+    until([&] { return match.Get<PW::ItemUse>(one)->Using() && own.Get<PW::ItemUse>(one)->Using(); });
+    session.Frames(30, {input});
+    for (K::World* end : {&match, &own}) {
+        CHECK_MESSAGE((end->Get<PW::ItemUse>(one)->startTick == pressed && end->Get<PW::ItemUse>(one)->item == next), "[pvp-quick-early] of the next stack");
+    }
+    session.Frames(static_cast<int>(Ticks(3.0)) + 60, {input});
+    for (K::World* end : {&match, &own}) {
+        CHECK_MESSAGE(!end->Get<PW::ItemUse>(one)->Using(), "[pvp-quick-early]");
+        CHECK_MESSAGE((QuickMatch::CarriedOf(*end, one, "bandage") == 2U && end->Get<PW::PlayerCombat>(one)->hp == 60'000U), "[pvp-quick-early] two used, for 40 HP");
+        CHECK_MESSAGE(PW::ItemInSlot(*end, one, kQuick) != 0U, "[pvp-quick-early] the next in the slot");
+    }
+    CHECK_MESSAGE(*own.Get<PW::ActiveItem>(one) == *match.Get<PW::ActiveItem>(one), "[pvp-quick-early]");
 }

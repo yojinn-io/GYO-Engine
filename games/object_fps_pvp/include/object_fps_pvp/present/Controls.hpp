@@ -44,6 +44,7 @@ struct ControlsFrame final {
     bool interact = false;
     bool pickUp = false;  // the interaction key held long enough (InteractHold)
     bool drop = false;  // the item in hand to the ground (inventory-i4-move declaration 4.7)
+    bool quickUse = false;  // the item in the quick slot used, or the use under way ended
     // The equipment slot a number key asks for this frame (1 to 9; 0: none).
     std::uint8_t select = 0;
     // Held.
@@ -82,6 +83,7 @@ struct StepInput final {
     bool reload = false;
     bool interact = false;
     bool pickUp = false;
+    bool quickUse = false;
     // Not a PlayerInput's press: the Client asks the authority to drop the item in hand (an ItemRequest).
     bool drop = false;
     // The holster key was held long enough (ControlsSettings) since the last step took the presses.
@@ -104,11 +106,11 @@ struct StepInput final {
     // Not the player's: the presses of E at something to search so far (this step's too), for the Client's own answer; not sent.
     std::uint32_t searchesAsked = 0;
 
-    // The presses (jump, fire, reload, interact, pickUp, drop, holster, select) each go to one step only; these are the one list of them.
+    // The presses (jump, fire, reload, interact, pickUp, quickUse, drop, holster, select) each go to one step only; these are the one list of them.
     // ClearPresses: none pressed. AddPresses: the presses of a newer input added to these (a press is not lost; the
     // newer select wins, none keeps this one's).
     void ClearPresses() noexcept {
-        jump = fire = reload = interact = pickUp = drop = holster = false;
+        jump = fire = reload = interact = pickUp = quickUse = drop = holster = false;
         select = 0;
     }
     void AddPresses(const StepInput& newer) noexcept {
@@ -117,6 +119,7 @@ struct StepInput final {
         reload = reload || newer.reload;
         interact = interact || newer.interact;
         pickUp = pickUp || newer.pickUp;
+        quickUse = quickUse || newer.quickUse;
         drop = drop || newer.drop;
         holster = holster || newer.holster;
         if (newer.select != 0) select = newer.select;

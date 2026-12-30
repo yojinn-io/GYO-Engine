@@ -138,6 +138,10 @@ struct PickupPlan final {
 [[nodiscard]] PickupPlan PlanPickup(const ItemTree& tree, K::EntityId id, const Item& item, std::optional<std::uint32_t> count,
                                     std::uint32_t height);
 
+// What comes into a slot of the root emptied of a definition's last: the first other stack of it, whole, in the places'
+// order (none: the slot has an item again, or the tree holds no more of it).
+[[nodiscard]] std::optional<PlaceItem> PlanRefill(const ItemTree& tree, std::uint32_t slot, std::uint32_t definition);
+
 // What a request does: its effects in order (none: the item is there already; more than one: a Stow's stacks added to,
 // then the slot the rest goes into), the trees the item comes from and goes into, and left (the count that did not go).
 struct MovePlan final {
