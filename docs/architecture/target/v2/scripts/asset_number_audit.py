@@ -283,8 +283,8 @@ HAND = rows([-0.021719, 0.982384, -0.185608, -0.745938], [0.04675, -0.18445, -0.
 def orders():
     v = "weapons/{}/viewmodel/animations/{}.fbx"
     out = {
-        "weapons/patchwood_ak/world/models/Patchwood_AK_TPS.fbx": (about_z(-90), {"grip": ("Patchwood AK", (0, 0.0175, -0.045), FRONT, UP), "muzzle": ("Patchwood AK", (0, -0.6341, 0.0997), FRONT, UP)}),
-        "weapons/nailer_v2/world/models/Nailer_TPS.fbx": (about_z(0, 0.34881249), {"grip": ("Nailer2_World_LOD0", (0, 0.104, 0.115), FRONT, UP), "muzzle": ("Nailer2_World_LOD0", (0, -0.156, 0.269), FRONT, UP)}),
+        "weapons/patchwood_ak/world/models/Patchwood_AK_TPS.fbx": (about_z(-90), {"grip": ("Patchwood AK", (0, 0.0175, -0.055), FRONT, UP), "muzzle": ("Patchwood AK", (0, -0.6341, 0.0997), FRONT, UP)}),
+        "weapons/nailer_v2/world/models/Nailer_TPS.fbx": (about_z(0, 0.34881249), {"grip": ("Nailer2_World_LOD0", (0.0072, 0.0934, 0.1387), FRONT, UP), "muzzle": ("Nailer2_World_LOD0", (0, -0.156, 0.269), FRONT, UP)}),
         "weapons/patchwood_ak/viewmodel/models/Patchwood_AK_FPS.fbx": (SAME, {"grip": ("Patchwood AK", (-0.0175, 0, -0.045), RIGHT, UP), "muzzle": ("Patchwood AK", (0.6341, 0, 0.0997), RIGHT, UP)}),
         "weapons/nailer_v2/viewmodel/models/Nailer_FPS.fbx": (SAME, {"grip": ("main_j", None, None, None), "muzzle": ("main_j", None, None, None)}),
         "characters/player/arms/models/Arms.fbx": (SAME, {}),
