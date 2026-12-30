@@ -583,6 +583,20 @@ TEST_CASE("world: check: a quest after none, or after itself round a ring, is sa
     Same(Problems(waits), {QuestPath("first") + " name"}, "the one that is wrong");
     Same(Unread(waits), {QuestPath("second") + " < " + QuestPath("first")}, "the one after it waits, and the next has all it names");
     Same(waits.checked, {kQuestIndex, QuestPath("first"), QuestPath("third")}, "the rest is read");
+    // What can be changed here is said, though another of its quests waits.
+    const PW::ContentRead both = quests.Read({{"first"}, {"second", R"(["first", "gone", "second"])"}, {"third", R"(["first", "third"])"}}, {"first"});
+    Same(Problems(both), {QuestPath("first") + " name", QuestPath("second") + " after[1]", QuestPath("third") + " after[1]"}, "one that waits and is wrong");
+    REQUIRE((both.problems.size() == 3U && both.problems[1].what.message));
+    CHECK_MESSAGE(both.problems[1].what.message->ja == "その依頼はありません", "[pvp-quest-check] the words of no quest");
+    Same(Unread(both), {}, "one that is wrong does not wait too");
+    // A file whose id is not known may be any quest that is not found.
+    std::vector<PW::ReplacedFile> unknown{{kQuestIndex, R"({"version": 1, "quests": ["first/quest.json", "second/quest.json"]})"},
+                                          {QuestPath("first"), "{"}, CheckedQuests::File({"second", R"(["gone"])"})};
+    Same(Unread(quests.content.Read(unknown)), {QuestPath("second") + " < " + QuestPath("first")}, "a file that is no JSON");
+    unknown.erase(unknown.begin() + 1);
+    const PW::ContentRead absent = quests.content.Read(unknown);
+    Same(Problems(absent), {std::string(kQuestIndex) + " quests[0]"}, "a file that is not there");
+    Same(Unread(absent), {QuestPath("second") + " < " + kQuestIndex}, "a file that is not there");
 }
 
 TEST_CASE("world: check: a quest's line id with another text is said of the quest: the items and the merchants are read before") {

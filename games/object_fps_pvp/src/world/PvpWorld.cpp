@@ -2666,8 +2666,8 @@ void ReadScenes(ContentReading& reading, const std::vector<std::string>& list, c
     }
 }
 
-// Everything a World is made with. clients: the merchants and the quests too, which the Client alone reads. False: the reading stopped.
-bool ReadAll(ContentReading& reading, const bool clients, std::vector<std::string>& list, GameContent& content) {
+// Everything a World is made with. withClientContent: the merchants and the quests too, which the Client alone reads. False: the reading stopped.
+bool ReadAll(ContentReading& reading, const bool withClientContent, std::vector<std::string>& list, GameContent& content) {
     // The arenas first: they name the scenes. The weapons before the characters: each weapon's third_person names an
     // equipment of the players' profile.
     sim::LineTexts lines;
@@ -2679,7 +2679,7 @@ bool ReadAll(ContentReading& reading, const bool clients, std::vector<std::strin
     const ItemTables items{content.weapons, content.items};
     LootTablesRead loot = ReadLootTables(reading, items);
     content.loot = std::move(loot.tables);
-    if (clients) {
+    if (withClientContent) {
         (void)ReadMerchants(reading, items, lines);
         (void)ReadQuests(reading, items, lines);
     }
@@ -2700,11 +2700,11 @@ bool ReadAll(ContentReading& reading, const bool clients, std::vector<std::strin
     return true;
 }
 
-ContentRead ReadContent(ContentReading&& reading, const std::vector<SceneKind>& kinds, const bool clients) {
+ContentRead ReadContent(ContentReading&& reading, const std::vector<SceneKind>& kinds, const bool withClientContent) {
     GameContent content;
     content.kinds = kinds;
     std::vector<std::string> list;
-    (void)ReadAll(reading, clients, list, content);
+    (void)ReadAll(reading, withClientContent, list, content);
     std::optional<std::set<std::string>> scenes;
     if (!list.empty() && content.arenas.size() == list.size()) {
         scenes.emplace();

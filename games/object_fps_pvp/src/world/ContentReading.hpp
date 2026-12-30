@@ -72,6 +72,10 @@ private:
 };
 
 [[nodiscard]] const std::string& IndexOf(const data::ContentList& list);
+// The files of a list that has each in a folder of its own ("outfitter/merchant.json"), as ContentReading::List takes
+// them: member is its array, noun what one of them is ("merchant"). A list of none is wrong: the editor makes a new one
+// only of another.
+[[nodiscard]] std::optional<std::vector<std::string>> ParseFolders(std::string_view text, const std::string& member, const std::string& noun, std::string& error);
 
 // lines, of each of these: the lines of the content read before, which its own are held against and join.
 
@@ -105,6 +109,8 @@ struct MonsterSpawnsRead final {
                                                                  std::span<const UnreadRecord> unreadLoot, std::string& error);
 // merchants/merchants.json and the merchants it lists: each of them, whatever the others are.
 [[nodiscard]] MerchantContent ReadMerchants(ContentReading& reading, const ItemTables& tables, sim::LineTexts& lines);
+// Every line a merchant says; what is wrong with the first that has another text already.
+[[nodiscard]] std::optional<data::Refusal> AddLines(sim::LineTexts& lines, const Merchant& merchant);
 // quests/quests.json and the quests it lists: each of them, whatever the others are. One that comes after a quest that
 // does not read waits for it.
 [[nodiscard]] QuestContent ReadQuests(ContentReading& reading, const ItemTables& tables, sim::LineTexts& lines);

@@ -99,24 +99,6 @@ std::optional<Quest> ReadQuest(const std::string_view text, const ItemTables& ta
     });
 }
 
-std::optional<std::vector<std::string>> ParseQuestList(const std::string_view text, std::string& error) {
-    data::Refusal refusal;
-    auto list = data::ReadOrRefuse(refusal, [&] {
-        const auto document = data::ParseDocument(text);
-        const auto json = data::AsObject(document.Root(), "the quest list");
-        data::OnlyMembers(json, {"version", "quests"}, "the quest list");
-        if (data::Integer(data::Member(json, "version"), "version") != 1) throw std::runtime_error("unsupported version");
-        const auto files = data::Member(json, "quests").AsArray();
-        if (!files) throw std::runtime_error("quests is not an array");
-        std::vector<std::string> names;
-        for (const auto file : *files) names.push_back(data::ContentPath(file, "a quest file"));
-        if (names.empty()) throw std::runtime_error("the list names no quest");
-        return names;
-    });
-    error = std::move(refusal.detail);
-    return list;
-}
-
 // Whether the quest id is the quest from, or comes before it, near or far.
 bool ComesBefore(const QuestContent& content, const std::string& id, const std::string& from) {
     std::vector<std::string> before{from};  // grows as it is walked
@@ -131,18 +113,27 @@ bool ComesBefore(const QuestContent& content, const std::string& id, const std::
     return false;
 }
 
-// Throws for the first of the quest's after that is no quest, or that comes after the quest itself.
+// Throws for the first of the quest's after that is no quest, or that comes after the quest itself; for one that is in a
+// file that does not read, only when there is nothing the author can change here.
 void CheckAfter(const QuestContent& content, const std::vector<UnreadRecord>& unread, const Quest& quest) {
     const auto at = [](const std::size_t i) { return "after[" + std::to_string(i) + "]"; };
+    std::optional<data::NotRead> waits;
     for (std::size_t i = 0; i < quest.after.size(); ++i) {
         if (content.Find(quest.after[i]) != nullptr) continue;
-        data::RefusingAt(at(i), [&] { RefuseName(unread, quest.after[i], at(i) + " '" + quest.after[i] + "' is no quest's id"); });
+        try {
+            RefuseName(unread, quest.after[i], at(i) + " '" + quest.after[i] + "' is no quest's id");
+        } catch (const data::NotRead& stopped) {
+            if (!waits) waits = stopped;
+        } catch (const std::runtime_error& missing) {
+            throw data::FieldRefused(at(i), missing.what(), data::Words{"その依頼はありません", "There is no such quest"});
+        }
     }
     for (std::size_t i = 0; i < quest.after.size(); ++i) {
         if (!ComesBefore(content, quest.id, quest.after[i])) continue;
         throw data::FieldRefused(at(i), at(i) + " goes round to the quest itself: it could never be accepted",
                                  data::Words{"この依頼に戻ってきます。これでは受けられません", "It comes back to this quest, which could never be accepted"});
     }
+    if (waits) throw *waits;
 }
 
 } // namespace
@@ -171,7 +162,8 @@ QuestContent ReadQuests(ContentReading& reading, const ItemTables& tables, sim::
     QuestContent content;
     std::vector<std::pair<std::size_t, std::string>> right;  // so far: the place in the content, the file
     std::vector<UnreadRecord> unread;
-    const auto files = reading.List(QuestList(), ParseQuestList);
+    const auto files = reading.List(
+        QuestList(), [](const std::string_view text, std::string& error) { return ParseFolders(text, "quests", "quest", error); });
     for (const ContentReading::File& file : files.value_or(std::vector<ContentReading::File>{})) {
         if (!file.text) {
             unread.push_back({.id = {}, .because = IndexOf(QuestList())});
@@ -218,10 +210,7 @@ QuestContent ReadQuests(ContentReading& reading, const ItemTables& tables, sim::
 std::optional<QuestContent> LoadQuests(const std::string& root, const GameContent& game, const MerchantContent& merchants, std::string& error) {
     ContentReading reading(root);
     sim::LineTexts lines = LinesOf(game);
-    for (const Merchant& merchant : merchants.merchants) {
-        (void)lines.Add(merchant.greeting.line, merchant.greeting.text, "greeting");
-        (void)lines.Add(merchant.noRoom.line, merchant.noRoom.text, "no_room");
-    }
+    for (const Merchant& merchant : merchants.merchants) (void)AddLines(lines, merchant);
     QuestContent content = ReadQuests(reading, ItemTables{game.weapons, game.items}, lines);
     const std::vector<ContentProblem>& problems = reading.Result().problems;
     error = problems.empty() ? std::string() : problems.front().error;

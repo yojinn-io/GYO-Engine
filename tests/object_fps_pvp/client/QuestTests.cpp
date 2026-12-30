@@ -272,7 +272,7 @@ TEST_CASE("client: quests: a file that may not be read is not, its error naming 
         folder.Write("again.json", again.Text());
         folder.Refused("again.json", "another quest has the id 'a'");
     }
-    SUBCASE("a line id with another text: in an item, in a merchant, in another quest") {
+    SUBCASE("a line id with another text: in an item, in a merchant, in the quest itself, in another") {
         folder.Write("quests.json", R"({"version": 1, "quests": ["a.json"]})");
         for (const char* taken : {"item.nail_ammo.name", "outfitter.greeting", "quest.supplies.text"}) {
             QuestText text;
@@ -280,6 +280,12 @@ TEST_CASE("client: quests: a file that may not be read is not, its error naming 
             folder.Write("a.json", text.Text());
             folder.Refused("a.json", taken);
         }
+        folder.WriteAfter({{"a", "[]"}, {"b", "[]"}});
+        QuestText other;
+        other.id = "b";
+        other.name = R"({"line": "quest.supplies.name", "text": "Others"})";
+        folder.Write("b.json", other.Text());
+        folder.Refused("b.json", "quest.supplies.name");
     }
 }
 

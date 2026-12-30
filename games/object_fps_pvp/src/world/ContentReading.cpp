@@ -32,6 +32,25 @@ std::string IndexFor(const std::string& path) {
 
 const std::string& IndexOf(const data::ContentList& list) { return std::get<data::ListedFiles>(list.source).index; }
 
+std::optional<std::vector<std::string>> ParseFolders(const std::string_view text, const std::string& member, const std::string& noun, std::string& error) {
+    data::Refusal refusal;
+    auto list = data::ReadOrRefuse(refusal, [&] {
+        const auto document = data::ParseDocument(text);
+        const std::string what = "the " + noun + " list";
+        const auto json = data::AsObject(document.Root(), what);
+        data::OnlyMembers(json, {"version", member}, what);
+        if (data::Integer(data::Member(json, "version"), "version") != 1) throw std::runtime_error("unsupported version");
+        const auto files = data::Member(json, member).AsArray();
+        if (!files) throw std::runtime_error(member + " is not an array");
+        std::vector<std::string> names;
+        for (const auto file : *files) names.push_back(data::ContentPath(file, "a " + noun + " file"));
+        if (names.empty()) throw std::runtime_error("the list names no " + noun);
+        return names;
+    });
+    error = std::move(refusal.detail);
+    return list;
+}
+
 std::optional<std::string> IdOf(const std::string_view text) {
     data::Refusal ignored;
     return data::ReadOrRefuse(ignored, [&] {
