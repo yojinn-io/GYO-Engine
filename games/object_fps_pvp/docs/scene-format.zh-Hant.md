@@ -30,7 +30,7 @@ Game 只讀這個檔；之後的 scene 編輯工具只寫這個檔，兩邊只�
 | `id` | scene 的名字，1～64 bytes | 缺、空、超過 64 |
 | `objects` | 物件的陣列，照檔內順序放進 World | 不是陣列 |
 | `objects[].id` | 物件的**穩定身分**：正整數 1～99 999，scene 內唯一 | 0、超過範圍、和另一個物件相同 |
-| `objects[].set` | 物件的種類（scene 的種類 `SceneKind` 的名字：`doors`、`targets`、`pickups`、`merchants`、`stash`、`deploy`、`extracts`、`chests`、`monsters`、`portal_shells`、`portal_rooms`、`switches`）。欄位名沿用 `set`，意思是「物件的種類」（map-is-map 宣告 3.2：改名要重寫出貨 scene 與測試，卡片判不改） | 遊戲沒有這一種 |
+| `objects[].set` | 物件的種類（scene 的種類 `SceneKind` 的名字：`doors`、`targets`、`pickups`、`merchants`、`stash`、`deploy`、`extracts`、`chests`、`monsters`、`portal_shells`、`portal_rooms`、`switches`、`areas`）。欄位名沿用 `set`，意思是「物件的種類」（map-is-map 宣告 3.2：改名要重寫出貨 scene 與測試，卡片判不改） | 遊戲沒有這一種 |
 | `objects[].data` | 那一種物件自己的資料（物件），由種類的 `readScene` 解析 | 不是物件、或種類的 reader 說的 |
 | `objects[].on` | 選填：這個物件發生什麼事時，要哪些物件做什麼（第 3.1 節） | 第 3.1 節 |
 | `objects[].state` | 選填：和哪個物件共用同一個「開或關」（第 3.2 節） | 第 3.2 節 |
@@ -55,6 +55,7 @@ Game 只讀這個檔；之後的 scene 編輯工具只寫這個檔，兩邊只�
   - 寶箱（`chests`）從 801 起（寶箱與戰利品表宣告；701 起是怪物）。
   - 傳送門的外殼（`portal_shells`）從 901 起、房間（`portal_rooms`）從 951 起（傳送門宣告第 6.1 節）。
   - 開關（`switches`）從 1001 起（場景綁定宣告）。
+  - 區域（`areas`）從 1101 起（Boss 宣告第 6.1 節）。
   - 之後由工具負責分配。
 - **`last_ids`**：檔案頂層的選填成員，例 `"last_ids": { "chests": 809 }`：這一種曾經用到幾號。只有刪掉的正好是這一種最大的號時才寫，否則看現有的物件就知道。寫檔的人（工具或手寫）分配新號時要跳過它。Game 不讀它，也不進 `sceneDigest`（[tools-level-objects-declaration.zh-Hant.md](../../../docs/architecture/target/v2/tools-level-objects-declaration.zh-Hant.md) 第 8.5 節）。
 
@@ -82,7 +83,7 @@ Game 只讀這個檔；之後的 scene 編輯工具只寫這個檔，兩邊只�
 | `stash` | `used` | `open_stash`※ |
 | `deploy` | `used` | `deploy`※ |
 | `extracts` | `used` | `extract`※ |
-| `targets`、`pickups`、`monsters`、`portal_shells`、`portal_rooms` | 無 | 無 |
+| `targets`、`pickups`、`monsters`、`portal_shells`、`portal_rooms`、`areas` | 無 | 無 |
 
 ※ 要有人按：只能接在 `used`，一個 `used` 最多一個。
 
@@ -145,7 +146,7 @@ Game 只讀這個檔；之後的 scene 編輯工具只寫這個檔，兩邊只�
 
 - version 1：本頁。
 - 改格式（加必填欄位、改意思）時版本加一，舊版本讀取失敗（Client 與 Match 從同一個 commit 建，沒有舊檔要讀）。
-- 各種類 `data` 的欄位由那一種定，寫在那一種的說明（門：宣告 5.1「門的 `data`」；靶子 `targets`：頭頂 UI 宣告 3.5，欄位名照 11.2 第 1 列的 `reset_seconds`；商人、倉庫箱、出發口、撤離點、寶箱、開關：下面第 6.1 節；怪物的生成點：第 6.2 節；傳送門的外殼與房間：第 6.3 節）。
+- 各種類 `data` 的欄位由那一種定，寫在那一種的說明（門：宣告 5.1「門的 `data`」；靶子 `targets`：頭頂 UI 宣告 3.5，欄位名照 11.2 第 1 列的 `reset_seconds`；商人、倉庫箱、出發口、撤離點、寶箱、開關：下面第 6.1 節；怪物的生成點：第 6.2 節；傳送門的外殼與房間：第 6.3 節；區域：第 6.4 節）。
 
 ### 6.1 商人、倉庫箱、出發口、撤離點、寶箱、開關的 `data`
 
@@ -179,9 +180,10 @@ Game 只讀這個檔；之後的 scene 編輯工具只寫這個檔，兩邊只�
 | `at` | 怪物腳底的位置 `[x, y, z]`（公尺） | 缺、不是三個有限數 |
 | `yaw` | 怪物面向的角度（和 `PlayerBody` 的 yaw 同義；0 是 +Z） | 缺、不是有限數 |
 | `spawn` | 生出什麼：生成表 `spawns/spawns.json` 所列的一筆的 `id`（不是檔名，也不是角色名） | 缺、不在生成表 |
-| `respawn` | 可省略；`{ "seconds": 秒數 }`，從上一隻死亡的那一步起算。上一隻的身體還在時，等牠消失才生。省略＝死了就不再生 | `seconds` 缺、不是正數、有別的欄位；生成表那一筆有 `loot` 而沒有寫 `seconds`（屍體會一直堆） |
+| `respawn` | 可省略；`{ "seconds": 秒數 }`，從上一隻死亡的那一步起算。上一隻的身體還在時，等牠消失才生。省略＝死了就不再生 | `seconds` 缺、不是正數、有別的欄位；生成表那一筆有 `loot` 而沒有寫 `seconds`（屍體會一直堆）；那種角色寫了 `solid_part`（下一隻會出現在站在那裡的人身上） |
 
 - `sceneDigest` 收全部四欄，加上那一筆生成表指到的角色與它的 `loot`。
+- 那種角色的血條畫在畫面上方時（`character.json` 的 `health_bar` 是 `screen`），`at` 要在一個區域（第 6.4 節）裡，否則讀取失敗：那條血條只給同一個區域裡的人看。
 
 ### 6.3 傳送門的外殼（`portal_shells`）與房間（`portal_rooms`）的 `data`
 
@@ -210,6 +212,24 @@ Game 只讀這個檔；之後的 scene 編輯工具只寫這個檔，兩邊只�
 - 房間的地板要高於 arena 的 `kill_height`、不低於 `floor`；房間的牆離地圖與其他房間都要 200 m 以上（主相機看不到那麼遠）。
 - `sceneDigest` 收 `at`、`yaw`、`size`、`opening`、`to`；顏色不收。
 - 兩種都不能立在別的東西裡面，這一點不檢查；外殼沒有自己的地板，踩的是地圖的地面。
+
+### 6.4 區域（`areas`）的 `data`
+
+[Boss 的宣告](../../../docs/architecture/target/v2/pvp-boss-declaration.zh-Hant.md)第 6.1 節。一個看不到、碰不到的盒子，例如一個房間。生成點在裡面的怪物只管這個區域：外面的人牠看不到、聽不到、不對準；血條畫在畫面上方的怪物，只有同一個區域裡的人看得到那條血條。生成點不在任何區域裡的怪物不受影響。
+
+```json
+{ "id": 1101, "set": "areas", "data": { "at": [122, 11, 204.25], "yaw": 0, "size": [18, 7.5, 13.5] } }
+```
+
+| 欄位 | 意思 | 讀不進的情形 |
+|---|---|---|
+| `at` | 盒子底面中心 `[x, y, z]`（公尺）。比地面低一點，腳站在地面上時才確實在裡面 | 缺、不是三個有限數 |
+| `yaw` | 繞 +Y 轉的角度 | 缺、不是有限數 |
+| `size` | 寬、高、深 `[x, y, z]`（公尺） | 缺、有一個不是正數 |
+
+- 算不算在裡面，看腳的中心；邊上算在裡面。
+- 兩個區域不能重疊，重疊時讀取失敗；只有邊碰在一起可以。
+- `sceneDigest` 收全部三欄。
 
 ## 7. 工具
 

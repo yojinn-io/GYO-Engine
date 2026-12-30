@@ -33,7 +33,8 @@
 // is no player) and time_limit (sim/TimeLimitRules.hpp, neither; none: a leg has no limit) and
 // after_extract (sim/AfterExtractRules.hpp, neither; none: a player whose round is over leaves the match) and
 // player_actions (sim/PlayerActionRules.hpp, neither; none: the players drop and take items and fire) and record
-// (sim/RecordRules.hpp, neither; none: a game that takes the carried items is in the player's record). The weapons
+// (sim/RecordRules.hpp, neither; none: a game that takes the carried items is in the player's record) and
+// lag_compensation (sim/LagCompensationRules.hpp, neither; none: a shot is judged where the bodies are now). The weapons
 // and the items are the game's content (sim/WeaponRules.hpp, sim/ItemDefinition.hpp), the same in every match, and go
 // into every rules digest. The arena a match plays adapts to the rules: it decides none of them (arena-rules-split
 // declaration).
@@ -45,6 +46,7 @@
 #include "object_fps_pvp/sim/EntryRules.hpp"
 #include "object_fps_pvp/sim/HarmRules.hpp"
 #include "object_fps_pvp/sim/ItemDefinition.hpp"
+#include "object_fps_pvp/sim/LagCompensationRules.hpp"
 #include "object_fps_pvp/sim/MovementRules.hpp"
 #include "object_fps_pvp/sim/PlayerActionRules.hpp"
 #include "object_fps_pvp/sim/ReachRules.hpp"
@@ -121,6 +123,7 @@ struct RuleTables final {
     sim::SearchRules search;
     sim::TimeLimitRules timeLimit;
     sim::AfterExtractRules afterExtract;
+    sim::LagCompensationRules lagCompensation;
 };
 
 // Whether a game played with these rules is in the player's record (sim/RecordRules.hpp).

@@ -22,6 +22,7 @@
 #include "object_fps_pvp/sim/EntryRules.hpp"
 #include "object_fps_pvp/sim/DepartureRules.hpp"
 #include "object_fps_pvp/sim/HarmRules.hpp"
+#include "object_fps_pvp/sim/LagCompensationRules.hpp"
 #include "object_fps_pvp/sim/MeleeAttack.hpp"
 #include "object_fps_pvp/sim/PlayerActionRules.hpp"
 #include "object_fps_pvp/sim/RecordRules.hpp"
@@ -70,6 +71,7 @@ void HashValue(GYO::Kernel::Hasher& h, const TeammateRules& v);
 void HashValue(GYO::Kernel::Hasher& h, const DepartureRules& v);
 void HashValue(GYO::Kernel::Hasher& h, const TimeLimitRules& v);
 void HashValue(GYO::Kernel::Hasher& h, const AfterExtractRules& v);
+void HashValue(GYO::Kernel::Hasher& h, const LagCompensationRules& v);
 void HashValue(GYO::Kernel::Hasher& h, const CharacterStats& v);
 void HashValue(GYO::Kernel::Hasher& h, const EquipmentSlot& v);
 void HashValue(GYO::Kernel::Hasher& h, const MeleeAttack& v);

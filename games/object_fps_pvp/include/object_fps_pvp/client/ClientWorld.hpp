@@ -282,7 +282,7 @@ private:
 
 // What the Client reads before it starts, besides the game's content: the sound, hit feedback and door picture
 // settings, the controls' settings, the interface's texts and the focus card's settings, every weapon's first- and
-// third-person definitions and every item's look.
+// third-person definitions, every item's look and every character's sounds.
 struct PresentationContent final {
     present::SoundSettings sound;
     present::ControlsSettings controls;
@@ -300,6 +300,8 @@ struct PresentationContent final {
     std::vector<ViewmodelDefinition> viewmodels;
     // Every item's look (items/items.json's files), found by the item's id.
     std::vector<sim::ItemLook> itemLooks;
+    // Every character's sounds (characters/characters.json's), by its name: the Match's content may list others.
+    std::map<std::string, present::MonsterCues, std::less<>> monsterCues;
     // What the files do not write and so does not show, one line each naming the file (a file not there, a part a
     // file does not have: the settings' LeftOut); the one who loads tells them.
     std::vector<std::string> leftOut;
@@ -307,7 +309,7 @@ struct PresentationContent final {
 
 // Reads it from the game's asset directory (audio/sfx.json, ui/hud.json, ui/hit_feedback.json, ui/doors.json, ui/block_bodies.json, ui/overhead.json,
 // ui/lines.json, ui/focus_card.json, ui/inventory.json, skies/skies.json, surfaces/surfaces.json, controls/controls.json, for each weapon of weapons/weapons.json the definitions its
-// weapon.json names: viewmodel and world, relative to its folder, through the catalog, and each item file's look);
+// weapon.json names: viewmodel and world, relative to its folder, through the catalog, each item file's look and each character.json's sounds);
 // nullopt with error naming the file. A presentation file
 // that is not there, or a part of one it does not have, is no error: what it gives does not show
 // (PresentationContent::leftOut). The controls are not presentation: controls/controls.json not there is an error.
