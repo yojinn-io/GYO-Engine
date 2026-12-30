@@ -16,11 +16,11 @@ std::optional<ItemRefusal> RefuseIf(const bool refused, const ItemRefusal why) {
 std::optional<ItemRefusal> RefuseWorn(const ActionAsked& asked) { return RefuseIf(asked.rules.tables.entry.Wears(), ItemRefusal::WornFromSave); }
 
 // What holds in every game. Not a stage's to choose: without the last, the World and the save would disagree about where a
-// worn item is and what is in its magazine.
+// worn item is, what is in its magazine and how many a stack holds.
 constexpr ActionRule kAlways[] = {
     {kEveryAction, [](const ActionAsked& asked) { return RefuseIf(!asked.playing, ItemRefusal::NotPlaying); }},
     {kEveryAction, [](const ActionAsked& asked) { return RefuseIf(!asked.alive, ItemRefusal::NotAlive); }},
-    {ActionSet({PlayerAction::Move, PlayerAction::Reload}), RefuseWorn},
+    {ActionSet({PlayerAction::Move, PlayerAction::Reload, PlayerAction::Use}), RefuseWorn},
 };
 
 std::optional<ItemRefusal> FirstRefusal(const std::span<const ActionRule> rules, const ActionAsked& asked) {
@@ -39,6 +39,7 @@ std::vector<ActionRule> StageActionRules() {
          [](const ActionAsked& asked) { return RefuseIf(!asked.rules.tables.playerActions.dropAndTakeItems, ItemRefusal::NotAllowedHere); }},
         {ActionSet({PlayerAction::Fire}),
          [](const ActionAsked& asked) { return RefuseIf(asked.weapon->magazine && !asked.rules.tables.playerActions.fireGuns, ItemRefusal::NotAllowedHere); }},
+        {ActionSet({PlayerAction::Use}), [](const ActionAsked& asked) { return RefuseIf(!asked.rules.tables.playerActions.useItems, ItemRefusal::NotAllowedHere); }},
     };
 }
 

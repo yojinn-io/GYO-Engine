@@ -50,8 +50,10 @@ struct Wielded final {
 
 // What a character moves with: its kind's movement ability under the world's movement rules (sim::MovementOf;
 // movement-split declaration 3.1), and its walking speed by its effects': their changes' sum, never below standing still
-// (nullptr: it has none, or this end is not told of them). A kind without a movement neither walks nor jumps.
-[[nodiscard]] sim::Movement FinalMovement(const StatView& view, K::EntityId character, CharacterKindId kind, const BodyEffects* effects);
+// (nullptr: it has none, or this end is not told of them), then by the item it uses (sim::ItemTake::walk; nullptr or none:
+// it uses none). A kind without a movement neither walks nor jumps.
+[[nodiscard]] sim::Movement FinalMovement(const StatView& view, K::EntityId character, CharacterKindId kind, const BodyEffects* effects,
+                                          const ItemUse* use);
 
 // The weapon table's rules an item definition names (nullptr: the item is not a weapon). The base values: rules act
 // with FinalWeaponRules.

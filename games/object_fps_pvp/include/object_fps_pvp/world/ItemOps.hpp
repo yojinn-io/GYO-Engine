@@ -19,9 +19,10 @@ namespace K = GYO::Kernel;
 //   Drop   the item (whole: a stack all of it, a container with what is inside it) to the ground before the player;
 //   Stow   the item, or count of a stack (0: all of it), into the container holder, the authority choosing where: first
 //          onto its stacks of the same item, then into its first free slot (slot: 0). A Client cannot choose: a slot it
-//          sees as empty may hold an item not revealed to it.
-enum class ItemOpKind : std::uint8_t { Move = 0, Split = 1, Drop = 2, Stow = 3 };
-inline constexpr std::uint8_t kItemOpKinds = static_cast<std::uint8_t>(ItemOpKind::Stow) + 1;
+//          sees as empty may hold an item not revealed to it;
+//   Use    the item: the player begins to use one of the stack (world/UseItems.hpp).
+enum class ItemOpKind : std::uint8_t { Move = 0, Split = 1, Drop = 2, Stow = 3, Use = 4 };
+inline constexpr std::uint8_t kItemOpKinds = static_cast<std::uint8_t>(ItemOpKind::Use) + 1;
 
 struct ItemOp final {
     ItemOpKind kind = ItemOpKind::Move;
@@ -54,6 +55,9 @@ struct ItemOp final {
 //                places); a Stow: the container has no room for any of it
 //   BadCount     the count of a split, or of a Stow of some of a stack, is not 1 to the stack's count - 1, or the item is
 //                not a stack
+// And of a Use alone, after OutOfReach and Gone (JudgeUse):
+//   HandsBusy    the player uses an item already, or puts a weapon away or takes one out
+//   UseDoesNothing the item is not one that is used, or it would do nothing now
 enum class ItemRefusal : std::uint8_t {
     NoPlayer = 0,
     NotPlaying = 1,
@@ -71,7 +75,9 @@ enum class ItemRefusal : std::uint8_t {
     WornFromSave = 12,
     NotEmpty = 13,
     NotAllowedHere = 14,
+    HandsBusy = 15,
+    UseDoesNothing = 16,
 };
-inline constexpr std::uint8_t kItemRefusals = static_cast<std::uint8_t>(ItemRefusal::NotAllowedHere) + 1;
+inline constexpr std::uint8_t kItemRefusals = static_cast<std::uint8_t>(ItemRefusal::UseDoesNothing) + 1;
 
 } // namespace object_fps_pvp::world
