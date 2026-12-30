@@ -12,6 +12,7 @@
 #include "object_fps_pvp/world/PlayerActions.hpp"
 #include "object_fps_pvp/world/Search.hpp"
 #include "object_fps_pvp/world/Sight.hpp"
+#include "object_fps_pvp/world/UseItems.hpp"
 #include "world/DropPlace.hpp"
 #include "world/GroundDerived.hpp"
 #include "world/Wielding.hpp"
@@ -42,9 +43,9 @@ namespace {
 
 // The players as the moves read and write them: whose each is (a request is its user's), where it stands (a drop),
 // whether it lives, when it last picked something up; what it searches and what has been revealed to it
-// (world/Search.hpp). A change of the weapon in hand is SwitchWeapons' (declaration 4.3); a move only renames
-// the slot in hand when the weapon there changes weapon slots (HandFollows).
-using MovePlayers = K::Query<K::Read<Owner>, K::Read<CharacterKindId>, K::Read<PlayerBody>, K::Read<PlayerCombat>, K::Write<PickupRecord>, K::Write<Searching>, K::Write<Revealed>>;
+// (world/Search.hpp); what is on its body (a use). A change of the weapon in hand is SwitchWeapons' (declaration
+// 4.3); a move only renames the slot in hand when the weapon there changes weapon slots (HandFollows).
+using MovePlayers = K::Query<K::Read<Owner>, K::Read<CharacterKindId>, K::Read<PlayerBody>, K::Read<PlayerCombat>, K::Read<BodyEffects>, K::Write<PickupRecord>, K::Write<Searching>, K::Write<Revealed>>;
 using MoveCommands = K::CommandsFor<K::Inserts<ItemIn, OnGround, Stack>,
                                     K::Removes<ItemIn, OnGround, T::Transform, P::Collider, Sensor, Interactable, InteractionReach>>;
 
@@ -63,7 +64,7 @@ struct ItemReads final {
 };
 // What the step writes besides the counts. Only Commit writes where an item is, whether it is still there and what was
 // taken off the ground (commit); a move writes the rest as it is carried out (effects): a new stack's entity, a reload
-// stopped, a weapon taken.
+// stopped, a weapon taken, a use begun.
 struct ItemCommit final {
     using ParamFields = K::TypeList<MoveCommands, K::Despawn, K::MessageWriter<TakenOffGround>>;
     MoveCommands commands;
@@ -71,10 +72,12 @@ struct ItemCommit final {
     K::MessageWriter<TakenOffGround> taken;
 };
 struct ItemEffects final {
-    using ParamFields = K::TypeList<K::Spawn<K::Bundle<Item, ItemIn>>, K::Query<K::Write<WeaponTiming>>, K::Query<K::Write<ActiveItem>>, K::MessageWriter<WeaponTaken>>;
+    using ParamFields = K::TypeList<K::Spawn<K::Bundle<Item, ItemIn>>, K::Query<K::Write<WeaponTiming>>, K::Query<K::Write<ActiveItem>>, K::Query<K::Write<ItemUse>>,
+                                     K::MessageWriter<WeaponTaken>>;
     K::Spawn<K::Bundle<Item, ItemIn>> spawn;
     K::Query<K::Write<WeaponTiming>> timings;
     K::Query<K::Write<ActiveItem>> hands;
+    K::Query<K::Write<ItemUse>> itemsInUse;
     K::MessageWriter<WeaponTaken> weapons;
 };
 struct ItemWrites final {
@@ -82,15 +85,16 @@ struct ItemWrites final {
     ItemCommit commit;
     ItemEffects effects;
 };
-// A request's life: the record of those carried out, the requests waiting, the results not yet sent, and when the game
-// has begun.
+// A request's life: the record of those carried out, the requests waiting, the results not yet sent, when the game has
+// begun, and how long a step is (a use's end).
 struct ItemRequestsAt final {
-    using ParamFields = K::TypeList<K::ResMut<ItemRequestRecord>, K::ResMut<ItemInbox>, K::ResMut<ItemOutbox>, K::Res<MatchInfo>, K::Res<WT::Tick>>;
+    using ParamFields = K::TypeList<K::ResMut<ItemRequestRecord>, K::ResMut<ItemInbox>, K::ResMut<ItemOutbox>, K::Res<MatchInfo>, K::Res<WT::Tick>, K::Res<WT::ActiveTime>>;
     K::ResMut<ItemRequestRecord> record;
     K::ResMut<ItemInbox> inbox;
     K::ResMut<ItemOutbox> outbox;
     K::Res<MatchInfo> info;
     K::Res<WT::Tick> tick;
+    K::Res<WT::ActiveTime> time;
 };
 
 // What MoveItems works with for one step: the items, the players' state a move reads and writes, and what a move writes
@@ -101,6 +105,8 @@ struct MoveStep final {
     MovePlayers& players;
     ItemEffects& effects;
     std::uint64_t now = 0;
+    std::uint64_t nanos = 0;
+    bool playing = false;
     // The weapons the actor whose moves are carried out took so far, in order (HandFollows tells of one).
     std::vector<K::EntityId> taken{};
 };
@@ -259,6 +265,7 @@ PlayerAction ActionOf(const ItemOpKind kind) {
     case ItemOpKind::Split:
     case ItemOpKind::Stow: return PlayerAction::Move;
     case ItemOpKind::Drop: return PlayerAction::Drop;
+    case ItemOpKind::Use: return PlayerAction::Use;
     }
     GYO_ASSERT(false);
     return PlayerAction::Move;
@@ -272,6 +279,32 @@ const Item* RequestedItem(MoveStep& step, const ItemTree& own, const K::EntityId
     if (searched == nullptr || !step.players.Get<Revealed>(actor)->Has(searched->Root(), item)) return nullptr;
     const HeldEntry* entry = searched->Find(item);
     return entry != nullptr ? &entry->item : nullptr;
+}
+
+// The actor begins to use an item of its own tree, as the step has left it (JudgeUse), or why not. The weapon that
+// was in its hand when the step began stops its reload: one the step moved is SwitchWeapons' to follow, which ends
+// the use then.
+std::optional<ItemRefusal> Use(MoveStep& step, const ItemReads& reads, const ItemTree& own, const K::EntityId actor, const K::EntityId item) {
+    const HeldEntry* entry = own.Find(item);
+    auto use = step.effects.itemsInUse.GetMut<ItemUse>(actor);
+    const std::uint32_t maximumHp = FinalCharacterStats(ViewOf(step.rules, reads.items), actor, *step.players.Get<CharacterKindId>(actor)).maximumHp;
+    const auto refused = JudgeUse({.rules = step.rules,
+                                   .playing = step.playing,
+                                   .combat = *step.players.Get<PlayerCombat>(actor),
+                                   .maximumHp = maximumHp,
+                                   .effects = *step.players.Get<BodyEffects>(actor),
+                                   .hand = *step.effects.hands.Get<ActiveItem>(actor),
+                                   .use = use.Read(),
+                                   .item = entry != nullptr ? &entry->item : nullptr,
+                                   .count = entry != nullptr ? entry->count.value_or(1) : 0,
+                                   .now = step.now});
+    // In no tree of its own: held by another, or on the ground: out of reach; never there or gone in this step: gone.
+    if (refused == ItemRefusal::OutOfReach && !step.itemStep.Exists(item)) return ItemRefusal::Gone;
+    if (refused) return refused;
+    const std::optional<Wielded> inHand = WieldedBy(step.rules, step.effects.hands, reads.held, reads.items, actor);
+    const std::uint32_t definition = entry->item.definition;
+    BeginUse(use.Get(), item, definition, TakeOf(step.rules, definition)->seconds, inHand ? inHand->state : 0, step.effects.timings, step.now, step.nanos);
+    return std::nullopt;
 }
 
 // A request asked again: the result kept for it.
@@ -345,14 +378,14 @@ K::SystemResult MoveItems(K::MessageReader<Act> acts, K::MessageReader<PickUpAsk
     }
     if (work.empty()) return {};
     MoveItemStep itemStep(*rules, reads.held, reads.items, reads.stacks, reads.holders.ground, reads.holders.standing);
-    MoveStep step{*rules, itemStep, players, writes.effects, requests.tick->value};
-    const bool playing = IsPlaying(*requests.info, requests.tick->value);
+    MoveStep step{*rules, itemStep, players, writes.effects, requests.tick->value, static_cast<std::uint64_t>(requests.time->delta),
+                  IsPlaying(*requests.info, requests.tick->value)};
     for (const auto& [actor, todo] : work) {
         ItemTree& tree = itemStep.PlayerTree(actor);
         step.taken.clear();
         const bool alive = players.Get<PlayerCombat>(actor)->life == sim::LifeState::Alive;
         const auto refusal = [&](const PlayerAction action, const Item* item) {
-            return JudgeAction({.action = action, .rules = *rules, .playing = playing, .alive = alive, .item = item});
+            return JudgeAction({.action = action, .rules = *rules, .playing = step.playing, .alive = alive, .item = item});
         };
         const auto mayAt = [&](const PlayerAction action, const K::EntityId target) {
             const LyingItem* lying = itemStep.OnGroundNow(target);
@@ -380,7 +413,9 @@ K::SystemResult MoveItems(K::MessageReader<Act> acts, K::MessageReader<PickUpAsk
                 continue;
             }
             MoveOutcome outcome{refusal(ActionOf(request.op.kind), RequestedItem(step, tree, actor, request.op.item))};
-            if (!outcome.refused) {
+            if (!outcome.refused && request.op.kind == ItemOpKind::Use) {
+                outcome.refused = Use(step, reads, tree, actor, request.op.item);
+            } else if (!outcome.refused) {
                 auto carried = Carry(step, tree, actor, *players.Get<CharacterKindId>(actor), *players.Get<PlayerBody>(actor), walls, request.op);
                 if (!carried) return Base::Err(std::move(carried).error());
                 outcome = *carried;

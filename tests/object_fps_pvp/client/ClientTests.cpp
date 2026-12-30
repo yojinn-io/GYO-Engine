@@ -3069,6 +3069,17 @@ TEST_CASE("client: a change of weapons plays Hide, then Draw, each stretched ove
         CHECK_MESSAGE(pick.clip == &hide, "[ws-clip-hide]");
         CHECK_MESSAGE(std::abs(pick.seconds - 0.25F * hide.Duration()) < 1e-5F, "[ws-clip-stretch] a quarter of the way");
         CHECK_MESSAGE(pick.abandoned.empty(), "[pvp-viewmodel-abandoned] none");
+        // Kept down (its player uses an item): the end of Hide for as long as it is; without that, no longer.
+        input.keptDown = true;
+        input.seconds = 14.0;
+        pick = PC::ViewmodelClipAt(viewmodel, input);
+        CHECK_MESSAGE((pick.clip == &hide && std::abs(pick.seconds - hide.Duration()) < 1e-5F), "[pvp-use-clip] it stays down");
+        input.seconds = 9.9;
+        CHECK_MESSAGE(PC::ViewmodelClipAt(viewmodel, input).clip != &hide, "[pvp-use-clip] not before");
+        input.keptDown = false;
+        input.seconds = 14.0;
+        CHECK_MESSAGE(PC::ViewmodelClipAt(viewmodel, input).clip != &hide, "[pvp-use-clip]");
+        input.seconds = 10.25;
         // Even mid-reload or right after a shot: the change comes first.
         input.reloadStart = 9.5;
         input.reloadEnd = 12.0;
@@ -8719,6 +8730,39 @@ TEST_CASE("client: the other player's body is posed as the Match poses it: its w
     }
 }
 
+TEST_CASE("client: the other player using an item is shown with its weapon kept down, as the Match poses it") {
+    namespace Math = GYO::Engine::Math;
+    auto content = std::make_shared<PW::GameContent>(*ShippedContent());
+    for (sim::ItemDefinition& item : content->items) {
+        if (item.id == "nail_ammo") item.take = sim::ItemTake{.seconds = 60.0, .walk = 1000, .hp = 1, .gives = {}, .cures = {}};
+    }
+    Setup setup(1, 4, 0, std::nullopt, {}, std::nullopt, {}, 0, {}, nullptr, content);
+    setup.Shown();
+    const K::EntityId rival = RivalBefore(setup, 4.0F);
+    K::World& match = GameWorld(*setup.match);
+    const K::EntityId nails = PW::ItemInSlot(match, rival, 3);
+    REQUIRE(nails != 0);
+    const std::uint64_t now = TickOf(match);
+    const HeldPose standing = HeldPoseOf(match, rival);
+    *match.GetMut<PW::ItemUse>(rival) = PW::ItemUse{nails, match.Get<PW::Item>(nails)->definition, now, now + 100'000};
+    setup.Frames(120);
+    const HeldPose held = HeldPoseOf(match, rival);
+    REQUIRE((held.change.usingSince == now && held.holding != 0U));
+    const Math::Vec3 head = setup.Client().Get<PC::Overhead>(rival)->anchor - Math::Vec3{0.0F, setup.presentation->overhead.label->headClearanceMetres, 0.0F};
+    // The nearest of the Match's heads of the last second (the Client shows it some steps late, between two of them).
+    const auto nearest = [&](const PW::HeldChange& change) {
+        float least = std::numeric_limits<float>::max();
+        for (std::uint64_t t = TickOf(match) - 60; t <= TickOf(match); ++t) least = std::min(least, Math::Length(HeadOf(ShapesOf(match, rival, t, held.holding, change)) - head));
+        return least;
+    };
+    // The lowered pose takes the head about 2 cm down ([tp-client-lowered]).
+    // Measured before they are told of: what a message calls while it is written may check nothing itself.
+    const float lowered = nearest(held.change);
+    const float upright = nearest(standing.change);
+    CHECK_MESSAGE(lowered < 1e-3F, "[pvp-use-pose-client] " << lowered);
+    CHECK_MESSAGE(upright > 0.003F, "[pvp-use-pose-client] not the standing one " << upright);
+}
+
 // The Client carries each other player's fades of the animation profile from frame to frame, as the Match keeps them
 // from step to step: a crouch brings the head down over several frames of the fade, not in one. (Made afresh each
 // frame, the fades would hold nothing to fade from, and the head would drop at once.)
@@ -9526,7 +9570,7 @@ constexpr GYO::Engine::Math::Vec3 kMonsterAt{2.5F, 0.0F, 12.0F};
 // beside: another spawn, five metres to its side (empty: none).
 std::shared_ptr<const PW::GameContent> MonsterContent(const std::string& spawn, const std::string& beside = {}) {
     const ContentFolder folder;
-    folder.Kind("hooded_spirit", R"({"version": 12, "body": {"height": 2.4, "radius": 0.5, "eye_height": 1.6},
+    folder.Kind("hooded_spirit", R"({"version": 13, "body": {"height": 2.4, "radius": 0.5, "eye_height": 1.6},
         "health": {"maximum_hp": 150, "parts": [{"name": "body", "permille": 1000}, {"name": "core", "permille": 2000, "critical": true}]},
         "remains_seconds": 1, "blocks": {"body": [0.2, 0.2, 0.3], "core": [1, 0.4, 0]},
         "attacks": [{"name": "slam", "damage": 25, "reach_metres": 1, "arc_degrees": 60, "windup_seconds": 0.8, "recovery_seconds": 0.6,
@@ -9534,7 +9578,7 @@ std::shared_ptr<const PW::GameContent> MonsterContent(const std::string& spawn, 
                 R"({"version": 2, "shapes": [
         {"part": "body", "kind": "box", "offset": [0, 1.2, 0], "half": [0.5, 1.2, 0.5]},
         {"part": "core", "kind": "box", "offset": [0, 1.6, 0.5], "half": [0.15, 0.15, 0.1]}]})");
-    folder.Kind("totem", R"({"version": 12, "body": {"height": 2.6, "radius": 0.3, "eye_height": 1.6},
+    folder.Kind("totem", R"({"version": 13, "body": {"height": 2.6, "radius": 0.3, "eye_height": 1.6},
         "health": {"maximum_hp": 400, "parts": [{"name": "base", "permille": 500}, {"name": "mask", "permille": 1000, "critical": true},
             {"name": "crown", "permille": 0}]},
         "remains_seconds": 1, "blocks": {"base": [0, 0.5, 0], "mask": [0.5, 0.5, 0.5], "crown": [0.5, 0.5, 0]}})",

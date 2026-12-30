@@ -127,6 +127,7 @@ ItemRefusal RefusalOf(const PlaceProblem problem) {
 } // namespace
 
 MoveDecision PlanMove(const MoveReach& reach, const ItemOp& op) {
+    GYO_ASSERT(op.kind != ItemOpKind::Use && "a use moves nothing: JudgeUse says whether it begins");
     MovePlan plan;
     const auto refuse = [](const ItemRefusal refusal) { return MoveDecision{refusal}; };
     const ItemTree* searched = reach.searched ? &reach.searched->tree : nullptr;

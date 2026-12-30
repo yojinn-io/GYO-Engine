@@ -267,6 +267,21 @@ TEST_CASE("PvP animation: a change of weapons lowers the upper body while the on
     input.hideEnd.reset();
     input.seconds = 11.0;
     CHECK_MESSAGE(ProfileValuesOf(state, input, rules).lowered == 0.0F, "[pvp-lowered-draw] up once taken out");
+    // Put away and kept down: down on its way, then all the way for as long as it is, whatever was taken out before.
+    {
+        AnimationInput kept = input;
+        kept.hideStart = 12.0;
+        kept.hideEnd = 12.4;
+        kept.keptDown = true;
+        const std::vector<std::pair<double, double>> lowered{{10.6, 0.5}, {11.9, 0.0}, {12.1, 0.25}, {12.4, 1.0}, {90.0, 1.0}};
+        for (const auto& [at, down] : lowered) {
+            kept.seconds = at;
+            CHECK_MESSAGE(ProfileValuesOf(state, kept, rules).lowered == doctest::Approx(down), "[pvp-lowered-kept] at " << at);
+        }
+        kept.hideEnd = 12.0;
+        kept.seconds = 12.0;
+        CHECK_MESSAGE(ProfileValuesOf(state, kept, rules).lowered == 1.0F, "[pvp-lowered-kept] put away in no time");
+    }
     // A change again while the next is taken out: putting away outranks taking out.
     input.seconds = 10.6;
     input.hideStart = 10.5;
