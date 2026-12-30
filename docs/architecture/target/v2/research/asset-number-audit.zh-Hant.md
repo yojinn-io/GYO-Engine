@@ -154,7 +154,7 @@
 - **讀 FBX 的地方**：引擎的 `FbxLoader`（唯一的入口）；遊戲的 `CharacterRig.cpp:74-90` 與 `ClientWorld.cpp:3194`、`:3612`；工具的 `asset_builder/src/Loaders.cpp:70-83` 與 `model_viewer/src/Files.cpp:60`。它們都不自己轉方向，所以程式不必改，顯示的方向會跟著變。
 - **測試與文件**：`FbxLoaderTests.cpp:378` 的 `Tag` 和其他寫死座標的案例要改期望值；`PipelineWorldTests.cpp`、`TimelineModelTests.cpp`、`asset_builder` 也用同一個 `skinned_bar.fbx`，要跑過才知道。`skinned_bar.fbx` 本身不變。文件是 `model.zh-Hant.md` 第 93 行與 `FbxLoader.hpp` 的註解。
 - **繞向、法線圖怎麼守**：已有的測試照跑（`FbxLoaderTests.cpp:679`、`:686` 看繞向，`:697` 看法線圖的上下），期望值不必改。左右手看骨頭 `hand_r` 是不是在角色的右邊。
-- **契約的版本**：`model.zh-Hant.md` 第 104 行寫「改變已收內容的意思，用新的 `format` 名登記另一個 loader」。照字面**適用**。但照做會留下兩個 loader，而且資產表每一項都得多寫一個 `format`。這條規則保護的是已經出貨、換不掉的內容；現在所有 FBX 都在這個 repo、會同一次換掉。建議版本加一、不加新的 `format` 名，並把這次例外寫進那一節，條件寫明：「全部內容都在同一個 repo、同一次合併換掉」才適用。主會話同意這個做法；使用者定正面時沒有提到這一點，由主會話確認後才寫進契約。
+- **契約的版本**：`model.zh-Hant.md` 第 104 行寫「改變已收內容的意思，用新的 `format` 名登記另一個 loader」。照字面**適用**。但照做會留下兩個 loader，而且資產表每一項都得多寫一個 `format`。這條規則保護的是已經出貨、換不掉的內容；現在所有 FBX 都在這個 repo、會同一次換掉。建議版本加一、不加新的 `format` 名，並把這次例外寫進那一節，條件寫明：「全部內容都在同一個 repo、同一次合併換掉」才適用。**還沒定案：主會話同意，等使用者**（使用者定正面時沒有提到這一點）。
 
 ## 6. 驗收方法
 
