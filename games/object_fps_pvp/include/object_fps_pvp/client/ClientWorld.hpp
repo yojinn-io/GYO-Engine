@@ -131,6 +131,7 @@
 #include "object_fps_pvp/present/SoundCues.hpp"
 #include "object_fps_pvp/present/UiLines.hpp"
 #include "object_fps_pvp/world/Doors.hpp"
+#include "object_fps_pvp/world/OnOff.hpp"
 #include "object_fps_pvp/world/PvpWorld.hpp"
 #include "object_fps_pvp/world/RoundEnd.hpp"
 
@@ -437,7 +438,7 @@ struct ClientView final {
 // made yet); the swing's pace.
 struct ShownDoor final {
     world::DoorShape shape;
-    std::optional<world::DoorState> state;
+    std::optional<world::OnOffState> state;
     float turned = 0.0F;
     GYO::Kernel::EntityId picture = 0;
 };

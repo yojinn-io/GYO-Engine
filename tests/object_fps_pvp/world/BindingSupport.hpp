@@ -7,7 +7,7 @@
 
 #include "object_fps_pvp/world/Bindings.hpp"
 #include "object_fps_pvp/world/Doors.hpp"
-#include "object_fps_pvp/world/Switches.hpp"
+#include "object_fps_pvp/world/OnOff.hpp"
 
 #include <cstdint>
 #include <functional>
@@ -27,6 +27,11 @@ inline constexpr std::uint32_t kFarDoor = 70;
 // One object of a scene file; on: its "on" (empty: not written).
 inline std::string Bound(const std::uint32_t id, const std::string& set, const std::string& data, const std::string& on = {}) {
     return R"({"id": )" + std::to_string(id) + R"(, "set": ")" + set + R"(", "data": )" + data + (on.empty() ? std::string() : R"(, "on": )" + on) + "}";
+}
+// ... with the state of another, of (its "state").
+inline std::string Linked(std::string object, const std::uint32_t of) {
+    object.pop_back();
+    return object + R"(, "state": {"of": )" + std::to_string(of) + "}}";
 }
 // ... a box 1 m wide and 2 m high; more: its kind's own members.
 inline std::string BoxAt(const std::string& at, const std::string& more = {}) {
@@ -75,7 +80,7 @@ inline std::shared_ptr<PW::GameContent> BoundRoom(const std::string& objects) {
     return content;
 }
 
-inline bool IsOn(const K::World& world, const std::uint32_t id) { return world.Get<PW::SwitchState>(PW::SceneEntity(id))->on != 0; }
-inline bool IsOpen(const K::World& world, const std::uint32_t id) { return world.Get<PW::DoorState>(PW::SceneEntity(id))->open != 0; }
+inline bool IsOn(const K::World& world, const std::uint32_t id) { return world.Get<PW::OnOffState>(PW::SceneEntity(id))->on != 0; }
+inline bool IsOpen(const K::World& world, const std::uint32_t id) { return IsOn(world, id); }
 
 } // namespace object_fps_pvp::test

@@ -34,9 +34,9 @@ constexpr float kAtOpenLeaf = -std::numbers::pi_v<float> / 2;
 struct DoorMatch : PlayedMatch {
     explicit DoorMatch(const std::size_t arena = 0) : PlayedMatch(ShippedContent(), Survival(), arena) {}
     bool Open() {
-        const PW::DoorState* state = World().Get<PW::DoorState>(kDoor);
+        const PW::OnOffState* state = World().Get<PW::OnOffState>(kDoor);
         REQUIRE(state != nullptr);
-        return state->open != 0;
+        return state->on != 0;
     }
 };
 
@@ -148,12 +148,22 @@ TEST_CASE("world: doors: a door whose turn would meet a living body does not tur
     match.World().GetMut<PW::PlayerCombat>(inTheWay)->respawnTick = ~std::uint64_t{0};
     match.Tap(player);
     CHECK_MESSAGE(match.Open(), "[pvp-door-body-in-way] a dead body is not in the way");
+    // The tip of the open leaf (x = 14, z = 3) would meet the edge of a body only just.
+    DoorMatch tip;
+    const K::EntityId before = tip.AddPlayer(kFront);
+    const float radius = tip.World().Resource<PW::GameRules>()->characters.Player().bodySize.radius;
+    const K::EntityId atTip = tip.AddPlayer({14.0F, 0.0F, 3.0F - radius + 0.03F});
+    tip.Tap(before);
+    CHECK_MESSAGE(!tip.Open(), "[pvp-door-body-in-way] a body at the leaf's end is in the way");
+    tip.World().GetMut<PW::PlayerBody>(atTip)->feet.z -= 0.1F;
+    tip.Tap(before);
+    CHECK_MESSAGE(tip.Open(), "[pvp-door-body-in-way] beyond the leaf's end it is not");
 }
 
 TEST_CASE("world: doors: the door is the arena's: an arena whose scene places none has none") {
     // The user's decision (map-is-map declaration 0.1): a scene object is the map's, whatever rules the match plays.
     DoorMatch bare(BareArena());
-    CHECK_MESSAGE(bare.World().Get<PW::DoorState>(kDoor) == nullptr, "[pvp-map-is-map] an arena whose scene places no door has none");
+    CHECK_MESSAGE(bare.World().Get<PW::OnOffState>(kDoor) == nullptr, "[pvp-map-is-map] an arena whose scene places no door has none");
 }
 
 TEST_CASE("world: doors: a door's data is checked") {
@@ -193,20 +203,20 @@ TEST_CASE("world: doors: a Match and two Clients: the door is attached before th
         K::World& client = session.Client(i);
         CAPTURE(i);
         CHECK(client.Resource<PW::ContentMismatch>()->kind == PW::MismatchKind::None);
-        REQUIRE_MESSAGE(client.Get<PW::DoorState>(kDoor) != nullptr, "[pvp-door-match-client] the Client has the door's state");
+        REQUIRE_MESSAGE(client.Get<PW::OnOffState>(kDoor) != nullptr, "[pvp-door-match-client] the Client has the door's state");
         CHECK_MESSAGE(client.Get<GYO::Engine::Net::NotReceiving>(kDoor) == nullptr, "[pvp-door-match-client] attached before the start");
         CHECK(client.Resource<GYO::Engine::Net::NetReplicaState>()->attaches >= 1);
         CHECK_MESSAGE(client.Resource<GYO::Engine::Net::NetReplicaState>()->drops[static_cast<std::size_t>(GYO::Engine::Net::ReplicaDrop::SpawnRejected)] == 0,
                       "[pvp-door-match-client] attached, not spawned: none rejected");
     }
-    // The Match turns it (as OperateDoors does): both Clients are sent the state and stand the door open.
-    session.Match().GetMut<PW::DoorState>(kDoor)->open = 1;
+    // The Match turns it (as SettleOnOff does): both Clients are sent the state and stand the door open.
+    SetOnOff(session.Match(), kDoor, 1);
     session.Frames(30);
     const PW::DoorShape& shape = *session.Match().Get<PW::DoorShape>(kDoor);
     for (std::size_t i = 0; i < 2; ++i) {
         K::World& client = session.Client(i);
         CAPTURE(i);
-        CHECK_MESSAGE(client.Get<PW::DoorState>(kDoor)->open == 1, "[pvp-door-match-client] the state reaches the Client");
+        CHECK_MESSAGE(client.Get<PW::OnOffState>(kDoor)->on == 1, "[pvp-door-match-client] the state reaches the Client");
         CHECK_MESSAGE(*client.Get<T::Transform>(kDoor) == PW::DoorPose(shape, true), "[pvp-door-match-client] the Client's door stands open");
     }
 }
