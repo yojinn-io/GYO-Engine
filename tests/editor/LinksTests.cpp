@@ -287,7 +287,7 @@ TEST_CASE("a link in the place of another changes nothing but that one") {
         CHECK(OfferOf(Other(), scene, from, to, &*old).Has(act));
         Linked linked = Need(Connected(Other(), scene, from, to, act, &*old));
         const std::vector<Link> now = LinksOf(linked.scene);
-        CHECK(std::ranges::find(now, Need(linked.note.made)) != now.end());
+        CHECK(std::ranges::find(now, linked.note.made.value()) != now.end());
         return linked;
     };
     // Where it was, among those of its event. What the author took from a used thing does not come back.
@@ -322,7 +322,7 @@ TEST_CASE("which link was made is said, also where one joins others") {
     const auto made = [&](const std::uint64_t from, const std::uint64_t to, const std::optional<LinkAct>& act) {
         const Linked linked = Need(Connected(Other(), scene, from, to, act));
         const std::vector<Link> now = LinksOf(linked.scene);
-        CHECK(std::ranges::find(now, Need(linked.note.made)) != now.end());
+        CHECK(std::ranges::find(now, linked.note.made.value()) != now.end());
         return std::pair(linked.note.made->from, linked.note.made->to);
     };
     using Two = std::pair<std::uint64_t, std::uint64_t>;

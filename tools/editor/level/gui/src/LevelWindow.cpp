@@ -411,7 +411,7 @@ void LevelWindow::MakeOrAsk(Connect link, LinkOffer offer) {
     if (link.instead && offer.Has(link.act)) {
         if (const auto made = Tried(link); made && !made->note.ChangesMore()) return Make(link);
     }
-    asked_ = Asked{std::move(link), std::move(offer), ImGui::GetIO().MousePos};
+    asked_ = Question{std::move(link), std::move(offer), ImGui::GetIO().MousePos};
     if (!asked_->offer.Has(asked_->link.act)) asked_->link.act = asked_->offer.same ? std::nullopt : std::optional(asked_->offer.acts.front());
 }
 

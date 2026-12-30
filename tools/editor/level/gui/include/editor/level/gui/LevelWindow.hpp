@@ -130,7 +130,7 @@ private:
         bool isGood = false;
     };
     // Two that the mouse connected: in which way is asked beside them.
-    struct Asked final {
+    struct Question final {
         Connect link;
         LinkOffer offer;
         ImVec2 at;
@@ -242,7 +242,7 @@ private:
     std::optional<Pressed> pressed_;
     std::optional<Hand> hand_;
     Wires wires_;
-    std::optional<Asked> asked_;
+    std::optional<Question> asked_;
     bool revealLinks_ = false; // in the properties
     bool editing_ = false;
 
