@@ -5,6 +5,7 @@
 #include "object_fps_pvp/world/GameSystems.hpp"
 #include "object_fps_pvp/world/ItemTree.hpp"
 #include "object_fps_pvp/world/PlayerActions.hpp"
+#include "object_fps_pvp/world/Sight.hpp"
 #include "world/Wielding.hpp"
 
 #include "engine/authority/Registrations.hpp"
@@ -14,12 +15,17 @@
 
 #include <algorithm>
 #include <string>
+#include <string_view>
+#include <vector>
 
 namespace object_fps_pvp::world {
 
 namespace A = GYO::Engine::Authority;
 namespace N = GYO::Engine::Net;
 namespace WT = GYO::Engine::WorldTime;
+
+// The kind of slot whose item Q uses.
+constexpr std::string_view kQuickKind = "quick";
 
 void HashValue(K::Hasher& h, const ItemUse& v) {
     HashValue(h, v.item);
@@ -60,18 +66,35 @@ void Take(const sim::ItemTake& take, K::Mut<PlayerCombat>& combat, K::Mut<BodyEf
     }
 }
 
-// Both ends (the Client predicts its own player, the one with a PlayerInput there): a use that is over does what its item does, one of the stack used up;
-// one whose item its player carries no more, or none of it is left, ends for nothing. Either way the weapon in hand
-// is taken out from now. The dead use nothing.
-K::SystemResult UseItems(K::Query<K::With<PlayerInput>, K::Read<CharacterKindId>, K::Write<PlayerCombat>, K::Write<BodyEffects>, K::Write<ItemUse>, K::Write<ActiveItem>> players,
-                         HeldQuery held, ItemQuery items, K::Query<K::Write<Stack>> stacks, K::Res<GameRules> rules, K::Res<WT::Tick> tick,
-                         K::Res<WT::ActiveTime> time) {
+// Both ends (the Client predicts its own player, the one with a PlayerInput there): a use that is over does what its item
+// does, one of the stack used up; one whose item its player carries no more, or none of it is left, and one in whose
+// middle Q is pressed, ends for nothing. Either way the weapon in hand is taken out from now. Q pressed with none in use
+// begins to use the item in the quick slot, if it may (JudgeUse; else nothing). The dead use nothing.
+K::SystemResult UseItems(K::Query<K::Read<PlayerInput>, K::Read<CharacterKindId>, K::Write<PlayerCombat>, K::Write<BodyEffects>, K::Write<ItemUse>, K::Write<ActiveItem>> players,
+                         HeldQuery held, ItemQuery items, K::Query<K::Write<Stack>> stacks, K::Query<K::Write<WeaponTiming>> timings, K::Res<GameRules> rules,
+                         K::Res<MatchInfo> info, K::Res<WT::Tick> tick, K::Res<WT::ActiveTime> time) {
     const std::uint64_t now = tick->value;
+    const std::uint32_t quick = QuickSlot(*rules);
     const auto step = static_cast<std::uint64_t>(time->delta);
-    players.ForEach([&](const K::EntityId id, const CharacterKindId& kind, K::Mut<PlayerCombat> combat, K::Mut<BodyEffects> body,
+    players.ForEach([&](const K::EntityId id, const PlayerInput& input, const CharacterKindId& kind, K::Mut<PlayerCombat> combat, K::Mut<BodyEffects> body,
                         K::Mut<ItemUse> cell, K::Mut<ActiveItem> hand) {
         const ItemUse use = cell.Read();
-        if (!use.Using()) return;
+        const bool pressed = Playable(input, *info, now).Pressed(kPressQuickUse);
+        const std::uint32_t slot = hand.Read().slot;
+        const auto maximumHp = [&] { return FinalCharacterStats(ViewOf(*rules, items), id, kind).maximumHp; };
+        if (!use.Using()) {
+            const K::EntityId asked = pressed ? ItemTree::InSlot(held, items, id, quick) : 0;
+            if (asked == 0) return;
+            const Item& item = *items.Get<Item>(asked);
+            const Stack* stack = stacks.Get<Stack>(asked);
+            if (JudgeUse({.rules = *rules, .playing = IsPlaying(*info, now), .combat = combat.Read(), .maximumHp = maximumHp(), .effects = body.Read(),
+                          .hand = hand.Read(), .use = use, .item = &item, .count = stack != nullptr ? stack->count : 0, .now = now})) {
+                return;
+            }
+            const std::optional<Wielded> weapon = WeaponInSlot(*rules, held, items, id, slot);
+            BeginUse(cell.Get(), asked, item.definition, TakeOf(*rules, item.definition)->seconds, weapon ? weapon->state : 0, timings, now, step);
+            return;
+        }
         if (combat.Read().life != sim::LifeState::Alive) {
             EndUse(cell);
             return;
@@ -79,19 +102,25 @@ K::SystemResult UseItems(K::Query<K::With<PlayerInput>, K::Read<CharacterKindId>
         const sim::ItemTake* take = TakeOf(*rules, use.definition);
         const Stack* stack = ItemTree::RootOf(items, use.item) == id ? stacks.Get<Stack>(use.item) : nullptr;
         const bool there = take != nullptr && stack != nullptr && stack->count > 0;
-        if (there && now < use.endTick) return;
-        if (there) {
+        const bool over = there && now >= use.endTick;
+        if (there && !over && !pressed) return;
+        if (over) {
             --stacks.GetMut<Stack>(use.item)->count;
-            Take(*take, combat, body, FinalCharacterStats(ViewOf(*rules, items), id, kind).maximumHp, now, step);
+            Take(*take, combat, body, maximumHp(), now, step);
         }
         EndUse(cell);
-        const std::uint32_t slot = hand.Read().slot;
         if (const std::optional<Wielded> weapon = WeaponInSlot(*rules, held, items, id, slot)) TakeOut(hand.Get(), slot, *weapon, now, step);
     });
     return {};
 }
 
 } // namespace
+
+std::uint32_t QuickSlot(const GameRules& rules) {
+    const std::vector<sim::EquipmentSlot>& slots = rules.characters.Player().equipmentSlots;
+    const auto found = std::find_if(slots.begin(), slots.end(), [](const sim::EquipmentSlot& slot) { return slot.kind == kQuickKind; });
+    return found == slots.end() ? 0 : static_cast<std::uint32_t>(found - slots.begin()) + 1;
+}
 
 const sim::ItemTake* TakeOf(const GameRules& rules, const std::uint32_t definition) {
     if (definition >= rules.items.size() || !rules.items[definition].take) return nullptr;
