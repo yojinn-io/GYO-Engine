@@ -10,6 +10,7 @@
 #include "object_fps_pvp/world/Brains.hpp"
 #include "object_fps_pvp/world/MonsterLoot.hpp"
 #include "object_fps_pvp/world/MonsterMind.hpp"
+#include "object_fps_pvp/world/MonsterRoute.hpp"
 #include "object_fps_pvp/world/MonsterStrike.hpp"
 #include "object_fps_pvp/world/Monsters.hpp"
 #include "object_fps_pvp/world/Pickups.hpp"
@@ -3120,6 +3121,8 @@ void BuildWorld(O::WorldSetup& setup, const WorldOptions& options, const WorldEn
     // A stack used up (written by the authority's RemoveEmptyStacks, read by its MoveItems), after the use of items: every
     // authority number before it stays.
     A::AuthorityEntry(setup).Message<StackUsedUp>("StackUsedUp");
+    // The monsters' ways, last: every authority number before them stays.
+    RegisterMonsterRoutes(setup);
 
     setup.Prepare([options, end](K::World& world) -> Base::Result<void, O::OrchestrationError> {
         const sim::ArenaContent& arena = options.content->arenas[options.arena];
