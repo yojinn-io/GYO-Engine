@@ -77,7 +77,7 @@ add_executable(gyo_object_fps_pvp_world_tests world/TestMain.cpp world/WorldTest
     world/NameTests.cpp world/InteractionTests.cpp world/SceneTests.cpp world/DoorTests.cpp world/SafehouseTests.cpp
     world/TargetTests.cpp world/InventoryTests.cpp world/PickupTests.cpp world/PlayerActionTests.cpp world/LootTests.cpp world/ItemRequestTests.cpp world/WearTests.cpp world/ItemPlanTests.cpp world/ItemStepTests.cpp world/ItemTreeTests.cpp world/SearchTests.cpp world/HandInTests.cpp world/SwitchTests.cpp world/HoldingTests.cpp world/DryFireTests.cpp world/EffectTests.cpp world/UseItemTests.cpp world/LegSwitchTests.cpp
     world/AnimationBaselineTests.cpp world/AnimationProfileTests.cpp world/CorpseTests.cpp world/BodyHitTests.cpp world/WalkTests.cpp
-    world/CharacterKindTests.cpp world/MonsterTests.cpp world/MonsterLootTests.cpp world/MonsterMindTests.cpp world/MonsterStrikeTests.cpp world/MonsterLandingTests.cpp world/ExtractionTests.cpp world/NavigationTests.cpp world/LootChestTests.cpp world/PortalRoomTests.cpp world/SceneFieldTests.cpp world/SceneBindingTests.cpp world/DescriptionTests.cpp world/ContentCheckTests.cpp
+    world/CharacterKindTests.cpp world/MonsterTests.cpp world/MonsterLootTests.cpp world/MonsterMindTests.cpp world/MonsterRouteTests.cpp world/MonsterStrikeTests.cpp world/MonsterLandingTests.cpp world/ExtractionTests.cpp world/NavigationTests.cpp world/LootChestTests.cpp world/PortalRoomTests.cpp world/SceneFieldTests.cpp world/SceneBindingTests.cpp world/DescriptionTests.cpp world/ContentCheckTests.cpp
     hitbox/ViewGrid.cpp hitbox/HitboxCoverage.cpp hitbox/HitboxCoverageTests.cpp hitbox/HitboxFit.cpp hitbox/HitboxFitTests.cpp)
 target_include_directories(gyo_object_fps_pvp_world_tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/world")
 target_link_libraries(gyo_object_fps_pvp_world_tests PRIVATE ${object_fps_pvp_world} GYO::Json GYO::Navigation doctest::doctest)
@@ -191,14 +191,15 @@ endif()
 # --first/--last; the last range is open, so a case added at the end is run): the cases wait for the maps the asset
 # threads read (Setup::Loaded), and one process took up to 118 s on the macOS runner (2026-11-26, big map #364). The
 # ranges are cut by the cases' time on the Windows runner, the slowest: it is estimated from each case's time on another
-# machine and the time each earlier range took on that runner (586 cases, 2026-12-30, by the times of a Mac: at most
-# 118 s, the last 29 s; of the six since then four are in 281:315, one in 166:199, one in 200:231). One run of that runner can take about 1.5 times another: a
-# range is to stay under 200 s in such a run too, so under 133 s by the estimate. The order is by file and line; look at it before cutting (doctest -ltc
-# -r=xml): a build that names some files by a relative path has another. The last range is the shortest, for the cases to
-# come; cut them again when one entry takes about twice another (doctest --duration=true gives each case's time).
-set(object_fps_pvp_client_ranges "1:15" "16:19" "20:72" "73:107" "108:165" "166:199" "200:231" "232:263" "264:269"
-    "270:280" "281:315" "316:330" "331:352" "353:368" "369:376" "377:380" "381:386" "387:405"
-    "406:431" "432:457" "458:")
+# machine and the time each earlier range took on that runner (602 cases, 2026-12-30, by the times of a Linux host and
+# that runner's of #720: at most 115 s, the last 80 s). One run of that runner can take about 1.5 times another: a range
+# is to stay under 200 s in such a run too, so under 133 s by the estimate. The order is by file and line; look at it
+# before cutting (doctest -ltc -r=xml): a build that names some files by a relative path has another. The last range is
+# the shortest, for the cases to come; cut them again when one entry takes about twice another (doctest --duration=true
+# gives each case's time).
+set(object_fps_pvp_client_ranges "1:15" "16:18" "19:71" "72:99" "100:163" "164:195" "196:226" "227:261" "262:273" "274:280"
+    "281:305" "306:324" "325:352" "353:365" "366:379" "380:384" "385:390" "391:406"
+    "407:432" "433:456" "457:")
 set(object_fps_pvp_client_part 0)
 foreach(range IN LISTS object_fps_pvp_client_ranges)
     math(EXPR object_fps_pvp_client_part "${object_fps_pvp_client_part} + 1")

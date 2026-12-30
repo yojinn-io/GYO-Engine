@@ -338,7 +338,7 @@ void HashRig(K::Hasher& h, const character::CharacterRig& rig) {
     HashVec3(h, rig.anchor);
 }
 
-// One kind: what the play reads of it. Its blocks' colors are the picture's (as a door's).
+// One kind: what the play reads of it. Its blocks' colors (as a door's) and its corpse's name are the picture's.
 void HashKind(K::Hasher& h, const character::CharacterDefinition& kind) {
     HashValue(h, kind.name);
     HashValue(h, kind.bodySize);

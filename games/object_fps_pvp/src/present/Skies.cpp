@@ -93,6 +93,12 @@ void RequireSameNumbers(const std::vector<SkyLook>& looks, const std::string& sk
     }
 }
 
+SkyCameraShake ReadCameraShake(const GYO::Engine::Json::Value& value) {
+    const auto entry = data::AsObject(value, "a camera shake");
+    data::OnlyMembers(entry, {"at", "degrees"}, "a camera shake");
+    return {data::Share(data::Member(entry, "at"), "at"), data::NonNegative(data::Member(entry, "degrees"), "degrees")};
+}
+
 std::vector<SkyLook> ReadCourse(const GYO::Engine::Json::ObjectView& entry, const std::string& sky) {
     const auto read = [&](const auto& item) {
         const auto written = data::AsObject(item, "a look");
@@ -110,7 +116,7 @@ std::vector<SkyLook> ReadCourse(const GYO::Engine::Json::ObjectView& entry, cons
 
 SkyAfterLimit ReadAfterLimit(const GYO::Engine::Json::Value& value, const Sky& sky) {
     const auto object = data::AsObject(value, "after_limit");
-    data::OnlyMembers(object, {"seconds", "course", "fog", "surge"}, "after_limit");
+    data::OnlyMembers(object, {"seconds", "course", "fog", "surge", "camera_shake"}, "after_limit");
     const std::string owner = "the after_limit of " + TheSky(sky.id);
     SkyAfterLimit after;
     after.seconds = data::Positive(data::Member(object, "seconds"), "seconds");
@@ -146,6 +152,7 @@ SkyAfterLimit ReadAfterLimit(const GYO::Engine::Json::Value& value, const Sky& s
     after.looks = ReadMoments<SkyLook>(object, owner, "course", read, std::move(after.looks));
     if (!sky.fog.empty()) after.fog = {{0.0F, sky.fog.back().color, sky.fog.back().density}};
     if (data::HasMember(object, "fog")) after.fog = ReadMoments<SkyFog>(object, owner, "fog", ReadFog, std::move(after.fog));
+    if (data::HasMember(object, "camera_shake")) after.cameraShake = ReadMoments<SkyCameraShake>(object, owner, "camera_shake", ReadCameraShake);
     return after;
 }
 

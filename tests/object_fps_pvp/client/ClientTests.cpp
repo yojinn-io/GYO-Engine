@@ -10,8 +10,11 @@
 #include "../world/WorldTestSupport.hpp"
 #include "client/FrameEntities.hpp"
 #include "client/GameEnd.hpp"
+#include "client/MonsterView.hpp"
 #include "client/OwnHurt.hpp"
 #include "client/Pages.hpp"
+#include "client/RemoteView.hpp"
+#include "world/Corpses.hpp"
 #include "client/SceneLight.hpp"
 #include "client/SkyView.hpp"
 #include "client/TimeUpPage.hpp"
@@ -2089,8 +2092,8 @@ TEST_CASE("client: a door looked at within reach is prompted; E opens it, its pi
     setup.Next().keys.push_back(Key(I::KeyCode::E));
     setup.Frame();
     setup.Next().keys.push_back(Key(I::KeyCode::E, I::ButtonState::Released));
-    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return shown().state && shown().state->open == 1; }), "the Match opened the door");
-    CHECK(match.Get<PW::DoorState>(door)->open == 1);
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return shown().state && shown().state->on == 1; }), "the Match opened the door");
+    CHECK(match.Get<PW::OnOffState>(door)->on == 1);
     bool between = false;
     REQUIRE(FramesUntil(setup, [&] {
         between = between || (shown().turned > 0.0F && shown().turned < 1.0F);
@@ -2106,7 +2109,7 @@ TEST_CASE("client: a door looked at within reach is prompted; E opens it, its pi
     // The open leaf is not before the player any more: nothing to do with what it looks at.
     CHECK_MESSAGE(prompt().empty(), "[pvp-door-prompt] " << prompt());
     // Shut again at the Match: heard once, the picture swings back.
-    match.GetMut<PW::DoorState>(door)->open = 0;
+    SetOnOff(match, door, 0);
     REQUIRE(FramesUntil(setup, [&] { return shown().turned == 0.0F; }));
     CHECK_MESSAGE(SoundsSubmitted(*setup.client) == soundsBefore + 2, "[pvp-door-sound] shutting is heard once: " << SoundsSubmitted(*setup.client) - soundsBefore);
     CHECK_MESSAGE(prompt() == "[E] 開ける", "[pvp-door-prompt] " << prompt());
@@ -6621,6 +6624,21 @@ TEST_CASE("client: inventory: the weapon in hand dragged into a pocket leaves th
     CHECK_MESSAGE((match.Get<PW::ItemIn>(spare)->slot == 9U && match.Get<PW::ItemIn>(gun)->slot == 1U), "[pvp-invui-equip-full] nothing swapped");
 }
 
+TEST_CASE("client: Q is the quick slot's press, for one step") {
+    Setup setup;
+    setup.Shown();
+    K::World& match = GameWorld(*setup.match);
+    const K::EntityId own = PW::OwnPlayer(setup.Sim());
+    int steps = 0;
+    TapKey(setup, I::KeyCode::Q);
+    for (std::uint64_t seen = TickOf(match), frame = 0; frame < 30; ++frame) {
+        setup.Frame();
+        if (TickOf(match) != seen && match.Get<PW::PlayerInput>(own)->Pressed(PW::kPressQuickUse)) ++steps;
+        seen = TickOf(match);
+    }
+    CHECK_MESSAGE(steps == 1, "[pvp-quick-key] " << steps);
+}
+
 // J7.
 TEST_CASE("client: inventory: X drops the item selected, once; R and G do nothing while the page is open; with nothing selected X does nothing") {
     Setup setup;
@@ -9560,8 +9578,8 @@ TEST_CASE("client: overhead: what is drawn hides a name: a shut door, a target; 
     CHECK_MESSAGE(!NameShows(client, parts.name), "[pvp-overhead-door-hides] the shut door stands between");
     // Opened at the Match: while the picture swings it still stands between at first, then the name shows.
     const auto shown = [&]() -> const PC::ShownDoor& { return client.Resource<PC::ClientDoors>()->doors.at(kArenaDoor); };
-    GameWorld(*setup.match).GetMut<PW::DoorState>(kArenaDoor)->open = 1;
-    REQUIRE(FramesUntil(setup, [&] { return shown().state && shown().state->open == 1; }));
+    SetOnOff(GameWorld(*setup.match), kArenaDoor, 1);
+    REQUIRE(FramesUntil(setup, [&] { return shown().state && shown().state->on == 1; }));
     CHECK_MESSAGE(shown().turned < 0.5F, "the picture has only begun to swing");
     CHECK_MESSAGE(!NameShows(client, parts.name), "[pvp-overhead-door-drawn] as the door is drawn, not as its state says");
     REQUIRE(FramesUntil(setup, [&] { return shown().turned == 1.0F; }));
@@ -9590,7 +9608,7 @@ constexpr GYO::Engine::Math::Vec3 kMonsterAt{2.5F, 0.0F, 12.0F};
 // beside: another spawn, five metres to its side (empty: none).
 std::shared_ptr<const PW::GameContent> MonsterContent(const std::string& spawn, const std::string& beside = {}) {
     const ContentFolder folder;
-    folder.Kind("hooded_spirit", R"({"version": 13, "body": {"height": 2.4, "radius": 0.5, "eye_height": 1.6},
+    folder.Kind("hooded_spirit", R"({"version": 14, "body": {"height": 2.4, "radius": 0.5, "eye_height": 1.6},
         "health": {"maximum_hp": 150, "parts": [{"name": "body", "permille": 1000}, {"name": "core", "permille": 2000, "critical": true}]},
         "remains_seconds": 1, "blocks": {"body": [0.2, 0.2, 0.3], "core": [1, 0.4, 0]},
         "attacks": [{"name": "slam", "damage": 25, "reach_metres": 1, "arc_degrees": 60, "windup_seconds": 0.8, "recovery_seconds": 0.6,
@@ -9598,7 +9616,7 @@ std::shared_ptr<const PW::GameContent> MonsterContent(const std::string& spawn, 
                 R"({"version": 2, "shapes": [
         {"part": "body", "kind": "box", "offset": [0, 1.2, 0], "half": [0.5, 1.2, 0.5]},
         {"part": "core", "kind": "box", "offset": [0, 1.6, 0.5], "half": [0.15, 0.15, 0.1]}]})");
-    folder.Kind("totem", R"({"version": 13, "body": {"height": 2.6, "radius": 0.3, "eye_height": 1.6},
+    folder.Kind("totem", R"({"version": 14, "body": {"height": 2.6, "radius": 0.3, "eye_height": 1.6},
         "health": {"maximum_hp": 400, "parts": [{"name": "base", "permille": 500}, {"name": "mask", "permille": 1000, "critical": true},
             {"name": "crown", "permille": 0}]},
         "remains_seconds": 1, "blocks": {"base": [0, 0.5, 0], "mask": [0.5, 0.5, 0.5], "crown": [0.5, 0.5, 0]}})",
@@ -9639,8 +9657,8 @@ struct MonsterSetup final {
     Setup setup;
     K::EntityId monster = 0;
     K::EntityId own = 0;
-    explicit MonsterSetup(std::shared_ptr<const PW::GameContent> content = WithMonster())
-        : setup(1, 4, 0, std::nullopt, {}, std::nullopt, {}, 0, {}, nullptr, std::move(content)) {
+    explicit MonsterSetup(std::shared_ptr<const PW::GameContent> content = WithMonster(), const std::uint32_t delayAdvances = 0)
+        : setup(1, 4, 0, std::nullopt, {}, std::nullopt, {}, delayAdvances, {}, nullptr, std::move(content)) {
         setup.Shown();
         StandBefore(setup, kMonsterAt, 3.0F);
         own = PW::OwnPlayer(setup.Sim());
@@ -13179,6 +13197,164 @@ TEST_CASE("client: a chest whose data names it a fridge is searched under that t
     CHECK_MESSAGE(FramesUntil(setup, [&] { return RowsOf(setup, "inv_opened").find("釘 ×25") != std::string::npos; }, 400), "[pvp-holder-title] its last slot shows");
 }
 
+// What a monster leaves, at the Client (pvp-monster-loot declaration L14, L15).
+namespace {
+// WithMonster's, which leaves a corpse of four slots with a gun kit in it, for so long.
+std::shared_ptr<const PW::GameContent> MonsterThatLeaves(const double seconds) {
+    auto content = std::make_shared<PW::GameContent>(*WithMonster());
+    const auto kind = std::ranges::find(content->characters.kinds, "hooded_spirit", &object_fps_pvp::character::CharacterDefinition::name);
+    REQUIRE(kind != content->characters.kinds.end());
+    kind->corpseSlots = 4;
+    kind->corpseName = sim::ItemLine{"character.hooded_spirit.corpse_name", "霊の亡骸"};
+    const auto table = PW::FindLootTable(content->loot, "gun_kit");
+    REQUIRE(table.has_value());
+    content->monsterSpawns.front().loot = PW::MonsterLoot{.table = *table, .seconds = seconds};
+    return content;
+}
+// Dead from the World's next step on: the step its corpse is of.
+void SlayNext(K::World& authority, const K::EntityId monster) {
+    *authority.GetMut<PW::MonsterHealth>(monster) = PW::MonsterHealth{.hp = 0, .deathTick = TickOf(authority) + 1};
+}
+// How the monster's two boxes are drawn this frame: 'S' standing, 'L' lying, '-' none, '?' anything else.
+char DrawnAs(K::World& client) {
+    const std::vector<K::EntityId> boxes = BoxesOf(client);
+    if (boxes.empty()) return '-';
+    if (boxes.size() != 2U) return '?';
+    // The body's middle, then the core's: 1.2 and 1.6 m up standing, 0.5 and 1.0 m lying.
+    const float body = client.Get<T::Transform>(boxes[0])->translation.y, core = client.Get<T::Transform>(boxes[1])->translation.y;
+    const auto at = [&](const float bodyUp, const float coreUp) { return std::abs(body - bodyUp) < 0.001F && std::abs(core - coreUp) < 0.001F; };
+    return at(1.2F, 1.6F) ? 'S' : at(0.5F, 1.0F) ? 'L' : '?';
+}
+} // namespace
+
+TEST_CASE("client: monster loot: from the frame its death is shown a monster lies as its corpse, in no frame both or neither; the corpse gone first, it does not stand up again") {
+    using object_fps_pvp::present::BlockLook;
+    // The body stays its second: the corpse of half a second goes before it, the other stays.
+    static const std::shared_ptr<const PW::GameContent> brief = MonsterThatLeaves(0.5), lasting = MonsterThatLeaves(60.0);
+    for (const std::uint32_t delay : {0U, 3U}) {
+        for (const bool stays : {true, false}) {
+            CAPTURE(delay);
+            CAPTURE(stays);
+            MonsterSetup game(stays ? lasting : brief, delay);
+            Setup& setup = game.setup;
+            K::World& client = setup.Client();
+            REQUIRE(DrawnAs(client) == 'S');
+            SlayNext(game.Match(), game.monster);
+            // Until its own copy is gone, and before the next one comes.
+            std::string drawn;
+            for (int i = 0; i < 200 && client.Alive(game.monster); ++i) {
+                setup.Frame();
+                const char now = DrawnAs(client);
+                if (const PW::MonsterHealth* shown = client.Get<PW::MonsterHealth>(game.monster); shown != nullptr && now != '-') {
+                    CHECK_MESSAGE((now == 'L') == !shown->Alive(), "[ml-client-fall] frame " << i << ", drawn " << now);
+                }
+                if (drawn.empty() || drawn.back() != now) drawn += now;
+            }
+            REQUIRE(!client.Alive(game.monster));
+            CHECK_MESSAGE(drawn == (stays ? "SL" : "SL-"), "[ml-client-fall] " << drawn);
+            if (!stays) continue;
+            REQUIRE(game.Match().Keys<PW::Corpse>().size() == 1U);
+            const K::EntityId corpse = game.Match().Keys<PW::Corpse>().front();
+            const std::vector<K::EntityId> boxes = BoxesOf(client);
+            REQUIRE(boxes.size() == 2U);
+            // Where E meets it, dark, its core up (fallen away from the player it faced).
+            const T::Transform& body = *client.Get<T::Transform>(boxes[0]);
+            CHECK_MESSAGE(Math::Distance(body.translation, game.Match().Get<T::Transform>(corpse)->translation) < 0.001F, "[ml-client-place] its body is the box E meets");
+            CHECK_MESSAGE(Math::Distance(Math::Rotate(body.rotation, {0.0F, 1.0F, 0.0F}), {0.0F, 0.0F, 1.0F}) < 0.001F, "[ml-client-place] its head away");
+            CHECK_MESSAGE(Math::Distance(Math::Rotate(body.rotation, {0.0F, 0.0F, 1.0F}), {0.0F, 1.0F, 0.0F}) < 0.001F, "[ml-client-place] its front up");
+            const std::vector<Math::Vec3>& colors = client.Resource<PW::GameRules>()->characters.kinds[client.Get<PW::Corpse>(corpse)->character].blocks;
+            for (const std::size_t part : {0U, 1U}) CHECK_MESSAGE(FaceOf(client, boxes[part], 4) == FaceColor(setup, colors[part], BlockLook::Dead, 4), "[ml-client-dark]");
+        }
+    }
+}
+
+TEST_CASE("client: monster loot: the single player's monster lies as its corpse from its death on, and does not stand up again") {
+    static const std::shared_ptr<const PW::GameContent> brief = MonsterThatLeaves(0.5), lasting = MonsterThatLeaves(60.0);
+    for (const bool stays : {true, false}) {
+        CAPTURE(stays);
+        TempDirectory directory;
+        Setup setup(1, 4, 0, PC::ScreenChange{.screen = PC::Screen::SoloGame, .arena = "pvp_training_v1"}, directory.Utf8(), std::nullopt, {}, 0, {},
+                    nullptr, stays ? lasting : brief);
+        PlaySolo(setup);
+        const K::EntityId monster = MonsterOf(setup.Solo());
+        REQUIRE(monster != 0);
+        REQUIRE(FramesUntil(setup, [&] { return DrawnAs(setup.Client()) == 'S'; }));
+        SlayNext(setup.Solo(), monster);
+        std::string drawn = "S";
+        for (int i = 0; i < 200 && setup.Client().Alive(monster); ++i) {
+            setup.Frame();
+            const char now = DrawnAs(setup.Client());
+            if (const PW::MonsterHealth* shown = setup.Client().Get<PW::MonsterHealth>(monster); shown != nullptr && now != '-') {
+                CHECK_MESSAGE((now == 'L') == !shown->Alive(), "[ml-client-fall] the single player's: frame " << i << ", drawn " << now);
+            }
+            if (drawn.back() != now) drawn += now;
+        }
+        CHECK_MESSAGE(drawn == (stays ? "SL" : "SL-"), "[ml-client-fall] the single player's: " << drawn);
+    }
+}
+
+TEST_CASE("client: monster loot: the timeline back before the death (a jump, the connection worse), the monster stands until it is reached again") {
+    MonsterSetup game(MonsterThatLeaves(60.0));
+    Setup& setup = game.setup;
+    K::World& client = setup.Client();
+    SlayNext(game.Match(), game.monster);
+    REQUIRE(FramesUntil(setup, [&] { return DrawnAs(client) == 'L'; }));
+    // Less than what it would jump forward again for (present::TimelineSettings::snapTicks): it runs up to the death.
+    client.ResourceMut<PC::RemoteView>()->timeline.tick -= 6.0;
+    std::string drawn;
+    for (int i = 0; i < 40; ++i) {
+        setup.Frame();
+        if (const char now = DrawnAs(client); drawn.empty() || drawn.back() != now) drawn += now;
+    }
+    CHECK_MESSAGE(drawn == "SL", "[ml-client-back] " << drawn);
+}
+
+TEST_CASE("client: monster loot: the shipped monster lies in the box E meets, no part more than 0.1 m out of it") {
+    const auto& kinds = object_fps_pvp::test::ContentAsShipped()->characters.kinds;
+    const auto kind = std::ranges::find(kinds, "hooded_spirit", &object_fps_pvp::character::CharacterDefinition::name);
+    REQUIRE(kind != kinds.end());
+    const float r = kind->bodySize.radius, height = kind->bodySize.height;
+    const auto shapes = PC::FallenShapes(*kind, PW::Corpse{});
+    REQUIRE(shapes.size() == kind->hitShapes.size());
+    Math::Vec3 low{9.0F, 9.0F, 9.0F}, high{-9.0F, -9.0F, -9.0F};
+    for (const auto& shape : shapes) {
+        for (const float x : {-1.0F, 1.0F}) for (const float y : {-1.0F, 1.0F}) for (const float z : {-1.0F, 1.0F}) {
+            const Math::Vec3& half = shape.box->half;
+            const Math::Vec3 corner = shape.a + Math::Rotate(shape.box->rotation, {x * half.x, y * half.y, z * half.z});
+            low = {std::min(low.x, corner.x), std::min(low.y, corner.y), std::min(low.z, corner.z)};
+            high = {std::max(high.x, corner.x), std::max(high.y, corner.y), std::max(high.z, corner.z)};
+        }
+    }
+    CHECK_MESSAGE((low.x > -r - 0.001F && high.x < r + 0.001F && low.z > -height - 0.001F && high.z < 0.001F), "[ml-client-shipped] over the floor it is the box");
+    CHECK_MESSAGE((std::abs(low.y) < 0.001F && high.y < 2.0F * r + 0.101F), "[ml-client-shipped] on the floor, to " << high.y);
+    // However it stood: its body where the box is, its head away from where it faced.
+    const PW::Corpse turned{.at = {3.0F, 1.0F, -2.0F}, .yaw = 0.7F};
+    const T::Transform box = PW::CorpsePose(PW::CorpseShapeOf(*kind), turned);
+    const auto body = PC::FallenShapes(*kind, turned).front();
+    CHECK_MESSAGE(Math::Distance(body.a, box.translation) < 0.001F, "[ml-client-turned] its body is the box E meets");
+    CHECK_MESSAGE(Math::Distance(Math::Rotate(body.box->rotation, {0.0F, 1.0F, 0.0F}), {-std::sin(0.7F), 0.0F, -std::cos(0.7F)}) < 0.001F, "[ml-client-turned] its head");
+}
+
+TEST_CASE("client: monster loot: the corpse is prompted to search; E opens its slots under its kind's own name, and shows what is found") {
+    static const std::shared_ptr<const PW::GameContent> content = MonsterThatLeaves(60.0);
+    MonsterSetup game(content);
+    Setup& setup = game.setup;
+    SlayNext(game.Match(), game.monster);
+    REQUIRE(FramesUntil(setup, [&] { return !setup.Sim().Keys<PW::Corpse>().empty(); }));
+    const K::EntityId corpse = setup.Sim().Keys<PW::Corpse>().front();
+    // A metre before its feet, looking down at its front end.
+    game.Match().GetMut<PW::PlayerBody>(game.own)->feet = {kMonsterAt.x, 0.0F, kMonsterAt.z - 1.0F};
+    setup.Next().motions.push_back(I::MouseMotion{{0.0F, std::atan2(1.6F - 0.5F, 1.2F) / 0.0025F}, {}});
+    setup.Frame();
+    REQUIRE_MESSAGE(FocusOn(setup, corpse), Prompt(setup));
+    CHECK_MESSAGE(FramesUntil(setup, [&] { return Prompt(setup) == "[E] 調べる"; }), "[ml-client-prompt] " << Prompt(setup));
+    CHECK_MESSAGE(PagesAfterE(setup, 200) == std::vector<std::string>{"standing 霊の亡骸"}, "[ml-client-title]");
+    CHECK_MESSAGE(ListBinding(setup, "inv_opened")->items.size() == 4U, "[ml-client-slots]");
+    REQUIRE(FramesUntil(setup, [&] { return game.Match().Get<PW::Revealed>(game.own)->Done(corpse); }, 400));
+    setup.Frames(10);
+    CHECK_MESSAGE(RowsOf(setup, "inv_opened").find("×") != std::string::npos, "[ml-client-found] the ammunition: " << RowsOf(setup, "inv_opened"));
+}
+
 // The user's 2026-12-24 (a corpse's page flashed as it opened): the first frame the page is there it is laid out for what
 // E was pressed at, and stays so. The Client knows that it searches only once the Match has said so.
 TEST_CASE("client: E at a pack, a corpse or a loot chest: the inventory's first frame is laid out for it, and stays so, whatever the latency") {
@@ -15636,13 +15812,10 @@ TEST_CASE("client: extraction: a single player who gives the raid up on the paus
     TapEscape(setup);
     REQUIRE(FramesUntil(setup, [&] { return CanvasShown(setup, "pause"); }, 400));
     CHECK_MESSAGE(PageWord(setup, "evacuate") == "撤離せずに戻る", "[pvp-extract-give-up] " << PageWord(setup, "evacuate"));
-    // The raid's arena has no name for the player yet: no line for it, the title in the middle of the room it leaves.
-    const std::string raidName = MapName("kiriyu_extraction_250m");
-    const bool named = !raidName.empty();
-    CHECK_MESSAGE(setup.Binding("note") == raidName, "[pvp-pause-map] " << setup.Binding("note"));
-    CHECK_MESSAGE(MiddlesOf(setup, {"title_alone"}).size() == (named ? 0U : 1U), "[pvp-pause-map] the title alone");
-    CHECK_MESSAGE(MiddlesOf(setup, {"note"}).size() == (named ? 1U : 0U), "[pvp-pause-map] its line");
-    CHECK_MESSAGE(PageWord(setup, named ? "title" : "title_alone") == "一時停止", "[pvp-pause-title] " << PageWord(setup, named ? "title" : "title_alone"));
+    // The raid's arena by the name of the expedition that begins there.
+    CHECK_MESSAGE(setup.Binding("note") == MapName("kiriyu_extraction_250m"), "[pvp-pause-map] " << setup.Binding("note"));
+    CHECK_MESSAGE((MiddlesOf(setup, {"title_alone"}).empty() && MiddlesOf(setup, {"note"}).size() == 1), "[pvp-pause-map] its line");
+    CHECK_MESSAGE(PageWord(setup, "title") == "一時停止", "[pvp-pause-title] " << PageWord(setup, "title"));
     PressWayOut(setup);
     CheckNothingOut(setup, path, 0, "撤離せずに戻りました", "gave_up", "途中で帰還", {"釘 × 15"});
     CHECK_MESSAGE(PageWord(setup, "round_items_count") == "1 個", "[pvp-result-count] " << PageWord(setup, "round_items_count"));
@@ -15782,6 +15955,33 @@ TEST_CASE("client: rooms: the pause names an arena that the expedition played do
     REQUIRE(FramesUntil(setup, [&] { return CanvasShown(setup, "pause"); }, 400));
     REQUIRE(setup.Screen().expedition != "kiriyu_extraction_250m");
     CHECK_MESSAGE(setup.Binding("note") == "霧生", "[pvp-pause-map-begun] " << setup.Binding("note"));
+}
+
+TEST_CASE("client: rooms: a map without a name of its own is told by its place in the list, never by its id; its pause has no line for it") {
+    auto content = std::make_shared<PW::GameContent>(*ShippedContent());
+    const auto map = std::ranges::find(content->expeditions, "pvp_corners_v1", &PW::ExpeditionContent::id);
+    REQUIRE(map != content->expeditions.end());
+    map->name = map->id;
+    const std::string place = std::to_string(map - content->expeditions.begin() + 1) + " / " + std::to_string(content->expeditions.size());
+    TempDirectory directory;
+    Setup setup(1, 4, 0, PC::ScreenChange{.screen = PC::Screen::SoloRoom}, directory.Utf8(), std::nullopt, {}, 0, {}, nullptr, content);
+    setup.Load();
+    std::set<std::string> told;
+    for (std::size_t i = 0; i < content->expeditions.size() && setup.Binding("map") != place; ++i) {
+        ClickAt(setup, ElementCentre(setup, "map_next"));
+        told.insert(setup.Binding("map"));
+    }
+    CHECK_MESSAGE(!told.contains(map->id), "[pvp-map-no-id]");
+    REQUIRE_MESSAGE(setup.Binding("map") == place, "[pvp-map-place] " << setup.Binding("map"));
+    ClickAt(setup, ElementCentre(setup, "start"));
+    REQUIRE_MESSAGE(setup.Screen().screen == PC::Screen::SoloGame, setup.Binding("status"));
+    PlaySolo(setup);
+    TapEscape(setup);
+    REQUIRE(FramesUntil(setup, [&] { return CanvasShown(setup, "pause"); }, 400));
+    // The title in the middle of the room its line leaves.
+    CHECK_MESSAGE(setup.Binding("note").empty(), "[pvp-pause-map-unnamed] " << setup.Binding("note"));
+    CHECK_MESSAGE((MiddlesOf(setup, {"title_alone"}).size() == 1 && MiddlesOf(setup, {"note"}).empty()), "[pvp-pause-map-unnamed] the title alone");
+    CHECK_MESSAGE(PageWord(setup, "title_alone") == "一時停止", "[pvp-pause-title] " << PageWord(setup, "title_alone"));
 }
 
 // ---- The rooms, the title, the loading page and the pause (pvp-lobby-screens declaration 2.3, 2.4)
@@ -18575,6 +18775,9 @@ struct TestSkies final : TestContentRoot {
             round("ending_moving", "test.sky.round", "test.sky.wide", "test.sky.wide");
             presentation.skies.skies.back().course.back().at = 1.0F;
             presentation.skies.skies.back().afterLimit = LooksAfter(presentation.skies.skies.back().course.back());
+            round("ending_shaken", "test.sky.round", "test.sky.wide", "test.sky.wide");
+            presentation.skies.skies.back().afterLimit = LooksAfter(presentation.skies.skies.back().course.back());
+            presentation.skies.skies.back().afterLimit->cameraShake = {{0.0F, 2.0F}, {0.5F, 2.0F}};
             round("ending_even", "test.sky.round", "test.sky.wide", "test.sky.unread");
             presentation.skies.skies.back().afterLimit = LooksAfter(presentation.skies.skies.back().course.back());
             round("ending_held", "test.sky.round", "test.sky.wide", "test.sky.held");
@@ -19818,16 +20021,6 @@ void TimeUpIn(const std::vector<K::World*>& worlds, const std::uint64_t steps) {
 std::optional<PC::GamePage> PageNow(Setup& setup) { return setup.Client().Resource<PC::GamePageState>()->Current(); }
 bool OnTimeUp(Setup& setup) { return PageNow(setup) == PC::GamePage::TimeUp; }
 
-// Frames until the page comes, and then until it goes: how many of the second it was there.
-int FramesOnTimeUp(Setup& setup, const int atMost = 200) {
-    int frames = 0;
-    while (OnTimeUp(setup) && frames < atMost) {
-        setup.Frame();
-        ++frames;
-    }
-    return frames;
-}
-
 GYO::Engine::Math::Vec3 Forward(Setup& setup) {
     const auto& eye = *setup.Client().Get<GYO::Engine::Transform::Transform>(WorldCamera(setup.Client()));
     return GYO::Engine::Math::Rotate(eye.rotation, {0, 0, 1});
@@ -19924,6 +20117,55 @@ TEST_CASE("client: time up: a single player sees the sky's end for its seconds, 
     REQUIRE(setup->Screen().round.has_value());
     CHECK_MESSAGE(setup->Screen().round->cause == PW::RoundCause::TimeUp, "[pvp-time-up-over]");
     CHECK_MESSAGE(SaveAt(path).record == (PC::PlayerRecord{2, 4}), "[pvp-time-up-saved] once");
+}
+
+TEST_CASE("client: time up: the sky's end shakes the camera alone: what the player sends looks where it did, and then the camera stands") {
+    const TestSkies skies;
+    TempDirectory directory;
+    CoopGame game(directory, CoopGame::RaidThenHome(), 0, QuickReconnect, std::nullopt, 1, EveryArenaUnder("ending_shaken", HoldContent(30.0)));
+    Setup& setup = *game.setup;
+    setup.Shown();
+    const K::EntityId own = PW::OwnPlayer(setup.Sim());
+    // Out of this Client, locked or not.
+    const auto sent = [&]() -> std::optional<std::pair<float, float>> {
+        const auto* input = setup.Sim().Get<PW::PlayerInput>(own);
+        if (input == nullptr) return std::nullopt;
+        return std::pair{input->yaw, input->pitch};
+    };
+    const auto camera = [&] { return setup.Client().Get<GYO::Engine::Transform::Transform>(WorldCamera(setup.Client()))->rotation; };
+    const auto aim = sent();
+    REQUIRE(aim.has_value());
+    const auto view = Forward(setup);
+    TimeUpIn({&game.Match(), &setup.Sim()}, 10);
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return OnTimeUp(setup); }, 60), "[pvp-time-up-page]");
+    const auto gone = [&] { return setup.Client().Resource<PC::TimeUp>()->gone; };
+    float furthest = 0.0F;
+    float furthestSent = 0.0F;
+    float furthestGone = 0.0F;
+    int framesGone = 0;
+    while (gone() < 0.5F) {
+        setup.Frame();
+        const float off = GYO::Engine::Math::Length(Forward(setup) - view);
+        furthest = std::max(furthest, off);
+        const auto now = sent();
+        // The Match has moved on: the player is out of the World, and the camera shakes where it was.
+        if (!now) {
+            furthestGone = std::max(furthestGone, off);
+            ++framesGone;
+            continue;
+        }
+        furthestSent = std::max(furthestSent, off);
+        CHECK_MESSAGE(now == aim, "[pvp-time-up-shake] what is sent, at " << gone());
+    }
+    REQUIRE_MESSAGE(furthestSent > 0.0087F, "the premise: the camera is off by " << furthestSent << " while there is something sent");
+    REQUIRE_MESSAGE(framesGone > 0, "the premise: the player is gone before the sky's end is");
+    CHECK_MESSAGE(furthestGone > 0.0087F, "[pvp-time-up-shake] the camera once the player is gone, by " << furthestGone);
+    // Radians, near enough: more than half of the two degrees, and no more than they are.
+    CHECK_MESSAGE((furthest > 0.0175F && furthest < 0.035F), "[pvp-time-up-shake] the camera, by " << furthest);
+    const auto stands = camera();
+    setup.Frames(4);
+    const auto later = camera();
+    CHECK_MESSAGE((OnTimeUp(setup) && later.x == stands.x && later.y == stands.y && later.z == stands.z && later.w == stands.w), "[pvp-time-up-shake] it stands");
 }
 
 TEST_CASE("client: time up: a light whose picture did not load goes out as well") {
@@ -20027,9 +20269,14 @@ TEST_CASE("client: time up: nothing to go on to when it is over: back to waiting
         QuickReconnect(start);
         start.config.net.timeoutAfter = std::chrono::seconds(4);
     };
-    CoopGame game(directory, CoopGame::RaidThenHome(), 0, slower, std::nullopt, 1, EveryArenaUnder("ending", HoldContent(30.0)));
+    CoopGame game(directory, CoopGame::RaidThenHome(), 0, slower, std::nullopt, 1, EveryArenaUnder("ending_shaken", HoldContent(30.0)));
     Setup& setup = *game.setup;
     PC::GamePage after = PC::GamePage::Playing;
+    // How far the camera leans to a side, near enough: the shake alone does that.
+    const auto leans = [&] {
+        const auto camera = setup.Client().Get<GYO::Engine::Transform::Transform>(WorldCamera(setup.Client()))->rotation;
+        return std::abs(GYO::Engine::Math::Rotate(camera, GYO::Engine::Math::Vec3{1.0F, 0.0F, 0.0F}).y);
+    };
     SUBCASE("the settlement does not come") {
         TimeUpIn({&game.Match(), &setup.Sim()}, 3);
         CutLink(setup, true);
@@ -20047,7 +20294,14 @@ TEST_CASE("client: time up: nothing to go on to when it is over: back to waiting
     };
     const auto from = at();
     setup.Next().keys.push_back(Key(I::KeyCode::W));
-    const int frames = FramesOnTimeUp(setup);
+    float leaned = 0.0F;
+    int frames = 0;
+    for (; OnTimeUp(setup) && frames < 200; ++frames) {
+        leaned = leans();
+        setup.Frame();
+    }
+    CHECK_MESSAGE(leaned > 0.01F, "[pvp-time-up-over] the premise: the camera is off by " << leaned);
+    if (after == PC::GamePage::Playing) CHECK_MESSAGE(leans() < 1e-4F, "[pvp-time-up-over] level again in the game: " << leans());
     CHECK_MESSAGE(GYO::Engine::Math::Length(at() - from) < 0.01F, "[pvp-time-up-lock] the game goes on, the player stays");
     CHECK_MESSAGE((frames >= 63 && frames <= 65), "[pvp-time-up-over] a second: " << frames);
     CHECK_MESSAGE(PageNow(setup) == after, "[pvp-time-up-over]");
@@ -20195,8 +20449,10 @@ TEST_CASE("client: round sky: the shipped sky's material, its picture and its sh
         CHECK_MESSAGE(sky.afterLimit.has_value(), "[pvp-course-shipped]");
         const std::string material = textOf(sky.material, "material");
         std::smatch found;
-        REQUIRE(std::regex_search(material, found, std::regex("\"image\": \"([^\"]+)\"")));
-        CHECK_MESSAGE(!textOf(found[1], "image").empty(), "[pvp-course-shipped]");
+        const std::regex image("\"image\": \"([^\"]+)\"");
+        const std::vector<std::smatch> images(std::sregex_iterator(material.begin(), material.end(), image), std::sregex_iterator());
+        CHECK_MESSAGE(!images.empty(), "[pvp-course-shipped]");
+        for (const std::smatch& each : images) CHECK_MESSAGE(!textOf(each[1], "image").empty(), "[pvp-course-shipped] " << each[1]);
         REQUIRE(std::regex_search(material, found, std::regex("\"shader\": \"([^\"]+)\"")));
         CHECK_MESSAGE(!textOf(found[1], "shader").empty(), "[pvp-course-shipped]");
     }
@@ -21166,4 +21422,54 @@ TEST_CASE("client: a thing bound to others says what they will do: a door's line
     CHECK_MESSAGE(FramesUntil(setup, [&] { return LayoutOf(setup) == "standing 宝箱"; }), "[pvp-bind-opens] " << LayoutOf(setup));
     CHECK_MESSAGE(FramesUntil(setup, [&] { return RowsOf(setup, "inv_opened").find("釘 ×25") != std::string::npos; }, 400),
                   "[pvp-bind-opens] " << RowsOf(setup, "inv_opened"));
+}
+
+TEST_CASE("client: a switch with a door's state says and shows how the door is, whichever of them was turned") {
+    Setup setup(1, 4, 0, std::nullopt, {}, std::nullopt, {}, 0, {}, nullptr, BoundRoom(FarDoor() + ", " + Linked(Bound(50, "switches", SwitchData("[2, 0, 4]")), kFarDoor)));
+    setup.Shown();
+    K::World& match = GameWorld(*setup.match);
+    REQUIRE(TurnTo(setup, match, PW::OwnPlayer(setup.Sim()), 0.0F));
+    const auto color = [&] { return setup.Client().Get<GYO::Engine::Render::Mesh3d>(PW::SceneEntity(50))->color; };
+    const GYO::Engine::Render::Color8 off = color();
+    REQUIRE(LookAtThing(setup, 2.0F, 4.0F, 50));
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return Prompt(setup) == "[E] スイッチを入れる"; }, 60), Prompt(setup));
+    TapE(setup);
+    CHECK_MESSAGE(FramesUntil(setup, [&] { return Prompt(setup) == "[E] スイッチを切る"; }, 120), "[ls-prompt] " << Prompt(setup));
+    CHECK_MESSAGE(IsOpen(setup.Sim(), kFarDoor), "[ls-prompt] the door with it");
+    CHECK_MESSAGE((color() == GYO::Engine::Render::Color8{0, 255, 0, 255}), "[ls-shown] on");
+    // The door shut, as by another's hand.
+    SetOnOff(match, PW::SceneEntity(kFarDoor), 0);
+    CHECK_MESSAGE(FramesUntil(setup, [&] { return Prompt(setup) == "[E] スイッチを入れる"; }, 120), "[ls-prompt] " << Prompt(setup));
+    CHECK_MESSAGE(FramesUntil(setup, [&] { return color() == off; }, 120), "[ls-shown] off again");
+}
+
+TEST_CASE("client: linked state: a door that starts open is drawn open from the first; shutting and opening each have their own sound") {
+    setupPresentation = [](PC::PresentationContent& presentation) {
+        presentation.sound.cues[static_cast<std::size_t>(object_fps_pvp::present::SoundCue::DoorOpen)].reset();
+    };
+    Setup setup(1, 4, 0, std::nullopt, {}, std::nullopt, {}, 0, {}, nullptr, BoundRoom(Bound(kThing, "doors", DoorData("[14, 0, 4]", true))));
+    setupPresentation = nullptr;
+    constexpr K::EntityId door = PW::SceneEntity(kThing);
+    const auto shown = [&]() -> const PC::ShownDoor* {
+        const auto* doors = setup.Client().Resource<PC::ClientDoors>();
+        return doors != nullptr && doors->doors.contains(door) ? &doors->doors.at(door) : nullptr;
+    };
+    for (int i = 0; i < 2000 && shown() == nullptr; ++i) {
+        setup.Frame();
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    REQUIRE(shown() != nullptr);
+    CHECK_MESSAGE(shown()->turned == 1.0F, "[ls-door-first] it does not swing open as it is first seen: " << shown()->turned);
+    setup.Shown();
+    K::World& match = GameWorld(*setup.match);
+    match.GetMut<PW::PlayerBody>(PW::OwnPlayer(setup.Sim()))->feet = kBeforeThing;
+    setup.Frames(60);
+    // Only the sound of shutting is written.
+    const std::uint64_t before = SoundsSubmitted(*setup.client);
+    SetOnOff(match, door, 0);
+    REQUIRE(FramesUntil(setup, [&] { return shown()->turned == 0.0F; }));
+    CHECK_MESSAGE(SoundsSubmitted(*setup.client) == before + 1, "[ls-door-sound] shut: " << SoundsSubmitted(*setup.client) - before);
+    SetOnOff(match, door, 1);
+    REQUIRE(FramesUntil(setup, [&] { return shown()->turned == 1.0F; }));
+    CHECK_MESSAGE(SoundsSubmitted(*setup.client) == before + 1, "[ls-door-sound] opened: not the sound of shutting");
 }

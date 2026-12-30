@@ -289,9 +289,9 @@ TEST_CASE("world: check: each loot table and merchant that is wrong is said, onc
     const PW::ContentRead read = content.Read({{kScene, SceneOf(objects)}, kit, training, merchant});
     Same(Problems(read), {"loot/training_supply.json pools[0].entries[0].weight", "loot/nailer_kit.json pools[0].entries[0].rounds",
                           "merchants/outfitter/merchant.json offers[0].items[1].count", std::string(kScene) + " 202 content.table"}, "each kind");
-    // gun_kit names nailer_kit, and the crates gun_kit: the wrong one is said, not the one between.
+    // gun_kit names nailer_kit, and the crates and the monster's gun_kit: the wrong one is said, not the one between.
     Same(Unread(read), {"loot/gun_kit.json < loot/nailer_kit.json", "loot/crate_common.json < loot/nailer_kit.json",
-                        "loot/crate_weapon.json < loot/nailer_kit.json", std::string(kScene) + " 801 < loot/nailer_kit.json",
+                        "loot/crate_weapon.json < loot/nailer_kit.json", "loot/monster_small.json < loot/nailer_kit.json", std::string(kScene) + " 801 < loot/nailer_kit.json",
                         std::string(kScene) + " 201 < loot/training_supply.json"}, "what needs a table");
     Same(read.checked, {"loot/training_supply.json", "loot/nailer_kit.json", "merchants/outfitter/merchant.json"}, "a scene with an object not read is not checked");
 
@@ -301,13 +301,14 @@ TEST_CASE("world: check: each loot table and merchant that is wrong is said, onc
     Same(Unread(broken), {std::string(kScene) + " 201 < loot/training_supply.json", std::string(kScene) + " 202 < loot/training_supply.json"}, "an unknown id");
     // The file whose id it is goes before one that comes earlier and has none.
     const PW::ContentRead both = content.Read({{training.path, "{"}, kit});
-    Same(Unread(both), {"loot/gun_kit.json < loot/nailer_kit.json", "loot/crate_common.json < loot/nailer_kit.json", "loot/crate_weapon.json < loot/nailer_kit.json"},
+    Same(Unread(both), {"loot/gun_kit.json < loot/nailer_kit.json", "loot/crate_common.json < loot/nailer_kit.json", "loot/crate_weapon.json < loot/nailer_kit.json",
+                        "loot/monster_small.json < loot/nailer_kit.json"},
          "two that are wrong");
 
     // A table named twice by the list waits once.
     const PW::ReplacedFile again = content.With(kLootIndex, "\"gun_kit.json\"", "\"gun_kit.json\", \"gun_kit.json\"");
     Same(Unread(content.Read({again, kit})), {"loot/gun_kit.json < loot/nailer_kit.json", "loot/crate_common.json < loot/nailer_kit.json",
-                                              "loot/crate_weapon.json < loot/nailer_kit.json"}, "a table on the list twice");
+                                              "loot/crate_weapon.json < loot/nailer_kit.json", "loot/monster_small.json < loot/nailer_kit.json"}, "a table on the list twice");
 
     // The lists themselves: nobody knows what is on them.
     const PW::ContentRead lists = content.Read({{kLootIndex, "{}"}, {"merchants/merchants.json", "{}"}, kit, merchant, {kScene, SceneOf(Point(201, ""))}});

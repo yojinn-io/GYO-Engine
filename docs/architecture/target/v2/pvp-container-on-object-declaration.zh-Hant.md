@@ -82,6 +82,7 @@ scene 的 `chests` 多一個選填欄位：
 
 - `name` 是 a 到 z、0 到 9、底線組成的代號，最長 32 字。省略時是 `chest`。
 - 屍體的代號是 `corpse_<角色的資料夾名>`，玩家的是 `corpse_player`。
+  （2026-12-30 起不用：使用者定屍體的名字和怪物資料放在一起，改寫在 `character.json` 的 `corpse_name`，見 [怪物掉落的宣告](pvp-monster-loot-declaration.zh-Hant.md)第 3.2 節。寶箱等 scene 物件照舊用代號。）
 - 出貨的 `lines.json` 加兩行：`holder.chest`「宝箱」、`holder.corpse_player`「死体」。
 - 選填欄位不升 scene 的版本（`games/object_fps_pvp/docs/scene-format.zh-Hant.md` 的規則）。該文件第 6.1 節補上 `name`。
 - 正式地圖不加冰箱。冰箱只在測試用的 scene 裡。

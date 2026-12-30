@@ -8,6 +8,7 @@
 #include "object_fps_pvp/client/ClientWorld.hpp"
 #include "object_fps_pvp/present/InventoryTooltip.hpp"
 #include "object_fps_pvp/present/UiLines.hpp"
+#include "object_fps_pvp/world/Containers.hpp"
 #include "object_fps_pvp/world/ItemRequests.hpp"
 #include "object_fps_pvp/world/PvpWorld.hpp"
 #include "object_fps_pvp/world/Search.hpp"
@@ -51,10 +52,10 @@ struct InventorySlotSnapshot final {
     std::optional<sim::EquipmentSlot> takes = std::nullopt;
     friend bool operator==(const InventorySlotSnapshot&, const InventorySlotSnapshot&) = default;
 };
-// A holder that stands where it is, as the page tells it (world/Containers.hpp): its name's id (empty: it has none), and
+// A holder that stands where it is, as the page tells it (world/Containers.hpp): what it is called (empty: nothing), and
 // whether its slots are a body's (laid out as a character's, not in a grid).
 struct InventoryStandingSnapshot final {
-    std::string name;
+    world::DisplayName name;
     bool body = false;
     friend bool operator==(const InventoryStandingSnapshot&, const InventoryStandingSnapshot&) = default;
 };
@@ -96,7 +97,7 @@ struct InventorySnapshot final {
 // Of the game's slots (the character's, then each item's container's, each name once), those whose slot.<name> line
 // the lines do not write (present::LeftOutSlots).
 [[nodiscard]] std::vector<std::string> LeftOutSlotLines(const world::GameContent& game, const present::UiLines& lines);
-// Of the names the game's holders are shown by (its scenes', then the corpse's of each kind that has slots, each once),
+// Of the names' ids the game's holders are shown by (its scenes', each once; a corpse's name is its kind's own text),
 // those whose holder.<name> line the lines do not write (present::LeftOutHolders).
 [[nodiscard]] std::vector<std::string> LeftOutHolderLines(const world::GameContent& game, const present::UiLines& lines);
 // What of the layout's places does not fit the game, one line each: a place of a slot the character does not have; a slot
@@ -249,7 +250,7 @@ struct SplitCount final {
 void SetCells(GYO::Engine::Ui::UiBindings& bindings, const InventoryCells& cells);
 // The page's bindings (assets/object_fps_pvp/ui/pvp_inventory.json) but for its lists (SetCells): inv_pack_paged,
 // inv_pack_page, inv_opened_paged and inv_opened_page (a list of more than one page, and "page / pages"), inv_page,
-// inv_standing_name (what the standing holder searched is called: its holder.<name> line, empty when not written),
+// inv_standing_name (what the standing holder searched is called: its own text, or its holder.<name> line, empty when not written),
 // inv_worn_shown and inv_opened_shown (the equipment, on the left, or what is opened, on the right), inv_corpse_shown and
 // inv_corpse_pack_shown (a corpse's titles, and those of the pack it wears), inv_wear_shown (InventoryCells::wear), inv_placed (there is
 // a layout: the carried part, the pockets and the pack, shows), inv_carried_x and inv_carried_y (its place),
