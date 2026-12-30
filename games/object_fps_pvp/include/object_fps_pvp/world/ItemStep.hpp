@@ -30,7 +30,7 @@ struct ItemState final {
     friend bool operator==(const ItemState&, const ItemState&) = default;
 };
 
-// An item the step changed: how the step found it (made: as it was made, a SplitNew's new stack) and how it left it
+// An item the step changed: how the step found it (made: as it was made, a SplitNew's new stack or one brought in) and how it left it
 // (none: gone, a stack merged away).
 struct ItemChange final {
     K::EntityId item = 0;
@@ -172,6 +172,30 @@ public:
                               }},
                    effect);
         return joined;
+    }
+
+    // What crosses the World's edge (CrossesTheWorld), which no effect of a plan inside it does.
+    // An item with what is inside it, just spawned, in its place (entries: it first, each after its holder).
+    void Bring(std::vector<HeldEntry> entries) {
+        const HeldEntry top = entries.front();
+        for (const HeldEntry& entry : entries) {
+            before_.emplace(entry.id, ItemState{ItemIn{entry.in, entry.slot}, entry.count});
+            made_.insert(entry.id);
+        }
+        HolderOf(top.in).Graft(std::move(entries), top.in, top.slot);
+    }
+    void BringOnto(const K::EntityId stack, const std::uint32_t count) {
+        ItemTree& tree = Holding(stack);
+        tree.SetCount(stack, *tree.Find(stack)->count + count);
+    }
+    // An item with what is inside it is gone, or (count) so many of a stack that has more.
+    void Remove(const K::EntityId item, const std::optional<std::uint32_t> count = std::nullopt) {
+        ItemTree& tree = Holding(item);
+        if (count) {
+            tree.SetCount(item, *tree.Find(item)->count - *count);
+        } else {
+            tree.Take(item);
+        }
     }
 
     // Each item the step read or made whose place or count the step changed, by id: how the step found it, and how it

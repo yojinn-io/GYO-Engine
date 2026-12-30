@@ -993,7 +993,8 @@ TEST_CASE("world: item requests: a Match asks a connection's request for its use
     constexpr K::EntityId kPeer = 4'242;
     const std::size_t before = match.Resource<ItemDriver>()->results.size();
     // User 1's request, then user 9's (no player), each with the same number.
-    match.ResourceMut<PeerAsks>()->waiting = {{kPeer, 1, PW::ItemRequest{5, Move(nails, pack, 1)}}, {kPeer + 1, 9, PW::ItemRequest{5, Move(nails, pack, 2)}}};
+    const std::uint32_t leg = match.Resource<N::NetWorldLink>()->generation;
+    match.ResourceMut<PeerAsks>()->waiting = {{kPeer, 1, PW::ItemRequest{5, Move(nails, pack, 1), leg}}, {kPeer + 1, 9, PW::ItemRequest{5, Move(nails, pack, 2), leg}}};
     session.Frames(10);
     const std::vector<PW::ItemRequestResult>& results = match.Resource<ItemDriver>()->results;
     REQUIRE(results.size() == before + 2);
@@ -1009,6 +1010,13 @@ TEST_CASE("world: item requests: a Match asks a connection's request for its use
     CHECK_MESSAGE(resultFor(kPeer + 1)->refused == PW::ItemRefusal::NoPlayer, "[pvp-i4m-ask-noplayer] a user with no player");
     CHECK_MESSAGE(match.Resource<PW::ItemRequestRecord>()->Find(9, 5) == nullptr, "[pvp-i4m-noplayer-unkept] not kept");
     CHECK(match.Resource<PW::ItemRequestRecord>()->Find(1, 5) != nullptr);
+    // One of another World of the match is not for these items; one carried out there has the answer it had.
+    match.ResourceMut<PeerAsks>()->waiting = {{kPeer + 2, 1, PW::ItemRequest{6, Move(nails, pack, 2), leg + 1}}, {kPeer + 3, 1, PW::ItemRequest{5, Move(nails, pack, 2), leg + 1}}};
+    session.Frames(10);
+    REQUIRE((resultFor(kPeer + 2) != nullptr && resultFor(kPeer + 3) != nullptr));
+    CHECK_MESSAGE(resultFor(kPeer + 2)->refused == PW::ItemRefusal::OtherLeg, "[pvp-stash-next-leg] of another leg");
+    CHECK_MESSAGE(!resultFor(kPeer + 3)->refused, "[pvp-stash-next-leg] carried out before");
+    CHECK_MESSAGE(match.Get<PW::ItemIn>(nails)->slot == 1U, "[pvp-stash-next-leg] not moved");
 }
 
 TEST_CASE("world: item requests: a Match and two Clients: what is inside a pack only its holder's Client sees; on the ground, who dropped it") {

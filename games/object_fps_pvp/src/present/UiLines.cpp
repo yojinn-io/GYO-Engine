@@ -74,6 +74,8 @@ constexpr std::array<LineKind, kUiLines> kKinds{{
     {UiLine::RefusalNotAllowedHere, "refusal.item.not_allowed_here"},
     {UiLine::RefusalHandsBusy, "refusal.item.hands_busy"},
     {UiLine::RefusalUseDoesNothing, "refusal.item.use_does_nothing"},
+    {UiLine::RefusalOtherLeg, "refusal.item.other_leg"},
+    {UiLine::RefusalBadItem, "refusal.item.bad_item"},
     {UiLine::StashNoEntry, "refusal.stash.no_entry"},
     {UiLine::StashUnknownItem, "refusal.stash.unknown_item", {"item"}},
     {UiLine::StashBadState, "refusal.stash.bad_state", {"item", "reason"}},

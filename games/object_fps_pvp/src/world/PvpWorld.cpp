@@ -3142,6 +3142,7 @@ void BuildWorld(O::WorldSetup& setup, const WorldOptions& options, const WorldEn
             seated.cameCarrying = options.expedition->cameCarrying;
         }
         world.SetResource(std::move(seated));
+        if (options.expedition) world.SetResource(options.expedition->requests);
         world.SetResource(MapLoad{});
         const bool authority = end != WorldEnd::Client;
         world.SetResource(ArenaLoading{.map = arena.map,
@@ -3285,6 +3286,7 @@ Base::Result<bool, O::OrchestrationError> MoveOnToNextLeg(O::Product& product, E
     }
     progress.carriedOn.clear();
     progress.cameCarrying = seated.waitForHandIn;
+    progress.requests = *world.Resource<ItemRequestRecord>();
     if (next->carries) {
         // Every player still there: one whose round is over, or that left, is gone.
         for (const auto& [user, entry] : seated.entries) {

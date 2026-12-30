@@ -80,6 +80,7 @@
 #include "object_fps_pvp/world/Components.hpp"
 #include "object_fps_pvp/world/Expeditions.hpp"
 #include "object_fps_pvp/world/FinalStats.hpp"
+#include "object_fps_pvp/world/ItemRequests.hpp"
 #include "object_fps_pvp/world/Rules.hpp"
 #include "object_fps_pvp/world/Scene.hpp"
 
@@ -381,6 +382,9 @@ struct ExpeditionProgress final {
     std::map<std::uint64_t, CarriedOn> carriedOn{};
     // Whether the leg before took the carried items (whichever leg it leads to: a failure's may be another than the next).
     bool cameCarrying = false;
+    // The item requests carried out in the earlier Worlds of the match, of every user: one whose answer was lost is asked
+    // again in the next World, and must not be carried out twice.
+    ItemRequestRecord requests{};
 };
 
 struct WorldOptions final {
