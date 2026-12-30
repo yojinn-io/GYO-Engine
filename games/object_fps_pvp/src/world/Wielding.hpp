@@ -4,6 +4,7 @@
 // -- its ActiveItem's slot, the held item whose ItemIn names that slot (never HeldItems' order), and the rules it acts
 // with (FinalWeaponRules). The Systems that act on a player's weapon read it through these.
 
+#include "object_fps_pvp/sim/CombatRules.hpp"
 #include "object_fps_pvp/world/Components.hpp"
 #include "object_fps_pvp/world/FinalStats.hpp"
 #include "object_fps_pvp/world/ItemTree.hpp"
@@ -16,9 +17,9 @@
 
 namespace object_fps_pvp::world {
 
-// The Queries a System reads a player's items through: its ActiveItem, its HeldItems (the kernel's list), and each
-// item's Item and ItemIn.
-using ActiveQuery = K::Query<K::Read<ActiveItem>>;
+// The Queries a System reads a player's items through: what its hands do (its ActiveItem, its ItemUse), its HeldItems
+// (the kernel's list), and each item's Item and ItemIn.
+using ActiveQuery = K::Query<K::Read<ActiveItem>, K::Read<ItemUse>>;
 using HeldQuery = K::Query<K::Read<HeldItems>>;
 using ItemQuery = K::Query<K::Read<Item>, K::Read<ItemIn>>;
 
@@ -67,6 +68,29 @@ inline void BeginChange(ActiveItem& active, const std::uint32_t to, const std::u
     active.target = to;
     active.since = now;
     if (inHand != 0) StopReload(timings, inHand);
+}
+
+// The end of a change, or of a use: the weapon in slot (0: the default weapon) is in hand and taken out over its
+// drawSeconds from now.
+inline void TakeOut(ActiveItem& active, const std::uint32_t slot, const Wielded& weapon, const std::uint64_t now, const std::uint64_t step) {
+    active.slot = slot;
+    active.target = slot;
+    active.readyTick = now + sim::TicksFor(weapon.rules.drawSeconds, step);
+}
+
+// Whether a player's hands are free at now: no weapon put away or taken out, no item in use.
+inline bool HandsFree(const ActiveItem& active, const ItemUse& use, const std::uint64_t now) { return active.Ready(now) && !use.Using(); }
+
+// A use of an item begins at now, over seconds (JudgeUse has said it may): the weapon in hand (0: none keeps a state)
+// stops its reload; the pose puts it away from the use itself (HeldChangeOf).
+inline void BeginUse(ItemUse& use, const K::EntityId item, const std::uint32_t definition, const double seconds, const K::EntityId inHand,
+                     K::Query<K::Write<WeaponTiming>>& timings, const std::uint64_t now, const std::uint64_t step) {
+    if (inHand != 0) StopReload(timings, inHand);
+    use = ItemUse{item, definition, now, now + sim::TicksFor(seconds, step)};
+}
+// A use, if there is one, ends, done or not.
+inline void EndUse(K::Mut<ItemUse>& use) {
+    if (use.Read().Using()) use.Get() = ItemUse{};
 }
 
 // The weapons of a player moved between its slots: the hand goes with them (pvp-inventory-ui-layout declaration 11.9).

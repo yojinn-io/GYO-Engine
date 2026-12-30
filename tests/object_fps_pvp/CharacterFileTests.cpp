@@ -104,10 +104,10 @@ std::string FileOf(Members members, const Members& own) {
 const std::string kBody = R"({"height": 1.8, "radius": 0.25, "eye_height": 1.6, "crouch_height": 1.2, "crouch_eye_height": 1.0})";
 const std::string kHealth = R"({"maximum_hp": 100, "parts": [{"name": "body", "permille": 1000}]})";
 // The players' kind, with a model; and one without, that does not move.
-const Members kPlayers{{"version", "11"}, {"body", kBody}, {"movement", R"({"mode": "walk", "movement_speed": 3})"}, {"health", kHealth},
+const Members kPlayers{{"version", "13"}, {"body", kBody}, {"movement", R"({"mode": "walk", "movement_speed": 3})"}, {"health", kHealth},
                        {"equipment_slots", "[]"}, {"default_weapon", R"("fists/weapon.json")"}, {"model_asset_id", R"("m")"},
                        {"animation_profile_asset_id", R"("p")"}, {"bone_masks_asset_id", R"("b")"}, {"animation_binding", "{}"}};
-const Members kBlocks{{"version", "11"}, {"body", kBody}, {"health", kHealth}, {"remains_seconds", "0.5"}, {"blocks", R"({"body": [1, 1, 1]})"}};
+const Members kBlocks{{"version", "13"}, {"body", kBody}, {"health", kHealth}, {"remains_seconds", "0.5"}, {"blocks", R"({"body": [1, 1, 1]})"}};
 } // namespace
 
 TEST_CASE("PvP characters: what a character file of the players' kind and of another must have, and must not") {
@@ -123,6 +123,12 @@ TEST_CASE("PvP characters: what a character file of the players' kind and of ano
     REQUIRE_MESSAGE(blocks.has_value(), error);
     CHECK_MESSAGE(!blocks->movementAbility.has_value(), "[mb-character-still] no movement written: it does not move");
     CHECK_MESSAGE(blocks->remainsSeconds == 0.5, "[mb-character-remains] the least");
+    CHECK_MESSAGE(blocks->corpseSlots == 0U, "[ml-corpse-slots] none written");
+    for (const std::uint32_t slots : {1U, 24U}) {
+        const auto left = C::ParseCharacter(FileOf(kBlocks, {{"corpse_slots", std::to_string(slots)}}), false, error);
+        REQUIRE_MESSAGE(left.has_value(), error);
+        CHECK_MESSAGE(left->corpseSlots == slots, "[ml-corpse-slots]");
+    }
     CHECK(blocks->blocks.size() == 1);
     CHECK(blocks->equipmentSlots.empty());
     CHECK(blocks->defaultWeapon.empty());
@@ -139,8 +145,8 @@ TEST_CASE("PvP characters: what a character file of the players' kind and of ano
         std::string why;
     };
     const std::vector<Refused> refused{
-        {true, {{"version", "10"}}, "unsupported version"},
         {true, {{"version", "12"}}, "unsupported version"},
+        {true, {{"version", "14"}}, "unsupported version"},
         {true, {{"body", ""}}, "missing member body"},
         {true, {{"movement", ""}}, "missing member movement"},
         {false, {{"movement", "{}"}}, "missing member mode"},
@@ -163,10 +169,18 @@ TEST_CASE("PvP characters: what a character file of the players' kind and of ano
         // Its hand is the players' weapon; what a kind's own attacks may not say is sim::ParseAttacks'.
         {true, {{"attacks", kAttacks}}, "attacks of the players' character"},
         {false, {{"attacks", "[]"}}, "attacks does not have 1 to 255 attacks"},
+        // A part an attack names is one of this character's.
+        {false, {{"attacks", R"([{"name": "slam", "damage": 25, "reach_metres": 1, "arc_degrees": 60, "windup_seconds": 0.8, "recovery_seconds": 0.6,
+            "cooldown_seconds": 2, "exposes": {"part": "core", "seconds": 0.5}}])"}}, "attack 'slam': exposes: the character has no part 'core'"},
         {false, {{"blocks", ""}}, "missing member blocks"},
         {false, {{"blocks", "{}"}}, "blocks has no color for the part 'body'"},
         {false, {{"remains_seconds", ""}}, "missing member remains_seconds"},
         {false, {{"remains_seconds", "0.49"}}, "remains_seconds is under 0.5"},
+        // A corpse has one list of slots.
+        {true, {{"corpse_slots", "6"}}, "corpse_slots with equipment_slots"},
+        {false, {{"corpse_slots", "6"}, {"equipment_slots", R"([{"name": "maw", "kind": "weapon"}])"}}, "corpse_slots with equipment_slots"},
+        {false, {{"corpse_slots", "0"}}, "corpse_slots is not 1 to 24"},
+        {false, {{"corpse_slots", "25"}}, "corpse_slots is not 1 to 24"},
     };
     for (const Refused& bad : refused) {
         const std::string text = FileOf(bad.player ? kPlayers : kBlocks, bad.own);

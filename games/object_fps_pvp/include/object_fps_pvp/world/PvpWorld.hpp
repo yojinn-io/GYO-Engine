@@ -8,7 +8,9 @@
 //                       UseWeapons               both ends: the held weapon's reload (rounds taken from the player's
 //                                                stacks of its caliber) and fire (magazine, cooldown, the shot's tick;
 //                                                the empty click's tick)
-//                       RemoveEmptyStacks        Match only: a stack a reload emptied is removed
+//                       UseItems                 both ends: the item in use used up at its end (world/UseItems.hpp)
+//                       ApplyEffects             both ends: the effects on the bodies (world/Effects.hpp)
+//                       RemoveEmptyStacks        Match only: a stack a reload or a use emptied is removed
 //   FixedUpdate/PostUpdate JudgeShots            Match only: the shot's ray, the hit, the damage, death, of a player or a
 //                                                monster (world/Monsters.hpp)
 //                       RespawnPlayers           Match only: the farthest free spawn after the respawn time, where the
@@ -46,7 +48,8 @@
 //                                                the Match World of its own leg, or the leg to build the game on again
 //                                                (LegFollow::moveTo)
 //   Main/Update         LoadArena                every end, while the World generates: its arena's map from the asset
-//                                                store, then the walls on a worker (world/ArenaLoad.hpp; MapLoad)
+//                                                store, and the authority's surfaces, then both built on a worker
+//                                                (world/ArenaLoad.hpp; MapLoad, WalkableGround)
 //   Main/PreUpdate      FollowMatchContent       Client only: whether it plays the Match's team rule and arena with
 //                                                the same content (MatchInfo); if not, ContentMismatch (a World plays
 //                                                one team rule and one arena: another one is another World)
@@ -140,6 +143,8 @@ struct GameContent final {
     std::vector<sim::ItemDefinition> items;
     // The loot tables, in loot/loot.json's order (world/Loot.hpp).
     std::vector<LootTable> loot;
+    // The effects a body can have, in effects/effects.json's order (world/Effects.hpp).
+    std::vector<sim::EffectDefinition> effects;
     character::CharacterTable characters;
     // What the monsters think with (brains/brains.json, in its order; world/Brains.hpp).
     std::vector<sim::Brain> brains;
@@ -195,16 +200,17 @@ struct ContentMismatch final {
 // nullopt with error naming the file and what was wrong: a file that does not read or parse (an arena, a rule layer,
 // a team rule, a rule table, the weapon table or a weapon, the item table or an item, a character), a default weapon
 // not in the weapon table or with a magazine, the brains (world::LoadBrains), the monster spawns
-// (world::LoadMonsterSpawns), rules that do not compose (world::LoadRules), an item whose weapon is not in the
-// weapon table, an item of a slot kind the players' character has no slot of, two items of one id, an arena spawn
-// that leaves no room for the players' radius to the bounds, or an expedition that does not read or resolve
-// (world/Expeditions.hpp) or of another's id. Whether its map reads, and its spawns are free of its walls, is known
-// when a World reads the map (MapLoad). An arena's scene that does not read or parse (world::ParseScene) is that
-// arena's failure.
+// (world::ParseMonsterSpawn; their list, or two of one id), rules that do not compose (world::LoadRules), an item
+// whose weapon is not in the weapon table, an item of a slot kind the players' character has no slot of, two items of
+// one id, an arena spawn that leaves no room for the players' radius to the bounds, or an expedition that does not
+// read or resolve (world/Expeditions.hpp) or of another's id. Whether its map reads, and its spawns are free of its
+// walls, is known when a World reads the map (MapLoad). An arena's scene that does not read or parse
+// (world::ParseScene) is that arena's failure.
 [[nodiscard]] std::optional<GameContent> LoadGameContent(const std::string& root, std::string& error,
                                                          const std::vector<SceneKind>& kinds = SceneKinds());
 
-// What a Product playing the game needs besides its Worlds: the map's loaders (voxel_map's) in its asset store
+// What a Product playing the game needs besides its Worlds: the loaders of the maps (voxel_map's) and of the
+// surfaces baked from them (navigation's) in its asset store
 // (world_asset, with AssetOptions naming the content root and an executor). A Product's configure calls it.
 void ConfigureGame(O::ProductSetup& setup);
 
@@ -571,20 +577,23 @@ struct HeldReload final {
     double reloadSeconds = 0.0;
 };
 
-// The change of weapons a player is making, for its clips (ActiveItem): while changing, the weapon in hand put away from since over hideSeconds (its final hide seconds); the weapon in hand taken
-// out until readyTick over drawSeconds (its final draw seconds; readyTick 0: not taken out).
+// The change of weapons a player is making, for its clips (ActiveItem, ItemUse): while changing, the weapon in hand
+// put away from since over hideSeconds (its final hide seconds); the weapon in hand taken out until readyTick over
+// drawSeconds (its final draw seconds; readyTick 0: not taken out). Using an item since usingSince (0: it uses none),
+// the weapon in hand is put away from then and kept down.
 struct HeldChange final {
     bool changing = false;
     std::uint64_t since = 0;
     double hideSeconds = 0.0;
     std::uint64_t readyTick = 0;
     double drawSeconds = 0.0;
+    std::uint64_t usingSince = 0;
     friend bool operator==(const HeldChange&, const HeldChange&) = default;
 };
 
-// The change of weapons of a player's ActiveItem, with the final rules of the weapon in its hand (none: it holds none;
-// putting away and taking out then take no time). The Match and a Client both make it this way.
-[[nodiscard]] HeldChange HeldChangeOf(const ActiveItem& active, const std::optional<sim::WeaponRules>& inHand);
+// The change of weapons of a player's ActiveItem and the item it uses, with the final rules of the weapon in its hand
+// (none: it holds none; putting away and taking out then take no time). The Match and a Client both make it this way.
+[[nodiscard]] HeldChange HeldChangeOf(const ActiveItem& active, const ItemUse& use, const std::optional<sim::WeaponRules>& inHand);
 
 // What a player holds (sim::AnimationInput::holding): 0 no weapon, else the weapon table's index + 1.
 [[nodiscard]] std::uint32_t HoldingOf(std::optional<std::uint32_t> weapon);

@@ -1,9 +1,9 @@
 #include "object_fps_pvp/world/RoundEnd.hpp"
 
 #include "object_fps_pvp/sim/CombatRules.hpp"
+#include "object_fps_pvp/world/Bindings.hpp"
 #include "object_fps_pvp/world/Fixtures.hpp"
 #include "object_fps_pvp/world/GameSystems.hpp"
-#include "object_fps_pvp/world/Interaction.hpp"
 
 #include "engine/authority/Registrations.hpp"
 #include "engine/rollback/Registrations.hpp"
@@ -38,7 +38,7 @@ bool DeathEndsRound(const sim::DeathRules& death, const PlayerCombat& combat, co
     return death.after == sim::AfterDeath::End && combat.life == sim::LifeState::Dead && now >= combat.respawnTick;
 }
 
-K::SystemResult JudgeRounds(K::MessageReader<Interacted> interacted, K::Query<K::Read<ExtractPoint>> points,
+K::SystemResult JudgeRounds(K::MessageReader<Act> acts, K::Query<K::Read<ExtractPoint>> points,
                             K::Query<K::Read<Owner>, K::Read<PlayerCombat>> players, K::Query<K::Read<RoundOver>> over,
                             K::Query<K::Read<DepartureRecord>> departed,
                             K::Res<GameRules> rules, K::Res<MatchInfo> info, K::Res<WT::Tick> tick, K::Res<WT::ActiveTime> time,
@@ -46,9 +46,9 @@ K::SystemResult JudgeRounds(K::MessageReader<Interacted> interacted, K::Query<K:
     const std::uint64_t now = tick->value;
     // The players out in this step (the commands apply after the System).
     std::set<K::EntityId> out;
-    for (const Interacted* used : interacted.Read()) {
-        if (!points.Contains(used->target) || !players.Contains(used->actor) || over.Contains(used->actor)) continue;
-        if (out.insert(used->actor).second) commands.Insert(used->actor, RoundOver{RoundResult::Extracted, now});
+    for (const Act* act : acts.Read()) {
+        if (!points.Contains(act->target) || !players.Contains(act->actor) || over.Contains(act->actor)) continue;
+        if (out.insert(act->actor).second) commands.Insert(act->actor, RoundOver{RoundResult::Extracted, now});
     }
     const std::optional<std::uint64_t> limit = LimitTick(*rules, *info, static_cast<std::uint64_t>(time->delta));
     const bool late = limit && now >= *limit;
@@ -68,7 +68,7 @@ void RegisterRoundEnd(O::WorldSetup& setup) {
     A::AuthorityEntry(setup).Component<RoundOver>("RoundOver", {.rollback = A::RollbackChoice::NoRollback});
     // Decision data that does not roll back, as CountDepartures writes: never resimulated.
     K::SystemOptions judge = FixedSystem(std::string(JudgeRoundsSystem::kName), std::string(O::DefaultSchedules::postUpdate),
-                                         {JudgeInteractionsSystem{}}, Networked(setup));
+                                         {RunBindingsSystem{}}, Networked(setup));
     RB::RollbackEntry(setup).SkipDuringResimulation(judge);
     r.AddSystem<&JudgeRounds>(std::move(judge));
 }

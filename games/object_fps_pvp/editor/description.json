@@ -70,6 +70,14 @@
         {"name": "open", "type": "boolean", "label": {"ja": "最初から開いている", "en": "Starts open"}, "initial": false},
         {"name": "color", "type": "color", "label": {"ja": "色", "en": "Color"}, "initial": [0.55, 0.35, 0.2]},
         {"name": "reach", "type": "number", "label": {"ja": "操作できる距離", "en": "Use distance"}, "help": {"ja": "未入力なら、ルールの距離を使います", "en": "If empty, the distance in the rules is used"}, "unit": "m", "optional": true, "above": 0.0}
+      ],
+      "events": [
+        {"name": "used", "label": {"ja": "使われた", "en": "Used"}}
+      ],
+      "actions": [
+        {"name": "toggle", "label": {"ja": "開け閉めする", "en": "Open or shut"}},
+        {"name": "open", "label": {"ja": "開ける", "en": "Open"}},
+        {"name": "close", "label": {"ja": "閉める", "en": "Shut"}}
       ]
     },
     {
@@ -145,6 +153,12 @@
         {"name": "color", "type": "color", "label": {"ja": "色", "en": "Color"}, "initial": [0.85, 0.6, 0.2]},
         {"name": "reach", "type": "number", "label": {"ja": "操作できる距離", "en": "Use distance"}, "help": {"ja": "未入力なら、ルールの距離を使います", "en": "If empty, the distance in the rules is used"}, "unit": "m", "optional": true, "above": 0.0},
         {"name": "merchant", "type": "reference", "label": {"ja": "商人の種類", "en": "Merchant"}, "list": "merchants"}
+      ],
+      "events": [
+        {"name": "used", "label": {"ja": "使われた", "en": "Used"}}
+      ],
+      "actions": [
+        {"name": "talk", "label": {"ja": "話す", "en": "Talk"}, "used_only": true}
       ]
     },
     {
@@ -169,6 +183,12 @@
         {"name": "size", "type": "size", "label": {"ja": "大きさ", "en": "Size"}, "unit": "m", "initial": [1.2, 0.8, 0.8]},
         {"name": "color", "type": "color", "label": {"ja": "色", "en": "Color"}, "initial": [0.45, 0.3, 0.15]},
         {"name": "reach", "type": "number", "label": {"ja": "操作できる距離", "en": "Use distance"}, "help": {"ja": "未入力なら、ルールの距離を使います", "en": "If empty, the distance in the rules is used"}, "unit": "m", "optional": true, "above": 0.0}
+      ],
+      "events": [
+        {"name": "used", "label": {"ja": "使われた", "en": "Used"}}
+      ],
+      "actions": [
+        {"name": "open_stash", "label": {"ja": "倉庫を開く", "en": "Open the stash"}, "used_only": true}
       ]
     },
     {
@@ -194,6 +214,12 @@
         {"name": "color", "type": "color", "label": {"ja": "色", "en": "Color"}, "initial": [0.2, 0.6, 0.3]},
         {"name": "reach", "type": "number", "label": {"ja": "操作できる距離", "en": "Use distance"}, "help": {"ja": "未入力なら、ルールの距離を使います", "en": "If empty, the distance in the rules is used"}, "unit": "m", "optional": true, "above": 0.0},
         {"name": "cutscene", "type": "reference", "label": {"ja": "出発のカットシーン", "en": "Cutscene"}, "optional": true, "list": "timelines"}
+      ],
+      "events": [
+        {"name": "used", "label": {"ja": "使われた", "en": "Used"}}
+      ],
+      "actions": [
+        {"name": "deploy", "label": {"ja": "出発する", "en": "Set off"}, "used_only": true}
       ]
     },
     {
@@ -218,6 +244,12 @@
         {"name": "size", "type": "size", "label": {"ja": "大きさ", "en": "Size"}, "unit": "m", "initial": [1.2, 2.4, 1.2]},
         {"name": "color", "type": "color", "label": {"ja": "色", "en": "Color"}, "initial": [0.2, 0.8, 0.9]},
         {"name": "reach", "type": "number", "label": {"ja": "操作できる距離", "en": "Use distance"}, "help": {"ja": "未入力なら、ルールの距離を使います", "en": "If empty, the distance in the rules is used"}, "unit": "m", "optional": true, "above": 0.0}
+      ],
+      "events": [
+        {"name": "used", "label": {"ja": "使われた", "en": "Used"}}
+      ],
+      "actions": [
+        {"name": "extract", "label": {"ja": "撤離する", "en": "Extract"}, "used_only": true}
       ]
     },
     {
@@ -245,6 +277,12 @@
         {"name": "slots", "type": "integer", "label": {"ja": "枠の数", "en": "Slots"}, "min": 1, "max": 24, "initial": 12},
         {"name": "table", "type": "reference", "label": {"ja": "ドロップ表", "en": "Loot table"}, "help": {"ja": "箱の中身を決める表", "en": "What the chest holds"}, "list": "loot_tables"},
         {"name": "name", "type": "id", "label": {"ja": "名前の ID", "en": "Name Id"}, "optional": true, "max_bytes": 32}
+      ],
+      "events": [
+        {"name": "used", "label": {"ja": "使われた", "en": "Used"}}
+      ],
+      "actions": [
+        {"name": "search", "label": {"ja": "調べる", "en": "Search"}, "used_only": true}
       ]
     },
     {
@@ -319,6 +357,42 @@
         {"name": "wall_color", "type": "color", "label": {"ja": "壁の色", "en": "Wall color"}, "initial": [0.55, 0.6, 0.66]},
         {"name": "ceiling_color", "type": "color", "label": {"ja": "天井の色", "en": "Ceiling color"}, "initial": [0.75, 0.78, 0.82]}
       ]
+    },
+    {
+      "kind": "switches",
+      "label": {
+        "ja": "スイッチ",
+        "en": "Switch"
+      },
+      "icon": "switch",
+      "first_id": 1001,
+      "at": "at",
+      "yaw": "yaw",
+      "box": {
+        "size": "size",
+        "pivot": [0.5, 0.0, 0.5],
+        "color": "color"
+      },
+      "against_wall": true,
+      "fields": [
+        {"name": "at", "type": "position", "label": {"ja": "位置", "en": "Position"}, "unit": "m"},
+        {"name": "yaw", "type": "angle", "label": {"ja": "向き", "en": "Direction"}, "initial": 0.0},
+        {"name": "size", "type": "size", "label": {"ja": "大きさ", "en": "Size"}, "unit": "m", "initial": [0.2, 0.3, 0.1]},
+        {"name": "color", "type": "color", "label": {"ja": "色", "en": "Color"}, "initial": [0.35, 0.35, 0.35]},
+        {"name": "reach", "type": "number", "label": {"ja": "操作できる距離", "en": "Use distance"}, "help": {"ja": "未入力なら、ルールの距離を使います", "en": "If empty, the distance in the rules is used"}, "unit": "m", "optional": true, "above": 0.0},
+        {"name": "color_on", "type": "color", "label": {"ja": "オンの色", "en": "Color when on"}, "initial": [0.3, 0.85, 0.4]},
+        {"name": "starts_on", "type": "boolean", "label": {"ja": "最初からオン", "en": "Starts on"}, "initial": false}
+      ],
+      "events": [
+        {"name": "used", "label": {"ja": "使われた", "en": "Used"}},
+        {"name": "turned_on", "label": {"ja": "オンになった", "en": "Turned on"}},
+        {"name": "turned_off", "label": {"ja": "オフになった", "en": "Turned off"}}
+      ],
+      "actions": [
+        {"name": "toggle", "label": {"ja": "切り替える", "en": "Toggle"}},
+        {"name": "turn_on", "label": {"ja": "オンにする", "en": "Turn on"}},
+        {"name": "turn_off", "label": {"ja": "オフにする", "en": "Turn off"}}
+      ]
     }
   ],
   "records": [
@@ -341,6 +415,31 @@
         {"name": "third_person", "type": "group", "label": {"ja": "体での持ち方", "en": "How the body holds it"}, "optional": true, "fields": [{"name": "hold", "type": "text", "label": {"ja": "持ち方", "en": "Hold"}, "min_bytes": 1, "initial": "pistol"}, {"name": "rules", "type": "text", "label": {"ja": "専用のアニメーションルール", "en": "Animation rules of its own"}, "optional": true, "min_bytes": 1}, {"name": "shot_seconds", "type": "number", "label": {"ja": "撃つ動きの長さ", "en": "Length of the shot"}, "help": {"ja": "未入力なら、共通の長さを使います", "en": "If empty, the common length is used"}, "unit": "s", "optional": true, "above": 0.0}]},
         {"name": "viewmodel", "type": "raw", "label": {"ja": "手元のモデル", "en": "First-person model"}},
         {"name": "world", "type": "raw", "label": {"ja": "体が持つモデル", "en": "Third-person model"}, "optional": true}
+      ]
+    },
+    {
+      "name": "effects",
+      "label": {
+        "ja": "効果",
+        "en": "Effects"
+      },
+      "files": {
+        "index": "effects/effects.json",
+        "member": "effects",
+        "new": "effects/{id}.json"
+      },
+      "id": "id",
+      "title": "name",
+      "register": {
+        "type": "text",
+        "id": "object_fps_pvp.effect.{id}"
+      },
+      "fields": [
+        {"name": "id", "type": "id", "label": {"ja": "ID", "en": "Id"}, "max_bytes": 64},
+        {"name": "name", "type": "line", "label": {"ja": "名前", "en": "Name"}, "line": "effect.{id}.name", "max_bytes": 128, "line_max_bytes": 96},
+        {"name": "good", "type": "boolean", "label": {"ja": "良い効果", "en": "Good for who has it"}, "initial": false},
+        {"name": "every", "type": "group", "label": {"ja": "くり返し", "en": "Time and again"}, "optional": true, "fields": [{"name": "seconds", "type": "number", "label": {"ja": "間隔", "en": "Interval"}, "unit": "s", "max": 86400.0, "above": 0.0, "initial": 2.0}, {"name": "hp", "type": "integer", "label": {"ja": "体力の増減", "en": "HP"}, "min": -1000000, "max": 1000000, "nonzero": true, "initial": -1}, {"name": "stops_at", "type": "integer", "label": {"ja": "ここで止まる", "en": "Stops at"}, "optional": true, "min": 0, "max": 1000000, "initial": 1}]},
+        {"name": "changes", "type": "group", "label": {"ja": "数値の変化", "en": "Changes"}, "optional": true, "fields": [{"name": "movement_speed", "type": "integer", "label": {"ja": "歩く速さ（千分率）", "en": "Walking speed (thousandths)"}, "min": -10000, "max": 10000, "initial": 200}]}
       ]
     },
     {
@@ -369,8 +468,9 @@
         {"name": "stack", "type": "integer", "label": {"ja": "重ねられる数", "en": "Stack"}, "optional": true, "min": 1, "max": 4294967295, "initial": 1},
         {"name": "ammo", "type": "group", "label": {"ja": "弾薬", "en": "Ammunition"}, "optional": true, "when": "stack", "fields": [{"name": "caliber", "type": "text", "label": {"ja": "口径", "en": "Caliber"}, "min_bytes": 1, "max_bytes": 32, "initial": "nail"}]},
         {"name": "container", "type": "list", "label": {"ja": "中の枠", "en": "Slots inside"}, "optional": true, "min": 1, "unique": "name", "of": {"type": "group", "label": {"ja": "枠", "en": "Slot"}, "fields": [{"name": "name", "type": "id", "label": {"ja": "名前", "en": "Name"}, "max_bytes": 32, "initial": "slot_1"}, {"name": "kind", "type": "text", "label": {"ja": "種類", "en": "Kind"}, "min_bytes": 1, "max_bytes": 32, "initial": "pack"}]}},
+        {"name": "use", "type": "group", "label": {"ja": "使う", "en": "Use"}, "optional": true, "when": "stack", "fields": [{"name": "take", "type": "group", "label": {"ja": "飲む・巻く", "en": "Take"}, "fields": [{"name": "seconds", "type": "number", "label": {"ja": "使う時間", "en": "Takes"}, "unit": "s", "max": 86400.0, "above": 0.0, "initial": 3.0}, {"name": "walk", "type": "integer", "label": {"ja": "使う間の歩く速さ（千分率）", "en": "Walking speed meanwhile (thousandths)"}, "min": 0, "max": 1000, "initial": 500}, {"name": "hp", "type": "integer", "label": {"ja": "戻る体力", "en": "HP back"}, "optional": true, "min": 1, "max": 1000000, "initial": 20}, {"name": "gives", "type": "list", "label": {"ja": "与える効果", "en": "Gives"}, "optional": true, "min": 1, "of": {"type": "group", "label": {"ja": "効果", "en": "Effect"}, "fields": [{"name": "effect", "type": "reference", "label": {"ja": "効果", "en": "Effect"}, "list": "effects"}, {"name": "seconds", "type": "number", "label": {"ja": "続く時間", "en": "Lasts"}, "help": {"ja": "なければ、治すまで続く", "en": "Without it, until it is cured"}, "unit": "s", "optional": true, "max": 86400.0, "above": 0.0, "initial": 30.0}]}}, {"name": "cures", "type": "list", "label": {"ja": "治す効果", "en": "Cures"}, "optional": true, "min": 1, "of": {"type": "reference", "label": {"ja": "効果", "en": "Effect"}, "list": "effects"}}]}]},
         {"name": "ground", "type": "group", "label": {"ja": "地面での形", "en": "On the ground"}, "fields": [{"name": "size", "type": "size", "label": {"ja": "大きさ", "en": "Size"}, "unit": "m", "initial": [0.2, 0.12, 0.15]}]},
-        {"name": "look", "type": "group", "label": {"ja": "見た目", "en": "Look"}, "optional": true, "fields": [{"name": "color", "type": "color", "label": {"ja": "色", "en": "Color"}, "optional": true, "initial": [0.5, 0.5, 0.5]}]}
+        {"name": "look", "type": "group", "label": {"ja": "見た目", "en": "Look"}, "optional": true, "fields": [{"name": "color", "type": "color", "label": {"ja": "色", "en": "Color"}, "optional": true, "initial": [0.5, 0.5, 0.5]}, {"name": "icon", "type": "text", "label": {"ja": "アイコン", "en": "Icon"}, "optional": true, "min_bytes": 1}]}
       ]
     },
     {

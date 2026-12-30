@@ -266,7 +266,7 @@ inline std::optional<object_fps_pvp::sim::WeaponRules> InHand(K::World& world, c
 }
 
 // What the body's pose reads of the weapon in a player's hand, from what world has of it: its clip set (HoldingOf) and
-// its change of weapons (HeldChangeOf).
+// its change of weapons or its use of an item (HeldChangeOf).
 struct HeldPose final {
     std::uint32_t holding = 0;
     PW::HeldChange change;
@@ -274,7 +274,8 @@ struct HeldPose final {
 inline HeldPose HeldPoseOf(K::World& world, const K::EntityId player) {
     HeldPose held;
     if (const std::optional<PW::Wielded> wielded = PW::WieldedOf(world, player)) held.holding = PW::HoldingOf(wielded->weapon);
-    if (const PW::ActiveItem* active = world.Get<PW::ActiveItem>(player)) held.change = PW::HeldChangeOf(*active, InHand(world, player));
+    const PW::ItemUse* use = world.Get<PW::ItemUse>(player);
+    if (const PW::ActiveItem* active = world.Get<PW::ActiveItem>(player)) held.change = PW::HeldChangeOf(*active, use != nullptr ? *use : PW::ItemUse{}, InHand(world, player));
     return held;
 }
 
@@ -702,7 +703,8 @@ struct Session {
     // expectUsers, startDeadlineSeconds: the Match's start (none: played from the first step). clientArena: the arena
     // the Clients play (none: the Match's). matchContent: the Match's (none: the shipped content). teamRules: the team rule
     // every end plays (an index into the content's teamRules). carried: what each user enters with. wrapMatch: the test's own
-    // World around the Match's. adjust: the Match's WorldOptions changed (none: as BuildMatch makes them).
+    // World around the Match's. adjust: the Match's WorldOptions changed (none: as BuildMatch makes them). link: what
+    // each direction of a Client's link does to its datagrams.
     Session(const int clientCount, const std::uint32_t capacity, const std::size_t matchArena = 0,
             std::shared_ptr<const PW::GameContent> clientContent = ShippedContent(), std::vector<std::uint64_t> expectUsers = {},
             const std::uint32_t startDeadlineSeconds = 60, const std::optional<std::size_t> clientArena = std::nullopt,
@@ -710,14 +712,14 @@ struct Session {
             std::map<std::uint64_t, std::string> playerNames = {},
             std::map<std::uint64_t, std::vector<PW::CarriedItem>> carried = LoadoutForUsers(),
             const std::function<O::WorldDescription(O::WorldDescription)>& wrapMatch = {},
-            const std::function<void(PW::WorldOptions&)>& adjust = {}) {
+            const std::function<void(PW::WorldOptions&)>& adjust = {}, const N::MemoryLinkImpairment& link = {.fixedDelaySteps = 2}) {
         seats = std::make_shared<PW::Seats>(capacity);
         std::vector<N::MemoryLink> serverEnds;
         for (int i = 0; i < clientCount; ++i) {
             N::MemoryLinkSettings settings;
             settings.seed = static_cast<std::uint64_t>(60 + i);
-            settings.aToB.fixedDelaySteps = 2;
-            settings.bToA.fixedDelaySteps = 2;
+            settings.aToB = link;
+            settings.bToA = link;
             links.push_back(N::MemoryLink::Pair(settings));
             serverEnds.push_back(links.back().first);
         }
@@ -763,6 +765,22 @@ struct Session {
         for (int i = 0; i < n; ++i) Frame(inputs);
     }
 };
+
+// A single player's World (WorldEnd::Local) on the content's first arena.
+inline std::unique_ptr<O::Product> BuildLocal(const std::size_t spawn, const std::uint64_t user = 9, std::vector<PW::CarriedItem> carried = {},
+                                              std::shared_ptr<const PW::GameContent> content = ShippedContent(),
+                                              std::optional<object_fps_pvp::sim::SpawnPoint> start = std::nullopt) {
+    O::ProductDescription description;
+    description.name = "pvp-solo";
+    ReadShippedMaps(description);
+    description.worlds.push_back(
+        Stepped(PW::LocalWorld({.content = std::move(content), .arena = 0, .localUser = user, .spawn = spawn, .start = start, .carried = {{user, std::move(carried)}}})));
+    auto built = O::Product::Build(std::move(description), O::MakeRegisteredUnits());
+    REQUIRE_MESSAGE(static_cast<bool>(built), Reported(built));
+    auto product = std::move(built).value();
+    Generate(*product);
+    return product;
+}
 
 // The rule tables a Match plays with a team rule of a content (GameContent::RulesOf at the multiplayer end).
 inline PW::RuleTables MatchTables(const PW::GameContent& content, const std::size_t teamRules = 0, const std::size_t stage = 0) {
@@ -927,8 +945,9 @@ inline std::shared_ptr<PW::GameContent> WithStageRules(const std::shared_ptr<con
 inline std::shared_ptr<PW::GameContent> WithPlayerActions(const std::shared_ptr<const PW::GameContent>& content, const std::string& stage,
                                                           const object_fps_pvp::sim::PlayerActionRules& actions) {
     const auto flag = [](const bool value) { return value ? "true" : "false"; };
-    return WithStageRules(content, stage, "player_actions", std::string(R"({"version": 1, "drop_and_take_items": )") + flag(actions.dropAndTakeItems) +
-                                                                R"(, "fire_guns": )" + flag(actions.fireGuns) + "}");
+    return WithStageRules(content, stage, "player_actions", std::string(R"({"version": 2, "drop_and_take_items": )") + flag(actions.dropAndTakeItems) +
+                                                                R"(, "fire_guns": )" + flag(actions.fireGuns) + R"(, "use_items": )" +
+                                                                flag(actions.useItems) + "}");
 }
 
 // A copy of content whose games on a stage that takes the carried items are not in the record.
@@ -958,7 +977,7 @@ struct ContentFolder {
         const std::filesystem::path shipped(PVP_CONTENT_ROOT);
         std::filesystem::create_directories(root / "maps");
         std::filesystem::create_directories(root / "expeditions");
-        for (const char* folder : {"characters", "animations", "rules", "plays", "team_rules", "stages", "scenes", "weapons", "items", "loot", "merchants", "brains", "spawns"}) {
+        for (const char* folder : {"characters", "animations", "rules", "plays", "team_rules", "stages", "scenes", "weapons", "items", "effects", "loot", "merchants", "brains", "spawns"}) {
             std::filesystem::copy(shipped / folder, root / folder, std::filesystem::copy_options::recursive);
         }
         std::filesystem::copy_file(shipped / "asset_catalog.json", root / "asset_catalog.json");
@@ -1059,7 +1078,7 @@ inline void AddHideout(const std::filesystem::path& root, const std::string& act
     write("expeditions/hideout.json", R"({"version": 4, "id": "hideout", "name": "隠れ家", "legs": [{"arena": "hideout", "stage": "hideout"}, {"arena": ")" +
                                           raidArena + R"(", "stage": "raid"}], "after_last": "first", "after_failure": {"leg": 0}})");
 }
-inline const std::string kHideoutActions = R"({"version": 1, "drop_and_take_items": false, "fire_guns": true})";
+inline const std::string kHideoutActions = R"({"version": 2, "drop_and_take_items": false, "fire_guns": true, "use_items": true})";
 
 // A lone Match playing a team rule of a content (an index into its teamRules): players are put in by the test outside every
 // allotter range, their input written directly, one fixed step a frame.

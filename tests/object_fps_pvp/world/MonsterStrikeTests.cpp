@@ -29,7 +29,7 @@ std::string Attack(const std::string& name, const std::string& damage, const std
 }
 // (Its crouched height is never its own: a monster does not crouch.)
 std::string KindText(const std::string& attacks) {
-    return R"({"version": 11, "body": {"height": 1.5, "radius": 0.5, "eye_height": 1.1, "crouch_height": 1.2, "crouch_eye_height": 1.0},
+    return R"({"version": 13, "body": {"height": 1.5, "radius": 0.5, "eye_height": 1.1, "crouch_height": 1.2, "crouch_eye_height": 1.0},
         "movement": {"mode": "walk", "movement_speed": 2.5, "step_height": 0.5, "turn_degrees_per_second": 240}, "attacks": [)" +
            attacks + R"(], "health": {"maximum_hp": 100, "parts": [{"name": "body", "permille": 1000}]},
         "remains_seconds": 0.5, "blocks": {"body": [1, 1, 1]}})";
@@ -73,7 +73,7 @@ const PW::GameContent& Strikers() {
         folder.Write("brains/twofold.json", kTwofold);
         folder.Write("brains/brains.json", R"({"version": 1, "brains": ["stalker.json", "post.json", "eager.json", "twofold.json"]})");
         const auto spawn = [&](const std::string& id, const std::string& character) {
-            folder.Write("spawns/" + id + ".json", R"({"version": 2, "id": ")" + id + R"(", "character": ")" + character + R"(", "brain": ")" + id + "\"}");
+            folder.Write("spawns/" + id + ".json", R"({"version": 3, "id": ")" + id + R"(", "character": ")" + character + R"(", "brain": ")" + id + "\"}");
         };
         for (const char* id : {"stalker", "post", "eager"}) spawn(id, "slammer");
         spawn("twofold", "boxer");
@@ -82,7 +82,7 @@ const PW::GameContent& Strikers() {
         std::string error;
         auto loaded = PW::LoadGameContent(folder.root.string(), error);
         REQUIRE_MESSAGE(loaded.has_value(), error);
-        PW::GameContent copy = *ShippedContent();
+        PW::GameContent copy = WithoutSurfaces(*ShippedContent());
         copy.characters = std::move(loaded->characters);
         copy.characterDigest = loaded->characterDigest;
         copy.brains = std::move(loaded->brains);
@@ -140,6 +140,7 @@ TEST_CASE("world: strikes: a blow lands so long after it began, on the player's 
     CHECK_MESSAGE(match.Lost(match.shooter) == 0U, "[ms-windup] told, not dealt");
     match.Run(3);
     CHECK_MESSAGE(match.Lost(match.shooter) == kDamage, "[ms-strike]");
+    CHECK_MESSAGE(match.Combat(match.shooter).hurtTick == since + Ticks(kWindup), "[pvp-hurt-monster] struck, as by a shot");
     const PW::HitLog& hits = *match.World().Get<PW::HitLog>(match.shooter);
     REQUIRE(hits.Last() != nullptr);
     CHECK_MESSAGE(*hits.Last() == (PW::Hit{since + Ticks(kWindup), match.monster, sim::HitPart{1}}), "[ms-strike] the step, by whom, the first part");
@@ -434,7 +435,7 @@ TEST_CASE("world: strikes: a brain that names an attack its character has not is
     const ContentFolder folder;
     folder.BareArena();
     folder.Write("brains/stalker.json", kEager);
-    folder.Write("spawns/hooded_spirit.json", R"({"version": 2, "id": "hooded_spirit", "character": "hooded_spirit", "brain": "eager"})");
+    folder.Write("spawns/hooded_spirit.json", R"({"version": 3, "id": "hooded_spirit", "character": "hooded_spirit", "brain": "eager"})");
     std::string error;
     CHECK_MESSAGE(PW::LoadGameContent(folder.root.string(), error).has_value(), error);
     std::string biting = kEager;

@@ -24,7 +24,6 @@
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
-#include <limits>
 #include <numbers>
 #include <string>
 #include <string_view>
@@ -69,6 +68,7 @@ void HashValue(K::Hasher& h, const MonsterBrain& v) {
     HashFlag(h, v.hurt);
     HashValue(h, static_cast<std::uint64_t>(v.attackReady.size()));
     for (const std::uint64_t ready : v.attackReady) HashValue(h, ready);
+    HashValue(h, v.lastAimed);
 }
 
 void HashValue(K::Hasher& h, const MonsterIntent& v) {
@@ -171,43 +171,38 @@ Base::Result<bool, P::Physics3dError> Sees(const Walls& walls, const Looker& loo
     return ClearBetween(walls, from, to);
 }
 
-// Looks for its target: the one it is after for as long as it sees it, else the nearest of those it sees (of equals the
-// lowest id). One it saw when it last thought it sees at any side: stepping round it does not shake it off.
-Base::Result<void, P::Physics3dError> Look(const Walls& walls, const GameRules& rules, const Seen& players, const Looker& looker,
-                                           const std::uint64_t now, MonsterBrain& mind) {
-    const PlayerCombat* target = players.Get<PlayerCombat>(mind.target);
-    if (target == nullptr || target->life != sim::LifeState::Alive) {
-        mind.target = 0;
-        mind.seesTarget = false;
+// Those of the living it sees, by ascending id: all that a monster is told of whom it sees. Its target, if it saw it when
+// it last thought, it sees at any side: stepping round it does not shake it off.
+Base::Result<std::vector<Prey>, P::Physics3dError> SeenNow(const Walls& walls, const GameRules& rules, const Seen& players, const Looker& looker,
+                                                           const MonsterBrain& mind) {
+    std::vector<Prey> seen;
+    for (const K::EntityId id : players.Entities()) {
+        if (players.Get<PlayerCombat>(id)->life != sim::LifeState::Alive) continue;
+        const PlayerBody& body = *players.Get<PlayerBody>(id);
+        const character::CharacterDefinition& kind = KindOf(rules, *players.Get<CharacterKindId>(id));
+        auto sees = Sees(walls, looker, body, kind.bodySize, id == mind.target && mind.seesTarget);
+        if (!sees) return Base::Err(std::move(sees).error());
+        if (*sees) seen.push_back({id, UprightOf(kind, body)});
     }
-    const auto sees = [&](const K::EntityId id, const bool atAnySide) {
-        return Sees(walls, looker, *players.Get<PlayerBody>(id), KindOf(rules, *players.Get<CharacterKindId>(id)).bodySize, atAnySide);
-    };
-    K::EntityId found = 0;
-    if (mind.target != 0) {
-        auto still = sees(mind.target, mind.seesTarget);
-        if (!still) return Base::Err(std::move(still).error());
-        if (*still) found = mind.target;
+    return seen;
+}
+
+// Its target from those it sees: the one it is after for as long as it sees it, else the nearest (of equals the lowest
+// id). One it does not see it is still after, until it sees another or that one is dead or gone.
+void ChooseTarget(const Seen& players, const std::vector<Prey>& seen, const MonsterBody& body, const std::uint64_t now, MonsterBrain& mind) {
+    const PlayerCombat* before = players.Get<PlayerCombat>(mind.target);
+    if (before == nullptr || before->life != sim::LifeState::Alive) mind.target = 0;
+    mind.seesTarget = !seen.empty();
+    if (seen.empty()) return;
+    auto found = std::find_if(seen.begin(), seen.end(), [&](const Prey& prey) { return prey.id == mind.target; });
+    if (found == seen.end()) {
+        found = std::min_element(seen.begin(), seen.end(), [&](const Prey& a, const Prey& b) {
+            return Math::Distance(body.feet, a.body.feet) < Math::Distance(body.feet, b.body.feet);
+        });
     }
-    if (found == 0) {
-        float nearest = std::numeric_limits<float>::infinity();
-        for (const K::EntityId id : players.Entities()) {
-            if (id == mind.target || players.Get<PlayerCombat>(id)->life != sim::LifeState::Alive) continue;
-            const float distance = Math::Distance(looker.body.feet, players.Get<PlayerBody>(id)->feet);
-            if (!(distance < nearest)) continue;
-            auto seen = sees(id, false);
-            if (!seen) return Base::Err(std::move(seen).error());
-            if (!*seen) continue;
-            found = id;
-            nearest = distance;
-        }
-    }
-    mind.seesTarget = found != 0;
-    if (found == 0) return {};
-    mind.target = found;
+    mind.target = found->id;
     mind.seenTick = now;
-    mind.lastKnown = players.Get<PlayerBody>(found)->feet;
-    return {};
+    mind.lastKnown = found->body.feet;
 }
 
 // ---- What it decides
@@ -245,10 +240,13 @@ K::SystemResult ThinkMonsters(Thinkers thinkers, Seen players, Walls walls, K::R
         if (failure || !health.Alive() || (now + id) % sim::TicksFor(brain.thinkSeconds, nanos) != 0) return;
         MonsterBrain& mind = cell.Get();
         const character::CharacterDefinition& kind = KindOf(*rules, kindId);
-        if (auto looked = Look(walls, *rules, players, {brain, kind.bodySize, body}, now, mind); !looked) {
-            failure = std::move(looked).error();
+        const Attacker attacker{kind, body};
+        auto seen = SeenNow(walls, *rules, players, {brain, kind.bodySize, body}, mind);
+        if (!seen) {
+            failure = std::move(seen).error();
             return;
         }
+        ChooseTarget(players, *seen, body, now, mind);
         // What it hears meanwhile it is told of once it is over.
         if (PhaseOf(kind, act.Read(), now, nanos) != AttackPhase::None) return;
         sim::BrainFacts facts{.tick = now, .stepNanos = nanos};
@@ -260,15 +258,14 @@ K::SystemResult ThinkMonsters(Thinkers thinkers, Seen players, Walls walls, K::R
             // (Seen, that is where it is.)
             target.feet = *mind.lastKnown;
             facts.targetDistance = sim::GapBetween(UprightOf(kind, body), target);
-            if (facts.seesTarget) {
-                auto ready = ReadyAttacks(walls, kind, mind.attackReady, body, target, now);
-                if (!ready) {
-                    failure = std::move(ready).error();
-                    return;
-                }
-                facts.readyAttacks = std::move(*ready);
-            }
         }
+        const Quarry quarry{mind.target, std::move(*seen)};
+        auto ready = ReadyAttacks(walls, attacker, mind.attackReady, quarry, now);
+        if (!ready) {
+            failure = std::move(ready).error();
+            return;
+        }
+        facts.readyAttacks = std::move(*ready);
         facts.healthShare = static_cast<float>(health.hp) / static_cast<float>(kind.stats.maximumHp);
         facts.heard = std::exchange(mind.heard, false);
         facts.hurt = std::exchange(mind.hurt, false);
@@ -278,7 +275,10 @@ K::SystemResult ThinkMonsters(Thinkers thinkers, Seen players, Walls walls, K::R
         const sim::BrainDecision decision = sim::Decide(brain, mind.standing, facts);
         mind.standing = decision.standing;
         *intent = IntentOf(decision, mind, intent.Read());
-        if (const auto* attack = std::get_if<sim::Attack>(&decision.action)) BeginAttack(kind, attack->name, now, nanos, mind.attackReady, act);
+        if (const auto* attack = std::get_if<sim::Attack>(&decision.action)) {
+            auto begun = BeginAttack(walls, *rules, attacker, attack->name, quarry, now, nanos, {mind.attackReady, mind.lastAimed}, act);
+            if (!begun) failure = std::move(begun).error();
+        }
     });
     if (failure) return PhysicsFailed(*failure);
     return {};
@@ -309,7 +309,8 @@ K::SystemResult WalkMonsters(Walkers walkers, ItemQuery items, Walls walls, K::R
         const bool alive = health.Read().Alive();
         // One killed in the air still comes down; under the arena it is out of the way.
         if (failure || !kind.movementAbility || (!alive && sim::BelowKillHeight(rules->arena, bodyCell.Read().feet.y))) return;
-        const sim::Movement movement = FinalMovement(view, id, kindId);
+        // Nothing gives a monster an effect, and it uses no item: only players have BodyEffects and ItemUse.
+        const sim::Movement movement = FinalMovement(view, id, kindId, nullptr, nullptr);
         MonsterBody body = bodyCell.Read();
         const MonsterIntent wants = alive ? intent.Read() : MonsterIntent{};
         const float mostTurn = Math::DegreesToRadians(kind.movementAbility->turnDegreesPerSecond) * static_cast<float>(seconds);

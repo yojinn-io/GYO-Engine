@@ -207,7 +207,7 @@ TEST_CASE("world: the rules digest follows each rule value: the movement, damage
         std::string error;
         const auto installed = PW::LoadRules(folder.root.string(), error);
         REQUIRE_MESSAGE(installed.has_value(), error);
-        return PW::RulesDigest(PW::ComposeRules(*installed, PW::PlayEnd::Multi, 0, 0), tables.weapons, tables.items, content.loot);
+        return PW::RulesDigest(PW::ComposeRules(*installed, PW::PlayEnd::Multi, 0, 0), tables.weapons, tables.items, content.loot, content.effects);
     };
     const auto with = [](std::string text, const std::string& from, const std::string& to) {
         text.replace(text.find(from), from.size(), to);
@@ -313,6 +313,27 @@ TEST_CASE("world: the rules digest follows each rule value: the movement, damage
         CHECK_MESSAGE(PW::ItemDigest(changed) != before.at(0), "[pvp-item-digest] its own change");
         CHECK_MESSAGE(PW::ItemDigest(shipped.items.at(1)) == before.at(1), "[pvp-item-digest] another's stays");
         CHECK_MESSAGE(before.at(0) != before.at(1), "[pvp-item-digest] two items, two digests");
+        // Every value of how it is taken.
+        const auto taken = [&](const auto& change) {
+            sim::ItemDefinition item = shipped.items.at(1);
+            item.take = sim::ItemTake{.seconds = 3.0, .walk = 500, .hp = 20, .gives = {{{"a", 0}, 5.0}}, .cures = {{"b", 1}}};
+            change(item);
+            return PW::ItemDigest(item);
+        };
+        const std::set<std::uint64_t> takes{before.at(1),
+                                            taken([](sim::ItemDefinition&) {}),
+                                            taken([](sim::ItemDefinition& item) { item.take->seconds = 4.0; }),
+                                            taken([](sim::ItemDefinition& item) { item.take->walk = 400; }),
+                                            taken([](sim::ItemDefinition& item) { item.take->hp = 21; }),
+                                            taken([](sim::ItemDefinition& item) { item.take->hp = 1; }),
+                                            taken([](sim::ItemDefinition& item) { item.take->hp.reset(); }),
+                                            taken([](sim::ItemDefinition& item) { item.take->gives.front().effect.id = "c"; }),
+                                            taken([](sim::ItemDefinition& item) { item.take->gives.front().seconds = 6.0; }),
+                                            taken([](sim::ItemDefinition& item) { item.take->gives.front().seconds.reset(); }),
+                                            taken([](sim::ItemDefinition& item) { item.take->gives.clear(); }),
+                                            taken([](sim::ItemDefinition& item) { item.take->cures.front().id = "c"; }),
+                                            taken([](sim::ItemDefinition& item) { item.take->cures.clear(); })};
+        CHECK_MESSAGE(takes.size() == 13U, "[pvp-use-digest]");
         Tables swapped = shipped;
         std::swap(swapped.items.at(0), swapped.items.at(1));
         CHECK_MESSAGE(digestOf(shippedMovement, shippedDamage, swapped) != base, "[pvp-rules-digest-item-order]");
@@ -533,39 +554,45 @@ TEST_CASE("world: entry: carried is in the rules digest; a Client of a stage tha
     CHECK_MESSAGE(mismatch.kind == PW::MismatchKind::Rules, "[pvp-stage-entry-mismatch] " << mismatch.reason);
 }
 
-// ---- The player action rules (pvp-stage-item-rules declaration 2.6, J1, J2, J10): whether items are dropped and taken and
-// guns fire on a stage.
+// ---- The player action rules (pvp-stage-item-rules declaration 2.6, J1, J2, J10): whether items are dropped and taken,
+// guns fire and items are used on a stage.
 
-TEST_CASE("world: player actions: the table reads strictly; unsaid, both are allowed; each value is in the rules digest, not whether a layer said it") {
+TEST_CASE("world: player actions: the table reads strictly; unsaid, all is allowed; each value is in the rules digest, not whether a layer said it") {
     std::string error;
-    CHECK_MESSAGE((sim::ParsePlayerActionRules(R"({"version": 1, "drop_and_take_items": false, "fire_guns": true})", error) == sim::PlayerActionRules{false, true}),
+    CHECK_MESSAGE((sim::ParsePlayerActionRules(R"({"version": 2, "drop_and_take_items": false, "fire_guns": true, "use_items": true})", error) == sim::PlayerActionRules{false, true, true}),
                   "[pvp-act-read]");
-    CHECK_MESSAGE((sim::ParsePlayerActionRules(R"({"version": 1, "drop_and_take_items": true, "fire_guns": false})", error) == sim::PlayerActionRules{true, false}),
+    CHECK_MESSAGE((sim::ParsePlayerActionRules(R"({"version": 2, "drop_and_take_items": true, "fire_guns": false, "use_items": true})", error) == sim::PlayerActionRules{true, false, true}),
+                  "[pvp-act-read]");
+    CHECK_MESSAGE((sim::ParsePlayerActionRules(R"({"version": 2, "drop_and_take_items": true, "fire_guns": true, "use_items": false})", error) == sim::PlayerActionRules{true, true, false}),
                   "[pvp-act-read]");
     const auto refused = [&](const std::string& text, const std::string& what) {
         CHECK_FALSE_MESSAGE(sim::ParsePlayerActionRules(text, error).has_value(), "[pvp-act-read] " << text);
         CHECK_MESSAGE(error.find(what) != std::string::npos, "[pvp-act-read] expected '" << what << "', read: " << error);
     };
-    refused(R"({"version": 2, "drop_and_take_items": true, "fire_guns": true})", "version");
-    refused(R"({"version": 1, "fire_guns": true})", "drop_and_take_items");
-    refused(R"({"version": 1, "drop_and_take_items": true})", "fire_guns");
-    refused(R"({"version": 1, "drop_and_take_items": 1, "fire_guns": true})", "drop_and_take_items");
-    refused(R"({"version": 1, "drop_and_take_items": true, "fire_guns": "no"})", "fire_guns");
-    refused(R"({"version": 1, "drop_and_take_items": true, "fire_guns": true, "reload": true})", "'reload'");
+    refused(R"({"version": 1, "drop_and_take_items": true, "fire_guns": true})", "version");
+    refused(R"({"version": 2, "fire_guns": true, "use_items": true})", "drop_and_take_items");
+    refused(R"({"version": 2, "drop_and_take_items": true, "use_items": true})", "fire_guns");
+    refused(R"({"version": 2, "drop_and_take_items": true, "fire_guns": true})", "use_items");
+    refused(R"({"version": 2, "drop_and_take_items": 1, "fire_guns": true, "use_items": true})", "drop_and_take_items");
+    refused(R"({"version": 2, "drop_and_take_items": true, "fire_guns": "no", "use_items": true})", "fire_guns");
+    refused(R"({"version": 2, "drop_and_take_items": true, "fire_guns": true, "use_items": 0})", "use_items");
+    refused(R"({"version": 2, "drop_and_take_items": true, "fire_guns": true, "use_items": true, "reload": true})", "'reload'");
 
     const auto field = [](const PW::GameContent& content) { return content.RulesOf(PW::WorldEnd::Match, 0, Field()); };
-    const auto digest = [&](const bool dropAndTake, const bool fire) { return field(*WithPlayerActions(ShippedContent(), "field", {dropAndTake, fire})).digest; };
+    const auto digest = [&](const bool dropAndTake, const bool fire, const bool use = true) {
+        return field(*WithPlayerActions(ShippedContent(), "field", {dropAndTake, fire, use})).digest;
+    };
     const PW::PlayedRules unsaid = field(*ShippedContent());
-    CHECK_MESSAGE((unsaid.tables.playerActions == sim::PlayerActionRules{true, true}), "[pvp-act-unsaid] both allowed");
+    CHECK_MESSAGE((unsaid.tables.playerActions == sim::PlayerActionRules{true, true, true}), "[pvp-act-unsaid] all allowed");
     CHECK_MESSAGE(digest(true, true) == unsaid.digest, "[pvp-act-digest] said as they are unsaid");
-    const std::set<std::uint64_t> digests{digest(true, true), digest(false, true), digest(true, false), digest(false, false)};
-    CHECK_MESSAGE(digests.size() == 4, "[pvp-act-digest] each value");
+    const std::set<std::uint64_t> digests{digest(true, true), digest(false, true), digest(true, false), digest(false, false), digest(true, true, false)};
+    CHECK_MESSAGE(digests.size() == 5, "[pvp-act-digest] each value");
 }
 
 TEST_CASE("world: player actions: a stage whose players wear the save's items and may drop them does not load, naming the stage's file and both kinds; any other entry goes with either") {
     const auto load = [](const std::string& entry, const std::string& actions, std::string& error) {
         RulesFolder folder;
-        folder.Write("rules/drop.json", R"({"version": 1, "drop_and_take_items": true, "fire_guns": false})");
+        folder.Write("rules/drop.json", R"({"version": 2, "drop_and_take_items": true, "fire_guns": false, "use_items": false})");
         // The stage before it says its own: what one composition reads is not another's.
         folder.Stages({{"before.json", StageText("before", R"({"death": "rules/death_safehouse.json", "entry": "rules/entry_worn.json", "player_actions": "rules/player_actions_none.json"})")},
                        {"s.json", StageText("s", R"({"death": "rules/death_safehouse.json", "entry": ")" + entry + "\"" + actions + "}")}});
@@ -671,7 +698,7 @@ TEST_CASE("world: the shipped stages: which are in the record, and which fill th
 
 TEST_CASE("world: hideout: an author's own safehouse where items may be dropped does not load, naming its stage's file") {
     ContentFolder folder;
-    AddHideout(folder.root, R"({"version": 1, "drop_and_take_items": true, "fire_guns": true})");
+    AddHideout(folder.root, R"({"version": 2, "drop_and_take_items": true, "fire_guns": true, "use_items": true})");
     std::string error;
     CHECK_FALSE_MESSAGE(PW::LoadGameContent(folder.root.string(), error).has_value(), "[pvp-act-hideout-drop]");
     CHECK_MESSAGE(error.find("stages/hideout.json") != std::string::npos, "[pvp-act-hideout-drop] " << error);

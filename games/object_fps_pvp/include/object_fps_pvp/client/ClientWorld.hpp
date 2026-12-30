@@ -34,9 +34,11 @@
 //   Main/Update      ShowArena      while the World generates: the arena's map from the asset store (the same one the
 //                                   Sim World reads), its regions' models made on the worker, then one Mesh3d per
 //                                   region with its box (the visibility Module culls it); MapLoad says how far
-//                    ShowHud        the 2D layer: crosshair, HP, ammo, what the player should do; a hit's feedback
-//                                   (present/HitFeedback): the red flash, the arc toward the attacker, the HP in red
-//                    ShowRoundTime  the time left before the leg's limit
+//                    DecideHud      which blocks of the HUD show now, by the page and what the player does (HudShown);
+//                                   FillHud, ShowRing, CoverHud and FitHudCamera after it: the HUD's document
+//                                   (src/client/HudView.hpp), the ring around the crosshair, what the HUD camera
+//                                   draws and how much of it it sees
+//                    ShowOwnHits    a hit's feedback (present/HitFeedback): the red edge, the arc toward the attacker
 //                    PlaceCamera    the first-person camera at the own player's eye, turned by the Client's view
 //                                   (and shaken by a hit: the camera only, not the view the player controls)
 //                    MoveBodies     a stand-in body for every other living player follows it (or goes)
@@ -48,7 +50,7 @@
 //                    TagPlayerOverheads every other living player whose body is drawn: its name over its head
 //                                   (client/Overhead.hpp Overhead; PlayerLabel), no bar
 //                    TagTargetOverheads every target of the scene: its name, and its bar while its state is sent
-//   Main/PostUpdate  ShowOverheads  after the cameras' update and the propagation: every Overhead's name and bar on the
+//   Main/PostUpdate  ShowOverheads  after the cameras' update and the propagation: every Overhead's name, plate and bar on the
 //                                   2D layer where the world camera sees it (client::PlaceOverhead; none behind the
 //                                   camera, off the picture or behind what is drawn), the bar's alpha by present/Overhead
 //                    ShowOutlines   the developer console's outlines (src/client/DeveloperConsole.hpp), on the same layer
@@ -121,6 +123,7 @@
 #include "object_fps_pvp/present/DoorPicture.hpp"
 #include "object_fps_pvp/present/FocusCard.hpp"
 #include "object_fps_pvp/present/HitFeedback.hpp"
+#include "object_fps_pvp/present/Hud.hpp"
 #include "object_fps_pvp/present/InventoryTooltip.hpp"
 #include "object_fps_pvp/present/Overhead.hpp"
 #include "object_fps_pvp/present/Skies.hpp"
@@ -287,6 +290,7 @@ struct PresentationContent final {
     present::OverheadSettings overhead;
     present::UiLines lines;
     present::FocusCardSettings focusCard;
+    present::HudSettings hud;
     present::InventorySettings inventory;
     present::SkySettings skies;
     present::SurfaceSettings surfaces;
@@ -299,7 +303,7 @@ struct PresentationContent final {
     std::vector<std::string> leftOut;
 };
 
-// Reads it from the game's asset directory (audio/sfx.json, ui/hit_feedback.json, ui/doors.json, ui/block_bodies.json, ui/overhead.json,
+// Reads it from the game's asset directory (audio/sfx.json, ui/hud.json, ui/hit_feedback.json, ui/doors.json, ui/block_bodies.json, ui/overhead.json,
 // ui/lines.json, ui/focus_card.json, ui/inventory.json, skies/skies.json, surfaces/surfaces.json, controls/controls.json, for each weapon of weapons/weapons.json the definitions its
 // weapon.json names: viewmodel and world, relative to its folder, through the catalog, and each item file's look);
 // nullopt with error naming the file. A presentation file
@@ -397,6 +401,7 @@ struct ClientView final {
     std::uint32_t exitsAnswered = 0;                // StepInput::exitsAsked as of the last step the authority confirmed
     std::uint32_t stopsAnswered = 0;                // ... and StepInput::stopsAsked
     std::uint32_t searchesAnswered = 0;             // ... and StepInput::searchesAsked
+    std::uint64_t startTick = 0;                    // the step the match began on this leg (world::MatchInfo::startTick)
     std::optional<std::uint64_t> limitTick;         // the first step after the leg's time limit (world::LimitTick; none: no limit)
     std::vector<world::CarriedItem> carried;        // what the own player carries now (world::CarriedOf; empty: none yet)
     std::vector<world::CarriedRefusal> refused;     // this user's entries the World's entry refused (world::CarriedAtEntry)
@@ -422,9 +427,8 @@ struct ClientView final {
     };
     std::optional<MatchLeg> movedTo;
     bool ended = false;                             // the connection ended (refused, timed out, closed by the Match)
-    std::string endReason;                          // why, in the player's words
-    std::optional<GYO::Engine::Net::DisconnectReason> endCause;  // ... and net's reason (none: not ended)
-    std::string endDetail;                          // ... and its detail (a refusal's text)
+    std::optional<GYO::Engine::Net::DisconnectReason> endCause;  // why: net's reason (none: not ended)
+    std::string endDetail;                          // ... and its detail, as it came (a refusal's code and text)
 };
 
 // The doors the Frame World shows (a Resource of the Frame World; interact-door declaration section 8), from the Sim
@@ -449,27 +453,41 @@ struct InteractionFocus final {
     std::optional<GYO::Kernel::EntityId> target;
 };
 
-// The interaction key, and its name as the focus card says it ({key} of a prompt line).
+// The keys the focus card says, with their names.
 inline constexpr NamedKey kInteractKey{GYO::Engine::Input::KeyCode::E, "E"};
+inline constexpr NamedKey kReloadKey{GYO::Engine::Input::KeyCode::R, "R"};
 
-// The interface's texts (ui/lines.json) for the Frame World's Systems that say things (a Resource of the Frame World).
+// The interface's texts (ui/lines.json) for the Frame World's Systems that say things (a Resource of the Frame World, in
+// every screen; none is written in the start screen, whose content may not be loaded yet).
 struct InterfaceLines final {
     static constexpr bool kInSummary = false;
     present::UiLines lines;
 };
 
-// The focus card (focus-card declaration 3.4; a Resource of the Frame World): the focus, what the interaction key does to
-// it now (action; empty: nothing) and up to present::kFocusCardInfoLines lines about it, in the player's words, as the
-// focus says of itself (client/ActionFace.hpp); the HUD shows it. Of the interaction
+// The focus card (focus-card declaration 3.4; a Resource of the Frame World): the focus, and in the player's words what it
+// says of itself (client/ActionFace.hpp): its name (empty: none), whether it is known to hold others, and what the
+// interaction key does to it now, a row each (none: nothing is said of it). Of the interaction
 // key's hold (present::InteractHold; ReadControls writes them, whatever the focus): how far it has come, 0 to 1 (hold; none:
-// no ring), and what came of the last one, shown in place of the action and the info while it is said (notice).
+// no ring), and what came of the last one, while it is said (notice; failed: the pickup did not come). The HUD shows one
+// thing of all this (present::CardSaysOf).
 struct FocusCard final {
     static constexpr bool kInSummary = false;
+    struct Row final {
+        std::string words;
+        bool keyWorks = true;  // false: the words are why it does not
+        friend bool operator==(const Row&, const Row&) = default;
+    };
+    struct Said final {
+        std::string name;
+        bool holds = false;
+        std::vector<Row> rows;  // at most two: a tap's, then a hold's
+        friend bool operator==(const Said&, const Said&) = default;
+    };
     std::optional<GYO::Kernel::EntityId> target;
-    std::string action;
-    std::vector<std::string> info;
+    Said said;
     std::optional<float> hold;
     std::string notice;
+    bool failed = false;
 };
 
 // What the Client shows, for its program and its tests.
@@ -480,11 +498,8 @@ struct ClientStatus final {
     bool started = false;   // the match has started (the loading screen is gone)
     bool playing = false;  // its own player is there
     bool captured = false; // it has the pointer
-    std::string hudStatus; // the HUD's status line (empty: none shown)
-    std::string cardAction; // the focus card's action line shown (empty: none)
     std::string mismatch;  // the content mismatch, if any
     bool ended = false;    // the connection ended (refused, timed out, closed by the Match)
-    std::string endReason; // why, in the player's words
 };
 // Of the Frame World.
 [[nodiscard]] ClientStatus StatusOf(GYO::Kernel::World& world);

@@ -98,7 +98,11 @@ GYO::Engine::Asset::Handle<GYO::Engine::Ui::UiAsset> PlaceScreenDocument(K::Worl
 // PerformanceOverlayConfig).
 // In the start screen the budget counts only once generation has ended (its frames under the boot logo are not the
 // screens a --frames run checks).
-void BuildScreenCommon(O::WorldSetup& setup);
+// lines: the interface's texts, put for every System that says one (InterfaceLines; none written in the start screen, which
+// says nothing).
+void BuildScreenCommon(O::WorldSetup& setup, const present::UiLines& lines);
+// A status with a note after it (an empty status: the note alone).
+[[nodiscard]] std::string WithNote(const present::UiLines& lines, std::string status, const std::string& note);
 
 // The screens' own parts.
 // player: the players' kind of character (the figures on the menu and in the rooms); lines: the interface's texts.
@@ -111,9 +115,9 @@ void BuildMenu(O::WorldSetup& setup, const ScreenChange& change, const character
 void BuildSplash(O::WorldSetup& setup, std::shared_ptr<ClientContent> content, ScreenChange next, const std::string& dataDirectory,
                  GYO::Engine::Asset::AssetExecutor* jobs);
 // dataDirectory: the player's (ClientStart); choices: what a room can be made with (the single player plays the solo team
-// rule, on any installed expedition); game: the installed content.
+// rule, on any installed expedition); game: the installed content; lines: the interface's texts.
 void BuildSoloRoom(O::WorldSetup& setup, const ScreenChange& change, const std::string& dataDirectory, const RoomChoices& choices,
-                   const std::shared_ptr<const world::GameContent>& game);
+                   const std::shared_ptr<const world::GameContent>& game, const present::UiLines& lines);
 // A single player's game about to be entered (its room's start, or the next leg of the expedition), by its stage's entry
 // rules: with the save's carried list on a stage that takes it. One that takes or wears it gives up the match the save
 // still names first (AbandonLastMatchInSave), and is not entered when that cannot be written; a save that does not read
@@ -162,8 +166,8 @@ void BuildResume(O::WorldSetup& setup, const ScreenChange& change, const std::st
 // the save has nothing of the game, and is not written) is
 // cleared and the leaving counted in one write (AbandonEntry, with the game's deaths that are in the record); then AfterResume with why (and
 // the write's failure when it failed: the entry stays then, and the next start joins again).
-[[nodiscard]] ScreenChange EndResume(const std::string& savePath, const EntryCarried& entry, std::uint64_t deaths, bool atStart,
-                                     const ScreenChange& afterStart, std::string why);
+[[nodiscard]] ScreenChange EndResume(const present::UiLines& lines, const std::string& savePath, const EntryCarried& entry, std::uint64_t deaths,
+                                     bool atStart, const ScreenChange& afterStart, std::string why);
 
 // The device id file in the player's directory.
 [[nodiscard]] std::string DeviceIdPath(const std::string& dataDirectory);

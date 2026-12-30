@@ -10,6 +10,7 @@
 #include "object_fps_pvp/sim/CombatRules.hpp"
 #include "object_fps_pvp/sim/DamageRules.hpp"
 #include "object_fps_pvp/sim/DeathRules.hpp"
+#include "object_fps_pvp/sim/EffectDefinition.hpp"
 #include "object_fps_pvp/sim/ItemDefinition.hpp"
 #include "object_fps_pvp/sim/LifeState.hpp"
 #include "object_fps_pvp/sim/MovementRules.hpp"
@@ -30,6 +31,7 @@
 #include <bit>
 #include <cstddef>
 #include <cstdint>
+#include <limits>
 #include <memory>
 #include <string>
 #include <string_view>
@@ -85,7 +87,47 @@ struct PlayerCombat final {
     // The tick this player last pulled the trigger on an empty magazine (0: never; UseWeapons). The empty click's sound
     // reads it, as the shot's reads lastShotTick.
     std::uint64_t lastDryTick = 0;
+    // The tick this player was last struck and lost HP by it (0: never; StruckTo). Bleeding strikes nobody: what being hurt
+    // puts an end to (client/OwnHurt.hpp) goes by this and not by the HP.
+    std::uint64_t hurtTick = 0;
     friend bool operator==(const PlayerCombat&, const PlayerCombat&) = default;
+};
+
+// What strikes a player (a shot, a landing, the map's outside, a monster's blow) leaves its HP at this: the one way it
+// is written.
+inline void StruckTo(PlayerCombat& combat, const std::uint32_t hp, const std::uint64_t now) {
+    if (hp < combat.hp) combat.hurtTick = now;
+    combat.hp = hp;
+}
+
+// An effect on a body: which (an index into GameRules::effects), since when, and until when (0: until it is cured).
+struct BodyEffect final {
+    std::uint16_t effect = 0;
+    std::uint64_t startTick = 0;
+    std::uint64_t endTick = 0;
+    // The tick it is there until: after every tick there is, for one to be cured.
+    [[nodiscard]] std::uint64_t Until() const { return endTick != 0 ? endTick : std::numeric_limits<std::uint64_t>::max(); }
+    friend bool operator==(const BodyEffect&, const BodyEffect&) = default;
+};
+// The effects a player has, in the order it got them (world/Effects.hpp), each once. Written when one comes or goes, not
+// step by step. Every player starts with none, and has none from the step after its death: who acts on one looks whether
+// the player lives. Only its own connection is sent them (ShowPlayers), so at a Client another player has no such component.
+struct BodyEffects final {
+    static constexpr std::size_t kMost = 8;
+    std::vector<BodyEffect> list;
+    friend bool operator==(const BodyEffects&, const BodyEffects&) = default;
+};
+
+// The item a player is using (world/UseItems.hpp): which, of what definition (every Client sees the use, not the
+// item), since when and the tick it is over; all 0: none. Written when a use begins and when it ends, not step by
+// step.
+struct ItemUse final {
+    K::EntityId item = 0;
+    std::uint32_t definition = 0;
+    std::uint64_t startTick = 0;
+    std::uint64_t endTick = 0;
+    [[nodiscard]] bool Using() const { return endTick != 0; }
+    friend bool operator==(const ItemUse&, const ItemUse&) = default;
 };
 
 // A collider a shot answers for (a target; later a crate): when it is the first thing a shot meets,
@@ -268,6 +310,8 @@ private:
 
 void HashValue(K::Hasher& h, const PlayerBody& v);
 void HashValue(K::Hasher& h, const PlayerCombat& v);
+void HashValue(K::Hasher& h, const BodyEffects& v);
+void HashValue(K::Hasher& h, const ItemUse& v);
 void HashValue(K::Hasher& h, const ShotRecord& v);
 void HashValue(K::Hasher& h, const HitLog& v);
 void HashValue(K::Hasher& h, const PickupRecord& v);
@@ -322,7 +366,8 @@ using HeldItems = K::RelationshipTarget<ItemIn>;
 // target is the slot the player wants: equal to slot, no change is under way. A change of weapons (weapon-switch
 // declaration 4.2) sets another target (0: the default weapon): from since, the weapon in slot is put away (its
 // hideSeconds); then slot becomes target and the new weapon is taken out until readyTick. While target is not slot or
-// the tick is before readyTick, the player neither fires nor reloads.
+// the tick is before readyTick, the player neither fires nor reloads. Using an item (ItemUse) it keeps the weapon in slot
+// put away, no change under way, and takes it out as the use ends.
 struct ActiveItem final {
     std::uint32_t slot = 0;
     std::uint32_t target = 0;      // the slot wanted (slot: no change under way)
@@ -331,7 +376,7 @@ struct ActiveItem final {
     // Holding the weapon of slot, no change under way, usable at once.
     [[nodiscard]] static ActiveItem Holding(const std::uint32_t slot) { return ActiveItem{slot, slot, 0, 0}; }
     [[nodiscard]] bool Changing() const { return target != slot; }
-    // Neither changing nor taking the weapon out at tick: it may fire, reload or be changed.
+    // Neither changing nor taking the weapon out at tick. Whether the hands are free is asked of the use too (HandsFree).
     [[nodiscard]] bool Ready(const std::uint64_t tick) const { return !Changing() && tick >= readyTick; }
     friend bool operator==(const ActiveItem&, const ActiveItem&) = default;
 };
@@ -349,7 +394,7 @@ struct WeaponTaken final {
 
 // An item that lay on the ground when this step began was taken into a tree in it (a decision message: written by the
 // authority's MoveItems with the step's changes, by ascending item). It may lie on the ground again when the step ends
-// (dropped in the same step): where it lies then does not tell. SearchItems reads it the same step.
+// (dropped in the same step): where it lies then does not tell. SearchItems and KeepTaken read it the same step.
 struct TakenOffGround final {
     K::EntityId item = 0;
 };
@@ -380,7 +425,8 @@ void HashValue(K::Hasher& h, const OnGround& v);
 // dead held itself -- each such item's ItemIn names the corpse with the slot it had, and what is inside a container
 // stays in it. character: the dead's kind (CharacterKindId), whose equipment slots are the corpse's; user: the dead
 // player's user (0: not a player), so a Client draws no corpse while that player still lies dead; at: on the floor
-// under the dead body; yaw: which way it lay; tick: the step it was left, where its death clip starts. Decision data,
+// under the dead body; yaw: which way it lay; tick: the step it was left, where its death clip starts; of: the entity that
+// died (a Client draws a monster's body or its corpse, never both; two dead of one step are told apart by nothing else). Decision data,
 // written once, never rolled back, replicated to everyone (what is on it is hidden: ShowPlayers).
 struct Corpse final {
     std::uint32_t character = 0;
@@ -388,9 +434,10 @@ struct Corpse final {
     Math::Vec3 at{};
     float yaw = 0.0F;
     std::uint64_t tick = 0;
+    K::EntityId of = 0;
     friend bool operator==(const Corpse& a, const Corpse& b) noexcept {
         return a.character == b.character && a.user == b.user && a.at.x == b.at.x && a.at.y == b.at.y && a.at.z == b.at.z &&
-               a.yaw == b.yaw && a.tick == b.tick;
+               a.yaw == b.yaw && a.tick == b.tick && a.of == b.of;
     }
 };
 void HashValue(K::Hasher& h, const Corpse& v);
@@ -419,6 +466,8 @@ struct GameRules final {
     std::vector<sim::ItemDefinition> items;
     // The game's loot tables (world/Loot.hpp), the same everywhere too: a Client has the chances, never what was rolled.
     std::vector<LootTable> loot;
+    // The effects a body can have (effects/effects.json, in its order). A BodyEffect names an index into it.
+    std::vector<sim::EffectDefinition> effects;
     // The kinds of character. What is asked of an entity is asked of its own kind (KindOf); what is asked before there
     // is one, or only of a player, of the players' (characters.Player()).
     character::CharacterTable characters;

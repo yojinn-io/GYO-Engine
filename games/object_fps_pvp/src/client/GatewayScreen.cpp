@@ -9,6 +9,9 @@
 
 namespace object_fps_pvp::client {
 
+using present::Tell;
+using present::UiLine;
+
 std::optional<GYO::Engine::OS::SocketAddress> ParseMatchAddress(const std::string_view text) {
     const std::size_t colon = text.rfind(':');
     if (colon == std::string_view::npos) return std::nullopt;
@@ -21,22 +24,27 @@ std::optional<GYO::Engine::OS::SocketAddress> ParseMatchAddress(const std::strin
     return *address;
 }
 
-std::string GatewayErrorText(const GatewayResult& result, const std::string& gateway) {
+std::string GatewayErrorText(const present::UiLines& lines, const GatewayResult& result, const std::string& gateway) {
     const std::string& code = result.errorCode;
-    if (code == "no_device") return "この端末の ID を用意できません" + (result.detail.empty() ? std::string() : "（" + result.detail + "）");
-    if (code == "unreachable") return "Gateway（" + gateway + "）に接続できません";
-    if (code == "timeout") return "Gateway（" + gateway + "）から応答がありません";
-    if (code == "room_full") return "部屋が満員です";
-    if (code == "room_started" || code == "room_starting") return "その部屋はもう始まっています";
-    if (code == "room_not_found") return "部屋がありません";
-    if (code == "not_member") return "この部屋のメンバーではありません";
-    if (code == "match_ended") return "対戦は終わりました";
-    if (code == "not_owner") return "開始できるのは部屋主だけです";
-    if (code == "not_all_ready") return "全員の準備がまだです";
-    if (code == "no_match_available" || code == "allocation_failed") return "対戦を始められませんでした。もう一度開始してください";
-    if (code == "unknown_map" || code == "unknown_team_rules") return "Gateway がこのマップかルールを知りません";
-    if (code.empty()) return "Gateway が答えられませんでした（HTTP " + std::to_string(result.status) + "）" + (result.detail.empty() ? "" : ": " + result.detail);
-    return "Gateway: " + code + (result.detail.empty() ? "" : "（" + result.detail + "）");
+    const std::string& detail = result.detail;
+    if (code == "no_device") return detail.empty() ? Tell(lines, UiLine::GatewayNoDevice) : Tell(lines, UiLine::GatewayNoDeviceWhy, {{"detail", detail}});
+    if (code == "unreachable") return Tell(lines, UiLine::GatewayUnreachable, {{"gateway", gateway}});
+    if (code == "timeout") return Tell(lines, UiLine::GatewayTimeout, {{"gateway", gateway}});
+    if (code == "room_full") return Tell(lines, UiLine::GatewayRoomFull);
+    if (code == "room_started" || code == "room_starting") return Tell(lines, UiLine::GatewayRoomStarted);
+    if (code == "room_not_found") return Tell(lines, UiLine::GatewayRoomNotFound);
+    if (code == "not_member") return Tell(lines, UiLine::GatewayNotMember);
+    if (code == "match_ended") return Tell(lines, UiLine::GatewayMatchEnded);
+    if (code == "not_owner") return Tell(lines, UiLine::GatewayNotOwner);
+    if (code == "not_all_ready") return Tell(lines, UiLine::GatewayNotAllReady);
+    if (code == "no_match_available" || code == "allocation_failed") return Tell(lines, UiLine::GatewayNoMatch);
+    if (code == "unknown_map" || code == "unknown_team_rules") return Tell(lines, UiLine::GatewayUnknownChoice);
+    if (code.empty()) {
+        const std::string status = std::to_string(result.status);
+        return detail.empty() ? Tell(lines, UiLine::GatewayHttp, {{"status", status}})
+                              : Tell(lines, UiLine::GatewayHttpWhy, {{"status", status}, {"detail", detail}});
+    }
+    return detail.empty() ? Tell(lines, UiLine::GatewayOther, {{"code", code}}) : Tell(lines, UiLine::GatewayOtherWhy, {{"code", code}, {"detail", detail}});
 }
 
 std::string TeamRulesText(const std::vector<TeamRulesChoice>& choices, const std::string_view id) {
@@ -64,8 +72,8 @@ std::string RoomNumberText(const std::uint64_t room) {
     return digits;
 }
 
-std::string PlayerLabel(const std::uint64_t userId, const std::string_view name) {
-    return name.empty() ? "Player " + std::to_string(userId) : std::string(name);
+std::string PlayerLabel(const present::UiLines& lines, const std::uint64_t userId, const std::string_view name) {
+    return name.empty() ? Tell(lines, UiLine::PlayerUnnamed, {{"id", std::to_string(userId)}}) : std::string(name);
 }
 
 std::string DeviceIdPath(const std::string& dataDirectory) {

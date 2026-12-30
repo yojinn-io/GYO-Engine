@@ -307,9 +307,9 @@ ShownStash StashOf(const PW::GameRules& rules, PlayerSave save, std::string resu
 }
 
 // The save read into the page; one that does not read: empty lists, and what it says.
-ShownStash ReadStash(const PW::GameRules& rules, const std::string& path, const bool withStash) {
+ShownStash ReadStash(const PW::GameRules& rules, const present::UiLines& lines, const std::string& path, const bool withStash) {
     auto save = ReadSave(path);
-    if (!save) return StashOf(rules, PlayerSave{}, SaveText(save.error()), withStash);
+    if (!save) return StashOf(rules, PlayerSave{}, SaveText(lines, save.error()), withStash);
     return StashOf(rules, std::move(*save), {}, withStash);
 }
 
@@ -783,7 +783,7 @@ K::SystemResult AskItemOps(K::MessageReader<Ui::UiAction> actions, K::Res<Client
 // gone (taken by another, out of reach), once the Match has taken the E that opened it; Esc with the count box open
 // closes the box only, during a drag ends the drag only (nothing asked), and with a pack's window open closes the window only.
 // The own player hurt closes it too, whatever it shows (the user's 2026-12-25), its death with it: the page opens only
-// while the player is alive (OpenInventory), so a death under it is always seen as HP lost. Asked first: it is said for
+// while the player is alive (OpenInventory), so a death under it is always seen (OwnHurt). Asked first: it is said for
 // one frame, so an Esc of that frame that only closed the count box would leave the page open.
 // Before the frame's picking events: the keys are about the gestures as the frame found them (picking may end the drag
 // in the same frame).
@@ -833,7 +833,7 @@ K::SystemResult EnterSavePage(K::Res<GameOrigin> origin, K::Res<InterfaceLines> 
                              K::ResMut<Opened> opened, LaidOut laidOut, K::Res<InventoryPresentation> presentation, K::Res<WT::RealTime> real,
                              OverlayRoots roots) {
     if (withStash && !opened.Read().things.empty()) opened->things.clear();
-    ShowRead(stash.Get(), worn.Get(), ReadStash(*rules, origin->savePath, withStash));
+    ShowRead(stash.Get(), worn.Get(), ReadStash(*rules, lines->lines, origin->savePath, withStash));
     InventoryGesture& g = gesture.Get();
     g = Afresh(g);
     LayOut(g, stash->inventory, lines->lines, presentation->presentation->inventory.layout);
@@ -946,8 +946,8 @@ void MoveShown(const StashDrop& drop, const GameOrigin& origin, const PW::GameRu
     } else {
         // Not read or not written: the lists as the file is now.
         LogSaveFailure("a stash move", moved.error());
-        ShowRead(shown, worn, ReadStash(rules, path, shown.inventory.stash));
-        g.refused = SaveText(moved.error());
+        ShowRead(shown, worn, ReadStash(rules, lines, path, shown.inventory.stash));
+        g.refused = SaveText(lines, moved.error());
         Note(what + " refused: the save");
     }
     if (page.window == 0) return;

@@ -763,7 +763,7 @@ int main(int argc, char** argv) {
         if (play) {
             auto made = PC::PrepareToolProfile(place->directory, profile);
             if (!made) {
-                Log(GYO::Engine::Base::LogLevel::Error, "--play: its save was not written: " + PC::SaveText(made.error()));
+                Log(GYO::Engine::Base::LogLevel::Error, "--play: its save was not written: " + GYO::Engine::Base::Describe(made.error()));
                 return 1;
             }
             start.dataDirectory = std::move(made->directory);
@@ -825,7 +825,7 @@ int main(int argc, char** argv) {
         for (const std::string& left : object_fps_pvp::present::SkyProblems(game->arenas, presentation->skies)) {
             Log(GYO::Engine::Base::LogLevel::Warning, root + "/skies/skies.json " + left);
         }
-        auto merchants = PW::LoadMerchants(root, PW::ItemTables{game->weapons, game->items}, error);
+        auto merchants = PW::LoadMerchants(root, *game, error);
         if (!merchants) {
             loaded.error = error;
             return loaded;

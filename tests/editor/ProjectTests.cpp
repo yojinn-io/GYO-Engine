@@ -55,6 +55,17 @@ const Candidate kCandidate{"scenes/kiriyu_extraction_250m.json", "{\"objects\": 
 
 } // namespace
 
+TEST_CASE("a build says by which command its content is brought up to date") {
+    const auto build = WorkFolder("project-command");
+    const auto commandOf = [&](const std::string& written) {
+        WriteFile(build / "content/object_fps_pvp/bake.json", R"({"version": 1, "command": )" + written + "}");
+        return ReadBuild(Utf8(build), "object_fps_pvp");
+    };
+    CHECK(Need(commandOf(R"(["cmake", "--build", "a folder"])")).command == std::vector<std::string>{"cmake", "--build", "a folder"});
+    CHECK_FALSE(commandOf(R"("cmake")").has_value());
+    CHECK_FALSE(commandOf(R"(["cmake", 1])").has_value());
+}
+
 TEST_CASE("a game opens from its content files: maps, lists, the player's size") {
     const auto root = MakeProject("project-open");
     const Project project = Need(OpenProject(ProjectFolder(root)));

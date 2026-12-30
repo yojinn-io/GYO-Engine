@@ -6,6 +6,7 @@
 #include "object_fps_pvp/client/Screens.hpp"
 
 #include "../world/CarriedTestSupport.hpp"
+#include "ShippedLines.hpp"
 
 #include <filesystem>
 #include <fstream>
@@ -91,6 +92,7 @@ TEST_CASE("client: save: no file is the empty save; another version, broken JSON
     REQUIRE_MESSAGE(none.has_value(), "[sv-missing-empty]");
     CHECK(*none == PC::PlayerSave{});
     CHECK_MESSAGE(PC::ReadSave(std::string()).error().code == PC::SaveFailureCode::NoDirectory, "[sv-no-directory]");
+    const object_fps_pvp::present::UiLines lines = object_fps_pvp::test::ShippedLines();
     const auto refused = [&](const std::string& text, const std::string& why) {
         CAPTURE(text);
         directory.Write(text);
@@ -98,7 +100,7 @@ TEST_CASE("client: save: no file is the empty save; another version, broken JSON
         REQUIRE_FALSE_MESSAGE(read.has_value(), "[sv-bad-save] " << why);
         CHECK(read.error().code == PC::SaveFailureCode::BadSave);
         CHECK_MESSAGE(read.error().detail.find(why) != std::string::npos, "[sv-bad-save] " << read.error().detail);
-        CHECK_MESSAGE(PC::SaveText(read.error()).find(why) != std::string::npos, "[sv-bad-save-text] " << PC::SaveText(read.error()));
+        CHECK_MESSAGE(PC::SaveText(lines, read.error()).find(why) != std::string::npos, "[sv-bad-save-text] " << PC::SaveText(lines, read.error()));
     };
     refused(std::string(R"({"version": 5, "carried": [], "stash": [], )") + kRecord + "}", "version is 5 (save-version-too-new; taken: 1 to 4)");
     refused(std::string(R"({"version": 0, "carried": [], "stash": [], )") + kRecord + "}", "version is 0 (save-version-too-old; taken: 1 to 4)");

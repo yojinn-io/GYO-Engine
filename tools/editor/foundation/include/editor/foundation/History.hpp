@@ -35,6 +35,9 @@ public:
     // The step an open transaction started from: what a save takes.
     [[nodiscard]] const Step& Last() const noexcept { return steps_[current_]; }
 
+    // The step Redo goes to; 0: there is none.
+    [[nodiscard]] std::uint64_t NextNumber() const noexcept { return CanRedo() ? steps_[current_ + 1].number : 0; }
+
     // The next step (the redo steps go), or in a transaction its new state. The same state again is no step.
     void Commit(State state) {
         if (transaction_) {

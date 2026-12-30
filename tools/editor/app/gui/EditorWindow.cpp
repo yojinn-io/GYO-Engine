@@ -12,6 +12,7 @@
 #include "plugins/imgui_tool_window/ToolProduct.hpp"
 
 #include <algorithm>
+#include <iterator>
 #include <chrono>
 #include <functional>
 #include <utility>
@@ -112,6 +113,7 @@ void EditorWindow::ReadWanted(level::gui::Picture& picture) {
         return;
     }
     map_.reset();
+    ForgetPlaying(); // from a place in it
     picture.Clear();
     if (!map) {
         notOpened_ = NotOpened{id, Base::Describe(map.error())};
@@ -146,6 +148,10 @@ void EditorWindow::CloseMap() {
     save_.reset();
     wantsSave_ = false;
     check_ = {};
+    ForgetPlaying();
+    playProblems_.clear();
+    for (const auto& play : plays_) play->GiveUp();
+    std::ranges::move(std::exchange(plays_, {}), std::back_inserter(otherPlays_));
 }
 
 Workspace EditorWindow::WorkspaceOf(const Project& project) const { return {paths_.userFolder, project.description.product, project.folder}; }
@@ -309,6 +315,7 @@ Problems EditorWindow::GameProblems() const {
     for (const auto& one : {notReread_, notOfBuild_}) {
         if (one) all.push_back(*one);
     }
+    all.insert(all.end(), playProblems_.begin(), playProblems_.end());
     return all;
 }
 
@@ -347,6 +354,7 @@ void EditorWindow::BeginSave(const SharedSave::Clock::time_point now) {
     if (save_ && save_->Going()) return;
     if (map_ && map_->TakeSaveRequest()) wantsSave_ = true;
     if (!std::exchange(wantsSave_, false)) return;
+    isAllSaved_ = false;
     const auto project = GameOfOpen();
     const Workspace workspace = WorkspaceOf(*project);
     std::vector<Savable*> parts;
@@ -377,6 +385,7 @@ void EditorWindow::HearGame(const SharedSave::Clock::time_point now) {
     if (data_) parts.push_back(&data_->Part());
     auto outcomes = save_ ? save_->Poll(parts, now) : std::nullopt;
     if (!outcomes) return;
+    isAllSaved_ = std::ranges::all_of(*outcomes, [](const auto& one) { return one.second && one.second->state == SaveState::Saved; });
     if (data_) data_->Saved(*outcomes);
     for (auto& [path, outcome] : *outcomes) {
         if (outcome && outcome->answer && *outcome->answer) std::erase_if((*outcome->answer)->problems, isData);
@@ -396,6 +405,106 @@ void EditorWindow::AskGame(const GameCheck::Clock::time_point now) {
     const auto project = GameOfOpen();
     const auto begun = check_.Begin(editor::AskGame(project, WorkspaceOf(*project)), std::move(candidates), now);
     GYO_ASSERT(begun.has_value()); // none goes on
+}
+
+// ---- playing
+
+void EditorWindow::ForgetPlaying() {
+    toPlay_.reset();
+    asksToPlay_ = false;
+    isAllSaved_ = false;
+    playSaid_.reset();
+}
+
+std::vector<std::unique_ptr<editor::Play>> EditorWindow::TakePlays() {
+    std::ranges::move(std::exchange(otherPlays_, {}), std::back_inserter(plays_));
+    for (const auto& play : plays_) play->GiveUp(); // all of them, before one is waited for
+    return std::exchange(plays_, {});
+}
+
+bool EditorWindow::Starting() const {
+    return (toPlay_ && !asksToPlay_) || std::ranges::any_of(plays_, [](const auto& play) { return !play->HasBegun(); });
+}
+
+bool EditorWindow::CanPlay() const { return map_ && !wanted_ && !refused_ && !Starting(); }
+
+void EditorWindow::Play() {
+    if (!CanPlay()) return;
+    ForgetPlaying();
+    toPlay_ = map_->PlayFrom();
+    if (!toPlay_) playSaid_ = Phrase{"play.no_room", {}};
+    else if (WhereKept() != KeptIn::File) Save();
+}
+
+void EditorWindow::BeginPlay() {
+    if (!toPlay_ || Saving()) return;
+    // What was changed while it was saved is not of this game.
+    const bool isInGame = WhereKept() == KeptIn::File || (isAllSaved_ && (!data_ || data_->Document().Drafted().empty()));
+    if (asksToPlay_ && isInGame) ForgetPlaying(); // they were put right, and saved for that
+    else if (isInGame) StartGame();
+    else asksToPlay_ = true;
+}
+
+void EditorWindow::StartGame() {
+    PlayRequest from = std::move(*toPlay_);
+    ForgetPlaying();
+    playProblems_.clear();
+    const auto project = GameOfOpen();
+    const Workspace workspace = WorkspaceOf(*project);
+    plays_.push_back(std::make_unique<editor::Play>([project, workspace] { return BuildToAsk(*project, workspace); }, std::move(from), workspace.WorkFolder()));
+}
+
+void EditorWindow::HearPlays(const editor::Play::Clock::time_point now) {
+    const auto wrong = [&](const char* word, const Error& error) {
+        playProblems_.push_back({.severity = Severity::Warning, .message = Phrase{word, {}}, .detail = Base::Describe(error)});
+        showsProblems_ = true; // nothing else is seen of it
+    };
+    for (const auto& play : plays_) {
+        const editor::Play::News news = play->Hear(now);
+        if (news.notUpdated) wrong("play.not_updated", *news.notUpdated);
+        if (news.begun && news.begun->moved) playSaid_ = Phrase{"play.moved", {}};
+        if (!news.failed) continue;
+        wrong(play->HasBegun() ? "play.broke" : news.failed->code == ErrorCode::NotBuilt ? "play.not_built" : "play.not_started", *news.failed);
+    }
+    for (const auto& play : otherPlays_) static_cast<void>(play->Hear(now));
+    for (auto* const plays : {&plays_, &otherPlays_}) std::erase_if(*plays, [](const auto& play) { return play->IsOver(); });
+}
+
+std::string EditorWindow::NotInGame() const {
+    std::vector<std::string> files;
+    if (WhereKept(true) != KeptIn::File) files.push_back(*map_->Document().Map().scene);
+    if (data_) {
+        for (const auto& some : {data_->Document().Unkept(), data_->Document().Drafted()}) files.insert(files.end(), some.begin(), some.end());
+    }
+    std::ranges::sort(files);
+    const auto twice = std::ranges::unique(files);
+    files.erase(twice.begin(), twice.end());
+    std::string all;
+    for (const std::string& file : files) all += (all.empty() ? "" : ", ") + file;
+    return all;
+}
+
+void EditorWindow::DrawPlaySaid(const gui::Speech& speech) {
+    if (!playSaid_ && !asksToPlay_) return;
+    ImGui::BeginChild("play", {0, 0}, ImGuiChildFlags_AlwaysUseWindowPadding | ImGuiChildFlags_AutoResizeY);
+    if (asksToPlay_) {
+        gui::ColoredWrapped(color::kWarning, speech("play.drafts", {{"files", NotInGame()}}));
+        const bool fixes = ImGui::Button((speech("play.fix_first") + "###fix").c_str());
+        gui::BesideIfRoom(speech("play.without"));
+        const bool plays = ImGui::Button((speech("play.without") + "###without").c_str());
+        if (plays) {
+            StartGame();
+        } else if (fixes) {
+            ForgetPlaying();
+            showsProblems_ = true;
+        }
+    } else {
+        if (gui::IconButton("close", speech("play.close"), "###close")) playSaid_.reset();
+        ImGui::SameLine();
+        ImGui::AlignTextToFramePadding();
+        if (playSaid_) gui::ColoredWrapped(color::kWarning, speech(playSaid_->word));
+    }
+    ImGui::EndChild();
 }
 
 // ---- unsaved changes
@@ -442,7 +551,9 @@ void EditorWindow::UseKeys() {
     if (!(map_ || data_) || refused_ || !(io.KeyCtrl || io.KeySuper)) return;
     const auto pressed = [](const ImGuiKey key) { return ImGui::IsKeyPressed(key, false); };
     if (pressed(ImGuiKey_S)) Save();
-    if (io.WantTextInput || ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopup)) return; // the text's own
+    const bool isAsked = ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopup);
+    if (pressed(ImGuiKey_P) && !isAsked) Play();
+    if (io.WantTextInput || isAsked) return; // the text's own
     if (ImGui::IsMouseDown(ImGuiMouseButton_Left)) return; // it has hold of something
     const auto step = [&](auto& shown) {
         if (pressed(ImGuiKey_Y) || (io.KeyShift && pressed(ImGuiKey_Z))) shown.Redo();
@@ -468,14 +579,17 @@ void EditorWindow::Draw(Frame& frame) {
     UseKeys();
     Guard(speech, frame.guard);
     BeginSave(now);
+    HearPlays(now);
+    BeginPlay();
     Leave(frame.guard);
     ReadWanted(frame.picture);
     frame.picture.eye.reset();
     const ImGuiViewport& all = *ImGui::GetMainViewport();
     ImGui::SetNextWindowPos(all.WorkPos);
     ImGui::SetNextWindowSize(all.WorkSize);
-    constexpr ImGuiWindowFlags kWhole = ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings |
-                                        ImGuiWindowFlags_NoBringToFrontOnFocus | ImGuiWindowFlags_NoNav;
+    // Its place is not kept, but it cannot say so: how its tables are sorted would not be either.
+    constexpr ImGuiWindowFlags kWhole =
+        ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoBringToFrontOnFocus | ImGuiWindowFlags_NoNav;
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, {0, 0});
     ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, {0, 0});
     const bool drawn = ImGui::Begin("editor", nullptr, kWhole);
@@ -485,6 +599,7 @@ void EditorWindow::Draw(Frame& frame) {
         if (project_ && !refused_) {
             DrawBar(speech, frame);
             if (chosenBuild_ && !build_) DrawBuildGone(speech, frame);
+            DrawPlaySaid(speech);
             DrawPlaces(speech, frame);
         } else {
             DrawStart(speech, frame);
@@ -539,13 +654,20 @@ void EditorWindow::DrawLanguages() {
 void EditorWindow::DrawBar(const gui::Speech& speech, Frame& frame) {
     constexpr float kApart = 18;
     ImGui::BeginChild("bar", {0, kBarHeight + (saidBelow_ ? ImGui::GetTextLineHeightWithSpacing() : 0)}, ImGuiChildFlags_AlwaysUseWindowPadding, ImGuiWindowFlags_NoScrollbar);
-    ImGui::SetNextItemWidth(220);
-    if (ImGui::BeginCombo("##game", project_->description.title.c_str(), ImGuiComboFlags_HeightLargest)) {
+    const std::string title = project_->description.title;
+    const float width = std::clamp(ImGui::GetWindowWidth() - besideGame_, 120.0F, 220.0F);
+    const std::string shown = gui::Shortened(title, width - ImGui::GetFrameHeight() - 2 * ImGui::GetStyle().FramePadding.x);
+    ImGui::SetNextItemWidth(width);
+    if (ImGui::BeginCombo("##game", shown.c_str(), ImGuiComboFlags_HeightLargest)) {
         DrawGameMenu(speech, frame);
         ImGui::EndCombo();
+    } else if (shown != title) {
+        ImGui::SetItemTooltip("%s", title.c_str());
     }
+    const float game = ImGui::GetItemRectMax().x;
     ImGui::SameLine(0, kApart);
     DrawWorkspaces(speech);
+    const float workspaces = ImGui::GetItemRectMax().x - game;
     float needed = ImGui::GetItemRectMax().x - ImGui::GetWindowPos().x + kApart;
     const auto say = [&] {
         bool isFirst = true;
@@ -574,6 +696,7 @@ void EditorWindow::DrawBar(const gui::Speech& speech, Frame& frame) {
         saidBelow_ = say();
     }
     DrawState(speech);
+    besideGame_ = workspaces + kApart + kStateApart + stateWidth_ + 2 * ImGui::GetStyle().WindowPadding.x;
     if (isBelow) saidBelow_ = say();
     saidBelow_ = saidBelow_ && needed + kStateApart + stateWidth_ + ImGui::GetStyle().WindowPadding.x > ImGui::GetWindowWidth();
     ImGui::EndChild();
@@ -619,7 +742,8 @@ void EditorWindow::DrawState(const gui::Speech& speech) {
     const std::string problems = count == 0 ? speech("window.no_problems") : speech("window.problems", {{"count", std::to_string(count)}});
     const KeptIn kept = WhereKept();
     const bool isOpen = map_ || data_;
-    const std::string where = !isOpen ? std::string() : speech(Saving() ? "window.saving" : kept == KeptIn::File ? "save.done" : kept == KeptIn::Draft ? "window.draft" : "window.unsaved");
+    const char* const now = Saving() ? "window.saving" : Starting() ? "play.starting" : kept == KeptIn::File ? "save.done" : kept == KeptIn::Draft ? "window.draft" : "window.unsaved";
+    const std::string where = isOpen ? speech(now) : std::string();
     // At the right, or after what is said at the left when that reaches so far.
     ImGui::SameLine(0, kStateApart);
     ImGui::SetCursorPosX(std::max(ImGui::GetCursorPosX(), ImGui::GetWindowWidth() - stateWidth_ - ImGui::GetStyle().WindowPadding.x));
@@ -645,6 +769,14 @@ void EditorWindow::DrawState(const gui::Speech& speech) {
         if (redoes) showsData_ ? data_->Redo() : map_->Redo();
         // A draft may have become what the game takes, by a change to another file.
         if (button("window.save", kept != KeptIn::File && !Saving())) Save();
+        ImGui::SameLine();
+        ImGui::BeginDisabled(!CanPlay());
+        ImGui::PushStyleColor(ImGuiCol_Text, color::kGreen);
+        const bool plays = gui::IconTextButton("play", speech("play.play") + "###play");
+        ImGui::PopStyleColor();
+        ImGui::SetItemTooltip("%s", speech("play.what", {{"key", std::string(gui::kCommandKey) + "+P"}}).c_str());
+        ImGui::EndDisabled();
+        if (plays) Play();
     }
     ImGui::EndGroup();
     stateWidth_ = ImGui::GetItemRectSize().x;
@@ -653,7 +785,7 @@ void EditorWindow::DrawState(const gui::Speech& speech) {
 void EditorWindow::DrawProblems(const gui::Speech& speech) {
     ImGui::BeginChild("problems", {0, kProblemsHeight}, ImGuiChildFlags_AlwaysUseWindowPadding);
     DrawProjectProblems(speech);
-    if ((!map_ || map_->Wrong().empty()) && (!data_ || data_->Wrong().empty())) gui::Colored(color::kMuted, speech("window.no_problems"));
+    if (GameProblems().empty() && (!map_ || map_->Wrong().empty()) && (!data_ || data_->Wrong().empty())) gui::Colored(color::kMuted, speech("window.no_problems"));
     const Problem* clicked = map_ ? map_->DrawProblems(speech) : nullptr;
     if (data_) {
         if (const Problem* const ofData = data_->DrawProblems(speech, !map_)) clicked = ofData;
@@ -732,7 +864,7 @@ void EditorWindow::DrawNoMap(const gui::Speech& speech) const {
 
 void EditorWindow::DrawPlaces(const gui::Speech& speech, Frame& frame) {
     const float width = ImGui::GetContentRegionAvail().x;
-    const std::size_t lines = showsData_ ? gui::HintLines(data::gui::DataWindow::Hints(speech), width) : map_ ? level::gui::LevelWindow::HintLines(speech, width) : 1;
+    const std::size_t lines = showsData_ ? gui::HintLines(data_->Hints(speech), width) : map_ ? level::gui::LevelWindow::HintLines(speech, width) : 1;
     const float hints = kHintsHeight + static_cast<float>(lines - 1) * ImGui::GetTextLineHeightWithSpacing();
     const float height = ImGui::GetContentRegionAvail().y - hints -
                          (showsProblems_ ? kProblemsHeight + ImGui::GetStyle().ItemSpacing.y : 0);
@@ -783,7 +915,7 @@ void EditorWindow::DrawPlaces(const gui::Speech& speech, Frame& frame) {
     if (showsProblems_) DrawProblems(speech);
     if (!map_ && !showsData_) return;
     ImGui::SetCursorPos({0, ImGui::GetCursorPosY() + 9});
-    gui::DrawHints(showsData_ ? data::gui::DataWindow::Hints(speech) : map_->Hints(speech));
+    gui::DrawHints(showsData_ ? data_->Hints(speech) : map_->Hints(speech));
 }
 
 void EditorWindow::DrawSideButtons(const gui::Speech& speech) {
