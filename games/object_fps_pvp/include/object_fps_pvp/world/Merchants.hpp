@@ -11,11 +11,11 @@
 //                                        "offers": [ { "id": "nailer_kit", "name": "...", "chance": 30, "limit": 1,
 //                                                      "items": [ { "item": "nailer_v2", "rounds": 12 }, ... ],
 //                                                      "cost": [ { "item": "cash", "count": 500 } ] } ],
-//                                        "money": "cash",
-//                                        "buys": { "rate": 50, "line": { "line": "outfitter.buys", "text": "..." },
+//                                        "buys": { "rate": 50, "gives": "cash",
+//                                                  "line": { "line": "outfitter.buys", "text": "..." },
 //                                                  "other": [ { "item": "nailer_v2", "rate": 20 } ] } }
 //
-// chance, limit, cost, money and buys may each be left out (pvp-merchant-rules declaration 3.1): the offer is always there,
+// chance, limit, cost and buys may each be left out (pvp-merchant-rules declaration 3.1): the offer is always there,
 // taken any number of times, free; the merchant buys nothing.
 //
 // A line's id is the dialogue's (ink's line:<id> tag): a script that later says the line keeps it. An offered item is
@@ -78,6 +78,9 @@ struct ItemRate final {
 // pays another rate for (no item twice); and what it says there.
 struct MerchantBuys final {
     std::uint32_t rate = 0;
+    // The item it gives for them, one that stacks and has a value: as many as come to what it pays. That it is what players
+    // call money is nothing the game knows: a trade is items for items.
+    std::uint32_t gives = 0;
     sim::ItemLine line;
     std::optional<std::vector<ItemRate>> other{};
     friend bool operator==(const MerchantBuys&, const MerchantBuys&) = default;
@@ -91,9 +94,7 @@ struct Merchant final {
     MerchantLine greeting;
     MerchantLine noRoom;
     std::vector<MerchantOffer> offers;
-    // The item it counts as money: what it pays with. No item is money but by a merchant's saying so.
-    std::optional<std::uint32_t> money{};
-    // None: it buys nothing. With it there is money, an item that stacks.
+    // None: it buys nothing.
     std::optional<MerchantBuys> buys{};
     friend bool operator==(const Merchant&, const Merchant&) = default;
 };

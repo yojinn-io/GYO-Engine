@@ -35,7 +35,7 @@ struct Items final {
     std::uint32_t nails = Of("nail_ammo");
     std::uint32_t gun = Of("nailer_v2");
     std::uint32_t pack = Of("pack_basic");
-    std::uint32_t money = Of("rifle_ammo");
+    std::uint32_t given = Of("rifle_ammo");
 
     std::uint32_t Of(const std::string& id) const { return PW::FindItem(rules, id).value(); }
     // A player's slot by its name, from 1.
@@ -113,7 +113,7 @@ TEST_CASE("client: trade: what is held to pay with, and why an offer is not to b
     CHECK_MESSAGE(PC::HeldOf(own, items.nails) == 100U, "[pvp-merchant-pay] in the slots and in the pack on the back");
     CHECK_MESSAGE(PC::HeldOf(own, items.gun) == 2U, "[pvp-merchant-pay] each that does not stack is one");
     CHECK_MESSAGE(PC::HeldOf(own, items.pack) == 1U, "[pvp-merchant-pay] not a pack with something in it");
-    CHECK_MESSAGE(PC::HeldOf(own, items.money) == 0U, "[pvp-merchant-pay]");
+    CHECK_MESSAGE(PC::HeldOf(own, items.given) == 0U, "[pvp-merchant-pay]");
     // Put in the pack in the pocket, which is shut there: neither is to be paid with.
     own.Move(11, 12, 1);
     CHECK_MESSAGE((PC::HeldOf(own, items.nails) == 60U && PC::HeldOf(own, items.pack) == 0U), "[pvp-merchant-pay] nor what is in a shut one");
@@ -134,9 +134,8 @@ TEST_CASE("client: trade: what a merchant pays: the value at its rate, all toget
     items.rules.items[items.nails].value = 1;
     items.rules.items[items.gun].value = 100;
     items.rules.items[items.pack].value = 100;
-    items.rules.items[items.money].value = 5;
+    items.rules.items[items.given].value = 1;
     PW::Merchant merchant;
-    merchant.money = items.money;
     const auto price = [&](const std::uint32_t definition, const std::uint32_t count = 1, const bool empty = true) {
         return PC::SalePrice(merchant, items.rules.items, {definition, count, empty});
     };
@@ -144,11 +143,11 @@ TEST_CASE("client: trade: what a merchant pays: the value at its rate, all toget
     const auto pays = [](const PC::SaleAnswer& answer, const std::uint64_t much) { return answer == PC::SaleAnswer(much); };
     CHECK_MESSAGE(refused(price(items.gun), PC::SaleRefusal::NotBought), "[pvp-merchant-sale] it buys nothing");
 
-    merchant.buys = PW::MerchantBuys{50, {}, std::vector<PW::ItemRate>{{items.gun, 20}, {items.pack, 0}}};
+    merchant.buys = PW::MerchantBuys{50, items.given, {}, std::vector<PW::ItemRate>{{items.gun, 20}, {items.pack, 0}}};
     CHECK_MESSAGE(pays(price(items.nails, 45), 22U), "[pvp-merchant-sale] 45 at half of 1: rounded down once, not for each");
     CHECK_MESSAGE(pays(price(items.gun), 20U), "[pvp-merchant-sale] at its own rate");
     CHECK_MESSAGE(refused(price(items.pack), PC::SaleRefusal::NotBought), "[pvp-merchant-sale] a rate of 0");
-    CHECK_MESSAGE(refused(price(items.money, 60), PC::SaleRefusal::IsMoney), "[pvp-merchant-sale] its money, whatever that is worth");
+    CHECK_MESSAGE(refused(price(items.given, 60), PC::SaleRefusal::IsGiven), "[pvp-merchant-sale] what it gives itself, whatever that is worth");
     CHECK_MESSAGE(refused(price(items.nails, 1), PC::SaleRefusal::TooLittle), "[pvp-merchant-sale] less than one");
     CHECK_MESSAGE(refused(price(static_cast<std::uint32_t>(items.rules.items.size())), PC::SaleRefusal::NotBought), "[pvp-merchant-sale] an item the rules do not know");
     merchant.buys->other.reset();
@@ -157,17 +156,23 @@ TEST_CASE("client: trade: what a merchant pays: the value at its rate, all toget
     items.rules.items[items.pack].value.reset();
     CHECK_MESSAGE(refused(price(items.pack), PC::SaleRefusal::NoValue), "[pvp-merchant-sale] no value");
 
+    // Given another item, as many as come to the same: by its value, and rounded down once with the rest.
+    items.rules.items[items.given].value = 3;
+    CHECK_MESSAGE(pays(price(items.nails, 45), 7U), "[pvp-merchant-sale] 45 at half of 1 in items of 3 each");
+    CHECK_MESSAGE(refused(price(items.nails, 5), PC::SaleRefusal::TooLittle), "[pvp-merchant-sale] not one of 3");
+    items.rules.items[items.given].value = 1;
+
     // The most there can be.
     items.rules.items[items.nails].value = sim::kMostItemValue;
     merchant.buys->rate = 100;
     CHECK_MESSAGE(pays(price(items.nails, std::numeric_limits<std::uint32_t>::max()), 4'294'967'295'000'000ULL), "[pvp-merchant-sale] does not wrap");
 }
 
-TEST_CASE("client: trade: money in stacks: full ones, then the rest; more than the places hold is not made") {
+TEST_CASE("client: trade: what is given in stacks: full ones, then the rest; more than the places hold is not made") {
     using Stacks = std::vector<std::uint32_t>;
-    CHECK_MESSAGE((PC::StacksOf(270, 1000, 24) == Stacks{270}), "[pvp-merchant-money]");
-    CHECK_MESSAGE((PC::StacksOf(2500, 1000, 3) == Stacks{1000, 1000, 500}), "[pvp-merchant-money]");
-    CHECK_MESSAGE((PC::StacksOf(2000, 1000, 2) == Stacks{1000, 1000}), "[pvp-merchant-money] no empty one behind full ones");
-    CHECK_MESSAGE(!PC::StacksOf(2001, 1000, 2).has_value(), "[pvp-merchant-money] one more than fits");
-    CHECK_MESSAGE(!PC::StacksOf(4'294'967'295'000'000ULL, 1, 24).has_value(), "[pvp-merchant-money] the most there can be");
+    CHECK_MESSAGE((PC::StacksOf(270, 1000, 24) == Stacks{270}), "[pvp-merchant-stacks]");
+    CHECK_MESSAGE((PC::StacksOf(2500, 1000, 3) == Stacks{1000, 1000, 500}), "[pvp-merchant-stacks]");
+    CHECK_MESSAGE((PC::StacksOf(2000, 1000, 2) == Stacks{1000, 1000}), "[pvp-merchant-stacks] no empty one behind full ones");
+    CHECK_MESSAGE(!PC::StacksOf(2001, 1000, 2).has_value(), "[pvp-merchant-stacks] one more than fits");
+    CHECK_MESSAGE(!PC::StacksOf(4'294'967'295'000'000ULL, 1, 24).has_value(), "[pvp-merchant-stacks] the most there can be");
 }

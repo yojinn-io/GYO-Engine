@@ -48,8 +48,15 @@ const Table<Merchant>& MerchantFields() {
                               .Help({"0 なら買い取りません", "0: does not buy it"});
         const auto buys = Table<MerchantBuys>()
                               .Integer("rate", &MerchantBuys::rate, {"買い取る割合（%）", "Pays (%)"}, 50, {.min = 1.0, .max = kWholePercent})
+                              .Reference("gives", &MerchantBuys::gives, {"買い取りで渡す物", "Gives for them"}, sim::ItemFiles(), ItemNamed<MerchantFileTables>())
+                              .Help({"重ねられて、価値のある物だけ", "An item that stacks and has a value"})
                               .Line("line", &MerchantBuys::line, {"売るときの台詞", "Line when buying"}, {.line = "{id}.buys"})
                               .List("other", &MerchantBuys::other, {"別に決める物", "Other rates"}, data::GroupElement(item, rate), {.min = 1})
+                              .Rule("gives", {"重ねられて、価値のある物を選んでください", "It has to stack and to have a value"},
+                                    [](const MerchantBuys& read, const MerchantFileTables& tables) {
+                                        const sim::ItemDefinition& given = tables.items.items[read.gives];
+                                        return given.stack && given.value ? std::nullopt : std::optional("gives '" + given.id + "', which does not stack or has no value");
+                                    })
                               .Rule("other", {"同じアイテムが二つあります", "One item twice"},
                                     [](const MerchantBuys& read, const MerchantFileTables& tables) { return NamedTwice(read.other, "other", tables); });
         const auto offer = Table<MerchantOffer>()
@@ -72,12 +79,7 @@ const Table<Merchant>& MerchantFields() {
             .Line("greeting", &Merchant::greeting, {"あいさつ", "Greeting"}, {.line = "{id}.greeting"})
             .Line("no_room", &Merchant::noRoom, {"持ちきれないとき", "When it does not fit"}, {.line = "{id}.no_room"})
             .List("offers", &Merchant::offers, {"品物", "Offers"}, data::GroupElement({"品物", "Offer"}, offer), {.min = 1, .unique = "id"})
-            .Reference("money", &Merchant::money, {"使うお金", "Money"}, sim::ItemFiles(), ItemNamed<MerchantFileTables>())
-            .Help({"買い取りの支払いに使うアイテム。重ねられる物だけ", "What it pays with when buying: an item that stacks"})
             .Group("buys", &Merchant::buys, {"買い取り", "Buying"}, buys)
-            .When("money.stack",
-                  [](const Merchant& read, const MerchantFileTables& tables) { return read.money && tables.items.items[*read.money].stack.has_value(); },
-                  "buys without money that stacks")
             .Rule("no_room", {"あいさつと同じ台詞IDです", "The same line id as the greeting"}, [](const Merchant& read, const MerchantFileTables&) {
                 return read.greeting.line == read.noRoom.line ? std::optional<std::string>("greeting and no_room have one line id") : std::nullopt;
             })

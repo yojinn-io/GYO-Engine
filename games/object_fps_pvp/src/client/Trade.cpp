@@ -91,11 +91,13 @@ SaleAnswer SalePrice(const PW::Merchant& merchant, const std::span<const sim::It
     const std::uint32_t rate = RateOf(*merchant.buys, sold.definition);
     // An item the rules do not know, as a save may name.
     if (rate == 0 || sold.definition >= items.size()) return SaleRefusal::NotBought;
-    if (merchant.money == sold.definition) return SaleRefusal::IsMoney;
+    if (merchant.buys->gives == sold.definition) return SaleRefusal::IsGiven;
     const std::optional<std::uint32_t> value = items[sold.definition].value;
     if (!value) return SaleRefusal::NoValue;
     if (!sold.empty) return SaleRefusal::NotEmpty;
-    const std::uint64_t price = std::uint64_t{*value} * sold.count * rate / kWhole;
+    const std::optional<std::uint32_t> given = items[merchant.buys->gives].value;
+    GYO_ASSERT(given && "what a merchant gives has a value: its file is refused otherwise");
+    const std::uint64_t price = std::uint64_t{*value} * sold.count * rate / (kWhole * *given);
     if (price == 0) return SaleRefusal::TooLittle;
     return price;
 }

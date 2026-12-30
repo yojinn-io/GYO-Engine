@@ -49,11 +49,11 @@ using OfferRefusal = std::variant<SoldOut, CannotPay>;
 
 // Why a merchant does not buy, the first that is so:
 //   NotBought  it buys nothing, or not this item
-//   IsMoney    it is what the merchant pays with
+//   IsGiven    it is what the merchant gives for the others
 //   NoValue    the item has no value
 //   NotEmpty   there is something in it
 //   TooLittle  it comes to less than one
-enum class SaleRefusal : std::uint8_t { NotBought, IsMoney, NoValue, NotEmpty, TooLittle };
+enum class SaleRefusal : std::uint8_t { NotBought, IsGiven, NoValue, NotEmpty, TooLittle };
 // What is sold: so many of an item (one that does not stack: 1). What is in a weapon's magazine goes with it, for nothing.
 struct ForSale final {
     std::uint32_t definition = 0;
@@ -61,12 +61,12 @@ struct ForSale final {
     // Whether nothing is in it: to be said each time, as what is in a container is not to go with it unseen.
     bool empty = false;
 };
-// How many of its money a merchant pays for it all together (the value of all of it at the item's rate, rounded down once),
-// or why it does not buy it. One of the money pays one of value, whatever value the money's own item says.
+// How many of what it gives (MerchantBuys::gives) a merchant pays for it all together, or why it does not buy it: the value
+// of all of it at the item's rate, by the value of one given, rounded down once.
 using SaleAnswer = std::variant<std::uint64_t, SaleRefusal>;
 [[nodiscard]] SaleAnswer SalePrice(const world::Merchant& merchant, std::span<const sim::ItemDefinition> items, const ForSale& sold);
 
-// So much money as stacks of at most stack each, full ones first. nullopt: more than that many places could ever hold. An
+// So many of an item as stacks of at most stack each, full ones first. nullopt: more than that many places could ever hold. An
 // author's values can come to millions of stacks, so that is asked before any is made.
 [[nodiscard]] std::optional<std::vector<std::uint32_t>> StacksOf(std::uint64_t amount, std::uint32_t stack, std::size_t places);
 

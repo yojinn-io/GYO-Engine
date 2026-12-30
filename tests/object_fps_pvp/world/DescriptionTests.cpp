@@ -237,6 +237,8 @@ std::string NewValue(const Json::ObjectView& field, const std::map<std::string, 
     if (type == "one_of") return Written(NewData(FieldsOf(field, Objects(The(field, "cases")).front()), raw));
     if (type == "list") return ListOf(field, static_cast<std::size_t>(Bound(field, "min").value_or(0.0)), raw);
     if (type == "reference") {
+        // One the game takes, where a rule takes only some of the list.
+        if (const auto known = raw.find(Text(field, "name")); known != raw.end()) return known->second;
         const std::vector<std::string> ids = Named(field);
         // The shipped content may have none of a kind yet: any name then, which a reader that knows the list refuses.
         return "\"" + (ids.empty() ? "a" : ids.front()) + "\"";
@@ -469,6 +471,8 @@ std::vector<Tried> ValuesOf(const Json::ObjectView& field, const std::map<std::s
     if (type == "reference") {
         // What is in none of them is the kind's to say: a merchant or a cutscene the content does not have is taken.
         std::vector<Tried> tried{{"1", false}};
+        // Which of them a rule takes is that rule's test's.
+        if (const auto known = raw.find(Text(field, "name")); known != raw.end()) return {{"1", false}, {known->second, true}};
         for (const std::string& id : Named(field)) tried.push_back({"\"" + id + "\"", true});
         return tried;
     }
@@ -562,7 +566,7 @@ TEST_CASE("world: description: what it says a field may be is what the game take
 
 TEST_CASE("world: description: what it says a file of the content may be is what the game takes") {
     namespace PS = object_fps_pvp::sim;
-    // By the kind of file: its version, which is the game's own to write, what only the game knows of its raw fields, and
+    // By the kind of file: its version, which is the game's own to write, what only the game knows of its fields, and
     // whether every reader of it takes a text. Where the game takes more than the description says, since it always has
     // (InventoryRulesTests, "a member the game has no use for"): a member not listed, in the objects of others; and wield
     // and wear of a slot inside an item, when false. The editor leaves them as they are.
@@ -590,7 +594,8 @@ TEST_CASE("world: description: what it says a file of the content may be is what
          }}},
         // Both, so that either may be left out: one that does nothing is refused (EffectTests).
         {"effects", {1, {{"every", ""}, {"changes", ""}}, {}, [](const std::string& text, std::string& error) { return PS::ParseEffect(text, error).has_value(); }}},
-        {"merchants", {1, {}, {}, [&](const std::string& text, std::string& error) {
+        // What a merchant gives has to stack and to have a value (MerchantTests).
+        {"merchants", {1, {{"gives", R"("nail_ammo")"}}, {}, [&](const std::string& text, std::string& error) {
              return PW::ParseMerchant(text, tables.Named().items, error).has_value();
          }, "' twice"}},
     };
