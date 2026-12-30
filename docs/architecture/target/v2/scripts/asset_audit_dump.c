@@ -1,6 +1,9 @@
 /* Prints what an FBX file holds, as the engine's loader sees it, as one JSON object (asset_number_audit.py builds and
  * runs this). The load options are those of engine/modules/model/src/adapters/ufbx/UfbxImport.cpp, so a number here is
  * the number the game gets. "raw" is the same file loaded with no conversion: what the author wrote in it. */
+#ifndef BETWEEN
+#define BETWEEN 0.0
+#endif
 #include "ufbx.h"
 
 #include <math.h>
@@ -173,12 +176,12 @@ int main(int argc, char **argv) {
         printf(",\"seconds\":%.9g,\"nodes\":%zu", baked->playback_duration, baked->nodes.count);
         if (with_keys && (!only || strcmp(only, stack->name.data) == 0)) {
             /* The model-space position of every node, and its rotation and scale, on every 60th of a second. */
-            size_t frames = (size_t)floor(baked->playback_duration * 60.0 + 1e-6) + 1;
+            size_t frames = (size_t)floor(baked->playback_duration * 60.0 - BETWEEN + 1e-6) + 1;
             ufbx_transform *local = malloc(sizeof(ufbx_transform) * scene->nodes.count);
             ufbx_matrix *world = malloc(sizeof(ufbx_matrix) * scene->nodes.count);
             printf(",\"frames\":[");
             for (size_t k = 0; k < frames; k++) {
-                double at = (double)k / 60.0;
+                double at = ((double)k + BETWEEN) / 60.0; /* -DBETWEEN=0.5: halfway to the next one */
                 for (size_t n = 0; n < scene->nodes.count; n++) local[n] = scene->nodes.data[n]->local_transform;
                 for (size_t b = 0; b < baked->nodes.count; b++) {
                     const ufbx_baked_node *bn = &baked->nodes.data[b];

@@ -36,8 +36,9 @@ def tool(ufbx, *flags):
     text = open(os.path.join(HERE, "asset_audit_dump.c"), "rb").read()
     out = os.path.join(tempfile.gettempdir(), "gyo_asset_audit_" + hashlib.sha256(text + source.encode() + " ".join(flags).encode()).hexdigest()[:12])
     if not os.path.exists(out):
-        subprocess.run(["cc", "-O2", *flags, "-I", source, os.path.join(HERE, "asset_audit_dump.c"), os.path.join(source, "ufbx.c"), "-lm", "-o", out + ".new"], check=True)
-        os.replace(out + ".new", out)
+        made = f"{out}.{os.getpid()}"  # several checks may start at once
+        subprocess.run(["cc", "-O2", *flags, "-I", source, os.path.join(HERE, "asset_audit_dump.c"), os.path.join(source, "ufbx.c"), "-lm", "-o", made], check=True)
+        os.replace(made, out)
     return out
 
 TOOL = None
@@ -354,6 +355,7 @@ def judge(old_root, new_root, f, turned):
 
 def judge_baked(old_root, new_root, f, turned):
     """A library's clips baked onto the reworked player's skeleton: every bone where the game puts it today."""
+    global TOOL
     faults, notes = [], []
     def limit(what, value, most, how="mm"):
         (faults if not value <= most else notes).append(f"{what}: {value:.4f} {how} (at most {most:g})")
@@ -380,18 +382,25 @@ def judge_baked(old_root, new_root, f, turned):
     if set(ca) != set(cb): faults.append(f"clips: {sorted(set(ca) ^ set(cb))[:6]}")
     names = sorted(set(ca) & set(cb))
     if names: limit("clip length", max(abs(ca[c]["seconds"] - cb[c]["seconds"]) for c in names), 1e-3, "s")
-    at = by = 0.0; where = ""
-    for c in names:
-        # the files of 43 clips: every third 60th of a second, which steps through whole and half frames of a file of 30
-        step = 3 if len(names) > 8 else 1
-        for i, w in enumerate(retarget(old, clips, f, c, 0.3125, step)):
-            if i * step >= len(cb[c]["frames"]): break
-            G = cb[c]["frames"][i * step]
-            for n in bones:
-                m = mul(T, w[old.n[n]]); e = far(m[9:], G[nb[n]][9:])
-                if e > at: at, where = e, f" ({c}, frame {i * step}, {n})"
-                by = max(by, angle(m, G[nb[n]]))
-    limit("every frame" + where, at * 1000, 0.1); limit("... turned", by, 0.05, "degrees")
+    # As strict as AnimationBaselineTests (0.05 mm, 0.01 degrees), which also samples between the 60ths of a second.
+    def compare(what, clips, cb):
+        at = by = 0.0; where = ""
+        for c in names:
+            for i, w in enumerate(retarget(old, clips, f, c, 0.3125, 1)):
+                if i >= len(cb[c]["frames"]): break
+                G = cb[c]["frames"][i]
+                for n in bones:
+                    m = mul(T, w[old.n[n]]); e = far(m[9:], G[nb[n]][9:])
+                    if e > at: at, where = e, f" ({c}, frame {i}, {n})"
+                    by = max(by, angle(m, G[nb[n]]))
+        limit(what + where, at * 1000, 0.05); limit("... turned", by, 0.01, "degrees")
+    compare("every frame", clips, cb)
+    whole = TOOL
+    try:
+        TOOL = tool(None, "-DBETWEEN=0.37")
+        compare("between the frames", Clips(old_root, [(f, None)]), {c["name"]: c for c in load(path, "--keys")["clips"]})
+    finally:
+        TOOL = whole
     return faults, notes
 
 def reader(old, ufbx):
@@ -449,7 +458,8 @@ def main():
     p.add_argument("new", nargs="?"); p.add_argument("only", nargs="?")
     p.add_argument("--old", default=ASSETS); p.add_argument("--ufbx"); p.add_argument("--turned", action="store_true")
     a = p.parse_args()
-    TOOL = os.environ["GYO_ASSET_AUDIT_TOOL"] = tool(a.ufbx)
+    if a.ufbx: os.environ["UFBX"] = a.ufbx  # for the worker processes too
+    TOOL = os.environ["GYO_ASSET_AUDIT_TOOL"] = tool(None)
     if a.command in ("hits", "check") and not a.new: p.error("needs NEW_ROOT")
     if a.command == "summary": summary(a.old)
     elif a.command == "numbers": numbers(a.old)
