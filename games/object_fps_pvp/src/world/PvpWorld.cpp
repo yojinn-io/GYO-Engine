@@ -2716,10 +2716,9 @@ bool ReadAll(ContentReading& reading, const bool withClientContent, std::vector<
     auto brains = LoadBrains(root, error);
     if (!brains) return reading.Stop(error);
     content.brains = std::move(*brains);
-    auto spawns = ReadMonsterSpawns(reading, content.characters, content.brains, content.loot, loot.unread, error);
-    if (!spawns) return reading.Stop(error);
-    content.monsterSpawns = std::move(spawns->spawns);
-    ReadScenes(reading, list, loot.unread, spawns->unread, content);
+    MonsterSpawnsRead spawns = ReadMonsterSpawns(reading, content.characters, content.brains, content.loot, loot.unread);
+    content.monsterSpawns = std::move(spawns.spawns);
+    ReadScenes(reading, list, loot.unread, spawns.unread, content);
     auto rules = LoadRules(root, error);
     if (!rules) return reading.Stop(error);
     content.rules = std::move(*rules);
