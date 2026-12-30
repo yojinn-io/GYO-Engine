@@ -36,6 +36,13 @@ struct StashAnswer final {
     world::ItemRequestResult result;
 };
 
+// The first number of one who asks, drawn at random: a Client run again does not reuse its numbers, nor any World those of
+// another (the Match keeps what it did by them).
+inline std::uint64_t FirstRequestNumber() {
+    std::random_device device;
+    return (static_cast<std::uint64_t>(device()) << 32) | device();
+}
+
 class StashRequests final {
 public:
     // The request's number.
@@ -53,6 +60,11 @@ public:
     [[nodiscard]] bool Waiting(const std::uint64_t request) const {
         const std::lock_guard<std::mutex> lock(lock_);
         return std::ranges::any_of(entries_, [&](const Entry& entry) { return entry.asked.request.request == request; });
+    }
+    // Whether one of this match is not over: one left from another has nobody here to answer it.
+    [[nodiscard]] bool WaitingOf(const std::uint64_t match) const {
+        const std::lock_guard<std::mutex> lock(lock_);
+        return std::ranges::any_of(entries_, [&](const Entry& entry) { return entry.asked.match == match; });
     }
     // Those, oldest first (for the pages: what waits).
     [[nodiscard]] std::vector<StashAsked> All() const {
@@ -122,14 +134,8 @@ private:
         Stage stage = Stage::Asked;
         world::ItemRequestResult result{};
     };
-    // Drawn at random: a Client run again does not reuse its numbers, nor any World those of its own (ClientItemRequests).
-    static std::uint64_t FirstNumber() {
-        std::random_device device;
-        return (static_cast<std::uint64_t>(device()) << 32) | device();
-    }
-
     mutable std::mutex lock_;
-    std::uint64_t next_ = FirstNumber();
+    std::uint64_t next_ = FirstRequestNumber();
     std::vector<Entry> entries_;
 };
 

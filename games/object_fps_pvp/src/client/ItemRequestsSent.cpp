@@ -14,7 +14,6 @@
 
 #include <algorithm>
 #include <iterator>
-#include <random>
 #include <string>
 #include <utility>
 
@@ -125,11 +124,6 @@ K::SystemResult NoteItemResults(K::MessageReader<PW::ItemRequestResult> results,
     return {};
 }
 
-std::uint64_t FirstNumber() {
-    std::random_device device;
-    return (static_cast<std::uint64_t>(device()) << 32) | device();
-}
-
 } // namespace
 
 void BuildItemRequests(O::WorldSetup& setup) {
@@ -139,7 +133,7 @@ void BuildItemRequests(O::WorldSetup& setup) {
     r.AddSystem<&SendItemRequests>(InUpdate(std::string(SendItemRequestsSystem::kName)));
     setup.Prepare([](K::World& world) -> Base::Result<void, O::OrchestrationError> {
         ClientItemRequests requests;
-        requests.next = FirstNumber();
+        requests.next = FirstRequestNumber();
         world.SetResource(std::move(requests));
         return {};
     });
@@ -163,9 +157,8 @@ void HandOverItemRequests(O::WorldSetup& setup, ClientExchange& exchange) {
     });
 }
 
-void TakeStashRequests(ClientExchange& exchange, K::World& world) {
+void TakeStashRequests(ClientExchange& exchange, K::World& world, const bool ofMatch) {
     const std::uint64_t match = world.Resource<PW::MatchInfo>()->matchId;
-    const bool ofMatch = world.Types().ResourceIdOf<N::NetReplicaState>().has_value();
     if (ofMatch && match == 0) return;
     std::vector<PW::ItemRequest> asked = exchange.Stash().TakeToSend(match);
     if (asked.empty()) return;

@@ -48,6 +48,10 @@ struct OwnStash final {
 // The file read again (in memory: nothing to read).
 [[nodiscard]] GYO::Engine::Base::Result<void, SaveFailure> ReadOwn(OwnStash& own);
 
+// The player's own part of the save as a single player's game has it in memory, into the save about to be written with what
+// is carried (WriteOwnSave, EndSoloGame): what else the game changes only in memory goes in here.
+void PutOwnInto(const OwnStash& own, PlayerSave& save);
+
 // A page is closed that the file is written at: once nothing asked waits, the stash and what the player carries go into it
 // together (WriteOwnSave; the record is the settlement's). Not of a player that is dead, a round that is over or a game about
 // to be left: the file stays as it was. In a multiplayer game, and where the stage takes nothing, nothing is written.
@@ -75,7 +79,8 @@ struct WriteOwnSaveSystem final {
     static constexpr std::string_view kName = "object_fps_pvp.WriteOwnSave";
 };
 // The game screen: the resource and its Systems (WriteOwnSave; WaitForStash holds a change of the screen that leaves the
-// connection until what was asked is answered, for reconnect.leave_wait_seconds at most).
+// connection until what was asked is answered, for reconnect.leave_wait_seconds at most, those of a leave by the menu among
+// them).
 void BuildOwnStash(GYO::Engine::Orchestration::WorldSetup& setup, StashRequests& requests, std::string path, bool inMemory);
 // The Frame World's in, before the picture is taken: the answer to a request was put after the picture that has it carried
 // out, so a picture taken with no request waiting is one with all of them in it.

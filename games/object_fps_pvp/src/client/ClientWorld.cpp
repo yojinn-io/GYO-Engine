@@ -2177,9 +2177,9 @@ K::SystemResult EnterTalk(K::Res<OverlayDocument> overlay, K::Res<MerchantShop> 
     return {};
 }
 
-// Talk: 取引する opens the shop; さようなら and Esc go back to the game.
-K::SystemResult TalkActions(K::MessageReader<Ui::UiAction> actions, K::Res<ClientControls> controls, K::ResMut<GamePageRequest> page) {
-    if (controls->escapePressed) {
+// Talk: 取引する opens the shop; さようなら and Esc go back to the game, and so does the own player hurt (as the inventory).
+K::SystemResult TalkActions(K::MessageReader<Ui::UiAction> actions, K::Res<ClientControls> controls, K::Res<OwnHurt> hurt, K::ResMut<GamePageRequest> page) {
+    if (controls->escapePressed || hurt->now) {
         page->Request(GamePage::Playing);
         return {};
     }
@@ -2195,6 +2195,7 @@ K::SystemResult EnterShop(K::Res<OverlayDocument> overlay, K::Res<MerchantShop> 
     visit->picked = 0;
     visit->focusedRow.reset();
     visit->result.clear();
+    visit->asked = 0;  // the answer to one asked before the shop was closed is not this visit's to say
     const Merchant* merchant = VisitedMerchant(*shop, *visit);
     Ui::UiBindings bindings;
     bindings.Set("title", merchant != nullptr ? merchant->name : visit.Read().merchant);
@@ -2231,13 +2232,14 @@ void AskOffer(const PW::GameRules& rules, const present::UiLines& lines, const M
 
 // Shop: a row clicked or focused (the arrows) picks its offer, ◀ / ▶ the first of another page, as in the lobby; 受け取る,
 // and Enter on a row, gives the picked one, all of it or none: where the player wears the save's items, to the save
-// (GiveOfferToSave); else to the player in the World (AskOffer), one at a time; 戻る goes back to the talk; Esc to the game.
+// (GiveOfferToSave); else to the player in the World (AskOffer), one at a time; 戻る goes back to the talk; Esc, and the own
+// player hurt, to the game.
 K::SystemResult ShopActions(K::MessageReader<Ui::UiAction> actions, K::Res<MerchantShop> shop, K::Res<GameOrigin> origin,
                             K::Res<PW::GameRules> rules, K::Res<InterfaceLines> lines, K::Res<ClientView> view, K::ResMut<OwnStash> own, K::ResMut<MerchantVisit> visit,
-                            K::Res<ClientControls> controls,
+                            K::Res<ClientControls> controls, K::Res<OwnHurt> hurt,
                             K::ResMut<GamePageRequest> page, K::ResMut<WornSave> worn,
                             K::Query<K::Write<Ui::UiBindings>, K::Read<Ui::UiRootState>> roots) {
-    if (controls->escapePressed) {
+    if (controls->escapePressed || hurt->now) {
         page->Request(GamePage::Playing);
         return {};
     }
@@ -2714,7 +2716,7 @@ void BuildSim(O::WorldSetup& setup) {
     setup.ExchangeIn([exchange](K::World& world) -> Base::Result<void, O::OrchestrationError> {
         TakeControls(*exchange, world);
         TakeItemOps(*exchange, world);
-        TakeStashRequests(*exchange, world);
+        TakeStashRequests(*exchange, world, true);
         WantInteractables(*exchange, world);
         TakeWornSave(*exchange, world);
         const SimHandIn& now = *world.Resource<SimHandIn>();
@@ -2762,7 +2764,7 @@ void BuildSolo(O::WorldSetup& setup, const ScreenChange& screen) {
     setup.ExchangeIn([exchange](K::World& world) -> Base::Result<void, O::OrchestrationError> {
         TakeControls(*exchange, world);
         TakeItemOps(*exchange, world);
-        TakeStashRequests(*exchange, world);
+        TakeStashRequests(*exchange, world, false);
         WantInteractables(*exchange, world);
         TakeWornSave(*exchange, world);
         // The pause: virtual time stops (world_time's TimeControl), so do the steps.

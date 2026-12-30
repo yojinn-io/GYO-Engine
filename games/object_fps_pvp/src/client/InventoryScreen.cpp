@@ -796,6 +796,7 @@ void SayAnswers(const OwnStash& own, const PW::GameRules& rules, const present::
             (answer.result.refused ? g.refused : g.result) = ResultText(answer.result, lines);
             continue;
         }
+        if (!in && answer.result.back.empty()) continue;  // a Match that says done and gives nothing back
         const PW::CarriedItem& item = in ? asked.brought.front() : answer.result.back.front();
         const std::string label = present::ItemLabel(lines, present::ItemName(rules.items, item.item), item.rounds, item.count - answer.result.left);
         if (!in) {

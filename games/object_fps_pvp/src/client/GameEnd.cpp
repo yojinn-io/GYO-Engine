@@ -190,7 +190,7 @@ RoundSummary EndSoloGame(const present::UiLines& lines, const GameOrigin& origin
             FailSoloGame(save, game);
             return;
         }
-        if (own.read) save.stash = own.save.stash;
+        PutOwnInto(own, save);
         SettleSoloGame(save, sim.carried, game);
     });
     round.record = settled ? Tell(lines, UiLine::RoundRecorded) : Tell(lines, UiLine::RoundRecordFailed, {{"why", SaveText(lines, settled.error())}});

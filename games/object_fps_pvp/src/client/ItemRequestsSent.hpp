@@ -61,7 +61,7 @@ void BuildItemRequests(GYO::Engine::Orchestration::WorldSetup& setup);
 void HandOverItemRequests(GYO::Engine::Orchestration::WorldSetup& setup, ClientExchange& exchange);
 // A Sim or Solo World's in: the stash's requests to send (a Sim World's once it knows its match). Its out, after the
 // picture is put: their results (see TakeStashAnswers).
-void TakeStashRequests(ClientExchange& exchange, GYO::Kernel::World& world);
+void TakeStashRequests(ClientExchange& exchange, GYO::Kernel::World& world, bool ofMatch);
 void PutStashAnswers(ClientExchange& exchange, GYO::Kernel::World& world);
 
 } // namespace object_fps_pvp::client

@@ -1,5 +1,6 @@
 #include "client/OwnStash.hpp"
 
+#include "client/GameEnd.hpp"
 #include "client/GameOrigin.hpp"
 #include "client/SystemMounts.hpp"
 #include "object_fps_pvp/client/Screens.hpp"
@@ -45,7 +46,7 @@ K::SystemResult WriteOwnSave(K::Res<GameOrigin> origin, K::Res<ClientView> sim, 
     own->writeAsked = false;
     if (!writes) return {};
     const auto written = RewriteSave(own.Read().path, [&](PlayerSave& save) {
-        save.stash = own.Read().save.stash;
+        PutOwnInto(*own, save);
         save.body.items = sim->carried;
     });
     if (!written) LogSaveFailure("the stash and what is carried", written.error());
@@ -54,12 +55,13 @@ K::SystemResult WriteOwnSave(K::Res<GameOrigin> origin, K::Res<ClientView> sim, 
 
 // Main/Last. Not a game that goes on (the Match's next leg; ResumeMatch, whose attempt asks again), nor a connection that
 // ended or a Match that moved on, where no answer comes to this World any more.
-K::SystemResult WaitForStash(K::Res<GameOrigin> origin, K::Res<ClientView> sim, K::Res<WT::RealTime> real, K::ResMut<OwnStash> own, K::ResMut<ScreenRequest> request) {
+K::SystemResult WaitForStash(K::Res<GameOrigin> origin, K::Res<ClientView> sim, K::Res<WT::RealTime> real, K::Res<LeaveState> leave, K::ResMut<OwnStash> own,
+                             K::ResMut<ScreenRequest> request) {
     const std::optional<ScreenChange>& next = request.Read().next;
     const bool leaves = origin->screen == Screen::MultiGame && next && next->screen != Screen::MultiGame && next->screen != Screen::ResumeMatch;
-    bool waits = leaves && !sim->ended && !sim->movedTo && own.Read().requests->Waiting();
+    bool waits = leaves && !sim->ended && !sim->movedTo && own.Read().requests->WaitingOf(sim->matchId);
     if (waits) {
-        if (!own.Read().waitingSince) own->waitingSince = real->elapsed;
+        if (!own.Read().waitingSince) own->waitingSince = leave->started ? leave->firstSent : real->elapsed;
         waits = real->elapsed - *own.Read().waitingSince < static_cast<WT::Nanoseconds>(origin->reconnect.leaveWait * 1e9);
     }
     if (request.Read().waitsForStash != waits) request->waitsForStash = waits;
@@ -82,6 +84,10 @@ Base::Result<void, SaveFailure> ChangeOwn(OwnStash& own, const std::function<boo
 
 Base::Result<void, SaveFailure> ReadOwn(OwnStash& own) {
     return ChangeOwn(own, [](PlayerSave&) { return false; });
+}
+
+void PutOwnInto(const OwnStash& own, PlayerSave& save) {
+    if (own.read) save.stash = own.save.stash;
 }
 
 void AskOwnSave(OwnStash& own) { own.writeAsked = own.inMemory; }
