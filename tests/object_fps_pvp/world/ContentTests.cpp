@@ -217,7 +217,7 @@ TEST_CASE("world: the character's body is read from its file into the rig: the b
     REQUIRE_MESSAGE(shipped.has_value(), error);
     CHECK(shipped->characters.Player().bodySize == ShippedContent()->characters.Player().bodySize);
     CHECK(shipped->characters.Player().rig->scale == ShippedContent()->characters.Player().rig->scale);
-    folder.Character("15", R"({"height": 2.7, "radius": 0.3, "eye_height": 2.4, "crouch_height": 1.5, "crouch_eye_height": 1.3})");
+    folder.Character("16", R"({"height": 2.7, "radius": 0.3, "eye_height": 2.4, "crouch_height": 1.5, "crouch_eye_height": 1.3})");
     const auto tall = PW::LoadGameContent(folder.root.string(), error);
     REQUIRE_MESSAGE(tall.has_value(), error);
     const object_fps_pvp::sim::BodySize& body = tall->characters.Player().bodySize;
@@ -230,7 +230,7 @@ TEST_CASE("world: the character's body is read from its file into the rig: the b
     CHECK_MESSAGE(tall->characters.Player().rig->scale == doctest::Approx(ShippedContent()->characters.Player().rig->scale * 1.5F), "[pvp-character-scale] " << tall->characters.Player().rig->scale);
     CHECK(tall->characterDigest != ShippedContent()->characterDigest);
     // A body the reader refuses, and a character file of version 1 (no body), do not load.
-    folder.Character("15", R"({"height": 1.8, "radius": 0.25, "eye_height": 2})");
+    folder.Character("16", R"({"height": 1.8, "radius": 0.25, "eye_height": 2})");
     CHECK_FALSE(PW::LoadGameContent(folder.root.string(), error).has_value());
     CHECK_MESSAGE(error.find("an eye is above the top of its body") != std::string::npos, error);
     folder.Character("1", R"({})");

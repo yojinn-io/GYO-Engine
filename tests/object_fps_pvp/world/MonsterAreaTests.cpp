@@ -40,6 +40,7 @@ const std::string kTap = R"({"name": "tap", "damage": 10, "shape": "circle", "ra
 std::string TrunkText(const std::string& more) {
     return R"({"version": 16, "body": {"height": 3, "radius": 0.75, "eye_height": 2}, "attacks": [)" + kTap + R"(], "health": {"maximum_hp": 1000,
         "parts": [{"name": "trunk", "permille": 1000}, {"name": "arm", "permille": 500}]}, "remains_seconds": 2, "corpse_slots": 4,
+        "corpse_name": {"line": "character.trunk.corpse_name", "text": "幹の残骸"},
         "blocks": {"trunk": [1, 1, 1], "arm": [1, 1, 1]})" + more + "}";
 }
 const std::string kTrunkHits = R"({"version": 2, "shapes": [{"part": "trunk", "kind": "box", "offset": [0, 1.5, 0], "half": [0.75, 1.5, 0.75]},
