@@ -14,6 +14,8 @@
 #include "object_fps_pvp/world/Search.hpp"
 
 #include "engine/authority/Registrations.hpp"
+#include "engine/json/Document.hpp"
+#include "engine/json/Writer.hpp"
 #include "engine/net/Replication.hpp"
 #include "engine/transform/Transform.hpp"
 
@@ -981,3 +983,56 @@ TEST_CASE("world: linked state: the training arena's switch and door are one fro
     use(atDoor, 0.0F, true);
     use(atSwitch, 0.0F, false);
 }
+
+#ifdef PVP_EDITOR_CONTRACT  // the editor is in the tree
+
+TEST_CASE("world: scene bindings: what the editor connects, as its contract's examples have it, the game links") {
+    namespace Json = GYO::Engine::Json;
+    const auto examples = Json::Parse(ContentFolder::ReadText(std::filesystem::path(PVP_EDITOR_CONTRACT) / "links.json"));
+    REQUIRE(examples.has_value());
+    const auto root = examples.value().Root().AsObject().value();
+    const auto text = [](const Json::Value& value) {
+        std::string all;
+        Json::Writer writer(all);
+        Json::WriteValue(writer, value);
+        REQUIRE(writer.Finish().has_value());
+        return all;
+    };
+    // The scene of one example: every object there still is, with its links. starts: how door 2 starts.
+    const auto wrongWith = [&](const Json::ObjectView& one, const std::string& starts) {
+        const auto links = one.Find("links")->AsObject().value();
+        std::string objects;
+        for (const auto value : root.Find("objects")->AsArray().value()) {
+            const std::uint64_t id = *value.AsObject().value().Find("id")->AsUint64();
+            if (text(*one.Find("does")).find("[\"remove\"," + std::to_string(id) + "]") != std::string::npos) continue;
+            std::string object = text(value);
+            if (id == 2) object.replace(object.find("\"open\":false"), 12, "\"open\":" + starts);
+            if (const auto its = links.Find(std::to_string(id))) object = object.substr(0, object.size() - 1) + "," + text(*its).substr(1);
+            objects += (objects.empty() ? "" : ",") + object;
+        }
+        const auto content = ChestContent(objects);
+        PW::SceneContent scene = content->scenes[0];
+        return PW::LinkScene(scene, content->kinds, PW::SceneSite{content->arenas[0], content->characters.Player().bodySize});
+    };
+    int tried = 0;
+    bool isStartSaid = false;
+    for (const auto value : root.Find("cases")->AsArray().value()) {
+        const auto one = value.AsObject().value();
+        const std::string name(one.Find("name")->AsString().value());
+        const auto wrong = wrongWith(one, "false");
+        CHECK_MESSAGE(!wrong.has_value(), "[pvp-editor-links] " << name << ": " << (wrong ? wrong->detail : std::string()));
+        // The editor leaves how things start alone: where that is not the same, this is what its author is told.
+        if (name == "two groups") {
+            const auto start = wrongWith(one, "true");
+            REQUIRE_MESSAGE(start.has_value(), "[pvp-editor-links] a door that starts otherwise linked");
+            REQUIRE(start->message.has_value());
+            CHECK_MESSAGE(start->message->ja == "最初の状態がつなぎ先と違います", "[pvp-editor-links] " << start->detail);
+            isStartSaid = true;
+        }
+        ++tried;
+    }
+    CHECK(tried > 0);
+    CHECK(isStartSaid);
+}
+
+#endif
