@@ -3,6 +3,7 @@
 // in a running Client: ClientTests.cpp.
 #include <doctest/doctest.h>
 
+#include "ShippedLines.hpp"
 #include "WorldTestSupport.hpp"
 
 #include "object_fps_pvp/client/InventoryView.hpp"
@@ -23,19 +24,9 @@
 namespace PC = object_fps_pvp::client;
 namespace PW = object_fps_pvp::world;
 namespace present = object_fps_pvp::present;
+using object_fps_pvp::test::ShippedLines;
 
 namespace {
-
-present::UiLines ShippedLines() {
-    std::ifstream file(std::string(PVP_CONTENT_ROOT) + "/ui/lines.json", std::ios::binary);
-    REQUIRE(file);
-    std::stringstream text;
-    text << file.rdbuf();
-    std::string error;
-    auto lines = present::ParseUiLines(text.str(), error);
-    REQUIRE_MESSAGE(lines.has_value(), error);
-    return *lines;
-}
 
 PC::InventoryItemSnapshot Item(const GYO::Kernel::EntityId id, const std::string& name, const std::optional<std::uint32_t> count, const std::uint32_t rounds = 0,
                                const bool waiting = false) {
