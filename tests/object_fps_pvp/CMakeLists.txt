@@ -192,13 +192,13 @@ endif()
 # threads read (Setup::Loaded), and one process took up to 118 s on the macOS runner (2026-11-26, big map #364). The
 # ranges are cut by the cases' time on the Windows runner, the slowest: it is estimated from each case's time on another
 # machine and the time each earlier range took on that runner (586 cases, 2026-12-30, by the times of a Mac: at most
-# 118 s, the last 29 s; of the eight since then four are in 282:316, one each in 108:166, 167:200, 201:232 and 370:378). One run of that runner can take about 1.5 times another: a
+# 118 s, the last 29 s; of the twelve since then four are in 282:316, two in the last, and one each in 108:166, 167:200, 201:232, 332:354, 371:379 and 409:435). One run of that runner can take about 1.5 times another: a
 # range is to stay under 200 s in such a run too, so under 133 s by the estimate. The order is by file and line; look at it before cutting (doctest -ltc
 # -r=xml): a build that names some files by a relative path has another. The last range is the shortest, for the cases to
 # come; cut them again when one entry takes about twice another (doctest --duration=true gives each case's time).
 set(object_fps_pvp_client_ranges "1:15" "16:19" "20:72" "73:107" "108:166" "167:200" "201:232" "233:264" "265:270"
-    "271:281" "282:316" "317:331" "332:353" "354:369" "370:378" "379:382" "383:388" "389:407"
-    "408:433" "434:459" "460:")
+    "271:281" "282:316" "317:331" "332:354" "355:370" "371:379" "380:383" "384:389" "390:408"
+    "409:435" "436:461" "462:")
 set(object_fps_pvp_client_part 0)
 foreach(range IN LISTS object_fps_pvp_client_ranges)
     math(EXPR object_fps_pvp_client_part "${object_fps_pvp_client_part} + 1")
