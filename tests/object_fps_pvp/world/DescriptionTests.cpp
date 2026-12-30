@@ -226,6 +226,11 @@ bool Reaches(const FieldList& fields, const Data& data, const std::string& way) 
 // there too (the game wants one of some, which is a rule's to say). data: what is said already.
 Data NewData(const FieldList& fields, const std::map<std::string, std::string>& raw, Data data = {});
 std::string ListOf(const Json::ObjectView& list, std::size_t count, const std::map<std::string, std::string>& raw);
+// What the test knows of a field by its name; what a list is of has none.
+std::optional<std::string> KnownOf(const Json::ObjectView& field, const std::map<std::string, std::string>& raw) {
+    const auto known = field.Find("name") ? raw.find(Text(field, "name")) : raw.end();
+    return known == raw.end() ? std::nullopt : std::optional(known->second);
+}
 std::string NewValue(const Json::ObjectView& field, const std::map<std::string, std::string>& raw) {
     if (const auto initial = field.Find("initial")) return Written(*initial);
     const std::string type = Text(field, "type");
@@ -238,7 +243,7 @@ std::string NewValue(const Json::ObjectView& field, const std::map<std::string, 
     if (type == "list") return ListOf(field, static_cast<std::size_t>(Bound(field, "min").value_or(0.0)), raw);
     if (type == "reference") {
         // One the game takes, where a rule takes only some of the list.
-        if (const auto known = raw.find(Text(field, "name")); known != raw.end()) return known->second;
+        if (const auto known = KnownOf(field, raw)) return *known;
         const std::vector<std::string> ids = Named(field);
         // The shipped content may have none of a kind yet: any name then, which a reader that knows the list refuses.
         return "\"" + (ids.empty() ? "a" : ids.front()) + "\"";
@@ -472,7 +477,7 @@ std::vector<Tried> ValuesOf(const Json::ObjectView& field, const std::map<std::s
         // What is in none of them is the kind's to say: a merchant or a cutscene the content does not have is taken.
         std::vector<Tried> tried{{"1", false}};
         // Which of them a rule takes is that rule's test's.
-        if (const auto known = raw.find(Text(field, "name")); known != raw.end()) return {{"1", false}, {known->second, true}};
+        if (const auto known = KnownOf(field, raw)) return {{"1", false}, {*known, true}};
         for (const std::string& id : Named(field)) tried.push_back({"\"" + id + "\"", true});
         return tried;
     }
@@ -595,7 +600,7 @@ TEST_CASE("world: description: what it says a file of the content may be is what
         // Both, so that either may be left out: one that does nothing is refused (EffectTests).
         {"effects", {1, {{"every", ""}, {"changes", ""}}, {}, [](const std::string& text, std::string& error) { return PS::ParseEffect(text, error).has_value(); }}},
         // What a merchant gives has to stack and to have a value (MerchantTests).
-        {"merchants", {1, {{"gives", R"("nail_ammo")"}}, {}, [&](const std::string& text, std::string& error) {
+        {"merchants", {1, {{"gives", R"("cash")"}}, {}, [&](const std::string& text, std::string& error) {
              return PW::ParseMerchant(text, tables.Named().items, error).has_value();
          }, "' twice"}},
     };

@@ -232,19 +232,19 @@ TEST_CASE("client: merchants: what an offer asks and how often it is there, and 
     CHECK_MESSAGE((kit.chance == 30U && kit.limit == 2U), "[pvp-merchant-fields]");
     CHECK_MESSAGE((kit.cost == std::vector<PW::ItemPrice>{{item("nail_ammo"), 4294967295U}, {item("patchwood_ak"), 2}}), "[pvp-merchant-fields] the price, in its order");
 
-    const auto buys = PW::ParseMerchant(buying(R"(, "buys": {"rate": 50, "gives": "nail_ammo", )" + line + R"(, "other": [{"item": "nailer_v2", "rate": 20}, {"item": "pack_basic", "rate": 0}, {"item": "patchwood_ak", "rate": 100}]})"), tables, error);
+    const auto buys = PW::ParseMerchant(buying(R"(, "buys": {"rate": 50, "gives": "cash", )" + line + R"(, "other": [{"item": "nailer_v2", "rate": 20}, {"item": "pack_basic", "rate": 0}, {"item": "patchwood_ak", "rate": 100}]})"), tables, error);
     REQUIRE_MESSAGE(buys.has_value(), error);
-    CHECK_MESSAGE((buys->buys == PW::MerchantBuys{50, item("nail_ammo"), {"a.buys", "sell"}, std::vector<PW::ItemRate>{{item("nailer_v2"), 20}, {item("pack_basic"), 0}, {item("patchwood_ak"), 100}}}), "[pvp-merchant-fields] what it buys for");
+    CHECK_MESSAGE((buys->buys == PW::MerchantBuys{50, item("cash"), {"a.buys", "sell"}, std::vector<PW::ItemRate>{{item("nailer_v2"), 20}, {item("pack_basic"), 0}, {item("patchwood_ak"), 100}}}), "[pvp-merchant-fields] what it buys for");
 
     // Of the shipped items: one that stacks and has no value, whatever theirs are.
     PW::ItemTables worthless = tables;
     std::vector<object_fps_pvp::sim::ItemDefinition> without(tables.items.begin(), tables.items.end());
-    without[item("nail_ammo")].value.reset();
+    without[item("cash")].value.reset();
     worthless.items = without;
-    CHECK_MESSAGE(!PW::ParseMerchant(buying(R"(, "buys": {"rate": 50, "gives": "nail_ammo", )" + line + "}"), worthless, error).has_value(), "[pvp-merchant-fields-refused] no value");
-    CHECK_MESSAGE(error.find("gives 'nail_ammo', which does not stack or has no value") != std::string::npos, "[pvp-merchant-fields-refused] " << error);
+    CHECK_MESSAGE(!PW::ParseMerchant(buying(R"(, "buys": {"rate": 50, "gives": "cash", )" + line + "}"), worthless, error).has_value(), "[pvp-merchant-fields-refused] no value");
+    CHECK_MESSAGE(error.find("gives 'cash', which does not stack or has no value") != std::string::npos, "[pvp-merchant-fields-refused] " << error);
 
-    const std::string rate = R"(, "buys": {"rate": 50, "gives": "nail_ammo", )";
+    const std::string rate = R"(, "buys": {"rate": 50, "gives": "cash", )";
     const std::vector<std::pair<std::string, std::string>> refused = {
         {offered(R"(, "chance": 0)"), "offers[0].chance"},
         {offered(R"(, "chance": 101)"), "offers[0].chance"},
@@ -257,10 +257,10 @@ TEST_CASE("client: merchants: what an offer asks and how often it is there, and 
         {buying(R"(, "buys": {"rate": 50, "gives": "no_such", )" + line + "}"), "buys.gives 'no_such'"},
         {buying(R"(, "buys": {"rate": 50, )" + line + "}"), "gives"},
         {buying(R"(, "buys": {"rate": 50, "gives": "nailer_v2", )" + line + "}"), "gives 'nailer_v2', which does not stack or has no value"},
-        {buying(R"(, "buys": {"rate": 0, "gives": "nail_ammo", )" + line + "}"), "buys.rate"},
-        {buying(R"(, "buys": {"rate": 101, "gives": "nail_ammo", )" + line + "}"), "buys.rate"},
-        {buying(R"(, "buys": {"gives": "nail_ammo", )" + line + "}"), "rate"},
-        {buying(R"(, "buys": {"rate": 50, "gives": "nail_ammo"})"), "line"},
+        {buying(R"(, "buys": {"rate": 0, "gives": "cash", )" + line + "}"), "buys.rate"},
+        {buying(R"(, "buys": {"rate": 101, "gives": "cash", )" + line + "}"), "buys.rate"},
+        {buying(R"(, "buys": {"gives": "cash", )" + line + "}"), "rate"},
+        {buying(R"(, "buys": {"rate": 50, "gives": "cash"})"), "line"},
         {buying(rate + line + R"(, "other": [{"item": "nailer_v2", "rate": 101}]})"), "buys.other[0].rate"},
         {buying(rate + line + R"(, "other": [{"item": "nailer_v2", "rate": 1}, {"item": "nailer_v2", "rate": 2}]})"), "other names 'nailer_v2' twice"},
         {buying(rate + R"("line": {"line": "a.no_room", "text": "no room"}})"), "buys.line has the line id"},
