@@ -442,6 +442,9 @@ Engine 機制
 | 突變的選取工具要自己擋住「自動突變每個 PR 最多 70 條」（使用者定的上限）：現在只有 `cap_per_file` 7 × 檔數，存檔 4(a) 28 檔算出 196，選了 86 條自動突變也沒有提醒 | 存檔 4(a) 的計劃檔 `build/evidence/pvp-save-stash-736-1/plan.json`（主 checkout），主會話 2026-12-30 核對時發現 | 下一個改 `select.json` 的規則類 PR（和 `auto_timeout` 同一個） |
 | `docs/object_fps_pvp/assets.zh-Hant.md` 寫的檢查 `tests/object_fps_pvp/test_asset_catalog.py` 已不存在（重建時 `a8387b7a7` 刪掉）：第 5、300、323、339 行附近要改成現況，並看哪些約束現在由別的測試守著、哪些沒有守 | 延遲補償卡 2026-12-30 發現，主會話核對過 | 圖書管理員下次掃描 `docs/object_fps_pvp/` 時 |
 | 怪物追到一半會丟失視野，使用者說「後面會改」，沒有說怎麼改：怪物行為第 1 批合併後，在試玩「怪物行為-1」時問他要怎麼改 | 使用者 2026-12-30 試玩怪物繞路-1，HANDOFF `v8-product-pvp-monster-path-play-1` | 怪物行為第 1 批合併後 |
+| 怪物的代號換成正式名字：`hooded_spirit`→`hooded_wraith`、`inn_keeper`→`doll_matriarch`（一個只改名的 PR） | `v8-product-pvp-monster-names` | Boss 第 2 個 PR 與怪物行為 1a、1b 都合併後 |
+| `character.json` 加顯示用的名字（日文、英文），編輯器的角色頁與「モンスター」頁用它 | 同上 | 工具「資料」第 2 步的角色頁動工時 |
+| Boss（大雛御前）換成模型：`moves`、`exposes`、`solid_part` 對到骨頭 | 同上；有模型的怪物宣告第 4.3 節 | 有模型的怪物第 4 個 PR 合併、使用者打過方塊版 Boss 後 |
 
 ### 觀察中（發生了才做，`leftovers` 讀不到）
 
