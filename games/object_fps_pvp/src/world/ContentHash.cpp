@@ -92,6 +92,7 @@ void HashValue(GYO::Kernel::Hasher& h, const ItemDefinition& v) {
     HashValue(h, static_cast<std::uint8_t>(v.weapon.has_value() ? 1 : 0));
     HashValue(h, v.weapon.value_or(0));
     HashValue(h, v.stack.value_or(0));
+    HashValue(h, v.value.value_or(0));  // one that says any is worth 1 or more
     HashValue(h, static_cast<std::uint8_t>(v.ammoCaliber.has_value() ? 1 : 0));
     HashValue(h, v.ammoCaliber.value_or(std::string()));
     HashValue(h, static_cast<std::uint64_t>(v.container.size()));

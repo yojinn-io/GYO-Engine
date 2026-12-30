@@ -49,6 +49,7 @@ struct ItemFields final {
     std::vector<std::string> slots;
     std::optional<std::string> weapon;
     std::optional<std::uint32_t> stack;
+    std::optional<std::uint32_t> value;
     std::optional<AmmoFields> ammo;
     std::optional<std::vector<EquipmentSlot>> container;
     std::optional<UseFields> use;
@@ -116,9 +117,9 @@ const Table<ItemFields>& ItemTable() {
                               .Text("kind", &EquipmentSlot::kind, {"種類", "Kind"}, kindFrom("pack"))
                               .Others(neither);
         // Version 4: focus-card declaration 3.1 (name came in it, and the colour went from ground to look). 5: use and the
-        // look's icon.
+        // look's icon. 6: value.
         return Table<ItemFields>()
-            .Version(5)
+            .Version(6)
             .Id("id", &ItemFields::id, {"ID", "Id"}, kMaxItemIdBytes)
             .Line("name", &ItemFields::name, {"名前", "Name"}, {.line = "item.{id}.name", .maxBytes = kMaxItemNameBytes, .lineMaxBytes = kMaxLineBytes})
             .Line("description", &ItemFields::description, {"説明", "Description"},
@@ -127,6 +128,8 @@ const Table<ItemFields>& ItemTable() {
                   {.min = 1, .refusal = "names no kind"})
             .FileReference("weapon", &ItemFields::weapon, {"武器", "Weapon"}, WeaponFiles())
             .Integer("stack", &ItemFields::stack, {"重ねられる数", "Stack"}, 1, {.min = 1.0, .max = data::kMostUnsigned32})
+            .Integer("value", &ItemFields::value, {"価値", "Value"}, 1, {.min = 1.0, .max = static_cast<double>(kMostItemValue)}, {},
+                     data::Words{"空なら売れません", "Empty: cannot be sold"})
             .Group("ammo", &ItemFields::ammo, {"弾薬", "Ammunition"},
                    Table<AmmoFields>().Text("caliber", &AmmoFields::caliber, {"口径", "Caliber"},
                                             {.notEmpty = true, .maxBytes = kMaxCaliberBytes, .initial = "nail"})
@@ -208,6 +211,7 @@ std::optional<ItemDefinition> ParseItem(const std::string_view text, data::Refus
         item.slots = std::move(read.slots);
         item.weaponPath = std::move(read.weapon);
         item.stack = read.stack;
+        item.value = read.value;
         if (read.ammo) item.ammoCaliber = std::move(read.ammo->caliber);
         if (read.container) item.container = std::move(*read.container);
         if (read.use) item.take = TakeOf(std::move(read.use->take));

@@ -1,17 +1,17 @@
 #pragma once
 
 // The items (inventory-i1 declaration 3.1): the game's item table, items/items.json (version 1: the item files, paths
-// relative to items/, in order), and each item's file, items/<i>/item.json (version 5; focus-card declaration 3.1):
+// relative to items/, in order), and each item's file, items/<i>/item.json (version 6; focus-card declaration 3.1):
 //
-//   { "version": 5, "id": "nailer_v2", "name": { "line": "item.nailer_v2.name", "text": "ネイラー" },
+//   { "version": 6, "id": "nailer_v2", "name": { "line": "item.nailer_v2.name", "text": "ネイラー" },
 //     "slots": ["weapon", "pack"], "weapon": "nailer_v2/weapon.json",
 //     "ground": { "size": [0.5, 0.12, 0.2] }, "look": { "color": [0.35, 0.35, 0.4] } }
-//   { "version": 5, "id": "nail_ammo", "name": { "line": "item.nail_ammo.name", "text": "釘" },
+//   { "version": 6, "id": "nail_ammo", "name": { "line": "item.nail_ammo.name", "text": "釘" },
 //     "slots": ["pocket", "pack"], "stack": 60, "ammo": { "caliber": "nail" }, "ground": { "size": [0.2, 0.12, 0.15] } }
-//   { "version": 5, "id": "pack_basic", "name": { "line": "item.pack_basic.name", "text": "バックパック" },
+//   { "version": 6, "id": "pack_basic", "name": { "line": "item.pack_basic.name", "text": "バックパック" },
 //     "slots": ["backpack", "pocket"], "container": [ { "name": "pack_1", "kind": "pack" }, { "name": "pack_2", "kind": "pack" } ],
 //     "ground": { "size": [0.4, 0.5, 0.25] } }
-//   { "version": 5, "id": "bandage", "name": { "line": "item.bandage.name", "text": "包帯" },
+//   { "version": 6, "id": "bandage", "name": { "line": "item.bandage.name", "text": "包帯" },
 //     "slots": ["pocket", "pack"], "stack": 5, "use": { "take": { "seconds": 3, "walk": 500, "hp": 20, "cures": ["bleeding"] } },
 //     "ground": { "size": [0.12, 0.08, 0.12] }, "look": { "icon": "object_fps_pvp.icon.bandage" } }
 //
@@ -19,7 +19,8 @@
 // and description, a few words on it (optional): each a line id and its text (the line id names one text: another
 // language's table replaces the text by it); slots, the kinds of equipment slot it goes in; weapon, an entry of the
 // weapon table (optional); stack, how many one stack holds (optional: present, the item stacks); ammo, the ammunition it
-// is (optional; it stacks). A weapon does not stack. container, the slots inside it (optional; inventory-i4-data
+// is (optional; it stacks). A weapon does not stack. value, what one of it is worth, any item's (optional: without it, it
+// cannot be sold; pvp-currency declaration 3.1). container, the slots inside it (optional; inventory-i4-data
 // declaration 4.1): the same shape as a character's equipment slots, so an item goes in a container's slot by the same
 // kinds; a stack holds nothing. use, what a player does with it (optional; it stacks, as one of the stack is used up;
 // pvp-effects-round1 declaration 3.3): take, the one way there is. ground, how it lies on the ground (inventory-i2
@@ -112,6 +113,8 @@ struct ItemDefinition final {
     std::optional<std::string> weaponPath;
     std::optional<std::uint32_t> weapon;
     std::optional<std::uint32_t> stack;
+    // What one of it is worth; none: it cannot be sold.
+    std::optional<std::uint32_t> value;
     std::optional<std::string> ammoCaliber;
     // The slots inside it; empty: it is not a container.
     std::vector<EquipmentSlot> container;
@@ -135,6 +138,10 @@ struct ItemLook final {
         return a.id == b.id && a.icon == b.icon && a.color.x == b.color.x && a.color.y == b.color.y && a.color.z == b.color.z;
     }
 };
+
+// The most one item may be worth. It is the arithmetic's limit, not the play's: this times any count (32 bits) times a
+// percentage is within 64 bits.
+inline constexpr std::uint32_t kMostItemValue = 1'000'000;
 
 // The longest item id, and the longest slot name or kind, in bytes.
 inline constexpr std::size_t kMaxItemIdBytes = 64;

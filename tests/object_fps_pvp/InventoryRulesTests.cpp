@@ -86,13 +86,14 @@ std::string Text(const WeaponText& w) {
 
 // An item file, each member's text (empty: left out); by default a weapon item.
 struct ItemText {
-    std::string version = "5";
+    std::string version = "6";
     std::string id = R"("nailer_v2")";
     std::string name = R"({"line": "item.nailer_v2.name", "text": "ネイラー"})";
     std::string description = "";
     std::string slots = R"(["primary"])";
     std::string weapon = R"("nailer_v2/weapon.json")";
     std::string stack = "";
+    std::string value = "";
     std::string ammo = "";
     std::string container = "";
     std::string ground = R"({"size": [0.5, 0.1, 0.2]})";
@@ -100,7 +101,7 @@ struct ItemText {
 };
 std::string Text(const ItemText& i) {
     return Members({{"version", i.version}, {"id", i.id}, {"name", i.name}, {"description", i.description}, {"slots", i.slots}, {"weapon", i.weapon},
-                    {"stack", i.stack}, {"ammo", i.ammo}, {"container", i.container}, {"ground", i.ground}, {"look", i.look}});
+                    {"stack", i.stack}, {"value", i.value}, {"ammo", i.ammo}, {"container", i.container}, {"ground", i.ground}, {"look", i.look}});
 }
 // A { line, text } of the texts given.
 std::string Line(const std::string& line, const std::string& text) { return R"({"line": ")" + line + R"(", "text": ")" + text + R"("})"; }
@@ -345,10 +346,11 @@ TEST_CASE("PvP items: an item table that is not version 1, not a list of paths, 
 TEST_CASE("PvP items: each thing an item file may not say is refused, naming it") {
     const std::string ammo = R"({"caliber": "nail"})";
     const std::vector<std::pair<ItemText, std::string>> refused = {
-        // Version 5 only (effects declaration: use and the look's icon came in it).
+        // Version 6 only (pvp-currency declaration 3.1: value came in it).
         {ItemText{.version = "2"}, "unsupported version"},
         {ItemText{.version = "3"}, "unsupported version"},
         {ItemText{.version = "4"}, "unsupported version"},
+        {ItemText{.version = "5"}, "unsupported version"},
         {ItemText{.id = ""}, "missing member id"},
         {ItemText{.id = R"("")"}, "id is 1 to 64 bytes"},
         {ItemText{.id = Quoted(std::string(65, 'i'))}, "id is 1 to 64 bytes"},
@@ -520,7 +522,7 @@ TEST_CASE("PvP weapons and items: a file's every member reads to the bit as it d
     CHECK_MESSAGE(weapon->thirdPerson == (ThirdPersonHold{"pistol", "a.b", std::bit_cast<double>(0x3fc555559cea86f2ULL)}), "[pvp-read-kept] its hold");
     CHECK_MESSAGE((weapon->viewmodel == "viewmodel/v.json" && weapon->world == "world/c.json"), "[pvp-read-kept] its models");
 
-    const std::string named = R"({"version": 5, "id": "a_1", "name": {"line": "item.a.name", "text": "釘 A"}, "slots": ["b", "a", "b"], )";
+    const std::string named = R"({"version": 6, "id": "a_1", "name": {"line": "item.a.name", "text": "釘 A"}, "slots": ["b", "a", "b"], )";
     const std::string shaped = R"("ground": {"size": [0.1, 1e-30, 3]}, "look": {"color": [0, 0.1, 1]}})";
     ItemDefinition kept;
     kept.id = "a_1";
@@ -557,7 +559,7 @@ TEST_CASE("PvP weapons and items: a member the game has no use for is passed by 
     CHECK_MESSAGE(weapon("", "", other) == plain, "[pvp-other-member] the magazine's " << error);
 
     const auto item = [&error](const std::string& has) {
-        return ParseItem(R"({"version": 5, "id": "a", "name": {"line": "l", "text": "t"}, "slots": ["s"], )" + has + R"("ground": {"size": [1, 1, 1]}})", error);
+        return ParseItem(R"({"version": 6, "id": "a", "name": {"line": "l", "text": "t"}, "slots": ["s"], )" + has + R"("ground": {"size": [1, 1, 1]}})", error);
     };
     const auto box = item(R"("stack": 6, "ammo": {"caliber": "c"}, )");
     REQUIRE_MESSAGE(box.has_value(), error);
@@ -570,7 +572,7 @@ TEST_CASE("PvP weapons and items: a member the game has no use for is passed by 
 TEST_CASE("PvP items: how an item is taken, and its picture: read as written; each thing the file may not say is refused") {
     std::string error;
     const auto item = [](const std::string& has, const std::string& look = "") {
-        return R"({"version": 5, "id": "a", "name": {"line": "l", "text": "t"}, "slots": ["s"], )" + has + R"(, "ground": {"size": [1, 1, 1]})" + look + "}";
+        return R"({"version": 6, "id": "a", "name": {"line": "l", "text": "t"}, "slots": ["s"], )" + has + R"(, "ground": {"size": [1, 1, 1]})" + look + "}";
     };
     const auto taken = [&](const std::string& take) { return item(R"("stack": 5, "use": {"take": )" + take + "}"); };
     const auto all = ParseItem(taken(R"({"seconds": 3, "walk": 500, "hp": 20, "gives": [{"effect": "x", "seconds": 1.5}, {"effect": "y"}], "cures": ["z", "x"]})"), error);
@@ -621,6 +623,29 @@ TEST_CASE("PvP items: how an item is taken, and its picture: read as written; ea
     CHECK_FALSE_MESSAGE((*look == ItemLook{"a", ItemLook{}.color, "game.icon.b"}), "[pvp-item-icon] another picture is another look");
     CHECK_MESSAGE(ParseItemLook(item(R"("stack": 5)"), error)->icon.empty(), "[pvp-item-icon] none");
     CHECK_FALSE_MESSAGE(ParseItemLook(item(R"("stack": 5)", R"(, "look": {"icon": ""})"), error).has_value(), "[pvp-item-icon] an empty one");
+}
+
+TEST_CASE("PvP items: what one is worth: any item may say it, from 1 to a million; without it, it says none") {
+    std::string error;
+    const std::string pack = R"([{"name": "pack_1", "kind": "pack"}])";
+    for (const ItemText& kind : {ItemText{}, ItemText{.weapon = "", .stack = "60", .ammo = R"({"caliber": "nail"})"}, ItemText{.weapon = "", .container = pack}, ItemText{.weapon = ""}}) {
+        for (const std::uint32_t worth : {1U, 1'000'000U}) {
+            ItemText text = kind;
+            text.value = std::to_string(worth);
+            const auto item = ParseItem(Text(text), error);
+            REQUIRE_MESSAGE(item.has_value(), "[pvp-item-value] " << error);
+            CHECK_MESSAGE(item->value == worth, "[pvp-item-value] " << Text(text));
+        }
+        const auto none = ParseItem(Text(kind), error);
+        REQUIRE_MESSAGE(none.has_value(), error);
+        CHECK_MESSAGE(!none->value.has_value(), "[pvp-item-value] none said");
+        for (const char* wrong : {"0", "-1", "1000001", "4294967297", "1.5", "\"100\"", "null"}) {
+            ItemText text = kind;
+            text.value = wrong;
+            CHECK_MESSAGE(!ParseItem(Text(text), error).has_value(), "[pvp-item-value] " << Text(text));
+            CHECK_MESSAGE(error.find("value") != std::string::npos, "[pvp-item-value] " << wrong << ": " << error);
+        }
+    }
 }
 
 TEST_CASE("PvP items: a line id with two texts among the items' names and descriptions is found") {

@@ -313,6 +313,12 @@ TEST_CASE("world: the rules digest follows each rule value: the movement, damage
         CHECK_MESSAGE(PW::ItemDigest(changed) != before.at(0), "[pvp-item-digest] its own change");
         CHECK_MESSAGE(PW::ItemDigest(shipped.items.at(1)) == before.at(1), "[pvp-item-digest] another's stays");
         CHECK_MESSAGE(before.at(0) != before.at(1), "[pvp-item-digest] two items, two digests");
+        const auto worth = [&](const std::optional<std::uint32_t> value) {
+            sim::ItemDefinition item = shipped.items.at(1);
+            item.value = value;
+            return PW::ItemDigest(item);
+        };
+        CHECK_MESSAGE((std::set<std::uint64_t>{worth(std::nullopt), worth(1), worth(2)}.size() == 3U), "[pvp-item-digest] what one is worth, and whether it says it");
         // Every value of how it is taken.
         const auto taken = [&](const auto& change) {
             sim::ItemDefinition item = shipped.items.at(1);

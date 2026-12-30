@@ -38,7 +38,7 @@ constexpr std::string_view kManifest = R"({
       "source": "items/items.item_db.json",
       "outputs": {
         "list": { "id": "object_fps_pvp.items", "path": "items/items.json", "format": "object_fps_pvp.items", "version": 1 },
-        "item": { "id": "object_fps_pvp.item.{id}", "path": "items/{id}/item.json", "format": "object_fps_pvp.item", "version": 5 }
+        "item": { "id": "object_fps_pvp.item.{id}", "path": "items/{id}/item.json", "format": "object_fps_pvp.item", "version": 6 }
       },
       "params": { "weapons": "weapons/weapons.json", "character": "characters/player/character.json" }
     }

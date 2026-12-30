@@ -59,7 +59,7 @@ assets/object_fps_pvp/
 ├── controls/controls.json                  Client 的操作設定（version 2：長按 F 收槍的秒數；長按 E 撿起地上背包的秒數、過多久才畫圈、等 Match 回覆多久、結果顯示多久）
 ├── items/
 │   ├── items.json                          物品定義表：列出每件的 item.json（路徑相對 items/，依路徑載入）
-│   └── <item>/item.json                    一件物品的定義：id、能放的格、武器、堆疊、彈種
+│   └── <item>/item.json                    一件物品的定義：id、能放的格、武器、堆疊、價值、彈種
 ├── loot/                                   戰利品表：loot.json 依序列出每張表的檔（表只能引用列在它前面的表）；
 │                                           training_supply.json〔訓練圖的補給〕、crate_common.json〔普通箱〕、crate_weapon.json〔武器箱〕、
 │                                           它們引用的 nailer_kit.json、rifle_kit.json、gun_kit.json〔一把槍和它的子彈〕
