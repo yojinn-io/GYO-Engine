@@ -10439,6 +10439,39 @@ TEST_CASE("client: monsters: the mood the Match says one is in sounds as it come
     CHECK_MESSAGE(SoundsSubmitted(*setup.client) == before + 3U, "[mv-client-steps] a stride of a metre");
 }
 
+TEST_CASE("client: monsters: a mood sounds again and again while it lasts, not beyond its reach, and never once the monster fell") {
+    setupPresentation = [](PC::PresentationContent& presentation) {
+        presentation.sound.cues = {};
+        object_fps_pvp::present::MonsterCues cues;
+        // The own player stands 3 m from it.
+        const object_fps_pvp::present::SoundSettings::Cue close{.clip = "object_fps_pvp.audio.monster_step", .volume = 1.0F, .maximumDistance = 1.5F},
+            wide{.clip = "object_fps_pvp.audio.monster_step", .volume = 1.0F, .maximumDistance = 20.0F};
+        cues.moods["calm"].again = object_fps_pvp::present::MonsterCues::Again{close, 0.5, 0.5};
+        cues.moods["hunt"].again = object_fps_pvp::present::MonsterCues::Again{wide, 0.5, 0.5};
+        presentation.monsterCues["hooded_spirit"] = cues;
+    };
+    MonsterSetup game;
+    setupPresentation = nullptr;
+    Setup& setup = game.setup;
+    const auto sounded = [&](const int frames) {
+        const std::uint64_t before = SoundsSubmitted(*setup.client);
+        setup.Frames(frames);
+        return SoundsSubmitted(*setup.client) - before;
+    };
+    game.Match().Insert(game.monster, PW::MonsterMood{1});
+    setup.Frames(20);
+    CHECK_MESSAGE(sounded(128) == 0U, "[mv-client-reach] too far to be heard");
+    game.Match().Insert(game.monster, PW::MonsterMood{2});
+    setup.Frames(20);
+    const std::uint64_t heard = sounded(128);
+    CHECK_MESSAGE((heard >= 3U && heard <= 4U), "[mv-client-again] two seconds of every half a second: " << heard);
+    game.Match().GetMut<PW::MonsterHealth>(game.monster)->hp = 0;
+    game.Match().GetMut<PW::MonsterHealth>(game.monster)->deathTick = TickOf(game.Match());
+    setup.Frames(20);
+    REQUIRE(setup.Client().Get<PW::MonsterHealth>(game.monster) != nullptr);
+    CHECK_MESSAGE(sounded(64) == 0U, "[mv-client-fell]");
+}
+
 TEST_CASE("client: monsters: walked against over latency, one that stands in the way stops the own player as the Match does, without a pull back") {
     for (const float yaw : {0.0F, 0.12F}) {
         CAPTURE(yaw);

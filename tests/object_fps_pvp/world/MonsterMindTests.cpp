@@ -306,8 +306,9 @@ TEST_CASE("world: minds: a monster's mood is what its brain says of what it does
     match.Run(static_cast<int>(Ticks(1.0)));
     CHECK_MESSAGE(mood() == number("hunt"), "[mv-mood]");
     CHECK_MESSAGE(written() == before + 1U, "[mv-mood-once] " << written() - before);
+    // (A second out of sight, and the thought after it.)
     match.World().GetMut<PW::PlayerBody>(player)->feet = kAway;
-    match.Run(static_cast<int>(Ticks(1.0)));
+    match.Run(static_cast<int>(Ticks(1.2)));
     CHECK_MESSAGE(mood() == number("search"), "[mv-mood]");
     CHECK_MESSAGE(written() == before + 2U, "[mv-mood-once] " << written() - before);
 }

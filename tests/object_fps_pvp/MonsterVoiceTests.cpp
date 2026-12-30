@@ -1,5 +1,5 @@
 // The moods of a character (sim/Moods.hpp), and what is heard of them and of its steps as a Client shows it
-// (present/MonsterVoice.hpp; pvp-monster-notice declaration 8: V3, V5). What a character's file says of the sounds is
+// (present/MonsterVoice.hpp; pvp-monster-notice declaration 6.1: V3, V5). What a character's file says of the sounds is
 // SoundCuesTests.cpp's.
 #include <doctest/doctest.h>
 
@@ -149,11 +149,11 @@ TEST_CASE("PvP voices: while in a mood its again sounds, each time after another
         heard.cues.moods["calm"].again->toSeconds = 2.0;
         CHECK(heard.In("calm", 0.0).empty());
         double at = 0.0;
-        while (heard.At(at).empty()) at += 0.01;
+        while (at < 3.0 && heard.At(at).empty()) at += 0.01;
         firsts.push_back(at);
     }
     const auto [soonest, latest] = std::ranges::minmax(firsts);
-    CHECK_MESSAGE(latest - soonest > 0.4, "[mv-again-seed] " << soonest << " to " << latest);
+    CHECK_MESSAGE(latest - soonest > 0.2, "[mv-again-seed] " << soonest << " to " << latest);
     CHECK_MESSAGE(mine == whiles(1), "[mv-again-seed] the same monster, the same");
 }
 

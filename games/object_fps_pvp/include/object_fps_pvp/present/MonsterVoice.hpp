@@ -49,7 +49,7 @@ private:
     double againAt_ = 0.0;
     // When each mood's enter last sounded.
     std::map<std::string, double, std::less<>> entered_;
-    FootstepTracker steps_;
+    StrideTracker strides_;
 };
 
 } // namespace object_fps_pvp::present

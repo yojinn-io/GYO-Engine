@@ -46,8 +46,7 @@ std::vector<const SoundSettings::Cue*> MonsterVoiceWatch::Observe(const MonsterC
     }
     if (cues.footsteps && farthestStep) {
         // (It is told of no ground under it: falling it hardly moves over the ground, and is silent.)
-        const SoundSettings::Footsteps stride{.strideDistance = cues.footsteps->strideMetres, .teleportDistance = *farthestStep};
-        if (steps_.Observe(look.feet, true, false, 0, stride) == FootstepTracker::Step::Footstep) heard.push_back(&cues.footsteps->cue);
+        if (strides_.Walk(look.feet, cues.footsteps->strideMetres, *farthestStep)) heard.push_back(&cues.footsteps->cue);
     }
     return heard;
 }
