@@ -37,13 +37,13 @@ constexpr PW::CharacterKindId kCube{0}, kPlayer{1}, kPost{2};
 constexpr PW::CharacterKindId kUnknown{200};
 
 // A low cube without a model that walks slowly, and a post that does not move.
-const std::string kCubeCharacter = R"({"version": 12,
+const std::string kCubeCharacter = R"({"version": 13,
     "body": {"height": 0.8, "radius": 0.4, "eye_height": 0.5},
     "movement": {"mode": "walk", "movement_speed": 1, "turn_degrees_per_second": 90},
     "health": {"maximum_hp": 60, "parts": [{"name": "shell", "permille": 200}, {"name": "core", "permille": 1500, "maximum_hp": 20}]},
     "equipment_slots": [{"name": "maw", "kind": "weapon"}, {"name": "belly", "kind": "pocket"}],
     "remains_seconds": 3, "blocks": {"shell": [0.5, 0.5, 0.5], "core": [1, 0, 0]}})";
-const std::string kPostCharacter = R"({"version": 12, "body": {"height": 2, "radius": 0.3, "eye_height": 1.8},
+const std::string kPostCharacter = R"({"version": 13, "body": {"height": 2, "radius": 0.3, "eye_height": 1.8},
     "health": {"maximum_hp": 10, "parts": [{"name": "wood", "permille": 1000}]}, "remains_seconds": 0.5, "blocks": {"wood": [0, 1, 0]}})";
 const std::string kCubeHits = R"({"version": 2, "label_part": "core", "shapes": [
     {"part": "shell", "kind": "box", "offset": [0, 0.2, 0], "half": [0.4, 0.2, 0.4]},
@@ -364,6 +364,35 @@ TEST_CASE("world: kinds: the characters' digest follows every kind's values of p
     CHECK_MESSAGE(armed([](sim::MeleeAttack& a) { a.windupSeconds += 0.1; }) != slams, "[ms-digest]");
     CHECK_MESSAGE(armed([](sim::MeleeAttack& a) { a.recoverySeconds += 0.1; }) != slams, "[ms-digest]");
     CHECK_MESSAGE(armed([](sim::MeleeAttack& a) { a.cooldownSeconds += 0.1; }) != slams, "[ms-digest]");
+    const auto landing = [&](const auto& change) {
+        return armed([&](sim::MeleeAttack& a) {
+            a.shape = sim::AttackShape::Circle;
+            a.landings = 1;
+            a.moves = {sim::PartMove{.part = sim::HitPart{1}, .landing = 0, .offset = {0.0F, 1.0F, 0.0F}, .aboveMetres = 3.0F, .dropSeconds = 0.2, .returnSeconds = 0.3}};
+            a.exposes = sim::Exposure{sim::HitPart{1}, 0.5};
+            change(a);
+        });
+    };
+    const std::uint64_t lands = landing([](sim::MeleeAttack&) {});
+    CHECK_MESSAGE(lands != slams, "[pb-digest]");
+    CHECK_MESSAGE(landing([](sim::MeleeAttack& a) { a.shape = sim::AttackShape::Box; }) != lands, "[pb-digest] shape");
+    CHECK_MESSAGE(landing([](sim::MeleeAttack& a) { a.radiusMetres += 0.1F; }) != lands, "[pb-digest] radius");
+    CHECK_MESSAGE(landing([](sim::MeleeAttack& a) { a.widthMetres += 0.1F; }) != lands, "[pb-digest] width");
+    CHECK_MESSAGE(landing([](sim::MeleeAttack& a) { a.heightMetres += 0.1F; }) != lands, "[pb-digest] height");
+    CHECK_MESSAGE(landing([](sim::MeleeAttack& a) { a.aim = sim::AttackAim::Turns; }) != lands, "[pb-digest] aim");
+    CHECK_MESSAGE(landing([](sim::MeleeAttack& a) { a.landings = 2; }) != lands, "[pb-digest] landings");
+    CHECK_MESSAGE(landing([](sim::MeleeAttack& a) { a.moves.clear(); }) != lands, "[pb-digest] moves");
+    CHECK_MESSAGE(landing([](sim::MeleeAttack& a) { a.moves.front().part = sim::HitPart{2}; }) != lands, "[pb-digest] which part moves");
+    CHECK_MESSAGE(landing([](sim::MeleeAttack& a) { a.moves.front().landing = 1; }) != lands, "[pb-digest] to which landing");
+    CHECK_MESSAGE(landing([](sim::MeleeAttack& a) { a.moves.front().offset.x += 0.1F; }) != lands, "[pb-digest] offset");
+    CHECK_MESSAGE(landing([](sim::MeleeAttack& a) { a.moves.front().offset.y += 0.1F; }) != lands, "[pb-digest] offset");
+    CHECK_MESSAGE(landing([](sim::MeleeAttack& a) { a.moves.front().offset.z += 0.1F; }) != lands, "[pb-digest] offset");
+    CHECK_MESSAGE(landing([](sim::MeleeAttack& a) { a.moves.front().aboveMetres += 0.1F; }) != lands, "[pb-digest] above");
+    CHECK_MESSAGE(landing([](sim::MeleeAttack& a) { a.moves.front().dropSeconds += 0.1; }) != lands, "[pb-digest] drop");
+    CHECK_MESSAGE(landing([](sim::MeleeAttack& a) { a.moves.front().returnSeconds += 0.1; }) != lands, "[pb-digest] return");
+    CHECK_MESSAGE(landing([](sim::MeleeAttack& a) { a.exposes.reset(); }) != lands, "[pb-digest] exposes");
+    CHECK_MESSAGE(landing([](sim::MeleeAttack& a) { a.exposes->part = sim::HitPart{2}; }) != lands, "[pb-digest] exposes which");
+    CHECK_MESSAGE(landing([](sim::MeleeAttack& a) { a.exposes->seconds += 0.1; }) != lands, "[pb-digest] exposes how long");
     CHECK_MESSAGE(cube([](auto& k) { *k.remainsSeconds += 1.0; }) != base, "[mb-digest-kind] how long it lies dead");
     CHECK_MESSAGE(cube([](auto& k) { k.remainsSeconds.reset(); }) != base, "[mb-digest-kind] whether it goes");
     CHECK_MESSAGE(cube([](auto& k) { k.corpseSlots = 6; }) != base, "[ml-digest-kind] its corpse's slots");

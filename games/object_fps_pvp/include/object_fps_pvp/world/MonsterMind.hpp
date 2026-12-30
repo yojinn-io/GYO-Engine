@@ -45,6 +45,8 @@ struct MonsterBrain final {
     bool hurt = false;
     // The first tick each of its kind's attacks may begin again, in their order.
     std::vector<std::uint64_t> attackReady{};
+    // Whom the last landing by turns went to (sim::AttackAim::Turns; 0: nobody yet).
+    K::EntityId lastAimed = 0;
 };
 void HashValue(K::Hasher& h, const MonsterBrain& v);
 
