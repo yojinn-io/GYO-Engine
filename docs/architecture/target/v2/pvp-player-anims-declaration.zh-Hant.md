@@ -269,7 +269,7 @@
 - **Match 要多讀槍的模型節點**，不讀網格。`grip`、`grip_l` 會影響左臂的命中，所以要算進內容 digest（`src/world/ContentHash.cpp`）。
 - 槍沒有 `grip_l` 就不跑，不拒收。
 - **釘槍沒有 `grip_l`，不跑 IK**（C 暫定時），左手照動作檔（第 3.1 節）。包在右手外側、又用 IK 的那版左手腕會折到 132 度，使用者暫時改選舊的上半身。
-  - 用的模型是工作單 1 的 `Nailer_TPS.fbx`（`order-1-guns/out/`，雜湊開頭 `a85e82135bca`）。`order-5-nailer/` 裡的兩個作廢。
+  - 用的模型是 `Nailer_TPS.fbx`，**待重出**：審核卡查到 `grip` 的位置不對，食指掉到扳機最下端（2026-12-31）。只換檔，程式和做法不變。先前的 `order-1-guns/out/`（雜湊開頭 `a85e82135bca`）與 `order-5-nailer/` 裡的兩個都不要用。
   - 產線卡會再試一次加 `grip_l`，讓左手少陷進槍底。做得到就換這個模型檔，並在 `presentation` 檔把釘槍加進要用左手 IK 的握法，程式不用改。這張卡不等它。
 - **公開版不跑**。UAL 的步槍姿勢其實是手槍，兩手往前伸直，左手要伸到臂長的 161～167% 才碰得到護木，手臂會打直停在空中。所以由 `presentation` 檔寫哪些握法要用左手 IK，公開的那一份不寫。
 
@@ -504,12 +504,13 @@
 | M1 | PRP 49 段帶 `weapon_r` | 審核卡已驗收 | `-clips` |
 | M2 | 步槍「往上看、往下看」各一段（第 3.4 節，Q2） | 初稿已出（`build/evidence/model-production/order-5-aim/`），角度都對；往下的照第 3.4 節的提案重做好了，是候選，等使用者選 | `-clips` |
 | M3 | （取消。蹲走的動作不改，Q3） | — | — |
-| M4 | `Patchwood_AK_TPS` 加 `grip_l`、`Player_V20` 加 `weapon_l`（都是公開的模型檔） | 審核卡已驗收 | `-hands` |
+| M4 | `Patchwood_AK_TPS` 加 `grip_l`、`Player_V20` 加 `weapon_l`（都是公開的模型檔） | `Player_V20` 已驗收；AK 的 `grip` 可能再往下移，最多 15 公釐，等審核卡定 | `-hands` |
 | M5 | `PRP_Jump_Up` 剪掉離地前的部分（第 3.6 節） | 核准後 | `-clips` |
 | M6 | 釘槍加 `grip_l`：C 時不用；選 A 才要 | 等使用者看短片 | 選 A 時擋 `-clips` |
 | M7 | 步槍的換彈一段 `prp_rifle_reload`，從 UAL `Pistol_Reload` 做（第 3.4 節）。帶 `weapon_r`；`magazine_in` 的時刻照原片段 | 已請產線卡做候選，和短片一起給使用者看 | `-clips` |
 
 - 已驗收的檔在主 checkout 的 `build/evidence/model-production/order-4-hold/out/`，雜湊在共用筆記夾的 `accepted-hold-and-monsters.sha256.txt`。它們要 `-files` 合併後才能用，還沒有用 Engine 載入過。
+- **槍的 `grip` 一改，要重量兩樣**：蹲姿往下看 58 度時槍口離地（現在只有 1.3～1.9 公分）、左手搆不搆得到護木與左手腕的角度。釘槍另外重量左手陷進槍多少（第 3.1 節的 23 公釐是舊檔量的）。
 - M2 的規格在共用筆記夾的 `player-anims-work-order-aim.zh-Hant.md`：從 `prp_rifle_aim_idle_loop` 的第 0 格算，檔名是 `prp_rifle_aim_up`／`_down`。裡面手槍的部分已有初稿，選 A 才繼續。
 - 驗收：M2 槍口全仰 85.08 度、全俯 87.30 度（步槍若選了第 3.4 節的提案就改 58 度），和目標方向的夾角 1 度以內，兩掌距離和瞄準待機差 1 公分以內。M2、M5 也要帶同樣的 `weapon_r`，從 Blender 匯出時簡化設成 0，不然 `weapon_r` 會消失。每一件都出圖給使用者看。
 
