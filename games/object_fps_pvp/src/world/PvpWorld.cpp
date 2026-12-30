@@ -11,6 +11,7 @@
 #include "object_fps_pvp/world/Brains.hpp"
 #include "object_fps_pvp/world/MonsterLoot.hpp"
 #include "object_fps_pvp/world/MonsterMind.hpp"
+#include "object_fps_pvp/world/MonsterRoute.hpp"
 #include "object_fps_pvp/world/MonsterStrike.hpp"
 #include "object_fps_pvp/world/Monsters.hpp"
 #include "object_fps_pvp/world/Pickups.hpp"
@@ -20,7 +21,6 @@
 #include "object_fps_pvp/world/RoundReport.hpp"
 #include "object_fps_pvp/world/Search.hpp"
 #include "object_fps_pvp/world/Sight.hpp"
-#include "object_fps_pvp/world/Switches.hpp"
 #include "object_fps_pvp/world/UseItems.hpp"
 #include "object_fps_pvp/world/WalkBody.hpp"
 #include "object_fps_pvp/world/WalkableGround.hpp"
@@ -393,8 +393,8 @@ N::InputOptions<PlayerInput> InputOptions() {
                          return number(v.forward) && number(v.right) && number(v.yaw) && number(v.pitch) &&
                                 r.Value(v.present) && r.Value(v.presses) && r.Value(v.holds) && r.Value(v.select);
                      },
-                     // 5: presses says PickUp and StopSearch too.
-                     5};
+                     // 6: presses says QuickUse too.
+                     6};
     // A held input is the last one with its presses and its change of weapons taken out: each acts once (C-IN3); its
     // holds are kept.
     options.held = [](PlayerInput& v) { v.ClearPresses(); };
@@ -825,10 +825,12 @@ K::SystemResult ApplyEffects(K::Query<K::Read<CharacterKindId>, K::Write<PlayerC
 }
 
 // The Match (and a Local World): a stack a reload or a use emptied is removed in the same step (a Client's prediction
-// keeps it at 0 until the Match's removal reaches it).
-K::SystemResult RemoveEmptyStacks(K::Query<K::Read<Stack>> stacks, K::Despawn despawn) {
+// keeps it at 0 until the Match's removal reaches it), and told of (StackUsedUp).
+K::SystemResult RemoveEmptyStacks(K::Query<K::Read<Stack>> stacks, ItemQuery items, K::Despawn despawn, K::MessageWriter<StackUsedUp> usedUp) {
     stacks.ForEach([&](const K::EntityId id, const Stack& stack) {
-        if (stack.count == 0) despawn.Entity(id);
+        if (stack.count != 0) return;
+        if (const ItemIn* in = items.Get<ItemIn>(id)) usedUp.Send(StackUsedUp{in->holder, in->slot, items.Get<Item>(id)->definition});
+        despawn.Entity(id);
     });
     return {};
 }
@@ -2675,7 +2677,7 @@ bool ReadArenas(ContentReading& reading, std::vector<std::string>& list, GameCon
 }
 
 // The characters, and what the arenas and the weapons owe them. False: the reading stopped.
-bool ReadCharacters(ContentReading& reading, const std::vector<std::string>& list, GameContent& content) {
+bool ReadCharacters(ContentReading& reading, const std::vector<std::string>& list, GameContent& content, sim::LineTexts& lines) {
     const std::string& root = reading.Root();
     data::FileRefusal refusal;
     auto characters = character::LoadCharacters(root, content.weapons, refusal);
@@ -2684,6 +2686,13 @@ bool ReadCharacters(ContentReading& reading, const std::vector<std::string>& lis
         return reading.Stop();
     }
     content.characters = std::move(*characters);
+    for (const character::CharacterDefinition& kind : content.characters.kinds) {
+        if (!kind.corpseName) continue;
+        if (auto wrong = lines.Add(kind.corpseName->line, kind.corpseName->text, "corpse_name")) {
+            reading.Refuse("characters/" + kind.name + "/character.json", std::move(*wrong));
+            return reading.Stop();
+        }
+    }
     // Every spawn leaves room for the players' body to the arena's bounds.
     for (std::size_t a = 0; a < content.arenas.size(); ++a) {
         const sim::ArenaContent& arena = content.arenas[a];
@@ -2758,12 +2767,12 @@ void ReadScenes(ContentReading& reading, const std::vector<std::string>& list, c
     }
 }
 
-// Everything a World is made with. merchants: read too, though no World needs them. False: the reading stopped.
-bool ReadAll(ContentReading& reading, const bool merchants, std::vector<std::string>& list, GameContent& content) {
+// Everything a World is made with. withClientContent: the merchants and the quests too, which the Client alone reads. False: the reading stopped.
+bool ReadAll(ContentReading& reading, const bool withClientContent, std::vector<std::string>& list, GameContent& content) {
     // The arenas first: they name the scenes. The weapons before the characters: each weapon's third_person names an
     // equipment of the players' profile.
     sim::LineTexts lines;
-    if (!ReadArenas(reading, list, content) || !ReadWeapons(reading, content) || !ReadCharacters(reading, list, content) ||
+    if (!ReadArenas(reading, list, content) || !ReadWeapons(reading, content) || !ReadCharacters(reading, list, content, lines) ||
         !ReadEffects(reading, content.effects, lines) || !ReadItems(reading, content.characters.Player(), content, lines)) {
         return false;
     }
@@ -2771,7 +2780,10 @@ bool ReadAll(ContentReading& reading, const bool merchants, std::vector<std::str
     const ItemTables items{content.weapons, content.items};
     LootTablesRead loot = ReadLootTables(reading, items);
     content.loot = std::move(loot.tables);
-    if (merchants) (void)ReadMerchants(reading, items, lines);
+    if (withClientContent) {
+        (void)ReadMerchants(reading, items, lines);
+        (void)ReadQuests(reading, items, lines);
+    }
     std::string error;
     auto brains = LoadBrains(root, error);
     if (!brains) return reading.Stop(error);
@@ -2789,11 +2801,11 @@ bool ReadAll(ContentReading& reading, const bool merchants, std::vector<std::str
     return true;
 }
 
-ContentRead ReadContent(ContentReading&& reading, const std::vector<SceneKind>& kinds, const bool merchants) {
+ContentRead ReadContent(ContentReading&& reading, const std::vector<SceneKind>& kinds, const bool withClientContent) {
     GameContent content;
     content.kinds = kinds;
     std::vector<std::string> list;
-    (void)ReadAll(reading, merchants, list, content);
+    (void)ReadAll(reading, withClientContent, list, content);
     std::optional<std::set<std::string>> scenes;
     if (!list.empty() && content.arenas.size() == list.size()) {
         scenes.emplace();
@@ -3056,7 +3068,10 @@ void BuildWorld(O::WorldSetup& setup, const WorldOptions& options, const WorldEn
     r.AddSystem<&SwitchWeapons>(FixedSystem(std::string(SwitchWeaponsSystem::kName), update, {MovePlayersSystem{}}, false));
     r.AddSystem<&UseWeapons>(FixedSystem(std::string(UseWeaponsSystem::kName), update, {SwitchWeaponsSystem{}}, false));
     r.AddSystem<&ApplyEffects>(FixedSystem(std::string(ApplyEffectsSystem::kName), update, {UseItemsSystem{}}, false));
-    r.AddSystem<&RemoveEmptyStacks>(FixedSystem("RemoveEmptyStacks", update, {ApplyEffectsSystem{}}, networked));
+    // It writes a decision message, which does not roll back (as JudgeShots below).
+    K::SystemOptions removeEmpty = FixedSystem("RemoveEmptyStacks", update, {ApplyEffectsSystem{}}, networked);
+    R::RollbackEntry(setup).SkipDuringResimulation(removeEmpty);
+    r.AddSystem<&RemoveEmptyStacks>(std::move(removeEmpty));
     r.AddSystem<&AnimatePlayers>(FixedSystem(std::string(AnimatePlayersSystem::kName), postUpdate, {}, networked));
     // Both write decision data that does not roll back (PartHealth, MonsterHealth): never resimulated.
     K::SystemOptions judge = FixedSystem(std::string(JudgeShotsSystem::kName), postUpdate, {AnimatePlayersSystem{}}, networked);
@@ -3202,15 +3217,20 @@ void BuildWorld(O::WorldSetup& setup, const WorldOptions& options, const WorldEn
     RegisterMonsterStrikes(setup);
     RegisterMonsterMinds(setup);
     RegisterMonsterLoot(setup);
-    // What the scene's things are bound to and the switches, after every other registration.
+    // What the scene's things are bound to and what is on or off, after every other registration.
     RegisterBindings(setup);
-    RegisterSwitches(setup);
+    RegisterOnOff(setup);
     // The effects on the bodies (pvp-effects-round1 declaration 4.1), after all of the above: every authority number and
     // wire id before them stays. A Client predicts its own player's, so they roll back.
     A::AuthorityEntry(setup).Component<BodyEffects>("BodyEffects");
     if (networked) N::NetEntry(setup).Replicate<BodyEffects>("BodyEffects", BodyEffectsCodec(), {.privateComponent = true});
     // Using an item, after the effects its items give.
     RegisterUseItems(setup);
+    // A stack used up (written by the authority's RemoveEmptyStacks, read by its MoveItems), after the use of items: every
+    // authority number before it stays.
+    A::AuthorityEntry(setup).Message<StackUsedUp>("StackUsedUp");
+    // The monsters' ways, last: every authority number before them stays.
+    RegisterMonsterRoutes(setup);
 
     setup.Prepare([options, end](K::World& world) -> Base::Result<void, O::OrchestrationError> {
         const sim::ArenaContent& arena = options.content->arenas[options.arena];

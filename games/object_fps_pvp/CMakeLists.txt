@@ -129,16 +129,20 @@ gyo_game_add_library(world OUT_TARGET object_fps_pvp_world
     src/world/ItemTree.cpp
     src/world/Loot.cpp
     src/world/Merchants.cpp
+    src/world/Quests.cpp
     src/world/DropPlace.cpp
     src/world/LootChests.cpp
     src/world/Brains.cpp
+    src/world/MonsterCrowd.cpp
     src/world/MonsterLoot.cpp
     src/world/MonsterMind.cpp
+    src/world/MonsterRoute.cpp
     src/world/MonsterSpawns.cpp
     src/world/MonsterStrike.cpp
     src/world/MonsterParts.cpp
     src/world/Monsters.cpp
     src/world/MoveItems.cpp
+    src/world/OnOff.cpp
     src/world/WearItems.cpp
     src/world/Search.cpp
     src/world/ItemRequests.cpp
@@ -158,7 +162,6 @@ gyo_game_add_library(world OUT_TARGET object_fps_pvp_world
     src/world/Scene.cpp
     src/world/SceneBindings.cpp
     src/world/Sight.cpp
-    src/world/Switches.cpp
     src/world/WalkBody.cpp
     src/world/WalkableGround.cpp)
 # The rule layers and the team rule files are read with the game's JSON helpers (src/data/JsonFields.hpp, in the logic library).

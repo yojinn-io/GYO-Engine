@@ -99,8 +99,8 @@ TEST_CASE("client: merchants: every shipped merchant reads; a merchant file read
     const PC::Merchant& merchant = merchants.merchants.front();
     CHECK_MESSAGE(merchant.id == "outfitter", "[mc-load-read]");
     CHECK_MESSAGE(merchant.name == "店の人", "[mc-load-read]");
-    CHECK_MESSAGE(merchant.greeting == (PC::MerchantLine{"own.greeting", "いらっしゃい。"}), "[mc-load-read] the greeting");
-    CHECK_MESSAGE(merchant.noRoom == (PC::MerchantLine{"own.no_room", "もう持てません。"}), "[mc-load-read] no_room");
+    CHECK_MESSAGE(merchant.greeting == (object_fps_pvp::sim::ItemLine{"own.greeting", "いらっしゃい。"}), "[mc-load-read] the greeting");
+    CHECK_MESSAGE(merchant.noRoom == (object_fps_pvp::sim::ItemLine{"own.no_room", "もう持てません。"}), "[mc-load-read] no_room");
     REQUIRE_MESSAGE(merchant.offers.size() == 2, "[mc-load-read]");
     const PC::MerchantOffer& kit = merchant.offers[0];
     CHECK_MESSAGE((kit.id == "kit" && kit.name == "Kit"), "[mc-load-read]");
@@ -196,6 +196,11 @@ TEST_CASE("client: merchants: a file that may not be read is not, its error nami
         folder.Write("a/merchant.json", MerchantText("outfitter", R"({"line": "item.nail_ammo.name", "text": "hello"})"));
         const std::string error = folder.Load("a/merchant.json: the line 'item.nail_ammo.name' has another text");
         CHECK_MESSAGE(error.find("merchants.json: ") == std::string::npos, "[mc-load-errors] ", error);
+    }
+    SUBCASE("a line id with another text in a character's corpse_name") {
+        folder.Write("merchants.json", R"({"version": 1, "merchants": ["a/merchant.json"]})");
+        folder.Write("a/merchant.json", MerchantText("outfitter", R"({"line": "character.player.corpse_name", "text": "hello"})"));
+        CHECK_MESSAGE(!folder.Load("a/merchant.json: the line 'character.player.corpse_name' has another text").empty(), "[ml-corpse-name-line] a merchant's");
     }
     SUBCASE("two merchants of one id") {
         folder.Write("merchants.json", R"({"version": 1, "merchants": ["a/merchant.json", "b/merchant.json"]})");

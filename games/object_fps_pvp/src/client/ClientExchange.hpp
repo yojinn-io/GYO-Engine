@@ -14,6 +14,7 @@
 #include "object_fps_pvp/world/ItemRequests.hpp"
 #include "object_fps_pvp/world/MonsterStrike.hpp"
 #include "object_fps_pvp/world/Monsters.hpp"
+#include "object_fps_pvp/world/OnOff.hpp"
 #include "object_fps_pvp/world/PvpWorld.hpp"
 #include "object_fps_pvp/world/Targets.hpp"
 
@@ -85,7 +86,7 @@ struct PlayerSnapshot final {
 struct DoorSnapshot final {
     K::EntityId id = 0;
     PW::DoorShape shape;
-    std::optional<PW::DoorState> state;  // none: the Sim World has none now (taken off while the Match hides it)
+    std::optional<PW::OnOffState> state;  // none: the Sim World has none now (taken off while the Match hides it)
 };
 // A target of the scene as the Sim World has it (overhead-ui declaration 3.5, as the doors): its shape, and its state
 // while the Match sends it (none: the Sim World has none, or the Match is not sending it now).

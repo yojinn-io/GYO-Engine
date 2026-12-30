@@ -13,6 +13,7 @@
 #include "object_fps_pvp/sim/WeaponRules.hpp"
 #include "object_fps_pvp/world/Loot.hpp"
 #include "object_fps_pvp/world/Merchants.hpp"
+#include "object_fps_pvp/world/Quests.hpp"
 #include "object_fps_pvp/world/Scene.hpp"
 
 #include "engine/json/Document.hpp"
@@ -593,6 +594,10 @@ TEST_CASE("world: description: what it says a file of the content may be is what
         {"merchants", {1, {}, {}, [&](const std::string& text, std::string& error) {
              return PW::ParseMerchant(text, tables.Named().items, error).has_value();
          }}},
+        // Two objectives here ask for the first item, so the game refuses both whatever else they are: the case below tries one.
+        {"quests", {1, {}, {}, [&](const std::string& text, std::string& error) {
+             return PW::ParseQuest(text, tables.Named().items, error).has_value();
+         }, "' twice"}},
     };
     for (const Json::ObjectView& record : Records()) {
         const std::string name = Text(record, "name");
@@ -609,6 +614,22 @@ TEST_CASE("world: description: what it says a file of the content may be is what
                                                                           << std::string(tried.taken || other ? "taken" : "refused") << "; the game: " << (taken ? std::string("taken") : error));
         }
     }
+}
+
+TEST_CASE("world: description: what one objective of a quest may be is what the game takes") {
+    const OwnTables tables = ListedTables();
+    const Json::ObjectView objectives = Field(FieldsOfRecord("quests"), "objectives");
+    std::size_t taken = 0;
+    std::size_t refused = 0;
+    for (const Tried& tried : ValuesOf(Object(The(objectives, "of")), {})) {
+        const std::string text = R"({"version": 1, "id": "a", "name": {"line": "a", "text": "a"}, "text": {"line": "b", "text": "b"}, "after": [], "objectives": [)" +
+                                 tried.value + R"(], "reward": {"items": [{"item": "case_file"}]}})";
+        std::string error;
+        const bool read = PW::ParseQuest(text, tables.Named().items, error).has_value();
+        CHECK_MESSAGE(read == tried.taken, "[pvp-quest-objective] " << tried.value << ": " << (read ? std::string("taken") : error));
+        ++(tried.taken ? taken : refused);
+    }
+    CHECK_MESSAGE((taken > 2U && refused > 2U), "[pvp-quest-objective] both sides are tried");
 }
 
 TEST_CASE("world: description: a new file goes, and is registered, where the shipped ones of its kind are") {
@@ -780,6 +801,7 @@ TEST_CASE("world: description: what a kind sends and what it can be asked are th
         for (const PW::KindAction& action : played.actions) actions.push_back(action.name + (action.usedOnly ? " (used only)" : ""));
         CHECK_MESSAGE(told("events") == events, "[pvp-description-connections] the events of " << played.name);
         CHECK_MESSAGE(told("actions") == actions, "[pvp-description-connections] the actions of " << played.name);
+        CHECK_MESSAGE(Says(kind, "state") == played.onOff, "[pvp-description-connections] whether it is on or off: " << played.name);
     }
 }
 

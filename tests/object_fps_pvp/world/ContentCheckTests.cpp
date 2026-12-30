@@ -233,14 +233,14 @@ TEST_CASE("world: check: the text given is read, not the file; a file that is no
     }
 }
 
-TEST_CASE("world: check: the shipped files are right, the merchants too; one not on the disk yet is read when a list given names it") {
+TEST_CASE("world: check: the shipped files are right, the merchants and the quests too; one not on the disk yet is read when a list given names it") {
     const Checked content;
     Paths all;
     std::vector<PW::ReplacedFile> given;
-    for (const char* kind : {"weapons", "effects", "items", "loot", "merchants"}) {
+    for (const char* kind : {"weapons", "effects", "items", "loot", "merchants", "quests"}) {
         for (const auto& file : std::filesystem::recursive_directory_iterator(content.folder.root / kind)) {
             const std::string name = file.path().filename().string();
-            if (name != "weapon.json" && name != "item.json" && name != "merchant.json" && file.path().parent_path().filename() != kind) continue;
+            if (name != "weapon.json" && name != "item.json" && name != "merchant.json" && name != "quest.json" && file.path().parent_path().filename() != kind) continue;
             if (file.path().extension() != ".json") continue;
             all.push_back(std::filesystem::relative(file.path(), content.folder.root).generic_string());
             given.push_back({all.back(), ContentFolder::ReadText(file.path())});
@@ -289,9 +289,9 @@ TEST_CASE("world: check: each loot table and merchant that is wrong is said, onc
     const PW::ContentRead read = content.Read({{kScene, SceneOf(objects)}, kit, training, merchant});
     Same(Problems(read), {"loot/training_supply.json pools[0].entries[0].weight", "loot/nailer_kit.json pools[0].entries[0].rounds",
                           "merchants/outfitter/merchant.json offers[0].items[1].count", std::string(kScene) + " 202 content.table"}, "each kind");
-    // gun_kit names nailer_kit, and the crates gun_kit: the wrong one is said, not the one between.
+    // gun_kit names nailer_kit, and the crates and the monster's gun_kit: the wrong one is said, not the one between.
     Same(Unread(read), {"loot/gun_kit.json < loot/nailer_kit.json", "loot/crate_common.json < loot/nailer_kit.json",
-                        "loot/crate_weapon.json < loot/nailer_kit.json", std::string(kScene) + " 801 < loot/nailer_kit.json",
+                        "loot/crate_weapon.json < loot/nailer_kit.json", "loot/monster_small.json < loot/nailer_kit.json", std::string(kScene) + " 801 < loot/nailer_kit.json",
                         std::string(kScene) + " 201 < loot/training_supply.json"}, "what needs a table");
     Same(read.checked, {"loot/training_supply.json", "loot/nailer_kit.json", "merchants/outfitter/merchant.json"}, "a scene with an object not read is not checked");
 
@@ -301,13 +301,14 @@ TEST_CASE("world: check: each loot table and merchant that is wrong is said, onc
     Same(Unread(broken), {std::string(kScene) + " 201 < loot/training_supply.json", std::string(kScene) + " 202 < loot/training_supply.json"}, "an unknown id");
     // The file whose id it is goes before one that comes earlier and has none.
     const PW::ContentRead both = content.Read({{training.path, "{"}, kit});
-    Same(Unread(both), {"loot/gun_kit.json < loot/nailer_kit.json", "loot/crate_common.json < loot/nailer_kit.json", "loot/crate_weapon.json < loot/nailer_kit.json"},
+    Same(Unread(both), {"loot/gun_kit.json < loot/nailer_kit.json", "loot/crate_common.json < loot/nailer_kit.json", "loot/crate_weapon.json < loot/nailer_kit.json",
+                        "loot/monster_small.json < loot/nailer_kit.json"},
          "two that are wrong");
 
     // A table named twice by the list waits once.
     const PW::ReplacedFile again = content.With(kLootIndex, "\"gun_kit.json\"", "\"gun_kit.json\", \"gun_kit.json\"");
     Same(Unread(content.Read({again, kit})), {"loot/gun_kit.json < loot/nailer_kit.json", "loot/crate_common.json < loot/nailer_kit.json",
-                                              "loot/crate_weapon.json < loot/nailer_kit.json"}, "a table on the list twice");
+                                              "loot/crate_weapon.json < loot/nailer_kit.json", "loot/monster_small.json < loot/nailer_kit.json"}, "a table on the list twice");
 
     // The lists themselves: nobody knows what is on them.
     const PW::ContentRead lists = content.Read({{kLootIndex, "{}"}, {"merchants/merchants.json", "{}"}, kit, merchant, {kScene, SceneOf(Point(201, ""))}});
@@ -506,6 +507,115 @@ TEST_CASE("world: check: a line id with another text is said of the later file: 
     content.folder.Write(first, "{");
     std::string error;
     CHECK_MESSAGE(PW::LoadGameContent(content.folder.root.string(), error).has_value(), "[pvp-check-data] a World without merchants: " << error);
+}
+
+namespace {
+
+constexpr const char* kQuestIndex = "quests/quests.json";
+
+std::string QuestPath(const std::string& id) { return "quests/" + id + "/quest.json"; }
+
+// The shipped content with these quests in place of its own.
+struct CheckedQuests final {
+    Checked content;
+    // after: as the file writes it. name: its line's id (none: its own).
+    struct Given final {
+        std::string id;
+        std::string after = "[]";
+        std::string name{};
+        std::string objectives = R"([{"id": "nails", "deliver": {"item": "nail_ammo", "count": 5}}])";
+    };
+    static PW::ReplacedFile File(const Given& quest) {
+        const std::string line = quest.name.empty() ? "quest." + quest.id + ".name" : quest.name;
+        return {.path = QuestPath(quest.id), .text = R"({"version": 1, "id": ")" + quest.id + R"(", "name": {"line": ")" + line +
+                                                     R"(", "text": "Name"}, "text": {"line": "quest.)" + quest.id + R"(.text", "text": "Text"}, "after": )" +
+                                                     quest.after + R"(, "objectives": )" + quest.objectives + R"(, "reward": {"items": [{"item": "pack_basic"}]}})"};
+    }
+    // broken: the files that are no JSON, and stay on the list.
+    [[nodiscard]] PW::ContentRead Read(const std::vector<Given>& quests, const Paths& broken = {}) const {
+        std::vector<PW::ReplacedFile> files{{kQuestIndex, {}}};
+        std::string list;
+        for (const Given& quest : quests) {
+            files.push_back(File(quest));
+            if (std::ranges::find(broken, quest.id) != broken.end()) files.back().text = R"({"version": 1, "id": ")" + quest.id + "\"}";
+            list += (list.empty() ? "\"" : ", \"") + quest.id + "/quest.json\"";
+        }
+        files.front().text = R"({"version": 1, "quests": [)" + list + "]}";
+        return content.Read(files);
+    }
+};
+
+} // namespace
+
+TEST_CASE("world: check: a new quest is read when the list names it; what is wrong between its fields is said of the one to change") {
+    const CheckedQuests quests;
+    const PW::ContentRead right = quests.Read({{"first", R"(["second"])"}, {"second"}, {"third", R"(["first", "second"])"}});
+    Same(Problems(right), {}, "three quests, one after a later one");
+    Same(right.checked, {kQuestIndex, QuestPath("first"), QuestPath("second"), QuestPath("third")}, "they are checked");
+
+    const PW::ContentRead twice = quests.Read({{"first", "[]", {}, R"([{"id": "a", "deliver": {"item": "nail_ammo", "count": 5}},
+        {"id": "b", "deliver": {"item": "case_file", "count": 1}}, {"id": "c", "deliver": {"item": "nail_ammo", "count": 60}}])"}, {"second"}});
+    Same(Problems(twice), {QuestPath("first") + " objectives[2].deliver.item"}, "one item asked for twice: the later one");
+    REQUIRE((twice.problems.size() == 1U && twice.problems[0].what.message));
+    CHECK_MESSAGE(twice.problems[0].what.message->ja == "「釘」はもう入っています。個数をまとめてください", "[pvp-quest-check] " << twice.problems[0].what.message->ja);
+    Same(twice.checked, {kQuestIndex, QuestPath("first"), QuestPath("second")}, "the other quest is read");
+
+    Same(Problems(quests.Read({{"first", "[]", {}, R"([{"id": "a", "deliver": {"item": "nail_ammo", "count": 0}}])"}})),
+         {QuestPath("first") + " objectives[0].deliver.count"}, "a count");
+    PW::ReplacedFile again = CheckedQuests::File({"first"});
+    again.path = QuestPath("again");
+    const std::string both = R"({"version": 1, "quests": ["first/quest.json", "again/quest.json"]})";
+    Same(Problems(quests.content.Read({{kQuestIndex, both}, CheckedQuests::File({"first"}), again})), {QuestPath("again") + " id"}, "two quests of one id");
+}
+
+TEST_CASE("world: check: a quest after none, or after itself round a ring, is said at the one that leads there; one after a file that is wrong waits") {
+    const CheckedQuests quests;
+    Same(Problems(quests.Read({{"first"}, {"second", R"(["first", "gone"])"}})), {QuestPath("second") + " after[1]"}, "after no quest");
+
+    // Each quest of the ring, by its own way in; one that only comes after the ring has nothing to change.
+    const PW::ContentRead ring =
+        quests.Read({{"outside", R"(["a"])"}, {"alone"}, {"a", R"(["alone", "c"])"}, {"b", R"(["a"])"}, {"c", R"(["b", "alone"])"}});
+    Same(Problems(ring), {QuestPath("a") + " after[1]", QuestPath("b") + " after[0]", QuestPath("c") + " after[0]"}, "a ring");
+    REQUIRE((ring.problems.size() == 3U && ring.problems[0].what.message));
+    CHECK_MESSAGE(ring.problems[0].what.message->ja == "この依頼に戻ってきます。これでは受けられません", "[pvp-quest-check] the ring's words");
+    Same(Problems(quests.Read({{"first", R"(["first"])"}})), {QuestPath("first") + " after[0]"}, "after itself");
+
+    const PW::ContentRead waits = quests.Read({{"first"}, {"second", R"(["first"])"}, {"third", R"(["second"])"}}, {"first"});
+    Same(Problems(waits), {QuestPath("first") + " name"}, "the one that is wrong");
+    Same(Unread(waits), {QuestPath("second") + " < " + QuestPath("first")}, "the one after it waits, and the next has all it names");
+    Same(waits.checked, {kQuestIndex, QuestPath("first"), QuestPath("third")}, "the rest is read");
+    // What can be changed here is said, though another of its quests waits.
+    const PW::ContentRead both = quests.Read({{"first"}, {"second", R"(["first", "gone", "second"])"}, {"third", R"(["first", "third"])"}}, {"first"});
+    Same(Problems(both), {QuestPath("first") + " name", QuestPath("second") + " after[1]", QuestPath("third") + " after[1]"}, "one that waits and is wrong");
+    REQUIRE((both.problems.size() == 3U && both.problems[1].what.message));
+    CHECK_MESSAGE(both.problems[1].what.message->ja == "その依頼はありません", "[pvp-quest-check] the words of no quest");
+    Same(Unread(both), {}, "one that is wrong does not wait too");
+    // A file whose id is not known may be any quest that is not found.
+    std::vector<PW::ReplacedFile> unknown{{kQuestIndex, R"({"version": 1, "quests": ["first/quest.json", "second/quest.json"]})"},
+                                          {QuestPath("first"), "{"}, CheckedQuests::File({"second", R"(["gone"])"})};
+    Same(Unread(quests.content.Read(unknown)), {QuestPath("second") + " < " + QuestPath("first")}, "a file that is no JSON");
+    unknown.erase(unknown.begin() + 1);
+    const PW::ContentRead absent = quests.content.Read(unknown);
+    Same(Problems(absent), {std::string(kQuestIndex) + " quests[0]"}, "a file that is not there");
+    Same(Unread(absent), {QuestPath("second") + " < " + kQuestIndex}, "a file that is not there");
+}
+
+TEST_CASE("world: check: a quest's line id with another text is said of the quest: the items and the merchants are read before") {
+    const CheckedQuests quests;
+    for (const std::string taken : {"item.nail_ammo.name", "outfitter.greeting", "character.player.corpse_name"}) {
+        Same(Problems(quests.Read({{"first", "[]", taken}})), {QuestPath("first") + " name.line"}, taken);
+    }
+    Same(Problems(quests.Read({{"first"}, {"second", "[]", "quest.first.text"}})), {QuestPath("second") + " name.line"}, "two quests");
+    // It is a quest all the same: one after it is right. And it has one problem, whatever it comes after.
+    const PW::ContentRead one = quests.Read({{"first", "[]", "outfitter.greeting"}, {"second", R"(["first"])"}});
+    Same(Problems(one), {QuestPath("first") + " name.line"}, "one after it");
+    const PW::ContentRead both = quests.Read({{"first"}, {"second", R"(["first"])", "outfitter.greeting"}}, {"first"});
+    Same(Unread(both), {}, "one that is wrong itself does not wait");
+
+    // A World needs no quest: it loads, whatever the quests are.
+    quests.content.folder.Write(QuestPath("lost_papers"), "{");
+    std::string error;
+    CHECK_MESSAGE(PW::LoadGameContent(quests.content.folder.root.string(), error).has_value(), "[pvp-check-data] a World without quests: " << error);
 }
 
 TEST_CASE("world: check: a scene that is no scene file was checked; behind another file that does not read it was not") {

@@ -67,18 +67,21 @@
         {"name": "height", "type": "number", "label": {"ja": "高さ", "en": "Height"}, "unit": "m", "above": 0.0, "initial": 2.1},
         {"name": "thickness", "type": "number", "label": {"ja": "厚さ", "en": "Thickness"}, "unit": "m", "above": 0.0, "initial": 0.1},
         {"name": "swing", "type": "angle", "label": {"ja": "開く角度", "en": "Opening angle"}, "help": {"ja": "マイナスなら反対側に開きます", "en": "Negative: opens the other way"}, "min": -3.1415927, "max": 3.1415927, "nonzero": true, "initial": 1.5707963},
-        {"name": "open", "type": "boolean", "label": {"ja": "最初から開いている", "en": "Starts open"}, "initial": false},
+        {"name": "open", "type": "boolean", "label": {"ja": "最初から開いている", "en": "Starts open"}, "optional": true, "initial": false},
         {"name": "color", "type": "color", "label": {"ja": "色", "en": "Color"}, "initial": [0.55, 0.35, 0.2]},
         {"name": "reach", "type": "number", "label": {"ja": "操作できる距離", "en": "Use distance"}, "help": {"ja": "未入力なら、ルールの距離を使います", "en": "If empty, the distance in the rules is used"}, "unit": "m", "optional": true, "above": 0.0}
       ],
       "events": [
-        {"name": "used", "label": {"ja": "使われた", "en": "Used"}}
+        {"name": "used", "label": {"ja": "使われた", "en": "Used"}},
+        {"name": "opened", "label": {"ja": "開いた", "en": "Opened"}},
+        {"name": "closed", "label": {"ja": "閉まった", "en": "Shut"}}
       ],
       "actions": [
         {"name": "toggle", "label": {"ja": "開け閉めする", "en": "Open or shut"}},
         {"name": "open", "label": {"ja": "開ける", "en": "Open"}},
         {"name": "close", "label": {"ja": "閉める", "en": "Shut"}}
-      ]
+      ],
+      "state": true
     },
     {
       "kind": "targets",
@@ -381,7 +384,7 @@
         {"name": "color", "type": "color", "label": {"ja": "色", "en": "Color"}, "initial": [0.35, 0.35, 0.35]},
         {"name": "reach", "type": "number", "label": {"ja": "操作できる距離", "en": "Use distance"}, "help": {"ja": "未入力なら、ルールの距離を使います", "en": "If empty, the distance in the rules is used"}, "unit": "m", "optional": true, "above": 0.0},
         {"name": "color_on", "type": "color", "label": {"ja": "オンの色", "en": "Color when on"}, "initial": [0.3, 0.85, 0.4]},
-        {"name": "starts_on", "type": "boolean", "label": {"ja": "最初からオン", "en": "Starts on"}, "initial": false}
+        {"name": "starts_on", "type": "boolean", "label": {"ja": "最初からオン", "en": "Starts on"}, "optional": true, "initial": false}
       ],
       "events": [
         {"name": "used", "label": {"ja": "使われた", "en": "Used"}},
@@ -392,7 +395,8 @@
         {"name": "toggle", "label": {"ja": "切り替える", "en": "Toggle"}},
         {"name": "turn_on", "label": {"ja": "オンにする", "en": "Turn on"}},
         {"name": "turn_off", "label": {"ja": "オフにする", "en": "Turn off"}}
-      ]
+      ],
+      "state": true
     }
   ],
   "records": [
@@ -518,6 +522,32 @@
         {"name": "greeting", "type": "line", "label": {"ja": "あいさつ", "en": "Greeting"}, "line": "{id}.greeting"},
         {"name": "no_room", "type": "line", "label": {"ja": "持ちきれないとき", "en": "When it does not fit"}, "line": "{id}.no_room"},
         {"name": "offers", "type": "list", "label": {"ja": "品物", "en": "Offers"}, "min": 1, "unique": "id", "of": {"type": "group", "label": {"ja": "品物", "en": "Offer"}, "fields": [{"name": "id", "type": "id", "label": {"ja": "ID", "en": "Id"}, "max_bytes": 64, "initial": "offer_1"}, {"name": "name", "type": "text", "label": {"ja": "名前", "en": "Name"}, "min_bytes": 1, "initial": "新しい品物"}, {"name": "items", "type": "list", "label": {"ja": "中身", "en": "Items"}, "min": 1, "of": {"type": "group", "label": {"ja": "アイテム", "en": "Item"}, "fields": [{"name": "item", "type": "reference", "label": {"ja": "アイテム", "en": "Item"}, "list": "items"}, {"name": "rounds", "type": "integer", "label": {"ja": "弾", "en": "Rounds"}, "when": "item.weapon.rules.magazine", "min": 0, "max": 4294967295, "initial": 0}, {"name": "count", "type": "integer", "label": {"ja": "個数", "en": "Count"}, "when": "item.stack", "min": 1, "max": 4294967295, "initial": 1}]}}]}}
+      ]
+    },
+    {
+      "name": "quests",
+      "label": {
+        "ja": "依頼",
+        "en": "Quests"
+      },
+      "files": {
+        "index": "quests/quests.json",
+        "member": "quests",
+        "new": "quests/{id}/quest.json"
+      },
+      "id": "id",
+      "title": "name",
+      "register": {
+        "type": "text",
+        "id": "object_fps_pvp.quest.{id}"
+      },
+      "fields": [
+        {"name": "id", "type": "id", "label": {"ja": "ID", "en": "Id"}, "max_bytes": 64},
+        {"name": "name", "type": "line", "label": {"ja": "名前", "en": "Name"}, "line": "quest.{id}.name"},
+        {"name": "text", "type": "line", "label": {"ja": "説明", "en": "Description"}, "line": "quest.{id}.text"},
+        {"name": "after", "type": "list", "label": {"ja": "先に終える依頼", "en": "Quests to finish first"}, "of": {"type": "reference", "label": {"ja": "依頼", "en": "Quest"}, "list": "quests"}},
+        {"name": "objectives", "type": "list", "label": {"ja": "必要な物", "en": "What it asks for"}, "min": 1, "unique": "id", "of": {"type": "group", "label": {"ja": "必要な物", "en": "Objective"}, "fields": [{"name": "id", "type": "id", "label": {"ja": "ID", "en": "Id"}, "max_bytes": 64, "initial": "objective_1"}, {"name": "deliver", "type": "group", "label": {"ja": "渡す", "en": "Hand over"}, "fields": [{"name": "item", "type": "reference", "label": {"ja": "アイテム", "en": "Item"}, "list": "items"}, {"name": "count", "type": "integer", "label": {"ja": "個数", "en": "Count"}, "min": 1, "max": 4294967295, "initial": 1}]}]}},
+        {"name": "reward", "type": "group", "label": {"ja": "報酬", "en": "Reward"}, "fields": [{"name": "items", "type": "list", "label": {"ja": "アイテム", "en": "Items"}, "min": 1, "of": {"type": "group", "label": {"ja": "アイテム", "en": "Item"}, "fields": [{"name": "item", "type": "reference", "label": {"ja": "アイテム", "en": "Item"}, "list": "items"}, {"name": "rounds", "type": "integer", "label": {"ja": "弾", "en": "Rounds"}, "when": "item.weapon.rules.magazine", "min": 0, "max": 4294967295, "initial": 0}, {"name": "count", "type": "integer", "label": {"ja": "個数", "en": "Count"}, "when": "item.stack", "min": 1, "max": 4294967295, "initial": 1}]}}]}
       ]
     }
   ]
