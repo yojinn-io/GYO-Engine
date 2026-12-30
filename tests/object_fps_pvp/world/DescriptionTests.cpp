@@ -592,7 +592,7 @@ TEST_CASE("world: description: what it says a file of the content may be is what
         {"effects", {1, {{"every", ""}, {"changes", ""}}, {}, [](const std::string& text, std::string& error) { return PS::ParseEffect(text, error).has_value(); }}},
         {"merchants", {1, {}, {}, [&](const std::string& text, std::string& error) {
              return PW::ParseMerchant(text, tables.Named().items, error).has_value();
-         }}},
+         }, "' twice"}},
     };
     for (const Json::ObjectView& record : Records()) {
         const std::string name = Text(record, "name");

@@ -1,0 +1,158 @@
+// What a merchant has, asks and pays (client/Trade.hpp; pvp-merchant-rules declaration 3.2, 3.6). The numbers are the
+// tests' own merchant's and items': the shipped ones are their authors' to change.
+#include <doctest/doctest.h>
+
+#include "WorldTestSupport.hpp"
+
+#include "object_fps_pvp/client/Trade.hpp"
+
+#include <algorithm>
+#include <cstdint>
+#include <limits>
+#include <optional>
+#include <string>
+#include <variant>
+#include <vector>
+
+using namespace object_fps_pvp::test;
+namespace PC = object_fps_pvp::client;
+namespace sim = object_fps_pvp::sim;
+
+namespace {
+
+constexpr K::EntityId kPlayer = 1;
+
+PC::MerchantOffer Offer(const std::string& id, const std::optional<std::uint32_t> chance) {
+    PC::MerchantOffer offer;
+    offer.id = id;
+    offer.chance = chance;
+    return offer;
+}
+
+// The items the tests play with, by their ids.
+struct Items final {
+    PW::GameRules rules = PW::GameRulesOf(*ShippedContent(), PW::RuleTables{}, 0);
+    std::uint32_t nails = Of("nail_ammo");
+    std::uint32_t gun = Of("nailer_v2");
+    std::uint32_t pack = Of("pack_basic");
+    std::uint32_t money = Of("rifle_ammo");
+
+    std::uint32_t Of(const std::string& id) const { return PW::FindItem(rules, id).value(); }
+    // A player's slot by its name, from 1.
+    std::uint32_t Slot(const std::string& name) const {
+        const auto& slots = rules.characters.Player().equipmentSlots;
+        const auto found = std::ranges::find(slots, name, &sim::EquipmentSlot::name);
+        REQUIRE(found != slots.end());
+        return static_cast<std::uint32_t>(found - slots.begin()) + 1;
+    }
+    PW::ItemTree Carrying(std::vector<PW::HeldEntry> entries) const {
+        return PW::ItemTree(rules, kPlayer, rules.characters.Player().equipmentSlots, 0, std::move(entries));
+    }
+};
+
+} // namespace
+
+TEST_CASE("client: trade: a merchant's stock: the same for the same game, about as often as the chance says, each offer on its own") {
+    PC::Merchant merchant;
+    merchant.id = "outfitter";
+    merchant.offers = {Offer("always", std::nullopt), Offer("hundred", 100), Offer("thirty", 30), Offer("other", 30)};
+    std::size_t thirty = 0;
+    std::size_t both = 0;
+    constexpr std::uint64_t kGames = 1000;
+    for (std::uint64_t game = 0; game < kGames; ++game) {
+        const std::vector<std::size_t> there = PC::StockOf(merchant, PC::StockSeedOfTrip(game));
+        REQUIRE_MESSAGE(there == PC::StockOf(merchant, PC::StockSeedOfTrip(game)), "[pvp-merchant-stock] asked again");
+        REQUIRE_MESSAGE(there.size() >= 2, "[pvp-merchant-stock] what is always there");
+        CHECK_MESSAGE((there[0] == 0 && there[1] == 1), "[pvp-merchant-stock] in the merchant's order");
+        const bool has = std::ranges::find(there, std::size_t{2}) != there.end();
+        const bool hasOther = std::ranges::find(there, std::size_t{3}) != there.end();
+        thirty += has ? 1 : 0;
+        both += has && hasOther ? 1 : 0;
+
+        // Another offer's chance, and its place, are nothing to it.
+        PC::Merchant changed = merchant;
+        changed.offers = {Offer("other", 90), Offer("thirty", 30)};
+        const std::vector<std::size_t> after = PC::StockOf(changed, PC::StockSeedOfTrip(game));
+        CHECK_MESSAGE((std::ranges::find(after, std::size_t{1}) != after.end()) == has, "[pvp-merchant-stock] game " << game);
+    }
+    CHECK_MESSAGE((thirty >= 250 && thirty <= 350), "[pvp-merchant-stock] 30 in a hundred: " << thirty << " of " << kGames);
+    CHECK_MESSAGE((both >= 50 && both <= 130), "[pvp-merchant-stock] two of 30 together, 9 in a hundred: " << both);
+}
+
+TEST_CASE("client: trade: a stock's seed: another for each game, World and trip; the same on every machine") {
+    CHECK_MESSAGE(PC::StockSeedOfMatch(7, 1) == PC::StockSeedOfMatch(7, 1), "[pvp-merchant-stock] each Client of a game");
+    const std::vector<std::uint64_t> seeds{PC::StockSeedOfMatch(7, 1), PC::StockSeedOfMatch(7, 2), PC::StockSeedOfMatch(8, 1), PC::StockSeedOfTrip(7), PC::StockSeedOfTrip(8)};
+    for (std::size_t a = 0; a < seeds.size(); ++a) {
+        for (std::size_t b = a + 1; b < seeds.size(); ++b) CHECK_MESSAGE(seeds[a] != seeds[b], "[pvp-merchant-stock] " << a << " and " << b);
+    }
+}
+
+TEST_CASE("client: trade: what is held to pay with, and why an offer is not to be had") {
+    const Items items;
+    PW::ItemTree own = items.Carrying({{10, items.Slot("backpack"), PW::Item{items.pack}, std::nullopt, kPlayer},
+                                       {11, items.Slot("pocket_1"), PW::Item{items.nails}, 40, kPlayer},
+                                       {12, items.Slot("pocket_2"), PW::Item{items.pack}, std::nullopt, kPlayer},
+                                       {13, items.Slot("primary"), PW::Item{items.gun}, std::nullopt, kPlayer},
+                                       {14, 1, PW::Item{items.nails}, 60, 10},
+                                       {15, 2, PW::Item{items.gun}, std::nullopt, 10}});
+    CHECK_MESSAGE(PC::HeldOf(own, items.nails) == 100U, "[pvp-merchant-pay] in the slots and in the pack on the back");
+    CHECK_MESSAGE(PC::HeldOf(own, items.gun) == 2U, "[pvp-merchant-pay] each that does not stack is one");
+    CHECK_MESSAGE(PC::HeldOf(own, items.pack) == 1U, "[pvp-merchant-pay] not a pack with something in it");
+    CHECK_MESSAGE(PC::HeldOf(own, items.money) == 0U, "[pvp-merchant-pay]");
+    // Put in the pack in the pocket, which is shut there: neither is to be paid with.
+    own.Move(11, 12, 1);
+    CHECK_MESSAGE((PC::HeldOf(own, items.nails) == 60U && PC::HeldOf(own, items.pack) == 0U), "[pvp-merchant-pay] nor what is in a shut one");
+
+    PC::MerchantOffer offer = Offer("kit", std::nullopt);
+    CHECK_MESSAGE(!PC::WhyNotTaken(offer, 1000, own), "[pvp-merchant-refusal] free, any number of times");
+    offer.cost = std::vector<PW::ItemPrice>{{items.gun, 2}, {items.nails, 60}};
+    CHECK_MESSAGE(!PC::WhyNotTaken(offer, 0, own), "[pvp-merchant-refusal] exactly enough");
+    offer.cost->back().count = 61;
+    CHECK_MESSAGE(PC::WhyNotTaken(offer, 0, own) == PC::OfferRefusal(PC::CannotPay{1, 60}), "[pvp-merchant-refusal] which part is short, and what is held");
+    offer.limit = 2;
+    CHECK_MESSAGE(PC::WhyNotTaken(offer, 1, own) == PC::OfferRefusal(PC::CannotPay{1, 60}), "[pvp-merchant-refusal] once more");
+    CHECK_MESSAGE(PC::WhyNotTaken(offer, 2, own) == PC::OfferRefusal(PC::SoldOut{}), "[pvp-merchant-refusal] taken as often as it may be comes first");
+}
+
+TEST_CASE("client: trade: what a merchant pays: the value at its rate, all together rounded down once; what it does not buy") {
+    Items items;
+    items.rules.items[items.nails].value = 1;
+    items.rules.items[items.gun].value = 100;
+    items.rules.items[items.pack].value = 100;
+    items.rules.items[items.money].value = 5;
+    PC::Merchant merchant;
+    merchant.money = items.money;
+    const auto price = [&](const std::uint32_t definition, const std::uint32_t count = 1, const bool empty = true) {
+        return PC::SalePrice(merchant, items.rules.items, {definition, count, empty});
+    };
+    const auto refused = [](const PC::SaleAnswer& answer, const PC::SaleRefusal why) { return answer == PC::SaleAnswer(why); };
+    const auto pays = [](const PC::SaleAnswer& answer, const std::uint64_t much) { return answer == PC::SaleAnswer(much); };
+    CHECK_MESSAGE(refused(price(items.gun), PC::SaleRefusal::NotBought), "[pvp-merchant-sale] it buys nothing");
+
+    merchant.buys = PW::MerchantBuys{50, {}, std::vector<PW::ItemRate>{{items.gun, 20}, {items.pack, 0}}};
+    CHECK_MESSAGE(pays(price(items.nails, 45), 22U), "[pvp-merchant-sale] 45 at half of 1: rounded down once, not for each");
+    CHECK_MESSAGE(pays(price(items.gun), 20U), "[pvp-merchant-sale] at its own rate");
+    CHECK_MESSAGE(refused(price(items.pack), PC::SaleRefusal::NotBought), "[pvp-merchant-sale] a rate of 0");
+    CHECK_MESSAGE(refused(price(items.money, 60), PC::SaleRefusal::IsMoney), "[pvp-merchant-sale] its money, whatever that is worth");
+    CHECK_MESSAGE(refused(price(items.nails, 1), PC::SaleRefusal::TooLittle), "[pvp-merchant-sale] less than one");
+    CHECK_MESSAGE(refused(price(static_cast<std::uint32_t>(items.rules.items.size())), PC::SaleRefusal::NotBought), "[pvp-merchant-sale] an item the rules do not know");
+    merchant.buys->other.reset();
+    CHECK_MESSAGE(pays(price(items.pack), 50U), "[pvp-merchant-sale]");
+    CHECK_MESSAGE(refused(price(items.pack, 1, false), PC::SaleRefusal::NotEmpty), "[pvp-merchant-sale] with something in it");
+    items.rules.items[items.pack].value.reset();
+    CHECK_MESSAGE(refused(price(items.pack), PC::SaleRefusal::NoValue), "[pvp-merchant-sale] no value");
+
+    // The most there can be.
+    items.rules.items[items.nails].value = sim::kMostItemValue;
+    merchant.buys->rate = 100;
+    CHECK_MESSAGE(pays(price(items.nails, std::numeric_limits<std::uint32_t>::max()), 4'294'967'295'000'000ULL), "[pvp-merchant-sale] does not wrap");
+}
+
+TEST_CASE("client: trade: money in stacks: full ones, then the rest; more than the places hold is not made") {
+    using Stacks = std::vector<std::uint32_t>;
+    CHECK_MESSAGE((PC::StacksOf(270, 1000, 24) == Stacks{270}), "[pvp-merchant-money]");
+    CHECK_MESSAGE((PC::StacksOf(2500, 1000, 3) == Stacks{1000, 1000, 500}), "[pvp-merchant-money]");
+    CHECK_MESSAGE((PC::StacksOf(2000, 1000, 2) == Stacks{1000, 1000}), "[pvp-merchant-money] no empty one behind full ones");
+    CHECK_MESSAGE(!PC::StacksOf(2001, 1000, 2).has_value(), "[pvp-merchant-money] one more than fits");
+    CHECK_MESSAGE(!PC::StacksOf(4'294'967'295'000'000ULL, 1, 24).has_value(), "[pvp-merchant-money] the most there can be");
+}

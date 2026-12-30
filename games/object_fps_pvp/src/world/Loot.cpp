@@ -8,6 +8,7 @@
 #include "world/ContentReading.hpp"
 #include "world/ItemContentFields.hpp"
 #include "world/Overloaded.hpp"
+#include "world/Random.hpp"
 #include "world/Records.hpp"
 
 #include "engine/base/Assert.hpp"
@@ -87,16 +88,6 @@ const Table<LootTable>& LootFields() {
             });
     }();
     return table;
-}
-
-// SplitMix64 (Steele, Lea and Flood 2014): the next number of the sequence that begins at state. Whole numbers only, and
-// not the standard library's distributions, whose results are each library's own.
-std::uint64_t NextRandom(std::uint64_t& state) {
-    state += 0x9E3779B97F4A7C15ULL;
-    std::uint64_t mixed = state;
-    mixed = (mixed ^ (mixed >> 30U)) * 0xBF58476D1CE4E5B9ULL;
-    mixed = (mixed ^ (mixed >> 27U)) * 0x94D049BB133111EBULL;
-    return mixed ^ (mixed >> 31U);
 }
 
 // One of a range's numbers. (The remainder favours the low ones by less than one part in 2^32: a range has at most 2^32

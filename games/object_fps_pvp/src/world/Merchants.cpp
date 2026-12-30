@@ -11,7 +11,9 @@
 #include "world/Records.hpp"
 
 #include <algorithm>
+#include <set>
 #include <stdexcept>
+#include <string>
 #include <utility>
 
 namespace object_fps_pvp::world {
@@ -24,13 +26,48 @@ struct MerchantFileTables final {
 template <typename Fields>
 using Table = data::FieldTable<Fields, MerchantFileTables>;
 
+// All of a hundred.
+constexpr double kWhole = 100.0;
+
+// The first item two of them name (none: each names another).
+template <typename Named>
+std::optional<std::string> NamedTwice(const std::optional<std::vector<Named>>& list, const std::string& name, const MerchantFileTables& tables) {
+    std::set<std::uint32_t> before;
+    for (const Named& each : list.value_or(std::vector<Named>{})) {
+        if (!before.insert(each.definition).second) return name + " names '" + tables.items.items[each.definition].id + "' twice";
+    }
+    return std::nullopt;
+}
+
 const Table<Merchant>& MerchantFields() {
     static const Table<Merchant> table = [] {
+        const data::Words item{"アイテム", "Item"};
+        const auto price = Table<ItemPrice>()
+                               .Reference("item", &ItemPrice::definition, item, sim::ItemFiles(), ItemNamed<MerchantFileTables>())
+                               .Integer("count", &ItemPrice::count, {"個数", "Count"}, 1, {.min = 1.0, .max = data::kMostUnsigned32});
+        const auto rate = Table<ItemRate>()
+                              .Reference("item", &ItemRate::definition, item, sim::ItemFiles(), ItemNamed<MerchantFileTables>())
+                              .Integer("rate", &ItemRate::rate, {"買い取る割合（%）", "Pays (%)"}, 50, {.min = 0.0, .max = kWhole})
+                              .Help({"0 なら買い取りません", "0: does not buy it"});
+        const auto buys = Table<MerchantBuys>()
+                              .Integer("rate", &MerchantBuys::rate, {"買い取る割合（%）", "Pays (%)"}, 50, {.min = 1.0, .max = kWhole})
+                              .Line("line", &MerchantBuys::line, {"売るときの台詞", "Line when buying"}, {.line = "{id}.buys"})
+                              .List("other", &MerchantBuys::other, {"別に決める物", "Other rates"}, data::GroupElement(item, rate), {.min = 1})
+                              .Rule("other", {"同じアイテムが二つあります", "One item twice"},
+                                    [](const MerchantBuys& read, const MerchantFileTables& tables) { return NamedTwice(read.other, "other", tables); });
         const auto offer = Table<MerchantOffer>()
                                .Id("id", &MerchantOffer::id, {"ID", "Id"}, sim::kMaxContentIdBytes, "offer_1")
                                .Text("name", &MerchantOffer::name, {"名前", "Name"}, {.notEmpty = true, .initial = "新しい品物"})
+                               .Integer("chance", &MerchantOffer::chance, {"1 局に出る確率（%）", "Chance per game (%)"}, 100, {.min = 1.0, .max = kWhole})
+                               .Help({"空なら必ず出ます", "Empty: always there"})
+                               .Integer("limit", &MerchantOffer::limit, {"1 人が受け取れる回数", "Times per player"}, 1, {.min = 1.0, .max = data::kMostUnsigned32})
+                               .Help({"空なら制限なし", "Empty: any number"})
                                .List("items", &MerchantOffer::items, {"中身", "Items"},
-                                     data::GroupElement({"アイテム", "Item"}, ItemContentFields<PickupContent, MerchantFileTables>()), {.min = 1});
+                                     data::GroupElement(item, ItemContentFields<PickupContent, MerchantFileTables>()), {.min = 1})
+                               .List("cost", &MerchantOffer::cost, {"値段", "Price"}, data::GroupElement({"渡すもの", "Hands over"}, price), {.min = 1})
+                               .Help({"空なら無料", "Empty: free"})
+                               .Rule("cost", {"同じアイテムが二つあります", "One item twice"},
+                                     [](const MerchantOffer& read, const MerchantFileTables& tables) { return NamedTwice(read.cost, "cost", tables); });
         return Table<Merchant>()
             .Version(1)
             .Id("id", &Merchant::id, {"ID", "Id"}, kMaxMerchantIdBytes)
@@ -38,8 +75,19 @@ const Table<Merchant>& MerchantFields() {
             .Line("greeting", &Merchant::greeting, {"あいさつ", "Greeting"}, {.line = "{id}.greeting"})
             .Line("no_room", &Merchant::noRoom, {"持ちきれないとき", "When it does not fit"}, {.line = "{id}.no_room"})
             .List("offers", &Merchant::offers, {"品物", "Offers"}, data::GroupElement({"品物", "Offer"}, offer), {.min = 1, .unique = "id"})
+            .Reference("money", &Merchant::money, {"使うお金", "Money"}, sim::ItemFiles(), ItemNamed<MerchantFileTables>())
+            .Help({"買い取りの支払いに使うアイテム。重ねられる物だけ", "What it pays with when buying: an item that stacks"})
+            .Group("buys", &Merchant::buys, {"買い取り", "Buying"}, buys)
+            .When("money.stack",
+                  [](const Merchant& read, const MerchantFileTables& tables) { return read.money && tables.items.items[*read.money].stack.has_value(); },
+                  "buys without money that stacks")
             .Rule("no_room", {"あいさつと同じ台詞IDです", "The same line id as the greeting"}, [](const Merchant& read, const MerchantFileTables&) {
                 return read.greeting.line == read.noRoom.line ? std::optional<std::string>("greeting and no_room have one line id") : std::nullopt;
+            })
+            .Rule("buys", {"ほかの台詞と同じ台詞IDです", "The line id of another line"}, [](const Merchant& read, const MerchantFileTables&) {
+                return read.buys && (read.buys->line.line == read.greeting.line || read.buys->line.line == read.noRoom.line)
+                           ? std::optional<std::string>("buys.line has the line id of greeting or no_room")
+                           : std::nullopt;
             });
     }();
     return table;
@@ -110,6 +158,10 @@ MerchantContent ReadMerchants(ContentReading& reading, const ItemTables& tables,
         auto wrong = lines.Add(merchant->greeting.line, merchant->greeting.text, "greeting");
         const auto after = lines.Add(merchant->noRoom.line, merchant->noRoom.text, "no_room");
         if (!wrong) wrong = after;
+        if (merchant->buys) {
+            const auto buying = lines.Add(merchant->buys->line.line, merchant->buys->line.text, "buys.line");
+            if (!wrong) wrong = buying;
+        }
         if (content.Find(merchant->id) != nullptr) {
             wrong = data::Refusal{.member = "id",
                                   .message = data::Words{"同じIDの商人がいます", "Another merchant has this id"},

@@ -20,6 +20,16 @@
 
 namespace object_fps_pvp::world {
 
+// An item by its id, as a field of any content names one: the item table's index. Tables has the item tables as items.
+template <typename Tables>
+[[nodiscard]] auto ItemNamed() {
+    return [](const std::string& id, const std::string& at, const Tables& tables) {
+        const std::optional<std::uint32_t> definition = FindItem(tables.items, id);
+        if (!definition) throw std::runtime_error(at + " '" + id + "' is no item's id");
+        return *definition;
+    };
+}
+
 // Tables has the item tables as items.
 template <typename Content, typename Tables>
 [[nodiscard]] data::FieldTable<Content, Tables> ItemContentFields() {
@@ -44,12 +54,7 @@ template <typename Content, typename Tables>
     };
 
     data::FieldTable<Content, Tables> fields;
-    fields.Reference("item", &Content::definition, {"アイテム", "Item"}, sim::ItemFiles(),
-                     [](const std::string& id, const std::string& at, const Tables& tables) {
-                         const std::optional<std::uint32_t> definition = FindItem(tables.items, id);
-                         if (!definition) throw std::runtime_error(at + " '" + id + "' is no item's id");
-                         return *definition;
-                     });
+    fields.Reference("item", &Content::definition, {"アイテム", "Item"}, sim::ItemFiles(), ItemNamed<Tables>());
     const auto number = [&](const char* name, auto member, data::Words label, const std::int64_t least, const std::string& refusal) {
         const data::FieldRange range{.min = static_cast<double>(least), .max = data::kMostUnsigned32};
         if constexpr (spans) {

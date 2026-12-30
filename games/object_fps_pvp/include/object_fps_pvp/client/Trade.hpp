@@ -1,0 +1,70 @@
+#pragma once
+
+// What a merchant has, asks and pays (pvp-merchant-rules declaration 3.2, 3.6): which of its offers are there in a game,
+// why one cannot be taken, what an item sells for. Pure: the page shows by it and a click is decided by it. Each player's
+// Client answers for its own player; the ones of a game answer alike without telling each other, as what they are asked by
+// (the game, the merchant's file) is the same.
+
+#include "object_fps_pvp/client/Merchants.hpp"
+#include "object_fps_pvp/sim/ItemDefinition.hpp"
+#include "object_fps_pvp/world/ItemTree.hpp"
+
+#include <cstddef>
+#include <cstdint>
+#include <optional>
+#include <span>
+#include <variant>
+#include <vector>
+
+namespace object_fps_pvp::client {
+
+// What a merchant's stock is drawn by: a multiplayer game's World (its Match and which of its Worlds it is), or the trip a
+// solo player is on (how many games its save counts). Nothing is kept: the same seed gives the same stock again.
+[[nodiscard]] std::uint64_t StockSeedOfMatch(std::uint64_t matchId, std::uint64_t generation);
+[[nodiscard]] std::uint64_t StockSeedOfTrip(std::uint64_t games);
+
+// The offers that are there, each its place in the merchant's, in their order. Each is drawn on its own, by its id: another
+// one's chance, or its place, does not change it.
+[[nodiscard]] std::vector<std::size_t> StockOf(const Merchant& merchant, std::uint64_t seed);
+
+// How many of an item a player has to pay with: what lies open in its slots and its worn containers (what the page shows),
+// but no container with something in it.
+[[nodiscard]] std::uint64_t HeldOf(const world::ItemTree& own, std::uint32_t definition);
+
+// Why an offer cannot be taken, before whether it fits is asked: it was taken as often as it may be, or a part of its price
+// (its place in the offer's cost) is not held, and how many are.
+struct SoldOut final {
+    friend bool operator==(const SoldOut&, const SoldOut&) = default;
+};
+struct CannotPay final {
+    std::size_t part = 0;
+    std::uint64_t held = 0;
+    friend bool operator==(const CannotPay&, const CannotPay&) = default;
+};
+using OfferRefusal = std::variant<SoldOut, CannotPay>;
+// taken: how many times the player took it on this trip.
+[[nodiscard]] std::optional<OfferRefusal> WhyNotTaken(const MerchantOffer& offer, std::uint32_t taken, const world::ItemTree& own);
+
+// Why a merchant does not buy, the first that is so:
+//   NotBought  it buys nothing, or not this item
+//   IsMoney    it is what the merchant pays with
+//   NoValue    the item has no value
+//   NotEmpty   there is something in it
+//   TooLittle  it comes to less than one
+enum class SaleRefusal : std::uint8_t { NotBought, IsMoney, NoValue, NotEmpty, TooLittle };
+// What is sold: so many of an item (one that does not stack: 1). What is in a weapon's magazine goes with it, for nothing.
+struct ForSale final {
+    std::uint32_t definition = 0;
+    std::uint32_t count = 1;
+    bool empty = true;
+};
+// What a merchant pays for it all together (the value of all of it at the item's rate, rounded down once), or why it does
+// not buy it.
+using SaleAnswer = std::variant<std::uint64_t, SaleRefusal>;
+[[nodiscard]] SaleAnswer SalePrice(const Merchant& merchant, std::span<const sim::ItemDefinition> items, const ForSale& sold);
+
+// So much money as stacks of at most stack each, full ones first. nullopt: more than that many places could ever hold. An
+// author's values can come to millions of stacks, so that is asked before any is made.
+[[nodiscard]] std::optional<std::vector<std::uint32_t>> StacksOf(std::uint64_t amount, std::uint32_t stack, std::size_t places);
+
+} // namespace object_fps_pvp::client
