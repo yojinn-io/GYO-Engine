@@ -23,8 +23,8 @@ struct ListedFolder final {
     std::string_view noun;
     std::string_view entry;
 };
-// Reads the list and gives take the text of each file it names, in its order. False with error naming the file, at the
-// first that does not read or that take refuses (false, with what was wrong in its error).
-[[nodiscard]] bool ReadListed(const ListedFolder& list, const std::function<bool(std::string_view text, std::string& error)>& take, std::string& error);
+// Reads the list and gives take each file it names (its name there, its text), in its order. False with error naming the
+// file, at the first that does not read or that take refuses (false, with what was wrong in its error).
+[[nodiscard]] bool ReadListed(const ListedFolder& list, const std::function<bool(const std::string& file, std::string_view text, std::string& error)>& take, std::string& error);
 
 } // namespace object_fps_pvp::world

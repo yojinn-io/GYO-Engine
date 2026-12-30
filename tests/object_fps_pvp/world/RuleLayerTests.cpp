@@ -207,7 +207,7 @@ TEST_CASE("world: the rules digest follows each rule value: the movement, damage
         std::string error;
         const auto installed = PW::LoadRules(folder.root.string(), error);
         REQUIRE_MESSAGE(installed.has_value(), error);
-        return PW::RulesDigest(PW::ComposeRules(*installed, PW::PlayEnd::Multi, 0, 0), tables.weapons, tables.items, content.loot);
+        return PW::RulesDigest(PW::ComposeRules(*installed, PW::PlayEnd::Multi, 0, 0), tables.weapons, tables.items, content.loot, content.effects);
     };
     const auto with = [](std::string text, const std::string& from, const std::string& to) {
         text.replace(text.find(from), from.size(), to);

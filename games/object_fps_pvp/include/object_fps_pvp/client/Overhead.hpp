@@ -34,11 +34,13 @@ struct Overhead final {
     present::OverheadPolicy bar = present::OverheadPolicy::Engaged;
 };
 
-// Frame World: one piece of the label of target on the HUD's layer: its name (a Sprite) or its bar (a Shape2d).
+// Frame World: one piece of the label of target on the names' layer: its name (a Sprite), its bar or the plate under both
+// (a Shape2d each).
+enum class OverheadPiece : std::uint8_t { Name, Bar, Plate };
 struct OverheadPart final {
     static constexpr bool kInSummary = false;
     GYO::Kernel::EntityId target = 0;
-    bool bar = false;
+    OverheadPiece piece = OverheadPiece::Name;
 };
 
 // What the Frame World draws that stands between the eye and a thing: the map's walls and the boxes of the scene's

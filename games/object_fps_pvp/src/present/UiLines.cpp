@@ -27,21 +27,24 @@ struct LineKind final {
 
 // In UiLine's order.
 constexpr std::array<LineKind, kUiLines> kKinds{{
-    {"prompt.door.open", {"key"}, 1},
-    {"prompt.door.close", {"key"}, 1},
-    {"prompt.pickup", {"key"}, 1},
+    {"prompt.door.open", {}, 0},
+    {"prompt.door.close", {}, 0},
+    {"prompt.switch.on", {}, 0},
+    {"prompt.switch.off", {}, 0},
+    {"prompt.pickup", {}, 0},
     {"prompt.pickup.full", {}, 0},
-    {"prompt.search", {"key"}, 1},
-    {"prompt.search.pickup", {"key"}, 1},
-    {"prompt.search.full", {"key"}, 1},
+    {"prompt.pickup.hold", {}, 0},
+    {"prompt.search", {}, 0},
     {"prompt.hold.stopped", {}, 0},
     {"prompt.hold.failed", {}, 0},
-    {"prompt.merchant", {"key"}, 1},
-    {"prompt.stash", {"key"}, 1},
-    {"prompt.deploy", {"key"}, 1},
-    {"prompt.deploy.together", {"key", "ready", "needed"}, 3},
-    {"prompt.deploy.alone", {"key"}, 1},
-    {"prompt.extract", {"key"}, 1},
+    {"prompt.reload", {}, 0},
+    {"prompt.no_rounds", {}, 0},
+    {"prompt.merchant", {}, 0},
+    {"prompt.stash", {}, 0},
+    {"prompt.deploy", {}, 0},
+    {"prompt.deploy.together", {"ready", "needed"}, 2},
+    {"prompt.deploy.alone", {}, 0},
+    {"prompt.extract", {}, 0},
     {"item.count", {"name", "count"}, 2},
     {"item.rounds", {"name", "rounds"}, 2},
     {"item.left", {"count"}, 1},
@@ -238,7 +241,6 @@ std::optional<std::string> Say(const UiLines& lines, const UiLine line, const st
     return Say(lines, line, std::span<const Filled>(values.begin(), values.size()));
 }
 
-bool HasPlaceholder(const UiLine line, const std::string_view placeholder) noexcept { return KindOf(line).Has(placeholder); }
 
 std::string ItemLabel(const UiLines& lines, const std::string_view name, const std::uint32_t rounds, const std::uint32_t count) {
     std::optional<std::string> said;

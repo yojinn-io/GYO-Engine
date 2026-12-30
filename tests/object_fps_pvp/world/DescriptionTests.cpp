@@ -8,6 +8,7 @@
 #include "WorldTestSupport.hpp"
 
 #include "object_fps_pvp/sim/Arena.hpp"
+#include "object_fps_pvp/sim/EffectDefinition.hpp"
 #include "object_fps_pvp/sim/ItemDefinition.hpp"
 #include "object_fps_pvp/sim/WeaponRules.hpp"
 #include "object_fps_pvp/world/Loot.hpp"
@@ -221,7 +222,8 @@ bool Reaches(const FieldList& fields, const Data& data, const std::string& way) 
 }
 
 // The data a kind's new object has: each field's initial value, or one its type takes; without the optional ones and
-// those whose when is not there. raw: what the raw fields hold, which only the game knows. data: what is said already.
+// those whose when is not there. raw: what the raw fields hold, which only the game knows; an optional field it names is
+// there too (the game wants one of some, which is a rule's to say). data: what is said already.
 Data NewData(const FieldList& fields, const std::map<std::string, std::string>& raw, Data data = {});
 std::string ListOf(const Json::ObjectView& list, std::size_t count, const std::map<std::string, std::string>& raw);
 std::string NewValue(const Json::ObjectView& field, const std::map<std::string, std::string>& raw) {
@@ -255,7 +257,7 @@ bool Has(const Data& data, const std::string& name) {
 Data NewData(const FieldList& fields, const std::map<std::string, std::string>& raw, Data data) {
     for (const Json::ObjectView& field : fields) {
         const std::string name = Text(field, "name");
-        if (Says(field, "optional") || Has(data, name) || (field.Find("when") && !Reaches(fields, data, Text(field, "when")))) continue;
+        if ((Says(field, "optional") && !raw.contains(name)) || Has(data, name) || (field.Find("when") && !Reaches(fields, data, Text(field, "when")))) continue;
         data.emplace_back(name, NewValue(field, raw));
     }
     return data;
@@ -582,6 +584,8 @@ TEST_CASE("world: description: what it says a file of the content may be is what
         {"loot_tables", {1, {}, {}, [&](const std::string& text, std::string& error) {
              return PW::ParseLootTable(text, tables.Named().items, tables.loot, error).has_value();
          }}},
+        // Both, so that either may be left out: one that does nothing is refused (EffectTests).
+        {"effects", {1, {{"every", ""}, {"changes", ""}}, {}, [](const std::string& text, std::string& error) { return PS::ParseEffect(text, error).has_value(); }}},
         {"merchants", {1, {}, {}, [&](const std::string& text, std::string& error) {
              return PW::ParseMerchant(text, tables.Named().items, error).has_value();
          }}},
@@ -747,6 +751,30 @@ TEST_CASE("world: description: the fields a kind is placed and drawn by are ther
             }
         }
         if (The(box, "color").AsString()) names("box.color", The(box, "color"), "color");
+    }
+}
+
+TEST_CASE("world: description: what a kind sends and what it can be asked are the game's, in its order") {
+    std::size_t at = 0;
+    for (const Json::ObjectView& kind : Kinds()) {
+        const PW::SceneKind& played = PW::SceneKinds().at(at++);
+        const auto told = [&](const std::string& list) {
+            std::vector<std::string> lines;
+            if (!kind.Find(list)) return lines;
+            const auto members = The(kind, list).AsArray();
+            for (const auto one : members.value()) {
+                const Json::ObjectView each = Object(one);
+                const auto used = each.Find("used_only");
+                lines.push_back(Text(each, "name") + (used && used->AsBool().value() ? " (used only)" : ""));
+            }
+            return lines;
+        };
+        std::vector<std::string> events, actions;
+        if (played.usable) events.push_back("used");
+        for (const PW::KindEvent& event : played.events) events.push_back(event.name);
+        for (const PW::KindAction& action : played.actions) actions.push_back(action.name + (action.usedOnly ? " (used only)" : ""));
+        CHECK_MESSAGE(told("events") == events, "[pvp-description-connections] the events of " << played.name);
+        CHECK_MESSAGE(told("actions") == actions, "[pvp-description-connections] the actions of " << played.name);
     }
 }
 

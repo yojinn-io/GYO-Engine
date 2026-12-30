@@ -28,7 +28,7 @@ namespace sim = object_fps_pvp::sim;
 
 const std::string kHits = R"({"version": 2, "shapes": [{"part": "body", "kind": "box", "offset": [0, 0.75, 0], "half": [0.4, 0.75, 0.4]}]})";
 std::string KindText(const std::string& speed) {
-    return R"({"version": 12, "body": {"height": 1.5, "radius": 0.5, "eye_height": 1.1},
+    return R"({"version": 13, "body": {"height": 1.5, "radius": 0.5, "eye_height": 1.1},
         "movement": {"mode": "walk", "movement_speed": )" + speed + R"(, "step_height": 0.5, "turn_degrees_per_second": 240},
         "attacks": [{"name": "slam", "damage": 25, "reach_metres": 1, "arc_degrees": 60, "windup_seconds": 0.8, "recovery_seconds": 0.6, "cooldown_seconds": 2}],
         "health": {"maximum_hp": 100, "parts": [{"name": "body", "permille": 1000}]}, "remains_seconds": 0.5, "blocks": {"body": [1, 1, 1]}})";
@@ -69,7 +69,7 @@ const PW::GameContent& Minds() {
         folder.Write("brains/brains.json", R"({"version": 1, "brains": ["stalker.json", "watch.json", "dull.json", "late.json", "sentry.json", "errand.json"]})");
         std::string list;
         const auto spawn = [&](const std::string& id, const std::string& character, const std::string& more) {
-            folder.Write("spawns/" + id + ".json", R"({"version": 2, "id": ")" + id + R"(", "character": ")" + character + "\"" + more + "}");
+            folder.Write("spawns/" + id + ".json", R"({"version": 3, "id": ")" + id + R"(", "character": ")" + character + "\"" + more + "}");
             list += (list.empty() ? "\"" : ", \"") + id + ".json\"";
         };
         for (const char* id : {"stalker", "watch", "dull", "late", "errand"}) spawn(id, "walker", R"(, "brain": ")" + std::string(id) + "\"");
@@ -80,7 +80,7 @@ const PW::GameContent& Minds() {
         std::string error;
         auto loaded = PW::LoadGameContent(folder.root.string(), error);
         REQUIRE_MESSAGE(loaded.has_value(), error);
-        PW::GameContent copy = *ShippedContent();
+        PW::GameContent copy = WithoutSurfaces(*ShippedContent());
         copy.characters = std::move(loaded->characters);
         copy.characterDigest = loaded->characterDigest;
         copy.brains = std::move(loaded->brains);

@@ -38,7 +38,7 @@ std::string Pound(const std::string& name, const std::string& landings, const st
            (landings == "2" ? R"(, {"part": "right", "landing": 2, "offset": [0, 1, 0], "above_metres": 3, "drop_seconds": 0.25, "return_seconds": 0.5})" : "") + "]}";
 }
 std::string PounderText(const std::string& attack) {
-    return R"({"version": 12, "body": {"height": 3, "radius": 1, "eye_height": 2}, "attacks": [)" + attack +
+    return R"({"version": 13, "body": {"height": 3, "radius": 1, "eye_height": 2}, "attacks": [)" + attack +
            R"(], "health": {"maximum_hp": 1000, "parts": [{"name": "trunk", "permille": 250}, {"name": "left", "permille": 500},
             {"name": "right", "permille": 500}, {"name": "eye", "permille": 2000, "critical": true}]},
         "remains_seconds": 3, "blocks": {"trunk": [1, 1, 1], "left": [1, 1, 1], "right": [1, 1, 1], "eye": [1, 0, 0]}})";
@@ -48,7 +48,7 @@ const std::string kPounderHits = R"({"version": 2, "shapes": [
     {"part": "right", "kind": "box", "offset": [-1.5, 1, 0], "half": [0.3, 0.3, 0.3]}, {"part": "eye", "kind": "box", "offset": [0, 2, 1], "half": [0.3, 0.3, 0.2]}]})";
 
 // Another one altogether: it walks, lunges along a lane at whom it is after, and lashes round it, which bares its tail.
-const std::string kCrawler = R"({"version": 12, "body": {"height": 1, "radius": 0.5, "eye_height": 0.8},
+const std::string kCrawler = R"({"version": 13, "body": {"height": 1, "radius": 0.5, "eye_height": 0.8},
     "movement": {"mode": "walk", "movement_speed": 2.5, "step_height": 0.5, "turn_degrees_per_second": 360}, "attacks": [
         {"name": "lunge", "damage": 20, "shape": "box", "width_metres": 1, "height_metres": 1.5, "reach_metres": 4,
          "windup_seconds": 0.5, "recovery_seconds": 0.5, "cooldown_seconds": 30,
@@ -101,14 +101,14 @@ const PW::GameContent& Kinds() {
         for (const auto& [id, character] : std::vector<std::pair<std::string, std::string>>{
                  {"pounder", "pounder"}, {"tapper", "tapper"}, {"eager", "tapper"}, {"sweeper", "sweeper"}, {"marker", "marker"},
                  {"slapper", "slapper"}, {"wild", "slapper"}, {"crawler", "crawler"}}) {
-            folder.Write("spawns/" + id + ".json", R"({"version": 2, "id": ")" + id + R"(", "character": ")" + character + R"(", "brain": ")" + id + "\"}");
+            folder.Write("spawns/" + id + ".json", R"({"version": 3, "id": ")" + id + R"(", "character": ")" + character + R"(", "brain": ")" + id + "\"}");
         }
         folder.Write("spawns/spawns.json", R"({"version": 1, "spawns": ["pounder.json", "tapper.json", "eager.json", "sweeper.json", "marker.json", "slapper.json", "wild.json", "crawler.json"]})");
         folder.BareArena();
         std::string error;
         auto loaded = PW::LoadGameContent(folder.root.string(), error);
         REQUIRE_MESSAGE(loaded.has_value(), error);
-        PW::GameContent copy = *ShippedContent();
+        PW::GameContent copy = WithoutSurfaces(*ShippedContent());
         copy.characters = std::move(loaded->characters);
         copy.characterDigest = loaded->characterDigest;
         copy.brains = std::move(loaded->brains);

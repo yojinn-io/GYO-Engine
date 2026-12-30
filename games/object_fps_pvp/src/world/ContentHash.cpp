@@ -87,6 +87,21 @@ void HashValue(GYO::Kernel::Hasher& h, const ItemDefinition& v) {
     for (const float value : {v.ground.size.x, v.ground.size.y, v.ground.size.z}) HashValue(h, value);
 }
 
+void HashValue(GYO::Kernel::Hasher& h, const EffectDefinition& v) {
+    HashValue(h, v.id);
+    HashValue(h, v.name);
+    HashValue(h, static_cast<std::uint8_t>(v.good ? 1 : 0));
+    HashValue(h, static_cast<std::uint8_t>(v.every.has_value() ? 1 : 0));
+    if (v.every) {
+        HashValue(h, v.every->seconds);
+        HashValue(h, v.every->hp);
+        HashValue(h, static_cast<std::uint8_t>(v.every->stopsAt.has_value() ? 1 : 0));
+        HashValue(h, v.every->stopsAt.value_or(0));
+    }
+    HashValue(h, static_cast<std::uint8_t>(v.changes.has_value() ? 1 : 0));
+    if (v.changes) HashValue(h, v.changes->movementSpeed);
+}
+
 void HashValue(GYO::Kernel::Hasher& h, const DeathRules& v) {
     HashValue(h, static_cast<std::uint8_t>(v.after));
     HashValue(h, v.afterSeconds);
@@ -323,6 +338,7 @@ void HashKind(K::Hasher& h, const character::CharacterDefinition& kind) {
     HashValue(h, kind.defaultWeapon);
     HashValue(h, static_cast<std::uint8_t>(kind.remainsSeconds.has_value()));
     if (kind.remainsSeconds) HashValue(h, *kind.remainsSeconds);
+    HashValue(h, kind.corpseSlots);
     HashValue(h, kind.hitShapes);
     HashValue(h, static_cast<std::uint64_t>(kind.labelShape ? *kind.labelShape + 1 : 0));
     HashValue(h, static_cast<std::uint8_t>(kind.rig != nullptr));
@@ -333,7 +349,7 @@ void HashKind(K::Hasher& h, const character::CharacterDefinition& kind) {
 
 std::uint64_t CharacterDigest(const character::CharacterTable& characters) {
     K::Hasher h;
-    HashValue(h, std::string("gyo.object_fps_pvp.characters/3"));
+    HashValue(h, std::string("gyo.object_fps_pvp.characters/4"));
     HashValue(h, characters.player);
     HashValue(h, static_cast<std::uint64_t>(characters.kinds.size()));
     for (const character::CharacterDefinition& kind : characters.kinds) HashKind(h, kind);

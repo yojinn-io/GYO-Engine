@@ -2,6 +2,7 @@
 
 #include "object_fps_pvp/world/Sight.hpp"
 
+#include "object_fps_pvp/world/Bindings.hpp"
 #include "object_fps_pvp/world/ContentHash.hpp"
 #include "object_fps_pvp/world/GameSystems.hpp"
 #include "object_fps_pvp/world/Interaction.hpp"
@@ -17,9 +18,11 @@
 #include "engine/physics_3d/Shapes.hpp"
 
 #include <cmath>
+#include <map>
 #include <numbers>
 #include <stdexcept>
 #include <string>
+#include <utility>
 
 namespace object_fps_pvp::world {
 
@@ -31,6 +34,11 @@ namespace P = GYO::Engine::Physics3d;
 namespace T = GYO::Engine::Transform;
 
 void HashValue(K::Hasher& h, const DoorState& v) { HashValue(h, v.open); }
+
+void HashValue(K::Hasher& h, const DoorsAsked& v) {
+    HashValue(h, static_cast<std::uint64_t>(v.open.size()));
+    for (const auto& asked : v.open) HashValue(h, asked);
+}
 
 void HashValue(K::Hasher& h, const DoorShape& v) {
     for (const float value : {v.hinge.x, v.hinge.y, v.hinge.z, v.yaw, v.width, v.height, v.thickness, v.swing}) HashValue(h, value);
@@ -71,31 +79,53 @@ K::SystemResult PoseDoors(K::Query<K::Read<DoorState>, K::Read<DoorShape>, K::Wr
     return {};
 }
 
-// The authority, FixedUpdate/PostUpdate after JudgeInteractions: each Interacted whose target is a door turns it, in
-// the messages' order (two players at one door in one step turn it twice), unless the door's new pose would meet a
-// living player's standing body (as a spawn is free, SpawnFree).
-K::SystemResult OperateDoors(K::MessageReader<Interacted> interacted, K::Query<K::Write<DoorState>, K::Read<DoorShape>> doors,
-                             K::Query<K::Read<PlayerBody>, K::Read<PlayerCombat>, K::Read<CharacterKindId>> players, K::Res<GameRules> rules) {
-    for (const Interacted* used : interacted.Read()) {
-        if (!doors.Contains(used->target)) continue;
-        auto state = doors.GetMut<DoorState>(used->target);
-        const DoorShape& shape = *doors.Get<DoorShape>(used->target);
-        const bool open = state->open == 0;
-        const T::Transform turned = DoorPose(shape, open);
-        const P::Shape leaf{DoorLeaf(shape)};
-        bool blocked = false;
-        for (const K::EntityId id : players.Entities()) {
-            if (players.Get<PlayerCombat>(id)->life != sim::LifeState::Alive) continue;
-            const sim::BodySize& size = KindOf(*rules, *players.Get<CharacterKindId>(id)).bodySize;
-            auto contact = P::FindContact(P::Shape{BodyCapsule(size, *players.Get<PlayerBody>(id))}, P::Pose{}, leaf,
-                                          P::Pose{turned.translation, turned.rotation}, 0.0F);
-            if (!contact) {
-                return Base::Err(K::KernelError(K::KernelErrorCode::SystemFailed, "object_fps_pvp: a door's turn failed: " + contact.error().message));
-            }
-            blocked = contact->has_value();
-            if (blocked) break;
+using DoorBodies = K::Query<K::Read<PlayerBody>, K::Read<PlayerCombat>, K::Read<CharacterKindId>>;
+
+// Whether the door's pose would meet a living player's standing body (as a spawn is free, SpawnFree).
+Base::Result<bool, K::KernelError> InTheWay(const DoorBodies& players, const GameRules& rules, const DoorShape& shape, const bool open) {
+    const T::Transform turned = DoorPose(shape, open);
+    const P::Shape leaf{DoorLeaf(shape)};
+    for (const K::EntityId id : players.Entities()) {
+        if (players.Get<PlayerCombat>(id)->life != sim::LifeState::Alive) continue;
+        const sim::BodySize& size = KindOf(rules, *players.Get<CharacterKindId>(id)).bodySize;
+        auto contact = P::FindContact(P::Shape{BodyCapsule(size, *players.Get<PlayerBody>(id))}, P::Pose{}, leaf,
+                                      P::Pose{turned.translation, turned.rotation}, 0.0F);
+        if (!contact) return Base::Err(K::KernelError(K::KernelErrorCode::SystemFailed, "object_fps_pvp: a door's turn failed: " + contact.error().message));
+        if (contact->has_value()) return true;
+    }
+    return false;
+}
+
+// The step's Acts at the doors in their order (two players at one door in one step turn it twice), then the doors that
+// still wait to stand as they were asked. That order: a hand at a waiting door does what the door waits for, not the
+// reverse of it.
+K::SystemResult OperateDoors(K::MessageReader<Act> acts, K::Query<K::Write<DoorState>, K::Read<DoorShape>> doors, DoorBodies players,
+                             K::Res<GameRules> rules, K::ResMut<DoorsAsked> asked) {
+    const auto turn = [&](const K::EntityId door, const bool open) -> K::SystemResult {
+        auto blocked = InTheWay(players, *rules, *doors.Get<DoorShape>(door), open);
+        if (!blocked) return Base::Err(std::move(blocked).error());
+        if (!*blocked) doors.GetMut<DoorState>(door)->open = open ? 1 : 0;
+        return {};
+    };
+    const auto stands = [&](const K::EntityId door) { return doors.Get<DoorState>(door)->open != 0; };
+    for (const Act* act : acts.Read()) {
+        if (!doors.Contains(act->target)) continue;
+        const auto action = static_cast<DoorAction>(act->action);
+        const bool open = OpenAfter(action, stands(act->target));
+        if (stands(act->target) != open) {
+            if (auto done = turn(act->target, open); !done) return done;
         }
-        if (!blocked) state->open = open ? 1 : 0;
+        // What asks a door to be open or shut asks once (a switch as it turns), so the door keeps it until it is so.
+        if (stands(act->target) == open) {
+            if (asked.Read().open.contains(act->target)) asked->open.erase(act->target);
+        } else if (action != DoorAction::Toggle) {
+            asked->open[act->target] = open;
+        }
+    }
+    const std::map<K::EntityId, bool> waiting = asked.Read().open;
+    for (const auto& [door, open] : waiting) {
+        if (auto done = turn(door, open); !done) return done;
+        if (stands(door) == open) asked->open.erase(door);
     }
     return {};
 }
@@ -185,14 +215,22 @@ Placeable PlaceableDoor() {
 SceneKind DoorsKind() {
     SceneKind kind;
     kind.name = kDoorsKind;
+    kind.usable = true;
+    // In DoorAction's order.
+    kind.actions = {{"toggle", {"開け閉めする", "Open or shut"}}, {"open", {"開ける", "Open"}}, {"close", {"閉める", "Shut"}}};
     kind.build = [](O::WorldSetup& setup) {
         K::Registrar& r = setup.Registrar();
         r.Component<DoorShape>({.name = "DoorShape"});
+        r.Resource<DoorsAsked>({.name = "DoorsAsked"});
         A::AuthorityEntry(setup).Component<DoorState>("DoorState");
         if (Networked(setup)) N::NetEntry(setup).Replicate<DoorState>("DoorState", DoorStateCodec());
         r.AddSystem<&PoseDoors>(
             FixedSystem("PoseDoors", std::string(O::DefaultSchedules::first)));
-        r.AddSystem<&OperateDoors>(FixedSystem("OperateDoors", std::string(O::DefaultSchedules::postUpdate), {JudgeInteractionsSystem{}}, Networked(setup)));
+        r.AddSystem<&OperateDoors>(FixedSystem("OperateDoors", std::string(O::DefaultSchedules::postUpdate), {RunBindingsSystem{}}, Networked(setup)));
+        setup.Prepare([](K::World& world) -> Base::Result<void, O::OrchestrationError> {
+            world.SetResource(DoorsAsked{});
+            return {};
+        });
     };
     kind.readScene = &ReadDoor;
     return kind;

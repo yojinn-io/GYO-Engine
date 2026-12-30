@@ -54,13 +54,16 @@ struct HeldView final {
         friend bool operator==(const MagazineView&, const MagazineView&) = default;
     };
     std::uint32_t weapon = 0;
-    std::string item;  // its item definition's id (the HUD names the weapon by it; empty: the default weapon, no item)
+    std::uint32_t slot = 0;  // the holder's slot it is in (0: no item)
     std::optional<MagazineView> magazine;
     std::optional<std::uint32_t> rounds;
     std::optional<std::uint32_t> carried;
     std::uint64_t reloadEndTick = 0;
     // The change of weapons under way (everyone's is seen: ActiveItem is public).
     PW::HeldChange change;
+    // What the stage lets its player do with it now (world::JudgeAction); set only where rounds is known.
+    bool mayFire = false;
+    bool mayReload = false;
     friend bool operator==(const HeldView&, const HeldView&) = default;
 };
 

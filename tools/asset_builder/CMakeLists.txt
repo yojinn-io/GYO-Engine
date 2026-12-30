@@ -30,7 +30,7 @@ target_include_directories(gyo_asset_builder_core
 target_compile_features(gyo_asset_builder_core PUBLIC cxx_std_20)
 target_link_libraries(gyo_asset_builder_core
     PUBLIC gyo_asset_builder_registration GYO::Base GYO::Asset GYO::Shell GYO::Json
-    PRIVATE GYO::Audio GYO::Model GYO::VoxelMap GYO::IO GYO::OS
+    PRIVATE GYO::Audio GYO::Model GYO::Navigation GYO::VoxelMap GYO::IO GYO::OS
 )
 
 add_executable(gyo_asset_builder src/Main.cpp)

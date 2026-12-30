@@ -1,11 +1,15 @@
 #include "world/ContentReading.hpp"
 
+#include "data/FieldTable.hpp"
+#include "data/JsonFields.hpp"
+#include "object_fps_pvp/sim/Arena.hpp"
 #include "world/ContentText.hpp"
 #include "world/Records.hpp"
 
 #include "engine/base/Assert.hpp"
 
 #include <algorithm>
+#include <stdexcept>
 #include <utility>
 
 namespace object_fps_pvp::world {
@@ -26,6 +30,22 @@ std::string IndexFor(const std::string& path) {
 } // namespace
 
 const std::string& IndexOf(const data::ContentList& list) { return std::get<data::ListedFiles>(list.source).index; }
+
+std::optional<std::string> IdOf(const std::string_view text) {
+    data::Refusal ignored;
+    return data::ReadOrRefuse(ignored, [&] {
+        const auto document = data::ParseDocument(text);
+        return data::ReadIdField(sim::kMaxContentIdBytes, data::Member(data::AsObject(document.Root(), "the file"), "id"), "id");
+    });
+}
+
+void RefuseName(const std::span<const UnreadRecord> unread, const std::string_view id, const std::string& missing) {
+    const auto unreadOf = [&](const std::optional<std::string>& its) { return std::ranges::find(unread, its, &UnreadRecord::id); };
+    auto its = unreadOf(std::string(id));
+    if (its == unread.end()) its = unreadOf(std::nullopt);
+    if (its != unread.end()) throw data::NotRead(its->because);
+    throw std::runtime_error(missing);
+}
 
 std::optional<std::string> ContentReading::Text(const std::string& path, std::string& why) {
     const auto given = std::ranges::find(replaced_, path, &ReplacedFile::path);
@@ -101,7 +121,6 @@ void ContentReading::Finish(const std::optional<std::set<std::string>>& scenes) 
     for (const ReplacedFile& file : replaced_) {
         const std::string& path = file.path;
         if (std::ranges::find(read_.checked, path) != read_.checked.end()) continue;
-        if (std::ranges::find(read_.unread, path, &ContentUnread::path) != read_.unread.end()) continue;
         const std::string index = IndexFor(path);
         const auto list = lists_.find(index);
         // The files of its kind; nullopt: what lists them was not read, because of this file.
@@ -116,6 +135,8 @@ void ContentReading::Finish(const std::optional<std::set<std::string>>& scenes) 
         }));
         if (!ofAKind) {
             read_.unknown.push_back(path);
+        } else if (std::ranges::find(read_.unread, path, &ContentUnread::path) != read_.unread.end()) {
+            continue;
         } else if (listed && !listed->contains(path)) {
             read_.unlisted.push_back(path);
         } else {
