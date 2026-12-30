@@ -98,9 +98,8 @@ def step(rng):
 
 
 def main():
-    rng = random.Random(20261230)
     for name, make in (("breath", breath), ("growl", growl), ("scream", scream), ("pant", pant), ("sniff", sniff), ("step", step)):
-        write(f"monster_{name}.wav", make(rng))
+        write(f"monster_{name}.wav", make(random.Random(f"20261230 {name}")))
 
 
 if __name__ == "__main__":

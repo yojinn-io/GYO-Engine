@@ -7,7 +7,9 @@
 #include <bitset>
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <limits>
+#include <map>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -84,6 +86,51 @@ struct SoundSettings final {
 // is then not played), for the caller to tell: none when every cue and section is there.
 [[nodiscard]] std::vector<std::string> LeftOut(const SoundSettings& settings);
 
+// What the monsters of a character sound like where they are (its character.json's sounds; pvp-boss declaration 6.1).
+// One not written is silent.
+struct MonsterCues final {
+    // Of an attack (by its name): as it begins, as it strikes, and as the part it exposes is covered again.
+    struct Attack final {
+        std::optional<SoundSettings::Cue> begins, strikes, covers;
+    };
+    std::map<std::string, Attack, std::less<>> attacks;
+    // As one is dead.
+    std::optional<SoundSettings::Cue> falls;
+    // Of a mood (by its name, one of the character's moods: sim/Moods.hpp).
+    struct Enter final {
+        SoundSettings::Cue cue;
+        // How long after it sounded it does not sound again.
+        double quietSeconds = 0.0;
+    };
+    struct Again final {
+        SoundSettings::Cue cue;
+        // Between two of them, as long as from the one to the other.
+        double seconds = 0.0;
+        double toSeconds = 0.0;
+    };
+    struct Mood final {
+        std::optional<Enter> enter;  // once, as it comes to the mood
+        std::optional<Again> again;  // while it is in it
+    };
+    std::map<std::string, Mood, std::less<>> moods;
+    // Where it walks.
+    struct Footsteps final {
+        SoundSettings::Cue cue;
+        // The way over the ground between two of them.
+        float strideMetres = 0.0F;
+    };
+    std::optional<Footsteps> footsteps;
+};
+// Reads the sounds of a character.json's text (none written: nothing sounds); its other members are character::ParseCharacter's.
+// { "attacks": { "<name>": { "begins", "strikes", "covers" } }, "falls", "moods": { "<name>": { "enter", "again" } },
+// "footsteps" }, each left out or a cue as sfx.json's; beside it an enter may have quiet_seconds, an again has seconds and may
+// have to_seconds (left out: always as long), the footsteps have stride_metres. nullopt with error: a member unknown, a cue
+// sfx.json could not have, seconds or a stride not positive, or to_seconds under seconds. Settings without groups: the cues
+// are read, and none is kept.
+[[nodiscard]] std::optional<MonsterCues> ParseMonsterCues(const std::string& text, const SoundSettings& settings, std::string& error);
+// The clips they name, for whoever loads them.
+[[nodiscard]] std::vector<std::string> ClipsOf(const MonsterCues& cues);
+
 // LocalShot and RemoteShot: their sound is the shooter's weapon's.
 [[nodiscard]] bool IsShotCue(SoundCue cue) noexcept;
 
@@ -152,6 +199,10 @@ struct StereoGains final {
 // played); else SpatialGains at the cue's volume, times the occluded gain when
 // the map stands between them (occluded: the caller's query of the map).
 [[nodiscard]] std::optional<StereoGains> HeardGains(SoundCue cue, GYO::Engine::Math::Vec3 listener, float listenerYaw,
+                                                    GYO::Engine::Math::Vec3 source, bool occluded,
+                                                    const SoundSettings& settings) noexcept;
+// ... of a cue that is not one of SoundCue's.
+[[nodiscard]] std::optional<StereoGains> HeardGains(const SoundSettings::Cue& cue, GYO::Engine::Math::Vec3 listener, float listenerYaw,
                                                     GYO::Engine::Math::Vec3 source, bool occluded,
                                                     const SoundSettings& settings) noexcept;
 

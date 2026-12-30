@@ -11,7 +11,7 @@
 // A state does one of three things: do, one action; steps, the states inside it one after another (it is entered at the
 // first, and only their to changes them); choices, the options inside it, picked again every time it thinks (those whose
 // when holds, the highest score, the first written of equals). The first state is where it begins. mood (optional, of any
-// state and option): what whoever is near is told of it, by a name of its character's moods (sim/Voice.hpp); one that says
+// state and option): what whoever is near is told of it, by a name of its character's moods (sim/Moods.hpp); one that says
 // none has that of the state it is in.
 
 #include <array>
@@ -156,6 +156,8 @@ struct Brain final {
 [[nodiscard]] std::vector<std::string> AttacksOf(const Brain& brain);
 // The moods it names.
 [[nodiscard]] std::vector<std::string> MoodsOf(const Brain& brain);
+// The mood it begins in, before its first thought (empty: none).
+[[nodiscard]] std::string_view FirstMood(const Brain& brain) noexcept;
 
 // Reads a brain's file. nullopt with error, naming the state: not version 2; a member, a condition or an action it does
 // not know; one missing; an id not of 1 to kMaxContentIdBytes bytes; a number that is not finite and positive (hearing

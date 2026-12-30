@@ -1,1 +1,1 @@
-{ "version": 1, "brains": ["stalker.json"] }
+{ "version": 1, "brains": ["stalker.json", "inn_keeper.json"] }

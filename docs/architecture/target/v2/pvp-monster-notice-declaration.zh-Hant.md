@@ -232,17 +232,21 @@ mood    第幾個（0：沒有；1 起是角色檔 moods 的順序）
 - 沒選的：全部放 `sfx.json`。角色檔仍要有 `mood` 的名單（編號用），一種怪物的東西會分在兩個檔。
 
 ```json
-"moods": [
-  { "name": "calm",   "again": { "clip": "object_fps_pvp.audio.monster_breath", "volume": 0.9, "maximum_distance": 14, "seconds": 2.8, "to_seconds": 3.2 } },
-  { "name": "wary",   "enter": { "clip": "object_fps_pvp.audio.monster_growl",  "volume": 1.2, "maximum_distance": 20 } },
-  { "name": "hunt",   "enter": { "clip": "object_fps_pvp.audio.monster_scream", "volume": 2.0, "maximum_distance": 45, "quiet_seconds": 10 },
-                      "again": { "clip": "object_fps_pvp.audio.monster_pant",   "volume": 1.2, "maximum_distance": 22, "seconds": 0.7, "to_seconds": 0.9 } },
-  { "name": "search", "again": { "clip": "object_fps_pvp.audio.monster_sniff",  "volume": 1.0, "maximum_distance": 16, "seconds": 1.2, "to_seconds": 2.8 } }
-],
-"footsteps": { "clip": "object_fps_pvp.audio.monster_step", "volume": 1.0, "maximum_distance": 18, "stride_metres": 1.1 }
+"moods": ["calm", "wary", "hunt", "search"],
+"sounds": {
+  "moods": {
+    "calm":   { "again": { "clip": "object_fps_pvp.audio.monster_breath", "volume": 0.9, "maximum_distance": 14, "group": "effects", "seconds": 2.8, "to_seconds": 3.2 } },
+    "wary":   { "enter": { "clip": "object_fps_pvp.audio.monster_growl",  "volume": 1.2, "maximum_distance": 20, "group": "effects" } },
+    "hunt":   { "enter": { "clip": "object_fps_pvp.audio.monster_scream", "volume": 2.0, "maximum_distance": 45, "group": "effects", "quiet_seconds": 10 },
+                "again": { "clip": "object_fps_pvp.audio.monster_pant",   "volume": 1.2, "maximum_distance": 22, "group": "effects", "seconds": 0.7, "to_seconds": 0.9 } },
+    "search": { "again": { "clip": "object_fps_pvp.audio.monster_sniff",  "volume": 1.0, "maximum_distance": 16, "group": "effects", "seconds": 1.2, "to_seconds": 2.8 } }
+  },
+  "footsteps": { "clip": "object_fps_pvp.audio.monster_step", "volume": 1.0, "maximum_distance": 18, "group": "effects", "stride_metres": 1.1 }
+}
 ```
 
-- `enter`：變成這種 `mood` 時一次。`quiet_seconds`（選填）：上次播過之後幾秒內不再播，`again` 照常。沒有它的話，繞著方塊跑時最快約 1.7 秒就會再尖叫一次。剛出現的怪物從「沒有」變成第一種 `mood`，不播 `enter`。`again`：之後每隔幾秒一次，第一次在進來後過一個間隔。都可以不寫。
+- **實作時改的寫法**（2026-12-30，數值不變）：原本的例子把聲音寫在 `moods` 裡面。Boss 第 2 個 PR 搬好後，牠的聲音都在 `sounds` 底下、每筆自己寫 `group`、只有 Client 讀，所以分成兩段：`moods` 是名單（規則，兩端要相同），聲音在 `sounds.moods.<名字>` 與 `sounds.footsteps`。`sounds.moods` 寫了名單沒有的名字時，記一筆 warning，和招式的名字同樣處理。
+- `enter`：變成這種 `mood` 時一次。`quiet_seconds`（選填）：上次播過之後幾秒內不再播，`again` 照常。沒有它的話，繞著方塊跑時最快約 1.7 秒就會再尖叫一次。生出來就帶著大腦起始狀態的 `mood`，所以剛出現不播 `enter`；第一次思考就變成別種時照播。`again`：之後每隔幾秒一次，第一次在進來後過一個間隔。都可以不寫。
 - 兩段都選填；一個 `mood` 可以完全沒有聲音，之後只用來接動作。
 - 腳步的「一次移動超過幾公尺就不算走路」沿用 `sfx.json` 的 `footsteps.teleport_distance`。
 - **變小的規則和其他聲音相同**：`sfx.json` 的 `spatial`（3 公尺內最大聲、之後和距離成反比、隔牆剩四分之一），音量群組用 `effects`。`sfx.json` 沒寫 `spatial`、`footsteps` 或這個群組時，照現在其他聲音的做法：不出聲，記一筆。
@@ -260,7 +264,7 @@ Frame World
 
 - 播放的路用 Boss 第 2 個 PR 的：`HearMonsters` 每個 frame 交出 `PlacedSound`（一個聲音＋位置），`PlaySounds` 播它。`mood` 與腳步加在同一個 System，不碰門的 `PlacedCue`。
 - 什麼時候該出聲，放在新的 `present/MonsterVoice.hpp`：純邏輯，不認得 World。腳步沿用 `FootstepTracker`，步距改成由呼叫的人給；怪物的位置沒有「踩在地上」這個欄位，一律當成踩著，所以沒有落地聲，掉下去時水平幾乎不動也不會出聲。
-- 角色檔的聲音要一起載入：Boss 第 2 個 PR 已經有 `MonsterClips`，多列這幾個。
+- 角色檔的聲音要一起載入：Boss 第 2 個 PR 已經有 `MonsterClips`，多列這幾個（實作時搬到 `present/SoundCues.hpp`，改名 `ClipsOf`，沒有 Client 的測試也要用）。
 - 第一次看到的怪物，只從 `again` 開始，不補播 `enter`。死了就不再出聲；已經開始播的不切斷。
 - 單機（Solo）走同一條路。
 
@@ -287,8 +291,8 @@ Frame World
 | 起疑與離開時走多快 | 0.5、0.4 倍 | 同檔 `go` 的 `speed_scale` | 倍 |
 | 追丟後多久改去找；多近算到了眼前；卡住多久放棄（都是既有的） | 1 秒；0.6 公尺；1 秒（兩處） | 同檔 `target_unseen.seconds`、`target_within.metres`、`stuck.seconds` | 秒；公尺；秒 |
 | 張望的角度、各停多久 | -70、70、180 度；0.6 秒 | 同檔 `glance` 的 `degrees`、`hold_seconds` | 角度的清單；秒 |
-| 每種狀態的聲音多大、傳多遠、隔多久；尖叫幾秒內不重播 | 第 3.4 節 | `characters/hooded_spirit/character.json` `moods[].enter`、`moods[].again` | 一列一種 `mood` |
-| 牠的腳步多大、傳多遠、幾公尺一步 | 1.0、18、1.1 | 同檔 `footsteps` | 數字 |
+| 每種狀態的聲音多大、傳多遠、隔多久；尖叫幾秒內不重播 | 第 3.4 節 | `characters/hooded_spirit/character.json` `sounds.moods.<名字>` 的 `enter`、`again` | 一列一種 `mood` |
+| 牠的腳步多大、傳多遠、幾公尺一步 | 1.0、18、1.1 | 同檔 `sounds.footsteps` | 數字 |
 | 走多快、轉多快（既有；倍數與偷襲的反應時間都從它們算） | 2.5 公尺／秒、240 度／秒 | 同檔 `movement` | 數字，歸角色頁 |
 | 槍聲傳多遠（既有） | 15、25 公尺 | `weapons/<槍>/weapon.json` `noise_metres` | 歸武器，不在怪物頁 |
 | 聲音怎麼隨距離與牆變小 | 3 公尺、0.08、0.25 | `audio/sfx.json` `spatial`（既有，這批不改） | 數字 |
@@ -435,7 +439,7 @@ Frame World
 | `MonsterMood` 的 codec | 沒有 | — | **1** | 不變 |
 | 既有的 codec：`MonsterBody` 1、`MonsterHealth` 1、`MonsterAct` 2 | | 都沒有人改 | 不變 | 不變 |
 | `character.json` | 13 | #730：14；Boss 第 2 個：15 | **16** | 不變 |
-| `CharacterDigest` 的標記 | `/4` | Boss：`/5`（#730 也升的話順延） | 再加 1 | 不變 |
+| `CharacterDigest` 的標記 | `/4` | Boss：`/5`（#730 也升的話順延） | **`/6`** | 不變 |
 | `brains/<id>.json` | 1 | Boss 第 2 個多一隻 `inn_keeper`，版本 1 | **2** | **3** |
 | `audio/sfx.json` | 7 | 聲音搬走後要不要升，由 Boss 第 2 個 PR 定 | 不變 | 不變 |
 

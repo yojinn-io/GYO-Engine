@@ -55,7 +55,7 @@ struct LootMaking final {
 };
 
 // Where the index-th of count items lies: the first under the feet, the others around them, evenly turned.
-Base::Result<OnGround, P::Physics3dError> ScatterPlace(const Walls& walls, const GameRules& rules, const MonsterBody& body, const float radius,
+Base::Result<OnGround, P::Physics3dError> ScatterPlace(const Sightlines& walls, const GameRules& rules, const MonsterBody& body, const float radius,
                                                        const std::size_t index, const std::size_t count) {
     if (index == 0) {
         auto floor = GroundUnder(walls, rules, body.feet, radius);
@@ -68,7 +68,7 @@ Base::Result<OnGround, P::Physics3dError> ScatterPlace(const Walls& walls, const
 
 // The authority: each dead monster that still has its MonsterDrop, by ascending id. By state, not by who killed it: a
 // shot (JudgeShots) and a fall off the arena (the mind's) write its death alike.
-K::SystemResult DropMonsterLoot(K::Query<K::Read<MonsterDrop>, K::Read<MonsterHealth>, K::Read<MonsterBody>, K::Read<CharacterKindId>> monsters, Walls walls,
+K::SystemResult DropMonsterLoot(K::Query<K::Read<MonsterDrop>, K::Read<MonsterHealth>, K::Read<MonsterBody>, K::Read<CharacterKindId>> monsters, Sightlines walls,
                                 K::Res<GameRules> rules, K::Res<LootSeed> seed, K::Res<WT::Tick> tick, K::Res<WT::ActiveTime> time, LootMaking make) {
     const std::uint64_t now = tick->value;
     for (const K::EntityId id : monsters.Entities()) {

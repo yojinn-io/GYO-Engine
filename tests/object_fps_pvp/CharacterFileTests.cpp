@@ -105,10 +105,10 @@ const std::string kBody = R"({"height": 1.8, "radius": 0.25, "eye_height": 1.6, 
 const std::string kCorpseName = R"({"line": "character.beast.corpse_name", "text": "獣の死体"})";
 const std::string kHealth = R"({"maximum_hp": 100, "parts": [{"name": "body", "permille": 1000}]})";
 // The players' kind, with a model; and one without, that does not move.
-const Members kPlayers{{"version", "14"}, {"body", kBody}, {"movement", R"({"mode": "walk", "movement_speed": 3})"}, {"health", kHealth},
+const Members kPlayers{{"version", "16"}, {"body", kBody}, {"movement", R"({"mode": "walk", "movement_speed": 3})"}, {"health", kHealth},
                        {"equipment_slots", "[]"}, {"default_weapon", R"("fists/weapon.json")"}, {"model_asset_id", R"("m")"},
                        {"animation_profile_asset_id", R"("p")"}, {"bone_masks_asset_id", R"("b")"}, {"animation_binding", "{}"}};
-const Members kBlocks{{"version", "14"}, {"body", kBody}, {"health", kHealth}, {"remains_seconds", "0.5"}, {"blocks", R"({"body": [1, 1, 1]})"}};
+const Members kBlocks{{"version", "16"}, {"body", kBody}, {"health", kHealth}, {"remains_seconds", "0.5"}, {"blocks", R"({"body": [1, 1, 1]})"}};
 } // namespace
 
 TEST_CASE("PvP characters: what a character file of the players' kind and of another must have, and must not") {
@@ -142,12 +142,10 @@ TEST_CASE("PvP characters: what a character file of the players' kind and of ano
     REQUIRE_MESSAGE(armed.has_value(), error);
     CHECK_MESSAGE((armed->attacks.size() == 1U && armed->attacks.front().name == "slam"), "[ms-character]");
 
-    const std::string kMoods = R"([{"name": "calm", "again": {"clip": "c", "volume": 1, "maximum_distance": 9, "seconds": 3}}])",
-                      kSteps = R"({"clip": "s", "volume": 1, "maximum_distance": 9, "stride_metres": 1.5})";
-    CHECK_MESSAGE(blocks->voice == Voice{}, "[mv-character] none written: it is silent");
-    const auto heard = C::ParseCharacter(FileOf(kBlocks, {{"moods", kMoods}, {"footsteps", kSteps}}), false, error);
-    REQUIRE_MESSAGE(heard.has_value(), error);
-    CHECK_MESSAGE((heard->voice.moods.size() == 1U && heard->voice.moods.front().name == "calm" && heard->voice.steps->strideMetres == 1.5F), "[mv-character]");
+    CHECK_MESSAGE(blocks->moods.empty(), "[mv-character] none written");
+    const auto moody = C::ParseCharacter(FileOf(kBlocks, {{"moods", R"(["calm", "hunt"])"}}), false, error);
+    REQUIRE_MESSAGE(moody.has_value(), error);
+    CHECK_MESSAGE(moody->moods == (std::vector<std::string>{"calm", "hunt"}), "[mv-character]");
 
     struct Refused {
         bool player;
@@ -155,8 +153,8 @@ TEST_CASE("PvP characters: what a character file of the players' kind and of ano
         std::string why;
     };
     const std::vector<Refused> refused{
-        {true, {{"version", "13"}}, "unsupported version"},
         {true, {{"version", "15"}}, "unsupported version"},
+        {true, {{"version", "17"}}, "unsupported version"},
         {true, {{"body", ""}}, "missing member body"},
         {true, {{"movement", ""}}, "missing member movement"},
         {false, {{"movement", "{}"}}, "missing member mode"},
@@ -178,10 +176,10 @@ TEST_CASE("PvP characters: what a character file of the players' kind and of ano
         {true, {{"remains_seconds", "3"}}, "remains_seconds of the players' character"},
         // Its hand is the players' weapon; what a kind's own attacks may not say is sim::ParseAttacks'.
         {true, {{"attacks", kAttacks}}, "attacks of the players' character"},
+        {true, {{"sounds", "{}"}}, "sounds of the players' character"},
         {false, {{"attacks", "[]"}}, "attacks does not have 1 to 255 attacks"},
-        {true, {{"moods", kMoods}}, "moods or footsteps of the players' character"},
-        {true, {{"footsteps", kSteps}}, "moods or footsteps of the players' character"},
-        {false, {{"moods", "[]"}}, "moods is empty"},
+        {true, {{"moods", R"(["calm"])"}}, "moods of the players' character"},
+        {false, {{"moods", "[]"}}, "moods does not have 1 to 255 names"},
         // A part an attack names is one of this character's.
         {false, {{"attacks", R"([{"name": "slam", "damage": 25, "reach_metres": 1, "arc_degrees": 60, "windup_seconds": 0.8, "recovery_seconds": 0.6,
             "cooldown_seconds": 2, "exposes": {"part": "core", "seconds": 0.5}}])"}}, "attack 'slam': exposes: the character has no part 'core'"},

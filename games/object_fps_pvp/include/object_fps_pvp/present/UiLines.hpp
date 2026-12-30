@@ -24,7 +24,8 @@ namespace object_fps_pvp::present {
 // slot.<slot's name> how a slot reads (inventory-i4-ui declaration 4.4: the slot's name as its holder's data writes it,
 // the character's equipment slots and the containers' slots; no placeholder), holder.<name> what a holder standing in the
 // World is called (container-on-object declaration 2.3: the name's id as its data writes it, world::DisplayName; no
-// placeholder), console.* what the developer console says of the game (its answers to what was typed are its own:
+// placeholder), monster.<character's name> what a monster whose health shows on the screen is called there (pvp-boss
+// declaration 6.1; no placeholder), console.* what the developer console says of the game (its answers to what was typed are its own:
 // client/Console.cpp), settings.* what the settings page says. The rest say what became of something, or a value a page
 // shows: by the values' own notes below. A whole sentence is one line, its punctuation with it.
 //
@@ -265,18 +266,20 @@ inline constexpr std::size_t kUiLines = static_cast<std::size_t>(UiLine::Count);
 [[nodiscard]] std::string_view LineId(UiLine line) noexcept;
 
 // What the file writes: each line's text (none: the file does not write it; Say and Tell say what comes of it), and each
-// slot's and holder's (slot.<name>, holder.<name>: by the name; one not there does not show its name).
+// slot's, holder's and monster's (slot.<name>, holder.<name>, monster.<name>: by the name; one not there does not show its
+// name).
 struct UiLines final {
     std::array<std::optional<std::string>, kUiLines> texts{};
     std::map<std::string, std::string, std::less<>> slots;
     std::map<std::string, std::string, std::less<>> holders;
+    std::map<std::string, std::string, std::less<>> monsters;
 };
 
 // The longest text, in bytes.
 inline constexpr std::size_t kMaxUiTextBytes = 256;
 
 // Parses ui/lines.json (version 1); nullopt with an error naming the line otherwise: a line the game does not know (a
-// slot.<name> or holder.<name> whose name is not of a to z, 0 to 9 and _), a line twice, a member other than line and text, a text not
+// slot.<name>, holder.<name> or monster.<name> whose name is not of a to z, 0 to 9 and _), a line twice, a member other than line and text, a text not
 // of 1 to 256 bytes, or a placeholder the line does not have (or a brace that opens or closes none).
 [[nodiscard]] std::optional<UiLines> ParseUiLines(const std::string& text, std::string& error);
 
@@ -290,10 +293,15 @@ inline constexpr std::size_t kMaxUiTextBytes = 256;
 // ... of the holders' names given, those whose holder.<name> the file does not write.
 [[nodiscard]] std::vector<std::string> LeftOutHolders(const UiLines& lines, std::span<const std::string> names);
 
+// ... of the characters' names given, those whose monster.<name> the file does not write.
+[[nodiscard]] std::vector<std::string> LeftOutMonsters(const UiLines& lines, std::span<const std::string> names);
+
 // How a slot reads (its slot.<name>); nullopt: the file does not write it.
 [[nodiscard]] std::optional<std::string> SlotLabel(const UiLines& lines, std::string_view slot);
 // How a holder reads (its holder.<name>); nullopt: the file does not write it.
 [[nodiscard]] std::optional<std::string> HolderLabel(const UiLines& lines, std::string_view name);
+// How a monster of a character reads (its monster.<name>); nullopt: the file does not write it.
+[[nodiscard]] std::optional<std::string> MonsterLabel(const UiLines& lines, std::string_view character);
 
 // A placeholder's value.
 struct Filled final {

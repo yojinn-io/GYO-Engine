@@ -86,7 +86,7 @@ gyo_game_add_library(logic OUT_TARGET object_fps_pvp_logic
     src/sim/SeatRules.cpp
     src/sim/TeammateRules.cpp
     src/sim/TimeLimitRules.cpp
-    src/sim/Voice.cpp
+    src/sim/Moods.cpp
     src/sim/WeaponRules.cpp)
 target_include_directories(${object_fps_pvp_logic} PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
 
@@ -140,6 +140,7 @@ gyo_game_add_library(world OUT_TARGET object_fps_pvp_world
     src/world/MonsterStrike.cpp
     src/world/MonsterParts.cpp
     src/world/Monsters.cpp
+    src/world/Areas.cpp
     src/world/MoveItems.cpp
     src/world/OnOff.cpp
     src/world/WearItems.cpp
@@ -197,6 +198,9 @@ gyo_game_add_library(client OUT_TARGET object_fps_pvp_client
     src/client/InventoryView.cpp
     src/client/ItemRequestsSent.cpp
     src/client/MonsterView.cpp
+    src/client/MonsterContent.cpp
+    src/client/MonsterMarks.cpp
+    src/client/MonsterSounds.cpp
     src/client/OwnHurt.cpp
     src/client/PortalRoomsView.cpp
     src/client/RemoteView.cpp

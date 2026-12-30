@@ -205,6 +205,9 @@ TEST_CASE("PvP brains: a state's mood is its own, or that of the state it is in;
               R"(, {"name": "look", "mood": "lost", "do": {"action": "stand"}}]}, {"name": "hunt", "mood": "hunt", "to": [)" + To("still", Is("no_target")) +
               R"(], "choices": [{"name": "strike", "mood": "rage", "score": 2, "when": [)" + Is("hurt") +
               R"(], "do": {"action": "stand"}}, {"name": "chase", "score": 1, "do": {"action": "stand"}}]}, )" + Standing("still"));
+    CHECK_MESSAGE(FirstMood(mind.brain) == "wary", "[mv-first-mood] its first step's");
+    CHECK_MESSAGE(FirstMood(Read(R"({"name": "a", "mood": "x", "steps": [{"name": "b", "mood": "y", "do": {"action": "stand"}}]})")) == "y", "[mv-first-mood]");
+    CHECK_MESSAGE(FirstMood(Read(Standing("a"))).empty(), "[mv-first-mood] none");
     CHECK_MESSAGE(MoodsOf(mind.brain) == (std::vector<std::string>{"wary", "wary", "lost", "hunt", "rage", "hunt"}), "[mv-moods] and the last has none");
     REQUIRE(mind.Think() == "walk");
     CHECK_MESSAGE(mind.last.mood == "wary", "[mv-mood-outer] a step without one");

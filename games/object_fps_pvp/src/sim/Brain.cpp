@@ -400,6 +400,13 @@ std::vector<std::string> MoodsOf(const Brain& brain) {
     return names;
 }
 
+std::string_view FirstMood(const Brain& brain) noexcept {
+    const BrainState* state = &brain.states.front();
+    // (Which of its choices it takes is not known before it thinks.)
+    while (state->kind == BrainStateKind::Steps) state = &brain.states[state->inner.front()];
+    return state->mood;
+}
+
 std::optional<Brain> ParseBrain(const std::string_view text, std::string& error) {
     error.clear();
     try {

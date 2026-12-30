@@ -29,10 +29,10 @@ std::string Attack(const std::string& name, const std::string& damage, const std
 }
 // (Its crouched height is never its own: a monster does not crouch.)
 std::string KindText(const std::string& attacks) {
-    return R"({"version": 14, "body": {"height": 1.5, "radius": 0.5, "eye_height": 1.1, "crouch_height": 1.2, "crouch_eye_height": 1.0},
+    return R"({"version": 16, "body": {"height": 1.5, "radius": 0.5, "eye_height": 1.1, "crouch_height": 1.2, "crouch_eye_height": 1.0},
         "movement": {"mode": "walk", "movement_speed": 2.5, "step_height": 0.5, "turn_degrees_per_second": 240}, "attacks": [)" +
            attacks + R"(], "health": {"maximum_hp": 100, "parts": [{"name": "body", "permille": 1000}]},
-        "remains_seconds": 0.5, "blocks": {"body": [1, 1, 1]}, "moods": [{"name": "calm"}, {"name": "search"}, {"name": "hunt"}]})";
+        "remains_seconds": 0.5, "blocks": {"body": [1, 1, 1]}, "moods": ["calm", "search", "hunt"]})";
 }
 constexpr double kWindup = 0.8, kRecovery = 0.6, kCooldown = 2.0;
 constexpr std::uint32_t kDamage = 25'000;
@@ -475,7 +475,7 @@ TEST_CASE("world: strikes: two Clients, and a third that comes in the middle, se
     session.clients[2] = std::move(late);
     // Compared where nothing it does is still on its way: it stands in an attack, its last value sent a while ago.
     std::size_t compared = 0;
-    const PW::MonsterMood hunts{sim::MoodNumber(content->characters.kinds.at(1).voice, "hunt")};
+    const PW::MonsterMood hunts{sim::MoodNumber(content->characters.kinds.at(1).moods, "hunt")};
     REQUIRE(hunts.mood != 0U);
     REQUIRE(*match.Get<PW::MonsterMood>(monster) == hunts);
     for (int frame = 0; frame < 1200 && compared < 2; ++frame) {

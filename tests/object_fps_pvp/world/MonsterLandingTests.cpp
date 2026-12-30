@@ -7,6 +7,7 @@
 #include "MonsterTestSupport.hpp"
 #include "WorldTestSupport.hpp"
 
+#include "object_fps_pvp/world/Areas.hpp"
 #include "object_fps_pvp/world/MonsterParts.hpp"
 #include "object_fps_pvp/world/MonsterStrike.hpp"
 
@@ -38,7 +39,7 @@ std::string Pound(const std::string& name, const std::string& landings, const st
            (landings == "2" ? R"(, {"part": "right", "landing": 2, "offset": [0, 1, 0], "above_metres": 3, "drop_seconds": 0.25, "return_seconds": 0.5})" : "") + "]}";
 }
 std::string PounderText(const std::string& attack) {
-    return R"({"version": 14, "body": {"height": 3, "radius": 1, "eye_height": 2}, "attacks": [)" + attack +
+    return R"({"version": 16, "body": {"height": 3, "radius": 1, "eye_height": 2}, "attacks": [)" + attack +
            R"(], "health": {"maximum_hp": 1000, "parts": [{"name": "trunk", "permille": 250}, {"name": "left", "permille": 500},
             {"name": "right", "permille": 500}, {"name": "eye", "permille": 2000, "critical": true}]},
         "remains_seconds": 3, "blocks": {"trunk": [1, 1, 1], "left": [1, 1, 1], "right": [1, 1, 1], "eye": [1, 0, 0]}})";
@@ -48,7 +49,7 @@ const std::string kPounderHits = R"({"version": 2, "shapes": [
     {"part": "right", "kind": "box", "offset": [-1.5, 1, 0], "half": [0.3, 0.3, 0.3]}, {"part": "eye", "kind": "box", "offset": [0, 2, 1], "half": [0.3, 0.3, 0.2]}]})";
 
 // Another one altogether: it walks, lunges along a lane at whom it is after, and lashes round it, which bares its tail.
-const std::string kCrawler = R"({"version": 14, "body": {"height": 1, "radius": 0.5, "eye_height": 0.8},
+const std::string kCrawler = R"({"version": 16, "body": {"height": 1, "radius": 0.5, "eye_height": 0.8},
     "movement": {"mode": "walk", "movement_speed": 2.5, "step_height": 0.5, "turn_degrees_per_second": 360}, "attacks": [
         {"name": "lunge", "damage": 20, "shape": "box", "width_metres": 1, "height_metres": 1.5, "reach_metres": 4,
          "windup_seconds": 0.5, "recovery_seconds": 0.5, "cooldown_seconds": 30,
@@ -493,6 +494,31 @@ TEST_CASE("world: landings: another kind is data alone: it walks, lunges, bares 
     CHECK_MESSAGE(shot.target == match.monster, "[pb-other]");
     CHECK_MESSAGE(match.Kind().parts.Find(shot.part)->name == "tail", "[pb-other]");
     CHECK_MESSAGE(!match.Health(match.monster).Alive(), "[pb-other]");
+}
+
+TEST_CASE("world: landings: another kind, in an area: it comes for whom it sees there, to its edge, and never out of it") {
+    const PW::Area room{kHome, 0.0F, {8.0F, 4.0F, 8.0F}};
+    MindMatch match(Furnished(Kinds(), Point(701, "crawler", kHome, 0.0F) + R"(, {"id": 1101, "set": "areas", "data": {"at": [5, 0, 4], "yaw": 0, "size": [8, 4, 8]}})"), {});
+    const K::EntityId monster = match.Out();
+    match.Disarm(monster);
+    // Half a metre out of it, then a hand's breadth in it, and well away.
+    const K::EntityId prey = match.AddPlayer({5.0F, 0.0F, 8.5F});
+    float farthest = 0.0F;
+    const auto stays = [&](const double seconds) {
+        for (std::uint64_t step = 0; step < Ticks(seconds); ++step) {
+            match.Run(1);
+            farthest = std::max(farthest, OverGround(match.Stood(monster).feet, kHome));
+            if (!room.Holds(match.Stood(monster).feet)) return false;
+        }
+        return true;
+    };
+    CHECK_MESSAGE(stays(2.0), "[boss-area-walks]");
+    CHECK_MESSAGE(farthest < 0.01F, "[boss-area-walks] nobody outside draws it");
+    match.Put(prey, {5.0F, 0.0F, 7.9F});
+    CHECK_MESSAGE(stays(3.0), "[boss-area-walks]");
+    CHECK_MESSAGE(farthest > 2.0F, "[boss-area-walks] it comes: " << farthest);
+    match.Put(prey, {5.0F, 0.0F, 12.0F});
+    CHECK_MESSAGE(stays(3.0), "[boss-area-walks] it does not follow out");
 }
 
 TEST_CASE("world: landings: a Local World's monster lands on its player, and its parts go there") {

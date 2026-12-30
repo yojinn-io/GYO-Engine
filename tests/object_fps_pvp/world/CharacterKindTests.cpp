@@ -37,14 +37,14 @@ constexpr PW::CharacterKindId kCube{0}, kPlayer{1}, kPost{2};
 constexpr PW::CharacterKindId kUnknown{200};
 
 // A low cube without a model that walks slowly, and a post that does not move.
-const std::string kCubeCharacter = R"({"version": 14,
+const std::string kCubeCharacter = R"({"version": 16,
     "body": {"height": 0.8, "radius": 0.4, "eye_height": 0.5},
     "movement": {"mode": "walk", "movement_speed": 1, "turn_degrees_per_second": 90},
     "health": {"maximum_hp": 60, "parts": [{"name": "shell", "permille": 200}, {"name": "core", "permille": 1500, "maximum_hp": 20}]},
     "equipment_slots": [{"name": "maw", "kind": "weapon"}, {"name": "belly", "kind": "pocket"}],
     "corpse_name": {"line": "character.cube.corpse_name", "text": "箱の残骸"},
     "remains_seconds": 3, "blocks": {"shell": [0.5, 0.5, 0.5], "core": [1, 0, 0]}})";
-const std::string kPostCharacter = R"({"version": 14, "body": {"height": 2, "radius": 0.3, "eye_height": 1.8},
+const std::string kPostCharacter = R"({"version": 16, "body": {"height": 2, "radius": 0.3, "eye_height": 1.8},
     "health": {"maximum_hp": 10, "parts": [{"name": "wood", "permille": 1000}]}, "remains_seconds": 0.5, "blocks": {"wood": [0, 1, 0]}})";
 const std::string kCubeHits = R"({"version": 2, "label_part": "core", "shapes": [
     {"part": "shell", "kind": "box", "offset": [0, 0.2, 0], "half": [0.4, 0.2, 0.4]},
@@ -420,20 +420,19 @@ TEST_CASE("world: kinds: the characters' digest follows every kind's values of p
     CHECK_MESSAGE(cube([](auto& k) { k.labelShape.reset(); }) != base, "[mb-digest-kind] what its name hangs from");
     CHECK_MESSAGE(cube([&](auto& k) { k.rig = kinds.Player().rig; }) != base, "[mb-digest-kind] whether it has a model");
     CHECK_MESSAGE(cube([](auto& k) { k.blocks.front().x += 0.1F; }) == base, "[mb-digest-colors] the picture's alone");
-    // Of its voice the names of the moods, which the Match tells a Client by their places.
-    const auto voiced = [&](const auto& change) {
-        return cube([&](auto& k) {
-            k.voice.moods = {sim::Mood{.name = "calm", .enter = {}, .again = {}}, sim::Mood{.name = "hunt", .enter = {}, .again = {}}};
-            change(k.voice);
-        });
-    };
-    const std::uint64_t moods = voiced([](sim::Voice&) {});
-    CHECK_MESSAGE(moods != base, "[mv-digest] whether it has moods");
-    CHECK_MESSAGE(voiced([](sim::Voice& v) { v.moods.pop_back(); }) != moods, "[mv-digest] how many");
-    CHECK_MESSAGE(voiced([](sim::Voice& v) { v.moods.front().name = "wary"; }) != moods, "[mv-digest] a name");
-    CHECK_MESSAGE(voiced([](sim::Voice& v) { std::swap(v.moods.front(), v.moods.back()); }) != moods, "[mv-digest] their order: their numbers");
-    CHECK_MESSAGE(voiced([](sim::Voice& v) { v.moods.front().enter = sim::Mood::Enter{{"a", 1.0F, 9.0F}, 2.0}; }) == moods, "[mv-digest-sounds] a Client's alone");
-    CHECK_MESSAGE(voiced([](sim::Voice& v) { v.moods.front().again = sim::Mood::Again{{"a", 1.0F, 9.0F}, 2.0, 3.0}; }) == moods, "[mv-digest-sounds]");
-    CHECK_MESSAGE(voiced([](sim::Voice& v) { v.steps = sim::VoiceSteps{{"a", 1.0F, 9.0F}, 1.0F}; }) == moods, "[mv-digest-sounds]");
+    // Its moods, which the Match tells a Client by their places.
+    const auto moody = [&](const std::vector<std::string>& moods) { return cube([&](auto& k) { k.moods = moods; }); };
+    CHECK_MESSAGE(moody({"calm"}) != base, "[mv-digest] whether it has moods");
+    CHECK_MESSAGE(moody({"calm", "hunt"}) != moody({"calm"}), "[mv-digest] how many");
+    CHECK_MESSAGE(moody({"wary"}) != moody({"calm"}), "[mv-digest] a name");
+    CHECK_MESSAGE(moody({"hunt", "calm"}) != moody({"calm", "hunt"}), "[mv-digest] their order: their numbers");
     CHECK_MESSAGE(cube([](auto& k) { k.corpseName->text = "x"; }) == base, "[ml-digest-corpse-name] the picture's alone");
+    const ContentFolder folder;
+    WriteKinds(folder);
+    std::string sounding = kCubeCharacter;
+    folder.Kind("cube", sounding.insert(sounding.find("\"remains_seconds\""), R"("sounds": {"falls": {"clip": "a", "volume": 1, "group": "effects"}}, )"), kCubeHits);
+    std::string error;
+    const auto sounds = PW::LoadGameContent(folder.root.string(), error);
+    REQUIRE_MESSAGE(sounds.has_value(), error);
+    CHECK_MESSAGE(sounds->characterDigest == base, "[boss-digest-sounds] the picture's alone");
 }

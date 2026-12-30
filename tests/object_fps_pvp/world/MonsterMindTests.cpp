@@ -29,11 +29,11 @@ namespace sim = object_fps_pvp::sim;
 
 const std::string kHits = R"({"version": 2, "shapes": [{"part": "body", "kind": "box", "offset": [0, 0.75, 0], "half": [0.4, 0.75, 0.4]}]})";
 std::string KindText(const std::string& speed) {
-    return R"({"version": 14, "body": {"height": 1.5, "radius": 0.5, "eye_height": 1.1},
+    return R"({"version": 16, "body": {"height": 1.5, "radius": 0.5, "eye_height": 1.1},
         "movement": {"mode": "walk", "movement_speed": )" + speed + R"(, "step_height": 0.5, "turn_degrees_per_second": 240},
         "attacks": [{"name": "slam", "damage": 25, "reach_metres": 1, "arc_degrees": 60, "windup_seconds": 0.8, "recovery_seconds": 0.6, "cooldown_seconds": 2}],
         "health": {"maximum_hp": 100, "parts": [{"name": "body", "permille": 1000}]}, "remains_seconds": 0.5, "blocks": {"body": [1, 1, 1]},
-        "moods": [{"name": "calm"}, {"name": "search"}, {"name": "hunt"}]})";
+        "moods": ["calm", "search", "hunt"]})";
 }
 
 // Stands where it was put. It says by its state what it perceived: struck comes before startled.
@@ -291,11 +291,12 @@ TEST_CASE("world: minds: a monster's mood is what its brain says of what it does
     match.Run(static_cast<int>(Ticks(1.0)));
     const K::EntityId monster = match.World().Get<PW::MonsterSlot>(PW::SceneEntity(701))->monster;
     const K::EntityId mindless = match.World().Get<PW::MonsterSlot>(PW::SceneEntity(702))->monster;
-    const auto number = [&](const char* name) { return sim::MoodNumber(content->characters.kinds.at(1).voice, name); };
+    const auto number = [&](const char* name) { return sim::MoodNumber(content->characters.kinds.at(1).moods, name); };
     const auto mood = [&] { return match.World().Get<PW::MonsterMood>(monster)->mood; };
     const auto written = [&] { return match.World().Resource<MoodWrites>()->written; };
     REQUIRE((number("calm") != 0U && number("hunt") != 0U && number("search") != 0U));
     CHECK_MESSAGE(mood() == number("calm"), "[mv-mood]");
+    CHECK_MESSAGE(written() == 1U, "[mv-mood-first] from when it is brought out: its first thought changed nothing");
     CHECK_MESSAGE(match.World().Get<PW::MonsterMood>(mindless) == nullptr, "[mv-mood] one without a brain has none");
     const std::size_t before = written();
     match.Run(static_cast<int>(Ticks(1.0)));

@@ -2,45 +2,54 @@
 
 namespace object_fps_pvp::present {
 
-MonsterVoiceWatch::MonsterVoiceWatch(const std::uint64_t seed) noexcept : random_(static_cast<std::minstd_rand::result_type>(seed)) {
-    // Its first number follows the seed closely: neighbours would begin alike.
-    random_.discard(1);
+namespace {
+
+// splitmix64's finaliser (Steele, Lea and Flood 2014). The generator's first number follows its seed closely, and ids side
+// by side would begin alike.
+std::uint32_t Mixed(std::uint64_t value) noexcept {
+    value += 0x9E3779B97F4A7C15ULL;
+    value = (value ^ (value >> 30)) * 0xBF58476D1CE4E5B9ULL;
+    value = (value ^ (value >> 27)) * 0x94D049BB133111EBULL;
+    return static_cast<std::uint32_t>((value ^ (value >> 31)) >> 32);
 }
 
-double MonsterVoiceWatch::IntervalOf(const sim::Mood::Again& again) {
+} // namespace
+
+MonsterVoiceWatch::MonsterVoiceWatch(const std::uint64_t seed) noexcept : random_(Mixed(seed)) {}
+
+double MonsterVoiceWatch::IntervalOf(const MonsterCues::Again& again) {
     constexpr double kSpan = static_cast<double>(std::minstd_rand::max() - std::minstd_rand::min());
     const double share = static_cast<double>(random_() - std::minstd_rand::min()) / kSpan;
     return again.seconds + (again.toSeconds - again.seconds) * share;
 }
 
-std::vector<const sim::VoiceSound*> MonsterVoiceWatch::Observe(const sim::Voice& voice, const MonsterLook& look, const double now,
-                                                               const std::optional<float> farthestStep) {
-    std::vector<const sim::VoiceSound*> sounds;
-    if (!look.alive) return sounds;
-    const sim::Mood* mood = sim::MoodOf(voice, look.mood);
-    if (look.mood != mood_) {
+std::vector<const SoundSettings::Cue*> MonsterVoiceWatch::Observe(const MonsterCues& cues, const MonsterLook& look, const double now,
+                                                                  const std::optional<float> farthestStep) {
+    std::vector<const SoundSettings::Cue*> heard;
+    if (!look.alive) return heard;
+    const auto written = cues.moods.find(look.mood);
+    const MonsterCues::Mood* mood = written == cues.moods.end() ? nullptr : &written->second;
+    if (!mood_ || look.mood != *mood_) {
+        const bool first = !mood_;
         mood_ = look.mood;
-        if (mood != nullptr) {
-            if (mood->enter && spoken_) {
-                const auto last = entered_.find(mood_);
-                if (last == entered_.end() || now - last->second >= mood->enter->quietSeconds) {
-                    entered_[mood_] = now;
-                    sounds.push_back(&mood->enter->sound);
-                }
+        if (mood != nullptr && mood->enter && !first) {
+            const auto last = entered_.find(*mood_);
+            if (last == entered_.end() || now - last->second >= mood->enter->quietSeconds) {
+                entered_[*mood_] = now;
+                heard.push_back(&mood->enter->cue);
             }
-            if (mood->again) againAt_ = now + IntervalOf(*mood->again);
-            spoken_ = true;
         }
+        if (mood != nullptr && mood->again) againAt_ = now + IntervalOf(*mood->again);
     } else if (mood != nullptr && mood->again && now >= againAt_) {
         againAt_ = now + IntervalOf(*mood->again);
-        sounds.push_back(&mood->again->sound);
+        heard.push_back(&mood->again->cue);
     }
-    if (voice.steps && farthestStep) {
+    if (cues.footsteps && farthestStep) {
         // (It is told of no ground under it: falling it hardly moves over the ground, and is silent.)
-        const SoundSettings::Footsteps stride{.strideDistance = voice.steps->strideMetres, .teleportDistance = *farthestStep};
-        if (steps_.Observe(look.feet, true, false, 0, stride) == FootstepTracker::Step::Footstep) sounds.push_back(&voice.steps->sound);
+        const SoundSettings::Footsteps stride{.strideDistance = cues.footsteps->strideMetres, .teleportDistance = *farthestStep};
+        if (steps_.Observe(look.feet, true, false, 0, stride) == FootstepTracker::Step::Footstep) heard.push_back(&cues.footsteps->cue);
     }
-    return sounds;
+    return heard;
 }
 
 } // namespace object_fps_pvp::present

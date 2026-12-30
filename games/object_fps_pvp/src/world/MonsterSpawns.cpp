@@ -77,7 +77,7 @@ std::optional<MonsterSpawn> ParseSpawn(const std::string_view text, const SpawnF
                 }
             }
             for (const std::string& mood : sim::MoodsOf(*brain)) {
-                if (sim::MoodNumber(kind->voice, mood) == 0) {
+                if (sim::MoodNumber(kind->moods, mood) == 0) {
                     throw std::runtime_error("brain '" + id + "' names the mood '" + mood + "', and character '" + name + "' has none of that name");
                 }
             }

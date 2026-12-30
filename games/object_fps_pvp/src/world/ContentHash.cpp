@@ -338,7 +338,8 @@ void HashRig(K::Hasher& h, const character::CharacterRig& rig) {
     HashVec3(h, rig.anchor);
 }
 
-// One kind: what the play reads of it. Its blocks' colors (as a door's) and its corpse's name are the picture's.
+// One kind: what the play reads of it. Its blocks' colors (as a door's), its corpse's name and where its health shows are
+// the picture's.
 void HashKind(K::Hasher& h, const character::CharacterDefinition& kind) {
     HashValue(h, kind.name);
     HashValue(h, kind.bodySize);
@@ -351,13 +352,14 @@ void HashKind(K::Hasher& h, const character::CharacterDefinition& kind) {
     for (const sim::EquipmentSlot& slot : kind.equipmentSlots) HashValue(h, slot);
     HashValue(h, static_cast<std::uint64_t>(kind.attacks.size()));
     for (const sim::MeleeAttack& attack : kind.attacks) HashValue(h, attack);
-    // The names in their order alone (world::MonsterMood is a place among them): what they sound like is a Client's.
-    HashValue(h, static_cast<std::uint64_t>(kind.voice.moods.size()));
-    for (const sim::Mood& mood : kind.voice.moods) HashValue(h, mood.name);
+    // In their order: a Client is told the place of one (world::MonsterMood).
+    HashValue(h, static_cast<std::uint64_t>(kind.moods.size()));
+    for (const std::string& mood : kind.moods) HashValue(h, mood);
     HashValue(h, kind.defaultWeapon);
     HashValue(h, static_cast<std::uint8_t>(kind.remainsSeconds.has_value()));
     if (kind.remainsSeconds) HashValue(h, *kind.remainsSeconds);
     HashValue(h, kind.corpseSlots);
+    HashValue(h, static_cast<std::uint64_t>(kind.solidPart));
     HashValue(h, kind.hitShapes);
     HashValue(h, static_cast<std::uint64_t>(kind.labelShape ? *kind.labelShape + 1 : 0));
     HashValue(h, static_cast<std::uint8_t>(kind.rig != nullptr));
@@ -368,7 +370,7 @@ void HashKind(K::Hasher& h, const character::CharacterDefinition& kind) {
 
 std::uint64_t CharacterDigest(const character::CharacterTable& characters) {
     K::Hasher h;
-    HashValue(h, std::string("gyo.object_fps_pvp.characters/4"));
+    HashValue(h, std::string("gyo.object_fps_pvp.characters/6"));
     HashValue(h, characters.player);
     HashValue(h, static_cast<std::uint64_t>(characters.kinds.size()));
     for (const character::CharacterDefinition& kind : characters.kinds) HashKind(h, kind);
