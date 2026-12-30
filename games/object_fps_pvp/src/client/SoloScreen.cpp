@@ -33,7 +33,6 @@ namespace Ui = GYO::Engine::Ui;
 
 namespace {
 
-constexpr std::string_view kRoomInvitation = "マップを選んで「開始」を押してください";
 // Where the player stands.
 constexpr FigurePlace kOwnPlace{259.0F, 363.0F, 590.0F};
 // The room's own state: the team rule it plays (the solo one), the installed expeditions (never none), the map chosen
@@ -47,13 +46,13 @@ struct SoloRoomState final {
     GearText gear;  // what the save's player carries
 };
 
-void ShowChosen(const SoloRoomState& state, Ui::UiBindings& bindings) {
-    ShowMap(state.expeditions[state.map], state.gear, bindings);
-    bindings.Set("map", PickedMapText(state.expeditions, state.map));
+void ShowChosen(const present::UiLines& lines, const SoloRoomState& state, Ui::UiBindings& bindings) {
+    ShowMap(lines, state.expeditions[state.map], state.gear, bindings);
+    bindings.Set("map", PickedMapText(lines, state.expeditions, state.map));
 }
 
-K::SystemResult SoloRoomActions(K::MessageReader<Ui::UiAction> actions, K::Res<I::ButtonInput<I::KeyCode>> keys, K::ResMut<SoloRoomState> state,
-                                K::ResMut<ScreenRequest> request, K::Query<K::Write<Ui::UiBindings>> bindings) {
+K::SystemResult SoloRoomActions(K::MessageReader<Ui::UiAction> actions, K::Res<I::ButtonInput<I::KeyCode>> keys, K::Res<InterfaceLines> lines,
+                                K::ResMut<SoloRoomState> state, K::ResMut<ScreenRequest> request, K::Query<K::Write<Ui::UiBindings>> bindings) {
     // What the player asked this frame, by the page's buttons and the room's own keys.
     std::vector<std::string> asked;
     for (const Ui::UiAction* action : actions.Read()) asked.push_back(action->action);
@@ -64,13 +63,13 @@ K::SystemResult SoloRoomActions(K::MessageReader<Ui::UiAction> actions, K::Res<I
         SoloRoomState& room = *state;
         if (ask == "pvp.map_next" || ask == "pvp.map_prev") {
             room.map = Turned(room.map, room.expeditions.size(), ask == "pvp.map_next");
-            if (auto root = bindings.GetMut<Ui::UiBindings>(kScreenRoot)) ShowChosen(room, *root);
+            if (auto root = bindings.GetMut<Ui::UiBindings>(kScreenRoot)) ShowChosen(lines->lines, room, *root);
         } else if (ask == "pvp.start") {
             const ExpeditionChoice& chosen = room.expeditions[room.map];
             auto game = EnterSoloGame({.screen = Screen::SoloGame, .arena = chosen.arena, .expedition = chosen.id, .stage = chosen.stage},
                                       chosen.soloEntry, room.savePath);
             if (!game) {
-                if (auto root = bindings.GetMut<Ui::UiBindings>(kScreenRoot)) root->Set("status", SaveText(game.error()));
+                if (auto root = bindings.GetMut<Ui::UiBindings>(kScreenRoot)) root->Set("status", SaveText(lines->lines, game.error()));
                 continue;
             }
             request->next = std::move(*game);
@@ -91,25 +90,33 @@ Base::Result<ScreenChange, SaveFailure> EnterSoloGame(ScreenChange game, const s
     return game;
 }
 
+Base::Result<ScreenChange, SaveFailure> EnterSoloLeg(const world::GameContent& game, const world::ExpeditionContent& expedition,
+                                                     const std::size_t leg, const std::string& savePath) {
+    const world::ExpeditionContent::Leg& played = expedition.legs[leg];
+    return EnterSoloGame({.screen = Screen::SoloGame, .arena = game.arenas[played.arena].id, .expedition = expedition.id,
+                          .stage = game.rules.stages[played.stage].id, .leg = leg},
+                         SoloEntryRules(game, played.stage), savePath);
+}
+
 std::string_view SoloRoomDocument() noexcept { return "object_fps_pvp.ui.room"; }
 
 void BuildSoloRoom(O::WorldSetup& setup, const ScreenChange& change, const std::string& dataDirectory, const RoomChoices& choices,
-                   const std::shared_ptr<const world::GameContent>& game) {
+                   const std::shared_ptr<const world::GameContent>& game, const present::UiLines& lines) {
     K::Registrar& r = setup.Registrar();
     r.Resource<SoloRoomState>({.name = "object_fps_pvp.SoloRoomState"});
     r.AddSystem<&SoloRoomActions>(InScreenUpdate("object_fps_pvp.SoloRoomActions"));
     const auto save = ReadSave(SavePath(dataDirectory));
-    SoloRoomState state{choices.teamRules[choices.soloTeamRules], choices.expeditions, 0, SavePath(dataDirectory), GearOf(save, *game)};
+    SoloRoomState state{choices.teamRules[choices.soloTeamRules], choices.expeditions, 0, SavePath(dataDirectory), GearOf(lines, save, *game)};
     // Back from a game: the expedition it played.
     for (std::size_t i = 0; i < state.expeditions.size(); ++i) {
         if (state.expeditions[i].id == change.expedition) state.map = i;
     }
-    setup.Prepare([status = change.status, state, record = RecordText(save)](K::World& w) -> Base::Result<void, O::OrchestrationError> {
+    setup.Prepare([status = change.status, state, record = RecordText(lines, save), lines](K::World& w) -> Base::Result<void, O::OrchestrationError> {
         Ui::UiBindings bindings;
-        bindings.Set("team_rules", "ルール: " + state.teamRules.name);
-        ShowChosen(state, bindings);
+        bindings.Set("team_rules", present::Tell(lines, present::UiLine::RoomRules, {{"rules", state.teamRules.name}}));
+        ShowChosen(lines, state, bindings);
         bindings.Set("record", record);
-        bindings.Set("status", status.empty() ? std::string(kRoomInvitation) : status);
+        bindings.Set("status", status.empty() ? present::Tell(lines, present::UiLine::SoloPick) : status);
         w.SetResource(state);
         PlaceScreenDocument(w, SoloRoomDocument(), "solo_room", std::move(bindings), {});
         return {};

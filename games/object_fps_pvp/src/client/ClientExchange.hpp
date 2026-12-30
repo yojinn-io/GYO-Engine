@@ -3,15 +3,18 @@
 // What the Sim World (or the Solo World) and the Frame World hand each other: one object of the Product
 // (ConfigureClient makes it), shared by every screen.
 
+#include "object_fps_pvp/client/ActionFace.hpp"
 #include "object_fps_pvp/client/ClientWorld.hpp"
 #include "object_fps_pvp/client/InventoryView.hpp"
 #include "object_fps_pvp/present/Controls.hpp"
 #include "object_fps_pvp/world/CarriedWire.hpp"
 #include "object_fps_pvp/world/Components.hpp"
 #include "object_fps_pvp/world/Doors.hpp"
-#include "object_fps_pvp/world/Fixtures.hpp"
+#include "object_fps_pvp/world/FixtureShape.hpp"
 #include "object_fps_pvp/world/ItemRequests.hpp"
+#include "object_fps_pvp/world/MonsterStrike.hpp"
 #include "object_fps_pvp/world/Monsters.hpp"
+#include "object_fps_pvp/world/OnOff.hpp"
 #include "object_fps_pvp/world/PvpWorld.hpp"
 #include "object_fps_pvp/world/Targets.hpp"
 
@@ -52,13 +55,16 @@ struct HeldView final {
         friend bool operator==(const MagazineView&, const MagazineView&) = default;
     };
     std::uint32_t weapon = 0;
-    std::string item;  // its item definition's id (the HUD names the weapon by it; empty: the default weapon, no item)
+    std::uint32_t slot = 0;  // the holder's slot it is in (0: no item)
     std::optional<MagazineView> magazine;
     std::optional<std::uint32_t> rounds;
     std::optional<std::uint32_t> carried;
     std::uint64_t reloadEndTick = 0;
     // The change of weapons under way (everyone's is seen: ActiveItem is public).
     PW::HeldChange change;
+    // What the stage lets its player do with it now (world::JudgeAction); set only where rounds is known.
+    bool mayFire = false;
+    bool mayReload = false;
     friend bool operator==(const HeldView&, const HeldView&) = default;
 };
 
@@ -80,8 +86,7 @@ struct PlayerSnapshot final {
 struct DoorSnapshot final {
     K::EntityId id = 0;
     PW::DoorShape shape;
-    std::optional<PW::DoorState> state;  // none: the Sim World has none now (taken off while the Match hides it)
-    bool receiving = true;               // the Match is sending it (not NotReceiving)
+    std::optional<PW::OnOffState> state;  // none: the Sim World has none now (taken off while the Match hides it)
 };
 // A target of the scene as the Sim World has it (overhead-ui declaration 3.5, as the doors): its shape, and its state
 // while the Match sends it (none: the Sim World has none, or the Match is not sending it now).
@@ -90,30 +95,18 @@ struct TargetSnapshot final {
     PW::TargetShape shape;
     std::optional<PW::TargetState> state;
 };
-// An item on the ground as the Sim World has it (inventory-i2 declaration 4.10): where it lies, its box, its item's id
-// (the Frame World draws it in that item's look), the name it reads as and its count (a stack's: how many it holds), and
-// whether the own player could pick it up now (PlanPickup: the Match's rule) -- what the focus card says.
+// An item on the ground as the Sim World has it (inventory-i2 declaration 4.10): where it lies, its box and its item's id
+// (the Frame World draws it in that item's look).
 struct GroundItemSnapshot final {
     K::EntityId id = 0;
     PW::OnGround lying;
     GYO::Engine::Math::Vec3 size{};
     std::string item;
-    std::string name;
-    std::optional<std::uint32_t> count;
-    bool fits = false;
-    // It is a container: tapped, E searches it and opens it; held, E picks it up (present::InteractHold).
-    bool searchable = false;
 };
-// A fixture of the scene as the Sim World has it (a merchant, a stash chest, a deploy gate, an extraction point or a loot
-// chest; safehouse-phase1 declaration S1-J4): its kind, its box, a merchant's id, and a gate's count while the Match sends
-// it (none: not now).
-enum class FixtureKind : std::uint8_t { Merchant, Stash, Deploy, Extract, Chest };
+// A fixture of the scene as the Sim World has it (safehouse-phase1 declaration S1-J4): its box, whatever it is.
 struct FixtureSnapshot final {
     K::EntityId id = 0;
-    FixtureKind kind = FixtureKind::Stash;
     PW::FixtureShape shape;
-    std::string merchant;
-    std::optional<PW::DeployState> deploy;
 };
 // A corpse as the Sim World has it (inventory-i4-death declaration 4.7): the Frame World draws the character lying there.
 struct CorpseSnapshot final {
@@ -127,12 +120,14 @@ struct InteractableSnapshot final {
     GYO::Engine::Physics3d::Shape shape;
     GYO::Engine::Physics3d::Pose pose;
 };
-// A monster as the Sim World has it (monster-body declaration 4.6): what it is, where it stands and what it has left.
+// A monster as the Sim World has it (monster-body declaration 4.6): what it is, where it stands, what
+// it has left and the last attack it began.
 struct MonsterSnapshot final {
     K::EntityId id = 0;
     PW::CharacterKindId kind;
     PW::MonsterBody body;
     PW::MonsterHealth health;
+    PW::MonsterAct act;
 };
 struct WorldSnapshot final {
     std::uint64_t version = 0;
@@ -140,11 +135,12 @@ struct WorldSnapshot final {
     std::vector<DoorSnapshot> doors;      // every entity with a DoorShape
     std::vector<TargetSnapshot> targets;  // every entity with a TargetShape, by ascending id
     std::vector<GroundItemSnapshot> ground;  // every item with OnGround, by ascending id
-    std::vector<FixtureSnapshot> fixtures;   // every merchant, stash chest, deploy gate, extraction point and loot chest, by ascending id
+    std::vector<FixtureSnapshot> fixtures;   // every entity with a FixtureShape, by ascending id
     std::vector<CorpseSnapshot> corpses;     // every entity with a Corpse, by ascending id
     std::vector<MonsterSnapshot> monsters;   // every monster, by ascending id
     InventorySnapshot inventory;             // the own player's (InventoryOf)
     std::optional<K::EntityId> focus;     // what the own player's view would use (InteractionFocus)
+    std::optional<ActionFace> face;       // what the interaction key does at it (FaceOf; none: no focus, or nothing there)
     // Every Interactable with a collider, while the console shows them (none: not gathered).
     std::optional<std::vector<InteractableSnapshot>> interactables;
     std::string arenaId;                  // the arena the Sim World plays (GameRules)

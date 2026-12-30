@@ -37,7 +37,7 @@ constexpr std::string_view kManifest = R"({
       "source": "items/items.item_db.json",
       "outputs": {
         "list": { "id": "game.items", "path": "items/items.json", "format": "object_fps_pvp.items", "version": 1 },
-        "item": { "id": "game.item.{id}", "path": "items/{id}/item.json", "format": "object_fps_pvp.item", "version": 4 }
+        "item": { "id": "game.item.{id}", "path": "items/{id}/item.json", "format": "object_fps_pvp.item", "version": 5 }
       },
       "params": { "weapons": "weapons/weapons.json", "character": "characters/player/character.json" }
     }
@@ -63,19 +63,19 @@ constexpr std::string_view kExpectedList =
     "{\n  \"version\": 1,\n  \"items\": [\n    \"gun/item.json\",\n    \"ammo/item.json\",\n    \"bag/item.json\"\n  ]\n}\n";
 
 constexpr std::string_view kExpectedGun =
-    "{\n  \"version\": 4,\n  \"id\": \"gun\",\n"
+    "{\n  \"version\": 5,\n  \"id\": \"gun\",\n"
     "  \"name\": {\"line\": \"item.gun.name\", \"text\": \"Gun\"},\n"
     "  \"description\": {\"line\": \"item.gun.description\", \"text\": \"A gun.\"},\n"
     "  \"slots\": [\"primary\", \"pack\"],\n  \"weapon\": \"gun/weapon.json\",\n"
     "  \"ground\": {\"size\": [0.5, 0.12, 0.20]},\n  \"look\": {\"color\": [0.35, 0.35, 0.4]}\n}\n";
 
 constexpr std::string_view kExpectedAmmo =
-    "{\n  \"version\": 4,\n  \"id\": \"ammo\",\n  \"name\": {\"line\": \"item.ammo.name\", \"text\": \"Ammo\"},\n"
+    "{\n  \"version\": 5,\n  \"id\": \"ammo\",\n  \"name\": {\"line\": \"item.ammo.name\", \"text\": \"Ammo\"},\n"
     "  \"slots\": [\"pocket\", \"pack\"],\n  \"stack\": 60,\n  \"ammo\": {\"caliber\": \"nail\"},\n"
     "  \"ground\": {\"size\": [0.2, 0.12, 0.15]}\n}\n";
 
 constexpr std::string_view kExpectedBag =
-    "{\n  \"version\": 4,\n  \"id\": \"bag\",\n  \"name\": {\"line\": \"item.bag.name\", \"text\": \"Bag\"},\n"
+    "{\n  \"version\": 5,\n  \"id\": \"bag\",\n  \"name\": {\"line\": \"item.bag.name\", \"text\": \"Bag\"},\n"
     "  \"slots\": [\"backpack\"],\n"
     "  \"container\": [{\"name\": \"pack_1\", \"kind\": \"pack\"}, {\"name\": \"pocket_1\", \"kind\": \"pocket\"}],\n"
     "  \"ground\": {\"size\": [0.4, 0.5, 0.25]},\n  \"look\": {\"color\": [0.3, 0.35, 0.25]}\n}\n";
@@ -159,7 +159,7 @@ constexpr std::string_view kSpareBuild = R"(
       "source": "spare/spare.item_db.json",
       "outputs": {
         "list": { "id": "game.spare", "path": "spare/items.json", "format": "object_fps_pvp.items", "version": 1 },
-        "item": { "id": "game.spare.{id}", "path": "spare/{id}/item.json", "format": "object_fps_pvp.item", "version": 4 }
+        "item": { "id": "game.spare.{id}", "path": "spare/{id}/item.json", "format": "object_fps_pvp.item", "version": 5 }
       },
       "params": { "weapons": "weapons/weapons.json", "character": "characters/player/character.json" }
     })";
@@ -238,7 +238,6 @@ TEST_CASE("AB-items: a document the item editor does not take is refused and not
 }
 
 TEST_CASE("AB-items: every value the game does not take is refused, naming the record, and nothing is written") {
-    const std::string longId(48, 'a');
     struct Case final {
         std::string name;
         std::string from;
@@ -247,7 +246,6 @@ TEST_CASE("AB-items: every value the game does not take is refused, naming the r
     };
     const std::vector<Case> cases{
         {"id", "\"id\": \"ammo\"", "\"id\": \"" + std::string(65, 'a') + "\"", "items[1] (" + std::string(65, 'a') + ").id"},
-        {"line", "\"id\": \"gun\"", "\"id\": \"" + longId + "\"", "items[0] (" + longId + ").id (the description's line)"},
         {"name-empty", "\"name\": \"Ammo\"", "\"name\": \"\"", "items[1] (ammo).name"},
         {"name-long", "\"name\": \"Ammo\"", "\"name\": \"" + std::string(129, 'n') + "\"", "items[1] (ammo).name"},
         {"description-empty", "\"description\": \"A gun.\"", "\"description\": \"\"", "items[0] (gun).description"},
@@ -290,14 +288,11 @@ TEST_CASE("AB-items: every value the game does not take is refused, naming the r
     CHECK(error.detail == "items/items.item_db.json: items");
 }
 
-TEST_CASE("AB-items: an id the game takes and a line too long for it only with a description") {
-    // item.<47 bytes>.description is 64 bytes, item.<54 bytes>.name is 64 bytes.
+TEST_CASE("AB-items: the longest id the game takes is taken, with a description too") {
     const Fixture fixture("line");
-    fixture.Edit(kDocumentPath, "\"id\": \"gun\"", "\"id\": \"" + std::string(47, 'g') + "\"");
-    fixture.Edit(kDocumentPath, "\"id\": \"ammo\"", "\"id\": \"" + std::string(54, 'a') + "\"");
-    REQUIRE(Build(fixture.Request()).has_value());
-    fixture.Edit(kDocumentPath, "\"id\": \"" + std::string(54, 'a') + "\"", "\"id\": \"" + std::string(55, 'a') + "\"");
-    CHECK(Refusal(fixture).detail == "items/items.item_db.json: items[1] (" + std::string(55, 'a') + ").id (the name's line)");
+    fixture.Edit(kDocumentPath, "\"id\": \"gun\"", "\"id\": \"" + std::string(64, 'g') + "\"");
+    fixture.Edit(kDocumentPath, "\"id\": \"ammo\"", "\"id\": \"" + std::string(64, 'a') + "\"");
+    CHECK(Build(fixture.Request()).has_value());
 }
 
 TEST_CASE("AB-items: a weapon reference that names no content file, or no file, is refused with what was written") {

@@ -2,13 +2,13 @@
 
 #include "client/BoxModel.hpp"
 #include "client/SceneLight.hpp"
+#include "client/WorldReads.hpp"
 #include "object_fps_pvp/present/DoorPicture.hpp"
 #include "object_fps_pvp/world/Doors.hpp"
 #include "object_fps_pvp/world/Interaction.hpp"
+#include "object_fps_pvp/world/OnOff.hpp"
 
-#include "engine/base/Assert.hpp"
 #include "engine/base/Result.hpp"
-#include "engine/net/NetModule.hpp"
 #include "engine/net/Replication.hpp"
 #include "engine/physics_3d/Collider.hpp"
 #include "engine/render/Drawables.hpp"
@@ -81,7 +81,7 @@ K::SystemResult ShowDoors(K::Res<WT::RealTime> real, K::ResMut<ClientDoors> door
     const double seconds = static_cast<double>(real->delta) / 1e9;
     const auto byte = [](const float v) { return static_cast<std::uint8_t>(std::lround(std::clamp(v, 0.0F, 1.0F) * 255.0F)); };
     for (auto& [id, door] : shown.doors) {
-        if (door.state) door.turned = present::SwingToward(door.turned, door.state->open != 0, seconds, shown.settings);
+        if (door.state) door.turned = present::SwingToward(door.turned, door.state->on != 0, seconds, shown.settings);
         const T::Transform pose{door.shape.hinge, PW::DoorTurn(door.shape, door.turned)};
         if (door.picture == 0) {
             const GYO::Engine::Physics3d::Cuboid leaf = PW::DoorLeaf(door.shape);
@@ -96,22 +96,6 @@ K::SystemResult ShowDoors(K::Res<WT::RealTime> real, K::ResMut<ClientDoors> door
         }
         if (auto transform = placed.GetMut<T::Transform>(door.picture); transform && !(transform.Read() == pose)) transform.Get() = pose;
     }
-    return {};
-}
-
-// Frame World, Main/Update, in FocusPromptSet: when the focus is a door, what the interaction key does to it (opens or
-// shuts it; nothing while the Match is not sending that door).
-K::SystemResult PromptDoors(K::Res<ClientDoors> doors, K::Res<InterfaceLines> lines, K::ResMut<FocusCard> card) {
-    if (!card.Read().target) return {};
-    const auto found = doors->doors.find(*card.Read().target);
-    if (found == doors->doors.end()) return {};
-    const ShownDoor& door = found->second;
-    std::optional<std::string> action;
-    if (door.state && door.receiving) {
-        action = present::Say(lines->lines, door.state->open != 0 ? present::UiLine::DoorClose : present::UiLine::DoorOpen,
-                              {{"key", std::string(kInteractKey.name)}});
-    }
-    WriteCard(card, action.value_or(std::string()), {});
     return {};
 }
 
@@ -142,14 +126,11 @@ void BuildInteractionFocus(O::WorldSetup& setup) {
 std::vector<DoorSnapshot> DoorsOf(K::World& world) {
     std::vector<DoorSnapshot> doors;
     if (!world.Types().ComponentIdOf<PW::DoorShape>()) return doors;
-    // A World with net is told by the Match what it is not sending (net's NotReceiving); one without (Solo) has it all.
-    const bool net = world.Types().ResourceIdOf<N::NetWorldLink>() && world.Resource<N::NetWorldLink>() != nullptr;
     for (const K::EntityId id : world.Keys<PW::DoorShape>()) {
         DoorSnapshot door;
         door.id = id;
         door.shape = *world.Get<PW::DoorShape>(id);
-        if (const PW::DoorState* state = world.Get<PW::DoorState>(id)) door.state = *state;
-        door.receiving = !net || world.Get<N::NotReceiving>(id) == nullptr;
+        if (const PW::OnOffState* state = world.Get<PW::OnOffState>(id)) door.state = *state;
         doors.push_back(door);
     }
     std::sort(doors.begin(), doors.end(), [](const DoorSnapshot& a, const DoorSnapshot& b) { return a.id < b.id; });
@@ -157,43 +138,32 @@ std::vector<DoorSnapshot> DoorsOf(K::World& world) {
 }
 
 std::optional<K::EntityId> FocusOf(const K::World& world) {
-    if (!world.Types().ResourceIdOf<InteractionFocus>()) return std::nullopt;
-    const InteractionFocus* focus = world.Resource<InteractionFocus>();
+    const auto* focus = FindResource<InteractionFocus>(world);
     return focus != nullptr ? focus->target : std::nullopt;
+}
+
+std::optional<ActionFace> DoorFace(K::World& world, const K::EntityId id, const std::uint32_t action) {
+    if (FindComponent<PW::DoorShape>(world, id) == nullptr) return std::nullopt;
+    ActionFace face;
+    // A World with net is told by the Match what it is not sending (net's NotReceiving); one without (Solo) has it all.
+    const PW::OnOffState* state = FindComponent<PW::OnOffState>(world, id);
+    if (state != nullptr && FindComponent<N::NotReceiving>(world, id) == nullptr) {
+        const bool open = state->on != 0;
+        // Asked to stand as it does, it does nothing.
+        if (PW::OnAfter(action, open).value_or(open) != open) face.line = open ? present::UiLine::DoorClose : present::UiLine::DoorOpen;
+    }
+    return face;
 }
 
 void RegisterDoorViewTypes(O::WorldSetup& setup) {
     setup.Registrar().Resource<ClientDoors>({.name = "object_fps_pvp.ClientDoors"});
-    setup.Registrar().Resource<FocusCard>({.name = "object_fps_pvp.FocusCard"});
-    setup.Registrar().Resource<InterfaceLines>({.name = "object_fps_pvp.InterfaceLines"});
-}
-
-void WriteCard(K::ResMut<FocusCard>& card, std::string action, std::vector<std::string> info) {
-    GYO_ASSERT(info.size() <= present::kFocusCardInfoLines && "a focus card has at most two info lines");
-    if (card.Read().action != action) card->action = std::move(action);
-    if (card.Read().info != info) card->info = std::move(info);
-}
-
-K::SystemOptions FocusPrompt(std::string name) {
-    K::SystemOptions options = InFrameUpdate(std::move(name));
-    options.mounts.front().sets.push_back(FocusPromptSet{});
-    return options;
 }
 
 void BuildDoorView(O::WorldSetup& setup) {
-    setup.Registrar().Set({.name = std::string(FocusPromptSet::kName), .schedule = std::string(O::DefaultSchedules::frame)});
     setup.Registrar().AddSystem<&ShowDoors>(InFrameUpdate(std::string(ShowDoorsSystem::kName)));
-    setup.Registrar().AddSystem<&PromptDoors>(FocusPrompt("object_fps_pvp.PromptDoors"));
 }
 
 void ApplyDoors(K::World& world, const WorldSnapshot& snapshot, std::vector<PlacedCue>& cues) {
-    // The focus: another target's card is not this one's.
-    FocusCard& card = *world.ResourceMut<FocusCard>();
-    if (card.target != snapshot.focus) {
-        card.target = snapshot.focus;
-        card.action.clear();
-        card.info.clear();
-    }
     ClientDoors& doors = *world.ResourceMut<ClientDoors>();
     std::set<K::EntityId> pictured;
     for (const DoorSnapshot& door : snapshot.doors) {
@@ -201,13 +171,12 @@ void ApplyDoors(K::World& world, const WorldSnapshot& snapshot, std::vector<Plac
         const auto [found, fresh] = doors.doors.try_emplace(door.id);
         ShownDoor& shown = found->second;
         shown.shape = door.shape;
-        shown.receiving = door.receiving;
         // No state in this picture (the Match hides the door): the last one stays, the picture stands.
         if (!door.state) continue;
         if (fresh || !shown.state) {
-            shown.turned = door.state->open != 0 ? 1.0F : 0.0F;
-        } else if (door.state->open != shown.state->open) {
-            const bool open = door.state->open != 0;
+            shown.turned = door.state->on != 0 ? 1.0F : 0.0F;
+        } else if (door.state->on != shown.state->on) {
+            const bool open = door.state->on != 0;
             cues.emplace_back(open ? present::SoundCue::DoorOpen : present::SoundCue::DoorClose, PW::DoorPose(door.shape, open).translation);
         }
         shown.state = door.state;

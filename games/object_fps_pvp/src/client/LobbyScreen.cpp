@@ -34,6 +34,9 @@ namespace I = GYO::Engine::Input;
 namespace Ui = GYO::Engine::Ui;
 namespace WT = GYO::Engine::WorldTime;
 
+using present::Tell;
+using present::UiLine;
+
 namespace {
 
 struct LobbyActionsSystem final {
@@ -140,7 +143,7 @@ void TurnPage(LobbyState& lobby, const bool next) {
 // A new list. The rooms already listed keep their order and the new ones come after them, so a row does not move from
 // under the pointer when a room is made. A list picks no other room for the one picked: Enter would join a room the player
 // did not choose.
-void TakeRooms(LobbyState& lobby, std::vector<Room> listed) {
+void TakeRooms(const present::UiLines& lines, LobbyState& lobby, std::vector<Room> listed) {
     const auto placeBefore = [&lobby](const Room& room) { return std::ranges::find(lobby.rooms, room.id, &Room::id) - lobby.rooms.begin(); };
     std::ranges::stable_sort(listed, {}, placeBefore);
     const bool had = PickedRoom(lobby) != nullptr;
@@ -149,7 +152,7 @@ void TakeRooms(LobbyState& lobby, std::vector<Room> listed) {
     FollowPick(lobby);
     if (lobby.picked == 0) lobby.picked = FirstShown(lobby);
     // Not on the page "create", which says the same status: it is not about the room being made.
-    if (had && PickedRoom(lobby) == nullptr && !lobby.asking && !lobby.creating) lobby.status = "選んでいた部屋はなくなりました";
+    if (had && PickedRoom(lobby) == nullptr && !lobby.asking && !lobby.creating) lobby.status = Tell(lines, UiLine::LobbyRoomGone);
 }
 
 // What a text field takes: the digits of a room's number, those of an input method too (full width), without the space
@@ -169,9 +172,7 @@ std::string DigitsOf(const std::string_view text) {
     return digits;
 }
 
-std::string PlayersText(const Room& room) { return std::to_string(room.players) + " / " + std::to_string(room.capacity); }
-
-void ShowRooms(const LobbyState& lobby, Ui::UiBindings& bindings) {
+void ShowRooms(const present::UiLines& lines, const LobbyState& lobby, Ui::UiBindings& bindings) {
     const std::vector<const Room*> found = Found(lobby);
     const std::size_t first = lobby.page * kRows.size();
     Ui::UiList list;
@@ -183,9 +184,10 @@ void ShowRooms(const LobbyState& lobby, Ui::UiBindings& bindings) {
         Ui::UiListItem item;
         item.fields["number"] = RoomNumberText(room.id);
         const std::string map = ExpeditionName(lobby.choices.expeditions, room.map);
-        item.fields["map"] = map.empty() ? std::string("—") : map;
+        item.fields["map"] = map.empty() ? Tell(lines, UiLine::ValueUnknown) : map;
         item.fields["rules"] = TeamRulesText(lobby.choices.teamRules, room.teamRules);
-        item.fields["players"] = PlayersText(room);
+        item.fields["players"] = std::to_string(room.players);
+        item.fields["capacity"] = std::to_string(room.capacity);
         item.fields["picked"] = room.id == lobby.picked;
         item.fields["full"] = Full(room);
         list.items.push_back(std::move(item));
@@ -195,13 +197,14 @@ void ShowRooms(const LobbyState& lobby, Ui::UiBindings& bindings) {
     const std::size_t pages = PageCount(found.size(), kRows.size());
     bindings.Set("rooms_found", std::to_string(found.size()));
     bindings.Set("rooms_joinable", std::to_string(joinable));
-    bindings.Set("pages", std::to_string(lobby.page + 1) + " / " + std::to_string(pages));
+    bindings.Set("page", std::to_string(lobby.page + 1));
+    bindings.Set("pages", std::to_string(pages));
     bindings.Set("many_pages", pages > 1);
     bindings.Set("none_found", found.empty());
     bindings.Set("none_open", lobby.rooms.empty());
 }
 
-void ShowPicked(const LobbyState& lobby, Ui::UiBindings& bindings) {
+void ShowPicked(const present::UiLines& lines, const LobbyState& lobby, Ui::UiBindings& bindings) {
     const Room* room = PickedRoom(lobby);
     bindings.Set("has_room", room != nullptr);
     bindings.Set("can_join", room != nullptr && !Full(*room));
@@ -210,14 +213,15 @@ void ShowPicked(const LobbyState& lobby, Ui::UiBindings& bindings) {
     bindings.Set("picked_map", map);
     bindings.Set("has_picked_map", !map.empty());
     bindings.Set("no_picked_map", map.empty());
-    bindings.Set("picked_owner", lobby.detailOf == room->id ? lobby.owner : std::string("—"));
-    bindings.Set("picked_players", PlayersText(*room));
+    bindings.Set("picked_owner", lobby.detailOf == room->id ? lobby.owner : Tell(lines, UiLine::ValueUnknown));
+    bindings.Set("picked_players", std::to_string(room->players));
+    bindings.Set("picked_capacity", std::to_string(room->capacity));
     bindings.Set("picked_rules", TeamRulesText(lobby.choices.teamRules, room->teamRules));
 }
 
-void ShowNewRoom(const LobbyState& lobby, Ui::UiBindings& bindings) {
+void ShowNewRoom(const present::UiLines& lines, const LobbyState& lobby, Ui::UiBindings& bindings) {
     const ExpeditionChoice& map = lobby.choices.expeditions[lobby.map];
-    bindings.Set("map", PickedMapText(lobby.choices.expeditions, lobby.map));
+    bindings.Set("map", PickedMapText(lines, lobby.choices.expeditions, lobby.map));
     bindings.Set("has_map", !map.name.empty());
     bindings.Set("no_map", map.name.empty());
     bindings.Set("team_rules", lobby.choices.teamRules[lobby.teamRules].name);
@@ -226,24 +230,24 @@ void ShowNewRoom(const LobbyState& lobby, Ui::UiBindings& bindings) {
     bindings.Set("has_extraction", map.hasExtraction);
 }
 
-void ShowState(const LobbyState& lobby, Ui::UiBindings& bindings) {
+void ShowState(const present::UiLines& lines, const LobbyState& lobby, Ui::UiBindings& bindings) {
     // Not while it is typed: a change of the binding ends the edit.
     if (!lobby.editing) bindings.Set("search", lobby.search);
-    ShowRooms(lobby, bindings);
-    ShowPicked(lobby, bindings);
-    ShowNewRoom(lobby, bindings);
+    ShowRooms(lines, lobby, bindings);
+    ShowPicked(lines, lobby, bindings);
+    ShowNewRoom(lines, lobby, bindings);
     bindings.Set("record", lobby.record);
     bindings.Set("status", lobby.status);
     bindings.Set("notice", lobby.notice);
 }
 
 // The page "create" over the lobby's, which stays as it is under it (its focus, its search) and takes no input meanwhile.
-void OpenCreate(LobbyState& lobby, Ui::UiRoot& page, PageRoots& roots) {
+void OpenCreate(const present::UiLines& lines, LobbyState& lobby, Ui::UiRoot& page, PageRoots& roots) {
     lobby.creating = true;
     page.acceptsInput = false;
     ClearStatus(lobby);
     Ui::UiBindings bindings;
-    ShowState(lobby, bindings);
+    ShowState(lines, lobby, bindings);
     PutPageRoot(roots, kCreateRoot, lobby.document, "create", std::move(bindings), kScreenCamera, 1);
 }
 void CloseCreate(LobbyState& lobby, Ui::UiRoot& page, PageRoots& roots) {
@@ -253,26 +257,27 @@ void CloseCreate(LobbyState& lobby, Ui::UiRoot& page, PageRoots& roots) {
     TakePageRoot(roots, kCreateRoot);
 }
 
-void Enter(LobbyState& lobby, GatewayClient& gateway, GatewayRequest request) {
+void Enter(const present::UiLines& lines, LobbyState& lobby, GatewayClient& gateway, GatewayRequest request) {
     gateway.Ask("enter", std::move(request));
     lobby.asking = true;
-    lobby.status = "Gateway に問い合わせています…";
+    lobby.status = Tell(lines, UiLine::LobbyAsking);
 }
-void Join(LobbyState& lobby, GatewayClient& gateway) {
+void Join(const present::UiLines& lines, LobbyState& lobby, GatewayClient& gateway) {
     const Room* room = PickedRoom(lobby);
     if (lobby.asking || room == nullptr) return;
     if (Full(*room)) {
-        lobby.status = GatewayErrorText(GatewayResult{"enter", 0, {}, "room_full", {}}, lobby.gateway);
+        lobby.status = GatewayErrorText(lines, GatewayResult{"enter", 0, {}, "room_full", {}}, lobby.gateway);
         return;
     }
-    Enter(lobby, gateway, JoinRequest(room->id, RandomHex(16)));
+    Enter(lines, lobby, gateway, JoinRequest(room->id, RandomHex(16)));
 }
-void Create(LobbyState& lobby, GatewayClient& gateway) {
+void Create(const present::UiLines& lines, LobbyState& lobby, GatewayClient& gateway) {
     if (lobby.asking) return;
-    Enter(lobby, gateway, CreateRoomRequest(lobby.choices.teamRules[lobby.teamRules].id, lobby.choices.expeditions[lobby.map].id, RandomHex(16)));
+    Enter(lines, lobby, gateway, CreateRoomRequest(lobby.choices.teamRules[lobby.teamRules].id, lobby.choices.expeditions[lobby.map].id, RandomHex(16)));
 }
 
-K::SystemResult LobbyActions(K::MessageReader<Ui::UiAction> actions, K::Res<I::ButtonInput<I::KeyCode>> keys, K::ResMut<LobbyState> state,
+K::SystemResult LobbyActions(K::MessageReader<Ui::UiAction> actions, K::Res<I::ButtonInput<I::KeyCode>> keys, K::Res<InterfaceLines> lines,
+                             K::ResMut<LobbyState> state,
                              K::ResMut<GatewayClient> gateway, K::ResMut<ScreenRequest> request, K::Query<K::Read<Ui::UiEditing>> edits,
                              K::Query<K::Write<Ui::UiRoot>, K::Read<Ui::UiRootState>> pages, PageRoots roots) {
     LobbyState& lobby = *state;
@@ -302,7 +307,7 @@ K::SystemResult LobbyActions(K::MessageReader<Ui::UiAction> actions, K::Res<I::B
         } else if (id == "pvp.row") {
             // Enter joins the room picked; a click picks the row's, and so does Enter while none is picked (it is gone).
             const bool entered = page->activated && page->activated == action->node;
-            if (entered && PickedRoom(lobby) != nullptr) Join(lobby, *gateway);
+            if (entered && PickedRoom(lobby) != nullptr) Join(lines->lines, lobby, *gateway);
             else if (const auto row = RowOf(*page, kRows, action->node)) PickRow(lobby, *row);
         } else if (id == "pvp.search") {
             SearchFor(lobby, std::get<std::string>(action->payload));
@@ -311,9 +316,9 @@ K::SystemResult LobbyActions(K::MessageReader<Ui::UiAction> actions, K::Res<I::B
         } else if (id == "pvp.page_prev" || id == "pvp.page_next") {
             TurnPage(lobby, id == "pvp.page_next");
         } else if (id == "pvp.join") {
-            Join(lobby, *gateway);
+            Join(lines->lines, lobby, *gateway);
         } else if (id == "pvp.open_create") {
-            OpenCreate(lobby, *root, roots);
+            OpenCreate(lines->lines, lobby, *root, roots);
         } else if (id == "pvp.close_create") {
             CloseCreate(lobby, *root, roots);
         } else if (id == "pvp.team_rules_prev" || id == "pvp.team_rules_next") {
@@ -321,13 +326,13 @@ K::SystemResult LobbyActions(K::MessageReader<Ui::UiAction> actions, K::Res<I::B
         } else if (id == "pvp.map_prev" || id == "pvp.map_next") {
             lobby.map = Turned(lobby.map, lobby.choices.expeditions.size(), id == "pvp.map_next");
         } else if (id == "pvp.create") {
-            Create(lobby, *gateway);
+            Create(lines->lines, lobby, *gateway);
         }
     }
     // The lobby's own keys: letters are the number's field's while it is edited, and nothing's on the page "create".
     if (!editing && !lobby.creating) {
         if (keys->JustPressed(I::KeyCode::R)) lobby.listed.reset();
-        if (keys->JustPressed(I::KeyCode::N)) OpenCreate(lobby, *root, roots);
+        if (keys->JustPressed(I::KeyCode::N)) OpenCreate(lines->lines, lobby, *root, roots);
     }
     return {};
 }
@@ -343,8 +348,9 @@ void AskWhatIsDue(LobbyState& lobby, GatewayClient& gateway, const std::int64_t 
     }
 }
 
-K::SystemResult LobbyGateway(K::Res<WT::RealTime> time, K::ResMut<LobbyState> state, K::ResMut<GatewayClient> gateway,
-                             K::ResMut<ScreenRequest> request) {
+K::SystemResult LobbyGateway(K::Res<WT::RealTime> time, K::Res<InterfaceLines> interfaceLines, K::ResMut<LobbyState> state,
+                             K::ResMut<GatewayClient> gateway, K::ResMut<ScreenRequest> request) {
+    const present::UiLines& lines = interfaceLines->lines;
     const std::int64_t now = time->elapsed;
     LobbyState& lobby = *state;
     if (!gateway.Read().Busy()) AskWhatIsDue(lobby, *gateway, now);
@@ -357,22 +363,22 @@ K::SystemResult LobbyGateway(K::Res<WT::RealTime> time, K::ResMut<LobbyState> st
         lobby.changed = true;
         const auto room = result->Ok() ? ParseRoom(result->body, error) : std::nullopt;
         if (room) request->next = ScreenChange{.screen = Screen::Room, .room = room->id};
-        else lobby.status = result->Ok() ? "Gateway の答えを読めません: " + error : GatewayErrorText(*result, lobby.gateway);
+        else lobby.status = result->Ok() ? Tell(lines, UiLine::GatewayUnreadable, {{"why", error}}) : GatewayErrorText(lines, *result, lobby.gateway);
     } else if (result->tag == "list") {
         lobby.changed = true;
         if (!result->Ok()) {
-            lobby.notice = GatewayErrorText(*result, lobby.gateway);
+            lobby.notice = GatewayErrorText(lines, *result, lobby.gateway);
         } else if (auto rooms = ParseRooms(result->body, error)) {
-            TakeRooms(lobby, std::move(*rooms));
+            TakeRooms(lines, lobby, std::move(*rooms));
             lobby.notice.clear();
         } else {
-            lobby.notice = "Gateway の答えを読めません: " + error;
+            lobby.notice = Tell(lines, UiLine::GatewayUnreadable, {{"why", error}});
         }
     } else if (result->tag == "picked" && result->Ok()) {
         // A read that went wrong says nothing: the next list says how the Gateway is, and whether the room is still there.
         if (const auto room = ParseRoom(result->body, error)) {
             const auto owner = std::ranges::find(room->members, room->owner, &RoomMember::userId);
-            lobby.owner = PlayerLabel(room->owner, owner != room->members.end() ? owner->name : std::string());
+            lobby.owner = PlayerLabel(lines, room->owner, owner != room->members.end() ? owner->name : std::string());
             lobby.detailOf = room->id;
             lobby.changed = true;
         }
@@ -380,11 +386,11 @@ K::SystemResult LobbyGateway(K::Res<WT::RealTime> time, K::ResMut<LobbyState> st
     return {};
 }
 
-K::SystemResult ShowLobby(K::ResMut<LobbyState> state, K::Query<K::Write<Ui::UiBindings>> pages) {
+K::SystemResult ShowLobby(K::Res<InterfaceLines> lines, K::ResMut<LobbyState> state, K::Query<K::Write<Ui::UiBindings>> pages) {
     if (!state.Read().changed) return {};
     state->changed = false;
     for (const K::EntityId id : {kScreenRoot, kCreateRoot}) {
-        if (auto page = pages.GetMut<Ui::UiBindings>(id)) ShowState(*state, *page);
+        if (auto page = pages.GetMut<Ui::UiBindings>(id)) ShowState(lines->lines, *state, *page);
     }
     return {};
 }
@@ -400,14 +406,15 @@ void BuildLobby(O::WorldSetup& setup, const ScreenChange& change, const GatewayC
     r.AddSystem<&LobbyGateway>(InScreenUpdate(std::string(LobbyGatewaySystem::kName), {LobbyActionsSystem{}}));
     r.AddSystem<&ShowLobby>(InScreenUpdate("object_fps_pvp.ShowLobby", {LobbyGatewaySystem{}}));
     setup.Prepare([change, context, savePath = SavePath(context.dataDirectory)](K::World& w) -> Base::Result<void, O::OrchestrationError> {
+        const present::UiLines& lines = w.Resource<InterfaceLines>()->lines;
         LobbyState state;
         state.choices = context.choices;
         state.gateway = context.gateway.ToString();
-        state.record = RecordText(ReadSave(savePath));
-        state.status = change.status.empty() ? std::string("部屋を選ぶか、作ってください") : change.status;
-        state.notice = "Gateway: " + state.gateway;
+        state.record = RecordText(lines, ReadSave(savePath));
+        state.status = change.status.empty() ? Tell(lines, UiLine::LobbyPick) : change.status;
+        state.notice = Tell(lines, UiLine::LobbyGateway, {{"gateway", state.gateway}});
         Ui::UiBindings bindings;
-        ShowState(state, bindings);
+        ShowState(lines, state, bindings);
         state.document = PlaceScreenDocument(w, LobbyDocument(), "lobby", std::move(bindings),
                                              [](std::string_view, const std::string_view text) { return DigitsOf(text); });
         // The page "create"'s root: an entity a page is put on and taken from (OpenCreate).

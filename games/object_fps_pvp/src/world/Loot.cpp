@@ -1,14 +1,16 @@
 #include "object_fps_pvp/world/Loot.hpp"
 
+#include "data/FieldTable.hpp"
 #include "data/JsonFields.hpp"
 #include "object_fps_pvp/sim/Arena.hpp"
 #include "object_fps_pvp/world/ContentHash.hpp"
-#include "world/ContentText.hpp"
-#include "world/ItemContentJson.hpp"
+#include "world/ContentLists.hpp"
+#include "world/ContentReading.hpp"
+#include "world/ItemContentFields.hpp"
 #include "world/Overloaded.hpp"
+#include "world/Records.hpp"
 
 #include "engine/base/Assert.hpp"
-#include "engine/io/fs/NativeFileSystem.hpp"
 
 #include <algorithm>
 #include <stdexcept>
@@ -17,69 +19,74 @@
 
 namespace object_fps_pvp::world {
 
-namespace Json = GYO::Engine::Json;
-
 namespace {
 
-// [least, most]: two whole numbers of 32 bits, the first not more than the second.
-LootRange ReadRange(const Json::Value& value, const std::string& at) {
-    const auto pair = value.AsArray();
-    if (!pair) throw std::runtime_error(at + " is not an array");
-    std::vector<std::uint32_t> ends;
-    for (const auto end : pair.value()) ends.push_back(data::Unsigned32(end, at));
-    if (ends.size() != 2) throw std::runtime_error(at + " is not [least, most]");
-    if (ends[0] > ends[1]) {
-        throw std::runtime_error(at + " [" + std::to_string(ends[0]) + ", " + std::to_string(ends[1]) + "]: the first is more than the second");
-    }
-    return LootRange{ends[0], ends[1]};
-}
-
-LootItem ReadLootItem(const Json::ObjectView& entry, const ItemTables& items, const std::string& at) {
-    LootItem item;
-    item.definition = ReadItemNamed(entry, items, at);
-    if (data::HasMember(entry, "rounds")) item.rounds = ReadRange(data::Member(entry, "rounds"), at + ".rounds");
-    if (data::HasMember(entry, "count")) item.count = ReadRange(data::Member(entry, "count"), at + ".count");
-    // What an item takes has no gaps, so a range whose two ends it takes is taken whole.
-    std::string reason;
-    if (!PlanInstance(items, item.definition, item.rounds.least, item.count.least, reason) ||
-        !PlanInstance(items, item.definition, item.rounds.most, item.count.most, reason)) {
-        throw std::runtime_error(at + ": " + reason);
-    }
-    return item;
-}
-
-LootEntry ReadEntry(const Json::ObjectView& json, const ItemTables& items, const std::span<const LootTable> before, const std::string& at) {
-    data::OnlyMembers(json, {"weight", "item", "rounds", "count", "table", "nothing"}, at);
-    LootEntry entry;
-    // Read as a number first: a fraction or a negative one is a weight out of range, not a kind of its own.
-    const double weight = data::Number(data::Member(json, "weight"), at + ".weight");
-    if (!(weight >= 1.0 && weight <= kMaxLootWeight) || weight != static_cast<double>(static_cast<std::uint32_t>(weight))) {
-        throw std::runtime_error(at + ".weight is not a whole number from 1 to " + std::to_string(kMaxLootWeight));
-    }
-    entry.weight = static_cast<std::uint32_t>(weight);
-    const int kinds = (data::HasMember(json, "item") ? 1 : 0) + (data::HasMember(json, "table") ? 1 : 0) + (data::HasMember(json, "nothing") ? 1 : 0);
-    if (kinds != 1) throw std::runtime_error(at + " names " + std::to_string(kinds) + " of item, table and nothing: exactly one");
-    if (data::HasMember(json, "item")) {
-        entry.gives = ReadLootItem(json, items, at);
-        return entry;
-    }
-    if (data::HasMember(json, "rounds") || data::HasMember(json, "count")) throw std::runtime_error(at + ": rounds and count are an item's");
-    if (data::HasMember(json, "table")) {
-        const std::string id = data::String(data::Member(json, "table"), at + ".table");
-        const std::optional<std::uint32_t> table = FindLootTable(before, id);
-        if (!table) throw std::runtime_error(at + ".table '" + id + "' is not listed before this one in loot/loot.json");
-        entry.gives = LootTableRef{*table};
-        return entry;
-    }
-    if (!data::Boolean(data::Member(json, "nothing"), at + ".nothing")) throw std::runtime_error(at + ".nothing is not true");
-    return entry;
-}
+// What a table's file may name: the items, and the tables listed before it.
+struct LootFileTables final {
+    ItemTables items;
+    std::span<const LootTable> before;
+    std::span<const UnreadRecord> unread;
+};
+template <typename Fields>
+using Table = data::FieldTable<Fields, LootFileTables>;
 
 // The most items an entry gives when it is picked.
 std::uint32_t MostOf(const LootEntry& entry, const std::span<const LootTable> before) {
     return std::visit(Overloaded{[](const LootNothing&) { return std::uint32_t{0}; }, [](const LootItem&) { return std::uint32_t{1}; },
                                  [&](const LootTableRef& other) { return before[other.table].maxItems; }},
                       entry.gives);
+}
+
+// The most items a table gives in one roll of it.
+std::uint64_t MostOf(const LootTable& table, const std::span<const LootTable> before) {
+    std::uint64_t most = 0;
+    for (const LootPool& pool : table.pools) {
+        std::uint32_t mostOfRoll = 0;
+        for (const LootEntry& entry : pool.entries) mostOfRoll = std::max(mostOfRoll, MostOf(entry, before));
+        most += std::uint64_t{pool.rolls.most} * mostOfRoll;
+    }
+    return most;
+}
+
+const Table<LootTable>& LootFields() {
+    static const Table<LootTable> table = [] {
+        const auto other = Table<LootTableRef>().Reference(
+            "table", &LootTableRef::table, {"ドロップ表", "Loot table"}, LootTableList(),
+            [](const std::string& id, const std::string& at, const LootFileTables& tables) {
+                return LootTableNamed(tables.before, tables.unread, id, at + " '" + id + "' is not listed before this one in loot/loot.json");
+            });
+        const auto entry = Table<LootEntry>()
+                               .Integer("weight", &LootEntry::weight, {"重み", "Weight"}, 1, {.min = 1.0, .max = kMaxLootWeight})
+                               .Case("item", &LootEntry::gives, {"アイテム", "An item"}, ItemContentFields<LootItem, LootFileTables>())
+                               .Case("table", &LootEntry::gives, {"別のドロップ表", "Another table"}, other)
+                               .Case("nothing", &LootEntry::gives, {"何も出ない", "Nothing"},
+                                     Table<LootNothing>().Mark("nothing", {"何も出ない", "Nothing"}));
+        const auto pool = Table<LootPool>()
+                              // Also for a pool that gives nothing: the rolls are work all the same.
+                              .Span("rolls", &LootPool::rolls, {"引く回数", "Rolls"},
+                                    {.range = {.min = 0.0, .max = kMaxLootRolls}, .initial = {1, 1}, .refusal = "is not 0 to " + std::to_string(kMaxLootRolls)})
+                              .List("entries", &LootPool::entries, {"出るもの", "Entries"}, data::GroupElement({"出るもの", "Entry"}, entry),
+                                    {.min = 1, .chances = "weight"});
+        return Table<LootTable>()
+            .Version(1)
+            .Id("id", &LootTable::id, {"ID", "Id"}, sim::kMaxContentIdBytes)
+            .List("pools", &LootTable::pools, {"くじ", "Pools"}, data::GroupElement({"くじ", "Pool"}, pool), {.min = 1})
+            .Rule("id", {"同じIDのドロップ表があります", "Another loot table has this id"},
+                  [](const LootTable& read, const LootFileTables& tables) {
+                      return FindLootTable(tables.before, read.id) ? std::optional("another loot table has the id '" + read.id + "'") : std::nullopt;
+                  })
+            .Rule("pools", {"一度に出るアイテムが多すぎます", "Too many items at once"},
+                  [](const LootTable& read, const LootFileTables& tables) {
+                      const std::uint64_t most = MostOf(read, tables.before);
+                      return most > kMaxLootItems ? std::optional("can give " + std::to_string(most) + " items; at most " + std::to_string(kMaxLootItems))
+                                                  : std::nullopt;
+                  })
+            // Besides being of no use: tables of such tables could multiply their rolls without the items' limit stopping them.
+            .Rule("pools", {"アイテムが一つも出ません", "It never gives an item"}, [](const LootTable& read, const LootFileTables& tables) {
+                return MostOf(read, tables.before) == 0 ? std::optional<std::string>("never gives an item") : std::nullopt;
+            });
+    }();
+    return table;
 }
 
 // SplitMix64 (Steele, Lea and Flood 2014): the next number of the sequence that begins at state. Whole numbers only, and
@@ -138,86 +145,76 @@ void HashRange(K::Hasher& h, const LootRange& v) {
 
 } // namespace
 
+data::RecordNote LootTableRecord() {
+    return {.files = LootTableList(),
+            .added = data::RecordNote::New{.file = "loot/{id}.json", .type = "text", .id = "object_fps_pvp.loot.{id}"},
+            .id = "id",
+            .referencedFirst = true,
+            .fields = LootFields().Notes()};
+}
+
 std::optional<std::uint32_t> FindLootTable(const std::span<const LootTable> tables, const std::string_view id) {
     const auto found = std::find_if(tables.begin(), tables.end(), [&](const LootTable& table) { return table.id == id; });
     if (found == tables.end()) return std::nullopt;
     return static_cast<std::uint32_t>(found - tables.begin());
 }
 
-std::optional<LootTable> ParseLootTable(const std::string_view text, const ItemTables& items, const std::span<const LootTable> before, std::string& error) {
-    error.clear();
-    try {
-        const auto document = data::ParseDocument(text);
-        const auto json = data::AsObject(document.Root(), "the loot table");
-        data::OnlyMembers(json, {"version", "id", "pools"}, "the loot table");
-        if (data::Integer(data::Member(json, "version"), "version") != 1) throw std::runtime_error("unsupported version");
-        LootTable table;
-        table.id = data::String(data::Member(json, "id"), "id");
-        if (table.id.empty() || table.id.size() > sim::kMaxContentIdBytes) {
-            throw std::runtime_error("id is 1 to " + std::to_string(sim::kMaxContentIdBytes) + " bytes");
-        }
-        if (FindLootTable(before, table.id)) throw std::runtime_error("another loot table has the id '" + table.id + "'");
-        const auto pools = data::Member(json, "pools").AsArray();
-        if (!pools) throw std::runtime_error("pools is not an array");
-        std::uint64_t most = 0;
-        for (const auto poolValue : pools.value()) {
-            const std::string poolAt = "pools[" + std::to_string(table.pools.size()) + "]";
-            const auto poolJson = data::AsObject(poolValue, poolAt);
-            data::OnlyMembers(poolJson, {"rolls", "entries"}, poolAt);
-            LootPool pool;
-            pool.rolls = ReadRange(data::Member(poolJson, "rolls"), poolAt + ".rolls");
-            // Also for a pool that gives nothing: the rolls are work all the same.
-            if (pool.rolls.most > kMaxLootRolls) throw std::runtime_error(poolAt + ".rolls is not 0 to " + std::to_string(kMaxLootRolls));
-            const auto entries = data::Member(poolJson, "entries").AsArray();
-            if (!entries) throw std::runtime_error(poolAt + ".entries is not an array");
-            std::uint32_t mostOfRoll = 0;
-            for (const auto entryValue : entries.value()) {
-                const std::string at = poolAt + ".entries[" + std::to_string(pool.entries.size()) + "]";
-                pool.entries.push_back(ReadEntry(data::AsObject(entryValue, at), items, before, at));
-                mostOfRoll = std::max(mostOfRoll, MostOf(pool.entries.back(), before));
-            }
-            if (pool.entries.empty()) throw std::runtime_error(poolAt + " has no entries");
-            most += std::uint64_t{pool.rolls.most} * mostOfRoll;
-            table.pools.push_back(std::move(pool));
-        }
-        if (table.pools.empty()) throw std::runtime_error("the table has no pools");
-        if (most > kMaxLootItems) throw std::runtime_error("can give " + std::to_string(most) + " items; at most " + std::to_string(kMaxLootItems));
-        // Besides being of no use: tables of such tables could multiply their rolls without the items' limit stopping them.
-        if (most == 0) throw std::runtime_error("never gives an item");
-        table.maxItems = static_cast<std::uint32_t>(most);
-        return table;
-    } catch (const std::exception& exception) {
-        error = exception.what();
-        return std::nullopt;
-    }
+std::uint32_t LootTableNamed(const std::span<const LootTable> tables, const std::span<const UnreadRecord> unread, const std::string_view id,
+                             const std::string& missing) {
+    if (const auto found = FindLootTable(tables, id)) return *found;
+    RefuseName(unread, id, missing);
 }
 
-std::optional<std::vector<LootTable>> LoadLootTables(const std::string& root, const ItemTables& items, std::string& error) {
-    error.clear();
-    GYO::Engine::IO::FS::NativeFileSystem fs;
-    const std::string folder = root + "/loot/";
-    const std::string listPath = folder + "loot.json";
-    const auto listText = ReadContentText(fs, listPath, error);
-    if (!listText) return std::nullopt;
-    std::vector<std::string> files;
-    try {
-        files = data::ParseFileList(*listText, "tables", "loot table", "a loot table file");
-    } catch (const std::exception& exception) {
-        error = listPath + ": " + exception.what();
-        return std::nullopt;
+namespace {
+
+std::optional<LootTable> ParseTable(const std::string_view text, const LootFileTables& named, data::Refusal& refusal) {
+    return data::ReadOrRefuse(refusal, [&] {
+        const auto document = data::ParseDocument(text);
+        LootTable table = LootFields().Read(data::AsObject(document.Root(), "the loot table"), named, "the loot table");
+        table.maxItems = static_cast<std::uint32_t>(MostOf(table, named.before));
+        return table;
+    });
+}
+
+std::optional<std::vector<std::string>> ParseLootList(const std::string_view text, std::string& error) {
+    data::Refusal refusal;
+    auto files = data::ReadOrRefuse(refusal, [&] { return data::ParseFileList(text, "tables", "loot table", "a loot table file"); });
+    error = std::move(refusal.detail);
+    return files;
+}
+
+} // namespace
+
+std::optional<LootTable> ParseLootTable(const std::string_view text, const ItemTables& items, const std::span<const LootTable> before, std::string& error) {
+    data::Refusal refusal;
+    auto table = ParseTable(text, {items, before, {}}, refusal);
+    error = std::move(refusal.detail);
+    return table;
+}
+
+LootTablesRead ReadLootTables(ContentReading& reading, const ItemTables& items) {
+    LootTablesRead read;
+    const std::string index = IndexOf(LootTableList());
+    const auto files = reading.List(LootTableList(), ParseLootList);
+    if (!files) {
+        read.unread.push_back({.id = {}, .because = index});
+        return read;
     }
-    std::vector<LootTable> tables;
-    for (const std::string& name : files) {
-        const auto text = ReadContentText(fs, folder + name, error);
-        if (!text) return std::nullopt;
-        auto table = ParseLootTable(*text, items, tables, error);
-        if (!table) {
-            error = folder + name + ": " + error;
-            return std::nullopt;
+    for (const ContentReading::File& file : *files) {
+        if (!file.text) {
+            read.unread.push_back({.id = {}, .because = index});
+            continue;
         }
-        tables.push_back(std::move(*table));
+        data::Refusal refusal;
+        if (auto table = ParseTable(*file.text, {items, read.tables, read.unread}, refusal)) {
+            read.tables.push_back(std::move(*table));
+            reading.Read(file.path);
+        } else {
+            read.unread.push_back({.id = IdOf(*file.text), .because = refusal.because.value_or(file.path)});
+            reading.Refuse(file.path, std::move(refusal));
+        }
     }
-    return tables;
+    return read;
 }
 
 void HashValue(K::Hasher& h, const LootTable& v) {

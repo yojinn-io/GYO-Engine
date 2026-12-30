@@ -1,5 +1,5 @@
 // gyo.item_db version 1 (the item editor's document) to object_fps_pvp's item table (items.json, version 1) and its
-// item files (item.json, version 4), one per record. The document's own rules are the item editor's, read again here;
+// item files (item.json, version 5), one per record. The document's own rules are the item editor's, read again here;
 // the outputs' members and the values the game takes are the game's (its item, item table and item look readers, and
 // what its world checks across the files), kept here and held equal to the game's by the alignment test. Where the
 // game's weapon table and character are comes in as parameters.
@@ -33,7 +33,7 @@ namespace Json = GYO::Engine::Json;
 
 // The game reads both outputs as text; the versions are the game's readers'.
 constexpr OutputFormat kList{"list", "object_fps_pvp.items", 1, Asset::TextLoader::kTypeName};
-constexpr OutputFormat kItem{"item", "object_fps_pvp.item", 4, Asset::TextLoader::kTypeName, true};
+constexpr OutputFormat kItem{"item", "object_fps_pvp.item", 5, Asset::TextLoader::kTypeName, true};
 constexpr std::array<OutputFormat, 2> kOutputs{kList, kItem};
 // The game's weapon table and character (content paths): an item's weapon must be one the table lists, and an item's
 // slot kind one the character or some item's container has.
@@ -43,7 +43,6 @@ constexpr std::array<std::string_view, 2> kParameters{kWeapons, kCharacter};
 
 // The game's limits, in bytes (its item and weapon rules), and the largest stack it takes.
 constexpr std::size_t kGameMaxIdBytes = 64;
-constexpr std::size_t kGameMaxLineBytes = 64;
 constexpr std::size_t kGameMaxNameBytes = 128;
 constexpr std::size_t kGameMaxDescriptionBytes = 1024;
 constexpr std::size_t kGameMaxSlotBytes = 32;
@@ -250,16 +249,8 @@ Result<void> Bounded(const std::string_view text, const std::size_t limit, const
 // The checks the game's item reader makes on one file, on the values as it reads them (float).
 Result<void> CheckGameItem(const Record& record, const std::string& where) {
     if (auto checked = Bounded(record.id, kGameMaxIdBytes, At(where, "id")); !checked) return checked;
-    // The game reads the line ids AssetBuilder makes from the id: item.<id>.name, item.<id>.description.
-    if (auto checked = Bounded(LineId(record.id, "name"), kGameMaxLineBytes, At(where, "id") + " (the name's line)"); !checked) {
-        return checked;
-    }
-    if (record.description) {
-        if (auto checked = Bounded(LineId(record.id, "description"), kGameMaxLineBytes, At(where, "id") + " (the description's line)");
-            !checked) {
-            return checked;
-        }
-    }
+    // The line ids AssetBuilder makes from the id (item.<id>.name, item.<id>.description) are within the game's limit
+    // for every id that is: the longest is 81 bytes, the limit 96.
     if (auto checked = Bounded(record.name, kGameMaxNameBytes, At(where, "name")); !checked) return checked;
     if (record.description) {
         if (auto checked = Bounded(*record.description, kGameMaxDescriptionBytes, At(where, "description")); !checked) return checked;

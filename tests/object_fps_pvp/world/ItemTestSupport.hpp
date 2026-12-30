@@ -8,6 +8,7 @@
 #include "WorldTestSupport.hpp"
 
 #include "object_fps_pvp/world/GroundItems.hpp"
+#include "object_fps_pvp/world/ItemPlans.hpp"
 #include "object_fps_pvp/world/ItemRequests.hpp"
 
 #include <cmath>
@@ -37,8 +38,8 @@ inline std::uint32_t AddPouch(K::World& world) {
 struct ItemMatch : PlayedMatch {
     std::uint64_t number = 100;
 
-    explicit ItemMatch(std::shared_ptr<const PW::GameContent> content = ShippedContent(), const std::size_t arena = 0)
-        : PlayedMatch(std::move(content), Survival(), arena, &WithItemDriver) { Run(3); }
+    explicit ItemMatch(std::shared_ptr<const PW::GameContent> content = ShippedContent(), const std::size_t arena = 0, const std::size_t stage = 0)
+        : PlayedMatch(std::move(content), Survival(), arena, &WithItemDriver, stage) { Run(3); }
 
     // A player at feet facing yaw, carrying the list.
     K::EntityId Carrying(const std::vector<PW::CarriedItem>& list, const Math::Vec3 feet = {6.5F, 0.0F, 4.0F}, const float yaw = 0.0F) {
@@ -126,6 +127,14 @@ inline PW::ItemOp Split(const K::EntityId item, const K::EntityId holder, const 
     return {PW::ItemOpKind::Split, item, holder, slot, count};
 }
 inline PW::ItemOp Drop(const K::EntityId item) { return {PW::ItemOpKind::Drop, item, 0, 0, 0}; }
+// count: of a stack (0: all of it).
+inline PW::ItemOp Stow(const K::EntityId item, const K::EntityId holder, const std::uint32_t count = 0) { return {PW::ItemOpKind::Stow, item, holder, 0, count}; }
+
+// The one effect of a plan that has one.
+inline const PW::MoveEffect& Only(const PW::MovePlan& plan) {
+    REQUIRE_MESSAGE(plan.effects.size() == 1U, "one effect: " << plan.effects.size());
+    return plan.effects.front();
+}
 
 inline const std::vector<PW::CarriedItem>& PackAndNails() {
     static const std::vector<PW::CarriedItem> list = {Entry("nailer_v2", "primary", 12, 0), Entry("nail_ammo", "pocket_1", 0, 50),

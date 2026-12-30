@@ -384,7 +384,6 @@ Engine 機制
 | **任務進度（QB3）**：`progress` 與存檔版本 4、同一局只加一次；加在 `SettleMultiGame` 的那一次寫入（和清 `entry` 同一次）與 `EndSoloGame` 的成功、失敗兩條路；目標的 `id` 就是給它用的〔會動到：`Save.*`、`GameEnd.cpp`〕 | #630 宣告第 2.5、4.4、8.3 節、第 8 節純淨 7～10 | QB2 合併後開卡（代號開卡時定） |
 | **「対戦を放棄します」的確認頁寫「持ち物は戻りません」，還沒收到收據時不是真的**：那時放棄，東西留在身上〔會動到：`assets/object_fps_pvp/ui/pvp_resume.json`、`ResumeScreen.cpp`〕 | #630 宣告第 4.4 節；標記分支沒有改這句 | `v8-product-pvp-save-mark` 合併後：核對，還在就併進下一張改重連畫面的卡 |
 | **「ゲームを起動し直してください」有一種情況不夠**：收據沒寫成就斷線，連回去時全隊已在安全屋，要離開那場對局或等下一次出發才解得開，只重開不行。標記 PR 之後，商人也會顯示同一句〔會動到：`lines.json` 的 `refusal.stash.unsettled`、`Save.cpp` 的 `SaveFailureCode::Unsettled`〕 | #630 宣告第 8.3 節（讀碼推得，沒有重現）；標記宣告第 5 節 | `v8-product-pvp-save-mark` 合併後：核對，還在就請使用者定文字 |
-| AssetBuilder 的 `ItemDb.cpp`（`CheckGameItem`）還會放行遊戲不收的格子名字元，跟上遊戲的限制〔會動到：`ItemDb.cpp` 與它的測試〕 | 工具遊戲線 H4（2026-12-28，Q4） | `v8-arch-gyo2-tools-data` 的 H4 合併後 |
 | 編輯器裡「一份開著的檔」收成一個共用的型別：從哪一版開始改、草稿是哪一步哪一版、和遊戲檔一樣就不寫、別人的草稿不蓋掉。地圖的 `Level`（約 130 行）和資料的 `Documents`（約 80 行）各寫了一套；粗估程式淨減 50～80 行，好處是規則只剩一份。總清單合併、新增與收回檔案、備份是真的不同，不收進去〔會動到：`Level.cpp`、`Documents.cpp`、`Saving.hpp`〕 | 工具「資料」卡 12-28 的比較（讀程式，沒有試做）；主會話同意第 1 段結束後再做；使用者 12-28 決定不處理外面的改動（`v8-arch-gyo2-tools-no-outside-sync`），所以到時先看還剩多少重複，不值得就刪掉這一列 | `v8-arch-gyo2-tools-data` 的 E8 合併後 |
 | 出現第三種可被打中的東西時，把「能被打中的對象」收成一個值；`RemoteView` history 的寫入與套用兩份迴圈、`AimNames` 每幀複製形狀一起整理〔會動到：`BodyHits.cpp`、`RemoteView.cpp`〕 | 怪物本體 #670 純淨審查第 1、3、12 項；`build/evidence/v8-product-pvp-monster-body/follow-ups.zh-Hant.md` | 第三種可被打中的東西（例如可破壞的箱子）的卡動工時 |
 | 小整理：讀取範圍的 helper 與 `PutOverhead` 收成共用；`JudgeShots` 的三行慣用法、和擺放點共用的讀取 | 怪物本體 #670 純淨審查第 7 項；同上的檔 | 出現第三個同類時 |
@@ -396,6 +395,18 @@ Engine 機制
 | C++ 裡既有的畫面文字移到資料檔（和 UI in data 的句子批對一下，已含的就刪掉這列） | 控制台卡（#676）最後回報，2026-12-28 | UI in data 的句子批寫宣告時 |
 | OS 層沒有取得家目錄的 API | 控制台卡（#676）最後回報，2026-12-28 | 有功能真的要用到家目錄時 |
 | 天空的光的兩個效能問題，畫面都正確：地圖各區塊的原點相同，「先畫近的」沒有作用；`StandardMaterial` 會讀沒給的貼圖。先量再改 | #675 的說明（天空的光卡最後回報，2026-12-28） | Windows 實機量到有天空光的地圖整幀接近 16.7 ms 時 |
+| 在不准用物品的地圖要求使用，拒絕的字是「ここでは捨てられない」（#682 給丟東西寫的）；要不要改成「ここではできない」問使用者（畫面用詞） | 受傷與用藥 B 的設計審查，2026-12-29 | `v8-product-pvp-effects-inventory` 動工前 |
+| AssetBuilder 的物品轉換器輸出版本 5，但寫不出 `use` 與 `look.icon`；出貨的物品檔是手寫的，現在不受影響 | 受傷與用藥 B 的純淨審查，2026-12-29 | 可以使用的物品要由 AssetBuilder 產生時 |
+| 自動突變用 `tests/common/mutation/select.json` 的對應表決定跑哪個測試執行檔，一個檔案只能寫一個；由兩個執行檔守的檔案會誤報成沒抓到（#696：`UiText.cpp` 4 條，由 `gyo_ui_text_cache_tests` 守；#693：11 條，由 `world` 守）。讓一個檔案可以寫多個執行檔 | #696、#693 的突變分類，2026-12-29 | `v8-arch-gyo2-tools-data-h4` 合併後（它也改這個檔） |
+| `games/object_fps_pvp/src/client/ClientWorld.cpp` 的 `ShowOverheads` 一個函式做完名牌的狀態、位置和更新，太大；拆成自己的檔案 | `v8-product-pvp-hud-crosshair` 的純淨審查，2026-12-29 | 下次要改名牌的功能時 |
+| `games/object_fps_pvp/src/client/HudView.cpp` 的 `SetCard`：牌的版面用七個互斥的布林表示，加一種版面要改三處；改成 enum | `v8-product-pvp-hud-crosshair` 的純淨審查，2026-12-29 | 要加第三種牌的版面時 |
+| `ClientWorld.cpp` 的 `TextPicture`：遊戲自己截斷長名字，會切開組合字；改用 `gyo.ui` 的省略號功能（要先公開） | `v8-product-pvp-hud-crosshair` 的純淨審查，2026-12-29 | `gyo.ui` 公開省略號功能時，最晚在玩家名字開放輸入 emoji 之前 |
+| `FocusCardSettings`、`kHoldRing`、`kFlash` 的名字跟不上用途（圈也表示換彈，紅邊也表示低體力）；一起改名 | `v8-product-pvp-hud-crosshair` 的純淨審查，2026-12-29 | `v8-product-pvp-hud-crosshair` 合併後 |
+| **門裡沒有霧**：黑洞天空的霧只加在玩家的相機上（`SkyCourseView.cpp` 的 `ShowCourseFog`），門相機要也加上；同時實際看一次門裡的天空（讀程式看應該會在，環境光也會跟著換）。都是讀程式得到的，沒有跑過；現在沒有地圖同時有這兩樣（門只在 `portal_trial`，會變的天空只在霧村）〔會動到：`portal_view`、遊戲的天空〕 | `v8-product-pvp-black-hole-sky`，2026-12-29（同日更正：先前寫成連天空也看不到），主會話決定由傳送門卡做 | 第一次要把門放進有會變的天空的地圖時，那個 PR 裡一起做 |
+| 在第一張地圖開場前就斷線的人，座位時限要等到開場才開始算；這個動作在存檔第 3 個 PR 之前就有，不是宣告條文，出貨的規則沒有座位時限（突變存活 1 條，只記錄、沒有補測試） | `v8-product-pvp-save-next-leg` 的自動突變分類，2026-12-29 | 出貨的規則第一次設座位時限時 |
+| `gyo.ui` 沿用上一幀時，晚載好的圖在那之後會畫出來：讀程式確認過，沒有測試（寫死的與讀來的圖都一樣，#696 起的行為）；編輯器預覽做不出代替的圖時不畫，也沒有測試 | `v8-arch-gyo2-ui-image-source`（#715）的說明，2026-12-29 | 下次改 `ui_render` 的取圖或沿用時 |
+| 「死了就結束」又有出發門的圖，按門出發後才死的人，可能活著被帶到下一張 | #716 說明的已知情況，2026-12-29 | 第一次做同時有出發門、死了就結束、又帶自己東西進去的圖時 |
+| `pvp-stage-item-rules-declaration.zh-Hant.md` 第 614 行還寫斷線的人「會被請離，不改」，#716 之後不是這樣 | #716 宣告第 4.2 節，2026-12-29 | 下次改那份文件，最晚存檔第 5 個 PR |
 
 ### 觀察中（發生了才做，`leftovers` 讀不到）
 

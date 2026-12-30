@@ -67,4 +67,24 @@ struct Placement final {
 // editor only shows as written, for a line, whose id is not known here, and for a reference into an empty list.
 [[nodiscard]] std::optional<std::string> StartValue(const Field& field, const ListIds& lists, const RecordAt& recordAt = {});
 
+// What one more of a list is, from what any begins with. Where each has a name of its own, it gets one none has yet: it
+// counts on from the last one's, or from its own.
+[[nodiscard]] std::optional<std::string> StartRow(const Field& list, const std::optional<GYO::Engine::Json::Value>& rows, std::optional<std::string> start);
+
+// The description's pattern of a file, an id or a line with a record's id in it.
+[[nodiscard]] std::string WithId(std::string pattern, std::string_view id);
+
+// Whether the field may be in this object, by its when: also when that is not known.
+[[nodiscard]] bool MayBeIn(const Field& field, const GYO::Engine::Json::ObjectView& object, const RecordAt& recordAt = {});
+
+// What a field of an object has to be, as JSON, once another member of it was changed there: "null" where its when begins at
+// that member and it does not belong any more, and its StartValue where it has to be there now. None: it stays as it is.
+[[nodiscard]] std::optional<std::string> Following(const Field& field, const GYO::Engine::Json::ObjectView& object, std::string_view member,
+                                                   const ListIds& lists, const RecordAt& recordAt = {});
+
+// The object of a OneOf as that case of it, as JSON text: what only the others have is taken out, and the case's own start as
+// StartValue has them. None when there is nothing for the case to start with.
+[[nodiscard]] std::optional<std::string> AsCase(const Field& oneOf, const GYO::Engine::Json::Value& object, const Case& to, const ListIds& lists,
+                                                const RecordAt& recordAt = {});
+
 } // namespace editor

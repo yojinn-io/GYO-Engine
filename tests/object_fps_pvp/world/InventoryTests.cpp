@@ -11,7 +11,6 @@
 #include "object_fps_pvp/world/ContentHash.hpp"
 
 #include <algorithm>
-#include <bit>
 #include <cmath>
 #include <filesystem>
 #include <numbers>
@@ -166,37 +165,37 @@ void CharacterTail(const ContentFolder& folder, const std::string& tail) {
 
 // ---- The shipped content
 
-TEST_CASE("world: the shipped content: the Nailer's rules are the old combat values; the character's health and seven slots; death after 3 s") {
-    const PW::GameContent& content = *ShippedContent();
-    // The Nailer, then the AK (weapon-switch declaration 0.6: the weapons the shipped table lists).
-    REQUIRE(content.weapons.size() == 3);
-    CHECK(content.weapons[1].path == "patchwood_ak/weapon.json");
-    // The fists: no item gives them; the character's default weapon (an empty hand fires it).
-    CHECK(content.weapons[2].path == "fists/weapon.json");
-    CHECK_MESSAGE(content.defaultWeapon == 2U, "[pvp-shipped-default-weapon] resolved to the table's index");
-    const sim::WeaponDefinition& nailer = content.weapons.front();
-    CHECK(nailer.path == "nailer_v2/weapon.json");
-    CHECK_MESSAGE(nailer.rules.shotDamage == 25'000U, "[pvp-shipped-weapon] shot damage");
-    CHECK_MESSAGE(nailer.rules.maximumShotDamage == 50'000U, "[pvp-shipped-weapon] maximum shot damage");
-    CHECK_MESSAGE(nailer.rules.shotRange == 100.0F, "[pvp-shipped-weapon] shot range");
-    CHECK_MESSAGE(std::bit_cast<std::uint64_t>(nailer.rules.cooldownSeconds) == std::bit_cast<std::uint64_t>(1.0 / 6.0),
-                  "[pvp-shipped-weapon] the cooldown is 1/6 to the bit");
-    REQUIRE_MESSAGE(nailer.rules.magazine.has_value(), "[pvp-shipped-magazine] the Nailer has a magazine");
-    CHECK_MESSAGE(nailer.rules.magazine->capacity == 12U, "[pvp-shipped-magazine] capacity");
-    CHECK_MESSAGE(nailer.rules.magazine->reloadSeconds == 1.5, "[pvp-shipped-magazine] reload");
-    CHECK_MESSAGE(nailer.rules.magazine->caliber == "nail", "[pvp-shipped-magazine] caliber");
-    CHECK_MESSAGE(nailer.world == std::optional<std::string>{"world/character.json"}, "[pvp-shipped-weapon-world]");
-    REQUIRE(content.items.size() == 5);
-    CHECK(content.items[0].id == "nailer_v2");
-    CHECK_MESSAGE(content.items[0].weapon == std::optional<std::uint32_t>{0}, "[pvp-shipped-item-weapon] resolved to the table's index");
-    CHECK(content.items[1].id == "nail_ammo");
-    CHECK(content.items[1].stack == std::optional<std::uint32_t>{60});
-    CHECK(content.items[1].ammoCaliber == std::optional<std::string>{"nail"});
-    CHECK(content.items[2].id == "patchwood_ak");
-    CHECK(content.items[2].weapon == std::optional<std::uint32_t>{1});
-    CHECK(content.items[3].id == "rifle_ammo");
-    CHECK(content.items[4].id == "pack_basic");
-    CHECK_MESSAGE(content.items[4].container.size() == 18, "[pvp-shipped-item-container] the backpack's eighteen slots");
+TEST_CASE("world: the shipped content: the weapons and items as their files say, in the tables' order; the character's health and slots; death after 3 s") {
+    const PW::GameContent& content = *ContentAsShipped();
+    // Each file read on its own: what the content holds is all of it, nothing of the test's (a value is its author's).
+    const std::filesystem::path root = PVP_SHIPPED_ROOT;
+    std::string error;
+    const auto weapons = sim::ParseWeaponList(ContentFolder::ReadText(root / "weapons" / "weapons.json"), error);
+    REQUIRE_MESSAGE(weapons.has_value(), error);
+    REQUIRE_MESSAGE(content.weapons.size() == weapons->size(), "[pvp-shipped-weapon]");
+    for (std::size_t i = 0; i < weapons->size(); ++i) {
+        CAPTURE(weapons->at(i));
+        auto file = sim::ParseWeapon(ContentFolder::ReadText(root / "weapons" / weapons->at(i)), error);
+        REQUIRE_MESSAGE(file.has_value(), error);
+        file->path = weapons->at(i);
+        CHECK_MESSAGE(content.weapons[i] == *file, "[pvp-shipped-weapon]");
+    }
+    const auto items = sim::ParseItemList(ContentFolder::ReadText(root / "items" / "items.json"), error);
+    REQUIRE_MESSAGE(items.has_value(), error);
+    REQUIRE_MESSAGE(content.items.size() == items->size(), "[pvp-shipped-item]");
+    for (std::size_t i = 0; i < items->size(); ++i) {
+        CAPTURE(items->at(i));
+        auto file = sim::ParseItem(ContentFolder::ReadText(root / "items" / items->at(i)), error);
+        REQUIRE_MESSAGE(file.has_value(), error);
+        REQUIRE_MESSAGE(content.items[i].weapon.has_value() == file->weaponPath.has_value(), "[pvp-shipped-item-weapon]");
+        if (file->weaponPath) {
+            CHECK_MESSAGE(content.weapons.at(*content.items[i].weapon).path == *file->weaponPath, "[pvp-shipped-item-weapon] resolved to the table's index");
+        }
+        file->weapon = content.items[i].weapon;
+        CHECK_MESSAGE(content.items[i] == *file, "[pvp-shipped-item]");
+    }
+    // No item gives the character's default weapon; an empty hand fires it.
+    CHECK_MESSAGE(content.weapons.at(content.defaultWeapon).path == content.characters.Player().defaultWeapon, "[pvp-shipped-default-weapon] resolved to the table's index");
     CHECK_MESSAGE(content.characters.Player().stats == sim::CharacterStats{100'000}, "[pvp-shipped-health]");
     // The numbers are exchanged and recorded: the body 1, the head 2, the leg 3, the arm 4. None has HP of its own.
     const auto number = [&](const std::string_view name) { return static_cast<int>(content.characters.Player().parts.Named(name)); };
@@ -247,22 +246,42 @@ TEST_CASE("world: content whose item names a weapon not in the table, a slot kin
         CHECK_MESSAGE(error.find(named) != std::string::npos, tag << " " << error << " names " << named);
         folder.Write(path, before);
     };
-    refused("items/nailer_v2/item.json", R"({"version": 4, "id": "nailer_v2", "name": {"line": "item.nailer_v2.name", "text": "N"}, "slots": ["primary"], "weapon": "rifle/weapon.json", "ground": {"size": [0.5, 0.1, 0.2]}})",
+    refused("items/nailer_v2/item.json", R"({"version": 5, "id": "nailer_v2", "name": {"line": "item.nailer_v2.name", "text": "N"}, "slots": ["primary"], "weapon": "rifle/weapon.json", "ground": {"size": [0.5, 0.1, 0.2]}})",
             "items/nailer_v2/item.json: its weapon 'rifle/weapon.json' is not in weapons/weapons.json", "[pvp-content-item-weapon]");
-    refused("items/nail_ammo/item.json", R"({"version": 4, "id": "nail_ammo", "name": {"line": "item.nail_ammo.name", "text": "A"}, "slots": ["holster"], "stack": 60, "ammo": {"caliber": "nail"}, "ground": {"size": [0.5, 0.1, 0.2]}})",
+    refused("items/nail_ammo/item.json", R"({"version": 5, "id": "nail_ammo", "name": {"line": "item.nail_ammo.name", "text": "A"}, "slots": ["holster"], "stack": 60, "ammo": {"caliber": "nail"}, "ground": {"size": [0.5, 0.1, 0.2]}})",
             "items/nail_ammo/item.json: the character has no equipment slot of the kind 'holster', nor does any item's container", "[pvp-content-item-slot-kind]");
-    refused("items/nail_ammo/item.json", R"({"version": 4, "id": "nailer_v2", "name": {"line": "item.nail_ammo.name", "text": "A"}, "slots": ["pocket"], "stack": 60, "ground": {"size": [0.5, 0.1, 0.2]}})",
+    refused("items/nail_ammo/item.json", R"({"version": 5, "id": "nailer_v2", "name": {"line": "item.nail_ammo.name", "text": "A"}, "slots": ["pocket"], "stack": 60, "ground": {"size": [0.5, 0.1, 0.2]}})",
             "items/nail_ammo/item.json: another item has the id 'nailer_v2'", "[pvp-content-item-id-twice]");
+    // The effects it gives and cures are the content's.
+    folder.Write("effects/effects.json", R"({"version": 1, "effects": ["a.json", "b.json"]})");
+    folder.Write("effects/a.json", R"({"version": 1, "id": "a", "name": {"line": "effect.a.name", "text": "A"}, "good": true, "changes": {"movement_speed": 1}})");
+    folder.Write("effects/b.json", R"({"version": 1, "id": "b", "name": {"line": "effect.b.name", "text": "B"}, "good": true, "changes": {"movement_speed": 1}})");
+    const auto taken = [](const std::string& take) {
+        return R"({"version": 5, "id": "nail_ammo", "name": {"line": "item.nail_ammo.name", "text": "A"}, "slots": ["pocket"], "stack": 60, "use": {"take": {"seconds": 1, "walk": 1000, )" +
+               take + R"(}}, "ground": {"size": [0.5, 0.1, 0.2]}})";
+    };
+    refused("items/nail_ammo/item.json", taken(R"("gives": [{"effect": "a"}, {"effect": "c"}])"),
+            "items/nail_ammo/item.json: its effect 'c' is not in effects/effects.json", "[pvp-use-effect]");
+    refused("items/nail_ammo/item.json", taken(R"("cures": ["b", "d"])"), "items/nail_ammo/item.json: its effect 'd' is not in effects/effects.json", "[pvp-use-effect]");
+    {
+        folder.Write("items/nail_ammo/item.json", taken(R"("gives": [{"effect": "b"}], "cures": ["b", "a"])"));
+        const auto read = PW::LoadGameContent(folder.root.string(), error);
+        REQUIRE_MESSAGE(read.has_value(), error);
+        const auto item = std::ranges::find(read->items, "nail_ammo", &sim::ItemDefinition::id);
+        REQUIRE((item != read->items.end() && item->take));
+        CHECK_MESSAGE((item->take->gives.at(0).effect.effect == std::uint16_t{1} && item->take->cures.at(0).effect == std::uint16_t{1} && item->take->cures.at(1).effect == std::uint16_t{0}), "[pvp-use-effect] by the content's list");
+        folder.Write("items/nail_ammo/item.json", ammo);
+    }
     // A line id names one text (focus-card declaration 3.1): another item's name, or an item's own description, with
     // the same line and another text does not load; the same line with the same text does.
     refused("items/nail_ammo/item.json",
-            R"({"version": 4, "id": "nail_ammo", "name": {"line": "item.nailer_v2.name", "text": "釘"}, "slots": ["pocket"], "stack": 60, "ground": {"size": [0.5, 0.1, 0.2]}})",
+            R"({"version": 5, "id": "nail_ammo", "name": {"line": "item.nailer_v2.name", "text": "釘"}, "slots": ["pocket"], "stack": 60, "ground": {"size": [0.5, 0.1, 0.2]}})",
             "items/nail_ammo/item.json: the line 'item.nailer_v2.name' has another text in another place", "[pvp-content-item-line-twice]");
     refused("items/nail_ammo/item.json",
-            R"({"version": 4, "id": "nail_ammo", "name": {"line": "item.nail_ammo.name", "text": "釘"}, "description": {"line": "item.nail_ammo.name", "text": "釘の箱"}, "slots": ["pocket"], "stack": 60, "ground": {"size": [0.5, 0.1, 0.2]}})",
+            R"({"version": 5, "id": "nail_ammo", "name": {"line": "item.nail_ammo.name", "text": "釘"}, "description": {"line": "item.nail_ammo.name", "text": "釘の箱"}, "slots": ["pocket"], "stack": 60, "ground": {"size": [0.5, 0.1, 0.2]}})",
             "items/nail_ammo/item.json: the line 'item.nail_ammo.name' has another text in another place", "[pvp-content-item-line-twice] its own description");
     folder.Write("items/nail_ammo/item.json",
-                 R"({"version": 4, "id": "nail_ammo", "name": {"line": "item.nailer_v2.name", "text": "ネイラー"}, "slots": ["pocket"], "stack": 60, "ground": {"size": [0.5, 0.1, 0.2]}})");
+                 R"({"version": 5, "id": "nail_ammo", "name": {"line": "item.nailer_v2.name", "text": "ネイラー"}, "slots": ["pocket"], "stack": 60, "ground": {"size": [0.5, 0.1, 0.2]}})");
     CHECK_MESSAGE(PW::LoadGameContent(folder.root.string(), error).has_value(), "[pvp-content-item-line-twice] the same text: " << error);
     folder.Write("items/nail_ammo/item.json", ammo);
     // A character without slots: no item has a slot of its kind.
@@ -276,16 +295,40 @@ TEST_CASE("world: content whose item names a weapon not in the table, a slot kin
     CHECK_MESSAGE(PW::LoadGameContent(folder.root.string(), error).has_value(), error);
     // A kind only a container has is somewhere to go (inventory-i4-data declaration 4.1): the ammunition only in the
     // backpack loads, the container listed after it; without the backpack's slots of that kind, it does not.
-    folder.Write("items/nail_ammo/item.json", R"({"version": 4, "id": "nail_ammo", "name": {"line": "item.nail_ammo.name", "text": "A"}, "slots": ["pack"], "stack": 60, "ammo": {"caliber": "nail"}, "ground": {"size": [0.5, 0.1, 0.2]}})");
+    folder.Write("items/nail_ammo/item.json", R"({"version": 5, "id": "nail_ammo", "name": {"line": "item.nail_ammo.name", "text": "A"}, "slots": ["pack"], "stack": 60, "ammo": {"caliber": "nail"}, "ground": {"size": [0.5, 0.1, 0.2]}})");
     CHECK_MESSAGE(PW::LoadGameContent(folder.root.string(), error).has_value(), "[pvp-content-item-container-kind] " << error);
     const std::string pack = ContentFolder::ReadText(folder.root / "items" / "pack_basic" / "item.json");
-    folder.Write("items/pack_basic/item.json", R"({"version": 4, "id": "pack_basic", "name": {"line": "item.pack_basic.name", "text": "P"}, "slots": ["backpack"], "container": [{"name": "pack_1", "kind": "pouch"}], "ground": {"size": [0.4, 0.5, 0.25]}})");
+    folder.Write("items/pack_basic/item.json", R"({"version": 5, "id": "pack_basic", "name": {"line": "item.pack_basic.name", "text": "P"}, "slots": ["backpack"], "container": [{"name": "pack_1", "kind": "pouch"}], "ground": {"size": [0.4, 0.5, 0.25]}})");
     CHECK_FALSE_MESSAGE(PW::LoadGameContent(folder.root.string(), error).has_value(), "[pvp-content-item-container-kind] no slot of the kind");
     CHECK_MESSAGE(error.find("item.json: the character has no equipment slot of the kind 'pack', nor does any item's container") != std::string::npos,
                   "[pvp-content-item-container-kind] " << error);
     folder.Write("items/pack_basic/item.json", pack);
     folder.Write("items/nail_ammo/item.json", ammo);
     CHECK_MESSAGE(PW::LoadGameContent(folder.root.string(), error).has_value(), error);
+}
+
+// What only the shipped data keeps: the readers take a file that breaks it. No backpack in a backpack is the user's decision
+// (v8-product-pvp-no-nested-packs), made by the kinds of slot its file names.
+TEST_CASE("world: the shipped content: a backpack goes into no container, and every magazine has an item of its rounds") {
+    const PW::GameContent& content = *ContentAsShipped();
+    std::size_t packs = 0;
+    for (const sim::ItemDefinition& pack : content.items) {
+        if (std::find(pack.slots.begin(), pack.slots.end(), "backpack") == pack.slots.end()) continue;
+        ++packs;
+        CAPTURE(pack.id);
+        for (const sim::ItemDefinition& holder : content.items) {
+            CAPTURE(holder.id);
+            CHECK_MESSAGE(std::none_of(holder.container.begin(), holder.container.end(), [&](const sim::EquipmentSlot& slot) { return sim::GoesIn(pack, slot); }),
+                          "[pvp-shipped-pack-not-nested]");
+        }
+    }
+    CHECK_MESSAGE(packs > 0U, "[pvp-shipped-pack-not-nested] a backpack is worn in the slot of the kind 'backpack'");
+    for (const sim::WeaponDefinition& weapon : content.weapons) {
+        if (!weapon.rules.magazine) continue;
+        CAPTURE(weapon.path);
+        CHECK_MESSAGE(std::any_of(content.items.begin(), content.items.end(), [&](const sim::ItemDefinition& item) { return item.ammoCaliber == weapon.rules.magazine->caliber; }),
+                      "[pvp-shipped-caliber] no item is rounds of the caliber '" << weapon.rules.magazine->caliber << "': it is never reloaded");
+    }
 }
 
 TEST_CASE("world: a character's default weapon is read from its file: missing, not in the table or with a magazine does not load") {
@@ -314,16 +357,19 @@ TEST_CASE("world: a character's default weapon is read from its file: missing, n
     knife.replace(knife.find(R"("shot_range": 1.5)"), std::string(R"("shot_range": 1.5)").size(), R"("shot_range": 2.5)");
     std::filesystem::create_directories(folder.root / "weapons" / "knife");
     folder.Write("weapons/knife/weapon.json", knife);
-    folder.Write("weapons/weapons.json", R"({"version": 1, "weapons": ["nailer_v2/weapon.json", "patchwood_ak/weapon.json", "fists/weapon.json", "knife/weapon.json"]})");
+    std::string list = ContentFolder::ReadText(folder.root / "weapons" / "weapons.json");
+    list.insert(list.rfind(']'), R"(, "knife/weapon.json")");
+    folder.Write("weapons/weapons.json", list);
     with(R"("default_weapon": "knife/weapon.json",)");
     const auto content = PW::LoadGameContent(folder.root.string(), error);
     REQUIRE_MESSAGE(content.has_value(), error);
-    CHECK_MESSAGE(content->defaultWeapon == 3U, "[pvp-default-weapon-read] the table's index");
+    const auto last = static_cast<std::uint32_t>(content->weapons.size() - 1);
+    CHECK_MESSAGE(content->defaultWeapon == last, "[pvp-default-weapon-read] the table's index");
     InventoryMatch match(std::make_shared<PW::GameContent>(*content));
     const K::EntityId player = match.AddPlayer({5, 0, 3}, 0.0F, {});
     const std::optional<PW::Wielded> wielded = PW::WieldedOf(match.World(), player);
     REQUIRE(wielded.has_value());
-    CHECK_MESSAGE(wielded->weapon == 3U, "[pvp-default-weapon-final] the character's, not the fists");
+    CHECK_MESSAGE(wielded->weapon == last, "[pvp-default-weapon-final] the character's, not the fists");
     CHECK_MESSAGE(wielded->rules.shotRange == 2.5F, "[pvp-default-weapon-final] its own reach");
     CHECK_MESSAGE(content->characterDigest != ShippedContent()->characterDigest, "[pvp-default-weapon-digest]");
 }
@@ -943,6 +989,25 @@ TEST_CASE("world: a reload takes from the stacks on the body first, then from th
     CHECK_MESSAGE(match.World().Get<PW::Stack>(inPack)->count == 3U, "[pvp-i4m-reload-body-first] then seven from the pack");
 }
 
+// The user's 2026-12-23: a pack not worn is shut; a reload and a pickup do not use it (pvp-pack-window declaration 1.1).
+TEST_CASE("world: a reload does not take from a pack that is not worn") {
+    InventoryMatch match;
+    const K::EntityId a = match.AddPlayer({5, 0, 3}, 0.0F,
+                                          {Entry("nailer_v2", "primary", 0, 0), Entry("pack_basic", "pocket_1", 0, 0, {Entry("nail_ammo", "pack_1", 0, 10)}),
+                                           Entry("nail_ammo", "pocket_2", 0, 5)});
+    const K::EntityId inPack = PW::ItemInSlot(match.World(), PW::ItemInSlot(match.World(), a, 3), 1);
+    REQUIRE(inPack != 0);
+    match.Steer(a, Pressing(PW::kPressReload, 0.0F));
+    match.Run(1);
+    const std::uint64_t end = match.Timing(a).reloadEndTick;
+    REQUIRE(end != 0);
+    match.Steer(a, Input(0.0F));
+    match.RunTo(end);
+    CHECK_MESSAGE(match.Rounds(a) == 5U, "[pvp-pack-closed-reload] the pocket's five alone");
+    REQUIRE(match.World().Alive(inPack));
+    CHECK_MESSAGE(match.World().Get<PW::Stack>(inPack)->count == 10U, "[pvp-pack-closed-reload] the pack's stay");
+}
+
 TEST_CASE("world: a respawn fills every magazine and takes nothing from the stacks; ActiveItem goes back to the first weapon slot") {
     InventoryMatch match;
     const K::EntityId a = match.AddPlayer({5, 0, 3}, 0.0F, {{"nailer_v2", "primary", 3, 0}, {"nail_ammo", "pocket_1", 0, 40}});
@@ -964,6 +1029,24 @@ TEST_CASE("world: a respawn fills every magazine and takes nothing from the stac
     CHECK_MESSAGE(*match.World().Get<PW::WeaponTiming>(nailer) == PW::WeaponTiming{}, "[pvp-respawn-timing]");
     CHECK_MESSAGE(*match.World().Get<PW::WeaponTiming>(a) == PW::WeaponTiming{}, "[pvp-respawn-timing] the default weapon's too");
     CHECK_MESSAGE(match.StackIn(a, 3) == std::optional<std::uint32_t>{40}, "[pvp-respawn-no-take] the stacks untouched");
+}
+
+// By the death rules alone, whatever the stage does with the carried items (pvp-stage-item-rules declaration 8.3, J22).
+TEST_CASE("world: a respawn fills the magazines only where the death rules say so") {
+    for (const bool refills : {true, false}) {
+        CAPTURE(refills);
+        auto content = std::make_shared<PW::GameContent>(*ShippedContent());
+        content->rules.stages[Field()].layer.tables.death.refillMagazines = refills;
+        InventoryMatch match(content, Field());
+        const K::EntityId a = match.AddPlayer({5, 0, 3}, 0.0F, {{"nailer_v2", "primary", 9, 0}});
+        PW::PlayerCombat& combat = *match.World().GetMut<PW::PlayerCombat>(a);
+        combat.hp = 0;
+        combat.life = sim::LifeState::Dead;
+        combat.respawnTick = TickOf(match.World()) + 4;
+        match.Run(8);
+        REQUIRE(match.Combat(a).life == sim::LifeState::Alive);
+        CHECK_MESSAGE(match.Rounds(a) == (refills ? 12U : 9U), "[pvp-res-refill] " << match.Rounds(a));
+    }
 }
 
 // ---- The final values

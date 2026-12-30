@@ -27,10 +27,13 @@ std::string WaitText(const InterfaceLines& lines, const ClientView& sim) {
 }
 
 // Whichever page the round ended on (the inventory, the leave's confirmation) gives way. The loading screen goes on to
-// this page itself (ShowLoading).
+// this page itself (ShowLoading), and so does the time being up (FollowTimeUp).
 K::SystemResult OpenWaiting(K::Res<HandInState> handIn, K::Res<GamePageState> state, K::ResMut<GamePageRequest> page) {
     const auto shown = state->Current();
-    if (!handIn->round || shown == GamePage::Waiting || shown == GamePage::WaitingLeave || shown == GamePage::Loading) return {};
+    if (!handIn->round || shown == GamePage::Waiting || shown == GamePage::WaitingLeave || shown == GamePage::Loading ||
+        shown == GamePage::TimeUp) {
+        return {};
+    }
     page->Request(GamePage::Waiting);
     return {};
 }
@@ -55,16 +58,20 @@ K::SystemResult EnterWaitingLeave(K::Res<OverlayDocument> overlay, K::Res<Interf
 }
 
 // Runs on every page: one that ran on these two only would be given, its first time, the same actions of the pages before.
-// Not leaving goes back to where it was asked: the page if the game shows, the loading screen if it does not.
+// Not leaving goes back to where it was asked: the page if the game shows, the loading screen if it does not. Nobody is
+// asked once the Match lets the player go (ClientView::left): the whole team failed, and the expedition ends with that.
 K::SystemResult LeaveTheWait(K::MessageReader<Ui::UiAction> actions, K::Res<GamePageState> state, K::Res<GameOrigin> origin,
-                             K::Res<GameReadiness> readiness, K::Res<ClientView> sim,
-                             K::ResMut<GatewayClient> gateway, K::ResMut<ScreenRequest> request, K::ResMut<GamePageRequest> page) {
+                             K::Res<GameReadiness> readiness, K::Res<ClientView> sim, K::Res<HandInState> handIn,
+                             K::Res<InterfaceLines> lines, K::ResMut<GatewayClient> gateway, K::ResMut<ScreenRequest> request, K::ResMut<GamePageRequest> page) {
+    if (!request.Read().next && WaitsForTeam(*handIn, *sim) && sim->left) {
+        BackToLobby(*origin, gateway, request.Get(), present::Tell(lines->lines, present::UiLine::RoundFailedRecorded));
+    }
     for (const Ui::UiAction* action : actions.Read()) {
         if (request.Read().next) continue;
         if (action->action == "pvp.wait_leave" && state->Current() == GamePage::Waiting) page->Request(GamePage::WaitingLeave);
         if (state->Current() != GamePage::WaitingLeave) continue;
         if (action->action == "pvp.leave_cancel") page->Request(readiness->ready && sim->started ? GamePage::Waiting : GamePage::Loading);
-        if (action->action == "pvp.leave") BackToLobby(*origin, gateway, request.Get());
+        if (action->action == "pvp.leave") BackToLobby(*origin, gateway, request.Get(), present::Tell(lines->lines, present::UiLine::MatchWithdrawn));
     }
     return {};
 }

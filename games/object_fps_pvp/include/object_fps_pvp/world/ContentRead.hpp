@@ -1,0 +1,58 @@
+#pragma once
+
+// The game's content as it is read (world::LoadGameContent), with everything that keeps it from being read: what the level
+// editor is answered of files it has not saved yet (world/ContentCheck.hpp).
+
+#include "object_fps_pvp/world/PvpWorld.hpp"
+#include "object_fps_pvp/world/SceneKinds.hpp"
+
+#include <cstdint>
+#include <optional>
+#include <string>
+#include <vector>
+
+namespace object_fps_pvp::world {
+
+struct ContentProblem final {
+    // The file, from the content's root; empty: not known.
+    std::string path;
+    // What was wrong in it: without its path.
+    SceneProblem what;
+    // As LoadGameContent says it.
+    std::string error;
+};
+
+// A file, or one object of a scene, that was not read to its end because another does not read. It is not known to be wrong.
+struct ContentUnread final {
+    std::string path;
+    std::optional<std::uint32_t> object;
+    // The file that is wrong; not one that was not read to its end itself.
+    std::string because;
+};
+
+struct ContentRead final {
+    // None with a problem.
+    std::optional<GameContent> content;
+    // In the order they were met. A weapon, an effect or an item stops the reading, as do the maps, the characters and the
+    // monsters' spawns (one whose loot table is wrong only waits for it); of the loot tables, the merchants, the quests and
+    // the scenes each is read, whatever the others are.
+    std::vector<ContentProblem> problems;
+    std::vector<ContentUnread> unread;
+    // Each replaced file is in one of these, or in unread: read to its end, whether or not it is right;
+    std::vector<std::string> checked;
+    // one that no list and no map names;
+    std::vector<std::string> unlisted;
+    // one of no kind this reads.
+    std::vector<std::string> unknown;
+};
+
+// A text read in place of the file at this path (from the root), which need not be there.
+struct ReplacedFile final {
+    std::string path;
+    std::string text;
+};
+
+// Reads the content as LoadGameContent does, and the merchants and the quests, which a World does not need.
+[[nodiscard]] ContentRead CheckGameContent(const std::string& root, const std::vector<SceneKind>& kinds, const std::vector<ReplacedFile>& replaced);
+
+} // namespace object_fps_pvp::world

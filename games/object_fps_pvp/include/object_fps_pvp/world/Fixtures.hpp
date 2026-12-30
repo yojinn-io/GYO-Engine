@@ -2,13 +2,13 @@
 
 // What stands in a safehouse (safehouse research #414 6.1; safehouse-phase1 declaration S1-J4) -- the merchants, the
 // stash chests and the deploy gates -- and a map's extraction points (pvp-extraction-loop declaration 2.1: what using one
-// does is world/RoundEnd.hpp) and loot chests (loot-tables declaration 2.4: what fills one is world/LootChests.hpp),
-// five scene kinds (world/SceneKinds.hpp) of one shape, a box standing on the
+// does is world/RoundEnd.hpp), loot chests (loot-tables declaration 2.4: what fills one is world/LootChests.hpp) and
+// switches (scene-binding declaration 4.3: what turns one is world/OnOff.hpp), six scene kinds (world/SceneKinds.hpp) of one shape, a box standing on the
 // floor that a player's view meets (Interactable, a collider among the walls). Both ends put them before the first
 // frame from the same scene. What a merchant or a chest opens is the Client's page (S3, S4: not the Match's, as
 // opening a page changes no decision data); a gate is the leg's way out (S1-J5):
 //
-//   FixedUpdate/PostUpdate CountDepartures  the authority, after JudgeInteractions: who has set off is the team
+//   FixedUpdate/PostUpdate CountDepartures  the authority, after RunBindings: who has set off is the team
 //                                           rule's departure rule. Each: a player that uses a gate is given a
 //                                           DepartureRecord (world/Components.hpp) then, the one fact of it (its player
 //                                           gone, so is the fact: coming again he sets off anew). Together: a user that
@@ -20,12 +20,10 @@
 //                                           cutscene, DeployCutscene; the Match waits for the Client, never for the
 //                                           cutscene: EndLeg).
 
+#include "object_fps_pvp/world/FixtureShape.hpp"
 #include "object_fps_pvp/world/SceneKinds.hpp"
 
 #include "engine/kernel/Kernel.hpp"
-#include "engine/math/linear/Vec3.hpp"
-#include "engine/physics_3d/Shapes.hpp"
-#include "engine/transform/Transform.hpp"
 
 #include <cstdint>
 #include <set>
@@ -33,56 +31,43 @@
 
 namespace object_fps_pvp::world {
 
-// What the scene says of a fixture (a value of each kind's component): a box of `size` (width, height, depth) standing
-// on its bottom's centre `at`, turned `yaw` (PlayerBody's yaw), and its picture's color. Not decision data: both ends
-// read it from the same scene (the scene digest: its box; the color is the picture's, as a door's).
-struct FixtureShape final {
-    GYO::Engine::Math::Vec3 at{};
-    float yaw = 0.0F;
-    GYO::Engine::Math::Vec3 size{1.0F, 1.0F, 1.0F};
-    GYO::Engine::Math::Vec3 color{};
-};
-void HashValue(K::Hasher&, const FixtureShape&);
-
-// The box and where it stands: its centre half its height above `at`, turned about +Y by the yaw (as a target's).
-[[nodiscard]] GYO::Engine::Physics3d::Cuboid FixtureBox(const FixtureShape& shape);
-[[nodiscard]] GYO::Engine::Transform::Transform FixturePose(const FixtureShape& shape);
-
-// A merchant standing here: its box, and which one (its id in the merchants' data, which only a Client reads: the scene
-// does not check it).
+// A merchant standing here: which one (its id in the merchants' data, which only a Client reads: the scene does not check
+// it). Its box, as every fixture's, is its entity's FixtureShape.
 struct MerchantStand final {
-    FixtureShape shape;
     std::string merchant;
 };
 void HashValue(K::Hasher&, const MerchantStand&);
 
-// A stash chest: its box. It opens the player's stash (the save's, a Client's page).
+// A stash chest. It opens the player's stash (the save's, a Client's page). This and the next two have no field: which
+// entities hold them is all they say (as Interactable).
 struct StashChest final {
-    FixtureShape shape;
+    friend void HashValue(K::Hasher&, const StashChest&) {}
 };
-void HashValue(K::Hasher&, const StashChest&);
 
-// A deploy gate: its box. The leg's way out.
+// A deploy gate: the leg's way out.
 struct DeployGate final {
-    FixtureShape shape;
+    friend void HashValue(K::Hasher&, const DeployGate&) {}
 };
-void HashValue(K::Hasher&, const DeployGate&);
 
-// An extraction point: its box. A player that uses it is out with what it carries (world/RoundEnd.hpp JudgeRounds).
+// An extraction point: a player that uses it is out with what it carries (world/RoundEnd.hpp JudgeRounds).
 struct ExtractPoint final {
-    FixtureShape shape;
+    friend void HashValue(K::Hasher&, const ExtractPoint&) {}
 };
-void HashValue(K::Hasher&, const ExtractPoint&);
 
-// A loot chest: its box and the table that fills it (an index into GameRules::loot, one that never gives more items than
+// A loot chest: the table that fills it (an index into GameRules::loot, one that never gives more items than
 // the slots). Its slots and its name are its entity's Container and DisplayName (world/Containers.hpp).
 struct LootChest final {
-    FixtureShape shape;
     std::uint32_t table = 0;
 };
 void HashValue(K::Hasher&, const LootChest&);
 // What a chest whose data names nothing is called.
 inline constexpr const char* kChestNameId = "chest";
+
+// A switch's color while it is on (off: its FixtureShape's). The picture's: not in the scene digest.
+struct SwitchLight final {
+    GYO::Engine::Math::Vec3 on{};
+};
+void HashValue(K::Hasher&, const SwitchLight&);
 
 // The cutscene a Client plays when its player sets off from a gate (cutscene product-deploy-shot revision 3, section
 // 8.2): its timeline's asset id. Only on a gate whose data names one (none: no cutscene). The picture's, as a fixture's
@@ -116,10 +101,12 @@ inline constexpr const char* kStashKind = "stash";
 inline constexpr const char* kDeployKind = "deploy";
 inline constexpr const char* kExtractsKind = "extracts";
 inline constexpr const char* kChestsKind = "chests";
+inline constexpr const char* kSwitchesKind = "switches";
 [[nodiscard]] SceneKind MerchantsKind();
 [[nodiscard]] SceneKind StashKind();
 [[nodiscard]] SceneKind DeployKind();
 [[nodiscard]] SceneKind ExtractsKind();
 [[nodiscard]] SceneKind ChestsKind();
+[[nodiscard]] SceneKind SwitchesKind();
 
 } // namespace object_fps_pvp::world

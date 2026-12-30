@@ -91,6 +91,7 @@ void Controls::Apply(const ControlsFrame& frame) noexcept {
         pressed.reload = frame.reload;
         pressed.interact = frame.interact;
         pressed.pickUp = frame.pickUp;
+        pressed.quickUse = frame.quickUse;
         pressed.drop = frame.drop;
         pressed.holster = holster;
         pressed.select = frame.select;

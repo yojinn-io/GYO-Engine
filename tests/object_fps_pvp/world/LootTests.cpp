@@ -143,14 +143,14 @@ TEST_CASE("world: loot: a table that says something wrong is refused, naming whe
         {entry(R"({"weight": 1, "item": "nailer_v2"})"), "pools[0].entries[0].rounds is missing"},
         {entry(R"({"weight": 1, "item": "nail_ammo", "count": [1, 2], "rounds": [0, 0]})"), "rounds for an item without a magazine"},
         {entry(R"({"weight": 1, "item": "pack_basic", "count": [1, 1]})"), "count for an item that does not stack"},
-        {entry(R"({"weight": 1, "table": "gun_kit", "count": [1, 2]})"), "rounds and count are an item's"},
+        {entry(R"({"weight": 1, "table": "gun_kit", "count": [1, 2]})"), "pools[0].entries[0].count goes with item, not with table"},
         {entry(R"({"weight": 1, "table": "rifles"})"), "pools[0].entries[0].table 'rifles' is not listed before this one in loot/loot.json"},
         {entry(R"({"weight": 1, "table": "t"})"), "table 't' is not listed before this one"},
         {entry(R"({"weight": 1, "nothing": false})"), "nothing is not true"},
         {entry(R"({"weight": 1, "chance": 2, )" + nails + "}"), "chance"},
-        {entry(""), "pools[0] has no entries"},
+        {entry(""), "pools[0].entries is empty"},
         {entry(R"({"weight": 1, "nothing": true})"), "never gives an item"},
-        {TableText("t", ""), "the table has no pools"},
+        {TableText("t", ""), "pools is empty"},
         {TableText("t", R"({"rolls": [0, 65], "entries": [{"weight": 1, )" + nails + "}]}"), "pools[0].rolls is not 0 to 64"},
         // Nothing but nothing, 65 times: the rolls are counted, not only the items.
         {TableText("t", R"({"rolls": [1, 1], "entries": [{"weight": 1, )" + nails + R"(}]}, {"rolls": [65, 65], "entries": [{"weight": 1, "nothing": true}]})"),
@@ -171,7 +171,7 @@ TEST_CASE("world: loot: a table that says something wrong is refused, naming whe
 }
 
 TEST_CASE("world: loot: the content reads its tables, and a wrong one stops it, naming the file") {
-    CHECK_MESSAGE(!ShippedContent()->loot.empty(), "[pvp-loot-shipped] the shipped tables read");
+    CHECK_MESSAGE(!ContentAsShipped()->loot.empty(), "[pvp-loot-shipped] the shipped tables read");
     ContentFolder folder;
     std::string error;
     folder.Write("loot/training_supply.json", TableText("training_supply", R"({"rolls": [1, 1], "entries": [{"weight": 1, "item": "ghost"}]})"));
@@ -271,7 +271,7 @@ TEST_CASE("world: loot: every pool is rolled, a named table whole, and maxItems 
 TEST_CASE("world: loot: the rules digest follows every value of a table") {
     const PW::GameContent& content = *ShippedContent();
     const PW::RuleTables rules = MatchTables(content);
-    const auto digest = [&](const std::vector<PW::LootTable>& loot) { return PW::RulesDigest(rules, content.weapons, content.items, loot); };
+    const auto digest = [&](const std::vector<PW::LootTable>& loot) { return PW::RulesDigest(rules, content.weapons, content.items, loot, content.effects); };
     const std::vector<PW::LootTable> base = CrateAndKit();
     REQUIRE(digest(base) == digest(CrateAndKit()));
     CHECK_MESSAGE(digest(content.loot) == content.RulesOf(PW::WorldEnd::Match, 0, 0).digest, "[pvp-loot-digest] the World's rules have the content's tables");
@@ -350,7 +350,7 @@ TEST_CASE("world: loot: one seed gives one match its loot again; each World the 
     CHECK_MESSAGE(GameWorld(*match).Resource<PW::LootSeed>()->value == PW::LootSeedOf(9, 0), "[pvp-loot-moves] the first World");
     for (std::uint64_t moves = 1; moves <= 2; ++moves) {
         GameWorld(*match).ResourceMut<PW::NextLeg>()->due = true;
-        const auto moved = PW::MoveOnToNextLeg(*match, *content, *progress);
+        const auto moved = PW::MoveOnToNextLeg(*match, *progress);
         REQUIRE(static_cast<bool>(moved));
         REQUIRE(*moved);
         CHECK(progress->leg == 0);

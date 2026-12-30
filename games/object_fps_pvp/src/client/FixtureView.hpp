@@ -1,21 +1,16 @@
 #pragma once
 
-// What the Client shows of a scene's fixtures (safehouse-phase1 declaration S1-J4): the Sim World's picture
-// carries them (FixtureSnapshot); the Frame World puts each on the entity of the same id as a box of its colour where
-// the scene stands it, and the focus card says what the interaction key would do: PromptDeploy at a deploy gate (how
-// many of the players there have set off), PromptMerchants at a merchant (its talk: the merchant's pages, S3),
-// PromptStash at a stash chest (the stash page, S4), PromptExtract at an extraction point and PromptChests at a loot chest
-// (its search, which opens the inventory).
+// What the Client shows of a scene's fixtures (safehouse-phase1 declaration S1-J4): the Sim World's picture carries each
+// one's box (FixtureSnapshot); the Frame World puts it on the entity of the same id, in its colour where the scene stands it,
+// whatever it is. What the interaction key does at one is the faces' to say (FaceOf): a loot chest's is its Container's.
 
 #include "client/ClientExchange.hpp"
-#include "object_fps_pvp/present/UiLines.hpp"
-#include "object_fps_pvp/sim/DepartureRules.hpp"
 
 #include "engine/kernel/Kernel.hpp"
 #include "engine/orchestration/Orchestration.hpp"
 
+#include <cstdint>
 #include <optional>
-#include <string>
 #include <vector>
 
 namespace object_fps_pvp::client {
@@ -25,26 +20,32 @@ struct ShownFixture final {
     // Not in the World summary: the Frame World's copy of the picture, not simulation state.
     static constexpr bool kInSummary = false;
 
-    FixtureSnapshot fixture;
+    PW::FixtureShape shape;
 };
 
-// Of the Sim (or Solo) World, for its picture: every merchant, stash chest, deploy gate, extraction point and loot
-// chest, by ascending id; a gate's count only while the Match sends it (a World with net is told what it is not sending: net's NotReceiving).
+// Of the Sim (or Solo) World, for its picture: every entity with a FixtureShape, by ascending id; a switch
+// that is on in its color then.
 [[nodiscard]] std::vector<FixtureSnapshot> FixturesOf(K::World& world);
+
+// Solo World: its player came from a multiplayer game (ScreenChange::afterMulti), so a gate says it goes without the others.
+struct LeftTheOthers final {
+    static constexpr bool kInSummary = false;
+    bool value = false;
+};
+
+// The fixtures' answers to FaceOf: a merchant opens its talk, a stash chest the stash page; a deploy gate sets off
+// (DeployAction), an extraction point ends the round, taking out what the player carries; a switch is turned on or off. action:
+// one of the kind's, by its place (SceneKind::actions); it matters to a kind with several.
+[[nodiscard]] std::optional<ActionFace> MerchantFace(K::World& world, K::EntityId id, std::uint32_t action);
+[[nodiscard]] std::optional<ActionFace> StashFace(K::World& world, K::EntityId id, std::uint32_t action);
+[[nodiscard]] std::optional<ActionFace> DeployFace(K::World& world, K::EntityId id, std::uint32_t action);
+[[nodiscard]] std::optional<ActionFace> ExtractFace(K::World& world, K::EntityId id, std::uint32_t action);
+[[nodiscard]] std::optional<ActionFace> SwitchFace(K::World& world, K::EntityId id, std::uint32_t action);
 
 // Frame World, the exchange in: each fixture of the picture on the entity of its id; one no longer in it goes.
 void ApplyFixtures(K::World& world, const WorldSnapshot& snapshot);
 
-// Frame World: the types (in every screen, with the other Frame types) and the prompt's System (the game screen).
+// Frame World: the types (in every screen, with the other Frame types).
 void RegisterFixtureViewTypes(O::WorldSetup& setup);
-void BuildFixtureView(O::WorldSetup& setup);
-
-// What the focus card's action says at a deploy gate under the team rule's departure rules: the interaction key sets
-// off (prompt.deploy), and, when the players set off together, how many of the players there have
-// (prompt.deploy.together; cutscene product-deploy-shot U7 A: each sets off alone, and the count would say to wait).
-// alone: a single player come from a multiplayer game, told it goes without the others (prompt.deploy.alone;
-// pvp-extraction-loop declaration 2.4). nullopt: the file does not write that line.
-[[nodiscard]] std::optional<std::string> DeployPrompt(const present::UiLines& lines, const world::DeployState& state,
-                                                      const sim::DepartureRules& departure, bool alone);
 
 } // namespace object_fps_pvp::client

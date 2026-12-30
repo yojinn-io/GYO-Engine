@@ -6,13 +6,40 @@
 #include "object_fps_pvp/world/Pickups.hpp"
 #include "object_fps_pvp/world/PortalScene.hpp"
 #include "object_fps_pvp/world/Targets.hpp"
+#include "world/Placeables.hpp"
+
+#include <utility>
 
 namespace object_fps_pvp::world {
 
+void MakeOnOff(SceneKind& kind, OnOffWords words) {
+    kind.onOff = true;
+    kind.events.insert(kind.events.begin(), {std::move(words.turnedOn), std::move(words.turnedOff)});
+    kind.actions.insert(kind.actions.begin(), {std::move(words.toggle), std::move(words.turnOn), std::move(words.turnOff)});
+}
+
+const KindEvent& UsedEvent() {
+    static const KindEvent used{"used", {"使われた", "Used"}};
+    return used;
+}
+
+const std::vector<GameKind>& GameKinds() {
+    static const std::vector<GameKind> kinds{
+        {DoorsKind(), PlaceableDoor()},         {TargetsKind(), PlaceableTarget()}, {PickupsKind(), PlaceablePickup()},
+        {MerchantsKind(), PlaceableMerchant()}, {StashKind(), PlaceableStash()},    {DeployKind(), PlaceableDeploy()},
+        {ExtractsKind(), PlaceableExtract()},   {ChestsKind(), PlaceableChest()},   {MonstersKind(), PlaceableMonster()},
+        {PortalShellsKind(), PlaceablePortalShell()}, {PortalRoomsKind(), PlaceablePortalRoom()},
+        {SwitchesKind(), PlaceableSwitch()},
+    };
+    return kinds;
+}
+
 const std::vector<SceneKind>& SceneKinds() {
-    static const std::vector<SceneKind> kinds{DoorsKind(),     TargetsKind(), PickupsKind(), MerchantsKind(),
-                                              StashKind(), DeployKind(),  ExtractsKind(), ChestsKind(),
-                                              MonstersKind(), PortalShellsKind(), PortalRoomsKind()};
+    static const std::vector<SceneKind> kinds = [] {
+        std::vector<SceneKind> scene;
+        for (const GameKind& kind : GameKinds()) scene.push_back(kind.scene);
+        return scene;
+    }();
     return kinds;
 }
 

@@ -2,8 +2,8 @@
 
 // The monsters (monster-body declaration): characters no player plays, brought out by the points a scene places. A
 // monster is an entity of its own, made and removed only by the authority and sent to every Client; what it is comes
-// from its kind (CharacterKindId), so another monster is another folder of data. It stands where its point put it: a
-// movement is a later System's.
+// from its kind (CharacterKindId), so another monster is another folder of data. It stands where its point put it, unless its
+// spawn names a brain (world/MonsterMind.hpp).
 //
 //   FixedUpdate/Update      RemoveMonsters   the authority: a dead one is gone once its kind's remains_seconds are over
 //                           SpawnMonsters    the authority: a point whose monster is gone brings out the next when due
@@ -18,6 +18,7 @@
 
 #include <cstdint>
 #include <optional>
+#include <string_view>
 
 namespace object_fps_pvp::world {
 
@@ -56,13 +57,21 @@ struct MonsterPoint final {
 void HashValue(K::Hasher& h, const MonsterPoint& v);
 
 // The last monster a point brought out (0: none yet; it may be gone since) and the first tick it may bring out the next
-// (none yet: 0, so the first step does). Only the authority's.
+// (none yet: 0, so the first step does); turns, how many it brought out so far. Only the authority's.
 struct MonsterSlot final {
     K::EntityId monster = 0;
     std::uint64_t readyTick = 0;
+    std::uint64_t turns = 0;
     friend bool operator==(const MonsterSlot&, const MonsterSlot&) = default;
 };
 void HashValue(K::Hasher& h, const MonsterSlot& v);
+
+struct SpawnMonstersSystem final {
+    static constexpr std::string_view kName = "SpawnMonsters";
+};
+struct RemoveMonstersSystem final {
+    static constexpr std::string_view kName = "RemoveMonsters";
+};
 
 // The points' scene kind. It registers nothing itself: RegisterMonsters does, after everything that was there before the
 // monsters (a scene kind's own registration comes too early for that).

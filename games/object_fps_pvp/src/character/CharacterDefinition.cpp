@@ -4,6 +4,7 @@
 #include "object_fps_pvp/sim/BlockColors.hpp"
 #include "object_fps_pvp/sim/CharacterList.hpp"
 
+#include "data/FieldTable.hpp"
 #include "data/JsonFields.hpp"
 #include "sim/EquipmentSlotsJson.hpp"
 
@@ -88,6 +89,18 @@ T Taken(std::optional<T> read, const std::string& error) {
     return std::move(*read);
 }
 
+// character.json's corpse_name, read as an item's name is; the members beside it are their own readers'.
+struct CorpseFields final {
+    std::optional<sim::ItemLine> name;
+};
+std::optional<sim::ItemLine> ReadCorpseName(const Json::ObjectView& character) {
+    static const auto kFields = data::FieldTable<CorpseFields, data::NoTables>()
+                                    .Line("corpse_name", &CorpseFields::name, {"死体の名前", "Corpse name"},
+                                          {.line = "character.{id}.corpse_name", .maxBytes = sim::kMaxItemNameBytes, .lineMaxBytes = sim::kMaxLineBytes})
+                                    .Others(&data::AnyOther);
+    return kFields.Read(character, {}, "the character").name;
+}
+
 // Whether the file names a model: every one of the members of a model, or none.
 bool NamesModel(const Json::ObjectView& character) {
     constexpr std::array<std::string_view, 4> kMembers{"model_asset_id", "animation_profile_asset_id", "bone_masks_asset_id", "animation_binding"};
@@ -99,15 +112,20 @@ bool NamesModel(const Json::ObjectView& character) {
 }
 
 CharacterDefinition LoadCharacter(IO::FS::NativeFileSystem& fs, const std::string& root, const std::string& name, const bool player,
-                                  const std::vector<sim::WeaponDefinition>& weapons) {
+                                  const std::vector<sim::WeaponDefinition>& weapons, data::FileRefusal& refusal) {
     const std::string dir = root + "/characters/" + name + "/";
     std::string error;
     const std::string text = ReadText(fs, dir + "character.json");
-    auto kind = ParseCharacter(text, player, error);
-    if (!kind) throw std::runtime_error("character.json: " + error);
+    data::Refusal wrong;
+    auto kind = ParseCharacter(text, player, wrong);
+    if (!kind) throw data::FieldRefused(wrong.member, "character.json: " + wrong.detail, wrong.message);
     kind->name = name;
     const bool model = kind->blocks.empty();
-    if (model) kind->rig = std::make_shared<const CharacterRig>(Taken(LoadCharacterRig(root, *kind, text, weapons, error), error));
+    if (model) {
+        auto rig = LoadCharacterRig(root, *kind, text, weapons, refusal);
+        if (!rig) throw data::FieldRefused(refusal.what.member, refusal.what.detail);
+        kind->rig = std::make_shared<const CharacterRig>(std::move(*rig));
+    }
     const auto node = [&kind](const std::string_view bone) -> std::optional<std::uint32_t> {
         if (!kind->rig) return std::nullopt;
         return kind->rig->body->FindNode(bone);
@@ -176,15 +194,15 @@ std::optional<HitShapes> ParseHitShapes(const std::string_view text, const sim::
     }
 }
 
-std::optional<CharacterDefinition> ParseCharacter(const std::string_view text, const bool player, std::string& error) {
-    error.clear();
-    try {
+std::optional<CharacterDefinition> ParseCharacter(const std::string_view text, const bool player, data::Refusal& refusal) {
+    return data::ReadOrRefuse(refusal, [&] {
+        std::string error;
         const auto document = data::ParseDocument(text);
         const auto json = data::AsObject(document.Root(), "the character");
-        if (data::Integer(data::Member(json, "version"), "version") != 10) throw std::runtime_error("unsupported version");
+        if (data::Integer(data::Member(json, "version"), "version") != 15) throw std::runtime_error("unsupported version");
         // A member left out has a meaning (it does not move, does not crouch, has no slots): a misspelt one is refused.
         data::OnlyMembers(json, {"version", "model_asset_id", "animation_profile_asset_id", "bone_masks_asset_id", "animation_binding", "body", "movement",
-                                 "default_weapon", "equipment_slots", "health", "blocks", "remains_seconds"}, "the character");
+                                 "default_weapon", "equipment_slots", "health", "blocks", "remains_seconds", "corpse_slots", "corpse_name", "attacks"}, "the character");
         CharacterDefinition kind;
         kind.bodySize = Taken(sim::ParseBodySize(text, error), error);
         if (player || data::HasMember(json, "movement")) kind.movementAbility = Taken(sim::ParseMovementAbility(text, player, error), error);
@@ -196,6 +214,10 @@ std::optional<CharacterDefinition> ParseCharacter(const std::string_view text, c
         }
         if (player || data::HasMember(json, "default_weapon")) {
             kind.defaultWeapon = data::ContentPath(data::Member(json, "default_weapon"), "default_weapon");
+        }
+        if (data::HasMember(json, "attacks")) {
+            if (player) throw std::runtime_error("attacks of the players' character: it fights with what is in its hand");
+            kind.attacks = Taken(sim::ParseAttacks(text, kind.parts, error), error);
         }
         if (NamesModel(json)) {
             if (data::HasMember(json, "blocks")) throw std::runtime_error("blocks with a model: its shapes are not drawn");
@@ -209,11 +231,27 @@ std::optional<CharacterDefinition> ParseCharacter(const std::string_view text, c
             kind.remainsSeconds = data::Finite(data::Member(json, "remains_seconds"), "remains_seconds");
             if (!(*kind.remainsSeconds >= kLeastRemainsSeconds)) throw std::runtime_error("remains_seconds is under 0.5");
         }
+        if (data::HasMember(json, "corpse_slots")) {
+            if (player || !kind.equipmentSlots.empty()) throw std::runtime_error("corpse_slots with equipment_slots: those are its corpse's");
+            kind.corpseSlots = data::Unsigned32(data::Member(json, "corpse_slots"), "corpse_slots");
+            if (kind.corpseSlots < 1 || kind.corpseSlots > sim::kMaxNumberedSlots) {
+                throw std::runtime_error("corpse_slots is not 1 to " + std::to_string(sim::kMaxNumberedSlots));
+            }
+        }
+        kind.corpseName = ReadCorpseName(json);
+        // A corpse that can be searched is searched under its name.
+        if (!kind.corpseName && (kind.corpseSlots != 0 || !kind.equipmentSlots.empty())) {
+            throw data::FieldRefused("corpse_name", "missing member corpse_name");
+        }
         return kind;
-    } catch (const std::exception& exception) {
-        error = exception.what();
-        return std::nullopt;
-    }
+    });
+}
+
+std::optional<CharacterDefinition> ParseCharacter(const std::string_view text, const bool player, std::string& error) {
+    data::Refusal refusal;
+    auto kind = ParseCharacter(text, player, refusal);
+    error = std::move(refusal.detail);
+    return kind;
 }
 
 const CharacterDefinition& CharacterTable::Of(const std::size_t kind) const {
@@ -221,24 +259,27 @@ const CharacterDefinition& CharacterTable::Of(const std::size_t kind) const {
     return kind < kinds.size() ? kinds[kind] : kNone;
 }
 
-std::optional<CharacterTable> LoadCharacters(const std::string& root, const std::vector<sim::WeaponDefinition>& weapons, std::string& error) {
-    error.clear();
-    // The kind being read, to name it in an error.
-    std::string at = "characters.json";
-    try {
+std::optional<CharacterTable> LoadCharacters(const std::string& root, const std::vector<sim::WeaponDefinition>& weapons, data::FileRefusal& refusal) {
+    refusal.path = "characters/characters.json";
+    return data::ReadOrRefuse(refusal.what, [&] {
+        std::string error;
         IO::FS::NativeFileSystem fs;
         const sim::CharacterList list = Taken(sim::ParseCharacterList(ReadText(fs, root + "/characters/characters.json"), error), error);
         CharacterTable table;
         table.player = list.player;
         for (std::size_t i = 0; i < list.names.size(); ++i) {
-            at = list.names[i];
-            table.kinds.push_back(LoadCharacter(fs, root, list.names[i], i == list.player, weapons));
+            refusal.path = "characters/" + list.names[i];
+            table.kinds.push_back(LoadCharacter(fs, root, list.names[i], i == list.player, weapons, refusal));
         }
         return table;
-    } catch (const std::exception& exception) {
-        error = "characters/" + at + ": " + exception.what();
-        return std::nullopt;
-    }
+    });
+}
+
+std::optional<CharacterTable> LoadCharacters(const std::string& root, const std::vector<sim::WeaponDefinition>& weapons, std::string& error) {
+    data::FileRefusal refusal;
+    auto table = LoadCharacters(root, weapons, refusal);
+    error = table ? std::string() : root + "/" + refusal.path + ": " + refusal.what.detail;
+    return table;
 }
 
 } // namespace object_fps_pvp::character

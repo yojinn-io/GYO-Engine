@@ -3,6 +3,7 @@
 #include "engine/math/linear/Vec3.hpp"
 
 #include <cstddef>
+#include <cstdint>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -14,6 +15,18 @@ namespace object_fps_pvp::sim {
 struct SpawnPoint final {
     GYO::Engine::Math::Vec3 position{};
     float yaw = 0.0F;
+};
+
+// Where the bodies that find their own way can walk on an arena's map (nav), baked by the tool for one size of body each
+// (navigation.zh-Hant.md, "The tool"). The authority's alone, which walks them: the digest leaves it out.
+struct ArenaNav final {
+    // The baked surfaces' indices in the content's catalog (asset ids), each once.
+    std::vector<std::string> surfaces;
+    // How many polygons one search may look at (search_polygons), and after how many no other begins in the same step
+    // (step_polygons): how long the search for a way takes grows with the map, most of all for a place that cannot be
+    // reached.
+    std::uint32_t searchPolygons = 2048;
+    std::uint32_t stepPolygons = 1024;
 };
 
 // An arena file (maps/*.json, version 5): one map and, optionally, one scene played together, with what the ground
@@ -35,6 +48,8 @@ struct ArenaContent final {
     // The sky it stands under, by its id in skies/skies.json (sky; absent: none). The picture's alone: the Client looks
     // it up (present/Skies.hpp), the Match carries it unread, and the digest leaves it out.
     std::optional<std::string> sky;
+    // Absent: whatever walks by itself goes straight at where it goes.
+    std::optional<ArenaNav> nav;
     std::vector<SpawnPoint> spawns;
     // The floor plane's height (floor; absent: the map's own ground holds the bodies).
     std::optional<float> floor;
@@ -50,8 +65,9 @@ inline constexpr std::size_t kMaximumSpawns = 64;
 
 // Reads an arena file. nullopt with error when a member is missing or of the wrong kind, the version is not 5, the id
 // is not 1 to 64 characters, a size is not finite and positive, the map or the sky is empty, the scene is not a path
-// inside the content, the kill height is not finite or not below the floor, there are not 2 to 64 spawns, or a spawn is below the
-// floor, not above the kill height or outside [0, width] x [0, depth]. Whether a spawn leaves room for the character's
+// inside the content, the nav names no surface, one twice or an empty one, a member of it is unknown or a limit of it is
+// not 1 or more, the kill height is not finite or not below the floor, there are not 2 to 64 spawns, or a spawn is below
+// the floor, not above the kill height or outside [0, width] x [0, depth]. Whether a spawn leaves room for the character's
 // radius to the bounds is LoadGameContent's to say (it has the character); whether it is free of the walls and of the
 // other spawns needs the geometry: the World checks it when it builds the arena.
 [[nodiscard]] std::optional<ArenaContent> ParseArena(std::string_view text, std::string& error);

@@ -159,7 +159,7 @@ std::vector<Candidate> Batch::Indexes(const std::set<std::string>& without, cons
             std::map<std::string, std::set<std::string>> refers;
             for (const std::string& name : merged) {
                 const std::string path = pathOf(name);
-                const bool moves = !without.contains(path) && Moves(path);
+                const bool moves = Moves(path); // not one that is held
                 // While the first round goes on what is there may be either.
                 std::vector<std::string> named = moves ? whole_.NamedIn(path, {}, "") : std::vector<std::string>();
                 if (!moves || onlyAdds) std::ranges::copy(now_.NamedIn(path, {}, ""), std::back_inserter(named));
@@ -411,6 +411,26 @@ void Batch::CheckIndexes(Reasons& reasons) const {
     }
 }
 
+void Batch::CheckRemovals(Reasons& reasons) const {
+    const auto isOf = [](const std::vector<Use>& uses, const std::string& path) { return std::ranges::find(uses, path, &Use::path) != uses.end(); };
+    for (const Moving& one : moving_) {
+        const Entry* const entry = one.part.text ? nullptr : ListedIn(now_, one.part.path);
+        if (entry == nullptr) continue;
+        std::vector<Use> uses = with_.UsesOf(*entry);
+        std::erase_if(uses, [&, before = now_.UsesOf(*entry)](const Use& use) { return !isOf(before, use.path); });
+        if (uses.empty()) continue;
+        // One that has it no more in its draft is only waited for: something else keeps that draft here.
+        const auto used = std::ranges::find_if(uses, [&, given = whole_.UsesOf(*entry)](const Use& use) { return isOf(given, use.path); });
+        Phrase why = used == uses.end() ? Phrase{"save.draft_waits", {{"file", uses.front().path}}}
+                                        : Phrase{"save.draft_used", {{"place", used->path + (used->object ? " " + std::to_string(*used->object) : "")}}};
+        Problems problems;
+        for (const Use& use : uses) {
+            problems.push_back({.path = use.path, .object = use.object, .member = use.member, .message = Phrase{"batch.uses", {{"id", entry->id}}}});
+        }
+        reasons.emplace(entry->path, HeldPart{entry->path, std::move(why), std::move(problems), HeldFor::Others});
+    }
+}
+
 void Batch::Settle() {
     std::set<Place> before;
     for (const Problem& problem : now_.Wrong()) {
@@ -420,6 +440,8 @@ void Batch::Settle() {
     do {
         reasons.clear();
         with_ = now_.With(ChangesOf(Indexes(HeldPaths())));
+        CheckRemovals(reasons);
+        if (!reasons.empty()) continue; // what refers to one that stays by now is not wrong
         for (const Moving& one : moving_) {
             Problems errors = ErrorsIn(with_, one);
             if (errors.empty()) continue;

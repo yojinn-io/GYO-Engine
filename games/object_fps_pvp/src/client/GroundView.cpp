@@ -1,12 +1,13 @@
 #include "client/GroundView.hpp"
 
 #include "client/BoxModel.hpp"
-#include "client/InteractionView.hpp"
 #include "client/SceneLight.hpp"
-#include "object_fps_pvp/client/ClientWorld.hpp"
+#include "client/WorldReads.hpp"
 #include "object_fps_pvp/world/Components.hpp"
+#include "object_fps_pvp/world/Containers.hpp"
 #include "object_fps_pvp/world/ItemPlans.hpp"
 #include "object_fps_pvp/world/Pickups.hpp"
+#include "object_fps_pvp/world/PlayerActions.hpp"
 #include "object_fps_pvp/world/PvpWorld.hpp"
 #include "object_fps_pvp/world/Search.hpp"
 
@@ -24,39 +25,11 @@ namespace Math = GYO::Engine::Math;
 namespace R = GYO::Engine::Render;
 namespace T = GYO::Engine::Transform;
 
-namespace {
-
-// Frame World, Main/Update, in FocusPromptSet: when the focus is an item on the ground, what the interaction key would do
-// (pick it up, or it does not fit; at a container: tapped it searches and opens it, held it picks it up when it fits,
-// whether it is being searched or not) and what it is (its name and count).
-K::SystemResult PromptPickups(K::Query<K::Read<ShownGroundItem>> shown, K::Res<InterfaceLines> lines, K::ResMut<FocusCard> card) {
-    if (!card.Read().target) return {};
-    const ShownGroundItem* item = shown.Get<ShownGroundItem>(*card.Read().target);
-    if (item == nullptr) return {};
-    const std::string key(kInteractKey.name);
-    const std::optional<std::string> action =
-        item->searchable ? present::Say(lines->lines, item->fits ? present::UiLine::SearchPickup : present::UiLine::SearchFull, {{"key", key}})
-        : item->fits ? present::Say(lines->lines, present::UiLine::Pickup, {{"key", key}})
-                     : present::Say(lines->lines, present::UiLine::PickupFull, {});
-    // Without its action's line the card says nothing (focus-card declaration 3.3: a line not written does not show).
-    if (!action) {
-        WriteCard(card, {}, {});
-        return {};
-    }
-    WriteCard(card, *action, {present::ItemLabel(lines->lines, item->name, 0, item->count.value_or(0))});
-    return {};
-}
-
-} // namespace
-
 std::vector<GroundItemSnapshot> GroundItemsOf(K::World& world) {
     std::vector<GroundItemSnapshot> ground;
     if (!world.Types().ComponentIdOf<PW::OnGround>()) return ground;
     const auto* rules = world.Resource<PW::GameRules>();
     if (rules == nullptr) return ground;
-    // Whether it would fit: for the item the own player looks at only (the prompt's).
-    const std::optional<K::EntityId> focus = FocusOf(world);
-    const K::EntityId own = PW::OwnPlayer(world);
     for (const K::EntityId id : world.Keys<PW::OnGround>()) {
         const PW::Item* item = world.Get<PW::Item>(id);
         if (item == nullptr || item->definition >= rules->items.size()) continue;
@@ -66,20 +39,40 @@ std::vector<GroundItemSnapshot> GroundItemsOf(K::World& world) {
         shown.lying = *world.Get<PW::OnGround>(id);
         shown.size = definition.ground.size;
         shown.item = definition.id;
-        shown.name = definition.name.text;
-        if (const PW::Stack* stack = world.Get<PW::Stack>(id)) shown.count = stack->count;
-        if (focus == id && own != 0) {
-            shown.searchable = PW::SearchableItem(*rules, item->definition);
-            // The item's own tree as far as the Client sees it (what a search revealed to the own player; nothing else of a
-            // container's contents is sent).
-            const auto tree = PW::ItemTree::OfPlayer(*rules, world, world, world, own);
-            const auto lying = PW::ItemTree::OfGround(*rules, world, world, world, id, item->definition);
-            shown.fits = !PW::PlanPickup(tree, id, *item, shown.count, lying.HeightOf(id)).refused;
-        }
         ground.push_back(std::move(shown));
     }
     std::sort(ground.begin(), ground.end(), [](const GroundItemSnapshot& a, const GroundItemSnapshot& b) { return a.id < b.id; });
     return ground;
+}
+
+std::optional<ActionFace> GroundFace(K::World& world, const K::EntityId id, std::uint32_t) {
+    if (FindComponent<PW::OnGround>(world, id) == nullptr) return std::nullopt;
+    const PW::Item* item = FindComponent<PW::Item>(world, id);
+    const auto* rules = FindResource<PW::GameRules>(world);
+    const K::EntityId own = PW::OwnPlayer(world);
+    if (item == nullptr || rules == nullptr || item->definition >= rules->items.size() || own == 0) return ActionFace{};
+    // As the Match asks it (world::Searchable): what stands and holds items is searched, lying on the ground too.
+    const bool searched = PW::SearchableItem(*rules, item->definition) || FindComponent<PW::Container>(world, id) != nullptr;
+    // Where the key does nothing there is nothing to hold it for either: no ring, nothing said of a pickup.
+    if (!MayDo(world, searched ? PW::PlayerAction::Search : PW::PlayerAction::PickUp, item)) return ActionFace{};
+    std::optional<std::uint32_t> count;
+    if (const PW::Stack* stack = world.Get<PW::Stack>(id)) count = stack->count;
+    // The item's own tree as far as the Client sees it (what a search revealed to the own player; nothing else of a
+    // container's contents is sent).
+    const auto tree = PW::ItemTree::OfPlayer(*rules, world, world, world, own);
+    const auto lying = PW::ItemTree::OfGround(*rules, world, world, world, id, item->definition);
+    const bool fits = !PW::PlanPickup(tree, id, *item, count, lying.HeightOf(id)).refused;
+    ActionFace face;
+    face.about = NamedCount{rules->items[item->definition].name.text, count, !lying.Entries().empty()};
+    if (searched) {
+        face.line = present::UiLine::Search;
+        face.opens = OpensContainer{id};
+        face.hold = HoldToPickUp{fits};
+    } else {
+        face.line = fits ? present::UiLine::Pickup : present::UiLine::PickupFull;
+        face.keyWorks = fits;
+    }
+    return face;
 }
 
 void ApplyGroundItems(K::World& world, const WorldSnapshot& snapshot, const std::vector<sim::ItemLook>& looks) {
@@ -91,9 +84,7 @@ void ApplyGroundItems(K::World& world, const WorldSnapshot& snapshot, const std:
     };
     for (const GroundItemSnapshot& item : snapshot.ground) {
         pictured.insert(item.id);
-        const ShownGroundItem now{item.name, item.count, item.fits, item.searchable};
-        const ShownGroundItem* had = world.Get<ShownGroundItem>(item.id);
-        if (had == nullptr) {
+        if (world.Get<ShownGroundItem>(item.id) == nullptr) {
             // Its box from its bottom's centre, where it lies (an item on the ground does not move). A World's own insert
             // takes no hook: the GlobalTransform mesh_render draws by is put with the Transform.
             const T::Transform at{item.lying.position, Math::MakeQuaternionFromAxisAngle(Math::Vec3{0.0F, 1.0F, 0.0F}, item.lying.yaw)};
@@ -105,9 +96,7 @@ void ApplyGroundItems(K::World& world, const WorldSnapshot& snapshot, const std:
             mesh.color = R::Color8{byte(color.x), byte(color.y), byte(color.z), 255};
             world.Insert(item.id, MaterialOf(*world.Resource<SceneLight>(), mesh));
             world.Insert(item.id, std::move(mesh));
-            world.Insert(item.id, now);
-        } else if (had->name != now.name || had->count != now.count || had->fits != now.fits || had->searchable != now.searchable) {
-            world.Insert(item.id, now);
+            world.Insert(item.id, ShownGroundItem{});
         }
     }
     std::vector<K::EntityId> gone;
@@ -118,7 +107,5 @@ void ApplyGroundItems(K::World& world, const WorldSnapshot& snapshot, const std:
 }
 
 void RegisterGroundViewTypes(O::WorldSetup& setup) { setup.Registrar().Component<ShownGroundItem>({.name = "object_fps_pvp.ShownGroundItem"}); }
-
-void BuildGroundView(O::WorldSetup& setup) { setup.Registrar().AddSystem<&PromptPickups>(FocusPrompt("object_fps_pvp.PromptPickups")); }
 
 } // namespace object_fps_pvp::client

@@ -105,6 +105,9 @@ struct CarriedPlan final {
     ActiveItem active;
 };
 
+// The items as a plan that puts each in the next slot of its holder, from the first (a loot chest's, a monster's corpse's).
+[[nodiscard]] CarriedPlan PlanFromFirstSlot(std::vector<ItemInstance> items);
+
 // Checks a user's list against the rules, each item where it is in the tree. An entry is refused when its id is no
 // item's, its holder (the character at the top, the container it is inside) has no slot of its name, the item does not
 // go in that kind of slot, an earlier entry of the holder took the slot, rounds is above the magazine's capacity or
@@ -119,13 +122,9 @@ struct CarriedPlan final {
 
 // Whether an item of this definition is open in the slot (nullptr: in none, as in the stash), taking items and showing
 // its slots: one the character can wear (it goes in a slot of EquipmentSlot::wear) only in such a slot; any other
-// container anywhere. Off the body such a container is shut, what is in it staying there; on the ground it is in no
-// holder and this is not asked.
+// container anywhere. Off the body such a container is shut: nothing is put into it or taken out of it unless it is named
+// (ItemTree::AllSlotsOf); on the ground it is in no holder and this is not asked.
 [[nodiscard]] bool HoldsIn(const GameRules& rules, const sim::ItemDefinition& item, const sim::EquipmentSlot* slot);
-// Whether the item goes with what is in it into a holder of these slots (none: the stash): one the character can wear
-// only where there is a slot to wear it in (a player, a corpse), open there or shut; into a chest or the stash it goes
-// empty.
-[[nodiscard]] bool KeepsContents(const GameRules& rules, const sim::ItemDefinition& item, std::span<const sim::EquipmentSlot> holder);
 
 // The first slot, in the character's order, among the slots given that holds a weapon and can wield it (0: none): a
 // player's ActiveItem when it is made and when it respawns. The slots given are the character's (what is inside a container is not held

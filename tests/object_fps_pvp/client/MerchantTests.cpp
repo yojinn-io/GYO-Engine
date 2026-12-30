@@ -3,6 +3,7 @@
 // or not at all, by the pickup's rule.
 #include <doctest/doctest.h>
 
+#include "MerchantTestSupport.hpp"
 #include "SaveFolder.hpp"
 #include "WorldTestSupport.hpp"
 
@@ -32,7 +33,8 @@ PW::ItemTables ShippedTables() {
 
 PC::MerchantContent ShippedMerchantContent() {
     std::string error;
-    auto merchants = PC::LoadMerchants(PVP_CONTENT_ROOT, ShippedTables(), error);
+    const auto game = ContentAsShipped();
+    auto merchants = PW::LoadMerchants(PVP_SHIPPED_ROOT, *game, error);
     REQUIRE_MESSAGE(merchants.has_value(), error);
     return std::move(*merchants);
 }
@@ -69,7 +71,7 @@ struct MerchantFolder final {
     }
     std::string Load(const std::string& expected) const {
         std::string error;
-        CHECK_FALSE(PC::LoadMerchants(root.string(), ShippedTables(), error).has_value());
+        CHECK_FALSE(PW::LoadMerchants(root.string(), *ShippedContent(), error).has_value());
         CHECK_MESSAGE(error.find(expected) != std::string::npos, error);
         return error;
     }
@@ -90,29 +92,27 @@ PW::CarriedItem Carried(const std::string& item, const std::string& slot, const 
 
 } // namespace
 
-TEST_CASE("client: merchants: the shipped merchant reads: an offer of three items and one of a backpack; its lines have ids and words") {
-    const PC::MerchantContent merchants = ShippedMerchantContent();
-    REQUIRE_MESSAGE(merchants.merchants.size() == 1, "[mc-load-shipped]");
-    const PC::Merchant& outfitter = merchants.merchants[0];
-    CHECK_MESSAGE(outfitter.id == "outfitter", "[mc-load-shipped]");
-    CHECK_MESSAGE(!outfitter.name.empty(), "[mc-load-shipped]");
-    CHECK_MESSAGE((!outfitter.greeting.line.empty() && !outfitter.greeting.text.empty()), "[mc-load-shipped] the greeting");
-    CHECK_MESSAGE((!outfitter.noRoom.line.empty() && !outfitter.noRoom.text.empty()), "[mc-load-shipped] no_room");
-    REQUIRE_MESSAGE(outfitter.offers.size() == 2, "[mc-load-shipped]");
-    const PC::MerchantOffer& kit = outfitter.offers[0];
-    CHECK_MESSAGE(kit.id == "nailer_kit", "[mc-load-shipped]");
-    REQUIRE_MESSAGE(kit.items.size() == 3, "[mc-load-shipped]");
+TEST_CASE("client: merchants: every shipped merchant reads; a merchant file reads to what it says, its items in order") {
+    CHECK_MESSAGE(!ShippedMerchantContent().merchants.empty(), "[mc-load-shipped]");
+    // The values are the test's own merchant's: a shipped one's are its author's to change.
+    const PC::MerchantContent merchants = OwnMerchants(ShippedTables());
+    const PC::Merchant& merchant = merchants.merchants.front();
+    CHECK_MESSAGE(merchant.id == "outfitter", "[mc-load-read]");
+    CHECK_MESSAGE(merchant.name == "店の人", "[mc-load-read]");
+    CHECK_MESSAGE(merchant.greeting == (object_fps_pvp::sim::ItemLine{"own.greeting", "いらっしゃい。"}), "[mc-load-read] the greeting");
+    CHECK_MESSAGE(merchant.noRoom == (object_fps_pvp::sim::ItemLine{"own.no_room", "もう持てません。"}), "[mc-load-read] no_room");
+    REQUIRE_MESSAGE(merchant.offers.size() == 2, "[mc-load-read]");
+    const PC::MerchantOffer& kit = merchant.offers[0];
+    CHECK_MESSAGE((kit.id == "kit" && kit.name == "Kit"), "[mc-load-read]");
+    REQUIRE_MESSAGE(kit.items.size() == 3, "[mc-load-read]");
     const PW::GameRules rules = ShippedRules();
-    CHECK_MESSAGE(rules.items[kit.items[0].definition].id == "nailer_v2", "[mc-load-shipped]");
-    CHECK_MESSAGE(kit.items[0].rounds == 12, "[mc-load-shipped]");
+    CHECK_MESSAGE(rules.items[kit.items[0].definition].id == "nailer_v2", "[mc-load-read]");
+    CHECK_MESSAGE(kit.items[0].rounds == 12, "[mc-load-read]");
     for (const std::size_t i : {std::size_t{1}, std::size_t{2}}) {
-        CHECK_MESSAGE(rules.items[kit.items[i].definition].id == "nail_ammo", "[mc-load-shipped]");
-        CHECK_MESSAGE(kit.items[i].count == 60, "[mc-load-shipped]");
+        CHECK_MESSAGE(rules.items[kit.items[i].definition].id == "nail_ammo", "[mc-load-read]");
+        CHECK_MESSAGE(kit.items[i].count == 60, "[mc-load-read]");
     }
-    // The backpack (pvp-inventory-ui-layout declaration 1.2): worn as it is given, empty.
-    const PC::GiveResult worn = PC::GiveOffer(rules, {}, outfitter.offers[1]);
-    REQUIRE_MESSAGE(!worn.refused, "[pvp-invui-pack-source] the merchant gives a backpack");
-    CHECK_MESSAGE(worn.carried == std::vector<PW::CarriedItem>{Carried("pack_basic", "backpack")}, "[pvp-invui-pack-source] into the backpack slot");
+    CHECK_MESSAGE(merchant.offers[1].id == "backpack", "[mc-load-read]");
 }
 
 TEST_CASE("client: merchants: a file that may not be read is not, its error naming the file and where in it") {
@@ -141,11 +141,17 @@ TEST_CASE("client: merchants: a file that may not be read is not, its error nami
         // The file as written here reads (the cases below differ from it in one thing).
         folder.Write("a/merchant.json", MerchantText());
         std::string error;
-        REQUIRE_MESSAGE(PC::LoadMerchants(folder.root.string(), ShippedTables(), error).has_value(), error);
+        REQUIRE_MESSAGE(PW::LoadMerchants(folder.root.string(), *ShippedContent(), error).has_value(), error);
 
         fails(MerchantText("outfitter", R"({"line": "a.greeting", "text": "hello"})", R"({"line": "a.no_room", "text": "no room"})",
                            R"([{"id": "kit", "name": "Kit", "items": [{"item": "nailer_v2", "rounds": 12}, {"item": "no_such", "count": 1}]}])"),
               "offers[0].items[1].item 'no_such'", "[mc-load-errors] an item no item table has");
+        const auto nameless = [](const std::string& name) {
+            std::string text = MerchantText();
+            return text.replace(text.find(name), name.size(), R"("name": "")");
+        };
+        fails(nameless(R"("name": "Merchant")"), ": name is empty", "[mc-load-errors] a merchant without a name");
+        fails(nameless(R"("name": "Kit")"), "offers[0].name is empty", "[mc-load-errors] an offer without a name");
         fails(MerchantText("outfitter", R"({"line": "a.greeting", "text": "hello"})", R"({"line": "a.no_room", "text": "no room"})",
                            R"([{"id": "kit", "name": "Kit", "items": [{"item": "nailer_v2", "rounds": 13}]}])"),
               "offers[0].items[0]", "[mc-load-errors] more rounds than the magazine (PlanInstance)");
@@ -170,7 +176,7 @@ TEST_CASE("client: merchants: a file that may not be read is not, its error nami
                            R"([{"id": "kit", "name": "Kit", "items": []}])"),
               "offers[0].items is empty", "[mc-load-errors] an offer of nothing");
         fails(MerchantText(""), "id", "[mc-load-errors] an empty id");
-        fails(MerchantText(std::string(PW::kMaxMerchantIdBytes + 1, 'm')), "id is not 1 to", "[mc-load-errors] an id too long for a scene to name");
+        fails(MerchantText(std::string(PW::kMaxMerchantIdBytes + 1, 'm')), "id is 1 to 64 bytes", "[mc-load-errors] an id too long for a scene to name");
         fails("{ not json", "a/merchant.json", "[mc-load-errors] not JSON");
         fails(R"({"version": 2, "id": "a", "name": "A", "greeting": {"line": "a.g", "text": "g"}, "no_room": {"line": "a.n", "text": "n"},)"
               R"( "offers": [{"id": "kit", "name": "Kit", "items": [{"item": "nailer_v2", "rounds": 12}]}]})",
@@ -184,6 +190,17 @@ TEST_CASE("client: merchants: a file that may not be read is not, its error nami
         fails(MerchantText("outfitter", R"({"line": "a.greeting", "text": "hello"})", R"({"line": "a.no_room", "text": "no room"})",
                            R"([{"id": "kit", "name": "Kit", "items": [{"item": "nailer_v2", "rounds": "twelve"}]}])"),
               "offers[0].items[0].rounds", "[mc-load-errors] rounds that are not a number, named where");
+    }
+    SUBCASE("a line id with another text in an item") {
+        folder.Write("merchants.json", R"({"version": 1, "merchants": ["a/merchant.json"]})");
+        folder.Write("a/merchant.json", MerchantText("outfitter", R"({"line": "item.nail_ammo.name", "text": "hello"})"));
+        const std::string error = folder.Load("a/merchant.json: the line 'item.nail_ammo.name' has another text");
+        CHECK_MESSAGE(error.find("merchants.json: ") == std::string::npos, "[mc-load-errors] ", error);
+    }
+    SUBCASE("a line id with another text in a character's corpse_name") {
+        folder.Write("merchants.json", R"({"version": 1, "merchants": ["a/merchant.json"]})");
+        folder.Write("a/merchant.json", MerchantText("outfitter", R"({"line": "character.player.corpse_name", "text": "hello"})"));
+        CHECK_MESSAGE(!folder.Load("a/merchant.json: the line 'character.player.corpse_name' has another text").empty(), "[ml-corpse-name-line] a merchant's");
     }
     SUBCASE("two merchants of one id") {
         folder.Write("merchants.json", R"({"version": 1, "merchants": ["a/merchant.json", "b/merchant.json"]})");
@@ -204,7 +221,7 @@ TEST_CASE("client: merchants: every merchant a shipped scene stands is a shipped
         return *found;
     };
     std::size_t stood = 0;
-    for (const auto& file : std::filesystem::directory_iterator(std::filesystem::path(PVP_CONTENT_ROOT) / "scenes")) {
+    for (const auto& file : std::filesystem::directory_iterator(std::filesystem::path(PVP_SHIPPED_ROOT) / "scenes")) {
         if (file.path().extension() != ".json") continue;
         CAPTURE(file.path().string());
         std::ifstream in(file.path(), std::ios::binary);
@@ -244,7 +261,7 @@ std::vector<PW::CarriedItem> FullPockets() {
 } // namespace
 
 TEST_CASE("client: merchants: an offer to an empty list: the Nailer in primary, the two boxes in the first two pockets") {
-    const PC::MerchantContent merchants = ShippedMerchantContent();
+    const PC::MerchantContent merchants = OwnMerchants(ShippedTables());
     const PC::GiveResult given = PC::GiveOffer(ShippedRules(), {}, NailerKit(merchants));
     REQUIRE_MESSAGE(!given.refused, "[mc-give-empty]");
     const std::vector<PW::CarriedItem> expected{Carried("nailer_v2", "primary", 12), Carried("nail_ammo", "pocket_1", 0, 60),
@@ -255,7 +272,7 @@ TEST_CASE("client: merchants: an offer to an empty list: the Nailer in primary, 
 }
 
 TEST_CASE("client: merchants: asked again, an offer that does not fit is not given at all; with room again it is") {
-    const PC::MerchantContent merchants = ShippedMerchantContent();
+    const PC::MerchantContent merchants = OwnMerchants(ShippedTables());
     const PW::GameRules rules = ShippedRules();
     const PC::MerchantOffer& kit = NailerKit(merchants);
     const PC::GiveResult first = PC::GiveOffer(rules, {}, kit);
@@ -284,7 +301,7 @@ TEST_CASE("client: merchants: asked again, an offer that does not fit is not giv
 }
 
 TEST_CASE("client: merchants: a box fills the stacks carried first (the box before it too), the rest goes to the next free pocket") {
-    const PC::MerchantContent merchants = ShippedMerchantContent();
+    const PC::MerchantContent merchants = OwnMerchants(ShippedTables());
     const std::vector<PW::CarriedItem> carried{Carried("nail_ammo", "pocket_1", 0, 30)};
     const PC::GiveResult given = PC::GiveOffer(ShippedRules(), carried, NailerKit(merchants));
     REQUIRE_MESSAGE(!given.refused, "[mc-give-merge]");
@@ -297,7 +314,7 @@ TEST_CASE("client: merchants: a box fills the stacks carried first (the box befo
 }
 
 TEST_CASE("client: merchants: a weapon goes in the free weapon slot, then in a pocket; a box in no weapon slot, a weapon in no other") {
-    const PC::MerchantContent merchants = ShippedMerchantContent();
+    const PC::MerchantContent merchants = OwnMerchants(ShippedTables());
     const PW::GameRules rules = ShippedRules();
     const PC::MerchantOffer& kit = NailerKit(merchants);
     // One weapon slot taken: the other. Both taken, the pockets free: the first pocket.
@@ -323,7 +340,7 @@ TEST_CASE("client: merchants: a weapon goes in the free weapon slot, then in a p
 }
 
 TEST_CASE("client: merchants: an offer that does not fit -- the weapon slots taken, the pockets full, one box left over -- gives nothing") {
-    const PC::MerchantContent merchants = ShippedMerchantContent();
+    const PC::MerchantContent merchants = OwnMerchants(ShippedTables());
     const PW::GameRules rules = ShippedRules();
     const PC::MerchantOffer& kit = NailerKit(merchants);
     const auto refused = [&](const std::vector<PW::CarriedItem>& carried, const std::size_t item, const std::optional<PW::PickupRefusal> why,
@@ -352,7 +369,7 @@ TEST_CASE("client: merchants: an offer that does not fit -- the weapon slots tak
 }
 
 TEST_CASE("client: merchants: what the save carries that the game does not know stays, taking its slot when the slot is known") {
-    const PC::MerchantContent merchants = ShippedMerchantContent();
+    const PC::MerchantContent merchants = OwnMerchants(ShippedTables());
     const PW::GameRules rules = ShippedRules();
     // An unknown item in pocket_1 takes it (and is no stack of nail_ammo); an item in a slot the character does not have
     // takes none.
@@ -365,7 +382,7 @@ TEST_CASE("client: merchants: what the save carries that the game does not know 
 }
 
 TEST_CASE("client: merchants: an item the save carries keeps what is inside it when an offer is given") {
-    const PC::MerchantContent merchants = ShippedMerchantContent();
+    const PC::MerchantContent merchants = OwnMerchants(ShippedTables());
     PW::CarriedItem pack = Carried("pack_basic", "backpack");
     pack.contents = {Carried("nail_ammo", "pack_1", 0, 30), Carried("patchwood_ak", "pack_2", 30)};
     const std::vector<PW::CarriedItem> carried{pack};
@@ -376,7 +393,7 @@ TEST_CASE("client: merchants: an item the save carries keeps what is inside it w
 }
 
 TEST_CASE("client: merchants: the pockets and the weapon slots full, an offer goes into the worn backpack by the pickup's order") {
-    const PC::MerchantContent merchants = ShippedMerchantContent();
+    const PC::MerchantContent merchants = OwnMerchants(ShippedTables());
     PW::CarriedItem pack = Carried("pack_basic", "backpack");
     pack.contents = {Carried("rifle_ammo", "pack_1", 0, 10)};
     std::vector<PW::CarriedItem> carried = FullPockets();
@@ -402,7 +419,7 @@ TEST_CASE("client: merchants: the pockets and the weapon slots full, an offer go
 }
 
 TEST_CASE("client: merchants: the backpack given is worn when none is, else it goes empty into a pocket") {
-    const PC::MerchantContent merchants = ShippedMerchantContent();
+    const PC::MerchantContent merchants = OwnMerchants(ShippedTables());
     REQUIRE(merchants.Find("outfitter") != nullptr);
     const std::vector<PC::MerchantOffer>& offers = merchants.Find("outfitter")->offers;
     const auto offer = std::find_if(offers.begin(), offers.end(), [](const PC::MerchantOffer& each) { return each.id == "backpack"; });
@@ -417,7 +434,7 @@ TEST_CASE("client: merchants: the backpack given is worn when none is, else it g
 // that does not fit and a save that does not read leave the file as it was.
 
 TEST_CASE("client: merchants: an offer given to the save changes its carried list only; what does not fit, or a save that does not read, is not written") {
-    const PC::MerchantContent merchants = ShippedMerchantContent();
+    const PC::MerchantContent merchants = OwnMerchants(ShippedTables());
     const PW::GameRules rules = ShippedRules();
     const PC::MerchantOffer& kit = NailerKit(merchants);
     SaveFolder folder;

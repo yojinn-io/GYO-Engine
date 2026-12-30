@@ -93,7 +93,6 @@ K::SystemResult FitWindow(K::Res<W::WindowState> window, K::Res<ClientSettings> 
 // MenuPage::Settings (client/SettingsPage.hpp, a document of its own), each with its own root, put when the page is
 // entered and taken away when it is left.
 
-constexpr std::string_view kMenuInvitation = "モードを選んでください";
 // Where the player's character stands beside the menu.
 constexpr FigurePlace kMenuFigure{350.0F, 385.0F, 690.0F};
 
@@ -105,9 +104,9 @@ struct MenuDocument final {
 };
 
 // MenuPage.Enter.Main / Exit.Main.
-K::SystemResult EnterMenuMain(K::Res<MenuDocument> menu, PageRoots roots) {
+K::SystemResult EnterMenuMain(K::Res<MenuDocument> menu, K::Res<InterfaceLines> lines, PageRoots roots) {
     Ui::UiBindings bindings;
-    bindings.Set("status", menu->status.empty() ? std::string(kMenuInvitation) : menu->status);
+    bindings.Set("status", menu->status.empty() ? present::Tell(lines->lines, present::UiLine::MenuPick) : menu->status);
     PutPageRoot(roots, kScreenRoot, menu->document, "menu", std::move(bindings));
     return {};
 }
@@ -147,6 +146,7 @@ struct SplashState final {
     std::shared_ptr<ClientContent> content;
     PW::WorkerTask<ClientContent::Loaded> load;  // empty: the content was given, or it has been taken
     ScreenChange next;
+    std::string savePath;
 };
 
 // While generating: holds generation until the content is in; content that did not load closes the window.
@@ -178,13 +178,23 @@ K::SystemResult WaitForFont(K::Res<ScreenFont> font, K::Res<WA::AssetView> asset
 }
 
 // Once generation has ended: the next screen (none when the content did not load). Without the font its words are missing,
-// so the log says why.
-K::SystemResult LeaveSplash(K::Res<SplashState> splash, K::Res<ScreenFont> font, K::Res<WA::AssetView> assets, K::ResMut<ScreenRequest> request) {
-    if (request.Read().next || !splash->content->game) return {};
+// so the log says why. A play asked for that cannot begin closes the window instead.
+K::SystemResult LeaveSplash(K::Res<SplashState> splash, K::Res<ScreenFont> font, K::Res<WA::AssetView> assets, K::ResMut<ScreenRequest> request,
+                            K::ResMut<FrameNotes> notes, K::ResMut<W::WindowRequest> window) {
+    if (request.Read().next || !splash->content->game || !notes.Read().play.empty()) return {};
     if (const auto* failure = assets->Failure(font->font)) {
         Base::Log(Base::LogLevel::Warning, GYO_GAME_ID, "the screens' font did not load: " + Base::Describe(*failure));
     }
-    request->next = splash->next;
+    if (!splash->next.play) {
+        request->next = splash->next;
+        return {};
+    }
+    std::string error;
+    request->next = EnterPlay(*splash->content->game, *splash->next.play, splash->savePath, error);
+    if (!request.Read().next) {
+        notes->play = std::move(error);
+        window->close = true;
+    }
     return {};
 }
 
@@ -249,6 +259,13 @@ ResumeVerdict JudgeAttemptEnd(const N::DisconnectReason reason, const std::strin
     return ResumeVerdict::Retry;
 }
 
+EntryCarried NewEntry() {
+    std::random_device device;
+    std::uint64_t request = 0;
+    while (request == 0) request = std::uint64_t{device()} << 32 | device();
+    return EntryCarried{request, {}, false};
+}
+
 ScreenChange EnterGame(ScreenChange change, const Screen from, const std::string& dataDirectory) {
     // The Client starts (the start screen goes on) with a game it may still be in: ResumeMatch first, before the menu
     // and before --connect's game (disconnect-keep-seat declaration 4.7, entrance 2). A save that does not read is
@@ -261,16 +278,13 @@ ScreenChange EnterGame(ScreenChange change, const Screen from, const std::string
     if (change.screen != Screen::MultiGame || change.entry) return change;
     // A new entry: its request now; what it carries is read from the save at the first hand-in (HandIn), and only on a
     // stage that takes the carried items.
-    std::random_device device;
-    std::uint64_t request = 0;
-    while (request == 0) request = std::uint64_t{device()} << 32 | device();
-    change.entry = EntryCarried{request, {}, false};
+    change.entry = NewEntry();
     return change;
 }
 
 bool ScreenChangeWanted(O::Product& product) {
     const auto* request = std::as_const(product.World("Frame").GetWorld()).Resource<ScreenRequest>();
-    return request != nullptr && request->next.has_value();
+    return request != nullptr && request->next.has_value() && !request->held;
 }
 
 Base::Result<void, O::OrchestrationError> ChangeScreen(O::Product& product) {
@@ -362,7 +376,12 @@ void TakePageRoot(PageRoots& roots, const K::EntityId id) {
     roots.Remove<Ui::UiBindings>(id);
 }
 
-void BuildScreenCommon(O::WorldSetup& setup) {
+std::string WithNote(const present::UiLines& lines, std::string status, const std::string& note) {
+    if (note.empty()) return status;
+    return status.empty() ? note : present::Tell(lines, present::UiLine::StatusNote, {{"status", std::move(status)}, {"note", note}});
+}
+
+void BuildScreenCommon(O::WorldSetup& setup, const present::UiLines& lines) {
     K::Registrar& r = setup.Registrar();
     const auto* director = setup.ProductBuffer().Find<ScreenDirector>();
     const Screen screen = director != nullptr ? director->Current().screen : Screen::Menu;
@@ -403,8 +422,9 @@ void BuildScreenCommon(O::WorldSetup& setup) {
     const auto* start = setup.ProductBuffer().Find<ClientStart>();
     GYO_ASSERT(start != nullptr && "the Client's Product needs ConfigureClient (it keeps its ClientStart)");
     const bool gatewayNeeded = screen == Screen::Lobby || screen == Screen::Room || screen == Screen::MultiGame;
-    setup.Prepare([start = *start, gatewayNeeded](K::World& w) -> Base::Result<void, O::OrchestrationError> {
+    setup.Prepare([start = *start, gatewayNeeded, lines](K::World& w) -> Base::Result<void, O::OrchestrationError> {
         w.SetResource(ScreenRequest{});
+        w.SetResource(InterfaceLines{lines});
         if (w.Resource<FrameNotes>() == nullptr) w.SetResource(FrameNotes{start.frames, false, {}, {}, {}});
         if (w.Resource<ClientSettings>() == nullptr) w.SetResource(start.settings);
         if (w.Resource<WindowFit>() == nullptr) w.SetResource(WindowFit{});
@@ -415,15 +435,16 @@ void BuildScreenCommon(O::WorldSetup& setup) {
     });
 }
 
-void BuildSplash(O::WorldSetup& setup, std::shared_ptr<ClientContent> content, ScreenChange next, A::AssetExecutor* const jobs) {
+void BuildSplash(O::WorldSetup& setup, std::shared_ptr<ClientContent> content, ScreenChange next, const std::string& dataDirectory,
+                 A::AssetExecutor* const jobs) {
     K::Registrar& r = setup.Registrar();
     r.Resource<SplashState>({.name = "object_fps_pvp.SplashState"});
     r.AddSystem<&LoadContent>(InScreenUpdate("object_fps_pvp.LoadContent", {}, {O::WhileGenerating()}));
     r.AddSystem<&WaitForFont>(InScreenUpdate("object_fps_pvp.WaitForFont", {}, {O::WhileGenerating()}));
     r.AddSystem<&LeaveSplash>(InScreenUpdate("object_fps_pvp.LeaveSplash", {}, {O::AfterGenerating()}));
     GYO_ASSERT((content->game || content->load) && "the start screen needs the content or its load");
-    setup.Prepare([content = std::move(content), next = std::move(next), jobs](K::World& w) -> Base::Result<void, O::OrchestrationError> {
-        SplashState state{content, {}, next};
+    setup.Prepare([content = std::move(content), next = std::move(next), savePath = SavePath(dataDirectory), jobs](K::World& w) -> Base::Result<void, O::OrchestrationError> {
+        SplashState state{content, {}, next, savePath};
         if (!content->game) state.load = PW::WorkerTask<ClientContent::Loaded>::Start(jobs, content->load);
         w.SetResource(std::move(state));
         return {};

@@ -96,8 +96,17 @@ def settings(path=SETTINGS):
     return checked_settings(data, path)
 
 
+def named_executables(named):
+    """The test executables an entry of file_targets names, in the order they run: its target is a name, or a list."""
+    return [named["target"]] if isinstance(named["target"], str) else named["target"]
+
+
 def is_file_target(named):
-    return (isinstance(named, dict) and set(named) <= {"target", "platforms"} and isinstance(named.get("target"), str)
+    if not isinstance(named, dict) or not isinstance(named.get("target"), (str, list)):
+        return False
+    names = named_executables(named)
+    return (set(named) <= {"target", "platforms"} and names and all(isinstance(name, str) for name in names)
+            and len(set(names)) == len(names)
             and isinstance(named.get("platforms", []), list) and set(named.get("platforms", [])) <= {"linux", "darwin", "win32"})
 
 
@@ -112,7 +121,8 @@ def checked_settings(data, where="settings"):
         problems += [] if data["cap_per_file"] >= 1 else ["cap_per_file is below 1"]
         problems += [] if 0 <= data["line_share"] <= 1 else ["line_share is not between 0 and 1"]
         problems += [] if data["usefulness_threshold"] >= 1 else ["usefulness_threshold is below 1"]
-        problems += [f"file_targets of {path} is not {{target, and platforms when only those build the file}}"
+        problems += [f"file_targets of {path} is not {{target (a name, or a list of different ones), and "
+                     f"platforms when only those build the file}}"
                      for path, named in data["file_targets"].items() if not is_file_target(named)]
     if problems:
         raise Unresolved([f"{where}: {problem}" for problem in problems])
@@ -745,8 +755,8 @@ class CxxOperators:
 
 @dataclasses.dataclass(frozen=True)
 class Run:
-    """How the generated mutants of a file run: the fields their entries carry for the runner ({"target": T} or
-    {"command": [...], "then": [...]}), the platforms they run on (None: every one), what they run when that lies
+    """How the generated mutants of a file run: the fields their entries carry for the runner ({"target": T,
+    "other_targets": [...]} or {"command": [...], "then": [...]}), the platforms they run on (None: every one), what they run when that lies
     outside the test directories (listed, not an error), and the names of what checks them, in turn."""
     fields: dict
     platforms: list = None
@@ -786,12 +796,13 @@ class Cxx:
         text = chooser.repository.text(chooser.head, path) or chooser.repository.text(chooser.base, path) or ""
         return bool(cases_of(text)) or is_test_path(path, chooser.test_names)
 
-    def named_target(self, chooser, path):
-        """(target, its platforms) file_targets of the settings names for a file, else those most of its catalog
+    def named_targets(self, chooser, path):
+        """(targets, their platforms) file_targets of the settings names for a file, else the one most of its catalog
         mutants run, the platforms when they all name the same; None when neither names a target of this build."""
         chosen = chooser.settings["file_targets"].get(path)
-        if chosen and chosen["target"] in chooser.model.targets:
-            return chosen["target"], chosen.get("platforms")
+        built = [name for name in named_executables(chosen) if name in chooser.model.targets] if chosen else []
+        if built:
+            return built, chosen.get("platforms")
         targets, platforms = collections.Counter(), set()
         for mutants in chooser.at_head.values():
             for mutant in mutants:
@@ -803,17 +814,17 @@ class Cxx:
                     platforms.add(tuple(mutant.get("platforms") or ()))
         if not targets:
             return None
-        return (min(targets, key=lambda t: (-targets[t], t)),
+        return ([min(targets, key=lambda t: (-targets[t], t))],
                 list(platforms.pop()) if len(platforms) == 1 and () not in platforms else None)
 
     def target_of(self, chooser, path):
-        """The Run of a generated mutant of path: named_target's, else the test executable that is about the file,
+        """The Run of a generated mutant of path: named_targets', else the test executable that is about the file,
         of all that depend on what builds it; None when no test executable does, NOT_BUILT when this platform's build
         does not build it."""
         model = chooser.model
-        known = self.named_target(chooser, path)
+        known = self.named_targets(chooser, path)
         if known:
-            target, platforms = known
+            targets, platforms = known
         else:
             held = chooser.holders(path)
             if not held:
@@ -835,9 +846,11 @@ class Cxx:
                 return (-len(directories & set(model.targets[test].directory.split("/"))), distance == math.inf,
                         probe, distance, -cases, test)
 
-            target, platforms = min(tests, key=closeness), None
-        inside = is_test_path(model.targets[target].directory + "/", chooser.test_names)
-        return Run({"target": target}, platforms, None if inside else target, (target,))
+            targets, platforms = [min(tests, key=closeness)], None
+        outside = [t for t in targets if not is_test_path(model.targets[t].directory + "/", chooser.test_names)]
+        first, *others = targets
+        return Run({"target": first, **({"other_targets": others} if others else {})}, platforms,
+                   ", ".join(outside) or None, tuple(targets))
 
     def tests_run_by(self, chooser, command):
         """None: a C or C++ test is an executable ({exe:NAME}), whose cases the selection reads itself."""
@@ -1396,7 +1409,7 @@ class Chooser:
         self.killers = snapshot if snapshot is not None else self.read_snapshot()
         names = {m["target"] for ms in self.at_head.values() for m in ms if "target" in m}
         names |= {name for ms in self.at_head.values() for m in ms for _, name in executables_named(m)}
-        names |= {chosen["target"] for chosen in settings_["file_targets"].values()}
+        names |= {name for chosen in settings_["file_targets"].values() for name in named_executables(chosen)}
         self.model = model.with_tests(names & set(model.targets))
         self.test_names = set(settings_["test_directory_names"])
         self.documents = tuple(d.rstrip("/") + "/" for d in settings_["document_directories"])
@@ -2062,7 +2075,8 @@ def select(repository, base, head, model, *, settings_=None, clauses=(), ledger_
         if record.get("outcome") == "killed" and record.get("killed_by"):
             kills[record.get("file")].append(record["killed_by"])
     for mutant in auto_mutants:
-        cases = first_cases(kills[mutant["file"]], chooser.cases_in(mutant["target"])) if "target" in mutant else []
+        names = [mutant["target"], *mutant.get("other_targets", ())] if "target" in mutant else []
+        cases = first_cases(kills[mutant["file"]], frozenset().union(*map(chooser.cases_in, names)))
         if cases:
             mutant["first_cases"] = cases
     return Selection(

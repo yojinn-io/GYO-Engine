@@ -77,6 +77,7 @@ AGENTS 不指到這裡（方案 D9）：路徑寫在開卡 brief 的固定項、
   4. 會變的規則有沒有被釘死在 Engine 裡；守衛是在守設計的本質，還是在擋誤用。
   5. 和別家成熟設計的取捨是否合理。**主參考**（`v8-arch-gyo2-hierarchy-bevy-and-primary-reference`）：ECS 相關的機制以 Bevy（含 lightyear、bevy_replicon、avian、rapier）為主參考；偏離 Bevy 或改用別家做法時，宣告與審查要寫明碰到哪些衝突點、要寫多少膠水；GYO 自己的設計（編排層、權威策略、異常分級、Module／Plugin）寫清楚和 Bevy 的接合點；Unity、Godot、flecs 當對照與查證，不當混搭的來源。
   6. **預設值放在資料、Engine 帶預設資料檔**（`v8-arch-gyo2-1210-defaults-in-data-all-modules`）：作者可能想換的規則值與外觀值（門檻、時間、顏色、尺寸等）寫在資料檔，Engine 附預設資料檔，建置時嵌入、作者用資產 id 換成自己的（先例：`world_performance_overlay` 的 `data/performance_overlay.ui.json`）；作者沒寫用預設、寫了覆蓋；程式碼不寫這些數字。演算法內部常數（例：數學上的 epsilon）不算。新 Module 一開始就照做；已合併的寫死值列在〈後續小事〉，下次動到該 Module 時一起搬。
+  7. **算出來的值交給有範圍規定的介面，測試要用對方的規定檢查**（`v8-arch-gyo2-review-value-contract`）：對方收到不合規定的值會中止時（例：音量），算值那一側的測試直接用對方公開的檢查，沒有就照它寫明的範圍；不能只寫「大約等於」。例：聲源在正右方時 `SpatialGains` 算出約 −0.00000006，測試的 `Approx(0)` 通過，`Mixer` 用 `IsValidGain` 檢查、不接受負數，遊戲中止。不為這一項加守衛。
 - **產出**：審查報告放主 checkout 的 `build/evidence/<批次>/`；結論寫進合併前核准頁的一節；要使用者定的設計問題在核准時一起交。
 
 ## 4. 驗證
@@ -334,7 +335,7 @@ release 之外沒有定期的報告或清點。流程哪裡慢，有人提出時
 - `cmake`、`ninja`、`gh` 不在 Claude 的 Bash 的 PATH 上，用絕對路徑（它們只經 `~/.zshrc` 加進 PATH，Claude 的 Bash 不載入）。
 - 等背景任務不輪詢：不寫 `until`／`sleep` 迴圈；背景任務結束會自動通知。harness 通知不到的外部狀態，用一個有上限的等待（使用者 11-29）。派子代理時把這句寫進交代。
 - 證據與本機產物放主 checkout 的 `build/evidence/<批次>/`（git 不追蹤），不放 home；正式文件只寫結論、數字與證據的所在（使用者 10-31：證據不上 GitHub，也不放 home）。
-  - 工作樹會話裡，Write 工具寫主 checkout 的路徑會被 hook 擋，`build/evidence/` 這類未追蹤位置改用 shell 寫，並在 PR 說明註明。
+  - 工作樹會話的 Write、Edit 寫不進主 checkout，不必先試。使用者 2026-12-29 明確允許（`v8-arch-gyo2-evidence-by-shell`）用 shell 指令，把自己這一批的證據與本機產物寫進主 checkout 的 `build/evidence/<批次>/`；手寫突變寫 `build/evidence/mutation-temporary/<自己的分支名>/`（第 4.3 節），`blocked.tsv` 只追加（第 7 節）。不改也不刪別張卡的檔（同一批的資料夾裡也一樣），不寫主 checkout 的其他位置。還留在卡片工作樹裡的證據，合併前由主會話複製過去。流程裡的程式（本機檢查、時間盒、突變）寫它們自己的固定位置，照各節。這只允許這一種寫入，不是「被擋就換工具」的通則：指令也被擋下，或要寫別的地方，就照第 7 節停下回報。
   - 暫存區或 side-session-notes 裡的草稿、審查結果，只要正式文件拿它當出處，就先複製進 `build/evidence/<批次>/`，文件寫機器與路徑（可加 SHA-256），拿不到的原始輸出寫「未保存」；文件不寫「原稿在暫存區」。
 - Linux 主機：只經 `docker --context gyo-linux`，不 SSH、不 bind mount、不 `--privileged`、不掛 docker.sock；映像、容器、volume 名稱以 `gyo-` 開頭；不碰使用者原有的映像、容器與 volume。突變重跑由主會話排順序，各卡等通知才開；同時只有一個 seed，開跑前當場確認沒有別的 seed、CPU 合計 ≤ 16（12-16 起的排隊規則）。本機檢查的 Linux 段另有自己的鎖與讓位規則（`build/ci/local/local_check.py` 的 `Host`）。
 - 讓電腦休眠前，逐卡用 `get_session` 確認沒有在跑（11-17 把正在寫宣告的卡中途休眠；看清單的狀態或卡片上一則回報不夠）。

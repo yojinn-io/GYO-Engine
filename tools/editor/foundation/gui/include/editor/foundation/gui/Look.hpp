@@ -1,6 +1,7 @@
 #pragma once
 
 #include "editor/foundation/Problems.hpp"
+#include "editor/foundation/Saving.hpp"
 #include "editor/foundation/Words.hpp"
 
 #include <imgui.h>
@@ -21,6 +22,8 @@ inline constexpr ImU32 kPanel = IM_COL32(255, 255, 255, 255);
 inline constexpr ImU32 kSoft = IM_COL32(238, 242, 247, 255);
 inline constexpr ImU32 kGreen = IM_COL32(47, 125, 87, 255);
 inline constexpr ImU32 kGreenSoft = IM_COL32(225, 236, 230, 255);
+inline constexpr ImU32 kBlue = IM_COL32(41, 98, 184, 255);
+inline constexpr ImU32 kBlueSoft = IM_COL32(231, 238, 249, 255);
 inline constexpr ImU32 kChosen = IM_COL32(255, 138, 31, 255);
 inline constexpr ImU32 kError = IM_COL32(198, 40, 40, 255);
 inline constexpr ImU32 kWarning = IM_COL32(166, 98, 14, 255);
@@ -47,13 +50,19 @@ struct Speech final {
     [[nodiscard]] const std::string& operator()(const LocalText& text) const { return text.In(language); }
 };
 
+// Without minding capital letters; every text has an empty part.
+[[nodiscard]] bool Contains(std::string_view text, std::string_view part);
 // A length in metres, to four digits.
 [[nodiscard]] std::string Metres(double number);
 [[nodiscard]] ImU32 ColorOf(Severity severity) noexcept;
 void Colored(ImU32 color, std::string_view text);
 void ColoredWrapped(ImU32 color, std::string_view text);
 void Title(std::string_view text);
+// The files a save did not put into the game's, each with why.
+void DrawLeftOut(const Speech& speech, const PendingSave::Outcomes& outcomes);
 [[nodiscard]] float ButtonWidth(const std::string& text);
+// As much of a text as there is room for, and "…" where that is not all of it.
+[[nodiscard]] std::string Shortened(const std::string& text, float width);
 // A button of that text is next: beside the last item where there is room for all of it, or else below.
 void BesideIfRoom(const std::string& text);
 // A line to click whose text goes on below when it is too long, as a path is.

@@ -461,8 +461,65 @@ std::optional<Json::Value> FindValue(const Json::Value& data, const std::string_
     return value;
 }
 
+std::string WithId(std::string pattern, const std::string_view id) {
+    constexpr std::string_view kPlace = "{id}";
+    for (std::size_t at = pattern.find(kPlace); at != std::string::npos; at = pattern.find(kPlace, at + id.size())) pattern.replace(at, kPlace.size(), id);
+    return pattern;
+}
+
+bool MayBeIn(const Field& field, const Json::ObjectView& object, const RecordAt& recordAt) {
+    return WhetherBelongs(field.when, object, recordAt) != Belongs::No;
+}
+
+std::optional<std::string> Following(const Field& field, const Json::ObjectView& object, const std::string_view member, const ListIds& lists,
+                                     const RecordAt& recordAt) {
+    if (field.when.empty() || field.when.front().member != member) return std::nullopt;
+    const Belongs belongs = WhetherBelongs(field.when, object, recordAt);
+    if (object.Find(field.name)) return belongs == Belongs::No ? std::optional<std::string>("null") : std::nullopt;
+    return belongs == Belongs::Yes && !field.optional ? StartValue(field, lists, recordAt) : std::nullopt;
+}
+
+std::optional<std::string> AsCase(const Field& oneOf, const Json::Value& object, const Case& to, const ListIds& lists, const RecordAt& recordAt) {
+    const auto start = Starter(lists, recordAt, true).Object(to.fields, "");
+    const auto document = Json::Parse(*start); // to fill, there is always one
+    const Json::ObjectView own = *document->Root().AsObject();
+    if (!own.Find(to.by)) return std::nullopt;
+    std::string text = object.AsObject() ? detail::TextOf(object) : "{}";
+    const auto change = [&](const std::string_view member, const std::optional<std::string>& value) {
+        if (auto with = detail::WithMember(text, member, value)) text = std::move(*with);
+    };
+    for (const Case& any : oneOf.cases) {
+        for (const Field& field : any.fields) change(field.name, std::nullopt);
+    }
+    for (const Json::Member& member : own) change(member.key, detail::TextOf(member.value));
+    return text;
+}
+
 std::optional<std::string> StartValue(const Field& field, const ListIds& lists, const RecordAt& recordAt) {
     return Starter(lists, recordAt, true).Value(field, field.name);
+}
+
+std::optional<std::string> StartRow(const Field& list, const std::optional<Json::Value>& rows, std::optional<std::string> start) {
+    const auto all = rows ? std::optional(rows->AsArray()) : std::nullopt;
+    if (!start || list.unique.empty() || !all || !*all) return start;
+    const auto nameOf = [&](const Json::Value& row) {
+        const auto object = row.AsObject();
+        return object ? detail::StringOr(*object, list.unique) : std::string();
+    };
+    std::set<std::string> taken;
+    std::string name = nameOf(Json::Parse(*start)->Root());
+    std::string last;
+    for (const auto row : **all) taken.insert(last = nameOf(row));
+    const auto isDigit = [](const char one) { return one >= '0' && one <= '9'; };
+    if (!last.empty() && isDigit(last.back())) name = std::move(last);
+    while (taken.contains(name)) {
+        // One up, as on paper: a number of any length, and what comes before it stays.
+        std::size_t at = name.size();
+        while (at > 0 && name[at - 1] == '9') name[--at] = '0';
+        if (at > 0 && isDigit(name[at - 1])) ++name[at - 1];
+        else name.insert(at, at == name.size() ? "_2" : "1");
+    }
+    return *detail::WithMember(*start, list.unique, detail::Quoted(name));
 }
 
 Result<std::string> NewValues(const Kind& kind, const Placement& where, const ListIds& lists, const RecordAt& recordAt) {

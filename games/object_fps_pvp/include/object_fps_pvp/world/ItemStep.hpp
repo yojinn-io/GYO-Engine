@@ -109,8 +109,7 @@ public:
     // stack). A stack an effect leaves at 0 is gone; a detached item lies on the ground.
     std::vector<K::EntityId> Apply(const MoveEffect& effect, const WorldSays& says = {}) {
         std::vector<K::EntityId> joined;
-        std::visit(EachEffect{[](const std::monostate&) {},
-                              [&](const PlaceItem& place) {
+        std::visit(EachEffect{[&](const PlaceItem& place) {
                                   ItemTree& into = HolderOf(place.holder);
                                   std::vector<HeldEntry> moved;
                                   if (const auto lying = lying_.find(place.item); lying != lying_.end()) {

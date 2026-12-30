@@ -3,8 +3,8 @@
 // The interaction (interact-door declaration section 2): a player presses E (PlayerInput's kPressInteract; held at a
 // container on the ground, kPressPickUp: PickUpAsked), the
 // Match casts that step's view (the shot's ray) and, when the first collider it meets within reach is Interactable,
-// writes Interacted. What an interaction does is the target kind's own: its System reads Interacted and looks at its
-// own component on the target (the doors: DoorState). The skeleton knows no kind and no prompt (Bevy's picking: the
+// writes Interacted. What that does is the target's: what its "used" is bound to (world/Bindings.hpp), each done by the
+// System of the kind asked, which looks at its own component there (the doors: OnOffState). The skeleton knows no kind and no prompt (Bevy's picking: the
 // hit in one place, each author's System looks at the target's components). How far a player reaches a target is the
 // target's own when it carries one (InteractionReach), else the rules' (GameRules::interaction): an optional component that
 // overrides a default (inventory-i2 declaration 4.4).
@@ -53,7 +53,6 @@ struct Interacted final {
 struct PickUpAsked final {
     K::EntityId actor = 0;
     K::EntityId target = 0;
-    std::uint64_t tick = 0;
 };
 
 // What a body's view (kind: its character's) would use: the first collider its view (ViewRay) meets (the items on the ground too), when that

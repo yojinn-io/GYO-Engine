@@ -212,7 +212,7 @@ TEST_CASE("world: pickups: an item beyond its reach, or behind a collider, is no
 
 TEST_CASE("world: interaction: a target's own reach decides; without one the rules'; the first collider met decides") {
     constexpr K::EntityId door = PW::SceneEntity(1);
-    const auto open = [](PickupMatch& match) { return match.World().Get<PW::DoorState>(door)->open != 0; };
+    const auto open = [](PickupMatch& match) { return match.World().Get<PW::OnOffState>(door)->on != 0; };
     SUBCASE("a door with a reach beyond the rules' turns from farther") {
         PickupMatch match;
         match.World().Insert(door, PW::InteractionReach{2.0F});
@@ -396,6 +396,11 @@ TEST_CASE("world: pickups: PlanPickup through a tree: the character's slots firs
     plan = PW::PlanPickup(Worn(rules, roomy), kLying, nails, 10, 1);
     CHECK_MESSAGE(Spread(plan).merges.empty(), "[i4m-plan-pockets-first] the pack's stack is not added to while a pocket is free");
     CHECK_MESSAGE((Spread(plan).into == kWearer && Spread(plan).slot == kPocket1), "[i4m-plan-pockets-first] into the first pocket");
+    // A pack in a pocket is shut: neither its stack is added to nor its free slots used (pvp-pack-window declaration 1.1).
+    std::vector<PW::HeldEntry> shut{{kPack, kPockets[0], pack, std::nullopt, kWearer}, {600, 1, nails, 30, kPack}};
+    for (std::size_t i = 1; i < std::size(kPockets); ++i) shut.push_back({300 + kPockets[i], kPockets[i], nails, 60, kWearer});
+    plan = PW::PlanPickup(Worn(rules, shut), kLying, nails, 10, 1);
+    CHECK_MESSAGE(plan.refused == PW::PickupRefusal::NoRoom, "[pvp-pack-closed-pickup]");
 }
 
 TEST_CASE("world: pickups: PlanPickup skips a place an item's tree would go deeper than the most a tree may") {
@@ -745,12 +750,12 @@ TEST_CASE("world: pickups: a Match and a Client: one E over the net acts once, t
     PW::PlayerInput look;
     look.present = 1;
     session.Frames(10, {look});
-    REQUIRE(session.Match().Get<PW::DoorState>(door)->open == 0);
+    REQUIRE(session.Match().Get<PW::OnOffState>(door)->on == 0);
     PW::PlayerInput press = look;
     press.Press(PW::kPressInteract, true);
     session.Frame({press});
     session.Frames(40, {look});
-    CHECK_MESSAGE(session.Match().Get<PW::DoorState>(door)->open == 1, "[pu-input-replay] one E turns the door once (twice would shut it)");
+    CHECK_MESSAGE(session.Match().Get<PW::OnOffState>(door)->on == 1, "[pu-input-replay] one E turns the door once (twice would shut it)");
     std::uint64_t duplicates = 0;
     for (const K::EntityId id : session.Match().Keys<N::PeerInput<PW::PlayerInput>>()) {
         duplicates += session.Match().Get<N::PeerInput<PW::PlayerInput>>(id)->counts.duplicates;
@@ -900,7 +905,7 @@ TEST_CASE("world: pickups: conservation over a random play: each item in one pla
                 PW::ItemOp op;
                 op.item = from[static_cast<std::size_t>(unit() * from.size()) % from.size()];
                 const float kind = unit();
-                op.kind = kind < 0.5F ? PW::ItemOpKind::Move : kind < 0.8F ? PW::ItemOpKind::Split : PW::ItemOpKind::Drop;
+                op.kind = kind < 0.4F ? PW::ItemOpKind::Move : kind < 0.65F ? PW::ItemOpKind::Split : kind < 0.8F ? PW::ItemOpKind::Stow : PW::ItemOpKind::Drop;
                 std::vector<K::EntityId> holders{player};
                 for (const K::EntityId id : own) {
                     if (!rules.items[match.Get<PW::Item>(id)->definition].container.empty()) holders.push_back(id);
@@ -910,6 +915,8 @@ TEST_CASE("world: pickups: conservation over a random play: each item in one pla
                 op.holder = holders[static_cast<std::size_t>(unit() * holders.size()) % holders.size()];
                 op.slot = 1 + static_cast<std::uint32_t>(unit() * 7.0F) % 7;
                 op.count = 1 + static_cast<std::uint32_t>(unit() * 60.0F) % 60;
+                // Half of the stows of the whole item.
+                if (op.kind == PW::ItemOpKind::Stow && op.count % 2 != 0) op.count = 0;
                 match.ResourceMut<PW::ItemInbox>()->Put(PW::ItemAsked{i + 1, 0, ++requestNumber, op});
             }
         }

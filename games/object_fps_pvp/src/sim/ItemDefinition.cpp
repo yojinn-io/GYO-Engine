@@ -1,10 +1,12 @@
 #include "object_fps_pvp/sim/ItemDefinition.hpp"
 
+#include "object_fps_pvp/sim/EffectDefinition.hpp"
 #include "object_fps_pvp/sim/WeaponRules.hpp"
 
-#include "sim/EquipmentSlotsJson.hpp"
-
+#include "data/FieldTable.hpp"
 #include "data/JsonFields.hpp"
+#include "sim/GivesField.hpp"
+#include "sim/Records.hpp"
 
 #include <algorithm>
 #include <map>
@@ -12,38 +14,146 @@
 
 namespace object_fps_pvp::sim {
 
-namespace Json = GYO::Engine::Json;
-
 namespace {
 
-// The item.json version read (focus-card declaration 3.1: name came in it, and the colour went from ground to look).
-constexpr std::int64_t kItemVersion = 4;
+template <typename Fields>
+using Table = data::FieldTable<Fields, data::NoTables>;
 
-// The file's version and id (what both its definition and its look begin with), the file saying nothing else than an
-// item file of its version says (each reader reads its part of the one schema).
-std::string ReadVersionAndId(const Json::ObjectView& json) {
-    if (data::Integer(data::Member(json, "version"), "version") != kItemVersion) throw std::runtime_error("unsupported version");
-    data::OnlyMembers(json, {"version", "id", "name", "description", "slots", "weapon", "stack", "ammo", "container", "ground", "look"}, "the item");
-    std::string id = data::String(data::Member(json, "id"), "id");
-    if (id.empty() || id.size() > kMaxItemIdBytes) throw std::runtime_error("id is 1 to 64 bytes");
-    return id;
+// An item file as it is written.
+struct AmmoFields final {
+    std::string caliber;
+};
+struct LookFields final {
+    std::optional<GYO::Engine::Math::Vec3> color;
+    std::optional<std::string> icon;
+};
+struct TakeFields final {
+    double seconds = 0.0;
+    std::uint32_t walk = 0;
+    std::optional<std::uint32_t> hp;
+    GivesList gives;
+    std::optional<std::vector<std::string>> cures;
+};
+// The ways of using an item: one so far.
+struct UseFields final {
+    TakeFields take;
+};
+struct ItemFields final {
+    std::string id;
+    ItemLine name;
+    std::optional<ItemLine> description;
+    std::vector<std::string> slots;
+    std::optional<std::string> weapon;
+    std::optional<std::uint32_t> stack;
+    std::optional<AmmoFields> ammo;
+    std::optional<std::vector<EquipmentSlot>> container;
+    std::optional<UseFields> use;
+    GroundShape ground;
+    std::optional<LookFields> look;
+};
+
+Table<UseFields> UseTable() {
+    // That the effect is there is said where the tables are read (world::LoadGameContent).
+    const auto anId = [](const std::string& id, const std::string&, const data::NoTables&) { return id; };
+    auto take =
+        Table<TakeFields>()
+            .Number("seconds", &TakeFields::seconds, {"使う時間", "Takes"}, {.range = EffectSeconds(), .initial = 3.0, .unit = "s", .refusal = kNotEffectSeconds})
+            .Integer("walk", &TakeFields::walk, {"使う間の歩く速さ（千分率）", "Walking speed meanwhile (thousandths)"}, 500,
+                     {.min = 0.0, .max = static_cast<double>(kWholeWalk)})
+            .Integer("hp", &TakeFields::hp, {"戻る体力", "HP back"}, 20, {.min = 1.0, .max = static_cast<double>(kMostEffectPoints)});
+    AddGives(take, &TakeFields::gives);
+    take.List("cures", &TakeFields::cures, {"治す効果", "Cures"}, data::ReferenceElement<data::NoTables>({"効果", "Effect"}, EffectFiles(), anId), {.min = 1})
+        .Rule("hp", {"「戻る体力」「与える効果」「治す効果」のどれかが必要です", "It does nothing: no HP, no effect given, none cured"},
+              [](const TakeFields& read, const data::NoTables&) {
+                  return !read.hp && !read.gives && !read.cures ? std::optional<std::string>("none of hp, gives and cures: it does nothing") : std::nullopt;
+              });
+    return Table<UseFields>().Group("take", &UseFields::take, {"飲む・巻く", "Take"}, take);
 }
 
-// A string of 1 to limit bytes.
-std::string ReadBounded(const Json::ObjectView& object, const std::string_view key, const std::string& what, const std::size_t limit) {
-    std::string value = data::String(data::Member(object, key), what);
-    if (value.empty() || value.size() > limit) throw std::runtime_error(what + " is 1 to " + std::to_string(limit) + " bytes");
-    return value;
+ItemTake TakeOf(TakeFields read) {
+    ItemTake take{.seconds = read.seconds, .walk = read.walk, .hp = read.hp, .gives = GivenOf(std::move(read.gives)), .cures = {}};
+    if (read.cures) {
+        for (std::string& id : *read.cures) take.cures.push_back({.id = std::move(id), .effect = std::nullopt});
+    }
+    return take;
 }
 
-// A text the player reads: { line, text }.
-ItemLine ReadLine(const Json::Value& value, const std::string& what, const std::size_t textLimit) {
-    const auto object = data::AsObject(value, what);
-    data::OnlyMembers(object, {"line", "text"}, what);
-    return ItemLine{ReadBounded(object, "line", what + ".line", kMaxLineBytes), ReadBounded(object, "text", what + ".text", textLimit)};
+const Table<ItemFields>& ItemTable() {
+    static const Table<ItemFields> table = [] {
+        // A kind of slot; a new one's is the author's to change.
+        const auto kindFrom = [](std::string initial) {
+            return data::TextSpec{.notEmpty = true, .maxBytes = kMaxSlotBytes, .initial = std::move(initial)};
+        };
+        // A character's slots alone are in hand or worn (sim::ReadEquipmentSlots); one inside an item may say that it is
+        // neither, as those do.
+        const auto neither = [](const std::string_view name, const GYO::Engine::Json::Value& value) {
+            const auto is = value.AsBool();
+            return (name == "wield" || name == "wear") && is && !is.value();
+        };
+        const auto slot = Table<EquipmentSlot>()
+                              .Id("name", &EquipmentSlot::name, {"名前", "Name"}, kMaxSlotBytes, "slot_1")
+                              .Text("kind", &EquipmentSlot::kind, {"種類", "Kind"}, kindFrom("pack"))
+                              .Others(neither);
+        // Version 4: focus-card declaration 3.1 (name came in it, and the colour went from ground to look). 5: use and the
+        // look's icon.
+        return Table<ItemFields>()
+            .Version(5)
+            .Id("id", &ItemFields::id, {"ID", "Id"}, kMaxItemIdBytes)
+            .Line("name", &ItemFields::name, {"名前", "Name"}, {.line = "item.{id}.name", .maxBytes = kMaxItemNameBytes, .lineMaxBytes = kMaxLineBytes})
+            .Line("description", &ItemFields::description, {"説明", "Description"},
+                  {.line = "item.{id}.description", .maxBytes = kMaxItemDescriptionBytes, .lineMaxBytes = kMaxLineBytes})
+            .List("slots", &ItemFields::slots, {"入る場所", "Slots it goes in"}, data::TextElement<data::NoTables>({"場所の種類", "Kind of slot"}, kindFrom("pocket")),
+                  {.min = 1, .refusal = "names no kind"})
+            .FileReference("weapon", &ItemFields::weapon, {"武器", "Weapon"}, WeaponFiles())
+            .Integer("stack", &ItemFields::stack, {"重ねられる数", "Stack"}, 1, {.min = 1.0, .max = data::kMostUnsigned32})
+            .Group("ammo", &ItemFields::ammo, {"弾薬", "Ammunition"},
+                   Table<AmmoFields>().Text("caliber", &AmmoFields::caliber, {"口径", "Caliber"},
+                                            {.notEmpty = true, .maxBytes = kMaxCaliberBytes, .initial = "nail"})
+                       .Others(&data::AnyOther))
+            .When("stack", [](const ItemFields& read, const data::NoTables&) { return read.stack.has_value(); }, "ammo without stack")
+            .List("container", &ItemFields::container, {"中の枠", "Slots inside"}, data::GroupElement({"枠", "Slot"}, slot),
+                  {.min = 1, .refusal = "names no slot", .unique = "name"})
+            .Group("use", &ItemFields::use, {"使う", "Use"}, UseTable())
+            .When("stack", [](const ItemFields& read, const data::NoTables&) { return read.stack.has_value(); }, "use without stack")
+            .Group("ground", &ItemFields::ground, {"地面での形", "On the ground"},
+                   Table<GroundShape>().Size("size", &GroundShape::size, {"大きさ", "Size"}, {0.2, 0.12, 0.15}))
+            .Group("look", &ItemFields::look, {"見た目", "Look"},
+                   Table<LookFields>()
+                       .Color("color", &LookFields::color, {"色", "Color"}, {0.5, 0.5, 0.5})
+                       .Text("icon", &LookFields::icon, {"アイコン", "Icon"}, {.notEmpty = true}))
+            .Rule("use", {"弾薬は使えません", "Ammunition is not used"},
+                  [](const ItemFields& read, const data::NoTables&) {
+                      return read.ammo && read.use ? std::optional<std::string>("use with ammo: a reload uses it") : std::nullopt;
+                  })
+            .Rule("stack", {"武器は重ねられません", "A weapon does not stack"},
+                  [](const ItemFields& read, const data::NoTables&) {
+                      return read.weapon && read.stack ? std::optional<std::string>("weapon with stack: a weapon does not stack") : std::nullopt;
+                  })
+            .Rule("stack", {"中に枠があるアイテムは重ねられません", "An item with slots inside does not stack"},
+                  [](const ItemFields& read, const data::NoTables&) {
+                      return read.container && read.stack ? std::optional<std::string>("container with stack: a stack holds nothing") : std::nullopt;
+                  });
+    }();
+    return table;
+}
+
+// The whole file, whichever part of it is wanted: neither reader takes a file the other does not.
+ItemFields ReadItemFile(const std::string_view text) {
+    const auto document = data::ParseDocument(text);
+    return ItemTable().Read(data::AsObject(document.Root(), "the item"), {}, "the item");
 }
 
 } // namespace
+
+data::ContentList ItemFiles() { return {"items", {"アイテム", "Items"}, data::ListedFiles{"items/items.json", "items"}}; }
+
+data::RecordNote ItemRecord() {
+    return {.files = ItemFiles(),
+            .added = data::RecordNote::New{.file = "items/{id}/item.json", .type = "text", .id = "object_fps_pvp.item.{id}"},
+            .id = "id",
+            .title = "name",
+            .fields = ItemTable().Notes()};
+}
 
 std::optional<std::vector<std::string>> ParseItemList(const std::string_view text, std::string& error) {
     error.clear();
@@ -67,73 +177,39 @@ std::optional<std::vector<std::string>> ParseItemList(const std::string_view tex
     }
 }
 
-std::optional<ItemDefinition> ParseItem(const std::string_view text, std::string& error) {
-    error.clear();
-    try {
-        const auto document = data::ParseDocument(text);
-        const auto json = data::AsObject(document.Root(), "the item");
+std::optional<ItemDefinition> ParseItem(const std::string_view text, data::Refusal& refusal) {
+    return data::ReadOrRefuse(refusal, [&] {
+        ItemFields read = ReadItemFile(text);
         ItemDefinition item;
-        item.id = ReadVersionAndId(json);
-        item.name = ReadLine(data::Member(json, "name"), "name", kMaxItemNameBytes);
-        if (data::HasMember(json, "description")) item.description = ReadLine(data::Member(json, "description"), "description", kMaxItemDescriptionBytes);
-        const auto slots = data::Member(json, "slots").AsArray();
-        if (!slots) throw std::runtime_error("slots is not an array");
-        for (const auto slot : slots.value()) {
-            std::string kind = data::String(slot, "a slot kind");
-            if (kind.empty() || kind.size() > kMaxSlotBytes) throw std::runtime_error("a slot kind is 1 to 32 bytes");
-            item.slots.push_back(std::move(kind));
-        }
-        if (item.slots.empty()) throw std::runtime_error("slots names no kind");
-        if (data::HasMember(json, "weapon")) item.weaponPath = data::ContentPath(data::Member(json, "weapon"), "weapon");
-        if (data::HasMember(json, "stack")) {
-            const std::uint64_t stack = data::Unsigned(data::Member(json, "stack"), "stack");
-            if (stack < 1 || stack > 4'294'967'295ULL) throw std::runtime_error("stack is not a whole number from 1 to 2^32 - 1");
-            item.stack = static_cast<std::uint32_t>(stack);
-        }
-        if (data::HasMember(json, "ammo")) {
-            const auto ammo = data::AsObject(data::Member(json, "ammo"), "ammo");
-            std::string caliber = data::String(data::Member(ammo, "caliber"), "ammo.caliber");
-            if (caliber.empty() || caliber.size() > kMaxCaliberBytes) throw std::runtime_error("ammo.caliber is 1 to 32 bytes");
-            item.ammoCaliber = std::move(caliber);
-        }
-        if (item.ammoCaliber && !item.stack) throw std::runtime_error("ammo without stack: ammunition stacks");
-        if (item.weaponPath && item.stack) throw std::runtime_error("weapon with stack: a weapon does not stack");
-        if (data::HasMember(json, "container")) {
-            item.container = ReadEquipmentSlots(data::Member(json, "container"), "container");
-            if (item.container.empty()) throw std::runtime_error("container names no slot");
-            if (item.stack) throw std::runtime_error("container with stack: a stack holds nothing");
-            for (const EquipmentSlot& slot : item.container) {
-                if (slot.wield) throw std::runtime_error("container: slot '" + slot.name + "' has wield: what is inside an item is not in hand");
-                if (slot.wear) throw std::runtime_error("container: slot '" + slot.name + "' has wear: what is inside an item is not worn");
-            }
-        }
-        const auto ground = data::AsObject(data::Member(json, "ground"), "ground");
-        data::OnlyMembers(ground, {"size"}, "ground");
-        item.ground.size = data::Vector3(data::Member(ground, "size"), "ground.size");
-        if (!(item.ground.size.x > 0.0F && item.ground.size.y > 0.0F && item.ground.size.z > 0.0F)) {
-            throw std::runtime_error("ground.size is not three positive numbers");
-        }
+        item.id = std::move(read.id);
+        item.name = std::move(read.name);
+        item.description = std::move(read.description);
+        item.slots = std::move(read.slots);
+        item.weaponPath = std::move(read.weapon);
+        item.stack = read.stack;
+        if (read.ammo) item.ammoCaliber = std::move(read.ammo->caliber);
+        if (read.container) item.container = std::move(*read.container);
+        if (read.use) item.take = TakeOf(std::move(read.use->take));
+        item.ground = read.ground;
         return item;
-    } catch (const std::exception& exception) {
-        error = exception.what();
-        return std::nullopt;
-    }
+    });
+}
+
+std::optional<ItemDefinition> ParseItem(const std::string_view text, std::string& error) {
+    data::Refusal refusal;
+    auto item = ParseItem(text, refusal);
+    error = std::move(refusal.detail);
+    return item;
 }
 
 std::optional<ItemLook> ParseItemLook(const std::string_view text, std::string& error) {
     error.clear();
     try {
-        const auto document = data::ParseDocument(text);
-        const auto json = data::AsObject(document.Root(), "the item");
+        const ItemFields read = ReadItemFile(text);
         ItemLook look;
-        look.id = ReadVersionAndId(json);
-        if (!data::HasMember(json, "look")) return look;
-        const auto object = data::AsObject(data::Member(json, "look"), "look");
-        data::OnlyMembers(object, {"color"}, "look");
-        if (data::HasMember(object, "color")) look.color = data::Vector3(data::Member(object, "color"), "look.color");
-        for (const float channel : {look.color.x, look.color.y, look.color.z}) {
-            if (!(channel >= 0.0F && channel <= 1.0F)) throw std::runtime_error("a look.color channel is not 0 to 1");
-        }
+        look.id = read.id;
+        if (read.look && read.look->color) look.color = *read.look->color;
+        if (read.look && read.look->icon) look.icon = *read.look->icon;
         return look;
     } catch (const std::exception& exception) {
         error = exception.what();
@@ -141,18 +217,18 @@ std::optional<ItemLook> ParseItemLook(const std::string_view text, std::string& 
     }
 }
 
-std::optional<std::string> LineWithTwoTexts(const std::vector<ItemDefinition>& items) {
-    std::map<std::string, std::string> texts;
-    // A line id met before with another text.
-    const auto conflicts = [&](const ItemLine& line) {
-        const auto [found, fresh] = texts.try_emplace(line.line, line.text);
-        return !fresh && found->second != line.text;
-    };
-    for (const ItemDefinition& item : items) {
-        if (conflicts(item.name)) return item.name.line;
-        if (item.description && conflicts(*item.description)) return item.description->line;
-    }
-    return std::nullopt;
+std::optional<data::Refusal> LineTexts::Add(const std::string& line, const std::string& text, const std::string& member) {
+    const auto [found, fresh] = texts_.try_emplace(line, text);
+    if (fresh || found->second == text) return std::nullopt;
+    return data::Refusal{.member = member + ".line",
+                         .message = data::Words{"同じ台詞IDの別の文があります", "Another text has this line id"},
+                         .detail = "the line '" + line + "' has another text in another place"};
+}
+
+std::optional<data::Refusal> LineTexts::Add(const ItemDefinition& item) {
+    auto wrong = Add(item.name.line, item.name.text, "name");
+    if (!wrong && item.description) wrong = Add(item.description->line, item.description->text, "description");
+    return wrong;
 }
 
 } // namespace object_fps_pvp::sim

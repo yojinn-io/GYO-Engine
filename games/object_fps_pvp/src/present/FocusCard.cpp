@@ -2,7 +2,6 @@
 
 #include "data/JsonFields.hpp"
 
-#include <cmath>
 #include <stdexcept>
 
 namespace object_fps_pvp::present {
@@ -11,44 +10,9 @@ namespace Json = GYO::Engine::Json;
 
 namespace {
 
-float NotNegative(const Json::ObjectView& object, const std::string& key, const std::string& what) {
-    const auto number = static_cast<float>(data::Number(data::Member(object, key), what));
-    if (!std::isfinite(number) || number < 0) throw std::runtime_error(what + " is not negative");
-    return number;
-}
-
-std::array<float, 3> ReadColor(const Json::ObjectView& object, const std::string& key) {
-    const auto color = data::Member(object, "color").AsArray();
-    if (!color || color.value().Size() != 3) throw std::runtime_error(key + ".color is three components");
-    std::array<float, 3> read{};
-    std::size_t i = 0;
-    for (const auto component : color.value()) {
-        read[i] = static_cast<float>(data::Number(component, key + ".color"));
-        if (!std::isfinite(read[i]) || read[i] < 0 || read[i] > 1) throw std::runtime_error(key + ".color's components are in [0, 1]");
-        ++i;
-    }
-    return read;
-}
-
-FocusCardSettings::Text ReadText(const Json::ObjectView& json, const std::string& key) {
-    const auto object = data::AsObject(data::Member(json, key), key);
-    data::OnlyMembers(object, {"text_pixels", "color"}, key);
-    FocusCardSettings::Text text;
-    text.textPixels = data::Positive(data::Member(object, "text_pixels"), key + ".text_pixels");
-    text.color = ReadColor(object, key);
-    return text;
-}
-
-FocusCardSettings::Ring ReadRing(const Json::ObjectView& json, const std::string& key) {
-    const auto object = data::AsObject(data::Member(json, key), key);
-    data::OnlyMembers(object, {"radius_pixels", "thickness_pixels", "rest_alpha", "color"}, key);
-    FocusCardSettings::Ring ring;
-    ring.radiusPixels = data::Positive(data::Member(object, "radius_pixels"), key + ".radius_pixels");
-    ring.thicknessPixels = data::Positive(data::Member(object, "thickness_pixels"), key + ".thickness_pixels");
-    ring.restAlpha = NotNegative(object, "rest_alpha", key + ".rest_alpha");
-    if (ring.restAlpha > 1) throw std::runtime_error(key + ".rest_alpha is at most 1");
-    ring.color = ReadColor(object, key);
-    return ring;
+std::array<float, 3> Color(const Json::ObjectView& object, const std::string& key) {
+    const auto color = data::Color(data::Member(object, key), key);
+    return {color.x, color.y, color.z};
 }
 
 } // namespace
@@ -58,16 +22,22 @@ std::optional<FocusCardSettings> ParseFocusCardSettings(const std::string& text,
     try {
         const auto document = data::ParseDocument(text);
         const auto json = data::AsObject(document.Root(), "the settings");
-        if (data::Integer(data::Member(json, "version"), "version") != 2) throw std::runtime_error("unsupported version");
-        data::OnlyMembers(json, {"version", "below_crosshair_pixels", "line_gap_pixels", "max_width_pixels", "action", "info", "hold"}, "the settings");
-        FocusCardSettings::Layout layout;
-        layout.belowCrosshairPixels = NotNegative(json, "below_crosshair_pixels", "below_crosshair_pixels");
-        layout.lineGapPixels = NotNegative(json, "line_gap_pixels", "line_gap_pixels");
-        layout.maxWidthPixels = data::Positive(data::Member(json, "max_width_pixels"), "max_width_pixels");
-        layout.action = ReadText(json, "action");
-        layout.info = ReadText(json, "info");
-        layout.hold = ReadRing(json, "hold");
-        return FocusCardSettings{layout};
+        if (data::Integer(data::Member(json, "version"), "version") != 3) throw std::runtime_error("unsupported version");
+        data::OnlyMembers(json, {"version", "ring"}, "the settings");
+        const auto object = data::AsObject(data::Member(json, "ring"), "ring");
+        data::OnlyMembers(object, {"radius_pixels", "width_pixels", "edge_pixels", "edge_color", "edge_alpha", "rest_color", "rest_alpha", "hold_color", "reload_color"},
+                          "ring");
+        FocusCardSettings::Ring ring;
+        ring.radiusPixels = data::Positive(data::Member(object, "radius_pixels"), "ring.radius_pixels");
+        ring.widthPixels = data::Positive(data::Member(object, "width_pixels"), "ring.width_pixels");
+        ring.edgePixels = data::Positive(data::Member(object, "edge_pixels"), "ring.edge_pixels");
+        ring.edgeColor = Color(object, "edge_color");
+        ring.edgeAlpha = data::Share(data::Member(object, "edge_alpha"), "ring.edge_alpha");
+        ring.restColor = Color(object, "rest_color");
+        ring.restAlpha = data::Share(data::Member(object, "rest_alpha"), "ring.rest_alpha");
+        ring.holdColor = Color(object, "hold_color");
+        ring.reloadColor = Color(object, "reload_color");
+        return FocusCardSettings{ring};
     } catch (const std::exception& exception) {
         error = "focus card settings: " + std::string(exception.what());
         return std::nullopt;
@@ -75,8 +45,17 @@ std::optional<FocusCardSettings> ParseFocusCardSettings(const std::string& text,
 }
 
 std::vector<std::string> LeftOut(const FocusCardSettings& settings) {
-    if (settings.layout) return {};
-    return {"the card (no focus card shows)"};
+    if (settings.ring) return {};
+    return {"the ring (neither a hold nor a reload shows how far it is)"};
+}
+
+CardSays CardSaysOf(const CardMoment& moment) noexcept {
+    if (moment.notice && moment.failed) return CardSays::Notice;
+    if (moment.thing) return CardSays::Thing;
+    if (moment.notice) return CardSays::Notice;
+    if (!moment.magazine || moment.rounds > 0) return CardSays::Nothing;
+    if (moment.carried == 0) return moment.dry && moment.mayFire ? CardSays::NoRounds : CardSays::Nothing;
+    return moment.mayReload && !moment.reloading ? CardSays::Reload : CardSays::Nothing;
 }
 
 } // namespace object_fps_pvp::present

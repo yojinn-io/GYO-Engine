@@ -1,0 +1,208 @@
+#pragma once
+
+// How a monster decides (monster-brain declaration 4.1): its brain is data, a tree of states, and Decide is the one
+// place that reads it. Nothing here knows the World: the caller says what is so (BrainFacts) and does what is decided.
+//
+//   brains/<id>.json   version 1:
+//   { "version": 1, "id": "stalker", "think_seconds": 0.1, "sight": { "metres": 8, "degrees": 120 }, "hearing": 1,
+//     "states": [ { "name": "calm", "do": { "action": "go", "to": "home" },
+//                   "to": [ { "state": "hunt", "when": [ { "is": "sees_target" } ] } ] }, ... ] }
+//
+// A state does one of three things: do, one action; steps, the states inside it one after another (it is entered at the
+// first, and only their to changes them); choices, the options inside it, picked again every time it thinks (those whose
+// when holds, the highest score, the first written of equals). The first state is where it begins.
+
+#include <array>
+#include <cstddef>
+#include <cstdint>
+#include <limits>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <variant>
+#include <vector>
+
+namespace object_fps_pvp::sim {
+
+// How deep the states of a brain may be, one inside another, and how many it may have.
+inline constexpr std::size_t kMaxBrainLevels = 4;
+inline constexpr std::size_t kMaxBrainStates = 64;
+
+// How near a place, over the ground, is there.
+inline constexpr float kArriveMetres = 0.25F;
+
+enum class BrainPlace : std::uint8_t {
+    // Where it last knew somebody to be: seen, heard or shot from.
+    LastKnown,
+    // Where it was brought out, turned as it was.
+    Home,
+};
+
+struct Stand final {
+    friend bool operator==(const Stand&, const Stand&) = default;
+};
+struct GoTo final {
+    BrainPlace place = BrainPlace::LastKnown;
+    friend bool operator==(const GoTo&, const GoTo&) = default;
+};
+struct FaceTarget final {
+    friend bool operator==(const FaceTarget&, const FaceTarget&) = default;
+};
+struct LookAround final {
+    float turns = 0.0F;
+    friend bool operator==(const LookAround&, const LookAround&) = default;
+};
+// It stands and deals one of its kind's attacks, by its name (sim::MeleeAttack), once that may begin again.
+struct Attack final {
+    std::string name;
+    friend bool operator==(const Attack&, const Attack&) = default;
+};
+using BrainAction = std::variant<Stand, GoTo, FaceTarget, LookAround, Attack>;
+
+enum class BrainConditionKind : std::uint8_t {
+    SeesTarget,
+    // It has a target and has not seen it for value seconds.
+    TargetUnseen,
+    // It has none, or the one it had died or left.
+    NoTarget,
+    // It sees it, and between the two bodies are at most value metres over the ground.
+    TargetWithin,
+    // attack may begin now: its cooldown is over, and there is somebody to aim it at (world::ReadyAttacks).
+    AttackReady,
+    // Since it last thought.
+    Heard,
+    Hurt,
+    // The state's go is there.
+    Arrived,
+    // The state's go has not come forward for value seconds.
+    Stuck,
+    // The state the condition is written in was entered value seconds ago.
+    InState,
+};
+struct BrainCondition final {
+    BrainConditionKind is = BrainConditionKind::SeesTarget;
+    double value = 0.0;
+    // AttackReady's: the attack's name.
+    std::string attack{};
+    friend bool operator==(const BrainCondition&, const BrainCondition&) = default;
+};
+
+// To another state once every condition holds.
+struct BrainTransition final {
+    std::uint32_t state = 0;
+    std::vector<BrainCondition> when;
+    friend bool operator==(const BrainTransition&, const BrainTransition&) = default;
+};
+
+enum class BrainMeasure : std::uint8_t {
+    // Between the two bodies over the ground, in metres, to where it last knew it (no target: as far as can be).
+    TargetDistance,
+    // What it has left of its HP, from 0 to 1.
+    HealthShare,
+};
+// What a score gains with a measure: fromScore at from, toScore at to, straight between, the same beyond either.
+struct BrainScoreLine final {
+    BrainMeasure of = BrainMeasure::TargetDistance;
+    float from = 0.0F;
+    float fromScore = 0.0F;
+    float to = 0.0F;
+    float toScore = 0.0F;
+    friend bool operator==(const BrainScoreLine&, const BrainScoreLine&) = default;
+};
+struct BrainScore final {
+    float base = 0.0F;
+    std::vector<BrainScoreLine> add;
+    friend bool operator==(const BrainScore&, const BrainScore&) = default;
+};
+
+enum class BrainStateKind : std::uint8_t { Do, Steps, Choices };
+
+struct BrainState final {
+    std::string name;
+    BrainStateKind kind = BrainStateKind::Do;
+    // How deep it is (the outermost: 0), and the state it is in.
+    std::uint32_t level = 0;
+    std::optional<std::uint32_t> parent;
+    // Do: what it does. Steps, Choices: the states in it, in the file's order.
+    BrainAction action;
+    std::vector<std::uint32_t> inner;
+    std::vector<BrainTransition> to;
+    // An option's: when it may be picked (none: always), and how much it is worth.
+    std::vector<BrainCondition> when;
+    BrainScore score;
+    friend bool operator==(const BrainState&, const BrainState&) = default;
+};
+
+struct Brain final {
+    std::string id;
+    double thinkSeconds = 0.0;
+    float sightMetres = 0.0F;
+    // Over the ground, the whole angle it sees to its front.
+    float sightDegrees = 0.0F;
+    // It hears a shot as far as the weapon's noise_metres times this (0: it hears nothing).
+    float hearing = 0.0F;
+    // Every state, a state before those in it. The first is where it begins.
+    std::vector<BrainState> states;
+    friend bool operator==(const Brain&, const Brain&) = default;
+};
+
+// Whether some action of it takes legs (every one but stand and attack).
+[[nodiscard]] bool Moves(const Brain& brain) noexcept;
+// The attacks it names, in what it does and in what it asks.
+[[nodiscard]] std::vector<std::string> AttacksOf(const Brain& brain);
+
+// Reads a brain's file. nullopt with error, naming the state: not version 1; a member, a condition or an action it does
+// not know; one missing; an id not of 1 to kMaxContentIdBytes bytes; a number that is not finite and positive (hearing
+// may be 0, a score is any finite number); a line whose two ends measure the same; a state with none or several of do,
+// steps and choices, or with an empty one; two states of one name; a to that names no state, or one that is neither
+// beside it nor beside a state it is in; a state nothing leads to; a condition where it cannot be asked (heard, hurt,
+// arrived, stuck and in_state only in a to; arrived and stuck only of a state that goes); an option with a to or with
+// states in it; choices each of which has a when (none might be left to pick); more than kMaxBrainLevels levels or
+// kMaxBrainStates states.
+[[nodiscard]] std::optional<Brain> ParseBrain(std::string_view text, std::string& error);
+
+// Where a mind is in its brain.
+struct BrainStanding final {
+    // The innermost state it is in (Do or Choices: its option is not a state it is in), and when it entered that and each
+    // state around it, by level.
+    std::uint32_t state = 0;
+    std::array<std::uint64_t, kMaxBrainLevels> entered{};
+    // The state or the option whose action it does (none: it has just come to state).
+    std::optional<std::uint32_t> doing;
+    friend bool operator==(const BrainStanding&, const BrainStanding&) = default;
+};
+
+// What is so when it thinks.
+struct BrainFacts final {
+    std::uint64_t tick = 0;
+    std::uint64_t stepNanos = 0;
+    // Its target lives; it sees it now; when it last did.
+    bool hasTarget = false;
+    bool seesTarget = false;
+    std::uint64_t seenTick = 0;
+    float targetDistance = std::numeric_limits<float>::infinity();
+    // The attacks AttackReady holds for.
+    std::vector<std::string_view> readyAttacks{};
+    float healthShare = 1.0F;
+    bool heard = false;
+    bool hurt = false;
+    // It is where it last knew somebody to be (or knows of nobody); it is home.
+    bool atLastKnown = false;
+    bool atHome = false;
+    // When its legs last came forward, or had nowhere to go.
+    std::uint64_t progressTick = 0;
+};
+
+struct BrainDecision final {
+    BrainStanding standing;
+    BrainAction action;
+    // Whether the action begins now: it did another before, or came to its state again.
+    bool begins = false;
+};
+
+// Thinks once. From the outermost state it is in to the innermost, the first to all of whose conditions hold is taken, one
+// at most (an outer state's comes first: what is said of it goes for everything in it). At choices the option is picked
+// anew. standing: what the last decision left (none: it has not thought yet, and begins).
+[[nodiscard]] BrainDecision Decide(const Brain& brain, const std::optional<BrainStanding>& standing, const BrainFacts& facts);
+
+} // namespace object_fps_pvp::sim

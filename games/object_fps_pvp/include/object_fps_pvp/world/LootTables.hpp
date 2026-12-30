@@ -5,6 +5,7 @@
 // format, the reader and the roll are world/Loot.hpp's.
 
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <variant>
 #include <vector>

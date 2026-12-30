@@ -2,35 +2,32 @@
 
 #include "object_fps_pvp/world/Sight.hpp"
 
+#include "object_fps_pvp/world/Bindings.hpp"
 #include "object_fps_pvp/world/ContentHash.hpp"
 #include "object_fps_pvp/world/GameSystems.hpp"
 #include "object_fps_pvp/world/Interaction.hpp"
-#include "world/FieldTable.hpp"
+#include "object_fps_pvp/world/OnOff.hpp"
+#include "world/SceneFields.hpp"
 #include "world/Placeables.hpp"
 
-#include "engine/authority/Registrations.hpp"
 #include "engine/math/linear/Quaternion.hpp"
-#include "engine/net/NetModule.hpp"
-#include "engine/net/Replication.hpp"
 #include "engine/physics_3d/Collider.hpp"
 #include "engine/physics_3d/Queries.hpp"
 #include "engine/physics_3d/Shapes.hpp"
 
 #include <cmath>
 #include <numbers>
+#include <optional>
 #include <stdexcept>
 #include <string>
+#include <utility>
 
 namespace object_fps_pvp::world {
 
-namespace A = GYO::Engine::Authority;
 namespace Base = GYO::Engine::Base;
 namespace Json = GYO::Engine::Json;
-namespace N = GYO::Engine::Net;
 namespace P = GYO::Engine::Physics3d;
 namespace T = GYO::Engine::Transform;
-
-void HashValue(K::Hasher& h, const DoorState& v) { HashValue(h, v.open); }
 
 void HashValue(K::Hasher& h, const DoorShape& v) {
     for (const float value : {v.hinge.x, v.hinge.y, v.hinge.z, v.yaw, v.width, v.height, v.thickness, v.swing}) HashValue(h, value);
@@ -56,46 +53,41 @@ T::Transform DoorPose(const DoorShape& shape, const bool open) { return DoorLeaf
 
 namespace {
 
-N::Codec<DoorState> DoorStateCodec() {
-    return {[](N::NetWriter& w, const DoorState& v) { w.Value(v.open); },
-            [](N::NetReader& r, DoorState& v) { return r.Value(v.open) && v.open <= 1; }, 1};
-}
-
 // Both ends, FixedUpdate/First: each door stands as its state says (a Client's door it receives nothing for keeps the
 // pose it had).
-K::SystemResult PoseDoors(K::Query<K::Read<DoorState>, K::Read<DoorShape>, K::Write<T::Transform>> doors) {
-    doors.ForEach([](K::EntityId, const DoorState& state, const DoorShape& shape, K::Mut<T::Transform> transform) {
-        const T::Transform pose = DoorPose(shape, state.open != 0);
+K::SystemResult PoseDoors(K::Query<K::Read<OnOffState>, K::Read<DoorShape>, K::Write<T::Transform>> doors) {
+    doors.ForEach([](K::EntityId, const OnOffState& state, const DoorShape& shape, K::Mut<T::Transform> transform) {
+        const T::Transform pose = DoorPose(shape, state.on != 0);
         if (!(transform.Read() == pose)) transform.Get() = pose;
     });
     return {};
 }
 
-// The authority, FixedUpdate/PostUpdate after JudgeInteractions: each Interacted whose target is a door turns it, in
-// the messages' order (two players at one door in one step turn it twice), unless the door's new pose would meet a
-// living player's standing body (as a spawn is free, SpawnFree).
-K::SystemResult OperateDoors(K::MessageReader<Interacted> interacted, K::Query<K::Write<DoorState>, K::Read<DoorShape>> doors,
-                             K::Query<K::Read<PlayerBody>, K::Read<PlayerCombat>, K::Read<CharacterKindId>> players, K::Res<GameRules> rules) {
-    for (const Interacted* used : interacted.Read()) {
-        if (!doors.Contains(used->target)) continue;
-        auto state = doors.GetMut<DoorState>(used->target);
-        const DoorShape& shape = *doors.Get<DoorShape>(used->target);
-        const bool open = state->open == 0;
-        const T::Transform turned = DoorPose(shape, open);
-        const P::Shape leaf{DoorLeaf(shape)};
-        bool blocked = false;
-        for (const K::EntityId id : players.Entities()) {
-            if (players.Get<PlayerCombat>(id)->life != sim::LifeState::Alive) continue;
-            const sim::BodySize& size = KindOf(*rules, *players.Get<CharacterKindId>(id)).bodySize;
-            auto contact = P::FindContact(P::Shape{BodyCapsule(size, *players.Get<PlayerBody>(id))}, P::Pose{}, leaf,
-                                          P::Pose{turned.translation, turned.rotation}, 0.0F);
-            if (!contact) {
-                return Base::Err(K::KernelError(K::KernelErrorCode::SystemFailed, "object_fps_pvp: a door's turn failed: " + contact.error().message));
-            }
-            blocked = contact->has_value();
-            if (blocked) break;
-        }
-        if (!blocked) state->open = open ? 1 : 0;
+using DoorBodies = K::Query<K::Read<PlayerBody>, K::Read<PlayerCombat>, K::Read<CharacterKindId>>;
+
+// Whether the door's pose would meet a living player's standing body (as a spawn is free, SpawnFree).
+Base::Result<bool, K::KernelError> InTheWay(const DoorBodies& players, const GameRules& rules, const DoorShape& shape, const bool open) {
+    const T::Transform turned = DoorPose(shape, open);
+    const P::Shape leaf{DoorLeaf(shape)};
+    for (const K::EntityId id : players.Entities()) {
+        if (players.Get<PlayerCombat>(id)->life != sim::LifeState::Alive) continue;
+        const sim::BodySize& size = KindOf(rules, *players.Get<CharacterKindId>(id)).bodySize;
+        // Every door is asked in every step: one farther from the hinge than the leaf reaches is told at once.
+        const Math::Vec3 away = players.Get<PlayerBody>(id)->feet - shape.hinge;
+        if (std::hypot(away.x, away.z) > shape.width + shape.thickness + size.radius) continue;
+        auto contact = P::FindContact(P::Shape{BodyCapsule(size, *players.Get<PlayerBody>(id))}, P::Pose{}, leaf,
+                                      P::Pose{turned.translation, turned.rotation}, 0.0F);
+        if (!contact) return Base::Err(K::KernelError(K::KernelErrorCode::SystemFailed, "object_fps_pvp: a door's turn failed: " + contact.error().message));
+        if (contact->has_value()) return true;
+    }
+    return false;
+}
+
+K::SystemResult HoldDoors(K::Query<K::Read<OnOffState>, K::Read<DoorShape>, K::Write<OnOffHeld>> doors, DoorBodies players, K::Res<GameRules> rules) {
+    for (const K::EntityId door : doors.Entities()) {
+        auto blocked = InTheWay(players, *rules, *doors.Get<DoorShape>(door), doors.Get<OnOffState>(door)->on == 0);
+        if (!blocked) return Base::Err(std::move(blocked).error());
+        if (doors.Get<OnOffHeld>(door)->held != *blocked) doors.GetMut<OnOffHeld>(door)->held = *blocked;
     }
     return {};
 }
@@ -108,7 +100,7 @@ struct DoorFields final {
     float height = 0.0F;
     float thickness = 0.0F;
     float swing = 0.0F;
-    bool open = false;
+    std::optional<bool> open;
     Math::Vec3 color{};
     std::optional<float> reach;
 };
@@ -127,7 +119,7 @@ const FieldTable<DoorFields>& DoorTable() {
             .Angle("swing", &DoorFields::swing, {"開く角度", "Opening angle"},
                    {.range = {.min = -pi, .max = pi, .nonzero = true},
                     .initial = 1.5707963,
-                    .refusal = "swing is not 0 < |swing| <= pi",
+                    .refusal = "is not 0 < |swing| <= pi",
                     .help = Words{"マイナスなら反対側に開きます", "Negative: opens the other way"}})
             .Boolean("open", &DoorFields::open, {"最初から開いている", "Starts open"}, false)
             .Color("color", &DoorFields::color, {"色", "Color"}, {0.55, 0.35, 0.2})
@@ -136,14 +128,7 @@ const FieldTable<DoorFields>& DoorTable() {
     return table;
 }
 
-std::optional<SceneData> ReadDoor(const Json::ObjectView& data, const SceneTables& tables, std::string& error) {
-    DoorFields read;
-    try {
-        read = DoorTable().Read(data, tables, "a door");
-    } catch (const std::runtime_error& failure) {
-        error = failure.what();
-        return std::nullopt;
-    }
+SceneData DoorObject(const DoorFields& read) {
     const DoorShape shape{.hinge = read.hinge,
                           .yaw = read.yaw,
                           .width = read.width,
@@ -151,33 +136,40 @@ std::optional<SceneData> ReadDoor(const Json::ObjectView& data, const SceneTable
                           .thickness = read.thickness,
                           .swing = read.swing,
                           .color = read.color};
-    const DoorState state{static_cast<std::uint8_t>(read.open ? 1 : 0)};
     std::optional<InteractionReach> reach;
     if (read.reach) reach = InteractionReach{*read.reach};
     K::Hasher h;
     HashValue(h, std::string("gyo.object_fps_pvp.door/1"));
     HashValue(h, shape);
-    HashValue(h, state);
+    HashValue(h, read.open.value_or(false));
     // A door with its own reach hashes it after a mark; one without hashes as before.
     if (reach) {
         HashValue(h, std::string("reach"));
         HashValue(h, *reach);
     }
-    return SceneData{Digest64(h), [shape, state, reach](K::World& world, const K::EntityId entity) {
-                         if (reach) world.Insert(entity, *reach);
-                         world.Insert(entity, state);
-                         world.Insert(entity, shape);
-                         world.Insert(entity, Interactable{});
-                         world.Insert(entity, P::Collider{P::Shape{DoorLeaf(shape)}});
-                         world.Insert(entity, DoorPose(shape, state.open != 0));
-                     }};
+    SceneData data;
+    data.digest = Digest64(h);
+    data.startsOn = read.open;
+    data.put = [shape, reach](K::World& world, const K::EntityId entity) {
+        if (reach) world.Insert(entity, *reach);
+        world.Insert(entity, shape);
+        world.Insert(entity, OnOffHeld{});
+        world.Insert(entity, Interactable{});
+        world.Insert(entity, P::Collider{P::Shape{DoorLeaf(shape)}});
+        // The scene has put its state by now (PutScene): it may be another object's.
+        world.Insert(entity, DoorPose(shape, world.Get<OnOffState>(entity)->on != 0));
+    };
+    return data;
+}
+
+std::optional<SceneData> ReadDoor(const Json::ObjectView& data, const SceneTables& tables, SceneProblem& problem) {
+    return ReadObject(DoorTable(), data, tables, "a door", problem, &DoorObject);
 }
 
 } // namespace
 
 Placeable PlaceableDoor() {
-    return {.kind = kDoorsKind,
-            .label = {"扉", "Door"},
+    return {.label = {"扉", "Door"},
             .icon = "door",
             .firstId = 1,
             .at = "hinge",
@@ -189,14 +181,21 @@ Placeable PlaceableDoor() {
 SceneKind DoorsKind() {
     SceneKind kind;
     kind.name = kDoorsKind;
+    kind.usable = true;
+    // Open is on.
+    MakeOnOff(kind, {.turnedOn = {"opened", {"開いた", "Opened"}},
+                     .turnedOff = {"closed", {"閉まった", "Shut"}},
+                     .toggle = {"toggle", {"開け閉めする", "Open or shut"}},
+                     .turnOn = {"open", {"開ける", "Open"}},
+                     .turnOff = {"close", {"閉める", "Shut"}}});
     kind.build = [](O::WorldSetup& setup) {
         K::Registrar& r = setup.Registrar();
         r.Component<DoorShape>({.name = "DoorShape"});
-        A::AuthorityEntry(setup).Component<DoorState>("DoorState");
-        if (Networked(setup)) N::NetEntry(setup).Replicate<DoorState>("DoorState", DoorStateCodec());
         r.AddSystem<&PoseDoors>(
             FixedSystem("PoseDoors", std::string(O::DefaultSchedules::first)));
-        r.AddSystem<&OperateDoors>(FixedSystem("OperateDoors", std::string(O::DefaultSchedules::postUpdate), {JudgeInteractionsSystem{}}, Networked(setup)));
+        K::SystemOptions hold = FixedSystem("HoldDoors", std::string(O::DefaultSchedules::postUpdate), {RunBindingsSystem{}}, Networked(setup));
+        hold.mounts.front().before = {SettleOnOffSystem{}};
+        r.AddSystem<&HoldDoors>(std::move(hold));
     };
     kind.readScene = &ReadDoor;
     return kind;

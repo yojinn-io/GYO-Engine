@@ -6,6 +6,7 @@
 #include "object_fps_pvp/client/Screens.hpp"
 
 #include "../world/CarriedTestSupport.hpp"
+#include "ShippedLines.hpp"
 
 #include <filesystem>
 #include <fstream>
@@ -91,6 +92,7 @@ TEST_CASE("client: save: no file is the empty save; another version, broken JSON
     REQUIRE_MESSAGE(none.has_value(), "[sv-missing-empty]");
     CHECK(*none == PC::PlayerSave{});
     CHECK_MESSAGE(PC::ReadSave(std::string()).error().code == PC::SaveFailureCode::NoDirectory, "[sv-no-directory]");
+    const object_fps_pvp::present::UiLines lines = object_fps_pvp::test::ShippedLines();
     const auto refused = [&](const std::string& text, const std::string& why) {
         CAPTURE(text);
         directory.Write(text);
@@ -98,10 +100,10 @@ TEST_CASE("client: save: no file is the empty save; another version, broken JSON
         REQUIRE_FALSE_MESSAGE(read.has_value(), "[sv-bad-save] " << why);
         CHECK(read.error().code == PC::SaveFailureCode::BadSave);
         CHECK_MESSAGE(read.error().detail.find(why) != std::string::npos, "[sv-bad-save] " << read.error().detail);
-        CHECK_MESSAGE(PC::SaveText(read.error()).find(why) != std::string::npos, "[sv-bad-save-text] " << PC::SaveText(read.error()));
+        CHECK_MESSAGE(PC::SaveText(lines, read.error()).find(why) != std::string::npos, "[sv-bad-save-text] " << PC::SaveText(lines, read.error()));
     };
-    refused(std::string(R"({"version": 4, "carried": [], "stash": [], )") + kRecord + "}", "version is 4 (save-version-too-new; taken: 1 to 3)");
-    refused(std::string(R"({"version": 0, "carried": [], "stash": [], )") + kRecord + "}", "version is 0 (save-version-too-old; taken: 1 to 3)");
+    refused(std::string(R"({"version": 5, "carried": [], "stash": [], )") + kRecord + "}", "version is 5 (save-version-too-new; taken: 1 to 4)");
+    refused(std::string(R"({"version": 0, "carried": [], "stash": [], )") + kRecord + "}", "version is 0 (save-version-too-old; taken: 1 to 4)");
     refused(R"({"version": 1, "carried": [)", "not JSON");
     refused(std::string(R"({"version": 1, "carried": [{"item": "nailer_v2"}], "stash": [], )") + kRecord + "}", "slot");
     refused(std::string(R"({"version": 1, "carried": [{"slot": "primary"}], "stash": [], )") + kRecord + "}", "item");
@@ -209,7 +211,7 @@ TEST_CASE("client: save: the single player's refused entries go to the stash onc
     const std::vector<PW::CarriedItem> now = {{"nailer_v2", "primary", 3, 0}};
     // Settled: the carried list is what the player has; one more game, its deaths added; the stash stays.
     PC::PlayerSave back = save;
-    PC::SettleSoloGame(back, now, 2);
+    PC::SettleSoloGame(back, now, {1, 2});
     CHECK_MESSAGE(back.body.items == now, "[sv-solo-write-back]");
     CHECK_MESSAGE(back.record == (PC::PlayerRecord{3, 3}), "[sv-solo-record] " << back.record.games << " " << back.record.deaths);
     CHECK(back.stash == save.stash);
@@ -221,7 +223,7 @@ TEST_CASE("client: save: a single player's failed round counts a game and its de
     save.stash = {{"nail_ammo", 0, 5}};
     save.record = {2, 1};
     PC::PlayerSave failed = save;
-    PC::FailSoloGame(failed, 1);
+    PC::FailSoloGame(failed, {1, 1});
     CHECK_MESSAGE(failed.record == (PC::PlayerRecord{3, 2}), "[pvp-extract-save-failed] " << failed.record.games << " " << failed.record.deaths);
     failed.record = save.record;
     CHECK_MESSAGE(failed == save, "[pvp-extract-save-failed] nothing else is written");
@@ -259,11 +261,19 @@ PC::PlayerSave EnteredSave() {
     return save;
 }
 
+// The leg of the Match the entry above is received on, in the record.
+constexpr PC::EntryLeg kRaid{2, true};
+
+// What the Match says of that entry's player, settled on leg.
+PW::CarriedOut Settled(std::vector<PW::RefusedEntry> refused, std::vector<PW::CarriedItem> items, const PC::EntryLeg& leg = kRaid) {
+    return PW::CarriedOut{.request = 7, .refused = std::move(refused), .items = std::move(items), .world = leg.world, .counted = leg.counted};
+}
+
 } // namespace
 
 TEST_CASE("client: save: the receipt empties the carried list, stashes the refused entries, counts a game and marks the entry") {
     PC::PlayerSave save = EnteredSave();
-    PC::TakeReceipt(save, 7, Entered(), std::vector<PW::RefusedEntry>{{2, "the item does not go in a slot of kind 'secondary'"}, {9, "none"}});
+    PC::TakeReceipt(save, 7, Entered(), std::vector<PW::RefusedEntry>{{2, "the item does not go in a slot of kind 'secondary'"}, {9, "none"}}, kRaid);
     CHECK_MESSAGE(save.body.items.empty(), "[sv-receipt-empties]");
     const std::vector<PC::StashedItem> stash = {{"nail_ammo", 0, 30}, {"nailer_v2", 12, 0}};
     CHECK_MESSAGE(save.stash == stash, "[sv-receipt-refused-stashed] the refused entry, once; an index outside the list is none");
@@ -271,16 +281,16 @@ TEST_CASE("client: save: the receipt empties the carried list, stashes the refus
     REQUIRE(save.body.match);
     CHECK_MESSAGE(save.body.match->received, "[sv-receipt-entry]");
     PC::PlayerSave other = EnteredSave();
-    PC::TakeReceipt(other, 8, Entered(), {});
+    PC::TakeReceipt(other, 8, Entered(), {}, kRaid);
     CHECK_MESSAGE(!other.body.match->received, "another request's receipt does not mark the entry");
 }
 
 TEST_CASE("client: save: a settled game written back: the carried list is what came out, the deaths added, the entry cleared") {
     PC::PlayerSave save = EnteredSave();
     const std::vector<PW::RefusedEntry> refused{{2, "no"}};
-    PC::TakeReceipt(save, 7, Entered(), refused);
+    PC::TakeReceipt(save, 7, Entered(), refused, kRaid);
     const std::vector<PW::CarriedItem> out = {{"nailer_v2", "primary", 3, 0}};
-    PC::SettleMultiGame(save, true, Entered(), refused, out, 2);
+    PC::SettleMultiGame(save, true, Entered(), Settled(refused, out), 2);
     CHECK_MESSAGE(save.body.items == out, "[sv-settle-write-back]");
     CHECK_MESSAGE(save.record == (PC::PlayerRecord{3, 3}), "[sv-settle-deaths] the game counted at the receipt, the deaths now");
     CHECK_MESSAGE(!save.body.match, "[sv-settle-entry-cleared]");
@@ -291,7 +301,7 @@ TEST_CASE("client: save: a settlement whose receipt was not taken takes its step
     PC::PlayerSave save = EnteredSave();
     const std::vector<PW::RefusedEntry> refused{{2, "no"}};
     const std::vector<PW::CarriedItem> out = {{"nail_ammo", "pocket_1", 0, 12}};
-    PC::SettleMultiGame(save, false, Entered(), refused, out, 1);
+    PC::SettleMultiGame(save, false, Entered(), Settled(refused, out), 1);
     CHECK_MESSAGE(save.body.items == out, "[sv-settle-without-receipt] the result, not the entered list");
     const std::vector<PC::StashedItem> stash = {{"nail_ammo", 0, 30}, {"nailer_v2", 12, 0}};
     CHECK_MESSAGE(save.stash == stash, "[sv-settle-without-receipt] only the refused entry joins the stash");
@@ -299,11 +309,83 @@ TEST_CASE("client: save: a settlement whose receipt was not taken takes its step
     CHECK(!save.body.match);
 }
 
+TEST_CASE("client: save: a game that is not in the record adds no game and no death; the items are written the same") {
+    CHECK_MESSAGE(PC::GameInRecord(true, 2) == (PC::PlayerRecord{1, 2}), "[pvp-res-record-game]");
+    const PC::PlayerRecord none = PC::GameInRecord(false, 2);
+    CHECK_MESSAGE(none == PC::PlayerRecord{}, "[pvp-res-record-game]");
+    const std::vector<PW::RefusedEntry> refused{{2, "no"}};
+    const std::vector<PW::CarriedItem> out = {{"nail_ammo", "pocket_1", 0, 12}};
+    const auto as = [&](const std::string& what, const auto& uncounted, const auto& counted) {
+        CAPTURE(what);
+        PC::PlayerSave one = EnteredSave();
+        PC::PlayerSave other = EnteredSave();
+        uncounted(one);
+        counted(other);
+        CHECK_MESSAGE(one.record == EnteredSave().record, "[pvp-res-record-game] " << one.record.games << ", " << one.record.deaths);
+        CHECK(other.record != EnteredSave().record);
+        other.record = one.record;
+        if (one.body.match) other.body.match->leg = one.body.match->leg;
+        CHECK_MESSAGE(one == other, "[pvp-res-record-game] the rest as of one that is");
+    };
+    const auto both = [&](const std::string& what, const auto& act) {
+        as(what, [&](PC::PlayerSave& save) { act(save, none); }, [&](PC::PlayerSave& save) { act(save, PC::PlayerRecord{1, 2}); });
+    };
+    const auto leg = [](const PC::PlayerRecord& game) { return PC::EntryLeg{2, game.games == 1}; };
+    both("a receipt", [&](PC::PlayerSave& save, const PC::PlayerRecord& game) { PC::TakeReceipt(save, 7, Entered(), refused, leg(game)); });
+    both("a settlement without its receipt",
+         [&](PC::PlayerSave& save, const PC::PlayerRecord& game) { PC::SettleMultiGame(save, false, Entered(), Settled(refused, out, leg(game)), game.deaths); });
+    both("given up once received", [&](PC::PlayerSave& save, const PC::PlayerRecord& game) {
+        PC::TakeReceipt(save, 7, Entered(), refused, leg(game));
+        PC::AbandonEntry(save, 7, game.deaths);
+    });
+    both("a single player's", [&](PC::PlayerSave& save, const PC::PlayerRecord& game) { PC::SettleSoloGame(save, out, game); });
+    both("a single player's that failed", [&](PC::PlayerSave& save, const PC::PlayerRecord& game) { PC::FailSoloGame(save, game); });
+}
+
+// (pvp-save-next-leg declaration 5.2, J11.)
+TEST_CASE("client: save: each leg of a game in the record is a game more, once: at its receipt, or at its settlement when none came") {
+    PC::PlayerSave save = EnteredSave();
+    const PC::PlayerRecord before = save.record;
+    const PC::EntryLeg home{1, false};
+    PC::TakeReceipt(save, 7, Entered(), {}, home);
+    CHECK_MESSAGE((save.record == before && save.body.match->leg == home), "[pvp-next-record] the first leg is not in the record");
+    PC::PlayerSave expected = save;
+    PC::ReachLeg(save, 7, kRaid);
+    expected.record.games += 1;
+    expected.body.match->leg = kRaid;
+    CHECK_MESSAGE(save == expected, "[pvp-next-record] the next one is; the items and the receipt as they were");
+    SUBCASE("the same leg again, or an entry of another request") {
+        PC::ReachLeg(save, 7, kRaid);
+        PC::ReachLeg(save, 8, PC::EntryLeg{3, true});
+        CHECK_MESSAGE(save == expected, "[pvp-next-record] once");
+    }
+    SUBCASE("settled there") {
+        PC::SettleMultiGame(save, true, Entered(), Settled({}, {}), 0);
+        CHECK_MESSAGE(save.record == expected.record, "[pvp-next-record] its receipt was written");
+    }
+    SUBCASE("settled on a later leg whose receipt did not come") {
+        for (const bool counted : {true, false}) {
+            PC::PlayerSave settled = save;
+            PC::SettleMultiGame(settled, true, Entered(), Settled({}, {}, PC::EntryLeg{3, counted}), 0);
+            CHECK_MESSAGE(settled.record.games == expected.record.games + (counted ? 1 : 0), "[pvp-next-record] at the settlement");
+        }
+    }
+    SUBCASE("given up") {
+        PC::AbandonEntry(save, 7, 0);
+        CHECK_MESSAGE(save.record.deaths == before.deaths + 1, "[pvp-next-record-deaths] the leaving counts in the raid");
+    }
+    SUBCASE("given up on a leg not in the record") {
+        PC::ReachLeg(save, 7, PC::EntryLeg{3, false});
+        PC::AbandonLastMatch(save);
+        CHECK_MESSAGE(save.record == expected.record, "[pvp-next-record-deaths] not at home");
+    }
+}
+
 TEST_CASE("client: save: a settlement after the receipt finds a carried list (two Clients on one directory): it goes to the stash, not lost") {
     PC::PlayerSave save = EnteredSave();
-    PC::TakeReceipt(save, 7, Entered(), {});
+    PC::TakeReceipt(save, 7, Entered(), {}, kRaid);
     save.body.items = {{"nail_ammo", "pocket_2", 0, 5}};
-    PC::SettleMultiGame(save, true, Entered(), {}, std::vector<PW::CarriedItem>{}, 0);
+    PC::SettleMultiGame(save, true, Entered(), Settled({}, std::vector<PW::CarriedItem>{}), 0);
     CHECK(save.body.items.empty());
     REQUIRE(!save.stash.empty());
     CHECK_MESSAGE(save.stash.back() == (PC::StashedItem{"nail_ammo", 0, 5}), "[sv-settle-keeps-carried]");
@@ -437,12 +519,12 @@ TEST_CASE("client: save: what games, their receipts and settlements, and giving 
         change(save);
         CHECK_MESSAGE(save.quests == quests, "[qc-save-quests-kept] " << what);
     };
-    kept("a receipt", [&](PC::PlayerSave& save) { PC::TakeReceipt(save, 7, Entered(), refused); });
-    kept("a settlement", [&](PC::PlayerSave& save) { PC::SettleMultiGame(save, true, Entered(), refused, out, 1); });
-    kept("a settlement without its receipt", [&](PC::PlayerSave& save) { PC::SettleMultiGame(save, false, Entered(), refused, out, 1); });
+    kept("a receipt", [&](PC::PlayerSave& save) { PC::TakeReceipt(save, 7, Entered(), refused, kRaid); });
+    kept("a settlement", [&](PC::PlayerSave& save) { PC::SettleMultiGame(save, true, Entered(), Settled(refused, out), 1); });
+    kept("a settlement without its receipt", [&](PC::PlayerSave& save) { PC::SettleMultiGame(save, false, Entered(), Settled(refused, out), 1); });
     kept("given up", [&](PC::PlayerSave& save) { PC::AbandonEntry(save, 7, 1); });
-    kept("a single player's game", [&](PC::PlayerSave& save) { PC::SettleSoloGame(save, out, 1); });
-    kept("a failed one", [&](PC::PlayerSave& save) { PC::FailSoloGame(save, 1); });
+    kept("a single player's game", [&](PC::PlayerSave& save) { PC::SettleSoloGame(save, out, {1, 1}); });
+    kept("a failed one", [&](PC::PlayerSave& save) { PC::FailSoloGame(save, {1, 1}); });
 }
 
 TEST_CASE("client: save: a refused item goes to the stash whole by its pre-order number; a refused content leaves its container in carried") {
@@ -470,34 +552,34 @@ TEST_CASE("client: save: a refused item goes to the stash whole by its pre-order
     // The Match's receipt and settlement read the numbers the same way.
     PC::PlayerSave multi;
     multi.body.items = PackedEntered();
-    PC::TakeReceipt(multi, 7, PackedEntered(), std::vector<PW::RefusedEntry>{{3, "no"}});
+    PC::TakeReceipt(multi, 7, PackedEntered(), std::vector<PW::RefusedEntry>{{3, "no"}}, kRaid);
     CHECK(multi.body.items.empty());
     CHECK_MESSAGE(multi.stash == (std::vector<PC::StashedItem>{{"nail_ammo", 0, 5}}), "[pvp-i4d-refused-index-flat] the receipt");
     // A settlement whose receipt was lost: the refused content goes to the stash by the same number; the carried list
     // is the tree carried out.
     PC::PlayerSave settled;
     settled.body.items = PackedEntered();
-    PC::SettleMultiGame(settled, false, PackedEntered(), std::vector<PW::RefusedEntry>{{3, "no"}}, kept, 0);
+    PC::SettleMultiGame(settled, false, PackedEntered(), Settled(std::vector<PW::RefusedEntry>{{3, "no"}}, kept), 0);
     CHECK_MESSAGE(settled.stash == (std::vector<PC::StashedItem>{{"nail_ammo", 0, 5}}), "[pvp-i4d-refused-index-flat] the settlement");
     CHECK(settled.body.items == kept);
     // A single player's game keeps the tree as it came out.
     PC::PlayerSave solo;
-    PC::SettleSoloGame(solo, PackedEntered(), 0);
+    PC::SettleSoloGame(solo, PackedEntered(), {1, 0});
     CHECK_MESSAGE(solo.body.items == PackedEntered(), "[pvp-i4d-solo-write-back]");
 }
 
 TEST_CASE("client: save: a death, a game given up and a new game begun leave the stash as it was") {
     PC::PlayerSave start = EnteredSave();
     start.stash = {{"nail_ammo", 0, 30}, {"nailer_v2", 5, 0}};
-    PC::TakeReceipt(start, 7, Entered(), {});
+    PC::TakeReceipt(start, 7, Entered(), {}, kRaid);
     const auto kept = [&](const std::string& what, const auto& change) {
         PC::PlayerSave save = start;
         change(save);
         CHECK_MESSAGE(save.stash == start.stash, "[pvp-mark-stash-untouched] " << what);
         CHECK_MESSAGE(save.record.deaths == start.record.deaths + 1, "[pvp-mark-stash-untouched] one more death: " << what);
     };
-    kept("a multiplayer game's death", [&](PC::PlayerSave& save) { PC::SettleMultiGame(save, true, Entered(), {}, std::vector<PW::CarriedItem>{}, 1); });
-    kept("a single player's", [&](PC::PlayerSave& save) { PC::FailSoloGame(save, 1); });
+    kept("a multiplayer game's death", [&](PC::PlayerSave& save) { PC::SettleMultiGame(save, true, Entered(), Settled({}, std::vector<PW::CarriedItem>{}), 1); });
+    kept("a single player's", [&](PC::PlayerSave& save) { PC::FailSoloGame(save, {1, 1}); });
     kept("given up", [&](PC::PlayerSave& save) { PC::AbandonEntry(save, 7, 0); });
     kept("a new game begun", [&](PC::PlayerSave& save) { PC::AbandonLastMatch(save); });
 }
@@ -561,10 +643,36 @@ TEST_CASE("client: save: the file is written as before the body had its match, a
         save.body.match->received = true;
         text = start + items + rest + entry("true") + "}";
     }
+    SUBCASE("received on a leg (pvp-save-next-leg declaration 5.4)") {
+        save.body.match = match;
+        save.body.match->received = true;
+        save.body.match->leg = PC::EntryLeg{4294967295U, false};  // the highest there is
+        save.quests = {{"nails", true}};
+        text = R"({"version":4,"carried":[)" + rest + entry(R"(true,"leg":{"world":4294967295,"counted":false})") + R"(,"quests":[{"id":"nails","done":true}]})";
+    }
     SaveDirectory directory;
     REQUIRE(PC::WriteSave(directory.Save(), save).has_value());
-    CHECK_MESSAGE(directory.Text() == text, "[pvp-mark-file-same] " << directory.Text());
+    CHECK_MESSAGE(directory.Text() == text, "[pvp-mark-file-same] [pvp-next-file] " << directory.Text());
     const auto read = PC::ReadSave(directory.Save());
     REQUIRE(read.has_value());
     CHECK_MESSAGE(*read == save, "[pvp-mark-file-same] reads back");
+}
+
+TEST_CASE("client: save: an entry's leg that is not whole, or in a version from before it, does not read") {
+    SaveDirectory directory;
+    const auto refused = [&](const std::string& version, const std::string& leg, const std::string& why) {
+        CAPTURE(leg);
+        directory.Write(R"({"version": )" + version + R"(, "carried": [], "stash": [], "record": {"games": 0, "deaths": 0}, "entry": {"request": "7", "match": "9", "user": "1",)" +
+                        R"( "where": {"address": "127.0.0.1:40000"}, "received": true, "leg": )" + leg + "}}");
+        const auto read = PC::ReadSave(directory.Save());
+        REQUIRE_FALSE_MESSAGE(read.has_value(), "[pvp-next-file]");
+        CHECK_MESSAGE(read.error().detail.find(why) != std::string::npos, "[pvp-next-file] " << read.error().detail);
+    };
+    refused("3", R"({"world": 2, "counted": true})", "entry.leg in a version 3 save");
+    refused("4", R"({"counted": true})", "world");
+    refused("4", R"({"world": 2})", "counted");
+    refused("4", R"({"world": "2", "counted": true})", "entry.leg.world");
+    refused("4", R"({"world": 4294967296, "counted": true})", "entry.leg.world");
+    refused("4", R"({"world": 2, "counted": 1})", "entry.leg.counted");
+    refused("4", "2", "entry.leg");
 }

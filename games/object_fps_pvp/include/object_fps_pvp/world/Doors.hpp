@@ -2,13 +2,14 @@
 
 // The doors (interact-door declaration section 3): the first kind of interaction target. A door is a scene object
 // (world/Scene.hpp; its data in the scene file, not the map): both ends put it before the first frame with its shape and
-// its first state. Only its state is decision data (DoorState: the Match changes it, a Client is sent it and predicts
-// with it); its pose (Transform) follows from the state every step (PoseDoors), so the walls a body moves against and a
-// shot meets are the door as it stands at that step, and the core's Systems need no change.
+// its first state. Only its state is decision data (OnOffState, world/OnOff.hpp: open is on; the Match changes it, a Client
+// is sent it and predicts with it); its pose (Transform) follows from the state every step (PoseDoors), so the walls a body
+// moves against and a shot meets are the door as it stands at that step, and the core's Systems need no change.
 //
-//   FixedUpdate/First      PoseDoors      both ends: each door's Transform from its DoorState (none: as it was)
-//   FixedUpdate/PostUpdate OperateDoors   the authority, after JudgeInteractions: a door Interacted with turns, unless
-//                                         its new pose would meet a living player's body
+//   FixedUpdate/First      PoseDoors      both ends: each door's Transform from its OnOffState (none: as it was)
+//   FixedUpdate/PostUpdate HoldDoors      the authority, before SettleOnOff: a door whose other pose would meet a living
+//                                         player's body is held back, so one asked to be open or shut waits, and turns
+//                                         once nobody is in the way
 
 #include "object_fps_pvp/world/SceneKinds.hpp"
 
@@ -18,16 +19,7 @@
 #include "engine/physics_3d/Shapes.hpp"
 #include "engine/transform/Transform.hpp"
 
-#include <cstdint>
-
 namespace object_fps_pvp::world {
-
-// Open (1) or shut (0). Decision data, replicated (Codec 1).
-struct DoorState final {
-    std::uint8_t open = 0;
-    friend bool operator==(const DoorState&, const DoorState&) = default;
-};
-void HashValue(K::Hasher&, const DoorState&);
 
 // What the scene says of a door: its leaf, standing on the floor at the hinge when shut, runs `width` from the hinge to
 // the right of a body facing `yaw` (PlayerBody's yaw), `height` up and `thickness` across (centred on that line);

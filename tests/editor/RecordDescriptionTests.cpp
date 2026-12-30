@@ -384,6 +384,21 @@ TEST_CASE("records: a new thing starts with the first case, as many as a list mu
     // Two that may not be the same would both start as the one.
     Field slots = FieldAt(description.FindRecord("items")->fields, "container");
     CHECK(StartValue(slots, {}).has_value());
+    // One more has the next name none has.
+    const std::string start = *StartValue(slots.fields.front(), {});
+    const auto next = [&](const std::string& names) {
+        const auto rows = Need(Json::Parse(names));
+        const auto row = Need(Json::Parse(*StartRow(slots, rows.Root(), start)));
+        return std::string(*row.Root().AsObject()->Find("name")->AsString());
+    };
+    CHECK(StartRow(slots, {}, start) == start);
+    for (const auto& [names, name] : std::vector<std::pair<std::string, std::string>>{
+             {"[]", "slot_1"}, {R"([{"name": "slot_1"}])", "slot_2"}, {R"([{"name": "pack_18"}])", "pack_19"}, {R"([{"name": "pack_99"}])", "pack_100"},
+             {R"([{"name": "slot_1"}, {"name": "back"}])", "slot_2"}, {R"([{"name": "a_3"}, {"name": "a_1"}, {"name": "a_2"}])", "a_4"}, {R"([{"name": "9"}])", "10"},
+             {R"([{"name": "a_09"}])", "a_10"}, {R"([3, {"name": 4}])", "slot_1"}}) {
+        CAPTURE(names);
+        CHECK(next(names) == name);
+    }
     slots.min = 2;
     CHECK_FALSE(StartValue(slots, {}).has_value());
     Field much;
@@ -397,6 +412,49 @@ TEST_CASE("records: a new thing starts with the first case, as many as a list mu
     Field mark;
     mark.type = FieldType::Mark;
     CHECK(StartValue(mark, {}) == "true");
+}
+
+TEST_CASE("records: a thing made another case has that one's fields and keeps what is no case's") {
+    const Description description = Example();
+    const Content content(description);
+    const Field& entries = FieldAt(FieldAt(description.FindRecord("loot_tables")->fields, "pools").fields.front().fields, "entries").fields.front();
+    const auto made = [&](const std::string& entry, const std::size_t to, const ListIds& lists) {
+        return AsCase(entries, Need(Json::Parse(entry)).Root(), entries.cases[to], lists, content.At());
+    };
+    const std::string item = R"({"weight": 60, "item": "nails", "count": [10, 40], "later": 1.50})";
+    CHECK(made(item, 1, content.lists) == R"({"weight":60,"later":1.50,"table":")" + content.lists.at("loot_tables").front() + "\"}");
+    CHECK(made(item, 2, content.lists) == R"({"weight":60,"later":1.50,"nothing":true})");
+    CHECK_FALSE(made(item, 1, {}).has_value()); // no table to name
+    ListIds nailer = content.lists;
+    nailer["items"] = {"nailer"};
+    CHECK(made(R"({"weight": 5, "nothing": true})", 0, nailer) == R"({"weight":5,"item":"nailer","rounds":[0,0]})");
+    CHECK(made("5", 2, content.lists) == R"({"nothing":true})");
+}
+
+TEST_CASE("records: what depends on a member goes, comes or stays with it") {
+    const Description description = Example();
+    const Content content(description);
+    const std::vector<Field>& fields = FieldAt(FieldAt(description.FindRecord("loot_tables")->fields, "pools").fields.front().fields, "entries").fields.front().cases[0].fields;
+    const auto then = [&](const std::string& field, const std::string& entry, const std::string& member = "item") {
+        return Following(FieldAt(fields, field), *Need(Json::Parse(entry)).Root().AsObject(), member, content.lists, content.At());
+    };
+    CHECK(then("count", R"({"item": "nailer", "count": [1, 2]})") == "null");
+    CHECK_FALSE(then("rounds", R"({"item": "nailer", "rounds": [3, 4]})").has_value());
+    CHECK(then("rounds", R"({"item": "nailer"})") == "[0,0]");
+    CHECK_FALSE(then("count", R"({"item": "nailer"})").has_value());
+    CHECK_FALSE(then("count", R"({"item": "gone", "count": [1, 2]})").has_value()); // whether it belongs is not known
+    CHECK_FALSE(then("count", R"({"item": "nailer", "count": [1, 2]})", "weight").has_value());
+    CHECK_FALSE(then("item", R"({"item": "nailer"})").has_value());
+    CHECK(then("count", R"({"count": [1, 2]})") == "null");
+    const auto mayBe = [&](const std::string& field, const std::string& entry) {
+        return MayBeIn(FieldAt(fields, field), *Need(Json::Parse(entry)).Root().AsObject(), content.At());
+    };
+    CHECK(mayBe("rounds", R"({"item": "nailer"})"));
+    CHECK_FALSE(mayBe("count", R"({"item": "nailer"})"));
+    CHECK(mayBe("count", R"({"item": "gone"})"));
+    Field optional = FieldAt(fields, "rounds");
+    optional.optional = true;
+    CHECK_FALSE(Following(optional, *Need(Json::Parse(R"({"item": "nailer"})")).Root().AsObject(), "item", content.lists, content.At()).has_value());
 }
 
 TEST_CASE("records: what depends on another does so wherever the two are written") {

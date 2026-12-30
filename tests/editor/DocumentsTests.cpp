@@ -59,6 +59,13 @@ struct DataGame final {
     [[nodiscard]] std::string Text(const std::string& path) const { return ReadFile(example.root / "content" / path); }
     [[nodiscard]] bool Has(const std::string& path) const { return fs::exists(example.root / "content" / path); }
     [[nodiscard]] bool HasDraft(const std::string& path) const { return Need(Kept().Read(KeptKind::Draft, path)).has_value(); }
+    // A save with that plan; not while one goes on.
+    [[nodiscard]] bool Begin(Session& session, const PendingSave::Plan plan, const PendingSave::Ask& ask) const {
+        if (session.save->Going()) return false;
+        session.save.emplace(std::make_shared<const Project>(Need(OpenProject(Utf8(example.root)))), Kept(), plan);
+        Savable* const part = &session.documents;
+        return session.save->Begin({&part, 1}, ask, {}).has_value();
+    }
     // Every file of the content and what it says.
     [[nodiscard]] std::map<std::string, std::string> All() const {
         std::map<std::string, std::string> all;
@@ -141,6 +148,35 @@ TEST_CASE("a field is set where a problem names it, whatever is written there, a
     CHECK(open.Set("items/nails/item.json", "stack", "null").has_value());
 }
 
+TEST_CASE("what is typed is one step back however often it changed, and none when it is given up") {
+    const DataGame project("documents-drag");
+    Session session = project.Open();
+    Documents& open = session.documents;
+    const auto crate = [&] { return Need(open.Find("loot_tables", "crate")).content->Text(); };
+    const std::string before = crate();
+    CHECK_FALSE(open.BeginDrag("loot/gone.json").has_value());
+    CHECK_FALSE(open.IsDragged());
+    REQUIRE(open.BeginDrag(kCrate).has_value());
+    REQUIRE(open.Set(kCrate, "pools[0].rolls", "[1, 4]").has_value());
+    CHECK(open.Unkept() == Said{kCrate});
+    REQUIRE(open.Set(kCrate, "pools[0].rolls", "[1, 40]").has_value());
+    open.EndDrag();
+    CHECK_FALSE(open.IsDragged());
+    const std::string after = crate();
+    CHECK(open.Undo(kCrate));
+    CHECK(crate() == before);
+    CHECK_FALSE(open.CanUndo(kCrate));
+    CHECK(open.Redo(kCrate));
+    CHECK(crate() == after);
+    REQUIRE(open.BeginDrag(kCrate).has_value());
+    REQUIRE(open.Set(kCrate, "pools[0].rolls", "[1, 5]").has_value());
+    open.CancelDrag();
+    CHECK(crate() == after);
+    CHECK(open.OnDisk().EntryAt(kCrate)->content->Text() == before);
+    open.CancelDrag(); // of nothing
+    open.EndDrag();
+}
+
 TEST_CASE("chances are those asked for, also after a step back, and what is taken out gives back what it took") {
     const DataGame project("documents-chances");
     Session session = project.Open();
@@ -168,8 +204,8 @@ TEST_CASE("chances are those asked for, also after a step back, and what is take
     REQUIRE(open.Undo(kCrate));
     REQUIRE(open.RemoveRow(kCrate, kEntries + "[4]").has_value());
     CHECK(Need(open.Find("loot_tables", "crate")).content->Text() == before);
-    REQUIRE(open.RemoveRow(kCrate, kEntries + "[0]", 2).has_value());
-    CheckNear(ChancesIn(open, kCrate), {0.15, 0.65, 0.2});
+    REQUIRE(open.RemoveRow(kCrate, kEntries + "[0]").has_value());
+    CheckNear(ChancesIn(open, kCrate), {0.375, 0.125, 0.5});
 
     // One alone has all of it; the last of them goes as any row does.
     CheckNear(ChancesIn(open, kKit), {1.0});
@@ -188,7 +224,7 @@ TEST_CASE("chances are those asked for, also after a step back, and what is take
         CHECK_FALSE(open.SetChance(kCrate, kEntries + row, 0.5).has_value());
         CHECK_FALSE(open.RemoveRow(kCrate, kEntries + row).has_value());
     }
-    CHECK_FALSE(open.RemoveRow(kCrate, kEntries + "[0]", 9).has_value());
+    CHECK_FALSE(open.SetChance(kCrate, kEntries + "[0]", 0.5, 9).has_value());
     CHECK_FALSE(open.SetChance(kSmith, "offers[0]", 0.5).has_value());
     CHECK_FALSE(open.ChancesOf("loot/gone.json", kEntries).has_value());
     CHECK_FALSE(open.ChancesOf(kCrate, "nothing").has_value());
@@ -211,6 +247,9 @@ TEST_CASE("a row is added to a list that is not there, as a new one starts or as
     CHECK(Need(open.AddRow(nails, "container")) == "container[0]");
     CHECK(Need(open.AddRow(nails, "container", R"({"name": "two", "kind": "pack"})")) == "container[1]");
     CHECK(Need(open.Find("items", "nails")).content->Text().find(R"("container":[{"name":"slot_1","kind":"pack"},{"name":"two","kind":"pack"}])") != std::string::npos);
+    REQUIRE(open.AddRow(nails, "container").has_value());
+    CHECK(Need(open.Find("items", "nails")).content->Text().find(R"({"name":"two","kind":"pack"},{"name":"slot_2","kind":"pack"}])") != std::string::npos);
+    CHECK(open.Undo(nails));
     CHECK(open.Undo(nails));
     CHECK(open.Undo(nails));
     CHECK(Need(open.Find("items", "nails")).content->Text().find("container") == std::string::npos);
@@ -254,6 +293,140 @@ TEST_CASE("a copy is a step of its index: taken back it is gone from the game to
     REQUIRE(open.Undo(kLoot));
     CHECK(Save(session).at(kInn).why == Phrase{"save.removed", {}});
     CHECK(project.All() == before);
+}
+
+TEST_CASE("one that is removed goes with the next save, file and registration; until then and after it Undo brings it back as it was") {
+    const DataGame project("documents-remove");
+    const auto before = [&] {
+        Session session = project.Open();
+        REQUIRE(Copied(session, "loot_tables", "crate", "barn") == "loot/barn.json");
+        REQUIRE(Save(session).at("loot/barn.json").state == SaveState::Saved);
+        REQUIRE(Copied(session, "loot_tables", "crate", "inn") == kInn);
+        REQUIRE(Save(session).at(kInn).state == SaveState::Saved);
+        return project.All();
+    }();
+    // The editor was closed since: no step leads back to where they were not.
+    Session session = project.Open();
+    Documents& open = session.documents;
+    REQUIRE(open.Set("loot/barn.json", kEntries + "[0].weight", "7").has_value());
+    const std::string mine = Need(open.Find("loot_tables", "barn")).content->Text();
+    REQUIRE(open.Remove(Need(open.Find("loot_tables", "barn"))).has_value());
+    CHECK(Tables(open) == Said{"kit", "crate", "inn"}); // not the last of them
+    CHECK(open.Unkept() == Said{kLoot});
+    CHECK(project.All() == before);
+    REQUIRE(open.Undo(kLoot));
+    CHECK(Tables(open) == Said{"kit", "crate", "barn", "inn"});
+    CHECK(Need(open.Find("loot_tables", "barn")).content->Text() == mine);
+    REQUIRE(open.Redo(kLoot));
+
+    auto ended = Save(session);
+    CHECK(ended.at("loot/barn.json").why == Phrase{"save.removed", {}});
+    CHECK(ended.at(kLoot).state == SaveState::Saved);
+    CHECK_FALSE(project.Has("loot/barn.json"));
+    CHECK(project.Has(kInn));
+    CHECK(project.Text("asset_catalog.json").find("example.loot.barn") == std::string::npos);
+    CHECK(project.Text("asset_catalog.json").find("example.loot.inn") != std::string::npos);
+    CHECK(open.Unkept().empty());
+    CHECK(open.Drafted().empty());
+
+    REQUIRE(open.Undo(kLoot));
+    CHECK(Save(session).at("loot/barn.json").state == SaveState::Saved);
+    CHECK(Need(project.Open().documents.Find("loot_tables", "barn")).content->Text() == mine);
+    CHECK(project.Text("asset_catalog.json").find("example.loot.barn") != std::string::npos);
+}
+
+TEST_CASE("each step of an index has the record it is about as it was then, also where another has had its id since") {
+    const DataGame project("documents-remove-again");
+    Session session = project.Open();
+    Documents& open = session.documents;
+    const auto text = [&] { return Need(open.Find("loot_tables", "inn")).content->Text(); };
+    for (const bool isSaved : {false, true}) {
+        CAPTURE(isSaved);
+        REQUIRE(Copied(session, "loot_tables", "crate", "inn") == kInn);
+        REQUIRE(open.Set(kInn, kEntries + "[0].weight", "7").has_value());
+        const std::string first = text();
+        if (isSaved) REQUIRE(Save(session).at(kInn).state == SaveState::Saved);
+        REQUIRE(open.Remove(Need(open.Find("loot_tables", "inn"))).has_value());
+        if (isSaved) REQUIRE(Save(session).at(kInn).state == SaveState::Saved);
+        REQUIRE(Copied(session, "loot_tables", "kit", "inn") == kInn);
+        const std::string second = text();
+        if (isSaved) REQUIRE(Save(session).at(kInn).state == SaveState::Saved);
+        REQUIRE(open.Undo(kLoot));
+        CHECK_FALSE(open.Find("loot_tables", "inn").has_value());
+        REQUIRE(open.Undo(kLoot));
+        CHECK(text() == first);
+        CHECK(open.CanUndo(kInn));
+        CHECK(Save(session).at(kInn).state == SaveState::Saved);
+        CHECK(Need(project.Open().documents.Find("loot_tables", "inn")).content->Text() == first);
+        REQUIRE(open.Redo(kLoot));
+        REQUIRE(open.Redo(kLoot));
+        CHECK(text() == second);
+        CHECK(Save(session).at(kInn).state == SaveState::Saved);
+        CHECK(Need(project.Open().documents.Find("loot_tables", "inn")).content->Text() == second);
+        REQUIRE(open.Remove(Need(open.Find("loot_tables", "inn"))).has_value());
+        Save(session);
+    }
+    // The draft of the one is none of the other's, changed since it was made or not.
+    for (const bool isChanged : {true, false}) {
+        CAPTURE(isChanged);
+        REQUIRE(Copied(session, "loot_tables", "crate", "inn") == kInn);
+        if (isChanged) REQUIRE(open.Set(kInn, kEntries + "[0].weight", "7").has_value());
+        REQUIRE(open.Remove(Need(open.Find("loot_tables", "inn"))).has_value());
+        REQUIRE(Copied(session, "loot_tables", "crate", "inn") == kInn);
+        REQUIRE(open.Set(kInn, kEntries + "[0].item", "\"gone\"").has_value());
+        REQUIRE(Save(session).at(kInn).state == SaveState::Draft);
+        CHECK(open.Unkept().empty());
+        REQUIRE(open.Undo(kLoot));
+        REQUIRE(open.Undo(kLoot));
+        CHECK(open.Unkept() == Said{kInn, kLoot});
+        REQUIRE(open.Remove(Need(open.Find("loot_tables", "inn"))).has_value());
+        Save(session);
+    }
+}
+
+TEST_CASE("one that is used, or of a kind that takes no new ones, is not removed") {
+    const DataGame project("documents-remove-used");
+    Session session = project.Open();
+    Documents& open = session.documents;
+    CHECK_FALSE(open.Remove(Need(open.Find("loot_tables", "kit"))).has_value());
+    CHECK_FALSE(open.Remove(Need(open.Find("loot_tables", "crate"))).has_value()); // by a map alone
+    project.example.Change("scenes/town.json", R"("table": "crate")", R"("table": "kit")");
+    Session again = project.Open();
+    CHECK(again.documents.Remove(Need(again.documents.Find("loot_tables", "crate"))).has_value());
+    const auto smith = again.documents.Remove(Need(again.documents.Find("merchants", "smith")));
+    REQUIRE_FALSE(smith.has_value());
+    CHECK(smith.error().detail.find("merchants") != std::string::npos);
+    CHECK(open.IsUntouched());
+    CHECK(again.documents.Unkept() == Said{kLoot});
+}
+
+TEST_CASE("an id that was mistyped and saved is put right: a copy under the right one, and the wrong one removed") {
+    const DataGame project("documents-mistyped");
+    {
+        Session session = project.Open();
+        const std::string path = Copied(session, "items", "nails", "scarp");
+        REQUIRE(session.documents.Set(path, "name.text", "\"鉄くず\"").has_value());
+        REQUIRE(Save(session).at(path).state == SaveState::Saved);
+    }
+    Session session = project.Open();
+    const std::string path = Copied(session, "items", "scarp", "scrap");
+    REQUIRE(session.documents.Remove(Need(session.documents.Find("items", "scarp"))).has_value());
+    Save(session);
+    CHECK_FALSE(project.Has("items/scarp/item.json"));
+    CHECK(project.Text("items/items.json").find("scarp") == std::string::npos);
+    CHECK(project.Text("asset_catalog.json").find("scarp") == std::string::npos);
+    CHECK(project.Text(path).find("鉄くず") != std::string::npos);
+    CHECK(project.Text(path).find("scarp") == std::string::npos);
+    CHECK(project.Text("asset_catalog.json").find(path) != std::string::npos);
+    // Nothing but the removal had it open, and its file is gone.
+    REQUIRE(session.documents.Undo("items/items.json"));
+    CHECK(Need(session.documents.Find("items", "scarp")).content->Text().find("鉄くず") != std::string::npos);
+    // Removed with nothing put in before it.
+    Session again = project.Open();
+    REQUIRE(again.documents.Remove(Need(again.documents.Find("items", "scrap"))).has_value());
+    CHECK(again.documents.LastIn("items/items.json").empty());
+    REQUIRE(again.documents.Undo("items/items.json"));
+    CHECK(again.documents.LastIn("items/items.json").empty());
 }
 
 TEST_CASE("a copy has its own id and lines, and is refused where there is one") {
@@ -314,7 +487,7 @@ TEST_CASE("an index that a save puts in another order is still the editor's own"
         if (!isOpen) session = project.Open();
         // Now the crate has the inn's table, which is to be read before it.
         REQUIRE(session.documents.Set(kCrate, kEntries + "[1].table", "\"inn\"").has_value());
-        REQUIRE(session.documents.Save(&PlanSave, session.ask, {}).has_value());
+        REQUIRE(project.Begin(session, &PlanSave, session.ask));
         if (!isOpen) Copied(session, "loot_tables", "crate", "barn"); // while the game is asked
         while (session.Waiting()) session.Poll({});
         REQUIRE(project.Text(kLoot).find("inn.json") < project.Text(kLoot).find("crate.json"));
@@ -379,7 +552,7 @@ TEST_CASE("a save whose drafts could not all be written is begun again") {
     REQUIRE(open.Set(kNailer, "rules.shot_damage", "20").has_value());
     const fs::path inTheWay = project.example.root / fs::path(project.Kept().PathOf(KeptKind::Draft, "weapons"));
     WriteFile(inTheWay, "a file where a folder is to be");
-    CHECK_FALSE(open.Save(&PlanSave, session.ask, {}).has_value());
+    CHECK_FALSE(project.Begin(session, &PlanSave, session.ask));
     REQUIRE(project.HasDraft(kCrate));
     // Taken back here, the draft of it is still to go.
     REQUIRE(open.Undo(kCrate));
@@ -389,6 +562,13 @@ TEST_CASE("a save whose drafts could not all be written is begun again") {
     const auto ended = Save(session);
     CHECK(ended.at(kCrate).state == SaveState::Draft);
     CHECK(ended.at(kNailer).state == SaveState::Saved);
+    // What is typed after that is in no draft yet.
+    CHECK(open.Unkept().empty());
+    REQUIRE(open.BeginDrag(kCrate).has_value());
+    REQUIRE(open.Set(kCrate, "pools[0].rolls", "[9, 2]").has_value());
+    CHECK(open.Unkept() == Said{kCrate});
+    open.CancelDrag();
+    CHECK(open.Unkept().empty());
 }
 
 TEST_CASE("an index that was written once of its two times is finished by the next save") {
@@ -399,16 +579,17 @@ TEST_CASE("an index that was written once of its two times is finished by the ne
     // One out and another in: first both are there, then the one goes.
     REQUIRE(session.documents.Undo(kLoot));
     Copied(session, "loot_tables", "crate", "barn");
-    REQUIRE(session.documents.Save([](const auto& game, const auto& workspace, const auto& requests, const auto& ask) {
+    REQUIRE(project.Begin(session, [](const auto& game, const auto& workspace, const auto& requests, const auto& ask) {
         SavePlan plan = PlanSave(game, workspace, requests, ask);
         const auto once = std::ranges::find(plan.writes, kLoot, &SavePlan::Write::path);
         REQUIRE(once != plan.writes.end());
         plan.writes.insert(std::next(once), SavePlan::Write{"asset_catalog.json/none", "no folder"});
         return plan;
-    }, session.ask, {}).has_value());
+    }, session.ask));
     while (session.Waiting()) session.Poll({});
     CHECK(project.Text(kLoot).find("inn.json") != std::string::npos);
     CHECK(project.Text(kLoot).find("barn.json") != std::string::npos);
+    session.save.emplace(std::make_shared<const Project>(Need(OpenProject(Utf8(project.example.root)))), project.Kept(), &PlanSave);
     CHECK(Save(session).at(kLoot).state == SaveState::Saved);
     CHECK(project.Text(kLoot).find("inn.json") == std::string::npos);
     CHECK_FALSE(project.Has(kInn));
@@ -471,7 +652,7 @@ private:
     }
     bool Begin(const PendingSave::Plan plan, const PendingSave::Ask& ask) {
         session_.saved.reset();
-        return session_.documents.Save(plan, ask, {}).has_value();
+        return project_.Begin(session_, plan, ask);
     }
     bool End() {
         while (session_.Waiting()) session_.Poll({});
@@ -620,6 +801,10 @@ TEST_CASE("the command line does what the window does, and says how it ended") {
     CHECK(run({"data.set", "loot_tables", "barn", kEntries + "[1].table", "\"gone\""}, taken) == 5);
     CHECK(run({"data.copy", "loot_tables", "kit", "den"}, taken) == 0);
     CHECK(project.Has("loot/den.json"));
+    CHECK(run({"data.remove", "loot_tables", "den"}, taken) == 0);
+    CHECK(said.find("removed loot/den.json\n") != std::string::npos);
+    CHECK_FALSE(project.Has("loot/den.json"));
+    CHECK(run({"data.remove", "loot_tables", "kit"}, taken) == 4);
     CHECK_FALSE(project.Has("loot/barn.json"));
     // What it says already is still not in the game; a save is about everything.
     CHECK(run({"data.set", "loot_tables", "inn", kEntries + "[1].table", "\"gone\""}, taken) == 5);

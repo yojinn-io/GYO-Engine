@@ -1,7 +1,7 @@
 #pragma once
 
 // A player searching a holder that is no player (inventory-i4-search declaration section 4): a container lying on the
-// ground, a corpse (inventory-i4-corpse-search declaration 4.1) or a loot chest (loot-tables declaration 2.4). E at it (Interacted) starts the search; the holder's items are revealed to that player one by one, by the
+// ground, a corpse (inventory-i4-corpse-search declaration 4.1) or a loot chest (loot-tables declaration 2.4). E at it (its "search", world/Bindings.hpp) starts the search; the holder's items are revealed to that player one by one, by the
 // search rules (GameRules' tables.search: how long each takes, in which order); only what is revealed to a player is
 // sent to its connection (ShowPlayers), and only that can it take (MoveItems). The state is the searcher's own:
 // Searching (what it searches, when the next item is revealed) and Revealed (what has been revealed to it, under which
@@ -121,7 +121,7 @@ template <class Held, class Items, class Stacks>
 
 // The items of a holder no player holds (its tree), in the order a search reveals them (sim::SearchOrder::Slots): the
 // item in each place, the places in ItemTree::Places' order -- the holder's own slots, then its containers in
-// pre-order.
+// pre-order; last what is inside the containers that are shut there (ItemTree::ShutAway: a pack not worn).
 [[nodiscard]] std::vector<K::EntityId> SearchOrderOf(const GameRules& rules, const ItemTree& tree);
 
 // The wire form of the search (sent to the player's own connection only).

@@ -37,6 +37,9 @@ namespace N = GYO::Engine::Net;
 namespace Ui = GYO::Engine::Ui;
 namespace WT = GYO::Engine::WorldTime;
 
+using present::Tell;
+using present::UiLine;
+
 namespace {
 
 struct ResumeActionsSystem final {
@@ -55,8 +58,7 @@ struct ResumeFlow final {
     static constexpr bool kInSummary = false;
     ResumeState state;
     EntryCarried carried;
-    std::uint64_t deaths = 0;
-    std::uint64_t deathSeen = 0;
+    MultiDeaths deaths;
     std::uint64_t room = 0;
     std::string savePath;
     world::ReconnectSeconds seconds;
@@ -72,15 +74,17 @@ struct ResumeFlow final {
 
 // The page's two lines: the attempts so far, and what the last one was told (empty: nothing yet). A line of its own, as
 // the reason alone may fill the box.
-std::string AttemptsText(const ResumeFlow& flow) { return "対戦に戻ろうとしています（" + std::to_string(flow.state.attempts) + " 回目）"; }
-void ShowStatus(const ResumeFlow& flow, Ui::UiBindings& bindings) {
-    bindings.Set("status", AttemptsText(flow));
+std::string AttemptsText(const present::UiLines& lines, const ResumeFlow& flow) {
+    return Tell(lines, UiLine::ResumeAttempts, {{"attempts", std::to_string(flow.state.attempts)}});
+}
+void ShowStatus(const present::UiLines& lines, const ResumeFlow& flow, Ui::UiBindings& bindings) {
+    bindings.Set("status", AttemptsText(lines, flow));
     bindings.Set("reason", flow.said);
 }
 
 // The game is over for this Client (EndResume: the entry cleared, the leaving counted, before the screen is left).
-ScreenChange End(const ResumeFlow& flow, std::string why) {
-    return EndResume(flow.savePath, flow.carried.inSave ? std::optional(flow.carried.request) : std::nullopt, flow.deaths, flow.state.atStart, flow.afterStart, std::move(why));
+ScreenChange End(const present::UiLines& lines, const ResumeFlow& flow, std::string why) {
+    return EndResume(lines, flow.savePath, flow.carried, flow.deaths.Recorded(), flow.state.atStart, flow.afterStart, std::move(why));
 }
 
 // An attempt: the game, connected to target as the entry's user, with the entry's request and list (ScreenChange::entry:
@@ -93,29 +97,30 @@ ScreenChange Attempt(const ResumeFlow& flow, N::NetConnectTarget target, const s
     std::optional<EntryCarried> entry;
     if (flow.carried.inSave) entry = flow.carried;
     return ScreenChange{.screen = Screen::MultiGame, .connect = std::move(target), .room = flow.room, .entry = std::move(entry),
-                        .deaths = flow.deaths, .deathSeen = flow.deathSeen, .resume = std::move(resume)};
+                        .deaths = flow.deaths, .resume = std::move(resume)};
 }
 
 // The room's answer to a read (a Gateway's entry): its connect for this user, an attempt; the room gone, its match ended,
 // this user not in it or not the entry's user, the game over; any other trouble, tried again later.
-std::optional<ScreenChange> JudgeRoom(ResumeFlow& flow, const GatewayResult& result, const std::string& gateway, const std::int64_t now) {
+std::optional<ScreenChange> JudgeRoom(const present::UiLines& lines, ResumeFlow& flow, const GatewayResult& result, const std::string& gateway,
+                                      const std::int64_t now) {
     if (!result.Ok()) {
-        if (result.status == 410 || result.status == 404 || result.errorCode == "not_member") return End(flow, GatewayErrorText(result, gateway));
-        flow.said = GatewayErrorText(result, gateway);
+        if (result.status == 410 || result.status == 404 || result.errorCode == "not_member") return End(lines, flow, GatewayErrorText(lines, result, gateway));
+        flow.said = GatewayErrorText(lines, result, gateway);
         return std::nullopt;
     }
     std::string error;
     const auto room = ParseRoom(result.body, error);
     if (!room) {
-        flow.said = "Gateway の答えを読めません: " + error;
+        flow.said = Tell(lines, UiLine::GatewayUnreadable, {{"why", error}});
         return std::nullopt;
     }
-    if (!room->connect) return End(flow, "この部屋の対戦に戻れません（メンバーではありません）");
-    if (room->connect->userId != flow.state.entry.user) return End(flow, "このプロファイルでは対戦に戻れません（ユーザーが違います）");
+    if (!room->connect) return End(lines, flow, Tell(lines, UiLine::ResumeNotMember));
+    if (room->connect->userId != flow.state.entry.user) return End(lines, flow, Tell(lines, UiLine::ResumeAnotherUser));
     const auto server = ParseMatchAddress(room->connect->server);
     const auto token = data::DecodeHex(room->connect->token);
     if (!server || !token) {
-        flow.said = "Gateway の接続先を読めません: " + room->connect->server;
+        flow.said = Tell(lines, UiLine::GatewayConnectUnreadable, {{"address", room->connect->server}});
         return std::nullopt;
     }
     // The room's expedition: what the loading page tells (the Match says what is played), and where the player goes once
@@ -125,21 +130,22 @@ std::optional<ScreenChange> JudgeRoom(ResumeFlow& flow, const GatewayResult& res
     return attempt;
 }
 
-K::SystemResult ResumeAttempts(K::Res<WT::RealTime> real, K::ResMut<ResumeFlow> state, K::ResMut<ScreenRequest> request,
+K::SystemResult ResumeAttempts(K::Res<WT::RealTime> real, K::Res<InterfaceLines> interfaceLines, K::ResMut<ResumeFlow> state, K::ResMut<ScreenRequest> request,
                                K::Query<K::Write<Ui::UiBindings>> roots) {
     if (request.Read().next) return {};
+    const present::UiLines& lines = interfaceLines->lines;
     if (state.Read().over) {
         request->next = AfterResume(state.Read().state.atStart, state.Read().afterStart, *state.Read().over);
         return {};
     }
     if (state.Read().broken) {
-        request->next = End(state.Read(), *state.Read().broken);
+        request->next = End(lines, state.Read(), *state.Read().broken);
         return {};
     }
     ResumeFlow& flow = state.Get();
     const std::int64_t now = flow.state.spent + real->elapsed;
     if (flow.state.entry.holdSeconds && now >= Nanoseconds(*flow.state.entry.holdSeconds)) {
-        request->next = End(flow, "待ち時間を過ぎたため、対戦に戻れませんでした");
+        request->next = End(lines, flow, Tell(lines, UiLine::MatchGivenUp));
         return {};
     }
     const auto show = [&] {
@@ -148,7 +154,7 @@ K::SystemResult ResumeAttempts(K::Res<WT::RealTime> real, K::ResMut<ResumeFlow> 
                 const auto* shown = bindings->Find(id);
                 return shown == nullptr || std::get<std::string>(*shown) != text;
             };
-            if (differs("status", AttemptsText(flow)) || differs("reason", flow.said)) ShowStatus(flow, *bindings);
+            if (differs("status", AttemptsText(lines, flow)) || differs("reason", flow.said)) ShowStatus(lines, flow, *bindings);
         }
     };
     if (flow.gateway) {
@@ -156,7 +162,7 @@ K::SystemResult ResumeAttempts(K::Res<WT::RealTime> real, K::ResMut<ResumeFlow> 
             flow.asking = false;
             // While the cancel is confirmed nothing is joined: the answer is dropped (the next attempt asks again).
             if (!flow.confirming) {
-                if (auto next = JudgeRoom(flow, *result, std::get<EntryRoom>(flow.state.entry.where).gateway, now)) {
+                if (auto next = JudgeRoom(lines, flow, *result, std::get<EntryRoom>(flow.state.entry.where).gateway, now)) {
                     request->next = std::move(*next);
                     return {};
                 }
@@ -182,7 +188,7 @@ K::SystemResult ResumeAttempts(K::Res<WT::RealTime> real, K::ResMut<ResumeFlow> 
     }
     const auto server = ParseMatchAddress(std::get<EntryAddress>(flow.state.entry.where).address);
     if (!server) {
-        request->next = End(flow, "記録の接続先を読めません");
+        request->next = End(lines, flow, Tell(lines, UiLine::ResumeEntryUnreadable));
         return {};
     }
     request->next = Attempt(flow, N::NetConnectTarget{*server, flow.state.entry.user, {}}, now);
@@ -190,8 +196,8 @@ K::SystemResult ResumeAttempts(K::Res<WT::RealTime> real, K::ResMut<ResumeFlow> 
 }
 
 // キャンセル asks once ("対戦を放棄します。持ち物は戻りません"); 放棄する gives the game up (EndResume); 待つ goes back.
-K::SystemResult ResumeActions(K::MessageReader<Ui::UiAction> actions, K::ResMut<ResumeFlow> state, K::ResMut<ScreenRequest> request,
-                              PageRoots roots) {
+K::SystemResult ResumeActions(K::MessageReader<Ui::UiAction> actions, K::Res<InterfaceLines> lines, K::ResMut<ResumeFlow> state,
+                              K::ResMut<ScreenRequest> request, PageRoots roots) {
     for (const Ui::UiAction* action : actions.Read()) {
         if (request.Read().next) continue;
         const std::string& id = action->action;
@@ -206,10 +212,10 @@ K::SystemResult ResumeActions(K::MessageReader<Ui::UiAction> actions, K::ResMut<
             state->confirming = false;
             TakePageRoot(roots, kCancelRoot);
             Ui::UiBindings bindings;
-            ShowStatus(state.Read(), bindings);
+            ShowStatus(lines->lines, state.Read(), bindings);
             PutPageRoot(roots, kScreenRoot, state.Read().document, "resume", std::move(bindings));
         } else if (id == "pvp.resume_abandon" && state.Read().confirming) {
-            request->next = End(state.Read(), "対戦を放棄しました");
+            request->next = End(lines->lines, state.Read(), Tell(lines->lines, UiLine::ResumeAbandoned));
         }
     }
     return {};
@@ -224,11 +230,11 @@ ScreenChange AfterResume(const bool atStart, const ScreenChange& afterStart, std
     return next;
 }
 
-ScreenChange EndResume(const std::string& savePath, const std::optional<std::uint64_t> request, const std::uint64_t deaths, const bool atStart,
-                       const ScreenChange& afterStart, std::string why) {
-    if (request) {
-        const auto written = RewriteSave(savePath, [&](PlayerSave& save) { AbandonEntry(save, *request, deaths); });
-        if (!written) why += "（記録を書けません: " + SaveText(written.error()) + "）";
+ScreenChange EndResume(const present::UiLines& lines, const std::string& savePath, const EntryCarried& entry, const std::uint64_t deaths,
+                       const bool atStart, const ScreenChange& afterStart, std::string why) {
+    if (entry.inSave) {
+        const auto written = RewriteSave(savePath, [&](PlayerSave& save) { AbandonEntry(save, entry.request, deaths); });
+        if (!written) why = Tell(lines, UiLine::ResumeRecordNotWritten, {{"status", why}, {"why", SaveText(lines, written.error())}});
     }
     return AfterResume(atStart, afterStart, std::move(why));
 }
@@ -241,10 +247,10 @@ void BuildResume(O::WorldSetup& setup, const ScreenChange& change, const std::st
     const auto* start = setup.ProductBuffer().Find<ClientStart>();
     GYO_ASSERT(start != nullptr && "the Client's Product needs ConfigureClient (it keeps its ClientStart)");
     setup.Prepare([change, dataDirectory, start = *start](K::World& w) -> Base::Result<void, O::OrchestrationError> {
+        const present::UiLines& lines = w.Resource<InterfaceLines>()->lines;
         ResumeFlow flow;
         flow.state = change.resume.value_or(ResumeState{});
         flow.deaths = change.deaths;
-        flow.deathSeen = change.deathSeen;
         flow.savePath = SavePath(dataDirectory);
         flow.seconds = start.config.reconnect;
         flow.afterStart = start.afterSplash;
@@ -255,15 +261,15 @@ void BuildResume(O::WorldSetup& setup, const ScreenChange& change, const std::st
         if (!fromSave) {
             flow.carried = change.entry.value_or(EntryCarried{});
         } else if (const auto save = ReadSave(flow.savePath); !save) {
-            flow.over = "対戦に戻れません: " + SaveText(save.error());
+            flow.over = Tell(lines, UiLine::ResumeNotJoined, {{"why", SaveText(lines, save.error())}});
         } else if (!save->body.match || (change.entry && change.entry->request != save->body.match->request)) {
-            flow.over = "対戦は終わっています";
+            flow.over = Tell(lines, UiLine::MatchOver);
         } else {
             flow.state.entry = *save->body.match;
             // At the start the list is the save's: still the carried list before the receipt was written, in the Match
             // after.
             flow.carried = change.entry.value_or(
-                EntryCarried{save->body.match->request, save->body.match->received ? std::vector<world::CarriedItem>{} : save->body.items, save->body.match->received, true});
+                EntryCarried{save->body.match->request, save->body.match->received ? std::vector<world::CarriedItem>{} : save->body.items, save->body.match->received, true, save->body.match->leg});
         }
         if (!flow.over) {
             if (const auto* room = std::get_if<EntryRoom>(&flow.state.entry.where)) {
@@ -275,12 +281,12 @@ void BuildResume(O::WorldSetup& setup, const ScreenChange& change, const std::st
                     std::string device = LoadDeviceId(DeviceIdPath(dataDirectory), error);
                     flow.gateway = std::make_shared<GatewayClient>(*gateway, GatewaySignIn{std::move(device), start.name}, std::move(error));
                 } else {
-                    flow.broken = "記録の Gateway を読めません: " + room->gateway;
+                    flow.broken = Tell(lines, UiLine::ResumeGatewayUnreadable, {{"gateway", room->gateway}});
                 }
             }
         }
         Ui::UiBindings bindings;
-        ShowStatus(flow, bindings);
+        ShowStatus(lines, flow, bindings);
         flow.document = PlaceScreenDocument(w, "object_fps_pvp.ui.resume", "resume", std::move(bindings), {});
         w.Insert(kCancelRoot, GYO::Engine::Transform::Transform{});
         w.SetResource(std::move(flow));

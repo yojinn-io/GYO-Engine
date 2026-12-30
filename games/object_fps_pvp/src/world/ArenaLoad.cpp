@@ -5,6 +5,7 @@
 namespace object_fps_pvp::world {
 
 namespace A = GYO::Engine::Asset;
+namespace Nav = GYO::Engine::Navigation;
 namespace VM = GYO::Engine::VoxelMap;
 namespace WA = GYO::Engine::WorldAsset;
 
@@ -22,20 +23,21 @@ std::string Describe(const std::vector<WA::AssetReadyFailure>& failures) {
     return text;
 }
 
+// Why what a handle names will never be ready, or nothing.
+std::string NeverReady(const WA::AssetReadiness& ready) {
+    if (!ready.failures.empty()) return Describe(ready.failures);
+    // The loaders are registered before any World is built (ConfigureGame): a wait for one never ends.
+    if (!ready.waitingForLoader.empty() || !ready.skipped.empty()) return "no loader for it (ConfigureGame registers them)";
+    return {};
+}
+
 } // namespace
 
 MapReading ReadMap(const WA::AssetView& view, const A::Handle<VM::VoxelMapAsset>& map) {
     MapReading reading;
     const WA::AssetReadiness ready = view.Ready({map});
-    if (!ready.failures.empty()) {
-        reading.failure = Describe(ready.failures);
-        return reading;
-    }
-    // The map's loaders are registered before any World is built (ConfigureGame): a wait for one never ends.
-    if (!ready.waitingForLoader.empty() || !ready.skipped.empty()) {
-        reading.failure = "no loader for the map (ConfigureGame registers them)";
-        return reading;
-    }
+    reading.failure = NeverReady(ready);
+    if (!reading.failure.empty()) return reading;
     const VM::VoxelMapAsset* asset = view.Get(map);
     if (asset == nullptr) return reading;
     reading.total = static_cast<std::uint32_t>(asset->regions.size());
@@ -55,6 +57,19 @@ MapReading ReadMap(const WA::AssetView& view, const A::Handle<VM::VoxelMapAsset>
         reading.regions.clear();
         return reading;
     }
+    reading.complete = true;
+    reading.index = &asset->document;
+    return reading;
+}
+
+SurfaceReading ReadSurface(const WA::AssetView& view, const A::Handle<Nav::NavMeshAsset>& surface) {
+    SurfaceReading reading;
+    const WA::AssetReadiness ready = view.Ready({surface});
+    reading.failure = NeverReady(ready);
+    if (!reading.failure.empty() || !ready.complete) return reading;
+    const Nav::NavMeshAsset* asset = view.Get(surface);
+    if (asset == nullptr) return reading;
+    for (const auto& reference : asset->tiles) reading.tiles.push_back(view.Get(reference));
     reading.complete = true;
     reading.index = &asset->document;
     return reading;

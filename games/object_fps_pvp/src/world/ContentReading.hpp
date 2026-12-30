@@ -1,0 +1,118 @@
+#pragma once
+
+// One reading of the content: its files as they are on the disk or as they are given instead, what was found wrong in
+// which, and at its end what became of each file given (world/ContentRead.hpp).
+
+#include "data/ContentList.hpp"
+#include "object_fps_pvp/data/Refusal.hpp"
+#include "object_fps_pvp/sim/EffectDefinition.hpp"
+#include "object_fps_pvp/sim/ItemDefinition.hpp"
+#include "object_fps_pvp/world/ContentRead.hpp"
+#include "object_fps_pvp/world/ItemTables.hpp"
+#include "object_fps_pvp/world/LootTables.hpp"
+#include "object_fps_pvp/world/Merchants.hpp"
+#include "object_fps_pvp/world/MonsterSpawns.hpp"
+#include "object_fps_pvp/world/Quests.hpp"
+
+#include "engine/io/fs/NativeFileSystem.hpp"
+
+#include <map>
+#include <optional>
+#include <set>
+#include <span>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
+
+namespace object_fps_pvp::world {
+
+class ContentReading final {
+public:
+    // A file an index lists. text: none when it is not there (then the index is what is wrong).
+    struct File final {
+        std::string name;
+        // From the content's root.
+        std::string path;
+        std::optional<std::string> text;
+    };
+    using ParseList = std::optional<std::vector<std::string>> (*)(std::string_view text, std::string& error);
+
+    explicit ContentReading(std::string root, std::span<const ReplacedFile> replaced = {}) : root_(std::move(root)), replaced_(replaced) {}
+
+    [[nodiscard]] const std::string& Root() const noexcept { return root_; }
+    [[nodiscard]] ContentRead& Result() noexcept { return read_; }
+    // A file's text; nullopt with why.
+    [[nodiscard]] std::optional<std::string> Text(const std::string& path, std::string& why);
+    // Every file of the list, whether or not all are there; nullopt: its index does not read. What is wrong is noted.
+    [[nodiscard]] std::optional<std::vector<File>> List(const data::ContentList& list, ParseList parse);
+
+    // The file was read to its end.
+    void Read(const std::string& path);
+    // The file is wrong, or was not read to its end because of another. A file has one problem: the first.
+    void Refuse(const std::string& path, data::Refusal refusal);
+    [[nodiscard]] bool Wrong() const noexcept { return !read_.problems.empty(); }
+    // Nothing more can be read, for the last problem; error: one more, as LoadGameContent says it. False, for the caller to
+    // return.
+    bool Stop();
+    bool Stop(const std::string& error);
+
+    // Says of each file given that was neither read nor waited for: it is on no list, or its list or what stopped the
+    // reading kept it from being read. scenes: the maps', when the maps were read.
+    void Finish(const std::optional<std::set<std::string>>& scenes);
+
+private:
+    std::string root_;
+    std::span<const ReplacedFile> replaced_;
+    GYO::Engine::IO::FS::NativeFileSystem files_;
+    ContentRead read_;
+    // By the index: what it lists; nullopt: it does not read.
+    std::map<std::string, std::optional<std::set<std::string>>> lists_;
+    std::string stoppedAt_;
+};
+
+[[nodiscard]] const std::string& IndexOf(const data::ContentList& list);
+// The files of a list that has each in a folder of its own ("outfitter/merchant.json"), as ContentReading::List takes
+// them: member is its array, noun what one of them is ("merchant"). A list of none is wrong: the editor makes a new one
+// only of another.
+[[nodiscard]] std::optional<std::vector<std::string>> ParseFolders(std::string_view text, const std::string& member, const std::string& noun, std::string& error);
+
+// lines, of each of these: the lines of the content read before, which its own are held against and join.
+
+// The lines of the game's content, for what the Client reads on its own: they were found right among themselves.
+[[nodiscard]] sim::LineTexts LinesOf(const GameContent& game);
+
+// effects/effects.json and the effects it lists. False: the reading stopped, for the first that is wrong.
+[[nodiscard]] bool ReadEffects(ContentReading& reading, std::vector<sim::EffectDefinition>& effects, sim::LineTexts& lines);
+
+struct LootTablesRead final {
+    std::vector<LootTable> tables;
+    std::vector<UnreadRecord> unread;
+};
+// loot/loot.json and the tables it lists: each of them, whatever the others are.
+[[nodiscard]] LootTablesRead ReadLootTables(ContentReading& reading, const ItemTables& items);
+// The id of a file that does not read (nullopt: it has none, or no id).
+[[nodiscard]] std::optional<std::string> IdOf(std::string_view text);
+// Refuses the name of one that was not found: missing its words; data::NotRead when it may be one that did not read.
+[[noreturn]] void RefuseName(std::span<const UnreadRecord> unread, std::string_view id, const std::string& missing);
+// The table of this id; RefuseName.
+[[nodiscard]] std::uint32_t LootTableNamed(std::span<const LootTable> tables, std::span<const UnreadRecord> unread, std::string_view id,
+                                           const std::string& missing);
+struct MonsterSpawnsRead final {
+    std::vector<MonsterSpawn> spawns;
+    std::vector<UnreadRecord> unread;
+};
+// spawns/spawns.json and the files it lists. One whose loot table did not read waits for it, and the others are read;
+// nullopt with error naming the file and what was wrong: anything else that keeps one from being read, or two of one id.
+[[nodiscard]] std::optional<MonsterSpawnsRead> ReadMonsterSpawns(ContentReading& reading, const character::CharacterTable& characters,
+                                                                 std::span<const sim::Brain> brains, std::span<const LootTable> loot,
+                                                                 std::span<const UnreadRecord> unreadLoot, std::string& error);
+// merchants/merchants.json and the merchants it lists: each of them, whatever the others are.
+[[nodiscard]] MerchantContent ReadMerchants(ContentReading& reading, const ItemTables& tables, sim::LineTexts& lines);
+// Every line a merchant says; what is wrong with the first that has another text already.
+[[nodiscard]] std::optional<data::Refusal> AddLines(sim::LineTexts& lines, const Merchant& merchant);
+// quests/quests.json and the quests it lists: each of them, whatever the others are. One that comes after a quest that
+// does not read waits for it.
+[[nodiscard]] QuestContent ReadQuests(ContentReading& reading, const ItemTables& tables, sim::LineTexts& lines);
+
+} // namespace object_fps_pvp::world

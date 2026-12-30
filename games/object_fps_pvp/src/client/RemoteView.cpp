@@ -1,6 +1,12 @@
 #include "client/RemoteView.hpp"
 
+#include <algorithm>
+
 namespace object_fps_pvp::client {
+
+double ShownTick(const RemoteView& remote, const ClientView& sim) noexcept {
+    return remote.timeline.synced ? std::max(remote.timeline.tick, 0.0) : static_cast<double>(sim.latestConfirmed.value_or(sim.tick));
+}
 
 // present::BlendPose: where it stands and looks, not across a new life or a portal.
 RemoteSample Blend(const RemoteSample& a, const RemoteSample& b, const double fraction) {

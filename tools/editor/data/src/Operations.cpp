@@ -3,6 +3,7 @@
 #include "editor/foundation/JsonRead.hpp"
 #include "editor/foundation/Settings.hpp"
 
+#include "engine/base/Assert.hpp"
 #include "engine/base/Error.hpp"
 #include "engine/json/Writer.hpp"
 #include "engine/shell/CommandLine.hpp"
@@ -113,7 +114,7 @@ Reply RemoveRow(Session& session, const Arguments& arguments) {
     const auto record = RecordOf(session, arguments);
     if (!record) return Base::Err(record.error());
     const std::string_view row = arguments.String(arg::kRow);
-    return Changed(session, session.documents.RemoveRow(record->path, row, PayerOf(arguments)), "removed", record->path, row);
+    return Changed(session, session.documents.RemoveRow(record->path, row), "removed", record->path, row);
 }
 
 Reply SetChance(Session& session, const Arguments& arguments) {
@@ -131,16 +132,23 @@ Reply Copy(Session& session, const Arguments& arguments) {
     return Changed(session, {}, "copied to", *path, {});
 }
 
+Reply Remove(Session& session, const Arguments& arguments) {
+    const auto record = RecordOf(session, arguments);
+    if (!record) return Base::Err(record.error());
+    return Changed(session, session.documents.Remove(*record), "removed", record->path, {});
+}
+
 Reply Check(Session& session, const Arguments&) {
-    if (session.check) return Base::Err(Error::Make(ErrorCode::Busy, "the check before this one goes on"));
+    if (auto begun = session.check.Begin(session.ask, session.documents.Changed(), Session::Clock::now()); !begun) return Base::Err(std::move(begun).error());
     session.answer.reset();
-    session.check.emplace([ask = session.ask, candidates = session.documents.Changed()] { return ask(candidates); }, kCheckLimit, Session::Clock::now());
     return Shell::Reply{};
 }
 
 Reply Save(Session& session, const Arguments&) {
+    GYO_ASSERT(session.save.has_value()); // a window does not call it
     session.saved.reset();
-    if (auto begun = session.documents.Save(session.plan, session.ask, Session::Clock::now()); !begun) return Base::Err(std::move(begun).error());
+    Savable* const part = &session.documents;
+    if (auto begun = session.save->Begin({&part, 1}, session.ask, Session::Clock::now()); !begun) return Base::Err(std::move(begun).error());
     return Shell::Reply{};
 }
 
@@ -165,7 +173,7 @@ OperationTable MakeOperations() {
                 Shell::Optional(std::string(arg::kChance), ValueShape::Number(0.0, 1.0), "Its chance where one is picked by chance; 0.1 without it")},
                Effect::ChangesState},
               &AddRow);
-    table.Add({std::string(op::kRemoveRow), "Take a row out of a list; its chance goes to the others.", {kind, record, row, payer}, Effect::ChangesState},
+    table.Add({std::string(op::kRemoveRow), "Take a row out of a list; its chance goes to the others.", {kind, record, row}, Effect::ChangesState},
               &RemoveRow);
     table.Add({std::string(op::kSetChance), "Set the chance of a row; the others change in proportion.",
                {kind, record, row, Positional(std::string(arg::kChance), "0 to 1", ValueShape::Number(0.0, 1.0)), payer}, Effect::ChangesState},
@@ -173,6 +181,7 @@ OperationTable MakeOperations() {
     table.Add({std::string(op::kCopy), "A new record that begins as this one.",
                {kind, record, Positional(std::string(arg::kNewId), "The id of the new one")}, Effect::ChangesState},
               &Copy);
+    table.Add({std::string(op::kRemove), "Take a record nothing uses out of the game, and its file.", {kind, record}, Effect::ChangesState}, &Remove);
     table.Add({std::string(op::kCheck), "Ask the game about the data as it is here.", {}, Effect::ReadOnly}, &Check);
     table.Add({std::string(op::kSave), "Save: into the game's files what the game takes, the rest as drafts.", {}, Effect::WritesOutside}, &Save);
     return table;
@@ -223,13 +232,9 @@ int Saved(const Session& session, const std::optional<std::string>& asked, std::
 } // namespace
 
 void Session::Poll(const Clock::time_point now) {
-    if (check) {
-        if (auto said = check->Poll(now)) {
-            answer = std::move(said);
-            check.reset();
-        }
-    }
-    if (auto outcomes = documents.PollSave(now)) saved = std::move(outcomes);
+    if (auto said = check.Poll(now)) answer = std::move(said);
+    Savable* const part = &documents;
+    if (auto outcomes = save ? save->Poll({&part, 1}, now) : std::nullopt) saved = std::move(outcomes);
 }
 
 Result<Session> OpenSession(const std::string& gameFolder, const std::string& userFolder, const PendingSave::Plan plan) {
@@ -238,7 +243,7 @@ Result<Session> OpenSession(const std::string& gameFolder, const std::string& us
     const auto project = std::make_shared<const Project>(std::move(*opened));
     Workspace workspace(userFolder, project->description.product, project->folder);
     auto ask = AskGame(project, workspace);
-    return Session{Documents::Open(project, std::move(workspace)), std::move(ask), plan};
+    return Session{Documents::Open(project, workspace), std::move(ask), SharedSave(project, std::move(workspace), plan)};
 }
 
 const OperationTable& Operations() {

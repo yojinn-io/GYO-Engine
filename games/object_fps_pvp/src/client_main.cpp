@@ -16,6 +16,9 @@
 //                                              the user's data directory (default: "default"): the single player's
 //                                              save and the device id the Gateway knows this player by; two Clients
 //                                              on one machine take two names
+//   gyo_object_fps_pvp --play FILE             plays a map from the place FILE asks for, as the level editor does
+//                                              (client/PlayRequest.hpp; tools/editor/docs/game-contract.zh-Hant.md 4),
+//                                              with a copy of what the profile's save carries
 //   gyo_object_fps_pvp --verbose               logs the connection, the own player and the drawing driver (the settings'
 //                                              developer mode does so too, and more: client/DeveloperMode.hpp)
 //
@@ -643,6 +646,10 @@ int RunProduct(PC::ClientStart start, const std::uint64_t userId, std::shared_pt
         Log(GYO::Engine::Base::LogLevel::Error, "the content did not load: " + notes.content);
         return 1;
     }
+    if (!notes.play.empty()) {
+        Log(GYO::Engine::Base::LogLevel::Error, "--play: the game asked for did not begin: " + notes.play);
+        return 1;
+    }
     if (verbose && !notes.endReason.empty()) Log(GYO::Engine::Base::LogLevel::Info, "the last connection ended: " + notes.endReason);
     int code = CheckDrawing(*product, frames, exit);
     if (frames > 0 && code == 0) {
@@ -667,6 +674,7 @@ int main(int argc, char** argv) {
     std::optional<std::string> contentRoot;
     std::string profile = "default";
     GYO::Engine::OS::SocketAddress gateway = GYO::Engine::OS::SocketAddress::Loopback(7700);
+    std::optional<PC::PlayRequest> play;
     bool verboseAsked = false;
     for (int index = 1; index < argc; ++index) {
         const std::string_view argument(argv[index]);
@@ -703,11 +711,18 @@ int main(int argc, char** argv) {
                 Log(GYO::Engine::Base::LogLevel::Error, "--profile takes a name without / or \\");
                 return 2;
             }
+        } else if (argument == "--play" && hasValue) {
+            std::string error;
+            play = PC::ReadPlayRequest(argv[++index], error);
+            if (!play) {
+                Log(GYO::Engine::Base::LogLevel::Error, "--play " + std::string(argv[index]) + ": " + error);
+                return 2;
+            }
         } else if (argument == "--verbose") {
             verboseAsked = true;
         } else {
             Log(GYO::Engine::Base::LogLevel::Error, "unknown argument '" + std::string(argument) +
-                                                        "' (--connect A.B.C.D:P, --user N, --frames N, --content DIR, --gateway A.B.C.D:P, --profile NAME, --verbose)");
+                                                        "' (--connect A.B.C.D:P, --user N, --frames N, --content DIR, --gateway A.B.C.D:P, --profile NAME, --play FILE, --verbose)");
             return 2;
         }
     }
@@ -745,6 +760,15 @@ int main(int argc, char** argv) {
                          (place->portable ? "portable mode: the files are beside the program, in " : "the files are in the user's data directory, ") +
                              place->directory});
         start.dataDirectory = place->directory + "/" + profile;
+        if (play) {
+            auto made = PC::PrepareToolProfile(place->directory, profile);
+            if (!made) {
+                Log(GYO::Engine::Base::LogLevel::Error, "--play: its save was not written: " + GYO::Engine::Base::Describe(made.error()));
+                return 1;
+            }
+            start.dataDirectory = std::move(made->directory);
+            if (!made->problem.empty()) early.push_back({GYO::Engine::Base::LogLevel::Warning, "--play: the player's save was not read, the game begins with empty hands: " + made->problem});
+        }
         start.settingsPath = place->directory + "/settings.json";
         PC::LoadedSettings loaded = PC::LoadSettings(start.settingsPath);
         if (!loaded.problem.empty()) early.push_back({GYO::Engine::Base::LogLevel::Warning, "the settings were not read, the defaults are used: " + loaded.problem});
@@ -801,7 +825,7 @@ int main(int argc, char** argv) {
         for (const std::string& left : object_fps_pvp::present::SkyProblems(game->arenas, presentation->skies)) {
             Log(GYO::Engine::Base::LogLevel::Warning, root + "/skies/skies.json " + left);
         }
-        auto merchants = PC::LoadMerchants(root, PW::ItemTables{game->weapons, game->items}, error);
+        auto merchants = PW::LoadMerchants(root, *game, error);
         if (!merchants) {
             loaded.error = error;
             return loaded;
@@ -853,5 +877,6 @@ int main(int argc, char** argv) {
     // The start screen first (the content loads there), then the menu, or --connect's game.
     start.first = PC::ScreenChange{.screen = PC::Screen::Splash};
     if (connect) start.afterSplash = PC::ScreenChange{.screen = PC::Screen::MultiGame, .connect = N::NetConnectTarget{*connect, userId, {}}};
+    if (play) start.afterSplash = PC::ScreenChange{.screen = PC::Screen::SoloGame, .play = std::move(play)};
     return RunProduct(std::move(start), userId, std::move(content), *contentRoot, executor, compute, verbose, developer);
 }

@@ -42,6 +42,14 @@ void HashValue(K::Hasher& h, const Corpse& v) {
     HashValue(h, v.user);
     for (const float value : {v.at.x, v.at.y, v.at.z, v.yaw}) HashValue(h, value);
     HashValue(h, v.tick);
+    HashValue(h, v.of);
+}
+
+Base::Result<K::EntityId, K::KernelError> SpawnCorpse(Corpse corpse, const Walls& walls, const GameRules& rules, CorpseSpawn& spawn) {
+    auto floor = GroundUnder(walls, rules, corpse.at, KindOf(rules, corpse).bodySize.radius);
+    if (!floor) return Base::Err(K::KernelError(K::KernelErrorCode::SystemFailed, "object_fps_pvp: a corpse's ray failed: " + floor.error().message));
+    corpse.at = *floor;
+    return spawn.New(corpse);
 }
 
 Base::Result<bool, K::KernelError> LeaveOnCorpse(const K::EntityId dead, const CharacterKindId kind, const PlayerBody& body, const std::uint64_t user, const std::uint64_t tick,
@@ -49,9 +57,7 @@ Base::Result<bool, K::KernelError> LeaveOnCorpse(const K::EntityId dead, const C
                                                 CorpseSpawn& spawn, CorpseCommands& commands) {
     const HeldItems* list = held.Get<HeldItems>(dead);
     if (list == nullptr || list->empty()) return false;
-    auto floor = GroundUnder(walls, rules, body.feet, KindOf(rules, kind).bodySize.radius);
-    if (!floor) return Base::Err(K::KernelError(K::KernelErrorCode::SystemFailed, "object_fps_pvp: a corpse's ray failed: " + floor.error().message));
-    auto made = spawn.New(Corpse{.character = kind.value, .user = user, .at = *floor, .yaw = body.yaw, .tick = tick});
+    auto made = SpawnCorpse(Corpse{.character = kind.value, .user = user, .at = body.feet, .yaw = body.yaw, .tick = tick, .of = dead}, walls, rules, spawn);
     if (!made) return Base::Err(std::move(made).error());
     for (const K::EntityId item : *list) commands.Insert(item, ItemIn{*made, items.Get<ItemIn>(item)->slot});
     return true;
@@ -106,18 +112,21 @@ N::Codec<Corpse> CorpseCodec() {
                 w.Value(v.at.z);
                 w.Value(v.yaw);
                 w.Value(v.tick);
+                w.Value(v.of);
             },
             [](N::NetReader& r, Corpse& v) {
                 return r.Value(v.character) && r.Value(v.user) && r.Value(v.at.x) && r.Value(v.at.y) && r.Value(v.at.z) && r.Value(v.yaw) &&
-                       r.Value(v.tick);
+                       r.Value(v.tick) && r.Value(v.of);
             },
-            1};
+            // 2: who died.
+            2};
 }
 
 // The authority, FixedUpdate/PostUpdate in ItemMoveSet, before MoveItems: where the death rules leave the items on a
-// corpse (items.on_death), each player that died in this step (JudgeShots and MovePlayers, both before, wrote its death:
-// Dead since this tick; a respawn takes a positive time, so none died and came back in one step), by ascending id,
-// leaves what it holds itself on a corpse under its feet. By state, not a message: the fixed step writes none (rollback
+// corpse (items.on_death), each player that died in this step (JudgeShots, StrikePlayers, MovePlayers and ApplyEffects,
+// all before, wrote its death: Dead since this tick; a respawn takes a positive time, so none died and came back in one
+// step), by ascending id, leaves what it holds itself on a corpse under its feet. By state, not a message: the fixed step
+// writes none (rollback
 // RB-E8). Its commands apply at the stage's end: MoveItems, later in the step, still sees the items on the dead, whose
 // requests it refuses (NotAlive) and whose items no one else reaches. A player whose round is over (RoundOver) leaves
 // none: it is settled after this frame's steps, and what it carried when it extracted is what it takes out.
@@ -141,8 +150,8 @@ struct KeptCorpseShapes final {
 
 // Both ends, FixedUpdate/First: a corpse, the first time a World has it, lies as a Sensor box a player reaches (CorpsePose,
 // CorpseBox; Interactable, the rules' interaction reach: no reach of its own) -- what a search's E and its reach look at
-// (inventory-i4-corpse-search declaration 4.3) -- and holds the slots of its kind under its kind's name (Container,
-// DisplayName: container-on-object declaration 2.2). A corpse is written once and never moves, so it is posed once.
+// (inventory-i4-corpse-search declaration 4.3) -- and holds the slots of its kind (its
+// corpse_slots, else its equipment's) under its kind's corpse_name (Container, DisplayName: container-on-object declaration 2.2). A corpse is written once and never moves, so it is posed once.
 K::SystemResult PoseCorpses(K::Query<K::Read<Corpse>, K::Without<Sensor>> corpses, K::Res<GameRules> rules,
                             K::CommandsFor<K::Inserts<T::Transform, P::Collider, Sensor, Interactable, Container, DisplayName>, K::Removes<>> commands,
                             K::Local<KeptCorpseShapes> kept) {
@@ -152,12 +161,13 @@ K::SystemResult PoseCorpses(K::Query<K::Read<Corpse>, K::Without<Sensor>> corpse
             known = kept->byKind.emplace(corpse.character, CorpseShapeOf(KindOf(*rules, corpse))).first;
         }
         const CorpseShape& shape = known->second;
+        const character::CharacterDefinition& kind = KindOf(*rules, corpse);
         commands.Insert(id, CorpsePose(shape, corpse));
         commands.Insert(id, P::Collider{P::Shape{CorpseBox(shape)}});
         commands.Insert(id, Sensor{});
         commands.Insert(id, Interactable{});
-        commands.Insert(id, Container{BodySlots{corpse.character}});
-        commands.Insert(id, DisplayName{CorpseNameId(KindOf(*rules, corpse))});
+        commands.Insert(id, kind.corpseSlots != 0 ? Container{NumberedSlots{kind.corpseSlots}} : Container{BodySlots{corpse.character}});
+        commands.Insert(id, DisplayName{OwnName{kind.corpseName ? kind.corpseName->text : std::string()}});
     });
     return {};
 }

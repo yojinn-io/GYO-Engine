@@ -2,7 +2,7 @@
 
 // The loot tables' files and their roll (loot-tables declaration 2.1 to 2.3). A table says what a source of loot may
 // give and how likely; the authority rolls it, and whoever asks for the roll decides where the items go (a pickup point
-// on the ground, a chest its slots; later a monster's corpse).
+// on the ground, a chest its slots, a dead monster its corpse's or the ground).
 //
 //   loot/loot.json    version 1: { tables: [file...] }   the table files, plain names next to it, in order
 //   loot/<id>.json    version 1: { id, pools: [{ rolls: [least, most], entries: [entry...] }...] }
@@ -44,10 +44,6 @@ inline constexpr std::uint32_t kMaxLootWeight = 1'000'000;
 [[nodiscard]] std::optional<LootTable> ParseLootTable(std::string_view text, const ItemTables& items, std::span<const LootTable> before,
                                                       std::string& error);
 
-// Reads loot/loot.json under root (the game's asset directory) and the tables it lists. nullopt with error naming the
-// file and what was wrong.
-[[nodiscard]] std::optional<std::vector<LootTable>> LoadLootTables(const std::string& root, const ItemTables& items, std::string& error);
-
 // The index of the table whose id this is (nullopt: none).
 [[nodiscard]] std::optional<std::uint32_t> FindLootTable(std::span<const LootTable> tables, std::string_view id);
 
@@ -56,7 +52,7 @@ void HashValue(K::Hasher& h, const LootTable& v);
 
 // What kind of source rolls. Part of the key, so two sources of one number do not roll alike; the values are part of
 // what a seed gives, so a new kind takes the next one.
-enum class LootSource : std::uint8_t { PickupPoint = 1, Chest = 2 };
+enum class LootSource : std::uint8_t { PickupPoint = 1, Chest = 2, Monster = 3 };
 
 // What decides a roll: the World's seed, which source rolls (its kind and its number) and how many times it rolled
 // before. One key gives one result on every platform, and no state is kept between rolls: the order the sources roll in

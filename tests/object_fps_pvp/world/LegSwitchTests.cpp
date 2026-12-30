@@ -278,7 +278,7 @@ struct LegSession {
             if (const PW::NextLeg* next = Match().Resource<PW::NextLeg>(); next != nullptr && next->due) {
                 dues.push_back(Due{Players(Match()).size(), Match().Resource<PW::SeatedPlayers>()->byPeer.size()});
             }
-            auto moved = PW::MoveOnToNextLeg(*match, *content, *progress);
+            auto moved = PW::MoveOnToNextLeg(*match, *progress);
             REQUIRE(static_cast<bool>(moved));
             if (*moved) *leg = Current();
         }

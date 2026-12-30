@@ -1,22 +1,25 @@
 #pragma once
 
 // The weapons (inventory-i1 declaration 2): the game's weapon table, weapons/weapons.json (version 1: the weapon files,
-// paths relative to weapons/, in order), and each weapon's file, weapons/<w>/weapon.json (version 2):
+// paths relative to weapons/, in order), and each weapon's file, weapons/<w>/weapon.json (version 3):
 //
-//   { "version": 2,
-//     "rules": { "shot_damage": 25, "maximum_shot_damage": 50, "shot_range": 100, "cooldown_seconds": 0.1666...,
-//                "hide_seconds": 0.367, "draw_seconds": 0.833, "automatic": false,
+//   { "version": 3,
+//     "rules": { "shot_damage": 25, "maximum_shot_damage": 50, "shot_range": 100, "noise_metres": 15,
+//                "cooldown_seconds": 0.1666..., "hide_seconds": 0.367, "draw_seconds": 0.833, "automatic": false,
 //                "magazine": { "capacity": 12, "reload_seconds": 1.5, "caliber": "nail" } },
 //     "third_person": { "hold": "pistol", "rules": "<catalog id>", "shot_seconds": 0.1666667 },
 //     "viewmodel": "viewmodel/....json", "world": "world/character.json" }
 //
-// rules holds what every weapon has (hide_seconds and draw_seconds: how long putting it away and taking it out take
-// when the player changes weapons; automatic: whether holding the trigger keeps firing on its cooldown); its magazine,
-// what a weapon that uses a magazine has (none: the weapon uses no ammunition and cannot reload, as fists). Every value
-// is a base value: the rules act with the final values (world/FinalStats.hpp). third_person (optional) is how the
-// character's body holds it (ThirdPersonHold); both ends read it, since the body's pose places the hit shapes.
-// viewmodel and world are the first- and third-person definitions, relative to the weapon's folder (world optional:
-// none, nothing is drawn in the third person's hand); only a Client reads them.
+// rules holds what every weapon has (noise_metres: how far a shot is heard, walls or not; hide_seconds and draw_seconds:
+// how long putting it away and taking it out take when the player changes weapons; automatic: whether holding the
+// trigger keeps firing on its cooldown); its magazine, what a weapon that uses a magazine has (none: the weapon uses no
+// ammunition and cannot reload, as fists). Every value is a base value: the rules act with the final values
+// (world/FinalStats.hpp). third_person (optional) is how the character's body holds it (ThirdPersonHold); both ends read
+// it, since the body's pose places the hit shapes. viewmodel and world are the first- and third-person definitions,
+// relative to the weapon's folder (world optional: none, nothing is drawn in the third person's hand); only a Client
+// reads them.
+
+#include "object_fps_pvp/data/Refusal.hpp"
 
 #include <cstdint>
 #include <optional>
@@ -39,6 +42,8 @@ struct WeaponRules final {
     std::uint32_t shotDamage = 0;
     std::uint32_t maximumShotDamage = 0;
     float shotRange = 0.0F;
+    // How far a shot of it is heard (0: by nobody). Who hears it is the listener's own (sim::Brain::hearing).
+    float noiseMetres = 0.0F;
     double cooldownSeconds = 0.0;
     // Changing weapons (weapon-switch declaration 4.2): this one is put away over hideSeconds, the next taken out
     // over its drawSeconds.
@@ -80,15 +85,12 @@ inline constexpr std::size_t kMaxCaliberBytes = 32;
 // entry twice, or no weapon.
 [[nodiscard]] std::optional<std::vector<std::string>> ParseWeaponList(std::string_view text, std::string& error);
 
-// Reads a weapon file (path left empty: the table's entry is the caller's). nullopt with error: not version 2; a member
-// of rules missing or of the wrong kind; a damage not a whole number of milli-points from 0 to 2^32 - 1; shot_range not
-// a finite positive number; cooldown_seconds, hide_seconds or draw_seconds not a finite positive number; automatic not a
-// boolean; magazine not an object, or one of its three members missing or of the wrong kind,
-// reload_seconds not a finite positive number, capacity not a whole number from 1
-// to 2^32 - 1, caliber not of 1 to 32 bytes; third_person not an object or with a member but hold, rules and shot_seconds, its hold missing or not a string of 1
-// byte or more, its rules not a string of 1 byte or more, its shot_seconds not a finite positive number (which holds
-// there are is the character's: character/CharacterRig.hpp); viewmodel missing, viewmodel or world not a path inside the
-// content.
+// Reads a weapon file (path left empty: the table's entry is the caller's). What each member may be is its fields' table's
+// (WeaponRules.cpp), which the level editor is told of; which holds there are is the character's
+// (character/CharacterRig.hpp). nullopt with error: the first member that is not that. One no weapon has is
+// passed by, but in third_person.
 [[nodiscard]] std::optional<WeaponDefinition> ParseWeapon(std::string_view text, std::string& error);
+// ... with refusal saying which member.
+[[nodiscard]] std::optional<WeaponDefinition> ParseWeapon(std::string_view text, data::Refusal& refusal);
 
 } // namespace object_fps_pvp::sim

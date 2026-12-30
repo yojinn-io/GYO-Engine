@@ -23,7 +23,7 @@ using PW::PlayerAction;
 namespace {
 
 constexpr PlayerAction kActions[] = {PlayerAction::Drop, PlayerAction::PickUp, PlayerAction::Search,
-                                     PlayerAction::Move, PlayerAction::Fire,   PlayerAction::Reload};
+                                     PlayerAction::Move, PlayerAction::Fire,   PlayerAction::Reload, PlayerAction::Use};
 constexpr std::uint32_t kSecondary = kPrimary + 1;
 
 // The two reasons the tests' own rules give: no rule of the game gives them here.
@@ -79,7 +79,9 @@ TEST_CASE("world: player actions: the shipped rules answer each action on every 
             CHECK_MESSAGE(judge(false, true, gun) == ItemRefusal::NotPlaying, "[pvp-act-table] before the start");
             CHECK_MESSAGE(judge(true, false, gun) == ItemRefusal::NotAlive, "[pvp-act-table] dead");
             CHECK_MESSAGE(judge(false, false, gun) == ItemRefusal::NotPlaying, "[pvp-act-table] both: the start is told");
-            const std::optional<ItemRefusal> alive = worn ? std::optional(ItemRefusal::WornFromSave) : std::nullopt;
+            // What is the save's is told so wherever it is worn; the rest is the shipped safehouse's own to refuse.
+            const bool saves = action == PlayerAction::Move || action == PlayerAction::Reload || action == PlayerAction::Use;
+            const std::optional<ItemRefusal> alive = !worn ? std::nullopt : std::optional(saves ? ItemRefusal::WornFromSave : ItemRefusal::NotAllowedHere);
             CHECK_MESSAGE(judge(true, true, gun) == alive, "[pvp-act-table] playing");
             // A weapon without a magazine spends nothing: it fires there too.
             CHECK_MESSAGE(judge(true, true, fists) == (action == PlayerAction::Fire ? std::nullopt : alive), "[pvp-act-table-fists]");
@@ -102,7 +104,7 @@ TEST_CASE("world: player actions: the rules are asked in order and the first ref
     CHECK_MESSAGE((firstAsked == 1 && secondAsked == 0), "[pvp-act-first] the second is not asked");
     CHECK_MESSAGE(judge(PlayerAction::Search) == kSecondReason, "[pvp-act-own] the first is no rule of a search");
     CHECK_MESSAGE((firstAsked == 1 && secondAsked == 1), "[pvp-act-own] nor asked");
-    for (const PlayerAction action : {PlayerAction::PickUp, PlayerAction::Move, PlayerAction::Fire, PlayerAction::Reload}) {
+    for (const PlayerAction action : {PlayerAction::PickUp, PlayerAction::Move, PlayerAction::Fire, PlayerAction::Reload, PlayerAction::Use}) {
         CAPTURE(static_cast<int>(action));
         CHECK_MESSAGE(judge(action) == std::nullopt, "[pvp-act-own] neither's");
     }
@@ -112,7 +114,7 @@ TEST_CASE("world: player actions: the rules are asked in order and the first ref
     CHECK_MESSAGE(firstAsked == 1, "[pvp-act-always] which is not asked then");
 }
 
-TEST_CASE("world: player actions: with no rule of the stage's what holds in every game still refuses: the start, the dead, a move or a reload of what is worn") {
+TEST_CASE("world: player actions: with no rule of the stage's what holds in every game still refuses: the start, the dead, a move, a reload or a use of what is worn") {
     PW::GameRules rules = RulesOn("safehouse");
     rules.actionRules.clear();
     const sim::WeaponRules gun = Gun();
@@ -123,24 +125,26 @@ TEST_CASE("world: player actions: with no rule of the stage's what holds in ever
         CAPTURE(static_cast<int>(action));
         CHECK_MESSAGE(judge(action, false, true) == ItemRefusal::NotPlaying, "[pvp-act-always]");
         CHECK_MESSAGE(judge(action, true, false) == ItemRefusal::NotAlive, "[pvp-act-always]");
-        const bool saves = action == PlayerAction::Move || action == PlayerAction::Reload;
+        const bool saves = action == PlayerAction::Move || action == PlayerAction::Reload || action == PlayerAction::Use;
         CHECK_MESSAGE(judge(action, true, true) == (saves ? std::optional(ItemRefusal::WornFromSave) : std::nullopt), "[pvp-act-always-worn]");
     }
     // In a Match of the safehouse: neither kind of move is done, nor a reload.
     PlayedMatch match(ShippedContent(), Survival(), 0, &WithItemDriver, Stage("safehouse"));
     match.World().ResourceMut<PW::GameRules>()->actionRules.clear();
-    const K::EntityId player = match.AddPlayer({6.5F, 0.0F, 4.0F}, 0.0F, {Entry("nailer_v2", "primary", 5, 0), Entry("nail_ammo", "pocket_1", 0, 40)});
+    const K::EntityId player = match.AddPlayer({6.5F, 0.0F, 4.0F}, 0.0F, {Entry("nailer_v2", "primary", 5, 0), Entry("nail_ammo", "pocket_1", 0, 40), Entry("pack_basic", "backpack", 0, 0)});
     match.Run(130);
     const K::EntityId nails = PW::ItemInSlot(match.World(), player, kPocket1);
     REQUIRE(nails != 0);
     const std::uint64_t user = match.World().Get<PW::Owner>(player)->userId;
     match.World().ResourceMut<PW::ItemInbox>()->Put(PW::ItemAsked{user, 0, 1, Move(nails, player, kPocket1 + 1)});
     match.World().ResourceMut<PW::ItemInbox>()->Put(PW::ItemAsked{user, 0, 2, Split(nails, player, kPocket1 + 1, 10)});
+    match.World().ResourceMut<PW::ItemInbox>()->Put(PW::ItemAsked{user, 0, 3, Stow(nails, PW::ItemInSlot(match.World(), player, 7))});
     match.Run(10);
     const auto& results = match.World().Resource<ItemDriver>()->results;
-    REQUIRE(results.size() == 2U);
+    REQUIRE(results.size() == 3U);
     CHECK_MESSAGE(results[0].refused == ItemRefusal::WornFromSave, "[pvp-act-always-match] a move");
     CHECK_MESSAGE(results[1].refused == ItemRefusal::WornFromSave, "[pvp-act-always-match] a split");
+    CHECK_MESSAGE(results[2].refused == ItemRefusal::WornFromSave, "[pvp-act-always-match] a Stow");
     match.Tap(player, PW::kPressReload);
     CHECK_MESSAGE(match.Timing(player).reloadEndTick == 0U, "[pvp-act-always-match] a reload");
 }

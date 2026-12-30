@@ -452,9 +452,9 @@ TEST_CASE("a backup that was left takes the place of what is open, or is set asi
         wait(level);
         CHECK(Backups(workspace).size() == 2);
         // Not while a save goes on.
-        REQUIRE(level.Save(session.plan, session.ask, {}).has_value());
+        REQUIRE(Need(Operations().CallText(session, op::kSave, "{}")).has_value());
         CHECK(level.TakeUpLeft().error().code == ErrorCode::Busy);
-        while (level.Saving()) static_cast<void>(level.PollSave({}));
+        while (level.Saving()) session.Poll({});
         REQUIRE(level.Undo());
         REQUIRE(level.Remove(801).has_value());
         const std::string later = Need(level.Written()).text;
@@ -838,6 +838,57 @@ TEST_CASE("a value is set, put into a group and taken out; a kind the descriptio
     CHECK(level.Remove(990).has_value());
 }
 
+TEST_CASE("a value in one of the cases of a thing is set, and none that the case does not have") {
+    const auto root = MakeTown("level-set-case");
+    std::string description = ReadFile(kContract / "description.json");
+    const std::string raw = R"({"name": "content", "type": "raw", "label": {"ja": "中身", "en": "Contents"}})";
+    REQUIRE(description.find(raw) != std::string::npos);
+    description.replace(description.find(raw), raw.size(), R"({"name": "content", "type": "one_of", "label": {"ja": "中身", "en": "Contents"}, "fields": [], "cases": [
+          {"by": "table", "label": {"ja": "表", "en": "A table"}, "fields": [{"name": "table", "type": "reference", "label": {"ja": "表", "en": "Table"}, "list": "loot_tables"}]},
+          {"by": "rounds", "label": {"ja": "弾", "en": "Rounds"}, "fields": [{"name": "rounds", "type": "integer", "label": {"ja": "弾", "en": "Rounds"}, "min": 0}]}]})");
+    WriteFile(root / "games/object_fps_pvp/editor/description.json", description);
+    WriteFile(ContentFolder(root) / kPath, R"({"version": 1, "objects": [{"id": 201, "set": "pickups", "data": {"at": [2, 1, 3], "yaw": 0, "content": {"table": "rare"}}}]})");
+    Session session = Open(root);
+    REQUIRE(session.level.Set(201, "content.table", "\"crate\"").has_value());
+    CHECK(Data(session.level, 201).find(R"("content":{"table":"crate"})") != std::string::npos);
+    CHECK_FALSE(session.level.Set(201, "content.slots", "5").has_value());
+    REQUIRE(session.level.Set(201, "content", R"({"rounds": 5})").has_value());
+    CHECK(session.level.Set(201, "content.rounds", "6").has_value());
+}
+
+TEST_CASE("a new thing has what its record says it needs, once the records are known") {
+    const auto root = MakeTown("level-new-by-record");
+    std::string description = ReadFile(kContract / "description.json");
+    const std::string raw = R"({"name": "content", "type": "raw", "label": {"ja": "中身", "en": "Contents"}})";
+    REQUIRE(description.find(raw) != std::string::npos);
+    const std::string kinds = ReadFile(kContract / "data/description.json");
+    const std::string end = "\n        ]}";
+    const std::size_t from = kinds.find(R"({"name": "content", "type": "one_of")");
+    description.replace(description.find(raw), raw.size(), kinds.substr(from, kinds.find(end, from) + end.size() - from));
+    description.erase(description.rfind('}'));
+    description += ", " + kinds.substr(kinds.find("\"records\""));
+    WriteFile(root / "games/object_fps_pvp/editor/description.json", description);
+    Session session = Open(root);
+    Level& level = session.level;
+    Project project = level.Game();
+    project.lists["items"] = {"nails"};
+    level.Use(std::make_shared<const Project>(project));
+    const auto made = [&] {
+        const auto id = Need(level.Add("pickups", {{2, 1, 12}, 0.0}));
+        return std::pair(Data(level, id), level.Check().size());
+    };
+    const auto [bare, unsaid] = made();
+    CHECK(bare.find("count") == std::string::npos);
+    CHECK(unsaid == 0);
+    const auto record = std::make_shared<const GYO::Engine::Json::Document>(Need(GYO::Engine::Json::Parse(R"({"stack": 50})")));
+    project.recordAt = [record](const std::string&, bool, std::string_view) { return std::optional(*record->Root().AsObject()); };
+    level.Use(std::make_shared<const Project>(std::move(project)));
+    CHECK(level.Check().size() == 1); // the one from before
+    const auto [whole, said] = made();
+    CHECK(whole.find(R"({"item":"nails","count":1})") != std::string::npos);
+    CHECK(said == 1);
+}
+
 TEST_CASE("the command line does one thing to a map, saves it through the game's check and says how it went") {
     const auto root = MakeTown("level-commands");
     WriteFile(root / "build/target/_build/core/content/object_fps_pvp/bake.json",
@@ -898,4 +949,34 @@ TEST_CASE("the command line does one thing to a map, saves it through the game's
     CHECK(said.find("names no scene file") != std::string::npos);
     CHECK(run("level.list", {}, "nowhere") == 3);
     CHECK(CommandsHelp().find("gyo_editor level.remove <game folder> <map> ") != std::string::npos);
+}
+
+TEST_CASE("one stands on the ground nearest to a point, in no wall and in no thing, up to two metres off") {
+    const auto root = MakeTown("level-standing");
+    const Session session = Open(root);
+    const Level& level = session.level;
+    const auto at = [&](const Math::Vec3 point) { return level.StandingBy(point); };
+    const auto isAt = [](const std::optional<Math::Vec3>& foot, const Math::Vec3 expected) {
+        return foot && Math::Length(*foot - expected) < 1e-3F;
+    };
+    CHECK(isAt(at({12, 1, 12}), {12, 1, 12}));
+    CHECK(isAt(at({12, 3, 12}), {12, 1, 12})); // over the ground: on it
+    // The wall is from x = 6 to 7, up to y = 4, and a person 0.35 m to each side.
+    CHECK(isAt(at({6, 2, 12}), {5.5F, 1, 12}));
+    CHECK(isAt(at({6.5F, 4, 12}), {6.5F, 4, 12})); // on it
+    CHECK(isAt(at({5.651F, 1, 12}), {5.401F, 1, 12})); // a millimetre in it: the game has no room there
+    // At the edge of the wall's top: rather up there than nearer to the side and three metres down.
+    CHECK(isAt(at({7.36F, 4, 12}), {6.86F, 4, 12}));
+    // On the chest, which is 0.6 m to each side, 0.3 m the other way.
+    const auto beside = at({2, 1.6F, 3});
+    REQUIRE(beside.has_value());
+    CHECK(beside->y == doctest::Approx(1));
+    CHECK((std::abs(beside->x - 2) >= 0.5F + 0.35F || std::abs(beside->z - 3) >= 0.3F + 0.35F));
+    CHECK(Math::Length(*beside - Math::Vec3{2, 1, 3}) <= 0.8F);
+    // The map ends at 16; a little off it there is still ground to stand on beside, far off it none.
+    CHECK(isAt(at({15.8F, 1, 12}), {15.55F, 1, 12}));
+    CHECK(isAt(at({0.2F, 1, 12}), {0.45F, 1, 12})); // it begins at 0
+    CHECK_FALSE(at({18.5F, 1, 12}).has_value());
+    CHECK_FALSE(at({17.3F, 1, 17.3F}).has_value()); // two metres in all, not to each side
+    CHECK_FALSE(at({-3, 1, 12}).has_value());
 }

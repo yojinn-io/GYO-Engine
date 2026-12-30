@@ -1,5 +1,6 @@
 #include "object_fps_pvp/character/CharacterRig.hpp"
 
+#include "data/FieldTable.hpp"
 #include "data/JsonFields.hpp"
 
 #include "engine/asset/LoadContext.hpp"
@@ -317,9 +318,14 @@ void RestBounds(const Model::ModelData& model, float& minimum, float& maximum) {
 } // namespace
 
 std::optional<CharacterRig> LoadCharacterRig(const std::string& root, const CharacterDefinition& kind, const std::string_view characterText,
-                                             const std::vector<sim::WeaponDefinition>& weapons, std::string& error) {
-    error.clear();
-    try {
+                                             const std::vector<sim::WeaponDefinition>& weapons, data::FileRefusal& refusal) {
+    return data::ReadOrRefuse(refusal.what, [&] {
+        // A weapon does not go with this kind: that is wrong in the weapon's file.
+        const auto refuse = [&refusal](const sim::WeaponDefinition& weapon, const std::string& member, const std::string& value, const std::string& why) {
+            refusal.path = "weapons/" + weapon.path;
+            throw data::FieldRefused("third_person." + member, "third_person " + member + " '" + value + "'" + why);
+        };
+        std::string error;
         IO::FS::NativeFileSystem fs;
         const std::string dir = root + "/characters/" + kind.name + "/";
         CharacterRig rig;
@@ -375,15 +381,15 @@ std::optional<CharacterRig> LoadCharacterRig(const std::string& root, const Char
             rig.rules.shotSecondsByHolding.push_back(weapon.thirdPerson && weapon.thirdPerson->shotSeconds ? *weapon.thirdPerson->shotSeconds
                                                                                                            : rig.rules.shotSeconds);
             if (!ownRules) continue;
-            const std::string where = "weapons/" + weapon.path + ": third_person rules '" + *weapon.thirdPerson->rules + "': ";
+            const auto refuseRules = [&](const std::string& why) { refuse(weapon, "rules", *weapon.thirdPerson->rules, ": " + why); };
             std::string text;
             try {
                 text = CatalogText(fs, root, catalog, *weapon.thirdPerson->rules);
             } catch (const std::exception& e) {
-                throw std::runtime_error(where + e.what());
+                refuseRules(e.what());
             }
             auto read = Animation::ParseRules(text);
-            if (!read) throw std::runtime_error(where + Base::Describe(read.error()));
+            if (!read) refuseRules(Base::Describe(read.error()));
             owned[w] = std::move(*read);
             // Its clips in the pool now, before the profile joins them: a library or a clip the models do not have is
             // named with the weapon.
@@ -395,7 +401,7 @@ std::optional<CharacterRig> LoadCharacterRig(const std::string& root, const Char
                     if (rule.reference && rule.reference->kind == Animation::ReferenceKind::ClipAt) put(rule.reference->clip);
                 }
             } catch (const std::exception& e) {
-                throw std::runtime_error(where + e.what());
+                refuseRules(e.what());
             }
             fragments.push_back({&owned[w], {{"equipment", weapon.thirdPerson->hold}, {"weapon", weapon.path}}, weapon.path + "/"});
         }
@@ -406,8 +412,7 @@ std::optional<CharacterRig> LoadCharacterRig(const std::string& root, const Char
         if (const auto equipment = Animation::FindDimension(rig.profile, kEquipment)) {
             for (const sim::WeaponDefinition& weapon : weapons) {
                 if (weapon.thirdPerson && !Animation::FindValue(rig.profile, *equipment, weapon.thirdPerson->hold)) {
-                    throw std::runtime_error("weapons/" + weapon.path + ": third_person hold '" + weapon.thirdPerson->hold +
-                                             "' is no equipment of animation_profile.json");
+                    refuse(weapon, "hold", weapon.thirdPerson->hold, " is no equipment of animation_profile.json");
                 }
             }
         }
@@ -437,10 +442,7 @@ std::optional<CharacterRig> LoadCharacterRig(const std::string& root, const Char
         rig.anchor = {0.0F, minimum, 0.0F};
         rig.body = std::move(body);
         return rig;
-    } catch (const std::exception& exception) {
-        error = exception.what();
-        return std::nullopt;
-    }
+    });
 }
 
 BodyPoser MakeBodyPoser(const CharacterRig& rig) {

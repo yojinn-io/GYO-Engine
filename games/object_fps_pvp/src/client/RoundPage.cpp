@@ -71,17 +71,18 @@ void SetPage(Ui::UiBindings& bindings, const ReturnedRound& shown, const std::ve
     for (std::size_t i = first; i < std::min(first + shown.pageRows, shown.items.size()); ++i) {
         Ui::UiListItem row;
         row.fields["name"] = present::ItemName(definitions, shown.items[i].item);
-        row.fields["quantity"] = "× " + std::to_string(shown.items[i].quantity);
+        row.fields["quantity"] = std::to_string(shown.items[i].quantity);
         rows.items.push_back(std::move(row));
     }
     bindings.Set(std::string(kList), std::move(rows));
     bindings.Set("round_paged", PagesOf(shown) > 1);
-    bindings.Set("round_page", std::to_string(shown.page + 1) + " / " + std::to_string(PagesOf(shown)));
+    bindings.Set("round_page", std::to_string(shown.page + 1));
+    bindings.Set("round_pages", std::to_string(PagesOf(shown)));
 }
 
 // GamePage.Enter.Round: the page, once (the round is taken).
-K::SystemResult EnterRound(K::Res<WA::AssetView> assets, K::Res<world::GameRules> rules, K::ResMut<ReturnedRound> returned, K::ResMut<GamePageRequest> page,
-                           OverlayRoots roots) {
+K::SystemResult EnterRound(K::Res<WA::AssetView> assets, K::Res<world::GameRules> rules, K::Res<InterfaceLines> lines, K::ResMut<ReturnedRound> returned,
+                           K::ResMut<GamePageRequest> page, OverlayRoots roots) {
     if (!returned.Read().round) return {};
     ReturnedRound& shown = returned.Get();
     const Ui::UiAsset* document = assets->Get(shown.document);
@@ -102,10 +103,10 @@ K::SystemResult EnterRound(K::Res<WA::AssetView> assets, K::Res<world::GameRules
     bindings.Set("round_time", present::PlayedText(round.seconds));
     bindings.Set("round_players", std::to_string(round.playersKilled));
     bindings.Set("round_player", shown.player);
-    bindings.Set("round_items_count", std::to_string(pieces) + " 個");
+    bindings.Set("round_items_count", std::to_string(pieces));
     SetPage(bindings, shown, rules->items);
     // Written, a failed round says what that means for the player; not written, any round says why.
-    bindings.Set("round_record", round.recorded && !extracted ? std::string("物資は持ち帰れませんでした") : round.record);
+    bindings.Set("round_record", round.recorded && !extracted ? present::Tell(lines->lines, present::UiLine::RoundItemsLost) : round.record);
     bindings.Set("round_record_tone", std::string(round.recorded && extracted ? "good" : "bad"));
     bindings.Set("round_kept", round.kept);
     PutOverlay(roots, shown.document, std::string(kCanvas), std::move(bindings));

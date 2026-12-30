@@ -211,8 +211,9 @@ void ComposeElement(const UiLaidOutElement& laid, ComposeContext& context) {
         AppendBox(laid, reads.color, reads.border.normal, context);
         break;
     case UiElementType::Image: {
+        if (reads.textureAsset.empty()) break;
         // A tint the document does not write is the appearance's.
-        UiImageDraw image{pixels, element.sourceUv, element.textureAsset,
+        UiImageDraw image{pixels, element.sourceUv, reads.textureAsset,
                           reads.color.value_or(context.appearance.image.tint), clipPixels, std::nullopt};
         if (element.slice) {
             image.rect = SnapToPixels(pixels);

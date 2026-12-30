@@ -15,11 +15,10 @@ namespace {
 
 // CheckPlace, whatever is in the slot.
 std::optional<PlaceProblem> CheckFits(const ItemTree& into, const Placing& what, const K::EntityId holder, const std::uint32_t slot) {
-    const std::span<const sim::EquipmentSlot> slots = into.SlotsOf(holder);
+    const std::span<const sim::EquipmentSlot> slots = into.AllSlotsOf(holder);
     if (slot == 0 || slot > slots.size()) return PlaceProblem::NoSuchSlot;
     const sim::ItemDefinition* definition = into.DefinitionOf(what.item);
     if (definition == nullptr || !sim::GoesIn(*definition, slots[slot - 1])) return PlaceProblem::WrongKind;
-    if (what.height > 1 && !KeepsContents(into.Rules(), *definition, slots)) return PlaceProblem::NotEmpty;
     if (what.id && (holder == *what.id || into.Within(holder, *what.id))) return PlaceProblem::Cycle;
     if (into.DepthOf(holder) + what.height > kMaxCarriedDepth) return PlaceProblem::TooDeep;
     return std::nullopt;
@@ -39,6 +38,34 @@ std::optional<PlaceProblem> CheckPlace(const ItemTree& into, const Placing& what
     return std::nullopt;
 }
 
+HolderTakes TakenBy(const ItemTree& into, const Placing& what, const std::optional<std::uint32_t> count, const K::EntityId holder, const Revealed* revealed) {
+    HolderTakes takes;
+    const std::size_t slots = into.AllSlotsOf(holder).size();
+    std::uint32_t rest = count.value_or(0);
+    for (std::uint32_t slot = 1; slot <= slots && rest != 0; ++slot) {
+        const HeldEntry* there = into.In(holder, slot);
+        if (there == nullptr || there->item.definition != what.item.definition || !there->count) continue;
+        if (revealed != nullptr && !revealed->Has(into.Root(), there->id)) continue;
+        const std::uint32_t added = StackTakes(*into.DefinitionOf(there->item), *there->count, rest);
+        if (added == 0) continue;
+        takes.onto.push_back({there->id, added});
+        rest -= added;
+    }
+    if (count && rest == 0) return takes;
+    PlaceProblem problem = PlaceProblem::NoSuchSlot;
+    for (std::uint32_t slot = 1; slot <= slots; ++slot) {
+        const std::optional<PlaceProblem> here = CheckPlace(into, what, holder, slot);
+        if (!here) {
+            takes.slot = slot;
+            return takes;
+        }
+        problem = std::max(problem, *here);
+    }
+    takes.left = rest;
+    if (takes.onto.empty()) takes.problem = problem;
+    return takes;
+}
+
 PickupPlan PlanPickup(const ItemTree& tree, const K::EntityId id, const Item& item, const std::optional<std::uint32_t> count,
                       const std::uint32_t height) {
     PickupPlan plan;
@@ -47,7 +74,6 @@ PickupPlan PlanPickup(const ItemTree& tree, const K::EntityId id, const Item& it
     const std::vector<HeldPlace> places = tree.Places();
     const Placing what{item, std::nullopt, height};
     const auto free = [&](const HeldPlace& place) { return !CheckPlace(tree, what, place.holder, place.slot); };
-    const auto putInto = [&](const HeldPlace& place) { plan.effects.emplace_back(PlaceItem{id, place.holder, place.slot}); };
     // An item that stacks has its count (every stackable item is made with a Stack): a caller without one is wrong.
     GYO_ASSERT(!definition.stack || count.has_value());
     if (!definition.stack) {
@@ -57,31 +83,23 @@ PickupPlan PlanPickup(const ItemTree& tree, const K::EntityId id, const Item& it
         if (found == places.end()) {
             plan.refused = PickupRefusal::NoSlot;
         } else {
-            putInto(*found);
+            plan.effects.emplace_back(PlaceItem{id, found->holder, found->slot});
         }
         return plan;
     }
-    // A stack, holder by holder in the places' order (the character's slots, then each container's): first into that
-    // holder's stacks of the same item by slot, each up to the item's stack, then what is left whole into its first free
-    // slot; only what does not fit there goes on to the next holder (the pockets full, into the pack).
+    // A stack, holder by holder in the places' order (the character's slots, then each container's): only what one does not
+    // take goes on to the next (the pockets full, into the pack).
     std::uint32_t rest = count.value_or(0);
     for (auto group = places.begin(); group != places.end() && rest != 0;) {
         const K::EntityId holder = group->holder;
-        const auto end = std::find_if(group, places.end(), [&](const HeldPlace& place) { return place.holder != holder; });
-        for (auto place = group; place != end && rest != 0; ++place) {
-            const HeldEntry* entry = tree.In(holder, place->slot);
-            if (entry == nullptr || entry->item.definition != item.definition || !entry->count || *entry->count >= *definition.stack) continue;
-            const std::uint32_t added = std::min(rest, *definition.stack - *entry->count);
-            plan.effects.emplace_back(MoveCount{id, entry->id, added});
-            rest -= added;
+        const HolderTakes takes = TakenBy(tree, what, rest, holder);
+        for (const HolderTakes::Onto& onto : takes.onto) plan.effects.emplace_back(MoveCount{id, onto.stack, onto.count});
+        if (takes.slot != 0) {
+            plan.effects.emplace_back(PlaceItem{id, holder, takes.slot});
+            return plan;
         }
-        if (rest != 0) {
-            if (const auto found = std::find_if(group, end, free); found != end) {
-                putInto(*found);
-                return plan;
-            }
-        }
-        group = end;
+        rest = takes.left;
+        group = std::find_if(group, places.end(), [&](const HeldPlace& place) { return place.holder != holder; });
     }
     if (rest == 0) return plan;
     if (plan.effects.empty()) {
@@ -92,6 +110,16 @@ PickupPlan PlanPickup(const ItemTree& tree, const K::EntityId id, const Item& it
     return plan;
 }
 
+std::optional<PlaceItem> PlanRefill(const ItemTree& tree, const std::uint32_t slot, const std::uint32_t definition) {
+    if (tree.In(tree.Root(), slot) != nullptr) return std::nullopt;
+    const std::vector<const HeldEntry*> items = tree.InPlaceOrder();
+    const auto next = std::find_if(items.begin(), items.end(), [&](const HeldEntry* entry) { return entry->item.definition == definition; });
+    if (next == items.end()) return std::nullopt;
+    const HeldEntry& entry = **next;
+    if (CheckPlace(tree, Placing{entry.item, entry.id, tree.HeightOf(entry.id)}, tree.Root(), slot)) return std::nullopt;
+    return PlaceItem{entry.id, tree.Root(), slot};
+}
+
 namespace {
 
 // The refusal a place's problem is told as.
@@ -99,7 +127,6 @@ ItemRefusal RefusalOf(const PlaceProblem problem) {
     switch (problem) {
     case PlaceProblem::NoSuchSlot: return ItemRefusal::NoSuchSlot;
     case PlaceProblem::WrongKind: return ItemRefusal::WrongKind;
-    case PlaceProblem::NotEmpty: return ItemRefusal::NotEmpty;
     case PlaceProblem::Cycle: return ItemRefusal::Cycle;
     case PlaceProblem::TooDeep: return ItemRefusal::TooDeep;
     case PlaceProblem::Taken: return ItemRefusal::SlotTaken;
@@ -110,6 +137,7 @@ ItemRefusal RefusalOf(const PlaceProblem problem) {
 } // namespace
 
 MoveDecision PlanMove(const MoveReach& reach, const ItemOp& op) {
+    GYO_ASSERT(op.kind != ItemOpKind::Use && "a use moves nothing: JudgeUse says whether it begins");
     MovePlan plan;
     const auto refuse = [](const ItemRefusal refusal) { return MoveDecision{refusal}; };
     const ItemTree* searched = reach.searched ? &reach.searched->tree : nullptr;
@@ -133,7 +161,7 @@ MoveDecision PlanMove(const MoveReach& reach, const ItemOp& op) {
     const HeldEntry& from = *source.Find(op.item);
     if (op.kind == ItemOpKind::Drop) {
         if (item == Access::Unrevealed) return refuse(ItemRefusal::NotRevealed);
-        plan.effect = DetachItem{op.item};
+        plan.effects = {DetachItem{op.item}};
         return plan;
     }
     const Access to = accessToHolder(op.holder);
@@ -141,20 +169,43 @@ MoveDecision PlanMove(const MoveReach& reach, const ItemOp& op) {
     if (item == Access::Unrevealed || to == Access::Unrevealed) return refuse(ItemRefusal::NotRevealed);
     plan.into = to == Access::Own ? Reached::Own : Reached::Searched;
     const ItemTree& into = to == Access::Own ? reach.own : *searched;
-    const std::optional<PlaceProblem> problem = CheckPlace(into, Placing{from.item, op.item, source.HeightOf(op.item)}, op.holder, op.slot);
+    const Placing what{from.item, op.item, source.HeightOf(op.item)};
+    const bool divides = from.count && op.count != 0 && op.count < *from.count;
+    if (op.kind == ItemOpKind::Stow) {
+        // Into a container by its name, never a tree's own slots: which of those would be another rule.
+        if (op.holder == into.Root()) return refuse(ItemRefusal::NoSuchSlot);
+        if (op.count != 0 && !divides) return refuse(ItemRefusal::BadCount);
+        if (from.in == op.holder) return plan;
+        const std::optional<std::uint32_t> count = op.count != 0 ? std::optional(op.count) : from.count;
+        const HolderTakes takes = TakenBy(into, what, count, op.holder, to == Access::Own ? nullptr : &reach.searched->revealed);
+        if (takes.problem) return refuse(RefusalOf(*takes.problem));
+        std::uint32_t rest = op.count;
+        for (const HolderTakes::Onto& onto : takes.onto) {
+            plan.effects.emplace_back(MoveCount{op.item, onto.stack, onto.count});
+            rest -= onto.count;
+        }
+        if (takes.slot != 0 && op.count != 0) {
+            plan.effects.emplace_back(SplitNew{op.item, op.holder, takes.slot, rest, from.item});
+        } else if (takes.slot != 0) {
+            plan.effects.emplace_back(PlaceItem{op.item, op.holder, takes.slot});
+        }
+        plan.left = takes.left;
+        return plan;
+    }
+    const std::optional<PlaceProblem> problem = CheckPlace(into, what, op.holder, op.slot);
     // A taken slot may still take a merge (below); any other problem is refused at once.
     if (problem && *problem != PlaceProblem::Taken) return refuse(RefusalOf(*problem));
-    if (op.kind == ItemOpKind::Split && (!from.count || op.count == 0 || op.count >= *from.count)) return refuse(ItemRefusal::BadCount);
+    if (op.kind == ItemOpKind::Split && !divides) return refuse(ItemRefusal::BadCount);
     const HeldEntry* there = into.In(op.holder, op.slot);
     // An item in the slot not revealed to the actor is not touched (not merged onto, nor told of by SlotTaken).
     if (problem == PlaceProblem::Taken && to != Access::Own && !reach.searched->revealed.Has(into.Root(), there->id)) return refuse(ItemRefusal::NotRevealed);
     if (op.kind == ItemOpKind::Move && there == nullptr) {
-        plan.effect = PlaceItem{op.item, op.holder, op.slot};
+        plan.effects = {PlaceItem{op.item, op.holder, op.slot}};
         return plan;
     }
     if (op.kind == ItemOpKind::Move && there->id == op.item) return plan;
     if (op.kind == ItemOpKind::Split && there == nullptr) {
-        plan.effect = SplitNew{op.item, op.holder, op.slot, op.count, from.item};
+        plan.effects = {SplitNew{op.item, op.holder, op.slot, op.count, from.item}};
         return plan;
     }
     // Onto another item: a stack of the same item takes what fits, up to the item's stack.
@@ -163,7 +214,7 @@ MoveDecision PlanMove(const MoveReach& reach, const ItemOp& op) {
         const std::uint32_t count = op.kind == ItemOpKind::Move ? *from.count : op.count;
         const std::uint32_t added = StackTakes(*into.DefinitionOf(there->item), *there->count, count);
         if (added != 0) {
-            plan.effect = MoveCount{op.item, there->id, added};
+            plan.effects = {MoveCount{op.item, there->id, added}};
             plan.left = count - added;
             return plan;
         }
@@ -180,10 +231,8 @@ MoveDecision PlanMove(const MoveReach& reach, const ItemOp& op) {
         return slot != 0 && slot <= slots.size() && slots[slot - 1].wear;
     };
     if (plan.from != plan.into && (worn(source, from.in, from.slot) || worn(into, op.holder, op.slot))) return refuse(ItemRefusal::SlotTaken);
-    if (const std::optional<PlaceProblem> kept = CheckFits(source, back, from.in, from.slot)) {
-        return refuse(*kept == PlaceProblem::NotEmpty ? ItemRefusal::NotEmpty : ItemRefusal::SlotTaken);
-    }
-    plan.effect = SwapItems{op.item, there->id};
+    if (CheckFits(source, back, from.in, from.slot)) return refuse(ItemRefusal::SlotTaken);
+    plan.effects = {SwapItems{op.item, there->id}};
     return plan;
 }
 

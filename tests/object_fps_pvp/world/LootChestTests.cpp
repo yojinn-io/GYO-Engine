@@ -23,41 +23,9 @@ namespace sim = object_fps_pvp::sim;
 
 namespace {
 
-// An item as (its slot, its definition, rounds, count).
-using Lying = std::tuple<std::uint32_t, std::uint32_t, std::uint32_t, std::uint32_t>;
-
-// What lies in a holder's slots, by slot.
-std::vector<Lying> In(K::World& world, const K::EntityId holder) {
-    std::vector<Lying> lying;
-    for (const K::EntityId id : world.Keys<PW::ItemIn>()) {
-        const PW::ItemIn& in = *world.Get<PW::ItemIn>(id);
-        if (in.holder != holder) continue;
-        const PW::Magazine* magazine = world.Get<PW::Magazine>(id);
-        const PW::Stack* stack = world.Get<PW::Stack>(id);
-        lying.emplace_back(in.slot, world.Get<PW::Item>(id)->definition, magazine != nullptr ? magazine->rounds : 0, stack != nullptr ? stack->count : 0);
-    }
-    std::sort(lying.begin(), lying.end());
-    return lying;
-}
-
-// What the chest's table gives with the World's seed: each item in the next slot from the first.
+// What the chest's table gives with the World's seed.
 std::vector<Lying> Rolled(K::World& world, const K::EntityId chest) {
-    const PW::GameRules& rules = *world.Resource<PW::GameRules>();
-    std::vector<Lying> lying;
-    const PW::LootKey key{world.Resource<PW::LootSeed>()->value, PW::LootSource::Chest, chest, 0};
-    for (const PW::ItemInstance& made : PW::RollLoot(rules.loot, PW::TablesOf(rules), world.Get<PW::LootChest>(chest)->table, key)) {
-        lying.emplace_back(static_cast<std::uint32_t>(lying.size()) + 1, made.item.definition, made.magazine ? made.magazine->rounds : 0,
-                           made.stack ? made.stack->count : 0);
-    }
-    return lying;
-}
-
-K::EntityId SlotOf(K::World& world, const K::EntityId holder, const std::uint32_t slot) {
-    for (const K::EntityId id : world.Keys<PW::ItemIn>()) {
-        const PW::ItemIn& in = *world.Get<PW::ItemIn>(id);
-        if (in.holder == holder && in.slot == slot) return id;
-    }
-    return 0;
+    return RolledFrom(world, world.Get<PW::LootChest>(chest)->table, {world.Resource<PW::LootSeed>()->value, PW::LootSource::Chest, chest, 0});
 }
 
 // The input that looks from a player's eye at the middle of the chest.
@@ -271,7 +239,7 @@ TEST_CASE("world: loot chest: a search stops when the searcher walks out of reac
     CHECK_MESSAGE((match.SearchOf(player).holder == 0U && !match.RevealedTo(player).Has(kChest, first)), "[pvp-chest-stops] dead");
 }
 
-TEST_CASE("world: loot chest: any item goes into any of its slots; a player's slots take their kinds alone, a swap's both ways; a pack goes in empty") {
+TEST_CASE("world: loot chest: any item goes into any of its slots; a player's slots take their kinds alone, a swap's both ways; a pack goes in with what is in it, known to who put it there") {
     SearchMatch match(KnownChest(kBefore));
     const K::EntityId player = match.Carrying(PackAndNails(), kFeet);
     K::World& world = match.World();
@@ -288,10 +256,22 @@ TEST_CASE("world: loot chest: any item goes into any of its slots; a player's sl
 
     CHECK_MESSAGE(!match.Ask(player, Move(fifty, kChest, 5)).refused, "[pvp-chest-any] nails");
     CHECK_MESSAGE(!match.Ask(player, Move(gun, kChest, 12)).refused, "[pvp-chest-any] a gun, in the last slot");
-    CHECK_MESSAGE(match.Ask(player, Move(ownPack, kChest, 7)).refused == PW::ItemRefusal::NotEmpty, "[pvp-chest-pack-empty] a pack with nails in it");
-    CHECK((in(ownPack) == std::pair{player, kBackpack} && in(packed) == std::pair{ownPack, 1U}));
-    CHECK_MESSAGE(!match.Ask(player, Move(packed, player, kPocket1 + 2)).refused, "the nails out of it");
-    CHECK_MESSAGE(!match.Ask(player, Move(ownPack, kChest, 7)).refused, "[pvp-chest-any] a pack");
+    CHECK_MESSAGE(!match.Ask(player, Move(ownPack, kChest, 7)).refused, "[pvp-chest-pack-full] a pack with nails in it");
+    CHECK((in(ownPack) == std::pair{kChest, 7U} && in(packed) == std::pair{ownPack, 1U}));
+    CHECK_MESSAGE((match.RevealedTo(player).Has(kChest, packed) && match.SearchOf(player).next == 0U), "[pvp-chest-pack-known] its own: nothing to search for");
+    CHECK_MESSAGE(!match.Ask(player, Move(packed, player, kPocket1 + 2)).refused, "[pvp-chest-pack-full] the nails out of it");
+    CHECK_MESSAGE(!match.Ask(player, Stow(packed, ownPack)).refused, "[pvp-chest-pack-full] and into it there");
+    CHECK_MESSAGE(match.RevealedTo(player).Has(kChest, packed), "[pvp-chest-pack-known] stowed there too");
+    // Another has it to find.
+    const K::EntityId other = match.Carrying({}, kFeet + Math::Vec3{0.6F, 0.0F, 0.0F});
+    match.Run(2);
+    UseChest(match, other);
+    while (match.SearchOf(other).next != 0) {
+        CHECK_MESSAGE((match.SearchOf(other).left != 1 || !match.RevealedTo(other).Has(kChest, packed)), "[pvp-chest-pack-known] the last");
+        match.UntilRevealed(other);
+    }
+    CHECK_MESSAGE(match.RevealedTo(other).Has(kChest, packed), "[pvp-search-shut-packs] in a chest too");
+    REQUIRE(!match.Ask(player, Move(packed, player, kPocket1 + 2)).refused);
     CHECK((in(fifty) == std::pair{kChest, 5U} && in(gun) == std::pair{kChest, 12U} && in(ownPack) == std::pair{kChest, 7U}));
     CHECK_MESSAGE(match.Ask(player, Move(fifty, kChest, 13)).refused == PW::ItemRefusal::NoSuchSlot, "[pvp-chest-slots] twelve slots, no more");
 
@@ -301,8 +281,8 @@ TEST_CASE("world: loot chest: any item goes into any of its slots; a player's sl
     CHECK_MESSAGE(!match.Ask(player, Move(gun, player, kPrimary)).refused, "back in its own slot");
     CHECK_MESSAGE(!match.Ask(player, Move(ownPack, player, kBackpack)).refused, "back on the back");
 
-    // A swap: the pack worn stays; one in a pocket changes places with the chest's, both empty; with nails in it, it does
-    // not, whichever is dragged. Nails and a gun do not either.
+    // A swap: the pack worn stays; one in a pocket changes places with the chest's, with what is in it, whichever is
+    // dragged. Nails and a gun do not.
     const std::uint32_t pocket = kPocket1 + 3;
     CHECK_MESSAGE(match.Ask(player, Move(chestPack, player, kBackpack)).refused == PW::ItemRefusal::SlotTaken, "[pvp-chest-swap-worn] what is worn is put down first");
     REQUIRE(!match.Ask(player, Move(ownPack, player, pocket)).refused);
@@ -311,10 +291,10 @@ TEST_CASE("world: loot chest: any item goes into any of its slots; a player's sl
     REQUIRE(!match.Ask(player, Move(chestPack, player, kBackpack)).refused);
     REQUIRE(!match.Ask(player, Move(packed, chestPack, 1)).refused);
     REQUIRE(!match.Ask(player, Move(chestPack, player, pocket)).refused);
-    CHECK_MESSAGE(match.Ask(player, Move(ownPack, player, pocket)).refused == PW::ItemRefusal::NotEmpty, "[pvp-chest-pack-empty] the chest's dragged");
-    CHECK_MESSAGE(match.Ask(player, Move(chestPack, kChest, 4)).refused == PW::ItemRefusal::NotEmpty, "[pvp-chest-pack-empty] one's own dragged");
-    CHECK_MESSAGE((in(chestPack) == std::pair{player, pocket} && in(ownPack) == std::pair{kChest, 4U} && in(packed) == std::pair{chestPack, 1U}),
-                  "[pvp-chest-pack-empty] nothing moved");
+    CHECK_MESSAGE(!match.Ask(player, Move(ownPack, player, pocket)).refused, "[pvp-chest-pack-full] the chest's dragged");
+    CHECK_MESSAGE((in(chestPack) == std::pair{kChest, 4U} && in(ownPack) == std::pair{player, pocket} && in(packed) == std::pair{chestPack, 1U}), "[pvp-chest-pack-full] with what is in it");
+    CHECK_MESSAGE(!match.Ask(player, Move(ownPack, kChest, 4)).refused, "[pvp-chest-pack-full] one's own dragged");
+    CHECK((in(chestPack) == std::pair{player, pocket} && in(ownPack) == std::pair{kChest, 4U} && in(packed) == std::pair{chestPack, 1U}));
     CHECK_MESSAGE(match.Ask(player, Move(gun, kChest, 2)).refused == PW::ItemRefusal::SlotTaken, "[pvp-chest-any-chest-only] the nails do not go where the gun was");
     CHECK_MESSAGE(match.Ask(player, Move(chestNails, player, kPrimary)).refused == PW::ItemRefusal::WrongKind, "[pvp-chest-any-chest-only] nor the other way");
     CHECK((in(gun) == std::pair{player, kPrimary} && in(chestNails) == std::pair{kChest, 2U}));
@@ -390,6 +370,8 @@ TEST_CASE("world: loot chest: conservation over a thousand random moves, splits,
     int merged = 0;
     int swapped = 0;
     int dropped = 0;
+    int stowed = 0;
+    int chestPacks = 0;  // the items in a pack in the chest, over the rounds
     std::uint64_t request = 1000;
     for (int round = 0; round < 1000; ++round) {
         CAPTURE(round);
@@ -413,6 +395,7 @@ TEST_CASE("world: loot chest: conservation over a thousand random moves, splits,
             const K::EntityId holder = holders[pick(holders.size())];
             const auto slot = static_cast<std::uint32_t>(1 + pick(12));
             const PW::ItemOp op = kind == 0 ? Drop(item)
+                                  : kind >= 32 ? Stow(item, holder, kind >= 36 && stack != nullptr ? static_cast<std::uint32_t>(pick(stack->count)) : 0)
                                   : kind < 10 && stack != nullptr ? Split(item, holder, slot, static_cast<std::uint32_t>(1 + pick(stack->count)))
                                                                   : Move(item, holder, slot);
             asks.emplace_back(player, ++request, op);
@@ -422,7 +405,7 @@ TEST_CASE("world: loot chest: conservation over a thousand random moves, splits,
         std::vector<std::pair<std::optional<PW::ItemIn>, K::EntityId>> were;
         for (const auto& [player, number, op] : asks) {
             const PW::ItemIn* in = world.Get<PW::ItemIn>(op.item);
-            were.emplace_back(in != nullptr ? std::optional<PW::ItemIn>{*in} : std::nullopt, op.kind == PW::ItemOpKind::Drop ? 0 : SlotOf(world, op.holder, op.slot));
+            were.emplace_back(in != nullptr ? std::optional<PW::ItemIn>{*in} : std::nullopt, op.slot == 0 ? 0 : SlotOf(world, op.holder, op.slot));
         }
         const std::vector<PW::ItemRequestResult> results = match.AskAll(asks);
 
@@ -434,7 +417,8 @@ TEST_CASE("world: loot chest: conservation over a thousand random moves, splits,
             const PW::ItemIn* now = world.Get<PW::ItemIn>(op.item);
             const PW::ItemIn* there = were[i].second != 0 ? world.Get<PW::ItemIn>(were[i].second) : nullptr;
             ++moved;
-            if (op.kind == PW::ItemOpKind::Drop) ++dropped;
+            if (op.kind == PW::ItemOpKind::Stow) ++stowed;
+            else if (op.kind == PW::ItemOpKind::Drop) ++dropped;
             else if (op.kind == PW::ItemOpKind::Split) ++split;
             else if (there != nullptr && were[i].second != op.item && *there == *were[i].first) ++swapped;
             else if (there != nullptr && were[i].second != op.item) ++merged;
@@ -451,11 +435,10 @@ TEST_CASE("world: loot chest: conservation over a thousand random moves, splits,
             REQUIRE_MESSAGE(places.insert({in->holder, in->slot}).second, "[pvp-chest-conservation] a slot with two items, " << in->holder << " " << in->slot);
             REQUIRE_MESSAGE((in->holder == kChest || world.Get<PW::PlayerBody>(in->holder) != nullptr || world.Get<PW::Item>(in->holder) != nullptr),
                             "[pvp-chest-conservation] a holder that is gone, item " << id);
-            // In a pack: no pack, and nothing at all while the pack is in the chest.
             if (world.Get<PW::Item>(in->holder) == nullptr) continue;
-            REQUIRE_MESSAGE(world.Get<PW::Item>(id)->definition != match.pack, "[pvp-chest-pack-empty] a pack in a pack, item " << id);
+            REQUIRE_MESSAGE(world.Get<PW::Item>(id)->definition != match.pack, "[pvp-pack-not-nested] a pack in a pack, item " << id);
             const PW::ItemIn* outer = world.Get<PW::ItemIn>(in->holder);
-            REQUIRE_MESSAGE((outer == nullptr || outer->holder != kChest), "[pvp-chest-pack-empty] a pack in the chest with item " << id);
+            chestPacks += outer != nullptr && outer->holder == kChest ? 1 : 0;
         }
         // What was dropped is picked up again, so the moves do not run out.
         for (const K::EntityId id : world.Keys<PW::OnGround>()) {
@@ -463,8 +446,8 @@ TEST_CASE("world: loot chest: conservation over a thousand random moves, splits,
         }
     }
     // The random moves did each of these: a run in which all were refused would hold anything.
-    MESSAGE("moved " << moved << " put " << put << " taken " << taken << " split " << split << " merged " << merged << " swapped " << swapped << " dropped " << dropped);
-    for (const int count : {put, taken, split, merged, swapped, dropped}) CHECK(count >= 5);
+    MESSAGE("moved " << moved << " put " << put << " taken " << taken << " split " << split << " merged " << merged << " swapped " << swapped << " dropped " << dropped << " stowed " << stowed << " in the chest's packs " << chestPacks);
+    for (const int count : {put, taken, split, merged, swapped, dropped, stowed, chestPacks}) CHECK(count >= 5);
 }
 
 TEST_CASE("world: loot chest: a Local World fills and searches a chest in the same way") {
@@ -543,9 +526,10 @@ TEST_CASE("world: loot chest: a scene's chest reads strictly, naming the object;
     refused(R"(, "slots": 12)", "table");
     refused(R"(, "table": "known_crate")", "slots");
     refused(R"(, "slots": 12, "table": "known_crate", "lock": 1)", "a loot chest takes no 'lock'");
-    for (const std::string name : {R"("")", R"("Fridge")", R"("冷蔵庫")", R"("a.b")"}) {
-        refused(R"(, "slots": 12, "table": "known_crate", "name": )" + name, "name is not 1 to 32 of a to z, 0 to 9 and _");
+    for (const std::string name : {R"("Fridge")", R"("冷蔵庫")", R"("a.b")"}) {
+        refused(R"(, "slots": 12, "table": "known_crate", "name": )" + name, "is not only a to z, 0 to 9 and _");
     }
-    refused(R"(, "slots": 12, "table": "known_crate", "name": ")" + std::string(33, 'z') + R"(")", "name is not 1 to 32");
+    refused(R"(, "slots": 12, "table": "known_crate", "name": "")", "name is 1 to 32 bytes");
+    refused(R"(, "slots": 12, "table": "known_crate", "name": ")" + std::string(33, 'z') + R"(")", "name is 1 to 32 bytes");
     refused(R"(, "slots": 12, "table": "known_crate", "name": 3)", "name");
 }

@@ -256,20 +256,35 @@ TEST_CASE("world: the Match judges a shot on the pose of a player punching: its 
                   "[pvp-punch-pose-judged] the standing pose has nothing there");
 }
 
-TEST_CASE("world: the Match judges a shot on the lowered pose of a player putting its weapon away") {
-    SwitchMatch match;
+TEST_CASE("world: the Match judges a shot on the lowered pose of a player putting its weapon away, or keeping it down as it uses an item") {
+    auto content = std::make_shared<PW::GameContent>(*ShippedContent());
+    for (sim::ItemDefinition& item : content->items) {
+        if (item.id == "nail_ammo") item.take = sim::ItemTake{.seconds = 60.0, .walk = 1000, .hp = 1, .gives = {}, .cures = {}};
+    }
+    bool uses = false;
+    SUBCASE("a change of weapons") {}
+    SUBCASE("a use") { uses = true; }
+    SwitchMatch match(content);
     const K::EntityId shooter = match.AddPlayer({5, 0, 3}, 0.0F, Both());
     const K::EntityId target = match.AddPlayer({5, 0, 6}, std::numbers::pi_v<float>, Both());
     match.Run(8);
     const std::uint64_t hide = Ticks(RulesOf("nailer_v2").hideSeconds);
-    match.Steer(target, Selecting(2, std::numbers::pi_v<float>));
-    match.Run(1);
-    const std::uint64_t since = match.Now();
-    REQUIRE(match.Active(target).target == 2U);
-    match.Steer(target, Input(std::numbers::pi_v<float>));
-    // Near the end of putting the Nailer away: the upper body most of the way to the lowered pose.
-    match.RunTo(since + hide - 3);
-    const PW::HeldChange change = PW::HeldChangeOf(match.Active(target), InHand(match.World(), target));
+    if (uses) {
+        const K::EntityId nails = match.InSlot(target, 3);
+        *match.World().GetMut<PW::ItemUse>(target) = PW::ItemUse{nails, match.World().Get<PW::Item>(nails)->definition, match.Now(), match.Now() + Ticks(60.0)};
+        // Long since put away.
+        match.RunTo(match.Now() + hide + 30);
+    } else {
+        match.Steer(target, Selecting(2, std::numbers::pi_v<float>));
+        match.Run(1);
+        const std::uint64_t since = match.Now();
+        REQUIRE(match.Active(target).target == 2U);
+        match.Steer(target, Input(std::numbers::pi_v<float>));
+        // Near the end of putting the Nailer away: the upper body most of the way to the lowered pose.
+        match.RunTo(since + hide - 3);
+    }
+    const PW::HeldChange change = HeldPoseOf(match.World(), target).change;
+    REQUIRE(change.changing != uses);
     std::vector<std::vector<object_fps_pvp::character::HitShape>> lowered, steady;
     for (const std::uint64_t tick : {match.Now(), match.Now() + 1}) {
         lowered.push_back(ShapesOf(match.World(), target, tick, PW::HoldingOf(0U), change));
@@ -287,24 +302,6 @@ TEST_CASE("world: the Match judges a shot on the lowered pose of a player puttin
     const PW::ShotRecord& record = *match.World().Get<PW::ShotRecord>(shooter);
     CHECK_MESSAGE(record.kind == sim::ShotHitKind::Body, "[tp-judge-change] the lowered head is met");
     CHECK_MESSAGE(record.part == PartNamed("head"), "[tp-judge-change]");
-}
-
-TEST_CASE("world: the shipped AK is an automatic weapon of its own rounds, with its put-away and take-out seconds") {
-    const sim::WeaponRules nailer = RulesOf("nailer_v2");
-    const sim::WeaponRules ak = RulesOf("patchwood_ak");
-    CHECK_MESSAGE(nailer.hideSeconds == 0.367, "[ws-content]");
-    CHECK_MESSAGE(nailer.drawSeconds == 0.833, "[ws-content]");
-    CHECK_MESSAGE(!nailer.automatic, "[ws-content]");
-    CHECK_MESSAGE(ak.automatic, "[ws-content]");
-    CHECK(ak.hideSeconds == 0.4);
-    CHECK(ak.drawSeconds == 0.6);
-    CHECK(ak.shotDamage == 20'000U);
-    CHECK(ak.maximumShotDamage == 40'000U);
-    CHECK(ak.cooldownSeconds == 0.1);
-    REQUIRE(ak.magazine.has_value());
-    CHECK(ak.magazine->capacity == 30U);
-    CHECK(ak.magazine->reloadSeconds == 2.0);
-    CHECK_MESSAGE(ak.magazine->caliber == "rifle", "[ws-content] the AK takes rifle rounds, not nails");
 }
 
 TEST_CASE("world: a change of weapons puts the one in hand away, then takes the other out; no shot and no reload until it is ready") {
