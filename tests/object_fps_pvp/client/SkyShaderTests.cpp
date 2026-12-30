@@ -702,7 +702,8 @@ TEST_CASE("sky shader: at the end the eyes shake, their red, green and blue apar
     CHECK_MESSAGE(jumped * 2 > next.size(), "[pvp-eyes-shake] " << jumped << " of " << next.size());
     const std::array<Colour, 3> apart{colour(shaken, 0), colour(shaken, 1), colour(shaken, 2)};
     CHECK_MESSAGE((apart[1].light > 0.3 * apart[0].light && apart[2].light > 0.3 * apart[0].light), "[pvp-eyes-apart] " << apart[0].light << ", " << apart[1].light << ", " << apart[2].light);
-    CHECK_MESSAGE((apart[0].aside + 0.02 < apart[2].aside && apart[2].aside + 0.02 < apart[1].aside), "[pvp-eyes-apart] " << apart[0].aside << ", " << apart[2].aside << ", " << apart[1].aside);
+    // As far as the user settled on, not half as far, which still looks like a shake (0.077 and 0.079 as shipped).
+    CHECK_MESSAGE((apart[0].aside + 0.065 < apart[2].aside && apart[2].aside + 0.065 < apart[1].aside), "[pvp-eyes-apart] " << apart[0].aside << ", " << apart[2].aside << ", " << apart[1].aside);
     CHECK_MESSAGE(at(all - 0.98) == at(all - 0.87), "[pvp-eyes-still] as it is over");
     // The places jump 20 times a second; the light of all of it, as bright as it is seen, does not: it goes up once, as green
     // and blue come, and not at once.
