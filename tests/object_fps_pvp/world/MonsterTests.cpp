@@ -492,7 +492,7 @@ TEST_CASE("world: monsters: a spawn that does not read stops the content, naming
     leaves(R"("gun_kit")", "loot");
     leaves(R"({"to": "ground"})", "missing member table");
     leaves(R"({"table": "ghost"})", "loot.table 'ghost' is not in loot/loot.json");
-    leaves(R"({"table": "gun_kit", "to": "sky"})", "loot.to 'sky' is neither corpse nor ground");
+    leaves(R"({"table": "gun_kit", "to": "sky"})", "loot.to is not 'corpse' or 'ground'");
     leaves(R"({"table": "gun_kit", "to": "ground", "seconds": 0})", "loot.seconds");
     leaves(R"({"table": "gun_kit", "to": "ground", "chance": 1})", "loot takes no 'chance'");
     leaves(R"({"table": "gun_kit"})", "loot goes to a corpse, and character 'block' has no corpse_slots");
@@ -520,8 +520,9 @@ TEST_CASE("world: monsters: a spawn that does not read stops the content, naming
         CHECK_MESSAGE((loaded->loot.at(loot->table).id == "gun_kit" && loot->to == PW::LootPlace::Corpse && loot->seconds == 2.5), "[ml-spawn] left out: a corpse");
         CHECK_MESSAGE(!loaded->monsterSpawns.back().loot, "[ml-spawn] none written");
     }
-    block(SpawnText("", "block"), "id is not of 1 to 64 bytes");
-    block(SpawnText(std::string(65, 'a'), "block"), "id is not of 1 to 64 bytes");
+    block(SpawnText("", "block"), "id is 1 to 64 bytes");
+    block(SpawnText(std::string(65, 'a'), "block"), "id is 1 to 64 bytes");
+    block(SpawnText("Beast", "block"), "id 'Beast' is not only a to z, 0 to 9 and _");
     block(SpawnText("a", "ghost"), "character 'ghost' is not in characters/characters.json");
     block(SpawnText("a", "player"), "character 'player' is the players'");
     refused([](const ContentFolder& f) { f.Write("spawns/totem.json", SpawnText("a_block", "totem")); },
@@ -595,8 +596,9 @@ TEST_CASE("world: monsters: a point's data is checked, and the scene digest has 
 
 TEST_CASE("world: monsters: the shipped spawn brings the hooded spirit, its weak core on its front alone") {
     const PW::GameContent& content = *ShippedContent();
-    REQUIRE(content.monsterSpawns.size() == 1U);
-    const C::CharacterDefinition& kind = content.characters.kinds.at(content.monsterSpawns.front().character);
+    const auto spawn = std::find_if(content.monsterSpawns.begin(), content.monsterSpawns.end(), [](const PW::MonsterSpawn& one) { return one.id == "hooded_spirit"; });
+    REQUIRE(spawn != content.monsterSpawns.end());
+    const C::CharacterDefinition& kind = content.characters.kinds.at(spawn->character);
     CHECK(kind.name == "hooded_spirit");
     const auto struck = [&](const float yaw) {
         const auto hit = PW::StrikeStanding(kind, {}, yaw, {}, Math::Ray{{0.0F, 1.1F, 5.0F}, {0.0F, 0.0F, -1.0F}}, 100.0F, std::nullopt);

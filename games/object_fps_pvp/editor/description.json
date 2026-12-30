@@ -11,6 +11,14 @@
     "radius": "body.radius"
   },
   "lists": {
+    "brains": {
+      "label": {
+        "ja": "行動",
+        "en": "Behaviours"
+      },
+      "index": "brains/brains.json",
+      "member": "brains"
+    },
     "loot_tables": {
       "label": {
         "ja": "ドロップ表",
@@ -548,6 +556,29 @@
         {"name": "after", "type": "list", "label": {"ja": "先に終える依頼", "en": "Quests to finish first"}, "of": {"type": "reference", "label": {"ja": "依頼", "en": "Quest"}, "list": "quests"}},
         {"name": "objectives", "type": "list", "label": {"ja": "必要な物", "en": "What it asks for"}, "min": 1, "unique": "id", "of": {"type": "group", "label": {"ja": "必要な物", "en": "Objective"}, "fields": [{"name": "id", "type": "id", "label": {"ja": "ID", "en": "Id"}, "max_bytes": 64, "initial": "objective_1"}, {"name": "deliver", "type": "group", "label": {"ja": "渡す", "en": "Hand over"}, "fields": [{"name": "item", "type": "reference", "label": {"ja": "アイテム", "en": "Item"}, "list": "items"}, {"name": "count", "type": "integer", "label": {"ja": "個数", "en": "Count"}, "min": 1, "max": 4294967295, "initial": 1}]}]}},
         {"name": "reward", "type": "group", "label": {"ja": "報酬", "en": "Reward"}, "fields": [{"name": "items", "type": "list", "label": {"ja": "アイテム", "en": "Items"}, "min": 1, "of": {"type": "group", "label": {"ja": "アイテム", "en": "Item"}, "fields": [{"name": "item", "type": "reference", "label": {"ja": "アイテム", "en": "Item"}, "list": "items"}, {"name": "rounds", "type": "integer", "label": {"ja": "弾", "en": "Rounds"}, "when": "item.weapon.rules.magazine", "min": 0, "max": 4294967295, "initial": 0}, {"name": "count", "type": "integer", "label": {"ja": "個数", "en": "Count"}, "when": "item.stack", "min": 1, "max": 4294967295, "initial": 1}]}}]}
+      ]
+    },
+    {
+      "name": "monster_spawns",
+      "label": {
+        "ja": "モンスター",
+        "en": "Monsters"
+      },
+      "files": {
+        "index": "spawns/spawns.json",
+        "member": "spawns",
+        "new": "spawns/{id}.json"
+      },
+      "id": "id",
+      "register": {
+        "type": "text",
+        "id": "object_fps_pvp.spawn.{id}"
+      },
+      "fields": [
+        {"name": "id", "type": "id", "label": {"ja": "ID", "en": "Id"}, "max_bytes": 64},
+        {"name": "character", "type": "raw", "label": {"ja": "キャラクター", "en": "Character"}, "help": {"ja": "まだここでは変えられません。同じキャラクターのモンスターからコピーしてください", "en": "Not changed here yet: copy a monster of the character you want"}},
+        {"name": "brain", "type": "reference", "label": {"ja": "行動", "en": "Behaviour"}, "help": {"ja": "未入力なら、立っているだけで何もしません", "en": "If empty, it stands there and does nothing"}, "optional": true, "list": "brains"},
+        {"name": "loot", "type": "group", "label": {"ja": "落とす物", "en": "Leaves"}, "help": {"ja": "未入力なら、何も残しません", "en": "If empty, it leaves nothing"}, "optional": true, "fields": [{"name": "table", "type": "reference", "label": {"ja": "ドロップ表", "en": "Loot table"}, "list": "loot_tables"}, {"name": "to", "type": "choice", "label": {"ja": "落とす場所", "en": "Where"}, "help": {"ja": "未入力なら、死体に残します", "en": "If empty, in its corpse"}, "optional": true, "choices": [{"value": "corpse", "label": {"ja": "死体", "en": "Its corpse"}}, {"value": "ground", "label": {"ja": "足もとの地面", "en": "The ground"}}], "initial": "corpse"}, {"name": "seconds", "type": "number", "label": {"ja": "消えるまでの時間", "en": "Goes after"}, "help": {"ja": "未入力なら、対戦が終わるまで残ります。再出現するモンスターには必要です", "en": "If empty, it stays until the match ends. A monster that comes again needs it"}, "unit": "s", "optional": true, "above": 0.0, "initial": 60.0}]}
       ]
     }
   ]

@@ -234,10 +234,14 @@ TEST_CASE("world: gives: an effect that is not in the list is refused with the c
     const ContentFolder folder;
     WriteEffects(folder);
     WriteKinds(folder, R"(, "gives": [{"effect": "bleeding"}, {"effect": "poison"}])");
-    const PW::ContentRead read = PW::CheckGameContent(folder.root.string(), PW::SceneKinds(), {});
+    const PW::ContentRead read = PW::CheckGameContent(folder.root.string(), PW::SceneKinds(), {{.path = "items/later.json", .text = "{}"}});
     REQUIRE_FALSE(read.problems.empty());
     CHECK_MESSAGE(read.problems.front().path == "characters/biter/character.json", "[mg-unknown] " << read.problems.front().path);
     CHECK_MESSAGE(read.problems.front().what.member == "attacks[1].gives[1].effect", "[mg-unknown] " << read.problems.front().what.member);
+    // The items are read after the characters' effects are found: one in the author's hands was not, because of that file.
+    REQUIRE_MESSAGE(read.unread.size() == 1U, "[mg-unknown] " << read.unread.size());
+    CHECK_MESSAGE(read.unread.front().path == "items/later.json", "[mg-unknown] " << read.unread.front().path);
+    CHECK_MESSAGE(read.unread.front().because == "characters/biter/character.json", "[mg-unknown] " << read.unread.front().because);
     std::string error;
     CHECK_FALSE_MESSAGE(PW::LoadGameContent(folder.root.string(), error).has_value(), "[mg-unknown] played all the same");
     CHECK_MESSAGE(error.find("characters/biter/character.json: its effect 'poison' is not in effects/effects.json") != std::string::npos, "[mg-unknown] " << error);
