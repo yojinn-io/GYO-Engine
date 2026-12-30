@@ -105,10 +105,10 @@ const std::string kBody = R"({"height": 1.8, "radius": 0.25, "eye_height": 1.6, 
 const std::string kCorpseName = R"({"line": "character.beast.corpse_name", "text": "獣の死体"})";
 const std::string kHealth = R"({"maximum_hp": 100, "parts": [{"name": "body", "permille": 1000}]})";
 // The players' kind, with a model; and one without, that does not move.
-const Members kPlayers{{"version", "14"}, {"body", kBody}, {"movement", R"({"mode": "walk", "movement_speed": 3})"}, {"health", kHealth},
+const Members kPlayers{{"version", "15"}, {"body", kBody}, {"movement", R"({"mode": "walk", "movement_speed": 3})"}, {"health", kHealth},
                        {"equipment_slots", "[]"}, {"default_weapon", R"("fists/weapon.json")"}, {"model_asset_id", R"("m")"},
                        {"animation_profile_asset_id", R"("p")"}, {"bone_masks_asset_id", R"("b")"}, {"animation_binding", "{}"}};
-const Members kBlocks{{"version", "14"}, {"body", kBody}, {"health", kHealth}, {"remains_seconds", "0.5"}, {"blocks", R"({"body": [1, 1, 1]})"}};
+const Members kBlocks{{"version", "15"}, {"body", kBody}, {"health", kHealth}, {"remains_seconds", "0.5"}, {"blocks", R"({"body": [1, 1, 1]})"}};
 } // namespace
 
 TEST_CASE("PvP characters: what a character file of the players' kind and of another must have, and must not") {
@@ -148,8 +148,8 @@ TEST_CASE("PvP characters: what a character file of the players' kind and of ano
         std::string why;
     };
     const std::vector<Refused> refused{
-        {true, {{"version", "13"}}, "unsupported version"},
-        {true, {{"version", "15"}}, "unsupported version"},
+        {true, {{"version", "14"}}, "unsupported version"},
+        {true, {{"version", "16"}}, "unsupported version"},
         {true, {{"body", ""}}, "missing member body"},
         {true, {{"movement", ""}}, "missing member movement"},
         {false, {{"movement", "{}"}}, "missing member mode"},

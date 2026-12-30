@@ -153,7 +153,10 @@ int main(int argc, char **argv) {
         printf(",\"lo\":"); put3(lo); printf(",\"hi\":"); put3(hi); printf("}");
     }
 
-    printf("],\"textures\":[");
+    /* Pictures kept inside the file, whether or not a texture uses them. */
+    size_t inside = 0;
+    for (size_t i = 0; i < scene->videos.count; i++) inside += scene->videos.data[i]->content.size > 0;
+    printf("],\"pictures_inside\":%zu,\"textures\":[", inside);
     for (size_t i = 0; i < scene->textures.count; i++) {
         const ufbx_texture *t = scene->textures.data[i];
         printf("%s{\"name\":", i ? "," : ""); put_str(t->name);
@@ -173,7 +176,9 @@ int main(int argc, char **argv) {
         ufbx_baked_anim *baked = ufbx_bake_anim(scene, stack->anim, &opts, &error);
         if (!baked) { fprintf(stderr, "bake failed: %s\n", error.description.data); return 1; }
         printf("%s{\"name\":", i ? "," : ""); put_str(stack->name);
-        printf(",\"seconds\":%.9g,\"nodes\":%zu", baked->playback_duration, baked->nodes.count);
+        printf(",\"seconds\":%.9g,\"nodes\":%zu,\"tracks\":[", baked->playback_duration, baked->nodes.count);
+        for (size_t b = 0; b < baked->nodes.count; b++) printf("%s%u", b ? "," : "", baked->nodes.data[b].typed_id);
+        printf("]");
         if (with_keys && (!only || strcmp(only, stack->name.data) == 0)) {
             /* The model-space position of every node, and its rotation and scale, on every 60th of a second. */
             size_t frames = (size_t)floor(baked->playback_duration * 60.0 - BETWEEN + 1e-6) + 1;

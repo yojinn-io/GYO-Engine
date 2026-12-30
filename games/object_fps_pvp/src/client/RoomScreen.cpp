@@ -208,7 +208,7 @@ UiLine WaitingLine(const RoomState& state, const std::uint64_t self) {
 void ShowRoom(const present::UiLines& lines, const RoomState& state, const std::uint64_t self, Ui::UiBindings& bindings) {
     if (state.room) {
         const Room& room = *state.room;
-        bindings.Set("team_rules", "ルール: " + TeamRulesText(state.choices.teamRules, room.teamRules));
+        bindings.Set("team_rules", Tell(lines, UiLine::RoomRules, {{"rules", TeamRulesText(state.choices.teamRules, room.teamRules)}}));
         ShowMap(lines, ChoiceOf(state.choices.expeditions, room.map), state.gear, bindings);
         bindings.Set("ready_count", std::to_string(std::ranges::count_if(room.members, &RoomMember::ready)));
         bindings.Set("member_count", std::to_string(room.members.size()));
@@ -217,13 +217,13 @@ void ShowRoom(const present::UiLines& lines, const RoomState& state, const std::
     bindings.Set("number", RoomNumberText(state.id));
     bindings.Set("members", PlatesOf(lines, state, self));
     const bool owner = OwnerOf(state, self);
-    const std::string ready = ReadyOf(state, self) ? "準備をやめる" : "準備する";
+    const bool ready = ReadyOf(state, self);
     bindings.Set("ready", ready);
     // Only the owner starts the room (the Gateway refuses the others: not_owner): the others have no such button.
     bindings.Set("owner", owner);
     bindings.Set("member", state.room && !owner);
     bindings.Set("can_start", AllReady(state));
-    bindings.Set("main", owner ? std::string("開始") : ready);
+    bindings.Set("main", std::string(owner ? "start" : ready ? "unready" : "ready"));
     // The status line: the player's last word, else a read gone wrong, else the last start's failure, else what the room
     // waits for.
     std::string status = Tell(lines, WaitingLine(state, self));

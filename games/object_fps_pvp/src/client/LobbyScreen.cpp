@@ -172,8 +172,6 @@ std::string DigitsOf(const std::string_view text) {
     return digits;
 }
 
-std::string PlayersText(const Room& room) { return std::to_string(room.players) + " / " + std::to_string(room.capacity); }
-
 void ShowRooms(const present::UiLines& lines, const LobbyState& lobby, Ui::UiBindings& bindings) {
     const std::vector<const Room*> found = Found(lobby);
     const std::size_t first = lobby.page * kRows.size();
@@ -188,7 +186,8 @@ void ShowRooms(const present::UiLines& lines, const LobbyState& lobby, Ui::UiBin
         const std::string map = ExpeditionName(lobby.choices.expeditions, room.map);
         item.fields["map"] = map.empty() ? Tell(lines, UiLine::ValueUnknown) : map;
         item.fields["rules"] = TeamRulesText(lobby.choices.teamRules, room.teamRules);
-        item.fields["players"] = PlayersText(room);
+        item.fields["players"] = std::to_string(room.players);
+        item.fields["capacity"] = std::to_string(room.capacity);
         item.fields["picked"] = room.id == lobby.picked;
         item.fields["full"] = Full(room);
         list.items.push_back(std::move(item));
@@ -198,7 +197,8 @@ void ShowRooms(const present::UiLines& lines, const LobbyState& lobby, Ui::UiBin
     const std::size_t pages = PageCount(found.size(), kRows.size());
     bindings.Set("rooms_found", std::to_string(found.size()));
     bindings.Set("rooms_joinable", std::to_string(joinable));
-    bindings.Set("pages", std::to_string(lobby.page + 1) + " / " + std::to_string(pages));
+    bindings.Set("page", std::to_string(lobby.page + 1));
+    bindings.Set("pages", std::to_string(pages));
     bindings.Set("many_pages", pages > 1);
     bindings.Set("none_found", found.empty());
     bindings.Set("none_open", lobby.rooms.empty());
@@ -214,7 +214,8 @@ void ShowPicked(const present::UiLines& lines, const LobbyState& lobby, Ui::UiBi
     bindings.Set("has_picked_map", !map.empty());
     bindings.Set("no_picked_map", map.empty());
     bindings.Set("picked_owner", lobby.detailOf == room->id ? lobby.owner : Tell(lines, UiLine::ValueUnknown));
-    bindings.Set("picked_players", PlayersText(*room));
+    bindings.Set("picked_players", std::to_string(room->players));
+    bindings.Set("picked_capacity", std::to_string(room->capacity));
     bindings.Set("picked_rules", TeamRulesText(lobby.choices.teamRules, room->teamRules));
 }
 
