@@ -138,7 +138,7 @@
 - 舊讀法全部刪掉：握持與第一人稱的版本 1、`scale`、`translation_scale`、`unanimated_nodes`、`ignored_source_nodes`、`sockets`、`anchor_node`、`rig.scale`、`rig.anchor`。合併後用搜尋證明程式、資料、工具、測試裡都是零。
 - 前置條件：每個檔都通過審核卡驗收；三個動作檔的預設姿勢和玩家相同，算出來的倍率是 1。審核卡 2026-12-31 驗收的版本是這樣，18 個形狀最多差 0.006 公釐。只拿 sha256 開頭是這些的檔：`Player_V20` `e36428935a67`、`boxing_guard` `eafeb84f55ef`、`UAL1_Standard` `6c6cf32ebfda`、`UAL2_Standard` `912ae7995b82`。正面都照定案做，不用重出。其他檔的雜湊在審核卡報告的第 6 節，換檔時逐一核對。**`Player_V20`、兩把 AK、`Nailer_TPS` 的雜湊與第 2 節的位移數字，會因掛點重看而變**，以審核卡之後給的為準。它的 README 寫 `translation_scale` 填 1.0140746875，是舊做法，不照抄。
 - `docs/object_fps_pvp/assets.zh-Hant.md` 一起改：第 7 點的「網格節點自己的縮放不限」與「握法」裡的縮放，到這個 PR 就不成立（PR 1 的設計審查）。
-- `character.json` 升版時，`hooded_spirit`、`inn_keeper` 的檔走同一個版本檢查（`CharacterDefinition.cpp:230`），要一起升。測試裡寫死 16 的有 19 處、12 個檔，只換數字。
+- `character.json` 升版時，`hooded_spirit`、`inn_keeper` 的檔走同一個版本檢查（`CharacterDefinition.cpp:230`），要一起升。測試裡寫死 16 的現在有 19 處、12 個檔；怪物行為 1a 會先把它們收成一處，到時只改那一處。
 - `hitbox.json` 寫 5 位小數。寫 4 位會差到 0.064 公釐，超過基準檔的容許；產生它的 `HitboxFitTests.cpp` 一起改。
 
 **工具**：`unify.py` 原本要放 PR 1，改到 PR 3 之後。它的倍率要人填，正面是定案之前寫的。放進來時改成：正面照定案，倍率由檔案算。驗收程式在審核卡的分支，由它自己出 PR。
@@ -146,7 +146,7 @@
 共通：
 
 - 版本號：PR 1 不升，因為只刪了沒有人讀的欄位。PR 3 照第 3 節升；`character.json` 的號碼合併時照當時的 master 定。
-- 先疊在 Boss 的最新 head 上寫。合併排在 Boss 第 2 個 PR 之後、怪物行為 1a 之前（主會話 2026-12-31）。
+- 先疊在 Boss 的最新 head 上寫。PR 1 的合併排在 Boss 第 2 個 PR 之後；怪物行為 1a 接在 PR 1 之後、PR 2 之前，因為 PR 2、3 要等掛點（主會話 2026-12-31）。
 - **停止條件**：任何一項比對超過第 5 節的容許誤差；超過行數上限；要改讀檔方向以外的 Engine 程式；審核卡沒有驗收的檔要進 repo；同一個檔被審核卡退兩次。遇到就停下回報。
 
 模型與檔位：上段（命中、公開的資料格式）。實作 Opus／high；敵對式檢查 Opus／high；檢證 Opus／high（第 6 節）。純淨 Code Review：PR 1、2 是遊戲層的資料與載入，用 Opus／high；PR 3 會改 Engine 的讀檔，用 Fable／high。
