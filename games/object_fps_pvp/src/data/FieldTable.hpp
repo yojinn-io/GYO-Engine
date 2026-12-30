@@ -304,6 +304,15 @@ template <typename Tables>
                 return ReadTextField(spec, value, at);
             }};
 }
+// The id of something of a list of the content, as FieldTable::Reference reads one.
+template <typename Tables, typename Reader>
+[[nodiscard]] auto ReferenceElement(Words label, ContentList list, Reader reader) {
+    using Value = std::invoke_result_t<const Reader&, std::string, const std::string&, const Tables&>;
+    return FieldElement<Value, Tables>{{.type = FieldType::Reference, .label = std::move(label), .list = std::move(list)},
+                                       [reader = std::move(reader)](const Json::Value& value, const std::string& at, const Tables& tables) -> Value {
+                                           return reader(String(value, at), at, tables);
+                                       }};
+}
 // An object of its own fields, or one of several things (a table with a Case); their errors name them behind the object's
 // name ("respawn.seconds").
 template <typename Fields, typename Tables>
@@ -436,10 +445,10 @@ public:
     // it, and throws for one the game does not take.
     template <typename Member, typename Reader>
     FieldTable& Reference(std::string name, Member Fields::*member, Words label, ContentList list, Reader reader, std::optional<Words> help = {}) {
-        return Add({.name = std::move(name), .type = FieldType::Reference, .label = std::move(label), .help = std::move(help), .list = std::move(list)},
-                   member, [reader = std::move(reader)](const Json::Value& value, const std::string& at, const Tables& tables) {
-                       return reader(String(value, at), at, tables);
-                   });
+        auto one = ReferenceElement<Tables>(std::move(label), std::move(list), std::move(reader));
+        one.note.name = std::move(name);
+        one.note.help = std::move(help);
+        return Add(std::move(one.note), member, std::move(one.read));
     }
     // Something of a list of the content, by the file the list names it with. That the list has it is said where the list is
     // read.

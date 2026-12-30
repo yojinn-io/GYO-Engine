@@ -216,13 +216,15 @@ float AimOf(const AnimationInput& input, const AnimationRules& rules) noexcept {
 }
 
 // A change of weapons: the one in hand goes down to the lowered pose while it is put away, the next comes up from it
-// while it is taken out; putting away outranks taking out (a change while the next is taken out starts again).
+// while it is taken out; putting away outranks taking out (a change while the next is taken out starts again). One kept
+// down stays there.
 float LoweredOf(const AnimationInput& input) noexcept {
     const double now = input.seconds;
     const auto during = [now](const std::optional<double>& start, const std::optional<double>& end) {
         return start && end && now >= *start && now < *end;
     };
     if (during(input.hideStart, input.hideEnd)) return static_cast<float>((now - *input.hideStart) / (*input.hideEnd - *input.hideStart));
+    if (input.keptDown && input.hideStart && now >= *input.hideStart) return 1.0F;
     if (during(input.drawStart, input.drawEnd)) return static_cast<float>(1.0 - (now - *input.drawStart) / (*input.drawEnd - *input.drawStart));
     return 0.0F;
 }

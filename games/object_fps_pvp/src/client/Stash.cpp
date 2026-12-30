@@ -66,7 +66,7 @@ StashRefusalCode RefusalOf(const PW::PlaceProblem problem) {
 }
 
 // Of a move from one carried slot to another (CarriedPlacer::Move). The last ones are the World's alone: a player's state,
-// its reach, a search and a count asked, which a save has none of; NotEmpty no move is refused with.
+// its reach, its hands, a search and a count asked, which a save has none of; NotEmpty no move is refused with.
 StashRefusalCode RefusalOf(const PW::ItemRefusal refusal) {
     switch (refusal) {
     case PW::ItemRefusal::Gone: return StashRefusalCode::NoEntry;
@@ -83,7 +83,9 @@ StashRefusalCode RefusalOf(const PW::ItemRefusal refusal) {
     case PW::ItemRefusal::NotEmpty:
     case PW::ItemRefusal::NotRevealed:
     case PW::ItemRefusal::WornFromSave:
-    case PW::ItemRefusal::NotAllowedHere: break;
+    case PW::ItemRefusal::NotAllowedHere:
+    case PW::ItemRefusal::HandsBusy:
+    case PW::ItemRefusal::UseDoesNothing: break;
     }
     GYO_UNREACHABLE();
 }
