@@ -872,6 +872,31 @@ TEST_CASE("client: it connects, shows the arena and the other player, has the po
     for (const auto& mesh : ShippedContent()->characters.Player().rig->body->meshes) bodyMaterials.insert(mesh.material);
     CHECK_MESSAGE(bodyImages.size() == bodyMaterials.size(), "[pvp-body-textures] the body's textures: " << bodyImages.size());
     CHECK_MESSAGE(heldTextured >= 1, "[pvp-held-textured] the weapon in its hand, with its texture");
+    // The weapon is where the drawn body's hand is, posed.
+    {
+        const auto& rig = *ShippedContent()->characters.Player().rig;
+        const PC::ViewmodelDefinition::Held& held = *setup.presentation->viewmodels[0].held;
+        const auto socket = object_fps_pvp::character::SocketNode(rig, held.socket);
+        REQUIRE(socket.has_value());
+        const auto placeOf = [](const Math::Matrix4& m) { return Math::TransformPoint(m, Math::Vec3{}); };
+        std::optional<Math::Vec3> expected, atRest, drawn;
+        for (const K::EntityId id : setup.Client().Entities()) {
+            const auto* mesh = setup.Client().Get<R::Mesh3d>(id);
+            const auto* t = setup.Client().Get<T::Transform>(id);
+            if (mesh == nullptr || t == nullptr || setup.Client().Get<K::ChildOf>(id) != nullptr) continue;
+            const auto* model = std::get_if<GYO::Engine::Asset::Handle<GYO::Engine::Model::ModelData>>(&mesh->model);
+            if (model == nullptr) continue;
+            const Math::Matrix4 world = Math::ComposeTRS(t->translation, t->rotation, t->scale);
+            if (const auto* pose = setup.Client().Get<R::SkinPose>(id); pose != nullptr && model->Id().Text() == rig.bodyAssetId) {
+                expected = placeOf(Math::Multiply(Math::Multiply(world, pose->nodes[*socket]), held.grip));
+                atRest = placeOf(Math::Multiply(Math::Multiply(world, object_fps_pvp::character::RestNodes(*rig.body)[*socket]), held.grip));
+            }
+            if (model->Id().Text() == held.model) drawn = t->translation;
+        }
+        REQUIRE((expected.has_value() && drawn.has_value()));
+        REQUIRE(Math::Length(*expected - *atRest) > 0.05F);
+        CHECK_MESSAGE(Math::Length(*drawn - *expected) < 1e-3F, "[rs-held-drawn] " << Math::Length(*drawn - *expected));
+    }
     CHECK_MESSAGE(lastPicture.passes3d >= 2, "the world camera and the viewmodel camera each draw a 3D pass");
     // The camera at the own player's eye.
     const K::EntityId own = PW::OwnPlayer(setup.Sim());
@@ -3759,16 +3784,25 @@ TEST_CASE("client: a gun held by its own grip node: in the hand, before the eye,
         CHECK_MESSAGE(Math::Length(Math::Rotate(kicked.rotation, held) + kicked.translation - held) < 1e-5F, "[rs-kick] its grip stays");
         CHECK_MESSAGE(Math::Rotate(kicked.rotation, Math::Vec3{0, 0, 1}).y > 0.0F, "[rs-kick] and it turns up");
     }
-    // The other gun's files are of version 1: as before.
-    CHECK_MESSAGE(apart(bare.viewmodels[1].held->grip, shipped.viewmodels[1].held->grip) == 0.0F, "[rs-old-grip]");
-    CHECK_MESSAGE(Math::Length(bare.viewmodels[1].offset - shipped.viewmodels[1].offset) == 0.0F, "[rs-old-eye]");
+    // Version 1 is placed by its numbers, though this gun has the node.
+    CHECK_MESSAGE(Math::Length(shipped.viewmodels[0].offset - Math::Vec3{0.173333F, -0.226667F, 0.733333F}) < 1e-6F, "[rs-old-eye]");
+    // Where it is held as its Idle starts, not as it is made: with a clip for an Idle that begins elsewhere.
+    {
+        const std::string draw = R"({"model_asset_id": "object_fps_pvp.model.animation.nailer_v2.viewmodel.draw", "clip": "Armature|Draw"})";
+        write("nailer_v2/viewmodel/viewmodel.animset.json", R"({"version": 2, "clips": {"Idle": )" + draw + "}}");
+        const auto drawn = load();
+        CHECK_MESSAGE(Math::Length(drawn.viewmodels[0].anchor - nailer.anchor) > 0.01F, "[rs-kick-idle]");
+        CHECK_MESSAGE(Math::Length(PC::ViewmodelPlacement(drawn.viewmodels[0]).translation) < 1e-6F, "[rs-kick-idle] still before the eye as it was made");
+    }
 
     // An adjustment: in the hand's space, before the grip is taken off; and the whole before the eye.
     world("nailer_v2", "nailer_v2", R"(, "grip": {"translation": [0.1, 0.2, 0.3], "rotation_xyzw": [0, 0, 0.70710678, 0.70710678]})");
     first("2", R"(, "offset_meters": [0.01, 0.02, 0.03], "rotation_degrees": [0, 90, 0])");
     // A gun without the node: held at its origin.
     world("patchwood_ak", "patchwood_ak", "");
+    const LogNotes notes("object_fps_pvp.model.weapon.");
     const auto moved = load();
+    CHECK_MESSAGE(notes.Lines() == std::vector<std::string>{"patchwood_ak.world has no node 'grip': it is held at its origin"}, "[rs-grip-none] told");
     const Math::Matrix4 adjusted = Math::ComposeTRS({0.1F, 0.2F, 0.3F}, Math::Quaternion{0, 0, 0.70710678F, 0.70710678F}, {1, 1, 1});
     CHECK_MESSAGE(apart(Math::Multiply(moved.viewmodels[0].held->grip, grip), adjusted) < 1e-5F, "[rs-grip-moved]");
     const T::Transform turned = PC::ViewmodelPlacement(moved.viewmodels[0]);

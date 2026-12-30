@@ -252,8 +252,8 @@ struct ViewmodelDefinition final {
 void PoseViewmodelModel(const GYO::Engine::Model::ModelData& model, std::span<const GYO::Engine::Model::JointBinding> bindings,
                         std::span<const GYO::Engine::Model::LocalTransform> sampled, std::vector<GYO::Engine::Math::Matrix4>& out);
 
-// Where the first-person weapon sits under the viewmodel camera (its local Transform): the anchor at the offset, turned by the rotation, and by recoilRadians up about the camera's X axis (the anchor
-// stays where it is).
+// Where the first-person weapon sits under the viewmodel camera (its local Transform): the anchor at the offset, turned by
+// the rotation, and by recoilRadians up about the camera's X axis (the anchor stays where it is).
 [[nodiscard]] GYO::Engine::Transform::Transform ViewmodelPlacement(const ViewmodelDefinition& viewmodel, float recoilRadians = 0.0F);
 
 // The clip the first person samples, at seconds into it (none: nothing is sampled, the pose stays), and the events

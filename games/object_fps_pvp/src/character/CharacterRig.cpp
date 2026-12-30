@@ -95,48 +95,56 @@ std::string CatalogText(IO::FS::NativeFileSystem& fs, const std::string& root, c
     return ReadText(fs, root + "/" + found->second.path);
 }
 
-// The nodes a skin of the model moves, by node.
-std::vector<bool> SkinJoints(const Model::ModelData& model) {
+// The bones of the model, by node: the nodes a skin moves, and those between two of them (one with no vertex of its own
+// still carries what hangs from it).
+std::vector<bool> BonesOf(const Model::ModelData& model) {
     std::vector<bool> joints(model.nodes.size(), false);
     for (const Model::Skin& skin : model.skins) {
         for (const std::uint32_t joint : skin.joints) joints[joint] = true;
     }
-    return joints;
+    std::vector<bool> bones = joints;
+    for (std::uint32_t joint = 0; joint < joints.size(); ++joint) {
+        if (!joints[joint]) continue;
+        std::uint32_t above = model.nodes[joint].parent;
+        while (above != Model::kNoParent && !joints[above]) above = model.nodes[above].parent;
+        if (above == Model::kNoParent) continue;
+        for (std::uint32_t between = model.nodes[joint].parent; between != above; between = model.nodes[between].parent) bones[between] = true;
+    }
+    return bones;
 }
 
-// Every node's model-space matrix in the pose the file gives the model.
-std::vector<Math::Matrix4> RestNodes(const Model::ModelData& model) {
-    std::vector<Model::LocalTransform> rest(model.nodes.size());
-    Model::RestPose(model.nodes, rest);
-    std::vector<Math::Matrix4> nodes(model.nodes.size());
-    Model::ComputeModelSpace(model.nodes, rest, nodes);
-    return nodes;
+// How much larger the body is than the skeleton its clips were made on. 1 when the bones both have stand at the same
+// places at rest; else the ratio of the heights of the first such bone, in the body's order, that is off the ground in both.
+// No bone is known by its name: skeletons call their hips differently. nullopt: no such bone.
+std::optional<float> LibraryScale(const Model::ModelData& library, const Model::ModelData& body) {
+    // The same pose, but for what an exporter rounds off.
+    constexpr float kSamePlace = 1e-4F;
+    // Lower, a root on the ground: how much larger one is does not show in it.
+    constexpr float kOffGround = 0.01F;
+    const std::vector<bool> bones = BonesOf(body);
+    const std::vector<Math::Matrix4> from = RestNodes(library), to = RestNodes(body);
+    const auto at = [](const Math::Matrix4& m) { return Math::Vec3{m.values[12], m.values[13], m.values[14]}; };
+    bool shared = false, same = true;
+    std::optional<float> scale;
+    for (std::size_t i = 0; i < body.nodes.size(); ++i) {
+        if (!bones[i]) continue;
+        const std::optional<std::uint32_t> source = library.FindNode(body.nodes[i].name);
+        if (!source) continue;
+        shared = true;
+        const Math::Vec3 a = at(from[*source]), b = at(to[i]);
+        same = same && Math::Length(b - a) <= kSamePlace;
+        if (!scale && a.y > kOffGround && b.y > kOffGround) scale = b.y / a.y;
+    }
+    return shared && same ? 1.0F : scale;
 }
 
 // The clips the profile and the presentation's gait name, each retargeted onto the body once: each library read once and
 // bound to the body by node name with the character's animation_binding.
 class ClipPool final {
 public:
-    // The character's animation_binding. What it does not write is found from the models: the scale (LibraryScale), and
-    // the nodes that may stay still (every one no skin of the body moves).
-    struct Rules final {
-        std::optional<float> translationScale;
-        std::vector<std::string> ignored;
-        std::optional<std::vector<std::string>> unanimated;
-    };
-
     ClipPool(IO::FS::NativeFileSystem& fs, const std::string& root, const std::map<std::string, CatalogEntry>& catalog,
-             const Model::ModelData& body, Rules rules, std::vector<Model::AnimationClip>& clips)
-        : fs_(fs), root_(root), catalog_(catalog), body_(body), rules_(std::move(rules)), clips_(clips) {
-        if (rules_.unanimated) {
-            still_ = *rules_.unanimated;
-        } else {
-            const std::vector<bool> moved = SkinJoints(body_);
-            for (std::size_t i = 0; i < moved.size(); ++i) {
-                if (!moved[i]) still_.push_back(body_.nodes[i].name);
-            }
-        }
-    }
+             const Model::ModelData& body, LibraryRules rules, std::vector<Model::AnimationClip>& clips)
+        : fs_(fs), root_(root), catalog_(catalog), body_(body), rules_(std::move(rules)), clips_(clips) {}
 
     // The pool index of a clip, retargeting it the first time.
     std::uint32_t Index(const sim::ClipRef& ref) {
@@ -145,7 +153,7 @@ public:
         const Library& library = LibraryOf(ref.model);
         const auto clip = library.model.FindClip(ref.clip);
         if (!clip) throw std::runtime_error("the animation library '" + ref.model + "' has no clip '" + ref.clip + "'");
-        auto retargeted = Model::Retarget(library.model.nodes, body_.nodes, library.model.clips[*clip], library.bindings, library.settings);
+        auto retargeted = Model::Retarget(library.model.nodes, body_.nodes, library.model.clips[*clip], library.binding.bindings, library.binding.settings);
         if (!retargeted) throw std::runtime_error("retargeting '" + ref.clip + "': " + Base::Describe(retargeted.error()));
         clips_.push_back(std::move(*retargeted));
         const auto index = static_cast<std::uint32_t>(clips_.size() - 1);
@@ -156,29 +164,16 @@ public:
 private:
     struct Library final {
         Model::ModelData model;
-        std::vector<Model::JointBinding> bindings;
-        Model::RetargetSettings settings;
+        LibraryBinding binding;
     };
 
     const Library& LibraryOf(const std::string& id) {
         if (const auto found = libraries_.find(id); found != libraries_.end()) return found->second;
-        Library library{LoadFbx(fs_, root_, catalog_, id), {}, {}};
-        auto bound = Model::BindByName(library.model.nodes, body_.nodes);
-        if (!bound) throw std::runtime_error("binding the nodes of '" + id + "': " + Base::Describe(bound.error()));
-        for (const Model::JointBinding& b : bound->bindings) {
-            const std::string& name = library.model.nodes[b.source].name;
-            if (std::find(rules_.ignored.begin(), rules_.ignored.end(), name) == rules_.ignored.end()) library.bindings.push_back(b);
-        }
-        // Every body node the library animates, or one that may stay still (a library of another skeleton stops here
-        // instead of leaving the body still).
-        Model::NameBinding kept;
-        kept.bindings = library.bindings;
-        if (auto covered = AnimationModel::CheckCoverage(kept, body_.nodes, still_); !covered) {
-            throw std::runtime_error("the nodes of '" + id + "': " + Base::Describe(covered.error()));
-        }
-        const std::optional<float> scale = rules_.translationScale ? rules_.translationScale : LibraryScale(library.model, body_);
-        if (!scale) throw std::runtime_error("'" + id + "' and the body share no bone off the ground: how much larger one is cannot be told");
-        library.settings.translationScale = *scale;
+        Library library{LoadFbx(fs_, root_, catalog_, id), {}};
+        std::string error;
+        auto binding = BindLibrary(library.model, body_, rules_, error);
+        if (!binding) throw std::runtime_error("the animation library '" + id + "' (" + catalog_.at(id).path + "): " + error);
+        library.binding = std::move(*binding);
         return libraries_.emplace(id, std::move(library)).first->second;
     }
 
@@ -186,8 +181,7 @@ private:
     const std::string& root_;
     const std::map<std::string, CatalogEntry>& catalog_;
     const Model::ModelData& body_;
-    const Rules rules_;
-    std::vector<std::string> still_;
+    const LibraryRules rules_;
     std::vector<Model::AnimationClip>& clips_;
     std::map<std::string, Library> libraries_;
     std::map<std::pair<std::string, std::string>, std::uint32_t> indices_;
@@ -350,27 +344,50 @@ void RestBounds(const Model::ModelData& model, float& minimum, float& maximum) {
 
 } // namespace
 
-std::optional<float> LibraryScale(const Model::ModelData& library, const Model::ModelData& body) {
-    // The same pose, but for what an exporter rounds off.
-    constexpr float kSamePlace = 1e-4F;
-    // Lower, a root on the ground: how much larger one is does not show in it.
-    constexpr float kOffGround = 0.01F;
-    const std::vector<bool> joints = SkinJoints(body);
-    const std::vector<Math::Matrix4> from = RestNodes(library), to = RestNodes(body);
-    const auto at = [](const Math::Matrix4& m) { return Math::Vec3{m.values[12], m.values[13], m.values[14]}; };
-    bool shared = false, same = true;
-    std::optional<float> scale;
-    // Parents come before their children: the first bone is the nearest the root.
-    for (std::size_t i = 0; i < body.nodes.size(); ++i) {
-        if (!joints[i]) continue;
-        const std::optional<std::uint32_t> source = library.FindNode(body.nodes[i].name);
-        if (!source) continue;
-        shared = true;
-        const Math::Vec3 a = at(from[*source]), b = at(to[i]);
-        same = same && Math::Length(b - a) <= kSamePlace;
-        if (!scale && a.y > kOffGround && b.y > kOffGround) scale = b.y / a.y;
+std::vector<Math::Matrix4> RestNodes(const Model::ModelData& model) {
+    std::vector<Model::LocalTransform> rest(model.nodes.size());
+    Model::RestPose(model.nodes, rest);
+    std::vector<Math::Matrix4> nodes(model.nodes.size());
+    Model::ComputeModelSpace(model.nodes, rest, nodes);
+    return nodes;
+}
+
+std::optional<LibraryBinding> BindLibrary(const Model::ModelData& library, const Model::ModelData& body, const LibraryRules& rules,
+                                          std::string& error) {
+    error.clear();
+    auto bound = Model::BindByName(library.nodes, body.nodes);
+    if (!bound) {
+        error = "binding the nodes: " + Base::Describe(bound.error());
+        return std::nullopt;
     }
-    return shared && same ? 1.0F : scale;
+    LibraryBinding binding;
+    for (const Model::JointBinding& b : bound->bindings) {
+        if (std::find(rules.ignored.begin(), rules.ignored.end(), library.nodes[b.source].name) == rules.ignored.end()) binding.bindings.push_back(b);
+    }
+    std::vector<std::string> still;
+    if (rules.unanimated) {
+        still = *rules.unanimated;
+    } else {
+        const std::vector<bool> bones = BonesOf(body);
+        for (std::size_t i = 0; i < bones.size(); ++i) {
+            if (!bones[i]) still.push_back(body.nodes[i].name);
+        }
+    }
+    // Every body node the library animates, or one that may stay still (a library of another skeleton stops here instead
+    // of leaving the body still).
+    Model::NameBinding kept;
+    kept.bindings = binding.bindings;
+    if (auto covered = AnimationModel::CheckCoverage(kept, body.nodes, still); !covered) {
+        error = "the nodes: " + Base::Describe(covered.error());
+        return std::nullopt;
+    }
+    const std::optional<float> scale = rules.translationScale ? rules.translationScale : LibraryScale(library, body);
+    if (!scale) {
+        error = "it and the body share no bone off the ground: how much larger one is cannot be told";
+        return std::nullopt;
+    }
+    binding.settings.translationScale = *scale;
+    return binding;
 }
 
 std::optional<CharacterRig> LoadCharacterRig(const std::string& root, const CharacterDefinition& kind, const std::string_view characterText,
@@ -392,7 +409,7 @@ std::optional<CharacterRig> LoadCharacterRig(const std::string& root, const Char
         rig.bodyAssetId = data::String(data::Member(character, "model_asset_id"), "model_asset_id");
         auto body = std::make_shared<Model::ModelData>(LoadFbx(fs, root, catalog, rig.bodyAssetId));
         const auto binding = data::AsObject(data::Member(character, "animation_binding"), "animation_binding");
-        ClipPool::Rules binds;
+        LibraryRules binds;
         if (data::HasMember(binding, "translation_scale")) {
             binds.translationScale = static_cast<float>(data::Number(data::Member(binding, "translation_scale"), "translation_scale"));
         }

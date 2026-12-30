@@ -515,8 +515,8 @@ K::SystemResult RequestAssets(K::Res<WA::AssetRequests> requests, K::Res<ClientS
             socket = character::SocketNode(*rig, viewmodel.held->socket);
             if (!socket) {
                 Base::Log(Base::LogLevel::Warning, GYO_GAME_ID,
-                          "the grip of " + viewmodel.held->model + " names a socket the character does not have ('" +
-                              viewmodel.held->socket + "'): it is not drawn in another player's hand");
+                          viewmodel.held->model + " hangs from '" + viewmodel.held->socket +
+                              "', which the character does not have: it is not drawn in another player's hand");
             }
         }
         a.heldWeapons.push_back(socket ? requests->Load<GYO::Engine::Model::ModelData>(A::AssetId(viewmodel.held->model))
@@ -3243,15 +3243,6 @@ constexpr std::int64_t kAnimEventsVersion = 2;
 // playing time optional.
 constexpr std::int64_t kAnimSetVersion = 2;
 
-// Every node's model-space matrix in the pose the file gives the model.
-std::vector<Math::Matrix4> RestNodes(const GYO::Engine::Model::ModelData& model) {
-    std::vector<GYO::Engine::Model::LocalTransform> local(model.nodes.size());
-    GYO::Engine::Model::RestPose(model.nodes, local);
-    std::vector<Math::Matrix4> nodes(local.size());
-    GYO::Engine::Model::ComputeModelSpace(model.nodes, local, nodes);
-    return nodes;
-}
-
 Math::Vec3 PlaceOf(const Math::Matrix4& node) { return {node.values[12], node.values[13], node.values[14]}; }
 
 // The Idle's first clip (null: no Idle).
@@ -3276,7 +3267,7 @@ Math::Vec3 AnchorAtIdle(const ViewmodelDefinition& viewmodel, const std::string&
     const GYO::Engine::Model::ModelData& posed = idle != nullptr ? *idle->source : *weapon.model;
     const auto node = posed.FindNode(name);
     if (!node) throw std::runtime_error((idle != nullptr ? idle->asset : weapon.asset) + ": no node '" + name + "'");
-    if (idle == nullptr) return PlaceOf(RestNodes(posed)[*node]);
+    if (idle == nullptr) return PlaceOf(character::RestNodes(posed)[*node]);
     // It places the weapon: the weapon's node of that name must be the one the clip drives.
     const auto& toWeapon = idle->bindings.front();
     if (std::none_of(toWeapon.begin(), toWeapon.end(), [&](const GYO::Engine::Model::JointBinding& b) { return b.source == *node; })) {
@@ -3300,7 +3291,7 @@ Math::Vec3 GripAtIdle(const ViewmodelDefinition& viewmodel) {
         return {};
     }
     const ViewmodelClip* const idle = IdleOf(viewmodel);
-    if (idle == nullptr) return PlaceOf(RestNodes(*weapon.model)[*grip]);
+    if (idle == nullptr) return PlaceOf(character::RestNodes(*weapon.model)[*grip]);
     std::vector<Math::Matrix4> nodes;
     PoseViewmodelModel(*weapon.model, idle->bindings.front(), StartOf(*idle), nodes);
     return PlaceOf(nodes[*grip]);
@@ -3313,7 +3304,7 @@ Math::Matrix4 FromGripNode(const GYO::Engine::Model::ModelData& weapon, const st
         Base::Log(Base::LogLevel::Warning, GYO_GAME_ID, asset + " has no node '" + std::string(sim::kGripNode) + "': it is held at its origin");
         return Math::MakeScale({1.0F, 1.0F, 1.0F});
     }
-    const std::optional<Math::Matrix4> from = Math::Inverse(RestNodes(weapon)[*grip]);
+    const std::optional<Math::Matrix4> from = Math::Inverse(character::RestNodes(weapon)[*grip]);
     if (!from) throw std::runtime_error(asset + ": the node '" + std::string(sim::kGripNode) + "' has no size");
     return *from;
 }
@@ -3388,17 +3379,18 @@ ViewmodelDefinition LoadViewmodel(ContentFiles& files, const std::string& weapon
     viewmodel.rotation = Math::Multiply(Math::MakeQuaternionFromAxisAngle({0, 0, 1}, degrees.z * k),
                                         Math::Multiply(Math::MakeQuaternionFromAxisAngle({0, 1, 0}, degrees.y * k),
                                                        Math::MakeQuaternionFromAxisAngle({1, 0, 0}, degrees.x * k)));
-    viewmodel.offset = written("offset_meters");
+    const Math::Vec3 moved = written("offset_meters");
     const auto recoil = data::AsObject(data::Member(definition, "recoil"), "recoil");
     viewmodel.recoilKickRadians = static_cast<float>(data::Number(data::Member(recoil, "kick_degrees"), "recoil kick_degrees")) * k;
     viewmodel.recoilRecoveryPerSecond = static_cast<float>(data::Number(data::Member(recoil, "recovery_per_second"), "recoil recovery_per_second"));
     if (version == 1) {
         // The definition says where its anchor node goes. Without a model nothing is drawn and nothing is anchored.
+        viewmodel.offset = moved;
         if (!viewmodel.models.empty()) viewmodel.anchor = AnchorAtIdle(viewmodel, data::String(data::Member(definition, "anchor_node"), "anchor_node"));
     } else {
         // The models' origin is the eye: the definition only moves the whole. What a kick turns about stays where it is.
         viewmodel.anchor = GripAtIdle(viewmodel);
-        viewmodel.offset = viewmodel.offset + Math::Rotate(viewmodel.rotation, viewmodel.anchor);
+        viewmodel.offset = moved + Math::Rotate(viewmodel.rotation, viewmodel.anchor);
     }
     viewmodel.verticalFov = static_cast<float>(data::Number(data::Member(definition, "vertical_fov_degrees"), "vertical_fov_degrees")) * k;
     viewmodel.nearClip = static_cast<float>(data::Number(data::Member(definition, "near_clip"), "near_clip"));

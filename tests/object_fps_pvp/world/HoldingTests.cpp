@@ -507,39 +507,88 @@ TEST_CASE("world: a character that lists no still nodes: only the bones its skin
     CHECK_MESSAGE(error.find("Player_LowPoly") == std::string::npos, "[rs-coverage] not a node no skin moves: " << error);
 }
 
-TEST_CASE("world: how much larger a body is than its clips' skeleton is told from the two skeletons") {
-    // A root on the ground, the hips and a hand off it, and a node no skin moves.
-    const auto skeleton = [](const float size, const std::string& hips) {
-        Model::ModelData model;
-        const auto node = [&model](std::string name, const std::uint32_t parent, const Math::Vec3& at) {
-            Model::Node made;
-            made.name = std::move(name);
-            made.parent = parent;
-            made.rest.translation = at;
-            model.nodes.push_back(std::move(made));
-        };
-        node("root", Model::kNoParent, {0, 0.005F * size, 0});
-        node(hips, 0, {0, 0.9F * size, 0});
-        node("hand", 1, {0.5F * size, 0.4F * size, 0});
-        node("hat", 1, {0, 5.0F, 0});
-        model.skins.emplace_back().joints = {0, 1, 2};
-        return model;
+// A root on the ground, the hips and a hand off it, moved by a skin; between the hips and the hand a node with no vertex of
+// its own; a hat no skin moves, and where the hand holds a weapon.
+Model::ModelData SmallSkeleton(const float size, const std::string& hips) {
+    Model::ModelData model;
+    const auto node = [&model](std::string name, const std::uint32_t parent, const Math::Vec3& at) {
+        Model::Node made;
+        made.name = std::move(name);
+        made.parent = parent;
+        made.rest.translation = at;
+        model.nodes.push_back(std::move(made));
     };
-    const Model::ModelData clips = skeleton(1.0F, "mixamorig:Hips");
-    CHECK_MESSAGE(C::LibraryScale(clips, clips) == std::optional<float>{1.0F}, "[rs-scale] the same skeleton");
-    const auto twice = C::LibraryScale(clips, skeleton(2.0F, "mixamorig:Hips"));
-    REQUIRE_MESSAGE(twice.has_value(), "[rs-scale]");
+    node("root", Model::kNoParent, {0, 0.005F * size, 0});
+    node(hips, 0, {0, 0.9F * size, 0});
+    node("arm", 1, {0.2F * size, 0.4F * size, 0});
+    node("hand", 2, {0.3F * size, 0, 0});
+    node("hat", 1, {0, 5.0F, 0});
+    node("weapon_r", 3, {0, 0.1F * size, 0});
+    model.skins.emplace_back().joints = {0, 1, 3};
+    return model;
+}
+
+TEST_CASE("world: how much larger a body is than its clips' skeleton is told from the two skeletons") {
+    std::string error;
+    const auto scale = [&error](const Model::ModelData& library, const Model::ModelData& body) -> std::optional<float> {
+        const auto bound = C::BindLibrary(library, body, {}, error);
+        if (!bound) return std::nullopt;
+        return bound->settings.translationScale;
+    };
+    const Model::ModelData clips = SmallSkeleton(1.0F, "mixamorig:Hips");
+    CHECK_MESSAGE(scale(clips, clips) == std::optional<float>{1.0F}, "[rs-scale] the same skeleton");
+    const auto twice = scale(clips, SmallSkeleton(2.0F, "mixamorig:Hips"));
+    REQUIRE_MESSAGE(twice.has_value(), error);
     CHECK_MESSAGE(*twice == doctest::Approx(2.0F), "[rs-scale] the body over the clips, whatever the hips are called");
     // A rounding apart is the same; a bone moved is not.
     Model::ModelData rounded = clips;
     rounded.nodes[1].rest.translation.y += 0.00005F;
-    CHECK_MESSAGE(C::LibraryScale(clips, rounded) == std::optional<float>{1.0F}, "[rs-scale] what an exporter rounds off");
+    CHECK_MESSAGE(scale(clips, rounded) == std::optional<float>{1.0F}, "[rs-scale] what an exporter rounds off");
     rounded.nodes[1].rest.translation.y += 0.09F;
-    CHECK_MESSAGE(*C::LibraryScale(clips, rounded) == doctest::Approx(0.99505F / 0.905F), "[rs-scale] another proportion");
-    // Only the root on the ground is shared: its height says nothing.
-    Model::ModelData stranger = skeleton(2.0F, "pelvis");
-    stranger.nodes[2].name = "other hand";
-    CHECK_MESSAGE(!C::LibraryScale(clips, stranger).has_value(), "[rs-scale] no bone off the ground in both");
+    const auto taller = scale(clips, rounded);
+    REQUIRE(taller.has_value());
+    CHECK_MESSAGE(*taller == doctest::Approx(0.99505F / 0.905F), "[rs-scale] another proportion");
+    // No bone off the ground in both: a body whose every bone is on it.
+    Model::ModelData flat = SmallSkeleton(2.0F, "mixamorig:Hips");
+    for (Model::Node& node : flat.nodes) node.rest.translation.y = 0.0F;
+    CHECK_FALSE_MESSAGE(scale(clips, flat).has_value(), "[rs-scale-untold]");
+    CHECK_MESSAGE(error.find("no bone off the ground") != std::string::npos, "[rs-scale-untold] " << error);
+}
+
+TEST_CASE("world: a clip carries what the hand holds, and may leave still only what is no bone") {
+    std::string error;
+    const Model::ModelData body = SmallSkeleton(1.0F, "hips");
+    // The library's own hold of the weapon: a node no skin moves.
+    Model::ModelData library = body;
+    library.skins.clear();
+    Model::AnimationClip clip;
+    clip.name = "aim";
+    clip.duration = 1.0F;
+    clip.nodeCount = static_cast<std::uint32_t>(library.nodes.size());
+    Model::Track& hold = clip.tracks.emplace_back();
+    hold.node = 5;
+    hold.translation.times = {0.0F};
+    hold.translation.values = {{0, 0.3F, 0}};
+    const auto bound = C::BindLibrary(library, body, {}, error);
+    REQUIRE_MESSAGE(bound.has_value(), error);
+    const auto carried = Model::Retarget(library.nodes, body.nodes, clip, bound->bindings, bound->settings);
+    REQUIRE(carried.has_value());
+    std::vector<Model::LocalTransform> local(body.nodes.size());
+    Model::SampleClip(body.nodes, *carried, 0.5F, Model::Wrap::Clamp, local);
+    CHECK_MESSAGE(local[5].translation.y == doctest::Approx(0.3F), "[rs-weapon-track] the clip's own hold reaches the body");
+    // The hat and the hold may be missing from a library; a bone may not, though it moves no vertex itself.
+    const auto without = [&](const std::string& name) {
+        Model::ModelData other = library;
+        for (Model::Node& node : other.nodes) {
+            if (node.name == name) node.name = "another";
+        }
+        return C::BindLibrary(other, body, {}, error).has_value();
+    };
+    CHECK_MESSAGE(without("hat"), "[rs-coverage] " << error);
+    CHECK_MESSAGE(without("weapon_r"), "[rs-coverage] " << error);
+    CHECK_FALSE_MESSAGE(without("hand"), "[rs-coverage] a bone of the skin");
+    CHECK_FALSE_MESSAGE(without("arm"), "[rs-coverage-between] the hand would hang from a still arm");
+    CHECK_MESSAGE(error.find("arm") != std::string::npos, "[rs-coverage-between] " << error);
 }
 
 TEST_CASE("world: a character that writes no scale is given the one its models have; one that writes it keeps it") {

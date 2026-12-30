@@ -26,6 +26,7 @@
 #include "engine/math/linear/Quaternion.hpp"
 #include "engine/math/linear/Vec3.hpp"
 #include "engine/model/ModelData.hpp"
+#include "engine/model/Retarget.hpp"
 
 #include <cstddef>
 #include <cstdint>
@@ -103,20 +104,34 @@ struct CharacterRig final {
 // weapon's (what is wrong is that file's: its rules, its hold), its detail naming any other file:
 // presentation.json not read (sim::ParsePresentation), its gait's clips not in the models; a weapon's rules not in the
 // catalog or not read (Animation::ParseRules), its hold no value of the profile's equipment; a library the catalog does not name,
-// a clip or node the files name that the models do not have, a library that leaves a body node unanimated that
-// animation_binding's unanimated_nodes does not name (AnimationModel::CheckCoverage; not written: that a skin of the body
-// moves), or whose scale cannot be told (LibraryScale; not asked when animation_binding writes a translation_scale), a
+// a clip or node the files name that the models do not have, a library that does not go with the body (BindLibrary), a
 // retarget refused; the profile or
 // the masks not read or refused (Animation::Compile, AnimationModel::BuildMasks, AnimationModel::Bind), or naming a
 // dimension, parameter, clock or variant the game does not give or leaving out one it gives.
 [[nodiscard]] std::optional<CharacterRig> LoadCharacterRig(const std::string& root, const CharacterDefinition& kind, std::string_view characterText,
                                                            const std::vector<sim::WeaponDefinition>& weapons, data::FileRefusal& refusal);
 
-// How much larger the body is than the skeleton its clips were made on: what their translations are multiplied by. 1 when
-// the bones both have stand at the same places at rest; else the ratio of the heights of the first such bone from the root
-// that is off the ground. No bone is known by its name: skeletons call their hips differently. Only the bones a skin of
-// the body moves are looked at. nullopt: no such bone.
-[[nodiscard]] std::optional<float> LibraryScale(const Model::ModelData& library, const Model::ModelData& body);
+// Every node's model-space matrix in the pose the file gives the model.
+[[nodiscard]] std::vector<Math::Matrix4> RestNodes(const Model::ModelData& model);
+
+// How a character takes an animation library's clips (character.json's animation_binding). What it does not write is found
+// from the two models.
+struct LibraryRules final {
+    // What the clips' translations are multiplied by. Not written: how much larger the body is than the library's skeleton,
+    // 1 when both have the same rest pose.
+    std::optional<float> translationScale;
+    std::vector<std::string> ignored;
+    // The body's nodes that may stay still. Not written: every one that is no bone of a skin, nor between two.
+    std::optional<std::vector<std::string>> unanimated;
+};
+struct LibraryBinding final {
+    std::vector<Model::JointBinding> bindings;
+    Model::RetargetSettings settings;
+};
+// A library bound to a body, node by node of one name. Nodes that are no bones are bound too: a clip may move what a hand
+// holds. nullopt with error: two nodes of one name, a body node that would stay still and may not, the scale not to be told.
+[[nodiscard]] std::optional<LibraryBinding> BindLibrary(const Model::ModelData& library, const Model::ModelData& body, const LibraryRules& rules,
+                                                        std::string& error);
 
 // What posing a body takes besides the body's fades, sized for the character once (MakeBodyPoser) and reused: posing
 // then allocates nothing but the model-space matrices the first time.
