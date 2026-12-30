@@ -487,6 +487,103 @@ TEST_CASE("world: ways: a place off the surface: at a wall it is there; on a pos
     CHECK_MESSAGE(OverGround(match.Stood(monster).feet, {5.0F, 0.0F, 5.0F}) < 0.15F, "[mp-off-high] to the end of the way it had");
 }
 
+TEST_CASE("world: ways: where it has no way to a place it stands from the first step, and stays where it is put") {
+    RouteMatch match(Puppet(701, kHome), kNothing);
+    const K::EntityId monster = match.Out();
+    const Math::Vec3 high{5.0F, 9.0F, 12.0F};
+    match.Send(monster, high);
+    match.Run(1);
+    CHECK_MESSAGE((match.Route(monster).kind == PW::RouteKind::Nearest && match.Route(monster).ended), "[mp-none-stands] at once");
+    const auto stays = [&](const Math::Vec3& at) {
+        match.World().GetMut<PW::MonsterBody>(monster)->feet = at;
+        CHECK_MESSAGE(match.Searches(monster, 2.0) == 1, "[mp-none-stands] once from there");
+        CHECK_MESSAGE(OverGround(match.Stood(monster).feet, at) < 0.05F, "[mp-none-stands] it does not go back: " << OverGround(match.Stood(monster).feet, at));
+    };
+    // From where it stood without a way; and from a way it was on.
+    stays({8.0F, 0.0F, 4.0F});
+    match.Send(monster, {8.0F, 0.0F, 14.0F});
+    match.Run(static_cast<int>(Ticks(0.5)));
+    REQUIRE(match.Route(monster).kind == PW::RouteKind::Reaches);
+    match.Send(monster, high);
+    stays({12.0F, 0.0F, 5.0F});
+}
+
+TEST_CASE("world: ways: none is looked for by one that goes nowhere, by a dead one, nor while the game is not on") {
+    RouteMatch match(Puppet(701, kHome), {kBlock});
+    const K::EntityId monster = match.Out();
+    CHECK_MESSAGE(match.Searches(monster, 0.5) == 0, "[mp-idle] it stands");
+    *match.World().GetMut<PW::MonsterIntent>(monster) = PW::MonsterIntent{.aim = PW::MonsterAim::Face, .place = kBehind};
+    CHECK_MESSAGE(match.Searches(monster, 0.5) == 0, "[mp-idle] it faces a place");
+    match.Send(monster, kBehind);
+    const std::uint64_t started = match.World().Resource<PW::MatchInfo>()->startTick;
+    match.World().ResourceMut<PW::MatchInfo>()->startTick = ~std::uint64_t{0};
+    CHECK_MESSAGE(match.Searches(monster, 0.5) == 0, "[mp-idle] the game is not on");
+    match.World().ResourceMut<PW::MatchInfo>()->startTick = started;
+    CHECK_MESSAGE(match.Searches(monster, 0.5) == 1, "[mp-idle] it is");
+    match.World().GetMut<PW::MonsterHealth>(monster)->hp = 0;
+    match.World().GetMut<PW::MonsterHealth>(monster)->deathTick = TickOf(match.World());
+    match.Send(monster, {15.0F, 0.0F, 4.0F});
+    CHECK_MESSAGE(match.Searches(monster, 0.5) == 0, "[mp-idle] it is dead");
+}
+
+TEST_CASE("world: ways: pushed over a corner it goes on to the next, not back") {
+    RouteMatch match(Puppet(701, kHome), {kBlock});
+    const K::EntityId monster = match.Out();
+    match.Send(monster, kBehind);
+    match.Run(1);
+    const std::vector<Math::Vec3> corners = match.Route(monster).corners;
+    REQUIRE((corners.size() > 2 && match.Route(monster).next == 1));
+    const float length = OverGround(corners[0], corners[1]);
+    match.World().GetMut<PW::MonsterBody>(monster)->feet = corners[1] + (corners[1] - corners[0]) * (0.5F / length);
+    CHECK_MESSAGE(match.Searches(monster, 1.0 / 64.0) == 0, "[mp-corner-past] on its way still");
+    CHECK_MESSAGE(match.Route(monster).next == 2, "[mp-corner-past]");
+}
+
+TEST_CASE("world: ways: on the top of a box it comes to a place there") {
+    const Math::Aabb deck{{2.0F, 0.0F, 2.0F}, {8.0F, 2.0F, 12.0F}};
+    RouteMatch match(Puppet(701, {5.0F, 2.0F, 4.0F}), {deck});
+    const K::EntityId monster = match.Out();
+    match.Send(monster, {5.0F, 2.0F, 9.0F});
+    match.Run(static_cast<int>(Ticks(4.0)));
+    CHECK_MESSAGE(match.Arrived(monster), "[mp-deck]");
+}
+
+TEST_CASE("world: ways: held by a wall it does not know it is not there, whoever is over it or before it") {
+    // The place is in a box the surface does not know, and one stands on the box: he is not in its way.
+    const Math::Aabb box{{10.0F, 0.0F, 8.0F}, {12.0F, 2.0F, 12.0F}};
+    RouteMatch over(Puppet(701, {5.0F, 0.0F, 10.0F}) + ", " + Puppet(702, {10.5F, 2.0F, 10.0F}), {box}, kNothing);
+    const K::EntityId below = over.Out(701);
+    const Math::Vec3 inside{10.4F, 0.0F, 10.0F};
+    over.Send(below, inside);
+    over.Run(static_cast<int>(Ticks(5.0)));
+    REQUIRE_MESSAGE(OverGround(over.Stood(below).feet, inside) < 1.0F, "a body's width from it");
+    REQUIRE_MESSAGE(OverGround(over.Stood(below).feet, over.Stood(over.Out(702)).feet) < 1.1F, "under who stands there");
+    CHECK_MESSAGE(!over.Arrived(below), "[mp-held-over]");
+    // One behind the other at a wall, on their way: the first is not there, so the second is not either.
+    const Math::Aabb wall{{10.0F, 0.0F, 0.0F}, {10.5F, 2.0F, 20.0F}};
+    RouteMatch row(Puppet(701, {6.0F, 0.0F, 10.0F}) + ", " + Puppet(702, {4.8F, 0.0F, 10.0F}), {wall}, kNothing);
+    const std::vector<K::EntityId> monsters{row.Out(701), row.Out(702)};
+    for (const K::EntityId monster : monsters) row.Send(monster, {14.0F, 0.0F, 10.0F});
+    row.Run(static_cast<int>(Ticks(5.0)));
+    REQUIRE_MESSAGE(OverGround(row.Stood(monsters[0]).feet, row.Stood(monsters[1]).feet) < 1.1F, "against one another");
+    for (const K::EntityId monster : monsters) CHECK_MESSAGE(!row.Arrived(monster), "[mp-held-row]");
+}
+
+TEST_CASE("world: ways: where it is it looks the way it is told, and else as it came") {
+    const Math::Aabb wall{{0.0F, 0.0F, 10.0F}, {4.0F, 2.0F, 12.0F}};
+    RouteMatch match(Puppet(701, kHome), {wall});
+    const K::EntityId monster = match.Out();
+    match.Send(monster, kHome - Math::Vec3{0.0F, 0.0F, 0.2F});
+    match.Run(static_cast<int>(Ticks(1.0)));
+    CHECK_MESSAGE(std::abs(match.Stood(monster).yaw) < 0.01F, "[mp-there-yaw] it does not turn to what it is at: " << match.Stood(monster).yaw);
+    // As near as it can stand to a corner a player fits in.
+    match.Send(monster, {0.25F, 0.0F, 9.75F});
+    match.World().GetMut<PW::MonsterIntent>(monster)->yaw = 2.0F;
+    match.Run(static_cast<int>(Ticks(6.0)));
+    REQUIRE((match.Arrived(monster) && OverGround(match.Stood(monster).feet, {0.25F, 0.0F, 9.75F}) > sim::kArriveMetres));
+    CHECK_MESSAGE(match.Stood(monster).yaw == doctest::Approx(2.0F), "[mp-there-yaw] as told");
+}
+
 TEST_CASE("world: ways: one is looked for when the place moves, when it is off it and when it is held, and not else") {
     RouteMatch match(Puppet(701, kHome), {kBlock});
     const K::EntityId monster = match.Out();
@@ -676,6 +773,17 @@ TEST_CASE("world: ways: how far bodies that overlap are pushed") {
     CHECK_MESSAGE((after[0].z == 0.0F && after[1].z == doctest::Approx(0.4F)), "[mp-push] who goes makes room for who stands");
     const auto same = PW::PushedApart(std::vector{body(2, {}), body(1, {})});
     CHECK_MESSAGE((same[0].x == doctest::Approx(-0.5F) && same[1].x == doctest::Approx(0.5F)), "[mp-push] in one place");
+    const auto between = PW::PushedApart(std::vector{body(1, {0.0F, 0.0F, 0.0F}), body(2, {0.0F, 0.0F, 0.6F}), body(3, {0.0F, 0.0F, -0.6F})});
+    CHECK_MESSAGE((between[0].z == doctest::Approx(0.0F) && between[1].z == doctest::Approx(0.2F) && between[2].z == doctest::Approx(-0.2F)), "[mp-push] one between two");
+}
+
+TEST_CASE("world: ways: how far one steps toward another") {
+    const auto body = [](const K::EntityId id, const Math::Vec3& feet) { return PW::CrowdBody{id, feet, 1.5F, 0.5F, PW::CrowdStance::Goes}; };
+    const auto left = [&](const Math::Vec3& other, const sim::GroundPoint& step) { return PW::ShortOfOthers(std::vector{body(1, {}), body(2, other)}, 0, step); };
+    CHECK_MESSAGE(left({0.0F, 0.0F, 1.03F}, {0.0F, 0.05F}).z == doctest::Approx(0.03F), "[mp-short] as far as there is room");
+    CHECK_MESSAGE(left({0.0F, 1.5F, 0.9F}, {0.0F, 0.05F}).z == 0.05F, "[mp-short] under one it goes on");
+    CHECK_MESSAGE(left({0.5F, 0.0F, 0.0F}, {0.0F, 0.05F}).z == 0.05F, "[mp-short] well inside one, along him");
+    CHECK_MESSAGE(left({0.5F, 0.0F, 0.0F}, {0.02F, 0.05F}).z == 0.0F, "[mp-short] and not toward him");
 }
 
 TEST_CASE("world: ways: the same inputs give the same steps") {
