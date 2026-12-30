@@ -17,7 +17,7 @@ namespace object_fps_pvp::world {
 // doorway (it stays on this side) or the bounds of where the feet are past there -- the arena's, or its portal room's:
 // at the feet. Either way its height is the first face below (a wall's top or the floor plane), looked for from that
 // raised height down to the kill height; none: the feet's. (From a body in the air it lands on what is below it.) walls: a
-// player's, the Walls; a monster's, the Sightlines, for it may stand in a solid of its own.
+// player's, the Walls; the Sightlines of a monster that stands in a solid of its own.
 template <WallsOrSightlines Query>
 [[nodiscard]] GYO::Engine::Base::Result<OnGround, GYO::Engine::Physics3d::Physics3dError> DropPlace(const Query& walls, const GameRules& rules,
                                                                                                    const Math::Vec3& feet, float radius, float yaw);

@@ -282,6 +282,19 @@ TEST_CASE("world: solid part: what is shot, what it strikes and where its things
             CHECK_MESSAGE(std::abs(of[i].y) < 0.01F, "[boss-solid-loot] on the ground");
         }
     }
+    // Another, dead beside it: what would fall into its box lies at the dead one's feet.
+    const Math::Vec3 beside = kHome + Math::Vec3{0.0F, 0.0F, kHalfTrunk + 0.4F};
+    MindMatch match(Furnished(Kinds(), Joined(Alone("solid"), Point(702, "open_ground", beside, 0.0F))), {}, kAway);
+    match.Run(2);
+    for (const K::EntityId id : match.World().Keys<PW::MonsterDrop>()) {
+        *match.World().GetMut<PW::MonsterHealth>(id) = PW::MonsterHealth{.hp = 0, .deathTick = TickOf(match.World())};
+    }
+    match.Run(2);
+    const auto lying = match.World().Keys<PW::OnGround>();
+    REQUIRE(lying.size() == 3U);
+    float nearest = 9.0F;
+    for (const K::EntityId id : lying) nearest = std::min(nearest, std::abs(match.World().Get<PW::OnGround>(id)->position.z - kHome.z));
+    CHECK_MESSAGE(nearest > kHalfTrunk, "[boss-solid-loot-beside] " << nearest);
 }
 
 TEST_CASE("world: solid part: what is dropped against it lies at the player's feet, and nothing behind it is used through it") {

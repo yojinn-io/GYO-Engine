@@ -177,6 +177,7 @@ TEST_CASE("PvP characters: what a character file of the players' kind and of ano
         // Its hand is the players' weapon; what a kind's own attacks may not say is sim::ParseAttacks'.
         {true, {{"attacks", kAttacks}}, "attacks of the players' character"},
         {true, {{"sounds", "{}"}}, "sounds of the players' character"},
+        {true, {{"health_bar", R"("overhead")"}}, "health_bar of the players' character"},
         // A bar on the screen says whose it is.
         {false, {{"health_bar", R"("screen")"}}, "missing member name"},
         {false, {{"name", R"({"line": "character.beast.name"})"}}, "missing member text in name"},
