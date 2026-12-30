@@ -427,6 +427,7 @@ Engine 機制
 | **存檔版本撞號**：`kSaveVersion` 現在是 {4, 1}（4 給了 `entry.leg`）；商人的次數與任務擊殺次數（QB3 的研究寫「版本 4」，已過時）都要新版本。先合併的拿 5，另一張拿 6；動工前和存檔卡對格式〔會動到：存檔〕 | 商人定稿的實作摘要，2026-12-30（主 checkout `build/evidence/v8-product-pvp-merchant-ui-design/merchant-implementation-summary.zh-Hant.md`） | 商人的規則或 QB3 開卡 |
 | **商人與貨幣的實作分五張**：貨幣 → 商人的規則 → 商人的畫面 → 工具的表 → 試抽（最後一項沒核准）；合計約 4,000～5,300 行，照摘要第 5 節，接在存檔第 5 個 PR 後面〔會動到：存檔、物品格式〕 | 同上 | 存檔第 5 個 PR 合併後，動工前問使用者 |
 | **任務檔改成欄位表**：`Quests.cpp` 是手寫解析，編輯器看不到；粗估 400～700 行，QB2 原估的約 1,900 行沒算進去〔會動到：任務的格式〕 | 任務頁設計稿的實作摘要，2026-12-30（主 checkout `build/evidence/v8-product-pvp-quest-ui-design/quest-implementation-summary.zh-Hant.md`） | QB2 開卡 |
+| **編輯器不能從空的新增一筆資料**：只能複製現有的，所以商人、任務的總清單不收空的，最後一筆刪不掉〔會動到：`tools/editor` 的資料頁〕 | 任務頁宣告 `1a29a4305` 第 3.2 節，2026-12-30 | 工具「資料」第 3 步（搜尋、改名、換掉再刪）寫宣告時 |
 
 ### 觀察中（發生了才做，`leftovers` 讀不到）
 
