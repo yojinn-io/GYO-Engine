@@ -693,12 +693,12 @@ TEST_CASE("sky shader: at the end the eyes shake, their red, green and blue apar
     CHECK_MESSAGE((colour(still, 0).light > 100.0 && colour(still, 1).light < 0.01 * colour(still, 0).light && colour(still, 2).light < 0.01 * colour(still, 0).light), "[pvp-eyes-red] red alone before it");
     CHECK_MESSAGE(still == at(all - 3.6), "[pvp-eyes-still] a second before it");
     const Squares shaken = at(all - 1.2);
-    // A twentieth of a second later, as far apart as before: only the places have jumped.
+    // A twentieth of a second later, as far apart as before: only the places have jumped (less, and it is the other colours, which the tonemapping mixes in).
     std::vector<present::SkyNumbers> later = Moment(shipped, all - 1.15, 900.0).numbers;
     std::ranges::find(later, "eyes_shake", &present::SkyNumbers::name)->values = {Moment(shipped, all - 1.2, 900.0).Number("eyes_shake")};
     const Squares next = shipped.Draw(views, shipped.With(later, report), kPixels);
     std::size_t jumped = 0;
-    for (std::size_t n = 0; n < next.size(); ++n) jumped += std::abs(colour({next[n]}, 2).aside - colour({shaken[n]}, 2).aside) > 0.004 ? 1 : 0;
+    for (std::size_t n = 0; n < next.size(); ++n) jumped += std::abs(colour({next[n]}, 2).aside - colour({shaken[n]}, 2).aside) > 0.012 ? 1 : 0;
     CHECK_MESSAGE(jumped * 2 > next.size(), "[pvp-eyes-shake] " << jumped << " of " << next.size());
     const std::array<Colour, 3> apart{colour(shaken, 0), colour(shaken, 1), colour(shaken, 2)};
     CHECK_MESSAGE((apart[1].light > 0.3 * apart[0].light && apart[2].light > 0.3 * apart[0].light), "[pvp-eyes-apart] " << apart[0].light << ", " << apart[1].light << ", " << apart[2].light);
