@@ -76,6 +76,11 @@ std::optional<MonsterSpawn> ParseSpawn(const std::string_view text, const SpawnF
                     throw std::runtime_error("brain '" + id + "' names the attack '" + attack + "', and character '" + name + "' has none of that name");
                 }
             }
+            for (const std::string& mood : sim::MoodsOf(*brain)) {
+                if (sim::MoodNumber(kind->voice, mood) == 0) {
+                    throw std::runtime_error("brain '" + id + "' names the mood '" + mood + "', and character '" + name + "' has none of that name");
+                }
+            }
             spawn.brain = static_cast<std::uint32_t>(brain - brains.begin());
         }
         if (data::HasMember(json, "loot")) spawn.loot = ReadLoot(data::Member(json, "loot"), *kind, named);

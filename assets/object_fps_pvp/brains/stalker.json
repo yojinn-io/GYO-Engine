@@ -1,17 +1,17 @@
 {
-  "version": 1,
+  "version": 2,
   "id": "stalker",
   "think_seconds": 0.1,
   "sight": { "metres": 8, "degrees": 120 },
   "hearing": 1,
   "states": [
-    { "name": "calm", "do": { "action": "go", "to": "home" },
+    { "name": "calm", "mood": "calm", "do": { "action": "go", "to": "home" },
       "to": [
         { "state": "hunt", "when": [{ "is": "sees_target" }] },
         { "state": "search", "when": [{ "is": "hurt" }] },
         { "state": "search", "when": [{ "is": "heard" }] }
       ] },
-    { "name": "search",
+    { "name": "search", "mood": "search",
       "to": [{ "state": "hunt", "when": [{ "is": "sees_target" }] }],
       "steps": [
         { "name": "walk", "do": { "action": "go", "to": "last_known" },
@@ -26,7 +26,7 @@
             { "state": "calm", "when": [{ "is": "in_state", "seconds": 3 }] }
           ] }
       ] },
-    { "name": "hunt",
+    { "name": "hunt", "mood": "hunt",
       "to": [
         { "state": "calm", "when": [{ "is": "no_target" }] },
         { "state": "search", "when": [{ "is": "target_unseen", "seconds": 1 }] }

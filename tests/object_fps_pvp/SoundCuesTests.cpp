@@ -1,6 +1,7 @@
 #include <doctest/doctest.h>
 
 #include "object_fps_pvp/present/SoundCues.hpp"
+#include "object_fps_pvp/sim/Voice.hpp"
 
 #include "engine/asset/LoadContext.hpp"
 #include "engine/audio/AudioFormat.hpp"
@@ -12,6 +13,7 @@
 #include <initializer_list>
 #include <limits>
 #include <map>
+#include <optional>
 #include <set>
 #include <span>
 #include <sstream>
@@ -189,7 +191,7 @@ TEST_CASE("PvP sound settings leave out a cue or a section the file does not wri
         FootstepTracker steps;
         bool stepped = false;
         const auto observe = [&](const Vec3 at, const bool grounded) {
-            stepped |= steps.Observe(at, grounded, false, 1, *parsed) != FootstepTracker::Step::None;
+            stepped |= steps.Observe(at, grounded, false, 1, parsed->footsteps) != FootstepTracker::Step::None;
         };
         for (int i = 0; i <= 20; ++i) observe({0.5F * static_cast<float>(i), 0, 0}, true);
         observe({11, 1, 0}, false);
@@ -204,7 +206,7 @@ TEST_CASE("PvP sound settings leave out a cue or a section the file does not wri
         FootstepTracker absent;
         bool absentStepped = false;
         for (int i = 0; i < 20; ++i)
-            absentStepped |= absent.Observe({0, 0, 0}, true, false, 1, SoundSettings{}) != FootstepTracker::Step::None;
+            absentStepped |= absent.Observe({0, 0, 0}, true, false, 1, std::nullopt) != FootstepTracker::Step::None;
         CHECK_MESSAGE(!absentStepped, "[sound-unwritten-footsteps-standing] default settings make no step standing");
     }
     SUBCASE("the groups") {
@@ -290,22 +292,22 @@ TEST_CASE("PvP footstep tracker steps every stride on the ground and lands once"
     settings.footsteps = SoundSettings::Footsteps{.strideDistance = 1, .teleportDistance = 2};
     FootstepTracker steps;
     using Step = FootstepTracker::Step;
-    CHECK(steps.Observe({0, 0, 0}, true, false, 1, settings) == Step::None); // the first sample only starts
-    CHECK(steps.Observe({0.6F, 0, 0}, true, false, 1, settings) == Step::None);
-    CHECK(steps.Observe({1.2F, 0, 0}, true, false, 1, settings) == Step::Footstep);
-    CHECK(steps.Observe({1.8F, 0, 0}, true, false, 1, settings) == Step::None);
-    CHECK(steps.Observe({2.4F, 0, 0}, true, false, 1, settings) == Step::Footstep);
+    CHECK(steps.Observe({0, 0, 0}, true, false, 1, settings.footsteps) == Step::None); // the first sample only starts
+    CHECK(steps.Observe({0.6F, 0, 0}, true, false, 1, settings.footsteps) == Step::None);
+    CHECK(steps.Observe({1.2F, 0, 0}, true, false, 1, settings.footsteps) == Step::Footstep);
+    CHECK(steps.Observe({1.8F, 0, 0}, true, false, 1, settings.footsteps) == Step::None);
+    CHECK(steps.Observe({2.4F, 0, 0}, true, false, 1, settings.footsteps) == Step::Footstep);
     // In the air no steps, however far; touching down is one landing.
-    CHECK(steps.Observe({3.4F, 1, 0}, false, false, 1, settings) == Step::None);
-    CHECK(steps.Observe({4.4F, 1, 0}, false, false, 1, settings) == Step::None);
-    CHECK(steps.Observe({4.5F, 0, 0}, true, false, 1, settings) == Step::Landing);
-    CHECK(steps.Observe({4.6F, 0, 0}, true, false, 1, settings) == Step::None);
+    CHECK(steps.Observe({3.4F, 1, 0}, false, false, 1, settings.footsteps) == Step::None);
+    CHECK(steps.Observe({4.4F, 1, 0}, false, false, 1, settings.footsteps) == Step::None);
+    CHECK(steps.Observe({4.5F, 0, 0}, true, false, 1, settings.footsteps) == Step::Landing);
+    CHECK(steps.Observe({4.6F, 0, 0}, true, false, 1, settings.footsteps) == Step::None);
     // Standing still never steps.
-    CHECK(steps.Observe({4.6F, 0, 0}, true, false, 1, settings) == Step::None);
+    CHECK(steps.Observe({4.6F, 0, 0}, true, false, 1, settings.footsteps) == Step::None);
     // A teleport or a new life restarts silently.
-    CHECK(steps.Observe({20, 0, 0}, true, false, 1, settings) == Step::None);
-    CHECK(steps.Observe({20.9F, 0, 0}, false, false, 1, settings) == Step::None);
-    CHECK(steps.Observe({20.9F, 0, 0}, true, false, 2, settings) == Step::None); // new life: no landing replay
+    CHECK(steps.Observe({20, 0, 0}, true, false, 1, settings.footsteps) == Step::None);
+    CHECK(steps.Observe({20.9F, 0, 0}, false, false, 1, settings.footsteps) == Step::None);
+    CHECK(steps.Observe({20.9F, 0, 0}, true, false, 2, settings.footsteps) == Step::None); // new life: no landing replay
 }
 
 TEST_CASE("PvP footsteps: a crouched walk is silent and does not count toward the next step; a crouched landing sounds") {
@@ -313,17 +315,17 @@ TEST_CASE("PvP footsteps: a crouched walk is silent and does not count toward th
     settings.footsteps = SoundSettings::Footsteps{.strideDistance = 1, .teleportDistance = 2};
     FootstepTracker steps;
     using Step = FootstepTracker::Step;
-    CHECK(steps.Observe({0, 0, 0}, true, false, 1, settings) == Step::None);
-    CHECK(steps.Observe({0.9F, 0, 0}, true, false, 1, settings) == Step::None);
+    CHECK(steps.Observe({0, 0, 0}, true, false, 1, settings.footsteps) == Step::None);
+    CHECK(steps.Observe({0.9F, 0, 0}, true, false, 1, settings.footsteps) == Step::None);
     // Crouched, a whole stride and more passes without a step.
-    CHECK(steps.Observe({1.8F, 0, 0}, true, true, 1, settings) == Step::None);
-    CHECK(steps.Observe({2.7F, 0, 0}, true, true, 1, settings) == Step::None);
+    CHECK(steps.Observe({1.8F, 0, 0}, true, true, 1, settings.footsteps) == Step::None);
+    CHECK(steps.Observe({2.7F, 0, 0}, true, true, 1, settings.footsteps) == Step::None);
     // Standing again: the stride starts over (the crouched distance and the 0.9 before it are not counted).
-    CHECK(steps.Observe({3.6F, 0, 0}, true, false, 1, settings) == Step::None);
-    CHECK(steps.Observe({4.5F, 0, 0}, true, false, 1, settings) == Step::Footstep);
+    CHECK(steps.Observe({3.6F, 0, 0}, true, false, 1, settings.footsteps) == Step::None);
+    CHECK(steps.Observe({4.5F, 0, 0}, true, false, 1, settings.footsteps) == Step::Footstep);
     // Falling off a ledge crouched still lands.
-    CHECK(steps.Observe({5.0F, 1, 0}, false, true, 1, settings) == Step::None);
-    CHECK(steps.Observe({5.5F, 0, 0}, true, true, 1, settings) == Step::Landing);
+    CHECK(steps.Observe({5.0F, 1, 0}, false, true, 1, settings.footsteps) == Step::None);
+    CHECK(steps.Observe({5.5F, 0, 0}, true, true, 1, settings.footsteps) == Step::Landing);
 }
 
 TEST_CASE("PvP heard gains: a cue beyond its maximum distance is not played; the map between lowers it by the occluded gain") {
@@ -645,6 +647,16 @@ TEST_CASE("sound: every sound in the catalog loads with the Engine's WavLoader a
             named.insert(sound->clip);
         }
     }
+    // And what a kind's character file says it sounds like.
+    std::string error;
+    const auto spirit = object_fps_pvp::sim::ParseVoice(FileText(root + "/characters/hooded_spirit/character.json"), error);
+    REQUIRE_MESSAGE(spirit, error);
+    REQUIRE_FALSE(spirit->moods.empty());
+    for (const auto& mood : spirit->moods) {
+        if (mood.enter) named.insert(mood.enter->sound.clip);
+        if (mood.again) named.insert(mood.again->sound.clip);
+    }
+    if (spirit->steps) named.insert(spirit->steps->sound.clip);
     for (const std::string& clip : named) CHECK_MESSAGE(sounds.contains(clip), "[sound-assets-load] " << clip << " is not a sound of the catalog");
     for (const char* placeholder : {"weapon_holster", "weapon_draw", "dry_fire", "player_death", "item_pickup"}) {
         CHECK_MESSAGE(sounds.contains(std::string("object_fps_pvp.audio.") + placeholder), "[sound-assets-load] " << placeholder);

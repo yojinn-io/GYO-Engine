@@ -49,6 +49,7 @@ gyo_game_add_library(logic OUT_TARGET object_fps_pvp_logic
     src/present/Hud.cpp
     src/present/Interpolation.cpp
     src/present/InventoryTooltip.cpp
+    src/present/MonsterVoice.cpp
     src/present/Overhead.cpp
     src/present/RoundTexts.cpp
     src/present/Skies.cpp
@@ -85,6 +86,7 @@ gyo_game_add_library(logic OUT_TARGET object_fps_pvp_logic
     src/sim/SeatRules.cpp
     src/sim/TeammateRules.cpp
     src/sim/TimeLimitRules.cpp
+    src/sim/Voice.cpp
     src/sim/WeaponRules.cpp)
 target_include_directories(${object_fps_pvp_logic} PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
 

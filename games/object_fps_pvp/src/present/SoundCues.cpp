@@ -232,10 +232,9 @@ std::optional<StereoGains> HeardGains(const SoundCue cue, const Math::Vec3 liste
 
 FootstepTracker::Step FootstepTracker::Observe(const Math::Vec3 position, const bool grounded, const bool crouched,
                                                const std::uint64_t lifeGeneration,
-                                               const SoundSettings& settings) noexcept {
-    if (!settings.footsteps) return Step::None;
-    const SoundSettings::Footsteps& tuning = *settings.footsteps;
-    if (!started_ || life_ != lifeGeneration || PlanarDistance(last_, position) > tuning.teleportDistance) {
+                                               const std::optional<SoundSettings::Footsteps>& tuning) noexcept {
+    if (!tuning) return Step::None;
+    if (!started_ || life_ != lifeGeneration || PlanarDistance(last_, position) > tuning->teleportDistance) {
         started_ = true;
         life_ = lifeGeneration;
         last_ = position;
@@ -257,8 +256,8 @@ FootstepTracker::Step FootstepTracker::Observe(const Math::Vec3 position, const 
         return Step::None;
     }
     travelled_ += moved;
-    if (travelled_ < tuning.strideDistance) return Step::None;
-    travelled_ = std::fmod(travelled_, tuning.strideDistance);
+    if (travelled_ < tuning->strideDistance) return Step::None;
+    travelled_ = std::fmod(travelled_, tuning->strideDistance);
     return Step::Footstep;
 }
 

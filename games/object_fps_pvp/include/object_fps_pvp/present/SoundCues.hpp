@@ -166,13 +166,13 @@ struct StereoGains final {
 // covered while grounded and standing (a crouched walk is silent, and the
 // distance it covers does not count toward the next step), and a landing when
 // it touches the ground again. A teleport, a new life or losing the body
-// restarts it without a sound. Settings without footsteps never step.
+// restarts it without a sound. Without a tuning (settings without footsteps) it never steps.
 class FootstepTracker final {
 public:
     enum class Step : std::uint8_t { None, Footstep, Landing };
     void Reset() noexcept { *this = {}; }
     [[nodiscard]] Step Observe(GYO::Engine::Math::Vec3 position, bool grounded, bool crouched, std::uint64_t lifeGeneration,
-                               const SoundSettings& settings) noexcept;
+                               const std::optional<SoundSettings::Footsteps>& tuning) noexcept;
 
 private:
     bool started_{};

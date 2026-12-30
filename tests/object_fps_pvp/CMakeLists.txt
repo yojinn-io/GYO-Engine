@@ -25,6 +25,7 @@ add_executable(gyo_object_fps_pvp_logic_tests
     OverheadTests.cpp
     LoadThreadsTests.cpp
     MeleeAttackTests.cpp
+    MonsterVoiceTests.cpp
     PlanarMovementTests.cpp
     PlayerRosterTests.cpp
     RoundTextsTests.cpp

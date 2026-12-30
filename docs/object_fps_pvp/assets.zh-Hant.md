@@ -1,6 +1,6 @@
 # PvP 素材標準（object_fps_pvp）
 
-更新：2026-12-30（`character.json` version 14，第 3.7 節加屍體的名字 `corpse_name`：`v8-product-pvp-monster-loot`）；2026-12-30（`character.json` version 13；第 3.6 節加有落點的招式、會動的部位、露出的部位：`v8-product-pvp-boss-attacks`）；2026-12-29（第 2、3 節的生成表 version 3、`character.json` version 12，加第 3.7 節的掉落：`v8-product-pvp-monster-loot`）；2026-12-29（第 2 節的 `character.json` version 11、`hooded_spirit`、`spawns/`；加第 3.6 節的招式：`v8-product-pvp-monster-brain`）；2026-12-29（第 2 節的規則樹加 `rules/death_safehouse.json`、`rules/record_none.json`：`v8-product-pvp-stage-result-rules`）；2026-12-28（第 2、3 節加效果表 `effects/`：`v8-product-pvp-effects`）；2026-12-28（第 2、3 節加 `brains/`，`weapon.json` version 3、生成表 version 2：`v8-product-pvp-monster-brain`）；2026-12-28（第 2 節的規則樹加 `rules/player_actions_none.json`：`v8-product-pvp-stage-item-rules`）；2026-12-22（第 2 節的規則樹加 `rules/death_raid.json`、`rules/time_limit_raid.json`：`v8-product-pvp-extraction-loop`）；2026-12-10（第 2 節的規則樹加 `rules/death_training.json`：`v8-arch-gyo2-inventory-i4-death`）；2026-12-03（第 2 節的規則三層 `rules/`、`plays/`、`team_rules/`，第 3 節的「模式」改掉：`v8-arch-gyo2-map-is-map`）；2026-11-30（第 2、3 節加武器規則表、物品定義表與 `rules/death_rules.json`：`v8-arch-gyo2-inventory-i1`）；2026-11-30（第 3 節加遊戲的 shader 一列：`v8-arch-gyo2-asset-processing`）；2026-11-28（第 2、3 節與第 3.1 節：`v8-arch-gyo2-weapon-model-apply`）。Owner：`object_fps_pvp`。決定與批次見 [asset-layout 計畫](plans/v8/asset-layout.md)。
+更新：2026-12-30（大腦 version 2，加第 3.8 節怪物的聲音 `moods`、`footsteps`：`v8-product-pvp-monster-voice`）；2026-12-30（`character.json` version 14，第 3.7 節加屍體的名字 `corpse_name`：`v8-product-pvp-monster-loot`）；2026-12-30（`character.json` version 13；第 3.6 節加有落點的招式、會動的部位、露出的部位：`v8-product-pvp-boss-attacks`）；2026-12-29（第 2、3 節的生成表 version 3、`character.json` version 12，加第 3.7 節的掉落：`v8-product-pvp-monster-loot`）；2026-12-29（第 2 節的 `character.json` version 11、`hooded_spirit`、`spawns/`；加第 3.6 節的招式：`v8-product-pvp-monster-brain`）；2026-12-29（第 2 節的規則樹加 `rules/death_safehouse.json`、`rules/record_none.json`：`v8-product-pvp-stage-result-rules`）；2026-12-28（第 2、3 節加效果表 `effects/`：`v8-product-pvp-effects`）；2026-12-28（第 2、3 節加 `brains/`，`weapon.json` version 3、生成表 version 2：`v8-product-pvp-monster-brain`）；2026-12-28（第 2 節的規則樹加 `rules/player_actions_none.json`：`v8-product-pvp-stage-item-rules`）；2026-12-22（第 2 節的規則樹加 `rules/death_raid.json`、`rules/time_limit_raid.json`：`v8-product-pvp-extraction-loop`）；2026-12-10（第 2 節的規則樹加 `rules/death_training.json`：`v8-arch-gyo2-inventory-i4-death`）；2026-12-03（第 2 節的規則三層 `rules/`、`plays/`、`team_rules/`，第 3 節的「模式」改掉：`v8-arch-gyo2-map-is-map`）；2026-11-30（第 2、3 節加武器規則表、物品定義表與 `rules/death_rules.json`：`v8-arch-gyo2-inventory-i1`）；2026-11-30（第 3 節加遊戲的 shader 一列：`v8-arch-gyo2-asset-processing`）；2026-11-28（第 2、3 節與第 3.1 節：`v8-arch-gyo2-weapon-model-apply`）。Owner：`object_fps_pvp`。決定與批次見 [asset-layout 計畫](plans/v8/asset-layout.md)。
 
 本文件規定 `assets/object_fps_pvp/` 底下的檔案放哪裡、怎麼命名、怎麼記錄來源。檢查寫在 `tests/object_fps_pvp/test_asset_catalog.py`（CTest `object_fps_pvp.asset_catalog`）。
 
@@ -34,7 +34,7 @@ assets/object_fps_pvp/
 │   │       ├── models/                     完整骨架＋手臂網格，無片段
 │   │       ├── animations/                 空手的片段（有才建，第 3.1 節第 5 條）
 │   │       └── textures/
-│   ├── hooded_spirit/                      沒有模型的角色（方塊）：character.json（顏色 blocks、死後留多久 remains_seconds、走路 movement、招式 attacks〔3.6 節〕，不寫模型與動畫）、hitbox.json（只有盒子）
+│   ├── hooded_spirit/                      沒有模型的角色（方塊）：character.json（顏色 blocks、死後留多久 remains_seconds、走路 movement、招式 attacks〔3.6 節〕、聲音 moods 與 footsteps〔3.8 節〕，不寫模型與動畫）、hitbox.json（只有盒子）
 │   └── hairstyles/<name>/                  配件
 ├── weapons/
 │   └── weapons.json                        武器規則表：列出每把的 weapon.json（路徑相對 weapons/，依路徑載入）
@@ -63,8 +63,8 @@ assets/object_fps_pvp/
 ├── loot/                                   戰利品表：loot.json 依序列出每張表的檔（表只能引用列在它前面的表）；
 │                                           training_supply.json〔訓練圖的補給〕、crate_common.json〔普通箱〕、crate_weapon.json〔武器箱〕、monster_small.json〔小怪物〕、
 │                                           它們引用的 nailer_kit.json、rifle_kit.json、gun_kit.json〔一把槍和它的子彈〕
-├── brains/                                 怪物的大腦：brains.json 列出每一個的檔（檔名，和它同一個資料夾）；<name>.json（version 1：id、多久想一次、
-│                                           看多遠多寬、聽力、狀態 states）。內容不進任何雜湊：只有 Match 用它
+├── brains/                                 怪物的大腦：brains.json 列出每一個的檔（檔名，和它同一個資料夾）；<name>.json（version 2：id、多久想一次、
+│                                           看多遠多寬、聽力、狀態 states〔每個狀態可以寫 mood，3.8 節〕）。內容不進任何雜湊：只有 Match 用它
 ├── effects/
 │   ├── effects.json                        效果表：依序列出每一個身上的效果的檔（檔名，和它同一個資料夾；可以是空的）
 │   └── <id>.json                           version 1：一個效果（id、名稱、好壞；多久加減多少體力 every、改變的數值 changes，至少一項）
@@ -268,6 +268,30 @@ JSON 不能寫註解（嚴格 RFC 8259），所以換算寫在這裡，不寫在
 - 不寫 `loot`：什麼都不留。
 - `corpse_slots`（`character.json`，1～24）：這種角色的屍體有幾格。`to` 是 `corpse` 時必填，而且不能少於那張表最多可能給的件數。玩家的角色與寫了裝備格的角色不能寫：它們的屍體用裝備格。
 - `corpse_name`（`character.json`）：這種角色的屍體叫什麼，翻找時的標題。寫法和物品的 `name` 相同：`{ "line": "character.hooded_spirit.corpse_name", "text": "モンスターの死体" }`。每種角色寫自己的，玩家也是；屍體有格子的角色（寫了 `corpse_slots` 或裝備格）必填。同一個 `line` 在整份內容裡只能有一種文字。
+
+### 3.8 怪物的聲音（`character.json` 的 `moods` 與 `footsteps`）
+
+大腦的每個狀態可以寫 `"mood": "<名字>"`，說牠現在是哪一種樣子（不寫就用外層狀態的）。角色檔的 `moods` 說每一種樣子聽起來是什麼；大腦寫了角色沒有的名字，讀生成表時就失敗。玩家的角色不能寫這兩個。
+
+```json
+"moods": [
+  { "name": "hunt",
+    "enter": { "clip": "object_fps_pvp.audio.monster_scream", "volume": 2.0, "maximum_distance": 45, "quiet_seconds": 10 },
+    "again": { "clip": "object_fps_pvp.audio.monster_pant", "volume": 1.2, "maximum_distance": 22, "seconds": 0.7, "to_seconds": 0.9 } }
+],
+"footsteps": { "clip": "object_fps_pvp.audio.monster_step", "volume": 1.0, "maximum_distance": 18, "stride_metres": 1.1 }
+```
+
+| 值 | 意思 | 不寫 |
+|---|---|---|
+| `clip`、`volume`、`maximum_distance` | 哪個聲音、多大聲（0～4）、超過幾公尺就聽不到 | 必填 |
+| `enter` | 變成這種樣子時一次。剛出現時的那一種不播 | 沒有 |
+| `quiet_seconds` | 只有 `enter`：上次播過之後幾秒內不再播 | 每次都播 |
+| `again` | 在這種樣子裡，每隔 `seconds` 到 `to_seconds` 秒一次，第一次在變成它之後過一個間隔 | 沒有；`to_seconds` 不寫就是固定隔 `seconds` 秒 |
+| `stride_metres` | 只有 `footsteps`：走幾公尺一步 | 必填 |
+
+- `moods` 的名字與順序要兩端相同（Match 只送第幾個），聲音可以不同。
+- 現在的六個 `audio/monster_*.wav` 是暫用的，由 `games/object_fps_pvp/sounds-src/placeholder_monster_sounds.py` 產生；換成正式的聲音時直接蓋掉檔案。
 
 ## 4. 命名
 

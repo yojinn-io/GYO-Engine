@@ -351,6 +351,9 @@ void HashKind(K::Hasher& h, const character::CharacterDefinition& kind) {
     for (const sim::EquipmentSlot& slot : kind.equipmentSlots) HashValue(h, slot);
     HashValue(h, static_cast<std::uint64_t>(kind.attacks.size()));
     for (const sim::MeleeAttack& attack : kind.attacks) HashValue(h, attack);
+    // The names in their order alone (world::MonsterMood is a place among them): what they sound like is a Client's.
+    HashValue(h, static_cast<std::uint64_t>(kind.voice.moods.size()));
+    for (const sim::Mood& mood : kind.voice.moods) HashValue(h, mood.name);
     HashValue(h, kind.defaultWeapon);
     HashValue(h, static_cast<std::uint8_t>(kind.remainsSeconds.has_value()));
     if (kind.remainsSeconds) HashValue(h, *kind.remainsSeconds);

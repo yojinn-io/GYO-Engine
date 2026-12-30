@@ -59,7 +59,7 @@ const std::string kCrawler = R"({"version": 14, "body": {"height": 1, "radius": 
     "remains_seconds": 1, "blocks": {"shell": [1, 1, 1], "tail": [1, 1, 1]}})";
 const std::string kCrawlerHits = R"({"version": 2, "shapes": [{"part": "shell", "kind": "box", "offset": [0, 0.5, 0], "half": [0.5, 0.5, 0.5]},
     {"part": "tail", "kind": "box", "offset": [0, 1.2, 0], "half": [0.2, 0.2, 0.2]}]})";
-const std::string kCrawl = R"({"version": 1, "id": "crawler", "think_seconds": 0.1, "sight": {"metres": 12, "degrees": 360}, "hearing": 0, "states": [
+const std::string kCrawl = R"({"version": 2, "id": "crawler", "think_seconds": 0.1, "sight": {"metres": 12, "degrees": 360}, "hearing": 0, "states": [
     {"name": "hunt", "choices": [
         {"name": "lash", "score": 3, "when": [{"is": "target_within", "metres": 0.8}, {"is": "attack_ready", "attack": "lash"}], "do": {"action": "attack", "attack": "lash"}},
         {"name": "lunge", "score": 2, "when": [{"is": "attack_ready", "attack": "lunge"}], "do": {"action": "attack", "attack": "lunge"}},
@@ -67,7 +67,7 @@ const std::string kCrawl = R"({"version": 1, "id": "crawler", "think_seconds": 0
         {"name": "wait", "score": 0, "do": {"action": "stand"}}]}]})";
 // Stands, and deals its one attack whenever it may (asks: or without asking).
 std::string Dealer(const std::string& id, const std::string& attack, const bool asks = true) {
-    return R"({"version": 1, "id": ")" + id + R"(", "think_seconds": 0.1, "sight": {"metres": 20, "degrees": 360}, "hearing": 0, "states": [)" +
+    return R"({"version": 2, "id": ")" + id + R"(", "think_seconds": 0.1, "sight": {"metres": 20, "degrees": 360}, "hearing": 0, "states": [)" +
            (asks ? R"({"name": "guard", "choices": [{"name": "deal", "score": 1, "when": [{"is": "attack_ready", "attack": ")" + attack +
                        R"("}], "do": {"action": "attack", "attack": ")" + attack + R"("}}, {"name": "wait", "score": 0, "do": {"action": "stand"}}]}]})"
                  : R"({"name": "deal", "do": {"action": "attack", "attack": ")" + attack + R"("}}]})");

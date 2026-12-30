@@ -346,7 +346,7 @@ TEST_CASE("world: kinds: the line of a corpse's name has one text in the whole c
                   "[ml-corpse-name-line] an item's");
 }
 
-TEST_CASE("world: kinds: the characters' digest follows every kind's values of play, not the colors of its blocks or its corpse's name") {
+TEST_CASE("world: kinds: the characters' digest follows every kind's values of play, not the colors of its blocks, its corpse's name or its sounds") {
     const C::CharacterTable& kinds = ThreeKinds()->characters;
     const std::uint64_t base = PW::CharacterDigest(kinds);
     CHECK(base != ShippedContent()->characterDigest);
@@ -420,5 +420,20 @@ TEST_CASE("world: kinds: the characters' digest follows every kind's values of p
     CHECK_MESSAGE(cube([](auto& k) { k.labelShape.reset(); }) != base, "[mb-digest-kind] what its name hangs from");
     CHECK_MESSAGE(cube([&](auto& k) { k.rig = kinds.Player().rig; }) != base, "[mb-digest-kind] whether it has a model");
     CHECK_MESSAGE(cube([](auto& k) { k.blocks.front().x += 0.1F; }) == base, "[mb-digest-colors] the picture's alone");
+    // Of its voice the names of the moods, which the Match tells a Client by their places.
+    const auto voiced = [&](const auto& change) {
+        return cube([&](auto& k) {
+            k.voice.moods = {sim::Mood{.name = "calm", .enter = {}, .again = {}}, sim::Mood{.name = "hunt", .enter = {}, .again = {}}};
+            change(k.voice);
+        });
+    };
+    const std::uint64_t moods = voiced([](sim::Voice&) {});
+    CHECK_MESSAGE(moods != base, "[mv-digest] whether it has moods");
+    CHECK_MESSAGE(voiced([](sim::Voice& v) { v.moods.pop_back(); }) != moods, "[mv-digest] how many");
+    CHECK_MESSAGE(voiced([](sim::Voice& v) { v.moods.front().name = "wary"; }) != moods, "[mv-digest] a name");
+    CHECK_MESSAGE(voiced([](sim::Voice& v) { std::swap(v.moods.front(), v.moods.back()); }) != moods, "[mv-digest] their order: their numbers");
+    CHECK_MESSAGE(voiced([](sim::Voice& v) { v.moods.front().enter = sim::Mood::Enter{{"a", 1.0F, 9.0F}, 2.0}; }) == moods, "[mv-digest-sounds] a Client's alone");
+    CHECK_MESSAGE(voiced([](sim::Voice& v) { v.moods.front().again = sim::Mood::Again{{"a", 1.0F, 9.0F}, 2.0, 3.0}; }) == moods, "[mv-digest-sounds]");
+    CHECK_MESSAGE(voiced([](sim::Voice& v) { v.steps = sim::VoiceSteps{{"a", 1.0F, 9.0F}, 1.0F}; }) == moods, "[mv-digest-sounds]");
     CHECK_MESSAGE(cube([](auto& k) { k.corpseName->text = "x"; }) == base, "[ml-digest-corpse-name] the picture's alone");
 }

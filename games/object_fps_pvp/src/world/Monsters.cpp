@@ -100,7 +100,8 @@ K::SystemResult RemoveMonsters(K::Query<K::Read<MonsterHealth>, K::Read<Characte
 K::SystemResult SpawnMonsters(K::Query<K::Read<MonsterPoint>, K::Write<MonsterSlot>> points, K::Query<K::Read<MonsterHealth>> monsters,
                               K::Res<GameRules> rules, K::Res<WT::Tick> tick, K::Res<WT::ActiveTime> time,
                               K::Spawn<K::Bundle<CharacterKindId, MonsterBody, MonsterHealth>> spawn,
-                              K::CommandsFor<K::Inserts<PartHealth, MonsterBrain, MonsterIntent, MonsterFooting, MonsterRoute, MonsterAct, MonsterDrop>, K::Removes<>> commands) {
+                              K::CommandsFor<K::Inserts<PartHealth, MonsterBrain, MonsterIntent, MonsterFooting, MonsterRoute, MonsterAct, MonsterMood, MonsterDrop>,
+                                              K::Removes<>> commands) {
     for (const K::EntityId id : points.Entities()) {
         const MonsterPoint& point = *points.Get<MonsterPoint>(id);
         const MonsterSlot was = *points.Get<MonsterSlot>(id);
@@ -127,6 +128,7 @@ K::SystemResult SpawnMonsters(K::Query<K::Read<MonsterPoint>, K::Write<MonsterSl
                 commands.Insert(*monster, MonsterFooting{.progressAt = point.at, .progressTick = tick->value});
                 commands.Insert(*monster, MonsterRoute{});
                 commands.Insert(*monster, MonsterAct{});
+                commands.Insert(*monster, MonsterMood{});
             }
             if (comes.loot) commands.Insert(*monster, MonsterDrop{.spawn = point.spawn, .point = id, .turn = slot.turns});
             slot.monster = *monster;

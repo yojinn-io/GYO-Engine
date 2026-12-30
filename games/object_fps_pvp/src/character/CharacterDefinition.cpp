@@ -202,7 +202,7 @@ std::optional<CharacterDefinition> ParseCharacter(const std::string_view text, c
         if (data::Integer(data::Member(json, "version"), "version") != 14) throw std::runtime_error("unsupported version");
         // A member left out has a meaning (it does not move, does not crouch, has no slots): a misspelt one is refused.
         data::OnlyMembers(json, {"version", "model_asset_id", "animation_profile_asset_id", "bone_masks_asset_id", "animation_binding", "body", "movement",
-                                 "default_weapon", "equipment_slots", "health", "blocks", "remains_seconds", "corpse_slots", "corpse_name", "attacks"}, "the character");
+                                 "default_weapon", "equipment_slots", "health", "blocks", "remains_seconds", "corpse_slots", "corpse_name", "attacks", "moods", "footsteps"}, "the character");
         CharacterDefinition kind;
         kind.bodySize = Taken(sim::ParseBodySize(text, error), error);
         if (player || data::HasMember(json, "movement")) kind.movementAbility = Taken(sim::ParseMovementAbility(text, player, error), error);
@@ -219,6 +219,10 @@ std::optional<CharacterDefinition> ParseCharacter(const std::string_view text, c
             if (player) throw std::runtime_error("attacks of the players' character: it fights with what is in its hand");
             kind.attacks = Taken(sim::ParseAttacks(text, kind.parts, error), error);
         }
+        if (player && (data::HasMember(json, "moods") || data::HasMember(json, "footsteps"))) {
+            throw std::runtime_error("moods or footsteps of the players' character: its sounds are audio/sfx.json's");
+        }
+        kind.voice = Taken(sim::ParseVoice(text, error), error);
         if (NamesModel(json)) {
             if (data::HasMember(json, "blocks")) throw std::runtime_error("blocks with a model: its shapes are not drawn");
         } else {
