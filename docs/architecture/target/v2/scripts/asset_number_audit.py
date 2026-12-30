@@ -5,6 +5,8 @@
   python3 asset_number_audit.py numbers                 what the JSON says beside what the models say
   python3 asset_number_audit.py hits NEW_ROOT           the 18 hit shapes on the reworked player, clip by clip
   python3 asset_number_audit.py check NEW_ROOT [FILE]   the reworked files against the present ones; exit 1 on a fault
+  python3 asset_number_audit.py apart ROOT              any folder: no clip in a model, no mesh in a clip, no texture inside
+  python3 asset_number_audit.py prove                   files mixed on purpose are found by it
   python3 asset_number_audit.py reader                  the reading proposed (fronts come out as +Z) against the present one
 
 NEW_ROOT holds the reworked files under the same relative paths as assets/object_fps_pvp. --old ROOT: compare with
@@ -298,9 +300,7 @@ def judge(old_root, new_root, f, turned):
     moved = [n for n in pa if n in pb and pa[n] != pb[n]]
     if moved: faults.append(f"other parents: {moved[:6]}")
     if [n["name"] for n in a["nodes"] if n["kind"] == "bone"] != [n["name"] for n in b["nodes"] if n["kind"] == "bone"]: faults.append("the bones' order changed")
-    if is_clip and b["meshes"]: faults.append(f"{len(b['meshes'])} meshes in a file of clips")
-    if not is_clip and b["clips"] and not a["clips"]: faults.append(f"{len(b['clips'])} clips in a model")
-    if any(t["embedded"] for t in b["textures"]): faults.append("a texture inside the file")
+    faults += mixed(b, f)
     if not is_clip and sorted(t["relative"] for t in a["textures"]) != sorted(t["relative"] for t in b["textures"]): faults.append(f"textures: {[t['relative'] for t in b['textures']]}")
     left = strings_left(os.path.join(new_root, f))
     if left: faults.append(f"{len(left)} machine paths left")
@@ -369,7 +369,7 @@ def judge_baked(old_root, new_root, f, turned):
     if abs(b["raw"]["unit_metres"] - 1) > 1e-6: faults.append(f"unit {b['raw']['unit_metres']:g} m, not 1")
     odd = [n["name"] for d in (b["nodes"], b["raw"]["nodes"]) for n in d if max(abs(s - 1) for s in n["local"]["s"]) > 1e-4]
     if odd: faults.append(f"scale other than 1: {odd[:6]}")
-    if b["meshes"]: faults.append(f"{len(b['meshes'])} meshes in a file of clips")
+    faults += mixed(b, f)
     left = strings_left(path)
     if left: faults.append(f"{len(left)} machine paths left")
     nb, wb = named(b), rest(b)
@@ -440,6 +440,56 @@ def reader(old, ufbx):
               f"texture coordinates {uv:.6f}; of {faces} faces {over} turned over")
     return fine
 
+def mixed(d, f):
+    """What does not belong in the file: a model, its clips and its textures are kept apart. The folder says which it is."""
+    faults, of_clips = [], "animations" in f.replace(os.sep, "/").split("/")[:-1]
+    if of_clips and d["meshes"]: faults.append(f"{len(d['meshes'])} meshes in a file of clips")
+    if of_clips and not d["clips"]: faults.append("no clip in a file of clips")
+    if not of_clips and d["clips"]: faults.append(f"{len(d['clips'])} clips in a model")
+    if not of_clips and not d["meshes"]: faults.append("no mesh in a model")
+    inside = max(d["pictures_inside"], sum(t["embedded"] > 0 for t in d["textures"]))
+    if inside: faults.append(f"{inside} textures inside the file")
+    return faults
+
+def apart(root):
+    files = sorted(os.path.relpath(f, root) for f in glob.glob(os.path.join(root, "**", "*.fbx"), recursive=True))
+    if not files: sys.exit(f"no .fbx under {root}")
+    with concurrent.futures.ThreadPoolExecutor(4) as pool:
+        found = list(pool.map(lambda f: mixed(load(os.path.join(root, f)), f), files))
+    for f, faults in zip(files, found):
+        if faults: print("NG  " + f, *faults, sep="\n    NG ")
+    print(f"{sum(not x for x in found)} of {len(files)} files keep the model, the clips and the textures apart")
+    return not any(found)
+
+def small_fbx(mesh, clip, picture):
+    """The smallest file with the parts asked for, to see that `mixed` finds them."""
+    objects, links = ['Model: 1, "Model::part", "%s" { Version: 232 }' % ("Mesh" if mesh else "Null")], ['C: "OO",1,0']
+    if mesh:
+        objects.append('Geometry: 2, "Geometry::part", "Mesh" { Vertices: *9 { a: 0,0,0,1,0,0,0,1,0 } PolygonVertexIndex: *3 { a: 0,1,-3 } GeometryVersion: 124 }')
+        links.append('C: "OO",2,1')
+    if clip:
+        times = "KeyTime: *2 { a: 0,46186158000 } KeyValueFloat: *2 { a: 0,1 } KeyAttrFlags: *1 { a: 24836 } KeyAttrDataFloat: *4 { a: 0,0,0,0 } KeyAttrRefCount: *1 { a: 2 }"
+        objects += ['AnimationStack: 3, "AnimStack::move", "" { Properties70: { P: "LocalStop", "KTime", "Time", "",46186158000 } }', 'AnimationLayer: 4, "AnimLayer::move", "" { }',
+                    'AnimationCurveNode: 5, "AnimCurveNode::T", "" { Properties70: { P: "d|X", "Number", "", "A",0 } }', 'AnimationCurve: 6, "AnimCurve::", "" { Default: 0 KeyVer: 4008 %s }' % times]
+        links += ['C: "OO",4,3', 'C: "OO",5,4', 'C: "OP",5,1, "Lcl Translation"', 'C: "OP",6,5, "d|X"']
+    if picture: objects.append('Video: 7, "Video::skin", "Clip" { Type: "Clip" RelativeFilename: "skin.png" Content: , "iVBORw0KGgo=" }')
+    line = lambda x: re.sub(r" (?=[A-Za-z0-9]+: )", "\n", x.replace("{ ", "{\n").replace(" }", "\n}"))
+    return "; FBX 7.4.0 project file\nFBXHeaderExtension: {\nFBXVersion: 7400\n}\nObjects: {\n" + "\n".join(map(line, objects)) + "\n}\nConnections: {\n" + "\n".join(links) + "\n}\n"
+
+def prove():
+    """Files mixed on purpose are found, and the same files kept apart are not."""
+    fine = True
+    with tempfile.TemporaryDirectory() as root:
+        for name, folder, parts, faulty in (("a model", "models", (1, 0, 0), False), ("a model with a clip", "models", (1, 1, 0), True), ("a model with a picture inside", "models", (1, 0, 1), True),
+                                            ("a clip", "animations", (0, 1, 0), False), ("a clip with a mesh", "animations", (1, 1, 0), True), ("a clip with a picture inside", "animations", (0, 1, 1), True)):
+            path = os.path.join(root, "part.fbx")
+            with open(path, "w") as out: out.write(small_fbx(*parts))
+            found = mixed(load(path), folder + "/part.fbx")
+            right = len(found) == 1 if faulty else not found
+            fine = fine and right
+            print("OK " if right else "NG ", f"{name}: {found[0] if found else 'nothing'}")
+    return fine
+
 def check(old, new, only, turned):
     files = [f for f in orders() if (not only or only in f) and os.path.exists(os.path.join(new, f))]
     if not files: sys.exit(f"none of the files asked for is under {new}")
@@ -457,16 +507,18 @@ def check(old, new, only, turned):
 def main():
     global TOOL
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("command", choices=["summary", "numbers", "hits", "check", "reader"])
+    p.add_argument("command", choices=["summary", "numbers", "hits", "check", "reader", "apart", "prove"])
     p.add_argument("new", nargs="?"); p.add_argument("only", nargs="?")
     p.add_argument("--old", default=ASSETS); p.add_argument("--ufbx"); p.add_argument("--turned", action="store_true")
     a = p.parse_args()
     if a.ufbx: os.environ["UFBX"] = a.ufbx  # for the worker processes too
     TOOL = os.environ["GYO_ASSET_AUDIT_TOOL"] = tool(None)
-    if a.command in ("hits", "check") and not a.new: p.error("needs NEW_ROOT")
+    if a.command in ("hits", "check", "apart") and not a.new: p.error("needs NEW_ROOT")
     if a.command == "summary": summary(a.old)
     elif a.command == "numbers": numbers(a.old)
     elif a.command == "reader": return 0 if reader(a.old, a.ufbx) else 1
+    elif a.command == "apart": return 0 if apart(a.new) else 1
+    elif a.command == "prove": return 0 if prove() else 1
     elif a.command == "hits": return 0 if hits(a.old, a.new) else 1
     else: return 0 if check(a.old, a.new, a.only, a.turned) else 1
     return 0

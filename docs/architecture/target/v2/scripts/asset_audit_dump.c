@@ -153,7 +153,10 @@ int main(int argc, char **argv) {
         printf(",\"lo\":"); put3(lo); printf(",\"hi\":"); put3(hi); printf("}");
     }
 
-    printf("],\"textures\":[");
+    /* Pictures kept inside the file, whether or not a texture uses them. */
+    size_t inside = 0;
+    for (size_t i = 0; i < scene->videos.count; i++) inside += scene->videos.data[i]->content.size > 0;
+    printf("],\"pictures_inside\":%zu,\"textures\":[", inside);
     for (size_t i = 0; i < scene->textures.count; i++) {
         const ufbx_texture *t = scene->textures.data[i];
         printf("%s{\"name\":", i ? "," : ""); put_str(t->name);
