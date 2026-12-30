@@ -73,10 +73,10 @@ struct WriteOutcomeSystem final {
 // What the player reads for a content mismatch (world::ContentMismatch says what differs; the words are the Client's).
 [[nodiscard]] std::string MismatchText(const present::UiLines& lines, const PW::ContentMismatch& mismatch);
 
-// Single player: the pause's way out in the player's words, as Evacuate takes it: back to the room (the lobby, come from a
-// multiplayer game) from the leg the expedition starts over at (a safehouse) or a stage that takes nothing; the round given
-// up otherwise.
-[[nodiscard]] std::string SoloWayOut(const GameOrigin& origin);
+// The pause's way out, as Evacuate takes it and as the document's way_out names it (which has the words of each).
+// Multiplayer: the leave. Single player: back to the room (the lobby, come from a multiplayer game) from the leg the
+// expedition starts over at (a safehouse) or a stage that takes nothing; the round given up otherwise.
+[[nodiscard]] std::string WayOutName(const GameOrigin& origin);
 
 // A multiplayer game with nothing in the save is left for the lobby. The player leaves the room too (it gives no connect any
 // more: a later game is a new room); the call goes on in the lobby, which the GatewayClient is carried to.

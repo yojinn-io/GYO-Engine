@@ -1,7 +1,8 @@
 #pragma once
 
-// The loot tables and the merchants as the level editor is told of them (tools-data declaration 4.2), each where its
-// fields are (Loot.cpp, Merchants.cpp); and every kind of file it is told of.
+// The loot tables, the merchants, the quests and the monsters' spawns as the level editor is told of them (tools-data
+// declaration 4.2), each where its fields are (Loot.cpp, Merchants.cpp, Quests.cpp, MonsterSpawns.cpp); and every kind of
+// file it is told of.
 
 #include "data/FieldTable.hpp"
 #include "sim/Records.hpp"
@@ -12,10 +13,12 @@ namespace object_fps_pvp::world {
 
 [[nodiscard]] data::RecordNote LootTableRecord();
 [[nodiscard]] data::RecordNote MerchantRecord();
+[[nodiscard]] data::RecordNote QuestRecord();
+[[nodiscard]] data::RecordNote MonsterSpawnRecord();
 
 // In the order they are read: of two files with one line id, the later one here is wrong (the editor's data contract 4).
-[[nodiscard]] inline std::array<data::RecordNote, 5> ContentRecords() {
-    return {sim::WeaponRecord(), sim::EffectRecord(), sim::ItemRecord(), LootTableRecord(), MerchantRecord()};
+[[nodiscard]] inline std::array<data::RecordNote, 7> ContentRecords() {
+    return {sim::WeaponRecord(), sim::EffectRecord(), sim::ItemRecord(), LootTableRecord(), MerchantRecord(), QuestRecord(), MonsterSpawnRecord()};
 }
 
 } // namespace object_fps_pvp::world

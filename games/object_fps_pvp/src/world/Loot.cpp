@@ -185,26 +185,8 @@ std::optional<LootTable> ParseLootTable(const std::string_view text, const ItemT
 
 LootTablesRead ReadLootTables(ContentReading& reading, const ItemTables& items) {
     LootTablesRead read;
-    const std::string index = IndexOf(LootTableList());
-    const auto files = reading.List(LootTableList(), ParseLootList);
-    if (!files) {
-        read.unread.push_back({.id = {}, .because = index});
-        return read;
-    }
-    for (const ContentReading::File& file : *files) {
-        if (!file.text) {
-            read.unread.push_back({.id = {}, .because = index});
-            continue;
-        }
-        data::Refusal refusal;
-        if (auto table = ParseTable(*file.text, {items, read.tables, read.unread}, refusal)) {
-            read.tables.push_back(std::move(*table));
-            reading.Read(file.path);
-        } else {
-            read.unread.push_back({.id = IdOf(*file.text), .because = refusal.because.value_or(file.path)});
-            reading.Refuse(file.path, std::move(refusal));
-        }
-    }
+    const auto parse = [&](const std::string_view text, data::Refusal& refusal) { return ParseTable(text, {items, read.tables, read.unread}, refusal); };
+    ReadEach(reading, LootTableList(), ParseLootList, parse, read.tables, read.unread);
     return read;
 }
 

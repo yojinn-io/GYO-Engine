@@ -1,117 +1,17 @@
 #include "object_fps_pvp/client/Quests.hpp"
 
-#include "data/JsonFields.hpp"
-#include "object_fps_pvp/sim/Arena.hpp"
 #include "object_fps_pvp/world/Carried.hpp"
-#include "world/ContentText.hpp"
-#include "world/ItemContentFields.hpp"
-
-#include "engine/io/fs/NativeFileSystem.hpp"
 
 #include <algorithm>
 #include <functional>
-#include <stdexcept>
 #include <utility>
 
 namespace object_fps_pvp::client {
 
 namespace Base = GYO::Engine::Base;
-namespace Json = GYO::Engine::Json;
 namespace PW = object_fps_pvp::world;
 
 namespace {
-
-std::string ReadId(const Json::Value& value, const std::string& what) {
-    std::string id = data::String(value, what);
-    if (id.empty() || id.size() > sim::kMaxContentIdBytes) throw std::runtime_error(what + " is not 1 to " + std::to_string(sim::kMaxContentIdBytes) + " bytes");
-    return id;
-}
-
-std::string ReadWords(const Json::ObjectView& object, const std::string_view key, const std::string& what) {
-    std::string words = data::String(data::Member(object, key), what);
-    if (words.empty()) throw std::runtime_error(what + " is empty");
-    return words;
-}
-
-sim::ItemLine ReadLine(const Json::ObjectView& quest, const std::string_view key) {
-    const std::string name(key);
-    const auto object = data::AsObject(data::Member(quest, key), name);
-    data::OnlyMembers(object, {"line", "text"}, name);
-    return sim::ItemLine{ReadWords(object, "line", name + ".line"), ReadWords(object, "text", name + ".text")};
-}
-
-// The list is a view into the document, not into the arguments. GCC cannot tell: given a temporary std::string it warns
-// that the view dangles (-Wdangling-reference), so what is a string_view.
-Json::ArrayView ReadList(const Json::ObjectView& object, const std::string_view key, const std::string_view what) {
-    const auto list = data::Member(object, key).AsArray();
-    if (!list) throw std::runtime_error(std::string(what) + " is not an array");
-    return list.value();
-}
-
-QuestObjective ReadObjective(const Json::Value& value, const PW::ItemTables& tables, const std::string& at) {
-    const auto object = data::AsObject(value, at);
-    data::OnlyMembers(object, {"id", "deliver"}, at);
-    QuestObjective objective;
-    objective.id = ReadId(data::Member(object, "id"), at + ".id");
-    const auto deliver = data::AsObject(data::Member(object, "deliver"), at + ".deliver");
-    data::OnlyMembers(deliver, {"item", "count"}, at + ".deliver");
-    objective.item = data::String(data::Member(deliver, "item"), at + ".deliver.item");
-    if (!PW::FindItem(tables, objective.item)) throw std::runtime_error(at + ".deliver.item '" + objective.item + "' is in no item table");
-    objective.count = data::Unsigned32(data::Member(deliver, "count"), at + ".deliver.count");
-    if (objective.count == 0) throw std::runtime_error(at + ".deliver.count is 0");
-    return objective;
-}
-
-std::vector<QuestObjective> ReadObjectives(const Json::ObjectView& quest, const PW::ItemTables& tables) {
-    std::vector<QuestObjective> objectives;
-    for (const auto value : ReadList(quest, "objectives", "objectives")) {
-        QuestObjective read = ReadObjective(value, tables, "objectives[" + std::to_string(objectives.size()) + "]");
-        for (const QuestObjective& other : objectives) {
-            if (other.id == read.id) throw std::runtime_error("two objectives have the id '" + read.id + "'");
-            // One item would count for both.
-            if (other.item == read.item) throw std::runtime_error("two objectives ask for '" + read.item + "'");
-        }
-        objectives.push_back(std::move(read));
-    }
-    if (objectives.empty()) throw std::runtime_error("objectives is empty");
-    return objectives;
-}
-
-// What a reward's item is read against (world::ItemContentFields).
-struct RewardTables final {
-    PW::ItemTables items;
-};
-
-std::vector<StashedItem> ReadReward(const Json::ObjectView& quest, const PW::ItemTables& tables) {
-    const auto reward = data::AsObject(data::Member(quest, "reward"), "reward");
-    data::OnlyMembers(reward, {"items"}, "reward");
-    static const auto fields = PW::ItemContentFields<PW::PickupContent, RewardTables>();
-    std::vector<StashedItem> items;
-    for (const auto item : ReadList(reward, "items", "reward.items")) {
-        const std::string at = "reward.items[" + std::to_string(items.size()) + "]";
-        const PW::PickupContent content = fields.Read(data::AsObject(item, at), RewardTables{tables}, at, at + ".");
-        items.push_back(StashedItem{tables.items[content.definition].id, content.rounds, content.count});
-    }
-    if (items.empty()) throw std::runtime_error("reward.items is empty");
-    return items;
-}
-
-// What is wrong with the quests before a quest (empty: nothing): one that is not there, or the quest itself again.
-std::string AfterProblem(const QuestContent& content, const Quest& quest) {
-    for (const std::string& id : quest.after) {
-        if (content.Find(id) == nullptr) return "after names '" + id + "', which is no quest";
-    }
-    std::vector<std::string> before = quest.after;  // every quest before it, near ones first; grows as it is walked
-    for (std::size_t i = 0; i < before.size(); ++i) {
-        if (before[i] == quest.id) return "after goes round to the quest itself: it could never be accepted";
-        const Quest* next = content.Find(before[i]);
-        if (next == nullptr) continue;  // said of the quest that names it
-        for (const std::string& id : next->after) {
-            if (std::find(before.begin(), before.end(), id) == before.end()) before.push_back(id);
-        }
-    }
-    return {};
-}
 
 const SaveQuest* FindKept(const PlayerSave& save, const std::string_view id) {
     const auto found = std::find_if(save.quests.begin(), save.quests.end(), [&](const SaveQuest& kept) { return kept.id == id; });
@@ -198,75 +98,6 @@ Base::Result<std::optional<QuestRefusal>, SaveFailure> DoInSave(const std::strin
 
 } // namespace
 
-const Quest* QuestContent::Find(const std::string_view id) const {
-    const auto found = std::find_if(quests.begin(), quests.end(), [&](const Quest& quest) { return quest.id == id; });
-    return found == quests.end() ? nullptr : &*found;
-}
-
-std::optional<Quest> ParseQuest(const std::string_view text, const PW::ItemTables& tables, std::string& error) {
-    error.clear();
-    try {
-        const auto document = data::ParseDocument(text);
-        const auto json = data::AsObject(document.Root(), "the quest");
-        data::OnlyMembers(json, {"version", "id", "name", "text", "after", "objectives", "reward"}, "the quest");
-        if (data::Integer(data::Member(json, "version"), "version") != 1) throw std::runtime_error("unsupported version");
-        Quest quest;
-        quest.id = ReadId(data::Member(json, "id"), "id");
-        quest.name = ReadLine(json, "name");
-        quest.text = ReadLine(json, "text");
-        for (const auto id : ReadList(json, "after", "after")) quest.after.push_back(ReadId(id, "after[" + std::to_string(quest.after.size()) + "]"));
-        quest.objectives = ReadObjectives(json, tables);
-        quest.reward = ReadReward(json, tables);
-        return quest;
-    } catch (const std::exception& exception) {
-        error = exception.what();
-        return std::nullopt;
-    }
-}
-
-std::optional<QuestContent> LoadQuests(const std::string& root, const PW::ItemTables& tables, std::string& error) {
-    error.clear();
-    GYO::Engine::IO::FS::NativeFileSystem fs;
-    const std::string folder = root + "/quests/";
-    auto listText = PW::ReadContentText(fs, folder + "quests.json", error);
-    if (!listText) return std::nullopt;
-    std::vector<std::string> list;
-    try {
-        const auto document = data::ParseDocument(*listText);
-        const auto json = data::AsObject(document.Root(), "the quest list");
-        data::OnlyMembers(json, {"version", "quests"}, "the quest list");
-        if (data::Integer(data::Member(json, "version"), "version") != 1) throw std::runtime_error("unsupported version");
-        for (const auto file : ReadList(json, "quests", "quests")) list.push_back(data::ContentPath(file, "a quest file"));
-        if (list.empty()) throw std::runtime_error("the list names no quest");
-    } catch (const std::exception& exception) {
-        error = folder + "quests.json: " + exception.what();
-        return std::nullopt;
-    }
-    QuestContent content;
-    for (const std::string& name : list) {
-        const std::string path = folder + name;
-        auto text = PW::ReadContentText(fs, path, error);
-        if (!text) return std::nullopt;
-        auto quest = ParseQuest(*text, tables, error);
-        if (!quest) {
-            error = path + ": " + error;
-            return std::nullopt;
-        }
-        if (content.Find(quest->id) != nullptr) {
-            error = path + ": another quest has the id '" + quest->id + "'";
-            return std::nullopt;
-        }
-        content.quests.push_back(std::move(*quest));
-    }
-    for (std::size_t i = 0; i < content.quests.size(); ++i) {
-        if (std::string problem = AfterProblem(content, content.quests[i]); !problem.empty()) {
-            error = folder + list[i] + ": " + problem;
-            return std::nullopt;
-        }
-    }
-    return content;
-}
-
 QuestStatus StatusOf(const Quest& quest, const PlayerSave& save, const PW::ItemTables& tables) {
     QuestStatus status{QuestState::Open, HaveOf(quest, save, tables)};
     if (const SaveQuest* kept = FindKept(save, quest.id)) {
@@ -294,7 +125,7 @@ std::optional<QuestRefusal> DeliverQuest(PlayerSave& save, const PW::ItemTables&
     for (const QuestObjective& objective : quest.objectives) left.push_back(objective.count);
     TakePieces(tables, save.body.items, quest.objectives, left);
     TakePieces(tables, save.stash, quest.objectives, left);
-    save.stash.insert(save.stash.end(), quest.reward.begin(), quest.reward.end());
+    for (const PW::QuestReward& given : quest.reward) save.stash.push_back(StashedItem{given.item, given.rounds, given.count});
     kept->done = true;
     return std::nullopt;
 }

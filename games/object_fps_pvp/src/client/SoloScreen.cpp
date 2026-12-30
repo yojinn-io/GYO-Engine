@@ -113,7 +113,7 @@ void BuildSoloRoom(O::WorldSetup& setup, const ScreenChange& change, const std::
     }
     setup.Prepare([status = change.status, state, record = RecordText(lines, save), lines](K::World& w) -> Base::Result<void, O::OrchestrationError> {
         Ui::UiBindings bindings;
-        bindings.Set("team_rules", "ルール: " + state.teamRules.name);
+        bindings.Set("team_rules", present::Tell(lines, present::UiLine::RoomRules, {{"rules", state.teamRules.name}}));
         ShowChosen(lines, state, bindings);
         bindings.Set("record", record);
         bindings.Set("status", status.empty() ? present::Tell(lines, present::UiLine::SoloPick) : status);

@@ -61,9 +61,7 @@ void Take(const sim::ItemTake& take, K::Mut<PlayerCombat>& combat, K::Mut<BodyEf
         constexpr std::uint64_t kMilli = 1000;
         combat->hp = static_cast<std::uint32_t>(std::min<std::uint64_t>(maximumHp, combat.Read().hp + *take.hp * kMilli));
     }
-    for (const sim::GivenEffect& given : take.gives) {
-        GiveEffect(body.Get(), combat.Read(), *given.effect.effect, now, given.seconds ? now + sim::TicksFor(*given.seconds, step) : 0);
-    }
+    GiveEffects(body, combat.Read(), take.gives, now, step);
 }
 
 // Both ends (the Client predicts its own player, the one with a PlayerInput there): a use that is over does what its item
