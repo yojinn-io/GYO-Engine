@@ -430,7 +430,7 @@ Engine 機制
 | **編輯器不能從空的新增一筆資料**：只能複製現有的，所以商人、任務的總清單不收空的，最後一筆刪不掉〔會動到：`tools/editor` 的資料頁〕 | 任務頁宣告 `1a29a4305` 第 3.2 節，2026-12-30 | 工具「資料」第 3 步（搜尋、改名、換掉再刪）寫宣告時 |
 | **角色檔讀錯時，回報的位置多半只到資料夾**（`characters/<角色>`），檔名只寫在訊息裡；編輯器要跳到那一格，得指到檔案〔會動到：角色的讀檔〕 | 怪物掉落卡（#730）的回報，2026-12-30；原本就有的行為 | 工具「資料」第 2 步（角色與行為）寫宣告時 |
 | 工具「資料」的角色頁（2-2）：招式多一欄 `gives`（選填的 `list`，一列是 `effect`〔`reference`〕與選填的 `seconds`〔`number`〕），接上 E 寫好的欄位表。在那之前「哪一招會造成出血」要手改 `character.json` | `pvp-effects-monster-declaration.zh-Hant.md` 第 3 節（2026-12-30） | 工具「資料」2-2 的宣告 |
-| 測試裡寫死的 `character.json` 版本號收成一處：現在每次升版本要改約 10 個測試檔，兩個分支寫同一號時 git 與測試都不會提醒 | 同一份宣告第 9 節（純淨審查 L4） | 怪物行為 1a 合併後 |
+| 測試裡寫死的 `character.json` 版本號收成一處：現在每次升版本要改約 10 個測試檔，兩個分支寫同一號時 git 與測試都不會提醒 | 同一份宣告第 9 節（純淨審查 L4）；12-30 晚上讓 E 紅了兩輪、1a 紅一輪 | 併進怪物行為 1a（E、Boss 合併後跟上 master 時做，2026-12-30 主會話） |
 | 商人的 `cost`、`buys.other`「同一種物品寫兩次」改用欄位表的「不重複」，編輯器才擋得住〔會動到：`tools/editor` 的資料頁〕 | 商人規則的審查處置 `build/evidence/v8-product-pvp-merchant-rules/review-1-dispositions.zh-Hant.md`（主 checkout），2026-12-30 | 商人第 4 步（編輯器的表）的宣告 |
 | 黑洞結尾：關掉相機晃動的設定、時間到的音效；Windows 的繪圖效能還沒量 | 黑洞卡的收尾回報，2026-12-30 | 設定頁再改版時（晃動）；要做時間到的聲音時；使用者下次在 Windows 試玩時（效能） |
 | 替撤離圖 `kiriyu_extraction_250m` 烘出怪物走的面（只有資料，約 5.7 MB），一次把箱子、撤離點、Boss 的碰撞盒都加進去〔會動到：`assets/object_fps_pvp/maps/kiriyu_extraction_250m`〕 | 怪物繞路的收尾回報（#731），2026-12-30；主會話決定不先烘，免得 repo 留兩份。做法、碰撞盒座標與設定檔：`build/evidence/v8-product-pvp-monster-path-walk/extraction-surface/README.zh-Hant.md`（主 checkout）；會多一個重烘整張地圖的測試（上限 60 秒，Windows 沒量過） | Boss 第 2 個 PR 合併後（和 Boss 第 3 個的動工一起問使用者） |
