@@ -266,7 +266,7 @@ inline std::optional<object_fps_pvp::sim::WeaponRules> InHand(K::World& world, c
 }
 
 // What the body's pose reads of the weapon in a player's hand, from what world has of it: its clip set (HoldingOf) and
-// its change of weapons (HeldChangeOf).
+// its change of weapons or its use of an item (HeldChangeOf).
 struct HeldPose final {
     std::uint32_t holding = 0;
     PW::HeldChange change;
@@ -274,7 +274,8 @@ struct HeldPose final {
 inline HeldPose HeldPoseOf(K::World& world, const K::EntityId player) {
     HeldPose held;
     if (const std::optional<PW::Wielded> wielded = PW::WieldedOf(world, player)) held.holding = PW::HoldingOf(wielded->weapon);
-    if (const PW::ActiveItem* active = world.Get<PW::ActiveItem>(player)) held.change = PW::HeldChangeOf(*active, InHand(world, player));
+    const PW::ItemUse* use = world.Get<PW::ItemUse>(player);
+    if (const PW::ActiveItem* active = world.Get<PW::ActiveItem>(player)) held.change = PW::HeldChangeOf(*active, use != nullptr ? *use : PW::ItemUse{}, InHand(world, player));
     return held;
 }
 
@@ -944,8 +945,9 @@ inline std::shared_ptr<PW::GameContent> WithStageRules(const std::shared_ptr<con
 inline std::shared_ptr<PW::GameContent> WithPlayerActions(const std::shared_ptr<const PW::GameContent>& content, const std::string& stage,
                                                           const object_fps_pvp::sim::PlayerActionRules& actions) {
     const auto flag = [](const bool value) { return value ? "true" : "false"; };
-    return WithStageRules(content, stage, "player_actions", std::string(R"({"version": 1, "drop_and_take_items": )") + flag(actions.dropAndTakeItems) +
-                                                                R"(, "fire_guns": )" + flag(actions.fireGuns) + "}");
+    return WithStageRules(content, stage, "player_actions", std::string(R"({"version": 2, "drop_and_take_items": )") + flag(actions.dropAndTakeItems) +
+                                                                R"(, "fire_guns": )" + flag(actions.fireGuns) + R"(, "use_items": )" +
+                                                                flag(actions.useItems) + "}");
 }
 
 // A copy of content whose games on a stage that takes the carried items are not in the record.
@@ -1076,7 +1078,7 @@ inline void AddHideout(const std::filesystem::path& root, const std::string& act
     write("expeditions/hideout.json", R"({"version": 4, "id": "hideout", "name": "隠れ家", "legs": [{"arena": "hideout", "stage": "hideout"}, {"arena": ")" +
                                           raidArena + R"(", "stage": "raid"}], "after_last": "first", "after_failure": {"leg": 0}})");
 }
-inline const std::string kHideoutActions = R"({"version": 1, "drop_and_take_items": false, "fire_guns": true})";
+inline const std::string kHideoutActions = R"({"version": 2, "drop_and_take_items": false, "fire_guns": true, "use_items": true})";
 
 // A lone Match playing a team rule of a content (an index into its teamRules): players are put in by the test outside every
 // allotter range, their input written directly, one fixed step a frame.

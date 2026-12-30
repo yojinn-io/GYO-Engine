@@ -98,7 +98,7 @@ Converters:
 | source | outputs | params |
 |---|---|---|
 | `gyo.model_events` v1 | `anim_events` (`gyo.anim_events` v2), `event_sounds` (`gyo.event_sounds` v2) | `sound_settings`: the text file (a content path) whose `groups` the sound groups must be in; with no `groups` any group passes, as the game then skips the event sounds |
-| `gyo.item_db` v1 | `list` (`object_fps_pvp.items` v1, the item table), `item` (`object_fps_pvp.item` v4, per record: its id and path have `{id}`) | `weapons`: the weapon table (a content path) an item's weapon must be listed in, relative to its folder; `character`: the character file whose `equipment_slots` kinds, with the items' container kinds, are the slot kinds an item may name |
+| `gyo.item_db` v1 | `list` (`object_fps_pvp.items` v1, the item table), `item` (`object_fps_pvp.item` v5, per record: its id and path have `{id}`) | `weapons`: the weapon table (a content path) an item's weapon must be listed in, relative to its folder; `character`: the character file whose `equipment_slots` kinds, with the items' container kinds, are the slot kinds an item may name |
 
 Exit status: 0 done (check: up to date), 2 usage, 3 a file could not be read or
 written, 4 refused (check: a build would change something).

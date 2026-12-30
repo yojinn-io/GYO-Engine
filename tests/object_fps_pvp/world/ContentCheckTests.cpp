@@ -401,6 +401,12 @@ TEST_CASE("world: check: a weapon or an item that is wrong stops the reading: on
     wrong(item, "stack", false);
     wrong(content.With(item.path, "\"nail_ammo\"", "\"nailer_v2\""), "id");
     wrong(content.With("items/nailer_v2/item.json", "nailer_v2/weapon.json", "none/weapon.json"), "weapon");
+    // The shipped list of effects is empty: any it names is not there.
+    const auto used = [&](const std::string& what) {
+        return content.With(item.path, R"("ammo": { "caliber": "nail" })", R"("use": {"take": {"seconds": 1, "walk": 1000, )" + what + "}}");
+    };
+    wrong(used(R"("gives": [{"effect": "slow"}])"), "use.take.gives[0].effect");
+    wrong(used(R"("hp": 1, "cures": ["slow"])"), "use.take.cures[0]");
     wrong(content.With(item.path, "\"pack\"", "\"hat\""), "slots[1]");
     wrong(content.With(item.path, "item.nail_ammo.name", "item.nailer_v2.name"), "name.line");
 
