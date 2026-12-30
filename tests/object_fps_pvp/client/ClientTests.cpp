@@ -2085,8 +2085,8 @@ TEST_CASE("client: a door looked at within reach is prompted; E opens it, its pi
     setup.Next().keys.push_back(Key(I::KeyCode::E));
     setup.Frame();
     setup.Next().keys.push_back(Key(I::KeyCode::E, I::ButtonState::Released));
-    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return shown().state && shown().state->open == 1; }), "the Match opened the door");
-    CHECK(match.Get<PW::DoorState>(door)->open == 1);
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return shown().state && shown().state->on == 1; }), "the Match opened the door");
+    CHECK(match.Get<PW::OnOffState>(door)->on == 1);
     bool between = false;
     REQUIRE(FramesUntil(setup, [&] {
         between = between || (shown().turned > 0.0F && shown().turned < 1.0F);
@@ -2102,7 +2102,7 @@ TEST_CASE("client: a door looked at within reach is prompted; E opens it, its pi
     // The open leaf is not before the player any more: nothing to do with what it looks at.
     CHECK_MESSAGE(prompt().empty(), "[pvp-door-prompt] " << prompt());
     // Shut again at the Match: heard once, the picture swings back.
-    match.GetMut<PW::DoorState>(door)->open = 0;
+    SetOnOff(match, door, 0);
     REQUIRE(FramesUntil(setup, [&] { return shown().turned == 0.0F; }));
     CHECK_MESSAGE(SoundsSubmitted(*setup.client) == soundsBefore + 2, "[pvp-door-sound] shutting is heard once: " << SoundsSubmitted(*setup.client) - soundsBefore);
     CHECK_MESSAGE(prompt() == "[E] 開ける", "[pvp-door-prompt] " << prompt());
@@ -9562,8 +9562,8 @@ TEST_CASE("client: overhead: what is drawn hides a name: a shut door, a target; 
     CHECK_MESSAGE(!NameShows(client, parts.name), "[pvp-overhead-door-hides] the shut door stands between");
     // Opened at the Match: while the picture swings it still stands between at first, then the name shows.
     const auto shown = [&]() -> const PC::ShownDoor& { return client.Resource<PC::ClientDoors>()->doors.at(kArenaDoor); };
-    GameWorld(*setup.match).GetMut<PW::DoorState>(kArenaDoor)->open = 1;
-    REQUIRE(FramesUntil(setup, [&] { return shown().state && shown().state->open == 1; }));
+    SetOnOff(GameWorld(*setup.match), kArenaDoor, 1);
+    REQUIRE(FramesUntil(setup, [&] { return shown().state && shown().state->on == 1; }));
     CHECK_MESSAGE(shown().turned < 0.5F, "the picture has only begun to swing");
     CHECK_MESSAGE(!NameShows(client, parts.name), "[pvp-overhead-door-drawn] as the door is drawn, not as its state says");
     REQUIRE(FramesUntil(setup, [&] { return shown().turned == 1.0F; }));
@@ -21154,4 +21154,54 @@ TEST_CASE("client: a thing bound to others says what they will do: a door's line
     CHECK_MESSAGE(FramesUntil(setup, [&] { return LayoutOf(setup) == "standing 宝箱"; }), "[pvp-bind-opens] " << LayoutOf(setup));
     CHECK_MESSAGE(FramesUntil(setup, [&] { return RowsOf(setup, "inv_opened").find("釘 ×25") != std::string::npos; }, 400),
                   "[pvp-bind-opens] " << RowsOf(setup, "inv_opened"));
+}
+
+TEST_CASE("client: a switch with a door's state says and shows how the door is, whichever of them was turned") {
+    Setup setup(1, 4, 0, std::nullopt, {}, std::nullopt, {}, 0, {}, nullptr, BoundRoom(FarDoor() + ", " + Linked(Bound(50, "switches", SwitchData("[2, 0, 4]")), kFarDoor)));
+    setup.Shown();
+    K::World& match = GameWorld(*setup.match);
+    REQUIRE(TurnTo(setup, match, PW::OwnPlayer(setup.Sim()), 0.0F));
+    const auto color = [&] { return setup.Client().Get<GYO::Engine::Render::Mesh3d>(PW::SceneEntity(50))->color; };
+    const GYO::Engine::Render::Color8 off = color();
+    REQUIRE(LookAtThing(setup, 2.0F, 4.0F, 50));
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return Prompt(setup) == "[E] スイッチを入れる"; }, 60), Prompt(setup));
+    TapE(setup);
+    CHECK_MESSAGE(FramesUntil(setup, [&] { return Prompt(setup) == "[E] スイッチを切る"; }, 120), "[ls-prompt] " << Prompt(setup));
+    CHECK_MESSAGE(IsOpen(setup.Sim(), kFarDoor), "[ls-prompt] the door with it");
+    CHECK_MESSAGE((color() == GYO::Engine::Render::Color8{0, 255, 0, 255}), "[ls-shown] on");
+    // The door shut, as by another's hand.
+    SetOnOff(match, PW::SceneEntity(kFarDoor), 0);
+    CHECK_MESSAGE(FramesUntil(setup, [&] { return Prompt(setup) == "[E] スイッチを入れる"; }, 120), "[ls-prompt] " << Prompt(setup));
+    CHECK_MESSAGE(FramesUntil(setup, [&] { return color() == off; }, 120), "[ls-shown] off again");
+}
+
+TEST_CASE("client: linked state: a door that starts open is drawn open from the first; shutting and opening each have their own sound") {
+    setupPresentation = [](PC::PresentationContent& presentation) {
+        presentation.sound.cues[static_cast<std::size_t>(object_fps_pvp::present::SoundCue::DoorOpen)].reset();
+    };
+    Setup setup(1, 4, 0, std::nullopt, {}, std::nullopt, {}, 0, {}, nullptr, BoundRoom(Bound(kThing, "doors", DoorData("[14, 0, 4]", true))));
+    setupPresentation = nullptr;
+    constexpr K::EntityId door = PW::SceneEntity(kThing);
+    const auto shown = [&]() -> const PC::ShownDoor* {
+        const auto* doors = setup.Client().Resource<PC::ClientDoors>();
+        return doors != nullptr && doors->doors.contains(door) ? &doors->doors.at(door) : nullptr;
+    };
+    for (int i = 0; i < 2000 && shown() == nullptr; ++i) {
+        setup.Frame();
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    REQUIRE(shown() != nullptr);
+    CHECK_MESSAGE(shown()->turned == 1.0F, "[ls-door-first] it does not swing open as it is first seen: " << shown()->turned);
+    setup.Shown();
+    K::World& match = GameWorld(*setup.match);
+    match.GetMut<PW::PlayerBody>(PW::OwnPlayer(setup.Sim()))->feet = kBeforeThing;
+    setup.Frames(60);
+    // Only the sound of shutting is written.
+    const std::uint64_t before = SoundsSubmitted(*setup.client);
+    SetOnOff(match, door, 0);
+    REQUIRE(FramesUntil(setup, [&] { return shown()->turned == 0.0F; }));
+    CHECK_MESSAGE(SoundsSubmitted(*setup.client) == before + 1, "[ls-door-sound] shut: " << SoundsSubmitted(*setup.client) - before);
+    SetOnOff(match, door, 1);
+    REQUIRE(FramesUntil(setup, [&] { return shown()->turned == 1.0F; }));
+    CHECK_MESSAGE(SoundsSubmitted(*setup.client) == before + 1, "[ls-door-sound] opened: not the sound of shutting");
 }
