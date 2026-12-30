@@ -2645,10 +2645,11 @@ TEST_CASE("a link is added from the button by the links as well: the next click 
     CHECK_FALSE(Says("離すとつなぎます"));
     CHECK(Says("光っている物につなぐ"));
     // One can look around first.
-    const auto eye = user.Map().View().eye;
+    const auto was = user.Map().View();
     user.Drag(MouseButton::Right, 20, 0);
+    CHECK(user.Map().View().yaw != was.yaw);
     user.Wheel(-1);
-    CHECK(Math::Length(user.Map().View().eye - eye) > 0.1F);
+    CHECK(Math::Length(user.Map().View().eye - was.eye) > 0.1F);
     clickAt(kOnDoor2);
     CHECK(SceneText(user) == before);
     PressAsked(user, "###connect");
@@ -2681,7 +2682,19 @@ TEST_CASE("a link is added from the button by the links as well: the next click 
     clickAt(kOnDoor1); // the third is under the ring of the fourth
     CHECK(context->OpenPopupStack.Size == 0);
     CHECK(user.Map().Chosen() == Ids{1});
+    // So does another workspace, where nothing would end it; and one can undo at once.
+    add();
+    CHECK(user.Map().IsBusy());
+    user.Activate({"bar", "###window.data"});
+    CHECK_FALSE(user.Map().IsBusy());
+    user.Activate({"bar", "###window.map"});
     CHECK(SceneText(user) == before);
+    user.Map().Redo();
+    CHECK(SceneText(user) == pulled);
+    add();
+    user.Map().Undo();
+    CHECK(SceneText(user) == before);
+    CHECK_FALSE(user.Map().IsBusy());
 
     CHECK(Says("＋ 追加"));
     user.Map().Choose({101}); // nothing happens to a target
@@ -2728,17 +2741,32 @@ TEST_CASE("how a thing starts is said where it follows another, and is written o
     choose({2});
     user.Activate({"properties", "2", "open", "###field.fill"});
     CHECK_FALSE(Says("これに合わせます"));
+    const std::string given = SceneText(user);
     user.Activate({"properties", "2", "open", "###value"});
     const std::string opened = SceneText(user);
     choose({1});
     CHECK(Says("はい（扉 2 に合わせます）"));
     CHECK(SceneText(user) == opened);
     user.Command(KeyCode::Z);
+    CHECK(SceneText(user) == given);
     user.Command(KeyCode::Z);
     CHECK(SceneText(user) == before);
 }
 
+TEST_CASE("one that says how it starts shows that, also where it follows another") {
+    const auto root = MakeDoors("window-link-start-own", {{1, R"("state": {"of": 2})"}});
+    User user(root, ProjectFolder(root));
+    user.Settle();
+    user.Map().Choose({1});
+    user.Settle();
+    CHECK(Says("最初の状態"));
+    CHECK_FALSE(Says("に合わせます"));
+    user.Activate({"properties", "1", "open", "###value"});
+    CHECK(SceneText(user).find(R"("open": true)") != std::string::npos);
+}
+
 TEST_CASE("what is wrong with how a thing starts is said once, where that is") {
+    const std::string wrong = "この項目には使えない値です";
     const auto root = MakeDoors("window-link-start-wrong");
     std::string scene = ReadFile(ContentFolder(root) / kPath);
     scene.replace(scene.find(R"("open": false)"), 13, R"("open": "no")");
@@ -2747,7 +2775,8 @@ TEST_CASE("what is wrong with how a thing starts is said once, where that is") {
     user.Settle();
     user.Map().Choose({1});
     user.Settle();
-    CHECK(HowOften("この項目には使えない値です") == 1); // the list of what is wrong is not open
+    CHECK(HowOften(wrong) == 1); // the list of what is wrong is not open
+    CHECK(said.find(wrong) > said.find("最初の状態"));
 }
 
 TEST_CASE("in both languages what is said of links has its room") {

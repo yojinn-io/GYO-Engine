@@ -36,7 +36,9 @@ std::string Names(const std::string& member, const std::vector<std::string>& nam
 std::string KindText(const std::string& kind, const std::string& more) {
     return R"({"kind": ")" + kind + R"(", "label": {"ja": "j", "en": "e"}, "first_id": 1, "at": "at", "yaw": "yaw",
         "box": {"size": [1, 1, 1], "pivot": [0.5, 0, 0.5], "color": [1, 1, 1]}, "against_wall": false, "fields": [
-        {"name": "at", "type": "position", "label": {"ja": "j", "en": "e"}}, {"name": "yaw", "type": "angle", "label": {"ja": "j", "en": "e"}}])" + more + "}";
+        {"name": "at", "type": "position", "label": {"ja": "j", "en": "e"}}, {"name": "yaw", "type": "angle", "label": {"ja": "j", "en": "e"}},
+        {"name": "first", "type": "boolean", "label": {"ja": "j", "en": "e"}, "optional": true},
+        {"name": "more", "type": "group", "label": {"ja": "j", "en": "e"}, "optional": true, "fields": [{"name": "first", "type": "boolean", "label": {"ja": "j", "en": "e"}}]}])" + more + "}";
 }
 
 // Another game: lamps are on or off, and more can be asked of them; one uses a bell or a gong; a gate does not say it is
@@ -44,7 +46,7 @@ std::string KindText(const std::string& kind, const std::string& more) {
 std::string OtherGame() {
     return R"({"schema": "gyo.game_description", "version": 1, "product": "other", "title": "Other", "content": "c", "maps": "m.json",
         "player": {"file": "p.json", "height": "h", "radius": "r"}, "lists": {}, "placeable": [)" +
-           KindText("lamps", Names("events", {"used", "lit", "dark"}) + Names("actions", {"flip", "light", "put_out", "blink"}) + R"(, "state": true)") + ", " +
+           KindText("lamps", Names("events", {"used", "lit", "dark"}) + Names("actions", {"flip", "light", "put_out", "blink"}) + R"(, "state": true, "starts": "first")") + ", " +
            KindText("bells", Names("events", {"used"}) + Names("actions", {"*ring"})) + ", " +
            KindText("gongs", Names("events", {"used"}) + Names("actions", {"*strike"})) + ", " +
            KindText("gates", Names("events", {"raised"}) + Names("actions", {"raise"})) + ", " + KindText("flags", "") + "]}";
@@ -59,12 +61,13 @@ struct Thing final {
     std::uint64_t id = 0;
     std::string kind;
     std::string members{}; // R"("state": {"of": 2})"
+    std::string data{};
 };
 
 Scene SceneOf(const std::vector<Thing>& things) {
     Scene scene;
     for (const Thing& thing : things) {
-        std::string text = R"({"id": )" + std::to_string(thing.id) + R"(, "set": ")" + thing.kind + R"(", "data": {})";
+        std::string text = R"({"id": )" + std::to_string(thing.id) + R"(, "set": ")" + thing.kind + R"(", "data": {)" + thing.data + "}";
         if (!thing.members.empty()) text += ", " + thing.members;
         scene.objects.push_back(Need(SceneObject::Read(text + "}", "")));
     }
@@ -125,6 +128,8 @@ TEST_CASE("what a kind sends and can be asked is read from the description, and 
     CHECK(refusedAt("") == "read");
     CHECK(refusedAt(R"(, "state": 1)") == "flags.state");
     CHECK(refusedAt(R"(, "starts": "at")") == "flags.starts"); // no yes or no
+    CHECK(refusedAt(R"(, "starts": "first")") == "read");
+    CHECK(refusedAt(R"(, "starts": "more.first")") == "flags.starts");
     CHECK(refusedAt(R"(, "events": {})") == "flags.events");
     CHECK(refusedAt(R"(, "events": ["used"])") == "flags.events[0]");
     CHECK(refusedAt(R"(, "events": [{"name": "a.b", "label": {"ja": "j", "en": "e"}}])") == "flags.events[0]");
@@ -206,7 +211,6 @@ TEST_CASE("connected as the same, every link there was still is") {
 TEST_CASE("a group written by hand as the game does not read it is one all the same, and is put right when it is connected") {
     const Scene chain = SceneOf({{1, "lamps", kOf2}, {2, "lamps", R"("state": {"of": 3})"}, {3, "lamps"}, {4, "lamps"}});
     CHECK(GroupOf(Other(), chain, 1) == std::vector<std::uint64_t>{1, 2, 3});
-    for (const std::uint64_t one : {1, 2, 3, 4}) CHECK(LeaderOf(Other(), chain, one) == (one == 4 ? 4U : 3U));
     CHECK(Said(Same(chain, 4, 1).scene) == "1 state>3, 2 state>3, 4 state>3");
     const Scene round = SceneOf({{1, "lamps", kOf2}, {2, "lamps", R"("state": {"of": 1})"}, {3, "lamps", kOf2}, {4, "lamps"}});
     CHECK(GroupOf(Other(), round, 3) == std::vector<std::uint64_t>{1, 2, 3});
@@ -233,6 +237,24 @@ TEST_CASE("a group written by hand as the game does not read it is one all the s
         CHECK_FALSE(OfferOf(Other(), unread, one, other).same);
         CHECK(Connected(Other(), unread, one, other, {}).error().code == ErrorCode::CannotConnect);
     }
+}
+
+TEST_CASE("one of several in the same state starts as the one they all follow, where that can be told") {
+    // The third leads, by way of the second; what the first says itself is not asked about.
+    const auto startOf = [](const std::string& ofThird, const std::uint64_t id) {
+        const Scene scene = SceneOf({{1, "lamps", kOf2, R"("first": true)"}, {2, "lamps", R"("state": {"of": 3})"}, {3, "lamps", "", ofThird},
+                                     {4, "lamps", "", R"("first": true)"}, {5, "lamps", R"("state": {"of": 99})"}});
+        const auto start = SharedStartOf(Other(), scene, id);
+        return start ? std::to_string(start->leader) + (start->isOn ? " on" : " off") : "none";
+    };
+    for (const std::uint64_t id : {1, 2, 3}) {
+        CHECK(startOf("", id) == "3 off");
+        CHECK(startOf(R"("first": false)", id) == "3 off");
+        CHECK(startOf(R"("first": true)", id) == "3 on");
+        CHECK(startOf(R"("first": "yes")", id) == "none");
+    }
+    CHECK(startOf("", 4) == "none"); // alone
+    CHECK(startOf("", 5) == "none"); // to one that is not there
 }
 
 TEST_CASE("once they are the same, what turned one with another goes in the whole group, and nothing else does") {

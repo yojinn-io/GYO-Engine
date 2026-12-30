@@ -161,15 +161,14 @@ public:
         if (Now().Find(id)->Root().AsObject()->Find(kState)) Write(id, kState, std::nullopt);
     }
 
-    void Add(const std::uint64_t id, const std::string_view event, const std::uint64_t target, const std::string_view action) {
+    // Returns its place.
+    std::size_t Add(const std::uint64_t id, const std::string_view event, const std::uint64_t target, const std::string_view action) {
         const Written written = ReadLinks(*Now().Find(id));
         const std::string act = OneAct(target, action);
-        if (std::ranges::find(written.events, event) == written.events.end()) {
-            Write(id, EventMember(event), "[" + act + "]");
-        } else {
-            const auto place = static_cast<std::size_t>(std::ranges::count_if(written.acts, [&](const Link& one) { return one.act->event == event; }));
-            Write(id, detail::JoinPlace(EventMember(event), place), act);
-        }
+        const auto place = static_cast<std::size_t>(std::ranges::count_if(written.acts, [&](const Link& one) { return one.act->event == event; }));
+        if (std::ranges::find(written.events, event) == written.events.end()) Write(id, EventMember(event), "[" + act + "]");
+        else Write(id, detail::JoinPlace(EventMember(event), place), act);
+        return place;
     }
 
     // Another act for the same event, where the one was.
@@ -266,10 +265,7 @@ Link MakeAct(const Description& description, Changing& changing, const std::uint
         if (usual->usedOnly && ActionOf(description, changing.Now(), to, act.action)->usedOnly) changing.Note().usualGone = LinkNote::Usual{from, usual->name};
         else changing.Add(from, act.event, from, usual->name);
     }
-    changing.Add(from, act.event, to, act.action);
-    const auto acts = ReadLinks(*changing.Now().Find(from)).acts;
-    const auto place = std::ranges::count_if(acts, [&](const Link& one) { return one.act->event == act.event; }) - 1;
-    return {.from = from, .to = to, .act = act, .place = static_cast<std::size_t>(place)};
+    return {.from = from, .to = to, .act = act, .place = changing.Add(from, act.event, to, act.action)};
 }
 
 Error NoSuch(const std::uint64_t id) {
@@ -354,16 +350,17 @@ Error CannotConnect(const NoLink why, const std::uint64_t from, const std::uint6
     return Error::Make(ErrorCode::CannotConnect, Said(why), std::to_string(from) + " to " + std::to_string(to));
 }
 
+bool IsIn(const std::string_view member, const std::string_view whole) {
+    return member.starts_with(whole) && (member.size() == whole.size() || member[whole.size()] == '.');
+}
+
 } // namespace
 
 std::string Link::At() const {
     return act ? detail::JoinPlace(EventMember(act->event), place) : std::string(kState);
 }
 
-bool Link::IsAt(const std::string_view member) const {
-    const std::string at = At();
-    return member == at || member.starts_with(at + ".");
-}
+bool Link::IsAt(const std::string_view member) const { return IsIn(member, At()); }
 
 std::vector<Link> LinksOf(const Scene& scene) {
     std::vector<Link> links;
@@ -377,7 +374,7 @@ std::vector<Link> LinksOf(const Scene& scene) {
 
 bool CanRead(const SceneObject& object) { return ReadLinks(object).canRead; }
 
-bool IsOfLinks(const std::string_view member) { return member == kOn || member.starts_with("on.") || member == kState || member.starts_with("state."); }
+bool IsOfLinks(const std::string_view member) { return IsIn(member, kOn) || IsIn(member, kState); }
 
 bool IsBroken(const Description& description, const Scene& scene, const Link& link) {
     if (link.act) return !scene.Find(link.to);
@@ -392,7 +389,16 @@ std::vector<std::string> SilentEventsOf(const SceneObject& object) {
     return std::move(written.events);
 }
 
-std::uint64_t LeaderOf(const Description& description, const Scene& scene, const std::uint64_t id) { return EndOf(FollowedIn(description, scene), id); }
+std::optional<SharedStart> SharedStartOf(const Description& description, const Scene& scene, const std::uint64_t id) {
+    if (GroupOf(description, scene, id).size() < 2) return std::nullopt;
+    const auto leader = scene.Find(EndOf(FollowedIn(description, scene), id));
+    const std::string& starts = description.FindKind(leader->Kind())->starts;
+    if (starts.empty()) return std::nullopt;
+    const auto value = leader->Data().Find(starts);
+    if (!value) return SharedStart{leader->Id(), false};
+    const auto isOn = value->AsBool();
+    return isOn ? std::optional(SharedStart{leader->Id(), *isOn}) : std::nullopt;
+}
 
 std::vector<std::uint64_t> GroupOf(const Description& description, const Scene& scene, const std::uint64_t id) {
     const Followed followed = FollowedIn(description, scene);

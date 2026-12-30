@@ -46,6 +46,9 @@ constexpr R::Color8 kRefusedColor{225, 60, 50, 255};
 // How long nothing changes before the game is asked, in seconds.
 constexpr float kStill = 1.0F;
 
+// A link of one's own.
+bool CanBegin(const Kind& kind) { return !kind.events.empty() || kind.onOff; }
+
 R::Color8 ColorOf(const Kind& kind, const Json::ObjectView& data) {
     std::optional<Three> rgb;
     if (const auto* fixed = std::get_if<Three>(&kind.box.color)) rgb = *fixed;
@@ -445,12 +448,14 @@ void LevelWindow::Changed() {
 }
 
 void LevelWindow::Undo() {
+    wires_.LetGoUnheld();
     if (hand_ || wires_.Pulled()) return;
     EndEdit();
     if (session_.level.Undo()) Changed();
 }
 
 void LevelWindow::Redo() {
+    wires_.LetGoUnheld();
     if (hand_ || wires_.Pulled()) return;
     EndEdit();
     if (session_.level.Redo()) Changed();
@@ -847,7 +852,7 @@ void LevelWindow::DrawThings(const Gui::Speech& speech, const MapView::Seen& see
         const Kind* kind = KindOf(*one);
         const auto box = BoxOf(*one);
         const auto at = box && Shown(*box, view_.Cut()) ? seen.OnScreen(top(*box)) : std::nullopt;
-        if (at && (!kind->events.empty() || kind->onOff)) {
+        if (at && CanBegin(*kind)) {
             const Gui::Plate name({at->x, at->y - kLabelRise}, NameOf(speech, *one));
             dot = ImVec2{name.high.x + kDotApart, (name.low.y + name.high.y) / 2};
         }
@@ -1102,7 +1107,7 @@ void LevelWindow::DrawLinks(const Gui::Speech& speech, const SceneObject& object
     ImGui::Separator();
     if (std::exchange(revealLinks_, false)) ImGui::SetScrollHereY(0);
     // At the end of the line, where there is a dot in the view as well.
-    const bool isBegun = kind != nullptr && (!kind->events.empty() || kind->onOff);
+    const bool isBegun = kind != nullptr && CanBegin(*kind);
     const std::string add = speech("link.add");
     if (isBegun) ImGui::AlignTextToFramePadding();
     const float right = ImGui::GetCursorPosX() + ImGui::GetContentRegionAvail().x;
@@ -1124,14 +1129,10 @@ void LevelWindow::DrawLinks(const Gui::Speech& speech, const SceneObject& object
 void LevelWindow::DrawStart(const Gui::Speech& speech, const SceneObject& object, const Problems& problems, const std::string& reveal, const Gui::Referred& referred) {
     const Kind& kind = *KindOf(object);
     Gui::FieldsShown::Apart apart{.field = kind.starts, .isIt = true};
-    const Description& description = Document().Game().description;
-    const auto leader = Document().Objects().Find(LeaderOf(description, Document().Objects(), object.Id()));
-    const std::string& at = KindOf(*leader)->starts;
-    const auto value = FindValue(DataOf(*leader), at);
-    if (GroupOf(description, Document().Objects(), object.Id()).size() > 1 && !at.empty() && (!value || value->AsBool())) {
-        apart.canBeGiven = leader->Id() == object.Id();
+    if (const auto start = SharedStartOf(Document().Game().description, Document().Objects(), object.Id())) {
+        apart.canBeGiven = start->leader == object.Id();
         apart.unset = speech(apart.canBeGiven ? "link.others_start_so" : "link.starts_as",
-                             {{"value", speech(value && *value->AsBool() ? "field.yes" : "field.no")}, {"name", NameOf(speech, *leader)}});
+                             {{"value", speech(start->isOn ? "field.yes" : "field.no")}, {"name", gui::NameOf(speech, Document(), start->leader)}});
     }
     ImGui::Separator();
     ImGui::TextUnformatted(speech("link.starts").c_str());

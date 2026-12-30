@@ -768,6 +768,7 @@ TEST_CASE("world: description: the fields a kind is placed and drawn by are ther
         };
         names("at", The(kind, "at"), "position");
         names("yaw", The(kind, "yaw"), "angle");
+        if (const auto starts = kind.Find("starts")) names("starts", *starts, "boolean");
         const Json::ObjectView box = Object(The(kind, "box"));
         const Json::Value size = The(box, "size");
         if (size.AsString()) names("box.size", size, "size");

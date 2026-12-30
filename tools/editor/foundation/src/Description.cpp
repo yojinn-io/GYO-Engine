@@ -413,7 +413,9 @@ private:
         if (auto read = detail::Optional(*object, "state", where, kind.onOff); !read) return read;
         if (object->Find("starts")) {
             if (auto read = Text(*object, "starts", where, kind.starts); !read) return read;
-            if (auto read = Names(kind, kind.starts, FieldType::Boolean, Join(where, "starts")); !read) return read;
+            // One of its own, not of a group in it: it is shown in a place of its own.
+            const auto field = std::ranges::find(kind.fields, kind.starts, &Field::name);
+            if (field == kind.fields.end() || field->type != FieldType::Boolean) return Base::Err(Invalid("names no yes or no of the kind: " + kind.starts, Join(where, "starts")));
         }
         result_.kinds.push_back(std::move(kind));
         return {};

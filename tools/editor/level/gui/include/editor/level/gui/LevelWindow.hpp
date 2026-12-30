@@ -63,7 +63,10 @@ public:
     void NotSaved(const Error& error);
     void Saved(const PendingSave::Outcomes& outcomes);
     // Another workspace is shown.
-    void LookAway() { EndEdit(); }
+    void LookAway() {
+        EndEdit();
+        wires_.LetGoUnheld(); // nothing there would end it
+    }
     // It could not be: what is here stays, until something changes again.
     void NotReopened(std::string why) { notReopened_ = std::move(why); }
     // What can be placed, and the things there are.

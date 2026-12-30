@@ -53,8 +53,13 @@ struct Link final {
 // All that are in the same state as the one, itself among them, in the objects' order. Only what is on or off has one: a
 // link to anything else is to nobody, as is one to a thing that is not there.
 [[nodiscard]] std::vector<std::uint64_t> GroupOf(const Description& description, const Scene& scene, std::uint64_t id);
-// The one of them whose state the others have.
-[[nodiscard]] std::uint64_t LeaderOf(const Description& description, const Scene& scene, std::uint64_t id);
+// How one of several in the same state starts where nothing is written with it: as the one whose state the others have, and
+// that one off. None for one alone, and where that cannot be told.
+struct SharedStart final {
+    std::uint64_t leader = 0;
+    bool isOn = false;
+};
+[[nodiscard]] std::optional<SharedStart> SharedStartOf(const Description& description, const Scene& scene, std::uint64_t id);
 
 // Why two things are not connected, or not in the way that was asked for.
 enum class NoLink : std::uint8_t {

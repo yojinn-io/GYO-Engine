@@ -155,12 +155,19 @@ bool DrawLinkChoice(const Gui::Speech& speech, const Level& level, const LinkOff
     return isChanged;
 }
 
+void DrawUsualBack(const Gui::Speech& speech, const Level& level, const LinkNote& note) {
+    for (const LinkNote::Usual& usual : note.usualBack) {
+        Gui::ColoredWrapped(color::kWarning, speech("link.usual_back", {{"name", NameOf(speech, level, usual.of)}, {"action", ActionText(speech, KindOf(level, usual.of), usual.action)}}));
+    }
+}
+
 void DrawLinkNote(const Gui::Speech& speech, const Level& level, const LinkNote& note) {
     if (note.joins) Gui::ColoredWrapped(color::kMuted, speech("link.joins", {{"name", NameOf(speech, level, *note.joins)}}));
     if (note.gone > 0) Gui::ColoredWrapped(color::kWarning, speech("link.needless", {{"count", std::to_string(note.gone)}}));
     if (note.usualGone) {
         Gui::ColoredWrapped(color::kWarning, speech("link.usual_gone", {{"action", ActionText(speech, KindOf(level, note.usualGone->of), note.usualGone->action)}}));
     }
+    DrawUsualBack(speech, level, note);
 }
 
 std::optional<LinkWish> DrawLinksOf(const Gui::Speech& speech, const Level& level, const SceneObject& object) {
@@ -260,9 +267,7 @@ void DrawLinksSaid(const Gui::Speech& speech, const Level& level, const LinksSai
                                                ? speech("link.went", {{"name", NameOf(speech, level.Game().description, *what.removed.front())}, {"count", count}})
                                                : speech("link.went_many", {{"things", std::to_string(what.removed.size())}, {"count", count}}));
     }
-    for (const LinkNote::Usual& usual : what.note.usualBack) {
-        Gui::ColoredWrapped(color::kWarning, speech("link.usual_back", {{"name", NameOf(speech, level, usual.of)}, {"action", ActionText(speech, KindOf(level, usual.of), usual.action)}}));
-    }
+    DrawUsualBack(speech, level, what.note);
 }
 
 } // namespace editor::level::gui
