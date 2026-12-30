@@ -49,10 +49,34 @@ TOOL = None
 def load(path, *what):
     return json.loads(subprocess.run([TOOL, path, *what], capture_output=True, check=True).stdout)
 
+def texts(data):
+    """The strings of a binary FBX file, the raw blocks too. Its arrays are numbers, often compressed: their bytes can
+    look like a path."""
+    at, wide = 27, int.from_bytes(data[23:27], "little") >= 7500
+    head, size = (25, 8) if wide else (13, 4)
+    whole = lambda i, n: int.from_bytes(data[i:i + n], "little")
+    ends = [len(data)]
+    while at + head <= len(data):
+        while ends and at >= ends[-1]: ends.pop()
+        end, count, name = whole(at, size), whole(at + size, size), data[at + head - 1]
+        if end == 0:
+            at += head
+            if len(ends) < 2: return  # the end of the top level: what follows is a fixed footer
+            continue
+        at += head + name
+        for _ in range(count):
+            kind = chr(data[at]); at += 1
+            if kind in "SR": n = whole(at, 4); yield data[at + 4:at + 4 + n]; at += 4 + n
+            elif kind in "fdlib": at += 12 + whole(at + 8, 4)
+            elif kind in "CBYIFDL": at += {"C": 1, "B": 1, "Y": 2, "I": 4, "F": 4, "D": 8, "L": 8}[kind]
+            else: raise ValueError(f"an FBX property of kind {kind!r}")
+        ends.append(end)
+
 def strings_left(path):
-    """Paths of somebody's machine in the file's bytes (compressed arrays are numbers, not text)."""
+    """Paths of somebody's machine in the file."""
     data = open(path, "rb").read()
-    found = re.findall(rb"(?:/Users/|/home/|/private/|[A-Z]:[\\/](?=[A-Za-z_]{3}))[ -~]{3,90}", data)
+    of = texts(data) if data.startswith(b"Kaydara FBX Binary  ") else [data]
+    found = [f for t in of for f in re.findall(rb"(?:/Users/|/home/|/private/|[A-Z]:[\\/](?=[A-Za-z_]{3}))[ -~]{3,90}", t)]
     return sorted({f.decode("ascii", "replace") for f in found})
 
 # --- matrices: twelve numbers, column by column, as ufbx has them ------------------------------------------------------
