@@ -232,7 +232,7 @@
 - `ClientTests.cpp:3636`：握持等於檔案寫的數字，換成等於掛點算出來的矩陣加微調。
 - `ClientTests.cpp:1728`、`:2957`：後座力繞錨點、錨點在 `offset`，換成繞 `grip`、整組在眼睛座標。
 - 刪掉 `rig.scale`、`rig.anchor` 後要跟著改的：`AnimationBaselineTests.cpp:363`、`AnimationProfileTests.cpp:202`、`HitboxFitTests.cpp:143`、`ContentTests.cpp:219`、`src/world/ContentHash.cpp:345-346`（內容 digest 不再算這兩個值）。
-- `PipelineWorldTests.cpp`、`TimelineModelTests.cpp` 與 `asset_builder` 的測試也讀 FBX，跑過才知道讀檔方向會不會讓它們變。會變的話照 6.7 的寫法逐案補五點，不能一起帶過。
+- `PipelineWorldTests.cpp`、`TimelineModelTests.cpp`，以及 `asset_builder`、`model_viewer`、`item_editor`、`ui_editor` 的測試可能也讀 FBX，跑過才知道讀檔方向會不會讓它們變。會變的話照 6.7 的寫法逐案補五點，不能一起帶過。
 
 ### 6.7 `tests/common/model/FbxLoaderTests.cpp`（PR 3）：看朝向的期望值
 
