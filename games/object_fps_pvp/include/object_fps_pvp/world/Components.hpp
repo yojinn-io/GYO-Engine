@@ -118,6 +118,18 @@ struct BodyEffects final {
     friend bool operator==(const BodyEffects&, const BodyEffects&) = default;
 };
 
+// The item a player is using (world/UseItems.hpp): which, of what definition (every Client sees the use, not the
+// item), since when and the tick it is over; all 0: none. Written when a use begins and when it ends, not step by
+// step.
+struct ItemUse final {
+    K::EntityId item = 0;
+    std::uint32_t definition = 0;
+    std::uint64_t startTick = 0;
+    std::uint64_t endTick = 0;
+    [[nodiscard]] bool Using() const { return endTick != 0; }
+    friend bool operator==(const ItemUse&, const ItemUse&) = default;
+};
+
 // A collider a shot answers for (a target; later a crate): when it is the first thing a shot meets,
 // JudgeShots names it in the ShotRecord (kind World, target the entity) and the set it belongs to decides what the hit
 // does. The core deals it no damage and knows no kind of it (overhead-ui declaration 3.5, O8 (a')). Not decision data,
@@ -299,6 +311,7 @@ private:
 void HashValue(K::Hasher& h, const PlayerBody& v);
 void HashValue(K::Hasher& h, const PlayerCombat& v);
 void HashValue(K::Hasher& h, const BodyEffects& v);
+void HashValue(K::Hasher& h, const ItemUse& v);
 void HashValue(K::Hasher& h, const ShotRecord& v);
 void HashValue(K::Hasher& h, const HitLog& v);
 void HashValue(K::Hasher& h, const PickupRecord& v);
@@ -353,7 +366,8 @@ using HeldItems = K::RelationshipTarget<ItemIn>;
 // target is the slot the player wants: equal to slot, no change is under way. A change of weapons (weapon-switch
 // declaration 4.2) sets another target (0: the default weapon): from since, the weapon in slot is put away (its
 // hideSeconds); then slot becomes target and the new weapon is taken out until readyTick. While target is not slot or
-// the tick is before readyTick, the player neither fires nor reloads.
+// the tick is before readyTick, the player neither fires nor reloads. Using an item (ItemUse) it keeps the weapon in slot
+// put away, no change under way, and takes it out as the use ends.
 struct ActiveItem final {
     std::uint32_t slot = 0;
     std::uint32_t target = 0;      // the slot wanted (slot: no change under way)
@@ -362,7 +376,7 @@ struct ActiveItem final {
     // Holding the weapon of slot, no change under way, usable at once.
     [[nodiscard]] static ActiveItem Holding(const std::uint32_t slot) { return ActiveItem{slot, slot, 0, 0}; }
     [[nodiscard]] bool Changing() const { return target != slot; }
-    // Neither changing nor taking the weapon out at tick: it may fire, reload or be changed.
+    // Neither changing nor taking the weapon out at tick. Whether the hands are free is asked of the use too (HandsFree).
     [[nodiscard]] bool Ready(const std::uint64_t tick) const { return !Changing() && tick >= readyTick; }
     friend bool operator==(const ActiveItem&, const ActiveItem&) = default;
 };

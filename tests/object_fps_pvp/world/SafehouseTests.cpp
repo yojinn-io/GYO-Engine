@@ -343,12 +343,12 @@ TEST_CASE("world: safehouse: the shipped stage, team rule and expedition") {
         CHECK_MESSAGE(tables.death.onDeath == sim::ItemsOnDeath::Keep, "[pvp-wear-shipped] a death leaves them on the player");
     }
     CHECK(!content.RulesOf(PW::WorldEnd::Local, 0, Stage("safehouse")).tables.harm.playersTakeDamage);
-    // Nothing dropped or taken and no gun fired there; everywhere else both.
+    // Nothing dropped or taken, no gun fired and no item used there; everywhere else all of it.
     for (const char* stage : {"training", "field", "raid", "safehouse"}) {
         CAPTURE(stage);
         const bool allowed = std::string(stage) != "safehouse";
         for (const PW::WorldEnd end : {PW::WorldEnd::Match, PW::WorldEnd::Local}) {
-            CHECK_MESSAGE((content.RulesOf(end, 0, Stage(stage)).tables.playerActions == sim::PlayerActionRules{allowed, allowed}), "[pvp-act-shipped]");
+            CHECK_MESSAGE((content.RulesOf(end, 0, Stage(stage)).tables.playerActions == sim::PlayerActionRules{allowed, allowed, allowed}), "[pvp-act-shipped]");
         }
     }
     CHECK_MESSAGE(safehouse.tables.teammates.friendlyFire, "[pvp-safe-shipped] survival: a player's shot hurts another");

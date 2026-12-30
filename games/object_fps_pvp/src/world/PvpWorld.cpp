@@ -20,6 +20,7 @@
 #include "object_fps_pvp/world/Search.hpp"
 #include "object_fps_pvp/world/Sight.hpp"
 #include "object_fps_pvp/world/Switches.hpp"
+#include "object_fps_pvp/world/UseItems.hpp"
 #include "object_fps_pvp/world/WalkBody.hpp"
 #include "object_fps_pvp/world/WalkableGround.hpp"
 #include "object_fps_pvp/world/WearItems.hpp"
@@ -553,7 +554,7 @@ HeldReload ReloadOf(const std::optional<Wielded>& wielded, const WeaponTiming* t
 HeldChange ChangeOf(ActiveQuery& active, const K::EntityId player, const std::optional<Wielded>& wielded) {
     const ActiveItem* item = active.Get<ActiveItem>(player);
     if (item == nullptr) return {};
-    return HeldChangeOf(*item, wielded ? std::optional<sim::WeaponRules>(wielded->rules) : std::nullopt);
+    return HeldChangeOf(*item, *active.Get<ItemUse>(player), wielded ? std::optional<sim::WeaponRules>(wielded->rules) : std::nullopt);
 }
 
 // The weapon table's index of the weapon in a player's hand (none: it holds none).
@@ -592,7 +593,7 @@ K::SystemResult MovePlayers(K::Query<K::Read<PlayerInput>, K::Read<CharacterKind
         if (failure) return;
         PlayerBody next = body.Read();
         const bool alive = combat.Read().life == sim::LifeState::Alive;
-        const sim::Movement movement = FinalMovement(view, id, kind, effects.Get<BodyEffects>(id));
+        const sim::Movement movement = FinalMovement(view, id, kind, effects.Get<BodyEffects>(id), active.Get<ItemUse>(id));
         auto stepped = StepBody(walls, *rules, KindOf(*rules, kind).bodySize, movement, next, Playable(input, *info, now), alive, seconds);
         if (!stepped) {
             failure = std::move(stepped).error();
@@ -620,21 +621,16 @@ void Fire(WeaponTiming& timing, PlayerCombat& combat, const sim::WeaponRules& we
     ++combat.shots;
 }
 
-// The end of a change: the weapon in slot (0: the default weapon) is in hand and taken out over its drawSeconds from now.
-void TakeOut(ActiveItem& active, const std::uint32_t slot, const Wielded& weapon, const std::uint64_t now, const std::uint64_t step) {
-    active.slot = slot;
-    active.target = slot;
-    active.readyTick = now + sim::TicksFor(weapon.rules.drawSeconds, step);
-}
-
 // Both ends (the Client predicts its own player): a living player changes weapons (weapon-switch declaration 4.2). A
 // change begins when the player is not putting a weapon away (taking one out may be cut short: the user's decision,
 // v8-arch-gyo2-weapon-switch-draw-interrupt), and the step's select names another slot that holds a weapon, or the default weapon (kSelectDefaultWeapon, slot 0) when another is in hand (an empty slot, a slot holding no weapon, the slot in hand or one the character does not have: no
 // change); the weapon in hand stops its reload (the magazine and the carried rounds untouched). The weapon in hand is
 // put away over its hideSeconds (none in hand: at once); at that step the slot changes and the new weapon is taken out
 // over its drawSeconds (ActiveItem::readyTick). A dead player's change waits; its respawn starts it over (RespawnPlayers).
-// SwitchWeapons is the one writer of a change (item-funnel-refactor declaration 4.3; the starting values at a spawn, a
-// respawn and PutCarried aside), so what the items' moves do to the hand follows from the state it reads:
+// A change ends a use under way (ItemUse), nothing used up: the weapon in hand was put away as the use began, so it is put
+// away since then. SwitchWeapons is the one writer of a change (item-funnel-refactor declaration 4.3; the starting
+// values at a spawn, a respawn and PutCarried aside, and UseItems, which takes the weapon in hand out again), so what
+// the items' moves do to the hand follows from the state it reads:
 //   - a weapon picked up or put in a slot empty-handed (WeaponTaken, the step before): while the player is still
 //     empty-handed and the weapon is in one of its own slots that can wield it (not in a pocket or a container), a
 //     change to that slot begins as of the step it was taken; one put in the place of the weapon in hand is taken out
@@ -643,17 +639,21 @@ void TakeOut(ActiveItem& active, const std::uint32_t slot, const Wielded& weapon
 //     begins (nothing to put away: it ends at once, over the default weapon's draw);
 //   - (b) the weapon put away and the slot it goes to holds no weapon: the change ends where it began; when that slot
 //     holds none either, it goes to the default weapon from now.
-K::SystemResult SwitchWeapons(K::Query<K::Read<PlayerInput>, K::Read<PlayerCombat>, K::Write<ActiveItem>> players, HeldQuery held,
+K::SystemResult SwitchWeapons(K::Query<K::Read<PlayerInput>, K::Read<PlayerCombat>, K::Write<ActiveItem>, K::Write<ItemUse>> players, HeldQuery held,
                               ItemQuery items, K::Query<K::Write<WeaponTiming>> timings, K::MessageReader<WeaponTaken> taken,
                               K::Res<GameRules> rules, K::Res<MatchInfo> info, K::Res<WT::Tick> tick, K::Res<WT::ActiveTime> time) {
     const std::uint64_t now = tick->value;
     const std::uint64_t step = StepNanos(*time);
     std::map<K::EntityId, std::vector<const WeaponTaken*>> picked;
     for (const WeaponTaken* message : taken.Read()) picked[message->actor].push_back(message);
-    players.ForEach([&](const K::EntityId id, const PlayerInput& given, const PlayerCombat& combat, K::Mut<ActiveItem> cell) {
+    players.ForEach([&](const K::EntityId id, const PlayerInput& given, const PlayerCombat& combat, K::Mut<ActiveItem> cell, K::Mut<ItemUse> use) {
         if (combat.life != sim::LifeState::Alive) return;
         const PlayerInput& input = Playable(given, *info, now);
         ActiveItem active = cell.Read();
+        const auto change = [&](const std::uint32_t to, const std::uint64_t since, const K::EntityId putAway) {
+            BeginChange(active, to, use.Read().Using() ? use.Read().startTick : since, putAway, timings);
+            EndUse(use);
+        };
         if (const auto found = picked.find(id); found != picked.end()) {
             for (const WeaponTaken* weapon : found->second) {
                 const ItemIn* in = items.Get<ItemIn>(weapon->item);
@@ -661,19 +661,20 @@ K::SystemResult SwitchWeapons(K::Query<K::Read<PlayerInput>, K::Read<PlayerComba
                     // Its draw, a change under way or not: a change that ends where it began leaves this weapon in hand.
                     const std::optional<Wielded> drawn = WeaponInSlot(*rules, held, items, id, active.slot);
                     if (drawn) active.readyTick = weapon->tick + sim::TicksFor(drawn->rules.drawSeconds, step);
+                    EndUse(use);
                     continue;
                 }
                 if (active.slot != 0 || active.Changing() || in == nullptr || in->holder != id || !CanWield(*rules, in->slot)) continue;
                 // The default weapon in hand keeps its state on the player.
-                BeginChange(active, in->slot, weapon->tick, id, timings);
+                change(in->slot, weapon->tick, id);
             }
         }
         const std::optional<Wielded> inHand = WeaponInSlot(*rules, held, items, id, active.slot);
-        if (!active.Changing() && active.slot != 0 && !inHand) BeginChange(active, 0, now, 0, timings);
+        if (!active.Changing() && active.slot != 0 && !inHand) change(0, now, 0);
         const std::uint32_t wanted = input.select == kSelectDefaultWeapon ? 0U : input.select;
         if (!active.Changing() && input.present != 0 && input.select != 0 && wanted != active.slot &&
             WeaponInSlot(*rules, held, items, id, wanted)) {
-            BeginChange(active, wanted, now, inHand ? inHand->state : 0, timings);
+            change(wanted, now, inHand ? inHand->state : 0);
         }
         if (active.Changing()) {
             const auto hide = inHand ? std::optional<double>{inHand->rules.hideSeconds} : std::nullopt;
@@ -697,11 +698,12 @@ K::SystemResult SwitchWeapons(K::Query<K::Read<PlayerInput>, K::Read<PlayerComba
 
 // Both ends: the weapon a player holds (ActiveItem; 0: its default weapon, whose timing the player keeps) reloads and
 // fires, once it is ready (not while the player changes
-// weapons: SwitchWeapons). A reload starts when the magazine is not full and the player carries a round of its caliber,
-// and when it ends takes what the magazine lacks from those stacks, in slot order (as many as there are). The trigger
-// is the press of Fire, or for an automatic weapon Fire held too (it keeps firing on the cooldown); a press on an empty
-// magazine, when it could fire, is a click (PlayerCombat::lastDryTick). A weapon without a magazine fires on its cooldown
-// alone and does not reload. Whether the player may fire or begin a reload is JudgeAction's: before the start it may not.
+// weapons: SwitchWeapons; nor while it uses an item: UseItems). A reload starts when the magazine is not full and the
+// player carries a round of its caliber, and when it ends takes what the magazine lacks from those stacks, in slot
+// order (as many as there are). The trigger is the press of Fire, or for an automatic weapon Fire held too (it keeps
+// firing on the cooldown); a press on an empty magazine, when it could fire, is a click (PlayerCombat::lastDryTick).
+// A weapon without a magazine fires on its cooldown alone and does not reload. Whether the player may fire or begin a
+// reload is JudgeAction's: before the start it may not.
 K::SystemResult UseWeapons(K::Query<K::Read<PlayerInput>, K::Write<PlayerCombat>> players, ActiveQuery active, HeldQuery held,
                            ItemQuery items, K::Query<K::Write<Magazine>> magazines, K::Query<K::Write<WeaponTiming>> timings,
                            K::Query<K::Write<Stack>> stacks, K::Res<GameRules> rules, K::Res<MatchInfo> info, K::Res<WT::Tick> tick,
@@ -719,7 +721,7 @@ K::SystemResult UseWeapons(K::Query<K::Read<PlayerInput>, K::Write<PlayerCombat>
         WeaponTiming timing = timingCell.Read();
         PlayerCombat combat = cell.Read();
         const ActiveItem* hand = active.Get<ActiveItem>(id);
-        const bool steering = input.present != 0 && hand != nullptr && hand->Ready(now);
+        const bool steering = input.present != 0 && hand != nullptr && HandsFree(*hand, *active.Get<ItemUse>(id), now);
         const bool trigger = input.Pressed(kPressFire) || (wielded->rules.automatic && input.Held(kHoldFire));
         const auto may = [&](const PlayerAction action) {
             return !JudgeAction({.action = action, .rules = *rules, .playing = playing, .alive = true,
@@ -809,8 +811,8 @@ K::SystemResult ApplyEffects(K::Query<K::Read<CharacterKindId>, K::Write<PlayerC
     return {};
 }
 
-// The Match (and a Local World): a stack a reload emptied is removed in the same step (a Client's prediction keeps it at
-// 0 until the Match's removal reaches it).
+// The Match (and a Local World): a stack a reload or a use emptied is removed in the same step (a Client's prediction
+// keeps it at 0 until the Match's removal reaches it).
 K::SystemResult RemoveEmptyStacks(K::Query<K::Read<Stack>> stacks, K::Despawn despawn) {
     stacks.ForEach([&](const K::EntityId id, const Stack& stack) {
         if (stack.count == 0) despawn.Entity(id);
@@ -2401,7 +2403,30 @@ bool ReadWeapons(ContentReading& reading, GameContent& content) {
     return true;
 }
 
-// What is wrong with an item among those read before it, which it joins; its weapon resolved to its index in the table.
+// The effects an item names, resolved to their indexes in the effect table. What is wrong with the first that is not
+// there, if any.
+std::optional<data::Refusal> FindEffects(const std::vector<sim::EffectDefinition>& effects, sim::ItemTake& take) {
+    const auto find = [&](sim::NamedEffect& named, std::string member) -> std::optional<data::Refusal> {
+        const auto found = std::ranges::find(effects, named.id, &sim::EffectDefinition::id);
+        if (found == effects.end()) {
+            return data::Refusal{.member = std::move(member),
+                                 .message = data::Words{"効果の一覧にありません", "Not in the list of effects"},
+                                 .detail = "its effect '" + named.id + "' is not in effects/effects.json"};
+        }
+        named.effect = static_cast<std::uint16_t>(found - effects.begin());
+        return std::nullopt;
+    };
+    for (std::size_t index = 0; index < take.gives.size(); ++index) {
+        if (auto wrong = find(take.gives[index].effect, "use.take.gives[" + std::to_string(index) + "].effect")) return wrong;
+    }
+    for (std::size_t index = 0; index < take.cures.size(); ++index) {
+        if (auto wrong = find(take.cures[index], "use.take.cures[" + std::to_string(index) + "]")) return wrong;
+    }
+    return std::nullopt;
+}
+
+// What is wrong with an item among those read before it, which it joins; its weapon and effects resolved to their
+// indexes in their tables.
 std::optional<data::Refusal> JoinItems(sim::ItemDefinition item, GameContent& content, sim::LineTexts& lines) {
     if (std::ranges::find(content.items, item.id, &sim::ItemDefinition::id) != content.items.end()) {
         return data::Refusal{.member = "id",
@@ -2416,6 +2441,9 @@ std::optional<data::Refusal> JoinItems(sim::ItemDefinition item, GameContent& co
                                  .detail = "its weapon '" + *item.weaponPath + "' is not in weapons/weapons.json"};
         }
         item.weapon = static_cast<std::uint32_t>(found - content.weapons.begin());
+    }
+    if (item.take) {
+        if (auto unknown = FindEffects(content.effects, *item.take)) return unknown;
     }
     auto wrong = lines.Add(item);
     content.items.push_back(std::move(item));
@@ -2787,9 +2815,6 @@ struct StartMatchSystem final {
 struct SwitchWeaponsSystem final {
     static constexpr std::string_view kName = "SwitchWeapons";
 };
-struct UseWeaponsSystem final {
-    static constexpr std::string_view kName = "UseWeapons";
-};
 struct ApplyEffectsSystem final {
     static constexpr std::string_view kName = "ApplyEffects";
 };
@@ -2938,7 +2963,7 @@ void BuildWorld(O::WorldSetup& setup, const WorldOptions& options, const WorldEn
     r.AddSystem<&MovePlayers>(FixedSystem(std::string(MovePlayersSystem::kName), update, end != WorldEnd::Client ? std::vector<K::OrderTarget>{StartMatchSystem{}} : std::vector<K::OrderTarget>{}, false));
     r.AddSystem<&SwitchWeapons>(FixedSystem(std::string(SwitchWeaponsSystem::kName), update, {MovePlayersSystem{}}, false));
     r.AddSystem<&UseWeapons>(FixedSystem(std::string(UseWeaponsSystem::kName), update, {SwitchWeaponsSystem{}}, false));
-    r.AddSystem<&ApplyEffects>(FixedSystem(std::string(ApplyEffectsSystem::kName), update, {UseWeaponsSystem{}}, false));
+    r.AddSystem<&ApplyEffects>(FixedSystem(std::string(ApplyEffectsSystem::kName), update, {UseItemsSystem{}}, false));
     r.AddSystem<&RemoveEmptyStacks>(FixedSystem("RemoveEmptyStacks", update, {ApplyEffectsSystem{}}, networked));
     r.AddSystem<&AnimatePlayers>(FixedSystem(std::string(AnimatePlayersSystem::kName), postUpdate, {}, networked));
     // Both write decision data that does not roll back (PartHealth, MonsterHealth): never resimulated.
@@ -3086,6 +3111,8 @@ void BuildWorld(O::WorldSetup& setup, const WorldOptions& options, const WorldEn
     // wire id before them stays. A Client predicts its own player's, so they roll back.
     A::AuthorityEntry(setup).Component<BodyEffects>("BodyEffects");
     if (networked) N::NetEntry(setup).Replicate<BodyEffects>("BodyEffects", BodyEffectsCodec(), {.privateComponent = true});
+    // Using an item, after the effects its items give.
+    RegisterUseItems(setup);
 
     setup.Prepare([options, end](K::World& world) -> Base::Result<void, O::OrchestrationError> {
         const sim::ArenaContent& arena = options.content->arenas[options.arena];
@@ -3279,9 +3306,9 @@ O::WorldDescription LocalWorld(WorldOptions options) {
     return world;
 }
 
-HeldChange HeldChangeOf(const ActiveItem& active, const std::optional<sim::WeaponRules>& inHand) {
+HeldChange HeldChangeOf(const ActiveItem& active, const ItemUse& use, const std::optional<sim::WeaponRules>& inHand) {
     return HeldChange{active.Changing(), active.since, inHand ? inHand->hideSeconds : 0.0, active.readyTick,
-                      inHand ? inHand->drawSeconds : 0.0};
+                      inHand ? inHand->drawSeconds : 0.0, use.Using() ? use.startTick : 0};
 }
 
 std::uint32_t HoldingOf(const std::optional<std::uint32_t> weapon) { return weapon ? *weapon + 1 : 0; }
@@ -3318,9 +3345,11 @@ sim::AnimationInput AnimationInputOf(const Owner& owner, const PlayerBody& body,
     }
     // The steps SwitchWeapons counts (sim::TicksFor of the seconds).
     const auto span = [&](const double seconds) { return static_cast<double>(sim::TicksFor(seconds, stepNanoseconds)) * stepSeconds; };
-    if (change.changing) {
-        input.hideStart = at(change.since);
-        input.hideEnd = at(PutAwayTick(change.since, change.hideSeconds, stepNanoseconds));
+    if (change.changing || change.usingSince != 0) {
+        const std::uint64_t since = change.changing ? change.since : change.usingSince;
+        input.hideStart = at(since);
+        input.hideEnd = at(PutAwayTick(since, change.hideSeconds, stepNanoseconds));
+        input.keptDown = !change.changing;
     }
     if (change.readyTick != 0) {
         input.drawEnd = at(change.readyTick);

@@ -142,6 +142,7 @@ gyo_game_add_library(world OUT_TARGET object_fps_pvp_world
     src/world/ItemRequests.cpp
     src/world/SceneKinds.cpp
     src/world/Effects.cpp
+    src/world/UseItems.cpp
     src/world/Expeditions.cpp
     src/world/Rules.cpp
     src/world/Interaction.cpp

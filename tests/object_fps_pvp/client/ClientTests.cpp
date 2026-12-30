@@ -3071,6 +3071,17 @@ TEST_CASE("client: a change of weapons plays Hide, then Draw, each stretched ove
         CHECK_MESSAGE(pick.clip == &hide, "[ws-clip-hide]");
         CHECK_MESSAGE(std::abs(pick.seconds - 0.25F * hide.Duration()) < 1e-5F, "[ws-clip-stretch] a quarter of the way");
         CHECK_MESSAGE(pick.abandoned.empty(), "[pvp-viewmodel-abandoned] none");
+        // Kept down (its player uses an item): the end of Hide for as long as it is; without that, no longer.
+        input.keptDown = true;
+        input.seconds = 14.0;
+        pick = PC::ViewmodelClipAt(viewmodel, input);
+        CHECK_MESSAGE((pick.clip == &hide && std::abs(pick.seconds - hide.Duration()) < 1e-5F), "[pvp-use-clip] it stays down");
+        input.seconds = 9.9;
+        CHECK_MESSAGE(PC::ViewmodelClipAt(viewmodel, input).clip != &hide, "[pvp-use-clip] not before");
+        input.keptDown = false;
+        input.seconds = 14.0;
+        CHECK_MESSAGE(PC::ViewmodelClipAt(viewmodel, input).clip != &hide, "[pvp-use-clip]");
+        input.seconds = 10.25;
         // Even mid-reload or right after a shot: the change comes first.
         input.reloadStart = 9.5;
         input.reloadEnd = 12.0;
@@ -8718,6 +8729,39 @@ TEST_CASE("client: the other player's body is posed as the Match poses it: its w
         CHECK_MESSAGE(lowered > kLowered, "[tp-client-lowered] the head goes down while the weapon is taken out");
         CHECK_MESSAGE(apart(seen[end - 1].head, seen[end - 1].tick, lag, standing) < kSame, "[tp-client-lowered] back once out");
     }
+}
+
+TEST_CASE("client: the other player using an item is shown with its weapon kept down, as the Match poses it") {
+    namespace Math = GYO::Engine::Math;
+    auto content = std::make_shared<PW::GameContent>(*ShippedContent());
+    for (sim::ItemDefinition& item : content->items) {
+        if (item.id == "nail_ammo") item.take = sim::ItemTake{.seconds = 60.0, .walk = 1000, .hp = 1, .gives = {}, .cures = {}};
+    }
+    Setup setup(1, 4, 0, std::nullopt, {}, std::nullopt, {}, 0, {}, nullptr, content);
+    setup.Shown();
+    const K::EntityId rival = RivalBefore(setup, 4.0F);
+    K::World& match = GameWorld(*setup.match);
+    const K::EntityId nails = PW::ItemInSlot(match, rival, 3);
+    REQUIRE(nails != 0);
+    const std::uint64_t now = TickOf(match);
+    const HeldPose standing = HeldPoseOf(match, rival);
+    *match.GetMut<PW::ItemUse>(rival) = PW::ItemUse{nails, match.Get<PW::Item>(nails)->definition, now, now + 100'000};
+    setup.Frames(120);
+    const HeldPose held = HeldPoseOf(match, rival);
+    REQUIRE((held.change.usingSince == now && held.holding != 0U));
+    const Math::Vec3 head = setup.Client().Get<PC::Overhead>(rival)->anchor - Math::Vec3{0.0F, setup.presentation->overhead.label->headClearanceMetres, 0.0F};
+    // The nearest of the Match's heads of the last second (the Client shows it some steps late, between two of them).
+    const auto nearest = [&](const PW::HeldChange& change) {
+        float least = std::numeric_limits<float>::max();
+        for (std::uint64_t t = TickOf(match) - 60; t <= TickOf(match); ++t) least = std::min(least, Math::Length(HeadOf(ShapesOf(match, rival, t, held.holding, change)) - head));
+        return least;
+    };
+    // The lowered pose takes the head about 2 cm down ([tp-client-lowered]).
+    // Measured before they are told of: what a message calls while it is written may check nothing itself.
+    const float lowered = nearest(held.change);
+    const float upright = nearest(standing.change);
+    CHECK_MESSAGE(lowered < 1e-3F, "[pvp-use-pose-client] " << lowered);
+    CHECK_MESSAGE(upright > 0.003F, "[pvp-use-pose-client] not the standing one " << upright);
 }
 
 // The Client carries each other player's fades of the animation profile from frame to frame, as the Match keeps them
