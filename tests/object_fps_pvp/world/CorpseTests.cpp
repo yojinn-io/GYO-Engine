@@ -7,6 +7,7 @@
 #include "CarriedTestSupport.hpp"
 #include "WorldTestSupport.hpp"
 
+#include "object_fps_pvp/world/MonsterLoot.hpp"
 #include "object_fps_pvp/world/RoundReport.hpp"
 #include "object_fps_pvp/world/Search.hpp"
 
@@ -97,6 +98,8 @@ TEST_CASE("world: corpses: on the training ground a shot player leaves one corps
     CHECK_MESSAGE(left.user == match.World().Get<PW::Owner>(b)->userId, "[pvp-i4death-corpse-value] its user");
     CHECK_MESSAGE(left.tick == match.Combat(b).lifeTick, "[pvp-i4death-corpse-value] the step it died: the death clip's start");
     CHECK_MESSAGE(left.yaw == body.yaw, "[pvp-i4death-corpse-value] facing as it did");
+    CHECK_MESSAGE(left.of == b, "[pvp-i4death-corpse-value] who died");
+    CHECK_MESSAGE(match.World().Get<PW::MonsterRemains>(corpse) == nullptr, "[ml-player-corpse] it never goes");
     CHECK_MESSAGE((left.at.x == body.feet.x && left.at.z == body.feet.z), "[pvp-i4death-corpse-value] under its feet");
     CHECK_MESSAGE(left.at.y == doctest::Approx(0.0F).epsilon(1e-4), "[pvp-i4death-corpse-value] on the floor");
     // What it held itself is the corpse's now, each in its own slot; what the pack holds stays in the pack.
