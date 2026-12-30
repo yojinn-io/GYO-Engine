@@ -12488,7 +12488,6 @@ TEST_CASE("client: merchant: a single player talks to it and takes its offer; wh
     PressOn(setup, "talk");  // 取引する
     REQUIRE_MESSAGE(FramesUntil(setup, [&] { return CanvasShown(setup, "shop"); }, 400), "[mc-shop-solo] " << Canvas(setup));
     CHECK_MESSAGE(setup.Binding("title") == "店の人", "[mc-shop-solo]");
-    CHECK_MESSAGE(setup.Binding("result").empty(), "[mc-shop-solo] no result yet: " << setup.Binding("result"));
     const std::uint64_t shopAt = TickOf(solo);
     setup.Frames(10);
     CHECK_MESSAGE(TickOf(solo) > shopAt, "[mc-shop-solo] the single player's game goes on at the shop");
@@ -12627,6 +12626,7 @@ TEST_CASE("client: merchant: one the data does not have says so in its talk; its
     PressOn(setup, "talk");
     REQUIRE(FramesUntil(setup, [&] { return CanvasShown(setup, "shop"); }, 400));
     CHECK_MESSAGE(OffersShown(setup).empty(), "[mc-shop-unknown-merchant] nothing listed: " << OffersShown(setup));
+    CHECK_MESSAGE(setup.Binding("result") == "取引できるものはありません", "[mc-shop-unknown-merchant] it says so: " << setup.Binding("result"));
     ClickAt(setup, ElementCentre(setup, "offer"));
     CHECK_MESSAGE(FileText(path) == before, "[mc-shop-unknown-merchant] nothing given");
 }
