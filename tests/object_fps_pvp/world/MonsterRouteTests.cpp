@@ -63,7 +63,7 @@ const std::string kPuppetBrain = R"({"version": 1, "id": "puppet", "think_second
 const PW::GameContent& Walkers() {
     static const PW::GameContent content = [] {
         const ContentFolder folder;
-        folder.Kind("walker", R"({"version": 11, "body": {"height": 1.5, "radius": 0.5, "eye_height": 1.1},
+        folder.Kind("walker", R"({"version": 12, "body": {"height": 1.5, "radius": 0.5, "eye_height": 1.1},
             "movement": {"mode": "walk", "movement_speed": 2.5, "step_height": 0.5, "turn_degrees_per_second": 720},
             "attacks": [{"name": "slam", "damage": 25, "reach_metres": 1, "arc_degrees": 60, "windup_seconds": 0.8, "recovery_seconds": 0.6, "cooldown_seconds": 2}],
             "health": {"maximum_hp": 100, "parts": [{"name": "body", "permille": 1000}]}, "remains_seconds": 5, "blocks": {"body": [1, 1, 1]}})",
@@ -71,9 +71,9 @@ const PW::GameContent& Walkers() {
         folder.Write("characters/characters.json", R"({"version": 1, "player": "player", "characters": ["player", "walker"]})");
         folder.Write("brains/puppet.json", kPuppetBrain);
         folder.Write("brains/brains.json", R"({"version": 1, "brains": ["stalker.json", "puppet.json"]})");
-        folder.Write("spawns/stalker.json", R"({"version": 2, "id": "stalker", "character": "walker", "brain": "stalker"})");
-        folder.Write("spawns/puppet.json", R"({"version": 2, "id": "puppet", "character": "walker", "brain": "puppet"})");
-        folder.Write("spawns/post.json", R"({"version": 2, "id": "post", "character": "walker"})");
+        folder.Write("spawns/stalker.json", R"({"version": 3, "id": "stalker", "character": "walker", "brain": "stalker"})");
+        folder.Write("spawns/puppet.json", R"({"version": 3, "id": "puppet", "character": "walker", "brain": "puppet"})");
+        folder.Write("spawns/post.json", R"({"version": 3, "id": "post", "character": "walker"})");
         folder.Write("spawns/spawns.json", R"({"version": 1, "spawns": ["stalker.json", "puppet.json", "post.json"]})");
         folder.BareArena();
         std::string error;
