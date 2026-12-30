@@ -4,9 +4,11 @@
 #include "object_fps_pvp/world/ContentHash.hpp"
 #include "object_fps_pvp/world/FinalStats.hpp"
 #include "object_fps_pvp/world/GameSystems.hpp"
+#include "object_fps_pvp/world/MonsterLoot.hpp"
 #include "object_fps_pvp/world/MonsterMind.hpp"
 #include "object_fps_pvp/world/MonsterRoute.hpp"
 #include "object_fps_pvp/world/MonsterStrike.hpp"
+#include "world/ContentReading.hpp"
 #include "world/SceneFields.hpp"
 #include "world/Placeables.hpp"
 #include "world/Respawn.hpp"
@@ -54,6 +56,7 @@ void HashValue(K::Hasher& h, const MonsterPoint& v) {
 void HashValue(K::Hasher& h, const MonsterSlot& v) {
     HashValue(h, v.monster);
     HashValue(h, v.readyTick);
+    HashValue(h, v.turns);
 }
 
 namespace {
@@ -97,7 +100,7 @@ K::SystemResult RemoveMonsters(K::Query<K::Read<MonsterHealth>, K::Read<Characte
 K::SystemResult SpawnMonsters(K::Query<K::Read<MonsterPoint>, K::Write<MonsterSlot>> points, K::Query<K::Read<MonsterHealth>> monsters,
                               K::Res<GameRules> rules, K::Res<WT::Tick> tick, K::Res<WT::ActiveTime> time,
                               K::Spawn<K::Bundle<CharacterKindId, MonsterBody, MonsterHealth>> spawn,
-                              K::CommandsFor<K::Inserts<PartHealth, MonsterBrain, MonsterIntent, MonsterFooting, MonsterRoute, MonsterAct>, K::Removes<>> commands) {
+                              K::CommandsFor<K::Inserts<PartHealth, MonsterBrain, MonsterIntent, MonsterFooting, MonsterRoute, MonsterAct, MonsterDrop>, K::Removes<>> commands) {
     for (const K::EntityId id : points.Entities()) {
         const MonsterPoint& point = *points.Get<MonsterPoint>(id);
         const MonsterSlot was = *points.Get<MonsterSlot>(id);
@@ -111,12 +114,13 @@ K::SystemResult SpawnMonsters(K::Query<K::Read<MonsterPoint>, K::Write<MonsterSl
             if (point.spawn >= rules->monsterSpawns.size()) {
                 return Base::Err(K::KernelError(K::KernelErrorCode::SystemFailed, "object_fps_pvp: a monster point's spawn is not in the table"));
             }
-            const CharacterKindId kind{rules->monsterSpawns[point.spawn].character};
+            const MonsterSpawn& comes = rules->monsterSpawns[point.spawn];
+            const CharacterKindId kind{comes.character};
             const float yaw = Math::WrapRadians(point.yaw);
             auto monster = spawn.New(kind, MonsterBody{point.at, yaw}, MonsterHealth{.hp = KindOf(*rules, kind).stats.maximumHp});
             if (!monster) return Base::Err(std::move(monster).error());
             if (std::optional<PartHealth> whole = WholePartHealth(*rules, *monster, kind)) commands.Insert(*monster, std::move(*whole));
-            if (const std::optional<std::uint32_t> brain = rules->monsterSpawns[point.spawn].brain) {
+            if (const std::optional<std::uint32_t> brain = comes.brain) {
                 commands.Insert(*monster, MonsterBrain{.brain = *brain, .home = point.at, .homeYaw = yaw,
                                                        .attackReady = std::vector<std::uint64_t>(KindOf(*rules, kind).attacks.size(), 0)});
                 commands.Insert(*monster, MonsterIntent{});
@@ -124,7 +128,9 @@ K::SystemResult SpawnMonsters(K::Query<K::Read<MonsterPoint>, K::Write<MonsterSl
                 commands.Insert(*monster, MonsterRoute{});
                 commands.Insert(*monster, MonsterAct{});
             }
+            if (comes.loot) commands.Insert(*monster, MonsterDrop{.spawn = point.spawn, .point = id, .turn = slot.turns});
             slot.monster = *monster;
+            ++slot.turns;
         }
         if (!(slot == was)) *points.GetMut<MonsterSlot>(id) = slot;
     }
@@ -141,8 +147,15 @@ struct PointFields final {
 
 std::uint32_t ReadSpawn(const std::string& id, const std::string& at, const SceneTables& tables) {
     const auto spawn = std::find_if(tables.monsterSpawns.begin(), tables.monsterSpawns.end(), [&](const MonsterSpawn& one) { return one.id == id; });
-    if (spawn == tables.monsterSpawns.end()) throw std::runtime_error(at + " '" + id + "' is not in spawns/spawns.json");
+    if (spawn == tables.monsterSpawns.end()) RefuseName(tables.unreadSpawns, id, at + " '" + id + "' is not in spawns/spawns.json");
     return static_cast<std::uint32_t>(spawn - tables.monsterSpawns.begin());
+}
+
+// What dies again and again and never goes would pile up without end.
+std::optional<std::string> LootThatStays(const PointFields& read, const SceneTables& tables) {
+    const MonsterSpawn& spawn = tables.monsterSpawns[read.spawn];
+    if (!read.respawn || !spawn.loot || spawn.loot->seconds) return std::nullopt;
+    return "respawn, and spawn '" + spawn.id + "' has loot without seconds: what it leaves would never go";
 }
 
 const FieldTable<PointFields>& PointTable() {
@@ -150,7 +163,11 @@ const FieldTable<PointFields>& PointTable() {
                                                      .Position("at", &PointFields::at, {"位置", "Position"})
                                                      .Angle("yaw", &PointFields::yaw, {"向き", "Direction"}, {.initial = 0.0})
                                                      .Reference("spawn", &PointFields::spawn, {"モンスターの種類", "Monster"}, MonsterSpawnList(), &ReadSpawn)
-                                                     .Group("respawn", &PointFields::respawn, {"再出現", "Respawn"}, RespawnTable());
+                                                     .Group("respawn", &PointFields::respawn, {"再出現", "Respawn"}, RespawnTable())
+                                                     .Rule("respawn",
+                                                           {"このモンスターのドロップには消えるまでの時間がないので、再出現できません",
+                                                            "This monster's loot has no time to go, so it cannot come again"},
+                                                           &LootThatStays);
     return table;
 }
 
@@ -161,10 +178,18 @@ std::optional<SceneData> ReadMonsterPoint(const Json::ObjectView& data, const Sc
         // With what comes, not only its place in the table: two ends whose entries of one id differ differ in the scene.
         const MonsterSpawn& spawn = tables.monsterSpawns[point.spawn];
         K::Hasher h;
-        HashValue(h, std::string("gyo.object_fps_pvp.monster_point/1"));
+        HashValue(h, std::string("gyo.object_fps_pvp.monster_point/2"));
         HashValue(h, point);
         HashValue(h, spawn.id);
         HashValue(h, spawn.character);
+        HashValue(h, static_cast<std::uint8_t>(spawn.loot ? 1 : 0));
+        if (spawn.loot) {
+            // The table by its id: what is in it is in the rules' digest.
+            HashValue(h, tables.loot[spawn.loot->table].id);
+            HashValue(h, static_cast<std::uint8_t>(spawn.loot->to));
+            HashValue(h, static_cast<std::uint8_t>(spawn.loot->seconds ? 1 : 0));
+            if (spawn.loot->seconds) HashValue(h, *spawn.loot->seconds);
+        }
         return SceneData{Digest64(h), [point](K::World& world, const K::EntityId entity) {
                              world.Insert(entity, point);
                              world.Insert(entity, MonsterSlot{});
