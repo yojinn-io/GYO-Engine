@@ -191,6 +191,35 @@ python3 docs/architecture/target/v2/scripts/asset_number_audit.py check <新檔�
 - 三個共用動作檔：最多差 0.003 mm、0.0006 度（`UAL1` 的 `Death01`）。倍率是 1，18 個命中形狀最多差 0.006 mm。
 - `hitbox.json` 換算後要寫 5 位小數：最多差 0.006 mm。寫 4 位會差到 0.064 mm，超過 `AnimationBaselineTests` 的容許。
 
+通過的就是下面這 24 個檔（把它們放在同一個資料夾重跑 `check`，全部 OK 之後記的）。雜湊不同就不是驗過的檔，要重驗。正面照 A（Blender 的 −Y）。
+
+| 檔（`assets/object_fps_pvp/` 之下） | sha256 前 12 碼 |
+|---|---|
+| `animations/ual_mannequin/UAL1_Standard.fbx` | `6c6cf32ebfda` |
+| `animations/ual_mannequin/UAL2_Standard.fbx` | `912ae7995b82` |
+| `characters/player/animations/boxing_guard.fbx` | `eafeb84f55ef` |
+| `characters/player/arms/models/Arms.fbx` | `38df6c5093ae` |
+| `characters/player/arms/models/Punch_Arms_FPS.fbx` | `f68b0c4e7136` |
+| `characters/player/models/Player_V20.fbx` | `e36428935a67` |
+| `weapons/fists/viewmodel/animations/Punch_Attack_Left.fbx` | `3688b9e13d28` |
+| `weapons/fists/viewmodel/animations/Punch_Attack_Right.fbx` | `84d406d44b64` |
+| `weapons/fists/viewmodel/animations/Punch_Idle.fbx` | `bc67d29a1a20` |
+| `weapons/nailer_v2/viewmodel/animations/Nailer_FPS_Draw.fbx` | `eb22f7ca4f67` |
+| `weapons/nailer_v2/viewmodel/animations/Nailer_FPS_Hide.fbx` | `affc2ac9aef3` |
+| `weapons/nailer_v2/viewmodel/animations/Nailer_FPS_Idle.fbx` | `2567072fb42f` |
+| `weapons/nailer_v2/viewmodel/animations/Nailer_FPS_Reload.fbx` | `71d572c10a99` |
+| `weapons/nailer_v2/viewmodel/animations/Nailer_FPS_Shoot.fbx` | `ad8ac0258949` |
+| `weapons/nailer_v2/viewmodel/models/Nailer_FPS.fbx` | `427edd294803` |
+| `weapons/nailer_v2/world/models/Nailer_TPS.fbx` | `a85e82135bca` |
+| `weapons/patchwood_ak/viewmodel/animations/Patchwood_AK_Charge.fbx` | `89cd0a6491d6` |
+| `weapons/patchwood_ak/viewmodel/animations/Patchwood_AK_Draw.fbx` | `600f55d2e53d` |
+| `weapons/patchwood_ak/viewmodel/animations/Patchwood_AK_Hide.fbx` | `cc02a567dbf8` |
+| `weapons/patchwood_ak/viewmodel/animations/Patchwood_AK_Idle.fbx` | `56c1fdd91083` |
+| `weapons/patchwood_ak/viewmodel/animations/Patchwood_AK_Reload.fbx` | `47114ace3a04` |
+| `weapons/patchwood_ak/viewmodel/animations/Patchwood_AK_Shoot.fbx` | `a85d6fc20705` |
+| `weapons/patchwood_ak/viewmodel/models/Patchwood_AK_FPS.fbx` | `609729f6326a` |
+| `weapons/patchwood_ak/world/models/Patchwood_AK_TPS.fbx` | `98f11992c4df` |
+
 **它看不到的**：握得好不好看、臉有沒有跑掉。這要看產線卡附的前後對照圖，再進遊戲看。
 
 握把改對準掌心之後，槍在手上的位置**會看得出不同**：AK 往右 4.9、往上 4.3、往前 4.9 cm；Nailer 往左 0.5、往上 2.6、往前 1.0 cm。
