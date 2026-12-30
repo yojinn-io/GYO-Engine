@@ -470,6 +470,15 @@ TEST_CASE("PvP sky course: the shipped black hole grows from the start until it 
     }
 }
 
+TEST_CASE("PvP sky course: a team's next leg waits for what is carried through the end of every shipped sky, and 15 s more to load") {
+    std::string error;
+    const auto match = object_fps_pvp::world::ReadMatchConfig(PVP_CONTENT_ROOT, error);
+    REQUIRE_MESSAGE(match.has_value(), error);
+    for (const Sky& sky : ShippedSkies()) {
+        if (sky.afterLimit) CHECK_MESSAGE(match->handInTimeoutSeconds >= 15.0 + sky.afterLimit->seconds, "[pvp-eyes-hand-in] " << sky.id << ": " << match->handInTimeoutSeconds);
+    }
+}
+
 TEST_CASE("PvP sky course: the shipped eyes: the first about 12 s before the limit, all of them at the viewer only after it, and shut in the end") {
     const std::vector<Sky> skies = ShippedSkies();
     const auto sky = std::ranges::find(skies, "kiriyu_black_hole", &Sky::id);
@@ -481,11 +490,6 @@ TEST_CASE("PvP sky course: the shipped eyes: the first about 12 s before the lim
         REQUIRE(found != numbers.end());
         return found->values.at(0);
     };
-    // A team's next leg may take what is carried: its Match waits while this is seen, and as long as before it was there.
-    std::string error;
-    const auto match = object_fps_pvp::world::ReadMatchConfig(PVP_CONTENT_ROOT, error);
-    REQUIRE_MESSAGE(match.has_value(), error);
-    CHECK_MESSAGE(match->handInTimeoutSeconds >= 15.0 + sky->afterLimit->seconds, "[pvp-eyes-hand-in] " << match->handInTimeoutSeconds);
     CHECK_MESSAGE(at("eyes", 0.0F, std::nullopt) == 0.0, "[pvp-eyes-clock] a round without a limit has none");
     for (const double limit : {900.0, 120.0, 30.0}) {
         CAPTURE(limit);

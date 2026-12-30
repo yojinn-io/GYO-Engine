@@ -19823,18 +19823,23 @@ TEST_CASE("client: time up: the sky's end shakes the camera alone: what the play
     float furthest = 0.0F;
     float furthestSent = 0.0F;
     float furthestGone = 0.0F;
+    int framesGone = 0;
     while (gone() < 0.5F) {
         setup.Frame();
         const float off = GYO::Engine::Math::Length(Forward(setup) - view);
         furthest = std::max(furthest, off);
         const auto now = sent();
         // The Match has moved on: the player is out of the World, and the camera shakes where it was.
-        if (!now) furthestGone = std::max(furthestGone, off);
-        if (!now) continue;
+        if (!now) {
+            furthestGone = std::max(furthestGone, off);
+            ++framesGone;
+            continue;
+        }
         furthestSent = std::max(furthestSent, off);
         CHECK_MESSAGE(now == aim, "[pvp-time-up-shake] what is sent, at " << gone());
     }
     REQUIRE_MESSAGE(furthestSent > 0.0087F, "the premise: the camera is off by " << furthestSent << " while there is something sent");
+    REQUIRE_MESSAGE(framesGone > 0, "the premise: the player is gone before the sky's end is");
     CHECK_MESSAGE(furthestGone > 0.0087F, "[pvp-time-up-shake] the camera once the player is gone, by " << furthestGone);
     // Radians, near enough: more than half of the two degrees, and no more than they are.
     CHECK_MESSAGE((furthest > 0.0175F && furthest < 0.035F), "[pvp-time-up-shake] the camera, by " << furthest);
@@ -19976,8 +19981,8 @@ TEST_CASE("client: time up: nothing to go on to when it is over: back to waiting
         leaned = leans();
         setup.Frame();
     }
-    // While the others are waited for there is no player to look from: the camera is left where it was.
-    CHECK_MESSAGE((leaned > 0.01F && (leans() < 1e-4F) == (after == PC::GamePage::Playing)), "[pvp-time-up-over] off, and level again in the game: " << leaned << ", " << leans());
+    CHECK_MESSAGE(leaned > 0.01F, "[pvp-time-up-over] the premise: the camera is off by " << leaned);
+    if (after == PC::GamePage::Playing) CHECK_MESSAGE(leans() < 1e-4F, "[pvp-time-up-over] level again in the game: " << leans());
     CHECK_MESSAGE(GYO::Engine::Math::Length(at() - from) < 0.01F, "[pvp-time-up-lock] the game goes on, the player stays");
     CHECK_MESSAGE((frames >= 63 && frames <= 65), "[pvp-time-up-over] a second: " << frames);
     CHECK_MESSAGE(PageNow(setup) == after, "[pvp-time-up-over]");

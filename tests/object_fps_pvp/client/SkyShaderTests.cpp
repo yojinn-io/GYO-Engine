@@ -479,8 +479,6 @@ TEST_CASE("sky shader: the eyes are in the hole and nowhere else, none before th
     const double all = shipped.sky.afterLimit->seconds;
     for (const double limit : {900.0, 120.0}) {
         for (const double seconds : {-20.0, -14.0, -8.0, -3.0, 0.0, 3.5, all - 0.5, all - 0.05}) {
-            // After the limit it is no longer of any account how long the round was.
-            if (limit == 120.0 && seconds > 0.0) continue;
             CAPTURE(limit);
             CAPTURE(seconds);
             const Moment now(shipped, seconds, limit);
@@ -498,7 +496,7 @@ TEST_CASE("sky shader: the eyes are in the hole and nowhere else, none before th
             CHECK_MESSAGE(outside == 0, "[pvp-eyes-in-hole] " << outside << " places outside it");
             if (seconds < -13.0) CHECK_MESSAGE(seen == 0, "[pvp-eyes-in-hole] " << seen << " places before the first");
             if (seconds > all - 0.1) {
-                for (const auto& square : with) CHECK_MESSAGE(Most(square) == 0.0F, "[pvp-eyes-shut] all black at the end: " << Most(square));
+                for (const auto& square : with) CHECK_MESSAGE(Whitest(square) == 0, "[pvp-eyes-shut] all black at the end: " << Whitest(square));
             }
             if (limit == 900.0 && seconds > -13.0 && seconds < all - 0.1) CHECK_MESSAGE(seen > (seconds < -4.0 ? 100U : 2000U), "[pvp-eyes-seen] in " << seen << " places");
         }
@@ -582,7 +580,8 @@ TEST_CASE("sky shader: each eye opens in its turn, the first about 11 seconds be
                 const bool reached = std::any_of(eyes.begin(), eyes.end(), [&](const Eye& other) {
                     return now.Opening(other) > 0.0 && Between(eye.way, other.way) < 2.4 * other.size + eye.size;
                 });
-                if (open ? ++looked[n] > 2 : reached || (!early && !outside)) continue;
+                if (!open && (reached || (!early && !outside))) continue;
+                if (open && ++looked[n] > 2) continue;
                 there.push_back(open);
                 views.push_back({eye.way, 0.6 * eye.size});
                 if (!open) (early ? beforeTurn : beforeEdge) += 1;
@@ -694,18 +693,24 @@ TEST_CASE("sky shader: at the end the eyes shake, their red, green and blue apar
     CHECK_MESSAGE((colour(still, 0).light > 100.0 && colour(still, 1).light < 0.01 * colour(still, 0).light && colour(still, 2).light < 0.01 * colour(still, 0).light), "[pvp-eyes-red] red alone before it");
     CHECK_MESSAGE(still == at(all - 3.6), "[pvp-eyes-still] a second before it");
     const Squares shaken = at(all - 1.2);
-    CHECK_MESSAGE(shaken != at(all - 1.3), "[pvp-eyes-shake]");
+    // A twentieth of a second later, as far apart as before: only the places have jumped.
+    std::vector<present::SkyNumbers> later = Moment(shipped, all - 1.15, 900.0).numbers;
+    std::ranges::find(later, "eyes_shake", &present::SkyNumbers::name)->values = {Moment(shipped, all - 1.2, 900.0).Number("eyes_shake")};
+    const Squares next = shipped.Draw(views, shipped.With(later, report), kPixels);
+    std::size_t jumped = 0;
+    for (std::size_t n = 0; n < next.size(); ++n) jumped += std::abs(colour({next[n]}, 2).aside - colour({shaken[n]}, 2).aside) > 0.004 ? 1 : 0;
+    CHECK_MESSAGE(jumped * 2 > next.size(), "[pvp-eyes-shake] " << jumped << " of " << next.size());
     const std::array<Colour, 3> apart{colour(shaken, 0), colour(shaken, 1), colour(shaken, 2)};
     CHECK_MESSAGE((apart[1].light > 0.3 * apart[0].light && apart[2].light > 0.3 * apart[0].light), "[pvp-eyes-apart] " << apart[0].light << ", " << apart[1].light << ", " << apart[2].light);
     CHECK_MESSAGE((apart[0].aside + 0.02 < apart[2].aside && apart[2].aside + 0.02 < apart[1].aside), "[pvp-eyes-apart] " << apart[0].aside << ", " << apart[2].aside << ", " << apart[1].aside);
     CHECK_MESSAGE(at(all - 0.98) == at(all - 0.87), "[pvp-eyes-still] as it is over");
     // The places jump 20 times a second; the light of all of it, as bright as it is seen, does not: it goes up once, as green
-    // and blue come.
+    // and blue come, and not at once.
     double before = 0.0;
     for (double seconds = all - 3.5; seconds < all - 0.9; seconds += 0.05) {
         const Squares now = at(seconds);
         const double light = 0.2126 * colour(now, 0).light + 0.7152 * colour(now, 1).light + 0.0722 * colour(now, 2).light;
-        if (before > 0.0) CHECK_MESSAGE((light / before > 0.9 && (seconds < all - 2.0 || light / before < 1.1)), "[pvp-eyes-flicker] " << light / before << " at " << seconds);
+        if (before > 0.0) CHECK_MESSAGE((light / before > 0.9 && light / before < 1.1), "[pvp-eyes-flicker] " << light / before << " at " << seconds);
         before = light;
     }
 }
