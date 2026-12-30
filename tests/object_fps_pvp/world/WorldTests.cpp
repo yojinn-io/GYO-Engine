@@ -91,7 +91,7 @@ TEST_CASE("world: a held input keeps the holds and drops every press; the input'
     }
     REQUIRE(options != nullptr);
     PW::PlayerInput every = Input(0.5F, -0.25F, 1.0F, 0.125F);
-    for (const PW::PressKey key : {PW::kPressJump, PW::kPressFire, PW::kPressReload, PW::kPressInteract, PW::kPressPickUp, PW::kPressStopSearch}) every.Press(key, true);
+    for (const PW::PressKey key : {PW::kPressJump, PW::kPressFire, PW::kPressReload, PW::kPressInteract, PW::kPressPickUp, PW::kPressStopSearch, PW::kPressQuickUse}) every.Press(key, true);
     for (const PW::HoldKey key : {PW::kHoldCrouch, PW::kHoldReady, PW::kHoldFire}) every.Hold(key, true);
     every.select = 2;
     PW::PlayerInput held = every;
@@ -109,7 +109,7 @@ TEST_CASE("world: a held input keeps the holds and drops every press; the input'
     PW::PlayerInput read;
     REQUIRE(options->codec.decode(reader, read));
     CHECK_MESSAGE(read == every, "[pvp-input-codec] the codec reads back every key");
-    CHECK(options->codec.version == 5);
+    CHECK(options->codec.version == 6);
 }
 
 namespace {
