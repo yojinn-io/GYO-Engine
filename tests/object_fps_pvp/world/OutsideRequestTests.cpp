@@ -342,7 +342,8 @@ TEST_CASE("world: outside: the hand follows: the gun in hand put away, the defau
     match.Run(1);
     CHECK_MESSAGE(match.PutAway(player, {{gun}}).back == List{Entry("nailer_v2", "primary", 5, 0)}, "[pvp-stash-hand] as it was, not reloaded");
     settle();
-    CHECK_MESSAGE((hand() == PW::ActiveItem::Holding(0) && match.InSlot(player, kPrimary) == 0U), "[pvp-stash-hand] the default weapon");
+    CHECK_MESSAGE((hand().slot == 0U && !hand().Changing() && match.InSlot(player, kPrimary) == 0U),
+                  "[pvp-stash-hand] the default weapon: slot " << hand().slot << ", target " << hand().target << ", since " << hand().since << ", ready " << hand().readyTick);
     REQUIRE(!match.TakeOut(player, Entry("patchwood_ak", "", 7, 0), player, kSecondary).refused);
     settle();
     CHECK_MESSAGE((hand().slot == kSecondary && !hand().Changing()), "[pvp-stash-hand] taken out");

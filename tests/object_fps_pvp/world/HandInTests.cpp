@@ -1589,7 +1589,7 @@ TEST_CASE("world: next leg: a request carried out on the leg before has its answ
     session.Match().ResourceMut<PW::ItemInbox>()->Put(again);
     session.Frames(10);
     REQUIRE(session.Match().Resource<PW::ItemInbox>()->Empty());
-    CHECK_MESSAGE(PW::CarriedOf(session.Match(), PlayerOf(session.Match(), 2)) == std::vector<PW::CarriedItem>{{"nail_ammo", "pocket_1", 0, 60}}, "[pvp-stash-next-leg] 60 still, not a round more");
+    CHECK_MESSAGE((PW::CarriedOf(session.Match(), PlayerOf(session.Match(), 2)) == std::vector<PW::CarriedItem>{{"nail_ammo", "pocket_1", 0, 60}}), "[pvp-stash-next-leg] 60 still, not a round more");
 }
 
 // Also where the next leg takes nothing of what is carried, and for whoever's game is over.
