@@ -445,6 +445,7 @@ Engine 機制
 | 怪物的代號換成正式名字：`hooded_spirit`→`hooded_wraith`、`inn_keeper`→`doll_matriarch`（一個只改名的 PR） | `v8-product-pvp-monster-names` | Boss 第 2 個 PR 與怪物行為 1a、1b 都合併後 |
 | `character.json` 加顯示用的名字（日文、英文），編輯器的角色頁與「モンスター」頁用它 | 同上 | 工具「資料」第 2 步的角色頁動工時 |
 | Boss（大雛御前）換成模型：`moves`、`exposes`、`solid_part` 對到骨頭 | 同上；有模型的怪物宣告第 4.3 節 | 有模型的怪物第 4 個 PR 合併、使用者打過方塊版 Boss 後 |
+| 編輯器導入角色模型時，由模型的高度帶出 `body.height` 的起始值，並把模型和碰撞膠囊疊在一起給人看 | `v8-arch-gyo2-asset-real-size`（模型照真實大小畫，不再跟著 `body.height` 放大） | 工具「資料」第 2 步的角色頁，或第 3 步素材匯入，先動工的那一個 |
 
 ### 觀察中（發生了才做，`leftovers` 讀不到）
 
