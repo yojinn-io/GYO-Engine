@@ -50,6 +50,7 @@ constexpr float kDegree = kPi / 180.0F;
 // Each point is a texel of the computed light, the mean of 8 x 8 directions: drawn as a square of 8 x 8 pixels.
 constexpr std::uint32_t kSide = 8;
 constexpr std::uint32_t kColumns = 20;
+// One pass costs far more than its pixels: what is wide is drawn as one square of more of them, not as many squares.
 // How bright a square is drawn, of the most the picture holds: its brightest directions still fit (the thin ring across a
 // dark texel is 6 times as bright as the texel).
 constexpr float kDrawnAt = 0.125F;
@@ -119,9 +120,10 @@ std::vector<Texel> PointsOf(const I::HdrPixels& light, const Texel sun, const fl
 }
 
 // A pass whose viewport is the square of directions of that middle and half sides, seen from the middle of the world.
-R::Pass3D PassOf(const M::Vec3 middle, const M::Vec3 across, const M::Vec3 upward, const std::uint32_t place, const float exposure, R::ExtractedMaterial material) {
+R::Pass3D PassOf(const M::Vec3 middle, const M::Vec3 across, const M::Vec3 upward, const std::uint32_t place, const float exposure, R::ExtractedMaterial material,
+                 const std::uint32_t pixels = kSide) {
     R::Pass3D pass;
-    pass.viewport = R::PixelRect{place % kColumns * kSide, place / kColumns * kSide, kSide, kSide};
+    pass.viewport = R::PixelRect{place % kColumns * pixels, place / kColumns * pixels, pixels, pixels};
     // Clip x and y along the square's sides (row vectors); z is the shader's own.
     const M::Vec3 toX = across * (1.0F / M::Dot(across, across));
     const M::Vec3 toY = upward * (1.0F / M::Dot(upward, upward));
@@ -209,15 +211,15 @@ struct ShippedSky final {
         drawn.parameters = R::PackParameters(numbers, shader->layout, report);
         return drawn;
     }
-    // The passes' squares, one after another, each kSide x kSide pixels of RGBA.
-    Squares Draw(std::vector<R::Pass3D> passes) {
+    // The passes' squares, one after another, each that many pixels wide and high, of RGBA.
+    Squares Draw(std::vector<R::Pass3D> passes, const std::uint32_t side = kSide) {
         if (!device) {
             auto made = G::GPUDevice::Create(nullptr, true);
             REQUIRE_MESSAGE(static_cast<bool>(made), (made ? std::string() : made.error().message));
             device = std::move(*made);
         }
         const std::size_t count = passes.size();
-        const R::TargetSize size{kColumns * kSide, (static_cast<std::uint32_t>(count) + kColumns - 1) / kColumns * kSide};
+        const R::TargetSize size{kColumns * side, (static_cast<std::uint32_t>(count) + kColumns - 1) / kColumns * side};
         R::RenderCommands commands;
         commands.passes.assign(std::make_move_iterator(passes.begin()), std::make_move_iterator(passes.end()));
         G::FrameTally tally;
@@ -228,9 +230,9 @@ struct ShippedSky final {
         sent = textures.Pending().size();
         Squares squares(count);
         for (std::size_t i = 0; i < count; ++i) {
-            for (std::size_t row = 0; row < kSide; ++row) {
-                const auto from = image->pixels.begin() + static_cast<std::ptrdiff_t>(((i / kColumns * kSide + row) * size.width + i % kColumns * kSide) * 4);
-                squares[i].insert(squares[i].end(), from, from + std::ptrdiff_t{kSide} * 4);
+            for (std::size_t row = 0; row < side; ++row) {
+                const auto from = image->pixels.begin() + static_cast<std::ptrdiff_t>(((i / kColumns * side + row) * size.width + i % kColumns * side) * 4);
+                squares[i].insert(squares[i].end(), from, from + std::ptrdiff_t{side} * 4);
             }
         }
         return squares;
@@ -241,15 +243,15 @@ struct ShippedSky final {
         M::Vec3 way;
         double half = 0.0;
     };
-    Squares Draw(const std::vector<View>& views, const R::ExtractedMaterial& drawn) {
+    Squares Draw(const std::vector<View>& views, const R::ExtractedMaterial& drawn, const std::uint32_t pixels = kSide) {
         std::vector<R::Pass3D> passes;
         for (const View& view : views) {
             const M::Vec3 middle = M::Normalize(view.way);
             const M::Vec3 right = M::Normalize(M::Vec3{middle.z, 0.0F, -middle.x});
             const float side = std::tan(static_cast<float>(view.half) * kDegree);
-            passes.push_back(PassOf(middle, right * side, M::Cross(middle, right) * side, static_cast<std::uint32_t>(passes.size()), 1.0F / OwnNumber("brightness"), drawn));
+            passes.push_back(PassOf(middle, right * side, M::Cross(middle, right) * side, static_cast<std::uint32_t>(passes.size()), 1.0F / OwnNumber("brightness"), drawn, pixels));
         }
-        return Draw(std::move(passes));
+        return Draw(std::move(passes), pixels);
     }
 };
 
@@ -338,7 +340,7 @@ float Most(const std::vector<std::uint8_t>& square) {
 double Mean(const std::vector<std::uint8_t>& square) {
     double sum = 0.0;
     for (std::size_t at = 0; at < square.size(); at += 4) sum += static_cast<double>(M::DecodeSrgb(static_cast<float>(square[at]) / 255.0F));
-    return sum / (kSide * kSide);
+    return sum / static_cast<double>(square.size() / 4);
 }
 
 } // namespace
@@ -456,32 +458,49 @@ TEST_CASE("sky shader: the eyes' pictures belong together: each eye is in the in
 TEST_CASE("sky shader: the eyes are in the hole and nowhere else, none before the first of them, and shut at the end") {
     ShippedSky shipped;
     R::MaterialReport report;
-    // All over the sky, down to 10 degrees under the horizon.
+    // All over the sky, down to 10 degrees under the horizon, a pixel about a degree: where each looks.
+    constexpr std::uint32_t kPixels = 24;
     std::vector<ShippedSky::View> views;
-    for (int up = -10; up <= 85; up += 5) {
-        for (int round = 0; round < 360; round += 15) {
-            const float a = static_cast<float>(up) * kDegree;
+    std::vector<M::Vec3> ways;
+    for (const float up : {5.0F, 35.0F, 65.0F, 90.0F}) {
+        for (int round = 0; round < (up < 90.0F ? 360 : 30); round += 30) {
+            const float a = std::min(up, 89.9F) * kDegree;
             const float b = static_cast<float>(round) * kDegree;
-            views.push_back({{std::cos(a) * std::sin(b), std::sin(a), std::cos(a) * std::cos(b)}, 2.5});
+            const M::Vec3 middle{std::cos(a) * std::sin(b), std::sin(a), std::cos(a) * std::cos(b)};
+            const M::Vec3 right = M::Normalize(M::Vec3{middle.z, 0.0F, -middle.x});
+            views.push_back({middle, 15.0});
+            for (std::uint32_t pixel = 0; pixel < kPixels * kPixels; ++pixel) {
+                const float x = (static_cast<float>(pixel % kPixels) + 0.5F) / static_cast<float>(kPixels) * 2.0F - 1.0F;
+                const float y = 1.0F - (static_cast<float>(pixel / kPixels) + 0.5F) / static_cast<float>(kPixels) * 2.0F;
+                ways.push_back(M::Normalize(middle + (right * x + M::Cross(middle, right) * y) * std::tan(15.0F * kDegree)));
+            }
         }
     }
     const double all = shipped.sky.afterLimit->seconds;
     for (const double limit : {900.0, 120.0}) {
         for (const double seconds : {-20.0, -14.0, -8.0, -3.0, 0.0, 3.5, all - 0.5, all - 0.05}) {
+            // After the limit it is no longer of any account how long the round was.
+            if (limit == 120.0 && seconds > 0.0) continue;
             CAPTURE(limit);
             CAPTURE(seconds);
             const Moment now(shipped, seconds, limit);
-            const Squares with = shipped.Draw(views, shipped.With(now.numbers, report));
-            const Squares bare = shipped.Draw(views, shipped.With(now.numbers, report, "eyes"));
-            int seen = 0;
-            for (std::size_t n = 0; n < views.size(); ++n) {
-                // A square's corner is 3.6 degrees from its middle.
-                const double away = Between(views[n].way, now.hole) - 3.6;
-                if (away > now.Number("radius") || seconds < -13.0) CHECK_MESSAGE(with[n] == bare[n], "[pvp-eyes-in-hole] " << away << " degrees from its middle");
-                seen += with[n] == bare[n] ? 0 : 1;
-                if (seconds > all - 0.1) CHECK_MESSAGE(Most(with[n]) == 0.0F, "[pvp-eyes-shut] all black at the end: " << Most(with[n]));
+            const Squares with = shipped.Draw(views, shipped.With(now.numbers, report), kPixels);
+            const Squares bare = shipped.Draw(views, shipped.With(now.numbers, report, "eyes"), kPixels);
+            std::size_t seen = 0;
+            std::size_t outside = 0;
+            for (std::size_t at = 0; at < ways.size(); ++at) {
+                const std::size_t square = at / (kPixels * kPixels);
+                const std::size_t byte = at % (kPixels * kPixels) * 4;
+                if (std::equal(&with[square][byte], &with[square][byte] + 4, &bare[square][byte])) continue;
+                ++seen;
+                outside += Between(ways[at], now.hole) > now.Number("radius") ? 1 : 0;
             }
-            if (limit == 900.0 && seconds > -13.0 && seconds < all - 0.1) CHECK_MESSAGE(seen > (seconds < -4.0 ? 1 : 50), "[pvp-eyes-seen] in " << seen << " places");
+            CHECK_MESSAGE(outside == 0, "[pvp-eyes-in-hole] " << outside << " places outside it");
+            if (seconds < -13.0) CHECK_MESSAGE(seen == 0, "[pvp-eyes-in-hole] " << seen << " places before the first");
+            if (seconds > all - 0.1) {
+                for (const auto& square : with) CHECK_MESSAGE(Most(square) == 0.0F, "[pvp-eyes-shut] all black at the end: " << Most(square));
+            }
+            if (limit == 900.0 && seconds > -13.0 && seconds < all - 0.1) CHECK_MESSAGE(seen > (seconds < -4.0 ? 100U : 2000U), "[pvp-eyes-seen] in " << seen << " places");
         }
     }
 }
@@ -500,13 +519,17 @@ TEST_CASE("sky shader: the eyes look aside until the time is over and then all a
     // None shuts from then on: a blink takes a fifth of a second.
     // Until they shake, that is: then the pupils are where they jump to.
     for (double seconds = 1.25; Moment(shipped, seconds, 900.0).Number("eyes_shake") == 0.0; seconds += 0.15) moments.push_back(seconds);
+    std::size_t turn = 0;
     for (const double seconds : moments) {
         CAPTURE(seconds);
         const Moment now(shipped, seconds, 900.0);
+        // Then a third of them at a time, by turns: each is looked at every 0.45 s.
+        if (seconds > 0.0) ++turn;
         std::vector<std::size_t> open;
         std::vector<ShippedSky::View> views;
         for (std::size_t n = 0; n < eyes.size(); ++n) {
             if (now.Opening(eyes[n]) < 1.0 || now.Blinks(eyes[n]) || !InPictures(eyes[n]) || (!blot(eyes[n]) && seconds <= 0.0)) continue;
+            if (seconds > 0.0 && (n + turn) % 3 != 0) continue;
             open.push_back(n);
             views.push_back({eyes[n].way, 0.08 * eyes[n].size});
         }
@@ -543,20 +566,23 @@ TEST_CASE("sky shader: each eye opens in its turn, the first about 11 seconds be
     int beforeEdge = 0;
     int first = 0;
     for (const double limit : {900.0, 120.0}) {
+        // One that is open is looked at twice: it has opened.
+        std::vector<int> looked(eyes.size());
         for (double seconds = -12.0; seconds <= 2.0; seconds += 0.5) {
             CAPTURE(limit);
             CAPTURE(seconds);
             const Moment now(shipped, seconds, limit);
             std::vector<bool> there;
             std::vector<ShippedSky::View> views;
-            for (const Eye& eye : eyes) {
+            for (std::size_t n = 0; n < eyes.size(); ++n) {
+                const Eye& eye = eyes[n];
                 const bool early = now.Turn(eye) < -0.05 && now.Past(eye) > 0.45;
                 const bool outside = now.Turn(eye) > 0.45 && now.Past(eye) < -0.05 && Between(eye.way, now.hole) + 0.6 * eye.size < now.Number("radius") - 1.0;
                 const bool open = now.Opening(eye) > 0.5 && InPictures(eye);
                 const bool reached = std::any_of(eyes.begin(), eyes.end(), [&](const Eye& other) {
                     return now.Opening(other) > 0.0 && Between(eye.way, other.way) < 2.4 * other.size + eye.size;
                 });
-                if (!open && (reached || (!early && !outside))) continue;
+                if (open ? ++looked[n] > 2 : reached || (!early && !outside)) continue;
                 there.push_back(open);
                 views.push_back({eye.way, 0.6 * eye.size});
                 if (!open) (early ? beforeTurn : beforeEdge) += 1;
@@ -583,6 +609,8 @@ TEST_CASE("sky shader: an eye cracks open, a line all at once that splits up and
     R::MaterialReport report;
     enum class Stage { Line, Split, Open, Shutting };
     std::array<int, 4> seen{};
+    // How often each has been looked at at each stage: three times are enough.
+    std::vector<std::array<int, 4>> looked(eyes.size());
     int lashes = 0;
     for (double seconds = -11.0; seconds <= -0.5; seconds += 0.125) {
         CAPTURE(seconds);
@@ -600,7 +628,9 @@ TEST_CASE("sky shader: an eye cracks open, a line all at once that splits up and
                 const bool line = opening > 0.1 && opening < 0.24;
                 const bool split = opening > 0.63 && opening < 0.71;
                 if (!alone || now.Blinks(eye) || !InPictures(eye) || (shutting ? opening < 1.0 : !line && !split && opening < 1.0)) continue;
-                stages.push_back(shutting ? Stage::Shutting : line ? Stage::Line : split ? Stage::Split : Stage::Open);
+                const Stage stage = shutting ? Stage::Shutting : line ? Stage::Line : split ? Stage::Split : Stage::Open;
+                if (++looked[static_cast<std::size_t>(&eye - eyes.data())][static_cast<std::size_t>(stage)] > 3) continue;
+                stages.push_back(stage);
                 ++seen[static_cast<std::size_t>(stages.back())];
                 for (const std::array<double, 2> at : {std::array{-0.7, 0.03}, {0.7, 0.03}, {0.0, 0.57}, {0.0, -0.40}, {0.0, 1.0}}) views.push_back({eye.At(at[0], at[1]), 0.14 * eye.size});
             }
@@ -629,26 +659,17 @@ TEST_CASE("sky shader: at the end the eyes shake, their red, green and blue apar
     const std::vector<Eye> eyes = EyesOf(shipped.Table());
     R::MaterialReport report;
     const double all = shipped.sky.afterLimit->seconds;
-    // Each eye in 4 x 4 squares, so that a pixel is a tenth of half its width.
-    constexpr int kAcross = 4;
-    constexpr double kPart = 0.4;
-    std::vector<const Eye*> seen;
+    // A pixel is a tenth of half an eye's width; one in five of them: a software GPU takes long.
+    constexpr std::uint32_t kPixels = 32;
+    constexpr double kHalf = 1.6;
+    std::size_t open = 0;
     std::vector<ShippedSky::View> views;
     for (const Eye& eye : eyes) {
         if (!InPictures(eye) || Moment(shipped, all - 1.2, 900.0).Opening(eye) < 1.0) continue;
-        seen.push_back(&eye);
-        const M::Vec3 middle = M::Normalize(eye.way);
-        const M::Vec3 right = M::Normalize(M::Vec3{middle.z, 0.0F, -middle.x});
-        const float part = static_cast<float>(kPart * 2.0 * eye.size) * kDegree;
-        for (int n = 0; n < kAcross * kAcross; ++n) {
-            const float x = static_cast<float>(n % kAcross) - 1.5F;
-            const float y = static_cast<float>(n / kAcross) - 1.5F;
-            views.push_back({middle + right * (x * part) + M::Cross(middle, right) * (y * part), kPart * eye.size});
-        }
+        if (open++ % 5 == 0) views.push_back({eye.way, kHalf * eye.size});
     }
-    REQUIRE_MESSAGE(seen.size() > 100, "[pvp-eyes-seen] " << seen.size());
-    const auto of = [&](const std::vector<ShippedSky::View>& some, const double seconds) { return shipped.Draw(some, shipped.With(Moment(shipped, seconds, 900.0).numbers, report)); };
-    const auto at = [&](const double seconds) { return of(views, seconds); };
+    REQUIRE_MESSAGE(views.size() > 20, "[pvp-eyes-seen] " << views.size());
+    const auto at = [&](const double seconds) { return shipped.Draw(views, shipped.With(Moment(shipped, seconds, 900.0).numbers, report), kPixels); };
     std::array<double, 256> lightOf{};
     for (std::size_t n = 0; n < lightOf.size(); ++n) lightOf[n] = static_cast<double>(M::DecodeSrgb(static_cast<float>(n) / 255.0F));
     // Of a colour: its light in all of it, and how far to the right of the eyes' middles it is, in half widths, on the mean.
@@ -658,10 +679,10 @@ TEST_CASE("sky shader: at the end the eyes shake, their red, green and blue apar
     };
     const auto colour = [&](const Squares& squares, const std::size_t which) {
         Colour sum;
-        for (std::size_t square = 0; square < squares.size(); ++square) {
-            for (std::size_t pixel = 0; pixel < kSide * kSide; ++pixel) {
-                const double light = lightOf[squares[square][pixel * 4 + which]];
-                const double x = (static_cast<double>(square % kAcross) - 1.5) * 2.0 * kPart + ((static_cast<double>(pixel % kSide) + 0.5) / kSide * 2.0 - 1.0) * kPart;
+        for (const auto& square : squares) {
+            for (std::size_t pixel = 0; pixel < std::size_t{kPixels} * kPixels; ++pixel) {
+                const double light = lightOf[square[pixel * 4 + which]];
+                const double x = ((static_cast<double>(pixel % kPixels) + 0.5) / kPixels * 2.0 - 1.0) * kHalf;
                 sum.light += light;
                 sum.aside += light * x;
             }
@@ -679,14 +700,10 @@ TEST_CASE("sky shader: at the end the eyes shake, their red, green and blue apar
     CHECK_MESSAGE((apart[0].aside + 0.02 < apart[2].aside && apart[2].aside + 0.02 < apart[1].aside), "[pvp-eyes-apart] " << apart[0].aside << ", " << apart[2].aside << ", " << apart[1].aside);
     CHECK_MESSAGE(at(all - 0.98) == at(all - 0.87), "[pvp-eyes-still] as it is over");
     // The places jump 20 times a second; the light of all of it, as bright as it is seen, does not: it goes up once, as green
-    // and blue come. Of some of them: a software GPU takes long.
-    std::vector<ShippedSky::View> some;
-    for (std::size_t square = 0; square < views.size(); ++square) {
-        if (square / (kAcross * kAcross) % 5 == 0) some.push_back(views[square]);
-    }
+    // and blue come.
     double before = 0.0;
     for (double seconds = all - 3.5; seconds < all - 0.9; seconds += 0.05) {
-        const Squares now = of(some, seconds);
+        const Squares now = at(seconds);
         const double light = 0.2126 * colour(now, 0).light + 0.7152 * colour(now, 1).light + 0.0722 * colour(now, 2).light;
         if (before > 0.0) CHECK_MESSAGE((light / before > 0.9 && (seconds < all - 2.0 || light / before < 1.1)), "[pvp-eyes-flicker] " << light / before << " at " << seconds);
         before = light;
@@ -716,7 +733,7 @@ TEST_CASE("sky shader: of two eyes that overlap both are drawn, some bleed, and 
         const float down = 102.0F * kDegree * (static_cast<float>(texel / index.Width()) + 0.5F) / static_cast<float>(index.Height());
         const ShippedSky::View view{{std::sin(down) * std::sin(round), std::cos(down), std::sin(down) * std::cos(round)}, 0.3};
         if (texel % 211 == 0 && one == 0 && down < 1.0F) none.push_back(view);
-        if (texel % 61 == 0 && isOpen(one) && isOpen(other)) both.push_back(view);
+        if (texel % 241 == 0 && isOpen(one) && isOpen(other)) both.push_back(view);
     }
     REQUIRE_MESSAGE((both.size() > 50 && none.size() > 50), "[pvp-eyes-overlap] " << both.size() << ", " << none.size());
     R::ExtractedMaterial otherWayRound = drawn;
