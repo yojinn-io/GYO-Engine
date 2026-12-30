@@ -1,5 +1,6 @@
 #include "object_fps_pvp/world/MonsterStrike.hpp"
 
+#include "object_fps_pvp/world/Effects.hpp"
 #include "object_fps_pvp/world/FinalStats.hpp"
 #include "object_fps_pvp/world/GameSystems.hpp"
 #include "object_fps_pvp/world/GroundItems.hpp"
@@ -156,7 +157,8 @@ namespace {
 
 using Strikers = K::Query<K::Read<MonsterAct>, K::Read<MonsterBody>, K::Read<MonsterHealth>, K::Read<CharacterKindId>>;
 // (A player SeatPlayers has not seated, without a PlayerMotion, is not in the match.)
-using Struck = K::Query<K::Read<PlayerBody>, K::Read<CharacterKindId>, K::Write<PlayerCombat>, K::Write<HitLog>, K::With<PlayerMotion>>;
+using Struck = K::Query<K::Read<PlayerBody>, K::Read<CharacterKindId>, K::Write<PlayerCombat>, K::Write<HitLog>, K::Write<BodyEffects>,
+                        K::With<PlayerMotion>>;
 
 // Whether an attack that strikes now meets a body, and no wall takes it: an arc's and a box's goes out from the
 // monster's eyes, a circle's comes from over its landing.
@@ -179,7 +181,8 @@ Base::Result<bool, P::Physics3dError> Meets(const Walls& walls, const Attacker& 
 
 // Each monster whose attack strikes in this step, by ascending id: every living player it reaches and no wall is
 // before (Meets) takes the damage, once, on the first part of its kind (an animation of a hit needs
-// one). Whether one player may hurt another does not matter here, only whether the stage hurts the players.
+// one), and, if that leaves it alive, the effects the attack gives. Whether one player may hurt another does not matter
+// here, only whether the stage hurts the players.
 K::SystemResult StrikePlayers(Strikers strikers, Struck players, Harm harm, Walls walls, K::Res<GameRules> rules, K::Res<WT::Tick> tick,
                               K::Res<WT::ActiveTime> time) {
     const std::uint64_t now = tick->value;
@@ -204,6 +207,8 @@ K::SystemResult StrikePlayers(Strikers strikers, Struck players, Harm harm, Wall
             GYO_ASSERT(part && "a kind has a part, one at least (sim::ParseHealth)");
             TakeHit(harm, *rules, {player, players.GetMut<PlayerCombat>(player), players.GetMut<HitLog>(player)}, Hit{now, striker, kFirstPart}, *part,
                     sim::AttackDamage(attack, *part), nanos);
+            auto effects = players.GetMut<BodyEffects>(player);
+            GiveEffects(effects, *players.Get<PlayerCombat>(player), attack.gives, now, nanos);
         }
     }
     return {};
