@@ -34,13 +34,15 @@ inline constexpr std::size_t kRecentItemResults = 16;
 // request's number (drawn at random when the World is made: a Client run again does not reuse its numbers). match and
 // pending: the match the waiting requests went to and those requests, oldest first; carried: what the Sim World before
 // left waiting, until this one sends it again or drops it (another match; kept while the match has no id). recent: the
-// latest results, oldest first.
+// latest results, oldest first. leg: the Match World this one mirrors (0 in a Solo World), written into each request as
+// it is first sent: the ids in it are that World's, whichever World it is sent to again.
 struct ClientItemRequests final {
     static constexpr bool kInSummary = false;
     bool dropAsked = false;
     std::vector<world::ItemOp> asked;
     std::uint64_t next = 0;
     std::uint64_t match = 0;
+    std::uint32_t leg = 0;
     std::vector<world::ItemRequest> pending;
     std::optional<ClientExchange::ItemRequestsInFlight> carried;
     std::vector<world::ItemRequestResult> recent;

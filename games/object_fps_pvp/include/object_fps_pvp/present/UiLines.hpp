@@ -84,6 +84,8 @@ enum class UiLine : std::uint8_t {
     RefusalNotAllowedHere,
     RefusalHandsBusy,
     RefusalUseDoesNothing,
+    RefusalOtherLeg,
+    RefusalBadItem,
     // refusal.stash.*: why the stash page moved nothing, where no item's refusal says it.
     StashNoEntry,       // refusal.stash.no_entry
     StashUnknownItem,   // refusal.stash.unknown_item: {item}

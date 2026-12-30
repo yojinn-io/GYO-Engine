@@ -24,11 +24,15 @@
 #include "engine/world_time/TimeTypes.hpp"
 
 #include <algorithm>
+#include <limits>
 #include <map>
 #include <optional>
+#include <span>
 #include <string>
+#include <type_traits>
 #include <utility>
 #include <variant>
+#include <vector>
 
 namespace object_fps_pvp::world {
 
@@ -49,22 +53,25 @@ using MovePlayers = K::Query<K::Read<Owner>, K::Read<CharacterKindId>, K::Read<P
 using MoveCommands = K::CommandsFor<K::Inserts<ItemIn, OnGround, Stack>,
                                     K::Removes<ItemIn, OnGround, T::Transform, P::Collider, Sensor, Interactable, InteractionReach>>;
 
+// The states of an item brought in, but for its Stack: a count is Commit's to write.
+using StateCommands = K::CommandsFor<K::Inserts<WeaponTiming, Magazine>, K::Removes<>>;
 using MoveStacks = K::Query<K::Write<Stack>>;
 // The items one step moves (world/ItemStep.hpp), read through the System's Queries.
 using MoveItemStep = ItemStep<PickupHeldQuery, PickupInQuery, MoveStacks, K::Query<K::Read<Item>, K::Read<OnGround>>, StandingHolders>;
 
-// What the step reads its items from: the ground and the standing holders, the players' trees and the counts (which only Commit
-// writes).
+// What the step reads its items from: the ground and the standing holders, the players' trees, the counts (which only Commit
+// writes) and the rounds (of an item that leaves the World).
 struct ItemReads final {
-    using ParamFields = K::TypeList<SearchHolders, PickupHeldQuery, PickupInQuery, MoveStacks>;
+    using ParamFields = K::TypeList<SearchHolders, PickupHeldQuery, PickupInQuery, MoveStacks, K::Query<K::Read<Magazine>>>;
     SearchHolders holders;
     PickupHeldQuery held;
     PickupInQuery items;
     MoveStacks stacks;
+    K::Query<K::Read<Magazine>> magazines;
 };
 // What the step writes besides the counts. Only Commit writes where an item is, whether it is still there and what was
-// taken off the ground (commit); a move writes the rest as it is carried out (effects): a new stack's entity, a reload
-// stopped, a weapon taken, a use begun.
+// taken off the ground (commit); a move writes the rest as it is carried out (effects): a new stack's entity, that of an
+// item brought in and its states, a reload stopped, a weapon taken, a use begun.
 struct ItemCommit final {
     using ParamFields = K::TypeList<MoveCommands, K::Despawn, K::MessageWriter<TakenOffGround>>;
     MoveCommands commands;
@@ -72,9 +79,10 @@ struct ItemCommit final {
     K::MessageWriter<TakenOffGround> taken;
 };
 struct ItemEffects final {
-    using ParamFields = K::TypeList<K::Spawn<K::Bundle<Item, ItemIn>>, K::Query<K::Write<WeaponTiming>>, K::Query<K::Write<ActiveItem>>, K::Query<K::Write<ItemUse>>,
+    using ParamFields = K::TypeList<K::Spawn<K::Bundle<Item, ItemIn>>, StateCommands, K::Query<K::Write<WeaponTiming>>, K::Query<K::Write<ActiveItem>>, K::Query<K::Write<ItemUse>>,
                                      K::MessageWriter<WeaponTaken>>;
     K::Spawn<K::Bundle<Item, ItemIn>> spawn;
+    StateCommands states;
     K::Query<K::Write<WeaponTiming>> timings;
     K::Query<K::Write<ActiveItem>> hands;
     K::Query<K::Write<ItemUse>> itemsInUse;
@@ -119,6 +127,7 @@ bool InWeaponSlot(const GameRules& rules, const HeldEntry& entry, const K::Entit
 struct MoveOutcome final {
     std::optional<ItemRefusal> refused;
     std::uint32_t left = 0;
+    std::vector<CarriedItem> back{};
 };
 
 // What only the World tells an effect: a new stack's entity; where a dropped item lands.
@@ -199,6 +208,155 @@ Base::Result<MoveOutcome, K::KernelError> Carry(MoveStep& step, ItemTree& own, c
     return MoveOutcome{std::nullopt, plan.left};
 }
 
+// An item of a tree as it is outside the World (CarriedOf's form), a stack whole.
+CarriedItem AsCarried(const ItemReads& reads, const ItemTree& tree, const HeldEntry& entry) {
+    CarriedItem item{tree.DefinitionOf(entry.item)->id, tree.AllSlotsOf(entry.in)[entry.slot - 1].name, 0, entry.count.value_or(0), {}};
+    if (const Magazine* magazine = reads.magazines.Get<Magazine>(entry.id)) item.rounds = magazine->rounds;
+    for (std::uint32_t slot = 1; slot <= tree.AllSlotsOf(entry.id).size(); ++slot) {
+        if (const HeldEntry* inside = tree.In(entry.id, slot)) item.contents.push_back(AsCarried(reads, tree, *inside));
+    }
+    return item;
+}
+
+// Why a PutAway is not carried out, of its first part that does not go (none: all of them go).
+std::optional<ItemRefusal> JudgePutAway(const MoveStep& step, const ItemTree& own, const std::vector<ItemPart>& parts) {
+    if (parts.empty()) return ItemRefusal::BadCount;
+    for (auto part = parts.begin(); part != parts.end(); ++part) {
+        const HeldEntry* entry = own.Find(part->item);
+        if (entry == nullptr) return step.itemStep.Exists(part->item) ? ItemRefusal::OutOfReach : ItemRefusal::Gone;
+        // Named before, by itself or in what holds it: it is gone by then.
+        if (std::any_of(parts.begin(), part, [&](const ItemPart& before) { return before.item == part->item || own.Within(before.item, part->item) || own.Within(part->item, before.item); })) {
+            return ItemRefusal::Gone;
+        }
+        if (part->count != 0 && (!entry->count || part->count > *entry->count)) return ItemRefusal::BadCount;
+        if (!CanPutAway(step.rules, *own.DefinitionOf(entry->item), own.HeightOf(part->item) == 1)) return ItemRefusal::NotEmpty;
+    }
+    return std::nullopt;
+}
+
+// The parts of a PutAway leave the World, all or none. The hand follows as after a drop (HandFollows).
+MoveOutcome PutAway(MoveStep& step, const ItemReads& reads, const ItemTree& own, const std::vector<ItemPart>& parts) {
+    MoveOutcome outcome{JudgePutAway(step, own, parts)};
+    if (outcome.refused) return outcome;
+    for (const ItemPart& part : parts) {
+        const HeldEntry& entry = *own.Find(part.item);
+        const std::optional<std::uint32_t> some = part.count != 0 && part.count < *entry.count ? std::optional(part.count) : std::nullopt;
+        CarriedItem& gone = outcome.back.emplace_back(AsCarried(reads, own, entry));
+        if (some) gone.count = *some;
+        step.itemStep.Remove(part.item, some);
+    }
+    return outcome;
+}
+
+// An item brought in, checked: what it makes, and how it is judged where it goes.
+struct Brought final {
+    CarriedPlan plan;
+    Placing what;
+    std::optional<std::uint32_t> count;
+};
+std::optional<Brought> CheckBrought(const GameRules& rules, const CarriedItem& item) {
+    std::optional<CarriedPlan> plan = PlanBrought(rules, item);
+    if (!plan) return std::nullopt;
+    const PlannedItem& top = plan->items.front();
+    const Placing what{top.item, std::nullopt, static_cast<std::uint32_t>(CarriedHeight(std::span(&item, 1)))};
+    const std::optional<std::uint32_t> count = top.stack ? std::optional(top.stack->count) : std::nullopt;
+    return Brought{std::move(*plan), what, count};
+}
+
+// The items of a plan as a tree has them, once each has its id (ids: in the plan's order).
+std::vector<HeldEntry> EntriesOf(const CarriedPlan& plan, const std::span<const K::EntityId> ids, const K::EntityId holder) {
+    std::vector<HeldEntry> entries;
+    entries.reserve(plan.items.size());
+    for (std::size_t i = 0; i < plan.items.size(); ++i) {
+        const PlannedItem& item = plan.items[i];
+        entries.push_back(HeldEntry{ids[i], item.slot, item.item, item.stack ? std::optional(item.stack->count) : std::nullopt, item.parent ? ids[*item.parent] : holder});
+    }
+    return entries;
+}
+
+// The plan with its first item where it goes, and of a stack what the stacks there did not take.
+CarriedPlan Placed(CarriedPlan plan, const BringPlan& bring) {
+    PlannedItem& top = plan.items.front();
+    top.slot = bring.place->slot;
+    for (const HolderTakes::Onto& onto : bring.onto) top.stack->count -= onto.count;
+    return plan;
+}
+
+// A brought item goes where its plan says: onto the stacks there, and what is left as an entity of its own, made with
+// all it has. A weapon is taken as one picked up is.
+Base::Result<void, K::KernelError> BringIn(MoveStep& step, const Brought& brought, const BringPlan& bring) {
+    for (const HolderTakes::Onto& onto : bring.onto) step.itemStep.BringOnto(onto.stack, onto.count);
+    if (!bring.place) return {};
+    const CarriedPlan plan = Placed(brought.plan, bring);
+    std::vector<K::EntityId> ids;
+    auto made = MakeCarried(
+        plan, bring.place->holder,
+        [&](const Item& item, const ItemIn& in) {
+            auto id = step.effects.spawn.New(item, in);
+            if (id) ids.push_back(*id);
+            return id;
+        },
+        [&](const K::EntityId id, auto state) {
+            if constexpr (!std::is_same_v<decltype(state), Stack>) step.effects.states.Insert(id, std::move(state));
+        });
+    if (!made) return Base::Err(std::move(made).error());
+    step.itemStep.Bring(EntriesOf(plan, ids, bring.place->holder));
+    if (plan.items.front().weapon) step.taken.push_back(ids.front());
+    return {};
+}
+
+// A TakeOut: the one item it brings into the actor's own tree (PlanBring). Refused, it goes back as it came.
+Base::Result<MoveOutcome, K::KernelError> TakeOut(MoveStep& step, const ItemReads& reads, const ItemTree& own, const ItemAsked& request) {
+    const auto refuse = [&](const ItemRefusal why) { return MoveOutcome{why, 0, request.brought}; };
+    const std::optional<Brought> brought = request.brought.size() == 1 ? CheckBrought(step.rules, request.brought.front()) : std::nullopt;
+    if (!brought) return refuse(ItemRefusal::BadItem);
+    const std::variant<ItemRefusal, BringPlan> decision = PlanBring(own, brought->what, brought->count, request.op);
+    if (const ItemRefusal* refused = std::get_if<ItemRefusal>(&decision)) return refuse(*refused);
+    const BringPlan& plan = std::get<BringPlan>(decision);
+    MoveOutcome outcome{std::nullopt, plan.left};
+    if (plan.out) {
+        outcome.back.push_back(AsCarried(reads, own, *own.Find(*plan.out)));
+        step.itemStep.Remove(*plan.out);
+    }
+    if (plan.left != 0) {
+        outcome.back.push_back(request.brought.front());
+        outcome.back.back().count = plan.left;
+    }
+    if (auto in = BringIn(step, *brought, plan); !in) return Base::Err(std::move(in).error());
+    return outcome;
+}
+
+// A Give: each item where a pickup puts it, those before it there already; all of them whole, or none. Tried first on a
+// copy of the tree, with ids no item has.
+Base::Result<MoveOutcome, K::KernelError> Give(MoveStep& step, const ItemTree& own, const ItemAsked& request) {
+    if (request.brought.empty()) return MoveOutcome{ItemRefusal::BadItem};
+    std::vector<Brought> all;
+    ItemTree trial = own;
+    K::EntityId id = std::numeric_limits<K::EntityId>::max();
+    for (const CarriedItem& item : request.brought) {
+        std::optional<Brought> brought = CheckBrought(step.rules, item);
+        if (!brought) return MoveOutcome{ItemRefusal::BadItem};
+        const std::variant<ItemRefusal, BringPlan> decision = PlanBring(trial, brought->what, brought->count, {});
+        const BringPlan* plan = std::get_if<BringPlan>(&decision);
+        if (plan == nullptr) return MoveOutcome{std::get<ItemRefusal>(decision)};
+        if (plan->left != 0) return MoveOutcome{ItemRefusal::SlotTaken};
+        for (const HolderTakes::Onto& onto : plan->onto) trial.SetCount(onto.stack, *trial.Find(onto.stack)->count + onto.count);
+        if (plan->place) {
+            std::vector<K::EntityId> ids(brought->plan.items.size());
+            for (K::EntityId& each : ids) each = id--;
+            trial.Graft(EntriesOf(Placed(brought->plan, *plan), ids, plan->place->holder), plan->place->holder, plan->place->slot);
+        }
+        all.push_back(std::move(*brought));
+    }
+    for (const Brought& brought : all) {
+        const auto decision = PlanBring(own, brought.what, brought.count, {});
+        const BringPlan* plan = std::get_if<BringPlan>(&decision);
+        GYO_ASSERT(plan != nullptr && plan->left == 0);  // as on the copy: where an item goes does not depend on ids
+        if (auto in = BringIn(step, brought, *plan); !in) return Base::Err(std::move(in).error());
+    }
+    return MoveOutcome{};
+}
+
 // An item on the ground picked up (inventory-i2 declaration 4.5, this declaration 4.3.3): PlanPickup into the actor's tree, a
 // container whole with what is inside it as the step has left it. Nothing at what does not lie there (any more).
 void PickUp(MoveStep& step, ItemTree& tree, const K::EntityId actor, const K::EntityId target) {
@@ -269,9 +427,12 @@ PlayerAction ActionOf(const ItemOpKind kind) {
     switch (kind) {
     case ItemOpKind::Move:
     case ItemOpKind::Split:
-    case ItemOpKind::Stow: return PlayerAction::Move;
+    case ItemOpKind::Stow:
+    case ItemOpKind::Give: return PlayerAction::Move;
     case ItemOpKind::Drop: return PlayerAction::Drop;
     case ItemOpKind::Use: return PlayerAction::Use;
+    case ItemOpKind::PutAway:
+    case ItemOpKind::TakeOut: return PlayerAction::Stash;
     }
     GYO_ASSERT(false);
     return PlayerAction::Move;
@@ -315,7 +476,12 @@ std::optional<ItemRefusal> Use(MoveStep& step, const ItemReads& reads, const Ite
 
 // A request asked again: the result kept for it.
 ItemRequestResult AnswerOf(const ItemAsked& request, const ItemRequestRecord::Kept& kept) {
-    return ItemRequestResult{request.peer, request.request, kept.refused, kept.left};
+    return ItemRequestResult{request.peer, request.request, kept.refused, kept.left, kept.back};
+}
+
+// A request not carried out: what a TakeOut brought goes back.
+MoveOutcome NotDone(const ItemAsked& request, const ItemRefusal why) {
+    return MoveOutcome{why, 0, request.op.kind == ItemOpKind::TakeOut ? request.brought : std::vector<CarriedItem>{}};
 }
 
 // The step's changes as commands, each item's once: where it is (ItemIn, or OnGround with what a ground item derives
@@ -339,7 +505,7 @@ void Commit(const MoveItemStep& itemStep, ItemCommit& commit, MoveStacks& stacks
             std::visit([&](const auto& at) { commit.commands.Insert(change.item, at); }, now.at);
         }
         if (change.made) {
-            commit.commands.Insert(change.item, Stack{*now.count});
+            if (now.count) commit.commands.Insert(change.item, Stack{*now.count});
         } else if (now.count != change.was.count) {
             stacks.GetMut<Stack>(change.item)->count = *now.count;
         }
@@ -355,8 +521,10 @@ void Commit(const MoveItemStep& itemStep, ItemCommit& commit, MoveStacks& stacks
 // step's earlier moves left the items (ItemStep); the step's changes are one batch of commands (an item is held or on
 // the ground, never between), and what it took off the ground a TakenOffGround each (SearchItems). A request is carried
 // out once: one the ItemRequestRecord kept is answered with its kept result; a user with no player is answered NoPlayer,
-// not kept (the same number is carried out once it has one). Each request is answered (its result goes into the
-// ItemOutbox: SendItemResults sends it to its peer); E is not (the Client's prompt said whether it fits).
+// and one of another leg is never carried out (OtherLeg). Each
+// request is answered (its result goes into the ItemOutbox: SendItemResults sends it to its peer); E is not (the Client's
+// prompt said whether it fits). Once one brought an item in, a player's next that crosses the World's edge waits for the
+// next step, with those after it: an item has its states only then (the rounds that go back with it).
 K::SystemResult MoveItems(K::MessageReader<Act> acts, K::MessageReader<PickUpAsked> pickUps, K::MessageReader<StackUsedUp> usedUp, MovePlayers players, Walls walls, K::Res<GameRules> rules, ItemReads reads,
                           ItemWrites writes, ItemRequestsAt requests) {
     struct Work final {
@@ -378,13 +546,22 @@ K::SystemResult MoveItems(K::MessageReader<Act> acts, K::MessageReader<PickUpAsk
         std::map<std::uint64_t, K::EntityId> owned;
         for (const K::EntityId id : players.Entities()) owned.emplace(players.Get<Owner>(id)->userId, id);
         for (ItemAsked& request : requests.inbox->TakeAll()) {
-            if (const auto found = owned.find(request.user); found != owned.end()) {
+            const auto found = owned.find(request.user);
+            if (found != owned.end() && !request.otherLeg) {
                 work[found->second].requests.push_back(std::move(request));
                 continue;
             }
-            // A user with no player: its kept result, else NoPlayer, not kept (the same number is carried out once it has one).
+            // Of another leg, or of a user with no player: its kept result, else why not. Not kept (a number without a
+            // player is carried out once it has one), but for one that crosses the World's edge: what it brought is on
+            // its way back, and must not come in as well.
             const ItemRequestRecord::Kept* kept = requests.record.Read().Find(request.user, request.request);
-            requests.outbox->Put(kept != nullptr ? AnswerOf(request, *kept) : ItemRequestResult{request.peer, request.request, ItemRefusal::NoPlayer, 0});
+            if (kept != nullptr) {
+                requests.outbox->Put(AnswerOf(request, *kept));
+                continue;
+            }
+            MoveOutcome undone = NotDone(request, request.otherLeg ? ItemRefusal::OtherLeg : ItemRefusal::NoPlayer);
+            if (CrossesTheWorld(request.op.kind)) requests.record->Keep(request.user, ItemRequestRecord::Kept{request.request, undone.refused, 0, undone.back});
+            requests.outbox->Put(ItemRequestResult{request.peer, request.request, undone.refused, 0, std::move(undone.back)});
         }
     }
     if (work.empty()) return {};
@@ -418,21 +595,36 @@ K::SystemResult MoveItems(K::MessageReader<Act> acts, K::MessageReader<PickUpAsk
             if (itemStep.SearchedTree(asked->target) == nullptr) continue;
             if (mayAt(PlayerAction::PickUp, asked->target)) PickUp(step, tree, asked->actor, asked->target);
         }
-        for (const ItemAsked& request : todo.requests) {
+        bool cameIn = false;
+        for (auto next = todo.requests.begin(); next != todo.requests.end(); ++next) {
+            const ItemAsked& request = *next;
+            if (cameIn && CrossesTheWorld(request.op.kind)) {
+                for (; next != todo.requests.end(); ++next) requests.inbox->Put(*next);
+                break;
+            }
             if (const ItemRequestRecord::Kept* kept = requests.record.Read().Find(request.user, request.request)) {
                 requests.outbox->Put(AnswerOf(request, *kept));
                 continue;
             }
             MoveOutcome outcome{refusal(ActionOf(request.op.kind), RequestedItem(step, tree, actor, request.op.item))};
-            if (!outcome.refused && request.op.kind == ItemOpKind::Use) {
+            if (outcome.refused) {
+                outcome = NotDone(request, *outcome.refused);
+            } else if (request.op.kind == ItemOpKind::Use) {
                 outcome.refused = Use(step, reads, tree, actor, request.op.item);
-            } else if (!outcome.refused) {
+            } else if (request.op.kind == ItemOpKind::PutAway) {
+                outcome = PutAway(step, reads, tree, request.parts);
+            } else if (request.op.kind == ItemOpKind::TakeOut || request.op.kind == ItemOpKind::Give) {
+                auto brought = request.op.kind == ItemOpKind::TakeOut ? TakeOut(step, reads, tree, request) : Give(step, tree, request);
+                if (!brought) return Base::Err(std::move(brought).error());
+                outcome = std::move(*brought);
+                cameIn = !outcome.refused;
+            } else {
                 auto carried = Carry(step, tree, actor, *players.Get<CharacterKindId>(actor), *players.Get<PlayerBody>(actor), walls, request.op);
                 if (!carried) return Base::Err(std::move(carried).error());
                 outcome = *carried;
             }
-            requests.record->Keep(request.user, ItemRequestRecord::Kept{request.request, outcome.refused, outcome.left});
-            requests.outbox->Put(ItemRequestResult{request.peer, request.request, outcome.refused, outcome.left});
+            requests.record->Keep(request.user, ItemRequestRecord::Kept{request.request, outcome.refused, outcome.left, outcome.back});
+            requests.outbox->Put(ItemRequestResult{request.peer, request.request, outcome.refused, outcome.left, std::move(outcome.back)});
         }
         if (todo.refill != nullptr) {
             // Not of one that died in this step: what it carried is its corpse's.
