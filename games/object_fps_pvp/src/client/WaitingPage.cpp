@@ -27,10 +27,13 @@ std::string WaitText(const InterfaceLines& lines, const ClientView& sim) {
 }
 
 // Whichever page the round ended on (the inventory, the leave's confirmation) gives way. The loading screen goes on to
-// this page itself (ShowLoading).
+// this page itself (ShowLoading), and so does the time being up (FollowTimeUp).
 K::SystemResult OpenWaiting(K::Res<HandInState> handIn, K::Res<GamePageState> state, K::ResMut<GamePageRequest> page) {
     const auto shown = state->Current();
-    if (!handIn->round || shown == GamePage::Waiting || shown == GamePage::WaitingLeave || shown == GamePage::Loading) return {};
+    if (!handIn->round || shown == GamePage::Waiting || shown == GamePage::WaitingLeave || shown == GamePage::Loading ||
+        shown == GamePage::TimeUp) {
+        return {};
+    }
     page->Request(GamePage::Waiting);
     return {};
 }

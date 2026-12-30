@@ -1,6 +1,6 @@
 # PvP 素材標準（object_fps_pvp）
 
-更新：2026-12-30（`character.json` version 14、`ui/block_bodies.json` version 2、`audio/sfx.json` version 8，加 `inn_keeper` 與第 3.8 節：`v8-product-pvp-boss-inn`）；2026-12-30（`character.json` version 13；第 3.6 節加有落點的招式、會動的部位、露出的部位：`v8-product-pvp-boss-attacks`）；2026-12-29（第 2、3 節的生成表 version 3、`character.json` version 12，加第 3.7 節的掉落：`v8-product-pvp-monster-loot`）；2026-12-29（第 2 節的 `character.json` version 11、`hooded_spirit`、`spawns/`；加第 3.6 節的招式：`v8-product-pvp-monster-brain`）；2026-12-29（第 2 節的規則樹加 `rules/death_safehouse.json`、`rules/record_none.json`：`v8-product-pvp-stage-result-rules`）；2026-12-28（第 2、3 節加 `brains/`，`weapon.json` version 3、生成表 version 2：`v8-product-pvp-monster-brain`）；2026-12-28（第 2 節的規則樹加 `rules/player_actions_none.json`：`v8-product-pvp-stage-item-rules`）；2026-12-22（第 2 節的規則樹加 `rules/death_raid.json`、`rules/time_limit_raid.json`：`v8-product-pvp-extraction-loop`）；2026-12-10（第 2 節的規則樹加 `rules/death_training.json`：`v8-arch-gyo2-inventory-i4-death`）；2026-12-03（第 2 節的規則三層 `rules/`、`plays/`、`team_rules/`，第 3 節的「模式」改掉：`v8-arch-gyo2-map-is-map`）；2026-11-30（第 2、3 節加武器規則表、物品定義表與 `rules/death_rules.json`：`v8-arch-gyo2-inventory-i1`）；2026-11-30（第 3 節加遊戲的 shader 一列：`v8-arch-gyo2-asset-processing`）；2026-11-28（第 2、3 節與第 3.1 節：`v8-arch-gyo2-weapon-model-apply`）。Owner：`object_fps_pvp`。決定與批次見 [asset-layout 計畫](plans/v8/asset-layout.md)。
+更新：2026-12-30（`character.json` version 14、`ui/block_bodies.json` version 2、`audio/sfx.json` version 8，加 `inn_keeper` 與第 3.8 節：`v8-product-pvp-boss-inn`）；2026-12-30（`character.json` version 13；第 3.6 節加有落點的招式、會動的部位、露出的部位：`v8-product-pvp-boss-attacks`）；2026-12-29（第 2、3 節的生成表 version 3、`character.json` version 12，加第 3.7 節的掉落：`v8-product-pvp-monster-loot`）；2026-12-29（第 2 節的 `character.json` version 11、`hooded_spirit`、`spawns/`；加第 3.6 節的招式：`v8-product-pvp-monster-brain`）；2026-12-29（第 2 節的規則樹加 `rules/death_safehouse.json`、`rules/record_none.json`：`v8-product-pvp-stage-result-rules`）；2026-12-28（第 2、3 節加效果表 `effects/`：`v8-product-pvp-effects`）；2026-12-28（第 2、3 節加 `brains/`，`weapon.json` version 3、生成表 version 2：`v8-product-pvp-monster-brain`）；2026-12-28（第 2 節的規則樹加 `rules/player_actions_none.json`：`v8-product-pvp-stage-item-rules`）；2026-12-22（第 2 節的規則樹加 `rules/death_raid.json`、`rules/time_limit_raid.json`：`v8-product-pvp-extraction-loop`）；2026-12-10（第 2 節的規則樹加 `rules/death_training.json`：`v8-arch-gyo2-inventory-i4-death`）；2026-12-03（第 2 節的規則三層 `rules/`、`plays/`、`team_rules/`，第 3 節的「模式」改掉：`v8-arch-gyo2-map-is-map`）；2026-11-30（第 2、3 節加武器規則表、物品定義表與 `rules/death_rules.json`：`v8-arch-gyo2-inventory-i1`）；2026-11-30（第 3 節加遊戲的 shader 一列：`v8-arch-gyo2-asset-processing`）；2026-11-28（第 2、3 節與第 3.1 節：`v8-arch-gyo2-weapon-model-apply`）。Owner：`object_fps_pvp`。決定與批次見 [asset-layout 計畫](plans/v8/asset-layout.md)。
 
 本文件規定 `assets/object_fps_pvp/` 底下的檔案放哪裡、怎麼命名、怎麼記錄來源。檢查寫在 `tests/object_fps_pvp/test_asset_catalog.py`（CTest `object_fps_pvp.asset_catalog`）。
 
@@ -66,6 +66,9 @@ assets/object_fps_pvp/
 │                                           它們引用的 nailer_kit.json、rifle_kit.json、gun_kit.json〔一把槍和它的子彈〕
 ├── brains/                                 怪物的大腦：brains.json 列出每一個的檔（檔名，和它同一個資料夾）；<name>.json（version 1：id、多久想一次、
 │                                           看多遠多寬、聽力、狀態 states）。內容不進任何雜湊：只有 Match 用它
+├── effects/
+│   ├── effects.json                        效果表：依序列出每一個身上的效果的檔（檔名，和它同一個資料夾；可以是空的）
+│   └── <id>.json                           version 1：一個效果（id、名稱、好壞；多久加減多少體力 every、改變的數值 changes，至少一項）
 ├── spawns/
 │   ├── spawns.json                         生成表：列出每一筆的檔（檔名，和它同一個資料夾）
 │   └── <name>.json                         version 3：一筆（id、生出哪一種角色 character、可省的大腦 brain〔不寫就站著不動〕、可省的掉落 loot〔3.7 節〕）；scene 的 monsters 用 id 指它
@@ -91,6 +94,7 @@ assets/object_fps_pvp/
 | 武器規則、物品定義 | `weapons/<weapon>/weapon.json`、`items/<item>/item.json`；兩張表 `weapons/weapons.json`、`items/items.json` 列出它們（遊戲內容，所有規則共用，規則檔不列） | 檔名就是 schema 名：`weapon.json`、`item.json` |
 | 戰利品表 | `loot/<table>.json`；`loot/loot.json` 依序列出它們，一張表只能引用排在它前面的表 | 檔名和表的 `id` 相同，小寫 snake_case |
 | 怪物的大腦 | `brains/brains.json` 與 `brains/<name>.json`；格式與每個欄位的意思在 [怪物大腦的宣告](../architecture/target/v2/pvp-monster-brain-declaration.zh-Hant.md)第 4.1 節 | `<name>` 和裡面的 `id` 相同，小寫 snake_case |
+| 身上的效果 | `effects/<id>.json`；`effects/effects.json` 依序列出它們 | 檔名和效果的 `id` 相同，小寫 snake_case |
 | 怪物的生成表 | `spawns/spawns.json` 與 `spawns/<name>.json`；掉落見第 3.7 節 | `<name>` 和裡面的 `id` 相同，小寫 snake_case |
 | animset、anim_events、event_sounds | 被它驅動的對象資料夾 | `<set>.animset.json`、`<set>.anim_events.json`、`<set>.event_sounds.json`（v8-product-event-sounds-migrate） |
 | 3D 模型 | `<對象>/models/`（骨架＋網格，匯出時關「Baked Animation」） | 交付檔名，大小寫不改 |
@@ -107,6 +111,7 @@ assets/object_fps_pvp/
 | 操作設定 | `controls/controls.json` | |
 | Match 規則資料 | `rules/<topic>.json`，列進同一份 catalog | 主題名，小寫 snake_case |
 | 地圖 | `maps/`，arena 和它引用的烘焙地圖放在一起 | `pvp_<name>.json`、`pvp_<name>.voxel_mesh.json` |
+| 怪物走的面 | `maps/<地圖>/nav/<身體>/`：`nav.json` 與 `tiles/`，由 `voxel_map_editor bake-nav` 烘出，不手改。作者寫的設定在 `games/object_fps_pvp/maps-src/`：`<地圖>.nav.json`、`nav_bodies.json`（第 3.0 節） | `<身體>` 是 `nav_bodies.json` 裡的名字；id 是 `object_fps_pvp.nav.<地圖>.<身體>`；塊的 id 由 `asset_builder` 取（接 `.tiles.` 與檔名），沒有人用它指名 |
 | 只有測試用的素材 | `tests/object_fps_pvp/fixtures/`，不出貨（第 7 節） | |
 | 原始檔、交付包、原始錄音 | repo 外（第 8 節） | 依交付版本 |
 | 生成腳本（例如程序生成的音效） | `apps/object_fps_pvp/<子目錄>/` | 腳本裡不寫 AssetId |
@@ -122,10 +127,28 @@ assets/object_fps_pvp/
 | `ui/` | text；`ui/textures/` 放 texture |
 | `audio/` | sound、text |
 | `rules/` | text |
-| `maps/` | text |
+| `maps/` | text、voxel_map、voxel_region、nav_mesh、nav_tile |
 | `textures/` | texture |
 
 在 `characters/`、`weapons/`、`ui/` 裡，貼圖一定放在名為 `textures` 的資料夾。
+
+### 3.0 怪物走的面（v8-product-pvp-monster-path）
+
+arena 檔用選填的 `nav` 指名自己的面：
+
+```json
+"nav": {"surfaces": ["object_fps_pvp.nav.pvp_arena.medium"], "search_polygons": 4096, "step_polygons": 1024}
+```
+
+- `surfaces` 一份給一種身體大小，至少一份、不重複。怪物用裝得下自己的裡面最窄的（一樣窄取最矮的）：半徑不小於牠、高度**大於**身高＋台階高、台階不高於牠跨得過的。沒有一份裝得下，或沒有寫 `nav`，就直線走。
+- `search_polygons` 是找一次路最多看幾片，`step_polygons` 是一步看滿幾片後不再開始找新的路。都可以不寫，預設如上。
+- 只有權威端（Match、單機）讀面。面不是從這張地圖烘的，或讀不到，World 就停在生成中並說原因。
+
+移動了門、靶子、箱子等會擋人的東西，或改了地圖以後，做三步。忘了哪一步，測試都會失敗並說出要做什麼：
+
+1. 在 `<地圖>.nav.json` 的 `solids` 改成同樣的盒子（門要有關著與打開兩個）；東西移走了，舊的盒子也要刪。
+2. 重烘：`voxel_map_editor bake-nav <地圖資料夾> <地圖>.nav.json nav_bodies.json <地圖資料夾>/nav`。改 `nav_bodies.json` 會讓所有地圖的面都過期，要一起重烘。
+3. 重新登記：塊的檔名帶內容的 hash，內容變了就換名字。用 `asset_builder import` 再匯入一次索引，它會連新的塊一起登記；再把 `asset_catalog.json` 裡舊的塊那幾行刪掉。
 
 ### 3.1 放置規則（2026-11-28，武器模型研究第 14.4 節）
 

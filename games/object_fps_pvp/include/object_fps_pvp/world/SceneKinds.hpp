@@ -54,13 +54,22 @@ struct SceneData final {
     std::any read{};
 };
 
+// A listed file that did not read (a loot table, a monster's spawn): what names it is not wrong for that. id: none when
+// not even that reads, and any id not found may be its.
+struct UnreadRecord final {
+    std::optional<std::string> id;
+    // The file that is wrong (from the content's root): its own, or the one it was not read because of.
+    std::string because;
+};
+
 // The content's tables a scene's objects may name something of: a kind that names another table is a member here, not
 // another parameter of every kind's reader.
 struct SceneTables final {
     ItemTables items;
     std::span<const LootTable> loot;
     std::span<const MonsterSpawn> monsterSpawns;
-    std::span<const UnreadTable> unreadLoot{};
+    std::span<const UnreadRecord> unreadLoot{};
+    std::span<const UnreadRecord> unreadSpawns{};
     // Every kind the spawns name (MonsterSpawn::character).
     std::span<const character::CharacterDefinition> characters{};
 };

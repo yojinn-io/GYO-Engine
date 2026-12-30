@@ -119,6 +119,7 @@
    ├─ S5、S2｜單人多段；撤離與回程、結算彈框（見安全屋線）
    ├─ 合作模式出貨與等待分支（過場 B3；合作 together 現在只在測試）
    ├─ 正式地圖 PvPvE（怪物、Boss、寶箱〔I4 容器〕、任務）
+   ├─ 後備計劃（使用者 2026-12-28「這個記載後備計劃中」）：時間到不立刻失敗，之後仍能撤離，但持續扣血或湧出怪物；等黑洞天空的時間到演出玩過、覺得太平淡時再提，要另寫宣告（`pvp-black-hole-sky-declaration.zh-Hant.md` 第 9 節 Q1 B）
    ├─ 任務白板與任務系統（未研究、未開卡）
    └─ 解謎（未研究、未開卡）
 ```
@@ -391,6 +392,7 @@
 │  └─ 安全屋的 Goxel 圖（使用者做；S2 開工前提醒）
 └─ 更後面
    ├─ 正式地圖的天空（Poly Haven CC0）｜第 1 個 PR `-sky`：三張 `kiriyu_*` 抬頭看得到 `kloofendal_28d_misty_puresky`（2k，`v8-product-pvp-map-sky-asset-2k`）；使用者在遊戲裡看過，通過（#644）。第 2 個 PR `-light`：天空的環境光照亮這三張圖，AK 的鐵有金屬感；宣告 `pvp-map-sky-declaration.zh-Hant.md`
+   ├─ 撤離圖的天空隨剩餘時間變成黑洞（`v8-product-pvp-black-hole-sky`；宣告 `pvp-black-hole-sky-declaration.zh-Hant.md`）｜第 1 個 PR：天空、環境光、反射、霧照時限的比例連續變，其他地圖不變；第 2 個 PR `claude/pvp-black-hole-sky-timeout`：時間到先演 4 秒黑洞吞掉天空再到結算
    ├─ 場景物件：Goxel 方塊模型 → Blender 轉 FBX（Q3 B）
    ├─ 角色與怪物：Blender 低多邊形、要骨架（Q3 B）；第一隻怪物 Hooded spirits（Q4 A）
    ├─ CG：2D 圖＋即時過場（Q1 A＋B）

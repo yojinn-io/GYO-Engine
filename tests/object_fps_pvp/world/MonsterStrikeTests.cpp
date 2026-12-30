@@ -82,7 +82,7 @@ const PW::GameContent& Strikers() {
         std::string error;
         auto loaded = PW::LoadGameContent(folder.root.string(), error);
         REQUIRE_MESSAGE(loaded.has_value(), error);
-        PW::GameContent copy = *ShippedContent();
+        PW::GameContent copy = WithoutSurfaces(*ShippedContent());
         copy.characters = std::move(loaded->characters);
         copy.characterDigest = loaded->characterDigest;
         copy.brains = std::move(loaded->brains);
@@ -140,6 +140,7 @@ TEST_CASE("world: strikes: a blow lands so long after it began, on the player's 
     CHECK_MESSAGE(match.Lost(match.shooter) == 0U, "[ms-windup] told, not dealt");
     match.Run(3);
     CHECK_MESSAGE(match.Lost(match.shooter) == kDamage, "[ms-strike]");
+    CHECK_MESSAGE(match.Combat(match.shooter).hurtTick == since + Ticks(kWindup), "[pvp-hurt-monster] struck, as by a shot");
     const PW::HitLog& hits = *match.World().Get<PW::HitLog>(match.shooter);
     REQUIRE(hits.Last() != nullptr);
     CHECK_MESSAGE(*hits.Last() == (PW::Hit{since + Ticks(kWindup), match.monster, sim::HitPart{1}}), "[ms-strike] the step, by whom, the first part");

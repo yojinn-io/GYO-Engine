@@ -8,11 +8,16 @@
 #include "../world/ChestTestSupport.hpp"
 #include "../world/PortalRoomSupport.hpp"
 #include "../world/WorldTestSupport.hpp"
+#include "client/FrameEntities.hpp"
 #include "client/GameEnd.hpp"
 #include "client/MonsterView.hpp"
+#include "client/OwnHurt.hpp"
+#include "client/Pages.hpp"
 #include "client/RemoteView.hpp"
 #include "world/Corpses.hpp"
 #include "client/SceneLight.hpp"
+#include "client/SkyView.hpp"
+#include "client/TimeUpPage.hpp"
 #include "MerchantTestSupport.hpp"
 
 #include "client/ClientExchange.hpp"
@@ -34,6 +39,7 @@
 #include "object_fps_pvp/client/Save.hpp"
 #include "object_fps_pvp/world/CarriedWire.hpp"
 #include "object_fps_pvp/world/Containers.hpp"
+#include "object_fps_pvp/world/Effects.hpp"
 #include "object_fps_pvp/world/Fixtures.hpp"
 #include "object_fps_pvp/world/Interaction.hpp"
 #include "object_fps_pvp/world/ItemTree.hpp"
@@ -52,6 +58,7 @@
 #include "object_fps_pvp/client/Stash.hpp"
 #include "object_fps_pvp/present/HitFeedback.hpp"
 #include "object_fps_pvp/present/Skies.hpp"
+#include "object_fps_pvp/present/SkyCourse.hpp"
 #include "object_fps_pvp/sim/GroundDirection.hpp"
 #include "object_fps_pvp/sim/PlayerAnimation.hpp"
 #include "object_fps_pvp/sim/WeaponRules.hpp"
@@ -119,6 +126,7 @@
 #include <mutex>
 #include <numbers>
 #include <optional>
+#include <regex>
 #include <filesystem>
 #include <fstream>
 #include <sstream>
@@ -9550,7 +9558,7 @@ std::shared_ptr<const PW::GameContent> MonsterContent(const std::string& spawn, 
         "at": [2.5, 0, 12], "yaw": 3.14159265, "spawn": ")" + spawn + R"(", "respawn": {"seconds": 2}}})";
     if (!beside.empty()) objects += R"(, {"id": 702, "set": "monsters", "data": {"at": [7.5, 0, 12], "yaw": 3.14159265, "spawn": ")" + beside + R"("}})";
     auto scene = PW::ParseScene(R"({"version": 1, "id": "room", "objects": [)" + objects + "]}",
-                                copy->kinds, PW::SceneTables{PW::ItemTables{copy->weapons, copy->items}, copy->loot, copy->monsterSpawns, {}, copy->characters.kinds}, error);
+                                copy->kinds, PW::SceneTables{PW::ItemTables{copy->weapons, copy->items}, copy->loot, copy->monsterSpawns, {}, {}, copy->characters.kinds}, error);
     REQUIRE_MESSAGE(scene.has_value(), error);
     copy->scenes.at(0) = std::move(*scene);
     return copy;
@@ -10010,7 +10018,7 @@ std::shared_ptr<const PW::GameContent> WithKeeper() {
         auto scene = PW::ParseScene(R"({"version": 1, "id": "room", "objects": [
             {"id": 701, "set": "monsters", "data": {"at": [2.5, 0, 12], "yaw": 3.14159265, "spawn": "keeper"}},
             {"id": 1101, "set": "areas", "data": {"at": [2.5, 0, 10], "yaw": 0, "size": [5, 4, 8]}}]})",
-                                    copy->kinds, PW::SceneTables{PW::ItemTables{copy->weapons, copy->items}, copy->loot, copy->monsterSpawns, {}, copy->characters.kinds}, error);
+                                    copy->kinds, PW::SceneTables{PW::ItemTables{copy->weapons, copy->items}, copy->loot, copy->monsterSpawns, {}, {}, copy->characters.kinds}, error);
         REQUIRE_MESSAGE(scene.has_value(), error);
         copy->scenes.at(0) = std::move(*scene);
         return copy;
@@ -11874,7 +11882,7 @@ struct TestCutscene final : TestContentRoot {
         REQUIRE(scene.find(named) != std::string::npos);
         scene.replace(scene.find(named), named.size(), kTestCutscene);
         std::string error;
-        auto read = PW::ParseScene(scene, copy->kinds, PW::SceneTables{{copy->weapons, copy->items}, copy->loot, copy->monsterSpawns, {}, copy->characters.kinds}, error);
+        auto read = PW::ParseScene(scene, copy->kinds, PW::SceneTables{{copy->weapons, copy->items}, copy->loot, copy->monsterSpawns, {}, {}, copy->characters.kinds}, error);
         REQUIRE_MESSAGE(read.has_value(), error);
         if (!options.sceneNamesIt) {
             for (PW::SceneObject& object : read->objects) object.data.timelines.clear();
@@ -14018,7 +14026,8 @@ namespace {
 // takes nothing, as armour may make one).
 void HitOwn(K::World& match, const K::EntityId own, const std::uint32_t milli) {
     match.GetMut<PW::HitLog>(own)->hits.push_back(PW::Hit{TickOf(match), PlayerOf(match, 2), object_fps_pvp::test::PartNamed("body")});
-    if (milli != 0) match.GetMut<PW::PlayerCombat>(own)->hp -= milli;
+    auto combat = match.GetMut<PW::PlayerCombat>(own);
+    PW::StruckTo(*combat, combat->hp - milli, TickOf(match));
 }
 // The items the player holds at the Match, a stack one.
 std::size_t ItemsHeld(K::World& match, const K::EntityId own) {
@@ -14096,7 +14105,7 @@ TEST_CASE("client: hurt: a chest half searched closes, and its search ends; E at
     }
 }
 
-// Hurt is HP lost, not a hit: a landing is in no HitLog, and a hit may take nothing.
+// Hurt is HP lost to a blow, not a hit: a landing is in no HitLog, and a hit may take nothing.
 TEST_CASE("client: hurt: a landing that takes HP closes the inventory, though nobody hit the player") {
     for (const std::uint32_t delay : {0U, 6U}) {
         CAPTURE(delay);
@@ -14124,6 +14133,87 @@ TEST_CASE("client: hurt: a hit that takes no HP leaves the inventory open") {
     REQUIRE(FramesUntil(setup, [&] { return setup.Client().Get<PW::HitLog>(own)->Count() == 1U; }));
     setup.Frames(20);
     CHECK_MESSAGE(PageOf(setup) == "inventory", "[pvp-hurt-nothing-taken] " << PageOf(setup));
+}
+
+// Bleeding strikes nobody: a page it closed could not be used to bandage it (pvp-effects-round1 declaration 4.4).
+TEST_CASE("client: hurt: what an effect takes leaves the inventory open, however often; struck in the step it gives more, it closes") {
+    auto content = std::make_shared<PW::GameContent>(*ShippedContent());
+    content->effects = {{.id = "bleeding", .name = {}, .every = sim::EffectBeat{0.25, -1, 1U}, .changes = {}}};
+    Setup setup(1, 4, 0, std::nullopt, {}, std::nullopt, {}, 6, {}, nullptr, content);
+    setup.Shown();
+    WithinRollback(setup);
+    K::World& match = GameWorld(*setup.match);
+    const K::EntityId own = PW::OwnPlayer(setup.Sim());
+    const std::uint32_t whole = match.Get<PW::PlayerCombat>(own)->hp;
+    OpenInventoryPage(setup);
+    PW::GiveEffect(*match.GetMut<PW::BodyEffects>(own), *match.Get<PW::PlayerCombat>(own), 0, TickOf(match), 0);
+    REQUIRE(FramesUntil(setup, [&] { return setup.Client().Get<PW::PlayerCombat>(own)->hp <= whole - 10'000; }, 400));
+    CHECK_MESSAGE(PageOf(setup) == "inventory", "[pvp-hurt-bleeding] " << PageOf(setup));
+    // More HP than it had, all the same struck.
+    match.GetMut<PW::PlayerCombat>(own)->hp = 50'000;
+    setup.Frames(20);
+    REQUIRE(PageOf(setup) == "inventory");
+    const std::uint32_t before = match.Get<PW::PlayerCombat>(own)->hp;
+    HitOwn(match, own, 1'000);
+    match.GetMut<PW::PlayerCombat>(own)->hp += 20'000;
+    REQUIRE(match.Get<PW::PlayerCombat>(own)->hp > before);
+    CHECK_MESSAGE(ClosesSoon(setup), "[pvp-hurt-healed] " << PageOf(setup));
+}
+TEST_CASE("client: hurt: a monster's blow closes the inventory") {
+    MonsterSetup game;
+    Setup& setup = game.setup;
+    OpenInventoryPage(setup);
+    // Right before the player, turned to it, it begins its attack.
+    K::World& match = game.Match();
+    match.GetMut<PW::MonsterBody>(game.monster)->feet = match.Get<PW::PlayerBody>(game.own)->feet + GYO::Engine::Math::Vec3{0.0F, 0.0F, 1.2F};
+    match.Insert(game.monster, PW::MonsterAct{0, TickOf(match)});
+    const std::uint32_t whole = match.Get<PW::PlayerCombat>(game.own)->hp;
+    setup.Frames(20);
+    REQUIRE_MESSAGE(PageOf(setup) == "inventory", "[pvp-hurt-monster] its windup hurts nobody");
+    CHECK_MESSAGE(FramesUntil(setup, [&] { return PageOf(setup) != "inventory"; }, 120), "[pvp-hurt-monster] " << PageOf(setup));
+    CHECK_MESSAGE(match.Get<PW::PlayerCombat>(game.own)->hp < whole, "the premise: struck");
+}
+TEST_CASE("client: hurt: falling out of the map closes the inventory") {
+    Setup setup;
+    setup.Shown();
+    K::World& match = GameWorld(*setup.match);
+    const K::EntityId own = PW::OwnPlayer(setup.Sim());
+    OpenInventoryPage(setup);
+    match.GetMut<PW::PlayerBody>(own)->feet.y = -1'000.0F;
+    CHECK_MESSAGE(FramesUntil(setup, [&] { return PageOf(setup) != "inventory"; }, 60), "[pvp-hurt-out] " << PageOf(setup));
+    CHECK_MESSAGE(match.Get<PW::PlayerCombat>(own)->life == sim::LifeState::Dead, "the premise: out of the map");
+    CHECK_MESSAGE(match.Get<PW::PlayerCombat>(own)->hurtTick != 0U, "[pvp-hurt-out] a blow as any");
+}
+// The first sight of the own player, with a blow it took before, is no hurt.
+TEST_CASE("client: hurt: struck before the connection is lost, it is not hurt when it is back") {
+    TempDirectory directory;
+    WriteStart(directory, MultiSave());
+    const auto content = HoldContent(30.0);
+    auto setup = MultiSetup(directory, 0, content, content, QuickReconnect);
+    REQUIRE(FramesUntil(*setup, [&] { return Received(directory) && PC::StatusOf(setup->Client()).playing; }, 2000));
+    K::World& match = GameWorld(*setup->match);
+    const K::EntityId player = PlayerOf(match, 1);
+    REQUIRE(player != 0);
+    HitOwn(match, player, 10'000);
+    const std::uint64_t struck = match.Get<PW::PlayerCombat>(player)->hurtTick;
+    REQUIRE(struck != 0U);
+    setup->Frames(10);
+    CutLink(*setup, true);
+    REQUIRE(FramesUntil(*setup, [&] { return setup->Screen().screen == PC::Screen::ResumeMatch; }, 400));
+    CutLink(*setup, false);
+    int seen = 0;
+    bool hurt = false;
+    for (int i = 0; i < 2000 && seen < 30; ++i) {
+        setup->Frames(1);
+        const auto* view = setup->Screen().screen == PC::Screen::MultiGame ? setup->Client().Resource<PC::ClientView>() : nullptr;
+        const auto* combat = view != nullptr && view->ownPlayer != 0 ? setup->Client().Get<PW::PlayerCombat>(view->ownPlayer) : nullptr;
+        if (combat == nullptr) continue;
+        CHECK(combat->hurtTick == struck);
+        ++seen;
+        hurt = hurt || setup->Client().Resource<PC::OwnHurt>()->now;
+    }
+    REQUIRE_MESSAGE(seen == 30, "the premise: back in the game");
+    CHECK_FALSE_MESSAGE(hurt, "[pvp-hurt-first-sight]");
 }
 
 // Hurt is said for one frame. An Esc of that very frame, which with the count box open closes the box alone, must not
@@ -15890,6 +15980,8 @@ TEST_CASE("client: extraction: a single player still in the raid at the time lim
     Setup setup(1, 4, 0, PC::ScreenChange{}, directory.Utf8(), std::nullopt, {}, 0, {}, nullptr, RaidLimit(3.0));
     SoloSafehouse(setup);
     static_cast<void>(IntoRaid(setup));
+    // The shipped sky may have something to show for it first (present::SkyAfterLimit).
+    static_cast<void>(FramesUntil(setup, [&] { return OnSafehouse(setup); }, 700));
     CheckNothingOut(setup, path, 0, "撤離できませんでした", "time_up", "時間切れ");
     CHECK_MESSAGE(setup.Binding("round_time") == "00:03", "[pvp-result-time] the whole limit: " << setup.Binding("round_time"));
 }
@@ -17020,7 +17112,8 @@ struct CoopGame {
     // Handed in and played. room: the Gateway's room it came from (0: the Match's address).
     explicit CoopGame(const TempDirectory& given, const std::uint64_t room = 0, const std::function<void(PC::ClientStart&)>& adjust = QuickReconnect,
                       std::optional<GYO::Engine::OS::SocketAddress> gateway = std::nullopt, const std::optional<std::size_t> afterFailure = 0)
-        : CoopGame(given, {Leg{BareArena(), *ShippedContent()->FindStage("raid")}, Leg{SafehouseArena(), SafehouseStage()}}, room, adjust, gateway, afterFailure) {}
+        : CoopGame(given, RaidThenHome(), room, adjust, gateway, afterFailure) {}
+    static std::vector<Leg> RaidThenHome() { return {Leg{BareArena(), *ShippedContent()->FindStage("raid")}, Leg{SafehouseArena(), SafehouseStage()}}; }
     CoopGame(const TempDirectory& given, const std::vector<Leg>& legs, const std::uint64_t room = 0,
              const std::function<void(PC::ClientStart&)>& adjust = QuickReconnect, std::optional<GYO::Engine::OS::SocketAddress> gateway = std::nullopt,
              const std::optional<std::size_t> afterFailure = 0, const std::shared_ptr<const PW::GameContent>& base = HoldContent(30.0))
@@ -18790,6 +18883,33 @@ struct HeldImageLoader final {
 // And skies with a light: "lit" (kLightColor from every side, half its colour taken out), "lit_plain" (no more than its two
 // pictures), one whose diffuse or specular picture does not load, is held, or is no cube.
 constexpr std::array<float, 3> kLightColor{1.0F, 0.5F, 0.25F};
+// A lane of the "wide" cube: no two texels next to each other the same.
+float WideLane(const std::size_t lane) { return lane % 4 == 3 ? 1.0F : kLightColor[lane % 4] * static_cast<float>(1 + lane / 4 % 7); }
+
+// The looks of a sky that changes with the round, a fifth of it in all: the second twice as bright, half its colour taken
+// out; the last with that light's specular picture given. Its size and its green go straight: the mixing is SkyCourseTests'.
+std::vector<object_fps_pvp::present::SkyLook> RoundLooks(const std::string& light, const std::string& last) {
+    return {{0.0F, {{"size", {1.0}}, {"tint", {1.0, 0.5, 0.0}}}, {light, light, 500.0F, 0.0F}},
+            {0.1F, {{"size", {11.0}}, {"tint", {0.0, 0.25, 1.0}}}, {light, light, 1000.0F, 0.5F}},
+            {0.2F, {{"size", {21.0}}, {"tint", {0.0, 0.0, 0.0}}}, {light, last, 250.0F, 0.0F}}};
+}
+// Its fog: none at the start, and at other times than the looks'.
+const std::vector<object_fps_pvp::present::SkyFog> kRoundFog{
+    {0.0F, {0.5F, 0.0F, 1.0F}, 0.0F}, {0.12F, {0.5F, 0.0F, 1.0F}, 0.012F}, {0.25F, {0.5F, 0.0F, 0.0F}, 0.05F}};
+// A second (64 frames) after the limit: half the light at its middle, none and a black fog from nine tenths of it.
+object_fps_pvp::present::SkyAfterLimit LooksAfter(object_fps_pvp::present::SkyLook last) {
+    last.at = 0.0F;
+    object_fps_pvp::present::SkyFog fog = kRoundFog.back();
+    fog.at = 0.0F;
+    std::vector<object_fps_pvp::present::SkyLook> looks(3, last);
+    looks[1].at = 0.5F;
+    looks[1].numbers[0].values = {41.0};
+    looks[1].lightScale = 0.5F;
+    looks[2].at = 0.875F;
+    looks[2].numbers[0].values = {56.0};
+    looks[2].lightScale = 0.0F;
+    return {1.0F, std::move(looks), {fog, {0.5F, fog.color, fog.density}, {0.875F, {}, fog.density}}};
+}
 struct TestSkies final : TestContentRoot {
     TestSkies() {
         const IM::ImageData cube(1, 1, IM::ColorSpace::Linear, IM::ImageFormat::Rgba16Float, 1, std::vector<std::uint8_t>(std::size_t{6} * 8, 0),
@@ -18804,6 +18924,17 @@ struct TestSkies final : TestContentRoot {
                 light.push_back(static_cast<std::uint8_t>(half >> 8U));
             }
         }
+        // A cube whose texels differ, and more of them than one frame mixes.
+        std::vector<std::uint8_t> wide;
+        for (std::size_t texel = 0; texel < std::size_t{6} * 32 * 32; ++texel) {
+            for (std::size_t lane = 0; lane < 4; ++lane) {
+                const std::uint16_t half = IM::ToHalf(WideLane(texel * 4 + lane));
+                wide.push_back(static_cast<std::uint8_t>(half & 0xFFU));
+                wide.push_back(static_cast<std::uint8_t>(half >> 8U));
+            }
+        }
+        const std::vector<std::byte> wideFile = IM::WriteKtx2(
+            IM::ImageData(32, 32, IM::ColorSpace::Linear, IM::ImageFormat::Rgba16Float, 1, std::move(wide), IM::ImageShape::Cube));
         // As the light but for one thing each: no cube, and bytes that hold no light past 1.
         const std::vector<std::byte> flat = IM::WriteKtx2(
             IM::ImageData(1, 1, IM::ColorSpace::Linear, IM::ImageFormat::Rgba16Float, 1, std::vector<std::uint8_t>(8, 0), IM::ImageShape::Plane));
@@ -18813,12 +18944,24 @@ struct TestSkies final : TestContentRoot {
             IM::ImageData(1, 1, IM::ColorSpace::Linear, IM::ImageFormat::Rgba16Float, 1, std::move(light), IM::ImageShape::Cube));
         for (const auto& [id, path, text] : std::vector<std::tuple<std::string, std::string, std::string>>{
                  {"diffuse", "skies/test_diffuse.ktx2", std::string(reinterpret_cast<const char*>(lit.data()), lit.size())},
+                 {"wide", "skies/test_wide.ktx2", std::string(reinterpret_cast<const char*>(wideFile.data()), wideFile.size())},
                  {"flat", "skies/test_flat.ktx2", std::string(reinterpret_cast<const char*>(flat.data()), flat.size())},
                  {"dim", "skies/test_dim.ktx2", std::string(reinterpret_cast<const char*>(dim.data()), dim.size())},
                  {"first", "skies/test_first.ktx2", file}, {"second", "skies/test_second.ktx2", file},
                  {"unread", "skies/test_unread.ibl", "{}"}, {"held", "skies/test_held.held", "held"}}) {
             Catalog(R"({"id": "test.sky.)" + id + R"(", "type": "image", "path": ")" + path + R"("})");
             Write(path, text);
+        }
+        // As a processed shader is named, so the ShaderLoader reads it: the shipped one is a source here, which none does.
+        Catalog(R"({"id": "test.sky.broken_shader", "type": "shader", "path": "skies/test_broken.shader"})");
+        Write("skies/test_broken.shader", "no shader");
+        const std::string shipped = "object_fps_pvp.shader.black_hole_sky";
+        for (const auto& [id, picture, shader] : std::vector<std::tuple<std::string, std::string, std::string>>{
+                 {"round", "test.sky.second", shipped}, {"round_unread", "test.sky.nowhere", shipped}, {"round_held", "test.sky.held", shipped},
+                 {"round_broken", "test.sky.second", "test.sky.broken_shader"}}) {
+            Catalog(R"({"id": "test.sky.)" + id + R"(", "type": "material", "path": "skies/test_)" + id + R"(.json"})");
+            Write("skies/test_" + id + ".json", R"({"version": 1, "shader": ")" + shader + R"(", "parameters": {"yaw": 7}, "textures": [{"image": ")" +
+                                                    picture + R"("}]})");
         }
         setupPresentation = [](PC::PresentationContent& presentation) {
             presentation.skies.skies = {{"first", "test.sky.first", 250.0F, 90.0F},
@@ -18836,6 +18979,32 @@ struct TestSkies final : TestContentRoot {
             add("no_light", {"test.sky.diffuse", "test.sky.dim", 500.0F});
             add("held_diffuse", {"test.sky.held", "test.sky.second"});
             add("held_specular", {"test.sky.diffuse", "test.sky.held"});
+            const auto round = [&](const std::string& id, const std::string& material, const std::string& diffuse, const std::string& last) {
+                object_fps_pvp::present::Sky sky;
+                sky.id = id;
+                sky.material = material;
+                sky.course = RoundLooks(diffuse, last);
+                sky.fog = kRoundFog;
+                presentation.skies.skies.push_back(std::move(sky));
+            };
+            round("round", "test.sky.round", "test.sky.wide", "test.sky.wide");
+            round("ending", "test.sky.round", "test.sky.wide", "test.sky.wide");
+            presentation.skies.skies.back().afterLimit = LooksAfter(presentation.skies.skies.back().course.back());
+            // Its size goes on until the limit itself.
+            round("ending_moving", "test.sky.round", "test.sky.wide", "test.sky.wide");
+            presentation.skies.skies.back().course.back().at = 1.0F;
+            presentation.skies.skies.back().afterLimit = LooksAfter(presentation.skies.skies.back().course.back());
+            round("ending_even", "test.sky.round", "test.sky.wide", "test.sky.unread");
+            presentation.skies.skies.back().afterLimit = LooksAfter(presentation.skies.skies.back().course.back());
+            round("ending_held", "test.sky.round", "test.sky.wide", "test.sky.held");
+            presentation.skies.skies.back().afterLimit = LooksAfter(presentation.skies.skies.back().course.back());
+            round("round_no_material", "test.sky.nowhere", "test.sky.wide", "test.sky.wide");
+            round("round_no_picture", "test.sky.round_unread", "test.sky.wide", "test.sky.wide");
+            round("round_no_shader", "test.sky.round_broken", "test.sky.wide", "test.sky.wide");
+            round("round_no_light", "test.sky.round", "test.sky.wide", "test.sky.unread");
+            round("round_other_size", "test.sky.round", "test.sky.wide", "test.sky.diffuse");
+            round("round_held_picture", "test.sky.round_held", "test.sky.wide", "test.sky.wide");
+            round("round_held_light", "test.sky.round", "test.sky.wide", "test.sky.held");
             // The Nailer a metal, everything else not: the shipped roughness and metallic are not these.
             presentation.surfaces.other = {0.8F, 0.0F};
             presentation.surfaces.models = {{"object_fps_pvp.model.nailer_v2", {{"Nailer1_Material", {0.3F, 1.0F}}}},
@@ -19071,7 +19240,7 @@ TEST_CASE("client: sky: a sky that does not load holds nothing: the game shows, 
 
 TEST_CASE("client: sky: the loading screen waits for the sky and for each picture of its light") {
     const TestSkies skies;
-    for (const char* sky : {"held", "held_diffuse", "held_specular"}) {
+    for (const char* sky : {"held", "held_diffuse", "held_specular", "round_held_picture", "round_held_light"}) {
         CAPTURE(sky);
         std::unique_ptr<Setup> setup;  // before the held image: that goes first, letting go of the thread the Setup joins
         HeldImage held;
@@ -19151,6 +19320,10 @@ TEST_CASE("client: sky: the shipped kiriyu arenas name a sky that is there, its 
     REQUIRE_MESSAGE(shipped.has_value(), GYO::Engine::Base::Describe(shipped.error()));
     std::vector<std::string> images;
     for (const object_fps_pvp::present::Sky& sky : presentation->skies.skies) {
+        if (!sky.course.empty()) {
+            for (const object_fps_pvp::present::SkyLook& look : sky.course) images.insert(images.end(), {look.light.diffuse, look.light.specular});
+            continue;
+        }
         images.push_back(sky.image);
         REQUIRE_MESSAGE(sky.light.has_value(), "[pvp-light-shipped] the shipped sky lights the arenas");
         images.push_back(sky.light->diffuse);
@@ -19174,6 +19347,83 @@ TEST_CASE("client: sky: the shipped kiriyu arenas name a sky that is there, its 
         CHECK_MESSAGE(!content.arenas[*arena].sky.has_value(), "[pvp-sky-shipped]");
     }
 }
+
+namespace {
+// The cameras the arena's light is for: the two at the own player's eye and the cutscene's.
+std::vector<K::EntityId> LitCameras(K::World& world) {
+    std::vector<K::EntityId> cameras = EyeCameras(world);
+    REQUIRE(cameras.size() == 2);
+    cameras.push_back(CutsceneCamera(world));
+    REQUIRE(cameras.back() != 0);
+    std::ranges::sort(cameras);
+    return cameras;
+}
+} // namespace
+
+// The sky that changes with the round (v8-product-pvp-black-hole-sky declaration 8.1).
+namespace {
+
+// The training arena under a sky of TestSkies, its round at most this long.
+std::shared_ptr<const PW::GameContent> RoundUnder(const std::string& sky, const double seconds) {
+    auto content = std::make_shared<PW::GameContent>(*TrainingUnder(sky));
+    // A layer's table counts only where the layer names its kind: the raid's names every stage's kinds, and the time limit.
+    const std::uint32_t kinds = content->rules.stages[*content->FindStage("raid")].layer.kinds;
+    for (auto& stage : content->rules.stages) {
+        stage.layer.kinds |= kinds;
+        stage.layer.tables.timeLimit.seconds = seconds;
+    }
+    return content;
+}
+
+const PC::ClientView& ViewOf(Setup& setup) { return *setup.Client().Resource<PC::ClientView>(); }
+
+// How much of the round is gone, as the Client's World has it.
+float GoneOf(Setup& setup) {
+    const PC::ClientView& view = ViewOf(setup);
+    REQUIRE(view.limitTick.has_value());
+    return static_cast<float>(view.tick - view.startTick) / static_cast<float>(*view.limitTick - view.startTick);
+}
+
+void BeginAt(Setup& setup, const std::uint64_t start) {
+    GameWorld(*setup.match).ResourceMut<PW::MatchInfo>()->startTick = start;
+    REQUIRE(FramesUntil(setup, [&] { return ViewOf(setup).startTick == start; }));
+}
+
+// Takes the round to where this share of its limit is gone: the Match has begun that much earlier.
+void TakeTo(Setup& setup, const float share) {
+    REQUIRE(ViewOf(setup).limitTick.has_value());
+    const auto gone = static_cast<std::uint64_t>(share * static_cast<float>(*ViewOf(setup).limitTick - ViewOf(setup).startTick));
+    REQUIRE(FramesUntil(setup, [&] { return ViewOf(setup).tick >= gone; }, 4000));
+    BeginAt(setup, ViewOf(setup).tick - gone);
+}
+
+// The numbers the sky's box is drawn with, by name (none: it is not drawn).
+std::map<std::string, std::vector<double>> SkyNumbersOf(K::World& world) {
+    std::map<std::string, std::vector<double>> numbers;
+    const auto* material = world.Get<R::MeshMaterial3d>(PC::kSkyBox);
+    if (material == nullptr || material->material == nullptr || world.Get<R::RenderLayers>(PC::kSkyBox)->mask == 0) return numbers;
+    for (const R::NamedParameter& number : std::get<std::vector<R::NamedParameter>>(material->material->parameters)) numbers[number.name] = number.values;
+    return numbers;
+}
+
+std::vector<K::EntityId> WithFog(K::World& world) {
+    std::vector<K::EntityId> found;
+    for (const K::EntityId id : world.Entities()) {
+        if (world.Get<R::DistanceFog>(id) != nullptr) found.push_back(id);
+    }
+    return found;
+}
+
+std::shared_ptr<const IM::ImageData> HeldPicture(const R::ImageRef& image) {
+    const auto* held = std::get_if<std::shared_ptr<const IM::ImageData>>(&image);
+    return held != nullptr ? *held : nullptr;
+}
+
+float LaneOf(const IM::ImageData& image, const std::size_t lane) {
+    return IM::FromHalf(static_cast<std::uint16_t>(image.Bytes()[lane * 2] | image.Bytes()[lane * 2 + 1] << 8U));
+}
+
+} // namespace
 
 // ---- The HUD (pvp-hud declaration 4; which blocks show: HudTests.cpp).
 namespace {
@@ -19822,6 +20072,559 @@ O::WorldDescription WithDoorHidden(O::WorldDescription world) {
 
 } // namespace
 
+TEST_CASE("client: round sky: the box and the fog follow how much of the round is gone, and the picture has no other sky") {
+    const TestSkies skies;
+    const auto setup = SkyGame(RoundUnder("round", 25.0));
+    setup->Shown();
+    K::World& world = setup->Client();
+    CHECK_MESSAGE(WithSkybox(world).empty(), "[pvp-course-box] no camera has a cube over it");
+    CHECK_MESSAGE(world.Get<R::RenderLayers>(PC::kSkyBox)->mask == 1U << PC::kWorldLayer, "[pvp-course-box] in the world's layer only");
+    // Between the first two looks, between the last two, past the last.
+    for (const float share : {0.05F, 0.15F, 0.3F}) {
+        CAPTURE(share);
+        TakeTo(*setup, share);
+        const float gone = GoneOf(*setup);
+        CHECK(gone == doctest::Approx(share).epsilon(0.01).scale(1.0));
+        auto numbers = SkyNumbersOf(world);
+        const double size = gone < 0.2F ? 1.0 + 100.0 * gone : 21.0;
+        const double green = gone < 0.2F ? 0.5 - 2.5 * gone : 0.0;
+        REQUIRE_MESSAGE((numbers["size"].size() == 1 && numbers["tint"].size() == 3), "[pvp-course-numbers]");
+        CHECK_MESSAGE(numbers["size"][0] == doctest::Approx(size).epsilon(1e-4), "[pvp-course-numbers] " << numbers["size"][0]);
+        CHECK_MESSAGE(numbers["tint"][1] == doctest::Approx(green).epsilon(1e-4), "[pvp-course-numbers] " << numbers["tint"][1]);
+        CHECK_MESSAGE(numbers["yaw"] == std::vector<double>{7.0}, "[pvp-course-numbers] the file's own");
+        const float density = gone < 0.12F ? 0.1F * gone : (gone < 0.25F ? 0.012F + 0.038F / 0.13F * (gone - 0.12F) : 0.05F);
+        REQUIRE_MESSAGE(WithFog(world) == std::vector<K::EntityId>{WorldCamera(world)}, "[pvp-course-fog] the world camera's alone");
+        const R::DistanceFog& fog = *world.Get<R::DistanceFog>(WorldCamera(world));
+        const auto* squared = std::get_if<R::DistanceFog::ExponentialSquared>(&fog.falloff);
+        REQUIRE_MESSAGE(squared != nullptr, "[pvp-course-fog]");
+        CHECK_MESSAGE(squared->density == doctest::Approx(density).epsilon(1e-3), "[pvp-course-fog] " << squared->density);
+        CHECK_MESSAGE(fog.color.r == 188, "[pvp-course-fog] linear light 0.5 as a byte: " << static_cast<int>(fog.color.r));
+    }
+    // Before the start: the first look, and the fog that was there gone.
+    BeginAt(*setup, ViewOf(*setup).tick + 1000);
+    CHECK_MESSAGE(SkyNumbersOf(world)["size"] == std::vector<double>{1.0}, "[pvp-course-numbers] before the start");
+    CHECK_MESSAGE(WithFog(world).empty(), "[pvp-course-fog] none at the start");
+    // As the round goes on by itself.
+    TakeTo(*setup, 0.05F);
+    const double before = SkyNumbersOf(world)["size"][0];
+    setup->Frames(15);
+    CHECK_MESSAGE(SkyNumbersOf(world)["size"][0] == doctest::Approx(before + 1.0).epsilon(0.02), "[pvp-course-numbers] a hundredth of the round later");
+    // The box is far before the camera: what is nearer is drawn first.
+    const auto& eye = *world.Get<GYO::Engine::Transform::Transform>(WorldCamera(world));
+    const GYO::Engine::Math::Vec3 to = world.Get<GYO::Engine::Transform::Transform>(PC::kSkyBox)->translation - eye.translation;
+    CHECK_MESSAGE(GYO::Engine::Math::Dot(to, GYO::Engine::Math::Rotate(eye.rotation, {0, 0, 1})) > 500.0F, "[pvp-course-box]");
+}
+
+TEST_CASE("client: round sky: where the round has no time limit the sky stays as at its start") {
+    const TestSkies skies;
+    const auto setup = SkyGame(TrainingUnder("round"));
+    setup->Shown();
+    setup->Frames(60);
+    CHECK_MESSAGE(SkyNumbersOf(setup->Client())["size"] == std::vector<double>{1.0}, "[pvp-course-no-limit]");
+    CHECK_MESSAGE(WithFog(setup->Client()).empty(), "[pvp-course-no-limit]");
+}
+
+TEST_CASE("client: round sky: every lit camera has the light of the moment, whole, a new one a thousandth of the round later") {
+    const TestSkies skies;
+    const auto setup = SkyGame(RoundUnder("round", 100.0));
+    setup->Shown();
+    K::World& world = setup->Client();
+    const std::vector<K::EntityId> cameras = LitCameras(world);
+    CHECK_MESSAGE(WithPrepass(world) == std::vector<K::EntityId>{WorldCamera(world)}, "[pvp-course-prepass] lit as under a sky that stays");
+    // Whether every lane of a camera's pictures is a step's.
+    const auto check = [&](const int step, const K::EntityId camera) {
+        const R::EnvironmentMapLight& light = *world.Get<R::EnvironmentMapLight>(camera);
+        const auto diffuse = HeldPicture(light.diffuseMap);
+        const auto specular = HeldPicture(light.specularMap);
+        REQUIRE_MESSAGE((diffuse != nullptr && specular != nullptr), "[pvp-course-light]");
+        CHECK_MESSAGE(light.intensity == 500.0F, "[pvp-course-light] the first look's");
+        const float share = std::min(static_cast<float>(step) / 1024.0F / 0.1F, 1.0F);
+        int wrong = 0;
+        for (std::size_t lane = 0; lane < std::size_t{6} * 32 * 32 * 4; ++lane) {
+            const std::size_t texel = lane - lane % 4;
+            const float own = WideLane(lane);
+            const float grey = 0.2126F * WideLane(texel) + 0.7152F * WideLane(texel + 1) + 0.0722F * WideLane(texel + 2);
+            // The second look is twice as bright, half its colour out of the diffuse picture.
+            const float half = own + (grey - own) * 0.5F;
+            if (lane % 4 != 3 && std::abs(LaneOf(*diffuse, lane) - (own + (2.0F * half - own) * share)) > 2e-3F * own) ++wrong;
+            if (lane % 4 != 3 && std::abs(LaneOf(*specular, lane) - own * (1.0F + share)) > 2e-3F * own) ++wrong;
+        }
+        CHECK_MESSAGE(wrong == 0, "[pvp-course-light] lanes not of step " << step << ": " << wrong);
+    };
+    const auto stepNow = [&] { return static_cast<int>(GoneOf(*setup) * 1024.0F); };
+    // A round that jumps, as it does for a Client that joins late: the light of that moment in the same frame.
+    TakeTo(*setup, 0.1F);
+    TakeTo(*setup, 0.05F);
+    for (const K::EntityId camera : cameras) check(stepNow(), camera);
+    // Going on: a new one at each step, made over a few frames and shown whole; none in between.
+    const auto pictureOf = [&](const K::EntityId camera) { return HeldPicture(world.Get<R::EnvironmentMapLight>(camera)->diffuseMap); };
+    auto shown = pictureOf(cameras.front());
+    const int first = stepNow();
+    int step = first;
+    int changes = 0;
+    int longest = 0;
+    int waited = 0;
+    for (int frame = 0; frame < 60; ++frame) {
+        setup->Frame();
+        ++waited;
+        if (stepNow() != step) {
+            step = stepNow();
+            waited = 0;
+        }
+        if (pictureOf(cameras.front()) == shown) continue;
+        shown = pictureOf(cameras.front());
+        ++changes;
+        longest = std::max(longest, waited);
+        for (const K::EntityId camera : cameras) check(step, camera);
+    }
+    CHECK_MESSAGE(std::abs(changes - (step - first)) <= 1, "[pvp-course-light-steps] " << changes << " pictures in " << step - first << " steps");
+    CHECK_MESSAGE((longest >= 2 && longest <= 4), "[pvp-course-light-steps] frames to make one: " << longest);
+    // A camera made later has what the others have.
+    const K::EntityId late = world.Entities().front();
+    REQUIRE(world.Get<R::EnvironmentMapLight>(late) == nullptr);
+    world.Insert(late, PC::LitCamera{});
+    setup->Frame();
+    REQUIRE_MESSAGE(world.Get<R::EnvironmentMapLight>(late) != nullptr, "[pvp-course-light-late]");
+    CHECK_MESSAGE(pictureOf(late) == pictureOf(cameras.front()), "[pvp-course-light-late]");
+}
+
+TEST_CASE("client: round sky: a picture that does not load: the game shows, the clear colour or an even light in its place, and it is told once") {
+    const TestSkies skies;
+    for (const auto& [sky, told] : std::vector<std::pair<std::string, std::string>>{
+             {"round_no_material", "sky test.sky.nowhere did not load ("},
+             {"round_no_picture", "sky test.sky.round_unread did not load (its test.sky.nowhere did not)"},
+             {"round_no_shader", "sky test.sky.round_broken did not load (its test.sky.broken_shader did not)"},
+             {"round_no_light", "light picture test.sky.unread did not load ("},
+             {"round_other_size", "light picture test.sky.diffuse is not of the size of the first look's"}}) {
+        CAPTURE(sky);
+        LogNotes notes("the ");
+        const auto setup = SkyGame(RoundUnder(sky, 20.0));
+        setup->Shown();
+        TakeTo(*setup, 0.05F);
+        setup->Frames(10);
+        K::World& world = setup->Client();
+        const bool noSky = told.starts_with("sky");
+        CHECK_MESSAGE((world.Get<R::RenderLayers>(PC::kSkyBox)->mask == 0) == noSky, "[pvp-course-failed] the box is not seen");
+        CHECK_MESSAGE(WithLight(world).empty() != noSky, "[pvp-course-failed]");
+        for (const K::EntityId id : LitCameras(world)) {
+            CHECK_MESSAGE(world.Get<R::AmbientLight>(id)->brightness == doctest::Approx(noSky ? 0.0F : 1.5F * 500.0F), "[pvp-course-failed] not black");
+        }
+        const std::vector<std::string> lines = notes.Lines();
+        const auto about = std::ranges::count_if(lines, [](const std::string& line) { return line.starts_with("sky ") || line.starts_with("light picture "); });
+        CHECK_MESSAGE(about == 1, "[pvp-course-failed-told] " << about);
+        CHECK_MESSAGE(std::ranges::any_of(lines, [&](const std::string& line) { return line.starts_with(told); }), "[pvp-course-failed-told] " << notes.Last());
+    }
+}
+
+// The time after the limit, under a sky that has something to show for it (v8-product-pvp-black-hole-sky declaration 12.5,
+// T1 to T7).
+namespace {
+
+std::shared_ptr<const PW::GameContent> EveryArenaUnder(const std::string& sky, const std::shared_ptr<const PW::GameContent>& base = ShippedContent()) {
+    auto content = std::make_shared<PW::GameContent>(*base);
+    for (sim::ArenaContent& arena : content->arenas) arena.sky = sky;
+    return content;
+}
+
+// The round's time limit is this many steps from now, where the round is judged and where the Client reads it.
+void TimeUpIn(const std::vector<K::World*>& worlds, const std::uint64_t steps) {
+    const std::uint64_t gone = TickOf(*worlds.front()) - worlds.front()->Resource<PW::MatchInfo>()->startTick;
+    for (K::World* world : worlds) {
+        world->ResourceMut<PW::GameRules>()->tables.timeLimit.seconds = static_cast<double>(gone + steps) * static_cast<double>(kStep) / 1e9;
+    }
+}
+
+std::optional<PC::GamePage> PageNow(Setup& setup) { return setup.Client().Resource<PC::GamePageState>()->Current(); }
+bool OnTimeUp(Setup& setup) { return PageNow(setup) == PC::GamePage::TimeUp; }
+
+// Frames until the page comes, and then until it goes: how many of the second it was there.
+int FramesOnTimeUp(Setup& setup, const int atMost = 200) {
+    int frames = 0;
+    while (OnTimeUp(setup) && frames < atMost) {
+        setup.Frame();
+        ++frames;
+    }
+    return frames;
+}
+
+GYO::Engine::Math::Vec3 Forward(Setup& setup) {
+    const auto& eye = *setup.Client().Get<GYO::Engine::Transform::Transform>(WorldCamera(setup.Client()));
+    return GYO::Engine::Math::Rotate(eye.rotation, {0, 0, 1});
+}
+
+std::unique_ptr<Setup> SurvivalToEnd(const TempDirectory& directory) {
+    auto setup = RoomGame(directory, std::nullopt, EveryArenaUnder("ending"));
+    setup->Shown();
+    return setup;
+}
+
+// The mouse turns the view by a quarter, and the world camera with it.
+void CheckTurns(Setup& setup) {
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return PC::StatusOf(setup.Client()).captured; }, 5), "[pvp-time-up-turn] the pointer is the game's");
+    setup.Frame();
+    const auto before = Forward(setup);
+    const auto at = setup.Client().Get<GYO::Engine::Transform::Transform>(WorldCamera(setup.Client()))->translation;
+    setup.Next().motions.push_back(I::MouseMotion{{std::numbers::pi_v<float> / 2 / 0.0025F, 0.0F}, {}});
+    setup.Frames(2);
+    CHECK_MESSAGE(std::abs(GYO::Engine::Math::Dot(before, Forward(setup))) < 0.05F, "[pvp-time-up-turn] a quarter to the side");
+    const auto now = setup.Client().Get<GYO::Engine::Transform::Transform>(WorldCamera(setup.Client()))->translation;
+    CHECK_MESSAGE(GYO::Engine::Math::Length(now - at) < 0.01F, "[pvp-time-up-turn] where it was");
+}
+
+} // namespace
+
+TEST_CASE("client: time up: a single player sees the sky's end for its seconds, can only look round, and goes home; the save is written as it begins") {
+    const TestSkies skies;
+    TempDirectory directory;
+    const std::string path = PC::SavePath(directory.Utf8());
+    const auto setup = LastRaid(directory, 0, EveryArenaUnder("ending"));
+    K::World& world = setup->Client();
+    const K::EntityId own = PW::OwnPlayer(setup->Solo());
+    CHECK_MESSAGE(!world.Resource<PC::TimeUp>()->since, "[pvp-time-up-early] not before the limit");
+    REQUIRE((RoundTimeShown(*setup) && HudBoxes(*setup).contains("crosshair_up")));
+    TimeUpIn({&setup->Solo()}, 10);
+    REQUIRE_MESSAGE(FramesUntil(*setup, [&] { return OnTimeUp(*setup); }, 30), "[pvp-time-up-page]");
+    CHECK_MESSAGE(SaveAt(path).record == (PC::PlayerRecord{2, 4}), "[pvp-time-up-saved] at once");
+    CHECK_MESSAGE(setup->Screen().stage == "raid", "[pvp-time-up-held]");
+    CHECK_MESSAGE(SkyNumbersOf(world)["size"] == std::vector<double>{21.0}, "[pvp-time-up-sky] from the last look");
+    const auto pictures = [&] {
+        std::vector<std::shared_ptr<const IM::ImageData>> all;
+        for (const K::EntityId camera : LitCameras(world)) all.push_back(HeldPicture(world.Get<R::EnvironmentMapLight>(camera)->diffuseMap));
+        return all;
+    };
+    const auto lit = pictures();
+    REQUIRE(lit.front() != nullptr);
+    const std::uint64_t tick = TickOf(setup->Solo());
+    const auto feet = setup->Solo().Get<PW::PlayerBody>(own)->feet;
+    const std::uint32_t shots = setup->Solo().Get<PW::PlayerCombat>(own)->shots;
+    int seen = 0;
+    const auto on = [&](const int frames) {
+        for (int i = 0; i < frames; ++i) {
+            setup->Frame();
+            seen += OnTimeUp(*setup) ? 1 : 0;
+        }
+    };
+    // Every key that does something in the game, and the mouse.
+    setup->Next().keys.push_back(Key(I::KeyCode::W));
+    I::MouseButtonInput trigger;
+    trigger.button = I::MouseButton::Left;
+    trigger.state = I::ButtonState::Pressed;
+    setup->Next().buttons.push_back(trigger);
+    for (const I::KeyCode key : {I::KeyCode::Tab, I::KeyCode::Escape, I::KeyCode::E, I::KeyCode::Space}) {
+        setup->Next().keys.push_back(Key(key));
+        on(1);
+    }
+    CHECK_MESSAGE((PC::StatusOf(world).captured && Canvas(*setup).empty()), "[pvp-time-up-keys] no page, and Esc does not give the pointer back");
+    CheckTurns(*setup);
+    CHECK_MESSAGE(world.Get<R::RenderLayers>(PC::kHudCamera)->mask == 0, "[pvp-time-up-hud]");
+    CHECK_MESSAGE((HudWords(*setup).empty() && !HudBoxes(*setup).contains("crosshair_up")), "[pvp-time-up-hud] its document too");
+    CHECK_MESSAGE(world.Get<R::RenderLayers>(PC::kViewCamera)->mask == 0, "[pvp-time-up-hud] nor the weapon");
+    const auto gone = [&] { return static_cast<double>(world.Resource<PC::TimeUp>()->gone); };
+    on(20);
+    // Not the frames of CheckTurns, whose number the pointer decides: by the sky's own clock.
+    REQUIRE_MESSAGE((gone() > 0.3 && gone() < 0.5), "[pvp-time-up-over] its time goes on: " << gone());
+    // The last look stood for most of the round: from there, ever faster, to the next one after half a second.
+    const double half = 2.0 * gone();
+    CHECK_MESSAGE(SkyNumbersOf(world)["size"][0] == doctest::Approx(21.0 + 20.0 * half * half * (2.0 - half)).epsilon(1e-3), "[pvp-time-up-sky] " << gone());
+    for (const K::EntityId camera : LitCameras(world)) {
+        CHECK_MESSAGE(world.Get<R::EnvironmentMapLight>(camera)->intensity == doctest::Approx(500.0 * (1.0 - gone())).epsilon(1e-3), "[pvp-time-up-light] " << gone());
+    }
+    while (gone() < 0.95) on(1);
+    CHECK_MESSAGE(SkyNumbersOf(world)["size"] == std::vector<double>{56.0}, "[pvp-time-up-sky]");
+    for (const K::EntityId camera : LitCameras(world)) CHECK_MESSAGE(world.Get<R::EnvironmentMapLight>(camera)->intensity == 0.0F, "[pvp-time-up-light] none left");
+    CHECK_MESSAGE(world.Get<R::DistanceFog>(WorldCamera(world))->color.r == 0, "[pvp-time-up-fog] black too");
+    CHECK_MESSAGE(pictures() == lit, "[pvp-time-up-light] the same pictures all along");
+    CHECK_MESSAGE(GYO::Engine::Math::Length(setup->Solo().Get<PW::PlayerBody>(own)->feet - feet) < 1e-3F, "[pvp-time-up-keys] it does not walk");
+    CHECK_MESSAGE(setup->Solo().Get<PW::PlayerCombat>(own)->shots == shots, "[pvp-time-up-keys] nor shoot");
+    CHECK_MESSAGE(TickOf(setup->Solo()) <= tick + 1, "[pvp-time-up-solo] its game is held");
+    CHECK_MESSAGE((setup->Screen().stage == "raid" && OnTimeUp(*setup)), "[pvp-time-up-held] to the end");
+    REQUIRE_MESSAGE(FramesUntil(*setup, [&] { return setup->Screen().stage != "raid"; }, 6), "[pvp-time-up-over]");
+    CHECK_MESSAGE((OnSafehouse(*setup) && setup->Screen().leg == 0), "[pvp-time-up-over] where the round leads");
+    REQUIRE(setup->Screen().round.has_value());
+    CHECK_MESSAGE(setup->Screen().round->cause == PW::RoundCause::TimeUp, "[pvp-time-up-over]");
+    CHECK_MESSAGE(SaveAt(path).record == (PC::PlayerRecord{2, 4}), "[pvp-time-up-saved] once");
+}
+
+TEST_CASE("client: time up: a light whose picture did not load goes out as well") {
+    const TestSkies skies;
+    const auto setup = SkyGame(RoundUnder("ending_even", 100.0));
+    setup->Shown();
+    TimeUpIn({&setup->Sim()}, 2);
+    REQUIRE(FramesUntil(*setup, [&] { return setup->Client().Resource<PC::TimeUp>()->gone > 0.4F; }, 400));
+    const float gone = setup->Client().Resource<PC::TimeUp>()->gone;
+    for (const K::EntityId camera : LitCameras(setup->Client())) {
+        CHECK_MESSAGE(setup->Client().Get<R::AmbientLight>(camera)->brightness == doctest::Approx(1.5F * 500.0F * (1.0F - gone)).epsilon(1e-3), "[pvp-time-up-light] " << gone);
+    }
+}
+
+TEST_CASE("client: time up: whoever of a team sees the arena sees it, whatever page is open, while the Match moves on; then home together") {
+    const TestSkies skies;
+    TempDirectory directory;
+    CoopGame game(directory, CoopGame::RaidThenHome(), 0, QuickReconnect, std::nullopt, 1, EveryArenaUnder("ending_moving", HoldContent(30.0)));
+    Setup& setup = *game.setup;
+    std::string title = "撤離できませんでした";
+    SUBCASE("playing") {}
+    SUBCASE("the inventory") { OpenInventoryPage(setup); }
+    SUBCASE("the pause") {
+        TapEscape(setup);
+        REQUIRE(FramesUntil(setup, [&] { return CanvasShown(setup, "pause"); }, 400));
+    }
+    SUBCASE("asked whether to leave, not answered") { AskLeave(setup); }
+    SUBCASE("waiting for the others") {
+        game.Extract();
+        title = "撤離しました";
+    }
+    // The round begins well after the Match: how long its limit is is not the tick it ends at.
+    const std::uint64_t start = std::max<std::uint64_t>(TickOf(game.Match()), 128);
+    BeginAt(setup, start);
+    // Longer than two seconds, for what is looked at of the sky.
+    REQUIRE(FramesUntil(setup, [&] { return TickOf(game.Match()) > game.Match().Resource<PW::MatchInfo>()->startTick + 128; }, 400));
+    TimeUpIn({&game.Match(), &setup.Sim()}, 10);
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return OnTimeUp(setup); }, 60), "[pvp-time-up-page]");
+    const PC::ClientView& view = ViewOf(setup);
+    REQUIRE(view.limitTick.has_value());
+    const double limit = static_cast<double>(*view.limitTick - view.startTick) * static_cast<double>(kStep) / 1e9;
+    setup.Frame();
+    CHECK_MESSAGE(Canvas(setup).empty(), "[pvp-time-up-page] in the other's place: " << Canvas(setup));
+    // The sky goes on at the speed it had, which the limit's length decides.
+    setup.Frames(8);
+    const auto size = [&](const double limitSeconds) {
+        const auto sky = setup.Client().Resource<PC::ClientSky>();
+        const float gone = setup.Client().Resource<PC::TimeUp>()->gone;
+        return object_fps_pvp::present::NumbersAt(sky->course, sky->afterLimit, 1.0F + gone, limitSeconds)[0].values[0];
+    };
+    REQUIRE_MESSAGE(std::abs(size(limit) - size(1.0)) > 0.1, "the premise: a second instead of the limit is seen: " << limit);
+    REQUIRE(view.startTick == start);
+    const double before = static_cast<double>(start) * static_cast<double>(kStep) / 1e9;
+    REQUIRE_MESSAGE(std::abs(size(limit) - size(limit + before)) > 0.1, "the premise: so is the time before the start: " << before);
+    CHECK_MESSAGE(SkyNumbersOf(setup.Client())["size"][0] == doctest::Approx(size(limit)).epsilon(1e-4), "[pvp-time-up-sky] its speed");
+    game.OtherLeaves();
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return game.progress->leg == 1; }, 30), "the premise: the Match moves on within the second");
+    CheckTurns(setup);
+    CHECK_MESSAGE(!setup.Client().Resource<PC::ScreenRequest>()->next, "[pvp-time-up-held] nor is it taken up: a settlement later than this would be written");
+    CHECK_MESSAGE((OnTimeUp(setup) && setup.Screen().stage == "raid"), "[pvp-time-up-held] the Match's next leg waits");
+    CHECK_MESSAGE(SkyNumbersOf(setup.Client())["size"][0] > 21.0, "[pvp-time-up-sky] nor does it bring the round's start back");
+    REQUIRE(FramesUntil(setup, [&] { return setup.Screen().stage != "raid"; }, 64));
+    CHECK_MESSAGE(setup.Screen().stage == "safehouse", "[pvp-time-up-over]");
+    REQUIRE(setup.Screen().round.has_value());
+    CHECK_MESSAGE(setup.Screen().round->title == title, "[pvp-time-up-over] " << setup.Screen().round->title);
+}
+
+TEST_CASE("client: time up: the settlement comes only meanwhile, the Match on its next leg: written, and the team goes on there with its box and a new entry") {
+    const TestSkies skies;
+    TempDirectory directory;
+    CarryGame game(directory, "safehouse_carry", EveryArenaUnder("ending", HoldContent(30.0)));
+    Setup& setup = *game.setup;
+    static_cast<void>(game.IntoTheRaid());
+    setup.Shown();
+    // What the Match sends is lost until it has moved on; then it is sent again.
+    N::MemoryLinkImpairment link;
+    link.lossPer10000 = 10000;
+    setup.first.first.SetOutgoingImpairment(link);
+    TimeUpIn({&game.Match(), &setup.Sim()}, 10);
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return OnTimeUp(setup) && game.progress->leg == 0; }, 60), "the premise: at home, and here the time up");
+    const auto entry = [&] { return ReadBack(directory).body.match; };
+    REQUIRE(entry()->request == game.request);
+    setup.first.first.SetOutgoingImpairment({});
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return !entry(); }, 40), "[pvp-time-up-late] written as it comes: " << game.File());
+    float gone = 0.0F;
+    while (setup.Screen().stage == "raid" && OnTimeUp(setup)) {
+        gone = setup.Client().Resource<PC::TimeUp>()->gone;
+        setup.Frame();
+    }
+    CHECK_MESSAGE(gone > 0.9F, "[pvp-time-up-late] to the end: " << gone);
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return game.EnteredAnew(); }, 4000), "[pvp-time-up-late] " << setup.Screen().status << game.File());
+    CHECK_MESSAGE(FramesUntil(setup, [&] { return CanvasShown(setup, "round"); }, 400), "[pvp-time-up-late] the box: " << Canvas(setup));
+    CHECK_MESSAGE((setup.Screen().stage == "safehouse_carry" && ReadBack(directory).record == PC::PlayerRecord{1, 0}), "[pvp-time-up-late] once: " << game.File());
+}
+
+TEST_CASE("client: time up: nothing to go on to when it is over: back to waiting or the game, and it does not come again") {
+    const TestSkies skies;
+    TempDirectory directory;
+    // Cut off later than its second and what is looked at after it.
+    const auto slower = [](PC::ClientStart& start) {
+        QuickReconnect(start);
+        start.config.net.timeoutAfter = std::chrono::seconds(4);
+    };
+    CoopGame game(directory, CoopGame::RaidThenHome(), 0, slower, std::nullopt, 1, EveryArenaUnder("ending", HoldContent(30.0)));
+    Setup& setup = *game.setup;
+    PC::GamePage after = PC::GamePage::Playing;
+    SUBCASE("the settlement does not come") {
+        TimeUpIn({&game.Match(), &setup.Sim()}, 3);
+        CutLink(setup, true);
+    }
+    SUBCASE("the others are still waited for") {
+        game.Extract();
+        after = PC::GamePage::Waiting;
+        // This Client's clock alone, which is ahead of the Match's.
+        TimeUpIn({&setup.Sim()}, 10);
+    }
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return OnTimeUp(setup); }, 60), "[pvp-time-up-page]");
+    const auto at = [&] {
+        const auto* body = setup.Sim().Get<PW::PlayerBody>(PW::OwnPlayer(setup.Sim()));
+        return body != nullptr ? body->feet : GYO::Engine::Math::Vec3{};
+    };
+    const auto from = at();
+    setup.Next().keys.push_back(Key(I::KeyCode::W));
+    const int frames = FramesOnTimeUp(setup);
+    CHECK_MESSAGE(GYO::Engine::Math::Length(at() - from) < 0.01F, "[pvp-time-up-lock] the game goes on, the player stays");
+    CHECK_MESSAGE((frames >= 63 && frames <= 65), "[pvp-time-up-over] a second: " << frames);
+    CHECK_MESSAGE(PageNow(setup) == after, "[pvp-time-up-over]");
+    CHECK_MESSAGE(setup.Client().Get<R::RenderLayers>(PC::kViewCamera)->mask == 1U << PC::kViewLayer, "[pvp-time-up-over] the weapon is back");
+    CHECK_MESSAGE(HudBoxes(setup).contains("health_plate") == (after == PC::GamePage::Playing), "[pvp-time-up-over] and the HUD, in the game");
+    int again = 0;
+    for (int i = 0; i < 80; ++i) {
+        setup.Frame();
+        again += OnTimeUp(setup) ? 1 : 0;
+    }
+    CHECK_MESSAGE(again == 0, "[pvp-time-up-once]");
+    CHECK_MESSAGE(SkyNumbersOf(setup.Client())["size"] == std::vector<double>{56.0}, "[pvp-time-up-once] the sky stays dark");
+    if (after == PC::GamePage::Playing) {
+        CHECK_MESSAGE(GYO::Engine::Math::Length(at() - from) > 0.5F, "[pvp-time-up-lock] the key is still down: it walks now");
+        REQUIRE_MESSAGE(FramesUntil(setup, [&] { return setup.Screen().screen == PC::Screen::ResumeMatch; }, 600), "[pvp-time-up-over] cut off as ever");
+    }
+}
+
+TEST_CASE("client: time up: survival: the Match closes the connection meanwhile: home all the same, not the lobby") {
+    const TestSkies skies;
+    TempDirectory directory;
+    auto setup = SurvivalToEnd(directory);
+    K::World& match = GameWorld(*setup->match);
+    TimeUpIn({&match, &setup->Sim()}, 10);
+    REQUIRE_MESSAGE(FramesUntil(*setup, [&] { return OnTimeUp(*setup); }, 60), "[pvp-time-up-page]");
+    REQUIRE_MESSAGE(FramesUntil(*setup, [&] { return !ReadBack(directory).body.match; }, 30), "[pvp-time-up-saved] as the settlement comes");
+    for (const K::EntityId id : match.Keys<N::Peer>()) {
+        if (match.Get<N::Peer>(id)->userId == 1) setup->match->Buffer().Find<N::NetService>()->Server()->Close(match.Get<N::Peer>(id)->connectionId);
+    }
+    REQUIRE_MESSAGE(FramesUntil(*setup, [&] { return ViewOf(*setup).ended; }, 30), "the premise: closed within the second");
+    CHECK_MESSAGE(OnTimeUp(*setup), "[pvp-time-up-held]");
+    REQUIRE(FramesUntil(*setup, [&] { return setup->Screen().screen != PC::Screen::MultiGame; }, 64));
+    CHECK_MESSAGE(OnSafehouse(*setup), "[pvp-time-up-over] " << setup->Screen().status);
+    CHECK_MESSAGE(setup->Screen().round.has_value(), "[pvp-time-up-over]");
+}
+
+TEST_CASE("client: time up: not where the sky has nothing for it, where the round ended before, nor for one who does not see the arena") {
+    const TestSkies skies;
+    TempDirectory directory;
+    std::unique_ptr<Setup> setup;
+    // Whether the page comes in this many frames, or before the screen changes.
+    const auto comes = [&](const int frames) {
+        const PC::Screen screen = setup->Screen().screen;
+        const std::string stage = setup->Screen().stage;
+        for (int i = 0; i < frames && setup->Screen().screen == screen && setup->Screen().stage == stage; ++i) {
+            setup->Frame();
+            if (HasResource<PC::GamePageState>(setup->Client()) && OnTimeUp(*setup)) return true;
+        }
+        return false;
+    };
+    SUBCASE("no looks after the limit: on at once, as ever") {
+        setup = LastRaid(directory, 0, EveryArenaUnder("round"));
+        TimeUpIn({&setup->Solo()}, 10);
+        CHECK_MESSAGE(!comes(30), "[pvp-time-up-none]");
+        CHECK_MESSAGE(OnSafehouse(*setup), "[pvp-time-up-none]");
+    }
+    SUBCASE("no time limit") {
+        setup = SkyGame(TrainingUnder("ending"));
+        setup->Shown();
+        CHECK_MESSAGE(!comes(100), "[pvp-time-up-none]");
+        CHECK(!ViewOf(*setup).limitTick);
+    }
+    SUBCASE("the round over before the limit") {
+        setup = SurvivalToEnd(directory);
+        EndRounds& ends = *GameWorld(*setup->match).ResourceMut<EndRounds>();
+        SUBCASE("taken out") { ends.users.push_back(1); }
+        SUBCASE("fallen") { ends.failed.push_back(1); }
+        CHECK_MESSAGE(!comes(30), "[pvp-time-up-none]");
+        CHECK_MESSAGE(OnSafehouse(*setup), "[pvp-time-up-none]");
+    }
+    SUBCASE("the leave confirmed") {
+        setup = SurvivalToEnd(directory);
+        AskLeave(*setup);
+        setup->holdMatch = true;
+        ConfirmLeave(*setup);
+        REQUIRE(FramesUntil(*setup, [&] { return setup->Client().Resource<PC::LeaveState>()->started; }, 10));
+        TimeUpIn({&setup->Sim()}, 2);
+        CHECK_MESSAGE(!comes(20), "[pvp-time-up-leaving]");
+        REQUIRE(setup->Screen().screen == PC::Screen::MultiGame);
+        CHECK(ViewOf(*setup).tick >= *ViewOf(*setup).limitTick);
+    }
+    SUBCASE("set off, its cutscene playing") {
+        setup = std::make_unique<Setup>(1, 4, 0, PC::ScreenChange{}, directory.Utf8(), std::nullopt, std::vector<std::uint64_t>{}, 0,
+                                        std::function<void(PC::ClientStart&)>{}, nullptr, EveryArenaUnder("ending"));
+        SoloSafehouse(*setup);
+        setup->Solo().GetMut<PW::PlayerBody>(PW::OwnPlayer(setup->Solo()))->feet = kAtGateSide;
+        REQUIRE(FramesUntil(*setup, [&] { return Prompt(*setup) == kDeployPrompt; }));
+        TapE(*setup);
+        REQUIRE(FramesUntil(*setup, [&] { return PlayingCutscene(setup->Client()) != nullptr; }));
+        TimeUpIn({&setup->Solo()}, 2);
+        CHECK_MESSAGE(!comes(20), "[pvp-time-up-set-off]");
+        CHECK(ViewOf(*setup).tick >= *ViewOf(*setup).limitTick);
+    }
+    SUBCASE("still loading, and the leave asked for there") {
+        HeldImage held;
+        setup = SkyGame(RoundUnder("ending_held", 100.0));
+        REQUIRE(FramesUntil(*setup, [&] { return ViewOf(*setup).limitTick.has_value(); }, 2000));
+        TimeUpIn({&setup->Sim()}, 2);
+        // Its clock is still finding the Match's: longer than the steps say.
+        REQUIRE(FramesUntil(*setup, [&] { return ViewOf(*setup).tick >= *ViewOf(*setup).limitTick; }, 400));
+        CHECK_MESSAGE(!comes(20), "[pvp-time-up-loading]");
+        REQUIRE(PageNow(*setup) == PC::GamePage::Loading);
+        AskLeaveWhileLoading(*setup);
+        REQUIRE(PageNow(*setup) == PC::GamePage::Leaving);
+        CHECK_MESSAGE(!comes(20), "[pvp-time-up-loading] another page over it: the arena is not there all the same");
+    }
+}
+
+TEST_CASE("client: round sky: on to a leg under another sky, nothing of it is left") {
+    const TestSkies skies;
+    TempDirectory directory;
+    REQUIRE(PC::WriteSave(PC::SavePath(directory.Utf8()), RaidSave()).has_value());
+    Setup setup(1, 4, 0, PC::ScreenChange{}, directory.Utf8(), std::nullopt, {}, 0, {}, nullptr,
+                UnderSkies({{"safehouse_team", "first"}, {"kiriyu_extraction_250m", "round"}}));
+    SoloSafehouse(setup);
+    CHECK_MESSAGE((SkyNumbersOf(setup.Client()).empty() && setup.Client().Get<R::Mesh3d>(PC::kSkyBox) == nullptr), "[pvp-course-leg] in the safehouse");
+    static_cast<void>(IntoRaid(setup));
+    CHECK_MESSAGE(SkyNumbersOf(setup.Client())["size"].size() == 1, "[pvp-course-leg] in the raid");
+    CHECK_MESSAGE(WithSkybox(setup.Client()).empty(), "[pvp-course-leg] the safehouse's is gone");
+    CHECK_MESSAGE(HeldPicture(setup.Client().Get<R::EnvironmentMapLight>(WorldCamera(setup.Client()))->specularMap) != nullptr, "[pvp-course-leg]");
+}
+
+// Whether they give the shader every number it takes: client/SkyShaderTests.cpp, which has the processed shader.
+TEST_CASE("client: round sky: the shipped sky's material, its picture and its shader are there, and the raid's arena has it") {
+    std::string error;
+    const auto presentation = PC::LoadPresentation(PVP_CONTENT_ROOT, error);
+    REQUIRE_MESSAGE(presentation.has_value(), error);
+    const std::filesystem::path root(PVP_CONTENT_ROOT);
+    const auto shipped = GYO::Engine::Asset::ReadContent(PVP_CONTENT_ROOT);
+    REQUIRE_MESSAGE(shipped.has_value(), GYO::Engine::Base::Describe(shipped.error()));
+    const auto textOf = [&](const std::string& id, const std::string& type) {
+        for (const auto& catalog : shipped->catalogs) {
+            for (const auto& entry : catalog.assets) {
+                if (entry.id.Text() == id && entry.type == type && std::filesystem::exists(root / entry.path)) return FileText((root / entry.path).string());
+            }
+        }
+        FAIL("[pvp-course-shipped] " << id << " is not a " << type << " of the catalog");
+        return std::string();
+    };
+    int courses = 0;
+    for (const object_fps_pvp::present::Sky& sky : presentation->skies.skies) {
+        if (sky.course.empty()) continue;
+        ++courses;
+        CAPTURE(sky.id);
+        CHECK_MESSAGE(sky.afterLimit.has_value(), "[pvp-course-shipped]");
+        const std::string material = textOf(sky.material, "material");
+        std::smatch found;
+        REQUIRE(std::regex_search(material, found, std::regex("\"image\": \"([^\"]+)\"")));
+        CHECK_MESSAGE(!textOf(found[1], "image").empty(), "[pvp-course-shipped]");
+        REQUIRE(std::regex_search(material, found, std::regex("\"shader\": \"([^\"]+)\"")));
+        CHECK_MESSAGE(!textOf(found[1], "shader").empty(), "[pvp-course-shipped]");
+    }
+    CHECK_MESSAGE(courses >= 1, "[pvp-course-shipped]");
+    const auto arena = ShippedContent()->FindArena("kiriyu_extraction_250m");
+    REQUIRE(arena.has_value());
+    CHECK_MESSAGE(!object_fps_pvp::present::SkyOf(ShippedContent()->arenas[*arena], presentation->skies)->course.empty(), "[pvp-course-shipped] the raid's");
+}
+
 TEST_CASE("client: a thing that has only a container, neither a chest nor a corpse, is prompted, and E opens it") {
     TempDirectory directory;
     REQUIRE(PC::WriteSave(PC::SavePath(directory.Utf8()), StashStart()).has_value());
@@ -20081,18 +20884,6 @@ TEST_CASE("client: light: under a sky without a light everything is drawn as bef
     CHECK_MESSAGE(ShowsPalette(*world.Get<R::Mesh3d>(drawn.at("map").front()), ShippedMapOf(ShippedContent()->arenas[0])), "[pvp-light-none] the palette as it is");
 }
 
-namespace {
-// The cameras the arena's light is for: the two at the own player's eye and the cutscene's.
-std::vector<K::EntityId> LitCameras(K::World& world) {
-    std::vector<K::EntityId> cameras = EyeCameras(world);
-    REQUIRE(cameras.size() == 2);
-    cameras.push_back(CutsceneCamera(world));
-    REQUIRE(cameras.back() != 0);
-    std::ranges::sort(cameras);
-    return cameras;
-}
-} // namespace
-
 TEST_CASE("client: light: the world's, the weapon's and the cutscene's cameras have the sky's light, turned as the sky, and no ambient light; no other camera has") {
     const TestSkies skies;
     for (const bool plain : {false, true}) {
@@ -20251,7 +21042,7 @@ TEST_CASE("client: light: the shipped lit arenas' colours are one colour each, s
     int lit = 0;
     for (const sim::ArenaContent& arena : ShippedContent()->arenas) {
         const auto* sky = object_fps_pvp::present::SkyOf(arena, presentation->skies);
-        if (sky == nullptr || !sky->light) continue;
+        if (sky == nullptr || (!sky->light && sky->course.empty())) continue;
         ++lit;
         CAPTURE(arena.id);
         const auto palette = GYO::Engine::VoxelMap::ExpandVoxelPalette(ShippedMapOf(arena).index);
@@ -20273,7 +21064,7 @@ TEST_CASE("client: light: each mesh of a model has its own material's surface, a
     Setup setup;
     const auto gun = setup.Client().Resource<WA::AssetRequests>()->Load<MD::ModelData>(GYO::Engine::Asset::AssetId("gun"));  // no such asset: its id alone
     PC::SceneLight light;
-    light.light.emplace();
+    light.looks.emplace_back();
     light.surfaces.other = {0.8F, 0.0F};
     light.surfaces.models = {{"gun", {{"steel", {0.3F, 1.0F}}}}};
     MD::ModelData model;

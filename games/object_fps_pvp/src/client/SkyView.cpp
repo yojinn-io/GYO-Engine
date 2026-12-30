@@ -1,5 +1,6 @@
 #include "client/SkyView.hpp"
 
+#include "client/SkyCourseView.hpp"
 #include "client/SystemMounts.hpp"
 #include "gyo/GameConfig.hpp"
 
@@ -25,18 +26,28 @@ namespace WA = GYO::Engine::WorldAsset;
 namespace {
 
 struct ToldSkyFailure final {
-    bool told = false;
+    bool looked = false;
 };
 
-// Nothing else says it: the loading screen counts a failed asset as done, and the clear colour looks like an arena
-// without a sky.
+// Why the sky did not load, of a group that has finished with a failure. A material is there without its shader or its
+// picture, and draws nothing.
+std::string WhyNot(const ClientSky& sky, const WA::AssetView& view, const WA::AssetReadiness& ready) {
+    const A::AssetLoadFailure* own = sky.course.empty() ? view.Failure(sky.image) : view.Failure(sky.material);
+    return own != nullptr ? Base::Describe(*own) : "its " + std::string(ready.failures.front().id.Text()) + " did not";
+}
+
+// Once, when the sky has finished loading. Nothing else says it: the loading screen counts a failed asset as done, and the
+// clear colour looks like an arena without a sky.
 K::SystemResult TellSkyFailure(K::Res<ClientSky> sky, K::Res<WA::AssetView> view, K::Local<ToldSkyFailure> state) {
-    if (state->told) return {};
-    const A::AssetLoadFailure* failure = view->Failure(sky->image);
-    if (failure == nullptr) return {};
-    state->told = true;
+    if (state->looked) return {};
+    const WA::UntypedHandle asked = sky->course.empty() ? WA::UntypedHandle(sky->image) : WA::UntypedHandle(sky->material);
+    if (asked.Id().Empty()) return {};
+    const WA::AssetReadiness ready = view->Ready({asked});
+    if (!ready.allFinished || !ready.dependenciesFinished) return {};
+    state->looked = true;
+    if (ready.failures.empty()) return {};
     Base::Log(Base::LogLevel::Warning, GYO_GAME_ID,
-              "the sky " + std::string(sky->image.Id().Text()) + " did not load (" + Base::Describe(*failure) + "): the clear colour shows");
+              "the sky " + std::string(asked.Id().Text()) + " did not load (" + WhyNot(*sky, *view, ready) + "): the clear colour shows");
     return {};
 }
 
@@ -56,7 +67,18 @@ std::optional<R::Skybox> PrepareSky(K::World& world, const sim::ArenaContent& ar
         world.SetResource(ClientSky{});
         return std::nullopt;
     }
-    ClientSky asked{world.Resource<WA::AssetRequests>()->Load<GYO::Engine::Image::ImageData>(A::AssetId(sky->image))};
+    const WA::AssetRequests& requests = *world.Resource<WA::AssetRequests>();
+    ClientSky asked;
+    if (!sky->course.empty()) {
+        asked.material = requests.Load<R::Material3d>(A::AssetId(sky->material));
+        asked.course = sky->course;
+        asked.fog = sky->fog;
+        asked.afterLimit = sky->afterLimit;
+        world.SetResource(std::move(asked));
+        PutSkyBox(world);
+        return std::nullopt;
+    }
+    asked.image = requests.Load<GYO::Engine::Image::ImageData>(A::AssetId(sky->image));
     R::Skybox box;
     box.image = asked.image;
     if (sky->brightness) box.brightness = *sky->brightness;

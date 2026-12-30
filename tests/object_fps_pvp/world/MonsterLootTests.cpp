@@ -183,6 +183,22 @@ TEST_CASE("world: monster loot: one shot dead leaves one corpse under it, its ta
     CHECK_MESSAGE(In(world, corpse) == lying, "[ml-once] as it was");
 }
 
+TEST_CASE("world: monster loot: two that die in one step each leave their corpse in it") {
+    LootMatch match(Leaving("known", 60.0, kOne + ", " + Point(702, "beast", {12.0F, 0.0F, 9.0F}, 0.0F)));
+    std::set<K::EntityId> died;
+    for (const std::uint32_t point : {701U, 702U}) {
+        died.insert(OutOf(match.World(), point));
+        Slay(match.World(), OutOf(match.World(), point));
+    }
+    match.Run(1);
+    std::set<K::EntityId> left;
+    for (const K::EntityId corpse : match.Corpses()) {
+        left.insert(match.World().Get<PW::Corpse>(corpse)->of);
+        CHECK_MESSAGE(In(match.World(), corpse).size() == 3U, "[ml-both] with what is in it");
+    }
+    CHECK_MESSAGE(left == died, "[ml-both] in the step they died");
+}
+
 TEST_CASE("world: monster loot: an empty roll leaves an empty corpse; a spawn without loot leaves none") {
     LootMatch bare(Leaving("bare", 60.0));
     const K::EntityId corpse = bare.Fell();

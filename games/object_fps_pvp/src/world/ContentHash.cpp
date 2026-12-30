@@ -87,6 +87,21 @@ void HashValue(GYO::Kernel::Hasher& h, const ItemDefinition& v) {
     for (const float value : {v.ground.size.x, v.ground.size.y, v.ground.size.z}) HashValue(h, value);
 }
 
+void HashValue(GYO::Kernel::Hasher& h, const EffectDefinition& v) {
+    HashValue(h, v.id);
+    HashValue(h, v.name);
+    HashValue(h, static_cast<std::uint8_t>(v.good ? 1 : 0));
+    HashValue(h, static_cast<std::uint8_t>(v.every.has_value() ? 1 : 0));
+    if (v.every) {
+        HashValue(h, v.every->seconds);
+        HashValue(h, v.every->hp);
+        HashValue(h, static_cast<std::uint8_t>(v.every->stopsAt.has_value() ? 1 : 0));
+        HashValue(h, v.every->stopsAt.value_or(0));
+    }
+    HashValue(h, static_cast<std::uint8_t>(v.changes.has_value() ? 1 : 0));
+    if (v.changes) HashValue(h, v.changes->movementSpeed);
+}
+
 void HashValue(GYO::Kernel::Hasher& h, const DeathRules& v) {
     HashValue(h, static_cast<std::uint8_t>(v.after));
     HashValue(h, v.afterSeconds);

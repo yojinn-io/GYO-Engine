@@ -62,7 +62,8 @@ HudShown DecideHud(const HudMoment& moment) noexcept {
     case GamePage::Round:
     case GamePage::Waiting:
     case GamePage::WaitingLeave:
-    case GamePage::Settings: return {};
+    case GamePage::Settings:
+    case GamePage::TimeUp: return {};
     }
     if (moment.cutscene) return HudShown{.skip = moment.skipOffered && aiming};
     HudShown shown{.shapes = true};

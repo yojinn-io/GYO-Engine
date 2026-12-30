@@ -53,7 +53,7 @@ inline std::string ShellAndRoom(const ShellSaid& shell = {}, const RoomSaid& roo
 // The scene of these objects on an arena of the content, read and linked (none: error says why).
 inline std::optional<PW::SceneContent> LinkedScene(const PW::GameContent& content, const std::string& objects, const std::size_t arena, std::string& error) {
     auto scene = PW::ParseScene(SceneOf(objects), content.kinds,
-                                PW::SceneTables{PW::ItemTables{content.weapons, content.items}, content.loot, content.monsterSpawns, {}, content.characters.kinds}, error);
+                                PW::SceneTables{PW::ItemTables{content.weapons, content.items}, content.loot, content.monsterSpawns, {}, {}, content.characters.kinds}, error);
     if (!scene) return std::nullopt;
     if (const auto wrong = PW::LinkScene(*scene, content.kinds, PW::SceneSite{content.arenas.at(arena), content.characters.Player().bodySize})) {
         error = wrong->detail;

@@ -177,7 +177,7 @@ struct MonsterPictures final {
 MonsterPictures::Drawn DrawnShape(const character::CharacterDefinition& kind, const std::size_t shape, present::BlockBodySettings settings,
                                   const SceneLight& light) {
     // What the arena's light does already: painted in too, a side would be shaded twice.
-    if (light.light) settings.faces.reset();
+    if (!light.looks.empty()) settings.faces.reset();
     const character::HitShapeDefinition& definition = kind.hitShapes[shape];
     R::Mesh3d mesh;
     mesh.model = BoxModel(definition.half * 2.0F, Math::Vec3{0.5F, 0.5F, 0.5F});

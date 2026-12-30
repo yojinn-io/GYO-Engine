@@ -45,9 +45,11 @@
 #include "client/WaitingPage.hpp"
 #include "client/SceneLight.hpp"
 #include "client/ScreenBuilds.hpp"
+#include "client/SkyCourseView.hpp"
 #include "client/SkyView.hpp"
 #include "client/SoundOut.hpp"
 #include "client/SystemMounts.hpp"
+#include "client/TimeUpPage.hpp"
 #include "client/WorldReads.hpp"
 #include "client/WornSave.hpp"
 #include "object_fps_pvp/data/ArenaMap.hpp"
@@ -95,7 +97,9 @@
 #include "engine/net/NetModule.hpp"
 #include "engine/net/Replication.hpp"
 #include "engine/render/Drawables.hpp"
+#include "engine/render/MaterialLoader.hpp"
 #include "engine/render/Presentation.hpp"
+#include "engine/render/ShaderLoader.hpp"
 #include "engine/render_world/RenderWorldModule.hpp"
 #include "engine/rollback/Registrations.hpp"
 #include "engine/text/FontLoader.hpp"
@@ -577,7 +581,7 @@ present::InteractHold::Asks AskOfE(present::InteractHold& hold, HeldAt& at, pres
 K::SystemResult ReadControls(K::Res<I::ButtonInput<I::KeyCode>> keys, K::Res<I::ButtonInput<I::MouseButton>> mouse,
                              K::Res<I::AccumulatedMouseMotion> motion, K::Res<I::CursorPosition> cursor,
                              K::Res<W::WindowState> window, K::Res<PW::LocalUser> user, K::Res<WT::RealTime> real,
-                             K::Res<ClientSettings> settings, K::Res<GamePageRequest> pages,
+                             K::Res<ClientSettings> settings, K::Res<GamePageState> page, K::Res<GamePageRequest> pages,
                              K::Query<K::Read<PW::Owner>, K::Read<PW::PlayerBody>, K::Read<PW::PlayerCombat>> players,
                              K::Query<K::Read<Ui::UiRoot>, K::Read<Ui::UiRootState>> boxes,
                              HeldAt heldAt, K::ResMut<ClientControls> state, K::ResMut<CutsceneSkip> skip, K::ResMut<W::WindowRequest> request) {
@@ -609,7 +613,8 @@ K::SystemResult ReadControls(K::Res<I::ButtonInput<I::KeyCode>> keys, K::Res<I::
     frame.focused = !window->known || window->focused;
     frame.insideWindow = cursor->position.has_value();
     frame.uiHasPointer = boxShown;
-    frame.escape = keys->JustPressed(I::KeyCode::Escape);
+    // With the time up there is no way out to give the pointer back for.
+    frame.escape = keys->JustPressed(I::KeyCode::Escape) && !OnlyLooks(page->Current());
     frame.click = mouse->JustPressed(I::MouseButton::Left);
     frame.jump = keys->JustPressed(I::KeyCode::Space);
     // The departure's cutscene's skip (taken only while it is offered: RunCutscene).
@@ -785,7 +790,7 @@ K::SystemResult ShowArena(K::Res<WA::AssetRequests> requests, K::Res<WA::AssetVi
         if (!reading.complete) return hold();
         auto faces = std::make_shared<const data::ArenaMap>(data::CopyMapPart(*reading.index, reading.regions, data::MapPart::Faces));
         arena.handle = {};
-        arena.palette = PaletteOf(*faces, light->light.has_value());
+        arena.palette = PaletteOf(*faces, !light->looks.empty());
         arena.made.assign(faces->regions.size(), std::nullopt);
         arena.regions.clear();
         arena.regions.reserve(faces->regions.size());
@@ -823,12 +828,16 @@ K::SystemResult ShowArena(K::Res<WA::AssetRequests> requests, K::Res<WA::AssetVi
 }
 
 // The cameras at the own player's eye (EyeCamera), turned by the Client's own view (the input it sends, as its body faces
-// for it: PW::FacingOf).
+// for it: PW::FacingOf). With the time up they go on turning where they are once the player is out of the World.
 K::SystemResult PlaceCamera(K::Res<PW::GameRules> rules, K::Res<PW::LocalUser> user, K::Res<ClientControls> controls,
-                            K::Res<ClientHud> hud, K::Query<K::Read<PW::Owner>, K::Read<PW::CharacterKindId>, K::Read<PW::PlayerBody>> players,
+                            K::Res<ClientHud> hud, K::Res<GamePageState> page, K::Local<PW::PlayerBody> last,
+                            K::Query<K::Read<PW::Owner>, K::Read<PW::CharacterKindId>, K::Read<PW::PlayerBody>> players,
                             K::Query<K::Write<T::Transform>, K::With<EyeCamera>> cameras) {
+    bool there = false;
     players.ForEach([&](K::EntityId, const PW::Owner& owner, const PW::CharacterKindId& kind, const PW::PlayerBody& body) {
         if (owner.userId != user->userId) return;
+        there = true;
+        *last = body;
         const float eye = sim::EyeHeight(PW::KindOf(*rules, kind).bodySize, body.crouched != 0);
         cameras.ForEach([&](K::EntityId, K::Mut<T::Transform> camera) {
             T::Transform t = camera.Read();
@@ -838,6 +847,10 @@ K::SystemResult PlaceCamera(K::Res<PW::GameRules> rules, K::Res<PW::LocalUser> u
                                         Math::MakeQuaternionFromAxisAngle({0.0F, 0.0F, 1.0F}, hud->sample.shakeRollRadians));
             camera.Get() = t;
         });
+    });
+    if (there || !OnlyLooks(page->Current())) return {};
+    cameras.ForEach([&](K::EntityId, K::Mut<T::Transform> camera) {
+        camera.Get().rotation = ViewRotation(PW::FacingOf(*last, controls->controls.Yaw()), controls->controls.Pitch());
     });
     return {};
 }
@@ -1821,8 +1834,11 @@ K::SystemResult TrackReadiness(K::Res<ClientAssets> assets, K::Res<CutsceneAsset
         }
         add(a.font);
         add(sky->image);
-        add(light->diffuse);
-        add(light->specular);
+        add(sky->material);
+        for (const LightPictures& look : light->pictures) {
+            add(look.diffuse);
+            add(look.specular);
+        }
         for (const auto& [id, clip] : a.clips) add(clip);
         for (const WA::UntypedHandle& handle : CutsceneHandles(*cutscenes)) add(handle);
         add(returned->document);
@@ -2462,6 +2478,7 @@ WorldSnapshot SnapshotOf(K::World& world) {
         view.started = info->phase == PW::MatchPhase::Playing;
         view.begun = PW::IsPlaying(*info, view.tick);
         view.matchId = info->matchId;
+        view.startTick = info->startTick;
         if (info->connected != 0) view.teamWait = ClientView::TeamWait{info->settled, info->connected};
         if (const auto* rules = world.Resource<PW::GameRules>()) view.limitTick = PW::LimitTick(*rules, *info, view.stepNanoseconds);
     }
@@ -2779,6 +2796,7 @@ void RegisterFrameTypes(O::WorldSetup& setup) {
     r.Resource<ClientHud>({.name = "object_fps_pvp.ClientHud"});
     RegisterDepartureViewTypes(setup);
     RegisterSkyTypes(setup);
+    RegisterTimeUpTypes(setup);
     RegisterSceneLightTypes(setup);
     RegisterInventoryTypes(setup);
     RegisterFocusCardTypes(setup);
@@ -2920,6 +2938,7 @@ void BuildGame(O::WorldSetup& setup, const ClientOptions& options, const ScreenC
     r.AddSystem<&TakeOverlay>(OnState("object_fps_pvp.ExitShop", SM::ExitScheduleName(GamePage::Shop)));
     r.AddSystem<&ShopActions>(inPage("object_fps_pvp.ShopActions", {SM::InState<GamePage, GamePage::Shop>()}));
     BuildSkyView(setup);
+    BuildSkyCourseView(setup);
     BuildSceneLight(setup);
     BuildOwnHurt(setup);
     BuildInventoryScreen(setup, options.content->presentation);
@@ -2928,6 +2947,7 @@ void BuildGame(O::WorldSetup& setup, const ClientOptions& options, const ScreenC
     BuildWornSave(setup);
     BuildRoundPage(setup);
     BuildWaitingPage(setup);
+    BuildTimeUpPage(setup);
     BuildDeveloperConsole(setup);
     BuildHudView(setup, TrackReadinessSystem{});
     SoundPort* port = setup.ProductBuffer().Find<SoundPort>();
@@ -2958,6 +2978,7 @@ void BuildGame(O::WorldSetup& setup, const ClientOptions& options, const ScreenC
         // nothing, and one entered with that round's entry still in the save.
         PrepareRoundPage(world, change.round, player, origin.staysTogether && (!origin.takesCarried || (change.entry && change.entry->inSave)));
         world.SetResource(GameReadiness{});
+        world.SetResource(TimeUp{});
         world.SetResource(CoverState{});
         if (world.Resource<DrawnFrames>() == nullptr) world.SetResource(DrawnFrames{});
         // The rules the Sim World starts with (world::BuildWorld); the arena follows the Sim World's.
@@ -3108,9 +3129,10 @@ void BuildGame(O::WorldSetup& setup, const ClientOptions& options, const ScreenC
         step.exitsAsked = controls.exitsAsked;
         step.stopsAsked = controls.stopsAsked;
         step.searchesAsked = controls.searchesAsked;
-        // Locked once the own player has set off (cutscene product-deploy-shot J9); ready to go on once what comes next
-        // has loaded and its cutscene is over (revision 3, section 8.5).
-        step.locked = world.Resource<DeparturePhase>()->setOff;
+        const std::optional<GamePage> page = world.Resource<GamePageState>()->Current();
+        // Locked once the own player has set off (cutscene product-deploy-shot J9) or its time is up; ready to go on once
+        // what comes next has loaded and its cutscene is over (revision 3, section 8.5).
+        step.locked = world.Resource<DeparturePhase>()->setOff || OnlyLooks(page);
         step.readyToGo = world.Resource<DepartureLoad>()->readyToGo;
         const RemoteView& remote = *world.Resource<RemoteView>();
         exchange->AddControls(step, remote.timeline.synced ? std::optional<double>(remote.timeline.tick) : std::nullopt);
@@ -3118,7 +3140,7 @@ void BuildGame(O::WorldSetup& setup, const ClientOptions& options, const ScreenC
         AskWornSave(*exchange, world);
         // Single player's pause: the Solo World stops on the pause page and the settings opened from it (a Match does not wait; the loading neither:
         // the start waits for the player's readiness in the steps).
-        exchange->SetPaused(solo && HoldsSoloGame(world.Resource<GamePageState>()->Current()));
+        exchange->SetPaused(solo && HoldsSoloGame(page));
         exchange->SetShowsInteractables(ShowsCheck(*world.Resource<ClientSettings>(), *world.Resource<DeveloperRights>(), &ClientSettings::showInteractables));
         // Multiplayer: the hand-in's sends asked so far (HandIn), and the leave's (LeaveByMenu), for the Sim World to send.
         // Not one asked in the frame a new entry took the old one's place (WriteOutcome): what that carries is not read yet.
@@ -3611,6 +3633,9 @@ void ConfigureClient(O::ProductSetup& setup) {
     if (refused("fbx", registry->template Register<GYO::Engine::Model::FbxLoader>())) return;
     if (refused("png", registry->template Register<IM::PngLoader>())) return;
     if (refused("ktx2", registry->template Register<IM::Ktx2Loader>())) return;
+    // A sky that changes with the round is the game's own material and shader.
+    if (refused("shader", registry->template Register<R::ShaderLoader>())) return;
+    if (refused("material", registry->template Register<R::MaterialLoader>())) return;
     if (refused("font", registry->template Register<TX::FontLoader>())) return;
     if (refused("ui", registry->template Register<GYO::Engine::Ui::UiDocumentLoader>())) return;
     if (refused("wav", registry->template Register<AU::WavLoader>())) return;
