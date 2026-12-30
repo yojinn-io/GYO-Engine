@@ -245,7 +245,7 @@ mood    第幾個（0：沒有；1 起是角色檔 moods 的順序）
 }
 ```
 
-- **實作時改的寫法**（2026-12-30，數值不變）：原本的例子把聲音寫在 `moods` 裡面。Boss 第 2 個 PR 搬好後，牠的聲音都在 `sounds` 底下、每筆自己寫 `group`、只有 Client 讀，所以分成兩段：`moods` 是名單（規則，兩端要相同），聲音在 `sounds.moods.<名字>` 與 `sounds.footsteps`。`sounds.moods` 寫了名單沒有的名字時，記一筆 warning，和招式的名字同樣處理。
+- **實作時改的寫法**（2026-12-30，數值不變）：原本的例子把聲音寫在 `moods` 裡面。Boss 第 2 個 PR 搬好後，牠的聲音都在 `sounds` 底下、每筆自己寫 `group`、只有 Client 讀，所以分成兩段：`moods` 是名單（規則，兩端要相同），聲音在 `sounds.moods.<名字>` 與 `sounds.footsteps`。`sounds.moods` 寫了名單沒有的名字時拒絕，和招式的名字同樣處理（Boss 分支 `551d5897b` 起）。
 - `enter`：變成這種 `mood` 時一次。`quiet_seconds`（選填）：上次播過之後幾秒內不再播，`again` 照常。沒有它的話，繞著方塊跑時最快約 1.7 秒就會再尖叫一次。生出來就帶著大腦起始狀態的 `mood`，所以剛出現不播 `enter`；第一次思考就變成別種時照播。`again`：之後每隔幾秒一次，第一次在進來後過一個間隔。都可以不寫。
 - 兩段都選填；一個 `mood` 可以完全沒有聲音，之後只用來接動作。
 - 腳步的「一次移動超過幾公尺就不算走路」沿用 `sfx.json` 的 `footsteps.teleport_distance`。
