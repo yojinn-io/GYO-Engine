@@ -41,7 +41,7 @@
 
 **看**：選一個東西，屬性欄的「つなぎ」分三段列出「同じ状態の物」「この物から」「この物へ」。每一條點「→」就選到對方，點「×」就刪掉。「同じ状態の物」列出整組，不只直接有線的；點「×」是讓那一個離開這一組，那一個是中心時（第 3.3 節），離開的是現在選到的這個。自己叫自己的（例：「開いた → 自分を閉める」，會自動關上的門）只列在這裡，畫面上不畫；從畫面上不能新增。
 
-**改**：點線就選到它，右邊換成這條線的屬性，可以改種類、事件、動作。拖線的任何一端，改接到別的東西。
+**改**：點線就選到它，右邊換成這條線的屬性，可以改種類、事件、動作。拖線的任何一端，改接到別的東西；對方不在的線只有對方那一端能拖。改了會一併拿掉別的線、換掉原本的動作或加入別的組時，先出和新增時相同的面板說清楚，按「つなぐ」才改；沒有別的變化時直接改。改完選到的還是這一條。
 
 **刪**：選到線按 Delete，或按「削除」。
 
@@ -58,7 +58,7 @@
 | 一直相同 | 藍色實線，中間有「＝」，沒有箭頭。兩邊地位相同 |
 | 觸發 | 綠色虛線，箭頭指向被叫的東西，線上寫「オンになった → 閉める」 |
 | 選到的線 | 橘色外框，兩端有白點可以拖 |
-| 對方不在 | 紅色短線加「?」 |
+| 對方不在，或「一直相同」接到沒有開和關的東西、接到自己（只有手寫才會） | 紅色短線加「?」 |
 | 同樣兩個東西之間有好幾條 | 弧的高度錯開，每一條都點得到 |
 
 兩種線除了顏色，樣子也不同（實線／虛線、「＝」／箭頭），分不清顏色的人也看得出來。牆和屋頂不遮線：接的常常是隔壁房間的東西。
@@ -78,7 +78,9 @@
 | きっかけで動かす／起きたときに一度だけ動きます | Trigger once／Acts once each time it happens |
 | {from} が［{event}］とき、{to} を［{action}］ | When {from} is［{event}］: {to}［{action}］ |
 | きっかけ／動作 | Event／Action |
-| つなぐ／キャンセル／削除 | Connect／Cancel／Delete |
+| つなぐ／キャンセル／つなぎを削除／相手を選択 | Connect／Cancel／Delete the link／Select it |
+| {name}　離すとつなぎます | {name}: release to connect |
+| 光っている物につなぐ／端をドラッグ：つなぎ直す／Esc：選択を解除（提示列） | connect to one that is lit／Drag an end: reconnect／Esc: choose nothing |
 | 同じ状態の物／この物から／この物へ | Kept the same／From this／To this |
 | 自分を{action} | itself: {action} |
 | {name} の組に加わります | Joins those kept the same as {name} |
@@ -87,8 +89,11 @@
 | 使うと、もとの動作（{action}）に戻ります | Using it does its usual action ({action}) again |
 | つなぎの書き方が読めないので、つなげません | Its links cannot be read, so it cannot be connected |
 | {name} にできる動作はありません | {name} has nothing it can do |
-| もう同じ状態です | They are already kept the same |
-| 相手がありません（番号 {id}） | Nothing has the number {id} |
+| {name} には、きっかけになることがありません | Nothing happens to {name} that could be an event |
+| {name} の動作は、使われる物からしかつなげません | {name} can only be triggered by something that is used |
+| {name} を使ったときの動作は、もう決まっています | What using {name} does is already set |
+| もう同じ状態です／もうつながっています | They are already kept the same／They are already connected |
+| 相手がありません（番号 {id}）／このつなぎは働きません（相手：{name}） | Nothing has the number {id}／This link does nothing (to {name}) |
 | {name} と、つなぎ {count} 本を削除しました／{things} 個と、つなぎ {count} 本を削除しました | Deleted {name} and {count} links／Deleted {things} things and {count} links |
 
 事件與動作的字是說明檔的 `label`，不在這張表。用詞在試用時可以改。
