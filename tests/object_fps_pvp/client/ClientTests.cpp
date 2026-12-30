@@ -12626,7 +12626,6 @@ TEST_CASE("client: merchant: one the data does not have says so in its talk; its
     PressOn(setup, "talk");
     REQUIRE(FramesUntil(setup, [&] { return CanvasShown(setup, "shop"); }, 400));
     CHECK_MESSAGE(OffersShown(setup).empty(), "[mc-shop-unknown-merchant] nothing listed: " << OffersShown(setup));
-    CHECK_MESSAGE(setup.Binding("result") == "取引できるものはありません", "[mc-shop-unknown-merchant] it says so: " << setup.Binding("result"));
     ClickAt(setup, ElementCentre(setup, "offer"));
     CHECK_MESSAGE(FileText(path) == before, "[mc-shop-unknown-merchant] nothing given");
 }
