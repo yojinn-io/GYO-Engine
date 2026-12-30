@@ -4711,9 +4711,13 @@ private:
         }
         for (const Offered& room : offered_) {
             const std::string path = "/v1/rooms/" + std::to_string(room.id);
-            const bool join = method == "POST" && (target == path + "/join" || target == path + "/ready");
-            if (!join && !(method == "GET" && target == path)) continue;
-            const std::string members = "{\"userId\":9,\"name\":\"KAI\",\"ready\":true},{\"userId\":7,\"ready\":false}";
+            const bool join = method == "POST" && target == path + "/join";
+            const bool ready = method == "POST" && target == path + "/ready";
+            if (!join && !ready && !(method == "GET" && target == path)) continue;
+            // As the Gateway: the ready's own answer has the player as it asked, and so have the reads after it.
+            if (ready) offeredReady_ = body.find("true") != std::string::npos;
+            const std::string members =
+                std::string("{\"userId\":9,\"name\":\"KAI\",\"ready\":true},{\"userId\":7,\"ready\":") + (offeredReady_ ? "true" : "false") + "}";
             return {200, "{" + OfferedJson(room, room.players + 1) + ",\"owner\":9,\"members\":[" + (join ? std::string() : members) + "]}"};
         }
         if (method == "GET" && target == "/v1/rooms/3") {
@@ -4791,6 +4795,7 @@ private:
     std::vector<std::string> others_;
     std::string map_ = "pvp_training_v1";
     bool ready_ = false;
+    bool offeredReady_ = false;  // the player, in the offered room it joined
     bool started_ = false;
     bool starting_ = false;
     bool startLater_ = false;
@@ -5215,6 +5220,8 @@ TEST_CASE("client: gateway: a listed room is joined; a lost session is opened ag
             std::this_thread::sleep_for(std::chrono::milliseconds(5));
         }
         CHECK_MESSAGE(setup.Binding("status") == "部屋番号をコピーしました", "[pvp-room-said-stays] " << setup.Binding("status"));
+        // The ready's answer and the reads after it say so too.
+        CHECK_MESSAGE(PageWord(setup, "main") == "準備をやめる", "[pvp-room-member-ready] once answered: " << PageWord(setup, "main"));
         CHECK_MESSAGE(!Asked(gateway, "POST", "/v1/rooms/5/start"), "[pvp-room-start-refused] the Gateway was asked");
     }
     TempDirectory directory;
@@ -7290,6 +7297,7 @@ TEST_CASE("client: without its own player from the Match the loading screen does
     REQUIRE(FramesUntil(setup, [&] { return PC::StatusOf(setup.Client()).progress >= 0.85; }));
     setup.Frames(20);
     CHECK_MESSAGE(!PC::StatusOf(setup.Client()).ready, "[pvp-loading-needs-player] the assets are done, the own player is not there");
+    CHECK_MESSAGE(setup.Binding("loading") == "対戦に接続しています…", "[pvp-loading-needs-player] it says so: " << setup.Binding("loading"));
 }
 
 namespace {
@@ -11802,7 +11810,7 @@ TEST_CASE("client: safehouse: two players set off at the gate, the prompt counti
                                          << cutscene << " frames), the lobby's loading and the margin");
     CHECK_MESSAGE((took.afterReady >= 0 && took.afterReady <= kAfterReadyFrames),
                   "[pvp-depart-ready-leaves] the game ends soon after the Client is ready to go on: " << took.afterReady << " frames");
-    CHECK_MESSAGE((took.readyWords.empty() || took.readyWords == "ほかのプレイヤーを待っています…"),
+    CHECK_MESSAGE(took.readyWords == "ほかのプレイヤーを待っています…",
                   "[pvp-depart-words] together, ready: it waits for the others: " << took.readyWords);
     CHECK(setup->Screen().screen == PC::Screen::Lobby);
     setup->Frames(10);
@@ -11832,7 +11840,7 @@ TEST_CASE("client: safehouse: each: the player who uses the gate goes back to th
                                          << cutscene << " frames), the lobby's loading and the margin");
     CHECK_MESSAGE((took.afterReady >= 0 && took.afterReady <= kAfterReadyFrames),
                   "[pvp-depart-ready-leaves] his game ends soon after his Client is ready to go on: " << took.afterReady << " frames");
-    CHECK_MESSAGE((took.readyWords.empty() || took.readyWords == "出発しています…"),
+    CHECK_MESSAGE(took.readyWords == "出発しています…",
                   "[pvp-depart-each-words] each, ready: it waits for nobody else: " << took.readyWords);
     CHECK(setup->Screen().screen == PC::Screen::Lobby);
     setup->Frames(30);
