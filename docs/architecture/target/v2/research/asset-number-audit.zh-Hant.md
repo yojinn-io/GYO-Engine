@@ -187,7 +187,7 @@ python3 docs/architecture/target/v2/scripts/asset_number_audit.py check <新檔�
 
 **驗收程式自己的檢查**：拿現有檔案和自己比，位置差是 0.0 mm；拿沒改過的檔當成交件，縮放、方向、掛點、本機路徑都會被指出來。烘好的動作用做出來的假檔試：正確的通過，骨盆偏 1 mm、手轉 1 度都會被抓到。工作單給第一人稱的搬移矩陣，和遊戲現在擺出來的位置差 0.0004 mm 以內。
 
-**驗收結果（2026-12-31）**：24 個檔全部通過。
+**驗收結果（2026-12-31）**：24 個檔的大小、方向、動作全部通過。**之後 `Nailer_TPS.fbx` 改回待驗**：掛點 `grip` 和工作單相同，但工作單的位置不對，食指從扳機上段掉到最下端。`Patchwood_AK_TPS.fbx` 的食指在扳機上，但手的位置和舊版差 81 mm，等使用者看過前後近照。見 `weapon-hold-spec.zh-Hant.md` 第 4、6 節。
 
 - 兩把第三人稱槍、第一人稱 18 個檔：骨頭與頂點差 0.001 mm 以內。
 - `Player_V20`：高 1.8 m、最低點 0，頂點差 0.0006 mm，`weapon_r` 差 0。
@@ -213,7 +213,7 @@ python3 docs/architecture/target/v2/scripts/asset_number_audit.py check <新檔�
 | `weapons/nailer_v2/viewmodel/animations/Nailer_FPS_Reload.fbx` | `71d572c10a99` |
 | `weapons/nailer_v2/viewmodel/animations/Nailer_FPS_Shoot.fbx` | `ad8ac0258949` |
 | `weapons/nailer_v2/viewmodel/models/Nailer_FPS.fbx` | `427edd294803` |
-| `weapons/nailer_v2/world/models/Nailer_TPS.fbx` | `a85e82135bca` |
+| `weapons/nailer_v2/world/models/Nailer_TPS.fbx` | `a85e82135bca`（待驗，會重出） |
 | `weapons/patchwood_ak/viewmodel/animations/Patchwood_AK_Charge.fbx` | `89cd0a6491d6` |
 | `weapons/patchwood_ak/viewmodel/animations/Patchwood_AK_Draw.fbx` | `600f55d2e53d` |
 | `weapons/patchwood_ak/viewmodel/animations/Patchwood_AK_Hide.fbx` | `cc02a567dbf8` |
@@ -225,10 +225,10 @@ python3 docs/architecture/target/v2/scripts/asset_number_audit.py check <新檔�
 
 **它看不到的**：握得好不好看、臉有沒有跑掉。這要看產線卡附的前後對照圖，再進遊戲看。
 
-握把改對準掌心之後，槍在手上的位置**會看得出不同**：AK 往右 4.9、往上 4.3、往前 4.9 cm；Nailer 往左 0.5、往上 2.6、往前 1.0 cm。
+握把改對準掌心之後，槍在手上的位置**會看得出不同**（當時只寫在這裡，沒有拿近照問使用者，是漏掉的一步）：AK 往右 4.9、往上 4.3、往前 4.9 cm；Nailer 往左 0.5、往上 2.6、往前 1.0 cm。
 
 - **手指穿進槍身**：瞄準姿勢下，右手 217 個頂點有幾個在槍裡面——AK 從 70 個降到 25 個，Nailer 從 23 個變 30 個。`weapon_r` 原本照掌心的幾何中心放，Nailer 會變 64 個；兩把槍一起找過位置後，往右 2 cm、往後 1 cm 對兩把都好。
-- **握槍的最後做法**：使用者 2026-12-31 看過新步槍動作的圖後定案，AK 照示意圖做：槍口由動作檔的 `weapon_r` 轉正，左手由遊戲移到槍上的 `grip_l`。釘槍的上半身用舊手槍動作，左手照動作包著右手，槍的檔不變。規格在 `weapon-hold-spec.zh-Hant.md`，放在「玩家換成新動作」那一批；上面 24 個檔不變。
+- **握槍的最後做法**：使用者 2026-12-31 看過新步槍動作的圖後定案，AK 照示意圖做：槍口由動作檔的 `weapon_r` 轉正，左手由遊戲移到槍上的 `grip_l`。釘槍的上半身用舊手槍動作，左手照動作包著右手（暫定），槍的 `grip` 會改。規格在 `weapon-hold-spec.zh-Hant.md`，放在「玩家換成新動作」那一批；上面其他 23 個檔不變。
 - **子彈的起點不變**：射擊從眼睛沿視線出發（`PvpWorld.cpp:848` 起），不看槍的位置。槍口火光與彈道現在都沒有；以後要做時用槍上的 `muzzle`。
 
 **三隻怪物**（2026-12-31）：身高由使用者定，量綁定姿勢；50 個檔全部通過，還沒有進任何 repo。模型與貼圖進公開 repo、動作進私人 repo，都要先問使用者。
