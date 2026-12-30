@@ -31,7 +31,7 @@ const std::string kPound = R"({"name": "pound", "damage": 10, "shape": "circle",
                            R"(, "gives": [{"effect": "lame"}]})";
 // more: other members of its file.
 std::string KindText(const std::string& attacks, const std::string& more = "") {
-    return R"({"version": 17, "body": {"height": 1.5, "radius": 0.5, "eye_height": 1.1}, "attacks": [)" + attacks +
+    return CharacterHead() + R"("body": {"height": 1.5, "radius": 0.5, "eye_height": 1.1}, "attacks": [)" + attacks +
            R"(], "health": {"maximum_hp": 100, "parts": [{"name": "body", "permille": 1000}]}, "remains_seconds": 0.5, "blocks": {"body": [1, 1, 1]})" + more + "}";
 }
 const std::string kHits = R"({"version": 2, "shapes": [{"part": "body", "kind": "box", "offset": [0, 0.75, 0], "half": [0.4, 0.75, 0.4]}]})";
