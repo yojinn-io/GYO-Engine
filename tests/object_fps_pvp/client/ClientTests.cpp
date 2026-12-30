@@ -4330,14 +4330,13 @@ TEST_CASE("client: single player: the save not read as the game begins: taken ou
     REQUIRE(PC::WriteSave(path, EnteringSave()).has_value());
     const PC::ScreenChange game{.screen = PC::Screen::SoloGame, .arena = "kiriyu_extraction_250m", .stage = "field", .carried = EnteringSave().body.items};
     Setup setup(1, 4, 0, game, directory.Utf8());
-    // The player's directory is a file while the player is made: nothing at the save's path reads.
-    const std::filesystem::path moved = directory.path.string() + ".moved";
-    std::filesystem::rename(directory.path, moved);
-    { std::ofstream(directory.path, std::ios::binary) << "not a directory"; }
+    // Not a save while the player is made (a file that is not there is another thing: a new player's, its stash empty).
+    const std::string text = FileText(path);
+    { std::ofstream(path, std::ios::binary) << "{ not a save"; }
+    REQUIRE_FALSE(PC::ReadSave(path).has_value());
     PlayBig(setup);
     setup.Frames(4);
-    std::filesystem::remove(directory.path);
-    std::filesystem::rename(moved, directory.path);
+    { std::ofstream(path, std::ios::binary) << text; }
     ExtractSolo(setup);
     const auto save = PC::ReadSave(path);
     REQUIRE(save.has_value());
