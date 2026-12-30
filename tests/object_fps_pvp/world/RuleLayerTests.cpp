@@ -325,6 +325,7 @@ TEST_CASE("world: the rules digest follows each rule value: the movement, damage
                                             taken([](sim::ItemDefinition& item) { item.take->seconds = 4.0; }),
                                             taken([](sim::ItemDefinition& item) { item.take->walk = 400; }),
                                             taken([](sim::ItemDefinition& item) { item.take->hp = 21; }),
+                                            taken([](sim::ItemDefinition& item) { item.take->hp = 1; }),
                                             taken([](sim::ItemDefinition& item) { item.take->hp.reset(); }),
                                             taken([](sim::ItemDefinition& item) { item.take->gives.front().effect.id = "c"; }),
                                             taken([](sim::ItemDefinition& item) { item.take->gives.front().seconds = 6.0; }),
@@ -332,7 +333,7 @@ TEST_CASE("world: the rules digest follows each rule value: the movement, damage
                                             taken([](sim::ItemDefinition& item) { item.take->gives.clear(); }),
                                             taken([](sim::ItemDefinition& item) { item.take->cures.front().id = "c"; }),
                                             taken([](sim::ItemDefinition& item) { item.take->cures.clear(); })};
-        CHECK_MESSAGE(takes.size() == 12U, "[pvp-use-digest]");
+        CHECK_MESSAGE(takes.size() == 13U, "[pvp-use-digest]");
         Tables swapped = shipped;
         std::swap(swapped.items.at(0), swapped.items.at(1));
         CHECK_MESSAGE(digestOf(shippedMovement, shippedDamage, swapped) != base, "[pvp-rules-digest-item-order]");
