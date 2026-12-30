@@ -301,7 +301,7 @@ TEST_CASE("a link in the place of another changes nothing but that one") {
     CHECK(Said(instead(scene, "1 on.used[0]", 1, 5, LinkAct{"lit", "raise"}).scene) == "1 used[0]>2 blink, 1 lit[0]>5 raise, 7 state>2");
     CHECK(Said(instead(scene, "1 on.used[0]", 3, 5, LinkAct{"used", "raise"}).scene) ==
           "1 used[0]>2 blink, 3 used[0]>3 ring, 3 used[1]>5 raise, 7 state>2");
-    CHECK(Said(instead(scene, "1 on.used[1]", 1, 2, {}).scene) == "1 used[0]>5 raise, 1 state>2, 7 state>2");
+    CHECK(Said(instead(scene, "1 on.used[1]", 1, 2, {}).scene) == "1 state>2, 1 used[0]>5 raise, 7 state>2");
     CHECK(Said(instead(scene, "7 state", 7, 2, LinkAct{"dark", "put_out"}).scene) == "1 used[0]>5 raise, 1 used[1]>2 blink, 7 dark[0]>2 put_out");
     CHECK(Said(instead(scene, "7 state", 7, 8, {}).scene) == "1 used[0]>5 raise, 1 used[1]>2 blink, 7 state>8");
     // It is no hindrance to itself: only one can need someone, and that one is on its way.

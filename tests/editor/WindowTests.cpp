@@ -2623,7 +2623,8 @@ TEST_CASE("in both languages what is said of links has its room") {
     const auto root = MakeDoors("window-links-room", {{1, R"("state": {"of": 2}, "on": {"opened": [{"target": 1, "action": "close"}, {"target": 803, "action": "search"}]})"}, {4, R"("on": {"closed": [{"target": 1, "action": "toggle"}]})"}});
     std::string scene = ReadFile(ContentFolder(root) / kPath);
     const std::string first = "\"objects\": [";
-    scene.insert(scene.find(first) + first.size(), R"({"id": 601, "set": "extracts", "data": {"at": [3, 1, 12], "yaw": 0, "size": [1.2, 2.4, 1.2], "color": [0.2, 0.8, 0.9]}}, )");
+    // Low enough in the picture that the dot by its name is not under the tools at the top.
+    scene.insert(scene.find(first) + first.size(), R"({"id": 601, "set": "extracts", "data": {"at": [3, 1, 9], "yaw": 0, "size": [1.2, 2.4, 1.2], "color": [0.2, 0.8, 0.9]}}, )");
     WriteFile(ContentFolder(root) / kPath, scene);
     User user(root, ProjectFolder(root));
     user.Settle();
