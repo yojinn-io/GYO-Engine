@@ -49,6 +49,10 @@ struct RemoteView final {
     std::map<K::EntityId, RemoteHistory<RemoteSample>> players;
     std::map<K::EntityId, RemoteHistory<MonsterSample>> monsters;
     std::set<K::EntityId> here;  // the monsters of the area the own player is in, by the newest picture (MonsterSnapshot::here)
+    // TimeShown of this frame, and of the frame before, which is what the player was looking at as it gave the controls
+    // this frame reads.
+    std::optional<double> shownAt;
+    std::optional<double> shownBefore;
     bool fresh = false;                                // a picture came since the last frame
     GYO::Engine::WorldTime::Nanoseconds pictureAt = 0;  // the frame's time when the last one came
     std::optional<GYO::Engine::WorldTime::Nanoseconds> lastFrameAt;
@@ -57,6 +61,11 @@ struct RemoteView final {
 // The tick the others are shown at: the timeline's; before it runs, the newest the Match confirmed (none, as in a World
 // that is the authority itself: its own). What they did is timed on it, not on the own player's predicted step.
 [[nodiscard]] double ShownTick(const RemoteView& remote, const ClientView& sim) noexcept;
+
+// The Match tick a picture of them is of: the timeline's, or the newest state's once it is past that (a late picture is
+// held). nullopt: they are not timed yet, or there is no state to show; a number said all the same would be about 0, and
+// a shot judged there as far back as the rules let one.
+[[nodiscard]] std::optional<double> TimeShown(const present::InterpolationTimeline& timeline, std::optional<std::uint64_t> newest) noexcept;
 
 // The System that moves the timeline (ClientWorld.cpp); what is shown on it comes after.
 struct InterpolateRemotesSystem final {

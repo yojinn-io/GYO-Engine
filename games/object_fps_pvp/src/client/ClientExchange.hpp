@@ -170,7 +170,7 @@ public:
         seen = snapshot_->version;
         return snapshot_;
     }
-    // viewTick: the Match tick the frame showed of the other players (none: not timed yet); the newest is kept.
+    // viewTick: the Match tick the player saw the others at as it gave them (none: not timed yet); the newest is kept.
     void AddControls(const present::StepInput& step, const std::optional<double> viewTick) {
         const std::lock_guard<std::mutex> lock(controlsLock_);
         Merge(controls_, step);

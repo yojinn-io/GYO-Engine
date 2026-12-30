@@ -12,6 +12,7 @@
 #include "object_fps_pvp/world/LootTables.hpp"
 #include "object_fps_pvp/world/Merchants.hpp"
 #include "object_fps_pvp/world/MonsterSpawns.hpp"
+#include "object_fps_pvp/world/Quests.hpp"
 
 #include "engine/io/fs/NativeFileSystem.hpp"
 
@@ -71,8 +72,15 @@ private:
 };
 
 [[nodiscard]] const std::string& IndexOf(const data::ContentList& list);
+// The files of a list that has each in a folder of its own ("outfitter/merchant.json"), as ContentReading::List takes
+// them: member is its array, noun what one of them is ("merchant"). A list of none is wrong: the editor makes a new one
+// only of another.
+[[nodiscard]] std::optional<std::vector<std::string>> ParseFolders(std::string_view text, const std::string& member, const std::string& noun, std::string& error);
 
 // lines, of each of these: the lines of the content read before, which its own are held against and join.
+
+// The lines of the game's content, for what the Client reads on its own: they were found right among themselves.
+[[nodiscard]] sim::LineTexts LinesOf(const GameContent& game);
 
 // effects/effects.json and the effects it lists. False: the reading stopped, for the first that is wrong.
 [[nodiscard]] bool ReadEffects(ContentReading& reading, std::vector<sim::EffectDefinition>& effects, sim::LineTexts& lines);
@@ -85,6 +93,32 @@ struct LootTablesRead final {
 [[nodiscard]] LootTablesRead ReadLootTables(ContentReading& reading, const ItemTables& items);
 // The id of a file that does not read (nullopt: it has none, or no id).
 [[nodiscard]] std::optional<std::string> IdOf(std::string_view text);
+// The files of a list, each read whatever the others are: into records, or into unread with what keeps it from being
+// read. parse (its text, the refusal) gives the record; it may look at both as they are so far.
+template <typename Record, typename Parse>
+void ReadEach(ContentReading& reading, const data::ContentList& list, const ContentReading::ParseList parseList, const Parse& parse,
+              std::vector<Record>& records, std::vector<UnreadRecord>& unread) {
+    const std::string& index = IndexOf(list);
+    const auto files = reading.List(list, parseList);
+    if (!files) {
+        unread.push_back({.id = {}, .because = index});
+        return;
+    }
+    for (const ContentReading::File& file : *files) {
+        if (!file.text) {
+            unread.push_back({.id = {}, .because = index});
+            continue;
+        }
+        data::Refusal refusal;
+        if (std::optional<Record> record = parse(*file.text, refusal)) {
+            records.push_back(std::move(*record));
+            reading.Read(file.path);
+        } else {
+            unread.push_back({.id = IdOf(*file.text), .because = refusal.because.value_or(file.path)});
+            reading.Refuse(file.path, std::move(refusal));
+        }
+    }
+}
 // Refuses the name of one that was not found: missing its words; data::NotRead when it may be one that did not read.
 [[noreturn]] void RefuseName(std::span<const UnreadRecord> unread, std::string_view id, const std::string& missing);
 // The table of this id; RefuseName.
@@ -94,12 +128,17 @@ struct MonsterSpawnsRead final {
     std::vector<MonsterSpawn> spawns;
     std::vector<UnreadRecord> unread;
 };
-// spawns/spawns.json and the files it lists. One whose loot table did not read waits for it, and the others are read;
-// nullopt with error naming the file and what was wrong: anything else that keeps one from being read, or two of one id.
-[[nodiscard]] std::optional<MonsterSpawnsRead> ReadMonsterSpawns(ContentReading& reading, const character::CharacterTable& characters,
-                                                                 std::span<const sim::Brain> brains, std::span<const LootTable> loot,
-                                                                 std::span<const UnreadRecord> unreadLoot, std::string& error);
+// spawns/spawns.json and the files it lists: each of them, whatever the others are. One whose loot table did not read
+// waits for it.
+[[nodiscard]] MonsterSpawnsRead ReadMonsterSpawns(ContentReading& reading, const character::CharacterTable& characters,
+                                                  std::span<const sim::Brain> brains, std::span<const LootTable> loot,
+                                                  std::span<const UnreadRecord> unreadLoot);
 // merchants/merchants.json and the merchants it lists: each of them, whatever the others are.
 [[nodiscard]] MerchantContent ReadMerchants(ContentReading& reading, const ItemTables& tables, sim::LineTexts& lines);
+// Every line a merchant says; what is wrong with the first that has another text already.
+[[nodiscard]] std::optional<data::Refusal> AddLines(sim::LineTexts& lines, const Merchant& merchant);
+// quests/quests.json and the quests it lists: each of them, whatever the others are. One that comes after a quest that
+// does not read waits for it.
+[[nodiscard]] QuestContent ReadQuests(ContentReading& reading, const ItemTables& tables, sim::LineTexts& lines);
 
 } // namespace object_fps_pvp::world
