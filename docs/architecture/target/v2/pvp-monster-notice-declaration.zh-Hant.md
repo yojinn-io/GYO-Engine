@@ -4,7 +4,7 @@
 2026-12-30，作者 Opus 5.6／high。上層：主會話（架構師）。設計：`research/monster-behaviour-design.zh-Hant.md`。
 **狀態：待審，還沒核准動工，沒有寫程式。**
 
-以 #731（怪物繞路）合併後的樣子為準；行號照它的分支 `claude/pvp-monster-path-walk` `213018483`，動工時重新核對。路徑省略 `games/object_fps_pvp/`；`include/…/`＝`include/object_fps_pvp/`；資料在 `assets/object_fps_pvp/`；測試在 `tests/object_fps_pvp/`。
+以 #731（怪物繞路）與 Boss 第 2 個 PR 合併後的樣子為準；行號照 `claude/pvp-monster-path-walk` `213018483`，Boss 的照本機分支 `claude/pvp-boss-inn` `430120ee6`，動工時重新核對。路徑省略 `games/object_fps_pvp/`；`include/…/`＝`include/object_fps_pvp/`；資料在 `assets/object_fps_pvp/`；測試在 `tests/object_fps_pvp/`。
 
 - **核心**（使用者 2026-12-29，試玩怪物後）：「這個怪物感覺很笨，我離開他的視野，他也可以再次找到霧」「怪物沒有視野，也沒有行為（攻擊不算）」「恐懼和緊張也來自於怪物的行為。」（「找到霧」讀成「找到我」。）這批做兩件：牠發現你要一點時間；你聽得出牠現在是哪一種狀態。
 - **種類**：功能（遊戲層）。
@@ -15,7 +15,7 @@
 |---|---|
 | Engine 公開介面、Design Invariants | 不動 |
 | wire | **多一個複製的 component `MonsterMood`**（第 3.3 節）。既有 component 的欄位不變 |
-| 遊戲的資料格式 | `brains/<id>.json` 1 → 2 → 3；`character.json` 用動工時最新版加 1。沒有新的檔案種類 |
+| 遊戲的資料格式 | `brains/<id>.json` 1 → 2 → 3；`character.json` 預計 16（第 7.1 節）。沒有新的檔案種類 |
 
 ---
 
@@ -24,14 +24,16 @@
 訓練場。怪物站在角落，小林從牠側面走過來。
 
 ```text
-離牠 14 公尺    聽到低沉的呼吸，約 3 秒一次                                  平靜
+離牠約 13 公尺  聽到低沉的呼吸，約 3 秒一次                                  平靜
 走進牠正面      6 公尺，站著。約 0.6 秒後牠低吼一聲，呼吸停了，轉過來盯著      起疑
   ├─ 再站 1 秒     牠尖叫，追上來，急促地喘                                    確定
   └─ 馬上退到方塊後  牠盯著那裡 1～1.5 秒，慢慢走過去，左、右、後各看一下
-                    沒找到，往回走；約 3 秒後呼吸聲回來了。再 2 秒突然停下，低吼，回頭看一次
+                    沒找到，慢慢往回走；約 3 秒後呼吸聲回來了。緊接著突然停下，低吼，轉身看
                     再走回原位                                              以為安全了，又嚇一次
+                    （要在離牠原位約 4 公尺以外被察覺；更近的話牠已經到家，只聽到低吼）
 被追時躲到方塊後  1 秒後牠跟丟，喘聲變成斷續的嗅聞，走到你消失的地方找          找
   └─ 牠又看到你     不是一瞬間：剛跟丟時 2 公尺約 0.5 秒，4 公尺約 0.7 秒，8 公尺約 1.2 秒
+                    10 秒內不會再尖叫一次，只聽到喘聲
 ```
 
 **核准時要先知道的三件事**：
@@ -52,6 +54,8 @@
 | 遊戲中的數值都要能在編輯器調；腳步聲隨距離變小算玩法 | 使用者 2026-12-30；後半是主會話定的 | 第 4 節 | 成立 |
 | 訓練場的怪物主動攻擊，但不走近、不開槍就不會來 | 使用者 2026-12-26（怪物大腦 Q1-A，B18） | 視野維持 8 公尺；站崗不左右看 | 成立。四個進場點離牠 7.0、8.2、9.6、11.5 公尺；最近的一個在牠正面外 69 度，側面那一區只到 4 公尺 |
 | AI 只在 Match 跑，Client 只收結果 | 怪物大腦宣告第 1 節 | `MonsterMood` 由 Match 寫 | 成立 |
+| 怪物的聲音有一條播放的路：`src/client/MonsterSounds.cpp`、`PlacedSound`、收任意聲音的 `HeardGains`、載入怪物的聲音檔 | Boss 第 2 個 PR（寫好，還沒合併） | 第 3.5 節接在它上面，不另做一條 | **1a 要等它合併** |
+| 怪物自己的東西放在牠的資料裡 | 使用者 2026-12-30（說的是屍體的標題：「每個怪物都不一樣，應該和怪物資料是一起的」）；用到聲音上是我推的 | 第 3.4 節 | 要主會話定，見第 3.4 節 |
 | 怪物繞得過障礙物 | #731，還沒合併 | 「走過去看」走得到方塊後面 | **1b 要等它合併** |
 | 選目標走「看得到哪些活人」這一個函式 | #717 | 起疑只改這個函式 | 成立（`SeenNow`，`MonsterMind.cpp:177`） |
 
@@ -74,7 +78,7 @@
 
 ### 3.1 看：每個玩家一份
 
-`MonsterBrain` 多一份清單，每個牠察覺到的玩家一筆（下面是 `zones` 有寫 `seconds` 時的規則）：
+`MonsterBrain` 多一份清單，每個牠察覺到的玩家一筆（下面是 `zones` 有寫秒數時的規則）：
 
 ```text
 player     哪個玩家
@@ -92,7 +96,8 @@ struckTick 最後一次被他打到是哪一步（沒有：0）
 │      還沒     → noticed 加上「這次思考的時間 ÷ 那一區在這個距離要幾秒」；幾區都算就取最快的；蹲下時秒數 × crouch_scale
 │                 加到 1 → 確定
 └─ 否  已經確定 → 滿 lose_seconds 秒 → 不再確定，noticed 變成 wary_at
-       還沒     → 慢慢減，從 1 到 0 要 forget_seconds 秒；到 0 就刪掉這一筆
+       還沒     → 慢慢減，從 1 到 0 要 forget_seconds 秒；
+                到 0，而且沒有還有效的 struckTick，才刪掉這一筆
 死了、離開 → 刪掉這一筆
 ```
 
@@ -100,9 +105,10 @@ struckTick 最後一次被他打到是哪一步（沒有：0）
 - **拿掉「正在追的人不看角度」**（`atAnySide`，`MonsterMind.cpp:164`）。貼身 1.5 公尺內有一區不分方向，所以繞到身後貼著牠，牠還是知道。
 - **剛跟丟時再看到你**，只要補 0.6；`noticed` 會繼續減，2 秒後就退光，再看到要從頭算（4 公尺約 1.2 秒）。
 - **被打到**：牠知道是誰、從哪裡打來，不知道他之後去了哪裡。之後 `forget_seconds` 秒內只要看得到他，那次思考就確定，不必重新察覺；過了就當沒這回事。`SenseMonsters` 現在刻意不記是誰開的槍（`ShotFired`，`MonsterMind.cpp:105`），要多帶編號，只給這一件用；槍聲仍然只給位置。
-- **寫進 `lastKnown` 的位置，只來自這次思考看得到的人**：到了 `wary_at`、還沒確定的人之中察覺最多的那個（一樣多取編號小的）。看不到就不更新，所以躲到牆後再移動，牠不會跟著知道。已經有看得到的目標、或這次思考之前剛被打到時不寫，既有的「開槍的位置」不會被蓋掉。
+- **寫進 `lastKnown` 的位置，只來自這次思考看得到的人**：到了 `wary_at`、還沒確定的人之中察覺最多的那個（一樣多取編號小的）。看不到就不更新，所以躲到牆後再移動，牠不會跟著知道。
+- **多人時誰優先**：起疑的人改寫 `lastKnown`，要兩件都成立：(a) 沒有任何確定的人，包括剛看不到、還沒滿 `lose_seconds` 的；(b) `forget_seconds` 秒內沒有被別人打到。所以追甲時甲剛躲起來，牠先去甲消失的地方，不會轉去還沒確定的乙；甲從暗處打牠，牠去看開槍的地方，不會被路過的乙帶走。乙被確定之後，就照選目標的規則。
 - 確定的人不只一個時怎麼選目標，照現在：看得到現在的目標就不換，否則換最近的。第 4 批才改。
-- **`zones` 都沒寫 `seconds`**：看得到就確定，看不到就立刻不確定，不留清單，被打到也不多記，和現在一樣（除了正在追的人也看角度）。Boss 用這個；現有測試自己寫的大腦也用這個。
+- **`zones` 都沒寫秒數**：看得到就確定，看不到就立刻不確定，不留清單，被打到也不多記，和現在一樣（除了正在追的人也看角度）。Boss 用這個；現有測試自己寫的大腦也用這個。
 - **偷襲後牠多久反應過來**：從正背後打，牠要轉 120 度才看得到你，每秒 240 度，加上思考的間隔，約 0.5～0.6 秒後追過來。第 2 批再加縮住的 0.5 秒，合起來才是使用者選的約 1 秒。
 
 計算放在新的 `sim/Noticing.hpp`：純函式，收距離、角度、蹲不蹲、經過多久，不認得 World。
@@ -118,9 +124,9 @@ struckTick 最後一次被他打到是哪一步（沒有：0）
   "version": 3, "id": "stalker", "think_seconds": 0.1, "hearing": 1,
   "sight": {
     "zones": [
-      { "degrees": 120, "metres": [0, 8],   "seconds": [0.4, 2.0] },
-      { "degrees": 220, "metres": [0, 4],   "seconds": [0.8, 1.6] },
-      { "degrees": 360, "metres": [0, 1.5], "seconds": [0.3, 0.3] }
+      { "degrees": 120, "from_metres": 0, "to_metres": 8,   "near_seconds": 0.4, "far_seconds": 2.0 },
+      { "degrees": 220, "from_metres": 0, "to_metres": 4,   "near_seconds": 0.8, "far_seconds": 1.6 },
+      { "degrees": 360, "from_metres": 0, "to_metres": 1.5, "near_seconds": 0.3, "far_seconds": 0.3 }
     ],
     "crouch_scale": 3, "wary_at": 0.4, "forget_seconds": 5, "lose_seconds": 1
   },
@@ -139,7 +145,7 @@ struckTick 最後一次被他打到是哪一步（沒有：0）
       ],
       "steps": [
         { "name": "stare", "do": { "action": "face_target" },
-          "to": [{ "state": "check", "when": [{ "is": "in_state", "seconds": [1, 1.5] }] }] },
+          "to": [{ "state": "check", "when": [{ "is": "in_state", "seconds": 1, "to_seconds": 1.5 }] }] },
         { "name": "check", "do": { "action": "go", "to": "last_known", "speed_scale": 0.5 },
           "to": [
             { "state": "peer", "when": [{ "is": "arrived" }] },
@@ -149,7 +155,7 @@ struckTick 最後一次被他打到是哪一步（沒有：0）
           "to": [
             { "state": "stare", "when": [{ "is": "suspects" }] },
             { "state": "stare", "when": [{ "is": "heard" }] },
-            { "state": "leave", "when": [{ "is": "in_state", "seconds": [3.5, 5] }] }
+            { "state": "leave", "when": [{ "is": "in_state", "seconds": 3.5, "to_seconds": 5 }] }
           ] }
       ] },
     { "name": "leave",
@@ -160,8 +166,8 @@ struckTick 最後一次被他打到是哪一步（沒有：0）
         { "state": "wary", "when": [{ "is": "heard" }] }
       ],
       "steps": [
-        { "name": "walk_off", "mood": "calm", "do": { "action": "go", "to": "home", "speed_scale": 0.6 },
-          "to": [{ "state": "look_back", "when": [{ "is": "in_state", "seconds": 5 }] }] },
+        { "name": "walk_off", "mood": "calm", "do": { "action": "go", "to": "home", "speed_scale": 0.4 },
+          "to": [{ "state": "look_back", "when": [{ "is": "in_state", "seconds": 3.5 }] }] },
         { "name": "look_back", "mood": "wary", "do": { "action": "face_target" },
           "to": [{ "state": "calm", "when": [{ "is": "in_state", "seconds": 1 }] }] }
       ] },
@@ -178,7 +184,7 @@ struckTick 最後一次被他打到是哪一步（沒有：0）
             { "state": "walk", "when": [{ "is": "hurt" }] },
             { "state": "walk", "when": [{ "is": "heard" }] },
             { "state": "walk", "when": [{ "is": "suspects" }] },
-            { "state": "leave", "when": [{ "is": "in_state", "seconds": [3.5, 5] }] }
+            { "state": "leave", "when": [{ "is": "in_state", "seconds": 3.5, "to_seconds": 5 }] }
           ] }
       ] },
     { "name": "hunt", "mood": "hunt", "…": "和現在完全一樣" }
@@ -190,18 +196,19 @@ struckTick 最後一次被他打到是哪一步（沒有：0）
 
 | 寫法 | 意思 | PR |
 |---|---|---|
-| 狀態的 `mood` | 送給 Client 的名字。裡面的狀態沒寫，就用外面那層的；都沒寫就是沒有 | 1a |
-| `sight.zones` | 取代 `sight.metres`、`sight.degrees`。每區：總角度、`[近, 遠]` 公尺、`[近, 遠]` 秒，中間按比例。`seconds` 不寫＝馬上確定。`sight` 整段不寫＝看不見，只用聽的 | 1b |
-| `crouch_scale`、`wary_at`、`forget_seconds`、`lose_seconds` | 第 3.1 節。有一區寫了 `seconds` 時四個都必填，都沒寫 `seconds` 時不可以寫 | 1b |
+| 狀態的 `mood` | 送給 Client 的名字。裡面的狀態沒寫，就用外面那層的；都沒寫就是沒有。`choices` 的選項也能寫 | 1a |
+| `sight.zones` | 取代 `sight.metres`、`sight.degrees`。每區：總角度、從幾公尺到幾公尺、近端與遠端各要幾秒，中間按比例。兩個秒數一起寫或一起不寫；不寫＝馬上確定。`sight` 整段不寫＝看不見，只用聽的 | 1b |
+| `crouch_scale`、`wary_at`、`forget_seconds`、`lose_seconds` | 第 3.1 節。有一區寫了秒數時四個都必填，都沒寫時不可以寫 | 1b |
 | 條件 `suspects` | 現在看得到某個人，還沒確定，但察覺已經到 `wary_at` | 1b |
-| `in_state` 的 `seconds` 可以是 `[短, 長]` | 每次進入這個狀態時決定一個值，玩家數不出來。由怪物的編號與進入的那一步算出，不用亂數，所以重跑一次結果相同 | 1b |
+| `in_state` 選填的 `to_seconds` | 從 `seconds` 到它之間，每次進入這個狀態時決定一個值，玩家數不出來。由怪物的編號與進入的那一步算出，不用亂數，所以重跑一次結果相同 | 1b |
 | `go` 的 `speed_scale` | 走多快，乘角色的速度。不寫是 1 | 1b |
 | `glance` | 取代 `look_around`：從開始時的方向算，依序轉到幾個角度，各停一下 | 1b |
 
 - `sees_target` 的字不變，意思變成「看得到，而且已經確定」。
 - `face_target` 不改：它本來就是面向「最後知道的地方」，沒有目標也能用。
 - 慢慢走過去時又聽到槍聲：目的地換成新的位置，繼續走，不重新盯。否則有人一直開槍，牠就會被釘在原地。
-- `walk_off` 是 5 秒，比呼吸的間隔（最長 3.2 秒）長，所以回頭之前一定會先聽到呼吸聲回來。改其中一個時要一起看。
+- `walk_off` 是 3.5 秒，比呼吸的間隔（最長 3.2 秒）長，所以回頭之前一定會先響一次呼吸；這段時間牠走 3.5 公尺，所以走過去查看的距離超過約 4 公尺時，回頭發生在半路，要轉半圈。改呼吸的間隔、這個秒數、這個速度任何一個時，三個要一起看。
+- **範圍一律寫成兩個有名字的欄位**，不寫成 `[0.4, 2.0]`：工具的 `span` 只收整數，而且要前面不大於後面，近端與遠端不一定如此（第 4 節）。
 - 兩個「1 秒」各管各的：`lose_seconds` 是牠多久不再確定；`hunt` 的 `target_unseen` 是牠多久後改去找。
 - `mood` 的名字和招式一樣，讀生成表時檢查角色有沒有寫（`MonsterSpawns.cpp:74` 旁）。
 
@@ -213,29 +220,36 @@ mood    第幾個（0：沒有；1 起是角色檔 moods 的順序）
 
 - 只在 `mood` 改變時寫，也只在那時送。內容 1 byte，加上外框估計不到 20 bytes。
 - 不送「從哪一步開始」：同一種 `mood` 不會連續開始兩次；中途加入的人第一次看到時只當成現況，不出聲（第 3.5 節）。
+- **codec 版本從 1 開始，不動任何既有的 codec。** 連線時比對的是所有複製 component 的名字、順序與各自的版本（`Replication.hpp:312`），多一個就不同，所以舊的 Client 連新的 Match 會被拒絕，不必另外升什麼號碼。
 - 權威端寫、`NoRollback`、複製，和 `MonsterAct` 同一類。沒有大腦的怪物沒有這個 component。
 - 不併進 `MonsterAct`：那是「正在出哪一招」，兩件事改變的時間不同，併在一起每次都要兩個一起送。
 - Client 不收察覺了多少，也不收牠盯著誰。改 Client 的人頂多知道聽得到的事。
 
 ### 3.4 聲音的資料（`character.json`）
 
-放在怪物的角色檔，不放 `sfx.json`：每種怪物不同，使用者 2026-12-30 也定了怪物的東西放在牠自己的資料裡。
+**放哪裡要主會話定**，因為 Boss 第 2 個 PR 把招式與倒下的聲音放在 `audio/sfx.json` 的 `monsters.<角色>`：
+
+- **A（建議）全部放角色檔**：招式的聲音寫在那一招裡，倒下、`moods`、`footsteps` 也在同一個檔。新增一種怪物只碰牠自己的檔，工具「資料」的角色頁一次改完，也和「怪物的東西放牠的資料裡」一致。最省的時機是 Boss 第 2 個 PR 自己搬：它本來就要把 `character.json` 升到 15、把名字搬進去。它不搬的話由 1a 搬，約多 200 行。
+- **B 全部放 `sfx.json`**：Boss 不用改。但角色檔仍要有 `mood` 的名單（編號用），一種怪物的東西就分在兩個檔，工具也要在兩個地方改（`sfx.json` 排在更後面的一步）。
+- 不能一半一半：同一隻怪物的聲音分兩處，作者會找不到。
+
+下面照 A 寫；選 B 時欄位相同，換位置。
 
 ```json
 "moods": [
-  { "name": "calm",   "again": { "clip": "object_fps_pvp.audio.monster_breath", "volume": 0.9, "maximum_distance": 14, "every_seconds": [2.8, 3.2] } },
+  { "name": "calm",   "again": { "clip": "object_fps_pvp.audio.monster_breath", "volume": 0.9, "maximum_distance": 14, "seconds": 2.8, "to_seconds": 3.2 } },
   { "name": "wary",   "enter": { "clip": "object_fps_pvp.audio.monster_growl",  "volume": 1.2, "maximum_distance": 20 } },
-  { "name": "hunt",   "enter": { "clip": "object_fps_pvp.audio.monster_scream", "volume": 2.0, "maximum_distance": 45 },
-                      "again": { "clip": "object_fps_pvp.audio.monster_pant",   "volume": 1.2, "maximum_distance": 22, "every_seconds": [0.7, 0.9] } },
-  { "name": "search", "again": { "clip": "object_fps_pvp.audio.monster_sniff",  "volume": 1.0, "maximum_distance": 16, "every_seconds": [1.2, 2.8] } }
+  { "name": "hunt",   "enter": { "clip": "object_fps_pvp.audio.monster_scream", "volume": 2.0, "maximum_distance": 45, "quiet_seconds": 10 },
+                      "again": { "clip": "object_fps_pvp.audio.monster_pant",   "volume": 1.2, "maximum_distance": 22, "seconds": 0.7, "to_seconds": 0.9 } },
+  { "name": "search", "again": { "clip": "object_fps_pvp.audio.monster_sniff",  "volume": 1.0, "maximum_distance": 16, "seconds": 1.2, "to_seconds": 2.8 } }
 ],
 "footsteps": { "clip": "object_fps_pvp.audio.monster_step", "volume": 1.0, "maximum_distance": 18, "stride_metres": 1.1 }
 ```
 
-- `enter`：變成這種 `mood` 時一次。`again`：之後每隔幾秒一次，第一次在進來後過一個間隔。都可以不寫。
+- `enter`：變成這種 `mood` 時一次。`quiet_seconds`（選填）：上次播過之後幾秒內不再播，`again` 照常。沒有它的話，繞著方塊跑時最快約 1.7 秒就會再尖叫一次。剛出現的怪物從「沒有」變成第一種 `mood`，不播 `enter`。`again`：之後每隔幾秒一次，第一次在進來後過一個間隔。都可以不寫。
 - 兩段都選填；一個 `mood` 可以完全沒有聲音，之後只用來接動作。
 - 腳步的「一次移動超過幾公尺就不算走路」沿用 `sfx.json` 的 `footsteps.teleport_distance`。
-- **變小的規則和其他聲音相同**：`sfx.json` 的 `spatial`（3 公尺內最大聲、之後和距離成反比、隔牆剩四分之一），音量群組用 `effects`。
+- **變小的規則和其他聲音相同**：`sfx.json` 的 `spatial`（3 公尺內最大聲、之後和距離成反比、隔牆剩四分之一），音量群組用 `effects`。`sfx.json` 沒寫 `spatial`、`footsteps` 或這個群組時，照現在其他聲音的做法：不出聲，記一筆。
 - 名字與順序進 `CharacterDigest`（Client 與 Match 要用同一個編號）；聲音不進，和方塊的顏色一樣。
 - 模型進來後，同一列加「播哪個動作」。
 
@@ -244,19 +258,19 @@ mood    第幾個（0：沒有；1 起是角色檔 moods 的順序）
 ```text
 Frame World
 ├─ InterpolateMonsters   既有：多帶 MonsterMood，和位置用同一條時間軸
-├─ MonsterSounds（新）    看 mood 的變化、間隔、走了幾步 → 排進要播的清單
+├─ HearMonsters          Boss 第 2 個 PR 的：多看 mood 的變化、間隔、走了幾步
 └─ PlaySounds            既有：播清單；位置、距離、隔牆的算法不變
 ```
 
-- `PlacedCue` 現在只能放 `sfx.json` 裡的聲音（門用）。改成「一個聲音＋位置」，門和怪物都用它，不另做一條播放的路。
+- 播放的路用 Boss 第 2 個 PR 的：`HearMonsters` 每個 frame 交出 `PlacedSound`（一個聲音＋位置），`PlaySounds` 播它。`mood` 與腳步加在同一個 System，不碰門的 `PlacedCue`。
 - 什麼時候該出聲，放在新的 `present/MonsterVoice.hpp`：純邏輯，不認得 World。腳步沿用 `FootstepTracker`，步距改成由呼叫的人給；怪物的位置沒有「踩在地上」這個欄位，一律當成踩著，所以沒有落地聲，掉下去時水平幾乎不動也不會出聲。
-- 角色檔的聲音要一起載入：現在只載 `sfx.json` 與武器的（`ClientWorld.cpp:523-532`）。
+- 角色檔的聲音要一起載入：Boss 第 2 個 PR 已經有 `MonsterClips`，多列這幾個。
 - 第一次看到的怪物，只從 `again` 開始，不補播 `enter`。死了就不再出聲；已經開始播的不切斷。
 - 單機（Solo）走同一條路。
 
 ### 3.6 暫用的聲音
 
-新的 `sounds-src/placeholder_monster_sounds.py`，和既有的 `placeholder_sounds.py` 同樣做法：程式合成、固定種子、每次結果相同。六個檔：呼吸、低吼、尖叫、喘、嗅、腳步。使用者之後給的檔，同名換掉就好。
+新的 `sounds-src/placeholder_monster_sounds.py`，和既有的 `placeholder_sounds.py` 同樣做法：程式合成、固定種子、每次結果相同。六個檔：呼吸、低吼、尖叫、喘、嗅、腳步。使用者之後給的檔，同名換掉就好。六個檔都登記到 `asset_catalog.json`。
 
 ---
 
@@ -266,22 +280,39 @@ Frame World
 
 | 數值 | 起始值 | 檔案與欄位 | 型態 |
 |---|---|---|---|
-| 看多遠、多寬、幾秒確定 | 第 3.2 節三區 | `brains/stalker.json` `sight.zones[]` 的 `degrees`、`metres`、`seconds` | 一列一區；後兩個是一對數字 |
+| 看多遠、多寬、幾秒確定 | 第 3.2 節三區 | `brains/stalker.json` `sight.zones[]` 的 `degrees`、`from_metres`、`to_metres`、`near_seconds`、`far_seconds` | 清單，一列一區，全是數字 |
 | 蹲下慢幾倍 | 3 | 同檔 `sight.crouch_scale` | 數字，≥ 1 |
 | 察覺多少開始起疑 | 0.4 | 同檔 `sight.wary_at` | 0～1 |
 | 察覺多久退光 | 5 秒 | 同檔 `sight.forget_seconds` | 秒 |
 | 多久看不到算跟丟 | 1 秒 | 同檔 `sight.lose_seconds` | 秒 |
 | 聽力 | 1 倍 | 同檔 `hearing`（既有） | 倍 |
 | 多久想一次 | 0.1 秒 | 同檔 `think_seconds`（既有） | 秒 |
-| 盯多久、張望多久、走開多久、回頭多久 | 1～1.5、3.5～5、5、1 秒 | 同檔各狀態 `in_state` 的 `seconds` | 一個或一對秒數 |
-| 起疑與離開時走多快 | 0.5、0.6 倍 | 同檔 `go` 的 `speed_scale` | 倍 |
+| 盯多久、張望多久、走開多久、回頭多久 | 1～1.5、3.5～5、3.5、1 秒 | 同檔各狀態 `in_state` 的 `seconds`、選填 `to_seconds` | 秒 |
+| 起疑與離開時走多快 | 0.5、0.4 倍 | 同檔 `go` 的 `speed_scale` | 倍 |
 | 追丟後多久改去找；多近算到了眼前；卡住多久放棄（都是既有的） | 1 秒；0.6 公尺；1 秒（兩處） | 同檔 `target_unseen.seconds`、`target_within.metres`、`stuck.seconds` | 秒；公尺；秒 |
 | 張望的角度、各停多久 | -70、70、180 度；0.6 秒 | 同檔 `glance` 的 `degrees`、`hold_seconds` | 角度的清單；秒 |
-| 每種狀態的聲音多大、傳多遠、隔多久 | 第 3.4 節 | `characters/hooded_spirit/character.json` `moods[].enter`、`moods[].again` | 一列一種 `mood` |
+| 每種狀態的聲音多大、傳多遠、隔多久；尖叫幾秒內不重播 | 第 3.4 節 | `characters/hooded_spirit/character.json` `moods[].enter`、`moods[].again` | 一列一種 `mood` |
 | 牠的腳步多大、傳多遠、幾公尺一步 | 1.0、18、1.1 | 同檔 `footsteps` | 數字 |
+| 走多快、轉多快（既有；倍數與偷襲的反應時間都從它們算） | 2.5 公尺／秒、240 度／秒 | 同檔 `movement` | 數字，歸角色頁 |
+| 槍聲傳多遠（既有） | 15、25 公尺 | `weapons/<槍>/weapon.json` `noise_metres` | 歸武器，不在怪物頁 |
 | 聲音怎麼隨距離與牆變小 | 3 公尺、0.08、0.25 | `audio/sfx.json` `spatial`（既有，這批不改） | 數字 |
 
-**怪物頁需要的形狀**：數字、「短、長」一對、「一列一個物件」的清單（區、`mood`）、資產的參照（聲音檔）、名字的參照（大腦的 `mood` 指到角色的 `moods`）。狀態樹裡的數字用「哪個狀態、哪個欄位」列成表就能改；改樹的形狀不在那一段。這張表由主會話轉給工具卡，欄位對不上時以工具卡的意見為準，動工前改這份。
+**和工具「資料」總宣告第 10.5 節對過**（`2c23f203d`，`tools-data-declaration.zh-Hant.md`；契約看 `tools/editor/docs/data-contract.zh-Hant.md`）：
+
+| 這裡的欄位 | 那邊有沒有 | 要做的 |
+|---|---|---|
+| 一般的數字、秒、倍數 | 有（`number`） | 無 |
+| `zones`、`moods`、`glance.degrees` | 有（`list`；`moods` 用 `unique` 擋同名） | 無 |
+| `enter`、`again`、`footsteps` | 有（選填的 `group`） | 無 |
+| 原本的 `[0.4, 2.0]` | **沒有**：`span` 只收兩個整數，前面不大於後面 | 這份改成兩個有名字的欄位（已改），工具不用補 |
+| `in_state` 原本「有時一個數、有時一對」 | **沒有**，那邊也要把這種寫法改成固定的 | 同上，已改成選填的 `to_seconds` |
+| 動作與條件，看 `action`、`is` 決定有哪些格 | 還沒有，是 PR 2-1 的 C1 | 照它；那邊寫動作 5 種、條件 10 種。1b 之後動作仍是 5 種（`look_around` 換成 `glance`），條件 11 種（多 `suspects`）；Boss 第 3 個 PR 再多一種 |
+| 狀態包狀態 | 說明檔照 4 層展開 | 新的樹只有 2 層，夠用 |
+| 聲音檔的名字、`mood` 的名字 | 沒有「選一個資產」的型別；名字先當文字欄 | 同那邊對招式名字的做法：文字欄，對不對由遊戲說 |
+
+- 對應的 PR：聲音、腳步、`moods` 在 **2-2 角色**；視野、秒數、動作在 **2-3 行為**。兩個的估計都沒算到這些欄位，我粗估各多 100 行。
+- 那邊的 2-3 寫的是「看多遠、視野、聽力」三個數字；1b 之後視野是一個清單，總覽要改成列出最遠的一區。
+- **先後**：1a、1b 先進，工具照新格式寫一次就好，建議這樣。反過來的話，照原則「編輯器已經有那一種資料時，新的數字同一個 PR 就要能改」，1a、1b 要自己補說明檔，各多約 100 行。
 
 ---
 
@@ -289,9 +320,11 @@ Frame World
 
 | PR | 內容 | 程式 | 測試 | 資料、聲音腳本、文件 | 合計 | 先後 |
 |---|---|---|---|---|---|---|
-| **1a** `v8-product-pvp-monster-voice` | `mood`、`MonsterMood`、角色檔的 `moods` 與 `footsteps`、Client 播聲音、六個暫用檔。`stalker` 只加 `calm`、`search`、`hunt` 三個 `mood`，**牠的行為不變** | 550 | 450 | 180（另加這份宣告約 400） | 約 1,600 | 可以先寫。和 #731 都改 `MonsterMind.cpp`、`Monsters.cpp`；#731 的 `MonsterRouteTests.cpp` 寫死大腦與角色的版本號，git 不會說衝突但測試會失敗。所以**後合併的一方併入另一方後，要補版本並重跑全部測試** |
-| **1b** `v8-product-pvp-monster-notice` | 第 3.1、3.2 節；`stalker` 換成新的樹 | 520 | 750 | 60 | 約 1,330 | 等 1a 與 #731 都合併，才從 master 切 |
+| **1a** `v8-product-pvp-monster-voice` | `mood`、`MonsterMood`、角色檔的 `moods` 與 `footsteps`、Client 播聲音、六個暫用檔。`stalker` 只加 `calm`、`search`、`hunt` 三個 `mood`，**牠的行為不變** | 480 | 450 | 200（另加這份宣告約 450） | 約 1,600；聲音要由 1a 搬時約 1,800 | 等 Boss 第 2 個 PR 合併 |
+| **1b** `v8-product-pvp-monster-notice` | 第 3.1、3.2 節；`stalker` 換成新的樹 | 520 | 750 | 60 | 約 1,330 | 等 1a 合併（#731 排在 Boss 前面，那時已經在 master） |
 
+- **為什麼 1a 改成等 Boss 第 2 個 PR**：它已經寫好同一條播放的路，連檔名 `MonsterSounds.cpp` 都一樣。先做 1a 會寫兩份，再合成一份。
+- **核准後不用等就能寫的 1a**（疊在 master 上，不碰上面那條路）：大腦讀 `mood`、角色檔讀 `moods` 與 `footsteps`、`MonsterMood` 的寫入與複製、`present/MonsterVoice.hpp`、聲音腳本與它們的測試。等 Boss 的只有「接進 `HearMonsters`」與版本號。
 - 合計約 3,000 行，超過 2,000，所以拆。1a 單獨合併就有用：現在完全聽不到牠。1b 不能先做：起疑只有聲音這一個表示，沒有聲音等於看不出來。
 - 比設計文件原本估的 2,000 多，原因寫在設計文件第 9 節。
 
@@ -308,8 +341,8 @@ Frame World
 
 ### 試玩（確認，不擋合併），交給測試卡
 
-1. 怪物行為-1（1a）：閉著眼睛站在旁邊，分不分得出平靜、追、找。
-2. 怪物行為-2（1b）：第 0 節走一遍；躲回去來不來得及；「又直接找到我」的感覺還在不在。
+1. 怪物行為-1（1a）：閉著眼睛站在旁邊，分不分得出平靜、追、找；隔著方塊聽不聽得到。
+2. 怪物行為-2（1b）：第 0 節走一遍；躲回去來不來得及；「又直接找到我」的感覺還在不在；躲在方塊後面時，聽不聽得出牠走了、又回頭。
 
 ---
 
@@ -321,21 +354,21 @@ Frame World
 |---|---|---|
 | V1 | `mood` 取最裡面有寫的那一層；都沒寫就沒有。大腦寫了角色沒有的 `mood`，拒絕並指出名字 | 1a |
 | V2 | 只在改變時寫 `MonsterMood`，同一種不重寫；兩個 Client 與中途加入的第三個，看到的都等於 Match | 1a |
-| V3 | `enter` 一次；`again` 的每個間隔都在範圍內；中途加入的人聽不到舊的 `enter`；死後不再出聲 | 1a |
+| V3 | `enter` 一次，`quiet_seconds` 內不重播；`again` 的每個間隔都在範圍內（容許多一個 frame）；剛出現時不播 `enter`；中途加入的人聽不到舊的 `enter`；死後不再出聲 | 1a |
 | V4 | 怪物的聲音和玩家的腳步用同一個距離與隔牆算法；超過 `maximum_distance` 不播 | 1a |
 | V5 | 第 3.4 節每一條拒絕都有案例；`moods` 的名字換順序會改變 `CharacterDigest`，換聲音不會 | 1a |
 | V6 | **1a 不改變行為**。同一台機器、改前與改後各建一個執行檔，用出貨的訓練場跑同一份 60 秒的輸入（走近、開槍、躲、被追、被打），逐步比怪物的位置、朝向、招式、血量，要完全相同。不比整個 World 的 digest（多了 component，本來就會變）。這是一次性的證據，放 `build/evidence/`，不進測試 | 1a |
-| V7 | 門的聲音在 `PlacedCue` 改寫後，播的檔、音量、位置都不變 | 1a |
+| V7 | Boss 的招式與倒下的聲音，播的檔、時刻、位置都不變；搬了位置的話也一樣 | 1a |
 | N1 | 每一區在近、遠、中間三個距離的秒數；兩區重疊取快的；邊界外不算；蹲下乘倍數 | 1b |
 | N2 | 看到就加、看不到就減；到 1 才確定；確定後離開一下（不到 `lose_seconds`）仍然確定；滿了就降到 `wary_at` | 1b |
-| N3 | 兩個玩家各記各的：看著甲不會讓乙也被確定；死了或離開就刪掉 | 1b |
+| N3 | 兩個玩家各記各的：看著甲不會讓乙也被確定；死了或離開就刪掉。追甲、甲剛躲起來時，乙在視野裡起疑：牠仍去甲消失的地方。甲從暗處打牠、乙在視野裡起疑：牠去開槍的位置 | 1b |
 | N3b | **不隔牆追蹤**：起疑時、剛跟丟時、剛被打到時，玩家躲到牆後再橫移 3 公尺，`lastKnown` 都不動，牠走去的是舊位置 | 1b |
 | N4 | 被看不到的人打到：5 秒內看到他的那次思考就確定；過了 5 秒要重新察覺。`lastKnown` 是開槍的位置。從正背後 6 公尺打，到開始追是 0.5～0.7 秒 | 1b |
-| N5 | `stalker`：在正面 6 公尺站 1 秒後躲開 → 盯、走過去、張望、離開、回頭一次、回原位；離開到回頭之間，Client 至少播一次呼吸。再站久一點 → 追 | 1b |
+| N5 | `stalker`：在正面 6 公尺站 1 秒後躲開 → 盯、走過去、張望、離開、回頭一次、回原位；回頭時離家至少 1.5 公尺，而且轉了 120 度以上；離開到回頭之間，Client 至少播一次呼吸，玩家在牆後時音量也不是 0。再站久一點 → 追 | 1b |
 | N6 | 追的時候躲到牆後滿 1 秒 → 找；4 公尺處再看到，要約 0.7 秒才追 | 1b |
 | N7 | 平靜時聽到槍聲 → 先起疑，走去的速度是一半。有人連續開槍 10 秒，牠仍然一直往前走 | 1b |
-| N8 | `in_state` 的一對秒數：每次都在範圍內；同樣的輸入跑兩次完全相同；同一隻 20 次裡至少有 3 種不同的長度 | 1b |
-| N9 | 沒寫 `seconds` 的大腦：看到的那次思考就確定，看不到的那次就不確定，被打到不多記 | 1b |
+| N8 | `in_state` 有 `to_seconds` 時：每次抽到的值都在範圍內，實際離開最多晚一次思考；同樣的輸入跑兩次完全相同；同一隻 20 次裡至少有 3 種不同的長度 | 1b |
+| N9 | 沒寫秒數的大腦：看到的那次思考就確定，看不到的那次就不確定，被打到不多記 | 1b |
 | N10 | **另一種性格只加資料**：測試做一隻看不見、聽力 2 倍的，不改程式就有不同的行為 | 1b |
 | N11 | 出貨的訓練場：四個進場點，不開槍、不走動，60 秒內牠一直平靜（既有 B18 加嚴） | 1b |
 
@@ -343,27 +376,43 @@ Frame World
 
 ### 6.2 會改到的既有測試
 
-**1a**：`BrainTests.cpp:125` 現在守「狀態不收 `mood`」，**反過來**；同檔 `:109` 與 `MonsterMindTests.cpp:361` 拿版本 2 當「不支援的版本」，改用更大的號碼；其餘只補版本與欄位。
+**1a**：`BrainTests.cpp:125` 現在守「狀態不收 `mood`」，**反過來**；同檔 `:109` 與 `MonsterMindTests.cpp:361` 拿版本 2 當「不支援的版本」，改用更大的號碼。其餘只補，判定不變：
+
+- **大腦的版本**：自己寫大腦的 `BrainTests`、`MonsterMindTests`、`MonsterStrikeTests`、`MonsterLandingTests`（8 種）、`MonsterRouteTests`（#731）、`MonsterAreaTests`（Boss）；出貨的 `inn_keeper.json`（Boss）也要升。
+- **角色的版本**：寫 `character.json` 的測試檔，master 上 8 個，加上 `MonsterRouteTests` 與 `MonsterAreaTests`。
+- **測試自己的角色配出貨 `stalker` 的，角色要加 `moods`**，否則 V1 會拒絕：`MonsterMindTests`、`MonsterStrikeTests`（`slammer`）、`MonsterRouteTests`（`walker`）。
+- `SoundCuesTests.cpp`：`FootstepTracker::Observe` 的步距改由呼叫的人給，三處呼叫跟著改。
+- `MonsterStrikeTests.cpp:463`「兩個 Client 與中途加入的第三個」：多比 `MonsterMood`（就是 V2）。
 
 **1b**（行號照 #731 的分支）：
 
 | 測試 | 現在守的 | 改成 |
 |---|---|---|
 | `MonsterMindTests.cpp` `[mm-keep]` | 正在追的人繞到背後 3 公尺仍看得到 | **反過來**：看不到；1.5 公尺內才看得到。[使用者的抱怨正是這一條] |
-| 同檔 `[mm-lost]` 前半 | 同上 | 跟著反過來；「知道最後在哪，不知道現在在哪」不變 |
+| 同檔 :142、:145（`[mm-lost]` 那個案例的前半） | 有看得到的目標時，不換成更近的人；案例裡的目標站在背後 | 目標在背後這一半反過來；「不換」這個性質**改放在正面重驗**，不能一起丟掉。:152「背後的第一人看不到」本來就這樣，不變 |
 | 同檔 `[mm-stalker]`、`[mm-stuck]` | 看到 → 追；聽到 → 直接去找 | 加上起疑與離開的步驟；最後回到原位、面向原來的方向不變 |
 | 同檔 `[mm-turn]`、`[mm-look-round]` | 轉身不超過上限；找的時候剛好轉一圈 | 上限不變；一圈改成三個角度 |
 | 同檔 `[mm-apart]`（:407） | 兩隻不在同一步思考；128 步內要看到 10 次以上 | 守的事不變；要約 1.6 秒才確定，所以步數加長 |
 | 同檔 `[mm-not-started]`（:382） | 開始前不看、不聽；開始後約 79 步就看得到 | 開始前的部分不變；開始後要約 86 步，步數加長 |
 | 同檔 `[mm-fell-out]`（:303） | 走出場外掉下去會死、會再來 | 守的事不變；先盯再慢走，等待的上限加長 |
 | `BrainTests.cpp` | 格式、出貨的 `stalker` | 版本 3 的格式與新的樹 |
-| `MonsterStrikeTests.cpp`、`MonsterRouteTests.cpp`（#731）用出貨 `stalker` 的 | 走得到、打得到、最後回原位 | 等待的時間拉長，要驗的事不變。#731 的「開槍後放棄、找一圈、回家」跟著新的步驟 |
+| `MonsterStrikeTests.cpp` 用出貨 `stalker` 的 6 個案例 | 繞到側面不轉、冷卻時轉向、出招中聽到的事、打四下打死、兩個 Client、出貨訓練場 | 守的事都不變。照現在的等待上限估計都夠（最緊的是出貨訓練場「走過去會被打」：約 3.9 秒，上限 5 秒），動工時實跑確認 |
+| `MonsterRouteTests.cpp`（#731）「開槍後放棄、找一圈、回家」 | 步驟是 calm、walk、look、calm | 步驟換成新的樹；「頂住 1 秒就放棄、最後回到家」不變 |
+| 同檔「繞方塊跑，牠一直跟著」`[mp-shipped-chase]` | 一開始用「聽到」讓牠追；全程離玩家不超過 4.2 公尺 | 守的事不變，開始改成「已經確定」，因為聽到之後會先盯著。**實跑後仍不成立，就算一條反轉**，計入停止條件 4 |
+| 同檔兩個 Client 看牠繞過門 | 用「聽到」讓牠走過去，700 個 frame 內到 | 速度減半，上限加長 |
 
-其餘測試自己寫的大腦：`sight` 改寫成一區、不寫 `seconds`，判定不變。`MonsterLandingTests.cpp` 與 Client 的測試還沒有逐條查，動工時先查完再改；`core_script` 的怪物沒有大腦，不受影響。
+其餘測試自己寫的大腦：`sight` 改寫成一區、不寫秒數，判定不變。
+
+**查過、判定不受影響的**（讀程式，沒有執行）：
+
+- `MonsterLandingTests.cpp`：8 種大腦都是看 360 度、不用聽的，所以拿掉「正在追的人不看角度」對它們沒有差別。17 個案例只換 `sight` 的寫法與版本。
+- `ClientTests.cpp` 的怪物案例：測試內容把出貨怪物的大腦拿掉了（`tests/object_fps_pvp/data/content/spawns/hooded_spirit.json`），沒有大腦就沒有 `MonsterMood`，所以不會多出聲音。怪物在走的那個案例由測試自己移動，角色檔有 `footsteps` 時會有腳步聲，那個案例只比位置。Boss 加的「招式的聲音各一次」要重跑，它守的正是 V7。
+- `HitMarkTests`、`MonsterTests`（只有一條用到 `stalker` 的錯誤訊息，那個檢查在 `mood` 之前）、`MonsterLootTests`、`LocalTests`、`WalkTests`：不用大腦，只有版本號。
+- `core_script`：怪物沒有大腦。
 
 ### 6.3 突變
 
-照 card-flow 第 4.3 節；V、N 每條至少一個手寫的，寫在暫時清單，不進長期清單。例：兩區取慢的、蹲下不乘、確定後立刻忘記、跟丟後不降、看不到也更新 `lastKnown`、被打到後不看也算確定、`mood` 取最外層、中途加入照播 `enter`、間隔固定用短的。
+照 card-flow 第 4.3 節；V、N 每條至少一個手寫的，寫在暫時清單，不進長期清單。例：兩區取慢的、蹲下不乘、確定後立刻忘記、跟丟後不降、看不到也更新 `lastKnown`、被打到後不看也算確定、`mood` 取最外層、中途加入照播 `enter`、尖叫不看 `quiet_seconds`、起疑的人蓋掉開槍的位置、間隔固定用短的。
 
 ### 6.4 停止條件
 
@@ -381,12 +430,33 @@ Frame World
 
 ## 7. 接點與並行的卡
 
+### 7.1 版本號（2026-12-30 讀各分支）
+
+合併順序（主會話）：#726 → #732 → #729 → #731 → #730 → #701 → Boss 第 2 個 → **1a → 1b**。
+
+| | 現在 | 前面的會變成 | 1a | 1b |
+|---|---|---|---|---|
+| `MonsterMood` 的 codec | 沒有 | — | **1** | 不變 |
+| 既有的 codec：`MonsterBody` 1、`MonsterHealth` 1、`MonsterAct` 2 | | 都沒有人改 | 不變 | 不變 |
+| `character.json` | 13 | #730：14；Boss 第 2 個：15 | **16** | 不變 |
+| `CharacterDigest` 的標記 | `/4` | Boss：`/5`（#730 也升的話順延） | 再加 1 | 不變 |
+| `brains/<id>.json` | 1 | Boss 第 2 個多一隻 `inn_keeper`，版本 1 | **2** | **3** |
+| `audio/sfx.json` | 7 | Boss 第 2 個：8（聲音搬走的話不必升） | 1a 搬的話加 1，否則不變 | 不變 |
+
+- **wire 不會撞**：各 component 的 codec 版本是分開的。#732 與 #701 沒有加或改任何 codec；#726 把門與開關合成一個 component，和怪物無關。
+- 會撞的只有**檔案的版本號**，後合併的加 1，git 不會提醒：寫死版本的測試會失敗，所以併入後要重跑全部。
+- Boss 第 3 個 PR（還沒核准）會在大腦加 `health_below` 條件、`character.json` 再升一次，排在誰後面就再加 1。
+
+### 7.2 一起改到的檔
+
 | 卡 | 一起改到的 | 先後 |
 |---|---|---|
-| 怪物繞路 #731 | `MonsterMind.cpp`、`MonsterRouteTests.cpp` | 1b 等它；1a 誰後合併誰跟上 |
-| 怪物掉落 #730、Boss 第 2 個 PR | `character.json` 的版本、`MonsterView.cpp`；Boss 會有自己的大腦 | 版本號由後合併的加 1。Boss 的大腦用 `zones` 不寫 `seconds` |
-| 工具「資料」第 6 段前半 | 第 4 節的欄位 | 誰後做誰補說明檔 |
-| 延遲補償 | 不撞：它記位置，不記 `mood` | 無 |
+| 怪物繞路 #731 | `MonsterMind.cpp`、`Monsters.cpp`、`MonsterRouteTests.cpp` | 先合併 |
+| 怪物掉落 #730 | `character.json`、`MonsterView.cpp` | 先合併 |
+| 延遲補償 #701 | `RemoteView.hpp`、`RemoteView.cpp`、`ContentHash.cpp`，改的行不同；它記位置，不記 `mood` | 先合併 |
+| 受傷與用藥 #732 | 只有 `ClientWorld.cpp`，改的地方不同 | 先合併 |
+| Boss 第 2 個 PR | `MonsterSounds.*`、`MonsterView.cpp`、`MonsterMind.cpp`（看得到的人多一個「在區域裡」的條件）、`CharacterDefinition.*` | 先合併。它的大腦在 1b 改成一區 `zones`、不寫秒數；區域的條件在算 `noticed` 之前檢查，區域外的人不會讓牠起疑 |
+| 工具「資料」2-1～2-3 | 第 4 節 | 建議在 1b 之後 |
 
 - 〈後續小事〉（`rebuild-batch-plan.zh-Hant.md`）查過怪物、`MonsterMind`、`sfx`、腳步：沒有一列的觸發是這批。「怪物的更新頻率與相關性」不受影響：這批不讓牠走更久。
 - 怪物大腦宣告第 8.3 節「腳步、門響也能聽到」由第 2 批做；「揮擊的聲音」仍等音檔，不在這批。
@@ -397,6 +467,7 @@ Frame World
 ## 8. 我自己判的（使用者可以推翻）
 
 - 起疑時完全安靜，不加緊張的背景聲：突然安靜最容易察覺，也最省。
+- 被打到但看不到人時，牠直接去找：沒有一聲反應，只有約 1～3 秒後的嗅聞。「被打縮一下、叫一聲」是第 2 批。
 - 尖叫這批只給玩家聽，不會引來別隻；第 4 批才會。
 - 聽不清楚的玩家（沒開聲音、聽力不好）這批沒有替代方法，只剩看牠停下、轉過來。頭上記號是 Q1 沒選的 B，之後可以做成設定，不在這批。
 - 用耳朵聽得出方向靠左右聲道；前後分不出來，和現在玩家的腳步聲一樣。
@@ -406,7 +477,8 @@ Frame World
 - 沒有跑過遊戲。秒數與距離是設計文件的模型算的（平地、沒有牆、沒有延遲）；音量是照現在的公式算的，沒有用耳朵聽過。
 - `MonsterMood` 一次的實際 bytes、思考多花的時間，都沒有量，1a、1b 各自量。
 - #731 還沒合併；它若再改 `SeenNow`、`stuck` 或 `HasArrived`，1b 動工時重新核對第 3.1、3.2 節。
-- `MonsterLandingTests.cpp` 與 Client 測試會不會受影響，還沒有逐條查（第 6.2 節）。
+- 第 6.2 節的判斷是讀程式推的，沒有執行。Boss 第 2 個 PR 還沒合併，它若再改聲音的路，1a 動工時重新核對第 3.4、3.5 節。
+- 隔著牆 6 公尺，呼吸的音量約 0.11、低吼約 0.15（自己的腳步是 1.2）。聽不聽得到只能用耳朵試。
 
 ## 10. 敵對式檢查
 
@@ -415,4 +487,11 @@ Opus／high，2026-12-30，對象 `124e76ee1`；只給這份、使用者原話�
 - 原本的條文會讓牠在剛跟丟和剛被打到時，隔著牆知道你現在的位置，正是使用者抱怨的事。改成只從看得到的人更新，加 N3b。
 - 原本走開只有 2 秒，呼吸聲來不及響，「以為安全了」聽不出來。改成 5 秒，N5 加驗。
 
-改完後沒有再請第二次檢查。
+
+**第二次**，同樣的模型與材料，對象 `3928c7ae0`。blocker 1、should 5、nit 8，全部採用；它也重推了第一次的兩個 blocker：單人時沒有一條路會讓牠知道牆後的現在位置，呼吸一定會響。主要改了：
+
+- 從 6 公尺處回家只要 4 秒，走 5 秒才回頭的話牠已經到家，看不到「突然停下、回頭」。改成慢一點、早一點回頭，N5 改驗離家多遠與轉了幾度。
+- 多人時，起疑的人會蓋掉「甲消失的地方」與「開槍的位置」。補上優先順序，N3 加兩個案例。
+- 被打的紀錄會被太早刪掉；尖叫最快約 1.7 秒就會重複。各補一條規則。
+
+第二次之後改的（上面這些、第 3.4 節放哪裡、第 4 節的欄位寫法、第 6.2 與 7 節）沒有再檢查。
