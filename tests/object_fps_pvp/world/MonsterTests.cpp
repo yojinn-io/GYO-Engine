@@ -369,7 +369,7 @@ TEST_CASE("world: monsters: a monster is no player: a door turns through it, it 
     REQUIRE(at.Out() != 0U);
     const K::EntityId opener = at.AddPlayer({14.5F, 0.0F, 3.5F});
     at.Tap(opener);
-    CHECK_MESSAGE(at.World().Get<PW::DoorState>(PW::SceneEntity(1))->open == 1, "[mb-no-player] the door");
+    CHECK_MESSAGE(at.World().Get<PW::OnOffState>(PW::SceneEntity(1))->on == 1, "[mb-no-player] the door");
     // Dead longer than a player waits: it is gone, and nobody more is in the match.
     MonsterMatch match(Furnished(Point(701, "a_block", kStand, kHalfTurn)));
     const std::vector<K::EntityId> players{match.shooter};

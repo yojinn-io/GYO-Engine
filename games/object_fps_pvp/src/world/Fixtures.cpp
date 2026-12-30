@@ -8,7 +8,6 @@
 #include "object_fps_pvp/world/Interaction.hpp"
 #include "object_fps_pvp/world/Loot.hpp"
 #include "object_fps_pvp/world/PvpWorld.hpp"
-#include "object_fps_pvp/world/Switches.hpp"
 #include "world/ContentReading.hpp"
 #include "world/Placeables.hpp"
 
@@ -25,6 +24,7 @@
 #include <optional>
 #include <stdexcept>
 #include <string>
+#include <type_traits>
 #include <utility>
 #include <vector>
 
@@ -42,6 +42,11 @@ void HashValue(K::Hasher& h, const DeployCutscene& v) { HashValue(h, v.timeline)
 void HashValue(K::Hasher& h, const DeployState& v) {
     HashValue(h, v.ready);
     HashValue(h, v.needed);
+}
+void HashValue(K::Hasher& h, const SwitchLight& v) {
+    HashValue(h, v.on.x);
+    HashValue(h, v.on.y);
+    HashValue(h, v.on.z);
 }
 void HashValue(K::Hasher& h, const Departures& v) {
     HashValue(h, static_cast<std::uint64_t>(v.users.size()));
@@ -92,30 +97,43 @@ Placeable PlaceableFixture(Words label, std::string icon, const std::uint32_t fi
             .fields = std::move(fields)};
 }
 
-// The object of a fixture: the digest of what its reader read (its kind's tag, its box, not its color, its components'
-// values, and its reach after a mark when it has one), and its entity: its shape, the kind's components, Interactable, the
-// collider and its pose.
+std::optional<InteractionReach> ReachOf(const FixtureFields& read) {
+    return read.reach ? std::optional(InteractionReach{*read.reach}) : std::nullopt;
+}
+
+// The digest of what a fixture's reader read: its kind's tag, its box, not its color, the kind's own values, and its reach
+// after a mark when it has one.
 template <typename... Own>
-SceneData FixtureObject(const std::string& tag, const FixtureFields& read, Own... own) {
-    const FixtureShape shape = ShapeOf(read);
-    std::optional<InteractionReach> reach;
-    if (read.reach) reach = InteractionReach{*read.reach};
+std::uint64_t FixtureDigest(const std::string& tag, const FixtureFields& read, const Own&... own) {
     K::Hasher h;
     HashValue(h, tag);
-    HashValue(h, shape);
+    HashValue(h, ShapeOf(read));
     (HashValue(h, own), ...);
-    if (reach) {
+    if (const auto reach = ReachOf(read)) {
         HashValue(h, std::string("reach"));
         HashValue(h, *reach);
     }
-    return SceneData{Digest64(h), [shape, reach, ... own = std::move(own)](K::World& world, const K::EntityId entity) {
-                         if (reach) world.Insert(entity, *reach);
-                         world.Insert(entity, shape);
-                         (world.Insert(entity, own), ...);
-                         world.Insert(entity, Interactable{});
-                         world.Insert(entity, P::Collider{P::Shape{FixtureBox(shape)}});
-                         world.Insert(entity, FixturePose(shape));
-                     }};
+    return Digest64(h);
+}
+
+// The entity of a fixture: its shape, the kind's components, Interactable, the collider and its pose.
+template <typename... Own>
+auto PutFixture(const FixtureFields& read, Own... own) {
+    return [shape = ShapeOf(read), reach = ReachOf(read), ... own = std::move(own)](K::World& world, const K::EntityId entity) {
+        if (reach) world.Insert(entity, *reach);
+        world.Insert(entity, shape);
+        (world.Insert(entity, own), ...);
+        world.Insert(entity, Interactable{});
+        world.Insert(entity, P::Collider{P::Shape{FixtureBox(shape)}});
+        world.Insert(entity, FixturePose(shape));
+    };
+}
+
+// The object of a fixture whose components are what was read.
+template <typename... Own>
+SceneData FixtureObject(const std::string& tag, const FixtureFields& read, Own... own) {
+    const std::uint64_t digest = FixtureDigest(tag, read, own...);
+    return SceneData{digest, PutFixture(read, std::move(own)...)};
 }
 
 // merchant: its id, 1 to kMaxMerchantIdBytes bytes. Whether the content has it is its Client's to say.
@@ -245,11 +263,11 @@ std::optional<SceneData> ReadDeploy(const Json::ObjectView& data, const SceneTab
 }
 
 // color_on: its color while it is on (the picture's: not in the digest). starts_on: how it stands at first, which is no
-// change: it sends no event.
+// change: it sends no event; not written, as the object whose state it has, else off.
 struct SwitchFields final {
     FixtureFields fixture;
     Math::Vec3 colorOn{};
-    bool startsOn = false;
+    std::optional<bool> startsOn;
 };
 
 const FieldTable<SwitchFields>& SwitchTable() {
@@ -263,11 +281,10 @@ const FieldTable<SwitchFields>& SwitchTable() {
 
 std::optional<SceneData> ReadSwitch(const Json::ObjectView& data, const SceneTables& tables, SceneProblem& problem) {
     return ReadObject(SwitchTable(), data, tables, "a switch", problem, [](const SwitchFields& read) {
-        SceneData scene = FixtureObject("gyo.object_fps_pvp.switch/1", read.fixture, SwitchState{static_cast<std::uint8_t>(read.startsOn ? 1 : 0)});
-        scene.put = [put = std::move(scene.put), light = SwitchLight{read.colorOn}](K::World& world, const K::EntityId entity) {
-            put(world, entity);
-            world.Insert(entity, light);
-        };
+        SceneData scene;
+        scene.digest = FixtureDigest("gyo.object_fps_pvp.switch/1", read.fixture, read.startsOn.value_or(false));
+        scene.startsOn = read.startsOn;
+        scene.put = PutFixture(read.fixture, SwitchLight{read.colorOn});
         return scene;
     });
 }
@@ -412,11 +429,13 @@ SceneKind SwitchesKind() {
     SceneKind kind;
     kind.name = kSwitchesKind;
     kind.usable = true;
-    // In SwitchEvent's and SwitchAction's order.
-    kind.events = {{"turned_on", {"オンになった", "Turned on"}}, {"turned_off", {"オフになった", "Turned off"}}};
-    kind.actions = {{"toggle", {"切り替える", "Toggle"}}, {"turn_on", {"オンにする", "Turn on"}}, {"turn_off", {"オフにする", "Turn off"}}};
-    // Its components and what turns it are the core's (RegisterSwitches), as a chest's.
-    kind.build = [](O::WorldSetup&) {};
+    MakeOnOff(kind, {.turnedOn = {"turned_on", {"オンになった", "Turned on"}},
+                     .turnedOff = {"turned_off", {"オフになった", "Turned off"}},
+                     .toggle = {"toggle", {"切り替える", "Toggle"}},
+                     .turnOn = {"turn_on", {"オンにする", "Turn on"}},
+                     .turnOff = {"turn_off", {"オフにする", "Turn off"}}});
+    // How it is and what turns it are those of all that is on or off (RegisterOnOff).
+    kind.build = [](O::WorldSetup& setup) { setup.Registrar().Component<SwitchLight>({.name = "SwitchLight"}); };
     kind.readScene = &ReadSwitch;
     return kind;
 }
