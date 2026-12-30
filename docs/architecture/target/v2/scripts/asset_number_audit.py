@@ -8,6 +8,7 @@
   python3 asset_number_audit.py apart ROOT              any folder: no clip in a model, no mesh in a clip, no texture inside
   python3 asset_number_audit.py prove                   files mixed on purpose are found by it
   python3 asset_number_audit.py monster NEW_ROOT NAME HEIGHT --old ROOT   a monster made real size, against its source
+  python3 asset_number_audit.py hold NEW_ROOT FOLDER [--old CLIPS]   one set of the player's motions (rifle, pistol): its weapon_r
   python3 asset_number_audit.py reader                  the reading proposed (fronts come out as +Z) against the present one
 
 NEW_ROOT holds the reworked files under the same relative paths as assets/object_fps_pvp. --old ROOT: compare with
@@ -530,6 +531,59 @@ def monster(old, new, who, height):
     if missing: print("not handed in:", *missing, sep="\n    ")
     return fine
 
+DROPPED = "Blender leaves out what never moves: export again with Bake Animation > Simplify at 0"
+def judge_hold(path, body, source):
+    """A clip that says itself where its hands hold the weapon (research/weapon-hold-spec.zh-Hant.md): its faults, its
+    weapon_r in the hand and which way the weapon points at its first frame."""
+    d, player = load(path, "--keys"), load(body)
+    n, p, w, wp = named(d), named(player), rest(d), rest(player)
+    faults = mixed(d, path)
+    if abs(d["raw"]["unit_metres"] - 1) > 1e-6: faults.append(f"unit {d['raw']['unit_metres']:g} m, not 1")
+    odd = {x["name"] for x in d["nodes"] + d["raw"]["nodes"] if max(abs(s - 1) for s in x["local"]["s"]) > 1e-4}
+    if odd: faults.append(f"scale other than 1: {sorted(odd)[:6]}")
+    if strings_left(path): faults.append(f"{len(strings_left(path))} machine paths left")
+    if "weapon_r" not in n: return faults + ["no weapon_r in the file. If Blender had it: " + DROPPED], None, None
+    if d["nodes"][n["weapon_r"]]["parent"] != n.get("hand_r"): return faults + ["weapon_r is not under hand_r"], None, None
+    lost = [c["name"] for c in d["clips"] if n["weapon_r"] not in c["tracks"]]
+    if lost: faults.append(f"weapon_r has no keys in {lost[:3]}. " + DROPPED)
+    if len(d["clips"]) != 1: return faults + [f"{len(d['clips'])} clips, not 1"], None, None
+    both = [x["name"] for x in player["nodes"] if x["name"] in n and x["parent"] >= 0 and player["nodes"][x["parent"]]["parent"] >= 0]
+    at, by = max(far(w[n[x]][9:], wp[p[x]][9:]) for x in both) * 1000, max(angle(w[n[x]], wp[p[x]]) for x in both)
+    if at > 0.1 or by > 0.05: faults.append(f"rest is not the player's: {at:.3f} mm, {by:.3f} degrees")
+    frames = d["clips"][0]["frames"]; held = [mul(inverse(F[n["hand_r"]]), F[n["weapon_r"]]) for F in frames]
+    at, by = max(far(x[9:], held[0][9:]) for x in held) * 1000, max(angle(x, held[0]) for x in held)
+    if at > 0.05 or by > 0.01: faults.append(f"weapon_r moves in the hand: {at:.3f} mm, {by:.3f} degrees")
+    if source:
+        a, old = load(source, "--keys"), Body(ASSETS); T = engine(about_z(180, old.scale, -old.floor * old.scale)); m = named(a)
+        bones = [x["name"] for x in a["nodes"] if x["kind"] == "bone"]
+        if bones != [x["name"] for x in d["nodes"] if x["kind"] == "bone"]: faults.append("other bones than the source's")
+        elif len(a["clips"][0]["frames"]) != len(frames) or a["clips"][0]["name"] != d["clips"][0]["name"]: faults.append("another length or name than the source's")
+        else:
+            worst = [(far(point(T, F[m[x]][9:]), G[n[x]][9:]) * 1000, angle(mul(T, F[m[x]]), G[n[x]])) for F, G in zip(a["clips"][0]["frames"], frames) for x in bones]
+            at, by = (max(x[k] for x in worst) for k in (0, 1))
+            if at > 0.05 or by > 0.01: faults.append(f"bones away from the source's: {at:.3f} mm, {by:.3f} degrees")
+    m = in_blender(frames[0][n["weapon_r"]]); ahead, up = [-x for x in unit(m[3:6])], unit(m[6:9])
+    return faults, held[0], (math.degrees(math.asin(max(-1, min(1, ahead[2])))), math.degrees(math.atan2(ahead[0], -ahead[1])), math.degrees(math.atan2(up[0], up[2])))
+
+def hold(new, folder, source):
+    """One set of motions, one hold: every clip under `folder` of the player's animations has the same weapon_r."""
+    here = os.path.join("characters", "player", "animations", folder)
+    files = sorted(glob.glob(os.path.join(new, here, "*.fbx")))
+    if not files: sys.exit(f"no clips under {os.path.join(new, here)}")
+    body = next((b for b in (os.path.join(r, PLAYER) for r in (new, ASSETS)) if os.path.exists(b)), None)
+    if "weapon_r" not in named(load(body)): sys.exit("the player's model has no weapon_r: put the reworked one under " + new)
+    of = lambda f: os.path.join(source, os.path.basename(f)) if source else None
+    with concurrent.futures.ProcessPoolExecutor(max_workers=4) as pool:
+        found = list(pool.map(judge_hold, files, [body] * len(files), map(of, files)))
+    first, fine = next((h for _, h, _ in found if h), None), True
+    for f, (faults, held, aims) in zip(files, found):
+        if held and (far(held[9:], first[9:]) > 5e-5 or angle(held, first) > 0.01): faults.append(f"another hold than the first clip's: {angle(held, first):.2f} degrees")
+        print(("NG  " if faults else "OK  ") + os.path.basename(f) + ("  weapon up %.1f, left %.1f, lean %.1f degrees" % aims if aims else ""), *["    NG " + x for x in faults], sep="\n")
+        fine = fine and not faults
+    missing = sorted({os.path.basename(f) for f in glob.glob(os.path.join(source, "*.fbx"))} - {os.path.basename(f) for f in files}) if source else []
+    if missing: print("not handed in:", *missing, sep="\n    ")
+    return fine
+
 def check(old, new, only, turned):
     files = [f for f in orders() if (not only or only in f) and os.path.exists(os.path.join(new, f))]
     if not files: sys.exit(f"none of the files asked for is under {new}")
@@ -547,18 +601,21 @@ def check(old, new, only, turned):
 def main():
     global TOOL
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("command", choices=["summary", "numbers", "hits", "check", "reader", "apart", "prove", "monster"])
+    p.add_argument("command", choices=["summary", "numbers", "hits", "check", "reader", "apart", "prove", "monster", "hold"])
     p.add_argument("new", nargs="?"); p.add_argument("only", nargs="?"); p.add_argument("height", nargs="?", type=float)
     p.add_argument("--old", default=ASSETS); p.add_argument("--ufbx"); p.add_argument("--turned", action="store_true")
     a = p.parse_args()
     if a.ufbx: os.environ["UFBX"] = a.ufbx  # for the worker processes too
     TOOL = os.environ["GYO_ASSET_AUDIT_TOOL"] = tool(None)
-    if a.command in ("hits", "check", "apart", "monster") and not a.new: p.error("needs NEW_ROOT")
+    if a.command in ("hits", "check", "apart", "monster", "hold") and not a.new: p.error("needs NEW_ROOT")
     if a.command == "summary": summary(a.old)
     elif a.command == "numbers": numbers(a.old)
     elif a.command == "reader": return 0 if reader(a.old, a.ufbx) else 1
     elif a.command == "apart": return 0 if apart(a.new) else 1
     elif a.command == "prove": return 0 if prove() else 1
+    elif a.command == "hold":
+        if not a.only: p.error("hold NEW_ROOT FOLDER")
+        return 0 if hold(a.new, a.only, None if a.old == ASSETS else a.old) else 1
     elif a.command == "monster":
         if not a.height or a.old == ASSETS: p.error("monster NEW_ROOT NAME HEIGHT --old ROOT")
         return 0 if monster(a.old, a.new, a.only, a.height) else 1
