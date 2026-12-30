@@ -763,7 +763,7 @@ TEST_CASE("world: seat: hold_seconds is in the rules digest, and whether the sea
     const auto digestWith = [](const std::string& seconds) {
         RulesFolder folder;
         folder.Write("rules/seat.json", seconds.empty() ? std::string(R"({"version": 1})") : R"({"version": 1, "hold_seconds": )" + seconds + "}");
-        folder.Write("plays/multi.json", LayerText(R"({"seat": "rules/seat.json"})"));
+        folder.Write("plays/multi.json", LayerText(R"({"seat": "rules/seat.json", "lag_compensation": "rules/lag_compensation_rules.json"})"));
         std::string error;
         const auto content = Load(folder, error);
         REQUIRE_MESSAGE(content != nullptr, error);

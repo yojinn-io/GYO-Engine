@@ -224,6 +224,42 @@ TEST_CASE("world: monsters: of two shots of one step the first kills it and the 
     CHECK_MESSAGE(match.Health(block).killer == match.shooter, "[mb-same-step]");
 }
 
+TEST_CASE("world: monsters: a shot meets a monster where its shooter saw it, between two steps too, and one that died since not at all") {
+    MonsterMatch match(Rewinding(300, Furnished(Point(701, "a_block", kStand, kHalfTurn))));
+    const K::EntityId block = match.Out();
+    REQUIRE(block != 0);
+    // Four metres a step, back and forth: at one end, at the other, and in the middle at no step.
+    const auto endAt = [](const std::uint64_t tick) { return tick % 2 == 0 ? 3.0F : 7.0F; };
+    const auto run = [&](const int steps) {
+        for (int i = 0; i < steps; ++i) {
+            match.World().GetMut<PW::MonsterBody>(block)->feet = {endAt(TickOf(match.World()) + 1), 0.0F, 9.0F};
+            match.Run(1);
+        }
+    };
+    const auto strikes = [&](const float x, const double seen) {
+        match.World().GetMut<PW::MonsterBody>(block)->feet = {endAt(TickOf(match.World()) + 1), 0.0F, 9.0F};
+        return match.FireSeeing(match.shooter, {x, 0.4F, 9.0F}, seen).target == block;
+    };
+    run(20);
+    // The step to come has it at the one end; it was at the other a step before.
+    std::uint64_t step = TickOf(match.World()) + 1;
+    CHECK_MESSAGE(strikes(endAt(step - 5), static_cast<double>(step - 5)), "[pvp-lag-monster]");
+    run(14);
+    step = TickOf(match.World()) + 1;
+    CHECK_FALSE_MESSAGE(strikes(endAt(step), static_cast<double>(step - 5)), "[pvp-lag-monster] not where it is");
+    run(14);
+    step = TickOf(match.World()) + 1;
+    CHECK_MESSAGE(strikes(5.0F, static_cast<double>(step) - 4.5), "[pvp-lag-between]");
+    run(14);
+    // Dead, it is struck by nothing, though its shooter saw it alive.
+    match.World().GetMut<PW::MonsterHealth>(block)->hp = 1;
+    step = TickOf(match.World()) + 1;
+    REQUIRE(strikes(endAt(step - 5), static_cast<double>(step - 5)));
+    REQUIRE_FALSE(match.Health(block).Alive());
+    run(14);
+    CHECK_FALSE_MESSAGE(strikes(endAt(step - 1), static_cast<double>(step - 1)), "[pvp-lag-monster] dead since");
+}
+
 TEST_CASE("world: monsters: two Clients, and a third that comes in the middle, see each monster as the Match has it") {
     const auto content = Furnished(Point(701, "a_block", kStand, 1.0F) + ", " + Point(702, "a_totem", {8.0F, 0.0F, 12.0F}, -2.0F) + ", " +
                                    Point(703, "a_block", {11.0F, 0.0F, 9.0F}, 0.0F));

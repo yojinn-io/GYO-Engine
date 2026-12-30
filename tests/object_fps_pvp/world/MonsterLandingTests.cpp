@@ -7,6 +7,7 @@
 #include "MonsterTestSupport.hpp"
 #include "WorldTestSupport.hpp"
 
+#include "object_fps_pvp/world/BodyHistory.hpp"
 #include "object_fps_pvp/world/MonsterParts.hpp"
 #include "object_fps_pvp/world/MonsterStrike.hpp"
 
@@ -467,6 +468,41 @@ TEST_CASE("world: parts: a shot goes through what is covered to what is behind, 
     match.RunTo(since + Ticks(kWindup) + Ticks(kRecovery));
     match.Disarm(match.monster);
     CHECK_MESSAGE(match.Fire(fist).target != match.monster, "[pb-shot-away]");
+}
+
+// A Client draws the monster's body where it was a while ago, and what its attack does at the step its own player is
+// predicted at. So a shot meets the body its shooter saw, with the parts of the shot's own step (pvp-lag-compensation
+// declaration 3.2).
+TEST_CASE("world: parts: a shot at a body seen a while ago meets what is exposed in the shot's own step, not what was then") {
+    LandingMatch match("tapper");
+    const K::EntityId prey = match.AddPlayer(Around(4.0F, 90.0F));
+    match.Put(match.shooter, {5.0F, 0.0F, 13.0F});
+    const Math::Vec3 eye = kHome + Math::Vec3{0.0F, 2.0F, 1.1F};
+    const std::uint64_t since = match.Begins();
+    REQUIRE(since != 0U);
+    match.Put(prey, kAway);
+    constexpr std::uint64_t kBack = 10;
+    match.World().SetResource(PW::BodyHistory(2.0 * kBack));
+    // The part met in a step at the eye as it was ten steps before. It has gone aside and turned its back since: judged
+    // where it is now a shot meets nothing, and turned as it is now, no eye.
+    const auto met = [&](const std::uint64_t tick) {
+        const auto stand = [&](const Math::Vec3& feet, const float yaw) {
+            PW::MonsterBody& body = *match.World().GetMut<PW::MonsterBody>(match.monster);
+            body.feet = feet;
+            body.yaw = yaw;
+        };
+        stand(kHome, 0.0F);
+        match.RunTo(tick - kBack + 1);
+        stand(kHome + Math::Vec3{3.0F, 0.0F, 0.0F}, kHalfTurn);
+        match.RunTo(tick - 1);
+        const PW::ShotRecord shot = match.FireSeeing(match.shooter, eye, static_cast<double>(tick - kBack));
+        match.Release(match.shooter);
+        REQUIRE(shot.tick == tick);
+        return shot.target == match.monster ? match.Kind().parts.Find(shot.part)->name : std::string("nothing");
+    };
+    const std::uint64_t opens = since + Ticks(kWindup), covers = opens + Ticks(kOpen);
+    CHECK_MESSAGE(met(opens) == "eye", "[pvp-lag-exposed] open on the shooter's screen, though covered when the body was there");
+    CHECK_MESSAGE(met(covers) == "trunk", "[pvp-lag-covered] covered again, though open when the body was there");
 }
 
 TEST_CASE("world: landings: another kind is data alone: it walks, lunges, bares another part, and dies of it") {

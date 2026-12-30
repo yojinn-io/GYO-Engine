@@ -223,7 +223,7 @@ const R::ClearColorConfig kSky{R::ClearColorConfig::Mode::Custom, R::Color8{120,
 struct SimControls final {
     static constexpr bool kInSummary = false;
     present::StepInput pending;
-    std::optional<double> viewTick;              // the time the frame showed (ViewTime); none: the confirmed tick
+    std::optional<double> viewTick;              // the time the player saw (ViewTime); none: the confirmed tick
     std::optional<WT::Nanoseconds> lastArrival;  // when controls last came (none yet: stale)
     std::vector<WT::Nanoseconds> recent;         // the recent intervals between two arrivals, oldest first
     bool stale = true;
@@ -734,8 +734,8 @@ K::SystemResult WriteStepInput(K::Res<WT::Tick> tick, K::Res<N::NetWorldLink> li
                                K::ResMut<SimControls> state, K::ResMut<ClientItemRequests> requests) {
     if (link->clientPeer == 0 || !inputs.Contains(link->clientPeer)) return {};
     const PW::PlayerInput input = StepInputOf(*state, rules->tables.movement, requests.Get(), tick->value);
-    // The time the player saw (net F2): the other players' timeline of the frame the controls came from (a tick and
-    // its fraction in a byte), or the confirmed point before it is timed.
+    // The time the player saw (net F2): the one the others were shown at as it gave the controls (a tick and its fraction
+    // in a byte), or the confirmed point before that is timed. The Match judges its shots there (world/BodyHistory.hpp).
     N::ViewTime seen{replica->latestConfirmed.value_or(0), 0};
     if (const auto view = state.Read().viewTick; view && *view >= 0.0) {
         const double whole = std::floor(*view);
@@ -2621,6 +2621,8 @@ K::SystemResult InterpolateRemotes(K::Res<ClientView> sim, K::Res<WT::RealTime> 
         view.timeline = {};
     }
     view.lastFrameAt = real->elapsed;
+    view.shownBefore = view.shownAt;
+    view.shownAt = TimeShown(view.timeline, sim->latestConfirmed);
     const auto write = [&](const K::EntityId id, auto& query, const auto& value) {
         using T = typename std::remove_cvref_t<decltype(value)>::value_type;
         auto now = query.template GetMut<T>(id);
@@ -3117,7 +3119,7 @@ void BuildGame(O::WorldSetup& setup, const ClientOptions& options, const ScreenC
         step.locked = world.Resource<DeparturePhase>()->setOff || OnlyLooks(page);
         step.readyToGo = world.Resource<DepartureLoad>()->readyToGo;
         const RemoteView& remote = *world.Resource<RemoteView>();
-        exchange->AddControls(step, remote.timeline.synced ? std::optional<double>(remote.timeline.tick) : std::nullopt);
+        exchange->AddControls(step, remote.shownBefore);
         exchange->AskItemOps(TakeInventoryOps(world));
         AskWornSave(*exchange, world);
         // Single player's pause: the Solo World stops on the pause page and the settings opened from it (a Match does not wait; the loading neither:
