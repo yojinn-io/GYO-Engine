@@ -37,14 +37,14 @@ constexpr PW::CharacterKindId kCube{0}, kPlayer{1}, kPost{2};
 constexpr PW::CharacterKindId kUnknown{200};
 
 // A low cube without a model that walks slowly, and a post that does not move.
-const std::string kCubeCharacter = R"({"version": 15,
+const std::string kCubeCharacter = R"({"version": 16,
     "body": {"height": 0.8, "radius": 0.4, "eye_height": 0.5},
     "movement": {"mode": "walk", "movement_speed": 1, "turn_degrees_per_second": 90},
     "health": {"maximum_hp": 60, "parts": [{"name": "shell", "permille": 200}, {"name": "core", "permille": 1500, "maximum_hp": 20}]},
     "equipment_slots": [{"name": "maw", "kind": "weapon"}, {"name": "belly", "kind": "pocket"}],
     "corpse_name": {"line": "character.cube.corpse_name", "text": "箱の残骸"},
     "remains_seconds": 3, "blocks": {"shell": [0.5, 0.5, 0.5], "core": [1, 0, 0]}})";
-const std::string kPostCharacter = R"({"version": 15, "body": {"height": 2, "radius": 0.3, "eye_height": 1.8},
+const std::string kPostCharacter = R"({"version": 16, "body": {"height": 2, "radius": 0.3, "eye_height": 1.8},
     "health": {"maximum_hp": 10, "parts": [{"name": "wood", "permille": 1000}]}, "remains_seconds": 0.5, "blocks": {"wood": [0, 1, 0]}})";
 const std::string kCubeHits = R"({"version": 2, "label_part": "core", "shapes": [
     {"part": "shell", "kind": "box", "offset": [0, 0.2, 0], "half": [0.4, 0.2, 0.4]},
@@ -327,7 +327,7 @@ TEST_CASE("world: kinds: a default weapon of any kind is one of the weapon table
     refused("post", kPostCharacter, "no_such/weapon.json", "is not in weapons/weapons.json");
 }
 
-TEST_CASE("world: kinds: the line of a corpse's name has one text in the whole content, whichever file says it") {
+TEST_CASE("world: kinds: the line of a name has one text in the whole content, whichever file says it") {
     const auto load = [](const std::string& line, const std::string& text) {
         const ContentFolder folder;
         WriteKinds(folder);
@@ -338,6 +338,16 @@ TEST_CASE("world: kinds: the line of a corpse's name has one text in the whole c
         std::string error;
         return PW::LoadGameContent(folder.root.string(), error) ? std::string() : error;
     };
+    {
+        // Its own name's line, which the player's corpse has.
+        const ContentFolder folder;
+        WriteKinds(folder);
+        std::string post = kPostCharacter;
+        folder.Kind("post", post.insert(post.find("\"remains_seconds\""), R"("name": {"line": "character.player.corpse_name", "text": "柱"}, )"), kPostHits);
+        std::string error;
+        CHECK_FALSE_MESSAGE(PW::LoadGameContent(folder.root.string(), error).has_value(), "[boss-name-line]");
+        CHECK_MESSAGE(error.find("characters/post/character.json: the line 'character.player.corpse_name' has another text") != std::string::npos, "[boss-name-line] " << error);
+    }
     CHECK_MESSAGE(load("character.player.corpse_name", "死体").empty(), "[ml-corpse-name-line] the same text");
     // The player's file is read after the cube's, an item's after both.
     CHECK_MESSAGE(load("character.player.corpse_name", "残骸").find("characters/player/character.json: the line 'character.player.corpse_name' has another text") != std::string::npos,
@@ -346,7 +356,7 @@ TEST_CASE("world: kinds: the line of a corpse's name has one text in the whole c
                   "[ml-corpse-name-line] an item's");
 }
 
-TEST_CASE("world: kinds: the characters' digest follows every kind's values of play, not the colors of its blocks or its corpse's name") {
+TEST_CASE("world: kinds: the characters' digest follows every kind's values of play, not the colors of its blocks, its names or its sounds") {
     const C::CharacterTable& kinds = ThreeKinds()->characters;
     const std::uint64_t base = PW::CharacterDigest(kinds);
     CHECK(base != ShippedContent()->characterDigest);
@@ -429,4 +439,13 @@ TEST_CASE("world: kinds: the characters' digest follows every kind's values of p
     CHECK_MESSAGE(cube([&](auto& k) { k.rig = kinds.Player().rig; }) != base, "[mb-digest-kind] whether it has a model");
     CHECK_MESSAGE(cube([](auto& k) { k.blocks.front().x += 0.1F; }) == base, "[mb-digest-colors] the picture's alone");
     CHECK_MESSAGE(cube([](auto& k) { k.corpseName->text = "x"; }) == base, "[ml-digest-corpse-name] the picture's alone");
+    CHECK_MESSAGE(cube([](auto& k) { k.shownName = sim::ItemLine{"character.cube.name", "x"}; }) == base, "[boss-digest-name] the picture's alone");
+    const ContentFolder folder;
+    WriteKinds(folder);
+    std::string sounding = kCubeCharacter;
+    folder.Kind("cube", sounding.insert(sounding.find("\"remains_seconds\""), R"("sounds": {"falls": {"clip": "a", "volume": 1, "group": "effects"}}, )"), kCubeHits);
+    std::string error;
+    const auto sounds = PW::LoadGameContent(folder.root.string(), error);
+    REQUIRE_MESSAGE(sounds.has_value(), error);
+    CHECK_MESSAGE(sounds->characterDigest == base, "[boss-digest-sounds] the picture's alone");
 }

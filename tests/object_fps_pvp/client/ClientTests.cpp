@@ -10,7 +10,10 @@
 #include "../world/WorldTestSupport.hpp"
 #include "client/FrameEntities.hpp"
 #include "client/GameEnd.hpp"
+#include "client/GameOrigin.hpp"
+#include "client/ItemRequestsSent.hpp"
 #include "client/MonsterView.hpp"
+#include "client/OwnStash.hpp"
 #include "client/OwnHurt.hpp"
 #include "client/BadEffect.hpp"
 #include "client/Pages.hpp"
@@ -39,6 +42,7 @@
 #include "object_fps_pvp/client/OverlayLines.hpp"
 #include "object_fps_pvp/client/Overhead.hpp"
 #include "object_fps_pvp/client/Save.hpp"
+#include "object_fps_pvp/world/BodyHistory.hpp"
 #include "object_fps_pvp/world/CarriedWire.hpp"
 #include "object_fps_pvp/world/Containers.hpp"
 #include "object_fps_pvp/world/Effects.hpp"
@@ -62,6 +66,7 @@
 #include "object_fps_pvp/present/HitFeedback.hpp"
 #include "object_fps_pvp/present/Skies.hpp"
 #include "object_fps_pvp/present/SkyCourse.hpp"
+#include "object_fps_pvp/sim/GroundDirection.hpp"
 #include "object_fps_pvp/sim/PlayerAnimation.hpp"
 #include "object_fps_pvp/sim/WeaponRules.hpp"
 
@@ -1227,6 +1232,73 @@ TEST_CASE("client: the other player walks smoothly, a little behind the Match, a
     CHECK_MESSAGE(fractions > 0, "[pvp-interp-view] the view time sent carries the timeline's fraction");
     CHECK_MESSAGE(viewsAhead == 0, "[pvp-interp-view] the view time sent is never past the confirmed tick: " << viewsAhead);
   }
+}
+
+// pvp-lag-compensation declaration 6.2: what a player sees and what its shot is judged on are one place. The controls say
+// the time of the frame before (what was on the screen as they were given), and the Match's own record of the other
+// player at the time a frame shows is where that frame has it.
+TEST_CASE("client: lag compensation: the Match finds the other player where the frame showed it, at the time the controls say") {
+    for (const std::uint32_t delay : {0U, 13U}) {
+        CAPTURE(delay);
+        Setup setup(4, 4, 0, std::nullopt, {}, std::nullopt, {}, delay);
+        setup.Loaded();
+        setup.Frames(480);
+        const K::EntityId rival = PlayerOf(setup.Client(), 2);
+        REQUIRE(rival != 0);
+        PW::PlayerInput walk{.forward = 1.0F, .yaw = setup.Sim().Get<PW::PlayerBody>(rival)->yaw, .present = 1};
+        setup.otherInput = walk;
+        auto* exchange = setup.client->Buffer().Find<PC::ClientExchange>();
+        REQUIRE(exchange != nullptr);
+        const auto* history = GameWorld(*setup.match).Resource<PW::BodyHistory>();
+        REQUIRE_MESSAGE(history != nullptr, "the premise: every multiplayer match has the lag compensation rules");
+        const auto shownAt = [&setup] { return setup.Client().Resource<PC::RemoteView>()->shownAt; };
+        const GYO::Engine::Math::Vec3 from = GameWorld(*setup.match).Get<PW::PlayerBody>(rival)->feet;
+        float apart = 0.0F;
+        int found = 0, wrong = 0;
+        const int frames = 4 * 40;
+        for (int i = 0; i < frames; ++i) {
+            const std::optional<double> before = shownAt();
+            setup.Frame();
+            // The controls this frame gave, put back for the Sim World.
+            const auto sent = exchange->TakeControls();
+            REQUIRE(sent.has_value());
+            exchange->AddControls(sent->step, sent->viewTick);
+            wrong += sent->viewTick != before ? 1 : 0;
+            const std::optional<double> at = shownAt();
+            REQUIRE(at.has_value());
+            const std::optional<PW::BodySample> was = history->At(rival, *at);
+            if (!was) continue;
+            ++found;
+            apart = std::max(apart, GYO::Engine::Math::Length(was->feet - setup.Client().Get<PW::PlayerBody>(rival)->feet));
+        }
+        CHECK(GYO::Engine::Math::Length(GameWorld(*setup.match).Get<PW::PlayerBody>(rival)->feet - from) > 1.0F);
+        CHECK_MESSAGE(wrong == 0, "[pvp-lag-view-time] controls of another time than the frame before's: " << wrong);
+        CHECK_MESSAGE(found == frames, "[pvp-lag-view] frames whose time the Match still has: " << found);
+        CHECK_MESSAGE(apart <= 0.005F, "[pvp-lag-view] at most " << apart << " m apart");
+    }
+}
+
+TEST_CASE("client: lag compensation: a time is said for the others once they are timed and a state is there, the newest state's at most") {
+    object_fps_pvp::present::InterpolationTimeline timeline;
+    timeline.tick = 90.25;
+    CHECK_FALSE_MESSAGE(PC::TimeShown(timeline, 95U).has_value(), "[pvp-lag-view-untimed] a state, but not timed yet");
+    timeline.synced = true;
+    CHECK_FALSE_MESSAGE(PC::TimeShown(timeline, std::nullopt).has_value(), "[pvp-lag-view-untimed] timed, but no state yet");
+    CHECK_MESSAGE(PC::TimeShown(timeline, 95U) == std::optional<double>(90.25), "[pvp-lag-view-time]");
+    CHECK_MESSAGE(PC::TimeShown(timeline, 88U) == std::optional<double>(88.0), "[pvp-lag-view-held]");
+}
+
+TEST_CASE("client: lag compensation: while the Match's states are late the others stand still, and so does the time the controls say") {
+    Setup setup(4);
+    setup.Loaded();
+    setup.Frames(480);
+    setup.holdMatch = true;
+    setup.Frames(4 * 10);
+    const PC::RemoteView& remote = *setup.Client().Resource<PC::RemoteView>();
+    const auto newest = setup.Sim().Resource<N::NetReplicaState>()->latestConfirmed;
+    REQUIRE(newest.has_value());
+    REQUIRE_MESSAGE(remote.timeline.tick > static_cast<double>(*newest), "the premise: the timeline went on past the newest state");
+    CHECK_MESSAGE(remote.shownBefore == std::optional<double>(*newest), "[pvp-lag-view-held]");
 }
 
 namespace {
@@ -2767,7 +2839,7 @@ TEST_CASE("client: sound settings without groups sound none of the weapons' even
 
 // The interface's texts, the focus card and the items' looks are the presentation's (focus-card declaration 3.3, 3.4,
 // 3.1): the shipped files read whole; without the texts or the card's settings the presentation loads and names each.
-TEST_CASE("client: the presentation reads the interface's texts, the focus card's settings and every item's look") {
+TEST_CASE("client: the presentation reads the interface's texts, the focus card's settings, every item's look and every character's sounds") {
     std::string error;
     const auto shipped = PC::LoadPresentation(PVP_CONTENT_ROOT, error);
     REQUIRE_MESSAGE(shipped.has_value(), error);
@@ -2779,6 +2851,19 @@ TEST_CASE("client: the presentation reads the interface's texts, the focus card'
     for (const auto& item : ShippedContent()->items) items.push_back(item.id);
     CHECK_MESSAGE(looked == items,
                   "[pvp-presentation-item-looks] each item's, in the table's order");
+    REQUIRE_MESSAGE(shipped->monsterCues.count("inn_keeper") == 1U, "[boss-sound-loaded]");
+    CHECK_MESSAGE(shipped->monsterCues.at("inn_keeper").falls.has_value(), "[boss-sound-loaded]");
+    {
+        // A sound of a group the settings do not have: the character's file is named.
+        ContentFolder folder;
+        CopyPresentationFiles(folder);
+        std::string text = ContentFolder::ReadText(folder.root / "characters" / "inn_keeper" / "character.json");
+        const std::string group = R"("group": "effects")";
+        REQUIRE(text.find(group) != std::string::npos);
+        folder.Write("characters/inn_keeper/character.json", text.replace(text.find(group), group.size(), R"("group": "music")"));
+        CHECK_FALSE_MESSAGE(PC::LoadPresentation(folder.root.string(), error).has_value(), "[boss-sound-loaded]");
+        CHECK_MESSAGE(error.find("characters/inn_keeper/character.json: ") != std::string::npos, "[boss-sound-loaded] " << error);
+    }
     for (const char* file : {"lines.json", "focus_card.json"}) {
         ContentFolder folder;
         CopyPresentationFiles(folder);
@@ -4291,6 +4376,7 @@ TEST_CASE("client: single player: the save's carried list is the player's; a ref
     REQUIRE(setup.Screen().screen == PC::Screen::SoloRoom);
     setup.Load();
     CHECK_MESSAGE(setup.Binding("record") == "戦績：出撃 1 回・死亡 4 回", "[sv-solo-record-shown] " << setup.Binding("record"));
+    const std::string atRoom = FileText(path);
     ChooseMap(setup, "kiriyu_extraction_250m");
     setup.Press(I::KeyCode::Enter);  // 開始
     REQUIRE_MESSAGE(setup.Screen().screen == PC::Screen::SoloGame, "[sv-solo-entry] " << setup.Binding("status"));
@@ -4305,64 +4391,45 @@ TEST_CASE("client: single player: the save's carried list is the player's; a ref
     const K::EntityId stack = PW::ItemInSlot(solo, own, 4);
     REQUIRE(stack != 0);
     CHECK_MESSAGE(solo.Get<PW::Stack>(stack)->count == 30U, "[sv-solo-entry]");
-    // The refused entry is in the stash, the others stay carried, the record as it was: one write.
-    auto save = PC::ReadSave(path);
-    REQUIRE(save.has_value());
-    CHECK_MESSAGE(save->body.items == (std::vector<PW::CarriedItem>{EnteringSave().body.items[0], EnteringSave().body.items[1]}), "[sv-solo-refused-moved]");
-    CHECK_MESSAGE(save->stash == (std::vector<PC::StashedItem>{{"nail_ammo", 0, 5}, {"ghost", 0, 0}}), "[sv-solo-refused-moved]");
-    CHECK(save->record == (PC::PlayerRecord{1, 4}));
-    const std::string afterEntry = FileText(path);
+    // The refused entry is in the game's stash; the file is written as the player is taken out, not before.
     setup.Frames(10);
-    CHECK_MESSAGE(FileText(path) == afterEntry, "[sv-solo-refused-once] not written again");
+    CHECK_MESSAGE(FileText(path) == atRoom, "[sv-solo-refused-once] not written at the entry");
     // Killed once (it respawns with its items), five rounds fired after (as the game would), then out by an
     // extraction point: the carried list is what the player has now.
     DieOnce(setup);
     REQUIRE_MESSAGE(PW::ItemInSlot(solo, own, 1) == nailer, "the Nailer stays with the player through its death");
     solo.GetMut<PW::Magazine>(nailer)->rounds = 2;
     setup.Frames(2);
+    CHECK_MESSAGE(FileText(path) == atRoom, "[sv-solo-refused-once] nor while it is played");
     ExtractSolo(setup);
-    save = PC::ReadSave(path);
+    const auto save = PC::ReadSave(path);
     REQUIRE(save.has_value());
     CHECK_MESSAGE(save->body.items == (std::vector<PW::CarriedItem>{{"nailer_v2", "primary", 2, 0}, {"nail_ammo", "pocket_2", 0, 30}}),
                   "[sv-solo-write-back] " << FileText(path));
-    CHECK_MESSAGE(save->stash == (std::vector<PC::StashedItem>{{"nail_ammo", 0, 5}, {"ghost", 0, 0}}), "[sv-solo-stash-kept] " << FileText(path));
+    CHECK_MESSAGE(save->stash == (std::vector<PC::StashedItem>{{"nail_ammo", 0, 5}, {"ghost", 0, 0}}), "[sv-solo-stash-kept] [sv-solo-refused-moved] " << FileText(path));
     CHECK_MESSAGE(save->record == (PC::PlayerRecord{2, 5}), "[sv-solo-record] " << save->record.games << " " << save->record.deaths);
 }
 
-TEST_CASE("client: single player: refused entries that cannot be moved to the stash at the entry are moved as it is taken out; left by the pause they stay carried, and it is said") {
+// Nothing is made up for a save that does not read (the user's, 2026-12-29); but a stash that was never read is not
+// written over the one in the file, which would lose all of it.
+TEST_CASE("client: single player: the save not read as the game begins: taken out, the stash in the file is still there") {
     TempDirectory directory;
     const std::string path = PC::SavePath(directory.Utf8());
     REQUIRE(PC::WriteSave(path, EnteringSave()).has_value());
     const PC::ScreenChange game{.screen = PC::Screen::SoloGame, .arena = "kiriyu_extraction_250m", .stage = "field", .carried = EnteringSave().body.items};
     Setup setup(1, 4, 0, game, directory.Utf8());
-    // The player's directory becomes a file while the player is made: the save at its path can be neither read nor written.
-    const std::filesystem::path moved = directory.path.string() + ".moved";
-    std::filesystem::rename(directory.path, moved);
-    { std::ofstream(directory.path, std::ios::binary) << "not a directory"; }
+    // Not a save while the player is made (a file that is not there is another thing: a new player's, its stash empty).
+    const std::string text = FileText(path);
+    { std::ofstream(path, std::ios::binary) << "{ not a save"; }
+    REQUIRE_FALSE(PC::ReadSave(path).has_value());
     PlayBig(setup);
     setup.Frames(4);
-    const std::string atEntry = FileText((moved / "save.json").string());
-    std::filesystem::remove(directory.path);
-    std::filesystem::rename(moved, directory.path);
-    CHECK_MESSAGE(PC::ReadSave(path).value() == EnteringSave(),
-                  "[sv-solo-stash-retried] the entry's write failed: the save as it was " << atEntry);
-    SUBCASE("left by the pause") {
-        LeaveSolo(setup, "撤離せずに戻る");
-        PC::PlayerSave after = EnteringSave();
-        after.record.games += 1;
-        CHECK_MESSAGE(PC::ReadSave(path).value() == after, "[sv-solo-stash-retried] still carried, for the next entry: " << FileText(path));
-        CHECK_MESSAGE(setup.Screen().status.find("倉庫に移せません") != std::string::npos, "[sv-solo-stash-retried] " << setup.Screen().status);
-    }
-    // No return in the part above: doctest runs a later part only when the run of an earlier one reaches it.
-    SUBCASE("taken out") {
-        ExtractSolo(setup);
-        const auto save = PC::ReadSave(path);
-        REQUIRE(save.has_value());
-        CHECK_MESSAGE(save->body.items == (std::vector<PW::CarriedItem>{EnteringSave().body.items[0], EnteringSave().body.items[1]}),
-                      "[sv-solo-stash-retried] " << FileText(path));
-        CHECK_MESSAGE(save->stash == (std::vector<PC::StashedItem>{{"nail_ammo", 0, 5}, {"ghost", 0, 0}}),
-                      "[sv-solo-stash-retried] " << FileText(path));
-    }
+    { std::ofstream(path, std::ios::binary) << text; }
+    ExtractSolo(setup);
+    const auto save = PC::ReadSave(path);
+    REQUIRE(save.has_value());
+    CHECK_MESSAGE(save->record.games == EnteringSave().record.games + 1, "the premise: written as it is taken out");
+    CHECK_MESSAGE(std::ranges::count(save->stash, EnteringSave().stash.front()) == 1, "[sv-solo-stash-unread] " << FileText(path));
 }
 
 // What a single player's game brings back replaces the carried list, and the receipt of the multiplayer game still open
@@ -4438,7 +4505,9 @@ TEST_CASE("client: single player: a game left by the pause leaves the carried it
     SUBCASE("a map with an extraction point") {}
     SUBCASE("a map without one") { map = "pvp_corners_v1"; }
     PC::PlayerSave start = EnteringSave();
-    start.body.items.pop_back();
+    bool refused = false;
+    SUBCASE("with an item the World refuses: carried still, not in the stash") { refused = true; }
+    if (!refused) start.body.items.pop_back();
     REQUIRE(PC::WriteSave(path, start).has_value());
     Setup setup(1, 4, 0, PC::ScreenChange{}, directory.Utf8());
     setup.Load();
@@ -9618,7 +9687,7 @@ constexpr GYO::Engine::Math::Vec3 kMonsterAt{2.5F, 0.0F, 12.0F};
 // beside: another spawn, five metres to its side (empty: none).
 std::shared_ptr<const PW::GameContent> MonsterContent(const std::string& spawn, const std::string& beside = {}) {
     const ContentFolder folder;
-    folder.Kind("hooded_spirit", R"({"version": 15, "body": {"height": 2.4, "radius": 0.5, "eye_height": 1.6},
+    folder.Kind("hooded_spirit", R"({"version": 16, "body": {"height": 2.4, "radius": 0.5, "eye_height": 1.6},
         "health": {"maximum_hp": 150, "parts": [{"name": "body", "permille": 1000}, {"name": "core", "permille": 2000, "critical": true}]},
         "remains_seconds": 1, "blocks": {"body": [0.2, 0.2, 0.3], "core": [1, 0.4, 0]},
         "attacks": [{"name": "slam", "damage": 25, "reach_metres": 1, "arc_degrees": 60, "windup_seconds": 0.8, "recovery_seconds": 0.6,
@@ -9626,7 +9695,7 @@ std::shared_ptr<const PW::GameContent> MonsterContent(const std::string& spawn, 
                 R"({"version": 2, "shapes": [
         {"part": "body", "kind": "box", "offset": [0, 1.2, 0], "half": [0.5, 1.2, 0.5]},
         {"part": "core", "kind": "box", "offset": [0, 1.6, 0.5], "half": [0.15, 0.15, 0.1]}]})");
-    folder.Kind("totem", R"({"version": 15, "body": {"height": 2.6, "radius": 0.3, "eye_height": 1.6},
+    folder.Kind("totem", R"({"version": 16, "body": {"height": 2.6, "radius": 0.3, "eye_height": 1.6},
         "health": {"maximum_hp": 400, "parts": [{"name": "base", "permille": 500}, {"name": "mask", "permille": 1000, "critical": true},
             {"name": "crown", "permille": 0}]},
         "remains_seconds": 1, "blocks": {"base": [0, 0.5, 0], "mask": [0.5, 0.5, 0.5], "crown": [0.5, 0.5, 0]}})",
@@ -9648,7 +9717,7 @@ std::shared_ptr<const PW::GameContent> MonsterContent(const std::string& spawn, 
         "at": [2.5, 0, 12], "yaw": 3.14159265, "spawn": ")" + spawn + R"(", "respawn": {"seconds": 2}}})";
     if (!beside.empty()) objects += R"(, {"id": 702, "set": "monsters", "data": {"at": [7.5, 0, 12], "yaw": 3.14159265, "spawn": ")" + beside + R"("}})";
     auto scene = PW::ParseScene(R"({"version": 1, "id": "room", "objects": [)" + objects + "]}",
-                                copy->kinds, PW::SceneTables{PW::ItemTables{copy->weapons, copy->items}, copy->loot, copy->monsterSpawns}, error);
+                                copy->kinds, PW::SceneTables{PW::ItemTables{copy->weapons, copy->items}, copy->loot, copy->monsterSpawns, {}, {}, copy->characters.kinds}, error);
     REQUIRE_MESSAGE(scene.has_value(), error);
     copy->scenes.at(0) = std::move(*scene);
     return copy;
@@ -10068,6 +10137,402 @@ TEST_CASE("client: monsters: the single player's game shows its monster, hurt an
     solo.GetMut<PW::MonsterHealth>(monster)->hp = 0;
     solo.GetMut<PW::MonsterHealth>(monster)->deathTick = TickOf(solo);
     CHECK_MESSAGE(FramesUntil(setup, [&] { return !setup.Client().Alive(monster); }, 120), "[mb-client-solo] gone");
+}
+
+// What the Client shows of a monster whose attacks land on the ground, that has an area and stands in the way (pvp-boss
+// declaration 10.2: A1, A4 to A6). It goes by the shipped one's folder, for its sounds; all else is the tests' own.
+namespace {
+constexpr GYO::Engine::Math::Vec3 kBeforeKeeper{kMonsterAt.x, 0.0F, kMonsterAt.z - 3.0F};
+// Of its first attack, a circle, and its second, a lane: seconds to the strike, and what the first opens.
+constexpr double kKeeperWindup = 0.8, kKeeperOpen = 0.4;
+
+// two: another beside it, of a higher id.
+std::shared_ptr<const PW::GameContent> WithKeeper(const bool two = false) {
+    static std::array<std::shared_ptr<const PW::GameContent>, 2> made;
+    auto& content = made[two ? 1 : 0];
+    if (!content) content = [two]() -> std::shared_ptr<const PW::GameContent> {
+        const ContentFolder folder;
+        folder.Kind("inn_keeper", R"({"version": 16, "body": {"height": 2.4, "radius": 0.5, "eye_height": 1.6}, "remains_seconds": 2,
+            "health": {"maximum_hp": 1000, "parts": [{"name": "body", "permille": 250}, {"name": "left", "permille": 500}, {"name": "core", "permille": 2000, "critical": true}]},
+            "blocks": {"body": [0.2, 0.2, 0.3], "left": [0.4, 0.3, 0.2], "core": [1, 0.4, 0]}, "solid_part": "body", "health_bar": "screen", "name": {"line": "character.inn_keeper.name", "text": "Keeper"}, "attacks": [
+            {"name": "slam_left", "damage": 5, "shape": "circle", "radius_metres": 1.5, "height_metres": 2, "reach_metres": 8,
+             "windup_seconds": 0.8, "recovery_seconds": 0.8, "cooldown_seconds": 2, "exposes": {"part": "core", "seconds": 0.4},
+             "moves": [{"part": "left", "landing": 1, "offset": [0, 0.5, 0], "above_metres": 2, "drop_seconds": 0.2, "return_seconds": 0.3}]},
+            {"name": "sweep", "damage": 5, "shape": "box", "width_metres": 2, "height_metres": 2, "reach_metres": 5,
+             "windup_seconds": 0.8, "recovery_seconds": 0.8, "cooldown_seconds": 2},
+            {"name": "slam_right", "damage": 5, "reach_metres": 1, "arc_degrees": 60, "windup_seconds": 0.8, "recovery_seconds": 0.8, "cooldown_seconds": 2}]})",
+                    R"({"version": 2, "shapes": [
+            {"part": "body", "kind": "box", "offset": [0, 1.2, 0], "half": [0.5, 1.2, 0.5]},
+            {"part": "left", "kind": "box", "offset": [-0.9, 2, 0], "half": [0.2, 0.2, 0.2]},
+            {"part": "core", "kind": "box", "offset": [0, 1.6, 0.5], "half": [0.2, 0.2, 0.1]}]})");
+        folder.Write("characters/characters.json", R"({"version": 1, "player": "player", "characters": ["player", "inn_keeper"]})");
+        folder.Write("spawns/keeper.json", R"({"version": 3, "id": "keeper", "character": "inn_keeper"})");
+        folder.Write("spawns/spawns.json", R"({"version": 1, "spawns": ["keeper.json"]})");
+        folder.BareArena();
+        std::string error;
+        auto loaded = PW::LoadGameContent(folder.root.string(), error);
+        REQUIRE_MESSAGE(loaded.has_value(), error);
+        auto copy = std::make_shared<PW::GameContent>(*ShippedContent());
+        copy->characters = std::move(loaded->characters);
+        copy->characterDigest = loaded->characterDigest;
+        copy->monsterSpawns = std::move(loaded->monsterSpawns);
+        // Its area goes from 6 m along +Z to 14 m.
+        const std::string other = R"({"id": 702, "set": "monsters", "data": {"at": [4.3, 0, 12], "yaw": 3.14159265, "spawn": "keeper"}},)";
+        auto scene = PW::ParseScene(R"({"version": 1, "id": "room", "objects": [)" + (two ? other : std::string()) + R"(
+            {"id": 701, "set": "monsters", "data": {"at": [2.5, 0, 12], "yaw": 3.14159265, "spawn": "keeper"}},
+            {"id": 1101, "set": "areas", "data": {"at": [2.5, 0, 10], "yaw": 0, "size": [5, 4, 8]}}]})",
+                                    copy->kinds, PW::SceneTables{PW::ItemTables{copy->weapons, copy->items}, copy->loot, copy->monsterSpawns, {}, {}, copy->characters.kinds}, error);
+        REQUIRE_MESSAGE(scene.has_value(), error);
+        copy->scenes.at(0) = std::move(*scene);
+        return copy;
+    }();
+    return content;
+}
+std::uint64_t StepsIn(const double seconds) { return sim::TicksFor(seconds, static_cast<std::uint64_t>(kStep)); }
+
+// It begins an attack in the Match's step now: the step.
+std::uint64_t BeginAttack(MonsterSetup& game, const std::uint8_t attack, const GYO::Engine::Math::Vec3& landing) {
+    const std::uint64_t since = TickOf(game.Match());
+    game.Match().Insert(game.monster, PW::MonsterAct{attack, since, 1, {landing}});
+    return since;
+}
+
+// The flat meshes on the ground, the higher (what fills the mark) last.
+std::vector<K::EntityId> MarksOf(K::World& client) {
+    std::vector<K::EntityId> marks;
+    for (const K::EntityId id : client.Keys<R::Mesh3d>()) {
+        const auto* model = std::get_if<std::shared_ptr<const GYO::Engine::Model::ModelData>>(&client.Get<R::Mesh3d>(id)->model);
+        if (model == nullptr || *model == nullptr || (*model)->meshes.size() != 1U) continue;
+        if (const std::string& name = (*model)->meshes.front().name; name == "disc" || name == "rectangle") marks.push_back(id);
+    }
+    std::sort(marks.begin(), marks.end(), [&](const K::EntityId a, const K::EntityId b) {
+        return client.Get<T::Transform>(a)->translation.y < client.Get<T::Transform>(b)->translation.y;
+    });
+    return marks;
+}
+// Whether a place is over a flat mesh as it is drawn.
+bool DrawnOver(K::World& client, const K::EntityId mark, const GYO::Engine::Math::Vec3& place) {
+    const auto& mesh = std::get<std::shared_ptr<const GYO::Engine::Model::ModelData>>(client.Get<R::Mesh3d>(mark)->model)->meshes.front();
+    const T::Transform& at = *client.Get<T::Transform>(mark);
+    const auto corner = [&](const std::size_t i) {
+        const GYO::Engine::Math::Vec3& p = mesh.positions[mesh.indices[i]];
+        return GYO::Engine::Math::Rotate(at.rotation, GYO::Engine::Math::Vec3{p.x * at.scale.x, p.y * at.scale.y, p.z * at.scale.z}) + at.translation;
+    };
+    for (std::size_t i = 0; i < mesh.indices.size(); i += 3) {
+        const std::array<GYO::Engine::Math::Vec3, 3> corners{corner(i), corner(i + 1), corner(i + 2)};
+        bool left = true, right = true;
+        for (std::size_t side = 0; side < 3; ++side) {
+            const GYO::Engine::Math::Vec3 a = corners[side], b = corners[(side + 1) % 3];
+            const float turn = (b.x - a.x) * (place.z - a.z) - (b.z - a.z) * (place.x - a.x);
+            left = left && turn >= 0.0F;
+            right = right && turn <= 0.0F;
+        }
+        if (left || right) return true;
+    }
+    return false;
+}
+} // namespace
+
+TEST_CASE("client: marks: over the ground an attack covers and no other a mark is drawn, full at the very step it strikes, near and over latency") {
+    for (const std::uint32_t delay : {0U, 3U}) {
+        CAPTURE(delay);
+        MonsterSetup game(WithKeeper(), delay);
+        Setup& setup = game.setup;
+        K::World& client = setup.Client();
+        if (delay != 0) WithinRollback(setup);
+        const PW::MonsterBody body = *game.Match().Get<PW::MonsterBody>(game.monster);
+        const auto& kind = PW::KindOf(*client.Resource<PW::GameRules>(), *client.Get<PW::CharacterKindId>(game.monster));
+        const sim::UprightBody striker{body.feet, kind.bodySize.height, kind.bodySize.radius};
+        for (const std::uint8_t attack : {std::uint8_t{0}, std::uint8_t{1}}) {
+            CAPTURE(static_cast<int>(attack));
+            REQUIRE(MarksOf(client).empty());
+            // At the own player's side, who stands in it.
+            const GYO::Engine::Math::Vec3 landing = kBeforeKeeper + GYO::Engine::Math::Vec3{0.5F, 0.0F, -0.4F};
+            const std::uint64_t strike = BeginAttack(game, attack, landing) + StepsIn(kKeeperWindup);
+            // The steps a frame showed the mark in, and those it was full in.
+            std::vector<std::uint64_t> shown, full;
+            bool compared = false;
+            for (int frame = 0; frame < 110; ++frame) {
+                setup.Frame();
+                const std::vector<K::EntityId> marks = MarksOf(client);
+                if (marks.empty()) continue;
+                const std::uint64_t tick = client.Resource<PC::ClientView>()->tick;
+                shown.push_back(tick);
+                // (At its first step nothing is filled yet.)
+                if (marks.size() != 2U) continue;
+                const GYO::Engine::Math::Vec3 whole = client.Get<T::Transform>(marks[0])->scale, filled = client.Get<T::Transform>(marks[1])->scale;
+                CHECK_MESSAGE((filled.x <= whole.x + 1e-4F && filled.z <= whole.z + 1e-4F), "[boss-mark-fills]");
+                if (filled.z > whole.z - 1e-4F) full.push_back(tick);
+                if (compared) continue;
+                compared = true;
+                // A grid finer than what a body could tell (none of it on an edge), and a hair on each side of every edge.
+                std::vector<GYO::Engine::Math::Vec3> places;
+                for (int x = -14; x <= 14; ++x) {
+                    for (int z = -14; z <= 14; ++z) places.push_back(landing + GYO::Engine::Math::Vec3{0.253F * static_cast<float>(x) + 0.05F, 0.0F, 0.253F * static_cast<float>(z) + 0.03F});
+                }
+                const GYO::Engine::Math::Vec3 way = GYO::Engine::Math::Normalize(landing - body.feet), side{way.z, 0.0F, -way.x};
+                const float length = GYO::Engine::Math::Distance(landing, body.feet);
+                for (const float off : {-0.01F, 0.01F}) {
+                    for (int i = 0; i < 48; ++i) {
+                        const float angle = 0.1309F * static_cast<float>(i);
+                        places.push_back(landing + GYO::Engine::Math::Vec3{std::sin(angle), 0.0F, std::cos(angle)} * (1.5F + off));
+                    }
+                    for (const float along : {0.2F, 0.5F, 0.9F}) {
+                        for (const float beside : {-1.0F, 1.0F}) places.push_back(body.feet + way * (along * length) + side * (beside * (1.0F + off)));
+                    }
+                    for (const float beside : {-0.9F, 0.0F, 0.9F}) {
+                        places.push_back(body.feet + way * (length + off) + side * beside);
+                        places.push_back(body.feet + way * off + side * beside);
+                    }
+                }
+                std::size_t in = 0, differ = 0;
+                for (const GYO::Engine::Math::Vec3& place : places) {
+                    const bool judged = sim::Covers(kind.attacks[attack], striker, landing, sim::UprightBody{place, 1.8F, 0.25F});
+                    if (judged) ++in;
+                    if (judged != DrawnOver(client, marks[0], place)) ++differ;
+                }
+                CHECK_MESSAGE(differ == 0U, "[boss-mark-ground] " << differ << " of " << places.size());
+                REQUIRE((in > 50U && in < places.size() - 50U));
+            }
+            REQUIRE_MESSAGE(compared, "[boss-mark-ground]");
+            const PW::HitLog& hits = *game.Match().Get<PW::HitLog>(game.own);
+            REQUIRE_MESSAGE(!hits.hits.empty(), "[boss-mark-time] who stands in it is struck");
+            CHECK_MESSAGE(hits.hits.back().tick == strike, "[boss-mark-time]");
+            CHECK_MESSAGE(full == std::vector<std::uint64_t>{strike}, "[boss-mark-time] full in the step it strikes, and in no other");
+            CHECK_MESSAGE(shown.back() == strike, "[boss-mark-time] and gone after it");
+        }
+    }
+}
+
+TEST_CASE("client: marks: a lane is marked from where the monster stood as it began, though it is still shown on its way there") {
+    MonsterSetup game(WithKeeper(), 3);
+    Setup& setup = game.setup;
+    K::World& client = setup.Client();
+    WithinRollback(setup);
+    // (As if it had just come from there.)
+    const GYO::Engine::Math::Vec3 feet = game.Match().Get<PW::MonsterBody>(game.monster)->feet + GYO::Engine::Math::Vec3{0.8F, 0.0F, 0.0F};
+    game.Match().GetMut<PW::MonsterBody>(game.monster)->feet = feet;
+    BeginAttack(game, 1, kBeforeKeeper);
+    REQUIRE(FramesUntil(setup, [&] { return !MarksOf(client).empty(); }));
+    REQUIRE(sim::OverGround(client.Get<PW::MonsterBody>(game.monster)->feet, feet) > 0.1F);
+    CHECK_MESSAGE(sim::OverGround(client.Get<T::Transform>(MarksOf(client).front())->translation, feet) < 1e-3F, "[boss-mark-from]");
+}
+
+TEST_CASE("client: marks: a part is shown open in the steps a shot meets it, and in no other") {
+    for (const std::uint32_t delay : {0U, 3U}) {
+        CAPTURE(delay);
+        MonsterSetup game(WithKeeper(), delay);
+        Setup& setup = game.setup;
+        K::World& client = setup.Client();
+        if (delay != 0) WithinRollback(setup);
+        using object_fps_pvp::present::BlockLook;
+        const auto& kind = PW::KindOf(*client.Resource<PW::GameRules>(), *client.Get<PW::CharacterKindId>(game.monster));
+        const sim::HitPart core = kind.parts.Named("core"), body = kind.parts.Named("body");
+        // The core is drawn half before the body's face, at the eye's height: the box whose middle is there.
+        K::EntityId box = 0;
+        for (const K::EntityId id : BoxesOf(client)) {
+            if (std::abs(client.Get<T::Transform>(id)->translation.y - 1.6F) < 0.01F) box = id;
+        }
+        REQUIRE(box != 0);
+        const Rgb covered = FaceColor(setup, {1.0F, 0.4F, 0.0F}, BlockLook::Covered, 5);
+        REQUIRE(covered != FaceColor(setup, {1.0F, 0.4F, 0.0F}, BlockLook::Whole, 5));
+        std::size_t met = 0, missed = 0;
+        // Far from the own player: only the part matters. Shots for the steps about its opening and its closing.
+        const std::uint64_t opens = StepsIn(kKeeperWindup), closes = opens + StepsIn(kKeeperOpen);
+        for (const std::uint64_t about : {opens, closes}) {
+            for (int off = -3; off <= 3; ++off) {
+                CAPTURE(about);
+                CAPTURE(off);
+                setup.Frames(70);
+                REQUIRE(MarksOf(client).empty());
+                const std::uint64_t since = BeginAttack(game, 0, kMonsterAt + GYO::Engine::Math::Vec3{3.5F, 0.0F, 0.0F});
+                const std::uint64_t aim = since + about + 3 - static_cast<std::uint64_t>(3 - off);
+                // (More shots than its magazine holds.)
+                for (const K::EntityId id : game.Match().Keys<PW::Magazine>()) game.Match().GetMut<PW::Magazine>(id)->rounds = 10;
+                std::map<std::uint64_t, bool> open;
+                bool pressed = false;
+                for (int frame = 0; frame < 110; ++frame) {
+                    I::MouseButtonInput click;
+                    click.button = I::MouseButton::Left;
+                    click.position = {640.0F, 360.0F};
+                    if (pressed) {
+                        click.state = I::ButtonState::Released;
+                        setup.Next().buttons.push_back(click);
+                        pressed = false;
+                    } else if (client.Resource<PC::ClientView>()->tick + 1 == aim) {
+                        click.state = I::ButtonState::Pressed;
+                        setup.Next().buttons.push_back(click);
+                        pressed = true;
+                    }
+                    setup.Frame();
+                    open[client.Resource<PC::ClientView>()->tick] = FaceOf(client, box, 5) != covered;
+                }
+                const PW::ShotRecord shot = *game.Match().Get<PW::ShotRecord>(game.own);
+                REQUIRE(shot.target == game.monster);
+                REQUIRE(shot.tick + 1 >= aim);
+                REQUIRE((open.contains(shot.tick) && shot.tick <= aim + 1));
+                CHECK_MESSAGE(shot.part == (open.at(shot.tick) ? core : body), "[boss-open-shown] in step " << shot.tick - since);
+                CHECK_MESSAGE(open.at(shot.tick) == (shot.tick >= since + opens && shot.tick < since + closes), "[boss-open-shown] in step " << shot.tick - since);
+                ++(shot.part == core ? met : missed);
+                game.Match().GetMut<PW::MonsterHealth>(game.monster)->hp = 1'000'000;
+            }
+        }
+        REQUIRE((met >= 4U && missed >= 4U));
+    }
+}
+
+TEST_CASE("client: marks: dead before it strikes, a monster marks nothing and its part stays where it was; its body does not tell the attack") {
+    using object_fps_pvp::present::BlockLook;
+    MonsterSetup game(WithKeeper());
+    Setup& setup = game.setup;
+    K::World& client = setup.Client();
+    const std::vector<K::EntityId> boxes = BoxesOf(client);
+    REQUIRE(boxes.size() == 3U);
+    const K::EntityId body = boxes[0], left = boxes[2];
+    const GYO::Engine::Math::Vec3 home = client.Get<T::Transform>(left)->translation;
+    BeginAttack(game, 0, kBeforeKeeper + GYO::Engine::Math::Vec3{0.0F, 0.0F, 0.5F});
+    setup.Frames(30);
+    REQUIRE(MarksOf(client).size() == 2U);
+    CHECK_MESSAGE(FaceOf(client, body, 5) == FaceColor(setup, {0.2F, 0.2F, 0.3F}, BlockLook::Whole, 5), "[boss-mark-instead]");
+    game.Match().GetMut<PW::MonsterHealth>(game.monster)->hp = 0;
+    game.Match().GetMut<PW::MonsterHealth>(game.monster)->deathTick = TickOf(game.Match());
+    setup.Frames(14);
+    CHECK_MESSAGE(MarksOf(client).empty(), "[boss-mark-dead]");
+    REQUIRE(BoxesOf(client).size() == 3U);
+    const GYO::Engine::Math::Vec3 stopped = client.Get<T::Transform>(left)->translation;
+    CHECK_MESSAGE(GYO::Engine::Math::Distance(stopped, home) > 0.5F, "[boss-mark-dead] on its way");
+    setup.Frames(40);
+    CHECK_MESSAGE(GYO::Engine::Math::Distance(client.Get<T::Transform>(left)->translation, stopped) < 1e-5F, "[boss-mark-dead] it stays");
+    CHECK(game.Match().Get<PW::HitLog>(game.own)->hits.empty());
+}
+
+TEST_CASE("client: monsters: a bar on the screen is there for whoever is in its monster's area, with its name and what it has left") {
+    MonsterSetup game(WithKeeper());
+    Setup& setup = game.setup;
+    K::World& client = setup.Client();
+    const auto shareOf = [](K::World& client, const std::size_t row) -> std::optional<double> {
+        const auto width = [&](const char* id) -> std::optional<double> {
+            for (const K::EntityId entity : client.Entities()) {
+                const auto* node = client.Get<GYO::Engine::Ui::UiNode>(entity);
+                const auto* computed = client.Get<GYO::Engine::Ui::UiComputedNode>(entity);
+                if (node == nullptr || computed == nullptr || node->root != kHudRoot || node->element->id != id || node->listItem != row) continue;
+                return static_cast<double>(computed->boundsPixels.width);
+            }
+            return std::nullopt;
+        };
+        const auto track = width("monster_track"), fill = width("monster_fill");
+        return track && fill ? std::optional<double>(*fill / *track) : std::nullopt;
+    };
+    const auto share = [&] { return shareOf(client, 0); };
+    CHECK_MESSAGE(HudWord(setup, "monster_name#0") == "Keeper", "[boss-bar]");
+    CHECK_MESSAGE(HudWord(setup, "monster_name#1").empty(), "[boss-bar] one");
+    CHECK_MESSAGE(share().value_or(0.0) == doctest::Approx(1.0), "[boss-bar] whole");
+    CHECK_MESSAGE(client.Get<PC::Overhead>(game.monster) == nullptr, "[boss-bar] none over its head");
+    game.Match().GetMut<PW::MonsterHealth>(game.monster)->hp = 400'000;
+    setup.Frames(20);
+    CHECK_MESSAGE(share().value_or(0.0) == doctest::Approx(0.4).epsilon(0.02), "[boss-bar] " << share().value_or(-1.0));
+    // Out of its area, and in again.
+    game.Match().GetMut<PW::PlayerBody>(game.own)->feet.z = 5.5F;
+    setup.Frames(20);
+    CHECK_MESSAGE(HudWord(setup, "monster_name#0").empty(), "[boss-bar-area]");
+    game.Match().GetMut<PW::PlayerBody>(game.own)->feet.z = 6.5F;
+    setup.Frames(20);
+    CHECK_MESSAGE(HudWord(setup, "monster_name#0") == "Keeper", "[boss-bar-area] back");
+    game.Match().GetMut<PW::MonsterHealth>(game.monster)->hp = 0;
+    game.Match().GetMut<PW::MonsterHealth>(game.monster)->deathTick = TickOf(game.Match());
+    setup.Frames(20);
+    REQUIRE(client.Get<PW::MonsterHealth>(game.monster) != nullptr);
+    CHECK_MESSAGE(HudWord(setup, "monster_name#0").empty(), "[boss-bar-dead]");
+    // Two in one area: a bar each, by their ids.
+    MonsterSetup both(WithKeeper(true));
+    const auto monsters = both.Match().Keys<PW::MonsterHealth>();
+    REQUIRE(monsters.size() == 2U);
+    both.Match().GetMut<PW::MonsterHealth>(*std::max_element(monsters.begin(), monsters.end()))->hp = 400'000;
+    both.setup.Frames(20);
+    CHECK_MESSAGE((HudWord(both.setup, "monster_name#0") == "Keeper" && HudWord(both.setup, "monster_name#1") == "Keeper"), "[boss-bar-two]");
+    CHECK_MESSAGE(shareOf(both.setup.Client(), 0).value_or(0.0) == doctest::Approx(1.0), "[boss-bar-two] the first by its id is whole");
+    CHECK_MESSAGE(shareOf(both.setup.Client(), 1).value_or(0.0) == doctest::Approx(0.4).epsilon(0.02), "[boss-bar-two] " << shareOf(both.setup.Client(), 1).value_or(-1.0));
+}
+
+TEST_CASE("client: monsters: an attack sounds as it begins, as it strikes and as it covers what it opened, each once, and a death once") {
+    // No other cue is written: the shipped monsters' clips are other cues' too, which would load them for these.
+    setupPresentation = [](PC::PresentationContent& presentation) {
+        presentation.sound.cues = {};
+        // All three of the attack's, whatever the shipped one writes.
+        auto& sounds = presentation.monsterCues.at("inn_keeper");
+        sounds.attacks["slam_left"] = {sounds.falls, sounds.falls, sounds.falls};
+    };
+    MonsterSetup game(WithKeeper());
+    setupPresentation = nullptr;
+    Setup& setup = game.setup;
+    REQUIRE(setup.presentation->monsterCues.at("inn_keeper").falls.has_value());
+    const std::uint64_t before = SoundsSubmitted(*setup.client);
+    // Beside the own player, whom it does not strike.
+    BeginAttack(game, 0, kBeforeKeeper + GYO::Engine::Math::Vec3{2.2F, 0.0F, 0.0F});
+    setup.Frames(24);
+    CHECK_MESSAGE(SoundsSubmitted(*setup.client) == before + 1U, "[boss-sound]");
+    setup.Frames(100);
+    CHECK_MESSAGE(SoundsSubmitted(*setup.client) == before + 3U, "[boss-sound]");
+    game.Match().GetMut<PW::MonsterHealth>(game.monster)->hp = 0;
+    game.Match().GetMut<PW::MonsterHealth>(game.monster)->deathTick = TickOf(game.Match());
+    const std::uint64_t alive = SoundsSubmitted(*setup.client);
+    setup.Frames(40);
+    CHECK_MESSAGE(SoundsSubmitted(*setup.client) == alive + 1U, "[boss-sound-falls]");
+}
+
+TEST_CASE("client: monsters: an attack that its body tells sounds in the frame its body tells it, over latency too") {
+    using object_fps_pvp::present::BlockLook;
+    MonsterSetup game(WithKeeper(), 3);
+    Setup& setup = game.setup;
+    WithinRollback(setup);
+    REQUIRE(setup.presentation->monsterCues.at("inn_keeper").attacks.at("slam_right").begins.has_value());
+    const K::EntityId body = BoxesOf(setup.Client()).front();
+    const Rgb telling = FaceColor(setup, {0.2F, 0.2F, 0.3F}, BlockLook::Windup, 5);
+    const std::uint64_t before = SoundsSubmitted(*setup.client);
+    // (The third is an arc: it has no landings.)
+    game.Match().Insert(game.monster, PW::MonsterAct{2, TickOf(game.Match())});
+    int told = -1, heard = -1;
+    for (int frame = 0; frame < 60; ++frame) {
+        setup.Frame();
+        if (told < 0 && FaceOf(setup.Client(), body, 5) == telling) told = frame;
+        if (heard < 0 && SoundsSubmitted(*setup.client) > before) heard = frame;
+    }
+    REQUIRE(told > 0);
+    CHECK_MESSAGE(heard == told, "[boss-sound-seen] heard in frame " << heard << ", seen in " << told);
+}
+
+TEST_CASE("client: monsters: walked against over latency, one that stands in the way stops the own player as the Match does, without a pull back") {
+    for (const float yaw : {0.0F, 0.12F}) {
+        CAPTURE(yaw);
+        MonsterSetup game(WithKeeper(), 3);
+        Setup& setup = game.setup;
+        REQUIRE(TurnTo(setup, game.Match(), game.own, yaw));
+        WithinRollback(setup);
+        std::map<std::uint64_t, GYO::Engine::Math::Vec3> foreseen, judged;
+        setup.Next().keys.push_back(Key(I::KeyCode::W));
+        for (int frame = 0; frame < 150; ++frame) {
+            setup.Frame();
+            // (As first foreseen: what comes later is put right by the Match.)
+            foreseen.try_emplace(TickOf(setup.Sim()), setup.Sim().Get<PW::PlayerBody>(game.own)->feet);
+            judged.try_emplace(TickOf(game.Match()), game.Match().Get<PW::PlayerBody>(game.own)->feet);
+        }
+        setup.Next().keys.push_back(Key(I::KeyCode::W, I::ButtonState::Released));
+        setup.Frames(10);
+        float farthest = 0.0F, nearest = 9.0F;
+        std::size_t both = 0;
+        for (const auto& [tick, feet] : foreseen) {
+            const auto at = judged.find(tick);
+            if (at == judged.end()) continue;
+            ++both;
+            farthest = std::max(farthest, GYO::Engine::Math::Distance(feet, at->second));
+            // To its box, 1 m wide and deep. (Walked against aslant, it is slid along, and past in the end.)
+            const float beside = std::max(std::abs(at->second.x - kMonsterAt.x) - 0.5F, 0.0F), before = std::max(std::abs(at->second.z - kMonsterAt.z) - 0.5F, 0.0F);
+            nearest = std::min(nearest, std::hypot(beside, before));
+        }
+        REQUIRE(both > 100U);
+        CHECK_MESSAGE(farthest < 1e-3F, "[boss-solid-foreseen] " << farthest);
+        CHECK_MESSAGE(nearest == doctest::Approx(0.25F).epsilon(0.05), "[boss-solid-foreseen] against it, and never in it: " << nearest);
+    }
 }
 
 // ---- Multiplayer's save (save-loadout declaration 6.3, 6.5, 6.7, 17.3): a Match that seats a connection once its
@@ -11640,7 +12105,7 @@ struct TestCutscene final : TestContentRoot {
         REQUIRE(scene.find(named) != std::string::npos);
         scene.replace(scene.find(named), named.size(), kTestCutscene);
         std::string error;
-        auto read = PW::ParseScene(scene, copy->kinds, PW::SceneTables{{copy->weapons, copy->items}, copy->loot, copy->monsterSpawns}, error);
+        auto read = PW::ParseScene(scene, copy->kinds, PW::SceneTables{{copy->weapons, copy->items}, copy->loot, copy->monsterSpawns, {}, {}, copy->characters.kinds}, error);
         REQUIRE_MESSAGE(read.has_value(), error);
         if (!options.sceneNamesIt) {
             for (PW::SceneObject& object : read->objects) object.data.timelines.clear();
@@ -12700,15 +13165,46 @@ TEST_CASE("client: merchant: more offers than a page's three are on the next pag
     CHECK_MESSAGE(OffersShown(setup) == "[1], 2, 3", "[mc-shop-page-prev] " << OffersShown(setup));
 }
 
-TEST_CASE("client: merchant: where the stage takes the carried items (written back when the game ends), the merchant gives nothing") {
-    auto taking = std::make_shared<PW::GameContent>(*ShippedContent());
-    for (PW::StageContent& place : taking->rules.stages) {
-        if (place.id == "safehouse") place.layer.tables.entry.carried = sim::CarriedEntry::Taken;
-    }
-    MerchantShopStage stage(taking);
+// The shipped content, its safehouse entered as said (Taken: the items are the World's, as in a raid).
+std::shared_ptr<const PW::GameContent> SafehouseEntered(const sim::CarriedEntry carried) {
+    auto content = std::make_shared<PW::GameContent>(*ShippedContent());
+    std::ranges::find(content->rules.stages, "safehouse", &PW::StageContent::id)->layer.tables.entry.carried = carried;
+    return content;
+}
+
+TEST_CASE("client: merchant: where the player does not wear the save's items the offer goes to the player in the World, all of it or none, and the save is not written") {
+    sim::CarriedEntry carried = sim::CarriedEntry::Taken;
+    SUBCASE("the stage takes them") {}
+    SUBCASE("it takes nothing") { carried = sim::CarriedEntry::None; }
+    MerchantShopStage stage(SafehouseEntered(carried));
+    Setup& setup = *stage.setup;
     const std::string before = FileText(stage.path);
-    PressOn(*stage.setup, "shop");
-    CHECK_MESSAGE(stage.setup->Binding("result") == "ここでは受け取れません", "[mc-shop-carried-stage] " << stage.setup->Binding("result"));
+    const auto held = [&] { return PW::CarriedOf(setup.Solo(), PW::OwnPlayer(setup.Solo())); };
+    REQUIRE(FramesUntil(setup, [&] { return CanvasShown(setup, "shop"); }, 400));
+    // Pressed again in the next frame (in one frame the two are one press), the first not answered yet: nothing more is asked.
+    const auto asked = [&] { return setup.client->Buffer().Find<PC::ClientExchange>()->Stash().All(); };
+    setup.Press(I::KeyCode::Enter);
+    REQUIRE_MESSAGE(asked().size() == 1, "[pvp-shop-world] asked");
+    const std::uint64_t first = asked().front().request.request;
+    setup.Next().keys.push_back(Key(I::KeyCode::Enter, I::ButtonState::Released));
+    setup.Press(I::KeyCode::Enter);
+    const std::vector<PC::StashAsked> both = asked();
+    REQUIRE_MESSAGE((!both.empty() && both.front().request.request == first), "the premise: the first still waits");
+    CHECK_MESSAGE(both.size() == 1, "[pvp-shop-world] asked once");
+    setup.Next().keys.push_back(Key(I::KeyCode::Enter, I::ButtonState::Released));
+    const std::vector<PW::CarriedItem> once{{"nailer_v2", "primary", 12, 0}, {"nail_ammo", "pocket_1", 0, 60}, {"nail_ammo", "pocket_2", 0, 60}};
+    CHECK_MESSAGE(FramesUntil(setup, [&] { return !setup.Binding("result").empty(); }, 60), "[pvp-shop-world] answered");
+    CHECK_MESSAGE(setup.Binding("result") == "ネイラー → 武器 1、釘 ×60 → 所持品 1、釘 ×60 → 所持品 2", "[pvp-shop-world] " << setup.Binding("result"));
+    setup.Frames(10);
+    CHECK_MESSAGE(held() == once, "[pvp-shop-world] given once");
+    TapKey(setup, I::KeyCode::Enter);
+    CHECK_MESSAGE(FramesUntil(setup, [&] { return held().size() == 6; }, 60), "[pvp-shop-world] asked again, given again");
+    const std::vector<PW::CarriedItem> full = held();
+    TapKey(setup, I::KeyCode::Enter);
+    CHECK_MESSAGE(FramesUntil(setup, [&] { return setup.Binding("result") == "もう持てません。"; }, 60), "[pvp-shop-world] " << setup.Binding("result"));
+    CHECK_MESSAGE(held() == full, "[pvp-shop-world] what does not fit is not given in part");
+    setup.Solo().GetMut<PW::PlayerCombat>(PW::OwnPlayer(setup.Solo()))->hurtTick = TickOf(setup.Solo());
+    CHECK_MESSAGE(FramesUntil(setup, [&] { return Canvas(setup).empty(); }, 60), "[pvp-shop-world] hurt closes it: " << Canvas(setup));
     CHECK_MESSAGE(FileText(stage.path) == before, "[mc-shop-carried-stage] the save not written");
 }
 
@@ -14521,19 +15017,100 @@ TEST_CASE("client: stash: another item at the place by now: the page says the on
     CHECK_MESSAGE(FileText(stage.path) == before, "[pvp-stash-gone-said] not written");
 }
 
-TEST_CASE("client: stash: where the stage takes the carried items (written back when the game ends), the stash page moves nothing") {
-    auto taking = std::make_shared<PW::GameContent>(*ShippedContent());
-    for (PW::StageContent& place : taking->rules.stages) {
-        if (place.id == "safehouse") place.layer.tables.entry.carried = sim::CarriedEntry::Taken;
-    }
-    StashPageStage stage(PackedStart(), taking);
+TEST_CASE("client: stash: where the stage takes nothing of the save the stash page moves nothing") {
+    StashPageStage stage(PackedStart(), SafehouseEntered(sim::CarriedEntry::None));
     const std::string before = FileText(stage.path);
-    DragFromTo(*stage.setup, RowCentre(*stage.setup, "inv_pack_cell", 0), RowCentre(*stage.setup, "inv_opened_cell", 0));
+    SUBCASE("out") { DragFromTo(*stage.setup, RowCentre(*stage.setup, "inv_opened_cell", 0), RowCentre(*stage.setup, "inv_pack_cell", 2)); }
+    SUBCASE("away") { DragFromTo(*stage.setup, RowCentre(*stage.setup, "inv_pack_cell", 0), RowCentre(*stage.setup, "inv_opened_cell", 0)); }
     CHECK_MESSAGE(FramesUntil(*stage.setup, [&] { return PageBinding<std::string>(*stage.setup, "inv_refused") == "ここでは使えません"; }),
-                  "[st-page-carried-stage] " << *PageBinding<std::string>(*stage.setup, "inv_refused"));
-    DragFromTo(*stage.setup, RowCentre(*stage.setup, "inv_opened_cell", 0), RowCentre(*stage.setup, "inv_pack_cell", 2));
-    stage.setup->Frames(3);
-    CHECK_MESSAGE(FileText(stage.path) == before, "[st-page-carried-stage] the save not written");
+                  "[pvp-stash-any-stage] " << *PageBinding<std::string>(*stage.setup, "inv_refused"));
+    CHECK_MESSAGE(FileText(stage.path) == before, "[pvp-stash-any-stage] the save not written");
+}
+
+TEST_CASE("client: stash: where the stage takes the carried items the page moves them between the World and the stash; the file is written as it closes") {
+    StashPageStage stage(PackedStart(), SafehouseEntered(sim::CarriedEntry::Taken));
+    Setup& setup = *stage.setup;
+    K::World& solo = setup.Solo();
+    const K::EntityId own = PW::OwnPlayer(solo);
+    const std::string before = FileText(stage.path);
+    const auto says = [&](const std::string& words) { return FramesUntil(setup, [&] { return PageBinding<std::string>(setup, "inv_result") == words; }, 60); };
+    CHECK_MESSAGE(RowsOf(setup, "inv_pack") == PackRows("ネイラー（12）", "釘 ×40"), "[st-page-carried-stage] " << RowsOf(setup, "inv_pack"));
+    CHECK_MESSAGE(RowsOf(setup, "inv_opened") == "[|釘 ×30]", "[st-page-carried-stage] " << RowsOf(setup, "inv_opened"));
+    // Dragged away and out again, and X.
+    DragFromTo(setup, RowCentre(setup, "inv_pack_cell", 0), RowCentre(setup, "inv_opened_cell", 0));
+    CHECK_MESSAGE(says("ネイラー（12） → 倉庫"), "[st-page-carried-stage] " << *PageBinding<std::string>(setup, "inv_result"));
+    CHECK_MESSAGE(RowsOf(setup, "inv_opened") == "[|釘 ×30][|ネイラー（12）]", "[st-page-carried-stage] " << RowsOf(setup, "inv_opened"));
+    CHECK_MESSAGE(RowsOf(setup, "inv_pack") == PackRows("", "釘 ×40"), "[st-page-carried-stage] " << RowsOf(setup, "inv_pack"));
+    DragFromTo(setup, RowCentre(setup, "inv_opened_cell", 0), RowCentre(setup, "inv_pack_cell", 2));
+    CHECK_MESSAGE(says("釘 ×30 → バッグ 3"), "[st-page-carried-stage] " << *PageBinding<std::string>(setup, "inv_result"));
+    ClickAt(setup, RowCentre(setup, "inv_pack_cell", 1));
+    REQUIRE(FramesUntil(setup, [&] { return PageBinding<bool>(setup, "inv_drop_shown") == true; }));
+    TapKey(setup, I::KeyCode::X);
+    CHECK_MESSAGE(says("釘 ×40 → 倉庫"), "[st-page-carried-stage] X: " << *PageBinding<std::string>(setup, "inv_result"));
+    // Off the page nothing is dropped, and among one's own an item moves as on the inventory's page.
+    DragFromTo(setup, RowCentre(setup, "inv_pack_cell", 2), OffPage(setup));
+    setup.Frames(3);
+    CHECK_MESSAGE(PageBinding<std::string>(setup, "inv_refused") == "枠の上で離してください", "[st-page-carried-stage] " << *PageBinding<std::string>(setup, "inv_refused"));
+    DragFromTo(setup, RowCentre(setup, "inv_pack_cell", 2), RowCentre(setup, "inv_pack_cell", 0));
+    PC::PlayerSave closed = PackedStart();
+    closed.body.items[0].contents = {{"nail_ammo", "pack_1", 0, 30}};
+    closed.stash = {{"nailer_v2", 12, 0}, {"nail_ammo", 0, 40}};
+    CHECK_MESSAGE(FramesUntil(setup, [&] { return PW::CarriedOf(solo, own) == closed.body.items; }, 60), "[st-page-carried-stage] one's own moved");
+    CHECK_MESSAGE(FileText(stage.path) == before, "[pvp-stash-solo-close] nothing written while the page is open");
+
+    const auto written = [&] { return PC::ReadSave(stage.path).value() == closed; };
+    SUBCASE("closed by Esc: written once, and given up after that the file is that one") {
+        TapEscape(setup);
+        CHECK_MESSAGE(FramesUntil(setup, written, 20), "[pvp-stash-solo-close] " << FileText(stage.path));
+        // Laid out otherwise than WriteSave lays it out: written again, it would change.
+        const std::string relaid = FileText(stage.path) + "\n  \n";
+        std::ofstream(stage.path, std::ios::binary) << relaid;
+        setup.Frames(20);
+        CHECK_MESSAGE(FileText(stage.path) == relaid, "[pvp-stash-solo-close] once");
+        LeaveSolo(setup, "部屋に戻る");
+        CHECK_MESSAGE(written(), "[pvp-stash-solo-close] given up: " << FileText(stage.path));
+    }
+    SUBCASE("paused before the last one asked is answered: the World stands still only after it") {
+        TapEscape(setup);
+        setup.Press(I::KeyCode::Escape);
+        REQUIRE(FramesUntil(setup, [&] { return Canvas(setup) == "pause"; }, 400));
+        setup.Frames(5);
+        const std::uint64_t stands = TickOf(solo);
+        setup.Frames(5);
+        REQUIRE_MESSAGE(TickOf(solo) == stands, "the premise: it is paused");
+        // As a page closed and the pause opened between two steps leave it.
+        PC::OwnStash& stash = *setup.Client().ResourceMut<PC::OwnStash>();
+        REQUIRE(PC::AskTakeOut(stash, *setup.Client().Resource<PC::ClientView>(), setup.Client().Resource<PC::InterfaceLines>()->lines, 0, "nailer_v2", PW::ItemInSlot(solo, own, kBackpackSlot), 2).empty());
+        PC::AskOwnSave(stash);
+        closed.body.items[0].contents.push_back({"nailer_v2", "pack_2", 12, 0});
+        closed.stash.erase(closed.stash.begin());
+        CHECK_MESSAGE(FramesUntil(setup, written, 60), "[pvp-stash-solo-close] " << FileText(stage.path));
+        PressWayOut(setup);
+        REQUIRE(setup.Screen().screen == PC::Screen::SoloRoom);
+        CHECK_MESSAGE(written(), "[pvp-stash-solo-close] " << FileText(stage.path));
+    }
+    SUBCASE("hurt: closed, written") {
+        solo.GetMut<PW::PlayerCombat>(own)->hurtTick = TickOf(solo);
+        CHECK_MESSAGE(FramesUntil(setup, [&] { return Canvas(setup).empty(); }, 60), "[pvp-stash-solo-close] hurt closes it: " << Canvas(setup));
+        CHECK_MESSAGE(FramesUntil(setup, written, 20), "[pvp-stash-solo-close] " << FileText(stage.path));
+    }
+    SUBCASE("dead: closed, not written") {
+        KillAt(solo, own, 10);
+        CHECK_MESSAGE(FramesUntil(setup, [&] { return Canvas(setup) != "inventory"; }, 60), "[pvp-stash-solo-close] dead closes it: " << Canvas(setup));
+        setup.Frames(30);
+        REQUIRE(solo.Get<PW::PlayerCombat>(own)->life == sim::LifeState::Alive);
+        CHECK_MESSAGE(FileText(stage.path) == before, "[pvp-stash-solo-close] dead: " << FileText(stage.path));
+    }
+    SUBCASE("the round failed as it closes: not written") {
+        // The frame that reads Esc asks the page away; the next one closes it, with the round over in its picture.
+        setup.Next().keys.push_back(Key(I::KeyCode::Escape));
+        setup.Frame();
+        solo.Insert(own, PW::RoundOver{PW::RoundResult::Failed, TickOf(solo)});
+        setup.Frames(10);
+        PC::PlayerSave after = PC::ReadSave(stage.path).value();
+        after.record = PackedStart().record;
+        CHECK_MESSAGE(after == PackedStart(), "[pvp-stash-solo-close] failed: " << FileText(stage.path));
+    }
 }
 
 TEST_CASE("client: stash: in a multiplayer safehouse the page moves the own save's items; the Match's player then wears them") {
@@ -17552,6 +18129,63 @@ TEST_CASE("client: next leg: cut off as the team sets off, found gone by the Mat
     CHECK_MESSAGE(PW::CarriedOf(game.Match(), PlayerOf(game.Match(), 1)) == held, "[pvp-next-away-client] with what it held");
     game.Reached(before);
     CHECK_MESSAGE(game.Walks(), "[pvp-next-away-client] played on");
+}
+
+// The items' ids start over with each leg's World: a request is of the leg it was asked on (pvp-save-stash-anywhere
+// declaration 3.2, K4).
+TEST_CASE("client: next leg: a drop asked on the leg before is not carried out on this one, whether it got to the Match or only its answer was lost") {
+    TempDirectory directory;
+    CarryGame game(directory);
+    Setup& setup = *game.setup;
+    const K::EntityId player = PlayerOf(game.Match(), 1);
+    const K::EntityId inHand = PW::ItemTree::InSlot(game.Match(), game.Match(), player, game.Match().Get<PW::ActiveItem>(player)->slot);
+    REQUIRE(inHand != 0);
+    REQUIRE(FramesUntil(setup, [&] { return PC::StatusOf(setup.Client()).captured; }, 400));
+    bool arrives = false;
+    bool cut = false;
+    SUBCASE("it did not get there; followed") {}
+    SUBCASE("it did not get there; cut off") { cut = true; }
+    SUBCASE("only its answer was lost; followed") { arrives = true; }
+    SUBCASE("only its answer was lost; cut off") { arrives = cut = true; }
+    N::MemoryLinkImpairment lost;
+    lost.lossPer10000 = 10000;
+    N::MemoryLink& speaks = arrives ? setup.first.first : setup.first.second;
+    speaks.SetOutgoingImpairment(lost);
+    setup.Next().keys.push_back(Key(I::KeyCode::G));
+    setup.Frame();
+    setup.Next().keys.push_back(Key(I::KeyCode::G, I::ButtonState::Released));
+    setup.Frames(10);
+    REQUIRE_MESSAGE((game.Match().Resource<PW::ItemRequestRecord>()->KeptOf(1) != nullptr) == arrives, "the premise: whether the Match has it");
+    REQUIRE((game.Match().Get<PW::OnGround>(inHand) != nullptr) == arrives);
+    const std::vector<PW::CarriedItem> held = PW::CarriedOf(game.Match(), player);
+    if (cut) {
+        // Found gone before the team sets off: the next leg does not wait for it, and has begun when it is back (before
+        // that nothing is carried out at all).
+        CutLink(setup, true);
+        REQUIRE(FramesUntil(setup, [&] { return game.Match().Resource<PW::SeatedPlayers>()->vacant.contains(1); }, 2000));
+    }
+    game.Match().ResourceMut<PW::LegEnd>()->ended = true;
+    REQUIRE(FramesUntil(setup, [&] { return game.progress->leg == 1; }, 60));
+    if (cut) {
+        REQUIRE(FramesUntil(setup, [&] { return setup.Screen().screen == PC::Screen::ResumeMatch; }, 400));
+        REQUIRE(FramesUntil(setup, [&] { return PW::IsPlaying(*game.Match().Resource<PW::MatchInfo>(), TickOf(game.Match())); }, 6000));
+        REQUIRE(setup.Screen().screen == PC::Screen::ResumeMatch);
+        CutLink(setup, false);
+    } else {
+        speaks.SetOutgoingImpairment({});
+    }
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return game.On("raid"); }, 6000), setup.Screen().status);
+    const K::EntityId own = PlayerOf(game.Match(), 1);
+    const PW::HeldItems& holds = *game.Match().Get<PW::HeldItems>(own);
+    REQUIRE_MESSAGE(std::find(holds.begin(), holds.end(), inHand) != holds.end(), "the premise: the id asked of is one of its items on this leg too");
+    // Asked again, and answered.
+    const auto waits = [&] {
+        const auto* requests = setup.Sim().Resource<PC::ClientItemRequests>();
+        return requests->carried.has_value() || !requests->pending.empty();
+    };
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return !waits(); }, 400), "[pvp-stash-next-leg] answered");
+    setup.Frames(10);
+    CHECK_MESSAGE(PW::CarriedOf(game.Match(), own) == held, "[pvp-stash-next-leg] nothing of this leg dropped");
 }
 
 TEST_CASE("client: extraction: cooperation: the settlement came once joined again, the others still playing: the way out costs nothing") {
@@ -20860,6 +21494,17 @@ TEST_CASE("client: light: without surfaces.json the presentation reads, told onc
     CHECK_MESSAGE(error.find("surfaces/surfaces.json") != std::string::npos, "[pvp-surface-file] " << error);
 }
 
+// The Client reads every character's sounds from the characters' own files, by the list the game's rules read
+// (pvp-boss-declaration 9.3).
+TEST_CASE("client: monster sounds: a list of characters that may not be read is an error naming it") {
+    ContentFolder folder;
+    CopyPresentationFiles(folder);
+    folder.Write("characters/characters.json", R"({"version": 2, "player": "player", "characters": ["player"]})");
+    std::string error;
+    CHECK_FALSE_MESSAGE(PC::LoadPresentation(folder.root.string(), error).has_value(), "[boss-sound-list]");
+    CHECK_MESSAGE(error == folder.root.string() + "/characters/characters.json: unsupported version", "[boss-sound-list] " << error);
+}
+
 // A name written wrong would only leave the weapon without its metal.
 TEST_CASE("client: light: every model and material the shipped surfaces.json lists is there") {
     std::string error;
@@ -21930,4 +22575,339 @@ TEST_CASE("client: effects: bleeding before the connection is lost, it is not to
     }
     REQUIRE_MESSAGE(seen == 30, "the premise: back in the game");
     CHECK_FALSE_MESSAGE(told, "[pvp-effect-bad-first-sight]");
+}
+
+// The stash where the World has the items (client/OwnStash.hpp; pvp-save-stash-anywhere declaration 3.3 to 3.5): wherever
+// what was asked is cut off, an item is in the save or in the World, never in both, and in the end in one of them.
+namespace {
+
+PW::ItemRequest TakeOutOf(const std::string& item) {
+    return {.op = {.kind = PW::ItemOpKind::TakeOut, .holder = 1, .slot = 2}, .world = 5, .brought = {{item, "", 0, 1}}};
+}
+
+PC::OwnStash& OwnStashOf(Setup& setup) { return *setup.Client().ResourceMut<PC::OwnStash>(); }
+// As the page asks (AskAcross).
+void AskOut(Setup& setup, const std::size_t place, const std::string& item, const K::EntityId holder, const std::uint32_t slot) {
+    const std::string refused = PC::AskTakeOut(OwnStashOf(setup), ViewOf(setup), setup.Client().Resource<PC::InterfaceLines>()->lines, place, item, holder, slot);
+    REQUIRE_MESSAGE(refused.empty(), refused);
+}
+void AskAway(Setup& setup, const K::EntityId item) {
+    const std::string refused = PC::AskPutAway(OwnStashOf(setup), ViewOf(setup), setup.Client().Resource<PC::InterfaceLines>()->lines, item);
+    REQUIRE_MESSAGE(refused.empty(), refused);
+}
+bool StashWaits(Setup& setup) { return setup.client->Buffer().Find<PC::ClientExchange>()->Stash().Waiting(); }
+
+// The guns and the nails (in stacks and in guns) of a list.
+struct Tally final {
+    std::uint32_t guns = 0;
+    std::uint32_t nails = 0;
+    friend bool operator==(const Tally&, const Tally&) = default;
+};
+Tally operator+(const Tally a, const Tally b) { return {a.guns + b.guns, a.nails + b.nails}; }
+template <class Item>
+Tally TallyOf(const std::vector<Item>& items) {
+    Tally tally;
+    for (const Item& item : items) {
+        tally = tally + Tally{item.item == "nailer_v2" ? 1U : 0U, item.rounds + item.count} + TallyOf(item.contents);
+    }
+    return tally;
+}
+
+// CarryGame, what the player has in the save and at the Match.
+struct StashGame {
+    TempDirectory directory;
+    CarryGame game{directory};
+    Setup& setup = *game.setup;
+    K::EntityId Own() { return PlayerOf(game.Match(), 1); }
+    [[nodiscard]] Tally Saved() {
+        const PC::PlayerSave save = ReadBack(directory);
+        return TallyOf(save.stash) + TallyOf(save.body.items);
+    }
+    // At the Match: what the player holds, and guns lying about.
+    [[nodiscard]] Tally There() {
+        Tally tally = Own() != 0 ? TallyOf(PW::CarriedOf(game.Match(), Own())) : Tally{};
+        for (const K::EntityId id : game.Match().Keys<PW::OnGround>()) {
+            if (const auto* magazine = game.Match().Get<PW::Magazine>(id)) tally = tally + Tally{1, magazine->rounds};
+        }
+        return tally;
+    }
+    // Frame by frame until nothing waits: never more than total, and total in the end.
+    void Settle(const Tally total, const std::string& tag) {
+        bool more = false;
+        for (int i = 0; i < 400 && StashWaits(setup); ++i) {
+            setup.Frame();
+            const Tally now = Saved() + There();
+            more = more || now.guns > total.guns || now.nails > total.nails;
+        }
+        CHECK_MESSAGE(!StashWaits(setup), tag << " answered");
+        CHECK_MESSAGE(!more, tag << " never in both");
+        Whole(total, tag);
+    }
+    void Whole(const Tally total, const std::string& tag) {
+        const Tally now = Saved() + There();
+        CHECK_MESSAGE(now == total, tag << " " << now.guns << " guns, " << now.nails << " nails of " << total.guns << ", " << total.nails << ": " << game.File());
+    }
+};
+
+} // namespace
+
+TEST_CASE("client: stash requests: each is sent once and answered once; as the Worlds go one not sent comes back, one sent waits for the same Match") {
+    PC::StashRequests requests;
+    const std::uint64_t out = requests.Ask({.request = TakeOutOf("a"), .match = 7, .place = 3});
+    CHECK((requests.Waiting() && requests.Waiting(out)));
+    std::vector<PW::ItemRequest> sent = requests.TakeToSend(7);
+    REQUIRE(sent.size() == 1);
+    CHECK_MESSAGE((sent.front().request == out && sent.front().world == 5), "[pvp-stash-reconnect] its number, and its World of the match");
+    CHECK_MESSAGE(requests.TakeToSend(7).empty(), "[pvp-stash-reconnect] sent once by one World");
+    const std::uint64_t unsent = requests.Ask({.request = TakeOutOf("b"), .match = 7});
+    const std::uint64_t away = requests.Ask({.request = {.op = {.kind = PW::ItemOpKind::PutAway}, .parts = {{9, 0}}}, .match = 7});
+    const std::vector<PC::StashAnswer> back = requests.TakeAsWorldsGo();
+    REQUIRE(back.size() == 2);
+    CHECK_MESSAGE((back[0].asked.request.request == unsent && back[0].result.back == TakeOutOf("b").brought), "[pvp-stash-reconnect] not sent: back");
+    CHECK_MESSAGE((back[1].asked.request.request == away && back[1].result.refused && back[1].result.back.empty()), "[pvp-stash-reconnect] not sent: still carried");
+    SUBCASE("the same Match") {
+        sent = requests.TakeToSend(7);
+        REQUIRE(sent.size() == 1);
+        CHECK_MESSAGE((sent.front().request == out && sent.front().world == 5), "[pvp-stash-reconnect] asked again as it was");
+        requests.Answer({{.request = out + 100, .refused = {}}, {.request = out, .refused = {}, .back = {{"c", "", 0, 1}}}, {.request = out, .refused = {}, .back = {{"d", "", 0, 1}}}});
+        const std::vector<PC::StashAnswer> answers = requests.TakeAnswers();
+        REQUIRE(answers.size() == 1);
+        CHECK_MESSAGE((answers.front().asked.place == 3 && answers.front().result.back.front().item == "c"), "[pvp-stash-reconnect] the first answer");
+        CHECK((requests.TakeAnswers().empty() && !requests.Waiting()));
+    }
+    SUBCASE("another Match") {
+        CHECK_MESSAGE((requests.TakeToSend(8).empty() && !requests.Waiting()), "[pvp-stash-reconnect] dropped: what became of it is not known");
+    }
+}
+
+TEST_CASE("client: stash: in a Match, a gun another dropped goes into one's stash and out of it, on to the raid: at every frame in one place") {
+    StashGame stage;
+    Setup& setup = stage.setup;
+    CarryGame& game = stage.game;
+    // Another's gun on the ground.
+    const K::EntityId dropped = 7'400'001;
+    game.Match().Insert(dropped, PW::Item{*PW::FindItem(*game.Match().Resource<PW::GameRules>(), "nailer_v2")});
+    game.Match().Insert(dropped, PW::Magazine{9});
+    game.Match().Insert(dropped, PW::OnGround{game.Match().Get<PW::PlayerBody>(stage.Own())->feet, 0.0F});
+    const Tally total = stage.Saved() + stage.There();
+    REQUIRE((total == Tally{3, 12 + 240 + 5 + 12 + 9}));
+    // Taken up (the rules of the stage aside: what goes between hand and ground is ItemRequestTests').
+    game.Match().Remove<PW::OnGround>(dropped);
+    game.Match().Insert(dropped, PW::ItemIn{stage.Own(), 2});
+    REQUIRE(FramesUntil(setup, [&] { return PW::ItemInSlot(setup.Sim(), PW::OwnPlayer(setup.Sim()), 2) == dropped; }, 60));
+    AskAway(setup, dropped);
+    stage.Settle(total, "[pvp-stash-two-players] put away");
+    CHECK_MESSAGE((ReadBack(stage.directory).stash.back() == PC::StashedItem{"nailer_v2", 9, 0}), "[pvp-stash-two-players] in the file at once");
+    // Out again, onto the pocket's full box: they change places, the box where the gun was.
+    AskOut(setup, 0, "nail_ammo", stage.Own(), kPocket1);
+    CHECK_MESSAGE((stage.Saved() + stage.There()).nails == total.nails - 5, "[pvp-stash-crash] out of the file before it is asked: the game stopped here loses it");
+    stage.Settle(total, "[pvp-stash-two-players] taken out");
+    AskOut(setup, ReadBack(stage.directory).stash.size() - 1, "nailer_v2", stage.Own(), 2);
+    stage.Settle(total, "[pvp-stash-two-players] the gun taken out");
+    // A slot it does not go in: refused, back where it was.
+    const std::vector<PC::StashedItem> kept = ReadBack(stage.directory).stash;
+    AskOut(setup, 0, kept.front().item, stage.Own(), 1);
+    stage.Settle(total, "[pvp-stash-two-players] refused");
+    CHECK_MESSAGE(ReadBack(stage.directory).stash == kept, "[pvp-stash-two-players] back at its place: " << game.File());
+
+    // Asked in the very frames the Match moves on.
+    AskAway(setup, dropped);
+    game.Match().ResourceMut<PW::LegEnd>()->ended = true;
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return game.On("raid"); }, 4000), setup.Screen().status);
+    stage.Settle(total, "[pvp-stash-reconnect] the next leg");
+    const std::vector<PC::StashedItem> stash = ReadBack(stage.directory).stash;
+    SUBCASE("extracted") {
+        const Tally held = TallyOf(PW::CarriedOf(game.Match(), stage.Own()));
+        game.Match().ResourceMut<EndRounds>()->users.push_back(1);
+        REQUIRE(FramesUntil(setup, [&] { return !ReadBack(stage.directory).body.match; }, 200));
+        CHECK_MESSAGE((stage.Saved() == total && TallyOf(ReadBack(stage.directory).body.items) == held), "[pvp-stash-two-players] carried out: " << game.File());
+    }
+    SUBCASE("dead") {
+        game.Match().ResourceMut<EndRounds>()->failed.push_back(1);
+        REQUIRE(FramesUntil(setup, [&] { return !ReadBack(stage.directory).body.match; }, 200));
+        CHECK_MESSAGE(ReadBack(stage.directory).body.items.empty(), "[pvp-stash-two-players] lost with the player");
+    }
+    CHECK_MESSAGE(ReadBack(stage.directory).stash == stash, "[pvp-stash-two-players] the stash as it was: " << game.File());
+}
+
+TEST_CASE("client: stash: in a Match, cut off with one asked: joined again it is answered, once") {
+    StashGame stage;
+    Setup& setup = stage.setup;
+    const Tally total = stage.Saved() + stage.There();
+    bool out = false;
+    bool arrives = false;
+    SUBCASE("put away, it did not get there") {}
+    SUBCASE("put away, only its answer was lost") { arrives = true; }
+    SUBCASE("taken out, it did not get there") { out = true; }
+    SUBCASE("taken out, only its answer was lost") { out = arrives = true; }
+    N::MemoryLinkImpairment lost;
+    lost.lossPer10000 = 10000;
+    (arrives ? setup.first.first : setup.first.second).SetOutgoingImpairment(lost);
+    if (out) {
+        AskOut(setup, 1, "nailer_v2", stage.Own(), 2);
+    } else {
+        AskAway(setup, PW::ItemInSlot(stage.game.Match(), stage.Own(), 1));
+    }
+    setup.Frames(10);
+    REQUIRE_MESSAGE((stage.game.Match().Resource<PW::ItemRequestRecord>()->KeptOf(1) != nullptr) == arrives, "the premise: whether the Match has it");
+    const Tally between = stage.Saved() + stage.There();
+    CHECK_MESSAGE((between.guns <= total.guns && between.nails <= total.nails), "[pvp-stash-crash] stopped here, nothing is in both");
+    stage.game.CutOff();
+    CHECK_MESSAGE(StashWaits(setup), "[pvp-stash-reconnect] it waits for the Match");
+    CutLink(setup, false);
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return setup.Screen().screen == PC::Screen::MultiGame && PC::StatusOf(setup.Client()).playing; }, 3000), setup.Screen().status);
+    stage.Settle(total, "[pvp-stash-reconnect]");
+    CHECK_MESSAGE((PW::ItemInSlot(stage.game.Match(), stage.Own(), out ? 2 : 1) != 0) == out, "[pvp-stash-reconnect] done");
+}
+
+TEST_CASE("client: stash: in a Match, the round is over with one asked: the settlement is written at once, and nothing is lost") {
+    StashGame stage;
+    Setup& setup = stage.setup;
+    static_cast<void>(stage.game.IntoTheRaid());
+    const Tally total = stage.Saved() + stage.There();
+    bool out = false;
+    bool last = false;
+    SUBCASE("put away, then over") {}
+    SUBCASE("over, then put away") { last = true; }
+    SUBCASE("taken out, then over") { out = true; }
+    SUBCASE("over, then taken out") { out = last = true; }
+    const auto ask = [&] {
+        if (out) {
+            AskOut(setup, 1, "nailer_v2", stage.Own(), 2);
+        } else {
+            AskAway(setup, PW::ItemInSlot(stage.game.Match(), stage.Own(), 1));
+        }
+    };
+    if (!last) {
+        ask();
+        setup.Frame();
+    }
+    stage.game.Match().ResourceMut<EndRounds>()->users.push_back(1);
+    if (last) {
+        setup.Frame();
+        ask();
+    }
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return stage.game.On("safehouse_carry") && Received(stage.directory) && !StashWaits(setup); }, 4000),
+                    "[pvp-stash-outcome] home again, answered: " << setup.Screen().status);
+    stage.Whole(total, "[pvp-stash-outcome]");
+}
+
+TEST_CASE("client: stash: in a Match, left with one put away: the change of the screen waits for the answer, no longer than the leave does") {
+    StashGame stage;
+    Setup& setup = stage.setup;
+    const std::size_t stashed = ReadBack(stage.directory).stash.size();
+    bool cut = false;
+    bool menu = false;
+    SUBCASE("answered") {}
+    SUBCASE("no answer") { cut = true; }
+    SUBCASE("by the menu, answered") { menu = true; }
+    SUBCASE("by the menu, no answer") { menu = cut = true; }
+    // Shorter than the connection takes to end.
+    setup.Client().ResourceMut<PC::GameOrigin>()->reconnect.leaveWait = 0.5;
+    if (menu) {
+        setup.Press(I::KeyCode::Escape);
+        REQUIRE(FramesUntil(setup, [&] { return CanvasShown(setup, "pause"); }, 60));
+        PressWayOut(setup);
+        REQUIRE_MESSAGE(FramesUntil(setup, [&] { return CanvasShown(setup, "leave"); }, 60), Canvas(setup));
+    }
+    if (cut) CutLink(setup, true);
+    AskAway(setup, PW::ItemInSlot(stage.game.Match(), stage.Own(), 1));
+    const auto now = [&] { return setup.Client().Resource<GYO::Engine::WorldTime::RealTime>()->elapsed; };
+    const auto asked = now();
+    auto last = asked;
+    if (menu) {
+        ConfirmLeave(setup);
+    } else {
+        setup.Client().ResourceMut<PC::ScreenRequest>()->next = PC::ScreenChange{.screen = PC::Screen::Lobby};
+        setup.Frame();
+        CHECK_MESSAGE(setup.Screen().screen == PC::Screen::MultiGame, "[pvp-stash-outcome] it waits");
+    }
+    for (int i = 0; i < 600 && setup.Screen().screen == PC::Screen::MultiGame; ++i) {
+        last = now();
+        setup.Frame();
+    }
+    // By the menu, a game without a room is left for the menu.
+    REQUIRE_MESSAGE(setup.Screen().screen == (menu ? PC::Screen::Menu : PC::Screen::Lobby), "[pvp-stash-outcome] not for ever");
+    CHECK_MESSAGE(last - asked < 800'000'000, "[pvp-stash-outcome] the wait of the leave, once: " << (last - asked) << " ns");
+    CHECK_MESSAGE(ReadBack(stage.directory).stash.size() == stashed + (cut ? 0 : 1), "[pvp-stash-outcome] " << FileText(PC::SavePath(stage.directory.Utf8())));
+}
+
+TEST_CASE("client: stash: in a Match, the screen changed before what was asked is sent: it is back in the file") {
+    StashGame stage;
+    Setup& setup = stage.setup;
+    const std::string before = stage.game.File();
+    AskOut(setup, 1, "nailer_v2", stage.Own(), 2);
+    CHECK_MESSAGE(stage.game.File() != before, "the premise: out of the file");
+    setup.Client().ResourceMut<PC::ScreenRequest>()->next = PC::ScreenChange{.screen = PC::Screen::Lobby};
+    REQUIRE(PC::ChangeScreen(*setup.client).has_value());
+    CHECK_MESSAGE(stage.game.File() == before, "[pvp-stash-reconnect] " << stage.game.File());
+    CHECK(!StashWaits(setup));
+}
+
+TEST_CASE("client: stash: a single player's game goes on, by the gate and by the extraction, only once what was asked is answered") {
+    PC::PlayerSave start = RaidSave();
+    start.stash.push_back({"nailer_v2", 9, 0});
+    TempDirectory directory;
+    const std::string path = PC::SavePath(directory.Utf8());
+    REQUIRE(PC::WriteSave(path, start).has_value());
+    Setup setup(1, 4, 0, PC::ScreenChange{}, directory.Utf8(), std::nullopt, {}, 0, {}, nullptr, SafehouseEntered(sim::CarriedEntry::Taken));
+    SoloSafehouse(setup);
+    const Tally total = TallyOf(start.stash) + TallyOf(start.body.items);
+    const auto saved = [&] { return TallyOf(SaveAt(path).stash) + TallyOf(SaveAt(path).body.items); };
+    // The first of the stash asked out in every frame that has none on its way, until the leg is over.
+    const auto askingUntil = [&](const auto& over) {
+        for (int i = 0; i < 400 && !over(); ++i) {
+            if (!StashWaits(setup)) AskOut(setup, 0, OwnStashOf(setup).save.stash.front().item, PW::OwnPlayer(setup.Solo()), kPocket1);
+            setup.Frame();
+        }
+        REQUIRE(over());
+    };
+    setup.Solo().GetMut<PW::PlayerBody>(PW::OwnPlayer(setup.Solo()))->feet = kAtGateSide;
+    REQUIRE(FramesUntil(setup, [&] { return Prompt(setup) == kDeployPrompt; }));
+    TapE(setup);
+    REQUIRE(FramesUntil(setup, [&] { return PlayingCutscene(setup.Client()) != nullptr; }));
+    static_cast<void>(SkipCutscene(setup));
+    askingUntil([&] { return !OnSafehouse(setup); });
+    CHECK_MESSAGE(saved() == total, "[pvp-stash-solo-leg] by the gate: " << FileText(path));
+    REQUIRE(FramesUntil(setup, [&] { return PC::StatusOf(setup.Client()).playing; }, 20'000));
+    PlaySolo(setup);
+    setup.Solo().Insert(PW::OwnPlayer(setup.Solo()), PW::RoundOver{PW::RoundResult::Extracted, TickOf(setup.Solo())});
+    askingUntil([&] { return OnSafehouse(setup); });
+    CHECK_MESSAGE(saved() == total, "[pvp-stash-solo-leg] taken out: " << FileText(path));
+}
+
+TEST_CASE("client: stash: a single player sets off right after the stash: the next leg and the file have each item once, whatever the stage's other rules") {
+    auto content = std::make_shared<PW::GameContent>(*SafehouseEntered(sim::CarriedEntry::Taken));
+    PW::RuleTables& tables = std::ranges::find(content->rules.stages, "safehouse", &PW::StageContent::id)->layer.tables;
+    SUBCASE("as the safehouse is") {}
+    SUBCASE("items dropped and taken, its games in the record") {
+        tables.playerActions.dropAndTakeItems = true;
+        tables.record.counted = true;
+    }
+    // An entry the World refuses (no such item) is stashed as the player comes in.
+    PC::PlayerSave start = RaidSave();
+    start.body.items.push_back({"ghost", "secondary", 0, 0});
+    TempDirectory directory;
+    const std::string path = PC::SavePath(directory.Utf8());
+    REQUIRE(PC::WriteSave(path, start).has_value());
+    Setup setup(1, 4, 0, PC::ScreenChange{}, directory.Utf8(), std::nullopt, {}, 0, {}, nullptr, content);
+    SoloSafehouse(setup);
+    const std::string before = FileText(path);
+    const K::EntityId home = PW::OwnPlayer(setup.Solo());
+    AskAway(setup, PW::ItemInSlot(setup.Solo(), home, 1));
+    REQUIRE(FramesUntil(setup, [&] { return !StashWaits(setup); }, 60));
+    AskOut(setup, 0, "nail_ammo", home, kPocket1);
+    REQUIRE(FramesUntil(setup, [&] { return !StashWaits(setup); }, 60));
+    CHECK_MESSAGE(FileText(path) == before, "[pvp-stash-solo-leg] the file is written at the leg's end");
+    static_cast<void>(IntoRaid(setup));
+    std::vector<PW::CarriedItem> carried(start.body.items.begin() + 1, start.body.items.end() - 1);
+    carried.insert(carried.begin(), {"nail_ammo", "pocket_1", 0, 5});
+    const std::vector<PC::StashedItem> stash{{"ghost", 0, 0}, {"nailer_v2", 7, 0}};
+    CHECK_MESSAGE((SaveAt(path).body.items == carried && SaveAt(path).stash == stash), "[pvp-stash-solo-leg] [pvp-stash-any-stage] " << FileText(path));
+    CHECK_MESSAGE(PW::CarriedOf(setup.Solo(), PW::OwnPlayer(setup.Solo())) == carried, "[pvp-stash-solo-leg] on the player");
+    StandAtPoint(setup, PW::OwnPlayer(setup.Solo()));
+    REQUIRE(FramesUntil(setup, [&] { return Prompt(setup) == "[E] 撤離する"; }));
+    TapE(setup);
+    REQUIRE(FramesUntil(setup, [&] { return OnSafehouse(setup); }, 400));
+    CHECK_MESSAGE((SaveAt(path).body.items == carried && SaveAt(path).stash == stash), "[pvp-stash-solo-leg] taken out: " << FileText(path));
 }

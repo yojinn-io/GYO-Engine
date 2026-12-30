@@ -42,6 +42,77 @@ std::size_t GroupNamed(const Json::ObjectView& entry, const SoundSettings& setti
     return *group;
 }
 
+// How loud a cue is, and how far it is heard.
+SoundSettings::Cue ReadLoudness(const Json::ObjectView& entry) {
+    SoundSettings::Cue cue;
+    cue.volume = Bounded(data::Member(entry, "volume"), 0, 4, "volumes are in [0, 4]");
+    if (data::HasMember(entry, "maximum_distance")) {
+        cue.maximumDistance = Bounded(data::Member(entry, "maximum_distance"), 0.01F, 100000, "the maximum distance is positive");
+    }
+    return cue;
+}
+
+// A cue with its clip (none: read whole, then left out, for without the groups no grouped sound is played).
+// mayWait: whether it may be written to start a while after what it is of.
+std::optional<SoundSettings::Cue> ReadClipCue(const Json::ObjectView& entry, const std::string_view what, const SoundSettings& settings, const bool mayWait) {
+    if (mayWait) {
+        data::OnlyMembers(entry, {"clip", "volume", "maximum_distance", "group", "delay_seconds"}, what);
+    } else {
+        data::OnlyMembers(entry, {"clip", "volume", "maximum_distance", "group"}, what);
+    }
+    SoundSettings::Cue cue = ReadLoudness(entry);
+    if (data::HasMember(entry, "delay_seconds")) {
+        cue.delaySeconds = Bounded(data::Member(entry, "delay_seconds"), 0, kLongestDelay, "a delay is in [0, 10] seconds");
+    }
+    cue.clip = data::String(data::Member(entry, "clip"), "clip");
+    if (cue.clip.empty()) throw std::runtime_error("a cue names its clip");
+    if (!settings.groups) {
+        static_cast<void>(data::String(data::Member(entry, "group"), "group"));
+        return std::nullopt;
+    }
+    cue.group = GroupNamed(entry, settings);
+    return cue;
+}
+
+// An attack of the character's file, by its name.
+Json::ObjectView AttackNamed(const Json::ObjectView& character, const std::string_view name, const std::string& what) {
+    if (data::HasMember(character, "attacks")) {
+        const auto attacks = data::Member(character, "attacks").AsArray();
+        if (!attacks) throw std::runtime_error("attacks is no array");
+        for (const auto entry : *attacks) {
+            const auto attack = data::AsObject(entry, "an attack");
+            if (data::String(data::Member(attack, "name"), "name") == name) return attack;
+        }
+    }
+    throw std::runtime_error(what + " is of no attack the character has");
+}
+
+MonsterCues ReadMonsterCues(const Json::ObjectView& character, const SoundSettings& settings) {
+    const std::string what = "sounds";
+    const auto monster = data::AsObject(data::Member(character, "sounds"), what);
+    data::OnlyMembers(monster, {"attacks", "falls"}, what);
+    const auto cueOf = [&](const Json::ObjectView& of, const char* member, const std::string& at) -> std::optional<SoundSettings::Cue> {
+        if (!data::HasMember(of, member)) return std::nullopt;
+        try {
+            return ReadClipCue(data::AsObject(data::Member(of, member), "the cue"), "the cue", settings, false);
+        } catch (const std::exception& wrong) {
+            throw std::runtime_error(at + "." + member + ": " + wrong.what());
+        }
+    };
+    MonsterCues read;
+    read.falls = cueOf(monster, "falls", what);
+    if (!data::HasMember(monster, "attacks")) return read;
+    for (const auto entry : data::AsObject(data::Member(monster, "attacks"), what + ".attacks")) {
+        const std::string at = what + ".attacks." + std::string(entry.key);
+        const auto attack = data::AsObject(entry.value, at);
+        data::OnlyMembers(attack, {"begins", "strikes", "covers"}, at);
+        const bool exposes = data::HasMember(AttackNamed(character, entry.key, at), "exposes");
+        if (!exposes && data::HasMember(attack, "covers")) throw std::runtime_error(at + ".covers is of an attack that exposes nothing");
+        read.attacks[std::string(entry.key)] = {cueOf(attack, "begins", at), cueOf(attack, "strikes", at), cueOf(attack, "covers", at)};
+    }
+    return read;
+}
+
 float PlanarDistance(const Math::Vec3 a, const Math::Vec3 b) noexcept {
     const float dx = b.x - a.x, dz = b.z - a.z;
     return std::sqrt(dx * dx + dz * dz);
@@ -90,30 +161,15 @@ std::optional<SoundSettings> ParseSoundSettings(const std::string& text, std::st
         for (std::size_t i = 0; i < SoundCueCount; ++i) {
             if (!cues || !data::HasMember(*cues, CueNames[i])) continue;
             const auto entry = data::AsObject(data::Member(*cues, CueNames[i]), CueNames[i]);
-            SoundSettings::Cue cue;
-            cue.volume = Bounded(data::Member(entry, "volume"), 0, 4, "volumes are in [0, 4]");
-            if (data::HasMember(entry, "maximum_distance")) {
-                cue.maximumDistance = Bounded(data::Member(entry, "maximum_distance"), 0.01F, 100000, "the maximum distance is positive");
-            }
             // A shot sounds its weapon's shot sound (the weapon's event sounds): its cue is only how loud and how far.
-            if (IsShotCue(static_cast<SoundCue>(i))) {
-                if (data::HasMember(entry, "clip") || data::HasMember(entry, "group") || data::HasMember(entry, "delay_seconds"))
-                    throw std::runtime_error("a shot cue's clip, group and start are its weapon's shot sound's");
-                settings.cues[i] = std::move(cue);
+            if (!IsShotCue(static_cast<SoundCue>(i))) {
+                settings.cues[i] = ReadClipCue(entry, CueNames[i], settings, true);
                 continue;
             }
-            if (data::HasMember(entry, "delay_seconds")) {
-                cue.delaySeconds = Bounded(data::Member(entry, "delay_seconds"), 0, kLongestDelay, "a delay is in [0, 10] seconds");
-            }
-            cue.clip = data::String(data::Member(entry, "clip"), "clip");
-            if (cue.clip.empty()) throw std::runtime_error("a cue names its clip");
-            if (!settings.groups) {
-                // Without the groups no grouped sound is played: the cue is read whole, then left out.
-                static_cast<void>(data::String(data::Member(entry, "group"), "group"));
-                continue;
-            }
-            cue.group = GroupNamed(entry, settings);
-            settings.cues[i] = std::move(cue);
+            if (data::HasMember(entry, "clip") || data::HasMember(entry, "group") || data::HasMember(entry, "delay_seconds"))
+                throw std::runtime_error("a shot cue's clip, group and start are its weapon's shot sound's");
+            data::OnlyMembers(entry, {"volume", "maximum_distance"}, CueNames[i]);
+            settings.cues[i] = ReadLoudness(entry);
         }
         if (const auto spatial = section("spatial")) {
             settings.spatial = SoundSettings::Spatial{
@@ -129,6 +185,19 @@ std::optional<SoundSettings> ParseSoundSettings(const std::string& text, std::st
         return settings;
     } catch (const std::exception& failure) {
         error = std::string("sound settings: ") + failure.what();
+        return std::nullopt;
+    }
+}
+
+std::optional<MonsterCues> ParseMonsterCues(const std::string& text, const SoundSettings& settings, std::string& error) {
+    error.clear();
+    try {
+        const auto document = data::ParseDocument(text);
+        const auto json = data::AsObject(document.Root(), "the character");
+        if (!data::HasMember(json, "sounds")) return MonsterCues{};
+        return ReadMonsterCues(json, settings);
+    } catch (const std::exception& failure) {
+        error = failure.what();
         return std::nullopt;
     }
 }
@@ -226,9 +295,14 @@ StereoGains SpatialGains(const Math::Vec3 listener, const float listenerYaw, con
 std::optional<StereoGains> HeardGains(const SoundCue cue, const Math::Vec3 listener, const float listenerYaw,
                                       const Math::Vec3 source, const bool occluded, const SoundSettings& settings) noexcept {
     const std::optional<SoundSettings::Cue>& c = settings.cues[static_cast<std::size_t>(cue)];
-    if (!c || !settings.spatial) return std::nullopt;
-    if (Math::Distance(listener, source) > c->maximumDistance) return std::nullopt;
-    StereoGains gains = SpatialGains(listener, listenerYaw, source, c->volume, *settings.spatial);
+    return c ? HeardGains(*c, listener, listenerYaw, source, occluded, settings) : std::nullopt;
+}
+
+std::optional<StereoGains> HeardGains(const SoundSettings::Cue& cue, const Math::Vec3 listener, const float listenerYaw,
+                                      const Math::Vec3 source, const bool occluded, const SoundSettings& settings) noexcept {
+    if (!settings.spatial) return std::nullopt;
+    if (Math::Distance(listener, source) > cue.maximumDistance) return std::nullopt;
+    StereoGains gains = SpatialGains(listener, listenerYaw, source, cue.volume, *settings.spatial);
     if (occluded) {
         gains.left *= settings.spatial->occludedGain;
         gains.right *= settings.spatial->occludedGain;

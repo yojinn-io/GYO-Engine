@@ -3,6 +3,7 @@
 // What the Sim World (or the Solo World) and the Frame World hand each other: one object of the Product
 // (ConfigureClient makes it), shared by every screen.
 
+#include "client/StashRequests.hpp"
 #include "object_fps_pvp/client/ActionFace.hpp"
 #include "object_fps_pvp/client/ClientWorld.hpp"
 #include "object_fps_pvp/client/InventoryView.hpp"
@@ -145,6 +146,8 @@ struct MonsterSnapshot final {
     PW::MonsterBody body;
     PW::MonsterHealth health;
     PW::MonsterAct act;
+    // Whether the own player is in the area it is of (world::Area; false: of none, or there is no own player).
+    bool here = false;
 };
 struct WorldSnapshot final {
     std::uint64_t version = 0;
@@ -183,7 +186,7 @@ public:
         seen = snapshot_->version;
         return snapshot_;
     }
-    // viewTick: the Match tick the frame showed of the other players (none: not timed yet); the newest is kept.
+    // viewTick: the Match tick the player saw the others at as it gave them (none: not timed yet); the newest is kept.
     void AddControls(const present::StepInput& step, const std::optional<double> viewTick) {
         const std::lock_guard<std::mutex> lock(controlsLock_);
         Merge(controls_, step);
@@ -275,6 +278,10 @@ public:
         return std::exchange(itemOps_, {});
     }
 
+    // What is asked between the World and the stash (its own lock). A screen change does not clear them here: SettleStash does
+    // what is to be done with each.
+    [[nodiscard]] StashRequests& Stash() noexcept { return stash_; }
+
     // Whether the game is paused (single player's pause: the Frame World's out sets it, the Solo World's in reads it).
     void SetPaused(const bool paused) noexcept { paused_.store(paused, std::memory_order_relaxed); }
     [[nodiscard]] bool Paused() const noexcept { return paused_.load(std::memory_order_relaxed); }
@@ -333,6 +340,7 @@ private:
     ItemRequestsInFlight itemRequests_;
     std::mutex itemOpsLock_;
     std::vector<world::ItemOp> itemOps_;
+    StashRequests stash_;
 };
 
 } // namespace object_fps_pvp::client

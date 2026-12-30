@@ -164,6 +164,11 @@ void HashValue(GYO::Kernel::Hasher& h, const AfterExtractRules& v) {
     HashValue(h, v.awaySeconds);
 }
 
+void HashValue(GYO::Kernel::Hasher& h, const LagCompensationRules& v) {
+    HashValue(h, static_cast<std::uint8_t>(v.maxRewindMs.has_value() ? 1 : 0));
+    if (v.maxRewindMs) HashValue(h, *v.maxRewindMs);
+}
+
 void HashValue(GYO::Kernel::Hasher& h, const SeatRules& v) {
     HashValue(h, static_cast<std::uint8_t>(v.holdSeconds.has_value() ? 1 : 0));
     if (v.holdSeconds) HashValue(h, *v.holdSeconds);
@@ -341,7 +346,8 @@ void HashRig(K::Hasher& h, const character::CharacterRig& rig) {
     HashVec3(h, rig.anchor);
 }
 
-// One kind: what the play reads of it. Its blocks' colors (as a door's) and its corpse's name are the picture's.
+// One kind: what the play reads of it. Its blocks' colors (as a door's), its names and where its health shows are the
+// picture's.
 void HashKind(K::Hasher& h, const character::CharacterDefinition& kind) {
     HashValue(h, kind.name);
     HashValue(h, kind.bodySize);
@@ -358,6 +364,7 @@ void HashKind(K::Hasher& h, const character::CharacterDefinition& kind) {
     HashValue(h, static_cast<std::uint8_t>(kind.remainsSeconds.has_value()));
     if (kind.remainsSeconds) HashValue(h, *kind.remainsSeconds);
     HashValue(h, kind.corpseSlots);
+    HashValue(h, static_cast<std::uint64_t>(kind.solidPart));
     HashValue(h, kind.hitShapes);
     HashValue(h, static_cast<std::uint64_t>(kind.labelShape ? *kind.labelShape + 1 : 0));
     HashValue(h, static_cast<std::uint8_t>(kind.rig != nullptr));
@@ -368,7 +375,7 @@ void HashKind(K::Hasher& h, const character::CharacterDefinition& kind) {
 
 std::uint64_t CharacterDigest(const character::CharacterTable& characters) {
     K::Hasher h;
-    HashValue(h, std::string("gyo.object_fps_pvp.characters/5"));
+    HashValue(h, std::string("gyo.object_fps_pvp.characters/6"));
     HashValue(h, characters.player);
     HashValue(h, static_cast<std::uint64_t>(characters.kinds.size()));
     for (const character::CharacterDefinition& kind : characters.kinds) HashKind(h, kind);

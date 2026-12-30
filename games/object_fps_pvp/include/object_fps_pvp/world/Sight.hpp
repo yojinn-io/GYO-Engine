@@ -15,6 +15,7 @@
 #include "engine/physics_3d/Shapes.hpp"
 #include "engine/transform/Transform.hpp"
 
+#include <concepts>
 #include <cstdint>
 #include <optional>
 
@@ -28,10 +29,24 @@ struct Sensor final {
     friend void HashValue(K::Hasher&, const Sensor&) {}
 };
 
-// The colliders a body and a shot meet: every collider not under a parent (the map's walls, a scene's doors and
-// targets), save a Sensor.
+// The collider of a monster that stands in the way (its kind's solid part: PlaceSolids). Its shape is met as any wall is by a
+// body and by a hand that reaches; a shot and a look meet the monster's own hit shapes instead (Sightlines). Put with the
+// collider it marks, and gone with the monster.
+struct MonsterSolid final {
+    // As Sensor's.
+    friend void HashValue(K::Hasher&, const MonsterSolid&) {}
+};
+
+// The colliders a body meets: every collider not under a parent (the map's walls, a scene's doors and targets, a monster
+// in the way), save a Sensor.
 using Walls = K::Query<K::Read<GYO::Engine::Physics3d::Collider>, K::Read<GYO::Engine::Transform::Transform>, K::Without<K::ChildOf>,
                        K::Without<Sensor>>;
+// The Walls a shot, a monster's look and its blows meet, and what looks for the ground from where a monster stands: all but
+// the monsters. (A monster's own would stop them all as they begin, and the shot at it.)
+using Sightlines = K::Query<K::Read<GYO::Engine::Physics3d::Collider>, K::Read<GYO::Engine::Transform::Transform>, K::Without<K::ChildOf>,
+                            K::Without<Sensor>, K::Without<MonsterSolid>>;
+template <typename Query>
+concept WallsOrSightlines = std::same_as<Query, Walls> || std::same_as<Query, Sightlines>;
 // Every collider not under a parent, the Sensors too: what a view reaching for something meets first (FindInteraction).
 using Colliders = K::Query<K::Read<GYO::Engine::Physics3d::Collider>, K::Read<GYO::Engine::Transform::Transform>, K::Without<K::ChildOf>>;
 
@@ -49,11 +64,12 @@ using Colliders = K::Query<K::Read<GYO::Engine::Physics3d::Collider>, K::Read<GY
 // The floor under a point (an item a player drops, a corpse): the first face down from lift above it -- a wall's (any
 // collider not under a parent, save a Sensor) or the arena's floor plane -- no lower than the arena's kill height; none
 // (it is over the outside): the point itself.
-[[nodiscard]] GYO::Engine::Base::Result<Math::Vec3, GYO::Engine::Physics3d::Physics3dError> GroundUnder(const Walls& walls, const GameRules& rules,
+template <WallsOrSightlines Query>
+[[nodiscard]] GYO::Engine::Base::Result<Math::Vec3, GYO::Engine::Physics3d::Physics3dError> GroundUnder(const Query& walls, const GameRules& rules,
                                                                                                        Math::Vec3 at, float lift);
 
 // Whether no wall is between two places of the arena. (The floor plane never is: everything stands on it, on one side.)
-[[nodiscard]] GYO::Engine::Base::Result<bool, GYO::Engine::Physics3d::Physics3dError> ClearBetween(const Walls& walls, const Math::Vec3& from,
+[[nodiscard]] GYO::Engine::Base::Result<bool, GYO::Engine::Physics3d::Physics3dError> ClearBetween(const Sightlines& walls, const Math::Vec3& from,
                                                                                                   const Math::Vec3& to);
 
 // A physics query's error as a System's.

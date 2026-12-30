@@ -23,7 +23,8 @@ using PW::PlayerAction;
 namespace {
 
 constexpr PlayerAction kActions[] = {PlayerAction::Drop, PlayerAction::PickUp, PlayerAction::Search,
-                                     PlayerAction::Move, PlayerAction::Fire,   PlayerAction::Reload, PlayerAction::Use};
+                                     PlayerAction::Move, PlayerAction::Fire,   PlayerAction::Reload, PlayerAction::Use,
+                                     PlayerAction::Stash};
 constexpr std::uint32_t kSecondary = kPrimary + 1;
 
 // The two reasons the tests' own rules give: no rule of the game gives them here.
@@ -80,8 +81,10 @@ TEST_CASE("world: player actions: the shipped rules answer each action on every 
             CHECK_MESSAGE(judge(true, false, gun) == ItemRefusal::NotAlive, "[pvp-act-table] dead");
             CHECK_MESSAGE(judge(false, false, gun) == ItemRefusal::NotPlaying, "[pvp-act-table] both: the start is told");
             // What is the save's is told so wherever it is worn; the rest is the shipped safehouse's own to refuse.
-            const bool saves = action == PlayerAction::Move || action == PlayerAction::Reload || action == PlayerAction::Use;
-            const std::optional<ItemRefusal> alive = !worn ? std::nullopt : std::optional(saves ? ItemRefusal::WornFromSave : ItemRefusal::NotAllowedHere);
+            const bool saves = action == PlayerAction::Move || action == PlayerAction::Reload || action == PlayerAction::Use || action == PlayerAction::Stash;
+            // A player that came with nothing has nothing of its own to put away.
+            const bool refused = worn || (action == PlayerAction::Stash && !rules.tables.entry.Takes());
+            const std::optional<ItemRefusal> alive = !refused ? std::nullopt : std::optional(worn && saves ? ItemRefusal::WornFromSave : ItemRefusal::NotAllowedHere);
             CHECK_MESSAGE(judge(true, true, gun) == alive, "[pvp-act-table] playing");
             // A weapon without a magazine spends nothing: it fires there too.
             CHECK_MESSAGE(judge(true, true, fists) == (action == PlayerAction::Fire ? std::nullopt : alive), "[pvp-act-table-fists]");
@@ -125,7 +128,7 @@ TEST_CASE("world: player actions: with no rule of the stage's what holds in ever
         CAPTURE(static_cast<int>(action));
         CHECK_MESSAGE(judge(action, false, true) == ItemRefusal::NotPlaying, "[pvp-act-always]");
         CHECK_MESSAGE(judge(action, true, false) == ItemRefusal::NotAlive, "[pvp-act-always]");
-        const bool saves = action == PlayerAction::Move || action == PlayerAction::Reload || action == PlayerAction::Use;
+        const bool saves = action == PlayerAction::Move || action == PlayerAction::Reload || action == PlayerAction::Use || action == PlayerAction::Stash;
         CHECK_MESSAGE(judge(action, true, true) == (saves ? std::optional(ItemRefusal::WornFromSave) : std::nullopt), "[pvp-act-always-worn]");
     }
     // In a Match of the safehouse: neither kind of move is done, nor a reload.

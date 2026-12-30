@@ -10,6 +10,7 @@
 #include "client/GameReadiness.hpp"
 #include "client/HudShapes.hpp"
 #include "client/InventoryScreen.hpp"
+#include "client/RemoteView.hpp"
 #include "client/SystemMounts.hpp"
 #include "object_fps_pvp/client/Departure.hpp"
 #include "object_fps_pvp/present/FocusCard.hpp"
@@ -242,6 +243,24 @@ void SetWeapons(Ui::UiBindings& bindings, const InventorySnapshot& inventory, co
     bindings.Set("ammo_share", reloaded ? *reloaded : static_cast<double>(rounds) / std::max(held->magazine->capacity, 1U));
 }
 
+// The health of the monsters the own player is in the area of, of the kinds whose bar is the screen's (character::HealthBar),
+// one over another by their ids.
+using LivingMonsters = K::Query<K::Read<PW::CharacterKindId>, K::Read<PW::MonsterHealth>>;
+Ui::UiList MonsterBars(const RemoteView& remote, const LivingMonsters& monsters, const PW::GameRules& rules) {
+    Ui::UiList rows;
+    for (const K::EntityId id : remote.here) {
+        const PW::MonsterHealth* health = monsters.Get<PW::MonsterHealth>(id);
+        if (health == nullptr || !health->Alive()) continue;
+        const character::CharacterDefinition& kind = PW::KindOf(rules, *monsters.Get<PW::CharacterKindId>(id));
+        if (kind.healthBar != character::HealthBar::Screen) continue;
+        Ui::UiListItem row;
+        row.fields["name"] = kind.shownName ? kind.shownName->text : std::string();
+        row.fields["share"] = static_cast<double>(present::HealthFraction(health->hp, kind.stats.maximumHp));
+        rows.items.push_back(std::move(row));
+    }
+    return rows;
+}
+
 // The one thing the card under the crosshair says now, and how it is laid out: a name over a row, over two, or a row alone.
 // effect: the bad effect got a moment ago (empty: none).
 void SetCard(Ui::UiBindings& bindings, const FocusCard& card, const HeldView* held, const PW::PlayerCombat& own, const ClientView& sim,
@@ -316,6 +335,7 @@ Ui::UiBindings EmptyHud() {
     bindings.Set("quick_look", NameOf(present::QuickLook::Idle));
     bindings.Set("quick_color", Ui::UiColor{});
     bindings.Set("quick_key", std::string(kQuickUseKey.name));
+    bindings.Set("monsters", Ui::UiList{});
     bindings.Set("status", NameOf(HudStatus::None));
     bindings.Set("skip_key", std::string(kCutsceneSkipKey.name));
     bindings.Set("card_interact_key", std::string(kInteractKey.name));
@@ -355,7 +375,7 @@ K::SystemResult DecideHudNow(K::Res<ClientView> sim, K::Res<GamePageState> page,
 // The document's bindings, from the last picture of the Sim World (a connection that lags leaves them as they were).
 K::SystemResult FillHud(K::Res<HudShown> shown, K::Res<ClientView> sim, K::Res<ClientScreen> screen, K::Res<PW::GameRules> rules, K::Res<ShownInventory> inventory,
                         K::Res<FocusCard> card, K::Res<InterfaceLines> lines, K::Res<WT::ActiveTime> time, K::Query<K::Read<PW::PlayerCombat>, K::Read<PW::CharacterKindId>> players, OwnRecords records,
-                        K::Local<present::HealthLoss> loss, K::Query<K::Write<Ui::UiBindings>> roots) {
+                        K::Res<RemoteView> remote, LivingMonsters monsters, K::Local<present::HealthLoss> loss, K::Query<K::Write<Ui::UiBindings>> roots) {
     auto root = roots.GetMut<Ui::UiBindings>(kHud);
     if (!root) return {};
     const present::HudSettings& settings = screen->presentation->hud;
@@ -398,6 +418,7 @@ K::SystemResult FillHud(K::Res<HudShown> shown, K::Res<ClientView> sim, K::Res<C
         SetCard(bindings, *card, held, *own, *sim, lines->lines, settings.weapons, told ? rules->effects[got->effect].name.text : std::string());
     }
     if (show.weapons && settings.weapons) SetWeapons(bindings, inventory->inventory, held, *sim, *rules, *settings.weapons);
+    if (show.names) bindings.Set("monsters", MonsterBars(*remote, monsters, *rules));
     if (!(root.Read().values == bindings.values)) root.Get() = std::move(bindings);
     return {};
 }
