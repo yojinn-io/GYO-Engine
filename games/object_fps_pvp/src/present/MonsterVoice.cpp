@@ -1,21 +1,12 @@
 #include "object_fps_pvp/present/MonsterVoice.hpp"
 
+#include "object_fps_pvp/sim/SplitMix64.hpp"
+
 namespace object_fps_pvp::present {
 
-namespace {
-
-// splitmix64's finaliser (Steele, Lea and Flood 2014). The generator's first number follows its seed closely, and ids side
-// by side would begin alike.
-std::uint32_t Mixed(std::uint64_t value) noexcept {
-    value += 0x9E3779B97F4A7C15ULL;
-    value = (value ^ (value >> 30)) * 0xBF58476D1CE4E5B9ULL;
-    value = (value ^ (value >> 27)) * 0x94D049BB133111EBULL;
-    return static_cast<std::uint32_t>((value ^ (value >> 31)) >> 32);
-}
-
-} // namespace
-
-MonsterVoiceWatch::MonsterVoiceWatch(const std::uint64_t seed) noexcept : random_(Mixed(seed)) {}
+// (The generator's first number follows its seed closely, and ids side by side would begin alike.)
+MonsterVoiceWatch::MonsterVoiceWatch(const std::uint64_t seed) noexcept
+    : random_(static_cast<std::uint32_t>(sim::MixBits(seed) >> 32)) {}
 
 double MonsterVoiceWatch::IntervalOf(const MonsterCues::Again& again) {
     constexpr double kSpan = static_cast<double>(std::minstd_rand::max() - std::minstd_rand::min());

@@ -4,7 +4,7 @@
 // and its legs do it. A monster whose spawn names no brain has none of these components and stands where it was put.
 //
 //   FixedUpdate/Update      ThinkMonsters   after MovePlayers: every think_seconds, by its entity's number, not all in one
-//                                           step: whom it sees, then sim::Decide, then what its legs are to do or which
+//                                           step: whom it notices, then sim::Decide, then what its legs are to do or which
 //                                           attack it begins; in an attack it sees, and decides nothing until it is over
 //                           (RouteMonsters: the way there, world/MonsterRoute.hpp)
 //                           WalkMonsters    each step: it turns and walks along its way, out of the others (MonsterCrowd.hpp);
@@ -15,6 +15,7 @@
 // mood (MonsterMood); it sees where a monster is (MonsterBody) and the attack it begins (MonsterAct).
 
 #include "object_fps_pvp/sim/Brain.hpp"
+#include "object_fps_pvp/sim/Noticing.hpp"
 #include "object_fps_pvp/world/Components.hpp"
 #include "object_fps_pvp/world/Monsters.hpp"
 
@@ -28,6 +29,12 @@
 
 namespace object_fps_pvp::world {
 
+// What it has noticed of one player.
+struct MonsterNotice final {
+    K::EntityId player = 0;
+    sim::Notice notice{};
+};
+
 // What a monster knows. Decision data, never rolled back, not replicated.
 struct MonsterBrain final {
     // Its brain: an index into GameRules::brains.
@@ -37,11 +44,15 @@ struct MonsterBrain final {
     float homeYaw = 0.0F;
     // Where it is in its brain (none: it has not thought yet).
     std::optional<sim::BrainStanding> standing{};
-    // The player it is after (0: none), whether it saw it when it last thought, and when it last saw it.
+    // Of each player it has noticed something, by ascending id (always none if its sight takes no time).
+    std::vector<MonsterNotice> notices{};
+    // The player it is after (0: none), whether it saw it when it last thought, and when it last saw it. Only one it is certain
+    // of.
     K::EntityId target = 0;
     bool seesTarget = false;
     std::uint64_t seenTick = 0;
-    // Where it last knew somebody to be (none: it knows of nobody).
+    // Where it last knew somebody to be (none: it knows of nobody). Told by its eyes, its ears or a shot that struck it: it does
+    // not follow whom it no longer sees.
     std::optional<Math::Vec3> lastKnown{};
     // Since it last thought: it heard a shot; it was struck by one.
     bool heard = false;
@@ -59,15 +70,20 @@ enum class MonsterAim : std::uint8_t {
     Go,
     // Turned to place.
     Face,
-    // Round by turnLeft more radians.
-    Turn,
+    // To glances, one after another.
+    Glance,
 };
 // What its legs are to do until it thinks again. Decision data, never rolled back, not replicated.
 struct MonsterIntent final {
     MonsterAim aim = MonsterAim::Stand;
     Math::Vec3 place{};
     std::optional<float> yaw{};
-    float turnLeft = 0.0F;
+    // Go's: how fast, of what its character walks.
+    float speedScale = 1.0F;
+    // Glance's: the yaws it has yet to turn to, how long it holds each, and how long it has held the first.
+    std::vector<float> glances{};
+    double holdSeconds = 0.0;
+    double heldSeconds = 0.0;
 };
 void HashValue(K::Hasher& h, const MonsterIntent& v);
 
