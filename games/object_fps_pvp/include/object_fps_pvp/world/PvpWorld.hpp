@@ -12,8 +12,11 @@
 //                       ApplyEffects             both ends: the effects on the bodies (world/Effects.hpp)
 //                       RemoveEmptyStacks        Match only: a stack a reload or a use emptied is removed (MoveItems fills
 //                                                the quick slot again)
-//   FixedUpdate/PostUpdate JudgeShots            Match only: the shot's ray, the hit, the damage, death, of a player or a
-//                                                monster (world/Monsters.hpp)
+//   FixedUpdate/PostUpdate RecordBodies          Match only, with the lag compensation rules: the step's bodies
+//                                                (world/BodyHistory.hpp)
+//                       JudgeShots               Match only: the shot's ray, the hit, the damage, death, of a player or a
+//                                                monster (world/Monsters.hpp), where the shooter saw them with the lag
+//                                                compensation rules
 //                       RespawnPlayers           Match only: the farthest free spawn after the respawn time, where the
 //                                                death rules respawn the dead
 //                       JudgeRounds              Match only: whose round is over (world/RoundEnd.hpp: extracted, or

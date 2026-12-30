@@ -211,6 +211,7 @@ enum class UiLine : std::uint8_t {
     RoomAllReady,
     RoomWaitOthers,
     RoomNumberCopied,
+    RoomRules,  // {rules}
     // map.*, gear.*, record.*: what the screens before a game say of it (client/RoomWords.hpp); value.unknown: a value there is none of.
     MapAimExtract,
     MapAimExtractIn,  // {minutes}
@@ -234,6 +235,7 @@ enum class UiLine : std::uint8_t {
     MerchantGiven,  // {item}, {slots}
     MerchantGivenAnd,  // {before}, {given}
     MerchantGivenSlot,  // {before}, {slot}
+    MerchantNothing,
     // settings.*: the settings page's rows, their values, and what applying them came to.
     SettingsPick,
     SettingsOn,
@@ -259,6 +261,21 @@ enum class UiLine : std::uint8_t {
     SettingsAppliedSaved,
     SettingsAppliedNotSaved,  // {why}
     SettingsAppliedNowhere,
+    // loading.*: where the loading is (the loading screen's one line, which says team.wait too).
+    LoadingMap,  // {done}, {total}
+    LoadingMapBuilding,
+    LoadingData,
+    LoadingDrawing,
+    LoadingPreparing,
+    LoadingReconnecting,
+    LoadingConnecting,
+    LoadingFirstPicture,
+    LoadingOthers,
+    LoadingDeparting,
+    PauseGoesOn,  // pause.goes_on: a multiplayer game under its menu (a single player's says the arena there)
+    // leave.*: what leaving the game means.
+    LeaveItemsLost,
+    LeaveGoesOn,
     Count,         // not a line: how many there are
 };
 inline constexpr std::size_t kUiLines = static_cast<std::size_t>(UiLine::Count);

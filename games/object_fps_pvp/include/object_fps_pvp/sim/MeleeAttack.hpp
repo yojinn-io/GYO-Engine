@@ -8,6 +8,7 @@
 // box go to landings, places chosen as it begins and never moved after: whoever leaves them in the windup is not struck.
 
 #include "object_fps_pvp/sim/BodyParts.hpp"
+#include "object_fps_pvp/sim/GivenEffect.hpp"
 
 #include "engine/math/linear/Vec3.hpp"
 
@@ -87,6 +88,8 @@ struct MeleeAttack final {
     std::uint8_t landings = 0;
     std::vector<PartMove> moves{};
     std::optional<Exposure> exposes{};
+    // The effects those it strikes get, if they live (pvp-effects-monster declaration 4).
+    std::vector<GivenEffect> gives{};
     friend bool operator==(const MeleeAttack&, const MeleeAttack&) = default;
 };
 
@@ -98,14 +101,17 @@ inline constexpr std::size_t kMaxAttacks = std::numeric_limits<std::uint8_t>::ma
 // one twice, a damage that is not a whole number of milli-points, another number that is not finite and positive (a
 // move's offset is any finite place, its above_metres may be 0), an arc above 360, not 1 to kMaxLandings landings, several
 // at one target, a part the character has not or that moves twice, a landing the attack has not, a drop longer than the
-// windup, a return or an exposure longer than the recovery, more than kMaxAttacks.
+// windup, a return or an exposure longer than the recovery, a gives that is empty or has one effect twice, more than
+// kMaxAttacks. That the effects it gives are there is said where the tables are read (world::LoadGameContent).
 [[nodiscard]] std::optional<std::vector<MeleeAttack>> ParseAttacks(std::string_view characterText, const BodyParts& parts, std::string& error);
 
-// The steps after its begin at which it strikes, is over, and may begin again.
+// The steps after its begin at which it strikes, is over, may begin again, and covers again what it exposes as it strikes
+// (as it strikes, if it exposes nothing).
 struct AttackSteps final {
     std::uint64_t strike = 0;
     std::uint64_t over = 0;
     std::uint64_t ready = 0;
+    std::uint64_t covers = 0;
 };
 [[nodiscard]] AttackSteps StepsOf(const MeleeAttack& attack, std::uint64_t stepNanoseconds) noexcept;
 
@@ -135,7 +141,24 @@ struct UprightBody final {
 // The landing of one aimed at a body whose ground is at a place: that place; a box's far end toward it (right over the
 // striker: the way it is turned).
 [[nodiscard]] GYO::Engine::Math::Vec3 LandingFor(const MeleeAttack& attack, const UprightBody& striker, float yaw, const GYO::Engine::Math::Vec3& ground) noexcept;
-// Whether a body is in what the attack covers from a landing (an arc covers nothing: Reaches).
+// The ground an attack covers from a landing: what is judged, and what a Client draws. A disc, or a rectangle that goes from
+// the striker's feet to the landing.
+struct CoveredGround final {
+    // The disc's middle; the middle of the rectangle's side at the striker.
+    GYO::Engine::Math::Vec3 from{};
+    // The disc's (0: a rectangle).
+    float radius = 0.0F;
+    // The way the rectangle goes over the ground (a unit), how far, and its width.
+    GYO::Engine::Math::Vec3 way{};
+    float length = 0.0F;
+    float width = 0.0F;
+    // Whether a place is over or under it (its edge is in it).
+    [[nodiscard]] bool Holds(const GYO::Engine::Math::Vec3& place) const noexcept;
+};
+// nullopt: none (an arc; a box whose landing is right over the striker's feet).
+[[nodiscard]] std::optional<CoveredGround> GroundCovered(const MeleeAttack& attack, const GYO::Engine::Math::Vec3& strikerFeet,
+                                                         const GYO::Engine::Math::Vec3& landing) noexcept;
+// Whether a body is in what the attack covers from a landing: its feet over the ground covered, at a height the attack is at.
 [[nodiscard]] bool Covers(const MeleeAttack& attack, const UprightBody& striker, const GYO::Engine::Math::Vec3& landing, const UprightBody& struck) noexcept;
 
 // The damage of an attack on a part: its damage x the part's permille / 1000. What the struck has left is Hurt's.

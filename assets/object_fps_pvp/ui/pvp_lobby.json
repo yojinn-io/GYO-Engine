@@ -101,6 +101,7 @@
         "map": "string",
         "rules": "string",
         "players": "string",
+        "capacity": "string",
         "picked": "boolean",
         "full": "boolean"
       },
@@ -109,7 +110,8 @@
           "number": "481 603",
           "map": "セーフハウス",
           "rules": "生存",
-          "players": "3 / 4",
+          "players": "3",
+          "capacity": "4",
           "picked": true,
           "full": false
         },
@@ -117,7 +119,8 @@
           "number": "520 177",
           "map": "—",
           "rules": "生存",
-          "players": "1 / 4",
+          "players": "1",
+          "capacity": "4",
           "picked": false,
           "full": false
         },
@@ -125,7 +128,8 @@
           "number": "733 940",
           "map": "セーフハウス",
           "rules": "生存",
-          "players": "2 / 4",
+          "players": "2",
+          "capacity": "4",
           "picked": false,
           "full": false
         },
@@ -133,7 +137,8 @@
           "number": "812 256",
           "map": "—",
           "rules": "生存",
-          "players": "3 / 4",
+          "players": "3",
+          "capacity": "4",
           "picked": false,
           "full": false
         },
@@ -141,7 +146,8 @@
           "number": "905 318",
           "map": "セーフハウス",
           "rules": "生存",
-          "players": "4 / 4",
+          "players": "4",
+          "capacity": "4",
           "picked": false,
           "full": true
         }
@@ -198,9 +204,14 @@
       "preview": "4"
     },
     {
+      "id": "page",
+      "type": "string",
+      "preview": "1"
+    },
+    {
       "id": "pages",
       "type": "string",
-      "preview": "1 / 1"
+      "preview": "1"
     },
     {
       "id": "many_pages",
@@ -240,7 +251,12 @@
     {
       "id": "picked_players",
       "type": "string",
-      "preview": "3 / 4"
+      "preview": "3"
+    },
+    {
+      "id": "picked_capacity",
+      "type": "string",
+      "preview": "4"
     },
     {
       "id": "picked_rules",
@@ -1087,7 +1103,17 @@
                         ]
                       },
                       "text": {
-                        "item_field": "players"
+                        "compose": {
+                          "format": "{players} / {capacity}",
+                          "placeholders": {
+                            "players": {
+                              "item_field": "players"
+                            },
+                            "capacity": {
+                              "item_field": "capacity"
+                            }
+                          }
+                        }
                       },
                       "point_size": 28,
                       "text_color": {
@@ -1340,7 +1366,17 @@
                             ]
                           },
                           "text": {
-                            "item_field": "players"
+                            "compose": {
+                              "format": "{players} / {capacity}",
+                              "placeholders": {
+                                "players": {
+                                  "item_field": "players"
+                                },
+                                "capacity": {
+                                  "item_field": "capacity"
+                                }
+                              }
+                            }
                           },
                           "point_size": 28,
                           "text_color": {
@@ -1699,7 +1735,17 @@
                     ]
                   },
                   "text": {
-                    "binding": "pages"
+                    "compose": {
+                      "format": "{page} / {pages}",
+                      "placeholders": {
+                        "page": {
+                          "binding": "page"
+                        },
+                        "pages": {
+                          "binding": "pages"
+                        }
+                      }
+                    }
                   },
                   "point_size": 24,
                   "text_color": {
@@ -2364,7 +2410,17 @@
                         ]
                       },
                       "text": {
-                        "binding": "picked_players"
+                        "compose": {
+                          "format": "{players} / {capacity}",
+                          "placeholders": {
+                            "players": {
+                              "binding": "picked_players"
+                            },
+                            "capacity": {
+                              "binding": "picked_capacity"
+                            }
+                          }
+                        }
                       },
                       "point_size": 26,
                       "text_color": {

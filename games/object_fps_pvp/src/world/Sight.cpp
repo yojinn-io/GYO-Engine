@@ -28,7 +28,8 @@ std::optional<float> FloorAlong(const GameRules& rules, const Math::Ray& ray) {
     return std::nullopt;
 }
 
-Base::Result<Math::Vec3, P::Physics3dError> GroundUnder(const Walls& walls, const GameRules& rules, const Math::Vec3 at, const float lift) {
+template <WallsOrSightlines Query>
+Base::Result<Math::Vec3, P::Physics3dError> GroundUnder(const Query& walls, const GameRules& rules, const Math::Vec3 at, const float lift) {
     const float top = at.y + lift;
     const Math::Ray down{Math::Vec3{at.x, top, at.z}, Math::Vec3{0.0F, -1.0F, 0.0F}};
     std::optional<float> below = FloorAlong(rules, down);
@@ -40,7 +41,10 @@ Base::Result<Math::Vec3, P::Physics3dError> GroundUnder(const Walls& walls, cons
     return Math::Vec3{at.x, below ? top - *below : at.y, at.z};
 }
 
-Base::Result<bool, P::Physics3dError> ClearBetween(const Walls& walls, const Math::Vec3& from, const Math::Vec3& to) {
+template Base::Result<Math::Vec3, P::Physics3dError> GroundUnder(const Walls&, const GameRules&, Math::Vec3, float);
+template Base::Result<Math::Vec3, P::Physics3dError> GroundUnder(const Sightlines&, const GameRules&, Math::Vec3, float);
+
+Base::Result<bool, P::Physics3dError> ClearBetween(const Sightlines& walls, const Math::Vec3& from, const Math::Vec3& to) {
     const float distance = Math::Distance(from, to);
     if (!(distance > 0.0F)) return true;
     auto wall = P::CastRay(walls, Math::Ray{from, (to - from) * (1.0F / distance)}, distance);

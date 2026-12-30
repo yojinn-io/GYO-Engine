@@ -1032,8 +1032,8 @@
     "tp-holding-declaration 3.5"
    ],
    "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
-   "find": "ChangeOf(weapons.active, target, weapon), HoldingOf(WeaponIndexOf(weapon)));",
-   "replace": "ChangeOf(weapons.active, target, weapon), HoldingOf(std::nullopt));",
+   "find": "HeldNowOf(weapons.active, weapons.timings, target, weapon)}",
+   "replace": "[&] { HeldNow now = HeldNowOf(weapons.active, weapons.timings, target, weapon); now.holding = HoldingOf(std::nullopt); return now; }()}",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: the Match judges a shot on the pose of the set*",
    "expect": "tp-judge-set"
@@ -1045,8 +1045,8 @@
     "tp-holding-declaration 3.5"
    ],
    "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
-   "find": "ChangeOf(weapons.active, target, weapon), HoldingOf(WeaponIndexOf(weapon)));",
-   "replace": "HeldChange{}, HoldingOf(WeaponIndexOf(weapon)));",
+   "find": "HeldNowOf(weapons.active, weapons.timings, target, weapon)}",
+   "replace": "[&] { HeldNow now = HeldNowOf(weapons.active, weapons.timings, target, weapon); now.change = HeldChange{}; return now; }()}",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: the Match judges a shot on the lowered pose*",
    "expect": "tp-judge-change"
