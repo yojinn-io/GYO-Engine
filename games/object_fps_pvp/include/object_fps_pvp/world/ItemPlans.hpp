@@ -156,4 +156,16 @@ struct NotHeld final {};
 using MoveDecision = std::variant<NotHeld, ItemRefusal, MovePlan>;
 [[nodiscard]] MoveDecision PlanMove(const MoveReach& reach, const ItemOp& op);
 
+// What an item brought from outside the World does (it is in no tree and on no ground): how many of a stack go onto the
+// stacks there; where what is left of it goes whole (none: nowhere, or nothing is left); the item whose place it takes,
+// which leaves the World; and how many of a stack do not go in.
+struct BringPlan final {
+    std::vector<HolderTakes::Onto> onto;
+    std::optional<ItemIn> place;
+    std::optional<K::EntityId> out;
+    std::uint32_t left = 0;
+};
+// op: a TakeOut's holder and slot (both 0: where a pickup puts it, PlanPickup); what's id: none.
+[[nodiscard]] std::variant<ItemRefusal, BringPlan> PlanBring(const ItemTree& tree, const Placing& what, std::optional<std::uint32_t> count, const ItemOp& op);
+
 } // namespace object_fps_pvp::world
