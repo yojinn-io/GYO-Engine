@@ -8,6 +8,8 @@
 #include "object_fps_pvp/world/FinalStats.hpp"
 #include "object_fps_pvp/world/GameSystems.hpp"
 #include "object_fps_pvp/world/GroundItems.hpp"
+#include "object_fps_pvp/world/MonsterCrowd.hpp"
+#include "object_fps_pvp/world/MonsterRoute.hpp"
 #include "object_fps_pvp/world/MonsterStrike.hpp"
 #include "object_fps_pvp/world/Sight.hpp"
 #include "object_fps_pvp/world/WalkBody.hpp"
@@ -94,7 +96,6 @@ constexpr float kProgressMetres = 0.05F;
 
 using sim::OverGround;
 using sim::YawTo;
-bool Arrived(const Math::Vec3& feet, const Math::Vec3& place) { return OverGround(feet, place) <= sim::kArriveMetres; }
 
 // ---- What it perceives
 
@@ -225,8 +226,8 @@ MonsterIntent IntentOf(const sim::BrainDecision& decision, const MonsterBrain& m
                       decision.action);
 }
 
-using Thinkers = K::Query<K::Write<MonsterBrain>, K::Write<MonsterIntent>, K::Write<MonsterAct>, K::Read<MonsterFooting>, K::Read<MonsterBody>, K::Read<MonsterHealth>,
-                          K::Read<CharacterKindId>>;
+using Thinkers = K::Query<K::Write<MonsterBrain>, K::Write<MonsterIntent>, K::Write<MonsterAct>, K::Read<MonsterFooting>, K::Read<MonsterRoute>, K::Read<MonsterBody>,
+                          K::Read<MonsterHealth>, K::Read<CharacterKindId>>;
 
 K::SystemResult ThinkMonsters(Thinkers thinkers, Seen players, Walls walls, K::Res<GameRules> rules, K::Res<MatchInfo> info, K::Res<WT::Tick> tick,
                               K::Res<WT::ActiveTime> time) {
@@ -235,7 +236,7 @@ K::SystemResult ThinkMonsters(Thinkers thinkers, Seen players, Walls walls, K::R
     if (nanos == 0 || !IsPlaying(*info, now)) return {};
     std::optional<P::Physics3dError> failure;
     thinkers.ForEach([&](const K::EntityId id, K::Mut<MonsterBrain> cell, K::Mut<MonsterIntent> intent, K::Mut<MonsterAct> act, const MonsterFooting& footing,
-                         const MonsterBody& body, const MonsterHealth& health, const CharacterKindId& kindId) {
+                         const MonsterRoute& route, const MonsterBody& body, const MonsterHealth& health, const CharacterKindId& kindId) {
         const sim::Brain& brain = rules->brains[cell.Read().brain];
         if (failure || !health.Alive() || (now + id) % sim::TicksFor(brain.thinkSeconds, nanos) != 0) return;
         MonsterBrain& mind = cell.Get();
@@ -269,8 +270,9 @@ K::SystemResult ThinkMonsters(Thinkers thinkers, Seen players, Walls walls, K::R
         facts.healthShare = static_cast<float>(health.hp) / static_cast<float>(kind.stats.maximumHp);
         facts.heard = std::exchange(mind.heard, false);
         facts.hurt = std::exchange(mind.hurt, false);
-        facts.atLastKnown = !mind.lastKnown || Arrived(body.feet, *mind.lastKnown);
-        facts.atHome = Arrived(body.feet, mind.home);
+        const float height = sim::BodyHeight(kind.bodySize, false);
+        facts.atLastKnown = !mind.lastKnown || HasArrived(route, body.feet, height, *mind.lastKnown);
+        facts.atHome = HasArrived(route, body.feet, height, mind.home);
         facts.progressTick = footing.progressTick;
         const sim::BrainDecision decision = sim::Decide(brain, mind.standing, facts);
         mind.standing = decision.standing;
@@ -286,36 +288,71 @@ K::SystemResult ThinkMonsters(Thinkers thinkers, Seen players, Walls walls, K::R
 
 // ---- What its legs do
 
-// The place to walk to next on the way to another: straight at it, whatever is between.
-Math::Vec3 NextPoint(const Math::Vec3& destination) { return destination; }
-
 // yaw turned toward wanted by most at most.
 float Turned(const float yaw, const float wanted, const float most) {
     return Math::WrapRadians(yaw + std::clamp(Math::WrapRadians(wanted - yaw), -most, most));
 }
 
-using Walkers = K::Query<K::Write<MonsterBody>, K::Write<MonsterFooting>, K::Write<MonsterIntent>, K::Write<MonsterHealth>, K::Read<CharacterKindId>>;
+// Every monster there is: those that do not walk stand in the way too.
+using Bodies = K::Query<K::Write<MonsterBody>, K::Write<MonsterHealth>, K::Read<CharacterKindId>>;
+using Legs = K::Query<K::Write<MonsterFooting>, K::Write<MonsterIntent>, K::Read<MonsterRoute>>;
 
-K::SystemResult WalkMonsters(Walkers walkers, ItemQuery items, Walls walls, K::Res<GameRules> rules, K::Res<MatchInfo> info, K::Res<WT::Tick> tick,
+// The living monsters as they stand.
+std::vector<CrowdBody> CrowdOf(const Bodies& bodies, const Legs& legs, const GameRules& rules) {
+    std::vector<CrowdBody> crowd;
+    for (const K::EntityId id : bodies.Entities()) {
+        if (!bodies.Get<MonsterHealth>(id)->Alive()) continue;
+        const character::CharacterDefinition& kind = KindOf(rules, *bodies.Get<CharacterKindId>(id));
+        const MonsterIntent* wants = legs.Get<MonsterIntent>(id);
+        const MonsterRoute* route = legs.Get<MonsterRoute>(id);
+        const Math::Vec3& feet = bodies.Get<MonsterBody>(id)->feet;
+        const float height = sim::BodyHeight(kind.bodySize, false);
+        CrowdStance stance = CrowdStance::Fixed;
+        if (kind.movementAbility && wants != nullptr && route != nullptr) {
+            const bool goes = wants->aim == MonsterAim::Go && !route->ended && !HasArrived(*route, feet, height, wants->place);
+            stance = goes ? CrowdStance::Goes : CrowdStance::Stands;
+        }
+        crowd.push_back({id, feet, height, kind.bodySize.radius, stance});
+    }
+    return crowd;
+}
+
+// push, no farther than most.
+sim::GroundPoint AtMost(const sim::GroundPoint& push, const float most) {
+    const float length = std::hypot(push.x, push.z);
+    return length > most ? sim::GroundPoint{push.x * most / length, push.z * most / length} : push;
+}
+
+K::SystemResult WalkMonsters(Bodies bodies, Legs legs, ItemQuery items, Walls walls, K::Res<GameRules> rules, K::Res<MatchInfo> info, K::Res<WT::Tick> tick,
                              K::Res<WT::ActiveTime> time) {
     const std::uint64_t now = tick->value;
     const double seconds = static_cast<double>(time->delta) / 1e9;
     if (!(seconds > 0.0) || !IsPlaying(*info, now)) return {};
     const StatView view = ViewOf(*rules, items);
+    // As they stand before any of them walks: who comes first gains nothing.
+    const std::vector<CrowdBody> crowd = CrowdOf(bodies, legs, *rules);
+    const std::vector<sim::GroundPoint> pushes = PushedApart(crowd);
     std::optional<P::Physics3dError> failure;
-    walkers.ForEach([&](const K::EntityId id, K::Mut<MonsterBody> bodyCell, K::Mut<MonsterFooting> footingCell, K::Mut<MonsterIntent> intent,
-                        K::Mut<MonsterHealth> health, const CharacterKindId& kindId) {
+    legs.ForEach([&](const K::EntityId id, K::Mut<MonsterFooting> footingCell, K::Mut<MonsterIntent> intent, const MonsterRoute& route) {
+        if (failure) return;
+        K::Mut<MonsterBody> bodyCell = bodies.GetMut<MonsterBody>(id);
+        K::Mut<MonsterHealth> health = bodies.GetMut<MonsterHealth>(id);
+        const CharacterKindId kindId = *bodies.Get<CharacterKindId>(id);
         const character::CharacterDefinition& kind = KindOf(*rules, kindId);
         const bool alive = health.Read().Alive();
         // One killed in the air still comes down; under the arena it is out of the way.
-        if (failure || !kind.movementAbility || (!alive && sim::BelowKillHeight(rules->arena, bodyCell.Read().feet.y))) return;
+        if (!kind.movementAbility || (!alive && sim::BelowKillHeight(rules->arena, bodyCell.Read().feet.y))) return;
         // Nothing gives a monster an effect, and it uses no item: only players have BodyEffects and ItemUse.
         const sim::Movement movement = FinalMovement(view, id, kindId, nullptr, nullptr);
         MonsterBody body = bodyCell.Read();
+        const WalkShape shape{sim::BodyHeight(kind.bodySize, false), kind.bodySize.radius};
         const MonsterIntent wants = alive ? intent.Read() : MonsterIntent{};
-        const float mostTurn = Math::DegreesToRadians(kind.movementAbility->turnDegreesPerSecond) * static_cast<float>(seconds);
+        const auto step = static_cast<float>(seconds);
+        const float mostTurn = Math::DegreesToRadians(kind.movementAbility->turnDegreesPerSecond) * step;
+        const float speed = sim::MoveSpeed(movement, false);
         Walk walk{.gravity = movement.gravity, .stepHeight = movement.stepHeight};
-        bool walks = false;
+        // Whether it walks, and whether it is as near as it gets to a place it is not at: there it does not come forward.
+        bool walks = false, held = false;
         switch (wants.aim) {
             case MonsterAim::Stand: break;
             case MonsterAim::Face: body.yaw = Turned(body.yaw, YawTo(body.feet, wants.place).value_or(body.yaw), mostTurn); break;
@@ -328,24 +365,35 @@ K::SystemResult WalkMonsters(Walkers walkers, ItemQuery items, Walls walls, K::R
                 break;
             }
             case MonsterAim::Go: {
-                if (Arrived(body.feet, wants.place)) {
-                    if (wants.yaw) body.yaw = Turned(body.yaw, *wants.yaw, mostTurn);
+                if (HasArrived(route, body.feet, shape.height, wants.place)) {
+                    // Kept from the place by who stands there, it looks to it.
+                    const bool there = OverGround(body.feet, wants.place) <= sim::kArriveMetres;
+                    const std::optional<float> to = wants.yaw || there ? wants.yaw : YawTo(body.feet, wants.place);
+                    if (to) body.yaw = Turned(body.yaw, *to, mostTurn);
                     break;
                 }
-                const Math::Vec3 next = NextPoint(wants.place);
-                const float to = YawTo(body.feet, next).value_or(body.yaw);
+                const std::optional<Math::Vec3> next = NextPoint(route, wants.place);
+                const float to = YawTo(body.feet, next.value_or(wants.place)).value_or(body.yaw);
                 body.yaw = Turned(body.yaw, to, mostTurn);
+                if (!next) {
+                    held = !route.waitsSince;
+                    break;
+                }
                 // As fast as it faces its way: turned from it it turns on the spot, and does not circle what it goes to.
                 const float ahead = std::max(std::cos(Math::WrapRadians(to - body.yaw)), 0.0F);
                 walks = ahead > 0.0F;
-                walk.displacement =
-                    sim::ComputePlanarDisplacement(ahead, 0.0F, body.yaw, sim::MoveSpeed(movement, false), static_cast<float>(seconds));
+                // And not over the point: a long step would go back and forth over it.
+                walk.displacement = sim::ComputePlanarDisplacement(ahead, 0.0F, body.yaw, std::min(speed, OverGround(body.feet, *next) / step), step);
                 break;
             }
         }
+        if (alive) {
+            const auto self = static_cast<std::size_t>(std::ranges::find(crowd, id, &CrowdBody::id) - crowd.begin());
+            const sim::GroundPoint own = ShortOfOthers(crowd, self, {walk.displacement.x, walk.displacement.z}), push = AtMost(pushes.at(self), speed * step);
+            walk.displacement = {own.x + push.x, own.z + push.z};
+        }
         MonsterFooting& footing = footingCell.Get();
         Walker walker{.feet = body.feet, .verticalVelocity = footing.verticalVelocity, .grounded = footing.grounded};
-        const WalkShape shape{sim::BodyHeight(kind.bodySize, false), kind.bodySize.radius};
         if (auto landed = WalkBody(walls, {rules->arena, rules->portalRooms}, shape, walker, walk, seconds); !landed) {
             failure = std::move(landed).error();
             return;
@@ -353,7 +401,7 @@ K::SystemResult WalkMonsters(Walkers walkers, ItemQuery items, Walls walls, K::R
         body.feet = walker.feet;
         footing.verticalVelocity = walker.verticalVelocity;
         footing.grounded = walker.grounded;
-        if (!walks || OverGround(footing.progressAt, body.feet) >= kProgressMetres) {
+        if (!held && (!walks || OverGround(footing.progressAt, body.feet) >= kProgressMetres)) {
             footing.progressAt = body.feet;
             footing.progressTick = now;
         }
@@ -367,10 +415,6 @@ K::SystemResult WalkMonsters(Walkers walkers, ItemQuery items, Walls walls, K::R
     if (failure) return PhysicsFailed(*failure);
     return {};
 }
-
-struct ThinkMonstersSystem final {
-    static constexpr std::string_view kName = "ThinkMonsters";
-};
 
 } // namespace
 
@@ -387,7 +431,7 @@ void RegisterMonsterMinds(O::WorldSetup& setup) {
                                          {MovePlayersSystem{}, SpawnMonstersSystem{}, RemoveMonstersSystem{}}, networked);
     RB::RollbackEntry(setup).SkipDuringResimulation(think);
     r.AddSystem<&ThinkMonsters>(std::move(think));
-    K::SystemOptions walk = FixedSystem("WalkMonsters", update, {ThinkMonstersSystem{}}, networked);
+    K::SystemOptions walk = FixedSystem("WalkMonsters", update, {ThinkMonstersSystem{}, RouteMonstersSystem{}}, networked);
     RB::RollbackEntry(setup).SkipDuringResimulation(walk);
     r.AddSystem<&WalkMonsters>(std::move(walk));
     // Before what moves the shooter and what is in its hand: it hears the shot from where, and of what, it was.
