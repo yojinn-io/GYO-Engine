@@ -37,13 +37,13 @@ constexpr PW::CharacterKindId kBlock{1}, kTotem{2};
 
 // A block with a weak core on its front, and a taller, thinner totem of three parts: a base, a mask with HP of its own
 // whose end is the totem's, and a crown nothing hurts.
-const std::string kBlockCharacter = R"({"version": 13, "body": {"height": 1.5, "radius": 0.5, "eye_height": 1.1},
+const std::string kBlockCharacter = R"({"version": 14, "body": {"height": 1.5, "radius": 0.5, "eye_height": 1.1},
     "health": {"maximum_hp": 100, "parts": [{"name": "body", "permille": 1000}, {"name": "core", "permille": 2000, "critical": true}]},
     "remains_seconds": 1, "blocks": {"body": [0.2, 0.2, 0.3], "core": [1, 0.4, 0]}})";
 const std::string kBlockHits = R"({"version": 2, "shapes": [
     {"part": "body", "kind": "box", "offset": [0, 0.75, 0], "half": [0.5, 0.75, 0.5]},
     {"part": "core", "kind": "box", "offset": [0, 1.1, 0.5], "half": [0.15, 0.15, 0.1]}]})";
-const std::string kTotemCharacter = R"({"version": 13, "body": {"height": 2.4, "radius": 0.3, "eye_height": 1.5},
+const std::string kTotemCharacter = R"({"version": 14, "body": {"height": 2.4, "radius": 0.3, "eye_height": 1.5},
     "health": {"maximum_hp": 90, "parts": [{"name": "base", "permille": 500},
         {"name": "mask", "permille": 1500, "maximum_hp": 50, "lethal": true}, {"name": "crown", "permille": 0}]},
     "remains_seconds": 0.5, "blocks": {"base": [0, 1, 0], "mask": [1, 1, 1], "crown": [1, 1, 0]}})";
@@ -463,7 +463,7 @@ TEST_CASE("world: monsters: a spawn that does not read stops the content, naming
     // One slot fewer than the table can give.
     const auto fits = [&](const ContentFolder& f, const int slots) {
         std::string text = kBlockCharacter;
-        text.replace(text.find("\"remains_seconds\""), 0, "\"corpse_slots\": " + std::to_string(slots) + ", ");
+        text.replace(text.find("\"remains_seconds\""), 0, "\"corpse_slots\": " + std::to_string(slots) + R"(, "corpse_name": {"line": "character.block.corpse_name", "text": "block"}, )");
         f.Kind("block", text, kBlockHits);
         f.Write("spawns/block.json", R"({"version": 3, "id": "a_block", "character": "block", "loot": {"table": "gun_kit", "seconds": 2.5}})");
     };

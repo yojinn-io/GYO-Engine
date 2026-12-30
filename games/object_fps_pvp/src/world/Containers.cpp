@@ -15,7 +15,10 @@ void HashValue(K::Hasher& h, const Container& v) {
                                        [](const BodySlots& slots) { return slots.character; }},
                             v.slots));
 }
-void HashValue(K::Hasher& h, const DisplayName& v) { HashValue(h, v.id); }
+void HashValue(K::Hasher& h, const DisplayName& v) {
+    HashValue(h, v.id);
+    HashValue(h, v.text);
+}
 
 std::span<const sim::EquipmentSlot> SlotsOf(const GameRules& rules, const Container& container) {
     static const std::vector<sim::EquipmentSlot> numbered = [] {
@@ -30,9 +33,6 @@ std::span<const sim::EquipmentSlot> SlotsOf(const GameRules& rules, const Contai
                                  [&](const BodySlots& slots) { return std::span(rules.characters.Of(slots.character).equipmentSlots); }},
                       container.slots);
 }
-
-bool LeavesCorpse(const character::CharacterDefinition& kind) { return !kind.equipmentSlots.empty() || kind.corpseSlots != 0; }
-std::string CorpseNameId(const character::CharacterDefinition& kind) { return "corpse_" + kind.name; }
 
 void RegisterContainers(O::WorldSetup& setup) {
     K::Registrar& r = setup.Registrar();

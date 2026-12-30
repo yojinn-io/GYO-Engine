@@ -40,19 +40,16 @@ using sim::kMaxNumberedSlots;
 // A container's slot list. The numbered ones are the first slots of a list that is never gone; a body's are the rules'.
 [[nodiscard]] std::span<const sim::EquipmentSlot> SlotsOf(const GameRules& rules, const Container& container);
 
-// What a thing is called: a name's id, whose text is the Client's (ui/lines.json holder.<id>). The picture's: no rule
-// reads it, so it is not in the scene digest.
+// What a thing is called: the text its own data says (a corpse's: its kind's corpse_name), or else a name's id, whose text
+// is the Client's (ui/lines.json holder.<id>). The picture's: no rule reads it, so it is in no digest.
 struct DisplayName final {
-    std::string id;
+    std::string id{};
+    std::string text{};
+    friend bool operator==(const DisplayName&, const DisplayName&) = default;
 };
 void HashValue(K::Hasher&, const DisplayName&);
 
 inline constexpr std::size_t kMaxDisplayNameBytes = 32;
-// Whether one of the kind can leave a corpse: a kind without a slot of either sort leaves none.
-[[nodiscard]] bool LeavesCorpse(const character::CharacterDefinition& kind);
-// What a corpse of the kind is called: corpse_<the kind's folder>. A folder with another letter than a line's id may have
-// (data::IsLineName) has a corpse no line can name: it shows no title, and the Client tells so as it starts.
-[[nodiscard]] std::string CorpseNameId(const character::CharacterDefinition& kind);
 
 // Registers both, in every World: a World with nothing that has them is asked for them as well.
 void RegisterContainers(O::WorldSetup& setup);

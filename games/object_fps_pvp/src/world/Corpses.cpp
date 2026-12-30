@@ -151,7 +151,7 @@ struct KeptCorpseShapes final {
 // Both ends, FixedUpdate/First: a corpse, the first time a World has it, lies as a Sensor box a player reaches (CorpsePose,
 // CorpseBox; Interactable, the rules' interaction reach: no reach of its own) -- what a search's E and its reach look at
 // (inventory-i4-corpse-search declaration 4.3) -- and holds the slots of its kind (its
-// corpse_slots, else its equipment's) under its kind's name (Container, DisplayName: container-on-object declaration 2.2). A corpse is written once and never moves, so it is posed once.
+// corpse_slots, else its equipment's) under its kind's corpse_name (Container, DisplayName: container-on-object declaration 2.2). A corpse is written once and never moves, so it is posed once.
 K::SystemResult PoseCorpses(K::Query<K::Read<Corpse>, K::Without<Sensor>> corpses, K::Res<GameRules> rules,
                             K::CommandsFor<K::Inserts<T::Transform, P::Collider, Sensor, Interactable, Container, DisplayName>, K::Removes<>> commands,
                             K::Local<KeptCorpseShapes> kept) {
@@ -167,7 +167,7 @@ K::SystemResult PoseCorpses(K::Query<K::Read<Corpse>, K::Without<Sensor>> corpse
         commands.Insert(id, Sensor{});
         commands.Insert(id, Interactable{});
         commands.Insert(id, kind.corpseSlots != 0 ? Container{NumberedSlots{kind.corpseSlots}} : Container{BodySlots{corpse.character}});
-        commands.Insert(id, DisplayName{CorpseNameId(kind)});
+        commands.Insert(id, DisplayName{.text = kind.corpseName ? kind.corpseName->text : std::string()});
     });
     return {};
 }

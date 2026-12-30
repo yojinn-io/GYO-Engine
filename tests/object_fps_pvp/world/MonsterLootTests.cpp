@@ -28,9 +28,9 @@ namespace C = object_fps_pvp::character;
 namespace sim = object_fps_pvp::sim;
 
 constexpr std::uint32_t kSlots = 5;
-const std::string kBeast = R"({"version": 13, "body": {"height": 1.5, "radius": 0.5, "eye_height": 1.1},
+const std::string kBeast = R"({"version": 14, "body": {"height": 1.5, "radius": 0.5, "eye_height": 1.1},
     "health": {"maximum_hp": 25, "parts": [{"name": "body", "permille": 1000}]},
-    "remains_seconds": 0.5, "corpse_slots": 5, "blocks": {"body": [0.2, 0.2, 0.3]}})";
+    "remains_seconds": 0.5, "corpse_slots": 5, "corpse_name": {"line": "character.beast.corpse_name", "text": "獣の死体"}, "blocks": {"body": [0.2, 0.2, 0.3]}})";
 const std::string kBeastHits = R"({"version": 2, "shapes": [{"part": "body", "kind": "box", "offset": [0, 0.75, 0], "half": [0.5, 0.75, 0.5]}]})";
 // Always nails, a pack and a gun with 7 rounds, in this order.
 const std::string kKnown = R"({"version": 1, "id": "known", "pools": [
@@ -171,7 +171,7 @@ TEST_CASE("world: monster loot: one shot dead leaves one corpse under it, its ta
     match.Run(1);
     REQUIRE(world.Get<PW::Container>(corpse) != nullptr);
     CHECK_MESSAGE(PW::SlotsOf(*world.Resource<PW::GameRules>(), *world.Get<PW::Container>(corpse)).size() == kSlots, "[ml-corpse-slots] its kind's");
-    CHECK_MESSAGE(world.Get<PW::DisplayName>(corpse)->id == "corpse_beast", "[ml-corpse-slots] its name");
+    CHECK_MESSAGE(world.Get<PW::DisplayName>(corpse)->text == "獣の死体", "[ml-corpse-slots] its name");
     // Shot at again while its body is there, and gone.
     const std::uint32_t rounds = world.Get<PW::Magazine>(match.InSlot(shooter, kPrimary))->rounds;
     shoot(14);
