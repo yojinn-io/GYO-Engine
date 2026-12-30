@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <cmath>
 #include <utility>
+#include <variant>
 
 namespace object_fps_pvp::client {
 
@@ -54,10 +55,6 @@ std::vector<std::string> LeftOutHolderLines(const PW::GameContent& game, const p
     };
     for (const PW::SceneContent& scene : game.scenes) {
         for (const PW::SceneObject& object : scene.objects) std::ranges::for_each(object.data.names, add);
-    }
-    // A kind that has no slots leaves no corpse.
-    for (const character::CharacterDefinition& kind : game.characters.kinds) {
-        if (!kind.equipmentSlots.empty()) add(PW::CorpseNameId(kind));
     }
     return present::LeftOutHolders(lines, names);
 }
@@ -130,6 +127,11 @@ bool SomethingOpened(const InventorySnapshot& inventory) { return inventory.stas
 const InventoryStandingSnapshot* StandingSearched(const InventorySnapshot& inventory) {
     return !inventory.searched.empty() && inventory.searched.front().standing ? &*inventory.searched.front().standing : nullptr;
 }
+// What it is called (empty: nothing, or its line is not written).
+std::string StandingName(const InventoryStandingSnapshot& standing, const present::UiLines& lines) {
+    if (const auto* own = std::get_if<PW::OwnName>(&standing.name.name)) return own->text;
+    return present::HolderLabel(lines, std::get<PW::NameId>(standing.name.name).id).value_or(std::string());
+}
 bool BodySearched(const InventorySnapshot& inventory) {
     const InventoryStandingSnapshot* standing = StandingSearched(inventory);
     return standing != nullptr && standing->body;
@@ -148,7 +150,7 @@ std::string WindowTitle(const InventorySnapshot& inventory, const InventoryShutS
     std::string place = slot != nullptr ? present::SlotLabel(lines, slot->name).value_or(std::string()) : std::string();
     if (window.searched && !inventory.searched.empty()) {
         const InventoryRegionSnapshot& searched = inventory.searched.front();
-        const std::string holder = searched.standing ? present::HolderLabel(lines, searched.standing->name).value_or(std::string())
+        const std::string holder = searched.standing ? StandingName(*searched.standing, lines)
                                                      : (searched.item ? searched.item->name : std::string());
         if (place.empty()) {
             place = holder;
@@ -333,7 +335,7 @@ Ui::UiBindings InventoryBindings(const InventorySnapshot& inventory, const Inven
     bindings.Set("inv_opened_page", PageText(opened));
     const InventoryStandingSnapshot* standing = StandingSearched(inventory);
     bindings.Set("inv_page", std::string(stash ? "stash" : standing != nullptr ? "standing" : something ? "ground" : "worn"));
-    bindings.Set("inv_standing_name", standing != nullptr ? present::HolderLabel(lines, standing->name).value_or(std::string()) : std::string());
+    bindings.Set("inv_standing_name", standing != nullptr ? StandingName(*standing, lines) : std::string());
     bindings.Set("inv_worn_shown", !something);
     bindings.Set("inv_wear_shown", cells.wear);
     const bool body = BodySearched(inventory);

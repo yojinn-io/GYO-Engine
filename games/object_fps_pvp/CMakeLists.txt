@@ -131,8 +131,10 @@ gyo_game_add_library(world OUT_TARGET object_fps_pvp_world
     src/world/DropPlace.cpp
     src/world/LootChests.cpp
     src/world/Brains.cpp
+    src/world/MonsterCrowd.cpp
     src/world/MonsterLoot.cpp
     src/world/MonsterMind.cpp
+    src/world/MonsterRoute.cpp
     src/world/MonsterSpawns.cpp
     src/world/MonsterStrike.cpp
     src/world/MonsterParts.cpp

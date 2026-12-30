@@ -69,6 +69,9 @@ void RefuseName(const std::span<const UnreadRecord> unread, const std::string_vi
 
 sim::LineTexts LinesOf(const GameContent& game) {
     sim::LineTexts lines;
+    for (const character::CharacterDefinition& kind : game.characters.kinds) {
+        if (kind.corpseName) (void)lines.Add(kind.corpseName->line, kind.corpseName->text, "corpse_name");
+    }
     for (const sim::EffectDefinition& effect : game.effects) (void)lines.Add(effect.name.line, effect.name.text, "name");
     for (const sim::ItemDefinition& item : game.items) (void)lines.Add(item);
     return lines;

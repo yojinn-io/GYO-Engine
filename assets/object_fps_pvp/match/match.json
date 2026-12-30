@@ -1,7 +1,7 @@
 {
   "version": 2,
   "hand_in": {
-    "timeout_seconds": 15
+    "timeout_seconds": 25
   },
   "net": {
     "keepalive_seconds": 0.1,
