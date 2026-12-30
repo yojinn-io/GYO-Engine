@@ -199,14 +199,17 @@ def numbers(old):
     eye = [m for m in body.d["meshes"] if body.d["nodes"][m["node"]]["name"].startswith("Face pupil")]
     print("eyes at", ", ".join(f"{body.scale * ((m['lo'][1] + m['hi'][1]) / 2 - body.floor):.4f} m" for m in eye))
     print(f"translation scale in metres: now {0.3125 * body.scale:.5f}, by the pelvis' height {pelvis_ratio(body, clips):.5f}")
+    # On the player, in metres. Only a foot on the ground tells the speed: a jog is in the air most of the time, and there
+    # the lower foot moves as it likes. On the ground: the ball within `near` of the lowest it gets in the clip.
     for key, clip in (("walk", "Armature|Walk_Loop"), ("jog", "Armature|Jog_Fwd_Loop")):
-        d, _, n, frames = clips.of[UAL]
-        F, v = frames[clip], []
-        for a, b in zip(F, F[1:]):
-            foot = n[min(("ball_l", "ball_r"), key=lambda x: a[n[x]][10])]
-            v.append(abs(b[foot][11] - a[foot][11]) * 60)
-        v.sort()
-        print(f"{key}: the foot on the ground goes back at {v[len(v) // 2]:.3f} m/s (middle), {sum(v) / len(v):.3f} (mean); the JSON says {p['locomotion'][key]['native_speed']}")
+        F, found = retarget(body, clips, UAL, clip, 0.3125, 1), []
+        at = lambda w, foot: [body.scale * x for x in w[body.n[foot]][9:]]
+        steps = [(*min((at(a, foot)[1], foot) for foot in ("ball_l", "ball_r")), a, b) for a, b in zip(F, F[1:])]
+        low = min(x[0] for x in steps)
+        for near in (0.02, 0.05, 0.08):
+            v = sorted(abs(at(b, foot)[2] - at(a, foot)[2]) * 60 for h, foot, a, b in steps if h < low + near)
+            found.append(f"{v[len(v) // 2]:.2f} ({len(v)} of {len(steps)} frames, within {near * 1000:.0f} mm)")
+        print(f"{key}: the foot on the ground goes back at {', '.join(found)} m/s; the JSON says {p['locomotion'][key]['native_speed']}")
     grip = json.load(open(os.path.join(ASSETS, "weapons/patchwood_ak/world/character.json")))["grip"]
     for name, clip in (("up", "Armature|Pistol_Aim_Up"), ("down", "Armature|Pistol_Aim_Down")):
         w = retarget(body, clips, UAL, clip, 0.3125, 10 ** 6)[0]
