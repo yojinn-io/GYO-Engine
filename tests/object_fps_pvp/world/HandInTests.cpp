@@ -2276,8 +2276,9 @@ TEST_CASE("world: item requests: the codecs read back what they write; an operat
         auto read = message;
         return codec.decode(reader, read);
     };
-    CHECK_MESSAGE(withByte(PW::ItemRequestCodec(), request, 8, std::byte{PW::kItemOpKinds - 1}), "the byte after the number is the kind");
-    CHECK_MESSAGE(!withByte(PW::ItemRequestCodec(), request, 8, std::byte{PW::kItemOpKinds}), "[pvp-i4m-wire-unknown] an unknown kind");
+    // The kinds' numbers as they are, not kItemOpKinds: a count that is one too high would read a kind nothing carries out.
+    CHECK_MESSAGE(withByte(PW::ItemRequestCodec(), request, 8, std::byte{7}), "the byte after the number is the kind");
+    CHECK_MESSAGE(!withByte(PW::ItemRequestCodec(), request, 8, std::byte{8}), "[pvp-i4m-wire-unknown] an unknown kind");
     CHECK_MESSAGE(withByte(PW::ItemRequestResultCodec(), done, 8, std::byte{PW::kItemRefusals}), "the byte after the number is the refusal");
     CHECK_MESSAGE(!withByte(PW::ItemRequestResultCodec(), done, 8, std::byte{PW::kItemRefusals + 1}), "[pvp-i4m-wire-unknown] an unknown refusal");
     CHECK_MESSAGE(static_cast<unsigned>(PW::ItemRefusal::NotRevealed) == 11U, "[pvp-i4s-wire-refusal] NotRevealed came after the others");
