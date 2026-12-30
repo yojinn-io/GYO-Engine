@@ -19702,16 +19702,6 @@ void TimeUpIn(const std::vector<K::World*>& worlds, const std::uint64_t steps) {
 std::optional<PC::GamePage> PageNow(Setup& setup) { return setup.Client().Resource<PC::GamePageState>()->Current(); }
 bool OnTimeUp(Setup& setup) { return PageNow(setup) == PC::GamePage::TimeUp; }
 
-// Frames until the page comes, and then until it goes: how many of the second it was there.
-int FramesOnTimeUp(Setup& setup, const int atMost = 200) {
-    int frames = 0;
-    while (OnTimeUp(setup) && frames < atMost) {
-        setup.Frame();
-        ++frames;
-    }
-    return frames;
-}
-
 GYO::Engine::Math::Vec3 Forward(Setup& setup) {
     const auto& eye = *setup.Client().Get<GYO::Engine::Transform::Transform>(WorldCamera(setup.Client()));
     return GYO::Engine::Math::Rotate(eye.rotation, {0, 0, 1});
