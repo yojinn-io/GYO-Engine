@@ -14,6 +14,7 @@
 // A line's id is the dialogue's (ink's line:<id> tag): a script that later says the line keeps it. An offered item is
 // written as a pickup point's content: one instance each, its state checked by PlanInstance.
 
+#include "object_fps_pvp/sim/ItemDefinition.hpp"
 #include "object_fps_pvp/world/ItemTables.hpp"
 #include "object_fps_pvp/world/Pickups.hpp"
 
@@ -25,13 +26,6 @@
 namespace object_fps_pvp::world {
 
 struct GameContent;
-
-// A line a merchant says: its id and its words.
-struct MerchantLine final {
-    std::string line;
-    std::string text;
-    friend bool operator==(const MerchantLine&, const MerchantLine&) = default;
-};
 
 // What a merchant gives at once: its id (one per merchant), the words of its row and the items, in the order they go
 // to the player.
@@ -47,8 +41,8 @@ struct MerchantOffer final {
 struct Merchant final {
     std::string id;
     std::string name;
-    MerchantLine greeting;
-    MerchantLine noRoom;
+    sim::ItemLine greeting;
+    sim::ItemLine noRoom;
     std::vector<MerchantOffer> offers;
     friend bool operator==(const Merchant&, const Merchant&) = default;
 };

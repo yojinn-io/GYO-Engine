@@ -27,9 +27,14 @@ void ApplyMonsters(K::World& world, const WorldSnapshot& snapshot);
 // The shapes a monster stands as: the ones a shot is judged by.
 [[nodiscard]] std::vector<character::HitShape> MonsterShapes(const character::CharacterDefinition& kind, const PW::MonsterBody& body);
 
+// The same shapes lying as its corpse: fallen backwards, its feet at the corpse's place and its back on the floor, where
+// the box the interaction meets lies (world::CorpseShapeOf).
+[[nodiscard]] std::vector<character::HitShape> FallenShapes(const character::CharacterDefinition& kind, const PW::Corpse& corpse);
+
 void RegisterMonsterViewTypes(O::WorldSetup& setup);
 //   Main/PreUpdate  InterpolateMonsters   each monster's copy as of the timeline's tick (after InterpolateRemotes)
-//   Main/Update     ShowMonsters          each monster drawn as its boxes (ui/block_bodies.json's looks)
+//   Main/Update     ShowMonsters          each monster drawn as its boxes (ui/block_bodies.json's looks); one that left a
+//                                         corpse lies as it from its death on, and stands no more
 //                   TagMonsterOverheads   a living one's health bar
 void BuildMonsterView(O::WorldSetup& setup);
 
