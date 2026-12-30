@@ -2682,13 +2682,8 @@ TEST_CASE("a link is added from the button by the links as well: the next click 
     clickAt(kOnDoor1); // the third is under the ring of the fourth
     CHECK(context->OpenPopupStack.Size == 0);
     CHECK(user.Map().Chosen() == Ids{1});
-    // So does another workspace, where nothing would end it; and one can undo at once.
-    add();
-    CHECK(user.Map().IsBusy());
-    user.Activate({"bar", "###window.data"});
-    CHECK_FALSE(user.Map().IsBusy());
-    user.Activate({"bar", "###window.map"});
     CHECK(SceneText(user) == before);
+    // One can undo at once.
     user.Map().Redo();
     CHECK(SceneText(user) == pulled);
     add();
@@ -4517,6 +4512,19 @@ TEST_CASE("a game without kinds of data has the maps alone; one with them has bo
     user.Settle();
     CHECK(user.Map().Document().Map().id == "town");
     CHECK(showsPicture);
+}
+
+TEST_CASE("a link that waits for a click goes when another workspace is shown, where nothing would end it") {
+    const auto root = MakeTownWithData("window-data-link");
+    User user(root, ProjectFolder(root));
+    user.Settle();
+    user.Map().Choose({801});
+    user.Settle();
+    user.Activate({"properties", "###add"});
+    CHECK(user.Map().IsBusy());
+    user.Activate({"bar", "###window.data"});
+    CHECK(user.Window().ShowsData());
+    CHECK_FALSE(user.Map().IsBusy());
 }
 
 TEST_CASE("one goes back to what was looked at and on again; a new way leaves the old one") {
