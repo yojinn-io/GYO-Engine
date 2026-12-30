@@ -53,4 +53,12 @@ struct SkyMoment final {
 // ... at a moment as MomentOf's.
 [[nodiscard]] std::optional<SkyFog> FogOf(std::span<const SkyFog> fog, const std::optional<SkyAfterLimit>& after, float moment) noexcept;
 
+// How far the camera is off, up and to its side (radians), at that share of the time after the limit. Never further than
+// the shake there says (SkyAfterLimit::cameraShake).
+struct CameraTilt final {
+    float pitch = 0.0F;
+    float roll = 0.0F;
+};
+[[nodiscard]] CameraTilt CameraTiltAt(const SkyAfterLimit& after, float gone) noexcept;
+
 } // namespace object_fps_pvp::present
