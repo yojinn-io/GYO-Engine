@@ -187,6 +187,7 @@ TEST_CASE("PvP characters: what a character file of the players' kind and of ano
         // A corpse that can be searched has a name, whichever slots it has, written as an item's.
         {false, {{"corpse_slots", "6"}}, "missing member corpse_name"},
         {true, {{"equipment_slots", R"([{"name": "maw", "kind": "weapon"}])"}}, "missing member corpse_name"},
+        {false, {{"equipment_slots", R"([{"name": "maw", "kind": "weapon"}])"}}, "missing member corpse_name"},
         {false, {{"corpse_name", R"({"line": "character.beast.corpse_name"})"}}, "missing member text in corpse_name"},
         {false, {{"corpse_name", R"({"line": "character.beast.corpse_name", "text": ""})"}}, "corpse_name.text"},
         {false, {{"corpse_name", R"({"line": "character.beast.corpse_name", "text": ")" + std::string(129, 't') + "\"}"}}, "corpse_name.text"},
