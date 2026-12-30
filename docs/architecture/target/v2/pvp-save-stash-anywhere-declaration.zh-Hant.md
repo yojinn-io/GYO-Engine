@@ -256,8 +256,14 @@
 | `[mc-shop-carried-stage]`（`ClientTests.cpp:12667`） | 收身上的圖，商人不給 | 會給了，同上 | 檔案不變這一半留著 | K16 |
 | `[sv-solo-refused-moved]`、`[sv-solo-refused-once]`（`ClientTests.cpp:4275`） | 進場時放不下的東西進倉庫一次 | 進場當下不寫檔 | 改成檔案在撤離前一個位元都不變，撤離後各在一處 | 同一條 |
 | `[sv-solo-stash-retried]`（`ClientTests.cpp:4323`） | 進場時寫不進去，撤離時再補 | **整條刪掉**：進場不寫，就沒有這種失敗；提示那句也跟著刪 | 無 | 「離開後還在身上」由上一列守 |
-| `[pvp-use-wire]` 的版本（`HandInTests.cpp:2190`） | 編碼變了要改號 | 無 | 請求 3 → 4；回答 1 → 2 新加一條 | 同一條 |
-| `[pvp-i4m-wire-unknown]`（`HandInTests.cpp:2215`） | 不認得的種類要拒絕 | 無 | 不認得的號碼往後移三個 | 同一條 |
+| `[pvp-use-wire]` 的版本（`HandInTests.cpp:2190`） | 編碼變了要改號 | 無 | 請求 3 → 4；回答 1 → 2 新加一條；標籤改成 `[pvp-stash-wire]`，兩個版本在同一個 CHECK | 同一條 |
+| `[pvp-i4m-wire-unknown]`（`HandInTests.cpp:2215`） | 不認得的種類要拒絕 | 無 | 不認得的號碼往後移三個，仍寫字面值 | 同一條 |
+| `[pvp-act-table]`、`[pvp-act-table-fists]`（`PlayerActionTests.cpp`） | 每種場地上哪個動作准、理由是什麼 | 「不是穿著存檔的場地，動作都准」多一個例外：沒帶東西進場的場地不准存取倉庫 | 多驗存取倉庫這個動作，其他動作不變 | `[pvp-stash-rules]`（`OutsideRequestTests.cpp`） |
+| `[pvp-act-always-worn]`（`PlayerActionTests.cpp`） | 存檔穿著的東西不能動 | 無 | 多驗存取倉庫 | 同一條 |
+| `[pvp-i4m-ask-user]` 那一條（`ItemRequestTests.cpp`） | 請求照連線的人找角色 | 請求要帶現在這張圖的號碼才會執行（第 3.2 節） | 別張圖的請求不執行、做過的回原本的答案 | `[pvp-stash-next-leg]`、`[pvp-i4m-resend]` |
+| `[pvp-i4u-refusal-line]`（`InventoryScreenTests.cpp`） | 每種拒絕都有一句話 | 無 | 17 種 → 19 種 | 同一條 |
+
+`[pvp-use-wire]` 以下六列屬於 4(a)，前面四列屬於 4(b)。4(a) 的六列已照實際改動檢證過（2026-12-31），後四列是檢證時補上的。
 
 出貨安全屋的倉庫、商人、`StashTests`、`MerchantTests` 都不改，到第 5 個 PR 才動。靠讀程式列的，可能有漏，以測試為準。
 
