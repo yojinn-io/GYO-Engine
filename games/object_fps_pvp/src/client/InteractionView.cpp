@@ -6,6 +6,7 @@
 #include "object_fps_pvp/present/DoorPicture.hpp"
 #include "object_fps_pvp/world/Doors.hpp"
 #include "object_fps_pvp/world/Interaction.hpp"
+#include "object_fps_pvp/world/OnOff.hpp"
 
 #include "engine/base/Result.hpp"
 #include "engine/net/Replication.hpp"
@@ -80,7 +81,7 @@ K::SystemResult ShowDoors(K::Res<WT::RealTime> real, K::ResMut<ClientDoors> door
     const double seconds = static_cast<double>(real->delta) / 1e9;
     const auto byte = [](const float v) { return static_cast<std::uint8_t>(std::lround(std::clamp(v, 0.0F, 1.0F) * 255.0F)); };
     for (auto& [id, door] : shown.doors) {
-        if (door.state) door.turned = present::SwingToward(door.turned, door.state->open != 0, seconds, shown.settings);
+        if (door.state) door.turned = present::SwingToward(door.turned, door.state->on != 0, seconds, shown.settings);
         const T::Transform pose{door.shape.hinge, PW::DoorTurn(door.shape, door.turned)};
         if (door.picture == 0) {
             const GYO::Engine::Physics3d::Cuboid leaf = PW::DoorLeaf(door.shape);
@@ -129,7 +130,7 @@ std::vector<DoorSnapshot> DoorsOf(K::World& world) {
         DoorSnapshot door;
         door.id = id;
         door.shape = *world.Get<PW::DoorShape>(id);
-        if (const PW::DoorState* state = world.Get<PW::DoorState>(id)) door.state = *state;
+        if (const PW::OnOffState* state = world.Get<PW::OnOffState>(id)) door.state = *state;
         doors.push_back(door);
     }
     std::sort(doors.begin(), doors.end(), [](const DoorSnapshot& a, const DoorSnapshot& b) { return a.id < b.id; });
@@ -145,11 +146,11 @@ std::optional<ActionFace> DoorFace(K::World& world, const K::EntityId id, const 
     if (FindComponent<PW::DoorShape>(world, id) == nullptr) return std::nullopt;
     ActionFace face;
     // A World with net is told by the Match what it is not sending (net's NotReceiving); one without (Solo) has it all.
-    const PW::DoorState* state = FindComponent<PW::DoorState>(world, id);
+    const PW::OnOffState* state = FindComponent<PW::OnOffState>(world, id);
     if (state != nullptr && FindComponent<N::NotReceiving>(world, id) == nullptr) {
-        const bool open = state->open != 0;
+        const bool open = state->on != 0;
         // Asked to stand as it does, it does nothing.
-        if (PW::OpenAfter(static_cast<PW::DoorAction>(action), open) != open) face.line = open ? present::UiLine::DoorClose : present::UiLine::DoorOpen;
+        if (PW::OnAfter(action, open).value_or(open) != open) face.line = open ? present::UiLine::DoorClose : present::UiLine::DoorOpen;
     }
     return face;
 }
@@ -173,9 +174,9 @@ void ApplyDoors(K::World& world, const WorldSnapshot& snapshot, std::vector<Plac
         // No state in this picture (the Match hides the door): the last one stays, the picture stands.
         if (!door.state) continue;
         if (fresh || !shown.state) {
-            shown.turned = door.state->open != 0 ? 1.0F : 0.0F;
-        } else if (door.state->open != shown.state->open) {
-            const bool open = door.state->open != 0;
+            shown.turned = door.state->on != 0 ? 1.0F : 0.0F;
+        } else if (door.state->on != shown.state->on) {
+            const bool open = door.state->on != 0;
             cues.emplace_back(open ? present::SoundCue::DoorOpen : present::SoundCue::DoorClose, PW::DoorPose(door.shape, open).translation);
         }
         shown.state = door.state;
