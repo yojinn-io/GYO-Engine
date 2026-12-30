@@ -998,11 +998,13 @@ TEST_CASE("world: scene bindings: what the editor connects, as its contract's ex
         REQUIRE(writer.Finish().has_value());
         return all;
     };
+    const auto things = root.Find("objects")->AsArray().value();
+    const auto cases = root.Find("cases")->AsArray().value();
     // The scene of one example: every object there still is, with its links. starts: how door 2 starts.
     const auto wrongWith = [&](const Json::ObjectView& one, const std::string& starts) {
         const auto links = one.Find("links")->AsObject().value();
         std::string objects;
-        for (const auto value : root.Find("objects")->AsArray().value()) {
+        for (const auto value : things) {
             const std::uint64_t id = *value.AsObject().value().Find("id")->AsUint64();
             if (text(*one.Find("does")).find("[\"remove\"," + std::to_string(id) + "]") != std::string::npos) continue;
             std::string object = text(value);
@@ -1016,7 +1018,7 @@ TEST_CASE("world: scene bindings: what the editor connects, as its contract's ex
     };
     int tried = 0;
     bool isStartSaid = false;
-    for (const auto value : root.Find("cases")->AsArray().value()) {
+    for (const auto value : cases) {
         const auto one = value.AsObject().value();
         const std::string name(one.Find("name")->AsString().value());
         const auto wrong = wrongWith(one, "false");

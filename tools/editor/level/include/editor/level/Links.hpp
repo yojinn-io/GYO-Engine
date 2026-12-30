@@ -28,13 +28,13 @@ struct LinkAct final {
 struct Link final {
     std::uint64_t from = 0; // the object it is written in
     std::uint64_t to = 0;   // not always there
-    std::optional<LinkAct> act; // none: the same state
+    std::optional<LinkAct> act{}; // none: the same state
     std::size_t place = 0;      // of the act among those of its event
 
     // The member that says it, as the game names it in a problem: "state", "on.turned_on[0]".
     [[nodiscard]] std::string At() const;
-    // A thing's own: it is not between two.
-    [[nodiscard]] bool IsOwn() const noexcept { return from == to; }
+    // What a thing does itself when something happens to it. One that has its own state is not that, but a broken link.
+    [[nodiscard]] bool IsOwn() const noexcept { return act && from == to; }
     bool operator==(const Link&) const = default;
 };
 
@@ -42,16 +42,29 @@ struct Link final {
 [[nodiscard]] std::vector<Link> LinksOf(const Scene& scene);
 // Whether an object's links are written as the format has them. Those that are not stay as they are.
 [[nodiscard]] bool CanRead(const SceneObject& object);
-// All that are in the same state as the one, itself among them, in the objects' order.
-[[nodiscard]] std::vector<std::uint64_t> GroupOf(const Scene& scene, std::uint64_t id);
+// All that are in the same state as the one, itself among them, in the objects' order. Only what is on or off has one: a
+// link to anything else is to nobody, as is one to a thing that is not there.
+[[nodiscard]] std::vector<std::uint64_t> GroupOf(const Description& description, const Scene& scene, std::uint64_t id);
+
+// Why two things are not connected, or not in the way that was asked for.
+enum class NoLink : std::uint8_t {
+    Itself = 1,
+    NoEvent,     // nothing happens to the first
+    NoAction,    // the second does nothing
+    Unreadable,  // the links of one of them, or of one in the same state, are not written as the format has them
+    NotOnOff,    // one of them has no state
+    SameAlready,
+    NoSuchName,  // of an event or an action
+    NeedsUse,    // it follows from being used only
+    OneIsEnough, // being used asks for one action already that needs someone
+    ThereAlready,
+};
 
 // What a new link from one thing to another can be.
 struct LinkOffer final {
-    enum class Nothing : std::uint8_t { Itself = 1, Unreadable, SameAlready, NoEvent, NoAction };
-
     bool same = false;
-    std::vector<LinkAct> acts; // in the description's order
-    std::optional<Nothing> why; // nothing is offered
+    std::vector<LinkAct> acts{}; // in the description's order
+    std::optional<NoLink> why{}; // nothing is offered
 
     [[nodiscard]] bool Any() const noexcept { return same || !acts.empty(); }
 };
@@ -63,10 +76,15 @@ struct LinkNote final {
     std::size_t gone = 0;
     // The one whose state the others have, where the new link is not simply between the two that were connected.
     std::optional<std::uint64_t> joins;
-    // Used, the thing no longer does what it does when nothing is written.
-    bool usualGone = false;
-    // Used, these do that again.
-    std::vector<std::uint64_t> usualBack;
+    // What a used thing does when nothing is written.
+    struct Usual final {
+        std::uint64_t of = 0;
+        std::string action;
+        bool operator==(const Usual&) const = default;
+    };
+    // It no longer does that, and these do it again.
+    std::optional<Usual> usualGone;
+    std::vector<Usual> usualBack;
 };
 struct Linked final {
     Scene scene;
@@ -76,7 +94,7 @@ struct Linked final {
 // act: none for the same state. CannotConnect for what is not offered.
 [[nodiscard]] Result<Linked> Connected(const Description& description, const Scene& scene, std::uint64_t from, std::uint64_t to,
                                        const std::optional<LinkAct>& act);
-// at: Link::At. Unknown when there is no such link.
+// at: Link::At. Unknown when there is no such link, CannotConnect when those of the thing cannot be read.
 [[nodiscard]] Result<Linked> Disconnected(const Description& description, const Scene& scene, std::uint64_t from, std::string_view at);
 // Without the thing and every link of it.
 [[nodiscard]] Linked Without(const Description& description, const Scene& scene, std::uint64_t id);

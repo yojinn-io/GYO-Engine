@@ -369,6 +369,9 @@ private:
             if (!members) return Base::Err(Invalid("not an object", where));
             One one;
             if (auto read = Text(*members, "name", where, one.name); !read) return read;
+            // '.' and [ ] are how a member inside another is said.
+            if (one.name.find_first_of(".[]") != std::string::npos) return Base::Err(Invalid("not a name a scene can say", where));
+            if (std::ranges::find(into, one.name, &One::name) != into.end()) return Base::Err(Invalid("a name is written twice", where));
             auto label = Label(*members, "label", where, true);
             if (!label) return Base::Err(std::move(label).error());
             one.label = std::move(*label);

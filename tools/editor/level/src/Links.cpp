@@ -101,13 +101,19 @@ const KindAction* UsualOf(const Kind& kind) {
     return isUsed && !kind.actions.empty() ? &kind.actions.front() : nullptr;
 }
 
-// Whose state each has, where that one is there and another.
+bool IsOnOff(const Description& description, const Scene& scene, const std::uint64_t id) {
+    const Kind* kind = KindOf(description, scene, id);
+    return kind != nullptr && kind->onOff;
+}
+
+// Whose state each has, where both have one and are not the same thing.
 using Followed = std::map<std::uint64_t, std::uint64_t>;
-Followed FollowedIn(const Scene& scene) {
+Followed FollowedIn(const Description& description, const Scene& scene) {
     Followed followed;
     for (const auto& object : scene.objects) {
+        const std::uint64_t id = object->Id();
         const auto of = ReadLinks(*object).of;
-        if (of && *of != object->Id() && scene.Find(*of)) followed.emplace(object->Id(), *of);
+        if (of && *of != id && IsOnOff(description, scene, id) && IsOnOff(description, scene, *of)) followed.emplace(id, *of);
     }
     return followed;
 }
@@ -151,7 +157,9 @@ public:
     void Follow(const std::uint64_t id, const std::uint64_t of) {
         if (ReadLinks(*Now().Find(id)).of != of) Write(id, kState, "{\"of\":" + std::to_string(of) + "}");
     }
-    void TakeOutState(const std::uint64_t id) { Write(id, kState, std::nullopt); }
+    void TakeOutState(const std::uint64_t id) {
+        if (Now().Find(id)->Root().AsObject()->Find(kState)) Write(id, kState, std::nullopt);
+    }
 
     void Add(const std::uint64_t id, const std::string_view event, const std::uint64_t target, const std::string_view action) {
         const Written written = ReadLinks(*Now().Find(id));
@@ -182,7 +190,7 @@ public:
         const KindAction* usual = event == kUsedEvent && kind != nullptr ? UsualOf(*kind) : nullptr;
         const bool isUsual = usual != nullptr && acts.size() == 1 && acts.front().IsOwn() && acts.front().act->action == usual->name;
         if (!acts.empty() && !isUsual) return;
-        if (acts.empty() && usual != nullptr) Note().usualBack.push_back(id);
+        if (acts.empty() && usual != nullptr) Note().usualBack.push_back({id, usual->name});
         Write(id, EventMember(event), std::nullopt);
         if (ReadLinks(*Now().Find(id)).events.empty()) Write(id, kOn, std::nullopt);
     }
@@ -207,28 +215,9 @@ private:
     Linked linked_;
 };
 
-// All that were in the state of either are in that of one of them, whatever way they were written.
-void MakeSame(const Description& description, Changing& changing, const std::uint64_t from, const std::uint64_t to) {
-    const Followed followed = FollowedIn(changing.Now());
-    std::vector<std::uint64_t> all = GroupOf(changing.Now(), from);
-    const std::vector<std::uint64_t> others = GroupOf(changing.Now(), to);
-    const bool isJoining = all.size() > 1 || others.size() > 1;
-    std::uint64_t first = to;
-    if (all.size() > 1 && others.size() > 1) {
-        first = EndOf(followed, to);
-    } else if (isJoining) {
-        // One comes to a group. Between only two there is one link, which is the same from either end: then the end that
-        // was pulled at can be the one the others follow, and the new link is where it was drawn.
-        const std::uint64_t end = all.size() > 1 ? from : to;
-        first = std::max(all.size(), others.size()) == 2 ? end : EndOf(followed, end);
-    }
-    if ((all.size() > 1 && others.size() > 1) || (first != from && first != to)) changing.Note().joins = first;
-    all.insert(all.end(), others.begin(), others.end());
-    for (const std::uint64_t id : all) {
-        if (id != first) changing.Follow(id, first);
-        else if (changing.Now().Find(id)->Root().AsObject()->Find(kState)) changing.TakeOutState(id);
-    }
-    const auto isIn = [&](const std::uint64_t id) { return std::ranges::find(all, id) != all.end(); };
+// Of those in the same state, none asks another to be turned over, on or off.
+void TakeOutNeedless(const Description& description, Changing& changing, const std::vector<std::uint64_t>& group) {
+    const auto isIn = [&](const std::uint64_t id) { return std::ranges::find(group, id) != group.end(); };
     std::vector<Link> needless = LinksOf(changing.Now());
     std::erase_if(needless, [&](const Link& link) {
         if (!link.act || link.IsOwn() || !isIn(link.from) || !isIn(link.to)) return true;
@@ -238,13 +227,37 @@ void MakeSame(const Description& description, Changing& changing, const std::uin
     changing.TakeOutAll(needless);
 }
 
+// All that were in the state of either are in that of one of them, whatever way they were written.
+void MakeSame(const Description& description, Changing& changing, const std::uint64_t from, const std::uint64_t to) {
+    const Followed followed = FollowedIn(description, changing.Now());
+    std::vector<std::uint64_t> all = GroupOf(description, changing.Now(), from);
+    const std::vector<std::uint64_t> others = GroupOf(description, changing.Now(), to);
+    const bool areBothGroups = all.size() > 1 && others.size() > 1;
+    std::uint64_t first = to;
+    if (areBothGroups) {
+        first = EndOf(followed, to);
+    } else if (all.size() > 1 || others.size() > 1) {
+        // One comes to a group. Between only two there is one link, which is the same from either end: then the end that
+        // was pulled at can be the one the others follow, and the new link is where it was drawn.
+        const std::uint64_t end = all.size() > 1 ? from : to;
+        first = std::max(all.size(), others.size()) == 2 ? end : EndOf(followed, end);
+    }
+    if (areBothGroups || (first != from && first != to)) changing.Note().joins = first;
+    all.insert(all.end(), others.begin(), others.end());
+    for (const std::uint64_t id : all) {
+        if (id != first) changing.Follow(id, first);
+        else changing.TakeOutState(id);
+    }
+    TakeOutNeedless(description, changing, all);
+}
+
 void MakeAct(const Description& description, Changing& changing, const std::uint64_t from, const std::uint64_t to, const LinkAct& act) {
     const auto object = changing.Now().Find(from);
     const auto events = ReadLinks(*object).events;
     const KindAction* usual = UsualOf(*description.FindKind(object->Kind()));
     if (act.event == kUsedEvent && usual != nullptr && std::ranges::find(events, kUsedEvent) == events.end()) {
         // Written, it takes the place of what the thing does by itself: that is kept, unless only one of the two can be.
-        if (usual->usedOnly && ActionOf(description, changing.Now(), to, act.action)->usedOnly) changing.Note().usualGone = true;
+        if (usual->usedOnly && ActionOf(description, changing.Now(), to, act.action)->usedOnly) changing.Note().usualGone = LinkNote::Usual{from, usual->name};
         else changing.Add(from, act.event, from, usual->name);
     }
     changing.Add(from, act.event, to, act.action);
@@ -254,17 +267,65 @@ Error NoSuch(const std::uint64_t id) {
     return Error::Make(ErrorCode::Unknown, "the map has no such object", std::to_string(id));
 }
 
-const char* Said(const std::optional<LinkOffer::Nothing> why) {
-    if (why) {
-        switch (*why) {
-        case LinkOffer::Nothing::Itself: return "a thing is not connected to itself";
-        case LinkOffer::Nothing::Unreadable: return "its links are not written as the game reads them";
-        case LinkOffer::Nothing::SameAlready: return "they are in the same state already";
-        case LinkOffer::Nothing::NoEvent: return "nothing happens to the first that another could follow";
-        case LinkOffer::Nothing::NoAction: return "there is nothing the second can be asked to do for the first";
-        }
+const char* Said(const NoLink why) {
+    switch (why) {
+    case NoLink::Itself: return "a thing is not connected to itself";
+    case NoLink::NoEvent: return "nothing happens to the first that another could follow";
+    case NoLink::NoAction: return "there is nothing the second can be asked to do";
+    case NoLink::Unreadable: return "the links of one of them, or of one in the same state, are not written as the game reads them";
+    case NoLink::NotOnOff: return "one of them is not on or off";
+    case NoLink::SameAlready: return "they are in the same state already";
+    case NoLink::NoSuchName: return "the first has no such event, or the second no such action";
+    case NoLink::NeedsUse: return "that action can only follow from being used";
+    case NoLink::OneIsEnough: return "used, the first already asks for an action that needs someone";
+    case NoLink::ThereAlready: return "they are connected in this way already";
     }
-    return "they cannot be connected in this way";
+    return "";
+}
+
+// Whatever way is asked for.
+std::optional<NoLink> WhyNever(const Description& description, const Scene& scene, const std::uint64_t from, const std::uint64_t to) {
+    if (from == to) return NoLink::Itself;
+    const Kind* sends = KindOf(description, scene, from);
+    const Kind* does = KindOf(description, scene, to);
+    const bool areOnOff = sends != nullptr && does != nullptr && sends->onOff && does->onOff;
+    if (sends == nullptr || (sends->events.empty() && !areOnOff)) return NoLink::NoEvent;
+    if (does == nullptr || (does->actions.empty() && !areOnOff)) return NoLink::NoAction;
+    if (!CanRead(*scene.Find(from)) || !CanRead(*scene.Find(to))) return NoLink::Unreadable;
+    return std::nullopt;
+}
+
+bool AreSame(const Description& description, const Scene& scene, const std::uint64_t from, const std::uint64_t to) {
+    const Followed followed = FollowedIn(description, scene);
+    return EndOf(followed, from) == EndOf(followed, to);
+}
+
+std::optional<NoLink> WhyNotSame(const Description& description, const Scene& scene, const std::uint64_t from, const std::uint64_t to) {
+    if (!IsOnOff(description, scene, from) || !IsOnOff(description, scene, to)) return NoLink::NotOnOff;
+    if (AreSame(description, scene, from, to)) return NoLink::SameAlready;
+    // All of both groups are written anew.
+    for (const std::uint64_t end : {from, to}) {
+        const auto group = GroupOf(description, scene, end);
+        if (!std::ranges::all_of(group, [&](const std::uint64_t id) { return CanRead(*scene.Find(id)); })) return NoLink::Unreadable;
+    }
+    return std::nullopt;
+}
+
+std::optional<NoLink> WhyNotAct(const Description& description, const Scene& scene, const std::uint64_t from, const std::uint64_t to,
+                                const LinkAct& act) {
+    const Kind& sends = *KindOf(description, scene, from);
+    const KindAction* action = ActionOf(description, scene, to, act.action);
+    if (action == nullptr || std::ranges::find(sends.events, act.event, &KindEvent::name) == sends.events.end()) return NoLink::NoSuchName;
+    if (IsOnOff(*KindOf(description, scene, to), act.action) && AreSame(description, scene, from, to)) return NoLink::SameAlready;
+    const std::vector<Link> acts = ReadLinks(*scene.Find(from)).acts;
+    if (std::ranges::any_of(acts, [&](const Link& one) { return one.to == to && one.act == act; })) return NoLink::ThereAlready;
+    if (!action->usedOnly) return std::nullopt;
+    if (act.event != kUsedEvent) return NoLink::NeedsUse;
+    const bool isTaken = std::ranges::any_of(acts, [&](const Link& one) {
+        const KindAction* other = ActionOf(description, scene, one.to, one.act->action);
+        return one.act->event == kUsedEvent && other != nullptr && other->usedOnly;
+    });
+    return isTaken ? std::optional(NoLink::OneIsEnough) : std::nullopt;
 }
 
 } // namespace
@@ -285,8 +346,8 @@ std::vector<Link> LinksOf(const Scene& scene) {
 
 bool CanRead(const SceneObject& object) { return ReadLinks(object).canRead; }
 
-std::vector<std::uint64_t> GroupOf(const Scene& scene, const std::uint64_t id) {
-    const Followed followed = FollowedIn(scene);
+std::vector<std::uint64_t> GroupOf(const Description& description, const Scene& scene, const std::uint64_t id) {
+    const Followed followed = FollowedIn(description, scene);
     const std::uint64_t end = EndOf(followed, id);
     std::vector<std::uint64_t> group;
     for (const auto& object : scene.objects) {
@@ -296,36 +357,21 @@ std::vector<std::uint64_t> GroupOf(const Scene& scene, const std::uint64_t id) {
 }
 
 LinkOffer OfferOf(const Description& description, const Scene& scene, const std::uint64_t from, const std::uint64_t to) {
-    using Nothing = LinkOffer::Nothing;
-    const auto nothing = [](const Nothing why) { return LinkOffer{.same = false, .acts = {}, .why = why}; };
-    if (from == to) return nothing(Nothing::Itself);
-    const auto first = scene.Find(from);
-    const auto second = scene.Find(to);
-    const Kind* sends = first ? description.FindKind(first->Kind()) : nullptr;
-    const Kind* does = second ? description.FindKind(second->Kind()) : nullptr;
-    if (sends == nullptr || (sends->events.empty() && !sends->onOff)) return nothing(Nothing::NoEvent);
-    if (does == nullptr || (does->actions.empty() && !does->onOff)) return nothing(Nothing::NoAction);
-    const Written written = ReadLinks(*first);
-    if (!written.canRead || !CanRead(*second)) return nothing(Nothing::Unreadable);
-
-    const std::vector<std::uint64_t> group = GroupOf(scene, from);
-    const bool isSame = std::ranges::find(group, to) != group.end();
+    if (const auto never = WhyNever(description, scene, from, to)) return {.why = never};
     LinkOffer offer;
-    offer.same = sends->onOff && does->onOff && !isSame;
-    const bool isTaken = std::ranges::any_of(written.acts, [&](const Link& one) {
-        const KindAction* action = ActionOf(description, scene, one.to, one.act->action);
-        return one.act->event == kUsedEvent && action != nullptr && action->usedOnly;
-    });
-    for (const KindEvent& event : sends->events) {
-        for (const KindAction& action : does->actions) {
-            if (action.usedOnly && (event.name != kUsedEvent || isTaken)) continue;
-            if (isSame && IsOnOff(*does, action.name)) continue;
+    const auto notSame = WhyNotSame(description, scene, from, to);
+    offer.same = !notSame;
+    // Two that are on or off are asked about for that; the others for the first act there could have been.
+    std::optional<NoLink> why = notSame == NoLink::NotOnOff ? std::nullopt : notSame;
+    for (const KindEvent& event : KindOf(description, scene, from)->events) {
+        for (const KindAction& action : KindOf(description, scene, to)->actions) {
             LinkAct act{event.name, action.name};
-            if (std::ranges::any_of(written.acts, [&](const Link& one) { return one.to == to && one.act == act; })) continue;
-            offer.acts.push_back(std::move(act));
+            const auto notThis = WhyNotAct(description, scene, from, to, act);
+            if (!notThis) offer.acts.push_back(std::move(act));
+            else if (!why) why = notThis;
         }
     }
-    if (!offer.Any()) offer.why = isSame ? Nothing::SameAlready : Nothing::NoAction;
+    if (!offer.Any()) offer.why = why;
     return offer;
 }
 
@@ -334,10 +380,9 @@ Result<Linked> Connected(const Description& description, const Scene& scene, con
     for (const std::uint64_t id : {from, to}) {
         if (!scene.Find(id)) return Base::Err(NoSuch(id));
     }
-    const LinkOffer offer = OfferOf(description, scene, from, to);
-    if (act ? std::ranges::find(offer.acts, *act) == offer.acts.end() : !offer.same) {
-        return Base::Err(Error::Make(ErrorCode::CannotConnect, Said(offer.why), std::to_string(from) + " to " + std::to_string(to)));
-    }
+    auto why = WhyNever(description, scene, from, to);
+    if (!why) why = act ? WhyNotAct(description, scene, from, to, *act) : WhyNotSame(description, scene, from, to);
+    if (why) return Base::Err(Error::Make(ErrorCode::CannotConnect, Said(*why), std::to_string(from) + " to " + std::to_string(to)));
     Changing changing(description, scene);
     if (act) MakeAct(description, changing, from, to, *act);
     else MakeSame(description, changing, from, to);
@@ -345,9 +390,15 @@ Result<Linked> Connected(const Description& description, const Scene& scene, con
 }
 
 Result<Linked> Disconnected(const Description& description, const Scene& scene, const std::uint64_t from, const std::string_view at) {
+    const auto object = scene.Find(from);
+    if (!object) return Base::Err(NoSuch(from));
     const std::vector<Link> links = LinksOf(scene);
     const auto link = std::ranges::find_if(links, [&](const Link& one) { return one.from == from && one.At() == at; });
-    if (link == links.end()) return Base::Err(Error::Make(ErrorCode::Unknown, "there is no such link", detail::Join(std::to_string(from), at)));
+    if (link == links.end()) {
+        const std::string where = detail::Join(std::to_string(from), at);
+        if (!CanRead(*object)) return Base::Err(Error::Make(ErrorCode::CannotConnect, "its links are not written as the game reads them", where));
+        return Base::Err(Error::Make(ErrorCode::Unknown, "there is no such link", where));
+    }
     Changing changing(description, scene);
     changing.TakeOut(*link);
     return std::move(changing).Done();
@@ -355,7 +406,7 @@ Result<Linked> Disconnected(const Description& description, const Scene& scene, 
 
 Linked Without(const Description& description, const Scene& scene, const std::uint64_t id) {
     std::vector<Link> links = LinksOf(scene);
-    const auto own = std::ranges::count_if(links, [&](const Link& link) { return link.from == id && !link.IsOwn(); });
+    const auto own = std::ranges::count_if(links, [&](const Link& link) { return link.from == id && link.to != id; });
     std::erase_if(links, [&](const Link& link) { return link.from == id || link.to != id; });
     Scene rest = scene;
     std::erase_if(rest.objects, [&](const auto& object) { return object->Id() == id; });
@@ -373,7 +424,8 @@ Scene WithCopiedLinks(const Description& description, const Scene& scene,
         const Written written = ReadLinks(*scene.Find(original));
         changing.Write(copy, kState, std::nullopt);
         changing.Write(copy, kOn, std::nullopt);
-        if (written.of && copyOf.contains(*written.of)) changing.Follow(copy, copyOf.at(*written.of));
+        // The state of itself is nobody's: the copy need not be wrong in the same way.
+        if (written.of && *written.of != original && copyOf.contains(*written.of)) changing.Follow(copy, copyOf.at(*written.of));
         for (const std::string& event : written.events) {
             const auto isOf = [&](const Link& link) { return link.act->event == event; };
             // Nothing at all is something the original says: used, it does nothing.

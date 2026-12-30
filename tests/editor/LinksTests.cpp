@@ -19,7 +19,6 @@ using namespace editor;
 using namespace editor::level;
 using namespace editor_tests;
 namespace Json = GYO::Engine::Json;
-using Nothing = LinkOffer::Nothing;
 
 namespace {
 
@@ -125,6 +124,8 @@ TEST_CASE("what a kind sends and can be asked is read from the description, and 
     CHECK(refusedAt(R"(, "state": 1)") == "flags.state");
     CHECK(refusedAt(R"(, "events": {})") == "flags.events");
     CHECK(refusedAt(R"(, "events": ["used"])") == "flags.events[0]");
+    CHECK(refusedAt(R"(, "events": [{"name": "a.b", "label": {"ja": "j", "en": "e"}}])") == "flags.events[0]");
+    CHECK(refusedAt(Names("actions", {"b", "a", "a"})) == "flags.actions[2]");
     CHECK(refusedAt(R"(, "actions": [{"label": {"ja": "j", "en": "e"}}])") == "flags.actions[0].name");
     CHECK(refusedAt(R"(, "actions": [{"name": "a", "label": {"ja": "j", "en": "e"}, "used_only": 1}])") == "flags.actions[0].used_only");
 }
@@ -138,31 +139,39 @@ TEST_CASE("what two things can be connected as is what the description says of t
     CHECK_FALSE(offer(1, 5).same);
     CHECK(ActsOf(offer(1, 5)) == std::vector<std::string>{"used raise", "lit raise", "dark raise"});
     CHECK(ActsOf(offer(1, 3)) == std::vector<std::string>{"used ring"}); // someone has to use it
-    CHECK(offer(5, 3).why == Nothing::NoAction);
-    CHECK(offer(1, 6).why == Nothing::NoAction);
-    CHECK(offer(6, 1).why == Nothing::NoEvent);
-    CHECK(offer(7, 1).why == Nothing::NoEvent);
-    CHECK(offer(1, 7).why == Nothing::NoAction);
-    CHECK(offer(1, 1).why == Nothing::Itself);
-    CHECK(offer(8, 1).why == Nothing::Unreadable);
-    CHECK(offer(9, 1).why == Nothing::Unreadable);
-    CHECK(offer(1, 8).why == Nothing::Unreadable);
+    CHECK(offer(5, 3).why == NoLink::NeedsUse);
+    CHECK(offer(1, 6).why == NoLink::NoAction);
+    CHECK(offer(6, 1).why == NoLink::NoEvent);
+    CHECK(offer(7, 1).why == NoLink::NoEvent);
+    CHECK(offer(1, 7).why == NoLink::NoAction);
+    CHECK(offer(1, 1).why == NoLink::Itself);
+    CHECK(offer(8, 1).why == NoLink::Unreadable);
+    CHECK(offer(9, 1).why == NoLink::Unreadable);
+    CHECK(offer(1, 8).why == NoLink::Unreadable);
 
     // One action that needs someone, and what is there already, are not offered again.
     const Scene taken = SceneOf({{1, "lamps", R"("on": {"used": [{"target": 3, "action": "ring"}], "lit": [{"target": 5, "action": "raise"}]})"},
                                  {3, "bells"}, {4, "gongs"}, {5, "gates"}});
-    CHECK(OfferOf(Other(), taken, 1, 4).why == Nothing::NoAction);
+    CHECK(OfferOf(Other(), taken, 1, 4).why == NoLink::OneIsEnough);
+    CHECK(OfferOf(Other(), taken, 1, 3).why == NoLink::ThereAlready);
     CHECK(ActsOf(OfferOf(Other(), taken, 1, 5)) == std::vector<std::string>{"used raise", "dark raise"});
 
     // In the same state, turning over, on and off is nothing one could ask the other, also where no link is between the two.
     const Scene group = SceneOf({{1, "lamps", kOf2}, {2, "lamps"}, {3, "lamps", kOf2}});
     CHECK_FALSE(OfferOf(Other(), group, 1, 3).same);
     CHECK(ActsOf(OfferOf(Other(), group, 1, 3)) == std::vector<std::string>{"used blink", "lit blink", "dark blink"});
-    for (const auto& act : {std::optional<LinkAct>(), std::optional(LinkAct{"lit", "light"})}) {
-        const auto no = Connected(Other(), group, 1, 3, act);
-        REQUIRE_FALSE(no.has_value());
+    // What is said is about what was asked for, also where something else could be.
+    const auto refused = [](const Scene& in, const std::uint64_t from, const std::uint64_t to, const std::optional<LinkAct>& act) {
+        const auto no = Connected(Other(), in, from, to, act);
+        if (no) return std::string("connected");
         CHECK(no.error().code == ErrorCode::CannotConnect);
-    }
+        return no.error().message;
+    };
+    CHECK(refused(group, 1, 3, {}) == "they are in the same state already");
+    CHECK(refused(group, 1, 3, LinkAct{"lit", "light"}) == "they are in the same state already");
+    CHECK(refused(scene, 1, 5, {}) == "one of them is not on or off");
+    CHECK(refused(scene, 1, 5, LinkAct{"litt", "raise"}) == "the first has no such event, or the second no such action");
+    CHECK(refused(scene, 1, 3, LinkAct{"lit", "ring"}) == "that action can only follow from being used");
     CHECK(Connected(Other(), group, 1, 9, {}).error().code == ErrorCode::Unknown);
 }
 
@@ -193,18 +202,32 @@ TEST_CASE("connected as the same, every link there was still is") {
 
 TEST_CASE("a group written by hand as the game does not read it is one all the same, and is put right when it is connected") {
     const Scene chain = SceneOf({{1, "lamps", kOf2}, {2, "lamps", R"("state": {"of": 3})"}, {3, "lamps"}, {4, "lamps"}});
-    CHECK(GroupOf(chain, 1) == std::vector<std::uint64_t>{1, 2, 3});
+    CHECK(GroupOf(Other(), chain, 1) == std::vector<std::uint64_t>{1, 2, 3});
     CHECK(Said(Same(chain, 4, 1).scene) == "1 state>3, 2 state>3, 4 state>3");
     const Scene round = SceneOf({{1, "lamps", kOf2}, {2, "lamps", R"("state": {"of": 1})"}, {3, "lamps", kOf2}, {4, "lamps"}});
-    CHECK(GroupOf(round, 3) == std::vector<std::uint64_t>{1, 2, 3});
+    CHECK(GroupOf(Other(), round, 3) == std::vector<std::uint64_t>{1, 2, 3});
     CHECK(Said(Same(round, 4, 3).scene) == "2 state>1, 3 state>1, 4 state>1");
     // To one that is not there, or to itself, is to nobody: the new link takes its place, at either end.
     for (const std::string broken : {R"("state": {"of": 99})", R"("state": {"of": 1})"}) {
         const Scene scene = SceneOf({{1, "lamps", broken}, {2, "lamps"}});
-        CHECK(GroupOf(scene, 1) == std::vector<std::uint64_t>{1});
+        CHECK(GroupOf(Other(), scene, 1) == std::vector<std::uint64_t>{1});
         CHECK(Said(Same(scene, 1, 2).scene) == "1 state>2");
         CHECK(Said(Same(scene, 2, 1).scene) == "2 state>1");
         CHECK(Said(Cut(scene, 1, "state").scene).empty());
+    }
+    // One that has no state is as one that is not there, and is given none.
+    const Scene gate = SceneOf({{1, "lamps", R"("state": {"of": 5})"}, {2, "lamps"}, {5, "gates"}});
+    CHECK(GroupOf(Other(), gate, 1) == std::vector<std::uint64_t>{1});
+    const Linked linked = Same(gate, 1, 2);
+    CHECK(Said(linked.scene) == "1 state>2");
+    CHECK(linked.scene.Find(5) == gate.Find(5));
+    // What cannot be read stays as it is, also where it is not one of the two but would be written.
+    const Scene unread = SceneOf({{1, "lamps", kOf2}, {2, "lamps", R"("state": {"of": "9"})"}, {3, "lamps"}});
+    for (const auto& [from, to] : {std::pair{1, 3}, std::pair{3, 1}}) {
+        const auto one = static_cast<std::uint64_t>(from);
+        const auto other = static_cast<std::uint64_t>(to);
+        CHECK_FALSE(OfferOf(Other(), unread, one, other).same);
+        CHECK(Connected(Other(), unread, one, other, {}).error().code == ErrorCode::CannotConnect);
     }
 }
 
@@ -227,7 +250,8 @@ TEST_CASE("used, a thing goes on doing what it did, unless what is new takes its
     // Its own and the new one.
     Linked linked = When(scene, 3, "used", 5, "raise");
     CHECK(Said(linked.scene) == "3 used[0]>3 ring, 3 used[1]>5 raise");
-    CHECK_FALSE(linked.note.usualGone);
+    for (const std::uint64_t other : {1, 2, 4, 5}) CHECK(linked.scene.Find(other) == scene.Find(other));
+    CHECK_FALSE(linked.note.usualGone.has_value());
     // The new one gone again, it is as it was before.
     linked = Cut(linked.scene, 3, "on.used[1]");
     CHECK(linked.scene.Find(3)->Text() == R"({"id":3,"set":"bells","data":{}})");
@@ -235,10 +259,10 @@ TEST_CASE("used, a thing goes on doing what it did, unless what is new takes its
     // Only one can need someone.
     linked = When(scene, 3, "used", 4, "strike");
     CHECK(Said(linked.scene) == "3 used[0]>4 strike");
-    CHECK(linked.note.usualGone);
+    CHECK(linked.note.usualGone == LinkNote::Usual{3, "ring"});
     linked = Cut(linked.scene, 3, "on.used[0]");
     CHECK(Said(linked.scene).empty());
-    CHECK(linked.note.usualBack == std::vector<std::uint64_t>{3});
+    CHECK(linked.note.usualBack == std::vector<LinkNote::Usual>{{3, "ring"}});
     // Another event has nothing of its own.
     CHECK(Said(When(scene, 1, "lit", 5, "raise").scene) == "1 lit[0]>5 raise");
     CHECK(Said(When(scene, 5, "raised", 1, "light").scene) == "5 raised[0]>1 light");
@@ -249,7 +273,7 @@ TEST_CASE("used, a thing goes on doing what it did, unless what is new takes its
     CHECK(CanRead(*still.Find(1)));
     linked = When(still, 1, "used", 5, "raise");
     CHECK(Said(linked.scene) == "1 used[0]>5 raise");
-    CHECK_FALSE(linked.note.usualGone);
+    CHECK_FALSE(linked.note.usualGone.has_value());
     // The thing's own taken out, the rest stays.
     const Scene both = When(scene, 3, "used", 5, "raise").scene;
     CHECK(Said(Cut(both, 3, "on.used[0]").scene) == "3 used[0]>5 raise");
@@ -269,6 +293,7 @@ TEST_CASE("one link is taken out by what the game calls it, and the others stay 
         CHECK(Disconnected(Other(), scene, 1, at).error().code == ErrorCode::Unknown);
     }
     CHECK(Disconnected(Other(), scene, 2, "state").error().code == ErrorCode::Unknown);
+    CHECK(Disconnected(Other(), scene, 9, "state").error().code == ErrorCode::Unknown);
 }
 
 TEST_CASE("a thing goes with every link of it, and the rest are left to themselves") {
@@ -279,7 +304,7 @@ TEST_CASE("a thing goes with every link of it, and the rest are left to themselv
     const Linked rest = Without(Other(), scene, 2);
     CHECK(Said(rest.scene) == "5 raised[0]>1 light");
     CHECK(rest.note.gone == 5); // its own to itself is not one between two
-    CHECK(rest.note.usualBack == std::vector<std::uint64_t>{4});
+    CHECK(rest.note.usualBack == std::vector<LinkNote::Usual>{{4, "strike"}});
     CHECK(rest.scene.Find(2) == nullptr);
     CHECK(rest.scene.Find(6) == scene.Find(6));
     CHECK(Without(Other(), rest.scene, 1).note.gone == 1);
@@ -304,6 +329,8 @@ TEST_CASE("copied together they are connected as the originals are, and to nothi
     CHECK(Said(copied({{1, 11}})) == "11 lit[0]>11 put_out");
     CHECK(Said(copied({{3, 13}})).empty()); // rings as any bell does
     CHECK(Said(copied({{6, 16}})).empty());
+    const Scene own = SceneOf({{1, "lamps", R"("state": {"of": 1})"}, {11, "lamps"}});
+    CHECK(Said(WithCopiedLinks(Other(), own, Pairs{{1, 11}})) == "1 state>1"); // it was to nobody
     // A second time gives the same.
     const Scene once = WithCopiedLinks(Other(), scene, Pairs{{1, 11}});
     CHECK(Said(WithCopiedLinks(Other(), once, Pairs{{1, 11}, {2, 12}})) == Said(WithCopiedLinks(Other(), scene, Pairs{{1, 11}, {2, 12}})));
@@ -353,15 +380,23 @@ TEST_CASE("the links the editor makes are those of the contract's examples, whic
     const Description description = Need(ParseDescription(ReadFile(GYO_EDITOR_GAME_DESCRIPTION)));
     const auto document = Need(Json::Parse(ReadFile(kContract / "links.json")));
     const auto root = *document.Root().AsObject();
-    Scene empty;
-    for (const Json::Value object : *root.Find("objects")->AsArray()) empty.objects.push_back(Need(SceneObject::Read(detail::TextOf(object), "")));
+    const auto objects = *root.Find("objects")->AsArray();
+    const auto cases = *root.Find("cases")->AsArray();
     int tried = 0;
-    for (const Json::Value value : *root.Find("cases")->AsArray()) {
+    for (const Json::Value value : cases) {
         const auto one = *value.AsObject();
         const std::string name(*one.Find("name")->AsString());
         CAPTURE(name);
-        Scene scene = empty;
-        for (const Json::Value step : *one.Find("does")->AsArray()) scene = Did(description, scene, *step.AsArray());
+        Scene scene;
+        const auto had = one.Find("had"); // links written by hand before
+        for (const Json::Value object : objects) {
+            std::string text = detail::TextOf(object);
+            const auto its = had ? had->AsObject()->Find(std::to_string(*object.AsObject()->Find("id")->AsUint64())) : std::nullopt;
+            if (its) text = text.substr(0, text.size() - 1) + "," + detail::TextOf(*its).substr(1);
+            scene.objects.push_back(Need(SceneObject::Read(std::move(text), "")));
+        }
+        const auto steps = *one.Find("does")->AsArray();
+        for (const Json::Value step : steps) scene = Did(description, scene, *step.AsArray());
         CHECK(LinksText(scene) == detail::TextOf(*one.Find("links")));
         ++tried;
     }
@@ -413,7 +448,8 @@ TEST_CASE("the command line connects, takes a link out, and says what went with 
         {"id": 801, "set": "chests", "data": {"at": [2, 1, 3], "yaw": 0, "size": [1, 0.6, 0.6], "color": [1, 1, 1], "slots": 12, "table": "crate"}},
         {"id": 301, "set": "merchants", "data": {"at": [2, 1, 5], "yaw": 0, "size": [1, 0.6, 0.6], "color": [1, 1, 1], "merchant": "outfitter"}},
         {"id": 1, "set": "doors", "data": {"hinge": [2, 1, 9], "yaw": 0, "width": 1, "height": 2.1, "thickness": 0.1, "swing": 1, "open": false, "color": [1, 1, 1]}},
-        {"id": 2, "set": "doors", "data": {"hinge": [4, 1, 9], "yaw": 0, "width": 1, "height": 2.1, "thickness": 0.1, "swing": 1, "open": false, "color": [1, 1, 1]}}]})");
+        {"id": 2, "set": "doors", "data": {"hinge": [4, 1, 9], "yaw": 0, "width": 1, "height": 2.1, "thickness": 0.1, "swing": 1, "open": false, "color": [1, 1, 1]}},
+        {"id": 802, "set": "chests", "data": {"at": [2, 1, 12], "yaw": 0, "size": [1, 0.6, 0.6], "color": [1, 1, 1], "slots": 12, "table": "crate"}, "on": ["open"]}]})");
     std::string said;
     // Without a build of the game what is changed is a draft (5).
     const auto run = [&](const std::string& operation, const std::vector<std::string>& more) {
@@ -427,8 +463,23 @@ TEST_CASE("the command line connects, takes a link out, and says what went with 
     const auto says = [&](const std::string& text) { return said.find(text) != std::string::npos; };
     CHECK(run("level.connect", {"1", "2"}) == 5);
     CHECK(says("connected 1 to 2\n"));
+    const auto all = [&] {
+        std::string things;
+        for (const std::string id : {"1", "2", "301", "801", "802"}) {
+            CHECK(run("level.get", {id}) == 0);
+            things += said;
+        }
+        return things;
+    };
+    // Refused, nothing is another than before.
+    const std::string before = all();
     CHECK(run("level.connect", {"1", "2"}) == 4);
     CHECK(says("they are in the same state already"));
+    CHECK(run("level.connect", {"802", "1", "--event", "used", "--action", "open"}) == 4);
+    CHECK(says("are not written as the game reads them"));
+    CHECK(run("level.disconnect", {"802", "on.used[0]"}) == 4);
+    CHECK(says("are not written as the game reads them"));
+    CHECK(all() == before);
     CHECK(run("level.connect", {"801", "301", "--event", "used", "--action", "talk"}) == 5);
     CHECK(says("connected 801 to 301\nused, 801 no longer does search\n"));
     CHECK(run("level.connect", {"801", "1", "--event", "used"}) == 4);
@@ -440,7 +491,7 @@ TEST_CASE("the command line connects, takes a link out, and says what went with 
     CHECK(run("level.disconnect", {"801", "on.used[0]"}) == 5);
     CHECK(says("disconnected 801 on.used[0]\nused, 801 does search again\n"));
     CHECK(run("level.remove", {"2"}) == 5);
-    CHECK(says("removed 2\n1 links went\n"));
+    CHECK(says("removed 2\nlinks that went: 1\n"));
     CHECK(run("level.get", {"1"}) == 0);
     CHECK_FALSE(says("state"));
 }
