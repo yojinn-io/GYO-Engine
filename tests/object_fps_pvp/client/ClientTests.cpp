@@ -19822,16 +19822,20 @@ TEST_CASE("client: time up: the sky's end shakes the camera alone: what the play
     const auto gone = [&] { return setup.Client().Resource<PC::TimeUp>()->gone; };
     float furthest = 0.0F;
     float furthestSent = 0.0F;
+    float furthestGone = 0.0F;
     while (gone() < 0.5F) {
         setup.Frame();
         const float off = GYO::Engine::Math::Length(Forward(setup) - view);
         furthest = std::max(furthest, off);
         const auto now = sent();
+        // The Match has moved on: the player is out of the World, and the camera shakes where it was.
+        if (!now) furthestGone = std::max(furthestGone, off);
         if (!now) continue;
         furthestSent = std::max(furthestSent, off);
         CHECK_MESSAGE(now == aim, "[pvp-time-up-shake] what is sent, at " << gone());
     }
     REQUIRE_MESSAGE(furthestSent > 0.0087F, "the premise: the camera is off by " << furthestSent << " while there is something sent");
+    CHECK_MESSAGE(furthestGone > 0.0087F, "[pvp-time-up-shake] the camera once the player is gone, by " << furthestGone);
     // Radians, near enough: more than half of the two degrees, and no more than they are.
     CHECK_MESSAGE((furthest > 0.0175F && furthest < 0.035F), "[pvp-time-up-shake] the camera, by " << furthest);
     const auto stands = camera();
