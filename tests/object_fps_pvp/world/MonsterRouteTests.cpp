@@ -219,7 +219,7 @@ TEST_CASE("world: ways: it goes round a door, shut or open") {
         CAPTURE(open);
         ShippedMatch match(kFarCorner);
         const K::EntityId monster = match.Out();
-        match.World().GetMut<PW::DoorState>(PW::SceneEntity(1))->open = open;
+        SetOnOff(match.World(), PW::SceneEntity(1), open);
         match.World().GetMut<PW::MonsterBody>(monster)->feet = {14.5F, 0.0F, 6.0F};
         match.Put({0.5F, 0.0F, 19.5F});
         const Math::Vec3 through{14.5F, 0.0F, 2.0F};

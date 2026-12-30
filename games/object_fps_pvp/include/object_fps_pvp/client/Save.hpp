@@ -28,6 +28,7 @@
 // quests: the quests accepted, in that order, and whether each is done; written, and the version then at least 3, only when there
 // are any (an earlier version with quests is not one). An id the game has no quest of is kept as it is.
 
+#include "object_fps_pvp/present/UiLines.hpp"
 #include "object_fps_pvp/world/Carried.hpp"
 #include "object_fps_pvp/world/CarriedWire.hpp"
 
@@ -214,7 +215,7 @@ void AbandonLastMatch(PlayerSave& save);
 [[nodiscard]] GYO::Engine::Base::Result<PlayerSave, SaveFailure> AbandonLastMatchInSave(const std::string& path);
 
 // The player's words for a failure.
-[[nodiscard]] std::string SaveText(const SaveFailure& failure);
+[[nodiscard]] std::string SaveText(const present::UiLines& lines, const SaveFailure& failure);
 
 // A write of the save that failed, in the game's log: what was being written and why it failed.
 void LogSaveFailure(std::string_view what, const SaveFailure& failure);

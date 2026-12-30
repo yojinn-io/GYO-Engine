@@ -271,7 +271,7 @@ TEST_CASE("world: navigation: the bake's settings say the arena's floor and ever
         // A door takes room where it stands shut and where it stands open.
         for (const std::uint8_t open : {std::uint8_t{0}, std::uint8_t{1}}) {
             for (const K::EntityId id : match.World().Entities()) {
-                if (auto* door = match.World().GetMut<PW::DoorState>(id)) door->open = open;
+                if (match.World().Get<PW::DoorShape>(id) != nullptr) SetOnOff(match.World(), id, open);
             }
             match.Run(2);
             for (const auto& standing : Standing(match.World())) {
@@ -289,7 +289,7 @@ TEST_CASE("world: navigation: the bake's settings say the arena's floor and ever
         }
         CHECK_FALSE(poses.empty());
         for (const auto& [id, stood] : poses) {
-            if (match.World().Get<PW::DoorState>(id) == nullptr) continue;
+            if (match.World().Get<PW::DoorShape>(id) == nullptr) continue;
             REQUIRE(stood.size() == 2U);
             CHECK_MESSAGE(!(Holds(stood[0], stood[1]) && Holds(stood[1], stood[0])), "the door was asked for both ways it stands");
         }

@@ -212,7 +212,7 @@ TEST_CASE("world: pickups: an item beyond its reach, or behind a collider, is no
 
 TEST_CASE("world: interaction: a target's own reach decides; without one the rules'; the first collider met decides") {
     constexpr K::EntityId door = PW::SceneEntity(1);
-    const auto open = [](PickupMatch& match) { return match.World().Get<PW::DoorState>(door)->open != 0; };
+    const auto open = [](PickupMatch& match) { return match.World().Get<PW::OnOffState>(door)->on != 0; };
     SUBCASE("a door with a reach beyond the rules' turns from farther") {
         PickupMatch match;
         match.World().Insert(door, PW::InteractionReach{2.0F});
@@ -750,12 +750,12 @@ TEST_CASE("world: pickups: a Match and a Client: one E over the net acts once, t
     PW::PlayerInput look;
     look.present = 1;
     session.Frames(10, {look});
-    REQUIRE(session.Match().Get<PW::DoorState>(door)->open == 0);
+    REQUIRE(session.Match().Get<PW::OnOffState>(door)->on == 0);
     PW::PlayerInput press = look;
     press.Press(PW::kPressInteract, true);
     session.Frame({press});
     session.Frames(40, {look});
-    CHECK_MESSAGE(session.Match().Get<PW::DoorState>(door)->open == 1, "[pu-input-replay] one E turns the door once (twice would shut it)");
+    CHECK_MESSAGE(session.Match().Get<PW::OnOffState>(door)->on == 1, "[pu-input-replay] one E turns the door once (twice would shut it)");
     std::uint64_t duplicates = 0;
     for (const K::EntityId id : session.Match().Keys<N::PeerInput<PW::PlayerInput>>()) {
         duplicates += session.Match().Get<N::PeerInput<PW::PlayerInput>>(id)->counts.duplicates;
