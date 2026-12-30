@@ -21664,7 +21664,7 @@ TEST_CASE("client: stash requests: each is sent once and answered once; as the W
         sent = requests.TakeToSend(7);
         REQUIRE(sent.size() == 1);
         CHECK_MESSAGE((sent.front().request == out && sent.front().world == 5), "[pvp-stash-reconnect] asked again as it was");
-        requests.Answer({{.request = out + 100}, {.request = out, .back = {{"c", "", 0, 1}}}, {.request = out, .back = {{"d", "", 0, 1}}}});
+        requests.Answer({{.request = out + 100, .refused = {}}, {.request = out, .refused = {}, .back = {{"c", "", 0, 1}}}, {.request = out, .refused = {}, .back = {{"d", "", 0, 1}}}});
         const std::vector<PC::StashAnswer> answers = requests.TakeAnswers();
         REQUIRE(answers.size() == 1);
         CHECK_MESSAGE((answers.front().asked.place == 3 && answers.front().result.back.front().item == "c"), "[pvp-stash-reconnect] the first answer");
