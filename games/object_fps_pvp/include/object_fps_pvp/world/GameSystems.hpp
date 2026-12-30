@@ -21,6 +21,12 @@ namespace O = GYO::Engine::Orchestration;
 struct MovePlayersSystem final {
     static constexpr std::string_view kName = "MovePlayers";
 };
+struct UseWeaponsSystem final {
+    static constexpr std::string_view kName = "UseWeapons";
+};
+struct UseItemsSystem final {
+    static constexpr std::string_view kName = "UseItems";
+};
 struct RespawnPlayersSystem final {
     static constexpr std::string_view kName = "RespawnPlayers";
 };

@@ -12,25 +12,6 @@
 
 using namespace object_fps_pvp::test;
 
-namespace {
-
-std::unique_ptr<O::Product> BuildLocal(const std::size_t spawn, const std::uint64_t user = 9, std::vector<PW::CarriedItem> carried = {},
-                                       std::shared_ptr<const PW::GameContent> content = ShippedContent(),
-                                       std::optional<object_fps_pvp::sim::SpawnPoint> start = std::nullopt) {
-    O::ProductDescription description;
-    description.name = "pvp-solo";
-    ReadShippedMaps(description);
-    description.worlds.push_back(
-        Stepped(PW::LocalWorld({.content = std::move(content), .arena = 0, .localUser = user, .spawn = spawn, .start = start, .carried = {{user, std::move(carried)}}})));
-    auto built = O::Product::Build(std::move(description), O::MakeRegisteredUnits());
-    REQUIRE_MESSAGE(static_cast<bool>(built), Reported(built));
-    auto product = std::move(built).value();
-    Generate(*product);
-    return product;
-}
-
-} // namespace
-
 TEST_CASE("world: a Local World seats its own player at the spawn it was given, without net, and moves it by its input") {
     const object_fps_pvp::sim::ArenaContent& arena = ShippedContent()->arenas[0];
     REQUIRE(arena.spawns.size() >= 2);

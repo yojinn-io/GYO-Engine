@@ -6,6 +6,7 @@
 #include "object_fps_pvp/character/CharacterRig.hpp"
 #include "object_fps_pvp/sim/BodyParts.hpp"
 #include "object_fps_pvp/world/Components.hpp"
+#include "object_fps_pvp/world/MonsterParts.hpp"
 
 #include "engine/math/geometry/Ray.hpp"
 #include "engine/physics_3d/Queries.hpp"
@@ -31,9 +32,10 @@ struct BodyHit final {
 // struck though the part behind it is behind the wall too. nullopt: no shape is met.
 [[nodiscard]] std::optional<BodyHit> StrikeBody(std::span<const character::HitShape> shapes, const sim::BodyParts& parts, const Math::Ray& ray,
                                                 float range, std::optional<float> wall);
-// ... of a character of a kind without a skeleton, standing at feet and facing yaw. A ray that misses the capsule around
-// its shapes (CharacterDefinition::enclosing) meets none of them: they are not placed.
+// ... of a character of a kind without a skeleton, standing at feet and facing yaw, its parts where what it does has them:
+// a covered one is met by nothing. A ray that misses the capsule around its shapes (CharacterDefinition::enclosing) meets
+// none of them, and they are not placed, unless one may be out of it (PartsAway).
 [[nodiscard]] std::optional<BodyHit> StrikeStanding(const character::CharacterDefinition& kind, const Math::Vec3& feet, float yaw,
-                                                    const Math::Ray& ray, float range, std::optional<float> wall);
+                                                    const ActMoment& moment, const Math::Ray& ray, float range, std::optional<float> wall);
 
 } // namespace object_fps_pvp::world
