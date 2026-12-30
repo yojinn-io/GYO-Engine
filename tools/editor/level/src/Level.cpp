@@ -295,14 +295,8 @@ Result<LinkNote> Level::Remove(const std::uint64_t id) {
     return Take(Without(project_->description, Objects(), id));
 }
 
-Result<LinkNote> Level::Connect(const std::uint64_t from, const std::uint64_t to, const std::optional<LinkAct>& act) {
-    auto linked = Connected(project_->description, Objects(), from, to, act);
-    if (!linked) return Base::Err(std::move(linked).error());
-    return Take(std::move(*linked));
-}
-
-Result<LinkNote> Level::Reconnect(const Link& instead, const std::uint64_t from, const std::uint64_t to, const std::optional<LinkAct>& act) {
-    auto linked = Reconnected(project_->description, Objects(), instead, from, to, act);
+Result<LinkNote> Level::Connect(const std::uint64_t from, const std::uint64_t to, const std::optional<LinkAct>& act, const Link* const instead) {
+    auto linked = Connected(project_->description, Objects(), from, to, act, instead);
     if (!linked) return Base::Err(std::move(linked).error());
     return Take(std::move(*linked));
 }

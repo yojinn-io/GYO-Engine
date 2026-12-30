@@ -155,6 +155,7 @@ private:
     // Calls an operation; what it cannot do is said. The id of what it made or changed.
     std::optional<std::uint64_t> Do(std::string_view operation, const std::function<void(GYO::Engine::Json::Writer&)>& arguments = {});
     void Refused(const Error& error);
+    void Unsay();
     // What was said about the document before is not said on.
     void Changed();
     // It is another document: what the game said is not about it.
@@ -164,8 +165,10 @@ private:
     std::optional<LinkNote> Relinked(Result<LinkNote> done);
     void Fulfil(const LinkWish& wish);
     void Make(const Connect& link);
+    [[nodiscard]] Result<Linked> Tried(const Connect& link) const;
     void LetGoOfLink();
-    void AskAbout(Connect link, LinkOffer offer);
+    // One in the place of another is made at once when nothing else changes.
+    void MakeOrAsk(Connect link, LinkOffer offer);
     // One step, or none when a change cannot be made.
     void AsOne(const std::function<bool()>& changes);
     void UseKeys();

@@ -21,7 +21,7 @@ class Wires final {
 public:
     enum class Part : std::uint8_t {
         Dot = 1, // of the chosen thing: a new link begins there
-        From,    // the ends of the chosen link
+        From,    // the ends of the chosen link; of one to nobody only the other
         To,
         Line,
     };
@@ -44,7 +44,7 @@ public:
     using Ends = std::function<std::optional<ImVec2>(std::uint64_t)>;
 
     // Those of the scene, and of them those that are shown when these things are chosen: whole groups of the same state.
-    // The chosen link stays while it is there. What was pulled is let go: it was offered in the scene of before.
+    // The chosen link stays while it is there.
     void Follow(const Level& level, const std::vector<std::uint64_t>& chosen);
 
     [[nodiscard]] const std::vector<Link>& All() const noexcept { return all_; }
@@ -81,9 +81,10 @@ private:
     struct Drawn final {
         Link link;
         Bow bow;
+        bool isBroken;
     };
 
-    void DrawOne(const editor::gui::Speech& speech, const Level& level, const Drawn& one, bool isBroken) const;
+    void DrawOne(const editor::gui::Speech& speech, const Level& level, const Drawn& one) const;
 
     std::vector<Link> all_;
     std::vector<Link> shown_;

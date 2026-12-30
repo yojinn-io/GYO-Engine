@@ -55,13 +55,6 @@ R::Color8 ColorOf(const Kind& kind, const Json::ObjectView& data) {
     return {part(0), part(1), part(2), 255};
 }
 
-// Where in an object its links are.
-bool IsOfLinks(const std::string_view member) {
-    return std::ranges::any_of(std::array<std::string_view, 2>{"state", "on"}, [&](const std::string_view one) {
-        return member.starts_with(one) && (member.size() == one.size() || member[one.size()] == '.');
-    });
-}
-
 Json::Value DataOf(const SceneObject& object) { return *object.Root().AsObject()->Find("data"); }
 
 } // namespace
@@ -170,10 +163,7 @@ std::string LevelWindow::NameOf(const Gui::Speech& speech, const SceneObject& ob
 }
 
 const Link* LevelWindow::LinkOf(const Problem& problem) const {
-    const auto link = std::ranges::find_if(wires_.All(), [&](const Link& one) {
-        const std::string at = one.At();
-        return one.from == problem.object && (problem.member == at || problem.member.starts_with(at + "."));
-    });
+    const auto link = std::ranges::find_if(wires_.All(), [&](const Link& one) { return one.from == problem.object && one.IsAt(problem.member); });
     return link != wires_.All().end() ? &*link : nullptr;
 }
 
@@ -282,6 +272,7 @@ void LevelWindow::Refresh() {
     const Scene& scene = Document().Objects();
     if (checked_ && followed_ == scene.objects) return;
     checked_ = true;
+    if (followed_ != scene.objects) wires_.LetGo(); // what is pulled was offered in the scene of before
     followed_ = scene.objects;
     still_ = 0;
     own_ = Document().Check();
@@ -327,7 +318,7 @@ void LevelWindow::Hear(const Result<CheckAnswer>& answer) {
 Savable& LevelWindow::SaveBegins() {
     // Without what is being typed. A draft of another's is found again if it is still there.
     twoVersions_.reset();
-    notice_.reset();
+    Unsay();
     others_.clear();
     session_.saving = Document().StepNumber();
     return session_.level;
@@ -399,55 +390,52 @@ void LevelWindow::Fulfil(const LinkWish& wish) {
         Choose({show->id});
         AimAtChosen();
     } else if (const auto* link = std::get_if<Connect>(&wish)) {
-        Make(*link);
-    } else if (auto note = Relinked(session_.level.Disconnect(std::get<Link>(wish).from, std::get<Link>(wish).At()))) {
+        MakeOrAsk(*link, wires_.Offer());
+    } else if (const Link& old = std::get<Disconnect>(wish).link; auto note = Relinked(session_.level.Disconnect(old.from, old.At()))) {
         linksSaid_ = {.note = std::move(*note)};
     }
 }
 
 void LevelWindow::Make(const Connect& link) {
-    Level& level = session_.level;
-    auto note = Relinked(link.instead ? level.Reconnect(*link.instead, link.from, link.to, link.act) : level.Connect(link.from, link.to, link.act));
+    auto note = Relinked(session_.level.Connect(link.from, link.to, link.act, link.instead ? &*link.instead : nullptr));
     if (!note) return;
+    if (link.instead) ChooseLink(*note->made); // to the author it is the same one
     linksSaid_ = {.note = std::move(*note)};
-    if (!link.instead) return;
-    // It is the same one to the author, and stays chosen. One that joined others may go to another than it was drawn to.
-    const std::vector<Link> links = LinksOf(level.Objects());
-    const auto isIt = [&](const Link& one) {
-        if (link.act) return one.from == link.from && one.to == link.to && one.act == link.act;
-        return !one.act && (one.from == link.from || one.to == link.from);
-    };
-    if (const auto now = std::ranges::find_if(links, isIt); now != links.end()) ChooseLink(*now);
 }
 
-void LevelWindow::AskAbout(Connect link, LinkOffer offer) {
+Result<Linked> LevelWindow::Tried(const Connect& link) const {
+    return Connected(Document().Game().description, Document().Objects(), link.from, link.to, link.act, link.instead ? &*link.instead : nullptr);
+}
+
+void LevelWindow::MakeOrAsk(Connect link, LinkOffer offer) {
+    if (link.instead && offer.Has(link.act)) {
+        if (const auto made = Tried(link); made && !made->note.ChangesMore()) return Make(link);
+    }
     asked_ = Asked{std::move(link), std::move(offer), ImGui::GetIO().MousePos};
     if (!asked_->offer.Has(asked_->link.act)) asked_->link.act = asked_->offer.same ? std::nullopt : std::optional(asked_->offer.acts.front());
 }
 
 void LevelWindow::LetGoOfLink() {
     const Wires::Pull pull = *wires_.LetGo();
-    linksSaid_ = {};
+    Unsay();
     if (!pull.over) return;
     Connect link{pull.instead, pull.From(), pull.To(), pull.instead ? pull.instead->act : std::nullopt};
     if (pull.instead && pull.instead->from == link.from && pull.instead->to == link.to) return; // where it was
     const LinkOffer& offer = pull.offers.at(*pull.over);
-    if (!offer.Any()) {
-        notice_.reset();
-        linksSaid_ = {.isNot = LinksSaid::Not{*offer.why, link.from, link.to}};
-    } else if (link.instead && offer.Has(link.act)) {
-        Make(link);
-    } else {
-        AskAbout(std::move(link), offer);
-    }
+    if (offer.Any()) MakeOrAsk(std::move(link), offer);
+    else linksSaid_ = {.refused = LinksSaid::Refusal{*offer.why, link.from, link.to}};
+}
+
+void LevelWindow::Unsay() {
+    notice_.reset();
+    linksSaid_ = {};
 }
 
 void LevelWindow::Changed() {
     // An answer on its way is about what was; it is asked again also where one goes back to what was asked about.
     hears_ = false;
     session_.checked = 0;
-    notice_.reset();
-    linksSaid_ = {};
+    Unsay();
     others_.clear();
     aside_.reset();
     unread_.clear();
@@ -480,7 +468,7 @@ void LevelWindow::AsOne(const std::function<bool()>& changes) {
 }
 
 void LevelWindow::Remove() {
-    if (const auto link = wires_.Chosen()) return Fulfil(*link);
+    if (const auto link = wires_.Chosen()) return Fulfil(Disconnect{*link});
     LinksSaid said;
     AsOne([&] {
         return std::ranges::all_of(chosen_, [&](const std::uint64_t id) {
@@ -508,6 +496,8 @@ void LevelWindow::Another() {
     checked_ = false;
     games_.clear();
     unheard_.reset();
+    Unsay();
+    pressed_.reset(); // on what may be there no more
 }
 
 void LevelWindow::ChooseVersion(const bool mine) {
@@ -525,7 +515,7 @@ void LevelWindow::ChooseVersion(const bool mine) {
         notice_ = Notice{{"save.failed", {}}, Base::Describe(chosen.error())};
         return;
     }
-    notice_.reset();
+    Unsay();
     twoVersions_.reset();
     if (!Document().AsidePath().empty()) aside_ = Phrase{"save.aside", {{"file", Document().AsidePath()}}};
     if (mine) Save();
@@ -538,7 +528,7 @@ void LevelWindow::AnswerLeft(const bool takes) {
         Refused(done.error());
         return;
     }
-    notice_.reset();
+    Unsay();
     if (Document().AsidePath() != before) aside_ = Phrase{"save.aside", {{"file", Document().AsidePath()}}};
     if (takes) Another();
 }
@@ -906,17 +896,16 @@ void LevelWindow::DrawHeld(const Gui::Speech& speech, const MapView::Seen& seen)
 void LevelWindow::DrawAsked(const Gui::Speech& speech) {
     if (!asked_) return;
     const auto look = [&] {
-        const Connect& link = asked_->link;
-        const Description& description = Document().Game().description;
-        const Scene& scene = Document().Objects();
-        const auto made = link.instead ? Reconnected(description, scene, *link.instead, link.from, link.to, link.act) : Connected(description, scene, link.from, link.to, link.act);
+        const auto made = Tried(asked_->link);
         asked_->note = made ? made->note : LinkNote{};
     };
     if (std::exchange(asked_->isNew, false)) {
         ImGui::OpenPopup("link");
         look();
     }
-    ImGui::SetNextWindowPos(asked_->at, ImGuiCond_Appearing);
+    // To the side where there is more room.
+    const ImVec2 all = ImGui::GetIO().DisplaySize;
+    ImGui::SetNextWindowPos(asked_->at, ImGuiCond_Appearing, {asked_->at.x > all.x / 2 ? 1.0F : 0.0F, asked_->at.y > all.y / 2 ? 1.0F : 0.0F});
     ImGui::SetNextWindowSizeConstraints({kAskedWidth, 0}, {kAskedWidth, FLT_MAX});
     if (!ImGui::BeginPopup("link")) {
         asked_.reset();
@@ -1084,7 +1073,8 @@ void LevelWindow::DrawChosenLink(const Gui::Speech& speech) {
     const Link link = *wires_.Chosen();
     Gui::Title(speech("link.links"));
     const auto name = [&](const std::uint64_t id) { return gui::NameOf(speech, Document(), id); };
-    Gui::ColoredWrapped(color::kMuted, link.act ? name(link.from) + " → " + name(link.to) : speech("link.two", {{"from", name(link.from)}, {"to", name(link.to)}}));
+    const bool isOneWay = link.act || IsBroken(Document().Game().description, Document().Objects(), link);
+    Gui::ColoredWrapped(color::kMuted, isOneWay ? name(link.from) + " → " + name(link.to) : speech("link.two", {{"from", name(link.from)}, {"to", name(link.to)}}));
     ImGui::Separator();
     for (const Problem& problem : problems_) {
         const Link* about = IsHere(problem) ? LinkOf(problem) : nullptr;
@@ -1255,7 +1245,7 @@ std::vector<Gui::Hint> LevelWindow::Hints(const Gui::Speech& speech) const {
     if (view_.Held() == MapView::Hold::Look) {
         return {{"W A S D", speech("hint.fly")}, {"Q E", speech("hint.up_down")}, {"Shift", speech("hint.faster")}};
     }
-    if (wires_.Chosen()) return {{speech("hint.ends"), speech("hint.reconnect")}, {"Delete", speech("hint.remove")}, {"F", speech("hint.aim")}, {"Esc", speech("hint.stop")}};
+    if (wires_.Chosen()) return {{speech("hint.ends"), speech("hint.reconnect")}, {"Delete", speech("hint.remove")}, {"F", speech("hint.aim")}, {"Esc", speech("hint.unchoose")}};
     return HintsAtRest(speech, !chosen_.empty(), ChosenBox().has_value());
 }
 

@@ -32,8 +32,10 @@ struct Connect final {
 struct Show final {
     std::uint64_t id = 0;
 };
-// A link stands for itself: it is to go.
-using LinkWish = std::variant<Connect, Link, Show>;
+struct Disconnect final {
+    Link link;
+};
+using LinkWish = std::variant<Connect, Disconnect, Show>;
 
 // Which of the ways that are offered: radio buttons, and the event and the action to choose. Whether it was changed.
 // isSentence: with the names of the two, for a panel with room for them.
@@ -51,14 +53,14 @@ struct LinksSaid final {
     std::vector<std::shared_ptr<const SceneObject>> removed{}; // with their links
     LinkNote note{};
     // Why two were not connected.
-    struct Not final {
+    struct Refusal final {
         NoLink why;
         std::uint64_t from;
         std::uint64_t to;
     };
-    std::optional<Not> isNot{};
+    std::optional<Refusal> refused{};
 
-    [[nodiscard]] bool Any() const noexcept { return isNot || (!removed.empty() && note.gone > 0) || !note.usualBack.empty(); }
+    [[nodiscard]] bool Any() const noexcept { return refused || (!removed.empty() && note.gone > 0) || !note.usualBack.empty(); }
 };
 void DrawLinksSaid(const editor::gui::Speech& speech, const Level& level, const LinksSaid& what);
 

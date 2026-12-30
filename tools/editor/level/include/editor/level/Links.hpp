@@ -33,6 +33,8 @@ struct Link final {
 
     // The member that says it, as the game names it in a problem: "state", "on.turned_on[0]".
     [[nodiscard]] std::string At() const;
+    // Whether a member of the object is that one, or in it.
+    [[nodiscard]] bool IsAt(std::string_view member) const;
     // What a thing does itself when something happens to it. One that has its own state is not that, but a broken link.
     [[nodiscard]] bool IsOwn() const noexcept { return act && from == to; }
     bool operator==(const Link&) const = default;
@@ -42,6 +44,10 @@ struct Link final {
 [[nodiscard]] std::vector<Link> LinksOf(const Scene& scene);
 // Whether an object's links are written as the format has them. Those that are not stay as they are.
 [[nodiscard]] bool CanRead(const SceneObject& object);
+// Whether a member of an object is where its links are.
+[[nodiscard]] bool IsOfLinks(std::string_view member);
+// Whether it is to nobody: to what is not there, or for the same state to itself or where one of the two has none.
+[[nodiscard]] bool IsBroken(const Description& description, const Scene& scene, const Link& link);
 // The events for which it is written that nothing is done.
 [[nodiscard]] std::vector<std::string> SilentEventsOf(const SceneObject& object);
 // All that are in the same state as the one, itself among them, in the objects' order. Only what is on or off has one: a
@@ -76,6 +82,8 @@ struct LinkOffer final {
 
 // What a change did beside what was asked.
 struct LinkNote final {
+    // The link that was made, as it is written: one that joined others may be to another than was asked for.
+    std::optional<Link> made;
     // Links that went: with a thing that was taken out, or for two that are in the same state now.
     std::size_t gone = 0;
     // The one whose state the others have, where the new link is not simply between the two that were connected.
@@ -89,19 +97,20 @@ struct LinkNote final {
     // It no longer does that, and these do it again.
     std::optional<Usual> usualGone;
     std::vector<Usual> usualBack;
+
+    // It is more than one link that changes: to be told before.
+    [[nodiscard]] bool ChangesMore() const noexcept { return gone > 0 || joins || usualGone; }
 };
 struct Linked final {
     Scene scene;
     LinkNote note;
 };
 
-// act: none for the same state. CannotConnect for what is not offered.
+// act: none for the same state. instead: a link whose place the new one takes; of the same event it is where that was, and
+// what else the author wrote a used thing to do stays as it is: its usual action does not come back beside it.
+// CannotConnect for what is not offered, Unknown when one of them is not there.
 [[nodiscard]] Result<Linked> Connected(const Description& description, const Scene& scene, std::uint64_t from, std::uint64_t to,
-                                       const std::optional<LinkAct>& act);
-// The new one in the place of one that is there. What the author wrote a used thing to do stays but for that one: its
-// usual action does not come back beside it.
-[[nodiscard]] Result<Linked> Reconnected(const Description& description, const Scene& scene, const Link& instead, std::uint64_t from, std::uint64_t to,
-                                         const std::optional<LinkAct>& act);
+                                       const std::optional<LinkAct>& act, const Link* instead = nullptr);
 // at: Link::At. Unknown when there is no such link, CannotConnect when those of the thing cannot be read.
 [[nodiscard]] Result<Linked> Disconnected(const Description& description, const Scene& scene, std::uint64_t from, std::string_view at);
 // Without the thing and every link of it.

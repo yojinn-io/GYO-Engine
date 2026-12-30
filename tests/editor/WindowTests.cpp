@@ -2205,8 +2205,8 @@ std::vector<std::string> LinksIn(User& user) {
 using Links = std::vector<std::string>;
 
 // On the line, away from what is in its middle and at its ends.
-ImVec2 OnLine(const ImU32 color, const Math::Vec3 near, User& user) {
-    user.MoveTo(near);
+ImVec2 OnLine(const ImU32 color, const Math::Vec3 beside, User& user) {
+    user.MoveTo(beside);
     const ImVec2 at = user.Mouse();
     const auto line = InPicture(color);
     REQUIRE_FALSE(line.empty());
@@ -2232,10 +2232,27 @@ TEST_CASE("a link is pulled from the dot of what is chosen to one that is lit, a
     user.Settle();
     const ImVec2 dot = DotOf();
 
+    // What it can be connected to is lit, and nothing else: whose is each blue corner?
+    std::vector<ImVec2> middles;
+    for (const Math::Vec3 at : {kOnDoor1, kOnDoor2, kOnDoor3, kOnDoor4, kOnChest, kOnTarget}) {
+        user.MoveTo(at);
+        middles.push_back(user.Mouse());
+    }
+    std::vector<int> lit(middles.size());
+    PullFrom(user, dot, {3, 1, 3});
+    for (const ImVec2 corner : InPicture(Gui::color::kBlue)) {
+        const auto nearest = std::ranges::min_element(middles, {}, [&](const ImVec2 one) { return std::hypot(one.x - corner.x, one.y - corner.y); });
+        ++lit[static_cast<std::size_t>(nearest - middles.begin())];
+    }
+    for (std::size_t i = 1; i < lit.size(); ++i) {
+        CAPTURE(i);
+        CHECK((lit[i] > 0) == (i != 5));
+    }
+    user.Release(MouseButton::Left);
+
     PullFrom(user, dot, kOnDoor2);
     CHECK(Says("扉 2　離すとつなぎます"));
     CHECK(Says("光っている物につなぐ"));
-    user.Command(KeyCode::Z); // not under the hand
     // Escape, and where there is nothing: nothing is asked.
     user.Tap(KeyCode::Escape);
     CHECK_FALSE(Says("離すとつなぎます"));
@@ -2316,11 +2333,11 @@ TEST_CASE("a click on a link chooses it: it is changed, its end goes to another,
     User user(root, ProjectFolder(root));
     user.Settle();
     LookDown(user);
-    CHECK_FALSE(Says("開いた → 閉める")); // of what is chosen alone
+    CHECK_FALSE(Says("{ 開いた → 閉める }")); // of what is chosen alone
     const auto chooseIt = [&] {
         user.Map().Choose({2}); // seen from either end
         user.Settle();
-        CHECK(Says("開いた → 閉める"));
+        CHECK(Says("{ 開いた → 閉める }"));
         MoveAt(user, OnLine(Gui::color::kGreen, kOnDoor1, user));
         user.Click();
         user.Settle();
@@ -2342,24 +2359,94 @@ TEST_CASE("a click on a link chooses it: it is changed, its end goes to another,
     user.Command(KeyCode::Z);
     CHECK(LinksIn(user) == Links{"1 on.opened[0]>2 close"});
 
-    // The white ends of a chosen one: the lower right is at the thing it goes to.
+    // The white ends of a chosen one: the one it goes to is at the right.
+    const auto takeEnd = [&](const bool atRight, const Math::Vec3 to) {
+        const auto ends = InPicture(Gui::color::kChosen);
+        REQUIRE_FALSE(ends.empty());
+        const auto [left, right] = std::ranges::minmax_element(ends, {}, [](const ImVec2 one) { return one.x; });
+        MoveAt(user, atRight ? ImVec2{right->x - 6, right->y} : ImVec2{left->x + 6, left->y});
+        user.Press(MouseButton::Left);
+        user.MoveBy(20, 10);
+        user.MoveTo(to);
+    };
     chooseIt();
-    const auto ends = InPicture(Gui::color::kChosen);
-    const ImVec2 end = *std::ranges::max_element(ends, {}, [](const ImVec2 one) { return one.x; });
-    MoveAt(user, {end.x - 6, end.y});
-    user.Press(MouseButton::Left);
-    user.MoveBy(20, 10);
-    user.MoveTo(kOnDoor4);
+    takeEnd(true, kOnDoor4);
     CHECK(Says("扉 4　離すとつなぎます"));
     user.Release(MouseButton::Left);
     user.Settle();
     CHECK(LinksIn(user) == Links{"1 on.opened[0]>4 close"}); // the same way: nothing is asked
     CHECK(user.Map().ChosenLink()->to == 4);
+    // Not undone under the hand, and given up it is where it was.
+    takeEnd(true, kOnDoor2);
+    user.Command(KeyCode::Z);
+    CHECK(Says("離すとつなぎます"));
+    user.Tap(KeyCode::Escape);
+    user.Release(MouseButton::Left);
+    CHECK(LinksIn(user) == Links{"1 on.opened[0]>4 close"});
+    // The other end.
+    takeEnd(false, kOnDoor3);
+    user.Release(MouseButton::Left);
+    user.Settle();
+    CHECK(LinksIn(user) == Links{"3 on.opened[0]>4 close"});
+    CHECK(user.Map().ChosenLink()->from == 3);
+    user.Command(KeyCode::Z);
+    REQUIRE(LinksIn(user) == Links{"1 on.opened[0]>4 close"});
+    user.Map().ChooseLink(level::LinksOf(user.Map().Document().Objects()).front());
     user.Tap(KeyCode::Delete);
     CHECK(LinksIn(user).empty());
     CHECK(user.Map().Document().Objects().objects.size() == 6);
     user.Command(KeyCode::Z);
     CHECK(LinksIn(user) == Links{"1 on.opened[0]>4 close"});
+}
+
+TEST_CASE("a link that is changed is asked about when others change with it, and is still the chosen one") {
+    const auto root = MakeDoors("window-link-changes", {{1, R"("state": {"of": 4})"}, {2, R"("on": {"opened": [{"target": 3, "action": "open"}]})"},
+                                                        {3, R"("on": {"closed": [{"target": 2, "action": "close"}]})"}, {4, R"("on": {"opened": [{"target": 2, "action": "open"}]})"}});
+    User user(root, ProjectFolder(root));
+    user.Settle();
+    const auto choose = [&](const std::uint64_t from, const std::string& at) {
+        const auto links = level::LinksOf(user.Map().Document().Objects());
+        const auto link = std::ranges::find_if(links, [&](const level::Link& one) { return one.from == from && one.At() == at; });
+        REQUIRE(link != links.end());
+        user.Map().ChooseLink(*link);
+        user.Settle();
+    };
+    const Links were = LinksIn(user);
+    choose(2, "on.opened[0]");
+    user.Activate({"properties", "###same"});
+    user.Frames(2);
+    CHECK(Says("いらなくなるつなぎ 1 本を外します"));
+    PressAsked(user, "###cancel");
+    CHECK(LinksIn(user) == were);
+    user.Activate({"properties", "###same"});
+    user.Frames(2);
+    PressAsked(user, "###connect");
+    CHECK(LinksIn(user) == Links{"1 state>4", "2 state>3", "4 on.opened[0]>2 open"});
+    CHECK(user.Map().ChosenLink()->from == 2);
+    user.Command(KeyCode::Z);
+    REQUIRE(LinksIn(user) == were);
+    // Not that of another in the group it joins.
+    choose(4, "on.opened[0]");
+    user.Activate({"properties", "###same"});
+    CHECK(context->OpenPopupStack.Size == 0);
+    CHECK(LinksIn(user) == Links{"1 state>4", "2 state>4", "2 on.opened[0]>3 open", "3 on.closed[0]>2 close"});
+    CHECK(user.Map().ChosenLink()->from == 2);
+}
+
+TEST_CASE("a file changed outside while the mouse is down on a link leaves nothing of that link in the hand") {
+    const auto root = MakeDoors("window-link-outside", {{1, R"("on": {"opened": [{"target": 2, "action": "close"}]})"}});
+    User user(root, ProjectFolder(root));
+    user.Settle();
+    LookDown(user);
+    user.Map().Choose({1});
+    user.Settle();
+    MoveAt(user, OnLine(Gui::color::kGreen, kOnDoor1, user));
+    user.Press(MouseButton::Left);
+    WriteFile(ContentFolder(root) / kPath, ReadFile(ContentFolder(MakeDoors("window-link-outside-new")) / kPath));
+    user.Until([&] { return LinksIn(user).empty(); });
+    user.Release(MouseButton::Left);
+    user.Settle();
+    CHECK_FALSE(user.Map().ChosenLink().has_value());
 }
 
 TEST_CASE("the links of what is chosen are shown, of a group all; each of several between two can be clicked") {
@@ -2377,10 +2464,10 @@ TEST_CASE("the links of what is chosen are shown, of a group all; each of severa
     CHECK(lines({803, 101}) == 0);
     const std::size_t whole = lines({2});
     CHECK(lines({1}) == whole); // from one that is not in the middle too
-    CHECK_FALSE(Says("開いた → 開ける"));
+    CHECK_FALSE(Says("{ 開いた → 開ける }"));
     lines({4});
-    CHECK(Says("開いた → 開ける"));
-    CHECK(Says("閉まった → 閉める"));
+    CHECK(Says("{ 開いた → 開ける }"));
+    CHECK(Says("{ 閉まった → 閉める }"));
     // Each has its height; from the middle of the upper one down there is the other.
     std::vector<std::string> found;
     user.MoveTo((kOnDoor3 + kOnDoor4) * 0.5F);
@@ -2423,6 +2510,31 @@ TEST_CASE("the properties list the links of a thing, lead to the other one and t
     CHECK_FALSE(Says("{ ? }"));
 }
 
+TEST_CASE("a link that is written where the game takes none is shown all the same, and can be taken out") {
+    const auto root = MakeDoors("window-links-odd", {{1, R"("state": {"of": 2})"}, {2, R"("state": {"of": 803})"}, {101, R"("state": {"of": 1}, "on": {"hit": [{"target": 1, "action": "open"}]})"}});
+    User user(root, ProjectFolder(root));
+    user.Settle();
+    const auto choose = [&](const Ids& ids) {
+        user.Map().Choose(ids);
+        user.Settle();
+    };
+    choose({2});
+    CHECK(Says("このつなぎは働きません（相手：宝箱 803）"));
+    // The other follows it, though its own is broken: it is the other that leaves.
+    choose({1});
+    user.Activate({"properties", "###remove 1state"});
+    CHECK(LinksIn(user) == Links{"2 state>803", "101 state>1", "101 on.hit[0]>1 open"});
+    choose({803});
+    CHECK(Says("扉 2：ずっと同じ状態にする"));
+    choose({101});
+    CHECK(Says("このつなぎは働きません（相手：扉 1）"));
+    CHECK(Says("hit → 扉 1：開ける"));
+    user.Activate({"properties", "###remove 101on.hit[0]"});
+    user.Settle();
+    user.Activate({"properties", "###remove 101state"});
+    CHECK(LinksIn(user) == Links{"2 state>803"});
+}
+
 TEST_CASE("a problem of a link leads to the link, one of an event to the links of the thing") {
     const auto root = MakeDoors("window-links-wrong", {{1, R"("state": {"of": 2}, "on": {"opened": [{"target": 803, "action": "search"}]})"}, {4, R"("on": {"closed": [{"target": 99, "action": "open"}]})"}});
     const auto problem = [](const std::string& id, const std::string& member) {
@@ -2450,7 +2562,7 @@ TEST_CASE("a problem of a link leads to the link, one of an event to the links o
             REQUIRE(user.Map().ChosenLink().has_value());
             CHECK(member.starts_with(user.Map().ChosenLink()->At() + "."));
         }
-        if (member == "on.closed[0].target") CHECK(Says("相手がありません（番号 99）"));
+        if (member == "on.closed[0].target") CHECK(HowOften("相手がありません（番号 99）") == 3); // in the list, and twice where it is shown
     }
 }
 
@@ -2509,6 +2621,10 @@ TEST_CASE("what is taken out says how many links went with it, each once") {
 
 TEST_CASE("in both languages what is said of links has its room") {
     const auto root = MakeDoors("window-links-room", {{1, R"("state": {"of": 2}, "on": {"opened": [{"target": 1, "action": "close"}, {"target": 803, "action": "search"}]})"}, {4, R"("on": {"closed": [{"target": 1, "action": "toggle"}]})"}});
+    std::string scene = ReadFile(ContentFolder(root) / kPath);
+    const std::string first = "\"objects\": [";
+    scene.insert(scene.find(first) + first.size(), R"({"id": 601, "set": "extracts", "data": {"at": [3, 1, 12], "yaw": 0, "size": [1.2, 2.4, 1.2], "color": [0.2, 0.8, 0.9]}}, )");
+    WriteFile(ContentFolder(root) / kPath, scene);
     User user(root, ProjectFolder(root));
     user.Settle();
     LookDown(user);
@@ -2525,13 +2641,19 @@ TEST_CASE("in both languages what is said of links has its room") {
         user.Map().ChooseLink(level::LinksOf(user.Map().Document().Objects()).front());
         user.Settle();
         fits("properties");
-        user.Map().Choose({3});
-        user.Settle();
-        Pull(user, DotOf(), kOnDoor1);
-        user.Settle();
-        REQUIRE(context->OpenPopupStack.Size == 1);
-        fits(context->OpenPopupStack[0].Window->Name);
-        user.Tap(KeyCode::Escape);
+        for (const std::uint64_t from : {std::uint64_t{3}, std::uint64_t{601}}) { // the second has a long name
+            for (const Math::Vec3 to : {kOnDoor1, kOnDoor4}) {
+                user.Map().Choose({from});
+                user.Settle();
+                Pull(user, DotOf(), to);
+                user.Settle();
+                REQUIRE(context->OpenPopupStack.Size == 1);
+                const ImGuiWindow& asked = *context->OpenPopupStack[0].Window;
+                fits(asked.Name);
+                CHECK(ImRect({0, 0}, context->IO.DisplaySize).Contains(asked.Rect()));
+                user.Tap(KeyCode::Escape);
+            }
+        }
     }
 }
 

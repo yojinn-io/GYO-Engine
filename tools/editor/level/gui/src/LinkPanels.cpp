@@ -45,6 +45,12 @@ std::optional<std::string> Choose(const char* const id, const std::string& now, 
     return chosen;
 }
 
+// Of one that is to nobody.
+std::string BrokenText(const Gui::Speech& speech, const Level& level, const Link& link) {
+    const std::string to = NameOf(speech, level, link.to);
+    return level.Objects().Find(link.to) ? speech("link.broken", {{"name", to}}) : to;
+}
+
 void Explained(const std::string& text) {
     ImGui::Indent(ImGui::GetFrameHeight() + ImGui::GetStyle().ItemInnerSpacing.x);
     Gui::ColoredWrapped(color::kMuted, text);
@@ -69,7 +75,7 @@ bool ChooseAct(const Gui::Speech& speech, const Level& level, const LinkOffer& o
     label("link.when", "link.event", choice.from);
     event = Choose("##event", act.event, events, [&](const std::string& name) { return EventText(speech, KindOf(level, choice.from), name); });
     if (isSentence) {
-        ImGui::SameLine();
+        Gui::BesideIfRoom(speech("link.when_end"));
         Gui::Colored(color::kMuted, speech("link.when_end"));
     }
     label("link.then", "link.action", choice.to);
@@ -100,7 +106,7 @@ std::optional<LinkWish> LinkLine(const Gui::Speech& speech, const std::string& t
     } else {
         ImGui::SetCursorPosX(right - side);
     }
-    if (Gui::IconButton("close", speech("link.remove"), "###remove " + id)) wish = link;
+    if (Gui::IconButton("close", speech("link.remove"), "###remove " + id)) wish = Disconnect{link};
     return wish;
 }
 
@@ -161,10 +167,12 @@ std::optional<LinkWish> DrawLinksOf(const Gui::Speech& speech, const Level& leve
     const std::uint64_t id = object.Id();
     const Description& description = level.Game().description;
     const std::vector<Link> links = LinksOf(level.Objects());
+    const auto isBroken = [&](const Link& link) { return IsBroken(description, level.Objects(), link); };
     const auto stateOf = [&](const std::uint64_t one) { return std::ranges::find_if(links, [&](const Link& link) { return link.from == one && !link.act; }); };
+    const auto isAny = [&](const auto& is) { return std::ranges::any_of(links, is); };
     std::optional<LinkWish> wish;
-    const auto line = [&](const std::string& text, const Link& link, const std::optional<std::uint64_t> other, const bool isBroken = false) {
-        if (auto wanted = LinkLine(speech, text, link, other, isBroken)) wish = std::move(wanted);
+    const auto line = [&](const std::string& text, const Link& link, const std::optional<std::uint64_t> other) {
+        if (auto wanted = LinkLine(speech, text, link, other, isBroken(link))) wish = std::move(wanted);
     };
     const auto title = [&](const char* const word) { Gui::Colored(color::kMuted, speech(word)); };
     const auto none = [&](const bool isNone) {
@@ -172,78 +180,73 @@ std::optional<LinkWish> DrawLinksOf(const Gui::Speech& speech, const Level& leve
     };
 
     if (!CanRead(object)) Gui::ColoredWrapped(color::kMuted, speech("link.unreadable"));
+    // What a thing of its kind can have, and what is written all the same.
     const Kind* kind = description.FindKind(object.Kind());
-    if (kind != nullptr && kind->onOff) {
+    const auto own = stateOf(id);
+    if (own != links.end() || (kind != nullptr && kind->onOff)) {
         title("link.group");
-        const auto own = stateOf(id);
         std::vector<std::uint64_t> group = GroupOf(description, level.Objects(), id);
         std::erase(group, id);
-        const bool isBroken = own != links.end() && std::ranges::find(group, own->to) == group.end();
-        if (isBroken) line(NameOf(speech, level, own->to), *own, std::nullopt, true);
+        const bool isToNobody = own != links.end() && isBroken(*own);
+        if (isToNobody) line(BrokenText(speech, level, *own), *own, std::nullopt);
         // One leaves the others. The one they all follow has no link of its own: then this one leaves it.
         for (const std::uint64_t other : group) {
             const auto its = stateOf(other);
-            line(NameOf(speech, level, other), its != links.end() ? *its : *own, other);
+            line(NameOf(speech, level, other), its != links.end() && !isBroken(*its) ? *its : *own, other);
         }
-        none(group.empty() && !isBroken);
+        none(group.empty() && !isToNobody);
     }
-    if (kind == nullptr || !kind->events.empty()) {
+    const std::vector<std::string> silent = SilentEventsOf(object);
+    const auto isFromThis = [&](const Link& link) { return link.act && link.from == id; };
+    if (const bool isOne = isAny(isFromThis) || !silent.empty(); isOne || kind == nullptr || !kind->events.empty()) {
         title("link.from_this");
-        bool isNone = true;
         for (const Link& link : links) {
-            if (!link.act || link.from != id) continue;
-            isNone = false;
+            if (!isFromThis(link)) continue;
             const std::string action = ActionText(speech, KindOf(level, link.to), link.act->action);
             if (link.IsOwn()) line(EventText(speech, kind, link.act->event) + " → " + speech("link.itself", {{"action", action}}), link, std::nullopt);
-            else if (!level.Objects().Find(link.to)) line(WayOf(speech, level, link), link, std::nullopt, true);
+            else if (isBroken(link)) line(WayOf(speech, level, link), link, std::nullopt);
             else line(speech("link.this_does", {{"way", WayOf(speech, level, link)}, {"action", action}}), link, link.to);
         }
-        for (const std::string& event : SilentEventsOf(object)) {
-            isNone = false;
-            ImGui::TextUnformatted((EventText(speech, kind, event) + " → " + speech("field.none")).c_str());
-        }
-        none(isNone);
+        for (const std::string& event : silent) ImGui::TextUnformatted((EventText(speech, kind, event) + " → " + speech("field.none")).c_str());
+        none(!isOne);
     }
-    if (kind == nullptr || !kind->actions.empty()) {
+    // Among them those that would have its state, but it has none.
+    const auto isToThis = [&](const Link& link) { return link.to == id && link.from != id && (link.act || isBroken(link)); };
+    if (const bool isOne = isAny(isToThis); isOne || kind == nullptr || !kind->actions.empty()) {
         title("link.to_this");
-        bool isNone = true;
         for (const Link& link : links) {
-            if (!link.act || link.to != id || link.IsOwn()) continue;
-            isNone = false;
+            if (!isToThis(link)) continue;
             line(speech("link.it_does", {{"name", NameOf(speech, level, link.from)}, {"act", TextOf(speech, level, link)}}), link, link.from);
         }
-        none(isNone);
+        none(!isOne);
     }
     return wish;
 }
 
 std::optional<LinkWish> DrawLink(const Gui::Speech& speech, const Level& level, const Link& link, const LinkOffer& offer) {
     std::optional<LinkWish> wish;
-    if (!level.Objects().Find(link.to)) {
-        Gui::ColoredWrapped(color::kError, NameOf(speech, level, link.to));
-    } else {
-        // One that is not among what is offered was written by hand: it is shown, and can become one that is.
-        if (!offer.Has(link.act)) ImGui::TextUnformatted(TextOf(speech, level, link).c_str());
-        Connect choice{link, link.from, link.to, link.act};
-        if (DrawLinkChoice(speech, level, offer, choice, false)) wish = std::move(choice);
-    }
+    // One that is not among what is offered was written by hand: it is shown, and can become one that is.
+    if (IsBroken(level.Game().description, level.Objects(), link)) Gui::ColoredWrapped(color::kError, BrokenText(speech, level, link));
+    else if (!offer.Has(link.act)) ImGui::TextUnformatted(TextOf(speech, level, link).c_str());
+    Connect choice{link, link.from, link.to, link.act};
+    if (DrawLinkChoice(speech, level, offer, choice, false)) wish = std::move(choice);
     ImGui::PushStyleColor(ImGuiCol_Text, color::kError);
-    if (ImGui::Button((speech("link.remove") + "###remove").c_str())) wish = link;
+    if (ImGui::Button((speech("link.remove") + "###remove").c_str())) wish = Disconnect{link};
     ImGui::PopStyleColor();
     return wish;
 }
 
 void DrawLinksSaid(const Gui::Speech& speech, const Level& level, const LinksSaid& what) {
-    if (what.isNot) {
+    if (what.refused) {
         const auto name = [&](const std::uint64_t id) { return std::vector<std::pair<std::string, std::string>>{{"name", NameOf(speech, level, id)}}; };
         std::string why;
-        switch (what.isNot->why) {
-        case NoLink::NoEvent: why = speech("link.no_event", name(what.isNot->from)); break;
-        case NoLink::NoAction: why = speech("link.no_action", name(what.isNot->to)); break;
+        switch (what.refused->why) {
+        case NoLink::NoEvent: why = speech("link.no_event", name(what.refused->from)); break;
+        case NoLink::NoAction: why = speech("link.no_action", name(what.refused->to)); break;
         case NoLink::Unreadable: why = speech("link.unreadable"); break;
         case NoLink::SameAlready: why = speech("link.same_already"); break;
-        case NoLink::NeedsUse: why = speech("link.needs_use", name(what.isNot->to)); break;
-        case NoLink::OneIsEnough: why = speech("link.one_is_enough", name(what.isNot->from)); break;
+        case NoLink::NeedsUse: why = speech("link.needs_use", name(what.refused->to)); break;
+        case NoLink::OneIsEnough: why = speech("link.one_is_enough", name(what.refused->from)); break;
         case NoLink::ThereAlready: why = speech("link.there_already"); break;
         case NoLink::Itself:
         case NoLink::NotOnOff:

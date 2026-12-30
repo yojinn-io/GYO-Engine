@@ -61,7 +61,6 @@ float Wires::Bow::DistanceTo(const ImVec2 point) const {
 void Wires::Follow(const Level& level, const std::vector<std::uint64_t>& chosen) {
     const Scene& scene = level.Objects();
     const Description& description = level.Game().description;
-    pull_.reset();
     all_ = LinksOf(scene);
     if (chosen_ && std::ranges::find(all_, *chosen_) == all_.end()) chosen_.reset();
     Choose(level, chosen_);
@@ -90,7 +89,7 @@ std::optional<Wires::Grip> Wires::Under(const ImVec2 mouse) const {
     if (dot_ && Apart(mouse, *dot_) <= kNearDot) return Grip{Part::Dot};
     if (const auto chosen = std::ranges::find_if(drawn_, [&](const Drawn& one) { return one.link == chosen_; }); chosen != drawn_.end()) {
         if (Apart(mouse, chosen->bow.to) <= kNearDot) return Grip{Part::To, chosen->link};
-        if (Apart(mouse, chosen->bow.from) <= kNearDot) return Grip{Part::From, chosen->link};
+        if (!chosen->isBroken && Apart(mouse, chosen->bow.from) <= kNearDot) return Grip{Part::From, chosen->link};
     }
     const Drawn* nearest = nullptr;
     float least = kNearLine;
@@ -148,12 +147,12 @@ void Wires::Draw(const Gui::Speech& speech, const Level& level, const Ends& ends
         if (pull_ && pull_->instead == link) continue; // it is in the hand
         const auto from = ends(link.from);
         if (!from) continue;
-        const bool isBroken = !level.Objects().Find(link.to) || link.from == link.to;
+        const bool isBroken = IsBroken(level.Game().description, level.Objects(), link);
         const auto to = isBroken ? std::optional(ImVec2{from->x + kBroken.x, from->y + kBroken.y}) : ends(link.to);
         if (!to) continue;
         const auto before = std::count_if(shown_.begin(), shown_.begin() + static_cast<std::ptrdiff_t>(i), [&](const Link& other) { return AreSameTwo(other, link); });
-        drawn_.push_back({link, bowOf(*from, *to, isBroken ? 0 : kRise + kRiseMore * static_cast<float>(before))});
-        DrawOne(speech, level, drawn_.back(), isBroken);
+        drawn_.push_back({link, bowOf(*from, *to, isBroken ? 0 : kRise + kRiseMore * static_cast<float>(before)), isBroken});
+        DrawOne(speech, level, drawn_.back());
     }
     ImDrawList& list = *ImGui::GetWindowDrawList();
     if (dot && !pull_) {
@@ -169,13 +168,13 @@ void Wires::Draw(const Gui::Speech& speech, const Level& level, const Ends& ends
     list.AddCircleFilled(*from, kDot, kSame);
 }
 
-void Wires::DrawOne(const Gui::Speech& speech, const Level& level, const Drawn& one, const bool isBroken) const {
+void Wires::DrawOne(const Gui::Speech& speech, const Level& level, const Drawn& one) const {
     ImDrawList& list = *ImGui::GetWindowDrawList();
     const Bow& bow = one.bow;
     const bool isChosen = one.link == chosen_;
-    const ImU32 rgba = isBroken ? color::kError : one.link.act ? kAct : kSame;
+    const ImU32 rgba = one.isBroken ? color::kError : one.link.act ? kAct : kSame;
     list.AddBezierQuadratic(bow.from, bow.over, bow.to, isChosen ? color::kChosen : IM_COL32_WHITE, kThick + kEdge * (isChosen ? 1.5F : 1));
-    if (!one.link.act || isBroken) {
+    if (!one.link.act || one.isBroken) {
         list.AddBezierQuadratic(bow.from, bow.over, bow.to, rgba, kThick);
     } else {
         // Dashes, as even as short pieces of the bow are.
@@ -194,7 +193,7 @@ void Wires::DrawOne(const Gui::Speech& speech, const Level& level, const Drawn& 
         list.AddTriangleFilled(bow.to, {foot.x - ahead.y / 2, foot.y + ahead.x / 2}, {foot.x + ahead.y / 2, foot.y - ahead.x / 2}, rgba);
     }
     const ImVec2 middle = bow.At(0.5F);
-    if (isBroken) {
+    if (one.isBroken) {
         Gui::Plate({bow.to.x, bow.to.y}, "?").Draw(rgba);
     } else if (one.link.act) {
         Gui::Plate({middle.x, middle.y - kEdge}, TextOf(speech, level, one.link)).Draw(rgba);
@@ -204,9 +203,10 @@ void Wires::DrawOne(const Gui::Speech& speech, const Level& level, const Drawn& 
         for (const float down : {-3.5F, 3.5F}) list.AddLine({middle.x - 5, middle.y + down}, {middle.x + 5, middle.y + down}, IM_COL32_WHITE, 2.5F);
     }
     if (!isChosen) return;
-    for (const ImVec2 end : {bow.from, bow.to}) {
+    for (const ImVec2 end : {bow.to, bow.from}) {
         list.AddCircleFilled(end, kEnd + 3, color::kChosen);
         list.AddCircleFilled(end, kEnd, IM_COL32_WHITE);
+        if (one.isBroken) break;
     }
 }
 
