@@ -167,7 +167,7 @@ K::SystemResult PoseCorpses(K::Query<K::Read<Corpse>, K::Without<Sensor>> corpse
         commands.Insert(id, Sensor{});
         commands.Insert(id, Interactable{});
         commands.Insert(id, kind.corpseSlots != 0 ? Container{NumberedSlots{kind.corpseSlots}} : Container{BodySlots{corpse.character}});
-        commands.Insert(id, DisplayName{.text = kind.corpseName ? kind.corpseName->text : std::string()});
+        commands.Insert(id, DisplayName{OwnName{kind.corpseName ? kind.corpseName->text : std::string()}});
     });
     return {};
 }

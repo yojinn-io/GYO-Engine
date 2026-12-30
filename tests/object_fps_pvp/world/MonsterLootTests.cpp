@@ -171,7 +171,7 @@ TEST_CASE("world: monster loot: one shot dead leaves one corpse under it, its ta
     match.Run(1);
     REQUIRE(world.Get<PW::Container>(corpse) != nullptr);
     CHECK_MESSAGE(PW::SlotsOf(*world.Resource<PW::GameRules>(), *world.Get<PW::Container>(corpse)).size() == kSlots, "[ml-corpse-slots] its kind's");
-    CHECK_MESSAGE(world.Get<PW::DisplayName>(corpse)->text == "獣の死体", "[ml-corpse-slots] its name");
+    CHECK_MESSAGE(*world.Get<PW::DisplayName>(corpse) == PW::DisplayName{PW::OwnName{"獣の死体"}}, "[ml-corpse-slots] its name");
     // Shot at again while its body is there, and gone.
     const std::uint32_t rounds = world.Get<PW::Magazine>(match.InSlot(shooter, kPrimary))->rounds;
     shoot(14);

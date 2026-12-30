@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <cmath>
 #include <utility>
+#include <variant>
 
 namespace object_fps_pvp::client {
 
@@ -128,7 +129,8 @@ const InventoryStandingSnapshot* StandingSearched(const InventorySnapshot& inven
 }
 // What it is called (empty: nothing, or its line is not written).
 std::string StandingName(const InventoryStandingSnapshot& standing, const present::UiLines& lines) {
-    return standing.name.text.empty() ? present::HolderLabel(lines, standing.name.id).value_or(std::string()) : standing.name.text;
+    if (const auto* own = std::get_if<PW::OwnName>(&standing.name.name)) return own->text;
+    return present::HolderLabel(lines, std::get<PW::NameId>(standing.name.name).id).value_or(std::string());
 }
 bool BodySearched(const InventorySnapshot& inventory) {
     const InventoryStandingSnapshot* standing = StandingSearched(inventory);

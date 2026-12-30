@@ -40,11 +40,19 @@ using sim::kMaxNumberedSlots;
 // A container's slot list. The numbered ones are the first slots of a list that is never gone; a body's are the rules'.
 [[nodiscard]] std::span<const sim::EquipmentSlot> SlotsOf(const GameRules& rules, const Container& container);
 
-// What a thing is called: the text its own data says (a corpse's: its kind's corpse_name), or else a name's id, whose text
-// is the Client's (ui/lines.json holder.<id>). The picture's: no rule reads it, so it is in no digest.
+// A name whose text is the Client's (ui/lines.json holder.<id>).
+struct NameId final {
+    std::string id;
+    friend bool operator==(const NameId&, const NameId&) = default;
+};
+// A name its own data says the text of (a corpse's: its kind's corpse_name).
+struct OwnName final {
+    std::string text;
+    friend bool operator==(const OwnName&, const OwnName&) = default;
+};
+// What a thing is called. The picture's: no rule reads it, so it is in no digest.
 struct DisplayName final {
-    std::string id{};
-    std::string text{};
+    std::variant<NameId, OwnName> name;
     friend bool operator==(const DisplayName&, const DisplayName&) = default;
 };
 void HashValue(K::Hasher&, const DisplayName&);

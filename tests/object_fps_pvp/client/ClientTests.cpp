@@ -13119,6 +13119,7 @@ std::shared_ptr<const PW::GameContent> MonsterThatLeaves(const double seconds) {
     const auto kind = std::ranges::find(content->characters.kinds, "hooded_spirit", &object_fps_pvp::character::CharacterDefinition::name);
     REQUIRE(kind != content->characters.kinds.end());
     kind->corpseSlots = 4;
+    kind->corpseName = sim::ItemLine{"character.hooded_spirit.corpse_name", "霊の亡骸"};
     const auto table = PW::FindLootTable(content->loot, "gun_kit");
     REQUIRE(table.has_value());
     content->monsterSpawns.front().loot = PW::MonsterLoot{.table = *table, .seconds = seconds};
@@ -13248,7 +13249,7 @@ TEST_CASE("client: monster loot: the shipped monster lies in the box E meets, no
     CHECK_MESSAGE(Math::Distance(Math::Rotate(body.box->rotation, {0.0F, 1.0F, 0.0F}), {-std::sin(0.7F), 0.0F, -std::cos(0.7F)}) < 0.001F, "[ml-client-turned] its head");
 }
 
-TEST_CASE("client: monster loot: the corpse is prompted to search; E opens its slots under its line, and shows what is found") {
+TEST_CASE("client: monster loot: the corpse is prompted to search; E opens its slots under its kind's own name, and shows what is found") {
     static const std::shared_ptr<const PW::GameContent> content = MonsterThatLeaves(60.0);
     MonsterSetup game(content);
     Setup& setup = game.setup;
@@ -13261,7 +13262,7 @@ TEST_CASE("client: monster loot: the corpse is prompted to search; E opens its s
     setup.Frame();
     REQUIRE_MESSAGE(FocusOn(setup, corpse), Prompt(setup));
     CHECK_MESSAGE(FramesUntil(setup, [&] { return Prompt(setup) == "[E] 調べる"; }), "[ml-client-prompt] " << Prompt(setup));
-    CHECK_MESSAGE(PagesAfterE(setup, 200) == std::vector<std::string>{"standing モンスターの死体"}, "[ml-client-title]");
+    CHECK_MESSAGE(PagesAfterE(setup, 200) == std::vector<std::string>{"standing 霊の亡骸"}, "[ml-client-title]");
     CHECK_MESSAGE(ListBinding(setup, "inv_opened")->items.size() == 4U, "[ml-client-slots]");
     REQUIRE(FramesUntil(setup, [&] { return game.Match().Get<PW::Revealed>(game.own)->Done(corpse); }, 400));
     setup.Frames(10);

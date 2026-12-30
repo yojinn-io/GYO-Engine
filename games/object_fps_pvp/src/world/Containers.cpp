@@ -16,8 +16,8 @@ void HashValue(K::Hasher& h, const Container& v) {
                             v.slots));
 }
 void HashValue(K::Hasher& h, const DisplayName& v) {
-    HashValue(h, v.id);
-    HashValue(h, v.text);
+    HashValue(h, static_cast<std::uint8_t>(v.name.index()));
+    HashValue(h, std::visit(Overloaded{[](const NameId& name) { return name.id; }, [](const OwnName& name) { return name.text; }}, v.name));
 }
 
 std::span<const sim::EquipmentSlot> SlotsOf(const GameRules& rules, const Container& container) {

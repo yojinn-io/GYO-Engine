@@ -218,8 +218,8 @@ TEST_CASE("world: kinds: a corpse is its dead's: its slots and its box; who come
     const auto slots = [&](const K::EntityId corpse) { return PW::StandingSlots(rules, match.World(), corpse).value(); };
     CHECK_MESSAGE(match.World().Get<PW::Corpse>(ofCube)->character == kCube.value, "[mb-kind-corpse]");
     CHECK_MESSAGE(match.World().Get<PW::Corpse>(ofPlayer)->character == kPlayer.value, "[mb-kind-corpse]");
-    CHECK_MESSAGE(*match.World().Get<PW::DisplayName>(ofCube) == PW::DisplayName{.text = "箱の残骸"}, "[mb-kind-corpse-name]");
-    CHECK_MESSAGE(*match.World().Get<PW::DisplayName>(ofPlayer) == PW::DisplayName{.text = "死体"}, "[mb-kind-corpse-name]");
+    CHECK_MESSAGE(*match.World().Get<PW::DisplayName>(ofCube) == PW::DisplayName{PW::OwnName{"箱の残骸"}}, "[mb-kind-corpse-name]");
+    CHECK_MESSAGE(*match.World().Get<PW::DisplayName>(ofPlayer) == PW::DisplayName{PW::OwnName{"死体"}}, "[mb-kind-corpse-name]");
     REQUIRE_MESSAGE(slots(ofCube).size() == 2U, "[mb-kind-corpse-slots]");
     CHECK_MESSAGE(slots(ofCube)[0].name == "maw", "[mb-kind-corpse-slots]");
     CHECK_MESSAGE(slots(ofPlayer).size() == rules.characters.Player().equipmentSlots.size(), "[mb-kind-corpse-slots]");
@@ -278,7 +278,7 @@ TEST_CASE("world: kinds: a Client gives a corpse the slots and the name of its o
             const auto slots = PW::StandingSlots(rules(*world), *world, corpse);
             REQUIRE_MESSAGE(slots.has_value(), "[pvp-container-client]");
             CHECK_MESSAGE(std::ranges::equal(*slots, PW::KindOf(rules(*world), kind).equipmentSlots), "[pvp-container-client]");
-            CHECK_MESSAGE(world->Get<PW::DisplayName>(corpse)->text == (kind.value == kCube.value ? "箱の残骸" : "死体"), "[pvp-container-client]");
+            CHECK_MESSAGE(*world->Get<PW::DisplayName>(corpse) == PW::DisplayName{PW::OwnName{kind.value == kCube.value ? "箱の残骸" : "死体"}}, "[pvp-container-client]");
         }
     }
 }

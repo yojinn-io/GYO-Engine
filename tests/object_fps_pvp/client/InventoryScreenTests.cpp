@@ -62,8 +62,8 @@ std::string ShippedText(const std::string& path) {
 }
 
 // What a corpse of the players' kind and a chest say of themselves (world/Containers.hpp).
-const PC::InventoryStandingSnapshot kCorpseStands{{.text = "死体"}, true};
-const PC::InventoryStandingSnapshot kChestStands{{.id = "chest"}, false};
+const PC::InventoryStandingSnapshot kCorpseStands{{PW::OwnName{"死体"}}, true};
+const PC::InventoryStandingSnapshot kChestStands{{PW::NameId{"chest"}}, false};
 
 present::InventoryLayout ShippedLayout() {
     std::string error;
@@ -704,7 +704,7 @@ TEST_CASE("client: inventory: the page's bindings: no pack worn, the search's co
     CHECK_MESSAGE(*bindingsAt(115.0).Find("inv_standing_name") == GYO::Engine::Ui::UiBindingValue{std::string("宝箱")}, "[pvp-chest-title]");
     CHECK_MESSAGE(*bindingsAt(115.0).Find("inv_corpse_shown") == GYO::Engine::Ui::UiBindingValue{false}, "[pvp-chest-title] none of a corpse's parts");
     // A name the lines do not write: no title, rather than its id.
-    inventory.searched.front().standing = PC::InventoryStandingSnapshot{{.id = "no_such"}, false};
+    inventory.searched.front().standing = PC::InventoryStandingSnapshot{{PW::NameId{"no_such"}}, false};
     CHECK_MESSAGE(*bindingsAt(115.0).Find("inv_standing_name") == GYO::Engine::Ui::UiBindingValue{std::string()}, "[pvp-holder-title] not written");
     inventory.searched.front().standing.reset();
     CHECK_MESSAGE(*bindings.Find("inv_corpse_shown") == GYO::Engine::Ui::UiBindingValue{false}, "[pvp-corpse-parts] none on the ground");
