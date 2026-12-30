@@ -1,0 +1,390 @@
+#include "editor/level/Links.hpp"
+
+#include "editor/foundation/JsonRead.hpp"
+
+#include "engine/base/Assert.hpp"
+#include "engine/json/Writer.hpp"
+
+#include <algorithm>
+#include <iterator>
+#include <map>
+#include <ranges>
+
+namespace editor::level {
+namespace {
+
+namespace Base = GYO::Engine::Base;
+namespace Json = GYO::Engine::Json;
+
+constexpr std::string_view kState = "state";
+constexpr std::string_view kOn = "on";
+
+std::string EventMember(const std::string_view event) { return detail::Join(kOn, event); }
+
+// An object's links as they are written.
+struct Written final {
+    std::optional<std::uint64_t> of; // whose state it has
+    std::vector<Link> acts;
+    std::vector<std::string> events; // those it says something about, also when that is nothing
+    bool canRead = true;
+};
+
+std::optional<Link> ActIn(const Json::Value& value) {
+    const auto members = value.AsObject();
+    if (!members) return std::nullopt;
+    const auto target = members->Find("target");
+    std::string action = detail::StringOr(*members, "action");
+    if (!target || !target->AsUint64() || action.empty()) return std::nullopt;
+    return Link{.to = *target->AsUint64(), .act = LinkAct{{}, std::move(action)}};
+}
+
+bool ReadActs(const SceneObject& object, const Json::Value& on, Written& into) {
+    const auto events = on.AsObject();
+    if (!events) return false;
+    for (const Json::Member event : *events) {
+        const auto list = event.value.AsArray();
+        // One with '.' or '[' in it has no place that could be named; the game knows none either.
+        const auto steps = detail::StepsOf(EventMember(event.key));
+        if (!list || !steps || steps->size() != 2) return false;
+        into.events.emplace_back(event.key);
+        std::size_t place = 0;
+        for (const Json::Value value : *list) {
+            auto link = ActIn(value);
+            if (!link) return false;
+            link->from = object.Id();
+            link->act->event = event.key;
+            link->place = place++;
+            into.acts.push_back(std::move(*link));
+        }
+    }
+    return true;
+}
+
+Written ReadLinks(const SceneObject& object) {
+    Written written;
+    const auto root = *object.Root().AsObject();
+    if (const auto state = root.Find(kState)) {
+        const auto members = state->AsObject();
+        const auto of = members ? members->Find("of") : std::nullopt;
+        if (of && of->AsUint64()) written.of = *of->AsUint64();
+        else written.canRead = false;
+    }
+    if (const auto on = root.Find(kOn); on && !ReadActs(object, *on, written)) {
+        written.acts.clear();
+        written.events.clear();
+        written.canRead = false;
+    }
+    return written;
+}
+
+const Kind* KindOf(const Description& description, const Scene& scene, const std::uint64_t id) {
+    const auto object = scene.Find(id);
+    return object ? description.FindKind(object->Kind()) : nullptr;
+}
+
+const KindAction* ActionOf(const Description& description, const Scene& scene, const std::uint64_t id, const std::string_view name) {
+    const Kind* kind = KindOf(description, scene, id);
+    if (kind == nullptr) return nullptr;
+    const auto found = std::ranges::find(kind->actions, name, &KindAction::name);
+    return found == kind->actions.end() ? nullptr : &*found;
+}
+
+// Turning it over, on or off: nothing one thing can ask of another that is in the same state.
+bool IsOnOff(const Kind& kind, const std::string_view action) {
+    const auto found = std::ranges::find(kind.actions, action, &KindAction::name);
+    return kind.onOff && found != kind.actions.end() && static_cast<std::size_t>(found - kind.actions.begin()) < kOnOffActions;
+}
+
+// What a thing does when it is used and the scene says nothing of that.
+const KindAction* UsualOf(const Kind& kind) {
+    const bool isUsed = std::ranges::find(kind.events, kUsedEvent, &KindEvent::name) != kind.events.end();
+    return isUsed && !kind.actions.empty() ? &kind.actions.front() : nullptr;
+}
+
+// Whose state each has, where that one is there and another.
+using Followed = std::map<std::uint64_t, std::uint64_t>;
+Followed FollowedIn(const Scene& scene) {
+    Followed followed;
+    for (const auto& object : scene.objects) {
+        const auto of = ReadLinks(*object).of;
+        if (of && *of != object->Id() && scene.Find(*of)) followed.emplace(object->Id(), *of);
+    }
+    return followed;
+}
+
+std::uint64_t EndOf(const Followed& followed, std::uint64_t id) {
+    // Written by hand they may go round: then the smallest is as good as any.
+    std::vector<std::uint64_t> way;
+    while (true) {
+        const auto round = std::ranges::find(way, id);
+        if (round != way.end()) return *std::ranges::min_element(round, way.end());
+        way.push_back(id);
+        const auto next = followed.find(id);
+        if (next == followed.end()) return id;
+        id = next->second;
+    }
+}
+
+std::string OneAct(const std::uint64_t target, const std::string_view action) {
+    std::string text;
+    Json::Writer writer(text);
+    writer.BeginObject();
+    writer.Key("target");
+    writer.Uint(target);
+    writer.Key("action");
+    writer.String(action);
+    writer.EndObject();
+    const auto finished = writer.Finish();
+    GYO_ASSERT(finished.has_value()); // two plain members: only memory can fail
+    return text;
+}
+
+// A scene while its links are changed.
+class Changing final {
+public:
+    Changing(const Description& description, Scene scene) : description_(description), linked_{std::move(scene), {}} {}
+
+    [[nodiscard]] const Scene& Now() const noexcept { return linked_.scene; }
+    [[nodiscard]] LinkNote& Note() noexcept { return linked_.note; }
+    [[nodiscard]] Linked Done() && { return std::move(linked_); }
+
+    void Follow(const std::uint64_t id, const std::uint64_t of) {
+        if (ReadLinks(*Now().Find(id)).of != of) Write(id, kState, "{\"of\":" + std::to_string(of) + "}");
+    }
+    void TakeOutState(const std::uint64_t id) { Write(id, kState, std::nullopt); }
+
+    void Add(const std::uint64_t id, const std::string_view event, const std::uint64_t target, const std::string_view action) {
+        const Written written = ReadLinks(*Now().Find(id));
+        const std::string act = OneAct(target, action);
+        if (std::ranges::find(written.events, event) == written.events.end()) {
+            Write(id, EventMember(event), "[" + act + "]");
+        } else {
+            const auto place = static_cast<std::size_t>(std::ranges::count_if(written.acts, [&](const Link& one) { return one.act->event == event; }));
+            Write(id, detail::JoinPlace(EventMember(event), place), act);
+        }
+    }
+
+    void TakeOut(const Link& link) {
+        Write(link.from, link.At(), std::nullopt);
+        if (link.act) Tidy(link.from, link.act->event);
+    }
+    // links: in the scene's order. The last first: the places of those before it stay what they are.
+    void TakeOutAll(const std::vector<Link>& links) {
+        for (const Link& link : links | std::views::reverse) TakeOut(link);
+        Note().gone += links.size();
+    }
+
+    // An event that says nothing, or of being used what happens anyway, is as if it were not written.
+    void Tidy(const std::uint64_t id, const std::string_view event) {
+        const auto object = Now().Find(id);
+        const auto acts = ActsOf(*object, event);
+        const Kind* kind = description_.FindKind(object->Kind());
+        const KindAction* usual = event == kUsedEvent && kind != nullptr ? UsualOf(*kind) : nullptr;
+        const bool isUsual = usual != nullptr && acts.size() == 1 && acts.front().IsOwn() && acts.front().act->action == usual->name;
+        if (!acts.empty() && !isUsual) return;
+        if (acts.empty() && usual != nullptr) Note().usualBack.push_back(id);
+        Write(id, EventMember(event), std::nullopt);
+        if (ReadLinks(*Now().Find(id)).events.empty()) Write(id, kOn, std::nullopt);
+    }
+
+    void Write(const std::uint64_t id, const std::string_view member, const std::optional<std::string>& value) {
+        auto& object = *std::ranges::find_if(linked_.scene.objects, [&](const auto& one) { return one->Id() == id; });
+        auto text = detail::WithMember(object->Text(), member, value);
+        GYO_ASSERT(text.has_value()); // a place that was read
+        auto changed = SceneObject::Read(std::move(*text), std::to_string(id));
+        GYO_ASSERT(changed.has_value());
+        object = std::move(*changed);
+    }
+
+private:
+    static std::vector<Link> ActsOf(const SceneObject& object, const std::string_view event) {
+        std::vector<Link> acts = ReadLinks(object).acts;
+        std::erase_if(acts, [&](const Link& one) { return one.act->event != event; });
+        return acts;
+    }
+
+    const Description& description_;
+    Linked linked_;
+};
+
+// All that were in the state of either are in that of one of them, whatever way they were written.
+void MakeSame(const Description& description, Changing& changing, const std::uint64_t from, const std::uint64_t to) {
+    const Followed followed = FollowedIn(changing.Now());
+    std::vector<std::uint64_t> all = GroupOf(changing.Now(), from);
+    const std::vector<std::uint64_t> others = GroupOf(changing.Now(), to);
+    const bool isJoining = all.size() > 1 || others.size() > 1;
+    std::uint64_t first = to;
+    if (all.size() > 1 && others.size() > 1) {
+        first = EndOf(followed, to);
+    } else if (isJoining) {
+        // One comes to a group. Between only two there is one link, which is the same from either end: then the end that
+        // was pulled at can be the one the others follow, and the new link is where it was drawn.
+        const std::uint64_t end = all.size() > 1 ? from : to;
+        first = std::max(all.size(), others.size()) == 2 ? end : EndOf(followed, end);
+    }
+    if ((all.size() > 1 && others.size() > 1) || (first != from && first != to)) changing.Note().joins = first;
+    all.insert(all.end(), others.begin(), others.end());
+    for (const std::uint64_t id : all) {
+        if (id != first) changing.Follow(id, first);
+        else if (changing.Now().Find(id)->Root().AsObject()->Find(kState)) changing.TakeOutState(id);
+    }
+    const auto isIn = [&](const std::uint64_t id) { return std::ranges::find(all, id) != all.end(); };
+    std::vector<Link> needless = LinksOf(changing.Now());
+    std::erase_if(needless, [&](const Link& link) {
+        if (!link.act || link.IsOwn() || !isIn(link.from) || !isIn(link.to)) return true;
+        const Kind* kind = KindOf(description, changing.Now(), link.to);
+        return kind == nullptr || !IsOnOff(*kind, link.act->action);
+    });
+    changing.TakeOutAll(needless);
+}
+
+void MakeAct(const Description& description, Changing& changing, const std::uint64_t from, const std::uint64_t to, const LinkAct& act) {
+    const auto object = changing.Now().Find(from);
+    const auto events = ReadLinks(*object).events;
+    const KindAction* usual = UsualOf(*description.FindKind(object->Kind()));
+    if (act.event == kUsedEvent && usual != nullptr && std::ranges::find(events, kUsedEvent) == events.end()) {
+        // Written, it takes the place of what the thing does by itself: that is kept, unless only one of the two can be.
+        if (usual->usedOnly && ActionOf(description, changing.Now(), to, act.action)->usedOnly) changing.Note().usualGone = true;
+        else changing.Add(from, act.event, from, usual->name);
+    }
+    changing.Add(from, act.event, to, act.action);
+}
+
+Error NoSuch(const std::uint64_t id) {
+    return Error::Make(ErrorCode::Unknown, "the map has no such object", std::to_string(id));
+}
+
+const char* Said(const std::optional<LinkOffer::Nothing> why) {
+    if (why) {
+        switch (*why) {
+        case LinkOffer::Nothing::Itself: return "a thing is not connected to itself";
+        case LinkOffer::Nothing::Unreadable: return "its links are not written as the game reads them";
+        case LinkOffer::Nothing::SameAlready: return "they are in the same state already";
+        case LinkOffer::Nothing::NoEvent: return "nothing happens to the first that another could follow";
+        case LinkOffer::Nothing::NoAction: return "there is nothing the second can be asked to do for the first";
+        }
+    }
+    return "they cannot be connected in this way";
+}
+
+} // namespace
+
+std::string Link::At() const {
+    return act ? detail::JoinPlace(EventMember(act->event), place) : std::string(kState);
+}
+
+std::vector<Link> LinksOf(const Scene& scene) {
+    std::vector<Link> links;
+    for (const auto& object : scene.objects) {
+        Written written = ReadLinks(*object);
+        if (written.of) links.push_back({.from = object->Id(), .to = *written.of});
+        std::ranges::move(written.acts, std::back_inserter(links));
+    }
+    return links;
+}
+
+bool CanRead(const SceneObject& object) { return ReadLinks(object).canRead; }
+
+std::vector<std::uint64_t> GroupOf(const Scene& scene, const std::uint64_t id) {
+    const Followed followed = FollowedIn(scene);
+    const std::uint64_t end = EndOf(followed, id);
+    std::vector<std::uint64_t> group;
+    for (const auto& object : scene.objects) {
+        if (EndOf(followed, object->Id()) == end) group.push_back(object->Id());
+    }
+    return group;
+}
+
+LinkOffer OfferOf(const Description& description, const Scene& scene, const std::uint64_t from, const std::uint64_t to) {
+    using Nothing = LinkOffer::Nothing;
+    const auto nothing = [](const Nothing why) { return LinkOffer{.same = false, .acts = {}, .why = why}; };
+    if (from == to) return nothing(Nothing::Itself);
+    const auto first = scene.Find(from);
+    const auto second = scene.Find(to);
+    const Kind* sends = first ? description.FindKind(first->Kind()) : nullptr;
+    const Kind* does = second ? description.FindKind(second->Kind()) : nullptr;
+    if (sends == nullptr || (sends->events.empty() && !sends->onOff)) return nothing(Nothing::NoEvent);
+    if (does == nullptr || (does->actions.empty() && !does->onOff)) return nothing(Nothing::NoAction);
+    const Written written = ReadLinks(*first);
+    if (!written.canRead || !CanRead(*second)) return nothing(Nothing::Unreadable);
+
+    const std::vector<std::uint64_t> group = GroupOf(scene, from);
+    const bool isSame = std::ranges::find(group, to) != group.end();
+    LinkOffer offer;
+    offer.same = sends->onOff && does->onOff && !isSame;
+    const bool isTaken = std::ranges::any_of(written.acts, [&](const Link& one) {
+        const KindAction* action = ActionOf(description, scene, one.to, one.act->action);
+        return one.act->event == kUsedEvent && action != nullptr && action->usedOnly;
+    });
+    for (const KindEvent& event : sends->events) {
+        for (const KindAction& action : does->actions) {
+            if (action.usedOnly && (event.name != kUsedEvent || isTaken)) continue;
+            if (isSame && IsOnOff(*does, action.name)) continue;
+            LinkAct act{event.name, action.name};
+            if (std::ranges::any_of(written.acts, [&](const Link& one) { return one.to == to && one.act == act; })) continue;
+            offer.acts.push_back(std::move(act));
+        }
+    }
+    if (!offer.Any()) offer.why = isSame ? Nothing::SameAlready : Nothing::NoAction;
+    return offer;
+}
+
+Result<Linked> Connected(const Description& description, const Scene& scene, const std::uint64_t from, const std::uint64_t to,
+                         const std::optional<LinkAct>& act) {
+    for (const std::uint64_t id : {from, to}) {
+        if (!scene.Find(id)) return Base::Err(NoSuch(id));
+    }
+    const LinkOffer offer = OfferOf(description, scene, from, to);
+    if (act ? std::ranges::find(offer.acts, *act) == offer.acts.end() : !offer.same) {
+        return Base::Err(Error::Make(ErrorCode::CannotConnect, Said(offer.why), std::to_string(from) + " to " + std::to_string(to)));
+    }
+    Changing changing(description, scene);
+    if (act) MakeAct(description, changing, from, to, *act);
+    else MakeSame(description, changing, from, to);
+    return std::move(changing).Done();
+}
+
+Result<Linked> Disconnected(const Description& description, const Scene& scene, const std::uint64_t from, const std::string_view at) {
+    const std::vector<Link> links = LinksOf(scene);
+    const auto link = std::ranges::find_if(links, [&](const Link& one) { return one.from == from && one.At() == at; });
+    if (link == links.end()) return Base::Err(Error::Make(ErrorCode::Unknown, "there is no such link", detail::Join(std::to_string(from), at)));
+    Changing changing(description, scene);
+    changing.TakeOut(*link);
+    return std::move(changing).Done();
+}
+
+Linked Without(const Description& description, const Scene& scene, const std::uint64_t id) {
+    std::vector<Link> links = LinksOf(scene);
+    const auto own = std::ranges::count_if(links, [&](const Link& link) { return link.from == id && !link.IsOwn(); });
+    std::erase_if(links, [&](const Link& link) { return link.from == id || link.to != id; });
+    Scene rest = scene;
+    std::erase_if(rest.objects, [&](const auto& object) { return object->Id() == id; });
+    Changing changing(description, std::move(rest));
+    changing.TakeOutAll(links);
+    changing.Note().gone += static_cast<std::size_t>(own);
+    return std::move(changing).Done();
+}
+
+Scene WithCopiedLinks(const Description& description, const Scene& scene,
+                      const std::span<const std::pair<std::uint64_t, std::uint64_t>> copies) {
+    const std::map<std::uint64_t, std::uint64_t> copyOf(copies.begin(), copies.end());
+    Changing changing(description, scene);
+    for (const auto& [original, copy] : copies) {
+        const Written written = ReadLinks(*scene.Find(original));
+        changing.Write(copy, kState, std::nullopt);
+        changing.Write(copy, kOn, std::nullopt);
+        if (written.of && copyOf.contains(*written.of)) changing.Follow(copy, copyOf.at(*written.of));
+        for (const std::string& event : written.events) {
+            const auto isOf = [&](const Link& link) { return link.act->event == event; };
+            // Nothing at all is something the original says: used, it does nothing.
+            if (std::ranges::none_of(written.acts, isOf)) changing.Write(copy, EventMember(event), "[]");
+            std::vector<Link> kept = written.acts;
+            std::erase_if(kept, [&](const Link& link) { return !isOf(link) || !copyOf.contains(link.to); });
+            for (const Link& link : kept) changing.Add(copy, event, copyOf.at(link.to), link.act->action);
+            if (!kept.empty()) changing.Tidy(copy, event);
+        }
+    }
+    return std::move(changing).Done().scene;
+}
+
+} // namespace editor::level

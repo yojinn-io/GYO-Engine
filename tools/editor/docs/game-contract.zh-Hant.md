@@ -12,7 +12,7 @@
 ```
 
 出處：[tools-level-objects-declaration.zh-Hant.md](../../../docs/architecture/target/v2/tools-level-objects-declaration.zh-Hant.md) 第 3～6 節。
-範例檔：`tests/editor/contract/`。`cases.json` 列出每一份讀不讀得進、為什麼；工具與遊戲的測試用同一組。
+範例檔：`tests/editor/contract/`。`cases.json` 列出每一份讀不讀得進、為什麼；工具與遊戲的測試用同一組。`links.json` 是工具接出來的線（場景檔的 `state` 與 `on`）：工具的測試查它接得出這些，遊戲的測試查遊戲都收。
 
 ## 1. 每一種檔都一樣的規則
 

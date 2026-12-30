@@ -63,6 +63,36 @@ Reply Made(const Result<std::uint64_t>& id, const std::string_view what) {
     return Changed({}, *id, what);
 }
 
+// What a change of links answers beside the object: what else it did.
+Reply Relinked(const Result<LinkNote>& done, const Session& session, const std::uint64_t id, std::string text) {
+    if (!done) return Base::Err(done.error());
+    text += '\n';
+    if (done->joins) text += "all of them have the state of " + std::to_string(*done->joins) + " now\n";
+    if (done->gone > 0) text += std::to_string(done->gone) + " links went\n";
+    const auto usualOf = [&](const std::uint64_t which) {
+        return session.level.Game().description.FindKind(session.level.Objects().Find(which)->Kind())->actions.front().name;
+    };
+    if (done->usualGone) text += "used, " + std::to_string(id) + " no longer does " + usualOf(id) + "\n";
+    for (const std::uint64_t which : done->usualBack) text += "used, " + std::to_string(which) + " does " + usualOf(which) + " again\n";
+    return Answer(std::move(text), [&](Json::Writer& writer) {
+        writer.Key(kId);
+        writer.Uint(id);
+        writer.Key("links_gone");
+        writer.Uint(done->gone);
+    });
+}
+
+Reply Connect(Session& session, const Arguments& arguments) {
+    const std::uint64_t from = IdOf(arguments);
+    const auto to = static_cast<std::uint64_t>(arguments.Integer(kTo));
+    std::optional<LinkAct> act;
+    if (arguments.Has(kEvent) != arguments.Has(kAction)) {
+        return Base::Err(Error::Make(ErrorCode::CannotConnect, "an event and an action go together", std::to_string(from)));
+    }
+    if (arguments.Has(kEvent)) act = LinkAct{std::string(arguments.String(kEvent)), std::string(arguments.String(kAction))};
+    return Relinked(session.level.Connect(from, to, act), session, from, "connected " + std::to_string(from) + " to " + std::to_string(to));
+}
+
 Reply List(Session& session, const Arguments&) {
     std::string text;
     for (const auto& object : session.level.Objects().objects) {
@@ -137,13 +167,26 @@ OperationTable MakeOperations() {
               [](Session& session, const Arguments& arguments) {
                   return Changed(session.level.Move(IdOf(arguments), PlaceIn(arguments)), IdOf(arguments), "moved");
               });
-    table.Add({std::string(op::kRemove), "Take an object out.", {id}, Effect::ChangesState},
+    table.Add({std::string(op::kRemove), "Take an object out, and every link of it.", {id}, Effect::ChangesState},
               [](Session& session, const Arguments& arguments) {
-                  return Changed(session.level.Remove(IdOf(arguments)), IdOf(arguments), "removed");
+                  const std::uint64_t taken = IdOf(arguments);
+                  return Relinked(session.level.Remove(taken), session, taken, "removed " + std::to_string(taken));
               });
     table.Add({std::string(op::kCopy), "Place a copy of an object.", placed({id}), Effect::ChangesState},
               [](Session& session, const Arguments& arguments) {
                   return Made(session.level.Copy(IdOf(arguments), PlaceIn(arguments)), "copied to");
+              });
+    table.Add({std::string(op::kConnect), "Connect two objects: always in the same state, or with --event and --action, one does something when something happens to the other.",
+               {id, Positional(std::string(kTo), "The other object's id", ValueShape::Integer(1, static_cast<std::int64_t>(kMaxObjectId))),
+                Shell::Optional(std::string(kEvent), ValueShape::String(), "What happens to the first: an event of its kind"),
+                Shell::Optional(std::string(kAction), ValueShape::String(), "What the other then does: an action of its kind")},
+               Effect::ChangesState}, &Connect);
+    table.Add({std::string(op::kDisconnect), "Take a link out.",
+               {id, Positional(std::string(kLink), "The member that says it: state, or on.turned_on[0]")}, Effect::ChangesState},
+              [](Session& session, const Arguments& arguments) {
+                  const std::uint64_t from = IdOf(arguments);
+                  const std::string at(arguments.String(kLink));
+                  return Relinked(session.level.Disconnect(from, at), session, from, "disconnected " + std::to_string(from) + " " + at);
               });
     table.Add({std::string(op::kCheck), "Ask the game about the map as it is here.", {}, Effect::ReadOnly}, &Check);
     table.Add({std::string(op::kSave), "Save: into the game's file when the game takes it, or as a draft.", {}, Effect::WritesOutside}, &Save);

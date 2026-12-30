@@ -352,6 +352,32 @@ private:
         return true;
     }
 
+    static Result<void> ReadMore(const Json::ObjectView&, const std::string&, KindEvent&) { return {}; }
+    static Result<void> ReadMore(const Json::ObjectView& object, const std::string& where, KindAction& action) {
+        return detail::Optional(object, "used_only", where, action.usedOnly);
+    }
+
+    // A kind's events or actions, which need not be there.
+    template <class One>
+    Result<void> Named(const Json::ObjectView& object, const std::string_view key, const std::string& parent, std::vector<One>& into) {
+        if (!object.Find(key)) return {};
+        const auto list = detail::RequireArray(object, key, parent);
+        if (!list) return Base::Err(list.error());
+        for (const Json::Value value : *list) {
+            const std::string where = detail::JoinPlace(Join(parent, key), into.size());
+            const auto members = value.AsObject();
+            if (!members) return Base::Err(Invalid("not an object", where));
+            One one;
+            if (auto read = Text(*members, "name", where, one.name); !read) return read;
+            auto label = Label(*members, "label", where, true);
+            if (!label) return Base::Err(std::move(label).error());
+            one.label = std::move(*label);
+            if (auto read = ReadMore(*members, where, one); !read) return read;
+            into.push_back(std::move(one));
+        }
+        return {};
+    }
+
     Result<void> ReadKind(const Json::Value& value) {
         Kind kind;
         const auto object = value.AsObject();
@@ -379,6 +405,9 @@ private:
         if (auto read = Names(kind, kind.at, FieldType::Position, Join(where, "at")); !read) return read;
         if (auto read = Names(kind, kind.yaw, FieldType::Angle, Join(where, "yaw")); !read) return read;
         if (auto read = ReadBox(*object, kind); !read) return read;
+        if (auto read = Named(*object, "events", where, kind.events); !read) return read;
+        if (auto read = Named(*object, "actions", where, kind.actions); !read) return read;
+        if (auto read = detail::Optional(*object, "state", where, kind.onOff); !read) return read;
         result_.kinds.push_back(std::move(kind));
         return {};
     }
