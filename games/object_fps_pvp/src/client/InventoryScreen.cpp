@@ -140,7 +140,7 @@ InventorySnapshot InventoryOf(K::World& world) {
         searched.emplace(PW::ItemTree::OfStanding(*rules, world, world, world, searching->holder, PW::SlotsOf(*rules, *container)));
         const auto* name = FindComponent<PW::DisplayName>(world, searching->holder);
         const bool body = std::holds_alternative<PW::BodySlots>(container->slots);
-        standing = InventoryStandingSnapshot{name != nullptr ? name->id : std::string(), body};
+        standing = InventoryStandingSnapshot{name != nullptr ? *name : PW::DisplayName{}, body};
     } else if (const auto* holder = FindComponent<PW::Item>(world, searching->holder); holder != nullptr && holder->definition < rules->items.size()) {
         searched.emplace(PW::ItemTree::OfGround(*rules, world, world, world, searching->holder, holder->definition));
         head = itemOf(PW::HeldEntry{searching->holder, 0, *holder, std::nullopt, 0});
