@@ -11809,7 +11809,7 @@ TEST_CASE("client: safehouse: two players set off at the gate, the prompt counti
                                          << cutscene << " frames), the lobby's loading and the margin");
     CHECK_MESSAGE((took.afterReady >= 0 && took.afterReady <= kAfterReadyFrames),
                   "[pvp-depart-ready-leaves] the game ends soon after the Client is ready to go on: " << took.afterReady << " frames");
-    CHECK_MESSAGE((took.readyWords.empty() || took.readyWords == "ほかのプレイヤーを待っています…"),
+    CHECK_MESSAGE(took.readyWords == "ほかのプレイヤーを待っています…",
                   "[pvp-depart-words] together, ready: it waits for the others: " << took.readyWords);
     CHECK(setup->Screen().screen == PC::Screen::Lobby);
     setup->Frames(10);
@@ -11839,7 +11839,7 @@ TEST_CASE("client: safehouse: each: the player who uses the gate goes back to th
                                          << cutscene << " frames), the lobby's loading and the margin");
     CHECK_MESSAGE((took.afterReady >= 0 && took.afterReady <= kAfterReadyFrames),
                   "[pvp-depart-ready-leaves] his game ends soon after his Client is ready to go on: " << took.afterReady << " frames");
-    CHECK_MESSAGE((took.readyWords.empty() || took.readyWords == "出発しています…"),
+    CHECK_MESSAGE(took.readyWords == "出発しています…",
                   "[pvp-depart-each-words] each, ready: it waits for nobody else: " << took.readyWords);
     CHECK(setup->Screen().screen == PC::Screen::Lobby);
     setup->Frames(30);
@@ -12487,6 +12487,7 @@ TEST_CASE("client: merchant: a single player talks to it and takes its offer; wh
     PressOn(setup, "talk");  // 取引する
     REQUIRE_MESSAGE(FramesUntil(setup, [&] { return CanvasShown(setup, "shop"); }, 400), "[mc-shop-solo] " << Canvas(setup));
     CHECK_MESSAGE(setup.Binding("title") == "店の人", "[mc-shop-solo]");
+    CHECK_MESSAGE(setup.Binding("result").empty(), "[mc-shop-solo] no result yet: " << setup.Binding("result"));
     const std::uint64_t shopAt = TickOf(solo);
     setup.Frames(10);
     CHECK_MESSAGE(TickOf(solo) > shopAt, "[mc-shop-solo] the single player's game goes on at the shop");
