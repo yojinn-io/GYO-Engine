@@ -12,6 +12,7 @@
 #include "object_fps_pvp/world/LootTables.hpp"
 #include "object_fps_pvp/world/Merchants.hpp"
 #include "object_fps_pvp/world/MonsterSpawns.hpp"
+#include "object_fps_pvp/world/Quests.hpp"
 
 #include "engine/io/fs/NativeFileSystem.hpp"
 
@@ -71,8 +72,15 @@ private:
 };
 
 [[nodiscard]] const std::string& IndexOf(const data::ContentList& list);
+// The files of a list that has each in a folder of its own ("outfitter/merchant.json"), as ContentReading::List takes
+// them: member is its array, noun what one of them is ("merchant"). A list of none is wrong: the editor makes a new one
+// only of another.
+[[nodiscard]] std::optional<std::vector<std::string>> ParseFolders(std::string_view text, const std::string& member, const std::string& noun, std::string& error);
 
 // lines, of each of these: the lines of the content read before, which its own are held against and join.
+
+// The lines of the game's content, for what the Client reads on its own: they were found right among themselves.
+[[nodiscard]] sim::LineTexts LinesOf(const GameContent& game);
 
 // effects/effects.json and the effects it lists. False: the reading stopped, for the first that is wrong.
 [[nodiscard]] bool ReadEffects(ContentReading& reading, std::vector<sim::EffectDefinition>& effects, sim::LineTexts& lines);
@@ -101,5 +109,10 @@ struct MonsterSpawnsRead final {
                                                                  std::span<const UnreadRecord> unreadLoot, std::string& error);
 // merchants/merchants.json and the merchants it lists: each of them, whatever the others are.
 [[nodiscard]] MerchantContent ReadMerchants(ContentReading& reading, const ItemTables& tables, sim::LineTexts& lines);
+// Every line a merchant says; what is wrong with the first that has another text already.
+[[nodiscard]] std::optional<data::Refusal> AddLines(sim::LineTexts& lines, const Merchant& merchant);
+// quests/quests.json and the quests it lists: each of them, whatever the others are. One that comes after a quest that
+// does not read waits for it.
+[[nodiscard]] QuestContent ReadQuests(ContentReading& reading, const ItemTables& tables, sim::LineTexts& lines);
 
 } // namespace object_fps_pvp::world

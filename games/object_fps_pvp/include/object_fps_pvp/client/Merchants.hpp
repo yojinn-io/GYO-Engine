@@ -20,7 +20,6 @@ namespace object_fps_pvp::client {
 
 using world::Merchant;
 using world::MerchantContent;
-using world::MerchantLine;
 using world::MerchantOffer;
 
 // Where an offered item went: the slots of the carried stacks it was added to, then the slot it took (by name).
