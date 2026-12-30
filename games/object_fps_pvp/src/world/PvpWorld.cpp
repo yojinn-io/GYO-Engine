@@ -2586,7 +2586,7 @@ bool ReadArenas(ContentReading& reading, std::vector<std::string>& list, GameCon
 }
 
 // The characters, and what the arenas and the weapons owe them. False: the reading stopped.
-bool ReadCharacters(ContentReading& reading, const std::vector<std::string>& list, GameContent& content) {
+bool ReadCharacters(ContentReading& reading, const std::vector<std::string>& list, GameContent& content, sim::LineTexts& lines) {
     const std::string& root = reading.Root();
     data::FileRefusal refusal;
     auto characters = character::LoadCharacters(root, content.weapons, refusal);
@@ -2595,6 +2595,13 @@ bool ReadCharacters(ContentReading& reading, const std::vector<std::string>& lis
         return reading.Stop();
     }
     content.characters = std::move(*characters);
+    for (const character::CharacterDefinition& kind : content.characters.kinds) {
+        if (!kind.corpseName) continue;
+        if (auto wrong = lines.Add(kind.corpseName->line, kind.corpseName->text, "corpse_name")) {
+            reading.Refuse("characters/" + kind.name + "/character.json", std::move(*wrong));
+            return reading.Stop();
+        }
+    }
     // Every spawn leaves room for the players' body to the arena's bounds.
     for (std::size_t a = 0; a < content.arenas.size(); ++a) {
         const sim::ArenaContent& arena = content.arenas[a];
@@ -2674,7 +2681,7 @@ bool ReadAll(ContentReading& reading, const bool merchants, std::vector<std::str
     // The arenas first: they name the scenes. The weapons before the characters: each weapon's third_person names an
     // equipment of the players' profile.
     sim::LineTexts lines;
-    if (!ReadArenas(reading, list, content) || !ReadWeapons(reading, content) || !ReadCharacters(reading, list, content) ||
+    if (!ReadArenas(reading, list, content) || !ReadWeapons(reading, content) || !ReadCharacters(reading, list, content, lines) ||
         !ReadEffects(reading, content.effects, lines) || !ReadItems(reading, content.characters.Player(), content, lines)) {
         return false;
     }
