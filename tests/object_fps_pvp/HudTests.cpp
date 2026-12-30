@@ -94,11 +94,11 @@ TEST_CASE("hud: the rounds read as low from a share of the magazine down, empty 
 
 TEST_CASE("hud: the effects' rows from the HP up: the bad ones, then the good ones, each kind as they were got; past the most, how many more") {
     using Rows = std::vector<std::size_t>;
-    CHECK_MESSAGE(EffectRowsOf({}, 5) == EffectRows{}, "[pvp-hud-effects-order]");
-    CHECK_MESSAGE(EffectRowsOf({true, false, true, false}, 5) == EffectRows{Rows{1, 3, 0, 2}, 0}, "[pvp-hud-effects-order]");
-    CHECK_MESSAGE(EffectRowsOf({true, false, true, false, false}, 5) == EffectRows{Rows{1, 3, 4, 0, 2}, 0}, "[pvp-hud-effects-more] five all show");
-    CHECK_MESSAGE(EffectRowsOf({true, false, true, false, false, true, false}, 5) == EffectRows{Rows{1, 3, 4, 6, 0}, 2}, "[pvp-hud-effects-more] the last good ones go first");
-    CHECK_MESSAGE(EffectRowsOf({false, false, true, false}, 2) == EffectRows{Rows{0, 1}, 2}, "[pvp-hud-effects-more] then the last bad one");
+    CHECK_MESSAGE((EffectRowsOf({}, 5) == EffectRows{}), "[pvp-hud-effects-order]");
+    CHECK_MESSAGE((EffectRowsOf({true, false, true, false}, 5) == EffectRows{Rows{1, 3, 0, 2}, 0}), "[pvp-hud-effects-order]");
+    CHECK_MESSAGE((EffectRowsOf({true, false, true, false, false}, 5) == EffectRows{Rows{1, 3, 4, 0, 2}, 0}), "[pvp-hud-effects-more] five all show");
+    CHECK_MESSAGE((EffectRowsOf({true, false, true, false, false, true, false}, 5) == EffectRows{Rows{1, 3, 4, 6, 0}, 2}), "[pvp-hud-effects-more] the last good ones go first");
+    CHECK_MESSAGE((EffectRowsOf({false, false, true, false}, 2) == EffectRows{Rows{0, 1}, 2}), "[pvp-hud-effects-more] then the last bad one");
 }
 
 TEST_CASE("hud: the seconds left count a part of one as a whole") {

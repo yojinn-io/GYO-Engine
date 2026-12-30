@@ -1,4 +1,4 @@
-<!-- batch: v8-product-pvp-effects-hud, v8-product-pvp-effects-inventory -->
+<!-- batch: v8-product-pvp-effects-inventory -->
 # 宣告：受傷與用藥的畫面與內容 F1＋F2（`v8-product-pvp-effects-hud`、`v8-product-pvp-effects-inventory`）
 
 2026-12-31，設計卡，作者 Opus 5.6／high。上層：主會話（架構師）。**狀態：使用者 2026-12-31 核准動工（主會話轉達，依 `d868a9eee`），原話「可以，受傷與用藥兩部分照這樣動工」。** 只讀程式與文件寫成，沒有建置、沒有執行、沒有量測。敵對式檢查一次、複查一次（同一位，Opus／high）：必改 5 條、建議 13 條，複查再改 6 處，都已反映。

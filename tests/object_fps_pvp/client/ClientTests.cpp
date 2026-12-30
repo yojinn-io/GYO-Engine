@@ -2740,7 +2740,7 @@ TEST_CASE("client: the presentation reads without a cue its sound settings do no
 TEST_CASE("client: sound settings without groups sound none of the weapons' event sounds, and the client starts") {
     ContentFolder folder;
     CopyPresentationFiles(folder);
-    folder.Write("audio/sfx.json", "{\"version\": 7}");
+    folder.Write("audio/sfx.json", "{\"version\": 8}");
     std::string error;
     const auto presentation = PC::LoadPresentation(folder.root.string(), error);
     REQUIRE_MESSAGE(presentation.has_value(), "[pvp-sound-groups-absent] " << error);
@@ -21567,6 +21567,12 @@ struct EffectsGame final {
         setup.Next().keys.push_back(Key(I::KeyCode::Q, I::ButtonState::Released));
     }
     const PW::ItemUse& Shown(const K::EntityId player) { return *setup.Client().Get<PW::ItemUse>(player); }
+    // How the quick slot's picture reads.
+    std::string Look() {
+        const auto* value = setup.Client().Get<GYO::Engine::Ui::UiBindings>(kHudRoot)->Find("quick_look");
+        const auto* text = value != nullptr ? std::get_if<std::string>(value) : nullptr;
+        return text != nullptr ? *text : std::string();
+    }
     // Whether the ring around the crosshair has a part of this colour.
     bool RingHas(const std::array<float, 3>& color) {
         const auto byte = [](const float v) { return static_cast<std::uint8_t>(std::lround(v * 255.0F)); };
@@ -21659,13 +21665,9 @@ TEST_CASE("client: quick slot: faint when it does nothing, white when it does, o
     setupPresentation = [](PC::PresentationContent& presentation) { presentation.itemLooks.push_back({.id = "test_bandage", .color = {1.0F, 0.0F, 0.0F}}); };
     EffectsGame game;
     setupPresentation = nullptr;
-    const auto look = [&] {
-        const auto* value = game.setup.Client().Get<GYO::Engine::Ui::UiBindings>(kHudRoot)->Find("quick_look");
-        const auto* text = value != nullptr ? std::get_if<std::string>(value) : nullptr;
-        return text != nullptr ? *text : std::string();
-    };
+    const auto look = [&] { return game.Look(); };
     CHECK_MESSAGE(!HudBoxes(game.setup).contains("quick_plate"), "[pvp-hud-quick] empty: nothing");
-    const K::EntityId stack = game.PutQuick(game.own, "test_bandage", 2);
+    game.PutQuick(game.own, "test_bandage", 2);
     REQUIRE(FramesUntil(game.setup, [&] { return HudWord(game.setup, "quick_count") == "2"; }));
     CHECK_MESSAGE(look() == "idle", "[pvp-hud-quick-look] whole, not bleeding: " << look());
     CHECK_MESSAGE(HudWord(game.setup, "quick_key") == "Q", "[pvp-hud-quick-key]");
@@ -21674,9 +21676,6 @@ TEST_CASE("client: quick slot: faint when it does nothing, white when it does, o
     CHECK_MESSAGE(FramesUntil(game.setup, [&] { return look() == "useful"; }, 60), "[pvp-hud-quick-look] whole, bleeding: " << look());
     game.SetHp(30'000);
     CHECK_MESSAGE(FramesUntil(game.setup, [&] { return look() == "needed"; }, 60), "[pvp-hud-quick-look] low: " << look());
-    // None left, until what fills it up comes: "0", and faint.
-    game.Match().GetMut<PW::Stack>(stack)->count = 0;
-    CHECK_MESSAGE(FramesUntil(game.setup, [&] { return HudWord(game.setup, "quick_count") == "0" && look() == "idle"; }, 60), "[pvp-hud-quick-none] " << look());
     // What gives an effect does so at any HP, and is not what a low HP asks for.
     game.PutQuick(game.own, "test_tonic", 1);
     CHECK_MESSAGE(FramesUntil(game.setup, [&] { return HudWord(game.setup, "quick_count") == "1" && look() == "useful"; }, 60), "[pvp-hud-quick-look] " << look());
@@ -21716,6 +21715,23 @@ TEST_CASE("client: use: the ring fills in its own colour; it sounds as it begins
     game.setup.Frames(60);
     CHECK_MESSAGE(HudWord(game.setup, "quick_count") == "2", "the premise: given up");
     CHECK_MESSAGE(game.Sounds() == before + 1, "[pvp-use-sound-given-up] " << game.Sounds() - before);
+}
+
+// The Client uses the last one up ahead of the Match, whose removal of the stack comes later: meanwhile the slot stays.
+TEST_CASE("client: quick slot: the last one used over a slow link: 0 and faint until the Match takes the stack away, then nothing") {
+    EffectsGame game(6);
+    game.PutQuick(game.own, "test_tonic", 1);
+    REQUIRE(FramesUntil(game.setup, [&] { return HudWord(game.setup, "quick_count") == "1"; }));
+    game.setup.Frames(30);
+    game.PressQ();
+    REQUIRE(FramesUntil(game.setup, [&] { return game.Shown(game.own).Using(); }, 40));
+    std::vector<std::string> seen;
+    for (int i = 0; i < 160; ++i) {
+        game.setup.Frame();
+        const std::string now = HudBoxes(game.setup).contains("quick_plate") ? HudWord(game.setup, "quick_count") + game.Look() : "";
+        if (seen.empty() || seen.back() != now) seen.push_back(now);
+    }
+    CHECK_MESSAGE((seen == std::vector<std::string>{"1useful", "0idle", ""}), "[pvp-hud-quick-none] " << seen.size());
 }
 
 TEST_CASE("client: use: while the interaction key is held the ring is the hold's") {
@@ -21774,22 +21790,21 @@ TEST_CASE("client: effects: a bad one just got is told under the crosshair and s
     EffectsGame game;
     auto* mixer = game.setup.client->Buffer().Find<GYO::Engine::Audio::Mixer>();
     REQUIRE(mixer != nullptr);
-    const auto played = [&] { return mixer->Stats().playedOnTime + mixer->Stats().playedLate; };
-    std::vector<std::int16_t> block(960);
-    std::vector<std::int16_t> second(96'000);
+    std::vector<std::int16_t> second(96'000);  // of both ears
     mixer->Render({second.data(), second.size()}, GYO::Engine::Time::MonotonicClock::now());
     const std::uint64_t silent = game.Sounds();
     game.Give(kSwift, 30.0);
     game.setup.Frames(20);
     CHECK_MESSAGE((game.Sounds() == silent && CardRows(game.setup).empty()), "[pvp-effect-bad-told] not a good one: " << CardRows(game.setup));
-    const std::uint64_t playedBefore = played();
     const auto before = GYO::Engine::Time::MonotonicClock::now();
     game.Give(kBleeds);
     REQUIRE_MESSAGE(FramesUntil(game.setup, [&] { return game.Sounds() == silent + 1; }, 30), "[pvp-effect-bad-sound]");
-    mixer->Render({block.data(), block.size()}, before);
-    CHECK_MESSAGE(played() == playedBefore, "[pvp-effect-bad-sound] not at once");
     mixer->Render({second.data(), second.size()}, before);
-    CHECK_MESSAGE(played() == playedBefore + 1, "[pvp-effect-bad-sound] a moment later");
+    const auto first = std::ranges::find_if(second, [](const std::int16_t sample) { return sample != 0; });
+    REQUIRE_MESSAGE(first != second.end(), "[pvp-effect-bad-sound] heard");
+    const double after = static_cast<double>(first - second.begin()) / 96'000.0;
+    CHECK_MESSAGE(after >= game.setup.presentation->sound.cues[static_cast<std::size_t>(object_fps_pvp::present::SoundCue::EffectBad)]->delaySeconds,
+                  "[pvp-effect-bad-sound] a moment later: " << after);
     game.setup.Frames(2);
     CHECK_MESSAGE(CardRows(game.setup) == "bleeds", "[pvp-effect-bad-told] " << CardRows(game.setup));
     CHECK_MESSAGE(FramesUntil(game.setup, [&] { return CardRows(game.setup).empty(); }, 120), "[pvp-effect-bad-told] for a while");
