@@ -326,6 +326,8 @@ std::string DescribeGame() {
         writer.Bool(placeable.againstWall);
         WriteFields(writer, placeable.fields);
         WriteConnections(writer, kind.scene);
+        // One of it may have another's state (scene-format 3.2).
+        WriteTrue(writer, "state", kind.scene.onOff);
         writer.EndObject();
     }
     writer.EndArray();

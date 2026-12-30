@@ -3,7 +3,7 @@
 // What stands in a safehouse (safehouse research #414 6.1; safehouse-phase1 declaration S1-J4) -- the merchants, the
 // stash chests and the deploy gates -- and a map's extraction points (pvp-extraction-loop declaration 2.1: what using one
 // does is world/RoundEnd.hpp), loot chests (loot-tables declaration 2.4: what fills one is world/LootChests.hpp) and
-// switches (scene-binding declaration 4.3: what turns one is world/Switches.hpp), six scene kinds (world/SceneKinds.hpp) of one shape, a box standing on the
+// switches (scene-binding declaration 4.3: what turns one is world/OnOff.hpp), six scene kinds (world/SceneKinds.hpp) of one shape, a box standing on the
 // floor that a player's view meets (Interactable, a collider among the walls). Both ends put them before the first
 // frame from the same scene. What a merchant or a chest opens is the Client's page (S3, S4: not the Match's, as
 // opening a page changes no decision data); a gate is the leg's way out (S1-J5):
@@ -62,6 +62,12 @@ struct LootChest final {
 void HashValue(K::Hasher&, const LootChest&);
 // What a chest whose data names nothing is called.
 inline constexpr const char* kChestNameId = "chest";
+
+// A switch's color while it is on (off: its FixtureShape's). The picture's: not in the scene digest.
+struct SwitchLight final {
+    GYO::Engine::Math::Vec3 on{};
+};
+void HashValue(K::Hasher&, const SwitchLight&);
 
 // The cutscene a Client plays when its player sets off from a gate (cutscene product-deploy-shot revision 3, section
 // 8.2): its timeline's asset id. Only on a gate whose data names one (none: no cutscene). The picture's, as a fixture's
