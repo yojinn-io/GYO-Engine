@@ -1,7 +1,7 @@
 <!-- batch: v8-product-pvp-ui-in-data -->
 # 宣告：第 2 批，頁面標題與按鈕的字搬出 C++（`v8-product-pvp-ui-in-data-pages`）
 
-2026-12-30，任務卡，作者 Opus 5.6／high。上層：主會話（架構師）。這是[總宣告](pvp-ui-in-data-declaration.zh-Hant.md)第 2 批的細部，接在[第 1 批](pvp-ui-in-data-lines-declaration.zh-Hant.md)（`yojinn-io/GYO-Engine#727`，已合併）之後。**狀態：等動工前核准。** 基準是 master `7e3d920d5`。只讀程式、用腳本數字串，沒有建置、沒有執行。標記：〔讀〕讀過程式；〔算〕腳本數的；〔推定〕還沒跑過。
+2026-12-30，任務卡，作者 Opus 5.6／high。上層：主會話（架構師）。這是[總宣告](pvp-ui-in-data-declaration.zh-Hant.md)第 2 批的細部，接在[第 1 批](pvp-ui-in-data-lines-declaration.zh-Hant.md)（`yojinn-io/GYO-Engine#727`，已合併）之後。**狀態：使用者 2026-12-30 核准動工**，原話「可以，文字搬家第二批開始動工」（主會話轉達），依據 `0f29c3714`。 基準是 master `7e3d920d5`。只讀程式、用腳本數字串，沒有建置、沒有執行。標記：〔讀〕讀過程式；〔算〕腳本數的；〔推定〕還沒跑過。
 
 核心（使用者 2026-12-26 原話）：「主要是我不想讓UI這些東西硬編碼到C++中」。種類：**功能**。段位：**上段**（使用者點名要做）。
 
