@@ -277,6 +277,14 @@ TEST_CASE("PvP sound settings: a character's file says what its monsters sound l
     CHECK_MESSAGE(refused(text(R"("attacks": {"kick": {"covers": )" + cue + "}}")) == "sounds.attacks.kick.covers is of an attack that exposes nothing", "[boss-sound-names]");
 }
 
+TEST_CASE("PvP sound settings: a character whose attacks are no array has no sounds of them") {
+    std::string error;
+    const auto settings = ParseSoundSettings(R"({"version": 7, "groups": {"effects": 1}})", error);
+    REQUIRE_MESSAGE(settings, error);
+    CHECK_FALSE_MESSAGE(ParseMonsterCues(R"({"attacks": {"name": "slam"}, "sounds": {"attacks": {"slam": {}}}})", *settings, error), "[boss-sound-attacks]");
+    CHECK_MESSAGE(error == "attacks is no array", "[boss-sound-attacks] " << error);
+}
+
 TEST_CASE("PvP spatial gains pan by bearing with constant power and fall off with distance") {
     SoundSettings::Spatial settings;
     settings.referenceDistance = 2;

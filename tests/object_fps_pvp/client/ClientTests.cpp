@@ -21328,6 +21328,17 @@ TEST_CASE("client: light: without surfaces.json the presentation reads, told onc
     CHECK_MESSAGE(error.find("surfaces/surfaces.json") != std::string::npos, "[pvp-surface-file] " << error);
 }
 
+// The Client reads every character's sounds from the characters' own files, by the list the game's rules read
+// (pvp-boss-declaration 9.3).
+TEST_CASE("client: monster sounds: a list of characters that may not be read is an error naming it") {
+    ContentFolder folder;
+    CopyPresentationFiles(folder);
+    folder.Write("characters/characters.json", R"({"version": 2, "player": "player", "characters": ["player"]})");
+    std::string error;
+    CHECK_FALSE_MESSAGE(PC::LoadPresentation(folder.root.string(), error).has_value(), "[boss-sound-list]");
+    CHECK_MESSAGE(error == folder.root.string() + "/characters/characters.json: unsupported version", "[boss-sound-list] " << error);
+}
+
 // A name written wrong would only leave the weapon without its metal.
 TEST_CASE("client: light: every model and material the shipped surfaces.json lists is there") {
     std::string error;
