@@ -186,10 +186,10 @@ std::optional<CharacterDefinition> ParseCharacter(const std::string_view text, c
     try {
         const auto document = data::ParseDocument(text);
         const auto json = data::AsObject(document.Root(), "the character");
-        if (data::Integer(data::Member(json, "version"), "version") != 11) throw std::runtime_error("unsupported version");
+        if (data::Integer(data::Member(json, "version"), "version") != 12) throw std::runtime_error("unsupported version");
         // A member left out has a meaning (it does not move, does not crouch, has no slots): a misspelt one is refused.
         data::OnlyMembers(json, {"version", "model_asset_id", "animation_profile_asset_id", "bone_masks_asset_id", "animation_binding", "body", "movement",
-                                 "default_weapon", "equipment_slots", "health", "blocks", "remains_seconds", "attacks"}, "the character");
+                                 "default_weapon", "equipment_slots", "health", "blocks", "remains_seconds", "corpse_slots", "attacks"}, "the character");
         CharacterDefinition kind;
         kind.bodySize = Taken(sim::ParseBodySize(text, error), error);
         if (player || data::HasMember(json, "movement")) kind.movementAbility = Taken(sim::ParseMovementAbility(text, player, error), error);
@@ -217,6 +217,13 @@ std::optional<CharacterDefinition> ParseCharacter(const std::string_view text, c
         } else {
             kind.remainsSeconds = data::Finite(data::Member(json, "remains_seconds"), "remains_seconds");
             if (!(*kind.remainsSeconds >= kLeastRemainsSeconds)) throw std::runtime_error("remains_seconds is under 0.5");
+        }
+        if (data::HasMember(json, "corpse_slots")) {
+            if (player || !kind.equipmentSlots.empty()) throw std::runtime_error("corpse_slots with equipment_slots: those are its corpse's");
+            kind.corpseSlots = data::Unsigned32(data::Member(json, "corpse_slots"), "corpse_slots");
+            if (kind.corpseSlots < 1 || kind.corpseSlots > sim::kMaxNumberedSlots) {
+                throw std::runtime_error("corpse_slots is not 1 to " + std::to_string(sim::kMaxNumberedSlots));
+            }
         }
         return kind;
     } catch (const std::exception& exception) {

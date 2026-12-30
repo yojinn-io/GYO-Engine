@@ -1,6 +1,6 @@
 #pragma once
 
-// A dead or departing player's items left on a corpse (inventory-i4-death declaration 4.2 to 4.4; integration S13).
+// What the dead leave: a corpse (SpawnCorpse; a monster's: world/MonsterLoot.hpp), and a dead or departing player's items on it (inventory-i4-death declaration 4.2 to 4.4; integration S13).
 // The death rules say where the items go (sim::DeathRules: items.on_death); a corpse is a new entity
 // holding what the dead held itself, each item in the slot it had, what is inside a container staying in it. One with
 // nothing of its own leaves no corpse.
@@ -33,8 +33,11 @@ namespace O = GYO::Engine::Orchestration;
 using CorpseSpawn = K::Spawn<K::Bundle<Corpse>>;
 using CorpseCommands = K::CommandsFor<K::Inserts<ItemIn>, K::Removes<>>;
 
+// Spawns a corpse at the first floor under corpse.at, where the feet of the one that died are (GroundUnder).
+[[nodiscard]] GYO::Engine::Base::Result<K::EntityId, K::KernelError> SpawnCorpse(Corpse corpse, const Walls& walls, const GameRules& rules, CorpseSpawn& spawn);
+
 // Leaves what dead (a player of kind at body, of user) holds itself on a new corpse at tick: on the floor under its feet
-// (GroundUnder), facing as it did, of its kind and its user. The corpse is spawned, then each such item's
+// (SpawnCorpse), facing as it did, of its kind and its user. The corpse is spawned, then each such item's
 // ItemIn names it with the item's own slot, in one batch, so no step sees an item that is nowhere; what is inside a
 // container goes with the container. Whether a corpse was left: dead holding nothing leaves none.
 [[nodiscard]] GYO::Engine::Base::Result<bool, K::KernelError> LeaveOnCorpse(K::EntityId dead, CharacterKindId kind, const PlayerBody& body,
