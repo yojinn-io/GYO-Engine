@@ -10,6 +10,9 @@
 //               numbers once it has its player (the Match carries a number out once)
 //   Solo World  the World is the authority: it takes its own Client's requests itself (world/ItemRequests.hpp)
 //
+// The requests that go between the World and the stash are not kept here but in the exchange (StashRequests), which
+// outlives the World: they are only sent from here, and what comes of them handed back.
+//
 // Nothing is predicted: the item leaves the hand when the authority's answer is replicated (the Sim World) or carried
 // out (the Solo World).
 
@@ -46,6 +49,9 @@ struct ClientItemRequests final {
     std::vector<world::ItemRequest> pending;
     std::optional<ClientExchange::ItemRequestsInFlight> carried;
     std::vector<world::ItemRequestResult> recent;
+    // The stash's: to send, and the results to hand back.
+    std::vector<world::ItemRequest> stashAsked;
+    std::vector<world::ItemRequestResult> stashAnswered;
 };
 
 // The resource and its Systems (Main/Update): every Client World.
@@ -53,5 +59,9 @@ void BuildItemRequests(GYO::Engine::Orchestration::WorldSetup& setup);
 // A Sim World's hand-over through the exchange (after BuildItemRequests): what the Sim World before left waiting is
 // taken when this one is made; what waits when it goes is put for the next.
 void HandOverItemRequests(GYO::Engine::Orchestration::WorldSetup& setup, ClientExchange& exchange);
+// A Sim or Solo World's in: the stash's requests to send (a Sim World's once it knows its match). Its out, after the
+// picture is put: their results (see TakeStashAnswers).
+void TakeStashRequests(ClientExchange& exchange, GYO::Kernel::World& world);
+void PutStashAnswers(ClientExchange& exchange, GYO::Kernel::World& world);
 
 } // namespace object_fps_pvp::client

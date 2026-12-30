@@ -25,6 +25,7 @@
 #include "client/MonsterView.hpp"
 #include "client/Overlay.hpp"
 #include "client/OwnHurt.hpp"
+#include "client/OwnStash.hpp"
 #include "client/PortalRoomsView.hpp"
 #include "client/TargetView.hpp"
 #include "object_fps_pvp/client/DeveloperMode.hpp"
@@ -2212,12 +2213,28 @@ std::string OfferText(const PW::GameRules& rules, const present::UiLines& lines,
     return GivenText(rules, lines, offer, *given);
 }
 
+// The offer asked into the World: what of the player's it goes to is judged on the last picture (where each item goes is
+// said once it is there), and not asked for when it does not fit.
+void AskOffer(const PW::GameRules& rules, const present::UiLines& lines, const Merchant& merchant, const MerchantOffer& offer, const ClientView& view,
+              OwnStash& own, MerchantVisit& visit) {
+    if (own.requests->Waiting(visit.asked)) return;
+    const GiveResult fits = GiveOffer(rules, view.carried, offer);
+    if (fits.refused) {
+        visit.result = merchant.noRoom.text;
+        return;
+    }
+    std::vector<PW::CarriedItem> items;
+    for (const PW::PickupContent& item : offer.items) items.push_back({rules.items[item.definition].id, {}, item.rounds, item.count});
+    visit.asked = AskGive(own, view, std::move(items));
+    visit.givenText = GivenText(rules, lines, offer, fits);
+}
+
 // Shop: a row clicked or focused (the arrows) picks its offer, ◀ / ▶ the first of another page, as in the lobby; 受け取る,
-// and Enter on a row, gives the picked one to the save (GiveOfferToSave: all of it or none); 戻る goes back to the talk;
-// Esc to the game. A game whose stage takes the carried items writes them back when it ends (GameOrigin::
-// takesCarried): there a merchant gives nothing and says so (a merchant there is RC-MC2's, through the Match).
+// and Enter on a row, gives the picked one, all of it or none: where the player wears the save's items, to the save
+// (GiveOfferToSave); else to the player in the World (AskOffer), one at a time; 戻る goes back to the talk; Esc to the game.
 K::SystemResult ShopActions(K::MessageReader<Ui::UiAction> actions, K::Res<MerchantShop> shop, K::Res<GameOrigin> origin,
-                            K::Res<PW::GameRules> rules, K::Res<InterfaceLines> lines, K::ResMut<MerchantVisit> visit, K::Res<ClientControls> controls,
+                            K::Res<PW::GameRules> rules, K::Res<InterfaceLines> lines, K::Res<ClientView> view, K::ResMut<OwnStash> own, K::ResMut<MerchantVisit> visit,
+                            K::Res<ClientControls> controls,
                             K::ResMut<GamePageRequest> page, K::ResMut<WornSave> worn,
                             K::Query<K::Write<Ui::UiBindings>, K::Read<Ui::UiRootState>> roots) {
     if (controls->escapePressed) {
@@ -2235,6 +2252,14 @@ K::SystemResult ShopActions(K::MessageReader<Ui::UiAction> actions, K::Res<Merch
         if (focusedRow) v.picked = v.picked / kOfferRows.size() * kOfferRows.size() + *focusedRow;
         changed = true;
     }
+    for (const StashAnswer& answer : own.Read().answers) {
+        if (merchant == nullptr || answer.asked.request.request != visit.Read().asked) continue;
+        const std::optional<PW::ItemRefusal>& refused = answer.result.refused;
+        visit->result = !refused                                  ? visit.Read().givenText
+                        : *refused == PW::ItemRefusal::SlotTaken ? merchant->noRoom.text
+                                                                 : ResultText(answer.result, lines->lines);
+        changed = true;
+    }
     for (const Ui::UiAction* action : actions.Read()) {
         const std::string& id = action->action;
         MerchantVisit& v = visit.Get();
@@ -2248,8 +2273,8 @@ K::SystemResult ShopActions(K::MessageReader<Ui::UiAction> actions, K::Res<Merch
         if (id == "pvp.offer_prev" || id == "pvp.offer_next") {
             const std::size_t pages = PageCount(merchant->offers.size(), kOfferRows.size());
             v.picked = Turned(v.picked / kOfferRows.size(), pages, id == "pvp.offer_next") * kOfferRows.size();
-        } else if (take && origin->takesCarried) {
-            v.result = Tell(lines->lines, UiLine::MerchantNotHere);
+        } else if (take && !origin->wearsCarried) {
+            AskOffer(*rules, lines->lines, *merchant, merchant->offers[v.picked], *view, own.Get(), v);
         } else if (take) {
             const MerchantOffer& offer = merchant->offers[v.picked];
             const auto given = GiveOfferToSave(origin->savePath, *rules, offer);
@@ -2689,6 +2714,7 @@ void BuildSim(O::WorldSetup& setup) {
     setup.ExchangeIn([exchange](K::World& world) -> Base::Result<void, O::OrchestrationError> {
         TakeControls(*exchange, world);
         TakeItemOps(*exchange, world);
+        TakeStashRequests(*exchange, world);
         WantInteractables(*exchange, world);
         TakeWornSave(*exchange, world);
         const SimHandIn& now = *world.Resource<SimHandIn>();
@@ -2702,6 +2728,7 @@ void BuildSim(O::WorldSetup& setup) {
     });
     setup.ExchangeOut([exchange](K::World& world) -> Base::Result<void, O::OrchestrationError> {
         exchange->PutSnapshot(SnapshotOf(world));
+        PutStashAnswers(*exchange, world);
         return {};
     });
 }
@@ -2735,6 +2762,7 @@ void BuildSolo(O::WorldSetup& setup, const ScreenChange& screen) {
     setup.ExchangeIn([exchange](K::World& world) -> Base::Result<void, O::OrchestrationError> {
         TakeControls(*exchange, world);
         TakeItemOps(*exchange, world);
+        TakeStashRequests(*exchange, world);
         WantInteractables(*exchange, world);
         TakeWornSave(*exchange, world);
         // The pause: virtual time stops (world_time's TimeControl), so do the steps.
@@ -2745,6 +2773,7 @@ void BuildSolo(O::WorldSetup& setup, const ScreenChange& screen) {
     });
     setup.ExchangeOut([exchange](K::World& world) -> Base::Result<void, O::OrchestrationError> {
         exchange->PutSnapshot(SnapshotOf(world));
+        PutStashAnswers(*exchange, world);
         return {};
     });
 }
@@ -2933,6 +2962,7 @@ void BuildGame(O::WorldSetup& setup, const ClientOptions& options, const ScreenC
     SoundPort* port = setup.ProductBuffer().Find<SoundPort>();
     ClientExchange* exchange = setup.ProductBuffer().Find<ClientExchange>();
     GYO_ASSERT(exchange != nullptr && "the Client's Worlds need ConfigureClient (it makes their ClientExchange)");
+    BuildOwnStash(setup, exchange->Stash(), SavePath(dataDirectory), change.screen == Screen::SoloGame);
     const PW::RuleTables tables = options.content->game->RulesOf(PlayingEndOf(change), RoomTeamRulesOf(change, options), StageOf(change, options)).tables;
     const auto* start = setup.ProductBuffer().Find<ClientStart>();
     GYO_ASSERT(start != nullptr && "the Client's Worlds need ConfigureClient (it keeps their ClientStart)");
@@ -3093,6 +3123,7 @@ void BuildGame(O::WorldSetup& setup, const ClientOptions& options, const ScreenC
         return {};
     });
     setup.ExchangeIn([exchange](K::World& world) -> Base::Result<void, O::OrchestrationError> {
+        TakeStashAnswers(world);
         ApplySnapshot(*exchange, world);
         return {};
     });
@@ -3118,8 +3149,9 @@ void BuildGame(O::WorldSetup& setup, const ClientOptions& options, const ScreenC
         exchange->AskItemOps(TakeInventoryOps(world));
         AskWornSave(*exchange, world);
         // Single player's pause: the Solo World stops on the pause page and the settings opened from it (a Match does not wait; the loading neither:
-        // the start waits for the player's readiness in the steps).
-        exchange->SetPaused(solo && HoldsSoloGame(page));
+        // the start waits for the player's readiness in the steps). Once what was asked for the stash is answered: a World that
+        // stands still answers nothing, and the file could not be written (AskOwnSave).
+        exchange->SetPaused(solo && HoldsSoloGame(page) && !exchange->Stash().Waiting());
         exchange->SetShowsInteractables(ShowsCheck(*world.Resource<ClientSettings>(), *world.Resource<DeveloperRights>(), &ClientSettings::showInteractables));
         // Multiplayer: the hand-in's sends asked so far (HandIn), and the leave's (LeaveByMenu), for the Sim World to send.
         // Not one asked in the frame a new entry took the old one's place (WriteOutcome): what that carries is not read yet.
