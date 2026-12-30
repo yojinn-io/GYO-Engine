@@ -1,0 +1,196 @@
+<!-- batch: v8-arch-gyo2-asset-real-size -->
+# Object_PvP 的模型數字：哪些是在補模型的問題（`v8-arch-gyo2-asset-real-size`）
+
+2026-12-31。審核卡（GYO2 重建主會話開）。只查現況、定規格、驗收；沒有改 `games/`、`engine/`、`assets/`、測試或任何模型。查的版本：`origin/master` `80a5bc62c`。
+
+使用者原話（2026-12-31）：「把那些魔術數給刪掉。如果模型有問題就改模型，遊戲裡面一堆魔術數（縮放、翻倍），沒有辦法做編輯器的。下次我通過編輯器導入模型，豈不是還要去猜數字？」更早：「把模型統一。把貼圖分離、模型獨立、骨骼動畫獨立。」
+
+**判準**：使用者在編輯器導入一個模型時，不必猜任何數字就能用。
+
+數字都由 [`scripts/asset_number_audit.py`](../scripts/asset_number_audit.py) 讀檔算出（第 6 節），沒有目測。它用的讀檔選項和 `engine/modules/model/src/adapters/ufbx/UfbxImport.cpp:60-90` 相同，但不是執行引擎本身。沒有建置，也沒有跑 repo 的測試。
+
+---
+
+## 1. 導入一把新槍：現在和之後
+
+以 Patchwood AK 為例，三個 JSON 裡有 24 個數字和模型有關。
+
+| 檔案 | 現在要填 | 之後 |
+|---|---|---|
+| `world/character.json` | `grip`：位置 3 個、旋轉 4 個、`scale 0.308163` | 沒有。模型裡的掛點 `grip` 對上人物手上的 `weapon_r` |
+| `viewmodel/*_viewmodel.json` | `offset_meters` 3 個、`rotation_degrees` 3 個、`scale`、`muzzle` 位置 3 個 | 沒有。檔案原點就是眼睛；槍口是掛點 `muzzle` |
+| 同上 | `vertical_fov_degrees`、`near_clip`、`far_clip` | 不必填。三把武器的值全部相同，合成一份預設 |
+| `items/*/item.json` | `ground.size` 3 個 | 不必填。由模型的外框算 |
+
+- **現在**：握持、第一人稱位置那些數字沒辦法從模型上直接看出來，只能填一個、開遊戲看、再改。`0.308163` 就是例子：槍的模型本來就是真實大小（1.008 m），這個數字只是在抵消「玩家模型只有 0.555 m 高、執行時放大 3.245 倍」（0.308163 × 3.245039 ＝ 1.0000）。
+- **之後**：選檔案，槍就在手上。留給作者填的是玩法和手感：傷害、射速、後座力、握法（`hold`）。
+
+## 2. 每個檔現在的樣子
+
+「朝向」是引擎讀進來之後的方向；引擎規定 +Z 是前方（`model.zh-Hant.md`）。
+
+| 檔 | 單位、大小 | 朝向 | 其他問題 |
+|---|---|---|---|
+| `Player_V20` | 高 **0.5547 m**，要放大 3.245039 倍；最低點 −0.0015 | +Z | 9 個 `Face …` 物件縮放 0.299；有本機路徑 |
+| `UAL1_Standard`、`UAL2_Standard` | 1.8287 m，真實大小 | +Z | 檔頭宣告的正面和實際相反；含人偶網格；有原作者電腦的路徑。UAL2 只在資產表登記，沒有別處引用 |
+| `boxing_guard` | 真實大小、無網格 | +Z | 有本機路徑 |
+| `Patchwood_AK_TPS`、`_FPS` | 1.0082 m，真實大小；兩檔的網格與節點完全相同 | 槍管朝 **+X** | 有本機路徑 |
+| `Nailer_TPS` | 高 0.995 m，遊戲裡畫成 0.3471 m | 槍管朝 **−Z** | 有本機路徑 |
+| `Nailer_FPS` | 真實大小；和 TPS 是不同的模型 | 由第一人稱的動作決定 | 3 個網格物件縮放 0.01 |
+| `Arms`、`Punch_Arms_FPS` | 真實大小 | 同上 | `Hand_Mesh` 縮放 0.01；兩檔網格相同、綁定差到 13 mm；後者有本機路徑 |
+| 第一人稱動作 14 個 | — | 同上 | AK 的 6 個和拳頭的 3 個有本機路徑 |
+| 怪物素材（還沒進 repo，實測 2 個） | 檔案單位 0.01 m、根縮放 100 | −Z（背對前方） | 另外看的 2 個沒有腳趾骨，朝向沒確認；其餘沒量 |
+
+- 24 個 FBX 有 **17 個**帶著某台電腦的路徑。
+- 貼圖都是外部檔、沒有內嵌。動作檔在資產表寫了 `meshes: false`，所以 UAL 的人偶網格沒有被畫出來，但檔案裡有。
+- 同一個遊戲裡有 +Z、+X、−Z 三種朝向。這就是握持要寫一組四元數的原因。
+- **不是模型的有**：`hooded_spirit` 是方塊（`hitbox.json` 的 `box` 加 `blocks` 的顏色）；地上的物品是方塊（`GroundView.cpp:94`），尺寸來自 `ground.size`。
+
+## 3. 三類清單
+
+### (a) 模型造成的：改模型，然後刪掉
+
+| 數字 | 在哪 | 模型要改成 | 改完刪掉 |
+|---|---|---|---|
+| 執行時的 `rig.scale`（1.8 ÷ 模型高） | `CharacterRig.cpp:437-441`、用在 `:518-522` | 玩家做成 1.8 m | 這個縮放與 `RestBounds` 的呼叫 |
+| `rig.anchor`（最低點補償） | `CharacterRig.cpp:442` | 最低點在 0 | 同上 |
+| 握持 `grip.scale` 0.308163／0.107491 | 兩把槍的 `world/character.json` | 玩家與槍都是真實大小 | 欄位 |
+| 握持 `translation`、`rotation_xyzw` | 同上；`PlayerAnimation.cpp` 解析、`CharacterRig.cpp:564-572` 使用 | 槍上加掛點 `grip`，手骨 `hand_r` 下加 `weapon_r` | 整個 `grip` 區塊 |
+| `sockets.hand_r` | `presentation.json` | 掛點名稱固定為 `weapon_r` | 欄位 |
+| `offset_meters`、`rotation_degrees`、`anchor_node` | 3 個 viewmodel JSON；`ClientWorld.cpp:3224-3380` | 第一人稱的檔案原點＝眼睛 | 三個欄位；後座力改成繞 `grip` 轉 |
+| `scale`（viewmodel） | 同上 | — | **沒有任何程式讀它**，現在就能刪 |
+| `muzzle` | 同上 | 掛點 `muzzle` | **沒有任何程式讀它**，數值還小了 100 倍，現在就能刪 |
+| `ignored_source_nodes: ["Mannequin"]` | `character.json` | 動作檔不含網格 | 欄位（現在就沒有作用） |
+| 命中形狀的 `offset`（以模型單位寫） | `hitbox.json` | 玩家做成真實大小 | 欄位不刪，**數值全部乘 3.245039 變成公尺**（第 4 節） |
+| 怪物卡原本打算加的 `turn_degrees`、`height_metres` | 還沒寫 | 怪物也照第 5 節的規格出檔 | 不必加 |
+
+握持**不是**正常的調整值：瞄準姿勢下，AK 的槍管和人物正前方完全對齊，Nailer 只歪最多 2.4 度，所以「前方對前方、上方對上方」的掛點就能提供同樣的結果。
+
+### (b) 能由模型算出來的：由程式算，不要人填
+
+| 數字 | 現在 | 由誰、何時算 | 這次做嗎 |
+|---|---|---|---|
+| `translation_scale` 0.3125 | 人填（`character.json`；`CharacterRig.cpp:338-350`） | 載入時，兩副骨架的骨盆高度比 | 做法待使用者定（第 4 節） |
+| `unanimated_nodes`（10 個名字） | 人填 | 載入時：皮膚用到的骨頭都有動作就好，其他節點不必列。`BindViewmodelNodes`（`ClientWorld.cpp:3443-3485`）已經這樣做 | 做 |
+| `ground.size` | 人填，AK 寫 0.9 × 0.12 × 0.25，實際 1.008 × 0.326 × 0.106 | 導入時由模型的外框算；沒有模型的物品才由人填 | 不做；和地上物品改畫模型一起 |
+| 步行、慢跑的 `native_speed` | 人填 0.93、6.0 | 導入動作時，由著地那隻腳後退的速度算：步行 0.98、慢跑 **3.05 m/s** | 不做；見下 |
+| `aim` 的上下角度 | 人填 85.08、87.30 度 | 載入時由瞄準片段算：85.35、88.71 度 | 不做；見下 |
+| `reference_speed` 3.0 | 和 `movement_speed` 3 重複 | 直接讀 `movement_speed` | 不做，值相同 |
+| `nav_bodies.json` 的 `human` 0.25／1.8 | 和 `character.json` 的 `body` 重複 | 建導航資料時讀 `body` | 不做，值相同 |
+
+`native_speed` 和 `aim` 改了會動到跑步與瞄準的姿勢，命中位置也跟著動，不符合這次「打得中的位置和現在一樣」。慢跑的 6.0 和實際差一倍，看起來會是腳步太慢、在地上滑；**這是由數字推的，畫面沒有確認**。
+
+### (c) 真的是作者的選擇：留著，編輯器要讓人看得到
+
+| 數字 | 編輯器怎麼呈現 |
+|---|---|
+| `body.height`、`radius`、`eye_height`、蹲下的高度 | 移動和碰撞的規則，不是模型的大小。模型旁邊畫出膠囊與眼睛的高度線，直接拖。模型的眼睛在 1.614 m，`eye_height` 是 1.6，可以顯示當參考 |
+| 命中形狀：掛哪根骨、半徑、兩端位置、部位 | 在模型上畫出膠囊，拖端點和半徑。初值可由骨頭長度自動產生（第 7 節） |
+| 怪物方塊的 `half`、`offset` | 同上；方塊就是它的外形 |
+| 移動速度、跳躍、傷害、射速、後座力、動作的長短 | 一般欄位 |
+| `vertical_fov_degrees` 55、`near_clip` 0.01、`far_clip` 5 | 一份預設，個別武器想不同才寫 |
+| 畫面的 `kVerticalFov` 1.2、`kNear` 0.05、`kFar` 150 | 寫死在 `ClientWorld.cpp:177-179`，和模型無關。視野角之後應該是設定 |
+| `head_clearance_metres` 0.35 | 名牌離頭頂的距離，看著預覽拖 |
+
+`CharacterDefinition.cpp:149` 的 `kSlack` 0.02 是計算用的餘裕，不必給作者看。
+
+## 4. 命中：改模型之後會不會變
+
+- **伺服器和客戶端是同一份**：兩邊都用 `LoadCharacters` 讀、用 `PlaceHitShapes` 擺（Match `PvpWorld.cpp:878`、`:2592`；Client `ClientWorld.cpp:952`），`ContentHash.cpp:123-161` 把骨架、片段、縮放和形狀都算進去，內容不同就連不上。
+- **單位混著用**：`PlaceHitShapes`（`CharacterRig.cpp:524-548`）的 `offset` 會乘上 3.245 倍，`radius` 不乘。同一行裡一個是模型單位、一個是公尺，作者沒辦法直接填。玩家改成真實大小後，兩個都是公尺。
+- **要一起改的三件事**（同一個 PR）：換模型、`offset` 與 `offset_to` 乘 3.245039、`translation_scale` 換成等值。只做其中一件，命中就會偏。
+
+用現有檔案算，把遊戲用到的每個片段套上去，每 1/30 秒量 18 個形狀的兩端，和現在比：
+
+| `translation_scale` | 命中最多差 | 蹲下時 | 說明 |
+|---|---|---|---|
+| 1.0141（等值） | **0.0 mm** | 0.0 mm | 完全相同，但每個新角色都要填一個這樣的數字 |
+| 1.0214（骨盆高度比，自動算） | 7.4 mm，死亡動作 | 3.7 mm | 屍體不判命中；活著時最多 3.7 mm |
+| 1（不乘） | 14.2 mm，死亡動作 | 7.1 mm | 最簡單，但身高和人偶差很多的角色會浮空或陷地 |
+
+建議用骨盆高度比：它正是「不必猜數字」要刪掉的那種欄位，Godot 也是這樣算。因為和「必須一樣」差 3.7 mm，**已交主會話請使用者決定**。
+
+## 5. 模型規格
+
+每個交進 `assets/object_fps_pvp/` 的檔：
+
+1. **單位**：1 單位＝1 公尺，做成真實大小。所有節點的縮放＝1。
+2. **方向**：Blender 裡正面朝 −Y、上方 +Z，用預設的 FBX 軸向匯出。這是 Mixamo、Tripo 給的檔本來的朝向。
+3. **原點**：人物、怪物在兩腳中間的地面，最低點 0。第一人稱的檔在眼睛。槍的原點隨意，因為位置由 `grip` 決定。
+4. **掛點**：空物件，−Y 是前方、+Z 是上方、縮放 1，名稱固定。
+
+   | 名稱 | 在哪 | 意思 |
+   |---|---|---|
+   | `weapon_r` | 人物的骨頭 `hand_r` 下 | 右手掌心握東西的地方，所有武器共用 |
+   | `grip` | 槍 | 握把中心，對上 `weapon_r` |
+   | `muzzle` | 槍 | 槍管口的圓心 |
+
+   槍的位置 ＝ `weapon_r` × `grip` 的反矩陣。左手的 `grip_l` 等做左手 IK 那一批再加（`weapon-model-research.zh-Hant.md`）。
+5. **骨架**：同一類角色的骨頭名稱、父子、順序相同；骨頭局部的 rest 旋轉不重算。
+6. **分開放**：模型檔只有網格、骨架、掛點；動作檔只有骨架與片段；貼圖是外部檔，用相對路徑 `../textures/…`。
+7. **命名**：片段、節點、材質的名稱是資料在引用的，改檔時不變。
+8. **不含任何電腦的路徑與帳號名稱**。Mixamo 來的動作不進公開 repo。
+
+不合規格的檔，載入時應該拒收並說出是哪個節點、哪一條，不要默默補一個縮放。
+
+**和先前研究不同的一點**：`weapon-model-research.zh-Hant.md` 建議第三人稱的槍「原點放在右手握把」。這裡改用具名的 `grip`：AK 的動作直接寫在槍的根節點上，移原點會讓所有動作的關鍵格都要重算；多一個空物件就不必動。
+
+**還沒定的一件事：正面由哪一邊轉。** 照標準匯出的檔（Blender −Y）現在讀進來是背對前方的 −Z，玩家的檔是特地反著做才對。
+
+- A（建議）：改引擎讀檔的一處設定，讓標準的檔讀進來就朝 +Z。目標軸向改成 {−X, +Y, +Z}、鏡射軸改成 X，兩個要一起改（已用同一份 ufbx 試過；只改鏡射軸沒有效果）。所有模型要同一次換掉，`FbxLoaderTests.cpp` 裡看朝向的測試也要跟著改。
+- B：引擎不動，每個模型都反著匯出。以後從外面拿來的每一個檔都得先轉一次。
+
+已交主會話請使用者決定。答案只影響匯出那一步，不擋模型的工作。
+
+## 6. 驗收方法
+
+```bash
+python3 docs/architecture/target/v2/scripts/asset_number_audit.py check <新檔的資料夾>
+```
+
+新檔照 `assets/object_fps_pvp/` 底下的相對路徑擺。需要 C 編譯器與建置時抓下來的 ufbx 原始碼（或用 `--ufbx` 指定），不需要 Python 套件。
+
+| 檢查 | 容許 |
+|---|---|
+| 單位 1 m、每個節點縮放 1（讀進來的和檔案裡寫的都看） | 1e-4 |
+| 節點名稱、父子、骨頭順序、材質、片段名稱 | 相同 |
+| 玩家高 1.8 m、最低點 0；掛點的位置／方向 | 1 mm／0.1 度 |
+| 每個頂點、每根骨頭的 rest 位置，和「舊檔照規定縮放、旋轉後」比 | 0.1 mm、0.05 度 |
+| 動作每 1/60 秒、每根骨頭的世界位置，比法同上 | 0.1 mm、0.05 度 |
+| 骨頭權重、貼圖座標、法線 | 0.002、1e-4、1 度 |
+| 多的網格、動作、內嵌貼圖、本機路徑 | 0 筆 |
+
+命中另外跑 `hits <新檔的資料夾>`：等值的倍率下，18 個形狀最多差 0.1 mm。現況的數字用 `summary` 和 `numbers` 重算。
+
+**驗收程式自己的檢查**：拿現有檔案和自己比，位置差是 0.0 mm；拿沒改過的檔當成交件，縮放、方向、掛點、本機路徑都會被指出來。工作單給第一人稱的搬移矩陣，和遊戲現在擺出來的位置差 0.0004 mm 以內。
+
+**它看不到的**：握得好不好看、臉有沒有跑掉。這要看產線卡附的前後對照圖，再進遊戲看。
+
+握把改對準掌心之後，槍在手上的位置**會看得出不同**：AK 往右 2.9、往上 4.3、往前 6.5 cm；Nailer 往左 1.9、往上 2.2、往前 1.7 cm。射擊由眼睛的射線判定，不受影響。
+
+## 7. 別家怎麼做
+
+| 題目 | 做法 | 出處 |
+|---|---|---|
+| 單位 | 讀檔時由檔案的單位換算成引擎的單位 | Unity 的 Convert Units（[Model 分頁](https://docs.unity3d.com/Manual/FBXImporter-Model.html)）；Unreal 的 Convert Scene Unit（[FbxAssetImportData](https://docs.unrealengine.com/5.1/en-US/PythonAPI/class/FbxAssetImportData.html)）；Godot `modules/fbx/fbx_document.cpp:2027-2029` |
+| 補救的縮放 | 有，但是**匯入設定**，不在玩法資料裡，也不在執行時乘 | Unity 的 Scale Factor；Godot 的 `root_scale`，`editor/import/3d/resource_importer_scene.cpp:2705-2706` |
+| 正面 | 引擎定一個方向，讀檔時轉過去 | Godot `doc/classes/Vector3.xml:473`（`MODEL_FRONT` 是 +Z）；Bevy `crates/bevy_gltf/src/convert_coordinates.rs:33-60`；Unreal 的 Force Front XAxis（同上） |
+| 拿東西的位置 | 骨架上的具名掛點 | Unreal 的 [Skeletal Mesh Sockets](https://dev.epicgames.com/documentation/en-us/unreal-engine/skeletal-mesh-sockets-in-unreal-engine)；Source 的 attachment，`src/public/studio.h:511-518` |
+| 不同身高共用動作 | 位移乘上骨盆高度的比例，自動算 | Godot 的 `motion_scale`，`editor/import/3d/post_import_plugin_skeleton_rest_fixer.cpp:454-463`、`scene/3d/retarget_modifier_3d.cpp:351-360` |
+| 命中形狀 | 跟著模型走；可以由骨架自動產生，再手調 | Source `studio.h:1686-1693`、`:2024`（`AUTOGENERATED_HITBOX`）；Godot 由骨頭長度產生膠囊，`editor/scene/3d/skeleton_3d_editor_plugin.cpp:586-683` |
+| 第一人稱 | 模型原點放在眼睛 | Source SDK 2013 `src/game/shared/baseviewmodel_shared.cpp:391`（從 `eyePosition` 開始，再加晃動） |
+
+共同點：**換算在讀檔時做一次，掛點放在模型上，玩法資料裡沒有補模型用的數字。** 這份規格取的就是這一點。
+
+## 8. 之後
+
+- **這一批**（產線卡出檔、有模型的怪物卡改遊戲）：第 3 節 (a) 全部，加上 (b) 標「做」的兩項。工作單 1 是兩把槍與第一人稱，工作單 2 是玩家與共用動作，怪物在其後。
+- **另外排**：慢跑的 `native_speed` 與 `aim`（要看著畫面定）；地上的物品改畫模型，並拿掉 `ground.size`；三把武器共用一份視野預設；`nav_bodies.json` 讀 `body`。
+- **UAL2 要不要留**：沒有東西引用它。刪或留由使用者定，這次照留並一起轉。
+
+## 9. 沒有確認的
+
+- Unreal 的 Physics Asset 在匯入時自動產生膠囊、Unity 的 Ragdoll Wizard、Unreal 第一人稱手臂的原點：沒查到官方出處，沒有拿來當依據。
+- 怪物素材只量了 2 個；另外 2 個沒有腳趾骨，朝向要用眼睛看。動作檔沒有量。
+- Nailer 的 `grip` 位置是由頂點分布推的，請產線卡看著模型確認。
+- 引擎改讀檔方向之後的實際結果：只用小程式試過，沒有建置引擎。
