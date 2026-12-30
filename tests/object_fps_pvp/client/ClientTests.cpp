@@ -6616,6 +6616,21 @@ TEST_CASE("client: inventory: the weapon in hand dragged into a pocket leaves th
     CHECK_MESSAGE((match.Get<PW::ItemIn>(spare)->slot == 9U && match.Get<PW::ItemIn>(gun)->slot == 1U), "[pvp-invui-equip-full] nothing swapped");
 }
 
+TEST_CASE("client: Q is the quick slot's press, for one step") {
+    Setup setup;
+    setup.Shown();
+    K::World& match = GameWorld(*setup.match);
+    const K::EntityId own = PW::OwnPlayer(setup.Sim());
+    int steps = 0;
+    TapKey(setup, I::KeyCode::Q);
+    for (std::uint64_t seen = TickOf(match), frame = 0; frame < 30; ++frame) {
+        setup.Frame();
+        if (TickOf(match) != seen && match.Get<PW::PlayerInput>(own)->Pressed(PW::kPressQuickUse)) ++steps;
+        seen = TickOf(match);
+    }
+    CHECK_MESSAGE(steps == 1, "[pvp-quick-key] " << steps);
+}
+
 // J7.
 TEST_CASE("client: inventory: X drops the item selected, once; R and G do nothing while the page is open; with nothing selected X does nothing") {
     Setup setup;

@@ -231,6 +231,12 @@ void Search(MoveStep& step, const Act& used) {
     }
 }
 
+// The quick slot after its stack was used up: the next of the same the actor carries (PlanRefill), as if the actor had
+// moved it there.
+void Refill(MoveStep& step, const ItemTree& own, const K::EntityId actor, const StackUsedUp& was) {
+    if (const auto place = PlanRefill(own, was.slot, was.definition)) CarryOut(step, own, nullptr, actor, Reached::Own, *place, {});
+}
+
 // The hand after the actor's moves of the step, in the step itself: a Client never sees the items moved and the hand not.
 // Then the weapon SwitchWeapons takes out, at most one a player and step however many moves there were: the messages of a
 // World are kept up to a number, and one player's moves must not push out another's.
@@ -344,18 +350,20 @@ void Commit(const MoveItemStep& itemStep, ItemCommit& commit, MoveStacks& stacks
 // The authority, FixedUpdate/PostUpdate after RunBindings: every move of an item -- E at an item on the ground, or at what
 // has a holder searched (Act), what is asked to be picked up (PickUpAsked) and the users' requests (the ItemInbox, all taken; each for the
 // player its user owns) -- in one order: the actors by ascending id, each its E first, then what it picks up, then its
-// requests in the order they were put. Each move reads where the
+// requests in the order they were put, and last its quick slot, if the stack there was used up (StackUsedUp), is filled
+// again. Each move reads where the
 // step's earlier moves left the items (ItemStep); the step's changes are one batch of commands (an item is held or on
 // the ground, never between), and what it took off the ground a TakenOffGround each (SearchItems). A request is carried
 // out once: one the ItemRequestRecord kept is answered with its kept result; a user with no player is answered NoPlayer,
 // not kept (the same number is carried out once it has one). Each request is answered (its result goes into the
 // ItemOutbox: SendItemResults sends it to its peer); E is not (the Client's prompt said whether it fits).
-K::SystemResult MoveItems(K::MessageReader<Act> acts, K::MessageReader<PickUpAsked> pickUps, MovePlayers players, Walls walls, K::Res<GameRules> rules, ItemReads reads,
+K::SystemResult MoveItems(K::MessageReader<Act> acts, K::MessageReader<PickUpAsked> pickUps, K::MessageReader<StackUsedUp> usedUp, MovePlayers players, Walls walls, K::Res<GameRules> rules, ItemReads reads,
                           ItemWrites writes, ItemRequestsAt requests) {
     struct Work final {
         std::vector<const Act*> uses;
         std::vector<const PickUpAsked*> pickUps;
         std::vector<ItemAsked> requests;
+        const StackUsedUp* refill = nullptr;  // the quick slot's
     };
     std::map<K::EntityId, Work> work;
     // One that nobody asked (a switch's) is never the items': a search needs someone (scene-format 3.1).
@@ -363,6 +371,9 @@ K::SystemResult MoveItems(K::MessageReader<Act> acts, K::MessageReader<PickUpAsk
         if (players.Contains(act->actor)) work[act->actor].uses.push_back(act);
     }
     for (const PickUpAsked* asked : pickUps.Read()) work[asked->actor].pickUps.push_back(asked);
+    for (const StackUsedUp* stack : usedUp.Read()) {
+        if (players.Contains(stack->holder) && stack->slot == QuickSlot(*rules)) work[stack->holder].refill = stack;
+    }
     if (!requests.inbox.Read().Empty()) {
         std::map<std::uint64_t, K::EntityId> owned;
         for (const K::EntityId id : players.Entities()) owned.emplace(players.Get<Owner>(id)->userId, id);
@@ -422,6 +433,11 @@ K::SystemResult MoveItems(K::MessageReader<Act> acts, K::MessageReader<PickUpAsk
             }
             requests.record->Keep(request.user, ItemRequestRecord::Kept{request.request, outcome.refused, outcome.left});
             requests.outbox->Put(ItemRequestResult{request.peer, request.request, outcome.refused, outcome.left});
+        }
+        if (todo.refill != nullptr) {
+            // Not of one that died in this step: what it carried is its corpse's.
+            const Item next{todo.refill->definition};
+            if (!refusal(PlayerAction::Move, &next)) Refill(step, tree, actor, *todo.refill);
         }
         HandFollows(step, reads, tree, actor);
     }
