@@ -106,6 +106,9 @@ struct CharacterDefinition final {
     // How long its body stays once it is dead (character.json's remains_seconds; nullopt: the players' kind, whose dead
     // wait for their respawn).
     std::optional<double> remainsSeconds;
+    // How many numbered slots its corpse has (character.json's corpse_slots; 0: none, its corpse's are its equipment
+    // slots). Of the kind, not of what a monster drops: a Client is told the kind of a corpse and nothing more of it.
+    std::uint32_t corpseSlots = 0;
     // Without a model: the color of each part's shapes, in the parts' order (sim::ParseBlockColors). Empty: it has one.
     std::vector<Math::Vec3> blocks;
     std::vector<HitShapeDefinition> hitShapes;
@@ -121,13 +124,14 @@ struct CharacterDefinition final {
 // (monster-body declaration 4.4).
 inline constexpr double kLeastRemainsSeconds = 0.5;
 
-// Reads a character.json (version 11) but for its model: all of a CharacterDefinition save its name, its hit shapes and
+// Reads a character.json (version 12) but for its model: all of a CharacterDefinition save its name, its hit shapes and
 // its rig. player: whether it is the kind the players play. nullopt with error: another version; the body, the movement
 // (absent: it does not move), the attacks (absent: it has none) or the health not read (sim::ParseBodySize,
 // ParseMovementAbility, ParseAttacks, ParseHealth); some of the members of a model (model_asset_id,
 // animation_profile_asset_id, bone_masks_asset_id, animation_binding) without the others; blocks with a model, or neither
 // (sim::ParseBlockColors); for the players' kind, blocks, remains_seconds or attacks, no equipment slots or no default
-// weapon; for another, no remains_seconds or one under kLeastRemainsSeconds.
+// weapon; for another, no remains_seconds or one under kLeastRemainsSeconds; corpse_slots not of 1 to
+// sim::kMaxNumberedSlots, or of a kind with equipment slots (which are its corpse's).
 [[nodiscard]] std::optional<CharacterDefinition> ParseCharacter(std::string_view text, bool player, std::string& error);
 
 // The kinds of character of the game (characters/characters.json, sim::ParseCharacterList), each by its place in the list.

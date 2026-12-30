@@ -138,6 +138,21 @@ void PlanLevel(const GameRules& rules, const std::uint64_t userId, const std::sp
 
 } // namespace
 
+CarriedPlan PlanFromFirstSlot(std::vector<ItemInstance> items) {
+    CarriedPlan plan;
+    plan.items.reserve(items.size());
+    for (ItemInstance& made : items) {
+        PlannedItem item;
+        item.item = made.item;
+        item.slot = static_cast<std::uint32_t>(plan.items.size()) + 1;
+        item.weapon = made.weapon;
+        item.magazine = std::move(made.magazine);
+        item.stack = std::move(made.stack);
+        plan.items.push_back(std::move(item));
+    }
+    return plan;
+}
+
 CarriedPlan PlanCarried(const GameRules& rules, const std::uint64_t userId, const std::span<const CarriedItem> list) {
     CarriedPlan plan;
     std::uint32_t next = 0;

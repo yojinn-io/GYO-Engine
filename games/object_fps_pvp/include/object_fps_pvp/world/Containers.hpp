@@ -36,8 +36,7 @@ struct Container final {
 };
 void HashValue(K::Hasher&, const Container&);
 
-// The most slots a scene may give a holder (the page shows any number, turning pages: client/InventoryView.hpp).
-inline constexpr std::uint32_t kMaxNumberedSlots = 24;
+using sim::kMaxNumberedSlots;
 // A container's slot list. The numbered ones are the first slots of a list that is never gone; a body's are the rules'.
 [[nodiscard]] std::span<const sim::EquipmentSlot> SlotsOf(const GameRules& rules, const Container& container);
 
