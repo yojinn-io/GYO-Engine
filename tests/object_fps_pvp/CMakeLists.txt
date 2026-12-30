@@ -3,6 +3,25 @@
 # the port's own (port declaration, section 3).
 # Headless: no window, GPU, audio device or network socket.
 gyo_get_game_target(object_fps_pvp logic object_fps_pvp_logic)
+# object_fps_pvp.<name>.<n>: the cases "<name>:*" of a test executable, an entry for each range "<first>:<last>" of them in
+# doctest's order (--first/--last). The last range is to be open, so a case added at the end is run.
+function(gyo_object_fps_pvp_parts name executable)
+    set(part 0)
+    foreach(range IN LISTS ARGN)
+        math(EXPR part "${part} + 1")
+        string(REPLACE ":" ";" bounds "${range}")
+        list(GET bounds 0 first)
+        list(GET bounds 1 last)
+        set(arguments "--test-case=${name}:*" "--first=${first}")
+        if(NOT last STREQUAL "")
+            list(APPEND arguments "--last=${last}")
+        endif()
+        add_test(NAME object_fps_pvp.${name}.${part} COMMAND ${executable} ${arguments})
+        set_tests_properties(object_fps_pvp.${name}.${part} PROPERTIES LABELS "cpu" TIMEOUT 300
+            FAIL_REGULAR_EXPRESSION "test cases: +0 [|]")
+    endforeach()
+endfunction()
+
 # The arena's map reader (data/ArenaMap) is in the world library, with the voxel_map Module it reads through.
 gyo_get_game_target(object_fps_pvp world object_fps_pvp_world)
 add_executable(gyo_object_fps_pvp_logic_tests
@@ -103,9 +122,10 @@ if(EXISTS "${object_fps_pvp_editor_contract}")
 else()
     message(STATUS "object_fps_pvp: no tests/editor/contract, the tests of the editor's examples are not built")
 endif()
-add_test(NAME object_fps_pvp.world COMMAND gyo_object_fps_pvp_world_tests "--test-case=world:*")
-set_tests_properties(object_fps_pvp.world PROPERTIES LABELS "cpu" TIMEOUT 300
-    FAIL_REGULAR_EXPRESSION "test cases: +0 [|]")
+# In three entries, cut as the Client's below: as one it took 290 s of its 300 on the Windows runner (802 cases, #739,
+# 2026-12-30). By the cases' time on a macOS machine (813 cases, 74, 78 and 73 s) each is about a third, so under 105 s
+# there. Each starts with a file's first case. A case marked skip is not counted by --first and --last.
+gyo_object_fps_pvp_parts(world gyo_object_fps_pvp_world_tests "1:136" "137:465" "466:")
 
 # The description the level editor reads is the one the game's program writes (tools-level-objects declaration 3.4).
 gyo_get_game_target(object_fps_pvp inspect object_fps_pvp_inspect)
@@ -198,23 +218,9 @@ endif()
 # before cutting (doctest -ltc -r=xml): a build that names some files by a relative path has another. The last range is
 # the shortest, for the cases to come; cut them again when one entry takes about twice another (doctest --duration=true
 # gives each case's time).
-set(object_fps_pvp_client_ranges "1:18" "19:21" "22:74" "75:102" "103:166" "167:194" "195:206" "207:237" "238:272"
+gyo_object_fps_pvp_parts(client gyo_object_fps_pvp_client_tests "1:18" "19:21" "22:74" "75:102" "103:166" "167:194" "195:206" "207:237" "238:272"
     "273:284" "285:291" "292:316" "317:335" "336:363" "364:376" "377:390" "391:396" "397:402"
     "403:418" "419:444" "445:468" "469:")
-set(object_fps_pvp_client_part 0)
-foreach(range IN LISTS object_fps_pvp_client_ranges)
-    math(EXPR object_fps_pvp_client_part "${object_fps_pvp_client_part} + 1")
-    string(REPLACE ":" ";" bounds "${range}")
-    list(GET bounds 0 first)
-    list(GET bounds 1 last)
-    set(arguments "--test-case=client:*" "--first=${first}")
-    if(NOT last STREQUAL "")
-        list(APPEND arguments "--last=${last}")
-    endif()
-    add_test(NAME object_fps_pvp.client.${object_fps_pvp_client_part} COMMAND gyo_object_fps_pvp_client_tests ${arguments})
-    set_tests_properties(object_fps_pvp.client.${object_fps_pvp_client_part} PROPERTIES LABELS "cpu" TIMEOUT 300
-        FAIL_REGULAR_EXPRESSION "test cases: +0 [|]")
-endforeach()
 
 # The Client program: the window and the GPU device open, the content loads, 30 frames are drawn and shown, and it
 # closes its window and exits with 0 -- the lobby (main), and the Client with --connect (no Match: it shows that it
