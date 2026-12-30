@@ -440,6 +440,7 @@ Engine 機制
 | 怪物躲開打得到牠、牠卻走不到的人；隔著矮牆站住不繞 | 怪物繞路的收尾回報（#731），2026-12-30 | 怪物行為第 2 批的宣告；或有地圖放了這種牆 |
 | 突變清單有三條的 `find` 已經對不上程式，現在不會跑、也守不住原本的性質：`pvp-dry-not-carried`（#718 後）、`pvp-door-state-not-replicated`（#726 後）、`mc-shop-carried-stage-given`（#727 後）。逐條決定：對到新的程式，或退役（退役要確認有別的測試守著） | `merge_step.py catalogs` 每次合併都列出；延遲補償卡 2026-12-30 再提一次 | 發 release 前的集中退役 |
 | 突變的選取工具要自己擋住「自動突變每個 PR 最多 70 條」（使用者定的上限）：現在只有 `cap_per_file` 7 × 檔數，存檔 4(a) 28 檔算出 196，選了 86 條自動突變也沒有提醒 | 存檔 4(a) 的計劃檔 `build/evidence/pvp-save-stash-736-1/plan.json`（主 checkout），主會話 2026-12-30 核對時發現 | 下一個改 `select.json` 的規則類 PR（和 `auto_timeout` 同一個） |
+| `docs/object_fps_pvp/assets.zh-Hant.md` 寫的檢查 `tests/object_fps_pvp/test_asset_catalog.py` 已不存在（重建時 `a8387b7a7` 刪掉）：第 5、300、323、339 行附近要改成現況，並看哪些約束現在由別的測試守著、哪些沒有守 | 延遲補償卡 2026-12-30 發現，主會話核對過 | 圖書管理員下次掃描 `docs/object_fps_pvp/` 時 |
 
 ### 觀察中（發生了才做，`leftovers` 讀不到）
 
