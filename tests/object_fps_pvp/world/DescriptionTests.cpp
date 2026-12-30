@@ -13,6 +13,7 @@
 #include "object_fps_pvp/sim/WeaponRules.hpp"
 #include "object_fps_pvp/world/Loot.hpp"
 #include "object_fps_pvp/world/Merchants.hpp"
+#include "object_fps_pvp/world/Quests.hpp"
 #include "object_fps_pvp/world/Scene.hpp"
 
 #include "engine/json/Document.hpp"
@@ -593,6 +594,10 @@ TEST_CASE("world: description: what it says a file of the content may be is what
         {"merchants", {1, {}, {}, [&](const std::string& text, std::string& error) {
              return PW::ParseMerchant(text, tables.Named().items, error).has_value();
          }}},
+        // Two objectives here ask for the first item: what else an objective may be is the case below.
+        {"quests", {1, {}, {}, [&](const std::string& text, std::string& error) {
+             return PW::ParseQuest(text, tables.Named().items, error).has_value();
+         }, "' twice"}},
     };
     for (const Json::ObjectView& record : Records()) {
         const std::string name = Text(record, "name");
@@ -609,6 +614,23 @@ TEST_CASE("world: description: what it says a file of the content may be is what
                                                                           << std::string(tried.taken || other ? "taken" : "refused") << "; the game: " << (taken ? std::string("taken") : error));
         }
     }
+}
+
+TEST_CASE("world: description: how many a quest asks for is what the game takes, up to the most and down to the least") {
+    const OwnTables tables = ListedTables();
+    const Json::ObjectView objectives = Field(FieldsOfRecord("quests"), "objectives");
+    const Json::ObjectView deliver = Field(Fields(Object(The(objectives, "of"))), "deliver");
+    const Json::ObjectView count = Field(Fields(deliver), "count");
+    std::size_t taken = 0;
+    for (const Tried& tried : ValuesOf(count, {})) {
+        const std::string text = R"({"version": 1, "id": "a", "name": {"line": "a", "text": "a"}, "text": {"line": "b", "text": "b"}, "after": [],
+            "objectives": [{"id": "a", "deliver": {"item": "case_file", "count": )" + tried.value + R"(}}], "reward": {"items": [{"item": "case_file"}]}})";
+        std::string error;
+        const bool read = PW::ParseQuest(text, tables.Named().items, error).has_value();
+        CHECK_MESSAGE(read == tried.taken, "[pvp-quest-count] " << tried.value << ": " << (read ? std::string("taken") : error));
+        taken += tried.taken ? 1 : 0;
+    }
+    CHECK_MESSAGE(taken >= 2U, "[pvp-quest-count] the least and the most are tried");
 }
 
 TEST_CASE("world: description: a new file goes, and is registered, where the shipped ones of its kind are") {

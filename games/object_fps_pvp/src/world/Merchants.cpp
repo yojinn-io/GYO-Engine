@@ -127,10 +127,7 @@ MerchantContent ReadMerchants(ContentReading& reading, const ItemTables& tables,
 
 std::optional<MerchantContent> LoadMerchants(const std::string& root, const GameContent& game, std::string& error) {
     ContentReading reading(root);
-    sim::LineTexts lines;
-    // The game's own were found right among themselves when they were read.
-    for (const sim::EffectDefinition& effect : game.effects) (void)lines.Add(effect.name.line, effect.name.text, "name");
-    for (const sim::ItemDefinition& item : game.items) (void)lines.Add(item);
+    sim::LineTexts lines = LinesOf(game);
     MerchantContent content = ReadMerchants(reading, ItemTables{game.weapons, game.items}, lines);
     const std::vector<ContentProblem>& problems = reading.Result().problems;
     error = problems.empty() ? std::string() : problems.front().error;

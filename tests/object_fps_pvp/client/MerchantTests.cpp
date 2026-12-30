@@ -99,8 +99,8 @@ TEST_CASE("client: merchants: every shipped merchant reads; a merchant file read
     const PC::Merchant& merchant = merchants.merchants.front();
     CHECK_MESSAGE(merchant.id == "outfitter", "[mc-load-read]");
     CHECK_MESSAGE(merchant.name == "店の人", "[mc-load-read]");
-    CHECK_MESSAGE(merchant.greeting == (PC::MerchantLine{"own.greeting", "いらっしゃい。"}), "[mc-load-read] the greeting");
-    CHECK_MESSAGE(merchant.noRoom == (PC::MerchantLine{"own.no_room", "もう持てません。"}), "[mc-load-read] no_room");
+    CHECK_MESSAGE(merchant.greeting == (object_fps_pvp::sim::ItemLine{"own.greeting", "いらっしゃい。"}), "[mc-load-read] the greeting");
+    CHECK_MESSAGE(merchant.noRoom == (object_fps_pvp::sim::ItemLine{"own.no_room", "もう持てません。"}), "[mc-load-read] no_room");
     REQUIRE_MESSAGE(merchant.offers.size() == 2, "[mc-load-read]");
     const PC::MerchantOffer& kit = merchant.offers[0];
     CHECK_MESSAGE((kit.id == "kit" && kit.name == "Kit"), "[mc-load-read]");

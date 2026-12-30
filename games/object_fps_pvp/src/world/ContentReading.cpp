@@ -3,6 +3,7 @@
 #include "data/FieldTable.hpp"
 #include "data/JsonFields.hpp"
 #include "object_fps_pvp/sim/Arena.hpp"
+#include "object_fps_pvp/world/PvpWorld.hpp"
 #include "world/ContentText.hpp"
 #include "world/Records.hpp"
 
@@ -45,6 +46,13 @@ void RefuseName(const std::span<const UnreadRecord> unread, const std::string_vi
     if (its == unread.end()) its = unreadOf(std::nullopt);
     if (its != unread.end()) throw data::NotRead(its->because);
     throw std::runtime_error(missing);
+}
+
+sim::LineTexts LinesOf(const GameContent& game) {
+    sim::LineTexts lines;
+    for (const sim::EffectDefinition& effect : game.effects) (void)lines.Add(effect.name.line, effect.name.text, "name");
+    for (const sim::ItemDefinition& item : game.items) (void)lines.Add(item);
+    return lines;
 }
 
 std::optional<std::string> ContentReading::Text(const std::string& path, std::string& why) {
