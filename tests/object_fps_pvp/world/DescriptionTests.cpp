@@ -576,6 +576,13 @@ TEST_CASE("world: description: what it says a file of the content may be is what
         std::string between = {};
     };
     const OwnTables tables = ListedTables();
+    // Whom any brain and any table suits: what does not is a rule's to say (ContentCheckTests).
+    object_fps_pvp::character::CharacterTable characters;
+    characters.kinds.resize(2);
+    characters.kinds[1].name = "monster";
+    characters.kinds[1].corpseSlots = 1;
+    std::vector<PS::Brain> brains;
+    for (const std::string& id : ReadList("brains")) brains.emplace_back().id = id;
     const std::map<std::string, File> files{
         {"weapons", {3, {{"viewmodel", R"("viewmodel/a.json")"}}, {"weapons", "rules", "magazine"}, [](const std::string& text, std::string& error) { return PS::ParseWeapon(text, error).has_value(); }}},
         // Two of what a use does, so that either may be left out: one that does nothing is refused (InventoryRulesTests),
@@ -598,6 +605,9 @@ TEST_CASE("world: description: what it says a file of the content may be is what
         {"quests", {1, {}, {}, [&](const std::string& text, std::string& error) {
              return PW::ParseQuest(text, tables.Named().items, error).has_value();
          }, "' twice"}},
+        {"monster_spawns", {3, {{"character", "\"monster\""}}, {}, [&](const std::string& text, std::string& error) {
+             return PW::ParseMonsterSpawn(text, characters, brains, tables.loot, error).has_value();
+         }}},
     };
     for (const Json::ObjectView& record : Records()) {
         const std::string name = Text(record, "name");
@@ -732,6 +742,9 @@ TEST_CASE("world: description: a list has what the shipped scenes name of it") {
     std::vector<std::string> spawns;
     for (const PW::MonsterSpawn& spawn : ShippedContent()->monsterSpawns) spawns.push_back(spawn.id);
     CHECK_MESSAGE(ReadList("monster_spawns") == spawns, "[pvp-description-list] the monsters' spawns are not the game's");
+    std::vector<std::string> brains;
+    for (const object_fps_pvp::sim::Brain& brain : ShippedContent()->brains) brains.push_back(brain.id);
+    CHECK_MESSAGE(ReadList("brains") == brains, "[pvp-description-list] the monsters' brains are not the game's");
 
     // By kind, the fields that name something of a list.
     std::map<std::string, std::vector<std::pair<std::string, std::string>>> references;
