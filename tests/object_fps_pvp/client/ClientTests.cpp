@@ -3567,7 +3567,7 @@ TEST_CASE("client: a weapon's first-person table reads any of its rows, one clip
         empty << R"({"version": 2, "clips": {}})";
         std::ofstream out(root / "weapons" / "fists" / "viewmodel" / "fists_viewmodel.json", std::ios::binary);
         out << R"({"version": 1, "animation_set_asset_id": "object_fps_pvp.animset.fists.viewmodel", "offset_meters": [0, 0, 0],)"
-               R"( "rotation_degrees": [0, 0, 0], "scale": 1.0, "vertical_fov_degrees": 55.0, "near_clip": 0.01, "far_clip": 5.0,)"
+               R"( "rotation_degrees": [0, 0, 0], "vertical_fov_degrees": 55.0, "near_clip": 0.01, "far_clip": 5.0,)"
                R"( "recoil": {"kick_degrees": 0.0, "recovery_per_second": 18.0}})";
     }
     const auto bare = PC::LoadPresentation(root.string(), error);
