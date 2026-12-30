@@ -27,7 +27,11 @@ constexpr std::uint32_t kSecondary = kPrimary + 1;
 
 // A game whose players came with what they carry.
 struct OutsideMatch final : ItemMatch {
-    explicit OutsideMatch(const std::string& stage = "field") : ItemMatch(ShippedContent(), 0, Stage(stage)) {}
+    // Its own size of a stack: the counts below are of it, not of what is shipped.
+    explicit OutsideMatch(const std::string& stage = "field") : ItemMatch(ShippedContent(), 0, Stage(stage)) {
+        PW::GameRules& rules = *World().ResourceMut<PW::GameRules>();
+        for (const char* ammo : {"nail_ammo", "rifle_ammo"}) rules.items[*PW::FindItem(rules, ammo)].stack = 60;
+    }
 
     PW::ItemAsked Asked(const K::EntityId actor, const std::uint64_t request, const PW::ItemOp& op, std::vector<PW::ItemPart> parts, List brought) {
         return {World().Get<PW::Owner>(actor)->userId, 0, request, op, false, std::move(parts), std::move(brought)};
@@ -52,6 +56,10 @@ struct OutsideMatch final : ItemMatch {
     PW::ItemRequestResult Give(const K::EntityId actor, List items) {
         return Outside({Asked(actor, ++number, {.kind = PW::ItemOpKind::Give}, {}, std::move(items))}).front();
     }
+    // Full stacks of rifle rounds, wherever a pickup puts them, until there is no place left.
+    void Fill(const K::EntityId actor) {
+        while (!TakeOut(actor, Entry("rifle_ammo", "", 0, 60)).refused) {}
+    }
     List Has(const K::EntityId player) { return PW::CarriedOf(World(), player); }
     // Every item in the World, held or on the ground.
     std::size_t Everything() {
@@ -68,12 +76,12 @@ std::uint32_t CountIn(const List& list, const std::string& item) {
     return count;
 }
 
-// An open container a pocket takes (none is shipped): not worn, so what is in it is seen wherever it is.
+// An open container a pocket takes, and another of its kind (none is shipped): not worn, so what is in it is seen wherever it is.
 void AddBox(K::World& world) {
     PW::GameRules& rules = *world.ResourceMut<PW::GameRules>();
     sim::ItemDefinition box = rules.items[*PW::FindItem(rules, "pack_basic")];
     box.id = "box";
-    box.slots = {"pocket"};
+    box.slots = {"pocket", "pack"};
     box.container = {sim::EquipmentSlot{"b1", "pack"}, sim::EquipmentSlot{"b2", "pack"}};
     rules.items.push_back(box);
 }
@@ -90,6 +98,10 @@ TEST_CASE("world: outside: an item put away leaves the World whole and comes bac
     CHECK_MESSAGE((!put.refused && put.back == List{Entry("nailer_v2", "primary", 5, 0)}), "[pvp-stash-request] a gun with its rounds");
     CHECK_MESSAGE((match.Has(player) == List{Entry("nail_ammo", "pocket_1", 0, 50), box}), "[pvp-stash-request] the rest stays");
     CHECK_MESSAGE(match.Everything() == all - 1, "[pvp-stash-request] nowhere in the World");
+    // What is in it named after it would go twice.
+    const K::EntityId boxed = match.InSlot(player, kPocket1 + 1);
+    put = match.PutAway(player, {{boxed}, {match.InSlot(boxed, 1)}});
+    CHECK_MESSAGE((put.refused == ItemRefusal::Gone && put.back.empty() && match.Everything() == all - 1), "[pvp-stash-request] named twice");
     put = match.PutAway(player, {{match.InSlot(player, kPocket1 + 1)}});
     CHECK_MESSAGE((!put.refused && put.back == List{box}), "[pvp-stash-request] with what is in it");
     CHECK_MESSAGE(match.Everything() == all - 4, "[pvp-stash-request] and nothing of it left behind");
@@ -206,8 +218,7 @@ TEST_CASE("world: outside: an item not taken out comes back as it was, and nothi
     CHECK(match.InSlot(player, kBackpack) == pack);
     // No room anywhere: where a pickup puts it is nowhere.
     REQUIRE(!match.TakeOut(player, Entry("patchwood_ak", "", 1, 0), player, kSecondary).refused);
-    for (std::uint32_t slot = 2; slot <= 18; ++slot) REQUIRE(!match.TakeOut(player, Entry("nail_ammo", "", 0, 60), pack, slot).refused);
-    for (const std::uint32_t slot : {3U, 4U, 5U, 6U, 8U, 9U}) REQUIRE(!match.TakeOut(player, Entry("nail_ammo", "", 0, 60), player, slot).refused);
+    match.Fill(player);
     const PW::ItemRequestResult none = match.TakeOut(player, Entry("rifle_ammo", "", 0, 5));
     CHECK_MESSAGE((none.refused == ItemRefusal::SlotTaken && none.back == List{Entry("rifle_ammo", "", 0, 5)}), "[pvp-stash-request] no room");
     // Of a stack a part finds room, on the stack of 9: the rest comes back.
@@ -313,9 +324,8 @@ TEST_CASE("world: outside: what a merchant gives goes on whole or not at all, ea
     CHECK_MESSAGE(match.World().Get<PW::Magazine>(match.InSlot(player, kSecondary))->rounds == 12U, "[pvp-give-whole]");
     CHECK_MESSAGE((match.CountOf(match.InSlot(player, kPocket1)) == 60U && CountIn(match.Has(player), "nail_ammo") == 70U), "[pvp-give-whole] the stack filled, the rest beside it");
     // Every place taken but one, and room for 5 on a stack.
-    for (std::uint32_t slot = 1; slot <= 18; ++slot) REQUIRE(!match.TakeOut(player, Entry("rifle_ammo", "", 0, 60), pack, slot).refused);
-    for (const std::uint32_t slot : {5U, 6U, 8U}) REQUIRE(!match.TakeOut(player, Entry("rifle_ammo", "", 0, 60), player, slot).refused);
-    REQUIRE(match.InSlot(player, 9) == 0U);
+    match.Fill(player);
+    REQUIRE(!match.PutAway(player, {{match.InSlot(pack, 1)}}).refused);
     const List full = match.Has(player);
     const std::size_t all = match.Everything();
     const std::uint32_t room = 60U + (60U - match.CountOf(match.InSlot(player, kPocket1 + 1)));
@@ -327,6 +337,7 @@ TEST_CASE("world: outside: what a merchant gives goes on whole or not at all, ea
     refuses({Entry("nail_ammo", "", 0, 60), Entry("nail_ammo", "", 0, room - 60U + 1U)}, ItemRefusal::SlotTaken);
     refuses({Entry("rifle_ammo", "", 0, 1), Entry("nailer_v2", "", 0, 0)}, ItemRefusal::SlotTaken);
     refuses({Entry("rifle_ammo", "", 0, 1), Entry("no_such_item", "", 0, 1)}, ItemRefusal::BadItem);
+    refuses({}, ItemRefusal::BadItem);
     CHECK_MESSAGE(!match.Give(player, {Entry("nail_ammo", "", 0, 60), Entry("nail_ammo", "", 0, room - 60U)}).refused, "[pvp-give-whole] to the last nail");
     CHECK(CountIn(match.Has(player), "nail_ammo") == CountIn(full, "nail_ammo") + room);
 }
@@ -369,4 +380,40 @@ TEST_CASE("world: outside: two items taken out into one slot at once: the second
                        match.Asked(player, 5, Move(match.InSlot(player, kPrimary), player, kPocket1 + 1), {}, {})});
     CHECK_MESSAGE((order[0].request == 3U && order[1].request == 4U && order[2].request == 5U), "[pvp-stash-hand] answered in the order asked");
     CHECK_MESSAGE((match.Has(player) == List{Entry("nail_ammo", "pocket_1", 0, 30), Entry("patchwood_ak", "pocket_2", 17, 0)}), "[pvp-stash-hand]");
+}
+
+TEST_CASE("world: outside: in one step with the moves inside the World: each finds what the ones before it left") {
+    OutsideMatch match;
+    const K::EntityId player = match.Carrying({Entry("nail_ammo", "pocket_1", 0, 50), Entry("pack_basic", "backpack", 0, 0, {Entry("rifle_ammo", "pack_1", 0, 9)})});
+    const K::EntityId pack = match.InSlot(player, kBackpack);
+    const std::size_t all = match.Everything();
+    // The pack emptied, and put away: what was in it stays.
+    std::vector<PW::ItemRequestResult> results =
+        match.Outside({match.Asked(player, 1, Move(match.InSlot(pack, 1), player, kPocket1 + 1), {}, {}), match.Asked(player, 2, {.kind = PW::ItemOpKind::PutAway}, {{pack}}, {})});
+    CHECK_MESSAGE((!results[0].refused && !results[1].refused && results[1].back == List{Entry("pack_basic", "backpack", 0, 0)}), "[pvp-stash-request] empty by then");
+    CHECK_MESSAGE((match.Has(player) == List{Entry("nail_ammo", "pocket_1", 0, 50), Entry("rifle_ammo", "pocket_2", 0, 9)} && match.Everything() == all - 1), "[pvp-stash-request]");
+    // A stack made by a split, changed at once for what is taken out into its slot.
+    REQUIRE(!match.PutAway(player, {{match.InSlot(player, kPocket1 + 1)}}).refused);
+    results = match.Outside({match.Asked(player, 3, Split(match.InSlot(player, kPocket1), player, kPocket1 + 1, 20), {}, {}),
+                             match.Asked(player, 4, OutsideMatch::Out(player, kPocket1 + 1), {}, {Entry("nailer_v2", "", 4, 0)})});
+    CHECK_MESSAGE((!results[0].refused && !results[1].refused && results[1].back == List{Entry("nail_ammo", "pocket_2", 0, 20)}), "[pvp-stash-request] the 20 split off");
+    CHECK_MESSAGE((match.Has(player) == List{Entry("nail_ammo", "pocket_1", 0, 30), Entry("nailer_v2", "pocket_2", 4, 0)} && match.Everything() == all - 1), "[pvp-stash-request]");
+}
+
+TEST_CASE("world: outside: an item goes no deeper than the World holds: taken out beyond that it comes back whole") {
+    OutsideMatch match;
+    AddBox(match.World());
+    // A box in a box, so many in all.
+    const auto nested = [](const std::uint32_t boxes, const std::string& slot) {
+        PW::CarriedItem item = Entry("box", boxes == 1 ? slot : "b1", 0, 0);
+        for (std::uint32_t i = 1; i < boxes; ++i) item = Entry("box", i + 1 == boxes ? slot : "b1", 0, 0, {item});
+        return item;
+    };
+    const K::EntityId player = match.Carrying({Entry("box", "pocket_1", 0, 0)});
+    const K::EntityId box = match.InSlot(player, kPocket1);
+    const PW::CarriedItem deepest = nested(PW::kMaxCarriedDepth, "pocket_2");
+    const PW::ItemRequestResult out = match.TakeOut(player, deepest, box, 1);
+    CHECK_MESSAGE((out.refused == ItemRefusal::TooDeep && out.back == List{deepest}), "[pvp-stash-request] too deep there");
+    CHECK_FALSE(match.TakeOut(player, deepest, player, kPocket1 + 1).refused);
+    CHECK_MESSAGE((match.Has(player) == List{Entry("box", "pocket_1", 0, 0), deepest}), "[pvp-stash-request] all of it where there is depth for it");
 }

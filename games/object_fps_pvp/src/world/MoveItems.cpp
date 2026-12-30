@@ -328,6 +328,7 @@ Base::Result<MoveOutcome, K::KernelError> TakeOut(MoveStep& step, const ItemRead
 // A Give: each item where a pickup puts it, those before it there already; all of them whole, or none. Tried first on a
 // copy of the tree, with ids no item has.
 Base::Result<MoveOutcome, K::KernelError> Give(MoveStep& step, const ItemTree& own, const ItemAsked& request) {
+    if (request.brought.empty()) return MoveOutcome{ItemRefusal::BadItem};
     std::vector<Brought> all;
     ItemTree trial = own;
     K::EntityId id = std::numeric_limits<K::EntityId>::max();
@@ -347,8 +348,10 @@ Base::Result<MoveOutcome, K::KernelError> Give(MoveStep& step, const ItemTree& o
         all.push_back(std::move(*brought));
     }
     for (const Brought& brought : all) {
-        const auto plan = PlanBring(own, brought.what, brought.count, {});
-        if (auto in = BringIn(step, brought, std::get<BringPlan>(plan)); !in) return Base::Err(std::move(in).error());
+        const auto decision = PlanBring(own, brought.what, brought.count, {});
+        const BringPlan* plan = std::get_if<BringPlan>(&decision);
+        GYO_ASSERT(plan != nullptr && plan->left == 0);  // as on the copy: where an item goes does not depend on ids
+        if (auto in = BringIn(step, brought, *plan); !in) return Base::Err(std::move(in).error());
     }
     return MoveOutcome{};
 }

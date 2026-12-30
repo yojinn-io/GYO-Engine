@@ -974,6 +974,16 @@ TEST_CASE("world: item requests: a Local World takes its own Client's requests i
     CHECK_MESSAGE(world.Resource<PW::ItemRequestRecord>()->Find(9, 1) != nullptr, "[pvp-i4m-local] kept for the local user");
     for (int i = 0; i < 2; ++i) REQUIRE(static_cast<bool>(product->RunFrame()));
     CHECK_MESSAGE(world.Get<PW::ItemIn>(nails)->holder == pack, "[pvp-i4m-local] moved");
+    // What a request brings, and what it names, come with it (where the players came with what they carry).
+    world.ResourceMut<PW::GameRules>()->tables.entry.carried = sim::CarriedEntry::Taken;
+    const PW::CarriedItem gun = Entry("nailer_v2", "", 4, 0);
+    world.ResourceMut<LocalAsks>()->waiting = {PW::ItemRequest{2, {PW::ItemOpKind::TakeOut, 0, player, kPrimary + 1, 0}, 0, {}, {gun}},
+                                               PW::ItemRequest{3, {.kind = PW::ItemOpKind::PutAway}, 0, {{nails, 1}}, {}}};
+    for (int i = 0; i < 20 && world.Resource<ItemDriver>()->results.size() < 3; ++i) REQUIRE(static_cast<bool>(product->RunFrame()));
+    const std::vector<PW::ItemRequestResult>& results = world.Resource<ItemDriver>()->results;
+    REQUIRE(results.size() == 3U);
+    CHECK_MESSAGE((!results[1].refused && results[1].back.empty()), "[pvp-stash-request] brought in");
+    CHECK_MESSAGE((!results[2].refused && results[2].back.size() == 1U && results[2].back.front().count == 1U), "[pvp-stash-request] one of the stack");
 }
 
 TEST_CASE("world: item requests: a Match asks a connection's request for its user's player; a user with none is answered NoPlayer") {
@@ -1017,6 +1027,14 @@ TEST_CASE("world: item requests: a Match asks a connection's request for its use
     CHECK_MESSAGE(resultFor(kPeer + 2)->refused == PW::ItemRefusal::OtherLeg, "[pvp-stash-next-leg] of another leg");
     CHECK_MESSAGE(!resultFor(kPeer + 3)->refused, "[pvp-stash-next-leg] carried out before");
     CHECK_MESSAGE(match.Get<PW::ItemIn>(nails)->slot == 1U, "[pvp-stash-next-leg] not moved");
+    // What a request brings, and what it names, come with it (where the players came with what they carry).
+    match.ResourceMut<PW::GameRules>()->tables.entry.carried = sim::CarriedEntry::Taken;
+    match.ResourceMut<PeerAsks>()->waiting = {{kPeer + 4, 1, PW::ItemRequest{7, {PW::ItemOpKind::TakeOut, 0, player, kPrimary + 1, 0}, leg, {}, {Entry("nailer_v2", "", 4, 0)}}},
+                                              {kPeer + 5, 1, PW::ItemRequest{8, {.kind = PW::ItemOpKind::PutAway}, leg, {{nails, 1}}, {}}}};
+    session.Frames(10);
+    REQUIRE((resultFor(kPeer + 4) != nullptr && resultFor(kPeer + 5) != nullptr));
+    CHECK_MESSAGE((!resultFor(kPeer + 4)->refused && resultFor(kPeer + 4)->back.empty()), "[pvp-stash-request] brought in");
+    CHECK_MESSAGE((!resultFor(kPeer + 5)->refused && resultFor(kPeer + 5)->back.size() == 1U && resultFor(kPeer + 5)->back.front().count == 1U), "[pvp-stash-request] one of the stack");
 }
 
 TEST_CASE("world: item requests: a Match and two Clients: what is inside a pack only its holder's Client sees; on the ground, who dropped it") {
