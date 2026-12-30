@@ -64,6 +64,9 @@ struct MerchantOffer final {
     friend bool operator==(const MerchantOffer&, const MerchantOffer&) = default;
 };
 
+// All of a hundred: a chance that always comes, a rate of the whole value.
+inline constexpr std::uint32_t kWholePercent = 100;
+
 // What a merchant pays for one kind of item: so many hundredths of its value (0: it does not buy it).
 struct ItemRate final {
     std::uint32_t definition = 0;

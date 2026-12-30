@@ -226,16 +226,16 @@ TEST_CASE("client: merchants: what an offer asks and how often it is there, and 
     CHECK_MESSAGE((!free.chance && !free.limit && !free.cost && !plain->money && !plain->buys), "[pvp-merchant-fields] a file as it was says none of them");
 
     // More of an item than a stack of it holds, and of one that does not stack.
-    const auto asked = PW::ParseMerchant(offered(R"(, "chance": 30, "limit": 2, "cost": [{"item": "nail_ammo", "count": 1500}, {"item": "patchwood_ak", "count": 2}])"), tables, error);
+    const auto asked = PW::ParseMerchant(offered(R"(, "chance": 30, "limit": 2, "cost": [{"item": "nail_ammo", "count": 4294967295}, {"item": "patchwood_ak", "count": 2}])"), tables, error);
     REQUIRE_MESSAGE(asked.has_value(), error);
     const PC::MerchantOffer& kit = asked->offers.front();
     CHECK_MESSAGE((kit.chance == 30U && kit.limit == 2U), "[pvp-merchant-fields]");
-    CHECK_MESSAGE((kit.cost == std::vector<PW::ItemPrice>{{item("nail_ammo"), 1500}, {item("patchwood_ak"), 2}}), "[pvp-merchant-fields] the price, in its order");
+    CHECK_MESSAGE((kit.cost == std::vector<PW::ItemPrice>{{item("nail_ammo"), 4294967295U}, {item("patchwood_ak"), 2}}), "[pvp-merchant-fields] the price, in its order");
 
-    const auto buys = PW::ParseMerchant(buying(R"(, "money": "nail_ammo", "buys": {"rate": 50, )" + line + R"(, "other": [{"item": "nailer_v2", "rate": 20}, {"item": "pack_basic", "rate": 0}]})"), tables, error);
+    const auto buys = PW::ParseMerchant(buying(R"(, "money": "nail_ammo", "buys": {"rate": 50, )" + line + R"(, "other": [{"item": "nailer_v2", "rate": 20}, {"item": "pack_basic", "rate": 0}, {"item": "patchwood_ak", "rate": 100}]})"), tables, error);
     REQUIRE_MESSAGE(buys.has_value(), error);
     CHECK_MESSAGE(buys->money == item("nail_ammo"), "[pvp-merchant-fields]");
-    CHECK_MESSAGE((buys->buys == PW::MerchantBuys{50, {"a.buys", "sell"}, std::vector<PW::ItemRate>{{item("nailer_v2"), 20}, {item("pack_basic"), 0}}}), "[pvp-merchant-fields] what it buys for");
+    CHECK_MESSAGE((buys->buys == PW::MerchantBuys{50, {"a.buys", "sell"}, std::vector<PW::ItemRate>{{item("nailer_v2"), 20}, {item("pack_basic"), 0}, {item("patchwood_ak"), 100}}}), "[pvp-merchant-fields] what it buys for");
     CHECK_MESSAGE(PW::ParseMerchant(buying(R"(, "money": "nail_ammo")"), tables, error).has_value(), "[pvp-merchant-fields] money alone: " << error);
 
     const std::string rate = R"(, "money": "nail_ammo", "buys": {"rate": 50, )";

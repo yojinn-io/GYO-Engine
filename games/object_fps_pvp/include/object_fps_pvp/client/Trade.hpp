@@ -5,9 +5,9 @@
 // Client answers for its own player; the ones of a game answer alike without telling each other, as what they are asked by
 // (the game, the merchant's file) is the same.
 
-#include "object_fps_pvp/client/Merchants.hpp"
 #include "object_fps_pvp/sim/ItemDefinition.hpp"
 #include "object_fps_pvp/world/ItemTree.hpp"
+#include "object_fps_pvp/world/Merchants.hpp"
 
 #include <cstddef>
 #include <cstdint>
@@ -25,10 +25,12 @@ namespace object_fps_pvp::client {
 
 // The offers that are there, each its place in the merchant's, in their order. Each is drawn on its own, by its id: another
 // one's chance, or its place, does not change it.
-[[nodiscard]] std::vector<std::size_t> StockOf(const Merchant& merchant, std::uint64_t seed);
+[[nodiscard]] std::vector<std::size_t> StockOf(const world::Merchant& merchant, std::uint64_t seed);
 
-// How many of an item a player has to pay with: what lies open in its slots and its worn containers (what the page shows),
-// but no container with something in it.
+// What of an item a player has to pay with, in the tree's order: what lies open in its slots and its worn containers (what
+// the page shows), but no container with something in it. They are the tree's, there as long as it does not change.
+[[nodiscard]] std::vector<const world::HeldEntry*> PayableOf(const world::ItemTree& own, std::uint32_t definition);
+// How many those are together (one that does not stack: 1).
 [[nodiscard]] std::uint64_t HeldOf(const world::ItemTree& own, std::uint32_t definition);
 
 // Why an offer cannot be taken, before whether it fits is asked: it was taken as often as it may be, or a part of its price
@@ -43,7 +45,7 @@ struct CannotPay final {
 };
 using OfferRefusal = std::variant<SoldOut, CannotPay>;
 // taken: how many times the player took it on this trip.
-[[nodiscard]] std::optional<OfferRefusal> WhyNotTaken(const MerchantOffer& offer, std::uint32_t taken, const world::ItemTree& own);
+[[nodiscard]] std::optional<OfferRefusal> WhyNotTaken(const world::MerchantOffer& offer, std::uint32_t taken, const world::ItemTree& own);
 
 // Why a merchant does not buy, the first that is so:
 //   NotBought  it buys nothing, or not this item
@@ -56,12 +58,13 @@ enum class SaleRefusal : std::uint8_t { NotBought, IsMoney, NoValue, NotEmpty, T
 struct ForSale final {
     std::uint32_t definition = 0;
     std::uint32_t count = 1;
-    bool empty = true;
+    // Whether nothing is in it: to be said each time, as what is in a container is not to go with it unseen.
+    bool empty = false;
 };
-// What a merchant pays for it all together (the value of all of it at the item's rate, rounded down once), or why it does
-// not buy it.
+// How many of its money a merchant pays for it all together (the value of all of it at the item's rate, rounded down once),
+// or why it does not buy it. One of the money pays one of value, whatever value the money's own item says.
 using SaleAnswer = std::variant<std::uint64_t, SaleRefusal>;
-[[nodiscard]] SaleAnswer SalePrice(const Merchant& merchant, std::span<const sim::ItemDefinition> items, const ForSale& sold);
+[[nodiscard]] SaleAnswer SalePrice(const world::Merchant& merchant, std::span<const sim::ItemDefinition> items, const ForSale& sold);
 
 // So much money as stacks of at most stack each, full ones first. nullopt: more than that many places could ever hold. An
 // author's values can come to millions of stacks, so that is asked before any is made.

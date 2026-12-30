@@ -15,12 +15,12 @@ namespace PW = object_fps_pvp::world;
 
 namespace {
 
-constexpr std::uint64_t kWhole = 100;
+constexpr std::uint64_t kWhole = PW::kWholePercent;
 
 // A sale of the most there may be of the most valuable item stays within 64 bits.
 static_assert(std::uint64_t{sim::kMostItemValue} * std::numeric_limits<std::uint32_t>::max() <= std::numeric_limits<std::uint64_t>::max() / kWhole);
 
-bool IsThere(const Merchant& merchant, const MerchantOffer& offer, const std::uint64_t seed) {
+bool IsThere(const PW::Merchant& merchant, const PW::MerchantOffer& offer, const std::uint64_t seed) {
     if (!offer.chance) return true;
     GYO::Kernel::Hasher h;
     HashValue(h, std::string("gyo.object_fps_pvp.merchant_stock/1"));
@@ -56,7 +56,7 @@ std::uint64_t StockSeedOfTrip(const std::uint64_t games) {
     return PW::Digest64(h);
 }
 
-std::vector<std::size_t> StockOf(const Merchant& merchant, const std::uint64_t seed) {
+std::vector<std::size_t> StockOf(const PW::Merchant& merchant, const std::uint64_t seed) {
     std::vector<std::size_t> there;
     for (std::size_t index = 0; index < merchant.offers.size(); ++index) {
         if (IsThere(merchant, merchant.offers[index], seed)) there.push_back(index);
@@ -64,15 +64,19 @@ std::vector<std::size_t> StockOf(const Merchant& merchant, const std::uint64_t s
     return there;
 }
 
+std::vector<const PW::HeldEntry*> PayableOf(const PW::ItemTree& own, const std::uint32_t definition) {
+    std::vector<const PW::HeldEntry*> payable = own.InPlaceOrder();
+    std::erase_if(payable, [&](const PW::HeldEntry* entry) { return entry->item.definition != definition || own.HeightOf(entry->id) != 1; });
+    return payable;
+}
+
 std::uint64_t HeldOf(const PW::ItemTree& own, const std::uint32_t definition) {
     std::uint64_t held = 0;
-    for (const PW::HeldEntry* entry : own.InPlaceOrder()) {
-        if (entry->item.definition == definition && own.HeightOf(entry->id) == 1) held += entry->count.value_or(1);
-    }
+    for (const PW::HeldEntry* entry : PayableOf(own, definition)) held += entry->count.value_or(1);
     return held;
 }
 
-std::optional<OfferRefusal> WhyNotTaken(const MerchantOffer& offer, const std::uint32_t taken, const PW::ItemTree& own) {
+std::optional<OfferRefusal> WhyNotTaken(const PW::MerchantOffer& offer, const std::uint32_t taken, const PW::ItemTree& own) {
     if (offer.limit && taken >= *offer.limit) return SoldOut{};
     if (!offer.cost) return std::nullopt;
     for (std::size_t part = 0; part < offer.cost->size(); ++part) {
@@ -82,7 +86,7 @@ std::optional<OfferRefusal> WhyNotTaken(const MerchantOffer& offer, const std::u
     return std::nullopt;
 }
 
-SaleAnswer SalePrice(const Merchant& merchant, const std::span<const sim::ItemDefinition> items, const ForSale& sold) {
+SaleAnswer SalePrice(const PW::Merchant& merchant, const std::span<const sim::ItemDefinition> items, const ForSale& sold) {
     if (!merchant.buys) return SaleRefusal::NotBought;
     const std::uint32_t rate = RateOf(*merchant.buys, sold.definition);
     // An item the rules do not know, as a save may name.

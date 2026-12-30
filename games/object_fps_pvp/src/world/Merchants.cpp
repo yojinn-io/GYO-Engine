@@ -26,9 +26,6 @@ struct MerchantFileTables final {
 template <typename Fields>
 using Table = data::FieldTable<Fields, MerchantFileTables>;
 
-// All of a hundred.
-constexpr double kWhole = 100.0;
-
 // The first item two of them name (none: each names another).
 template <typename Named>
 std::optional<std::string> NamedTwice(const std::optional<std::vector<Named>>& list, const std::string& name, const MerchantFileTables& tables) {
@@ -47,10 +44,10 @@ const Table<Merchant>& MerchantFields() {
                                .Integer("count", &ItemPrice::count, {"個数", "Count"}, 1, {.min = 1.0, .max = data::kMostUnsigned32});
         const auto rate = Table<ItemRate>()
                               .Reference("item", &ItemRate::definition, item, sim::ItemFiles(), ItemNamed<MerchantFileTables>())
-                              .Integer("rate", &ItemRate::rate, {"買い取る割合（%）", "Pays (%)"}, 50, {.min = 0.0, .max = kWhole})
+                              .Integer("rate", &ItemRate::rate, {"買い取る割合（%）", "Pays (%)"}, 50, {.min = 0.0, .max = kWholePercent})
                               .Help({"0 なら買い取りません", "0: does not buy it"});
         const auto buys = Table<MerchantBuys>()
-                              .Integer("rate", &MerchantBuys::rate, {"買い取る割合（%）", "Pays (%)"}, 50, {.min = 1.0, .max = kWhole})
+                              .Integer("rate", &MerchantBuys::rate, {"買い取る割合（%）", "Pays (%)"}, 50, {.min = 1.0, .max = kWholePercent})
                               .Line("line", &MerchantBuys::line, {"売るときの台詞", "Line when buying"}, {.line = "{id}.buys"})
                               .List("other", &MerchantBuys::other, {"別に決める物", "Other rates"}, data::GroupElement(item, rate), {.min = 1})
                               .Rule("other", {"同じアイテムが二つあります", "One item twice"},
@@ -58,7 +55,7 @@ const Table<Merchant>& MerchantFields() {
         const auto offer = Table<MerchantOffer>()
                                .Id("id", &MerchantOffer::id, {"ID", "Id"}, sim::kMaxContentIdBytes, "offer_1")
                                .Text("name", &MerchantOffer::name, {"名前", "Name"}, {.notEmpty = true, .initial = "新しい品物"})
-                               .Integer("chance", &MerchantOffer::chance, {"1 局に出る確率（%）", "Chance per game (%)"}, 100, {.min = 1.0, .max = kWhole})
+                               .Integer("chance", &MerchantOffer::chance, {"1 局に出る確率（%）", "Chance per game (%)"}, 100, {.min = 1.0, .max = kWholePercent})
                                .Help({"空なら必ず出ます", "Empty: always there"})
                                .Integer("limit", &MerchantOffer::limit, {"1 人が受け取れる回数", "Times per player"}, 1, {.min = 1.0, .max = data::kMostUnsigned32})
                                .Help({"空なら制限なし", "Empty: any number"})
