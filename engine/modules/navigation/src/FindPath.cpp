@@ -127,17 +127,17 @@ PathSearch::PathSearch(PathSearch&&) noexcept = default;
 PathSearch& PathSearch::operator=(PathSearch&&) noexcept = default;
 
 NavigationResult<Path> FindPath(const NavMesh& mesh, PathSearch& search, const Math::Vec3 start, const Math::Vec3 goal,
-                                const PathOptions& options) {
+                                const SearchReach reach, const PathOptions& options) {
     const Math::Vec3d from = Math::ToVec3d(start);
     const Math::Vec3d to = Math::ToVec3d(goal);
     if (auto invalid = Detail::CheckPoint(from, "start")) return Base::Err(std::move(*invalid));
     if (auto invalid = Detail::CheckPoint(to, "goal")) return Base::Err(std::move(*invalid));
-    if (auto invalid = Detail::CheckReach(options.reach)) return Base::Err(std::move(*invalid));
-    const auto first = Detail::NearestOnSurface(mesh, from, options.reach);
+    if (auto invalid = Detail::CheckReach(reach)) return Base::Err(std::move(*invalid));
+    const auto first = Detail::NearestOnSurface(mesh, from, reach);
     if (!first) {
         return Base::Err(NavigationError::Make(NavigationErrorCode::StartNotWalkable, "no walkable point within reach of the start"));
     }
-    const auto last = Detail::NearestOnSurface(mesh, to, options.reach);
+    const auto last = Detail::NearestOnSurface(mesh, to, reach);
     if (!last) {
         return Base::Err(NavigationError::Make(NavigationErrorCode::GoalNotWalkable, "no walkable point within reach of the goal"));
     }
@@ -221,10 +221,11 @@ NavigationResult<Path> FindPath(const NavMesh& mesh, PathSearch& search, const M
     path.end = end;
     double length = 0.0;
     for (std::size_t i = 0; i < points.size(); ++i) {
-        if (i > 0) length += Math::Length(points[i] - points[i - 1]);
+        if (i > 0) length += Sideways(points[i - 1], points[i]);
         path.points.push_back(Math::ToVec3(points[i]));
     }
     path.length = static_cast<float>(length);
+    path.lookedAt = static_cast<std::uint32_t>(memory.lookedAt.size());
     return path;
 }
 

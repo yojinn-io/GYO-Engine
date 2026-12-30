@@ -1,0 +1,7 @@
+{
+  "version": 1,
+  "shader": "object_fps_pvp.shader.black_hole_sky",
+  "parameters": { "brightness": 1000, "yaw": 104, "haze_height": 6 },
+  "textures": [ { "image": "object_fps_pvp.sky.kiriyu_black_hole.picture", "filter": "linear", "format": "rgba8_unorm" } ],
+  "depth_write": false
+}

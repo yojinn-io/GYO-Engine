@@ -149,6 +149,18 @@ TEST_CASE("world: use: its end: HP no more than the most; HP before a beat of th
         CHECK_MESSAGE(match.Hp() == 100'000U, "[pvp-use-full]");
     }
     {
+        // More than the most (it can come to be less than one has): the HP it would give takes none of it away.
+        UseMatch match;
+        match.SetHp(105'000);
+        match.Give(kBleeding, match.Now());
+        const PW::ItemUse use = match.Begin(match.bandage);
+        match.RunTo(use.endTick - 1);
+        const std::uint32_t before = match.Hp();
+        REQUIRE_MESSAGE(before > 100'000U, "the premise: it still has more");
+        match.Run(1);
+        CHECK_MESSAGE((match.Hp() == before && match.On().empty()), "[pvp-use-full] more than the most stays");
+    }
+    {
         // 20 left, 30 taken in the very step 20 come back.
         UseMatch match;
         match.SetHp(20'000);

@@ -13,13 +13,13 @@
 #include "object_fps_pvp/world/Search.hpp"
 #include "object_fps_pvp/world/Sight.hpp"
 #include "object_fps_pvp/world/UseItems.hpp"
+#include "world/DropPlace.hpp"
 #include "world/GroundDerived.hpp"
 #include "world/Wielding.hpp"
 
 #include "engine/authority/Registrations.hpp"
 #include "engine/base/Assert.hpp"
 #include "engine/physics_3d/Collider.hpp"
-#include "engine/physics_3d/SpatialQuery.hpp"
 #include "engine/rollback/Registrations.hpp"
 #include "engine/world_time/TimeTypes.hpp"
 
@@ -40,31 +40,6 @@ namespace T = GYO::Engine::Transform;
 namespace WT = GYO::Engine::WorldTime;
 
 namespace {
-
-// Where an item a player drops lands (declaration 4.3.4): drop_distance before its feet along its facing, facing as it
-// does; a wall between (the walls a shot meets, from the feet raised by the body's radius), a portal's doorway (it stays on
-// the player's side) or the bounds of where the player is past there -- the arena's, or its portal room's: at its feet. Either way its height is the first face below (a wall's top or the floor plane), looked for from
-// that raised height down to the kill height; none: its feet's. (A player in the air drops onto what is below it.)
-Base::Result<OnGround, P::Physics3dError> DropPlace(const Walls& walls, const GameRules& rules, const CharacterKindId kind, const PlayerBody& body) {
-    const float radius = KindOf(rules, kind).bodySize.radius;
-    const float distance = rules.tables.groundItems.dropDistance;
-    const Math::Vec3 ahead = sim::ViewDirection(body.yaw, 0.0F);
-    const Math::Vec3 raised = body.feet + Math::Vec3{0.0F, radius, 0.0F};
-    Math::Vec3 at = body.feet + ahead * distance;
-    const Math::Ray way{raised, ahead};
-    const PortalPair* in = rules.portalRooms.At(body.feet);
-    const bool outside = in != nullptr ? !in->room.Holds(at) : at.x < 0.0F || at.x > rules.arena.width || at.z < 0.0F || at.z > rules.arena.depth;
-    bool blocked = outside || rules.portalRooms.Ahead(way, distance).has_value();
-    if (!blocked) {
-        auto wall = P::CastRay(walls, way, distance);
-        if (!wall) return Base::Err(std::move(wall).error());
-        blocked = wall->has_value();
-    }
-    if (blocked) at = body.feet;
-    auto floor = GroundUnder(walls, rules, Math::Vec3{at.x, body.feet.y, at.z}, radius);
-    if (!floor) return Base::Err(std::move(floor).error());
-    return OnGround{*floor, body.yaw};
-}
 
 // The players as the moves read and write them: whose each is (a request is its user's), where it stands (a drop),
 // whether it lives, when it last picked something up; what it searches and what has been revealed to it
@@ -155,7 +130,7 @@ Base::Result<WorldSays, K::KernelError> SaysOf(MoveStep& step, const CharacterKi
         says.made = *spawned;
     }
     if (std::holds_alternative<DetachItem>(effect)) {
-        auto place = DropPlace(walls, step.rules, kind, body);
+        auto place = DropPlace(walls, step.rules, body.feet, KindOf(step.rules, kind).bodySize.radius, body.yaw);
         if (!place) return Base::Err(K::KernelError(K::KernelErrorCode::SystemFailed, "object_fps_pvp: a drop's ray failed: " + place.error().message));
         says.landing = *place;
     }

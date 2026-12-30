@@ -618,6 +618,7 @@ TEST_CASE("PvP items: how an item is taken, and its picture: read as written; ea
     const auto look = ParseItemLook(item(R"("stack": 5)", R"(, "look": {"icon": "game.icon.a"})"), error);
     REQUIRE_MESSAGE(look.has_value(), error);
     CHECK_MESSAGE((*look == ItemLook{"a", ItemLook{}.color, "game.icon.a"}), "[pvp-item-icon]");
+    CHECK_FALSE_MESSAGE((*look == ItemLook{"a", ItemLook{}.color, "game.icon.b"}), "[pvp-item-icon] another picture is another look");
     CHECK_MESSAGE(ParseItemLook(item(R"("stack": 5)"), error)->icon.empty(), "[pvp-item-icon] none");
     CHECK_FALSE_MESSAGE(ParseItemLook(item(R"("stack": 5)", R"(, "look": {"icon": ""})"), error).has_value(), "[pvp-item-icon] an empty one");
 }

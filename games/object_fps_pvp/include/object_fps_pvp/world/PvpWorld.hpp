@@ -49,7 +49,8 @@
 //                                                the Match World of its own leg, or the leg to build the game on again
 //                                                (LegFollow::moveTo)
 //   Main/Update         LoadArena                every end, while the World generates: its arena's map from the asset
-//                                                store, then the walls on a worker (world/ArenaLoad.hpp; MapLoad)
+//                                                store, and the authority's surfaces, then both built on a worker
+//                                                (world/ArenaLoad.hpp; MapLoad, WalkableGround)
 //   Main/PreUpdate      FollowMatchContent       Client only: whether it plays the Match's team rule and arena with
 //                                                the same content (MatchInfo); if not, ContentMismatch (a World plays
 //                                                one team rule and one arena: another one is another World)
@@ -200,16 +201,17 @@ struct ContentMismatch final {
 // nullopt with error naming the file and what was wrong: a file that does not read or parse (an arena, a rule layer,
 // a team rule, a rule table, the weapon table or a weapon, the item table or an item, a character), a default weapon
 // not in the weapon table or with a magazine, the brains (world::LoadBrains), the monster spawns
-// (world::LoadMonsterSpawns), rules that do not compose (world::LoadRules), an item whose weapon is not in the
-// weapon table, an item of a slot kind the players' character has no slot of, two items of one id, an arena spawn
-// that leaves no room for the players' radius to the bounds, or an expedition that does not read or resolve
-// (world/Expeditions.hpp) or of another's id. Whether its map reads, and its spawns are free of its walls, is known
-// when a World reads the map (MapLoad). An arena's scene that does not read or parse (world::ParseScene) is that
-// arena's failure.
+// (world::ParseMonsterSpawn; their list, or two of one id), rules that do not compose (world::LoadRules), an item
+// whose weapon is not in the weapon table, an item of a slot kind the players' character has no slot of, two items of
+// one id, an arena spawn that leaves no room for the players' radius to the bounds, or an expedition that does not
+// read or resolve (world/Expeditions.hpp) or of another's id. Whether its map reads, and its spawns are free of its
+// walls, is known when a World reads the map (MapLoad). An arena's scene that does not read or parse
+// (world::ParseScene) is that arena's failure.
 [[nodiscard]] std::optional<GameContent> LoadGameContent(const std::string& root, std::string& error,
                                                          const std::vector<SceneKind>& kinds = SceneKinds());
 
-// What a Product playing the game needs besides its Worlds: the map's loaders (voxel_map's) in its asset store
+// What a Product playing the game needs besides its Worlds: the loaders of the maps (voxel_map's) and of the
+// surfaces baked from them (navigation's) in its asset store
 // (world_asset, with AssetOptions naming the content root and an executor). A Product's configure calls it.
 void ConfigureGame(O::ProductSetup& setup);
 

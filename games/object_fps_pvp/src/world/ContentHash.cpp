@@ -197,6 +197,25 @@ void HashValue(GYO::Kernel::Hasher& h, const MeleeAttack& v) {
     HashValue(h, v.windupSeconds);
     HashValue(h, v.recoverySeconds);
     HashValue(h, v.cooldownSeconds);
+    HashValue(h, static_cast<std::uint8_t>(v.shape));
+    HashValue(h, v.radiusMetres);
+    HashValue(h, v.widthMetres);
+    HashValue(h, v.heightMetres);
+    HashValue(h, static_cast<std::uint8_t>(v.aim));
+    HashValue(h, v.landings);
+    HashValue(h, static_cast<std::uint64_t>(v.moves.size()));
+    for (const PartMove& move : v.moves) {
+        HashValue(h, static_cast<std::uint8_t>(move.part));
+        HashValue(h, move.landing);
+        for (const float value : {move.offset.x, move.offset.y, move.offset.z, move.aboveMetres}) HashValue(h, value);
+        HashValue(h, move.dropSeconds);
+        HashValue(h, move.returnSeconds);
+    }
+    HashValue(h, static_cast<std::uint8_t>(v.exposes.has_value()));
+    if (v.exposes) {
+        HashValue(h, static_cast<std::uint8_t>(v.exposes->part));
+        HashValue(h, v.exposes->seconds);
+    }
 }
 
 void HashValue(GYO::Kernel::Hasher& h, const AnimationRules& v) {
@@ -335,6 +354,7 @@ void HashKind(K::Hasher& h, const character::CharacterDefinition& kind) {
     HashValue(h, kind.defaultWeapon);
     HashValue(h, static_cast<std::uint8_t>(kind.remainsSeconds.has_value()));
     if (kind.remainsSeconds) HashValue(h, *kind.remainsSeconds);
+    HashValue(h, kind.corpseSlots);
     HashValue(h, kind.hitShapes);
     HashValue(h, static_cast<std::uint64_t>(kind.labelShape ? *kind.labelShape + 1 : 0));
     HashValue(h, static_cast<std::uint8_t>(kind.rig != nullptr));
@@ -345,7 +365,7 @@ void HashKind(K::Hasher& h, const character::CharacterDefinition& kind) {
 
 std::uint64_t CharacterDigest(const character::CharacterTable& characters) {
     K::Hasher h;
-    HashValue(h, std::string("gyo.object_fps_pvp.characters/2"));
+    HashValue(h, std::string("gyo.object_fps_pvp.characters/4"));
     HashValue(h, characters.player);
     HashValue(h, static_cast<std::uint64_t>(characters.kinds.size()));
     for (const character::CharacterDefinition& kind : characters.kinds) HashKind(h, kind);

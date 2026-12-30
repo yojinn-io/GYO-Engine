@@ -113,7 +113,7 @@ Walked Walk(const BakedSurface& surface, const int pairs) {
         const Math::Vec3 start = points.Next();
         const Math::Vec3 goal = points.Next();
         CAPTURE(i);
-        const auto path = Nav::FindPath(surface.mesh, search, start, goal, {{0.0F, surface.source.body.maxStep}, 0});
+        const auto path = Nav::FindPath(surface.mesh, search, start, goal, {0.0F, surface.source.body.maxStep});
         REQUIRE(path.has_value());
         const bool reached = path->end == Nav::PathEnd::Goal;
         if (reached) ++walked.reached;
@@ -167,7 +167,7 @@ void CheckLines(const BakedSurface& surface) {
                 const Math::Vec3 here = surface.cells.PointOf(cell);
                 const Math::Vec3 there = surface.cells.PointOf(surface.cells.All()[static_cast<std::size_t>(other)]);
                 for (const auto& [from, to] : {std::pair{here, there}, std::pair{there, here}}) {
-                    const auto path = Nav::FindPath(surface.mesh, search, from, to, {{0.0F, kSameHeight}, 0});
+                    const auto path = Nav::FindPath(surface.mesh, search, from, to, {0.0F, kSameHeight});
                     REQUIRE(path.has_value());
                     const bool straight = path->end == Nav::PathEnd::Goal && LengthOf(*path) < 1.01 * size;
                     if (straight != joined) ++wrong;
@@ -203,8 +203,8 @@ void CheckSplit(const NavSource& source, const double side, const int across) {
     for (int i = 0; i < 400; ++i) {
         const Math::Vec3 start = points.Next();
         const Math::Vec3 goal = points.Next();
-        const auto one = Nav::FindPath(whole.mesh, search, start, goal, {{0.0F, kSameHeight}, 0});
-        const auto other = Nav::FindPath(split.mesh, search, start, goal, {{0.0F, kSameHeight}, 0});
+        const auto one = Nav::FindPath(whole.mesh, search, start, goal, {0.0F, kSameHeight});
+        const auto other = Nav::FindPath(split.mesh, search, start, goal, {0.0F, kSameHeight});
         REQUIRE(one.has_value());
         REQUIRE(other.has_value());
         CHECK(one->end == other->end);
@@ -296,7 +296,7 @@ TEST_CASE("nav bake: a path turning where three floors meet is on the highest") 
     std::sort(floors.begin(), floors.end());
     CHECK(floors == std::vector<double>{0.0, 0.25, 0.5});
     Nav::PathSearch search;
-    const auto path = Nav::FindPath(surface.mesh, search, {3.0625F, 0.5F, 4.9375F}, {4.9375F, 0.25F, 3.0625F}, {{0.0F, kSameHeight}, 0});
+    const auto path = Nav::FindPath(surface.mesh, search, {3.0625F, 0.5F, 4.9375F}, {4.9375F, 0.25F, 3.0625F}, {0.0F, kSameHeight});
     REQUIRE(path.has_value());
     REQUIRE(path->points.size() == 3);
     CHECK(Math::Length(path->points[1] - Math::Vec3{3.75F, 0.5F, 3.75F}) == 0.0F);
@@ -406,7 +406,7 @@ TEST_CASE("nav bake: takes a step of max_step and no more") {
         source.body.maxStep = maxStep;
         const BakedSurface surface = BakeSurface(source);
         Nav::PathSearch search;
-        const auto path = Nav::FindPath(surface.mesh, search, {1, 0, 2}, {3, static_cast<float>(height), 2}, {{0.0F, 0.5F}, 0});
+        const auto path = Nav::FindPath(surface.mesh, search, {1, 0, 2}, {3, static_cast<float>(height), 2}, {0.0F, 0.5F});
         REQUIRE(path.has_value());
         return path->end == Nav::PathEnd::Goal;
     };
@@ -590,8 +590,8 @@ TEST_CASE("nav tiles: random worlds in tiles have the same cells, and as many wa
         for (int i = 0; i < 50; ++i) {
             const Math::Vec3 start = points.Next();
             const Math::Vec3 goal = points.Next();
-            const auto one = Nav::FindPath(whole.mesh, search, start, goal, {{0.0F, kSameHeight}, 0});
-            const auto other = Nav::FindPath(split.mesh, search, start, goal, {{0.0F, kSameHeight}, 0});
+            const auto one = Nav::FindPath(whole.mesh, search, start, goal, {0.0F, kSameHeight});
+            const auto other = Nav::FindPath(split.mesh, search, start, goal, {0.0F, kSameHeight});
             REQUIRE(one.has_value());
             REQUIRE(other.has_value());
             CHECK(one->end == other->end);
@@ -639,7 +639,7 @@ TEST_CASE("nav tiles: a step of exactly max_step over a line, in voxels no binar
     CheckLines(surface);
     const auto reaches = [](const BakedSurface& in, const float height) {
         Nav::PathSearch search;
-        return Nav::FindPath(in.mesh, search, {1, 0, 1}, {3, height, 1}, {{0.0F, 0.05F}, 0})->end == Nav::PathEnd::Goal;
+        return Nav::FindPath(in.mesh, search, {1, 0, 1}, {3, height, 1}, {0.0F, 0.05F})->end == Nav::PathEnd::Goal;
     };
     CHECK(reaches(surface, 0.5F));
     CHECK_FALSE(reaches(BakeSurface(steps(0.6F)), 0.6F));
@@ -912,7 +912,7 @@ void CheckShipped(const std::string& map, const int baselinePairs) {
         const Math::Vec3 start = points.Next();
         const Math::Vec3 goal = points.Next();
         if (!surface.cells.Joined(start, goal)) continue;
-        const auto path = Nav::FindPath(surface.mesh, search, start, goal, {{0.0F, kSameHeight}, 0});
+        const auto path = Nav::FindPath(surface.mesh, search, start, goal, {0.0F, kSameHeight});
         REQUIRE(path.has_value());
         REQUIRE(path->end == Nav::PathEnd::Goal);
         const double shortest = BaselineLength(surface.cells, start, goal);

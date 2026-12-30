@@ -952,7 +952,7 @@ void LevelWindow::DrawProperties(const Gui::Speech& speech, const Gui::Referred&
     }
     // Every thing's change is part of one step.
     if ((edits.goesOn || !edits.made.empty()) && !std::exchange(editing_, true)) session_.level.BeginDrag();
-    for (const auto& [member, values, act] : edits.made) {
+    for (const auto& [member, values, act, payer] : edits.made) {
         for (std::size_t i = 0; i < objects.size(); ++i) {
             if (!values[i]) continue;
             Do(op::kSet, [&](Json::Writer& writer) {

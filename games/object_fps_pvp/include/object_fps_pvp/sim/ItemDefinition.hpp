@@ -74,6 +74,10 @@ struct EquipmentSlot final {
     friend bool operator==(const EquipmentSlot&, const EquipmentSlot&) = default;
 };
 
+// The most slots a file may give a holder whose slots are numbered: a scene's chest, a kind's corpse (the page shows any
+// number, turning pages: client/InventoryView.hpp).
+inline constexpr std::uint32_t kMaxNumberedSlots = 24;
+
 // An effect an item gives or cures (sim/EffectDefinition.hpp): its id, and its index in the effect table once the
 // tables are read (world::LoadGameContent; none before).
 struct NamedEffect final {
