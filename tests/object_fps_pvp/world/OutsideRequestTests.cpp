@@ -181,6 +181,11 @@ TEST_CASE("world: outside: an item taken out goes into the slot asked, onto a st
     CHECK_MESSAGE(CountIn(match.Has(player), "rifle_ammo") == 18U, "[pvp-stash-request] where a pickup puts it");
     REQUIRE(!match.TakeOut(player, Entry("pack_basic", "", 0, 0, {Entry("nail_ammo", "pack_3", 0, 6)}), player, kPocket1 + 1).refused);
     CHECK_MESSAGE(match.CountOf(match.InSlot(match.InSlot(player, kPocket1 + 1), 3)) == 6U, "[pvp-stash-request] with what is in it, where it was in it");
+    // Onto a stack of another kind, with room on it: the two change places.
+    const std::uint32_t rifle = match.CountOf(match.InSlot(pack, 1));
+    REQUIRE(rifle < 50U);
+    out = match.TakeOut(player, Entry("nail_ammo", "", 0, 7), pack, 1);
+    CHECK_MESSAGE((!out.refused && out.back == List{Entry("rifle_ammo", "pack_1", 0, rifle)} && match.CountOf(match.InSlot(pack, 1)) == 7U), "[pvp-stash-request] another kind of rounds");
 }
 
 TEST_CASE("world: outside: an item not taken out comes back as it was, and nothing on the body changed") {
@@ -340,6 +345,12 @@ TEST_CASE("world: outside: what a merchant gives goes on whole or not at all, ea
     refuses({}, ItemRefusal::BadItem);
     CHECK_MESSAGE(!match.Give(player, {Entry("nail_ammo", "", 0, 60), Entry("nail_ammo", "", 0, room - 60U)}).refused, "[pvp-give-whole] to the last nail");
     CHECK(CountIn(match.Has(player), "nail_ammo") == CountIn(full, "nail_ammo") + room);
+    // Each of the two would fit on the stack, not both.
+    REQUIRE(!match.PutAway(player, {{match.InSlot(player, kPocket1), 10}}).refused);
+    const List before = match.Has(player);
+    CHECK_MESSAGE(match.Give(player, {Entry("nail_ammo", "", 0, 6), Entry("nail_ammo", "", 0, 6)}).refused == ItemRefusal::SlotTaken, "[pvp-give-whole] the first is there already");
+    CHECK_MESSAGE(match.Has(player) == before, "[pvp-give-whole] nothing of it");
+    CHECK_MESSAGE(!match.Give(player, {Entry("nail_ammo", "", 0, 6), Entry("nail_ammo", "", 0, 4)}).refused, "[pvp-give-whole] both on it");
 }
 
 TEST_CASE("world: outside: the hand follows: the gun in hand put away, the default weapon; one put in a weapon slot is taken out as one picked up is") {
