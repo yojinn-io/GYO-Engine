@@ -1893,7 +1893,8 @@ K::SystemResult RevealUnderCover(K::Res<GameReadiness> readiness,
 }
 
 // The player's words for where the loading is (resuming: an attempt of ResumeMatch).
-std::string LoadingText(const present::UiLines& lines, const GameReadiness& readiness, const ClientView& sim, const PW::MapLoad& map, const Screen screen, const bool resuming) {
+std::string LoadingText(const present::UiLines& lines, const GameReadiness& readiness, const ClientView& sim, const PW::MapLoad& map, const Screen screen,
+                        const bool resuming) {
     if (!readiness.assets) {
         if (map.stage == PW::MapStage::Reading && map.total > 0) {
             return Tell(lines, UiLine::LoadingMap, {{"done", std::to_string(map.done)}, {"total", std::to_string(map.total)}});
