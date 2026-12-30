@@ -226,7 +226,7 @@ const R::ClearColorConfig kSky{R::ClearColorConfig::Mode::Custom, R::Color8{120,
 struct SimControls final {
     static constexpr bool kInSummary = false;
     present::StepInput pending;
-    std::optional<double> viewTick;              // the time the frame showed (ViewTime); none: the confirmed tick
+    std::optional<double> viewTick;              // the time the player saw (ViewTime); none: the confirmed tick
     std::optional<WT::Nanoseconds> lastArrival;  // when controls last came (none yet: stale)
     std::vector<WT::Nanoseconds> recent;         // the recent intervals between two arrivals, oldest first
     bool stale = true;
@@ -742,8 +742,8 @@ K::SystemResult WriteStepInput(K::Res<WT::Tick> tick, K::Res<N::NetWorldLink> li
                                K::ResMut<SimControls> state, K::ResMut<ClientItemRequests> requests) {
     if (link->clientPeer == 0 || !inputs.Contains(link->clientPeer)) return {};
     const PW::PlayerInput input = StepInputOf(*state, rules->tables.movement, requests.Get(), tick->value);
-    // The time the player saw (net F2): the other players' timeline of the frame the controls came from (a tick and
-    // its fraction in a byte), or the confirmed point before it is timed.
+    // The time the player saw (net F2): the one the others were shown at as it gave the controls (a tick and its fraction
+    // in a byte), or the confirmed point before that is timed. The Match judges its shots there (world/BodyHistory.hpp).
     N::ViewTime seen{replica->latestConfirmed.value_or(0), 0};
     if (const auto view = state.Read().viewTick; view && *view >= 0.0) {
         const double whole = std::floor(*view);
@@ -1917,26 +1917,29 @@ K::SystemResult RevealUnderCover(K::Res<GameReadiness> readiness,
 }
 
 // The player's words for where the loading is (resuming: an attempt of ResumeMatch).
-std::string LoadingText(const GameReadiness& readiness, const ClientView& sim, const PW::MapLoad& map, const Screen screen, const bool resuming) {
+std::string LoadingText(const present::UiLines& lines, const GameReadiness& readiness, const ClientView& sim, const PW::MapLoad& map, const Screen screen,
+                        const bool resuming) {
     if (!readiness.assets) {
         if (map.stage == PW::MapStage::Reading && map.total > 0) {
-            return "地図を読み込んでいます…（" + std::to_string(map.done) + "/" + std::to_string(map.total) + "）";
+            return Tell(lines, UiLine::LoadingMap, {{"done", std::to_string(map.done)}, {"total", std::to_string(map.total)}});
         }
-        if (map.stage == PW::MapStage::Building || sim.mapLoad.stage == PW::MapStage::Building) return "地図を組み立てています…";
-        return "データを読み込んでいます…";
+        if (map.stage == PW::MapStage::Building || sim.mapLoad.stage == PW::MapStage::Building) return Tell(lines, UiLine::LoadingMapBuilding);
+        return Tell(lines, UiLine::LoadingData);
     }
-    if (!readiness.warmed) return "描画の準備をしています…";
-    if (!readiness.network) return screen != Screen::MultiGame ? "準備しています…" : resuming ? "再接続中…" : "対戦に接続しています…";
-    if (!readiness.ready) return "最初の画面を描いています…";
-    if (!sim.started) return screen != Screen::MultiGame ? "準備しています…" : "ほかのプレイヤーを待っています…";
+    if (!readiness.warmed) return Tell(lines, UiLine::LoadingDrawing);
+    if (!readiness.network) {
+        return Tell(lines, screen != Screen::MultiGame ? UiLine::LoadingPreparing : resuming ? UiLine::LoadingReconnecting : UiLine::LoadingConnecting);
+    }
+    if (!readiness.ready) return Tell(lines, UiLine::LoadingFirstPicture);
+    if (!sim.started) return Tell(lines, screen != Screen::MultiGame ? UiLine::LoadingPreparing : UiLine::LoadingOthers);
     return {};
 }
 
 // The loading screen's words once the own player has set off and its cutscene is over: what comes next loading, then
 // the others waited for when the players go together (the Match lets every one go at once), else its own going.
-std::string DepartureText(const DepartureLoad& departure, const bool together) {
-    if (!departure.readyToGo) return "データを読み込んでいます…";
-    return together ? "ほかのプレイヤーを待っています…" : "出発しています…";
+std::string DepartureText(const present::UiLines& lines, const DepartureLoad& departure, const bool together) {
+    if (!departure.readyToGo) return Tell(lines, UiLine::LoadingData);
+    return Tell(lines, together ? UiLine::LoadingOthers : UiLine::LoadingDeparting);
 }
 
 // The game shows: loaded, drawn, and the match started (the loading screen gives way to it).
@@ -1995,11 +1998,11 @@ K::SystemResult ShowOutlines(K::Res<ClientSettings> settings, K::Res<DeveloperRi
 // The loading screen's words and bar as it is put.
 void ShowProgress(const double share, Ui::UiBindings& bindings) {
     bindings.Set("progress", share);
-    bindings.Set("percent", std::to_string(std::lround(share * 100.0)) + "%");
+    bindings.Set("percent", std::to_string(std::lround(share * 100.0)));
 }
 Ui::UiBindings LoadingBindings(const present::UiLines& lines, const OverlayDocument& overlay) {
     Ui::UiBindings bindings;
-    bindings.Set("loading", std::string("データを読み込んでいます…"));
+    bindings.Set("loading", Tell(lines, UiLine::LoadingData));
     ShowProgress(0.0, bindings);
     ShowGameAhead(lines, overlay.map, overlay.solo, bindings);
     return bindings;
@@ -2007,7 +2010,7 @@ Ui::UiBindings LoadingBindings(const present::UiLines& lines, const OverlayDocum
 // The pause's time left (none: its box is not shown).
 void ShowTimeLeft(const ClientView& sim, Ui::UiBindings& bindings) {
     const auto left = TimeLeft(sim);
-    const std::string text = left ? present::TimeLeftText(*left) : std::string();
+    const std::string text = left ? present::ClockText(*left) : std::string();
     const auto* shown = bindings.Find("time_left");
     if (shown != nullptr && std::get<std::string>(*shown) == text) return;
     bindings.Set("time_left", text);
@@ -2020,14 +2023,12 @@ K::SystemResult EnterLoading(K::Res<OverlayDocument> overlay, K::Res<DeparturePh
 }
 K::SystemResult EnterPaused(K::Res<OverlayDocument> overlay, K::Res<ClientView> sim, OverlayRoots roots) {
     Ui::UiBindings bindings;
-    bindings.Set("title", overlay->title);
     bindings.Set("note", overlay->note);
     bindings.Set("has_note", !overlay->note.empty());
     bindings.Set("no_note", overlay->note.empty());
     bindings.Set("solo", overlay->solo);
     ShowTimeLeft(*sim, bindings);
-    bindings.Set("resume_label", std::string("続ける"));
-    bindings.Set("evacuate_label", overlay->evacuate);
+    bindings.Set("way_out", overlay->wayOut);
     PutOverlay(roots, *overlay, "pause", std::move(bindings));
     return {};
 }
@@ -2037,11 +2038,12 @@ K::SystemResult ShowPauseTime(K::Res<ClientView> sim, K::Query<K::Write<Ui::UiBi
     return {};
 }
 // GamePage.Enter.Leaving: the leave's confirmation (canvas "leave"; its status: why the save could not be written).
-K::SystemResult EnterLeaving(K::Res<OverlayDocument> overlay, K::Res<EntryCarried> entry, K::Res<LeaveState> leave, OverlayRoots roots) {
+K::SystemResult EnterLeaving(K::Res<OverlayDocument> overlay, K::Res<EntryCarried> entry, K::Res<LeaveState> leave, K::Res<InterfaceLines> lines,
+                             OverlayRoots roots) {
     Ui::UiBindings bindings;
     // What the leave does (LeaveByMenu): the items are lost with the entry in the save, and only with it. Not by the stage: a
     // game joined again plays another until the Match answers, with the entry or, its round settled, without.
-    bindings.Set("leave_words", std::string(entry->inSave ? "持ち物は全部失います。対戦は続きます。" : "対戦は続きます。"));
+    bindings.Set("leave_words", Tell(lines->lines, entry->inSave ? UiLine::LeaveItemsLost : UiLine::LeaveGoesOn));
     bindings.Set("leave_status", leave->problem);
     PutOverlay(roots, *overlay, "leave", std::move(bindings));
     return {};
@@ -2070,9 +2072,9 @@ K::SystemResult ShowLoading(K::Res<GameReadiness> readiness, K::Res<ClientView> 
     if (!bindings) return {};
     // Settled with no picture of the game to wait on (joined again): waited here, no player of its own to come.
     const bool waiting = WaitsForTeam(*handIn, *sim);
-    const std::string text = departing ? DepartureText(*departure, rules->tables.departure.together)
+    const std::string text = departing ? DepartureText(lines->lines, *departure, rules->tables.departure.together)
                              : waiting ? TeamWaitText(lines->lines, *sim->teamWait)
-                                       : LoadingText(*readiness, *sim, *map, origin->screen, origin->resume.has_value());
+                                       : LoadingText(lines->lines, *readiness, *sim, *map, origin->screen, origin->resume.has_value());
     const double share = departing ? departure->progress : readiness->progress;
     const auto* shown = bindings->Find("loading");
     if (shown == nullptr || std::get<std::string>(*shown) != text) bindings->Set("loading", text);
@@ -2159,7 +2161,8 @@ void ShowOffers(const Merchant* merchant, const std::size_t picked, Ui::UiBindin
         list.items.push_back(std::move(item));
     }
     bindings.Set("offers", std::move(list));
-    bindings.Set("offer_pages", std::to_string(page + 1) + " / " + std::to_string(pages));
+    bindings.Set("offer_page", std::to_string(page + 1));
+    bindings.Set("offer_pages", std::to_string(pages));
     bindings.Set("many_offer_pages", pages > 1);
 }
 
@@ -2205,7 +2208,8 @@ K::SystemResult TalkActions(K::MessageReader<Ui::UiAction> actions, K::Res<Clien
 }
 
 // GamePage.Enter.Shop: the merchant's name, its offers (the first picked) and no result yet.
-K::SystemResult EnterShop(K::Res<OverlayDocument> overlay, K::Res<MerchantShop> shop, K::ResMut<MerchantVisit> visit, OverlayRoots roots) {
+K::SystemResult EnterShop(K::Res<OverlayDocument> overlay, K::Res<MerchantShop> shop, K::ResMut<MerchantVisit> visit, K::Res<InterfaceLines> lines,
+                          OverlayRoots roots) {
     visit->picked = 0;
     visit->focusedRow.reset();
     visit->result.clear();
@@ -2213,7 +2217,7 @@ K::SystemResult EnterShop(K::Res<OverlayDocument> overlay, K::Res<MerchantShop> 
     Ui::UiBindings bindings;
     bindings.Set("title", merchant != nullptr ? merchant->name : visit.Read().merchant);
     ShowOffers(merchant, 0, bindings);
-    bindings.Set("result", std::string(merchant != nullptr ? "" : "取引できるものはありません"));
+    bindings.Set("result", merchant != nullptr ? std::string() : Tell(lines->lines, UiLine::MerchantNothing));
     PutOverlay(roots, *overlay, "shop", std::move(bindings));
     return {};
 }
@@ -2632,6 +2636,8 @@ K::SystemResult InterpolateRemotes(K::Res<ClientView> sim, K::Res<WT::RealTime> 
         view.timeline = {};
     }
     view.lastFrameAt = real->elapsed;
+    view.shownBefore = view.shownAt;
+    view.shownAt = TimeShown(view.timeline, sim->latestConfirmed);
     const auto write = [&](const K::EntityId id, auto& query, const auto& value) {
         using T = typename std::remove_cvref_t<decltype(value)>::value_type;
         auto now = query.template GetMut<T>(id);
@@ -3106,8 +3112,7 @@ void BuildGame(O::WorldSetup& setup, const ClientOptions& options, const ScreenC
         // The overlay's document (the pages put their roots on kOverlay, there from the start: GamePage).
         Place(world, kOverlay, T::Transform{});
         world.SetResource(OverlayDocument{world.ResourceMut<WA::AssetRequests>()->Load<Ui::UiAsset>(A::AssetId("object_fps_pvp.ui.game")),
-                                          solo ? "一時停止" : "メニュー", solo ? here : "対戦は続いています",
-                                          solo ? SoloWayOut(origin) : "この対戦を離れる", map, solo});
+                                          solo ? here : Tell(options.content->presentation->lines, UiLine::PauseGoesOn), WayOutName(origin), map, solo});
         PlaceSettingsPage(world, kOverlay, kHudCamera, true, developerNote);
         return {};
     });
@@ -3133,7 +3138,7 @@ void BuildGame(O::WorldSetup& setup, const ClientOptions& options, const ScreenC
         step.locked = world.Resource<DeparturePhase>()->setOff || OnlyLooks(page);
         step.readyToGo = world.Resource<DepartureLoad>()->readyToGo;
         const RemoteView& remote = *world.Resource<RemoteView>();
-        exchange->AddControls(step, remote.timeline.synced ? std::optional<double>(remote.timeline.tick) : std::nullopt);
+        exchange->AddControls(step, remote.shownBefore);
         exchange->AskItemOps(TakeInventoryOps(world));
         AskWornSave(*exchange, world);
         // Single player's pause: the Solo World stops on the pause page and the settings opened from it (a Match does not wait; the loading neither:

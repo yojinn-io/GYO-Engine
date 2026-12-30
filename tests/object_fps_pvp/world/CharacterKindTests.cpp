@@ -37,14 +37,14 @@ constexpr PW::CharacterKindId kCube{0}, kPlayer{1}, kPost{2};
 constexpr PW::CharacterKindId kUnknown{200};
 
 // A low cube without a model that walks slowly, and a post that does not move.
-const std::string kCubeCharacter = R"({"version": 15,
+const std::string kCubeCharacter = R"({"version": 16,
     "body": {"height": 0.8, "radius": 0.4, "eye_height": 0.5},
     "movement": {"mode": "walk", "movement_speed": 1, "turn_degrees_per_second": 90},
     "health": {"maximum_hp": 60, "parts": [{"name": "shell", "permille": 200}, {"name": "core", "permille": 1500, "maximum_hp": 20}]},
     "equipment_slots": [{"name": "maw", "kind": "weapon"}, {"name": "belly", "kind": "pocket"}],
     "corpse_name": {"line": "character.cube.corpse_name", "text": "箱の残骸"},
     "remains_seconds": 3, "blocks": {"shell": [0.5, 0.5, 0.5], "core": [1, 0, 0]}})";
-const std::string kPostCharacter = R"({"version": 15, "body": {"height": 2, "radius": 0.3, "eye_height": 1.8},
+const std::string kPostCharacter = R"({"version": 16, "body": {"height": 2, "radius": 0.3, "eye_height": 1.8},
     "health": {"maximum_hp": 10, "parts": [{"name": "wood", "permille": 1000}]}, "remains_seconds": 0.5, "blocks": {"wood": [0, 1, 0]}})";
 const std::string kCubeHits = R"({"version": 2, "label_part": "core", "shapes": [
     {"part": "shell", "kind": "box", "offset": [0, 0.2, 0], "half": [0.4, 0.2, 0.4]},
@@ -394,6 +394,14 @@ TEST_CASE("world: kinds: the characters' digest follows every kind's values of p
     CHECK_MESSAGE(armed([](sim::MeleeAttack& a) { a.windupSeconds += 0.1; }) != slams, "[ms-digest]");
     CHECK_MESSAGE(armed([](sim::MeleeAttack& a) { a.recoverySeconds += 0.1; }) != slams, "[ms-digest]");
     CHECK_MESSAGE(armed([](sim::MeleeAttack& a) { a.cooldownSeconds += 0.1; }) != slams, "[ms-digest]");
+    const auto giving = [&](std::vector<sim::GivenEffect> gives) { return armed([&](sim::MeleeAttack& a) { a.gives = std::move(gives); }); };
+    const sim::GivenEffect bleeding{.effect = {.id = "bleeding", .effect = std::nullopt}, .seconds = 30.0};
+    const std::uint64_t gives = giving({bleeding});
+    CHECK_MESSAGE(gives != slams, "[mg-digest] whether it gives an effect");
+    CHECK_MESSAGE(giving({bleeding, {.effect = {.id = "lame", .effect = std::nullopt}, .seconds = 30.0}}) != gives, "[mg-digest] how many");
+    CHECK_MESSAGE(giving({{.effect = {.id = "lame", .effect = std::nullopt}, .seconds = 30.0}}) != gives, "[mg-digest] which");
+    CHECK_MESSAGE(giving({{.effect = bleeding.effect, .seconds = 31.0}}) != gives, "[mg-digest] how long");
+    CHECK_MESSAGE(giving({{.effect = bleeding.effect, .seconds = std::nullopt}}) != gives, "[mg-digest] until it is cured");
     const auto landing = [&](const auto& change) {
         return armed([&](sim::MeleeAttack& a) {
             a.shape = sim::AttackShape::Circle;

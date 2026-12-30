@@ -37,13 +37,13 @@ constexpr PW::CharacterKindId kBlock{1}, kTotem{2};
 
 // A block with a weak core on its front, and a taller, thinner totem of three parts: a base, a mask with HP of its own
 // whose end is the totem's, and a crown nothing hurts.
-const std::string kBlockCharacter = R"({"version": 15, "body": {"height": 1.5, "radius": 0.5, "eye_height": 1.1},
+const std::string kBlockCharacter = R"({"version": 16, "body": {"height": 1.5, "radius": 0.5, "eye_height": 1.1},
     "health": {"maximum_hp": 100, "parts": [{"name": "body", "permille": 1000}, {"name": "core", "permille": 2000, "critical": true}]},
     "remains_seconds": 1, "blocks": {"body": [0.2, 0.2, 0.3], "core": [1, 0.4, 0]}})";
 const std::string kBlockHits = R"({"version": 2, "shapes": [
     {"part": "body", "kind": "box", "offset": [0, 0.75, 0], "half": [0.5, 0.75, 0.5]},
     {"part": "core", "kind": "box", "offset": [0, 1.1, 0.5], "half": [0.15, 0.15, 0.1]}]})";
-const std::string kTotemCharacter = R"({"version": 15, "body": {"height": 2.4, "radius": 0.3, "eye_height": 1.5},
+const std::string kTotemCharacter = R"({"version": 16, "body": {"height": 2.4, "radius": 0.3, "eye_height": 1.5},
     "health": {"maximum_hp": 90, "parts": [{"name": "base", "permille": 500},
         {"name": "mask", "permille": 1500, "maximum_hp": 50, "lethal": true}, {"name": "crown", "permille": 0}]},
     "remains_seconds": 0.5, "blocks": {"base": [0, 1, 0], "mask": [1, 1, 1], "crown": [1, 1, 0]}})";
@@ -222,6 +222,42 @@ TEST_CASE("world: monsters: of two shots of one step the first kills it and the 
     CHECK_MESSAGE(first.damage == 20'000U, "[mb-same-step] what it had left");
     CHECK_MESSAGE(second.target == 0U, "[mb-same-step]");
     CHECK_MESSAGE(match.Health(block).killer == match.shooter, "[mb-same-step]");
+}
+
+TEST_CASE("world: monsters: a shot meets a monster where its shooter saw it, between two steps too, and one that died since not at all") {
+    MonsterMatch match(Rewinding(300, Furnished(Point(701, "a_block", kStand, kHalfTurn))));
+    const K::EntityId block = match.Out();
+    REQUIRE(block != 0);
+    // Four metres a step, back and forth: at one end, at the other, and in the middle at no step.
+    const auto endAt = [](const std::uint64_t tick) { return tick % 2 == 0 ? 3.0F : 7.0F; };
+    const auto run = [&](const int steps) {
+        for (int i = 0; i < steps; ++i) {
+            match.World().GetMut<PW::MonsterBody>(block)->feet = {endAt(TickOf(match.World()) + 1), 0.0F, 9.0F};
+            match.Run(1);
+        }
+    };
+    const auto strikes = [&](const float x, const double seen) {
+        match.World().GetMut<PW::MonsterBody>(block)->feet = {endAt(TickOf(match.World()) + 1), 0.0F, 9.0F};
+        return match.FireSeeing(match.shooter, {x, 0.4F, 9.0F}, seen).target == block;
+    };
+    run(20);
+    // The step to come has it at the one end; it was at the other a step before.
+    std::uint64_t step = TickOf(match.World()) + 1;
+    CHECK_MESSAGE(strikes(endAt(step - 5), static_cast<double>(step - 5)), "[pvp-lag-monster]");
+    run(14);
+    step = TickOf(match.World()) + 1;
+    CHECK_FALSE_MESSAGE(strikes(endAt(step), static_cast<double>(step - 5)), "[pvp-lag-monster] not where it is");
+    run(14);
+    step = TickOf(match.World()) + 1;
+    CHECK_MESSAGE(strikes(5.0F, static_cast<double>(step) - 4.5), "[pvp-lag-between]");
+    run(14);
+    // Dead, it is struck by nothing, though its shooter saw it alive.
+    match.World().GetMut<PW::MonsterHealth>(block)->hp = 1;
+    step = TickOf(match.World()) + 1;
+    REQUIRE(strikes(endAt(step - 5), static_cast<double>(step - 5)));
+    REQUIRE_FALSE(match.Health(block).Alive());
+    run(14);
+    CHECK_FALSE_MESSAGE(strikes(endAt(step - 1), static_cast<double>(step - 1)), "[pvp-lag-monster] dead since");
 }
 
 TEST_CASE("world: monsters: two Clients, and a third that comes in the middle, see each monster as the Match has it") {

@@ -3,6 +3,7 @@
 #include "data/JsonFields.hpp"
 #include "object_fps_pvp/sim/CombatRules.hpp"
 #include "object_fps_pvp/sim/GroundDirection.hpp"
+#include "sim/GivesField.hpp"
 
 #include "engine/base/Assert.hpp"
 #include "engine/math/scalar/Angle.hpp"
@@ -93,9 +94,24 @@ Exposure ReadExposure(const Json::Value& value, const MeleeAttack& attack, const
     return exposure;
 }
 
+// The effects it gives, read as an item's are; the members beside them are read here.
+struct GivesFields final {
+    GivesList gives;
+};
+std::vector<GivenEffect> ReadGives(const Json::ObjectView& attack) {
+    static const auto fields = [] {
+        data::FieldTable<GivesFields, data::NoTables> table;
+        AddGives(table, &GivesFields::gives);
+        table.Others(&data::AnyOther);
+        return table;
+    }();
+    return GivenOf(fields.Read(attack, {}, "an attack").gives);
+}
+
 // The members each shape takes: every one's, and its own.
 void OnlyMembersOf(const AttackShape shape, const Json::ObjectView& json) {
-    std::vector<std::string_view> members{"name", "damage", "shape", "reach_metres", "windup_seconds", "recovery_seconds", "cooldown_seconds", "exposes"};
+    std::vector<std::string_view> members{"name", "damage", "shape", "reach_metres", "windup_seconds", "recovery_seconds", "cooldown_seconds", "exposes",
+                                          "gives"};
     if (shape == AttackShape::Arc) {
         members.push_back("arc_degrees");
     } else {
@@ -128,6 +144,7 @@ MeleeAttack ReadAttack(const Json::Value& value, const BodyParts& parts) {
         attack.cooldownSeconds = data::PositiveSeconds(data::Member(json, "cooldown_seconds"), "cooldown_seconds");
         if (attack.shape != AttackShape::Arc) ReadLandings(json, parts, attack);
         if (data::HasMember(json, "exposes")) attack.exposes = ReadExposure(data::Member(json, "exposes"), attack, parts);
+        attack.gives = ReadGives(json);
     } catch (const std::exception& exception) {
         throw std::runtime_error("attack '" + attack.name + "': " + exception.what());
     }
