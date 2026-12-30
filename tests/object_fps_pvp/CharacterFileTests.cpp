@@ -132,6 +132,11 @@ TEST_CASE("PvP characters: what a character file of the players' kind and of ano
         CHECK_MESSAGE(left->corpseSlots == slots, "[ml-corpse-slots]");
         CHECK_MESSAGE((left->corpseName == ItemLine{"character.beast.corpse_name", "獣の死体"}), "[ml-corpse-name]");
     }
+    CHECK_MESSAGE(!blocks->shownName.has_value(), "[boss-bar-name] a bar over the head says no name");
+    const std::string kName = R"({"line": "character.beast.name", "text": "獣"})";
+    const auto named = C::ParseCharacter(FileOf(kBlocks, {{"health_bar", R"("screen")"}, {"name", kName}}), false, error);
+    REQUIRE_MESSAGE(named.has_value(), error);
+    CHECK_MESSAGE((named->shownName == ItemLine{"character.beast.name", "獣"}), "[boss-bar-name]");
     CHECK(blocks->blocks.size() == 1);
     CHECK(blocks->equipmentSlots.empty());
     CHECK(blocks->defaultWeapon.empty());
@@ -172,6 +177,9 @@ TEST_CASE("PvP characters: what a character file of the players' kind and of ano
         // Its hand is the players' weapon; what a kind's own attacks may not say is sim::ParseAttacks'.
         {true, {{"attacks", kAttacks}}, "attacks of the players' character"},
         {true, {{"sounds", "{}"}}, "sounds of the players' character"},
+        // A bar on the screen says whose it is.
+        {false, {{"health_bar", R"("screen")"}}, "missing member name"},
+        {false, {{"name", R"({"line": "character.beast.name"})"}}, "missing member text in name"},
         {false, {{"attacks", "[]"}}, "attacks does not have 1 to 255 attacks"},
         // A part an attack names is one of this character's.
         {false, {{"attacks", R"([{"name": "slam", "damage": 25, "reach_metres": 1, "arc_degrees": 60, "windup_seconds": 0.8, "recovery_seconds": 0.6,

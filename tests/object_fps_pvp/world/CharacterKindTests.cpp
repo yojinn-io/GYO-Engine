@@ -327,7 +327,7 @@ TEST_CASE("world: kinds: a default weapon of any kind is one of the weapon table
     refused("post", kPostCharacter, "no_such/weapon.json", "is not in weapons/weapons.json");
 }
 
-TEST_CASE("world: kinds: the line of a corpse's name has one text in the whole content, whichever file says it") {
+TEST_CASE("world: kinds: the line of a name has one text in the whole content, whichever file says it") {
     const auto load = [](const std::string& line, const std::string& text) {
         const ContentFolder folder;
         WriteKinds(folder);
@@ -338,6 +338,16 @@ TEST_CASE("world: kinds: the line of a corpse's name has one text in the whole c
         std::string error;
         return PW::LoadGameContent(folder.root.string(), error) ? std::string() : error;
     };
+    {
+        // Its own name's line, which the player's corpse has.
+        const ContentFolder folder;
+        WriteKinds(folder);
+        std::string post = kPostCharacter;
+        folder.Kind("post", post.insert(post.find("\"remains_seconds\""), R"("name": {"line": "character.player.corpse_name", "text": "柱"}, )"), kPostHits);
+        std::string error;
+        CHECK_FALSE_MESSAGE(PW::LoadGameContent(folder.root.string(), error).has_value(), "[boss-name-line]");
+        CHECK_MESSAGE(error.find("characters/post/character.json: the line 'character.player.corpse_name' has another text") != std::string::npos, "[boss-name-line] " << error);
+    }
     CHECK_MESSAGE(load("character.player.corpse_name", "死体").empty(), "[ml-corpse-name-line] the same text");
     // The player's file is read after the cube's, an item's after both.
     CHECK_MESSAGE(load("character.player.corpse_name", "残骸").find("characters/player/character.json: the line 'character.player.corpse_name' has another text") != std::string::npos,
@@ -346,7 +356,7 @@ TEST_CASE("world: kinds: the line of a corpse's name has one text in the whole c
                   "[ml-corpse-name-line] an item's");
 }
 
-TEST_CASE("world: kinds: the characters' digest follows every kind's values of play, not the colors of its blocks, its corpse's name or its sounds") {
+TEST_CASE("world: kinds: the characters' digest follows every kind's values of play, not the colors of its blocks, its names or its sounds") {
     const C::CharacterTable& kinds = ThreeKinds()->characters;
     const std::uint64_t base = PW::CharacterDigest(kinds);
     CHECK(base != ShippedContent()->characterDigest);
@@ -421,6 +431,7 @@ TEST_CASE("world: kinds: the characters' digest follows every kind's values of p
     CHECK_MESSAGE(cube([&](auto& k) { k.rig = kinds.Player().rig; }) != base, "[mb-digest-kind] whether it has a model");
     CHECK_MESSAGE(cube([](auto& k) { k.blocks.front().x += 0.1F; }) == base, "[mb-digest-colors] the picture's alone");
     CHECK_MESSAGE(cube([](auto& k) { k.corpseName->text = "x"; }) == base, "[ml-digest-corpse-name] the picture's alone");
+    CHECK_MESSAGE(cube([](auto& k) { k.shownName = sim::ItemLine{"character.cube.name", "x"}; }) == base, "[boss-digest-name] the picture's alone");
     const ContentFolder folder;
     WriteKinds(folder);
     std::string sounding = kCubeCharacter;

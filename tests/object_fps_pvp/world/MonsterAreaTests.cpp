@@ -62,7 +62,7 @@ const PW::GameContent& Kinds() {
         const ContentFolder folder;
         folder.Kind("solid", TrunkText(kSolid), kTrunkHits);
         folder.Kind("open", TrunkText(""), kTrunkHits);
-        folder.Kind("screen", TrunkText(R"(, "health_bar": "screen")"), kTrunkHits);
+        folder.Kind("screen", TrunkText(R"(, "health_bar": "screen", "name": {"line": "character.screen.name", "text": "幹"})"), kTrunkHits);
         folder.Write("characters/characters.json", R"({"version": 1, "player": "player", "characters": ["player", "solid", "open", "screen"]})");
         folder.Write("brains/deals.json", kDeals);
         folder.Write("brains/watches.json", kWatches);

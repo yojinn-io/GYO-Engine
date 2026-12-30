@@ -1,11 +1,9 @@
 // When a monster's attack is marked on the ground and when it sounds, step by step, without a World (client/MonsterMarks.hpp,
-// client/MonsterSounds.hpp; pvp-boss declaration 10.2: A1, A6); and what the Client's files leave out of it. That it is
-// drawn and heard is ClientTests.cpp's.
+// client/MonsterSounds.hpp; pvp-boss declaration 10.2: A1, A6). That it is drawn and heard is ClientTests.cpp's.
 #include <doctest/doctest.h>
 
 #include "client/MonsterMarks.hpp"
 #include "client/MonsterSounds.hpp"
-#include "object_fps_pvp/client/MonsterContent.hpp"
 
 #include <cstdint>
 #include <optional>
@@ -101,26 +99,4 @@ TEST_CASE("client: monster sounds: each moment is told once, however the steps c
     // Dead: no strike from that step on, and the fall once; not of one first seen dead.
     CHECK_MESSAGE(watch({idle, At(kSince), At(kStrike + 1, 0, kStrike), At(kStrike + 9, 0, kStrike)}) == (Moments{MonsterMoment::Begins, MonsterMoment::Falls}), "[boss-sound-dead]");
     CHECK_MESSAGE(watch({At(kStrike + 1, 0, kStrike), At(kStrike + 9, 0, kStrike)}).empty(), "[boss-sound-dead] first seen dead");
-}
-
-TEST_CASE("client: monster content: sounds of an attack its character has not, and a bar without a name, are told") {
-    C::CharacterTable characters;
-    characters.kinds = {C::CharacterDefinition{}, Kind()};
-    characters.kinds[0].name = "player";
-    PC::PresentationContent presentation;
-    CHECK_MESSAGE(PC::MonsterSoundProblems(characters, presentation).empty(), "[boss-sound-names] none read");
-    presentation.monsterCues["stone"].attacks["drop"];
-    CHECK_MESSAGE(PC::MonsterSoundProblems(characters, presentation).empty(), "[boss-sound-names]");
-    presentation.monsterCues["stone"].attacks["dorp"];
-    const std::vector<std::string> problems = PC::MonsterSoundProblems(characters, presentation);
-    REQUIRE_MESSAGE(problems.size() == 1U, "[boss-sound-names]");
-    CHECK_MESSAGE(problems[0].find("characters/stone/character.json has the sounds of the attack dorp") == 0U, "[boss-sound-names] " << problems[0]);
-    present::UiLines lines;
-    CHECK_MESSAGE(PC::LeftOutMonsterLines(characters, lines).empty(), "[boss-bar-name] over its head it has none");
-    characters.kinds[1].healthBar = C::HealthBar::Screen;
-    const std::vector<std::string> left = PC::LeftOutMonsterLines(characters, lines);
-    REQUIRE_MESSAGE(left.size() == 1U, "[boss-bar-name]");
-    CHECK_MESSAGE(left[0].find("stone") != std::string::npos, "[boss-bar-name] " << left[0]);
-    lines.monsters["stone"] = "Stone";
-    CHECK_MESSAGE(PC::LeftOutMonsterLines(characters, lines).empty(), "[boss-bar-name] written");
 }

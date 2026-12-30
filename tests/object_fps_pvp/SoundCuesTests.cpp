@@ -236,8 +236,10 @@ TEST_CASE("PvP sound settings: a character's file says what its monsters sound l
     std::string error;
     const auto settings = ParseSoundSettings(R"({"version": 7, "groups": {"effects": 1}})", error);
     REQUIRE_MESSAGE(settings, error);
-    // (Its other members are not this reader's.)
-    const auto text = [](const std::string& sounds) { return R"({"version": 1, "attacks": [], "sounds": {)" + sounds + "}}"; };
+    // (Of its other members this reader takes its attacks' names, and whether they expose.)
+    const auto text = [](const std::string& sounds) {
+        return R"({"version": 1, "attacks": [{"name": "slam", "exposes": {}}, {"name": "kick"}], "sounds": {)" + sounds + "}}";
+    };
     const std::string cue = R"({"clip": "a.clip", "volume": 2, "maximum_distance": 45, "group": "effects"})";
     const std::string whole = text(R"("attacks": {"slam": {"begins": )" + cue + R"(, "covers": )" + cue + R"(}, "kick": {"strikes": )" + cue + R"(}}, "falls": )" + cue);
     const auto read = ParseMonsterCues(whole, *settings, error);
@@ -257,7 +259,7 @@ TEST_CASE("PvP sound settings: a character's file says what its monsters sound l
     const auto silent = ParseMonsterCues(whole, SoundSettings{}, error);
     REQUIRE_MESSAGE(silent, error);
     CHECK_MESSAGE((!silent->falls && !silent->attacks.at("slam").begins), "[boss-sound-read] no groups");
-    for (const std::string& wrong : {R"("fall": )" + cue, R"("attacks": {"bite": {"begin": )" + cue + "}}",
+    for (const std::string& wrong : {R"("fall": )" + cue, R"("attacks": {"slam": {"begin": )" + cue + "}}",
                                      std::string(R"("falls": {"clip": "", "volume": 1, "group": "effects"})"),
                                      std::string(R"("falls": {"clip": "a", "volume": 9, "group": "effects"})"),
                                      std::string(R"("falls": {"clip": "a", "volume": 1, "group": "music"})"),
@@ -266,6 +268,13 @@ TEST_CASE("PvP sound settings: a character's file says what its monsters sound l
         CHECK_FALSE_MESSAGE(ParseMonsterCues(text(wrong), *settings, error), "[boss-sound-refused]");
         CHECK_MESSAGE(!error.empty(), "[boss-sound-refused]");
     }
+    // Which one is said; what could never sound is refused.
+    const auto refused = [&](const std::string& character) { return ParseMonsterCues(character, *settings, error) ? std::string() : error; };
+    CHECK_MESSAGE(refused(text(R"("attacks": {"slam": {"strikes": {"clip": "a", "volume": 9, "group": "effects"}}})")) == "sounds.attacks.slam.strikes: volumes are in [0, 4]",
+                  "[boss-sound-which]");
+    CHECK_MESSAGE(refused(text(R"("attacks": {"salm": {"begins": )" + cue + "}}")) == "sounds.attacks.salm is of no attack the character has", "[boss-sound-names]");
+    CHECK_MESSAGE(refused(R"({"sounds": {"attacks": {"slam": {}}}})") == "sounds.attacks.slam is of no attack the character has", "[boss-sound-names] it has none");
+    CHECK_MESSAGE(refused(text(R"("attacks": {"kick": {"covers": )" + cue + "}}")) == "sounds.attacks.kick.covers is of an attack that exposes nothing", "[boss-sound-names]");
 }
 
 TEST_CASE("PvP spatial gains pan by bearing with constant power and fall off with distance") {

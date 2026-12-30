@@ -99,7 +99,8 @@ struct MonsterCues final {
 };
 // Reads the sounds of a character.json's text (none written: nothing sounds); its other members are character::ParseCharacter's.
 // { "attacks": { "<name>": { "begins", "strikes", "covers" } }, "falls" }, each left out or a cue as sfx.json's. nullopt with
-// error: a member unknown, or a cue sfx.json could not have. Settings without groups: the cues are read, and none is kept.
+// error: a member unknown, a cue sfx.json could not have, sounds of an attack the character has not, or a covers of one that
+// exposes nothing (each would never sound). Settings without groups: the cues are read, and none is kept.
 [[nodiscard]] std::optional<MonsterCues> ParseMonsterCues(const std::string& text, const SoundSettings& settings, std::string& error);
 
 // LocalShot and RemoteShot: their sound is the shooter's weapon's.

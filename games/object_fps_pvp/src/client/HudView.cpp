@@ -171,7 +171,7 @@ void SetWeapons(Ui::UiBindings& bindings, const InventorySnapshot& inventory, co
 // The health of the monsters the own player is in the area of, of the kinds whose bar is the screen's (character::HealthBar),
 // one over another by their ids.
 using LivingMonsters = K::Query<K::Read<PW::CharacterKindId>, K::Read<PW::MonsterHealth>>;
-Ui::UiList MonsterBars(const RemoteView& remote, const LivingMonsters& monsters, const PW::GameRules& rules, const present::UiLines& lines) {
+Ui::UiList MonsterBars(const RemoteView& remote, const LivingMonsters& monsters, const PW::GameRules& rules) {
     Ui::UiList rows;
     for (const K::EntityId id : remote.here) {
         const PW::MonsterHealth* health = monsters.Get<PW::MonsterHealth>(id);
@@ -179,7 +179,7 @@ Ui::UiList MonsterBars(const RemoteView& remote, const LivingMonsters& monsters,
         const character::CharacterDefinition& kind = PW::KindOf(rules, *monsters.Get<PW::CharacterKindId>(id));
         if (kind.healthBar != character::HealthBar::Screen) continue;
         Ui::UiListItem row;
-        row.fields["name"] = present::MonsterLabel(lines, kind.name).value_or(std::string());
+        row.fields["name"] = kind.shownName ? kind.shownName->text : std::string();
         row.fields["share"] = static_cast<double>(present::HealthFraction(health->hp, kind.stats.maximumHp));
         rows.items.push_back(std::move(row));
     }
@@ -314,7 +314,7 @@ K::SystemResult FillHud(K::Res<HudShown> shown, K::Res<ClientView> sim, K::Res<C
     const HeldView* held = helds.Get<HeldView>(sim->ownPlayer);
     if (show.card && own != nullptr) SetCard(bindings, *card, held, *own, *sim, lines->lines, settings.weapons);
     if (show.weapons && settings.weapons) SetWeapons(bindings, inventory->inventory, held, *sim, *rules, *settings.weapons);
-    if (show.names) bindings.Set("monsters", MonsterBars(*remote, monsters, *rules, lines->lines));
+    if (show.names) bindings.Set("monsters", MonsterBars(*remote, monsters, *rules));
     if (!(root.Read().values == bindings.values)) root.Get() = std::move(bindings);
     return {};
 }

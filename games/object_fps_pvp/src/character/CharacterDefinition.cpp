@@ -89,16 +89,18 @@ T Taken(std::optional<T> read, const std::string& error) {
     return std::move(*read);
 }
 
-// character.json's corpse_name, read as an item's name is; the members beside it are their own readers'.
-struct CorpseFields final {
-    std::optional<sim::ItemLine> name;
+// character.json's names, each read as an item's is; the members beside them are their own readers'.
+struct NameFields final {
+    std::optional<sim::ItemLine> own, corpse;
 };
-std::optional<sim::ItemLine> ReadCorpseName(const Json::ObjectView& character) {
-    static const auto kFields = data::FieldTable<CorpseFields, data::NoTables>()
-                                    .Line("corpse_name", &CorpseFields::name, {"死体の名前", "Corpse name"},
+NameFields ReadNames(const Json::ObjectView& character) {
+    static const auto kFields = data::FieldTable<NameFields, data::NoTables>()
+                                    .Line("name", &NameFields::own, {"名前", "Name"},
+                                          {.line = "character.{id}.name", .maxBytes = sim::kMaxItemNameBytes, .lineMaxBytes = sim::kMaxLineBytes})
+                                    .Line("corpse_name", &NameFields::corpse, {"死体の名前", "Corpse name"},
                                           {.line = "character.{id}.corpse_name", .maxBytes = sim::kMaxItemNameBytes, .lineMaxBytes = sim::kMaxLineBytes})
                                     .Others(&data::AnyOther);
-    return kFields.Read(character, {}, "the character").name;
+    return kFields.Read(character, {}, "the character");
 }
 
 // Whether the file names a model: every one of the members of a model, or none.
@@ -229,7 +231,7 @@ std::optional<CharacterDefinition> ParseCharacter(const std::string_view text, c
         // A member left out has a meaning (it does not move, does not crouch, has no slots): a misspelt one is refused.
         data::OnlyMembers(json, {"version", "model_asset_id", "animation_profile_asset_id", "bone_masks_asset_id", "animation_binding", "body", "movement",
                                  "default_weapon", "equipment_slots", "health", "blocks", "remains_seconds", "corpse_slots", "corpse_name", "attacks",
-                                 "solid_part", "health_bar", "sounds"}, "the character");
+                                 "solid_part", "health_bar", "name", "sounds"}, "the character");
         CharacterDefinition kind;
         kind.bodySize = Taken(sim::ParseBodySize(text, error), error);
         if (player || data::HasMember(json, "movement")) kind.movementAbility = Taken(sim::ParseMovementAbility(text, player, error), error);
@@ -265,7 +267,9 @@ std::optional<CharacterDefinition> ParseCharacter(const std::string_view text, c
                 throw std::runtime_error("corpse_slots is not 1 to " + std::to_string(sim::kMaxNumberedSlots));
             }
         }
-        kind.corpseName = ReadCorpseName(json);
+        NameFields names = ReadNames(json);
+        kind.shownName = std::move(names.own);
+        kind.corpseName = std::move(names.corpse);
         // A corpse that can be searched is searched under its name.
         if (!kind.corpseName && (kind.corpseSlots != 0 || !kind.equipmentSlots.empty())) {
             throw data::FieldRefused("corpse_name", "missing member corpse_name");
@@ -275,6 +279,8 @@ std::optional<CharacterDefinition> ParseCharacter(const std::string_view text, c
             if (player) throw std::runtime_error("health_bar of the players' character: it is a monster's");
             kind.healthBar = ReadHealthBar(json);
         }
+        // A bar on the screen says whose it is.
+        if (kind.healthBar == HealthBar::Screen && !kind.shownName) throw data::FieldRefused("name", "missing member name");
         // What it sounds like is the picture's alone (present::ParseMonsterCues reads it).
         if (player && data::HasMember(json, "sounds")) throw std::runtime_error("sounds of the players' character: they are a monster's");
         return kind;
@@ -286,6 +292,13 @@ std::optional<CharacterDefinition> ParseCharacter(const std::string_view text, c
     auto kind = ParseCharacter(text, player, refusal);
     error = std::move(refusal.detail);
     return kind;
+}
+
+std::optional<data::Refusal> AddLines(sim::LineTexts& lines, const CharacterDefinition& kind) {
+    if (kind.shownName) {
+        if (auto wrong = lines.Add(kind.shownName->line, kind.shownName->text, "name")) return wrong;
+    }
+    return kind.corpseName ? lines.Add(kind.corpseName->line, kind.corpseName->text, "corpse_name") : std::nullopt;
 }
 
 const HitShapeDefinition* SolidShape(const CharacterDefinition& kind) noexcept {

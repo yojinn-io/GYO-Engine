@@ -30,6 +30,7 @@
   "remains_seconds": 6,
   "solid_part": "body",
   "health_bar": "screen",
+  "name": { "line": "character.inn_keeper.name", "text": "帳場の大男" },
   "sounds": {
     "attacks": {
       "slam_left": {
