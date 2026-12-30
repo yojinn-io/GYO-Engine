@@ -7,6 +7,8 @@
   python3 asset_number_audit.py check NEW_ROOT [FILE]   the reworked files against the present ones; exit 1 on a fault
   python3 asset_number_audit.py apart ROOT              any folder: no clip in a model, no mesh in a clip, no texture inside
   python3 asset_number_audit.py prove                   files mixed on purpose are found by it
+  python3 asset_number_audit.py monster NEW_ROOT NAME HEIGHT --old ROOT   a monster made real size, against its source
+  python3 asset_number_audit.py hold NEW_ROOT FOLDER [--old CLIPS]   one set of the player's motions (rifle, pistol): its weapon_r
   python3 asset_number_audit.py reader                  the reading proposed (fronts come out as +Z) against the present one
 
 NEW_ROOT holds the reworked files under the same relative paths as assets/object_fps_pvp. --old ROOT: compare with
@@ -47,10 +49,34 @@ TOOL = None
 def load(path, *what):
     return json.loads(subprocess.run([TOOL, path, *what], capture_output=True, check=True).stdout)
 
+def texts(data):
+    """The strings of a binary FBX file, the raw blocks too. Its arrays are numbers, often compressed: their bytes can
+    look like a path."""
+    at, wide = 27, int.from_bytes(data[23:27], "little") >= 7500
+    head, size = (25, 8) if wide else (13, 4)
+    whole = lambda i, n: int.from_bytes(data[i:i + n], "little")
+    ends = [len(data)]
+    while at + head <= len(data):
+        while ends and at >= ends[-1]: ends.pop()
+        end, count, name = whole(at, size), whole(at + size, size), data[at + head - 1]
+        if end == 0:
+            at += head
+            if len(ends) < 2: return  # the end of the top level: what follows is a fixed footer
+            continue
+        at += head + name
+        for _ in range(count):
+            kind = chr(data[at]); at += 1
+            if kind in "SR": n = whole(at, 4); yield data[at + 4:at + 4 + n]; at += 4 + n
+            elif kind in "fdlib": at += 12 + whole(at + 8, 4)
+            elif kind in "CBYIFDL": at += {"C": 1, "B": 1, "Y": 2, "I": 4, "F": 4, "D": 8, "L": 8}[kind]
+            else: raise ValueError(f"an FBX property of kind {kind!r}")
+        ends.append(end)
+
 def strings_left(path):
-    """Paths of somebody's machine in the file's bytes (compressed arrays are numbers, not text)."""
+    """Paths of somebody's machine in the file."""
     data = open(path, "rb").read()
-    found = re.findall(rb"(?:/Users/|/home/|/private/|[A-Z]:[\\/](?=[A-Za-z_]{3}))[ -~]{3,90}", data)
+    of = texts(data) if data.startswith(b"Kaydara FBX Binary  ") else [data]
+    found = [f for t in of for f in re.findall(rb"(?:/Users/|/home/|/private/|[A-Z]:[\\/](?=[A-Za-z_]{3}))[ -~]{3,90}", t)]
     return sorted({f.decode("ascii", "replace") for f in found})
 
 # --- matrices: twelve numbers, column by column, as ufbx has them ------------------------------------------------------
@@ -270,8 +296,9 @@ def orders():
         out[os.path.relpath(f, ASSETS).replace(os.sep, "/")] = (AK_CLIPS if "patchwood_ak" in f else MARK_CLIPS, {})
     return out
 
-def judge(old_root, new_root, f, turned):
-    move, gains = orders()[f]
+def judge(old_root, new_root, f, turned, height=None):
+    """height: of a monster in metres. Its move is found from its model, and a leap's way forward may be gone."""
+    move, gains = (None, {}) if height else orders()[f]
     if f in (BOX, UAL, UAL2): return judge_baked(old_root, new_root, f, turned)
     is_clip = "/animations/" in "/" + f
     a, b = (load(os.path.join(r, f), "--keys" if is_clip else "--vertices") for r in (old_root, new_root))
@@ -279,9 +306,11 @@ def judge(old_root, new_root, f, turned):
     def limit(what, value, most, how="mm"):
         (faults if not value <= most else notes).append(f"{what}: {value:.4f} {how} (at most {most:g})")
     if move is None:
-        lo, hi = box(a); k = BODY_HEIGHT / (hi[1] - lo[1]); move = about_z(180, k, -lo[1] * k)
-        l, h = box(b)
-        limit("height from 1.8 m", abs(h[1] - l[1] - BODY_HEIGHT) * 1000, 1); limit("lowest point from 0", abs(l[1]) * 1000, 1)
+        tall, who = height or BODY_HEIGHT, f.split("/")[0]
+        lo, hi = box(load(os.path.join(old_root, who, "model", who + ".fbx")) if height else a); k = tall / (hi[1] - lo[1]); move = about_z(180, k, -lo[1] * k)
+        if not is_clip:
+            l, h = box(b)
+            limit(f"height from {tall:g} m", abs(h[1] - l[1] - tall) * 1000, 1); limit("lowest point from 0", abs(l[1]) * 1000, 1)
     # A viewmodel's part files stay as they are whichever way a file faces; everything with a front of its own turns.
     if turned and move is not SAME: move = mul(about_z(180), move)
     T = engine(move)
@@ -338,9 +367,11 @@ def judge(old_root, new_root, f, turned):
         at = by = length = 0.0; where = ""
         for c in set(ca) & set(cb):
             length = max(length, abs(ca[c]["seconds"] - cb[c]["seconds"]))
+            gone, why = leap(T, ca[c], cb[c], kept) if height and c in LEAPS else (None, None)
+            if why: (notes if gone else faults).append(why)
             for k, (F, G) in enumerate(zip(ca[c]["frames"], cb[c]["frames"])):
                 for i, j in kept:
-                    m = mul(T, F[i]); e = far(m[9:], G[j][9:])
+                    m = mul(T, F[i]); e = far([x + y for x, y in zip(m[9:], gone[k])] if gone else m[9:], G[j][9:])
                     if e > at: at, where = e, f" ({c}, frame {k}, {a['nodes'][i]['name']})"
                     by = max(by, angle(m, G[j]))
         limit("clip length", length, 1e-3, "s"); limit("every frame" + where, at * 1000, 0.1); limit("... turned", by, 0.05, "degrees")
@@ -355,6 +386,24 @@ def judge(old_root, new_root, f, turned):
         limit(f"{n} at {text(here)}", far(here, where) * 1000, 1)
         limit(f"{n}'s axes", max(math.degrees(far(front, unit(ahead))), math.degrees(far(top, unit(up)))), 0.1, "degrees")
     return faults, notes
+
+FPS = 60  # the frames of asset_audit_dump.c
+LEAPS = {"jump_attack", "mutant_jump_attack"}  # the game carries the body: what the clip itself went forward is taken out
+def leap(T, a, b, kept):
+    """How far a leap was moved back, frame by frame, and what it says: none before the feet leave the ground, all of it
+    from the landing on, evenly between; the hips end above where they began."""
+    i, j = kept[0]
+    gone = [[y - x for x, y in zip(mul(T, F[i])[9:], G[j][9:])] for F, G in zip(a["frames"], b["frames"])]
+    whole = math.hypot(gone[-1][0], gone[-1][2])
+    if whole < 0.01: return None, "still goes forward"
+    share = [math.hypot(g[0], g[2]) / whole for g in gone]
+    first = max((k for k, s in enumerate(share) if s < 1e-3), default=0); last = next(k for k, s in enumerate(share) if s > 1 - 1e-3)
+    even = max(abs(share[k] - min(1, max(0, (k - first) / max(1, last - first)))) for k in range(len(gone)))
+    hips = [G[j][9:] for G in b["frames"]]; end = math.hypot(hips[-1][0] - hips[0][0], hips[-1][2] - hips[0][2])
+    says = f"{whole:.3f} m forward taken out between {first / FPS:.2f} s and {last / FPS:.2f} s"
+    if end > 0.002: return None, says + f", but the hips end {end * 1000:.1f} mm from where they began"
+    if even * whole > 0.05 or max(abs(g[1]) for g in gone) > 1e-3: return None, says + ", but not evenly along the ground"
+    return gone, says
 
 def judge_baked(old_root, new_root, f, turned):
     """A library's clips baked onto the reworked player's skeleton: every bone where the game puts it today."""
@@ -490,6 +539,75 @@ def prove():
             print("OK " if right else "NG ", f"{name}: {found[0] if found else 'nothing'}")
     return fine
 
+def monster(old, new, who, height):
+    """A monster's model and clips against the ones it was made from, made `height` metres tall and turned to the front."""
+    of = lambda root: sorted(os.path.relpath(f, root) for f in glob.glob(os.path.join(root, who, "*", "*.fbx")))
+    files, wanted = of(new), of(old)
+    if not files: sys.exit(f"no {who} under {new}")
+    fine = set(files) <= set(wanted)
+    for f in sorted(set(files) - set(wanted)): print("NG  " + f, "    NG nobody asked for it", sep="\n")
+    files = [f for f in files if f in wanted]
+    with concurrent.futures.ProcessPoolExecutor(max_workers=4) as pool:
+        for f, (faults, notes) in zip(files, pool.map(judge, *zip(*[(old, new, f, False, height) for f in files]))):
+            print(("NG  " if faults else "OK  ") + f, *["    NG " + x for x in faults], *["       " + x for x in notes], sep="\n")
+            fine = fine and not faults
+    missing = [f for f in wanted if f not in files]
+    if missing: print("not handed in:", *missing, sep="\n    ")
+    return fine
+
+DROPPED = "Blender leaves out what never moves: export again with Bake Animation > Simplify at 0"
+def judge_hold(path, body, source):
+    """A clip that says itself where its hands hold the weapon (research/weapon-hold-spec.zh-Hant.md): its faults, its
+    weapon_r in the hand and which way the weapon points at its first frame."""
+    d, player = load(path, "--keys"), load(body)
+    n, p, w, wp = named(d), named(player), rest(d), rest(player)
+    faults = mixed(d, path)
+    if abs(d["raw"]["unit_metres"] - 1) > 1e-6: faults.append(f"unit {d['raw']['unit_metres']:g} m, not 1")
+    odd = {x["name"] for x in d["nodes"] + d["raw"]["nodes"] if max(abs(s - 1) for s in x["local"]["s"]) > 1e-4}
+    if odd: faults.append(f"scale other than 1: {sorted(odd)[:6]}")
+    if strings_left(path): faults.append(f"{len(strings_left(path))} machine paths left")
+    if "weapon_r" not in n: return faults + ["no weapon_r in the file. If Blender had it: " + DROPPED], None, None
+    if d["nodes"][n["weapon_r"]]["parent"] != n.get("hand_r"): return faults + ["weapon_r is not under hand_r"], None, None
+    lost = [c["name"] for c in d["clips"] if n["weapon_r"] not in c["tracks"]]
+    if lost: faults.append(f"weapon_r has no keys in {lost[:3]}. " + DROPPED)
+    if len(d["clips"]) != 1: return faults + [f"{len(d['clips'])} clips, not 1"], None, None
+    both = [x["name"] for x in player["nodes"] if x["name"] in n and x["parent"] >= 0 and player["nodes"][x["parent"]]["parent"] >= 0]
+    at, by = max(far(w[n[x]][9:], wp[p[x]][9:]) for x in both) * 1000, max(angle(w[n[x]], wp[p[x]]) for x in both)
+    if at > 0.1 or by > 0.05: faults.append(f"rest is not the player's: {at:.3f} mm, {by:.3f} degrees")
+    frames = d["clips"][0]["frames"]; held = [mul(inverse(F[n["hand_r"]]), F[n["weapon_r"]]) for F in frames]
+    at, by = max(far(x[9:], held[0][9:]) for x in held) * 1000, max(angle(x, held[0]) for x in held)
+    if at > 0.05 or by > 0.01: faults.append(f"weapon_r moves in the hand: {at:.3f} mm, {by:.3f} degrees")
+    if source:
+        a, old = load(source, "--keys"), Body(ASSETS); T = engine(about_z(180, old.scale, -old.floor * old.scale)); m = named(a)
+        bones = [x["name"] for x in a["nodes"] if x["kind"] == "bone"]
+        if bones != [x["name"] for x in d["nodes"] if x["kind"] == "bone"]: faults.append("other bones than the source's")
+        elif len(a["clips"][0]["frames"]) != len(frames) or a["clips"][0]["name"] != d["clips"][0]["name"]: faults.append("another length or name than the source's")
+        else:
+            worst = [(far(point(T, F[m[x]][9:]), G[n[x]][9:]) * 1000, angle(mul(T, F[m[x]]), G[n[x]])) for F, G in zip(a["clips"][0]["frames"], frames) for x in bones]
+            at, by = (max(x[k] for x in worst) for k in (0, 1))
+            if at > 0.05 or by > 0.01: faults.append(f"bones away from the source's: {at:.3f} mm, {by:.3f} degrees")
+    m = in_blender(frames[0][n["weapon_r"]]); ahead, up = [-x for x in unit(m[3:6])], unit(m[6:9])
+    return faults, held[0], (math.degrees(math.asin(max(-1, min(1, ahead[2])))), math.degrees(math.atan2(ahead[0], -ahead[1])), math.degrees(math.atan2(up[0], up[2])))
+
+def hold(new, folder, source):
+    """One set of motions, one hold: every clip under `folder` of the player's animations has the same weapon_r."""
+    here = os.path.join("characters", "player", "animations", folder)
+    files = sorted(glob.glob(os.path.join(new, here, "*.fbx")))
+    if not files: sys.exit(f"no clips under {os.path.join(new, here)}")
+    body = next((b for b in (os.path.join(r, PLAYER) for r in (new, ASSETS)) if os.path.exists(b)), None)
+    if "weapon_r" not in named(load(body)): sys.exit("the player's model has no weapon_r: put the reworked one under " + new)
+    of = lambda f: os.path.join(source, os.path.basename(f)) if source else None
+    with concurrent.futures.ProcessPoolExecutor(max_workers=4) as pool:
+        found = list(pool.map(judge_hold, files, [body] * len(files), map(of, files)))
+    first, fine = next((h for _, h, _ in found if h), None), True
+    for f, (faults, held, aims) in zip(files, found):
+        if held and (far(held[9:], first[9:]) > 5e-5 or angle(held, first) > 0.01): faults.append(f"another hold than the first clip's: {angle(held, first):.2f} degrees")
+        print(("NG  " if faults else "OK  ") + os.path.basename(f) + ("  weapon up %.1f, left %.1f, lean %.1f degrees" % aims if aims else ""), *["    NG " + x for x in faults], sep="\n")
+        fine = fine and not faults
+    missing = sorted({os.path.basename(f) for f in glob.glob(os.path.join(source, "*.fbx"))} - {os.path.basename(f) for f in files}) if source else []
+    if missing: print("not handed in:", *missing, sep="\n    ")
+    return fine
+
 def check(old, new, only, turned):
     files = [f for f in orders() if (not only or only in f) and os.path.exists(os.path.join(new, f))]
     if not files: sys.exit(f"none of the files asked for is under {new}")
@@ -507,18 +625,24 @@ def check(old, new, only, turned):
 def main():
     global TOOL
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("command", choices=["summary", "numbers", "hits", "check", "reader", "apart", "prove"])
-    p.add_argument("new", nargs="?"); p.add_argument("only", nargs="?")
+    p.add_argument("command", choices=["summary", "numbers", "hits", "check", "reader", "apart", "prove", "monster", "hold"])
+    p.add_argument("new", nargs="?"); p.add_argument("only", nargs="?"); p.add_argument("height", nargs="?", type=float)
     p.add_argument("--old", default=ASSETS); p.add_argument("--ufbx"); p.add_argument("--turned", action="store_true")
     a = p.parse_args()
     if a.ufbx: os.environ["UFBX"] = a.ufbx  # for the worker processes too
     TOOL = os.environ["GYO_ASSET_AUDIT_TOOL"] = tool(None)
-    if a.command in ("hits", "check", "apart") and not a.new: p.error("needs NEW_ROOT")
+    if a.command in ("hits", "check", "apart", "monster", "hold") and not a.new: p.error("needs NEW_ROOT")
     if a.command == "summary": summary(a.old)
     elif a.command == "numbers": numbers(a.old)
     elif a.command == "reader": return 0 if reader(a.old, a.ufbx) else 1
     elif a.command == "apart": return 0 if apart(a.new) else 1
     elif a.command == "prove": return 0 if prove() else 1
+    elif a.command == "hold":
+        if not a.only: p.error("hold NEW_ROOT FOLDER")
+        return 0 if hold(a.new, a.only, None if a.old == ASSETS else a.old) else 1
+    elif a.command == "monster":
+        if not a.height or a.old == ASSETS: p.error("monster NEW_ROOT NAME HEIGHT --old ROOT")
+        return 0 if monster(a.old, a.new, a.only, a.height) else 1
     elif a.command == "hits": return 0 if hits(a.old, a.new) else 1
     else: return 0 if check(a.old, a.new, a.only, a.turned) else 1
     return 0
