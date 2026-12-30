@@ -5194,6 +5194,8 @@ TEST_CASE("client: gateway: a listed room is joined; a lost session is opened ag
         CHECK_MESSAGE(PageBinding(setup, "room", "owner") == "false", "[pvp-room-start-owner]");
         CHECK_MESSAGE(setup.Binding("main") == "準備する", "[pvp-room-start-owner] " << setup.Binding("main"));
         CHECK_MESSAGE(MiddlesOf(setup, {"start"}).empty(), "[pvp-room-start-hidden] no such button to press");
+        CHECK_MESSAGE(FramesUntil(setup, [&] { return ListLine(setup, 1, "members", "tag") == "自分" && ListLine(setup, 2, "members", "tag") == "部屋主"; }),
+                      "[pvp-room-tags] " << ListLine(setup, 1, "members", "tag") << " / " << ListLine(setup, 2, "members", "tag"));
         setup.Press(I::KeyCode::Space);
         REQUIRE_MESSAGE(FramesUntil(setup, [&] { return Asked(gateway, "POST", "/v1/rooms/5/ready"); }), "[pvp-room-start-refused] Space readies");
         // The word on the player's last action (C: the room's number copied) stays through the reads of the room that follow.
@@ -5447,6 +5449,7 @@ TEST_CASE("client: gateway: a member's loading page comes with the room starting
     REQUIRE_MESSAGE(RunUntil(setup, [&] { return Canvas(setup) == "starting"; }), "[pvp-room-start-member-loading] " << Canvas(setup));
     CHECK_MESSAGE(RunUntil(setup, [&] { return setup.Binding("loading").find("対戦サーバーを起動しています") == 0; }),
                   "[pvp-room-start-member-loading] " << setup.Binding("loading"));
+    CHECK_MESSAGE(setup.Binding("mode").starts_with("マルチプレイ"), "[pvp-room-start-member-loading] " << setup.Binding("mode"));
     gateway.FailStart("no_match_available");
     REQUIRE_MESSAGE(RunUntil(setup, [&] { return Canvas(setup) == "room"; }), "[pvp-room-start-failed-back] " << Canvas(setup));
     CHECK_MESSAGE(RunUntil(setup, [&] { return setup.Binding("status") == "対戦を始められませんでした（対戦サーバーを用意できません）。部屋主がもう一度開始できます"; }),
@@ -5570,8 +5573,12 @@ TEST_CASE("client: gateway: reads of the room going wrong on the loading page sa
     CHECK_MESSAGE(RunUntil(setup, [&] { return setup.Binding("loading") == "Gateway: busy（再試行しています）"; }),
                   "[pvp-room-starting-read-problem] " << setup.Binding("loading"));
     CHECK(Canvas(setup) == "starting");
+    const auto now = [&setup] { return setup.Client().Resource<GYO::Engine::WorldTime::RealTime>()->elapsed; };
+    const std::int64_t wrongSince = now();
     // 30 s of the Client's time with every read gone wrong: the room's page (its way out), saying why.
     REQUIRE_MESSAGE(RunUntil(setup, [&] { return Canvas(setup) == "room"; }, 20000), "[pvp-room-starting-read-problem] " << Canvas(setup));
+    // (the page said so a frame or two after the first of them)
+    CHECK_MESSAGE(now() - wrongSince >= 29'900'000'000, "[pvp-room-starting-read-problem] given up after " << (now() - wrongSince) << " ns");
     CHECK_MESSAGE(setup.Binding("status") == "Gateway: busy", "[pvp-room-starting-read-problem] " << setup.Binding("status"));
 }
 
@@ -11125,6 +11132,10 @@ TEST_CASE("client: resume: through the entry's Gateway: a new connect from the r
             return n;
         };
         REQUIRE_MESSAGE(FramesUntil(*setup, [&] { return reads() >= 2; }, 400), "[ks-resume-retries]");
+        // The page counts every attempt, also when it was told the same as the last one.
+        setup->Load();
+        const std::string counted = setup->Binding("status");
+        CHECK_MESSAGE(FramesUntil(*setup, [&] { return setup->Binding("status") != counted; }, 1000), "[ks-resume-retries] " << counted);
         CHECK(setup->Screen().screen == PC::Screen::ResumeMatch);
         CHECK_MESSAGE(ReadBack(directory).body.match.has_value(), "[ks-resume-retries] the entry kept");
     }
