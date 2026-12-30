@@ -457,6 +457,8 @@ struct InteractionFocus final {
 // The keys the focus card says, with their names.
 inline constexpr NamedKey kInteractKey{GYO::Engine::Input::KeyCode::E, "E"};
 inline constexpr NamedKey kReloadKey{GYO::Engine::Input::KeyCode::R, "R"};
+// ... and the quick slot's, said beside it.
+inline constexpr NamedKey kQuickUseKey{GYO::Engine::Input::KeyCode::Q, "Q"};
 
 // The interface's texts (ui/lines.json) for the Frame World's Systems that say things (a Resource of the Frame World, in
 // every screen; none is written in the start screen, whose content may not be loaded yet).

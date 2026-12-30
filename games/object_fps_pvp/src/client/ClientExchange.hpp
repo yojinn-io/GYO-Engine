@@ -17,6 +17,7 @@
 #include "object_fps_pvp/world/OnOff.hpp"
 #include "object_fps_pvp/world/PvpWorld.hpp"
 #include "object_fps_pvp/world/Targets.hpp"
+#include "object_fps_pvp/world/UseItems.hpp"
 
 #include "engine/kernel/Kernel.hpp"
 #include "engine/physics_3d/Shapes.hpp"
@@ -68,6 +69,18 @@ struct HeldView final {
     friend bool operator==(const HeldView&, const HeldView&) = default;
 };
 
+// What is in the own player's quick slot, as the picture needs it (as HeldView: the Sim World asks the rules): the item, how
+// many are left (0: used up, and not taken away yet), whether its player may use it now (world::JudgeAction) and what it
+// would do.
+struct QuickView final {
+    static constexpr bool kInSummary = false;
+    std::uint32_t definition = 0;
+    std::uint32_t count = 0;
+    bool may = false;
+    PW::TakeDoes does;
+    friend bool operator==(const QuickView&, const QuickView&) = default;
+};
+
 struct PlayerSnapshot final {
     K::EntityId id = 0;
     PW::Owner owner;
@@ -79,6 +92,10 @@ struct PlayerSnapshot final {
     std::optional<PW::HitLog> hits;
     std::optional<PW::ShotRecord> shot;
     std::optional<PW::PickupRecord> pickup;
+    std::optional<PW::ItemUse> use;
+    // The own player's alone.
+    std::optional<PW::BodyEffects> effects;
+    std::optional<QuickView> quick;
     std::optional<PW::PlayerName> name;
 };
 // A door of the scene as the Sim World has it (interact-door declaration section 8: one vector per scene kind of the

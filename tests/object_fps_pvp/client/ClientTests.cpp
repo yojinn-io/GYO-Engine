@@ -12,6 +12,7 @@
 #include "client/GameEnd.hpp"
 #include "client/MonsterView.hpp"
 #include "client/OwnHurt.hpp"
+#include "client/BadEffect.hpp"
 #include "client/Pages.hpp"
 #include "client/RemoteView.hpp"
 #include "world/Corpses.hpp"
@@ -52,6 +53,7 @@
 #include "object_fps_pvp/world/RoundEnd.hpp"
 #include "object_fps_pvp/world/Scene.hpp"
 #include "object_fps_pvp/world/Targets.hpp"
+#include "object_fps_pvp/world/UseItems.hpp"
 #include "object_fps_pvp/world/WearItems.hpp"
 
 #include "gyo_test/LoopbackListener.hpp"
@@ -21480,4 +21482,353 @@ TEST_CASE("client: linked state: a door that starts open is drawn open from the 
     SetOnOff(match, door, 1);
     REQUIRE(FramesUntil(setup, [&] { return shown()->turned == 1.0F; }));
     CHECK_MESSAGE(SoundsSubmitted(*setup.client) == before + 1, "[ls-door-sound] opened: not the sound of shutting");
+}
+
+// The own effects, the quick slot, a use (pvp-effects-screen declaration, 6: J17, S1 to S3).
+namespace {
+
+enum : std::uint16_t { kBleeds, kSlowed, kSwift, kFed, kWarm, kSharp };
+
+// The shipped content with effects, bad ones and good ones; a bandage (3 s, 20 HP, cures bleeding) and a tonic (1 s, makes
+// swift); and a slot of the kind quick, which the shipped character may have already.
+std::shared_ptr<const PW::GameContent> EffectsContent() {
+    auto content = std::make_shared<PW::GameContent>(*ShippedContent());
+    const auto effect = [](const char* id, const bool good, const std::int32_t speed) {
+        return sim::EffectDefinition{.id = id, .name = {std::string("effect.") + id + ".name", id}, .good = good, .every = {}, .changes = sim::EffectChanges{speed}};
+    };
+    content->effects = {effect("bleeds", false, -1), effect("slowed", false, -200), effect("swift", true, 200),
+                        effect("fed", true, 1),      effect("warm", true, 1),       effect("sharp", true, 1)};
+    sim::ItemDefinition item = content->items[*PW::FindItem(MatchRules(*content), "nail_ammo")];
+    item.ammoCaliber.reset();
+    item.stack = 5;
+    item.slots = {"quick", "pocket", "pack"};
+    item.id = "test_bandage";
+    item.name = {"item.test_bandage.name", "test_bandage"};
+    item.take = sim::ItemTake{.seconds = 3.0, .walk = 500, .hp = 20, .gives = {}, .cures = {{"bleeds", kBleeds}}};
+    content->items.push_back(item);
+    item.id = "test_tonic";
+    item.name = {"item.test_tonic.name", "test_tonic"};
+    item.take = sim::ItemTake{.seconds = 1.0, .walk = 1000, .hp = std::nullopt, .gives = {{{"swift", kSwift}, 5.0}}, .cures = {}};
+    content->items.push_back(item);
+    std::vector<sim::EquipmentSlot>& slots = content->characters.kinds[content->characters.player].equipmentSlots;
+    if (std::ranges::none_of(slots, [](const sim::EquipmentSlot& slot) { return slot.kind == "quick"; })) slots.push_back({"quick", "quick"});
+    return content;
+}
+
+struct EffectsGame final {
+    explicit EffectsGame(const std::uint32_t delay = 0)
+        : setup(1, 4, 0, std::nullopt, {}, std::nullopt, {}, delay, {}, nullptr, EffectsContent()) {
+        setup.Shown();
+        WithinRollback(setup);
+        own = PW::OwnPlayer(setup.Sim());
+        rival = PlayerOf(Match(), 2);
+        REQUIRE((own != 0 && rival != 0));
+        setup.Frames(60);
+    }
+    K::World& Match() { return GameWorld(*setup.match); }
+    // The first of a player's stacks becomes this many of an item, in its quick slot.
+    K::EntityId PutQuick(const K::EntityId player, const std::string& id, const std::uint32_t count) {
+        K::World& match = Match();
+        const PW::GameRules& rules = *match.Resource<PW::GameRules>();
+        const std::uint32_t slot = PW::QuickSlot(rules);
+        REQUIRE(slot != 0);
+        K::EntityId stack = PW::ItemInSlot(match, player, slot);
+        for (const K::EntityId held : *match.Get<PW::HeldItems>(player)) {
+            if (stack == 0 && match.Get<PW::Stack>(held) != nullptr) stack = held;
+        }
+        REQUIRE(stack != 0);
+        match.GetMut<PW::Item>(stack)->definition = *PW::FindItem(rules, id);
+        match.GetMut<PW::Stack>(stack)->count = count;
+        match.Insert(stack, PW::ItemIn{player, slot});
+        return stack;
+    }
+    void Give(const std::uint16_t effect, const double seconds = 0.0) {
+        const std::uint64_t now = TickOf(Match());
+        PW::GiveEffect(*Match().GetMut<PW::BodyEffects>(own), *Match().Get<PW::PlayerCombat>(own), effect, now,
+                       seconds > 0.0 ? now + sim::TicksFor(seconds, static_cast<std::uint64_t>(kStep)) : 0);
+    }
+    void SetHp(const std::uint32_t hp) { Match().GetMut<PW::PlayerCombat>(own)->hp = hp; }
+    // The HUD's rows from the top, "+" a good one, "-" a bad one.
+    std::string Rows() {
+        const auto words = HudWords(setup);
+        std::string said;
+        for (int row = 0; row < 6; ++row) {
+            const std::string at = "#" + std::to_string(row);
+            if (words.contains("effect_more" + at)) said += words.at("effect_more" + at) + ";";
+            if (words.contains("effect_words" + at)) said += (words.at("effect_kind" + at) == "▲" ? "+" : "-") + words.at("effect_words" + at) + ";";
+        }
+        return said;
+    }
+    bool Says(const std::string& rows) {
+        return FramesUntil(setup, [&] { return Rows() == rows; }, 120);
+    }
+    void PressQ() {
+        setup.Press(I::KeyCode::Q);
+        setup.Next().keys.push_back(Key(I::KeyCode::Q, I::ButtonState::Released));
+    }
+    const PW::ItemUse& Shown(const K::EntityId player) { return *setup.Client().Get<PW::ItemUse>(player); }
+    // Whether the ring around the crosshair has a part of this colour.
+    bool RingHas(const std::array<float, 3>& color) {
+        const auto byte = [](const float v) { return static_cast<std::uint8_t>(std::lround(v * 255.0F)); };
+        return std::ranges::any_of(ShapeOf(setup, PC::kHoldRing), [&](const R::Vertex2D& v) {
+            return v.color.a > 0 && v.color.r == byte(color[0]) && v.color.g == byte(color[1]) && v.color.b == byte(color[2]);
+        });
+    }
+    std::uint64_t Sounds() { return SoundsSubmitted(*setup.client); }
+
+    Setup setup;
+    K::EntityId own = 0;
+    K::EntityId rival = 0;
+};
+
+} // namespace
+
+TEST_CASE("client: effects: the rows over the HP: bad ones next to it, each kind as got; a sixth is told as one more; got again it keeps its row") {
+    EffectsGame game;
+    CHECK_MESSAGE(!HudBoxes(game.setup).contains("effects_corner"), "[pvp-hud-effects] none: nothing");
+    game.Give(kSwift, 30.0);
+    game.Give(kBleeds);
+    CHECK_MESSAGE(game.Says("+swift;-bleeds;"), "[pvp-hud-effects] " << game.Rows());
+    game.Give(kFed, 30.0);
+    game.Give(kSlowed, 30.0);
+    game.Give(kWarm, 30.0);
+    CHECK_MESSAGE(game.Says("+warm;+fed;+swift;-slowed;-bleeds;"), "[pvp-hud-effects] " << game.Rows());
+    game.Give(kSwift, 60.0);
+    game.setup.Frames(10);
+    CHECK_MESSAGE(game.Rows() == "+warm;+fed;+swift;-slowed;-bleeds;", "[pvp-hud-effects-again] " << game.Rows());
+    game.Give(kSharp, 30.0);
+    CHECK_MESSAGE(game.Says("ほか 1;+warm;+fed;+swift;-slowed;-bleeds;"), "[pvp-hud-effects-more] " << game.Rows());
+    // Bleeding goes on until it is cured: no seconds.
+    const auto words = HudWords(game.setup);
+    CHECK_MESSAGE(!words.contains("effect_seconds#5"), "[pvp-hud-effects-seconds]");
+    CHECK_MESSAGE(words.contains("effect_seconds#4"), "[pvp-hud-effects-seconds]");
+    CHECK_MESSAGE((HudColored(game.setup, "effect_kind#4", "#FF8A78FF") && HudColored(game.setup, "effect_kind#5", "#FF8A78FF")), "[pvp-hud-effects] a bad one is red");
+    CHECK_MESSAGE(HudColored(game.setup, "effect_kind#3", "#86E0B4FF"), "[pvp-hud-effects] a good one is green");
+}
+
+TEST_CASE("client: effects: the seconds left run down to 1, never 0") {
+    EffectsGame game;
+    game.Give(kSlowed, 1.5);
+    std::vector<std::string> seen;
+    for (int i = 0; i < 150; ++i) {
+        game.setup.Frame();
+        const std::string now = HudWord(game.setup, "effect_seconds#0");
+        if (seen.empty() || seen.back() != now) seen.push_back(now);
+    }
+    CHECK_MESSAGE(seen.size() >= 3U, "the premise: it came and went");
+    CHECK_MESSAGE(std::ranges::count(seen, "0") == 0, "[pvp-hud-effects-seconds]");
+    CHECK_MESSAGE((std::ranges::count(seen, "2") == 1 && std::ranges::count(seen, "1") == 1), "[pvp-hud-effects-seconds]");
+    CHECK_MESSAGE(seen.back().empty(), "[pvp-hud-effects-seconds] over: gone");
+}
+
+// J17: where the design puts them, off the HP's plate, on the three shapes of window.
+TEST_CASE("client: effects: the rows and the quick slot stand where the design has them, on 16:9, 16:10 and 21:9") {
+    EffectsGame game;
+    game.Give(kBleeds);
+    game.Give(kSwift, 30.0);
+    game.PutQuick(game.own, "test_bandage", 3);
+    game.SetHp(50'000);
+    REQUIRE(FramesUntil(game.setup, [&] { return HudWord(game.setup, "quick_count") == "3" && !game.Rows().empty(); }));
+    for (const GYO::Engine::Math::Vec2 size : kWindowSizes) {
+        CAPTURE(size.x);
+        CAPTURE(size.y);
+        ResizeWindow(game.setup, size);
+        const auto boxes = HudBoxes(game.setup);
+        const auto& health = boxes.at("health_plate");
+        const float unit = health.width / 300.0F;
+        // left, bottom (off the HP's plate's), width, height: in the design's units.
+        const auto stands = [&](const std::string& id, const float left, const float bottom, const float width, const float height) {
+            CAPTURE(id);
+            REQUIRE(boxes.contains(id));
+            const auto& box = boxes.at(id);
+            CHECK_MESSAGE(SamePixel(box.x, health.x + left * unit), "[pvp-hud-effects-place]");
+            CHECK_MESSAGE(SamePixel(box.y + box.height, health.y + health.height + bottom * unit), "[pvp-hud-effects-place]");
+            CHECK_MESSAGE(SamePixel(box.width, width * unit), "[pvp-hud-effects-place]");
+            CHECK_MESSAGE(SamePixel(box.height, height * unit), "[pvp-hud-effects-place]");
+        };
+        stands("effects_plate", 0, -84, 300, 72);
+        stands("effect_row#0", 0, -120, 300, 36);
+        stands("effect_row#1", 0, -84, 300, 36);
+        stands("quick_plate", 308, 0, 76, 76);
+        stands("quick_key_box", 329, -82, 34, 30);
+        CHECK_MESSAGE((health.x >= 0.0F && health.y + health.height <= size.y), "the premise: the HP's plate is in the window");
+    }
+}
+
+TEST_CASE("client: quick slot: faint when it does nothing, white when it does, orange when it heals and the HP is low; without the key where nothing is used") {
+    setupPresentation = [](PC::PresentationContent& presentation) { presentation.itemLooks.push_back({.id = "test_bandage", .color = {1.0F, 0.0F, 0.0F}}); };
+    EffectsGame game;
+    setupPresentation = nullptr;
+    const auto look = [&] {
+        const auto* value = game.setup.Client().Get<GYO::Engine::Ui::UiBindings>(kHudRoot)->Find("quick_look");
+        const auto* text = value != nullptr ? std::get_if<std::string>(value) : nullptr;
+        return text != nullptr ? *text : std::string();
+    };
+    CHECK_MESSAGE(!HudBoxes(game.setup).contains("quick_plate"), "[pvp-hud-quick] empty: nothing");
+    const K::EntityId stack = game.PutQuick(game.own, "test_bandage", 2);
+    REQUIRE(FramesUntil(game.setup, [&] { return HudWord(game.setup, "quick_count") == "2"; }));
+    CHECK_MESSAGE(look() == "idle", "[pvp-hud-quick-look] whole, not bleeding: " << look());
+    CHECK_MESSAGE(HudWord(game.setup, "quick_key") == "Q", "[pvp-hud-quick-key]");
+    CHECK_MESSAGE(HudBoxes(game.setup).contains("quick_block"), "[pvp-hud-quick] no picture: its colour");
+    game.Give(kBleeds);
+    CHECK_MESSAGE(FramesUntil(game.setup, [&] { return look() == "useful"; }, 60), "[pvp-hud-quick-look] whole, bleeding: " << look());
+    game.SetHp(30'000);
+    CHECK_MESSAGE(FramesUntil(game.setup, [&] { return look() == "needed"; }, 60), "[pvp-hud-quick-look] low: " << look());
+    // None left, until what fills it up comes: "0", and faint.
+    game.Match().GetMut<PW::Stack>(stack)->count = 0;
+    CHECK_MESSAGE(FramesUntil(game.setup, [&] { return HudWord(game.setup, "quick_count") == "0" && look() == "idle"; }, 60), "[pvp-hud-quick-none] " << look());
+    // What gives an effect does so at any HP, and is not what a low HP asks for.
+    game.PutQuick(game.own, "test_tonic", 1);
+    CHECK_MESSAGE(FramesUntil(game.setup, [&] { return HudWord(game.setup, "quick_count") == "1" && look() == "useful"; }, 60), "[pvp-hud-quick-look] " << look());
+    // Where nothing is used: the item, faint, and no key to press.
+    game.setup.Sim().ResourceMut<PW::GameRules>()->tables.playerActions.useItems = false;
+    CHECK_MESSAGE(FramesUntil(game.setup, [&] { return look() == "idle"; }, 60), "[pvp-hud-quick-stage] " << look());
+    CHECK_MESSAGE((HudWord(game.setup, "quick_key").empty() && HudWord(game.setup, "quick_count") == "1"), "[pvp-hud-quick-stage]");
+}
+
+TEST_CASE("client: use: the ring fills in its own colour; it sounds as it begins and as it is over; given up, only the weapon does") {
+    EffectsGame game;
+    game.PutQuick(game.own, "test_bandage", 3);
+    game.SetHp(50'000);
+    REQUIRE(FramesUntil(game.setup, [&] { return HudWord(game.setup, "quick_count") == "3"; }));
+    game.setup.Frames(30);
+    const auto& ring = *game.setup.presentation->focusCard.ring;
+    std::uint64_t before = game.Sounds();
+    game.PressQ();
+    REQUIRE(FramesUntil(game.setup, [&] { return game.Shown(game.own).Using(); }, 20));
+    game.setup.Frames(60);
+    CHECK_MESSAGE(game.Sounds() == before + 1, "[pvp-use-sound] as it begins: " << game.Sounds() - before);
+    CHECK_MESSAGE(game.RingHas(ring.useColor), "[pvp-use-ring]");
+    // Over: used up, and the weapon taken out.
+    before = game.Sounds();
+    REQUIRE(FramesUntil(game.setup, [&] { return !game.Shown(game.own).Using(); }, 200));
+    game.setup.Frames(60);
+    CHECK_MESSAGE(HudWord(game.setup, "quick_count") == "2", "the premise: used, not given up");
+    CHECK_MESSAGE(game.Sounds() == before + 2, "[pvp-use-sound] over: " << game.Sounds() - before);
+    CHECK_MESSAGE(!game.RingHas(ring.useColor), "[pvp-use-ring] gone with it");
+    // Given up by Q again: the weapon taken out alone.
+    game.PressQ();
+    REQUIRE(FramesUntil(game.setup, [&] { return game.Shown(game.own).Using(); }, 20));
+    game.setup.Frames(30);
+    before = game.Sounds();
+    game.PressQ();
+    REQUIRE(FramesUntil(game.setup, [&] { return !game.Shown(game.own).Using(); }, 20));
+    game.setup.Frames(60);
+    CHECK_MESSAGE(HudWord(game.setup, "quick_count") == "2", "the premise: given up");
+    CHECK_MESSAGE(game.Sounds() == before + 1, "[pvp-use-sound-given-up] " << game.Sounds() - before);
+}
+
+TEST_CASE("client: use: while the interaction key is held the ring is the hold's") {
+    EffectsGame game;
+    game.PutQuick(game.own, "test_bandage", 3);
+    game.SetHp(50'000);
+    LookAtPack(game.setup);
+    REQUIRE_MESSAGE(FramesUntil(game.setup, [&] { return CardRows(game.setup) == kPackPrompt; }), "the premise: a hold does something: " << CardRows(game.setup));
+    const auto& ring = *game.setup.presentation->focusCard.ring;
+    game.PressQ();
+    REQUIRE(FramesUntil(game.setup, [&] { return game.RingHas(ring.useColor); }, 60));
+    ELet(game.setup, true);
+    CHECK_MESSAGE(FramesUntil(game.setup, [&] { return game.RingHas(ring.holdColor) && !game.RingHas(ring.useColor); }, 30), "[pvp-use-ring-hold]");
+    CHECK_MESSAGE(game.Shown(game.own).Using(), "the premise: the use goes on");
+    ELet(game.setup, false);
+}
+
+// The own use is ahead of what the Match confirmed, another's behind it: each is judged by the tick it is shown at.
+TEST_CASE("client: use: over a slow link the own end sounds once; another's given up just before its end does not sound as used") {
+    EffectsGame game(6);
+    game.PutQuick(game.own, "test_tonic", 3);
+    game.PutQuick(game.rival, "test_tonic", 3);
+    // Near enough to hear.
+    game.Match().GetMut<PW::PlayerBody>(game.rival)->feet = game.Match().Get<PW::PlayerBody>(game.own)->feet + GYO::Engine::Math::Vec3{2.0F, 0.0F, 0.0F};
+    REQUIRE(FramesUntil(game.setup, [&] { return HudWord(game.setup, "quick_count") == "3"; }));
+    game.setup.Frames(120);
+    std::uint64_t before = game.Sounds();
+    game.PressQ();
+    REQUIRE(FramesUntil(game.setup, [&] { return game.Shown(game.own).Using(); }, 40));
+    REQUIRE(FramesUntil(game.setup, [&] { return !game.Shown(game.own).Using(); }, 120));
+    game.setup.Frames(60);
+    CHECK_MESSAGE(game.Sounds() == before + 3, "[pvp-use-sound-slow] begun, over, the weapon out: " << game.Sounds() - before);
+    // The other's, begun and given up two ticks before its end at the Match.
+    K::World& match = game.Match();
+    const K::EntityId tonic = PW::ItemInSlot(match, game.rival, PW::QuickSlot(*match.Resource<PW::GameRules>()));
+    const auto use = [&](const std::uint64_t ticks) {
+        const std::uint64_t now = TickOf(match);
+        *match.GetMut<PW::ItemUse>(game.rival) = PW::ItemUse{tonic, match.Get<PW::Item>(tonic)->definition, now, now + ticks};
+    };
+    before = game.Sounds();
+    use(64);
+    game.setup.Frames(62);
+    REQUIRE_MESSAGE(match.Get<PW::ItemUse>(game.rival)->Using(), "the premise: not over at the Match");
+    *match.GetMut<PW::ItemUse>(game.rival) = PW::ItemUse{};
+    game.setup.Frames(60);
+    CHECK_MESSAGE(game.Sounds() == before + 1, "[pvp-use-sound-other] begun, not used: " << game.Sounds() - before);
+    // One that is over is heard as such: the use's end, and its weapon out.
+    before = game.Sounds();
+    use(64);
+    game.setup.Frames(140);
+    CHECK_MESSAGE(!match.Get<PW::ItemUse>(game.rival)->Using(), "the premise: over");
+    CHECK_MESSAGE(game.Sounds() == before + 3, "[pvp-use-sound-other] begun, used: " << game.Sounds() - before);
+}
+
+TEST_CASE("client: effects: a bad one just got is told under the crosshair and sounds a moment later; got again, or a good one, is not") {
+    EffectsGame game;
+    auto* mixer = game.setup.client->Buffer().Find<GYO::Engine::Audio::Mixer>();
+    REQUIRE(mixer != nullptr);
+    const auto played = [&] { return mixer->Stats().playedOnTime + mixer->Stats().playedLate; };
+    std::vector<std::int16_t> block(960);
+    std::vector<std::int16_t> second(96'000);
+    mixer->Render({second.data(), second.size()}, GYO::Engine::Time::MonotonicClock::now());
+    const std::uint64_t silent = game.Sounds();
+    game.Give(kSwift, 30.0);
+    game.setup.Frames(20);
+    CHECK_MESSAGE((game.Sounds() == silent && CardRows(game.setup).empty()), "[pvp-effect-bad-told] not a good one: " << CardRows(game.setup));
+    const std::uint64_t playedBefore = played();
+    const auto before = GYO::Engine::Time::MonotonicClock::now();
+    game.Give(kBleeds);
+    REQUIRE_MESSAGE(FramesUntil(game.setup, [&] { return game.Sounds() == silent + 1; }, 30), "[pvp-effect-bad-sound]");
+    mixer->Render({block.data(), block.size()}, before);
+    CHECK_MESSAGE(played() == playedBefore, "[pvp-effect-bad-sound] not at once");
+    mixer->Render({second.data(), second.size()}, before);
+    CHECK_MESSAGE(played() == playedBefore + 1, "[pvp-effect-bad-sound] a moment later");
+    game.setup.Frames(2);
+    CHECK_MESSAGE(CardRows(game.setup) == "bleeds", "[pvp-effect-bad-told] " << CardRows(game.setup));
+    CHECK_MESSAGE(FramesUntil(game.setup, [&] { return CardRows(game.setup).empty(); }, 120), "[pvp-effect-bad-told] for a while");
+    game.Give(kBleeds);
+    for (int i = 0; i < 20; ++i) {
+        game.setup.Frame();
+        CHECK_MESSAGE(CardRows(game.setup).empty(), "[pvp-effect-bad-again]");
+    }
+    CHECK_MESSAGE(game.Sounds() == silent + 1, "[pvp-effect-bad-again] " << game.Sounds() - silent);
+}
+
+TEST_CASE("client: effects: bleeding before the connection is lost, it is not told as just got when it is back") {
+    TempDirectory directory;
+    WriteStart(directory, MultiSave());
+    auto effects = std::make_shared<PW::GameContent>(*HoldContent(30.0));
+    effects->effects = EffectsContent()->effects;
+    const std::shared_ptr<const PW::GameContent> content = effects;
+    auto setup = MultiSetup(directory, 0, content, content, QuickReconnect);
+    REQUIRE(FramesUntil(*setup, [&] { return Received(directory) && PC::StatusOf(setup->Client()).playing; }, 2000));
+    K::World& match = GameWorld(*setup->match);
+    const K::EntityId player = PlayerOf(match, 1);
+    REQUIRE(player != 0);
+    PW::GiveEffect(*match.GetMut<PW::BodyEffects>(player), *match.Get<PW::PlayerCombat>(player), kBleeds, TickOf(match), 0);
+    setup->Frames(10);
+    CutLink(*setup, true);
+    REQUIRE(FramesUntil(*setup, [&] { return setup->Screen().screen == PC::Screen::ResumeMatch; }, 400));
+    CutLink(*setup, false);
+    int seen = 0;
+    bool told = false;
+    for (int i = 0; i < 2000 && seen < 30; ++i) {
+        setup->Frames(1);
+        const auto* view = setup->Screen().screen == PC::Screen::MultiGame ? setup->Client().Resource<PC::ClientView>() : nullptr;
+        const auto* body = view != nullptr && view->ownPlayer != 0 ? setup->Client().Get<PW::BodyEffects>(view->ownPlayer) : nullptr;
+        if (body == nullptr) continue;
+        CHECK(body->list.size() == 1U);
+        ++seen;
+        const PC::BadEffect& bad = *setup->Client().Resource<PC::BadEffect>();
+        told = told || bad.now || bad.last.has_value();
+    }
+    REQUIRE_MESSAGE(seen == 30, "the premise: back in the game");
+    CHECK_FALSE_MESSAGE(told, "[pvp-effect-bad-first-sight]");
 }

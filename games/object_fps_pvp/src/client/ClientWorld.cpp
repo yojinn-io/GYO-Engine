@@ -1,6 +1,7 @@
 #include "object_fps_pvp/client/ClientWorld.hpp"
 
 #include "client/ModelDraw.hpp"
+#include "client/BadEffect.hpp"
 #include "client/ClientExchange.hpp"
 #include "client/ControlsState.hpp"
 #include "client/DepartureView.hpp"
@@ -199,6 +200,7 @@ struct ClientAssets final {
     std::vector<std::vector<A::Handle<GYO::Engine::Model::ModelData>>> viewmodels;
     A::Handle<TX::FontData> font;
     std::map<std::string, A::Handle<AU::Clip>> clips;  // by asset id
+    std::vector<A::Handle<IM::ImageData>> itemPictures;  // held so that a page or the HUD that names one has it at once
 };
 
 // The controls' state of the Frame World: client/ControlsState.hpp.
@@ -527,6 +529,9 @@ K::SystemResult RequestAssets(K::Res<WA::AssetRequests> requests, K::Res<ClientS
             }
         }
     }
+    for (const sim::ItemLook& look : screen->presentation->itemLooks) {
+        if (!look.icon.empty()) a.itemPictures.push_back(requests->Load<IM::ImageData>(A::AssetId(look.icon)));
+    }
     a.font = requests->Load<TX::FontData>(A::AssetId(std::string(kUiFont)));
     for (const std::optional<present::SoundSettings::Cue>& cue : screen->presentation->sound.cues) {
         // A shot cue has no clip of its own (its weapon's shot sound is requested above).
@@ -619,7 +624,7 @@ K::SystemResult ReadControls(K::Res<I::ButtonInput<I::KeyCode>> keys, K::Res<I::
     if (const bool asked = keys->JustPressed(kCutsceneSkipKey.key); skip.Read().asked != asked) skip->asked = asked;
     frame.jumpHeld = keys->Pressed(I::KeyCode::Space);
     frame.reload = keys->JustPressed(kReloadKey.key);
-    frame.quickUse = keys->JustPressed(I::KeyCode::Q);
+    frame.quickUse = keys->JustPressed(kQuickUseKey.key);
     frame.drop = keys->JustPressed(I::KeyCode::G);
     // The number keys 1 to 9 ask for the equipment slots 1 to 9 (whether a slot holds a weapon is the rules' to say).
     for (std::uint8_t n = 1; n <= 9; ++n) {
@@ -1302,13 +1307,23 @@ K::SystemResult ShowHitMarker(K::Res<PW::LocalUser> user, K::Res<WT::ActiveTime>
     return {};
 }
 
+// The records of a player its sounds follow beside its body's, and the tick they are shown at: the own player's the Sim
+// World's, another's the timeline's (ShownTick).
+struct SoundRecords final {
+    using ParamFields = K::TypeList<K::Query<K::Read<HeldView>>, K::Query<K::Read<PW::PickupRecord>>, K::Query<K::Read<PW::ItemUse>>, K::Res<ClientView>, K::Res<RemoteView>>;
+    K::Query<K::Read<HeldView>> helds;
+    K::Query<K::Read<PW::PickupRecord>> pickups;
+    K::Query<K::Read<PW::ItemUse>> uses;
+    K::Res<ClientView> sim;
+    K::Res<RemoteView> remote;
+};
+
 K::SystemResult PlaySounds(K::Res<PW::LocalUser> user, K::Res<ClientAssets> assets, K::Res<WA::AssetView> view,
                            K::Res<ClientScreen> screen, K::Res<ClientControls> controls, K::Res<PW::GameRules> rules,
                            K::Query<K::Read<PW::Owner>, K::Read<PW::CharacterKindId>, K::Read<PW::PlayerBody>, K::Read<PW::PlayerCombat>,
                                     K::Read<PW::ShotRecord>, K::Read<PW::HitLog>> players,
                            K::Query<K::Read<PW::CharacterKindId>, K::Read<PW::MonsterBody>> monsters,
-                           K::Query<K::Read<HeldView>> helds, K::Query<K::Read<PW::PickupRecord>> pickups, K::Res<WT::ActiveTime> time,
-                           K::Res<ClientOccluders> occluders, K::ResMut<ClientSound> sound) {
+                           SoundRecords records, K::Res<BadEffect> bad, K::Res<WT::ActiveTime> time, K::Res<ClientOccluders> occluders, K::ResMut<ClientSound> sound) {
     ClientSound& s = sound.Get();
     // The placed cues are this frame's whether or not they can be played.
     const std::vector<PlacedCue> placedCues = std::exchange(s.cues, {});
@@ -1316,18 +1331,19 @@ K::SystemResult PlaySounds(K::Res<PW::LocalUser> user, K::Res<ClientAssets> asse
     const present::SoundSettings& settings = screen->presentation->sound;
     const TM::TimePoint at = TM::MonotonicClock::now();
     const auto send = [&](const std::string& clipId, const present::StereoGains gains, const std::size_t group,
-                          const std::uint32_t clipOffset = 0) {
+                          const std::uint32_t clipOffset = 0, const double delaySeconds = 0.0) {
         const auto found = assets->clips.find(clipId);
         if (found == assets->clips.end()) return;
         const AU::Clip* clip = view->Get(found->second);
         if (clip == nullptr) return;
-        SendSound(*s.submitter, *clip, gains, group, settings, at, clipOffset);
+        const TM::TimePoint start = at + std::chrono::duration_cast<TM::Duration>(std::chrono::duration<double>(delaySeconds));
+        SendSound(*s.submitter, *clip, gains, group, settings, start, clipOffset);
     };
     // A cue the settings do not have is not played: each way to play looks it up once, and goes on only with it.
     const auto cueOf = [&](const present::SoundCue cue) -> const std::optional<present::SoundSettings::Cue>& {
         return settings.cues[static_cast<std::size_t>(cue)];
     };
-    const auto play = [&](const present::SoundSettings::Cue& c, const present::StereoGains gains) { send(c.clip, gains, c.group); };
+    const auto play = [&](const present::SoundSettings::Cue& c, const present::StereoGains gains) { send(c.clip, gains, c.group, 0, c.delaySeconds); };
     const auto centred = [&](const present::SoundCue cue) {
         if (const auto& c = cueOf(cue)) play(*c, present::CentredGains(c->volume));
     };
@@ -1366,7 +1382,7 @@ K::SystemResult PlaySounds(K::Res<PW::LocalUser> user, K::Res<ClientAssets> asse
     // write is not heard, whatever the weapon's shot sound. It starts at the shot, from its sync point on (what comes
     // before in its clip is not heard).
     const auto shotHeard = [&](const K::EntityId id, const bool mine, const Sized& of) {
-        const HeldView* held = helds.Get<HeldView>(id);
+        const HeldView* held = records.helds.Get<HeldView>(id);
         const auto& viewmodels = screen->presentation->viewmodels;
         if (held == nullptr || held->weapon >= viewmodels.size() || !viewmodels[held->weapon].shotSound) return;
         const present::EventSound& shot = *viewmodels[held->weapon].shotSound;
@@ -1410,10 +1426,12 @@ K::SystemResult PlaySounds(K::Res<PW::LocalUser> user, K::Res<ClientAssets> asse
         state.dryTick = combat.lastDryTick;
         state.dead = combat.life == sim::LifeState::Dead;
         state.lifeTick = combat.lifeTick;
-        if (const HeldView* held = helds.Get<HeldView>(id)) {
+        if (const HeldView* held = records.helds.Get<HeldView>(id)) {
             state.held = present::WeaponChangeTicks{held->change.since, held->change.changing, held->change.readyTick};
         }
-        if (const PW::PickupRecord* pickup = pickups.Get<PW::PickupRecord>(id)) state.pickupTick = pickup->tick;
+        if (const PW::PickupRecord* pickup = records.pickups.Get<PW::PickupRecord>(id)) state.pickupTick = pickup->tick;
+        if (const PW::ItemUse* use = records.uses.Get<PW::ItemUse>(id)) state.use = present::UseTicks{use->startTick, use->endTick};
+        state.tick = mine ? records.sim->tick : static_cast<std::uint64_t>(ShownTick(*records.remote, *records.sim));
         const present::PlayerSoundWatch::Cues cues = s.players[id].Observe(state);
         for (std::size_t cue = 0; cue < cues.size(); ++cue) {
             if (cues[cue]) sounded(static_cast<present::SoundCue>(cue));
@@ -1441,6 +1459,7 @@ K::SystemResult PlaySounds(K::Res<PW::LocalUser> user, K::Res<ClientAssets> asse
             }
         }
     });
+    if (bad->now) centred(present::SoundCue::EffectBad);
     // A player gone (left, or no longer seen) starts again silently if it comes back.
     std::erase_if(s.steps, [&](const auto& entry) { return seen.count(entry.first) == 0; });
     std::erase_if(s.shotsHeard, [&](const auto& entry) { return seen.count(entry.first) == 0; });
@@ -1822,6 +1841,7 @@ K::SystemResult TrackReadiness(K::Res<ClientAssets> assets, K::Res<CutsceneAsset
             add(look.specular);
         }
         for (const auto& [id, clip] : a.clips) add(clip);
+        for (const auto& picture : a.itemPictures) add(picture);
         for (const WA::UntypedHandle& handle : CutsceneHandles(*cutscenes)) add(handle);
         add(returned->document);
         add(hud->document);
@@ -2371,6 +2391,26 @@ std::optional<HeldView> HeldViewOf(K::World& world, const K::EntityId player) {
     return held;
 }
 
+// What the own player's quick slot holds (none: nothing, or nothing that is used).
+std::optional<QuickView> QuickViewOf(K::World& world, const K::EntityId player) {
+    const PW::GameRules* rules = world.Resource<PW::GameRules>();
+    if (rules == nullptr) return std::nullopt;
+    const K::EntityId id = PW::ItemInSlot(world, player, PW::QuickSlot(*rules));
+    const PW::Item* item = id != 0 ? world.Get<PW::Item>(id) : nullptr;
+    const sim::ItemTake* take = item != nullptr ? PW::TakeOf(*rules, item->definition) : nullptr;
+    const PW::PlayerCombat* combat = world.Get<PW::PlayerCombat>(player);
+    const PW::CharacterKindId* kind = world.Get<PW::CharacterKindId>(player);
+    const PW::BodyEffects* effects = world.Get<PW::BodyEffects>(player);
+    if (take == nullptr || combat == nullptr || kind == nullptr || effects == nullptr) return std::nullopt;
+    const PW::Stack* stack = world.Get<PW::Stack>(id);
+    QuickView quick{.definition = item->definition, .count = stack != nullptr ? stack->count : 0, .may = MayDo(world, PW::PlayerAction::Use, item), .does = {}};
+    if (quick.count != 0) {
+        const PW::StatView view{*rules, [&world](const K::EntityId of) { return world.Get<PW::Item>(of); }};
+        quick.does = PW::WhatTakeDoes(*take, combat->hp, PW::FinalCharacterStats(view, player, *kind).maximumHp, *effects);
+    }
+    return quick;
+}
+
 WorldSnapshot SnapshotOf(K::World& world) {
     WorldSnapshot snapshot;
     for (const K::EntityId id : world.Keys<PW::Owner>()) {
@@ -2388,6 +2428,8 @@ WorldSnapshot SnapshotOf(K::World& world) {
         copy(player.hits);
         copy(player.shot);
         copy(player.pickup);
+        copy(player.use);
+        copy(player.effects);
         // A World without the net (Solo) has no names.
         if (world.Types().ComponentIdOf<PW::PlayerName>()) copy(player.name);
         snapshot.players.push_back(std::move(player));
@@ -2430,6 +2472,9 @@ WorldSnapshot SnapshotOf(K::World& world) {
         view.jitterTicks = clock->jitterTicks;
     }
     view.ownPlayer = PW::OwnPlayer(world);
+    for (PlayerSnapshot& player : snapshot.players) {
+        if (player.id == view.ownPlayer) player.quick = QuickViewOf(world, player.id);
+    }
     if (const auto* mismatch = world.Resource<PW::ContentMismatch>()) {
         view.mismatch = *mismatch;
     }
@@ -2543,12 +2588,15 @@ void ApplySnapshot(ClientExchange& exchange, K::World& world) {
             putOptional(player.id, player.hits);
             putOptional(player.id, player.shot);
             putOptional(player.id, player.pickup);
+            putOptional(player.id, player.use);
+            putOptional(player.id, player.effects);
+            putOptional(player.id, player.quick);
             continue;
         }
         RemoteHistory<RemoteSample>& history = remote.players[player.id];
         history.goneAt.reset();
         if (confirmed && (history.samples.empty() || history.samples.back().tick < *confirmed)) {
-            history.samples.push_back(RemoteSample{*confirmed, player.held, player.body, player.combat, player.hits, player.shot, player.pickup});
+            history.samples.push_back(RemoteSample{*confirmed, player.held, player.body, player.combat, player.hits, player.shot, player.pickup, player.use});
         }
     }
     for (const K::EntityId gone : mirror.players) {
@@ -2602,8 +2650,9 @@ K::SystemResult InterpolateRemotes(K::Res<ClientView> sim, K::Res<WT::RealTime> 
                                    K::Query<K::Write<PW::PlayerBody>> bodies, K::Query<K::Write<PW::PlayerCombat>> combats,
                                    K::Query<K::Write<PW::HitLog>> hits, K::Query<K::Write<PW::ShotRecord>> shots,
                                    K::Query<K::Write<PW::PickupRecord>> pickups, K::Query<K::Write<HeldView>> helds,
-                                   K::CommandsFor<K::Inserts<PW::PlayerBody, PW::PlayerCombat, PW::HitLog, PW::ShotRecord, PW::PickupRecord, HeldView>,
-                                                  K::Removes<PW::PlayerBody, PW::PlayerCombat, PW::HitLog, PW::ShotRecord, PW::PickupRecord, HeldView>> commands,
+                                   K::Query<K::Write<PW::ItemUse>> uses,
+                                   K::CommandsFor<K::Inserts<PW::PlayerBody, PW::PlayerCombat, PW::HitLog, PW::ShotRecord, PW::PickupRecord, HeldView, PW::ItemUse>,
+                                                  K::Removes<PW::PlayerBody, PW::PlayerCombat, PW::HitLog, PW::ShotRecord, PW::PickupRecord, HeldView, PW::ItemUse>> commands,
                                    K::Despawn despawn) {
     RemoteView& view = remote.Get();
     const auto step = static_cast<double>(sim->stepNanoseconds);
@@ -2651,6 +2700,7 @@ K::SystemResult InterpolateRemotes(K::Res<ClientView> sim, K::Res<WT::RealTime> 
         write(id, shots, shown.shot);
         write(id, pickups, shown.pickup);
         write(id, helds, shown.held);
+        write(id, uses, shown.use);
         ++it;
     }
     return {};
@@ -2767,7 +2817,10 @@ void RegisterFrameTypes(O::WorldSetup& setup) {
     r.Component<PW::PickupRecord>({.name = "PickupRecord"});
     r.Component<PW::PlayerName>({.name = "PlayerName"});
     r.Component<PW::Corpse>({.name = "Corpse"});
+    r.Component<PW::ItemUse>({.name = "ItemUse"});
+    r.Component<PW::BodyEffects>({.name = "BodyEffects"});
     r.Component<HeldView>({.name = "object_fps_pvp.HeldView"});
+    r.Component<QuickView>({.name = "object_fps_pvp.QuickView"});
     r.Component<EyeCamera>({.name = "object_fps_pvp.EyeCamera"});
     // The scene's targets, as copies (TargetView).
     r.Component<PW::TargetShape>({.name = "TargetShape"});
@@ -2868,7 +2921,7 @@ void BuildGame(O::WorldSetup& setup, const ClientOptions& options, const ScreenC
     r.AddSystem<&ShowOwnHits>(InUpdate(std::string(ShowOwnHitsSystem::kName), {DecideHudSystem{}}));
     r.AddSystem<&ShowHitMarker>(InUpdate("object_fps_pvp.ShowHitMarker", {ShowOwnHitsSystem{}}));
     r.AddSystem<&GatherOccluders>(InUpdate(std::string(GatherOccludersSystem::kName), {ShowDoorsSystem{}}));
-    r.AddSystem<&PlaySounds>(InUpdate("object_fps_pvp.PlaySounds", {GatherOccludersSystem{}}));
+    r.AddSystem<&PlaySounds>(InUpdate("object_fps_pvp.PlaySounds", {GatherOccludersSystem{}, FollowBadEffectSystem{}}));
     r.AddSystem<&NoteOwnHits>(InUpdate("object_fps_pvp.NoteOwnHits"));
     r.AddSystem<&TagPlayerOverheads>(InUpdate("object_fps_pvp.TagPlayerOverheads", {PoseCharactersSystem{}, AddCharactersSystem{}}));
     r.AddSystem<&TagTargetOverheads>(InUpdate("object_fps_pvp.TagTargetOverheads"));
@@ -2925,6 +2978,7 @@ void BuildGame(O::WorldSetup& setup, const ClientOptions& options, const ScreenC
     BuildSkyCourseView(setup);
     BuildSceneLight(setup);
     BuildOwnHurt(setup);
+    BuildBadEffect(setup);
     BuildInventoryScreen(setup, options.content->presentation);
     BuildGameEnd(setup);
     if (change.play) BuildPlayAnswer(setup, *change.play);

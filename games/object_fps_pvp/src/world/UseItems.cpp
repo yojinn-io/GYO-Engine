@@ -125,6 +125,12 @@ const sim::ItemTake* TakeOf(const GameRules& rules, const std::uint32_t definiti
     return &*rules.items[definition].take;
 }
 
+TakeDoes WhatTakeDoes(const sim::ItemTake& take, const std::uint32_t hp, const std::uint32_t maximumHp, const BodyEffects& effects) {
+    return {.heals = take.hp && hp < maximumHp,
+            .cures = std::any_of(effects.list.begin(), effects.list.end(), [&](const BodyEffect& on) { return Cures(take, on); }),
+            .gives = !take.gives.empty()};
+}
+
 std::optional<ItemRefusal> JudgeUse(const UseAsked& asked) {
     const bool alive = asked.combat.life == sim::LifeState::Alive;
     if (const auto refused = JudgeAction({.action = PlayerAction::Use, .rules = asked.rules, .playing = asked.playing, .alive = alive, .item = asked.item})) return refused;
@@ -133,9 +139,7 @@ std::optional<ItemRefusal> JudgeUse(const UseAsked& asked) {
     const sim::ItemTake* take = TakeOf(asked.rules, asked.item->definition);
     if (take == nullptr) return ItemRefusal::UseDoesNothing;
     if (!HandsFree(asked.hand, asked.use, asked.now)) return ItemRefusal::HandsBusy;
-    const bool heals = take->hp && asked.combat.hp < asked.maximumHp;
-    const bool cures = std::any_of(asked.effects.list.begin(), asked.effects.list.end(), [&](const BodyEffect& on) { return Cures(*take, on); });
-    if (!heals && !cures && take->gives.empty()) return ItemRefusal::UseDoesNothing;
+    if (!WhatTakeDoes(*take, asked.combat.hp, asked.maximumHp, asked.effects).Any()) return ItemRefusal::UseDoesNothing;
     return std::nullopt;
 }
 

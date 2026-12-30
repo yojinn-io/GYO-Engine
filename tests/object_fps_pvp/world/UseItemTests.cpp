@@ -736,3 +736,18 @@ TEST_CASE("world: quick: empty-handed, Q again right after the last was used up:
     }
     CHECK_MESSAGE(*own.Get<PW::ActiveItem>(one) == *match.Get<PW::ActiveItem>(one), "[pvp-quick-early]");
 }
+
+// What the HUD's picture of the item reads (pvp-effects-screen declaration 3.1): the same answer JudgeUse gives.
+TEST_CASE("world: use: what it would do now: HP back while some is gone, a cure while there is one to cure, what it gives always") {
+    const auto content = Content();
+    const sim::ItemTake& bandage = *content->items[*PW::FindItem(MatchRules(*content), "bandage")].take;
+    const sim::ItemTake& syrup = *content->items[*PW::FindItem(MatchRules(*content), "syrup")].take;
+    PW::BodyEffects bleeding;
+    PW::GiveEffect(bleeding, PW::PlayerCombat{.life = sim::LifeState::Alive}, kBleeding, 1, 0);
+    REQUIRE(bleeding.list.size() == 1U);
+    CHECK_MESSAGE(PW::WhatTakeDoes(bandage, 100'000, 100'000, {}) == PW::TakeDoes{}, "[pvp-take-does]");
+    CHECK_FALSE(PW::TakeDoes{}.Any());
+    CHECK_MESSAGE(PW::WhatTakeDoes(bandage, 99'999, 100'000, {}) == PW::TakeDoes{.heals = true}, "[pvp-take-does]");
+    CHECK_MESSAGE(PW::WhatTakeDoes(bandage, 100'000, 100'000, bleeding) == PW::TakeDoes{.cures = true}, "[pvp-take-does] whole, and bleeding");
+    CHECK_MESSAGE(PW::WhatTakeDoes(syrup, 100'000, 100'000, {}) == PW::TakeDoes{.gives = true}, "[pvp-take-does]");
+}

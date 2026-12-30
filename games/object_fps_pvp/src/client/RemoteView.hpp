@@ -28,6 +28,7 @@ struct RemoteSample final {
     std::optional<PW::HitLog> hits;
     std::optional<PW::ShotRecord> shot;
     std::optional<PW::PickupRecord> pickup;
+    std::optional<PW::ItemUse> use;
 };
 struct MonsterSample final {
     std::uint64_t tick = 0;

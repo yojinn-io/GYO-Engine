@@ -20,10 +20,13 @@ namespace {
 
 constexpr auto CueNames = std::to_array<const char*>({"local_shot", "remote_shot", "hit_taken", "hit_confirmed", "footstep",
                                                        "landing", "door_open", "door_close", "weapon_holster", "weapon_draw",
-                                                       "dry_fire", "player_death", "item_pickup"});
+                                                       "dry_fire", "player_death", "item_pickup", "use_begin", "use_end",
+                                                       "effect_bad"});
 static_assert(CueNames.size() == SoundCueCount, "a name for every cue");
 
-constexpr std::int64_t kSettingsVersion = 7;
+constexpr std::int64_t kSettingsVersion = 8;
+// Longer after what it tells, a sound tells nothing.
+constexpr float kLongestDelay = 10.0F;
 constexpr std::int64_t kEventSoundsVersion = 2;
 
 float Bounded(const Json::Value& value, const float low, const float high, const char* what) {
@@ -94,10 +97,13 @@ std::optional<SoundSettings> ParseSoundSettings(const std::string& text, std::st
             }
             // A shot sounds its weapon's shot sound (the weapon's event sounds): its cue is only how loud and how far.
             if (IsShotCue(static_cast<SoundCue>(i))) {
-                if (data::HasMember(entry, "clip") || data::HasMember(entry, "group"))
-                    throw std::runtime_error("a shot cue's clip and group are its weapon's shot sound's");
+                if (data::HasMember(entry, "clip") || data::HasMember(entry, "group") || data::HasMember(entry, "delay_seconds"))
+                    throw std::runtime_error("a shot cue's clip, group and start are its weapon's shot sound's");
                 settings.cues[i] = std::move(cue);
                 continue;
+            }
+            if (data::HasMember(entry, "delay_seconds")) {
+                cue.delaySeconds = Bounded(data::Member(entry, "delay_seconds"), 0, kLongestDelay, "a delay is in [0, 10] seconds");
             }
             cue.clip = data::String(data::Member(entry, "clip"), "clip");
             if (cue.clip.empty()) throw std::runtime_error("a cue names its clip");
@@ -282,6 +288,12 @@ PlayerSoundWatch::Cues PlayerSoundWatch::Observe(const PlayerSoundState& state) 
     cues[at(SoundCue::DryFire)] = dry_.Observe(state.dryTick);
     cues[at(SoundCue::PlayerDeath)] = death_.Observe(state.dead ? state.lifeTick : 0);
     if (state.pickupTick) cues[at(SoundCue::ItemPickup)] = pickup_.Observe(*state.pickupTick);
+    if (state.use) {
+        cues[at(SoundCue::UseBegin)] = use_.Observe(state.use->start);
+        const bool gone = using_.end != 0 && state.use->start != using_.start;
+        cues[at(SoundCue::UseEnd)] = gone && state.tick >= using_.end;
+        using_ = *state.use;
+    }
     return cues;
 }
 

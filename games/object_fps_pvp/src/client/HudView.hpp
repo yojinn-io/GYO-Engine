@@ -44,6 +44,8 @@ struct HudShown final {
     HudStatus status = HudStatus::None;
     bool time = false;
     bool health = false;
+    bool effects = false;      // on the body
+    bool quick = false;        // the quick slot's item
     bool weapons = false;
     bool crosshair = false;
     bool skip = false;
