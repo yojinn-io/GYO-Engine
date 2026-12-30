@@ -128,6 +128,8 @@ struct MonsterSnapshot final {
     PW::MonsterBody body;
     PW::MonsterHealth health;
     PW::MonsterAct act;
+    // Whether the own player is in the area it is of (world::Area; false: of none, or there is no own player).
+    bool here = false;
 };
 struct WorldSnapshot final {
     std::uint64_t version = 0;

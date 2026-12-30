@@ -709,8 +709,9 @@ TEST_CASE("world: description: every kind of the game the editor places is in it
     }
 }
 
-TEST_CASE("world: description: the box a monster point is drawn as holds every monster one can bring out") {
-    // The editor tells by it whether there is room.
+TEST_CASE("world: description: the box a monster point is drawn as holds every monster that walks one can bring out") {
+    // The editor tells by it whether there is room. (It has one size for them all: with one as large as what stands in its
+    // own hall, no room would do for the others. One that does not walk is told of by MonsterAreaTests.cpp if it is in a wall.)
     const PW::GameContent& content = *ShippedContent();
     REQUIRE_FALSE(content.monsterSpawns.empty());
     for (const Json::ObjectView& kind : Kinds()) {
@@ -719,11 +720,16 @@ TEST_CASE("world: description: the box a monster point is drawn as holds every m
         const auto along = The(Object(The(kind, "box")), "size").AsArray();
         for (const auto axis : along.value()) size.push_back(axis.AsDouble().value());
         REQUIRE(size.size() == 3);
+        std::size_t walk = 0;
         for (const PW::MonsterSpawn& spawn : content.monsterSpawns) {
-            const auto& body = content.characters.Of(spawn.character).bodySize;
+            const auto& comes = content.characters.Of(spawn.character);
+            if (!comes.movementAbility) continue;
+            ++walk;
+            const auto& body = comes.bodySize;
             const bool holds = size[0] >= 2.0F * body.radius && size[1] >= body.height && size[2] >= 2.0F * body.radius;
             CHECK_MESSAGE(holds, "[pvp-description-monster-box] '" << spawn.id << "' is larger than the box of Monsters.cpp's PlaceableMonster");
         }
+        REQUIRE_MESSAGE(walk > 0U, "[pvp-description-monster-box] none that walks is shipped: this tells nothing");
         return;
     }
     FAIL("no kind 'monsters'");

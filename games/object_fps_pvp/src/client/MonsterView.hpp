@@ -7,6 +7,7 @@
 #include "client/ClientExchange.hpp"
 #include "client/RemoteView.hpp"
 #include "object_fps_pvp/character/CharacterRig.hpp"
+#include "object_fps_pvp/world/MonsterParts.hpp"
 
 #include "engine/kernel/Kernel.hpp"
 #include "engine/orchestration/Orchestration.hpp"
@@ -24,8 +25,21 @@ namespace O = GYO::Engine::Orchestration;
 // timeline gets there.
 void ApplyMonsters(K::World& world, const WorldSnapshot& snapshot);
 
-// The shapes a monster stands as: the ones a shot is judged by.
-[[nodiscard]] std::vector<character::HitShape> MonsterShapes(const character::CharacterDefinition& kind, const PW::MonsterBody& body);
+// What a monster does at the own player's step, by the newest the Match confirmed of it (pvp-boss declaration 6.1). The Match
+// judges a step by where the own player stood and shot in it: on the timeline the others are shown at, a blow would strike
+// before it is seen to. An attack is told whole as it begins, so this is known ahead of what is confirmed.
+[[nodiscard]] PW::ActMoment MomentNow(const RemoteView& remote, const ClientView& sim, K::EntityId monster);
+// Where it stood then, from where the ground its attack covers is told. (Where it is shown, given, may still be behind: one
+// that walked up to strike.) None known: as it is shown.
+[[nodiscard]] const PW::MonsterBody& BodyNow(const RemoteView& remote, K::EntityId monster, const PW::MonsterBody& shown);
+// When its look and its sounds tell what it does. One whose attack has landings, which are marked on the ground: MomentNow.
+// Any other tells its attack by its body alone, on the timeline it is shown on (ShownTick), as where it stands is: act and
+// health are those shown.
+[[nodiscard]] PW::ActMoment MomentTold(const RemoteView& remote, const ClientView& sim, K::EntityId monster, const character::CharacterDefinition& kind,
+                                       const PW::MonsterAct& act, const PW::MonsterHealth& health);
+// The shapes a monster stands as MomentNow: the ones a shot is judged by.
+[[nodiscard]] std::vector<PW::PlacedPart> MonsterPartsNow(const character::CharacterDefinition& kind, const PW::MonsterBody& body,
+                                                          const PW::ActMoment& moment);
 
 // The same shapes lying as its corpse: fallen backwards, its feet at the corpse's place and its back on the floor, where
 // the box the interaction meets lies (world::CorpseShapeOf).

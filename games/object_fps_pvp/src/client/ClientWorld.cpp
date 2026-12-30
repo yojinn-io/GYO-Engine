@@ -22,6 +22,8 @@
 #include "client/ListRows.hpp"
 #include "client/MerchantVisit.hpp"
 #include "client/ModelDraw.hpp"
+#include "client/MonsterMarks.hpp"
+#include "client/MonsterSounds.hpp"
 #include "client/MonsterView.hpp"
 #include "client/Overlay.hpp"
 #include "client/OwnHurt.hpp"
@@ -56,6 +58,7 @@
 #include "object_fps_pvp/present/Interpolation.hpp"
 #include "object_fps_pvp/present/RoundTexts.hpp"
 #include "object_fps_pvp/present/SkyCourse.hpp"
+#include "object_fps_pvp/sim/CharacterList.hpp"
 #include "object_fps_pvp/sim/CombatRules.hpp"
 #include "object_fps_pvp/world/BodyHits.hpp"
 #include "object_fps_pvp/world/FinalStats.hpp"
@@ -531,6 +534,11 @@ K::SystemResult RequestAssets(K::Res<WA::AssetRequests> requests, K::Res<ClientS
     for (const std::optional<present::SoundSettings::Cue>& cue : screen->presentation->sound.cues) {
         // A shot cue has no clip of its own (its weapon's shot sound is requested above).
         if (cue && !cue->clip.empty() && a.clips.count(cue->clip) == 0) a.clips[cue->clip] = requests->Load<AU::Clip>(A::AssetId(cue->clip));
+    }
+    for (const auto& [name, cues] : screen->presentation->monsterCues) {
+        for (const std::string& clip : MonsterClips(cues)) {
+            if (a.clips.count(clip) == 0) a.clips[clip] = requests->Load<AU::Clip>(A::AssetId(clip));
+        }
     }
     return {};
 }
@@ -1308,7 +1316,7 @@ K::SystemResult PlaySounds(K::Res<PW::LocalUser> user, K::Res<ClientAssets> asse
                                     K::Read<PW::ShotRecord>, K::Read<PW::HitLog>> players,
                            K::Query<K::Read<PW::CharacterKindId>, K::Read<PW::MonsterBody>> monsters,
                            K::Query<K::Read<HeldView>> helds, K::Query<K::Read<PW::PickupRecord>> pickups, K::Res<WT::ActiveTime> time,
-                           K::Res<ClientOccluders> occluders, K::ResMut<ClientSound> sound) {
+                           K::Res<ClientOccluders> occluders, K::Res<MonsterSounds> monsterSounds, K::ResMut<ClientSound> sound) {
     ClientSound& s = sound.Get();
     // The placed cues are this frame's whether or not they can be played.
     const std::vector<PlacedCue> placedCues = std::exchange(s.cues, {});
@@ -1346,7 +1354,8 @@ K::SystemResult PlaySounds(K::Res<PW::LocalUser> user, K::Res<ClientAssets> asse
     });
     // The other players' cues are heard at the own player's ear, from the middle of their body; what is drawn between
     // them lowers them (Occluded: the same as hides a label).
-    const auto heardGains = [&](const present::SoundCue cue, const Math::Vec3 source) -> std::optional<present::StereoGains> {
+    // cue: a SoundCue, or one of the settings' that is none (a monster's).
+    const auto heardGains = [&](const auto& cue, const Math::Vec3 source) -> std::optional<present::StereoGains> {
         if (own.body == nullptr) return std::nullopt;
         const Math::Vec3 ear = own.body->feet + Math::Vec3{0.0F, sim::EyeHeight(*own.size, own.body->crouched != 0), 0.0F};
         const bool occluded = Occluded(occluders->View(), ear, source);
@@ -1377,6 +1386,9 @@ K::SystemResult PlaySounds(K::Res<PW::LocalUser> user, K::Res<ClientAssets> asse
     };
     // A door is heard from its leaf (its own leaf does not stand between: the cue is inside it).
     for (const auto& [cue, leaf] : placedCues) heardAt(cue, leaf);
+    for (const PlacedSound& one : monsterSounds->now) {
+        if (const auto gains = heardGains(one.cue, one.at)) play(one.cue, *gains);
+    }
     const double now = static_cast<double>(time->elapsed) / 1e9;
     std::set<K::EntityId> seen;
     players.ForEach([&](const K::EntityId id, const PW::Owner& owner, const PW::CharacterKindId&, const PW::PlayerBody& body,
@@ -1565,6 +1577,7 @@ K::SystemResult GatherOccluders(K::Res<ClientDoors> doors, K::Query<K::Read<PW::
 // bodies, the nearest). Resting on a thing with a label holds its name; anything else lets the name linger and fade.
 K::SystemResult AimNames(K::Res<WT::ActiveTime> time, K::Res<ClientOccluders> occluders, K::Res<ClientCharacters> characters,
                          K::Res<PW::GameRules> rules, K::Query<K::Read<PW::CharacterKindId>, K::Read<PW::MonsterBody>, K::Read<PW::MonsterHealth>> monsters,
+                         K::Res<RemoteView> remote, K::Res<ClientView> sim,
                          K::Query<K::Read<C::ComputedCamera>> cameras, K::Query<K::Read<T::GlobalTransform>> views,
                          K::Query<K::Read<Overhead>> labels, K::ResMut<AimedName> aimed) {
     const C::ComputedCamera* world = cameras.Get<C::ComputedCamera>(kCamera);
@@ -1576,7 +1589,9 @@ K::SystemResult AimNames(K::Res<WT::ActiveTime> time, K::Res<ClientOccluders> oc
     std::vector<AimShape> bodies = characters->shapes;
     monsters.ForEach([&](const K::EntityId id, const PW::CharacterKindId& kind, const PW::MonsterBody& body, const PW::MonsterHealth& health) {
         if (!health.Alive()) return;
-        for (const character::HitShape& shape : MonsterShapes(PW::KindOf(*rules, kind), body)) bodies.push_back(AimShape{shape, id});
+        for (const PW::PlacedPart& part : MonsterPartsNow(PW::KindOf(*rules, kind), body, MomentNow(*remote, *sim, id))) {
+            if (!part.covered) bodies.push_back(AimShape{part.shape, id});
+        }
     });
     const K::EntityId on = AimedAt(*ray, kFar, occluders->View(), bodies);
     const Overhead* label = on != 0 ? labels.Get<Overhead>(on) : nullptr;
@@ -2794,6 +2809,8 @@ void RegisterFrameTypes(O::WorldSetup& setup) {
     RegisterGroundViewTypes(setup);
     RegisterFixtureViewTypes(setup);
     RegisterMonsterViewTypes(setup);
+    RegisterMonsterMarkTypes(setup);
+    RegisterMonsterSoundTypes(setup);
     RegisterPortalRoomsViewTypes(setup);
     r.Resource<ClientSound>({.name = "object_fps_pvp.ClientSound"});
     r.Resource<ClientOccluders>({.name = "object_fps_pvp.ClientOccluders"});
@@ -2865,12 +2882,14 @@ void BuildGame(O::WorldSetup& setup, const ClientOptions& options, const ScreenC
     BuildDoorView(setup);
     BuildFocusPrompt(setup);
     BuildMonsterView(setup);
+    BuildMonsterMarks(setup);
+    BuildMonsterSounds(setup);
     BuildPortalRoomsView(setup);
     BuildDepartureView(setup, K::Condition<&GameShowsNow>("object_fps_pvp.GameShows"));
     r.AddSystem<&ShowOwnHits>(InUpdate(std::string(ShowOwnHitsSystem::kName), {DecideHudSystem{}}));
     r.AddSystem<&ShowHitMarker>(InUpdate("object_fps_pvp.ShowHitMarker", {ShowOwnHitsSystem{}}));
     r.AddSystem<&GatherOccluders>(InUpdate(std::string(GatherOccludersSystem::kName), {ShowDoorsSystem{}}));
-    r.AddSystem<&PlaySounds>(InUpdate("object_fps_pvp.PlaySounds", {GatherOccludersSystem{}}));
+    r.AddSystem<&PlaySounds>(InUpdate("object_fps_pvp.PlaySounds", {GatherOccludersSystem{}, HearMonstersSystem{}}));
     r.AddSystem<&NoteOwnHits>(InUpdate("object_fps_pvp.NoteOwnHits"));
     r.AddSystem<&TagPlayerOverheads>(InUpdate("object_fps_pvp.TagPlayerOverheads", {PoseCharactersSystem{}, AddCharactersSystem{}}));
     r.AddSystem<&TagTargetOverheads>(InUpdate("object_fps_pvp.TagTargetOverheads"));
@@ -3587,6 +3606,15 @@ std::optional<PresentationContent> LoadPresentation(const std::string& root, std
             auto look = sim::ParseItemLook(files.TextAt("items/" + path), error);
             if (!look) throw std::runtime_error(root + "/items/" + path + ": " + error);
             content.itemLooks.push_back(std::move(*look));
+        }
+        // Every character's sounds (the picture's part of its file too).
+        const auto characters = sim::ParseCharacterList(files.TextAt("characters/characters.json"), error);
+        if (!characters) throw std::runtime_error(root + "/characters/characters.json: " + error);
+        for (const std::string& name : characters->names) {
+            const std::string path = "characters/" + name + "/character.json";
+            auto cues = present::ParseMonsterCues(files.TextAt(path), content.sound, error);
+            if (!cues) throw std::runtime_error(root + "/" + path + ": " + error);
+            content.monsterCues[name] = std::move(*cues);
         }
     } catch (const std::exception& exception) {
         error = exception.what();

@@ -2,7 +2,7 @@
 
 // How the Client shows a body drawn as blocks (a character kind without a model; monster-body declaration 4.6):
 // nothing lights a block, so what tells its sides apart, that it was hit, that it is about to strike and that it is dead is
-// in its colours.
+// in its colours; where its blow lands is marked on the ground (pvp-boss declaration 6.1).
 // Content, so it is edited without code: ui/block_bodies.json. Presentation only: no rule reads it.
 
 #include "engine/math/linear/Vec3.hpp"
@@ -36,6 +36,22 @@ struct BlockBodySettings final {
         float share{};
     };
     std::optional<Windup> windup;
+    // A part that cannot be struck now (world::PlacedPart::covered): its colours are multiplied by this.
+    struct Covered final {
+        float shade{};
+    };
+    std::optional<Covered> covered;
+    // The ground an attack covers (sim::CoveredGround), so far over it: the whole of it, and over that what fills it by the
+    // time it strikes.
+    struct Marks final {
+        struct Paint final {
+            GYO::Engine::Math::Vec3 color{};
+            float opacity{};
+        };
+        Paint whole{}, filling{};
+        float liftMetres{};
+    };
+    std::optional<Marks> marks;
     // A dead body's colours are multiplied by this.
     struct Dead final {
         float shade{};
@@ -43,20 +59,26 @@ struct BlockBodySettings final {
     std::optional<Dead> dead;
 };
 
-// Parses ui/block_bodies.json (version 1); nullopt with an error naming the member otherwise. A part it has is read
+// Parses ui/block_bodies.json (version 2); nullopt with an error naming the member otherwise. A part it has is read
 // whole, and a member it does not know is an error.
 [[nodiscard]] std::optional<BlockBodySettings> ParseBlockBodySettings(const std::string& text, std::string& error);
 
 // What the settings do not write, one line each: the part and what so does not show.
 [[nodiscard]] std::vector<std::string> LeftOut(const BlockBodySettings& settings);
 
-enum class BlockLook : std::uint8_t { Whole, Hit, Windup, Dead };
-inline constexpr std::array kBlockLooks{BlockLook::Whole, BlockLook::Hit, BlockLook::Windup, BlockLook::Dead};
+enum class BlockLook : std::uint8_t { Whole, Hit, Windup, Covered, Dead };
+inline constexpr std::array kBlockLooks{BlockLook::Whole, BlockLook::Hit, BlockLook::Windup, BlockLook::Covered, BlockLook::Dead};
 
-// How a body looks now. windup: whether an attack of it is about to strike, which shows over a hit: whoever shoots it all
-// the while must see it too. lastHurt: when it was last seen to lose health (none: never), on the clock of now.
-[[nodiscard]] BlockLook BlockLookAt(bool alive, bool windup, std::optional<double> lastHurt, double nowSeconds,
-                                    const BlockBodySettings& settings) noexcept;
+// What a block's look tells of its body, the first that is so: dead; a part that cannot be struck now; an attack that is
+// about to strike, over a hit (whoever shoots it all the while must see it too); a hit.
+struct BlockState final {
+    bool alive = true;
+    bool covered = false;
+    bool windup = false;
+    // When the body was last seen to lose health (none: never), on the clock of nowSeconds.
+    std::optional<double> lastHurt{};
+};
+[[nodiscard]] BlockLook BlockLookAt(const BlockState& state, double nowSeconds, const BlockBodySettings& settings) noexcept;
 
 // A box's faces, in its own space (+Z is a body's front). The order the colours are given in, and the pixels of a box's
 // picture (client/BoxModel).

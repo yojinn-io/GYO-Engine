@@ -16,8 +16,10 @@ namespace object_fps_pvp::world {
 // the yaw, facing that way; a wall between (the walls a shot meets, from the feet raised by the radius), a portal's
 // doorway (it stays on this side) or the bounds of where the feet are past there -- the arena's, or its portal room's:
 // at the feet. Either way its height is the first face below (a wall's top or the floor plane), looked for from that
-// raised height down to the kill height; none: the feet's. (From a body in the air it lands on what is below it.)
-[[nodiscard]] GYO::Engine::Base::Result<OnGround, GYO::Engine::Physics3d::Physics3dError> DropPlace(const Walls& walls, const GameRules& rules,
+// raised height down to the kill height; none: the feet's. (From a body in the air it lands on what is below it.) walls: a
+// player's, the Walls; the Sightlines of a monster that stands in a solid of its own.
+template <WallsOrSightlines Query>
+[[nodiscard]] GYO::Engine::Base::Result<OnGround, GYO::Engine::Physics3d::Physics3dError> DropPlace(const Query& walls, const GameRules& rules,
                                                                                                    const Math::Vec3& feet, float radius, float yaw);
 
 } // namespace object_fps_pvp::world
