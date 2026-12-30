@@ -110,9 +110,11 @@ TEST_CASE("what a kind sends and can be asked is read from the description, and 
     CHECK(door.actions[2].label.en == "Shut");
     CHECK_FALSE(door.actions[0].usedOnly);
     CHECK(door.onOff);
+    CHECK(door.starts == "open");
     const Kind& chest = *description.FindKind("chests");
     CHECK(chest.actions.at(0).usedOnly);
     CHECK_FALSE(chest.onOff);
+    CHECK(chest.starts.empty());
     CHECK(description.FindKind("targets")->events.empty());
 
     const auto refusedAt = [](const std::string& more) {
@@ -122,6 +124,7 @@ TEST_CASE("what a kind sends and can be asked is read from the description, and 
     };
     CHECK(refusedAt("") == "read");
     CHECK(refusedAt(R"(, "state": 1)") == "flags.state");
+    CHECK(refusedAt(R"(, "starts": "at")") == "flags.starts"); // no yes or no
     CHECK(refusedAt(R"(, "events": {})") == "flags.events");
     CHECK(refusedAt(R"(, "events": ["used"])") == "flags.events[0]");
     CHECK(refusedAt(R"(, "events": [{"name": "a.b", "label": {"ja": "j", "en": "e"}}])") == "flags.events[0]");
@@ -203,6 +206,7 @@ TEST_CASE("connected as the same, every link there was still is") {
 TEST_CASE("a group written by hand as the game does not read it is one all the same, and is put right when it is connected") {
     const Scene chain = SceneOf({{1, "lamps", kOf2}, {2, "lamps", R"("state": {"of": 3})"}, {3, "lamps"}, {4, "lamps"}});
     CHECK(GroupOf(Other(), chain, 1) == std::vector<std::uint64_t>{1, 2, 3});
+    for (const std::uint64_t one : {1, 2, 3, 4}) CHECK(LeaderOf(Other(), chain, one) == (one == 4 ? 4U : 3U));
     CHECK(Said(Same(chain, 4, 1).scene) == "1 state>3, 2 state>3, 4 state>3");
     const Scene round = SceneOf({{1, "lamps", kOf2}, {2, "lamps", R"("state": {"of": 1})"}, {3, "lamps", kOf2}, {4, "lamps"}});
     CHECK(GroupOf(Other(), round, 3) == std::vector<std::uint64_t>{1, 2, 3});

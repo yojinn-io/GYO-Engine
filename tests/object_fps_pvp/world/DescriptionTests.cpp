@@ -802,6 +802,8 @@ TEST_CASE("world: description: what a kind sends and what it can be asked are th
         CHECK_MESSAGE(told("events") == events, "[pvp-description-connections] the events of " << played.name);
         CHECK_MESSAGE(told("actions") == actions, "[pvp-description-connections] the actions of " << played.name);
         CHECK_MESSAGE(Says(kind, "state") == played.onOff, "[pvp-description-connections] whether it is on or off: " << played.name);
+        // One that is on or off says which of its fields that begins with.
+        CHECK_MESSAGE(kind.Find("starts").has_value() == played.onOff, "[pvp-description-connections] how it starts: " << played.name);
     }
 }
 

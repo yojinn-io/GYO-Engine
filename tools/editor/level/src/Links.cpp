@@ -392,6 +392,8 @@ std::vector<std::string> SilentEventsOf(const SceneObject& object) {
     return std::move(written.events);
 }
 
+std::uint64_t LeaderOf(const Description& description, const Scene& scene, const std::uint64_t id) { return EndOf(FollowedIn(description, scene), id); }
+
 std::vector<std::uint64_t> GroupOf(const Description& description, const Scene& scene, const std::uint64_t id) {
     const Followed followed = FollowedIn(description, scene);
     const std::uint64_t end = EndOf(followed, id);

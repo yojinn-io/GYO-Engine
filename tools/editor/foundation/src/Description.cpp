@@ -411,6 +411,10 @@ private:
         if (auto read = Named(*object, "events", where, kind.events); !read) return read;
         if (auto read = Named(*object, "actions", where, kind.actions); !read) return read;
         if (auto read = detail::Optional(*object, "state", where, kind.onOff); !read) return read;
+        if (object->Find("starts")) {
+            if (auto read = Text(*object, "starts", where, kind.starts); !read) return read;
+            if (auto read = Names(kind, kind.starts, FieldType::Boolean, Join(where, "starts")); !read) return read;
+        }
         result_.kinds.push_back(std::move(kind));
         return {};
     }

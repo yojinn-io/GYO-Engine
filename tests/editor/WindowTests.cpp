@@ -2619,6 +2619,140 @@ TEST_CASE("what is taken out says how many links went with it, each once") {
     CHECK_FALSE(Says("削除しました")); // it had none
 }
 
+TEST_CASE("a link is added from the button by the links as well: the next click is where it is let go") {
+    const auto root = MakeDoors("window-link-add");
+    User user(root, ProjectFolder(root));
+    user.Settle();
+    LookDown(user);
+    const std::string before = SceneText(user);
+    user.Map().Choose({1});
+    user.Settle();
+    Pull(user, DotOf(), kOnDoor2);
+    PressAsked(user, "###connect");
+    const std::string pulled = SceneText(user);
+    REQUIRE(pulled != before);
+    user.Command(KeyCode::Z);
+    const auto add = [&] { user.Activate({"properties", "###add"}); };
+    const auto clickAt = [&](const Math::Vec3 at) {
+        user.MoveTo(at);
+        user.Click();
+        user.Frames(2);
+    };
+
+    add();
+    user.MoveTo(kOnDoor2);
+    CHECK(Says("扉 2　クリックでつなぎます"));
+    CHECK_FALSE(Says("離すとつなぎます"));
+    CHECK(Says("光っている物につなぐ"));
+    // One can look around first.
+    const auto eye = user.Map().View().eye;
+    user.Drag(MouseButton::Right, 20, 0);
+    user.Wheel(-1);
+    CHECK(Math::Length(user.Map().View().eye - eye) > 0.1F);
+    clickAt(kOnDoor2);
+    CHECK(SceneText(user) == before);
+    PressAsked(user, "###connect");
+    CHECK(SceneText(user) == pulled);
+    CHECK(user.Map().Chosen() == Ids{1});
+    user.Command(KeyCode::Z);
+    CHECK(SceneText(user) == before);
+
+    // Where there is nothing, and to what cannot be connected: it ends as one that was pulled does.
+    LookDown(user);
+    for (const bool isNothing : {true, false}) {
+        add();
+        clickAt(isNothing ? Math::Vec3{3, 1, 12} : kOnTarget);
+        CHECK(Says("的 101 にできる動作はありません") == !isNothing);
+        CHECK(user.Map().Chosen() == Ids{1});
+        clickAt(kOnDoor2);
+        CHECK(context->OpenPopupStack.Size == 0);
+        CHECK(user.Map().Chosen() == Ids{2}); // a click as any other
+        user.Map().Choose({1});
+        user.Settle();
+    }
+    // Escape lets it go and nothing else; so does choosing something.
+    add();
+    user.Tap(KeyCode::Escape);
+    CHECK(user.Map().Chosen() == Ids{1});
+    clickAt(kOnDoor2);
+    CHECK(user.Map().Chosen() == Ids{2});
+    add();
+    user.Map().Choose({4});
+    clickAt(kOnDoor3);
+    CHECK(context->OpenPopupStack.Size == 0);
+    CHECK(user.Map().Chosen() == Ids{3});
+    CHECK(SceneText(user) == before);
+
+    CHECK(Says("＋ 追加"));
+    user.Map().Choose({101}); // nothing happens to a target
+    user.Settle();
+    CHECK_FALSE(Says("＋ 追加"));
+    user.Map().Choose({1, 2});
+    user.Settle();
+    CHECK_FALSE(Says("＋ 追加"));
+}
+
+TEST_CASE("how a thing starts is said where it follows another, and is written only where it is asked for") {
+    const auto root = MakeDoors("window-link-start", {{1, R"("state": {"of": 2})"}});
+    const auto change = [](const fs::path& file, const std::string& from, const std::string& to) {
+        std::string text = ReadFile(file);
+        REQUIRE(text.find(from) != std::string::npos);
+        for (std::size_t at = 0; (at = text.find(from, at)) != std::string::npos; at += to.size()) text.replace(at, from.size(), to);
+        WriteFile(file, text);
+    };
+    change(ContentFolder(root) / kPath, R"("open": false, )", "");
+    change(root / "games/object_fps_pvp/editor/description.json", R"("en": "Starts open"}, )", R"("en": "Starts open"}, "optional": true, )");
+    User user(root, ProjectFolder(root));
+    user.Settle();
+    const std::string before = SceneText(user);
+    const auto choose = [&](const Ids& ids) {
+        user.Map().Choose(ids);
+        user.Settle();
+    };
+    choose({3});
+    CHECK(Says("最初の状態"));
+    CHECK_FALSE(Says("合わせます"));
+    const int alone = HowOften("設定する"); // among them of how it starts
+    choose({2});
+    CHECK(Says("いいえ（つないだ物もこれに合わせます）"));
+    CHECK(HowOften("設定する") == alone);
+    choose({1});
+    CHECK(Says("いいえ（扉 2 に合わせます）"));
+    CHECK(HowOften("設定する") == alone - 1);
+    CHECK(HowOften("最初から開いている") == 1);
+    choose({1, 2}); // several are as they were
+    CHECK_FALSE(Says("最初の状態"));
+    CHECK(HowOften("最初から開いている") == 1);
+    CHECK(SceneText(user) == before);
+
+    choose({2});
+    user.Activate({"properties", "2", "open", "###field.fill"});
+    CHECK_FALSE(Says("これに合わせます"));
+    user.Activate({"properties", "2", "open", "###value"});
+    const std::string opened = SceneText(user);
+    choose({1});
+    CHECK(Says("はい（扉 2 に合わせます）"));
+    CHECK(SceneText(user) == opened);
+    user.Command(KeyCode::Z);
+    user.Command(KeyCode::Z);
+    CHECK(SceneText(user) == before);
+}
+
+TEST_CASE("what is wrong with how a thing starts is said once, where that is") {
+    const auto root = MakeDoors("window-link-start-wrong");
+    std::string scene = ReadFile(ContentFolder(root) / kPath);
+    scene.replace(scene.find(R"("open": false)"), 13, R"("open": "no")");
+    WriteFile(ContentFolder(root) / kPath, scene);
+    User user(root, ProjectFolder(root));
+    user.Settle();
+    const std::string says = "この項目には使えない値です";
+    const int inList = HowOften(says);
+    user.Map().Choose({1});
+    user.Settle();
+    CHECK(inList == 1);
+    CHECK(HowOften(says) == inList + 1);
+}
+
 TEST_CASE("in both languages what is said of links has its room") {
     const auto root = MakeDoors("window-links-room", {{1, R"("state": {"of": 2}, "on": {"opened": [{"target": 1, "action": "close"}, {"target": 803, "action": "search"}]})"}, {4, R"("on": {"closed": [{"target": 1, "action": "toggle"}]})"}});
     std::string scene = ReadFile(ContentFolder(root) / kPath);

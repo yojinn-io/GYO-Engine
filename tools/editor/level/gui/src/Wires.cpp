@@ -102,10 +102,11 @@ std::optional<Wires::Grip> Wires::Under(const ImVec2 mouse) const {
     return nearest != nullptr ? std::optional(Grip{Part::Line, nearest->link}) : std::nullopt;
 }
 
-void Wires::Take(const Level& level, const Grip& grip, const std::uint64_t of) {
+void Wires::Take(const Level& level, const Grip& grip, const std::uint64_t of, const bool isHeld) {
     if (grip.part == Part::Line) return;
     Pull pull;
     pull.pullsFrom = grip.part == Part::From;
+    pull.isHeld = isHeld;
     if (grip.part != Part::Dot) pull.instead = grip.link;
     pull.end = !pull.instead ? of : pull.pullsFrom ? pull.instead->to : pull.instead->from;
     for (const auto& object : level.Objects().objects) {

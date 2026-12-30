@@ -154,6 +154,7 @@ private:
 
     // Calls an operation; what it cannot do is said. The id of what it made or changed.
     std::optional<std::uint64_t> Do(std::string_view operation, const std::function<void(GYO::Engine::Json::Writer&)>& arguments = {});
+    bool SetField(std::uint64_t id, const std::string& member, const std::string& value);
     void Refused(const Error& error);
     void Unsay();
     // What was said about the document before is not said on.
@@ -191,6 +192,7 @@ private:
     void DrawHandles(const MapView::Seen& seen) const;
     void DrawAsked(const editor::gui::Speech& speech);
     void DrawLinks(const editor::gui::Speech& speech, const SceneObject& object, const Problems& problems);
+    void DrawStart(const editor::gui::Speech& speech, const SceneObject& object, const Problems& problems, const std::string& reveal, const editor::gui::Referred& referred);
     void DrawChosenLink(const editor::gui::Speech& speech);
     void DrawNotice(const editor::gui::Speech& speech, const MapView::Seen& seen, float under);
     void DrawDifferences(const editor::gui::Speech& speech) const;

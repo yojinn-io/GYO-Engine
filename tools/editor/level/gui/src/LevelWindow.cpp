@@ -118,6 +118,7 @@ void LevelWindow::Choose(std::vector<std::uint64_t> ids) {
     std::erase_if(ids, [&](const std::uint64_t id) { return !Document().Objects().Find(id); });
     chosen_ = std::move(ids);
     reveal_ = !chosen_.empty();
+    wires_.LetGoUnheld();
     wires_.Choose(Document(), std::nullopt);
     wires_.Follow(Document(), chosen_);
 }
@@ -125,6 +126,7 @@ void LevelWindow::Choose(std::vector<std::uint64_t> ids) {
 void LevelWindow::ChooseLink(const Link& link) {
     chosen_.clear();
     reveal_ = false;
+    wires_.LetGoUnheld();
     wires_.Choose(Document(), link);
     wires_.Follow(Document(), chosen_);
 }
@@ -597,9 +599,18 @@ void LevelWindow::UseKeys() {
 void LevelWindow::UseMouse(const MapView::Seen& seen) {
     const ImGuiIO& io = ImGui::GetIO();
     const auto ray = seen.RayAt(io.MousePos);
-    if (ray && ImGui::IsItemClicked(ImGuiMouseButton_Left) && !io.KeyAlt) {
+    const bool isClicked = ray && ImGui::IsItemClicked(ImGuiMouseButton_Left) && !io.KeyAlt;
+    const auto under = [&] {
+        return ray ? ThingsAt(Document().Objects(), Document().Game().description, Document().Walls(), *ray, view_.Cut()) : std::vector<std::uint64_t>();
+    };
+    if (wires_.Pulled() && !wires_.Pulled()->isHeld) {
+        wires_.Over(under());
+        if (isClicked) LetGoOfLink();
+        return;
+    }
+    if (isClicked) {
         const auto handles = HandlesIn(seen);
-        pressed_ = Pressed{io.MousePos, *ray, ThingsAt(Document().Objects(), Document().Game().description, Document().Walls(), *ray, view_.Cut()),
+        pressed_ = Pressed{io.MousePos, *ray, under(),
                            handles ? handles->Under(io.MousePos) : std::nullopt, {}, io.KeyShift};
         // The arrows before all; the dot, which is small, before the ring.
         const auto wire = io.KeyShift ? std::nullopt : wires_.Under(io.MousePos);
@@ -609,7 +620,7 @@ void LevelWindow::UseMouse(const MapView::Seen& seen) {
         }
     }
     if (pressed_ && !hand_ && !wires_.Pulled() && ImGui::IsMouseDragging(ImGuiMouseButton_Left)) TakeHold();
-    if (wires_.Pulled()) wires_.Over(ray ? ThingsAt(Document().Objects(), Document().Game().description, Document().Walls(), *ray, view_.Cut()) : std::vector<std::uint64_t>());
+    if (wires_.Pulled()) wires_.Over(under());
     if (hand_ && (ray ? hand_->Follow(Document(), *ray, view_.Cut(), io.KeyCtrl || io.KeySuper ? 0 : view_.Step()) : hand_->Leave())) thingsChanged_ = true;
     if (ImGui::IsMouseDown(ImGuiMouseButton_Left)) return;
     if (hand_) LetGo();
@@ -805,7 +816,7 @@ void LevelWindow::DrawThings(const Gui::Speech& speech, const MapView::Seen& see
         const bool isOver = wires_.Fits(object->Id()) && wires_.Pulled()->over == object->Id();
         if (isChosen) DrawFrame(seen, *box, held != nullptr && !held->fits ? color::kError : color::kChosen);
         else if (wires_.Fits(object->Id())) DrawFrame(seen, *box, color::kBlue);
-        label(top(*box), isOver ? speech("link.let_go", {{"name", NameOf(speech, *object)}}) : NameOf(speech, *object), isChosen || isOver);
+        label(top(*box), isOver ? speech(wires_.Pulled()->isHeld ? "link.let_go" : "link.click", {{"name", NameOf(speech, *object)}}) : NameOf(speech, *object), isChosen || isOver);
     }
     if (const auto person = view_.PersonShown()) {
         label(person->foot + Math::Vec3{0, static_cast<float>(person->height) + kOverGround, 0},
@@ -1010,6 +1021,7 @@ void LevelWindow::DrawTray(const Gui::Speech& speech) {
         if (why && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) ImGui::SetTooltip("%s", why->Message(speech.words, speech.language).c_str());
         if (!isTaken) continue;
         trayPressed_ = false;
+        wires_.LetGoUnheld();
         auto made = Document().NewOne(kind.kind, {});
         if (made) hand_.emplace(Hand::Does::Add, std::vector{Hand::Thing{std::move(*made)}}, Math::Vec3{});
         else Refused(made.error());
@@ -1089,9 +1101,60 @@ void LevelWindow::DrawLinks(const Gui::Speech& speech, const SceneObject& object
     if (!isAny && problems.empty() && CanRead(object) && (kind == nullptr || (kind->events.empty() && kind->actions.empty() && !kind->onOff))) return;
     ImGui::Separator();
     if (std::exchange(revealLinks_, false)) ImGui::SetScrollHereY(0);
+    // At the end of the line, where there is a dot in the view as well.
+    const bool isBegun = kind != nullptr && (!kind->events.empty() || kind->onOff);
+    const std::string add = speech("link.add");
+    if (isBegun) ImGui::AlignTextToFramePadding();
+    const float right = ImGui::GetCursorPosX() + ImGui::GetContentRegionAvail().x;
     ImGui::TextUnformatted(speech("link.links").c_str());
+    if (isBegun) {
+        ImGui::SameLine(right - Gui::ButtonWidth(add));
+        if (ImGui::Button((add + "###add").c_str())) {
+            EndEdit();
+            Unsay();
+            wires_.Take(Document(), {Wires::Part::Dot}, object.Id(), false);
+        }
+    }
     for (const Problem& problem : problems) Gui::ColoredWrapped(Gui::ColorOf(problem.severity), problem.Message(speech.words, speech.language));
     if (const auto wish = DrawLinksOf(speech, Document(), object)) Fulfil(*wish);
+}
+
+// How a thing that is on or off starts. The game has it start as the one it is connected to where nothing is written: that is
+// said in place of "none", and is not to be given there, where it could only be the same or wrong.
+void LevelWindow::DrawStart(const Gui::Speech& speech, const SceneObject& object, const Problems& problems, const std::string& reveal, const Gui::Referred& referred) {
+    const Kind& kind = *KindOf(object);
+    Gui::FieldsShown::Apart apart{.field = kind.starts, .isIt = true};
+    const Description& description = Document().Game().description;
+    const auto leader = Document().Objects().Find(LeaderOf(description, Document().Objects(), object.Id()));
+    const std::string& at = KindOf(*leader)->starts;
+    const auto value = FindValue(DataOf(*leader), at);
+    if (GroupOf(description, Document().Objects(), object.Id()).size() > 1 && !at.empty() && (!value || value->AsBool())) {
+        apart.canBeGiven = leader->Id() == object.Id();
+        apart.unset = speech(apart.canBeGiven ? "link.others_start_so" : "link.starts_as",
+                             {{"value", speech(value && *value->AsBool() ? "field.yes" : "field.no")}, {"name", NameOf(speech, *leader)}});
+    }
+    ImGui::Separator();
+    ImGui::TextUnformatted(speech("link.starts").c_str());
+    const auto saved = Document().AsSaved().Find(object.Id());
+    ImGui::PushID(std::to_string(object.Id()).c_str());
+    const Gui::FieldEdits edits = Gui::DrawFields(speech, {.fields = kind.fields, .things = {{DataOf(object), saved ? std::optional(DataOf(*saved)) : std::nullopt}},
+                                                           .problems = problems, .lists = Document().Game().lists, .reveal = reveal, .referred = referred, .apart = std::move(apart)});
+    ImGui::PopID();
+    if (edits.made.empty()) return;
+    AsOne([&] {
+        return std::ranges::all_of(edits.made, [&](const Gui::FieldEdits::Edit& edit) { return SetField(object.Id(), edit.member, *edit.values.front()); });
+    });
+}
+
+bool LevelWindow::SetField(const std::uint64_t id, const std::string& member, const std::string& value) {
+    return Do(op::kSet, [&](Json::Writer& writer) {
+        writer.Key(arg::kId);
+        writer.Uint(id);
+        writer.Key(arg::kField);
+        writer.String(member);
+        writer.Key(arg::kValue);
+        writer.String(value);
+    }).has_value();
 }
 
 void LevelWindow::DrawProperties(const Gui::Speech& speech, const Gui::Referred& referred) {
@@ -1132,6 +1195,15 @@ void LevelWindow::DrawProperties(const Gui::Speech& speech, const Gui::Referred&
     }
     const Kind* kind = KindOf(*objects.front());
     if (kind == nullptr) Gui::ColoredWrapped(color::kWarning, speech("level.unknown_kind"));
+    // Under the links, which say how it starts too.
+    const bool hasStart = one != nullptr && kind != nullptr && !kind->starts.empty();
+    Problems ofStart;
+    if (hasStart) {
+        const auto starts = std::ranges::stable_partition(own, [&](const Problem& problem) { return problem.member != kind->starts; });
+        ofStart.assign(starts.begin(), starts.end());
+        own.erase(starts.begin(), starts.end());
+    }
+    const std::string reveal = std::exchange(revealField_, {});
     // What the file has must live as long as its values are looked at.
     std::vector<std::shared_ptr<const SceneObject>> saved;
     std::vector<Gui::FieldsShown::Thing> things;
@@ -1141,8 +1213,9 @@ void LevelWindow::DrawProperties(const Gui::Speech& speech, const Gui::Referred&
     }
     static const std::vector<Field> kNoFields;
     ImGui::PushID(std::to_string(objects.front()->Id()).c_str());
-    const Gui::FieldEdits edits = Gui::DrawFields(speech, {kind != nullptr ? kind->fields : kNoFields, std::move(things), own, Document().Game().lists,
-                                                           std::exchange(revealField_, {}), referred});
+    const Gui::FieldEdits edits = Gui::DrawFields(speech, {.fields = kind != nullptr ? kind->fields : kNoFields, .things = std::move(things), .problems = own,
+                                                           .lists = Document().Game().lists, .reveal = reveal, .referred = referred,
+                                                           .apart = hasStart ? std::optional(Gui::FieldsShown::Apart{.field = kind->starts}) : std::nullopt});
     ImGui::PopID();
     if (one != nullptr) {
         // Around the data. Links that cannot be read are shown as they are.
@@ -1159,20 +1232,14 @@ void LevelWindow::DrawProperties(const Gui::Speech& speech, const Gui::Referred&
     if ((edits.goesOn || !edits.made.empty()) && !std::exchange(editing_, true)) session_.level.BeginDrag();
     for (const auto& [member, values, act, payer] : edits.made) {
         for (std::size_t i = 0; i < objects.size(); ++i) {
-            if (!values[i]) continue;
-            Do(op::kSet, [&](Json::Writer& writer) {
-                writer.Key(arg::kId);
-                writer.Uint(objects[i]->Id());
-                writer.Key(arg::kField);
-                writer.String(member);
-                writer.Key(arg::kValue);
-                writer.String(*values[i]);
-            });
+            if (values[i]) SetField(objects[i]->Id(), member, *values[i]);
         }
     }
     if (!edits.goesOn || edits.hasEnded) EndEdit();
     // Of what is there now, and the last: what is asked for here changes it.
-    if (const auto now = objects.size() == 1 ? Document().Objects().Find(objects.front()->Id()) : nullptr) DrawLinks(speech, *now, ofLinks);
+    const auto now = [&] { return objects.size() == 1 ? Document().Objects().Find(objects.front()->Id()) : nullptr; };
+    if (const auto it = now()) DrawLinks(speech, *it, ofLinks);
+    if (const auto it = hasStart ? now() : nullptr) DrawStart(speech, *it, ofStart, reveal, referred);
 }
 
 bool LevelWindow::GoTo(const Problem& problem) {
@@ -1241,7 +1308,7 @@ std::vector<Gui::Hint> LevelWindow::Hints(const Gui::Speech& speech) const {
                 {Gui::kCommandKey, speech("hint.freely", {{"length", step}})},
                 {"Esc", speech("hint.stop")}};
     }
-    if (wires_.Pulled()) return {{speech("hint.release"), speech("hint.connect")}, {"Esc", speech("hint.stop")}};
+    if (wires_.Pulled()) return {{speech(wires_.Pulled()->isHeld ? "hint.release" : "hint.left"), speech("hint.connect")}, {"Esc", speech("hint.stop")}};
     if (view_.Held() == MapView::Hold::Look) {
         return {{"W A S D", speech("hint.fly")}, {"Q E", speech("hint.up_down")}, {"Shift", speech("hint.faster")}};
     }

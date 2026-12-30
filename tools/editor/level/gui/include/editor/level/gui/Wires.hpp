@@ -34,6 +34,7 @@ public:
         std::uint64_t end = 0;       // where the other one is
         std::optional<Link> instead; // the link it was; none: a new one
         bool pullsFrom = false;      // the thing it begins at
+        bool isHeld = true;          // by the button; else it goes with the mouse until the next click
         std::map<std::uint64_t, LinkOffer> offers{}; // of each other thing, as it was when the pull began
         std::optional<std::uint64_t> over{};
 
@@ -57,11 +58,15 @@ public:
     [[nodiscard]] std::optional<Grip> Under(ImVec2 mouse) const;
 
     // A line cannot be pulled, only its ends.
-    void Take(const Level& level, const Grip& grip, std::uint64_t of);
+    void Take(const Level& level, const Grip& grip, std::uint64_t of, bool isHeld = true);
     [[nodiscard]] const std::optional<Pull>& Pulled() const noexcept { return pull_; }
     // things: under the mouse, the nearest first.
     void Over(const std::vector<std::uint64_t>& things);
     std::optional<Pull> LetGo() { return std::exchange(pull_, std::nullopt); }
+    // One that no button holds, when something else is chosen.
+    void LetGoUnheld() {
+        if (pull_ && !pull_->isHeld) pull_.reset();
+    }
     // Whether the pulled one could be let go there.
     [[nodiscard]] bool Fits(std::uint64_t id) const;
 
