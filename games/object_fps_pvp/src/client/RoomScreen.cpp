@@ -55,6 +55,9 @@ namespace W = GYO::Engine::Window;
 namespace WA = GYO::Engine::WorldAsset;
 namespace WT = GYO::Engine::WorldTime;
 
+using present::Tell;
+using present::UiLine;
+
 namespace {
 
 struct RoomActionsSystem final {
@@ -126,19 +129,19 @@ bool AllReady(const RoomState& state) {
 
 // The player's words for a start that found no Match (the room's start_error): the owner may start again, the others
 // wait for the owner.
-std::string StartFailureText(const std::string& code, const bool owner) {
-    const std::string why = code == "no_match_available" ? "対戦サーバーを用意できません"
-                            : code == "allocation_failed" ? "対戦サーバーの準備に失敗しました"
+std::string StartFailureText(const present::UiLines& lines, const std::string& code, const bool owner) {
+    const std::string why = code == "no_match_available" ? Tell(lines, UiLine::RoomNoServer)
+                            : code == "allocation_failed" ? Tell(lines, UiLine::RoomServerFailed)
                                                           : code;
-    return "対戦を始められませんでした（" + why + "）。" + (owner ? "もう一度開始してください" : "部屋主がもう一度開始できます");
+    return Tell(lines, owner ? UiLine::RoomStartFailedOwner : UiLine::RoomStartFailedMember, {{"why", why}});
 }
 
 // The loading page's words: what it waits for (a read gone wrong says why, and that it goes on).
-std::string StartingText(const RoomState& state, const std::int64_t now) {
-    if (!state.readProblem.empty()) return state.readProblem + "（再試行しています）";
-    if (state.startAsked) return "開始しています…";
+std::string StartingText(const present::UiLines& lines, const RoomState& state, const std::int64_t now) {
+    if (!state.readProblem.empty()) return Tell(lines, UiLine::RoomRetrying, {{"problem", state.readProblem}});
+    if (state.startAsked) return Tell(lines, UiLine::RoomStarting);
     const std::int64_t seconds = state.starting ? (now - *state.starting) / 1'000'000'000 : 0;
-    return "対戦サーバーを起動しています…（" + std::to_string(seconds) + " 秒）";
+    return Tell(lines, UiLine::RoomServerStarting, {{"seconds", std::to_string(seconds)}});
 }
 
 // The room's timeline in the log (the loading page's comings and goings, with how long the start took).
@@ -163,8 +166,14 @@ std::array<const RoomMember*, kPlaces.size()> Standing(const RoomState& state, c
     return standing;
 }
 
+// The tag beside a member's name (none: another member, not the owner).
+std::string TagText(const present::UiLines& lines, const bool owner, const bool own) {
+    if (!owner && !own) return {};
+    return Tell(lines, owner && own ? UiLine::RoomTagBoth : owner ? UiLine::RoomTagOwner : UiLine::RoomTagOwn);
+}
+
 // The plates over the places, in their order.
-Ui::UiList PlatesOf(const RoomState& state, const std::uint64_t self) {
+Ui::UiList PlatesOf(const present::UiLines& lines, const RoomState& state, const std::uint64_t self) {
     Ui::UiList plates;
     const auto standing = Standing(state, self);
     // Alone, the player sees where the next one comes.
@@ -174,8 +183,8 @@ Ui::UiList PlatesOf(const RoomState& state, const std::uint64_t self) {
         const bool own = member != nullptr && member->userId == self;
         const bool owner = member != nullptr && member->userId == state.room->owner;
         Ui::UiListItem plate;
-        plate.fields["name"] = member != nullptr ? PlayerLabel(member->userId, member->name) : std::string();
-        plate.fields["tag"] = std::string(owner ? "部屋主" : "") + (owner && own ? "・" : "") + (own ? "自分" : "");
+        plate.fields["name"] = member != nullptr ? PlayerLabel(lines, member->userId, member->name) : std::string();
+        plate.fields["tag"] = TagText(lines, owner, own);
         // (a name has the whole plate where no tag stands beside it)
         plate.fields["tagged"] = owner || own;
         plate.fields["untagged"] = !owner && !own;
@@ -188,25 +197,25 @@ Ui::UiList PlatesOf(const RoomState& state, const std::uint64_t self) {
     return plates;
 }
 
-// What the room waits for, in the player's words.
-std::string WaitingText(const RoomState& state, const std::uint64_t self) {
-    if (!state.room) return "部屋を読み込んでいます…";
-    if (!ReadyOf(state, self)) return "「準備する」を押してください";
-    if (!OwnerOf(state, self)) return "部屋主が開始するのを待っています";
-    return AllReady(state) ? "全員の準備ができました" : "ほかの人の準備を待っています";
+// What the room waits for.
+UiLine WaitingLine(const RoomState& state, const std::uint64_t self) {
+    if (!state.room) return UiLine::RoomReading;
+    if (!ReadyOf(state, self)) return UiLine::RoomPressReady;
+    if (!OwnerOf(state, self)) return UiLine::RoomWaitOwner;
+    return AllReady(state) ? UiLine::RoomAllReady : UiLine::RoomWaitOthers;
 }
 
-void ShowRoom(const RoomState& state, const std::uint64_t self, Ui::UiBindings& bindings) {
+void ShowRoom(const present::UiLines& lines, const RoomState& state, const std::uint64_t self, Ui::UiBindings& bindings) {
     if (state.room) {
         const Room& room = *state.room;
         bindings.Set("team_rules", "ルール: " + TeamRulesText(state.choices.teamRules, room.teamRules));
-        ShowMap(ChoiceOf(state.choices.expeditions, room.map), state.gear, bindings);
+        ShowMap(lines, ChoiceOf(state.choices.expeditions, room.map), state.gear, bindings);
         bindings.Set("ready_count", std::to_string(std::ranges::count_if(room.members, &RoomMember::ready)));
         bindings.Set("member_count", std::to_string(room.members.size()));
         bindings.Set("capacity", std::to_string(room.capacity));
     }
     bindings.Set("number", RoomNumberText(state.id));
-    bindings.Set("members", PlatesOf(state, self));
+    bindings.Set("members", PlatesOf(lines, state, self));
     const bool owner = OwnerOf(state, self);
     const std::string ready = ReadyOf(state, self) ? "準備をやめる" : "準備する";
     bindings.Set("ready", ready);
@@ -217,41 +226,41 @@ void ShowRoom(const RoomState& state, const std::uint64_t self, Ui::UiBindings& 
     bindings.Set("main", owner ? std::string("開始") : ready);
     // The status line: the player's last word, else a read gone wrong, else the last start's failure, else what the room
     // waits for.
-    std::string status = WaitingText(state, self);
+    std::string status = Tell(lines, WaitingLine(state, self));
     if (state.said) {
         status = *state.said;
     } else if (!state.problem.empty()) {
         status = state.problem;
     } else if (state.room && !state.room->startError.empty()) {
-        status = StartFailureText(state.room->startError, owner);
+        status = StartFailureText(lines, state.room->startError, owner);
     }
     bindings.Set("status", std::move(status));
 }
 
-Ui::UiBindings RoomBindings(const RoomState& state, const std::uint64_t self) {
+Ui::UiBindings RoomBindings(const present::UiLines& lines, const RoomState& state, const std::uint64_t self) {
     Ui::UiBindings bindings;
     if (!state.room) {
         // (these come with the first read of the room)
         for (const char* id : {"team_rules", "map", "aim", "weapon", "pack"}) bindings.Set(id, std::string());
         bindings.Set("has_map", false);
         bindings.Set("no_map", true);
-        for (const char* id : {"ready_count", "member_count", "capacity"}) bindings.Set(id, std::string("—"));
+        for (const char* id : {"ready_count", "member_count", "capacity"}) bindings.Set(id, Tell(lines, UiLine::ValueUnknown));
     }
-    ShowRoom(state, self, bindings);
+    ShowRoom(lines, state, self, bindings);
     return bindings;
 }
 
-Ui::UiBindings LoadingBindings(const RoomState& state, const std::int64_t now) {
+Ui::UiBindings LoadingBindings(const present::UiLines& lines, const RoomState& state, const std::int64_t now) {
     Ui::UiBindings bindings;
-    bindings.Set("loading", StartingText(state, now));
+    bindings.Set("loading", StartingText(lines, state, now));
     bindings.Set("progress", 0.0);
-    ShowGameAhead(state.room ? ChoiceOf(state.choices.expeditions, state.room->map) : ExpeditionChoice{}, false, bindings);
+    ShowGameAhead(lines, state.room ? ChoiceOf(state.choices.expeditions, state.room->map) : ExpeditionChoice{}, false, bindings);
     return bindings;
 }
 
 // The loading page goes up (why: pressed start, or the room is starting): the room's page (its buttons too) goes away, and
 // with it the word on the player's last action (what the room's page says when it comes back is said then).
-void PutLoadingPage(RoomState& state, PageRoots& roots, const std::int64_t now, const std::string_view why) {
+void PutLoadingPage(const present::UiLines& lines, RoomState& state, PageRoots& roots, const std::int64_t now, const std::string_view why) {
     state.starting = now;
     state.failingSince.reset();
     state.readProblem.clear();
@@ -259,31 +268,33 @@ void PutLoadingPage(RoomState& state, PageRoots& roots, const std::int64_t now, 
     Note("loading page up (" + std::string(why) + ")");
     // The room's page goes: the loading page has nothing to press, so a start asked once is not asked again.
     TakePageRoot(roots, kScreenRoot);
-    PutPageRoot(roots, kLoadingRoot, state.loadingDocument, "starting", LoadingBindings(state, now));
+    PutPageRoot(roots, kLoadingRoot, state.loadingDocument, "starting", LoadingBindings(lines, state, now));
 }
 
 // The room's page comes back (why: said by the caller).
-void PutRoomPage(RoomState& state, PageRoots& roots, const std::uint64_t self) {
+void PutRoomPage(const present::UiLines& lines, RoomState& state, PageRoots& roots, const std::uint64_t self) {
     state.starting.reset();
     state.startAsked = false;
     state.failingSince.reset();
     state.readProblem.clear();
     TakePageRoot(roots, kLoadingRoot);
-    PutPageRoot(roots, kScreenRoot, state.roomDocument, "room", RoomBindings(state, self));
+    PutPageRoot(roots, kScreenRoot, state.roomDocument, "room", RoomBindings(lines, state, self));
 }
 
 // The start failed on the loading page (code: why): the room's page, with why.
-void StartFailed(RoomState& state, PageRoots& roots, const std::uint64_t self, const std::int64_t now, const std::string& code) {
+void StartFailed(const present::UiLines& lines, RoomState& state, PageRoots& roots, const std::uint64_t self, const std::int64_t now,
+                 const std::string& code) {
     Note("the start failed after " + SinceText(state, now) + ": " + code);
-    PutRoomPage(state, roots, self);
+    PutRoomPage(lines, state, roots, self);
 }
 
 // A read of the room gone wrong on the loading page: the page says why and goes on, until the reads have gone wrong for
 // kReadsGiveUp in a row.
-void ReadWentWrong(RoomState& state, PageRoots& roots, const std::uint64_t self, const std::int64_t now, const std::string& why) {
+void ReadWentWrong(const present::UiLines& lines, RoomState& state, PageRoots& roots, const std::uint64_t self, const std::int64_t now,
+                   const std::string& why) {
     state.readProblem = why;
     if (!state.failingSince) state.failingSince = now;
-    if (now - *state.failingSince >= kReadsGiveUp) StartFailed(state, roots, self, now, "the room could not be read");
+    if (now - *state.failingSince >= kReadsGiveUp) StartFailed(lines, state, roots, self, now, "the room could not be read");
 }
 
 std::uint64_t SelfOf(const GatewayClient& gateway) { return gateway.Session() ? gateway.Session()->userId : 0; }
@@ -298,20 +309,20 @@ void AskReady(RoomState& room, GatewayClient& gateway) {
 }
 
 // The owner's 開始.
-void AskStart(RoomState& room, GatewayClient& gateway, PageRoots& roots, const std::int64_t now) {
+void AskStart(const present::UiLines& lines, RoomState& room, GatewayClient& gateway, PageRoots& roots, const std::int64_t now) {
     gateway.Ask("start", StartRequest(room.id, RandomHex(16)));
     room.said.reset();
     if (AllReady(room)) {
         // The loading page at once, before any answer (a start not ready everywhere waits for its refusal).
         room.startAsked = true;
-        PutLoadingPage(room, roots, now, "pressed start");
+        PutLoadingPage(lines, room, roots, now, "pressed start");
     } else {
-        room.said = "開始しています…";
+        room.said = Tell(lines, UiLine::RoomStarting);
     }
 }
 
 K::SystemResult RoomActions(K::Res<WT::RealTime> time, K::MessageReader<Ui::UiAction> actions, K::Res<I::ButtonInput<I::KeyCode>> keys,
-                            K::ResMut<RoomState> state, K::ResMut<GatewayClient> gateway, K::MessageWriter<W::CopyToClipboard> clipboard,
+                            K::Res<InterfaceLines> lines, K::ResMut<RoomState> state, K::ResMut<GatewayClient> gateway, K::MessageWriter<W::CopyToClipboard> clipboard,
                             K::Query<K::Write<Ui::UiBindings>> bindings, PageRoots roots) {
     // What the player asked this frame, by the page's buttons and the room's own keys; nothing on the loading page.
     std::vector<std::string> asked;
@@ -324,10 +335,10 @@ K::SystemResult RoomActions(K::Res<WT::RealTime> time, K::MessageReader<Ui::UiAc
         if (ask == "pvp.ready") {
             AskReady(room, *gateway);
         } else if (ask == "pvp.start") {
-            AskStart(room, *gateway, roots, time->elapsed);
+            AskStart(lines->lines, room, *gateway, roots, time->elapsed);
         } else if (ask == "pvp.copy") {
             clipboard.Send(W::CopyToClipboard{RoomNumberText(room.id)});
-            room.said = "部屋番号をコピーしました";
+            room.said = Tell(lines->lines, UiLine::RoomNumberCopied);
         } else if (ask == "pvp.leave") {
             gateway->Ask("leave", LeaveRequest(room.id, RandomHex(16)));
             room.leaving = true;
@@ -335,15 +346,15 @@ K::SystemResult RoomActions(K::Res<WT::RealTime> time, K::MessageReader<Ui::UiAc
             continue;
         }
         if (room.starting) continue;  // (the room's page is gone)
-        if (auto root = bindings.GetMut<Ui::UiBindings>(kScreenRoot)) ShowRoom(room, SelfOf(*gateway), *root);
+        if (auto root = bindings.GetMut<Ui::UiBindings>(kScreenRoot)) ShowRoom(lines->lines, room, SelfOf(*gateway), *root);
     }
     return {};
 }
 
 // One answer of the Gateway, judged: the room's page or the loading page as it says, the game, or the lobby. True when
 // the screen changes.
-bool Judge(RoomState& room, const GatewayResult& result, const std::uint64_t self, const std::int64_t now, ScreenRequest& request,
-           PageRoots& roots) {
+bool Judge(const present::UiLines& lines, RoomState& room, const GatewayResult& result, const std::uint64_t self, const std::int64_t now,
+           ScreenRequest& request, PageRoots& roots) {
     // The last ready call answered (done or refused): the room's own word on the readiness from now on.
     if (result.tag == "ready" && --room.readyCalls == 0) room.asked.reset();
     if (result.tag == "start") room.startAsked = false;
@@ -361,18 +372,18 @@ bool Judge(RoomState& room, const GatewayResult& result, const std::uint64_t sel
         // This player is no longer in the room (it is gone, its match ended, or it was left elsewhere): the lobby.
         const bool out = result.status == 404 || result.status == 410 || result.errorCode == "not_member";
         if (out) {
-            request.next = ScreenChange{.screen = Screen::Lobby, .status = GatewayErrorText(result, room.gateway)};
+            request.next = ScreenChange{.screen = Screen::Lobby, .status = GatewayErrorText(lines, result, room.gateway)};
             return true;
         }
-        const std::string why = GatewayErrorText(result, room.gateway);
+        const std::string why = GatewayErrorText(lines, result, room.gateway);
         tell(why);
         if (room.starting) {
             if (result.tag == "start") {
                 // The start did not get through: the room's page, with why (a later read that finds the room starting
                 // puts the loading page up again).
-                StartFailed(room, roots, self, now, result.errorCode);
+                StartFailed(lines, room, roots, self, now, result.errorCode);
             } else if (!action) {
-                ReadWentWrong(room, roots, self, now, why);
+                ReadWentWrong(lines, room, roots, self, now, why);
             }
         }
         return false;
@@ -380,9 +391,9 @@ bool Judge(RoomState& room, const GatewayResult& result, const std::uint64_t sel
     std::string error;
     auto read = ParseRoom(result.body, error);
     if (!read) {
-        const std::string why = "Gateway の答えを読めません: " + error;
+        const std::string why = Tell(lines, UiLine::GatewayUnreadable, {{"why", error}});
         tell(why);
-        if (room.starting && !action) ReadWentWrong(room, roots, self, now, why);
+        if (room.starting && !action) ReadWentWrong(lines, room, roots, self, now, why);
         return false;
     }
     room.room = std::move(*read);
@@ -404,9 +415,9 @@ bool Judge(RoomState& room, const GatewayResult& result, const std::uint64_t sel
             // the next read tries again.
             if (chosen.bringsCarried) {
                 if (const auto ended = AbandonLastMatchInSave(room.savePath); !ended && ended.error().code == SaveFailureCode::WriteFailed) {
-                    room.problem = SaveText(ended.error());
+                    room.problem = SaveText(lines, ended.error());
                     room.said.reset();
-                    if (room.starting) StartFailed(room, roots, self, now, "the last match could not be given up in the save");
+                    if (room.starting) StartFailed(lines, room, roots, self, now, "the last match could not be given up in the save");
                     return false;
                 }
             }
@@ -420,22 +431,24 @@ bool Judge(RoomState& room, const GatewayResult& result, const std::uint64_t sel
                                         .stage = chosen.stage};
             return true;
         }
-        room.problem = "Gateway の接続先を読めません: " + connect.server;
+        room.problem = Tell(lines, UiLine::GatewayConnectUnreadable, {{"address", connect.server}});
         room.said.reset();
-        if (room.starting) StartFailed(room, roots, self, now, "the connect could not be read");
+        if (room.starting) StartFailed(lines, room, roots, self, now, "the connect could not be read");
         return false;
     }
     if (phase == "starting" && !room.starting) {
-        PutLoadingPage(room, roots, now, "the room is starting");
+        PutLoadingPage(lines, room, roots, now, "the room is starting");
     } else if (phase == "open" && room.starting && !room.startAsked) {
         // The start found no Match (the room says why: start_error) or never got through: the room's page.
-        StartFailed(room, roots, self, now, room.room->startError.empty() ? std::string("the room is open") : room.room->startError);
+        StartFailed(lines, room, roots, self, now, room.room->startError.empty() ? std::string("the room is open") : room.room->startError);
     }
     return false;
 }
 
-K::SystemResult RoomGateway(K::Res<WT::RealTime> time, K::ResMut<RoomState> state, K::ResMut<GatewayClient> gateway,
-                            K::ResMut<ScreenRequest> request, K::Query<K::Write<Ui::UiBindings>> bindings, PageRoots roots) {
+K::SystemResult RoomGateway(K::Res<WT::RealTime> time, K::Res<InterfaceLines> interfaceLines, K::ResMut<RoomState> state,
+                            K::ResMut<GatewayClient> gateway, K::ResMut<ScreenRequest> request, K::Query<K::Write<Ui::UiBindings>> bindings,
+                            PageRoots roots) {
+    const present::UiLines& lines = interfaceLines->lines;
     const std::int64_t now = time->elapsed;
     RoomState& room = *state;
     const std::uint64_t self = SelfOf(*gateway);
@@ -447,7 +460,7 @@ K::SystemResult RoomGateway(K::Res<WT::RealTime> time, K::ResMut<RoomState> stat
     // The loading page's words follow the time (its seconds) as well as the answers.
     if (room.starting) {
         if (auto shown = bindings.GetMut<Ui::UiBindings>(kLoadingRoot)) {
-            const std::string text = StartingText(room, now);
+            const std::string text = StartingText(lines, room, now);
             const auto* words = shown->Find("loading");
             if (words == nullptr || std::get<std::string>(*words) != text) shown->Set("loading", text);
         }
@@ -459,11 +472,11 @@ K::SystemResult RoomGateway(K::Res<WT::RealTime> time, K::ResMut<RoomState> stat
         return {};
     }
     const bool known = room.room.has_value();
-    const std::string waited = WaitingText(room, self);
-    if (Judge(room, *result, self, now, request.Get(), roots) || room.starting) return {};
+    const UiLine waited = WaitingLine(room, self);
+    if (Judge(lines, room, *result, self, now, request.Get(), roots) || room.starting) return {};
     // Someone got ready, or came: the word on the player's last action gives way to what the room waits for now.
-    if (known && result->tag == "room" && WaitingText(room, self) != waited) room.said.reset();
-    if (auto shown = bindings.GetMut<Ui::UiBindings>(kScreenRoot)) ShowRoom(room, self, *shown);
+    if (known && result->tag == "room" && WaitingLine(room, self) != waited) room.said.reset();
+    if (auto shown = bindings.GetMut<Ui::UiBindings>(kScreenRoot)) ShowRoom(lines, room, self, *shown);
     return {};
 }
 
@@ -489,18 +502,18 @@ void BuildRoom(O::WorldSetup& setup, const ScreenChange& change, const GatewayCo
     r.AddSystem<&RoomGateway>(InScreenUpdate(std::string(RoomGatewaySystem::kName), {RoomActionsSystem{}}));
     r.AddSystem<&StandMembers>(InScreenUpdate("object_fps_pvp.StandMembers", {RoomGatewaySystem{}}));
     setup.Prepare([change, context, game](K::World& w) -> Base::Result<void, O::OrchestrationError> {
+        const present::UiLines& lines = w.Resource<InterfaceLines>()->lines;
         RoomState state;
         state.id = change.room;
         state.gateway = context.gateway.ToString();
         state.choices = context.choices;
         state.savePath = SavePath(context.dataDirectory);
         const auto save = ReadSave(state.savePath);
-        state.gear = GearOf(save, *game);
-        std::string told = change.status;
-        if (!save) told += (told.empty() ? "" : "　") + SaveText(save.error());  // (why the page cannot say the gear)
+        state.gear = GearOf(lines, save, *game);
+        std::string told = WithNote(lines, change.status, save ? std::string() : SaveText(lines, save.error()));  // (why the page cannot say the gear)
         if (!told.empty()) state.said = std::move(told);
         const auto* gateway = w.Resource<GatewayClient>();
-        state.roomDocument = PlaceScreenDocument(w, RoomDocument(), "room", RoomBindings(state, gateway != nullptr ? SelfOf(*gateway) : 0), {});
+        state.roomDocument = PlaceScreenDocument(w, RoomDocument(), "room", RoomBindings(lines, state, gateway != nullptr ? SelfOf(*gateway) : 0), {});
         // The loading page's document, asked for now: the page goes up at once when the room starts.
         state.loadingDocument = w.ResourceMut<WA::AssetRequests>()->Load<Ui::UiAsset>(A::AssetId("object_fps_pvp.ui.game"));
         w.Insert(kLoadingRoot, GYO::Engine::Transform::Transform{});

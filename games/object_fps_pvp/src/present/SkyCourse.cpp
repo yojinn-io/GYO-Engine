@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 #include <iterator>
+#include <numbers>
 
 namespace object_fps_pvp::present {
 
@@ -147,6 +148,18 @@ std::optional<SkyFog> FogAt(const std::span<const SkyFog> fog, const float progr
 
 std::optional<SkyFog> FogOf(const std::span<const SkyFog> fog, const std::optional<SkyAfterLimit>& after, const float moment) noexcept {
     return moment <= 1.0F || !after ? FogAt(fog, moment) : FogAt(after->fog, moment - 1.0F);
+}
+
+CameraTilt CameraTiltAt(const SkyAfterLimit& after, const float gone) noexcept {
+    const std::vector<SkyCameraShake>& shake = after.cameraShake;
+    if (shake.empty()) return {};
+    const float at = std::min(gone, shake.back().at);
+    const CoursePlace place = PlaceAmong(std::span<const SkyCameraShake>(shake), at);
+    const float most = std::lerp(shake[place.from].degrees, shake[place.to].degrees, place.share) * std::numbers::pi_v<float> / 180.0F;
+    const float seconds = at * after.seconds;
+    // Two notes each, so that it does not swing evenly; their shares are 1 together, so that it is never past the most.
+    const auto swing = [&](const float slow, const float fast) { return most * (0.65F * std::sin(seconds * slow) + 0.35F * std::sin(seconds * fast)); };
+    return {swing(62.0F, 97.0F), swing(53.0F, 88.0F)};
 }
 
 } // namespace object_fps_pvp::present

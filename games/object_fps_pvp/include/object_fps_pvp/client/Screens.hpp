@@ -20,6 +20,7 @@
 #include "object_fps_pvp/client/PlayRequest.hpp"
 #include "object_fps_pvp/client/Save.hpp"
 #include "object_fps_pvp/client/Settings.hpp"
+#include "object_fps_pvp/present/UiLines.hpp"
 #include "object_fps_pvp/sim/EntryRules.hpp"
 #include "object_fps_pvp/world/Carried.hpp"
 #include "object_fps_pvp/world/Config.hpp"
@@ -194,7 +195,7 @@ struct FrameNotes final {
     bool shown = false;            // a screen's document was laid out
     std::string failure{};           // why a screen's document was not shown (empty: no failure seen)
     std::string mismatch{};          // the Match's content differs from this Client's
-    std::string endReason{};         // why the last connection ended
+    std::string endReason{};         // why the last connection ended (net's reason and its detail)
     std::string map{};               // why the game's map did not load
     std::string content{};           // why the content did not load (the start screen closes the window)
     std::string play{};              // why the play the level editor asked for did not begin (the window closes)
@@ -270,7 +271,7 @@ struct RoomChoices final {
 // The Gateway's screens' words (GatewayScreen.cpp): what the player reads for a call that went wrong (gateway: its
 // address), for a room's team rule (the installed team rule's name; one this Client does not have, its id), and for its
 // map.
-[[nodiscard]] std::string GatewayErrorText(const GatewayResult& result, const std::string& gateway);
+[[nodiscard]] std::string GatewayErrorText(const present::UiLines& lines, const GatewayResult& result, const std::string& gateway);
 [[nodiscard]] std::string TeamRulesText(const std::vector<TeamRulesChoice>& choices, std::string_view id);
 // A room's map (an expedition's id): the installed expedition's name; one this Client does not have, its id.
 [[nodiscard]] std::string ExpeditionName(const std::vector<ExpeditionChoice>& expeditions, std::string_view expedition);
@@ -281,7 +282,7 @@ struct RoomChoices final {
 [[nodiscard]] std::string RoomNumberText(std::uint64_t room);
 // What the player reads for a player (display-name declaration 5.3): the name they signed in with, or "Player <userId>"
 // when they have none. The room and the game's overhead labels show the same words.
-[[nodiscard]] std::string PlayerLabel(std::uint64_t userId, std::string_view name);
+[[nodiscard]] std::string PlayerLabel(const present::UiLines& lines, std::uint64_t userId, std::string_view name);
 
 // Whether the Sim World plays (connects) in this screen; whether the Solo World plays.
 [[nodiscard]] bool SimPlays(Screen screen) noexcept;

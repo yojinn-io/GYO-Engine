@@ -69,6 +69,19 @@ void HashValue(GYO::Kernel::Hasher& h, const ItemLine& v) {
     HashValue(h, v.text);
 }
 
+void HashValue(GYO::Kernel::Hasher& h, const ItemTake& v) {
+    HashValue(h, v.seconds);
+    HashValue(h, v.walk);
+    HashValue(h, v.hp.value_or(0));  // one that gives some gives 1 or more
+    HashValue(h, static_cast<std::uint64_t>(v.gives.size()));
+    for (const GivenEffect& given : v.gives) {
+        HashValue(h, given.effect.id);
+        HashValue(h, given.seconds.value_or(0.0));  // more than 0 when it says any
+    }
+    HashValue(h, static_cast<std::uint64_t>(v.cures.size()));
+    for (const NamedEffect& cured : v.cures) HashValue(h, cured.id);
+}
+
 void HashValue(GYO::Kernel::Hasher& h, const ItemDefinition& v) {
     HashValue(h, v.id);
     HashValue(h, v.name);
@@ -83,6 +96,8 @@ void HashValue(GYO::Kernel::Hasher& h, const ItemDefinition& v) {
     HashValue(h, v.ammoCaliber.value_or(std::string()));
     HashValue(h, static_cast<std::uint64_t>(v.container.size()));
     for (const EquipmentSlot& slot : v.container) HashValue(h, slot);
+    HashValue(h, static_cast<std::uint8_t>(v.take.has_value() ? 1 : 0));
+    if (v.take) HashValue(h, *v.take);
     // Its box on the ground (who reaches it).
     for (const float value : {v.ground.size.x, v.ground.size.y, v.ground.size.z}) HashValue(h, value);
 }
@@ -128,6 +143,7 @@ void HashValue(GYO::Kernel::Hasher& h, const HarmRules& v) { HashValue(h, static
 void HashValue(GYO::Kernel::Hasher& h, const PlayerActionRules& v) {
     HashValue(h, static_cast<std::uint8_t>(v.dropAndTakeItems ? 1 : 0));
     HashValue(h, static_cast<std::uint8_t>(v.fireGuns ? 1 : 0));
+    HashValue(h, static_cast<std::uint8_t>(v.useItems ? 1 : 0));
 }
 
 void HashValue(GYO::Kernel::Hasher& h, const RecordRules& v) { HashValue(h, static_cast<std::uint8_t>(v.counted.value_or(true) ? 1 : 0)); }
@@ -322,7 +338,8 @@ void HashRig(K::Hasher& h, const character::CharacterRig& rig) {
     HashVec3(h, rig.anchor);
 }
 
-// One kind: what the play reads of it. Its blocks' colors and where its health shows are the picture's (as a door's color).
+// One kind: what the play reads of it. Its blocks' colors (as a door's), its corpse's name and where its health shows are
+// the picture's.
 void HashKind(K::Hasher& h, const character::CharacterDefinition& kind) {
     HashValue(h, kind.name);
     HashValue(h, kind.bodySize);

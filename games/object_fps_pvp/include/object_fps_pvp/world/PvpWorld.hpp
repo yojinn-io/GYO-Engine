@@ -8,7 +8,10 @@
 //                       UseWeapons               both ends: the held weapon's reload (rounds taken from the player's
 //                                                stacks of its caliber) and fire (magazine, cooldown, the shot's tick;
 //                                                the empty click's tick)
-//                       RemoveEmptyStacks        Match only: a stack a reload emptied is removed
+//                       UseItems                 both ends: the item in use used up at its end; Q (world/UseItems.hpp)
+//                       ApplyEffects             both ends: the effects on the bodies (world/Effects.hpp)
+//                       RemoveEmptyStacks        Match only: a stack a reload or a use emptied is removed (MoveItems fills
+//                                                the quick slot again)
 //   FixedUpdate/PostUpdate JudgeShots            Match only: the shot's ray, the hit, the damage, death, of a player or a
 //                                                monster (world/Monsters.hpp)
 //                       RespawnPlayers           Match only: the farthest free spawn after the respawn time, where the
@@ -575,20 +578,23 @@ struct HeldReload final {
     double reloadSeconds = 0.0;
 };
 
-// The change of weapons a player is making, for its clips (ActiveItem): while changing, the weapon in hand put away from since over hideSeconds (its final hide seconds); the weapon in hand taken
-// out until readyTick over drawSeconds (its final draw seconds; readyTick 0: not taken out).
+// The change of weapons a player is making, for its clips (ActiveItem, ItemUse): while changing, the weapon in hand
+// put away from since over hideSeconds (its final hide seconds); the weapon in hand taken out until readyTick over
+// drawSeconds (its final draw seconds; readyTick 0: not taken out). Using an item since usingSince (0: it uses none),
+// the weapon in hand is put away from then and kept down.
 struct HeldChange final {
     bool changing = false;
     std::uint64_t since = 0;
     double hideSeconds = 0.0;
     std::uint64_t readyTick = 0;
     double drawSeconds = 0.0;
+    std::uint64_t usingSince = 0;
     friend bool operator==(const HeldChange&, const HeldChange&) = default;
 };
 
-// The change of weapons of a player's ActiveItem, with the final rules of the weapon in its hand (none: it holds none;
-// putting away and taking out then take no time). The Match and a Client both make it this way.
-[[nodiscard]] HeldChange HeldChangeOf(const ActiveItem& active, const std::optional<sim::WeaponRules>& inHand);
+// The change of weapons of a player's ActiveItem and the item it uses, with the final rules of the weapon in its hand
+// (none: it holds none; putting away and taking out then take no time). The Match and a Client both make it this way.
+[[nodiscard]] HeldChange HeldChangeOf(const ActiveItem& active, const ItemUse& use, const std::optional<sim::WeaponRules>& inHand);
 
 // What a player holds (sim::AnimationInput::holding): 0 no weapon, else the weapon table's index + 1.
 [[nodiscard]] std::uint32_t HoldingOf(std::optional<std::uint32_t> weapon);

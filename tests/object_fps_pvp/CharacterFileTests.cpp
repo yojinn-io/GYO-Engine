@@ -102,12 +102,13 @@ std::string FileOf(Members members, const Members& own) {
     return "{" + text + "}";
 }
 const std::string kBody = R"({"height": 1.8, "radius": 0.25, "eye_height": 1.6, "crouch_height": 1.2, "crouch_eye_height": 1.0})";
+const std::string kCorpseName = R"({"line": "character.beast.corpse_name", "text": "獣の死体"})";
 const std::string kHealth = R"({"maximum_hp": 100, "parts": [{"name": "body", "permille": 1000}]})";
 // The players' kind, with a model; and one without, that does not move.
-const Members kPlayers{{"version", "14"}, {"body", kBody}, {"movement", R"({"mode": "walk", "movement_speed": 3})"}, {"health", kHealth},
+const Members kPlayers{{"version", "15"}, {"body", kBody}, {"movement", R"({"mode": "walk", "movement_speed": 3})"}, {"health", kHealth},
                        {"equipment_slots", "[]"}, {"default_weapon", R"("fists/weapon.json")"}, {"model_asset_id", R"("m")"},
                        {"animation_profile_asset_id", R"("p")"}, {"bone_masks_asset_id", R"("b")"}, {"animation_binding", "{}"}};
-const Members kBlocks{{"version", "14"}, {"body", kBody}, {"health", kHealth}, {"remains_seconds", "0.5"}, {"blocks", R"({"body": [1, 1, 1]})"}};
+const Members kBlocks{{"version", "15"}, {"body", kBody}, {"health", kHealth}, {"remains_seconds", "0.5"}, {"blocks", R"({"body": [1, 1, 1]})"}};
 } // namespace
 
 TEST_CASE("PvP characters: what a character file of the players' kind and of another must have, and must not") {
@@ -124,10 +125,12 @@ TEST_CASE("PvP characters: what a character file of the players' kind and of ano
     CHECK_MESSAGE(!blocks->movementAbility.has_value(), "[mb-character-still] no movement written: it does not move");
     CHECK_MESSAGE(blocks->remainsSeconds == 0.5, "[mb-character-remains] the least");
     CHECK_MESSAGE(blocks->corpseSlots == 0U, "[ml-corpse-slots] none written");
+    CHECK_MESSAGE(!blocks->corpseName.has_value(), "[ml-corpse-name] a kind whose corpse holds nothing need not name it");
     for (const std::uint32_t slots : {1U, 24U}) {
-        const auto left = C::ParseCharacter(FileOf(kBlocks, {{"corpse_slots", std::to_string(slots)}}), false, error);
+        const auto left = C::ParseCharacter(FileOf(kBlocks, {{"corpse_slots", std::to_string(slots)}, {"corpse_name", kCorpseName}}), false, error);
         REQUIRE_MESSAGE(left.has_value(), error);
         CHECK_MESSAGE(left->corpseSlots == slots, "[ml-corpse-slots]");
+        CHECK_MESSAGE((left->corpseName == ItemLine{"character.beast.corpse_name", "獣の死体"}), "[ml-corpse-name]");
     }
     CHECK(blocks->blocks.size() == 1);
     CHECK(blocks->equipmentSlots.empty());
@@ -145,8 +148,8 @@ TEST_CASE("PvP characters: what a character file of the players' kind and of ano
         std::string why;
     };
     const std::vector<Refused> refused{
-        {true, {{"version", "13"}}, "unsupported version"},
-        {true, {{"version", "15"}}, "unsupported version"},
+        {true, {{"version", "14"}}, "unsupported version"},
+        {true, {{"version", "16"}}, "unsupported version"},
         {true, {{"body", ""}}, "missing member body"},
         {true, {{"movement", ""}}, "missing member movement"},
         {false, {{"movement", "{}"}}, "missing member mode"},
@@ -181,6 +184,14 @@ TEST_CASE("PvP characters: what a character file of the players' kind and of ano
         {false, {{"corpse_slots", "6"}, {"equipment_slots", R"([{"name": "maw", "kind": "weapon"}])"}}, "corpse_slots with equipment_slots"},
         {false, {{"corpse_slots", "0"}}, "corpse_slots is not 1 to 24"},
         {false, {{"corpse_slots", "25"}}, "corpse_slots is not 1 to 24"},
+        // A corpse that can be searched has a name, whichever slots it has, written as an item's.
+        {false, {{"corpse_slots", "6"}}, "missing member corpse_name"},
+        {true, {{"equipment_slots", R"([{"name": "maw", "kind": "weapon"}])"}}, "missing member corpse_name"},
+        {false, {{"equipment_slots", R"([{"name": "maw", "kind": "weapon"}])"}}, "missing member corpse_name"},
+        {false, {{"corpse_name", R"({"line": "character.beast.corpse_name"})"}}, "missing member text in corpse_name"},
+        {false, {{"corpse_name", R"({"line": "character.beast.corpse_name", "text": ""})"}}, "corpse_name.text"},
+        {false, {{"corpse_name", R"({"line": "character.beast.corpse_name", "text": ")" + std::string(129, 't') + "\"}"}}, "corpse_name.text"},
+        {false, {{"corpse_name", R"({"line": ")" + std::string(97, 'l') + R"(", "text": "t"})"}}, "corpse_name.line"},
     };
     for (const Refused& bad : refused) {
         const std::string text = FileOf(bad.player ? kPlayers : kBlocks, bad.own);
@@ -188,4 +199,8 @@ TEST_CASE("PvP characters: what a character file of the players' kind and of ano
         CHECK_FALSE_MESSAGE(C::ParseCharacter(text, bad.player, error).has_value(), "[mb-character-refused] " << bad.why);
         CHECK_MESSAGE(error.find(bad.why) != std::string::npos, "[mb-character-refused] " << error);
     }
+    // The member to change, for the author's tools.
+    object_fps_pvp::data::Refusal refusal;
+    CHECK_FALSE(C::ParseCharacter(FileOf(kBlocks, {{"corpse_slots", "6"}}), false, refusal).has_value());
+    CHECK_MESSAGE(refusal.member == "corpse_name", "[ml-corpse-name] " << refusal.member);
 }

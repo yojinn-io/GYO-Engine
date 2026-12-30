@@ -38,7 +38,7 @@ const std::string kTap = R"({"name": "tap", "damage": 10, "shape": "circle", "ra
     "moves": [{"part": "arm", "landing": 1, "offset": [0, 1, 0], "above_metres": 1, "drop_seconds": 0.25, "return_seconds": 0.25}]})";
 // A trunk that is as wide as it is deep, and an arm. more: other members of its file.
 std::string TrunkText(const std::string& more) {
-    return R"({"version": 14, "body": {"height": 3, "radius": 0.75, "eye_height": 2}, "attacks": [)" + kTap + R"(], "health": {"maximum_hp": 1000,
+    return R"({"version": 15, "body": {"height": 3, "radius": 0.75, "eye_height": 2}, "attacks": [)" + kTap + R"(], "health": {"maximum_hp": 1000,
         "parts": [{"name": "trunk", "permille": 1000}, {"name": "arm", "permille": 500}]}, "remains_seconds": 2, "corpse_slots": 4,
         "blocks": {"trunk": [1, 1, 1], "arm": [1, 1, 1]})" + more + "}";
 }

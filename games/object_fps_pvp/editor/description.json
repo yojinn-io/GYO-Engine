@@ -67,18 +67,21 @@
         {"name": "height", "type": "number", "label": {"ja": "高さ", "en": "Height"}, "unit": "m", "above": 0.0, "initial": 2.1},
         {"name": "thickness", "type": "number", "label": {"ja": "厚さ", "en": "Thickness"}, "unit": "m", "above": 0.0, "initial": 0.1},
         {"name": "swing", "type": "angle", "label": {"ja": "開く角度", "en": "Opening angle"}, "help": {"ja": "マイナスなら反対側に開きます", "en": "Negative: opens the other way"}, "min": -3.1415927, "max": 3.1415927, "nonzero": true, "initial": 1.5707963},
-        {"name": "open", "type": "boolean", "label": {"ja": "最初から開いている", "en": "Starts open"}, "initial": false},
+        {"name": "open", "type": "boolean", "label": {"ja": "最初から開いている", "en": "Starts open"}, "optional": true, "initial": false},
         {"name": "color", "type": "color", "label": {"ja": "色", "en": "Color"}, "initial": [0.55, 0.35, 0.2]},
         {"name": "reach", "type": "number", "label": {"ja": "操作できる距離", "en": "Use distance"}, "help": {"ja": "未入力なら、ルールの距離を使います", "en": "If empty, the distance in the rules is used"}, "unit": "m", "optional": true, "above": 0.0}
       ],
       "events": [
-        {"name": "used", "label": {"ja": "使われた", "en": "Used"}}
+        {"name": "used", "label": {"ja": "使われた", "en": "Used"}},
+        {"name": "opened", "label": {"ja": "開いた", "en": "Opened"}},
+        {"name": "closed", "label": {"ja": "閉まった", "en": "Shut"}}
       ],
       "actions": [
         {"name": "toggle", "label": {"ja": "開け閉めする", "en": "Open or shut"}},
         {"name": "open", "label": {"ja": "開ける", "en": "Open"}},
         {"name": "close", "label": {"ja": "閉める", "en": "Shut"}}
-      ]
+      ],
+      "state": true
     },
     {
       "kind": "targets",
@@ -381,7 +384,7 @@
         {"name": "color", "type": "color", "label": {"ja": "色", "en": "Color"}, "initial": [0.35, 0.35, 0.35]},
         {"name": "reach", "type": "number", "label": {"ja": "操作できる距離", "en": "Use distance"}, "help": {"ja": "未入力なら、ルールの距離を使います", "en": "If empty, the distance in the rules is used"}, "unit": "m", "optional": true, "above": 0.0},
         {"name": "color_on", "type": "color", "label": {"ja": "オンの色", "en": "Color when on"}, "initial": [0.3, 0.85, 0.4]},
-        {"name": "starts_on", "type": "boolean", "label": {"ja": "最初からオン", "en": "Starts on"}, "initial": false}
+        {"name": "starts_on", "type": "boolean", "label": {"ja": "最初からオン", "en": "Starts on"}, "optional": true, "initial": false}
       ],
       "events": [
         {"name": "used", "label": {"ja": "使われた", "en": "Used"}},
@@ -392,7 +395,8 @@
         {"name": "toggle", "label": {"ja": "切り替える", "en": "Toggle"}},
         {"name": "turn_on", "label": {"ja": "オンにする", "en": "Turn on"}},
         {"name": "turn_off", "label": {"ja": "オフにする", "en": "Turn off"}}
-      ]
+      ],
+      "state": true
     },
     {
       "kind": "areas",
@@ -490,8 +494,9 @@
         {"name": "stack", "type": "integer", "label": {"ja": "重ねられる数", "en": "Stack"}, "optional": true, "min": 1, "max": 4294967295, "initial": 1},
         {"name": "ammo", "type": "group", "label": {"ja": "弾薬", "en": "Ammunition"}, "optional": true, "when": "stack", "fields": [{"name": "caliber", "type": "text", "label": {"ja": "口径", "en": "Caliber"}, "min_bytes": 1, "max_bytes": 32, "initial": "nail"}]},
         {"name": "container", "type": "list", "label": {"ja": "中の枠", "en": "Slots inside"}, "optional": true, "min": 1, "unique": "name", "of": {"type": "group", "label": {"ja": "枠", "en": "Slot"}, "fields": [{"name": "name", "type": "id", "label": {"ja": "名前", "en": "Name"}, "max_bytes": 32, "initial": "slot_1"}, {"name": "kind", "type": "text", "label": {"ja": "種類", "en": "Kind"}, "min_bytes": 1, "max_bytes": 32, "initial": "pack"}]}},
+        {"name": "use", "type": "group", "label": {"ja": "使う", "en": "Use"}, "optional": true, "when": "stack", "fields": [{"name": "take", "type": "group", "label": {"ja": "飲む・巻く", "en": "Take"}, "fields": [{"name": "seconds", "type": "number", "label": {"ja": "使う時間", "en": "Takes"}, "unit": "s", "max": 86400.0, "above": 0.0, "initial": 3.0}, {"name": "walk", "type": "integer", "label": {"ja": "使う間の歩く速さ（千分率）", "en": "Walking speed meanwhile (thousandths)"}, "min": 0, "max": 1000, "initial": 500}, {"name": "hp", "type": "integer", "label": {"ja": "戻る体力", "en": "HP back"}, "optional": true, "min": 1, "max": 1000000, "initial": 20}, {"name": "gives", "type": "list", "label": {"ja": "与える効果", "en": "Gives"}, "optional": true, "min": 1, "of": {"type": "group", "label": {"ja": "効果", "en": "Effect"}, "fields": [{"name": "effect", "type": "reference", "label": {"ja": "効果", "en": "Effect"}, "list": "effects"}, {"name": "seconds", "type": "number", "label": {"ja": "続く時間", "en": "Lasts"}, "help": {"ja": "なければ、治すまで続く", "en": "Without it, until it is cured"}, "unit": "s", "optional": true, "max": 86400.0, "above": 0.0, "initial": 30.0}]}}, {"name": "cures", "type": "list", "label": {"ja": "治す効果", "en": "Cures"}, "optional": true, "min": 1, "of": {"type": "reference", "label": {"ja": "効果", "en": "Effect"}, "list": "effects"}}]}]},
         {"name": "ground", "type": "group", "label": {"ja": "地面での形", "en": "On the ground"}, "fields": [{"name": "size", "type": "size", "label": {"ja": "大きさ", "en": "Size"}, "unit": "m", "initial": [0.2, 0.12, 0.15]}]},
-        {"name": "look", "type": "group", "label": {"ja": "見た目", "en": "Look"}, "optional": true, "fields": [{"name": "color", "type": "color", "label": {"ja": "色", "en": "Color"}, "optional": true, "initial": [0.5, 0.5, 0.5]}]}
+        {"name": "look", "type": "group", "label": {"ja": "見た目", "en": "Look"}, "optional": true, "fields": [{"name": "color", "type": "color", "label": {"ja": "色", "en": "Color"}, "optional": true, "initial": [0.5, 0.5, 0.5]}, {"name": "icon", "type": "text", "label": {"ja": "アイコン", "en": "Icon"}, "optional": true, "min_bytes": 1}]}
       ]
     },
     {

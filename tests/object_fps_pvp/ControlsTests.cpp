@@ -228,6 +228,7 @@ TEST_CASE("PvP controls: a press waits for a step and goes to that one step only
     ControlsFrame jump = Focused();
     jump.jump = true;
     jump.reload = true;
+    jump.quickUse = true;
     // Pressed in a frame that runs no step, then two more frames without a step: the press is still there.
     controls.Apply(jump);
     controls.Apply(Focused());
@@ -235,10 +236,13 @@ TEST_CASE("PvP controls: a press waits for a step and goes to that one step only
     const StepInput taken = controls.Take();
     CHECK(taken.jump);
     CHECK(taken.reload);
+    CHECK_MESSAGE(taken.quickUse, "[pvp-quick-key]");
     // The next step (in the same frame or a later one) does not get it again.
     CHECK_FALSE(controls.Take().jump);
     controls.Apply(Focused());
-    CHECK_FALSE(controls.Take().reload);
+    const StepInput after = controls.Take();
+    CHECK_FALSE(after.reload);
+    CHECK_FALSE_MESSAGE(after.quickUse, "[pvp-quick-key] one step only");
 }
 
 TEST_CASE("PvP controls: a number key asks for its slot in the next step only; the latest one before a step counts") {

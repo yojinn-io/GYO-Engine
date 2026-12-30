@@ -118,6 +118,18 @@ struct BodyEffects final {
     friend bool operator==(const BodyEffects&, const BodyEffects&) = default;
 };
 
+// The item a player is using (world/UseItems.hpp): which, of what definition (every Client sees the use, not the
+// item), since when and the tick it is over; all 0: none. Written when a use begins and when it ends, not step by
+// step.
+struct ItemUse final {
+    K::EntityId item = 0;
+    std::uint32_t definition = 0;
+    std::uint64_t startTick = 0;
+    std::uint64_t endTick = 0;
+    [[nodiscard]] bool Using() const { return endTick != 0; }
+    friend bool operator==(const ItemUse&, const ItemUse&) = default;
+};
+
 // A collider a shot answers for (a target; later a crate): when it is the first thing a shot meets,
 // JudgeShots names it in the ShotRecord (kind World, target the entity) and the set it belongs to decides what the hit
 // does. The core deals it no damage and knows no kind of it (overhead-ui declaration 3.5, O8 (a')). Not decision data,
@@ -238,6 +250,8 @@ enum class PressKey : std::uint8_t {
     PickUp = 1U << 4U,
     // The Client shows its search no more (the page closed): one not done begins anew (StopSearches). The Match cannot see that.
     StopSearch = 1U << 5U,
+    // Q: the item in the quick slot is used; pressed in the middle of a use, any, that use ends (UseItems).
+    QuickUse = 1U << 6U,
 };
 enum class HoldKey : std::uint8_t {
     Crouch = 1U << 0U,
@@ -257,6 +271,7 @@ inline constexpr PressKey kPressReload = PressKey::Reload;
 inline constexpr PressKey kPressInteract = PressKey::Interact;
 inline constexpr PressKey kPressPickUp = PressKey::PickUp;
 inline constexpr PressKey kPressStopSearch = PressKey::StopSearch;
+inline constexpr PressKey kPressQuickUse = PressKey::QuickUse;
 inline constexpr HoldKey kHoldCrouch = HoldKey::Crouch;
 inline constexpr HoldKey kHoldReady = HoldKey::Ready;
 inline constexpr HoldKey kHoldFire = HoldKey::Fire;
@@ -299,6 +314,7 @@ private:
 void HashValue(K::Hasher& h, const PlayerBody& v);
 void HashValue(K::Hasher& h, const PlayerCombat& v);
 void HashValue(K::Hasher& h, const BodyEffects& v);
+void HashValue(K::Hasher& h, const ItemUse& v);
 void HashValue(K::Hasher& h, const ShotRecord& v);
 void HashValue(K::Hasher& h, const HitLog& v);
 void HashValue(K::Hasher& h, const PickupRecord& v);
@@ -353,7 +369,8 @@ using HeldItems = K::RelationshipTarget<ItemIn>;
 // target is the slot the player wants: equal to slot, no change is under way. A change of weapons (weapon-switch
 // declaration 4.2) sets another target (0: the default weapon): from since, the weapon in slot is put away (its
 // hideSeconds); then slot becomes target and the new weapon is taken out until readyTick. While target is not slot or
-// the tick is before readyTick, the player neither fires nor reloads.
+// the tick is before readyTick, the player neither fires nor reloads. Using an item (ItemUse) it keeps the weapon in slot
+// put away, no change under way, and takes it out as the use ends.
 struct ActiveItem final {
     std::uint32_t slot = 0;
     std::uint32_t target = 0;      // the slot wanted (slot: no change under way)
@@ -362,7 +379,7 @@ struct ActiveItem final {
     // Holding the weapon of slot, no change under way, usable at once.
     [[nodiscard]] static ActiveItem Holding(const std::uint32_t slot) { return ActiveItem{slot, slot, 0, 0}; }
     [[nodiscard]] bool Changing() const { return target != slot; }
-    // Neither changing nor taking the weapon out at tick: it may fire, reload or be changed.
+    // Neither changing nor taking the weapon out at tick. Whether the hands are free is asked of the use too (HandsFree).
     [[nodiscard]] bool Ready(const std::uint64_t tick) const { return !Changing() && tick >= readyTick; }
     friend bool operator==(const ActiveItem&, const ActiveItem&) = default;
 };
@@ -376,6 +393,15 @@ struct WeaponTaken final {
     K::EntityId actor = 0;
     K::EntityId item = 0;
     std::uint64_t tick = 0;
+};
+
+// A held stack was used up at this step (a decision message: written by the authority's RemoveEmptyStacks as it removes
+// the stack): where it was and what of. MoveItems reads it the same step and fills the quick slot again. A stack moved
+// or dropped, or joined to another, is none of these.
+struct StackUsedUp final {
+    K::EntityId holder = 0;
+    std::uint32_t slot = 0;
+    std::uint32_t definition = 0;
 };
 
 // An item that lay on the ground when this step began was taken into a tree in it (a decision message: written by the

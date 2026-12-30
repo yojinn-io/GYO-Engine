@@ -121,6 +121,8 @@ struct CharacterDefinition final {
     // How many numbered slots its corpse has (character.json's corpse_slots; 0: none, its corpse's are its equipment
     // slots). Of the kind, not of what a monster drops: a Client is told the kind of a corpse and nothing more of it.
     std::uint32_t corpseSlots = 0;
+    // What its corpse is called (character.json's corpse_name; nullopt: none written). The picture's: no rule reads it.
+    std::optional<sim::ItemLine> corpseName;
     // Without a model: the color of each part's shapes, in the parts' order (sim::ParseBlockColors). Empty: it has one.
     std::vector<Math::Vec3> blocks;
     std::vector<HitShapeDefinition> hitShapes;
@@ -139,16 +141,18 @@ struct CharacterDefinition final {
 // (monster-body declaration 4.4).
 inline constexpr double kLeastRemainsSeconds = 0.5;
 
-// Reads a character.json (version 14) but for its model: all of a CharacterDefinition save its name, its hit shapes and
-// its rig. player: whether it is the kind the players play. nullopt with error: another version; the body, the movement
+// Reads a character.json (version 15) but for its model: all of a CharacterDefinition save its name, its hit shapes and
+// its rig. player: whether it is the kind the players play. nullopt with refusal: another version; the body, the movement
 // (absent: it does not move), the attacks (absent: it has none) or the health not read (sim::ParseBodySize,
 // ParseMovementAbility, ParseAttacks, ParseHealth); some of the members of a model (model_asset_id,
 // animation_profile_asset_id, bone_masks_asset_id, animation_binding) without the others; blocks with a model, or neither
 // (sim::ParseBlockColors); for the players' kind, blocks, remains_seconds or attacks, no equipment slots or no default
 // weapon; for another, no remains_seconds or one under kLeastRemainsSeconds; corpse_slots not of 1 to
-// sim::kMaxNumberedSlots, or of a kind with equipment slots (which are its corpse's); a solid_part of a kind that moves or
-// has a model, that is none of its parts, or that an attack moves; a health_bar of the players' kind, or neither overhead
-// nor screen.
+// sim::kMaxNumberedSlots, or of a kind with equipment slots (which are its corpse's); a corpse_name that is no line and
+// text (as an item's name), or none for a kind whose corpse has slots; a solid_part of a kind that moves or has a model,
+// that is none of its parts, or that an attack moves; a health_bar of the players' kind, or neither overhead nor screen.
+[[nodiscard]] std::optional<CharacterDefinition> ParseCharacter(std::string_view text, bool player, data::Refusal& refusal);
+// ... with error: the refusal's detail.
 [[nodiscard]] std::optional<CharacterDefinition> ParseCharacter(std::string_view text, bool player, std::string& error);
 
 // The kinds of character of the game (characters/characters.json, sim::ParseCharacterList), each by its place in the list.

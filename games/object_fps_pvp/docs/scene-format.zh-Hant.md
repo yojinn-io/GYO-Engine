@@ -33,8 +33,9 @@ Game 只讀這個檔；之後的 scene 編輯工具只寫這個檔，兩邊只�
 | `objects[].set` | 物件的種類（scene 的種類 `SceneKind` 的名字：`doors`、`targets`、`pickups`、`merchants`、`stash`、`deploy`、`extracts`、`chests`、`monsters`、`portal_shells`、`portal_rooms`、`switches`、`areas`）。欄位名沿用 `set`，意思是「物件的種類」（map-is-map 宣告 3.2：改名要重寫出貨 scene 與測試，卡片判不改） | 遊戲沒有這一種 |
 | `objects[].data` | 那一種物件自己的資料（物件），由種類的 `readScene` 解析 | 不是物件、或種類的 reader 說的 |
 | `objects[].on` | 選填：這個物件發生什麼事時，要哪些物件做什麼（第 3.1 節） | 第 3.1 節 |
+| `objects[].state` | 選填：和哪個物件共用同一個「開或關」（第 3.2 節） | 第 3.2 節 |
 
-- 物件的最外層只收這四個成員，多的讀取失敗（例 `an object takes no 'On'`）。
+- 物件的最外層只收這五個成員，多的讀取失敗（例 `an object takes no 'On'`）。
 
 - 錯誤訊息寫出是第幾個物件、它的 `id`、哪一欄：例 `object 2 (id 7): kind 'doors': width is not positive`。
 - 每個物件都讀完之後，再把整份檔檢查一次（`LinkScene`；種類的 `link`）：只看一個物件看不出來的事，例如指到的另一個物件在不在。錯誤的寫法相同。
@@ -63,10 +64,11 @@ Game 只讀這個檔；之後的 scene 編輯工具只寫這個檔，兩邊只�
 [場景綁定宣告](../../../docs/architecture/target/v2/pvp-scene-binding-declaration.zh-Hant.md)第 3 節。物件會「發生事件」，也會「做動作」；`on` 把兩邊接起來。按 E 只是讓看著的物件發生 `used`，會怎麼樣由它接到的動作決定。
 
 ```json
-{ "id": 1001, "set": "switches", "data": { "...": "開關自己的欄位" },
-  "on": { "turned_on":  [{ "target": 1, "action": "open" }],
-          "turned_off": [{ "target": 1, "action": "close" }] } }
+{ "id": 1, "set": "doors", "data": { "...": "門自己的欄位" },
+  "on": { "opened": [{ "target": 2, "action": "close" }] } }
 ```
+
+例子是「打開 1 號門，2 號門就關上」。`on` 是**發生一次，做一件事**；兩個東西要**一直相同**（開關和它的門）時用 `state`（第 3.2 節）。
 
 - 鍵是**這個物件自己的種類**的事件；值是一串，每一筆是「要哪個物件（同一份 scene 的 `id`）做它的哪個動作」。
 - **沒寫 `used`**：按 E 就做這個物件自己的第一個動作（門：開關門；寶箱：翻找……）。**寫了就取代它**：要保留原來的反應，就把自己也列進去。寫成空的 `[]`，按 E 沒有反應、也沒有提示。
@@ -74,7 +76,7 @@ Game 只讀這個檔；之後的 scene 編輯工具只寫這個檔，兩邊只�
 
 | 種類 | 事件 | 動作（第一個是沒寫 `used` 時做的） |
 |---|---|---|
-| `doors` | `used` | `toggle`（開著就關、關著就開）、`open`、`close` |
+| `doors` | `used`、`opened`、`closed` | `toggle`（開著就關、關著就開）、`open`、`close` |
 | `switches` | `used`、`turned_on`、`turned_off` | `toggle`、`turn_on`、`turn_off` |
 | `chests` | `used` | `search`※ |
 | `merchants` | `used` | `talk`※ |
@@ -87,17 +89,51 @@ Game 只讀這個檔；之後的 scene 編輯工具只寫這個檔，兩邊只�
 
 執行（權威端）：
 
-- 開關引發的事在**下一步**才發生：這一步按開關，下一步門才動。接成一圈（A 開 B、B 開 A）時每步轉一次，不會卡住。
+- 事件引發的事在**下一步**才發生：這一步門開了，下一步另一扇門才動。接成一圈（A 開 B、B 開 A）時每步轉一次，不會卡住。
 - 同一步裡，同一個人（或沒有人）對同一個物件的同一個動作只做一次，算在第一次出現的位置。
 - 門要轉的位置有活著的玩家時不動。`open`、`close` 會**記住**，等人走開就轉；`toggle` 不記，再按一次就好。後來的 `open`、`close` 取代先前記住的。
-- `turned_on`、`turned_off` 只在狀態真的變了的時候發生；`starts_on` 是一開始的樣子，不算發生。
+- 同一步有好幾個動作時，先算玩家按的，再算上一步的事件引發的。`toggle` 是「變成和現在相反」：兩個人同一步按同一個開關，等於沒按。
+- `turned_on`、`turned_off`、`opened`、`closed` 只在狀態真的變了的時候發生；`starts_on` 與門的 `open` 是一開始的樣子，不算發生。門被人擋住時，等真的打開才發生 `opened`。
+- 兩扇門互寫 `opened` → 對方 `close` 時：同一步各開一扇，下一步兩扇都關上，之後不再變。
 - 碰得到的距離算的是**按的那個物件**，不是被要求的那個。所以把開關的 `used` 接到遠處寶箱的 `search` 時，人站得離寶箱太遠，翻找馬上就停；這種接法不檢查。
 
-讀取失敗的情形：`on` 不是物件；這一種沒有那個事件（`'doors' has no event 'opened'`）；值不是一串；`target` 不是 1～99 999 或這份 scene 沒有那個物件（`no object 99`）；`target` 的種類沒有那個動作；※ 接在 `used` 以外；一個 `used` 有兩個以上的※。
+讀取失敗的情形：`on` 不是物件；這一種沒有那個事件（`'chests' has no event 'opened'`）；值不是一串；`target` 不是 1～99 999 或這份 scene 沒有那個物件（`no object 99`）；`target` 的種類沒有那個動作；※ 接在 `used` 以外；一個 `used` 有兩個以上的※；要共用同一個狀態的另一個物件開或關（第 3.2 節）。
+
+### 3.2 `state`：和另一個物件共用同一個「開或關」
+
+[狀態連動宣告](../../../docs/architecture/target/v2/pvp-linked-state-declaration.zh-Hant.md)第 3 節。只有 `doors` 與 `switches` 有開和關。
+
+```json
+{ "id": 1, "set": "doors", "data": { "...": "門自己的欄位" } },
+{ "id": 1001, "set": "switches", "data": { "...": "開關自己的欄位" }, "state": { "of": 1 } },
+{ "id": 1002, "set": "switches", "data": { "...": "開關自己的欄位" }, "state": { "of": 1 } }
+```
+
+- `of` 是同一份 scene 裡另一個有開和關的物件，通常是被控制的門。寫了之後，用哪一個都一樣：按開關，門開；用手關門，開關也變成關。幾個開關指同一扇門、幾扇門指同一個東西都可以。
+- 被指到的物件自己不能再寫 `state`：大家指同一個。
+- **一開始的樣子**（`starts_on`、門的 `open`）可以省略：寫了 `state` 時照被指到的物件；沒寫 `state` 時是關。
+- `state` 和 `on` 可以寫在同一個物件上：例如連著門的開關，再加 `turned_on` → 別的物件。
+- 兩個東西要一直相同時，不要用兩條 `on` 互接：相隔一步各按一次時會來回變。寫成同一個 `state`。
+
+執行（權威端）：
+
+- 共用狀態的物件在**同一步**一起變。各自送自己的事件（開關 `turned_on`，門 `opened`）。
+- 門口有活著的玩家時，開關馬上變，門等人走開再轉。等的時候再按一次開關就取消。用手推等著的門，什麼都不變。
+- 同一步裡互相衝突時，最後的算數（順序見第 3.1 節）。
+
+| 寫錯 | 訊息的例子 |
+|---|---|
+| `of` 缺、不是 1～99 999；有別的成員 | `missing member of`；`of is not 1 to 99999`；`takes no 'inverted'` |
+| 自己沒有開和關 | `state: 'chests' is not on or off` |
+| 沒有那個物件；指到自己 | `state.of: no object 99`；`state.of: it is the object itself` |
+| 對方沒有開和關 | `state.of: 'chests' is not on or off` |
+| 對方也寫了 `state` | `state.of: object 1002 has object 1's state: name 1` |
+| 兩邊都寫了一開始的樣子，而且不同 | `state: starts on, object 1 starts off` |
+| `on` 要共用狀態的**另一個**物件開或關（多餘的線） | `on.turned_on[0].target: object 1 has the same state already` |
 
 ## 4. 比對（兩端是否讀同一份）
 
-- `MatchInfo::sceneDigest`：這一場的 scene 的**全部物件**，每個物件的 `id`、種類名、種類的 reader 讀到的值（用 Kernel 的 Hasher，不 hash 檔案位元組；照 `id` 排序，檔內順序不算），和有寫時的 `on`。不看這一場的規則：同一張圖、不同的規則，值相同。
+- `MatchInfo::sceneDigest`：這一場的 scene 的**全部物件**，每個物件的 `id`、種類名、種類的 reader 讀到的值（用 Kernel 的 Hasher，不 hash 檔案位元組；照 `id` 排序，檔內順序不算），和有寫時的 `state` 與 `on`。不看這一場的規則：同一張圖、不同的規則，值相同。
 - Client 的值和 Match 不同：`ContentMismatch{Scene}`，帶原因回大廳。
 - arena 沒有 scene、或 scene 沒有物件：空集合的值，兩端相同。
 
@@ -129,10 +165,10 @@ Game 只讀這個檔；之後的 scene 編輯工具只寫這個檔，兩邊只�
 | `table` | 只有 `chests` | 裝什麼：戰利品表的 id（`loot/`）。權威端在每個 World 的第一個固定步擲一次，從第 1 格往後放，之後不補 | 缺、沒有這張表、表最多會出的件數比 `slots` 多 |
 | `name` | 只有 `chests`，可省略 | 叫什麼：名字的代號，翻找時右欄的標題。文字寫在 `assets/object_fps_pvp/ui/lines.json` 的 `holder.<代號>`；沒有那一行時標題空白，Client 啟動時記一筆 warning。省略＝`chest`（「宝箱」）。例：`"name": "fridge"` 加一行 `{ "line": "holder.fridge", "text": "冷蔵庫" }` 就是冰箱 | 不是字串、不是 1～32 個 `a`～`z`、`0`～`9`、`_` |
 | `color_on` | 只有 `switches` | 開著時的顏色（關著是 `color`）；**不進** `sceneDigest` | 缺、有一個不在 0～1 |
-| `starts_on` | 只有 `switches` | 一開始是不是開著 | 缺、不是 `true`／`false` |
+| `starts_on` | 只有 `switches`，可省略 | 一開始是不是開著；省略時照 `state` 指到的物件，沒有 `state` 是關（門的 `open` 相同） | 不是 `true`／`false`；和 `state` 指到的物件不同 |
 
 - 每一種只收自己的欄位，多的欄位讀取失敗（例 `a stash chest takes no 'merchant'`）。
-- `sceneDigest` 收：種類、盒子（`at`、`yaw`、`size`）、`merchant`、`slots`、`table`（表在清單裡的順位；表的內容由 `rulesDigest` 收）、`starts_on`、有寫時的 `reach`；出發口的 `cutscene` 與寶箱的 `name` **不進**（只是畫面，權威端不看它）。
+- `sceneDigest` 收：種類、盒子（`at`、`yaw`、`size`）、`merchant`、`slots`、`table`（表在清單裡的順位；表的內容由 `rulesDigest` 收）、`starts_on`（省略和 `false` 相同）、有寫時的 `reach`；出發口的 `cutscene` 與寶箱的 `name` **不進**（只是畫面，權威端不看它）。
 - 出發口另外帶一個「幾人出發了／幾人要出發」（`DeployState`），由權威端（Match、Local World）算、送到 Client；全員出發，這一段就結束（宣告 S1-J5）。出發的玩家拿到的出發紀錄（`DepartureRecord`）只寫出發口；Client 播那個出發口的 `cutscene`，過場結束而且下一處載好時說「好了」，Match 等那個玩家說「好了」（或他在保留座位中）才結束他的這一局（過場宣告修訂 3 第 8.5 節）。
 
 ### 6.2 怪物的生成點（`monsters`）的 `data`
@@ -200,4 +236,4 @@ Game 只讀這個檔；之後的 scene 編輯工具只寫這個檔，兩邊只�
 工具（`gyo_editor`）不自己寫一份種類與欄位的知識，兩件事都問遊戲（檔案的形式見 [game-contract.zh-Hant.md](../../../tools/editor/docs/game-contract.zh-Hant.md)）：
 
 - **有哪些種類、每一種有哪些欄位與範圍**：`games/object_fps_pvp/editor/description.json`，由 `gyo_object_fps_pvp-inspect describe` 照讀檔用的同一張欄位表寫出。改了欄位就要重寫這個檔；沒重寫時 `object_fps_pvp.description` 測試會失敗。
-- **還沒存的場景讀不讀得進**：`gyo_object_fps_pvp-inspect check` 用和遊戲相同的程式讀，列出每一個讀不進的物件（`id`、哪一欄、為什麼；一個物件只寫第一個錯）。物件之間的檢查（`on` 指到的物件，第 3.1 節；外殼與房間，第 6 節）要等每個物件都讀得進才做，一次只寫第一個錯。遊戲自己讀檔時，遇到的第一個錯就是清單的第一條。
+- **還沒存的場景讀不讀得進**：`gyo_object_fps_pvp-inspect check` 用和遊戲相同的程式讀，列出每一個讀不進的物件（`id`、哪一欄、為什麼；一個物件只寫第一個錯）。物件之間的檢查（`on` 與 `state` 指到的物件，第 3.1、3.2 節；外殼與房間，第 6 節）要等每個物件都讀得進才做，一次只寫第一個錯。遊戲自己讀檔時，遇到的第一個錯就是清單的第一條。

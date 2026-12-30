@@ -110,6 +110,16 @@ PickupPlan PlanPickup(const ItemTree& tree, const K::EntityId id, const Item& it
     return plan;
 }
 
+std::optional<PlaceItem> PlanRefill(const ItemTree& tree, const std::uint32_t slot, const std::uint32_t definition) {
+    if (tree.In(tree.Root(), slot) != nullptr) return std::nullopt;
+    const std::vector<const HeldEntry*> items = tree.InPlaceOrder();
+    const auto next = std::find_if(items.begin(), items.end(), [&](const HeldEntry* entry) { return entry->item.definition == definition; });
+    if (next == items.end()) return std::nullopt;
+    const HeldEntry& entry = **next;
+    if (CheckPlace(tree, Placing{entry.item, entry.id, tree.HeightOf(entry.id)}, tree.Root(), slot)) return std::nullopt;
+    return PlaceItem{entry.id, tree.Root(), slot};
+}
+
 namespace {
 
 // The refusal a place's problem is told as.
@@ -127,6 +137,7 @@ ItemRefusal RefusalOf(const PlaceProblem problem) {
 } // namespace
 
 MoveDecision PlanMove(const MoveReach& reach, const ItemOp& op) {
+    GYO_ASSERT(op.kind != ItemOpKind::Use && "a use moves nothing: JudgeUse says whether it begins");
     MovePlan plan;
     const auto refuse = [](const ItemRefusal refusal) { return MoveDecision{refusal}; };
     const ItemTree* searched = reach.searched ? &reach.searched->tree : nullptr;

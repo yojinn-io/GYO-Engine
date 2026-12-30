@@ -71,7 +71,7 @@ struct WriteOutcomeSystem final {
 };
 
 // What the player reads for a content mismatch (world::ContentMismatch says what differs; the words are the Client's).
-[[nodiscard]] std::string MismatchText(const PW::ContentMismatch& mismatch);
+[[nodiscard]] std::string MismatchText(const present::UiLines& lines, const PW::ContentMismatch& mismatch);
 
 // Single player: the pause's way out in the player's words, as Evacuate takes it: back to the room (the lobby, come from a
 // multiplayer game) from the leg the expedition starts over at (a safehouse) or a stage that takes nothing; the round given

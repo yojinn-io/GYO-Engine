@@ -292,7 +292,7 @@ K::SystemResult FillHud(K::Res<HudShown> shown, K::Res<ClientView> sim, K::Res<C
     bindings.Set("status", NameOf(show.status));
     bindings.Set("show_status", show.status != HudStatus::None && !dead);
     bindings.Set("show_dead", dead);
-    if (show.status == HudStatus::Mismatch) bindings.Set("mismatch", MismatchText(sim->mismatch));
+    if (show.status == HudStatus::Mismatch) bindings.Set("mismatch", MismatchText(lines->lines, sim->mismatch));
     if (const auto left = TimeLeft(*sim); left && show.time) {
         bindings.Set("show_time", true);
         bindings.Set("time", present::ClockText(*left));

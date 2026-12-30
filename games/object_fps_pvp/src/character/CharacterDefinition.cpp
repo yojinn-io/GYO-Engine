@@ -89,6 +89,18 @@ T Taken(std::optional<T> read, const std::string& error) {
     return std::move(*read);
 }
 
+// character.json's corpse_name, read as an item's name is; the members beside it are their own readers'.
+struct CorpseFields final {
+    std::optional<sim::ItemLine> name;
+};
+std::optional<sim::ItemLine> ReadCorpseName(const Json::ObjectView& character) {
+    static const auto kFields = data::FieldTable<CorpseFields, data::NoTables>()
+                                    .Line("corpse_name", &CorpseFields::name, {"死体の名前", "Corpse name"},
+                                          {.line = "character.{id}.corpse_name", .maxBytes = sim::kMaxItemNameBytes, .lineMaxBytes = sim::kMaxLineBytes})
+                                    .Others(&data::AnyOther);
+    return kFields.Read(character, {}, "the character").name;
+}
+
 // Whether the file names a model: every one of the members of a model, or none.
 bool NamesModel(const Json::ObjectView& character) {
     constexpr std::array<std::string_view, 4> kMembers{"model_asset_id", "animation_profile_asset_id", "bone_masks_asset_id", "animation_binding"};
@@ -126,8 +138,9 @@ CharacterDefinition LoadCharacter(IO::FS::NativeFileSystem& fs, const std::strin
     const std::string dir = root + "/characters/" + name + "/";
     std::string error;
     const std::string text = ReadText(fs, dir + "character.json");
-    auto kind = ParseCharacter(text, player, error);
-    if (!kind) throw std::runtime_error("character.json: " + error);
+    data::Refusal wrong;
+    auto kind = ParseCharacter(text, player, wrong);
+    if (!kind) throw data::FieldRefused(wrong.member, "character.json: " + wrong.detail, wrong.message);
     kind->name = name;
     const bool model = kind->blocks.empty();
     if (model) {
@@ -207,15 +220,15 @@ std::optional<HitShapes> ParseHitShapes(const std::string_view text, const sim::
     }
 }
 
-std::optional<CharacterDefinition> ParseCharacter(const std::string_view text, const bool player, std::string& error) {
-    error.clear();
-    try {
+std::optional<CharacterDefinition> ParseCharacter(const std::string_view text, const bool player, data::Refusal& refusal) {
+    return data::ReadOrRefuse(refusal, [&] {
+        std::string error;
         const auto document = data::ParseDocument(text);
         const auto json = data::AsObject(document.Root(), "the character");
-        if (data::Integer(data::Member(json, "version"), "version") != 14) throw std::runtime_error("unsupported version");
+        if (data::Integer(data::Member(json, "version"), "version") != 15) throw std::runtime_error("unsupported version");
         // A member left out has a meaning (it does not move, does not crouch, has no slots): a misspelt one is refused.
         data::OnlyMembers(json, {"version", "model_asset_id", "animation_profile_asset_id", "bone_masks_asset_id", "animation_binding", "body", "movement",
-                                 "default_weapon", "equipment_slots", "health", "blocks", "remains_seconds", "corpse_slots", "attacks",
+                                 "default_weapon", "equipment_slots", "health", "blocks", "remains_seconds", "corpse_slots", "corpse_name", "attacks",
                                  "solid_part", "health_bar"}, "the character");
         CharacterDefinition kind;
         kind.bodySize = Taken(sim::ParseBodySize(text, error), error);
@@ -252,16 +265,25 @@ std::optional<CharacterDefinition> ParseCharacter(const std::string_view text, c
                 throw std::runtime_error("corpse_slots is not 1 to " + std::to_string(sim::kMaxNumberedSlots));
             }
         }
+        kind.corpseName = ReadCorpseName(json);
+        // A corpse that can be searched is searched under its name.
+        if (!kind.corpseName && (kind.corpseSlots != 0 || !kind.equipmentSlots.empty())) {
+            throw data::FieldRefused("corpse_name", "missing member corpse_name");
+        }
         if (data::HasMember(json, "solid_part")) kind.solidPart = ReadSolidPart(json, kind);
         if (data::HasMember(json, "health_bar")) {
             if (player) throw std::runtime_error("health_bar of the players' character: it is a monster's");
             kind.healthBar = ReadHealthBar(json);
         }
         return kind;
-    } catch (const std::exception& exception) {
-        error = exception.what();
-        return std::nullopt;
-    }
+    });
+}
+
+std::optional<CharacterDefinition> ParseCharacter(const std::string_view text, const bool player, std::string& error) {
+    data::Refusal refusal;
+    auto kind = ParseCharacter(text, player, refusal);
+    error = std::move(refusal.detail);
+    return kind;
 }
 
 const HitShapeDefinition* SolidShape(const CharacterDefinition& kind) noexcept {

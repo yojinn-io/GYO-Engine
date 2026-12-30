@@ -4,8 +4,9 @@
     python3 -B games/object_fps_pvp/skies-src/black_hole_sky.py [sky id]
 
 Reads skies/skies.json (the sky's course), its material file (the numbers the course leaves out) and kiriyu_mist.hdr;
-writes, next to them, <sky id>_sky.png (what shaders/black_hole_sky.hlsl draws) and <sky id>_<n>.hdr for each look of
-the course (what lights the scene: its .ibl recipes bake the diffuse and the specular map from it).
+writes, next to them, <sky id>_sky.png (what shaders/black_hole_sky.hlsl draws) and <sky id>_<n>.hdr for the n-th light
+of the course, from the first look that has it (what lights the scene: its .ibl recipes bake the diffuse and the specular
+map from it).
 Standard library only; a few minutes on four cores. Not part of the build: run it when the formulas, or the numbers of a
 look, change. The formulas are the shader's (SkyLight), which says what each number is: change both together.
 """
@@ -232,13 +233,15 @@ def main():
     wanted = sys.argv[1] if len(sys.argv) > 1 else 'kiriyu_black_hole'
     sky = next(each for each in json.loads((SKIES / 'skies.json').read_text())['skies'] if each['id'] == wanted)
     same = json.loads((SKIES / f'{wanted}.material.json').read_text())['parameters']
-    looks = [{**same, **look['parameters']} for look in sky['course']]
+    looks = {}
+    for look in sky['course']:
+        looks.setdefault(look['light']['diffuse'], {**same, **look['parameters']})
     base = read_hdr(SKIES / BASE)
     with Pool(4, begin, (base,)) as pool:
         rows = pool.map(picture_row, range(len(base)), chunksize=16)
         befores = [bytes(len(rows[0]))] + rows[:-1]
         write_png(SKIES / f'{wanted}_sky.png', len(rows[0]) // 4, pool.starmap(filtered, zip(rows, befores), chunksize=16))
-        for n, look in enumerate(looks, 1):
+        for n, look in enumerate(looks.values(), 1):
             write_hdr(SKIES / f'{wanted}_{n}.hdr', pool.map(light_row, [(look, y) for y in range(LIGHT_WIDTH // 2)], chunksize=4))
 
 

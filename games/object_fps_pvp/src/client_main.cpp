@@ -764,7 +764,7 @@ int main(int argc, char** argv) {
         if (play) {
             auto made = PC::PrepareToolProfile(place->directory, profile);
             if (!made) {
-                Log(GYO::Engine::Base::LogLevel::Error, "--play: its save was not written: " + PC::SaveText(made.error()));
+                Log(GYO::Engine::Base::LogLevel::Error, "--play: its save was not written: " + GYO::Engine::Base::Describe(made.error()));
                 return 1;
             }
             start.dataDirectory = std::move(made->directory);

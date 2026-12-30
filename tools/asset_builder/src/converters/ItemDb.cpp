@@ -1,5 +1,5 @@
 // gyo.item_db version 1 (the item editor's document) to object_fps_pvp's item table (items.json, version 1) and its
-// item files (item.json, version 4), one per record. The document's own rules are the item editor's, read again here;
+// item files (item.json, version 5), one per record. The document's own rules are the item editor's, read again here;
 // the outputs' members and the values the game takes are the game's (its item, item table and item look readers, and
 // what its world checks across the files), kept here and held equal to the game's by the alignment test. Where the
 // game's weapon table and character are comes in as parameters.
@@ -33,7 +33,7 @@ namespace Json = GYO::Engine::Json;
 
 // The game reads both outputs as text; the versions are the game's readers'.
 constexpr OutputFormat kList{"list", "object_fps_pvp.items", 1, Asset::TextLoader::kTypeName};
-constexpr OutputFormat kItem{"item", "object_fps_pvp.item", 4, Asset::TextLoader::kTypeName, true};
+constexpr OutputFormat kItem{"item", "object_fps_pvp.item", 5, Asset::TextLoader::kTypeName, true};
 constexpr std::array<OutputFormat, 2> kOutputs{kList, kItem};
 // The game's weapon table and character (content paths): an item's weapon must be one the table lists, and an item's
 // slot kind one the character or some item's container has.
