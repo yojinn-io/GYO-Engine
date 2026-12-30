@@ -346,12 +346,11 @@ public:
     // A whole number (std::int64_t, or std::uint32_t for one that is never negative). refusal: what is said behind its name
     // outside its range; empty: the range.
     template <typename Member>
-    FieldTable& Integer(std::string name, Member Fields::*member, Words label, const std::int64_t initial, FieldRange range, std::string refusal = {},
-                        std::optional<Words> help = {}) {
+    FieldTable& Integer(std::string name, Member Fields::*member, Words label, const std::int64_t initial, FieldRange range, std::string refusal = {}) {
         using Value = FieldValue<Member>;
         GYO_ASSERT((!refusal.empty() || (range.min && range.max && !range.above && !range.nonzero)) && "what the range does not say needs its refusal");
         static_assert(std::is_same_v<Value, std::int64_t> || std::is_same_v<Value, std::uint32_t>);
-        return Add({.name = std::move(name), .type = FieldType::Integer, .label = std::move(label), .help = std::move(help), .initial = initial, .range = range}, member,
+        return Add({.name = std::move(name), .type = FieldType::Integer, .label = std::move(label), .initial = initial, .range = range}, member,
                    [range, refusal = std::move(refusal)](const Json::Value& value, const std::string& at, const Tables&) {
                        if constexpr (std::is_same_v<Value, std::uint32_t>) {
                            return ReadUnsignedField(range, refusal, value, at);
@@ -513,6 +512,13 @@ public:
         entries_.back().note.when = std::move(when);
         entries_.back().has = std::move(has);
         entries_.back().without = std::move(without);
+        return *this;
+    }
+
+    // What the author is told of the last field added besides its label.
+    FieldTable& Help(Words help) {
+        GYO_ASSERT(!entries_.empty() && "there is a field to say it of");
+        entries_.back().note.help = std::move(help);
         return *this;
     }
 

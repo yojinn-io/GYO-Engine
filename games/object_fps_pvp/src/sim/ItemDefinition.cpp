@@ -46,10 +46,10 @@ struct ItemFields final {
     std::string id;
     ItemLine name;
     std::optional<ItemLine> description;
+    std::optional<std::uint32_t> value;
     std::vector<std::string> slots;
     std::optional<std::string> weapon;
     std::optional<std::uint32_t> stack;
-    std::optional<std::uint32_t> value;
     std::optional<AmmoFields> ammo;
     std::optional<std::vector<EquipmentSlot>> container;
     std::optional<UseFields> use;
@@ -124,12 +124,12 @@ const Table<ItemFields>& ItemTable() {
             .Line("name", &ItemFields::name, {"名前", "Name"}, {.line = "item.{id}.name", .maxBytes = kMaxItemNameBytes, .lineMaxBytes = kMaxLineBytes})
             .Line("description", &ItemFields::description, {"説明", "Description"},
                   {.line = "item.{id}.description", .maxBytes = kMaxItemDescriptionBytes, .lineMaxBytes = kMaxLineBytes})
+            .Integer("value", &ItemFields::value, {"価値", "Value"}, 1, {.min = 1.0, .max = static_cast<double>(kMostItemValue)})
+            .Help({"空なら売れません", "Empty: cannot be sold"})
             .List("slots", &ItemFields::slots, {"入る場所", "Slots it goes in"}, data::TextElement<data::NoTables>({"場所の種類", "Kind of slot"}, kindFrom("pocket")),
                   {.min = 1, .refusal = "names no kind"})
             .FileReference("weapon", &ItemFields::weapon, {"武器", "Weapon"}, WeaponFiles())
             .Integer("stack", &ItemFields::stack, {"重ねられる数", "Stack"}, 1, {.min = 1.0, .max = data::kMostUnsigned32})
-            .Integer("value", &ItemFields::value, {"価値", "Value"}, 1, {.min = 1.0, .max = static_cast<double>(kMostItemValue)}, {},
-                     data::Words{"空なら売れません", "Empty: cannot be sold"})
             .Group("ammo", &ItemFields::ammo, {"弾薬", "Ammunition"},
                    Table<AmmoFields>().Text("caliber", &AmmoFields::caliber, {"口径", "Caliber"},
                                             {.notEmpty = true, .maxBytes = kMaxCaliberBytes, .initial = "nail"})
