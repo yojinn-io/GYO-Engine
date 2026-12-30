@@ -70,7 +70,9 @@
 - `UfbxImport.cpp`：`target_axes` 改成右 −X、上 +Y、前 +Z，鏡射軸改成 `UFBX_MIRROR_AXIS_X`。審核卡用同樣的設定讀過 24 個檔：剛好轉半圈，面沒有翻、左右手不變。**Engine 本體還沒有人試過。**
 - 所有模型在 PR 3 同一次換，`FbxLoaderTests.cpp` 與 `model.zh-Hant.md` 跟著改。
 - `hitbox.json` 的 `offset`、`offset_to` 換成 (−x, y, −z) 再乘 3.245039，`radius` 不變。漏掉正負號，命中會偏到 198 公釐。
-- 基準檔的每個旋轉要再乘上繞 Y 軸的 180 度（第 6 節）。
+- 基準檔的旋轉要在右側乘上繞 Y 軸的 180 度（第 6 節）。
+- 第一人稱與握持的微調不用改：新動作用新讀法，和現在的畫面差 0.000 公釐（檢查者量的），出貨檔可以不寫。
+- `tools/model_viewer` 預設從 −Z 那一側看，換向後一打開會看到背面。預設的 `yaw` 加半圈，和讀檔方向同一個 PR。
 - **契約的例外**：`model.zh-Hant.md` 第 104 行規定，改變已收內容的意思要登記新的 `format` 名。這次不取新名，只把版本加一；條件是「全部內容都在同一個 repo、同一次合併換掉」，寫進契約的同一節，和讀檔程式同一次改。使用者 2026-12-31 在審核卡的會話決定，原話「不取新的 format 名，握槍就用新圖這版」。
 
 ---
@@ -106,7 +108,7 @@
 |---|---|---|---|
 | 1 `-guns` | 這份宣告；換 `Nailer_TPS`，握持的 `scale` 從 0.107491 改成 0.308163，位置與角度不動；換 `Nailer_FPS`、`Arms`、`Punch_Arms_FPS`（網格拿掉 0.01）；刪掉沒有人讀的 `scale`、`muzzle` | 程式、資料、測試約 100；宣告約 250 | 1,000 |
 | 2 `-nodes` | 只改程式與測試，出貨資料不變，遊戲完全相同：學會讀新版的檔 | 500 | 700 |
-| 3 `-files` | 換掉其餘全部的檔（`Player_V20` 1.8 公尺、三個動作檔、`Patchwood_AK_TPS`、`Patchwood_AK_FPS`、14 個第一人稱動作）；Engine 的讀檔方向、`FbxLoaderTests.cpp` 的期望值、`model.zh-Hant.md`；`hitbox.json`（X、Z 變號）；刪掉舊欄位與舊讀法；拒收與提醒；基準檔 | 600（不含基準檔與模型） | 850；Engine 與契約文件的行數另列 |
+| 3 `-files` | 換掉其餘全部的檔（`Player_V20` 1.8 公尺、三個動作檔、`Patchwood_AK_TPS`、`Patchwood_AK_FPS`、14 個第一人稱動作）；Engine 的讀檔方向、`FbxLoaderTests.cpp` 的期望值、`model.zh-Hant.md`；`hitbox.json`（X、Z 變號）；刪掉舊欄位與舊讀法；拒收與提醒；基準檔 | 650（不含基準檔與模型） | 850；Engine 與契約文件的行數另列 |
 | 之後 `-tool` | 轉換動作的 `unify.py` 與 `fbx.py`（共約 400 行） | 450 | 600 |
 
 上限是主會話核准的數字，不是流程的規則。
@@ -119,7 +121,7 @@
 **PR 2：新舊怎麼分**。看檔案寫的，不看模型有沒有掛點，因為 PR 1 換上的 nailer 已經有 `grip`，而玩家還沒有 `weapon_r`。
 
 - 握持檔、第一人稱設定：版本 1 走舊讀法，版本 2 走新讀法。出貨檔都是版本 1，後座力也照舊。
-- `character.json`：寫了 `translation_scale` 就用它，沒寫才由程式算；寫了 `unanimated_nodes` 就照舊檢查，沒寫才只要求皮膚用到的骨頭。
+- `character.json`：寫了 `translation_scale` 就用它，沒寫才由程式算；寫了 `unanimated_nodes` 就照舊檢查，沒寫才只要求皮膚用到的骨頭；`ignored_source_nodes` 現在必填（`CharacterRig.cpp:348`），改成可以不寫。
 - `presentation.json` 的 `sockets` 可以不寫；只有版本 1 的握持檔會用到。
 - 新讀法在這個 PR 沒有出貨資料會走到，用測試資料蓋住。
 
@@ -136,6 +138,7 @@
 - 舊讀法全部刪掉：握持與第一人稱的版本 1、`scale`、`translation_scale`、`unanimated_nodes`、`ignored_source_nodes`、`sockets`、`anchor_node`、`rig.scale`、`rig.anchor`。合併後用搜尋證明程式、資料、工具、測試裡都是零。
 - 前置條件：每個檔都通過審核卡驗收；三個動作檔的預設姿勢和玩家相同，算出來的倍率是 1。審核卡 2026-12-31 驗收的版本是這樣，18 個形狀最多差 0.006 公釐。只拿 sha256 開頭是這些的檔：`Player_V20` `e36428935a67`、`boxing_guard` `eafeb84f55ef`、`UAL1_Standard` `6c6cf32ebfda`、`UAL2_Standard` `912ae7995b82`。正面都照定案做，不用重出。其他檔的雜湊在審核卡報告的第 6 節，換檔時逐一核對。它的 README 寫 `translation_scale` 填 1.0140746875，是舊做法，不照抄。
 - `docs/object_fps_pvp/assets.zh-Hant.md` 一起改：第 7 點的「網格節點自己的縮放不限」與「握法」裡的縮放，到這個 PR 就不成立（PR 1 的設計審查）。
+- `character.json` 升版時，`hooded_spirit`、`inn_keeper` 的檔走同一個版本檢查（`CharacterDefinition.cpp:230`），要一起升。測試裡寫死 16 的有 19 處、12 個檔，只換數字。
 - `hitbox.json` 寫 5 位小數。寫 4 位會差到 0.064 公釐，超過基準檔的容許；產生它的 `HitboxFitTests.cpp` 一起改。
 
 **工具**：`unify.py` 原本要放 PR 1，改到 PR 3 之後。它的倍率要人填，正面是定案之前寫的。放進來時改成：正面照定案，倍率由檔案算。驗收程式在審核卡的分支，由它自己出 PR。
@@ -191,7 +194,8 @@
    - `root` 與它底下的骨頭：位置乘 3.245039，再往上加 4.771 公釐（新模型的落地抬高做在 `root`）。
    - 其他 12 個節點：只乘 3.245039。
    - `weapon_r`：`hand_r` 的矩陣乘上它在模型檔裡的固定位置，插在模型的節點順序上。節點從 77 個變 78 個。
-   - 每個旋轉再乘上繞 Y 軸的 180 度，因為讀檔方向換了。
+   - 旋轉乘在**右側**：新＝舊 ×（0, 1, 0, 0），因為讀檔方向換了。檢查者用新舊 `Player_V20` 量過，右乘差 0.0000 度，左乘差 180 度。
+   - 例外：節點 0（檔案的根）前後都不轉，不乘；`weapon_r` 用換算後的 `hand_r` 算，不再另乘。
    - `shapes` 本來就是世界座標，**一個數字都不改**。這是最直接的證明：命中和現在一樣。
 
 ### 6.2 `world/ContentTests.cpp:205` 起 `[pvp-character-scale]`（PR 3）：判定反過來
@@ -228,19 +232,22 @@
 
 ### 6.6 其他（PR 3，性質不變，只換寫法）
 
-- `InventoryRulesTests.cpp:775-819`：`sockets` 與握持 `scale` 的案例，拿掉，因為欄位沒有了。位置、角度寫壞的案例留著。**「沒寫」從拒收變成零，是放寬**，根據是第 2 節第 5 點；S8 守新的意思。
+- `InventoryRulesTests.cpp:808`（PR 2）：期待握持檔版本 2 被拒，改成版本 3 被拒，因為版本 2 從 PR 2 起收。守的性質不變：不認得的版本不收。
+- `InventoryRulesTests.cpp:775-819`：`sockets` 與握持 `scale` 的案例，拿掉，因為欄位沒有了。位置、角度寫壞的案例留著。**「沒寫」從拒收變成零，是放寬，版本 2 的檔從 PR 2 起就這樣**，根據是第 2 節第 5 點；S8 守新的意思。
+- `ClientTests.cpp:3531`、`:3546`：比錨點，後者找 `main_j`；換成比 `grip` 的位置。`:3567` 自己寫的第一人稱檔是版本 1，改寫成版本 2。
+- `HoldingTests.cpp:443`：把 `presentation.json` 的版本 2 換成 1 來試拒收，出貨檔升到 3 後找的字串要跟著改。
 - `ClientTests.cpp:3636`：握持等於檔案寫的數字，換成等於掛點算出來的矩陣加微調。
 - `ClientTests.cpp:1728`、`:2957`：後座力繞錨點、錨點在 `offset`，換成繞 `grip`、整組在眼睛座標。
 - 刪掉 `rig.scale`、`rig.anchor` 後要跟著改的：`AnimationBaselineTests.cpp:363`、`AnimationProfileTests.cpp:202`、`HitboxFitTests.cpp:143`、`ContentTests.cpp:219`、`src/world/ContentHash.cpp:345-346`（內容 digest 不再算這兩個值）。
-- `PipelineWorldTests.cpp`、`TimelineModelTests.cpp`，以及 `asset_builder`、`model_viewer`、`item_editor`、`ui_editor` 的測試可能也讀 FBX，跑過才知道讀檔方向會不會讓它們變。會變的話照 6.7 的寫法逐案補五點，不能一起帶過。
+- 其他讀 FBX 的測試：`TimelineModelTests.cpp` 的期望由模型算出，`PipelineWorldTests.cpp` 只數繪製，`item_editor`、`ui_editor` 不讀 FBX，看程式都不受影響。`asset_builder`、`model_viewer` 的要跑過才知道；會變的話照 6.7 的寫法逐案補五點，不能一起帶過。
 
 ### 6.7 `tests/common/model/FbxLoaderTests.cpp`（PR 3）：看朝向的期望值
 
 1. **守著的性質**：Blender 做的檔讀進來，大小、上下、左右手與正面的方向都固定。現在的案子（`:378`）規定 Blender 正面看到的右邊是 +X、遠離觀看者是 +Z，也就是模型背對前方。
 2. **放寬**：沒有。每個數字仍逐一比，容許不變。
 3. **收緊**：案名與註解改成新的規定：Blender 的正面（−Y）讀進來朝 +Z，靠近觀看者的角 z 是正的，從正面看到的右邊是 −X。
-4. **其他判定還守著嗎**：面的繞向與切線各有自己的案子（`:679`、`:686`、`:697`），期望不改，仍要通過；左右手讀反時，靠近觀看者的角與右邊的角不會同時對。
-5. **根據與證據**：使用者 2026-12-31 的決定。新的期望值由舊的算出來（位置 x、z 變號），不抄程式的輸出；用暫時突變證明：軸或鏡射軸只改一個，這一案要失敗。
+4. **其他判定還守著嗎**：面的繞向與切線各有自己的案子（`:679`、`:697`），期望不改。`:692` 的法線原本期待 −Z，換向後是 +Z，跟著改；它守的「補出來的法線是正面」不變。
+5. **根據與證據**：使用者 2026-12-31 的決定。新的期望值由舊的算出來（位置 x、z 變號），不抄程式的輸出；用暫時突變證明：只改鏡射軸，`:378` 要失敗；只改 `target_axes`，`:378` 的三個角碰巧都對，由 `:692` 失敗。
 
 ---
 
@@ -282,4 +289,11 @@
   - H11 動作檔要先烘好 → PR 3 的前置條件。
 - nit 都照改。
 - 檢查者確認沒有問題的：PR 1 的三個模型配舊動作可行、握持倍率的算式、縮放節點 14 個、Match 與 Client 用同一份骨架。
-- 修正後還沒有再檢查一次。主會話 2026-12-31 要求 PR 2、PR 3 動工前再檢查。
+- 修正後同一天由同一位檢查者再看一次（對 `623625993` 之後的版本，只看第 3、5、6 節與 PR 2、PR 3）：blocker 0、should 6、nit 2。上次的 blocker 方向都對。
+  - PR 2 漏列 `InventoryRulesTests.cpp:808`、漏了 `ignored_source_nodes` → 已補。
+  - 基準檔的旋轉沒寫乘在哪一側、根節點不能乘 → 6.1 已補。
+  - `FbxLoaderTests.cpp:692` 的期望會變，且 `:378` 抓不到只改軸的突變 → 6.7 已改。
+  - `character.json` 升版漏了另外兩個角色與測試裡的 19 處；第 6 節漏了四處 → 已補。
+  - nit：`model_viewer` 會先看到背面；哪些測試不受影響可以寫定 → 已補。
+  - 它確認過：讀檔設定剛好轉半圈、誤差 0；出貨檔照「版本＋欄位」會全走舊讀法；四個檔都有讀取端可以擋舊版。
+  - 掛點若因步槍動作的圖而改，第 2 節與第 4 節有關的部分要再看一次。
