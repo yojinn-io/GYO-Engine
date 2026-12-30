@@ -23,6 +23,8 @@ struct ActMoment final {
     // The step it was cut short in (nullopt: it was not): from then on what had left its place stays where it was, and
     // nothing is exposed.
     std::optional<std::uint64_t> stopped{};
+    // Whether it was, by a step.
+    [[nodiscard]] bool CutShortBy(const std::uint64_t step) const noexcept { return stopped && step >= *stopped; }
 };
 // ... of a monster of this health: its death cuts it short.
 [[nodiscard]] ActMoment MomentOf(const MonsterAct& act, const MonsterHealth& health, std::uint64_t tick, std::uint64_t stepNanoseconds);

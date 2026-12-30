@@ -7,6 +7,8 @@
 #include "MonsterTestSupport.hpp"
 #include "WorldTestSupport.hpp"
 
+#include "object_fps_pvp/world/Areas.hpp"
+#include "object_fps_pvp/world/BodyHistory.hpp"
 #include "object_fps_pvp/world/MonsterParts.hpp"
 #include "object_fps_pvp/world/MonsterStrike.hpp"
 
@@ -38,7 +40,7 @@ std::string Pound(const std::string& name, const std::string& landings, const st
            (landings == "2" ? R"(, {"part": "right", "landing": 2, "offset": [0, 1, 0], "above_metres": 3, "drop_seconds": 0.25, "return_seconds": 0.5})" : "") + "]}";
 }
 std::string PounderText(const std::string& attack) {
-    return R"({"version": 14, "body": {"height": 3, "radius": 1, "eye_height": 2}, "attacks": [)" + attack +
+    return R"({"version": 16, "body": {"height": 3, "radius": 1, "eye_height": 2}, "attacks": [)" + attack +
            R"(], "health": {"maximum_hp": 1000, "parts": [{"name": "trunk", "permille": 250}, {"name": "left", "permille": 500},
             {"name": "right", "permille": 500}, {"name": "eye", "permille": 2000, "critical": true}]},
         "remains_seconds": 3, "blocks": {"trunk": [1, 1, 1], "left": [1, 1, 1], "right": [1, 1, 1], "eye": [1, 0, 0]}})";
@@ -48,7 +50,7 @@ const std::string kPounderHits = R"({"version": 2, "shapes": [
     {"part": "right", "kind": "box", "offset": [-1.5, 1, 0], "half": [0.3, 0.3, 0.3]}, {"part": "eye", "kind": "box", "offset": [0, 2, 1], "half": [0.3, 0.3, 0.2]}]})";
 
 // Another one altogether: it walks, lunges along a lane at whom it is after, and lashes round it, which bares its tail.
-const std::string kCrawler = R"({"version": 14, "body": {"height": 1, "radius": 0.5, "eye_height": 0.8},
+const std::string kCrawler = R"({"version": 16, "body": {"height": 1, "radius": 0.5, "eye_height": 0.8},
     "movement": {"mode": "walk", "movement_speed": 2.5, "step_height": 0.5, "turn_degrees_per_second": 360}, "attacks": [
         {"name": "lunge", "damage": 20, "shape": "box", "width_metres": 1, "height_metres": 1.5, "reach_metres": 4,
          "windup_seconds": 0.5, "recovery_seconds": 0.5, "cooldown_seconds": 30,
@@ -469,6 +471,41 @@ TEST_CASE("world: parts: a shot goes through what is covered to what is behind, 
     CHECK_MESSAGE(match.Fire(fist).target != match.monster, "[pb-shot-away]");
 }
 
+// A Client draws the monster's body where it was a while ago, and what its attack does at the step its own player is
+// predicted at. So a shot meets the body its shooter saw, with the parts of the shot's own step (pvp-lag-compensation
+// declaration 3.2).
+TEST_CASE("world: parts: a shot at a body seen a while ago meets what is exposed in the shot's own step, not what was then") {
+    LandingMatch match("tapper");
+    const K::EntityId prey = match.AddPlayer(Around(4.0F, 90.0F));
+    match.Put(match.shooter, {5.0F, 0.0F, 13.0F});
+    const Math::Vec3 eye = kHome + Math::Vec3{0.0F, 2.0F, 1.1F};
+    const std::uint64_t since = match.Begins();
+    REQUIRE(since != 0U);
+    match.Put(prey, kAway);
+    constexpr std::uint64_t kBack = 10;
+    match.World().SetResource(PW::BodyHistory(2.0 * kBack));
+    // The part met in a step at the eye as it was ten steps before. It has gone aside and turned its back since: judged
+    // where it is now a shot meets nothing, and turned as it is now, no eye.
+    const auto met = [&](const std::uint64_t tick) {
+        const auto stand = [&](const Math::Vec3& feet, const float yaw) {
+            PW::MonsterBody& body = *match.World().GetMut<PW::MonsterBody>(match.monster);
+            body.feet = feet;
+            body.yaw = yaw;
+        };
+        stand(kHome, 0.0F);
+        match.RunTo(tick - kBack + 1);
+        stand(kHome + Math::Vec3{3.0F, 0.0F, 0.0F}, kHalfTurn);
+        match.RunTo(tick - 1);
+        const PW::ShotRecord shot = match.FireSeeing(match.shooter, eye, static_cast<double>(tick - kBack));
+        match.Release(match.shooter);
+        REQUIRE(shot.tick == tick);
+        return shot.target == match.monster ? match.Kind().parts.Find(shot.part)->name : std::string("nothing");
+    };
+    const std::uint64_t opens = since + Ticks(kWindup), covers = opens + Ticks(kOpen);
+    CHECK_MESSAGE(met(opens) == "eye", "[pvp-lag-exposed] open on the shooter's screen, though covered when the body was there");
+    CHECK_MESSAGE(met(covers) == "trunk", "[pvp-lag-covered] covered again, though open when the body was there");
+}
+
 TEST_CASE("world: landings: another kind is data alone: it walks, lunges, bares another part, and dies of it") {
     LandingMatch match("crawler");
     const K::EntityId prey = match.AddPlayer(Around(8.0F, 0.0F));
@@ -493,6 +530,31 @@ TEST_CASE("world: landings: another kind is data alone: it walks, lunges, bares 
     CHECK_MESSAGE(shot.target == match.monster, "[pb-other]");
     CHECK_MESSAGE(match.Kind().parts.Find(shot.part)->name == "tail", "[pb-other]");
     CHECK_MESSAGE(!match.Health(match.monster).Alive(), "[pb-other]");
+}
+
+TEST_CASE("world: landings: another kind, in an area: it comes for whom it sees there, to its edge, and never out of it") {
+    const PW::Area room{kHome, 0.0F, {8.0F, 4.0F, 8.0F}};
+    MindMatch match(Furnished(Kinds(), Point(701, "crawler", kHome, 0.0F) + R"(, {"id": 1101, "set": "areas", "data": {"at": [5, 0, 4], "yaw": 0, "size": [8, 4, 8]}})"), {});
+    const K::EntityId monster = match.Out();
+    match.Disarm(monster);
+    // Half a metre out of it, then a hand's breadth in it, and well away.
+    const K::EntityId prey = match.AddPlayer({5.0F, 0.0F, 8.5F});
+    float farthest = 0.0F;
+    const auto stays = [&](const double seconds) {
+        for (std::uint64_t step = 0; step < Ticks(seconds); ++step) {
+            match.Run(1);
+            farthest = std::max(farthest, OverGround(match.Stood(monster).feet, kHome));
+            if (!room.Holds(match.Stood(monster).feet)) return false;
+        }
+        return true;
+    };
+    CHECK_MESSAGE(stays(2.0), "[boss-area-walks]");
+    CHECK_MESSAGE(farthest < 0.01F, "[boss-area-walks] nobody outside draws it");
+    match.Put(prey, {5.0F, 0.0F, 7.9F});
+    CHECK_MESSAGE(stays(3.0), "[boss-area-walks]");
+    CHECK_MESSAGE(farthest > 2.0F, "[boss-area-walks] it comes: " << farthest);
+    match.Put(prey, {5.0F, 0.0F, 12.0F});
+    CHECK_MESSAGE(stays(3.0), "[boss-area-walks] it does not follow out");
 }
 
 TEST_CASE("world: landings: a Local World's monster lands on its player, and its parts go there") {

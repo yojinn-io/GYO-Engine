@@ -98,7 +98,7 @@
     {
       "id": "title",
       "type": "string",
-      "preview": "一時停止"
+      "preview": "商人"
     },
     {
       "id": "loading",
@@ -111,14 +111,15 @@
       "preview": 0.4
     },
     {
-      "id": "resume_label",
-      "type": "string",
-      "preview": "続ける"
-    },
-    {
-      "id": "evacuate_label",
-      "type": "string",
-      "preview": "この対戦を離れる"
+      "id": "way_out",
+      "type": "enum",
+      "values": [
+        "give_up",
+        "lobby",
+        "room",
+        "leave_match"
+      ],
+      "preview": "leave_match"
     },
     {
       "id": "leave_status",
@@ -186,7 +187,7 @@
     {
       "id": "time_left",
       "type": "string",
-      "preview": "残り 12:34"
+      "preview": "12:34"
     },
     {
       "id": "has_time_limit",
@@ -206,7 +207,7 @@
     {
       "id": "percent",
       "type": "string",
-      "preview": "68%"
+      "preview": "68"
     },
     {
       "id": "has_extraction",
@@ -239,9 +240,14 @@
       "preview": false
     },
     {
+      "id": "offer_page",
+      "type": "string",
+      "preview": "1"
+    },
+    {
       "id": "offer_pages",
       "type": "string",
-      "preview": "1 / 1"
+      "preview": "1"
     },
     {
       "id": "many_offer_pages",
@@ -692,7 +698,14 @@
                     ]
                   },
                   "text": {
-                    "binding": "percent"
+                    "compose": {
+                      "format": "{percent}%",
+                      "placeholders": {
+                        "percent": {
+                          "binding": "percent"
+                        }
+                      }
+                    }
                   },
                   "point_size": 42,
                   "text_color": {
@@ -1344,7 +1357,14 @@
                     ]
                   },
                   "text": {
-                    "binding": "percent"
+                    "compose": {
+                      "format": "{percent}%",
+                      "placeholders": {
+                        "percent": {
+                          "binding": "percent"
+                        }
+                      }
+                    }
                   },
                   "point_size": 42,
                   "text_color": {
@@ -2127,7 +2147,14 @@
                 ]
               },
               "text": {
-                "binding": "time_left"
+                "compose": {
+                  "format": "残り {time}",
+                  "placeholders": {
+                    "time": {
+                      "binding": "time_left"
+                    }
+                  }
+                }
               },
               "point_size": 32,
               "text_color": {
@@ -2251,7 +2278,13 @@
                 "binding": "has_note"
               },
               "text": {
-                "binding": "title"
+                "select": {
+                  "binding": "solo",
+                  "cases": {
+                    "true": "一時停止",
+                    "false": "メニュー"
+                  }
+                }
               },
               "point_size": 44,
               "text_color": {
@@ -2289,7 +2322,13 @@
                 "binding": "no_note"
               },
               "text": {
-                "binding": "title"
+                "select": {
+                  "binding": "solo",
+                  "cases": {
+                    "true": "一時停止",
+                    "false": "メニュー"
+                  }
+                }
               },
               "point_size": 44,
               "text_color": {
@@ -2369,7 +2408,7 @@
                 ]
               },
               "text": {
-                "binding": "resume_label"
+                "literal": "続ける"
               },
               "point_size": 30,
               "text_color": {
@@ -2453,7 +2492,15 @@
                 ]
               },
               "text": {
-                "binding": "evacuate_label"
+                "select": {
+                  "binding": "way_out",
+                  "cases": {
+                    "give_up": "撤離せずに戻る",
+                    "lobby": "ロビーに戻る",
+                    "room": "部屋に戻る",
+                    "leave_match": "この対戦を離れる"
+                  }
+                }
               },
               "point_size": 30,
               "text_color": {
@@ -3988,7 +4035,17 @@
                     ]
                   },
                   "text": {
-                    "binding": "offer_pages"
+                    "compose": {
+                      "format": "{page} / {pages}",
+                      "placeholders": {
+                        "page": {
+                          "binding": "offer_page"
+                        },
+                        "pages": {
+                          "binding": "offer_pages"
+                        }
+                      }
+                    }
                   },
                   "point_size": 24,
                   "text_color": {
