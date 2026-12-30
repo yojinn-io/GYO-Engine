@@ -4322,6 +4322,29 @@ TEST_CASE("client: single player: the save's carried list is the player's; a ref
     CHECK_MESSAGE(save->record == (PC::PlayerRecord{2, 5}), "[sv-solo-record] " << save->record.games << " " << save->record.deaths);
 }
 
+// Nothing is made up for a save that does not read (the user's, 2026-12-29); but a stash that was never read is not
+// written over the one in the file, which would lose all of it.
+TEST_CASE("client: single player: the save not read as the game begins: taken out, the stash in the file is still there") {
+    TempDirectory directory;
+    const std::string path = PC::SavePath(directory.Utf8());
+    REQUIRE(PC::WriteSave(path, EnteringSave()).has_value());
+    const PC::ScreenChange game{.screen = PC::Screen::SoloGame, .arena = "kiriyu_extraction_250m", .stage = "field", .carried = EnteringSave().body.items};
+    Setup setup(1, 4, 0, game, directory.Utf8());
+    // The player's directory is a file while the player is made: nothing at the save's path reads.
+    const std::filesystem::path moved = directory.path.string() + ".moved";
+    std::filesystem::rename(directory.path, moved);
+    { std::ofstream(directory.path, std::ios::binary) << "not a directory"; }
+    PlayBig(setup);
+    setup.Frames(4);
+    std::filesystem::remove(directory.path);
+    std::filesystem::rename(moved, directory.path);
+    ExtractSolo(setup);
+    const auto save = PC::ReadSave(path);
+    REQUIRE(save.has_value());
+    CHECK_MESSAGE(save->record.games == EnteringSave().record.games + 1, "the premise: written as it is taken out");
+    CHECK_MESSAGE(std::ranges::count(save->stash, EnteringSave().stash.front()) == 1, "[sv-solo-stash-unread] " << FileText(path));
+}
+
 // What a single player's game brings back replaces the carried list, and the receipt of the multiplayer game still open
 // would then empty it (quest-core declaration 2.6): that game is given up first, where the save is used. Not covered: a
 // match that took the items while its receipt was never written (save-mark declaration 4: they are then in both).
@@ -12648,10 +12671,17 @@ TEST_CASE("client: merchant: where the player does not wear the save's items the
     const std::string before = FileText(stage.path);
     const auto held = [&] { return PW::CarriedOf(setup.Solo(), PW::OwnPlayer(setup.Solo())); };
     REQUIRE(FramesUntil(setup, [&] { return CanvasShown(setup, "shop"); }, 400));
-    // Pressed twice in one frame: the second while the first is not answered.
-    for (const I::ButtonState state : {I::ButtonState::Pressed, I::ButtonState::Released, I::ButtonState::Pressed, I::ButtonState::Released}) {
-        setup.Next().keys.push_back(Key(I::KeyCode::Enter, state));
-    }
+    // Pressed again in the next frame (in one frame the two are one press), the first not answered yet: nothing more is asked.
+    const auto asked = [&] { return setup.client->Buffer().Find<PC::ClientExchange>()->Stash().All(); };
+    setup.Press(I::KeyCode::Enter);
+    REQUIRE_MESSAGE(asked().size() == 1, "[pvp-shop-world] asked");
+    const std::uint64_t first = asked().front().request.request;
+    setup.Next().keys.push_back(Key(I::KeyCode::Enter, I::ButtonState::Released));
+    setup.Press(I::KeyCode::Enter);
+    const std::vector<PC::StashAsked> both = asked();
+    REQUIRE_MESSAGE((!both.empty() && both.front().request.request == first), "the premise: the first still waits");
+    CHECK_MESSAGE(both.size() == 1, "[pvp-shop-world] asked once");
+    setup.Next().keys.push_back(Key(I::KeyCode::Enter, I::ButtonState::Released));
     const std::vector<PW::CarriedItem> once{{"nailer_v2", "primary", 12, 0}, {"nail_ammo", "pocket_1", 0, 60}, {"nail_ammo", "pocket_2", 0, 60}};
     CHECK_MESSAGE(FramesUntil(setup, [&] { return !setup.Binding("result").empty(); }, 60), "[pvp-shop-world] answered");
     CHECK_MESSAGE(setup.Binding("result") == "ネイラー → 武器 1、釘 ×60 → 所持品 1、釘 ×60 → 所持品 2", "[pvp-shop-world] " << setup.Binding("result"));
@@ -14480,7 +14510,8 @@ TEST_CASE("client: stash: another item at the place by now: the page says the on
 TEST_CASE("client: stash: where the stage takes nothing of the save the stash page moves nothing") {
     StashPageStage stage(PackedStart(), SafehouseEntered(sim::CarriedEntry::None));
     const std::string before = FileText(stage.path);
-    DragFromTo(*stage.setup, RowCentre(*stage.setup, "inv_opened_cell", 0), RowCentre(*stage.setup, "inv_pack_cell", 2));
+    SUBCASE("out") { DragFromTo(*stage.setup, RowCentre(*stage.setup, "inv_opened_cell", 0), RowCentre(*stage.setup, "inv_pack_cell", 2)); }
+    SUBCASE("away") { DragFromTo(*stage.setup, RowCentre(*stage.setup, "inv_pack_cell", 0), RowCentre(*stage.setup, "inv_opened_cell", 0)); }
     CHECK_MESSAGE(FramesUntil(*stage.setup, [&] { return PageBinding<std::string>(*stage.setup, "inv_refused") == "ここでは使えません"; }),
                   "[pvp-stash-any-stage] " << *PageBinding<std::string>(*stage.setup, "inv_refused"));
     CHECK_MESSAGE(FileText(stage.path) == before, "[pvp-stash-any-stage] the save not written");
