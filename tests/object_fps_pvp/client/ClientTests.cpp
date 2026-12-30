@@ -15613,12 +15613,9 @@ TEST_CASE("client: extraction: a single player who gives the raid up on the paus
     TapEscape(setup);
     REQUIRE(FramesUntil(setup, [&] { return CanvasShown(setup, "pause"); }, 400));
     CHECK_MESSAGE(setup.Binding("evacuate_label") == "撤離せずに戻る", "[pvp-extract-give-up] " << setup.Binding("evacuate_label"));
-    // The raid's arena has no name for the player yet: no line for it, the title in the middle of the room it leaves.
-    const std::string raidName = MapName("kiriyu_extraction_250m");
-    const bool named = !raidName.empty();
-    CHECK_MESSAGE(setup.Binding("note") == raidName, "[pvp-pause-map] " << setup.Binding("note"));
-    CHECK_MESSAGE(MiddlesOf(setup, {"title_alone"}).size() == (named ? 0U : 1U), "[pvp-pause-map] the title alone");
-    CHECK_MESSAGE(MiddlesOf(setup, {"note"}).size() == (named ? 1U : 0U), "[pvp-pause-map] its line");
+    // The raid's arena by the name of the expedition that begins there.
+    CHECK_MESSAGE(setup.Binding("note") == MapName("kiriyu_extraction_250m"), "[pvp-pause-map] " << setup.Binding("note"));
+    CHECK_MESSAGE((MiddlesOf(setup, {"title_alone"}).empty() && MiddlesOf(setup, {"note"}).size() == 1), "[pvp-pause-map] its line");
     PressWayOut(setup);
     CheckNothingOut(setup, path, 0, "撤離せずに戻りました", "gave_up", "途中で帰還", {"釘 × 15"});
     CHECK_MESSAGE(setup.Binding("round_items_count") == "1 個", "[pvp-result-count] " << setup.Binding("round_items_count"));
@@ -15757,6 +15754,32 @@ TEST_CASE("client: rooms: the pause names an arena that the expedition played do
     REQUIRE(FramesUntil(setup, [&] { return CanvasShown(setup, "pause"); }, 400));
     REQUIRE(setup.Screen().expedition != "kiriyu_extraction_250m");
     CHECK_MESSAGE(setup.Binding("note") == "霧生", "[pvp-pause-map-begun] " << setup.Binding("note"));
+}
+
+TEST_CASE("client: rooms: a map without a name of its own is told by its place in the list, never by its id; its pause has no line for it") {
+    auto content = std::make_shared<PW::GameContent>(*ShippedContent());
+    const auto map = std::ranges::find(content->expeditions, "pvp_corners_v1", &PW::ExpeditionContent::id);
+    REQUIRE(map != content->expeditions.end());
+    map->name = map->id;
+    const std::string place = std::to_string(map - content->expeditions.begin() + 1) + " / " + std::to_string(content->expeditions.size());
+    TempDirectory directory;
+    Setup setup(1, 4, 0, PC::ScreenChange{.screen = PC::Screen::SoloRoom}, directory.Utf8(), std::nullopt, {}, 0, {}, nullptr, content);
+    setup.Load();
+    std::set<std::string> told;
+    for (std::size_t i = 0; i < content->expeditions.size() && setup.Binding("map") != place; ++i) {
+        ClickAt(setup, ElementCentre(setup, "map_next"));
+        told.insert(setup.Binding("map"));
+    }
+    CHECK_MESSAGE(!told.contains(map->id), "[pvp-map-no-id]");
+    REQUIRE_MESSAGE(setup.Binding("map") == place, "[pvp-map-place] " << setup.Binding("map"));
+    ClickAt(setup, ElementCentre(setup, "start"));
+    REQUIRE_MESSAGE(setup.Screen().screen == PC::Screen::SoloGame, setup.Binding("status"));
+    PlaySolo(setup);
+    TapEscape(setup);
+    REQUIRE(FramesUntil(setup, [&] { return CanvasShown(setup, "pause"); }, 400));
+    // The title in the middle of the room its line leaves.
+    CHECK_MESSAGE(setup.Binding("note").empty(), "[pvp-pause-map-unnamed] " << setup.Binding("note"));
+    CHECK_MESSAGE((MiddlesOf(setup, {"title_alone"}).size() == 1 && MiddlesOf(setup, {"note"}).empty()), "[pvp-pause-map-unnamed] the title alone");
 }
 
 // ---- The rooms, the title, the loading page and the pause (pvp-lobby-screens declaration 2.3, 2.4)
