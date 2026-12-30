@@ -1,6 +1,7 @@
 #include <doctest/doctest.h>
 
 #include "object_fps_pvp/present/SoundCues.hpp"
+#include "object_fps_pvp/sim/Brain.hpp"
 #include "object_fps_pvp/sim/CharacterList.hpp"
 
 #include "engine/asset/LoadContext.hpp"
@@ -8,6 +9,7 @@
 #include "engine/audio/WavLoader.hpp"
 #include "engine/json/Document.hpp"
 
+#include <algorithm>
 #include <cmath>
 #include <fstream>
 #include <initializer_list>
@@ -380,6 +382,26 @@ TEST_CASE("PvP sound settings: a character's file says what its moods and its st
         CHECK_FALSE_MESSAGE(ParseMonsterCues(wrong, *settings, error), "[mv-refused]");
         CHECK_MESSAGE(error.find(why) != std::string::npos, "[mv-refused] expected '" << why << "', read: " << error);
     }
+}
+
+// (pvp-monster-notice declaration 6.1: N5. Behind a block the player hears only by this that it goes, before it looks back.)
+TEST_CASE("PvP sound settings: the shipped stalker breathes once at least between leaving and looking back, and is heard so through a wall") {
+    const std::string root = PVP_CONTENT_ROOT;
+    std::string error;
+    const auto brain = object_fps_pvp::sim::ParseBrain(FileText(root + "/brains/stalker.json"), error);
+    REQUIRE_MESSAGE(brain, error);
+    const auto leaves = std::find_if(brain->states.begin(), brain->states.end(), [](const auto& state) { return state.name == "walk_off"; });
+    REQUIRE(leaves != brain->states.end());
+    REQUIRE((leaves->to.size() == 1U && leaves->to[0].when.size() == 1U && leaves->to[0].when[0].is == object_fps_pvp::sim::BrainConditionKind::InState));
+    const SoundSettings settings = ProductSettings();
+    const auto cues = ParseMonsterCues(FileText(root + "/characters/hooded_spirit/character.json"), settings, error);
+    REQUIRE_MESSAGE(cues, error);
+    const auto mood = cues->moods.find(leaves->mood);
+    REQUIRE((mood != cues->moods.end() && mood->second.again));
+    CHECK_MESSAGE(mood->second.again->toSeconds < leaves->to[0].when[0].value, "[mn-breath]");
+    const auto gains = HeardGains(mood->second.again->cue, {0, 0, 0}, 0, {0, 0, 6}, true, settings);
+    REQUIRE_MESSAGE(gains, "[mn-breath] 6 m away");
+    CHECK_MESSAGE((gains->left > 0.0F && gains->right > 0.0F), "[mn-breath]");
 }
 
 TEST_CASE("PvP footstep tracker steps every stride on the ground and lands once") {
