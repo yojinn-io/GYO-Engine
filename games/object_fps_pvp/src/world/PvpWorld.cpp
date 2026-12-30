@@ -2676,8 +2676,8 @@ void ReadScenes(ContentReading& reading, const std::vector<std::string>& list, c
     }
 }
 
-// Everything a World is made with. merchants: read too, though no World needs them. False: the reading stopped.
-bool ReadAll(ContentReading& reading, const bool merchants, std::vector<std::string>& list, GameContent& content) {
+// Everything a World is made with. withClientContent: the merchants and the quests too, which the Client alone reads. False: the reading stopped.
+bool ReadAll(ContentReading& reading, const bool withClientContent, std::vector<std::string>& list, GameContent& content) {
     // The arenas first: they name the scenes. The weapons before the characters: each weapon's third_person names an
     // equipment of the players' profile.
     sim::LineTexts lines;
@@ -2689,7 +2689,10 @@ bool ReadAll(ContentReading& reading, const bool merchants, std::vector<std::str
     const ItemTables items{content.weapons, content.items};
     LootTablesRead loot = ReadLootTables(reading, items);
     content.loot = std::move(loot.tables);
-    if (merchants) (void)ReadMerchants(reading, items, lines);
+    if (withClientContent) {
+        (void)ReadMerchants(reading, items, lines);
+        (void)ReadQuests(reading, items, lines);
+    }
     std::string error;
     auto brains = LoadBrains(root, error);
     if (!brains) return reading.Stop(error);
@@ -2707,11 +2710,11 @@ bool ReadAll(ContentReading& reading, const bool merchants, std::vector<std::str
     return true;
 }
 
-ContentRead ReadContent(ContentReading&& reading, const std::vector<SceneKind>& kinds, const bool merchants) {
+ContentRead ReadContent(ContentReading&& reading, const std::vector<SceneKind>& kinds, const bool withClientContent) {
     GameContent content;
     content.kinds = kinds;
     std::vector<std::string> list;
-    (void)ReadAll(reading, merchants, list, content);
+    (void)ReadAll(reading, withClientContent, list, content);
     std::optional<std::set<std::string>> scenes;
     if (!list.empty() && content.arenas.size() == list.size()) {
         scenes.emplace();
