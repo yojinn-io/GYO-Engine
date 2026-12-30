@@ -13152,7 +13152,11 @@ TEST_CASE("client: monster loot: the single player's monster lies as its corpse 
         std::string drawn = "S";
         for (int i = 0; i < 200 && setup.Client().Alive(monster); ++i) {
             setup.Frame();
-            if (const char now = DrawnAs(setup.Client()); drawn.back() != now) drawn += now;
+            const char now = DrawnAs(setup.Client());
+            if (const PW::MonsterHealth* shown = setup.Client().Get<PW::MonsterHealth>(monster); shown != nullptr && now != '-') {
+                CHECK_MESSAGE((now == 'L') == !shown->Alive(), "[ml-client-fall] the single player's: frame " << i << ", drawn " << now);
+            }
+            if (drawn.back() != now) drawn += now;
         }
         CHECK_MESSAGE(drawn == (stays ? "SL" : "SL-"), "[ml-client-fall] the single player's: " << drawn);
     }
