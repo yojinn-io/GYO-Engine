@@ -351,6 +351,17 @@ TEST_CASE("world: outside: what a merchant gives goes on whole or not at all, ea
     CHECK_MESSAGE(match.Give(player, {Entry("nail_ammo", "", 0, 6), Entry("nail_ammo", "", 0, 6)}).refused == ItemRefusal::SlotTaken, "[pvp-give-whole] the first is there already");
     CHECK_MESSAGE(match.Has(player) == before, "[pvp-give-whole] nothing of it");
     CHECK_MESSAGE(!match.Give(player, {Entry("nail_ammo", "", 0, 6), Entry("nail_ammo", "", 0, 4)}).refused, "[pvp-give-whole] both on it");
+    // As much as one by one, by a player who has what the Match itself made before: its ids are the lowest there are, which
+    // what is only tried must not have.
+    OutsideMatch fresh;
+    const K::EntityId apart = fresh.Carrying({});
+    const K::EntityId whole = fresh.Carrying({});
+    for (const K::EntityId each : {apart, whole}) REQUIRE(!fresh.Give(each, {Entry("pack_basic", "", 0, 0)}).refused);
+    fresh.Fill(apart);
+    const std::uint32_t places = CountIn(fresh.Has(apart), "rifle_ammo") / 60;
+    REQUIRE_MESSAGE(places > fresh.InSlot(whole, kBackpack), "the premise: more things than the pack's id is high");
+    CHECK_MESSAGE(!fresh.Give(whole, List(places, Entry("rifle_ammo", "", 0, 60))).refused, "[pvp-give-whole] every place at once");
+    CHECK_MESSAGE(fresh.Has(whole) == fresh.Has(apart), "[pvp-give-whole] every place at once");
 }
 
 TEST_CASE("world: outside: the hand follows: the gun in hand put away, the default weapon; one put in a weapon slot is taken out as one picked up is") {
