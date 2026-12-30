@@ -553,6 +553,19 @@ TEST_CASE("world: quick: Q does nothing with no quick slot, nothing in it, or an
     nothing(full, "HP full");
 }
 
+TEST_CASE("world: quick: without Q nothing is begun, not even with an item of the very first id") {
+    QuickMatch match({Entry("nailer_v2", "primary", 5, 0), Entry("bandage", "quick", 0, 2)});
+    // A Match counts its ids from 1, so an item can have that one: "no press" must be no item at all, not some id.
+    const std::uint32_t bandage = match.World().Get<PW::Item>(match.bandage)->definition;
+    match.World().Insert(1, PW::Item{bandage});
+    match.World().Insert(1, PW::Stack{2});
+    match.Run(3);
+    REQUIRE_MESSAGE((match.World().Get<PW::Item>(1)->definition == bandage && match.CountOf(1) == 2U), "the premise: it is there");
+    CHECK_MESSAGE(!match.Using().Using(), "[pvp-quick-unpressed]");
+    match.Quick();
+    CHECK_MESSAGE(match.Using().item == match.bandage, "[pvp-quick-unpressed] the premise: it could have been begun");
+}
+
 TEST_CASE("world: quick: the last of the stack used up, the next of the same comes: the pockets', then the pack's, in slot order; no more, none") {
     QuickMatch match({Entry("nailer_v2", "primary", 5, 0), Entry("pack_basic", "backpack", 0, 0), Entry("bandage", "quick", 0, 1), Entry("syrup", "pocket_1", 0, 1),
                       Entry("bandage", "pocket_3", 0, 1), Entry("bandage", "pocket_4", 0, 1)});
