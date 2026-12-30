@@ -1265,7 +1265,7 @@ TEST_CASE("client: lag compensation: the Match finds the other player where the 
     }
 }
 
-TEST_CASE("client: lag compensation: while the Match's states are late the others stand still, and so does the time the controls say") {
+TEST_CASE("client: lag compensation: a time is said for the others once they are timed and a state is there, the newest state's at most") {
     object_fps_pvp::present::InterpolationTimeline timeline;
     timeline.tick = 90.25;
     CHECK_FALSE_MESSAGE(PC::TimeShown(timeline, 95U).has_value(), "[pvp-lag-view-untimed] a state, but not timed yet");
@@ -1273,6 +1273,9 @@ TEST_CASE("client: lag compensation: while the Match's states are late the other
     CHECK_FALSE_MESSAGE(PC::TimeShown(timeline, std::nullopt).has_value(), "[pvp-lag-view-untimed] timed, but no state yet");
     CHECK_MESSAGE(PC::TimeShown(timeline, 95U) == std::optional<double>(90.25), "[pvp-lag-view-time]");
     CHECK_MESSAGE(PC::TimeShown(timeline, 88U) == std::optional<double>(88.0), "[pvp-lag-view-held]");
+}
+
+TEST_CASE("client: lag compensation: while the Match's states are late the others stand still, and so does the time the controls say") {
     Setup setup(4);
     setup.Loaded();
     setup.Frames(480);

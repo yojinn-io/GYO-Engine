@@ -7,6 +7,7 @@
 #include "MonsterTestSupport.hpp"
 #include "WorldTestSupport.hpp"
 
+#include "object_fps_pvp/world/BodyHistory.hpp"
 #include "object_fps_pvp/world/MonsterParts.hpp"
 #include "object_fps_pvp/world/MonsterStrike.hpp"
 
@@ -480,14 +481,19 @@ TEST_CASE("world: parts: a shot at a body seen a while ago meets what is exposed
     const std::uint64_t since = match.Begins();
     REQUIRE(since != 0U);
     match.Put(prey, kAway);
-    // The part met in a step at the eye as it was ten steps before. It has gone aside since: a shot judged where it is now
-    // meets nothing.
+    constexpr std::uint64_t kBack = 10;
+    match.World().SetResource(PW::BodyHistory(2.0 * kBack));
+    // The part met in a step at the eye as it was ten steps before. It has gone aside and turned its back since: judged
+    // where it is now a shot meets nothing, and turned as it is now, no eye.
     const auto met = [&](const std::uint64_t tick) {
-        constexpr std::uint64_t kBack = 10;
-        const auto stand = [&](const Math::Vec3& feet) { match.World().GetMut<PW::MonsterBody>(match.monster)->feet = feet; };
-        stand(kHome);
+        const auto stand = [&](const Math::Vec3& feet, const float yaw) {
+            PW::MonsterBody& body = *match.World().GetMut<PW::MonsterBody>(match.monster);
+            body.feet = feet;
+            body.yaw = yaw;
+        };
+        stand(kHome, 0.0F);
         match.RunTo(tick - kBack + 1);
-        stand(kHome + Math::Vec3{3.0F, 0.0F, 0.0F});
+        stand(kHome + Math::Vec3{3.0F, 0.0F, 0.0F}, kHalfTurn);
         match.RunTo(tick - 1);
         const PW::ShotRecord shot = match.FireSeeing(match.shooter, eye, static_cast<double>(tick - kBack));
         match.Release(match.shooter);
