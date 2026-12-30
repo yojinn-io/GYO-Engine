@@ -77,7 +77,7 @@ GYO::Base、GYO::Asset、GYO::Json  ◄── gyo_asset_builder_registration（�
 - 不在 `bake` 前自動跑 `build`（中間文件 → 遊戲資料）；兩者是不同的命令，要一起跑由作者或 Script 串。
 - 沒給 `--product` 時，用 OS 層的 `ListDirectory` 找 `<建置目錄>/content/*/bake.json`：恰好一個就用它；沒有，或有多個（detail 列出可選的）→ `NotConfigured`（12-14 使用者選 A，HANDOFF `v8-arch-gyo2-1214-list-directory-a`）。
 
-### 2.6 `gyo.item_db` v1 → `object_fps_pvp.items` v1＋`object_fps_pvp.item` v4（子宣告 `asset-builder-items-declaration.zh-Hant.md`）
+### 2.6 `gyo.item_db` v1 → `object_fps_pvp.items` v1＋`object_fps_pvp.item` v5（子宣告 `asset-builder-items-declaration.zh-Hant.md`）
 
 - 中間文件的規則是物品編輯器的（#502 宣告第 16.2 節），AssetBuilder 讀時同樣查，不符回 `InvalidDocument`；寫成 `null` 的可省略成員當作沒寫（編輯器的讀法）。
 - 輸出兩個角色：`list`（物品表 `items.json`，一份）與 `item`（`item.json`，每筆紀錄一份）。物品表列每個物品檔相對於表所在資料夾的路徑，順序照文件；物品檔不在表的資料夾底下回 `InvalidManifest`。

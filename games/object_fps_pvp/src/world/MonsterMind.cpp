@@ -309,8 +309,8 @@ K::SystemResult WalkMonsters(Walkers walkers, ItemQuery items, Walls walls, K::R
         const bool alive = health.Read().Alive();
         // One killed in the air still comes down; under the arena it is out of the way.
         if (failure || !kind.movementAbility || (!alive && sim::BelowKillHeight(rules->arena, bodyCell.Read().feet.y))) return;
-        // Nothing gives a monster an effect: only players have BodyEffects.
-        const sim::Movement movement = FinalMovement(view, id, kindId, nullptr);
+        // Nothing gives a monster an effect, and it uses no item: only players have BodyEffects and ItemUse.
+        const sim::Movement movement = FinalMovement(view, id, kindId, nullptr, nullptr);
         MonsterBody body = bodyCell.Read();
         const MonsterIntent wants = alive ? intent.Read() : MonsterIntent{};
         const float mostTurn = Math::DegreesToRadians(kind.movementAbility->turnDegreesPerSecond) * static_cast<float>(seconds);
