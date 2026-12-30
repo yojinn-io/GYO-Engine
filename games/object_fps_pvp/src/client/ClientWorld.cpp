@@ -2622,8 +2622,7 @@ K::SystemResult InterpolateRemotes(K::Res<ClientView> sim, K::Res<WT::RealTime> 
     }
     view.lastFrameAt = real->elapsed;
     view.shownBefore = view.shownAt;
-    view.shownAt.reset();
-    if (view.timeline.synced && sim->latestConfirmed) view.shownAt = std::min(view.timeline.tick, static_cast<double>(*sim->latestConfirmed));
+    view.shownAt = TimeShown(view.timeline, sim->latestConfirmed);
     const auto write = [&](const K::EntityId id, auto& query, const auto& value) {
         using T = typename std::remove_cvref_t<decltype(value)>::value_type;
         auto now = query.template GetMut<T>(id);

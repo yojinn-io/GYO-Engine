@@ -20,7 +20,7 @@ using GYO::Engine::Net::ViewTime;
 constexpr K::EntityId kWalker = 7;
 constexpr K::EntityId kOther = 9;
 
-// A body at x with one capsule, from its feet to 1.8 above them.
+// A body at x with two capsules: from its feet to 1.8 above them, and one lying a metre further along x.
 PW::BodySample BodyAt(const K::EntityId id, const float x, const std::uint64_t lifeTick = 1) {
     PW::BodySample body;
     body.id = id;
@@ -30,6 +30,9 @@ PW::BodySample BodyAt(const K::EntityId id, const float x, const std::uint64_t l
     shape.a = {x, 0.0F, 0.0F};
     shape.b = {x, 1.8F, 0.0F};
     shape.radius = 0.2F;
+    body.shapes.push_back(shape);
+    shape.a = {x + 1.0F, 1.0F, 0.0F};
+    shape.b = {x + 1.5F, 1.0F, 0.0F};
     body.shapes.push_back(shape);
     return body;
 }
@@ -66,11 +69,13 @@ TEST_CASE("world: body history: a body is where it was, between two steps too") 
     const auto between = history.At(kWalker, 90.25);
     REQUIRE(between.has_value());
     CHECK_MESSAGE(between->feet.x == doctest::Approx(90.25F), "[pvp-lag-between]");
-    REQUIRE(between->shapes.size() == 1);
+    REQUIRE(between->shapes.size() == 2);
     CHECK_MESSAGE(between->shapes[0].a.x == doctest::Approx(90.25F), "[pvp-lag-between] its shape's one end");
     CHECK_MESSAGE(between->shapes[0].b.x == doctest::Approx(90.25F), "[pvp-lag-between] and the other");
     CHECK(between->shapes[0].b.y == doctest::Approx(1.8F));
     CHECK(between->shapes[0].radius == 0.2F);
+    CHECK_MESSAGE(between->shapes[1].a.x == doctest::Approx(91.25F), "[pvp-lag-between] every shape, not the first alone");
+    CHECK_MESSAGE(between->shapes[1].b.x == doctest::Approx(91.75F), "[pvp-lag-between] every shape, not the first alone");
     const auto other = history.At(kOther, 90.25);
     REQUIRE(other.has_value());
     CHECK_MESSAGE(other->feet.x == doctest::Approx(-5.0F), "[pvp-lag-kept] each character its own");
@@ -87,6 +92,7 @@ TEST_CASE("world: body history: it keeps the steps the limit reaches into, and n
     CHECK_MESSAGE(history.At(kWalker, 100.0).has_value(), "[pvp-lag-kept] the newest");
     CHECK_FALSE_MESSAGE(history.At(kWalker, 79.0).has_value(), "[pvp-lag-forgotten] not the body of a later step in its place");
     CHECK_FALSE_MESSAGE(history.At(kWalker, 101.0).has_value(), "[pvp-lag-forgotten] nor a step to come");
+    CHECK_MESSAGE(Walked(19.2, 0, 5).At(kWalker, 0.0).has_value(), "[pvp-lag-kept] step 0 is a step as any other");
 }
 
 TEST_CASE("world: body history: one not there yet, gone or in another life") {
