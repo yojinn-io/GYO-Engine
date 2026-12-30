@@ -4711,9 +4711,13 @@ private:
         }
         for (const Offered& room : offered_) {
             const std::string path = "/v1/rooms/" + std::to_string(room.id);
-            const bool join = method == "POST" && (target == path + "/join" || target == path + "/ready");
-            if (!join && !(method == "GET" && target == path)) continue;
-            const std::string members = "{\"userId\":9,\"name\":\"KAI\",\"ready\":true},{\"userId\":7,\"ready\":false}";
+            const bool join = method == "POST" && target == path + "/join";
+            const bool ready = method == "POST" && target == path + "/ready";
+            if (!join && !ready && !(method == "GET" && target == path)) continue;
+            // As the Gateway: the ready's own answer has the player as it asked, and so have the reads after it.
+            if (ready) offeredReady_ = body.find("true") != std::string::npos;
+            const std::string members =
+                std::string("{\"userId\":9,\"name\":\"KAI\",\"ready\":true},{\"userId\":7,\"ready\":") + (offeredReady_ ? "true" : "false") + "}";
             return {200, "{" + OfferedJson(room, room.players + 1) + ",\"owner\":9,\"members\":[" + (join ? std::string() : members) + "]}"};
         }
         if (method == "GET" && target == "/v1/rooms/3") {
@@ -4791,6 +4795,7 @@ private:
     std::vector<std::string> others_;
     std::string map_ = "pvp_training_v1";
     bool ready_ = false;
+    bool offeredReady_ = false;  // the player, in the offered room it joined
     bool started_ = false;
     bool starting_ = false;
     bool startLater_ = false;
@@ -5215,6 +5220,8 @@ TEST_CASE("client: gateway: a listed room is joined; a lost session is opened ag
             std::this_thread::sleep_for(std::chrono::milliseconds(5));
         }
         CHECK_MESSAGE(setup.Binding("status") == "部屋番号をコピーしました", "[pvp-room-said-stays] " << setup.Binding("status"));
+        // The ready's answer and the reads after it say so too.
+        CHECK_MESSAGE(PageWord(setup, "main") == "準備をやめる", "[pvp-room-member-ready] once answered: " << PageWord(setup, "main"));
         CHECK_MESSAGE(!Asked(gateway, "POST", "/v1/rooms/5/start"), "[pvp-room-start-refused] the Gateway was asked");
     }
     TempDirectory directory;
