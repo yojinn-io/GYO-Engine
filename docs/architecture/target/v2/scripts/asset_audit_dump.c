@@ -30,6 +30,12 @@ static ufbx_scene *load(const void *data, size_t size, bool engine) {
     if (engine) {
         opts.target_axes = ufbx_axes_left_handed_y_up;
         opts.handedness_conversion_axis = UFBX_MIRROR_AXIS_Z;
+#ifdef FRONT_AHEAD /* the reading proposed instead: a file's front comes out as +Z */
+        opts.target_axes.right = UFBX_COORDINATE_AXIS_NEGATIVE_X;
+        opts.target_axes.up = UFBX_COORDINATE_AXIS_POSITIVE_Y;
+        opts.target_axes.front = UFBX_COORDINATE_AXIS_POSITIVE_Z;
+        opts.handedness_conversion_axis = UFBX_MIRROR_AXIS_X;
+#endif
         opts.handedness_conversion_retain_winding = true;
         opts.target_unit_meters = 1.0;
         opts.space_conversion = UFBX_SPACE_CONVERSION_MODIFY_GEOMETRY;
@@ -130,6 +136,8 @@ int main(int argc, char **argv) {
         if (with_vertices) {
             /* each corner of each face: its vertex, its texture coordinate and its normal in model space */
             ufbx_matrix normals = ufbx_matrix_for_normals(&n->geometry_to_world);
+            printf("],\"faces\":[");
+            for (size_t c = 0; c < m->num_faces; c++) printf("%s%u", c ? "," : "", m->faces.data[c].num_indices);
             printf("],\"corners\":[");
             for (size_t c = 0; c < m->num_indices; c++) {
                 ufbx_vec2 uv = m->vertex_uv.exists ? ufbx_get_vertex_vec2(&m->vertex_uv, c) : ufbx_zero_vec2;
