@@ -59,14 +59,14 @@ Math::Vec3 MiddleOf(const sim::UprightBody& body) { return body.feet + Math::Vec
 
 // Whether no wall takes a monster's blow at a body: none between its eyes and the middle of the body. (A player crouched or
 // not, whose eyes it sees over a low wall, may be behind it all the same.)
-Base::Result<bool, P::Physics3dError> Open(const Walls& walls, const character::CharacterDefinition& kind, const MonsterBody& body,
+Base::Result<bool, P::Physics3dError> Open(const Sightlines& walls, const character::CharacterDefinition& kind, const MonsterBody& body,
                                            const sim::UprightBody& target) {
     return ClearBetween(walls, body.feet + Math::Vec3{0.0F, kind.bodySize.eyeHeight, 0.0F}, MiddleOf(target));
 }
 
 // Those an attack may be aimed at now, by ascending id. (To see whom one goes to that does not go out from the body is
 // enough.)
-Base::Result<std::vector<Prey>, P::Physics3dError> AimableAt(const Walls& walls, const Attacker& attacker, const sim::MeleeAttack& attack,
+Base::Result<std::vector<Prey>, P::Physics3dError> AimableAt(const Sightlines& walls, const Attacker& attacker, const sim::MeleeAttack& attack,
                                                              const Quarry& quarry) {
     const sim::UprightBody from = UprightOf(attacker.kind, attacker.body);
     std::vector<Prey> aimable;
@@ -85,7 +85,7 @@ Base::Result<std::vector<Prey>, P::Physics3dError> AimableAt(const Walls& walls,
 
 } // namespace
 
-Base::Result<std::vector<std::string_view>, P::Physics3dError> ReadyAttacks(const Walls& walls, const Attacker& attacker,
+Base::Result<std::vector<std::string_view>, P::Physics3dError> ReadyAttacks(const Sightlines& walls, const Attacker& attacker,
                                                                             const std::vector<std::uint64_t>& ready, const Quarry& quarry,
                                                                             const std::uint64_t now) {
     const character::CharacterDefinition& kind = attacker.kind;
@@ -100,7 +100,7 @@ Base::Result<std::vector<std::string_view>, P::Physics3dError> ReadyAttacks(cons
     return names;
 }
 
-Base::Result<void, P::Physics3dError> BeginAttack(const Walls& walls, const GameRules& rules, const Attacker& attacker, const std::string_view name,
+Base::Result<void, P::Physics3dError> BeginAttack(const Sightlines& walls, const GameRules& rules, const Attacker& attacker, const std::string_view name,
                                                   const Quarry& quarry, const std::uint64_t now, const std::uint64_t stepNanoseconds,
                                                   const AttackMemory& memory, K::Mut<MonsterAct>& act) {
     const std::vector<sim::MeleeAttack>& attacks = attacker.kind.attacks;
@@ -162,7 +162,7 @@ using Struck = K::Query<K::Read<PlayerBody>, K::Read<CharacterKindId>, K::Write<
 
 // Whether an attack that strikes now meets a body, and no wall takes it: an arc's and a box's goes out from the
 // monster's eyes, a circle's comes from over its landing.
-Base::Result<bool, P::Physics3dError> Meets(const Walls& walls, const Attacker& attacker, const sim::MeleeAttack& attack, const MonsterAct& act,
+Base::Result<bool, P::Physics3dError> Meets(const Sightlines& walls, const Attacker& attacker, const sim::MeleeAttack& attack, const MonsterAct& act,
                                             const sim::UprightBody& struck) {
     const sim::UprightBody from = UprightOf(attacker.kind, attacker.body);
     if (attack.shape == sim::AttackShape::Arc) {
@@ -183,7 +183,7 @@ Base::Result<bool, P::Physics3dError> Meets(const Walls& walls, const Attacker& 
 // before (Meets) takes the damage, once, on the first part of its kind (an animation of a hit needs
 // one), and, if that leaves it alive, the effects the attack gives. Whether one player may hurt another does not matter
 // here, only whether the stage hurts the players.
-K::SystemResult StrikePlayers(Strikers strikers, Struck players, Harm harm, Walls walls, K::Res<GameRules> rules, K::Res<WT::Tick> tick,
+K::SystemResult StrikePlayers(Strikers strikers, Struck players, Harm harm, Sightlines walls, K::Res<GameRules> rules, K::Res<WT::Tick> tick,
                               K::Res<WT::ActiveTime> time) {
     const std::uint64_t now = tick->value;
     const auto nanos = static_cast<std::uint64_t>(time->delta);

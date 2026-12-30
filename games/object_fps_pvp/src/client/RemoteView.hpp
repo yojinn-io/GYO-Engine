@@ -15,6 +15,7 @@
 #include <deque>
 #include <map>
 #include <optional>
+#include <set>
 #include <string_view>
 #include <vector>
 
@@ -46,6 +47,7 @@ struct RemoteView final {
     present::InterpolationTimeline timeline;
     std::map<K::EntityId, RemoteHistory<RemoteSample>> players;
     std::map<K::EntityId, RemoteHistory<MonsterSample>> monsters;
+    std::set<K::EntityId> here;  // the monsters of the area the own player is in, by the newest picture (MonsterSnapshot::here)
     // TimeShown of this frame, and of the frame before, which is what the player was looking at as it gave the controls
     // this frame reads.
     std::optional<double> shownAt;

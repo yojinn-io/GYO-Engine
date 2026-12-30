@@ -947,7 +947,7 @@ sim::BodyPart StruckPart(const StatView& view, const K::EntityId target, const C
 // Each shot of the step, by its shooter's ascending id: what it meets first, and what that takes. Shot after shot, not
 // all placed first: one that dies or is hurt by a shot is so for the next. With the lag compensation rules (history) the
 // bodies are where its shooter saw them; the walls and the doors, the shooter's own eye and who is alive are of now.
-K::SystemResult JudgeShots(JudgedPlayers players, JudgedMonsters monsters, K::Query<K::Read<MonsterAct>> acts, Harm harm, Posing posing, Walls walls,
+K::SystemResult JudgeShots(JudgedPlayers players, JudgedMonsters monsters, K::Query<K::Read<MonsterAct>> acts, Harm harm, Posing posing, Sightlines walls,
                            K::Query<K::Read<Shootable>> shootable, K::Res<BodyHistory> history, K::Res<GameRules> rules,
                            K::Res<WT::Tick> tick, K::Res<WT::ActiveTime> time) {
     const StepAt step{tick->value, StepNanos(*time)};
@@ -2705,8 +2705,7 @@ bool ReadCharacters(ContentReading& reading, const std::vector<std::string>& lis
     }
     content.characters = std::move(*characters);
     for (const character::CharacterDefinition& kind : content.characters.kinds) {
-        if (!kind.corpseName) continue;
-        if (auto wrong = lines.Add(kind.corpseName->line, kind.corpseName->text, "corpse_name")) {
+        if (auto wrong = character::AddLines(lines, kind)) {
             reading.Refuse("characters/" + kind.name + "/character.json", std::move(*wrong));
             return reading.Stop();
         }
@@ -2741,7 +2740,7 @@ bool ReadCharacters(ContentReading& reading, const std::vector<std::string>& lis
 void ReadScenes(ContentReading& reading, const std::vector<std::string>& list, const std::vector<UnreadRecord>& unreadLoot,
                 const std::vector<UnreadRecord>& unreadSpawns, GameContent& content) {
     ContentRead& read = reading.Result();
-    const SceneTables tables{ItemTables{content.weapons, content.items}, content.loot, content.monsterSpawns, unreadLoot, unreadSpawns};
+    const SceneTables tables{ItemTables{content.weapons, content.items}, content.loot, content.monsterSpawns, unreadLoot, unreadSpawns, content.characters.kinds};
     std::set<std::string> met;
     for (std::size_t a = 0; a < content.arenas.size(); ++a) {
         SceneContent& scene = content.scenes.emplace_back();
@@ -3014,6 +3013,7 @@ void BuildWorld(O::WorldSetup& setup, const WorldOptions& options, const WorldEn
     r.Component<PlayerMotion>({.name = "PlayerMotion"});
     r.Component<Shootable>({.name = "Shootable"});
     r.Component<Sensor>({.name = "Sensor"});
+    r.Component<MonsterSolid>({.name = "MonsterSolid"});
     r.Resource<GameRules>({.name = "GameRules"});
     r.Resource<MatchInfo>({.name = "MatchInfo"});
     r.Resource<LocalUser>({.name = "LocalUser"});

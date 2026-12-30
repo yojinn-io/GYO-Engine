@@ -29,9 +29,10 @@ std::string Arc(const std::string& name, const std::string& damage, const std::s
 const std::string kBites = R"(, "gives": [{"effect": "bleeding"}, {"effect": "lame", "seconds": 1.5}])";
 const std::string kPound = R"({"name": "pound", "damage": 10, "shape": "circle", "radius_metres": 1, "height_metres": 2, "reach_metres": 6, )" + kTimes +
                            R"(, "gives": [{"effect": "lame"}]})";
-std::string KindText(const std::string& attacks) {
-    return R"({"version": 15, "body": {"height": 1.5, "radius": 0.5, "eye_height": 1.1}, "attacks": [)" + attacks +
-           R"(], "health": {"maximum_hp": 100, "parts": [{"name": "body", "permille": 1000}]}, "remains_seconds": 0.5, "blocks": {"body": [1, 1, 1]}})";
+// more: other members of its file.
+std::string KindText(const std::string& attacks, const std::string& more = "") {
+    return R"({"version": 16, "body": {"height": 1.5, "radius": 0.5, "eye_height": 1.1}, "attacks": [)" + attacks +
+           R"(], "health": {"maximum_hp": 100, "parts": [{"name": "body", "permille": 1000}]}, "remains_seconds": 0.5, "blocks": {"body": [1, 1, 1]})" + more + "}";
 }
 const std::string kHits = R"({"version": 2, "shapes": [{"part": "body", "kind": "box", "offset": [0, 0.75, 0], "half": [0.4, 0.75, 0.4]}]})";
 
@@ -50,8 +51,9 @@ void WriteEffects(const ContentFolder& folder) {
 void WriteKinds(const ContentFolder& folder, const std::string& biteGives = kBites) {
     folder.Kind("biter", KindText(Arc("jab", "10") + ", " + Arc("bite", "10", biteGives)), kHits);
     folder.Kind("pounder", KindText(kPound), kHits);
+    folder.Kind("statue", KindText(Arc("grip", "10", kBites), R"(, "solid_part": "body")"), kHits);
     folder.Kind("toucher", KindText(Arc("touch", "0", kBites)), kHits);
-    folder.Write("characters/characters.json", R"({"version": 1, "player": "player", "characters": ["player", "biter", "pounder", "toucher"]})");
+    folder.Write("characters/characters.json", R"({"version": 1, "player": "player", "characters": ["player", "biter", "pounder", "statue", "toucher"]})");
 }
 
 const PW::GameContent& Givers() {
@@ -62,7 +64,7 @@ const PW::GameContent& Givers() {
         std::string brains, spawns;
         // A spawn for each attack: its brain stands, and deals that one when it may.
         for (const auto& [attack, character] :
-             std::vector<std::pair<std::string, std::string>>{{"jab", "biter"}, {"bite", "biter"}, {"pound", "pounder"}, {"touch", "toucher"}}) {
+             std::vector<std::pair<std::string, std::string>>{{"jab", "biter"}, {"bite", "biter"}, {"pound", "pounder"}, {"grip", "statue"}, {"touch", "toucher"}}) {
             folder.Write("brains/" + attack + ".json", R"({"version": 1, "id": ")" + attack + R"(", "think_seconds": 0.1, "sight": {"metres": 8, "degrees": 360},
                 "hearing": 0, "states": [{"name": "guard", "choices": [{"name": "deal", "score": 1, "when": [{"is": "attack_ready", "attack": ")" + attack +
                 R"("}], "do": {"action": "attack", "attack": ")" + attack + R"("}}, {"name": "wait", "score": 0, "do": {"action": "stand"}}]}]})");
@@ -152,6 +154,15 @@ TEST_CASE("world: gives: an attack that goes to a landing gives as one round the
     const std::uint64_t strike = match.Strikes();
     match.RunTo(strike);
     CHECK_MESSAGE(match.On(prey) == (Effects{{kLame, strike, 0}}), "[mg-landing]");
+}
+
+TEST_CASE("world: gives: one that stands in the way strikes out of its own solid, and gives as any other") {
+    GivesMatch match("grip");
+    const K::EntityId prey = match.AddPlayer(Off(0.4F));
+    const std::uint64_t strike = match.Strikes();
+    match.RunTo(strike);
+    CHECK_MESSAGE(match.Lost(prey) == kDamage, "[boss-solid-gives]");
+    CHECK_MESSAGE(match.On(prey) == (Effects{{kBleeding, strike, 0}, {kLame, strike, strike + Ticks(kLameSeconds)}}), "[boss-solid-gives]");
 }
 
 TEST_CASE("world: gives: nothing behind a wall, nor where the stage hurts no player, nor from a monster shot dead") {

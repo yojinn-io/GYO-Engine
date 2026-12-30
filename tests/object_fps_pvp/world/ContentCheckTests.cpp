@@ -387,7 +387,7 @@ TEST_CASE("world: check: a monster's spawn whose loot table is wrong waits for i
 TEST_CASE("world: check: a monster's spawn that is wrong says in words what to change, at its field; one that is new is read") {
     const Checked content;
     const auto kind = [](const std::string& more) {
-        return R"({"version": 15, "body": {"height": 1.5, "radius": 0.5, "eye_height": 1.1}, "health": {"maximum_hp": 100, "parts": [{"name": "body", "permille": 1000}]},
+        return R"({"version": 16, "body": {"height": 1.5, "radius": 0.5, "eye_height": 1.1}, "health": {"maximum_hp": 100, "parts": [{"name": "body", "permille": 1000}]},
             "remains_seconds": 1, "blocks": {"body": [1, 1, 1]})" + more + "}";
     };
     const std::string hits = R"({"version": 2, "shapes": [{"part": "body", "kind": "box", "offset": [0, 0.75, 0], "half": [0.4, 0.75, 0.4]}]})";
