@@ -193,12 +193,20 @@ python3 docs/architecture/target/v2/scripts/asset_number_audit.py check <新檔�
 
 **驗收結果（2026-12-31）**：24 個檔的大小、方向、動作全部通過。**之後 `Nailer_TPS.fbx` 改回待驗**：掛點 `grip` 和工作單相同，但工作單的位置不對，食指從扳機上段掉到最下端。`Patchwood_AK_TPS.fbx` 的食指在扳機上，但手的位置和舊版差 81 mm，等使用者看過前後近照。見 `weapon-hold-spec.zh-Hant.md` 第 4、6 節。
 
+**之後換過的三個檔（2026-12-31，都重驗過，下表是新的）**：
+
+- `Player_V20.fbx`：加了 `weapon_l`；手腕的皮膚和手套分成兩片，頂點 1767 → 1799。使用者已同意。`check` 會把這兩點報成 NG，是刻意改的，不是錯。
+- `Patchwood_AK_TPS.fbx`：`grip` 改成 (0, 0, −0.055)，加了 `grip_l`。使用者已同意。
+- `Nailer_TPS.fbx`：`grip` 改成 (0.0072, 0.0934, 0.1387)，位置和遊戲現在相同，只把歪的 3.1 度轉正。新的手槍動作到了要再量一次。
+
+三個 PR 的分支 `712b19c5f` 裡的 24 個檔已逐一取出核對：和下表相同，模型、動作、貼圖分開，沒有本機路徑與帳號名稱。
+
 - 兩把第三人稱槍、第一人稱 18 個檔：骨頭與頂點差 0.001 mm 以內。
 - `Player_V20`：高 1.8 m、最低點 0，頂點差 0.0006 mm，`weapon_r` 差 0。
 - 三個共用動作檔：最多差 0.003 mm、0.0006 度（`UAL1` 的 `Death01`）。倍率是 1，18 個命中形狀最多差 0.006 mm。
 - `hitbox.json` 換算後要寫 5 位小數：最多差 0.006 mm。寫 4 位會差到 0.064 mm，超過 `AnimationBaselineTests` 的容許。
 
-通過的就是下面這 24 個檔（把它們放在同一個資料夾重跑 `check`，全部 OK 之後記的）。雜湊不同就不是驗過的檔，要重驗。正面是 Blender 的 −Y（第 5 節）。
+通過的就是下面這 24 個檔（放在同一個資料夾重跑 `check`，除了上面說明的 `Player_V20` 兩點，全部 OK）。雜湊不同就不是驗過的檔，要重驗。正面是 Blender 的 −Y（第 5 節）。
 
 | 檔（`assets/object_fps_pvp/` 之下） | sha256 前 12 碼 |
 |---|---|
@@ -207,7 +215,7 @@ python3 docs/architecture/target/v2/scripts/asset_number_audit.py check <新檔�
 | `characters/player/animations/boxing_guard.fbx` | `eafeb84f55ef` |
 | `characters/player/arms/models/Arms.fbx` | `38df6c5093ae` |
 | `characters/player/arms/models/Punch_Arms_FPS.fbx` | `f68b0c4e7136` |
-| `characters/player/models/Player_V20.fbx` | `e36428935a67` |
+| `characters/player/models/Player_V20.fbx` | `6fc6481c4f75` |
 | `weapons/fists/viewmodel/animations/Punch_Attack_Left.fbx` | `3688b9e13d28` |
 | `weapons/fists/viewmodel/animations/Punch_Attack_Right.fbx` | `84d406d44b64` |
 | `weapons/fists/viewmodel/animations/Punch_Idle.fbx` | `bc67d29a1a20` |
@@ -217,7 +225,7 @@ python3 docs/architecture/target/v2/scripts/asset_number_audit.py check <新檔�
 | `weapons/nailer_v2/viewmodel/animations/Nailer_FPS_Reload.fbx` | `71d572c10a99` |
 | `weapons/nailer_v2/viewmodel/animations/Nailer_FPS_Shoot.fbx` | `ad8ac0258949` |
 | `weapons/nailer_v2/viewmodel/models/Nailer_FPS.fbx` | `427edd294803` |
-| `weapons/nailer_v2/world/models/Nailer_TPS.fbx` | `a85e82135bca`（待驗，會重出） |
+| `weapons/nailer_v2/world/models/Nailer_TPS.fbx` | `7ca16a3c20d0` |
 | `weapons/patchwood_ak/viewmodel/animations/Patchwood_AK_Charge.fbx` | `89cd0a6491d6` |
 | `weapons/patchwood_ak/viewmodel/animations/Patchwood_AK_Draw.fbx` | `600f55d2e53d` |
 | `weapons/patchwood_ak/viewmodel/animations/Patchwood_AK_Hide.fbx` | `cc02a567dbf8` |
@@ -225,7 +233,7 @@ python3 docs/architecture/target/v2/scripts/asset_number_audit.py check <新檔�
 | `weapons/patchwood_ak/viewmodel/animations/Patchwood_AK_Reload.fbx` | `47114ace3a04` |
 | `weapons/patchwood_ak/viewmodel/animations/Patchwood_AK_Shoot.fbx` | `a85d6fc20705` |
 | `weapons/patchwood_ak/viewmodel/models/Patchwood_AK_FPS.fbx` | `609729f6326a` |
-| `weapons/patchwood_ak/world/models/Patchwood_AK_TPS.fbx` | `98f11992c4df` |
+| `weapons/patchwood_ak/world/models/Patchwood_AK_TPS.fbx` | `75dead9614e0` |
 
 **它看不到的**：握得好不好看、臉有沒有跑掉。這要看產線卡附的前後對照圖，再進遊戲看。
 
