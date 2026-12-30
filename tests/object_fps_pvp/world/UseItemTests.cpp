@@ -553,15 +553,22 @@ TEST_CASE("world: quick: Q does nothing with no quick slot, nothing in it, or an
     nothing(full, "HP full");
 }
 
-TEST_CASE("world: quick: without Q nothing is begun, not even with an item of the very first id") {
+TEST_CASE("world: quick: without Q nothing is begun, not even with the item of the very first id") {
     QuickMatch match({Entry("nailer_v2", "primary", 5, 0), Entry("bandage", "quick", 0, 2)});
-    // A Match counts its ids from 1, so an item can have that one: "no press" must be no item at all, not some id.
+    // A Match counts its ids from 1, so an item can have that one: "no press" must be no item at all, not some id. It
+    // is in another's pocket: a System reads only the items that are in something.
+    const K::EntityId other = match.Carrying({}, {6.5F, 0.0F, 8.0F});
     const std::uint32_t bandage = match.World().Get<PW::Item>(match.bandage)->definition;
     match.World().Insert(1, PW::Item{bandage});
+    match.World().Insert(1, PW::ItemIn{other, kPocket1});
     match.World().Insert(1, PW::Stack{2});
-    match.Run(3);
-    REQUIRE_MESSAGE((match.World().Get<PW::Item>(1)->definition == bandage && match.CountOf(1) == 2U), "the premise: it is there");
-    CHECK_MESSAGE(!match.Using().Using(), "[pvp-quick-unpressed]");
+    const PW::ActiveItem hand = match.Hand();
+    // Each step is looked at: a use of what the player does not carry would be over by the next one.
+    for (int step = 0; step < 3; ++step) {
+        match.Run(1);
+        CHECK_MESSAGE((!match.Using().Using() && match.Hand() == hand), "[pvp-quick-unpressed] step " << step);
+    }
+    REQUIRE_MESSAGE((match.InSlot(other, kPocket1) == 1U && match.CountOf(1) == 2U), "the premise: it is there");
     match.Quick();
     CHECK_MESSAGE(match.Using().item == match.bandage, "[pvp-quick-unpressed] the premise: it could have been begun");
 }
