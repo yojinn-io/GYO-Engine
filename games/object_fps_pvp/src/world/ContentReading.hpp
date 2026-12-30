@@ -93,6 +93,32 @@ struct LootTablesRead final {
 [[nodiscard]] LootTablesRead ReadLootTables(ContentReading& reading, const ItemTables& items);
 // The id of a file that does not read (nullopt: it has none, or no id).
 [[nodiscard]] std::optional<std::string> IdOf(std::string_view text);
+// The files of a list, each read whatever the others are: into records, or into unread with what keeps it from being
+// read. parse (its text, the refusal) gives the record; it may look at both as they are so far.
+template <typename Record, typename Parse>
+void ReadEach(ContentReading& reading, const data::ContentList& list, const ContentReading::ParseList parseList, const Parse& parse,
+              std::vector<Record>& records, std::vector<UnreadRecord>& unread) {
+    const std::string& index = IndexOf(list);
+    const auto files = reading.List(list, parseList);
+    if (!files) {
+        unread.push_back({.id = {}, .because = index});
+        return;
+    }
+    for (const ContentReading::File& file : *files) {
+        if (!file.text) {
+            unread.push_back({.id = {}, .because = index});
+            continue;
+        }
+        data::Refusal refusal;
+        if (std::optional<Record> record = parse(*file.text, refusal)) {
+            records.push_back(std::move(*record));
+            reading.Read(file.path);
+        } else {
+            unread.push_back({.id = IdOf(*file.text), .because = refusal.because.value_or(file.path)});
+            reading.Refuse(file.path, std::move(refusal));
+        }
+    }
+}
 // Refuses the name of one that was not found: missing its words; data::NotRead when it may be one that did not read.
 [[noreturn]] void RefuseName(std::span<const UnreadRecord> unread, std::string_view id, const std::string& missing);
 // The table of this id; RefuseName.

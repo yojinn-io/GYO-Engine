@@ -395,8 +395,7 @@ TEST_CASE("world: check: a monster's spawn that is wrong says in words what to c
     content.folder.Kind("post", kind(""), hits);
     content.folder.Kind("walker", kind(R"(, "movement": {"mode": "walk", "movement_speed": 2, "step_height": 0.5, "turn_degrees_per_second": 240}, "corpse_slots": 1,
         "corpse_name": {"line": "character.walker.corpse_name", "text": "walker"})"), hits);
-    std::filesystem::copy(content.folder.root / "characters/player", content.folder.root / "characters/double", std::filesystem::copy_options::recursive);
-    content.folder.Write("characters/characters.json", R"({"version": 1, "player": "player", "characters": ["player", "post", "walker", "double"]})");
+    content.folder.Write("characters/characters.json", R"({"version": 1, "player": "player", "characters": ["player", "post", "walker"]})");
     const auto brain = [](const std::string& id, const std::string& action) {
         return R"({"version": 1, "id": ")" + id + R"(", "think_seconds": 0.1, "sight": {"metres": 8, "degrees": 120}, "hearing": 0, "states": [{"name": "only", "do": )" + action + "}]}";
     };
@@ -424,29 +423,24 @@ TEST_CASE("world: check: a monster's spawn that is wrong says in words what to c
                    right.content->monsterSpawns[1].loot->seconds == 5.0), "[pvp-check-data] a new spawn is what its file says");
     Same(content.Read({good}).unlisted, {good.path}, "one that its list does not name");
 
-    struct Wrong final {
-        PW::ReplacedFile file;
-        std::string member;
-        // Something of what is said to who makes it.
-        std::string words;
+    // member: where; words: something of what is said to who makes it; others: the problems besides.
+    const auto says = [&](const PW::ReplacedFile& file, const std::string& member, const std::string& words, const Paths& others = {}) {
+        CAPTURE(file.text);
+        const PW::ContentRead read = content.Read({scene, list, file});
+        Paths expected{file.path + " " + member};
+        expected.insert(expected.end(), others.begin(), others.end());
+        Same(Problems(read), expected, "one that is wrong");
+        REQUIRE((!read.problems.empty() && read.problems[0].what.message.has_value()));
+        CHECK_MESSAGE(read.problems[0].what.message->ja.find(words) != std::string::npos, "[pvp-check-data] " << read.problems[0].what.message->ja);
+        // The point of the one that reads was read. The other's waits, but for one that has another's id: that nobody is "new" is known.
+        Same(Unread(read), others.empty() ? Paths{std::string(kScene) + " 702 < " + file.path} : Paths{}, "what waits for it");
     };
-    for (const Wrong& wrong : std::vector<Wrong>{
-             {fresh("player", ""), "character", "プレイヤー"},
-             {fresh("double", ""), "character", "モデル"},
-             {fresh("post", R"(, "brain": "goes")"), "brain", "動けない"},
-             {fresh("walker", R"(, "brain": "bites")"), "brain", "「bite」"},
-             {fresh("post", R"(, "loot": {"table": "gun_kit"})"), "loot", "足もとの地面"},
-             {fresh("walker", R"(, "loot": {"table": "gun_kit"})"), "loot.table", "2個出ることがありますが、死体の枠は1個"},
-             {fresh("walker", "", "old"), "id", "同じID"},
-         }) {
-        CAPTURE(wrong.file.text);
-        const PW::ContentRead read = content.Read({scene, list, wrong.file});
-        Same(Problems(read), {wrong.file.path + " " + wrong.member}, "one that is wrong");
-        REQUIRE((read.problems.size() == 1U && read.problems[0].what.message.has_value()));
-        CHECK_MESSAGE(read.problems[0].what.message->ja.find(wrong.words) != std::string::npos, "[pvp-check-data] " << read.problems[0].what.message->ja);
-        // The point of the one that reads was read: only the other's waits, or names nobody when that one has another's id.
-        if (wrong.member != "id") Same(Unread(read), {std::string(kScene) + " 702 < " + wrong.file.path}, "what waits for it");
-    }
+    says(fresh("player", ""), "character", "プレイヤー");
+    says(fresh("post", R"(, "brain": "goes")"), "brain", "動けない");
+    says(fresh("walker", R"(, "brain": "bites")"), "brain", "「bite」");
+    says(fresh("post", R"(, "loot": {"table": "gun_kit"})"), "loot", "足もとの地面");
+    says(fresh("walker", R"(, "loot": {"table": "gun_kit"})"), "loot.table", "2個出ることがありますが、死体の枠は1個");
+    says(fresh("walker", "", "old"), "id", "同じID", {std::string(kScene) + " 702 spawn"});
 
     // One that is brought out again and again, and what it leaves stays: said of the point, which alone knows.
     const PW::ReplacedFile stays = fresh("walker", R"(, "loot": {"table": "gun_kit", "to": "ground"})");
@@ -455,6 +449,14 @@ TEST_CASE("world: check: a monster's spawn that is wrong says in words what to c
     Same(Problems(piles), {std::string(kScene) + " 702 respawn"}, "one that comes again and leaves what stays");
     REQUIRE((piles.problems.size() == 1U && piles.problems[0].what.message.has_value()));
     CHECK_MESSAGE(piles.problems[0].what.message->ja.find("消えるまでの時間") != std::string::npos, "[pvp-check-data] " << piles.problems[0].what.message->ja);
+
+    // One with a model: the player's body, with what only another's file has.
+    std::filesystem::copy(content.folder.root / "characters/player", content.folder.root / "characters/double", std::filesystem::copy_options::recursive);
+    std::string twin = content.With("characters/player/character.json", R"("movement": {)", R"("movement": {"turn_degrees_per_second": 240, )").text;
+    twin.insert(twin.find('{') + 1, R"("remains_seconds": 1, )");
+    content.folder.Write("characters/double/character.json", twin);
+    content.folder.Write("characters/characters.json", R"({"version": 1, "player": "player", "characters": ["player", "post", "walker", "double"]})");
+    says(fresh("double", ""), "character", "モデル");
 }
 
 TEST_CASE("world: check: a weapon or an item that is wrong stops the reading: one problem, and every other file given waits for it") {

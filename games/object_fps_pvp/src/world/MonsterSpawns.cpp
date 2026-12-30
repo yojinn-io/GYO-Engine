@@ -101,13 +101,13 @@ void CheckBrain(const sim::Brain& brain, const character::CharacterDefinition& k
     const std::string called = "brain '" + brain.id + "'";
     if (sim::Moves(brain) && !kind.movementAbility) {
         throw data::FieldRefused("brain", called + " goes and turns, and character '" + kind.name + "' has no movement",
-                                 data::Words{"このキャラクターは動けないので、この行動は使えません", "This character cannot move, so it cannot behave like this"});
+                                 data::Words{"このキャラクターは動けないので、この行動は使えません。別の行動を選んでください", "This character cannot move, so it cannot behave like this: take another behaviour"});
     }
     for (const std::string& attack : sim::AttacksOf(brain)) {
         if (std::ranges::find(kind.attacks, attack, &sim::MeleeAttack::name) != kind.attacks.end()) continue;
         throw data::FieldRefused("brain", called + " names the attack '" + attack + "', and character '" + kind.name + "' has none of that name",
-                                 data::Words{"この行動は攻撃「" + attack + "」を使いますが、このキャラクターにはありません",
-                                             "This behaviour uses the attack '" + attack + "', which this character does not have"});
+                                 data::Words{"この行動は攻撃「" + attack + "」を使いますが、このキャラクターにはありません。別の行動を選んでください",
+                                             "This behaviour uses the attack '" + attack + "', which this character does not have: take another behaviour"});
     }
 }
 
@@ -135,7 +135,10 @@ std::optional<MonsterSpawn> ParseSpawn(const std::string_view text, const SpawnF
         const SpawnFields read = FileFields().Read(data::AsObject(document.Root(), "the spawn"), named, "the spawn");
         const character::CharacterDefinition& kind = named.characters.kinds[read.character];
         MonsterSpawn spawn{.id = read.id, .character = read.character, .brain = read.brain};
-        if (read.loot) spawn.loot = MonsterLoot{.table = read.loot->table, .to = read.loot->to.value_or(LootPlace::Corpse), .seconds = read.loot->seconds};
+        if (read.loot) {
+            spawn.loot = MonsterLoot{.table = read.loot->table, .seconds = read.loot->seconds};
+            if (read.loot->to) spawn.loot->to = *read.loot->to;
+        }
         if (spawn.brain) CheckBrain(named.brains[*spawn.brain], kind);
         if (spawn.loot && spawn.loot->to == LootPlace::Corpse) CheckCorpse(named.loot[spawn.loot->table], kind);
         return spawn;
@@ -169,26 +172,10 @@ std::optional<MonsterSpawn> ParseMonsterSpawn(const std::string_view text, const
 MonsterSpawnsRead ReadMonsterSpawns(ContentReading& reading, const character::CharacterTable& characters, const std::span<const sim::Brain> brains,
                                     const std::span<const LootTable> loot, const std::span<const UnreadRecord> unreadLoot) {
     MonsterSpawnsRead read;
-    const std::string index = IndexOf(MonsterSpawnList());
-    const auto files = reading.List(MonsterSpawnList(), ParseSpawnList);
-    if (!files) {
-        read.unread.push_back({.id = {}, .because = index});
-        return read;
-    }
-    for (const ContentReading::File& file : *files) {
-        if (!file.text) {
-            read.unread.push_back({.id = {}, .because = index});
-            continue;
-        }
-        data::Refusal refusal;
-        if (auto spawn = ParseSpawn(*file.text, {characters, brains, loot, unreadLoot, read.spawns}, refusal)) {
-            read.spawns.push_back(std::move(*spawn));
-            reading.Read(file.path);
-        } else {
-            read.unread.push_back({.id = IdOf(*file.text), .because = refusal.because.value_or(file.path)});
-            reading.Refuse(file.path, std::move(refusal));
-        }
-    }
+    const auto parse = [&](const std::string_view text, data::Refusal& refusal) {
+        return ParseSpawn(text, {characters, brains, loot, unreadLoot, read.spawns}, refusal);
+    };
+    ReadEach(reading, MonsterSpawnList(), ParseSpawnList, parse, read.spawns, read.unread);
     return read;
 }
 

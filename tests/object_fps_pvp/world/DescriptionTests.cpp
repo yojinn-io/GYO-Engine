@@ -582,7 +582,7 @@ TEST_CASE("world: description: what it says a file of the content may be is what
     characters.kinds[1].name = "monster";
     characters.kinds[1].corpseSlots = 1;
     std::vector<PS::Brain> brains;
-    for (const std::string& id : ReadList("brains")) brains.push_back({.id = id});
+    for (const std::string& id : ReadList("brains")) brains.emplace_back().id = id;
     const std::map<std::string, File> files{
         {"weapons", {3, {{"viewmodel", R"("viewmodel/a.json")"}}, {"weapons", "rules", "magazine"}, [](const std::string& text, std::string& error) { return PS::ParseWeapon(text, error).has_value(); }}},
         // Two of what a use does, so that either may be left out: one that does nothing is refused (InventoryRulesTests),
