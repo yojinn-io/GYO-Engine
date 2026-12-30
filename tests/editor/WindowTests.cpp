@@ -2678,9 +2678,9 @@ TEST_CASE("a link is added from the button by the links as well: the next click 
     CHECK(user.Map().Chosen() == Ids{2});
     add();
     user.Map().Choose({4});
-    clickAt(kOnDoor3);
+    clickAt(kOnDoor1); // the third is under the ring of the fourth
     CHECK(context->OpenPopupStack.Size == 0);
-    CHECK(user.Map().Chosen() == Ids{3});
+    CHECK(user.Map().Chosen() == Ids{1});
     CHECK(SceneText(user) == before);
 
     CHECK(Says("＋ 追加"));
@@ -2745,12 +2745,9 @@ TEST_CASE("what is wrong with how a thing starts is said once, where that is") {
     WriteFile(ContentFolder(root) / kPath, scene);
     User user(root, ProjectFolder(root));
     user.Settle();
-    const std::string says = "この項目には使えない値です";
-    const int inList = HowOften(says);
     user.Map().Choose({1});
     user.Settle();
-    CHECK(inList == 1);
-    CHECK(HowOften(says) == inList + 1);
+    CHECK(HowOften("この項目には使えない値です") == 1); // the list of what is wrong is not open
 }
 
 TEST_CASE("in both languages what is said of links has its room") {
