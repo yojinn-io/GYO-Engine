@@ -1,0 +1,16 @@
+{
+  "version": 1,
+  "id": "lost_papers",
+  "name": { "line": "quest.lost_papers.name", "text": "失われた書類" },
+  "text": { "line": "quest.lost_papers.text", "text": "町に残された書類を三つ、持ち帰ってくれ。" },
+  "after": [],
+  "objectives": [
+    { "id": "papers", "deliver": { "item": "case_file", "count": 3 } }
+  ],
+  "reward": {
+    "items": [
+      { "item": "patchwood_ak", "rounds": 30 },
+      { "item": "rifle_ammo", "count": 60 }
+    ]
+  }
+}
