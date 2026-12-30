@@ -9,6 +9,7 @@
 #include "world/Wielding.hpp"
 
 #include "engine/base/Log.hpp"
+#include "engine/net/Replication.hpp"
 #include "engine/world_time/TimeTypes.hpp"
 
 #include <algorithm>
@@ -19,10 +20,15 @@
 namespace object_fps_pvp::client {
 
 namespace Base = GYO::Engine::Base;
+namespace N = GYO::Engine::Net;
 namespace O = GYO::Engine::Orchestration;
 namespace PW = object_fps_pvp::world;
 
 namespace {
+
+struct SendItemRequestsSystem final {
+    static constexpr std::string_view kName = "object_fps_pvp.SendItemRequests";
+};
 
 using Players = K::Query<K::Read<PW::Owner>, K::Read<PW::PlayerCombat>, K::Read<PW::ActiveItem>>;
 using Held = K::Query<K::Read<PW::HeldItems>>;
@@ -89,12 +95,18 @@ K::SystemResult SendItemRequests(K::ResMut<ClientItemRequests> requests, K::Res<
         state.carried.reset();
     }
     const auto send = [&](const PW::ItemOp& op) {
-        const PW::ItemRequest request{state.next++, op};
+        const PW::ItemRequest request{state.next++, op, state.leg};
         messages.Send(request);
         state.pending.push_back(request);
     };
     if (const auto drop = TakeDrop(state, players, held, items, *rules, PW::IsPlaying(*info, tick->value), player)) send(*drop);
     for (const PW::ItemOp& op : std::exchange(state.asked, {})) send(op);
+    return {};
+}
+
+// A Sim World, Main/Update before SendItemRequests: the Match World it mirrors.
+K::SystemResult NoteLeg(K::Res<N::NetReplicaState> replica, K::ResMut<ClientItemRequests> requests) {
+    if (const std::uint32_t leg = replica->generation.value_or(0); requests.Read().leg != leg) requests->leg = leg;
     return {};
 }
 
@@ -115,7 +127,7 @@ void BuildItemRequests(O::WorldSetup& setup) {
     K::Registrar& r = setup.Registrar();
     r.Resource<ClientItemRequests>({.name = "object_fps_pvp.ClientItemRequests"});
     r.AddSystem<&NoteItemResults>(InUpdate("object_fps_pvp.NoteItemResults"));
-    r.AddSystem<&SendItemRequests>(InUpdate("object_fps_pvp.SendItemRequests"));
+    r.AddSystem<&SendItemRequests>(InUpdate(std::string(SendItemRequestsSystem::kName)));
     setup.Prepare([](K::World& world) -> Base::Result<void, O::OrchestrationError> {
         ClientItemRequests requests;
         requests.next = FirstNumber();
@@ -125,6 +137,9 @@ void BuildItemRequests(O::WorldSetup& setup) {
 }
 
 void HandOverItemRequests(O::WorldSetup& setup, ClientExchange& exchange) {
+    K::SystemOptions leg = InUpdate("object_fps_pvp.NoteLeg");
+    leg.mounts.front().before = {SendItemRequestsSystem{}};
+    setup.Registrar().AddSystem<&NoteLeg>(std::move(leg));
     // After BuildItemRequests' prepare (a World's prepares run in the order they are added): the resource is there.
     setup.Prepare([exchange = &exchange](K::World& world) -> Base::Result<void, O::OrchestrationError> {
         if (auto inFlight = exchange->TakeItemRequests(); !inFlight.requests.empty()) {
