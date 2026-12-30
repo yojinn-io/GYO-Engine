@@ -154,7 +154,7 @@
 - **讀 FBX 的地方**：引擎的 `FbxLoader`（唯一的入口）；遊戲的 `CharacterRig.cpp:74-90` 與 `ClientWorld.cpp:3194`、`:3612`；工具的 `asset_builder/src/Loaders.cpp:70-83` 與 `model_viewer/src/Files.cpp:60`。它們都不自己轉方向，所以程式不必改，顯示的方向會跟著變。
 - **測試與文件**：`FbxLoaderTests.cpp:378` 的 `Tag` 和其他寫死座標的案例要改期望值；`PipelineWorldTests.cpp`、`TimelineModelTests.cpp`、`asset_builder` 也用同一個 `skinned_bar.fbx`，要跑過才知道。`skinned_bar.fbx` 本身不變。文件是 `model.zh-Hant.md` 第 93 行與 `FbxLoader.hpp` 的註解。
 - **繞向、法線圖怎麼守**：已有的測試照跑（`FbxLoaderTests.cpp:679`、`:686` 看繞向，`:697` 看法線圖的上下），期望值不必改。左右手看骨頭 `hand_r` 是不是在角色的右邊。
-- **契約的版本**：`model.zh-Hant.md` 第 104 行寫「改變已收內容的意思，用新的 `format` 名登記另一個 loader」。照字面**適用**。但照做會留下兩個 loader，而且資產表每一項都得多寫一個 `format`。這條規則保護的是已經出貨、換不掉的內容；現在所有 FBX 都在這個 repo、會同一次換掉。建議版本加一、不加新的 `format` 名，並把這次例外寫進那一節，條件寫明：「全部內容都在同一個 repo、同一次合併換掉」才適用。**還沒定案：主會話同意，等使用者**（使用者定正面時沒有提到這一點）。
+- **契約的版本**：`model.zh-Hant.md` 第 104 行寫「改變已收內容的意思，用新的 `format` 名登記另一個 loader」。照字面**適用**。但照做會留下兩個 loader，而且資產表每一項都得多寫一個 `format`。這條規則保護的是已經出貨、換不掉的內容；現在所有 FBX 都在這個 repo、會同一次換掉。所以版本加一、不加新的 `format` 名，並把這次例外寫進那一節，條件寫明：「全部內容都在同一個 repo、同一次合併換掉」才適用。使用者 2026-12-31 定案：「不取新的 format 名」。契約的文字在 PR 3 一起改。
 
 ## 6. 驗收方法
 
@@ -222,6 +222,7 @@ python3 docs/architecture/target/v2/scripts/asset_number_audit.py check <新檔�
 握把改對準掌心之後，槍在手上的位置**會看得出不同**：AK 往右 4.9、往上 4.3、往前 4.9 cm；Nailer 往左 0.5、往上 2.6、往前 1.0 cm。
 
 - **手指穿進槍身**：瞄準姿勢下，右手 217 個頂點有幾個在槍裡面——AK 從 70 個降到 25 個，Nailer 從 23 個變 30 個。`weapon_r` 原本照掌心的幾何中心放，Nailer 會變 64 個；兩把槍一起找過位置後，往右 2 cm、往後 1 cm 對兩把都好。
+- **外觀**：使用者 2026-12-31 看過前後對照圖後定案：「握槍就用新圖這版」。還沒有在遊戲裡看過。
 - **子彈的起點不變**：射擊從眼睛沿視線出發（`PvpWorld.cpp:848` 起），不看槍的位置。槍口火光與彈道現在都沒有；以後要做時用槍上的 `muzzle`。
 
 ## 7. 別家怎麼做
@@ -247,7 +248,6 @@ python3 docs/architecture/target/v2/scripts/asset_number_audit.py check <新檔�
 
 ## 9. 沒有確認的
 
-- 握持的外觀：前後對照圖做好了，審核卡看過，沒有明顯穿進槍身；使用者還沒看新圖。
 - Unreal 的 Physics Asset 在匯入時自動產生膠囊、Unity 的 Ragdoll Wizard、Unreal 第一人稱手臂的原點：沒查到官方出處，沒有拿來當依據。
 - 怪物素材只量了 2 個；另外 2 個沒有腳趾骨，朝向要用眼睛看。動作檔沒有量。
 - 引擎改讀檔方向之後的實際結果：只用小程式試過，沒有建置引擎。
