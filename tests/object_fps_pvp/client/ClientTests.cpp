@@ -761,7 +761,7 @@ std::string CardRows(Setup& setup) {
     std::string said;
     if (words.contains("card_first")) said = "[" + at("card_first_key") + "] " + at("card_first") + "　";
     if (words.contains("card_words")) said += "[" + at("card_key") + "] " + at("card_words");
-    return said + at("card_reason");
+    return said + at("card_reason") + at("card_mark") + at("card_marked_words");
 }
 // The name over them (none: empty), and what stands beside it.
 std::string CardName(Setup& setup) {
@@ -21718,6 +21718,57 @@ TEST_CASE("client: use: the ring fills in its own colour; it sounds as it begins
 }
 
 // The Client uses the last one up ahead of the Match, whose removal of the stack comes later: meanwhile the slot stays.
+TEST_CASE("client: quick slot: the item's picture, in the colour that says whether it is of use") {
+    constexpr const char* kPicture = "object_fps_pvp.texture.player.v08_belt";
+    setupPresentation = [&](PC::PresentationContent& presentation) { presentation.itemLooks.push_back({.id = "test_bandage", .icon = kPicture}); };
+    EffectsGame game;
+    setupPresentation = nullptr;
+    game.PutQuick(game.own, "test_bandage", 2);
+    REQUIRE(FramesUntil(game.setup, [&] { return HudWord(game.setup, "quick_count") == "2"; }));
+    const auto drawn = [&] {
+        namespace Ui = GYO::Engine::Ui;
+        for (const K::EntityId entity : game.setup.Client().Entities()) {
+            const auto* node = game.setup.Client().Get<Ui::UiNode>(entity);
+            const auto* reads = game.setup.Client().Get<Ui::UiNodeReads>(entity);
+            if (node != nullptr && reads != nullptr && node->root == kHudRoot && node->element->id == "quick_picture") return reads->textureAsset;
+        }
+        return std::string();
+    };
+    CHECK_MESSAGE(drawn() == kPicture, "[pvp-hud-quick-picture] " << drawn());
+    CHECK_MESSAGE(!HudBoxes(game.setup).contains("quick_block"), "[pvp-hud-quick-picture] no square under it");
+    CHECK_MESSAGE(HudColored(game.setup, "quick_picture", "#F2F3F566"), "[pvp-hud-quick-picture] of no use: faint");
+    game.SetHp(50'000);
+    CHECK_MESSAGE(FramesUntil(game.setup, [&] { return HudColored(game.setup, "quick_picture", "#F2F3F5FF"); }, 60), "[pvp-hud-quick-picture] white");
+    game.SetHp(30'000);
+    CHECK_MESSAGE(FramesUntil(game.setup, [&] { return HudColored(game.setup, "quick_picture", "#F5A06CFF"); }, 60), "[pvp-hud-quick-picture] orange");
+}
+
+TEST_CASE("client: quick slot: the last one used over a slow link with more in a pocket: the slot does not blink") {
+    EffectsGame game(6);
+    const K::EntityId quick = game.PutQuick(game.own, "test_tonic", 1);
+    K::World& match = game.Match();
+    K::EntityId more = 0;
+    for (const K::EntityId held : *match.Get<PW::HeldItems>(game.own)) {
+        if (held != quick && match.Get<PW::Stack>(held) != nullptr) more = held;
+    }
+    REQUIRE(more != 0);
+    match.GetMut<PW::Item>(more)->definition = match.Get<PW::Item>(quick)->definition;
+    match.GetMut<PW::Stack>(more)->count = 4;
+    REQUIRE(FramesUntil(game.setup, [&] { return HudWord(game.setup, "quick_count") == "1"; }));
+    game.setup.Frames(30);
+    game.PressQ();
+    REQUIRE(FramesUntil(game.setup, [&] { return game.Shown(game.own).Using(); }, 40));
+    std::vector<std::string> seen;
+    for (int i = 0; i < 160; ++i) {
+        game.setup.Frame();
+        const std::string now = HudBoxes(game.setup).contains("quick_plate") ? HudWord(game.setup, "quick_count") + game.Look() : "";
+        if (seen.empty() || seen.back() != now) seen.push_back(now);
+    }
+    std::string said;
+    for (const std::string& one : seen) said += one + ";";
+    CHECK_MESSAGE(said == "1useful;0idle;4useful;", "[pvp-hud-quick-refill] " << said);
+}
+
 TEST_CASE("client: quick slot: the last one used over a slow link: 0 and faint until the Match takes the stack away, then nothing") {
     EffectsGame game(6);
     game.PutQuick(game.own, "test_tonic", 1);
@@ -21806,14 +21857,47 @@ TEST_CASE("client: effects: a bad one just got is told under the crosshair and s
     CHECK_MESSAGE(after >= game.setup.presentation->sound.cues[static_cast<std::size_t>(object_fps_pvp::present::SoundCue::EffectBad)]->delaySeconds,
                   "[pvp-effect-bad-sound] a moment later: " << after);
     game.setup.Frames(2);
-    CHECK_MESSAGE(CardRows(game.setup) == "bleeds", "[pvp-effect-bad-told] " << CardRows(game.setup));
-    CHECK_MESSAGE(FramesUntil(game.setup, [&] { return CardRows(game.setup).empty(); }, 120), "[pvp-effect-bad-told] for a while");
+    // As over the HP: a red mark, white words (all of it red is what cannot be done).
+    CHECK_MESSAGE(CardRows(game.setup) == "▼bleeds", "[pvp-effect-bad-told] " << CardRows(game.setup));
+    CHECK_MESSAGE((HudColored(game.setup, "card_mark", "#FF8A78FF") && HudColored(game.setup, "card_marked_words", "#F2F3F5FF")), "[pvp-effect-bad-told]");
+    game.setup.Frames(76);
+    CHECK_MESSAGE(CardRows(game.setup) == "▼bleeds", "[pvp-effect-bad-told] 1.2 s after");
+    game.setup.Frames(30);
+    CHECK_MESSAGE(CardRows(game.setup).empty(), "[pvp-effect-bad-told] 1.7 s after: " << CardRows(game.setup));
     game.Give(kBleeds);
     for (int i = 0; i < 20; ++i) {
         game.setup.Frame();
         CHECK_MESSAGE(CardRows(game.setup).empty(), "[pvp-effect-bad-again]");
     }
     CHECK_MESSAGE(game.Sounds() == silent + 1, "[pvp-effect-bad-again] " << game.Sounds() - silent);
+}
+
+// The Client ends it ahead of the Match, which gave it more time just before: it comes back, and was never got anew.
+TEST_CASE("client: effects: over a slow link a bad one got again just before its end is not told as just got") {
+    EffectsGame game(6);
+    const std::uint64_t silent = game.Sounds();
+    game.Give(kSlowed, 1.0);
+    const auto has = [&] { return !game.setup.Client().Get<PW::BodyEffects>(game.own)->list.empty(); };
+    REQUIRE(FramesUntil(game.setup, [&] { return has(); }, 40));
+    // Gone at the Client, and still there at the Match, where it is got again.
+    REQUIRE(FramesUntil(game.setup, [&] { return !has(); }, 120));
+    REQUIRE_MESSAGE(!game.Match().Get<PW::BodyEffects>(game.own)->list.empty(), "the premise: the Client is ahead");
+    game.Give(kSlowed, 10.0);
+    game.setup.Frame();
+    CHECK_MESSAGE(!has(), "the premise: the Client does not know of it yet");
+    bool told = false;
+    for (int i = 0; i < 60; ++i) {
+        game.setup.Frame();
+        told = told || game.setup.Client().Resource<PC::BadEffect>()->now;
+    }
+    CHECK_MESSAGE(has(), "the premise: it came back");
+    CHECK_MESSAGE((!told && game.Sounds() == silent + 1), "[pvp-effect-bad-again] " << game.Sounds() - silent);
+    // Over, and got anew: told.
+    game.Match().GetMut<PW::BodyEffects>(game.own)->list.clear();
+    REQUIRE(FramesUntil(game.setup, [&] { return !has(); }, 60));
+    game.Give(kSlowed, 10.0);
+    REQUIRE(FramesUntil(game.setup, [&] { return has(); }, 60));
+    CHECK_MESSAGE(game.Sounds() == silent + 2, "[pvp-effect-bad-anew] " << game.Sounds() - silent);
 }
 
 TEST_CASE("client: effects: bleeding before the connection is lost, it is not told as just got when it is back") {

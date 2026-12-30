@@ -227,6 +227,15 @@ master ── F1（現在就能寫）──────────────�
 
 **會改到的既有判定**：HUD 的顯示表、背包頁的格子數、`description.json`、訓練場的場景內容，寫死玩家有幾格或地上有幾件的測試（有幾條〔未確認〕，寫的時候逐條列出）。每一條照 `agents/navigator.md` 検証者的五點寫進 PR。動畫基準不變。
 
+清單外要改的 6 條（碰到第 7 節第 7 條，停下回報；使用者 2026-12-31 同意，主會話轉達，原話「照建議」，問的是「這 6 條舊測試，可以照 A 改嗎？」，A＝照現在這樣改，6 條都在 PR 裡寫清楚改了什麼、為什麼）。同意只限這 6 條，再多一條就再停。都在 `tests/object_fps_pvp/`：
+
+- (a) `HudTests.cpp`：`hud.json` 版本 2→3，沒寫的段落從 2 段變 3 段
+- (b) `FocusCardTests.cpp`：`focus_card.json` 版本 3→4，三種圈的顏色互不相同
+- (c) `FocusCardTests.cpp`：準星牌的先後多「剛中的壞效果」
+- (d) `SoundCuesTests.cpp`：`sfx.json` 版本 7→8
+- (e) `client/ClientTests.cpp`：測試自己寫的 `sfx.json` 版本 7→8
+- (f) `client/HudTests.cpp`：武器兩列的高度改用共用函式，並加效果欄
+
 **突變**：上層宣告第 8.3 節的 F1、F2 兩列，加上：不能用的地圖仍畫 Q 鍵；用了沒作用仍畫白；取消也響 `use_end`；`at_stash` 沒寫也畫；`gives` 從出貨的幽靈拿掉（S4 要抓到）。手寫的不進長期清單。
 
 ---

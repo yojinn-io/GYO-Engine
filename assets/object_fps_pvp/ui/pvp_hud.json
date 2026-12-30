@@ -71,6 +71,7 @@
     {"id": "card_two_holds", "type": "boolean", "preview": true},
     {"id": "card_keyed", "type": "boolean", "preview": true},
     {"id": "card_keyless", "type": "boolean", "preview": false},
+    {"id": "card_marked", "type": "boolean", "preview": false},
     {"id": "card_name", "type": "string", "preview": "バックパック"},
     {"id": "card_first", "type": "string", "preview": "調べる"},
     {"id": "card_words", "type": "string", "preview": "長押し 拾う"},
@@ -151,7 +152,15 @@
            ]},
           {"type": "text", "id": "card_reason", "visible": {"binding": "card_keyless"}, "text": {"binding": "card_words"}, "point_size": 22,
            "text_color": {"select": {"binding": "card_tone", "cases": {"white": "white", "orange": "orange", "red": "red"}}},
-           "horizontal_align": "left", "vertical_align": "center", "rect": {"pivot": [0, 0], "position": [20, 0], "size_delta": [-40, 0]}}
+           "horizontal_align": "left", "vertical_align": "center", "rect": {"pivot": [0, 0], "position": [20, 0], "size_delta": [-40, 0]}},
+          {"type": "container", "id": "card_marked", "visible": {"binding": "card_marked"},
+           "children": [
+            {"type": "text", "id": "card_mark", "text": {"literal": "▼"}, "point_size": 18, "text_color": {"color": "red"},
+             "horizontal_align": "center", "vertical_align": "center",
+             "rect": {"anchor_max": [0, 1], "pivot": [0, 0.5], "position": [20, 0], "size_delta": [20, 0]}},
+            {"type": "text", "id": "card_marked_words", "text": {"binding": "card_words"}, "point_size": 22, "text_color": {"color": "white"},
+             "horizontal_align": "left", "vertical_align": "center", "rect": {"pivot": [0, 0], "position": [52, 0], "size_delta": [-72, 0]}}
+           ]}
          ]}
        ]},
       {"type": "panel", "id": "time_plate", "visible": {"binding": "show_time"}, "radius": 8,

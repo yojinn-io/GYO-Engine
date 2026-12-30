@@ -145,8 +145,9 @@ TEST_CASE("client: hud: what the player is doing leaves of it what the design sa
 // Two files have a corner between them: its rows are in hud.json, and each is a share of the corner in pvp_hud.json. They
 // agree when the rows there can be are the corner's height.
 namespace {
-float CornerHeight(const std::string& id) {
-    namespace Ui = GYO::Engine::Ui;
+namespace Ui = GYO::Engine::Ui;
+
+Ui::UiElement ShippedElement(const std::string& id) {
     const auto document = Ui::UiDocumentCodec::Parse(Shipped("pvp_hud.json"));
     REQUIRE(document.has_value());
     const Ui::UiElement* corner = nullptr;
@@ -158,8 +159,9 @@ float CornerHeight(const std::string& id) {
     };
     for (const Ui::UiCanvas& canvas : document->canvases) find(find, canvas.children);
     REQUIRE(corner != nullptr);
-    return corner->rect.sizeDelta.y;
+    return *corner;
 }
+float CornerHeight(const std::string& id) { return ShippedElement(id).rect.sizeDelta.y; }
 } // namespace
 
 TEST_CASE("client: hud: the weapons' two rows, and the effects' with the one that counts the rest, are as high together as their corners in the document") {
@@ -169,6 +171,8 @@ TEST_CASE("client: hud: the weapons' two rows, and the effects' with the one tha
     CHECK_MESSAGE(settings->weapons->heldRow + settings->weapons->otherRow == doctest::Approx(CornerHeight("weapons_corner")), "[pvp-hud-weapon-rows]");
     // A row of the effects is 36 high in the design.
     CHECK_MESSAGE(static_cast<float>(settings->effects->mostRows + 1) * 36.0F == doctest::Approx(CornerHeight("effects_corner")), "[pvp-hud-effect-rows]");
+    // More than the list lays out would leave out the last, the bad ones next to the HP.
+    CHECK_MESSAGE(ShippedElement("effect_rows").maxItems == settings->effects->mostRows + 1, "[pvp-hud-effect-rows]");
 }
 
 TEST_CASE("client: hud: the shapes around the crosshair and the labels' plates paint what they are, half as strong where they end") {

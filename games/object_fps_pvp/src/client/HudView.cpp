@@ -160,14 +160,20 @@ void SetEffects(Ui::UiBindings& bindings, const PW::BodyEffects& body, const Cli
         row.fields["to"] = 1.0 - static_cast<double>(up) * high;
         row.fields["divided"] = up + 1 < count;
         const bool more = up == rows.shown.size();
-        const std::size_t at = more ? 0 : rows.shown[up];
-        const std::uint64_t end = known[at].endTick;
         row.fields["more"] = more;
         row.fields["one"] = !more;
-        row.fields["good"] = static_cast<bool>(good[at]);
-        row.fields["timed"] = !more && end != 0;
-        row.fields["words"] = more ? std::to_string(rows.more) : rules.effects[known[at].effect].name.text;
-        row.fields["seconds"] = std::to_string(present::WholeSeconds(end > sim.tick ? end - sim.tick : 0, sim.stepNanoseconds));
+        row.fields["good"] = false;
+        row.fields["timed"] = false;
+        row.fields["words"] = std::to_string(rows.more);
+        row.fields["seconds"] = std::string();
+        if (!more) {
+            const PW::BodyEffect& on = known[rows.shown[up]];
+            const sim::EffectDefinition& effect = rules.effects[on.effect];
+            row.fields["good"] = effect.good;
+            row.fields["timed"] = on.endTick != 0;
+            row.fields["words"] = effect.name.text;
+            row.fields["seconds"] = std::to_string(present::WholeSeconds(on.endTick > sim.tick ? on.endTick - sim.tick : 0, sim.stepNanoseconds));
+        }
         list.items.push_back(std::move(row));
     }
     bindings.Set("show_effects", true);
@@ -175,7 +181,7 @@ void SetEffects(Ui::UiBindings& bindings, const PW::BodyEffects& body, const Cli
     bindings.Set("effects", std::move(list));
 }
 
-// What Q uses: its picture (none: a square in the item's colour), how many are left, and the key while it does something.
+// What Q uses: its picture (none: a square in the item's colour), how many are left, and the key where it may be used.
 void SetQuick(Ui::UiBindings& bindings, const QuickView& quick, const PW::GameRules& rules, const std::vector<sim::ItemLook>& looks, const bool low) {
     if (quick.definition >= rules.items.size()) return;
     const auto found = std::ranges::find(looks, rules.items[quick.definition].id, &sim::ItemLook::id);
@@ -253,6 +259,7 @@ void SetCard(Ui::UiBindings& bindings, const FocusCard& card, const HeldView* he
     FocusCard::Said said;
     std::string key;
     std::string tone = "white";
+    bool marked = false;  // the words behind a bad effect's mark, as over the HP
     const auto alone = [&](std::string words) { said.rows = {{std::move(words), false}}; };
     switch (present::CardSaysOf(moment)) {
     case present::CardSays::Nothing: break;
@@ -264,7 +271,7 @@ void SetCard(Ui::UiBindings& bindings, const FocusCard& card, const HeldView* he
     case present::CardSays::Notice: alone(card.notice); break;
     case present::CardSays::Effect:
         alone(effect);
-        tone = "red";
+        marked = true;
         break;
     case present::CardSays::NoRounds:
         alone(present::Say(lines, present::UiLine::NoRounds, {}).value_or(std::string()));
@@ -285,7 +292,8 @@ void SetCard(Ui::UiBindings& bindings, const FocusCard& card, const HeldView* he
     bindings.Set("card_two_plain", two && !said.holds);
     bindings.Set("card_two_holds", two && said.holds);
     bindings.Set("card_keyed", !key.empty());
-    bindings.Set("card_keyless", key.empty());
+    bindings.Set("card_keyless", key.empty() && !marked);
+    bindings.Set("card_marked", marked);
     bindings.Set("card_name", said.name);
     if (two) bindings.Set("card_first", said.rows.front().words);
     bindings.Set("card_words", said.rows.back().words);
@@ -297,7 +305,7 @@ void SetCard(Ui::UiBindings& bindings, const FocusCard& card, const HeldView* he
 Ui::UiBindings EmptyHud() {
     Ui::UiBindings bindings;
     for (const char* id : {"show_time", "time_short", "show_health", "health_low", "show_weapons", "show_crosshair", "show_status", "show_dead", "show_skip",
-                           "show_effects", "show_quick", "quick_keyed", "quick_plain", "show_card", "card_bare", "card_one", "card_two", "card_two_plain", "card_two_holds", "card_keyed", "card_keyless"}) {
+                           "show_effects", "show_quick", "quick_keyed", "quick_plain", "show_card", "card_bare", "card_one", "card_two", "card_two_plain", "card_two_holds", "card_keyed", "card_keyless", "card_marked"}) {
         bindings.Set(id, false);
     }
     for (const char* id : {"time", "health", "mismatch", "card_name", "card_first", "card_words", "card_key", "quick_picture", "quick_count"}) bindings.Set(id, std::string());
@@ -368,21 +376,19 @@ K::SystemResult FillHud(K::Res<HudShown> shown, K::Res<ClientView> sim, K::Res<C
     const PW::PlayerCombat* own = players.Get<PW::PlayerCombat>(sim->ownPlayer);
     const PW::CharacterKindId* kind = players.Get<PW::CharacterKindId>(sim->ownPlayer);
     if (own != nullptr) loss->Observe(own->lives, own->hp, static_cast<double>(time->elapsed) / 1e9, settings.health ? settings.health->lostSeconds : 0.0);
+    const std::uint32_t whole = kind != nullptr ? PW::KindOf(*rules, *kind).stats.maximumHp : 0;
+    const bool low = settings.health && own != nullptr && kind != nullptr && present::IsLow(*settings.health, own->hp, whole);
     if (show.health && own != nullptr && kind != nullptr) {
-        const std::uint32_t whole = PW::KindOf(*rules, *kind).stats.maximumHp;
         bindings.Set("show_health", true);
         bindings.Set("health", std::to_string(sim::DisplayPoints(own->hp)));
         bindings.Set("health_share", static_cast<double>(present::HealthFraction(own->hp, whole)));
-        if (settings.health) {
-            bindings.Set("health_low", present::IsLow(*settings.health, own->hp, whole));
-            if (loss->Before()) bindings.Set("health_lost", static_cast<double>(present::HealthFraction(*loss->Before(), whole)));
-        }
+        bindings.Set("health_low", low);
+        if (settings.health && loss->Before()) bindings.Set("health_lost", static_cast<double>(present::HealthFraction(*loss->Before(), whole)));
     }
     if (const PW::BodyEffects* body = records.effects.Get<PW::BodyEffects>(sim->ownPlayer); body != nullptr && show.effects && settings.effects) {
         SetEffects(bindings, *body, *sim, *rules, *settings.effects);
     }
-    if (const QuickView* quick = records.quicks.Get<QuickView>(sim->ownPlayer); quick != nullptr && show.quick && own != nullptr && kind != nullptr) {
-        const bool low = settings.health && present::IsLow(*settings.health, own->hp, PW::KindOf(*rules, *kind).stats.maximumHp);
+    if (const QuickView* quick = records.quicks.Get<QuickView>(sim->ownPlayer); quick != nullptr && show.quick) {
         SetQuick(bindings, *quick, *rules, screen->presentation->itemLooks, low);
     }
     const HeldView* held = records.helds.Get<HeldView>(sim->ownPlayer);

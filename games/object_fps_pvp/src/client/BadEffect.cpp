@@ -6,6 +6,7 @@
 #include "object_fps_pvp/world/PvpWorld.hpp"
 
 #include <algorithm>
+#include <map>
 #include <string>
 #include <vector>
 
@@ -18,8 +19,12 @@ namespace WT = GYO::Engine::WorldTime;
 
 namespace {
 
-// The own player's effects in the frame before (none: it was not seen).
-using LastSeen = std::optional<std::vector<PW::BodyEffect>>;
+// The own player as it was seen before (none: it was not).
+struct Seen final {
+    std::vector<PW::BodyEffect> list;                // in the frame before
+    std::map<std::uint16_t, std::uint64_t> started;  // of each effect it has had, when it last began
+};
+using LastSeen = std::optional<Seen>;
 
 bool Has(const std::vector<PW::BodyEffect>& list, const std::uint16_t effect) {
     return std::ranges::any_of(list, [&](const PW::BodyEffect& on) { return on.effect == effect; });
@@ -33,14 +38,23 @@ K::SystemResult FollowBadEffect(K::Res<ClientView> view, K::Res<PW::GameRules> r
     BadEffect& b = bad.Get();
     b.now = false;
     if (b.last && !Has(list, b.last->effect)) b.last.reset();
-    if (last->has_value()) {
-        for (const PW::BodyEffect& on : list) {
-            if (Has(**last, on.effect) || on.effect >= rules->effects.size() || rules->effects[on.effect].good) continue;
-            b.now = true;
-            b.last = BadEffect::Got{on.effect, time->elapsed};
-        }
+    if (body == nullptr) {
+        last->reset();
+        return {};
     }
-    *last = body != nullptr ? LastSeen(list) : std::nullopt;
+    const bool first = !last->has_value();
+    if (first) last->emplace();
+    Seen& seen = **last;
+    for (const PW::BodyEffect& on : list) {
+        // One this Client had ended ahead of the Match, which gave it more time before its end, comes back as it began.
+        const auto [began, unknown] = seen.started.try_emplace(on.effect, on.startTick);
+        const bool back = !unknown && began->second == on.startTick;
+        began->second = on.startTick;
+        if (first || back || Has(seen.list, on.effect) || on.effect >= rules->effects.size() || rules->effects[on.effect].good) continue;
+        b.now = true;
+        b.last = BadEffect::Got{on.effect, time->elapsed};
+    }
+    seen.list = list;
     return {};
 }
 
