@@ -135,7 +135,7 @@
 - 不能再拆：玩家、動作、`offset`、倍率、正面只換一部分，命中就會偏。選 A 時 Engine 讀檔也在這裡同一次換（主會話 2026-12-31），否則中間那個版本的人物會朝反方向。
 - 和 PR 2 連著合併，中間不插別的 PR。
 - 舊讀法全部刪掉：握持與第一人稱的版本 1、`scale`、`translation_scale`、`unanimated_nodes`、`ignored_source_nodes`、`sockets`、`anchor_node`、`rig.scale`、`rig.anchor`。合併後用搜尋證明程式、資料、工具、測試裡都是零。
-- 前置條件：每個檔都通過審核卡驗收；三個動作檔的預設姿勢和玩家相同，算出來的倍率是 1。審核卡 2026-12-31 驗收的版本是這樣，18 個形狀最多差 0.006 公釐。只拿 sha256 開頭是這些的檔：`Player_V20` `e36428935a67`、`boxing_guard` `eafeb84f55ef`、`UAL1_Standard` `6c6cf32ebfda`、`UAL2_Standard` `912ae7995b82`。它們的正面照選 A 做；使用者若選 B，要反向重出、再驗收一次，所以有答案之前不換進來。它的 README 寫 `translation_scale` 填 1.0140746875，是舊做法，不照抄。
+- 前置條件：每個檔都通過審核卡驗收；三個動作檔的預設姿勢和玩家相同，算出來的倍率是 1。審核卡 2026-12-31 驗收的版本是這樣，18 個形狀最多差 0.006 公釐。只拿 sha256 開頭是這些的檔：`Player_V20` `e36428935a67`、`boxing_guard` `eafeb84f55ef`、`UAL1_Standard` `6c6cf32ebfda`、`UAL2_Standard` `912ae7995b82`。它們的正面照選 A 做，有答案之前不換進來。使用者若選 B，這四個檔和兩把槍的第三人稱模型（`Nailer_TPS`、`Patchwood_AK_TPS`）要反向重出、再驗收一次；第一人稱的四個模型不必。PR 1 的 `Nailer_TPS` 和舊檔方向相同，不受影響。它的 README 寫 `translation_scale` 填 1.0140746875，是舊做法，不照抄。
 - `hitbox.json` 寫 5 位小數。寫 4 位會差到 0.064 公釐，超過基準檔的容許；產生它的 `HitboxFitTests.cpp` 一起改。
 
 **工具**：`unify.py` 原本要放 PR 1，改到 PR 3 之後。它把正面寫死、倍率要人填，正面還沒定就放進去，產出的檔可能背對前方。放進來時改成：正面照定案，倍率由檔案算。驗收程式在審核卡的分支，由它自己出 PR。
