@@ -7297,6 +7297,7 @@ TEST_CASE("client: without its own player from the Match the loading screen does
     REQUIRE(FramesUntil(setup, [&] { return PC::StatusOf(setup.Client()).progress >= 0.85; }));
     setup.Frames(20);
     CHECK_MESSAGE(!PC::StatusOf(setup.Client()).ready, "[pvp-loading-needs-player] the assets are done, the own player is not there");
+    CHECK_MESSAGE(setup.Binding("loading") == "対戦に接続しています…", "[pvp-loading-needs-player] it says so: " << setup.Binding("loading"));
 }
 
 namespace {
