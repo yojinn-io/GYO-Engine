@@ -4,9 +4,10 @@
 // item's seconds, its hands on it alone: the weapon in hand is put away and kept down, nothing is fired or reloaded, it
 // walks slower. One of the stack is used up as it ends, and only then; a use that ends before uses up nothing.
 //
-//   begins      MoveItems, where a request asks for it (ItemOpKind::Use): JudgeUse says whether it may
+//   begins      MoveItems, where a request asks for it (ItemOpKind::Use); UseItems, as Q is pressed (kPressQuickUse), for
+//               the item in the quick slot: JudgeUse says whether it may
 //   ends whole  UseItems, at the tick it is over
-//   ends early  SwitchWeapons, as another weapon is taken out; UseItems, once the item is carried no more or its player dead
+//   ends early  SwitchWeapons, as another weapon is taken out; UseItems, as Q is pressed again, or once the item is carried no more or its player dead
 
 #include "object_fps_pvp/world/Components.hpp"
 #include "object_fps_pvp/world/ItemOps.hpp"
@@ -18,6 +19,10 @@
 #include <optional>
 
 namespace object_fps_pvp::world {
+
+// The player's own slot (from 1) whose item Q uses: the first of the kind "quick" (0: the character has none, and Q does
+// nothing). One stack used up there is followed by the next the player carries (PlanRefill).
+[[nodiscard]] std::uint32_t QuickSlot(const GameRules& rules);
 
 // How an item of a definition is taken (nullptr: it is not used, or this end does not know it).
 [[nodiscard]] const sim::ItemTake* TakeOf(const GameRules& rules, std::uint32_t definition);
