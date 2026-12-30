@@ -8,7 +8,15 @@
 #include "object_fps_pvp/world/Targets.hpp"
 #include "world/Placeables.hpp"
 
+#include <utility>
+
 namespace object_fps_pvp::world {
+
+void MakeOnOff(SceneKind& kind, OnOffWords words) {
+    kind.onOff = true;
+    kind.events.insert(kind.events.begin(), {std::move(words.turnedOn), std::move(words.turnedOff)});
+    kind.actions.insert(kind.actions.begin(), {std::move(words.toggle), std::move(words.turnOn), std::move(words.turnOff)});
+}
 
 const KindEvent& UsedEvent() {
     static const KindEvent used{"used", {"使われた", "Used"}};
