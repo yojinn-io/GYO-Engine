@@ -104,7 +104,8 @@ SceneProblem CannotWalk(const PatrolOf& of, const std::size_t end) {
     } else if (end == 0) {
         words = {"出現地点から 1 へは歩いて行けません", "It cannot walk from where it comes out to point 1"};
     }
-    const std::string member = home ? std::string("at") : "route.points[" + before + "].at";
+    // (Home by the member that sends it there: its at is where it stands, and says nothing of a stretch.)
+    const std::string member = home ? std::string("route.at_end") : "route.points[" + before + "].at";
     return {.object = of.object, .member = member, .message = std::move(words), .detail = member + " cannot be walked to from the stop before it"};
 }
 

@@ -782,7 +782,7 @@ TEST_CASE("world: check: a stretch of a route that cannot be walked is a warning
     CHECK_MESSAGE(at(Route({here}, "loop")).empty(), "[mp2-warning] one it can walk");
     CHECK_MESSAGE(at(Route({here, there, beside}, "back")) == "route.points[1].at; ", "[mp2-warning] into the next room");
     CHECK_MESSAGE(at(Route({there, here}, "back")) == "route.points[0].at; route.points[1].at; ", "[mp2-warning] there and back: two");
-    CHECK_MESSAGE(at(Route({there, beside}, "loop")) == "route.points[0].at; at; ", "[mp2-warning] and home from there");
+    CHECK_MESSAGE(at(Route({there, beside}, "loop")) == "route.points[0].at; route.at_end; ", "[mp2-warning] and home from there");
     CHECK_MESSAGE(at(R"(, "patrol": false)" + Route({there}, "back")) == "route.points[0].at; ", "[mp2-warning] off");
     const auto words = warned(Spirit(701, Route({here, there}, "back")));
     REQUIRE(words.size() == 1U);
