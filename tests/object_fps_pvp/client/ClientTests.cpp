@@ -75,6 +75,9 @@
 #include "engine/model/FbxLoader.hpp"
 #include "engine/audio/AudioFormat.hpp"
 #include "engine/audio/Mixer.hpp"
+#ifdef PVP_HAS_TOOL_PLAYBACK
+#include "model_viewer/Sounds.hpp"
+#endif
 #include "engine/base/Log.hpp"
 #include "engine/performance_overlay/PerformanceOverlay.hpp"
 #include "engine/boot_logo/BootLogoModule.hpp"
@@ -3229,6 +3232,39 @@ TEST_CASE("client: a loop of the first person sounds each turn, and nothing of t
     listening.Go(sounds, 11.0, 14.0, Listening::kStep, [&](const double now) { return PickOf(clip, std::floor(now / 2.0) * 2.0); });
     CHECK_MESSAGE(listening.Is({11.5, 12.5, 13.5}), "[pvp-clip-sounds-loop] " << listening.heard.size());
 }
+
+#ifdef PVP_HAS_TOOL_PLAYBACK
+// K12: one input, and what each of the two makes of it.
+TEST_CASE("client: a first-person clip's sound starts when the editor's timeline has it start, and as far into itself") {
+    namespace TM = GYO::Engine::Time;
+    const auto wall = [](const double seconds) { return std::chrono::duration_cast<TM::Duration>(std::chrono::duration<double>(seconds)); };
+    constexpr double kStart = 10.0;
+    for (const double rate : {0.5, 1.0, 1.7, 3.0}) {
+        for (const float seconds : {0.0F, 0.1F, 0.633F, 1.887F, 2.0F}) {
+            for (const float sync : {0.0F, 0.015F, 0.33F}) {
+                CAPTURE(rate);
+                CAPTURE(seconds);
+                CAPTURE(sync);
+                PC::ViewmodelClip clip = SoundingClip({seconds});
+                clip.sounds[0].sound.syncSeconds = sync;
+                const double after = model_viewer::StartsAfter(seconds, sync, clip.Duration(), rate);
+                PC::ClipSounds sounds;
+                int sent = 0;
+                for (double now = kStart; now < kStart + clip.Duration() / rate; now += Listening::kStep) {
+                    for (const PC::ClipSounds::Due& due : sounds.At(PickOf(clip, kStart, rate), now, Listening::kStep, 48000)) {
+                        ++sent;
+                        const TM::TimePoint at{wall(now)};
+                        const model_viewer::SoundStart start = model_viewer::StartOf(TM::TimePoint{wall(kStart + after)}, at);
+                        CHECK_MESSAGE(std::abs(std::chrono::duration<double>(start.at - at).count() - due.start.delaySeconds) < 1e-6, "[pvp-clip-sounds-editor] when");
+                        CHECK_MESSAGE(std::abs(static_cast<double>(start.clipOffset) - due.start.clipFrame) <= 1.0, "[pvp-clip-sounds-editor] from where");
+                    }
+                }
+                CHECK_MESSAGE(sent == 1, "[pvp-clip-sounds-editor] " << sent);
+            }
+        }
+    }
+}
+#endif
 
 TEST_CASE("client: the pick of a first-person clip says when it began and how fast it goes, as its seconds have it") {
     std::string error;
