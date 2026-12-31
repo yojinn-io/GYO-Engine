@@ -210,7 +210,7 @@ TEST_CASE("PvP sound settings leave out a cue or a section the file does not wri
         FootstepTracker absent;
         bool absentStepped = false;
         for (int i = 0; i < 20; ++i)
-            absentStepped |= absent.Observe({0, 0, 0}, true, false, 1, std::nullopt) != FootstepTracker::Step::None;
+            absentStepped |= absent.Observe({0, 0, 0}, true, false, 1, SoundSettings{}.footsteps) != FootstepTracker::Step::None;
         CHECK_MESSAGE(!absentStepped, "[sound-unwritten-footsteps-standing] default settings make no step standing");
     }
     SUBCASE("the groups") {
