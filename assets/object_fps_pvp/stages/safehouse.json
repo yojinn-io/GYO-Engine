@@ -4,8 +4,8 @@
   "rules": {
     "death": "rules/death_safehouse.json",
     "harm": "rules/harm_none.json",
-    "entry": "rules/entry_worn.json",
-    "player_actions": "rules/player_actions_none.json",
+    "entry": "rules/entry_carried.json",
+    "player_actions": "rules/player_actions_safehouse.json",
     "record": "rules/record_none.json"
   }
 }

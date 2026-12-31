@@ -218,12 +218,12 @@ const FieldTable<ChestFields>& ChestTable() {
 
 std::optional<SceneData> ReadChest(const Json::ObjectView& data, const SceneTables& tables, SceneProblem& problem) {
     return ReadObject(ChestTable(), data, tables, "a loot chest", problem, [](const ChestFields& read) {
-        const DisplayName name{read.name.value_or(kChestNameId)};
+        const NameId name{read.name.value_or(kChestNameId)};
         SceneData scene = FixtureObject("gyo.object_fps_pvp.chest/1", read.fixture, LootChest{read.table},
                                         Container{NumberedSlots{read.slots}});
         scene.put = [put = std::move(scene.put), name](K::World& world, const K::EntityId entity) {
             put(world, entity);
-            world.Insert(entity, name);
+            world.Insert(entity, DisplayName{name});
         };
         scene.names.push_back(name.id);
         return scene;
@@ -433,7 +433,8 @@ SceneKind SwitchesKind() {
                      .turnedOff = {"turned_off", {"オフになった", "Turned off"}},
                      .toggle = {"toggle", {"切り替える", "Toggle"}},
                      .turnOn = {"turn_on", {"オンにする", "Turn on"}},
-                     .turnOff = {"turn_off", {"オフにする", "Turn off"}}});
+                     .turnOff = {"turn_off", {"オフにする", "Turn off"}},
+                     .starts = "starts_on"});
     // How it is and what turns it are those of all that is on or off (RegisterOnOff).
     kind.build = [](O::WorldSetup& setup) { setup.Registrar().Component<SwitchLight>({.name = "SwitchLight"}); };
     kind.readScene = &ReadSwitch;

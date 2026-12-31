@@ -4,15 +4,18 @@
 // and its legs do it. A monster whose spawn names no brain has none of these components and stands where it was put.
 //
 //   FixedUpdate/Update      ThinkMonsters   after MovePlayers: every think_seconds, by its entity's number, not all in one
-//                                           step: whom it sees, then sim::Decide, then what its legs are to do or which
+//                                           step: whom it notices, then sim::Decide, then what its legs are to do or which
 //                                           attack it begins; in an attack it sees, and decides nothing until it is over
-//                           WalkMonsters    each step: it turns and walks where it is to go; one that falls out dies
+//                           (RouteMonsters: the way there, world/MonsterRoute.hpp)
+//                           WalkMonsters    each step: it turns and walks along its way, out of the others (MonsterCrowd.hpp);
+//                                           one that falls out dies
 //   FixedUpdate/PostUpdate  SenseMonsters   each step, after StrikePlayers: who shot this step, and whether at it
 //
-// All the authority's alone, and from the start tick on, as the players' input. Nothing here is replicated: a Client sees
-// where a monster is (MonsterBody) and the attack it begins (MonsterAct).
+// All the authority's alone, and from the start tick on, as the players' input. Of all this a Client is told one thing, the
+// mood (MonsterMood); it sees where a monster is (MonsterBody) and the attack it begins (MonsterAct).
 
 #include "object_fps_pvp/sim/Brain.hpp"
+#include "object_fps_pvp/sim/Noticing.hpp"
 #include "object_fps_pvp/world/Components.hpp"
 #include "object_fps_pvp/world/Monsters.hpp"
 
@@ -21,9 +24,16 @@
 
 #include <cstdint>
 #include <optional>
+#include <string_view>
 #include <vector>
 
 namespace object_fps_pvp::world {
+
+// What it has noticed of one player.
+struct MonsterNotice final {
+    K::EntityId player = 0;
+    sim::Notice notice{};
+};
 
 // What a monster knows. Decision data, never rolled back, not replicated.
 struct MonsterBrain final {
@@ -34,11 +44,15 @@ struct MonsterBrain final {
     float homeYaw = 0.0F;
     // Where it is in its brain (none: it has not thought yet).
     std::optional<sim::BrainStanding> standing{};
-    // The player it is after (0: none), whether it saw it when it last thought, and when it last saw it.
+    // Of each player it has noticed something, by ascending id (always none if its sight takes no time).
+    std::vector<MonsterNotice> notices{};
+    // The player it is after (0: none), whether it saw it when it last thought, and when it last saw it. Only one it is certain
+    // of.
     K::EntityId target = 0;
     bool seesTarget = false;
     std::uint64_t seenTick = 0;
-    // Where it last knew somebody to be (none: it knows of nobody).
+    // Where it last knew somebody to be (none: it knows of nobody). Told by its eyes, its ears or a shot that struck it: it does
+    // not follow whom it no longer sees.
     std::optional<Math::Vec3> lastKnown{};
     // Since it last thought: it heard a shot; it was struck by one.
     bool heard = false;
@@ -56,20 +70,25 @@ enum class MonsterAim : std::uint8_t {
     Go,
     // Turned to place.
     Face,
-    // Round by turnLeft more radians.
-    Turn,
+    // To glances, one after another.
+    Glance,
 };
 // What its legs are to do until it thinks again. Decision data, never rolled back, not replicated.
 struct MonsterIntent final {
     MonsterAim aim = MonsterAim::Stand;
     Math::Vec3 place{};
     std::optional<float> yaw{};
-    float turnLeft = 0.0F;
+    // Go's: how fast, of what its character walks.
+    float speedScale = 1.0F;
+    // Glance's: the yaws it has yet to turn to, how long it holds each, and how long it has held the first.
+    std::vector<float> glances{};
+    double holdSeconds = 0.0;
+    double heldSeconds = 0.0;
 };
 void HashValue(K::Hasher& h, const MonsterIntent& v);
 
 // How its legs stand: what WalkBody keeps from step to step, and where and when it last came forward or had nowhere to
-// walk. Decision data, never rolled back, not replicated.
+// walk (at the end of a way that does not get where it is to go it still has). Decision data, never rolled back, not replicated.
 struct MonsterFooting final {
     float verticalVelocity = 0.0F;
     bool grounded = false;
@@ -78,8 +97,23 @@ struct MonsterFooting final {
 };
 void HashValue(K::Hasher& h, const MonsterFooting& v);
 
+// The mood its brain says it is in: a number of its kind's (sim::MoodNumber; 0: none). Written only as it changes: the tick
+// it began is not told, a Client that sees it change knows it. Not in MonsterAct, which changes at other times: each would
+// send the other. Decision data, never rolled back, replicated.
+struct MonsterMood final {
+    std::uint8_t mood = 0;
+    friend bool operator==(const MonsterMood&, const MonsterMood&) = default;
+};
+void HashValue(K::Hasher& h, const MonsterMood& v);
+
+struct ThinkMonstersSystem final {
+    static constexpr std::string_view kName = "ThinkMonsters";
+};
+
 // The components and the Systems, in every World. Called after RegisterMonsterStrikes, so the authority numbers before them
 // stay.
 void RegisterMonsterMinds(O::WorldSetup& setup);
+// The mood and its replication, in every World. Called after every other registration, for the same reason.
+void RegisterMonsterMoods(O::WorldSetup& setup);
 
 } // namespace object_fps_pvp::world

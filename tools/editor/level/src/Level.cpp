@@ -216,7 +216,7 @@ Result<std::vector<Object>> Level::CopiesOf(const std::span<const std::uint64_t>
     for (const std::uint64_t id : ids) {
         const auto object = Find(id);
         if (!object) return Base::Err(object.error());
-        // The members around the data are the original's own: what refers to it does not refer to the copy.
+        // The members around the data are not all the copy's: LinkCopies says which links are.
         auto copy = Made((*object)->Kind(), detail::TextOf(*(*object)->Root().AsObject()->Find("data")), all);
         if (!copy) return Base::Err(std::move(copy).error());
         all.objects.push_back(*copy);
@@ -247,7 +247,14 @@ Result<std::uint64_t> Level::Add(const std::string_view kind, const Placement& p
 
 Result<std::uint64_t> Level::Copy(const std::uint64_t id, const Placement& place) {
     auto copies = CopiesOf({&id, 1});
-    return copies ? Append(std::move(copies->front()), place) : Base::Err(std::move(copies).error());
+    if (!copies) return Base::Err(std::move(copies).error());
+    auto placed = Placed(*copies->front(), place);
+    if (!placed) return Base::Err(std::move(placed).error());
+    const std::pair copied{id, (*placed)->Id()};
+    Scene next = Objects();
+    next.objects.push_back(std::move(*placed));
+    history_.Commit(WithCopiedLinks(project_->description, next, {&copied, 1}));
+    return copied.second;
 }
 
 Result<void> Level::Move(const std::uint64_t id, const Placement& place) {
@@ -278,12 +285,30 @@ Result<void> Level::Set(const std::uint64_t id, const std::string_view field, co
     return {};
 }
 
-Result<void> Level::Remove(const std::uint64_t id) {
+LinkNote Level::Take(Linked linked) {
+    history_.Commit(std::move(linked.scene));
+    return std::move(linked.note);
+}
+
+Result<LinkNote> Level::Remove(const std::uint64_t id) {
     if (const auto object = Find(id); !object) return Base::Err(object.error());
-    Scene next = Objects();
-    std::erase_if(next.objects, [&](const Object& one) { return one->Id() == id; });
-    history_.Commit(std::move(next));
-    return {};
+    return Take(Without(project_->description, Objects(), id));
+}
+
+Result<LinkNote> Level::Connect(const std::uint64_t from, const std::uint64_t to, const std::optional<LinkAct>& act, const Link* const instead) {
+    auto linked = Connected(project_->description, Objects(), from, to, act, instead);
+    if (!linked) return Base::Err(std::move(linked).error());
+    return Take(std::move(*linked));
+}
+
+Result<LinkNote> Level::Disconnect(const std::uint64_t from, const std::string_view at) {
+    auto linked = Disconnected(project_->description, Objects(), from, at);
+    if (!linked) return Base::Err(std::move(linked).error());
+    return Take(std::move(*linked));
+}
+
+void Level::LinkCopies(const std::span<const std::pair<std::uint64_t, std::uint64_t>> copies) {
+    history_.Commit(WithCopiedLinks(project_->description, Objects(), copies));
 }
 
 bool Level::IsOnMap(const Math::Vec3 point) const {
@@ -507,6 +532,10 @@ Result<void> Level::BackUp(const PendingSave::Clock::time_point now) {
         const auto there = VersionOfFile(workspace_.PathOf(KeptKind::Backup, backup_));
         if (there && *there) return {};
     }
+    return BackUpNow();
+}
+
+Result<void> Level::BackUpNow() {
     auto text = Written();
     if (!text) return Base::Err(std::move(text).error());
     return KeepBackup({std::move(text->text), base_});

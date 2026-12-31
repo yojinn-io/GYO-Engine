@@ -1,0 +1,57 @@
+#pragma once
+
+#include "engine/audio/Clip.hpp"
+#include "engine/audio/Mixer.hpp"
+#include "engine/time/MonotonicClock.hpp"
+
+#include <optional>
+#include <string>
+
+namespace audio_preview {
+
+// The mixer the preview plays on (the tool gives it to sdl_audio): one sound at a time and no schedule delay, so a
+// play and a stop take effect in the block that takes them. The queue holds a burst of plays and stops in one frame.
+[[nodiscard]] GYO::Engine::Audio::MixerConfig PreviewMixerConfig() noexcept;
+
+// Plays a clip as it is, as loud as asked: the preview volume is the mixer's master gain and never reaches the clip. One
+// sound at a time: a new play stops the one before. All members on one thread (the tool's document World).
+//
+// The mixer is the authority for where a sound is (audio Design Invariant 4): the player keeps no position and decides
+// nothing from one; Position is for display only.
+class PreviewPlayer final {
+public:
+    // No submitter: no mixer in the Product (sdl_audio not carried); plays are refused with a Problem. mixer may be
+    // null too: Position is then NotPlaying and the volume changes nothing.
+    PreviewPlayer(std::optional<GYO::Engine::Audio::Submitter> submitter, GYO::Engine::Audio::Mixer* mixer) noexcept;
+
+    // Whether there is a mixer to play on.
+    [[nodiscard]] bool CanPlay() const noexcept { return submitter_.has_value(); }
+    // Stops what plays, then plays the clip from its start at `at`, both sides at gain (0 to Audio::kMaxGain; 1: as it is).
+    void Play(GYO::Engine::Audio::Clip clip, float gain, GYO::Engine::Time::TimePoint at);
+    // Stops what plays.
+    void Stop(GYO::Engine::Time::TimePoint at);
+    // Once per frame of the tool: sends a Stop a full queue held back (the sound playing is left alone otherwise).
+    void Update(GYO::Engine::Time::TimePoint at);
+    // 0 to 1, applied by the mixer at playback only.
+    void SetVolume(float volume);
+
+    // The sound last played (stopped or not), invalid before the first.
+    [[nodiscard]] GYO::Engine::Audio::SoundHandle Current() const noexcept { return shown_; }
+    // Display only: as Mixer::PlayheadOf.
+    [[nodiscard]] GYO::Engine::Audio::Playhead Position() const noexcept;
+    // Why the last play did not start, cleared by the next one that does.
+    [[nodiscard]] const std::optional<std::string>& Problem() const noexcept { return problem_; }
+
+private:
+    // Sends the stop of the sound played last; false while the queue is full.
+    bool Release(GYO::Engine::Time::TimePoint at);
+
+    std::optional<GYO::Engine::Audio::Submitter> submitter_;
+    GYO::Engine::Audio::Mixer* mixer_;
+    GYO::Engine::Audio::SoundHandle sound_; // the play to stop; cleared once its stop is queued
+    GYO::Engine::Audio::SoundHandle shown_; // the play last started; Position shows it
+    bool stopPending_ = false;              // a Stop the full queue held back; Update sends it
+    std::optional<std::string> problem_;
+};
+
+} // namespace audio_preview

@@ -1,3 +1,5 @@
+// Ported from avian (src/character_controller/move_and_slide.rs, velocity_project.rs; e496f4a76), Copyright (c) 2022
+// Jondolf, modified. MIT License: licenses/avian-LICENSE-MIT.txt.
 #pragma once
 
 // The kinematic character mechanism of the physics_3d Module: move and slide (avian's MoveAndSlide,

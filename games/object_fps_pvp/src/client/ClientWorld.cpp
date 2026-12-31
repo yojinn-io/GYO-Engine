@@ -22,9 +22,12 @@
 #include "client/ListRows.hpp"
 #include "client/MerchantVisit.hpp"
 #include "client/ModelDraw.hpp"
+#include "client/MonsterMarks.hpp"
+#include "client/MonsterSounds.hpp"
 #include "client/MonsterView.hpp"
 #include "client/Overlay.hpp"
 #include "client/OwnHurt.hpp"
+#include "client/OwnStash.hpp"
 #include "client/PortalRoomsView.hpp"
 #include "client/TargetView.hpp"
 #include "object_fps_pvp/client/DeveloperMode.hpp"
@@ -32,7 +35,6 @@
 #include "object_fps_pvp/client/HitMarks.hpp"
 #include "object_fps_pvp/client/Overhead.hpp"
 #include "object_fps_pvp/client/Screens.hpp"
-#include "object_fps_pvp/client/Stash.hpp"
 #include "client/Pages.hpp"
 #include "client/RemoteView.hpp"
 #include "client/RoomChoices.hpp"
@@ -49,12 +51,13 @@
 #include "client/SystemMounts.hpp"
 #include "client/TimeUpPage.hpp"
 #include "client/WorldReads.hpp"
-#include "client/WornSave.hpp"
 #include "object_fps_pvp/data/ArenaMap.hpp"
 #include "object_fps_pvp/match/AdmissionRefusal.hpp"
 #include "object_fps_pvp/present/Controls.hpp"
 #include "object_fps_pvp/present/Interpolation.hpp"
 #include "object_fps_pvp/present/RoundTexts.hpp"
+#include "object_fps_pvp/present/SkyCourse.hpp"
+#include "object_fps_pvp/sim/CharacterList.hpp"
 #include "object_fps_pvp/sim/CombatRules.hpp"
 #include "object_fps_pvp/world/BodyHits.hpp"
 #include "object_fps_pvp/world/FinalStats.hpp"
@@ -192,9 +195,6 @@ struct ClientAssets final {
     // By weapon (PresentationContent::viewmodels' order): its third-person model (an empty handle: none), and its
     // first-person models (per model of its ViewmodelDefinition::models).
     std::vector<A::Handle<GYO::Engine::Model::ModelData>> heldWeapons;
-    // By weapon: the body node its third-person grip hangs from (the character's socket it names; none: no third-person
-    // model), found once with the requests.
-    std::vector<std::optional<std::uint32_t>> heldSockets;
     std::vector<std::vector<A::Handle<GYO::Engine::Model::ModelData>>> viewmodels;
     A::Handle<TX::FontData> font;
     std::map<std::string, A::Handle<AU::Clip>> clips;  // by asset id
@@ -222,7 +222,7 @@ const R::ClearColorConfig kSky{R::ClearColorConfig::Mode::Custom, R::Color8{120,
 struct SimControls final {
     static constexpr bool kInSummary = false;
     present::StepInput pending;
-    std::optional<double> viewTick;              // the time the frame showed (ViewTime); none: the confirmed tick
+    std::optional<double> viewTick;              // the time the player saw (ViewTime); none: the confirmed tick
     std::optional<WT::Nanoseconds> lastArrival;  // when controls last came (none yet: stale)
     std::vector<WT::Nanoseconds> recent;         // the recent intervals between two arrivals, oldest first
     bool stale = true;
@@ -501,23 +501,18 @@ K::SystemResult RequestAssets(K::Res<WA::AssetRequests> requests, K::Res<ClientS
     ClientAssets& a = assets.Get();
     a.requested = true;
     const std::shared_ptr<const character::CharacterRig>& rig = rules->characters.Player().rig;
-    if (rig) a.body = requests->Load<GYO::Engine::Model::ModelData>(A::AssetId(rig->bodyAssetId));
-    for (const ViewmodelDefinition& viewmodel : screen->presentation->viewmodels) {
-        // The socket its grip names, in the character the rules play. A grip on a socket the character lacks: that
-        // weapon is not drawn in another player's hand (only the picture: the hit shapes do not use it), its model not
-        // asked for, told here, once, not while a hand draws it.
-        std::optional<std::uint32_t> socket;
-        if (viewmodel.held && rig) {
-            socket = character::SocketNode(*rig, viewmodel.held->socket);
-            if (!socket) {
-                Base::Log(Base::LogLevel::Warning, GYO_GAME_ID,
-                          "the grip of " + viewmodel.held->model + " names a socket the character does not have ('" +
-                              viewmodel.held->socket + "'): it is not drawn in another player's hand");
-            }
+    if (rig) {
+        a.body = requests->Load<GYO::Engine::Model::ModelData>(A::AssetId(rig->bodyAssetId));
+        // Without it no weapon is drawn in another player's hand (only the picture: the hit shapes do not use it) nor its
+        // model asked for; told here, once, not while a hand draws it.
+        if (!rig->weaponNode) {
+            Base::Log(Base::LogLevel::Warning, GYO_GAME_ID,
+                      rig->bodyAssetId + " has no node '" + std::string(sim::kWeaponNode) + "': no weapon is drawn in another player's hand");
         }
-        a.heldWeapons.push_back(socket ? requests->Load<GYO::Engine::Model::ModelData>(A::AssetId(viewmodel.held->model))
-                                       : A::Handle<GYO::Engine::Model::ModelData>{});
-        a.heldSockets.push_back(socket);
+    }
+    for (const ViewmodelDefinition& viewmodel : screen->presentation->viewmodels) {
+        a.heldWeapons.push_back(viewmodel.held && rig && rig->weaponNode ? requests->Load<GYO::Engine::Model::ModelData>(A::AssetId(viewmodel.held->model))
+                                                               : A::Handle<GYO::Engine::Model::ModelData>{});
         auto& models = a.viewmodels.emplace_back();
         for (const ViewmodelModel& model : viewmodel.models) models.push_back(requests->Load<GYO::Engine::Model::ModelData>(A::AssetId(model.asset)));
         for (const present::EventSound* event : {&viewmodel.reloadSound, viewmodel.shotSound ? &*viewmodel.shotSound : nullptr}) {
@@ -530,6 +525,11 @@ K::SystemResult RequestAssets(K::Res<WA::AssetRequests> requests, K::Res<ClientS
     for (const std::optional<present::SoundSettings::Cue>& cue : screen->presentation->sound.cues) {
         // A shot cue has no clip of its own (its weapon's shot sound is requested above).
         if (cue && !cue->clip.empty() && a.clips.count(cue->clip) == 0) a.clips[cue->clip] = requests->Load<AU::Clip>(A::AssetId(cue->clip));
+    }
+    for (const auto& [name, cues] : screen->presentation->monsterCues) {
+        for (const std::string& clip : present::ClipsOf(cues)) {
+            if (a.clips.count(clip) == 0) a.clips[clip] = requests->Load<AU::Clip>(A::AssetId(clip));
+        }
     }
     return {};
 }
@@ -733,8 +733,8 @@ K::SystemResult WriteStepInput(K::Res<WT::Tick> tick, K::Res<N::NetWorldLink> li
                                K::ResMut<SimControls> state, K::ResMut<ClientItemRequests> requests) {
     if (link->clientPeer == 0 || !inputs.Contains(link->clientPeer)) return {};
     const PW::PlayerInput input = StepInputOf(*state, rules->tables.movement, requests.Get(), tick->value);
-    // The time the player saw (net F2): the other players' timeline of the frame the controls came from (a tick and
-    // its fraction in a byte), or the confirmed point before it is timed.
+    // The time the player saw (net F2): the one the others were shown at as it gave the controls (a tick and its fraction
+    // in a byte), or the confirmed point before that is timed. The Match judges its shots there (world/BodyHistory.hpp).
     N::ViewTime seen{replica->latestConfirmed.value_or(0), 0};
     if (const auto view = state.Read().viewTick; view && *view >= 0.0) {
         const double whole = std::floor(*view);
@@ -830,8 +830,16 @@ K::SystemResult ShowArena(K::Res<WA::AssetRequests> requests, K::Res<WA::AssetVi
 // for it: PW::FacingOf). With the time up they go on turning where they are once the player is out of the World.
 K::SystemResult PlaceCamera(K::Res<PW::GameRules> rules, K::Res<PW::LocalUser> user, K::Res<ClientControls> controls,
                             K::Res<ClientHud> hud, K::Res<GamePageState> page, K::Local<PW::PlayerBody> last,
+                            K::Res<ClientSky> sky, K::Res<TimeUp> timeUp,
                             K::Query<K::Read<PW::Owner>, K::Read<PW::CharacterKindId>, K::Read<PW::PlayerBody>> players,
                             K::Query<K::Write<T::Transform>, K::With<EyeCamera>> cameras) {
+    // The hit's shake and the sky's (once the time is over) reach the camera only: the view the player controls (its input,
+    // its shots) stays. The sky's leaves it off: only while there is nothing to aim at.
+    const present::CameraTilt end = sky->afterLimit && page->Current() == GamePage::TimeUp ? present::CameraTiltAt(*sky->afterLimit, timeUp->gone) : present::CameraTilt{};
+    const auto look = [&](const PW::PlayerBody& body, const float pitch, const float roll) {
+        return Math::Multiply(ViewRotation(PW::FacingOf(body, controls->controls.Yaw()), controls->controls.Pitch() + pitch + end.pitch),
+                              Math::MakeQuaternionFromAxisAngle({0.0F, 0.0F, 1.0F}, roll + end.roll));
+    };
     bool there = false;
     players.ForEach([&](K::EntityId, const PW::Owner& owner, const PW::CharacterKindId& kind, const PW::PlayerBody& body) {
         if (owner.userId != user->userId) return;
@@ -841,15 +849,13 @@ K::SystemResult PlaceCamera(K::Res<PW::GameRules> rules, K::Res<PW::LocalUser> u
         cameras.ForEach([&](K::EntityId, K::Mut<T::Transform> camera) {
             T::Transform t = camera.Read();
             t.translation = body.feet + Math::Vec3{0.0F, eye, 0.0F};
-            // The hit's shake reaches the camera only: the view the player controls (its input, its shots) stays.
-            t.rotation = Math::Multiply(ViewRotation(PW::FacingOf(body, controls->controls.Yaw()), controls->controls.Pitch() + hud->sample.shakePitchRadians),
-                                        Math::MakeQuaternionFromAxisAngle({0.0F, 0.0F, 1.0F}, hud->sample.shakeRollRadians));
+            t.rotation = look(body, hud->sample.shakePitchRadians, hud->sample.shakeRollRadians);
             camera.Get() = t;
         });
     });
     if (there || !OnlyLooks(page->Current())) return {};
     cameras.ForEach([&](K::EntityId, K::Mut<T::Transform> camera) {
-        camera.Get().rotation = ViewRotation(PW::FacingOf(*last, controls->controls.Yaw()), controls->controls.Pitch());
+        camera.Get().rotation = look(*last, 0.0F, 0.0F);
     });
     return {};
 }
@@ -878,7 +884,7 @@ K::SystemResult PoseCharacters(K::Res<PW::GameRules> rules, K::Res<PW::LocalUser
                                K::Query<K::Read<PW::Owner>, K::Read<PW::CharacterKindId>, K::Read<PW::PlayerBody>, K::Read<PW::PlayerCombat>, K::Read<PW::HitLog>> players,
                                K::Query<K::Read<PW::Corpse>> corpses,
                                K::Query<K::Read<HeldView>> helds, K::Query<K::Read<CharacterPart>> parts, K::Query<K::Write<T::Transform>> transforms,
-                               K::Query<K::Write<R::SkinPose>> poses, K::Res<ClientScreen> screen, K::Res<ClientAssets> assets,
+                               K::Query<K::Write<R::SkinPose>> poses, K::Res<ClientScreen> screen,
                                K::ResMut<ClientCharacters> characters, K::Despawn despawn) {
     const std::uint64_t step = sim->stepNanoseconds;
     // The other players are timed on the interpolation timeline (their copies are their states at its tick), not on
@@ -964,16 +970,14 @@ K::SystemResult PoseCharacters(K::Res<PW::GameRules> rules, K::Res<PW::LocalUser
             continue;
         }
         const Placed& body = shown->second;
-        const character::CharacterRig& rig = *body.kind->rig;
         const std::vector<Math::Matrix4>& nodes = modelSpace[which.of];
-        T::Transform t = FromSimilarity(character::BodyToWorld(rig, body.feet, body.yaw));
+        T::Transform t = FromSimilarity(character::BodyToWorld(body.feet, body.yaw));
         if (which.mesh == kHeld) {
-            // The weapon hangs from the character's socket its grip names (weapon-switch declaration 3.2 H1; the socket
-            // found with the requests). A held part is made only for a weapon with a third-person model.
+            // A held part is made only for a weapon with a third-person model.
             const auto& definitions = screen->presentation->viewmodels;
-            const std::optional<std::uint32_t> socket = which.weapon < assets->heldSockets.size() ? assets->heldSockets[which.weapon] : std::nullopt;
-            if (!socket || which.weapon >= definitions.size() || !definitions[which.weapon].held) continue;
-            t = FromSimilarity(character::WeaponToWorld(rig, nodes, body.feet, body.yaw, *socket, definitions[which.weapon].held->grip));
+            const std::optional<std::uint32_t>& node = body.kind->rig->weaponNode;
+            if (!node || which.weapon >= definitions.size() || !definitions[which.weapon].held) continue;
+            t = FromSimilarity(character::WeaponToWorld(nodes, body.feet, body.yaw, *node, definitions[which.weapon].held->grip));
         }
         if (auto transform = transforms.GetMut<T::Transform>(part)) transform.Get() = t;
         if (which.mesh != kHeld) {
@@ -1301,7 +1305,7 @@ K::SystemResult PlaySounds(K::Res<PW::LocalUser> user, K::Res<ClientAssets> asse
                                     K::Read<PW::ShotRecord>, K::Read<PW::HitLog>> players,
                            K::Query<K::Read<PW::CharacterKindId>, K::Read<PW::MonsterBody>> monsters,
                            K::Query<K::Read<HeldView>> helds, K::Query<K::Read<PW::PickupRecord>> pickups, K::Res<WT::ActiveTime> time,
-                           K::Res<ClientOccluders> occluders, K::ResMut<ClientSound> sound) {
+                           K::Res<ClientOccluders> occluders, K::Res<MonsterSounds> monsterSounds, K::ResMut<ClientSound> sound) {
     ClientSound& s = sound.Get();
     // The placed cues are this frame's whether or not they can be played.
     const std::vector<PlacedCue> placedCues = std::exchange(s.cues, {});
@@ -1339,7 +1343,8 @@ K::SystemResult PlaySounds(K::Res<PW::LocalUser> user, K::Res<ClientAssets> asse
     });
     // The other players' cues are heard at the own player's ear, from the middle of their body; what is drawn between
     // them lowers them (Occluded: the same as hides a label).
-    const auto heardGains = [&](const present::SoundCue cue, const Math::Vec3 source) -> std::optional<present::StereoGains> {
+    // cue: a SoundCue, or one of the settings' that is none (a monster's).
+    const auto heardGains = [&](const auto& cue, const Math::Vec3 source) -> std::optional<present::StereoGains> {
         if (own.body == nullptr) return std::nullopt;
         const Math::Vec3 ear = own.body->feet + Math::Vec3{0.0F, sim::EyeHeight(*own.size, own.body->crouched != 0), 0.0F};
         const bool occluded = Occluded(occluders->View(), ear, source);
@@ -1370,6 +1375,9 @@ K::SystemResult PlaySounds(K::Res<PW::LocalUser> user, K::Res<ClientAssets> asse
     };
     // A door is heard from its leaf (its own leaf does not stand between: the cue is inside it).
     for (const auto& [cue, leaf] : placedCues) heardAt(cue, leaf);
+    for (const PlacedSound& one : monsterSounds->now) {
+        if (const auto gains = heardGains(one.cue, one.at)) play(one.cue, *gains);
+    }
     const double now = static_cast<double>(time->elapsed) / 1e9;
     std::set<K::EntityId> seen;
     players.ForEach([&](const K::EntityId id, const PW::Owner& owner, const PW::CharacterKindId&, const PW::PlayerBody& body,
@@ -1394,7 +1402,7 @@ K::SystemResult PlaySounds(K::Res<PW::LocalUser> user, K::Res<ClientAssets> asse
             }
         };
         // Every player's steps.
-        const auto step = s.steps[id].Observe(body.feet, body.grounded != 0, body.crouched != 0, combat.lives, settings);
+        const auto step = s.steps[id].Observe(body.feet, body.grounded != 0, body.crouched != 0, combat.lives, settings.footsteps);
         if (step != present::FootstepTracker::Step::None) {
             sounded(step == present::FootstepTracker::Step::Footstep ? present::SoundCue::Footstep : present::SoundCue::Landing);
         }
@@ -1558,6 +1566,7 @@ K::SystemResult GatherOccluders(K::Res<ClientDoors> doors, K::Query<K::Read<PW::
 // bodies, the nearest). Resting on a thing with a label holds its name; anything else lets the name linger and fade.
 K::SystemResult AimNames(K::Res<WT::ActiveTime> time, K::Res<ClientOccluders> occluders, K::Res<ClientCharacters> characters,
                          K::Res<PW::GameRules> rules, K::Query<K::Read<PW::CharacterKindId>, K::Read<PW::MonsterBody>, K::Read<PW::MonsterHealth>> monsters,
+                         K::Res<RemoteView> remote, K::Res<ClientView> sim,
                          K::Query<K::Read<C::ComputedCamera>> cameras, K::Query<K::Read<T::GlobalTransform>> views,
                          K::Query<K::Read<Overhead>> labels, K::ResMut<AimedName> aimed) {
     const C::ComputedCamera* world = cameras.Get<C::ComputedCamera>(kCamera);
@@ -1569,7 +1578,9 @@ K::SystemResult AimNames(K::Res<WT::ActiveTime> time, K::Res<ClientOccluders> oc
     std::vector<AimShape> bodies = characters->shapes;
     monsters.ForEach([&](const K::EntityId id, const PW::CharacterKindId& kind, const PW::MonsterBody& body, const PW::MonsterHealth& health) {
         if (!health.Alive()) return;
-        for (const character::HitShape& shape : MonsterShapes(PW::KindOf(*rules, kind), body)) bodies.push_back(AimShape{shape, id});
+        for (const PW::PlacedPart& part : MonsterPartsNow(PW::KindOf(*rules, kind), body, MomentNow(*remote, *sim, id))) {
+            if (!part.covered) bodies.push_back(AimShape{part.shape, id});
+        }
     });
     const K::EntityId on = AimedAt(*ray, kFar, occluders->View(), bodies);
     const Overhead* label = on != 0 ? labels.Get<Overhead>(on) : nullptr;
@@ -1895,26 +1906,29 @@ K::SystemResult RevealUnderCover(K::Res<GameReadiness> readiness,
 }
 
 // The player's words for where the loading is (resuming: an attempt of ResumeMatch).
-std::string LoadingText(const GameReadiness& readiness, const ClientView& sim, const PW::MapLoad& map, const Screen screen, const bool resuming) {
+std::string LoadingText(const present::UiLines& lines, const GameReadiness& readiness, const ClientView& sim, const PW::MapLoad& map, const Screen screen,
+                        const bool resuming) {
     if (!readiness.assets) {
         if (map.stage == PW::MapStage::Reading && map.total > 0) {
-            return "地図を読み込んでいます…（" + std::to_string(map.done) + "/" + std::to_string(map.total) + "）";
+            return Tell(lines, UiLine::LoadingMap, {{"done", std::to_string(map.done)}, {"total", std::to_string(map.total)}});
         }
-        if (map.stage == PW::MapStage::Building || sim.mapLoad.stage == PW::MapStage::Building) return "地図を組み立てています…";
-        return "データを読み込んでいます…";
+        if (map.stage == PW::MapStage::Building || sim.mapLoad.stage == PW::MapStage::Building) return Tell(lines, UiLine::LoadingMapBuilding);
+        return Tell(lines, UiLine::LoadingData);
     }
-    if (!readiness.warmed) return "描画の準備をしています…";
-    if (!readiness.network) return screen != Screen::MultiGame ? "準備しています…" : resuming ? "再接続中…" : "対戦に接続しています…";
-    if (!readiness.ready) return "最初の画面を描いています…";
-    if (!sim.started) return screen != Screen::MultiGame ? "準備しています…" : "ほかのプレイヤーを待っています…";
+    if (!readiness.warmed) return Tell(lines, UiLine::LoadingDrawing);
+    if (!readiness.network) {
+        return Tell(lines, screen != Screen::MultiGame ? UiLine::LoadingPreparing : resuming ? UiLine::LoadingReconnecting : UiLine::LoadingConnecting);
+    }
+    if (!readiness.ready) return Tell(lines, UiLine::LoadingFirstPicture);
+    if (!sim.started) return Tell(lines, screen != Screen::MultiGame ? UiLine::LoadingPreparing : UiLine::LoadingOthers);
     return {};
 }
 
 // The loading screen's words once the own player has set off and its cutscene is over: what comes next loading, then
 // the others waited for when the players go together (the Match lets every one go at once), else its own going.
-std::string DepartureText(const DepartureLoad& departure, const bool together) {
-    if (!departure.readyToGo) return "データを読み込んでいます…";
-    return together ? "ほかのプレイヤーを待っています…" : "出発しています…";
+std::string DepartureText(const present::UiLines& lines, const DepartureLoad& departure, const bool together) {
+    if (!departure.readyToGo) return Tell(lines, UiLine::LoadingData);
+    return Tell(lines, together ? UiLine::LoadingOthers : UiLine::LoadingDeparting);
 }
 
 // The game shows: loaded, drawn, and the match started (the loading screen gives way to it).
@@ -1973,11 +1987,11 @@ K::SystemResult ShowOutlines(K::Res<ClientSettings> settings, K::Res<DeveloperRi
 // The loading screen's words and bar as it is put.
 void ShowProgress(const double share, Ui::UiBindings& bindings) {
     bindings.Set("progress", share);
-    bindings.Set("percent", std::to_string(std::lround(share * 100.0)) + "%");
+    bindings.Set("percent", std::to_string(std::lround(share * 100.0)));
 }
 Ui::UiBindings LoadingBindings(const present::UiLines& lines, const OverlayDocument& overlay) {
     Ui::UiBindings bindings;
-    bindings.Set("loading", std::string("データを読み込んでいます…"));
+    bindings.Set("loading", Tell(lines, UiLine::LoadingData));
     ShowProgress(0.0, bindings);
     ShowGameAhead(lines, overlay.map, overlay.solo, bindings);
     return bindings;
@@ -1985,7 +1999,7 @@ Ui::UiBindings LoadingBindings(const present::UiLines& lines, const OverlayDocum
 // The pause's time left (none: its box is not shown).
 void ShowTimeLeft(const ClientView& sim, Ui::UiBindings& bindings) {
     const auto left = TimeLeft(sim);
-    const std::string text = left ? present::TimeLeftText(*left) : std::string();
+    const std::string text = left ? present::ClockText(*left) : std::string();
     const auto* shown = bindings.Find("time_left");
     if (shown != nullptr && std::get<std::string>(*shown) == text) return;
     bindings.Set("time_left", text);
@@ -1998,14 +2012,12 @@ K::SystemResult EnterLoading(K::Res<OverlayDocument> overlay, K::Res<DeparturePh
 }
 K::SystemResult EnterPaused(K::Res<OverlayDocument> overlay, K::Res<ClientView> sim, OverlayRoots roots) {
     Ui::UiBindings bindings;
-    bindings.Set("title", overlay->title);
     bindings.Set("note", overlay->note);
     bindings.Set("has_note", !overlay->note.empty());
     bindings.Set("no_note", overlay->note.empty());
     bindings.Set("solo", overlay->solo);
     ShowTimeLeft(*sim, bindings);
-    bindings.Set("resume_label", std::string("続ける"));
-    bindings.Set("evacuate_label", overlay->evacuate);
+    bindings.Set("way_out", overlay->wayOut);
     PutOverlay(roots, *overlay, "pause", std::move(bindings));
     return {};
 }
@@ -2015,11 +2027,12 @@ K::SystemResult ShowPauseTime(K::Res<ClientView> sim, K::Query<K::Write<Ui::UiBi
     return {};
 }
 // GamePage.Enter.Leaving: the leave's confirmation (canvas "leave"; its status: why the save could not be written).
-K::SystemResult EnterLeaving(K::Res<OverlayDocument> overlay, K::Res<EntryCarried> entry, K::Res<LeaveState> leave, OverlayRoots roots) {
+K::SystemResult EnterLeaving(K::Res<OverlayDocument> overlay, K::Res<EntryCarried> entry, K::Res<LeaveState> leave, K::Res<InterfaceLines> lines,
+                             OverlayRoots roots) {
     Ui::UiBindings bindings;
     // What the leave does (LeaveByMenu): the items are lost with the entry in the save, and only with it. Not by the stage: a
     // game joined again plays another until the Match answers, with the entry or, its round settled, without.
-    bindings.Set("leave_words", std::string(entry->inSave ? "持ち物は全部失います。対戦は続きます。" : "対戦は続きます。"));
+    bindings.Set("leave_words", Tell(lines->lines, entry->inSave ? UiLine::LeaveItemsLost : UiLine::LeaveGoesOn));
     bindings.Set("leave_status", leave->problem);
     PutOverlay(roots, *overlay, "leave", std::move(bindings));
     return {};
@@ -2048,9 +2061,9 @@ K::SystemResult ShowLoading(K::Res<GameReadiness> readiness, K::Res<ClientView> 
     if (!bindings) return {};
     // Settled with no picture of the game to wait on (joined again): waited here, no player of its own to come.
     const bool waiting = WaitsForTeam(*handIn, *sim);
-    const std::string text = departing ? DepartureText(*departure, rules->tables.departure.together)
+    const std::string text = departing ? DepartureText(lines->lines, *departure, rules->tables.departure.together)
                              : waiting ? TeamWaitText(lines->lines, *sim->teamWait)
-                                       : LoadingText(*readiness, *sim, *map, origin->screen, origin->resume.has_value());
+                                       : LoadingText(lines->lines, *readiness, *sim, *map, origin->screen, origin->resume.has_value());
     const double share = departing ? departure->progress : readiness->progress;
     const auto* shown = bindings->Find("loading");
     if (shown == nullptr || std::get<std::string>(*shown) != text) bindings->Set("loading", text);
@@ -2104,8 +2117,8 @@ K::SystemResult LeaveSettings(K::Res<SettingsPage> settings, K::ResMut<GamePageR
 // ---- A merchant's pages (merchant declaration 4.1; canvases "talk" and "shop"): E at a merchant opens its talk, the
 // talk's 取引する its shop, whose 戻る goes back to the talk; さようなら and Esc go back to the game, which takes the pointer
 // (as 続ける). The world goes on meanwhile (a single player's too: only the pause holds the Solo World). Neither page goes
-// through the Match: opening one, and a merchant's giving, change no decision data (D5 A). The talk writes nothing; the
-// shop writes the save's carried list (GiveOffer: all of an offer or none; the stash is never touched).
+// through the Match: opening one changes no decision data (D5 A). The talk writes nothing; what the shop gives is asked of
+// the World (AskOffer: all of an offer or none; the stash is never touched).
 
 // The merchants (the game screen's content).
 struct MerchantShop final {
@@ -2137,7 +2150,8 @@ void ShowOffers(const Merchant* merchant, const std::size_t picked, Ui::UiBindin
         list.items.push_back(std::move(item));
     }
     bindings.Set("offers", std::move(list));
-    bindings.Set("offer_pages", std::to_string(page + 1) + " / " + std::to_string(pages));
+    bindings.Set("offer_page", std::to_string(page + 1));
+    bindings.Set("offer_pages", std::to_string(pages));
     bindings.Set("many_offer_pages", pages > 1);
 }
 
@@ -2169,9 +2183,9 @@ K::SystemResult EnterTalk(K::Res<OverlayDocument> overlay, K::Res<MerchantShop> 
     return {};
 }
 
-// Talk: 取引する opens the shop; さようなら and Esc go back to the game.
-K::SystemResult TalkActions(K::MessageReader<Ui::UiAction> actions, K::Res<ClientControls> controls, K::ResMut<GamePageRequest> page) {
-    if (controls->escapePressed) {
+// Talk: 取引する opens the shop; さようなら and Esc go back to the game, and so does the own player hurt (as the inventory).
+K::SystemResult TalkActions(K::MessageReader<Ui::UiAction> actions, K::Res<ClientControls> controls, K::Res<OwnHurt> hurt, K::ResMut<GamePageRequest> page) {
+    if (controls->escapePressed || hurt->now) {
         page->Request(GamePage::Playing);
         return {};
     }
@@ -2183,37 +2197,45 @@ K::SystemResult TalkActions(K::MessageReader<Ui::UiAction> actions, K::Res<Clien
 }
 
 // GamePage.Enter.Shop: the merchant's name, its offers (the first picked) and no result yet.
-K::SystemResult EnterShop(K::Res<OverlayDocument> overlay, K::Res<MerchantShop> shop, K::ResMut<MerchantVisit> visit, OverlayRoots roots) {
+K::SystemResult EnterShop(K::Res<OverlayDocument> overlay, K::Res<MerchantShop> shop, K::ResMut<MerchantVisit> visit, K::Res<InterfaceLines> lines,
+                          OverlayRoots roots) {
     visit->picked = 0;
     visit->focusedRow.reset();
     visit->result.clear();
+    visit->asked = 0;  // the answer to one asked before the shop was closed is not this visit's to say
     const Merchant* merchant = VisitedMerchant(*shop, *visit);
     Ui::UiBindings bindings;
     bindings.Set("title", merchant != nullptr ? merchant->name : visit.Read().merchant);
     ShowOffers(merchant, 0, bindings);
-    bindings.Set("result", std::string(merchant != nullptr ? "" : "取引できるものはありません"));
+    bindings.Set("result", merchant != nullptr ? std::string() : Tell(lines->lines, UiLine::MerchantNothing));
     PutOverlay(roots, *overlay, "shop", std::move(bindings));
     return {};
 }
 
-// What 受け取る says: where the offer went; the merchant's no_room when it does not fit (nothing written); why the save
-// was not read or written.
-std::string OfferText(const PW::GameRules& rules, const present::UiLines& lines, const Merchant& merchant, const MerchantOffer& offer,
-                      const Base::Result<GiveResult, SaveFailure>& given) {
-    if (!given) return SaveText(lines, given.error());
-    if (given->refused) return merchant.noRoom.text;
-    return GivenText(rules, lines, offer, *given);
+// The offer asked into the World: what of the player's it goes to is judged on the last picture (where each item goes is
+// said once it is there), and not asked for when it does not fit.
+void AskOffer(const PW::GameRules& rules, const present::UiLines& lines, const Merchant& merchant, const MerchantOffer& offer, const ClientView& view,
+              OwnStash& own, MerchantVisit& visit) {
+    if (own.requests->Waiting(visit.asked)) return;
+    const GiveResult fits = GiveOffer(rules, view.carried, offer);
+    if (fits.refused) {
+        visit.result = merchant.noRoom.text;
+        return;
+    }
+    std::vector<PW::CarriedItem> items;
+    for (const PW::PickupContent& item : offer.items) items.push_back({rules.items[item.definition].id, {}, item.rounds, item.count});
+    visit.asked = AskGive(own, view, std::move(items));
+    visit.givenText = GivenText(rules, lines, offer, fits);
 }
 
 // Shop: a row clicked or focused (the arrows) picks its offer, ◀ / ▶ the first of another page, as in the lobby; 受け取る,
-// and Enter on a row, gives the picked one to the save (GiveOfferToSave: all of it or none); 戻る goes back to the talk;
-// Esc to the game. A game whose stage takes the carried items writes them back when it ends (GameOrigin::
-// takesCarried): there a merchant gives nothing and says so (a merchant there is RC-MC2's, through the Match).
-K::SystemResult ShopActions(K::MessageReader<Ui::UiAction> actions, K::Res<MerchantShop> shop, K::Res<GameOrigin> origin,
-                            K::Res<PW::GameRules> rules, K::Res<InterfaceLines> lines, K::ResMut<MerchantVisit> visit, K::Res<ClientControls> controls,
-                            K::ResMut<GamePageRequest> page, K::ResMut<WornSave> worn,
+// and Enter on a row, gives the picked one, all of it or none, to the player in the World (AskOffer), one at a time; 戻る
+// goes back to the talk; Esc, and the own player hurt, to the game.
+K::SystemResult ShopActions(K::MessageReader<Ui::UiAction> actions, K::Res<MerchantShop> shop, K::Res<PW::GameRules> rules, K::Res<InterfaceLines> lines, K::Res<ClientView> view, K::ResMut<OwnStash> own, K::ResMut<MerchantVisit> visit,
+                            K::Res<ClientControls> controls, K::Res<OwnHurt> hurt,
+                            K::ResMut<GamePageRequest> page,
                             K::Query<K::Write<Ui::UiBindings>, K::Read<Ui::UiRootState>> roots) {
-    if (controls->escapePressed) {
+    if (controls->escapePressed || hurt->now) {
         page->Request(GamePage::Playing);
         return {};
     }
@@ -2226,6 +2248,14 @@ K::SystemResult ShopActions(K::MessageReader<Ui::UiAction> actions, K::Res<Merch
         MerchantVisit& v = visit.Get();
         v.focusedRow = focusedRow;
         if (focusedRow) v.picked = v.picked / kOfferRows.size() * kOfferRows.size() + *focusedRow;
+        changed = true;
+    }
+    for (const StashAnswer& answer : own.Read().answers) {
+        if (merchant == nullptr || answer.asked.request.request != visit.Read().asked) continue;
+        const std::optional<PW::ItemRefusal>& refused = answer.result.refused;
+        visit->result = !refused                                  ? visit.Read().givenText
+                        : *refused == PW::ItemRefusal::SlotTaken ? merchant->noRoom.text
+                                                                 : ResultText(answer.result, lines->lines);
         changed = true;
     }
     for (const Ui::UiAction* action : actions.Read()) {
@@ -2241,14 +2271,8 @@ K::SystemResult ShopActions(K::MessageReader<Ui::UiAction> actions, K::Res<Merch
         if (id == "pvp.offer_prev" || id == "pvp.offer_next") {
             const std::size_t pages = PageCount(merchant->offers.size(), kOfferRows.size());
             v.picked = Turned(v.picked / kOfferRows.size(), pages, id == "pvp.offer_next") * kOfferRows.size();
-        } else if (take && origin->takesCarried) {
-            v.result = Tell(lines->lines, UiLine::MerchantNotHere);
         } else if (take) {
-            const MerchantOffer& offer = merchant->offers[v.picked];
-            const auto given = GiveOfferToSave(origin->savePath, *rules, offer);
-            if (!given) LogSaveFailure("a merchant's offer", given.error());
-            if (given && !given->refused) WearWritten(worn.Get(), given->carried);
-            v.result = OfferText(*rules, lines->lines, *merchant, offer, given);
+            AskOffer(*rules, lines->lines, *merchant, merchant->offers[v.picked], *view, own.Get(), v);
         } else {
             continue;
         }
@@ -2263,7 +2287,7 @@ K::SystemResult ShopActions(K::MessageReader<Ui::UiAction> actions, K::Res<Merch
 }
 
 // ---- The stash page (safehouse phase 1 declaration section 4; inventory-i4-ui declaration 4.7): E at a stash chest
-// opens it; the page is the inventory's screen over the save (client/InventoryScreen.hpp).
+// opens it; the page is the inventory's screen with the stash beside it (client/InventoryScreen.hpp).
 
 // The client World's Systems that others order against.
 struct ShowOwnHitsSystem final {
@@ -2374,6 +2398,9 @@ WorldSnapshot SnapshotOf(K::World& world) {
         copy(player.body);
         copy(player.combat);
         player.held = HeldViewOf(world, id);
+        // A living player's hand is never on an empty slot for long (world::SwitchWeapons): the weapon is on its way here.
+        const PW::ActiveItem* active = world.Get<PW::ActiveItem>(id);
+        player.heldComing = !player.held && active != nullptr && active->slot != 0 && player.combat && player.combat->life == sim::LifeState::Alive;
         copy(player.hits);
         copy(player.shot);
         copy(player.pickup);
@@ -2526,7 +2553,7 @@ void ApplySnapshot(ClientExchange& exchange, K::World& world) {
         // The name does not change in a match: every player's as it is (none until the Match's NamePlayers gave it).
         putOptional(player.id, player.name);
         if (player.owner.userId == localUser) {
-            putOptional(player.id, player.held);
+            if (!player.heldComing) putOptional(player.id, player.held);
             putOptional(player.id, player.body);
             putOptional(player.id, player.combat);
             putOptional(player.id, player.hits);
@@ -2537,7 +2564,8 @@ void ApplySnapshot(ClientExchange& exchange, K::World& world) {
         RemoteHistory<RemoteSample>& history = remote.players[player.id];
         history.goneAt.reset();
         if (confirmed && (history.samples.empty() || history.samples.back().tick < *confirmed)) {
-            history.samples.push_back(RemoteSample{*confirmed, player.held, player.body, player.combat, player.hits, player.shot, player.pickup});
+            const std::optional<HeldView>& held = player.heldComing && !history.samples.empty() ? history.samples.back().held : player.held;
+            history.samples.push_back(RemoteSample{*confirmed, held, player.body, player.combat, player.hits, player.shot, player.pickup});
         }
     }
     for (const K::EntityId gone : mirror.players) {
@@ -2610,6 +2638,8 @@ K::SystemResult InterpolateRemotes(K::Res<ClientView> sim, K::Res<WT::RealTime> 
         view.timeline = {};
     }
     view.lastFrameAt = real->elapsed;
+    view.shownBefore = view.shownAt;
+    view.shownAt = TimeShown(view.timeline, sim->latestConfirmed);
     const auto write = [&](const K::EntityId id, auto& query, const auto& value) {
         using T = typename std::remove_cvref_t<decltype(value)>::value_type;
         auto now = query.template GetMut<T>(id);
@@ -2671,7 +2701,6 @@ void BuildSim(O::WorldSetup& setup) {
     ClientExchange* exchange = setup.ProductBuffer().Find<ClientExchange>();
     GYO_ASSERT(exchange != nullptr && "the Client's Worlds need ConfigureClient (it makes their ClientExchange)");
     BuildItemRequests(setup);
-    BuildWornSends(setup);
     HandOverItemRequests(setup, *exchange);
     setup.Prepare([](K::World& world) -> Base::Result<void, O::OrchestrationError> {
         world.SetResource(SimControls{});
@@ -2682,8 +2711,8 @@ void BuildSim(O::WorldSetup& setup) {
     setup.ExchangeIn([exchange](K::World& world) -> Base::Result<void, O::OrchestrationError> {
         TakeControls(*exchange, world);
         TakeItemOps(*exchange, world);
+        TakeStashRequests(*exchange, world, true);
         WantInteractables(*exchange, world);
-        TakeWornSave(*exchange, world);
         const SimHandIn& now = *world.Resource<SimHandIn>();
         if (auto asked = exchange->TakeHandIn(now.askedSends)) {
             SimHandIn& handIn = *world.ResourceMut<SimHandIn>();
@@ -2695,6 +2724,7 @@ void BuildSim(O::WorldSetup& setup) {
     });
     setup.ExchangeOut([exchange](K::World& world) -> Base::Result<void, O::OrchestrationError> {
         exchange->PutSnapshot(SnapshotOf(world));
+        PutStashAnswers(*exchange, world);
         return {};
     });
 }
@@ -2717,7 +2747,6 @@ void BuildSolo(O::WorldSetup& setup, const ScreenChange& screen) {
     r.AddSystem<&WriteLocalInput>(std::move(write));
     BuildInteractionFocus(setup);
     BuildItemRequests(setup);
-    BuildWornSends(setup);
     ClientExchange* exchange = setup.ProductBuffer().Find<ClientExchange>();
     GYO_ASSERT(exchange != nullptr && "the Client's Worlds need ConfigureClient (it makes their ClientExchange)");
     setup.Prepare([afterMulti = screen.afterMulti](K::World& world) -> Base::Result<void, O::OrchestrationError> {
@@ -2728,8 +2757,8 @@ void BuildSolo(O::WorldSetup& setup, const ScreenChange& screen) {
     setup.ExchangeIn([exchange](K::World& world) -> Base::Result<void, O::OrchestrationError> {
         TakeControls(*exchange, world);
         TakeItemOps(*exchange, world);
+        TakeStashRequests(*exchange, world, false);
         WantInteractables(*exchange, world);
-        TakeWornSave(*exchange, world);
         // The pause: virtual time stops (world_time's TimeControl), so do the steps.
         WT::TimeControl& time = *world.ResourceMut<WT::TimeControl>();
         const std::uint8_t paused = exchange->Paused() ? 1 : 0;
@@ -2738,6 +2767,7 @@ void BuildSolo(O::WorldSetup& setup, const ScreenChange& screen) {
     });
     setup.ExchangeOut([exchange](K::World& world) -> Base::Result<void, O::OrchestrationError> {
         exchange->PutSnapshot(SnapshotOf(world));
+        PutStashAnswers(*exchange, world);
         return {};
     });
 }
@@ -2781,6 +2811,8 @@ void RegisterFrameTypes(O::WorldSetup& setup) {
     RegisterGroundViewTypes(setup);
     RegisterFixtureViewTypes(setup);
     RegisterMonsterViewTypes(setup);
+    RegisterMonsterMarkTypes(setup);
+    RegisterMonsterSoundTypes(setup);
     RegisterPortalRoomsViewTypes(setup);
     r.Resource<ClientSound>({.name = "object_fps_pvp.ClientSound"});
     r.Resource<ClientOccluders>({.name = "object_fps_pvp.ClientOccluders"});
@@ -2852,12 +2884,14 @@ void BuildGame(O::WorldSetup& setup, const ClientOptions& options, const ScreenC
     BuildDoorView(setup);
     BuildFocusPrompt(setup);
     BuildMonsterView(setup);
+    BuildMonsterMarks(setup);
+    BuildMonsterSounds(setup);
     BuildPortalRoomsView(setup);
     BuildDepartureView(setup, K::Condition<&GameShowsNow>("object_fps_pvp.GameShows"));
     r.AddSystem<&ShowOwnHits>(InUpdate(std::string(ShowOwnHitsSystem::kName), {DecideHudSystem{}}));
     r.AddSystem<&ShowHitMarker>(InUpdate("object_fps_pvp.ShowHitMarker", {ShowOwnHitsSystem{}}));
     r.AddSystem<&GatherOccluders>(InUpdate(std::string(GatherOccludersSystem::kName), {ShowDoorsSystem{}}));
-    r.AddSystem<&PlaySounds>(InUpdate("object_fps_pvp.PlaySounds", {GatherOccludersSystem{}}));
+    r.AddSystem<&PlaySounds>(InUpdate("object_fps_pvp.PlaySounds", {GatherOccludersSystem{}, HearMonstersSystem{}}));
     r.AddSystem<&NoteOwnHits>(InUpdate("object_fps_pvp.NoteOwnHits"));
     r.AddSystem<&TagPlayerOverheads>(InUpdate("object_fps_pvp.TagPlayerOverheads", {PoseCharactersSystem{}, AddCharactersSystem{}}));
     r.AddSystem<&TagTargetOverheads>(InUpdate("object_fps_pvp.TagTargetOverheads"));
@@ -2917,7 +2951,6 @@ void BuildGame(O::WorldSetup& setup, const ClientOptions& options, const ScreenC
     BuildInventoryScreen(setup, options.content->presentation);
     BuildGameEnd(setup);
     if (change.play) BuildPlayAnswer(setup, *change.play);
-    BuildWornSave(setup);
     BuildRoundPage(setup);
     BuildWaitingPage(setup);
     BuildTimeUpPage(setup);
@@ -2926,13 +2959,13 @@ void BuildGame(O::WorldSetup& setup, const ClientOptions& options, const ScreenC
     SoundPort* port = setup.ProductBuffer().Find<SoundPort>();
     ClientExchange* exchange = setup.ProductBuffer().Find<ClientExchange>();
     GYO_ASSERT(exchange != nullptr && "the Client's Worlds need ConfigureClient (it makes their ClientExchange)");
+    BuildOwnStash(setup, exchange->Stash(), SavePath(dataDirectory), change.screen == Screen::SoloGame);
     const PW::RuleTables tables = options.content->game->RulesOf(PlayingEndOf(change), RoomTeamRulesOf(change, options), StageOf(change, options)).tables;
     const auto* start = setup.ProductBuffer().Find<ClientStart>();
     GYO_ASSERT(start != nullptr && "the Client's Worlds need ConfigureClient (it keeps their ClientStart)");
     const std::uint64_t user = LocalUserOf(change, options);
     GameOrigin origin{.screen = change.screen, .room = change.room, .savePath = SavePath(dataDirectory), .takesCarried = tables.entry.Takes(),
                       .counts = PW::CountsInRecord(tables),
-                      .wearsCarried = tables.entry.Wears(),
                       .expedition = change.expedition, .connect = change.connect, .game = options.content->game,
                       .handIn = start->config.handIn, .user = user, .gateway = start->gateway.ToString(),
                       .holdSeconds = tables.seat.holdSeconds, .staysTogether = tables.afterExtract.Waits(), .reconnect = start->config.reconnect, .resume = change.resume,
@@ -3080,12 +3113,12 @@ void BuildGame(O::WorldSetup& setup, const ClientOptions& options, const ScreenC
         // The overlay's document (the pages put their roots on kOverlay, there from the start: GamePage).
         Place(world, kOverlay, T::Transform{});
         world.SetResource(OverlayDocument{world.ResourceMut<WA::AssetRequests>()->Load<Ui::UiAsset>(A::AssetId("object_fps_pvp.ui.game")),
-                                          solo ? "一時停止" : "メニュー", solo ? here : "対戦は続いています",
-                                          solo ? SoloWayOut(origin) : "この対戦を離れる", map, solo});
+                                          solo ? here : Tell(options.content->presentation->lines, UiLine::PauseGoesOn), WayOutName(origin), map, solo});
         PlaceSettingsPage(world, kOverlay, kHudCamera, true, developerNote);
         return {};
     });
     setup.ExchangeIn([exchange](K::World& world) -> Base::Result<void, O::OrchestrationError> {
+        TakeStashAnswers(world);
         ApplySnapshot(*exchange, world);
         return {};
     });
@@ -3107,12 +3140,12 @@ void BuildGame(O::WorldSetup& setup, const ClientOptions& options, const ScreenC
         step.locked = world.Resource<DeparturePhase>()->setOff || OnlyLooks(page);
         step.readyToGo = world.Resource<DepartureLoad>()->readyToGo;
         const RemoteView& remote = *world.Resource<RemoteView>();
-        exchange->AddControls(step, remote.timeline.synced ? std::optional<double>(remote.timeline.tick) : std::nullopt);
+        exchange->AddControls(step, remote.shownBefore);
         exchange->AskItemOps(TakeInventoryOps(world));
-        AskWornSave(*exchange, world);
         // Single player's pause: the Solo World stops on the pause page and the settings opened from it (a Match does not wait; the loading neither:
-        // the start waits for the player's readiness in the steps).
-        exchange->SetPaused(solo && HoldsSoloGame(page));
+        // the start waits for the player's readiness in the steps). Once what was asked for the stash is answered: a World that
+        // stands still answers nothing, and the file could not be written (AskOwnSave).
+        exchange->SetPaused(solo && HoldsSoloGame(page) && !exchange->Stash().Waiting());
         exchange->SetShowsInteractables(ShowsCheck(*world.Resource<ClientSettings>(), *world.Resource<DeveloperRights>(), &ClientSettings::showInteractables));
         // Multiplayer: the hand-in's sends asked so far (HandIn), and the leave's (LeaveByMenu), for the Sim World to send.
         // Not one asked in the frame a new entry took the old one's place (WriteOutcome): what that carries is not read yet.
@@ -3192,6 +3225,7 @@ public:
         A::LoadContext context(entry.id, entry.path, bytes.size());
         auto model = loader.Load(bytes, *settings, context);
         if (!model) throw std::runtime_error(path + ": " + Base::Describe(model.error()));
+        if (const auto scaled = character::ScaleRefusal(*model)) throw std::runtime_error(path + ": " + *scaled);
         auto shared = std::make_shared<const GYO::Engine::Model::ModelData>(std::move(*model));
         models_.emplace(id, shared);
         return shared;
@@ -3204,13 +3238,60 @@ private:
     std::map<std::string, std::shared_ptr<const GYO::Engine::Model::ModelData>> models_;
 };
 
-// How far two exports' rest scales of one node may differ (relative): what an exporter's rounding leaves (0.999999).
-constexpr float kRestScaleTolerance = 1e-4F;
 // The gyo.anim_events version read: the events of each clip of a clip file.
 constexpr std::int64_t kAnimEventsVersion = 2;
 // The viewmodel.animset.json version read: the clips by event, each row optional, a clip or several; each event's
 // playing time optional.
 constexpr std::int64_t kAnimSetVersion = 2;
+// The first-person definition's version read: placed by the models themselves.
+constexpr std::int64_t kViewmodelVersion = 2;
+
+Math::Vec3 PlaceOf(const Math::Matrix4& node) { return {node.values[12], node.values[13], node.values[14]}; }
+
+// The Idle's first clip (null: no Idle).
+const ViewmodelClip* IdleOf(const ViewmodelDefinition& viewmodel) {
+    const std::vector<ViewmodelClip>* idle = viewmodel.ClipsOf(kViewmodelIdle);
+    return idle != nullptr ? &idle->front() : nullptr;
+}
+
+// A clip file's own nodes, posed at its clip's start.
+std::vector<GYO::Engine::Model::LocalTransform> StartOf(const ViewmodelClip& clip) {
+    const GYO::Engine::Model::ModelData& source = *clip.source;
+    std::vector<GYO::Engine::Model::LocalTransform> local(source.nodes.size());
+    GYO::Engine::Model::SampleClip(source.nodes, source.clips[clip.clip], 0.0F, GYO::Engine::Model::Wrap::Clamp, local);
+    return local;
+}
+
+// Where the weapon is held (its model's own grip node) at the Idle's start (no Idle: at rest).
+// No such node: the origin, told when a kick would turn about it.
+Math::Vec3 GripAtIdle(const ViewmodelDefinition& viewmodel) {
+    if (viewmodel.models.empty()) return {};
+    const ViewmodelModel& weapon = viewmodel.models.front();
+    const auto grip = weapon.model->FindNode(sim::kGripNode);
+    if (!grip) {
+        if (viewmodel.recoilKickRadians != 0.0F) {
+            Base::Log(Base::LogLevel::Warning, GYO_GAME_ID, weapon.asset + " has no node '" + std::string(sim::kGripNode) + "': its kick turns it about the eye");
+        }
+        return {};
+    }
+    const ViewmodelClip* const idle = IdleOf(viewmodel);
+    if (idle == nullptr) return PlaceOf(character::RestNodes(*weapon.model)[*grip]);
+    std::vector<Math::Matrix4> nodes;
+    PoseViewmodelModel(*weapon.model, idle->bindings.front(), StartOf(*idle), nodes);
+    return PlaceOf(nodes[*grip]);
+}
+
+// What puts a third-person weapon's grip node where its origin would be. No such node: nothing, told.
+Math::Matrix4 FromGripNode(const GYO::Engine::Model::ModelData& weapon, const std::string& asset) {
+    const auto grip = weapon.FindNode(sim::kGripNode);
+    if (!grip) {
+        Base::Log(Base::LogLevel::Warning, GYO_GAME_ID, asset + " has no node '" + std::string(sim::kGripNode) + "': it is held at its origin");
+        return Math::MakeScale({1.0F, 1.0F, 1.0F});
+    }
+    const std::optional<Math::Matrix4> from = Math::Inverse(character::RestNodes(weapon)[*grip]);
+    if (!from) throw std::runtime_error(asset + ": the node '" + std::string(sim::kGripNode) + "' has no size");
+    return *from;
+}
 
 // A weapon's first-person definition (its catalog id) and its third-person model, read from its third-person definition
 // (its catalog id; none: nothing in the hand).
@@ -3219,6 +3300,7 @@ ViewmodelDefinition LoadViewmodel(ContentFiles& files, const std::string& weapon
     ViewmodelDefinition viewmodel;
     const auto definitionDocument = data::ParseDocument(files.TextOf(weaponId));
     const auto definition = data::AsObject(definitionDocument.Root(), weaponId);
+    if (data::Integer(data::Member(definition, "version"), "version") != kViewmodelVersion) throw std::runtime_error(weaponId + ": unsupported version");
     // The models the clips drive: their nodes and skins, to pose.
     for (const char* member : {"model_asset_id", "arms_model_asset_id"}) {
         if (!data::HasMember(definition, member)) continue;
@@ -3271,43 +3353,25 @@ ViewmodelDefinition LoadViewmodel(ContentFiles& files, const std::string& weapon
     if (auto idle = viewmodel.clips.find(kViewmodelIdle); idle != viewmodel.clips.end()) {
         for (ViewmodelClip& clip : idle->second) clip.wrap = GYO::Engine::Model::Wrap::Loop;
     }
-    // Where it sits: the anchor node of the idle pose's start (in the Idle clip file's own nodes; no Idle: the first
-    // model's node at rest) at the offset, turned (master's ComposeEulerXYZ: X, then Y, then Z). Without a model
-    // nothing is drawn and nothing is anchored.
-    if (!viewmodel.models.empty()) {
-        const std::string anchorName = data::String(data::Member(definition, "anchor_node"), "anchor_node");
-        const ViewmodelClip* idleClip = viewmodel.ClipsOf(kViewmodelIdle) != nullptr ? &viewmodel.ClipsOf(kViewmodelIdle)->front() : nullptr;
-        const GYO::Engine::Model::ModelData& posed = idleClip != nullptr ? *idleClip->source : *viewmodel.models.front().model;
-        const std::string& posedAsset = idleClip != nullptr ? idleClip->asset : viewmodel.models.front().asset;
-        const auto anchor = posed.FindNode(anchorName);
-        if (!anchor) throw std::runtime_error(posedAsset + ": no node '" + anchorName + "'");
-        std::vector<GYO::Engine::Model::LocalTransform> local(posed.nodes.size());
-        if (idleClip != nullptr) {
-            // It places the weapon: the weapon's node of that name must be the one the clip drives.
-            const auto& toWeapon = idleClip->bindings.front();
-            if (std::none_of(toWeapon.begin(), toWeapon.end(), [&](const GYO::Engine::Model::JointBinding& b) { return b.source == *anchor; })) {
-                throw std::runtime_error(viewmodel.models.front().asset + ": no node '" + anchorName + "' bound to the Idle clip");
-            }
-            GYO::Engine::Model::SampleClip(posed.nodes, posed.clips[idleClip->clip], 0.0F, GYO::Engine::Model::Wrap::Clamp, local);
-        } else {
-            GYO::Engine::Model::RestPose(posed.nodes, local);
-        }
-        std::vector<Math::Matrix4> nodes(local.size());
-        GYO::Engine::Model::ComputeModelSpace(posed.nodes, local, nodes);
-        viewmodel.anchor = {nodes[*anchor].values[12], nodes[*anchor].values[13], nodes[*anchor].values[14]};
-    }
-    viewmodel.offset = VectorOf(data::Member(definition, "offset_meters"), "offset_meters");
-    const Math::Vec3 degrees = VectorOf(data::Member(definition, "rotation_degrees"), "rotation_degrees");
+    // The turn the definition writes (master's ComposeEulerXYZ: X, then Y, then Z).
     const float k = Math::Pi / 180.0F;
+    const auto written = [&](const char* member) {
+        return data::HasMember(definition, member) ? VectorOf(data::Member(definition, member), member) : Math::Vec3{};
+    };
+    const Math::Vec3 degrees = written("rotation_degrees");
     viewmodel.rotation = Math::Multiply(Math::MakeQuaternionFromAxisAngle({0, 0, 1}, degrees.z * k),
                                         Math::Multiply(Math::MakeQuaternionFromAxisAngle({0, 1, 0}, degrees.y * k),
                                                        Math::MakeQuaternionFromAxisAngle({1, 0, 0}, degrees.x * k)));
-    viewmodel.verticalFov = static_cast<float>(data::Number(data::Member(definition, "vertical_fov_degrees"), "vertical_fov_degrees")) * k;
-    viewmodel.nearClip = static_cast<float>(data::Number(data::Member(definition, "near_clip"), "near_clip"));
-    viewmodel.farClip = static_cast<float>(data::Number(data::Member(definition, "far_clip"), "far_clip"));
+    const Math::Vec3 moved = written("offset_meters");
     const auto recoil = data::AsObject(data::Member(definition, "recoil"), "recoil");
     viewmodel.recoilKickRadians = static_cast<float>(data::Number(data::Member(recoil, "kick_degrees"), "recoil kick_degrees")) * k;
     viewmodel.recoilRecoveryPerSecond = static_cast<float>(data::Number(data::Member(recoil, "recovery_per_second"), "recoil recovery_per_second"));
+    // The models' origin is the eye: the definition only moves the whole. What a kick turns about stays where it is.
+    viewmodel.anchor = GripAtIdle(viewmodel);
+    viewmodel.offset = moved + Math::Rotate(viewmodel.rotation, viewmodel.anchor);
+    viewmodel.verticalFov = static_cast<float>(data::Number(data::Member(definition, "vertical_fov_degrees"), "vertical_fov_degrees")) * k;
+    viewmodel.nearClip = static_cast<float>(data::Number(data::Member(definition, "near_clip"), "near_clip"));
+    viewmodel.farClip = static_cast<float>(data::Number(data::Member(definition, "far_clip"), "far_clip"));
     // The reload's sound, on its clip's magazine_in event (gyo.anim_events version 2: the events of each clip of a clip
     // file). No Reload row, no events file, no such event on the clip or no sounds file: no reload sound (the reload
     // itself is the rules').
@@ -3367,7 +3431,8 @@ ViewmodelDefinition LoadViewmodel(ContentFiles& files, const std::string& weapon
         std::string error;
         const auto held = sim::ParseHeldWeapon(files.TextOf(*heldId), error);
         if (!held) throw std::runtime_error(*heldId + ": " + error);
-        viewmodel.held = ViewmodelDefinition::Held{held->model, held->grip.socket, character::GripMatrix(held->grip)};
+        viewmodel.held = ViewmodelDefinition::Held{
+            held->model, Math::Multiply(character::GripMatrix(held->grip), FromGripNode(*files.Model(held->model), held->model))};
     }
     return viewmodel;
 }
@@ -3455,16 +3520,6 @@ std::optional<std::vector<GYO::Engine::Model::JointBinding>> BindViewmodelNodes(
             error = "node '" + target.nodes[b.target].name + "' is under another parent than in the clip's nodes";
             return std::nullopt;
         }
-        // The clip's local values are copied as they are, so they must mean the same in the model: a rest scale that
-        // differs (one file exported with its root scaled by 100, the other not) makes the model 100 times off.
-        const Math::Vec3& from = source[b.source].rest.scale;
-        const Math::Vec3& to = target.nodes[b.target].rest.scale;
-        const auto close = [](const float x, const float y) { return std::abs(x - y) <= kRestScaleTolerance * std::max(std::abs(x), std::abs(y)); };
-        if (!close(from.x, to.x) || !close(from.y, to.y) || !close(from.z, to.z)) {
-            error = "node '" + target.nodes[b.target].name + "' has another rest scale than in the clip's nodes (" + std::to_string(to.x) +
-                    " against " + std::to_string(from.x) + ")";
-            return std::nullopt;
-        }
     }
     for (const M::Skin& skin : target.skins) {
         for (const std::uint32_t joint : skin.joints) {
@@ -3534,7 +3589,8 @@ std::optional<PresentationContent> LoadPresentation(const std::string& root, std
     };
     const auto leftOut = [](const auto& settings) { return present::LeftOut(settings); };
     try {
-        load("audio/sfx.json", "the sounds", present::ParseSoundSettings, leftOut, content.sound);
+        const auto sounds = [](const std::string& text, std::string& why) { return present::ParseSoundSettings(text, why); };
+        load(present::kSoundSettingsFile, "the sounds", sounds, leftOut, content.sound);
         load("ui/doors.json", "the doors' swings", present::ParseDoorPictureSettings, leftOut, content.doors);
         load("ui/block_bodies.json", "how bodies drawn as blocks look", present::ParseBlockBodySettings, leftOut, content.blockBodies);
         load("ui/hud.json", "the HUD's settings", present::ParseHudSettings, leftOut, content.hud);
@@ -3548,7 +3604,7 @@ std::optional<PresentationContent> LoadPresentation(const std::string& root, std
         load("surfaces/surfaces.json", "the models' metals", present::ParseSurfaceSettings, whole, content.surfaces);
         {
             // The controls are no presentation: their file is needed.
-            const std::string path = root + "/controls/controls.json";
+            const std::string path = root + "/" + present::kControlsFile;
             const std::optional<std::string> text = ReadIfThere(fs, path);
             if (!text) throw std::runtime_error(path + " is not there");
             auto settings = present::ParseControlsSettings(*text, error);
@@ -3575,6 +3631,15 @@ std::optional<PresentationContent> LoadPresentation(const std::string& root, std
             auto look = sim::ParseItemLook(files.TextAt("items/" + path), error);
             if (!look) throw std::runtime_error(root + "/items/" + path + ": " + error);
             content.itemLooks.push_back(std::move(*look));
+        }
+        // Every character's sounds (the picture's part of its file too).
+        const auto characters = sim::ParseCharacterList(files.TextAt("characters/characters.json"), error);
+        if (!characters) throw std::runtime_error(root + "/characters/characters.json: " + error);
+        for (const std::string& name : characters->names) {
+            const std::string path = "characters/" + name + "/character.json";
+            auto cues = present::ParseMonsterCues(files.TextAt(path), content.sound, error);
+            if (!cues) throw std::runtime_error(root + "/" + path + ": " + error);
+            content.monsterCues[name] = std::move(*cues);
         }
     } catch (const std::exception& exception) {
         error = exception.what();

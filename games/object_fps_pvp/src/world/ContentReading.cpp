@@ -2,7 +2,10 @@
 
 #include "data/FieldTable.hpp"
 #include "data/JsonFields.hpp"
+#include "object_fps_pvp/present/Controls.hpp"
+#include "object_fps_pvp/present/SoundCues.hpp"
 #include "object_fps_pvp/sim/Arena.hpp"
+#include "object_fps_pvp/world/PvpWorld.hpp"
 #include "world/ContentText.hpp"
 #include "world/Records.hpp"
 
@@ -22,6 +25,7 @@ std::string FolderOf(const std::string& path) { return path.substr(0, path.rfind
 // The index whose list a file of this path would be on; empty: none's.
 std::string IndexFor(const std::string& path) {
     for (const data::RecordNote& kind : ContentRecords()) {
+        if (std::holds_alternative<data::OneFile>(kind.files.source)) continue; // read whatever the others are: never asked about here
         if (path.starts_with(FolderOf(IndexOf(kind.files)))) return IndexOf(kind.files);
     }
     return {};
@@ -30,6 +34,41 @@ std::string IndexFor(const std::string& path) {
 } // namespace
 
 const std::string& IndexOf(const data::ContentList& list) { return std::get<data::ListedFiles>(list.source).index; }
+
+void ReadClientSettings(ContentReading& reading) {
+    const auto read = [&](const data::RecordNote& kind, const auto& parse) {
+        const std::string& path = std::get<data::OneFile>(kind.files.source).file;
+        data::Refusal refusal;
+        const auto text = reading.Text(path, refusal.detail);
+        if (text && parse(*text, refusal)) {
+            reading.Read(path);
+        } else {
+            reading.Refuse(path, std::move(refusal));
+        }
+    };
+    // (The Client starts without the sounds' file, silent. Here it is wrong: nothing in the editor makes it again.)
+    read(present::SoundRecord(), [](const std::string& text, data::Refusal& refusal) { return present::ParseSoundSettings(text, refusal).has_value(); });
+    read(present::ControlsRecord(), [](const std::string& text, data::Refusal& refusal) { return present::ParseControlsSettings(text, refusal).has_value(); });
+}
+
+std::optional<std::vector<std::string>> ParseFolders(const std::string_view text, const std::string& member, const std::string& noun, std::string& error) {
+    data::Refusal refusal;
+    auto list = data::ReadOrRefuse(refusal, [&] {
+        const auto document = data::ParseDocument(text);
+        const std::string what = "the " + noun + " list";
+        const auto json = data::AsObject(document.Root(), what);
+        data::OnlyMembers(json, {"version", member}, what);
+        if (data::Integer(data::Member(json, "version"), "version") != 1) throw std::runtime_error("unsupported version");
+        const auto files = data::Member(json, member).AsArray();
+        if (!files) throw std::runtime_error(member + " is not an array");
+        std::vector<std::string> names;
+        for (const auto file : *files) names.push_back(data::ContentPath(file, "a " + noun + " file"));
+        if (names.empty()) throw std::runtime_error("the list names no " + noun);
+        return names;
+    });
+    error = std::move(refusal.detail);
+    return list;
+}
 
 std::optional<std::string> IdOf(const std::string_view text) {
     data::Refusal ignored;
@@ -45,6 +84,14 @@ void RefuseName(const std::span<const UnreadRecord> unread, const std::string_vi
     if (its == unread.end()) its = unreadOf(std::nullopt);
     if (its != unread.end()) throw data::NotRead(its->because);
     throw std::runtime_error(missing);
+}
+
+sim::LineTexts LinesOf(const GameContent& game) {
+    sim::LineTexts lines;
+    for (const character::CharacterDefinition& kind : game.characters.kinds) (void)character::AddLines(lines, kind);
+    for (const sim::EffectDefinition& effect : game.effects) (void)lines.Add(effect.name.line, effect.name.text, "name");
+    for (const sim::ItemDefinition& item : game.items) (void)lines.Add(item);
+    return lines;
 }
 
 std::optional<std::string> ContentReading::Text(const std::string& path, std::string& why) {

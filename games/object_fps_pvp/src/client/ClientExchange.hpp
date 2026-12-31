@@ -3,6 +3,7 @@
 // What the Sim World (or the Solo World) and the Frame World hand each other: one object of the Product
 // (ConfigureClient makes it), shared by every screen.
 
+#include "client/StashRequests.hpp"
 #include "object_fps_pvp/client/ActionFace.hpp"
 #include "object_fps_pvp/client/ClientWorld.hpp"
 #include "object_fps_pvp/client/InventoryView.hpp"
@@ -12,6 +13,7 @@
 #include "object_fps_pvp/world/Doors.hpp"
 #include "object_fps_pvp/world/FixtureShape.hpp"
 #include "object_fps_pvp/world/ItemRequests.hpp"
+#include "object_fps_pvp/world/MonsterMind.hpp"
 #include "object_fps_pvp/world/MonsterStrike.hpp"
 #include "object_fps_pvp/world/Monsters.hpp"
 #include "object_fps_pvp/world/OnOff.hpp"
@@ -72,8 +74,9 @@ struct PlayerSnapshot final {
     K::EntityId id = 0;
     PW::Owner owner;
     std::optional<PW::CharacterKindId> kind;
-    // None: it holds no weapon.
+    // None: it holds no weapon, or (heldComing) one that is not all here yet: the hand stays as it was shown.
     std::optional<HeldView> held;
+    bool heldComing = false;
     std::optional<PW::PlayerBody> body;
     std::optional<PW::PlayerCombat> combat;
     std::optional<PW::HitLog> hits;
@@ -121,13 +124,16 @@ struct InteractableSnapshot final {
     GYO::Engine::Physics3d::Pose pose;
 };
 // A monster as the Sim World has it (monster-body declaration 4.6): what it is, where it stands, what
-// it has left and the last attack it began.
+// it has left, the last attack it began and its mood.
 struct MonsterSnapshot final {
     K::EntityId id = 0;
     PW::CharacterKindId kind;
     PW::MonsterBody body;
     PW::MonsterHealth health;
     PW::MonsterAct act;
+    PW::MonsterMood mood;
+    // Whether the own player is in the area it is of (world::Area; false: of none, or there is no own player).
+    bool here = false;
 };
 struct WorldSnapshot final {
     std::uint64_t version = 0;
@@ -166,7 +172,7 @@ public:
         seen = snapshot_->version;
         return snapshot_;
     }
-    // viewTick: the Match tick the frame showed of the other players (none: not timed yet); the newest is kept.
+    // viewTick: the Match tick the player saw the others at as it gave them (none: not timed yet); the newest is kept.
     void AddControls(const present::StepInput& step, const std::optional<double> viewTick) {
         const std::lock_guard<std::mutex> lock(controlsLock_);
         Merge(controls_, step);
@@ -210,20 +216,6 @@ public:
         return std::pair{handIn_, handInSends_};
     }
 
-    // The carried list of the save the Frame World asks the Sim (or Solo) World to say the player wears (WornSave), and
-    // how many sends were asked so far, as the hand-in's.
-    void AskWear(const std::vector<world::CarriedItem>& list, const std::uint64_t sends) {
-        const std::lock_guard<std::mutex> lock(wearLock_);
-        if (sends == wearSends_) return;
-        wear_ = list;
-        wearSends_ = sends;
-    }
-    [[nodiscard]] std::optional<std::pair<std::vector<world::CarriedItem>, std::uint64_t>> TakeWear(const std::uint64_t taken) {
-        const std::lock_guard<std::mutex> lock(wearLock_);
-        if (wearSends_ == taken) return std::nullopt;
-        return std::pair{wear_, wearSends_};
-    }
-
     // The leave the Frame World asks the Sim World to send (disconnect-keep-seat declaration 4.11: the save is written
     // first, the LeaveMatch the Sim World's): how many sends were asked so far, as the hand-in's.
     void AskLeave(const std::uint64_t sends) noexcept { leaveSends_.store(sends, std::memory_order_relaxed); }
@@ -258,6 +250,10 @@ public:
         return std::exchange(itemOps_, {});
     }
 
+    // What is asked between the World and the stash (its own lock). A screen change does not clear them here: SettleStash does
+    // what is to be done with each.
+    [[nodiscard]] StashRequests& Stash() noexcept { return stash_; }
+
     // Whether the game is paused (single player's pause: the Frame World's out sets it, the Solo World's in reads it).
     void SetPaused(const bool paused) noexcept { paused_.store(paused, std::memory_order_relaxed); }
     [[nodiscard]] bool Paused() const noexcept { return paused_.load(std::memory_order_relaxed); }
@@ -285,11 +281,6 @@ public:
             const std::lock_guard<std::mutex> lock(itemOpsLock_);
             itemOps_.clear();
         }
-        {
-            const std::lock_guard<std::mutex> lock(wearLock_);
-            wear_.clear();
-            wearSends_ = 0;
-        }
         const std::lock_guard<std::mutex> lock(handInLock_);
         handIn_ = {};
         handInSends_ = 0;
@@ -309,13 +300,11 @@ private:
     world::HandInCarried handIn_;
     std::uint64_t handInSends_ = 0;
     std::atomic<std::uint64_t> leaveSends_{0};
-    std::mutex wearLock_;
-    std::vector<world::CarriedItem> wear_;
-    std::uint64_t wearSends_ = 0;
     std::mutex itemRequestsLock_;
     ItemRequestsInFlight itemRequests_;
     std::mutex itemOpsLock_;
     std::vector<world::ItemOp> itemOps_;
+    StashRequests stash_;
 };
 
 } // namespace object_fps_pvp::client

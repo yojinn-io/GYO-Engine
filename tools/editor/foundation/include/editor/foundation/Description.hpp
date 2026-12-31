@@ -4,6 +4,7 @@
 #include "editor/foundation/Words.hpp"
 
 #include <array>
+#include <cstddef>
 #include <cstdint>
 #include <optional>
 #include <string>
@@ -75,6 +76,12 @@ struct Field final {
     // Reference: the list its id is in, or whose index has the file it names.
     std::string list;
     bool byFile = false;
+    // Reference to a sound: the fields beside it that say how loud it is played, and of which of the SoundGroups it is.
+    struct Listen final {
+        std::string volume;
+        std::string group;
+    };
+    std::optional<Listen> listen;
     // Group; OneOf: the shared ones; List: one alone, without a name, that says what each of it is.
     std::vector<Field> fields;
     // List of a Group: the field no two may have the same. List of a Group or OneOf: the field that is a weight.
@@ -109,6 +116,20 @@ struct Box final {
 // The largest id a scene's object can have (the scene format, section 2).
 inline constexpr std::uint64_t kMaxObjectId = 99'999;
 
+// What happens to a kind's things, and what they can be asked to do: a scene's object names both.
+struct KindEvent final {
+    std::string name;
+    LocalText label;
+};
+struct KindAction final {
+    std::string name;
+    LocalText label;
+    bool usedOnly = false; // someone has to use the thing: it follows from kUsedEvent only, one of them from one
+};
+inline constexpr std::string_view kUsedEvent = "used";
+// Of a kind that is on or off the first actions are these: turn over, turn on, turn off.
+inline constexpr std::size_t kOnOffActions = 3;
+
 struct Kind final {
     std::string kind; // the scene file's "set"
     LocalText label;
@@ -119,6 +140,14 @@ struct Kind final {
     Box box;
     bool againstWall = false;
     std::vector<Field> fields;
+    std::vector<KindEvent> events;
+    // The first is what a used thing does when the scene says nothing else.
+    std::vector<KindAction> actions;
+    // Its things are on or off, and two of such can always be the same.
+    bool onOff = false;
+    // The yes or no a thing of it starts with; where it is not written it starts as the one whose state it has, or off.
+    // Empty: the game does not say which field that is.
+    std::string starts;
 
     // '.' goes into a group.
     [[nodiscard]] const Field* FindField(std::string_view path) const noexcept;
@@ -133,7 +162,7 @@ struct ListSource final {
     std::string catalogType; // empty: the index
 };
 
-// A kind of the game's data other than its maps: one record a file, the files an index lists.
+// A kind of the game's data other than its maps: one record a file, the files an index lists; or the one file there is.
 struct RecordKind final {
     struct TitleOf final {
         std::string record;
@@ -142,6 +171,7 @@ struct RecordKind final {
 
     std::string name; // what a Reference's list says
     LocalText label;
+    std::string file; // the one there is, a content path: none can be added, and nothing refers to it; empty: an index
     std::string index;
     std::string member;
     std::string newFile;             // where a new one goes, "loot/{id}.json"; empty: none can be added
@@ -152,6 +182,16 @@ struct RecordKind final {
     std::string registerId;
     bool referencedFirst = false;    // the index has one before those that refer to it
     std::vector<Field> fields;
+
+    [[nodiscard]] bool IsOneFile() const noexcept { return !file.empty(); }
+    // The file that is looked at for all of it: the one there is, or the index.
+    [[nodiscard]] const std::string& Page() const noexcept { return IsOneFile() ? file : index; }
+};
+
+// Where the size of each group of sounds is: numbers by the groups' names, in the one file of a kind.
+struct SoundGroups final {
+    std::string record;
+    std::string field;
 };
 
 struct PlayerSource final {
@@ -170,6 +210,7 @@ struct Description final {
     std::vector<Kind> kinds;
     // One written in a way this editor does not know is not here, and what refers to it is Raw.
     std::vector<RecordKind> records;
+    std::optional<SoundGroups> soundGroups; // none: every sound is as loud as it says itself
     // Where a text is in one language only: it is shown in that one.
     std::vector<std::string> untranslated;
 

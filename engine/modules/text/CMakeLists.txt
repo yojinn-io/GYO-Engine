@@ -18,6 +18,7 @@ add_library(gyo_text STATIC
     src/unicode/DefaultIgnorable.cpp
 )
 add_library(GYO::Text ALIAS gyo_text)
+gyo_third_party_license(gyo_text NAME "Unicode Character Database" FILES licenses/Unicode-LICENSE-V3.txt)
 
 target_include_directories(gyo_text
     PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include

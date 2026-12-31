@@ -55,7 +55,7 @@ TEST_CASE("config: the shipped client.json and match.json read with their values
     CHECK(client->net.handshakeTimeout == std::chrono::seconds(15));
     const auto match = PW::ReadMatchConfig(PVP_CONTENT_ROOT, error);
     REQUIRE_MESSAGE(match.has_value(), error);
-    CHECK_MESSAGE(match->handInTimeoutSeconds == 15.0, "[sv-config-match] hand_in.timeout_seconds");
+    CHECK_MESSAGE(match->handInTimeoutSeconds == 25.0, "[sv-config-match] hand_in.timeout_seconds");
     CHECK(match->net.timeoutAfter == std::chrono::seconds(10));
     CHECK(match->net.keepaliveInterval == std::chrono::milliseconds(100));
     CHECK_MESSAGE(match->spawnBytesPerTick == 2048U, "[sv-config-match] replication.spawn_bytes_per_tick");

@@ -117,16 +117,15 @@ bool ReadReport(N::NetReader& r, RoundReport& report) {
 
 } // namespace
 
+void WriteCarried(N::NetWriter& writer, const std::vector<CarriedItem>& items) { WriteItems(writer, items); }
+bool ReadCarried(N::NetReader& reader, std::vector<CarriedItem>& items) { return ReadItems(reader, items); }
+
 N::Codec<HandInCarried> HandInCarriedCodec() {
     return {[](N::NetWriter& w, const HandInCarried& v) {
                 w.Value(v.request);
                 WriteItems(w, v.items);
             },
             [](N::NetReader& r, HandInCarried& v) { return r.Value(v.request) && ReadItems(r, v.items); }, 2};
-}
-
-N::Codec<WearCarried> WearCarriedCodec() {
-    return {[](N::NetWriter& w, const WearCarried& v) { WriteItems(w, v.items); }, [](N::NetReader& r, WearCarried& v) { return ReadItems(r, v.items); }, 1};
 }
 
 // The Peer is not on the wire (the recipient's); a Client reads 0. Its encoding is version 1's; a refused entry's index

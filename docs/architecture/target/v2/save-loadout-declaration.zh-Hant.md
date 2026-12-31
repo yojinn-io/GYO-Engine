@@ -460,7 +460,7 @@ I1 合併時介面和這張表不同 → 停（第 11 節）。
 |---|---|---|---|
 | 上繳的重送間隔 1 秒（`handInResendSeconds`） | 第 6.3 節 Client 第 3 點 | Client 運作參數（兩端不必一致；不進模式規則表、不進 `rulesDigest`） | Client 的設定檔，預設值寫在出貨的設定檔 |
 | 上繳的放棄時間 10 秒（`handInGiveUpSeconds`） | 同上 | Client 運作參數 | 同上 |
-| Match 等清單的逾時 15 秒（`handInTimeoutSeconds`） | 第 6.3 節 Match 的選項 | Match（伺服器）運作參數（各 Match 自己的；不進模式規則表、不進 `rulesDigest`） | Match 的設定（設定檔或啟動參數，照 #406 定的寫法），預設值寫在出貨的設定 |
+| Match 等清單的逾時 15 秒，2026-12-30 起 25 秒（`handInTimeoutSeconds`；理由見 `pvp-black-hole-eyes-declaration.zh-Hant.md` 第 3 節） | 第 6.3 節 Match 的選項 | Match（伺服器）運作參數（各 Match 自己的；不進模式規則表、不進 `rulesDigest`） | Match 的設定（設定檔或啟動參數，照 #406 定的寫法），預設值寫在出貨的設定 |
 
 不是秒數或次數、也不歸這條原則的（照舊）：
 - wire 的安全上限（`id` 64 bytes、格名 32 bytes、件數 u16）：協議的資料格式（第 6.3 節），兩端必須一致，屬 codec，不是作者調的玩法或運作參數。
@@ -827,7 +827,7 @@ blocker 0 之後不再循環修訂（`declaration-detail-at-right-level`）；�
 | 檔 | 區塊與鍵（出貨值） |
 |---|---|
 | `assets/object_fps_pvp/client/client.json` | `reconnect.retry_seconds`（2）、`reconnect.leave_resend_seconds`（1）、`reconnect.leave_wait_seconds`（3）；**`hand_in.resend_seconds`（1）、`hand_in.give_up_seconds`（10）**；`net.keepalive_seconds`（0.1）、`net.interrupt_seconds`（1）、`net.timeout_seconds`（10）、`net.handshake_timeout_seconds`（15） |
-| `assets/object_fps_pvp/match/match.json` | **`hand_in.timeout_seconds`（15）**；`net` 同上四個 |
+| `assets/object_fps_pvp/match/match.json` | **`hand_in.timeout_seconds`（15；2026-12-30 起 25，見 `pvp-black-hole-eyes-declaration.zh-Hant.md` 第 3 節）**；`net` 同上四個 |
 
 - 粗體是本批原本寫成程式預設的三個秒數（第 6.11 節「秒數與次數放設定檔」），照 #406 的寫法放進 `hand_in` 區塊（卡片自判鍵名，照同組 `reconnect` 的寫法）。
 - `net` 區塊讀出後放進 `NetProductOptions::session`；Engine 不改。兩端的大小關係照 #406 第 4.12 節的表；不在讀檔時檢查（`no-guards-against-misuse`）。

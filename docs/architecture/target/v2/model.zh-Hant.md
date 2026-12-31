@@ -4,6 +4,8 @@
 
 2026-11-24 修訂 1（合併後的設計審查，`build/evidence/v8-arch-gyo2-model/design-review.md`）：skin 的共用資料移到 `ModelData::skins`（M-13）；retarget 的參考姿勢可由呼叫者給（M-6）；ufbx 的記憶體上限跟著檔案大小上限（M-14）；材質在 FBX 值是空的時退回 PBR（M-15）；拿掉 adapter 自己的一套錯誤碼。貼圖照 asset 宣告的使用者決定 11 改成宣告 reference、加 `textures` 設定（M-16；主會話 2026-11-24 判 (a)：改回已核准的決定，不是推翻）。
 
+2026-12-31（`v8-arch-gyo2-asset-real-size`）：FBX 的正面（Blender 的 −Y）讀進來朝 +Z，格式版本 3（第 3 節）。根據：使用者 2026-12-31「模型正面就改引擎的讀檔方向」；[宣告](asset-real-size-declaration.zh-Hant.md)。
+
 2026-12-28（`v8-arch-gyo2-fbx-winding`）：FBX 的三角形照檔案的繞向讀，和 render 的正面一致（第 3 節「三角形的繞向」、MD-6）。
 
 2026-11-30（`v8-arch-gyo2-render-b4`）：網格加 `tangents` 與 `GenerateTangents`（MikkTSpace）；FBX loader 在有 uv 時產生 tangent；MikkTSpace 是第二個外部組件，只在 `src/adapters/mikktspace/`（第 2 節、3 節的網格、MD-1、MD-2、MD-5、MD-6）。照[渲染管線宣告](render-pipeline-declaration.zh-Hant.md)第 19 節（使用者定 Q-B4-3＝A：參考實作；卡片判「tangent 一律 MikkTSpace 產生、不讀檔案的」）。
@@ -78,7 +80,7 @@ loader 回的每個 `ModelData` 都守這些規則；工具或測試手做的先
 
 **大小**（不是 loader 的規則）：預設上限 64 MiB，產品可用 asset 的 `byteLimits` 依（`model`、`fbx`）覆寫；超過是 asset 的 `TooLarge`。ufbx 本身的工作記憶體與結果各限「至少 256 MiB、且是這一項檔案上限的 8 倍」：產品放寬 `byteLimits` 時跟著放寬（超過是 `Undecodable`；M-14）。
 
-**檔案格式（`fbx` 第 2 版；第 2 版＝B4：有 uv 的網格帶 MikkTSpace 的 tangent、settings 加 `tangents`）**：FBX（binary 與 ASCII，ufbx 收的版本）。loader 照下表判，回第一條違反的碼（`FbxLoaderCode`）：
+**檔案格式（`fbx` 第 3 版；第 3 版＝`v8-arch-gyo2-asset-real-size`：檔案的正面讀進來朝 +Z；第 2 版＝B4：有 uv 的網格帶 MikkTSpace 的 tangent、settings 加 `tangents`）**：FBX（binary 與 ASCII，ufbx 收的版本）。loader 照下表判，回第一條違反的碼（`FbxLoaderCode`）：
 
 | # | 規則 | 碼 |
 |---|---|---|
@@ -90,7 +92,7 @@ loader 回的每個 `ModelData` 都守這些規則；工具或測試手做的先
 **怎麼轉成 `ModelData`**（都在 adapter 裡，ufbx 的選項見 `UfbxImport.cpp` 的 `LoadOptions`）：
 
 - **格式**：不強制 FBX、讓 ufbx 從內容認——強制時任何文字都被當成截斷的 ASCII FBX（回 Truncated），分不出「不是 FBX」與「壞掉的 FBX」。所以只有 FBX 的檔頭、後面缺的（例：前 27 位元組）是規則 2。
-- **空間**：轉到 Math 的模型空間（公尺、+Y 上、左手系，鏡像軸 Z），換算放進幾何與變換，根節點不帶換算。結果是作者從正面看到的樣子不變：右是 +X、上是 +Y、遠離觀看者是 +Z——Blender 的 (1, −0.3, 0.5)（−Y 是正面圖朝向觀看者那一側）到這裡是 (1, 0.5, −0.3)，Blender 裡面向 −Y 的角色在模型空間面向 −Z（範例檔的 `Tag` 驗這件事；master 用同一組 ufbx 選項）。角色要朝哪個方向是產品的事。幾何變換（FBX 的 geometric transform）放進頂點；非「parent × local」的繼承（例：Maya 的 segment scale compensate）由 ufbx 加 helper 節點表示，所以 `ComputeModelSpace` 的單純連乘就是對的。
+- **空間**：轉到 Math 的模型空間（公尺、+Y 上、左手系，鏡像軸 X），換算放進幾何與變換，根節點不帶換算。檔案的正面讀進來朝 +Z，也就是前方：照 Blender 的預設匯出，面向 −Y 的角色在模型空間面向 +Z，不用轉。上是 +Y；左手系，所以正面圖的右邊是 −X——Blender 的 (1, −0.3, 0.5)（−Y 是正面圖朝向觀看者那一側）到這裡是 (−1, 0.5, 0.3)（範例檔的 `Tag` 驗這件事）。第 2 版以前相反，正面朝 −Z；使用者 2026-12-31 決定改（[`asset-real-size-declaration.zh-Hant.md`](asset-real-size-declaration.zh-Hant.md) 第 2 節）。幾何變換（FBX 的 geometric transform）放進頂點；非「parent × local」的繼承（例：Maya 的 segment scale compensate）由 ufbx 加 helper 節點表示，所以 `ComputeModelSpace` 的單純連乘就是對的。
 - **三角形的繞向**：從法線指的那一側看，三個角在畫面上是逆時針（render 的正面，`CullMode`）；模型空間是左手系，所以 `cross(b − a, c − a)` 和法線相反。鏡像換手性時，ufbx 預設會把每個面反過來，`handedness_conversion_retain_winding` 讓它照檔案原樣（2026-12-28 `v8-arch-gyo2-fbx-winding` 前沒有設，全部的面都反了：只畫正面會剩背面、受光從反面、法線圖的上下相反；兩面都畫又不受光時看不出來）。
 - **節點**：從 ufbx 的根節點（名字空）深度優先、子節點照檔案順序，所以父在子之前。helper 節點也是節點。
 - **材質**：`baseColor` 取 FBX 的 diffuse color 乘 diffuse factor（RGB），alpha 照原樣；材質用自訂 shader、FBX 的這兩個值是空的時，退回 ufbx 的 PBR base color 乘 base factor（ufbx 對每種 shading model 都定義它，`ufbx.h:2646-2652`；M-15）。`baseColorTexture` 取那張貼圖的 relative filename（沒有就 absolute filename）。
@@ -101,7 +103,7 @@ loader 回的每個 `ModelData` 都守這些規則；工具或測試手做的先
 - **蒙皮**：每頂點取權重最大的 4 個（同權重時 joint 小的先），再縮放成和為 1；沒有正權重的頂點四個都是 0。inverse bind＝ufbx 的 `geometry_to_bone`。dual-quaternion 蒙皮照 linear 讀、blend shape（morph）與 cache deformer 不讀（基本形照常）——見 M-7。
 - **片段**：每個 animation stack 一個片段（名字是 stack 名），`ufbx_bake_anim` 以每秒 60 個 key 烘（`kBakeRate`；ufbx 保留原本就是 24／30 Hz 的 key），開頭對齊 0。key 時間轉成 float 後若相同，留後面那個（一個 step 烘成的兩個 key）。`duration`＝stack 的播放長度與最後一個 key 的較大者。
 
-- **Version**：FBX 沒有 GYO 的版本欄，版本記在這一節（今天第 1 版）。放寬（多收：例 morph、多一個設定）時版本加一、`format` 名不變；收窄或改變已收內容的意思，用新的 `format` 名登記另一個 loader（AS-9）。同 image、audio。
+- **Version**：FBX 沒有 GYO 的版本欄，版本記在這一節（今天第 3 版）。放寬（多收：例 morph、多一個設定）時版本加一、`format` 名不變；收窄或改變已收內容的意思，用新的 `format` 名登記另一個 loader（AS-9）。同 image、audio。**例外**：全部內容都在同一個 repo、同一次合併換掉時，可以不取新名，只把版本加一，因為沒有哪一份舊內容會被新的意思讀到。第 3 版（正面朝 +Z）是這樣做的，使用者 2026-12-31 決定。
 - **範例**：`tests/common/model/contract/skinned_bar.fbx`（107 KB；`make_skinned_bar.py` 用 Blender 4.5 從零做的：5 根骨頭、蒙皮的長方柱（中段權重 0.3／0.3、未正規化）、有 5 個影響的三角形、兩個材質分區的 `Pair`、一個帶貼圖名的材質、兩個片段，場景寫在腳本開頭）。貼圖指在 FBX 旁的 `textures/paint.png`（檔案本身不寫）；腳本從中性的 `/tmp/gyo_model_contract/` 匯出再複製進來，FBX 裡的絕對路徑才不帶本機的使用者名稱。Blender 對骨架的每根骨頭都輸出 cluster，所以長方柱的 skin 有 5 個 joint；每個 FBX 網格有自己的 skin deformer，所以三個網格各一副 skin。PvP 的 4 個 FBX 在本機從 master 取出載過一次（dev_log），**不進 Engine 的測試**：Engine 不讀產品的資產（AGENTS §1-8）。
 
 ## 4. 骨骼動畫第 1 層（`Animation.hpp`、`Retarget.hpp`、`Mask.hpp`）

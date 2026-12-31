@@ -2,12 +2,16 @@
 // them; what is drawn is read from the render World's commands.
 #include "EditorWindow.hpp"
 
+#include "SoundsExample.hpp"
 #include "TownMap.hpp"
 
 #include "AssertTestSupport.hpp"
+#include "audio_preview/PreviewPlayer.hpp"
 #include "editor/foundation/gui/Handles.hpp"
 #include "editor/foundation/gui/Icons.hpp"
 #include "editor/foundation/gui/Look.hpp"
+#include "engine/audio/AudioFormat.hpp"
+#include "engine/audio/Mixer.hpp"
 #include "engine/camera/Camera.hpp"
 #include "engine/input/Input.hpp"
 #include "engine/input/InputModule.hpp"
@@ -16,6 +20,7 @@
 #include "engine/render/RenderCommands.hpp"
 #include "engine/render/RenderTargets.hpp"
 #include "engine/render_world/RenderWorldModule.hpp"
+#include "engine/time/MonotonicClock.hpp"
 #include "plugins/imgui/ImguiFrame.hpp"
 #include "plugins/world_imgui/WorldImguiPlugin.hpp"
 
@@ -39,6 +44,7 @@ namespace fs = std::filesystem;
 
 namespace {
 
+namespace Audio = GYO::Engine::Audio;
 namespace C = GYO::Engine::Camera;
 namespace Gui = editor::gui;
 namespace I = GYO::Engine::Input;
@@ -52,7 +58,7 @@ using I::ButtonState;
 using I::KeyCode;
 using I::MouseButton;
 
-using Event = std::variant<I::CursorMoved, I::MouseButtonInput, I::MouseWheel, I::KeyboardInput, I::TextCommitted>;
+using Event = std::variant<I::CursorMoved, I::MouseButtonInput, I::MouseWheel, I::KeyboardInput, I::TextCommitted, W::WindowCloseRequested>;
 
 std::vector<Event> eventsToSend;
 std::size_t piecesDrawn = 0; // in the last frame, into the map's picture
@@ -89,13 +95,14 @@ ImGuiID IdOf(const Widget& widget) {
 
 K::SystemResult SendEvents(K::MessageWriter<I::CursorMoved> moved, K::MessageWriter<I::MouseButtonInput> button,
                            K::MessageWriter<I::MouseWheel> wheel, K::MessageWriter<I::KeyboardInput> key,
-                           K::MessageWriter<I::TextCommitted> text) {
+                           K::MessageWriter<I::TextCommitted> text, K::MessageWriter<W::WindowCloseRequested> close) {
     for (const Event& event : std::exchange(eventsToSend, {})) {
         if (const auto* a = std::get_if<I::CursorMoved>(&event)) moved.Send(*a);
         if (const auto* b = std::get_if<I::MouseButtonInput>(&event)) button.Send(*b);
         if (const auto* c = std::get_if<I::MouseWheel>(&event)) wheel.Send(*c);
         if (const auto* d = std::get_if<I::KeyboardInput>(&event)) key.Send(*d);
         if (const auto* e = std::get_if<I::TextCommitted>(&event)) text.Send(*e);
+        if (const auto* f = std::get_if<W::WindowCloseRequested>(&event)) close.Send(*f);
     }
     return {};
 }
@@ -155,8 +162,15 @@ K::SystemOptions At(std::string name, const std::string_view stage, std::vector<
     return options;
 }
 
-std::unique_ptr<O::Product> Build(const app::EditorPaths& paths) {
+// hasMixer: one to play on, which nothing takes the sound from but the test.
+std::unique_ptr<O::Product> Build(const app::EditorPaths& paths, const bool hasMixer) {
     O::ProductDescription description = app::DescribeEditor(paths, false);
+    if (hasMixer) {
+        description.configure = [configure = description.configure](O::ProductSetup& setup) {
+            setup.Buffer().Create<Audio::Mixer>(Need(Audio::Mixer::Create(audio_preview::PreviewMixerConfig())));
+            configure(setup);
+        };
+    }
     REQUIRE(description.worlds.size() == 2);
     // imgui.ini beside the rest of what a test keeps, and not the user's own.
     GYO::Plugins::WorldImgui::WorldImguiOptions imgui;
@@ -180,7 +194,7 @@ std::unique_ptr<O::Product> Build(const app::EditorPaths& paths) {
 // An open window, and one who uses it.
 class User final {
 public:
-    explicit User(const fs::path& root, const std::string& game = {}) : product_(Build({Utf8(root / "user"), game})) {}
+    explicit User(const fs::path& root, const std::string& game = {}, const bool hasMixer = false) : product_(Build({Utf8(root / "user"), game}, hasMixer)) {}
 
     void Frames(const int count) {
         const GYO::Test::ScopedAssertionHandler scope;
@@ -202,6 +216,12 @@ public:
         }
     }
 
+    // The loudest of the next 0.1 s that would come out of the device.
+    int Hear() {
+        std::vector<std::int16_t> out(std::size_t{4800} * Audio::kChannels);
+        product_->Buffer().Find<Audio::Mixer>()->Render(GYO::Engine::Base::Span<std::int16_t>(out.data(), out.size()), GYO::Engine::Time::Now());
+        return *std::ranges::max_element(out);
+    }
     K::World& World() { return product_->World("Document").GetWorld(); }
     app::EditorWindow& Window() { return *World().ResourceMut<app::EditorState>()->window; }
     level::gui::LevelWindow& Map() {
@@ -314,6 +334,9 @@ public:
         Frames(3);
     }
     void Type(std::string text) { Send(I::TextCommitted{std::move(text)}); }
+    void CloseWindow() { Send(W::WindowCloseRequested{W::CloseSource::Window, {}}); }
+    // As one who closes the console the editor was started from.
+    void EndProcess() { Send(W::WindowCloseRequested{W::CloseSource::Shutdown, {}}); }
 
 private:
     // A little more than the widget, as ImGui frames one that is asked for; all of its part where it frames none.
@@ -435,7 +458,7 @@ std::string Data(User& user, const std::uint64_t id) {
 
 // Where the game's stand-in finds what it is to do (InspectProbe.cpp).
 fs::path GivenOf(const fs::path& root) {
-    return Workspace(Utf8(root / "user"), "object_fps_pvp", Need(OpenProject(ProjectFolder(root))).folder).Folder();
+    return Workspace(Utf8(root / "user"), "object_fps_pvp", Need(OpenProject(ProjectFolder(root))).folder, Utf8(ContentFolder(root))).Folder();
 }
 
 // The game's program answers every question with these problems.
@@ -450,6 +473,12 @@ void BuildGame(const fs::path& root, const std::string& problems = "[]") {
 }
 
 bool Says(const std::string_view text) { return said.find(text) != std::string::npos; }
+// What is said from the one to the next other after it.
+std::string_view SaidFrom(const std::string_view from, const std::string_view to) {
+    const std::size_t at = said.find(from);
+    REQUIRE(at != std::string::npos);
+    return std::string_view(said).substr(at, said.find(to, at) - at);
+}
 int HowOften(const std::string_view text) {
     int count = 0;
     for (std::size_t at = said.find(text); at != std::string::npos; at = said.find(text, at + text.size())) ++count;
@@ -1438,7 +1467,7 @@ TEST_CASE("in both languages the words have their room in a narrow window as in 
     {"id": 201, "set": "pickups", "data": {"at": [10.0, 1.0, 9.0], "yaw": 0.0, "content": {}, "respawn": {"seconds": 30}}},
     )");
     WriteFile(ContentFolder(root) / kPath, scene);
-    const Workspace workspace(Utf8(root / "user"), "object_fps_pvp", ProjectFolder(root));
+    const Workspace workspace(Utf8(root / "user"), "object_fps_pvp", ProjectFolder(root), Utf8(ContentFolder(root)));
     REQUIRE(workspace.Keep(KeptKind::Backup, Workspace::OneMoreOf(kPath), {scene + "\n", VersionOf(scene)}).has_value()); // it is asked about
     User user(root, ProjectFolder(root));
     user.Settle();
@@ -2125,6 +2154,730 @@ TEST_CASE("several are chosen with Shift, in the list or by a frame, and are mov
     CHECK(lookedAtFrom() == doctest::Approx(distance));
 }
 
+namespace {
+
+// Doors on the ground before the wall, seen from above with a chest and a target; each with what is written of it here.
+fs::path MakeDoors(const std::string& name, const std::map<int, std::string>& links = {}) {
+    const auto root = MakeTown(name);
+    std::string objects;
+    const auto add = [&](const int id, const std::string& kind, const std::string& data) {
+        const auto more = links.find(id);
+        objects += (objects.empty() ? "" : ",\n") + (R"({"id": )" + std::to_string(id)) + R"(, "set": ")" + kind + R"(", "data": {)" + data + "}" +
+                   (more != links.end() ? ", " + more->second : "") + "}";
+    };
+    const auto door = [&](const int id, const std::string& at) {
+        add(id, "doors", R"("hinge": )" + at + R"(, "yaw": 0.0, "width": 1.0, "height": 2.1, "thickness": 0.1, "swing": 1.5, "open": false, "color": [0.4, 0.3, 0.2])");
+    };
+    door(1, "[1.0, 1.0, 3.0]");
+    door(2, "[4.0, 1.0, 3.0]");
+    door(3, "[1.0, 1.0, 9.0]");
+    door(4, "[4.0, 1.0, 9.0]");
+    add(101, "targets", R"("at": [0.5, 1, 6], "yaw": 0, "size": [0.6, 1.8, 0.3], "health": 150, "reset_seconds": 3, "overhead": "always", "color": [0.8, 0.2, 0.2])");
+    add(803, "chests", R"("at": [3.0, 1, 6], "yaw": 0, "size": [1, 0.6, 0.6], "color": [0.45, 0.32, 0.18], "slots": 6, "table": "rare")");
+    WriteFile(ContentFolder(root) / kPath, R"({"version": 1, "id": "town", "objects": [)" + objects + "]}");
+    return root;
+}
+
+constexpr Math::Vec3 kOnDoor1{1.5F, 1.8F, 2.95F};
+constexpr Math::Vec3 kOnDoor2{4.5F, 1.8F, 2.95F};
+constexpr Math::Vec3 kOnDoor3{1.5F, 1.8F, 8.95F};
+constexpr Math::Vec3 kOnDoor4{4.5F, 1.8F, 8.95F};
+constexpr Math::Vec3 kOnTarget{0.5F, 2, 5.85F};
+constexpr Math::Vec3 kOnChest{3, 1.6F, 5.9F};
+
+// Not in what is around the map's picture, where the same colors are.
+std::vector<ImVec2> InPicture(const ImU32 color) {
+    auto all = Drawn(color);
+    const ImRect view = PartOf({"view"}).Rect();
+    std::erase_if(all, [&](const ImVec2 one) { return !view.Contains(one); });
+    return all;
+}
+
+// It is all that is blue there while the chosen thing is in no state of another's.
+ImVec2 DotOf() {
+    const auto corners = InPicture(Gui::color::kBlue);
+    REQUIRE_FALSE(corners.empty());
+    ImRect around(corners.front(), corners.front());
+    for (const ImVec2 corner : corners) around.Add(corner);
+    return around.GetCenter();
+}
+
+void MoveAt(User& user, const ImVec2 point) { user.MoveBy(point.x - user.Mouse().x, point.y - user.Mouse().y); }
+
+void PullFrom(User& user, const ImVec2 dot, const Math::Vec3 to) {
+    MoveAt(user, dot);
+    user.Press(MouseButton::Left);
+    user.MoveBy(20, 10);
+    user.MoveTo(to);
+}
+
+void Pull(User& user, const ImVec2 dot, const Math::Vec3 to) {
+    PullFrom(user, dot, to);
+    user.Release(MouseButton::Left);
+    user.Frames(2);
+}
+
+void PressAsked(User& user, const std::string& what) {
+    REQUIRE(context->OpenPopupStack.Size == 1);
+    user.Activate({context->OpenPopupStack[0].Window->Name, what});
+}
+
+std::string SceneText(User& user) { return Need(user.Map().Document().Written()).text; }
+
+std::vector<std::string> LinksIn(User& user) {
+    std::vector<std::string> all;
+    for (const level::Link& link : level::LinksOf(user.Map().Document().Objects())) {
+        all.push_back(std::to_string(link.from) + " " + link.At() + ">" + std::to_string(link.to) + (link.act ? " " + link.act->action : ""));
+    }
+    return all;
+}
+using Links = std::vector<std::string>;
+
+// On the line, away from what is in its middle and at its ends.
+ImVec2 OnLine(const ImU32 color, const Math::Vec3 beside, User& user) {
+    user.MoveTo(beside);
+    const ImVec2 at = user.Mouse();
+    const auto line = InPicture(color);
+    REQUIRE_FALSE(line.empty());
+    return *std::ranges::min_element(line, {}, [&](const ImVec2 one) { return std::hypot(one.x - at.x, one.y - at.y); });
+}
+
+} // namespace
+
+TEST_CASE("a link is pulled from the dot of what is chosen to one that is lit, and is what the command line makes") {
+    const auto root = MakeDoors("window-link");
+    User user(root, ProjectFolder(root));
+    user.Settle();
+    LookDown(user);
+    const std::string before = SceneText(user);
+    CHECK(InPicture(Gui::color::kBlue).empty());
+    user.Map().Choose({1, 2});
+    user.Settle();
+    CHECK(InPicture(Gui::color::kBlue).empty());
+    user.Map().Choose({101}); // nothing happens to a target
+    user.Settle();
+    CHECK(InPicture(Gui::color::kBlue).empty());
+    user.Map().Choose({1});
+    user.Settle();
+    const ImVec2 dot = DotOf();
+
+    // What it can be connected to is lit, and nothing else: whose is each blue corner?
+    std::vector<ImVec2> middles;
+    for (const Math::Vec3 at : {kOnDoor1, kOnDoor2, kOnDoor3, kOnDoor4, kOnChest, kOnTarget}) {
+        user.MoveTo(at);
+        middles.push_back(user.Mouse());
+    }
+    std::vector<int> lit(middles.size());
+    PullFrom(user, dot, {3, 1, 3});
+    for (const ImVec2 corner : InPicture(Gui::color::kBlue)) {
+        const auto nearest = std::ranges::min_element(middles, {}, [&](const ImVec2 one) { return std::hypot(one.x - corner.x, one.y - corner.y); });
+        ++lit[static_cast<std::size_t>(nearest - middles.begin())];
+    }
+    for (std::size_t i = 1; i < lit.size(); ++i) {
+        CAPTURE(i);
+        CHECK((lit[i] > 0) == (i != 5));
+    }
+    user.Release(MouseButton::Left);
+
+    PullFrom(user, dot, kOnDoor2);
+    CHECK(Says("扉 2　離すとつなぎます"));
+    CHECK(Says("光っている物につなぐ"));
+    // Escape, and where there is nothing: nothing is asked.
+    user.Tap(KeyCode::Escape);
+    CHECK_FALSE(Says("離すとつなぎます"));
+    user.Release(MouseButton::Left);
+    CHECK(context->OpenPopupStack.Size == 0);
+    Pull(user, dot, {3, 1, 12});
+    CHECK(context->OpenPopupStack.Size == 0);
+    // On one that can do nothing, why.
+    PullFrom(user, dot, kOnTarget);
+    CHECK_FALSE(Says("離すとつなぎます"));
+    user.Release(MouseButton::Left);
+    CHECK(context->OpenPopupStack.Size == 0);
+    CHECK(Says("的 101 にできる動作はありません"));
+    // Asked and given up.
+    for (const bool isKey : {true, false}) {
+        Pull(user, dot, kOnDoor2);
+        CHECK(Says("扉 1 と 扉 2"));
+        if (isKey) user.Tap(KeyCode::Escape);
+        else PressAsked(user, "###cancel");
+        CHECK(context->OpenPopupStack.Size == 0);
+    }
+    CHECK(SceneText(user) == before);
+    CHECK_FALSE(user.Map().CanUndo());
+    CHECK(user.Map().Chosen() == Ids{1});
+
+    Pull(user, dot, kOnDoor2);
+    PressAsked(user, "###connect");
+    CHECK(LinksIn(user) == Links{"1 state>2"});
+    const Workspace other(Utf8(root / "other"), "object_fps_pvp", ProjectFolder(root), Utf8(ContentFolder(root)));
+    auto level = Need(level::Level::Open(user.Map().Document().Shared(), other, "town", user.Map().Document().Walls()));
+    static_cast<void>(Need(level.Connect(1, 2, {})));
+    CHECK(SceneText(user) == Need(level.Written()).text);
+    CHECK(user.Map().Chosen() == Ids{1});
+    user.Command(KeyCode::Z);
+    CHECK(SceneText(user) == before);
+
+    // As an act, the event and the action chosen.
+    Pull(user, dot, kOnDoor2);
+    PressAsked(user, "###act");
+    PressAsked(user, "##event");
+    REQUIRE(context->OpenPopupStack.Size == 2);
+    user.Activate({context->OpenPopupStack[1].Window->Name, "###opened"});
+    PressAsked(user, "##action");
+    REQUIRE(context->OpenPopupStack.Size == 2);
+    user.Activate({context->OpenPopupStack[1].Window->Name, "###close"});
+    PressAsked(user, "###connect");
+    CHECK(LinksIn(user) == Links{"1 on.opened[0]>2 close"});
+    CHECK(Says("開いた → 閉める"));
+    // Nothing is undone under a held one, by whatever asks for it: the keys do not while the button is down.
+    PullFrom(user, DotOf(), {3, 1, 12});
+    user.Map().Undo();
+    CHECK(LinksIn(user) == Links{"1 on.opened[0]>2 close"});
+    user.Tap(KeyCode::Escape);
+    user.Release(MouseButton::Left);
+    // Where it is cut away there is no dot.
+    static_cast<void>(DotOf());
+    user.Map().CutAt(0.4F);
+    user.Settle();
+    CHECK(InPicture(Gui::color::kBlue).empty());
+}
+
+TEST_CASE("an arrow is taken where a line goes over it") {
+    const auto root = MakeDoors("window-link-under-arrow", {{803, R"("on": {"used": [{"target": 1, "action": "open"}]})"}});
+    User user(root, ProjectFolder(root));
+    user.Settle();
+    LookDown(user);
+    user.Map().Choose({803});
+    user.Settle();
+    MoveAt(user, OnLine(Gui::color::kGreen, {3, 2.6F, 6}, user)); // it begins over a low thing's name, where the arrow up is
+    user.Press(MouseButton::Left);
+    user.MoveBy(0, -60);
+    user.Release(MouseButton::Left);
+    CHECK(PlaceOf(user, 803).at[1] > 1);
+    CHECK(user.Map().Chosen() == Ids{803});
+}
+
+TEST_CASE("before it is made one is told what else a link does: whom it joins, what it takes away") {
+    const auto root = MakeDoors("window-link-asks", {{2, R"("state": {"of": 4})"}, {3, R"("state": {"of": 4}, "on": {"opened": [{"target": 1, "action": "open"}]})"}});
+    User user(root, ProjectFolder(root));
+    user.Settle();
+    LookDown(user);
+    user.Map().Choose({1});
+    user.Settle();
+    const ImVec2 dot = DotOf();
+    Pull(user, dot, kOnDoor2);
+    CHECK(Says("扉 4 の組に加わります"));
+    CHECK(Says("いらなくなるつなぎ 1 本を外します"));
+    PressAsked(user, "###act");
+    CHECK_FALSE(Says("の組に加わります"));
+    PressAsked(user, "###same");
+    CHECK(Says("扉 4 の組に加わります"));
+    PressAsked(user, "###connect");
+    CHECK(LinksIn(user) == Links{"1 state>4", "2 state>4", "3 state>4"});
+    user.Map().Choose({803});
+    user.Settle();
+    Pull(user, DotOf(), kOnDoor1);
+    CHECK_FALSE(Says("ずっと同じ状態にする"));
+    PressAsked(user, "###connect");
+    CHECK(LinksIn(user) == Links{"1 state>4", "2 state>4", "3 state>4", "803 on.used[0]>803 search", "803 on.used[1]>1 toggle"});
+}
+
+TEST_CASE("a click on a link chooses it: it is changed, its end goes to another, and Delete takes it alone") {
+    const auto root = MakeDoors("window-link-edit", {{1, R"("on": {"opened": [{"target": 2, "action": "close"}]})"}});
+    User user(root, ProjectFolder(root));
+    user.Settle();
+    LookDown(user);
+    CHECK_FALSE(Says("{ 開いた → 閉める }")); // of what is chosen alone
+    const auto chooseIt = [&] {
+        user.Map().Choose({2}); // seen from either end
+        user.Settle();
+        CHECK(Says("{ 開いた → 閉める }"));
+        MoveAt(user, OnLine(Gui::color::kGreen, kOnDoor1, user));
+        user.Click();
+        user.Settle();
+    };
+    chooseIt();
+    REQUIRE(user.Map().ChosenLink().has_value());
+    CHECK(user.Map().ChosenLink()->to == 2);
+    CHECK(user.Map().Chosen().empty());
+    CHECK(Says("扉 1 → 扉 2"));
+    user.Activate({"properties", "##action"});
+    REQUIRE(context->OpenPopupStack.Size == 1);
+    user.Activate({context->OpenPopupStack[0].Window->Name, "###open"});
+    CHECK(LinksIn(user) == Links{"1 on.opened[0]>2 open"});
+    CHECK(user.Map().ChosenLink().has_value());
+    user.Activate({"properties", "###same"});
+    CHECK(LinksIn(user) == Links{"1 state>2"});
+    CHECK(user.Map().ChosenLink()->At() == "state");
+    user.Command(KeyCode::Z);
+    user.Command(KeyCode::Z);
+    CHECK(LinksIn(user) == Links{"1 on.opened[0]>2 close"});
+
+    // The white ends of a chosen one: the one it goes to is at the right.
+    const auto takeEnd = [&](const bool atRight, const Math::Vec3 to) {
+        const auto ends = InPicture(Gui::color::kChosen);
+        REQUIRE_FALSE(ends.empty());
+        const auto [left, right] = std::ranges::minmax_element(ends, {}, [](const ImVec2 one) { return one.x; });
+        MoveAt(user, atRight ? ImVec2{right->x - 6, right->y} : ImVec2{left->x + 6, left->y});
+        user.Press(MouseButton::Left);
+        user.MoveBy(20, 10);
+        user.MoveTo(to);
+    };
+    chooseIt();
+    takeEnd(true, kOnDoor4);
+    CHECK(Says("扉 4　離すとつなぎます"));
+    user.Release(MouseButton::Left);
+    user.Settle();
+    CHECK(LinksIn(user) == Links{"1 on.opened[0]>4 close"}); // the same way: nothing is asked
+    CHECK(user.Map().ChosenLink()->to == 4);
+    // Not undone under the hand, and given up it is where it was.
+    takeEnd(true, kOnDoor2);
+    user.Command(KeyCode::Z);
+    CHECK(Says("離すとつなぎます"));
+    user.Tap(KeyCode::Escape);
+    user.Release(MouseButton::Left);
+    CHECK(LinksIn(user) == Links{"1 on.opened[0]>4 close"});
+    // The other end.
+    takeEnd(false, kOnDoor3);
+    user.Release(MouseButton::Left);
+    user.Settle();
+    CHECK(LinksIn(user) == Links{"3 on.opened[0]>4 close"});
+    CHECK(user.Map().ChosenLink()->from == 3);
+    user.Command(KeyCode::Z);
+    REQUIRE(LinksIn(user) == Links{"1 on.opened[0]>4 close"});
+    user.Map().ChooseLink(level::LinksOf(user.Map().Document().Objects()).front());
+    user.Tap(KeyCode::Delete);
+    CHECK(LinksIn(user).empty());
+    CHECK(user.Map().Document().Objects().objects.size() == 6);
+    user.Command(KeyCode::Z);
+    CHECK(LinksIn(user) == Links{"1 on.opened[0]>4 close"});
+}
+
+TEST_CASE("a link that is changed is asked about when others change with it, and is still the chosen one") {
+    const auto root = MakeDoors("window-link-changes", {{1, R"("state": {"of": 4})"}, {2, R"("on": {"opened": [{"target": 3, "action": "open"}]})"},
+                                                        {3, R"("on": {"closed": [{"target": 2, "action": "close"}]})"}, {4, R"("on": {"opened": [{"target": 2, "action": "open"}]})"}});
+    User user(root, ProjectFolder(root));
+    user.Settle();
+    const auto choose = [&](const std::uint64_t from, const std::string& at) {
+        const auto links = level::LinksOf(user.Map().Document().Objects());
+        const auto link = std::ranges::find_if(links, [&](const level::Link& one) { return one.from == from && one.At() == at; });
+        REQUIRE(link != links.end());
+        user.Map().ChooseLink(*link);
+        user.Settle();
+    };
+    const Links were = LinksIn(user);
+    choose(2, "on.opened[0]");
+    user.Activate({"properties", "###same"});
+    user.Frames(2);
+    CHECK(Says("いらなくなるつなぎ 1 本を外します"));
+    PressAsked(user, "###cancel");
+    CHECK(LinksIn(user) == were);
+    user.Activate({"properties", "###same"});
+    user.Frames(2);
+    PressAsked(user, "###connect");
+    CHECK(LinksIn(user) == Links{"1 state>4", "2 state>3", "4 on.opened[0]>2 open"});
+    CHECK(user.Map().ChosenLink()->from == 2);
+    user.Command(KeyCode::Z);
+    REQUIRE(LinksIn(user) == were);
+    // Not that of another in the group it joins.
+    choose(4, "on.opened[0]");
+    user.Activate({"properties", "###same"});
+    CHECK(context->OpenPopupStack.Size == 0);
+    CHECK(LinksIn(user) == Links{"1 state>4", "2 state>4", "2 on.opened[0]>3 open", "3 on.closed[0]>2 close"});
+    CHECK(user.Map().ChosenLink()->from == 2);
+}
+
+TEST_CASE("a file changed outside while the mouse is down on a link leaves nothing of that link in the hand") {
+    const auto root = MakeDoors("window-link-outside", {{1, R"("on": {"opened": [{"target": 2, "action": "close"}]})"}});
+    User user(root, ProjectFolder(root));
+    user.Settle();
+    LookDown(user);
+    user.Map().Choose({1});
+    user.Settle();
+    MoveAt(user, OnLine(Gui::color::kGreen, kOnDoor1, user));
+    user.Press(MouseButton::Left);
+    WriteFile(ContentFolder(root) / kPath, ReadFile(ContentFolder(MakeDoors("window-link-outside-new")) / kPath));
+    user.Until([&] { return LinksIn(user).empty(); });
+    user.Release(MouseButton::Left);
+    user.Settle();
+    CHECK_FALSE(user.Map().ChosenLink().has_value());
+}
+
+TEST_CASE("the links of what is chosen are shown, of a group all; each of several between two can be clicked") {
+    const std::string both = R"("on": {"opened": [{"target": 4, "action": "open"}], "closed": [{"target": 4, "action": "close"}]})";
+    const auto root = MakeDoors("window-links-shown", {{1, R"("state": {"of": 2})"}, {3, R"("state": {"of": 2}, )" + both}});
+    User user(root, ProjectFolder(root));
+    user.Settle();
+    LookDown(user);
+    const auto lines = [&](const Ids& chosen) {
+        user.Map().Choose(chosen);
+        user.Settle();
+        return InPicture(Gui::color::kBlue).size();
+    };
+    CHECK(lines({}) == 0);
+    CHECK(lines({803, 101}) == 0);
+    const std::size_t whole = lines({2});
+    CHECK(lines({1}) == whole); // from one that is not in the middle too
+    CHECK_FALSE(Says("{ 開いた → 開ける }"));
+    lines({4});
+    CHECK(Says("{ 開いた → 開ける }"));
+    CHECK(Says("{ 閉まった → 閉める }"));
+    // Each has its height; from the middle of the upper one down there is the other.
+    std::vector<std::string> found;
+    user.MoveTo((kOnDoor3 + kOnDoor4) * 0.5F);
+    const ImVec2 foot = user.Mouse();
+    for (float up = 0; up < 260; up += 4) {
+        lines({4});
+        MoveAt(user, {foot.x + 30, foot.y - up});
+        user.Click();
+        if (const auto& link = user.Map().ChosenLink(); link && std::ranges::find(found, link->At()) == found.end()) found.push_back(link->At());
+    }
+    CHECK(found == std::vector<std::string>{"on.opened[0]", "on.closed[0]"});
+}
+
+TEST_CASE("the properties list the links of a thing, lead to the other one and take a link out") {
+    const auto root = MakeDoors("window-links-listed", {{1, R"("state": {"of": 2}, "on": {"opened": [{"target": 1, "action": "close"}, {"target": 803, "action": "search"}], "used": []})"},
+                                                        {3, R"("state": {"of": 2})"}, {4, R"("on": {"closed": [{"target": 1, "action": "open"}, {"target": 99, "action": "open"}]})"}});
+    User user(root, ProjectFolder(root));
+    user.Settle();
+    user.Map().Choose({1});
+    user.Settle();
+    for (const char* const line : {"開いた → 自分を閉める", "開いた → 宝箱 803：調べる", "使われた → なし", "扉 4：閉まった → 開ける"}) {
+        CAPTURE(line);
+        CHECK(Says(line));
+    }
+    CHECK_FALSE(Says("扉 1：開いた → 閉める")); // its own is not among those to it
+    CHECK(SaidFrom("同じ状態の物", "この物から").find("なし") == std::string_view::npos);
+    user.Activate({"properties", "###show 3state"});
+    CHECK(user.Map().Chosen() == Ids{3});
+    // The one that all follow leaves nobody: the chosen one leaves it.
+    user.Settle();
+    user.Activate({"properties", "###remove 3state"});
+    CHECK(LinksIn(user).size() == 5);
+    user.Map().Choose({1});
+    user.Settle();
+    user.Activate({"properties", "###remove 1on.opened[0]"});
+    CHECK(LinksIn(user) == Links{"1 state>2", "1 on.opened[0]>803 search", "4 on.closed[0]>1 open", "4 on.closed[1]>99 open"});
+    user.Map().Choose({4});
+    user.Settle();
+    CHECK(Says("相手がありません（番号 99）"));
+    CHECK(Says("{ ? }"));
+    user.Activate({"properties", "###remove 4on.closed[1]"});
+    CHECK_FALSE(Says("{ ? }"));
+}
+
+TEST_CASE("a link that is written where the game takes none is shown all the same, and can be taken out") {
+    const auto root = MakeDoors("window-links-odd", {{1, R"("state": {"of": 2})"}, {2, R"("state": {"of": 803}, "on": {"opened": [{"target": 101, "action": "open"}]})"}, {4, R"("on": 5)"}, {101, R"("state": {"of": 1}, "on": {"hit": [{"target": 1, "action": "open"}]})"}});
+    User user(root, ProjectFolder(root));
+    user.Settle();
+    const auto choose = [&](const Ids& ids) {
+        user.Map().Choose(ids);
+        user.Settle();
+    };
+    choose({2});
+    CHECK(Says("このつなぎは働きません（相手：宝箱 803）"));
+    // The other follows it, though its own is broken: it is the other that leaves.
+    choose({1});
+    user.Activate({"properties", "###remove 1state"});
+    CHECK(LinksIn(user) == Links{"2 state>803", "2 on.opened[0]>101 open", "101 state>1", "101 on.hit[0]>1 open"});
+    choose({4});
+    CHECK(Says("つなぎの書き方が読めないので、つなげません"));
+    choose({803});
+    CHECK(Says("扉 2：ずっと同じ状態にする"));
+    CHECK_FALSE(Says("同じ状態の物"));
+    choose({101});
+    CHECK(Says("扉 2：開いた → "));
+    CHECK_FALSE(Says("＋ 追加")); // nothing happens to it
+    CHECK(Says("このつなぎは働きません（相手：扉 1）"));
+    CHECK(Says("hit → 扉 1：開ける"));
+    user.Activate({"properties", "###remove 101on.hit[0]"});
+    user.Settle();
+    user.Activate({"properties", "###remove 101state"});
+    CHECK(LinksIn(user) == Links{"2 state>803", "2 on.opened[0]>101 open"});
+}
+
+TEST_CASE("a problem of a link leads to the link, one of an event to the links of the thing") {
+    const auto root = MakeDoors("window-links-wrong", {{1, R"("state": {"of": 2}, "on": {"opened": [{"target": 803, "action": "search"}]})"}, {4, R"("on": {"closed": [{"target": 99, "action": "open"}]})"}});
+    const auto problem = [](const std::string& id, const std::string& member) {
+        return R"({"path": "scenes/town.json", "object": )" + id + R"(, "member": ")" + member + R"(", "detail": "x", "message": {"ja": "wrong )" + member + R"(", "en": "e"}})";
+    };
+    BuildGame(root, "[" + problem("1", "on.opened[0].action") + ", " + problem("1", "state.of") + ", " + problem("4", "on.closed[0].target") + ", " + problem("1", "on.used") + "]");
+    User user(root, ProjectFolder(root));
+    user.Settle();
+    user.Until([&] { return !user.Map().Wrong().empty(); });
+    REQUIRE(user.Map().Wrong().size() == 4);
+    user.Activate({"bar", "###problems"});
+    CHECK(Says("つなぎ：開いた → 宝箱 803"));
+    CHECK(Says("つなぎ：扉 2"));
+    for (std::size_t i = 0; i < 4; ++i) {
+        const std::string member = user.Map().Wrong()[i].member;
+        CAPTURE(member);
+        user.Map().Choose({});
+        user.Activate({"problems", "###" + std::to_string(i)});
+        user.Settle();
+        CHECK(HowOften("wrong " + member) == 2); // in the list and with the link
+        if (member == "on.used") {
+            CHECK(user.Map().Chosen() == Ids{1});
+            CHECK_FALSE(user.Map().ChosenLink().has_value());
+        } else {
+            REQUIRE(user.Map().ChosenLink().has_value());
+            CHECK(member.starts_with(user.Map().ChosenLink()->At() + "."));
+        }
+        if (member == "on.closed[0].target") CHECK(HowOften("相手がありません（番号 99）") == 3); // in the list, and twice where it is shown
+    }
+}
+
+TEST_CASE("things copied together are connected as the originals are, in the step that copies them") {
+    const auto root = MakeDoors("window-links-copied", {{1, R"("state": {"of": 2}, "on": {"opened": [{"target": 1, "action": "close"}, {"target": 803, "action": "search"}]})"}, {3, R"("state": {"of": 2})"}});
+    User user(root, ProjectFolder(root));
+    user.Settle();
+    LookDown(user);
+    const std::string before = SceneText(user);
+    const Links were = LinksIn(user);
+    user.Map().Choose({1, 2});
+    user.Key(KeyCode::ShiftLeft, ButtonState::Pressed);
+    user.MoveTo(kOnDoor1);
+    user.Press(MouseButton::Left);
+    user.MoveTo(kOnDoor1 + Math::Vec3{0, 0, 2});
+    user.MoveTo(kOnDoor1 + Math::Vec3{0, 0, 3.5F});
+    user.Release(MouseButton::Left);
+    user.Key(KeyCode::ShiftLeft, ButtonState::Released);
+    const Ids made = user.Map().Chosen();
+    REQUIRE(made.size() == 2);
+    REQUIRE(made != Ids{1, 2});
+    const std::string one = std::to_string(made[0]);
+    Links now = were;
+    now.push_back(one + " state>" + std::to_string(made[1]));
+    now.push_back(one + " on.opened[0]>" + one + " close");
+    CHECK(LinksIn(user) == now);
+    user.Command(KeyCode::Z);
+    CHECK(SceneText(user) == before);
+}
+
+TEST_CASE("what is taken out says how many links went with it, each once") {
+    const auto root = MakeDoors("window-links-went", {{1, R"("state": {"of": 2}, "on": {"opened": [{"target": 1, "action": "close"}, {"target": 4, "action": "open"}]})"}, {3, R"("state": {"of": 2})"},
+                                                      {803, R"("on": {"used": [{"target": 2, "action": "open"}]})"}});
+    User user(root, ProjectFolder(root));
+    user.Settle();
+    const std::string before = SceneText(user);
+    user.Map().Choose({2});
+    user.Tap(KeyCode::Delete);
+    CHECK(Says("扉 2 と、つなぎ 3 本を削除しました"));
+    CHECK(Says("宝箱 803：使うと、もとの動作（調べる）に戻ります"));
+    CHECK(LinksIn(user) == Links{"1 on.opened[0]>1 close", "1 on.opened[1]>4 open"});
+    user.Command(KeyCode::Z);
+    CHECK_FALSE(Says("削除しました"));
+    CHECK(SceneText(user) == before);
+    // Both ends of two of them; what is gone itself does nothing again.
+    user.Map().Choose({1, 2, 803});
+    user.Tap(KeyCode::Delete);
+    CHECK(Says("3 個と、つなぎ 4 本を削除しました"));
+    CHECK_FALSE(Says("もとの動作"));
+    user.Command(KeyCode::Z);
+    CHECK(SceneText(user) == before);
+    user.Map().Choose({101});
+    user.Tap(KeyCode::Delete);
+    CHECK_FALSE(Says("削除しました")); // it had none
+    CHECK(FindPart("notice") == nullptr);
+}
+
+TEST_CASE("a link is added from the button by the links as well: the next click is where it is let go") {
+    const auto root = MakeDoors("window-link-add");
+    User user(root, ProjectFolder(root));
+    user.Settle();
+    LookDown(user);
+    const std::string before = SceneText(user);
+    user.Map().Choose({1});
+    user.Settle();
+    Pull(user, DotOf(), kOnDoor2);
+    PressAsked(user, "###connect");
+    const std::string pulled = SceneText(user);
+    REQUIRE(pulled != before);
+    user.Command(KeyCode::Z);
+    const auto add = [&] { user.Activate({"properties", "###add"}); };
+    const auto clickAt = [&](const Math::Vec3 at) {
+        user.MoveTo(at);
+        user.Click();
+        user.Frames(2);
+    };
+
+    add();
+    user.MoveTo(kOnDoor2);
+    CHECK(Says("扉 2　クリックでつなぎます"));
+    CHECK_FALSE(Says("離すとつなぎます"));
+    CHECK(Says("光っている物につなぐ"));
+    // One can look around first.
+    const auto was = user.Map().View();
+    user.Drag(MouseButton::Right, 20, 0);
+    CHECK(user.Map().View().yaw != was.yaw);
+    user.Wheel(-1);
+    CHECK(Math::Length(user.Map().View().eye - was.eye) > 0.1F);
+    clickAt(kOnDoor2);
+    CHECK(SceneText(user) == before);
+    PressAsked(user, "###connect");
+    CHECK(SceneText(user) == pulled);
+    CHECK(user.Map().Chosen() == Ids{1});
+    user.Command(KeyCode::Z);
+    CHECK(SceneText(user) == before);
+
+    // Where there is nothing, and to what cannot be connected: it ends as one that was pulled does.
+    LookDown(user);
+    for (const bool isNothing : {true, false}) {
+        add();
+        clickAt(isNothing ? Math::Vec3{3, 1, 12} : kOnTarget);
+        CHECK(Says("的 101 にできる動作はありません") == !isNothing);
+        CHECK(user.Map().Chosen() == Ids{1});
+        clickAt(kOnDoor2);
+        CHECK(context->OpenPopupStack.Size == 0);
+        CHECK(user.Map().Chosen() == Ids{2}); // a click as any other
+        user.Map().Choose({1});
+        user.Settle();
+    }
+    // Escape lets it go and nothing else; so does choosing something.
+    add();
+    user.Tap(KeyCode::Escape);
+    CHECK(user.Map().Chosen() == Ids{1});
+    clickAt(kOnDoor2);
+    CHECK(user.Map().Chosen() == Ids{2});
+    add();
+    user.Map().Choose({4});
+    clickAt(kOnDoor1); // the third is under the ring of the fourth
+    CHECK(context->OpenPopupStack.Size == 0);
+    CHECK(user.Map().Chosen() == Ids{1});
+    CHECK(SceneText(user) == before);
+    // One can undo at once.
+    user.Map().Redo();
+    CHECK(SceneText(user) == pulled);
+    add();
+    user.Map().Undo();
+    CHECK(SceneText(user) == before);
+    CHECK_FALSE(user.Map().IsBusy());
+
+    CHECK(Says("＋ 追加"));
+    user.Map().Choose({101}); // nothing happens to a target
+    user.Settle();
+    CHECK_FALSE(Says("＋ 追加"));
+    user.Map().Choose({1, 2});
+    user.Settle();
+    CHECK_FALSE(Says("＋ 追加"));
+}
+
+TEST_CASE("how a thing starts is said where it follows another, and is written only where it is asked for") {
+    const auto root = MakeDoors("window-link-start", {{1, R"("state": {"of": 2})"}});
+    const auto change = [](const fs::path& file, const std::string& from, const std::string& to) {
+        std::string text = ReadFile(file);
+        REQUIRE(text.find(from) != std::string::npos);
+        for (std::size_t at = 0; (at = text.find(from, at)) != std::string::npos; at += to.size()) text.replace(at, from.size(), to);
+        WriteFile(file, text);
+    };
+    change(ContentFolder(root) / kPath, R"("open": false, )", "");
+    change(root / "games/object_fps_pvp/editor/description.json", R"("en": "Starts open"}, )", R"("en": "Starts open"}, "optional": true, )");
+    User user(root, ProjectFolder(root));
+    user.Settle();
+    const std::string before = SceneText(user);
+    const auto choose = [&](const Ids& ids) {
+        user.Map().Choose(ids);
+        user.Settle();
+    };
+    choose({3});
+    CHECK(Says("最初の状態"));
+    CHECK_FALSE(Says("合わせます"));
+    const int alone = HowOften("設定する"); // among them of how it starts
+    CHECK(SaidFrom("最初の状態", "設定する").find("なし") != std::string_view::npos);
+    choose({2});
+    CHECK(Says("いいえ（つないだ物もこれに合わせます）"));
+    CHECK(HowOften("設定する") == alone);
+    choose({1});
+    CHECK(Says("いいえ（扉 2 に合わせます）"));
+    CHECK(HowOften("設定する") == alone - 1);
+    CHECK(HowOften("最初から開いている") == 1);
+    choose({1, 2}); // several are as they were
+    CHECK_FALSE(Says("最初の状態"));
+    CHECK(HowOften("最初から開いている") == 1);
+    CHECK(SceneText(user) == before);
+
+    choose({2});
+    user.Activate({"properties", "2", "open", "###field.fill"});
+    CHECK_FALSE(Says("これに合わせます"));
+    const std::string given = SceneText(user);
+    user.Activate({"properties", "2", "open", "###value"});
+    const std::string opened = SceneText(user);
+    choose({1});
+    CHECK(Says("はい（扉 2 に合わせます）"));
+    CHECK(SceneText(user) == opened);
+    user.Command(KeyCode::Z);
+    CHECK(SceneText(user) == given);
+    user.Command(KeyCode::Z);
+    CHECK(SceneText(user) == before);
+}
+
+TEST_CASE("one that says how it starts shows that, also where it follows another") {
+    const auto root = MakeDoors("window-link-start-own", {{1, R"("state": {"of": 2})"}});
+    User user(root, ProjectFolder(root));
+    user.Settle();
+    user.Map().Choose({1});
+    user.Settle();
+    CHECK(Says("最初の状態"));
+    CHECK_FALSE(Says("に合わせます"));
+    user.Activate({"properties", "1", "open", "###value"});
+    CHECK(SceneText(user).find(R"("open": true)") != std::string::npos);
+}
+
+TEST_CASE("what is wrong with how a thing starts is said once, where that is") {
+    const std::string wrong = "この項目には使えない値です";
+    const auto root = MakeDoors("window-link-start-wrong");
+    std::string scene = ReadFile(ContentFolder(root) / kPath);
+    scene.replace(scene.find(R"("open": false)"), 13, R"("open": "no", "later": 7)");
+    WriteFile(ContentFolder(root) / kPath, scene);
+    User user(root, ProjectFolder(root));
+    user.Settle();
+    user.Map().Choose({1});
+    user.Settle();
+    CHECK(HowOften(wrong) == 1); // the list of what is wrong is not open
+    CHECK(said.find(wrong) > said.find("最初の状態"));
+    CHECK(HowOften("later") == 1); // what the game does not know is with the rest
+}
+
+TEST_CASE("in both languages what is said of links has its room") {
+    const auto root = MakeDoors("window-links-room", {{1, R"("state": {"of": 2}, "on": {"opened": [{"target": 1, "action": "close"}, {"target": 803, "action": "search"}]})"}, {4, R"("on": {"closed": [{"target": 1, "action": "toggle"}]})"}});
+    std::string scene = ReadFile(ContentFolder(root) / kPath);
+    const std::string first = "\"objects\": [";
+    // Low enough in the picture that the dot by its name is not under the tools at the top.
+    scene.insert(scene.find(first) + first.size(), R"({"id": 601, "set": "extracts", "data": {"at": [3, 1, 9], "yaw": 0, "size": [1.2, 2.4, 1.2], "color": [0.2, 0.8, 0.9]}}, )");
+    WriteFile(ContentFolder(root) / kPath, scene);
+    User user(root, ProjectFolder(root));
+    user.Settle();
+    LookDown(user);
+    const auto fits = [&](const std::string& part) {
+        CAPTURE(part);
+        CHECK(PartOf({part}).ScrollMax.x == 0);
+        CHECK(IsTextApart(PartOf({part})));
+    };
+    for (const Language language : {Language::Japanese, Language::English}) {
+        user.Window().Speak(language);
+        user.Map().Choose({1});
+        user.Settle();
+        fits("properties");
+        user.Map().ChooseLink(level::LinksOf(user.Map().Document().Objects()).front());
+        user.Settle();
+        fits("properties");
+        for (const std::uint64_t from : {std::uint64_t{3}, std::uint64_t{601}}) { // the second has a long name
+            for (const Math::Vec3 to : {kOnDoor1, kOnDoor4}) {
+                user.Map().Choose({from});
+                user.Settle();
+                Pull(user, DotOf(), to);
+                user.Settle();
+                REQUIRE(context->OpenPopupStack.Size == 1);
+                const ImGuiWindow& asked = *context->OpenPopupStack[0].Window;
+                fits(asked.Name);
+                CHECK(ImRect({0, 0}, context->IO.DisplaySize).Contains(asked.Rect()));
+                user.Tap(KeyCode::Escape);
+            }
+        }
+    }
+}
+
 TEST_CASE("while the mouse has hold of a thing, the keys do not take it away") {
     const auto root = MakeTown("window-hold-keys");
     User user(root, ProjectFolder(root));
@@ -2791,7 +3544,7 @@ TEST_CASE("without a build a save is a draft and says why; the draft is there th
         User user(root);
         user.Settle();
         CHECK(user.Map().Document().Objects().Find(804) == nullptr);
-        CHECK(Says("下書き（このパソコンだけ）"));
+        CHECK(Says("下書き（ゲームには未反映）"));
         CHECK(Says("下書きを開いています"));
         CHECK(ReadFile(ContentFolder(root) / kPath) == kScene);
     }
@@ -2910,7 +3663,7 @@ TEST_CASE("after a crash one is asked about the backup; a window that is closed 
     const auto root = MakeTown("window-backup");
     WriteFile(ContentFolder(root) / "maps/bare.json", R"({"id": "bare", "map": "sample.map.town", "scene": "scenes/bare.json"})");
     WriteFile(ContentFolder(root) / "scenes/bare.json", "{\"version\": 1, \"objects\": []}\n");
-    const Workspace workspace(Utf8(root / "user"), "object_fps_pvp", Need(OpenProject(ProjectFolder(root))).folder);
+    const Workspace workspace(Utf8(root / "user"), "object_fps_pvp", Need(OpenProject(ProjectFolder(root))).folder, Utf8(ContentFolder(root)));
     std::string left = kScene;
     left.replace(left.find("\"slots\": 6"), 10, "\"slots\": 7");
     const auto isThere = [&] { return !workspace.AllOf(KeptKind::Backup, kPath).empty(); };
@@ -2982,7 +3735,7 @@ TEST_CASE("after a crash one is asked about the backup; a window that is closed 
 TEST_CASE("what the game says about a version that was given up is not said about the other") {
     const auto root = MakeTown("window-late-answer");
     BuildGame(root, R"([{"path": "scenes/town.json", "object": 803, "member": "table", "detail": "why"}])");
-    const Workspace workspace(Utf8(root / "user"), "object_fps_pvp", Need(OpenProject(ProjectFolder(root))).folder);
+    const Workspace workspace(Utf8(root / "user"), "object_fps_pvp", Need(OpenProject(ProjectFolder(root))).folder, Utf8(ContentFolder(root)));
     std::string left = kScene;
     left.replace(left.find("\"slots\": 6"), 10, "\"slots\": 7");
     REQUIRE(workspace.Keep(KeptKind::Backup, Workspace::OneMoreOf(kPath), {left, VersionOf(kScene)}).has_value());
@@ -3062,7 +3815,7 @@ TEST_CASE("a save that finds another's draft asks whose to keep") {
         user.Tap(KeyCode::Delete);
         std::string theirs = kScene;
         theirs.replace(theirs.find("\"slots\": 6"), 10, "\"slots\": 7");
-        const Workspace workspace(Utf8(root / "user"), "object_fps_pvp", user.Window().Game()->folder);
+        const Workspace workspace(Utf8(root / "user"), "object_fps_pvp", user.Window().Game()->folder, Utf8(ContentFolder(root)));
         REQUIRE(workspace.Keep(KeptKind::Draft, kPath, {theirs, VersionOf(kScene)}).has_value());
         user.Command(KeyCode::S);
         CHECK(Says("別の下書きが保存されています"));
@@ -3133,7 +3886,7 @@ TEST_CASE("a file that others change is shown as it is now when nothing here wou
     CHECK(Says("保存済み"));
 
     // As the command line leaves one.
-    const Workspace workspace(Utf8(root / "user"), "object_fps_pvp", user.Window().Game()->folder);
+    const Workspace workspace(Utf8(root / "user"), "object_fps_pvp", user.Window().Game()->folder, Utf8(ContentFolder(root)));
     REQUIRE(workspace.Keep(KeptKind::Draft, kPath, {WithSlots("99"), VersionOf(WithSlots("8"))}).has_value());
     user.Until([&] { return Says("下書きを開いています"); });
     CHECK(Data(user, 803).find("\"slots\":99") != std::string::npos);
@@ -3236,7 +3989,7 @@ TEST_CASE("the game's lists and maps that others change are read again, and the 
 TEST_CASE("a build of another description is said until it is built again") {
     const auto root = MakeTown("window-stale");
     BuildGame(root);
-    const Workspace workspace(Utf8(root / "user"), "object_fps_pvp", Need(OpenProject(ProjectFolder(root))).folder);
+    const Workspace workspace(Utf8(root / "user"), "object_fps_pvp", Need(OpenProject(ProjectFolder(root))).folder, Utf8(ContentFolder(root)));
     const fs::path given = fs::path(workspace.Folder()) / "given_description.json";
     const auto bake = root / "build/target/_build/core/content/object_fps_pvp/bake.json";
     const std::string current = ReadFile(given);
@@ -3283,7 +4036,7 @@ TEST_CASE("the build that is asked is chosen in the game's menu; one that is gon
         answer(folder);
     };
     const auto chosen = [&] {
-        const auto view = ReadLastView(Workspace(Utf8(root / "user"), "object_fps_pvp", user.Window().Game()->folder));
+        const auto view = ReadLastView(Workspace(Utf8(root / "user"), "object_fps_pvp", user.Window().Game()->folder, Utf8(ContentFolder(root))));
         return view ? view->build : std::nullopt;
     };
     user.Activate({"bar", "##game"});
@@ -3826,6 +4579,19 @@ TEST_CASE("a game without kinds of data has the maps alone; one with them has bo
     CHECK(showsPicture);
 }
 
+TEST_CASE("a link that waits for a click goes when another workspace is shown, where nothing would end it") {
+    const auto root = MakeTownWithData("window-data-link");
+    User user(root, ProjectFolder(root));
+    user.Settle();
+    user.Map().Choose({801});
+    user.Settle();
+    user.Activate({"properties", "###add"});
+    CHECK(user.Map().IsBusy());
+    user.Activate({"bar", "###window.data"});
+    CHECK(user.Window().ShowsData());
+    CHECK_FALSE(user.Map().IsBusy());
+}
+
 TEST_CASE("one goes back to what was looked at and on again; a new way leaves the old one") {
     const auto root = MakeTownWithData("window-data-places");
     User user(root, ProjectFolder(root));
@@ -3910,6 +4676,7 @@ TEST_CASE("one that is used says where and leads there; one that is not is remov
     };
     REQUIRE(data.GoTo("loot/kit.json"));
     user.Settle();
+    CHECK_FALSE(Says("はい")); // its id is only shown, as it is
     user.MoveOver({"view", "##list"});
     CHECK(PartOf({"page"}).Rect().Max.y <= user.Mouse().y); // it is on no row of the page
     user.MoveOver({"page", "###remove"});
@@ -3961,7 +4728,7 @@ TEST_CASE("one save takes the map and the data, wherever it is asked for, and sa
     user.Until([&] { return !user.Window().Saving(); });
     user.Settle();
     CHECK(Says("下書きとして保存しました。ゲームがまだビルドされていません"));
-    CHECK(Says("下書き（このパソコンだけ）"));
+    CHECK(Says("下書き（ゲームには未反映）"));
     CHECK(DataOf(user).WhereKept() == KeptIn::Draft);
     CHECK(user.Map().Document().WhereKept() == KeptIn::Draft);
     BuildGameWithData(root);
@@ -4100,6 +4867,140 @@ TEST_CASE("the window closes once the map and the data are both in the game's fi
     }
 }
 
+TEST_CASE("when the process is to end, what is not saved is kept as drafts and the window closes without a question") {
+    using GYO::Plugins::ImguiToolWindow::CloseGuard;
+    const auto root = MakeTownWithData("window-shut-down");
+    const auto closes = [](User& user) {
+        return user.World().ResourceMut<W::WindowRequest>()->close && !user.World().ResourceMut<CloseGuard>()->Asking();
+    };
+    {
+        User user(root, ProjectFolder(root));
+        user.Settle();
+        user.EndProcess();
+        CHECK(closes(user));
+        CHECK_FALSE(fs::exists(ContentFolder(root) / "_editor")); // nothing was changed
+    }
+    const std::string file = ReadFile(ContentFolder(root) / kPath);
+    {
+        User user(root, ProjectFolder(root));
+        user.Settle();
+        user.Map().Choose({804});
+        user.Tap(KeyCode::Delete);
+        user.Window().Show(true);
+        CopyCrate(user, "inn");
+        // A save that goes on has only what there was when it began.
+        BuildGameWithData(root);
+        WriteFile(WaitOf(root), "");
+        user.Command(KeyCode::S);
+        user.Settle();
+        REQUIRE(user.Window().Saving());
+        user.Window().Show(false);
+        user.Settle();
+        user.Map().Choose({803});
+        user.Tap(KeyCode::Delete);
+        user.EndProcess();
+        CHECK(closes(user));
+        fs::remove(WaitOf(root));
+    }
+    CHECK(ReadFile(ContentFolder(root) / kPath) == file);
+    User user(root, ProjectFolder(root));
+    user.Settle();
+    CHECK(user.Map().Document().WhereKept() == KeptIn::Draft);
+    CHECK(user.Map().Document().Objects().Find(804) == nullptr);
+    CHECK(user.Map().Document().Objects().Find(803) == nullptr);
+    CHECK(DataOf(user).WhereKept() == KeptIn::Draft);
+    CHECK(DataOf(user).GoTo("loot/inn.json"));
+}
+
+TEST_CASE("one who closes the window is asked about what is not saved, and nothing is written for them") {
+    using GYO::Plugins::ImguiToolWindow::CloseGuard;
+    const auto root = MakeTownWithData("window-close-asks");
+    User user(root, ProjectFolder(root));
+    user.Settle();
+    user.Map().Choose({804});
+    user.Tap(KeyCode::Delete);
+    user.CloseWindow();
+    CHECK(user.World().ResourceMut<CloseGuard>()->Asking());
+    CHECK_FALSE(user.World().ResourceMut<W::WindowRequest>()->close);
+    CHECK_FALSE(fs::exists(ContentFolder(root) / "_editor"));
+}
+
+TEST_CASE("when the process is to end and another's draft of the map is there, the map is backed up and the data is kept") {
+    const auto root = MakeTownWithData("window-shut-down-draft");
+    const Workspace workspace(Utf8(root / "user"), "object_fps_pvp", Need(OpenProject(ProjectFolder(root))).folder, Utf8(ContentFolder(root)));
+    User user(root, ProjectFolder(root));
+    user.Settle();
+    user.Map().Choose({804});
+    user.Tap(KeyCode::Delete);
+    user.Window().Show(true);
+    CopyCrate(user, "inn");
+    const Kept theirs{std::string(kScene) + "\n", {}};
+    REQUIRE(workspace.Keep(KeptKind::Draft, kPath, theirs).has_value());
+    user.EndProcess();
+    user.Window().Closed();
+    CHECK(Need(workspace.Read(KeptKind::Draft, kPath))->text == theirs.text);
+    const auto backups = workspace.AllOf(KeptKind::Backup, kPath);
+    REQUIRE(backups.size() == 1);
+    CHECK(Need(workspace.Read(KeptKind::Backup, backups.front()))->text != kScene);
+    CHECK(Need(workspace.Read(KeptKind::Draft, "loot/inn.json")).has_value());
+}
+
+TEST_CASE("when the process is to end and nothing was changed since the drafts, what others have kept meanwhile stays") {
+    const auto root = MakeTownWithData("window-shut-down-kept");
+    const Workspace workspace(Utf8(root / "user"), "object_fps_pvp", Need(OpenProject(ProjectFolder(root))).folder, Utf8(ContentFolder(root)));
+    {
+        User user(root, ProjectFolder(root));
+        user.Settle();
+        user.Map().Choose({804});
+        user.Tap(KeyCode::Delete);
+        user.Window().Show(true);
+        CopyCrate(user, "inn");
+        user.EndProcess();
+    }
+    User user(root, ProjectFolder(root));
+    user.Settle();
+    REQUIRE(user.Map().Document().WhereKept() == KeptIn::Draft);
+    REQUIRE(DataOf(user).WhereKept() == KeptIn::Draft);
+    const Kept theirs{"{}\n", {}};
+    REQUIRE(workspace.Keep(KeptKind::Draft, kPath, theirs).has_value());
+    REQUIRE(workspace.Keep(KeptKind::Draft, "loot/inn.json", theirs).has_value());
+    user.EndProcess();
+    CHECK(Need(workspace.Read(KeptKind::Draft, kPath))->text == theirs.text);
+    CHECK(Need(workspace.Read(KeptKind::Draft, "loot/inn.json"))->text == theirs.text);
+}
+
+TEST_CASE("when the process is to end and a map nobody changed here has just been changed by others, no draft is made of it") {
+    const auto root = MakeTownWithData("window-shut-down-changed");
+    User user(root, ProjectFolder(root));
+    user.Settle();
+    WriteFile(ContentFolder(root) / kPath, ReadFile(ContentFolder(root) / kPath) + "\n");
+    user.EndProcess();
+    CHECK_FALSE(fs::exists(ContentFolder(root) / "_editor")); // it would hide theirs the next time
+}
+
+TEST_CASE("when the process is to end and neither a draft nor a backup of the map can be written, the backup of before stays") {
+    const auto root = MakeTownWithData("window-shut-down-nowhere");
+    const Workspace workspace(Utf8(root / "user"), "object_fps_pvp", Need(OpenProject(ProjectFolder(root))).folder, Utf8(ContentFolder(root)));
+    User user(root, ProjectFolder(root));
+    user.Settle();
+    user.Map().Choose({804});
+    user.Tap(KeyCode::Delete);
+    REQUIRE(user.Map().BackUpNow().has_value());
+    const auto backups = workspace.AllOf(KeptKind::Backup, kPath);
+    REQUIRE(backups.size() == 1);
+    REQUIRE(workspace.Keep(KeptKind::Draft, kPath, {std::string(kScene) + "\n", {}}).has_value());
+    // A folder in its place stands for a full disk: no file is written there.
+    const fs::path backup = workspace.PathOf(KeptKind::Backup, backups.front());
+    const fs::path before = root / "before";
+    fs::rename(backup, before);
+    fs::create_directories(backup / "in the way");
+    user.EndProcess();
+    fs::remove_all(backup);
+    fs::rename(before, backup);
+    user.Window().Closed();
+    CHECK(Need(workspace.Read(KeptKind::Backup, backups.front())).has_value());
+}
+
 TEST_CASE("data is saved also when the map cannot be opened") {
     const auto root = MakeTownWithData("window-data-alone");
     WriteFile(ContentFolder(root) / kPath, "{");
@@ -4119,7 +5020,7 @@ TEST_CASE("when the drafts cannot be written, both workspaces say so, and the ne
     const auto root = MakeTownWithData("window-data-not-begun");
     User user(root, ProjectFolder(root));
     user.Settle();
-    const Workspace workspace(Utf8(root / "user"), "object_fps_pvp", user.Window().Game()->folder);
+    const Workspace workspace(Utf8(root / "user"), "object_fps_pvp", user.Window().Game()->folder, Utf8(ContentFolder(root)));
     const fs::path inTheWay = workspace.PathOf(KeptKind::Draft, "loot/inn.json");
     fs::create_directories(inTheWay / "in the way");
     user.Map().Choose({804});
@@ -4135,6 +5036,7 @@ TEST_CASE("when the drafts cannot be written, both workspaces say so, and the ne
     user.Settle();
     CHECK(Says("保存できませんでした"));
     CHECK(user.Map().Document().WhereKept() == KeptIn::Nowhere);
+    CHECK(Need(workspace.Read(KeptKind::Draft, "loot/loot.json")).has_value()); // the others are written nonetheless
     fs::remove_all(inTheWay);
     user.Command(KeyCode::S);
     user.Until([&] { return !user.Window().Saving(); });
@@ -4151,7 +5053,7 @@ TEST_CASE("when the drafts cannot be written, both workspaces say so, and the ne
 
 TEST_CASE("a draft of data that is put aside is said among the problems, wherever one is; data nobody changed is read again in its place") {
     const auto root = MakeTownWithData("window-data-aside");
-    const Workspace workspace(Utf8(root / "user"), "object_fps_pvp", Need(OpenProject(ProjectFolder(root))).folder);
+    const Workspace workspace(Utf8(root / "user"), "object_fps_pvp", Need(OpenProject(ProjectFolder(root))).folder, Utf8(ContentFolder(root)));
     REQUIRE(workspace.Keep(KeptKind::Draft, "loot/kit.json", {ReadFile(ContentFolder(root) / "loot/crate.json"), {}}).has_value());
     User user(root, ProjectFolder(root));
     user.Settle();
@@ -4172,7 +5074,7 @@ namespace {
 
 // A window on that record.
 struct OnRecord final {
-    OnRecord(const fs::path& root, std::string at) : user(root, ProjectFolder(root)), path(std::move(at)) {
+    OnRecord(const fs::path& root, std::string at, const bool hasMixer = false) : user(root, ProjectFolder(root), hasMixer), path(std::move(at)) {
         user.Settle();
         user.Window().Show(true);
         Go(path);
@@ -4292,6 +5194,113 @@ TEST_CASE("a record's line has its text changed and keeps its id; a list that ne
     DataOf(on.user).GoBack();
     on.user.Settle();
     CHECK(DataOf(on.user).Place() == "items/nailer/item.json");
+}
+
+TEST_CASE("the one file of a kind is a page of its own, changed and taken back there; there is no other of it") {
+    const auto root = MakeTownWithData("window-one-file");
+    AddSounds(DescriptionPath(ProjectFolder(root)), ContentFolder(root));
+    OnRecord on(root, kSounds);
+    CHECK(DataOf(on.user).Place() == kSounds);
+    const std::string before = on.Text();
+    CHECK(Says("audio/played.json"));
+    CHECK(Says("効果音"));
+    CHECK_FALSE(Says("どこからも使われていません")); // nothing could
+    CHECK(FindPart("page") != nullptr);
+    on.user.Enter(on.At({"door", "volume", "##value"}), "3");
+    on.user.Tap(KeyCode::Enter);
+    CHECK(on.Holds("\"volume\":3"));
+    on.user.Command(KeyCode::Z);
+    CHECK(on.Text() == before);
+    on.Press({"door", "###field.take_out"});
+    CHECK_FALSE(on.Holds("door"));
+    on.user.Settle();
+    CHECK(Says("未保存"));
+    on.Press({"door", "###field.fill"}); // it was only not played
+    CHECK(on.Holds("\"door\""));
+    // From the list, and back.
+    on.Go("loot/crate.json");
+    DataOf(on.user).GoBack();
+    on.user.Settle();
+    CHECK(DataOf(on.user).Place() == kSounds);
+    on.Go(kSounds);
+    // What is wrong is said by what the kind is called, once.
+    on.user.Enter(on.At({"groups", "effects", "##value"}), "-1");
+    on.user.Tap(KeyCode::Enter);
+    on.user.Settle();
+    on.user.Activate({"bar", "###problems"});
+    CHECK(Says("効果音  音量の組"));
+    CHECK_FALSE(Says("効果音 効果音"));
+}
+
+TEST_CASE("a sound is heard as the game plays it: the one chosen, as loud as its volume and its group are now, saved or not") {
+    const auto root = MakeTownWithData("window-listen");
+    AddSounds(DescriptionPath(ProjectFolder(root)), ContentFolder(root));
+    OnRecord on(root, kSounds, true);
+    const Widget listen{"door", "clip", "###field.listen"};
+    const auto heard = [&] {
+        on.Press(listen);
+        return on.user.Hear();
+    };
+    CHECK(on.user.Hear() == 0);
+    CHECK(heard() == kLoud); // twice as loud, of a group half as loud
+    on.user.Enter(on.At({"door", "volume", "##value"}), "4");
+    on.user.Tap(KeyCode::Enter);
+    CHECK(heard() == 2 * kLoud);
+    CHECK(ReadFile(ContentFolder(root) / kSounds).find("2.0") != std::string::npos); // not saved
+    on.user.Enter(on.At({"door", "volume", "##value"}), "1");
+    on.user.Tap(KeyCode::Enter);
+    CHECK(heard() == kLoud / 2);
+    on.user.Enter(on.At({"groups", "effects", "##value"}), "1");
+    on.user.Tap(KeyCode::Enter);
+    CHECK(heard() == kLoud);
+    on.Pick({"door", "clip", "##value"}, "sample.step");
+    CHECK(heard() == kLoud / 2);
+
+    // What the game would not play is not to be heard, and why is said over the button.
+    const auto silent = [&](const std::string& why) {
+        CHECK(heard() == 0);
+        on.user.MoveOver(on.At(listen)); // it says so once the mouse rests there
+        on.user.Until([&] { return Says(why); });
+    };
+    on.user.Enter(on.At({"door", "volume", "##value"}), "9");
+    on.user.Tap(KeyCode::Enter);
+    silent("音量に問題がある");
+    on.user.Command(KeyCode::Z);
+    CHECK(heard() == kLoud / 2);
+    on.Press({"groups", "###field.take_out"});
+    silent("音量の組の大きさがない");
+    on.user.Command(KeyCode::Z);
+    on.user.Enter(on.At({"groups", "effects", "##value"}), "3");
+    on.user.Tap(KeyCode::Enter);
+    silent("音量の組の大きさがないか、正しくない");
+    on.user.Command(KeyCode::Z);
+    CHECK(heard() == kLoud / 2);
+
+    // A file that is no sound is said on the page, until another is heard.
+    WriteFile(ContentFolder(root) / "audio/step.wav", "no sound");
+    CHECK(heard() == 0);
+    CHECK(Says("この音を鳴らせませんでした"));
+    CHECK(Says("audio/step.wav"));
+    WriteFile(ContentFolder(root) / "audio/step.wav", WavOf(kLoud / 2));
+    CHECK(heard() == kLoud / 2);
+    CHECK_FALSE(Says("この音を鳴らせませんでした"));
+}
+
+TEST_CASE("without anything to play on a sound cannot be asked for, and the rest of the page is as it is") {
+    const auto root = MakeTownWithData("window-listen-none");
+    AddSounds(DescriptionPath(ProjectFolder(root)), ContentFolder(root));
+    for (const bool hasMixer : {false, true}) {
+        OnRecord on(root, kSounds, hasMixer);
+        if (hasMixer) on.user.Window().HasNoSoundDevice(); // a mixer, and no device that takes it
+        on.user.Settle();
+        on.Press({"door", "clip", "###field.listen"});
+        CHECK_FALSE(Says("この音を鳴らせませんでした"));
+        if (hasMixer) CHECK(on.user.Hear() == 0);
+        on.user.Enter(on.At({"door", "volume", "##value"}), "3");
+        on.user.Tap(KeyCode::Enter);
+        CHECK(on.Holds("\"volume\":3"));
+        on.user.Command(KeyCode::Z);
+    }
 }
 
 TEST_CASE("one of many records is found by a part of its name") {
@@ -4874,7 +5883,7 @@ TEST_CASE("the records of a kind are side by side with all their numbers, change
     written.replace(written.find("0.25"), 4, "0.16666666666666666");
     WriteFile(nailer, written);
     BuildGameWithData(root);
-    const fs::path answer = Workspace(Utf8(root / "user"), "object_fps_pvp", Need(OpenProject(ProjectFolder(root))).folder).Folder() + "/given_answer.json";
+    const fs::path answer = Workspace(Utf8(root / "user"), "object_fps_pvp", Need(OpenProject(ProjectFolder(root))).folder, Utf8(ContentFolder(root))).Folder() + "/given_answer.json";
     std::string answered = ReadFile(answer);
     answered.insert(answered.find("\"loot/crate.json\""), "\"weapons/nailer/weapon.json\", \"weapons/hands/weapon.json\", ");
     WriteFile(answer, answered);

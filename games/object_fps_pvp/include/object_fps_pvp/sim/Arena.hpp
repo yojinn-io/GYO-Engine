@@ -25,7 +25,7 @@ struct ArenaNav final {
     // How many polygons one search may look at (search_polygons), and after how many no other begins in the same step
     // (step_polygons): how long the search for a way takes grows with the map, most of all for a place that cannot be
     // reached.
-    std::uint32_t searchPolygons = 4096;
+    std::uint32_t searchPolygons = 2048;
     std::uint32_t stepPolygons = 1024;
 };
 

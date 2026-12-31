@@ -1,1 +1,2 @@
-{ "version": 3, "id": "hooded_spirit", "character": "hooded_spirit", "brain": "stalker" }
+{ "version": 3, "id": "hooded_spirit", "character": "hooded_spirit", "brain": "stalker",
+  "loot": { "table": "monster_small", "to": "corpse", "seconds": 60 } }

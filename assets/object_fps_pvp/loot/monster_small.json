@@ -1,0 +1,7 @@
+{ "version": 1, "id": "monster_small",
+  "pools": [
+    { "rolls": [1, 2], "entries": [
+      { "weight": 30, "item": "nail_ammo", "count": [15, 30] },
+      { "weight": 25, "item": "rifle_ammo", "count": [15, 30] },
+      { "weight": 5, "table": "gun_kit" },
+      { "weight": 40, "nothing": true } ] } ] }

@@ -22,6 +22,7 @@
 #include "object_fps_pvp/sim/EntryRules.hpp"
 #include "object_fps_pvp/sim/DepartureRules.hpp"
 #include "object_fps_pvp/sim/HarmRules.hpp"
+#include "object_fps_pvp/sim/LagCompensationRules.hpp"
 #include "object_fps_pvp/sim/MeleeAttack.hpp"
 #include "object_fps_pvp/sim/PlayerActionRules.hpp"
 #include "object_fps_pvp/sim/RecordRules.hpp"
@@ -70,6 +71,7 @@ void HashValue(GYO::Kernel::Hasher& h, const TeammateRules& v);
 void HashValue(GYO::Kernel::Hasher& h, const DepartureRules& v);
 void HashValue(GYO::Kernel::Hasher& h, const TimeLimitRules& v);
 void HashValue(GYO::Kernel::Hasher& h, const AfterExtractRules& v);
+void HashValue(GYO::Kernel::Hasher& h, const LagCompensationRules& v);
 void HashValue(GYO::Kernel::Hasher& h, const CharacterStats& v);
 void HashValue(GYO::Kernel::Hasher& h, const EquipmentSlot& v);
 void HashValue(GYO::Kernel::Hasher& h, const MeleeAttack& v);
@@ -90,8 +92,8 @@ namespace object_fps_pvp::world {
 // table's order, its name, its body (its size), its movement, its base values (health), its parts (each one's row, in
 // order), its equipment slots (each one's name and kind, in order), its default weapon, how long its body stays, its hit
 // shapes and the one the name hangs from (hitbox.json), and of a model its catalog id, its skeleton (each node's name,
-// parent and rest pose), the clips as retargeted onto it (every key), the masks, the animation rules, and the scale and
-// anchor to the world. Left out, the picture, not the play: the meshes' vertices and the materials, the third-person
+// parent and rest pose), the clips as retargeted onto it (every key), the masks and the animation rules. Left
+// out, the picture, not the play: the meshes' vertices and the materials, the third-person
 // weapon's mount, and the colors of a kind drawn as blocks.
 [[nodiscard]] std::uint64_t CharacterDigest(const character::CharacterTable& characters);
 

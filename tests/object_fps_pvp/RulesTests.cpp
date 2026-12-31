@@ -37,13 +37,13 @@ ArenaContent Arena() {
 } // namespace
 
 namespace {
-// The players' character as shipped.
-constexpr MovementAbility kShipped{.movementSpeed = 3.0F, .crouchSpeedScale = 0.5F, .jumpSpeed = 4.64758F};
+// The players' jump as shipped.
+constexpr MovementAbility kShippedJump{.jumpSpeed = 4.64758F};
 } // namespace
 
 TEST_CASE("PvP movement rules: a jump peaks at the character's jump under the world's gravity whatever the step") {
     // The shipped character under the shipped world: 0.6 m (assets.zh-Hant.md 3.2).
-    const Movement movement = MovementOf(kShipped, MovementRules{});
+    const Movement movement = MovementOf(kShippedJump, MovementRules{});
     const float jumpHeight = 0.6F;
     for (const double step : {1.0 / 64, 1.0 / 60, 1.0 / 30}) {
         CAPTURE(step);
@@ -206,7 +206,7 @@ TEST_CASE("PvP movement ability: what a character's movement says and what it re
     CHECK_MESSAGE(named->jumpSpeed == 6.0F, "[pvp-movement-ability-read] jump_speed");
     CHECK_MESSAGE(named->sprintSpeedScale == 1.5F, "[pvp-movement-ability-read] sprint_speed_scale");
     // The shipped jump: 0.6 m under the default gravity, to the float.
-    CHECK(kShipped.jumpSpeed == std::sqrt(2 * MovementRules{}.gravity * 0.6F));
+    CHECK(kShippedJump.jumpSpeed == std::sqrt(2 * MovementRules{}.gravity * 0.6F));
     const auto refused = [&](const std::string& members, const bool player = true) {
         return !ParseMovementAbility(walk(members), player, error).has_value();
     };

@@ -31,6 +31,7 @@
 // (optional, mid grey without) and its picture, an id of the asset catalog (optional).
 
 #include "object_fps_pvp/data/Refusal.hpp"
+#include "object_fps_pvp/sim/GivenEffect.hpp"
 
 #include "engine/math/linear/Vec3.hpp"
 
@@ -78,20 +79,6 @@ struct EquipmentSlot final {
 // The most slots a file may give a holder whose slots are numbered: a scene's chest, a kind's corpse (the page shows any
 // number, turning pages: client/InventoryView.hpp).
 inline constexpr std::uint32_t kMaxNumberedSlots = 24;
-
-// An effect an item gives or cures (sim/EffectDefinition.hpp): its id, and its index in the effect table once the
-// tables are read (world::LoadGameContent; none before).
-struct NamedEffect final {
-    std::string id;
-    std::optional<std::uint16_t> effect;
-    friend bool operator==(const NamedEffect&, const NamedEffect&) = default;
-};
-// An effect given, for so long (none: until it is cured).
-struct GivenEffect final {
-    NamedEffect effect;
-    std::optional<double> seconds;
-    friend bool operator==(const GivenEffect&, const GivenEffect&) = default;
-};
 
 // An item taken: over so many seconds, in which its player walks at walk thousandths of its speed. Then its effects are
 // cured, HP comes back (points; none: it gives none), its effects are given.

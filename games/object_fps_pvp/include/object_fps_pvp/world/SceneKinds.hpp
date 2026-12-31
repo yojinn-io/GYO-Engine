@@ -12,6 +12,7 @@
 // registered after the core's registrations, in the table's order, so the core's authority registration numbers and
 // wire ids do not move.
 
+#include "object_fps_pvp/character/CharacterDefinition.hpp"
 #include "object_fps_pvp/data/Refusal.hpp"
 #include "object_fps_pvp/data/Words.hpp"
 #include "object_fps_pvp/sim/Arena.hpp"
@@ -71,6 +72,8 @@ struct SceneTables final {
     std::span<const MonsterSpawn> monsterSpawns;
     std::span<const UnreadRecord> unreadLoot{};
     std::span<const UnreadRecord> unreadSpawns{};
+    // Every kind the spawns name (MonsterSpawn::character).
+    std::span<const character::CharacterDefinition> characters{};
 };
 
 // What keeps a scene file, or one of its objects, from being read. Its member is one of the object's data, or of the
@@ -133,6 +136,7 @@ struct SceneKind final {
     // Its things are on or off (world/OnOff.hpp), and one may have another's state (its object's "state"): MakeOnOff
     // says so.
     bool onOff = false;
+    std::string starts{}; // the field startsOn is read from
 };
 
 // Makes a kind one whose things are on or off: its events and actions begin with these, in OnOffEvent's and OnOffAction's
@@ -140,6 +144,7 @@ struct SceneKind final {
 struct OnOffWords final {
     KindEvent turnedOn, turnedOff;
     KindAction toggle, turnOn, turnOff;
+    std::string starts{};
 };
 void MakeOnOff(SceneKind& kind, OnOffWords words);
 

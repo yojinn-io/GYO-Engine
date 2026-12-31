@@ -1,12 +1,16 @@
 #include "object_fps_pvp/world/Monsters.hpp"
 
 #include "object_fps_pvp/sim/CombatRules.hpp"
+#include "object_fps_pvp/world/Areas.hpp"
 #include "object_fps_pvp/world/ContentHash.hpp"
 #include "object_fps_pvp/world/FinalStats.hpp"
 #include "object_fps_pvp/world/GameSystems.hpp"
 #include "object_fps_pvp/world/MonsterLoot.hpp"
 #include "object_fps_pvp/world/MonsterMind.hpp"
+#include "object_fps_pvp/world/MonsterRoute.hpp"
 #include "object_fps_pvp/world/MonsterStrike.hpp"
+#include "object_fps_pvp/world/Scene.hpp"
+#include "object_fps_pvp/world/Sight.hpp"
 #include "world/ContentReading.hpp"
 #include "world/SceneFields.hpp"
 #include "world/Placeables.hpp"
@@ -14,13 +18,18 @@
 
 #include "engine/authority/Registrations.hpp"
 #include "engine/base/Assert.hpp"
+#include "engine/math/linear/Quaternion.hpp"
 #include "engine/math/scalar/Angle.hpp"
 #include "engine/net/NetModule.hpp"
 #include "engine/net/Replication.hpp"
+#include "engine/physics_3d/Collider.hpp"
 #include "engine/rollback/Registrations.hpp"
+#include "engine/transform/Transform.hpp"
 #include "engine/world_time/TimeTypes.hpp"
 
 #include <algorithm>
+#include <any>
+#include <cstddef>
 #include <limits>
 #include <stdexcept>
 #include <string>
@@ -32,7 +41,9 @@ namespace object_fps_pvp::world {
 namespace A = GYO::Engine::Authority;
 namespace Base = GYO::Engine::Base;
 namespace N = GYO::Engine::Net;
+namespace P = GYO::Engine::Physics3d;
 namespace RB = GYO::Engine::Rollback;
+namespace T = GYO::Engine::Transform;
 namespace WT = GYO::Engine::WorldTime;
 
 void HashValue(K::Hasher& h, const MonsterBody& v) {
@@ -99,7 +110,8 @@ K::SystemResult RemoveMonsters(K::Query<K::Read<MonsterHealth>, K::Read<Characte
 K::SystemResult SpawnMonsters(K::Query<K::Read<MonsterPoint>, K::Write<MonsterSlot>> points, K::Query<K::Read<MonsterHealth>> monsters,
                               K::Res<GameRules> rules, K::Res<WT::Tick> tick, K::Res<WT::ActiveTime> time,
                               K::Spawn<K::Bundle<CharacterKindId, MonsterBody, MonsterHealth>> spawn,
-                              K::CommandsFor<K::Inserts<PartHealth, MonsterBrain, MonsterIntent, MonsterFooting, MonsterAct, MonsterDrop>, K::Removes<>> commands) {
+                              K::CommandsFor<K::Inserts<PartHealth, MonsterBrain, MonsterIntent, MonsterFooting, MonsterRoute, MonsterAct, MonsterMood, MonsterDrop>,
+                                              K::Removes<>> commands) {
     for (const K::EntityId id : points.Entities()) {
         const MonsterPoint& point = *points.Get<MonsterPoint>(id);
         const MonsterSlot was = *points.Get<MonsterSlot>(id);
@@ -124,7 +136,10 @@ K::SystemResult SpawnMonsters(K::Query<K::Read<MonsterPoint>, K::Write<MonsterSl
                                                        .attackReady = std::vector<std::uint64_t>(KindOf(*rules, kind).attacks.size(), 0)});
                 commands.Insert(*monster, MonsterIntent{});
                 commands.Insert(*monster, MonsterFooting{.progressAt = point.at, .progressTick = tick->value});
+                commands.Insert(*monster, MonsterRoute{});
                 commands.Insert(*monster, MonsterAct{});
+                // From the start, not from its first thought: what it comes to by that thought is a change, as any other.
+                commands.Insert(*monster, MonsterMood{sim::MoodNumber(KindOf(*rules, kind).moods, sim::FirstMood(rules->brains.at(*brain)))});
             }
             if (comes.loot) commands.Insert(*monster, MonsterDrop{.spawn = point.spawn, .point = id, .turn = slot.turns});
             slot.monster = *monster;
@@ -132,6 +147,23 @@ K::SystemResult SpawnMonsters(K::Query<K::Read<MonsterPoint>, K::Write<MonsterSl
         }
         if (!(slot == was)) *points.GetMut<MonsterSlot>(id) = slot;
     }
+    return {};
+}
+
+// Both ends, FixedUpdate/First (as PoseCorpses): a monster of a kind with a solid part, the first time a World has it, has
+// the box of that part where it stands. It never moves (character::ParseCharacter), so it is placed once.
+K::SystemResult PlaceSolids(K::Query<K::Read<MonsterBody>, K::Read<CharacterKindId>, K::Without<MonsterSolid>> monsters, K::Res<GameRules> rules,
+                            K::CommandsFor<K::Inserts<T::Transform, P::Collider, MonsterSolid>, K::Removes<>> commands) {
+    monsters.ForEach([&](const K::EntityId id, const MonsterBody& body, const CharacterKindId& kindId) {
+        const character::HitShapeDefinition* const solid = character::SolidShape(KindOf(*rules, kindId));
+        if (solid == nullptr) return;
+        T::Transform at;
+        at.rotation = Math::MakeQuaternionFromAxisAngle(Math::Vec3{0.0F, 1.0F, 0.0F}, body.yaw);
+        at.translation = body.feet + Math::Rotate(at.rotation, solid->offset);
+        commands.Insert(id, at);
+        commands.Insert(id, P::Collider{P::Shape{P::Cuboid{solid->half}}});
+        commands.Insert(id, MonsterSolid{});
+    });
     return {};
 }
 
@@ -156,6 +188,19 @@ std::optional<std::string> LootThatStays(const PointFields& read, const SceneTab
     return "respawn, and spawn '" + spawn.id + "' has loot without seconds: what it leaves would never go";
 }
 
+const character::CharacterDefinition& ComesTo(const PointFields& read, const SceneTables& tables) {
+    const std::size_t kind = tables.monsterSpawns[read.spawn].character;
+    GYO_ASSERT(kind < tables.characters.size() && "the tables have every kind their spawns name");
+    return tables.characters[kind];
+}
+
+// The next of what stands in the way would come upon whoever is there.
+std::optional<std::string> SolidThatComesAgain(const PointFields& read, const SceneTables& tables) {
+    const character::CharacterDefinition& kind = ComesTo(read, tables);
+    if (!read.respawn || kind.solidPart == sim::HitPart::None) return std::nullopt;
+    return "respawn, and character '" + kind.name + "' has a solid_part: it would come upon who stands there";
+}
+
 const FieldTable<PointFields>& PointTable() {
     static const FieldTable<PointFields> table = FieldTable<PointFields>()
                                                      .Position("at", &PointFields::at, {"位置", "Position"})
@@ -163,10 +208,37 @@ const FieldTable<PointFields>& PointTable() {
                                                      .Reference("spawn", &PointFields::spawn, {"モンスターの種類", "Monster"}, MonsterSpawnList(), &ReadSpawn)
                                                      .Group("respawn", &PointFields::respawn, {"再出現", "Respawn"}, RespawnTable())
                                                      .Rule("respawn",
-                                                           {"このモンスターのドロップには消えるまでの時間がないので、再出現できません",
-                                                            "This monster's loot has no time to go, so it cannot come again"},
-                                                           &LootThatStays);
+                                                           {"このモンスターのドロップは消えないので、再出現できません。データの「モンスター」で「消えるまでの時間」を入れるか、この「再出現」をなくしてください",
+                                                            "What this monster leaves never goes, so it cannot come again: give its monster in the data a time to go, or take this respawn out"},
+                                                           &LootThatStays)
+                                                     .Rule("respawn",
+                                                           {"このモンスターは道をふさぐので、再出現できません",
+                                                            "This monster stands in the way, so it cannot come again"},
+                                                           &SolidThatComesAgain);
     return table;
+}
+
+// What the link reads of a point again.
+struct PointAt final {
+    Math::Vec3 at{};
+    // The spawn whose health shows on the screen (empty: over its head).
+    std::string onScreen{};
+};
+
+// Whose health shows on the screen shows it to those in its area (character::HealthBar::Screen): out of one it would never.
+std::optional<SceneFault> LinkMonsterPoints(SceneContent& scene, const SceneSite&) {
+    const std::vector<Area> areas = AreasOf(scene);
+    for (std::size_t i = 0; i < scene.objects.size(); ++i) {
+        const auto* point = std::any_cast<PointAt>(&scene.objects[i].data.read);
+        if (scene.objects[i].kind != kMonstersKind || point == nullptr || point->onScreen.empty()) continue;
+        if (std::any_of(areas.begin(), areas.end(), [&](const Area& area) { return area.Holds(point->at); })) continue;
+        return SceneFault{.object = i,
+                          .what = "spawn '" + point->onScreen + "' shows its health on the screen to those in its area, and at is in none",
+                          .member = "at",
+                          .message = Words{"このモンスターの体力バーは画面に出るので、エリアの中に置いてください",
+                                           "This monster's health bar is on the screen, so it has to be in an area"}};
+    }
+    return std::nullopt;
 }
 
 std::optional<SceneData> ReadMonsterPoint(const Json::ObjectView& data, const SceneTables& tables, SceneProblem& problem) {
@@ -188,10 +260,12 @@ std::optional<SceneData> ReadMonsterPoint(const Json::ObjectView& data, const Sc
             HashValue(h, static_cast<std::uint8_t>(spawn.loot->seconds ? 1 : 0));
             if (spawn.loot->seconds) HashValue(h, *spawn.loot->seconds);
         }
-        return SceneData{Digest64(h), [point](K::World& world, const K::EntityId entity) {
-                             world.Insert(entity, point);
-                             world.Insert(entity, MonsterSlot{});
-                         }};
+        const auto put = [point](K::World& world, const K::EntityId entity) {
+            world.Insert(entity, point);
+            world.Insert(entity, MonsterSlot{});
+        };
+        const bool onScreen = ComesTo(read, tables).healthBar == character::HealthBar::Screen;
+        return SceneData{.digest = Digest64(h), .put = put, .read = PointAt{point.at, onScreen ? spawn.id : std::string()}};
     });
 }
 
@@ -213,6 +287,7 @@ SceneKind MonstersKind() {
     kind.name = kMonstersKind;
     kind.build = [](O::WorldSetup&) {};
     kind.readScene = &ReadMonsterPoint;
+    kind.link = &LinkMonsterPoints;
     return kind;
 }
 
@@ -221,6 +296,7 @@ void RegisterMonsters(O::WorldSetup& setup) {
     A::AuthorityEntry authority(setup);
     const bool networked = Networked(setup);
     r.Component<MonsterPoint>({.name = "MonsterPoint"});
+    r.Component<Area>({.name = "Area"});
     authority.Component<MonsterBody>("MonsterBody", {.rollback = A::RollbackChoice::NoRollback});
     authority.Component<MonsterHealth>("MonsterHealth", {.rollback = A::RollbackChoice::NoRollback});
     authority.Component<MonsterSlot>("MonsterSlot", {.rollback = A::RollbackChoice::NoRollback});
@@ -237,6 +313,7 @@ void RegisterMonsters(O::WorldSetup& setup) {
     K::SystemOptions remove = FixedSystem(std::string(RemoveMonstersSystem::kName), update, {}, networked);
     RB::RollbackEntry(setup).SkipDuringResimulation(remove);
     r.AddSystem<&RemoveMonsters>(std::move(remove));
+    r.AddSystem<&PlaceSolids>(FixedSystem("PlaceSolids", std::string(O::DefaultSchedules::first)));
 }
 
 } // namespace object_fps_pvp::world

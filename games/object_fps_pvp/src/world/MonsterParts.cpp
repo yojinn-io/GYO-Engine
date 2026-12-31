@@ -24,13 +24,12 @@ const sim::MeleeAttack* AttackAt(const character::CharacterDefinition& kind, con
 
 // The part exposed now (None: none).
 sim::HitPart ExposedNow(const character::CharacterDefinition& kind, const ActMoment& moment) {
-    if (moment.stopped && moment.tick >= *moment.stopped) return sim::HitPart::None;
+    if (moment.CutShortBy(moment.tick)) return sim::HitPart::None;
     const sim::MeleeAttack* attack = AttackAt(kind, moment, moment.tick);
     if (attack == nullptr || !attack->exposes) return sim::HitPart::None;
     const std::uint64_t passed = moment.tick - moment.act.since;
-    const std::uint64_t strike = sim::StepsOf(*attack, moment.stepNanoseconds).strike;
-    const bool open = passed >= strike && passed < strike + sim::TicksFor(attack->exposes->seconds, moment.stepNanoseconds);
-    return open ? attack->exposes->part : sim::HitPart::None;
+    const sim::AttackSteps steps = sim::StepsOf(*attack, moment.stepNanoseconds);
+    return passed >= steps.strike && passed < steps.covers ? attack->exposes->part : sim::HitPart::None;
 }
 
 // The middle of a part's boxes, from where the kind stands.

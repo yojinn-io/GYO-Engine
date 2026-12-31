@@ -55,7 +55,8 @@ struct LootMaking final {
 };
 
 // Where the index-th of count items lies: the first under the feet, the others around them, evenly turned.
-Base::Result<OnGround, P::Physics3dError> ScatterPlace(const Walls& walls, const GameRules& rules, const MonsterBody& body, const float radius,
+template <WallsOrSightlines Query>
+Base::Result<OnGround, P::Physics3dError> ScatterPlace(const Query& walls, const GameRules& rules, const MonsterBody& body, const float radius,
                                                        const std::size_t index, const std::size_t count) {
     if (index == 0) {
         auto floor = GroundUnder(walls, rules, body.feet, radius);
@@ -68,7 +69,7 @@ Base::Result<OnGround, P::Physics3dError> ScatterPlace(const Walls& walls, const
 
 // The authority: each dead monster that still has its MonsterDrop, by ascending id. By state, not by who killed it: a
 // shot (JudgeShots) and a fall off the arena (the mind's) write its death alike.
-K::SystemResult DropMonsterLoot(K::Query<K::Read<MonsterDrop>, K::Read<MonsterHealth>, K::Read<MonsterBody>, K::Read<CharacterKindId>> monsters, Walls walls,
+K::SystemResult DropMonsterLoot(K::Query<K::Read<MonsterDrop>, K::Read<MonsterHealth>, K::Read<MonsterBody>, K::Read<CharacterKindId>> monsters, Walls walls, Sightlines sightlines,
                                 K::Res<GameRules> rules, K::Res<LootSeed> seed, K::Res<WT::Tick> tick, K::Res<WT::ActiveTime> time, LootMaking make) {
     const std::uint64_t now = tick->value;
     for (const K::EntityId id : monsters.Entities()) {
@@ -85,7 +86,7 @@ K::SystemResult DropMonsterLoot(K::Query<K::Read<MonsterDrop>, K::Read<MonsterHe
         switch (loot->to) {
         case LootPlace::Corpse: {
             GYO_ASSERT(plan.items.size() <= KindOf(*rules, kind).corpseSlots && "a corpse holds what its spawn's table gives (ParseMonsterSpawn)");
-            auto corpse = SpawnCorpse(Corpse{.character = kind.value, .at = body.feet, .yaw = body.yaw, .tick = now, .of = id}, walls, *rules, make.corpses);
+            auto corpse = SpawnCorpse(Corpse{.character = kind.value, .at = body.feet, .yaw = body.yaw, .tick = now, .of = id}, sightlines, *rules, make.corpses);
             if (!corpse) return Base::Err(std::move(corpse).error());
             make.commands.Insert(*corpse, remains);
             auto made = MakeCarried(plan, *corpse, [&](const Item& item, const ItemIn& in) { return make.held.New(item, in); }, insert);
@@ -94,7 +95,10 @@ K::SystemResult DropMonsterLoot(K::Query<K::Read<MonsterDrop>, K::Read<MonsterHe
         }
         case LootPlace::Ground:
             for (std::size_t i = 0; i < plan.items.size(); ++i) {
-                auto place = ScatterPlace(walls, *rules, body, KindOf(*rules, kind).bodySize.radius, i, plan.items.size());
+                // One that stands in the way stands in its own box; another's things do not fall into such a box beside it.
+                const character::CharacterDefinition& of = KindOf(*rules, kind);
+                auto place = of.solidPart != sim::HitPart::None ? ScatterPlace(sightlines, *rules, body, of.bodySize.radius, i, plan.items.size())
+                                                                : ScatterPlace(walls, *rules, body, of.bodySize.radius, i, plan.items.size());
                 if (!place) return PhysicsFailed(place.error());
                 auto item = make.lying.New(plan.items[i].item, *place);
                 if (!item) return Base::Err(std::move(item).error());

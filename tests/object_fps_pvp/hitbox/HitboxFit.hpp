@@ -59,9 +59,7 @@ struct FitRules final {
     double leastRadius = 0.0;
 };
 
-// The capsules of tasks that lie side by side, fitted together: what one covers is no gain to another. metresPerUnit:
-// the length of the nodes' unit in the world.
-[[nodiscard]] std::vector<FitCapsule> FitCapsules(std::span<const FitPose> poses, std::span<const FitTask> tasks, const FitRules& rules,
-                                                  double metresPerUnit);
+// The capsules of tasks that lie side by side, fitted together: what one covers is no gain to another.
+[[nodiscard]] std::vector<FitCapsule> FitCapsules(std::span<const FitPose> poses, std::span<const FitTask> tasks, const FitRules& rules);
 
 } // namespace object_fps_pvp::test

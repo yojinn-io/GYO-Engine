@@ -1,1 +1,1 @@
-{ "version": 1, "spawns": ["hooded_spirit.json"] }
+{ "version": 1, "spawns": ["hooded_spirit.json", "inn_keeper.json"] }
