@@ -283,8 +283,8 @@ HAND = rows([-0.021719, 0.982384, -0.185608, -0.745938], [0.04675, -0.18445, -0.
 def orders():
     v = "weapons/{}/viewmodel/animations/{}.fbx"
     out = {
-        "weapons/patchwood_ak/world/models/Patchwood_AK_TPS.fbx": (about_z(-90), {"grip": ("Patchwood AK", (0, 0.0175, -0.045), FRONT, UP), "muzzle": ("Patchwood AK", (0, -0.6341, 0.0997), FRONT, UP)}),
-        "weapons/nailer_v2/world/models/Nailer_TPS.fbx": (about_z(0, 0.34881249), {"grip": ("Nailer2_World_LOD0", (0, 0.104, 0.115), FRONT, UP), "muzzle": ("Nailer2_World_LOD0", (0, -0.156, 0.269), FRONT, UP)}),
+        "weapons/patchwood_ak/world/models/Patchwood_AK_TPS.fbx": (about_z(-90), {"grip": ("Patchwood AK", (0, 0, -0.055), FRONT, UP), "grip_l": ("Patchwood AK", (0, -0.285, 0.015), FRONT, UP), "muzzle": ("Patchwood AK", (0, -0.6341, 0.0997), FRONT, UP)}),
+        "weapons/nailer_v2/world/models/Nailer_TPS.fbx": (about_z(0, 0.34881249), {"grip": ("Nailer2_World_LOD0", (0.0072, 0.0934, 0.1387), FRONT, UP), "muzzle": ("Nailer2_World_LOD0", (0, -0.156, 0.269), FRONT, UP)}),
         "weapons/patchwood_ak/viewmodel/models/Patchwood_AK_FPS.fbx": (SAME, {"grip": ("Patchwood AK", (-0.0175, 0, -0.045), RIGHT, UP), "muzzle": ("Patchwood AK", (0.6341, 0, 0.0997), RIGHT, UP)}),
         "weapons/nailer_v2/viewmodel/models/Nailer_FPS.fbx": (SAME, {"grip": ("main_j", None, None, None), "muzzle": ("main_j", None, None, None)}),
         "characters/player/arms/models/Arms.fbx": (SAME, {}),
@@ -330,7 +330,9 @@ def judge(old_root, new_root, f, turned, height=None):
     if moved: faults.append(f"other parents: {moved[:6]}")
     if [n["name"] for n in a["nodes"] if n["kind"] == "bone"] != [n["name"] for n in b["nodes"] if n["kind"] == "bone"]: faults.append("the bones' order changed")
     faults += mixed(b, f)
-    if not is_clip and sorted(t["relative"] for t in a["textures"]) != sorted(t["relative"] for t in b["textures"]): faults.append(f"textures: {[t['relative'] for t in b['textures']]}")
+    if height and not is_clip:
+        wrong, seen = pictures(b, os.path.join(new_root, f)); faults += wrong; notes += seen
+    elif not is_clip and sorted(t["relative"] for t in a["textures"]) != sorted(t["relative"] for t in b["textures"]): faults.append(f"textures: {[t['relative'] for t in b['textures']]}")
     left = strings_left(os.path.join(new_root, f))
     if left: faults.append(f"{len(left)} machine paths left")
 
@@ -500,6 +502,24 @@ def mixed(d, f):
     if inside: faults.append(f"{inside} textures inside the file")
     return faults
 
+def pictures(d, path):
+    """The game reads PNG only, and of a material only its base colour: what else the model names, and what is not there."""
+    faults, notes = [], []
+    used, named_ = {t for _, t in d["base_colors"] if t}, {t["relative"] or t["file"] for t in d["textures"]}
+    bare = [m for m, t in d["base_colors"] if not t]
+    if not used: faults.append("no base colour picture at all")
+    elif bare: notes.append(f"plain colour, no picture: {bare[:6]}")
+    if named_ - used: faults.append(f"pictures the game never reads: {sorted(named_ - used)[:6]}")
+    for t in sorted(used):
+        if not t.startswith("../textures/") or not t.endswith(".png"): 
+            faults.append(f"not ../textures/*.png: {t}"); continue
+        at = os.path.normpath(os.path.join(os.path.dirname(path), t))
+        head = open(at, "rb").read(24) if os.path.isfile(at) else None
+        if head is None: faults.append(f"picture not there: {t}")
+        elif head[:8] != b"\x89PNG\r\n\x1a\n": faults.append(f"not a PNG inside: {t}")
+        else: notes.append(f"picture {t}: {int.from_bytes(head[16:20], 'big')} x {int.from_bytes(head[20:24], 'big')}")
+    return faults, notes
+
 def apart(root):
     files = sorted(os.path.relpath(f, root) for f in glob.glob(os.path.join(root, "**", "*.fbx"), recursive=True))
     if not files: sys.exit(f"no .fbx under {root}")
@@ -534,6 +554,16 @@ def prove():
             path = os.path.join(root, "part.fbx")
             with open(path, "w") as out: out.write(small_fbx(*parts))
             found = mixed(load(path), folder + "/part.fbx")
+            right = len(found) == 1 if faulty else not found
+            fine = fine and right
+            print("OK " if right else "NG ", f"{name}: {found[0] if found else 'nothing'}")
+        os.makedirs(os.path.join(root, "textures")); model = os.path.join(root, "models", "part.fbx")
+        for name, data in (("good.png", b"\x89PNG\r\n\x1a\n" + bytes(8) + (1024).to_bytes(4, "big") * 2), ("fake.png", b"\xff\xd8\xff" + bytes(30)), ("skin.jpg", b"\xff\xd8\xff" + bytes(30))):
+            with open(os.path.join(root, "textures", name), "wb") as out: out.write(data)
+        for name, base, more, faulty in (("a PNG base colour", "good.png", [], False), ("a JPG base colour", "skin.jpg", [], True), ("a JPG called PNG", "fake.png", [], True), ("a picture that is not there", "gone.png", [], True),
+                                         ("a normal map beside the base colour", "good.png", ["good_normal.png"], True), ("no picture", None, [], True)):
+            of = lambda t: {"relative": "../textures/" + t, "file": "", "embedded": 0}
+            found = pictures({"base_colors": [["skin", base and "../textures/" + base]], "textures": [of(t) for t in [base] * bool(base) + more]}, model)[0]
             right = len(found) == 1 if faulty else not found
             fine = fine and right
             print("OK " if right else "NG ", f"{name}: {found[0] if found else 'nothing'}")
