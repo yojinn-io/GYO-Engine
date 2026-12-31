@@ -215,9 +215,45 @@ UprightCapsule EnclosingCapsule(const MonsterModel& model, const std::vector<Hit
     return around;
 }
 
-const std::vector<Model::LocalTransform>& PoseMonster(const CharacterDefinition& kind, const PoseMoment& moment, MonsterPoser& poser) {
-    GYO_ASSERT(kind.monster != nullptr && "a kind without a model has no pose");
-    const MonsterModel& model = *kind.monster->model;
+MonsterRig::Struck StruckBodyOf(const MonsterModel& model, const std::vector<HitShapeDefinition>& shapes) {
+    const std::vector<Model::Node>& nodes = model.body->nodes;
+    std::vector<bool> needed(nodes.size(), false);
+    const auto need = [&](const std::uint32_t node) {
+        for (std::uint32_t above = node; above != Model::kNoParent; above = nodes[above].parent) needed[above] = true;
+    };
+    for (const HitShapeDefinition& shape : shapes) {
+        if (!shape.bones) continue;
+        need(shape.bones->from);
+        need(shape.bones->to);
+    }
+    // Where each is among those kept.
+    std::vector<std::uint32_t> kept(nodes.size(), Model::kNoParent);
+    auto body = std::make_shared<Model::ModelData>();
+    for (std::size_t i = 0; i < nodes.size(); ++i) {
+        if (!needed[i]) continue;
+        kept[i] = static_cast<std::uint32_t>(body->nodes.size());
+        Model::Node& node = body->nodes.emplace_back(nodes[i]);
+        if (node.parent != Model::kNoParent) node.parent = kept[node.parent];
+    }
+    MonsterRig::Struck struck{model, shapes};
+    for (Model::AnimationClip& clip : struck.model.clips) {
+        clip.nodeCount = static_cast<std::uint32_t>(body->nodes.size());
+        std::erase_if(clip.tracks, [&needed](const Model::Track& track) { return !needed[track.node]; });
+        for (Model::Track& track : clip.tracks) track.node = kept[track.node];
+    }
+    // (Its feet are what its stride was told from.)
+    struck.model.feet.clear();
+    struck.model.body = std::move(body);
+    for (HitShapeDefinition& shape : struck.shapes) {
+        if (shape.bones) shape.bones = HitShapeDefinition::Bones{kept[shape.bones->from], kept[shape.bones->to]};
+    }
+    return struck;
+}
+
+namespace {
+
+// PoseMonster, on the kind's model or on so much of it.
+const std::vector<Model::LocalTransform>& Pose(const CharacterDefinition& kind, const MonsterModel& model, const PoseMoment& moment, MonsterPoser& poser) {
     const std::vector<Model::Node>& nodes = model.body->nodes;
     const double stepSeconds = static_cast<double>(moment.stepNanoseconds) * 1e-9;
     const double fade = model.fadeSeconds;
@@ -255,7 +291,8 @@ const std::vector<Model::LocalTransform>& PoseMonster(const CharacterDefinition&
         const double windup = static_cast<double>(steps.strike) * stepSeconds;
         const double whole = static_cast<double>(steps.over) * stepSeconds;
         const double recovery = whole - windup;
-        const double gone = since(moment.act->since, at);
+        const double seen = moment.act->step.value_or(moment.step);
+        const double gone = since(moment.act->since, begun(moment.died) ? std::min(seen, at) : seen);
         if (gone >= 0.0 && gone < whole) {
             const double length = model.clips[attack.clip].duration;
             double seconds = gone;
@@ -273,6 +310,30 @@ const std::vector<Model::LocalTransform>& PoseMonster(const CharacterDefinition&
         lay(*model.fall, gone, Share(gone, std::min(fade, kLeastRemainsSeconds)));
     }
     return poser.local;
+}
+
+} // namespace
+
+const std::vector<Model::LocalTransform>& PoseMonster(const CharacterDefinition& kind, const PoseMoment& moment, MonsterPoser& poser) {
+    GYO_ASSERT(kind.monster != nullptr && "a kind without a model has no pose");
+    return Pose(kind, *kind.monster->model, moment, poser);
+}
+
+std::vector<HitShape> PlaceStruck(const CharacterDefinition& kind, const PoseMoment& moment, const Math::Vec3& feet, const float yaw, MonsterPoser& poser) {
+    GYO_ASSERT(kind.monster != nullptr && "a kind without a model has no pose");
+    const MonsterRig::Struck& struck = kind.monster->struck;
+    ModelSpace(struck.model, Pose(kind, struck.model, moment, poser), poser.nodes);
+    return PlaceHitShapes(struck.shapes, &poser.nodes, feet, yaw);
+}
+
+std::vector<HitShape> PlaceFallen(const CharacterDefinition& kind) {
+    if (!kind.monster || !kind.monster->model->fall) return {};
+    if (std::ranges::none_of(kind.monster->shapes, [](const HitShapeDefinition& shape) { return shape.bones.has_value(); })) return {};
+    // In steps of a second: dead at the first, and looked at when both the fall and what mixes it in are over.
+    const MonsterModel& model = *kind.monster->model;
+    const PoseMoment over{.step = 1.0 + model.clips[*model.fall].duration + model.fadeSeconds, .stepNanoseconds = 1'000'000'000, .died = 0};
+    MonsterPoser poser;
+    return PlaceStruck(kind, over, {}, 0.0F, poser);
 }
 
 } // namespace object_fps_pvp::character

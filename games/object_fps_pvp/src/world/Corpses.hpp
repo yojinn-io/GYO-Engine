@@ -49,8 +49,8 @@ template <WallsOrSightlines Query>
 
 // The box a corpse lies in, in its body's space (its feet at the origin, facing +Z): its centre and half extents. Both
 // ends make it alike (inventory-i4-corpse-search declaration 4.3): around the hit shapes of its character's last pose
-// dead (character::FinalDeathPose), the body a shot meets and the Client draws lying there. A kind without a model:
-// its standing body laid down backwards from its feet, 2 x radius wide and thick.
+// dead (character::FinalDeathPose; a monster's model: character::PlaceFallen), the body a shot meets and the Client draws
+// lying there. A kind without a model, or with none that says how it lies: its standing body laid down backwards from its feet, 2 x radius wide and thick.
 struct CorpseShape final {
     Math::Vec3 centre{};
     Math::Vec3 half{};

@@ -195,6 +195,7 @@ MonsterRig RigOf(const CharacterDefinition& kind, std::shared_ptr<const MonsterM
     }
     rig.enclosing = shapes ? EnclosingCapsule(*model, *shapes) : EnclosingCapsule(kind.hitShapes);
     rig.shapes = shapes ? std::move(*shapes) : kind.hitShapes;
+    rig.struck = StruckBodyOf(*model, rig.shapes);
     rig.model = std::move(model);
     return rig;
 }

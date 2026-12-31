@@ -7,7 +7,9 @@
 #include "WorldTestSupport.hpp"
 
 #include "object_fps_pvp/sim/GroundDirection.hpp"
+#include "object_fps_pvp/world/BodyHits.hpp"
 #include "object_fps_pvp/world/MonsterMind.hpp"
+#include "object_fps_pvp/world/MonsterPose.hpp"
 #include "object_fps_pvp/world/Monsters.hpp"
 #include "object_fps_pvp/world/Scene.hpp"
 
@@ -101,6 +103,17 @@ inline std::shared_ptr<PW::GameContent> Furnished(const PW::GameContent& content
     REQUIRE_MESSAGE(scene.has_value(), error);
     copy->scenes.front() = std::move(*scene);
     return copy;
+}
+
+// A ray at one monster alone, as a shot of the Match tries it.
+inline std::optional<PW::BodyHit> StrikeStanding(const object_fps_pvp::character::CharacterDefinition& kind, const Math::Vec3& feet, const float yaw,
+                                                 const PW::ActMoment& now, const Math::Ray& ray, const float range, const std::optional<float> wall) {
+    PW::SeenMonster seen{.now = now};
+    seen.body.feet = feet;
+    seen.body.yaw = yaw;
+    if (!PW::MetFrom(kind, seen, ray, range)) return std::nullopt;
+    object_fps_pvp::character::MonsterPoser poser;
+    return PW::StrikeBody(PW::StruckShapes(kind, seen, poser), kind.parts, ray, range, wall);
 }
 
 inline constexpr float kHalfTurn = std::numbers::pi_v<float>;

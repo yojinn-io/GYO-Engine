@@ -11,6 +11,7 @@
 #include "object_fps_pvp/world/ItemTree.hpp"
 #include "object_fps_pvp/world/MonsterLoot.hpp"
 #include "object_fps_pvp/world/MonsterMind.hpp"
+#include "object_fps_pvp/world/MonsterPose.hpp"
 #include "object_fps_pvp/world/MonsterRoute.hpp"
 #include "object_fps_pvp/world/MonsterStrike.hpp"
 #include "object_fps_pvp/world/Monsters.hpp"
@@ -851,7 +852,19 @@ struct JudgedPlayers final {
     Bodies bodies;
     Motions motions;
 };
-using JudgedMonsters = K::Query<K::Read<MonsterBody>, K::Read<CharacterKindId>, K::Write<MonsterHealth>>;
+struct JudgedMonsters final {
+    using Bodies = K::Query<K::Read<MonsterBody>, K::Read<CharacterKindId>, K::Write<MonsterHealth>>;
+    using Acts = K::Query<K::Read<MonsterAct>>;
+    using ParamFields = K::TypeList<Bodies, Acts, K::Local<character::MonsterPoser>>;
+    Bodies bodies;
+    Acts acts;
+    K::Local<character::MonsterPoser> poser;
+    // (One without a brain has none, and never attacks.)
+    [[nodiscard]] MonsterAct ActOf(const K::EntityId monster) const {
+        const MonsterAct* act = acts.Get<MonsterAct>(monster);
+        return act != nullptr ? *act : MonsterAct{};
+    }
+};
 
 // What a body is posed with, kept from one to the next.
 struct Posing final {
@@ -930,19 +943,23 @@ std::optional<BodyHit> StrikePlayer(const GameRules& rules, JudgedPlayers& playe
     return StrikeBody(shapes, kind.parts, shot.ray, shot.range, shot.wall);
 }
 
-// Where a shot strikes a living monster: where it stands now, or (seen) where its shooter saw it. What an attack does with
-// its parts (moment: moved, covered, exposed) is the step's own either way: a Client draws that at the step its own
-// player is predicted at, the step the shot is judged in, not at the time it shows the monster's body at (pvp-boss
-// declaration 6.1).
-std::optional<BodyHit> StrikeMonster(const character::CharacterDefinition& kind, const K::EntityId target, const MonsterBody& now,
-                                     const ActMoment& moment, const ShotPath& shot, const std::optional<SeenBodies>& seen) {
-    MonsterBody body = now;
-    if (seen) {
-        const std::optional<BodySample> was = seen->Of(target);
-        if (!was) return std::nullopt;
-        body = MonsterBody{was->feet, was->yaw};
-    }
-    return StrikeStanding(kind, body.feet, body.yaw, moment, shot.ray, shot.range, shot.wall);
+// A living monster as a shot meets it: as it is now, or (seen) as its shooter saw it. What the parts of its blocks do (moved,
+// covered, exposed) is the step's own either way: a Client draws that at the step its own player is predicted at, the step the
+// shot is judged in, not at the time it shows the monster's body at (pvp-boss declaration 6.1; ActsInOwnStep says when a
+// model's attack is so). nullopt: its shooter saw none.
+std::optional<SeenMonster> SeenBy(const JudgedMonsters& monsters, const K::EntityId target, const StepAt& step, const std::optional<SeenBodies>& seen) {
+    const MonsterHealth& health = *monsters.bodies.Get<MonsterHealth>(target);
+    const MonsterAct act = monsters.ActOf(target);
+    SeenMonster monster{.id = target, .time = static_cast<double>(step.tick), .body = *monsters.bodies.Get<MonsterBody>(target), .act = act,
+                        .hurtTick = health.hurtTick, .now = MomentOf(act, health, step.tick, step.nanos)};
+    if (!seen) return monster;
+    const std::optional<BodySample> was = seen->Of(target);
+    if (!was) return std::nullopt;
+    monster.time = seen->time;
+    monster.body = MonsterBody{was->feet, was->yaw, was->gait};
+    monster.act = was->act;
+    monster.hurtTick = was->hurtTick;
+    return monster;
 }
 
 // The row of the part a shot struck: how much the target's body takes there (its final values).
@@ -955,7 +972,7 @@ sim::BodyPart StruckPart(const StatView& view, const K::EntityId target, const C
 // Each shot of the step, by its shooter's ascending id: what it meets first, and what that takes. Shot after shot, not
 // all placed first: one that dies or is hurt by a shot is so for the next. With the lag compensation rules (history) the
 // bodies are where its shooter saw them; the walls and the doors, the shooter's own eye and who is alive are of now.
-K::SystemResult JudgeShots(JudgedPlayers players, JudgedMonsters monsters, K::Query<K::Read<MonsterAct>> acts, Harm harm, Posing posing, Sightlines walls,
+K::SystemResult JudgeShots(JudgedPlayers players, JudgedMonsters monsters, Harm harm, Posing posing, Sightlines walls,
                            K::Query<K::Read<Shootable>> shootable, K::Res<BodyHistory> history, K::Res<GameRules> rules,
                            K::Res<WT::Tick> tick, K::Res<WT::ActiveTime> time) {
     const StepAt step{tick->value, StepNanos(*time)};
@@ -978,21 +995,36 @@ K::SystemResult JudgeShots(JudgedPlayers players, JudgedMonsters monsters, K::Qu
                 world = sim::WorldHitCandidate{(*wall)->hit.t, shootable.Contains((*wall)->entity) ? (*wall)->entity : K::EntityId{0}};
             }
             if (world) shot.wall = world->distance;
-            std::vector<sim::BodyHitCandidate> candidates;
-            const auto meets = [&candidates](const K::EntityId body, const std::optional<BodyHit>& met) {
-                if (met) candidates.push_back(sim::BodyHitCandidate{body, met->distance, met->part});
+            // monster: nullopt of a player, before whom there is nothing to try: it is asked first.
+            struct Target final {
+                K::EntityId id = 0;
+                std::optional<SeenMonster> monster;
             };
+            std::vector<BodyAhead<Target>> ahead;
             for (const K::EntityId target : players.bodies.Entities()) {
-                if (target != shooter) meets(target, StrikePlayer(*rules, players, harm.weapons, posing, target, shot, step, seen));
+                if (target != shooter) ahead.push_back({Target{target, std::nullopt}});
             }
-            monsters.ForEach([&](const K::EntityId target, const MonsterBody& body, const CharacterKindId& kind, K::Mut<MonsterHealth> health) {
-                if (!health.Read().Alive()) return;
-                // (One without a brain has none, and never attacks.)
-                const MonsterAct* act = acts.Get<MonsterAct>(target);
-                const ActMoment moment = MomentOf(act != nullptr ? *act : MonsterAct{}, health.Read(), step.tick, step.nanos);
-                meets(target, StrikeMonster(KindOf(*rules, kind), target, body, moment, shot, seen));
-            });
-            return sim::ChooseShotOutcome(world, candidates, shot.range);
+            const auto kindOf = [&](const K::EntityId monster) -> const character::CharacterDefinition& {
+                return KindOf(*rules, *monsters.bodies.Get<CharacterKindId>(monster));
+            };
+            for (const K::EntityId target : monsters.bodies.Entities()) {
+                if (!monsters.bodies.Get<MonsterHealth>(target)->Alive()) continue;
+                std::optional<SeenMonster> monster = SeenBy(monsters, target, step, seen);
+                const std::optional<float> from = monster ? MetFrom(kindOf(target), *monster, shot.ray, shot.range) : std::nullopt;
+                if (from) ahead.push_back({Target{target, std::move(monster)}, *from});
+            }
+            const auto strike = [&](const Target& target) -> std::optional<sim::BodyHitCandidate> {
+                std::optional<BodyHit> met;
+                if (!target.monster) {
+                    met = StrikePlayer(*rules, players, harm.weapons, posing, target.id, shot, step, seen);
+                } else {
+                    const character::CharacterDefinition& kind = kindOf(target.id);
+                    met = StrikeBody(StruckShapes(kind, *target.monster, *monsters.poser), kind.parts, shot.ray, shot.range, shot.wall);
+                }
+                if (!met) return std::nullopt;
+                return sim::BodyHitCandidate{target.id, met->distance, met->part};
+            };
+            return sim::ChooseShotOutcome(world, StrikeNearest(std::move(ahead), shot.wall, strike), shot.range);
         };
         const float reach = weapon->rules.shotRange;
         const Math::Ray sight = ViewRay(KindOf(*rules, *players.bodies.Get<CharacterKindId>(shooter)).bodySize, *players.bodies.Get<PlayerBody>(shooter));
@@ -1016,13 +1048,17 @@ K::SystemResult JudgeShots(JudgedPlayers players, JudgedMonsters monsters, K::Qu
         record.part = outcome.part;
         record.distance = before + outcome.distance;
         const K::EntityId target = record.target;
-        if (outcome.kind == sim::ShotHitKind::Body && monsters.Contains(target)) {
+        if (outcome.kind == sim::ShotHitKind::Body && monsters.bodies.Contains(target)) {
             // A monster is hurt whatever the stage and the team rule say: they are about the players.
-            auto health = monsters.GetMut<MonsterHealth>(target);
-            const sim::BodyPart part = StruckPart(view, target, *monsters.Get<CharacterKindId>(target), outcome.part);
+            auto health = monsters.bodies.GetMut<MonsterHealth>(target);
+            const CharacterKindId kind = *monsters.bodies.Get<CharacterKindId>(target);
+            const sim::BodyPart part = StruckPart(view, target, kind, outcome.part);
             const sim::Hurting hurt = HurtPart(harm.partHealths, target, outcome.part, part, health.Read().hp, sim::ShotDamage(weapon->rules, part));
             record.damage = hurt.damage;
-            if (hurt.left.hp != health.Read().hp) health->hp = hurt.left.hp;
+            if (hurt.left.hp != health.Read().hp) {
+                if (hurt.left.hp != 0 && Flinches(KindOf(*rules, kind), monsters.ActOf(target), health.Read(), step.tick, step.nanos)) health->hurtTick = step.tick;
+                health->hp = hurt.left.hp;
+            }
             if (hurt.left.hp == 0) {
                 health->deathTick = step.tick;
                 health->killer = shooter;
@@ -1064,7 +1100,7 @@ K::SystemResult AnimatePlayers(K::Query<K::Read<Owner>, K::Read<CharacterKindId>
 // the step's input (a step whose input did not come has the last one's).
 K::SystemResult RecordBodies(K::Query<K::Read<Owner>, K::Read<CharacterKindId>, K::Read<PlayerBody>, K::Read<PlayerCombat>, K::Read<HitLog>,
                                       K::Read<PlayerMotion>> players,
-                             K::Query<K::Read<MonsterBody>, K::Read<MonsterHealth>> monsters,
+                             K::Query<K::Read<MonsterBody>, K::Read<MonsterHealth>> monsters, K::Query<K::Read<MonsterAct>> acts,
                              K::Query<K::Read<N::PeerControls>, K::Read<N::PeerInput<PlayerInput>>> peers, ActiveQuery active, HeldQuery held,
                              ItemQuery items, K::Query<K::Read<WeaponTiming>> timings, Posing posing, K::ResMut<BodyHistory> history,
                              K::Res<GameRules> rules, K::Res<WT::Tick> tick, K::Res<WT::ActiveTime> time) {
@@ -1080,7 +1116,9 @@ K::SystemResult RecordBodies(K::Query<K::Read<Owner>, K::Read<CharacterKindId>, 
                   .shapes = PlaceShapes(KindOf(*rules, kind), {owner, body, combat, hits, motion, now}, posing, step)});
     });
     monsters.ForEach([&](const K::EntityId id, const MonsterBody& body, const MonsterHealth& health) {
-        if (health.Alive()) kept.Add({.id = id, .feet = body.feet, .yaw = body.yaw});
+        if (!health.Alive()) return;
+        const MonsterAct* act = acts.Get<MonsterAct>(id);
+        kept.Add({.id = id, .feet = body.feet, .yaw = body.yaw, .gait = body.gait, .act = act != nullptr ? *act : MonsterAct{}, .hurtTick = health.hurtTick});
     });
     peers.ForEach([&](K::EntityId, const N::PeerControls& controls, const N::PeerInput<PlayerInput>& input) {
         if (const auto at = RewoundTo(input.lastView, step.tick, kept.Limit())) kept.Saw(controls.entity, *at);

@@ -50,9 +50,9 @@ std::uint8_t ReadCharacter(const data::Json::Value& value, const std::string& at
         throw data::FieldRefused(at, called + " is the players'",
                                  data::Words{"プレイヤーのキャラクターは、モンスターに使えません", "The players' character cannot be a monster"});
     }
-    if (kind->rig || kind->model) {
-        throw data::FieldRefused(at, called + " has a model: a monster is not posed yet, only one drawn as blocks comes",
-                                 data::Words{"モデルのあるキャラクターは、まだモンスターに使えません", "A character with a model cannot be a monster yet"});
+    if (kind->rig) {
+        throw data::FieldRefused(at, called + " has a model made as the players': a monster's is its file's model",
+                                 data::Words{"プレイヤーの形式のモデルのキャラクターは、モンスターに使えません", "A character with a model made as the players' cannot be a monster"});
     }
     return place;
 }

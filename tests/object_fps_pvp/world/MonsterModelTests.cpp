@@ -306,15 +306,14 @@ TEST_CASE("world: monster models: the check without playing says what is wrong o
     }
 }
 
-TEST_CASE("world: monster models: a monster on a model is put in no spawn yet") {
+TEST_CASE("world: monster models: a spawn may bring out one on a model") {
     std::string error;
     const auto spawned = Load({}, error, [](const ContentFolder& folder) {
         folder.Write("spawns/walker.json", R"({"version": 3, "id": "walker", "character": "walker"})");
         folder.Write("spawns/spawns.json", R"({"version": 1, "spawns": ["walker.json"]})");
     });
-    CHECK_FALSE_MESSAGE(spawned.has_value(), "[mm-no-spawn]");
-    CHECK_MESSAGE(error.find("spawns/walker.json") != std::string::npos, error);
-    CHECK_MESSAGE(error.find("has a model") != std::string::npos, "[mm-no-spawn] " << error);
+    REQUIRE_MESSAGE(spawned.has_value(), "[mm-spawn] " << error);
+    CHECK_MESSAGE(spawned->characters.kinds.at(spawned->monsterSpawns.at(0).character).monster != nullptr, "[mm-spawn]");
 }
 
 TEST_CASE("world: monster models: private clips are not asked for where they are not") {

@@ -1,5 +1,7 @@
 #include "client/RemoteView.hpp"
 
+#include "object_fps_pvp/world/MonsterPose.hpp"
+
 #include <algorithm>
 
 namespace object_fps_pvp::client {
@@ -34,6 +36,9 @@ MonsterSample Blend(const MonsterSample& a, const MonsterSample& b, const double
     const present::RemotePose blended = present::BlendPose({.feet = a.body.feet, .yaw = a.body.yaw}, {.feet = b.body.feet, .yaw = b.body.yaw}, fraction);
     out.body.feet = blended.feet;
     out.body.yaw = blended.yaw;
+    out.body.gait = PW::BlendGaits(a.body.gait, b.body.gait, static_cast<float>(fraction));
+    const double time = static_cast<double>(a.tick) + fraction * static_cast<double>(b.tick - a.tick);
+    out.health.hurtTick = PW::HurtAt(a.health.hurtTick, b.health.hurtTick, time);
     return out;
 }
 

@@ -1,6 +1,7 @@
 #include "world/Corpses.hpp"
 
 #include "object_fps_pvp/character/CharacterRig.hpp"
+#include "object_fps_pvp/character/MonsterModel.hpp"
 #include "object_fps_pvp/sim/PlayerAnimation.hpp"
 #include "object_fps_pvp/world/Containers.hpp"
 #include "object_fps_pvp/world/ContentHash.hpp"
@@ -26,6 +27,7 @@
 #include <optional>
 #include <string>
 #include <utility>
+#include <vector>
 
 namespace object_fps_pvp::world {
 
@@ -67,15 +69,16 @@ Base::Result<bool, K::KernelError> LeaveOnCorpse(const K::EntityId dead, const C
 }
 
 CorpseShape CorpseShapeOf(const character::CharacterDefinition& kind) {
-    const character::CharacterRig* const rig = kind.rig.get();
-    if (rig == nullptr) {
+    const std::vector<character::HitShape> lying =
+        kind.rig ? character::PlaceHitShapes(kind, character::FinalDeathPose(*kind.rig), Math::Vec3{}, 0.0F) : character::PlaceFallen(kind);
+    if (lying.empty()) {
         const float r = kind.bodySize.radius;
         const float half = 0.5F * kind.bodySize.height;
         return CorpseShape{Math::Vec3{0.0F, r, -half}, Math::Vec3{r, r, half}};
     }
     Math::Vec3 low{std::numeric_limits<float>::max(), std::numeric_limits<float>::max(), std::numeric_limits<float>::max()};
     Math::Vec3 high = low * -1.0F;
-    for (const character::HitShape& shape : character::PlaceHitShapes(kind, character::FinalDeathPose(*rig), Math::Vec3{}, 0.0F)) {
+    for (const character::HitShape& shape : lying) {
         // How far it reaches from its ends on each axis: a box turned, the sum of its half edges'.
         Math::Vec3 reach{shape.radius, shape.radius, shape.radius};
         if (shape.box) {

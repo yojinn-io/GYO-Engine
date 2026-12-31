@@ -12,6 +12,7 @@
 #include "object_fps_pvp/world/GroundItems.hpp"
 #include "object_fps_pvp/world/MonsterCrowd.hpp"
 #include "object_fps_pvp/world/MonsterPatrol.hpp"
+#include "object_fps_pvp/world/MonsterPose.hpp"
 #include "object_fps_pvp/world/MonsterRoute.hpp"
 #include "object_fps_pvp/world/MonsterStrike.hpp"
 #include "object_fps_pvp/world/Sight.hpp"
@@ -522,6 +523,7 @@ K::SystemResult WalkMonsters(Bodies bodies, Legs legs, ItemQuery items, Walls wa
             failure = std::move(landed).error();
             return;
         }
+        if (alive && kind.monster) StepGait(*kind.monster->model, OverGround(body.feet, walker.feet), seconds, body.gait);
         body.feet = walker.feet;
         footing.verticalVelocity = walker.verticalVelocity;
         footing.grounded = walker.grounded;

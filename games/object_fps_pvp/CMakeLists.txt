@@ -119,6 +119,7 @@ gyo_game_add_library(world OUT_TARGET object_fps_pvp_world
     src/world/Bindings.cpp
     src/world/BodyHistory.cpp
     src/world/BodyHits.cpp
+    src/world/MonsterPose.cpp
     src/world/Carried.cpp
     src/world/CarriedWire.cpp
     src/world/Config.cpp

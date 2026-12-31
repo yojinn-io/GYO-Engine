@@ -560,7 +560,7 @@ TEST_CASE("world: the shipped hall: an attack that opens a part opens it to a sh
             const auto shown = std::find_if(parts.begin(), parts.end(), [&](const PW::PlacedPart& part) { return part.shape.part == weak; });
             REQUIRE(shown != parts.end());
             const Math::Ray ray{eye, Math::Normalize(shown->shape.a - eye)};
-            const auto hit = PW::StrikeStanding(kind, match.stands.feet, match.stands.yaw, moment, ray, 100.0F, std::nullopt);
+            const auto hit = StrikeStanding(kind, match.stands.feet, match.stands.yaw, moment, ray, 100.0F, std::nullopt);
             REQUIRE(hit.has_value());
             return hit->part;
         };
