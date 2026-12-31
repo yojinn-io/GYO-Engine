@@ -871,20 +871,33 @@ std::optional<std::string> OwnerIn(std::string_view way, std::string_view path) 
     return owner.value_or(std::string());
 }
 
+AssetPlace PlaceOf(const AssetPlace& place, const std::string_view owner, const std::string_view file, const std::string_view name) {
+    const auto with = [](std::string text, const std::string_view what, const std::string_view value) {
+        for (std::size_t at = text.find(what); at != std::string::npos; at = text.find(what, at + value.size())) text.replace(at, what.size(), value);
+        return text;
+    };
+    return {with(with(place.path, kFilePlace, file), kOwnerPlace, owner), with(with(place.id, kNamePlace, name), kOwnerPlace, owner)};
+}
+
+std::optional<std::string> OwnerIn(const AssetPlace& place, const std::string_view path, const std::string_view id) {
+    const auto owner = OwnerIn(place.path, path);
+    if (!owner) return std::nullopt;
+    const std::string way = PlaceOf(place, *owner, {}, kNamePlace).id;
+    const std::size_t name = way.find(kNamePlace);
+    if (name == std::string::npos) return way == id ? owner : std::nullopt;
+    const std::string_view after = std::string_view(way).substr(name + kNamePlace.size());
+    const bool fits = id.size() > name + after.size() && id.starts_with(std::string_view(way).substr(0, name)) && id.ends_with(after);
+    return fits ? owner : std::nullopt;
+}
+
 std::optional<SoundingFiles> Description::SoundingWith(const std::string_view path) const {
     for (const AssetKind& kind : assets) {
         if (!kind.sounds) continue;
         for (const std::string& way : {kind.markers->place.path, kind.sounds->place.path, kind.sounds->from}) {
             const auto owner = OwnerIn(way, path);
             if (!owner) continue;
-            const auto of = [&](std::string written) {
-                for (std::size_t at = written.find(kOwnerPlace); at != std::string::npos; at = written.find(kOwnerPlace, at + owner->size())) {
-                    written.replace(at, kOwnerPlace.size(), *owner);
-                }
-                return written;
-            };
-            return SoundingFiles{{of(kind.markers->place.path), of(kind.markers->place.id)}, {of(kind.sounds->place.path), of(kind.sounds->place.id)},
-                                 of(kind.sounds->from), &*kind.sounds};
+            return SoundingFiles{PlaceOf(kind.markers->place, *owner, {}, {}), PlaceOf(kind.sounds->place, *owner, {}, {}),
+                                 PlaceOf({kind.sounds->from, {}}, *owner, {}, {}).path, &*kind.sounds};
         }
     }
     return std::nullopt;

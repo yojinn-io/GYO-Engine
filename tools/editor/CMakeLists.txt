@@ -66,9 +66,19 @@ target_link_libraries(gyo_editor_data PUBLIC gyo_editor_foundation gyo_asset_bui
 gyo_embed_text(gyo_editor_data FILE data/words.json NAMESPACE editor::detail
     FUNCTION DataWordsText HEADER DataWordsText.hpp)
 
+# The raw material: sounds, models and their pictures, by the kinds its description says.
+add_library(gyo_editor_assets STATIC assets/src/Assets.cpp assets/src/Checks.cpp assets/src/Credits.cpp assets/src/Operations.cpp)
+target_include_directories(gyo_editor_assets PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/assets/include")
+# A WAV becomes a clip as the audio editor makes one: that tool may not be in this build itself.
+add_subdirectory(../audio_editor/conversion audio_editor_conversion)
+target_link_libraries(gyo_editor_assets PUBLIC gyo_editor_foundation GYO::Asset GYO::Shell
+    PRIVATE gyo_asset_builder_registration gyo_audio_editor_conversion GYO::Audio GYO::Image GYO::Json GYO::OS)
+gyo_embed_text(gyo_editor_assets FILE assets/words.json NAMESPACE editor::detail
+    FUNCTION AssetWordsText HEADER AssetWordsText.hpp)
+
 add_executable(gyo_editor app/Main.cpp)
-target_link_libraries(gyo_editor PRIVATE gyo_editor_data gyo_editor_level GYO::OS)
-set(_gyo_editor_targets gyo_editor_foundation gyo_editor_foundation_gui gyo_editor_level gyo_editor_data gyo_editor)
+target_link_libraries(gyo_editor PRIVATE gyo_editor_assets gyo_editor_data gyo_editor_level GYO::OS)
+set(_gyo_editor_targets gyo_editor_foundation gyo_editor_foundation_gui gyo_editor_level gyo_editor_data gyo_editor_assets gyo_editor)
 if(GYO_TOOL_VARIANT STREQUAL "gui")
     # The window: Dear ImGui in imgui_tool_window's Product, the map a 3D camera's picture of Mesh3ds. The libraries have
     # no backend; the executable carries sdl_window and sdl_gpu, the window's test none (tests/editor).

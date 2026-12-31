@@ -1,0 +1,45 @@
+#pragma once
+
+#include "editor/foundation/Problems.hpp"
+#include "editor/foundation/Words.hpp"
+
+#include <cstdint>
+#include <optional>
+#include <string>
+#include <string_view>
+
+// What a file from outside has to be to become an asset, and the bytes it goes in as. No file is read or written here.
+namespace editor::assets {
+
+// Those of words.json here with the foundation's.
+[[nodiscard]] const Words& AllWords();
+
+struct SoundFacts final {
+    double seconds = 0;
+    std::uint16_t channels = 0;
+};
+struct PictureFacts final {
+    std::uint32_t width = 0;
+    std::uint32_t height = 0;
+};
+
+struct Checked final {
+    // As it goes into the game's content; empty with an error.
+    std::string bytes;
+    Problems problems;
+    std::optional<SoundFacts> sound{};
+    std::optional<PictureFacts> picture{};
+};
+
+// A WAV as the clip the game plays: its samples as they are when it is one already. name is the source file's, for the
+// noise that rounding needs: the same file always gives the same bytes.
+[[nodiscard]] Checked CheckSound(std::string_view wav, std::string_view name);
+// A PNG without what is not its picture: texts, the time, where and with what it was made. Its pixels stay.
+[[nodiscard]] Checked CheckPicture(std::string_view png);
+
+// A name as a file of the content has it: its spaces as '_'. None when it has another character than letters and digits of
+// ASCII, '_', '-' and '.', or no letter or digit.
+[[nodiscard]] std::optional<std::string> AssetName(std::string_view written);
+[[nodiscard]] std::string LowerCase(std::string_view text);
+
+} // namespace editor::assets

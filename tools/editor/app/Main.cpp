@@ -1,3 +1,4 @@
+#include "editor/assets/Operations.hpp"
 #include "editor/data/Operations.hpp"
 #include "editor/data/SaveAll.hpp"
 #include "editor/foundation/Project.hpp"
@@ -34,17 +35,18 @@ constexpr std::string_view kHelp =
     "info lists the game's maps, what can be placed in them, what a reference can name\n"
     "and what could not be read, and says whether the game is built.\n"
     "\n"
-    "On the game's data and on a map, by its id; what a command changes it saves:\n";
+    "On the game's data, on a map by its id, and on the assets; what a command changes it saves:\n";
 constexpr std::string_view kHelpEnd =
     "\n"
     "A file is saved into the game's own when the game has read it and found nothing wrong.\n"
     "Anything else is kept as a draft in your user folder; the next command goes on from it.\n"
+    "An asset is no draft: it goes in at once, or not at all.\n"
     "Exit status: 0 done, 1 the window did not start or stopped, 2 usage, 3 the game or the\n"
     "map cannot be opened, 4 it cannot be done or written, 5 the game did not take it\n"
     "(errors, or a draft).\n";
 
 void PrintHelp(std::ostream& out) {
-    out << kHelp << editor::data::CommandsHelp() << editor::level::CommandsHelp() << kHelpEnd;
+    out << kHelp << editor::data::CommandsHelp() << editor::level::CommandsHelp() << editor::assets::CommandsHelp() << kHelpEnd;
 }
 
 int Usage(const std::string_view message) {
@@ -114,6 +116,11 @@ int Run(const std::span<const std::string> arguments) {
         const auto user = UserFolder();
         if (!user) return 3;
         return editor::data::RunCommand(arguments.subspan(1), *user, &editor::data::PlanSave, std::cout, std::cerr);
+    }
+    if (arguments.size() >= 2 && editor::assets::Operations().Find(arguments[1]) != nullptr) {
+        const auto user = UserFolder();
+        if (!user) return 3;
+        return editor::assets::RunCommand(arguments.subspan(1), *user, std::cout, std::cerr);
     }
     return Usage("not a command of the editor");
 }

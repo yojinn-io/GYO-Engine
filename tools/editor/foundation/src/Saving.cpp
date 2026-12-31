@@ -128,6 +128,10 @@ std::vector<std::string> Workspace::AllOf(const KeptKind kind, const std::string
     return all;
 }
 
+std::vector<std::string> Workspace::AllOf(const KeptKind kind) const {
+    return FilesUnder(folder_ + "/" + std::string(FolderOf(kind)));
+}
+
 Result<PendingSave> PendingSave::Begin(std::shared_ptr<const Project> project, Workspace workspace, std::vector<SaveRequest> requests,
                                        const Plan plan, Ask ask, const Clock::time_point now) {
     for (const SaveRequest& request : requests) {

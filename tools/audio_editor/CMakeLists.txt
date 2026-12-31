@@ -3,31 +3,24 @@
 # file. Bringing the clip into a game's content (copying and registering it) is AssetBuilder's import. The clip
 # format is the audio Module's (GYO::Audio); asset (GYO::Asset) only joins a version 2 project's content root and path.
 # Files go through engine/io, JSON through the json Module.
+add_subdirectory(conversion)
 add_library(gyo_audio_editor_core STATIC
-    src/Conversion.cpp
-    src/Edit.cpp
     src/Editor.cpp
     src/FileAccess.cpp
     src/Operations.cpp
     src/PreviewPlayer.cpp
     src/ProjectFile.cpp
     src/SoundExport.cpp
-    src/Wav.cpp
     src/Waveform.cpp
 )
 target_include_directories(gyo_audio_editor_core PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/include")
 target_compile_features(gyo_audio_editor_core PUBLIC cxx_std_20)
 target_link_libraries(gyo_audio_editor_core
-    PUBLIC GYO::Base GYO::Audio GYO::Time GYO::Window GYO::Shell GYO::Json
+    PUBLIC gyo_audio_editor_conversion GYO::Base GYO::Audio GYO::Time GYO::Window GYO::Shell GYO::Json
     PRIVATE GYO::Asset GYO::IO GYO::OS
 )
-# Reproducible conversion: no fused multiply-add, so a compiler may not round the filter differently from the plain
-# expression (the same source and settings give the same bytes on every platform).
-if(NOT MSVC)
-    set_source_files_properties(src/Conversion.cpp PROPERTIES COMPILE_OPTIONS "-ffp-contract=off")
-endif()
 
-set(_gyo_audio_editor_targets gyo_audio_editor_core gyo_audio_editor)
+set(_gyo_audio_editor_targets gyo_audio_editor_conversion gyo_audio_editor_core gyo_audio_editor)
 add_executable(gyo_audio_editor src/Main.cpp)
 target_compile_features(gyo_audio_editor PRIVATE cxx_std_20)
 # The UTF-8 command line and console come from the OS layer.

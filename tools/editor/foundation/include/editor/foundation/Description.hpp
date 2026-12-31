@@ -234,6 +234,11 @@ struct AssetKind final {
 // The owner in a path that is written this way, empty when the way has none; nullopt: it is not written this way.
 [[nodiscard]] std::optional<std::string> OwnerIn(std::string_view way, std::string_view path);
 
+// The owner of a file that is at a place and registered as one there is.
+[[nodiscard]] std::optional<std::string> OwnerIn(const AssetPlace& place, std::string_view path, std::string_view id);
+// Where a new one goes, and what it is registered as.
+[[nodiscard]] AssetPlace PlaceOf(const AssetPlace& place, std::string_view owner, std::string_view file, std::string_view name);
+
 // The three files that go together for a set's clips to sound, and the ids the first two are registered as.
 struct SoundingFiles final {
     AssetPlace markers;

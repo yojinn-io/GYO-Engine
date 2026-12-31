@@ -1,0 +1,21 @@
+{
+  "schema": "gyo.editor_words",
+  "version": 1,
+  "words": [
+    {"word": "asset.not_wav", "ja": "WAV として読めません。WAV（モノラルかステレオ）で書き出してください", "en": "Not a readable WAV. Export it as a WAV, mono or stereo"},
+    {"word": "asset.not_png", "ja": "PNG として読めません。PNG で書き出してください", "en": "Not a readable PNG. Export it as a PNG"},
+    {"word": "asset.is_jpeg", "ja": "PNG ではありません（中身は JPEG）。PNG で書き出してください", "en": "Not a PNG: it is a JPEG inside. Export it as a PNG"},
+    {"word": "asset.too_wide", "ja": "大きすぎます。縦横とも {most} までにしてください", "en": "Too large. Its width and height can be {most} at most"},
+    {"word": "asset.new_size", "ja": "大きさが変わります：{before} → {after}", "en": "The size changes: {before} → {after}"},
+    {"word": "asset.too_big", "ja": "{size} MB あります。100 MB 以上のファイルは共有できません。50 MB までにしてください", "en": "{size} MB. A file of 100 MB cannot be shared. Keep it under 50 MB"},
+    {"word": "asset.big", "ja": "{size} MB あります。50 MB までにしてください", "en": "{size} MB. Keep it under 50 MB"},
+    {"word": "asset.needs_name", "ja": "「{file}」には英数字の名前が要ります", "en": "\"{file}\" needs a name in letters and digits"},
+    {"word": "asset.name_taken", "ja": "「{name}」はもうあります。別の名前にするか、今あるものを入れ替えてください", "en": "There is a \"{name}\" already. Use another name, or replace the one there"},
+    {"word": "asset.id_too_long", "ja": "名前が長すぎます", "en": "The name is too long"},
+    {"word": "asset.no_file", "ja": "「{id}」のファイルがありません", "en": "The file of \"{id}\" is not there"},
+    {"word": "asset.not_registered", "ja": "ファイルはありますが、登録されていません。ゲームは読みません", "en": "The file is there but not registered. The game does not read it"},
+    {"word": "asset.no_credit", "ja": "誰が作ったか、書かれていません", "en": "It is not written down who made it"},
+    {"word": "asset.has_extras", "ja": "絵のほかに、文字や日時などの情報が入っています。もう一度取り込むと消えます", "en": "It has more in it than the picture, as texts or a time. Bringing it in again takes that out"},
+    {"word": "asset.not_as_played", "ja": "ゲームが読める形の WAV ではありません。もう一度取り込むと直ります", "en": "Not a WAV as the game reads it. Bringing it in again makes it one"}
+  ]
+}

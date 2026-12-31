@@ -61,6 +61,8 @@ public:
     // For more than one of a content file: to be given above in the place of its path.
     [[nodiscard]] static std::string OneMoreOf(const std::string& contentPath);
     [[nodiscard]] std::vector<std::string> AllOf(KeptKind kind, const std::string& contentPath) const;
+    // Everything kept of a kind, by what it was kept under.
+    [[nodiscard]] std::vector<std::string> AllOf(KeptKind kind) const;
 
 private:
     std::string folder_;
