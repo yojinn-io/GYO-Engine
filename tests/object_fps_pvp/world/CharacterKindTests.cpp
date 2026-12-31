@@ -294,25 +294,25 @@ TEST_CASE("world: kinds: a kind that does not load stops the content, naming it 
         CHECK_MESSAGE(error.find(why) != std::string::npos, "[mb-kinds-refused] " << error);
     };
     refused([](const ContentFolder& f) { f.Write("characters/characters.json", R"({"version": 1})"); }, "characters/characters.json: unsupported version");
-    refused([](const ContentFolder& f) { std::filesystem::remove(f.root / "characters/cube/character.json"); }, "characters/cube: ");
+    refused([](const ContentFolder& f) { std::filesystem::remove(f.root / "characters/cube/character.json"); }, "characters/cube/character.json: ");
     refused([](const ContentFolder& f) { f.Write("characters/cube/character.json", R"({"version": 8})"); },
-            "characters/cube: character.json: unsupported version");
+            "characters/cube/character.json: unsupported version");
     refused([](const ContentFolder& f) { f.Write("characters/cube/hitbox.json", kPostHits); },
-            "characters/cube: hitbox.json: the character has no part 'wood'");
+            "characters/cube/character.json: hitbox.json: the character has no part 'wood'");
     // Which is which: by their ids, whatever their folders are called.
     refused([](const ContentFolder& f) { f.Write("characters/post/character.json", ContentFolder::ReadText(f.root / "characters/cube/character.json")); },
-            "characters/post: character.json: another character is 'cube'");
+            "characters/post/character.json: another character is 'cube'");
     refused([](const ContentFolder& f) { f.Write("characters/characters.json", R"({"version": 2, "player": "player", "characters": ["cube/character.json"]})"); },
             "characters/characters.json: player names 'player', none of the characters");
     // Without a model only boxes are drawn, and there is no bone to hang a shape on.
     refused([](const ContentFolder& f) {
         f.Write("characters/cube/hitbox.json", R"({"version": 2, "shapes": [{"part": "shell", "kind": "box", "offset": [0, 0.2, 0], "half": [0.4, 0.2, 0.4]},
             {"part": "core", "kind": "sphere", "offset": [0, 0.6, 0], "radius": 0.2}]})");
-    }, "characters/cube: hitbox.json: a shape that is not a box");
+    }, "characters/cube/character.json: hitbox.json: a shape that is not a box");
     refused([](const ContentFolder& f) {
         f.Write("characters/cube/hitbox.json", R"({"version": 2, "shapes": [{"part": "shell", "kind": "box", "offset": [0, 0.2, 0], "half": [0.4, 0.2, 0.4]},
             {"part": "core", "kind": "sphere", "bone": "Head", "offset": [0, 0.6, 0], "radius": 0.2}]})");
-    }, "characters/cube: hitbox.json: ");
+    }, "characters/cube/hitbox.json: ");
 }
 
 TEST_CASE("world: kinds: a default weapon of any kind is one of the weapon table without a magazine") {

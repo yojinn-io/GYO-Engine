@@ -17,8 +17,8 @@ namespace object_fps_pvp::world {
 [[nodiscard]] data::RecordNote MonsterSpawnRecord();
 
 // In the order they are read: of two files with one line id, the later one here is wrong (the editor's data contract 4).
-[[nodiscard]] inline std::array<data::RecordNote, 7> ContentRecords() {
-    return {sim::WeaponRecord(), sim::EffectRecord(), sim::ItemRecord(), LootTableRecord(), MerchantRecord(), QuestRecord(), MonsterSpawnRecord()};
+[[nodiscard]] inline std::array<data::RecordNote, 8> ContentRecords() {
+    return {sim::WeaponRecord(), sim::CharacterRecord(), sim::EffectRecord(), sim::ItemRecord(), LootTableRecord(), MerchantRecord(), QuestRecord(), MonsterSpawnRecord()};
 }
 
 } // namespace object_fps_pvp::world

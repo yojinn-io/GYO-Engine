@@ -19,18 +19,28 @@ data::TextSpec APart() { return {.notEmpty = true, .maxBytes = kMaxPartNameBytes
 Table<LandingFields> LandingTable() {
     const auto move = Table<MoveFields>()
                           .Text("part", &MoveFields::part, {"部位", "Part"}, APart())
+                          .Help({"「体力」の部位の名前", "The name of a part, under Health"})
                           .Integer("landing", &MoveFields::landing, {"何回目の攻撃か", "Which landing"}, 1, {.min = 1.0, .max = static_cast<double>(kMaxLandings)})
+                          .Help({"1 から数えます。その回がないとき、部位は動きません", "From 1. When there is no such landing, the part stays"})
                           .Position("offset", &MoveFields::offset, {"当たる場所からのずれ", "From where it lands"})
+                          .Help({"当たる瞬間の、部位の中心の位置", "Where the middle of the part is as it strikes"})
                           .Number("above_metres", &MoveFields::aboveMetres, {"待つ高さ", "Waits above"},
                                   {.range = {.min = 0.0}, .initial = 1.0, .unit = "m", .refusal = "is below 0"})
+                          .Help({"予備動作のあいだ、当たる場所のこれだけ上で待ちます", "So far over the place it waits during the wind-up"})
                           .Number("drop_seconds", &MoveFields::dropSeconds, {"降りる時間", "Comes down in"}, Seconds(0.2))
-                          .Number("return_seconds", &MoveFields::returnSeconds, {"戻る時間", "Goes back in"}, Seconds(0.3));
+                          .Help({"予備動作の最後に、この時間で降ります。予備動作より長くはできません", "The last of the wind-up; not longer than it"})
+                          .Number("return_seconds", &MoveFields::returnSeconds, {"戻る時間", "Goes back in"}, Seconds(0.3))
+                          .Help({"硬直の最後に、この時間で戻ります。硬直より長くはできません", "The last of the recovery; not longer than it"});
     return Table<LandingFields>()
         .Number("height_metres", &LandingFields::heightMetres, {"高さ", "Height"}, Metres(2.0))
+        .Help({"これより高い所にいる相手には当たりません", "Who is higher than this is not struck"})
         .Choice("aim", &LandingFields::aim, {"狙い方", "Aim"},
                 {{"target", AttackAim::Target, {"追っている相手", "Whom it is after"}}, {"turns", AttackAim::Turns, {"見える相手を順番に", "Those it sees, in turn"}}})
+        .Help({"未入力なら、追っている相手", "If empty, whom it is after"})
         .Integer("landings", &LandingFields::landings, {"当たる回数", "Landings"}, 1, {.min = 1.0, .max = static_cast<double>(kMaxLandings)})
-        .List("moves", &LandingFields::moves, {"部位の動き", "Moves of parts"}, data::GroupElement({"動き", "Move"}, move), {.unique = "part"});
+        .Help({"2 以上なら、狙い方は「見える相手を順番に」。未入力なら 1", "With more than one it aims at those it sees, in turn. If empty, 1"})
+        .List("moves", &LandingFields::moves, {"部位の動き", "Moves of parts"}, data::GroupElement({"動き", "Move"}, move), {.unique = "part"})
+        .Help({"モデルのないキャラクターの、手などの動きです。未入力なら、動きません", "How a hand, say, of a character without a model goes. If empty, nothing moves"});
 }
 // The fields of a shape with landings, and what they must be together.
 template <typename Fields>
@@ -108,29 +118,45 @@ void TakeShape(const BoxFields& read, const BodyParts& parts, const std::string&
 data::FieldTable<AttackFields, data::NoTables> AttackTable() {
     const auto exposes = Table<ExposureFields>()
                              .Text("part", &ExposureFields::part, {"部位", "Part"}, APart())
-                             .Number("seconds", &ExposureFields::seconds, {"時間", "For"}, Seconds(0.5));
+                             .Help({"「体力」の部位の名前。この攻撃の後だけ撃てるようになります", "The name of a part, under Health: it can be shot only after this attack"})
+                             .Number("seconds", &ExposureFields::seconds, {"時間", "For"}, Seconds(0.5))
+                             .Help({"当たった瞬間から。攻撃後の硬直より長くはできません", "From the strike on; not longer than the recovery"});
     auto table =
         Table<AttackFields>()
             .Text("name", &AttackFields::name, {"名前", "Name"}, {.notEmpty = true, .initial = "attack_1"})
+            .Help({"行動が、この名前で攻撃を選びます", "Its behaviour takes the attack by this name"})
             .Number("damage", &AttackFields::damage, {"ダメージ", "Damage"},
-                    {.range = {.min = 0.0, .max = data::kMostUnsigned32 / 1000.0}, .initial = 10.0,
+                    {.range = {.min = 0.0, .max = data::kMostUnsigned32 / 1000.0}, .initial = 10.0, .unit = "HP",
                      .refusal = "is not a whole number of milli-points from 0 to 2^32 - 1", .decimals = 3})
+            .Help({"倍率が 1000 の部位に当たったときの量", "To a part that takes 1000 thousandths"})
             .Number("reach_metres", &AttackFields::reachMetres, {"届く距離", "Reach"}, Metres(1.0))
+            .Help({"扇形は、体の表面から相手の表面まで。ほかは、体の表面から当たる場所の中心まで",
+                   "An arc's: from its surface to the other's. The others': from its surface to the middle of where it lands"})
             .Number("windup_seconds", &AttackFields::windupSeconds, {"予備動作", "Wind-up"}, Seconds(0.8))
+            .Help({"始まってから当たるまで。避ける時間になります", "From its begin to the strike: the time there is to get away"})
             .Number("recovery_seconds", &AttackFields::recoverySeconds, {"攻撃後の硬直", "Recovery"}, Seconds(0.6))
+            .Help({"当たってから、次に動けるまで", "From the strike to when it may do anything else"})
             .Number("cooldown_seconds", &AttackFields::cooldownSeconds, {"次に使えるまで", "Until it may again"}, Seconds(2.0))
-            .Group("exposes", &AttackFields::exposes, {"弱点を出す", "Exposes a part"}, exposes);
+            .Help({"始まってから、同じ攻撃をまた始められるまで", "From one begin of this attack to the next"})
+            .Group("exposes", &AttackFields::exposes, {"弱点を出す", "Exposes a part"}, exposes)
+            .Help({"未入力なら、弱点は出ません", "If empty, it exposes none"});
     AddGives(table, &AttackFields::gives);
     table.Group("begins", &AttackFields::begins, {"始まる音", "Sound as it begins"}, CueTable())
+        .Help({"予備動作が始まるとき。未入力なら、鳴りません", "As the wind-up begins. If empty, none"})
         .Group("strikes", &AttackFields::strikes, {"当たる音", "Sound as it strikes"}, CueTable())
+        .Help({"当たる瞬間。外れても鳴ります。未入力なら、鳴りません", "As it strikes, whether or not it hits. If empty, none"})
         .Group("covers", &AttackFields::covers, {"弱点が閉じる音", "Sound as the part is covered again"}, CueTable())
+        .Help({"弱点を出す攻撃だけ。未入力なら、鳴りません", "For an attack that exposes a part. If empty, none"})
         .Case("arc_degrees", &AttackFields::shape, {"扇形", "Arc"},
               Table<ArcFields>().Number("arc_degrees", &ArcFields::degrees, {"当たる角度", "Angle"},
-                                        {.range = {.max = 360.0, .above = 0.0}, .initial = 60.0, .unit = "°", .refusal = "is not above 0 and at most 360"}))
+                                        {.range = {.max = 360.0, .above = 0.0}, .initial = 60.0, .unit = "°", .refusal = "is not above 0 and at most 360"})
+                                .Help({"正面を中心にした、全体の角度", "The whole angle, its front in the middle"}))
         .Case("radius_metres", &AttackFields::shape, {"円", "Circle"},
-              WithLandings(Table<CircleFields>().Number("radius_metres", &CircleFields::radiusMetres, {"半径", "Radius"}, Metres(1.5))))
+              WithLandings(Table<CircleFields>().Number("radius_metres", &CircleFields::radiusMetres, {"半径", "Radius"}, Metres(1.5))
+                                                .Help({"当たる場所の円の大きさ", "How wide the circle is where it lands"})))
         .Case("width_metres", &AttackFields::shape, {"まっすぐ", "Straight"},
-              WithLandings(Table<BoxFields>().Number("width_metres", &BoxFields::widthMetres, {"幅", "Width"}, Metres(1.5))))
+              WithLandings(Table<BoxFields>().Number("width_metres", &BoxFields::widthMetres, {"幅", "Width"}, Metres(1.5))
+                                             .Help({"足もとから届く距離までの帯の幅", "How wide the strip is, from its feet as far as it reaches"})))
         .Rule("exposes", {"弱点を出す時間は、攻撃後の硬直より長くできません", "The part is out for longer than the recovery"},
               [](const AttackFields& read, const data::NoTables&) {
                   return read.exposes && read.exposes->seconds > read.recoverySeconds

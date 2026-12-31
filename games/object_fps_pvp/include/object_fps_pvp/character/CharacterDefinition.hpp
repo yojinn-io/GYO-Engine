@@ -175,13 +175,17 @@ struct CharacterTable final {
     [[nodiscard]] const CharacterDefinition& Player() const { return Of(player); }
 };
 
-// Reads every kind of the list under root (the game's asset directory), with how a kind with a model holds each of the
-// weapons (LoadCharacterRig). nullopt with refusal, of the list, a weapon or a kind's folder: a character.json
-// (ParseCharacter), a rig or a hitbox.json not read, a kind without a model with a shape that is not a box (only boxes are
-// drawn), a solid_part that is not one shape, two kinds of one id, or none of the id the players play.
+// A file's text, by its path from the content's root; nullopt with why there is none.
+using FileText = std::function<std::optional<std::string>(const std::string& path, std::string& why)>;
+// Reads every kind of the list (its file, and what that says of its hit shapes, from text), with how a kind with a model
+// holds each of the weapons (LoadCharacterRig, from root, the game's asset directory). nullopt with refusal: of the list,
+// none of the id the players play; of a weapon, that it does not go with the players' kind; of a kind's folder, a rig not
+// read; of a hitbox.json, that it does not read; of a character.json, what ParseCharacter refuses, the id of one before it,
+// a part no shape is of or a shape of no part of it, a shape that is not a box of a kind without a model (only boxes are
+// drawn), or a solid_part that is not one shape.
 [[nodiscard]] std::optional<CharacterTable> LoadCharacters(const std::string& root, const std::vector<sim::WeaponDefinition>& weapons,
-                                                           data::FileRefusal& refusal);
-// ... with error: the refusal's path under root, and its detail.
+                                                           const FileText& text, data::FileRefusal& refusal);
+// ... with the files as they are under root; error: the refusal's path under root, and its detail.
 [[nodiscard]] std::optional<CharacterTable> LoadCharacters(const std::string& root, const std::vector<sim::WeaponDefinition>& weapons,
                                                            std::string& error);
 

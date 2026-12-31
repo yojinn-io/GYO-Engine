@@ -5251,6 +5251,68 @@ TEST_CASE("a row that is in another's place is not brought back to what that one
     CHECK(on.Text() == before);
 }
 
+TEST_CASE("the rows of what has some are put away and brought back, and change nothing; what is wrong in them is not put away") {
+    const auto root = MakeTownWithData("window-record-fold");
+    BuildGameWithData(root, "[]");
+    OnRecord on(root, "merchants/smith/merchant.json");
+    const std::string before = on.Text();
+    const Widget first{"offers", "0", "###field.fold"};
+    REQUIRE(Says("ネイラー一式"));
+    on.Press(first);
+    CHECK_FALSE(Says("ネイラー一式"));
+    CHECK(Says("nailer_kit")); // which one it is
+    CHECK(Says("バックパック")); // the next one's rows stay
+    on.Press({"offers", "###field.fold"});
+    CHECK_FALSE(Says("バックパック"));
+    CHECK(Says("nailer_kit, pack"));
+    on.Press({"offers", "###field.fold"});
+    CHECK_FALSE(Says("ネイラー一式")); // each is as it was left
+    CHECK(on.Text() == before);
+    CHECK_FALSE(DataOf(on.user).CanUndo());
+
+    // A number, where there is no name.
+    on.Go("weapons/nailer/weapon.json");
+    on.Press({"rules", "###field.fold"});
+    CHECK_FALSE(Says("次に撃てるまで"));
+    CHECK(Says("16.125, 0.25\xC2\xA0s"));
+
+    // It opens for what is wrong in it, and stays open until that is mended.
+    on.Go("merchants/smith/merchant.json");
+    BuildGameWithData(root, R"([{"path": "merchants/smith/merchant.json", "member": "offers[0].name", "detail": "d", "message": {"ja": "この名前は使えません", "en": "no"}}])");
+    on.user.Until([&] { return DataOf(on.user).Wrong().size() == 1; });
+    on.user.Settle();
+    CHECK(Says("ネイラー一式"));
+    on.Press(first);
+    CHECK(Says("ネイラー一式"));
+    on.Press({"offers", "1", "###field.fold"});
+    CHECK_FALSE(Says("バックパック"));
+}
+
+TEST_CASE("rows of one case are told apart by their names: each goes back to what it was itself") {
+    const auto root = MakeTownWithData("window-record-named-cases");
+    const std::string offer = R"("of": {"type": "group", "label": {"ja": "品物", "en": "Offer"}, "fields": [)";
+    const fs::path described = DescriptionPath(ProjectFolder(root));
+    std::string description = ReadFile(described);
+    const std::size_t at = description.find(offer);
+    REQUIRE(at != std::string::npos);
+    description.replace(at, offer.size(), R"("of": {"type": "one_of", "label": {"ja": "品物", "en": "Offer"}, "cases": [
+        {"by": "price", "label": {"ja": "売る", "en": "Sold"}, "fields": [{"name": "price", "type": "integer", "label": {"ja": "値段", "en": "Price"}, "initial": 1}]},
+        {"by": "gift", "label": {"ja": "贈る", "en": "Given"}, "fields": [{"name": "gift", "type": "integer", "label": {"ja": "数", "en": "Count"}, "initial": 1}]}], "fields": [)");
+    WriteFile(described, description);
+    const fs::path smith = ContentFolder(root) / "merchants/smith/merchant.json";
+    std::string merchant = ReadFile(smith);
+    for (std::size_t place = 0; (place = merchant.find("{\"id\": ", place)) != std::string::npos; place += 2) merchant.insert(place + 1, "\"price\": 7, ");
+    WriteFile(smith, merchant);
+    OnRecord on(root, "merchants/smith/merchant.json");
+    const std::string before = on.Text();
+    on.user.Enter(on.At({"offers", "1", "price", "##value"}), "9");
+    on.user.Tap(KeyCode::Enter);
+    on.user.Settle();
+    REQUIRE(on.Text() != before);
+    on.Press({"offers", "1", "price", "###field.back"});
+    CHECK(on.Text() == before);
+}
+
 TEST_CASE("the second of two records of one id is changed itself, and not the first") {
     const auto root = MakeTownWithData("window-record-twice");
     const auto loot = ContentFolder(root) / "loot";

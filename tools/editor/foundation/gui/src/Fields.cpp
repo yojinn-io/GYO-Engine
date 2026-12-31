@@ -127,12 +127,16 @@ void Unknown(const Speech& speech, const std::string_view name, const std::strin
     ColoredWrapped(color::kMuted, value);
 }
 
+// The sign before what has rows of its own, with the room to its label.
+float FoldWide() { return ImGui::GetFontSize() + ImGui::GetStyle().ItemInnerSpacing.x; }
+
 // How far the labels go that have their value beside them.
 float LabelsTo(const Speech& speech, const std::vector<Field>& fields) {
     float widest = 0;
     for (const Field& field : fields) {
         const bool isBeside = field.type != FieldType::Group && field.type != FieldType::List && field.type != FieldType::Position && field.type != FieldType::Size;
-        if (isBeside) widest = std::max(widest, ImGui::CalcTextSize(speech(field.label).c_str()).x);
+        const float before = field.type == FieldType::OneOf ? FoldWide() : 0;
+        if (isBeside) widest = std::max(widest, before + ImGui::CalcTextSize(speech(field.label).c_str()).x);
         widest = std::max(widest, kGroupIndent + LabelsTo(speech, field.fields));
         for (const Case& one : field.cases) widest = std::max(widest, kGroupIndent + LabelsTo(speech, one.fields));
     }
@@ -180,12 +184,12 @@ const Case* CaseOf(const Field& field, const Value& value) {
     return is;
 }
 
-// Which one each row is: that is said by the case and what that names, by the member no two of them share, or by all of it.
+// Which one each row is: that is said by the member no two of them share, by the case and what that names, or by all of it.
 std::vector<std::string> NamesOf(const Field& list, const Value& value) {
     std::vector<std::string> all;
     for (const Json::Value& row : RowsOf(value)) {
         const Case* const is = CaseOf(list.fields.front(), row);
-        const std::string by = is != nullptr ? is->by : list.unique;
+        const std::string by = is != nullptr && list.unique.empty() ? is->by : list.unique;
         const auto own = row.AsObject() ? row.AsObject()->Find(by) : std::nullopt;
         all.push_back(own ? by + TextOf(own) : TextOf(row));
     }
@@ -411,6 +415,7 @@ private:
         };
         const bool isFixed = path == shown_.idField;
         const float right = RightEnd();
+        const bool isUnfolded = isOpen && Unfolded(path);
         Label(std::ranges::any_of(cells, isChanged) ? color::kInk : color::kMuted, head.label, speech_(field.help));
         std::vector<Button> buttons;
         if (std::ranges::any_of(cells, isChangedHere) && !isFixed) {
@@ -454,6 +459,15 @@ private:
                 isSaid_[i] = true;
             }
         };
+        if (isOpen && !isUnfolded) {
+            toValue();
+            ImGui::PushTextWrapPos(right - wide);
+            Colored(color::kMuted, mixed_ ? several_ : InShort(field, *value));
+            ImGui::PopTextWrapPos();
+            drawButtons();
+            sayProblems();
+            return;
+        }
         if (isOpen) {
             if (isOneOf) {
                 toValue();
@@ -482,6 +496,57 @@ private:
             if (isEdited) drawButtons();
         }
         sayProblems();
+    }
+
+    // The sign that puts away the rows of what is at this place, and brings them back; whether they are shown. What is wrong
+    // in one of them, or is looked for, is never put away.
+    bool Unfolded(const std::string& path) {
+        const auto isInside = [&](const std::string& member) { return member != path && IsWithin(member, path); };
+        const bool isNeeded = isInside(shown_.reveal) || std::ranges::any_of(shown_.problems, isInside, &Problem::member);
+        bool& isFolded = *ImGui::GetStateStorage()->GetBoolRef(ImGui::GetID("folded"), false);
+        isFolded &= !isNeeded;
+        const ImVec2 at = ImGui::GetCursorScreenPos();
+        if (ImGui::InvisibleButton("###field.fold", {ImGui::GetFontSize(), ImGui::GetFrameHeight()})) isFolded = !isFolded && !isNeeded;
+        ImGui::SetItemTooltip("%s", speech_(isFolded ? "field.unfold" : "field.fold").c_str());
+        ImGui::RenderArrow(ImGui::GetWindowDrawList(), {at.x, at.y + ImGui::GetStyle().FramePadding.y}, ImGui::IsItemHovered() ? color::kBlue : color::kMuted,
+                           isFolded ? ImGuiDir_Right : ImGuiDir_Down, 0.8F);
+        ImGui::SameLine(0, ImGui::GetStyle().ItemInnerSpacing.x);
+        return !isFolded;
+    }
+
+    // What is said of a value whose rows are put away: its first name or what it first names, or else its first two numbers;
+    // which case it is; of a list, that of each of the first.
+    [[nodiscard]] std::string InShort(const Field& field, const Json::Value& value) const {
+        constexpr std::size_t kNumbers = 2;
+        constexpr std::size_t kRows = 4;
+        std::string said;
+        const auto say = [&](const std::string& more, const char* const between) { said += (said.empty() || more.empty() ? "" : between) + more; };
+        if (field.type == FieldType::List) {
+            const std::vector<Json::Value> rows = RowsOf(value);
+            for (std::size_t i = 0; i < std::min(rows.size(), kRows); ++i) say(InShort(field.fields.front(), rows[i]), ", ");
+            return rows.size() > kRows ? said + " \xE2\x80\xA6" : said;
+        }
+        const auto object = value.AsObject();
+        if (!object) return value.AsString() ? std::string(*value.AsString()) : detail::TextOf(value);
+        const Case* const is = CaseOf(field, value);
+        std::vector<const Field*> fields = All(field.fields);
+        if (is != nullptr) std::ranges::copy(All(is->fields), std::back_inserter(fields));
+        std::string numbers;
+        std::size_t count = 0;
+        for (const Field* const one : fields) {
+            const auto its = object->Find(one->name);
+            if (!Holds(*one, its)) continue;
+            if (one->type == FieldType::Reference) said = TitleOf(*one, std::string(*its->AsString()));
+            if (one->type == FieldType::Text || one->type == FieldType::Id) said = std::string(*its->AsString());
+            if (one->type == FieldType::Line) said = detail::StringOr(*its->AsObject(), "text");
+            if (!said.empty()) break;
+            const bool isNumber = one->type == FieldType::Number || one->type == FieldType::Integer || one->type == FieldType::Angle;
+            if (!isNumber || count++ >= kNumbers) continue;
+            numbers += (numbers.empty() ? "" : ", ") + Format({}, Short(*its->AsDouble() * ScaleOf(*one)).c_str(), one->type == FieldType::Angle ? "°" : one->unit);
+        }
+        if (said.empty()) said = numbers;
+        if (is != nullptr) say(speech_(is->label), " \xC2\xB7 ");
+        return said;
     }
 
     void List(const Field& field, const std::vector<Cell>& cells, const std::string& path) {

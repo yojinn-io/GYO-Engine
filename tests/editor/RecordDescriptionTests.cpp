@@ -431,6 +431,26 @@ TEST_CASE("records: a thing made another case has that one's fields and keeps wh
     CHECK(made("5", 2, content.lists) == R"({"nothing":true})");
 }
 
+TEST_CASE("records: the rows of a list that are one of several have names of their own, and keep what the next case has too") {
+    const std::string offers = R"("unique": "id", "of": {"type": "group", "label": {"ja": "品物", "en": "Offer"}, "fields": [)";
+    const auto number = [](const std::string& name) { return R"({"name": ")" + name + R"(", "type": "number", "label": {"ja": "a", "en": "a"}, "initial": 1.5})"; };
+    // A blow round or straight; both have how high it is.
+    const std::string cases = R"("cases": [{"by": "round", "label": {"ja": "円", "en": "Round"}, "fields": [)" + number("round") + "," + number("high") +
+                              R"(]}, {"by": "straight", "label": {"ja": "直線", "en": "Straight"}, "fields": [)" + number("straight") + "," + number("high") + "]}], ";
+    const std::string made = Instead(offers, "\"type\": \"group\", ", "\"type\": \"one_of\", " + cases);
+    const Description description = Written(offers, made);
+    const Field& list = FieldAt(description.FindRecord("merchants")->fields, "offers");
+    CHECK(list.unique == "id");
+    const Field& row = list.fields.front();
+    const auto as = [&](const std::string& written, const std::size_t to) { return AsCase(row, Need(Json::Parse(written)).Root(), row.cases[to], {}, {}); };
+    CHECK(as(R"({"id": "slam", "round": 2, "high": 7})", 1) == R"({"id":"slam","high":7,"straight":1.5})");
+    CHECK(as(R"({"id": "slam", "round": 2})", 1) == R"({"id":"slam","straight":1.5,"high":1.5})");
+
+    // By what one case alone has, no two are told apart.
+    const std::string text = ReadFile(kData / "description.json");
+    CHECK_FALSE(ParseDescription(Instead(text, offers, Instead(made, R"("unique": "id")", R"("unique": "round")"))).has_value());
+}
+
 TEST_CASE("records: what depends on a member goes, comes or stays with it") {
     const Description description = Example();
     const Content content(description);

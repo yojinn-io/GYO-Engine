@@ -381,6 +381,8 @@ JSON 不能寫註解（嚴格 RFC 8259），所以換算寫在這裡，不寫在
 
 所有的值、範圍與預設在 `games/object_fps_pvp/src/sim/CharacterFile.cpp` 的一張表裡，遊戲與檢查讀同一張；version 17 的檔案讀不進去。
 
+關卡編輯器的「キャラクター」頁也照這張表。新的角色放 `characters/<代號>/character.json`，在 catalog 登記成 `object_fps_pvp.<代號>.character`。`hitbox.json` 還不能在那裡改，所以部位的增減與改名要自己一起改 `hitbox.json`；只改一邊時讀不進去，會說是哪個部位。
+
 `characters.json` 從 version 1（寫資料夾的名字）改成 2。`character.json` 從 version 17 改成 18 時搬的地方：`blocks` 的顏色到每個部位的 `color`；`sounds.attacks.<招式>` 到那一招；`sounds.moods.<名字>` 到那一種樣子；招式不再寫 `shape`；多了 `id` 與 `hitbox`。
 
 ## 4. 命名

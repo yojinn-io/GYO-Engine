@@ -58,6 +58,7 @@ Json::Value The(const Json::ObjectView& object, const std::string& name) {
     return *value;
 }
 std::string Text(const Json::ObjectView& object, const std::string& name) { return std::string(The(object, name).AsString().value()); }
+std::string Text(const Json::ObjectView& object, const std::string& name, const std::string& otherwise) { return object.Find(name) ? Text(object, name) : otherwise; }
 std::optional<double> Bound(const Json::ObjectView& field, const std::string& name) {
     const auto value = field.Find(name);
     return value ? std::optional<double>(value->AsDouble().value()) : std::nullopt;
@@ -223,11 +224,13 @@ bool Reaches(const FieldList& fields, const Data& data, const std::string& way) 
 }
 
 // The data a kind's new object has: each field's initial value, or one its type takes; without the optional ones and
-// those whose when is not there. raw: what the raw fields hold, which only the game knows; an optional field it names is
-// there too (the game wants one of some, which is a rule's to say). data: what is said already.
+// those whose when is not there. raw: what the raw fields hold, which only the game knows, and any other whose initial
+// value a rule would refuse here; an optional field it names is there too (the game wants one of some, which is a rule's
+// to say), with "" as its type has it. data: what is said already.
 Data NewData(const FieldList& fields, const std::map<std::string, std::string>& raw, Data data = {});
 std::string ListOf(const Json::ObjectView& list, std::size_t count, const std::map<std::string, std::string>& raw);
 std::string NewValue(const Json::ObjectView& field, const std::map<std::string, std::string>& raw) {
+    if (const auto known = raw.find(Text(field, "name", "")); known != raw.end() && !known->second.empty()) return known->second;
     if (const auto initial = field.Find("initial")) return Written(*initial);
     const std::string type = Text(field, "type");
     if (type == "position") return "[1.5, 0.0, -2.5]";
@@ -243,11 +246,7 @@ std::string NewValue(const Json::ObjectView& field, const std::map<std::string, 
         return "\"" + (ids.empty() ? "a" : ids.front()) + "\"";
     }
     if (type == "group") return Written(NewData(Fields(field), raw));
-    if (type == "raw") {
-        const auto known = raw.find(Text(field, "name"));
-        REQUIRE_MESSAGE(known != raw.end(), "the test knows no value of the raw field " << Text(field, "name"));
-        return known->second;
-    }
+    if (type == "raw") FAIL("the test knows no value of the raw field " << Text(field, "name"));
     // A number without an initial value: just inside its range, or 1.
     const auto above = Bound(field, "above");
     return Number(above ? *above + 1.0 : Bound(field, "min").value_or(1.0), type == "integer");
@@ -265,12 +264,15 @@ Data NewData(const FieldList& fields, const std::map<std::string, std::string>& 
 }
 
 // What the last of a list is: as each of it is, but that no other has its name when no two may.
-std::string LastOf(const Json::ObjectView& list, const std::size_t place, const std::string& value) {
-    return list.Find("unique") ? Written(With(NewData(Fields(Object(The(list, "of"))), {}), Text(list, "unique"), "\"e" + std::to_string(place) + "\"")) : value;
+std::string LastOf(const Json::ObjectView& list, const std::size_t place, const std::string& value, const std::map<std::string, std::string>& raw) {
+    if (!list.Find("unique")) return value;
+    const Json::ObjectView of = Object(The(list, "of"));
+    const FieldList fields = Text(of, "type") == "one_of" ? FieldsOf(of, Objects(The(of, "cases")).front()) : Fields(of);
+    return Written(With(NewData(fields, raw), Text(list, "unique"), "\"e" + std::to_string(place) + "\""));
 }
 std::string ListOf(const Json::ObjectView& list, const std::size_t count, const std::map<std::string, std::string>& raw) {
     std::string text;
-    for (std::size_t i = 0; i < count; ++i) text += (i == 0 ? "" : ", ") + LastOf(list, i, NewValue(Object(The(list, "of")), raw));
+    for (std::size_t i = 0; i < count; ++i) text += (i == 0 ? "" : ", ") + LastOf(list, i, NewValue(Object(The(list, "of")), raw), raw);
     return "[" + text + "]";
 }
 
@@ -436,7 +438,7 @@ std::vector<Tried> ListsOf(const Json::ObjectView& list, const std::map<std::str
     before.pop_back();
     if (!most || *most > static_cast<double>(least)) {
         for (const Tried& value : ValuesOf(of, raw)) tried.push_back({before + ", " + value.value + "]", value.taken, value.unlistedIn});
-        if (list.Find("unique")) tried.push_back({before + ", " + LastOf(list, 0, "") + "]", false});
+        if (list.Find("unique")) tried.push_back({before + ", " + LastOf(list, 0, "", raw) + "]", false});
     }
     return tried;
 }
@@ -572,15 +574,22 @@ TEST_CASE("world: description: what it says a file of the content may be is what
         std::map<std::string, std::string> raw;
         std::set<std::string> others;
         std::function<bool(const std::string&, std::string&)> read;
-        // How the refusal of a rule between the elements of one list ends, which no range of a field tells.
-        std::string between = {};
+        // What the refusal of a rule between fields, or between the elements of one list, says, which no range tells.
+        std::vector<std::string> rules = {};
     };
     const OwnTables tables = ListedTables();
     // Whom any brain and any table suits: what does not is a rule's to say (ContentCheckTests).
     object_fps_pvp::character::CharacterTable characters;
-    characters.kinds.resize(2);
-    characters.kinds[1].name = "monster";
-    characters.kinds[1].corpseSlots = 1;
+    std::string monster;
+    for (const std::string& id : ReadList("characters")) {
+        const bool player = id == ContentAsShipped()->characters.Player().name;
+        if (player) characters.player = static_cast<std::uint8_t>(characters.kinds.size());
+        if (!player) monster = "\"" + id + "\"";
+        auto& kind = characters.kinds.emplace_back();
+        kind.name = id;
+        kind.corpseSlots = 1;
+    }
+    REQUIRE_FALSE(monster.empty());
     std::vector<PS::Brain> brains;
     for (const std::string& id : ReadList("brains")) brains.emplace_back().id = id;
     const std::map<std::string, File> files{
@@ -592,7 +601,7 @@ TEST_CASE("world: description: what it says a file of the content may be is what
              std::string other;
              CHECK_MESSAGE(PS::ParseItemLook(text, other).has_value() == item, "[pvp-description-readers] " << text << ": " << error << other);
              return item;
-         }, "' twice"}},
+         }, {"' twice"}}},
         {"loot_tables", {1, {}, {}, [&](const std::string& text, std::string& error) {
              return PW::ParseLootTable(text, tables.Named().items, tables.loot, error).has_value();
          }}},
@@ -604,10 +613,20 @@ TEST_CASE("world: description: what it says a file of the content may be is what
         // Two objectives here ask for the first item, so the game refuses both whatever else they are: the case below tries one.
         {"quests", {1, {}, {}, [&](const std::string& text, std::string& error) {
              return PW::ParseQuest(text, tables.Named().items, error).has_value();
-         }, "' twice"}},
-        {"monster_spawns", {3, {{"character", "\"monster\""}}, {}, [&](const std::string& text, std::string& error) {
+         }, {"' twice"}}},
+        {"monster_spawns", {3, {{"character", monster}}, {}, [&](const std::string& text, std::string& error) {
              return PW::ParseMonsterSpawn(text, characters, brains, tables.loot, error).has_value();
-         }}},
+         }, {"is the players'"}}},
+        // A monster without a model, with what goes with what else it has; ContentCheckTests and CharacterFileTests have the
+        // rules. A part is named as the first of its list is here.
+        {"characters", {18, {{"hitbox", R"("a/hitbox.json")"}, {"remains_seconds", ""}, {"color", ""}, {"corpse_name", ""}, {"turn_degrees_per_second", ""},
+                             {"crouch_height", ""}, {"crouch_eye_height", ""}, {"part", R"("e0")"}},
+                        {}, [](const std::string& text, std::string& error) { return object_fps_pvp::character::ParseCharacter(text, false, error).has_value(); },
+                        {"an eye is above the top of its body", "a body is shorter than its two caps", "the crouched body is not shorter", "missing member crouch_",
+                         "missing member color", "missing member remains_seconds", "missing member turn_degrees_per_second", "missing member corpse_name",
+                         "missing member name", "lethal without a maximum_hp", "to_seconds is under its seconds", "exposes a part for longer", "covers is of an attack",
+                         "several landings at one target", "for a landing it does not have", "is longer than windup_seconds", "is longer than recovery_seconds",
+                         "the character has no part '", "' twice"}}},
     };
     for (const Json::ObjectView& record : Records()) {
         const std::string name = Text(record, "name");
@@ -619,11 +638,30 @@ TEST_CASE("world: description: what it says a file of the content may be is what
             if (text.front() == '{') text.insert(1, "\"version\": " + std::to_string(file->second.version) + ", ");
             std::string error;
             const bool taken = file->second.read(text, error);
-            if (!taken && tried.taken && !file->second.between.empty() && error.ends_with(file->second.between)) continue;
+            const auto said = [&error](const std::string& rule) { return error.find(rule) != std::string::npos; };
+            if (!taken && tried.taken && std::ranges::any_of(file->second.rules, said)) continue;
             CHECK_MESSAGE(taken == (tried.taken || other), "[pvp-description-range] " << name << " " << text << ": the description says "
                                                                           << std::string(tried.taken || other ? "taken" : "refused") << "; the game: " << (taken ? std::string("taken") : error));
         }
     }
+}
+
+TEST_CASE("world: description: every field of a character is explained, and its numbers have a unit") {
+    std::size_t seen = 0;
+    const std::function<void(const FieldList&, const std::string&)> look = [&](const FieldList& fields, const std::string& under) {
+        for (const Json::ObjectView& field : fields) {
+            const std::string at = under + Text(field, "name");
+            CHECK_MESSAGE(field.Find("help"), "[pvp-description-help] " << at << " is not explained");
+            CHECK_MESSAGE((Text(field, "type") != "number" || field.Find("unit")), "[pvp-description-help] " << at << " has no unit");
+            ++seen;
+            const Json::ObjectView of = field.Find("of") ? Object(The(field, "of")) : field;
+            if (of.Find("fields")) look(Fields(of), at + ".");
+            if (!of.Find("cases")) continue;
+            for (const Json::ObjectView& which : Objects(The(of, "cases"))) look(Fields(which), at + "<" + Text(which, "by") + ">.");
+        }
+    };
+    look(FieldsOfRecord("characters"), "");
+    CHECK(seen > 80U);
 }
 
 TEST_CASE("world: description: what one objective of a quest may be is what the game takes") {
