@@ -153,7 +153,12 @@ std::optional<MonsterModel> LoadMonsterModel(const std::string& root, const Mons
                 if (!model.stride) throw data::FieldRefused("walk", "walk: " + error);
             }
         }
-        const std::string marks = file.events ? Of("events", [&] { return files.Text(*file.events); }) : std::string();
+        const std::string marks = file.events ? Of("events", [&] {
+            std::string text = files.Text(*file.events);
+            // Read once for its own sake: one that is wrong is refused though no attack asks for a clip of it.
+            static_cast<void>(data::EventSeconds(text, *file.events, {}, {}, {}));
+            return text;
+        }) : std::string();
         const std::vector<MonsterModelFile::Attack> attacks = file.attacks.value_or(std::vector<MonsterModelFile::Attack>{});
         for (std::size_t i = 0; i < attacks.size(); ++i) {
             const MonsterModelFile::Attack& attack = attacks[i];

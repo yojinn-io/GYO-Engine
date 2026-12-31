@@ -132,6 +132,11 @@ TEST_CASE("world: monster models: what the file leaves out is taken, and falls b
     const PW::GameContent floats = Loaded(legless);
     CHECK(Walker(floats).monster->model->walk.has_value());
     CHECK_MESSAGE(!Walker(floats).monster->model->stride.has_value(), "[mm-no-feet]");
+    // Without a walk nothing asks for its feet.
+    SmallMonster still;
+    still.model = SmallMonster::Model(std::string(R"("fade_seconds": 0.1, "feet": ["FootL", "Paw"], )") + SmallMonster::kStand);
+    std::string error;
+    CHECK_MESSAGE(Load(still, error).has_value(), "[mm-feet-no-walk] " << error);
     // Without a hit in its clip an attack has it from its beginning at its own speed, and holds its end.
     SmallMonster unmarked;
     unmarked.events = SmallMonster::Events(R"({"seconds": 0.2, "event": "whoosh"})");
@@ -191,6 +196,12 @@ TEST_CASE("world: monster models: what does not fit is refused, by the file and 
         {"a walk that stands", [&](SmallMonster& m) { swap(m.model, R"("clip": "walk")", R"("clip": "idle")"); }, {file, "walk: ", "do not tread"}},
         {"no such events", [&](SmallMonster& m) { swap(m.model, "test.walker.events", "test.walker.marks"); }, {file, "events: ", "test.walker.marks"}},
         {"events that are no JSON", [&](SmallMonster& m) { m.events = "hit"; }, {file, "events: test.walker.events: ", "JSON"}},
+        {"events that are no JSON, and no attack",
+         [&](SmallMonster& m) {
+             m.model = SmallMonster::Model(std::string(R"("fade_seconds": 0.1, "events": "test.walker.events", )") + SmallMonster::kStand);
+             m.events = "hit";
+         },
+         {file, "events: test.walker.events: ", "JSON"}},
         {"events without a version", [&](SmallMonster& m) { swap(m.events, R"("version": 2, )", ""); }, {file, "events: test.walker.events: ", "version"}},
         {"two hits", [&](SmallMonster& m) { m.events = SmallMonster::Events(R"({"seconds": 0.6, "event": "hit"}, {"seconds": 0.7, "event": "hit"})"); }, {file, "attacks[0]", "more than one hit"}},
         {"a hit at the beginning", [&](SmallMonster& m) { m.events = SmallMonster::Events(R"({"seconds": 0, "event": "hit"})"); }, {file, "attacks[0]", "not between"}},
@@ -548,6 +559,15 @@ TEST_CASE("world: monster models: what is around it holds its shapes in every po
     boxes.hits = SmallMonster::Hits("");
     const PW::GameContent content = Loaded(boxes);
     CHECK_MESSAGE(Walker(content).monster->enclosing.radius == Walker(content).enclosing->radius, "[mm-around-boxes]");
+    // A shape of no bone hangs on the monster: no pose moves it.
+    SmallMonster hung;
+    hung.hits = SmallMonster::Hits(R"("model_shapes": [{"part": "body", "kind": "sphere", "offset": [0, 3, 0], "radius": 0.2},
+        {"part": "hand", "kind": "sphere", "offset": [2, 1, 0], "radius": 0.1}], )");
+    const PW::GameContent holds = Loaded(hung);
+    const C::UprightCapsule around = Walker(holds).monster->enclosing;
+    CHECK_MESSAGE(around.radius == doctest::Approx(2.12F), "[mm-around-hung] " << around.radius);
+    CHECK_MESSAGE(around.bottom == doctest::Approx(1.0F), "[mm-around-hung] " << around.bottom);
+    CHECK_MESSAGE(around.top == doctest::Approx(3.0F), "[mm-around-hung] " << around.top);
 }
 
 TEST_CASE("world: monster models: another model, clip, move or shape is another digest; what is worked out from them is not in it") {

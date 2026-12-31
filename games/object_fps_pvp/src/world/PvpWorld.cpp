@@ -2700,7 +2700,7 @@ bool ReadArenas(ContentReading& reading, std::vector<std::string>& list, GameCon
 }
 
 // monster_models/monster_models.json and the files it lists. nullopt: one of them does not read. None is read to its end
-// yet: what they name is, with the characters.
+// yet: what they name is, with the characters (not what a private one names in a build without the pack).
 std::optional<std::vector<character::MonsterModelFile>> ReadMonsterModels(ContentReading& reading) {
     const auto list = [](const std::string_view text, std::string& error) {
         data::Refusal refusal;

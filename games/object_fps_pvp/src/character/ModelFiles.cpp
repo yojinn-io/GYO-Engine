@@ -102,9 +102,10 @@ const ClipPool::Library& ClipPool::LibraryOf(const std::string& id) {
     if (!binding) throw std::runtime_error(its + error);
     library.binding = std::move(*binding);
     if (size_ == Size::Same && library.binding.elsewhere) {
-        throw std::runtime_error(its + "its bone '" + *library.binding.elsewhere + "' is not where the model has it at rest (the model is " +
-                                 Written(library.binding.settings.translationScale) +
-                                 " times as large as its skeleton): give the two the same skeleton of the same size, and export again");
+        const std::string larger = Written(library.binding.settings.translationScale);
+        throw std::runtime_error(its + "its bone '" + *library.binding.elsewhere + "' is not where the model has it at rest" +
+                                 (larger == "1" ? "" : " (the model is " + larger + " times as large as its skeleton)") +
+                                 ": give the two the same skeleton of the same size, and export again");
     }
     return libraries_.emplace(id, std::move(library)).first->second;
 }
