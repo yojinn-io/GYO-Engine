@@ -153,13 +153,15 @@ struct Kind final {
     [[nodiscard]] const Field* FindField(std::string_view path) const noexcept;
 };
 
-// Where the ids a reference can name come from: the files an index lists, or the catalog's entries of a type.
+// Where the ids a reference can name come from: the files an index lists, or the catalog's entries of a type, all or those
+// that are assets of some kinds.
 struct ListSource final {
     std::string name;
     LocalText label;
     std::string index;
     std::string member;
     std::string catalogType; // empty: the index
+    std::vector<std::string> assetKinds; // of catalogType, by their names; empty: all of it
 };
 
 // A kind of the game's data other than its maps: one record a file, the files an index lists; or the one file there is.

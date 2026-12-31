@@ -141,7 +141,12 @@ private:
             if (object->Find("catalog_type")) {
                 if (object->Find("index")) return Base::Err(Invalid("has both index and catalog_type", where));
                 if (auto read = Text(*object, "catalog_type", where, list.catalogType); !read) return read;
+                if (object->Find("asset_kind")) {
+                    if (auto read = Strings(*object, "asset_kind", where, list.assetKinds); !read) return read;
+                    if (list.assetKinds.empty()) return Base::Err(Invalid("a list of no kind of assets", where));
+                }
             } else {
+                if (object->Find("asset_kind")) return Base::Err(Invalid("has asset_kind without catalog_type", where));
                 if (auto read = Text(*object, "index", where, list.index); !read) return read;
                 if (auto read = Text(*object, "member", where, list.member); !read) return read;
                 if (auto read = ContentPath(list.index, Join(where, "index")); !read) return read;
@@ -387,7 +392,7 @@ private:
     }
 
     Result<void> Assets(const Json::ObjectView& root) {
-        if (!root.Find("assets")) return {};
+        if (!root.Find("assets")) return NamedByLists({});
         const auto assets = detail::RequireObject(root, "assets", "");
         if (!assets) return Base::Err(assets.error());
         const auto kinds = detail::RequireArray(*assets, "kinds", "assets");
@@ -418,6 +423,16 @@ private:
                 if (!names.contains(name)) return Base::Err(Invalid("names no kind: " + name, Join(Join("assets", kind.name), "moves")));
             }
             std::erase_if(kind.moves, [&](const std::string& name) { return leftOut.contains(name); });
+        }
+        return NamedByLists(names);
+    }
+
+    // names: every kind of assets there is, those this editor does not know too.
+    Result<void> NamedByLists(const std::set<std::string>& names) const {
+        for (const ListSource& list : result_.lists) {
+            for (const std::string& name : list.assetKinds) {
+                if (!names.contains(name)) return Base::Err(Invalid("names no kind: " + name, Join(Join("lists", list.name), "asset_kind")));
+            }
         }
         return {};
     }

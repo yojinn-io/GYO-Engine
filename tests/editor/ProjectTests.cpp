@@ -81,6 +81,29 @@ TEST_CASE("a game opens from its content files: maps, lists, the player's size")
     CHECK(project.player->radius == 0.35);
 }
 
+TEST_CASE("a list of some kinds of assets has those registered as one of them, a list of a type all of it") {
+    const auto root = MakeProject("project-kinds");
+    const auto after = [](const fs::path& file, const std::string& what, const std::string& added) {
+        std::string text = ReadFile(file);
+        REQUIRE(text.find(what) != std::string::npos);
+        WriteFile(file, text.insert(text.find(what) + what.size(), added));
+    };
+    const auto description = root / "games/object_fps_pvp/editor/description.json";
+    const std::string lists = R"("doors": {"label": {"ja": "扉", "en": "Doors"}, "catalog_type": "sound", "asset_kind": ["door", "gate"]},
+                                 "sounds": {"label": {"ja": "音", "en": "Sounds"}, "catalog_type": "sound"}, )";
+    const std::string kind = R"(, "label": {"ja": "音", "en": "Sound"}, "holds": "sound", "path": "audio/{file}", "id": )";
+    after(description, "{", R"("assets": {"kinds": [{"name": "door")" + kind + R"("sample.door.{name}"}, {"name": "gate")" + kind +
+                                R"("sample.gate.{name}"}, {"name": "wind")" + kind + R"("sample.wind.{name}"}]}, )");
+    after(description, "\"lists\": {", lists);
+    after(ContentFolder(root) / "asset_catalog.json", "\"assets\": [",
+          R"({"id": "sample.door.open", "type": "sound", "path": "audio/open.wav"}, {"id": "sample.wind.low", "type": "sound", "path": "audio/low.wav"},
+             {"id": "sample.gate.open", "type": "sound", "path": "audio/gate.wav"}, {"id": "sample.door.far", "type": "sound", "path": "far.wav"},
+             {"id": "sample.door.text", "type": "text", "path": "audio/text.txt"}, )");
+    const Project project = Need(OpenProject(ProjectFolder(root)));
+    CHECK(project.lists.at("doors") == std::vector<std::string>{"sample.door.open", "sample.gate.open"});
+    CHECK(project.lists.at("sounds") == std::vector<std::string>{"sample.door.open", "sample.wind.low", "sample.gate.open", "sample.door.far"});
+}
+
 TEST_CASE("from a folder inside a game the game is found, the nearest one above") {
     const auto root = MakeProject("project-above");
     const std::string game = ProjectFolder(root);
