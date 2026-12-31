@@ -1,6 +1,5 @@
 #include "object_fps_pvp/client/Quests.hpp"
 
-#include "object_fps_pvp/client/TakeOrder.hpp"
 #include "object_fps_pvp/world/Carried.hpp"
 
 #include <algorithm>
@@ -36,7 +35,7 @@ struct Judged final {
     bool holds = false;
 };
 // How many it is, itself alone: 0 when it does not count.
-std::uint32_t PiecesOf(const PW::ItemTables& tables, const Judged& judged) {
+std::uint32_t CountFor(const PW::ItemTables& tables, const Judged& judged) {
     if (judged.holds) return 0;
     const std::optional<std::uint32_t> definition = PW::FindItem(tables, judged.item);
     std::string reason;
@@ -53,13 +52,19 @@ void Walk(const std::vector<Item>& items, std::vector<Judged>& into) {
     }
 }
 
-// Those taken leave the list. taken, by Walk's order: how many of each, at its place.
+std::uint32_t TakenAt(const std::span<const QuestPiece> taken, const std::uint64_t at) {
+    std::uint32_t pieces = 0;
+    for (const QuestPiece& piece : taken) pieces += piece.at == at ? piece.pieces : 0;
+    return pieces;
+}
+
+// Those taken leave the list. at: the next item's, by Walk's order.
 template <class Item>
-void Remove(std::vector<Item>& items, const std::vector<std::uint32_t>& taken, std::size_t& place) {
+void Remove(std::vector<Item>& items, const std::span<const QuestPiece> taken, std::uint64_t& at) {
     std::vector<Item> kept;
     for (Item& item : items) {
-        const std::uint32_t gone = taken[place++];
-        Remove(item.contents, taken, place);
+        const std::uint32_t gone = TakenAt(taken, at++);
+        Remove(item.contents, taken, at);
         if (gone != 0 && gone == std::max<std::uint32_t>(item.count, 1)) continue;
         item.count -= gone;
         kept.push_back(std::move(item));
@@ -67,84 +72,56 @@ void Remove(std::vector<Item>& items, const std::vector<std::uint32_t>& taken, s
     items = std::move(kept);
 }
 
-// What the objectives still ask for (left, by their order) out of a list, as items. All are judged before one is taken: a
-// container emptied by one objective would otherwise count for the next.
-template <class Item>
-std::vector<StashedItem> TakeOut(const PW::ItemTables& tables, std::vector<Item>& items, const std::vector<QuestObjective>& objectives,
-                                 std::vector<std::uint32_t>& left) {
-    std::vector<Judged> all;
-    Walk(items, all);
-    std::vector<StashedItem> out;
-    std::vector<std::uint32_t> taken(all.size(), 0);
-    for (std::size_t i = 0; i < objectives.size(); ++i) {
-        std::vector<TakePlace> places;
-        for (const Judged& judged : all) places.push_back({judged.item == objectives[i].item ? PiecesOf(tables, judged) : 0});
-        for (const TakenFrom& from : TakeInOrder(places, left[i])) {
-            const Judged& judged = all[from.place];
-            out.push_back({std::string(judged.item), judged.rounds, judged.count != 0 ? from.pieces : 0});
-            taken[from.place] = from.pieces;
-            left[i] -= from.pieces;
-        }
-    }
-    std::size_t place = 0;
-    Remove(items, taken, place);
-    return out;
-}
-
-std::vector<std::uint32_t> AskedFor(const Quest& quest) {
-    std::vector<std::uint32_t> counts;
-    for (const QuestObjective& objective : quest.objectives) counts.push_back(objective.count);
-    return counts;
-}
-
-bool Nothing(const std::vector<std::uint32_t>& left) {
-    return std::ranges::all_of(left, [](const std::uint32_t pieces) { return pieces == 0; });
-}
-
-// What a delivery takes, into the status (Ready).
-void PutTaken(QuestStatus& status, const Quest& quest, const PlayerSave& save, const std::span<const CarriedPieces> carried, const PW::ItemTables& tables) {
-    std::vector<std::uint32_t> left = AskedFor(quest);
-    for (std::size_t i = 0; i < quest.objectives.size(); ++i) {
-        std::vector<TakePlace> places;
-        for (const CarriedPieces& piece : carried) places.push_back({piece.item == quest.objectives[i].item ? piece.pieces : 0, piece.inHand});
-        for (const TakenFrom& from : TakeInOrder(places, left[i])) {
-            status.takesCarried.push_back({carried[from.place].id, carried[from.place].stacks ? from.pieces : 0});
-            left[i] -= from.pieces;
-        }
-    }
-    std::vector<StashedItem> stash = save.stash;
-    status.takesStashed = TakeOut(tables, stash, quest.objectives, left);
-}
-
 } // namespace
 
-std::vector<CarriedPieces> CarriedPiecesOf(const InventorySnapshot& inventory, const PW::ItemTables& tables, const std::uint32_t handSlot) {
-    std::vector<CarriedPieces> carried;
-    const auto add = [&](const InventoryRegionSnapshot& region, const std::uint32_t hand) {
+std::vector<QuestPiece> CarriedPiecesOf(const InventorySnapshot& inventory, const PW::ItemTables& tables) {
+    std::vector<QuestPiece> carried;
+    const auto add = [&](const InventoryRegionSnapshot& region) {
         for (const InventorySlotSnapshot& slot : region.slots) {
             if (!slot.item) continue;
             const InventoryItemSnapshot& item = *slot.item;
-            const std::uint32_t pieces = PiecesOf(tables, {item.item, item.rounds, item.count.value_or(0), item.holds});
-            if (pieces != 0) carried.push_back({item.id, item.item, pieces, item.count.has_value(), hand != 0 && slot.slot == hand});
+            const std::uint32_t pieces = CountFor(tables, {item.item, item.rounds, item.count.value_or(0), item.holds});
+            if (pieces != 0) carried.push_back({PieceFrom::Carried, item.id, item.item, item.rounds, pieces, item.count.has_value()});
         }
     };
-    if (inventory.own) add(*inventory.own, handSlot);
-    for (const InventoryRegionSnapshot& worn : inventory.worn) add(worn, 0);
+    if (inventory.own) add(*inventory.own);
+    for (const InventoryRegionSnapshot& worn : inventory.worn) add(worn);
     for (const InventoryShutSnapshot& shut : inventory.shut) {
-        if (!shut.searched) add(shut.region, 0);
+        if (!shut.searched) add(shut.region);
     }
     return carried;
 }
 
-QuestStatus StatusOf(const Quest& quest, const PlayerSave& save, const std::span<const CarriedPieces> carried, const PW::ItemTables& tables) {
+std::vector<QuestPiece> StashedPiecesOf(const std::vector<StashedItem>& stash, const PW::ItemTables& tables) {
+    std::vector<Judged> all;
+    Walk(stash, all);
+    std::vector<QuestPiece> stashed;
+    for (std::size_t at = 0; at < all.size(); ++at) {
+        const std::uint32_t pieces = CountFor(tables, all[at]);
+        if (pieces != 0) stashed.push_back({PieceFrom::Stash, at, std::string(all[at].item), all[at].rounds, pieces, all[at].count != 0});
+    }
+    return stashed;
+}
+
+const QuestPiece* FindPiece(const std::span<const QuestPiece> there, const QuestPiece& piece) {
+    const auto found = std::ranges::find_if(there, [&](const QuestPiece& now) {
+        return now.from == piece.from && now.at == piece.at && now.item == piece.item && (now.from == PieceFrom::Carried || now.rounds == piece.rounds);
+    });
+    return found == there.end() ? nullptr : &*found;
+}
+
+std::uint64_t PiecesOf(const std::span<const QuestPiece> pieces, const std::string_view item) {
+    std::uint64_t count = 0;
+    for (const QuestPiece& piece : pieces) count += piece.item == item ? piece.pieces : 0;
+    return count;
+}
+
+QuestStatus StatusOf(const Quest& quest, const PlayerSave& save, const std::span<const QuestPiece> carried, const PW::ItemTables& tables) {
     QuestStatus status{.state = QuestState::Open};
-    std::vector<Judged> stashed;
-    Walk(save.stash, stashed);
+    const std::vector<QuestPiece> stashed = StashedPiecesOf(save.stash, tables);
     bool all = true;
     for (const QuestObjective& objective : quest.objectives) {
-        QuestCount count;
-        for (const CarriedPieces& piece : carried) count.carried += piece.item == objective.item ? piece.pieces : 0;
-        for (const Judged& judged : stashed) count.stashed += judged.item == objective.item ? PiecesOf(tables, judged) : 0;
+        const QuestCount count{PiecesOf(carried, objective.item), PiecesOf(stashed, objective.item)};
         all = all && count.carried + count.stashed >= objective.count;
         status.have.push_back(count);
     }
@@ -153,7 +130,6 @@ QuestStatus StatusOf(const Quest& quest, const PlayerSave& save, const std::span
     } else if (IsLocked(save, quest)) {
         status.state = QuestState::Locked;
     }
-    if (status.state == QuestState::Ready) PutTaken(status, quest, save, carried, tables);
     return status;
 }
 
@@ -164,20 +140,35 @@ std::optional<QuestRefusal> AcceptQuest(PlayerSave& save, const Quest& quest) {
     return std::nullopt;
 }
 
-std::optional<QuestRefusal> DeliverQuest(PlayerSave& save, const PW::ItemTables& tables, const Quest& quest, const std::vector<PW::CarriedItem>& brought) {
+bool JustFills(const Quest& quest, const std::span<const QuestPiece> given) {
+    const auto asked = [&](const QuestPiece& piece) {
+        return piece.pieces != 0 && std::ranges::find(quest.objectives, piece.item, &QuestObjective::item) != quest.objectives.end();
+    };
+    return std::ranges::all_of(given, asked) &&
+           std::ranges::all_of(quest.objectives, [&](const QuestObjective& objective) { return PiecesOf(given, objective.item) == objective.count; });
+}
+
+std::optional<QuestRefusal> DeliverQuest(PlayerSave& save, const PW::ItemTables& tables, const Quest& quest, const std::vector<PW::CarriedItem>& brought,
+                                         const std::span<const QuestPiece> stashed) {
     const auto kept = std::find_if(save.quests.begin(), save.quests.end(), [&](const SaveQuest& each) { return each.id == quest.id; });
     if (kept == save.quests.end()) return QuestRefusal::NotAccepted;
     if (kept->done) return QuestRefusal::Done;
-    std::vector<std::uint32_t> left = AskedFor(quest);
-    // What was brought goes first: another of the stash's in its place would not be the one the player was shown.
-    std::vector<PW::CarriedItem> over = brought;
-    std::vector<StashedItem> stash = save.stash;
-    TakeOut(tables, over, quest.objectives, left);
-    TakeOut(tables, stash, quest.objectives, left);
-    if (!Nothing(left)) return QuestRefusal::Short;
-    save.stash = std::move(stash);
-    for (const PW::CarriedItem& item : over) AddToStash(save, item);
-    for (const PW::QuestReward& given : quest.reward) AddToStash(save, {given.item, {}, given.rounds, given.count});
+    // All are judged before one is taken: a container emptied here would otherwise count, and the places after it move.
+    std::vector<QuestPiece> given;
+    for (const PW::CarriedItem& item : brought) {
+        const std::uint32_t pieces = CountFor(tables, {item.item, item.rounds, item.count, !item.contents.empty()});
+        given.push_back({.item = item.item, .rounds = item.rounds, .pieces = pieces, .stacks = item.count != 0});
+    }
+    const std::vector<QuestPiece> there = StashedPiecesOf(save.stash, tables);
+    for (const QuestPiece& piece : stashed) {
+        const QuestPiece* now = piece.from == PieceFrom::Stash ? FindPiece(there, piece) : nullptr;
+        if (now == nullptr || TakenAt(stashed, piece.at) > now->pieces) return QuestRefusal::Unfit;
+        given.push_back(piece);
+    }
+    if (!JustFills(quest, given)) return QuestRefusal::Unfit;
+    std::uint64_t first = 0;
+    Remove(save.stash, stashed, first);
+    for (const PW::QuestReward& reward : quest.reward) AddToStash(save, {reward.item, {}, reward.rounds, reward.count});
     kept->done = true;
     return std::nullopt;
 }

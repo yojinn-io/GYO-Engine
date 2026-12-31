@@ -27,11 +27,12 @@
 
 namespace object_fps_pvp::client {
 
-// The quest, and how many of each it asks for there were as it was asked (QuestStatus::have): what the board shows until it is
-// over, whatever closed the page meanwhile.
+// The quest; how many of each it asks for there were as it was asked (QuestStatus::have), which the board shows until it is
+// over, whatever closed the page meanwhile; and the pieces of the stash given with what is asked out of the World.
 struct AskedDelivery final {
     std::string quest;
     std::vector<QuestCount> have;
+    std::vector<QuestPiece> stashed;
 };
 // A request as the Frame World asks it: its number is given by StashRequests::Ask; the World and the match are those of the
 // picture its ids are from. place: of a TakeOut, where in the stash its item was. delivery: of a PutAway, what its items are

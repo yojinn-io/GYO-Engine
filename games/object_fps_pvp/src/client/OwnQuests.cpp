@@ -3,8 +3,11 @@
 #include "object_fps_pvp/client/InventoryView.hpp"
 #include "object_fps_pvp/world/ItemRequests.hpp"
 
+#include <algorithm>
+#include <iterator>
 #include <optional>
 #include <utility>
+#include <vector>
 
 namespace object_fps_pvp::client {
 
@@ -20,31 +23,34 @@ std::string AcceptOwnQuest(OwnStash& own, const present::UiLines& lines, const Q
 }
 
 DeliveryAsked AskDelivery(OwnStash& own, const ClientView& view, const present::UiLines& lines, const PW::ItemTables& tables, const Quest& quest,
-                          const std::span<const CarriedPieces> carried) {
+                          Basket& basket, const std::span<const QuestPiece> carried) {
     if (own.requests->Waiting()) return {};
     if (const auto now = ReadOwn(own); !now) return {.refused = SaveText(lines, now.error())};
     // As for a put-away (AskPutAway), also when all of it is in the stash: a delivery is one thing to the player.
     if (!own.read || Unsettled(own.save)) return {.refused = present::Tell(lines, UiLine::StashUnsettled)};
+    std::vector<QuestPiece> there(carried.begin(), carried.end());
+    std::ranges::move(StashedPiecesOf(own.save.stash, tables), std::back_inserter(there));
+    if (Refresh(basket, there)) return {.changed = true};
     QuestStatus status = StatusOf(quest, own.save, carried, tables);
-    if (status.state != QuestState::Ready) return {};
-    if (status.takesCarried.size() > PW::kMaxItemParts) return {.refused = present::Tell(lines, UiLine::RefusalBadCount)};
-    if (!status.takesCarried.empty()) {
-        return {.refused = AskPutAway(own, view, lines, std::move(status.takesCarried), AskedDelivery{quest.id, std::move(status.have)})};
+    if (status.state != QuestState::Ready || !JustFills(quest, basket)) return {};
+    std::vector<PW::ItemPart> parts;
+    std::vector<QuestPiece> stashed;
+    for (const QuestPiece& piece : basket) {
+        // A part of a stack says how many, never the stack whole: it may have grown by then.
+        if (piece.from == PieceFrom::Carried) parts.push_back({piece.at, piece.stacks ? piece.pieces : 0});
+        else stashed.push_back(piece);
+    }
+    if (parts.size() > PW::kMaxItemParts) return {.refused = present::Tell(lines, UiLine::RefusalBadCount)};
+    if (!parts.empty()) {
+        return {.refused = AskPutAway(own, view, lines, std::move(parts), AskedDelivery{quest.id, std::move(status.have), std::move(stashed)})};
     }
     std::optional<QuestRefusal> refused;
     const auto changed = ChangeOwn(own, [&](PlayerSave& save) {
-        refused = DeliverQuest(save, tables, quest, {});
+        refused = DeliverQuest(save, tables, quest, {}, stashed);
         return !refused;
     });
     if (!changed) return {.refused = SaveText(lines, changed.error())};
     return {.delivered = !refused};
-}
-
-std::optional<AskedDelivery> WaitingDelivery(const OwnStash& own) {
-    for (StashAsked& asked : own.requests->All()) {
-        if (asked.delivery) return std::move(asked.delivery);
-    }
-    return std::nullopt;
 }
 
 } // namespace object_fps_pvp::client

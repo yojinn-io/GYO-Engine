@@ -68,9 +68,14 @@ struct StashRow final {
 };
 [[nodiscard]] std::vector<StashRow> RowsOf(const OwnStash& own);
 
+// The delivery asked and not over (none: none is). The pieces of the stash it is given are named by where they are, so until
+// then nothing is taken out of the stash; what comes goes to its end.
+[[nodiscard]] std::optional<AskedDelivery> WaitingDelivery(const OwnStash& own);
+
 // The item at place taken out of the stash and asked into the World: into the slot of the holder (slot 0: into the
 // container). shown: its id in the item table, as the page has it. The player's words for why nothing was taken or asked:
-// another item is there by now, what is carried is not settled (Unsettled), the save does not read or write (empty: asked).
+// another item is there by now, what is carried is not settled (Unsettled), a delivery waits, the save does not read or write
+// (empty: asked).
 [[nodiscard]] std::string AskTakeOut(OwnStash& own, const ClientView& view, const present::UiLines& lines, std::size_t place, std::string_view shown,
                                      GYO::Kernel::EntityId holder, std::uint32_t slot);
 // The player's item in the World, whole, asked into the stash; as AskTakeOut's words.
