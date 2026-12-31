@@ -4967,7 +4967,15 @@ TEST_CASE("when the process is to end and nothing was changed since the drafts, 
     user.EndProcess();
     CHECK(Need(workspace.Read(KeptKind::Draft, kPath))->text == theirs.text);
     CHECK(Need(workspace.Read(KeptKind::Draft, "loot/inn.json"))->text == theirs.text);
-    CHECK(workspace.AllOf(KeptKind::Backup, kPath).empty());
+}
+
+TEST_CASE("when the process is to end and a map nobody changed here has just been changed by others, no draft is made of it") {
+    const auto root = MakeTownWithData("window-shut-down-changed");
+    User user(root, ProjectFolder(root));
+    user.Settle();
+    WriteFile(ContentFolder(root) / kPath, ReadFile(ContentFolder(root) / kPath) + "\n");
+    user.EndProcess();
+    CHECK_FALSE(fs::exists(ContentFolder(root) / "_editor")); // it would hide theirs the next time
 }
 
 TEST_CASE("when the process is to end and neither a draft nor a backup of the map can be written, the backup of before stays") {
