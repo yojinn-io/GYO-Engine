@@ -339,6 +339,20 @@ TEST_CASE("world: patrol: one that does not search leaves where he was gone from
     CHECK_MESSAGE(closest <= 0.5F, "[mp2-no-search-hit] " << closest);
 }
 
+TEST_CASE("world: patrol: hit as it looks about where it came to, one that does not search stares that way and comes; one that does goes at once") {
+    const Math::Vec3 from{5.0F, 0.0F, 10.0F};
+    for (const bool searches : {true, false}) {
+        CAPTURE(searches);
+        PatrolMatch match(Point(701, "stalker", {10.0F, 0.0F, 3.0F}, 0.0F, Switched(false, false, searches)));
+        match.Tell({14.0F, 0.0F, 8.0F});
+        REQUIRE(match.Until([&] { return match.Does() == "peer"; }, 20.0));
+        match.Strike(from);
+        match.Run(static_cast<int>(Ticks(0.2)));
+        CHECK_MESSAGE(match.Does() == (searches ? "walk" : "stare"), "[mp2-peer-hit] " << match.Does());
+        CHECK_MESSAGE(match.Until([&] { return OverGround(match.Feet(), from) <= 0.5F; }, 15.0), "[mp2-peer-hit] it comes");
+    }
+}
+
 TEST_CASE("world: patrol: without a route it goes about nearby: to places it can stand at, about where it came out, never far round") {
     const Math::Vec3 home{8.0F, 0.0F, 8.0F};
     const std::vector<Math::Aabb> boxes{{{9.5F, 0.0F, 6.0F}, {10.0F, 2.0F, 10.0F}}};

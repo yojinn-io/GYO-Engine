@@ -58,6 +58,7 @@
           "to": [
             { "state": "stare", "when": [{ "is": "suspects" }] },
             { "state": "stare", "when": [{ "is": "heard" }] },
+            { "state": "stare", "when": [{ "is": "hurt" }] },
             { "state": "leave", "when": [{ "is": "in_state", "seconds": 3.5, "to_seconds": 5 }] }
           ] }
       ] },
