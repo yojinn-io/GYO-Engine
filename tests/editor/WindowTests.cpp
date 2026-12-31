@@ -6856,7 +6856,7 @@ TEST_CASE("while a sound is held the file is as it was: a save has that, the gam
     CHECK(strips[0].moment.seconds == second);
 }
 
-TEST_CASE("a volume that is being typed is asked about, saved, and kept when the process is to end") {
+TEST_CASE("a volume that is pulled stays in the hand through a save; one that is being typed is asked about, saved, and kept when the process is to end") {
     const auto root = MakeTownWithClips("window-sounding-typed");
     {
         OnAsset on(root, "example.clip.bow.load", true);
@@ -6870,6 +6870,19 @@ TEST_CASE("a volume that is being typed is asked about, saved, and kept when the
             on.user.Key(held, ButtonState::Released);
             on.user.Type(text);
         };
+        on.user.MoveOver({"properties", "###volume"});
+        on.user.Press(MouseButton::Left);
+        for (int step = 0; step < 3; ++step) on.user.MoveBy(10);
+        on.user.Command(KeyCode::S);
+        on.user.Until([&] { return !on.user.Window().Saving(); });
+        CHECK(strips[0].moment.sound->gain == 0.5);
+        const double held = on.Assets().Time().Now(strips[0].moment).sound->gain;
+        on.user.MoveBy(10);
+        on.user.Release(MouseButton::Left);
+        on.user.Settle();
+        CHECK(strips[0].moment.sound->gain > held);
+        on.user.Command(KeyCode::Z);
+        on.user.Settle();
         type("80");
         CHECK(strips[0].moment.sound->gain == 0.5);
         CHECK(on.user.World().ResourceMut<GYO::Plugins::ImguiToolWindow::CloseGuard>()->Unsaved());
