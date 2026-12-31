@@ -239,6 +239,35 @@ TEST_CASE("the game's own description reads, and each kind it can start a new on
         CHECK(Wrong(kind, Need(NewValues(kind, {}, lists)), lists).empty());
     }
 }
+
+// As the big one's left arm strikes the ground: what it does with the arm is long to write, and as good for a straight one.
+TEST_CASE("the game's own description: slam_left made straight from round keeps its moves and its height") {
+    const Description description = Need(ParseDescription(ReadFile(GYO_EDITOR_GAME_DESCRIPTION)));
+    const RecordKind* characters = description.FindRecord("characters");
+    REQUIRE(characters != nullptr);
+    const auto attacks = std::ranges::find(characters->fields, "attacks", &Field::name);
+    REQUIRE((attacks != characters->fields.end() && !attacks->fields.empty()));
+    const Field& attack = attacks->fields.front();
+    const auto straight = std::ranges::find(attack.cases, "width_metres", &Case::by);
+    REQUIRE(straight != attack.cases.end());
+    const std::string moves = R"([{"part":"left","landing":1,"offset":[0,1,0],"above_metres":3.5,"drop_seconds":0.2,"return_seconds":0.8}])";
+    const auto round = Need(Json::Parse(R"({"name":"slam_left","aim":"target","damage":30,"reach_metres":14,"radius_metres":2,"height_metres":2.5,)"
+                                        R"("windup_seconds":1.4,"recovery_seconds":3.8,"cooldown_seconds":10.4,"moves":)" + moves + "}"));
+    const auto made = Need(Json::Parse(Need(AsCase(attack, round.Root(), *straight, {}))));
+    const Json::ObjectView now = *made.Root().AsObject();
+    CHECK_FALSE(now.Find("radius_metres"));
+    CHECK(now.Find("width_metres"));
+    REQUIRE((now.Find("moves") && now.Find("height_metres")));
+    const auto written = [](const Json::Value& value) {
+        std::string text;
+        Json::Writer writer(text);
+        Json::WriteValue(writer, value);
+        REQUIRE(writer.Finish());
+        return text;
+    };
+    CHECK(written(*now.Find("moves")) == written(*round.Root().AsObject()->Find("moves")));
+    CHECK(*now.Find("height_metres")->AsDouble() == 2.5);
+}
 #endif
 
 TEST_CASE("a value is checked by its field: there, its type, its range, its list") {
