@@ -285,8 +285,6 @@ struct ClientCharacters final {
     std::map<K::EntityId, PW::PlayerMotion> motions;
     // The buffers posing a player takes, for the character they were made for.
     character::KeptPoser poser;
-    // The reload whose sound has played (its end tick), so it plays once.
-    std::uint64_t reloadSounded = 0;
     ClipSounds clipSounds;
     // The first-person events abandoned so far (each weapon's each event is told once).
     AbandonedEvents abandoned;
@@ -529,7 +527,6 @@ K::SystemResult RequestAssets(K::Res<WA::AssetRequests> requests, K::Res<ClientS
         const auto request = [&](const present::EventSound& event) {
             if (!event.clip.empty() && a.clips.count(event.clip) == 0) a.clips[event.clip] = requests->Load<AU::Clip>(A::AssetId(event.clip));
         };
-        request(viewmodel.reloadSound);
         if (viewmodel.shotSound) request(*viewmodel.shotSound);
         for (const auto& [event, clips] : viewmodel.clips) {
             for (const ViewmodelClip& clip : clips) {
@@ -1154,21 +1151,11 @@ K::SystemResult PoseViewmodel(K::Res<PW::LocalUser> user, K::Res<ClientView> sim
             SendSound(*sound->submitter, *clip, present::CentredGains(event.gain), event.group, screen->presentation->sound,
                       TM::MonotonicClock::now() + std::chrono::duration_cast<TM::Duration>(std::chrono::duration<double>(start.delaySeconds)), start.clipFrame);
         };
+        // The sounds of the clip that is shown (the reload's at its magazine_in, for one): each is sent ahead when it starts
+        // within the next step (the frames see the simulation a step at a time), or, when that has passed, that far into it.
         // (What a dead player does not see is not heard either.)
-        for (const ClipSounds::Due& due : characters->clipSounds.At(mask != 0U ? pick : ViewmodelPick{}, input.seconds, stepSeconds, AU::kSampleRate)) send(*due.sound, due.start);
-        // The reload's sound: its sync point at the clip's magazine_in, once per reload (none without the event's sound).
-        // It starts its sync before the event: sent ahead when that is within the next step (the frames see the
-        // simulation a step at a time), or, when that has passed (a reload that begins later, a late frame), that far
-        // into its clip, as a shot's (StartOf).
-        const std::vector<ViewmodelClip>* reloads = viewmodel.ClipsOf(kViewmodelReload);
-        if (!viewmodel.reloadSound.clip.empty() && reloads != nullptr && input.reloadStart && input.reloadEnd &&
-            held->reloadEndTick != characters->reloadSounded && sound->submitter != nullptr) {
-            const double span = *input.reloadEnd - *input.reloadStart;
-            const double eventAt = *input.reloadStart + span * viewmodel.magazineInSeconds / reloads->front().Duration();
-            if (const auto start = present::StartOf(viewmodel.reloadSound, input.seconds - eventAt, stepSeconds, AU::kSampleRate)) {
-                characters->reloadSounded = held->reloadEndTick;
-                send(viewmodel.reloadSound, *start);
-            }
+        for (const ClipSounds::Due& due : characters->clipSounds.At(mask != 0U ? pick : ViewmodelPick{}, input.seconds, stepSeconds, AU::kSampleRate)) {
+            send(*due.sound, due.start);
         }
     });
     return {};
@@ -3292,7 +3279,6 @@ void PutSounds(ViewmodelDefinition& viewmodel, const std::string& eventsId, cons
     if (data::Integer(data::Member(root, "version"), "version") != kAnimEventsVersion) throw std::runtime_error(eventsId + ": unsupported version");
     const auto ofClips = data::Member(root, "clips").AsArray();
     if (!ofClips) throw std::runtime_error(eventsId + ": clips is not an array");
-    const std::vector<ViewmodelClip>* const reloads = viewmodel.ClipsOf(kViewmodelReload);
     for (const auto item : *ofClips) {
         const auto entry = data::AsObject(item, "a clip's events");
         const std::string asset = data::String(data::Member(entry, "model_asset_id"), "model_asset_id");
@@ -3307,13 +3293,7 @@ void PutSounds(ViewmodelDefinition& viewmodel, const std::string& eventsId, cons
             if (sound == sounds.end()) continue;
             for (auto& [row, clips] : viewmodel.clips) {
                 for (ViewmodelClip& clip : clips) {
-                    if (clip.asset != asset || clip.source->clips[clip.clip].name != name) continue;
-                    if (called == "magazine_in" && reloads != nullptr && &clip == &reloads->front()) {
-                        viewmodel.magazineInSeconds = seconds;
-                        viewmodel.reloadSound = *sound->second;
-                    } else {
-                        clip.sounds.push_back({seconds, *sound->second});
-                    }
+                    if (clip.asset == asset && clip.source->clips[clip.clip].name == name) clip.sounds.push_back({seconds, *sound->second});
                 }
             }
         }

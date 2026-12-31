@@ -226,8 +226,6 @@ struct ViewmodelDefinition final {
     // camera's X axis by kick x exp(-recovery x seconds since the shot). The view and the aim do not move.
     float recoilKickRadians = 0.0F;
     float recoilRecoveryPerSecond = 0.0F;
-    float magazineInSeconds = 0.0F;                            // the event's time in the Reload clip
-    present::EventSound reloadSound;                           // the sound of its magazine_in
     std::optional<present::EventSound> shotSound;              // its event sounds' shoot (none: its shots are silent)
     // The third-person weapon: its weapon.json's world definition (none: nothing in the hand), its model's asset id, the
     // character's socket it hangs from and its grip there (character::GripMatrix).

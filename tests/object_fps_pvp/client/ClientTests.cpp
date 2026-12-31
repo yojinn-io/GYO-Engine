@@ -2808,6 +2808,15 @@ TEST_CASE("client: the presentation reads without a cue its sound settings do no
                   "[sound-abandoned-named] " << presentation->leftOut.front());
 }
 
+// How many sounds a weapon's first-person clips have, of whatever event.
+std::size_t ClipSoundsOf(const PC::ViewmodelDefinition& viewmodel) {
+    std::size_t count = 0;
+    for (const auto& [event, clips] : viewmodel.clips) {
+        for (const PC::ViewmodelClip& clip : clips) count += clip.sounds.size();
+    }
+    return count;
+}
+
 // Sound settings that write only their version have no groups: no sound with a group is played, the weapons' event
 // sounds included (the main session's ruling v8-arch-gyo2-sound-groups-absent; the weapons' side is the viewmodel's
 // load, unarmed-punch), and the Client starts with them.
@@ -2821,7 +2830,7 @@ TEST_CASE("client: sound settings without groups sound none of the weapons' even
     CHECK_FALSE(presentation->sound.groups);
     std::size_t sounded = 0;
     for (const PC::ViewmodelDefinition& viewmodel : presentation->viewmodels) {
-        CHECK_MESSAGE(viewmodel.reloadSound.clip.empty(), "[pvp-sound-groups-absent] no reload sound");
+        CHECK_MESSAGE(ClipSoundsOf(viewmodel) == 0U, "[pvp-sound-groups-absent] no reload sound");
         CHECK_MESSAGE(!viewmodel.shotSound, "[pvp-sound-groups-absent] no shot sound");
     }
     // The guns do sound (two at least, the fists aside), so the check above is about the groups.
@@ -2898,7 +2907,7 @@ TEST_CASE("client: no sound settings while there are weapons: the game plays, a 
     REQUIRE_FALSE(presentation->viewmodels.empty());
     CHECK_MESSAGE(presentation->viewmodels.size() == shipped->viewmodels.size(), "[pvp-sfx-absent-weapons] every weapon loads");
     for (const PC::ViewmodelDefinition& viewmodel : presentation->viewmodels) {
-        CHECK_MESSAGE(viewmodel.reloadSound.clip.empty(), "[pvp-sfx-absent-weapons] no reload sound");
+        CHECK_MESSAGE(ClipSoundsOf(viewmodel) == 0U, "[pvp-sfx-absent-weapons] no reload sound");
         CHECK_MESSAGE(!viewmodel.shotSound, "[pvp-sfx-absent-weapons] no shot sound");
     }
     for (const bool there : {true, false}) {
@@ -3331,7 +3340,8 @@ TEST_CASE("client: every clip of a weapon has the sounds of its events; the fist
     const PC::ViewmodelClip& draw = ClipOf(*gun, PC::kViewmodelDraw);
     REQUIRE_MESSAGE(draw.sounds.size() == 1U, "[pvp-clip-sounds-read]");
     CHECK_MESSAGE((draw.sounds[0].seconds == 0.25F && draw.sounds[0].sound.clip == "object_fps_pvp.audio.gun_reload" && draw.sounds[0].sound.gain == 0.5F), "[pvp-clip-sounds-read]");
-    CHECK_MESSAGE(gun->magazineInSeconds == 1.727F, "[pvp-clip-sounds-read] the reload's as before");
+    const auto& reloading = ClipOf(*gun, PC::kViewmodelReload).sounds;
+    CHECK_MESSAGE((reloading.size() == 1U && reloading[0].seconds == 1.727F), "[pvp-clip-sounds-read] the reload's as before");
     const auto& punches = *of("fists/weapon.json")->ClipsOf(PC::kViewmodelShoot);
     CHECK_MESSAGE((punches[0].sounds.empty() && punches[1].sounds.size() == 1U), "[pvp-clip-sounds-fists]");
     CHECK_MESSAGE(of("fists/weapon.json")->shotSound.has_value(), "[pvp-clip-sounds-fists] the shot's");
@@ -3693,7 +3703,7 @@ TEST_CASE("client: a weapon's first-person table reads any of its rows, one clip
     for (const std::string_view event : {PC::kViewmodelReload, PC::kViewmodelDraw, PC::kViewmodelHide}) {
         CHECK_MESSAGE(fists.ClipsOf(event) == nullptr, "[pvp-fists-fp-rows] H1: " << event);
     }
-    CHECK_MESSAGE(fists.reloadSound.clip.empty(), "[pvp-viewmodel-no-reload-sound]");
+    CHECK_MESSAGE(ClipSoundsOf(fists) == 0U, "[pvp-viewmodel-no-reload-sound]");
     CHECK_MESSAGE(!fists.shotSound.has_value(), "[pvp-fists-no-shot-sound] the fists' punches are silent");
     // The guns: all five events, the reload's sound and the shot's.
     for (const std::string weapon : {"nailer_v2/weapon.json", "patchwood_ak/weapon.json"}) {
@@ -3702,7 +3712,8 @@ TEST_CASE("client: a weapon's first-person table reads any of its rows, one clip
         for (const std::string_view event : {PC::kViewmodelIdle, PC::kViewmodelShoot, PC::kViewmodelReload, PC::kViewmodelDraw, PC::kViewmodelHide}) {
             CHECK_MESSAGE(gun.ClipsOf(event) != nullptr, "[pvp-viewmodel-guns-five] " << event);
         }
-        CHECK_FALSE(gun.reloadSound.clip.empty());
+        const auto& sounds = ClipOf(gun, PC::kViewmodelReload).sounds;
+        CHECK((sounds.size() == 1U && !sounds[0].sound.clip.empty() && sounds[0].seconds > 0.0F)); // at its magazine_in
         REQUIRE_MESSAGE(gun.shotSound.has_value(), "[pvp-gun-shot-sound]");
         CHECK_MESSAGE(gun.shotSound->clip == "object_fps_pvp.audio.gun_shoot", "[pvp-gun-shot-sound]");
     }
@@ -3731,7 +3742,7 @@ TEST_CASE("client: a weapon's first-person table reads any of its rows, one clip
     CHECK_MESSAGE(nailer.ClipsOf(PC::kViewmodelShoot)->size() == 2U, "[pvp-viewmodel-row-array]");
     CHECK_MESSAGE(nailer.ClipsOf(PC::kViewmodelReload) == nullptr, "[pvp-viewmodel-rows-optional]");
     CHECK_MESSAGE(nailer.ClipsOf("Slash") != nullptr, "[pvp-viewmodel-row-kept] a row no event plays yet");
-    CHECK_MESSAGE(nailer.reloadSound.clip.empty(), "[pvp-viewmodel-no-reload-sound] no Reload row: no event, no sound");
+    CHECK_MESSAGE(ClipSoundsOf(nailer) == 0U, "[pvp-viewmodel-no-reload-sound] no Reload row: no event, no sound");
     CHECK_MESSAGE(Math::Length(nailer.anchor - shipped->viewmodels[0].anchor) < 1e-6F, "[pvp-viewmodel-anchor] the Idle's start, as before");
     // No Idle: anchored at the weapon model's rest pose.
     table(R"({"version": 2, "clips": {"Shoot": )" + shoot + "}}");
@@ -12077,9 +12088,11 @@ TEST_CASE("client: a reload's sound that starts after its time starts that far i
     constexpr float kSync = 0.2F; // within the shipped reload clip
     setupPresentation = [](PC::PresentationContent& presentation) {
         for (PC::ViewmodelDefinition& viewmodel : presentation.viewmodels) {
-            if (viewmodel.reloadSound.clip.empty()) continue;
-            viewmodel.magazineInSeconds = 0.0F; // the event at the reload's start
-            viewmodel.reloadSound.syncSeconds = kSync;
+            const auto reloads = viewmodel.clips.find(PC::kViewmodelReload);
+            if (reloads == viewmodel.clips.end() || reloads->second.front().sounds.empty()) continue;
+            PC::ViewmodelClip::Sound& sound = reloads->second.front().sounds.front();
+            sound.seconds = 0.0F; // the event at the reload's start
+            sound.sound.syncSeconds = kSync;
         }
     };
     Setup setup;
