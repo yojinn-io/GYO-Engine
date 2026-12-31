@@ -75,6 +75,13 @@ struct Layer final {
     std::string name;
     bool visible = true;
     bool ownBlocks = true; // false for a clone (base_id) or a procedural shape
+    std::vector<std::string> unread; // the other keys
+};
+
+struct GoxFile final {
+    std::vector<Image::ImageData> blocks;
+    std::vector<Layer> layers;
+    std::vector<std::string> unread; // types of the other chunks
 };
 
 Check ReadLayer(const std::span<const std::byte> data, const std::size_t blockCount, const std::size_t layerIndex,
@@ -107,6 +114,7 @@ Check ReadLayer(const std::span<const std::byte> data, const std::size_t blockCo
         if (name == "name") layer.name = Text(value);
         else if (name == "visible") layer.visible = value.empty() || value[0] != std::byte{0};
         else if ((name == "base_id" || name == "shape") && AnyNonZero(value)) layer.ownBlocks = false;
+        else if (name != "base_id" && name != "shape") layer.unread.emplace_back(name);
     }
     return std::nullopt;
 }
@@ -166,7 +174,7 @@ Rgb RgbOf(const std::uint32_t colour) {
             static_cast<std::uint8_t>(colour)};
 }
 
-Check Import(const std::span<const std::byte> bytes, const GoxImportOptions& options, GoxImport& result) {
+Check ReadFile(const std::span<const std::byte> bytes, GoxFile& result) {
     Reader file(bytes);
     std::span<const std::byte> magic;
     std::int32_t version = 0;
@@ -174,8 +182,7 @@ Check Import(const std::span<const std::byte> bytes, const GoxImportOptions& opt
     if (!file.Int32(version) || version != kGoxVersion)
         return Broken("a .gox of version " + std::to_string(kGoxVersion) + " is expected", "version " + std::to_string(version));
 
-    std::vector<Image::ImageData> blocks;
-    std::vector<Layer> layers;
+    auto& [blocks, layers, unread] = result;
     while (file.Left() > 0) {
         std::span<const std::byte> type, data, crc;
         std::int32_t length = 0;
@@ -192,15 +199,38 @@ Check Import(const std::span<const std::byte> bytes, const GoxImportOptions& opt
             Layer layer;
             if (Check broken = ReadLayer(data, blocks.size(), layers.size(), layer)) return broken;
             layers.push_back(std::move(layer));
+        } else if (std::find(unread.begin(), unread.end(), kind) == unread.end()) {
+            unread.emplace_back(kind);
         }
     }
+    return std::nullopt;
+}
+
+std::size_t SolidVoxels(const Layer& layer, const std::vector<Image::ImageData>& blocks) {
+    std::size_t solid = 0;
+    for (const auto& block : layer.blocks) {
+        const auto pixels = blocks[static_cast<std::size_t>(block.index)].Pixels();
+        for (std::size_t alpha = 3; alpha < pixels.size(); alpha += 4) solid += pixels[alpha] >= kSolidAlpha ? 1 : 0;
+    }
+    return solid;
+}
+
+Check Import(const std::span<const std::byte> bytes, const GoxImportOptions& options, GoxImport& result) {
+    GoxFile file;
+    if (Check broken = ReadFile(bytes, file)) return broken;
+    const auto& [blocks, layers, unread] = file;
+    const std::vector<std::size_t> chosen = options.layers.value_or(std::vector<std::size_t>{});
+    for (const auto number : chosen)
+        if (number >= layers.size() || !layers[number].ownBlocks)
+            return Broken("a chosen layer is not there or has no blocks of its own", "layer " + std::to_string(number));
 
     std::map<Vec3i, ColourChunk> voxels;
-    for (const auto& layer : layers) {
+    for (std::size_t number = 0; number < layers.size(); ++number) {
+        const auto& layer = layers[number];
         GoxLayerReport report{layer.name, GoxLayerUse::Geometry, 0};
-        const bool excluded = std::any_of(options.excludeLayers.begin(), options.excludeLayers.end(),
+        const bool excluded = options.layers ? std::find(chosen.begin(), chosen.end(), number) == chosen.end() : std::any_of(options.excludeLayers.begin(), options.excludeLayers.end(),
                                           [&](const std::string& pattern) { return MatchesPattern(pattern, layer.name); });
-        if (!layer.visible) report.use = GoxLayerUse::Hidden;
+        if (!layer.visible && !options.layers) report.use = GoxLayerUse::Hidden;
         else if (!layer.ownBlocks) report.use = GoxLayerUse::NoBlocks;
         else if (excluded) report.use = GoxLayerUse::Excluded;
         if (report.use == GoxLayerUse::Geometry)
@@ -266,6 +296,18 @@ Result<GoxImport> ImportGox(const std::span<const std::byte> bytes, const GoxImp
         return Base::Err(Error::Make(ErrorCode::InvalidGox, ".gox import: " + std::move(broken->message),
                                      std::move(broken->detail)));
     return result;
+}
+
+Result<GoxContent> ReadGoxContent(const std::span<const std::byte> bytes) {
+    GoxFile file;
+    if (Check broken = ReadFile(bytes, file))
+        return Base::Err(Error::Make(ErrorCode::InvalidGox, ".gox: " + std::move(broken->message), std::move(broken->detail)));
+    GoxContent content{{}, std::move(file.unread)};
+    for (auto& layer : file.layers) {
+        const std::size_t voxels = layer.ownBlocks ? SolidVoxels(layer, file.blocks) : 0;
+        content.layers.push_back({std::move(layer.name), layer.visible, layer.ownBlocks, voxels, std::move(layer.unread)});
+    }
+    return content;
 }
 
 bool MatchesPattern(const std::string_view pattern, const std::string_view name) noexcept {
