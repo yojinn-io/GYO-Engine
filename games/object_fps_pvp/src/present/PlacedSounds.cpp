@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cmath>
 #include <numeric>
 
 namespace object_fps_pvp::present {
@@ -14,8 +15,8 @@ namespace Math = GYO::Engine::Math;
 float PlacedFalloff(const data::PlacedSound& sound, const float distance) noexcept {
     if (distance <= sound.fullWithin) return 1.0F;
     if (distance >= sound.heardWithin) return 0.0F;
-    const float left = 1.0F - (distance - sound.fullWithin) / (sound.heardWithin - sound.fullWithin);
-    return left * left;
+    const float remaining = 1.0F - (distance - sound.fullWithin) / (sound.heardWithin - sound.fullWithin);
+    return remaining * remaining;
 }
 
 StereoGains PlacedGains(const data::PlacedSound& sound, const Math::Vec3 listener, const float listenerYaw) noexcept {
@@ -23,6 +24,8 @@ StereoGains PlacedGains(const data::PlacedSound& sound, const Math::Vec3 listene
     const float aside = distance < sound.fullWithin ? distance / sound.fullWithin : 1.0F;
     return PannedGains(aside * PanOf(listener, listenerYaw, sound.at), sound.volume * PlacedFalloff(sound, distance));
 }
+
+float LoudnessOf(const StereoGains& gains) noexcept { return std::sqrt((gains.left * gains.left + gains.right * gains.right) / 2.0F); }
 
 std::vector<std::size_t> LoudestPlaced(const std::span<const PlacedCandidate> candidates, const std::size_t most) {
     constexpr float kClearlyLouder = 1.25F;

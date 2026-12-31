@@ -36,7 +36,7 @@ constexpr TM::Duration kGoneBy = 1s;
 constexpr float kStaysMetres = 1.0F;
 
 // How far a time is over the fade: 0 to 1.
-float Share(const TM::Duration passed) {
+float FadedOver(const TM::Duration passed) {
     return Math::Clamp(std::chrono::duration<float>(passed) / std::chrono::duration<float>(kFade), 0.0F, 1.0F);
 }
 
@@ -48,12 +48,13 @@ void PlacedSounds::Play(const std::span<const Placed> placed, const Ear& ear, co
                         const std::function<bool(const Math::Vec3&)>& occluded, const TM::TimePoint now) {
     struct Heard final {
         const Placed* placed;
-        const Playing* playing;  // null: it does not
+        const Playing* playing;      // null: it does not
+        present::StereoGains gains;  // all but the walls and the fade
         float wall;
     };
     std::vector<Heard> heard;
     std::vector<present::PlacedCandidate> candidates;
-    const float wallStep = (1.0F - settings.occludedGain) * (playedAt_ ? Share(now - *playedAt_) : 0.0F);
+    const float wallStep = (1.0F - settings.occludedGain) * (playedAt_ ? FadedOver(now - *playedAt_) : 0.0F);
     playedAt_ = now;
     for (const Placed& one : placed) {
         const auto found = std::ranges::find(playing_, one.id, &Playing::id);
@@ -62,17 +63,19 @@ void PlacedSounds::Play(const std::span<const Placed> placed, const Ear& ear, co
         if (one.clip == nullptr || distance > one.sound->heardWithin + (playing != nullptr ? kStaysMetres : 0.0F)) continue;
         const float behind = occluded(one.sound->at) ? settings.occludedGain : 1.0F;
         const float wall = playing != nullptr ? Toward(playing->wall, behind, wallStep) : behind;
-        heard.push_back({&one, playing, wall});
-        candidates.push_back({one.sound->volume * settings.volume * present::PlacedFalloff(*one.sound, distance) * wall, playing != nullptr});
+        present::StereoGains gains = present::PlacedGains(*one.sound, ear.at, ear.yaw);
+        gains.left *= settings.volume;
+        gains.right *= settings.volume;
+        heard.push_back({&one, playing, gains, wall});
+        candidates.push_back({present::LoudnessOf(gains) * wall, playing != nullptr});
     }
     std::vector<Playing> plays;
     for (const std::size_t i : present::LoudestPlaced(candidates, settings.most)) {
-        const auto& [one, playing, wall] = heard[i];
+        const auto& [one, playing, gains, wall] = heard[i];
         Playing next = playing != nullptr ? *playing : Begin(*one, now);
         if (!next.sound) continue;  // no room: the next frame again
         next.wall = wall;
-        const present::StereoGains gains = present::PlacedGains(*one->sound, ear.at, ear.yaw);
-        const float share = settings.volume * wall * Share(now - next.begins);
+        const float share = wall * FadedOver(now - next.begins);
         (void)submitter_.SetGain(next.sound, gains.left * share, gains.right * share, now - kGoneBy, kSmooth);
         plays.push_back(next);
     }

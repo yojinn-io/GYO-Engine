@@ -22,6 +22,9 @@ namespace object_fps_pvp::present {
 // of it does not throw it from ear to ear.
 [[nodiscard]] StereoGains PlacedGains(const data::PlacedSound& sound, GYO::Engine::Math::Vec3 listener, float listenerYaw) noexcept;
 
+// How loud gains are, on whichever side: a panned volume, again.
+[[nodiscard]] float LoudnessOf(const StereoGains& gains) noexcept;
+
 // One that may play: how loud it is heard now, on whichever side.
 struct PlacedCandidate final {
     float loudness = 0.0F;

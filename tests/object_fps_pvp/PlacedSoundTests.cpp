@@ -41,6 +41,9 @@ TEST_CASE("PvP placed sounds: from its side, and from no side on top of it") {
     CHECK_MESSAGE((close.right > close.left && close.right < close.left * 1.1F), "[pvp-placed-close] " << close.left << " " << close.right);
     const StereoGains on = PlacedGains(At(0, 0, 0), {}, 0);
     CHECK_MESSAGE((on.left == doctest::Approx(1) && on.right == doctest::Approx(1)), "[pvp-placed-close] at it, with no room about it");
+    for (const float yaw : {0.0F, 0.5F, kQuarter}) {
+        CHECK_MESSAGE(LoudnessOf(PlacedGains(At(6, 0), {}, yaw)) == doctest::Approx(0.25), "[pvp-placed-loudness] as loud whichever way one looks");
+    }
 }
 
 TEST_CASE("PvP placed sounds: the loudest play, and one that plays gives way to a clearly louder one only") {

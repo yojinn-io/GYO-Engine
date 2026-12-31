@@ -215,7 +215,6 @@ struct ClientPlacedSounds final {
     PlacedSounds* sounds = nullptr;
     PlacedSounds::Settings settings;
     std::vector<Placed> placed;
-    std::set<std::string> missing;  // the clips told of: they did not load
 };
 
 // The controls' state of the Frame World: client/ControlsState.hpp.
@@ -1325,28 +1324,32 @@ struct LastEar final {
     std::optional<PW::PlayerBody> body;  // none: there was no player yet
     float eye = 0.0F;
 };
+// The clips the log has told of: they did not load.
+struct ToldClips final {
+    std::set<std::string> ids;
+};
 
 // The placed sounds as the own ear hears them, turned by the Client's own view as the cameras are (PlaceCamera).
 K::SystemResult PlayPlacedSounds(K::Res<PW::LocalUser> user, K::Res<ClientAssets> assets, K::Res<WA::AssetView> view, K::Res<ClientControls> controls,
                                  K::Res<PW::GameRules> rules, K::Query<K::Read<PW::Owner>, K::Read<PW::CharacterKindId>, K::Read<PW::PlayerBody>> players,
-                                 K::Res<ClientOccluders> occluders, K::Local<LastEar> last, K::ResMut<ClientPlacedSounds> here) {
+                                 K::Res<ClientOccluders> occluders, K::Local<LastEar> last, K::Local<ToldClips> told,
+                                 K::Res<ClientPlacedSounds> here) {
     players.ForEach([&](K::EntityId, const PW::Owner& owner, const PW::CharacterKindId& kind, const PW::PlayerBody& body) {
         if (owner.userId == user->userId) *last = LastEar{body, sim::EyeHeight(PW::KindOf(*rules, kind).bodySize, body.crouched != 0)};
     });
     if (!last->body || !assets->requested) return {};
-    ClientPlacedSounds& mine = here.Get();
     std::vector<PlacedSounds::Placed> placed;
-    for (const ClientPlacedSounds::Placed& one : mine.placed) {
+    for (const ClientPlacedSounds::Placed& one : here->placed) {
         const A::Handle<AU::Clip>& clip = assets->clips.at(one.sound.clip);
         const A::AssetLoadFailure* const failure = view->Failure(clip);
-        if (failure != nullptr && mine.missing.insert(one.sound.clip).second) {
+        if (failure != nullptr && told->ids.insert(one.sound.clip).second) {
             Base::Log(Base::LogLevel::Warning, GYO_GAME_ID,
                       "the placed sound " + one.sound.clip + " did not load (" + Base::Describe(*failure) + "): it is silent here");
         }
         placed.push_back({one.id, &one.sound, view->Get(clip)});
     }
     const PlacedSounds::Ear ear{last->body->feet + Math::Vec3{0.0F, last->eye, 0.0F}, PW::FacingOf(*last->body, controls->controls.Yaw())};
-    mine.sounds->Play(placed, ear, mine.settings, [&](const Math::Vec3& at) { return Occluded(occluders->View(), ear.at, at); }, TM::MonotonicClock::now());
+    here->sounds->Play(placed, ear, here->settings, [&](const Math::Vec3& at) { return Occluded(occluders->View(), ear.at, at); }, TM::MonotonicClock::now());
     return {};
 }
 
@@ -1426,7 +1429,7 @@ K::SystemResult PlaySounds(K::Res<PW::LocalUser> user, K::Res<ClientAssets> asse
     };
     // A door is heard from its leaf (its own leaf does not stand between: the cue is inside it).
     for (const auto& [cue, leaf] : placedCues) heardAt(cue, leaf);
-    for (const PlacedSound& one : monsterSounds->now) {
+    for (const MonsterCueAt& one : monsterSounds->now) {
         if (const auto gains = heardGains(one.cue, one.at)) play(one.cue, *gains);
     }
     const double now = static_cast<double>(time->elapsed) / 1e9;
