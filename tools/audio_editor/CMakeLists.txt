@@ -8,15 +8,16 @@ add_library(gyo_audio_editor_core STATIC
     src/Editor.cpp
     src/FileAccess.cpp
     src/Operations.cpp
-    src/PreviewPlayer.cpp
     src/ProjectFile.cpp
     src/SoundExport.cpp
     src/Waveform.cpp
 )
 target_include_directories(gyo_audio_editor_core PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/include")
 target_compile_features(gyo_audio_editor_core PUBLIC cxx_std_20)
+# The preview's player, which the content editor has too.
+add_subdirectory(../audio_preview audio_preview)
 target_link_libraries(gyo_audio_editor_core
-    PUBLIC gyo_audio_editor_conversion GYO::Base GYO::Audio GYO::Time GYO::Window GYO::Shell GYO::Json
+    PUBLIC gyo_audio_editor_conversion gyo_audio_preview GYO::Base GYO::Audio GYO::Time GYO::Window GYO::Shell GYO::Json
     PRIVATE GYO::Asset GYO::IO GYO::OS
 )
 
@@ -33,7 +34,7 @@ if(GYO_TOOL_VARIANT STREQUAL "gui")
     # src/gui/EditorAccess.hpp, which the GUI test includes too.
     target_include_directories(gyo_audio_editor_gui PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
     target_link_libraries(gyo_audio_editor_gui
-        PUBLIC gyo_audio_editor_core GYO::Orchestration
+        PUBLIC gyo_audio_editor_core gyo_audio_preview_port GYO::Orchestration
         PRIVATE GYO::ImguiToolWindow GYO::Imgui GYO::Kernel)
     target_sources(gyo_audio_editor PRIVATE src/gui/RunEditor.cpp)
     target_compile_definitions(gyo_audio_editor PRIVATE GYO_AUDIO_EDITOR_GUI=1)

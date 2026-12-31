@@ -168,7 +168,7 @@ int RunCommand(const std::span<const std::string> words, const std::string& user
     auto opened = OpenProject(words[1]);
     if (!opened) return Failed(err, Base::Describe(opened.error()), 3);
     const auto project = std::make_shared<const Project>(std::move(*opened));
-    auto assets = Assets::Open(project, Workspace(userFolder, project->description.product, project->folder));
+    auto assets = Assets::Open(project, Workspace(userFolder, project->description.product, project->folder, project->content));
     if (!assets) return Failed(err, Base::Describe(assets.error()), 3);
     Session session{std::move(*assets)};
     const auto called = Operations().CallText(session, info->name, *arguments);

@@ -92,9 +92,9 @@ constexpr std::array<Move, 13> kMoves{{{0, 1, 0, 0},
                                        {1, 1, -1, 0},
                                        {2, 1, -1, 0},
                                        {0, 0, 0, 1}}};
-FitCapsule Moved(FitCapsule capsule, const Move& move, const double by, const double metresPerUnit) {
-    capsule.from[move.axis] += move.from * by / metresPerUnit;
-    capsule.to[move.axis] += move.to * by / metresPerUnit;
+FitCapsule Moved(FitCapsule capsule, const Move& move, const double by) {
+    capsule.from[move.axis] += move.from * by;
+    capsule.to[move.axis] += move.to * by;
     capsule.radius += move.radius * by;
     return capsule;
 }
@@ -105,14 +105,13 @@ bool Allowed(const FitCapsule& capsule, const FitTask& task, const FitRules& rul
 
 // Takes the best of all moves, one after another, until none longer than the least step is better. Not the first that is
 // better: a thin capsule gains a little by leaning, and leant over it can no longer grow to its limb's thickness.
-FitCapsule Climb(const std::span<const Sight> sights, const Worth& worth, FitCapsule at, const FitTask& task, const FitRules& rules, double step,
-                 const double metresPerUnit) {
+FitCapsule Climb(const std::span<const Sight> sights, const Worth& worth, FitCapsule at, const FitTask& task, const FitRules& rules, double step) {
     double best = Score(sights, worth, at);
     while (step > rules.leastStep) {
         std::optional<FitCapsule> better;
         for (const Move& move : kMoves) {
             for (const double by : {step, -step}) {
-                const FitCapsule next = Moved(at, move, by, metresPerUnit);
+                const FitCapsule next = Moved(at, move, by);
                 if (!Allowed(next, task, rules)) continue;
                 const double score = Score(sights, worth, next);
                 if (score <= best) continue;
@@ -131,8 +130,7 @@ FitCapsule Climb(const std::span<const Sight> sights, const Worth& worth, FitCap
 
 } // namespace
 
-std::vector<FitCapsule> FitCapsules(const std::span<const FitPose> poses, const std::span<const FitTask> tasks, const FitRules& rules,
-                                    const double metresPerUnit) {
+std::vector<FitCapsule> FitCapsules(const std::span<const FitPose> poses, const std::span<const FitTask> tasks, const FitRules& rules) {
     const std::vector<Sight> sights = SightsOf(poses, rules);
     std::vector<FitCapsule> fitted;
     for (const FitTask& task : tasks) {
@@ -158,7 +156,7 @@ std::vector<FitCapsule> FitCapsules(const std::span<const FitPose> poses, const 
                     sight.grid.Shape(Placed(fitted[other], *sight.pose), [&](const std::size_t at, float) { squares[at] = std::min(squares[at], 0.0F); });
                 }
             }
-            fitted[k] = Climb(sights, worth, fitted[k], tasks[k], rules, step, metresPerUnit);
+            fitted[k] = Climb(sights, worth, fitted[k], tasks[k], rules, step);
         }
     }
     return fitted;

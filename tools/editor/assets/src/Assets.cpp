@@ -26,6 +26,7 @@ namespace Os = GYO::Engine::OS;
 constexpr std::string_view kModelType = "model";
 // Kept with the content by the editor, for whoever has no repository: no game reads it.
 constexpr std::string_view kEditorsFolder = "_editor/";
+constexpr std::string_view kMapSourcesFolder = "maps-src/"; // what maps are baked from
 constexpr std::string_view kLicensesFolder = "LICENSES/";
 
 Error Cannot(std::string message, std::string detail) {
@@ -214,7 +215,7 @@ Problems Assets::CheckAll(const std::string& base) const {
         for (const Catalogs::CatalogEntry& entry : catalog.assets) known.insert(entry.path);
     }
     for (const std::string& path : FilesUnder(project_->content)) {
-        const bool isOther = path.starts_with(kEditorsFolder) || path.starts_with(kLicensesFolder) || FileNameOf(path).starts_with('.');
+        const bool isOther = path.starts_with(kEditorsFolder) || path.starts_with(kMapSourcesFolder) || path.starts_with(kLicensesFolder) || FileNameOf(path).starts_with('.');
         if (!isOther && !known.contains(path) && !isAsBefore(path)) problems.push_back(OfFile(path, {"asset.not_registered", {}}, Severity::Warning));
     }
     for (const Asset& asset : all_) {

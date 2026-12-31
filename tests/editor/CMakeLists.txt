@@ -28,7 +28,7 @@ if(GYO_TOOL_VARIANT STREQUAL "gui")
     # The window without a backend: the editor's Product with world_imgui, imgui_render and mesh_render and no sdl_* unit.
     add_executable(gyo_editor_window_tests TestMain.cpp WindowTests.cpp)
     target_link_libraries(gyo_editor_window_tests PRIVATE
-        gyo_editor_window GYO::Camera GYO::Input GYO::Render GYO::RenderWorld GYO::WorldImgui gyo_test_support doctest::doctest)
+        gyo_editor_window GYO::Audio GYO::Camera GYO::Input GYO::Render GYO::RenderWorld GYO::WorldImgui gyo_test_support doctest::doctest)
     include("${GYO_REPOSITORY_ROOT}/plugins/imgui_tool_window/ToolProductUnits.cmake")
     gyo_tool_product_units(gyo_editor_window_tests MODULES mesh_render)
     target_compile_definitions(gyo_editor_window_tests PRIVATE
@@ -64,3 +64,8 @@ foreach(_target IN LISTS _gyo_editor_test_targets)
 endforeach()
 add_test(NAME gyo_editor_tests COMMAND gyo_editor_tests)
 set_tests_properties(gyo_editor_tests PROPERTIES LABELS "cpu" TIMEOUT 120)
+
+# The folder for somebody without the repository (tools/pack_editor.py).
+find_package(Python3 REQUIRED COMPONENTS Interpreter)
+add_test(NAME gyo_editor.pack COMMAND "${Python3_EXECUTABLE}" -B -m unittest discover -s "${CMAKE_CURRENT_SOURCE_DIR}" -p "test_pack_editor.py" -v)
+set_tests_properties(gyo_editor.pack PROPERTIES LABELS "cpu" TIMEOUT 60)

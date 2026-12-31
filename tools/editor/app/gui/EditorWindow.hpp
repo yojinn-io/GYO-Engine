@@ -1,5 +1,6 @@
 #pragma once
 
+#include "audio_preview/PreviewPlayer.hpp"
 #include "editor/data/gui/DataWindow.hpp"
 #include "editor/foundation/Play.hpp"
 #include "editor/foundation/Project.hpp"
@@ -41,7 +42,7 @@ public:
         GYO::Plugins::ImguiToolWindow::CloseGuard& guard;
     };
 
-    explicit EditorWindow(EditorPaths paths);
+    EditorWindow(EditorPaths paths, audio_preview::PreviewPlayer preview);
     EditorWindow(const EditorWindow&) = delete;
     EditorWindow& operator=(const EditorWindow&) = delete;
     ~EditorWindow() { Remember(); }
@@ -56,7 +57,12 @@ public:
     // The window has closed as one asked it to. Without this the backup of what is not saved stays, and is asked about the next
     // time.
     void Closed();
+    // The process is asked to end and nobody is there to answer: what is not saved is kept as drafts, without asking the
+    // game. The window closes then.
+    void ShutDown();
     void Speak(Language language);
+    // Nothing comes out of the mixer: the sounds cannot be asked for.
+    void HasNoSoundDevice() { preview_ = audio_preview::PreviewPlayer(std::nullopt, nullptr); }
 
     [[nodiscard]] Language Spoken() const noexcept { return settings_.language; }
     [[nodiscard]] const Project* Game() const noexcept { return project_.get(); }
@@ -128,6 +134,7 @@ private:
     void ShareRecords();
     // Where all that is open is kept; of the map alone when one leaves only that.
     [[nodiscard]] KeptIn WhereKept(bool ofMapAlone = false) const;
+    void Listen(const data::gui::DataWindow::Sound& sound);
     // Shows what the problem is about, in the workspace that has it.
     void GoTo(const Problem& problem);
 
@@ -225,6 +232,8 @@ private:
     float besideGame_ = 0;  // what the bar has beside the name of the game, which gives way to it
     bool saidBelow_ = false; // what the bar says of trouble has a line of its own: there was no room beside the state
     bool looks_ = false; // the look is on
+    bool leavesBackup_ = false; // the map could not be kept as a draft
+    audio_preview::PreviewPlayer preview_;
 };
 
 struct EditorState final {
