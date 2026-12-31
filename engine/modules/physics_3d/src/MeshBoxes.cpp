@@ -52,7 +52,7 @@ std::int64_t Highest(const Triangle& triangle, const std::size_t axis) {
 }
 
 Physics3dError Invalid(const char* message, std::string detail = {}) {
-    return Physics3dError{Physics3dErrorCode::InvalidMesh, message, std::move(detail)};
+    return Physics3dError::Make(Physics3dErrorCode::InvalidMesh, message, std::move(detail));
 }
 
 Base::Result<std::vector<Triangle>, Physics3dError> TrianglesOf(const std::span<const Math::Vec3> vertices,
