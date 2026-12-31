@@ -59,7 +59,7 @@ gyo_<product>-inspect describe <寫到哪個檔>
 |---|---|
 | `kind` | 場景檔的 `set` |
 | `label` | 名字 |
-| `icon` | 選填：畫哪一個圖示，字串。工具有的在 `tools/editor/foundation/gui/include/editor/foundation/gui/Icons.hpp` 的 `kIcons`，能擺的東西用 `chest`、`door`、`switch`、`condition`、`monster`、`pickup`、`extract`、`spawn`、`prop`、`target`、`merchant`、`stash`、`deploy`、`quest_board`。沒寫，或寫了工具沒有的名字，畫成一個方塊，不是錯 |
+| `icon` | 選填：畫哪一個圖示，字串。工具有的在 `tools/editor/foundation/gui/include/editor/foundation/gui/Icons.hpp` 的 `kIcons`，能擺的東西用 `chest`、`door`、`switch`、`condition`、`monster`、`pickup`、`extract`、`spawn`、`prop`、`target`、`merchant`、`stash`、`deploy`、`quest_board`、`sound`。沒寫，或寫了工具沒有的名字，畫成一個方塊，不是錯 |
 | `first_id` | 編號從哪裡起，1～99,999（場景檔的編號範圍） |
 | `at`、`yaw` | 位置與方向是哪一個欄位 |
 | `box` | 3D 裡的盒子。`size`：一個 `size` 欄位的名字、三個 `number` 欄位的名字（寬、高、深），或固定的三個大於 0 的數。`pivot`：位置落在盒子的哪裡，三個 0～1。`color`：一個欄位的名字，或固定的顏色 |
@@ -69,6 +69,7 @@ gyo_<product>-inspect describe <寫到哪個檔>
 | `actions` | 選填：這一種會做的動作，每一筆有 `name`（`on` 裡的 `action`）與 `label`；`used_only` 是 `true` 時，只能接在 `used` 上，而且一個 `used` 至多一個。沒寫＝沒有。第一個是 `on` 沒寫 `used` 時做的 |
 | `state` | 選填，只寫 `true`：這一種有「開和關」，場景檔的物件可以用 `state` 和另一個有開和關的物件共用同一個狀態。`events` 的頭兩個（不算 `used`）是變開、變關；`actions` 的頭三個是切換、開、關，順序固定。沒寫＝沒有 |
 | `starts` | 選填：`fields` 裡一個是非欄位的名稱，寫的是一開始是開還是關。這一欄沒寫時，和共用狀態的那一個相同；沒有共用時是關。工具只用它來顯示，不替作者改值。沒寫這個成員＝工具不知道是哪一欄，照一般欄位顯示 |
+| `rings` | 選填：`fields` 裡幾個 `number` 欄位的名稱，每一個是「離 `at` 多遠以內」（公尺）。選到這種東西時，在 `at` 的高度照各欄現在的值畫圓，第一個是實線，其餘是虛線；0 或沒有值的不畫。名稱不是這一種的 `number` 欄位＝說明檔讀不進。沒寫＝不畫 |
 | `route` | 選填：這一種有一條可以在地圖上畫的路線，見下面。沒寫＝沒有 |
 
 `route` 的成員都是路：從這一種的欄位開始，用 `.` 走，走法同 `data-contract` 第 2.2 節的 `when`。走不到時（例：那個東西沒有這個欄位），那個東西沒有這一項。

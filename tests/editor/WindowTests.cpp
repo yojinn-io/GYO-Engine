@@ -717,6 +717,49 @@ TEST_CASE("the chosen thing has a frame of its edges where it is seen") {
     CHECK(frameFrom({2, 1.3, 3}).size() * 3 == whole.size());
 }
 
+TEST_CASE("around the chosen thing a ring shows how far it reaches: the first whole, the next of dashes") {
+    const auto root = MakeTown("window-rings");
+    std::string description = ReadFile(kContract / "description.json");
+    const std::string icon = "\"icon\": \"chest\",";
+    REQUIRE(description.find(icon) != std::string::npos);
+    // Two number fields of the example's chest: one a chest of the town has, one it has not.
+    const auto withRings = [&](const std::string& rings) {
+        std::string changed = description;
+        WriteFile(DescriptionPath(ProjectFolder(root)), changed.replace(changed.find(icon), icon.size(), icon + rings));
+    };
+    std::string reach;
+    std::size_t sides = 0;
+    SUBCASE("whole") {
+        withRings(R"( "rings": ["reach"],)");
+        sides = 96;
+    }
+    SUBCASE("of dashes, where the first is not written") {
+        const std::string field = R"({"name": "slots", )";
+        REQUIRE(description.find(field) != std::string::npos);
+        description.replace(description.find(field), field.size(), R"({"name": "wide", "type": "number", "label": {"ja": "幅", "en": "Wide"}, "optional": true}, )" + field);
+        withRings(R"( "rings": ["wide", "reach"],)");
+        sides = 48;
+    }
+    // Two chests of one size: one that says how far it reaches, one that does not.
+    const auto scene = ContentFolder(root) / kPath;
+    std::string objects = ReadFile(scene);
+    const std::string slots = "\"slots\": 12,";
+    REQUIRE(objects.find(slots) != std::string::npos);
+    WriteFile(scene, objects.replace(objects.find(slots), slots.size(), slots + " \"reach\": 1.5,"));
+    User user(root, ProjectFolder(root));
+    user.Settle();
+    LookDown(user);
+    const auto drawnOf = [&](const std::uint64_t id) {
+        user.Map().Choose({id});
+        user.Settle();
+        return Drawn(Gui::color::kChosen).size();
+    };
+    const std::size_t frame = drawnOf(803);
+    REQUIRE(frame > 0);
+    // As many corners for each side of a ring as for each of the frame's twelve edges.
+    CHECK((drawnOf(801) - frame) * 12 == sides * frame);
+}
+
 TEST_CASE("the keys and the mouse move the eye as the hints say") {
     const auto root = MakeTown("window-fly");
     User user(root, ProjectFolder(root));

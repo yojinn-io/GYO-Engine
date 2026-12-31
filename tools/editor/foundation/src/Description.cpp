@@ -615,6 +615,12 @@ private:
             const auto field = std::ranges::find(kind.fields, kind.starts, &Field::name);
             if (field == kind.fields.end() || field->type != FieldType::Boolean) return Base::Err(Invalid("names no yes or no of the kind: " + kind.starts, Join(where, "starts")));
         }
+        if (object->Find("rings")) {
+            if (auto read = Strings(*object, "rings", where, kind.rings); !read) return read;
+            for (const std::string& ring : kind.rings) {
+                if (auto read = Names(kind, ring, FieldType::Number, Join(where, "rings")); !read) return read;
+            }
+        }
         result_.kinds.push_back(std::move(kind));
         return {};
     }

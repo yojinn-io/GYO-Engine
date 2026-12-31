@@ -35,6 +35,8 @@ struct ObjectBox final {
 [[nodiscard]] std::optional<Placement> PlaceOf(const Kind& kind, const GYO::Engine::Json::ObjectView& data);
 // The box the description gives the data; none while a value it needs is not one.
 [[nodiscard]] std::optional<ObjectBox> BoxOf(const Kind& kind, const GYO::Engine::Json::ObjectView& data);
+// How wide each ring of the kind is around the thing, in the kind's order; none for one there is nothing of to see.
+[[nodiscard]] std::vector<std::optional<float>> RingsOf(const Kind& kind, const GYO::Engine::Json::ObjectView& data);
 
 // A map can be shown cut at a height: what is from there up is not there, a thing that stands at it is on the floor there
 // and is. The height of a map shown whole.

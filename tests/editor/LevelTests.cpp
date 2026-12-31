@@ -730,6 +730,20 @@ TEST_CASE("a box is turned as the game turns it, about its pivot, and only what 
     CHECK_FALSE(BoxOf(KindOf(session.level, "doors"), *unturned->Root().AsObject()).has_value());
 }
 
+TEST_CASE("a ring is as wide as its field says, and not there where that is nothing to see") {
+    const auto description = Need(ParseDescription(ReadFile(kContract / "description_rings.json")));
+    const auto rings = [&](const std::string& data) {
+        const auto document = GYO::Engine::Json::Parse(data);
+        REQUIRE(document.has_value());
+        return RingsOf(*description.FindKind("sounds"), *document->Root().AsObject());
+    };
+    using Rings = std::vector<std::optional<float>>;
+    CHECK(rings(R"({"near": 2, "far": 15.5})") == Rings{2.0F, 15.5F});
+    CHECK(rings(R"({"near": 0, "far": 15})") == Rings{std::nullopt, 15.0F});
+    CHECK(rings(R"({"near": "2"})") == Rings{std::nullopt, std::nullopt});
+    CHECK(rings(R"({"near": -2, "far": 1e9})") == Rings{std::nullopt, std::nullopt});
+}
+
 TEST_CASE("the ground under the mouse is the first thing seen, from above; a map without one has its floor") {
     const auto root = MakeTown("level-ground");
     const Session session = Open(root);
