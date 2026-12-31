@@ -42,7 +42,7 @@ class PackEditorTests(unittest.TestCase):
         self.root = Path(workspace.name)
         self.repository, self.output = self.root / "repository", self.root / "output"
         for path, data in {**{f"assets/sample/{name}": data for name, data in CONTENT.items()},
-                           "assets/sample/maps-src/town.gox": b"voxels",
+                           "assets/sample/maps-src/town.gox": b"voxels", "assets/sample/LICENSES/sources.json": b"{}\n",
                            "games/sample/editor/description.json": b'{"content": "../../assets/sample"}\n'}.items():
             (self.repository / path).parent.mkdir(parents=True, exist_ok=True)
             (self.repository / path).write_bytes(data)
@@ -103,6 +103,7 @@ class PackEditorTests(unittest.TestCase):
         self.assertEqual(files[content + "sky.ibl"], DEPLOYED["sky.ibl"])
         self.assertEqual(files[content + "large.bin"], LARGE)
         self.assertEqual(files[content + "maps-src/town.gox"], b"voxels")
+        self.assertEqual(files[content + "LICENSES/sources.json"], b"{}\n")
         self.assertEqual(json.loads(files[content + "_editor/version.json"])["source_revision"], self.commit)
         self.assertEqual(files["bin/SDL3.dll"], b"the game's")
         for product in ("toolchain", "sample"):

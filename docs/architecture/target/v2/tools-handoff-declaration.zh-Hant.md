@@ -61,13 +61,13 @@ gyo-editor/
 ├── share/                         兩包原本的授權聲明
 └── bin/
     ├── gyo_editor.exe、遊戲的三個程式、DLL
-    ├── assets/object_fps_pvp/     遊戲包的內容＋地形原始檔＋_editor/version.json
+    ├── assets/object_fps_pvp/     遊戲包的內容＋地形原始檔＋LICENSES/＋_editor/version.json
     ├── games/object_fps_pvp/editor/description.json
     └── build/target/_build/pack/content/object_fps_pvp/bake.json   相對路徑，沒有 command
 ```
 
 - **commit 要對**：兩包的 `build_metadata.json` 的 `source_revision` 不同，就不做，說出兩邊各是哪個。本機沒有那個 commit 也不做。
-- **說明檔、地形原始檔**從 repo 的那個 commit 拿，不從工作樹拿。
+- **說明檔、地形原始檔、`LICENSES/`（素材的作者與授權，遊戲不讀，所以不在遊戲包裡）**從 repo 的那個 commit 拿，不從工作樹拿。
 - **`version.json`**：`{"schema": "gyo.editor_package", "version": 1, "source_revision": "<40 碼>"}`。只給主會話看，編輯器不讀。
 - **換行**：包裡的檔和 repo 那個 commit 的檔，只差換行時，用 repo 的原樣。原因：物品、武器、任務這些檔沒有在 `.gitattributes` 固定換行，Windows 的 CI 取出時可能變成 CRLF；那樣改過的檔會整份看起來都變了。實際是哪一種我沒有確認過，這樣寫兩種都對。
 - **只放** `gyo_editor`。`gyo_audio_editor` 與 `gyo_voxel_map_editor` 這一版不放：兩個的存檔位置都由人自己選，會漏交；新的聲音也不會自己登記進遊戲。調聲音等資料卡那份做完，跟著編輯器一起進包。
@@ -104,9 +104,11 @@ gyo-editor/
 
 1. 看 `version.json`，拿出那個 commit 的紀錄檔。
 2. **先看 `_editor/drafts/` 與 `_editor/set_aside/`**。git 忽略這個資料夾，解進工作樹後 `git status` 看不到。裡面有東西就是沒做完的，逐份問或修。
-3. 用紀錄檔的 SHA-256 比，只拿有改的檔。標著 `processed` 的一律不收。
-4. `asset_catalog.json` 只把新增、刪掉、**換了路徑**的那幾筆套到 repo 的那一份。加工過的 18 筆不動。
-5. 跑遊戲的檢查與測試，照平常開 PR。
+3. 從 `version.json` 的 `source_revision` 開分支，每個人的一份各一個。不從最新的 master 開：master 之後也改過的檔會被交回的舊檔蓋掉，而且測試不會紅。
+4. 用紀錄檔的 SHA-256 比，只放上有改的與新增的檔。標著 `processed` 的一律不收。交回少掉的檔，`asset_catalog.json` 也少了那一筆才是刪掉的；那一筆還在，是壓縮時漏了。
+5. `asset_catalog.json` 只把新增、刪掉、**換了路徑**的那幾筆套到 repo 的那一份，加工過的 18 筆不動。`LICENSES/sources.json` 也一筆一筆套。
+6. Commit，再把 master 併進來；兩邊改到同一處時 git 會說。
+7. 需要時補走路面，跑遊戲的檢查與測試，照平常開 PR。
 
 ### 3.4 黑色視窗
 
@@ -228,7 +230,8 @@ Engine 的公開介面、`build/ci/`、`.github/`、`build/acceptance/common/`�
 ## 9. 順序、模型
 
 - 兩個 PR 可以同時寫，程式檔不重疊；**先合併 assets PR**，打包的腳本就直接從新位置拿地形原始檔。
-- 兩個都合併後才做第一包。
+- 第一包等聲音 PR、素材 PR 1～3、打包兩個 PR 都進 master 之後才做（主會話 2026-12-31）。
+- **發第一包之前排演一次**：用真的那一包，「データ」每一頁各改一格、地圖搬一個箱子、匯入一個聲音，交回，照第 3.3 節收件，跑完整測試，把紅的列給主會話。機器由主會話排。不在這兩個 PR 的合併條件裡。
 - 實作 Opus／high；設計審查 Opus／high；純淨 Code Review Opus／high（工具，不是機構）。
 - 自動突變照每個 PR 上限 70 條；`tools/pack_editor.py` 是一次性的腳本，不做突變，靠 H-4～H-6。
 - 會撞到的卡：資料卡（`local_43233af9`）、素材卡（`local_f55e01f6`）、聲音頁與說明文字卡（`local_c6253eeb`）（`EditorWindow.cpp`、`words.json`，各幾行；動工前通知）；怪物模型的 `-private`（`games/object_fps_pvp/CMakeLists.txt`）與 `-private-editor`（也在 `bake.json` 加一個路徑，和打包的 (c) 是同一塊）。動工前通知。
@@ -240,5 +243,4 @@ Engine 的公開介面、`build/ci/`、`.github/`、`build/acceptance/common/`�
 |---|---|
 | 給別人看的操作說明（PC 橫式 PDF，約 12 頁） | 巡邏兩個 PR 與新地圖都合併 |
 | CI 自動做這一包、放上下載頁（規則類，約 200 行） | 使用者說會常常換新版，或第三次手動做包 |
-| Mac 與 Linux 的包 | 有人要用 |
 | 去掉黑色視窗：`OS::Process` 帶 `CREATE_NO_WINDOW`，加上 manifest | 拿到包的人反映會礙事，或 Engine 下次改 `OS::Process` |

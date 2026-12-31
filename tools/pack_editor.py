@@ -2,8 +2,8 @@
 """Make one folder of the editor and a game, for somebody without the repository.
 
 Takes the toolchain's and the game's package of the same commit (a snapshot's two archives), and what they leave out
-from that commit of this repository: the game's description for the editor, and the terrain's own files. What is handed
-back is the folder bin/assets of it; the record written beside the zip says what each file was
+from that commit of this repository: the game's description for the editor, and what the game does not read of its
+content. What is handed back is the folder bin/assets of it; the record written beside the zip says what each file was
 (docs/architecture/target/v2/tools-handoff-declaration.zh-Hant.md, section 3; docs/releasing.zh-Hant.md).
 """
 
@@ -25,6 +25,8 @@ from content_contract import CONTENT_JSON, decode_json, read_catalogs, validate_
 from package_contract import manifest_path, validate_manifest
 
 TOP = "gyo-editor"
+# The terrain's own files, and who made what: the author goes on from them.
+AUTHORS = ("maps-src/", "LICENSES/")
 # Where the editor looks for builds of the game, from the folder above games/ (tools/editor/foundation, FindBuild).
 BUILD = "bin/build/target/_build/pack"
 
@@ -55,6 +57,8 @@ README = """GYO Editor  ({commit})
   （保存していない変更は下書きに残ります）。
 ・新しい版を受け取ったら、先に今の assets を渡してから、新しい版で始めてください。
   古い assets を新しい版にコピーしないでください。
+・道をふさぐ物を動かしたり、地形を変えたり、新しいマップを作ったりすると、モンスターはしばらく
+  障害物をよけられません。壊れたのではありません。受け取ったあと、こちらで直します。
 
 ■ English
 
@@ -69,6 +73,8 @@ README = """GYO Editor  ({commit})
   (what you did not save is kept as a draft).
 - When you get a new version, first send back the assets you have, then start from the new one.
   Do not copy old assets into it.
+- After you move something that is in the way, change the terrain or make a new map, monsters do not find their way
+  around things for a while. You broke nothing: we put it right once you have sent it back.
 """
 
 
@@ -169,7 +175,7 @@ def compose(tools: Package, game: Package, source: dict[str, bytes]) -> tuple[di
     for path, data in game.files.items():
         if path.startswith(content):
             files[path] = as_committed(data, source.get(path.removeprefix(content))) or data
-    files.update({content + path: data for path, data in source.items() if path.startswith("maps-src/")})
+    files.update({content + path: data for path, data in source.items() if path.startswith(AUTHORS)})
     files[content + "_editor/version.json"] = document({"schema": "gyo.editor_package", "version": 1, "source_revision": commit})
     description = f"games/{product}/editor/description.json"
     files[f"bin/{description}"] = git("cat-file", "blob", f"{commit}:{description}")
