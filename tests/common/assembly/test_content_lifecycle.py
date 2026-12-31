@@ -91,15 +91,39 @@ class ContentLifecycleTests(unittest.TestCase):
         self.run_command("cmake", "--build", self.binary)
         self.assertTrue((self.output / "sample/bin/assets/sample/data.txt").is_file())
 
+    def prepare_clips(self, folder):
+        folder.mkdir(parents=True)
+        (folder / "content.json").write_text(json.dumps({"version": 1, "catalogs": ["catalog.json"]}))
+        (folder / "catalog.json").write_text(json.dumps({"version": 1, "assets": [
+            {"id": "sample.walk", "type": "model", "path": "walk.fbx", "settings": {"meshes": False, "textures": False}}]}))
+        (folder / "walk.fbx").write_text("walk")
+
+    def test_private_animations_of_a_product_that_come_after_the_configuration_are_carried(self):
+        self.prepare_assets()
+        shutil.copytree(self.assets, self.assets.with_name("other"))
+        lists = self.source / "CMakeLists.txt"
+        lists.write_text(lists.read_text().replace(
+            "gyo_attach_content(game sample)\n",
+            "gyo_attach_content(game sample)\nadd_custom_target(second ALL)\ngyo_attach_content(second other)\n"))
+        # Wherever they are: names that a pattern, a string and a path of CMake's could each take for something else.
+        names = ["with [a] space"] if os.name == "nt" else ["with [a] space", 'back\\slash "${HOME}"']
+        for index, name in enumerate(names):
+            with self.subTest(name):
+                pack, binary, output = self.root / name, self.root / f"build-{index}", self.root / f"products-{index}"
+                self.prepare_clips(pack / "sample")
+                self.run_command("cmake", "-S", self.source, "-B", binary, "-G", "Ninja", f"-DGYO_PRIVATE_ASSETS={pack}", f"-DOUTPUT={output}")
+                self.run_command("cmake", "--build", binary)
+                self.assertTrue((output / "sample/bin/assets/sample/walk.fbx").is_file())
+                self.assertFalse((output / "other/bin/assets/other/walk.fbx").exists())
+                self.prepare_clips(pack / "other")
+                self.run_command("cmake", "--build", binary)
+                self.assertTrue((output / "other/bin/assets/other/walk.fbx").is_file())
+
     def test_private_animations_are_in_the_products_own_stage_alone_and_leave_with_the_option(self):
         self.prepare_assets()
         # Where the preset 'private' looks for them: beside the content of the products.
         clips = self.source / "assets/private/sample"
-        clips.mkdir(parents=True)
-        (clips / "content.json").write_text(json.dumps({"version": 1, "catalogs": ["catalog.json"]}))
-        (clips / "catalog.json").write_text(json.dumps({"version": 1, "assets": [
-            {"id": "sample.walk", "type": "model", "path": "walk.fbx", "settings": {"meshes": False, "textures": False}}]}))
-        (clips / "walk.fbx").write_text("walk")
+        self.prepare_clips(clips)
         public = {name: (self.assets / name).read_bytes() for name in ("content.json", "catalog.json", "data.txt")}
 
         def deployed(stage):
@@ -142,7 +166,7 @@ class ContentLifecycleTests(unittest.TestCase):
         cases = (("bare", [], "has no content.json"), ("other", [], "has no folder of a product"), ("absent", [], "is not a folder"),
                  ("whole", ["-DBUILD_TESTING=ON"], "set BUILD_TESTING=OFF"),
                  ("whole", ["-DGYO_ENABLE_PACKAGING=ON"], "set GYO_ENABLE_PACKAGING=OFF"),
-                 ("whole", [f"-DOUTPUT={common}"], "needs an output of its own"),
+                 ("whole", [f"-DOUTPUT={common}"], f"set GYO_OUTPUT_ROOT={common.as_posix()}-private"),
                  ("whole", [f"-DOUTPUT={common}/../target/"], "needs an output of its own"),
                  ("whole", [], None))
         for index, (folder, options, stopped) in enumerate(cases):
