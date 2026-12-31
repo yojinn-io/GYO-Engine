@@ -31,6 +31,8 @@ void DrawWrong(const Gui::Speech& speech, const Problems& problems) {
 
 bool ChangePanel::Begin(const Gui::Speech& speech, const char* const word, const char* const popup, const bool isAsking) {
     const bool isPressed = ImGui::Button((speech(word) + "###" + popup).c_str(), {-FLT_MIN, 0});
+    isAfresh_ = isPressed && !ImGui::IsPopupOpen(popup);
+    if (isAfresh_) wrong_.clear();
     if ((std::exchange(opens_, false) || isPressed) && !ImGui::IsPopupOpen(popup)) ImGui::OpenPopup(popup);
     ImGui::SetNextWindowSizeConstraints({kWidth, 0}, {kWidth, FLT_MAX});
     if (!Gui::BeginPopupUnder(popup)) return false;
@@ -77,10 +79,7 @@ std::optional<NewMapRequest> NewMapPanel::Draw(const Gui::Speech& speech, const 
             ImGui::SetNextItemWidth(-FLT_MIN);
             draw();
         };
-        if (ImGui::IsWindowAppearing()) {
-            if (HasDone()) asked_ = {}; // the next one, not that again
-            ImGui::SetKeyboardFocusHere();
-        }
+        if (ImGui::IsWindowAppearing()) ImGui::SetKeyboardFocusHere();
         field("new_map.id", [&] { ImGui::InputText("##id", &asked_.id); });
         field("new_map.name", [&] { ImGui::InputText("##name", &asked_.name); });
         constexpr std::uint32_t kStep = 1;
@@ -88,21 +87,24 @@ std::optional<NewMapRequest> NewMapPanel::Draw(const Gui::Speech& speech, const 
         field("new_map.depth", [&] { ImGui::InputScalar("##depth", ImGuiDataType_U32, &asked_.depth, &kStep); });
         if (End(speech, "new_map.make", isAsking)) request = asked_;
     }
+    if (IsDone()) asked_ = {}; // the next one, not that again
     DrawDone(speech);
     return request;
 }
 
-bool RemoveMapPanel::Draw(const Gui::Speech& speech, const std::string& map, const bool isAsking) {
-    bool isWanted = false;
-    ImGui::BeginDisabled(map.empty());
-    if (Begin(speech, "remove_map.remove", "remove_map", isAsking)) {
-        ImGui::TextUnformatted(speech("remove_map.asks", {{"map", map}}).c_str());
+std::optional<std::string> RemoveMapPanel::Draw(const Gui::Speech& speech, const std::string& open, const bool isAsking) {
+    std::optional<std::string> gone;
+    ImGui::BeginDisabled(open.empty());
+    const bool isShown = Begin(speech, "remove_map.remove", "remove_map", isAsking);
+    if (IsAfresh()) map_ = open;
+    if (isShown) {
+        ImGui::TextUnformatted(speech("remove_map.asks", {{"map", map_}}).c_str());
         Gui::ColoredWrapped(color::kMuted, speech("remove_map.moves"));
-        isWanted = End(speech, "remove_map.now", isAsking);
+        if (End(speech, "remove_map.now", isAsking)) gone = map_;
     }
     ImGui::EndDisabled();
     DrawDone(speech);
-    return isWanted;
+    return gone;
 }
 
 } // namespace editor::level::gui

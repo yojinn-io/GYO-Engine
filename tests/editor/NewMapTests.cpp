@@ -265,6 +265,8 @@ TEST_CASE("wherever removing one stops, the other maps are whole; removing it ag
     const auto made = [](const std::string& name) {
         const Town town(name);
         REQUIRE(Do(town.Steps(kInn)).has_value());
+        WriteFile(town.content / "maps-src/inn/a.note", "");
+        WriteFile(town.content / "maps-src/inn/z.note", "");
         return town;
     };
     const NewMapRequest again{"inn", "別の宿", 30, 16};
@@ -308,19 +310,24 @@ TEST_CASE("only a map that was opened here is removed, when nothing else leads t
     for (const char* const id : {"town", "nowhere", "", "inn/../inn"}) CHECK_MESSAGE(word(town.Removal(id)) == "remove_map.not_from_here", id);
 
     // The game says so of a file that nobody asked about, and only with the map gone.
-    const auto leads = [](const bool isSoBefore) {
+    const auto leads = [](const std::string& path, const std::string& before) {
         return [=](const std::vector<Candidate>& candidates) {
             CheckAnswer answer = Need(Taken(candidates));
-            if (isSoBefore || !candidates.empty()) answer.problems.push_back({.path = "trips/far.json", .detail = "no map inn"});
+            const std::string said = candidates.empty() ? before : "no map inn";
+            if (!said.empty()) answer.problems.push_back({.path = path, .detail = said});
             return Result<CheckAnswer>(std::move(answer));
         };
     };
-    const MapPlan refused = town.Removal("inn", {}, leads(false));
-    CHECK_FALSE(refused.change.has_value());
-    CHECK(refused.isGames);
-    REQUIRE(refused.problems.size() == 1);
-    CHECK(refused.problems.front().path == "trips/far.json");
-    CHECK(town.Removal("inn", {}, leads(true)).change.has_value());
+    // One of the trips that was wrong before may hide another that leads to it.
+    for (const auto& [path, before] : std::vector<std::pair<std::string, std::string>>{{"trips/far.json", ""}, {"trips/far.json", "no map inn"}, {"notes/far.json", "worse"}}) {
+        CAPTURE(before);
+        const MapPlan refused = town.Removal("inn", {}, leads(path, before));
+        CHECK_FALSE(refused.change.has_value());
+        CHECK(refused.isGames);
+        REQUIRE(refused.problems.size() == 1);
+        CHECK(refused.problems.front().path == path);
+    }
+    CHECK(town.Removal("inn", {}, leads("notes/far.json", "no map inn")).change.has_value());
 
     const std::string trip = "trips/inn.json";
     const std::string further = R"({"id": "inn", "name": "宿", "legs": [{"map": "inn", "stage": "field"}, {"map": "town", "stage": "field"}]})";
@@ -330,6 +337,7 @@ TEST_CASE("only a map that was opened here is removed, when nothing else leads t
         const auto& gone = plan.change->gone;
         const bool stays = std::ranges::find(gone, trip) == gone.end();
         CHECK(std::ranges::any_of(plan.change->unlisted, [](const SavePlan::Write& list) { return list.path == kTrips; }) != stays);
+        CHECK(plan.change->done.word == (stays ? "remove_map.done_but" : "remove_map.done"));
         return stays;
     };
     CHECK_FALSE(staysWith({}));
@@ -370,5 +378,5 @@ TEST_CASE("the command line opens one and removes it, or says why not, also by h
     CHECK(town.Read().maps.back().width == 8.0);
     CHECK(ends({std::string(op::kRemoveMap), game, "town"}) == 4);
     CHECK(ends({std::string(op::kRemoveMap), game, "inn"}) == 0);
-    CHECK(town.Read().maps.back().id == "town");
+    CHECK(town.Read().maps.size() == 2);
 }

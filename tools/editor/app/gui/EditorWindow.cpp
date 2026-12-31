@@ -491,6 +491,8 @@ void EditorWindow::WriteChange(const Background<level::MapPlan>::Clock::time_poi
     if (!plan.change) return panel.Refused(plan.problems);
     // Changed while the game was asked.
     if (const auto open = NotInGame(ended.files); !open.empty()) return panel.Refused({level::SaveFirst(open)});
+    // What is not saved is to go with it.
+    if (const auto own = map_ ? std::optional(map_->Document().Written()) : std::nullopt; own && !*own) return failed("maps.failed", own->error());
     const auto steps = level::StepsOf(*plan.change, *project_, *workspace_, OpenTexts());
     if (!steps) return failed(steps.error().code == ErrorCode::ChangedOutside ? "maps.changed" : "maps.failed", steps.error());
     const auto done = level::Do(*steps);
@@ -499,20 +501,25 @@ void EditorWindow::WriteChange(const Background<level::MapPlan>::Clock::time_poi
     rereads_ = true;
     if (!done) return failed("maps.stopped", done.error());
     panel.Done(plan.change->done);
-    if (ended.removes) return LeaveGone(ended.map);
-    if (!map_ || map_->Document().Map().id != ended.map) leaving_ = Leaving{Leaving::To::Map, ended.map};
+    // A new one, too, may be over what is left of one that is still open.
+    const bool isClosed = !plan.change->gone.empty() && CloseGone(ended.map);
+    if (!ended.removes) {
+        if (!map_ || map_->Document().Map().id != ended.map) leaving_ = Leaving{Leaving::To::Map, ended.map};
+    } else if (isClosed) {
+        const auto next = std::ranges::find_if(project_->maps, [&](const MapEntry& any) { return any.scene.has_value() && any.id != ended.map; });
+        if (next != project_->maps.end()) OpenMap(next->id);
+    }
 }
 
-void EditorWindow::LeaveGone(const std::string& map) {
+bool EditorWindow::CloseGone(const std::string& map) {
     const bool isShown = map_ ? map_->Document().Map().id == map : notOpened_ && notOpened_->map == map;
-    if (!isShown) return;
+    if (!isShown) return false;
     // Its files were moved in this very frame. From here on it would write a backup and save into the game again.
     Closed();
     map_.reset();
     notOpened_.reset();
     ForgetPlaying(); // from a place in it
-    const auto next = std::ranges::find_if(project_->maps, [&](const MapEntry& any) { return any.scene.has_value() && any.id != map; });
-    if (next != project_->maps.end()) OpenMap(next->id);
+    return true;
 }
 
 // ---- saving, and what the game says
@@ -1048,7 +1055,7 @@ void EditorWindow::DrawMapChanges(const gui::Speech& speech) {
     if (!project_->description.newMap) return;
     if (const auto asked = newMap_.Draw(speech, changing_.has_value())) AskNewMap(*asked);
     const std::string shown = map_ ? map_->Document().Map().id : notOpened_ ? notOpened_->map : std::string();
-    if (removeMap_.Draw(speech, shown, changing_.has_value())) AskRemoveMap(shown);
+    if (const auto gone = removeMap_.Draw(speech, shown, changing_.has_value())) AskRemoveMap(*gone);
 }
 
 void EditorWindow::DrawNoMap(const gui::Speech& speech) const {

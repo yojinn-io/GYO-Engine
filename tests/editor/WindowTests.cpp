@@ -7204,10 +7204,12 @@ TEST_CASE("no map is made when the game says no, a list changed meanwhile or ano
     CHECK(Says("マップ「inn」を削除しますか？"));
     meanwhile("確認している間に、ファイルが変更されました", [&] { WriteFile(trips, ReadFile(trips) + "\n"); });
     meanwhile("確認している間に別のマップを開いた", [&] { user.Window().OpenMap("town"); });
-    CHECK(user.Map().Document().Map().id == "town");
     CHECK(fs::exists(ContentFolder(root) / "maps/inn.json"));
-    user.Activate({OpenPopup(), "###now"}); // the one that is open by now
-    user.Until([] { return Says("このエディターで作ったマップだけです"); });
+    CHECK(Says("マップ「inn」を削除しますか？")); // whichever is open by now
+    user.Activate({OpenPopup(), "###now"});
+    user.Until([] { return Says("マップ「inn」を削除しました"); });
+    CHECK_FALSE(fs::exists(ContentFolder(root) / "maps/inn.json"));
+    CHECK(user.Map().Document().Map().id == "town");
 }
 
 TEST_CASE("the map that is open is removed with what is not saved; another opens, and the next one of its id is empty") {
@@ -7221,18 +7223,20 @@ TEST_CASE("the map that is open is removed with what is not saved; another opens
         user.Until([&] { return user.Window().Map() != nullptr && user.Map().Document().Map().id == id; });
         user.Settle();
     };
+    const auto asksToRemoveOneWithAChest = [&] {
+        LookDown(user, "inn");
+        user.MoveOver({"list", "###new chests"});
+        user.Press(MouseButton::Left);
+        user.MoveTo(Math::Vec3{5, 0, 6});
+        user.Release(MouseButton::Left);
+        REQUIRE(user.Map().Document().Objects().objects.size() == 1);
+        user.Activate({"list", "###remove_map"});
+        user.Settle();
+        user.Activate({OpenPopup(), "###now"});
+    };
     AskNewMap(user, "inn");
     opens("inn");
-    LookDown(user, "inn");
-    user.MoveOver({"list", "###new chests"});
-    user.Press(MouseButton::Left);
-    user.MoveTo(Math::Vec3{5, 0, 6});
-    user.Release(MouseButton::Left);
-    REQUIRE(user.Map().Document().Objects().objects.size() == 1);
-
-    user.Activate({"list", "###remove_map"});
-    user.Settle();
-    user.Activate({OpenPopup(), "###now"});
+    asksToRemoveOneWithAChest();
     opens("town");
     CHECK(context->OpenPopupStack.Size == 0);
     CHECK(Says("マップ「inn」を削除しました"));
@@ -7244,6 +7248,19 @@ TEST_CASE("the map that is open is removed with what is not saved; another opens
     opens("inn");
     CHECK(user.Map().Document().Objects().objects.empty());
     CHECK(context->OpenPopupStack.Size == 0); // no backup to ask about
+    CHECK_FALSE(user.Map().Document().HasLeft());
+
+    // Stopped on the way it stays open; a new one of its id takes its place, and nothing of it.
+    fs::create_directories(ContentFolder(root) / "_editor/removed_maps/inn-2/scenes/inn.json"); // no file can be moved there
+    asksToRemoveOneWithAChest();
+    user.Until([] { return Says("書き込みが途中で止まりました"); });
+    CHECK(user.Map().Document().Objects().objects.size() == 1);
+    user.Tap(KeyCode::Escape);
+    user.Settle();
+    AskNewMap(user, "inn");
+    user.Until([] { return Says("マップ「inn」を作りました"); });
+    opens("inn");
+    CHECK(user.Map().Document().Objects().objects.empty());
     CHECK_FALSE(user.Map().Document().HasLeft());
 }
 

@@ -1,0 +1,8 @@
+{
+  "version": 4,
+  "id": "biome_trial",
+  "name": "地形（試験場）",
+  "legs": [ { "arena": "biome_trial", "stage": "field" } ],
+  "after_last": "leave",
+  "after_failure": "leave"
+}

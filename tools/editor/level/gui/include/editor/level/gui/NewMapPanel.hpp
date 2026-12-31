@@ -25,11 +25,14 @@ protected:
     [[nodiscard]] bool End(const editor::gui::Speech& speech, const char* word, bool isAsking);
     // Below the button, also while nothing is asked.
     void DrawDone(const editor::gui::Speech& speech);
-    [[nodiscard]] bool HasDone() const noexcept { return done_.has_value(); }
+    // This frame: its button was pressed; and what it asked for is done.
+    [[nodiscard]] bool IsAfresh() const noexcept { return isAfresh_; }
+    [[nodiscard]] bool IsDone() const noexcept { return closes_; }
 
 private:
     Problems wrong_;
     std::optional<Phrase> done_; // until the next is asked for
+    bool isAfresh_ = false;
     bool opens_ = false;
     bool closes_ = false;
 };
@@ -45,8 +48,11 @@ private:
 
 class RemoveMapPanel final : public ChangePanel {
 public:
-    // Whether the map is to go, once. Empty: none is shown.
-    [[nodiscard]] bool Draw(const editor::gui::Speech& speech, const std::string& map, bool isAsking);
+    // The map that is to go, once: the one that was open when its button was pressed, whichever is by now. Empty: none is.
+    [[nodiscard]] std::optional<std::string> Draw(const editor::gui::Speech& speech, const std::string& open, bool isAsking);
+
+private:
+    std::string map_;
 };
 
 } // namespace editor::level::gui
