@@ -475,6 +475,8 @@ Engine 機制
 | 問使用者兩件：CI 要不要加 TSan 的 job（`docs/checkup/architecture/2026_11_04_architecture.zh-Hant.md:112、168`）；決定性那條線 DET-0～DET-3 正式結掉（問的 `sweep_fraction`、`authority_digest` 已不在程式裡；`docs/architecture/plans/determinism/HANDOFF.md`） | 圖書管理員 2027-01-01 退役檢查 | 退役的搬移 PR 開之前，一次一題問 |
 | 多人遊戲：交出身上的東西之前，先比對整條遠征每一關的內容。現在一關一關比，走到第二關才發現對方沒有那張圖，回大廳、這一場作廢，身上的東西沒有還回來（倉庫與單人不受影響）。讀程式推得，還沒實跑；動工第一步先重現 | 遠征宣告第 4 版第 4.2 節（`tools-expeditions-declaration-draft.zh-Hant.md`），主會話 2027-01-01 同意要修 | `v8-arch-gyo2-tools-expeditions` 合併後 |
 | 過場演到一半換畫面時，過場的聲音沒有人停。讀程式看到的，演出 PR 1 之前就有 | 演出機制卡 `422703c88` 的審查 | 演出 PR 2 合併後 |
+| 編輯器左欄的長名字和右邊的數量疊在一起：英文「Box leading to a room」一列就會。名字太長時截短，或數量先佔位 | README 拍圖（2027-01-01，主會話看圖） | `v8-arch-gyo2-tools-new-map` 合併後 |
+| 編輯器對「區域」也提醒「一部が壁にめり込んでいます」：區域本來就會包住房子（撤離圖 1101 包住旅館），那張圖因此一直有一條問題。區域這一類不該檢查 | 同上 | `v8-arch-gyo2-tools-new-map` 合併後 |
 
 ### 觀察中（發生了才做，`leftovers` 讀不到）
 
