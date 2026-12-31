@@ -1,3 +1,4 @@
+<!-- batch: old-architecture-plans-kernel -->
 # 事前宣告：`v8-arch-kernel-registry-schedule`（Registry、簽名推描述、Scheduler、Plan）
 
 更新：2026-11-13。Owner：架構（架構師會話寫宣告；實作建議由架構師開的任務卡執行）。**狀態：已核准（使用者 2026-11-13：「名字用 App，xhigh 同意，核准開始」）。**

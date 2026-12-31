@@ -1,3 +1,4 @@
+<!-- batch: old-architecture-target-v2 -->
 # 權威 Module：事前宣告（子份；修訂 5）
 
 > 性質：事前宣告（AGENTS §3 的 Architecture Delta；§2 的基盤 Architecture）。**使用者核准之前不實作、不改任何條文與守衛。核准本宣告不等於 AGENTS §14.4 的判定變更核准**：從 Kernel 搬來或退役的每一個守衛判定，在實作那一批的事前宣告逐案列出、逐條核准。
