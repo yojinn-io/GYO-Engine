@@ -21394,8 +21394,9 @@ struct ShowText final {
     double duration = kShowMark + 1.0;
     std::string markers = R"([{"t": 2.0, "name": "time_up"}])";
     std::string tracks = "[]";
+    std::string wrap = "clamp";
     [[nodiscard]] std::string File() const {
-        return R"({"schema": "gyo.timeline", "version": 1, "duration": )" + std::to_string(duration) + R"(, "tracks": )" + tracks + R"(, "markers": )" + markers + "}";
+        return R"({"schema": "gyo.timeline", "version": 1, "duration": )" + std::to_string(duration) + R"(, "wrap": ")" + wrap + R"(", "tracks": )" + tracks + R"(, "markers": )" + markers + "}";
     }
 };
 
@@ -21568,7 +21569,7 @@ TEST_CASE("client: show: it goes by itself: a frame that hangs, or being a littl
     SUBCASE("a little off") {
         movedBy(0.1875);
         setup->Frames(5);
-        CHECK_MESSAGE(ShowOff(*setup) == doctest::Approx(-0.1875).epsilon(0.15), "[show-right] left as it is: " << ShowOff(*setup));
+        CHECK_MESSAGE(std::abs(ShowOff(*setup) + 0.1875) < 3 * kAFrame, "[show-right] left as it is: " << ShowOff(*setup));
         REQUIRE(FramesUntil(*setup, [&] { return setup->Client().Resource<PC::TimeUp>()->since.has_value(); }, 200));
         setup->Frame();
         CHECK_MESSAGE(std::abs(ShowOff(*setup)) < 1.5 * kAFrame, "[show-right] right at the limit: " << ShowOff(*setup));
@@ -21599,7 +21600,7 @@ TEST_CASE("client: show: each of its tracks counts from its first key, over the 
     TimeUpIn({&setup.Sim()}, StepsOf(4.0));
     K::World& world = setup.Client();
     const K::EntityId eye = WorldCamera(world);
-    const auto near = [](const double value, const double expected) { return std::abs(value - expected) < 1e-3 * std::max(1.0, std::abs(expected)); };
+    const auto close = [](const double value, const double expected) { return std::abs(value - expected) < 1e-3 * std::max(1.0, std::abs(expected)); };
     const auto light = [&] { return static_cast<double>(world.Get<R::EnvironmentMapLight>(eye)->intensity); };
     const auto fog = [&] { return static_cast<double>(std::get<R::DistanceFog::ExponentialSquared>(world.Get<R::DistanceFog>(eye)->falloff).density); };
     const auto red = [&] { return static_cast<int>(world.Get<R::DistanceFog>(eye)->color.r); };
@@ -21631,12 +21632,12 @@ TEST_CASE("client: show: each of its tracks counts from its first key, over the 
     while (ShowTime(setup) < 1.45) {
         const double time = shown();
         const double size = SkyNumbersOf(world)["size"][0];
-        CHECK_MESSAGE(near(size, 121.0 + 100.0 * (time - 1.0)), "[show-tracks] a number, at " << time << ": " << size);
+        CHECK_MESSAGE(close(size, 121.0 + 100.0 * (time - 1.0)), "[show-tracks] a number, at " << time << ": " << size);
         CHECK_MESSAGE(size > last, "[show-every-frame] the round's time stands, the show's does not");
         last = size;
         CHECK_MESSAGE(SkyNumbersOf(world)["tint"] == std::vector<double>{1.0, 0.5, 0.25}, "[show-tracks] a colour");
-        CHECK_MESSAGE(near(light(), ownLight * 0.25), "[show-tracks] the light: " << light());
-        CHECK_MESSAGE((near(fog(), 0.25) && red() == 255 && green() == 255), "[show-tracks] the fog");
+        CHECK_MESSAGE(close(light(), ownLight * 0.25), "[show-tracks] the light: " << light());
+        CHECK_MESSAGE((close(fog(), 0.25) && red() == 255 && green() == 255), "[show-tracks] the fog");
         furthest = std::max(furthest, off());
     }
     CHECK_MESSAGE((furthest > 0.0175 && furthest < 0.035), "[show-tracks] the camera, by up to two degrees: " << furthest);
@@ -21652,9 +21653,9 @@ TEST_CASE("client: show: each of its tracks counts from its first key, over the 
     furthest = 0.0;
     while (ShowTime(setup) < 1.9) {
         const double time = shown();
-        CHECK_MESSAGE(near(SkyNumbersOf(world)["size"][0], (21.0 + 121.0 + 100.0 * (time - 1.0)) / 2.0), "[show-weight] at " << time);
-        CHECK_MESSAGE(near(light(), ownLight * 0.625), "[show-weight] the light: " << light());
-        CHECK_MESSAGE((near(fog(), (ownFog + 0.25) / 2.0) && red() > ownRed && red() < 255 && green() > 0 && green() < 255), "[show-weight] the fog");
+        CHECK_MESSAGE(close(SkyNumbersOf(world)["size"][0], (21.0 + 121.0 + 100.0 * (time - 1.0)) / 2.0), "[show-weight] at " << time);
+        CHECK_MESSAGE(close(light(), ownLight * 0.625), "[show-weight] the light: " << light());
+        CHECK_MESSAGE((close(fog(), (ownFog + 0.25) / 2.0) && red() > ownRed && red() < 255 && green() > 0 && green() < 255), "[show-weight] the fog");
         furthest = std::max(furthest, off());
     }
     CHECK_MESSAGE((furthest > 0.00875 && furthest < 0.0175), "[show-weight] the camera: " << furthest);
@@ -21705,6 +21706,11 @@ TEST_CASE("client: show: a single player's pause holds it and its sound, not the
     setup->Frames(40);
     CHECK_MESSAGE(ShowTime(*setup) == held, "[show-pause] held");
     CHECK_MESSAGE((SentOf(*setup).stopsSubmitted == before.stopsSubmitted + 1), "[show-pause] its sound is let go");
+    OpenPauseSettings(*setup);
+    setup->Frames(20);
+    CHECK_MESSAGE(ShowTime(*setup) == held, "[show-pause] in the settings the pause opens, too");
+    TapEscape(*setup);
+    REQUIRE(FramesUntil(*setup, [&] { return PageNow(*setup) == PC::GamePage::Paused; }, 400));
     const std::uint64_t plays = SentOf(*setup).submitted;
     TapEscape(*setup);
     REQUIRE(FramesUntil(*setup, [&] { return ShowTime(*setup) > held; }, 100));
@@ -21713,6 +21719,19 @@ TEST_CASE("client: show: a single player's pause holds it and its sound, not the
     REQUIRE(FramesUntil(*setup, [&] { return OnTimeUp(*setup); }, 200));
     setup->Frames(20);
     CHECK_MESSAGE((OnTimeUp(*setup) && std::abs(ShowOff(*setup)) < 2 * kAFrame), "[show-time-up] goes on: " << ShowOff(*setup));
+}
+
+TEST_CASE("client: show: a multiplayer game's pause does not hold it") {
+    const TestShow show(ShowText{});
+    const auto setup = SkyGame(RoundUnder("ending", 100.0));
+    setup->Shown();
+    TimeUpIn({&setup->Sim()}, StepsOf(kShowMark));
+    REQUIRE(FramesUntil(*setup, [&] { return ShowPlaying(*setup) != nullptr; }, 10));
+    TapEscape(*setup);
+    REQUIRE(FramesUntil(*setup, [&] { return PageNow(*setup) == PC::GamePage::Paused; }, 60));
+    const double paused = ShowTime(*setup);
+    setup->Frames(10);
+    CHECK_MESSAGE((PageNow(*setup) == PC::GamePage::Paused && ShowTime(*setup) > paused + 0.1), "[show-pause-multi]");
 }
 
 TEST_CASE("client: show: setting off, and the screen changing, end it and its sound") {
@@ -21766,6 +21785,10 @@ TEST_CASE("client: show: one that cannot be played is told of once, and the sky'
     SUBCASE("another length than the sky says") {
         text->duration = 3.5;
         why = "after the time limit";
+    }
+    SUBCASE("one that begins again") {
+        text->wrap = "loop";
+        why = "(wrap)";
     }
     const TestShow show(text);
     const LogNotes notes("the show test.timeline.show is not played: ");

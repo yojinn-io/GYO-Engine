@@ -243,7 +243,7 @@ void RegisterSceneLightTypes(GYO::Engine::Orchestration::WorldSetup& setup) {
 }
 
 void BuildSceneLight(GYO::Engine::Orchestration::WorldSetup& setup) {
-    setup.Registrar().AddSystem<&LightCameras>(InUpdate("object_fps_pvp.LightCameras"));
+    setup.Registrar().AddSystem<&LightCameras>(InUpdate("object_fps_pvp.LightCameras", {FollowShowSystem{}}));
 }
 
 bool PrepareSceneLight(K::World& world, const sim::ArenaContent& arena, const present::SkySettings& skies,

@@ -21,6 +21,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <memory>
 #include <utility>
 
 namespace object_fps_pvp::client {
@@ -39,9 +40,9 @@ namespace WTL = GYO::Engine::WorldTimeline;
 
 namespace {
 
-// Before the limit the show goes by itself; further than this from the limit it is moved. Nearer, moving it would break its
-// sounds for nothing.
-constexpr double kFarOff = 0.25;
+// Before the limit the show goes by itself; further than this from the limit it is moved: no nearer than its sounds would
+// stay as they are, so that they are where it is.
+constexpr double kFarOff = kSoundStaysWithin;
 // The sky's after_limit and the show say the same length twice.
 constexpr double kSameLength = 0.001;
 
@@ -60,23 +61,28 @@ struct SkyShow final {
     bool setRight = false;
     bool holds = false;
     TimelineSounds* sounds = nullptr;
-    const present::SoundSettings* settings = nullptr;
+    std::shared_ptr<const PresentationContent> presentation;
 };
 
-// Where the show's marker is, of a show that can be played under this sky; else why it cannot.
-Base::Result<double, std::string> MarkOf(const TL::TimelineData& show, const std::optional<present::SkyAfterLimit>& after) {
-    if (!after) return Base::Err(std::string("the sky has no after_limit"));
+// Where the show's marker is, of a show that can be played under this sky; else nullopt with why it cannot.
+std::optional<double> MarkOf(const TL::TimelineData& show, const std::optional<present::SkyAfterLimit>& after, std::string& why) {
+    const auto refuse = [&why](std::string says) {
+        why = std::move(says);
+        return std::nullopt;
+    };
+    if (!after) return refuse("the sky has no after_limit");
+    if (show.wrap != TL::Wrap::Clamp) return refuse("it begins again at its end (wrap)");
     std::vector<float> marks;
     for (const TL::Marker& marker : show.markers) {
         if (marker.name == kTimeUpMarker) marks.push_back(marker.time);
     }
-    if (marks.size() > 1) return Base::Err(std::string("it has more than one marker ") + std::string(kTimeUpMarker));
+    if (marks.size() > 1) return refuse("it has more than one marker " + std::string(kTimeUpMarker));
     const double mark = marks.empty() ? 0.0 : static_cast<double>(marks.front());
     const double afterMark = static_cast<double>(show.duration) - mark;
-    if (!(afterMark > 0.0)) return Base::Err(std::string("nothing of it comes after its marker ") + std::string(kTimeUpMarker));
+    if (!(afterMark > 0.0)) return refuse("nothing of it comes after its marker " + std::string(kTimeUpMarker));
     if (std::abs(afterMark - static_cast<double>(after->seconds)) > kSameLength) {
-        return Base::Err("it goes on for " + std::to_string(afterMark) + " s after the time limit, the sky's after_limit for " +
-                         std::to_string(after->seconds));
+        return refuse("it goes on for " + std::to_string(afterMark) + " s after the time limit, the sky's after_limit for " +
+                      std::to_string(after->seconds));
     }
     return mark;
 }
@@ -101,13 +107,11 @@ void ReadShow(SkyShow& show, const ClientSky& sky, const WA::AssetView& view) {
     }
     std::string why;
     if (const TL::Timeline* timeline = view.Get(sky.timeUpShow)) {
-        const Base::Result<double, std::string> mark = MarkOf(timeline->Data(), sky.afterLimit);
-        if (mark) {
-            show.mark = mark.value();
+        if (const std::optional<double> mark = MarkOf(timeline->Data(), sky.afterLimit, why)) {
+            show.mark = *mark;
             show.stage = SkyShow::Stage::Waiting;
             return;
         }
-        why = mark.error();
     } else if (const A::AssetLoadFailure* failure = view.Failure(sky.timeUpShow)) {
         why = "it did not load (" + Base::Describe(*failure) + ")";
     } else {
@@ -299,7 +303,7 @@ K::SystemResult SoundShow(K::MessageReader<WTL::TimelineSegment> entered, K::Que
     if (player == nullptr || show->sounds == nullptr) return {};
     const SoundMoment at{.player = kShow, .name = sky->timeUpShow.Id().Text(), .timeline = WTL::TimelineOf(*player, *view),
                          .time = player->playhead.time, .real = static_cast<double>(real->elapsed) / 1e9, .now = TM::MonotonicClock::now()};
-    show->sounds->Follow(moves, at, *show->settings,
+    show->sounds->Follow(moves, at, show->presentation->sound,
                          [&view](const std::string& asset) { return view->Get(A::AssetRef<AU::Clip>(A::AssetId(asset))); });
     return {};
 }
@@ -339,14 +343,14 @@ void RegisterShowTypes(O::WorldSetup& setup) {
 }
 
 void BuildShowView(O::WorldSetup& setup) {
-    setup.Registrar().AddSystem<&FollowShow>(InUpdate("object_fps_pvp.FollowShow"));
+    setup.Registrar().AddSystem<&FollowShow>(InUpdate(std::string(FollowShowSystem::kName)));
     AddWriters<ShowWeight, LightScale, FogDensity, FogColor, CameraShake, SkyNumber, SkyColor>(setup);
     WTL::RegisterTrackReader<TL::Segments>(setup, kTimelineSoundTrack);
     // After the timelines advance (their segments' messages).
     setup.Registrar().AddSystem<&SoundShow>(InFrame("object_fps_pvp.SoundShow", O::DefaultSchedules::postUpdate, {WTL::TimelineSet{}}));
 }
 
-void PrepareShow(K::World& world, const PresentationContent& presentation, TimelineSounds* const sounds, const bool holds) {
+void PrepareShow(K::World& world, std::shared_ptr<const PresentationContent> presentation, TimelineSounds* const sounds, const bool holds) {
     ShowValues values;
     WTL::TimelineBindings bindings;
     for (const char* const name : {"sky", "eye", "show"}) bindings.Set(name, kShow);
@@ -361,7 +365,7 @@ void PrepareShow(K::World& world, const PresentationContent& presentation, Timel
     SkyShow show;
     show.holds = holds;
     show.sounds = sounds;
-    show.settings = &presentation.sound;
+    show.presentation = std::move(presentation);
     world.SetResource(std::move(show));
 }
 

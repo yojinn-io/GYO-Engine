@@ -11,7 +11,7 @@
 //                    SoundShow    its sounds (TimelineSounds)
 //
 // The sky, its fog, its light and the cameras work out their own first, and mix what ShowValues has over it: in Main/Update,
-// so what is drawn is the show of the frame before.
+// so what is drawn is the show of the frame before (and the cameras, placed before FollowShow, put away a frame later).
 //
 // A track counts from its first key on. Its kinds, what each is bound to, and what it is a number of:
 //   light.scale    "sky"             of the sky's light, how much of it there is (1: whole)
@@ -32,6 +32,7 @@
 
 #include <array>
 #include <cstddef>
+#include <memory>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -79,11 +80,16 @@ private:
     [[nodiscard]] float Weight() const noexcept { return weight.value_or(1.0F); }
 };
 
+// For what mixes ShowValues in to come after.
+struct FollowShowSystem final {
+    static constexpr std::string_view kName = "object_fps_pvp.FollowShow";
+};
+
 void RegisterShowTypes(GYO::Engine::Orchestration::WorldSetup& setup);
 void BuildShowView(GYO::Engine::Orchestration::WorldSetup& setup);
 // After PrepareSky: kShow, with the names of the sky's numbers. sounds: nullptr, none are heard; holds: a single player's
 // game, which its pause holds.
-void PrepareShow(GYO::Kernel::World& world, const PresentationContent& presentation, TimelineSounds* sounds, bool holds);
+void PrepareShow(GYO::Kernel::World& world, std::shared_ptr<const PresentationContent> presentation, TimelineSounds* sounds, bool holds);
 // Every Frame World: a show of the World before is gone, and its sounds with it.
 void LetGoOfShow(GYO::Engine::Orchestration::WorldSetup& setup);
 

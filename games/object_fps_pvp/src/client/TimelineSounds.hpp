@@ -44,6 +44,10 @@ struct SoundFades final {
 // A cutscene's: whatever ends its sounds before their end ends them at once.
 inline constexpr SoundFades kCutsceneFades{.cut = 0.0F, .letGo = 0.0F};
 
+// Seconds: a jump that leaves a sound no further than this from where it should be does not stop it. One that is a little
+// off is not heard to be, one that starts again is.
+inline constexpr double kSoundStaysWithin = 0.25;
+
 // A player's timeline as of this frame.
 struct SoundMoment final {
     GYO::Kernel::EntityId player = 0;

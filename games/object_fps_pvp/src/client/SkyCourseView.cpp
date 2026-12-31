@@ -126,8 +126,8 @@ void PutSkyBox(K::World& world) {
 }
 
 void BuildSkyCourseView(GYO::Engine::Orchestration::WorldSetup& setup) {
-    setup.Registrar().AddSystem<&ShowSkyBox>(InUpdate("object_fps_pvp.ShowSkyBox"));
-    setup.Registrar().AddSystem<&ShowCourseFog>(InUpdate("object_fps_pvp.ShowCourseFog"));
+    setup.Registrar().AddSystem<&ShowSkyBox>(InUpdate("object_fps_pvp.ShowSkyBox", {FollowShowSystem{}}));
+    setup.Registrar().AddSystem<&ShowCourseFog>(InUpdate("object_fps_pvp.ShowCourseFog", {FollowShowSystem{}}));
 }
 
 } // namespace object_fps_pvp::client

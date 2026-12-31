@@ -176,6 +176,9 @@ private:
 // A frame late, and the anchors' being off.
 constexpr double kLate = 0.02;
 
+// So many seconds of a fade (doctest's Approx is no closer than its epsilon of 1, which is longer than most of them).
+bool Lasts(const double seconds, const double expected) { return std::abs(seconds - expected) < 0.003; }
+
 std::vector<std::string> told;
 } // namespace
 
@@ -190,18 +193,33 @@ TEST_CASE("client: timeline sounds: an edge inside the file has a short fade, th
     Heard cutOff({Piece(1.0F, 2.0F)});
     cutOff.At(0.0, Cause::Replace).For(3.0);
     CHECK_MESSAGE(cutOff.Between(0.0, 1.9) == 0.0, "[show-fade-end] it starts at once");
-    CHECK_MESSAGE(cutOff.Between(1.9, 2.9) == doctest::Approx(0.02).epsilon(0.05), "[show-fade-end]");
+    CHECK_MESSAGE(Lasts(cutOff.Between(1.9, 2.9), 0.02), "[show-fade-end]");
     CHECK_MESSAGE((cutOff.Gain(1.97) == 1.0 && cutOff.Gain(2.003) == 0.0), "[show-fade-end] by its end");
 
     Heard inside({Piece(1.0F, 2.0F, 0.5F)});
     inside.At(0.0, Cause::Replace).For(3.0);
-    CHECK_MESSAGE(inside.Between(0.0, 1.5) == doctest::Approx(0.02).epsilon(0.05), "[show-fade-start]");
+    CHECK_MESSAGE(Lasts(inside.Between(0.0, 1.5), 0.02), "[show-fade-start]");
     CHECK_MESSAGE(inside.Steepest() < 0.06, "[show-fade-start] nor does it click");
 
     Heard other({Piece(1.0F, 2.0F, 0.5F)}, {.edge = 0.1F});
     other.At(0.0, Cause::Replace).For(3.0);
-    CHECK_MESSAGE(other.Between(0.0, 1.5) == doctest::Approx(0.1).epsilon(0.02), "[show-fade-start] as long as it is told");
-    CHECK_MESSAGE(other.Between(1.5, 2.9) == doctest::Approx(0.1).epsilon(0.02), "[show-fade-end] as long as it is told");
+    CHECK_MESSAGE(Lasts(other.Between(0.0, 1.5), 0.1), "[show-fade-start] as long as it is told");
+    CHECK_MESSAGE(Lasts(other.Between(1.5, 2.9), 0.1), "[show-fade-end] as long as it is told");
+}
+
+TEST_CASE("client: timeline sounds: a segment begins with the first of its file, however late in a frame its start is") {
+    for (const double rate : {60.0, 144.0}) {
+        for (const float start : {1.0F, 1.003F, 1.0121F}) {
+            CAPTURE(rate);
+            CAPTURE(start);
+            Heard heard({Piece(start, 2.0F, 0.0F, "effects", "places")}, {}, rate);
+            const std::vector<std::int16_t> all = heard.At(0.0, Cause::Replace).For(1.5).Until(1.3);
+            const auto first = std::ranges::find_if(all, [](const std::int16_t sample) { return sample != 0; });
+            REQUIRE(all.end() - first > 2);
+            CHECK_MESSAGE((first[0] == -8000 && first[1] == -81 && first[2] == 7838), "[show-onset]");
+            CHECK_MESSAGE((heard.Gain(start - 0.004F) == 0.0 && heard.Gain(start + 0.004F) != 0.0), "[show-onset] at its time");
+        }
+    }
 }
 
 TEST_CASE("client: timeline sounds: the volume, the group and the fades of the payload; 0 is no fade") {
@@ -209,10 +227,10 @@ TEST_CASE("client: timeline sounds: the volume, the group and the fades of the p
     asked.At(0.0, Cause::Replace).For(4.0);
     constexpr double kWhole = 0.75;
     CHECK_MESSAGE(asked.Gain(2.0) == doctest::Approx(kWhole).epsilon(1e-3), "[show-fade-asked] the group's half of 1.5");
-    CHECK_MESSAGE(asked.Gain(1.25) == doctest::Approx(kWhole / 2).epsilon(0.08), "[show-fade-asked] in");
-    CHECK_MESSAGE(asked.Between(0.0, 2.0, kWhole) == doctest::Approx(0.5).epsilon(0.05), "[show-fade-asked] in");
-    CHECK_MESSAGE(asked.Gain(2.875) == doctest::Approx(kWhole / 2).epsilon(0.05), "[show-fade-asked] out");
-    CHECK_MESSAGE(asked.Between(2.0, 3.9, kWhole) == doctest::Approx(0.25).epsilon(0.02), "[show-fade-asked] out");
+    CHECK_MESSAGE(std::abs(asked.Gain(1.25) - kWhole / 2) < 0.05, "[show-fade-asked] in");
+    CHECK_MESSAGE(Lasts(asked.Between(0.0, 2.0, kWhole), 0.5), "[show-fade-asked] in");
+    CHECK_MESSAGE(std::abs(asked.Gain(2.875) - kWhole / 2) < 0.05, "[show-fade-asked] out");
+    CHECK_MESSAGE(Lasts(asked.Between(2.0, 3.9, kWhole), 0.25), "[show-fade-asked] out");
     CHECK_MESSAGE(asked.Gain(3.003) == 0.0, "[show-fade-asked] by its end");
     Heard none({Piece(1.0F, 2.0F, 0.5F, "effects in=0 out=0")});
     none.At(0.0, Cause::Replace).For(3.0);
@@ -221,16 +239,22 @@ TEST_CASE("client: timeline sounds: the volume, the group and the fades of the p
     Heard brief({Piece(1.0F, 1.4F, 0.0F, "effects in=0.3 out=0.3")});
     brief.At(0.0, Cause::Replace).For(3.0);
     CHECK_MESSAGE((brief.Gain(1.29) > 0.25 && brief.Gain(1.4 + kLate) == 0.0 && brief.Steepest() < 0.06), "[show-fade-brief] " << brief.Steepest());
+    for (const char* const in : {"effects in=0.5", "effects in=1e30"}) {
+        CAPTURE(in);
+        Heard late({Piece(1.0F, 1.4F, 0.0F, in)});
+        late.At(0.0, Cause::Replace).For(3.0);
+        CHECK_MESSAGE((late.Gain(1.3) > 0.6 && late.Gain(1.4 + kLate) == 0.0 && late.Steepest() < 0.06), "[show-fade-long] it is heard: " << late.Gain(1.3));
+    }
 }
 
 TEST_CASE("client: timeline sounds: joined part way through it plays from there, never with a click") {
     Heard joined({Piece(1.0F, 2.0F, 0.0F, "effects", "even_1s")});
     joined.At(1.5, Cause::Replace).For(1.0);
-    CHECK_MESSAGE(joined.Between(0.0, 0.4) == doctest::Approx(0.02).epsilon(0.05), "[show-join]");
+    CHECK_MESSAGE(Lasts(joined.Between(0.0, 0.4), 0.02), "[show-join]");
     CHECK_MESSAGE((joined.Gain(0.3) == 1.0 && joined.Gain(0.5 + kLate) == 0.0), "[show-join] the half that is left");
     Heard fading({Piece(1.0F, 3.0F, 0.0F, "effects in=1")});
     fading.At(1.5, Cause::Replace).For(1.0);
-    CHECK_MESSAGE(fading.Between(0.0, 0.9) == doctest::Approx(0.5).epsilon(0.02), "[show-join] what is left of its fade in");
+    CHECK_MESSAGE(Lasts(fading.Between(0.0, 0.9), 0.5), "[show-join] what is left of its fade in");
     Heard ending({Piece(1.0F, 3.0F, 0.0F, "effects out=1")});
     ending.At(2.5, Cause::Replace).For(0.8);
     CHECK_MESSAGE(ending.Gain(0.05) < 0.55, "[show-join] no louder than it would be by then: " << ending.Gain(0.05));
@@ -268,7 +292,7 @@ TEST_CASE("client: timeline sounds: the two of a cut may be of different volume;
         Heard louder({Piece(0.5F, 1.5F, 0.0F, "effects volume=0.5"), Piece(1.5F, 2.5F, 1.0F)}, {.edge = edge});
         louder.At(0.0, Cause::Replace).For(3.0);
         CHECK_MESSAGE((louder.Gain(1.49) == 0.5 && louder.Gain(1.5 + edge + 0.005) == 1.0), "[show-seam-volume]");
-        CHECK_MESSAGE(louder.Gain(1.5 + edge / 2.0) == doctest::Approx(0.75).epsilon(0.07), "[show-seam-volume]");
+        CHECK_MESSAGE(std::abs(louder.Gain(1.5 + edge / 2.0) - 0.75) < 0.1, "[show-seam-volume]");
         CHECK_MESSAGE(louder.Steepest() == doctest::Approx(0.5), "the premise: it starts at once, and only there is a step");
     }
     const auto quietestAtSeam = [](TL::Segments segments) {
@@ -294,10 +318,10 @@ TEST_CASE("client: timeline sounds: a jump to near where it is leaves the sound 
     const std::vector<std::int16_t> still = jumped(0.0);
     CHECK_MESSAGE((jumped(0.2) == still && jumped(-0.2) == still), "[show-jump-near]");
     CHECK_MESSAGE((jumped(0.4) != still && jumped(-0.4) != still), "[show-jump-far]");
-    Heard far({Piece(0.5F, 1.8F, 0.0F, "effects in=0")});
-    far.At(0.0, Cause::Replace).For(1.0);
-    far.At(3.0, Cause::Jump).For(1.0);
-    CHECK_MESSAGE((far.Between(0.9, 1.9) == doctest::Approx(0.02).epsilon(0.05) && far.Gain(1.0 + kLate + 0.02) == 0.0), "[show-jump-far] faded out shortly");
+    Heard away({Piece(0.5F, 1.8F, 0.0F, "effects in=0")});
+    away.At(0.0, Cause::Replace).For(1.0);
+    away.At(3.0, Cause::Jump).For(1.0);
+    CHECK_MESSAGE((Lasts(away.Between(0.9, 1.9), 0.02) && away.Gain(1.0 + kLate + 0.02) == 0.0), "[show-jump-far] faded out shortly");
 }
 
 TEST_CASE("client: timeline sounds: held or let go it fades away, over no more than is left of it; a cutscene's stops at once") {
@@ -309,14 +333,14 @@ TEST_CASE("client: timeline sounds: held or let go it fades away, over no more t
         longer.At(0.0, Cause::Replace).For(1.0);
         end(longer);
         longer.At(5.0, Cause::Jump).For(1.0);
-        CHECK_MESSAGE(longer.Between(0.9, 1.9) == doctest::Approx(0.3).epsilon(0.02), "[show-let-go]");
-        CHECK_MESSAGE((longer.Gain(1.15) == doctest::Approx(0.5).epsilon(0.05) && longer.Gain(1.3 + kLate) == 0.0), "[show-let-go]");
+        CHECK_MESSAGE(Lasts(longer.Between(0.9, 1.9), 0.3), "[show-let-go]");
+        CHECK_MESSAGE((std::abs(longer.Gain(1.15) - 0.5) < 0.05 && longer.Gain(1.3 + kLate) == 0.0), "[show-let-go]");
 
         Heard nearEnd({Piece(0.5F, 1.1F)});
         nearEnd.At(0.0, Cause::Replace).For(1.0);
         end(nearEnd);
         nearEnd.At(5.0, Cause::Jump).For(1.0);
-        CHECK_MESSAGE(nearEnd.Between(0.9, 1.9) == doctest::Approx(0.1).epsilon(0.05), "[show-let-go] what is left of it");
+        CHECK_MESSAGE(Lasts(nearEnd.Between(0.9, 1.9), 0.1), "[show-let-go] what is left of it");
 
         Heard cutscene({Piece(0.5F, 3.0F)}, PC::kCutsceneFades);
         cutscene.At(0.0, Cause::Replace).For(1.0);
@@ -336,11 +360,14 @@ TEST_CASE("client: timeline sounds: a frame that hangs over its end does not mak
 TEST_CASE("client: timeline sounds: a segment that cannot be played is told of once, which and why, and the others play") {
     told.clear();
     const auto before = GYO::Engine::Base::SetLogHandler([](const GYO::Engine::Base::LogMessage& message) noexcept { told.emplace_back(message.text); });
-    Heard heard({Piece(0.5F, 1.0F, 0.0F, "effects loud"), Piece(1.0F, 1.5F, 0.0F, "effects", "nowhere"), Piece(2.0F, 2.5F)});
+    TL::Segment faster = Piece(2.5F, 2.6F);
+    faster.speed = 2.0F;
+    Heard heard({Piece(0.5F, 1.0F, 0.0F, "effects loud"), Piece(1.0F, 1.5F, 0.0F, "effects", "nowhere"), Piece(2.0F, 2.5F), faster});
     heard.At(0.0, Cause::Replace).For(1.6).At(0.0, Cause::Jump).For(3.0);
     GYO::Engine::Base::SetLogHandler(before);
-    REQUIRE_MESSAGE(told.size() == 2U, "[show-payload-told] " << told.size());
+    REQUIRE_MESSAGE(told.size() == 3U, "[show-payload-told] " << told.size());
     CHECK_MESSAGE((told[0].starts_with("the timeline test, track 1, segment 1 is not played: ") && told[0].find("loud") != std::string::npos), "[show-payload-told] " << told[0]);
     CHECK_MESSAGE((told[1].starts_with("the timeline test, track 1, segment 2 is not played: ") && told[1].find("nowhere") != std::string::npos), "[show-payload-told] " << told[1]);
+    CHECK_MESSAGE((told[2].starts_with("the timeline test, track 1, segment 4 is not played: ") && told[2].find("speed") != std::string::npos), "[show-payload-told] " << told[2]);
     CHECK_MESSAGE(heard.Gain(1.6 + 2.25) == 1.0, "[show-payload-told] the third");
 }

@@ -2972,8 +2972,8 @@ void BuildGame(O::WorldSetup& setup, const ClientOptions& options, const ScreenC
     r.AddSystem<&TakeOverlay>(OnState("object_fps_pvp.ExitShop", SM::ExitScheduleName(GamePage::Shop)));
     r.AddSystem<&ShopActions>(inPage("object_fps_pvp.ShopActions", {SM::InState<GamePage, GamePage::Shop>()}));
     BuildSkyView(setup);
-    BuildSkyCourseView(setup);
     BuildShowView(setup);
+    BuildSkyCourseView(setup);
     BuildSceneLight(setup);
     BuildOwnHurt(setup);
     BuildInventoryScreen(setup, options.content->presentation);
@@ -3062,7 +3062,7 @@ void BuildGame(O::WorldSetup& setup, const ClientOptions& options, const ScreenC
         world.Insert(kCamera, R::ClearColorConfig{R::ClearColorConfig::Mode::Custom, R::Color8{0, 0, 0, 255}});
         world.Insert(kCamera, R::RenderLayers{0});
         const std::optional<R::Skybox> sky = PrepareSky(world, arena, options.content->presentation->skies);
-        PrepareShow(world, *options.content->presentation, shows != nullptr ? &shows->sounds : nullptr, origin.screen == Screen::SoloGame);
+        PrepareShow(world, options.content->presentation, shows != nullptr ? &shows->sounds : nullptr, origin.screen == Screen::SoloGame);
         if (sky) {
             R::Skybox covered = *sky;
             covered.image = R::ImageRef{};

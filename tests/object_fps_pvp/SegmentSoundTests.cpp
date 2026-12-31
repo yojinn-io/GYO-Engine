@@ -48,7 +48,7 @@ TEST_CASE("PvP segment sound: what is wrong in a payload is refused, saying what
         {"effects out=-0.1", "out is below 0"},
         {"effects in=", "not JSON"},
         {"effects in=fast", "not JSON"},
-        {"effects in=1e99", "in"},
+        {"effects in=1e99", "in is not finite"},
     };
     for (const auto& [payload, says] : wrong) {
         CAPTURE(payload);
