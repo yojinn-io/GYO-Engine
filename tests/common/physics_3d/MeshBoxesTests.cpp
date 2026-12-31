@@ -51,7 +51,8 @@ std::vector<M::Aabb> BoxesOf(const Mesh& mesh, const P3::MeshBoxesConfig& config
     return std::move(*boxes);
 }
 
-bool IsSame(const M::Aabb& a, const M::Aabb& b) { return a.minimum == b.minimum && a.maximum == b.maximum; }
+bool IsSame(const M::Vec3 a, const M::Vec3 b) { return a.x == b.x && a.y == b.y && a.z == b.z; }
+bool IsSame(const M::Aabb& a, const M::Aabb& b) { return IsSame(a.minimum, b.minimum) && IsSame(a.maximum, b.maximum); }
 bool Has(const std::vector<M::Aabb>& boxes, const M::Aabb& box) {
     return std::ranges::any_of(boxes, [&](const M::Aabb& one) { return IsSame(one, box); });
 }
@@ -79,8 +80,7 @@ float FreeAlong(const std::vector<M::Aabb>& boxes, const M::Vec3 origin, const M
     const auto set = P3::BoxSet::Build(boxes);
     REQUIRE(set.has_value());
     const auto hit = P3::CastRay(P3::Shape{*set}, P3::Pose{}, M::Ray{origin, direction}, 100.0F);
-    REQUIRE(hit.has_value());
-    return *hit ? (*hit)->t : -1.0F;
+    return hit ? hit->t : -1.0F;
 }
 // Points all over the triangles.
 std::vector<M::Vec3> OnSurface(const Mesh& mesh) {
@@ -165,7 +165,7 @@ TEST_CASE("mesh_boxes: a crate is one box, with its own faces") {
     wall.Box({3.0F, 0.0F, -7.0F}, {7.0F, 2.5F, -6.8F});
     const auto one = BoxesOf(wall);
     REQUIRE(one.size() == 1);
-    CHECK(one[0].minimum == M::Vec3{3.0F, 0.0F, -7.0F});
+    CHECK(IsSame(one[0].minimum, M::Vec3{3.0F, 0.0F, -7.0F}));
     CHECK(one[0].maximum.x == 7.0F);
     CHECK(std::abs(one[0].maximum.z - -6.8F) <= 1.0F / 8192.0F);
 }
@@ -281,7 +281,7 @@ TEST_CASE("mesh_boxes: a mesh that is open somewhere gets a shell that does not 
 
 TEST_CASE("mesh_boxes: the winding, triangles without an area and parts that go through one another change nothing") {
     const auto same = [](const std::vector<M::Aabb>& a, const std::vector<M::Aabb>& b) {
-        return std::ranges::equal(a, b, IsSame);
+        return std::ranges::equal(a, b, [](const M::Aabb& x, const M::Aabb& y) { return IsSame(x, y); });
     };
     const auto table = BoxesOf(Table());
     Mesh turned = Table();
