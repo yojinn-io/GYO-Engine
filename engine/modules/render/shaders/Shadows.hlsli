@@ -1,8 +1,7 @@
 // Ported from Bevy (bevy_pbr/src/render/shadows.wesl, shadow_sampling.wesl; bevy_render/src/maths.wesl; 6a911653f),
 // modified. MIT License: licenses/Bevy-LICENSE-MIT.txt.
-// ShadowGaussian is, through Bevy, Ignacio Castano's (the-witness.net/news/2013/09/shadow-mapping-summary-part-1), whose
-// page states no licence: not confirmed; it is to be replaced by our own. PointShadowBasis is Duff et al. 2017 (JCGT):
-// its licence is not confirmed.
+// ShadowGaussian is Ignacio Castano's (the-witness.net/news/2013/09/shadow-mapping-summary-part-1), PointShadowBasis
+// Duff et al. 2017's (JCGT), both through Bevy.
 #ifndef GYO_RENDER_SHADOWS_INCLUDED
 #define GYO_RENDER_SHADOWS_INCLUDED
 // What the view's textures give a lit surface (C declaration 2.3 point 7, 3.3 point 7; Design Invariant RD-21;

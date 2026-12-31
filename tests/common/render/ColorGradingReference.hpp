@@ -1,6 +1,6 @@
 // Ported from Bevy (bevy_core_pipeline/src/tonemapping.wesl; bevy_render/src/view/mod.rs, color_operations.wesl;
 // 6a911653f), modified. MIT License: engine/modules/render/licenses/Bevy-LICENSE-MIT.txt.
-// Sectional's origin, and that its licence is not confirmed: as SectionalColorGrading's in render's Tonemapping.hlsli.
+// Sectional's origin: as SectionalColorGrading's in render's Tonemapping.hlsli.
 #pragma once
 
 // The tests' CPU reference of the colour grading (render-pipeline D declaration 1.3 point 4): Bevy's tone_mapping with

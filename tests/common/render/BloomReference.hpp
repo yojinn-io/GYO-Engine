@@ -1,6 +1,6 @@
 // Ported from Bevy (bevy_post_process/src/bloom/bloom.wesl, mod.rs; 6a911653f), modified. MIT License:
 // engine/modules/render/licenses/Bevy-LICENSE-MIT.txt.
-// The filters' origin, and that its licence is not confirmed: as in render's bloom_downsample.frag.hlsl.
+// The filters' origin: as in render's bloom_downsample.frag.hlsl.
 #pragma once
 
 // The tests' CPU reference of the bloom (render-pipeline D declaration 1.4, D1-1 and D1-4): Bevy's bloom at 6a911653f in
