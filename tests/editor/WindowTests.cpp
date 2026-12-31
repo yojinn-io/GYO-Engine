@@ -334,6 +334,7 @@ public:
         Frames(3);
     }
     void Type(std::string text) { Send(I::TextCommitted{std::move(text)}); }
+    void CloseWindow() { Send(W::WindowCloseRequested{W::CloseSource::Window, {}}); }
     // As one who closes the console the editor was started from.
     void EndProcess() { Send(W::WindowCloseRequested{W::CloseSource::Shutdown, {}}); }
 
@@ -4909,6 +4910,19 @@ TEST_CASE("when the process is to end, what is not saved is kept as drafts and t
     CHECK(user.Map().Document().Objects().Find(803) == nullptr);
     CHECK(DataOf(user).WhereKept() == KeptIn::Draft);
     CHECK(DataOf(user).GoTo("loot/inn.json"));
+}
+
+TEST_CASE("one who closes the window is asked about what is not saved, and nothing is written for them") {
+    using GYO::Plugins::ImguiToolWindow::CloseGuard;
+    const auto root = MakeTownWithData("window-close-asks");
+    User user(root, ProjectFolder(root));
+    user.Settle();
+    user.Map().Choose({804});
+    user.Tap(KeyCode::Delete);
+    user.CloseWindow();
+    CHECK(user.World().ResourceMut<CloseGuard>()->Asking());
+    CHECK_FALSE(user.World().ResourceMut<W::WindowRequest>()->close);
+    CHECK_FALSE(fs::exists(ContentFolder(root) / "_editor"));
 }
 
 TEST_CASE("when the process is to end and another's draft of the map is there, the map is backed up and the data is kept") {
