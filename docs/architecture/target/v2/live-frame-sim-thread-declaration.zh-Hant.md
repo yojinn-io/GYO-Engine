@@ -1,3 +1,4 @@
+<!-- batch: old-architecture-target-v2 -->
 # live frame 與模擬在自己的執行緒的事前宣告（PvP 移植第 4 段，`v8-product-pvp-port`）
 
 日期：2026-11-24。PvP 移植實作卡（GYO2 主會話開的任務卡）。作者 Opus 5.5／high。

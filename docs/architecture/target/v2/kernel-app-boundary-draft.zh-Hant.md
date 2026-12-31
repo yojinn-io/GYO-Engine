@@ -1,3 +1,4 @@
+<!-- batch: old-architecture-target-v2 -->
 # Kernel 與編排層的邊界：設計稿（照 Bevy、flecs、Unity Entities、Unreal Mass 改寫）
 
 > 性質：**設計稿，給使用者看的提案。沒有任何一項經使用者判過。** 不是事前宣告；事前宣告在使用者看過這份、定了前提之後另寫。

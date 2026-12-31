@@ -1,3 +1,4 @@
+<!-- batch: old-architecture-target-v2 -->
 # 頭頂名字的遠處顯示與擊殺時的準心：事前宣告（`v8-arch-gyo2-overhead-ui-followup`）
 
 任務卡，2026-11-30。這一階段只寫事前宣告，交使用者核准；核准前不寫實作程式。作者 Opus 5.5／high。HANDOFF 的來源列是 `v8-arch-gyo2-playtest-1130-findings`。

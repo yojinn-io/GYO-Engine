@@ -1,3 +1,4 @@
+<!-- batch: old-architecture-target-v2 -->
 # 視窗模式（窗口／無邊框全屏）與 VSync 的事前宣告（`v8-arch-gyo2-window-mode-vsync`）
 
 日期：2026-11-25。Engine 任務卡（GYO2 主會話開的卡）。作者 Opus 5.5／high；設計審查 Opus／high（同模型，報告寫明）。
