@@ -104,6 +104,7 @@ Start with the [developer handbook](docs/handbook/README.ja.md) (Japanese). [Cre
 | Design principles, layers and dependencies | [Engine architecture: entry](docs/architecture/README.md) |
 | The contract of each Module | [target/v2](docs/architecture/target/v2/README.md) (Traditional Chinese) |
 | CI and releases | [Japanese](docs/releasing.ja.md), [Traditional Chinese](docs/releasing.zh-Hant.md) |
+| The rules for developing with AI agents | [AGENTS.md](AGENTS.md) (Japanese) |
 
 ## Platforms
 

@@ -104,6 +104,7 @@ K::SystemResult MoveBalls(K::Query<K::Write<Position>, K::Read<Velocity>, K::Wit
 | 設計原則、層與依賴 | [Engine architecture: entry](docs/architecture/README.md)（英文） |
 | 每個 Module 的規格（契約） | [target/v2](docs/architecture/target/v2/README.md)（繁體中文） |
 | CI 與發佈 | [日文](docs/releasing.ja.md)、[繁體中文](docs/releasing.zh-Hant.md) |
+| 與 AI agent 一起開發的規則 | [AGENTS.md](AGENTS.md)（日文） |
 
 ## 平台
 

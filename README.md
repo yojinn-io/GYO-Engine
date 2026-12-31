@@ -104,6 +104,7 @@ K::SystemResult MoveBalls(K::Query<K::Write<Position>, K::Read<Velocity>, K::Wit
 | 設計の原則、レイヤーと依存関係 | [Engine architecture: entry](docs/architecture/README.md)（英語） |
 | 各 Module の仕様（契約） | [target/v2](docs/architecture/target/v2/README.md)（繁体字中国語） |
 | CI とリリース | [日本語](docs/releasing.ja.md)、[繁体字中国語](docs/releasing.zh-Hant.md) |
+| AI エージェントと開発するときの規則 | [AGENTS.md](AGENTS.md) |
 
 ## 対応プラットフォーム
 
