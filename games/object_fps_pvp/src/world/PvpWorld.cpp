@@ -2282,7 +2282,9 @@ K::SystemResult FollowMatchContent(K::Res<MatchInfo> info, K::Res<GameRules> rul
         reason = "team rule '" + leg.teamRulesId + "' on stage '" + leg.stageId + "' differs from the Match's (rules digest)";
     } else if (match.characterDigest != own.characterDigest) {
         kind = MismatchKind::Character;
-        reason = "the character differs from the Match's (character digest: skeleton, clips, hit shapes)";
+        // The Match says only its digest: of what each carries, this end knows its own.
+        reason = "the character differs from the Match's (character digest: skeleton, clips, hit shapes); this end has " +
+                 character::Describe(own.privateAssets);
     } else if (match.arenaDigest != own.arenaDigest) {
         kind = MismatchKind::ArenaData;
         reason = "arena '" + leg.arenaId + "' differs from the Match's (arena digest: map, bounds, floor, kill height, spawns)";
@@ -2662,6 +2664,7 @@ GameRules GameRulesOf(const GameContent& content, const RuleTables& tables, cons
     rules.loot = content.loot;
     rules.effects = content.effects;
     rules.characters = content.characters;
+    rules.privateAssets = content.privateAssets;
     rules.monsterSpawns = content.monsterSpawns;
     rules.brains = content.brains;
     rules.characterDigest = content.characterDigest;
@@ -2697,6 +2700,12 @@ bool ReadArenas(ContentReading& reading, std::vector<std::string>& list, GameCon
 // The characters, and what the arenas and the weapons owe them. False: the reading stopped.
 bool ReadCharacters(ContentReading& reading, const std::vector<std::string>& list, GameContent& content, sim::LineTexts& lines) {
     const std::string& root = reading.Root();
+    auto privateAssets = character::ReadPrivateAssets(root);
+    if (!privateAssets) {
+        reading.Refuse(privateAssets.error().path, std::move(privateAssets.error().what));
+        return reading.Stop();
+    }
+    content.privateAssets = std::move(*privateAssets);
     data::FileRefusal refusal;
     auto characters = character::LoadCharacters(root, content.weapons, refusal);
     if (!characters) {

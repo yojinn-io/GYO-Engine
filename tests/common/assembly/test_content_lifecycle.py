@@ -30,6 +30,7 @@ class ContentLifecycleTests(unittest.TestCase):
             'cmake_minimum_required(VERSION 3.30)\nproject(ContentLifecycle NONE)\n'
             'set(GYO_REPOSITORY_ROOT "${CMAKE_CURRENT_SOURCE_DIR}")\n'
             f'set(GYO_OUTPUT_ROOT "{self.output.as_posix()}")\n'
+            'if(OUTPUT)\n    set(GYO_OUTPUT_ROOT "${OUTPUT}")\nendif()\n'
             'include(build/cmake/GyoContent.cmake)\n'
             'add_custom_target(game ALL)\ngyo_attach_content(game sample)\n'
             'add_custom_target(preview ALL)\n'
@@ -89,6 +90,67 @@ class ContentLifecycleTests(unittest.TestCase):
         self.prepare_assets()
         self.run_command("cmake", "--build", self.binary)
         self.assertTrue((self.output / "sample/bin/assets/sample/data.txt").is_file())
+
+    def test_private_animations_are_in_the_products_own_stage_alone_and_leave_with_the_option(self):
+        self.prepare_assets()
+        clips = self.root / "private/sample"
+        clips.mkdir(parents=True)
+        (clips / "content.json").write_text(json.dumps({"version": 1, "catalogs": ["catalog.json"]}))
+        (clips / "catalog.json").write_text(json.dumps({"version": 1, "assets": [
+            {"id": "sample.walk", "type": "model", "path": "walk.fbx", "settings": {"meshes": False, "textures": False}}]}))
+        (clips / "walk.fbx").write_text("walk")
+        public = {name: (self.assets / name).read_bytes() for name in ("content.json", "catalog.json", "data.txt")}
+
+        def deployed(stage):
+            return {path.name: path.read_bytes() for path in (stage / "bin/assets/sample").iterdir()}
+
+        self.run_command("cmake", "-S", self.source, "-B", self.binary, "-G", "Ninja",
+                         f"-DGYO_PRIVATE_ASSETS={clips.parent}")
+        self.run_command("cmake", "--build", self.binary)
+        self.run_command("cmake", "--install", self.binary, "--component", "sample", "--prefix", self.installed)
+        carried = deployed(self.output / "sample")
+        self.assertEqual(set(carried), {*public, "walk.fbx", "private_assets.json"})
+        self.assertEqual(deployed(self.preview), public)
+        self.assertEqual(deployed(self.installed), public)
+        # A build without them, of the same sources and with an output of its own: neither takes the other's files.
+        plain = self.root / "plain"
+        self.run_command("cmake", "-S", self.source, "-B", plain, "-G", "Ninja", f"-DOUTPUT={self.root / 'plain-products'}")
+        self.run_command("cmake", "--build", plain)
+        self.assertEqual(deployed(self.root / "plain-products/sample"), public)
+        self.assertEqual(deployed(self.output / "sample"), carried)
+        (clips / "walk.fbx").unlink()
+        self.run_command("cmake", "--build", self.binary, success=False)
+        self.assertEqual(deployed(self.output / "sample"), carried)
+        self.run_command("cmake", "-DGYO_PRIVATE_ASSETS=", self.binary)
+        self.run_command("cmake", "--build", self.binary)
+        self.assertEqual(deployed(self.output / "sample"), public)
+
+    def test_private_animations_that_cannot_be_carried_stop_the_configuration(self):
+        self.prepare_assets()
+        private = self.root / "private"
+        for folder in ("whole/sample", "bare/sample", "other/elsewhere"):
+            (private / folder).mkdir(parents=True)
+        (private / "whole/sample/content.json").write_text(json.dumps({"version": 1, "catalogs": []}))
+        common = self.source / "build/target"
+        cases = (("bare", [], "has no content.json"), ("other", [], "has no folder of a product"), ("absent", [], "is not a folder"),
+                 ("whole", ["-DBUILD_TESTING=ON"], "set BUILD_TESTING=OFF"),
+                 ("whole", ["-DGYO_ENABLE_PACKAGING=ON"], "set GYO_ENABLE_PACKAGING=OFF"),
+                 ("whole", [f"-DOUTPUT={common}"], "needs an output of its own"),
+                 ("whole", [f"-DOUTPUT={common}/../target/"], "needs an output of its own"),
+                 ("whole", [], None))
+        for index, (folder, options, stopped) in enumerate(cases):
+            with self.subTest(folder=folder, options=options):
+                self.configure_private(index, private / folder, options, stopped)
+        with self.subTest(folder="relative"):
+            self.configure_private("relative", "private/whole", [], "is not an absolute path")
+
+    def configure_private(self, name, folder, options, stopped):
+        result = subprocess.run(["cmake", "-S", str(self.source), "-B", str(self.root / f"configured-{name}"), "-G", "Ninja",
+                                 f"-DGYO_PRIVATE_ASSETS={folder}", *options], capture_output=True, text=True,
+                                encoding="utf-8", errors="replace", timeout=60, cwd=self.root)
+        said = " ".join((result.stdout + result.stderr).split())
+        self.assertEqual(result.returncode == 0, stopped is None, said)
+        self.assertIn(stopped or "", said)
 
     def test_a_processed_entry_reaches_build_install_and_preview_and_only_its_change_runs_again(self):
         # P-6 of the asset processing declaration: the product carries the unit registering the processor.

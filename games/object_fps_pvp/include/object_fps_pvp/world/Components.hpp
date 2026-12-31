@@ -6,6 +6,7 @@
 // the Match.
 
 #include "object_fps_pvp/character/CharacterDefinition.hpp"
+#include "object_fps_pvp/character/PrivateAssets.hpp"
 #include "object_fps_pvp/sim/Arena.hpp"
 #include "object_fps_pvp/sim/CombatRules.hpp"
 #include "object_fps_pvp/sim/DamageRules.hpp"
@@ -483,6 +484,8 @@ struct GameRules final {
     // The kinds of character. What is asked of an entity is asked of its own kind (KindOf); what is asked before there
     // is one, or only of a player, of the players' (characters.Player()).
     character::CharacterTable characters;
+    // The private animations this end carries, to say so when its characters are not the other's (FollowMatchContent).
+    std::optional<character::PrivateAssets> privateAssets;
     // What the monster points bring out (spawns/spawns.json, in its order). A MonsterPoint names an index into it.
     std::vector<MonsterSpawn> monsterSpawns;
     // What they think with (brains/brains.json, in its order). A MonsterSpawn names an index into it. The authority's alone

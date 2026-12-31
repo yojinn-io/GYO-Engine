@@ -1,6 +1,8 @@
 """Exercise content staging independently of CMake and CI."""
 import json
 from pathlib import Path
+import re
+import shutil
 import sys
 import unittest
 ROOT = Path(__file__).resolve().parents[3]
@@ -81,6 +83,91 @@ class AssemblyTests(unittest.TestCase):
         self.content = dict(original)
         del self.content["catalogs"]
         with self.assertRaises(ValueError):
+            self.run_assembly()
+
+    # Private animations: a content root of their own beside the public one.
+    def pack(self, *entries, files=None, catalogs=("asset_catalog.json",)):
+        root = self.root / "pack"
+        shutil.rmtree(root, ignore_errors=True)
+        root.mkdir()
+        for path in files if files is not None else [entry["path"] for entry in entries]:
+            (root / path).parent.mkdir(parents=True, exist_ok=True)
+            (root / path).write_text("clip")
+        # Last: on a file system that takes two cases for one name, a clip may have been written there.
+        (root / "content.json").write_text(json.dumps({"version": 1, "catalogs": list(catalogs)}))
+        for name in catalogs:
+            (root / name).write_text(json.dumps({"version": 1, "assets": list(entries)}))
+        return root
+
+    @staticmethod
+    def clip(name="idle", path=None, **members):
+        return {"id": f"clip.{name}", "type": "model", "path": path or f"clips/{name}.fbx",
+                "settings": {"meshes": False, "textures": False}, **members}
+
+    def deployed(self, private=None):
+        self.write_documents()
+        assemble("sample", self.stage, self.assets, private=private)
+        root = self.stage / "bin/assets/sample"
+        return {path.relative_to(root).as_posix(): path.read_bytes() for path in root.rglob("*") if path.is_file()}
+
+    def test_private_animations_join_the_catalog_of_their_name_and_nothing_public_changes(self):
+        public = self.deployed()
+        self.assertEqual(set(public), {"content.json", "asset_catalog.json", "data.txt"})
+        both = self.deployed(self.pack(self.clip("walk"), self.clip("idle"), files=["clips/walk.fbx", "clips/idle.fbx", "walk.blend"]))
+        self.assertEqual(set(both), {*public, "clips/walk.fbx", "clips/idle.fbx", "private_assets.json"})
+        self.assertEqual({name: both[name] for name in ("content.json", "data.txt")},
+                         {name: public[name] for name in ("content.json", "data.txt")})
+        self.assertEqual(json.loads(both["asset_catalog.json"]),
+                         {"version": 1, "assets": [*self.catalog["assets"], self.clip("walk"), self.clip("idle")]})
+        marker = json.loads(both["private_assets.json"])
+        self.assertEqual(marker["version"], 1)
+        self.assertRegex(marker["code"], "^[0-9a-f]{8}$")
+        self.assertEqual(self.deployed(), public)
+
+    def test_the_private_code_follows_what_is_in_and_not_its_order(self):
+        def code(root):
+            return json.loads(self.deployed(root)["private_assets.json"])["code"]
+        walk, idle = self.clip("walk"), self.clip("idle")
+        first = code(self.pack(walk, idle))
+        self.assertEqual(code(self.pack(idle, walk)), first)
+        self.assertNotEqual(code(self.pack(walk)), first)
+        self.assertNotEqual(code(self.pack(walk, {**idle, "settings": {**idle["settings"], "scale": 2}})), first)
+        changed = self.pack(walk, idle)
+        (changed / walk["path"]).write_text("another clip")
+        self.assertNotEqual(code(changed), first)
+
+    def test_private_content_that_is_not_animations_of_its_own_is_refused_by_name(self):
+        self.catalog["assets"].append({"id": "body", "type": "text", "path": "characters/body.txt"})
+        (self.assets / "characters").mkdir()
+        (self.assets / "characters/body.txt").write_text("body")
+        before = self.deployed()
+        clip = self.clip
+        cases = {
+            "a picture": (self.pack, [clip(type="texture")], {}, "clips/idle.fbx"),
+            "with its meshes": (self.pack, [clip(settings={"textures": False})], {}, "clips/idle.fbx"),
+            "with its textures": (self.pack, [clip(settings={"meshes": False, "textures": True})], {}, "clips/idle.fbx"),
+            "a public id": (self.pack, [clip(id="fixture")], {}, "fixture"),
+            "a public path": (self.pack, [clip(path="data.txt")], {}, "data.txt"),
+            "a public path in another case": (self.pack, [clip(path="Data.txt")], {}, "Data.txt"),
+            "a public folder in another case": (self.pack, [clip(path="Characters/idle.fbx")], {}, "Characters/idle.fbx"),
+            "a file where a folder is": (self.pack, [clip(path="characters")], {}, "characters"),
+            "a folder where a file is": (self.pack, [clip(path="data.txt/idle.fbx")], {}, "data.txt/idle.fbx"),
+            "one path twice": (self.pack, [clip(), clip(id="clip.other")], {}, "clips/idle.fbx"),
+            "a catalog's path": (self.pack, [clip(path="Asset_catalog.json")], {}, "Asset_catalog.json"),
+            "the descriptor's path": (self.pack, [clip(path="Content.json")], {}, "Content.json"),
+            "the marker's path": (self.pack, [clip(path="private_assets.json")], {}, "private_assets.json"),
+            "an absent file": (self.pack, [clip()], {"files": []}, "clips/idle.fbx"),
+            "a catalog the public content has not": (self.pack, [clip()], {"catalogs": ("clips.json",)}, "clips.json"),
+        }
+        for what, (pack, entries, options, named) in cases.items():
+            with self.subTest(what), self.assertRaisesRegex(ValueError, re.escape(named)):
+                self.deployed(pack(*entries, **options))
+        self.assertEqual(self.deployed(), before)
+
+    def test_the_marker_of_private_animations_is_no_public_file(self):
+        self.catalog["assets"][0]["path"] = "Private_assets.json"
+        (self.assets / "Private_assets.json").write_text("{}")
+        with self.assertRaisesRegex(ValueError, "private_assets.json"):
             self.run_assembly()
 
 
