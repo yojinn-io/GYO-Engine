@@ -1,3 +1,4 @@
+<!-- batch: old-checkup-architecture -->
 # 架構漂移健檢（2026-11-01）
 
 基準：master `ebfe3225`（PR #124 合併後）。上一份報告的基準是 `37d533d`（2026-10-27），這段期間 first-parent 合併了 26 個 PR（#96～#124），只隔 6 天。

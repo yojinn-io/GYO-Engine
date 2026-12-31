@@ -41,6 +41,16 @@ std::string_view FolderOf(const KeptKind kind) {
 // Each question has a time of its own, and there are no more of them than files: this is for what nobody thought of.
 constexpr std::chrono::minutes kPlanLimit{10};
 
+// All that can be: one that cannot be written takes no other along. The first error.
+Result<void> WriteDrafts(const Workspace& workspace, const std::vector<SaveRequest>& requests) {
+    Result<void> all;
+    for (const SaveRequest& request : requests) {
+        if (request.isInFile) continue;
+        if (auto kept = workspace.Keep(KeptKind::Draft, request.contentPath, request.document); !kept && all) all = std::move(kept);
+    }
+    return all;
+}
+
 PendingSave::Ask EachInItsTime(PendingSave::Ask ask) {
     return [ask = std::move(ask)](const std::vector<Candidate>& candidates) {
         using Clock = PendingSave::Clock;
@@ -60,11 +70,12 @@ std::string OneSpelling(const std::string& folder) {
     return stored ? *stored : folder;
 }
 
-Workspace::Workspace(const std::string& userFolder, const std::string& product, const std::string& projectFolder)
-    : folder_(userFolder + "/projects/" + product + "-" + Hex(Base::Fnv1a64(OneSpelling(projectFolder)))) {}
+Workspace::Workspace(const std::string& userFolder, const std::string& product, const std::string& projectFolder, const std::string& contentFolder)
+    : folder_(userFolder + "/projects/" + product + "-" + Hex(Base::Fnv1a64(OneSpelling(projectFolder)))), inContent_(contentFolder + "/_editor") {}
 
 std::string Workspace::PathOf(const KeptKind kind, const std::string& contentPath) const {
-    return folder_ + "/" + std::string(FolderOf(kind)) + "/" + contentPath;
+    // A backup is one window's, and asked about on the computer it stopped on.
+    return (kind == KeptKind::Backup ? folder_ : inContent_) + "/" + std::string(FolderOf(kind)) + "/" + contentPath;
 }
 
 Result<void> Workspace::Keep(const KeptKind kind, const std::string& contentPath, const Kept& kept) const {
@@ -128,12 +139,20 @@ std::vector<std::string> Workspace::AllOf(const KeptKind kind, const std::string
     return all;
 }
 
+std::vector<std::string> Workspace::AllOf(const KeptKind kind) const {
+    std::string folder = PathOf(kind, {});
+    folder.pop_back(); // its last '/'
+    return FilesUnder(folder);
+}
+
+Result<void> KeepDrafts(Savable& part, const Workspace& workspace) {
+    const auto requests = part.BeginSave();
+    return requests ? WriteDrafts(workspace, *requests) : Result<void>(Base::Err(requests.error()));
+}
+
 Result<PendingSave> PendingSave::Begin(std::shared_ptr<const Project> project, Workspace workspace, std::vector<SaveRequest> requests,
                                        const Plan plan, Ask ask, const Clock::time_point now) {
-    for (const SaveRequest& request : requests) {
-        if (request.isInFile) continue;
-        if (auto kept = workspace.Keep(KeptKind::Draft, request.contentPath, request.document); !kept) return Base::Err(std::move(kept).error());
-    }
+    if (auto kept = WriteDrafts(workspace, requests); !kept) return Base::Err(std::move(kept).error());
     auto work = [=, ask = EachInItsTime(std::move(ask))]() -> Result<SavePlan> { return plan(project, workspace, requests, ask); };
     return PendingSave(std::move(project), std::move(workspace), std::move(requests), Background<SavePlan>(std::move(work), kPlanLimit, now));
 }

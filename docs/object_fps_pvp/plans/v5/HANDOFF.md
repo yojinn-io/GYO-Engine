@@ -1,3 +1,4 @@
+<!-- batch: old-object_fps_pvp-plans-v5 -->
 # PvP v5 交接
 
 更新：2026-10-03。**v5已升格穩定基線（[STABLE_BASELINE](STABLE_BASELINE.md)）。第01–05批已完成（第03批2026-10-02結案驗收通過；第04批PR #14合併為`cef1b39`）。**

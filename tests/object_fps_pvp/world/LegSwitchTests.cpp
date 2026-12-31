@@ -28,6 +28,10 @@ namespace M = object_fps_pvp::match;
 constexpr std::uint64_t kMatchId = 0x1e95'c0de'2026'1209ULL;
 
 Leg Safehouse() { return {SafehouseArena(), Stage("safehouse")}; }
+// The leg switch by itself: nobody hands anything in, so the safehouse takes nothing here (the shipped one does).
+std::shared_ptr<const PW::GameContent> SafehouseTakingNothing(const std::shared_ptr<const PW::GameContent>& content = ShippedContent()) {
+    return SafehouseEntering(object_fps_pvp::sim::CarriedEntry::None, content);
+}
 Leg Corners() { return {BareArena(), Stage("training")}; }
 
 // What a test writes into a Client World as net would: a notice that the Match World it mirrors was replaced, and the
@@ -150,7 +154,7 @@ struct Follow final {
 // test's leg follows the progress.
 struct LegSession {
     std::shared_ptr<N::NetTime> clock = std::make_shared<N::NetTime>(0);
-    std::shared_ptr<const PW::GameContent> content = ShippedContent();
+    std::shared_ptr<const PW::GameContent> content = SafehouseTakingNothing();
     std::shared_ptr<PW::Seats> seats;
     std::shared_ptr<Leg> leg;
     std::shared_ptr<PW::ExpeditionProgress> progress;
@@ -504,7 +508,7 @@ struct Trip {
     // training stage (another leg the Clients tell apart by its stage; its gate stands there too), then the safehouse
     // again.
     Trip(const std::shared_ptr<const PW::GameContent>& gates, std::vector<std::uint64_t> connected)
-        : Trip(WithExpedition(gates, {Safehouse(), Training()}), std::move(connected)) {}
+        : Trip(WithExpedition(SafehouseTakingNothing(gates), {Safehouse(), Training()}), std::move(connected)) {}
     Trip(std::pair<std::shared_ptr<const PW::GameContent>, std::size_t> trip, std::vector<std::uint64_t> connected)
         : s(std::move(trip.first), trip.second, 4, connected), users(std::move(connected)) {
         for (const std::uint64_t user : users) {
@@ -631,7 +635,7 @@ TEST_CASE("world: legs: a player in a portal's room as the match moves on stands
     const std::string gate = ObjectOf(501, "deploy", R"({"at": [9.0, 0.0, 7.0], "yaw": 0.0, "size": [0.2, 2.2, 1.4], "color": [0.2, 0.6, 0.3]})");
     // Two metres before the gate's players, its doorway towards them: a quarter turn from its room's.
     const auto content = FurnishedWith(gate + ", " + ShellAndRoom({.at = {6.0F, 0.0F, 6.6F}, .yaw = kAlongX}), SafehouseArena());
-    Trip trip(WithExpedition(content, {Safehouse(), Corners()}), {1, 2});
+    Trip trip(WithExpedition(SafehouseTakingNothing(content), {Safehouse(), Corners()}), {1, 2});
     LegSession& s = trip.s;
     trip.Use(1, Ready::Yes);
     // Set off, user 1 walks into the room; the match waits for user 2.
@@ -747,7 +751,7 @@ TEST_CASE("measure: legs: the replacement time by arena") {
 // Match World it mirrors was replaced and only frames later of the new World's leg, a Client World still moves to that
 // leg. Written into the Client World as net would, with no Match: the order the Match's own wiring never makes.
 TEST_CASE("world: legs a Client World told of a replacement before the new Match World's leg follows it once the leg comes") {
-    const std::shared_ptr<const PW::GameContent> content = ShippedContent();
+    const std::shared_ptr<const PW::GameContent> content = SafehouseTakingNothing();
     const auto told = std::make_shared<Told>();
     const auto clock = std::make_shared<N::NetTime>(0);
     auto links = N::MemoryLink::Pair({});

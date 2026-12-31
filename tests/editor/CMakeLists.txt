@@ -1,12 +1,12 @@
 # The editor (tools/editor). The foundation: the contract with a game (contract/, whose examples the game's tests read
 # too), a value's checks and a new thing's values, opening a project, asking the game's program (InspectProbe.cpp stands
 # for it) and playing (PlayTests.cpp), saving and undo. The objects of a map (LevelTests.cpp) and what connects them
-# (LinksTests.cpp). The game's data other than its maps (ChancesTests.cpp;
+# (LinksTests.cpp). The assets (AssetsTests.cpp). The game's data other than its maps (ChancesTests.cpp;
 # RecordDescriptionTests.cpp and RecordsTests.cpp, contract/data; DocumentsTests.cpp; with a map, TogetherTests.cpp). What a
 # window stands on (ViewTests.cpp), and in the gui variant the window (WindowTests.cpp; WindowGpuTests.cpp on a GPU). No
 # game is linked.
-add_executable(gyo_editor_tests BatchTests.cpp ChancesTests.cpp DescriptionTests.cpp DocumentsTests.cpp LevelTests.cpp LinksTests.cpp PlayTests.cpp ProjectTests.cpp RecordDescriptionTests.cpp RecordsTests.cpp SaveAllTests.cpp SavingTests.cpp TestMain.cpp TogetherTests.cpp ViewTests.cpp)
-target_link_libraries(gyo_editor_tests PRIVATE gyo_editor_foundation_gui gyo_editor_data gyo_editor_level GYO::Json doctest::doctest)
+add_executable(gyo_editor_tests AssetsTests.cpp BatchTests.cpp ChancesTests.cpp DescriptionTests.cpp DocumentsTests.cpp LevelTests.cpp LinksTests.cpp PlayTests.cpp ProjectTests.cpp RecordDescriptionTests.cpp RecordsTests.cpp SaveAllTests.cpp SavingTests.cpp TestMain.cpp TogetherTests.cpp ViewTests.cpp)
+target_link_libraries(gyo_editor_tests PRIVATE gyo_editor_foundation_gui gyo_editor_assets gyo_editor_data gyo_editor_level GYO::Audio GYO::Image GYO::Json GYO::Model doctest::doctest)
 target_compile_definitions(gyo_editor_tests PRIVATE
     GYO_EDITOR_CONTRACT="${CMAKE_CURRENT_SOURCE_DIR}/contract"
     GYO_EDITOR_INSPECT_PROBE="$<TARGET_FILE:gyo_editor_inspect_probe>"
@@ -64,3 +64,8 @@ foreach(_target IN LISTS _gyo_editor_test_targets)
 endforeach()
 add_test(NAME gyo_editor_tests COMMAND gyo_editor_tests)
 set_tests_properties(gyo_editor_tests PROPERTIES LABELS "cpu" TIMEOUT 120)
+
+# The folder for somebody without the repository (tools/pack_editor.py).
+find_package(Python3 REQUIRED COMPONENTS Interpreter)
+add_test(NAME gyo_editor.pack COMMAND "${Python3_EXECUTABLE}" -B -m unittest discover -s "${CMAKE_CURRENT_SOURCE_DIR}" -p "test_pack_editor.py" -v)
+set_tests_properties(gyo_editor.pack PROPERTIES LABELS "cpu" TIMEOUT 60)

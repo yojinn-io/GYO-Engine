@@ -186,7 +186,7 @@ TEST_CASE("a draft taken back is gone once saved, and one that says nothing new 
     CHECK(Open(root).level.Objects().Find(804) != nullptr);
 
     // A save that wrote the file and did not get to drop its draft; and a draft that never said anything of its own.
-    const Workspace workspace(Utf8(root / "user"), "object_fps_pvp", session.level.Game().folder);
+    const Workspace workspace(Utf8(root / "user"), "object_fps_pvp", session.level.Game().folder, Utf8(ContentFolder(root)));
     const std::string old = R"({"version": 1, "objects": []})";
     REQUIRE(workspace.Keep(KeptKind::Draft, kPath, {kScene, VersionOf(old)}).has_value());
     Session clean = Open(root);
@@ -247,7 +247,7 @@ Texts Backups(const Workspace& workspace) {
 TEST_CASE("another's version is found while a map is open, and how it differs") {
     const auto root = MakeTown("level-outside");
     const auto file = ContentFolder(root) / kPath;
-    const Workspace workspace(Utf8(root / "user"), "object_fps_pvp", Need(OpenProject(ProjectFolder(root))).folder);
+    const Workspace workspace(Utf8(root / "user"), "object_fps_pvp", Need(OpenProject(ProjectFolder(root))).folder, Utf8(ContentFolder(root)));
     Session session = Open(root);
     const auto look = [&] { return session.level.LookOutside(); };
     CHECK_FALSE(Need(look()).has_value());
@@ -279,7 +279,7 @@ TEST_CASE("another's version is found while a map is open, and how it differs") 
 
 TEST_CASE("a draft that is not there any more keeps nothing") {
     const auto root = MakeTown("level-draft-gone");
-    const Workspace workspace(Utf8(root / "user"), "object_fps_pvp", Need(OpenProject(ProjectFolder(root))).folder);
+    const Workspace workspace(Utf8(root / "user"), "object_fps_pvp", Need(OpenProject(ProjectFolder(root))).folder, Utf8(ContentFolder(root)));
     for (const bool isGone : {true, false}) {
         Session session = Open(root);
         REQUIRE(session.level.Set(801, "slots", "99").has_value());
@@ -295,7 +295,7 @@ TEST_CASE("a draft that is not there any more keeps nothing") {
 
 TEST_CASE("a file that says what is here is no other version, and what is here is saved") {
     const auto root = MakeTown("level-same");
-    const Workspace workspace(Utf8(root / "user"), "object_fps_pvp", Need(OpenProject(ProjectFolder(root))).folder);
+    const Workspace workspace(Utf8(root / "user"), "object_fps_pvp", Need(OpenProject(ProjectFolder(root))).folder, Utf8(ContentFolder(root)));
     Session session = Open(root);
     REQUIRE(session.level.Set(801, "slots", "99").has_value());
     REQUIRE(Save(session) == SaveState::Draft);
@@ -311,7 +311,7 @@ TEST_CASE("a file that says what is here is no other version, and what is here i
 
 TEST_CASE("another's version is not written over: one is chosen, and the other is set aside") {
     const auto root = MakeTown("level-two-versions");
-    const Workspace workspace(Utf8(root / "user"), "object_fps_pvp", Need(OpenProject(ProjectFolder(root))).folder);
+    const Workspace workspace(Utf8(root / "user"), "object_fps_pvp", Need(OpenProject(ProjectFolder(root))).folder, Utf8(ContentFolder(root)));
     std::string theirs = kScene;
     theirs.replace(theirs.find("\"slots\": 6"), 10, "\"slots\": 7");
     const auto refused = [](Session& session) {
@@ -381,7 +381,7 @@ TEST_CASE("when theirs cannot be read, mine is still the draft") {
 TEST_CASE("what is kept nowhere has a backup every two minutes, and none once it is kept or given up") {
     using namespace std::chrono_literals;
     const auto root = MakeTown("level-backup");
-    const Workspace workspace(Utf8(root / "user"), "object_fps_pvp", Need(OpenProject(ProjectFolder(root))).folder);
+    const Workspace workspace(Utf8(root / "user"), "object_fps_pvp", Need(OpenProject(ProjectFolder(root))).folder, Utf8(ContentFolder(root)));
     const auto backup = [&] {
         const auto names = workspace.AllOf(KeptKind::Backup, kPath);
         REQUIRE(names.size() < 2);
@@ -428,7 +428,7 @@ TEST_CASE("what is kept nowhere has a backup every two minutes, and none once it
 
 TEST_CASE("a backup that was left takes the place of what is open, or is set aside, and nothing is lost by either") {
     const auto root = MakeTown("level-left");
-    const Workspace workspace(Utf8(root / "user"), "object_fps_pvp", Need(OpenProject(ProjectFolder(root))).folder);
+    const Workspace workspace(Utf8(root / "user"), "object_fps_pvp", Need(OpenProject(ProjectFolder(root))).folder, Utf8(ContentFolder(root)));
     const auto with = [](const std::string& slots) {
         std::string text = kScene;
         return text.replace(text.find("\"slots\": 6"), 10, "\"slots\": " + slots);
@@ -546,7 +546,7 @@ TEST_CASE("a backup that was left takes the place of what is open, or is set asi
 
 TEST_CASE("two editors of one map do not lose each other's backup") {
     const auto root = MakeTown("level-two-backups");
-    const Workspace workspace(Utf8(root / "user"), "object_fps_pvp", Need(OpenProject(ProjectFolder(root))).folder);
+    const Workspace workspace(Utf8(root / "user"), "object_fps_pvp", Need(OpenProject(ProjectFolder(root))).folder, Utf8(ContentFolder(root)));
     const auto after = [](Level& level, const int minutes) {
         REQUIRE(level.BackUp(Session::Clock::time_point(std::chrono::minutes(minutes))).has_value());
     };
@@ -576,7 +576,7 @@ TEST_CASE("two editors of one map do not lose each other's backup") {
 
 TEST_CASE("a backup that cannot be written is said until one can") {
     const auto root = MakeTown("level-no-backup");
-    const Workspace workspace(Utf8(root / "user"), "object_fps_pvp", Need(OpenProject(ProjectFolder(root))).folder);
+    const Workspace workspace(Utf8(root / "user"), "object_fps_pvp", Need(OpenProject(ProjectFolder(root))).folder, Utf8(ContentFolder(root)));
     WriteFile(workspace.Folder() + "/backups", "no folder");
     Level level = Open(root).level;
     CHECK(level.IsBackedUp());
@@ -895,7 +895,7 @@ TEST_CASE("the command line does one thing to a map, saves it through the game's
               std::string(R"({"version": 1, "programs": {"inspect": ")") + GYO_EDITOR_INSPECT_PROBE + "\"}}");
     const std::string user = Utf8(root / "user");
     const std::string game = ProjectFolder(root);
-    const Workspace workspace(user, "object_fps_pvp", Need(OpenProject(game)).folder);
+    const Workspace workspace(user, "object_fps_pvp", Need(OpenProject(game)).folder, Utf8(ContentFolder(root)));
     WriteFile(workspace.Folder() + "/given_answer.json",
               R"({"schema": "gyo.check_answer", "version": 1, "checked": ["scenes/town.json"], "problems": []})");
     std::string said;

@@ -1,5 +1,6 @@
 #include "world/GameDescription.hpp"
 
+#include "world/AssetKinds.hpp"
 #include "world/Overloaded.hpp"
 #include "world/Placeables.hpp"
 #include "world/Records.hpp"
@@ -119,6 +120,10 @@ void WriteField(Json::Writer& writer, const FieldNote& field) {
     if (field.help) WriteWords(writer, "help", *field.help);
     WriteSaid(writer, "unit", field.unit);
     WriteTrue(writer, "optional", field.optional);
+    if (field.unwritten) {
+        writer.Key("unwritten");
+        writer.Bool(*field.unwritten);
+    }
     WriteSaid(writer, "when", field.when);
     WriteBound(writer, "min", field.range.min, field.type);
     WriteBound(writer, "max", field.range.max, field.type);
@@ -245,6 +250,17 @@ void WriteBox(Json::Writer& writer, const PlaceableBox& box) {
     writer.EndObject();
 }
 
+void WriteRoute(Json::Writer& writer, const PlaceableRoute& route) {
+    writer.Key("route");
+    writer.BeginObject();
+    WriteText(writer, "points", route.points);
+    WriteText(writer, "loop", route.loop);
+    WriteText(writer, "loop_value", route.loopValue);
+    WriteText(writer, "on", route.on);
+    WriteText(writer, "radius", route.radius);
+    writer.EndObject();
+}
+
 // What happens to an object of the kind, and what it can be asked (nothing for a kind without).
 void WriteConnections(Json::Writer& writer, const SceneKind& kind) {
     const auto named = [&](const std::string& name, const Words& label) {
@@ -278,6 +294,10 @@ void WriteRecord(Json::Writer& writer, const RecordNote& record) {
     writer.BeginObject();
     WriteText(writer, "name", record.files.name);
     WriteWords(writer, "label", record.files.label);
+    if (!record.page) {
+        writer.Key("page");
+        writer.Bool(false);
+    }
     writer.Key("files");
     writer.BeginObject();
     if (const auto* const one = std::get_if<data::OneFile>(&record.files.source)) {
@@ -307,6 +327,75 @@ void WriteRecord(Json::Writer& writer, const RecordNote& record) {
     }
     if (record.referencedFirst) WriteText(writer, "order", "referenced_first");
     WriteFields(writer, record.fields);
+    writer.EndObject();
+}
+
+void WritePlace(Json::Writer& writer, const AssetPlace& place) {
+    WriteText(writer, "path", place.path);
+    WriteText(writer, "id", place.id);
+}
+
+void WriteNames(Json::Writer& writer, const std::string_view key, const std::vector<std::string>& names) {
+    writer.Key(key);
+    writer.BeginArray();
+    for (const std::string& name : names) writer.String(name);
+    writer.EndArray();
+}
+
+void WriteEvents(Json::Writer& writer, const std::vector<AssetEvent>& events) {
+    writer.Key("events");
+    writer.BeginArray();
+    for (const AssetEvent& event : events) {
+        writer.BeginObject();
+        WriteText(writer, "event", event.event);
+        WriteTrue(writer, "once", event.once);
+        WriteWords(writer, "label", event.label);
+        if (event.help) WriteWords(writer, "help", *event.help);
+        writer.EndObject();
+    }
+    writer.EndArray();
+}
+
+void WriteAsset(Json::Writer& writer, const AssetKind& kind) {
+    writer.BeginObject();
+    WriteText(writer, "name", kind.name);
+    WriteWords(writer, "label", kind.label);
+    if (kind.help) WriteWords(writer, "help", *kind.help);
+    WriteText(writer, "holds", kind.holds);
+    if (kind.owner) WriteWords(writer, "owner", *kind.owner);
+    WritePlace(writer, kind.place);
+    if (!kind.canAdd) {
+        writer.Key("new");
+        writer.Bool(false);
+    }
+    if (kind.pictures) {
+        writer.Key("pictures");
+        writer.BeginObject();
+        WritePlace(writer, *kind.pictures);
+        writer.EndObject();
+    }
+    if (!kind.moves.empty()) WriteNames(writer, "moves", kind.moves);
+    if (kind.markers) {
+        writer.Key("markers");
+        writer.BeginObject();
+        WritePlace(writer, kind.markers->place);
+        WriteEvents(writer, kind.markers->events);
+        writer.EndObject();
+    }
+    if (kind.sounds) {
+        writer.Key("sounds");
+        writer.BeginObject();
+        WritePlace(writer, kind.sounds->place);
+        WriteNames(writer, "groups", kind.sounds->groups);
+        WriteEvents(writer, kind.sounds->events);
+        writer.Key("from");
+        writer.BeginObject();
+        WriteText(writer, "path", kind.sounds->from);
+        WriteText(writer, "markers", kind.sounds->markersMember);
+        WriteText(writer, "sounds", kind.sounds->soundsMember);
+        writer.EndObject();
+        writer.EndObject();
+    }
     writer.EndObject();
 }
 
@@ -349,6 +438,7 @@ std::string DescribeGame() {
         writer.Key("against_wall");
         writer.Bool(placeable.againstWall);
         WriteFields(writer, placeable.fields);
+        if (placeable.route) WriteRoute(writer, *placeable.route);
         WriteConnections(writer, kind.scene);
         // One of it may have another's state (scene-format 3.2).
         WriteTrue(writer, "state", kind.scene.onOff);
@@ -360,6 +450,13 @@ std::string DescribeGame() {
     writer.BeginArray();
     for (const RecordNote& record : ContentRecords()) WriteRecord(writer, record);
     writer.EndArray();
+    writer.Key("assets");
+    writer.BeginObject();
+    writer.Key("kinds");
+    writer.BeginArray();
+    for (const AssetKind& kind : AssetKinds()) WriteAsset(writer, kind);
+    writer.EndArray();
+    writer.EndObject();
     // Where a field that is listened to finds how loud its group is.
     writer.Key("sound_groups");
     writer.BeginObject();

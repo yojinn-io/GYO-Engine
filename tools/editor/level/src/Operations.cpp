@@ -242,7 +242,7 @@ Result<Session> OpenSession(const std::string& gameFolder, const std::string_vie
     auto opened = OpenProject(gameFolder);
     if (!opened) return Base::Err(std::move(opened).error());
     const auto project = std::make_shared<const Project>(std::move(*opened));
-    Workspace workspace(userFolder, project->description.product, project->folder);
+    Workspace workspace(userFolder, project->description.product, project->folder, project->content);
     auto ask = AskGame(project, workspace);
     auto level = Level::Open(project, workspace, map);
     if (!level) return Base::Err(std::move(level).error());

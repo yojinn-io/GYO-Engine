@@ -69,6 +69,8 @@ public:
     bool GoTo(std::string_view path, std::string member = {});
     // Its path, for GoTo.
     [[nodiscard]] const std::string& Place() const;
+    // What people call the record or the kind whose file that is; empty for another file.
+    [[nodiscard]] std::string NameAt(const editor::gui::Speech& speech, std::string_view path) const;
     // What was looked at before and after; one that is no more is left out.
     void GoBack() { Step(kBack); }
     void GoOn() { Step(kOn); }
@@ -76,6 +78,7 @@ public:
     [[nodiscard]] bool CanGoOn() const { return Next(kOn).has_value(); }
 
     [[nodiscard]] const Documents& Document() const noexcept { return session_.documents; }
+    void Follow(const Project& again) { session_.documents.Follow(again); }
     // The records as they are here, for the fields that name them; good until the next change.
     [[nodiscard]] editor::gui::Referred Referred() const;
     // Where all of it is kept.

@@ -1,3 +1,4 @@
+<!-- batch: old-architecture-target-v2-decision-record -->
 > 決策紀錄的案例原稿（掃描 R2）。範圍：GYO2 HANDOFF 決定表後半與〈經過〉（2026-11-25～12-18）。
 > 2026-12-18 由 Opus／high 的唯讀掃描者寫成，統合見 [README](README.zh-Hant.md)。行號基準：`origin/gyo2` `aeae81eb2` 的 `HANDOFF.md` 行號；#527 另讀卡片分支 `6a308efb8`。
 > 原話照原文逐字；「推論」是掃描者的推論；本檔不寫規律。

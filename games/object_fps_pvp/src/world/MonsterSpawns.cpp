@@ -84,7 +84,7 @@ const Table<SpawnFields>& FileFields() {
             .Raw("character", &SpawnFields::character, {"キャラクター", "Character"}, &ReadCharacter)
             .Help({"まだここでは変えられません。同じキャラクターのモンスターからコピーしてください",
                    "Not changed here yet: copy a monster of the character you want"})
-            .Reference("brain", &SpawnFields::brain, {"行動", "Behaviour"}, BrainList(), &ReadBrain)
+            .Reference("brain", &SpawnFields::brain, {"行動", "Behaviour"}, sim::BrainFiles(), &ReadBrain)
             .Help({"未入力なら、立っているだけで何もしません", "If empty, it stands there and does nothing"})
             .Group("loot", &SpawnFields::loot, {"落とす物", "Leaves"}, loot)
             .Help({"未入力なら、何も残しません", "If empty, it leaves nothing"})

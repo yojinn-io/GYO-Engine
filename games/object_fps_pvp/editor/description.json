@@ -11,14 +11,6 @@
     "radius": "body.radius"
   },
   "lists": {
-    "brains": {
-      "label": {
-        "ja": "行動",
-        "en": "Behaviours"
-      },
-      "index": "brains/brains.json",
-      "member": "brains"
-    },
     "loot_tables": {
       "label": {
         "ja": "ドロップ表",
@@ -324,8 +316,19 @@
         {"name": "at", "type": "position", "label": {"ja": "位置", "en": "Position"}, "unit": "m"},
         {"name": "yaw", "type": "angle", "label": {"ja": "向き", "en": "Direction"}, "initial": 0.0},
         {"name": "spawn", "type": "reference", "label": {"ja": "モンスターの種類", "en": "Monster"}, "list": "monster_spawns"},
+        {"name": "patrol", "type": "boolean", "label": {"ja": "見回る", "en": "Patrol"}, "help": {"ja": "オンなら、経路があればそのとおりに歩き、なければ近くを歩き回ります。オフなら、出現した場所に立って見張ります", "en": "On, it walks its route, or about nearby when it has none. Off, it stands guard where it comes out"}, "optional": true, "unwritten": true, "when": "spawn.brain.behaviours.patrol", "initial": true},
+        {"name": "investigate", "type": "boolean", "label": {"ja": "音を聞きつける", "en": "Investigate sounds"}, "help": {"ja": "オンなら、銃声を聞くと警戒して見に行きます。オフなら、銃声には気づきません。撃たれれば反応します", "en": "On, it goes to look into a shot it hears. Off, it hears none; it still reacts when it is hit"}, "optional": true, "unwritten": true, "when": "spawn.brain.behaviours.investigate", "initial": true},
+        {"name": "search", "type": "boolean", "label": {"ja": "見失ったら探す", "en": "Search after losing you"}, "help": {"ja": "オンなら、見失うと最後に見た場所まで探しに行きます。オフなら、すぐにあきらめて戻ります", "en": "On, it searches where it last saw you. Off, it gives up at once and goes back"}, "optional": true, "unwritten": true, "when": "spawn.brain.behaviours.search", "initial": true},
+        {"name": "route", "type": "group", "label": {"ja": "経路", "en": "Route"}, "optional": true, "when": "spawn.brain.behaviours.patrol", "fields": [{"name": "points", "type": "list", "label": {"ja": "地点", "en": "Points"}, "min": 1, "max": 16, "of": {"type": "group", "label": {"ja": "地点", "en": "Point"}, "fields": [{"name": "at", "type": "position", "label": {"ja": "位置", "en": "Position"}, "unit": "m"}]}}, {"name": "at_end", "type": "choice", "label": {"ja": "最後まで来たら", "en": "At the end"}, "choices": [{"value": "back", "label": {"ja": "来た道を戻る", "en": "Goes back the way it came"}}, {"value": "loop", "label": {"ja": "ぐるっと回る", "en": "Goes round again"}}], "initial": "back"}, {"name": "rest_seconds", "type": "number", "label": {"ja": "止まる時間（最短）", "en": "Rests at least"}, "unit": "s", "optional": true, "min": 0.5, "max": 60.0, "initial": 2.0}, {"name": "rest_to_seconds", "type": "number", "label": {"ja": "止まる時間（最長）", "en": "Rests at most"}, "unit": "s", "when": "rest_seconds", "min": 0.5, "max": 60.0, "initial": 5.0}]},
         {"name": "respawn", "type": "group", "label": {"ja": "再出現", "en": "Respawn"}, "optional": true, "fields": [{"name": "seconds", "type": "number", "label": {"ja": "再出現までの時間", "en": "Delay"}, "unit": "s", "above": 0.0, "initial": 30.0}]}
-      ]
+      ],
+      "route": {
+        "points": "route.points",
+        "loop": "route.at_end",
+        "loop_value": "loop",
+        "on": "patrol",
+        "radius": "spawn.brain.wander.radius_metres"
+      }
     },
     {
       "kind": "portal_shells",
@@ -590,6 +593,29 @@
       ]
     },
     {
+      "name": "brains",
+      "label": {
+        "ja": "行動",
+        "en": "Behaviours"
+      },
+      "page": false,
+      "files": {
+        "index": "brains/brains.json",
+        "member": "brains"
+      },
+      "id": "id",
+      "fields": [
+        {"name": "id", "type": "id", "label": {"ja": "ID", "en": "Id"}, "max_bytes": 64},
+        {"name": "think_seconds", "type": "raw", "label": {"ja": "考える間隔", "en": "Thinks every"}},
+        {"name": "sight", "type": "raw", "label": {"ja": "視覚", "en": "Sight"}, "optional": true},
+        {"name": "hearing", "type": "raw", "label": {"ja": "聴覚", "en": "Hearing"}},
+        {"name": "hearing_behaviour", "type": "raw", "label": {"ja": "聴覚の切り替え", "en": "Hearing is off without"}, "optional": true},
+        {"name": "behaviours", "type": "group", "label": {"ja": "切り替えられる行動", "en": "May be off"}, "optional": true, "fields": [{"name": "patrol", "type": "mark", "label": {"ja": "見回る", "en": "Patrol"}, "optional": true}, {"name": "investigate", "type": "mark", "label": {"ja": "音を聞きつける", "en": "Investigate sounds"}, "optional": true}, {"name": "search", "type": "mark", "label": {"ja": "見失ったら探す", "en": "Search after losing you"}, "optional": true}]},
+        {"name": "wander", "type": "group", "label": {"ja": "近くを歩き回る", "en": "Wander"}, "optional": true, "fields": [{"name": "radius_metres", "type": "number", "label": {"ja": "歩き回る範囲", "en": "Radius"}, "unit": "m", "min": 1.0, "max": 20.0, "initial": 5.0}, {"name": "least_metres", "type": "number", "label": {"ja": "一度に歩く最短の距離", "en": "Least way"}, "unit": "m", "above": 0.0, "initial": 2.0}, {"name": "way_metres", "type": "number", "label": {"ja": "出現地点からの道のり", "en": "Way from where it comes out"}, "unit": "m", "max": 40.0, "above": 0.0, "initial": 10.0}]},
+        {"name": "states", "type": "raw", "label": {"ja": "状態", "en": "States"}}
+      ]
+    },
+    {
       "name": "monster_spawns",
       "label": {
         "ja": "モンスター",
@@ -646,6 +672,93 @@
       ]
     }
   ],
+  "assets": {
+    "kinds": [
+      {
+        "name": "player_model",
+        "label": {"ja": "プレイヤーのモデル", "en": "Player model"},
+        "holds": "model",
+        "path": "characters/player/models/{file}",
+        "id": "object_fps_pvp.model.character.{name}",
+        "new": false,
+        "pictures": {"path": "characters/player/textures/{file}", "id": "object_fps_pvp.texture.player.{name}"}
+      },
+      {
+        "name": "arms_model",
+        "label": {"ja": "腕のモデル", "en": "Arms model"},
+        "holds": "model",
+        "path": "characters/player/arms/models/{file}",
+        "id": "object_fps_pvp.model.player.{name}",
+        "new": false,
+        "pictures": {"path": "characters/player/arms/textures/{file}", "id": "object_fps_pvp.texture.player.arms.{name}"}
+      },
+      {
+        "name": "viewmodel",
+        "label": {"ja": "手元の武器のモデル", "en": "First-person weapon model"},
+        "holds": "model",
+        "owner": {"ja": "武器", "en": "Weapon"},
+        "path": "weapons/{owner}/viewmodel/models/{file}",
+        "id": "object_fps_pvp.model.{owner}",
+        "new": false,
+        "pictures": {"path": "weapons/{owner}/viewmodel/textures/{file}", "id": "object_fps_pvp.texture.{owner}.{name}"}
+      },
+      {
+        "name": "world_weapon",
+        "label": {"ja": "ほかの人が持つ武器のモデル", "en": "Third-person weapon model"},
+        "holds": "model",
+        "owner": {"ja": "武器", "en": "Weapon"},
+        "path": "weapons/{owner}/world/models/{file}",
+        "id": "object_fps_pvp.model.weapon.{owner}.world",
+        "new": false,
+        "pictures": {"path": "weapons/{owner}/world/textures/{file}", "id": "object_fps_pvp.texture.weapon.{owner}.world.{name}"}
+      },
+      {
+        "name": "body_clip",
+        "label": {"ja": "全身の動き", "en": "Full-body animation"},
+        "holds": "clips",
+        "path": "animations/ual_mannequin/{file}",
+        "id": "object_fps_pvp.model.animation.{name}",
+        "new": false,
+        "moves": ["player_model"]
+      },
+      {
+        "name": "player_clip",
+        "label": {"ja": "全身の動き（プレイヤー用）", "en": "Full-body animation (the player's own)"},
+        "holds": "clips",
+        "path": "characters/player/animations/{file}",
+        "id": "object_fps_pvp.model.player.{name}",
+        "new": false,
+        "moves": ["player_model"]
+      },
+      {
+        "name": "viewmodel_clip",
+        "label": {"ja": "手元の武器の動き", "en": "First-person animation"},
+        "holds": "clips",
+        "owner": {"ja": "武器", "en": "Weapon"},
+        "path": "weapons/{owner}/viewmodel/animations/{file}",
+        "id": "object_fps_pvp.model.animation.{owner}.viewmodel.{name}",
+        "new": false,
+        "moves": ["viewmodel", "arms_model"],
+        "markers": {"path": "weapons/{owner}/viewmodel/viewmodel.anim_events.json", "id": "object_fps_pvp.anim_events.{owner}.viewmodel", "events": [{"event": "magazine_in", "once": true, "label": {"ja": "弾倉が入る", "en": "Magazine goes in"}, "help": {"ja": "リロードの音を、この時刻に合わせます", "en": "The reload's sound is timed to it"}}]},
+        "sounds": {"path": "weapons/{owner}/viewmodel/viewmodel.event_sounds.json", "id": "object_fps_pvp.event_sounds.{owner}.viewmodel", "groups": ["effects"], "events": [{"event": "shoot", "label": {"ja": "撃った時", "en": "When it is fired"}}], "from": {"path": "weapons/{owner}/viewmodel/{owner}_viewmodel.json", "markers": "animation_events_asset_id", "sounds": "event_sounds_asset_id"}}
+      },
+      {
+        "name": "sound",
+        "label": {"ja": "音", "en": "Sound"},
+        "holds": "sound",
+        "path": "audio/{file}",
+        "id": "object_fps_pvp.audio.{name}"
+      },
+      {
+        "name": "music",
+        "label": {"ja": "BGM", "en": "Music"},
+        "help": {"ja": "ゲームではまだ流れません", "en": "The game does not play it yet"},
+        "holds": "sound",
+        "path": "audio/{file}",
+        "id": "object_fps_pvp.bgm.{name}"
+      }
+    ]
+  },
   "sound_groups": {
     "record": "sound_settings",
     "field": "groups"

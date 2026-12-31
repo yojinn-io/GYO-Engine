@@ -1,3 +1,4 @@
+<!-- batch: old-architecture-target-v2 -->
 # 合併前核准：model_viewer（`v8-arch-gyo2-tools-model`）
 
 更新：2026-12-13。**狀態：修訂 7（兩個工具共用的路徑換算收進 Engine IO）已實作、純淨審查修正完（head `84c8ffc58`，L1 綠、Linux 完整重跑 58/59 killed、打包通過），等合併前核准。合併要使用者另外說「合併」。** PR [yojinn-io/GYO-Engine#501](https://github.com/yojinn-io/GYO-Engine/pull/501)（draft，base `gyo2`）。宣告：[tools-port-declaration.zh-Hant.md](tools-port-declaration.zh-Hant.md) 第 5.0 節（工具共同條款，P15）與第 7.7 節（子批宣告修訂 2～7；修訂 4 核准 `v8-arch-gyo2-1212-t3-rev4-approved`，修訂 6 依使用者「工具交互模式選 A」`v8-arch-gyo2-1213-tools-mode-a-499-ea`，修訂 7 依使用者「照建議」`v8-arch-gyo2-1213-tools-path-helpers-engine-io`，都由主會話核對放行）。dev_log：[2026_12_12_gyo2_tools_model_viewer.zh-Hant.md](../../../dev_logs/2026_12_12_gyo2_tools_model_viewer.zh-Hant.md)。

@@ -194,6 +194,16 @@ std::string Project::PathOf(const std::string& contentPath) const {
     return Asset::JoinContentRoot(content, contentPath);
 }
 
+std::optional<std::string> Project::PathOfId(const std::string_view id) const {
+    if (!catalogs) return std::nullopt;
+    for (const Asset::Catalog& catalog : catalogs->catalogs) {
+        for (const Asset::CatalogEntry& entry : catalog.assets) {
+            if (entry.id.Text() == id) return entry.path;
+        }
+    }
+    return std::nullopt;
+}
+
 std::string DescriptionPath(const std::string& folder) {
     return folder + "/editor/description.json";
 }
