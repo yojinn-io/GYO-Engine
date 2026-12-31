@@ -101,7 +101,7 @@ assets/object_fps_pvp/
 | 身上的效果 | `effects/<id>.json`；`effects/effects.json` 依序列出它們 | 檔名和效果的 `id` 相同，小寫 snake_case |
 | 任務 | `quests/<id>/quest.json`；`quests/quests.json` 依序列出它們，順序就是遊戲裡的順序 | 資料夾名和任務的 `id` 相同，小寫 snake_case |
 | 怪物的生成表 | `spawns/spawns.json` 與 `spawns/<name>.json`；掉落見第 3.7 節。編輯器的「データ」→「モンスター」可以新增、改、刪 | `<name>` 和裡面的 `id` 相同，只收 `a`–`z`、`0`–`9`、`_` |
-| animset、anim_events、event_sounds | 被它驅動的對象資料夾 | `<set>.animset.json`、`<set>.anim_events.json`、`<set>.event_sounds.json`（v8-product-event-sounds-migrate） |
+| animset、anim_events、event_sounds | 被它驅動的對象資料夾 | `<set>.animset.json`、`<set>.anim_events.json`（怪物的是 `anim_events.json`）、`<set>.event_sounds.json`（v8-product-event-sounds-migrate） |
 | 3D 模型 | `<對象>/models/`（骨架＋網格，匯出時關「Baked Animation」） | 交付檔名，大小寫不改 |
 | 片段（一個對象用） | `<對象>/animations/`（骨架＋片段、無網格） | 交付檔名；第一人稱是 `<Weapon>_FPS_<Role>.fbx`，`Role` 和 animset 的鍵一致 |
 | 片段（好幾個對象共用） | `animations/<library>/` | 交付檔名；只有這裡的模型可以被別的資料夾引用 |
@@ -125,15 +125,15 @@ assets/object_fps_pvp/
 
 | 資料夾 | type |
 |---|---|
-| `characters/`、`weapons/` | model、texture、text |
+| `characters/`、`weapons/` | model、image、text |
 | `items/` | text |
 | `animations/` | model |
 | `fonts/` | font |
-| `ui/` | text；`ui/textures/` 放 texture |
+| `ui/` | text；`ui/textures/` 放 image |
 | `audio/` | sound、text |
 | `rules/` | text |
 | `maps/` | text、voxel_map、voxel_region、nav_mesh、nav_tile |
-| `textures/` | texture |
+| `textures/` | image |
 
 在 `characters/`、`weapons/`、`ui/` 裡，貼圖一定放在名為 `textures` 的資料夾。
 
@@ -416,13 +416,13 @@ JSON 不能寫註解（嚴格 RFC 8259），所以換算寫在這裡，不寫在
   | type | 副檔名 |
   |---|---|
   | model | `.fbx` |
-  | texture | `.png` |
-  | font | `.ttf` |
+  | image | `.png` |
+  | font | `.ttf`、`.otf` |
   | sound | `.wav` |
   | text | `.json` |
 
   要用新的 type 或副檔名時，在這張表與守衛的對照表各加一行。
-- 換版本時新增 id（例如 `player_v19` → `player_v20`），不沿用舊 id 裝新內容。
+- 在編輯器換檔時 id 與路徑不變（字型例外：路徑跟著新的檔名）；兩個版本要並存時才新增 id（例如 `player_v19` 與 `player_v20`）。內容變了由遊戲的 digest 查得到，不靠 id。
 
 ## 6. 依路徑載入的檔
 
@@ -438,10 +438,8 @@ JSON 不能寫註解（嚴格 RFC 8259），所以換算寫在這裡，不寫在
 
 ## 8. 來源與授權、原始檔
 
-- 每個不是 text 的 catalog 項目（model、texture、font、sound），在 `tests/object_fps_pvp/asset_sources.json` 記一筆：
-  - `source`：來自哪裡（pack 名、交付者、轉換方式）。
-  - `license`：授權。沒有資料時寫 `unrecorded`，不猜。
-  - `record`：這個事實記在哪裡（文件、commit、檔案本身的 metadata）。
+- 用內容編輯器匯入或換掉的素材，記在 `assets/object_fps_pvp/LICENSES/sources.json`：誰做的；別人做的再加授權和網址。編輯器寫，格式見 [game-contract.zh-Hant.md](../../tools/editor/docs/game-contract.zh-Hant.md) 第 2.4 節。
+- 之前的，和不是用編輯器放進來的，記在 `assets/object_fps_pvp/LICENSES/SOURCES.zh-Hant.md`。沒有資料時寫明沒有，不猜。
 - pack 的授權（例如 Universal Animation Library、Universal Base Characters 為 CC0）記錄在[附錄 A](#附錄-a素材包清單與授權記錄)。只在那裡維護，不在兩處維護同一事實。
 - text 項目由作者在 repo 裡寫，來源就是 git 歷史，不用記。
 - 授權只允許放進成品、不允許單獨散布的動作，不進這個 repo，放在私人素材包。模型與貼圖照舊放這裡。用法見 [creating_games.md](../creating_games.md) 的 Private animations；沒帶私人素材包的建置也要能玩。

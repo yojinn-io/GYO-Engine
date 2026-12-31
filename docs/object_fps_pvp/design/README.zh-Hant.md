@@ -1,6 +1,6 @@
 # Object_PvP 的設計稿
 
-遊戲的設計 PDF 放在這裡，檔名標明語言（`.ja`、`.zh-Hant`）。只放定稿，草稿留在 `build/evidence/`：每換一版都會留在 git 歷史裡，repo 會一直變大。換新版時取代舊檔，舊版看 git 歷史。
+遊戲的設計 PDF 放在這裡，檔名標明語言（`.ja`、`.zh-Hant`）。只放定稿，草稿留在 `build/evidence/`：每換一版都會留在 git 歷史裡，repo 會一直變大。換新版時取代舊檔，舊版看 git 歷史。還會常改的設計用 Markdown（例如怪物），改了哪裡看得出來。
 
 | 檔案 | 內容 | 頁數 | 語言 | 日期 |
 |---|---|---|---|---|
@@ -9,6 +9,7 @@
 | [GYO-HUD-v15.zh-Hant.pdf](GYO-HUD-v15.zh-Hant.pdf) | 局內畫面（HUD） | 14 | 正體中文 | 2026-12-28 |
 | [GYO-Merchant-final.zh-Hant.pdf](GYO-Merchant-final.zh-Hant.pdf) | 商人的介面與工具裡的編輯頁 | 25 | 正體中文 | 2026-12-30 |
 | [GYO-Quest-final.zh-Hant.pdf](GYO-Quest-final.zh-Hant.pdf) | 任務頁、白板與工具裡的編輯頁 | 19 | 正體中文 | 2026-12-30 |
+| [monsters.ja.md](monsters.ja.md) | 外面地圖的三種怪物：從平常到離開、攻擊、還沒決定的 | — | 日文 | 2027-01-01 |
 
 ## 讀的時候要知道
 

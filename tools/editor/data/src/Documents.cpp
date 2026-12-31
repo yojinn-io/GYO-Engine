@@ -51,6 +51,14 @@ Documents Documents::Open(std::shared_ptr<const Project> project, Workspace work
     return opened;
 }
 
+void Documents::Follow(const Project& again) {
+    Project now = *project_; // its description stays: the documents are of its kinds
+    now.catalogs = again.catalogs;
+    now.lists = again.lists;
+    project_ = std::make_shared<const Project>(std::move(now));
+    ReadDisk();
+}
+
 void Documents::ReadDisk() {
     disk_ = Records::Read(project_);
     catalogs_ = CatalogsOf(*project_);
@@ -65,7 +73,8 @@ void Documents::Derive() {
 
 void Documents::TakeUp(SaveRequest draft) {
     const std::string path = draft.contentPath;
-    if (disk_.IsScene(path)) return;
+    // Another workspace's: they are no records, so nothing here says whether they are wanted.
+    if (disk_.IsScene(path) || project_->description.IsAssetFile(path)) return;
     const RecordKind* const index = IndexOf(path);
     auto content = FileContent::Read(draft.document.text, path);
     const auto there = VersionOfFile(project_->PathOf(path));

@@ -1,3 +1,4 @@
+<!-- batch: old-architecture-target-v2 -->
 # 事前宣告：loader 宣告引用（`v8-arch-gyo2-asset-loader-deps`）
 
 任務卡「loader 宣告引用」，2026-12-16（GYO2 重建主會話 `local_cb825af5` 開；使用者 12-16「開計劃中的卡」）。作者 Opus 5.5／high。修訂 0：初稿。修訂 1（2026-12-16，動工後）：設計審查與純淨 Code Review 之後，第 10 節加待開卡 #2、RC-LD2 改寫、加 RC-LD3（結果在合併前核准頁）。

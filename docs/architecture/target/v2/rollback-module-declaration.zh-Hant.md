@@ -1,3 +1,4 @@
+<!-- batch: old-architecture-target-v2 -->
 # 回滾 Module：事前宣告（修訂 6）
 
 > 性質：事前宣告（AGENTS §3 的 Architecture Delta；§2 的基盤 Architecture）。**使用者核准之前不實作、不改任何條文與守衛。**

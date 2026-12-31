@@ -1,3 +1,4 @@
+<!-- batch: old-checkup-documentation -->
 # 文件健檢（2026-10-21）
 
 基準：master `5ee499a`（PR #82 合併後）。上一份報告的基準是 `0f0bc91`；之後合併了 PR #75～#82，共 99 份 md 有變更。

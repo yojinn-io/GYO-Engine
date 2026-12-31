@@ -1,3 +1,4 @@
+<!-- batch: old-architecture-target-v2 -->
 # 事前宣告：滑鼠靈敏度（`v8-arch-gyo2-mouse-sensitivity`）
 
 更新：2026-12-16。Owner：GYO2 主會話開的任務卡。**狀態：等動工前核准（上段，第 0 節；主會話 2026-12-16 同意上段判斷，交使用者核准）**。

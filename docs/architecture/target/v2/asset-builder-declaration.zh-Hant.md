@@ -1,3 +1,4 @@
+<!-- batch: old-architecture-target-v2 -->
 # 事前宣告：AssetBuilder（`v8-arch-gyo2-asset-builder`）
 
 「任務卡」AssetBuilder，2026-12-12。作者 Opus 5.5／high。只寫宣告；**動工前核准**由使用者在主會話說，核准前不寫程式。

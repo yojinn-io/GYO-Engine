@@ -1,3 +1,4 @@
+<!-- batch: old-object_fps_pvp -->
 # PvP 日誌 Data Contract v1
 
 更新：2026-10-20（v7.1 `log-contract`，D142）；2026-10-29 加 Match quality window failed。Owner：`object_fps_pvp`。**狀態：生效。**

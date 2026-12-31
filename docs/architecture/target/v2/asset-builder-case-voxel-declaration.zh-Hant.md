@@ -1,3 +1,4 @@
+<!-- batch: old-architecture-target-v2 -->
 # 子宣告：AB-case-voxel（`v8-arch-gyo2-asset-builder`）
 
 總宣告：[asset-builder-declaration.zh-Hant.md](asset-builder-declaration.zh-Hant.md)。這一份只寫工具交互模式 A 底下屬於 AssetBuilder 的四件事，排在 AB-items 之前。

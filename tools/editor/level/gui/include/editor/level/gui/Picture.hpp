@@ -1,6 +1,7 @@
 #pragma once
 
-#include "engine/camera/Camera.hpp"
+#include "editor/foundation/gui/CameraPicture.hpp"
+
 #include "engine/image/ImageData.hpp"
 #include "engine/kernel/Kernel.hpp"
 #include "engine/model/ModelData.hpp"
@@ -13,7 +14,6 @@
 #include <cstdint>
 #include <map>
 #include <memory>
-#include <optional>
 #include <set>
 #include <string_view>
 
@@ -37,14 +37,9 @@ struct Piece final {
 };
 
 // The World's Resource.
-class Picture final {
+class Picture final : public editor::gui::CameraPicture {
 public:
     static constexpr bool kInSummary = false;
-
-    struct Eye final {
-        GYO::Engine::Camera::TargetSize size;
-        GYO::Engine::Transform::Transform at;
-    };
 
     // In the place of the piece with that key.
     void Show(PieceKey key, Piece piece);
@@ -53,22 +48,12 @@ public:
     void Clear();
     [[nodiscard]] std::size_t Count() const noexcept { return pieces_.size(); }
 
-    // None: nothing is drawn this frame.
-    std::optional<Eye> eye;
-    // What was drawn into, from the second frame with an eye on.
-    [[nodiscard]] const std::optional<GYO::Engine::Camera::CameraTarget>& Target() const noexcept { return target_; }
-
 private:
     friend struct PictureSystems;
 
     std::map<PieceKey, Piece> pieces_;
     std::set<PieceKey> changed_;
     std::map<PieceKey, GYO::Kernel::EntityId> entities_;
-    std::optional<GYO::Kernel::EntityId> camera_;
-    std::optional<GYO::Engine::Camera::CameraTarget> target_;
-    // The one before, which the window of the frame that changed it still shows.
-    std::optional<GYO::Engine::Camera::CameraTarget> oldTarget_;
-    GYO::Engine::Math::Vec2i targetSize_{};
 };
 
 // The System the picture's own run after, by its name: the window's, which changes the picture.
