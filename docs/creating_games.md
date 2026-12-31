@@ -123,7 +123,7 @@ Without `--processors` it converts nothing, so an entry that needs a processor i
 
 Some animations may be in a build but not in this repository as files of their own. They stay in a folder outside it, with
 a content root for each game: `<folder>/my_game/content.json`, a catalog of the same name as one of the game's, and the
-files. To play with them:
+files. To play with them (left out, `GYO_PRIVATE_ASSETS` is `build/private-assets` of the checkout):
 
 ```sh
 cmake --preset private -DGYO_PRIVATE_ASSETS=/absolute/path/of/the/folder

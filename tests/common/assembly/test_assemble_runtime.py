@@ -130,6 +130,9 @@ class AssemblyTests(unittest.TestCase):
         walk, idle = self.clip("walk"), self.clip("idle")
         first = code(self.pack(walk, idle))
         self.assertEqual(code(self.pack(idle, walk)), first)
+        elsewhere = self.root / "elsewhere"
+        self.pack(walk, idle).rename(elsewhere)
+        self.assertEqual(code(elsewhere), first)
         self.assertNotEqual(code(self.pack(walk)), first)
         self.assertNotEqual(code(self.pack(walk, {**idle, "settings": {**idle["settings"], "scale": 2}})), first)
         changed = self.pack(walk, idle)
@@ -143,32 +146,43 @@ class AssemblyTests(unittest.TestCase):
         before = self.deployed()
         clip = self.clip
         cases = {
-            "a picture": (self.pack, [clip(type="texture")], {}, "clips/idle.fbx"),
-            "with its meshes": (self.pack, [clip(settings={"textures": False})], {}, "clips/idle.fbx"),
-            "with its textures": (self.pack, [clip(settings={"meshes": False, "textures": True})], {}, "clips/idle.fbx"),
-            "a public id": (self.pack, [clip(id="fixture")], {}, "fixture"),
-            "a public path": (self.pack, [clip(path="data.txt")], {}, "data.txt"),
-            "a public path in another case": (self.pack, [clip(path="Data.txt")], {}, "Data.txt"),
-            "a public folder in another case": (self.pack, [clip(path="Characters/idle.fbx")], {}, "Characters/idle.fbx"),
-            "a file where a folder is": (self.pack, [clip(path="characters")], {}, "characters"),
-            "a folder where a file is": (self.pack, [clip(path="data.txt/idle.fbx")], {}, "data.txt/idle.fbx"),
-            "one path twice": (self.pack, [clip(), clip(id="clip.other")], {}, "clips/idle.fbx"),
-            "a catalog's path": (self.pack, [clip(path="Asset_catalog.json")], {}, "Asset_catalog.json"),
-            "the descriptor's path": (self.pack, [clip(path="Content.json")], {}, "Content.json"),
-            "the marker's path": (self.pack, [clip(path="private_assets.json")], {}, "private_assets.json"),
-            "an absent file": (self.pack, [clip()], {"files": []}, "clips/idle.fbx"),
-            "a catalog the public content has not": (self.pack, [clip()], {"catalogs": ("clips.json",)}, "clips.json"),
+            "a picture": ([clip(type="texture")], {}, "clips/idle.fbx"),
+            "with its meshes": ([clip(settings={"textures": False})], {}, "clips/idle.fbx"),
+            "with its textures": ([clip(settings={"meshes": False, "textures": True})], {}, "clips/idle.fbx"),
+            "a public id": ([clip(id="fixture")], {}, "fixture"),
+            "a public path": ([clip(path="data.txt")], {}, "data.txt"),
+            "a public path in another case": ([clip(path="Data.txt")], {}, "Data.txt"),
+            "a public folder in another case": ([clip(path="Characters/idle.fbx")], {}, "Characters/idle.fbx"),
+            "a file where a folder is": ([clip(path="characters")], {}, "characters"),
+            "a folder where a file is": ([clip(path="data.txt/idle.fbx")], {}, "data.txt/idle.fbx"),
+            "one path twice": ([clip(), clip(id="clip.other")], {}, "clips/idle.fbx"),
+            "a catalog's path": ([clip(path="Asset_catalog.json")], {}, "Asset_catalog.json"),
+            "the descriptor's path": ([clip(path="Content.json")], {}, "Content.json"),
+            "the marker's path": ([clip(path="private_assets.json")], {}, "private_assets.json"),
+            "nothing": ([], {}, "pack"),
+            "an absent file": ([clip()], {"files": []}, "clips/idle.fbx"),
+            "a catalog the public content has not": ([clip()], {"catalogs": ("clips.json",)}, "clips.json"),
         }
-        for what, (pack, entries, options, named) in cases.items():
+        for what, (entries, options, named) in cases.items():
             with self.subTest(what), self.assertRaisesRegex(ValueError, re.escape(named)):
-                self.deployed(pack(*entries, **options))
+                self.deployed(self.pack(*entries, **options))
         self.assertEqual(self.deployed(), before)
 
     def test_the_marker_of_private_animations_is_no_public_file(self):
-        self.catalog["assets"][0]["path"] = "Private_assets.json"
-        (self.assets / "Private_assets.json").write_text("{}")
-        with self.assertRaisesRegex(ValueError, "private_assets.json"):
-            self.run_assembly()
+        for path in ("private_assets.json/data.txt", "Private_assets.json"):
+            self.catalog["assets"][0]["path"] = path
+            (self.assets / path).parent.mkdir(exist_ok=True)
+            (self.assets / path).write_text("{}")
+            with self.subTest(path), self.assertRaisesRegex(ValueError, "private_assets.json is"):
+                self.run_assembly()
+            shutil.rmtree(self.assets / "private_assets.json", ignore_errors=True)
+
+    def test_a_file_whose_name_changes_only_its_case_is_deployed_by_its_new_name(self):
+        for names in (["clips/walk.fbx", "clips/Walk.fbx"], ["clips/Walk.fbx", "Clips/Walk.fbx"]):
+            for path in names:
+                files = self.deployed(self.pack(self.clip(path=path)))
+                with self.subTest(names=names, path=path):
+                    self.assertEqual(set(files), {"content.json", "asset_catalog.json", "data.txt", "private_assets.json", path})
 
 
 if __name__ == "__main__":

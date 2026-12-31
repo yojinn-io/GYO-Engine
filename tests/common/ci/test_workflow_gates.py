@@ -529,6 +529,13 @@ xvfb-run() {
             with self.subTest(preset=name):
                 values = cache(name)
                 self.assertEqual((values["BUILD_TESTING"], values["GYO_ENABLE_PACKAGING"]), expected)
+        # Only what is played on the author's machine has the private animations, in an output no other build writes to.
+        self.assertEqual([name for name in presets if "GYO_PRIVATE_ASSETS" in cache(name)], ["private"])
+        self.assertEqual([name for name in presets if "GYO_OUTPUT_ROOT" in cache(name)], ["private"])
+        for folder in (".github", "build/ci"):
+            for path in (ROOT / folder).rglob("*"):
+                if path.suffix in (".yml", ".yaml", ".py", ".sh", ".ps1", ".cmake", ".json"):
+                    self.assertNotIn("GYO_PRIVATE_ASSETS", path.read_text(encoding="utf-8"), path)
         # File watching (render-pipeline declaration 20, Q-B3-2): built for development (dev and what inherits it),
         # not in the core preset, which L1's OFF build uses.
         for name, expected in (("dev", "ON"), ("test", "ON"), ("ci-windows", "ON"), ("ci-linux", "ON"),
