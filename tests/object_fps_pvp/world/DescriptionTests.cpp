@@ -793,13 +793,13 @@ TEST_CASE("world: description: every shipped model, clip and sound is of one kin
     CHECK(named == 4);
 }
 
-TEST_CASE("world: description: sounds and music can be added, a weapon's files not, and every kind of clips moves a model") {
+TEST_CASE("world: description: sounds, music and props can be added, a weapon's files not, and every kind of clips moves a model") {
     std::set<std::string> added, moving;
     for (const Json::ObjectView& kind : Objects(The(Object(The(Object(Description().Root()), "assets")), "kinds"))) {
         if (const auto isNew = kind.Find("new"); !isNew || isNew->AsBool().value()) added.insert(Text(kind, "name"));
         if (const auto moves = kind.Find("moves"); moves && Written(*moves) != "[]") moving.insert(Text(kind, "name"));
     }
-    CHECK(added == std::set<std::string>{"sound", "music"});
+    CHECK(added == std::set<std::string>{"sound", "music", "prop"});
     CHECK(moving == std::set<std::string>{"body_clip", "player_clip", "viewmodel_clip"});
 }
 
