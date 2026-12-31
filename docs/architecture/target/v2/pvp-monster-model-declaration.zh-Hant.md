@@ -745,7 +745,7 @@ Match 的新 System `GazeMonsters`，排在 `WalkMonsters` 之後，每一步算
 | Boss、怪物行為 1a／1b（都已合併） | `MonsterView.*`、`MonsterParts.*`、`RemoteView.*`、`Monsters.cpp`、`ContentHash.cpp` | 從 master 開就有。步伐寫在 `WalkMonsters`，用 `speed_scale` 之後實際走過的距離 |
 | 巡邏的遊戲端、攻擊-0、攻擊-1 | `MonsterMind.*`（3b 加 `watched`、`lastKnownEyes`、`GazeMonsters`） | 對過。它們先；3b 等巡邏合併後從 master 開。攻擊-1 每步轉身的 system 之後，才排 `GazeMonsters` |
 | 真實大小（槍、節點、檔案、工具） | `CharacterRig.*`、讀檔方向 | 它們先。模型在那之前會背對 |
-| 玩家換成新動作 | `CharacterRig.*`、`ContentHash.cpp`、一圈長度的算法 | 它最後的 `-clips` 另外等 0a。它的 3（`-hands`）、4（`-gait`）和這裡的 1 都改 `CharacterRig.*`，**不同時開**，**這裡的 1 先，它的接在後面**（主會話 2026-12-31）；0b 也改這個檔，和它們錯開。一圈長度的算法所以由這裡寫，它直接用 |
+| 玩家換成新動作 | `CharacterRig.*`、`ContentHash.cpp`、一圈長度的算法 | 它最後的 `-clips` 另外等 0a。它的 3（`-hands`）、4（`-gait`）和這裡的 1 都改 `CharacterRig.*`，**不同時開**，**這裡的 1 先，它的接在後面**（主會話 2026-12-31）；0b 也改這個檔，和它們錯開。一圈長度的算法所以由這裡寫，它直接用。**對照檔的 `direction`**：它的 PR 4 之後，每一份動作對照（`animation_profile.json`）都要宣告 `direction`，不然載入失敗。這裡的怪物不讀對照檔（動作寫在 `monster_models/`，不經過 `CharacterRig`），`run` 也沒有加，所以不用補；查過 2027-01-01 的出貨資料，只有玩家有對照。以後若有怪物改用對照檔，兩邊誰後合併誰補 |
 | 攻擊-1（法球） | `MonsterView.cpp`、`MomentTold`、說明檔 | 哪個先都可以；第 3.7 節最後一條由它做 |
 | 攻擊-0（兩個行動檔） | 不改同一個檔，但 5、6 要用 | 它先 |
 | 攻擊-2（撲） | 巨口的角色檔 | 這裡的 5 先 |
