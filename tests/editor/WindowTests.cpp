@@ -6490,6 +6490,24 @@ TEST_CASE("a file that is there and not registered is a problem that leads to it
     CHECK(on.Assets().Wrong().size() == count - 1);
 }
 
+TEST_CASE("the bar has room in a window of 1280 for all workspaces, the data's arrows and a draft") {
+    const auto root = MakeTownWithAssets("window-bar-room");
+    User user(root, ProjectFolder(root));
+    user.Settle();
+    user.Map().Choose({804});
+    user.Tap(KeyCode::Delete);
+    user.Command(KeyCode::S); // the game is not built
+    user.Until([&] { return !user.Window().Saving(); });
+    user.Window().Show(app::EditorWindow::Part::Data);
+    user.World().ResourceMut<C::CameraTargetSizes>()->Set(C::kMainTarget, C::TargetSize{{1280, 900}, 1.0F});
+    for (const Language language : {Language::Japanese, Language::English}) {
+        user.Window().Speak(language);
+        user.Settle();
+        REQUIRE(user.Map().Document().WhereKept() == KeptIn::Draft);
+        CHECK(PartOf({"bar"}).ScrollMax.x == 0);
+    }
+}
+
 TEST_CASE("in both languages what is said of assets has its room") {
     const auto root = MakeTownWithAssets("window-assets-room");
     OnAsset on(root, "example.model.bow");

@@ -36,7 +36,7 @@ namespace color = editor::gui::color;
 
 constexpr float kBarHeight = 54; // of one line
 constexpr float kHintsHeight = 40; // of one line of them
-constexpr float kStateApart = 24; // what the bar has at its right
+constexpr float kStateApart = 14; // what the bar has at its right
 constexpr float kProblemsHeight = 180;
 constexpr float kListWidth = 310;
 constexpr float kPropertiesWidth = 350;
