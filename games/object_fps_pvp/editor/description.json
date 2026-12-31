@@ -463,8 +463,8 @@
     {
       "name": "monster_models",
       "label": {
-        "ja": "モンスターのモデル",
-        "en": "Monster models"
+        "ja": "モンスターの見た目",
+        "en": "Monster looks"
       },
       "files": {
         "index": "monster_models/monster_models.json",

@@ -53,7 +53,7 @@ const Table<File>& FileFields() {
 } // namespace
 
 data::ContentList MonsterModelList() {
-    return {"monster_models", {"モンスターのモデル", "Monster models"}, data::ListedFiles{"monster_models/monster_models.json", "monster_models"}};
+    return {"monster_models", {"モンスターの見た目", "Monster looks"}, data::ListedFiles{"monster_models/monster_models.json", "monster_models"}};
 }
 
 data::RecordNote MonsterModelRecord() {
