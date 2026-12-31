@@ -4,6 +4,7 @@
 
 #include "engine/asset/ContentPath.hpp"
 #include "engine/asset/LoadContext.hpp"
+#include "engine/audio/AudioFormat.hpp"
 #include "engine/audio/WavLoader.hpp"
 #include "engine/base/Error.hpp"
 #include "engine/image/PngLoader.hpp"
@@ -12,6 +13,7 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <cstdlib>
 #include <set>
 #include <span>
 #include <utility>
@@ -61,6 +63,16 @@ Result<std::shared_ptr<const Image::ImageData>> ReadPicture(const std::string_vi
 }
 
 Result<Audio::Clip> ReadSound(const std::string_view bytes) { return Load<Audio::WavLoader>(bytes); }
+
+double LoudestOf(const Audio::Clip& clip) {
+    const auto view = clip.View();
+    const auto samples = view.samples;
+    std::size_t loudest = 0;
+    for (std::size_t at = 1; at < samples.size(); ++at) {
+        if (std::abs(static_cast<int>(samples[at])) > std::abs(static_cast<int>(samples[loudest]))) loudest = at;
+    }
+    return samples.empty() ? 0 : static_cast<double>(loudest * view.frames / samples.size()) / Audio::kSampleRate;
+}
 
 std::vector<WavePart> WaveOf(const Audio::Clip& clip, const std::size_t parts) {
     const auto samples = clip.View().samples;

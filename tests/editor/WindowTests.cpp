@@ -263,6 +263,7 @@ public:
                 return;
             }
         }
+        if (isAt(around.GetCenter().x - place.Min.x, around.GetCenter().y - place.Min.y)) return; // one between two of them
         FAIL("there is no " << widget.back());
     }
     // Whether it is the second of a double click is said here: how long ago the last one was is up to how fast this machine is.
@@ -6356,11 +6357,12 @@ TEST_CASE("a file that is there and not registered is a problem that leads to it
 TEST_CASE("a clip plays on the model of its set with its markers and its sounds, the shot's with the clip that is fired with") {
     const auto root = MakeTownWithClips("window-clip");
     OnAsset on(root, "example.clip.bow.load", true);
-    for (const char* const word : {"0.00 秒", "長さ 2.00 秒", "この動きの音 1 つ", "入る", "of_the_file", "このゲームでは使っていません"}) CHECK_MESSAGE(Says(word), word);
+    for (const char* const word : {"0.00 秒", "長さ 2.00 秒", "この動きの音 1 つ", "入る", "このゲームでは使っていません"}) CHECK_MESSAGE(Says(word), std::string(word));
     CHECK_FALSE(Says("撃った時"));
-    CHECK(piecesDrawn == 1);
+    CHECK(on.Assets().Time().Strips().back().moment.event == "of_the_file");
+    CHECK(PicturesShown() == std::vector<char>{'a'});
     on.Press({"view", "###asset.bones_alone"});
-    CHECK(piecesDrawn == 0);
+    CHECK(PicturesShown().empty());
     on.Press({"view", "###asset.model_alone"});
     // A frame on is a sixtieth of a second.
     for (int time = 0; time < 3; ++time) on.user.Tap(KeyCode::Period);
@@ -6370,13 +6372,13 @@ TEST_CASE("a clip plays on the model of its set with its markers and its sounds,
     on.user.Settle();
     CHECK(Says("0.03 秒"));
 
-    CHECK(on.user.Hear() == 0);
+    // Half as loud, in a group that is half as loud.
+    const auto until = [&](const double seconds) { on.user.Until([&] { return on.Assets().Time().Seconds() > seconds; }); };
     on.user.Tap(KeyCode::Space);
-    int heard = 0;
-    on.user.Until([&] { return (heard = on.user.Hear()) != 0; });
-    CHECK(heard == kLoud / 2);
-    const double at = on.Assets().Time().Seconds();
-    CHECK_MESSAGE((at > 0.85 && at < 1.3), at);
+    until(0.6);
+    CHECK(on.user.Hear() == 0);
+    until(1.1);
+    CHECK(on.user.Hear() == kLoud / 4);
     on.user.Tap(KeyCode::Space);
     CHECK_FALSE(on.Assets().Time().IsPlaying());
 
@@ -6385,11 +6387,144 @@ TEST_CASE("a clip plays on the model of its set with its markers and its sounds,
     CHECK_FALSE(Says("入る"));
     CHECK_FALSE(Says("このゲームでは使っていません"));
     on.user.Tap(KeyCode::Space);
-    on.user.Until([&] { return on.user.Hear() == kLoud; });
+    until(0.1);
+    CHECK(on.user.Hear() == kLoud / 2);
     // What is not looked at is not heard, nor goes on.
     on.user.Window().Show(app::EditorWindow::Part::Maps);
     on.user.Settle();
     CHECK_FALSE(on.Assets().Time().IsPlaying());
+}
+
+TEST_CASE("a sound is put where the time is, moved, made louder, put on the shot and taken out; a step each, and saved with the rest") {
+    const auto root = MakeTownWithClips("window-sounding");
+    BuildGameWithData(root);
+    // The game says that it does not read what it reads only when it plays.
+    const fs::path given = WaitOf(root).parent_path() / "given_answer.json";
+    std::string answer = ReadFile(given);
+    WriteFile(given, answer.insert(answer.find("\"checked\""), R"("unlisted": ["weapons/bow/held/bow_held.json", "weapons/bow/held/events.json", "weapons/bow/held/sounds.json"], )"));
+    OnAsset on(root, "example.clip.bow.load", true);
+    const std::string before = on.At(kHeldFolder + "/sounds.json");
+    const auto strips = [&]() -> const std::vector<assets::gui::Strip>& { return on.Assets().Time().Strips(); };
+    const auto save = [&] {
+        on.user.Command(KeyCode::S);
+        on.user.Until([&] { return !on.user.Window().Saving(); });
+        on.user.Settle();
+    };
+    const auto choose = [&](const std::string& what) {
+        PressAsked(on.user, what);
+        on.user.Settle();
+    };
+    REQUIRE(strips().size() == 2);
+    for (int time = 0; time < 30; ++time) on.user.Tap(KeyCode::Period);
+    on.user.Tap(KeyCode::S);
+    choose("###example.audio.click");
+    REQUIRE(strips().size() == 3);
+    CHECK(strips()[0].moment.seconds == doctest::Approx(0.5));
+    CHECK(strips()[0].moment.known == nullptr);
+    REQUIRE(on.Assets().Time().Chosen() == &strips()[0]);
+    CHECK(on.Assets().Time().IsPlaying()); // it is tried at once
+    on.user.Until([&] { return on.Assets().Time().Seconds() > 0.55; });
+    CHECK(on.user.Hear() == kLoud / 2);
+    on.user.Until([&] { return !on.Assets().Time().IsPlaying(); });
+    CHECK(on.Assets().Time().Seconds() == doctest::Approx(0.5));
+    CHECK(Says("0.50 秒 に付けた音"));
+    CHECK(Says("この動きの音 2 つ"));
+
+    // Each pull is one step.
+    on.user.MoveOver({"properties", "###volume"});
+    on.user.Press(MouseButton::Left);
+    for (int time = 0; time < 5; ++time) on.user.MoveBy(10);
+    on.user.Release(MouseButton::Left);
+    on.user.Settle();
+    const double louder = strips()[0].moment.sound->gain;
+    CHECK(louder > 1);
+    on.user.MoveOver({"timeline", "strip0", "sound"});
+    on.user.Press(MouseButton::Left);
+    for (int time = 0; time < 5; ++time) on.user.MoveBy(10);
+    const double moved = strips()[0].moment.seconds;
+    CHECK(moved > 0.5);
+    on.user.Release(MouseButton::Left);
+    on.user.Settle();
+    CHECK(strips()[0].moment.seconds == moved);
+    on.user.Command(KeyCode::Z);
+    on.user.Settle();
+    CHECK(strips()[0].moment.seconds == doctest::Approx(0.5));
+    CHECK(strips()[0].moment.sound->gain == louder);
+    on.Assets().Redo();
+    CHECK(strips()[0].moment.seconds == moved);
+    CHECK(strips()[1].moment.sound->gain == 0.5); // the other place of the same sound
+    CHECK(on.At(kHeldFolder + "/sounds.json") == before);
+    CHECK(on.Assets().WhereKept() == KeptIn::Nowhere);
+    CHECK(on.user.World().ResourceMut<GYO::Plugins::ImguiToolWindow::CloseGuard>()->Unsaved());
+    save();
+    CHECK_FALSE(on.user.World().ResourceMut<GYO::Plugins::ImguiToolWindow::CloseGuard>()->Unsaved());
+    CHECK(on.Assets().WhereKept() == KeptIn::File);
+    CHECK(on.At(kHeldFolder + "/events.json").find("\"click\"") != std::string::npos);
+    CHECK(on.At(kHeldFolder + "/sounds.json").find("\"click\"") != std::string::npos);
+
+    // The shot's: it has no place on the clip to be moved to.
+    on.Go("example.clip.bow.fire");
+    REQUIRE(strips().size() == 1);
+    on.user.MoveOver({"timeline", "strip0", "sound"});
+    on.user.Click();
+    on.user.Settle();
+    REQUIRE(on.Assets().Time().Chosen() != nullptr);
+    on.user.Tap(KeyCode::Delete);
+    on.user.Settle();
+    CHECK_FALSE(strips()[0].moment.sound);
+    CHECK(Says("「撃った時」に音は付いていません"));
+    on.user.MoveOver({"timeline", "strip0", "###sound"});
+    on.user.Click();
+    on.user.Settle();
+    on.Press({"properties", "###choose_sound"});
+    choose("###example.audio.click");
+    REQUIRE(strips()[0].moment.sound);
+    CHECK(strips()[0].moment.event == "fire");
+
+    // A marker: one that is there once only is not to be had again.
+    on.Go("example.clip.bow.load");
+    on.user.Tap(KeyCode::M);
+    choose("###load");
+    CHECK(strips().size() == 3);
+    on.user.Tap(KeyCode::Escape);
+    on.user.Settle();
+    // Its marker takes its sound along, and is gone alone once the sound is.
+    const auto load = [&] { return std::ranges::find(strips(), "load", [](const auto& strip) { return strip.moment.event; }); };
+    const auto pull = [&](const char* const which) {
+        on.user.MoveOver({"timeline", "strip" + std::to_string(load() - strips().begin()), which});
+        on.user.Press(MouseButton::Left);
+        for (int time = 0; time < 5; ++time) on.user.MoveBy(-10);
+        on.user.Release(MouseButton::Left);
+        on.user.Settle();
+    };
+    pull("marker");
+    const double earlier = load()->moment.seconds;
+    CHECK(earlier < 1);
+    CHECK(load()->moment.sound->sync == 0);
+    pull("sound");
+    CHECK(load()->moment.seconds == earlier);
+    CHECK(load()->moment.sound->sync > 0);
+    for (const std::size_t left : {3U, 2U}) {
+        on.user.MoveOver({"timeline", "strip" + std::to_string(load() - strips().begin()), "marker"});
+        on.user.Click();
+        on.user.Tap(KeyCode::Delete);
+        on.user.Settle();
+        CHECK(strips().size() == left);
+    }
+}
+
+TEST_CASE("a sound from outside comes in and is put on the clip that is looked at") {
+    const auto root = MakeTownWithClips("window-sounding-import");
+    OnAsset on(root, "example.clip.bow.load", true);
+    on.Press({"timeline", "###add_sound"});
+    PressAsked(on.user, "###import");
+    on.user.Settle();
+    on.Choose("rack.wav", WavOf(kLoud));
+    on.user.Enter({"properties", "###asset.maker_name"}, "Mika");
+    on.Press({"list", "###import_now"});
+    CHECK(on.Assets().Place() == "example.clip.bow.load");
+    REQUIRE(on.Assets().Time().Strips().size() == 3);
+    CHECK(on.Assets().Time().Strips()[0].moment.sound->id == "example.audio.rack");
 }
 
 TEST_CASE("in both languages what is said of assets has its room") {
@@ -6407,8 +6542,12 @@ TEST_CASE("in both languages what is said of assets has its room") {
         for (const std::string id : {"example.model.bow", "example.clip.bow.load", "example.picture.bow.sheet", "example.audio.click"}) {
             CAPTURE(id);
             on.Go(id);
+            CHECK(PartOf({"editor"}).ScrollMax.y == 0); // the hints are whole
             if (id == "example.clip.bow.load") {
                 for (const std::string part : {"list", "timeline", "properties"}) fits(part);
+                on.Press({"properties", "###strip0"});
+                CHECK(FindPart("properties") != nullptr);
+                for (const std::string part : {"timeline", "properties"}) fits(part);
                 continue;
             }
             for (const std::string part : {"editor", "bar", "list", "names", "view", "properties"}) fits(part);

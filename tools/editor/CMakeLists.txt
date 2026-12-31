@@ -67,7 +67,7 @@ gyo_embed_text(gyo_editor_data FILE data/words.json NAMESPACE editor::detail
     FUNCTION DataWordsText HEADER DataWordsText.hpp)
 
 # The raw material: sounds, models and their pictures, by the kinds its description says.
-add_library(gyo_editor_assets STATIC assets/src/Assets.cpp assets/src/Checks.cpp assets/src/Credits.cpp assets/src/Motion.cpp assets/src/Operations.cpp assets/src/Shown.cpp)
+add_library(gyo_editor_assets STATIC assets/src/Assets.cpp assets/src/Checks.cpp assets/src/Credits.cpp assets/src/Motion.cpp assets/src/Operations.cpp assets/src/Shown.cpp assets/src/Soundings.cpp)
 target_include_directories(gyo_editor_assets
     PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/assets/include"
     PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/assets/src")

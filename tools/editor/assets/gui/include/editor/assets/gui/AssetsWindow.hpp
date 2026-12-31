@@ -1,6 +1,7 @@
 #pragma once
 
 #include "editor/assets/Assets.hpp"
+#include "editor/assets/Soundings.hpp"
 #include "editor/assets/gui/Preview.hpp"
 #include "editor/assets/gui/Timeline.hpp"
 #include "editor/foundation/gui/Look.hpp"
@@ -71,11 +72,22 @@ public:
     // The one that is looked at, for GoTo; empty: none.
     [[nodiscard]] const std::string& Place() const noexcept { return shown_; }
 
-    void Undo() { Step(&Assets::Undo); }
-    void Redo() { Step(&Assets::Redo); }
+    // While a clip with sounds is looked at, of what sounds at its set's clips; else of the assets.
+    void Undo();
+    void Redo();
     // Not while one is asked about another file.
-    [[nodiscard]] bool CanUndo() const noexcept { return !replacing_ && !importing_ && assets_.CanUndo(); }
-    [[nodiscard]] bool CanRedo() const noexcept { return !replacing_ && !importing_ && assets_.CanRedo(); }
+    [[nodiscard]] bool CanUndo() const { return !replacing_ && !importing_ && (place_ ? soundings_.CanUndo(place_->files.from) : assets_.CanUndo()); }
+    [[nodiscard]] bool CanRedo() const { return !replacing_ && !importing_ && (place_ ? soundings_.CanRedo(place_->files.from) : assets_.CanRedo()); }
+
+    // What sounds at the clips is saved with everything else.
+    [[nodiscard]] Savable& SaveBegins() {
+        timeline_.LetGo();
+        return soundings_;
+    }
+    [[nodiscard]] Savable& Part() { return soundings_; }
+    void Saved();
+    [[nodiscard]] KeptIn WhereKept() const { return soundings_.WhereKept(); }
+    [[nodiscard]] std::vector<Candidate> Changed() const { return soundings_.Changed(); }
 
     [[nodiscard]] const Problems& Wrong() const noexcept { return problems_; }
     [[nodiscard]] const Timeline& Time() const noexcept { return timeline_; }
@@ -112,7 +124,7 @@ private:
         Maker maker;
     };
 
-    AssetsWindow(Assets assets, std::shared_ptr<const Project> project, Elsewhere elsewhere, std::string author);
+    AssetsWindow(Assets assets, std::shared_ptr<const Project> project, const Workspace& workspace, Elsewhere elsewhere, std::string author);
 
     // What a clip can be played on, of one of the kinds it moves.
     struct On final {
@@ -128,9 +140,27 @@ private:
     void HearMoments();
     [[nodiscard]] const GYO::Engine::Model::AnimationClip& Clip() const { return preview_.Now().clips->clips[preview_.Now().clip]; }
     void DrawClip(const editor::gui::Speech& speech);
+    // Changes the texts from: of the moment they are of.
+    void Edit(SoundingTexts from, const std::function<void(SoundingEdit&)>& change);
+    void Pulled(const Timeline::Pull& pull);
+    // A sound at the moment that is chosen, or where the time is.
+    void Attach(const std::string& sound);
+    void PlayChosen();
+    void TakeOut();
+    void DrawChosen(const editor::gui::Speech& speech, const Strip& strip);
+    // The sounds there are and one from outside, in a popup of that name; the one that was clicked.
+    [[nodiscard]] std::string DrawSounds(const editor::gui::Speech& speech, const char* popup);
+    void DrawMarkerChoice(const editor::gui::Speech& speech);
+    void UseClipKeys();
+    void DrawClipSounds(const editor::gui::Speech& speech);
+    // Another clip of the set is of that moment too.
+    [[nodiscard]] bool IsNamedTwice(const Moment& moment) const;
     void FindUses(); // of the one that is looked at
+    // What is open and saved nowhere, here and elsewhere.
+    [[nodiscard]] std::vector<Candidate> OpenNow() const;
+    void FindProblems();
     // What there is may be another by now.
-    void Changed();
+    void ReadAgain();
     void Step(Result<void> (Assets::*step)(std::span<const Candidate>));
     // Says why it was not done; whether it was.
     bool Done(const Result<void>& result);
@@ -174,7 +204,17 @@ private:
     std::vector<On> on_;                      // of each kind the clip moves
     std::map<std::string, std::string> onto_; // the model that was chosen, by its kind and set
     std::string wanted_;                      // to be looked at with the next frame
-    std::map<std::string, Subject> read_;     // models, by their ids, until something changes
+    std::map<std::string, Subject> read_;     // models and sounds, by their ids, until something changes
+    Soundings soundings_;
+    std::optional<ClipPlace> place_; // of the clip that is looked at, when sounds can be at it
+    SoundingTexts texts_;            // of its set
+    struct Pulling final {
+        SoundingTexts from;
+        Moment moment;
+    };
+    std::optional<Pulling> pulling_;
+    std::string soundFilter_;
+    std::string attachesTo_; // the clip that a sound is brought in for
 
     std::optional<Replacing> replacing_;
     float replacingHeight_ = 0; // of the question about it

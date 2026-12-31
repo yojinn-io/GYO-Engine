@@ -1,5 +1,6 @@
 #include "editor/assets/Motion.hpp"
 
+#include "JsonIn.hpp"
 #include "editor/foundation/JsonRead.hpp"
 
 #include "engine/asset/LoadContext.hpp"
@@ -16,32 +17,8 @@ namespace {
 
 namespace Asset = GYO::Engine::Asset;
 namespace Base = GYO::Engine::Base;
-namespace Json = GYO::Engine::Json;
 namespace Math = GYO::Engine::Math;
 namespace Model = GYO::Engine::Model;
-
-double NumberOr(const Json::ObjectView& object, const std::string_view key, const double otherwise) {
-    const auto value = object.Find(key);
-    if (!value) return otherwise;
-    const auto number = value->AsDouble();
-    return number ? *number : otherwise;
-}
-
-std::optional<Json::ObjectView> ObjectIn(const std::optional<Json::Value>& value) {
-    if (value) {
-        if (const auto object = value->AsObject()) return *object;
-    }
-    return std::nullopt;
-}
-
-std::optional<Json::Value> In(const std::optional<Json::ObjectView>& object, const std::string_view key) { return object ? object->Find(key) : std::nullopt; }
-
-std::optional<Json::ArrayView> ListIn(const std::optional<Json::ObjectView>& object, const std::string_view key) {
-    if (const auto value = In(object, key)) {
-        if (const auto list = value->AsArray()) return *list;
-    }
-    return std::nullopt;
-}
 
 std::optional<SoundAt> SoundIn(const Json::Value& sounds, const std::string_view event) {
     const auto entry = ObjectIn(In(ObjectIn(In(ObjectIn(sounds), "events")), event));
@@ -52,6 +29,27 @@ std::optional<SoundAt> SoundIn(const Json::Value& sounds, const std::string_view
 const AssetEvent* KnownAs(const std::vector<AssetEvent>& events, const std::string_view name) {
     const auto found = std::ranges::find(events, name, &AssetEvent::event);
     return found == events.end() ? nullptr : &*found;
+}
+
+// Each bound node where the clip's file has it, also one that the clip does not move.
+Model::AnimationClip AsInFile(const Model::ModelData& source, const Model::AnimationClip& clip, const Model::ModelData& target,
+                              const std::vector<Model::JointBinding>& bindings) {
+    Model::AnimationClip laid{.name = clip.name, .duration = clip.duration, .nodeCount = static_cast<std::uint32_t>(target.nodes.size())};
+    for (const Model::JointBinding& one : bindings) {
+        const auto found = std::ranges::find(clip.tracks, one.source, &Model::Track::node);
+        Model::Track track = found == clip.tracks.end() ? Model::Track{} : *found;
+        const auto orAtRest = [](auto& keys, const auto& rest) {
+            if (keys.times.empty()) keys = {{0}, {rest}};
+        };
+        const Model::LocalTransform& rest = source.nodes[one.source].rest;
+        orAtRest(track.translation, rest.translation);
+        orAtRest(track.rotation, rest.rotation);
+        orAtRest(track.scale, rest.scale);
+        track.node = one.target;
+        laid.tracks.push_back(std::move(track));
+    }
+    std::ranges::sort(laid.tracks, {}, &Model::Track::node);
+    return laid;
 }
 
 // Where a mesh is in a pose: each of its corners.
@@ -87,13 +85,16 @@ Result<std::shared_ptr<const Model::ModelData>> ReadClips(const std::string_view
     return std::make_shared<const Model::ModelData>(std::move(*loaded));
 }
 
-std::optional<Model::AnimationClip> ClipOn(const Model::ModelData& source, const Model::AnimationClip& clip, const Model::ModelData& target) {
+std::optional<Model::AnimationClip> ClipOn(const Model::ModelData& source, const Model::AnimationClip& clip, const Model::ModelData& target,
+                                          const bool isTogether) {
     const auto bound = Model::BindByName(source.nodes, target.nodes);
     if (!bound) return std::nullopt;
-    const auto isFree = [&](const std::uint32_t node) { return std::ranges::find(bound->unmatchedTarget, node) != bound->unmatchedTarget.end(); };
-    for (const Model::Mesh& mesh : target.meshes) {
-        if (mesh.skin == Model::kNoSkin ? isFree(mesh.node) : std::ranges::any_of(target.skins[mesh.skin].joints, isFree)) return std::nullopt;
-    }
+    // As the game has it: every joint is to be moved. Another part may hang on one that is, as those of a gun do.
+    const auto isMoved = [&](const std::uint32_t node) { return std::ranges::find(bound->unmatchedTarget, node) == bound->unmatchedTarget.end(); };
+    const bool isWhole = std::ranges::all_of(target.skins, [&](const Model::Skin& skin) { return std::ranges::all_of(skin.joints, isMoved); });
+    const auto isNamed = [&](const Model::JointBinding& one) { return target.nodes[one.target].parent != Model::kNoParent; }; // every file has a root
+    if (!isWhole || std::ranges::none_of(bound->bindings, isNamed)) return std::nullopt;
+    if (isTogether) return AsInFile(source, clip, target, bound->bindings);
     auto moved = Model::Retarget(source.nodes, target.nodes, clip, bound->bindings);
     return moved ? std::optional(std::move(*moved)) : std::nullopt;
 }

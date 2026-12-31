@@ -3137,6 +3137,170 @@ TEST_CASE("client: every texture a shipped model names is an image of the catalo
     }
 }
 
+// ---- What sounds at the first person's clips (tools-assets declaration 7.3, K13)
+
+namespace {
+
+// A clip of two seconds with sounds at those times, each a tenth of a second into its own clip.
+PC::ViewmodelClip SoundingClip(const std::vector<float>& at) {
+    PC::ViewmodelClip clip;
+    auto source = std::make_shared<GYO::Engine::Model::ModelData>();
+    source->clips.resize(1);
+    source->clips[0].duration = 2.0F;
+    clip.source = std::move(source);
+    for (const float seconds : at) clip.sounds.push_back({seconds, {.clip = "s", .syncSeconds = 0.1F}});
+    return clip;
+}
+
+// The times (on the input's clock) at which the sync points of the sounds sent are heard, frame after frame of that length.
+struct Listening final {
+    static constexpr double kStep = 1.0 / 60.0;
+    void Go(PC::ClipSounds& sounds, const double from, const double to, const double frame, const std::function<PC::ViewmodelPick(double)>& pickAt) {
+        for (int i = 0; from + i * frame < to; ++i) {
+            const double now = from + i * frame;
+            for (const PC::ClipSounds::Due& due : sounds.At(pickAt(now), now, kStep, 48000)) {
+                heard.push_back(now + due.start.delaySeconds + due.sound->syncSeconds - due.start.clipFrame / 48000.0);
+            }
+        }
+    }
+    // Each once, in this order.
+    [[nodiscard]] bool Is(const std::vector<double>& times) const {
+        return std::equal(heard.begin(), heard.end(), times.begin(), times.end(), [](const double a, const double b) { return std::abs(a - b) < 1e-3; });
+    }
+    std::vector<double> heard;
+};
+
+PC::ViewmodelPick PickOf(const PC::ViewmodelClip& clip, const double start, const double rate = 1.0) {
+    PC::ViewmodelPick pick;
+    pick.clip = &clip;
+    pick.start = start;
+    pick.rate = rate;
+    return pick;
+}
+
+} // namespace
+
+TEST_CASE("client: each sound of a first-person clip is heard once at its time, at any speed and any frame rate") {
+    const PC::ViewmodelClip clip = SoundingClip({0.0F, 0.5F, 2.0F});
+    const PC::ViewmodelClip other = SoundingClip({});
+    for (const double frame : {1.0 / 240.0, 1.0 / 60.0, 1.0 / 7.0}) {
+        for (const double rate : {0.5, 1.0, 3.0}) {
+            CAPTURE(frame);
+            CAPTURE(rate);
+            PC::ClipSounds sounds;
+            Listening listening;
+            listening.Go(sounds, 9.9, 16.0, frame, [&](const double now) {
+                return now >= 10.0 && now < 10.0 + 2.0 / rate ? PickOf(clip, 10.0, rate) : PickOf(other, 0.0);
+            });
+            CHECK_MESSAGE(listening.Is({10.0, 10.0 + 0.5 / rate, 10.0 + 2.0 / rate}), "[pvp-clip-sounds-once] " << listening.heard.size());
+        }
+    }
+}
+
+TEST_CASE("client: a first-person clip that is broken off sounds no more, begun again it sounds again, and gone on with only what is left") {
+    const PC::ViewmodelClip clip = SoundingClip({0.0F, 0.5F, 1.0F});
+    const PC::ViewmodelClip other = SoundingClip({});
+    constexpr double frame = Listening::kStep;
+    {
+        PC::ClipSounds sounds;
+        Listening listening;
+        listening.Go(sounds, 10.0, 14.0, frame, [&](const double now) { return now < 10.3 ? PickOf(clip, 10.0) : PickOf(other, 0.0); });
+        CHECK_MESSAGE(listening.Is({10.0}), "[pvp-clip-sounds-broken-off] " << listening.heard.size());
+    }
+    {
+        PC::ClipSounds sounds;
+        Listening listening;
+        listening.Go(sounds, 10.0, 14.0, frame, [&](const double now) { return PickOf(clip, now < 10.3 ? 10.0 : 10.3); });
+        CHECK_MESSAGE(listening.Is({10.0, 10.3, 10.8, 11.3}), "[pvp-clip-sounds-again] " << listening.heard.size());
+    }
+    {
+        PC::ClipSounds sounds;
+        Listening listening;
+        listening.Go(sounds, 10.0, 14.0, frame, [&](const double now) { return now < 10.3 || now > 10.7 ? PickOf(clip, 10.0) : PickOf(other, 0.0); });
+        CHECK_MESSAGE(listening.Is({10.0, 11.0}), "[pvp-clip-sounds-gone-on] " << listening.heard.size());
+    }
+}
+
+TEST_CASE("client: a loop of the first person sounds each turn, and nothing of the turn it is first seen in the middle of") {
+    PC::ViewmodelClip clip = SoundingClip({0.5F, 1.5F});
+    clip.wrap = GYO::Engine::Model::Wrap::Loop;
+    PC::ClipSounds sounds;
+    Listening listening;
+    listening.Go(sounds, 11.0, 14.0, Listening::kStep, [&](const double now) { return PickOf(clip, std::floor(now / 2.0) * 2.0); });
+    CHECK_MESSAGE(listening.Is({11.5, 12.5, 13.5}), "[pvp-clip-sounds-loop] " << listening.heard.size());
+}
+
+TEST_CASE("client: the pick of a first-person clip says when it began and how fast it goes, as its seconds have it") {
+    std::string error;
+    const auto presentation = PC::LoadPresentation(PVP_CONTENT_ROOT, error);
+    REQUIRE_MESSAGE(presentation.has_value(), error);
+    std::set<const PC::ViewmodelClip*> seen;
+    for (const PC::ViewmodelDefinition& viewmodel : presentation->viewmodels) {
+        CAPTURE(viewmodel.weapon);
+        sim::AnimationInput input;
+        input.lifeSeconds = 3.0;
+        input.drawStart = 10.0;
+        input.drawEnd = 10.7;
+        input.reloadStart = 11.0;
+        input.reloadEnd = 13.5;
+        input.shotSeconds = 14.0;
+        input.hideStart = 20.0;
+        input.hideEnd = 20.6;
+        for (input.seconds = 3.0; input.seconds < 21.0; input.seconds += 0.0625) {
+            const PC::ViewmodelPick pick = PC::ViewmodelClipAt(viewmodel, input);
+            if (pick.clip == nullptr) continue;
+            seen.insert(pick.clip);
+            const double into = std::fmod((input.seconds - pick.start) * pick.rate, pick.clip->wrap == GYO::Engine::Model::Wrap::Loop ? pick.clip->Duration() : 1e9);
+            const double wanted = std::fmod(static_cast<double>(pick.seconds), pick.clip->wrap == GYO::Engine::Model::Wrap::Loop ? pick.clip->Duration() : 1e9);
+            CHECK_MESSAGE(std::abs(into - wanted) < 1e-3, "[pvp-clip-sounds-pick] " << pick.clip->asset << " at " << input.seconds);
+        }
+    }
+    CHECK(seen.size() >= 11U); // five of each gun, and a punch
+}
+
+TEST_CASE("client: every clip of a weapon has the sounds of its events; the fists' first sounds are read") {
+    ContentFolder folder;
+    CopyPresentationFiles(folder);
+    const std::string fists = "weapons/fists/viewmodel/";
+    const std::string ak = "weapons/patchwood_ak/viewmodel/";
+    const auto edit = [&](const std::string& path, const std::string& from, const std::string& to) {
+        std::string text = ContentFolder::ReadText(folder.root / path);
+        const std::size_t at = text.find(from);
+        REQUIRE_MESSAGE(at != std::string::npos, path << ": " << from);
+        folder.Write(path, text.replace(at, from.size(), to));
+    };
+    edit(ak + "viewmodel.anim_events.json", "\"clips\": [", R"("clips": [
+        {"model_asset_id": "object_fps_pvp.model.animation.patchwood_ak.viewmodel.draw", "clip": "Draw", "events": [{"seconds": 0.25, "event": "rack"}, {"seconds": 0.5, "event": "silent"}]},)");
+    edit(ak + "viewmodel.event_sounds.json", "\"events\": {", R"("events": {
+        "rack": {"sound_asset_id": "object_fps_pvp.audio.gun_reload", "sync_seconds": 0.1, "gain": 0.5, "group": "effects"},)");
+    // As the editor writes the first sounds of a weapon: two files, their registrations and the two members.
+    edit("asset_catalog.json", "\"assets\": [", R"("assets": [
+        {"id": "object_fps_pvp.anim_events.fists.viewmodel", "type": "text", "path": "weapons/fists/viewmodel/viewmodel.anim_events.json"},
+        {"id": "object_fps_pvp.event_sounds.fists.viewmodel", "type": "text", "path": "weapons/fists/viewmodel/viewmodel.event_sounds.json"},)");
+    edit(fists + "fists_viewmodel.json", "\"version\": 1,", R"("version": 1, "animation_events_asset_id": "object_fps_pvp.anim_events.fists.viewmodel", "event_sounds_asset_id": "object_fps_pvp.event_sounds.fists.viewmodel",)");
+    folder.Write(fists + "viewmodel.anim_events.json", R"({"schema": "gyo.anim_events", "version": 2, "clips": [
+        {"model_asset_id": "object_fps_pvp.model.animation.fists.viewmodel.punch_right", "clip": "Punch_Attack_Right", "events": [{"seconds": 0.1, "event": "step"}]}]})");
+    folder.Write(fists + "viewmodel.event_sounds.json", R"({"schema": "gyo.event_sounds", "version": 2, "animation_events_asset_id": "object_fps_pvp.anim_events.fists.viewmodel", "events": {
+        "step": {"sound_asset_id": "object_fps_pvp.audio.gun_reload", "gain": 1.0, "group": "effects"},
+        "shoot": {"sound_asset_id": "object_fps_pvp.audio.gun_shoot", "gain": 1.0, "group": "effects"}}})");
+    std::string error;
+    const auto presentation = PC::LoadPresentation(folder.root.string(), error);
+    REQUIRE_MESSAGE(presentation.has_value(), error);
+    const auto of = [&](const std::string_view weapon) {
+        const auto found = std::find_if(presentation->viewmodels.begin(), presentation->viewmodels.end(), [&](const auto& one) { return one.weapon == weapon; });
+        REQUIRE(found != presentation->viewmodels.end());
+        return found;
+    };
+    const auto gun = of("patchwood_ak/weapon.json");
+    const PC::ViewmodelClip& draw = ClipOf(*gun, PC::kViewmodelDraw);
+    REQUIRE_MESSAGE(draw.sounds.size() == 1U, "[pvp-clip-sounds-read]");
+    CHECK_MESSAGE((draw.sounds[0].seconds == 0.25F && draw.sounds[0].sound.clip == "object_fps_pvp.audio.gun_reload" && draw.sounds[0].sound.gain == 0.5F), "[pvp-clip-sounds-read]");
+    CHECK_MESSAGE(gun->magazineInSeconds == 1.727F, "[pvp-clip-sounds-read] the reload's as before");
+    const auto& punches = *of("fists/weapon.json")->ClipsOf(PC::kViewmodelShoot);
+    CHECK_MESSAGE((punches[0].sounds.empty() && punches[1].sounds.size() == 1U), "[pvp-clip-sounds-fists]");
+    CHECK_MESSAGE(of("fists/weapon.json")->shotSound.has_value(), "[pvp-clip-sounds-fists] the shot's");
+}
+
 // ---- Changing weapons (weapon-switch declaration 4.3)
 
 // While a player changes weapons, the first person plays the weapon in hand's Hide over the change's put-away span,

@@ -13,6 +13,7 @@
 #include <cstddef>
 #include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 // A clip over its time, with what happens at its moments; it plays the clip, and the sounds when the game would.
@@ -39,7 +40,26 @@ public:
     [[nodiscard]] bool IsPlaying() const noexcept { return clock_.playing; }
     void MoveTo(double seconds) { clock_.Seek(seconds); }
     void Play();
-    void Stop() { clock_.playing = false; }
+    void Stop() {
+        clock_.playing = false;
+        around_.reset();
+    }
+
+    // Plays the clip around that time and stops again where it was.
+    void PlayAround(double from, double to);
+
+    // The one that was clicked, for what is done to it; none after a click beside them.
+    [[nodiscard]] const Strip* Chosen() const { return chosen_ && *chosen_ < strips_.size() ? &strips_[*chosen_] : nullptr; }
+    void Choose(std::optional<std::size_t> strip) { chosen_ = strip; }
+    // While one is pulled to the side, each frame; the last has the end.
+    struct Pull final {
+        bool isBegin = false;
+        bool isEnd = false;
+        bool isMarker = false; // or the sound
+        double seconds = 0;    // from where it was
+    };
+    [[nodiscard]] std::optional<Pull> TakePull() { return std::exchange(pull_, std::nullopt); }
+    void LetGo() { isPulled_ = false; }
 
     // Once a frame, also with no clip to be seen: what it plays is heard no more then.
     void Update(audio_preview::PreviewPlayer& preview, GYO::Engine::Time::TimePoint now);
@@ -58,8 +78,10 @@ private:
     };
     void UseKeys();
     void DrawRuler(const editor::gui::Speech& speech, const Scale& scale, ImVec2 low, ImVec2 high) const;
-    void DrawMarkers(const editor::gui::Speech& speech, const Scale& scale, float top, float foot) const;
-    void DrawStrip(const editor::gui::Speech& speech, const Scale& scale, Strip& strip, float top) const;
+    void DrawMarkers(const editor::gui::Speech& speech, const Scale& scale, float top, float foot);
+    void DrawStrip(const editor::gui::Speech& speech, const Scale& scale, std::size_t at, float top, float right);
+    // Of the item before: a click chooses it, and it can be pulled.
+    void Hold(const Scale& scale, std::size_t at, bool isMarker);
 
     std::string name_;
     std::vector<Strip> strips_;
@@ -67,6 +89,14 @@ private:
     model_viewer::SoundSchedule schedule_;
     model_viewer::SoundPlayback playback_;
     std::optional<GYO::Engine::Time::TimePoint> last_; // Update
+    struct Around final {
+        double to = 0;
+        double back = 0;
+    };
+    std::optional<Around> around_;
+    std::optional<std::size_t> chosen_;
+    bool isPulled_ = false;
+    std::optional<Pull> pull_;
 };
 
 // What a moment is called: as the game's description has it, else as the file does.

@@ -21,10 +21,11 @@ using Pose = std::vector<GYO::Engine::Math::Matrix4>; // of each node, in the mo
 
 // A file of clips, read as the game reads one. An error is InvalidFormat, also for one without a clip.
 [[nodiscard]] Result<std::shared_ptr<const GYO::Engine::Model::ModelData>> ReadClips(std::string_view bytes);
-// The clip on a model, node by node of the same name; none when something seen of the model hangs on a node the clip's
-// skeleton has not.
+// The clip on a model, node by node of the same name; none when the clip's file has not every joint of the model, or
+// nothing of it, as the game has it. One moved alone keeps its own proportions. Those moved together are where the clip's
+// file has them, or a gun would not be in its hands.
 [[nodiscard]] std::optional<GYO::Engine::Model::AnimationClip> ClipOn(const GYO::Engine::Model::ModelData& source, const GYO::Engine::Model::AnimationClip& clip,
-                                                                      const GYO::Engine::Model::ModelData& target);
+                                                                      const GYO::Engine::Model::ModelData& target, bool isTogether = false);
 // No clip: as the model is at rest.
 [[nodiscard]] Pose PoseOf(const GYO::Engine::Model::ModelData& model, const GYO::Engine::Model::AnimationClip* clip, double seconds, GYO::Engine::Model::Wrap wrap);
 // Of what is seen in that pose; where the nodes are when nothing is.

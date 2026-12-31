@@ -137,7 +137,7 @@ std::vector<std::string> Workspace::AllOf(const KeptKind kind) const {
 Result<PendingSave> PendingSave::Begin(std::shared_ptr<const Project> project, Workspace workspace, std::vector<SaveRequest> requests,
                                        const Plan plan, Ask ask, const Clock::time_point now) {
     for (const SaveRequest& request : requests) {
-        if (request.isInFile) continue;
+        if (request.isInFile || request.goes) continue;
         if (auto kept = workspace.Keep(KeptKind::Draft, request.contentPath, request.document); !kept) return Base::Err(std::move(kept).error());
     }
     auto work = [=, ask = EachInItsTime(std::move(ask))]() -> Result<SavePlan> { return plan(project, workspace, requests, ask); };
@@ -147,7 +147,7 @@ Result<PendingSave> PendingSave::Begin(std::shared_ptr<const Project> project, W
 PendingSave::Outcomes PendingSave::Unanswered(const Phrase& why, const Error& error, const std::vector<SaveRequest>& drafts) const {
     Outcomes outcomes;
     for (const std::vector<SaveRequest>* const documents : {&requests_, &drafts}) {
-        for (const auto& [path, document, isInFile] : *documents) {
+        for (const auto& [path, document, isInFile, goes] : *documents) {
             outcomes.emplace(path, SaveOutcome{isInFile ? SaveState::Saved : SaveState::Draft, isInFile ? Phrase{"save.others_no_answer", {}} : why,
                                                document.base, Base::Err(error)});
         }
@@ -186,9 +186,9 @@ PendingSave::Outcomes PendingSave::Write(const SavePlan& plan) {
         return outcomes;
     }
     for (const std::vector<SaveRequest>* const documents : {&std::as_const(requests_), &plan.drafts}) {
-        for (const auto& [path, document, isInFile] : *documents) {
+        for (const auto& [path, document, isInFile, goes] : *documents) {
             const auto outcome = plan.files.find(path);
-            if (isInFile || outcome == plan.files.end()) continue;
+            if (isInFile || goes || outcome == plan.files.end()) continue;
             // The draft may be a later save's by now. The file is saved whatever becomes of it.
             const auto draft = workspace_.Read(KeptKind::Draft, path);
             if (!draft || !*draft || (*draft)->text != document.text) continue;
