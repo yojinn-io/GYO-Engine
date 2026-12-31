@@ -42,13 +42,13 @@ struct ShippedMatch : MonsterMatch {
         World().GetMut<PW::MonsterBrain>(monster)->lastKnown = place;
         World().GetMut<PW::MonsterBrain>(monster)->heard = true;
     }
-    // The player shot it from place just now, and it is certain of him: it goes there at once, and hunts him as soon as it sees him.
+    // It is certain of the player, whom it saw at place just now, and does not remember that he struck it: he did not.
     void Rouse(const K::EntityId monster, const Math::Vec3& place) {
         const std::uint64_t now = TickOf(World());
         PW::MonsterBrain& mind = *World().GetMut<PW::MonsterBrain>(monster);
         mind.lastKnown = place;
-        mind.hurt = true;
-        mind.notices = {{shooter, {.share = 1.0F, .certain = true, .seenTick = now, .struckTick = now}}};
+        mind.hurt = true;  // What turns it from what it does.
+        mind.notices = {{shooter, {.share = 1.0F, .certain = true, .seenTick = now}}};
     }
     // The longest it goes without coming forward until it is at place, or for so long.
     std::uint64_t LongestHeld(const K::EntityId monster, const Math::Vec3& place, const double seconds) {

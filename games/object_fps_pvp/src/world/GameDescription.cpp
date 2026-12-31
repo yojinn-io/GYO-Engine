@@ -360,6 +360,7 @@ std::string DescribeGame() {
         WriteConnections(writer, kind.scene);
         // One of it may have another's state (scene-format 3.2).
         WriteTrue(writer, "state", kind.scene.onOff);
+        if (!kind.scene.starts.empty()) WriteText(writer, "starts", kind.scene.starts);
         writer.EndObject();
     }
     writer.EndArray();

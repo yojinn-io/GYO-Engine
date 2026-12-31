@@ -365,8 +365,9 @@ TEST_CASE("world: minds: it turns no faster than its kind does, on the spot unti
     const K::EntityId monster = match.Out();
     match.Shoot({5.0F, 1.6F, 19.9F});
     match.Put(match.shooter, kAway);
-    const float most = 240.0F * kDegree / 64.0F;
-    float turned = 0.0F, round = 0.0F, farthest = 0.0F, looking = 0.0F;
+    float turned = 0.0F, round = 0.0F, farthest = 0.0F, looking = 0.0F, ahead = 0.0F;
+    // Which way it stood still as it looked about, and for how many steps.
+    std::vector<std::pair<float, std::uint64_t>> looks;
     bool backwards = false, lookedBack = false;
     for (int step = 0; step < 28 * 64; ++step) {
         const PW::MonsterBody before = match.Stood(monster);
@@ -374,7 +375,14 @@ TEST_CASE("world: minds: it turns no faster than its kind does, on the spot unti
         const PW::MonsterBody now = match.Stood(monster);
         const float turn = std::abs(Math::WrapRadians(now.yaw - before.yaw));
         turned = std::max(turned, turn);
-        if (match.Doing(monster) == "peer") round += turn;
+        if (match.Doing(monster) == "check") ahead = now.yaw;
+        if (match.Doing(monster) == "peer") {
+            round += turn;
+            if (turn < 1e-5F) {
+                if (looks.empty() || std::abs(Math::WrapRadians(now.yaw - looks.back().first)) > 0.01F) looks.push_back({now.yaw, 0U});
+                ++looks.back().second;
+            }
+        }
         const float moved = OverGround(before.feet, now.feet);
         farthest = std::max(farthest, moved);
         if (match.Doing(monster) == "check") looking = std::max(looking, moved);
@@ -383,13 +391,20 @@ TEST_CASE("world: minds: it turns no faster than its kind does, on the spot unti
         backwards = backwards || (match.Doing(monster) == "check" && now.feet.z < before.feet.z - 1e-4F) ||
                     (lookedBack && now.feet.z > before.feet.z + 1e-4F);
     }
-    CHECK_MESSAGE(turned == doctest::Approx(most).epsilon(0.01), "[mm-turn] " << turned);
+    // By the second: Approx allows its epsilon of the number and of 1 more, which of one step's is half of it.
+    CHECK_MESSAGE(64.0F * turned == doctest::Approx(240.0F * kDegree).epsilon(0.01), "[mm-turn] " << 64.0F * turned);
     REQUIRE((lookedBack && match.Doing(monster) == "calm"));
     CHECK_MESSAGE(OverGround(match.Stood(monster).feet, kHome) <= 0.26F, "[mm-turn] home");
     CHECK_MESSAGE(!backwards, "[mm-turn] it does not walk away from what it turns to");
-    CHECK_MESSAGE(farthest == doctest::Approx(2.5F / 64.0F).epsilon(0.02), "[mm-walk-speed] " << farthest);
-    CHECK_MESSAGE(looking == doctest::Approx(0.5F * 2.5F / 64.0F).epsilon(0.02), "[mn-pace] " << looking);
+    CHECK_MESSAGE(64.0F * farthest == doctest::Approx(2.5F).epsilon(0.02), "[mm-walk-speed] " << 64.0F * farthest);
+    CHECK_MESSAGE(64.0F * looking == doctest::Approx(0.5F * 2.5F).epsilon(0.02), "[mn-pace] " << 64.0F * looking);
     CHECK_MESSAGE(round == doctest::Approx((70.0F + 140.0F + 110.0F) * kDegree).epsilon(0.03), "[mm-look-round] " << round);
+    REQUIRE_MESSAGE(looks.size() == 3U, "[mn-look-about] " << looks.size());
+    for (const auto& [look, degrees] : {std::pair{looks[0], -70.0F}, std::pair{looks[1], 70.0F}, std::pair{looks[2], 180.0F}}) {
+        CHECK_MESSAGE(std::abs(Math::WrapRadians(look.first - ahead - degrees * kDegree)) < 0.02F, "[mn-look-about] " << degrees << ": " << look.first);
+        // (The step it gets there in counts, and is not one it stands still in.)
+        CHECK_MESSAGE(look.second + 1U >= Ticks(0.6), "[mn-look-about] " << degrees << " for " << look.second);
+    }
 }
 
 TEST_CASE("world: minds: a monster is not hurt by a landing, and one that falls out of the arena dies by nobody's hand and comes again") {
@@ -484,7 +499,8 @@ TEST_CASE("world: minds: before the start nothing is seen, heard or done; one wi
     match.World().GetMut<PW::MonsterBody>(monster)->feet.y = 0.3F;
     const PW::MonsterBody before = match.Stood(monster);
     match.Run(64);
-    CHECK_MESSAGE(!match.Mind(monster).seesTarget, "[mm-not-started]");
+    // (Until it is certain of him takes longer than that: it has not begun to notice him.)
+    CHECK_MESSAGE((!match.Mind(monster).seesTarget && match.Mind(monster).notices.empty()), "[mm-not-started]");
     CHECK_MESSAGE(match.Stood(monster) == before, "[mm-not-started]");
     match.World().ResourceMut<PW::MatchInfo>()->startTick = started;
     const PW::MonsterBody stood = match.Stood(plain);

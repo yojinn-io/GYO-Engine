@@ -82,7 +82,9 @@ TEST_CASE("PvP brains: the shipped stalker reads: calm, a patrol of two, wary in
     CHECK_MESSAGE(state("calm").to.at(2) == (BrainTransition{at("wary"), {{BrainConditionKind::Suspects, 0.0}}}), "[mn-read]");
     CHECK_MESSAGE(state("stare").to.front() == (BrainTransition{at("check"), {{BrainConditionKind::InState, 1.0, 1.5}}}), "[mn-read] a time drawn");
     CHECK_MESSAGE((state("check").action == BrainAction{GoTo{BrainPlace::LastKnown, 0.5F}}), "[mn-read] slowly");
-    CHECK_MESSAGE((state("peer").action == BrainAction{Glance{{-70.0F, 70.0F, 180.0F}, 0.6}}), "[mn-read]");
+    for (const char* about : {"peer", "look"}) {
+        CHECK_MESSAGE((state(about).action == BrainAction{Glance{{-70.0F, 70.0F, 180.0F}, 0.6}}), "[mn-read] " << about);
+    }
     CHECK_MESSAGE(state("calm").to.back() == (BrainTransition{at("patrol"), {{.is = BrainConditionKind::Has, .behaviour = *BehaviourNamed("patrol")}}}), "[mp2-read]");
     CHECK_MESSAGE((state("stroll").action == BrainAction{GoTo{BrainPlace::Post, 0.4F}}), "[mp2-read]");
     CHECK_MESSAGE((state("rest").action == BrainAction{Rest{{{-60.0F, 60.0F, 0.0F}, 1.0}, 2.0, 5.0}}), "[mp2-read]");
@@ -105,6 +107,13 @@ TEST_CASE("PvP brains: the shipped stalker reads: calm, a patrol of two, wary in
     const auto blind = ParseBrain(BrainText(Standing("a"), R"("think_seconds": 0.1, "hearing": 1)"), error);
     REQUIRE_MESSAGE(blind.has_value(), error);
     CHECK_MESSAGE(blind->sight == Sight{}, "[mn-read] without a sight it sees nobody");
+    // The ends of what may be written: crouching changes nothing, it is wary only as it is certain, a time that is not drawn.
+    const auto ends = ParseBrain(BrainText(Standing("a", To("a", Is("in_state", R"("seconds": 2, "to_seconds": 2)"))),
+                                           R"("think_seconds": 0.1, "hearing": 1, "sight": {"zones": [{"degrees": 360, "from_metres": 0, "to_metres": 8, "near_seconds": 1,
+                                              "far_seconds": 1}], "crouch_scale": 1, "wary_at": 1, "forget_seconds": 5, "lose_seconds": 1})"),
+                                 error);
+    REQUIRE_MESSAGE(ends.has_value(), "[mn-read-ends] " << error);
+    CHECK_MESSAGE((ends->sight.crouchScale == 1.0F && ends->sight.waryAt == 1.0F), "[mn-read-ends]");
     const Brain rooted = Read(R"({"name": "a", "do": {"action": "attack", "attack": "bite"}, "to": [)" + To("b", Is("attack_ready", R"("attack": "spit")")) +
                               "]}, " + Standing("b"));
     CHECK_MESSAGE(!Moves(rooted), "[ms-brain-legs] an attack takes none");
