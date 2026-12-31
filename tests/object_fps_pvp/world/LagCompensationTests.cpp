@@ -23,7 +23,7 @@ namespace sim = object_fps_pvp::sim;
 constexpr float kFacing = std::numbers::pi_v<float>;
 // Past the Nailer's cooldown (11 steps).
 constexpr int kReady = 14;
-// Steps back at which the walker (3 m/s) stood clear of where it is now, arms and all.
+// Steps back at which the walker (4.5 m/s) stood clear of where it is now, arms and all.
 constexpr std::uint64_t kClear = 15;
 
 // A Match with a shooter who stands and looks along +Z and a player who faces it and walks
