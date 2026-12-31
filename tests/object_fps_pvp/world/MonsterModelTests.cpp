@@ -15,6 +15,7 @@
 #include "engine/model/Animation.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdint>
 #include <functional>
@@ -202,6 +203,8 @@ TEST_CASE("world: monster models: what does not fit is refused, by the file and 
              m.events = "hit";
          },
          {file, "events: test.walker.events: ", "JSON"}},
+        // Told of the events, not of the attack that asked for them.
+        {"an event without its second", [&](SmallMonster& m) { swap(m.events, R"("seconds": 0.6, )", ""); }, {file + std::string(": events: test.walker.events: "), "seconds"}},
         {"events without a version", [&](SmallMonster& m) { swap(m.events, R"("version": 2, )", ""); }, {file, "events: test.walker.events: ", "version"}},
         {"two hits", [&](SmallMonster& m) { m.events = SmallMonster::Events(R"({"seconds": 0.6, "event": "hit"}, {"seconds": 0.7, "event": "hit"})"); }, {file, "attacks[0]", "more than one hit"}},
         {"a hit at the beginning", [&](SmallMonster& m) { m.events = SmallMonster::Events(R"({"seconds": 0, "event": "hit"})"); }, {file, "attacks[0]", "not between"}},
@@ -501,12 +504,19 @@ TEST_CASE("world: monster models: what is around it holds its shapes in every po
     monster.clips = SmallFbx(SmallBones(), clips, false);
     monster.events = SmallMonster::Events("");
     const PW::GameContent bent = Loaded(monster);
-    // Its hips, the bone that moves above all the others, pushed back and down.
-    SmallMonster shoved;
-    clips = SmallClips();
-    clips[2] = {"hurt", {{"Hips", false, {{0, {0, 1, 0}}, {0.5, {0, 0.7F, -0.3F}}, {1, {0, 1, 0}}}}}};
-    shoved.clips = SmallFbx(SmallBones(), clips, false);
-    const PW::GameContent pushed = Loaded(shoved);
+    // Its hips, the bone that moves above all the others, pushed back and down in one of its clips: as it stands, walks, is
+    // hurt and attacks.
+    const auto pushedIn = [](const std::size_t clip) {
+        SmallMonster shoved;
+        const std::string feet = R"("feet": ["FootL", "FootR"], )";
+        shoved.model.replace(shoved.model.find(feet), feet.size(), "");
+        auto all = SmallClips();
+        std::erase_if(all[clip].tracks, [](const SmallTrack& track) { return track.bone == "Hips" && !track.turns; });
+        all[clip].tracks.push_back({"Hips", false, {{0, {0, 1, 0}}, {0.5, {0, 0.7F, -0.3F}}, {1, {0, 1, 0}}}});
+        shoved.clips = SmallFbx(SmallBones(), all, false);
+        return Loaded(shoved);
+    };
+    const std::array<PW::GameContent, 4> pushed{pushedIn(0), pushedIn(1), pushedIn(2), pushedIn(3)};
     // Hurt by the clip it also falls by: 0.8 m away, and down to 0.2.
     SmallMonster fallen;
     fallen.model.replace(fallen.model.find(R"("clip": "hurt")"), std::string_view(R"("clip": "hurt")").size(), R"("clip": "fall")");
@@ -516,7 +526,8 @@ TEST_CASE("world: monster models: what is around it holds its shapes in every po
         // Where its hips go: the farthest from its axis, and the lowest.
         float away, lowest;
     };
-    for (const Case& one : {Case{Small(), 0.0F, 0.95F}, {bent, 0.0F, 0.95F}, {pushed, 0.3F, 0.7F}, {knocked, 0.8F, 0.2F}}) {
+    for (const Case& one : {Case{Small(), 0.0F, 0.95F}, {bent, 0.0F, 0.95F}, {pushed[0], 0.3F, 0.7F}, {pushed[1], 0.3F, 0.7F}, {pushed[2], 0.3F, 0.7F},
+                            {pushed[3], 0.3F, 0.7F}, {knocked, 0.8F, 0.2F}}) {
         const C::CharacterDefinition* const kind = &Walker(one.content);
         const C::MonsterRig& rig = *kind->monster;
         // The dead stop no shot.
