@@ -156,6 +156,17 @@ int main(int argc, char **argv) {
     /* Pictures kept inside the file, whether or not a texture uses them. */
     size_t inside = 0;
     for (size_t i = 0; i < scene->videos.count; i++) inside += scene->videos.data[i]->content.size > 0;
+    /* The one picture of each material that the engine's loader takes (UfbxImport.cpp, ReadMaterials). */
+    printf("],\"base_colors\":[");
+    for (size_t i = 0; i < scene->materials.count; i++) {
+        const ufbx_material *m = scene->materials.data[i];
+        const ufbx_material_map *c = m->fbx.diffuse_color.has_value ? &m->fbx.diffuse_color : &m->pbr.base_color;
+        const ufbx_texture *t = c->texture;
+        if (i) printf(",");
+        printf("["); put_str(m->name); printf(",");
+        if (t) put_str(t->relative_filename.length ? t->relative_filename : t->filename); else printf("null");
+        printf("]");
+    }
     printf("],\"pictures_inside\":%zu,\"textures\":[", inside);
     for (size_t i = 0; i < scene->textures.count; i++) {
         const ufbx_texture *t = scene->textures.data[i];
