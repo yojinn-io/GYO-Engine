@@ -219,15 +219,11 @@ bool GoesOutFromBody(const AttackShape shape) noexcept {
 }
 
 bool Aimed(const MeleeAttack& attack, const UprightBody& striker, const float yaw, const UprightBody& struck) noexcept {
+    if (attack.shape == AttackShape::Arc) return ToItsFront(attack.arcDegrees, striker, yaw, struck) && HeightsMeet(striker.feet.y, striker.height, struck);
     const bool landingReaches = OverGround(striker.feet, struck.feet) <= striker.radius + attack.reachMetres;
     const bool faced = !attack.facingDegrees || ToItsFront(*attack.facingDegrees, striker, yaw, struck);
-    switch (attack.shape) {
-        case AttackShape::Arc: return ToItsFront(attack.arcDegrees, striker, yaw, struck) && HeightsMeet(striker.feet.y, striker.height, struck);
-        case AttackShape::Circle: return landingReaches && faced;
-        case AttackShape::Box: return landingReaches && faced && HeightsMeet(striker.feet.y, attack.heightMetres, struck);
-    }
-    GYO_ASSERT(false && "every shape is above");
-    return false;
+    // A circle's landing is on the ground he stands on, whatever its height.
+    return landingReaches && faced && (attack.shape == AttackShape::Circle || HeightsMeet(striker.feet.y, attack.heightMetres, struck));
 }
 
 bool Reaches(const MeleeAttack& attack, const UprightBody& striker, const float yaw, const UprightBody& struck) noexcept {
