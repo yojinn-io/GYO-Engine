@@ -16,6 +16,7 @@ data::FieldElement<GivenFields, data::NoTables> GivenElement() {
                               data::FieldTable<GivenFields, data::NoTables>()
                                   .Reference("effect", &GivenFields::effect, {"効果", "Effect"}, EffectFiles(),
                                              [](const std::string& id, const std::string&, const data::NoTables&) { return id; })
+                                  .Help({"効果の一覧から選びます", "One of the effects there are"})
                                   .Number("seconds", &GivenFields::seconds, {"続く時間", "Lasts"},
                                           {.range = EffectSeconds(), .initial = 30.0, .unit = "s", .refusal = kNotEffectSeconds,
                                            .help = data::Words{"なければ、治すまで続く", "Without it, until it is cured"}}));

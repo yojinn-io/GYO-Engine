@@ -1,3 +1,4 @@
+<!-- batch: old-architecture-target-v2 -->
 # 事前宣告：音效設定與音效 loader 的寫死必填（`v8-arch-gyo2-sound-required`）
 
 任務卡（音效補齊）的下一批，2026-12-04。作者 Opus 5.5／high。一條功能線、一個 PR（基底 `gyo2`）。這份只是宣告；**主會話核准之前不寫實作程式**。

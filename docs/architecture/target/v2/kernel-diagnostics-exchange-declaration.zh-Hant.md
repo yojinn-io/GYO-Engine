@@ -1,3 +1,4 @@
+<!-- batch: old-architecture-target-v2 -->
 # 事前宣告：Kernel 診斷紀錄接上交換函式「出」（`v8-arch-gyo2-kernel-diagnostics-exchange`）
 
 狀態：修訂 1（第 9 節，**2026-11-23 使用者同意**）。修訂 0 **動工前核准（2026-11-23）**（第 8 節；HANDOFF `v8-arch-gyo2-kernel-diagnostics-exchange-approved`）。核准與修訂都在本檔上做。

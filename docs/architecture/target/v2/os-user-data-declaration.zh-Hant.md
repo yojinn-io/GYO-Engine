@@ -1,3 +1,4 @@
+<!-- batch: old-architecture-target-v2 -->
 # 事前宣告：core/os 加「這個使用者的資料目錄」（`v8-arch-gyo2-os-user-data`）
 
 更新：2026-11-22（修訂 1）。Owner：架構（GYO2 主會話開的任務卡）。

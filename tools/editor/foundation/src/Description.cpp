@@ -549,7 +549,12 @@ private:
     Result<void> NamedByLists(const std::set<std::string>& names) const {
         for (const ListSource& list : result_.lists) {
             for (const std::string& name : list.assetKinds) {
-                if (!names.contains(name)) return Base::Err(Invalid("names no kind: " + name, Join(Join("lists", list.name), "asset_kind")));
+                const std::string where = Join(Join("lists", list.name), "asset_kind");
+                if (!names.contains(name)) return Base::Err(Invalid("names no kind: " + name, where));
+                const auto kind = std::ranges::find(result_.assets, name, &AssetKind::name);
+                if (kind != result_.assets.end() && CatalogTypeOf(kind->holds) != list.catalogType) {
+                    return Base::Err(Invalid("names a kind that is not of its catalog_type: " + name, where));
+                }
             }
         }
         return {};
@@ -1075,6 +1080,8 @@ std::optional<std::string> OwnerIn(std::string_view way, std::string_view path) 
     if (!path.empty()) return std::nullopt;
     return owner.value_or(std::string());
 }
+
+std::string_view CatalogTypeOf(const AssetHolds holds) noexcept { return holds == AssetHolds::Sound ? "sound" : "model"; }
 
 AssetPlace PlaceOf(const AssetPlace& place, const std::string_view owner, const std::string_view file, const std::string_view name) {
     const auto with = [](std::string text, const std::string_view what, const std::string_view value) {

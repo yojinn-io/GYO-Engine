@@ -9,6 +9,8 @@
 #include "engine/base/Log.hpp"
 #include "engine/kernel/Kernel.hpp"
 
+#include "gyo/GameConfig.hpp"
+
 #include <chrono>
 #include <cstdint>
 #include <string>

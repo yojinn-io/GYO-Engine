@@ -3,6 +3,7 @@
   "descriptions": [
     {"why": "a list of some kinds of assets", "written": "\"lists\": {", "instead": "\"lists\": {\"noises\": {\"label\": {\"ja\": \"音\", \"en\": \"Noises\"}, \"catalog_type\": \"sound\", \"asset_kind\": [\"noise\"]},", "reads": true},
     {"why": "a list of a kind of assets that is not there", "written": "\"lists\": {", "instead": "\"lists\": {\"noises\": {\"label\": {\"ja\": \"音\", \"en\": \"Noises\"}, \"catalog_type\": \"sound\", \"asset_kind\": [\"noises\"]},", "reads": false},
+    {"why": "a list of a kind of assets of another type", "written": "\"lists\": {", "instead": "\"lists\": {\"noises\": {\"label\": {\"ja\": \"音\", \"en\": \"Noises\"}, \"catalog_type\": \"sound\", \"asset_kind\": [\"held_model\"]},", "reads": false},
     {"why": "a list of kinds of assets that names none", "written": "\"lists\": {", "instead": "\"lists\": {\"noises\": {\"label\": {\"ja\": \"音\", \"en\": \"Noises\"}, \"catalog_type\": \"sound\", \"asset_kind\": []},", "reads": false},
     {"why": "asset_kind without catalog_type", "written": "\"lists\": {", "instead": "\"lists\": {\"noises\": {\"label\": {\"ja\": \"音\", \"en\": \"Noises\"}, \"asset_kind\": [\"noise\"]},", "reads": false},
     {"why": "asset_kind of files an index lists", "written": "\"lists\": {", "instead": "\"lists\": {\"noises\": {\"label\": {\"ja\": \"音\", \"en\": \"Noises\"}, \"index\": \"loot/loot.json\", \"member\": \"tables\", \"asset_kind\": [\"noise\"]},", "reads": false},
@@ -47,6 +48,7 @@
     {"why": "a set's folder in a kind that has no sets", "written": "\"path\": \"audio/{file}\"", "instead": "\"path\": \"audio/{owner}/{file}\"", "reads": false},
     {"why": "a set's folder that is only part of a name", "written": "\"path\": \"weapons/{owner}/held/events.json\"", "instead": "\"path\": \"weapons/a{owner}/held/events.json\"", "reads": false},
     {"why": "many files with one path", "written": "\"path\": \"audio/{file}\"", "instead": "\"path\": \"audio/a.wav\"", "reads": false},
+    {"why": "many files by a folder", "written": "\"path\": \"audio/{file}\"", "instead": "\"path\": \"audio/{file}/a.wav\"", "reads": false},
     {"why": "many files registered as one", "written": "\"id\": \"example.audio.{name}\"", "instead": "\"id\": \"example.audio\"", "reads": false},
     {"why": "one file of a set, registered by a name of its own", "written": "\"id\": \"example.events.{owner}\"", "instead": "\"id\": \"example.events.{name}\"", "reads": false},
     {"why": "a set in the id of a kind that has no sets", "written": "\"id\": \"example.audio.{name}\"", "instead": "\"id\": \"example.audio.{owner}\"", "reads": false},

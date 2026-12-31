@@ -1,3 +1,4 @@
+<!-- batch: old-checkup-architecture -->
 # 架構漂移健檢（2026-10-04）
 
 基準：master `c8ee213`（Result／Assert 統一 PR #30–#37 合併後）。前兩次掃描的基準是 `0bd5363` 和 `eeebc1e`，結果沒有另外成文，有延續的項目直接寫進本報告。

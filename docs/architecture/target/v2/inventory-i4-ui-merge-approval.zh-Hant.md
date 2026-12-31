@@ -1,3 +1,4 @@
+<!-- batch: old-architecture-target-v2 -->
 # 合併前核准：背包畫面（`v8-arch-gyo2-inventory-i4-ui`）
 
 日期：2026-12-16。
