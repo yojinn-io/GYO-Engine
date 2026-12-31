@@ -114,7 +114,7 @@ std::string Compact(const std::string& text) {
 Game::SoundSettings Settings() {
     std::string error;
     // Not the shipped ones, whose groups their author may take out.
-    const auto settings = Game::ParseSoundSettings(R"({"version": 7, "groups": {"effects": 1}})", error);
+    const auto settings = Game::ParseSoundSettings(R"({"version": 8, "groups": {"effects": 1}})", error);
     REQUIRE_MESSAGE(settings.has_value(), error);
     return *settings;
 }
