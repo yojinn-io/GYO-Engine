@@ -4,6 +4,7 @@
 
 #include "object_fps_pvp/sim/Brain.hpp"
 
+#include <algorithm>
 #include <cstdint>
 #include <fstream>
 #include <limits>
@@ -28,8 +29,8 @@ std::string FileText(const std::string& path) {
     return text.str();
 }
 
-std::string BrainText(const std::string& states, const std::string& more = R"("think_seconds": 0.1, "sight": {"metres": 8, "degrees": 120}, "hearing": 1)") {
-    return R"({"version": 2, "id": "b", )" + more + R"(, "states": [)" + states + "]}";
+std::string BrainText(const std::string& states, const std::string& more = R"("think_seconds": 0.1, "sight": {"zones": [{"degrees": 120, "from_metres": 0, "to_metres": 8}]}, "hearing": 1)") {
+    return R"({"version": 3, "id": "b", )" + more + R"(, "states": [)" + states + "]}";
 }
 Brain Read(const std::string& states) {
     std::string error;
@@ -62,35 +63,52 @@ struct Mind {
 };
 } // namespace
 
-TEST_CASE("PvP brains: the shipped stalker reads: calm, a search of two steps, a hunt that picks") {
+TEST_CASE("PvP brains: the shipped stalker reads: calm, wary in three steps, a leaving of two, a search of two, a hunt that picks") {
     std::string error;
     const auto brain = ParseBrain(FileText("brains/stalker.json"), error);
     REQUIRE_MESSAGE(brain.has_value(), error);
     CHECK(brain->id == "stalker");
     CHECK(brain->thinkSeconds == 0.1);
-    CHECK(brain->sightMetres == 8.0F);
-    CHECK(brain->sightDegrees == 120.0F);
     CHECK(brain->hearing == 1.0F);
+    CHECK_MESSAGE(brain->sight == (Sight{{{120.0F, 0.0F, 8.0F, 0.4, 2.0}, {220.0F, 0.0F, 4.0F, 0.8, 1.6}, {360.0F, 0.0F, 1.5F, 0.3, 0.3}}, 3.0F, 0.4F, 5.0, 1.0}), "[mn-read]");
     std::vector<std::string> names;
     for (const BrainState& state : brain->states) names.push_back(state.name);
-    REQUIRE(names == (std::vector<std::string>{"calm", "search", "walk", "look", "hunt", "slam", "face", "chase"}));
-    const BrainState &calm = brain->states[0], &search = brain->states[1], &walk = brain->states[2], &look = brain->states[3], &hunt = brain->states[4],
-                     &slam = brain->states[5], &face = brain->states[6], &chase = brain->states[7];
-    CHECK_MESSAGE(calm.action == BrainAction{GoTo{BrainPlace::Home}}, "[mm-read]");
-    CHECK_MESSAGE(calm.to.front() == (BrainTransition{4, {{BrainConditionKind::SeesTarget, 0.0}}}), "[mm-read]");
-    CHECK_MESSAGE((search.kind == BrainStateKind::Steps && search.inner == std::vector<std::uint32_t>{2, 3}), "[mm-read] its steps");
-    CHECK_MESSAGE((walk.level == 1U && walk.parent == std::optional<std::uint32_t>{1}), "[mm-read] where a step is");
-    CHECK_MESSAGE(walk.to.at(1) == (BrainTransition{3, {{BrainConditionKind::Stuck, 1.0}}}), "[mm-read] a value");
-    CHECK_MESSAGE(look.action == BrainAction{LookAround{1.0F}}, "[mm-read]");
-    CHECK_MESSAGE((hunt.kind == BrainStateKind::Choices && hunt.inner == std::vector<std::uint32_t>{5, 6, 7}), "[mm-read] its choices");
-    CHECK_MESSAGE(slam.action == BrainAction{Attack{"slam"}}, "[ms-brain-read]");
-    CHECK_MESSAGE(slam.when.back() == (BrainCondition{BrainConditionKind::AttackReady, 0.0, "slam"}), "[ms-brain-read]");
-    CHECK_MESSAGE((face.score == BrainScore{2.0F, {}} && face.when.size() == 1U), "[mm-read]");
-    CHECK_MESSAGE((chase.action == BrainAction{GoTo{BrainPlace::LastKnown}} && chase.when.empty()), "[mm-read]");
-    CHECK_MESSAGE((calm.mood == "calm" && search.mood == "search" && hunt.mood == "hunt"), "[mv-shipped-moods]");
-    CHECK_MESSAGE((walk.mood == "search" && look.mood == "search" && slam.mood == "hunt" && chase.mood == "hunt"), "[mv-shipped-moods] what is in them");
+    REQUIRE(names == (std::vector<std::string>{"calm", "wary", "stare", "check", "peer", "leave", "walk_off", "look_back", "search", "walk", "look", "hunt", "slam",
+                                               "face", "chase"}));
+    const auto at = [&](const char* name) { return static_cast<std::uint32_t>(std::find(names.begin(), names.end(), name) - names.begin()); };
+    const auto state = [&](const char* name) -> const BrainState& { return brain->states.at(at(name)); };
+    CHECK_MESSAGE(state("calm").action == BrainAction{GoTo{BrainPlace::Home}}, "[mm-read]");
+    CHECK_MESSAGE(state("calm").to.front() == (BrainTransition{at("hunt"), {{BrainConditionKind::SeesTarget, 0.0}}}), "[mm-read]");
+    CHECK_MESSAGE(state("calm").to.at(2) == (BrainTransition{at("wary"), {{BrainConditionKind::Suspects, 0.0}}}), "[mn-read]");
+    CHECK_MESSAGE(state("stare").to.front() == (BrainTransition{at("check"), {{BrainConditionKind::InState, 1.0, 1.5}}}), "[mn-read] a time drawn");
+    CHECK_MESSAGE((state("check").action == BrainAction{GoTo{BrainPlace::LastKnown, 0.5F}}), "[mn-read] slowly");
+    for (const char* about : {"peer", "look"}) {
+        CHECK_MESSAGE((state(about).action == BrainAction{Glance{{-70.0F, 70.0F, 180.0F}, 0.6}}), "[mn-read] " << about);
+    }
+    CHECK_MESSAGE((state("search").kind == BrainStateKind::Steps && state("search").inner == std::vector<std::uint32_t>{at("walk"), at("look")}), "[mm-read] its steps");
+    CHECK_MESSAGE((state("walk").level == 1U && state("walk").parent == std::optional<std::uint32_t>{at("search")}), "[mm-read] where a step is");
+    CHECK_MESSAGE(state("walk").to.at(1) == (BrainTransition{at("look"), {{BrainConditionKind::Stuck, 1.0}}}), "[mm-read] a value");
+    CHECK_MESSAGE((state("hunt").kind == BrainStateKind::Choices && state("hunt").inner == std::vector<std::uint32_t>{at("slam"), at("face"), at("chase")}), "[mm-read] its choices");
+    CHECK_MESSAGE(state("slam").action == BrainAction{Attack{"slam"}}, "[ms-brain-read]");
+    CHECK_MESSAGE(state("slam").when.back() == (BrainCondition{BrainConditionKind::AttackReady, 0.0, 0.0, "slam"}), "[ms-brain-read]");
+    CHECK_MESSAGE((state("face").score == BrainScore{2.0F, {}} && state("face").when.size() == 1U), "[mm-read]");
+    CHECK_MESSAGE((state("chase").action == BrainAction{GoTo{BrainPlace::LastKnown}} && state("chase").when.empty()), "[mm-read]");
+    for (const auto& [name, mood] : std::vector<std::pair<const char*, const char*>>{
+             {"calm", "calm"}, {"stare", "wary"}, {"peer", "wary"}, {"walk_off", "calm"}, {"look_back", "wary"}, {"look", "search"}, {"slam", "hunt"}, {"chase", "hunt"}}) {
+        CHECK_MESSAGE(state(name).mood == mood, "[mv-shipped-moods] " << name);
+    }
     CHECK_MESSAGE(Moves(*brain), "[mm-moves]");
     CHECK_MESSAGE(!Moves(Read(Standing("a"))), "[mm-moves] one that only stands");
+    const auto blind = ParseBrain(BrainText(Standing("a"), R"("think_seconds": 0.1, "hearing": 1)"), error);
+    REQUIRE_MESSAGE(blind.has_value(), error);
+    CHECK_MESSAGE(blind->sight == Sight{}, "[mn-read] without a sight it sees nobody");
+    // The ends of what may be written: crouching changes nothing, it is wary only as it is certain, a time that is not drawn.
+    const auto ends = ParseBrain(BrainText(Standing("a", To("a", Is("in_state", R"("seconds": 2, "to_seconds": 2)"))),
+                                           R"("think_seconds": 0.1, "hearing": 1, "sight": {"zones": [{"degrees": 360, "from_metres": 0, "to_metres": 8, "near_seconds": 1,
+                                              "far_seconds": 1}], "crouch_scale": 1, "wary_at": 1, "forget_seconds": 5, "lose_seconds": 1})"),
+                                 error);
+    REQUIRE_MESSAGE(ends.has_value(), "[mn-read-ends] " << error);
+    CHECK_MESSAGE((ends->sight.crouchScale == 1.0F && ends->sight.waryAt == 1.0F), "[mn-read-ends]");
     const Brain rooted = Read(R"({"name": "a", "do": {"action": "attack", "attack": "bite"}, "to": [)" + To("b", Is("attack_ready", R"("attack": "spit")")) +
                               "]}, " + Standing("b"));
     CHECK_MESSAGE(!Moves(rooted), "[ms-brain-legs] an attack takes none");
@@ -107,18 +125,39 @@ TEST_CASE("PvP brains: each thing a brain may not say is refused, naming the sta
     };
     const auto states = [&](const std::string& text, const std::string& why) { refused(BrainText(text), why); };
     // The brain's own members.
-    const std::string sight = R"("sight": {"metres": 8, "degrees": 120})", think = R"("think_seconds": 0.1)", hearing = R"("hearing": 1)";
-    refused(R"({"version": 1})", "unsupported version");
-    refused(R"({"version": 3})", "unsupported version");
-    refused(R"({"version": 2, "id": "b", "mood": "calm"})", "the brain takes no 'mood'");
-    refused(R"({"version": 2, "id": "", )" + think + ", " + sight + ", " + hearing + R"(, "states": [)" + Standing("a") + "]}", "id is not of 1 to 64 bytes");
-    refused(R"({"version": 2, "id": ")" + std::string(65, 'b') + R"("})", "id is not of 1 to 64 bytes");
+    const std::string sight = R"("sight": {"zones": [{"degrees": 120, "from_metres": 0, "to_metres": 8}]})", think = R"("think_seconds": 0.1)", hearing = R"("hearing": 1)";
+    refused(R"({"version": 2})", "unsupported version");
+    refused(R"({"version": 4})", "unsupported version");
+    refused(R"({"version": 3, "id": "b", "mood": "calm"})", "the brain takes no 'mood'");
+    refused(R"({"version": 3, "id": "", )" + think + ", " + sight + ", " + hearing + R"(, "states": [)" + Standing("a") + "]}", "id is not of 1 to 64 bytes");
+    refused(R"({"version": 3, "id": ")" + std::string(65, 'b') + R"("})", "id is not of 1 to 64 bytes");
     refused(BrainText(Standing("a"), sight + ", " + hearing), "missing member think_seconds");
     refused(BrainText(Standing("a"), R"("think_seconds": 0, )" + sight + ", " + hearing), "think_seconds is not a finite positive number");
-    refused(BrainText(Standing("a"), think + ", " + hearing), "missing member sight");
-    refused(BrainText(Standing("a"), think + R"(, "sight": {"metres": 0, "degrees": 120}, )" + hearing), "sight.metres");
-    refused(BrainText(Standing("a"), think + R"(, "sight": {"metres": 8, "degrees": -1}, )" + hearing), "sight.degrees");
-    refused(BrainText(Standing("a"), think + R"(, "sight": {"metres": 8, "degrees": 120, "up": 1}, )" + hearing), "sight takes no 'up'");
+    const auto seeing = [&](const std::string& text, const std::string& why) {
+        refused(BrainText(Standing("a"), think + R"(, "sight": )" + text + ", " + hearing), why);
+    };
+    const std::string timed = R"({"degrees": 120, "from_metres": 0, "to_metres": 8, "near_seconds": 0.4, "far_seconds": 2})",
+                      plain = R"({"degrees": 120, "from_metres": 0, "to_metres": 8})";
+    seeing("{}", "missing member zones");
+    seeing(R"({"zones": []})", "sight.zones is empty");
+    seeing(R"({"zones": [)" + plain + R"(], "up": 1})", "takes no 'up'");
+    seeing(R"({"zones": [{"degrees": 120, "to_metres": 8}]})", "missing member from_metres");
+    seeing(R"({"zones": [{"degrees": 0, "from_metres": 0, "to_metres": 8}]})", "degrees is not a finite positive number");
+    seeing(R"({"zones": [{"degrees": 361, "from_metres": 0, "to_metres": 8}]})", "a zone's degrees are over 360");
+    seeing(R"({"zones": [{"degrees": 120, "from_metres": -1, "to_metres": 8}]})", "from_metres is below 0");
+    seeing(R"({"zones": [{"degrees": 120, "from_metres": 8, "to_metres": 8}]})", "to_metres is not over its from_metres");
+    seeing(R"({"zones": [{"degrees": 120, "from_metres": 0, "to_metres": 8, "near_seconds": 1}]})", "missing member far_seconds");
+    seeing(R"({"zones": [{"degrees": 120, "from_metres": 0, "to_metres": 8, "far_seconds": 1}]})", "missing member near_seconds");
+    seeing(R"({"zones": [{"degrees": 120, "from_metres": 0, "to_metres": 8, "near_seconds": 0, "far_seconds": 1}]})", "near_seconds is not a finite positive number");
+    seeing(R"({"zones": [)" + plain + R"(], "wary_at": 0.4})", "a sight none of whose zones takes time takes no 'wary_at'");
+    const auto tuned = [&](const std::string& more, const std::string& why) { seeing(R"({"zones": [)" + plain + ", " + timed + "]" + more + "}", why); };
+    tuned("", "missing member crouch_scale");
+    tuned(R"(, "crouch_scale": 0.9, "wary_at": 0.4, "forget_seconds": 5, "lose_seconds": 1)", "sight.crouch_scale is under 1");
+    tuned(R"(, "crouch_scale": 3, "forget_seconds": 5, "lose_seconds": 1)", "missing member wary_at");
+    tuned(R"(, "crouch_scale": 3, "wary_at": 0, "forget_seconds": 5, "lose_seconds": 1)", "sight.wary_at is not a finite positive number");
+    tuned(R"(, "crouch_scale": 3, "wary_at": 1.1, "forget_seconds": 5, "lose_seconds": 1)", "sight.wary_at is over 1");
+    tuned(R"(, "crouch_scale": 3, "wary_at": 0.4, "lose_seconds": 1)", "missing member forget_seconds");
+    tuned(R"(, "crouch_scale": 3, "wary_at": 0.4, "forget_seconds": 5)", "missing member lose_seconds");
     refused(BrainText(Standing("a"), think + ", " + sight), "missing member hearing");
     refused(BrainText(Standing("a"), think + ", " + sight + R"(, "hearing": -0.5)"), "hearing is below 0");
     refused(BrainText(""), "states is empty");
@@ -141,8 +180,12 @@ TEST_CASE("PvP brains: each thing a brain may not say is refused, naming the sta
     action(R"({"action": "go"})", "missing member to");
     action(R"({"action": "go", "to": "away"})", "to 'away' is not known");
     action(R"({"action": "face_target", "turns": 1})", "face_target takes no 'turns'");
-    action(R"({"action": "look_around"})", "missing member turns");
-    action(R"({"action": "look_around", "turns": 0})", "turns is not a finite positive number");
+    action(R"({"action": "go", "to": "home", "speed_scale": 0})", "speed_scale is not a finite positive number");
+    action(R"({"action": "look_around", "turns": 1})", "action 'look_around' is not known");
+    action(R"({"action": "glance", "degrees": [90]})", "missing member hold_seconds");
+    action(R"({"action": "glance", "degrees": [], "hold_seconds": 1})", "degrees is empty");
+    action(R"({"action": "glance", "degrees": [90, 181], "hold_seconds": 1})", "degrees has one over half a turn");
+    action(R"({"action": "glance", "degrees": [90], "hold_seconds": 0})", "hold_seconds is not a finite positive number");
     action(R"({"action": "attack"})", "missing member attack");
     action(R"({"action": "attack", "attack": "slam", "to": "home"})", "attack takes no 'to'");
     // A to and its conditions.
@@ -154,6 +197,9 @@ TEST_CASE("PvP brains: each thing a brain may not say is refused, naming the sta
     states(Standing("a", To("a", Is("heard", R"("seconds": 1)"))), "heard takes no 'seconds'");
     states(Standing("a", To("a", Is("in_state"))), "missing member seconds");
     states(Standing("a", To("a", Is("in_state", R"("seconds": 0)"))), "in_state.seconds is not a finite positive number");
+    states(Standing("a", To("a", Is("in_state", R"("seconds": 2, "to_seconds": 1.9)"))), "in_state.to_seconds is under its seconds");
+    states(Standing("a", To("a", Is("target_unseen", R"("seconds": 1, "to_seconds": 2)"))), "target_unseen takes no 'to_seconds'");
+    states(Standing("a", To("a", Is("suspects", R"("seconds": 1)"))), "suspects takes no 'seconds'");
     states(Standing("a", To("a", Is("target_within", R"("metres": -1)"))), "target_within.metres is not a finite positive number");
     states(Standing("a", To("a", Is("attack_ready"))), "missing member attack");
     states(Standing("a", To("a", Is("attack_ready", R"("attack": 1)"))), "attack_ready.attack");
@@ -339,6 +385,8 @@ TEST_CASE("PvP brains: each condition holds when what it asks is so, and not bef
     CHECK_MESSAGE(!holds(Is("heard"), [](BrainFacts& f) { f.hurt = true; }), "[mm-condition]");
     CHECK_MESSAGE(holds(Is("hurt"), [](BrainFacts& f) { f.hurt = true; }), "[mm-condition]");
     CHECK_MESSAGE(!holds(Is("hurt"), [](BrainFacts& f) { f.heard = true; }), "[mm-condition]");
+    CHECK_MESSAGE(!holds(Is("suspects"), [](BrainFacts& f) { f.seesTarget = true; }), "[mn-condition] suspects");
+    CHECK_MESSAGE(holds(Is("suspects"), [](BrainFacts& f) { f.suspects = true; }), "[mn-condition] suspects");
     const std::string unseen = Is("target_unseen", R"("seconds": 1)");
     const auto unseenFor = [&](const std::uint64_t ticks, const bool sees = false) {
         return holds(unseen, [&](BrainFacts& f) {
@@ -379,4 +427,32 @@ TEST_CASE("PvP brains: each condition holds when what it asks is so, and not bef
     CHECK_MESSAGE(!stuck(kSecond, true), "[mm-condition] it is there");
     // Its legs stood still before it came to the state: that is not this go's.
     CHECK_MESSAGE(!holds(Is("stuck", R"("seconds": 2)"), none), "[mm-condition] stuck counts from when it came to the state");
+}
+
+TEST_CASE("PvP brains: in_state with a to_seconds is over at a time between the two, another each time it is entered, the same for the same monster and step") {
+    // How long each of twenty stays was, in steps; it thinks every so many.
+    const auto stays = [](const std::uint64_t self, const std::uint64_t every = 1) {
+        const std::string to = Is("in_state", R"("seconds": 1, "to_seconds": 1.5)");
+        Mind mind(Standing("a", To("b", to)) + ", " + Standing("b", To("a", to)));
+        mind.facts.self = self;
+        std::vector<std::uint64_t> lengths;
+        std::string at = mind.Think();
+        std::uint64_t since = mind.facts.tick;
+        while (lengths.size() < 20U && mind.facts.tick < 1000 + 40 * kSecond) {
+            const std::string now = mind.Think(every);
+            if (now == at) continue;
+            lengths.push_back(mind.facts.tick - since);
+            since = mind.facts.tick;
+            at = now;
+        }
+        return lengths;
+    };
+    std::vector<std::uint64_t> mine = stays(7);
+    REQUIRE(mine.size() == 20U);
+    CHECK_MESSAGE(mine == stays(7), "[mn-drawn-same]");
+    CHECK_MESSAGE(mine != stays(8), "[mn-drawn-other] another monster");
+    for (const std::uint64_t length : mine) CHECK_MESSAGE((length >= kSecond && length <= kSecond * 3 / 2), "[mn-drawn-range] " << length);
+    for (const std::uint64_t length : stays(7, 7)) CHECK_MESSAGE((length >= kSecond && length < kSecond * 3 / 2 + 7), "[mn-drawn-late] a thought at most: " << length);
+    std::sort(mine.begin(), mine.end());
+    CHECK_MESSAGE(std::unique(mine.begin(), mine.end()) - mine.begin() >= 3, "[mn-drawn-varied]");
 }
