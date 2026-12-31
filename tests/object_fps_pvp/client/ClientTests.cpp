@@ -15291,7 +15291,9 @@ TEST_CASE("client: stash: any order of moves, put-aways, take-outs and gifts, as
                 static_cast<void>(PC::AskPutAway(stash, view, lines, items[below(items.size())]));
             } else if (kind <= 6 && !stash.save.stash.empty()) {
                 const std::size_t place = below(stash.save.stash.size());
-                static_cast<void>(PC::AskTakeOut(stash, view, lines, place, stash.save.stash[place].item, holder, slot));
+                // Most of them onto what is there: a stack takes what it has room for.
+                const PW::ItemIn onto = kind != 4 && !items.empty() ? *stage.World().Get<PW::ItemIn>(items[below(items.size())]) : PW::ItemIn{holder, slot};
+                static_cast<void>(PC::AskTakeOut(stash, view, lines, place, stash.save.stash[place].item, onto.holder, onto.slot));
             } else if (!items.empty()) {
                 const K::EntityId item = items[below(items.size())];
                 exchange.AskItemOps({kind == 7 ? PW::ItemOp{PW::ItemOpKind::Split, item, holder, slot, 5} : PW::ItemOp{PW::ItemOpKind::Move, item, holder, slot, 0}});
@@ -17901,7 +17903,10 @@ TEST_CASE("client: hideout: in a Match, with a team: an author's own safehouse i
                     options.stage = stage;
                     options.expedition = progress;
                 });
-    setup.afterMatchFrame = [&] { REQUIRE(static_cast<bool>(PW::MoveOnToNextLeg(*setup.match, *progress))); };
+    setup.afterMatchFrame = [&] {
+        if (progress->leg == 0) OtherHandsIn(setup);
+        REQUIRE(static_cast<bool>(PW::MoveOnToNextLeg(*setup.match, *progress)));
+    };
     OtherFollows(setup, hideout.game, Leg{*content.FindArena("hideout"), *content.FindStage("hideout")}, *content.FindTeamRules("cooperation"),
                  std::make_shared<LegsTold>());
     setup.Shown();
