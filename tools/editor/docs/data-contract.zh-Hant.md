@@ -24,12 +24,13 @@
 | `title_of` | 選填，和 `title` 二選一：`{"record", "field"}`，用指到它的那一筆的名字。例：武器用 `items` 裡 `weapon` 指到它的那一件；有好幾件時用總清單裡的第一件，沒有時照沒有名字的 |
 | `register` | 選填：`{"type", "id"}`，新的一筆在 `asset_catalog.json` 登記成什麼。`id` 裡一定有 `{id}` |
 | `order` | 選填，只有 `"referenced_first"`：同一種互相指到時，被指到的在總清單裡要排前面。指到自己或繞一圈時排不出來，照原本的順序，由遊戲說 |
+| `page` | 選填，只有 `false`：讀得到（`when` 走得進去、`reference` 指得到），但不出頁面，不能在工具裡打開或改。沒寫＝有頁面 |
 | `fields` | 檔裡的每一個成員，照要顯示的順序 |
 
 - `files.new`、`register.id`、`line` 裡的 `{id}` 換成那一筆的代號。
 - **有 `files.new` 就能新增**；這時 `id` 與 `register` 都要有。沒有時工具只能改現有的。
 - `version` 不列在 `fields`：工具不動它。沒有列出的其他成員，工具照原樣留著。
-- `name` 可以和 `lists` 裡的一張同名，這時 `index`、`member` 要一樣。舊工具只看 `lists`，所以 `placeable` 裡，`one_of`、`list` 以外的 `reference` 指到的一定也要在 `lists`，而且不寫 `when` 與 `written`。`records` 的欄位指到、而自己不是種類的清單（例：怪物的行動），也只寫在 `lists`。
+- `name` 可以和 `lists` 裡的一張同名，這時 `index`、`member` 要一樣。舊工具只看 `lists`，所以 `placeable` 裡，`one_of`、`list` 以外的 `reference` 指到的一定也要在 `lists`，而且不寫 `when` 與 `written`。`records` 的欄位指到、而自己不是種類的清單（例：只有一份 `index` 的一串代號），也只寫在 `lists`。
 - 同一種裡代號不能重複。總清單裡同一個檔不能寫兩次。
 
 **遇到不認得的**：之後會加別種寫法，舊工具要照樣打得開。
@@ -48,7 +49,7 @@
 | `one_of` | 物件：共同的欄位，加上恰好一種情況 | `fields`：共同的，可以是空的。`cases`：`[{"by", "label", "fields"}]` |
 | `span` | `[最少, 最多]`，兩個整數，前面不大於後面 | 選填的 `min`、`max`：兩個數都要在裡面 |
 | `line` | `{"line", "text"}`：台詞的代號與字 | `line`：代號的寫法，例 `item.{id}.name`。選填的 `max_bytes`、`line_max_bytes`：字、代號最多幾個 byte。兩個都不能是空字串 |
-| `mark` | 只有 `true` | |
+| `mark` | 只有 `true`。寫了 `optional` 時，有這個成員就是「有」，例：怪物的行動有哪些行為 | |
 
 舊型別多一個選填成員：`number` 的 `decimals`，最多幾位小數，0～9。看的是值，不是寫法：`round(v × 10ⁿ) ÷ 10ⁿ` 等於 `v`（都用 double 算）就收。例：`3` 收 16.1、16.125、`16.1250`，不收 16.1255。
 
