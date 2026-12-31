@@ -29,6 +29,7 @@ public:
     struct Grip final {
         Part part;
         Link link{}; // but for the dot
+        float apart = 0; // of a line: from the mouse, in pixels
     };
     // The free end of a link that is pulled.
     struct Pull final {

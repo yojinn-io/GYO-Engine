@@ -11,6 +11,7 @@
 #include "editor/level/gui/MapView.hpp"
 #include "editor/level/gui/Mouse.hpp"
 #include "editor/level/gui/Picture.hpp"
+#include "editor/level/gui/Route.hpp"
 #include "editor/level/gui/Wires.hpp"
 
 #include "engine/json/Writer.hpp"
@@ -25,8 +26,8 @@
 #include <vector>
 
 // The maps' workspace: one map, the things in it, those that are chosen and those the mouse holds. Every change goes
-// through the workspace's operations, or for links through the level's functions these call: what else a link's change did
-// is more than an operation answers. The editor's window gives each part its place.
+// through the workspace's operations or the level's functions these call, where more is asked or answered than by an
+// operation: what else a link's change did, how things were turned together. The editor's window gives each part its place.
 namespace editor::level::gui {
 
 // The line around what is being chosen.
@@ -48,7 +49,7 @@ public:
     // What the map is by itself has changed since it was opened, and nothing here would be lost by opening it again.
     [[nodiscard]] bool IsToReopen() const { return mapChanged_ && !notReopened_ && !IsBusy() && Document().WhereKept() != KeptIn::Nowhere; }
     // Something is held, typed or saved: not to be changed under the hand.
-    [[nodiscard]] bool IsBusy() const { return mouse_.Held() || wires_.Pulled() || asked_ || editing_ || Saving(); }
+    [[nodiscard]] bool IsBusy() const { return mouse_.Held() || wires_.Pulled() || route_.Pulled() || asked_ || editing_ || Saving(); }
     // The game is to be asked again: another program answers.
     void AskAgain() { session_.checked = session_.saving = 0; } // nor is what a save hears now the newest
     // Nothing changed for a while, and the game was not asked about this since.
@@ -67,6 +68,7 @@ public:
     void LookAway() {
         EndEdit();
         wires_.LetGoUnheld(); // nothing there would end it
+        route_.Stop();
     }
     // It could not be: what is here stays, until something changes again.
     void NotReopened(std::string why) { notReopened_ = std::move(why); }
@@ -98,6 +100,7 @@ public:
     [[nodiscard]] const std::vector<std::uint64_t>& Chosen() const noexcept { return chosen_; }
     // Those that are there, and no others; no link.
     void Choose(std::vector<std::uint64_t> ids);
+    [[nodiscard]] const RouteLines& Routes() const noexcept { return route_; }
     [[nodiscard]] const std::optional<Link>& ChosenLink() const noexcept { return wires_.Chosen(); }
     // And no thing.
     void ChooseLink(const Link& link);
@@ -161,12 +164,20 @@ private:
     void Make(const Connect& link);
     [[nodiscard]] Result<Linked> Tried(const Connect& link) const;
     void LetGoOfLink();
+    void FollowRoutes();
+    void ChangeRoute(const RouteEdit& edit);
+    // Each click in the view is one more of its points, until that is stopped.
+    void AddPoints();
+    void LetGoOfRoute();
+    // By the button; another change waits until it is let go.
+    [[nodiscard]] bool HoldsSomething() const { return mouse_.Held() || wires_.Pulled() || (route_.Pulled() && route_.Pulled()->isHeld); }
     // One in the place of another is made at once when nothing else changes.
     void MakeOrAsk(Connect link, LinkOffer offer);
     // One step, or none when a change cannot be made.
     void AsOne(const std::function<bool()>& changes);
     void UseKeys();
     void UseMouse(const MapView::Seen& seen);
+    [[nodiscard]] Mouse::Pressed PressedOn(const MapView::Seen& seen, const GYO::Engine::Math::Ray& ray, std::vector<std::uint64_t> things) const;
     void TakeHold();
     // Where it was let go.
     void PutDown(const Hand& hand);
@@ -234,6 +245,7 @@ private:
     std::string filter_;
     Mouse mouse_;
     Wires wires_;
+    RouteLines route_;
     std::optional<Question> asked_;
     bool revealLinks_ = false; // in the properties
     bool editing_ = false;

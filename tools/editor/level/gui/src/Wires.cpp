@@ -70,7 +70,7 @@ std::optional<Wires::Grip> Wires::Under(const ImVec2 mouse) const {
         least = distance;
         nearest = &one;
     }
-    return nearest != nullptr ? std::optional(Grip{Part::Line, nearest->link}) : std::nullopt;
+    return nearest != nullptr ? std::optional(Grip{Part::Line, nearest->link, least}) : std::nullopt;
 }
 
 void Wires::Take(const Level& level, const Grip& grip, const std::uint64_t of, const bool isHeld) {

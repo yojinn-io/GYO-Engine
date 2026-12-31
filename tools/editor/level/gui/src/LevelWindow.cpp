@@ -5,6 +5,7 @@
 #include "editor/foundation/JsonRead.hpp"
 #include "editor/foundation/gui/Icons.hpp"
 #include "editor/level/Picking.hpp"
+#include "editor/level/gui/RoutePanel.hpp"
 
 #include "engine/base/Assert.hpp"
 #include "engine/shell/ObjectText.hpp"
@@ -33,11 +34,13 @@ namespace color = editor::gui::color;
 constexpr float kLabelReach = 60.0F;
 constexpr float kLabelRise = 6.0F; // over the thing, in pixels
 constexpr float kDotApart = 14.0F; // from the name, to its middle
+constexpr float kDotsApart = 26.0F; // where there are two
 constexpr float kOverGround = 0.02F;
 constexpr float kAskedWidth = 400.0F;
 constexpr float kUnderFoot = 34.0F; // the plate of the held one, in pixels
 // How long the arrows are, in parts of how far away they stand.
 constexpr float kHandleSize = 0.13F;
+constexpr ImU32 kChosenBehind = (color::kChosen & ~IM_COL32_A_MASK) | IM_COL32(0, 0, 0, 110); // a point of its route is
 constexpr R::Color8 kArrowColor{250, 250, 250, 255};
 constexpr R::Color8 kNoColor{160, 160, 160, 255};
 constexpr R::Color8 kRefusedColor{225, 60, 50, 255};
@@ -122,6 +125,9 @@ void LevelWindow::Choose(std::vector<std::uint64_t> ids) {
     wires_.LetGoUnheld();
     wires_.Choose(Document(), std::nullopt);
     wires_.Follow(Document(), chosen_);
+    route_.Stop();
+    route_.Unchoose();
+    FollowRoutes();
 }
 
 void LevelWindow::ChooseLink(const Link& link) {
@@ -130,6 +136,7 @@ void LevelWindow::ChooseLink(const Link& link) {
     wires_.LetGoUnheld();
     wires_.Choose(Document(), link);
     wires_.Follow(Document(), chosen_);
+    FollowRoutes();
 }
 
 void LevelWindow::ChooseMore(const std::uint64_t id) {
@@ -257,7 +264,10 @@ void LevelWindow::Refresh() {
     const Scene& scene = Document().Objects();
     if (checked_ && followed_ == scene.objects) return;
     checked_ = true;
-    if (followed_ != scene.objects) wires_.LetGo(); // what is pulled was offered in the scene of before
+    if (followed_ != scene.objects) { // what is pulled was offered in the scene of before
+        wires_.LetGo();
+        route_.LetGoHeld();
+    }
     followed_ = scene.objects;
     still_ = 0;
     own_ = Document().Check();
@@ -268,6 +278,23 @@ void LevelWindow::Refresh() {
     const bool isAsAsked = warnedOf_ == followed_;
     std::ranges::copy_if(warnings_, std::back_inserter(said), [&](const Problem& one) { return isAsAsked || one.path != *Document().Map().scene; });
     problems_ = Together(own_, said);
+    FollowRoutes();
+}
+
+void LevelWindow::FollowRoutes() {
+    const bool isHeld = mouse_.Held() && mouse_.Held()->IsShown();
+    RouteLines::Objects things;
+    if (isHeld) {
+        for (const Hand::Thing& one : mouse_.Held()->Things()) things.push_back(one.shown);
+    } else {
+        for (const std::uint64_t id : chosen_) {
+            if (auto thing = Document().Objects().Find(id)) things.push_back(std::move(thing));
+        }
+    }
+    // Where it is held nobody has looked at its ways yet.
+    Problems ways;
+    if (!isHeld && warnedOf_ == followed_) std::ranges::copy_if(warnings_, std::back_inserter(ways), [&](const Problem& one) { return IsHere(one); });
+    route_.Follow(Document(), things, !mouse_.Held(), ways, isHeld ? Problems{} : own_);
 }
 
 // ---- the game's answers and the saves, which the window has for all workspaces
@@ -424,6 +451,23 @@ void LevelWindow::LetGoOfLink() {
     else linksSaid_ = {.refused = LinksSaid::Refusal{*offer.why, link.from, link.to}};
 }
 
+void LevelWindow::ChangeRoute(const RouteEdit& edit) {
+    EndEdit();
+    if (const auto done = session_.level.ChangeRoute(chosen_.front(), edit); done) Changed();
+    else Refused(done.error());
+}
+
+void LevelWindow::AddPoints() {
+    EndEdit();
+    Unsay();
+    wires_.LetGoUnheld();
+    if (const Route* const route = route_.Changed()) route_.Take({RouteLines::Part::Dot, route->points.size()}, false);
+}
+
+void LevelWindow::LetGoOfRoute() {
+    if (const auto edit = route_.LetGo()) ChangeRoute(*edit);
+}
+
 void LevelWindow::Unsay() {
     notice_.reset();
     linksSaid_ = {};
@@ -442,14 +486,14 @@ void LevelWindow::Changed() {
 
 void LevelWindow::Undo() {
     wires_.LetGoUnheld();
-    if (mouse_.Held() || wires_.Pulled()) return;
+    if (HoldsSomething()) return;
     EndEdit();
     if (session_.level.Undo()) Changed();
 }
 
 void LevelWindow::Redo() {
     wires_.LetGoUnheld();
-    if (mouse_.Held() || wires_.Pulled()) return;
+    if (HoldsSomething()) return;
     EndEdit();
     if (session_.level.Redo()) Changed();
 }
@@ -469,6 +513,11 @@ void LevelWindow::AsOne(const std::function<bool()>& changes) {
 
 void LevelWindow::Remove() {
     if (const auto link = wires_.Chosen()) return Fulfil(Disconnect{*link});
+    if (const auto part = route_.Chosen()) {
+        const RouteEdit edit = route_.IsPointChosen() ? RouteEdit(TakePoint{*part}) : RouteEdit(TakeRoute{});
+        route_.Unchoose();
+        return ChangeRoute(edit);
+    }
     LinksSaid said;
     AsOne([&] {
         return std::ranges::all_of(chosen_, [&](const std::uint64_t id) {
@@ -550,6 +599,7 @@ std::vector<std::shared_ptr<const SceneObject>> LevelWindow::InView() const {
 void LevelWindow::ShowThings(Picture& picture) {
     if (std::exchange(shownCut_, view_.Cut()) != view_.Cut()) thingsChanged_ = true;
     if (!std::exchange(thingsChanged_, false)) return;
+    FollowRoutes();
     picture.HideAll(PieceKind::Thing);
     picture.HideAll(PieceKind::Arrow);
     for (const auto& object : InView()) {
@@ -582,6 +632,10 @@ void LevelWindow::UseKeys() {
             thingsChanged_ = true;
         } else if (wires_.Pulled()) {
             wires_.LetGo();
+        } else if (route_.Pulled()) {
+            route_.Stop();
+        } else if (!mouse_.IsDown() && route_.Chosen()) {
+            route_.Unchoose(); // what it is of stays chosen
         } else if (!mouse_.IsDown()) {
             Choose({});
         }
@@ -594,8 +648,29 @@ void LevelWindow::UseKeys() {
     if (pressed(ImGuiKey_Delete) || pressed(ImGuiKey_Backspace)) Remove();
 }
 
+Mouse::Pressed LevelWindow::PressedOn(const MapView::Seen& seen, const Math::Ray& ray, std::vector<std::uint64_t> things) const {
+    const ImGuiIO& io = ImGui::GetIO();
+    const auto handles = HandlesIn(seen);
+    Mouse::Pressed on{io.MousePos, ray, std::move(things), handles ? handles->Under(io.MousePos) : std::nullopt, {}, {}, io.KeyShift};
+    if (io.KeyShift) return on;
+    const auto wire = wires_.Under(io.MousePos);
+    const auto route = route_.Under(io.MousePos);
+    // The arrows before all; the dots and the points, which are small, before the ring; of two lines the nearer one.
+    if (!on.handle || *on.handle == Gui::Handle::Turn) {
+        if (wire && wire->part == Wires::Part::Dot) on.wire = wire;
+        else if (route && route->part != RouteLines::Part::Line) on.route = route;
+    }
+    if (!on.handle && !on.wire && !on.route) {
+        if (route && (!wire || (wire->part == Wires::Part::Line && route->apart < wire->apart))) on.route = route;
+        else on.wire = wire;
+    }
+    if (on.wire || on.route) on.handle.reset();
+    return on;
+}
+
 void LevelWindow::UseMouse(const MapView::Seen& seen) {
     const ImGuiIO& io = ImGui::GetIO();
+    const double step = io.KeyCtrl || io.KeySuper ? 0 : view_.Step();
     const auto ray = seen.RayAt(io.MousePos);
     const bool isClicked = ray && ImGui::IsItemClicked(ImGuiMouseButton_Left) && !io.KeyAlt;
     const auto under = [&] {
@@ -606,28 +681,29 @@ void LevelWindow::UseMouse(const MapView::Seen& seen) {
         if (isClicked) LetGoOfLink();
         return;
     }
-    if (isClicked) {
-        const auto handles = HandlesIn(seen);
-        Mouse::Pressed on{io.MousePos, *ray, under(), handles ? handles->Under(io.MousePos) : std::nullopt, {}, io.KeyShift};
-        // The arrows before all; the dot, which is small, before the ring.
-        const auto wire = io.KeyShift ? std::nullopt : wires_.Under(io.MousePos);
-        if (wire && (!on.handle || (*on.handle == Gui::Handle::Turn && wire->part == Wires::Part::Dot))) {
-            on.wire = wire;
-            on.handle.reset();
-        }
-        mouse_.Press(std::move(on));
+    const auto overRoute = [&] {
+        const auto ground = ray ? Document().Walls().GroundAt(*ray, view_.Cut()) : std::nullopt;
+        route_.Over(Document(), under(), ground ? std::optional(Three{OnGrid(ground->x, step), ground->y, OnGrid(ground->z, step)}) : std::nullopt);
+    };
+    if (route_.Pulled() && !route_.Pulled()->isHeld) {
+        overRoute();
+        if (isClicked) LetGoOfRoute();
+        return;
     }
-    if (mouse_.IsDown() && !mouse_.Held() && !wires_.Pulled() && ImGui::IsMouseDragging(ImGuiMouseButton_Left)) TakeHold();
+    if (isClicked) mouse_.Press(PressedOn(seen, *ray, under()));
+    if (mouse_.IsDown() && !mouse_.Held() && !wires_.Pulled() && !route_.Pulled() && ImGui::IsMouseDragging(ImGuiMouseButton_Left)) TakeHold();
     if (wires_.Pulled()) wires_.Over(under());
-    if (mouse_.Follow(Document(), ray, view_.Cut(), io.KeyCtrl || io.KeySuper ? 0 : view_.Step())) thingsChanged_ = true;
+    if (route_.Pulled()) overRoute();
+    if (mouse_.Follow(Document(), ray, view_.Cut(), step)) thingsChanged_ = true;
     if (ImGui::IsMouseDown(ImGuiMouseButton_Left)) return;
-    if (!mouse_.Held() && wires_.Pulled()) {
+    if (!mouse_.Held() && (wires_.Pulled() || route_.Pulled())) {
         mouse_.GiveUpPress();
-        return LetGoOfLink();
+        return wires_.Pulled() ? LetGoOfLink() : LetGoOfRoute();
     }
     Mouse::Let let = mouse_.LetGo(Document(), seen, view_.Cut(), chosen_, io.MousePos);
     if (const auto* const hand = std::get_if<Hand>(&let)) PutDown(*hand);
     else if (const auto* const wire = std::get_if<Wires::Grip>(&let); wire != nullptr && wire->part != Wires::Part::Dot) ChooseLink(wire->link);
+    else if (const auto* const route = std::get_if<RouteLines::Grip>(&let)) route_.Choose(*route);
     else if (auto* const ids = std::get_if<Mouse::Ids>(&let)) Choose(std::move(*ids));
 }
 
@@ -635,6 +711,10 @@ void LevelWindow::TakeHold() {
     auto taken = mouse_.Take(Document(), chosen_, HandlesAt());
     if (taken.chosen) Choose(std::move(*taken.chosen));
     if (taken.refused) Refused(*taken.refused);
+    if (taken.route) {
+        EndEdit();
+        if (!route_.Take(*taken.route)) mouse_.GiveUpPress();
+    }
     if (!taken.wire) return;
     EndEdit();
     wires_.Take(Document(), *taken.wire, chosen_.empty() ? 0 : chosen_.front());
@@ -652,23 +732,19 @@ void LevelWindow::PutDown(const Hand& hand) {
     if (what == Hand::Does::Copy && std::ranges::all_of(hand.Things(), [](const Hand::Thing& one) { return one.shown->Text() == one.thing->Text(); })) return;
     std::vector<std::uint64_t> ids;
     AsOne([&] {
+        const auto put = [&](const Hand::Thing& one) -> Result<std::uint64_t> {
+            if (what == Hand::Does::Add) return session_.level.Add(one.thing->Kind(), one.place);
+            if (what == Hand::Does::Copy) return session_.level.Copy(one.from, one.place, hand.Turned());
+            if (auto moved = session_.level.Move(one.from, one.place, hand.Turned()); !moved) return Base::Err(std::move(moved).error());
+            return one.from;
+        };
         const bool areAll = std::ranges::all_of(hand.Things(), [&](const Hand::Thing& one) {
-            const auto id = Do(what == Hand::Does::Add ? op::kAdd : what == Hand::Does::Copy ? op::kCopy : op::kMove, [&](Json::Writer& writer) {
-                writer.Key(what == Hand::Does::Add ? arg::kKind : arg::kId);
-                if (what == Hand::Does::Add) writer.String(one.thing->Kind());
-                else writer.Uint(one.from);
-                for (std::size_t axis = 0; axis < arg::kAt.size(); ++axis) {
-                    writer.Key(arg::kAt[axis]);
-                    writer.Double(one.place.at[axis]);
-                }
-                if (one.place.yaw) {
-                    writer.Key(arg::kYaw);
-                    writer.Double(*one.place.yaw);
-                }
-            });
+            const auto id = put(one);
             if (id) ids.push_back(*id);
+            else Refused(id.error());
             return id.has_value();
         });
+        if (areAll) Changed();
         if (areAll && what == Hand::Does::Copy) {
             std::vector<std::pair<std::uint64_t, std::uint64_t>> copies;
             for (std::size_t i = 0; i < ids.size(); ++i) copies.emplace_back(hand.Things()[i].from, ids[i]);
@@ -692,6 +768,8 @@ std::optional<Three> LevelWindow::HandlesAt() const {
 std::optional<Gui::Handles> LevelWindow::HandlesIn(const MapView::Seen& seen) const {
     // Not over what is not shown; a new thing is held by itself.
     if (mouse_.Held() && (!mouse_.Held()->IsShown() || mouse_.Held()->What() == Hand::Does::Add)) return std::nullopt;
+    // What is pulled or taken out then is a part of its route.
+    if (route_.Pulled() || route_.Chosen()) return std::nullopt;
     const auto box = ChosenBox();
     const auto at = HandlesAt();
     if (!at || !box || !Shown(*box, view_.Cut())) return std::nullopt;
@@ -742,7 +820,7 @@ void LevelWindow::DrawThings(const Gui::Speech& speech, const MapView::Seen& see
         const Hand::Thing* held = HeldAs(*object);
         const bool isChosen = mouse_.Held() && mouse_.Held()->IsShown() ? held != nullptr : IsChosen(object->Id());
         const bool isOver = wires_.Fits(object->Id()) && wires_.Pulled()->over == object->Id();
-        if (isChosen) DrawFrame(seen, *box, held != nullptr && !held->fits ? color::kError : color::kChosen);
+        if (isChosen) DrawFrame(seen, *box, held != nullptr && !held->fits ? color::kError : route_.Chosen() ? kChosenBehind : color::kChosen);
         else if (wires_.Fits(object->Id())) DrawFrame(seen, *box, color::kBlue);
         label(top(*box), isOver ? speech(wires_.Pulled()->isHeld ? "link.let_go" : "link.click", {{"name", NameOf(speech, *object)}}) : NameOf(speech, *object), isChosen || isOver);
     }
@@ -771,15 +849,19 @@ void LevelWindow::DrawThings(const Gui::Speech& speech, const MapView::Seen& see
     };
     // Beside the name of the one that is chosen, where something can happen to it.
     std::optional<ImVec2> dot;
+    std::optional<ImVec2> routeDot;
     if (const auto one = chosen_.size() == 1 && !mouse_.Held() ? Document().Objects().Find(chosen_.front()) : nullptr) {
         const Kind* kind = KindOf(*one);
         const auto box = Document().BoxOf(*one);
         const auto at = box && Shown(*box, view_.Cut()) ? seen.OnScreen(top(*box)) : std::nullopt;
-        if (at && CanBegin(*kind)) {
+        if (at) {
             const Gui::Plate name({at->x, at->y - kLabelRise}, NameOf(speech, *one));
-            dot = ImVec2{name.high.x + kDotApart, (name.low.y + name.high.y) / 2};
+            const ImVec2 first{name.high.x + kDotApart, (name.low.y + name.high.y) / 2};
+            if (kind != nullptr && CanBegin(*kind)) dot = first;
+            routeDot = dot ? ImVec2{first.x + kDotsApart, first.y} : first;
         }
     }
+    route_.Draw(speech, seen, routeDot, seen.Within(ImGui::GetIO().MousePos));
     wires_.Draw(speech, Document(), end, dot, seen.Within(ImGui::GetIO().MousePos));
     for (const Gui::Plate& plate : plates) plate.Draw();
     ImGui::PopClipRect();
@@ -950,6 +1032,7 @@ void LevelWindow::DrawTray(const Gui::Speech& speech) {
         if (!isTaken) continue;
         trayPressed_ = false;
         wires_.LetGoUnheld();
+        route_.Stop();
         auto made = Document().NewOne(kind.kind, {});
         if (made) mouse_.Hold(Hand(Hand::Does::Add, std::vector{Hand::Thing{std::move(*made)}}, Math::Vec3{}));
         else Refused(made.error());
@@ -1040,6 +1123,7 @@ void LevelWindow::DrawLinks(const Gui::Speech& speech, const SceneObject& object
         if (ImGui::Button((add + "###add").c_str())) {
             EndEdit();
             Unsay();
+            route_.Stop();
             wires_.Take(Document(), {Wires::Part::Dot}, object.Id(), false);
         }
     }
@@ -1051,7 +1135,7 @@ void LevelWindow::DrawLinks(const Gui::Speech& speech, const SceneObject& object
 // said in place of "none", and is not to be given there, where it could only be the same or wrong.
 void LevelWindow::DrawStart(const Gui::Speech& speech, const SceneObject& object, const Problems& problems, const std::string& reveal, const Gui::Referred& referred) {
     const Kind& kind = *KindOf(object);
-    Gui::FieldsShown::Apart apart{.field = kind.starts, .isIt = true};
+    Gui::FieldsShown::Apart apart{.field = kind.starts};
     if (const auto start = SharedStartOf(Document().Game().description, Document().Objects(), object.Id())) {
         apart.canBeGiven = start->leader == object.Id();
         apart.unset = speech(apart.canBeGiven ? "link.others_start_so" : "link.starts_as",
@@ -1121,12 +1205,18 @@ void LevelWindow::DrawProperties(const Gui::Speech& speech, const Gui::Referred&
     if (kind == nullptr) Gui::ColoredWrapped(color::kWarning, speech("level.unknown_kind"));
     // Under the links, which say how it starts too.
     const bool hasStart = one != nullptr && kind != nullptr && !kind->starts.empty();
-    Problems ofStart;
-    if (hasStart) {
-        const auto starts = std::ranges::stable_partition(own, [&](const Problem& problem) { return problem.member != kind->starts; });
-        ofStart.assign(starts.begin(), starts.end());
-        own.erase(starts.begin(), starts.end());
-    }
+    std::vector<std::string> elsewhere;
+    const auto apart = [&](const std::string& field) {
+        elsewhere.push_back(field);
+        const auto its = std::ranges::stable_partition(own, [&](const Problem& problem) { return !IsOfField(problem.member, field); });
+        Problems taken(its.begin(), its.end());
+        own.erase(its.begin(), its.end());
+        return taken;
+    };
+    const Problems ofStart = hasStart ? apart(kind->starts) : Problems{};
+    // Of several it is only seen on the map.
+    const auto route = RouteOf(Document().Game(), *objects.front());
+    const Problems ofRoute = route ? apart(FieldOfRoute(*kind).name) : Problems{};
     const std::string reveal = std::exchange(revealField_, {});
     // What the file has must live as long as its values are looked at.
     std::vector<std::shared_ptr<const SceneObject>> saved;
@@ -1137,9 +1227,10 @@ void LevelWindow::DrawProperties(const Gui::Speech& speech, const Gui::Referred&
     }
     static const std::vector<Field> kNoFields;
     ImGui::PushID(std::to_string(objects.front()->Id()).c_str());
-    const Gui::FieldEdits edits = Gui::DrawFields(speech, {.fields = kind != nullptr ? kind->fields : kNoFields, .things = std::move(things), .problems = own,
-                                                           .lists = Document().Game().lists, .reveal = reveal, .referred = referred,
-                                                           .apart = hasStart ? std::optional(Gui::FieldsShown::Apart{.field = kind->starts}) : std::nullopt});
+    Gui::FieldEdits edits = Gui::DrawFields(speech, {.fields = kind != nullptr ? kind->fields : kNoFields, .things = things, .problems = own,
+                                                     .lists = Document().Game().lists, .reveal = reveal, .referred = referred, .elsewhere = std::move(elsewhere)});
+    std::optional<RouteWish> wish;
+    if (one != nullptr && route) wish = DrawRoute(speech, Document(), *kind, things.front(), *route, ofRoute, reveal, referred, edits);
     ImGui::PopID();
     if (one != nullptr) {
         // Around the data. Links that cannot be read are shown as they are.
@@ -1160,6 +1251,8 @@ void LevelWindow::DrawProperties(const Gui::Speech& speech, const Gui::Referred&
         }
     }
     if (!edits.goesOn || edits.hasEnded) EndEdit();
+    if (wish && wish->edit) ChangeRoute(*wish->edit);
+    else if (wish) AddPoints();
     // Of what is there now, and the last: what is asked for here changes it.
     const auto now = [&] { return objects.size() == 1 ? Document().Objects().Find(objects.front()->Id()) : nullptr; };
     if (const auto it = now()) DrawLinks(speech, *it, ofLinks);
@@ -1232,11 +1325,18 @@ std::vector<Gui::Hint> LevelWindow::Hints(const Gui::Speech& speech) const {
                 {Gui::kCommandKey, speech("hint.freely", {{"length", step}})},
                 {"Esc", speech("hint.stop")}};
     }
+    if (const auto& pull = route_.Pulled()) {
+        return {{speech(pull->isHeld ? "hint.release" : "hint.left"), speech("hint.put_point")},
+                {Gui::kCommandKey, speech("hint.freely", {{"length", Gui::Metres(view_.Step())}})},
+                {"Esc", speech(pull->isHeld ? "hint.stop" : "hint.done")}};
+    }
     if (wires_.Pulled()) return {{speech(wires_.Pulled()->isHeld ? "hint.release" : "hint.left"), speech("hint.connect")}, {"Esc", speech("hint.stop")}};
     if (view_.Held() == MapView::Hold::Look) {
         return {{"W A S D", speech("hint.fly")}, {"Q E", speech("hint.up_down")}, {"Shift", speech("hint.faster")}};
     }
     if (wires_.Chosen()) return {{speech("hint.ends"), speech("hint.reconnect")}, {"Delete", speech("hint.remove")}, {"F", speech("hint.aim")}, {"Esc", speech("hint.unchoose")}};
+    if (route_.IsPointChosen()) return {{speech("hint.drag"), speech("hint.move")}, {"Delete", speech("hint.remove_point")}, {"Esc", speech("hint.back_to_thing")}};
+    if (route_.Chosen()) return {{speech("hint.drag"), speech("hint.new_point")}, {"Delete", speech("hint.remove_route")}, {"Esc", speech("hint.back_to_thing")}};
     return HintsAtRest(speech, !chosen_.empty(), ChosenBox().has_value());
 }
 

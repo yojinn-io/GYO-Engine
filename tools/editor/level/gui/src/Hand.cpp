@@ -59,15 +59,15 @@ bool Hand::Go(const Level& level, const Three& way, const double turn) {
         if (place.yaw) *place.yaw += turn;
         places.push_back(place);
     }
-    return Put(level, places);
+    return Put(level, places, things_.size() > 1 ? turn : 0);
 }
 
-bool Hand::Put(const Level& level, const std::vector<Placement>& places) {
+bool Hand::Put(const Level& level, const std::vector<Placement>& places, const double turn) {
     const auto isThere = [](const Thing& one, const Placement& place) { return one.shown && one.place == place; };
     if (std::ranges::equal(things_, places, isThere)) return false;
     std::vector<std::shared_ptr<const SceneObject>> shown;
     for (std::size_t i = 0; i < things_.size(); ++i) {
-        auto there = level.PutAt(*things_[i].thing, places[i]);
+        auto there = level.PutAt(*things_[i].thing, places[i], turn);
         if (!there) return false;
         shown.push_back(std::move(*there));
     }
@@ -76,6 +76,7 @@ bool Hand::Put(const Level& level, const std::vector<Placement>& places) {
         things_[i].fits = level.Fits(*shown[i]);
         things_[i].shown = std::move(shown[i]);
     }
+    turned_ = turn;
     return true;
 }
 

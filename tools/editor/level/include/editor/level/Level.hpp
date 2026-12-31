@@ -5,6 +5,7 @@
 #include "editor/foundation/Saving.hpp"
 #include "editor/level/Links.hpp"
 #include "editor/level/Placing.hpp"
+#include "editor/level/Routes.hpp"
 #include "editor/level/Scene.hpp"
 
 #include <chrono>
@@ -64,7 +65,9 @@ public:
     [[nodiscard]] Result<std::shared_ptr<const SceneObject>> NewOne(std::string_view kind, const Placement& place) const;
     // Each with an id of its own, in the order of the originals.
     [[nodiscard]] Result<std::vector<std::shared_ptr<const SceneObject>>> CopiesOf(std::span<const std::uint64_t> ids) const;
-    [[nodiscard]] Result<std::shared_ptr<const SceneObject>> PutAt(const SceneObject& object, const Placement& place) const;
+    // Its route goes along. turn: how far it turned about a point with others, which its route then does as well; one that is
+    // only turned where it stands leaves its route as it is.
+    [[nodiscard]] Result<std::shared_ptr<const SceneObject>> PutAt(const SceneObject& object, const Placement& place, double turn = 0) const;
     [[nodiscard]] bool Fits(const SceneObject& object) const;
     // The things as the file had them when it was opened or last saved.
     [[nodiscard]] const Scene& AsSaved() const noexcept { return file_.Objects(); }
@@ -72,12 +75,13 @@ public:
     // CannotPlace when it would be in a wall or in the ground, for these three. The id of the new one.
     [[nodiscard]] Result<std::uint64_t> Add(std::string_view kind, const Placement& place);
     // With its own links; those to others are LinkCopies'.
-    [[nodiscard]] Result<std::uint64_t> Copy(std::uint64_t id, const Placement& place);
+    [[nodiscard]] Result<std::uint64_t> Copy(std::uint64_t id, const Placement& place, double turn = 0);
     // Without a yaw it keeps its own.
-    [[nodiscard]] Result<void> Move(std::uint64_t id, const Placement& place);
+    [[nodiscard]] Result<void> Move(std::uint64_t id, const Placement& place, double turn = 0);
     // field: '.' into a group; value: JSON, null to take the member out. Any value is taken, and Check says what is
     // wrong with it: what an author types is not lost. Unknown for a field the editor only shows as written.
     [[nodiscard]] Result<void> Set(std::uint64_t id, std::string_view field, std::string_view value);
+    [[nodiscard]] Result<void> ChangeRoute(std::uint64_t id, const RouteEdit& edit);
     // Also a thing of a kind the description does not have. The links of it go too.
     [[nodiscard]] Result<LinkNote> Remove(std::uint64_t id);
     // act: none for the same state (Links.hpp: Connected, Disconnected).
@@ -86,8 +90,8 @@ public:
     // Of things copied together (original, copy): the copies are connected as the originals are to each other.
     void LinkCopies(std::span<const std::pair<std::uint64_t, std::uint64_t>> copies);
 
-    // What the editor itself finds: values the description does not allow (errors), things in walls, over nothing or off the map
-    // (warnings).
+    // What the editor itself finds: values the description does not allow (errors), things and points of routes in
+    // walls, over nothing or off the map (warnings).
     [[nodiscard]] Problems Check() const { return Check(Objects()); }
 
     // The last step as it would be written, an open drag left out.
@@ -167,7 +171,7 @@ private:
     [[nodiscard]] bool IsOnMap(GYO::Engine::Math::Vec3 point) const;
     [[nodiscard]] Result<std::shared_ptr<const SceneObject>> Find(std::uint64_t id) const;
     // PutAt, when it fits there.
-    [[nodiscard]] Result<std::shared_ptr<const SceneObject>> Placed(const SceneObject& object, const Placement& place) const;
+    [[nodiscard]] Result<std::shared_ptr<const SceneObject>> Placed(const SceneObject& object, const Placement& place, double turn = 0) const;
     [[nodiscard]] Result<std::shared_ptr<const SceneObject>> Made(std::string_view kind, std::string_view data, Scene all) const;
     [[nodiscard]] Result<std::uint64_t> Append(const Result<std::shared_ptr<const SceneObject>>& made, const Placement& place);
     // Beside those set aside before; where it is.

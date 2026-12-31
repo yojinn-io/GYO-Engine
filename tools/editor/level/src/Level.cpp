@@ -23,30 +23,8 @@ namespace Json = GYO::Engine::Json;
 namespace Math = GYO::Engine::Math;
 using Object = std::shared_ptr<const SceneObject>;
 
-// To a tenth of a millimetre, and angles as the files have them (-1.5707963): turned a quarter and back, a thing's line
-// is what it was.
-constexpr double kPlaces = 1e4;
-constexpr double kAnglePlaces = 1e7;
-
-double Rounded(const double value, const double places) {
-    return std::round(value * places) / places + 0.0; // no -0.0
-}
-
-Placement AsWritten(Placement place) {
-    for (double& number : place.at) number = Rounded(number, kPlaces);
-    if (place.yaw) place.yaw = Rounded(*place.yaw, kAnglePlaces);
-    return place;
-}
-
-std::string TextOfPlace(const Three& at) {
-    std::string text;
-    Json::Writer writer(text);
-    writer.BeginArray();
-    for (const double number : at) writer.Double(number);
-    writer.EndArray();
-    GYO_ASSERT(writer.Finish().has_value());
-    return text;
-}
+// Of a route's point, for what is said about it: how large it is that goes there only the game knows.
+constexpr Math::Vec3 kPointHalf{0.05F, 0.25F, 0.05F};
 
 std::string TextOfAngle(const double angle) {
     std::string text;
@@ -141,7 +119,7 @@ Result<Object> Level::Find(const std::uint64_t id) const {
     return object;
 }
 
-Result<Object> Level::PutAt(const SceneObject& object, const Placement& place) const {
+Result<Object> Level::PutAt(const SceneObject& object, const Placement& place, const double turn) const {
     const Kind* kind = project_->description.FindKind(object.Kind());
     if (kind == nullptr) return Base::Err(UnknownOne("the game's description has no such kind", object.Kind()));
     std::string text = object.Text();
@@ -157,8 +135,14 @@ Result<Object> Level::PutAt(const SceneObject& object, const Placement& place) c
     if (!std::ranges::all_of(at, IsInReach) || !IsInReach(yaw.value_or(0))) {
         return Base::Err(Error::Make(ErrorCode::CannotPlace, "no map is that large", std::to_string(object.Id())));
     }
-    if (!now || (now->at != at && now->at != place.at)) {
+    const bool isMoved = !now || (now->at != at && now->at != place.at);
+    if (isMoved) {
         if (auto written = write(kind->at, TextOfPlace(at)); !written) return Base::Err(std::move(written).error());
+    }
+    if (now) {
+        auto taken = WithPointsMoved(*project_, object, std::move(text), now->at, isMoved ? at : now->at, turn);
+        if (!taken) return Base::Err(std::move(taken).error());
+        text = std::move(*taken);
     }
     if (yaw && (!now || (now->yaw != yaw && now->yaw != place.yaw))) {
         if (auto written = write(kind->yaw, TextOfAngle(*yaw)); !written) return Base::Err(std::move(written).error());
@@ -176,8 +160,8 @@ bool Level::Fits(const SceneObject& object) const {
     return !box || solid_.Fits(*box);
 }
 
-Result<Object> Level::Placed(const SceneObject& object, const Placement& place) const {
-    auto placed = PutAt(object, place);
+Result<Object> Level::Placed(const SceneObject& object, const Placement& place, const double turn) const {
+    auto placed = PutAt(object, place, turn);
     if (placed && !Fits(**placed)) {
         return Base::Err(Error::Make(ErrorCode::CannotPlace, "it would be in a wall or in the ground", TextOfPlace(place.at)));
     }
@@ -249,10 +233,10 @@ Result<std::uint64_t> Level::Add(const std::string_view kind, const Placement& p
     return Append(NewOne(kind, place), place);
 }
 
-Result<std::uint64_t> Level::Copy(const std::uint64_t id, const Placement& place) {
+Result<std::uint64_t> Level::Copy(const std::uint64_t id, const Placement& place, const double turn) {
     auto copies = CopiesOf({&id, 1});
     if (!copies) return Base::Err(std::move(copies).error());
-    auto placed = Placed(*copies->front(), place);
+    auto placed = Placed(*copies->front(), place, turn);
     if (!placed) return Base::Err(std::move(placed).error());
     const std::pair copied{id, (*placed)->Id()};
     Scene next = Objects();
@@ -261,10 +245,10 @@ Result<std::uint64_t> Level::Copy(const std::uint64_t id, const Placement& place
     return copied.second;
 }
 
-Result<void> Level::Move(const std::uint64_t id, const Placement& place) {
+Result<void> Level::Move(const std::uint64_t id, const Placement& place, const double turn) {
     const auto object = Find(id);
     if (!object) return Base::Err(object.error());
-    auto placed = Placed(**object, place);
+    auto placed = Placed(**object, place, turn);
     if (!placed) return Base::Err(std::move(placed).error());
     Replace(id, std::move(*placed));
     return {};
@@ -283,8 +267,24 @@ Result<void> Level::Set(const std::uint64_t id, const std::string_view field, co
     const bool isNull = given->Root().GetKind() == Json::Kind::Null;
     auto text = detail::WithMember((*object)->Text(), "data." + std::string(field), isNull ? std::nullopt : std::optional(value));
     if (!text) return Base::Err(std::move(text).error());
+    // Its route goes along, however it is moved.
+    const auto to = detail::ThreeNumbers(given->Root());
+    if (const auto from = field == kind->at && to ? PlaceOf(*kind, (*object)->Data()) : std::nullopt) {
+        text = WithPointsMoved(*project_, **object, std::move(*text), from->at, *to, 0);
+        if (!text) return Base::Err(std::move(text).error());
+    }
     auto changed = SceneObject::Read(std::move(*text), std::to_string(id));
     if (!changed) return Base::Err(std::move(changed).error());
+    Replace(id, std::move(*changed));
+    return {};
+}
+
+Result<void> Level::ChangeRoute(const std::uint64_t id, const RouteEdit& edit) {
+    const auto object = Find(id);
+    if (!object) return Base::Err(object.error());
+    auto changed = WithRoute(*project_, Objects(), **object, edit);
+    if (!changed) return Base::Err(std::move(changed).error());
+    if ((*changed)->Text() == (*object)->Text()) return {};
     Replace(id, std::move(*changed));
     return {};
 }
@@ -362,13 +362,17 @@ Problems Level::Check(const Scene& scene) const {
         const Kind* kind = project_->description.FindKind(object->Kind());
         if (kind == nullptr) continue; // the description may be older than the game, which will say
         Problems found = CheckValues(kind->fields, object->Data(), project_->lists, project_->recordAt);
-        if (const auto box = BoxOf(*object)) {
+        const auto look = [&](const ObjectBox& box, const std::string& member) {
             const auto warn = [&](const char* word) {
-                found.push_back({.severity = Severity::Warning, .member = kind->at, .message = Phrase{word, {}}});
+                found.push_back({.severity = Severity::Warning, .member = member, .message = Phrase{word, {}}});
             };
-            if (!solid_.Fits(*box)) warn("level.in_wall");
-            else if (!IsOnMap(box->center)) warn("level.off_map");
-            else if (!solid_.Holds(*box)) warn("level.in_air");
+            if (!solid_.Fits(box)) warn("level.in_wall");
+            else if (!IsOnMap(box.center)) warn("level.off_map");
+            else if (!solid_.Holds(box)) warn("level.in_air");
+        };
+        if (const auto box = BoxOf(*object)) look(*box, kind->at);
+        if (const auto route = RouteOf(*project_, *object)) {
+            for (std::size_t i = 0; i < route->points.size(); ++i) look({ToVec3(route->points[i]) + Math::Vec3{0, kPointHalf.y, 0}, kPointHalf, 0}, PlaceOfPoint(*kind->route, i));
         }
         for (Problem& problem : found) {
             problem.path = *map_.scene;

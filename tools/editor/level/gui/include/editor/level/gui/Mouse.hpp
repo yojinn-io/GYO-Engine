@@ -3,6 +3,7 @@
 #include "editor/level/Level.hpp"
 #include "editor/level/gui/Hand.hpp"
 #include "editor/level/gui/MapView.hpp"
+#include "editor/level/gui/Route.hpp"
 #include "editor/level/gui/Wires.hpp"
 
 #include <imgui.h>
@@ -26,17 +27,20 @@ public:
         GYO::Engine::Math::Ray ray;
         Ids things;
         std::optional<editor::gui::Handle> handle; // it is over the things
-        std::optional<Wires::Grip> wire;           // as is this; not both
+        std::optional<Wires::Grip> wire;           // as are these; only one of the three
+        std::optional<RouteLines::Grip> route{};
         bool isShift = false;
     };
     // What it was dragged from there with.
     struct Taken final {
         std::optional<Ids> chosen; // instead of what was
         std::optional<Wires::Grip> wire;
+        std::optional<RouteLines::Grip> route;
         std::optional<Error> refused; // a copy that cannot be made: the press is given up
     };
-    // What it was let go with: nothing to do, what was held, a link that was clicked, or what is chosen from now on.
-    using Let = std::variant<std::monostate, Hand, Wires::Grip, Ids>;
+    // What it was let go with: nothing to do, what was held, a link or a part of a route that was clicked, or
+    // what is chosen from now on.
+    using Let = std::variant<std::monostate, Hand, Wires::Grip, RouteLines::Grip, Ids>;
 
     // With one more, or without it when it is there.
     [[nodiscard]] static Ids Toggled(Ids ids, std::uint64_t id);

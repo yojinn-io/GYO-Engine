@@ -137,6 +137,7 @@ inline constexpr std::size_t kOnOffActions = 3;
 struct RouteFields final {
     std::string points; // a List of a Group, whose first Position is where the point is
     std::string at;     // that Position
+    std::optional<std::size_t> most;
     std::string loop;   // a Choice: with this value the last point leads to the start, with any other one goes back
     std::string loopValue;
     std::string on;           // a Boolean: whether it is gone at all

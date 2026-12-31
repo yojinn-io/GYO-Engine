@@ -256,7 +256,7 @@ public:
         return all;
     }
 
-    [[nodiscard]] bool IsApart() const { return shown_.apart && shown_.apart->isIt; }
+    [[nodiscard]] bool IsApart() const { return shown_.apart.has_value(); }
 
     void Draw(const Rows& rows, const std::vector<Cell>& of, const std::string& within) {
         const auto in = [&](const std::string_view name) {
@@ -520,7 +520,7 @@ private:
             ImGui::PopID();
         }
         const auto start = StartRow(field, cells.front().now, StartOf(of));
-        ImGui::BeginDisabled(!start);
+        ImGui::BeginDisabled(!start || (field.max && static_cast<double>(size) >= *field.max));
         if (ImGui::Button(AddsOne(of).c_str())) {
             edits.made.push_back({detail::JoinPlace(path, size), Everyones(*start), FieldEdits::Act::AddRow});
         }
@@ -1332,9 +1332,9 @@ FieldEdits DrawFields(const Speech& speech, const FieldsShown& shown) {
     std::vector<Fields::Cell> cells;
     for (const FieldsShown::Thing& thing : shown.things) cells.push_back({thing.data, thing.saved, thing.saved.has_value()});
     Fields::Rows rows{Fields::All(shown.fields)};
-    if (shown.apart) {
-        std::ranges::copy_if(rows.own, std::back_inserter(rows.unsaid), [&](const Field* const field) { return (field->name == shown.apart->field) != shown.apart->isIt; });
-    }
+    std::ranges::copy_if(rows.own, std::back_inserter(rows.unsaid), [&](const Field* const field) {
+        return shown.apart ? field->name != shown.apart->field : std::ranges::find(shown.elsewhere, field->name) != shown.elsewhere.end();
+    });
     fields.Draw(rows, cells, {});
     fields.SayTheRest();
     return std::move(fields.edits);

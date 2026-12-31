@@ -35,8 +35,9 @@ Mouse::Ids Mouse::Toggled(Ids ids, const std::uint64_t id) {
 
 Mouse::Taken Mouse::Take(const Level& level, Ids chosen, const std::optional<Three>& handlesAt) {
     Taken taken;
-    if (pressed_->wire) {
+    if (pressed_->wire || pressed_->route) {
         taken.wire = pressed_->wire;
+        taken.route = pressed_->route;
         return taken;
     }
     if (!pressed_->handle && pressed_->things.empty()) {
@@ -92,6 +93,7 @@ Mouse::Let Mouse::LetGo(const Level& level, const MapView::Seen& seen, const flo
     if (hand_) return *std::exchange(hand_, std::nullopt);
     if (!pressed) return {};
     if (pressed->wire) return *pressed->wire;
+    if (pressed->route) return *pressed->route;
     // What is outside is not seen.
     if (draws_) return InFrame(level, seen, cut, pressed->at, seen.Within(mouse), pressed->isShift ? chosen : Ids());
     return PickAt(*pressed, chosen);

@@ -423,6 +423,7 @@ private:
             const auto at = std::ranges::find(point.fields, FieldType::Position, &Field::type);
             if (point.type != FieldType::Group || at == point.fields.end()) return false;
             route.at = at->name;
+            if (field.max) route.most = static_cast<std::size_t>(*field.max);
             return true;
         });
         if (!points) return Base::Err(points.error());

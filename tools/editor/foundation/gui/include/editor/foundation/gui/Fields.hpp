@@ -63,11 +63,11 @@ struct FieldsShown final {
     // Of a reference to a sound, by its place: why it cannot be heard now, a word; empty when it can. None: nothing is heard here.
     std::function<std::string(std::string_view member, const Field& field)> notHeard{};
     std::optional<ChancesShown> chances{}; // none: such a list has its weights
-    // One of the fields has a place of its own: the others are drawn by one call, and it by another. What is wrong with it is
-    // given to that one alone.
+    // Fields that have a place of their own: each is drawn by another call, which is given what is wrong with it.
+    std::vector<std::string> elsewhere{};
+    // That call: of one field alone.
     struct Apart final {
         std::string field;
-        bool isIt = false; // this call's
         // Where it has no value: what is said for that, and whether it can be given one.
         std::optional<std::string> unset{};
         bool canBeGiven = true;
