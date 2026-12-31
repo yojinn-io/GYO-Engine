@@ -26,6 +26,20 @@ struct PlaceableBox final {
     std::variant<std::string, std::array<double, 3>> color;
 };
 
+// A way through places that an object of the kind takes from where it is, for the editor to draw. Each is the way to a
+// field, as a When's.
+struct PlaceableRoute final {
+    // The list of its places: of each, its position field.
+    std::string points;
+    // The choice that says what it does at the last, and the value for back to where it is and round again.
+    std::string loop;
+    std::string loopValue;
+    // The boolean that is turned on as one begins to draw it: without it the way is not taken.
+    std::string on;
+    // Without a way: how far from where it is it goes about.
+    std::string radius;
+};
+
 struct Placeable final {
     Words label;
     // Its picture in the editor, by its name there (tools/editor/docs/game-contract.zh-Hant.md 2.2).
@@ -39,6 +53,7 @@ struct Placeable final {
     // Near a wall it turns its back (-Z) to it.
     bool againstWall = false;
     std::vector<FieldNote> fields;
+    std::optional<PlaceableRoute> route{};
 };
 
 // Each is where its kind's fields are (Doors.cpp, Targets.cpp, Pickups.cpp, Fixtures.cpp, Monsters.cpp,

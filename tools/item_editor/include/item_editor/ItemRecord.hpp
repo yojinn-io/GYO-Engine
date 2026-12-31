@@ -31,6 +31,7 @@ using Triple = std::array<double, 3>;
 struct ItemFields final {
     std::string id; // the record's key: not empty, one record each
     std::string name;
+    std::optional<std::string> counter;                 // the word a number of them is said with
     std::optional<std::string> description;
     std::vector<std::string> slots;                     // the kinds of slot it goes in
     std::optional<std::string> weapon;                  // the weapon file it is (a path; ItemDatabase.hpp)
@@ -47,7 +48,7 @@ struct ItemFields final {
 
 // The fields an edit names, in the order the document writes and a window shows them. The id is not among them: it
 // is what lists and edits name the record by, and it is not changed once the record is made.
-enum class Field : std::uint8_t { Name, Description, Slots, Weapon, Stack, Caliber, Container, GroundSize, Color };
+enum class Field : std::uint8_t { Name, Counter, Description, Slots, Weapon, Stack, Caliber, Container, GroundSize, Color };
 
 struct FieldInfo final {
     Field field;
@@ -59,7 +60,7 @@ struct FieldInfo final {
 [[nodiscard]] std::span<const FieldInfo> Fields() noexcept;
 [[nodiscard]] const FieldInfo* FindField(std::string_view name) noexcept;
 
-// The field set to value, a JSON value of the field's form (null removes an optional one): name, description,
+// The field set to value, a JSON value of the field's form (null removes an optional one): name, counter, description,
 // caliber a string; slots an array of strings; weapon a string; stack a whole number not negative; container an array
 // of { "name": string, "kind": string }; ground_size three numbers; color three numbers. The value is then checked by
 // CheckField. Setting the weapon, to any value, takes brokenWeapon away. InvalidValue, with the field's name in the

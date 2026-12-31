@@ -1,3 +1,4 @@
+<!-- batch: old-architecture-target-v2 -->
 # 網路 Module PR-2 的兩道閘口（`v8-arch-gyo2-net-module`）
 
 狀態：草稿，待使用者核准（經主會話轉）。性質：宣告第 11 節「閘口」的材料。第 4 步動回滾的已核准文字之前、第 5 步量頻寬之前，先交使用者定（AGENTS §3 Design Invariants 的變更、§14.1 判定先宣告）。

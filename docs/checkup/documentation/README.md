@@ -37,6 +37,11 @@ Owner：文件整理。本資料夾只放文件健檢；架構漂移健檢由另
 3. 依主題人工核對：Engine 與共通文件（README、`docs/architecture*`、建置與發佈指南），以及各產品的計畫文件（進度表、HANDOFF、批次文件開頭）。
 4. 在本資料夾新增 `YYYY_MM_DD_documentation.zh-Hant.md`，並更新下方的報告列表。修正以另一個變更進行，報告本身不回頭改寫。
 
+## 找冷庫裡的文件
+
+- 知道原路徑或批次代號：`python3 tools/cold_lookup.py <原路徑或批次代號>`。
+- 只知道決定代號：先在 `docs/cold-decisions.tsv` 找到檔與行，再用上面的指令讀那個檔。表裡是 2027-01 退役的 HANDOFF 記下的決定；其他決定在 `docs/architecture/target/v2/` 的 `HANDOFF.md` 與 `handoff-*.zh-Hant.md`。
+
 ## 報告列表
 
 | 日期 | 基準 commit | 報告 |

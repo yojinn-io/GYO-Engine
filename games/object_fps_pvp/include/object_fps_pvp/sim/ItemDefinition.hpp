@@ -1,29 +1,34 @@
 #pragma once
 
 // The items (inventory-i1 declaration 3.1): the game's item table, items/items.json (version 1: the item files, paths
-// relative to items/, in order), and each item's file, items/<i>/item.json (version 5; focus-card declaration 3.1):
+// relative to items/, in order), and each item's file, items/<i>/item.json (version 6; focus-card declaration 3.1):
 //
-//   { "version": 5, "id": "nailer_v2", "name": { "line": "item.nailer_v2.name", "text": "ネイラー" },
+//   { "version": 6, "id": "nailer_v2", "name": { "line": "item.nailer_v2.name", "text": "ネイラー" },
+//     "counter": { "line": "item.nailer_v2.counter", "text": "丁" },
 //     "slots": ["weapon", "pack"], "weapon": "nailer_v2/weapon.json",
 //     "ground": { "size": [0.5, 0.12, 0.2] }, "look": { "color": [0.35, 0.35, 0.4] } }
-//   { "version": 5, "id": "nail_ammo", "name": { "line": "item.nail_ammo.name", "text": "釘" },
+//   { "version": 6, "id": "nail_ammo", "name": { "line": "item.nail_ammo.name", "text": "釘" },
+//     "counter": { "line": "item.nail_ammo.counter", "text": "本" },
 //     "slots": ["pocket", "pack"], "stack": 60, "ammo": { "caliber": "nail" }, "ground": { "size": [0.2, 0.12, 0.15] } }
-//   { "version": 5, "id": "pack_basic", "name": { "line": "item.pack_basic.name", "text": "バックパック" },
+//   { "version": 6, "id": "pack_basic", "name": { "line": "item.pack_basic.name", "text": "バックパック" },
+//     "counter": { "line": "item.pack_basic.counter", "text": "個" },
 //     "slots": ["backpack", "pocket"], "container": [ { "name": "pack_1", "kind": "pack" }, { "name": "pack_2", "kind": "pack" } ],
 //     "ground": { "size": [0.4, 0.5, 0.25] } }
-//   { "version": 5, "id": "bandage", "name": { "line": "item.bandage.name", "text": "包帯" },
+//   { "version": 6, "id": "bandage", "name": { "line": "item.bandage.name", "text": "包帯" },
+//     "counter": { "line": "item.bandage.counter", "text": "巻" },
 //     "slots": ["pocket", "pack"], "stack": 5, "use": { "take": { "seconds": 3, "walk": 500, "hp": 20, "cures": ["bleeding"] } },
 //     "ground": { "size": [0.12, 0.08, 0.12] }, "look": { "icon": "object_fps_pvp.icon.bandage" } }
 //
 // id is stable across versions (what a save and the list a player enters with name); name, what the player reads it as,
-// and description, a few words on it (optional): each a line id and its text (the line id names one text: another
-// language's table replaces the text by it); slots, the kinds of equipment slot it goes in; weapon, an entry of the
-// weapon table (optional); stack, how many one stack holds (optional: present, the item stacks); ammo, the ammunition it
-// is (optional; it stacks). A weapon does not stack. container, the slots inside it (optional; inventory-i4-data
-// declaration 4.1): the same shape as a character's equipment slots, so an item goes in a container's slot by the same
-// kinds; a stack holds nothing. use, what a player does with it (optional; it stacks, as one of the stack is used up;
-// pvp-effects-round1 declaration 3.3): take, the one way there is. ground, how it lies on the ground (inventory-i2
-// declaration 4.2): the box a view meets to pick it up (size: width, height, depth in metres).
+// counter, the word a number of them is said with (3 冊, 60 発), and description, a few words on it (optional): each a
+// line id and its text (the line id names one text: another language's table replaces the text by it). Every item says
+// its counter: without one a sentence would have to guess it. slots, the kinds of equipment slot it goes in; weapon, an
+// entry of the weapon table (optional); stack, how many one stack holds (optional: present, the item stacks); ammo, the
+// ammunition it is (optional; it stacks). A weapon does not stack. container, the slots inside it (optional;
+// inventory-i4-data declaration 4.1): the same shape as a character's equipment slots, so an item goes in a container's
+// slot by the same kinds; a stack holds nothing. use, what a player does with it (optional; it stacks, as one of the
+// stack is used up; pvp-effects-round1 declaration 3.3): take, the one way there is. ground, how it lies on the ground
+// (inventory-i2 declaration 4.2): the box a view meets to pick it up (size: width, height, depth in metres).
 //
 // All of that is the item's definition (ItemDefinition: what both ends play by, the rules digest takes it whole). look is
 // the picture's alone (ItemLook: a Client reads it; another one does not change the play): the colour it is drawn in
@@ -93,6 +98,7 @@ struct ItemTake final {
 struct ItemDefinition final {
     std::string id;
     ItemLine name;
+    ItemLine counter;
     std::optional<ItemLine> description;
     std::vector<std::string> slots;
     // The weapon table's entry (weapons/<path>), and its index once the table is read.
@@ -126,9 +132,10 @@ struct ItemLook final {
 // The longest item id, and the longest slot name or kind, in bytes.
 inline constexpr std::size_t kMaxItemIdBytes = 64;
 inline constexpr std::size_t kMaxSlotBytes = 32;
-// The longest line id, name and description, in bytes. A line id has the item's own in it: item.<id>.description.
+// The longest line id, name, counter and description, in bytes. A line id has the item's own in it: item.<id>.description.
 inline constexpr std::size_t kMaxLineBytes = 96;
 inline constexpr std::size_t kMaxItemNameBytes = 128;
+inline constexpr std::size_t kMaxItemCounterBytes = 32;
 inline constexpr std::size_t kMaxItemDescriptionBytes = 1024;
 // The whole of a thousandth's value: what an ItemTake::walk of walks at the full speed.
 inline constexpr std::uint32_t kWholeWalk = 1000;
@@ -152,7 +159,7 @@ class LineTexts final {
 public:
     // The line the file's member says. What is wrong with it: the id has another text already.
     [[nodiscard]] std::optional<data::Refusal> Add(const std::string& line, const std::string& text, const std::string& member);
-    // An item's name and description.
+    // An item's name, counter and description.
     [[nodiscard]] std::optional<data::Refusal> Add(const ItemDefinition& item);
 
 private:

@@ -86,9 +86,10 @@ std::string Text(const WeaponText& w) {
 
 // An item file, each member's text (empty: left out); by default a weapon item.
 struct ItemText {
-    std::string version = "5";
+    std::string version = "6";
     std::string id = R"("nailer_v2")";
     std::string name = R"({"line": "item.nailer_v2.name", "text": "ネイラー"})";
+    std::string counter = R"({"line": "item.nailer_v2.counter", "text": "丁"})";
     std::string description = "";
     std::string slots = R"(["primary"])";
     std::string weapon = R"("nailer_v2/weapon.json")";
@@ -99,8 +100,8 @@ struct ItemText {
     std::string look = "";
 };
 std::string Text(const ItemText& i) {
-    return Members({{"version", i.version}, {"id", i.id}, {"name", i.name}, {"description", i.description}, {"slots", i.slots}, {"weapon", i.weapon},
-                    {"stack", i.stack}, {"ammo", i.ammo}, {"container", i.container}, {"ground", i.ground}, {"look", i.look}});
+    return Members({{"version", i.version}, {"id", i.id}, {"name", i.name}, {"counter", i.counter}, {"description", i.description}, {"slots", i.slots},
+                    {"weapon", i.weapon}, {"stack", i.stack}, {"ammo", i.ammo}, {"container", i.container}, {"ground", i.ground}, {"look", i.look}});
 }
 // A { line, text } of the texts given.
 std::string Line(const std::string& line, const std::string& text) { return R"({"line": ")" + line + R"(", "text": ")" + text + R"("})"; }
@@ -301,6 +302,7 @@ TEST_CASE("PvP items: the shipped item table and every item it lists read; an it
     REQUIRE_MESSAGE(gun.has_value(), error);
     CHECK(gun->id == "nailer_v2");
     CHECK_MESSAGE(gun->name == (ItemLine{"item.nailer_v2.name", "ネイラー"}), "[pvp-item-name-read]");
+    CHECK_MESSAGE(gun->counter == (ItemLine{"item.nailer_v2.counter", "丁"}), "[pvp-item-counter-read]");
     CHECK_MESSAGE(!gun->description.has_value(), "[pvp-item-description-read] none written");
     CHECK(gun->slots == (std::vector<std::string>{"weapon", "pocket", "pack"}));
     CHECK_MESSAGE(gun->container.empty(), "[pvp-item-container-read] not a container");
@@ -345,15 +347,17 @@ TEST_CASE("PvP items: an item table that is not version 1, not a list of paths, 
 TEST_CASE("PvP items: each thing an item file may not say is refused, naming it") {
     const std::string ammo = R"({"caliber": "nail"})";
     const std::vector<std::pair<ItemText, std::string>> refused = {
-        // Version 5 only (effects declaration: use and the look's icon came in it).
+        // Version 6 only (quest-board declaration 4.14: counter came in it).
         {ItemText{.version = "2"}, "unsupported version"},
         {ItemText{.version = "3"}, "unsupported version"},
         {ItemText{.version = "4"}, "unsupported version"},
+        {ItemText{.version = "5"}, "unsupported version"},
         {ItemText{.id = ""}, "missing member id"},
         {ItemText{.id = R"("")"}, "id is 1 to 64 bytes"},
         {ItemText{.id = Quoted(std::string(65, 'i'))}, "id is 1 to 64 bytes"},
         {ItemText{.id = "3"}, "id"},
-        // What it reads as: a line and a text, each not empty and not too long; a description the same, its text longer.
+        // What it reads as: a line and a text, each not empty and not too long; the word it is counted in the same, its text
+        // shorter; a description the same, its text longer.
         {ItemText{.name = ""}, "missing member name"},
         {ItemText{.name = R"("釘")"}, "name"},
         {ItemText{.name = R"({"text": "釘"})"}, "missing member line"},
@@ -363,6 +367,11 @@ TEST_CASE("PvP items: each thing an item file may not say is refused, naming it"
         {ItemText{.name = Line(std::string(97, 'l'), "釘")}, "name.line is 1 to 96 bytes"},
         {ItemText{.name = Line("item.a.name", "")}, "name.text is 1 to 128 bytes"},
         {ItemText{.name = Line("item.a.name", std::string(129, 't'))}, "name.text is 1 to 128 bytes"},
+        {ItemText{.counter = ""}, "missing member counter"},
+        {ItemText{.counter = R"("本")"}, "counter"},
+        {ItemText{.counter = Line("", "本")}, "counter.line is 1 to 96 bytes"},
+        {ItemText{.counter = Line("item.a.counter", "")}, "counter.text is 1 to 32 bytes"},
+        {ItemText{.counter = Line("item.a.counter", std::string(33, 't'))}, "counter.text is 1 to 32 bytes"},
         {ItemText{.description = R"({"line": "item.a.description"})"}, "missing member text"},
         {ItemText{.description = Line("item.a.description", "")}, "description.text is 1 to 1024 bytes"},
         {ItemText{.description = Line("item.a.description", std::string(1025, 't'))}, "description.text is 1 to 1024 bytes"},
@@ -442,9 +451,11 @@ TEST_CASE("PvP items: each thing an item file may not say is refused, naming it"
     CHECK_MESSAGE(plain->container.empty(), "[pvp-item-container-read] without container, not a container");
     // The longest line and texts read; a description reads as written.
     CHECK_MESSAGE(ParseItem(Text(ItemText{.name = Line(std::string(96, 'l'), std::string(128, 't'))}), error).has_value(), "[pvp-item-name-longest] " << error);
+    CHECK_MESSAGE(ParseItem(Text(ItemText{.counter = Line(std::string(96, 'l'), std::string(32, 't'))}), error).has_value(), "[pvp-item-counter-longest] " << error);
     // The line ids the editor makes of the longest item id.
     const std::string longestId(64, 'i');
     const auto made = ParseItem(Text(ItemText{.id = Quoted(longestId), .name = Line("item." + longestId + ".name", "n"),
+                                              .counter = Line("item." + longestId + ".counter", "c"),
                                               .description = Line("item." + longestId + ".description", "d")}), error);
     CHECK_MESSAGE(made.has_value(), "[pvp-item-line-of-longest-id] " << error);
     const auto described = ParseItem(Text(ItemText{.description = Line("item.nailer_v2.description", std::string(1024, 't'))}), error);
@@ -520,11 +531,12 @@ TEST_CASE("PvP weapons and items: a file's every member reads to the bit as it d
     CHECK_MESSAGE(weapon->thirdPerson == (ThirdPersonHold{"pistol", "a.b", std::bit_cast<double>(0x3fc555559cea86f2ULL)}), "[pvp-read-kept] its hold");
     CHECK_MESSAGE((weapon->viewmodel == "viewmodel/v.json" && weapon->world == "world/c.json"), "[pvp-read-kept] its models");
 
-    const std::string named = R"({"version": 5, "id": "a_1", "name": {"line": "item.a.name", "text": "釘 A"}, "slots": ["b", "a", "b"], )";
+    const std::string named = R"({"version": 6, "id": "a_1", "name": {"line": "item.a.name", "text": "釘 A"}, "counter": {"line": "c", "text": "本 B"}, "slots": ["b", "a", "b"], )";
     const std::string shaped = R"("ground": {"size": [0.1, 1e-30, 3]}, "look": {"color": [0, 0.1, 1]}})";
     ItemDefinition kept;
     kept.id = "a_1";
     kept.name = {"item.a.name", "釘 A"};
+    kept.counter = {"c", "本 B"};
     kept.slots = {"b", "a", "b"};
     kept.ground.size = {std::bit_cast<float>(0x3dcccccdU), std::bit_cast<float>(0x0da24260U), 3.0F};
     ItemDefinition gun = kept;
@@ -557,7 +569,7 @@ TEST_CASE("PvP weapons and items: a member the game has no use for is passed by 
     CHECK_MESSAGE(weapon("", "", other) == plain, "[pvp-other-member] the magazine's " << error);
 
     const auto item = [&error](const std::string& has) {
-        return ParseItem(R"({"version": 5, "id": "a", "name": {"line": "l", "text": "t"}, "slots": ["s"], )" + has + R"("ground": {"size": [1, 1, 1]}})", error);
+        return ParseItem(R"({"version": 6, "id": "a", "name": {"line": "l", "text": "t"}, "counter": {"line": "c", "text": "u"}, "slots": ["s"], )" + has + R"("ground": {"size": [1, 1, 1]}})", error);
     };
     const auto box = item(R"("stack": 6, "ammo": {"caliber": "c"}, )");
     REQUIRE_MESSAGE(box.has_value(), error);
@@ -570,7 +582,7 @@ TEST_CASE("PvP weapons and items: a member the game has no use for is passed by 
 TEST_CASE("PvP items: how an item is taken, and its picture: read as written; each thing the file may not say is refused") {
     std::string error;
     const auto item = [](const std::string& has, const std::string& look = "") {
-        return R"({"version": 5, "id": "a", "name": {"line": "l", "text": "t"}, "slots": ["s"], )" + has + R"(, "ground": {"size": [1, 1, 1]})" + look + "}";
+        return R"({"version": 6, "id": "a", "name": {"line": "l", "text": "t"}, "counter": {"line": "c", "text": "u"}, "slots": ["s"], )" + has + R"(, "ground": {"size": [1, 1, 1]})" + look + "}";
     };
     const auto taken = [&](const std::string& take) { return item(R"("stack": 5, "use": {"take": )" + take + "}"); };
     const auto all = ParseItem(taken(R"({"seconds": 3, "walk": 500, "hp": 20, "gives": [{"effect": "x", "seconds": 1.5}, {"effect": "y"}], "cures": ["z", "x"]})"), error);
@@ -623,11 +635,13 @@ TEST_CASE("PvP items: how an item is taken, and its picture: read as written; ea
     CHECK_FALSE_MESSAGE(ParseItemLook(item(R"("stack": 5)", R"(, "look": {"icon": ""})"), error).has_value(), "[pvp-item-icon] an empty one");
 }
 
-TEST_CASE("PvP items: a line id with two texts among the items' names and descriptions is found") {
-    const auto item = [](const std::string& id, const ItemLine& name, const std::optional<ItemLine>& description = std::nullopt) {
+TEST_CASE("PvP items: a line id with two texts among the items' names, counters and descriptions is found") {
+    const auto item = [](const std::string& id, const ItemLine& name, const std::optional<ItemLine>& description = std::nullopt,
+                         const std::optional<ItemLine>& counter = std::nullopt) {
         ItemDefinition definition;
         definition.id = id;
         definition.name = name;
+        definition.counter = counter.value_or(ItemLine{"item." + id + ".counter", "c"});
         definition.description = description;
         return definition;
     };
@@ -645,6 +659,9 @@ TEST_CASE("PvP items: a line id with two texts among the items' names and descri
     CHECK_MESSAGE(twice({item("a", {"item.a.name", "A"}), item("b", {"item.b.name", "B"}, ItemLine{"item.a.name", "X"})}) == "b description.line",
                   "[pvp-item-line-twice] a name and a description");
     CHECK_MESSAGE(twice({item("a", {"item.a", "A"}, ItemLine{"item.a", "B"})}) == "a description.line", "[pvp-item-line-twice] an item's own two");
+    CHECK_MESSAGE(twice({item("a", {"item.a.name", "A"}, std::nullopt, ItemLine{"shared", "S"}), item("b", {"item.b.name", "B"}, std::nullopt, ItemLine{"shared", "T"})}) ==
+                      "b counter.line",
+                  "[pvp-item-line-twice] two counters");
 }
 
 TEST_CASE("PvP death rules: the shipped rules respawn after three seconds; each thing the file may not say is refused") {

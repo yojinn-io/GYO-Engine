@@ -1,3 +1,4 @@
+<!-- batch: old-architecture-target-v2 -->
 # 連線目標跟著 World、socket 延後開的事前宣告（`v8-arch-gyo2-net-connect-target`）
 
 日期：2026-11-25。PvP 移植實作卡（GYO2 主會話開的任務卡）。作者 Opus 5.5／high；設計審查 Opus／high（Fable 暫停中，同模型，報告寫明）。

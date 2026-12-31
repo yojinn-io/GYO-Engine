@@ -1,3 +1,4 @@
+<!-- batch: old-architecture-plans-kernel -->
 # kernel 的 CI 就緒調查（`v8-arch-kernel-ci-readiness`）
 
 日期：2026-11-12。Owner：架構（kernel 研究線；架構師會話開的任務卡）。**性質：調查與方案，不是 Architecture Delta；不改 `build/`、`.github/`、頂層 CMake，不改 spike 程式。**

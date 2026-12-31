@@ -1,3 +1,4 @@
+<!-- batch: old-architecture-target-v2 -->
 # 合併前核准：`MatchInfo` 不再帶 leg 的 id（`v8-arch-gyo2-matchinfo-leg-ids`）
 
 更新：2026-12-19。**狀態：實作完成，沒有待決。**
