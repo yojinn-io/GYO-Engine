@@ -42,6 +42,21 @@ endif()
 
 # The shaders' sources, for a backend's shader tool: GYO_RENDER_SHADER_DIR names the directory.
 set_property(TARGET gyo_render PROPERTY GYO_RENDER_SHADER_DIR "${CMAKE_CURRENT_SOURCE_DIR}/shaders")
+# The code ported from others, for the package notices (build/cmake/GyoLicenses.cmake): licenses/ holds each upstream's
+# text, verbatim; the ported files name theirs in their first lines. The shaders reach a product compiled, through its
+# backend, and every such product links this library.
+gyo_third_party_license(gyo_render NAME "Bevy (render)" FILES licenses/Bevy-LICENSE-MIT.txt)
+gyo_third_party_license(gyo_render NAME "Bevy: SSAO after XeGTAO" FILES licenses/XeGTAO-LICENSE.txt)
+gyo_third_party_license(gyo_render NAME "Bevy: SSAO after SSRT3" FILES licenses/SSRT3-LICENSE.txt)
+gyo_third_party_license(gyo_render NAME "Bevy: ACES fit from BakingLab" FILES licenses/BakingLab-LICENSE.txt)
+gyo_third_party_license(gyo_render NAME "Bevy: Khronos PBR Neutral" FILES licenses/Khronos-ToneMapping-LICENSE.txt)
+gyo_third_party_license(gyo_render NAME "Bevy: TAA after Playdead temporal" FILES licenses/Playdead-temporal-LICENSE.txt)
+gyo_third_party_license(gyo_render NAME "Bevy: TAA Catmull-Rom by MJP" FILES licenses/MJP-gists-LICENSE.txt)
+gyo_third_party_license(gyo_render NAME "Bevy: FXAA after NVIDIA, Rendu and Fyrox"
+                        FILES licenses/NVIDIA-FXAA-LICENSE.txt licenses/Rendu-LICENSE.txt licenses/Fyrox-LICENSE.txt)
+gyo_third_party_license(gyo_render NAME "Bevy: BRDF after Filament" FILES licenses/Filament-LICENSE.txt)
+gyo_third_party_license(gyo_render NAME "Bevy: gradient noise after demofox" FILES licenses/demofox-LICENSE.txt)
+gyo_third_party_license(gyo_render NAME "Godot (particle emission)" FILES licenses/Godot-LICENSE.txt)
 # A game's shader is a catalog entry of type "shader" whose HLSL has no runtime loader: a product listing one must carry
 # a processor for it (a backend registers one: sdl_gpu's shader tool), else its assembly fails rather than deploy the
 # source (render-pipeline declaration 18.3 point 1; asset.zh-Hant.md section 10).
@@ -55,6 +70,7 @@ gyo_require_content_processor(TYPE shader FROM hlsl)
 # library in no World and names no unit above it.
 find_package(Threads REQUIRED)
 add_library(gyo_render_ibl STATIC tools/ibl/IblBake.cpp)
+gyo_third_party_license(gyo_render_ibl NAME "Bevy: random numbers after PCG" FILES licenses/PCG-LICENSE-MIT.txt)
 target_include_directories(gyo_render_ibl PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/tools/ibl)
 target_compile_features(gyo_render_ibl PUBLIC cxx_std_20)
 target_link_libraries(gyo_render_ibl PUBLIC gyo_render GYO::ImageHdr GYO::Base PRIVATE Threads::Threads)

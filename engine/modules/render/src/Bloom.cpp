@@ -1,3 +1,5 @@
+// Ported from Bevy (bevy_post_process/src/bloom/mod.rs; 6a911653f), modified. MIT License:
+// licenses/Bevy-LICENSE-MIT.txt.
 // A Hdr camera's bloom (Bloom.hpp).
 #include "engine/render/Bloom.hpp"
 

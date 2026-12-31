@@ -2,12 +2,16 @@
 // them; what is drawn is read from the render World's commands.
 #include "EditorWindow.hpp"
 
+#include "SoundsExample.hpp"
 #include "TownMap.hpp"
 
 #include "AssertTestSupport.hpp"
+#include "audio_preview/PreviewPlayer.hpp"
 #include "editor/foundation/gui/Handles.hpp"
 #include "editor/foundation/gui/Icons.hpp"
 #include "editor/foundation/gui/Look.hpp"
+#include "engine/audio/AudioFormat.hpp"
+#include "engine/audio/Mixer.hpp"
 #include "engine/camera/Camera.hpp"
 #include "engine/input/Input.hpp"
 #include "engine/input/InputModule.hpp"
@@ -16,6 +20,7 @@
 #include "engine/render/RenderCommands.hpp"
 #include "engine/render/RenderTargets.hpp"
 #include "engine/render_world/RenderWorldModule.hpp"
+#include "engine/time/MonotonicClock.hpp"
 #include "plugins/imgui/ImguiFrame.hpp"
 #include "plugins/world_imgui/WorldImguiPlugin.hpp"
 
@@ -39,6 +44,7 @@ namespace fs = std::filesystem;
 
 namespace {
 
+namespace Audio = GYO::Engine::Audio;
 namespace C = GYO::Engine::Camera;
 namespace Gui = editor::gui;
 namespace I = GYO::Engine::Input;
@@ -52,7 +58,7 @@ using I::ButtonState;
 using I::KeyCode;
 using I::MouseButton;
 
-using Event = std::variant<I::CursorMoved, I::MouseButtonInput, I::MouseWheel, I::KeyboardInput, I::TextCommitted>;
+using Event = std::variant<I::CursorMoved, I::MouseButtonInput, I::MouseWheel, I::KeyboardInput, I::TextCommitted, W::WindowCloseRequested>;
 
 std::vector<Event> eventsToSend;
 std::size_t piecesDrawn = 0; // in the last frame, into the map's picture
@@ -89,13 +95,14 @@ ImGuiID IdOf(const Widget& widget) {
 
 K::SystemResult SendEvents(K::MessageWriter<I::CursorMoved> moved, K::MessageWriter<I::MouseButtonInput> button,
                            K::MessageWriter<I::MouseWheel> wheel, K::MessageWriter<I::KeyboardInput> key,
-                           K::MessageWriter<I::TextCommitted> text) {
+                           K::MessageWriter<I::TextCommitted> text, K::MessageWriter<W::WindowCloseRequested> close) {
     for (const Event& event : std::exchange(eventsToSend, {})) {
         if (const auto* a = std::get_if<I::CursorMoved>(&event)) moved.Send(*a);
         if (const auto* b = std::get_if<I::MouseButtonInput>(&event)) button.Send(*b);
         if (const auto* c = std::get_if<I::MouseWheel>(&event)) wheel.Send(*c);
         if (const auto* d = std::get_if<I::KeyboardInput>(&event)) key.Send(*d);
         if (const auto* e = std::get_if<I::TextCommitted>(&event)) text.Send(*e);
+        if (const auto* f = std::get_if<W::WindowCloseRequested>(&event)) close.Send(*f);
     }
     return {};
 }
@@ -155,8 +162,15 @@ K::SystemOptions At(std::string name, const std::string_view stage, std::vector<
     return options;
 }
 
-std::unique_ptr<O::Product> Build(const app::EditorPaths& paths) {
+// hasMixer: one to play on, which nothing takes the sound from but the test.
+std::unique_ptr<O::Product> Build(const app::EditorPaths& paths, const bool hasMixer) {
     O::ProductDescription description = app::DescribeEditor(paths, false);
+    if (hasMixer) {
+        description.configure = [configure = description.configure](O::ProductSetup& setup) {
+            setup.Buffer().Create<Audio::Mixer>(Need(Audio::Mixer::Create(audio_preview::PreviewMixerConfig())));
+            configure(setup);
+        };
+    }
     REQUIRE(description.worlds.size() == 2);
     // imgui.ini beside the rest of what a test keeps, and not the user's own.
     GYO::Plugins::WorldImgui::WorldImguiOptions imgui;
@@ -180,7 +194,7 @@ std::unique_ptr<O::Product> Build(const app::EditorPaths& paths) {
 // An open window, and one who uses it.
 class User final {
 public:
-    explicit User(const fs::path& root, const std::string& game = {}) : product_(Build({Utf8(root / "user"), game})) {}
+    explicit User(const fs::path& root, const std::string& game = {}, const bool hasMixer = false) : product_(Build({Utf8(root / "user"), game}, hasMixer)) {}
 
     void Frames(const int count) {
         const GYO::Test::ScopedAssertionHandler scope;
@@ -202,6 +216,12 @@ public:
         }
     }
 
+    // The loudest of the next 0.1 s that would come out of the device.
+    int Hear() {
+        std::vector<std::int16_t> out(std::size_t{4800} * Audio::kChannels);
+        product_->Buffer().Find<Audio::Mixer>()->Render(GYO::Engine::Base::Span<std::int16_t>(out.data(), out.size()), GYO::Engine::Time::Now());
+        return *std::ranges::max_element(out);
+    }
     K::World& World() { return product_->World("Document").GetWorld(); }
     app::EditorWindow& Window() { return *World().ResourceMut<app::EditorState>()->window; }
     level::gui::LevelWindow& Map() {
@@ -314,6 +334,9 @@ public:
         Frames(3);
     }
     void Type(std::string text) { Send(I::TextCommitted{std::move(text)}); }
+    void CloseWindow() { Send(W::WindowCloseRequested{W::CloseSource::Window, {}}); }
+    // As one who closes the console the editor was started from.
+    void EndProcess() { Send(W::WindowCloseRequested{W::CloseSource::Shutdown, {}}); }
 
 private:
     // A little more than the widget, as ImGui frames one that is asked for; all of its part where it frames none.
@@ -435,7 +458,7 @@ std::string Data(User& user, const std::uint64_t id) {
 
 // Where the game's stand-in finds what it is to do (InspectProbe.cpp).
 fs::path GivenOf(const fs::path& root) {
-    return Workspace(Utf8(root / "user"), "object_fps_pvp", Need(OpenProject(ProjectFolder(root))).folder).Folder();
+    return Workspace(Utf8(root / "user"), "object_fps_pvp", Need(OpenProject(ProjectFolder(root))).folder, Utf8(ContentFolder(root))).Folder();
 }
 
 // The game's program answers every question with these problems.
@@ -1444,7 +1467,7 @@ TEST_CASE("in both languages the words have their room in a narrow window as in 
     {"id": 201, "set": "pickups", "data": {"at": [10.0, 1.0, 9.0], "yaw": 0.0, "content": {}, "respawn": {"seconds": 30}}},
     )");
     WriteFile(ContentFolder(root) / kPath, scene);
-    const Workspace workspace(Utf8(root / "user"), "object_fps_pvp", ProjectFolder(root));
+    const Workspace workspace(Utf8(root / "user"), "object_fps_pvp", ProjectFolder(root), Utf8(ContentFolder(root)));
     REQUIRE(workspace.Keep(KeptKind::Backup, Workspace::OneMoreOf(kPath), {scene + "\n", VersionOf(scene)}).has_value()); // it is asked about
     User user(root, ProjectFolder(root));
     user.Settle();
@@ -2287,7 +2310,7 @@ TEST_CASE("a link is pulled from the dot of what is chosen to one that is lit, a
     Pull(user, dot, kOnDoor2);
     PressAsked(user, "###connect");
     CHECK(LinksIn(user) == Links{"1 state>2"});
-    const Workspace other(Utf8(root / "other"), "object_fps_pvp", ProjectFolder(root));
+    const Workspace other(Utf8(root / "other"), "object_fps_pvp", ProjectFolder(root), Utf8(ContentFolder(root)));
     auto level = Need(level::Level::Open(user.Map().Document().Shared(), other, "town", user.Map().Document().Walls()));
     static_cast<void>(Need(level.Connect(1, 2, {})));
     CHECK(SceneText(user) == Need(level.Written()).text);
@@ -3521,7 +3544,7 @@ TEST_CASE("without a build a save is a draft and says why; the draft is there th
         User user(root);
         user.Settle();
         CHECK(user.Map().Document().Objects().Find(804) == nullptr);
-        CHECK(Says("下書き（このパソコンだけ）"));
+        CHECK(Says("下書き（ゲームには未反映）"));
         CHECK(Says("下書きを開いています"));
         CHECK(ReadFile(ContentFolder(root) / kPath) == kScene);
     }
@@ -3640,7 +3663,7 @@ TEST_CASE("after a crash one is asked about the backup; a window that is closed 
     const auto root = MakeTown("window-backup");
     WriteFile(ContentFolder(root) / "maps/bare.json", R"({"id": "bare", "map": "sample.map.town", "scene": "scenes/bare.json"})");
     WriteFile(ContentFolder(root) / "scenes/bare.json", "{\"version\": 1, \"objects\": []}\n");
-    const Workspace workspace(Utf8(root / "user"), "object_fps_pvp", Need(OpenProject(ProjectFolder(root))).folder);
+    const Workspace workspace(Utf8(root / "user"), "object_fps_pvp", Need(OpenProject(ProjectFolder(root))).folder, Utf8(ContentFolder(root)));
     std::string left = kScene;
     left.replace(left.find("\"slots\": 6"), 10, "\"slots\": 7");
     const auto isThere = [&] { return !workspace.AllOf(KeptKind::Backup, kPath).empty(); };
@@ -3712,7 +3735,7 @@ TEST_CASE("after a crash one is asked about the backup; a window that is closed 
 TEST_CASE("what the game says about a version that was given up is not said about the other") {
     const auto root = MakeTown("window-late-answer");
     BuildGame(root, R"([{"path": "scenes/town.json", "object": 803, "member": "table", "detail": "why"}])");
-    const Workspace workspace(Utf8(root / "user"), "object_fps_pvp", Need(OpenProject(ProjectFolder(root))).folder);
+    const Workspace workspace(Utf8(root / "user"), "object_fps_pvp", Need(OpenProject(ProjectFolder(root))).folder, Utf8(ContentFolder(root)));
     std::string left = kScene;
     left.replace(left.find("\"slots\": 6"), 10, "\"slots\": 7");
     REQUIRE(workspace.Keep(KeptKind::Backup, Workspace::OneMoreOf(kPath), {left, VersionOf(kScene)}).has_value());
@@ -3792,7 +3815,7 @@ TEST_CASE("a save that finds another's draft asks whose to keep") {
         user.Tap(KeyCode::Delete);
         std::string theirs = kScene;
         theirs.replace(theirs.find("\"slots\": 6"), 10, "\"slots\": 7");
-        const Workspace workspace(Utf8(root / "user"), "object_fps_pvp", user.Window().Game()->folder);
+        const Workspace workspace(Utf8(root / "user"), "object_fps_pvp", user.Window().Game()->folder, Utf8(ContentFolder(root)));
         REQUIRE(workspace.Keep(KeptKind::Draft, kPath, {theirs, VersionOf(kScene)}).has_value());
         user.Command(KeyCode::S);
         CHECK(Says("別の下書きが保存されています"));
@@ -3863,7 +3886,7 @@ TEST_CASE("a file that others change is shown as it is now when nothing here wou
     CHECK(Says("保存済み"));
 
     // As the command line leaves one.
-    const Workspace workspace(Utf8(root / "user"), "object_fps_pvp", user.Window().Game()->folder);
+    const Workspace workspace(Utf8(root / "user"), "object_fps_pvp", user.Window().Game()->folder, Utf8(ContentFolder(root)));
     REQUIRE(workspace.Keep(KeptKind::Draft, kPath, {WithSlots("99"), VersionOf(WithSlots("8"))}).has_value());
     user.Until([&] { return Says("下書きを開いています"); });
     CHECK(Data(user, 803).find("\"slots\":99") != std::string::npos);
@@ -3966,7 +3989,7 @@ TEST_CASE("the game's lists and maps that others change are read again, and the 
 TEST_CASE("a build of another description is said until it is built again") {
     const auto root = MakeTown("window-stale");
     BuildGame(root);
-    const Workspace workspace(Utf8(root / "user"), "object_fps_pvp", Need(OpenProject(ProjectFolder(root))).folder);
+    const Workspace workspace(Utf8(root / "user"), "object_fps_pvp", Need(OpenProject(ProjectFolder(root))).folder, Utf8(ContentFolder(root)));
     const fs::path given = fs::path(workspace.Folder()) / "given_description.json";
     const auto bake = root / "build/target/_build/core/content/object_fps_pvp/bake.json";
     const std::string current = ReadFile(given);
@@ -4013,7 +4036,7 @@ TEST_CASE("the build that is asked is chosen in the game's menu; one that is gon
         answer(folder);
     };
     const auto chosen = [&] {
-        const auto view = ReadLastView(Workspace(Utf8(root / "user"), "object_fps_pvp", user.Window().Game()->folder));
+        const auto view = ReadLastView(Workspace(Utf8(root / "user"), "object_fps_pvp", user.Window().Game()->folder, Utf8(ContentFolder(root))));
         return view ? view->build : std::nullopt;
     };
     user.Activate({"bar", "##game"});
@@ -4705,7 +4728,7 @@ TEST_CASE("one save takes the map and the data, wherever it is asked for, and sa
     user.Until([&] { return !user.Window().Saving(); });
     user.Settle();
     CHECK(Says("下書きとして保存しました。ゲームがまだビルドされていません"));
-    CHECK(Says("下書き（このパソコンだけ）"));
+    CHECK(Says("下書き（ゲームには未反映）"));
     CHECK(DataOf(user).WhereKept() == KeptIn::Draft);
     CHECK(user.Map().Document().WhereKept() == KeptIn::Draft);
     BuildGameWithData(root);
@@ -4844,6 +4867,140 @@ TEST_CASE("the window closes once the map and the data are both in the game's fi
     }
 }
 
+TEST_CASE("when the process is to end, what is not saved is kept as drafts and the window closes without a question") {
+    using GYO::Plugins::ImguiToolWindow::CloseGuard;
+    const auto root = MakeTownWithData("window-shut-down");
+    const auto closes = [](User& user) {
+        return user.World().ResourceMut<W::WindowRequest>()->close && !user.World().ResourceMut<CloseGuard>()->Asking();
+    };
+    {
+        User user(root, ProjectFolder(root));
+        user.Settle();
+        user.EndProcess();
+        CHECK(closes(user));
+        CHECK_FALSE(fs::exists(ContentFolder(root) / "_editor")); // nothing was changed
+    }
+    const std::string file = ReadFile(ContentFolder(root) / kPath);
+    {
+        User user(root, ProjectFolder(root));
+        user.Settle();
+        user.Map().Choose({804});
+        user.Tap(KeyCode::Delete);
+        user.Window().Show(true);
+        CopyCrate(user, "inn");
+        // A save that goes on has only what there was when it began.
+        BuildGameWithData(root);
+        WriteFile(WaitOf(root), "");
+        user.Command(KeyCode::S);
+        user.Settle();
+        REQUIRE(user.Window().Saving());
+        user.Window().Show(false);
+        user.Settle();
+        user.Map().Choose({803});
+        user.Tap(KeyCode::Delete);
+        user.EndProcess();
+        CHECK(closes(user));
+        fs::remove(WaitOf(root));
+    }
+    CHECK(ReadFile(ContentFolder(root) / kPath) == file);
+    User user(root, ProjectFolder(root));
+    user.Settle();
+    CHECK(user.Map().Document().WhereKept() == KeptIn::Draft);
+    CHECK(user.Map().Document().Objects().Find(804) == nullptr);
+    CHECK(user.Map().Document().Objects().Find(803) == nullptr);
+    CHECK(DataOf(user).WhereKept() == KeptIn::Draft);
+    CHECK(DataOf(user).GoTo("loot/inn.json"));
+}
+
+TEST_CASE("one who closes the window is asked about what is not saved, and nothing is written for them") {
+    using GYO::Plugins::ImguiToolWindow::CloseGuard;
+    const auto root = MakeTownWithData("window-close-asks");
+    User user(root, ProjectFolder(root));
+    user.Settle();
+    user.Map().Choose({804});
+    user.Tap(KeyCode::Delete);
+    user.CloseWindow();
+    CHECK(user.World().ResourceMut<CloseGuard>()->Asking());
+    CHECK_FALSE(user.World().ResourceMut<W::WindowRequest>()->close);
+    CHECK_FALSE(fs::exists(ContentFolder(root) / "_editor"));
+}
+
+TEST_CASE("when the process is to end and another's draft of the map is there, the map is backed up and the data is kept") {
+    const auto root = MakeTownWithData("window-shut-down-draft");
+    const Workspace workspace(Utf8(root / "user"), "object_fps_pvp", Need(OpenProject(ProjectFolder(root))).folder, Utf8(ContentFolder(root)));
+    User user(root, ProjectFolder(root));
+    user.Settle();
+    user.Map().Choose({804});
+    user.Tap(KeyCode::Delete);
+    user.Window().Show(true);
+    CopyCrate(user, "inn");
+    const Kept theirs{std::string(kScene) + "\n", {}};
+    REQUIRE(workspace.Keep(KeptKind::Draft, kPath, theirs).has_value());
+    user.EndProcess();
+    user.Window().Closed();
+    CHECK(Need(workspace.Read(KeptKind::Draft, kPath))->text == theirs.text);
+    const auto backups = workspace.AllOf(KeptKind::Backup, kPath);
+    REQUIRE(backups.size() == 1);
+    CHECK(Need(workspace.Read(KeptKind::Backup, backups.front()))->text != kScene);
+    CHECK(Need(workspace.Read(KeptKind::Draft, "loot/inn.json")).has_value());
+}
+
+TEST_CASE("when the process is to end and nothing was changed since the drafts, what others have kept meanwhile stays") {
+    const auto root = MakeTownWithData("window-shut-down-kept");
+    const Workspace workspace(Utf8(root / "user"), "object_fps_pvp", Need(OpenProject(ProjectFolder(root))).folder, Utf8(ContentFolder(root)));
+    {
+        User user(root, ProjectFolder(root));
+        user.Settle();
+        user.Map().Choose({804});
+        user.Tap(KeyCode::Delete);
+        user.Window().Show(true);
+        CopyCrate(user, "inn");
+        user.EndProcess();
+    }
+    User user(root, ProjectFolder(root));
+    user.Settle();
+    REQUIRE(user.Map().Document().WhereKept() == KeptIn::Draft);
+    REQUIRE(DataOf(user).WhereKept() == KeptIn::Draft);
+    const Kept theirs{"{}\n", {}};
+    REQUIRE(workspace.Keep(KeptKind::Draft, kPath, theirs).has_value());
+    REQUIRE(workspace.Keep(KeptKind::Draft, "loot/inn.json", theirs).has_value());
+    user.EndProcess();
+    CHECK(Need(workspace.Read(KeptKind::Draft, kPath))->text == theirs.text);
+    CHECK(Need(workspace.Read(KeptKind::Draft, "loot/inn.json"))->text == theirs.text);
+}
+
+TEST_CASE("when the process is to end and a map nobody changed here has just been changed by others, no draft is made of it") {
+    const auto root = MakeTownWithData("window-shut-down-changed");
+    User user(root, ProjectFolder(root));
+    user.Settle();
+    WriteFile(ContentFolder(root) / kPath, ReadFile(ContentFolder(root) / kPath) + "\n");
+    user.EndProcess();
+    CHECK_FALSE(fs::exists(ContentFolder(root) / "_editor")); // it would hide theirs the next time
+}
+
+TEST_CASE("when the process is to end and neither a draft nor a backup of the map can be written, the backup of before stays") {
+    const auto root = MakeTownWithData("window-shut-down-nowhere");
+    const Workspace workspace(Utf8(root / "user"), "object_fps_pvp", Need(OpenProject(ProjectFolder(root))).folder, Utf8(ContentFolder(root)));
+    User user(root, ProjectFolder(root));
+    user.Settle();
+    user.Map().Choose({804});
+    user.Tap(KeyCode::Delete);
+    REQUIRE(user.Map().BackUpNow().has_value());
+    const auto backups = workspace.AllOf(KeptKind::Backup, kPath);
+    REQUIRE(backups.size() == 1);
+    REQUIRE(workspace.Keep(KeptKind::Draft, kPath, {std::string(kScene) + "\n", {}}).has_value());
+    // A folder in its place stands for a full disk: no file is written there.
+    const fs::path backup = workspace.PathOf(KeptKind::Backup, backups.front());
+    const fs::path before = root / "before";
+    fs::rename(backup, before);
+    fs::create_directories(backup / "in the way");
+    user.EndProcess();
+    fs::remove_all(backup);
+    fs::rename(before, backup);
+    user.Window().Closed();
+    CHECK(Need(workspace.Read(KeptKind::Backup, backups.front())).has_value());
+}
+
 TEST_CASE("data is saved also when the map cannot be opened") {
     const auto root = MakeTownWithData("window-data-alone");
     WriteFile(ContentFolder(root) / kPath, "{");
@@ -4863,7 +5020,7 @@ TEST_CASE("when the drafts cannot be written, both workspaces say so, and the ne
     const auto root = MakeTownWithData("window-data-not-begun");
     User user(root, ProjectFolder(root));
     user.Settle();
-    const Workspace workspace(Utf8(root / "user"), "object_fps_pvp", user.Window().Game()->folder);
+    const Workspace workspace(Utf8(root / "user"), "object_fps_pvp", user.Window().Game()->folder, Utf8(ContentFolder(root)));
     const fs::path inTheWay = workspace.PathOf(KeptKind::Draft, "loot/inn.json");
     fs::create_directories(inTheWay / "in the way");
     user.Map().Choose({804});
@@ -4879,6 +5036,7 @@ TEST_CASE("when the drafts cannot be written, both workspaces say so, and the ne
     user.Settle();
     CHECK(Says("保存できませんでした"));
     CHECK(user.Map().Document().WhereKept() == KeptIn::Nowhere);
+    CHECK(Need(workspace.Read(KeptKind::Draft, "loot/loot.json")).has_value()); // the others are written nonetheless
     fs::remove_all(inTheWay);
     user.Command(KeyCode::S);
     user.Until([&] { return !user.Window().Saving(); });
@@ -4895,7 +5053,7 @@ TEST_CASE("when the drafts cannot be written, both workspaces say so, and the ne
 
 TEST_CASE("a draft of data that is put aside is said among the problems, wherever one is; data nobody changed is read again in its place") {
     const auto root = MakeTownWithData("window-data-aside");
-    const Workspace workspace(Utf8(root / "user"), "object_fps_pvp", Need(OpenProject(ProjectFolder(root))).folder);
+    const Workspace workspace(Utf8(root / "user"), "object_fps_pvp", Need(OpenProject(ProjectFolder(root))).folder, Utf8(ContentFolder(root)));
     REQUIRE(workspace.Keep(KeptKind::Draft, "loot/kit.json", {ReadFile(ContentFolder(root) / "loot/crate.json"), {}}).has_value());
     User user(root, ProjectFolder(root));
     user.Settle();
@@ -4916,7 +5074,7 @@ namespace {
 
 // A window on that record.
 struct OnRecord final {
-    OnRecord(const fs::path& root, std::string at) : user(root, ProjectFolder(root)), path(std::move(at)) {
+    OnRecord(const fs::path& root, std::string at, const bool hasMixer = false) : user(root, ProjectFolder(root), hasMixer), path(std::move(at)) {
         user.Settle();
         user.Window().Show(true);
         Go(path);
@@ -5036,6 +5194,113 @@ TEST_CASE("a record's line has its text changed and keeps its id; a list that ne
     DataOf(on.user).GoBack();
     on.user.Settle();
     CHECK(DataOf(on.user).Place() == "items/nailer/item.json");
+}
+
+TEST_CASE("the one file of a kind is a page of its own, changed and taken back there; there is no other of it") {
+    const auto root = MakeTownWithData("window-one-file");
+    AddSounds(DescriptionPath(ProjectFolder(root)), ContentFolder(root));
+    OnRecord on(root, kSounds);
+    CHECK(DataOf(on.user).Place() == kSounds);
+    const std::string before = on.Text();
+    CHECK(Says("audio/played.json"));
+    CHECK(Says("効果音"));
+    CHECK_FALSE(Says("どこからも使われていません")); // nothing could
+    CHECK(FindPart("page") != nullptr);
+    on.user.Enter(on.At({"door", "volume", "##value"}), "3");
+    on.user.Tap(KeyCode::Enter);
+    CHECK(on.Holds("\"volume\":3"));
+    on.user.Command(KeyCode::Z);
+    CHECK(on.Text() == before);
+    on.Press({"door", "###field.take_out"});
+    CHECK_FALSE(on.Holds("door"));
+    on.user.Settle();
+    CHECK(Says("未保存"));
+    on.Press({"door", "###field.fill"}); // it was only not played
+    CHECK(on.Holds("\"door\""));
+    // From the list, and back.
+    on.Go("loot/crate.json");
+    DataOf(on.user).GoBack();
+    on.user.Settle();
+    CHECK(DataOf(on.user).Place() == kSounds);
+    on.Go(kSounds);
+    // What is wrong is said by what the kind is called, once.
+    on.user.Enter(on.At({"groups", "effects", "##value"}), "-1");
+    on.user.Tap(KeyCode::Enter);
+    on.user.Settle();
+    on.user.Activate({"bar", "###problems"});
+    CHECK(Says("効果音  音量の組"));
+    CHECK_FALSE(Says("効果音 効果音"));
+}
+
+TEST_CASE("a sound is heard as the game plays it: the one chosen, as loud as its volume and its group are now, saved or not") {
+    const auto root = MakeTownWithData("window-listen");
+    AddSounds(DescriptionPath(ProjectFolder(root)), ContentFolder(root));
+    OnRecord on(root, kSounds, true);
+    const Widget listen{"door", "clip", "###field.listen"};
+    const auto heard = [&] {
+        on.Press(listen);
+        return on.user.Hear();
+    };
+    CHECK(on.user.Hear() == 0);
+    CHECK(heard() == kLoud); // twice as loud, of a group half as loud
+    on.user.Enter(on.At({"door", "volume", "##value"}), "4");
+    on.user.Tap(KeyCode::Enter);
+    CHECK(heard() == 2 * kLoud);
+    CHECK(ReadFile(ContentFolder(root) / kSounds).find("2.0") != std::string::npos); // not saved
+    on.user.Enter(on.At({"door", "volume", "##value"}), "1");
+    on.user.Tap(KeyCode::Enter);
+    CHECK(heard() == kLoud / 2);
+    on.user.Enter(on.At({"groups", "effects", "##value"}), "1");
+    on.user.Tap(KeyCode::Enter);
+    CHECK(heard() == kLoud);
+    on.Pick({"door", "clip", "##value"}, "sample.step");
+    CHECK(heard() == kLoud / 2);
+
+    // What the game would not play is not to be heard, and why is said over the button.
+    const auto silent = [&](const std::string& why) {
+        CHECK(heard() == 0);
+        on.user.MoveOver(on.At(listen)); // it says so once the mouse rests there
+        on.user.Until([&] { return Says(why); });
+    };
+    on.user.Enter(on.At({"door", "volume", "##value"}), "9");
+    on.user.Tap(KeyCode::Enter);
+    silent("音量に問題がある");
+    on.user.Command(KeyCode::Z);
+    CHECK(heard() == kLoud / 2);
+    on.Press({"groups", "###field.take_out"});
+    silent("音量の組の大きさがない");
+    on.user.Command(KeyCode::Z);
+    on.user.Enter(on.At({"groups", "effects", "##value"}), "3");
+    on.user.Tap(KeyCode::Enter);
+    silent("音量の組の大きさがないか、正しくない");
+    on.user.Command(KeyCode::Z);
+    CHECK(heard() == kLoud / 2);
+
+    // A file that is no sound is said on the page, until another is heard.
+    WriteFile(ContentFolder(root) / "audio/step.wav", "no sound");
+    CHECK(heard() == 0);
+    CHECK(Says("この音を鳴らせませんでした"));
+    CHECK(Says("audio/step.wav"));
+    WriteFile(ContentFolder(root) / "audio/step.wav", WavOf(kLoud / 2));
+    CHECK(heard() == kLoud / 2);
+    CHECK_FALSE(Says("この音を鳴らせませんでした"));
+}
+
+TEST_CASE("without anything to play on a sound cannot be asked for, and the rest of the page is as it is") {
+    const auto root = MakeTownWithData("window-listen-none");
+    AddSounds(DescriptionPath(ProjectFolder(root)), ContentFolder(root));
+    for (const bool hasMixer : {false, true}) {
+        OnRecord on(root, kSounds, hasMixer);
+        if (hasMixer) on.user.Window().HasNoSoundDevice(); // a mixer, and no device that takes it
+        on.user.Settle();
+        on.Press({"door", "clip", "###field.listen"});
+        CHECK_FALSE(Says("この音を鳴らせませんでした"));
+        if (hasMixer) CHECK(on.user.Hear() == 0);
+        on.user.Enter(on.At({"door", "volume", "##value"}), "3");
+        on.user.Tap(KeyCode::Enter);
+        CHECK(on.Holds("\"volume\":3"));
+        on.user.Command(KeyCode::Z);
+    }
 }
 
 TEST_CASE("one of many records is found by a part of its name") {
@@ -5618,7 +5883,7 @@ TEST_CASE("the records of a kind are side by side with all their numbers, change
     written.replace(written.find("0.25"), 4, "0.16666666666666666");
     WriteFile(nailer, written);
     BuildGameWithData(root);
-    const fs::path answer = Workspace(Utf8(root / "user"), "object_fps_pvp", Need(OpenProject(ProjectFolder(root))).folder).Folder() + "/given_answer.json";
+    const fs::path answer = Workspace(Utf8(root / "user"), "object_fps_pvp", Need(OpenProject(ProjectFolder(root))).folder, Utf8(ContentFolder(root))).Folder() + "/given_answer.json";
     std::string answered = ReadFile(answer);
     answered.insert(answered.find("\"loot/crate.json\""), "\"weapons/nailer/weapon.json\", \"weapons/hands/weapon.json\", ");
     WriteFile(answer, answered);

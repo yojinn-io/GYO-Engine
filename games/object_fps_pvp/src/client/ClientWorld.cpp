@@ -3615,7 +3615,8 @@ std::optional<PresentationContent> LoadPresentation(const std::string& root, std
     };
     const auto leftOut = [](const auto& settings) { return present::LeftOut(settings); };
     try {
-        load("audio/sfx.json", "the sounds", present::ParseSoundSettings, leftOut, content.sound);
+        const auto sounds = [](const std::string& text, std::string& why) { return present::ParseSoundSettings(text, why); };
+        load(present::kSoundSettingsFile, "the sounds", sounds, leftOut, content.sound);
         load("ui/doors.json", "the doors' swings", present::ParseDoorPictureSettings, leftOut, content.doors);
         load("ui/block_bodies.json", "how bodies drawn as blocks look", present::ParseBlockBodySettings, leftOut, content.blockBodies);
         load("ui/hud.json", "the HUD's settings", present::ParseHudSettings, leftOut, content.hud);
@@ -3629,7 +3630,7 @@ std::optional<PresentationContent> LoadPresentation(const std::string& root, std
         load("surfaces/surfaces.json", "the models' metals", present::ParseSurfaceSettings, whole, content.surfaces);
         {
             // The controls are no presentation: their file is needed.
-            const std::string path = root + "/controls/controls.json";
+            const std::string path = root + "/" + present::kControlsFile;
             const std::optional<std::string> text = ReadIfThere(fs, path);
             if (!text) throw std::runtime_error(path + " is not there");
             auto settings = present::ParseControlsSettings(*text, error);

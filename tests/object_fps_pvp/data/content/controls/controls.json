@@ -1,0 +1,8 @@
+{
+  "version": 2,
+  "holster_hold_seconds": 0.4,
+  "pick_up_hold_seconds": 0.4,
+  "pick_up_shown_after_seconds": 0.1,
+  "pick_up_answer_seconds": 1.0,
+  "pick_up_result_seconds": 1.0
+}
