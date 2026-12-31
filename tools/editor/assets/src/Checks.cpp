@@ -10,6 +10,7 @@
 #include "engine/base/Assert.hpp"
 #include "engine/base/Error.hpp"
 #include "engine/image/PngLoader.hpp"
+#include "engine/model/FbxLoader.hpp"
 
 #include <algorithm>
 #include <array>
@@ -101,7 +102,7 @@ const Words& AllWords() {
 
 std::size_t MostBytesOf(const AssetHolds holds, const bool isPicture) {
     if (isPicture) return Image::PngLoader::kDefaultMaxBytes;
-    return holds == AssetHolds::Sound ? Audio::WavLoader::kDefaultMaxBytes : std::size_t{100} * kMegabyte - 1;
+    return holds == AssetHolds::Sound ? Audio::WavLoader::kDefaultMaxBytes : GYO::Engine::Model::FbxLoader::kDefaultMaxBytes;
 }
 
 Problems CheckSize(const std::uint64_t bytes, const std::size_t most) {

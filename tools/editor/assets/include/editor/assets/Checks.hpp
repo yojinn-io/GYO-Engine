@@ -36,8 +36,7 @@ struct Checked final {
     std::optional<PictureFacts> picture{};
 };
 
-// More than this of a kind the game does not read, or it cannot be shared (GitHub takes no file of 100 MB); from kLargeBytes
-// on GitHub warns.
+// More than this of a kind the game does not read; from kLargeBytes on GitHub warns.
 [[nodiscard]] std::size_t MostBytesOf(AssetHolds holds, bool isPicture);
 inline constexpr std::size_t kLargeBytes = std::size_t{50} * 1024U * 1024U;
 [[nodiscard]] Problems CheckSize(std::uint64_t bytes, std::size_t most);

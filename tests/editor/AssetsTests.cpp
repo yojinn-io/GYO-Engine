@@ -8,6 +8,7 @@
 #include "engine/asset/LoadContext.hpp"
 #include "engine/audio/WavLoader.hpp"
 #include "engine/image/PngLoader.hpp"
+#include "engine/model/FbxLoader.hpp"
 
 #include <cstdint>
 #include <memory>
@@ -140,7 +141,7 @@ TEST_CASE("[assets] a file is as large as the game reads at most, and one that i
     CHECK(WordsOf(assets::CheckSize(50 * kMega, sound)) == Said{"asset.big"});
     CHECK(WordsOf(assets::CheckSize(sound, sound)) == Said{"asset.big"});
     CHECK(WordsOf(assets::CheckSize(sound + 1, sound)) == Said{"asset.too_big"});
-    CHECK(WordsOf(assets::CheckSize(100 * kMega, assets::MostBytesOf(AssetHolds::Model, false))) == Said{"asset.too_big"});
+    CHECK(assets::MostBytesOf(AssetHolds::Model, false) == GYO::Engine::Model::FbxLoader::kDefaultMaxBytes);
 }
 
 TEST_CASE("[assets] files are there before a catalog has them, and go after it has not") {
