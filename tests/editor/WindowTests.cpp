@@ -6555,6 +6555,21 @@ TEST_CASE("of assets only what can be done is offered: sounds come in, another's
     CHECK_FALSE(Says("手に持つ動き"));
 }
 
+TEST_CASE("of a model's two pictures only the one that is exchanged is seen as the new one") {
+    const auto root = MakeTownWithAssets("window-assets-two-pictures");
+    const fs::path content = ContentFolder(root);
+    WriteFile(content / "weapons/bow/held/models/Held.fbx", FbxOfTwo("../pictures/Sheet.png", "../pictures/Strap.png"));
+    WriteFile(content / "weapons/bow/held/pictures/Strap.png", Png(4, 2, 's'));
+    std::string catalog = ReadFile(content / "asset_catalog.json");
+    const std::string one = R"({"id": "example.picture.bow.sheet")";
+    WriteFile(content / "asset_catalog.json", catalog.insert(catalog.find(one), R"({"id": "example.picture.bow.strap", "type": "image", "path": "weapons/bow/held/pictures/Strap.png"}, )"));
+    OnAsset on(root, "example.model.bow");
+    CHECK(PicturesShown() == std::vector<char>{'a', 's'});
+    on.Press({"properties", kSheet, "###replace"});
+    on.Choose("new.png", Png(4, 2, 'b'));
+    CHECK(PicturesShown() == std::vector<char>{'a', 'b', 's', 's'});
+}
+
 TEST_CASE("in both languages what is said of assets has its room") {
     const auto root = MakeTownWithAssets("window-assets-room");
     OnAsset on(root, "example.model.bow");
