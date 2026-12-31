@@ -148,6 +148,10 @@ TEST_CASE("what two things can be connected as is what the description says of t
     CHECK(offer(8, 1).why == NoLink::Unreadable);
     CHECK(offer(9, 1).why == NoLink::Unreadable);
     CHECK(offer(1, 8).why == NoLink::Unreadable);
+    for (const char* wrong : {R"([{"target": "1", "action": "light"}])", R"([{"action": "light"}])", R"([{"target": 1}])", "{}"}) {
+        CAPTURE(wrong);
+        CHECK_FALSE(CanRead(*SceneOf({{1, "lamps", R"("on": {"lit": )" + std::string(wrong) + "}"}}).Find(1)));
+    }
 
     // One action that needs someone, and what is there already, are not offered again.
     const Scene taken = SceneOf({{1, "lamps", R"("on": {"used": [{"target": 3, "action": "ring"}], "lit": [{"target": 5, "action": "raise"}]})"},
@@ -155,6 +159,10 @@ TEST_CASE("what two things can be connected as is what the description says of t
     CHECK(OfferOf(Other(), taken, 1, 4).why == NoLink::OneIsEnough);
     CHECK(OfferOf(Other(), taken, 1, 3).why == NoLink::ThereAlready);
     CHECK(ActsOf(OfferOf(Other(), taken, 1, 5)) == std::vector<std::string>{"used raise", "dark raise"});
+    CHECK_FALSE(OfferOf(Other(), taken, 1, 5).why.has_value()); // something is offered
+    // What needs nobody leaves the place to one that does.
+    const Scene free = SceneOf({{1, "lamps", R"("on": {"used": [{"target": 5, "action": "raise"}]})"}, {3, "bells"}, {5, "gates"}});
+    CHECK(ActsOf(OfferOf(Other(), free, 1, 3)) == std::vector<std::string>{"used ring"});
 
     // In the same state, turning over, on and off is nothing one could ask the other, also where no link is between the two.
     const Scene group = SceneOf({{1, "lamps", kOf2}, {2, "lamps"}, {3, "lamps", kOf2}});
@@ -266,6 +274,10 @@ TEST_CASE("used, a thing goes on doing what it did, unless what is new takes its
     // Another event has nothing of its own.
     CHECK(Said(When(scene, 1, "lit", 5, "raise").scene) == "1 lit[0]>5 raise");
     CHECK(Said(When(scene, 5, "raised", 1, "light").scene) == "5 raised[0]>1 light");
+    CHECK(Cut(When(scene, 1, "lit", 5, "raise").scene, 1, "on.lit[0]").note.usualBack.empty());
+    // Neither has one that is not used, though that is written.
+    const Scene unused = SceneOf({{1, "lamps"}, {5, "gates", R"("on": {"used": [{"target": 1, "action": "light"}]})"}});
+    CHECK(Cut(unused, 5, "on.used[0]").note.usualBack.empty());
 
     // What is written is what its author meant: also that it does nothing.
     const Scene still = SceneOf({{1, "lamps", R"("on": {"used": []})"}, {5, "gates"}});
