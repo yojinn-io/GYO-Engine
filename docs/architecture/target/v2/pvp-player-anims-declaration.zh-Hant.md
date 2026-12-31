@@ -1061,7 +1061,9 @@ T14、T17 取消，號碼不補（原本守「沒帶私人包」的情形，第 
   - `src/world/PvpWorld.cpp` 的 `AnimatePlayers`、`StrikePlayer`：延遲補償（PR 701）已合併，PR 3 接在它後面寫。PR 7 改同一個檔的 `StepBody` 與 `PlayerBody` 的封包，動工前先看當時誰在改。
   - `src/client/ClientWorld.cpp`：多張卡。PR 2 只動換彈聲與警告兩處，PR 8 動 `AddCharacters`、`PoseCharacters` 畫槍的那幾行。
   - `asset-inventory-checklist` 第 141 列（中、日兩份）：PR 8 改成「換彈時彈匣與 AK 的拉柄：做；開槍時滑套：不要」。
-- 檔案版本號照合併當時的 master 往上加。現在 `character.json` 18、`hitbox.json` 3、`presentation.json` 3；`-data` 會把前兩個升到 19、4。
+- 檔案版本號照合併當時的 master 往上加。現在 `character.json` 18、`hitbox.json` 3、`presentation.json` 3；`-data`（yojinn-io/GYO-Engine#787，2027-01-01 開，還沒合併）把前兩個升到 19、4。
+  - **7 要手動改版本號**：7 在本機的程式（`b67f513a2`）也把 `character.json` 升到 19。兩邊把同一行改成同一個數字，git 會自動合併、不報衝突，但兩個 19 的內容不同。後合併的那個要改成 20：三個 `character.json`、`CharacterDefinition.cpp` 的檢查、測試的 `CharacterVersion()`，以及「上一版不讀」的測試與 `assets.zh-Hant.md`。依現在的順序是 7 後合併，由 7 改；如果 7 先合併，就通知怪物模型卡改。
+  - 2027-01-01 試合併 7 與 `-data`（`ad6e2cdc6`，只算結果，沒有動任何分支）：會報衝突的是 `assets.zh-Hant.md`、`tests/object_fps_pvp/CMakeLists.txt`、`ContentTests.cpp` 三個檔。
 - 這份宣告的行號是 `80a5bc62c` 的。動工前先把 master 併進來，行號以當時為準（例如 `PvpWorld.cpp:876` 現在是 `:889`）。
 
 ---
