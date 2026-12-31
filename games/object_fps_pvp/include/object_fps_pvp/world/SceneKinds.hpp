@@ -17,6 +17,7 @@
 #include "object_fps_pvp/data/Words.hpp"
 #include "object_fps_pvp/sim/Arena.hpp"
 #include "object_fps_pvp/sim/BodySize.hpp"
+#include "object_fps_pvp/sim/Brain.hpp"
 #include "object_fps_pvp/world/ItemTables.hpp"
 #include "object_fps_pvp/world/LootTables.hpp"
 #include "object_fps_pvp/world/MonsterSpawns.hpp"
@@ -80,6 +81,8 @@ struct SceneTables final {
     std::span<const UnreadRecord> unreadSpawns{};
     // Every kind the spawns name (MonsterSpawn::character).
     std::span<const character::CharacterDefinition> characters{};
+    // Every brain the spawns name (MonsterSpawn::brain).
+    std::span<const sim::Brain> brains{};
     // Empty: there are none.
     PropModels propModel{};
 };

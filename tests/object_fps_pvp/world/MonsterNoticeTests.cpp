@@ -25,11 +25,11 @@ using namespace object_fps_pvp::test;
 namespace sim = object_fps_pvp::sim;
 
 // It sees nobody and hears twice as well.
-const std::string kBlind = R"({"version": 3, "id": "blind", "think_seconds": 0.1, "hearing": 2, "states": [
+const std::string kBlind = R"({"version": 4, "id": "blind", "think_seconds": 0.1, "hearing": 2, "states": [
     {"name": "wait", "do": {"action": "stand"}, "to": [{"state": "go", "when": [{"is": "heard"}]}]},
     {"name": "go", "do": {"action": "go", "to": "last_known"}, "to": [{"state": "wait", "when": [{"is": "arrived"}]}]}]})";
 // Its sight takes no time.
-const std::string kQuick = R"({"version": 3, "id": "quick", "think_seconds": 0.1, "sight": {"zones": [{"degrees": 120, "from_metres": 0, "to_metres": 8}]}, "hearing": 1, "states": [
+const std::string kQuick = R"({"version": 4, "id": "quick", "think_seconds": 0.1, "sight": {"zones": [{"degrees": 120, "from_metres": 0, "to_metres": 8}]}, "hearing": 1, "states": [
     {"name": "stand", "do": {"action": "stand"}}]})";
 
 const PW::GameContent& Noticing() {
@@ -70,7 +70,7 @@ Math::Vec3 From(const float metres, const float degrees) { return Around(metres,
 struct NoticeMatch : MindMatch {
     K::EntityId monster = 0;
     explicit NoticeMatch(std::vector<Math::Aabb> boxes = {}, const Math::Vec3& from = kAway, const std::string& spawn = "stalker", const Math::Vec3& at = kMiddle)
-        : NoticeMatch(Furnished(Noticing(), Point(701, spawn, at, 0.0F)), std::move(boxes), from) {}
+        : NoticeMatch(Furnished(Noticing(), Point(701, spawn, at, 0.0F, spawn == "stalker" ? kOnGuard : "")), std::move(boxes), from) {}
     NoticeMatch(std::shared_ptr<const PW::GameContent> content, std::vector<Math::Aabb> boxes, const Math::Vec3& from)
         : MindMatch(std::move(content), std::move(boxes), from) {
         monster = Out();

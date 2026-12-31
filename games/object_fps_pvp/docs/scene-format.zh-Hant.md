@@ -182,8 +182,22 @@ Game 只讀這個檔；之後的 scene 編輯工具只寫這個檔，兩邊只�
 | `yaw` | 怪物面向的角度（和 `PlayerBody` 的 yaw 同義；0 是 +Z） | 缺、不是有限數 |
 | `spawn` | 生出什麼：生成表 `spawns/spawns.json` 所列的一筆的 `id`（不是檔名，也不是角色名） | 缺、不在生成表 |
 | `respawn` | 可省略；`{ "seconds": 秒數 }`，從上一隻死亡的那一步起算。上一隻的身體還在時，等牠消失才生。省略＝死了就不再生 | `seconds` 缺、不是正數、有別的欄位；生成表那一筆有 `loot` 而沒有寫 `seconds`（屍體會一直堆）；那種角色寫了 `solid_part`（下一隻會出現在站在那裡的人身上） |
+| `patrol`、`investigate`、`search` | 可省略；`true`／`false`：見回る（巡邏）、音を聞きつける（聽到槍聲去看）、見失ったら探す（跟丟後去找）。省略＝行為表的預設，現在三個都是開。`patrol` 關掉就站在原地守著 | 不是 `true`／`false`；寫了 `true`，而那種怪物的大腦沒有這個行為（`behaviours`）。寫 `false` 照樣讀得進 |
+| `route` | 可省略；巡邏的路線，見下面。省略＝在附近隨意走，範圍寫在大腦的 `wander` | 那種怪物的大腦沒有 `patrol`；裡面的欄位不對；`at` 在一個區域（第 6.4 節）裡而有一點不在同一個區域裡。`patrol` 關著時也照樣檢查 |
 
-- `sceneDigest` 收全部四欄，加上那一筆生成表指到的角色與它的 `loot`。
+```json
+"route": { "points": [{ "at": [17, 0, 8] }, { "at": [16, 0, 6] }], "at_end": "back", "rest_seconds": 2, "rest_to_seconds": 5 }
+```
+
+| `route` 的欄位 | 意思 | 讀不進的情形 |
+|---|---|---|
+| `points` | 依序要去的點，每點一個物件，`at` 是地圖上的位置。出現的地方是起點，不用寫 | 缺、不是 1～16 個 |
+| `at_end` | 走到最後一點：`back` 原路折返，`loop` 走回出現的地方再來一圈 | 缺、是別的字 |
+| `rest_seconds`、`rest_to_seconds` | 可省略；每到一處停多久，每次在兩個數之間抽。省略＝大腦的 `rest` 的秒數 | 只寫一個、不在 0.5～60、後者比前者小 |
+
+- 走不到的點讀得進：牠走到能走的盡頭，停一下，換下一處。`check` 會用 `warnings` 提醒（[工具和遊戲之間的檔案](../../../tools/editor/docs/game-contract.zh-Hant.md)第 3 節）。
+
+- `sceneDigest` 收 `at`、`yaw`、`spawn`、`respawn`，加上那一筆生成表指到的角色與它的 `loot`。三個行為與 `route` **不進**：只有權威端用，Client 拿的不同也不會算錯，和大腦的內容一樣。
 - 那種角色的血條畫在畫面上方時（`character.json` 的 `health_bar` 是 `screen`），`at` 要在一個區域（第 6.4 節）裡，否則讀取失敗：那條血條只給同一個區域裡的人看。
 
 ### 6.3 傳送門的外殼（`portal_shells`）與房間（`portal_rooms`）的 `data`

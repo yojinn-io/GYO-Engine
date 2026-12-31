@@ -22,6 +22,7 @@ struct OwnTables final {
     std::vector<object_fps_pvp::world::MonsterSpawn> monsterSpawns{{.id = "first", .character = 1}, {.id = "second", .character = 3}};
     // Plain kinds, as many as the spawns name.
     std::vector<object_fps_pvp::character::CharacterDefinition> characters{4};
+    std::vector<object_fps_pvp::sim::Brain> brains;
 
     OwnTables() {
         weapons.resize(1);
@@ -37,7 +38,7 @@ struct OwnTables final {
         loot[1].id = "supply";
         loot[1].maxItems = 1;
     }
-    [[nodiscard]] object_fps_pvp::world::SceneTables Named() const { return {.items = {weapons, items}, .loot = loot, .monsterSpawns = monsterSpawns, .characters = characters, .propModel = [](const std::string&, const std::string&) {
+    [[nodiscard]] object_fps_pvp::world::SceneTables Named() const { return {.items = {weapons, items}, .loot = loot, .monsterSpawns = monsterSpawns, .characters = characters, .brains = brains, .propModel = [](const std::string&, const std::string&) {
         return std::make_shared<const object_fps_pvp::world::PropModel>(object_fps_pvp::world::PropModel{{{{-0.5F, 0.0F, -0.5F}, {0.5F, 1.0F, 0.5F}}}});
     }}; }
 };

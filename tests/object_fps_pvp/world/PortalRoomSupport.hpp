@@ -56,7 +56,7 @@ inline std::string ShellAndRoom(const ShellSaid& shell = {}, const RoomSaid& roo
 inline std::optional<PW::SceneContent> LinkedScene(const PW::GameContent& content, const std::string& objects, const std::size_t arena, std::string& error,
                                                    const PW::PropModels& props = PW::PropModelsUnder(PVP_CONTENT_ROOT)) {
     auto scene = PW::ParseScene(SceneOf(objects), content.kinds,
-                                PW::SceneTables{PW::ItemTables{content.weapons, content.items}, content.loot, content.monsterSpawns, {}, {}, content.characters.kinds, props}, error);
+                                PW::SceneTables{PW::ItemTables{content.weapons, content.items}, content.loot, content.monsterSpawns, {}, {}, content.characters.kinds, content.brains, props}, error);
     if (!scene) return std::nullopt;
     if (const auto wrong = PW::LinkScene(*scene, content.kinds, PW::SceneSite{content.arenas.at(arena), content.characters.Player().bodySize})) {
         error = wrong->detail;

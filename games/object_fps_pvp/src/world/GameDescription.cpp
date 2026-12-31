@@ -120,6 +120,10 @@ void WriteField(Json::Writer& writer, const FieldNote& field) {
     if (field.help) WriteWords(writer, "help", *field.help);
     WriteSaid(writer, "unit", field.unit);
     WriteTrue(writer, "optional", field.optional);
+    if (field.unwritten) {
+        writer.Key("unwritten");
+        writer.Bool(*field.unwritten);
+    }
     WriteSaid(writer, "when", field.when);
     WriteBound(writer, "min", field.range.min, field.type);
     WriteBound(writer, "max", field.range.max, field.type);
@@ -256,6 +260,17 @@ void WriteBox(Json::Writer& writer, const PlaceableBox& box) {
     writer.EndObject();
 }
 
+void WriteRoute(Json::Writer& writer, const PlaceableRoute& route) {
+    writer.Key("route");
+    writer.BeginObject();
+    WriteText(writer, "points", route.points);
+    WriteText(writer, "loop", route.loop);
+    WriteText(writer, "loop_value", route.loopValue);
+    WriteText(writer, "on", route.on);
+    WriteText(writer, "radius", route.radius);
+    writer.EndObject();
+}
+
 // What happens to an object of the kind, and what it can be asked (nothing for a kind without).
 void WriteConnections(Json::Writer& writer, const SceneKind& kind) {
     const auto named = [&](const std::string& name, const Words& label) {
@@ -289,6 +304,10 @@ void WriteRecord(Json::Writer& writer, const RecordNote& record) {
     writer.BeginObject();
     WriteText(writer, "name", record.files.name);
     WriteWords(writer, "label", record.files.label);
+    if (!record.page) {
+        writer.Key("page");
+        writer.Bool(false);
+    }
     writer.Key("files");
     writer.BeginObject();
     if (const auto* const one = std::get_if<data::OneFile>(&record.files.source)) {
@@ -421,6 +440,7 @@ std::string DescribeGame() {
         writer.Key("against_wall");
         writer.Bool(placeable.againstWall);
         WriteFields(writer, placeable.fields);
+        if (placeable.route) WriteRoute(writer, *placeable.route);
         WriteConnections(writer, kind.scene);
         // One of it may have another's state (scene-format 3.2).
         WriteTrue(writer, "state", kind.scene.onOff);
