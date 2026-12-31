@@ -285,6 +285,30 @@ struct SoundingFiles final {
     [[nodiscard]] bool Has(std::string_view path) const { return path == markers.path || path == sounds.path || path == from; }
 };
 
+// What the game reads of a map, for one that is opened new. The paths and the ids are written with {id}, the texts with
+// {id} and {name} too. A value that is "{width}", "{depth}" or "{spawns}" alone stands for the two sizes in metres and for
+// the places to start at, each {"position": [x, y, z], "yaw"}.
+struct NewMap final {
+    struct File final {
+        std::string path;
+        std::string registerType;
+        std::string registerId;
+        std::string index; // the list its name goes to the end of, and the member there; empty: none
+        std::string member;
+        std::string content; // JSON
+    };
+    struct Terrain final {
+        std::string map;    // what the baked map is registered as
+        std::string region; // and a part of it: {file} is its file's name without the end
+        std::string folder; // of the baked map
+        std::string source; // of what it is baked from
+        double cell = 0;    // in metres
+    };
+    // In the order they are written in: each after those it names.
+    std::vector<File> files;
+    Terrain terrain;
+};
+
 struct PlayerSource final {
     std::string file;
     std::string height; // '.' walks into an object
@@ -304,6 +328,7 @@ struct Description final {
     // One that holds what this editor does not know is not here. Empty also for a game from before them.
     std::vector<AssetKind> assets;
     std::optional<SoundGroups> soundGroups; // none: every sound is as loud as it says itself
+    std::optional<NewMap> newMap; // none: no map can be opened new
     // Where a text is in one language only: it is shown in that one.
     std::vector<std::string> untranslated;
 

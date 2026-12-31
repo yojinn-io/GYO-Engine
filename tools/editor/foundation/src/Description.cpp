@@ -92,6 +92,7 @@ public:
         }
         if (auto good = Resolve(); !good) return Base::Err(std::move(good).error());
         if (auto read = Assets(root); !read) return Base::Err(std::move(read).error());
+        if (auto read = ReadNewMap(root); !read) return Base::Err(std::move(read).error());
         return std::move(result_);
     }
 
@@ -251,6 +252,70 @@ private:
         if (field != nullptr && field->type == FieldType::Raw) return {};
         if (field == nullptr || field->type != FieldType::Group) return Base::Err(Invalid("not a group of the one file of a kind", where));
         result_.soundGroups = std::move(groups);
+        return {};
+    }
+
+    // What each map has one of: without {id} the second would take the first one's.
+    static Result<void> OfEachMap(const Json::ObjectView& object, const std::string_view key, const std::string& where, std::string& into) {
+        if (auto read = Text(object, key, where, into); !read) return read;
+        if (into.find(kIdPlace) == std::string::npos) return Base::Err(Invalid("has no {id}", Join(where, key)));
+        return {};
+    }
+
+    static Result<void> FileOfEachMap(const Json::ObjectView& object, const std::string_view key, const std::string& where, std::string& into) {
+        auto read = OfEachMap(object, key, where, into);
+        return read ? ContentPath(into, Join(where, key)) : read;
+    }
+
+    static Result<NewMap::File> FileOfNewMap(const Json::Value& value, const std::string& where) {
+        const auto object = value.AsObject();
+        if (!object) return Base::Err(Invalid("not an object", where));
+        NewMap::File file;
+        if (auto read = FileOfEachMap(*object, "path", where, file.path); !read) return Base::Err(std::move(read).error());
+        const auto how = detail::RequireObject(*object, "register", where);
+        if (!how) return Base::Err(how.error());
+        if (auto read = Text(*how, "type", Join(where, "register"), file.registerType); !read) return Base::Err(std::move(read).error());
+        if (auto read = OfEachMap(*how, "id", Join(where, "register"), file.registerId); !read) return Base::Err(std::move(read).error());
+        if (object->Find("index")) {
+            const std::string at = Join(where, "index");
+            const auto index = detail::RequireObject(*object, "index", where);
+            if (!index) return Base::Err(index.error());
+            if (auto read = Text(*index, "file", at, file.index); !read) return Base::Err(std::move(read).error());
+            if (auto read = ContentPath(file.index, Join(at, "file")); !read) return Base::Err(std::move(read).error());
+            if (auto read = Text(*index, "member", at, file.member); !read) return Base::Err(std::move(read).error());
+            // It is listed by its name from there.
+            if (!file.path.starts_with(file.index.substr(0, file.index.rfind('/') + 1))) return Base::Err(Invalid("not in the index's folder", Join(where, "path")));
+        }
+        if (const auto content = detail::RequireObject(*object, "content", where); !content) return Base::Err(content.error());
+        file.content = detail::TextOf(*object->Find("content"));
+        return file;
+    }
+
+    Result<void> ReadNewMap(const Json::ObjectView& root) {
+        if (!root.Find("new_map")) return {};
+        const auto object = detail::RequireObject(root, "new_map", "");
+        if (!object) return Base::Err(object.error());
+        const auto files = detail::RequireArray(*object, "files", "new_map");
+        if (!files) return Base::Err(files.error());
+        NewMap made;
+        for (const Json::Value value : *files) {
+            auto file = FileOfNewMap(value, detail::JoinPlace("new_map.files", made.files.size()));
+            if (!file) return Base::Err(std::move(file).error());
+            made.files.push_back(std::move(*file));
+        }
+        const std::string where = "new_map.terrain";
+        const auto terrain = detail::RequireObject(*object, "terrain", "new_map");
+        if (!terrain) return Base::Err(terrain.error());
+        if (auto read = OfEachMap(*terrain, "map", where, made.terrain.map); !read) return read;
+        if (auto read = OfEachMap(*terrain, "region", where, made.terrain.region); !read) return read;
+        if (made.terrain.region.find(kFilePlace) == std::string::npos) return Base::Err(Invalid("has no {file}", Join(where, "region")));
+        if (auto read = FileOfEachMap(*terrain, "folder", where, made.terrain.folder); !read) return read;
+        if (auto read = FileOfEachMap(*terrain, "source", where, made.terrain.source); !read) return read;
+        std::optional<double> cell;
+        if (auto read = detail::Optional(*terrain, "cell", where, cell); !read) return read;
+        if (!cell || *cell <= 0) return Base::Err(Invalid("not a size of a cell", Join(where, "cell")));
+        made.terrain.cell = *cell;
+        result_.newMap = std::move(made);
         return {};
     }
 

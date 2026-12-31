@@ -9,6 +9,7 @@
 #include "editor/foundation/Settings.hpp"
 #include "editor/foundation/Watch.hpp"
 #include "editor/level/gui/LevelWindow.hpp"
+#include "editor/level/gui/NewMapPanel.hpp"
 
 #include "engine/kernel/Kernel.hpp"
 #include "engine/orchestration/Product.hpp"
@@ -19,6 +20,7 @@
 #include <cstdint>
 #include <memory>
 #include <optional>
+#include <span>
 #include <string>
 #include <utility>
 #include <vector>
@@ -121,6 +123,19 @@ private:
         std::optional<Problem> at{};
     };
 
+    // A change of the maps the game has, from when it is asked for until it is written. Dropped when one goes elsewhere:
+    // nothing is written then.
+    struct Changing final {
+        std::string map; // to go to after it
+        std::vector<std::string> files; // which are to have no change that is not in the game
+        Background<level::MapPlan> work;
+        std::optional<Result<level::MapPlan>> plan{};
+    };
+
+    void AskNewMap(const level::NewMapRequest& asked);
+    // Once it is worked out, and nothing is held, typed or saved.
+    void WriteChange(Background<level::MapPlan>::Clock::time_point now);
+
     // What the game said and how a save ended; then what is to be saved and asked now.
     void HearGame(SharedSave::Clock::time_point now);
     void BeginSave(SharedSave::Clock::time_point now);
@@ -134,7 +149,9 @@ private:
     void StartGame();
     void HearPlays(editor::Play::Clock::time_point now);
     // The files whose changes are not in the game.
-    [[nodiscard]] std::string NotInGame() const;
+    [[nodiscard]] std::vector<std::string> NotInGame() const;
+    // The ones of these.
+    [[nodiscard]] std::vector<std::string> NotInGame(std::span<const std::string> files) const;
     // The one open maps and data are of; it may be another than the one that is read by now.
     [[nodiscard]] std::shared_ptr<const Project> GameOfOpen() const;
     [[nodiscard]] Workspace WorkspaceOf(const Project& project) const;
@@ -192,6 +209,7 @@ private:
     // The buttons that put the sides away, at the foot of what is between them.
     void DrawSideButtons(const gui::Speech& speech);
     void DrawMaps(const gui::Speech& speech);
+    void DrawNewMap(const gui::Speech& speech);
     void DrawNoMap(const gui::Speech& speech) const;
 
     EditorPaths paths_;
@@ -207,6 +225,7 @@ private:
     std::optional<Workspace> workspace_;
     std::optional<Watch> sources_;
     bool rereads_ = false;            // they changed
+    std::vector<std::string> written_; // those among them that a change of the maps wrote
     std::optional<Problem> notReread_; // why they are not read again
     std::optional<std::string> chosenBuild_;
     std::optional<GameBuild> build_; // the one that is asked, as last looked at
@@ -240,6 +259,8 @@ private:
     Problems playProblems_;          // of the last
     std::optional<NotOpened> notOpened_;
     std::optional<Leaving> leaving_;
+    std::optional<Changing> changing_;
+    level::gui::NewMapPanel newMap_;
     bool showsProblems_ = false;
     bool showsList_ = true;
     bool showsProperties_ = true;

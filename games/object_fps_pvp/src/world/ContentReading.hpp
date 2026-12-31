@@ -148,5 +148,9 @@ struct MonsterSpawnsRead final {
 // quests/quests.json and the quests it lists: each of them, whatever the others are. One that comes after a quest that
 // does not read waits for it.
 [[nodiscard]] QuestContent ReadQuests(ContentReading& reading, const ItemTables& tables, sim::LineTexts& lines);
+[[nodiscard]] data::ContentList ExpeditionFiles();
+// expeditions/expeditions.json and the expeditions it lists, each resolved (ResolveExpedition). False: as ReadEffects.
+[[nodiscard]] bool ReadExpeditions(ContentReading& reading, const std::vector<sim::ArenaContent>& arenas, const std::vector<StageContent>& stages,
+                                   std::vector<ExpeditionContent>& expeditions);
 
 } // namespace object_fps_pvp::world

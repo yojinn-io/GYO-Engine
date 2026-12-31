@@ -3,6 +3,7 @@
 #include "editor/data/SaveAll.hpp"
 #include "editor/foundation/Project.hpp"
 #include "editor/foundation/Settings.hpp"
+#include "editor/level/MapCommands.hpp"
 #include "editor/level/Operations.hpp"
 
 #include "engine/base/Error.hpp"
@@ -41,13 +42,13 @@ constexpr std::string_view kHelpEnd =
     "A file is saved into the game's own when the game has read it and found nothing wrong.\n"
     "Anything else is kept as a draft, in _editor/drafts of the game's content folder; the next\n"
     "command goes on from it.\n"
-    "An asset is no draft: it goes in at once, or not at all.\n"
+    "An asset is no draft, nor is a new map: it goes in at once, or not at all.\n"
     "Exit status: 0 done, 1 the window did not start or stopped, 2 usage, 3 the game or the\n"
     "map cannot be opened, 4 it cannot be done or written, 5 the game did not take it\n"
     "(errors, or a draft).\n";
 
 void PrintHelp(std::ostream& out) {
-    out << kHelp << editor::data::CommandsHelp() << editor::level::CommandsHelp() << editor::assets::CommandsHelp() << kHelpEnd;
+    out << kHelp << editor::data::CommandsHelp() << editor::level::CommandsHelp() << editor::level::MapCommandsHelp() << editor::assets::CommandsHelp() << kHelpEnd;
 }
 
 int Usage(const std::string_view message) {
@@ -112,6 +113,11 @@ int Run(const std::span<const std::string> arguments) {
         const auto user = UserFolder();
         if (!user) return 3;
         return editor::level::RunCommand(arguments.subspan(1), *user, &editor::data::PlanSave, std::cout, std::cerr);
+    }
+    if (arguments.size() >= 2 && editor::level::MapOperations().Find(arguments[1]) != nullptr) {
+        const auto user = UserFolder();
+        if (!user) return 3;
+        return editor::level::RunMapCommand(arguments.subspan(1), *user, std::cout, std::cerr);
     }
     if (arguments.size() >= 2 && editor::data::Operations().Find(arguments[1]) != nullptr) {
         const auto user = UserFolder();

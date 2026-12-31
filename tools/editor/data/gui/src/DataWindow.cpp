@@ -43,12 +43,6 @@ bool Names(const std::vector<Field>& fields, const std::string& kind) {
     });
 }
 
-// Of the button that was just drawn, which stays in sight; where there is no room it is moved.
-bool BeginPopupUnder(const char* const name) {
-    ImGui::SetNextWindowPos({ImGui::GetItemRectMin().x, ImGui::GetItemRectMax().y + ImGui::GetStyle().ItemSpacing.y}, ImGuiCond_Appearing);
-    return ImGui::BeginPopup(name);
-}
-
 } // namespace
 
 DataWindow::DataWindow(std::shared_ptr<const Project> project, Workspace workspace)
@@ -609,7 +603,7 @@ bool DataWindow::DrawCopy(const Gui::Speech& speech, const Entry& entry) {
         notCopied_.clear();
         ImGui::OpenPopup("copy");
     }
-    if (!BeginPopupUnder("copy")) return false;
+    if (!Gui::BeginPopupUnder("copy")) return false;
     Gui::Colored(color::kMuted, speech("data.new_id"));
     if (ImGui::IsWindowAppearing()) ImGui::SetKeyboardFocusHere();
     const bool entered = ImGui::InputText("##new_id", &newId_, ImGuiInputTextFlags_EnterReturnsTrue | ImGuiInputTextFlags_AutoSelectAll);
@@ -628,7 +622,7 @@ bool DataWindow::DrawRemove(const Gui::Speech& speech, const Entry& entry, std::
         notRemoved_.clear();
         ImGui::OpenPopup("remove");
     }
-    if (!BeginPopupUnder("remove")) return false;
+    if (!Gui::BeginPopupUnder("remove")) return false;
     bool isRemoved = false;
     if (!Document().All().UsesOf(entry).empty()) {
         Gui::Colored(color::kError, speech("data.remove_used"));

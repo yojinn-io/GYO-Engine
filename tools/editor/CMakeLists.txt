@@ -35,22 +35,31 @@ target_include_directories(gyo_editor_foundation_gui PUBLIC "${CMAKE_CURRENT_SOU
 target_link_libraries(gyo_editor_foundation_gui PUBLIC gyo_editor_foundation GYO::Camera GYO::Math GYO::Transform)
 target_compile_features(gyo_editor_foundation_gui PUBLIC cxx_std_20)
 
+# Registration in the catalogs is AssetBuilder's, the grid and its bake the voxel map editor's: neither may be in this
+# build itself.
+add_subdirectory(../asset_builder/registration asset_builder_registration)
+add_subdirectory(../voxel_map_editor/terrain voxel_map_editor_terrain)
+
 add_library(gyo_editor_level STATIC
     level/src/Level.cpp
     level/src/Links.cpp
+    level/src/MapChange.cpp
+    level/src/MapCommands.cpp
     level/src/MapShape.cpp
+    level/src/NewMap.cpp
     level/src/Operations.cpp
     level/src/Picking.cpp
     level/src/Placing.cpp
     level/src/Routes.cpp
     level/src/Scene.cpp
+    level/src/Terrain.cpp
 )
 target_include_directories(gyo_editor_level
     PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/level/include"
     PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/level/src")
 target_link_libraries(gyo_editor_level
-    PUBLIC gyo_editor_foundation GYO::Json GYO::Math GYO::Shell GYO::VoxelMap
-    PRIVATE GYO::Asset
+    PUBLIC gyo_editor_foundation gyo_asset_builder_registration GYO::Asset GYO::Json GYO::Math GYO::Shell GYO::VoxelMap
+    PRIVATE gyo_voxel_map_terrain
 )
 gyo_embed_text(gyo_editor_level FILE level/words.json NAMESPACE editor::detail
     FUNCTION LevelWordsText HEADER LevelWordsText.hpp)
@@ -61,8 +70,6 @@ add_library(gyo_editor_data STATIC data/src/Batch.cpp data/src/Chances.cpp data/
 target_include_directories(gyo_editor_data
     PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/data/include"
     PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/data/src")
-# Registration in the catalogs is AssetBuilder's: it may not be in this build itself.
-add_subdirectory(../asset_builder/registration asset_builder_registration)
 target_link_libraries(gyo_editor_data PUBLIC gyo_editor_foundation gyo_asset_builder_registration GYO::Asset GYO::Json GYO::Shell)
 gyo_embed_text(gyo_editor_data FILE data/words.json NAMESPACE editor::detail
     FUNCTION DataWordsText HEADER DataWordsText.hpp)
@@ -102,6 +109,7 @@ if(GYO_TOOL_VARIANT STREQUAL "gui")
         level/gui/src/MapView.cpp
         level/gui/src/Models.cpp
         level/gui/src/Mouse.cpp
+        level/gui/src/NewMapPanel.cpp
         level/gui/src/Picture.cpp
         level/gui/src/Route.cpp
         level/gui/src/RoutePanel.cpp

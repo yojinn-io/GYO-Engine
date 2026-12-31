@@ -33,8 +33,8 @@ struct ContentUnread final {
 struct ContentRead final {
     // None with a problem.
     std::optional<GameContent> content;
-    // In the order they were met. The sounds' and the controls' settings stop nothing. A weapon, an effect or an item stops the reading, as do the maps, the characters and the
-    // monsters' brains; of the loot tables, the merchants, the quests, the monsters' spawns and the scenes each is read,
+    // In the order they were met. The sounds' and the controls' settings stop nothing. A weapon, an effect or an item stops the reading, as do the maps, the characters, the
+    // monsters' brains and the expeditions; of the loot tables, the merchants, the quests, the monsters' spawns and the scenes each is read,
     // whatever the others are.
     std::vector<ContentProblem> problems;
     std::vector<ContentUnread> unread;

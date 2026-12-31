@@ -41,6 +41,7 @@ constexpr float kProblemsHeight = 180;
 constexpr float kListWidth = 310;
 constexpr float kPropertiesWidth = 350;
 constexpr float kSideMargin = 14; // of the buttons that show and hide the sides
+constexpr std::chrono::minutes kChangeLimit{10}; // baking the largest map, and asking the game
 
 const Words& AllWords() {
     static const Words words = [] {
@@ -120,6 +121,7 @@ void EditorWindow::ReadWanted(level::gui::Picture& picture) {
     const auto at = std::move(wanted_->at);
     wanted_.reset();
     if (byItself && !(map_ && map_->IsToReopen())) return; // changed since
+    if (!byItself && std::exchange(changing_, std::nullopt)) newMap_.Refused({{.message = Phrase{"maps.left", {}}}});
     Remember();
     Closed();
     auto map = level::gui::LevelWindow::Open(project_, *workspace_, id);
@@ -158,6 +160,7 @@ void EditorWindow::Closed() {
 void EditorWindow::ShutDown() {
     save_.reset(); // its answer would come to what is written here
     wantsSave_ = false;
+    changing_.reset();
     // There is no window to say it on any more.
     const auto isDone = [](const Result<void>& done) {
         if (!done) Base::Log(Base::LogLevel::Error, "editor", "not kept: " + Base::Describe(done.error()));
@@ -188,6 +191,9 @@ void EditorWindow::CloseMap() {
     preview_.Stop(GYO::Engine::Time::Now());
     shown_ = Part::Maps;
     // What goes on is about what was open.
+    changing_.reset();
+    newMap_ = {};
+    written_.clear();
     save_.reset();
     wantsSave_ = false;
     check_ = {};
@@ -333,7 +339,8 @@ void EditorWindow::LookOutside(const Watch::Clock::time_point now) {
     workspace_ = WorkspaceOf(*project_);
     CompareDescription();
     if (!data_ || data_->Document().IsUntouched()) ReadData();
-    else data_->Follow(*project_);
+    else data_->Follow(*project_, written_);
+    written_.clear();
     ReadAssets();
     if (map_) map_->Follow(project_);
     else if (notOpened_) OpenMap(notOpened_->map);
@@ -439,6 +446,41 @@ void EditorWindow::Answer(const W::FileDialogResult& result) {
         showsProperties_ = true; // who made it is asked there
         Show(Part::Assets);
     }
+}
+
+// ---- which maps the game has
+
+void EditorWindow::AskNewMap(const level::NewMapRequest& asked) {
+    std::vector<std::string> lists = level::ListsOfMaps(*project_->description.newMap);
+    if (const auto open = NotInGame(lists); !open.empty()) return newMap_.Refused({level::SaveFirst(open)});
+    auto work = [project = project_, workspace = *workspace_, asked, ask = EachInItsTime(editor::AskGame(project_, *workspace_))] {
+        return level::PlanNewMap(*project, workspace, asked, ask);
+    };
+    using Work = Background<level::MapPlan>;
+    changing_.emplace(Changing{asked.id, std::move(lists), Work(std::move(work), kChangeLimit, Work::Clock::now())});
+}
+
+void EditorWindow::WriteChange(const Background<level::MapPlan>::Clock::time_point now) {
+    if (!changing_) return;
+    if (auto plan = changing_->work.Poll(now)) changing_->plan.emplace(std::move(*plan));
+    // As when the game's files are read again, which follows.
+    if (!changing_->plan || Saving() || leaving_ || (map_ && map_->IsBusy()) || (data_ && data_->Document().IsDragged())) return;
+    const Changing ended = *std::exchange(changing_, std::nullopt);
+    const auto failed = [&](const char* const word, const Error& error) { newMap_.Refused({{.message = Phrase{word, {}}, .detail = Base::Describe(error)}}); };
+    if (!*ended.plan) return failed("maps.failed", ended.plan->error());
+    const level::MapPlan& plan = **ended.plan;
+    if (!plan.change) return newMap_.Refused(plan.problems);
+    // Changed while the game was asked.
+    if (const auto open = NotInGame(ended.files); !open.empty()) return newMap_.Refused({level::SaveFirst(open)});
+    const auto steps = level::StepsOf(*plan.change, *project_);
+    if (!steps) return failed(steps.error().code == ErrorCode::ChangedOutside ? "maps.changed" : "maps.failed", steps.error());
+    const auto done = level::Do(*steps);
+    // Whatever became of it: what is open would be of files that are others by now.
+    for (const auto& [path, version] : plan.change->there) written_.push_back(path);
+    rereads_ = true;
+    if (!done) return failed("maps.stopped", done.error());
+    newMap_.Done(plan.change->done);
+    if (!map_ || map_->Document().Map().id != ended.map) leaving_ = Leaving{Leaving::To::Map, ended.map};
 }
 
 // ---- saving, and what the game says
@@ -578,7 +620,7 @@ void EditorWindow::HearPlays(const editor::Play::Clock::time_point now) {
     for (auto* const plays : {&plays_, &otherPlays_}) std::erase_if(*plays, [](const auto& play) { return play->IsOver(); });
 }
 
-std::string EditorWindow::NotInGame() const {
+std::vector<std::string> EditorWindow::NotInGame() const {
     std::vector<std::string> files;
     if (WhereKept(true) != KeptIn::File) files.push_back(*map_->Document().Map().scene);
     if (data_) {
@@ -587,16 +629,20 @@ std::string EditorWindow::NotInGame() const {
     std::ranges::sort(files);
     const auto twice = std::ranges::unique(files);
     files.erase(twice.begin(), twice.end());
-    std::string all;
-    for (const std::string& file : files) all += (all.empty() ? "" : ", ") + file;
-    return all;
+    return files;
+}
+
+std::vector<std::string> EditorWindow::NotInGame(const std::span<const std::string> files) const {
+    std::vector<std::string> some = NotInGame();
+    std::erase_if(some, [&](const std::string& file) { return std::ranges::find(files, file) == files.end(); });
+    return some;
 }
 
 void EditorWindow::DrawPlaySaid(const gui::Speech& speech) {
     if (!playSaid_ && !asksToPlay_) return;
     ImGui::BeginChild("play", {0, 0}, ImGuiChildFlags_AlwaysUseWindowPadding | ImGuiChildFlags_AutoResizeY);
     if (asksToPlay_) {
-        gui::ColoredWrapped(color::kWarning, speech("play.drafts", {{"files", NotInGame()}}));
+        gui::ColoredWrapped(color::kWarning, speech("play.drafts", {{"files", Listed(NotInGame())}}));
         const bool fixes = ImGui::Button((speech("play.fix_first") + "###fix").c_str());
         gui::BesideIfRoom(speech("play.without"));
         const bool plays = ImGui::Button((speech("play.without") + "###without").c_str());
@@ -678,6 +724,7 @@ void EditorWindow::Draw(Frame& frame) {
     if (!std::exchange(looks_, true)) gui::ApplyLook();
     const gui::Speech speech{AllWords(), settings_.language};
     const auto now = Watch::Clock::now();
+    WriteChange(now); // then the game is read again at once
     LookOutside(now);
     HearDescription(now);
     HearGame(now);
@@ -965,6 +1012,11 @@ void EditorWindow::DrawMaps(const gui::Speech& speech) {
     ImGui::EndCombo();
 }
 
+void EditorWindow::DrawNewMap(const gui::Speech& speech) {
+    if (!project_->description.newMap) return;
+    if (const auto asked = newMap_.Draw(speech, changing_.has_value())) AskNewMap(*asked);
+}
+
 void EditorWindow::DrawNoMap(const gui::Speech& speech) const {
     if (notOpened_) {
         gui::ColoredWrapped(color::kError, speech("level.not_opened", {{"map", notOpened_->map}}));
@@ -1000,6 +1052,7 @@ void EditorWindow::DrawPlaces(const gui::Speech& speech, Frame& frame) {
                 ImGui::EndDisabled();
             } else {
                 DrawMaps(speech);
+                DrawNewMap(speech);
                 if (map_) map_->DrawList(speech);
             }
             ImGui::EndChild();

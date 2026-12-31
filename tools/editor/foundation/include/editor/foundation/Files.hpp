@@ -28,6 +28,9 @@ inline constexpr std::size_t kMaxReadBytes = std::size_t{64} * 1024U * 1024U;
 [[nodiscard]] Result<std::optional<std::string>> ReadTextIfPresent(const std::string& path, std::size_t maxBytes = kMaxReadBytes);
 // A reader of the path sees the old file or all of the new one. Missing folders above it are created.
 [[nodiscard]] Result<void> WriteTextReplacing(const std::string& path, std::string_view text);
+// In the place of what is there, on another volume too: whole at one of the two paths at any time. Missing folders above it
+// are created.
+[[nodiscard]] Result<void> MoveReplacing(const std::string& from, const std::string& to);
 // A part of a file's name that no other file of this or another editor has.
 [[nodiscard]] std::string UniqueName();
 // No file is a success.
