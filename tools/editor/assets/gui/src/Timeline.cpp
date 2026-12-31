@@ -107,7 +107,7 @@ std::optional<Timeline::Hand> Timeline::PutDown() {
         ImGui::ClearActiveID(); // the button still is down: it would go on from there
     }
     if (!hand_ || std::exchange(hand_->isHeld, false)) return std::nullopt;
-    return std::exchange(hand_, std::nullopt);
+    return Take();
 }
 
 Moment Timeline::Now(Moment moment) const {

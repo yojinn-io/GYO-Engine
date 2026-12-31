@@ -69,6 +69,8 @@ public:
     // The one the author clicked; none otherwise. Good until the next change.
     [[nodiscard]] const Problem* DrawProblems(const editor::gui::Speech& speech) const;
     [[nodiscard]] std::vector<editor::gui::Hint> Hints(const editor::gui::Speech& speech) const;
+    // While nothing is held: they have as many lines then, or all above would move.
+    [[nodiscard]] std::vector<editor::gui::Hint> HintsAtRest(const editor::gui::Speech& speech) const;
     // Where the author clicked to go: not this workspace's to show.
     [[nodiscard]] std::optional<Use> TakeUse() { return std::exchange(use_, std::nullopt); }
 
@@ -87,10 +89,14 @@ public:
 
     // What sounds at the clips is saved with everything else.
     [[nodiscard]] Savable& Part() { return soundings_; }
+    // What is typed so far is saved as well; what the mouse holds is not before it is let go of.
+    [[nodiscard]] Savable& SaveBegins();
+    // It is in the document by now, held or not.
+    void PutDown();
     // The game is not read again meanwhile.
     [[nodiscard]] bool IsBusy() const { return timeline_.IsHeld(); }
     void Saved();
-    [[nodiscard]] KeptIn WhereKept() const { return soundings_.WhereKept(); }
+    [[nodiscard]] KeptIn WhereKept() const { return timeline_.IsChanging() ? KeptIn::Nowhere : soundings_.WhereKept(); }
     [[nodiscard]] std::vector<Candidate> Changed() const { return soundings_.Changed(); }
 
     [[nodiscard]] const Problems& Wrong() const noexcept { return problems_; }

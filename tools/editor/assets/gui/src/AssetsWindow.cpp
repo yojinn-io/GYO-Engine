@@ -855,7 +855,17 @@ void AssetsWindow::Put(const Timeline::Hand& hand) {
         if (hand.now.seconds != hand.was.seconds) edit.MoveTo(hand.was, hand.now.seconds);
         if (hand.now.sound != hand.was.sound) edit.SetSound(hand.was.event, *hand.now.sound);
     });
-    if (!timeline_.IsPlaying()) timeline_.Try();
+    const Strip* const chosen = timeline_.Chosen();
+    if (!timeline_.IsPlaying() && chosen != nullptr && chosen->moment.Is() == hand.was.Is()) timeline_.Try();
+}
+
+void AssetsWindow::PutDown() {
+    if (const auto hand = timeline_.Take(); hand && place_) Put(*hand);
+}
+
+Savable& AssetsWindow::SaveBegins() {
+    if (!ImGui::IsMouseDown(ImGuiMouseButton_Left)) PutDown();
+    return soundings_;
 }
 
 void AssetsWindow::TakeOut() {
@@ -1042,9 +1052,12 @@ const Problem* AssetsWindow::DrawProblems(const Gui::Speech& speech) const {
 }
 
 std::vector<Gui::Hint> AssetsWindow::Hints(const Gui::Speech& speech) const {
+    return timeline_.IsHeld() ? std::vector<Gui::Hint>{{"Esc", speech("hint.stop")}} : HintsAtRest(speech);
+}
+
+std::vector<Gui::Hint> AssetsWindow::HintsAtRest(const Gui::Speech& speech) const {
     if (importing_) return {{"", speech("asset.source_stays")}};
     if (replacing_) return {{"", speech("asset.uses_stay")}};
-    if (timeline_.IsHeld()) return {{"Esc", speech("hint.stop")}};
     std::vector<Gui::Hint> hints = preview_.Hints(speech);
     if (preview_.Now().clips) {
         hints.push_back({"Space", speech("hint.asset_plays")});

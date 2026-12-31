@@ -6813,51 +6813,75 @@ TEST_CASE("while a sound is held the file is as it was: a save has that, the gam
     const double first = letGo();
     CHECK(first < 1);
 
-    pull();
-    CHECK(on.Assets().Time().Now(strips[0].moment).seconds < first);
-    CHECK(strips[0].moment.seconds == first);
-    on.user.Command(KeyCode::S);
-    on.user.Until([&] { return !on.user.Window().Saving(); });
-    on.user.Settle();
-    CHECK(strips[0].moment.seconds == first);
-    CHECK(on.Assets().WhereKept() == KeptIn::File);
-    CHECK_FALSE(isUnsaved());
-    CHECK(Says("保存済み"));
-    const double second = letGo();
-    CHECK(second < first);
-    CHECK(isUnsaved());
-    CHECK_FALSE(Says("保存済み"));
-
-    // A save that ends meanwhile.
+    // It is held all through a save, and moved on after it.
     WriteFile(WaitOf(root), "");
+    const float top = PartOf({"timeline"}).Pos.y;
+    pull();
+    CHECK(PartOf({"timeline"}).Pos.y == top); // though fewer hints are there
+    const double held = on.Assets().Time().Now(strips[0].moment).seconds;
+    CHECK(held < first);
+    CHECK(strips[0].moment.seconds == first);
     on.user.Command(KeyCode::S);
     on.user.Settle();
     REQUIRE(on.user.Window().Saving());
-    pull();
     fs::remove(WaitOf(root));
     on.user.Until([&] { return !on.user.Window().Saving(); });
     on.user.MoveBy(-10);
-    const double third = letGo();
-    CHECK(third < second);
+    CHECK(strips[0].moment.seconds == first);
+    const double second = letGo();
+    CHECK(second < held);
     CHECK(isUnsaved());
+    CHECK_FALSE(Says("保存済み"));
+    on.user.Command(KeyCode::Z);
+    on.user.Settle();
+    CHECK(on.Assets().WhereKept() == KeptIn::File); // what was saved is what was there before
+    on.Assets().Redo();
 
     pull();
     const std::string id = on.Register();
     LookAgain(on.user);
     CHECK_FALSE(on.user.Window().Game()->PathOfId(id).has_value());
-    const double fourth = letGo();
-    CHECK(fourth < third);
+    const double third = letGo();
+    CHECK(third < second);
     on.Until(id);
-    CHECK(strips[0].moment.seconds == fourth);
+    CHECK(strips[0].moment.seconds == third);
 
     pull();
     on.user.Command(KeyCode::Z);
     on.user.Tap(KeyCode::Escape);
     on.user.MoveBy(-10);
-    CHECK(letGo() == fourth);
+    CHECK(letGo() == third);
     on.user.Command(KeyCode::Z);
     on.user.Settle();
-    CHECK(strips[0].moment.seconds == third);
+    CHECK(strips[0].moment.seconds == second);
+}
+
+TEST_CASE("a volume that is being typed is asked about, saved, and kept when the process is to end") {
+    const auto root = MakeTownWithClips("window-sounding-typed");
+    {
+        OnAsset on(root, "example.clip.bow.load", true);
+        const auto& strips = on.Assets().Time().Strips();
+        on.Choose(strips[0], "sound");
+        const auto type = [&](const std::string& text) {
+            on.user.MoveOver({"properties", "###volume"});
+            const KeyCode held = context->IO.ConfigMacOSXBehaviors ? KeyCode::SuperLeft : KeyCode::ControlLeft;
+            on.user.Key(held, ButtonState::Pressed);
+            on.user.Click();
+            on.user.Key(held, ButtonState::Released);
+            on.user.Type(text);
+        };
+        type("80");
+        CHECK(strips[0].moment.sound->gain == 0.5);
+        CHECK(on.user.World().ResourceMut<GYO::Plugins::ImguiToolWindow::CloseGuard>()->Unsaved());
+        on.user.Command(KeyCode::S);
+        on.user.Until([&] { return !on.user.Window().Saving(); });
+        CHECK(strips[0].moment.sound->gain == doctest::Approx(0.8));
+        CHECK(on.Assets().WhereKept() != KeptIn::Nowhere);
+        type("30");
+        on.user.EndProcess();
+    }
+    OnAsset on(root, "example.clip.bow.load", true);
+    CHECK(on.Assets().Time().Strips()[0].moment.sound->gain == doctest::Approx(0.3));
 }
 
 TEST_CASE("a sound that is heard gets louder while its volume is pulled, and the file has it once it is let go") {

@@ -69,6 +69,10 @@ public:
     // With each frame in which it is held.
     void Hold(const Moment& was, Moment now);
     [[nodiscard]] bool IsHeld() const noexcept { return hand_.has_value(); }
+    // It is not in the document as it is.
+    [[nodiscard]] bool IsChanging() const { return hand_ && (hand_->now.seconds != hand_->was.seconds || hand_->now.sound != hand_->was.sound); }
+    // Before it is let go of.
+    [[nodiscard]] std::optional<Hand> Take() { return std::exchange(hand_, std::nullopt); }
     // Once a frame, before they are drawn: the one that was not held in the last, whatever became of what it was held by.
     [[nodiscard]] std::optional<Hand> PutDown();
     // As it is while one is held; a sound is the same at each moment of that name.

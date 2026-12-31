@@ -180,6 +180,7 @@ void EditorWindow::ShutDown() {
         if (!data_->Document().Unkept().empty()) static_cast<void>(keep(part));
     }
     if (assets_) {
+        assets_->PutDown();
         Savable& part = assets_->Part();
         if (assets_->WhereKept() == KeptIn::Nowhere) static_cast<void>(keep(part));
     }
@@ -473,7 +474,7 @@ void EditorWindow::BeginSave(const SharedSave::Clock::time_point now) {
     std::vector<Savable*> parts;
     if (map_) parts.push_back(&map_->SaveBegins());
     if (data_) parts.push_back(&data_->SaveBegins());
-    if (assets_) parts.push_back(&assets_->Part());
+    if (assets_) parts.push_back(&assets_->SaveBegins());
     save_.emplace(project, workspace, &PlanChecked);
     const auto begun = save_->Begin(parts, editor::AskGame(project, workspace), now);
     if (begun) return;
@@ -988,7 +989,7 @@ void EditorWindow::DrawNoMap(const gui::Speech& speech) const {
 
 void EditorWindow::DrawPlaces(const gui::Speech& speech, Frame& frame) {
     const float width = ImGui::GetContentRegionAvail().x;
-    const std::size_t lines = ShowsData() ? gui::HintLines(data_->Hints(speech), width) : ShowsAssets() ? gui::HintLines(assets_->Hints(speech), width) : map_ ? level::gui::LevelWindow::HintLines(speech, width) : 1;
+    const std::size_t lines = ShowsData() ? gui::HintLines(data_->Hints(speech), width) : ShowsAssets() ? gui::HintLines(assets_->HintsAtRest(speech), width) : map_ ? level::gui::LevelWindow::HintLines(speech, width) : 1;
     const float hints = kHintsHeight + static_cast<float>(lines - 1) * ImGui::GetTextLineHeightWithSpacing();
     const float timeline = ShowsAssets() ? assets_->TimelineHeight() : 0;
     const float height = ImGui::GetContentRegionAvail().y - hints - (timeline > 0 ? timeline + ImGui::GetStyle().ItemSpacing.y : 0) -
@@ -1043,7 +1044,7 @@ void EditorWindow::DrawPlaces(const gui::Speech& speech, Frame& frame) {
         if (ImGui::TableNextColumn()) {
             ImGui::BeginChild("properties", {0, height}, ImGuiChildFlags_AlwaysUseWindowPadding);
             if (ShowsAssets()) {
-                ImGui::BeginDisabled(Saving());
+                ImGui::BeginDisabled(Saving() && !assets_->IsBusy()); // or what is held would be let go of
                 assets_->DrawProperties(speech, pictures_);
                 ImGui::EndDisabled();
             } else if (map_) {
@@ -1055,7 +1056,7 @@ void EditorWindow::DrawPlaces(const gui::Speech& speech, Frame& frame) {
     }
     if (timeline > 0) {
         ImGui::BeginChild("timeline", {0, timeline}, ImGuiChildFlags_AlwaysUseWindowPadding);
-        ImGui::BeginDisabled(Saving());
+        ImGui::BeginDisabled(Saving() && !assets_->IsBusy());
         assets_->DrawTimeline(speech);
         ImGui::EndDisabled();
         ImGui::EndChild();
