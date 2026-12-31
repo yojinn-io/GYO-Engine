@@ -50,6 +50,7 @@ add_executable(gyo_object_fps_pvp_logic_tests
     PlayerRosterTests.cpp
     RoundTextsTests.cpp
     RulesTests.cpp
+    SegmentSoundTests.cpp
     SkiesTests.cpp
     SkyCourseTests.cpp
     SurfacesTests.cpp
@@ -192,6 +193,7 @@ set_tests_properties(object_fps_pvp.core_script PROPERTIES LABELS "cpu" TIMEOUT 
 # and window Messages written by a test System.
 gyo_get_game_target(object_fps_pvp client object_fps_pvp_client)
 add_executable(gyo_object_fps_pvp_client_tests world/TestMain.cpp client/ClientTests.cpp client/HitMarkTests.cpp client/HudTests.cpp client/MerchantTests.cpp client/StashTests.cpp
+    client/TimelineSoundsTests.cpp
     client/InventoryScreenTests.cpp client/MonsterMarkTests.cpp
     client/OverheadTests.cpp client/PlayRequestTests.cpp client/QuestTests.cpp client/SaveTests.cpp client/WireShapeTests.cpp client/ConsoleTests.cpp
     client/DeveloperModeTests.cpp)

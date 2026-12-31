@@ -46,6 +46,7 @@
 #include "client/WaitingPage.hpp"
 #include "client/SceneLight.hpp"
 #include "client/ScreenBuilds.hpp"
+#include "client/ShowView.hpp"
 #include "client/SkyCourseView.hpp"
 #include "client/SkyView.hpp"
 #include "client/SoundOut.hpp"
@@ -832,15 +833,16 @@ K::SystemResult ShowArena(K::Res<WA::AssetRequests> requests, K::Res<WA::AssetVi
 // for it: PW::FacingOf). With the time up they go on turning where they are once the player is out of the World.
 K::SystemResult PlaceCamera(K::Res<PW::GameRules> rules, K::Res<PW::LocalUser> user, K::Res<ClientControls> controls,
                             K::Res<ClientHud> hud, K::Res<GamePageState> page, K::Local<PW::PlayerBody> last,
-                            K::Res<ClientSky> sky, K::Res<TimeUp> timeUp,
+                            K::Res<ClientSky> sky, K::Res<TimeUp> timeUp, K::Query<K::Read<ShowValues>> shows,
                             K::Query<K::Read<PW::Owner>, K::Read<PW::CharacterKindId>, K::Read<PW::PlayerBody>> players,
                             K::Query<K::Write<T::Transform>, K::With<EyeCamera>> cameras) {
-    // The hit's shake and the sky's (once the time is over) reach the camera only: the view the player controls (its input,
-    // its shots) stays. The sky's leaves it off: only while there is nothing to aim at.
+    // The hit's shake, the sky's (once the time is over) and its show's reach the camera only: the view the player controls
+    // (its input, its shots) stays. The sky's leaves it off: only while there is nothing to aim at.
     const present::CameraTilt end = sky->afterLimit && page->Current() == GamePage::TimeUp ? present::CameraTiltAt(*sky->afterLimit, timeUp->gone) : present::CameraTilt{};
+    const present::CameraTilt show = shows.Get<ShowValues>(kShow)->Shake();
     const auto look = [&](const PW::PlayerBody& body, const float pitch, const float roll) {
-        return Math::Multiply(ViewRotation(PW::FacingOf(body, controls->controls.Yaw()), controls->controls.Pitch() + pitch + end.pitch),
-                              Math::MakeQuaternionFromAxisAngle({0.0F, 0.0F, 1.0F}, roll + end.roll));
+        return Math::Multiply(ViewRotation(PW::FacingOf(body, controls->controls.Yaw()), controls->controls.Pitch() + pitch + end.pitch + show.pitch),
+                              Math::MakeQuaternionFromAxisAngle({0.0F, 0.0F, 1.0F}, roll + end.roll + show.roll));
     };
     bool there = false;
     players.ForEach([&](K::EntityId, const PW::Owner& owner, const PW::CharacterKindId& kind, const PW::PlayerBody& body) {
@@ -1823,6 +1825,7 @@ K::SystemResult TrackReadiness(K::Res<ClientAssets> assets, K::Res<CutsceneAsset
         add(a.font);
         add(sky->image);
         add(sky->material);
+        add(sky->timeUpShow);
         for (const LightPictures& look : light->pictures) {
             add(look.diffuse);
             add(look.specular);
@@ -2827,6 +2830,7 @@ void RegisterFrameTypes(O::WorldSetup& setup) {
     RegisterDepartureViewTypes(setup);
     RegisterSkyTypes(setup);
     RegisterTimeUpTypes(setup);
+    RegisterShowTypes(setup);
     RegisterSceneLightTypes(setup);
     RegisterInventoryTypes(setup);
     RegisterFocusCardTypes(setup);
@@ -2969,6 +2973,7 @@ void BuildGame(O::WorldSetup& setup, const ClientOptions& options, const ScreenC
     r.AddSystem<&ShopActions>(inPage("object_fps_pvp.ShopActions", {SM::InState<GamePage, GamePage::Shop>()}));
     BuildSkyView(setup);
     BuildSkyCourseView(setup);
+    BuildShowView(setup);
     BuildSceneLight(setup);
     BuildOwnHurt(setup);
     BuildInventoryScreen(setup, options.content->presentation);
@@ -2981,6 +2986,7 @@ void BuildGame(O::WorldSetup& setup, const ClientOptions& options, const ScreenC
     BuildDeveloperConsole(setup);
     BuildHudView(setup, TrackReadinessSystem{});
     SoundPort* port = setup.ProductBuffer().Find<SoundPort>();
+    ShowSounds* shows = setup.ProductBuffer().Find<ShowSounds>();
     ClientExchange* exchange = setup.ProductBuffer().Find<ClientExchange>();
     GYO_ASSERT(exchange != nullptr && "the Client's Worlds need ConfigureClient (it makes their ClientExchange)");
     BuildOwnStash(setup, exchange->Stash(), SavePath(dataDirectory), change.screen == Screen::SoloGame);
@@ -3002,7 +3008,7 @@ void BuildGame(O::WorldSetup& setup, const ClientOptions& options, const ScreenC
     const ExpeditionChoice map = ChoiceOf(maps, change.expedition);
     const std::string here = ArenaName(maps, change.expedition, options.content->game->arenas[played].id);
     std::string developerNote = DeveloperModeNote(options.content->presentation->lines, start->settingsPath);
-    setup.Prepare([options, port, origin, change, user, played, tables, map, here, player = start->name, developerNote = std::move(developerNote)](K::World& world) -> Base::Result<void, O::OrchestrationError> {
+    setup.Prepare([options, port, shows, origin, change, user, played, tables, map, here, player = start->name, developerNote = std::move(developerNote)](K::World& world) -> Base::Result<void, O::OrchestrationError> {
         world.SetResource(origin);
         PrepareGameEnd(world, change);
         // Where the team stays together, a leg may be told of the round before it after it began (WriteOutcome): one that takes
@@ -3056,6 +3062,7 @@ void BuildGame(O::WorldSetup& setup, const ClientOptions& options, const ScreenC
         world.Insert(kCamera, R::ClearColorConfig{R::ClearColorConfig::Mode::Custom, R::Color8{0, 0, 0, 255}});
         world.Insert(kCamera, R::RenderLayers{0});
         const std::optional<R::Skybox> sky = PrepareSky(world, arena, options.content->presentation->skies);
+        PrepareShow(world, *options.content->presentation, shows != nullptr ? &shows->sounds : nullptr, origin.screen == Screen::SoloGame);
         if (sky) {
             R::Skybox covered = *sky;
             covered.image = R::ImageRef{};
@@ -3710,7 +3717,8 @@ void ConfigureClient(O::ProductSetup& setup) {
         setup.Report("NoSubmitter", "the mixer gave no submitter: " + Base::Describe(submitter.error()));
         return;
     }
-    setup.Buffer().Create<SoundPort>(std::move(submitter).value());
+    SoundPort& port = setup.Buffer().Create<SoundPort>(std::move(submitter).value());
+    setup.Buffer().Create<ShowSounds>(&port.submitter);
 }
 
 GYO::Engine::PerformanceOverlay::PerformanceOverlayOptions PerformanceOverlayFor(const ClientSettings& settings) {
@@ -3798,6 +3806,7 @@ O::WorldDescription ClientFrameWorld(ClientOptions options, const bool window) {
         GYO_ASSERT(director != nullptr && "the Client's Worlds need ConfigureClient (it makes their ScreenDirector)");
         const ScreenChange& screen = director->Current();
         RegisterFrameTypes(setup);
+        LetGoOfShow(setup);
         const auto& presentation = options.content->presentation;  // (as the content: not in the start screen)
         const present::UiLines lines = presentation ? presentation->lines : present::UiLines{};
         BuildScreenCommon(setup, lines);

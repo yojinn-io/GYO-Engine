@@ -27,6 +27,7 @@ inline constexpr GYO::Kernel::EntityId kHud = 3'000'042;              // the HUD
 inline constexpr GYO::Kernel::EntityId kOutlines = 3'000'035;         // the developer console's outlines (DeveloperConsole.hpp)
 inline constexpr GYO::Kernel::EntityId kCutsceneSurround = 3'000'040; // the colour around the cutscene's letterboxed picture (on with it)
 inline constexpr GYO::Kernel::EntityId kSkyBox = 3'000'043;           // what a sky that changes with the round is drawn on (SkyCourseView.hpp)
+inline constexpr GYO::Kernel::EntityId kShow = 3'000'044;             // the sky's show: its timeline's player and its values (ShowView.hpp)
 
 // ---- The least the HUD camera sees, in its units: the canvas of the HUD's document, as its layout fits it (FitHudCamera).
 inline constexpr GYO::Engine::Math::Vec2 kHudCanvas{1920.0F, 1080.0F};

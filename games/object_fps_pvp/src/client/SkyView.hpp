@@ -16,6 +16,8 @@
 #include "engine/kernel/Kernel.hpp"
 #include "engine/orchestration/Orchestration.hpp"
 #include "engine/render/Drawables.hpp"
+#include "engine/timeline/Timeline.hpp"
+#include "engine/timeline/TimelineLoader.hpp"
 
 #include <optional>
 #include <vector>
@@ -31,6 +33,8 @@ struct ClientSky final {
     std::vector<present::SkyLook> course;
     std::vector<present::SkyFog> fog;
     std::optional<present::SkyAfterLimit> afterLimit;
+    // Of a sky with a picture too.
+    GYO::Engine::Asset::Handle<GYO::Engine::Timeline::Timeline> timeUpShow;
 };
 
 // The type (in every screen, with the other Frame types); and the game screen's System, which tells once that the sky did

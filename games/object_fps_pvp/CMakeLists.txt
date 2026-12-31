@@ -52,6 +52,7 @@ gyo_game_add_library(logic OUT_TARGET object_fps_pvp_logic
     src/present/MonsterVoice.cpp
     src/present/Overhead.cpp
     src/present/RoundTexts.cpp
+    src/present/SegmentSound.cpp
     src/present/Skies.cpp
     src/present/SkyCourse.cpp
     src/present/Surfaces.cpp
@@ -240,8 +241,10 @@ gyo_game_add_library(client OUT_TARGET object_fps_pvp_client
     src/client/SettingsPage.cpp
     src/client/Settings.cpp
     src/client/SkyCourseView.cpp
+    src/client/ShowView.cpp
     src/client/SkyView.cpp
     src/client/SoloScreen.cpp
+    src/client/TimelineSounds.cpp
     src/client/TimeUpPage.cpp
     src/client/WireShapes.cpp
     src/client/WornSave.cpp)

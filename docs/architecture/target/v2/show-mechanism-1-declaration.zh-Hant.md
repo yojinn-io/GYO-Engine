@@ -28,9 +28,11 @@
 | S-9 | 切開但沒移動的兩段是同一個聲音繼續放；音量不同時 0.02 秒變過去 | 同上：接縫落在不同區塊，時間基準帶抖動，輸出和沒切的逐個樣本相同 |
 | S-10 | 被換掉、暫停、出發、換畫面：0.3 秒淡掉，剩下不到 0.3 秒就用剩下的。過場照現在直接停 | `TimelineSoundsTests`、`ClientTests` |
 | S-11 | 單人在暫停頁與它開的設定頁停住，回來從停的地方接。時間到之後不停 | `ClientTests` |
-| S-12 | 檔讀不到、`time_up` 超過一個或不小於長度、「長度 − `time_up`」和天空的 `after_limit.seconds` 不同：不演，記一行，黑洞照舊 | `ClientTests`；出貨資料在 `SkyCourseTests` |
+| S-12 | 檔讀不到、`time_up` 超過一個或不小於長度、「長度 − `time_up`」和天空的 `after_limit.seconds` 不同：不演，記一行，黑洞照舊 | `ClientTests`，出貨的天空也跑一次；`time_up_show` 的寫法在 `SkyCourseTests` |
 
 **設計沒寫細、我照它的意思定的**：
+- 值在下一格才混進畫面：時間軸在 `Main/PostUpdate` 走，天空、霧、光、鏡頭在 `Main/Update` 算。差一格，看不出來。
+- 演完之後回到遊戲（結算沒來）時，天空維持最後的樣子，震動收掉，和現在一樣。
 - S-3 的「不停不重播」寫成一條通用的判斷：跳過去之後，正在響的那一段離該在的地方不到 0.25 秒，就留著它。不必由跳的一方通知。
 - 超過 0.25 秒的跳，舊的聲音淡掉 0.02 秒（設計只說 0.3 秒用在被蓋掉、離開、暫停）。
 - 震動的擺動從那一排的第一個點算起，停在最後一個點。這和現在黑洞的算法同一個式子，PR 2 才搬得過去。
@@ -45,7 +47,7 @@
 | 檔 | 內容 |
 |---|---|
 | 新 `present/SegmentSound.{hpp,cpp}` | 讀 `payload` |
-| 新 `client/TimelineSounds.{hpp,cpp}` | 一個播放器的片段變成聲音：淡化、接縫、放手。過場與演出各有一個；演出的放在 Product 的 buffer，換 World 時還停得掉 |
+| 新 `client/TimelineSounds.{hpp,cpp}` | 一個播放器的片段變成聲音：淡化、接縫、放手。過場與演出各有一個；軌道名 `kTimelineSoundTrack`（原 `kCutsceneSoundTrack`）也在這裡；演出的放在 Product 的 buffer，換 World 時還停得掉 |
 | 新 `client/ShowView.{hpp,cpp}` | 排的種類、這一格的值（一個 Component）、什麼時候開始、對準、暫停、停掉 |
 | `client/DepartureView.cpp` | `SoundCutscene` 改用 `TimelineSounds` |
 | `present/Skies.*`、`client/SkyView.*` | 天空多一格 `time_up_show`（素材 id），和天空一起載入 |
@@ -77,7 +79,9 @@
 
 **這次不做**：環境音的大小、黑洞畫面搬家、`monotone`、時間到的頁面改看演出（PR 2）；編輯器（PR 3a、3b）；怪物的位置與觸發（PR 4）。
 
-## 6. 請主會話定的一題
+## 6. 主會話裁定的一題
+
+**裁定（主會話 2027-01-01）**：先照 A 寫，但不留到 3a。環境音卡先合併；它的 `ContentList.hpp`、`Description.cpp` 併進來之後，在這個 PR 裡把過場與演出的清單分開。理由：工具 1 月上旬就會給別人用，下拉裡不該有選了沒用的東西。**這一段還沒寫**（等環境音卡合併）。
 
 Q1：這個 PR 把演出登記進素材目錄後，編輯器「出発のカットシーン」的下拉會多出 `black_hole_end`，因為那份清單列出所有 `timeline`。選了它不會壞，只是過場 22 秒沒有鏡頭。
 

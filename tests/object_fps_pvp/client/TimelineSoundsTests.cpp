@@ -1,0 +1,346 @@
+// The sounds of a timeline's segments, as the mixer plays them out (show-mechanism declaration S-8 to S-10): sent frame by
+// frame, rendered block by block with the anchor off by a little each time, as an audio device calls.
+#include <doctest/doctest.h>
+
+#include "client/TimelineSounds.hpp"
+
+#include "engine/audio/AudioFormat.hpp"
+#include "engine/base/Log.hpp"
+#include "engine/timeline/Sample.hpp"
+
+#include <algorithm>
+#include <array>
+#include <chrono>
+#include <cmath>
+#include <cstdint>
+#include <cstdlib>
+#include <map>
+#include <memory>
+#include <string>
+#include <utility>
+#include <vector>
+
+namespace {
+namespace AU = GYO::Engine::Audio;
+namespace PC = object_fps_pvp::client;
+namespace TL = GYO::Engine::Timeline;
+namespace TM = GYO::Engine::Time;
+namespace WTL = GYO::Engine::WorldTimeline;
+using Cause = WTL::TimelineSegmentCause;
+
+constexpr std::uint32_t kPlayer = 7;
+constexpr double kRate = AU::kSampleRate;
+// What "even" is at gain 1: its samples are all the same, so what is heard is the gain.
+constexpr int kFull = 10000;
+
+AU::Clip ClipOf(const double seconds, const bool even) {
+    std::vector<std::int16_t> samples(static_cast<std::size_t>(seconds * kRate));
+    // Not even: no two places near each other alike, so that a sound a sample off is another.
+    for (std::size_t i = 0; i < samples.size(); ++i) samples[i] = static_cast<std::int16_t>(even ? kFull : static_cast<int>(i * 7919 % 16001) - 8000);
+    auto clip = AU::Clip::Make(std::move(samples), 1, AU::kSampleRate);
+    REQUIRE(clip.has_value());
+    return std::move(clip).value();
+}
+
+TL::Segment Piece(const float start, const float end, const float offset = 0.0F, std::string payload = "effects", std::string asset = "even") {
+    TL::Segment segment;
+    segment.start = start;
+    segment.end = end;
+    segment.offset = offset;
+    segment.payload = std::move(payload);
+    segment.asset = std::move(asset);
+    return segment;
+}
+
+// A timeline of one sound track, played from a time on. What is heard is by the clock, which begins at 0 as it does.
+class Heard final {
+public:
+    explicit Heard(TL::Segments segments, const PC::SoundFades& fades = {}, const double framesPerSecond = 60.0)
+        : perFrame_(1.0 / framesPerSecond), sounds_(&submitter_, fades) {
+        TL::TimelineData data;
+        data.duration = 10.0F;
+        data.tracks.push_back({std::string(PC::kTimelineSoundTrack), "sky", std::move(segments)});
+        auto made = TL::Timeline::Make(std::move(data));
+        REQUIRE(made.has_value());
+        timeline_ = std::make_unique<TL::Timeline>(std::move(made).value());
+        settings_.groups = std::vector<object_fps_pvp::present::SoundSettings::Group>{{"effects", 1.0F}, {"music", 0.5F}};
+    }
+
+    // The timeline is at this time now: from there, for the cause.
+    Heard& At(const double time, const Cause cause) {
+        ahead_ = time - clock_;
+        Send(cause, true);
+        return *this;
+    }
+    // As many frames as go into it.
+    Heard& For(const double seconds) {
+        const auto frames = std::lround(seconds / perFrame_);
+        for (long i = 0; i < frames; ++i) Frame(perFrame_);
+        return *this;
+    }
+    // One frame that long.
+    Heard& Frame(const double seconds) {
+        clock_ += seconds;
+        Render();
+        Send(Cause::Time, false);
+        return *this;
+    }
+    // Held, with the clock going on.
+    Heard& Pause() {
+        std::vector<WTL::TimelineSegment> moves;
+        for (const std::uint32_t segment : std::exchange(playing_, {})) moves.push_back({kPlayer, 0, segment, false, Cause::Run, 0.0F});
+        Follow(moves);
+        return *this;
+    }
+    Heard& LetGo() {
+        sounds_.LetGo(Now());
+        return *this;
+    }
+
+    // At a second of the clock (what is sent then is heard after the mixer's delay).
+    [[nodiscard]] double Gain(const double second) const { return static_cast<double>(heard_.at(Index(second))) / kFull; }
+    // The seconds in which it is neither silent nor at that gain.
+    [[nodiscard]] double Between(const double from, const double to, const double gain = 1.0) const {
+        const auto partly = [&](const std::int16_t sample) { return std::abs(sample) > 1 && std::abs(sample - gain * kFull) > 1.0; };
+        return static_cast<double>(std::count_if(heard_.begin() + Index(from), heard_.begin() + Index(to), partly)) / kRate;
+    }
+    // The furthest the gain moves within a thousandth of a second: 1 is a click, 0.05 a fade of 0.02 s.
+    [[nodiscard]] double Steepest() const {
+        int most = 0;
+        for (std::size_t i = 48; i < heard_.size(); ++i) most = std::max(most, std::abs(heard_[i] - heard_[i - 48]));
+        return static_cast<double>(most) / kFull;
+    }
+    [[nodiscard]] std::vector<std::int16_t> Until(const double second) const { return {heard_.begin(), heard_.begin() + Index(second)}; }
+
+private:
+    static constexpr std::size_t kBlock = 512;
+    static std::ptrdiff_t Index(const double second) {
+        return std::lround((second + std::chrono::duration<double>(AU::MixerConfig{}.scheduleDelay).count()) * kRate);
+    }
+    static TM::TimePoint Moment(const double second) {
+        return TM::TimePoint{} + std::chrono::hours(1) + std::chrono::duration_cast<TM::Duration>(std::chrono::duration<double>(second));
+    }
+    [[nodiscard]] TM::TimePoint Now() const { return Moment(clock_); }
+    [[nodiscard]] float Time() const { return static_cast<float>(clock_ + ahead_); }
+
+    // As AdvanceTimelines does: those that stop first, then those that start; all of them where it starts over.
+    void Send(const Cause cause, const bool over) {
+        const TL::Segments& segments = *TL::BodyOf<TL::Segments>(timeline_->Data().tracks.front());
+        std::vector<WTL::TimelineSegment> moves;
+        std::erase_if(playing_, [&](const std::uint32_t segment) {
+            const bool stops = over || !TL::Plays(segments[segment], Time());
+            if (stops) moves.push_back({kPlayer, 0, segment, false, cause, 0.0F});
+            return stops;
+        });
+        for (std::uint32_t segment = 0; segment < segments.size(); ++segment) {
+            if (!TL::Plays(segments[segment], Time()) || std::ranges::find(playing_, segment) != playing_.end()) continue;
+            moves.push_back({kPlayer, 0, segment, true, cause, TL::ClipTime(segments[segment], Time())});
+            playing_.push_back(segment);
+        }
+        Follow(moves);
+    }
+    void Follow(const std::vector<WTL::TimelineSegment>& moves) {
+        std::vector<const WTL::TimelineSegment*> sent;
+        for (const WTL::TimelineSegment& move : moves) sent.push_back(&move);
+        const PC::SoundMoment at{.player = kPlayer, .name = "test", .timeline = timeline_.get(), .time = Time(), .real = clock_, .now = Now()};
+        sounds_.Follow(sent, at, settings_, [this](const std::string& asset) {
+            const auto found = clips_.find(asset);
+            return found != clips_.end() ? &found->second : nullptr;
+        });
+    }
+    // The blocks a device has asked for by now, each a little early or late.
+    void Render() {
+        static constexpr std::array<double, 5> kOff{0.0, 0.0011, -0.0007, 0.0019, -0.0016};
+        while (static_cast<double>(heard_.size()) < clock_ * kRate) {
+            std::array<std::int16_t, 2 * kBlock> block{};
+            mixer_.Render(GYO::Engine::Base::Span<std::int16_t>(block.data(), block.size()),
+                          Moment(static_cast<double>(heard_.size()) / kRate + kOff[heard_.size() / kBlock % kOff.size()]));
+            for (std::size_t i = 0; i < kBlock; ++i) heard_.push_back(block[2 * i]);
+        }
+    }
+
+    AU::Mixer mixer_ = AU::Mixer::Create({}).value();
+    AU::Submitter submitter_ = mixer_.CreateSubmitter().value();
+    std::map<std::string, AU::Clip> clips_{
+        {"even", ClipOf(4.0, true)}, {"even_1s", ClipOf(1.0, true)}, {"places", ClipOf(4.0, false)}};
+    object_fps_pvp::present::SoundSettings settings_;
+    std::unique_ptr<TL::Timeline> timeline_;
+    std::vector<std::uint32_t> playing_;
+    std::vector<std::int16_t> heard_;
+    double perFrame_;
+    double clock_ = 0.0;
+    double ahead_ = 0.0;
+    PC::TimelineSounds sounds_;
+};
+
+// A frame late, and the anchors' being off.
+constexpr double kLate = 0.02;
+
+std::vector<std::string> told;
+} // namespace
+
+TEST_CASE("client: timeline sounds: an edge inside the file has a short fade, the file's own start and end have none") {
+    Heard whole({Piece(1.0F, 2.0F, 0.0F, "effects", "even_1s")});
+    whole.At(0.0, Cause::Replace).For(3.0);
+    CHECK_MESSAGE(whole.Gain(0.98) == 0.0, "[show-fade-none] not before");
+    CHECK_MESSAGE(whole.Gain(1.5) == 1.0, "[show-fade-none] as the file is");
+    CHECK_MESSAGE(whole.Between(0.0, 2.9) == 0.0, "[show-fade-none]");
+    CHECK_MESSAGE(whole.Gain(2.0 + kLate) == 0.0, "[show-fade-none] over");
+
+    Heard cutOff({Piece(1.0F, 2.0F)});
+    cutOff.At(0.0, Cause::Replace).For(3.0);
+    CHECK_MESSAGE(cutOff.Between(0.0, 1.9) == 0.0, "[show-fade-end] it starts at once");
+    CHECK_MESSAGE(cutOff.Between(1.9, 2.9) == doctest::Approx(0.02).epsilon(0.05), "[show-fade-end]");
+    CHECK_MESSAGE((cutOff.Gain(1.97) == 1.0 && cutOff.Gain(2.003) == 0.0), "[show-fade-end] by its end");
+
+    Heard inside({Piece(1.0F, 2.0F, 0.5F)});
+    inside.At(0.0, Cause::Replace).For(3.0);
+    CHECK_MESSAGE(inside.Between(0.0, 1.5) == doctest::Approx(0.02).epsilon(0.05), "[show-fade-start]");
+    CHECK_MESSAGE(inside.Steepest() < 0.06, "[show-fade-start] nor does it click");
+
+    Heard other({Piece(1.0F, 2.0F, 0.5F)}, {.edge = 0.1F});
+    other.At(0.0, Cause::Replace).For(3.0);
+    CHECK_MESSAGE(other.Between(0.0, 1.5) == doctest::Approx(0.1).epsilon(0.02), "[show-fade-start] as long as it is told");
+    CHECK_MESSAGE(other.Between(1.5, 2.9) == doctest::Approx(0.1).epsilon(0.02), "[show-fade-end] as long as it is told");
+}
+
+TEST_CASE("client: timeline sounds: the volume, the group and the fades of the payload; 0 is no fade") {
+    Heard asked({Piece(1.0F, 3.0F, 0.5F, "music volume=1.5 in=0.5 out=0.25")});
+    asked.At(0.0, Cause::Replace).For(4.0);
+    constexpr double kWhole = 0.75;
+    CHECK_MESSAGE(asked.Gain(2.0) == doctest::Approx(kWhole).epsilon(1e-3), "[show-fade-asked] the group's half of 1.5");
+    CHECK_MESSAGE(asked.Gain(1.25) == doctest::Approx(kWhole / 2).epsilon(0.08), "[show-fade-asked] in");
+    CHECK_MESSAGE(asked.Between(0.0, 2.0, kWhole) == doctest::Approx(0.5).epsilon(0.05), "[show-fade-asked] in");
+    CHECK_MESSAGE(asked.Gain(2.875) == doctest::Approx(kWhole / 2).epsilon(0.05), "[show-fade-asked] out");
+    CHECK_MESSAGE(asked.Between(2.0, 3.9, kWhole) == doctest::Approx(0.25).epsilon(0.02), "[show-fade-asked] out");
+    CHECK_MESSAGE(asked.Gain(3.003) == 0.0, "[show-fade-asked] by its end");
+    Heard none({Piece(1.0F, 2.0F, 0.5F, "effects in=0 out=0")});
+    none.At(0.0, Cause::Replace).For(3.0);
+    CHECK_MESSAGE((none.Gain(1.5) == 1.0 && none.Between(0.0, 2.9) == 0.0), "[show-fade-asked] none");
+    // Longer than it lasts together: it still comes and goes without a click.
+    Heard brief({Piece(1.0F, 1.4F, 0.0F, "effects in=0.3 out=0.3")});
+    brief.At(0.0, Cause::Replace).For(3.0);
+    CHECK_MESSAGE((brief.Gain(1.29) > 0.25 && brief.Gain(1.4 + kLate) == 0.0 && brief.Steepest() < 0.06), "[show-fade-brief] " << brief.Steepest());
+}
+
+TEST_CASE("client: timeline sounds: joined part way through it plays from there, never with a click") {
+    Heard joined({Piece(1.0F, 2.0F, 0.0F, "effects", "even_1s")});
+    joined.At(1.5, Cause::Replace).For(1.0);
+    CHECK_MESSAGE(joined.Between(0.0, 0.4) == doctest::Approx(0.02).epsilon(0.05), "[show-join]");
+    CHECK_MESSAGE((joined.Gain(0.3) == 1.0 && joined.Gain(0.5 + kLate) == 0.0), "[show-join] the half that is left");
+    Heard fading({Piece(1.0F, 3.0F, 0.0F, "effects in=1")});
+    fading.At(1.5, Cause::Replace).For(1.0);
+    CHECK_MESSAGE(fading.Between(0.0, 0.9) == doctest::Approx(0.5).epsilon(0.02), "[show-join] what is left of its fade in");
+    Heard ending({Piece(1.0F, 3.0F, 0.0F, "effects out=1")});
+    ending.At(2.5, Cause::Replace).For(0.8);
+    CHECK_MESSAGE(ending.Gain(0.05) < 0.55, "[show-join] no louder than it would be by then: " << ending.Gain(0.05));
+    CHECK_MESSAGE((ending.Gain(0.5 + kLate) == 0.0 && ending.Steepest() < 0.06), "[show-join] and down to nothing");
+}
+
+TEST_CASE("client: timeline sounds: a sound cut in two and not moved is the sound it was, to the sample") {
+    for (const PC::SoundFades& fades : {PC::SoundFades{}, PC::SoundFades{.edge = 0.07F, .cut = 0.05F, .letGo = 0.11F}}) {
+        for (const double rate : {30.0, 60.0, 144.0}) {
+            const auto play = [&](TL::Segments segments) {
+                Heard heard(std::move(segments), fades, rate);
+                heard.At(0.0, Cause::Replace).For(4.0);
+                return heard.Until(3.8);
+            };
+            const std::vector<std::int16_t> whole = play({Piece(0.5F, 3.0F, 0.25F, "effects", "places")});
+            REQUIRE(std::ranges::count_if(whole, [](const std::int16_t sample) { return sample != 0; }) > 2.4 * kRate);
+            // In the middle of a frame and at its edge, of a block and at its edge.
+            for (const float seam : {0.6F, 1.0F, 1.0666667F, 1.507F, 2.0F, 2.9F}) {
+                CAPTURE(fades.edge);
+                CAPTURE(rate);
+                CAPTURE(seam);
+                CHECK_MESSAGE(play({Piece(0.5F, seam, 0.25F, "effects", "places"), Piece(seam, 3.0F, 0.25F + (seam - 0.5F), "effects", "places")}) == whole,
+                              "[show-seam]");
+            }
+            CHECK_MESSAGE(play({Piece(0.5F, 1.2F, 0.25F, "effects", "places"), Piece(1.2F, 2.1F, 0.95F, "effects", "places"),
+                                Piece(2.1F, 3.0F, 1.85F, "effects", "places")}) == whole,
+                          "[show-seam] in three");
+        }
+    }
+}
+
+TEST_CASE("client: timeline sounds: the two of a cut may be of different volume; moved apart, or with a fade asked for, they are two sounds") {
+    for (const float edge : {0.02F, 0.1F}) {
+        CAPTURE(edge);
+        Heard louder({Piece(0.5F, 1.5F, 0.0F, "effects volume=0.5"), Piece(1.5F, 2.5F, 1.0F)}, {.edge = edge});
+        louder.At(0.0, Cause::Replace).For(3.0);
+        CHECK_MESSAGE((louder.Gain(1.49) == 0.5 && louder.Gain(1.5 + edge + 0.005) == 1.0), "[show-seam-volume]");
+        CHECK_MESSAGE(louder.Gain(1.5 + edge / 2.0) == doctest::Approx(0.75).epsilon(0.07), "[show-seam-volume]");
+        CHECK_MESSAGE(louder.Steepest() == doctest::Approx(0.5), "the premise: it starts at once, and only there is a step");
+    }
+    const auto quietestAtSeam = [](TL::Segments segments) {
+        Heard heard(std::move(segments));
+        heard.At(0.0, Cause::Replace).For(3.0);
+        double quietest = 1.0;
+        for (double second = 1.45; second < 1.55; second += 0.0005) quietest = std::min(quietest, heard.Gain(second));
+        return quietest;
+    };
+    CHECK_MESSAGE(quietestAtSeam({Piece(0.5F, 1.5F), Piece(1.5F, 2.5F, 1.0F)}) == 1.0, "the premise: as one");
+    CHECK_MESSAGE(quietestAtSeam({Piece(0.5F, 1.5F), Piece(1.5F, 2.5F, 1.1F)}) < 0.1, "[show-seam-moved] another place in the file");
+    CHECK_MESSAGE(quietestAtSeam({Piece(0.5F, 1.5F), Piece(1.52F, 2.5F, 1.0F)}) == 0.0, "[show-seam-moved] a gap");
+    CHECK_MESSAGE(quietestAtSeam({Piece(0.5F, 1.5F, 0.0F, "effects out=0.1"), Piece(1.5F, 2.5F, 1.0F)}) < 0.1, "[show-seam-moved] a fade out");
+}
+
+TEST_CASE("client: timeline sounds: a jump to near where it is leaves the sound alone; further, it goes on from the new place") {
+    const auto jumped = [](const double by) {
+        Heard heard({Piece(0.5F, 3.5F, 0.0F, "effects", "places")});
+        heard.At(0.0, Cause::Replace).For(1.5);
+        if (by != 0.0) heard.At(1.5 + by, Cause::Jump);
+        return heard.For(1.0).Until(2.3);
+    };
+    const std::vector<std::int16_t> still = jumped(0.0);
+    CHECK_MESSAGE((jumped(0.2) == still && jumped(-0.2) == still), "[show-jump-near]");
+    CHECK_MESSAGE((jumped(0.4) != still && jumped(-0.4) != still), "[show-jump-far]");
+    Heard far({Piece(0.5F, 1.8F, 0.0F, "effects in=0")});
+    far.At(0.0, Cause::Replace).For(1.0);
+    far.At(3.0, Cause::Jump).For(1.0);
+    CHECK_MESSAGE((far.Between(0.9, 1.9) == doctest::Approx(0.02).epsilon(0.05) && far.Gain(1.0 + kLate + 0.02) == 0.0), "[show-jump-far] faded out shortly");
+}
+
+TEST_CASE("client: timeline sounds: held or let go it fades away, over no more than is left of it; a cutscene's stops at once") {
+    for (const bool held : {true, false}) {
+        CAPTURE(held);
+        const auto end = [&](Heard& heard) { held ? heard.Pause() : heard.LetGo(); };
+        // (At 5 s it has nothing to play: the clock goes on without it.)
+        Heard longer({Piece(0.5F, 3.0F)});
+        longer.At(0.0, Cause::Replace).For(1.0);
+        end(longer);
+        longer.At(5.0, Cause::Jump).For(1.0);
+        CHECK_MESSAGE(longer.Between(0.9, 1.9) == doctest::Approx(0.3).epsilon(0.02), "[show-let-go]");
+        CHECK_MESSAGE((longer.Gain(1.15) == doctest::Approx(0.5).epsilon(0.05) && longer.Gain(1.3 + kLate) == 0.0), "[show-let-go]");
+
+        Heard nearEnd({Piece(0.5F, 1.1F)});
+        nearEnd.At(0.0, Cause::Replace).For(1.0);
+        end(nearEnd);
+        nearEnd.At(5.0, Cause::Jump).For(1.0);
+        CHECK_MESSAGE(nearEnd.Between(0.9, 1.9) == doctest::Approx(0.1).epsilon(0.05), "[show-let-go] what is left of it");
+
+        Heard cutscene({Piece(0.5F, 3.0F)}, PC::kCutsceneFades);
+        cutscene.At(0.0, Cause::Replace).For(1.0);
+        end(cutscene);
+        cutscene.At(5.0, Cause::Jump).For(1.0);
+        CHECK_MESSAGE((cutscene.Between(0.0, 1.9) == 0.0 && cutscene.Gain(0.99) == 1.0 && cutscene.Gain(1.0 + kLate) == 0.0), "[show-let-go-cutscene]");
+    }
+}
+
+TEST_CASE("client: timeline sounds: a frame that hangs over its end does not make it click") {
+    Heard heard({Piece(0.5F, 1.5F, 0.5F)});
+    heard.At(0.0, Cause::Replace).For(1.2).Frame(0.6).For(1.0);
+    CHECK_MESSAGE(heard.Steepest() < 0.06, "[show-hang] " << heard.Steepest());
+    CHECK_MESSAGE(heard.Gain(1.8 + kLate) == 0.0, "[show-hang]");
+}
+
+TEST_CASE("client: timeline sounds: a segment that cannot be played is told of once, which and why, and the others play") {
+    told.clear();
+    const auto before = GYO::Engine::Base::SetLogHandler([](const GYO::Engine::Base::LogMessage& message) noexcept { told.emplace_back(message.text); });
+    Heard heard({Piece(0.5F, 1.0F, 0.0F, "effects loud"), Piece(1.0F, 1.5F, 0.0F, "effects", "nowhere"), Piece(2.0F, 2.5F)});
+    heard.At(0.0, Cause::Replace).For(1.6).At(0.0, Cause::Jump).For(3.0);
+    GYO::Engine::Base::SetLogHandler(before);
+    REQUIRE_MESSAGE(told.size() == 2U, "[show-payload-told] " << told.size());
+    CHECK_MESSAGE((told[0].starts_with("the timeline test, track 1, segment 1 is not played: ") && told[0].find("loud") != std::string::npos), "[show-payload-told] " << told[0]);
+    CHECK_MESSAGE((told[1].starts_with("the timeline test, track 1, segment 2 is not played: ") && told[1].find("nowhere") != std::string::npos), "[show-payload-told] " << told[1]);
+    CHECK_MESSAGE(heard.Gain(1.6 + 2.25) == 1.0, "[show-payload-told] the third");
+}

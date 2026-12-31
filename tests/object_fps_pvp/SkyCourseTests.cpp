@@ -15,6 +15,7 @@
 #include <optional>
 #include <sstream>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace {
@@ -361,6 +362,25 @@ TEST_CASE("PvP sky course: what the file may not say of the time after the limit
     std::string error;
     CHECK_MESSAGE(ParseSkySettings(AfterLimit("[" + Later("1", R"({"size": 1})", R"(, "light_scale": 2)") + "]"), error).has_value(),
                   "[pvp-after-limit-read] more light: " << error);
+}
+
+TEST_CASE("PvP sky course: the show of the time limit is the sky's, whose after_limit says how long it goes on") {
+    const std::string later = "[" + Later("1") + "]";
+    std::string error;
+    const auto read = ParseSkySettings(AfterLimit(later, "4", "", R"(, "time_up_show": "a.show")"), error);
+    REQUIRE_MESSAGE(read.has_value(), error);
+    CHECK_MESSAGE(read->skies[0].timeUpShow == "a.show", "[show-sky-read]");
+    const auto none = ParseSkySettings(AfterLimit(later), error);
+    REQUIRE_MESSAGE(none.has_value(), error);
+    CHECK_MESSAGE(none->skies[0].timeUpShow.empty(), "[show-sky-read] none");
+    for (const auto& [text, says] : std::vector<std::pair<std::string, std::string>>{
+             {AfterLimit(later, "4", "", R"(, "time_up_show": "")"), "the sky 'a' has an empty time_up_show"},
+             {Course("[" + Look("0") + "]", R"(, "time_up_show": "a.show")"), "the sky 'a' has a time_up_show without an after_limit"},
+             {R"({"version": 1, "skies": [{"id": "a", "image": "i", "time_up_show": "a.show"}]})", "time_up_show"}}) {
+        CAPTURE(text);
+        CHECK_FALSE_MESSAGE(ParseSkySettings(text, error).has_value(), "[show-sky-refused]");
+        CHECK_MESSAGE(error.find(says) != std::string::npos, "[show-sky-refused] " << error);
+    }
 }
 
 // The user's words (2026-12-29): the hole goes on in one piece, faster and faster if it likes, but does not change at once.
