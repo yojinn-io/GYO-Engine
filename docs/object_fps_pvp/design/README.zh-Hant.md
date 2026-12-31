@@ -8,7 +8,7 @@
 | [GYO-Menu-v5.3.zh-Hant.pdf](GYO-Menu-v5.3.zh-Hant.pdf) | 主選單、大廳、房間、載入、暫停、結算、設定 | 19 | 正體中文 | 2026-12-24 |
 | [GYO-HUD-v15.zh-Hant.pdf](GYO-HUD-v15.zh-Hant.pdf) | 局內畫面（HUD） | 14 | 正體中文 | 2026-12-28 |
 | [GYO-Merchant-final.zh-Hant.pdf](GYO-Merchant-final.zh-Hant.pdf) | 商人的介面與工具裡的編輯頁 | 25 | 正體中文 | 2026-12-30 |
-| [GYO-Quest-final.zh-Hant.pdf](GYO-Quest-final.zh-Hant.pdf) | 任務頁、白板與工具裡的編輯頁 | 19 | 正體中文 | 2026-12-30 |
+| [GYO-Quest-v2.ja.pdf](GYO-Quest-v2.ja.pdf) | 任務頁、白板、自己放東西的籃子、物品的量詞與工具裡的編輯頁 | 20 | 日文 | 2027-01-01 |
 | [monsters.ja.md](monsters.ja.md) | 外面地圖的三種怪物：從平常到離開、攻擊、還沒決定的 | — | 日文 | 2027-01-01 |
 
 ## 讀的時候要知道
