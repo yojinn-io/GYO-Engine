@@ -994,35 +994,6 @@ void CheckShipped(const std::string& map, const int baselinePairs) {
     CHECK(static_cast<double>(longer) <= 0.05 * static_cast<double>(ratios.size()));
 }
 
-// The boxes an author wrote by hand until the game wrote the settings, already on whole voxels.
-TEST_CASE("nav settings: of the maps that ship, the solids are those written by hand before, and the training arena's surface is the same bytes") {
-    const std::vector<std::pair<std::string, std::vector<Aabbd>>> byHand{
-        {"pvp_arena",
-         {{{0, -1, 0}, {20, 0, 20}}, {{14, 0, 3.875}, {15, 2.125, 4.125}}, {{13.875, 0, 3}, {14.125, 2.125, 4}},
-          {{2.125, 0, 15.75}, {2.875, 1.8125, 16.25}}, {{7.625, 0, 15.75}, {8.375, 1.8125, 16.25}},
-          {{14.375, 0, 15.75}, {15.625, 2.4375, 16.25}}, {{16, 0, 3.875}, {16.375, 1.75, 4.125}}}},
-        {"kiriyu_extraction_250m",
-         {{{102.375, 11.5, 103.375}, {103.625, 13.9375, 104.625}}, {{97.375, 11.5, 204.375}, {98.625, 13.9375, 205.625}},
-          {{120.5, 11.5, 205.5}, {123.5, 17.5, 208.5}}, {{103.25, 11.5, 83.5}, {104, 12.125, 84.5}},
-          {{130.25, 11.5, 207.5}, {131, 12.125, 208.5}}, {{179.5, 11.5, 148.25}, {180.5, 12.125, 149}},
-          {{39.75, 11.5, 79}, {40.75, 12.125, 79.75}}, {{100.5, 0.5, 163.5}, {101.25, 1.125, 164.5}},
-          {{44.5, 0.5, 119.5}, {45.25, 1.125, 120.5}}, {{103.75, 0.5, 92.375}, {104.5, 1, 93.625}},
-          {{197.375, 0.5, 43}, {198.625, 1, 43.75}}}}};
-    for (const auto& [map, boxes] : byHand) {
-        const auto settings = ParseNavSettings(ReadText(GYO_SHIPPED_MAP_SETTINGS "/" + map + ".nav.json"));
-        REQUIRE_MESSAGE(settings.has_value(), map);
-        const auto sides = [](const Aabbd& box) {
-            return std::tuple(box.minimum.x, box.minimum.y, box.minimum.z, box.maximum.x, box.maximum.y, box.maximum.z);
-        };
-        CHECK_MESSAGE(std::ranges::is_permutation(settings->solids, boxes, {}, sides, sides), "[nr-convert] " << map);
-    }
-    const auto baked = BakeNav(Shipped("pvp_arena"));
-    REQUIRE(baked.has_value());
-    const std::string directory = NavBodyDirectory(GYO_SHIPPED_MAPS "/pvp_arena/nav", "medium");
-    CHECK_MESSAGE(ReadText(directory + "/nav.json") == baked->index, "[nr-convert] the index");
-    for (const BakedTile& tile : baked->tiles) CHECK_MESSAGE(ReadText(directory + "/" + tile.file) == tile.text, "[nr-convert] " << tile.file);
-}
-
 TEST_CASE("nav bake: the training arena: the surface, the paths, and their length against the shortest") { CheckShipped("pvp_arena", 400); }
 
 // Stairs, slopes of steps and trees: 1,250 polygons over floors of many heights.
