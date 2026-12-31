@@ -174,7 +174,7 @@ master 的結構：Client ↔ Gateway（Go 行程，外部 protobuf）↔ Match�
 | root motion | 沒有（位置來自模擬） | — | — |
 | IK | 沒有 | — | — |
 | 動畫事件 | 只有 viewmodel 的換彈：`Armature|Reload` 1.887 s 的 `magazine_in` → 換彈聲 | Engine 的 parse／bind／區間穿越；排程是遊戲 | `viewmodel.anim_events.json`、`PvpApplication.cpp:641-647` |
-| retarget | 有：載入時依節點名一對一綁定、`translation_scale` 0.3125、忽略 `Mannequin` 節點 | Engine `TransferCompatibleAnimation`（不自動配對人形）；設定是遊戲的資料 | `CharacterPresentationDefinition.cpp:31-80`、`character.json` |
+| retarget | 有：載入時依節點名一對一綁定、`translation_scale` 0.3125、忽略 `Mannequin` 節點（2026-12-31 起都不寫，倍率由骨架算）| Engine `TransferCompatibleAnimation`（不自動配對人形）；設定是遊戲的資料 | `CharacterPresentationDefinition.cpp:31-80`、`character.json` |
 | 第一人稱與第三人稱 | 兩套獨立的模型與骨架；viewmodel 單一 clip、不混合、另加後座力旋轉 | 遊戲 | `WeaponViewModel.cpp` |
 | 附掛 | 第三人稱武器以固定的 TRS 掛在 `hand_r`（`body.global[hand_r] × mount × 武器的參考姿勢`）；配件掛 `Head`（只在測試） | **遊戲** | `PlayerPose.cpp:166-191,618-625`、`presentation.json` 的 `weapon` |
 | 蒙皮 | CPU 蒙皮，每幀重傳頂點 | Engine（master `ModelRenderer`） | `ModelRenderer.cpp:85,131` |
@@ -204,7 +204,7 @@ master 的結構：Client ↔ Gateway（Go 行程，外部 protobuf）↔ Match�
 |---|---|---|---|---|
 | 骨架：身體 77、viewmodel 53、UAL1 65（4.2） | ● | | | |
 | 片段：身體 16（全部 retarget 自 UAL1）、viewmodel 5 | ● | | | 選哪些片段（animset 資料） |
-| retarget（依名字一對一、`translation_scale`、忽略節點） | ● 載入時做 | | | 設定是遊戲的資料（`character.json`） |
+| retarget（依名字一對一、`translation_scale`、忽略節點） | ● 載入時做 | | | 2026-12-31 起沒有設定（`v8-arch-gyo2-asset-real-size`） |
 | 取樣（Loop、Clamp）、兩個姿勢的混合 | ● 純函式（master 的 `SamplePose`、`BlendPoses`） | | | 權重怎麼算 |
 | 播哪個片段、播到哪裡 | | master **沒有**每個實體的播放器：Match 每 tick 由移動狀態推出步態相位、權重、跳躍階段（`AdvancePlayerAnimation`），片段時刻由 tick 推（例：跳躍階段的零點 `jumpPhaseTick`），不讀真實時間 | | ● 推法是遊戲的（`PlayerAnimation.cpp`） |
 | 遠端玩家的播放 | | Client 對兩份權威值內插（`InterpolatePlayerAnimation`），照呈現的時間 | | ● |

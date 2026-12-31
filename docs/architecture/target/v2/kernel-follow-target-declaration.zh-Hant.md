@@ -1,3 +1,4 @@
+<!-- batch: old-architecture-target-v2 -->
 # 事前宣告：Kernel 子實體跟著關係目標消失（`v8-arch-gyo2-kernel-follow-target`）
 
 **修訂 5**（2026-12-14，S5 設計審查）：條件 2 分成兩種（第 3.5.3 節）。

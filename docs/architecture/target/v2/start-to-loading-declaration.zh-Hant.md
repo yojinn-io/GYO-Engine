@@ -1,3 +1,4 @@
+<!-- batch: old-architecture-target-v2 -->
 # 事前宣告：房主按「開始」的那一刻全員進 loading（任務卡，2026-12-16）
 
 批次代號：`v8-arch-gyo2-start-to-loading`。

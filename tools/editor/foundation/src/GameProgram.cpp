@@ -6,6 +6,7 @@
 
 #include "engine/asset/ContentPath.hpp"
 #include "engine/base/Assert.hpp"
+#include "engine/io/fs/NativeFileSystem.hpp"
 #include "engine/json/Writer.hpp"
 #include "engine/os/Files.hpp"
 #include "engine/os/Process.hpp"
@@ -19,6 +20,7 @@ namespace {
 
 namespace Asset = GYO::Engine::Asset;
 namespace Base = GYO::Engine::Base;
+namespace Io = GYO::Engine::IO;
 namespace Json = GYO::Engine::Json;
 namespace Os = GYO::Engine::OS;
 
@@ -147,7 +149,10 @@ Result<GameBuild> ReadBuild(const std::string& buildDirectory, const std::string
         for (const Json::Member program : *programs) {
             const auto file = program.value.AsString();
             if (!file) return Base::Err(detail::Invalid("a program is not a path", path));
-            build.programs.emplace(program.key, *file);
+            // A package that is unpacked anywhere says where they are from here.
+            auto at = Os::Files::IsAbsolutePath(*file) ? Io::IOResult<std::string>(std::string(*file)) : Io::FS::ResolveNativeReference(path, *file);
+            if (!at) return Base::Err(detail::Invalid("a program is not a path", Base::CauseDetail(at.error(), path)));
+            build.programs.emplace(program.key, std::move(*at));
         }
     }
     if (root->Find("command")) {

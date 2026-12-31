@@ -1,5 +1,7 @@
+// Ported from Bevy (bevy_pbr/src/render/pbr_prepass_functions.wesl; 6a911653f), modified. MIT License:
+// licenses/Bevy-LICENSE-MIT.txt.
 // A TAA camera's prepass, fragment stage (render-pipeline D declaration 3.3 point 8): each pixel's motion, where it is
-// this frame less where it was the frame before in uv units (Bevy's prepass motion vector, pbr_prepass.wesl's
+// this frame less where it was the frame before in uv units (Bevy's prepass motion vector, pbr_prepass_functions.wesl's
 // calculate_motion_vector: (clip.xy / clip.w - previous.xy / previous.w) * (0.5, -0.5)), both by the camera's
 // unjittered views (fragment uniform slot 0: render's PassDepth::motionClipFromWorld, previousClipFromWorld), to its
 // Rg16Float target. With a normal target (GYO_PREPASS_NORMALS_ON) the normal is SV_Target0 (PrepassNormalOf) and the

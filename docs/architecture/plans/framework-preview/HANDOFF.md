@@ -1,3 +1,4 @@
+<!-- batch: old-architecture-plans-framework-preview -->
 # framework 的 3D 預覽元件：交接
 
 ## 代號對照

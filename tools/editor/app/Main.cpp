@@ -40,7 +40,8 @@ constexpr std::string_view kHelp =
 constexpr std::string_view kHelpEnd =
     "\n"
     "A file is saved into the game's own when the game has read it and found nothing wrong.\n"
-    "Anything else is kept as a draft in your user folder; the next command goes on from it.\n"
+    "Anything else is kept as a draft, in _editor/drafts of the game's content folder; the next\n"
+    "command goes on from it.\n"
     "An asset is no draft: it goes in at once, or not at all.\n"
     "Exit status: 0 done, 1 the window did not start or stopped, 2 usage, 3 the game or the\n"
     "map cannot be opened, 4 it cannot be done or written, 5 the game did not take it\n"
@@ -56,7 +57,7 @@ int Usage(const std::string_view message) {
     return 2;
 }
 
-// Where the settings, the drafts and the backups are.
+// Where the settings and the backups are.
 std::optional<std::string> UserFolder() {
     auto folder = GYO::Engine::OS::Files::UserDataDirectory("GYO", "editor");
     if (folder) return std::move(*folder);
@@ -86,7 +87,7 @@ int Info(const std::string& folder) {
     }
     const auto user = UserFolder();
     if (!user) return 3;
-    const auto build = editor::BuildToAsk(*project, editor::Workspace(*user, description.product, project->folder));
+    const auto build = editor::BuildToAsk(*project, editor::Workspace(*user, description.product, project->folder, project->content));
     std::cout << "build " << (build ? build->directory : Base::Describe(build.error())) << '\n';
     return 0;
 }

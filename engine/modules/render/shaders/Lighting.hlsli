@@ -1,3 +1,5 @@
+// Ported from Bevy (bevy_pbr/src/render/fog.rs; 6a911653f), modified. MIT License: licenses/Bevy-LICENSE-MIT.txt. Only
+// the fog's fields are.
 #ifndef GYO_RENDER_LIGHTING_INCLUDED
 #define GYO_RENDER_LIGHTING_INCLUDED
 // The lights a lit material reads (render-pipeline declaration 19.3 point 6; the C++ side is

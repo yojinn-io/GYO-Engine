@@ -34,7 +34,7 @@ std::string KindText(const std::string& attacks, const std::string& more = "") {
     return CharacterHead() + R"("body": {"height": 1.5, "radius": 0.5, "eye_height": 1.1}, "attacks": [)" + attacks +
            R"(], "health": {"maximum_hp": 100, "parts": [{"name": "body", "permille": 1000}]}, "remains_seconds": 0.5, "blocks": {"body": [1, 1, 1]})" + more + "}";
 }
-const std::string kHits = R"({"version": 2, "shapes": [{"part": "body", "kind": "box", "offset": [0, 0.75, 0], "half": [0.4, 0.75, 0.4]}]})";
+const std::string kHits = HitboxHead() + R"("shapes": [{"part": "body", "kind": "box", "offset": [0, 0.75, 0], "half": [0.4, 0.75, 0.4]}]})";
 
 // The effects by their place in the list; no attack gives the first.
 enum : std::uint16_t { kSwift, kBleeding, kLame };
@@ -65,7 +65,7 @@ const PW::GameContent& Givers() {
         // A spawn for each attack: its brain stands, and deals that one when it may.
         for (const auto& [attack, character] :
              std::vector<std::pair<std::string, std::string>>{{"jab", "biter"}, {"bite", "biter"}, {"pound", "pounder"}, {"grip", "statue"}, {"touch", "toucher"}}) {
-            folder.Write("brains/" + attack + ".json", R"({"version": 3, "id": ")" + attack + R"(", "think_seconds": 0.1, "sight": {"zones": [{"degrees": 360, "from_metres": 0, "to_metres": 8}]},
+            folder.Write("brains/" + attack + ".json", R"({"version": 4, "id": ")" + attack + R"(", "think_seconds": 0.1, "sight": {"zones": [{"degrees": 360, "from_metres": 0, "to_metres": 8}]},
                 "hearing": 0, "states": [{"name": "guard", "choices": [{"name": "deal", "score": 1, "when": [{"is": "attack_ready", "attack": ")" + attack +
                 R"("}], "do": {"action": "attack", "attack": ")" + attack + R"("}}, {"name": "wait", "score": 0, "do": {"action": "stand"}}]}]})");
             folder.Write("spawns/" + attack + ".json",

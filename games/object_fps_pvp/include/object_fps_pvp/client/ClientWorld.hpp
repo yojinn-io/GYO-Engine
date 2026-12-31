@@ -216,8 +216,11 @@ struct ViewmodelDefinition final {
     // an event's): one, or several a shot picks from by sim::AnimationInput::shotClip. An event without a row plays
     // nothing (an abandoned event).
     std::map<std::string, std::vector<ViewmodelClip>, std::less<>> clips;
-    GYO::Engine::Math::Vec3 anchor{};                          // the anchor node at the Idle clip's start (no Idle: at rest)
-    GYO::Engine::Math::Vec3 offset{};                          // before the camera, in its space
+    // What a kick turns about: the weapon's grip node at the Idle clip's start (no Idle: at rest), and where that is before
+    // the camera, in its space. The models' origin is the eye; the definition writes only how far the whole is moved from
+    // where it was made (offset_meters, rotation_degrees; left out: not at all).
+    GYO::Engine::Math::Vec3 anchor{};
+    GYO::Engine::Math::Vec3 offset{};
     GYO::Engine::Math::Quaternion rotation{};
     float verticalFov = 0.96F;
     float nearClip = 0.01F;
@@ -227,11 +230,10 @@ struct ViewmodelDefinition final {
     float recoilKickRadians = 0.0F;
     float recoilRecoveryPerSecond = 0.0F;
     std::optional<present::EventSound> shotSound;              // its event sounds' shoot (none: its shots are silent)
-    // The third-person weapon: its weapon.json's world definition (none: nothing in the hand), its model's asset id, the
-    // character's socket it hangs from and its grip there (character::GripMatrix).
+    // The third-person weapon: its weapon.json's world definition (none: nothing in the hand), its model's asset id and
+    // its place in the space of the character's weapon node (its own grip node brought there, moved by its file).
     struct Held final {
         std::string model;
-        std::string socket;
         GYO::Engine::Math::Matrix4 grip{};
     };
     std::optional<Held> held;
@@ -252,9 +254,8 @@ struct ViewmodelDefinition final {
 void PoseViewmodelModel(const GYO::Engine::Model::ModelData& model, std::span<const GYO::Engine::Model::JointBinding> bindings,
                         std::span<const GYO::Engine::Model::LocalTransform> sampled, std::vector<GYO::Engine::Math::Matrix4>& out);
 
-// Where the first-person weapon sits under the viewmodel camera (its local Transform): the anchor node of the idle
-// pose's start at the offset, turned by the rotation, and by recoilRadians up about the camera's X axis (the anchor
-// stays where it is).
+// Where the first-person weapon sits under the viewmodel camera (its local Transform): the anchor at the offset, turned by
+// the rotation, and by recoilRadians up about the camera's X axis (the anchor stays where it is).
 [[nodiscard]] GYO::Engine::Transform::Transform ViewmodelPlacement(const ViewmodelDefinition& viewmodel, float recoilRadians = 0.0F);
 
 // The clip the first person samples, at seconds into it (none: nothing is sampled, the pose stays), and the events

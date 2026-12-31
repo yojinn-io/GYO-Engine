@@ -2,6 +2,7 @@
 
 #include <cstdint>
 #include <cstring>
+#include <regex>
 #include <string>
 #include <string_view>
 
@@ -179,6 +180,20 @@ Connections:  {
 	C: "OO",12,11
 	C: "OP",12,2, "Lcl Translation"
 )" + links + "}\n";
+}
+
+// Two such faces, each with its own picture.
+inline std::string FbxOfTwo(const std::string& picture, const std::string& other) {
+    const std::string first = Fbx(picture);
+    const auto within = [](const std::string& text, const std::string& name) {
+        const std::size_t begin = text.find(name + ":  {\n") + name.size() + 4;
+        return text.substr(begin, text.find("\n}\n", begin) + 1 - begin);
+    };
+    // The other's have numbers and names of their own.
+    std::string objects = std::regex_replace(within(Fbx(other), "Objects"), std::regex(R"((Geometry|Model|Material|Texture): (\d))"), "$1: 1$2");
+    objects = std::regex_replace(objects, std::regex("::"), "::Other");
+    const std::string connections = std::regex_replace(within(first, "Connections"), std::regex(",([1-4])"), ",1$1");
+    return first.substr(0, first.find("Objects:")) + "Objects:  {" + within(first, "Objects") + objects.substr(1) + "}\nConnections:  {" + within(first, "Connections") + connections.substr(1) + "}\n";
 }
 
 } // namespace editor_tests

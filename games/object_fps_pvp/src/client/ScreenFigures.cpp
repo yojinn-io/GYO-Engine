@@ -48,8 +48,6 @@ constexpr double kIdleApart = 1.7;
 struct FigureModel final {
     static constexpr bool kInSummary = false;
     std::shared_ptr<const character::CharacterRig> rig;
-    // The body's height in metres, as it stands in the world.
-    float metres = 1.0F;
     A::Handle<GYO::Engine::Model::ModelData> body;
     character::KeptPoser poser;
     // Told once: the model is not the rig's.
@@ -79,11 +77,11 @@ K::SystemResult FitFigureCamera(K::Query<K::Read<Ui::UiRootState>> roots, K::Que
 }
 
 T::Transform PlaceOf(const FigureModel& model, const FigurePlace& place) {
-    // The body stands in metres at the origin; the place says how many units its height is.
-    T::Transform at = FromSimilarity(character::BodyToWorld(*model.rig, {}, kFacing));
-    const float unitsPerMetre = place.height / model.metres;
+    // The body stands in metres at the origin; the place says how many units its model's height is.
+    T::Transform at = FromSimilarity(character::BodyToWorld({}, kFacing));
+    const float unitsPerMetre = place.height / model.rig->modelHeight;
     at.scale = at.scale * unitsPerMetre;
-    at.translation = at.translation * unitsPerMetre + Math::Vec3{place.x, -place.feet, 0.0F};
+    at.translation = {place.x, -place.feet, 0.0F};
     return at;
 }
 
@@ -154,10 +152,9 @@ void BuildScreenFigures(O::WorldSetup& setup, const character::CharacterDefiniti
     r.Resource<FigureModel>({.name = "object_fps_pvp.FigureModel"});
     r.AddSystem<&FitFigureCamera>(InScreenUpdate("object_fps_pvp.FitFigureCamera"));
     r.AddSystem<&StandFigures>(InScreenUpdate("object_fps_pvp.StandFigures"));
-    setup.Prepare([rig = player.rig, metres = player.bodySize.height, places = std::move(places)](K::World& w) -> Base::Result<void, O::OrchestrationError> {
+    setup.Prepare([rig = player.rig, places = std::move(places)](K::World& w) -> Base::Result<void, O::OrchestrationError> {
         FigureModel model;
         model.rig = rig;
-        model.metres = metres;
         const auto* requests = w.Resource<WA::AssetRequests>();
         if (rig) model.body = requests->Load<GYO::Engine::Model::ModelData>(A::AssetId(rig->bodyAssetId));
         w.SetResource(std::move(model));

@@ -1,3 +1,4 @@
+<!-- batch: old-architecture-target-v2 -->
 # 事前宣告：picking P3——UI backend（`v8-arch-gyo2-picking-p3`）
 
 更新：2026-12-12（修訂 0，新頁）；2026-12-12（修訂 1：敵對式檢查的處置，第 15 節）。

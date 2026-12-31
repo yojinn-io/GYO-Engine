@@ -1,3 +1,5 @@
+// Ported from Bevy (bevy_post_process/src/motion_blur/motion_blur.wesl; 6a911653f), modified. MIT License:
+// engine/modules/render/licenses/Bevy-LICENSE-MIT.txt.
 #pragma once
 
 // The tests' CPU reference of motion blur (render-pipeline G declaration 2.4, G2-1 and G2-5): Bevy's motion_blur.wesl at

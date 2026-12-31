@@ -30,7 +30,7 @@ std::string FileText(const std::string& path) {
 }
 
 std::string BrainText(const std::string& states, const std::string& more = R"("think_seconds": 0.1, "sight": {"zones": [{"degrees": 120, "from_metres": 0, "to_metres": 8}]}, "hearing": 1)") {
-    return R"({"version": 3, "id": "b", )" + more + R"(, "states": [)" + states + "]}";
+    return R"({"version": 4, "id": "b", )" + more + R"(, "states": [)" + states + "]}";
 }
 Brain Read(const std::string& states) {
     std::string error;
@@ -63,7 +63,7 @@ struct Mind {
 };
 } // namespace
 
-TEST_CASE("PvP brains: the shipped stalker reads: calm, wary in three steps, a leaving of two, a search of two, a hunt that picks") {
+TEST_CASE("PvP brains: the shipped stalker reads: calm, a patrol of two, wary in three steps, a leaving of two, a search of two, a hunt that picks") {
     std::string error;
     const auto brain = ParseBrain(FileText("brains/stalker.json"), error);
     REQUIRE_MESSAGE(brain.has_value(), error);
@@ -73,7 +73,7 @@ TEST_CASE("PvP brains: the shipped stalker reads: calm, wary in three steps, a l
     CHECK_MESSAGE(brain->sight == (Sight{{{120.0F, 0.0F, 8.0F, 0.4, 2.0}, {220.0F, 0.0F, 4.0F, 0.8, 1.6}, {360.0F, 0.0F, 1.5F, 0.3, 0.3}}, 3.0F, 0.4F, 5.0, 1.0}), "[mn-read]");
     std::vector<std::string> names;
     for (const BrainState& state : brain->states) names.push_back(state.name);
-    REQUIRE(names == (std::vector<std::string>{"calm", "wary", "stare", "check", "peer", "leave", "walk_off", "look_back", "search", "walk", "look", "hunt", "slam",
+    REQUIRE(names == (std::vector<std::string>{"calm", "patrol", "stroll", "rest", "wary", "stare", "check", "peer", "leave", "walk_off", "look_back", "search", "walk", "look", "hunt", "slam",
                                                "face", "chase"}));
     const auto at = [&](const char* name) { return static_cast<std::uint32_t>(std::find(names.begin(), names.end(), name) - names.begin()); };
     const auto state = [&](const char* name) -> const BrainState& { return brain->states.at(at(name)); };
@@ -85,6 +85,11 @@ TEST_CASE("PvP brains: the shipped stalker reads: calm, wary in three steps, a l
     for (const char* about : {"peer", "look"}) {
         CHECK_MESSAGE((state(about).action == BrainAction{Glance{{-70.0F, 70.0F, 180.0F}, 0.6}}), "[mn-read] " << about);
     }
+    CHECK_MESSAGE(state("calm").to.back() == (BrainTransition{at("patrol"), {{.is = BrainConditionKind::Has, .behaviour = *BehaviourNamed("patrol")}}}), "[mp2-read]");
+    CHECK_MESSAGE((state("stroll").action == BrainAction{GoTo{BrainPlace::Post, 0.4F}}), "[mp2-read]");
+    CHECK_MESSAGE((state("rest").action == BrainAction{Rest{{{-60.0F, 60.0F, 0.0F}, 1.0}, 2.0, 5.0}}), "[mp2-read]");
+    CHECK_MESSAGE(state("rest").to.front() == (BrainTransition{at("stroll"), {{BrainConditionKind::Rested}}}), "[mp2-read]");
+    CHECK_MESSAGE((brain->behaviours.all() && brain->hearingBehaviour == BehaviourNamed("investigate") && brain->wander == Wander{5.0F, 2.0F, 10.0F}), "[mp2-read]");
     CHECK_MESSAGE((state("search").kind == BrainStateKind::Steps && state("search").inner == std::vector<std::uint32_t>{at("walk"), at("look")}), "[mm-read] its steps");
     CHECK_MESSAGE((state("walk").level == 1U && state("walk").parent == std::optional<std::uint32_t>{at("search")}), "[mm-read] where a step is");
     CHECK_MESSAGE(state("walk").to.at(1) == (BrainTransition{at("look"), {{BrainConditionKind::Stuck, 1.0}}}), "[mm-read] a value");
@@ -126,11 +131,11 @@ TEST_CASE("PvP brains: each thing a brain may not say is refused, naming the sta
     const auto states = [&](const std::string& text, const std::string& why) { refused(BrainText(text), why); };
     // The brain's own members.
     const std::string sight = R"("sight": {"zones": [{"degrees": 120, "from_metres": 0, "to_metres": 8}]})", think = R"("think_seconds": 0.1)", hearing = R"("hearing": 1)";
-    refused(R"({"version": 2})", "unsupported version");
-    refused(R"({"version": 4})", "unsupported version");
-    refused(R"({"version": 3, "id": "b", "mood": "calm"})", "the brain takes no 'mood'");
-    refused(R"({"version": 3, "id": "", )" + think + ", " + sight + ", " + hearing + R"(, "states": [)" + Standing("a") + "]}", "id is not of 1 to 64 bytes");
-    refused(R"({"version": 3, "id": ")" + std::string(65, 'b') + R"("})", "id is not of 1 to 64 bytes");
+    refused(R"({"version": 3})", "unsupported version");
+    refused(R"({"version": 5})", "unsupported version");
+    refused(R"({"version": 4, "id": "b", "mood": "calm"})", "the brain takes no 'mood'");
+    refused(R"({"version": 4, "id": "", )" + think + ", " + sight + ", " + hearing + R"(, "states": [)" + Standing("a") + "]}", "id is not of 1 to 64 bytes");
+    refused(R"({"version": 4, "id": ")" + std::string(65, 'b') + R"("})", "id is not of 1 to 64 bytes");
     refused(BrainText(Standing("a"), sight + ", " + hearing), "missing member think_seconds");
     refused(BrainText(Standing("a"), R"("think_seconds": 0, )" + sight + ", " + hearing), "think_seconds is not a finite positive number");
     const auto seeing = [&](const std::string& text, const std::string& why) {
@@ -455,4 +460,115 @@ TEST_CASE("PvP brains: in_state with a to_seconds is over at a time between the 
     for (const std::uint64_t length : stays(7, 7)) CHECK_MESSAGE((length >= kSecond && length < kSecond * 3 / 2 + 7), "[mn-drawn-late] a thought at most: " << length);
     std::sort(mine.begin(), mine.end());
     CHECK_MESSAGE(std::unique(mine.begin(), mine.end()) - mine.begin() >= 3, "[mn-drawn-varied]");
+}
+
+namespace {
+// What it does with a behaviour on and with it off, and the behaviours it says it has.
+const std::string kHas = Is("has", R"("behaviour": "search")");
+std::string Patrolling(const std::string& more, const std::string& states) {
+    return BrainText(states, R"("think_seconds": 0.1, "hearing": 1)" + more);
+}
+constexpr const char* kWander = R"(, "wander": {"radius_metres": 5, "least_metres": 2, "way_metres": 10})";
+constexpr const char* kRest = R"({"action": "rest", "degrees": [-60, 60], "hold_seconds": 1, "seconds": 2})";
+} // namespace
+
+TEST_CASE("PvP brains: has holds with the behaviour on; without it the next to that holds is taken") {
+    std::string error;
+    auto brain = ParseBrain(Patrolling(R"(, "behaviours": {"search": true})",
+                                       Standing("a", To("b", Is("no_target") + ", " + kHas) + ", " + To("c", Is("no_target"))) + ", " + Standing("b") + ", " + Standing("c")),
+                            error);
+    REQUIRE_MESSAGE(brain.has_value(), error);
+    const auto goes = [&](const char* on) {
+        BrainFacts facts{.tick = 1000, .stepNanos = kNanos};
+        if (on != nullptr) facts.behaviours.set(*BehaviourNamed(on));
+        return brain->states.at(*Decide(*brain, std::nullopt, facts).standing.doing).name;
+    };
+    CHECK_MESSAGE(goes("search") == "b", "[mp2-has]");
+    CHECK_MESSAGE(goes(nullptr) == "c", "[mp2-has]");
+    CHECK_MESSAGE(goes("patrol") == "c", "[mp2-has] another is on");
+    // An option's when may ask it too.
+    brain = ParseBrain(Patrolling(R"(, "behaviours": {"search": true})",
+                                  R"({"name": "a", "choices": [{"name": "b", "score": 2, "do": {"action": "stand"}, "when": [)" + kHas +
+                                      R"(]}, {"name": "c", "score": 1, "do": {"action": "stand"}}]})"),
+                       error);
+    REQUIRE_MESSAGE(brain.has_value(), error);
+    CHECK_MESSAGE((goes("search") == "b" && goes(nullptr) == "c"), "[mp2-has] in an option");
+}
+
+TEST_CASE("PvP brains: a post is arrived at, a rest is over, when the caller says so; hearing goes with its behaviour") {
+    std::string error;
+    const auto brain = ParseBrain(Patrolling(std::string(R"(, "hearing_behaviour": "investigate", "behaviours": {"investigate": true})") + kWander,
+                                             R"({"name": "walks", "do": {"action": "go", "to": "post"}, "to": [)" + To("rests", Is("arrived")) +
+                                                 R"(]}, {"name": "rests", "do": )" + kRest + R"(, "to": [)" + To("walks", Is("rested")) + "]}"),
+                                  error);
+    REQUIRE_MESSAGE(brain.has_value(), error);
+    const auto next = [&](const std::uint32_t from, const bool atPost, const bool rested) {
+        BrainFacts facts{.tick = 1000, .stepNanos = kNanos, .atHome = true, .atPost = atPost, .rested = rested};
+        return Decide(*brain, BrainStanding{.state = from, .doing = std::nullopt}, facts).standing.state;
+    };
+    CHECK_MESSAGE((next(0, false, true) == 0U && next(0, true, false) == 1U), "[mp2-post]");
+    CHECK_MESSAGE((next(1, true, false) == 1U && next(1, false, true) == 0U), "[mp2-rested]");
+    CHECK_MESSAGE(Moves(*brain), "[mp2-post] it takes legs");
+    CHECK_MESSAGE((HearingOf(*brain, BehaviourSet{}.set()) == 1.0F && HearingOf(*brain, BehaviourSet{}) == 0.0F), "[mp2-hearing]");
+    CHECK_MESSAGE(HearingOf(Read(Standing("a")), BehaviourSet{}) == 1.0F, "[mp2-hearing] of a brain that says none it does not go");
+}
+
+TEST_CASE("PvP brains: what a brain may not say of its behaviours, its rest and its wander is refused") {
+    const auto refused = [](const std::string& more, const std::string& states, const std::string& why, const std::string& member) {
+        CAPTURE(more);
+        CAPTURE(states);
+        object_fps_pvp::data::Refusal refusal;
+        CHECK_FALSE_MESSAGE(ParseBrain(Patrolling(more, states), refusal).has_value(), "[mp2-refused]");
+        CHECK_MESSAGE(refusal.detail.find(why) != std::string::npos, "[mp2-refused] expected '" << why << "', read: " << refusal.detail);
+        CHECK_MESSAGE(refusal.member == member, "[mp2-refused] at " << refusal.member);
+    };
+    const std::string asks = Standing("a", To("b", Is("no_target") + ", " + kHas) + ", " + To("b", Is("sees_target"))) + ", " + Standing("b");
+    const std::string search = R"(, "behaviours": {"search": true})";
+    // The names, and that those it says it has are those it asks for.
+    refused(R"(, "behaviours": {"dance": true})", asks, "takes no 'dance'", "behaviours.dance");
+    refused(R"(, "behaviours": {"search": false})", asks, "behaviours.search is not true", "behaviours.search");
+    refused(search, Standing("a", To("a", Is("has", R"("behaviour": "dance")"))), "has.behaviour 'dance' is not known", "states");
+    refused(R"(, "hearing_behaviour": "dance")", Standing("a"), "hearing_behaviour 'dance' is not known", "hearing_behaviour");
+    refused("", asks, "behaviours has none, its states and its hearing ask for 'search'", "behaviours");
+    refused(R"(, "behaviours": {"search": true, "patrol": true})", asks, "behaviours has 'patrol', 'search', its states", "behaviours");
+    refused(R"(, "hearing_behaviour": "investigate")", Standing("a"), "ask for 'investigate'", "behaviours");
+    // With some off a state it comes to has no way out: by has, by what it would hear, and by one only reached then.
+    const std::string only = Standing("a", To("b", Is("sees_target"))) + ", " + Standing("b", To("a", Is("no_target") + ", " + kHas));
+    refused(search, only, "state 'b': with 'search' off nothing leads out of it", "states");
+    const std::string hears = R"(, "hearing_behaviour": "investigate", "behaviours": {"investigate": true})";
+    refused(hears, Standing("a", To("b", Is("heard"))) + ", " + Standing("b"), "state 'a': with 'investigate' off nothing leads out of it", "states");
+    refused(search, Standing("a", To("b", Is("sees_target"))) + ", " + Standing("b", To("b", Is("hurt")) + ", " + To("a", kHas)), "state 'b': with 'search' off", "states");
+    refused(R"(, "behaviours": {"patrol": true, "search": true})",
+            Standing("a", To("b", Is("sees_target"))) + ", " + Standing("b", To("a", kHas) + ", " + To("a", Is("has", R"("behaviour": "patrol")"))),
+            "state 'b': with 'patrol', 'search' off", "states");
+    // One it never comes to with both off, and does not get out of with one.
+    refused(R"(, "behaviours": {"patrol": true, "search": true})",
+            Standing("a", To("b", Is("has", R"("behaviour": "patrol")")) + ", " + To("c", Is("no_target"))) + ", " + Standing("b", To("a", kHas)) + ", " +
+                Standing("c", To("a", Is("no_target"))),
+            "state 'b': with 'search' off", "states");
+    std::string error;
+    CHECK_MESSAGE(ParseBrain(Patrolling(search, asks), error).has_value(), "[mp2-refused] b never has a way out: " << error);
+    const std::string around = R"({"name": "a", "steps": [)" + Standing("in", To("next", kHas)) + ", " + Standing("next") + R"(], "to": [)" + To("b", Is("hurt")) + "]}, " + Standing("b");
+    CHECK_MESSAGE(ParseBrain(Patrolling(search, around), error).has_value(), "[mp2-refused] the state it is in is left: " << error);
+    // A rest, and what is asked of one.
+    const auto rest = [&](const std::string& action, const std::string& why) { refused(kWander, R"({"name": "a", "do": )" + action + "}", why, "states"); };
+    rest(R"({"action": "rest", "degrees": [], "hold_seconds": 1, "seconds": 2})", "degrees is empty");
+    rest(R"({"action": "rest", "degrees": [60], "hold_seconds": 1})", "missing member seconds");
+    rest(R"({"action": "rest", "degrees": [60], "hold_seconds": 1, "seconds": 2, "to_seconds": 1})", "to_seconds is under its seconds");
+    refused("", Standing("a", To("a", Is("rested"))), "condition 'rested' is only asked of a state that rests", "states");
+    // The wander.
+    refused("", std::string(R"({"name": "a", "do": )") + kRest + "}", "state 'a' rests or goes to its post, and there is no wander", "wander");
+    refused("", R"({"name": "a", "do": {"action": "go", "to": "post"}})", "state 'a' rests or goes to its post, and there is no wander", "wander");
+    const auto wander = [&](const std::string& numbers, const std::string& why, const std::string& member) {
+        refused(R"(, "wander": {)" + numbers + "}", Standing("a"), why, "wander." + member);
+    };
+    wander(R"("radius_metres": 0.9, "least_metres": 0.5, "way_metres": 10)", "is not from 1 to 20", "radius_metres");
+    wander(R"("radius_metres": 20.1, "least_metres": 2, "way_metres": 30)", "is not from 1 to 20", "radius_metres");
+    wander(R"("radius_metres": 5, "least_metres": 0, "way_metres": 10)", "is not a finite positive number", "least_metres");
+    wander(R"("radius_metres": 5, "least_metres": 5, "way_metres": 10)", "least_metres is not under radius_metres", "least_metres");
+    wander(R"("radius_metres": 5, "least_metres": 2, "way_metres": 4.9)", "way_metres is under radius_metres", "way_metres");
+    wander(R"("radius_metres": 5, "least_metres": 2, "way_metres": 40.1)", "at most 40", "way_metres");
+    CHECK_MESSAGE(ParseBrain(Patrolling(R"(, "wander": {"radius_metres": 5, "least_metres": 2, "way_metres": 5})",
+                                        R"({"name": "a", "do": {"action": "rest", "degrees": [60], "hold_seconds": 1, "seconds": 2, "to_seconds": 2}})"), error).has_value(),
+                  "[mp2-refused] the two the same: " << error);
 }
