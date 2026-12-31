@@ -1,12 +1,9 @@
-#include "audio_editor/PreviewPlayer.hpp"
-
-#include "engine/audio/Clip.hpp"
-#include "engine/base/Error.hpp"
+#include "audio_preview/PreviewPlayer.hpp"
 
 #include <algorithm>
 #include <utility>
 
-namespace audio_editor {
+namespace audio_preview {
 
 namespace Audio = GYO::Engine::Audio;
 namespace Time = GYO::Engine::Time;
@@ -23,7 +20,7 @@ Audio::MixerConfig PreviewMixerConfig() noexcept {
 PreviewPlayer::PreviewPlayer(std::optional<Audio::Submitter> submitter, Audio::Mixer* mixer) noexcept
     : submitter_(std::move(submitter)), mixer_(mixer) {}
 
-void PreviewPlayer::Play(ConvertedClip clip, const Time::TimePoint at) {
+void PreviewPlayer::Play(Audio::Clip clip, const float gain, const Time::TimePoint at) {
     if (!submitter_) {
         problem_ = "no audio mixer: the preview is silent";
         return;
@@ -34,12 +31,7 @@ void PreviewPlayer::Play(ConvertedClip clip, const Time::TimePoint at) {
         problem_ = "the preview's queue is full; play again";
         return;
     }
-    auto made = Audio::Clip::Make(std::move(clip.samples), clip.channels, clip.sampleRate);
-    if (!made) {
-        problem_ = GYO::Engine::Base::Describe(made.error());
-        return;
-    }
-    const Audio::SoundHandle sound = submitter_->Play({.clip = std::move(made).value(), .at = at});
+    const Audio::SoundHandle sound = submitter_->Play({.clip = std::move(clip), .at = at, .gainLeft = gain, .gainRight = gain});
     if (!sound.Valid()) {
         problem_ = "the preview's queue is full; play again";
         return;
@@ -71,4 +63,4 @@ bool PreviewPlayer::Release(const Time::TimePoint at) {
     return true;
 }
 
-} // namespace audio_editor
+} // namespace audio_preview

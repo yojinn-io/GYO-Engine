@@ -28,7 +28,7 @@ if(GYO_TOOL_VARIANT STREQUAL "gui")
     # The window without a backend: the editor's Product with world_imgui, imgui_render and mesh_render and no sdl_* unit.
     add_executable(gyo_editor_window_tests TestMain.cpp WindowTests.cpp)
     target_link_libraries(gyo_editor_window_tests PRIVATE
-        gyo_editor_window GYO::Camera GYO::Input GYO::Render GYO::RenderWorld GYO::WorldImgui gyo_test_support doctest::doctest)
+        gyo_editor_window GYO::Audio GYO::Camera GYO::Input GYO::Render GYO::RenderWorld GYO::WorldImgui gyo_test_support doctest::doctest)
     include("${GYO_REPOSITORY_ROOT}/plugins/imgui_tool_window/ToolProductUnits.cmake")
     gyo_tool_product_units(gyo_editor_window_tests MODULES mesh_render)
     target_compile_definitions(gyo_editor_window_tests PRIVATE
