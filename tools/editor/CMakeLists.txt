@@ -74,7 +74,7 @@ target_include_directories(gyo_editor_assets
 # A WAV becomes a clip as the audio editor makes one: that tool may not be in this build itself.
 add_subdirectory(../audio_editor/conversion audio_editor_conversion)
 target_link_libraries(gyo_editor_assets PUBLIC gyo_editor_foundation GYO::Asset GYO::Shell
-    PRIVATE gyo_asset_builder_registration gyo_audio_editor_conversion GYO::Audio GYO::Image GYO::Json GYO::OS)
+    PRIVATE gyo_asset_builder_registration gyo_audio_editor_conversion GYO::Audio GYO::Image GYO::Json GYO::Model GYO::OS)
 gyo_embed_text(gyo_editor_assets FILE assets/words.json NAMESPACE editor::detail
     FUNCTION AssetWordsText HEADER AssetWordsText.hpp)
 
