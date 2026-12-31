@@ -450,6 +450,12 @@ void BuildGame(const fs::path& root, const std::string& problems = "[]") {
 }
 
 bool Says(const std::string_view text) { return said.find(text) != std::string::npos; }
+// What is said from the one to the next other after it.
+std::string_view SaidFrom(const std::string_view from, const std::string_view to) {
+    const std::size_t at = said.find(from);
+    REQUIRE(at != std::string::npos);
+    return std::string_view(said).substr(at, said.find(to, at) - at);
+}
 int HowOften(const std::string_view text) {
     int count = 0;
     for (std::size_t at = said.find(text); at != std::string::npos; at = said.find(text, at + text.size())) ++count;
@@ -2253,6 +2259,8 @@ TEST_CASE("a link is pulled from the dot of what is chosen to one that is lit, a
     PullFrom(user, dot, kOnDoor2);
     CHECK(Says("扉 2　離すとつなぎます"));
     CHECK(Says("光っている物につなぐ"));
+    user.Command(KeyCode::Z); // nothing is undone under a held one
+    CHECK(Says("離すとつなぎます"));
     // Escape, and where there is nothing: nothing is asked.
     user.Tap(KeyCode::Escape);
     CHECK_FALSE(Says("離すとつなぎます"));
@@ -2301,6 +2309,26 @@ TEST_CASE("a link is pulled from the dot of what is chosen to one that is lit, a
     PressAsked(user, "###connect");
     CHECK(LinksIn(user) == Links{"1 on.opened[0]>2 close"});
     CHECK(Says("開いた → 閉める"));
+    // Where it is cut away there is no dot.
+    static_cast<void>(DotOf());
+    user.Map().CutAt(0.4F);
+    user.Settle();
+    CHECK(InPicture(Gui::color::kBlue).empty());
+}
+
+TEST_CASE("an arrow is taken where a line goes over it") {
+    const auto root = MakeDoors("window-link-under-arrow", {{2, R"("on": {"opened": [{"target": 1, "action": "open"}]})"}});
+    User user(root, ProjectFolder(root));
+    user.Settle();
+    LookDown(user);
+    user.Map().Choose({2});
+    user.Settle();
+    MoveAt(user, OnLine(Gui::color::kGreen, {4, 1, 4.5F}, user));
+    user.Press(MouseButton::Left);
+    user.MoveBy(0, -60);
+    user.Release(MouseButton::Left);
+    CHECK(PlaceOf(user, 2).at[2] > 3);
+    CHECK(user.Map().Chosen() == Ids{2});
 }
 
 TEST_CASE("before it is made one is told what else a link does: whom it joins, what it takes away") {
@@ -2492,6 +2520,8 @@ TEST_CASE("the properties list the links of a thing, lead to the other one and t
         CAPTURE(line);
         CHECK(Says(line));
     }
+    CHECK_FALSE(Says("扉 1：開いた → 閉める")); // its own is not among those to it
+    CHECK(SaidFrom("同じ状態の物", "この物から").find("なし") == std::string_view::npos);
     user.Activate({"properties", "###show 3state"});
     CHECK(user.Map().Chosen() == Ids{3});
     // The one that all follow leaves nobody: the chosen one leaves it.
@@ -2511,7 +2541,7 @@ TEST_CASE("the properties list the links of a thing, lead to the other one and t
 }
 
 TEST_CASE("a link that is written where the game takes none is shown all the same, and can be taken out") {
-    const auto root = MakeDoors("window-links-odd", {{1, R"("state": {"of": 2})"}, {2, R"("state": {"of": 803})"}, {101, R"("state": {"of": 1}, "on": {"hit": [{"target": 1, "action": "open"}]})"}});
+    const auto root = MakeDoors("window-links-odd", {{1, R"("state": {"of": 2})"}, {2, R"("state": {"of": 803}, "on": {"opened": [{"target": 101, "action": "open"}]})"}, {4, R"("on": 5)"}, {101, R"("state": {"of": 1}, "on": {"hit": [{"target": 1, "action": "open"}]})"}});
     User user(root, ProjectFolder(root));
     user.Settle();
     const auto choose = [&](const Ids& ids) {
@@ -2523,16 +2553,21 @@ TEST_CASE("a link that is written where the game takes none is shown all the sam
     // The other follows it, though its own is broken: it is the other that leaves.
     choose({1});
     user.Activate({"properties", "###remove 1state"});
-    CHECK(LinksIn(user) == Links{"2 state>803", "101 state>1", "101 on.hit[0]>1 open"});
+    CHECK(LinksIn(user) == Links{"2 state>803", "2 on.opened[0]>101 open", "101 state>1", "101 on.hit[0]>1 open"});
+    choose({4});
+    CHECK(Says("つなぎの書き方が読めないので、つなげません"));
     choose({803});
     CHECK(Says("扉 2：ずっと同じ状態にする"));
+    CHECK_FALSE(Says("同じ状態の物"));
     choose({101});
+    CHECK(Says("扉 2：開いた → "));
+    CHECK_FALSE(Says("＋ 追加")); // nothing happens to it
     CHECK(Says("このつなぎは働きません（相手：扉 1）"));
     CHECK(Says("hit → 扉 1：開ける"));
     user.Activate({"properties", "###remove 101on.hit[0]"});
     user.Settle();
     user.Activate({"properties", "###remove 101state"});
-    CHECK(LinksIn(user) == Links{"2 state>803"});
+    CHECK(LinksIn(user) == Links{"2 state>803", "2 on.opened[0]>101 open"});
 }
 
 TEST_CASE("a problem of a link leads to the link, one of an event to the links of the thing") {
@@ -2617,6 +2652,7 @@ TEST_CASE("what is taken out says how many links went with it, each once") {
     user.Map().Choose({101});
     user.Tap(KeyCode::Delete);
     CHECK_FALSE(Says("削除しました")); // it had none
+    CHECK(FindPart("notice") == nullptr);
 }
 
 TEST_CASE("a link is added from the button by the links as well: the next click is where it is let go") {
@@ -2721,6 +2757,7 @@ TEST_CASE("how a thing starts is said where it follows another, and is written o
     CHECK(Says("最初の状態"));
     CHECK_FALSE(Says("合わせます"));
     const int alone = HowOften("設定する"); // among them of how it starts
+    CHECK(SaidFrom("最初の状態", "設定する").find("なし") != std::string_view::npos);
     choose({2});
     CHECK(Says("いいえ（つないだ物もこれに合わせます）"));
     CHECK(HowOften("設定する") == alone);
@@ -2764,7 +2801,7 @@ TEST_CASE("what is wrong with how a thing starts is said once, where that is") {
     const std::string wrong = "この項目には使えない値です";
     const auto root = MakeDoors("window-link-start-wrong");
     std::string scene = ReadFile(ContentFolder(root) / kPath);
-    scene.replace(scene.find(R"("open": false)"), 13, R"("open": "no")");
+    scene.replace(scene.find(R"("open": false)"), 13, R"("open": "no", "later": 7)");
     WriteFile(ContentFolder(root) / kPath, scene);
     User user(root, ProjectFolder(root));
     user.Settle();
@@ -2772,6 +2809,7 @@ TEST_CASE("what is wrong with how a thing starts is said once, where that is") {
     user.Settle();
     CHECK(HowOften(wrong) == 1); // the list of what is wrong is not open
     CHECK(said.find(wrong) > said.find("最初の状態"));
+    CHECK(HowOften("later") == 1); // what the game does not know is with the rest
 }
 
 TEST_CASE("in both languages what is said of links has its room") {
@@ -4611,6 +4649,7 @@ TEST_CASE("one that is used says where and leads there; one that is not is remov
     };
     REQUIRE(data.GoTo("loot/kit.json"));
     user.Settle();
+    CHECK_FALSE(Says("はい")); // its id is only shown, as it is
     user.MoveOver({"view", "##list"});
     CHECK(PartOf({"page"}).Rect().Max.y <= user.Mouse().y); // it is on no row of the page
     user.MoveOver({"page", "###remove"});
