@@ -13,7 +13,7 @@ inline void AddNewMap(const std::filesystem::path& root) {
         {"path": "maps/{id}.json", "register": {"type": "text", "id": "sample.arena.{id}"}, "index": {"file": "maps/arenas.json", "member": "arenas"},
          "content": {"id": "{id}", "width": "{width}", "depth": "{depth}", "map": "sample.map.{id}", "scene": "scenes/{id}.json", "spawns": "{spawns}"}},
         {"path": "trips/{id}.json", "register": {"type": "text", "id": "sample.trip.{id}"}, "index": {"file": "trips/trips.json", "member": "trips"},
-         "content": {"id": "{id}", "name": "{name}"}}],
+         "content": {"id": "{id}", "name": "{name}", "legs": [{"map": "{id}", "stage": "field"}]}}],
         "terrain": {"map": "sample.map.{id}", "region": "sample.map.{id}.{file}", "folder": "maps/{id}", "source": "maps-src/{id}", "cell": 0.5}}, )"));
     WriteFile(ContentFolder(root) / "trips/trips.json", R"({"version": 1, "trips": []})");
 }

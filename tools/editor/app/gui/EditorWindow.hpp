@@ -18,6 +18,7 @@
 #include "plugins/imgui_tool_window/Dialogs.hpp"
 
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <span>
@@ -126,13 +127,21 @@ private:
     // A change of the maps the game has, from when it is asked for until it is written. Dropped when one goes elsewhere:
     // nothing is written then.
     struct Changing final {
-        std::string map; // to go to after it
+        std::string map;
+        bool removes = false; // or else it is a new one, to go to after it
         std::vector<std::string> files; // which are to have no change that is not in the game
         Background<level::MapPlan> work;
         std::optional<Result<level::MapPlan>> plan{};
     };
 
+    using PlanChange = std::function<Result<level::MapPlan>(const PendingSave::Ask& ask)>;
+    void Change(const std::string& map, bool removes, PlanChange plan);
     void AskNewMap(const level::NewMapRequest& asked);
+    void AskRemoveMap(const std::string& map);
+    // Where it was asked for.
+    [[nodiscard]] level::gui::ChangePanel& PanelOf(bool removes);
+    // One that is not in the game any more, and the first that can be opened in its place.
+    void LeaveGone(const std::string& map);
     // Once it is worked out, and nothing is held, typed or saved.
     void WriteChange(Background<level::MapPlan>::Clock::time_point now);
 
@@ -152,6 +161,8 @@ private:
     [[nodiscard]] std::vector<std::string> NotInGame() const;
     // The ones of these.
     [[nodiscard]] std::vector<std::string> NotInGame(std::span<const std::string> files) const;
+    // What is open as it is now: the data that is changed, and the map.
+    [[nodiscard]] std::vector<Candidate> OpenTexts() const;
     // The one open maps and data are of; it may be another than the one that is read by now.
     [[nodiscard]] std::shared_ptr<const Project> GameOfOpen() const;
     [[nodiscard]] Workspace WorkspaceOf(const Project& project) const;
@@ -209,7 +220,7 @@ private:
     // The buttons that put the sides away, at the foot of what is between them.
     void DrawSideButtons(const gui::Speech& speech);
     void DrawMaps(const gui::Speech& speech);
-    void DrawNewMap(const gui::Speech& speech);
+    void DrawMapChanges(const gui::Speech& speech);
     void DrawNoMap(const gui::Speech& speech) const;
 
     EditorPaths paths_;
@@ -261,6 +272,7 @@ private:
     std::optional<Leaving> leaving_;
     std::optional<Changing> changing_;
     level::gui::NewMapPanel newMap_;
+    level::gui::RemoveMapPanel removeMap_;
     bool showsProblems_ = false;
     bool showsList_ = true;
     bool showsProperties_ = true;

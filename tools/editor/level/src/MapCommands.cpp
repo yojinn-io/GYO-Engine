@@ -32,7 +32,7 @@ Reply Done(Maps& maps, Result<MapPlan> plan) {
         maps.refused = std::move(*plan);
         return Base::Err(Error::Make(ErrorCode::CannotPlace, "nothing was done"));
     }
-    const auto steps = StepsOf(*plan->change, *maps.project);
+    const auto steps = StepsOf(*plan->change, *maps.project, maps.workspace);
     if (!steps) return Base::Err(steps.error());
     if (auto done = Do(*steps); !done) {
         maps.refused.problems = {{.message = Phrase{"maps.stopped", {}}}};
@@ -41,12 +41,19 @@ Reply Done(Maps& maps, Result<MapPlan> plan) {
     return Shell::Reply{AllWords().Text(plan->change->done, Language::English) + "\n", {}};
 }
 
+Reply NotSaid() { return Base::Err(Error::Make(ErrorCode::Unknown, "the game does not say what a new map is made of")); }
+
 Reply New(Maps& maps, const Arguments& arguments) {
-    if (!maps.project->description.newMap) return Base::Err(Error::Make(ErrorCode::Unknown, "the game does not say what a new map is made of"));
+    if (!maps.project->description.newMap) return NotSaid();
     NewMapRequest asked{std::string(arguments.String(kId)), std::string(arguments.String(kName))};
     if (arguments.Has(kWidth)) asked.width = static_cast<std::uint32_t>(arguments.Integer(kWidth));
     if (arguments.Has(kDepth)) asked.depth = static_cast<std::uint32_t>(arguments.Integer(kDepth));
     return Done(maps, PlanNewMap(*maps.project, maps.workspace, asked, maps.ask));
+}
+
+Reply Remove(Maps& maps, const Arguments& arguments) {
+    if (!maps.project->description.newMap) return NotSaid();
+    return Done(maps, PlanRemoveMap(*maps.project, maps.workspace, std::string(arguments.String(kId)), {}, maps.ask));
 }
 
 MapOperationTable MakeOperations() {
@@ -56,6 +63,8 @@ MapOperationTable MakeOperations() {
                {Positional(std::string(kId), "What its files are called: a to z, 0 to 9 and _"), Positional(std::string(kName), "What the players see"),
                 Shell::Optional(std::string(kWidth), size, "In metres"), Shell::Optional(std::string(kDepth), size, "In metres")},
                Shell::Effect::WritesOutside}, &New);
+    table.Add({std::string(op::kRemoveMap), "Take a map that was opened with this editor out of the game, at once. Its files are moved, not deleted.",
+               {Positional(std::string(kId), "What its files are called")}, Shell::Effect::WritesOutside}, &Remove);
     return table;
 }
 

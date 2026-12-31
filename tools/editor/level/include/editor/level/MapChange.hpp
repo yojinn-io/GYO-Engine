@@ -25,10 +25,15 @@ struct MapChange final {
         std::string to;
     };
 
-    // What an earlier one left when it was stopped goes out of the way first: out of the catalogs, then its files, the one
-    // it is known by last.
+    // What goes, of a map that is removed or of one that was stopped on its way: first out of the lists, so that wherever
+    // this stops the game reads nothing of it, then out of the catalogs, then its files, the one it is known by last.
+    std::vector<SavePlan::Write> unlisted;
     std::vector<std::string> deregistered; // ids
     std::vector<Move> aside;
+    // Content paths, those among them that there may be drafts, backups and unsaved changes of. Left, they would be taken
+    // up by the next map of that id.
+    std::vector<std::string> gone;
+    std::string removed; // the folder all of it goes to
     // Then these are written in this order, what they are registered as, and the lists that name them. Stopped anywhere,
     // the game has the maps it had.
     std::vector<SavePlan::Write> files;
@@ -51,7 +56,8 @@ struct MapPlan final {
 [[nodiscard]] std::vector<std::string> DraftsOf(const Workspace& workspace, std::span<const std::string> paths);
 [[nodiscard]] Problem SaveFirst(const std::vector<std::string>& files);
 
-// Whether the game takes it: what is wrong with its files, or why the game did not get to them. Empty: it does.
+// Whether the game takes it: what is wrong with its files, or with another's that was not so before, or why the game did
+// not get to them. Empty: it does.
 [[nodiscard]] Result<Problems> WrongWith(const MapChange& change, const PendingSave::Ask& ask);
 
 // One file that is written, taken away or moved.
@@ -61,8 +67,9 @@ struct FileStep final {
     std::string from{}; // moved from there; empty: written, or without a text taken away
 };
 // What is to be done, over the catalogs as they are now: others register things meanwhile. ChangedOutside, naming the file,
-// when one is not as it was.
-[[nodiscard]] Result<std::vector<FileStep>> StepsOf(const MapChange& change, const Project& project);
+// when one is not as it was. open: the files as they are in the window, which may be in none yet.
+[[nodiscard]] Result<std::vector<FileStep>> StepsOf(const MapChange& change, const Project& project, const Workspace& workspace,
+                                                    std::span<const Candidate> open = {});
 // One after the other. An error is one of the file it stopped at.
 [[nodiscard]] Result<void> Do(std::span<const FileStep> steps);
 

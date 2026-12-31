@@ -444,13 +444,14 @@ python3 tools/pack_editor.py --tools snapshot/gyo-toolchain-windows-x64.tar.gz \
 **收回來**：對方交回 `bin/assets/` 的壓縮檔。**不能整包蓋回 repo**：裡面有建置加工過的檔（天空光照、shader），`asset_catalog.json` 也被建置改寫過。蓋回去建置仍會成功，到執行時才壞。
 
 1. 解到 repo 以外的資料夾。看 `object_fps_pvp/_editor/version.json` 的 `source_revision`，拿出那個 commit 的 `.record.json`。
-2. 先看 `_editor/drafts/` 與 `_editor/set_aside/`。git 忽略這個資料夾，解進工作樹後 `git status` 看不到。裡面有東西就是沒做完的，逐份問或修。要用編輯器開草稿時，用交回的整份內容，不要只搬 `_editor/`：草稿記著原檔的 hash，換行不同就接不起來。
+2. 先看 `_editor/drafts/` 與 `_editor/set_aside/`。git 忽略這個資料夾，解進工作樹後 `git status` 看不到。裡面有東西就是沒做完的，逐份問或修。要用編輯器開草稿時，用交回的整份內容，不要只搬 `_editor/`：草稿記著原檔的 hash，換行不同就接不起來。`_editor/removed_maps/` 是刪掉的地圖，不是沒做完的，不用收。
 3. 從 `source_revision` 開一個分支，每個人的一份各一個，不要從最新的 master 開：master 之後也改過的檔，會被交回的舊檔蓋掉，而且測試不會紅。
 4. 用紀錄檔的 SHA-256 比，只放上有改的與新增的檔。這三樣不放：標著 `processed` 的、`_editor/` 底下的、`asset_catalog.json`（看第 5 步）。紀錄檔裡有、交回沒有的檔：
    - `source_revision` 的 `asset_catalog.json` 有登記，交回的那一份已經沒有任何一筆指到這個路徑：是刪掉或換了路徑，repo 也刪。
-   - 還有一筆指到它，或本來就沒登記（`maps-src/`、`LICENSES/`、`content.json`）：是壓縮時漏了，回頭問。
+   - `maps-src/` 的檔，`_editor/removed_maps/` 裡有它：是刪掉的地圖，repo 也刪。
+   - 還有一筆指到它，或本來就沒登記（其他的 `maps-src/`、`LICENSES/`、`content.json`）：是壓縮時漏了，回頭問。
 5. `asset_catalog.json` 只把新增、刪掉、換了路徑的那幾筆套到 repo 的那一份，加工過的那些筆不動。`LICENSES/sources.json`（素材的作者與授權）也只套有增減或改過的那幾筆。
-6. Commit，**再把 master 併進來**。兩邊改到同一處時 git 會說，逐處問或解。
+6. Commit，**再把 master 併進來**。兩邊改到同一處時 git 會說，逐處問或解。併完核對每個人新增的地圖與遠征都還在 `maps/arenas.json` 與 `expeditions/expeditions.json` 裡：兩個人各開一張時，兩份清單的最後一行一定衝突，漏掉一條遠征，那張圖就進不去，而且沒有測試會說。
 7. **重烘怪物走的面**。編輯器不烘，由收件的人做；併完 master 才烘。有下面任何一項就要：
    - 地圖上會擋人的東西有新增、刪除、移動、轉向或改大小。只有怪物、拾取物、區域不擋人；門、寶箱、撤離點等其他的都擋。
    - 地形換過。

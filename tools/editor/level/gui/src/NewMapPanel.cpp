@@ -15,7 +15,6 @@ namespace Gui = editor::gui;
 namespace color = editor::gui::color;
 
 constexpr float kWidth = 420;
-constexpr const char* kPopup = "new_map";
 
 void DrawWrong(const Gui::Speech& speech, const Problems& problems) {
     for (const Problem& problem : problems) {
@@ -30,51 +29,80 @@ void DrawWrong(const Gui::Speech& speech, const Problems& problems) {
 
 } // namespace
 
+bool ChangePanel::Begin(const Gui::Speech& speech, const char* const word, const char* const popup, const bool isAsking) {
+    const bool isPressed = ImGui::Button((speech(word) + "###" + popup).c_str(), {-FLT_MIN, 0});
+    if ((std::exchange(opens_, false) || isPressed) && !ImGui::IsPopupOpen(popup)) ImGui::OpenPopup(popup);
+    ImGui::SetNextWindowSizeConstraints({kWidth, 0}, {kWidth, FLT_MAX});
+    if (!Gui::BeginPopupUnder(popup)) return false;
+    ImGui::BeginDisabled(isAsking);
+    return true;
+}
+
+bool ChangePanel::End(const Gui::Speech& speech, const char* const word, const bool isAsking) {
+    Gui::ColoredWrapped(color::kWarning, speech("maps.no_undo"));
+    const bool isWanted = ImGui::Button((speech(word) + "###now").c_str());
+    if (isWanted) {
+        wrong_.clear();
+        done_.reset();
+    }
+    ImGui::EndDisabled();
+    if (isAsking) Gui::Colored(color::kMuted, speech("maps.asking"));
+    DrawWrong(speech, wrong_);
+    if (closes_) ImGui::CloseCurrentPopup();
+    ImGui::EndPopup();
+    return isWanted;
+}
+
+void ChangePanel::DrawDone(const Gui::Speech& speech) {
+    closes_ = false;
+    if (done_) Gui::ColoredWrapped(color::kGreen, speech.words.Text(*done_, speech.language));
+}
+
+void ChangePanel::Refused(Problems why) {
+    wrong_ = std::move(why);
+    opens_ = true;
+}
+
+void ChangePanel::Done(Phrase what) {
+    done_ = std::move(what);
+    wrong_.clear();
+    closes_ = true;
+}
+
 std::optional<NewMapRequest> NewMapPanel::Draw(const Gui::Speech& speech, const bool isAsking) {
     std::optional<NewMapRequest> request;
-    const bool isPressed = ImGui::Button((speech("new_map.new") + "###new_map").c_str(), {-FLT_MIN, 0});
-    if ((std::exchange(opens_, false) || isPressed) && !ImGui::IsPopupOpen(kPopup)) ImGui::OpenPopup(kPopup);
-    ImGui::SetNextWindowSizeConstraints({kWidth, 0}, {kWidth, FLT_MAX});
-    if (Gui::BeginPopupUnder(kPopup)) {
-        ImGui::BeginDisabled(isAsking);
+    if (Begin(speech, "new_map.new", "new_map", isAsking)) {
         const auto field = [&](const char* const word, const auto& draw) {
             Gui::Colored(color::kMuted, speech(word));
             ImGui::SetNextItemWidth(-FLT_MIN);
             draw();
         };
-        if (ImGui::IsWindowAppearing()) ImGui::SetKeyboardFocusHere();
+        if (ImGui::IsWindowAppearing()) {
+            if (HasDone()) asked_ = {}; // the next one, not that again
+            ImGui::SetKeyboardFocusHere();
+        }
         field("new_map.id", [&] { ImGui::InputText("##id", &asked_.id); });
         field("new_map.name", [&] { ImGui::InputText("##name", &asked_.name); });
         constexpr std::uint32_t kStep = 1;
         field("new_map.width", [&] { ImGui::InputScalar("##width", ImGuiDataType_U32, &asked_.width, &kStep); });
         field("new_map.depth", [&] { ImGui::InputScalar("##depth", ImGuiDataType_U32, &asked_.depth, &kStep); });
-        Gui::ColoredWrapped(color::kWarning, speech("maps.no_undo"));
-        if (ImGui::Button((speech("new_map.make") + "###make").c_str())) {
-            wrong_.clear();
-            done_.reset();
-            request = asked_;
-        }
-        ImGui::EndDisabled();
-        if (isAsking) Gui::Colored(color::kMuted, speech("maps.asking"));
-        DrawWrong(speech, wrong_);
-        if (closes_) ImGui::CloseCurrentPopup();
-        ImGui::EndPopup();
+        if (End(speech, "new_map.make", isAsking)) request = asked_;
     }
-    closes_ = false;
-    if (done_) Gui::ColoredWrapped(color::kGreen, speech.words.Text(*done_, speech.language));
+    DrawDone(speech);
     return request;
 }
 
-void NewMapPanel::Refused(Problems why) {
-    wrong_ = std::move(why);
-    opens_ = true;
-}
-
-void NewMapPanel::Done(Phrase what) {
-    done_ = std::move(what);
-    asked_ = {};
-    wrong_.clear();
-    closes_ = true;
+bool RemoveMapPanel::Draw(const Gui::Speech& speech, const std::string& map, const bool isAsking) {
+    bool isWanted = false;
+    ImGui::BeginDisabled(map.empty());
+    if (Begin(speech, "remove_map.remove", "remove_map", isAsking)) {
+        ImGui::TextUnformatted(speech("remove_map.asks", {{"map", map}}).c_str());
+        Gui::ColoredWrapped(color::kMuted, speech("remove_map.moves"));
+        isWanted = End(speech, "remove_map.now", isAsking);
+    }
+    ImGui::EndDisabled();
+    DrawDone(speech);
+    return isWanted;
 }
 
 } // namespace editor::level::gui

@@ -38,11 +38,12 @@ Problem SaveFirst(const std::vector<std::string>& files) { return {.message = Ph
 
 Result<Problems> WrongWith(const MapChange& change, const PendingSave::Ask& ask) {
     std::vector<Candidate> candidates;
-    for (const std::vector<SavePlan::Write>* const writes : {&change.files, &change.lists}) {
+    for (const std::vector<SavePlan::Write>* const writes : {&change.files, &change.lists, &change.unlisted}) {
         for (const SavePlan::Write& write : *writes) {
             if (write.text) candidates.push_back({write.path, *write.text});
         }
     }
+    if (candidates.empty()) return Problems{};
     const auto said = ask(candidates);
     if (!said) return Base::Err(said.error());
     Problems wrong = said->problems;
@@ -52,13 +53,19 @@ Result<Problems> WrongWith(const MapChange& change, const PendingSave::Ask& ask)
         // The game stopped at something wrong before it, which is told with it.
         wrong.insert(wrong.begin(), Problem{.message = Phrase{"maps.not_reached", {{"file", missed->path}}}});
     } else {
-        // What is wrong in another file was so before.
-        std::erase_if(wrong, [&](const Problem& problem) { return std::ranges::find(candidates, problem.path, &Candidate::path) == candidates.end(); });
+        const auto isElsewhere = [&](const Problem& problem) { return std::ranges::find(candidates, problem.path, &Candidate::path) == candidates.end(); };
+        if (std::ranges::none_of(wrong, isElsewhere)) return wrong;
+        const auto before = ask({});
+        if (!before) return Base::Err(before.error());
+        std::erase_if(wrong, [&](const Problem& problem) {
+            const auto isIt = [&](const Problem& one) { return one.severity == Severity::Error && one.path == problem.path && one.object == problem.object; };
+            return isElsewhere(problem) && std::ranges::any_of(before->problems, isIt);
+        });
     }
     return wrong;
 }
 
-Result<std::vector<FileStep>> StepsOf(const MapChange& change, const Project& project) {
+Result<std::vector<FileStep>> StepsOf(const MapChange& change, const Project& project, const Workspace& workspace, const std::span<const Candidate> open) {
     for (const auto& [path, version] : change.there) {
         const auto now = VersionOfFile(project.PathOf(path));
         if (!now) return Base::Err(now.error());
@@ -82,7 +89,22 @@ Result<std::vector<FileStep>> StepsOf(const MapChange& change, const Project& pr
     const auto write = [&](const std::vector<SavePlan::Write>& writes) {
         for (const SavePlan::Write& one : writes) steps.push_back({project.PathOf(one.path), one.text});
     };
+    const auto keptIn = [&](const char* const folder, const std::string& name) { return change.removed + "/_editor/" + folder + "/" + name; };
+    const auto moveKept = [&](const KeptKind kind, const char* const folder, const std::string& name) {
+        const std::string from = workspace.PathOf(kind, name);
+        const auto there = VersionOfFile(from);
+        if (!there || *there) steps.push_back({keptIn(folder, name), {}, from});
+    };
+    for (const std::string& path : change.gone) {
+        const auto unsaved = std::ranges::find(open, path, &Candidate::path);
+        if (unsaved != open.end() && VersionOf(unsaved->text) != change.there.at(path)) steps.push_back({keptIn("unsaved", path), unsaved->text});
+    }
+    write(change.unlisted);
     registered(*without);
+    for (const std::string& path : change.gone) {
+        moveKept(KeptKind::Draft, "drafts", path);
+        for (const std::string& backup : workspace.AllOf(KeptKind::Backup, path)) moveKept(KeptKind::Backup, "backups", backup);
+    }
     for (const MapChange::Move& move : change.aside) steps.push_back({move.to, {}, move.from});
     write(change.files);
     registered(*with);

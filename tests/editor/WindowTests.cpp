@@ -7084,7 +7084,7 @@ void AskNewMap(User& user, const std::string& id) {
     user.Settle();
     user.Enter({OpenPopup(), "##id"}, id);
     user.Enter({OpenPopup(), "##name"}, "宿");
-    user.Activate({OpenPopup(), "###make"});
+    user.Activate({OpenPopup(), "###now"});
 }
 
 } // namespace
@@ -7174,13 +7174,13 @@ TEST_CASE("no map is made when the game says no, a list changed meanwhile or ano
     const auto timesAsked = [&] {
         std::error_code none;
         int times = 0;
-        for (const auto& one : fs::directory_iterator(GivenOf(root) / "asked_paths", none)) times += ReadFile(one.path()).find("maps/inn.json") != std::string::npos ? 1 : 0;
+        for (const auto& one : fs::directory_iterator(GivenOf(root) / "asked_paths", none)) times += ReadFile(one.path()).find("trips/trips.json") != std::string::npos ? 1 : 0;
         return times;
     };
     const auto meanwhile = [&](const char* const why, const auto& happens) {
         WriteFile(WaitOf(root), "");
         const int before = timesAsked();
-        user.Activate({OpenPopup(), "###make"});
+        user.Activate({OpenPopup(), "###now"});
         user.Until([&] { return timesAsked() > before; });
         happens();
         user.Settle();
@@ -7194,8 +7194,57 @@ TEST_CASE("no map is made when the game says no, a list changed meanwhile or ano
     CHECK(FilesUnder(Utf8(ContentFolder(root) / "maps-src")).empty());
     CHECK_FALSE(fs::exists(ContentFolder(root) / "maps/inn.json"));
 
-    user.Activate({OpenPopup(), "###make"}); // with what was typed before
+    user.Activate({OpenPopup(), "###now"}); // with what was typed before
     user.Until([&] { return user.Window().Map() != nullptr && user.Map().Document().Map().id == "inn"; });
+    user.Settle();
+
+    // Nor is one removed so.
+    user.Activate({"list", "###remove_map"});
+    user.Settle();
+    CHECK(Says("マップ「inn」を削除しますか？"));
+    meanwhile("確認している間に、ファイルが変更されました", [&] { WriteFile(trips, ReadFile(trips) + "\n"); });
+    meanwhile("確認している間に別のマップを開いた", [&] { user.Window().OpenMap("town"); });
+    CHECK(user.Map().Document().Map().id == "town");
+    CHECK(fs::exists(ContentFolder(root) / "maps/inn.json"));
+    user.Activate({OpenPopup(), "###now"}); // the one that is open by now
+    user.Until([] { return Says("このエディターで作ったマップだけです"); });
+}
+
+TEST_CASE("the map that is open is removed with what is not saved; another opens, and the next one of its id is empty") {
+    const auto root = MakeTown("window-remove-map");
+    AddNewMap(root);
+    BuildGame(root);
+    AnswerInn(GivenOf(root), "");
+    User user(root, ProjectFolder(root));
+    user.Settle();
+    const auto opens = [&](const std::string& id) {
+        user.Until([&] { return user.Window().Map() != nullptr && user.Map().Document().Map().id == id; });
+        user.Settle();
+    };
+    AskNewMap(user, "inn");
+    opens("inn");
+    LookDown(user, "inn");
+    user.MoveOver({"list", "###new chests"});
+    user.Press(MouseButton::Left);
+    user.MoveTo(Math::Vec3{5, 0, 6});
+    user.Release(MouseButton::Left);
+    REQUIRE(user.Map().Document().Objects().objects.size() == 1);
+
+    user.Activate({"list", "###remove_map"});
+    user.Settle();
+    user.Activate({OpenPopup(), "###now"});
+    opens("town");
+    CHECK(context->OpenPopupStack.Size == 0);
+    CHECK(Says("マップ「inn」を削除しました"));
+    CHECK_FALSE(Says("マップ「inn」を作りました"));
+    CHECK_FALSE(fs::exists(ContentFolder(root) / "maps/inn.json"));
+    CHECK(ReadFile(ContentFolder(root) / "_editor/removed_maps/inn/_editor/unsaved/scenes/inn.json").find("\"chests\"") != std::string::npos);
+
+    AskNewMap(user, "inn");
+    opens("inn");
+    CHECK(user.Map().Document().Objects().objects.empty());
+    CHECK(context->OpenPopupStack.Size == 0); // no backup to ask about
+    CHECK_FALSE(user.Map().Document().HasLeft());
 }
 
 TEST_CASE("a sound that a map is given and not saved is in use there") {

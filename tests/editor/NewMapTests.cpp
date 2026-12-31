@@ -40,7 +40,15 @@ struct Town final {
     [[nodiscard]] std::vector<FileStep> Steps(const NewMapRequest& asked) const {
         const MapPlan plan = Plan(asked);
         REQUIRE(plan.change.has_value());
-        return Need(StepsOf(*plan.change, Read()));
+        return Need(StepsOf(*plan.change, Read(), Kept()));
+    }
+    [[nodiscard]] MapPlan Removal(const std::string& id = "inn", const std::vector<Candidate>& open = {}, const PendingSave::Ask& ask = Taken) const {
+        return Need(PlanRemoveMap(Read(), Kept(), id, open, ask));
+    }
+    [[nodiscard]] std::vector<FileStep> RemovalSteps(const std::vector<Candidate>& open = {}) const {
+        const MapPlan plan = Removal("inn", open);
+        REQUIRE(plan.change.has_value());
+        return Need(StepsOf(*plan.change, Read(), Kept(), open));
     }
     // The game's, without what the editor keeps beside them.
     [[nodiscard]] Files All() const {
@@ -66,7 +74,7 @@ TEST_CASE("a new map is flat ground with somewhere to start; it is in the game's
     CHECK(town.All() == before); // it was only worked out
     WriteFile(town.content / "asset_catalog.json", R"({"version": 1, "assets": [{"id": "sample.map.town", "type": "voxel_map", "path": "maps/town/map.json"},
         {"id": "sample.note", "type": "text", "path": "note.txt"}]})");
-    REQUIRE(Do(Need(StepsOf(*plan.change, town.Read()))).has_value());
+    REQUIRE(Do(Need(StepsOf(*plan.change, town.Read(), town.Kept()))).has_value());
 
     const auto project = std::make_shared<const Project>(town.Read());
     const MapEntry map = project->maps.back();
@@ -113,7 +121,7 @@ TEST_CASE("wherever opening one stops, the other maps are whole, and once more m
 
         const MapPlan plan = town.Plan(again);
         REQUIRE(plan.change.has_value());
-        REQUIRE(Do(Need(StepsOf(*plan.change, town.Read()))).has_value());
+        REQUIRE(Do(Need(StepsOf(*plan.change, town.Read(), town.Kept()))).has_value());
         const bool isDraftThere = Need(town.Kept().Read(KeptKind::Draft, "scenes/inn.json")).has_value();
         if (isWhole) {
             CHECK(plan.change->done.word == "new_map.finished");
@@ -208,7 +216,135 @@ TEST_CASE("an id that is taken, by a map, a file or a registration, and what is 
     CHECK(town.All() == before);
 }
 
-TEST_CASE("the command line opens one, or says why not, also by how it ends") {
+TEST_CASE("one that is removed leaves the game as it was, and nothing of it comes back with the next one of its id") {
+    const Town town("remove-map");
+    // Once, for the lists to be laid out as the editor does it.
+    REQUIRE(Do(town.Steps(kInn)).has_value());
+    REQUIRE(Do(town.RemovalSteps()).has_value());
+    const Files before = town.All();
+    REQUIRE(Do(town.Steps(kInn)).has_value());
+    const Files fresh = town.All();
+    CHECK(fresh != before);
+
+    // What it may have by now: surfaces to walk on, and what was made in every place there is.
+    WriteFile(town.content / "maps/inn/nav/medium/nav.json", "{}");
+    WriteFile(town.content / "maps-src/inn.nav.json", "{}");
+    WriteFile(town.content / "maps-src/nav_bodies.json", "{}");
+    const std::string scene = "scenes/inn.json";
+    REQUIRE(town.Kept().Keep(KeptKind::Draft, scene, {"a draft", {}}).has_value());
+    REQUIRE(town.Kept().Keep(KeptKind::Backup, Workspace::OneMoreOf(scene), {"a backup", {}}).has_value());
+    const MapPlan plan = town.Removal("inn", {{scene, "unsaved"}});
+    REQUIRE(plan.change.has_value());
+    // Made while the game was asked.
+    REQUIRE(town.Kept().Keep(KeptKind::Draft, "maps/inn.json", {"a draft", {}}).has_value());
+    REQUIRE(Do(Need(StepsOf(*plan.change, town.Read(), town.Kept(), std::vector<Candidate>{{scene, "unsaved, and more"}}))).has_value());
+
+    Files after = town.All();
+    CHECK(after.erase("maps-src/nav_bodies.json") == 1); // of every map
+    CHECK(after == before);
+    const fs::path removed = town.content / "_editor/removed_maps/inn-2";
+    for (const char* const file : {"scenes/inn.json", "maps/inn.json", "trips/inn.json", "maps/inn/map.json", "maps/inn/nav/medium/nav.json", "maps-src/inn.nav.json",
+                                   "maps-src/inn/terrain.voxel_grid.json", "_editor/drafts/scenes/inn.json", "_editor/drafts/maps/inn.json"}) {
+        CHECK_MESSAGE(fs::exists(removed / file), file);
+    }
+    CHECK(ReadFile(removed / "_editor/unsaved" / scene) == "unsaved, and more");
+    CHECK(FilesUnder(Utf8(removed / "_editor/backups")).size() == 1);
+    CHECK(town.Kept().AllOf(KeptKind::Draft).empty());
+    CHECK(town.Kept().AllOf(KeptKind::Backup).empty());
+
+    const MapPlan next = town.Plan(kInn);
+    REQUIRE(next.change.has_value());
+    CHECK(next.change->done.word == "new_map.made");
+    REQUIRE(Do(Need(StepsOf(*next.change, town.Read(), town.Kept()))).has_value());
+    after = town.All();
+    after.erase("maps-src/nav_bodies.json");
+    CHECK(after == fresh);
+}
+
+TEST_CASE("wherever removing one stops, the other maps are whole; removing it again goes on from there, and so does a new one") {
+    const auto made = [](const std::string& name) {
+        const Town town(name);
+        REQUIRE(Do(town.Steps(kInn)).has_value());
+        return town;
+    };
+    const NewMapRequest again{"inn", "別の宿", 30, 16};
+    Files whole;
+    Files whenNew;
+    std::size_t count = 0;
+    {
+        const Town town = made("remove-map-whole");
+        const auto steps = town.RemovalSteps();
+        count = steps.size();
+        REQUIRE(Do(steps).has_value());
+        whole = town.All();
+        REQUIRE(Do(town.Steps(again)).has_value());
+        whenNew = town.All();
+    }
+    for (std::size_t done = 0; done < count; ++done) {
+        for (const bool isNew : {false, true}) {
+            if (isNew && done < 2) continue; // still a map of the game
+            CAPTURE(done);
+            CAPTURE(isNew);
+            const Town town = made("remove-map-stopped");
+            const auto steps = town.RemovalSteps();
+            REQUIRE(Do(std::span(steps).first(done)).has_value());
+            CHECK(Level::Open(std::make_shared<const Project>(town.Read()), town.Kept(), "town").has_value());
+            CHECK((town.Read().maps.back().id == "inn") == (done < 2));
+            REQUIRE(Do(isNew ? town.Steps(again) : town.RemovalSteps()).has_value());
+            CHECK(town.All() == (isNew ? whenNew : whole));
+        }
+    }
+}
+
+TEST_CASE("only a map that was opened here is removed, when nothing else leads to it; a way of its id over more maps stays") {
+    const Town town("remove-map-not");
+    REQUIRE(Do(town.Steps(kInn)).has_value());
+    const Files before = town.All();
+    const auto word = [](const MapPlan& plan) {
+        CHECK_FALSE(plan.change.has_value());
+        REQUIRE(plan.problems.size() == 1);
+        return std::get<Phrase>(plan.problems.front().message).word;
+    };
+    for (const char* const id : {"town", "nowhere", "", "inn/../inn"}) CHECK_MESSAGE(word(town.Removal(id)) == "remove_map.not_from_here", id);
+
+    // The game says so of a file that nobody asked about, and only with the map gone.
+    const auto leads = [](const bool isSoBefore) {
+        return [=](const std::vector<Candidate>& candidates) {
+            CheckAnswer answer = Need(Taken(candidates));
+            if (isSoBefore || !candidates.empty()) answer.problems.push_back({.path = "trips/far.json", .detail = "no map inn"});
+            return Result<CheckAnswer>(std::move(answer));
+        };
+    };
+    const MapPlan refused = town.Removal("inn", {}, leads(false));
+    CHECK_FALSE(refused.change.has_value());
+    CHECK(refused.isGames);
+    REQUIRE(refused.problems.size() == 1);
+    CHECK(refused.problems.front().path == "trips/far.json");
+    CHECK(town.Removal("inn", {}, leads(true)).change.has_value());
+
+    const std::string trip = "trips/inn.json";
+    const std::string further = R"({"id": "inn", "name": "宿", "legs": [{"map": "inn", "stage": "field"}, {"map": "town", "stage": "field"}]})";
+    const auto staysWith = [&](const std::vector<Candidate>& open) {
+        const MapPlan plan = town.Removal("inn", open);
+        REQUIRE(plan.change.has_value());
+        const auto& gone = plan.change->gone;
+        const bool stays = std::ranges::find(gone, trip) == gone.end();
+        CHECK(std::ranges::any_of(plan.change->unlisted, [](const SavePlan::Write& list) { return list.path == kTrips; }) != stays);
+        return stays;
+    };
+    CHECK_FALSE(staysWith({}));
+    CHECK_FALSE(staysWith({{trip, R"({"id": "inn", "name": "別の宿", "legs": [{"map": "inn", "stage": "boss"}], "after": "leave"})"}}));
+    CHECK(staysWith({{trip, further}}));
+    CHECK(staysWith({{trip, R"({"id": "inn", "name": "宿", "legs": [{"map": "town", "stage": "field"}]})"}}));
+    REQUIRE(town.Kept().Keep(KeptKind::Draft, trip, {further, {}}).has_value());
+    CHECK(staysWith({}));
+
+    REQUIRE(town.Kept().Keep(KeptKind::Draft, kTrips, {"{}", {}}).has_value());
+    CHECK(word(town.Removal()) == "maps.save_first");
+    CHECK(town.All() == before);
+}
+
+TEST_CASE("the command line opens one and removes it, or says why not, also by how it ends") {
     const Town town("new-map-command");
     std::ostringstream said;
     const auto ends = [&](const std::vector<std::string>& words) {
@@ -232,4 +368,7 @@ TEST_CASE("the command line opens one, or says why not, also by how it ends") {
     AnswerInn(town.Kept().Folder(), "");
     CHECK(ends({name, game, "inn", "宿", "--width", "8"}) == 0);
     CHECK(town.Read().maps.back().width == 8.0);
+    CHECK(ends({std::string(op::kRemoveMap), game, "town"}) == 4);
+    CHECK(ends({std::string(op::kRemoveMap), game, "inn"}) == 0);
+    CHECK(town.Read().maps.back().id == "town");
 }

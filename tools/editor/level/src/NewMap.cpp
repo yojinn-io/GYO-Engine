@@ -116,13 +116,13 @@ Problems WrongWithAsked(const NewMapRequest& asked) {
     return wrong;
 }
 
-// A list of the game's files, with one more at its end.
+// A list of the game's files, and as it would be without the one when it names it, or else with it at its end.
 struct List final {
-    bool names = false; // the file already
-    std::string with;
+    bool names = false;
+    std::string otherwise;
 };
 
-Result<List> ListWith(const Project& project, const NewMap::File& file, const std::string& path) {
+Result<List> ReadList(const Project& project, const NewMap::File& file, const std::string& path) {
     const auto text = ReadText(project.PathOf(file.index));
     if (!text) return Base::Err(text.error());
     const auto document = Json::Parse(*text);
@@ -131,14 +131,47 @@ Result<List> ListWith(const Project& project, const NewMap::File& file, const st
     const auto names = detail::RequireArray(*root, file.member, file.index);
     if (!names) return Base::Err(names.error());
     const std::string name = path.substr(file.index.rfind('/') + 1); // in that folder, or the description is not read
+    std::size_t at = 0;
     for (const Json::Value one : *names) {
-        if (const auto there = one.AsString(); there && *there == name) return List{true, *text};
+        if (const auto there = one.AsString(); there && *there == name) break;
+        ++at;
     }
-    const auto with = detail::WithMember(*text, detail::JoinPlace(file.member, names->Size()), detail::Quoted(name));
-    if (!with) return Base::Err(with.error());
-    auto laid = Laid(*with, file.index);
+    const bool isThere = at < names->Size();
+    const std::string quoted = detail::Quoted(name);
+    const auto otherwise = detail::WithMember(*text, detail::JoinPlace(file.member, at), isThere ? std::nullopt : std::optional<std::string_view>(quoted));
+    if (!otherwise) return Base::Err(otherwise.error());
+    auto laid = Laid(*otherwise, file.index);
     if (!laid) return Base::Err(std::move(laid).error());
-    return List{false, std::move(*laid)};
+    return List{isThere, std::move(*laid)};
+}
+
+// Whether a file is still about the one map it was made for: wherever it was made with the id it has it, and the lists
+// with the id in them have as many entries. made: what it was made of.
+bool IsOfOneMap(const Json::Value& made, const Json::Value& now, const std::string& id) {
+    const auto hasId = [](const Json::Value& value) { return detail::TextOf(value).find("{id}") != std::string::npos; };
+    if (!hasId(made)) return true;
+    if (const auto text = made.AsString()) {
+        const auto there = now.AsString();
+        return there && *there == WithId(std::string(*text), id);
+    }
+    if (const auto list = made.AsArray()) {
+        const auto there = now.AsArray();
+        if (!there || there->Size() != list->Size()) return false;
+        auto other = there->begin();
+        for (const Json::Value one : *list) {
+            if (!IsOfOneMap(one, *other, id)) return false;
+            ++other;
+        }
+        return true;
+    }
+    const auto object = made.AsObject();
+    const auto there = now.AsObject();
+    if (!object || !there) return false;
+    for (const Json::Member member : *object) {
+        const auto value = there->Find(member.key);
+        if (value ? !IsOfOneMap(member.value, *value, id) : hasId(member.value)) return false;
+    }
+    return true;
 }
 
 // Working one out.
@@ -157,12 +190,12 @@ public:
         for (const NewMap::File& file : how_.files) {
             if (file.index.empty()) continue;
             if (auto read = See(file.index); !read) return Base::Err(std::move(read).error());
-            auto list = ListWith(project_, file, PathOf(file));
+            auto list = ReadList(project_, file, PathOf(file));
             if (!list) return Base::Err(std::move(list).error());
             if (file.index == project_.description.maps) isListed = list->names;
             if (list->names) continue;
             missing.push_back(&file);
-            change_.lists.push_back({file.index, std::move(list->with)});
+            change_.lists.push_back({file.index, std::move(list->otherwise)});
         }
         const bool isBegun = !sources.empty();
         if (isListed && isBegun && !missing.empty()) {
@@ -175,6 +208,7 @@ public:
             return Asked(ask);
         }
         if (isBegun && !isListed) {
+            for (const NewMap::File& file : how_.files) going_.push_back(&file);
             if (auto set = SetAside(sources); !set) return Base::Err(std::move(set).error());
         }
         const auto taken = TakenBy();
@@ -193,9 +227,34 @@ public:
         for (const NewMap::File& file : how_.files) {
             if (auto written = Write(file); !written) return Base::Err(std::move(written).error());
         }
-        change_.done = {left_.empty() ? "new_map.made" : "new_map.made_over", {{"map", asked_.id}, {"folder", aside_}}};
+        change_.done = {left_.empty() ? "new_map.made" : "new_map.made_over", {{"map", asked_.id}, {"folder", change_.removed}}};
         // The ground is none of the files the game is asked about; it was read back already.
         return Asked(ask, ofTerrain);
+    }
+
+    Result<MapPlan> PlanRemoval(const std::span<const Candidate> open, const PendingSave::Ask& ask) {
+        const auto blocks = IsId(asked_.id) ? VersionOfFile(project_.PathOf(SourceOf(how_.terrain, asked_.id))) : Result<FileVersion>(FileVersion{});
+        if (!blocks) return Base::Err(blocks.error());
+        if (!*blocks) return No({{.message = Phrase{"remove_map.not_from_here", {{"map", asked_.id}}}}});
+        if (const auto drafts = DraftsOf(workspace_, ListsOfMaps(how_)); !drafts.empty()) return No({SaveFirst(drafts)});
+        for (const NewMap::File& file : how_.files) {
+            if (!file.index.empty()) {
+                if (auto read = See(file.index); !read) return Base::Err(std::move(read).error());
+                auto list = ReadList(project_, file, PathOf(file));
+                if (!list) return Base::Err(std::move(list).error());
+                if (list->names && file.index != project_.description.maps) {
+                    const auto goes = GoesAlong(file, open);
+                    if (!goes) return Base::Err(goes.error());
+                    if (!*goes) continue;
+                }
+                // The other way round than it came: what leads to the map goes before it.
+                if (list->names) change_.unlisted.insert(change_.unlisted.begin(), {file.index, std::move(list->otherwise)});
+            }
+            going_.push_back(&file);
+        }
+        if (auto set = SetAside(FilesUnder(project_.PathOf(source_))); !set) return Base::Err(std::move(set).error());
+        change_.done = {"remove_map.done", {{"map", asked_.id}, {"folder", change_.removed}}};
+        return Asked(ask);
     }
 
 private:
@@ -228,8 +287,29 @@ private:
         return {};
     }
 
+    // As it was last left, in the window, as a draft or in the game.
+    Result<bool> GoesAlong(const NewMap::File& file, const std::span<const Candidate> open) const {
+        const std::string path = PathOf(file);
+        std::optional<std::string> text;
+        if (const auto one = std::ranges::find(open, path, &Candidate::path); one != open.end()) text = one->text;
+        if (!text) {
+            const auto draft = workspace_.Read(KeptKind::Draft, path);
+            if (!draft) return Base::Err(draft.error());
+            if (*draft) text = (*draft)->text;
+        }
+        if (!text) {
+            auto there = ReadTextIfPresent(project_.PathOf(path));
+            if (!there) return Base::Err(std::move(there).error());
+            text = std::move(*there);
+        }
+        const auto made = Json::Parse(file.content);
+        const auto now = Json::Parse(text.value_or(""));
+        return made && now && IsOfOneMap(made->Root(), now->Root(), asked_.id);
+    }
+
+    // The files of going_, and the ground.
     Result<void> SetAside(const std::vector<std::string>& sources) {
-        std::string& to = aside_ = workspace_.RemovedFolder() + "/" + asked_.id;
+        std::string& to = change_.removed = workspace_.RemovedFolder() + "/" + asked_.id;
         for (int more = 2; !FilesUnder(to).empty(); ++more) to = workspace_.RemovedFolder() + "/" + asked_.id + "-" + std::to_string(more);
         const auto move = [&](const std::string& path) -> Result<void> {
             if (auto seen = See(path); !seen) return seen;
@@ -238,21 +318,15 @@ private:
             change_.aside.push_back({project_.PathOf(path), to + "/" + path});
             return {};
         };
-        const auto moveKept = [&](const KeptKind kind, const char* const folder, const std::string& name) {
-            const std::string from = workspace_.PathOf(kind, name);
-            const auto there = VersionOfFile(from);
-            if (!there || *there) change_.aside.push_back({from, to + "/_editor/" + folder + "/" + name});
-        };
-        for (const NewMap::File& file : how_.files) {
-            const std::string path = PathOf(file);
-            if (auto moved = move(path); !moved) return moved;
-            // Taken up again, they would put what was there into the new one.
-            moveKept(KeptKind::Draft, "drafts", path);
-            for (const std::string& backup : workspace_.AllOf(KeptKind::Backup, path)) moveKept(KeptKind::Backup, "backups", backup);
+        for (const NewMap::File* const file : going_) {
+            change_.gone.push_back(PathOf(*file));
+            if (auto moved = move(change_.gone.back()); !moved) return moved;
         }
         for (const std::string& file : FilesUnder(project_.PathOf(baked_))) {
             if (auto moved = move(baked_ + "/" + file); !moved) return moved;
         }
+        // How its surfaces to walk on are baked; the next map of the id would be baked by it.
+        if (auto moved = move(source_ + ".nav.json"); !moved) return moved;
         // Last: they say that there is something left.
         for (const std::string& file : sources) {
             if (auto moved = move(source_ + "/" + file); !moved) return moved;
@@ -269,8 +343,7 @@ private:
 
     // Also one whose file is gone already.
     [[nodiscard]] bool IsLeft(const std::string& path) const {
-        const auto isOne = [&](const NewMap::File& file) { return PathOf(file) == path; };
-        return left_.contains(path) || path.starts_with(baked_ + "/") || std::ranges::any_of(how_.files, isOne);
+        return path.starts_with(baked_ + "/") || std::ranges::find(change_.gone, path) != change_.gone.end();
     }
 
     // What has the id, or a file or an id that goes with it, but for what is left of this one. Empty: nothing.
@@ -303,6 +376,7 @@ private:
         MapChange about;
         about.files.assign(change_.files.begin() + static_cast<std::ptrdiff_t>(ofTerrain), change_.files.end());
         about.lists = change_.lists;
+        about.unlisted = change_.unlisted;
         auto wrong = WrongWith(about, ask);
         if (!wrong) return Base::Err(std::move(wrong).error());
         if (!wrong->empty()) return MapPlan{{}, std::move(*wrong), true};
@@ -316,7 +390,7 @@ private:
     std::string source_; // the folders
     std::string baked_;
     std::set<std::string, std::less<>> left_; // content paths that are set aside
-    std::string aside_; // the folder they go to
+    std::vector<const NewMap::File*> going_; // those of the map that are
     MapChange change_;
 };
 
@@ -332,6 +406,12 @@ std::vector<std::string> ListsOfMaps(const NewMap& how) {
 
 Result<MapPlan> PlanNewMap(const Project& project, const Workspace& workspace, const NewMapRequest& asked, const PendingSave::Ask& ask) {
     return Planner(project, workspace, asked).Plan(ask);
+}
+
+Result<MapPlan> PlanRemoveMap(const Project& project, const Workspace& workspace, const std::string& id, const std::span<const Candidate> open,
+                              const PendingSave::Ask& ask) {
+    const NewMapRequest asked{.id = id, .name = {}};
+    return Planner(project, workspace, asked).PlanRemoval(open, ask);
 }
 
 } // namespace editor::level
