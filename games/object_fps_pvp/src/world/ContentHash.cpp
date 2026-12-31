@@ -223,6 +223,8 @@ void HashValue(GYO::Kernel::Hasher& h, const MeleeAttack& v) {
         HashValue(h, static_cast<std::uint8_t>(v.exposes->part));
         HashValue(h, v.exposes->seconds);
     }
+    HashValue(h, static_cast<std::uint8_t>(v.facingDegrees.has_value()));
+    if (v.facingDegrees) HashValue(h, *v.facingDegrees);
     HashValue(h, v.gives);
 }
 

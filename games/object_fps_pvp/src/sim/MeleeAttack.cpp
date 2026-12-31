@@ -46,6 +46,12 @@ HitPart ReadPart(const Json::ObjectView& json, const BodyParts& parts, const std
     if (part == HitPart::None) throw std::runtime_error(std::string(member) + ": the character has no part '" + name + "'");
     return part;
 }
+// A whole angle over the ground, half of it to either side.
+float ReadAngle(const Json::ObjectView& json, const std::string_view member) {
+    const float degrees = data::Positive(data::Member(json, member), member);
+    if (degrees > 360.0F) throw std::runtime_error(std::string(member) + " is above 360");
+    return degrees;
+}
 // A whole number from 1 to most.
 std::uint8_t ReadCount(const Json::Value& value, const std::string_view what, const std::size_t most) {
     const std::int64_t count = data::Integer(value, what);
@@ -71,6 +77,7 @@ PartMove ReadMove(const Json::Value& value, const MeleeAttack& attack, const Bod
 // What an attack with landings says besides what every one does.
 void ReadLandings(const Json::ObjectView& json, const BodyParts& parts, MeleeAttack& attack) {
     attack.heightMetres = data::Positive(data::Member(json, "height_metres"), "height_metres");
+    if (data::HasMember(json, "facing_degrees")) attack.facingDegrees = ReadAngle(json, "facing_degrees");
     attack.aim = ReadAim(json);
     attack.landings = data::HasMember(json, "landings") ? ReadCount(data::Member(json, "landings"), "landings", kMaxLandings) : std::uint8_t{1};
     if (attack.landings > 1 && attack.aim != AttackAim::Turns) throw std::runtime_error("several landings at one target (aim turns has one for each)");
@@ -116,7 +123,7 @@ void OnlyMembersOf(const AttackShape shape, const Json::ObjectView& json) {
         members.push_back("arc_degrees");
     } else {
         members.push_back(shape == AttackShape::Circle ? "radius_metres" : "width_metres");
-        for (const char* member : {"height_metres", "aim", "landings", "moves"}) members.push_back(member);
+        for (const char* member : {"height_metres", "facing_degrees", "aim", "landings", "moves"}) members.push_back(member);
     }
     data::OnlyMembers(json, members, "an attack");
 }
@@ -132,10 +139,7 @@ MeleeAttack ReadAttack(const Json::Value& value, const BodyParts& parts) {
         attack.damage = data::MilliPoints(data::Member(json, "damage"), "damage");
         attack.reachMetres = data::Positive(data::Member(json, "reach_metres"), "reach_metres");
         switch (attack.shape) {
-            case AttackShape::Arc:
-                attack.arcDegrees = data::Positive(data::Member(json, "arc_degrees"), "arc_degrees");
-                if (attack.arcDegrees > 360.0F) throw std::runtime_error("arc_degrees is above 360");
-                break;
+            case AttackShape::Arc: attack.arcDegrees = ReadAngle(json, "arc_degrees"); break;
             case AttackShape::Circle: attack.radiusMetres = data::Positive(data::Member(json, "radius_metres"), "radius_metres"); break;
             case AttackShape::Box: attack.widthMetres = data::Positive(data::Member(json, "width_metres"), "width_metres"); break;
         }
@@ -195,6 +199,13 @@ namespace {
 bool HeightsMeet(const float bottom, const float height, const UprightBody& body) noexcept {
     return bottom < body.feet.y + body.height && body.feet.y < bottom + height;
 }
+
+// Whether a body is within a whole angle to the striker's front, over the ground. One standing right under or over it is at
+// any side.
+bool ToItsFront(const float degrees, const UprightBody& striker, const float yaw, const UprightBody& struck) noexcept {
+    const std::optional<float> to = YawTo(striker.feet, struck.feet);
+    return !to || std::abs(Math::WrapRadians(*to - yaw)) <= Math::DegreesToRadians(0.5F * degrees);
+}
 } // namespace
 
 bool GoesOutFromBody(const AttackShape shape) noexcept {
@@ -209,15 +220,11 @@ bool GoesOutFromBody(const AttackShape shape) noexcept {
 
 bool Aimed(const MeleeAttack& attack, const UprightBody& striker, const float yaw, const UprightBody& struck) noexcept {
     const bool landingReaches = OverGround(striker.feet, struck.feet) <= striker.radius + attack.reachMetres;
+    const bool faced = !attack.facingDegrees || ToItsFront(*attack.facingDegrees, striker, yaw, struck);
     switch (attack.shape) {
-        case AttackShape::Arc: {
-            // One standing right under or over it is at any side.
-            const std::optional<float> to = YawTo(striker.feet, struck.feet);
-            if (to && std::abs(Math::WrapRadians(*to - yaw)) > Math::DegreesToRadians(0.5F * attack.arcDegrees)) return false;
-            return HeightsMeet(striker.feet.y, striker.height, struck);
-        }
-        case AttackShape::Circle: return landingReaches;
-        case AttackShape::Box: return landingReaches && HeightsMeet(striker.feet.y, attack.heightMetres, struck);
+        case AttackShape::Arc: return ToItsFront(attack.arcDegrees, striker, yaw, struck) && HeightsMeet(striker.feet.y, striker.height, struck);
+        case AttackShape::Circle: return landingReaches && faced;
+        case AttackShape::Box: return landingReaches && faced && HeightsMeet(striker.feet.y, attack.heightMetres, struck);
     }
     GYO_ASSERT(false && "every shape is above");
     return false;
