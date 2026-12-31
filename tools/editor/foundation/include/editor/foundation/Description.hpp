@@ -45,7 +45,7 @@ struct Choice final {
 
 struct Case;
 
-// A step of the way a Field::when goes: a member, and where the record is that its value names.
+// A step of the way a Field::when or a route's member goes: a member, and where the record is that its value names.
 struct Step final {
     std::string member;
     std::string list; // empty: the value is an object, or the last step
@@ -132,6 +132,17 @@ inline constexpr std::string_view kUsedEvent = "used";
 // Of a kind that is on or off the first actions are these: turn over, turn on, turn off.
 inline constexpr std::size_t kOnOffActions = 3;
 
+// The points a kind's things go to from where they stand, which are drawn on the map. Its members are ways as a Field::when
+// is; but for the radius they stay in the thing's own data.
+struct RouteFields final {
+    std::string points; // a List of a Group, whose first Position is where the point is
+    std::string at;     // that Position
+    std::string loop;   // a Choice: with this value the last point leads to the start, with any other one goes back
+    std::string loopValue;
+    std::string on;           // a Boolean: whether it is gone at all
+    std::vector<Step> radius; // a number: how far about the start one goes that has no points
+};
+
 struct Kind final {
     std::string kind; // the scene file's "set"
     LocalText label;
@@ -150,6 +161,7 @@ struct Kind final {
     // The yes or no a thing of it starts with; where it is not written it starts as the one whose state it has, or off.
     // Empty: the game does not say which field that is.
     std::string starts;
+    std::optional<RouteFields> route;
 
     // '.' goes into a group.
     [[nodiscard]] const Field* FindField(std::string_view path) const noexcept;

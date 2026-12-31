@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
+#include <initializer_list>
 #include <set>
 #include <utility>
 
@@ -43,6 +44,16 @@ auto* FindIn(Fields& fields, const std::string_view name) {
 
 // It is there in every one, whatever the others hold.
 bool IsAlways(const Field& field) { return !field.optional && field.when.empty(); }
+
+// Where it leads is not known yet.
+std::vector<Step> WayOf(const std::string& text) {
+    std::vector<Step> way;
+    for (std::size_t from = 0, dot = 0; dot != std::string::npos; from = dot + 1) {
+        dot = text.find('.', from);
+        way.push_back({text.substr(from, dot == std::string::npos ? dot : dot - from), {}});
+    }
+    return way;
+}
 
 // One this editor only shows: nothing is said about it, not even that it is missing.
 void MakeRaw(Field& field) {
@@ -305,10 +316,10 @@ private:
         for (Field& field : fields) {
             const std::string where = Join(parent, field.name);
             if (!field.when.empty()) {
-                const auto isKnown = ResolveWhen(field, fields, beside, Join(where, "when"));
-                if (!isKnown) return isKnown;
-                if (!*isKnown) MakeRaw(field);
-                hasChanged |= !*isKnown;
+                const auto isKnown = ResolveWay(field.when, fields, beside, Join(where, "when"));
+                if (!isKnown) return Base::Err(isKnown.error());
+                if (*isKnown == nullptr) MakeRaw(field);
+                hasChanged |= *isKnown == nullptr;
             }
             const auto within = ResolveWhens(field.fields, where, nullptr);
             if (!within) return within;
@@ -341,7 +352,10 @@ private:
             if (auto good = ResolveTitle(record); !good) return good;
             if (auto good = CheckInitials(record.fields, record.name); !good) return good;
         }
-        for (const Kind& kind : result_.kinds) {
+        for (Kind& kind : result_.kinds) {
+            if (kind.route) {
+                if (auto good = ResolveRoute(kind); !good) return good;
+            }
             if (auto good = CheckInitials(kind.fields, kind.kind); !good) return good;
         }
         return {};
@@ -362,19 +376,19 @@ private:
         return {};
     }
 
-    // False when the way goes through what this editor does not know.
-    Result<bool> ResolveWhen(Field& field, const std::vector<Field>& siblings, const std::vector<Field>* const beside,
-                             const std::string& where) const {
+    // The field it leads to; none when it goes through what this editor does not know.
+    Result<const Field*> ResolveWay(std::vector<Step>& way, const std::vector<Field>& siblings, const std::vector<Field>* const beside,
+                                    const std::string& where) const {
         const std::vector<Field>* in = &siblings;
-        for (std::size_t index = 0; index < field.when.size(); ++index) {
-            Step& step = field.when[index];
+        for (std::size_t index = 0;; ++index) {
+            Step& step = way[index];
             const Field* next = FindIn(*in, step.member);
             if (next == nullptr && index == 0 && beside != nullptr) next = FindIn(*beside, step.member);
             if (next == nullptr) return Base::Err(Invalid("goes through a field that is not there: " + step.member, where));
-            if (index + 1 == field.when.size()) break;
-            if (next->type == FieldType::Raw) return false;
+            if (index + 1 == way.size()) return next;
+            if (next->type == FieldType::Raw) return nullptr;
             const RecordKind* record = next->type == FieldType::Reference ? result_.FindRecord(next->list) : nullptr;
-            if (next->type == FieldType::Reference && leftOut_.contains(next->list)) return false;
+            if (next->type == FieldType::Reference && leftOut_.contains(next->list)) return nullptr;
             if (record == nullptr && next->type != FieldType::Group) {
                 return Base::Err(Invalid("goes through a field that leads nowhere: " + step.member, where));
             }
@@ -384,7 +398,44 @@ private:
             }
             in = record == nullptr ? &next->fields : &record->fields;
         }
-        return true;
+    }
+
+    // The kind has no route when a member of it is what this editor does not know.
+    Result<void> ResolveRoute(Kind& kind) const {
+        const std::string where = Join(kind.kind, "route");
+        bool isKnown = true;
+        const auto find = [&](std::vector<Step> way, const std::string_view member, const bool isOwn, const auto& isIt) -> Result<std::vector<Step>> {
+            const auto field = ResolveWay(way, kind.fields, nullptr, Join(where, member));
+            if (!field) return Base::Err(field.error());
+            if (*field == nullptr || (*field)->type == FieldType::Raw) {
+                isKnown = false;
+                return way;
+            }
+            const bool leaves = std::ranges::any_of(way, [](const Step& step) { return !step.list.empty(); });
+            if ((isOwn && leaves) || !isIt(**field)) return Base::Err(Invalid("names no field a route can have there", Join(where, member)));
+            return way;
+        };
+        RouteFields& route = *kind.route;
+        const auto points = find(WayOf(route.points), "points", true, [&](const Field& field) {
+            if (field.type != FieldType::List) return false;
+            const Field& point = field.fields.front();
+            if (point.type == FieldType::Raw) return true; // without a place, the kind has no route
+            const auto at = std::ranges::find(point.fields, FieldType::Position, &Field::type);
+            if (point.type != FieldType::Group || at == point.fields.end()) return false;
+            route.at = at->name;
+            return true;
+        });
+        if (!points) return Base::Err(points.error());
+        const auto loop = find(WayOf(route.loop), "loop", true, [&](const Field& field) {
+            return field.type == FieldType::Choice && field.choices.size() > 1 && std::ranges::find(field.choices, route.loopValue, &Choice::value) != field.choices.end();
+        });
+        if (!loop) return Base::Err(loop.error());
+        if (const auto on = find(WayOf(route.on), "on", true, [](const Field& field) { return field.type == FieldType::Boolean; }); !on) return Base::Err(on.error());
+        auto radius = find(route.radius, "radius", false, [](const Field& field) { return field.type == FieldType::Number || field.type == FieldType::Integer; });
+        if (!radius) return Base::Err(std::move(radius).error());
+        route.radius = std::move(*radius);
+        if (!isKnown || route.at.empty()) kind.route.reset();
+        return {};
     }
 
     Result<void> Assets(const Json::ObjectView& root) {
@@ -596,6 +647,19 @@ private:
             const auto field = std::ranges::find(kind.fields, kind.starts, &Field::name);
             if (field == kind.fields.end() || field->type != FieldType::Boolean) return Base::Err(Invalid("names no yes or no of the kind: " + kind.starts, Join(where, "starts")));
         }
+        if (object->Find("route")) {
+            const std::string in = Join(where, "route");
+            const auto members = detail::RequireObject(*object, "route", where);
+            if (!members) return Base::Err(members.error());
+            RouteFields route;
+            std::string radius;
+            for (const auto& [key, into] : std::initializer_list<std::pair<const char*, std::string*>>{
+                     {"points", &route.points}, {"loop", &route.loop}, {"loop_value", &route.loopValue}, {"on", &route.on}, {"radius", &radius}}) {
+                if (auto read = Text(*members, key, in, *into); !read) return read;
+            }
+            route.radius = WayOf(radius);
+            kind.route = std::move(route);
+        }
         result_.kinds.push_back(std::move(kind));
         return {};
     }
@@ -736,10 +800,7 @@ private:
         // Of a type this editor does not know they may say something else.
         if (field.type != FieldType::Raw && field.min && field.max && *field.min > *field.max) return Base::Err(Invalid("at least more than at most", where));
         if (field.decimals > kMostDecimals) return Base::Err(Invalid("more decimals than a number has", Join(where, "decimals")));
-        for (std::size_t from = 0, dot = 0; when && dot != std::string::npos; from = dot + 1) {
-            dot = when->find('.', from);
-            field.when.push_back({when->substr(from, dot == std::string::npos ? dot : dot - from), {}});
-        }
+        if (when) field.when = WayOf(*when);
         if (field.type == FieldType::Boolean) {
             if (auto read = detail::Optional(*object, "unwritten", where, field.unwritten); !read) return read;
             if (field.unwritten && !field.optional) return Base::Err(Invalid("says what it is unwritten and has to be written", Join(where, "unwritten")));
