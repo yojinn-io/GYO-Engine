@@ -137,7 +137,7 @@
       "fields": [
         {"name": "at", "type": "position", "label": {"ja": "位置", "en": "Position"}, "unit": "m"},
         {"name": "yaw", "type": "angle", "label": {"ja": "向き", "en": "Direction"}, "initial": 0.0},
-        {"name": "content", "type": "one_of", "label": {"ja": "中身", "en": "Contents"}, "fields": [], "cases": [{"by": "item", "label": {"ja": "アイテム", "en": "An item"}, "fields": [{"name": "item", "type": "reference", "label": {"ja": "アイテム", "en": "Item"}, "list": "items"}, {"name": "rounds", "type": "integer", "label": {"ja": "弾", "en": "Rounds"}, "when": "item.weapon.rules.magazine", "min": 0, "max": 4294967295, "initial": 0}, {"name": "count", "type": "integer", "label": {"ja": "個数", "en": "Count"}, "when": "item.stack", "min": 1, "max": 4294967295, "initial": 1}]}, {"by": "table", "label": {"ja": "ドロップ表", "en": "A loot table"}, "fields": [{"name": "table", "type": "reference", "label": {"ja": "ドロップ表", "en": "Loot table"}, "list": "loot_tables"}]}]},
+        {"name": "content", "type": "one_of", "label": {"ja": "中身", "en": "Contents"}, "fields": [], "cases": [{"by": "item", "label": {"ja": "アイテム", "en": "An item"}, "fields": [{"name": "item", "type": "reference", "label": {"ja": "アイテム", "en": "Item"}, "help": {"ja": "どのアイテムか", "en": "Which item"}, "list": "items"}, {"name": "rounds", "type": "integer", "label": {"ja": "弾", "en": "Rounds"}, "help": {"ja": "弾倉に入っている弾の数。0 なら空です", "en": "The rounds in its magazine. 0: it is empty"}, "when": "item.weapon.rules.magazine", "min": 0, "max": 4294967295, "initial": 0}, {"name": "count", "type": "integer", "label": {"ja": "個数", "en": "Count"}, "help": {"ja": "いくつか。アイテムの「重ねられる数」まで", "en": "How many, up to the item's Stack"}, "when": "item.stack", "min": 1, "max": 4294967295, "initial": 1}]}, {"by": "table", "label": {"ja": "ドロップ表", "en": "A loot table"}, "fields": [{"name": "table", "type": "reference", "label": {"ja": "ドロップ表", "en": "Loot table"}, "list": "loot_tables"}]}]},
         {"name": "respawn", "type": "group", "label": {"ja": "再出現", "en": "Respawn"}, "optional": true, "fields": [{"name": "seconds", "type": "number", "label": {"ja": "再出現までの時間", "en": "Delay"}, "unit": "s", "above": 0.0, "initial": 30.0}]}
       ]
     },
@@ -487,10 +487,10 @@
         "field": "weapon"
       },
       "fields": [
-        {"name": "rules", "type": "group", "label": {"ja": "性能", "en": "Rules"}, "fields": [{"name": "shot_damage", "type": "number", "label": {"ja": "ダメージ", "en": "Damage"}, "min": 0.0, "max": 4294967.295, "decimals": 3, "initial": 10.0}, {"name": "maximum_shot_damage", "type": "number", "label": {"ja": "最大ダメージ", "en": "Greatest damage"}, "min": 0.0, "max": 4294967.295, "decimals": 3, "initial": 20.0}, {"name": "shot_range", "type": "number", "label": {"ja": "射程", "en": "Range"}, "unit": "m", "above": 0.0, "initial": 100.0}, {"name": "noise_metres", "type": "number", "label": {"ja": "銃声が届く距離", "en": "How far a shot is heard"}, "help": {"ja": "0 なら誰にも聞こえません", "en": "0: nobody hears it"}, "unit": "m", "min": 0.0, "initial": 15.0}, {"name": "cooldown_seconds", "type": "number", "label": {"ja": "次に撃てるまで", "en": "Cooldown"}, "unit": "s", "above": 0.0, "initial": 0.5}, {"name": "hide_seconds", "type": "number", "label": {"ja": "しまう時間", "en": "Time to put away"}, "unit": "s", "above": 0.0, "initial": 0.4}, {"name": "draw_seconds", "type": "number", "label": {"ja": "取り出す時間", "en": "Time to take out"}, "unit": "s", "above": 0.0, "initial": 0.6}, {"name": "automatic", "type": "boolean", "label": {"ja": "連射", "en": "Automatic"}, "initial": false}, {"name": "magazine", "type": "group", "label": {"ja": "弾倉", "en": "Magazine"}, "optional": true, "fields": [{"name": "capacity", "type": "integer", "label": {"ja": "弾数", "en": "Capacity"}, "min": 1, "max": 4294967295, "initial": 10}, {"name": "reload_seconds", "type": "number", "label": {"ja": "リロードの時間", "en": "Reload time"}, "unit": "s", "above": 0.0, "initial": 1.5}, {"name": "caliber", "type": "text", "label": {"ja": "口径", "en": "Caliber"}, "min_bytes": 1, "max_bytes": 32, "initial": "nail"}]}]},
-        {"name": "third_person", "type": "group", "label": {"ja": "体での持ち方", "en": "How the body holds it"}, "optional": true, "fields": [{"name": "hold", "type": "text", "label": {"ja": "持ち方", "en": "Hold"}, "min_bytes": 1, "initial": "pistol"}, {"name": "rules", "type": "text", "label": {"ja": "専用のアニメーションルール", "en": "Animation rules of its own"}, "optional": true, "min_bytes": 1}, {"name": "shot_seconds", "type": "number", "label": {"ja": "撃つ動きの長さ", "en": "Length of the shot"}, "help": {"ja": "未入力なら、共通の長さを使います", "en": "If empty, the common length is used"}, "unit": "s", "optional": true, "above": 0.0}]},
-        {"name": "viewmodel", "type": "raw", "label": {"ja": "手元のモデル", "en": "First-person model"}},
-        {"name": "world", "type": "raw", "label": {"ja": "体が持つモデル", "en": "Third-person model"}, "optional": true}
+        {"name": "rules", "type": "group", "label": {"ja": "性能", "en": "Rules"}, "help": {"ja": "強さ、速さ、弾の数", "en": "How strong and how fast it is, and its rounds"}, "fields": [{"name": "shot_damage", "type": "number", "label": {"ja": "ダメージ", "en": "Damage"}, "help": {"ja": "1 発で減らす体力。当たった部位の倍率を掛けます", "en": "How much HP one shot takes, times the part it hits"}, "unit": "HP", "min": 0.0, "max": 4294967.295, "decimals": 3, "initial": 10.0}, {"name": "maximum_shot_damage", "type": "number", "label": {"ja": "最大ダメージ", "en": "Greatest damage"}, "help": {"ja": "部位の倍率を掛けたあと、1 発でこれより多くは減りません", "en": "One shot takes no more than this, once multiplied by the part it hits"}, "unit": "HP", "min": 0.0, "max": 4294967.295, "decimals": 3, "initial": 20.0}, {"name": "shot_range", "type": "number", "label": {"ja": "射程", "en": "Range"}, "help": {"ja": "弾が届く距離。これより遠くには当たりません", "en": "How far a shot reaches: nothing farther away is hit"}, "unit": "m", "above": 0.0, "initial": 100.0}, {"name": "noise_metres", "type": "number", "label": {"ja": "銃声が届く距離", "en": "How far a shot is heard"}, "help": {"ja": "0 なら誰にも聞こえません", "en": "0: nobody hears it"}, "unit": "m", "min": 0.0, "initial": 15.0}, {"name": "cooldown_seconds", "type": "number", "label": {"ja": "次に撃てるまで", "en": "Cooldown"}, "help": {"ja": "1 発撃ってから次の 1 発までの時間。短いほど速く撃てます", "en": "From one shot to the next: the shorter, the faster it fires"}, "unit": "s", "above": 0.0, "initial": 0.5}, {"name": "hide_seconds", "type": "number", "label": {"ja": "しまう時間", "en": "Time to put away"}, "help": {"ja": "ほかの武器に替えるとき、これをしまい終わるまで", "en": "As another weapon is taken, how long this one takes to be put away"}, "unit": "s", "above": 0.0, "initial": 0.4}, {"name": "draw_seconds", "type": "number", "label": {"ja": "取り出す時間", "en": "Time to take out"}, "help": {"ja": "手に取ってから、撃てるようになるまで", "en": "From when it is taken in hand until it can fire"}, "unit": "s", "above": 0.0, "initial": 0.6}, {"name": "automatic", "type": "boolean", "label": {"ja": "連射", "en": "Automatic"}, "help": {"ja": "入れると、押している間は撃ち続けます。切ると、1 回押すごとに 1 発です", "en": "On: it keeps firing while the button is held. Off: one shot each press"}, "initial": false}, {"name": "magazine", "type": "group", "label": {"ja": "弾倉", "en": "Magazine"}, "help": {"ja": "クリアすると、弾もリロードも要らない武器になります（素手など）", "en": "Cleared, it needs no ammunition and no reload, as bare hands"}, "optional": true, "fields": [{"name": "capacity", "type": "integer", "label": {"ja": "弾数", "en": "Capacity"}, "help": {"ja": "弾倉に入る弾の数。この数を撃つと、リロードが必要です", "en": "How many rounds it holds: after that many shots it is reloaded"}, "min": 1, "max": 4294967295, "initial": 10}, {"name": "reload_seconds", "type": "number", "label": {"ja": "リロードの時間", "en": "Reload time"}, "help": {"ja": "リロードを始めてから、また撃てるようになるまで", "en": "From the start of a reload until it can fire again"}, "unit": "s", "above": 0.0, "initial": 1.5}, {"name": "caliber", "type": "text", "label": {"ja": "口径", "en": "Caliber"}, "help": {"ja": "使う弾の種類。アイテムの「弾薬」の「口径」と同じ文字にすると、その弾薬でリロードできます。例：nail、rifle", "en": "What ammunition it takes: the same letters as the caliber of the ammunition item. For example nail, rifle"}, "min_bytes": 1, "max_bytes": 32, "initial": "nail"}]}]},
+        {"name": "third_person", "type": "group", "label": {"ja": "体での持ち方", "en": "How the body holds it"}, "help": {"ja": "ほかの人から見た、この武器の持ち方と動き", "en": "How others see it held and fired"}, "optional": true, "fields": [{"name": "hold", "type": "text", "label": {"ja": "持ち方", "en": "Hold"}, "help": {"ja": "ほかの人から見た構え方。pistol（片手の銃）、rifle（両手の銃）、unarmed（素手）、none（何も持たない）のどれか", "en": "How others see it held. One of pistol (one hand), rifle (both hands), unarmed (bare hands), none (nothing)"}, "min_bytes": 1, "initial": "pistol"}, {"name": "rules", "type": "text", "label": {"ja": "専用のアニメーションルール", "en": "Animation rules of its own"}, "help": {"ja": "この武器だけの動きを付けるときの、動きの設定の素材 ID。ふつうは空のままにします", "en": "The asset id of its own animation rules, for a weapon that moves unlike the others. Usually left empty"}, "optional": true, "min_bytes": 1}, {"name": "shot_seconds", "type": "number", "label": {"ja": "撃つ動きの長さ", "en": "Length of the shot"}, "help": {"ja": "未入力なら、共通の長さを使います", "en": "If empty, the common length is used"}, "unit": "s", "optional": true, "above": 0.0}]},
+        {"name": "viewmodel", "type": "raw", "label": {"ja": "手元のモデル", "en": "First-person model"}, "help": {"ja": "持っている本人に見えるモデル。まだここでは変えられません", "en": "The model whoever holds it sees. Not changed here yet"}},
+        {"name": "world", "type": "raw", "label": {"ja": "体が持つモデル", "en": "Third-person model"}, "help": {"ja": "ほかの人に見えるモデル。まだここでは変えられません", "en": "The model the others see. Not changed here yet"}, "optional": true}
       ]
     },
     {
@@ -512,10 +512,10 @@
       },
       "fields": [
         {"name": "id", "type": "id", "label": {"ja": "ID", "en": "Id"}, "max_bytes": 64},
-        {"name": "name", "type": "line", "label": {"ja": "名前", "en": "Name"}, "line": "effect.{id}.name", "max_bytes": 128, "line_max_bytes": 96},
-        {"name": "good", "type": "boolean", "label": {"ja": "良い効果", "en": "Good for who has it"}, "initial": false},
-        {"name": "every", "type": "group", "label": {"ja": "くり返し", "en": "Time and again"}, "optional": true, "fields": [{"name": "seconds", "type": "number", "label": {"ja": "間隔", "en": "Interval"}, "unit": "s", "max": 86400.0, "above": 0.0, "initial": 2.0}, {"name": "hp", "type": "integer", "label": {"ja": "体力の増減", "en": "HP"}, "min": -1000000, "max": 1000000, "nonzero": true, "initial": -1}, {"name": "stops_at", "type": "integer", "label": {"ja": "ここで止まる", "en": "Stops at"}, "optional": true, "min": 0, "max": 1000000, "initial": 1}]},
-        {"name": "changes", "type": "group", "label": {"ja": "数値の変化", "en": "Changes"}, "optional": true, "fields": [{"name": "movement_speed", "type": "integer", "label": {"ja": "歩く速さ（千分率）", "en": "Walking speed (thousandths)"}, "min": -10000, "max": 10000, "initial": 200}]}
+        {"name": "name", "type": "line", "label": {"ja": "名前", "en": "Name"}, "help": {"ja": "効果の名前。遊ぶ人に見せる言葉で書きます", "en": "The name of the effect, in words for players"}, "line": "effect.{id}.name", "max_bytes": 128, "line_max_bytes": 96},
+        {"name": "good", "type": "boolean", "label": {"ja": "良い効果", "en": "Good for who has it"}, "help": {"ja": "付いた人に良い効果なら入れ、悪い効果なら切ります", "en": "On when it is good for whoever has it, off when it is bad"}, "initial": false},
+        {"name": "every", "type": "group", "label": {"ja": "くり返し", "en": "Time and again"}, "help": {"ja": "付いている間、決まった時間ごとに体力を変えます", "en": "Changes the HP time and again while it lasts"}, "optional": true, "fields": [{"name": "seconds", "type": "number", "label": {"ja": "間隔", "en": "Interval"}, "help": {"ja": "この時間ごとに 1 回、体力が変わります", "en": "The HP changes once each time this has gone by"}, "unit": "s", "max": 86400.0, "above": 0.0, "initial": 2.0}, {"name": "hp", "type": "integer", "label": {"ja": "体力の増減", "en": "HP"}, "help": {"ja": "1 回で変わる体力。プラスで回復、マイナスで減ります", "en": "How much HP changes each time: above 0 it heals, below 0 it takes"}, "min": -1000000, "max": 1000000, "nonzero": true, "initial": -1}, {"name": "stops_at", "type": "integer", "label": {"ja": "ここで止まる", "en": "Stops at"}, "help": {"ja": "体力を減らすとき、残りがこの数になったら、それより減らしません。未入力なら、倒れるまで減ります", "en": "For an effect that takes HP: it stops once this much is left. If empty, it goes on until they die"}, "optional": true, "min": 0, "max": 1000000, "initial": 1}]},
+        {"name": "changes", "type": "group", "label": {"ja": "数値の変化", "en": "Changes"}, "help": {"ja": "付いている間だけ変わる数値", "en": "What is different while it lasts"}, "optional": true, "fields": [{"name": "movement_speed", "type": "integer", "label": {"ja": "歩く速さ（千分率）", "en": "Walking speed (thousandths)"}, "help": {"ja": "ふだんの速さからの増減。200 で 2 割速く、-300 で 3 割遅くなります。-1000 で動けません", "en": "Added to the usual speed: 200 is a fifth faster, -300 three tenths slower, -1000 stands still"}, "min": -10000, "max": 10000, "initial": 200}]}
       ]
     },
     {
@@ -537,17 +537,17 @@
       },
       "fields": [
         {"name": "id", "type": "id", "label": {"ja": "ID", "en": "Id"}, "max_bytes": 64},
-        {"name": "name", "type": "line", "label": {"ja": "名前", "en": "Name"}, "line": "item.{id}.name", "max_bytes": 128, "line_max_bytes": 96},
-        {"name": "counter", "type": "line", "label": {"ja": "数え方", "en": "Counted in"}, "line": "item.{id}.counter", "max_bytes": 32, "line_max_bytes": 96},
-        {"name": "description", "type": "line", "label": {"ja": "説明", "en": "Description"}, "optional": true, "line": "item.{id}.description", "max_bytes": 1024, "line_max_bytes": 96},
-        {"name": "slots", "type": "list", "label": {"ja": "入る場所", "en": "Slots it goes in"}, "min": 1, "of": {"type": "text", "label": {"ja": "場所の種類", "en": "Kind of slot"}, "min_bytes": 1, "max_bytes": 32, "initial": "pocket"}},
-        {"name": "weapon", "type": "reference", "label": {"ja": "武器", "en": "Weapon"}, "optional": true, "list": "weapons", "written": "file"},
-        {"name": "stack", "type": "integer", "label": {"ja": "重ねられる数", "en": "Stack"}, "optional": true, "min": 1, "max": 4294967295, "initial": 1},
-        {"name": "ammo", "type": "group", "label": {"ja": "弾薬", "en": "Ammunition"}, "optional": true, "when": "stack", "fields": [{"name": "caliber", "type": "text", "label": {"ja": "口径", "en": "Caliber"}, "min_bytes": 1, "max_bytes": 32, "initial": "nail"}]},
-        {"name": "container", "type": "list", "label": {"ja": "中の枠", "en": "Slots inside"}, "optional": true, "min": 1, "unique": "name", "of": {"type": "group", "label": {"ja": "枠", "en": "Slot"}, "fields": [{"name": "name", "type": "id", "label": {"ja": "名前", "en": "Name"}, "max_bytes": 32, "initial": "slot_1"}, {"name": "kind", "type": "text", "label": {"ja": "種類", "en": "Kind"}, "min_bytes": 1, "max_bytes": 32, "initial": "pack"}]}},
-        {"name": "use", "type": "group", "label": {"ja": "使う", "en": "Use"}, "optional": true, "when": "stack", "fields": [{"name": "take", "type": "group", "label": {"ja": "飲む・巻く", "en": "Take"}, "fields": [{"name": "seconds", "type": "number", "label": {"ja": "使う時間", "en": "Takes"}, "unit": "s", "max": 86400.0, "above": 0.0, "initial": 3.0}, {"name": "walk", "type": "integer", "label": {"ja": "使う間の歩く速さ（千分率）", "en": "Walking speed meanwhile (thousandths)"}, "min": 0, "max": 1000, "initial": 500}, {"name": "hp", "type": "integer", "label": {"ja": "戻る体力", "en": "HP back"}, "optional": true, "min": 1, "max": 1000000, "initial": 20}, {"name": "gives", "type": "list", "label": {"ja": "与える効果", "en": "Gives"}, "optional": true, "min": 1, "of": {"type": "group", "label": {"ja": "効果", "en": "Effect"}, "fields": [{"name": "effect", "type": "reference", "label": {"ja": "効果", "en": "Effect"}, "list": "effects"}, {"name": "seconds", "type": "number", "label": {"ja": "続く時間", "en": "Lasts"}, "help": {"ja": "なければ、治すまで続く", "en": "Without it, until it is cured"}, "unit": "s", "optional": true, "max": 86400.0, "above": 0.0, "initial": 30.0}]}}, {"name": "cures", "type": "list", "label": {"ja": "治す効果", "en": "Cures"}, "optional": true, "min": 1, "of": {"type": "reference", "label": {"ja": "効果", "en": "Effect"}, "list": "effects"}}]}]},
-        {"name": "ground", "type": "group", "label": {"ja": "地面での形", "en": "On the ground"}, "fields": [{"name": "size", "type": "size", "label": {"ja": "大きさ", "en": "Size"}, "unit": "m", "initial": [0.2, 0.12, 0.15]}]},
-        {"name": "look", "type": "group", "label": {"ja": "見た目", "en": "Look"}, "optional": true, "fields": [{"name": "color", "type": "color", "label": {"ja": "色", "en": "Color"}, "optional": true, "initial": [0.5, 0.5, 0.5]}, {"name": "icon", "type": "text", "label": {"ja": "アイコン", "en": "Icon"}, "optional": true, "min_bytes": 1}]}
+        {"name": "name", "type": "line", "label": {"ja": "名前", "en": "Name"}, "help": {"ja": "画面に出る名前", "en": "The name players see"}, "line": "item.{id}.name", "max_bytes": 128, "line_max_bytes": 96},
+        {"name": "counter", "type": "line", "label": {"ja": "数え方", "en": "Counted in"}, "help": {"ja": "いくつあるかを画面で言うときに、数の後ろに付く言葉。例：冊、本、発", "en": "The word after the number when the game says how many there are. For example 冊, 本, 発"}, "line": "item.{id}.counter", "max_bytes": 32, "line_max_bytes": 96},
+        {"name": "description", "type": "line", "label": {"ja": "説明", "en": "Description"}, "help": {"ja": "持ち物の画面で、名前の下に出る文", "en": "The words under its name on the inventory page"}, "optional": true, "line": "item.{id}.description", "max_bytes": 1024, "line_max_bytes": 96},
+        {"name": "slots", "type": "list", "label": {"ja": "入る場所", "en": "Slots it goes in"}, "help": {"ja": "入れられる場所の種類。例：weapon＝武器の枠、pocket＝ポケット、backpack＝背中、pack＝バッグの中", "en": "The kinds of slot it goes in. For example weapon (a weapon's), pocket, backpack (on the back), pack (inside a bag)"}, "min": 1, "of": {"type": "text", "label": {"ja": "場所の種類", "en": "Kind of slot"}, "min_bytes": 1, "max_bytes": 32, "initial": "pocket"}},
+        {"name": "weapon", "type": "reference", "label": {"ja": "武器", "en": "Weapon"}, "help": {"ja": "これを手に持つと、この武器になります。武器でないなら空のままにします", "en": "The weapon it is when held. Leave it empty if it is not a weapon"}, "optional": true, "list": "weapons", "written": "file"},
+        {"name": "stack", "type": "integer", "label": {"ja": "重ねられる数", "en": "Stack"}, "help": {"ja": "1 つの枠に入る数。未入力なら重ねられません。弾薬と「使う」アイテムには必要です", "en": "How many go in one slot. If empty, only one. Ammunition and what is used need it"}, "optional": true, "min": 1, "max": 4294967295, "initial": 1},
+        {"name": "ammo", "type": "group", "label": {"ja": "弾薬", "en": "Ammunition"}, "help": {"ja": "リロードで使う弾にします", "en": "Makes it what a reload uses"}, "optional": true, "when": "stack", "fields": [{"name": "caliber", "type": "text", "label": {"ja": "口径", "en": "Caliber"}, "help": {"ja": "弾の種類。武器の「弾倉」の「口径」と同じ文字にすると、その武器のリロードで使われます。例：nail、rifle", "en": "Which rounds these are: a weapon whose magazine has the same caliber reloads with them. For example nail, rifle"}, "min_bytes": 1, "max_bytes": 32, "initial": "nail"}]},
+        {"name": "container", "type": "list", "label": {"ja": "中の枠", "en": "Slots inside"}, "help": {"ja": "この中に物を入れられる枠。バッグなど", "en": "The slots inside it, as a bag has"}, "optional": true, "min": 1, "unique": "name", "of": {"type": "group", "label": {"ja": "枠", "en": "Slot"}, "fields": [{"name": "name", "type": "id", "label": {"ja": "名前", "en": "Name"}, "help": {"ja": "この中で重ならない名前。使えるのは a～z、0～9、_ だけです", "en": "A name no other slot in here has: only a to z, 0 to 9 and _"}, "max_bytes": 32, "initial": "slot_1"}, {"name": "kind", "type": "text", "label": {"ja": "種類", "en": "Kind"}, "help": {"ja": "入れられる物の種類。「入る場所」に同じ文字があるアイテムが入ります。バッグの中なら pack", "en": "What goes in: the items whose slots have the same letters. Inside a bag it is pack"}, "min_bytes": 1, "max_bytes": 32, "initial": "pack"}]}},
+        {"name": "use", "type": "group", "label": {"ja": "使う", "en": "Use"}, "help": {"ja": "使えるアイテムにします。薬や包帯など", "en": "Makes it something to use, as medicine or a bandage"}, "optional": true, "when": "stack", "fields": [{"name": "take", "type": "group", "label": {"ja": "飲む・巻く", "en": "Take"}, "help": {"ja": "使うのに時間がかかり、使い終わると 1 個減ります", "en": "Its use takes a while, and one of them is gone after it"}, "fields": [{"name": "seconds", "type": "number", "label": {"ja": "使う時間", "en": "Takes"}, "help": {"ja": "使い始めてから効くまで", "en": "From when its use begins until it works"}, "unit": "s", "max": 86400.0, "above": 0.0, "initial": 3.0}, {"name": "walk", "type": "integer", "label": {"ja": "使う間の歩く速さ（千分率）", "en": "Walking speed meanwhile (thousandths)"}, "help": {"ja": "使っている間に歩ける速さ。1000 でふだんどおり、500 で半分、0 で動けません", "en": "How fast one walks while using it: 1000 as usual, 500 half as fast, 0 not at all"}, "min": 0, "max": 1000, "initial": 500}, {"name": "hp", "type": "integer", "label": {"ja": "戻る体力", "en": "HP back"}, "help": {"ja": "使い終わったときに回復する体力。いちばん多くても、最大体力まで", "en": "The HP that is back once it is used, up to the most there can be"}, "optional": true, "min": 1, "max": 1000000, "initial": 20}, {"name": "gives", "type": "list", "label": {"ja": "与える効果", "en": "Gives"}, "help": {"ja": "使った人や、当てた相手に付く効果。未入力なら、何も付きません", "en": "What is put on whoever uses it or is hit by it. If empty, nothing"}, "optional": true, "min": 1, "of": {"type": "group", "label": {"ja": "効果", "en": "Effect"}, "fields": [{"name": "effect", "type": "reference", "label": {"ja": "効果", "en": "Effect"}, "help": {"ja": "効果の一覧から選びます", "en": "One of the effects there are"}, "list": "effects"}, {"name": "seconds", "type": "number", "label": {"ja": "続く時間", "en": "Lasts"}, "help": {"ja": "なければ、治すまで続く", "en": "Without it, until it is cured"}, "unit": "s", "optional": true, "max": 86400.0, "above": 0.0, "initial": 30.0}]}}, {"name": "cures", "type": "list", "label": {"ja": "治す効果", "en": "Cures"}, "help": {"ja": "使い終わったときに消える効果", "en": "The effects that are gone once it is used"}, "optional": true, "min": 1, "of": {"type": "reference", "label": {"ja": "効果", "en": "Effect"}, "list": "effects"}}]}]},
+        {"name": "ground", "type": "group", "label": {"ja": "地面での形", "en": "On the ground"}, "help": {"ja": "地面に落ちているときの箱の大きさ", "en": "The box it is as it lies on the ground"}, "fields": [{"name": "size", "type": "size", "label": {"ja": "大きさ", "en": "Size"}, "help": {"ja": "箱の幅、高さ、奥行き。拾うときは、この箱を狙います", "en": "How wide, high and deep the box is, which is what one aims at to pick it up"}, "unit": "m", "initial": [0.2, 0.12, 0.15]}]},
+        {"name": "look", "type": "group", "label": {"ja": "見た目", "en": "Look"}, "help": {"ja": "色と、アイコン", "en": "Its color and its icon"}, "optional": true, "fields": [{"name": "color", "type": "color", "label": {"ja": "色", "en": "Color"}, "help": {"ja": "地面に落ちているときの色。未入力なら灰色です", "en": "Its color as it lies on the ground. If empty, gray"}, "optional": true, "initial": [0.5, 0.5, 0.5]}, {"name": "icon", "type": "text", "label": {"ja": "アイコン", "en": "Icon"}, "help": {"ja": "アイコンにする画像の素材 ID。画像がなければ、空のままにします", "en": "The asset id of the picture that is its icon. Leave it empty if there is none"}, "optional": true, "min_bytes": 1}]}
       ]
     },
     {
@@ -569,7 +569,7 @@
       "order": "referenced_first",
       "fields": [
         {"name": "id", "type": "id", "label": {"ja": "ID", "en": "Id"}, "max_bytes": 64},
-        {"name": "pools", "type": "list", "label": {"ja": "くじ", "en": "Pools"}, "min": 1, "of": {"type": "group", "label": {"ja": "くじ", "en": "Pool"}, "fields": [{"name": "rolls", "type": "span", "label": {"ja": "引く回数", "en": "Rolls"}, "min": 0, "max": 64, "initial": [1, 1]}, {"name": "entries", "type": "list", "label": {"ja": "出るもの", "en": "Entries"}, "min": 1, "chances": "weight", "of": {"type": "one_of", "label": {"ja": "出るもの", "en": "Entry"}, "fields": [{"name": "weight", "type": "integer", "label": {"ja": "重み", "en": "Weight"}, "min": 1, "max": 1000000, "initial": 1}], "cases": [{"by": "item", "label": {"ja": "アイテム", "en": "An item"}, "fields": [{"name": "item", "type": "reference", "label": {"ja": "アイテム", "en": "Item"}, "list": "items"}, {"name": "rounds", "type": "span", "label": {"ja": "弾", "en": "Rounds"}, "when": "item.weapon.rules.magazine", "min": 0, "max": 4294967295, "initial": [0, 0]}, {"name": "count", "type": "span", "label": {"ja": "個数", "en": "Count"}, "when": "item.stack", "min": 1, "max": 4294967295, "initial": [1, 1]}]}, {"by": "table", "label": {"ja": "別のドロップ表", "en": "Another table"}, "fields": [{"name": "table", "type": "reference", "label": {"ja": "ドロップ表", "en": "Loot table"}, "list": "loot_tables"}]}, {"by": "nothing", "label": {"ja": "何も出ない", "en": "Nothing"}, "fields": [{"name": "nothing", "type": "mark", "label": {"ja": "何も出ない", "en": "Nothing"}}]}]}}]}}
+        {"name": "pools", "type": "list", "label": {"ja": "くじ", "en": "Pools"}, "help": {"ja": "上から順に、全部のくじを引きます", "en": "Every pool is rolled, one after the other"}, "min": 1, "of": {"type": "group", "label": {"ja": "くじ", "en": "Pool"}, "fields": [{"name": "rolls", "type": "span", "label": {"ja": "引く回数", "en": "Rolls"}, "help": {"ja": "「出るもの」からこの回数だけ選びます。2 つの数が違えば、その間のどれかの回数です", "en": "How many times one of the entries is picked: with two numbers, any from the one to the other"}, "min": 0, "max": 64, "initial": [1, 1]}, {"name": "entries", "type": "list", "label": {"ja": "出るもの", "en": "Entries"}, "help": {"ja": "1 回引くごとに、この中のどれか 1 つが出ます", "en": "Each roll gives one of these"}, "min": 1, "chances": "weight", "of": {"type": "one_of", "label": {"ja": "出るもの", "en": "Entry"}, "fields": [{"name": "weight", "type": "integer", "label": {"ja": "重み", "en": "Weight"}, "help": {"ja": "出やすさ。2 なら、1 のものの 2 倍出やすくなります", "en": "How likely it is: one with 2 comes twice as often as one with 1"}, "min": 1, "max": 1000000, "initial": 1}], "cases": [{"by": "item", "label": {"ja": "アイテム", "en": "An item"}, "fields": [{"name": "item", "type": "reference", "label": {"ja": "アイテム", "en": "Item"}, "help": {"ja": "どのアイテムか", "en": "Which item"}, "list": "items"}, {"name": "rounds", "type": "span", "label": {"ja": "弾", "en": "Rounds"}, "help": {"ja": "弾倉に入っている弾の数。2 つの数が違えば、その間のどれかになります", "en": "The rounds in its magazine: with two numbers, any from the one to the other"}, "when": "item.weapon.rules.magazine", "min": 0, "max": 4294967295, "initial": [0, 0]}, {"name": "count", "type": "span", "label": {"ja": "個数", "en": "Count"}, "help": {"ja": "一度に出る数。2 つの数が違えば、その間のどれかになります。アイテムの「重ねられる数」まで", "en": "How many come out at once: with two numbers, any from the one to the other. At most the item's Stack"}, "when": "item.stack", "min": 1, "max": 4294967295, "initial": [1, 1]}]}, {"by": "table", "label": {"ja": "別のドロップ表", "en": "Another table"}, "fields": [{"name": "table", "type": "reference", "label": {"ja": "ドロップ表", "en": "Loot table"}, "help": {"ja": "代わりに引く表。この表自身や、この表に戻ってくる表は使えません", "en": "The table that is rolled instead: not this one, nor one that leads back to it"}, "list": "loot_tables"}]}, {"by": "nothing", "label": {"ja": "何も出ない", "en": "Nothing"}, "fields": [{"name": "nothing", "type": "mark", "label": {"ja": "何も出ない", "en": "Nothing"}, "help": {"ja": "はずれ。何も出ません", "en": "Nothing comes out"}}]}]}}]}}
       ]
     },
     {
@@ -591,10 +591,10 @@
       },
       "fields": [
         {"name": "id", "type": "id", "label": {"ja": "ID", "en": "Id"}, "max_bytes": 64},
-        {"name": "name", "type": "text", "label": {"ja": "名前", "en": "Name"}, "min_bytes": 1},
-        {"name": "greeting", "type": "line", "label": {"ja": "あいさつ", "en": "Greeting"}, "line": "{id}.greeting"},
-        {"name": "no_room", "type": "line", "label": {"ja": "持ちきれないとき", "en": "When it does not fit"}, "line": "{id}.no_room"},
-        {"name": "offers", "type": "list", "label": {"ja": "品物", "en": "Offers"}, "min": 1, "unique": "id", "of": {"type": "group", "label": {"ja": "品物", "en": "Offer"}, "fields": [{"name": "id", "type": "id", "label": {"ja": "ID", "en": "Id"}, "max_bytes": 64, "initial": "offer_1"}, {"name": "name", "type": "text", "label": {"ja": "名前", "en": "Name"}, "min_bytes": 1, "initial": "新しい品物"}, {"name": "items", "type": "list", "label": {"ja": "中身", "en": "Items"}, "min": 1, "of": {"type": "group", "label": {"ja": "アイテム", "en": "Item"}, "fields": [{"name": "item", "type": "reference", "label": {"ja": "アイテム", "en": "Item"}, "list": "items"}, {"name": "rounds", "type": "integer", "label": {"ja": "弾", "en": "Rounds"}, "when": "item.weapon.rules.magazine", "min": 0, "max": 4294967295, "initial": 0}, {"name": "count", "type": "integer", "label": {"ja": "個数", "en": "Count"}, "when": "item.stack", "min": 1, "max": 4294967295, "initial": 1}]}}]}}
+        {"name": "name", "type": "text", "label": {"ja": "名前", "en": "Name"}, "help": {"ja": "話しかけたときに出る名前", "en": "The name shown as someone talks to them"}, "min_bytes": 1},
+        {"name": "greeting", "type": "line", "label": {"ja": "あいさつ", "en": "Greeting"}, "help": {"ja": "話しかけたとき、最初に出る言葉", "en": "What they say first"}, "line": "{id}.greeting"},
+        {"name": "no_room", "type": "line", "label": {"ja": "持ちきれないとき", "en": "When it does not fit"}, "help": {"ja": "品物が持ち物に入りきらないときの言葉", "en": "What they say when what was chosen does not fit"}, "line": "{id}.no_room"},
+        {"name": "offers", "type": "list", "label": {"ja": "品物", "en": "Offers"}, "help": {"ja": "この商人から受け取れる品物。上から順に並びます", "en": "What can be had from them, listed in this order"}, "min": 1, "unique": "id", "of": {"type": "group", "label": {"ja": "品物", "en": "Offer"}, "fields": [{"name": "id", "type": "id", "label": {"ja": "ID", "en": "Id"}, "max_bytes": 64, "initial": "offer_1"}, {"name": "name", "type": "text", "label": {"ja": "名前", "en": "Name"}, "help": {"ja": "選ぶ画面に出る名前", "en": "Its name where one is chosen"}, "min_bytes": 1, "initial": "新しい品物"}, {"name": "items", "type": "list", "label": {"ja": "中身", "en": "Items"}, "help": {"ja": "選ぶと、全部いっしょに受け取ります", "en": "Whoever chooses it is given all of these"}, "min": 1, "of": {"type": "group", "label": {"ja": "アイテム", "en": "Item"}, "fields": [{"name": "item", "type": "reference", "label": {"ja": "アイテム", "en": "Item"}, "help": {"ja": "どのアイテムか", "en": "Which item"}, "list": "items"}, {"name": "rounds", "type": "integer", "label": {"ja": "弾", "en": "Rounds"}, "help": {"ja": "弾倉に入っている弾の数。0 なら空です", "en": "The rounds in its magazine. 0: it is empty"}, "when": "item.weapon.rules.magazine", "min": 0, "max": 4294967295, "initial": 0}, {"name": "count", "type": "integer", "label": {"ja": "個数", "en": "Count"}, "help": {"ja": "いくつか。アイテムの「重ねられる数」まで", "en": "How many, up to the item's Stack"}, "when": "item.stack", "min": 1, "max": 4294967295, "initial": 1}]}}]}}
       ]
     },
     {
@@ -616,11 +616,11 @@
       },
       "fields": [
         {"name": "id", "type": "id", "label": {"ja": "ID", "en": "Id"}, "max_bytes": 64},
-        {"name": "name", "type": "line", "label": {"ja": "名前", "en": "Name"}, "line": "quest.{id}.name"},
-        {"name": "text", "type": "line", "label": {"ja": "説明", "en": "Description"}, "line": "quest.{id}.text"},
-        {"name": "after", "type": "list", "label": {"ja": "先に終える依頼", "en": "Quests to finish first"}, "of": {"type": "reference", "label": {"ja": "依頼", "en": "Quest"}, "list": "quests"}},
-        {"name": "objectives", "type": "list", "label": {"ja": "必要な物", "en": "What it asks for"}, "min": 1, "unique": "id", "of": {"type": "group", "label": {"ja": "必要な物", "en": "Objective"}, "fields": [{"name": "id", "type": "id", "label": {"ja": "ID", "en": "Id"}, "max_bytes": 64, "initial": "objective_1"}, {"name": "deliver", "type": "group", "label": {"ja": "渡す", "en": "Hand over"}, "fields": [{"name": "item", "type": "reference", "label": {"ja": "アイテム", "en": "Item"}, "list": "items"}, {"name": "count", "type": "integer", "label": {"ja": "個数", "en": "Count"}, "min": 1, "max": 4294967295, "initial": 1}]}]}},
-        {"name": "reward", "type": "group", "label": {"ja": "報酬", "en": "Reward"}, "fields": [{"name": "items", "type": "list", "label": {"ja": "アイテム", "en": "Items"}, "min": 1, "of": {"type": "group", "label": {"ja": "アイテム", "en": "Item"}, "fields": [{"name": "item", "type": "reference", "label": {"ja": "アイテム", "en": "Item"}, "list": "items"}, {"name": "rounds", "type": "integer", "label": {"ja": "弾", "en": "Rounds"}, "when": "item.weapon.rules.magazine", "min": 0, "max": 4294967295, "initial": 0}, {"name": "count", "type": "integer", "label": {"ja": "個数", "en": "Count"}, "when": "item.stack", "min": 1, "max": 4294967295, "initial": 1}]}}]}
+        {"name": "name", "type": "line", "label": {"ja": "名前", "en": "Name"}, "help": {"ja": "依頼の名前。遊ぶ人に見せる言葉で書きます", "en": "The name of the quest, in words for players"}, "line": "quest.{id}.name"},
+        {"name": "text", "type": "line", "label": {"ja": "説明", "en": "Description"}, "help": {"ja": "何をする依頼かを、遊ぶ人に伝える文", "en": "What players are told the quest is about"}, "line": "quest.{id}.text"},
+        {"name": "after", "type": "list", "label": {"ja": "先に終える依頼", "en": "Quests to finish first"}, "help": {"ja": "これを全部終えると、この依頼を受けられます。空なら、はじめから受けられます", "en": "It can be accepted once all of these are finished. Empty: from the start"}, "of": {"type": "reference", "label": {"ja": "依頼", "en": "Quest"}, "list": "quests"}},
+        {"name": "objectives", "type": "list", "label": {"ja": "必要な物", "en": "What it asks for"}, "help": {"ja": "全部そろえて渡すと、依頼が終わります", "en": "Handing all of these over finishes it"}, "min": 1, "unique": "id", "of": {"type": "group", "label": {"ja": "必要な物", "en": "Objective"}, "fields": [{"name": "id", "type": "id", "label": {"ja": "ID", "en": "Id"}, "max_bytes": 64, "initial": "objective_1"}, {"name": "deliver", "type": "group", "label": {"ja": "渡す", "en": "Hand over"}, "help": {"ja": "集めて渡す物と、その数", "en": "What to bring, and how many"}, "fields": [{"name": "item", "type": "reference", "label": {"ja": "アイテム", "en": "Item"}, "help": {"ja": "渡すアイテム。同じアイテムは、一つの依頼に一度だけ書けます", "en": "The item to bring. A quest asks for one item only once"}, "list": "items"}, {"name": "count", "type": "integer", "label": {"ja": "個数", "en": "Count"}, "help": {"ja": "全部でいくつ渡すか", "en": "How many in all"}, "min": 1, "max": 4294967295, "initial": 1}]}]}},
+        {"name": "reward", "type": "group", "label": {"ja": "報酬", "en": "Reward"}, "help": {"ja": "依頼を終えると受け取る物", "en": "What is given for it"}, "fields": [{"name": "items", "type": "list", "label": {"ja": "アイテム", "en": "Items"}, "help": {"ja": "全部いっしょに、倉庫に入ります", "en": "All of these go to the stash"}, "min": 1, "of": {"type": "group", "label": {"ja": "アイテム", "en": "Item"}, "fields": [{"name": "item", "type": "reference", "label": {"ja": "アイテム", "en": "Item"}, "help": {"ja": "どのアイテムか", "en": "Which item"}, "list": "items"}, {"name": "rounds", "type": "integer", "label": {"ja": "弾", "en": "Rounds"}, "help": {"ja": "弾倉に入っている弾の数。0 なら空です", "en": "The rounds in its magazine. 0: it is empty"}, "when": "item.weapon.rules.magazine", "min": 0, "max": 4294967295, "initial": 0}, {"name": "count", "type": "integer", "label": {"ja": "個数", "en": "Count"}, "help": {"ja": "いくつか。アイテムの「重ねられる数」まで", "en": "How many, up to the item's Stack"}, "when": "item.stack", "min": 1, "max": 4294967295, "initial": 1}]}}]}
       ]
     },
     {
@@ -666,7 +666,7 @@
         {"name": "id", "type": "id", "label": {"ja": "ID", "en": "Id"}, "max_bytes": 64},
         {"name": "character", "type": "raw", "label": {"ja": "キャラクター", "en": "Character"}, "help": {"ja": "まだここでは変えられません。同じキャラクターのモンスターからコピーしてください", "en": "Not changed here yet: copy a monster of the character you want"}},
         {"name": "brain", "type": "reference", "label": {"ja": "行動", "en": "Behaviour"}, "help": {"ja": "未入力なら、立っているだけで何もしません", "en": "If empty, it stands there and does nothing"}, "optional": true, "list": "brains"},
-        {"name": "loot", "type": "group", "label": {"ja": "落とす物", "en": "Leaves"}, "help": {"ja": "未入力なら、何も残しません", "en": "If empty, it leaves nothing"}, "optional": true, "fields": [{"name": "table", "type": "reference", "label": {"ja": "ドロップ表", "en": "Loot table"}, "list": "loot_tables"}, {"name": "to", "type": "choice", "label": {"ja": "落とす場所", "en": "Where"}, "help": {"ja": "未入力なら、死体に残します", "en": "If empty, in its corpse"}, "optional": true, "choices": [{"value": "corpse", "label": {"ja": "死体", "en": "Its corpse"}}, {"value": "ground", "label": {"ja": "足もとの地面", "en": "The ground"}}], "initial": "corpse"}, {"name": "seconds", "type": "number", "label": {"ja": "消えるまでの時間", "en": "Goes after"}, "help": {"ja": "未入力なら、対戦が終わるまで残ります。再出現するモンスターには必要です", "en": "If empty, it stays until the match ends. A monster that comes again needs it"}, "unit": "s", "optional": true, "above": 0.0, "initial": 60.0}]}
+        {"name": "loot", "type": "group", "label": {"ja": "落とす物", "en": "Leaves"}, "help": {"ja": "未入力なら、何も残しません", "en": "If empty, it leaves nothing"}, "optional": true, "fields": [{"name": "table", "type": "reference", "label": {"ja": "ドロップ表", "en": "Loot table"}, "help": {"ja": "倒したとき、この表を引いて、出る物を決めます", "en": "Rolled as it dies, for what it leaves"}, "list": "loot_tables"}, {"name": "to", "type": "choice", "label": {"ja": "落とす場所", "en": "Where"}, "help": {"ja": "未入力なら、死体に残します", "en": "If empty, in its corpse"}, "optional": true, "choices": [{"value": "corpse", "label": {"ja": "死体", "en": "Its corpse"}}, {"value": "ground", "label": {"ja": "足もとの地面", "en": "The ground"}}], "initial": "corpse"}, {"name": "seconds", "type": "number", "label": {"ja": "消えるまでの時間", "en": "Goes after"}, "help": {"ja": "未入力なら、対戦が終わるまで残ります。再出現するモンスターには必要です", "en": "If empty, it stays until the match ends. A monster that comes again needs it"}, "unit": "s", "optional": true, "above": 0.0, "initial": 60.0}]}
       ]
     },
     {
@@ -703,6 +703,93 @@
       ]
     }
   ],
+  "assets": {
+    "kinds": [
+      {
+        "name": "player_model",
+        "label": {"ja": "プレイヤーのモデル", "en": "Player model"},
+        "holds": "model",
+        "path": "characters/player/models/{file}",
+        "id": "object_fps_pvp.model.character.{name}",
+        "new": false,
+        "pictures": {"path": "characters/player/textures/{file}", "id": "object_fps_pvp.texture.player.{name}"}
+      },
+      {
+        "name": "arms_model",
+        "label": {"ja": "腕のモデル", "en": "Arms model"},
+        "holds": "model",
+        "path": "characters/player/arms/models/{file}",
+        "id": "object_fps_pvp.model.player.{name}",
+        "new": false,
+        "pictures": {"path": "characters/player/arms/textures/{file}", "id": "object_fps_pvp.texture.player.arms.{name}"}
+      },
+      {
+        "name": "viewmodel",
+        "label": {"ja": "手元の武器のモデル", "en": "First-person weapon model"},
+        "holds": "model",
+        "owner": {"ja": "武器", "en": "Weapon"},
+        "path": "weapons/{owner}/viewmodel/models/{file}",
+        "id": "object_fps_pvp.model.{owner}",
+        "new": false,
+        "pictures": {"path": "weapons/{owner}/viewmodel/textures/{file}", "id": "object_fps_pvp.texture.{owner}.{name}"}
+      },
+      {
+        "name": "world_weapon",
+        "label": {"ja": "ほかの人が持つ武器のモデル", "en": "Third-person weapon model"},
+        "holds": "model",
+        "owner": {"ja": "武器", "en": "Weapon"},
+        "path": "weapons/{owner}/world/models/{file}",
+        "id": "object_fps_pvp.model.weapon.{owner}.world",
+        "new": false,
+        "pictures": {"path": "weapons/{owner}/world/textures/{file}", "id": "object_fps_pvp.texture.weapon.{owner}.world.{name}"}
+      },
+      {
+        "name": "body_clip",
+        "label": {"ja": "全身の動き", "en": "Full-body animation"},
+        "holds": "clips",
+        "path": "animations/ual_mannequin/{file}",
+        "id": "object_fps_pvp.model.animation.{name}",
+        "new": false,
+        "moves": ["player_model"]
+      },
+      {
+        "name": "player_clip",
+        "label": {"ja": "全身の動き（プレイヤー用）", "en": "Full-body animation (the player's own)"},
+        "holds": "clips",
+        "path": "characters/player/animations/{file}",
+        "id": "object_fps_pvp.model.player.{name}",
+        "new": false,
+        "moves": ["player_model"]
+      },
+      {
+        "name": "viewmodel_clip",
+        "label": {"ja": "手元の武器の動き", "en": "First-person animation"},
+        "holds": "clips",
+        "owner": {"ja": "武器", "en": "Weapon"},
+        "path": "weapons/{owner}/viewmodel/animations/{file}",
+        "id": "object_fps_pvp.model.animation.{owner}.viewmodel.{name}",
+        "new": false,
+        "moves": ["viewmodel", "arms_model"],
+        "markers": {"path": "weapons/{owner}/viewmodel/viewmodel.anim_events.json", "id": "object_fps_pvp.anim_events.{owner}.viewmodel", "events": [{"event": "magazine_in", "once": true, "label": {"ja": "弾倉が入る", "en": "Magazine goes in"}, "help": {"ja": "リロードの音を、この時刻に合わせます", "en": "The reload's sound is timed to it"}}]},
+        "sounds": {"path": "weapons/{owner}/viewmodel/viewmodel.event_sounds.json", "id": "object_fps_pvp.event_sounds.{owner}.viewmodel", "groups": ["effects"], "events": [{"event": "shoot", "label": {"ja": "撃った時", "en": "When it is fired"}}], "from": {"path": "weapons/{owner}/viewmodel/{owner}_viewmodel.json", "markers": "animation_events_asset_id", "sounds": "event_sounds_asset_id"}}
+      },
+      {
+        "name": "sound",
+        "label": {"ja": "音", "en": "Sound"},
+        "holds": "sound",
+        "path": "audio/{file}",
+        "id": "object_fps_pvp.audio.{name}"
+      },
+      {
+        "name": "music",
+        "label": {"ja": "BGM", "en": "Music"},
+        "help": {"ja": "ゲームではまだ流れません", "en": "The game does not play it yet"},
+        "holds": "sound",
+        "path": "audio/{file}",
+        "id": "object_fps_pvp.bgm.{name}"
+      }
+    ]
+  },
   "sound_groups": {
     "record": "sound_settings",
     "field": "groups"

@@ -1,5 +1,7 @@
 # Object_FPS_PVP 資產的來源
 
+用內容編輯器匯入或換掉的素材記在同一個資料夾的 `sources.json`，不寫在這裡；兩邊都有的，以 `sources.json` 為準。
+
 依據：移植盤點（`games/object_fps_pvp/docs/porting-inventory.zh-Hant.md`）第 6 節；授權的決定見 HANDOFF `v8-arch-gyo2-pvp-assets-license`（使用者 2026-11-23「除了骨骼動畫，都是我自己做的。」）。2026-11-29 更正手臂骨架與第一人稱動畫的來源：HANDOFF `v8-arch-gyo2-asset-sources-arms-nailer`（使用者「Arms 的手我是用cc0 授權的 模型來改的，唯一留下的只有骨骼動畫。」「Nailer 是我做的。」）。
 
 | 檔 | 來源 | 授權 |
