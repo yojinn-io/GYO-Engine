@@ -22322,6 +22322,17 @@ struct EffectsGame final {
         const auto* text = value != nullptr ? std::get_if<std::string>(value) : nullptr;
         return text != nullptr ? *text : std::string();
     }
+    // The square an item without a picture is drawn as: its colour, as a document writes one.
+    std::string Square() {
+        namespace Ui = GYO::Engine::Ui;
+        for (const K::EntityId entity : setup.Client().Entities()) {
+            const auto* node = setup.Client().Get<Ui::UiNode>(entity);
+            const auto* reads = setup.Client().Get<Ui::UiNodeReads>(entity);
+            if (node == nullptr || reads == nullptr || node->root != kHudRoot || node->element->id != "quick_block" || !reads->color) continue;
+            return Ui::EncodeSrgbHexColor(*reads->color);
+        }
+        return {};
+    }
     // Whether the ring around the crosshair has a part of this colour.
     bool RingHas(const std::array<float, 3>& color) {
         const auto byte = [](const float v) { return static_cast<std::uint8_t>(std::lround(v * 255.0F)); };
@@ -22359,6 +22370,10 @@ TEST_CASE("client: effects: the rows over the HP: bad ones next to it, each kind
     CHECK_MESSAGE(words.contains("effect_seconds#4"), "[pvp-hud-effects-seconds]");
     CHECK_MESSAGE((HudColored(game.setup, "effect_kind#4", "#FF8A78FF") && HudColored(game.setup, "effect_kind#5", "#FF8A78FF")), "[pvp-hud-effects] a bad one is red");
     CHECK_MESSAGE(HudColored(game.setup, "effect_kind#3", "#86E0B4FF"), "[pvp-hud-effects] a good one is green");
+    // A line between two rows, none over the topmost.
+    const auto boxes = HudBoxes(game.setup);
+    CHECK_MESSAGE(!boxes.contains("effect_rule#0"), "[pvp-hud-effects-rule]");
+    for (int row = 1; row < 6; ++row) CHECK_MESSAGE(boxes.contains("effect_rule#" + std::to_string(row)), "[pvp-hud-effects-rule] " << row);
 }
 
 TEST_CASE("client: effects: the seconds left run down to 1, never 0") {
@@ -22421,8 +22436,10 @@ TEST_CASE("client: quick slot: faint when it does nothing, white when it does, o
     CHECK_MESSAGE(look() == "idle", "[pvp-hud-quick-look] whole, not bleeding: " << look());
     CHECK_MESSAGE(HudWord(game.setup, "quick_key") == "Q", "[pvp-hud-quick-key]");
     CHECK_MESSAGE(HudBoxes(game.setup).contains("quick_block"), "[pvp-hud-quick] no picture: its colour");
+    CHECK_MESSAGE(game.Square() == "#FF000066", "[pvp-hud-quick-square] of no use: faint: " << game.Square());
     game.Give(kBleeds);
     CHECK_MESSAGE(FramesUntil(game.setup, [&] { return look() == "useful"; }, 60), "[pvp-hud-quick-look] whole, bleeding: " << look());
+    CHECK_MESSAGE(FramesUntil(game.setup, [&] { return game.Square() == "#FF0000FF"; }, 60), "[pvp-hud-quick-square] of use: whole: " << game.Square());
     game.SetHp(30'000);
     CHECK_MESSAGE(FramesUntil(game.setup, [&] { return look() == "needed"; }, 60), "[pvp-hud-quick-look] low: " << look());
     // What gives an effect does so at any HP, and is not what a low HP asks for.
@@ -22447,6 +22464,10 @@ TEST_CASE("client: use: the ring fills in its own colour; it sounds as it begins
     game.setup.Frames(60);
     CHECK_MESSAGE(game.Sounds() == before + 1, "[pvp-use-sound] as it begins: " << game.Sounds() - before);
     CHECK_MESSAGE(game.RingHas(ring.useColor), "[pvp-use-ring]");
+    const PW::ItemUse use = game.Shown(game.own);
+    const double share = static_cast<double>(ViewOf(game.setup).tick - use.startTick) / static_cast<double>(use.endTick - use.startTick);
+    CHECK_MESSAGE((share > 0.1 && share < 0.9), "the premise: part of it is done: " << share);
+    CHECK_MESSAGE(std::abs(RingDone(game.setup) - share) < 0.03, "[pvp-use-ring-done] " << RingDone(game.setup) << " for " << share);
     // Over: used up, and the weapon taken out.
     before = game.Sounds();
     REQUIRE(FramesUntil(game.setup, [&] { return !game.Shown(game.own).Using(); }, 200));
@@ -22469,9 +22490,17 @@ TEST_CASE("client: use: the ring fills in its own colour; it sounds as it begins
 // The Client uses the last one up ahead of the Match, whose removal of the stack comes later: meanwhile the slot stays.
 TEST_CASE("client: quick slot: the item's picture, in the colour that says whether it is of use") {
     constexpr const char* kPicture = "object_fps_pvp.texture.player.v08_belt";
-    setupPresentation = [&](PC::PresentationContent& presentation) { presentation.itemLooks.push_back({.id = "test_bandage", .icon = kPicture}); };
+    // Nothing in this game but the item names it.
+    constexpr const char* kUnseen = "object_fps_pvp.sky.kiriyu_black_hole.eyes_index";
+    setupPresentation = [&](PC::PresentationContent& presentation) {
+        presentation.itemLooks.push_back({.id = "test_bandage", .icon = kPicture});
+        presentation.itemLooks.push_back({.id = "test_tonic", .icon = kUnseen});
+    };
     EffectsGame game;
     setupPresentation = nullptr;
+    // An item's picture is loaded with the game, not as it is first drawn.
+    const auto unseen = game.setup.Client().ResourceMut<WA::AssetRequests>()->Load<GYO::Engine::Image::ImageData>(GYO::Engine::Asset::AssetId(std::string(kUnseen)));
+    CHECK_MESSAGE(game.setup.Client().Resource<WA::AssetView>()->State(unseen) == GYO::Engine::Asset::AssetState::Loaded, "[pvp-hud-quick-picture-loaded]");
     game.PutQuick(game.own, "test_bandage", 2);
     REQUIRE(FramesUntil(game.setup, [&] { return HudWord(game.setup, "quick_count") == "2"; }));
     const auto drawn = [&] {
