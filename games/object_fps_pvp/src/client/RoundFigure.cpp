@@ -69,7 +69,8 @@ K::SystemResult EnterRoundFigure(K::Res<world::GameRules> rules, K::Res<WA::Asse
     R::SkinPose pose;
     character::AnimateBody(*rig, motion.locomotion, motion.fades, sim::AnimationInput{}, poser);
     character::PoseBody(*rig, poser, pose.nodes);
-    const T::Transform at = FromSimilarity(character::BodyToWorld(*rig, {}, 0.0F));
+    // The body stands in metres at the origin.
+    const T::Transform at;
     for (std::uint32_t m = 0; m < body->meshes.size(); ++m) {
         auto spawned = spawn.New(MeshOf(handle, *body, m, *requests), T::Transform{at}, T::GlobalTransform{T::ToMatrix(at)}, R::SkinPose{pose},
                                  R::RenderLayers{1U << kRoundFigureLayer}, FigurePart{});
