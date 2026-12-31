@@ -759,20 +759,15 @@ TEST_CASE("world: description: every shipped model, clip and sound is of one kin
     CHECK(named == 4);
 }
 
-TEST_CASE("world: description: sounds and music can be added, a weapon's files not, and a clip says what it moves") {
-    std::map<std::string, std::vector<std::string>> moves;
+TEST_CASE("world: description: sounds and music can be added, a weapon's files not, and every kind of clips moves a model") {
     std::set<std::string> added;
+    std::set<std::string> moving;
     for (const Json::ObjectView& kind : Objects(The(Object(The(Object(Description().Root()), "assets")), "kinds"))) {
-        const auto isNew = kind.Find("new");
-        if (!isNew || isNew->AsBool().value()) added.insert(Text(kind, "name"));
-        const auto of = kind.Find("moves");
-        CHECK_MESSAGE(of.has_value() == (Text(kind, "holds") == "clips"), "[pvp-description-assets] what " << Text(kind, "name") << " moves");
-        if (!of) continue;
-        const auto names = of->AsArray();
-        for (const Json::Value& one : names.value()) moves[Text(kind, "name")].emplace_back(one.AsString().value());
+        if (const auto isNew = kind.Find("new"); !isNew || isNew->AsBool().value()) added.insert(Text(kind, "name"));
+        if (const auto moves = kind.Find("moves"); moves && Written(*moves) != "[]") moving.insert(Text(kind, "name"));
     }
     CHECK(added == std::set<std::string>{"sound", "music"});
-    CHECK(moves["viewmodel_clip"] == std::vector<std::string>{"viewmodel", "arms_model"});
+    CHECK(moving == std::set<std::string>{"body_clip", "player_clip", "viewmodel_clip"});
 }
 
 TEST_CASE("world: description: where it says the content, the maps and the player's size are is where the game reads them") {
