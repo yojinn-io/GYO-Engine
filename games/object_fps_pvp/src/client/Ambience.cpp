@@ -5,11 +5,12 @@
 #include "object_fps_pvp/client/ClientWorld.hpp"
 
 #include "engine/asset/AssetLoadFailure.hpp"
+#include "engine/base/Assert.hpp"
 #include "engine/base/Log.hpp"
 #include "engine/kernel/Kernel.hpp"
 
-#include <algorithm>
 #include <chrono>
+#include <cstdint>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -45,14 +46,11 @@ void Ambience::ChangeVolume(const float volume, const double seconds) {
 }
 
 void Ambience::Update(const WA::AssetRequests& requests, const WA::AssetView& view, const TM::TimePoint now) {
+    // No sound's handle: it stops nothing, and lets go of the clip of a sound that has ended since.
+    (void)submitter_.Stop({}, now);
     if (playing_ && (!place_ || place_->clip != playing_->clip) && !LetGo(now)) return;
     if (place_ && !playing_ && !unheard_) Start(requests, view, now);
-    if (playing_ && playing_->volume != place_->volume && SendVolume(place_->volume, now)) playing_->volume = place_->volume;
-    if (ended_ && now >= *ended_) {
-        // No sound's handle: it stops nothing, and lets go of the clips that ended.
-        (void)submitter_.Stop({}, now);
-        ended_.reset();
-    }
+    if (playing_ && playing_->volume != place_->volume) (void)SendVolume(place_->volume, now);
 }
 
 void Ambience::Start(const WA::AssetRequests& requests, const WA::AssetView& view, const TM::TimePoint now) {
@@ -71,13 +69,14 @@ void Ambience::Start(const WA::AssetRequests& requests, const WA::AssetView& vie
     loading_ = {};
 }
 
-bool Ambience::SendVolume(const float volume, const TM::TimePoint now) { return submitter_.SetGain(playing_->sound, volume, volume, now, fade_); }
+bool Ambience::SendVolume(const float volume, const TM::TimePoint now) {
+    if (!submitter_.SetGain(playing_->sound, volume, volume, now, fade_)) return false;
+    playing_->volume = volume;
+    return true;
+}
 
 bool Ambience::LetGo(const TM::TimePoint now) {
     if (!SendVolume(0.0F, now) || !submitter_.Stop(playing_->sound, now + fade_)) return false;
-    // The mixer's schedule delay and a block of its output come on top: a second is well past both.
-    const TM::TimePoint end = now + fade_ + std::chrono::seconds(1);
-    ended_ = std::max(ended_.value_or(end), end);
     playing_.reset();
     return true;
 }
@@ -110,6 +109,27 @@ K::SystemResult PlayAmbience(K::Res<WA::AssetRequests> requests, K::Res<WA::Asse
     return {};
 }
 
+// When the ambience goes to a screen's place.
+enum class Goes : std::uint8_t {
+    Now,
+    OnceJoined,
+    Never, // what plays goes on
+};
+
+Goes WhenItGoes(const ScreenChange& change, const sim::ArenaContent* const arena, const bool hasPlace) {
+    if (change.screen == Screen::ResumeMatch) {
+        // The game may be joined again. From the start of the program nothing plays yet: it is a page as the title screen's.
+        const bool isFromStart = change.resume && change.resume->atStart;
+        return isFromStart && !hasPlace ? Goes::Now : Goes::Never;
+    }
+    if (change.screen == Screen::MultiGame) {
+        // Its arena is the Match's to say, unless the change does; until then it is the Client's own, which may be another.
+        GYO_ASSERT(arena != nullptr);
+        return arena->id == change.arena ? Goes::Now : Goes::OnceJoined;
+    }
+    return Goes::Now;
+}
+
 } // namespace
 
 void BuildAmbience(O::WorldSetup& setup, const ScreenChange& change, const present::SoundSettings& sound, const sim::ArenaContent* const arena) {
@@ -118,22 +138,19 @@ void BuildAmbience(O::WorldSetup& setup, const ScreenChange& change, const prese
     const present::SoundSettings::Ambience& settings = *sound.ambience;
     std::optional<data::Ambience> place = arena != nullptr ? arena->ambience : settings.menu;
     if (place) place->volume *= settings.volume;
-    // Which arena a multiplayer game plays is the Match's to say, unless the change does: until then what plays goes on (the
-    // Match may be one the player was in). So it does while a game is joined again, but from the start, where nothing plays.
-    const bool isToJoin = change.screen == Screen::MultiGame && arena->id != change.arena;
-    const bool isResumed = change.screen == Screen::ResumeMatch && !(change.resume && change.resume->atStart && !ambience->HasPlace());
+    const Goes goes = WhenItGoes(change, arena, ambience->HasPlace());
 
     K::Registrar& r = setup.Registrar();
     r.Resource<AmbienceHere>({.name = "object_fps_pvp.AmbienceHere"});
     std::vector<K::OrderTarget> after;
-    if (isToJoin) {
+    if (goes == Goes::OnceJoined) {
         r.AddSystem<&GoToMatchArena>(InUpdate(std::string(GoToMatchArenaSystem::kName)));
         after.push_back(GoToMatchArenaSystem{});
     }
     r.AddSystem<&PlayAmbience>(InUpdate("object_fps_pvp.PlayAmbience", std::move(after)));
-    setup.Prepare([here = AmbienceHere{ambience, settings.fadeSeconds, std::move(place)}, goes = !isToJoin && !isResumed](K::World& world)
+    setup.Prepare([here = AmbienceHere{ambience, settings.fadeSeconds, std::move(place)}, goesNow = goes == Goes::Now](K::World& world)
                       -> Base::Result<void, O::OrchestrationError> {
-        if (goes) here.ambience->GoTo(here.joined, here.fadeSeconds);
+        if (goesNow) here.ambience->GoTo(here.joined, here.fadeSeconds);
         world.SetResource(here);
         return {};
     });

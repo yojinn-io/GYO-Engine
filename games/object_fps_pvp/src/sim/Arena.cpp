@@ -74,7 +74,6 @@ SpawnPoint Spawn(const Json::Value& value, const ArenaContent& arena) {
 // What the level editor is told of; ParseArena reads the others.
 const data::FieldTable<ArenaContent, data::NoTables>& ArenaTable() {
     static const auto table = data::FieldTable<ArenaContent, data::NoTables>()
-                                  .Version(5)
                                   .Id("id", &ArenaContent::id, {"ID", "Id"}, kMaxContentIdBytes)
                                   .Group("ambience", &ArenaContent::ambience, {"環境音", "Ambience"}, data::AmbienceTable())
                                   .Others(&data::AnyOther);
@@ -91,11 +90,14 @@ std::optional<ArenaContent> ParseArena(const std::string_view text, data::Refusa
     return data::ReadOrRefuse(refusal, [&] {
         const auto document = data::ParseDocument(text);
         const auto json = data::AsObject(document.Root(), "the arena");
-        ArenaContent arena = ArenaTable().Read(json, {}, "the arena");
         const auto read = [&](const std::string& name, const auto& reader) { data::RefusingAt(name, [&] { reader(data::Member(json, name)); }); };
         const auto readIfThere = [&](const std::string& name, const auto& reader) {
             if (data::HasMember(json, name)) read(name, reader);
         };
+        read("version", [](const Json::Value& value) {
+            if (data::Integer(value, "version") != 5) throw std::runtime_error("unsupported arena version");
+        });
+        ArenaContent arena = ArenaTable().Read(json, {}, "the arena");
         read("width", [&](const Json::Value& value) { arena.width = data::Positive(value, "width"); });
         read("depth", [&](const Json::Value& value) { arena.depth = data::Positive(value, "depth"); });
         read("map", [&](const Json::Value& value) {

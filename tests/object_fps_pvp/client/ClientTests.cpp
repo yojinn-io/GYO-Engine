@@ -23395,6 +23395,24 @@ TEST_CASE("client: ambience: a change of volume goes on from where the one befor
     CHECK_MESSAGE(Listen(*setup, 6.0).back() == 0, "[pvp-ambience-long]");
 }
 
+TEST_CASE("client: ambience: what the mixer has no room for is sent again once it has") {
+    const Ambient ambient(Place{kWind, 0.5F});
+    const auto setup = SoundingSetup(PC::ScreenChange{}, {{kCorners, Place{kHum, 1.0F}}});
+    REQUIRE(ComesToPlay(*setup, 1));
+    (void)Listen(*setup, 1.0);
+    // The mixer takes nothing in while nobody listens: one change a frame fills what it holds of them.
+    auto* const ambience = setup->client->Buffer().Find<PC::Ambience>();
+    for (std::uint32_t change = 0; change <= GYO::Engine::Audio::MixerConfig{}.queueCapacity; ++change) {
+        ambience->ChangeVolume(change % 2 == 0 ? 0.25F : 0.5F, 0.1);
+        setup->Frames(1);
+    }
+    Enter(*setup, SoloIn(kCorners));
+    setup->Frames(5);
+    REQUIRE_MESSAGE(ComesToPlay(*setup, 2), "[pvp-ambience-full]");
+    CHECK_MESSAGE(Listen(*setup, 1.5).back() == doctest::Approx(kHumLevel).epsilon(0.01), "[pvp-ambience-full]");
+    CHECK_MESSAGE(AmbiencePlaying(*setup) == Plays{2}, "[pvp-ambience-full] the last one went all the same");
+}
+
 TEST_CASE("client: ambience: one that does not load keeps nobody out: the last one goes, and the log says why once") {
     const Ambient ambient(Place{kWind, 0.5F});
     const Place nowhere{"object_fps_pvp.ambience.nowhere", 1.0F};

@@ -187,7 +187,7 @@ std::vector<std::string> ReadList(const std::string& name, const bool files = fa
             if (!only) return true;
             std::set<std::string> names;
             const Json::ArrayView written = only->AsArray().value();
-            for (const Json::Value name : written) names.emplace(name.AsString().value());
+            for (const Json::Value one : written) names.emplace(one.AsString().value());
             const std::vector<Json::ObjectView> kinds = AssetKinds();
             return std::ranges::any_of(kinds, [&](const Json::ObjectView& kind) { return names.contains(Text(kind, "name")) && IsAt(kind, asset); });
         };

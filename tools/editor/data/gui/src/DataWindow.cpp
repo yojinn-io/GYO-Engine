@@ -1,6 +1,5 @@
 #include "editor/data/gui/DataWindow.hpp"
 
-#include "editor/foundation/JsonRead.hpp"
 #include "editor/foundation/gui/Icons.hpp"
 
 #include "engine/base/Assert.hpp"
@@ -42,17 +41,6 @@ bool Names(const std::vector<Field>& fields, const std::string& kind) {
     return std::ranges::any_of(fields, [&](const Field& field) {
         return field.list == kind || Names(field.fields, kind) || std::ranges::any_of(field.cases, [&](const Case& one) { return Names(one.fields, kind); });
     });
-}
-
-// A value where it is only shown.
-std::string Said(const Gui::Speech& speech, const Field& field, const std::optional<Json::Value>& value) {
-    if (!value) return speech("field.none");
-    if (const auto is = value->AsBool()) return speech(*is ? "field.yes" : "field.no");
-    if (const auto text = value->AsString()) {
-        const auto choice = std::ranges::find(field.choices, *text, &Choice::value);
-        return choice != field.choices.end() ? speech(choice->label) : std::string(*text);
-    }
-    return detail::TextOf(*value) + (field.unit.empty() ? "" : " " + field.unit);
 }
 
 // Of the button that was just drawn, which stays in sight; where there is no room it is moved.
@@ -567,7 +555,7 @@ std::optional<Use> DataWindow::DrawFieldsOf(const Gui::Speech& speech, const std
             Gui::Colored(color::kMuted, label);
             ImGui::AlignTextToFramePadding();
             ImGui::PushTextWrapPos(right - side - ImGui::GetStyle().ItemInnerSpacing.x);
-            ImGui::TextUnformatted(Said(speech, field, value).c_str());
+            ImGui::TextUnformatted(Gui::ValueText(speech, field, value).c_str());
             ImGui::PopTextWrapPos();
             ImGui::SameLine(right - side);
             if (Gui::IconButton("forward", speech("field.go"), "###go " + member)) clicked = Use{.path = entry->path, .object = {}, .member = member};

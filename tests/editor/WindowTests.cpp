@@ -6516,7 +6516,7 @@ TEST_CASE("beside a map stands what its data says, saved or not, and one goes fr
     user.Settle();
     CHECK(Says("環境音 流す音"));
     CHECK(Says("sample.step"));
-    CHECK(Says("1.5 m"));
+    CHECK(Says("1.5\xC2\xA0m"));
     user.Activate({"properties", "###go ambience.volume"});
     user.Settle();
     CHECK(user.Window().ShowsData());
@@ -6525,7 +6525,7 @@ TEST_CASE("beside a map stands what its data says, saved or not, and one goes fr
     user.Tap(KeyCode::Enter);
     user.Window().Show(app::EditorWindow::Part::Maps);
     user.Settle();
-    CHECK(Says("2.25 m"));
+    CHECK(Says("2.25\xC2\xA0m"));
     user.Map().Choose({801});
     user.Settle();
     CHECK_FALSE(Says("環境音 流す音")); // of the thing, not of the map

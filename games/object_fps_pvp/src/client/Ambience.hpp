@@ -52,6 +52,7 @@ private:
     // Starts the place's sound, silent, once it is loaded.
     void Start(const GYO::Engine::WorldAsset::AssetRequests& requests, const GYO::Engine::WorldAsset::AssetView& view,
                GYO::Engine::Time::TimePoint now);
+    // To what plays. False: the mixer had no room for it, and it is to be sent again.
     [[nodiscard]] bool SendVolume(float volume, GYO::Engine::Time::TimePoint now);
     // False: it plays on, to be let go of again.
     [[nodiscard]] bool LetGo(GYO::Engine::Time::TimePoint now);
@@ -64,8 +65,6 @@ private:
     GYO::Engine::Asset::Handle<GYO::Engine::Audio::Clip> loading_;
     // The place's sound did not load: told, and not asked for again while the player is there.
     bool unheard_ = false;
-    // When the last sound let go of has ended: the mixer gives its clip back on this submitter's next call after that.
-    std::optional<GYO::Engine::Time::TimePoint> ended_;
 };
 
 // In every screen but the start screen (it is the boot logo's): goes to the screen's place, and plays it. arena: the one
