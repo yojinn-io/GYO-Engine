@@ -16,13 +16,16 @@
 #include <any>
 #include <array>
 #include <cmath>
+#include <cstddef>
 #include <cstdint>
 #include <map>
 #include <memory>
 #include <numbers>
+#include <numeric>
 #include <optional>
 #include <stdexcept>
 #include <utility>
+#include <vector>
 
 namespace object_fps_pvp::world {
 
@@ -125,17 +128,58 @@ struct WideBox final {
     Point maximum{};
 };
 
-// Along each axis, faces that are one to their middle. A row of many, each close to the next, is one: a split anywhere in it
-// would part two that meet.
+// Of boxes that meet, the faces that are one go to their middle, along each axis. A row of them, each close to the next, is
+// one: a split anywhere in it would part two that meet. Boxes that do not meet have nothing to do with one another, however
+// close their faces are along one axis.
 void JoinFaces(std::vector<WideBox>& boxes) {
+    // By where they begin along x: those a box may meet are the next ones, up to where it ends.
+    std::vector<std::size_t> order(boxes.size());
+    std::iota(order.begin(), order.end(), std::size_t{0});
+    std::ranges::sort(order, {}, [&](const std::size_t box) { return boxes[box].minimum[0]; });
+    std::vector<std::array<std::size_t, 2>> meeting;
+    for (std::size_t i = 0; i < order.size(); ++i) {
+        const WideBox& box = boxes[order[i]];
+        for (std::size_t j = i + 1; j < order.size() && boxes[order[j]].minimum[0] - box.maximum[0] <= kSameFace; ++j) {
+            const WideBox& other = boxes[order[j]];
+            const auto apart = [&](const std::size_t axis) {
+                return other.minimum[axis] - box.maximum[axis] > kSameFace || box.minimum[axis] - other.maximum[axis] > kSameFace;
+            };
+            if (!apart(1) && !apart(2)) meeting.push_back({order[i], order[j]});
+        }
+    }
+
+    const std::vector<WideBox> own = boxes;
     for (std::size_t axis = 0; axis < 3; ++axis) {
-        std::vector<double*> faces;
-        for (WideBox& box : boxes) faces.insert(faces.end(), {&box.minimum[axis], &box.maximum[axis]});
-        std::ranges::sort(faces, {}, [](const double* face) { return *face; });
-        for (std::size_t first = 0, end = 0; first < faces.size(); first = end) {
-            for (end = first + 1; end < faces.size() && *faces[end] - *faces[end - 1] <= kSameFace;) ++end;
-            const double middle = 0.5 * (*faces[first] + *faces[end - 1]);
-            for (std::size_t i = first; i < end; ++i) *faces[i] = middle;
+        // Two faces of each box, and of each the one it is joined to, itself if it is the first of its row.
+        const auto at = [&](const std::size_t face) { return face % 2 == 0 ? own[face / 2].minimum[axis] : own[face / 2].maximum[axis]; };
+        std::vector<std::size_t> joined(2 * boxes.size());
+        std::iota(joined.begin(), joined.end(), std::size_t{0});
+        const auto firstOf = [&](std::size_t face) {
+            while (joined[face] != face) face = joined[face] = joined[joined[face]];
+            return face;
+        };
+        for (const auto& [box, other] : meeting) {
+            for (const std::size_t face : {2 * box, 2 * box + 1}) {
+                for (const std::size_t next : {2 * other, 2 * other + 1}) {
+                    if (std::abs(at(face) - at(next)) <= kSameFace) joined[firstOf(next)] = firstOf(face);
+                }
+            }
+        }
+        std::vector<std::array<double, 2>> ends(joined.size());
+        for (std::size_t face = 0; face < joined.size(); ++face) ends[face] = {at(face), at(face)};
+        for (std::size_t face = 0; face < joined.size(); ++face) {
+            auto& [low, high] = ends[firstOf(face)];
+            low = std::min(low, at(face));
+            high = std::max(high, at(face));
+        }
+        const auto middle = [&](const std::size_t face) {
+            const auto [low, high] = ends[firstOf(face)];
+            return 0.5 * (low + high);
+        };
+        for (std::size_t box = 0; box < boxes.size(); ++box) {
+            const double minimum = middle(2 * box), maximum = middle(2 * box + 1);
+            // One so thin that both its faces are in a row would be left without a thickness.
+            if (minimum < maximum) boxes[box].minimum[axis] = minimum, boxes[box].maximum[axis] = maximum;
         }
     }
 }

@@ -8,6 +8,7 @@
 #include "engine/render/Drawables.hpp"
 #include "engine/transform/Transform.hpp"
 #include "engine/world_asset/AssetRequests.hpp"
+#include "engine/world_asset/AssetView.hpp"
 
 #include <cstdint>
 #include <utility>

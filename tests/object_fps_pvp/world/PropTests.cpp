@@ -207,10 +207,44 @@ TEST_CASE("world: props: hundreds that stand square to one another are one colli
     CHECK_MESSAGE(PW::SceneDigest(reversed) == PW::SceneDigest(scene), "[pvp-prop-digest] nor the digest's");
 }
 
+TEST_CASE("world: props: what does not touch moves no other, and a thin one keeps its thickness") {
+    // Three hundred crates two metres apart, each a little further to the side than the one before it: no two meet.
+    const std::vector<Math::Aabb> crate{{{-0.5F, 0.0F, -0.5F}, {0.5F, 1.0F, 0.5F}}};
+    std::string objects;
+    constexpr int kMany = 300;
+    for (int i = 0; i < kMany; ++i) {
+        const auto of = static_cast<float>(i);
+        objects += (i == 0 ? "" : ", ") + PropObject(static_cast<std::uint32_t>(2001 + i), "crate", {0.0009F * of, 0.0F, 2.0F * of});
+    }
+    const PW::SceneContent apart = Linked(objects, Boxed({{"crate", crate}}));
+    REQUIRE(apart.propGroups.size() == 1);
+    const PW::PropGroup& group = apart.propGroups.front();
+    for (const int i : {0, kMany / 2, kMany - 1}) {
+        const Math::Ray ray{{-5.0F, 0.5F, 2.0F * static_cast<float>(i)}, {1.0F, 0.0F, 0.0F}};
+        const auto hit = P::CastRay(P::Shape{group.boxes}, group.pose, ray, 10.0F);
+        REQUIRE_MESSAGE(hit.has_value(), "[pvp-prop-apart] " << i);
+        CHECK_MESSAGE(std::abs(hit->t - (4.5F + 0.0009F * static_cast<float>(i))) < 1e-3F, "[pvp-prop-apart] " << i << ": " << hit->t);
+    }
+
+    // A sheet of paper, alone and on a crate.
+    const std::vector<Math::Aabb> sheet{{{-0.1F, 0.0F, -0.15F}, {0.1F, 0.0005F, 0.15F}}};
+    const PW::SceneContent lying = Linked(PropObject(2001, "crate", {0.0F, 0.0F, 0.0F}) + ", " + PropObject(2002, "sheet", {0.0F, 1.0F, 0.0F}) + ", " +
+                                              PropObject(2003, "sheet", {3.0F, 0.0F, 0.0F}),
+                                          Boxed({{"crate", crate}, {"sheet", sheet}}));
+    REQUIRE(lying.propGroups.size() == 1);
+    for (const auto& [x, top] : {std::pair{0.0F, 1.0005F}, std::pair{3.0F, 0.0005F}}) {
+        const Math::Ray down{{x, 2.0F, 0.0F}, {0.0F, -1.0F, 0.0F}};
+        const auto hit = P::CastRay(P::Shape{lying.propGroups.front().boxes}, lying.propGroups.front().pose, down, 3.0F);
+        REQUIRE_MESSAGE(hit.has_value(), "[pvp-prop-thin] at " << x);
+        CHECK_MESSAGE(std::abs(2.0F - hit->t - top) < 1e-4F, "[pvp-prop-thin] at " << x << ": " << 2.0F - hit->t);
+    }
+}
+
 // The floor of a building of parts: each part's place is written rounded, so two that meet do not meet to the last bit.
 TEST_CASE("world: props: over the seam of two floors a body goes on at its pace, square to the map or not") {
     const PW::PropModels models = Boxed({{"floor", {{{-1.0F, -0.1F, -1.0F}, {1.0F, 0.0F, 1.0F}}}}});
-    constexpr int kPairs = 200;
+    // Twelve on a level of the arena, which no body leaves; the levels over its walls.
+    constexpr int kPairs = 204;
     for (const float yaw : {0.0F, 15.0F * std::numbers::pi_v<float> / 180.0F}) {
         CAPTURE(yaw);
         const Math::Quaternion turn = Math::MakeQuaternionFromAxisAngle({0.0F, 1.0F, 0.0F}, yaw);
@@ -219,8 +253,8 @@ TEST_CASE("world: props: over the seam of two floors a body goes on at its pace,
         std::vector<Math::Vec3> firsts;
         std::string objects;
         for (int i = 0; i < kPairs; ++i) {
-            const auto along = static_cast<float>(i % 20), across = static_cast<float>(i / 20);
-            const Math::Vec3 at{100.0F + 8.0F * along + numbers.Between(0.0F, 1.0F), 1.0F, 8.0F * across + numbers.Between(0.0F, 1.0F)};
+            const auto across = static_cast<float>(i % 4), along = static_cast<float>(i / 4 % 3), level = static_cast<float>(i / 12);
+            const Math::Vec3 at{2.5F + 4.0F * across + numbers.Between(0.0F, 0.5F), 6.0F + 3.0F * level, 2.5F + 5.0F * along + numbers.Between(0.0F, 0.5F)};
             firsts.push_back(at);
             const auto first = static_cast<std::uint32_t>(2001 + 2 * i);
             objects += (objects.empty() ? "" : ", ") + PropObject(first, "floor", at, yaw) + ", " + PropObject(first + 1, "floor", at + on * 2.0F, yaw);
@@ -263,6 +297,13 @@ TEST_CASE("world: props: the scene's digest is of which they are, where, which w
     // Two ends whose files of one name are not the same must not play together.
     CHECK_MESSAGE(digest(PropObject(2001, "one", {5.0F, 0.0F, 8.0F}), Boxed({{"one", {{{-0.5F, 0.0F, -0.5F}, {0.5F, 1.1F, 0.5F}}}}})) != base,
                   "[pvp-prop-digest] what it takes up");
+    // Read from files, turned by no quarter: the same on every platform, or two players of two could not play together.
+    const auto turned = [&](const char* model) {
+        return digest(PropObject(2001, model, {5.0F, 0.0F, 8.0F}, 0.645772F), PW::PropModelsUnder(PVP_CONTENT_ROOT));
+    };
+    const std::uint64_t crate = turned(kCrate), table = turned(kTable);
+    CHECK_MESSAGE(crate == 0x2BAE07E065BD37F2ULL, "[pvp-prop-digest] the crate, on every platform: " << crate);
+    CHECK_MESSAGE(table == 0xA1A041D8B964EC46ULL, "[pvp-prop-digest] the table, on every platform: " << table);
 }
 
 TEST_CASE("world: props: a model that is no prop's, or not there, is refused at the field that names it") {
