@@ -1,3 +1,6 @@
+// Ported from Bevy (bevy_anti_alias/src/fxaa/fxaa.wesl; 6a911653f), modified. MIT License:
+// engine/modules/render/licenses/Bevy-LICENSE-MIT.txt. Its own origins and their licences (NVIDIA's FXAA, Rendu, Fyrox):
+// the head of render's shaders/fxaa.frag.hlsl.
 #pragma once
 
 // The tests' CPU reference of the FXAA pass (render's shaders/fxaa.frag.hlsl, step for step): over a picture of bytes or

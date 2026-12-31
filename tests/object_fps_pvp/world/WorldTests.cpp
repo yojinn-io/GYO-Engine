@@ -808,11 +808,10 @@ TEST_CASE("world: a shot a stride ahead of a walking player meets its front leg 
 
 TEST_CASE("world: the character loads with its skeleton, its clips, eighteen hit shapes and the arenas' body height") {
     const auto& rig = *ShippedContent()->characters.Player().rig;
-    CHECK(rig.body->nodes.size() == 77);
+    CHECK(rig.body->nodes.size() == 79);
     for (const auto& clip : rig.clips) CHECK(clip.duration > 0.0F);
     CHECK(ShippedContent()->characters.Player().hitShapes.size() == 18);
-    // 1.8 units tall from a model about 0.55 tall.
-    CHECK(rig.scale == doctest::Approx(1.8 / 0.554).epsilon(0.02));
+    CHECK_MESSAGE(rig.modelHeight == doctest::Approx(1.8F), "[rs-size] " << rig.modelHeight);
     // The idle pose's head above the hips, both within the body.
     sim::AnimationInput input;
     const auto shapes = PosedShapes(sim::Locomotion{}, input);
@@ -820,7 +819,7 @@ TEST_CASE("world: the character loads with its skeleton, its clips, eighteen hit
     CHECK(shapes[0].part == PartNamed("head"));
     CHECK(shapes[0].a.y > 1.4F);
     CHECK(shapes[0].a.y < 1.9F);
-    // Crouched (the clip lowers the hips a long way: the retarget's translation scale carries it to this body).
+    // Crouched (the clip lowers the hips a long way).
     input.crouched = true;
     const auto crouched = PosedShapes(sim::Locomotion{}, input);
     CHECK(crouched[0].a.y < shapes[0].a.y - 0.2F);

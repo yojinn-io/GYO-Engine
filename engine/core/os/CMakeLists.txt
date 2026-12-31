@@ -70,6 +70,7 @@ else()
     target_sources(gyo_os PRIVATE src/common/FileWatchUnavailable.cpp)
 endif()
 add_library(GYO::OS ALIAS gyo_os)
+gyo_third_party_license(gyo_os NAME "Rust (Windows command line)" FILES licenses/Rust-LICENSE-MIT.txt)
 
 target_include_directories(gyo_os PUBLIC
     ${CMAKE_CURRENT_SOURCE_DIR}/include

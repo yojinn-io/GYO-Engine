@@ -76,6 +76,12 @@ struct Field final {
     // Reference: the list its id is in, or whose index has the file it names.
     std::string list;
     bool byFile = false;
+    // Reference to a sound: the fields beside it that say how loud it is played, and of which of the SoundGroups it is.
+    struct Listen final {
+        std::string volume;
+        std::string group;
+    };
+    std::optional<Listen> listen;
     // Group; OneOf: the shared ones; List: one alone, without a name, that says what each of it is.
     std::vector<Field> fields;
     // List of a Group: the field no two may have the same. List of a Group or OneOf: the field that is a weight.
@@ -156,7 +162,7 @@ struct ListSource final {
     std::string catalogType; // empty: the index
 };
 
-// A kind of the game's data other than its maps: one record a file, the files an index lists.
+// A kind of the game's data other than its maps: one record a file, the files an index lists; or the one file there is.
 struct RecordKind final {
     struct TitleOf final {
         std::string record;
@@ -165,6 +171,7 @@ struct RecordKind final {
 
     std::string name; // what a Reference's list says
     LocalText label;
+    std::string file; // the one there is, a content path: none can be added, and nothing refers to it; empty: an index
     std::string index;
     std::string member;
     std::string newFile;             // where a new one goes, "loot/{id}.json"; empty: none can be added
@@ -175,6 +182,16 @@ struct RecordKind final {
     std::string registerId;
     bool referencedFirst = false;    // the index has one before those that refer to it
     std::vector<Field> fields;
+
+    [[nodiscard]] bool IsOneFile() const noexcept { return !file.empty(); }
+    // The file that is looked at for all of it: the one there is, or the index.
+    [[nodiscard]] const std::string& Page() const noexcept { return IsOneFile() ? file : index; }
+};
+
+// Where the size of each group of sounds is: numbers by the groups' names, in the one file of a kind.
+struct SoundGroups final {
+    std::string record;
+    std::string field;
 };
 
 // Raw material of the game's content: files that say nothing of what uses them.
@@ -262,6 +279,7 @@ struct Description final {
     std::vector<RecordKind> records;
     // One that holds what this editor does not know is not here. Empty also for a game from before them.
     std::vector<AssetKind> assets;
+    std::optional<SoundGroups> soundGroups; // none: every sound is as loud as it says itself
     // Where a text is in one language only: it is shown in that one.
     std::vector<std::string> untranslated;
 

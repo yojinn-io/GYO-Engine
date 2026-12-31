@@ -66,7 +66,7 @@ void AddDraft(Requests& requests, const Workspace& workspace, const std::string&
 
 void AddDrafts(Requests& requests, const Records& records, const Workspace& workspace, Problems* const unread) {
     for (const RecordKind& kind : records.Kinds().records) {
-        AddDraft(requests, workspace, kind.index, unread);
+        if (!kind.IsOneFile()) AddDraft(requests, workspace, kind.index, unread);
         if (const auto* const entries = records.Of(kind.name)) {
             for (const Entry& entry : *entries) AddDraft(requests, workspace, entry.path, unread);
         }
@@ -161,7 +161,7 @@ SavePlan PlanSave(const std::shared_ptr<const Project>& project, const Workspace
         static_cast<void>(version(std::string(Asset::kContentManifestName)));
         for (const std::string& catalog : listed->manifest.catalogs) static_cast<void>(version(catalog));
     }
-    for (const RecordKind& kind : project->description.records) static_cast<void>(version(kind.index));
+    for (const RecordKind& kind : project->description.records) static_cast<void>(version(kind.Page()));
     auto catalogs = Asset::ReadContent(project->content);
     Records now = Records::Read(project);
 
@@ -177,6 +177,7 @@ SavePlan PlanSave(const std::shared_ptr<const Project>& project, const Workspace
     std::set<std::string> isIndex;
     std::set<std::string> goes;
     for (const RecordKind& kind : project->description.records) {
+        if (kind.IsOneFile()) continue;
         isIndex.insert(kind.index);
         auto edit = EditOf(requests, kind, now);
         if (!edit) continue;

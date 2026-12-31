@@ -15,6 +15,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 // The data's workspace: the kinds the game has, the records of each, and the one that is looked at. Every change goes
@@ -41,6 +42,15 @@ public:
     void DrawList(const editor::gui::Speech& speech);
     // Where the author clicked to go, if it is a map's: that is not this workspace's to show.
     [[nodiscard]] std::optional<Use> DrawPage(const editor::gui::Speech& speech);
+    // A sound the author asked for: which one of the catalogs, and how loud the game plays it.
+    struct Sound final {
+        std::string id;
+        double gain = 1;
+    };
+    [[nodiscard]] std::optional<Sound> TakeSound() { return std::exchange(sound_, std::nullopt); }
+    void NotHeard(std::string why) { notHeard_ = std::move(why); }
+    // Whether there is something to hear one with.
+    void CanListen(bool can) noexcept { canListen_ = can; }
     // The one the author clicked; none otherwise. Good until the next change. saysWhyNot: also why the game said nothing.
     [[nodiscard]] const Problem* DrawProblems(const editor::gui::Speech& speech, bool saysWhyNot) const;
     [[nodiscard]] std::vector<editor::gui::Hint> Hints(const editor::gui::Speech& speech) const;
@@ -97,7 +107,13 @@ private:
     [[nodiscard]] std::optional<std::size_t> Next(std::size_t step) const;
     void Step(std::size_t step);
     [[nodiscard]] const char* StateOf(const std::string& path) const;
-    [[nodiscard]] bool IsFound(const Entry& entry) const;
+    // For people: the one file of a kind is called what the kind is.
+    [[nodiscard]] std::string NameOf(const editor::gui::Speech& speech, const Entry& entry) const;
+    [[nodiscard]] std::string NameWithKind(const editor::gui::Speech& speech, const Entry& entry, std::string_view between) const;
+    [[nodiscard]] bool IsFound(const editor::gui::Speech& speech, const Entry& entry) const;
+    // Beside what was drawn, where that file is not saved.
+    void DrawState(const editor::gui::Speech& speech, const std::string& path) const;
+
 
     void DrawNotice(const editor::gui::Speech& speech);
     [[nodiscard]] std::optional<Use> DrawRecord(const editor::gui::Speech& speech, const Entry& entry);
@@ -127,7 +143,8 @@ private:
     KeptIn kept_ = KeptIn::File;
     std::map<std::string, KeptIn, std::less<>> notInFile_; // and where they are
 
-    // Where one was: a record, or a kind's page when the path is its index's or the record is no more.
+    // Where one was: a record, or a kind's page when the path is its index's or the record is no more. Of a kind that is one
+    // file that is its page.
     struct Visit final {
         std::string kind;
         std::string path;
@@ -163,6 +180,10 @@ private:
     std::optional<PendingSave::Outcomes> saved_;
     std::string notSaved_; // why
     std::string notChanged_; // why
+    std::string notHeard_; // why
+
+    std::optional<Sound> sound_;
+    bool canListen_ = false;
 };
 
 } // namespace editor::data::gui

@@ -177,4 +177,4 @@ gyo_<product> --play <要求的檔>
 {"programs": {"main": "/…/gyo_object_fps_pvp", "inspect": "/…/gyo_object_fps_pvp-inspect"}}
 ```
 
-名字是遊戲登記執行檔時的 role。工具用 `inspect` 跑第 2、3 節，用 `main` 跑第 4 節，用 `command` 在試玩前更新內容。沒有 `programs` 的 `bake.json` 當成那個遊戲還沒建置。
+名字是遊戲登記執行檔時的 role。工具用 `inspect` 跑第 2、3 節，用 `main` 跑第 4 節，用 `command` 在試玩前更新內容。沒有 `programs` 的 `bake.json` 當成那個遊戲還沒建置。路徑可以是相對的，從這份 `bake.json` 所在的資料夾算；沒有 `command` 就不更新內容，直接試玩。

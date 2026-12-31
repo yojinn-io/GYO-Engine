@@ -1,3 +1,5 @@
+// Ported from Godot (scene/3d/cpu_particles_3d.cpp; 94fc09c62), modified. MIT License: licenses/Godot-LICENSE.txt. Only
+// the emission shapes and the spread are.
 #include "engine/render/Effects.hpp"
 
 #include <algorithm>

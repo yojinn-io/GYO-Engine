@@ -46,7 +46,7 @@ feature branch ──PR──> L1 ──CI gate──> merge ──> master 完�
 - 現在有効なゲームは `object_connect` と `object_fps_pvp` です（`config/games.csv`）。`release=true` のツールは `config/tools.csv` に従います。ゲームに依存するツールはローカルツールなので配布しません。
 - Go module を持つのはゲームだけです。現在は `games/object_fps_pvp/go.mod` 一つで、ゲームの `CMakeLists.txt` が `gyo_game_add_go_service` で service を宣言するときに登録されます。L1 の Linux 行が、登録された module を検査します（vet／test／race）。登録がなければ、検査するものはありません。Engine 自身の Go module はありません。
 - Train は registry から導出します。`tools` train（toolchain 2 platform）と、有効なゲームごとに 1 train（例：`object_fps_pvp`）です。ゲーム train にはそのゲームの native package と、Linux パッケージング行が `go-services.json` に記録した service archive が入ります。同じ release の client、match、Go service は同じ commit と version から作ります。`tools`、`toolchain` はゲーム id として使えません。
-- 配布物は実行可能な製品と必要な依存物です。Engine SDK や source archive は作りません。Toolchain にゲームの source／assets は入らず、ゲームパッケージに CI、tests、acceptance executable、editor、元のアートソースは入りません。Engine は各製品に静的リンクし、必要な third-party dynamic runtime を配置します。
+- 配布物は実行可能な製品と必要な依存物です。Engine SDK や source archive は作りません。Toolchain にゲームの source／assets は入らず、ゲームパッケージに CI、tests、acceptance executable、editor、元のアートソースは入りません。例外は、ゲームがエディターに答えるためのプログラム（role `inspect`）です。ダウンロードしたエディターはこれで内容を検査します（手順は [releasing.zh-Hant.md](releasing.zh-Hant.md) 10.9 節）。Engine は各製品に静的リンクし、必要な third-party dynamic runtime を配置します。
 - ゲームが 0 件でも（CSV が header だけ、全ゲーム無効でも）toolchain の 2 platform を公開できます。選択されたゲームの欠落、compile 失敗、必須検証の失敗は、その実行全体を失敗させます。
 
 ## 3. Trigger と実行内容

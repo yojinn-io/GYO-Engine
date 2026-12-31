@@ -1,3 +1,5 @@
+// Ported from Bevy (bevy_pbr/src/light_probe/environment_filter.wesl; bevy_pbr/src/render/utils.wesl,
+// pbr_lighting.wesl; bevy_render/src/maths.wesl; 6a911653f), modified. MIT License: licenses/Bevy-LICENSE-MIT.txt.
 #pragma once
 
 // render's environment-light processor, render.ibl (C declaration 4.3 point 6; Q-C3-1 A; Design Invariant RD-30): from

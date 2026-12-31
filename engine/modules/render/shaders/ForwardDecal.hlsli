@@ -1,3 +1,4 @@
+// Ported from Bevy (bevy_pbr/src/decal/forward.wesl; 6a911653f), modified. MIT License: licenses/Bevy-LICENSE-MIT.txt.
 #ifndef GYO_RENDER_FORWARD_DECAL_INCLUDED
 #define GYO_RENDER_FORWARD_DECAL_INCLUDED
 // A forward decal's fragment (E declaration E.6.2 point 2; Bevy's get_forward_decal_info,

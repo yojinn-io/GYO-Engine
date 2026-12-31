@@ -1,3 +1,5 @@
+// Ported from Bevy (bevy_post_process/src/motion_blur/motion_blur.wesl; 6a911653f), modified. MIT License:
+// licenses/Bevy-LICENSE-MIT.txt.
 // The motion blur pass, fragment stage (render-pipeline G declaration 2.3 point 6; ShaderAbi.hpp's kMotionBlur*): Bevy's
 // motion_blur.wesl (bevy_post_process/src/motion_blur, at 6a911653f) step for step: each pixel averages the picture
 // along its exposure vector (its motion times the shutter angle), 2 * samples samples jittered by interleaved gradient

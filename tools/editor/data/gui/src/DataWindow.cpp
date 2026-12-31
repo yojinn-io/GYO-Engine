@@ -48,7 +48,7 @@ DataWindow::DataWindow(std::shared_ptr<const Project> project, Workspace workspa
     : session_{Documents::Open(std::move(project), std::move(workspace)), {}} {
     const std::vector<RecordKind>& kinds = Document().All().Kinds().records;
     GYO_ASSERT(!kinds.empty()); // without one there is no such workspace
-    visited_.push_back({kinds.front().name, kinds.front().index});
+    visited_.push_back({kinds.front().name, kinds.front().Page()});
 }
 
 // ---- what follows from a change
@@ -61,6 +61,7 @@ void DataWindow::Changed() {
     saved_.reset();
     notSaved_.clear();
     notChanged_.clear();
+    notHeard_.clear();
     refused_.reset();
 }
 
@@ -135,7 +136,7 @@ void DataWindow::Saved(const PendingSave::Outcomes& outcomes) {
 
 const RecordKind* DataWindow::IndexOf(const std::string_view path) const {
     const auto& kinds = Document().All().Kinds().records;
-    const auto kind = std::ranges::find(kinds, path, &RecordKind::index);
+    const auto kind = std::ranges::find_if(kinds, [&](const RecordKind& one) { return !one.IsOneFile() && one.index == path; });
     return kind != kinds.end() ? &*kind : nullptr;
 }
 
@@ -154,7 +155,7 @@ bool DataWindow::GoTo(const std::string_view path, std::string member) {
     return true;
 }
 
-const std::string& DataWindow::Place() const { return Shown() != nullptr ? visited_[at_].path : ShownKind().index; }
+const std::string& DataWindow::Place() const { return Shown() != nullptr ? visited_[at_].path : ShownKind().Page(); }
 
 std::optional<std::size_t> DataWindow::Next(const std::size_t step) const {
     for (std::size_t at = at_ + step; at < visited_.size(); at += step) {
@@ -355,8 +356,24 @@ const char* DataWindow::StateOf(const std::string& path) const {
     return where == notInFile_.end() ? nullptr : where->second == KeptIn::Nowhere ? "window.unsaved" : "data.draft";
 }
 
-bool DataWindow::IsFound(const Entry& entry) const {
-    return Gui::Contains(Document().All().TitleOf(entry), filter_) || Gui::Contains(IdOf(entry), filter_);
+std::string DataWindow::NameOf(const Gui::Speech& speech, const Entry& entry) const {
+    return !entry.kind->IsOneFile() ? Document().All().TitleOf(entry) : speech(entry.kind->label);
+}
+
+std::string DataWindow::NameWithKind(const Gui::Speech& speech, const Entry& entry, const std::string_view between) const {
+    const std::string name = NameOf(speech, entry);
+    return !entry.kind->IsOneFile() ? speech(entry.kind->label) + std::string(between) + name : name;
+}
+
+bool DataWindow::IsFound(const Gui::Speech& speech, const Entry& entry) const {
+    return Gui::Contains(NameOf(speech, entry), filter_) || Gui::Contains(IdOf(entry), filter_);
+}
+
+void DataWindow::DrawState(const Gui::Speech& speech, const std::string& path) const {
+    const char* const state = StateOf(path);
+    if (state == nullptr) return;
+    ImGui::SameLine();
+    Gui::Colored(color::kWarning, speech(state));
 }
 
 void DataWindow::DrawList(const Gui::Speech& speech) {
@@ -372,10 +389,18 @@ void DataWindow::DrawList(const Gui::Speech& speech) {
         std::vector<const Entry*> listed;
         if (const auto* const entries = all.Of(kind.name)) {
             for (const Entry& entry : *entries) {
-                if (IsFound(entry)) listed.push_back(&entry);
+                if (IsFound(speech, entry)) listed.push_back(&entry);
             }
         }
         if (!filter_.empty() && listed.empty()) continue;
+        if (kind.IsOneFile()) { // nothing is under it
+            constexpr ImGuiTreeNodeFlags kLeaf = ImGuiTreeNodeFlags_SpanAvailWidth | ImGuiTreeNodeFlags_Leaf | ImGuiTreeNodeFlags_NoTreePushOnOpen;
+            ImGui::TreeNodeEx((speech(kind.label) + "###" + kind.name).c_str(), kLeaf | (place == kind.file ? ImGuiTreeNodeFlags_Selected : ImGuiTreeNodeFlags_None));
+            if (ImGui::IsItemClicked()) wanted = kind.file;
+            if (reveal_ && place == kind.file) ImGui::SetScrollHereY();
+            DrawState(speech, kind.file);
+            continue;
+        }
         if (!filter_.empty() || (reveal_ && shown != nullptr && shown->kind == &kind)) ImGui::SetNextItemOpen(true);
         const float right = ImGui::GetCursorPosX() + ImGui::GetContentRegionAvail().x;
         // Its arrow opens it, its name shows its page.
@@ -395,10 +420,7 @@ void DataWindow::DrawList(const Gui::Speech& speech) {
                 ImGui::SameLine();
                 Gui::Colored(color::kMuted, IdOf(*entry));
             }
-            if (const char* const state = StateOf(entry->path)) {
-                ImGui::SameLine();
-                Gui::Colored(color::kWarning, speech(state));
-            }
+            DrawState(speech, entry->path);
         }
         ImGui::TreePop();
     }
@@ -414,6 +436,7 @@ std::optional<Use> DataWindow::DrawPage(const Gui::Speech& speech) {
     if (drawn_ != Place()) {
         drawn_ = Place();
         notChanged_.clear();
+        notHeard_.clear();
         refused_.reset();
         ImGui::SetScrollY(0); // a field that is gone to is scrolled to after this
     }
@@ -424,7 +447,11 @@ std::optional<Use> DataWindow::DrawPage(const Gui::Speech& speech) {
 }
 
 void DataWindow::DrawNotice(const Gui::Speech& speech) {
-    if (!saved_ && notSaved_.empty() && notChanged_.empty()) return;
+    if (!saved_ && notSaved_.empty() && notChanged_.empty() && notHeard_.empty()) return;
+    if (!notHeard_.empty()) {
+        Gui::ColoredWrapped(color::kError, speech("data.not_heard"));
+        Gui::ColoredWrapped(color::kMuted, notHeard_);
+    }
     if (!notChanged_.empty()) {
         Gui::ColoredWrapped(color::kError, speech("data.cannot_change"));
         Gui::ColoredWrapped(color::kMuted, notChanged_);
@@ -443,8 +470,8 @@ void DataWindow::DrawNotice(const Gui::Speech& speech) {
 }
 
 std::optional<Use> DataWindow::DrawRecord(const Gui::Speech& speech, const Entry& entry) {
-    Gui::Title(Document().All().TitleOf(entry));
-    Gui::ColoredWrapped(color::kMuted, speech(entry.kind->label) + "  " + IdOf(entry) + "  " + entry.path);
+    Gui::Title(NameOf(speech, entry));
+    Gui::ColoredWrapped(color::kMuted, !entry.kind->IsOneFile() ? speech(entry.kind->label) + "  " + IdOf(entry) + "  " + entry.path : entry.path);
     if (const char* const state = StateOf(entry.path)) Gui::Colored(color::kWarning, speech(state));
     if (!entry.kind->newFile.empty() && entry.content) {
         if (DrawCopy(speech, entry)) return std::nullopt;
@@ -467,10 +494,14 @@ std::optional<Use> DataWindow::DrawRecord(const Gui::Speech& speech, const Entry
     const Gui::Referred referred = Referred();
     Gui::ChancesShown chances{.refused = refused_};
     if (chance_ && chance_->path == entry.path && (editing_ == entry.path || Document().StepOf(entry.path) == chance_->step)) chances.last = chance_->change;
+    const auto notHeard = [&](const std::string_view member, const Field& field) {
+        if (!canListen_) return std::string("data.no_sound_device");
+        return ListenTo(Document().All(), entry, field, member).silent;
+    };
     ImGui::PushID(entry.path.c_str());
     const Gui::FieldEdits edits = Gui::DrawFields(speech, {.fields = entry.kind->fields, .things = {{entry.content->Root(), inFile}}, .problems = own,
                                                            .lists = Document().All().Lists(), .reveal = std::exchange(revealField_, {}), .referred = referred,
-                                                           .id = entry.id, .idField = entry.kind->id, .goes = true, .chances = chances});
+                                                           .id = entry.id, .idField = entry.kind->id, .goes = true, .notHeard = notHeard, .chances = chances});
     ImGui::PopID();
     ImGui::Separator();
     auto use = DrawUses(speech, entry);
@@ -479,6 +510,12 @@ std::optional<Use> DataWindow::DrawRecord(const Gui::Speech& speech, const Entry
         const Entry* const named = Document().All().Find(edits.goesTo->list, edits.goesTo->value, edits.goesTo->byFile);
         if (named != nullptr) next = named->path;
     }
+    if (edits.listensTo) {
+        const Field& field = *FindField(entry.kind->fields, entry.content->Root(), *edits.listensTo);
+        notHeard_.clear();
+        sound_ = Sound{std::string(*FindValue(entry.content->Root(), *edits.listensTo)->AsString()),
+                       ListenTo(Document().All(), entry, field, *edits.listensTo).gain};
+    }
     Apply(entry, edits); // it is no more after this
     if (!next.empty()) GoTo(next);
     if (use && GoTo(use->path, use->member)) use.reset();
@@ -486,6 +523,7 @@ std::optional<Use> DataWindow::DrawRecord(const Gui::Speech& speech, const Entry
 }
 
 std::optional<Use> DataWindow::DrawUses(const Gui::Speech& speech, const Entry& entry) const {
+    if (entry.kind->IsOneFile()) return std::nullopt; // nothing can refer to it
     const Records& all = Document().All();
     const std::vector<Use> uses = all.UsesOf(entry);
     Gui::Colored(color::kMuted, speech(uses.empty() ? "data.no_uses" : "data.uses", {{"count", std::to_string(uses.size())}}));
@@ -494,7 +532,7 @@ std::optional<Use> DataWindow::DrawUses(const Gui::Speech& speech, const Entry& 
         const Use& use = uses[i];
         std::string line = use.path;
         if (const Entry* const other = all.EntryAt(use.path)) {
-            line = speech(other->kind->label) + "  " + all.TitleOf(*other) + "  " + Gui::NameOfPlace(speech, other->kind->fields, other->content->Root(), use.member);
+            line = NameWithKind(speech, *other, "  ") + "  " + Gui::NameOfPlace(speech, other->kind->fields, other->content->Root(), use.member);
         } else if (const auto thing = use.object ? all.ThingAt(use.path, *use.object) : std::nullopt) {
             const auto map = std::ranges::find(all.Game().maps, std::optional(use.path), &MapEntry::scene);
             line = speech("data.map") + "  " + (map != all.Game().maps.end() ? map->id : use.path) + "  " + speech(thing->kind->label) + " " + std::to_string(*use.object) + "  " +
@@ -593,7 +631,7 @@ const Problem* DataWindow::DrawProblems(const Gui::Speech& speech, const bool sa
     for (std::size_t i = 0; i < problems_.size(); ++i) {
         const Problem& problem = problems_[i];
         const Entry* const entry = Document().All().EntryAt(problem.path);
-        std::string line = entry != nullptr ? speech(entry->kind->label) + " " + Document().All().TitleOf(*entry) : problem.path;
+        std::string line = entry != nullptr ? NameWithKind(speech, *entry, " ") : problem.path;
         if (problem.object) line += " " + std::to_string(*problem.object);
         if (!problem.member.empty()) {
             line += "  " + (entry != nullptr && entry->content ? Gui::NameOfPlace(speech, entry->kind->fields, entry->content->Root(), problem.member) : problem.member);

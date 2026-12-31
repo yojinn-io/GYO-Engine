@@ -182,6 +182,38 @@ TEST_CASE("records: a description's kinds of data are there to use") {
     CHECK(description.FindRecord("maps") == nullptr);
 }
 
+TEST_CASE("records: a kind of one file, how loud its sounds are, and what of that an older or newer description does not say") {
+    const auto described = [](const std::string& played, const std::string& groups = {}) {
+        return Written("\"records\": [", groups + "\"records\": [" + played + ",");
+    };
+    const auto played = [](const std::string& volume, const std::string& files = R"({"file": "audio/played.json"})") {
+        return R"({"name": "played", "label": {"ja": "効果音", "en": "Sounds"}, "files": )" + files + R"(, "fields": [
+            {"name": "clip", "type": "reference", "label": {"ja": "音", "en": "Sound"}, "list": "loot_tables", "listen": {"volume": "volume", "group": "group"}},
+            {"name": "volume", "type": ")" + volume + R"(", "label": {"ja": "音量", "en": "Volume"}}, {"name": "group", "type": "text", "label": {"ja": "組", "en": "Group"}},
+            {"name": "groups", "type": "group", "label": {"ja": "組", "en": "Groups"}, "fields": []}]})";
+    };
+    const std::string groups = R"("sound_groups": {"record": "played", "field": "groups"}, )";
+    const Description description = described(played("number"), groups);
+    REQUIRE(description.records.size() == 5);
+    const RecordKind& kind = *description.FindRecord("played");
+    CHECK(kind.file == "audio/played.json");
+    CHECK(kind.Page() == "audio/played.json");
+    CHECK(kind.index.empty());
+    CHECK(description.FindRecord("items")->Page() == "items/items.json");
+    REQUIRE(FieldAt(kind.fields, "clip").listen.has_value());
+    CHECK(FieldAt(kind.fields, "clip").listen->volume == "volume");
+    CHECK(FieldAt(kind.fields, "clip").listen->group == "group");
+    REQUIRE(description.soundGroups.has_value());
+    CHECK(description.soundGroups->record == "played");
+    CHECK(description.soundGroups->field == "groups");
+
+    CHECK_FALSE(Example().soundGroups.has_value());
+    CHECK_FALSE(FieldAt(described(played("loudness")).FindRecord("played")->fields, "clip").listen.has_value());
+    const Description newer = described(played("number", R"({"found": "audio"})"), groups);
+    CHECK(newer.FindRecord("played") == nullptr);
+    CHECK_FALSE(newer.soundGroups.has_value());
+}
+
 TEST_CASE("records: what this editor does not know is left out, or shown as written, and the rest reads") {
     const Description ordered = Written("\"referenced_first\"", "\"by_name\"");
     CHECK(ordered.FindRecord("loot_tables") == nullptr);
