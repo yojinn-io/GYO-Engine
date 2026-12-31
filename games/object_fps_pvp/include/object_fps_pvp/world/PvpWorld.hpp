@@ -415,6 +415,8 @@ struct WorldOptions final {
     std::size_t spawn = 0;
     // Local: where its player stands first instead, when a standing body has room there (none: at spawn).
     std::optional<sim::SpawnPoint> start{};
+    // Local: the seconds left of the time limit as the match begins (none, or more than the limit: all of it).
+    std::optional<double> timeLeft{};
     // The Match: the users the start waits for (the room's members; none: played from the first step), and how long
     // after the first player came it waits at most (0: no limit).
     std::vector<std::uint64_t> expectUsers{};
@@ -473,6 +475,8 @@ struct MatchStart final {
     std::vector<std::uint64_t> expect;
     std::optional<std::uint64_t> firstTick;
     std::uint32_t deadlineSeconds = 0;
+    // The steps of its time limit that are over as it starts (WorldOptions::timeLeft).
+    std::uint64_t over = 0;
 };
 void HashValue(K::Hasher&, const MatchStart&);
 

@@ -82,8 +82,8 @@ public:
     void Save();
     [[nodiscard]] bool Saving() const noexcept { return wantsSave_ || (save_ && save_->Going()) || (map_ && map_->Saving()); }
     // Starts the game on the map that is open, from the place in the middle of its view, once everything is saved.
-    // Nothing while there is no map, or a game is being started already.
-    void Play();
+    // Nothing while there is no map, or a game is being started already. timeLeft: see PlayRequest.
+    void Play(std::optional<double> timeLeft = std::nullopt);
     // The games that are there, for one who goes on after the window: they are waited for with what is returned. Those
     // that are not there yet do not come.
     [[nodiscard]] std::vector<std::unique_ptr<editor::Play>> TakePlays();

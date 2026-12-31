@@ -41,6 +41,7 @@ constexpr float kProblemsHeight = 180;
 constexpr float kListWidth = 310;
 constexpr float kPropertiesWidth = 350;
 constexpr float kSideMargin = 14; // of the buttons that show and hide the sides
+constexpr int kNearEndSeconds = 20; // left of the time limit, for what a round ends with
 
 const Words& AllWords() {
     static const Words words = [] {
@@ -533,12 +534,16 @@ bool EditorWindow::Starting() const {
 
 bool EditorWindow::CanPlay() const { return map_ && !wanted_ && !refused_ && !Starting(); }
 
-void EditorWindow::Play() {
+void EditorWindow::Play(const std::optional<double> timeLeft) {
     if (!CanPlay()) return;
     ForgetPlaying();
     toPlay_ = map_->PlayFrom();
-    if (!toPlay_) playSaid_ = Phrase{"play.no_room", {}};
-    else if (WhereKept() != KeptIn::File) Save();
+    if (!toPlay_) {
+        playSaid_ = Phrase{"play.no_room", {}};
+        return;
+    }
+    toPlay_->timeLeft = timeLeft;
+    if (WhereKept() != KeptIn::File) Save();
 }
 
 void EditorWindow::BeginPlay() {
@@ -883,8 +888,13 @@ void EditorWindow::DrawState(const gui::Speech& speech) {
         const bool plays = gui::IconTextButton("play", speech("play.play") + "###play");
         ImGui::PopStyleColor();
         ImGui::SetItemTooltip("%s", speech("play.what", {{"key", std::string(gui::kCommandKey) + "+P"}}).c_str());
+        ImGui::SameLine();
+        const std::vector<std::pair<std::string, std::string>> nearEnd{{"seconds", std::to_string(kNearEndSeconds)}};
+        const bool playsNearEnd = gui::IconTextButton("play", speech("play.near_end", nearEnd) + "###play_near_end");
+        ImGui::SetItemTooltip("%s", speech("play.near_end_what", nearEnd).c_str());
         ImGui::EndDisabled();
         if (plays) Play();
+        if (playsNearEnd) Play(kNearEndSeconds);
     }
     ImGui::EndGroup();
     stateWidth_ = ImGui::GetItemRectSize().x;

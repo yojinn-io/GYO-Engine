@@ -4248,6 +4248,28 @@ TEST_CASE("the game is played from the middle of the view, the way one looks, wi
     fs::remove(GivenOf(root) / "given_play_wait");
 }
 
+TEST_CASE("the game is played near the end of its time limit with the button beside it, saved before as ever") {
+    const auto root = MakeTown("window-play-near-end");
+    BuildGame(root);
+    User user(root, ProjectFolder(root));
+    user.Settle();
+    LookAt(user, 12, 12);
+    const auto timeLeft = [&](const Widget& button) -> std::optional<double> {
+        const std::size_t before = Played(root).size();
+        user.Activate(button);
+        user.Until([&] { return Played(root).size() > before && !Says(kStarting); });
+        const auto question = Need(GYO::Engine::Json::Parse(Played(root).back()));
+        const auto left = question.Root().AsObject()->Find("time_left");
+        return left ? std::optional(Need(left->AsDouble())) : std::nullopt;
+    };
+    CHECK_FALSE(timeLeft(kPlay).has_value());
+    user.Map().Choose({804});
+    user.Tap(KeyCode::Delete);
+    CHECK(timeLeft({"bar", "###play_near_end"}) == 20.0);
+    CHECK(ReadFile(ContentFolder(root) / kPath).find("\"id\": 804,") == std::string::npos);
+    CHECK_FALSE(timeLeft(kPlay).has_value()); // it is of the one game
+}
+
 TEST_CASE("what is said of playing is of the game that is open") {
     const auto root = MakeTown("window-play-other");
     BuildGame(root);
