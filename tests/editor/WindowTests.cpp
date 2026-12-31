@@ -4945,6 +4945,31 @@ TEST_CASE("when the process is to end and another's draft of the map is there, t
     CHECK(Need(workspace.Read(KeptKind::Draft, "loot/inn.json")).has_value());
 }
 
+TEST_CASE("when the process is to end and nothing was changed since the drafts, what others have kept meanwhile stays") {
+    const auto root = MakeTownWithData("window-shut-down-kept");
+    const Workspace workspace(Utf8(root / "user"), "object_fps_pvp", Need(OpenProject(ProjectFolder(root))).folder, Utf8(ContentFolder(root)));
+    {
+        User user(root, ProjectFolder(root));
+        user.Settle();
+        user.Map().Choose({804});
+        user.Tap(KeyCode::Delete);
+        user.Window().Show(true);
+        CopyCrate(user, "inn");
+        user.EndProcess();
+    }
+    User user(root, ProjectFolder(root));
+    user.Settle();
+    REQUIRE(user.Map().Document().WhereKept() == KeptIn::Draft);
+    REQUIRE(DataOf(user).WhereKept() == KeptIn::Draft);
+    const Kept theirs{"{}\n", {}};
+    REQUIRE(workspace.Keep(KeptKind::Draft, kPath, theirs).has_value());
+    REQUIRE(workspace.Keep(KeptKind::Draft, "loot/inn.json", theirs).has_value());
+    user.EndProcess();
+    CHECK(Need(workspace.Read(KeptKind::Draft, kPath))->text == theirs.text);
+    CHECK(Need(workspace.Read(KeptKind::Draft, "loot/inn.json"))->text == theirs.text);
+    CHECK(workspace.AllOf(KeptKind::Backup, kPath).empty());
+}
+
 TEST_CASE("when the process is to end and neither a draft nor a backup of the map can be written, the backup of before stays") {
     const auto root = MakeTownWithData("window-shut-down-nowhere");
     const Workspace workspace(Utf8(root / "user"), "object_fps_pvp", Need(OpenProject(ProjectFolder(root))).folder, Utf8(ContentFolder(root)));
