@@ -142,6 +142,7 @@ const Table<ItemFields>& ItemTable() {
                        .Help({"地面に落ちているときの色。未入力なら灰色です", "Its color as it lies on the ground. If empty, gray"})
                        .Text("icon", &LookFields::icon, {"アイコン", "Icon"}, {.notEmpty = true})
                        .Help({"アイコンにする画像の素材 ID。画像がなければ、空のままにします", "The asset id of the picture that is its icon. Leave it empty if there is none"}))
+            .Help({"色と、アイコン", "Its color and its icon"})
             .Rule("use", {"弾薬は使えません", "Ammunition is not used"},
                   [](const ItemFields& read, const data::NoTables&) {
                       return read.ammo && read.use ? std::optional<std::string>("use with ammo: a reload uses it") : std::nullopt;
