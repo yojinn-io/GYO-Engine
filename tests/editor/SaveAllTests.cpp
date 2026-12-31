@@ -1,5 +1,6 @@
 // Several files into the game together, from the drafts to the last of them written (K-6, K-7, K-20).
 #include "editor/data/Batch.hpp"
+#include "editor/data/Documents.hpp"
 #include "editor/data/SaveAll.hpp"
 
 #include "RecordsExample.hpp"
@@ -88,7 +89,7 @@ struct Game final {
     [[nodiscard]] PendingSave::Ask Ask() const {
         return [this](const std::vector<Candidate>& candidates) {
             CheckAnswer answer{{}, Reads(candidates)};
-            for (const Candidate& one : candidates) answer.checked.push_back(one.path);
+            for (const Candidate& one : candidates) (project->description.IsAssetFile(one.path) ? answer.unlisted : answer.checked).push_back(one.path);
             return Result<CheckAnswer>(std::move(answer));
         };
     }
@@ -138,6 +139,18 @@ void KeepInn(const Game& game) {
 }
 
 const std::vector<std::string> kInnFiles{kInn, kCrate, kTown, kNailer, kSmith};
+
+// The first sound of a weapon's clips: two files that are not there yet, and the one that is to name them.
+const std::string kHeld = "weapons/nailer/held/nailer_held.json";
+const std::string kEvents = "weapons/nailer/held/events.json";
+const std::string kSounds = "weapons/nailer/held/sounds.json";
+void KeepSounds(const Game& game) {
+    game.example.Write(kHeld, R"({"version": 1})");
+    game.example.Write("asset_catalog.json", Replaced(game.Text("asset_catalog.json"), "[", R"([{"id": "example.held.nailer", "type": "text", "path": "weapons/nailer/held/nailer_held.json"}, )"));
+    game.Keep(kHeld, R"({"version": 1, "events": "example.events.nailer", "event_sounds": "example.sounds.nailer"})");
+    game.Keep(kEvents, R"({"version": 2, "clips": []})");
+    game.Keep(kSounds, R"({"version": 2, "events": {}})");
+}
 
 } // namespace
 
@@ -224,6 +237,7 @@ TEST_CASE("wherever it stops the next save, with nothing open, puts the rest in,
              game.Keep(kNailer, Replaced(game.Text(kNailer), "\"capacity\": 10", "\"capacity\": 5"));
              game.Keep(kKit, Replaced(game.Text(kKit), "[2, 10]", "[2, 5]"));
          }, false},
+        {"first-sound", KeepSounds, true},
     };
     for (const Case& one : cases) {
         CAPTURE(one.name);
@@ -262,6 +276,26 @@ TEST_CASE("wherever it stops the next save, with nothing open, puts the rest in,
         }
         CHECK(readAlways == one.readsAlways);
     }
+}
+
+TEST_CASE("what a weapon's clips sound by waits as drafts where the data is opened, and one of them that changed outside keeps the others") {
+    const Game game("all-sounds");
+    KeepSounds(game);
+    static_cast<void>(Documents::Open(game.project, game.workspace));
+    CHECK(game.Drafts().size() == 3);
+    for (const auto& [path, outcome] : game.Save()) CHECK(outcome.state == SaveState::Saved);
+    // One that is in the game goes alone.
+    game.Keep(kEvents, R"({"version": 2, "clips": [1]})");
+    CHECK(game.Save().at(kEvents).state == SaveState::Saved);
+    CHECK(game.Text(kEvents).find("[1]") != std::string::npos);
+    game.Keep(kEvents, R"({"version": 2, "clips": [2]})");
+    game.Keep(kSounds, R"({"version": 2, "events": {}, "more": 1})");
+    game.example.Write(kSounds, "{}");
+    const auto outcomes = game.Save();
+    CHECK(outcomes.at(kSounds).state == SaveState::ChangedOutside);
+    CHECK(outcomes.at(kEvents).why == Phrase{"save.draft_waits", {{"file", kSounds}}});
+    CHECK(game.Text(kSounds) == "{}");
+    CHECK(game.Text(kEvents).find("[1]") != std::string::npos);
 }
 
 TEST_CASE("one that goes is taken out with its file, once nothing has it, and its draft with it") {

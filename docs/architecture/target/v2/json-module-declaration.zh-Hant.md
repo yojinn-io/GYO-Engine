@@ -1,3 +1,4 @@
+<!-- batch: old-architecture-target-v2 -->
 # 事前宣告：JSON Module（`v8-arch-gyo2-json-module`）
 
 更新：2026-11-20（修訂 1）。Owner：架構（GYO2 主會話開的任務卡）。**狀態：動工前核准（2026-11-20）；照第 10 節實作，合併前做合併前核准。**

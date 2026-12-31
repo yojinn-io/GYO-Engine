@@ -1,3 +1,4 @@
+<!-- batch: old-architecture-target-v2 -->
 # 交互第一批：按 E 開關的門、交互的骨架、Map 與 Scene 分開（`v8-arch-gyo2-interact-door`）
 
 任務卡，2026-11-27。這一階段只做研究與事前宣告，交使用者核准；#367（模式配置）已合併（`gyo2` 99e20ae3），**宣告的動工前核准還沒給，核准前不寫程式**。作者 Opus 5.5／high。

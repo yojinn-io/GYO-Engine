@@ -1,3 +1,4 @@
+<!-- batch: old-architecture-target-v2 -->
 # 概念層：重新審核與重構稿（`v8-arch-rebuild`）
 
 更新：2026-11-14。Owner：架構（架構師會話，主會話 Fable 親自讀原文與撰寫）。**狀態：v2，暫定稿，還不能當基準。別模型檢查（Opus／xhigh）指出 blocker 4、should 10，全部採用；第一部分的表之後加了 1.6 的更正與補列，第二、三、四部分重寫。確認之前不動工。**

@@ -1,3 +1,4 @@
+<!-- batch: old-tools-plans-v8 -->
 # ui_editor 的審查（2026-10-30）
 
 審查對象：`tools/ui_editor`（分支 `claude/v8-tool-line-3a892c`，`d5a97fce`）。使用者要求「給這個 UI Editor 一個評價」「原先 UI Editor 有代碼結構，你一起審查」。照 AGENTS §13，先看 Architecture、Ownership、Dependency，再看程式。只審查，沒有修改。

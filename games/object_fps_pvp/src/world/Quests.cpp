@@ -54,12 +54,17 @@ const Table<QuestFields>& FileFields() {
                                                 if (!definition) throw std::runtime_error(at + " '" + id + "' is no item's id");
                                                 return *definition;
                                             })
-                                 .Integer("count", &DeliverFields::count, {"個数", "Count"}, 1, {.min = 1.0, .max = data::kMostUnsigned32});
+                                 .Help({"渡すアイテム。同じアイテムは、一つの依頼に一度だけ書けます", "The item to bring. A quest asks for one item only once"})
+                                 .Integer("count", &DeliverFields::count, {"個数", "Count"}, 1, {.min = 1.0, .max = data::kMostUnsigned32})
+                                 .Help({"全部でいくつ渡すか", "How many in all"});
         const auto objective = Table<ObjectiveFields>()
                                    .Id("id", &ObjectiveFields::id, {"ID", "Id"}, sim::kMaxContentIdBytes, "objective_1")
-                                   .Group("deliver", &ObjectiveFields::deliver, {"渡す", "Hand over"}, deliver);
-        const auto reward = Table<RewardFields>().List("items", &RewardFields::items, {"アイテム", "Items"},
-                                                       data::GroupElement({"アイテム", "Item"}, ItemContentFields<PickupContent, QuestFileTables>()), {.min = 1});
+                                   .Group("deliver", &ObjectiveFields::deliver, {"渡す", "Hand over"}, deliver)
+                                   .Help({"集めて渡す物と、その数", "What to bring, and how many"});
+        const auto reward = Table<RewardFields>()
+                                .List("items", &RewardFields::items, {"アイテム", "Items"},
+                                      data::GroupElement({"アイテム", "Item"}, ItemContentFields<PickupContent, QuestFileTables>()), {.min = 1})
+                                .Help({"全部いっしょに、倉庫に入ります", "All of these go to the stash"});
         // Whether there is such a quest is said once all of them are read: it may be listed later.
         const auto before = data::ReferenceElement<QuestFileTables>({"依頼", "Quest"}, QuestList(),
                                                                     [](const std::string& id, const std::string&, const QuestFileTables&) { return id; });
@@ -67,11 +72,16 @@ const Table<QuestFields>& FileFields() {
             .Version(1)
             .Id("id", &QuestFields::id, {"ID", "Id"}, sim::kMaxContentIdBytes)
             .Line("name", &QuestFields::name, {"名前", "Name"}, {.line = "quest.{id}.name"})
+            .Help({"依頼の名前。遊ぶ人に見せる言葉で書きます", "The name of the quest, in words for players"})
             .Line("text", &QuestFields::text, {"説明", "Description"}, {.line = "quest.{id}.text"})
+            .Help({"何をする依頼かを、遊ぶ人に伝える文", "What players are told the quest is about"})
             .List("after", &QuestFields::after, {"先に終える依頼", "Quests to finish first"}, before, {})
+            .Help({"これを全部終えると、この依頼を受けられます。空なら、はじめから受けられます", "It can be accepted once all of these are finished. Empty: from the start"})
             .List("objectives", &QuestFields::objectives, {"必要な物", "What it asks for"}, data::GroupElement({"必要な物", "Objective"}, objective),
                   {.min = 1, .unique = "id"})
-            .Group("reward", &QuestFields::reward, {"報酬", "Reward"}, reward);
+            .Help({"全部そろえて渡すと、依頼が終わります", "Handing all of these over finishes it"})
+            .Group("reward", &QuestFields::reward, {"報酬", "Reward"}, reward)
+            .Help({"依頼を終えると受け取る物", "What is given for it"});
     }();
     return table;
 }

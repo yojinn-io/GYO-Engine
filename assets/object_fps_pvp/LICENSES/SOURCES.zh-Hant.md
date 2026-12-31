@@ -1,5 +1,7 @@
 # Object_FPS_PVP 資產的來源
 
+用內容編輯器匯入或換掉的素材記在同一個資料夾的 `sources.json`，不寫在這裡；兩邊都有的，以 `sources.json` 為準。
+
 依據：移植盤點（`games/object_fps_pvp/docs/porting-inventory.zh-Hant.md`）第 6 節；授權的決定見 HANDOFF `v8-arch-gyo2-pvp-assets-license`（使用者 2026-11-23「除了骨骼動畫，都是我自己做的。」）。2026-11-29 更正手臂骨架與第一人稱動畫的來源：HANDOFF `v8-arch-gyo2-asset-sources-arms-nailer`（使用者「Arms 的手我是用cc0 授權的 模型來改的，唯一留下的只有骨骼動畫。」「Nailer 是我做的。」）。
 
 | 檔 | 來源 | 授權 |
@@ -29,6 +31,6 @@
 | `skies/kiriyu_black_hole_eyes.png`、`…_eyes_table.png`、`…_eyes_index.png` | 全部由程式算出（2026-12-29，`pvp-black-hole-eyes-declaration.zh-Hant.md` 第 3 節）；時刻與黑洞的方向取自 `skies/skies.json`、`skies/kiriyu_black_hole.material.json`。產生器 `games/object_fps_pvp/skies-src/black_hole_eyes.py`；沒有用到其他素材 | 自製 |
 | `icons/bandage.png`、`icons/swift.png` | 自己畫的輪廓，由程式畫成圖（`games/object_fps_pvp/icons-src/item_icons.py`；2026-12-31，`v8-product-pvp-effects-inventory`）；沒有用到其他素材 | 自製 |
 | `characters/player/*.json`、`weapons/**/*.json` | 產品自己的資料 | 產品的資料 |
-| `rules/movement_rules.json`、`rules/damage_rules.json`、`rules/death_rules.json`、`rules/death_training.json`、`rules/death_raid.json`、`rules/death_safehouse.json`、`rules/time_limit_raid.json`、`rules/player_actions_none.json`、`rules/player_actions_safehouse.json`、`rules/record_none.json`、`rules/lag_compensation_rules.json`、`weapons/weapons.json`、`weapons/*/weapon.json`、`items/**`、`modes/*.json`、`scenes/*.json`、`ui/hit_feedback.json`、`ui/doors.json`、`ui/block_bodies.json`、`ui/lines.json`、`ui/focus_card.json`、`audio/sfx.json`、`skies/skies.json`、`skies/*.ibl`、`surfaces/surfaces.json` | 產品自己的資料 | 產品的資料 |
+| `rules/movement_rules.json`、`rules/damage_rules.json`、`rules/death_rules.json`、`rules/death_training.json`、`rules/death_raid.json`、`rules/death_safehouse.json`、`rules/time_limit_raid.json`、`rules/player_actions_safehouse.json`、`rules/record_none.json`、`rules/lag_compensation_rules.json`、`weapons/weapons.json`、`weapons/*/weapon.json`、`items/**`、`modes/*.json`、`scenes/*.json`、`ui/hit_feedback.json`、`ui/doors.json`、`ui/block_bodies.json`、`ui/lines.json`、`ui/focus_card.json`、`audio/sfx.json`、`skies/skies.json`、`skies/*.ibl`、`surfaces/surfaces.json` | 產品自己的資料 | 產品的資料 |
 
 更正（2026-11-29）：舊的一體檔 `Nailer1_FPS.fbx`（2026-11-28 拆檔前，已不在 repo）在移植盤點第 6 節記成「使用者本人製作」。其中的手臂骨架與第一人稱動畫衍生自上面的 Quaternius CC0 模型，不是本人製作；槍與手臂的網格才是本人製作。2026-11-28 至 29 這份表把骨架記成「unrecorded」，也以這次的更正為準。

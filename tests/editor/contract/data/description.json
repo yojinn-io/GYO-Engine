@@ -140,5 +140,21 @@
         ]}}
       ]
     }
-  ]
+  ],
+  "assets": {
+    "kinds": [
+      {"name": "held_model", "label": {"ja": "手に持つモデル", "en": "Held model"}, "holds": "model", "owner": {"ja": "持ち物", "en": "Held thing"},
+       "path": "weapons/{owner}/held/models/{file}", "id": "example.model.{owner}", "new": false,
+       "pictures": {"path": "weapons/{owner}/held/pictures/{file}", "id": "example.picture.{owner}.{name}"}},
+      {"name": "held_clip", "label": {"ja": "手に持つ動き", "en": "Held animation"}, "holds": "clips", "owner": {"ja": "持ち物", "en": "Held thing"},
+       "path": "weapons/{owner}/held/clips/{file}", "id": "example.clip.{owner}.{name}", "private": true, "moves": ["held_model"],
+       "markers": {"path": "weapons/{owner}/held/events.json", "id": "example.events.{owner}", "events": [
+         {"event": "load", "once": true, "label": {"ja": "入る", "en": "Goes in"}, "help": {"ja": "音を合わせます", "en": "The sound is timed to it"}}
+       ]},
+       "sounds": {"path": "weapons/{owner}/held/sounds.json", "id": "example.sounds.{owner}", "groups": ["effects"], "events": [
+         {"event": "fire", "label": {"ja": "撃った時", "en": "When it is fired"}}
+       ], "from": {"path": "weapons/{owner}/held/{owner}_held.json", "markers": "events", "sounds": "event_sounds"}}},
+      {"name": "noise", "label": {"ja": "音", "en": "Sound"}, "holds": "sound", "path": "audio/{file}", "id": "example.audio.{name}"}
+    ]
+  }
 }

@@ -326,7 +326,6 @@ present::UiLine RefusalLine(const PW::ItemRefusal refusal) noexcept {
     case PW::ItemRefusal::SlotTaken: return present::UiLine::RefusalSlotTaken;
     case PW::ItemRefusal::BadCount: return present::UiLine::RefusalBadCount;
     case PW::ItemRefusal::NotRevealed: return present::UiLine::RefusalNotRevealed;
-    case PW::ItemRefusal::WornFromSave: return present::UiLine::RefusalWornFromSave;
     case PW::ItemRefusal::NotEmpty: return present::UiLine::RefusalNotEmpty;
     case PW::ItemRefusal::NotAllowedHere: return present::UiLine::RefusalNotAllowedHere;
     case PW::ItemRefusal::HandsBusy: return present::UiLine::RefusalHandsBusy;
@@ -496,15 +495,11 @@ bool OverWrongKind(const PW::GameRules& rules, const InventorySnapshot& inventor
 StashDrop StashDropOf(const PW::GameRules& rules, const InventoryRow& from, const std::optional<InventoryRow>& to,
                       const std::optional<InventoryList> list, const GYO::Kernel::EntityId stash) {
     if (!from.item || from.slot == 0) return {};
-    const bool toCarriedSlot = to && to->holder != stash && to->slot != 0;
-    const bool stow = toCarriedSlot && StowsInto(rules, from, to);
     if (from.holder == stash) {
-        if (toCarriedSlot) return {StashDropKind::TakeOut, from, *to, stow};
-        return {};
+        if (!to || to->holder == stash || to->slot == 0) return {};
+        return {StashDropKind::TakeOut, from, *to, StowsInto(rules, from, to)};
     }
     if (list == InventoryList::Opened) return {StashDropKind::PutAway, from, to.value_or(InventoryRow{})};
-    if (stow && from.holder == to->item->id) return {};
-    if (toCarriedSlot && !(to->holder == from.holder && to->slot == from.slot)) return {StashDropKind::Move, from, *to, stow};
     return {};
 }
 

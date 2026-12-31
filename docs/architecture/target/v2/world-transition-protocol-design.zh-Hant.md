@@ -1,3 +1,4 @@
+<!-- batch: old-architecture-target-v2 -->
 # World 轉換協議（設計）
 
 - **狀態**：設計。修訂 1（敵對檢查後，見第 10 節）。第 7 節 Q1～Q7 使用者 2026-12-18 已全部定案（HANDOFF `v8-arch-gyo2-1218-527-shrink-a-protocol`、`v8-arch-gyo2-1218-527-q1-where-generic`～`v8-arch-gyo2-1218-527-q7-announce-at-swap`，gyo2 `a936b10aa`）；定案寫回第 5、6、7 節。

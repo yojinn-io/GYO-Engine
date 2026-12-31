@@ -1,3 +1,4 @@
+<!-- batch: old-architecture-target -->
 # Scheduler
 
 > Status: target, not implemented

@@ -65,7 +65,7 @@ enum class UiLine : std::uint8_t {
     ItemHolds,       // item.holds (others are in the item)
     ItemWindow,      // item.window: {item}, {place} (the title of the window of what is in it)
     ItemPlaceOf,     // item.place_of: {holder}, {slot} (a place there in another's)
-    ItemPutAway,     // item.put_away: ... on a page of the save (into the stash)
+    ItemPutAway,     // item.put_away: ... on the stash's page (into the stash)
     ItemUse,         // item.use: the button that uses the item selected
     ItemUsing,       // item.using: ... while one is used
     // What using an item does (UseText): each part of it, two parts one after the other, and how long it takes.
@@ -87,7 +87,6 @@ enum class UiLine : std::uint8_t {
     RefusalSlotTaken,
     RefusalBadCount,
     RefusalNotRevealed,
-    RefusalWornFromSave,
     RefusalNotEmpty,
     RefusalNotAllowedHere,
     RefusalHandsBusy,
@@ -96,10 +95,6 @@ enum class UiLine : std::uint8_t {
     RefusalBadItem,
     // refusal.stash.*: why the stash page moved nothing, where no item's refusal says it.
     StashNoEntry,       // refusal.stash.no_entry
-    StashUnknownItem,   // refusal.stash.unknown_item: {item}
-    StashBadState,      // refusal.stash.bad_state: {item}, {reason}
-    StashNoSlot,        // refusal.stash.no_slot
-    StashNoRoom,        // refusal.stash.no_room
     StashCarriedStage,  // refusal.stash.carried_stage (a stage the player carries nothing of the save's on)
     StashUnsettled,     // refusal.stash.unsettled (the carried items are in a Match still open)
     // stash.*: what a move of the stash page says, and how many items the stash has.
@@ -160,7 +155,7 @@ enum class UiLine : std::uint8_t {
     RoundFailedRecordFailed,  // {why}
     RoundItemsLost,
     StatusNote,  // {status}, {note}
-    // save.*: why the save was not read or written (SaveText; refusal.stash.unsettled is one of them).
+    // save.*: why the save was not read or written (SaveText).
     SaveNoDirectory,
     SaveUnreadable,  // {detail}
     SaveBad,  // {detail}

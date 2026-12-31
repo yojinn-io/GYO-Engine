@@ -1,3 +1,4 @@
+<!-- batch: old-architecture-target-v2 -->
 # C 段小宣告：陰影與環境（`v8-arch-gyo2-render-c`）
 
 2026-12-02。Owner：渲染 C 段的任務卡（GYO2 主會話開，HANDOFF `v8-arch-gyo2-mechanism-cards-1202`）。模型／檔位 Opus／high（上段：公開介面＝光的陰影欄位、`Skybox`、`EnvironmentMapLight`、prepass 與 SSAO 的元件；資料形式＝render target 的層與形狀、`PassDepth` 的層、`Instance3D` 的旗標、view 的貼圖 ABI、立方體貼圖與工具的輸出）。

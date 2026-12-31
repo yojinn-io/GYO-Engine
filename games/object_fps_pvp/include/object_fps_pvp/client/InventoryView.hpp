@@ -215,10 +215,10 @@ enum class WearDrop : std::uint8_t { Nothing, Wears, Taken };
 
 // What a drag released on the stash page asks (inventory-i4-ui declaration 4.7). What is opened there is the stash: its
 // rows' holder is stash, their slot the stashed item's place in it plus one. A carried item onto the stash (a row of it
-// or between them): put away; a stashed item onto a carried slot: taken out into it; a carried item onto another carried
-// slot: moved there; either onto a carried container it goes into (StowsInto): into that (stow), where there is room. Anything else (its own slot, off every list): nothing. Whether it may move is the save's (the
-// move's refusal says why not).
-enum class StashDropKind : std::uint8_t { Nothing, PutAway, TakeOut, Move };
+// or between them): put away; a stashed item onto a carried slot: taken out into it, or into the
+// carried container there it goes into (StowsInto; stow), where there is room. Anything else: nothing goes between the two
+// (DropOf says what a drag among one's own asks).
+enum class StashDropKind : std::uint8_t { Nothing, PutAway, TakeOut };
 struct StashDrop final {
     StashDropKind kind = StashDropKind::Nothing;
     InventoryRow from;
