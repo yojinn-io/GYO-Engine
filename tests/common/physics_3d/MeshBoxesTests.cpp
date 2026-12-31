@@ -332,9 +332,10 @@ TEST_CASE("mesh_boxes: more flat heights than it cuts at are still covered") {
     // And by no more than two of the coarser cells, which are under 0.06.
     for (float x = 0.1F; x < 4.0F; x += 0.1F) CHECK_FALSE(Covers(boxes, {x, x + 0.14F, 0.5F}));
 
-    // Two faces close together at the end of many, with a long way to the next: the far one is the side of the hole.
+    // Three faces close together at the end of many, with a long way to the next: the last is the side of the hole.
     Mesh door = DoorFrame();
     door.Box({-1.0F, 0.0F, -0.015625F}, {-0.63671875F, 2.5F, 0.0F});
+    door.Box({-1.0F, 1.0F, -0.046875F}, {-0.6328125F, 1.25F, -0.03125F});
     for (int i = 1; i <= 70; ++i) {
         const float x = -1.0F + static_cast<float>(i) / 256.0F;
         door.Box({x, 1.0F, -0.03125F}, {x + 1.0F / 512.0F, 1.25F, -0.015625F});
