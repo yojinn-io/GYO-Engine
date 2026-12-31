@@ -1,0 +1,24 @@
+{
+  "cases": [
+    {"name": "as it is placed: no box touched, no route",
+     "object": {"id": 703, "set": "monsters", "data": {"at": [16, 0, 14], "yaw": 3.14, "spawn": "hooded_spirit"}}},
+    {"name": "a route begun: one point",
+     "object": {"id": 703, "set": "monsters", "data": {"at": [16, 0, 14], "yaw": 3.14, "spawn": "hooded_spirit", "route": {"points": [{"at": [17, 0, 8]}], "at_end": "back"}}}},
+    {"name": "a route back the way it came",
+     "object": {"id": 703, "set": "monsters", "data": {"at": [16, 0, 14], "yaw": 3.14, "spawn": "hooded_spirit", "route": {"points": [{"at": [17, 0, 8]}, {"at": [16, 0, 6]}, {"at": [14, 0, 7]}], "at_end": "back"}}}},
+    {"name": "a route round again",
+     "object": {"id": 703, "set": "monsters", "data": {"at": [16, 0, 14], "yaw": 3.14, "spawn": "hooded_spirit", "route": {"points": [{"at": [17, 0, 8]}, {"at": [16, 0, 6]}, {"at": [14, 0, 7]}], "at_end": "loop"}}}},
+    {"name": "a route with its own rests",
+     "object": {"id": 703, "set": "monsters", "data": {"at": [16, 0, 14], "yaw": 3.14, "spawn": "hooded_spirit", "route": {"points": [{"at": [17, 0, 8]}, {"at": [16, 0, 6]}, {"at": [14, 0, 7]}], "at_end": "back", "rest_seconds": 2, "rest_to_seconds": 5}}}},
+    {"name": "a route begun on one that stood guard: on, and written",
+     "object": {"id": 703, "set": "monsters", "data": {"at": [16, 0, 14], "yaw": 3.14, "spawn": "hooded_spirit", "patrol": true, "route": {"points": [{"at": [17, 0, 8]}], "at_end": "back"}}}},
+    {"name": "a route that is off is kept",
+     "object": {"id": 703, "set": "monsters", "data": {"at": [16, 0, 14], "yaw": 3.14, "spawn": "hooded_spirit", "patrol": false, "route": {"points": [{"at": [17, 0, 8]}, {"at": [16, 0, 6]}, {"at": [14, 0, 7]}], "at_end": "back"}}}},
+    {"name": "stands guard",
+     "object": {"id": 703, "set": "monsters", "data": {"at": [16, 0, 14], "yaw": 3.14, "spawn": "hooded_spirit", "patrol": false}}},
+    {"name": "every box off",
+     "object": {"id": 703, "set": "monsters", "data": {"at": [16, 0, 14], "yaw": 3.14, "spawn": "hooded_spirit", "patrol": false, "investigate": false, "search": false}}},
+    {"name": "every box on, and written",
+     "object": {"id": 703, "set": "monsters", "data": {"at": [16, 0, 14], "yaw": 3.14, "spawn": "hooded_spirit", "patrol": true, "investigate": true, "search": true}}}
+  ]
+}

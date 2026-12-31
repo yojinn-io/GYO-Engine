@@ -9844,7 +9844,7 @@ std::shared_ptr<const PW::GameContent> MonsterContent(const std::string& spawn, 
         "at": [2.5, 0, 12], "yaw": 3.14159265, "spawn": ")" + spawn + R"(", "respawn": {"seconds": 2}}})";
     if (!beside.empty()) objects += R"(, {"id": 702, "set": "monsters", "data": {"at": [7.5, 0, 12], "yaw": 3.14159265, "spawn": ")" + beside + R"("}})";
     auto scene = PW::ParseScene(R"({"version": 1, "id": "room", "objects": [)" + objects + "]}",
-                                copy->kinds, PW::SceneTables{PW::ItemTables{copy->weapons, copy->items}, copy->loot, copy->monsterSpawns, {}, {}, copy->characters.kinds}, error);
+                                copy->kinds, PW::SceneTables{PW::ItemTables{copy->weapons, copy->items}, copy->loot, copy->monsterSpawns, {}, {}, copy->characters.kinds, copy->brains}, error);
     REQUIRE_MESSAGE(scene.has_value(), error);
     copy->scenes.at(0) = std::move(*scene);
     return copy;
@@ -10308,7 +10308,7 @@ std::shared_ptr<const PW::GameContent> WithKeeper(const bool two = false) {
         auto scene = PW::ParseScene(R"({"version": 1, "id": "room", "objects": [)" + (two ? other : std::string()) + R"(
             {"id": 701, "set": "monsters", "data": {"at": [2.5, 0, 12], "yaw": 3.14159265, "spawn": "keeper"}},
             {"id": 1101, "set": "areas", "data": {"at": [2.5, 0, 10], "yaw": 0, "size": [5, 4, 8]}}]})",
-                                    copy->kinds, PW::SceneTables{PW::ItemTables{copy->weapons, copy->items}, copy->loot, copy->monsterSpawns, {}, {}, copy->characters.kinds}, error);
+                                    copy->kinds, PW::SceneTables{PW::ItemTables{copy->weapons, copy->items}, copy->loot, copy->monsterSpawns, {}, {}, copy->characters.kinds, copy->brains}, error);
         REQUIRE_MESSAGE(scene.has_value(), error);
         copy->scenes.at(0) = std::move(*scene);
         return copy;
@@ -12312,7 +12312,7 @@ struct TestCutscene final : TestContentRoot {
         REQUIRE(scene.find(named) != std::string::npos);
         scene.replace(scene.find(named), named.size(), kTestCutscene);
         std::string error;
-        auto read = PW::ParseScene(scene, copy->kinds, PW::SceneTables{{copy->weapons, copy->items}, copy->loot, copy->monsterSpawns, {}, {}, copy->characters.kinds}, error);
+        auto read = PW::ParseScene(scene, copy->kinds, PW::SceneTables{{copy->weapons, copy->items}, copy->loot, copy->monsterSpawns, {}, {}, copy->characters.kinds, copy->brains}, error);
         REQUIRE_MESSAGE(read.has_value(), error);
         if (!options.sceneNamesIt) {
             for (PW::SceneObject& object : read->objects) object.data.timelines.clear();
