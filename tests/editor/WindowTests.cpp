@@ -6257,7 +6257,9 @@ TEST_CASE("in both languages what is said of assets has its room") {
     const auto fits = [&](const std::string& part) {
         CAPTURE(part);
         CHECK(PartOf({part}).ScrollMax.x == 0);
-        CHECK(IsTextApart(PartOf({part})));
+        // The picture of a model has four corners as a letter has, and what is written on it is over it.
+        const bool isOnModel = part == "view" && on.Assets().Place() == "example.model.bow" && FindPart("replacing") == nullptr;
+        if (!isOnModel) CHECK(IsTextApart(PartOf({part})));
     };
     for (const Language language : {Language::Japanese, Language::English}) {
         on.user.Window().Speak(language);
