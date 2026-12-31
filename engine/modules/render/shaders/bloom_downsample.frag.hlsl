@@ -1,3 +1,6 @@
+// Ported from Bevy (bevy_post_process/src/bloom/bloom.wesl; 6a911653f), modified. MIT License:
+// licenses/Bevy-LICENSE-MIT.txt.
+// Bevy names LearnOpenGL's article "Phys. Based Bloom" and Call of Duty's slides as the source of the 13 taps.
 // The bloom's downsample, fragment stage (render-pipeline D declaration 1.3 point 2; ShaderAbi.hpp's kBloomDownsample*):
 // Bevy's downsample_first and downsample (bevy_post_process/src/bloom/bloom.wesl at 6a911653f, :48-170), FIRST_DOWNSAMPLE
 // and USE_THRESHOLD read from the parameters. One way for the 13 taps: Bevy's UNIFORM_SCALE path takes them at constant

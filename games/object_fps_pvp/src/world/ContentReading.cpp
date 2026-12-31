@@ -2,6 +2,8 @@
 
 #include "data/FieldTable.hpp"
 #include "data/JsonFields.hpp"
+#include "object_fps_pvp/present/Controls.hpp"
+#include "object_fps_pvp/present/SoundCues.hpp"
 #include "object_fps_pvp/sim/Arena.hpp"
 #include "object_fps_pvp/world/PvpWorld.hpp"
 #include "world/ContentText.hpp"
@@ -23,6 +25,7 @@ std::string FolderOf(const std::string& path) { return path.substr(0, path.rfind
 // The index whose list a file of this path would be on; empty: none's.
 std::string IndexFor(const std::string& path) {
     for (const data::RecordNote& kind : ContentRecords()) {
+        if (std::holds_alternative<data::OneFile>(kind.files.source)) continue; // read whatever the others are: never asked about here
         if (path.starts_with(FolderOf(IndexOf(kind.files)))) return IndexOf(kind.files);
     }
     return {};
@@ -31,6 +34,22 @@ std::string IndexFor(const std::string& path) {
 } // namespace
 
 const std::string& IndexOf(const data::ContentList& list) { return std::get<data::ListedFiles>(list.source).index; }
+
+void ReadClientSettings(ContentReading& reading) {
+    const auto read = [&](const data::RecordNote& kind, const auto& parse) {
+        const std::string& path = std::get<data::OneFile>(kind.files.source).file;
+        data::Refusal refusal;
+        const auto text = reading.Text(path, refusal.detail);
+        if (text && parse(*text, refusal)) {
+            reading.Read(path);
+        } else {
+            reading.Refuse(path, std::move(refusal));
+        }
+    };
+    // (The Client starts without the sounds' file, silent. Here it is wrong: nothing in the editor makes it again.)
+    read(present::SoundRecord(), [](const std::string& text, data::Refusal& refusal) { return present::ParseSoundSettings(text, refusal).has_value(); });
+    read(present::ControlsRecord(), [](const std::string& text, data::Refusal& refusal) { return present::ParseControlsSettings(text, refusal).has_value(); });
+}
 
 std::optional<std::vector<std::string>> ParseFolders(const std::string_view text, const std::string& member, const std::string& noun, std::string& error) {
     data::Refusal refusal;

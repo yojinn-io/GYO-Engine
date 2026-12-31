@@ -30,6 +30,15 @@
       }
     },
     {
+      "name": "private",
+      "displayName": "dev with the private animations, of assets/private unless GYO_PRIVATE_ASSETS says another folder",
+      "inherits": "dev",
+      "cacheVariables": {
+        "GYO_OUTPUT_ROOT": "${sourceDir}/build/target-private",
+        "GYO_PRIVATE_ASSETS": "${sourceDir}/assets/private"
+      }
+    },
+    {
       "name": "test",
       "displayName": "Engine, selected games and default tools quality checks",
       "inherits": "dev",
@@ -119,6 +128,10 @@
     {
       "name": "dev",
       "configurePreset": "dev"
+    },
+    {
+      "name": "private",
+      "configurePreset": "private"
     },
     {
       "name": "test",

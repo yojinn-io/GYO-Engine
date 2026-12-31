@@ -1,4 +1,4 @@
-# The tests' own weapons, items, loot tables and monsters
+# The tests' own weapons, items, loot tables, sounds, controls and monsters
 
 The game's World and Client tests play the shipped content (`assets/object_fps_pvp`) with these files in place of the
 shipped ones of the same names (`tests/object_fps_pvp/CMakeLists.txt` lays it out in the build directory). The tests count
@@ -14,5 +14,8 @@ not to be hunted in the middle of it. What the shipped one does is checked on th
 
 `items/bandage`, `items/swift_tonic` and `characters/hooded_spirit` do nothing here: they name no effect, so that a test may
 write a list of effects of its own. The items used and the blows that give effects are the tests' own (in their code).
+
+`audio/sfx.json` and `controls/controls.json` are whole: a member their readers gain is written here as well. The logic tests
+read them where they are.
 
 A change to the shipped files or to these is laid out by a build: build before running the tests.
