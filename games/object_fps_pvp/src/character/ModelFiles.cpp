@@ -37,10 +37,18 @@ ModelFiles::ModelFiles(std::string root, const std::optional<std::string>& pack)
 
 void ModelFiles::AddCatalog(const std::string& root) {
     const std::string text = TextUnder(root, "asset_catalog.json");
-    const auto document = data::ParseDocument(text);
-    const auto catalog = data::AsObject(document.Root(), "asset_catalog.json");
+    try {
+        AddEntries(text, root);
+    } catch (const std::runtime_error& failure) {
+        throw std::runtime_error(root + "/asset_catalog.json: " + failure.what());
+    }
+}
+
+void ModelFiles::AddEntries(const std::string& catalogText, const std::string& root) {
+    const auto document = data::ParseDocument(catalogText);
+    const auto catalog = data::AsObject(document.Root(), "the catalog");
     const auto assets = data::Member(catalog, "assets").AsArray();
-    if (!assets) throw std::runtime_error("asset_catalog.json: assets is not an array");
+    if (!assets) throw std::runtime_error("assets is not an array");
     for (const auto item : assets.value()) {
         const auto asset = data::AsObject(item, "a catalog entry");
         Entry entry;
@@ -56,7 +64,7 @@ void ModelFiles::AddCatalog(const std::string& root) {
         const std::string id = data::String(data::Member(asset, "id"), "id");
         // Which of the two would be read is not known. What else a pack may not have, the build says.
         if (const auto known = entries_.find(id); known != entries_.end() && known->second.root != root) {
-            throw std::runtime_error(root + "/asset_catalog.json: the content has an asset '" + id + "' too");
+            throw std::runtime_error("the content has an asset '" + id + "' too");
         }
         entries_[id] = entry;
     }

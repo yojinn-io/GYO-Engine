@@ -2700,7 +2700,7 @@ bool ReadArenas(ContentReading& reading, std::vector<std::string>& list, GameCon
 }
 
 // monster_models/monster_models.json and the files it lists. nullopt: one of them does not read. None is read to its end
-// yet: what they name is, with the characters (not what a private one names in a build without the pack).
+// yet: what they name is, with the characters (of a private one without its clips, as far as MonsterModels says).
 std::optional<std::vector<character::MonsterModelFile>> ReadMonsterModels(ContentReading& reading) {
     const auto list = [](const std::string_view text, std::string& error) {
         data::Refusal refusal;
@@ -2727,14 +2727,26 @@ std::optional<std::vector<character::MonsterModelFile>> ReadMonsterModels(Conten
     return models;
 }
 
-// Whether the content is read to say what is wrong in it (CheckGameContent) or to be played.
-struct Check final {
-    bool asked = false;
-    std::optional<std::string> privateAssets{};
+// The content is read to say what is wrong in it (CheckGameContent), not to be played.
+struct CheckOptions final {
+    std::optional<std::string> privateRoot{};
 };
 
+// That the clips of the private models were not read. trouble: why, when it was said where they are.
+void NoticeNoClips(ContentReading& reading, const std::vector<character::MonsterModelFile>& models, const std::optional<std::string>& trouble) {
+    const data::Words none{"アニメーションは検査していません。このビルドには非公開のアニメーションがありません",
+                           "Its animations were not checked: this build has no private animations"};
+    const data::Words unread{"アニメーションは検査していません。非公開のアニメーションのフォルダーが読めません",
+                             "Its animations were not checked: the folder of the private animations cannot be read"};
+    for (const character::MonsterModelFile& model : models) {
+        if (!model.isPrivate.value_or(false)) continue;
+        reading.Result().notices.push_back({.path = model.path, .message = trouble ? unread : none,
+                                            .detail = "the clips of '" + model.id + "' were not read: " + trouble.value_or("the check was not told where the private ones are")});
+    }
+}
+
 // The characters, and what the arenas and the weapons owe them. False: the reading stopped.
-bool ReadCharacters(ContentReading& reading, const Check& check, const std::vector<std::string>& list, GameContent& content, sim::LineTexts& lines) {
+bool ReadCharacters(ContentReading& reading, const std::optional<CheckOptions>& check, const std::vector<std::string>& list, GameContent& content, sim::LineTexts& lines) {
     const std::string& root = reading.Root();
     data::FileRefusal refusal;
     if (!character::ReadPrivateAssets(root, content.privateAssets, refusal)) {
@@ -2743,23 +2755,25 @@ bool ReadCharacters(ContentReading& reading, const Check& check, const std::vect
     }
     const std::optional<std::vector<character::MonsterModelFile>> models = ReadMonsterModels(reading);
     if (!models) return reading.Stop();
-    using Private = character::MonsterModels::Private;
-    const bool whole = content.privateAssets || check.privateAssets;
-    const Private asPrivate = whole ? Private::Whole : check.asked ? Private::Bodies : Private::Blocks;
-    auto characters = character::LoadCharacters(root, content.weapons, {*models, asPrivate, check.privateAssets}, refusal);
+    using Models = character::MonsterModels;
+    Models monsters{*models};
+    // A pack that is gone is no fault of the content's: said, and held against no file, as nothing in the editor mends it.
+    std::optional<std::string> trouble;
+    if (content.privateAssets) {
+        monsters.privates = Models::Whole{};
+    } else if (check) {
+        if (check->privateRoot) trouble = character::PackTrouble(*check->privateRoot);
+        if (check->privateRoot && !trouble) monsters.privates = Models::Whole{check->privateRoot};
+        else monsters.privates = Models::WithoutClips{};
+    }
+    auto characters = character::LoadCharacters(root, content.weapons, monsters, refusal);
     if (!characters) {
         reading.Refuse(refusal.path, std::move(refusal.what));
         return reading.Stop();
     }
     content.characters = std::move(*characters);
-    for (const character::MonsterModelFile& model : *models) {
-        reading.Read(model.path);
-        if (asPrivate != Private::Bodies || !model.isPrivate.value_or(false)) continue;
-        reading.Result().notices.push_back({.path = model.path,
-                                            .message = {"アニメーションは検査していません。このビルドには非公開のアニメーションがありません",
-                                                        "Its animations were not checked: this build has no private animations"},
-                                            .detail = "the clips of '" + model.id + "' were not read: they are private, and the check was given none"});
-    }
+    for (const character::MonsterModelFile& model : *models) reading.Read(model.path);
+    if (std::holds_alternative<Models::WithoutClips>(monsters.privates)) NoticeNoClips(reading, *models, trouble);
     for (const character::CharacterDefinition& kind : content.characters.kinds) {
         if (auto wrong = character::AddLines(lines, kind)) {
             reading.Refuse("characters/" + kind.name + "/character.json", std::move(*wrong));
@@ -2842,7 +2856,7 @@ void ReadScenes(ContentReading& reading, const std::vector<std::string>& list, c
 
 // Everything a World is made with; when it is checked, the merchants and the quests too, which the Client alone reads.
 // False: the reading stopped.
-bool ReadAll(ContentReading& reading, const Check& check, std::vector<std::string>& list, GameContent& content) {
+bool ReadAll(ContentReading& reading, const std::optional<CheckOptions>& check, std::vector<std::string>& list, GameContent& content) {
     // The arenas first: they name the scenes. The weapons before the characters: each weapon's third_person names an
     // equipment of the players' profile.
     sim::LineTexts lines;
@@ -2855,7 +2869,7 @@ bool ReadAll(ContentReading& reading, const Check& check, std::vector<std::strin
     const ItemTables items{content.weapons, content.items};
     LootTablesRead loot = ReadLootTables(reading, items);
     content.loot = std::move(loot.tables);
-    if (check.asked) {
+    if (check) {
         (void)ReadMerchants(reading, items, lines);
         (void)ReadQuests(reading, items, lines);
     }
@@ -2875,12 +2889,12 @@ bool ReadAll(ContentReading& reading, const Check& check, std::vector<std::strin
     return true;
 }
 
-ContentRead ReadContent(ContentReading&& reading, const std::vector<SceneKind>& kinds, const Check& check) {
+ContentRead ReadContent(ContentReading&& reading, const std::vector<SceneKind>& kinds, const std::optional<CheckOptions>& check) {
     GameContent content;
     content.kinds = kinds;
     std::vector<std::string> list;
     (void)ReadAll(reading, check, list, content);
-    if (check.asked) ReadClientSettings(reading);
+    if (check) ReadClientSettings(reading);
     std::optional<std::set<std::string>> scenes;
     if (!list.empty() && content.arenas.size() == list.size()) {
         scenes.emplace();
@@ -2897,13 +2911,13 @@ ContentRead ReadContent(ContentReading&& reading, const std::vector<SceneKind>& 
 } // namespace
 
 ContentRead CheckGameContent(const std::string& root, const std::vector<SceneKind>& kinds, const std::vector<ReplacedFile>& replaced,
-                             const std::optional<std::string>& privateAssets) {
-    return ReadContent(ContentReading(root, replaced), kinds, {.asked = true, .privateAssets = privateAssets});
+                             const std::optional<std::string>& privateRoot) {
+    return ReadContent(ContentReading(root, replaced), kinds, CheckOptions{privateRoot});
 }
 
 std::optional<GameContent> LoadGameContent(const std::string& root, std::string& error, const std::vector<SceneKind>& kinds) {
     error.clear();
-    ContentRead read = ReadContent(ContentReading(root), kinds, {});
+    ContentRead read = ReadContent(ContentReading(root), kinds, std::nullopt);
     if (!read.problems.empty()) error = read.problems.front().error;
     return std::move(read.content);
 }

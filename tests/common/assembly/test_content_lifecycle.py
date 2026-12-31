@@ -114,6 +114,8 @@ class ContentLifecycleTests(unittest.TestCase):
                 self.run_command("cmake", "-S", self.source, "-B", binary, "-G", "Ninja", f"-DGYO_PRIVATE_ASSETS={pack}", f"-DOUTPUT={output}")
                 self.run_command("cmake", "--build", binary)
                 self.assertTrue((output / "sample/bin/assets/sample/walk.fbx").is_file())
+                bake = json.loads((binary / "content/sample/bake.json").read_text(encoding="utf-8"))
+                self.assertEqual(Path(bake["private_assets"]), pack / "sample")
                 self.assertFalse((output / "other/bin/assets/other/walk.fbx").exists())
                 self.prepare_clips(pack / "other")
                 self.run_command("cmake", "--build", binary)

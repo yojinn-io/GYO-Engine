@@ -5,6 +5,7 @@
 #include "object_fps_pvp/sim/BlockColors.hpp"
 #include "object_fps_pvp/sim/CharacterList.hpp"
 
+#include "character/ModelFiles.hpp"
 #include "data/FieldTable.hpp"
 #include "data/JsonFields.hpp"
 #include "sim/EquipmentSlotsJson.hpp"
@@ -150,7 +151,7 @@ HealthBar ReadHealthBar(const Json::ObjectView& character) {
     return bar == "screen" ? HealthBar::Screen : HealthBar::Overhead;
 }
 
-// By the model's id. Without its clips (MonsterModels::Private) whole is nullptr, and body when that was not read either.
+// By the model's id. Without its clips (MonsterModels) whole is nullptr, and body when that was not read either.
 struct LoadedModel final {
     std::shared_ptr<const Model::ModelData> body;
     std::shared_ptr<const MonsterModel> whole;
@@ -159,20 +160,26 @@ using LoadedModels = std::map<std::string, LoadedModel>;
 
 LoadedModels LoadModels(const std::string& root, const MonsterModels& models, data::FileRefusal& refusal) {
     LoadedModels loaded;
+    if (models.files.empty()) return loaded;
+    refusal.path = "asset_catalog.json";
+    ModelFiles content(root);
+    const auto* const whole = std::get_if<MonsterModels::Whole>(&models.privates);
+    std::optional<ModelFiles> withPack;
+    if (whole && whole->pack) withPack.emplace(root, whole->pack);
     for (const MonsterModelFile& file : models.files) {
         refusal.path = file.path;
         const auto [place, added] = loaded.emplace(file.id, LoadedModel{});
         if (!added) throw data::FieldRefused("id", "another monster model has the id '" + file.id + "'");
         const bool isPrivate = file.isPrivate.value_or(false);
-        if (isPrivate && models.asPrivate == MonsterModels::Private::Blocks) continue;
+        if (isPrivate && std::holds_alternative<MonsterModels::Skipped>(models.privates)) continue;
         data::Refusal wrong;
-        if (isPrivate && models.asPrivate == MonsterModels::Private::Bodies) {
-            place->second.body = LoadMonsterBody(root, file, wrong);
+        if (isPrivate && !whole) {
+            place->second.body = LoadMonsterBody(content, file, wrong);
             if (!place->second.body) throw data::FieldRefused(wrong.member, wrong.detail);
             continue;
         }
         // One that does not say it is private is not to be right by the pack: a build without it would not have its clips.
-        auto model = LoadMonsterModel(root, isPrivate ? models.pack : std::nullopt, file, wrong);
+        auto model = LoadMonsterModel(isPrivate && withPack ? *withPack : content, file, wrong);
         if (!model) throw data::FieldRefused(wrong.member, wrong.detail);
         place->second.whole = std::make_shared<const MonsterModel>(std::move(*model));
         place->second.body = place->second.whole->body;

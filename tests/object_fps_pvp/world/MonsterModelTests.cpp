@@ -393,6 +393,10 @@ TEST_CASE("world: monster models: the check without playing looks for private cl
         CAPTURE(withPack);
         CHECK_MESSAGE(wrongIn(check(with("FootL", "Paw"), withPack)) == path + " feet", "[mm-pack-bones]");
         CHECK_MESSAGE(wrongIn(check(with(R"("test.walker")", R"("test.gone")"), withPack)) == path + " model", "[mm-pack-bones]");
+        CHECK_MESSAGE(wrongIn(check(with("test.walker.events", "test.walker.marks"), withPack)) == path + " events", "[mm-pack-events]");
+        folder.Write("monsters/events.json", "hit");
+        CHECK_MESSAGE(wrongIn(check(hidden.model, withPack)) == path + " events", "[mm-pack-events]");
+        folder.Write("monsters/events.json", hidden.events);
         folder.Write("characters/walker/hitbox.json", SmallMonster::Hits(R"("model_shapes": [
             {"part": "body", "kind": "sphere", "bone": "Hips", "radius": 0.2}, {"part": "hand", "kind": "sphere", "bone": "Claw", "radius": 0.1}], )"));
         const PW::ContentRead struck = check(hidden.model, withPack);
@@ -405,10 +409,30 @@ TEST_CASE("world: monster models: the check without playing looks for private cl
         CHECK_MESSAGE(wrongIn(open) == path + " stand", "[mm-pack-unsaid]");
         CHECK_MESSAGE(open.notices.empty(), "[mm-pack-notice]");
     }
+    // A pack that is gone or does not read is no file's fault: nothing is held back for it, and it is said.
+    const std::string none = without.notices[0].message.ja;
+    for (const char* const text : {"", "not a catalog"}) {
+        CAPTURE(text);
+        if (*text == 0) std::filesystem::rename(pack, folder.root / "elsewhere");
+        else {
+            std::filesystem::create_directories(pack);
+            folder.Write("pack/asset_catalog.json", text);
+        }
+        const PW::ContentRead gone = check(hidden.model, true);
+        CHECK_MESSAGE(gone.problems.empty(), "[mm-pack-gone] " << wrongIn(gone));
+        CHECK_MESSAGE(gone.unread.empty(), "[mm-pack-gone]");
+        CHECK_MESSAGE(gone.checked == std::vector<std::string>{path}, "[mm-pack-gone]");
+        REQUIRE_MESSAGE(gone.notices.size() == 1, "[mm-pack-gone]");
+        CHECK_MESSAGE(gone.notices[0].message.ja != none, "[mm-pack-gone] another sentence than of a build without them");
+        CHECK_MESSAGE(gone.notices[0].detail.find("pack/asset_catalog.json") != std::string::npos, "[mm-pack-gone] " << gone.notices[0].detail);
+    }
+    std::filesystem::remove_all(pack);
+    std::filesystem::rename(folder.root / "elsewhere", pack);
     // Which of two of one id is meant is not known.
     folder.Write("asset_catalog.json", both);
     const PW::ContentRead twice = check(hidden.model, true);
     REQUIRE_MESSAGE(twice.problems.size() == 1, "[mm-pack-twice]");
+    CHECK_MESSAGE(twice.problems[0].path == "asset_catalog.json", "[mm-pack-twice] " << twice.problems[0].path);
     CHECK_MESSAGE(twice.problems[0].what.detail.find("'test.walker.clips'") != std::string::npos, "[mm-pack-twice] " << twice.problems[0].what.detail);
 }
 

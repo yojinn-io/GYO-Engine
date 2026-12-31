@@ -100,8 +100,8 @@ Result<void> ReadNotices(const Json::ObjectView& root, Problems& problems) {
     for (const Json::Value value : *all) {
         auto notice = ReadProblem(value, "notices");
         if (!notice) return Base::Err(std::move(notice).error());
-        // The editor's own words for a problem say that the game cannot read it, which is not so here.
-        if (std::holds_alternative<Phrase>(notice->message)) return Base::Err(detail::Invalid("without a sentence", "notices"));
+        // The words a problem without its own is given say that the game cannot read it, which is not so here.
+        if (!value.AsObject()->Find("message")) return Base::Err(detail::Invalid("without a sentence", "notices"));
         notice->severity = Severity::Warning;
         problems.push_back(std::move(*notice));
     }

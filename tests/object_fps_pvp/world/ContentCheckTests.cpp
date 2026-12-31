@@ -807,7 +807,7 @@ TEST_CASE("world: check: the contract's requests are read as it says, and an ans
         CHECK_MESSAGE(reads == one.Find("reads")->AsBool().value(), "[pvp-check-request] " << file << ": " << error);
         ++tried;
     }
-    CHECK(tried >= 3);
+    CHECK(tried >= 5);
     std::string error;
     const auto request = PW::ParseCheckRequest(ContentFolder::ReadText(contract / "check_request.json"), error);
     REQUIRE(request.has_value());

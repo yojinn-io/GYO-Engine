@@ -57,12 +57,31 @@ std::vector<std::uint32_t> ReadFeet(const std::vector<std::string>& names, const
     return feet;
 }
 
-std::shared_ptr<const Model::ModelData> ReadBody(ModelFiles& files, const MonsterModelFile& file) {
-    return Of("model", [&] {
+// What a file names that is read without its clips.
+struct WithoutClips final {
+    std::shared_ptr<const Model::ModelData> body;
+    // As MonsterModel::feet.
+    std::vector<std::uint32_t> feet;
+    // The text of its events; empty: it has none.
+    std::string marks;
+};
+WithoutClips ReadWithoutClips(ModelFiles& files, const MonsterModelFile& file) {
+    WithoutClips read;
+    read.body = Of("model", [&] {
         auto body = std::make_shared<const Model::ModelData>(files.Fbx(file.model));
         if (std::ranges::none_of(BonesOf(*body), std::identity{})) throw std::runtime_error("no bone moves a vertex of it");
         return body;
     });
+    if (file.walk && file.feet) read.feet = Of("feet", [&] { return ReadFeet(*file.feet, *read.body); });
+    if (file.events) {
+        read.marks = Of("events", [&] {
+            std::string text = files.Text(*file.events);
+            // Read once for its own sake: one that is wrong is refused though no attack asks for a clip of it.
+            static_cast<void>(data::EventSeconds(text, *file.events, {}, {}, {}));
+            return text;
+        });
+    }
+    return read;
 }
 
 // The second of the clip an attack strikes at. events: the file's id, marks its text.
@@ -127,23 +146,17 @@ float Share(const double part, const double whole) { return whole > 0.0 ? static
 
 } // namespace
 
-std::shared_ptr<const Model::ModelData> LoadMonsterBody(const std::string& root, const MonsterModelFile& file, data::Refusal& refusal) {
-    return data::ReadOrRefuse(refusal, [&] {
-        ModelFiles files(root);
-        auto body = ReadBody(files, file);
-        if (file.walk && file.feet) static_cast<void>(Of("feet", [&] { return ReadFeet(*file.feet, *body); }));
-        return body;
-    }).value_or(nullptr);
+std::shared_ptr<const Model::ModelData> LoadMonsterBody(ModelFiles& files, const MonsterModelFile& file, data::Refusal& refusal) {
+    return data::ReadOrRefuse(refusal, [&] { return ReadWithoutClips(files, file).body; }).value_or(nullptr);
 }
 
-std::optional<MonsterModel> LoadMonsterModel(const std::string& root, const std::optional<std::string>& pack, const MonsterModelFile& file,
-                                             data::Refusal& refusal) {
+std::optional<MonsterModel> LoadMonsterModel(ModelFiles& files, const MonsterModelFile& file, data::Refusal& refusal) {
     return data::ReadOrRefuse(refusal, [&] {
-        ModelFiles files(root, pack);
         MonsterModel model;
         model.fadeSeconds = file.fadeSeconds;
         model.bodyAssetId = file.model;
-        const auto body = ReadBody(files, file);
+        WithoutClips known = ReadWithoutClips(files, file);
+        const std::shared_ptr<const Model::ModelData> body = known.body;
         model.body = body;
         ClipPool pool(files, *body, model.clips, ClipPool::Size::Same);
         const auto put = [&pool](const std::string& member, const std::optional<sim::ClipRef>& clip) {
@@ -161,24 +174,18 @@ std::optional<MonsterModel> LoadMonsterModel(const std::string& root, const std:
                                                      " m from where it began: export it in its place");
             }
             if (file.feet) {
-                model.feet = Of("feet", [&] { return ReadFeet(*file.feet, *body); });
+                model.feet = std::move(known.feet);
                 std::string error;
                 model.stride = StrideMetres(body->nodes, walk, model.feet, error);
                 if (!model.stride) throw data::FieldRefused("walk", "walk: " + error);
             }
         }
-        const std::string marks = file.events ? Of("events", [&] {
-            std::string text = files.Text(*file.events);
-            // Read once for its own sake: one that is wrong is refused though no attack asks for a clip of it.
-            static_cast<void>(data::EventSeconds(text, *file.events, {}, {}, {}));
-            return text;
-        }) : std::string();
         const std::vector<MonsterModelFile::Attack> attacks = file.attacks.value_or(std::vector<MonsterModelFile::Attack>{});
         for (std::size_t i = 0; i < attacks.size(); ++i) {
             const MonsterModelFile::Attack& attack = attacks[i];
             Of("attacks[" + std::to_string(i) + "]", [&] {
                 const std::uint32_t clip = pool.Index({attack.model, attack.clip});
-                const auto strike = file.events ? ReadStrike(*file.events, marks, attack, model.clips[clip].duration) : std::nullopt;
+                const auto strike = file.events ? ReadStrike(*file.events, known.marks, attack, model.clips[clip].duration) : std::nullopt;
                 model.attacks.push_back({attack.attack, clip, strike});
             });
         }

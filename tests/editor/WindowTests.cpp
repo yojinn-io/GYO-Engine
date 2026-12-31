@@ -4014,7 +4014,8 @@ TEST_CASE("the build that is asked is chosen in the game's menu; one that is gon
     BuildGame(root);
     const fs::path elsewhere = root / "elsewhere";
     const fs::path bake = "content/object_fps_pvp/bake.json";
-    WriteFile(elsewhere / bake, ReadFile(root / "build/target/_build/core" / bake));
+    // The other carries the private animations.
+    WriteFile(elsewhere / bake, ReadFile(root / "build/target/_build/core" / bake).replace(0, 1, R"({"private_assets": "/a pack/object_fps_pvp", )"));
     User user(root, ProjectFolder(root));
     user.Settle();
     std::uint64_t tag = 0;
@@ -4039,6 +4040,7 @@ TEST_CASE("the build that is asked is chosen in the game's menu; one that is gon
     CHECK(Says("最新のビルド（自動）"));
     CHECK(Says("使用中："));
     CHECK(Says("_build/core"));
+    CHECK(Says("非公開のアニメーション：なし"));
     user.Tap(KeyCode::Escape);
     choose(root / "user");
     CHECK(Says("このフォルダーには、このゲームのビルドがありません"));
@@ -4067,6 +4069,9 @@ TEST_CASE("the build that is asked is chosen in the game's menu; one that is gon
     CHECK(chosen() == OneSpelling(Utf8(elsewhere)));
     CHECK(user.Window().Game() != nullptr);
     CHECK_FALSE(Says("選択したビルドが使えません"));
+    user.Activate({"bar", "##game"});
+    CHECK(Says("非公開のアニメーション：あり"));
+    user.Tap(KeyCode::Escape);
 
     fs::remove(elsewhere / bake);
     user.Until([&] { return Says("選択したビルドが使えません"); });

@@ -1,5 +1,6 @@
 #include "object_fps_pvp/character/PrivateAssets.hpp"
 
+#include "character/ModelFiles.hpp"
 #include "data/FieldTable.hpp"
 #include "data/JsonFields.hpp"
 
@@ -48,6 +49,15 @@ bool ReadPrivateAssets(const std::string& root, std::optional<PrivateAssets>& as
     if (!read) return false;
     assets = std::move(*read);
     return true;
+}
+
+std::optional<std::string> PackTrouble(const std::string& pack) {
+    try {
+        static_cast<void>(ModelFiles(pack));
+        return std::nullopt;
+    } catch (const std::runtime_error& failure) {
+        return failure.what();
+    }
 }
 
 std::string Describe(const std::optional<PrivateAssets>& assets) {

@@ -26,6 +26,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <variant>
 #include <vector>
 
 namespace object_fps_pvp::character {
@@ -189,18 +190,19 @@ struct CharacterTable final {
 
 // The models a monster's file may name, read (ParseMonsterModel), and what becomes of those whose clips are private.
 struct MonsterModels final {
-    enum class Private : std::uint8_t {
-        Blocks, // this build has none of their clips: they are not read, and their kinds are blocks
-        Bodies, // as well, but what is public of them is read: for who asks whether the content is right
-        Whole,  // read as the others
+    // Their clips are not there, and their kinds are blocks: they are not read,
+    struct Skipped final {};
+    // or as far as they can be without them, for who asks whether the content is right (LoadMonsterBody).
+    struct WithoutClips final {};
+    // Read as the others. pack: the private animations' own content root, where a build has not put them in the content.
+    struct Whole final {
+        std::optional<std::string> pack{};
     };
     std::span<const MonsterModelFile> files{};
-    Private asPrivate = Private::Blocks;
-    // With Whole: the private animations' own content root, where they are not put in the content.
-    std::optional<std::string> pack{};
+    std::variant<Skipped, WithoutClips, Whole> privates{};
 };
 // Reads every kind of the list under root (the game's asset directory), with how a kind with a model holds each of the
-// weapons (LoadCharacterRig), and every model of monsters, whether or not one has it (LoadMonsterModel). nullopt with refusal, of a model (two of one id, or an attack that no kind with it has, when any has it), of the list, a weapon or a kind's folder: a character.json
+// weapons (LoadCharacterRig), and every model of monsters, whether or not one has it (LoadMonsterModel). nullopt with refusal, of a model (two of one id, or an attack that no kind with it has, when any has it), of the content's catalog (an id the pack has too), of the list, a weapon or a kind's folder: a character.json
 // (ParseCharacter), a rig or a hitbox.json not read, a kind without a model with a shape that is not a box (only boxes are
 // drawn), or a solid_part that is not one shape.
 [[nodiscard]] std::optional<CharacterTable> LoadCharacters(const std::string& root, const std::vector<sim::WeaponDefinition>& weapons,

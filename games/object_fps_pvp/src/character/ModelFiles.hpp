@@ -40,6 +40,7 @@ private:
     };
     [[nodiscard]] const Entry& EntryOf(const std::string& id) const;
     void AddCatalog(const std::string& root);
+    void AddEntries(const std::string& catalogText, const std::string& root);
     [[nodiscard]] std::string TextUnder(const std::string& root, const std::string& path);
 
     std::string root_;

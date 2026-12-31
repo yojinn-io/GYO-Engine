@@ -54,7 +54,9 @@ foreach(arguments "check" "check;${ask}" "check;${WORK}/none.json;${answer}")
     endif()
 endforeach()
 
-# A model whose clips are private: asked without them it is told so, and with a folder of them they are looked for there.
+# A model whose clips are private: asked without them it is told so, and with a folder of them they are looked for there (a
+# folder that has none here: the clip is not found). What is read from it is the world tests' (world: monster models).
+file(WRITE "${WORK}/pack/asset_catalog.json" "{\"version\": 1, \"assets\": []}")
 file(READ "${CONTENT}/characters/player/character.json" player)
 string(JSON body GET "${player}" model_asset_id)
 file(WRITE "${WORK}/models.json" "{\"version\": 1, \"monster_models\": [\"asked.json\"]}")

@@ -61,9 +61,9 @@ struct ReplacedFile final {
 };
 
 // Reads the content as LoadGameContent does, and what only a Client reads: the sounds, the controls, the merchants and the quests.
-// privateAssets: the content root of the private animations (this one has none in it: they are put there by a build). Without
-// it a model that plays them is read as far as it is public, and a notice says that its clips were not looked at.
+// privateRoot: the content root of the private animations, when root has none in it (a build puts them there). Without it, or
+// when it does not read, a model that plays them is read as far as it can be, and a notice says that its clips were not.
 [[nodiscard]] ContentRead CheckGameContent(const std::string& root, const std::vector<SceneKind>& kinds, const std::vector<ReplacedFile>& replaced,
-                                           const std::optional<std::string>& privateAssets = {});
+                                           const std::optional<std::string>& privateRoot = {});
 
 } // namespace object_fps_pvp::world
