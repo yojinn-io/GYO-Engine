@@ -794,8 +794,7 @@ TEST_CASE("world: description: the sounds heard once and the ambience are apart,
 }
 
 TEST_CASE("world: description: sounds and music can be added, a weapon's files not, and every kind of clips moves a model") {
-    std::set<std::string> added;
-    std::set<std::string> moving;
+    std::set<std::string> added, moving;
     for (const Json::ObjectView& kind : Objects(The(Object(The(Object(Description().Root()), "assets")), "kinds"))) {
         if (const auto isNew = kind.Find("new"); !isNew || isNew->AsBool().value()) added.insert(Text(kind, "name"));
         if (const auto moves = kind.Find("moves"); moves && Written(*moves) != "[]") moving.insert(Text(kind, "name"));

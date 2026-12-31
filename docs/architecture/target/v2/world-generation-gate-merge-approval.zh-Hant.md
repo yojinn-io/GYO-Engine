@@ -1,3 +1,4 @@
+<!-- batch: old-architecture-target-v2 -->
 # 合併前核准：World 世代的閘門（`v8-arch-gyo2-world-generation-gate`）
 
 更新：2026-12-18。**狀態：實作完成，沒有待決。S16 審查的修正、W5 的 A′（照名字排序）、核心 PvP 的 B′′（`SendJoin`，X-R2-13）、第 4 節兩條存活突變（`ConnectRequest::epoch` 拿掉，X-R2-14；`handshakeSamples` 的 Engine 層測試）與 3.2-6 的遊戲層測試都照使用者 2026-12-18 的決定做完。本機 net 308/308、orchestration 148/148、world 345/345（1 skipped）、client 251/251；核心 PvP 逐位元相同。PR #527。**

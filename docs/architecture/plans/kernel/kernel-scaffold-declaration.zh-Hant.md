@@ -1,3 +1,4 @@
+<!-- batch: old-architecture-plans-kernel -->
 # 事前宣告：`v8-arch-kernel-scaffold`（kernel 進 L1 的腳手架）
 
 日期：2026-11-13。Owner：架構（架構師會話開出的任務卡）。實作 Opus／high（CMake 兩行、目錄與空殼標頭是 low 的逐字作業）；審查 Fable／high 只讀；驗證者 Opus／medium（只在改 golden、守衛判定或 DI 守衛時出場；本批全是「新增」，預期不出場）。

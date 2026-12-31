@@ -1,3 +1,4 @@
+<!-- batch: old-architecture-target-v2 -->
 # 事前宣告：物品編輯器（`v8-arch-gyo2-item-editor`）
 
 任務卡（物品編輯器，工具線）2026-12-12。作者 Opus 5.5／high。只寫宣告；**動工前核准**由使用者在主會話說，核准前不實作。

@@ -1,3 +1,4 @@
+<!-- batch: old-architecture-target-v2 -->
 # 事前宣告：picking P4——一般 `gyo.ui` 的指標互動改走 picking（`v8-arch-gyo2-picking-p4`）
 
 更新：2026-12-13（修訂 2：canvas 合一時按下不藏焦點框，主會話判）；2026-12-12（修訂 1：敵對式檢查的處置）。

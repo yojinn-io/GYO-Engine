@@ -1,3 +1,4 @@
+<!-- batch: old-object_fps_pvp-target -->
 # PvP 的實體資料模型（目標架構）
 
 > Status: target, not implemented
