@@ -46,7 +46,7 @@ struct Fixture final {
 
     explicit Fixture(const std::string& name)
         : example(name), root(example.root), file(root / "content" / kScene), project(std::make_shared<const Project>(Need(OpenProject(Utf8(root))))),
-          workspace(Utf8(root / "user"), "sample", Utf8(root)) {
+          workspace(Utf8(root / "user"), "sample", Utf8(root), Utf8(root / "content")) {
         WriteFile(file, kOld);
     }
     [[nodiscard]] SaveRequest Request(const FileVersion base = VersionOf(kOld)) const { return {kScene, {kMine, base}}; }
@@ -215,15 +215,45 @@ TEST_CASE("a draft left behind by a save that did reach the file is no change of
 }
 
 TEST_CASE("two checkouts of a game keep their drafts apart; a kept file that is not one is an error") {
-    const Workspace one("/user", "sample", "/a/game");
-    const Workspace other("/user", "sample", "/b/game");
+    const Workspace one("/user", "sample", "/a/game", "/a/content");
+    const Workspace other("/user", "sample", "/b/game", "/b/content");
     CHECK(one.Folder() != other.Folder());
-    CHECK(one.Folder() == Workspace("/user", "sample", "/a/game").Folder());
+    CHECK(one.Folder() == Workspace("/user", "sample", "/a/game", "/a/content").Folder());
+    CHECK(one.PathOf(KeptKind::Draft, kScene) != other.PathOf(KeptKind::Draft, kScene));
     const Fixture fixture("save-kept-broken");
     // Another way to write the folder leads to the same drafts.
-    CHECK(Workspace(Utf8(fixture.root / "user"), "sample", Utf8(fixture.root / "editor/..")).Folder() == fixture.workspace.Folder());
+    CHECK(Workspace(Utf8(fixture.root / "user"), "sample", Utf8(fixture.root / "editor/.."), Utf8(fixture.root / "content")).Folder() == fixture.workspace.Folder());
     WriteFile(fixture.workspace.PathOf(KeptKind::Draft, kScene), "{");
     CHECK_FALSE(fixture.workspace.Read(KeptKind::Draft, kScene).has_value());
+}
+
+TEST_CASE("what someone made is kept with the content, what is of use on this computer only is not") {
+    const Workspace workspace("/user", "sample", "/a/game", "/a/content");
+    CHECK(workspace.PathOf(KeptKind::Draft, kScene) == "/a/content/_editor/drafts/" + kScene);
+    CHECK(workspace.PathOf(KeptKind::SetAside, kScene) == "/a/content/_editor/set_aside/" + kScene);
+    CHECK(workspace.PathOf(KeptKind::Backup, kScene) == workspace.Folder() + "/backups/" + kScene);
+    CHECK(workspace.WorkFolder() == workspace.Folder() + "/work");
+    CHECK(workspace.Folder().starts_with("/user/projects/"));
+}
+
+TEST_CASE("a draft goes along with the content to another computer, and is saved from there") {
+    const Fixture here("save-handed-over");
+    const CheckAnswer wrong{{kScene}, {ErrorIn(kScene)}};
+    CHECK(Need(here.Save(here.Request(), wrong)).state == SaveState::Draft);
+    // Another game folder, another user, and this content in the place of the one there.
+    const Fixture there("save-taken-over");
+    fs::remove_all(there.root / "content");
+    fs::copy(here.root / "content", there.root / "content", fs::copy_options::recursive);
+    CHECK(ReadFile(there.file) == kOld);
+    const auto draft = there.Draft();
+    REQUIRE(draft.has_value());
+    CHECK(draft->text == kMine);
+    const SaveOutcome again = Need(there.Save({kScene, *draft}, wrong));
+    CHECK(again.state == SaveState::Draft);
+    CHECK(again.problems.size() == 1);
+    CHECK(Need(there.Save({kScene, *draft}, Clean())).state == SaveState::Saved);
+    CHECK(ReadFile(there.file) == kMine);
+    CHECK_FALSE(there.Draft().has_value());
 }
 
 TEST_CASE("any run of steps goes all the way back and all the way forward") {

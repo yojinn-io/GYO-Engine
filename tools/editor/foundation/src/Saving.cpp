@@ -60,11 +60,12 @@ std::string OneSpelling(const std::string& folder) {
     return stored ? *stored : folder;
 }
 
-Workspace::Workspace(const std::string& userFolder, const std::string& product, const std::string& projectFolder)
-    : folder_(userFolder + "/projects/" + product + "-" + Hex(Base::Fnv1a64(OneSpelling(projectFolder)))) {}
+Workspace::Workspace(const std::string& userFolder, const std::string& product, const std::string& projectFolder, const std::string& contentFolder)
+    : folder_(userFolder + "/projects/" + product + "-" + Hex(Base::Fnv1a64(OneSpelling(projectFolder)))), beside_(contentFolder + "/_editor") {}
 
 std::string Workspace::PathOf(const KeptKind kind, const std::string& contentPath) const {
-    return folder_ + "/" + std::string(FolderOf(kind)) + "/" + contentPath;
+    // A backup is one window's, and asked about on the computer it stopped on.
+    return (kind == KeptKind::Backup ? folder_ : beside_) + "/" + std::string(FolderOf(kind)) + "/" + contentPath;
 }
 
 Result<void> Workspace::Keep(const KeptKind kind, const std::string& contentPath, const Kept& kept) const {

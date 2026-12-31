@@ -154,7 +154,7 @@ void EditorWindow::CloseMap() {
     std::ranges::move(std::exchange(plays_, {}), std::back_inserter(otherPlays_));
 }
 
-Workspace EditorWindow::WorkspaceOf(const Project& project) const { return {paths_.userFolder, project.description.product, project.folder}; }
+Workspace EditorWindow::WorkspaceOf(const Project& project) const { return {paths_.userFolder, project.description.product, project.folder, project.content}; }
 
 void EditorWindow::ReadData() {
     const std::string place = data_ ? data_->Place() : std::string();

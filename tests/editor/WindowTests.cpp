@@ -435,7 +435,7 @@ std::string Data(User& user, const std::uint64_t id) {
 
 // Where the game's stand-in finds what it is to do (InspectProbe.cpp).
 fs::path GivenOf(const fs::path& root) {
-    return Workspace(Utf8(root / "user"), "object_fps_pvp", Need(OpenProject(ProjectFolder(root))).folder).Folder();
+    return Workspace(Utf8(root / "user"), "object_fps_pvp", Need(OpenProject(ProjectFolder(root))).folder, Utf8(ContentFolder(root))).Folder();
 }
 
 // The game's program answers every question with these problems.
@@ -1444,7 +1444,7 @@ TEST_CASE("in both languages the words have their room in a narrow window as in 
     {"id": 201, "set": "pickups", "data": {"at": [10.0, 1.0, 9.0], "yaw": 0.0, "content": {}, "respawn": {"seconds": 30}}},
     )");
     WriteFile(ContentFolder(root) / kPath, scene);
-    const Workspace workspace(Utf8(root / "user"), "object_fps_pvp", ProjectFolder(root));
+    const Workspace workspace(Utf8(root / "user"), "object_fps_pvp", ProjectFolder(root), Utf8(ContentFolder(root)));
     REQUIRE(workspace.Keep(KeptKind::Backup, Workspace::OneMoreOf(kPath), {scene + "\n", VersionOf(scene)}).has_value()); // it is asked about
     User user(root, ProjectFolder(root));
     user.Settle();
@@ -2287,7 +2287,7 @@ TEST_CASE("a link is pulled from the dot of what is chosen to one that is lit, a
     Pull(user, dot, kOnDoor2);
     PressAsked(user, "###connect");
     CHECK(LinksIn(user) == Links{"1 state>2"});
-    const Workspace other(Utf8(root / "other"), "object_fps_pvp", ProjectFolder(root));
+    const Workspace other(Utf8(root / "other"), "object_fps_pvp", ProjectFolder(root), Utf8(ContentFolder(root)));
     auto level = Need(level::Level::Open(user.Map().Document().Shared(), other, "town", user.Map().Document().Walls()));
     static_cast<void>(Need(level.Connect(1, 2, {})));
     CHECK(SceneText(user) == Need(level.Written()).text);
@@ -3521,7 +3521,7 @@ TEST_CASE("without a build a save is a draft and says why; the draft is there th
         User user(root);
         user.Settle();
         CHECK(user.Map().Document().Objects().Find(804) == nullptr);
-        CHECK(Says("下書き（このパソコンだけ）"));
+        CHECK(Says("下書き（ゲームには未反映）"));
         CHECK(Says("下書きを開いています"));
         CHECK(ReadFile(ContentFolder(root) / kPath) == kScene);
     }
@@ -3640,7 +3640,7 @@ TEST_CASE("after a crash one is asked about the backup; a window that is closed 
     const auto root = MakeTown("window-backup");
     WriteFile(ContentFolder(root) / "maps/bare.json", R"({"id": "bare", "map": "sample.map.town", "scene": "scenes/bare.json"})");
     WriteFile(ContentFolder(root) / "scenes/bare.json", "{\"version\": 1, \"objects\": []}\n");
-    const Workspace workspace(Utf8(root / "user"), "object_fps_pvp", Need(OpenProject(ProjectFolder(root))).folder);
+    const Workspace workspace(Utf8(root / "user"), "object_fps_pvp", Need(OpenProject(ProjectFolder(root))).folder, Utf8(ContentFolder(root)));
     std::string left = kScene;
     left.replace(left.find("\"slots\": 6"), 10, "\"slots\": 7");
     const auto isThere = [&] { return !workspace.AllOf(KeptKind::Backup, kPath).empty(); };
@@ -3712,7 +3712,7 @@ TEST_CASE("after a crash one is asked about the backup; a window that is closed 
 TEST_CASE("what the game says about a version that was given up is not said about the other") {
     const auto root = MakeTown("window-late-answer");
     BuildGame(root, R"([{"path": "scenes/town.json", "object": 803, "member": "table", "detail": "why"}])");
-    const Workspace workspace(Utf8(root / "user"), "object_fps_pvp", Need(OpenProject(ProjectFolder(root))).folder);
+    const Workspace workspace(Utf8(root / "user"), "object_fps_pvp", Need(OpenProject(ProjectFolder(root))).folder, Utf8(ContentFolder(root)));
     std::string left = kScene;
     left.replace(left.find("\"slots\": 6"), 10, "\"slots\": 7");
     REQUIRE(workspace.Keep(KeptKind::Backup, Workspace::OneMoreOf(kPath), {left, VersionOf(kScene)}).has_value());
@@ -3792,7 +3792,7 @@ TEST_CASE("a save that finds another's draft asks whose to keep") {
         user.Tap(KeyCode::Delete);
         std::string theirs = kScene;
         theirs.replace(theirs.find("\"slots\": 6"), 10, "\"slots\": 7");
-        const Workspace workspace(Utf8(root / "user"), "object_fps_pvp", user.Window().Game()->folder);
+        const Workspace workspace(Utf8(root / "user"), "object_fps_pvp", user.Window().Game()->folder, Utf8(ContentFolder(root)));
         REQUIRE(workspace.Keep(KeptKind::Draft, kPath, {theirs, VersionOf(kScene)}).has_value());
         user.Command(KeyCode::S);
         CHECK(Says("別の下書きが保存されています"));
@@ -3863,7 +3863,7 @@ TEST_CASE("a file that others change is shown as it is now when nothing here wou
     CHECK(Says("保存済み"));
 
     // As the command line leaves one.
-    const Workspace workspace(Utf8(root / "user"), "object_fps_pvp", user.Window().Game()->folder);
+    const Workspace workspace(Utf8(root / "user"), "object_fps_pvp", user.Window().Game()->folder, Utf8(ContentFolder(root)));
     REQUIRE(workspace.Keep(KeptKind::Draft, kPath, {WithSlots("99"), VersionOf(WithSlots("8"))}).has_value());
     user.Until([&] { return Says("下書きを開いています"); });
     CHECK(Data(user, 803).find("\"slots\":99") != std::string::npos);
@@ -3966,7 +3966,7 @@ TEST_CASE("the game's lists and maps that others change are read again, and the 
 TEST_CASE("a build of another description is said until it is built again") {
     const auto root = MakeTown("window-stale");
     BuildGame(root);
-    const Workspace workspace(Utf8(root / "user"), "object_fps_pvp", Need(OpenProject(ProjectFolder(root))).folder);
+    const Workspace workspace(Utf8(root / "user"), "object_fps_pvp", Need(OpenProject(ProjectFolder(root))).folder, Utf8(ContentFolder(root)));
     const fs::path given = fs::path(workspace.Folder()) / "given_description.json";
     const auto bake = root / "build/target/_build/core/content/object_fps_pvp/bake.json";
     const std::string current = ReadFile(given);
@@ -4013,7 +4013,7 @@ TEST_CASE("the build that is asked is chosen in the game's menu; one that is gon
         answer(folder);
     };
     const auto chosen = [&] {
-        const auto view = ReadLastView(Workspace(Utf8(root / "user"), "object_fps_pvp", user.Window().Game()->folder));
+        const auto view = ReadLastView(Workspace(Utf8(root / "user"), "object_fps_pvp", user.Window().Game()->folder, Utf8(ContentFolder(root))));
         return view ? view->build : std::nullopt;
     };
     user.Activate({"bar", "##game"});
@@ -4705,7 +4705,7 @@ TEST_CASE("one save takes the map and the data, wherever it is asked for, and sa
     user.Until([&] { return !user.Window().Saving(); });
     user.Settle();
     CHECK(Says("下書きとして保存しました。ゲームがまだビルドされていません"));
-    CHECK(Says("下書き（このパソコンだけ）"));
+    CHECK(Says("下書き（ゲームには未反映）"));
     CHECK(DataOf(user).WhereKept() == KeptIn::Draft);
     CHECK(user.Map().Document().WhereKept() == KeptIn::Draft);
     BuildGameWithData(root);
@@ -4863,7 +4863,7 @@ TEST_CASE("when the drafts cannot be written, both workspaces say so, and the ne
     const auto root = MakeTownWithData("window-data-not-begun");
     User user(root, ProjectFolder(root));
     user.Settle();
-    const Workspace workspace(Utf8(root / "user"), "object_fps_pvp", user.Window().Game()->folder);
+    const Workspace workspace(Utf8(root / "user"), "object_fps_pvp", user.Window().Game()->folder, Utf8(ContentFolder(root)));
     const fs::path inTheWay = workspace.PathOf(KeptKind::Draft, "loot/inn.json");
     fs::create_directories(inTheWay / "in the way");
     user.Map().Choose({804});
@@ -4895,7 +4895,7 @@ TEST_CASE("when the drafts cannot be written, both workspaces say so, and the ne
 
 TEST_CASE("a draft of data that is put aside is said among the problems, wherever one is; data nobody changed is read again in its place") {
     const auto root = MakeTownWithData("window-data-aside");
-    const Workspace workspace(Utf8(root / "user"), "object_fps_pvp", Need(OpenProject(ProjectFolder(root))).folder);
+    const Workspace workspace(Utf8(root / "user"), "object_fps_pvp", Need(OpenProject(ProjectFolder(root))).folder, Utf8(ContentFolder(root)));
     REQUIRE(workspace.Keep(KeptKind::Draft, "loot/kit.json", {ReadFile(ContentFolder(root) / "loot/crate.json"), {}}).has_value());
     User user(root, ProjectFolder(root));
     user.Settle();
@@ -5618,7 +5618,7 @@ TEST_CASE("the records of a kind are side by side with all their numbers, change
     written.replace(written.find("0.25"), 4, "0.16666666666666666");
     WriteFile(nailer, written);
     BuildGameWithData(root);
-    const fs::path answer = Workspace(Utf8(root / "user"), "object_fps_pvp", Need(OpenProject(ProjectFolder(root))).folder).Folder() + "/given_answer.json";
+    const fs::path answer = Workspace(Utf8(root / "user"), "object_fps_pvp", Need(OpenProject(ProjectFolder(root))).folder, Utf8(ContentFolder(root))).Folder() + "/given_answer.json";
     std::string answered = ReadFile(answer);
     answered.insert(answered.find("\"loot/crate.json\""), "\"weapons/nailer/weapon.json\", \"weapons/hands/weapon.json\", ");
     WriteFile(answer, answered);

@@ -651,18 +651,20 @@ tools/editor/
 ├─ settings.json                          語言、最近的遊戲
 ├─ settings.unread.json                   讀不懂的 settings.json，換掉之前留的一份
 └─ projects/<產品>-<專案路徑的 hash>/
-   ├─ drafts/scenes/<場景檔>.json          還不能進遊戲的
    ├─ backups/scenes/<場景檔>.<編號>.json  每兩分鐘，有沒存的改動才寫；每個視窗各一個，正常關掉就刪
-   ├─ set_aside/scenes/<場景檔>.<hash>     二選一時沒選的那一份
    ├─ work/                               問遊戲時的暫存檔
    └─ view.json                           上次的圖與鏡頭、選的建置資料夾
+
+<內容資料夾>/_editor/                      例：assets/object_fps_pvp/_editor/
+├─ drafts/scenes/<場景檔>.json             還不能進遊戲的
+└─ set_aside/scenes/<場景檔>.<hash>        二選一時沒選的那一份
 ```
 
-用 Engine 的 `OS::Files::UserDataDirectory`。不放 repo 的 `build/`：清建置就沒了。遊戲不讀這裡，GitHub 也看不到。路徑的 hash 讓兩個工作樹各有各的草稿。檔名用場景檔的路徑，不用圖的 id：兩者可以不同（`pvp_training_v1` 用的是 `scenes/pvp_arena.json`）。
+人做的東西（草稿、沒選的那一份）跟著內容走，只對這台電腦有意義的（備份、暫存檔、鏡頭）放使用者資料夾，用 Engine 的 `OS::Files::UserDataDirectory`（`v8-arch-gyo2-tools-handoff`，2026-12-31；在那之前草稿也在使用者資料夾）。都不放 repo 的 `build/`：清建置就沒了。遊戲不讀這兩處，GitHub 也看不到（`.gitignore` 的 `/assets/*/_editor/`）。兩個工作樹各有各的草稿：草稿在各自的 `assets/`，使用者資料夾那邊靠路徑的 hash 分開。檔名用場景檔的路徑，不用圖的 id：兩者可以不同（`pvp_training_v1` 用的是 `scenes/pvp_arena.json`）。
 
 **草稿和備份各記一筆「從哪一版開始改的」**（那時正式檔的 hash）。例：寶箱改壞了留成草稿，關掉工具；之後 Claude 在同一個場景檔加了兩個撤離點；再打開工具接著草稿改好、存檔。沒有這一筆，那兩個撤離點會不聲不響消失。有了它，第 4 步會停下來問。切換分支、當掉後接回也是同一條路。
 
-**代價**：草稿只在這台電腦上。要給別人看，得先修到能存。
+**代價**：草稿不進 GitHub；把 `assets/` 給別人時才會一起過去。刪工作樹或 `git clean -x` 會連草稿一起刪，所以清工作樹前先看 `_editor/`。
 
 再打開時：有草稿就接著草稿，並寫「下書きを開いています」；有備份（上次當掉了，或別的視窗正開著同一張圖）就一份一份問要不要接回。接回是換掉整份，復原步驟清掉；正在看的內容如果正式檔裡沒有，先另存到 `set_aside/`。
 

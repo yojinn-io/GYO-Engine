@@ -181,7 +181,7 @@ TEST_CASE("a build chosen by hand is asked though another is newer, and none is 
     WriteBake(root / "elsewhere", Utf8(root / "chosen"));
     WriteBake(root / "silent", "");
     const Project project = Need(OpenProject(ProjectFolder(root)));
-    const Workspace workspace(Utf8(root / "user"), "object_fps_pvp", project.folder);
+    const Workspace workspace(Utf8(root / "user"), "object_fps_pvp", project.folder, Utf8(ContentFolder(root)));
     CHECK(Need(BuildToAsk(project, workspace)).directory == Utf8(builds / "newest"));
     LastView view;
     view.build = Utf8(root / "elsewhere");

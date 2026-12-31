@@ -241,7 +241,7 @@ Result<Session> OpenSession(const std::string& gameFolder, const std::string& us
     auto opened = OpenProject(gameFolder);
     if (!opened) return Base::Err(std::move(opened).error());
     const auto project = std::make_shared<const Project>(std::move(*opened));
-    Workspace workspace(userFolder, project->description.product, project->folder);
+    Workspace workspace(userFolder, project->description.product, project->folder, project->content);
     auto ask = AskGame(project, workspace);
     return Session{Documents::Open(project, workspace), std::move(ask), SharedSave(project, std::move(workspace), plan)};
 }
