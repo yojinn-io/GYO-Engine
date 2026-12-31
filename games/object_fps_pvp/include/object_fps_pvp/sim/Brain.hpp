@@ -66,8 +66,8 @@ struct GoTo final {
     BrainPlace place = BrainPlace::LastKnown;
     // How fast, of what its character walks.
     float speedScale = 1.0F;
-    // Picked's: the place's name.
-    std::string picked{};
+    // Picked's: which of the brain's places.
+    std::uint32_t picked = 0;
     friend bool operator==(const GoTo&, const GoTo&) = default;
 };
 struct FaceTarget final {
@@ -80,13 +80,13 @@ struct Glance final {
     friend bool operator==(const Glance&, const Glance&) = default;
 };
 // It looks about, over and over, for from seconds to toSeconds (0: always seconds), another time each time it begins. As it
-// begins the post is the next one, or is looked for. With next it is no rest of its patrol's: one of that place is picked
-// instead, and it looks about from the way to what the place is about.
+// begins the post is the next one, or is looked for. With next (which of the brain's places) it is no rest of its patrol's:
+// one of that place is picked instead, and it looks about from the way to what the place is about.
 struct Rest final {
     Glance looks;
     double seconds = 0.0;
     double toSeconds = 0.0;
-    std::optional<std::string> next{};
+    std::optional<std::uint32_t> next{};
     friend bool operator==(const Rest&, const Rest&) = default;
 };
 // It stands and deals one of its kind's attacks, by its name (sim::MeleeAttack), once that may begin again.
@@ -223,7 +223,7 @@ struct Brain final {
     std::optional<std::size_t> hearingBehaviour{};
     // Those a point may have off.
     BehaviourSet behaviours{};
-    // Of every one that rests or goes to its post.
+    // Of every one that goes to its post, or rests with no next.
     std::optional<Wander> wander{};
     // Those a go or a rest may name, no two of one name.
     std::vector<RingPlace> places{};
@@ -253,8 +253,8 @@ struct Brain final {
 // arrived, stuck, in_state and rested only in a to; arrived and stuck only of a state that goes, rested of one that rests); an option with a to or with
 // states in it; choices each of which has a when (none might be left to pick); more than kMaxBrainLevels levels or
 // kMaxBrainStates states; a behaviour that is none of kBehaviours', or behaviours other than those it asks for; a state
-// something leads out of, but nothing with some of them off; a wander out of its ranges, or none where it rests or goes to
-// its post; a place whose to_metres is not over its from_metres, of another's name or of one every brain has (last_known, home,
+// something leads out of, but nothing with some of them off; a wander out of its ranges, or none where it goes to its post
+// or rests with no next; a place whose to_metres is not over its from_metres, of another's name or of one every brain has (last_known, home,
 // post); a go or a next that names none.
 [[nodiscard]] std::optional<Brain> ParseBrain(std::string_view text, data::Refusal& refusal);
 [[nodiscard]] std::optional<Brain> ParseBrain(std::string_view text, std::string& error);
@@ -274,8 +274,6 @@ struct BrainStanding final {
     friend bool operator==(const BrainStanding&, const BrainStanding&) = default;
 };
 
-// Which of the brain's places a go or a rest of its names.
-[[nodiscard]] std::uint32_t PlaceNamed(const Brain& brain, std::string_view name);
 // The state that keeps what it picks as it does what it does: the one around that, or itself where there is none. What was
 // picked is forgotten as that state is left or entered again.
 [[nodiscard]] std::uint32_t KeeperOf(const Brain& brain, const BrainStanding& standing);

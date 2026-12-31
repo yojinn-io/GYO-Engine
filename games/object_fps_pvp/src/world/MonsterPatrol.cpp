@@ -40,6 +40,18 @@ void HashPlace(K::Hasher& h, const Math::Vec3& v) {
     for (const float value : {v.x, v.y, v.z}) HashValue(h, value);
 }
 void HashFlag(K::Hasher& h, const bool v) { HashValue(h, static_cast<std::uint8_t>(v ? 1 : 0)); }
+void HashPick(K::Hasher& h, const RingPick& v) {
+    HashValue(h, v.place);
+    HashValue(h, v.keeper);
+    HashValue(h, v.keptSince);
+    HashFlag(h, v.at.has_value());
+    if (v.at) HashPlace(h, *v.at);
+    HashValue(h, v.lookedSince);
+    HashValue(h, v.tries);
+    HashFlag(h, v.setOut);
+    HashValue(h, v.restUntil);
+    HashValue(h, v.restYaw);
+}
 
 } // namespace
 
@@ -69,17 +81,7 @@ void HashValue(K::Hasher& h, const MonsterPatrol& v) {
     HashValue(h, v.lookedSince);
     HashValue(h, v.tries);
     HashFlag(h, v.pick.has_value());
-    if (!v.pick) return;
-    HashValue(h, v.pick->place);
-    HashValue(h, v.pick->keeper);
-    HashValue(h, v.pick->keptSince);
-    HashFlag(h, v.pick->at.has_value());
-    if (v.pick->at) HashPlace(h, *v.pick->at);
-    HashValue(h, v.pick->lookedSince);
-    HashValue(h, v.pick->tries);
-    HashFlag(h, v.pick->setOut);
-    HashValue(h, v.pick->restUntil);
-    HashValue(h, v.pick->restYaw);
+    if (v.pick) HashPick(h, *v.pick);
 }
 
 namespace {
@@ -94,11 +96,15 @@ constexpr std::uint32_t kPostPolygons = 256;
 // How many places it draws before it gives up.
 constexpr std::uint32_t kMostPostTries = 8;
 
+// When a rest that begins now is over.
+std::uint64_t RestEnd(const double least, const double most, const K::EntityId monster, const std::uint64_t now, const std::uint64_t stepNanos) {
+    return now + sim::TicksFor(sim::DrawnSeconds(least, most, monster, now), stepNanos);
+}
+// ... of its patrol's: as long as its route says, if that does.
 std::uint64_t RestEnd(const std::optional<PatrolRoute>& route, const Resting& resting) {
     const sim::Rest& rest = resting.rest;
     const bool own = route && route->restSeconds;
-    const double seconds = sim::DrawnSeconds(own ? *route->restSeconds : rest.seconds, own ? route->restToSeconds : rest.toSeconds, resting.monster, resting.now);
-    return resting.now + sim::TicksFor(seconds, resting.stepNanos);
+    return RestEnd(own ? *route->restSeconds : rest.seconds, own ? route->restToSeconds : rest.toSeconds, resting.monster, resting.now, resting.stepNanos);
 }
 
 void LookForPost(MonsterPatrol& patrol, const std::uint64_t now) {
@@ -167,13 +173,19 @@ float NearestOnWay(const std::vector<Math::Vec3>& corners, const Math::Vec3& pla
     return nearest;
 }
 
+// Whether a way comes nearer to the middle than its places may be. One that begins in there may, but no nearer than it began.
+bool CutsInside(const Nav::Path& way, const Bounds& bounds) {
+    const float mayBe = std::min(bounds.from, OverGround(way.points.front(), bounds.about));
+    return NearestOnWay(way.points, bounds.about) < mayBe;
+}
+
 // Who looks for a post, or for the place its brain has it pick.
 struct Seeker final {
     std::uint64_t since = 0;
     K::EntityId monster = 0;
     const Nav::NavMesh* surface = nullptr;
     bool picks = false;
-    Bounds bounds;
+    Bounds bounds{};
     Math::Vec3 home{};
     bool atHome = false;
     Math::Vec3 feet{};
@@ -195,8 +207,7 @@ Nav::NavigationResult<std::optional<Math::Vec3>> DrawPost(const Seeker& seeker, 
     const auto way = Nav::FindPath(surface, search, **from, **stands, ReachOfEnds(surface), {.maxPolygons = kPostPolygons});
     if (!way) return Base::Err(way.error());
     if (way->end != Nav::PathEnd::Goal || way->length > bounds.way) return Post{};
-    // Not through the middle to the other side; one that begins there comes out of it.
-    if (NearestOnWay(way->points, bounds.about) < std::min(bounds.from, OverGround(way->points.front(), bounds.about))) return Post{};
+    if (CutsInside(*way, bounds)) return Post{};
     // As high as its feet are as it walks there: an area that begins at the floor holds who stands on it.
     const Math::Vec3 feet{0.0F, StandingGap(), 0.0F};
     if (area != nullptr && !std::ranges::all_of(way->points, [&](const Math::Vec3& corner) { return area->Holds(corner + feet); })) return Post{};
@@ -296,33 +307,32 @@ void KeepResting(MonsterPatrol& patrol, const std::optional<PatrolRoute>& route,
     LookForPost(patrol, resting.now);
 }
 
-void TendPick(std::optional<RingPick>& pick, const Picking& picking) {
+void TendPick(K::Mut<MonsterPatrol>& patrol, const Picking& picking) {
     const sim::BrainDecision& decision = picking.decision;
-    if (pick) {
+    if (const std::optional<RingPick>& pick = patrol.Read().pick) {
         const bool left = sim::CameTo(picking.brain, decision.standing, pick->keeper) != pick->keptSince;
         const bool usedUp = pick->setOut && picking.there && decision.begins;
-        if (left || usedUp) pick.reset();
+        if (left || usedUp) patrol->pick.reset();
     }
     const std::uint32_t keeper = sim::KeeperOf(picking.brain, decision.standing);
     const auto lookFor = [&](const std::uint32_t place) {
-        pick = RingPick{.place = place, .keeper = keeper, .keptSince = *sim::CameTo(picking.brain, decision.standing, keeper), .lookedSince = picking.now};
+        return RingPick{.place = place, .keeper = keeper, .keptSince = *sim::CameTo(picking.brain, decision.standing, keeper), .lookedSince = picking.now};
     };
     const auto* const rest = std::get_if<sim::Rest>(&decision.action);
     if (rest != nullptr && rest->next && decision.begins) {
-        const std::uint32_t place = sim::PlaceNamed(picking.brain, *rest->next);
-        lookFor(place);
-        const double seconds = sim::DrawnSeconds(rest->seconds, rest->toSeconds, picking.monster, picking.now);
-        pick->restUntil = picking.now + sim::TicksFor(seconds, picking.stepNanos);
+        RingPick pick = lookFor(*rest->next);
+        pick.restUntil = RestEnd(rest->seconds, rest->toSeconds, picking.monster, picking.now, picking.stepNanos);
         // From the way to where somebody was, whichever way it came. Right there no way leads to it.
-        const std::optional<Math::Vec3> about = CentreOf(picking.brain.places[place], picking.mind);
+        const std::optional<Math::Vec3> about = CentreOf(picking.brain.places[pick.place], picking.mind);
         const bool aside = about && OverGround(picking.feet, *about) > sim::kArriveMetres;
-        pick->restYaw = aside ? sim::YawTo(picking.feet, *about).value_or(picking.yaw) : picking.yaw;
+        pick.restYaw = aside ? sim::YawTo(picking.feet, *about).value_or(picking.yaw) : picking.yaw;
+        patrol->pick = pick;
     }
     const auto* const goes = std::get_if<sim::GoTo>(&decision.action);
     if (goes != nullptr && goes->place == sim::BrainPlace::Picked) {
-        const std::uint32_t place = sim::PlaceNamed(picking.brain, goes->picked);
-        if (!pick || pick->place != place || pick->keeper != keeper) lookFor(place);
-        pick->setOut = true;
+        const std::optional<RingPick>& pick = patrol.Read().pick;
+        if (!pick || pick->place != goes->picked || pick->keeper != keeper) patrol->pick = lookFor(goes->picked);
+        if (!patrol.Read().pick->setOut) patrol->pick->setOut = true;
     }
 }
 

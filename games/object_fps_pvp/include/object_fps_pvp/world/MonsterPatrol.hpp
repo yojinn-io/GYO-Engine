@@ -134,7 +134,7 @@ struct Picking final {
     std::uint64_t stepNanos = 0;
 };
 // Forgets a pick that is used up or whose keeper it left, and begins the look for another where what it does now asks for one.
-void TendPick(std::optional<RingPick>& pick, const Picking& picking);
+void TendPick(K::Mut<MonsterPatrol>& patrol, const Picking& picking);
 
 struct PickPostsSystem final {
     static constexpr std::string_view kName = "PickPosts";
