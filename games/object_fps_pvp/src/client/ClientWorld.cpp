@@ -27,6 +27,7 @@
 #include "client/MonsterSounds.hpp"
 #include "client/MonsterView.hpp"
 #include "client/Overlay.hpp"
+#include "client/OwnEar.hpp"
 #include "client/OwnHurt.hpp"
 #include "client/OwnStash.hpp"
 #include "client/PlacedSounds.hpp"
@@ -213,6 +214,7 @@ struct ClientPlacedSounds final {
         data::PlacedSound sound;
     };
     PlacedSounds* sounds = nullptr;
+    const Ambience* ambience = nullptr;  // there with sounds: what a cutscene makes of the volume is of both
     PlacedSounds::Settings settings;
     std::vector<Placed> placed;
 };
@@ -1319,25 +1321,29 @@ K::SystemResult ShowHitMarker(K::Res<PW::LocalUser> user, K::Res<WT::ActiveTime>
     return {};
 }
 
-// The own player as last seen: it goes on hearing after it is out of the World.
-struct LastEar final {
-    std::optional<PW::PlayerBody> body;  // none: there was no player yet
+// The own player as last seen (OwnEar).
+struct LastBody final {
+    std::optional<PW::PlayerBody> body;
     float eye = 0.0F;
 };
+K::SystemResult FollowOwnEar(K::Res<PW::LocalUser> user, K::Res<ClientControls> controls, K::Res<PW::GameRules> rules,
+                             K::Query<K::Read<PW::Owner>, K::Read<PW::CharacterKindId>, K::Read<PW::PlayerBody>> players, K::Local<LastBody> last,
+                             K::ResMut<OwnEar> ear) {
+    players.ForEach([&](K::EntityId, const PW::Owner& owner, const PW::CharacterKindId& kind, const PW::PlayerBody& body) {
+        if (owner.userId == user->userId) *last = LastBody{body, sim::EyeHeight(PW::KindOf(*rules, kind).bodySize, body.crouched != 0)};
+    });
+    if (last->body) ear.Get() = OwnEar{last->body->feet + Math::Vec3{0.0F, last->eye, 0.0F}, PW::FacingOf(*last->body, controls->controls.Yaw())};
+    return {};
+}
+
 // The clips the log has told of: they did not load.
 struct ToldClips final {
     std::set<std::string> ids;
 };
 
-// The placed sounds as the own ear hears them, turned by the Client's own view as the cameras are (PlaceCamera).
-K::SystemResult PlayPlacedSounds(K::Res<PW::LocalUser> user, K::Res<ClientAssets> assets, K::Res<WA::AssetView> view, K::Res<ClientControls> controls,
-                                 K::Res<PW::GameRules> rules, K::Query<K::Read<PW::Owner>, K::Read<PW::CharacterKindId>, K::Read<PW::PlayerBody>> players,
-                                 K::Res<ClientOccluders> occluders, K::Local<LastEar> last, K::Local<ToldClips> told,
-                                 K::Res<ClientPlacedSounds> here) {
-    players.ForEach([&](K::EntityId, const PW::Owner& owner, const PW::CharacterKindId& kind, const PW::PlayerBody& body) {
-        if (owner.userId == user->userId) *last = LastEar{body, sim::EyeHeight(PW::KindOf(*rules, kind).bodySize, body.crouched != 0)};
-    });
-    if (!last->body || !assets->requested) return {};
+K::SystemResult PlayPlacedSounds(K::Res<ClientAssets> assets, K::Res<WA::AssetView> view, K::Res<OwnEar> own, K::Res<ClientOccluders> occluders,
+                                 K::Local<ToldClips> told, K::Res<ClientPlacedSounds> here) {
+    if (!own->at || !assets->requested) return {};
     std::vector<PlacedSounds::Placed> placed;
     for (const ClientPlacedSounds::Placed& one : here->placed) {
         const A::Handle<AU::Clip>& clip = assets->clips.at(one.sound.clip);
@@ -1348,8 +1354,11 @@ K::SystemResult PlayPlacedSounds(K::Res<PW::LocalUser> user, K::Res<ClientAssets
         }
         placed.push_back({one.id, &one.sound, view->Get(clip)});
     }
-    const PlacedSounds::Ear ear{last->body->feet + Math::Vec3{0.0F, last->eye, 0.0F}, PW::FacingOf(*last->body, controls->controls.Yaw())};
-    here->sounds->Play(placed, ear, here->settings, [&](const Math::Vec3& at) { return Occluded(occluders->View(), ear.at, at); }, TM::MonotonicClock::now());
+    const PlacedSounds::Ear ear{*own->at, own->yaw};
+    const TM::TimePoint now = TM::MonotonicClock::now();
+    PlacedSounds::Settings settings = here->settings;
+    settings.volume *= here->ambience->ScaleAt(now);
+    here->sounds->Play(placed, ear, settings, [&](const Math::Vec3& at) { return Occluded(occluders->View(), ear.at, at); }, now);
     return {};
 }
 
@@ -2892,6 +2901,7 @@ void RegisterFrameTypes(O::WorldSetup& setup) {
     r.Resource<ClientSound>({.name = "object_fps_pvp.ClientSound"});
     r.Resource<ClientOccluders>({.name = "object_fps_pvp.ClientOccluders"});
     r.Resource<ClientPlacedSounds>({.name = "object_fps_pvp.ClientPlacedSounds"});
+    r.Resource<OwnEar>({.name = "object_fps_pvp.OwnEar"});
     r.Resource<OwnHits>({.name = "object_fps_pvp.OwnHits"});
     r.Resource<AimedName>({.name = "object_fps_pvp.AimedName"});
     r.Component<Overhead>({.name = "object_fps_pvp.Overhead"});
@@ -2937,9 +2947,10 @@ const PW::SceneContent* SceneOf(const PW::GameContent& game, const std::size_t a
 }
 
 // Without a mixer, the settings of all ambience or those of what comes from a place, none is heard, and none is loaded.
-ClientPlacedSounds PlacedSoundsOf(PlacedSounds* const sounds, const present::SoundSettings& settings, const PW::SceneContent* const scene) {
+ClientPlacedSounds PlacedSoundsOf(PlacedSounds* const sounds, const Ambience* const ambience, const present::SoundSettings& settings, const PW::SceneContent* const scene) {
     if (sounds == nullptr || !settings.ambience || !settings.spatial) return {};
     ClientPlacedSounds here{.sounds = sounds,
+                            .ambience = ambience,
                             .settings = {settings.ambience->volume, settings.spatial->occludedGain,
                                          settings.ambience->placedVoices.value_or(present::SoundSettings::kPlacedVoices)}};
     if (scene == nullptr) return here;
@@ -3067,9 +3078,11 @@ void BuildGame(O::WorldSetup& setup, const ClientOptions& options, const ScreenC
                       .holdSeconds = tables.seat.holdSeconds, .staysTogether = tables.afterExtract.Waits(), .reconnect = start->config.reconnect, .resume = change.resume,
                       .afterStart = start->afterSplash};
     const std::size_t played = ArenaOf(change, options);
-    ClientPlacedSounds placedSounds = PlacedSoundsOf(setup.ProductBuffer().Find<PlacedSounds>(), options.content->presentation->sound, SceneOf(*options.content->game, played));
+    ClientPlacedSounds placedSounds = PlacedSoundsOf(setup.ProductBuffer().Find<PlacedSounds>(), setup.ProductBuffer().Find<Ambience>(),
+                                                     options.content->presentation->sound, SceneOf(*options.content->game, played));
+    r.AddSystem<&FollowOwnEar>(InUpdate(std::string(FollowOwnEarSystem::kName)));
     if (placedSounds.sounds != nullptr) {
-        r.AddSystem<&PlayPlacedSounds>(InUpdate("object_fps_pvp.PlayPlacedSounds", {GatherOccludersSystem{}, RequestAssetsSystem{}, SettlePlacedSoundsSystem{}}));
+        r.AddSystem<&PlayPlacedSounds>(InUpdate("object_fps_pvp.PlayPlacedSounds", {GatherOccludersSystem{}, RequestAssetsSystem{}, SettlePlacedSoundsSystem{}, FollowOwnEarSystem{}}));
     }
     origin.leg = change.leg;
     origin.afterMulti = change.afterMulti;
@@ -3098,6 +3111,7 @@ void BuildGame(O::WorldSetup& setup, const ClientOptions& options, const ScreenC
         world.SetResource(RemoteView{});
         world.SetResource(ClientAssets{});
         world.SetResource(placedSounds);
+        world.SetResource(OwnEar{});
         world.SetResource(ClientControls{present::Controls{options.content->presentation->controls},
                                               present::InteractHold{options.content->presentation->controls.interact}});
         world.SetResource(ClientScreen{options.content->presentation});
@@ -3886,7 +3900,12 @@ O::WorldDescription ClientFrameWorld(ClientOptions options, const bool window) {
         const std::string& directory = start->dataDirectory;
         const auto& content = options.content->game;  // (not in the start screen: it is loaded there)
         const bool plays = SoloPlays(screen.screen) || SimPlays(screen.screen);
-        if (presentation) BuildAmbience(setup, screen, presentation->sound, plays ? &content->arenas[ArenaOf(screen, options)] : nullptr);
+        if (presentation) {
+            const std::size_t arena = plays ? ArenaOf(screen, options) : 0;
+            const PW::SceneContent* const scene = plays ? SceneOf(*content, arena) : nullptr;
+            BuildAmbience(setup, screen, presentation->sound, plays ? &content->arenas[arena] : nullptr,
+                          scene != nullptr ? PW::SoundAreasOf(*scene) : std::vector<PW::SoundArea>{});
+        }
         BuildPlacedSounds(setup);
         switch (screen.screen) {
         case Screen::Menu: BuildMenu(setup, screen, content->characters.Player(), lines); break;

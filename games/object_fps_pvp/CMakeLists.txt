@@ -164,6 +164,7 @@ gyo_game_add_library(world OUT_TARGET object_fps_pvp_world
     src/world/Interaction.cpp
     src/world/Pickups.cpp
     src/world/PlacedSounds.cpp
+    src/world/SoundAreas.cpp
     src/world/PlayerActions.cpp
     src/world/PortalRooms.cpp
     src/world/PortalScene.cpp
@@ -227,6 +228,7 @@ gyo_game_add_library(client OUT_TARGET object_fps_pvp_client
     src/client/Overhead.cpp
     src/client/OverlayLines.cpp
     src/client/PlacedSounds.cpp
+    src/client/SoundFades.cpp
     src/client/PlayRequest.cpp
     src/client/Quests.cpp
     src/client/ResumeScreen.cpp

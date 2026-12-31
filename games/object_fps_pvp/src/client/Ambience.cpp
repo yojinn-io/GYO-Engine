@@ -1,16 +1,20 @@
 #include "client/Ambience.hpp"
 
+#include "client/OwnEar.hpp"
 #include "client/SystemMounts.hpp"
 
 #include "object_fps_pvp/client/ClientWorld.hpp"
+#include "object_fps_pvp/present/PlacedSounds.hpp"
 
 #include "engine/asset/AssetLoadFailure.hpp"
+#include "engine/audio/AudioFormat.hpp"
 #include "engine/base/Assert.hpp"
 #include "engine/base/Log.hpp"
 #include "engine/kernel/Kernel.hpp"
 
 #include "gyo/GameConfig.hpp"
 
+#include <algorithm>
 #include <chrono>
 #include <cstdint>
 #include <string>
@@ -28,6 +32,8 @@ namespace TM = GYO::Engine::Time;
 namespace WA = GYO::Engine::WorldAsset;
 
 namespace {
+
+constexpr TM::Duration kLeastLeg = std::chrono::milliseconds(50);
 
 TM::Duration DurationOf(const double seconds) { return std::chrono::duration_cast<TM::Duration>(std::chrono::duration<double>(seconds)); }
 
@@ -47,12 +53,36 @@ void Ambience::ChangeVolume(const float volume, const double seconds) {
     fade_ = DurationOf(seconds);
 }
 
+void Ambience::ComeTo(const std::optional<std::string>& map, const std::optional<data::Ambience>& place, const double seconds, const bool isAgain,
+                      const TM::TimePoint now) {
+    ScaleTo(1.0F, seconds, now);
+    // (a page without a map is not the map of a program that has been in none)
+    const bool isSameMap = map && map_ == map;
+    if (isSameMap && isAgain) return;
+    // Elsewhere a sound starts from its beginning, but for the one that plays: it may be this place's too, and goes on.
+    if (!isSameMap) std::erase_if(begun_, [&](const auto& one) { return !playing_ || one.first != playing_->clip; });
+    map_ = map;
+    MoveTo(std::nullopt, place, seconds);
+}
+
+void Ambience::MoveTo(const std::optional<std::uint32_t> area, const std::optional<data::Ambience>& place, const double seconds) {
+    area_ = area;
+    GoTo(place, seconds);
+}
+
+void Ambience::ScaleTo(const float scale, const double seconds, const TM::TimePoint begins) {
+    const float from = scale_.At(begins);
+    if (scale_.to == scale && from == scale) return;
+    scale_ = {.from = from, .to = scale, .begins = begins, .lasts = DurationOf(seconds)};
+    if (playing_) playing_->isScaleSent = false;
+}
+
 void Ambience::Update(const WA::AssetRequests& requests, const WA::AssetView& view, const TM::TimePoint now) {
     // No sound's handle: it stops nothing, and lets go of the clip of a sound that has ended since.
     (void)submitter_.Stop({}, now);
     if (playing_ && (!place_ || place_->clip != playing_->clip) && !LetGo(now)) return;
     if (place_ && !playing_ && !unheard_) Start(requests, view, now);
-    if (playing_ && playing_->volume != place_->volume) (void)SendVolume(place_->volume, now);
+    if (playing_) SendVolume(now);
 }
 
 void Ambience::Start(const WA::AssetRequests& requests, const WA::AssetView& view, const TM::TimePoint now) {
@@ -65,33 +95,58 @@ void Ambience::Start(const WA::AssetRequests& requests, const WA::AssetView& vie
     }
     const AU::Clip* clip = view.Get(loading_);
     if (clip == nullptr) return;
-    const AU::SoundHandle sound = submitter_.Play({.clip = *clip, .at = now, .gainLeft = 0.0F, .gainRight = 0.0F, .loop = true});
+    const auto before = begun_.find(place_->clip);
+    const std::uint32_t from = before != begun_.end() ? present::LoopFrameAt(now - before->second, clip->View().frames, AU::kSampleRate) : 0;
+    const AU::SoundHandle sound = submitter_.Play({.clip = *clip, .at = now, .gainLeft = 0.0F, .gainRight = 0.0F, .loop = true, .clipOffset = from});
     if (!sound) return;
-    playing_ = Playing{place_->clip, sound, 0.0F};
+    if (before == begun_.end()) begun_.emplace(place_->clip, now);
+    playing_ = Playing{.clip = place_->clip, .sound = sound};
     loading_ = {};
 }
 
-bool Ambience::SendVolume(const float volume, const TM::TimePoint now) {
-    if (!submitter_.SetGain(playing_->sound, volume, volume, now, fade_)) return false;
+void Ambience::SendVolume(const TM::TimePoint now) {
+    SoundFade volume = playing_->volume;
+    const bool isMoved = volume.to != place_->volume;
+    if (!isMoved && playing_->isScaleSent && !(playing_->nextLeg && now >= *playing_->nextLeg)) return;
+    if (isMoved) volume = {.from = volume.At(now), .to = place_->volume, .begins = now, .lasts = fade_};
+    const SoundLeg leg = NextLeg(volume, scale_, now);
+    // A leg sent late has little or nothing left of its time: over none at all it would be heard as a click.
+    if (!submitter_.SetGain(playing_->sound, leg.to, leg.to, now, std::max(leg.lasts, std::min(fade_, kLeastLeg)))) return;
     playing_->volume = volume;
-    return true;
+    playing_->nextLeg = leg.next;
+    playing_->isScaleSent = true;
 }
 
 bool Ambience::LetGo(const TM::TimePoint now) {
-    if (!SendVolume(0.0F, now) || !submitter_.Stop(playing_->sound, now + fade_)) return false;
+    if (!submitter_.SetGain(playing_->sound, 0.0F, 0.0F, now, fade_)) return false;
+    // Not stopped yet, it may be come back to.
+    playing_->volume = {.from = playing_->volume.At(now), .to = 0.0F, .begins = now, .lasts = fade_};
+    playing_->nextLeg.reset();
+    if (!submitter_.Stop(playing_->sound, now + fade_)) return false;
     playing_.reset();
     return true;
 }
 
 namespace {
 
-// This screen's: the Product's ambience, and the place of a game whose arena is known only once it has joined.
+// This screen's: the Product's ambience, and its place. isThere: it has gone there; a game whose arena is known only once it
+// has joined has not until then.
 struct AmbienceHere final {
     static constexpr bool kInSummary = false;
     Ambience* ambience = nullptr;
     double fadeSeconds = 0.0;
-    std::optional<data::Ambience> joined;
+    std::optional<std::string> map;
+    std::optional<data::Ambience> place;
+    std::vector<world::SoundArea> areas;
+    bool isAgain = false;
     bool isThere = false;
+    // The areas' sounds, asked for with the map: into a house one hears it at once.
+    std::vector<A::Handle<AU::Clip>> kept;
+
+    void Go() {
+        ambience->ComeTo(map, place, fadeSeconds, isAgain, TM::MonotonicClock::now());
+        isThere = true;
+    }
 };
 
 struct GoToMatchArenaSystem final {
@@ -101,8 +156,25 @@ struct GoToMatchArenaSystem final {
 // Once: what changes the volume in the game after that is not undone.
 K::SystemResult GoToMatchArena(K::Res<ClientView> sim, K::ResMut<AmbienceHere> here) {
     if (here.Read().isThere || !sim->generation) return {};
-    here->ambience->GoTo(here->joined, here->fadeSeconds);
-    here->isThere = true;
+    here->Go();
+    return {};
+}
+
+struct MoveAmongSoundAreasSystem final {
+    static constexpr std::string_view kName = "object_fps_pvp.MoveAmongSoundAreas";
+};
+
+K::SystemResult MoveAmongSoundAreas(K::Res<WA::AssetRequests> requests, K::Res<OwnEar> ear, K::ResMut<AmbienceHere> here) {
+    if (here.Read().kept.empty()) {
+        for (const world::SoundArea& area : here.Read().areas) here->kept.push_back(requests->Load<AU::Clip>(A::AssetId(area.ambience.clip)));
+    }
+    const AmbienceHere& mine = here.Read();
+    // An ear not known yet is not one outside: joined again, the player may be in the area it left.
+    if (!mine.isThere || !ear->at) return {};
+    const std::optional<std::uint32_t> last = mine.ambience->Area();
+    const world::SoundArea* const area = world::SoundAreaAt(mine.areas, *ear->at, last);
+    const std::optional<std::uint32_t> heard = area != nullptr ? std::optional(area->id) : std::nullopt;
+    if (heard != last) mine.ambience->MoveTo(heard, area != nullptr ? std::optional(area->ambience) : mine.place, mine.fadeSeconds);
     return {};
 }
 
@@ -134,12 +206,14 @@ Goes WhenItGoes(const ScreenChange& change, const sim::ArenaContent* const arena
 
 } // namespace
 
-void BuildAmbience(O::WorldSetup& setup, const ScreenChange& change, const present::SoundSettings& sound, const sim::ArenaContent* const arena) {
+void BuildAmbience(O::WorldSetup& setup, const ScreenChange& change, const present::SoundSettings& sound, const sim::ArenaContent* const arena,
+                   std::vector<world::SoundArea> areas) {
     auto* const ambience = setup.ProductBuffer().Find<Ambience>();
     if (ambience == nullptr || !sound.ambience || change.screen == Screen::Splash) return;
     const present::SoundSettings::Ambience& settings = *sound.ambience;
     std::optional<data::Ambience> place = arena != nullptr ? arena->ambience : settings.menu;
     if (place) place->volume *= settings.volume;
+    for (world::SoundArea& area : areas) area.ambience.volume *= settings.volume;
     const Goes goes = WhenItGoes(change, arena, ambience->HasPlace());
 
     K::Registrar& r = setup.Registrar();
@@ -149,11 +223,19 @@ void BuildAmbience(O::WorldSetup& setup, const ScreenChange& change, const prese
         r.AddSystem<&GoToMatchArena>(InUpdate(std::string(GoToMatchArenaSystem::kName)));
         after.push_back(GoToMatchArenaSystem{});
     }
+    if (!areas.empty()) {
+        std::vector<K::OrderTarget> known = after;
+        known.push_back(FollowOwnEarSystem{});
+        r.AddSystem<&MoveAmongSoundAreas>(InUpdate(std::string(MoveAmongSoundAreasSystem::kName), std::move(known)));
+        after.push_back(MoveAmongSoundAreasSystem{});
+    }
     r.AddSystem<&PlayAmbience>(InUpdate("object_fps_pvp.PlayAmbience", std::move(after)));
-    setup.Prepare([here = AmbienceHere{ambience, settings.fadeSeconds, std::move(place)}, goesNow = goes == Goes::Now](K::World& world)
-                      -> Base::Result<void, O::OrchestrationError> {
-        if (goesNow) here.ambience->GoTo(here.joined, here.fadeSeconds);
-        world.SetResource(here);
+    AmbienceHere at{.ambience = ambience, .fadeSeconds = settings.fadeSeconds, .map = arena != nullptr ? std::optional(arena->id) : std::nullopt,
+                    .place = std::move(place), .areas = std::move(areas), .isAgain = change.resume.has_value()};
+    setup.Prepare([at = std::move(at), goesNow = goes == Goes::Now](K::World& world) -> Base::Result<void, O::OrchestrationError> {
+        AmbienceHere here = at;
+        if (goesNow) here.Go();
+        world.SetResource(std::move(here));
         return {};
     });
 }

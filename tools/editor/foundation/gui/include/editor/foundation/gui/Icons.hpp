@@ -31,6 +31,7 @@ inline constexpr NamedIcon kIcons[]{
     {"merchant", 0xF543}, // shop
     {"stash", 0xF653}, // safe2
     {"sound", 0xF611}, // volume-up
+    {"sound_area", 0xF57C}, // soundwave
     {"deploy", 0xF549}, // signpost-split
     {"quest_board", 0xF28B}, // clipboard-check
     {"unknown", 0xF1C8}, // box
