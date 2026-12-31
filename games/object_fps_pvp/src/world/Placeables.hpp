@@ -54,10 +54,12 @@ struct Placeable final {
     bool againstWall = false;
     std::vector<FieldNote> fields;
     std::optional<PlaceableRoute> route{};
+    // Number fields, each how far from where it is something of it reaches: the editor draws a ring as wide.
+    std::vector<std::string> rings{};
 };
 
 // Each is where its kind's fields are (Doors.cpp, Targets.cpp, Pickups.cpp, Fixtures.cpp, Monsters.cpp,
-// PortalScene.cpp, Areas.cpp).
+// PortalScene.cpp, Areas.cpp, PlacedSounds.cpp).
 [[nodiscard]] Placeable PlaceableDoor();
 [[nodiscard]] Placeable PlaceableTarget();
 [[nodiscard]] Placeable PlaceablePickup();
@@ -71,6 +73,7 @@ struct Placeable final {
 [[nodiscard]] Placeable PlaceablePortalRoom();
 [[nodiscard]] Placeable PlaceableSwitch();
 [[nodiscard]] Placeable PlaceableArea();
+[[nodiscard]] Placeable PlaceableSound();
 
 // One of the game's own kinds. Both must be said, so a kind is not left out of the editor unseen; nullopt: the editor is
 // not told of it, shows its objects as they are and places none.

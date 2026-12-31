@@ -75,7 +75,7 @@ SpawnPoint Spawn(const Json::Value& value, const ArenaContent& arena) {
 const data::FieldTable<ArenaContent, data::NoTables>& ArenaTable() {
     static const auto table = data::FieldTable<ArenaContent, data::NoTables>()
                                   .Id("id", &ArenaContent::id, {"ID", "Id"}, kMaxContentIdBytes)
-                                  .Group("ambience", &ArenaContent::ambience, {"環境音", "Ambience"}, data::AmbienceTable())
+                                  .Group("ambience", &ArenaContent::ambience, {"環境音", "Ambience"}, data::AmbienceTable<data::NoTables>())
                                   .Others(&data::AnyOther);
     return table;
 }

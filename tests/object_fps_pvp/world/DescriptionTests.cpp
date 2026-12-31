@@ -597,6 +597,8 @@ TEST_CASE("world: description: what it says a field may be is what the game take
             const bool taken = PW::ParseScene(SceneOf(ObjectOf(firstId, name, tried.value)), PW::SceneKinds(), tables.Named(), error).has_value();
             // A rule between two fields, which no range of one tells (MonsterPatrolTests has it).
             if (!taken && tried.taken && error.ends_with("rest_to_seconds is under rest_seconds")) continue;
+            // (PlacedSoundTests has it.)
+            if (!taken && tried.taken && error.ends_with("far is not over near")) continue;
             CHECK_MESSAGE(taken == tried.taken, "[pvp-description-range] " << name << " " << tried.value << ": the description says "
                                                                           << std::string(tried.taken ? "taken" : "refused") << "; the game: " << (taken ? std::string("taken") : error));
         }
