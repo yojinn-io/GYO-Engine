@@ -541,7 +541,7 @@ TEST_CASE("world: check: a monster's spawn that is wrong says in words what to c
         "corpse_name": {"line": "character.walker.corpse_name", "text": "walker"})"), hits);
     content.folder.Write("characters/characters.json", R"({"version": 1, "player": "player", "characters": ["player", "post", "walker"]})");
     const auto brain = [](const std::string& id, const std::string& action, const std::string& more = "") {
-        return R"({"version": 4, "id": ")" + id + R"(", "think_seconds": 0.1, "sight": {"zones": [{"degrees": 120, "from_metres": 0, "to_metres": 8}]}, "hearing": 0, "states": [{"name": "only", "do": )" + action + more + "}]}";
+        return R"({"version": 5, "id": ")" + id + R"(", "think_seconds": 0.1, "sight": {"zones": [{"degrees": 120, "from_metres": 0, "to_metres": 8}]}, "hearing": 0, "states": [{"name": "only", "do": )" + action + more + "}]}";
     };
     content.folder.Write("brains/goes.json", brain("goes", R"({"action": "go", "to": "home"})"));
     content.folder.Write("brains/bites.json", brain("bites", R"({"action": "attack", "attack": "bite"})"));
@@ -946,7 +946,7 @@ TEST_CASE("world: check: a map without a surface is said once, of no object, whe
     CHECK_MESSAGE(warnings(Spirit(701, "", "inn_keeper") + ", " + kBossArea).empty(), "[mp2-no-surface] none walks");
     CHECK_MESSAGE(warnings(ObjectOf(801, "chests", R"({"at": [1, 0, 1], "yaw": 0, "color": [1, 1, 1], "size": [1, 1, 1], "table": "gun_kit", "slots": 12})")).empty(),
                   "[mp2-no-surface] no monster");
-    content.folder.Write("brains/stalker.json", R"({"version": 4, "id": "stalker", "think_seconds": 0.1, "hearing": 0,
+    content.folder.Write("brains/stalker.json", R"({"version": 5, "id": "stalker", "think_seconds": 0.1, "hearing": 0,
         "sight": {"zones": [{"degrees": 1, "from_metres": 0, "to_metres": 0.1}]}, "states": [{"name": "calm", "do": {"action": "stand"}}]})");
     CHECK_MESSAGE(warnings(Spirit(701, "")) == kNever, "[mp2-no-surface] its brain has no patrol");
     content.folder.Write("spawns/hooded_spirit.json", R"({"version": 3, "id": "hooded_spirit", "character": "hooded_spirit"})");
@@ -1100,7 +1100,7 @@ TEST_CASE("world: check: of one without legs, whatever its brain says it has, no
     const std::size_t legs = text.find("\"movement\":");
     REQUIRE(legs != std::string::npos);
     content.folder.Write(kind, std::string(text).erase(legs, text.find('\n', legs) - legs));
-    content.folder.Write("brains/stalker.json", R"({"version": 4, "id": "stalker", "think_seconds": 0.1, "hearing": 0, "behaviours": {"patrol": true},
+    content.folder.Write("brains/stalker.json", R"({"version": 5, "id": "stalker", "think_seconds": 0.1, "hearing": 0, "behaviours": {"patrol": true},
         "sight": {"zones": [{"degrees": 1, "from_metres": 0, "to_metres": 0.1}]}, "states": [
         {"name": "calm", "do": {"action": "stand"}, "to": [{"state": "still", "when": [{"is": "has", "behaviour": "patrol"}]}, {"state": "still", "when": [{"is": "hurt"}]}]},
         {"name": "still", "do": {"action": "stand"}}]})");

@@ -1,5 +1,5 @@
 {
-  "version": 4,
+  "version": 5,
   "id": "stalker",
   "think_seconds": 0.1,
   "hearing": 1,
