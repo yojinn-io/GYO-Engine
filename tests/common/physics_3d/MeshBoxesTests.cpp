@@ -350,7 +350,7 @@ TEST_CASE("mesh_boxes: the largest mesh it takes is cut without a number running
     for (const M::Vec3 point : OnSurface(hill)) CHECK(Outside(boxes, point) < 0.0003F);
 }
 
-// The same numbers on every platform; the last bit of a position, which readers of a file differ in, changes none.
+// The numbers are from linux-x64, and windows-x64 has to give the same ones; the last bit of a position, which readers of a file differ in, changes none.
 TEST_CASE("mesh_boxes: the boxes are the same bits everywhere") {
     const auto digest = [](const std::vector<M::Aabb>& boxes) {
         const auto set = P3::BoxSet::Build(boxes);
@@ -361,10 +361,10 @@ TEST_CASE("mesh_boxes: the boxes are the same bits everywhere") {
     Mesh rock;
     rock.vertices = {{0.1F, 0.0F, 0.2F}, {0.9F, 0.05F, 0.1F}, {1.1F, 0.0F, 0.8F}, {0.3F, 0.02F, 1.05F}, {0.55F, 0.7F, 0.6F}};
     rock.triangles = {0, 1, 4, 1, 2, 4, 2, 3, 4, 3, 0, 4, 0, 2, 1, 0, 3, 2};
-    CHECK(digest(BoxesOf(Table())) == 0x0ULL);
-    CHECK(digest(BoxesOf(DoorFrame())) == 0x0ULL);
-    CHECK(digest(BoxesOf(Ramp())) == 0x0ULL);
-    CHECK(digest(BoxesOf(rock)) == 0x0ULL);
+    CHECK(digest(BoxesOf(Table())) == 0xE8CBD36A1321745CULL);
+    CHECK(digest(BoxesOf(DoorFrame())) == 0x39BAF86A9EBC962EULL);
+    CHECK(digest(BoxesOf(Ramp())) == 0x1719AC9F66708ED9ULL);
+    CHECK(digest(BoxesOf(rock)) == 0xC02B47E128B62B41ULL);
     for (const float towards : {-10.0F, 10.0F}) {
         Mesh moved = rock;
         for (M::Vec3& at : moved.vertices) {
