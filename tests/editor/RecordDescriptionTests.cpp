@@ -238,7 +238,7 @@ TEST_CASE("assets: a description's kinds of raw material are there to use, and a
         CHECK_MESSAGE(description.IsAssetFile(path), path);
     }
     for (const std::string_view path : {"weapons/nailer/weapon.json", "weapons/nailer/held/smith_held.json", "weapons/a/nailer/held/events.json", "weapons//held/events.json",
-                                        "weapons/nailer/held/events.json.bak", "weapons/nailer/held/models/", "audio/more/a.wav", "audio", "loot/kit.json"}) {
+                                        "weapons/nailer/held/events.json.bak", "weapons/nailer/held/models/", "audio/more/a.wav", "audio", "audio/played.json", "loot/kit.json"}) {
         CHECK_FALSE_MESSAGE(description.IsAssetFile(path), path);
     }
     CHECK(OwnerIn(clip.place.path, "weapons/nailer/held/clips/a.fbx") == "nailer");

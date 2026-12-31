@@ -904,8 +904,10 @@ std::optional<SoundingFiles> Description::SoundingWith(const std::string_view pa
 }
 
 bool Description::IsAssetFile(const std::string_view path) const {
+    // Data can be beside the raw material, and is a record or nothing: it is not to be written unchecked.
+    const bool isData = path.ends_with(".json");
     return SoundingWith(path) || std::ranges::any_of(assets, [&](const AssetKind& kind) {
-        return OwnerIn(kind.place.path, path) || (kind.pictures && OwnerIn(kind.pictures->path, path)) ||
+        return (!isData && (OwnerIn(kind.place.path, path) || (kind.pictures && OwnerIn(kind.pictures->path, path)))) ||
                (kind.markers && OwnerIn(kind.markers->place.path, path));
     });
 }
