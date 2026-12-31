@@ -119,6 +119,25 @@ python3 build/assemble_runtime.py --product my_game --stage build/target/manual/
 
 Without `--processors` it converts nothing, so an entry that needs a processor is copied as it is.
 
+### Private animations
+
+Some animations may be in a build but not in this repository as files of their own. They stay in a folder outside it, with
+a content root for each game: `<folder>/my_game/content.json`, a catalog of the same name as one of the game's, and the
+files. To play with them:
+
+```sh
+cmake --preset private -DGYO_PRIVATE_ASSETS=/absolute/path/of/the/folder
+```
+
+```sh
+cmake --build --preset private
+```
+
+- The products are in `build/target-private/`, so that the other builds do not take the animations away.
+- Every entry is a `model` with `"meshes": false` and `"textures": false`. No id or path may be one of the game's.
+- Tests and packages never have them: the configuration stops when they are asked for together.
+- `private_assets.json`, written beside the game's `content.json` only then, has a code that tells one set from another.
+
 ## Go services
 
 A game with its own server programs keeps a `go.mod` in `games/<game>/` and declares each service:

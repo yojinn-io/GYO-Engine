@@ -9,6 +9,10 @@ naming the processor's output format and settings, unless the processor kept
 the source (asset_processing.py).
 Nothing else is converted, and there is no source-tree fallback.
 
+With --private, animations that may not be in this repository join it from a
+content root of their own (private_content): their catalog entries go behind the
+public ones of the catalog of the same name, and PRIVATE_JSON says which are in.
+
 With --report, the assembly removes that file first and, whether it succeeds or
 fails, writes what became of each deployed file there (REPORT_VERSION): processed,
 cached (a processed result read from the cache), kept or copied, or what failed.
@@ -17,9 +21,10 @@ cached (a processed result read from the cache), kept or copied, or what failed.
 import argparse
 import contextlib
 import copy
+import hashlib
 import json
 import os
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 import re
 import shutil
 import sys
@@ -32,6 +37,8 @@ from workspace import TemporaryDirectory
 
 
 REPORT_VERSION = 1
+# Deployed only with private animations: { "version": 1, "code": ... }. The game asks it whether it has them.
+PRIVATE_JSON = "private_assets.json"
 
 
 def document(path):
@@ -46,6 +53,51 @@ def regular(root, path):
     if not result.is_file() or result.is_symlink() or not result.resolve().is_relative_to(root.resolve()):
         raise ValueError(f"Required runtime source is absent or outside its root: {result}")
     return result
+
+
+def names_taken(path):
+    """What a deployed file takes: [(its path, False), then (each folder it is in, True)]."""
+    return [(path, False)] + [(parent.as_posix(), True) for parent in PurePosixPath(path).parents if parent.name]
+
+
+def check_private_paths(public, private):
+    """Refuses a private file some file system would not keep beside the others: Windows and macOS take two names that
+    differ in case for one, and a file cannot be where a folder is."""
+    taken = {name.casefold(): (name, folder) for path in public for name, folder in names_taken(path)}
+    for path in private:
+        for name, folder in names_taken(path):
+            other = taken.get(name.casefold())
+            # Only a folder may be there already, written as it is.
+            if other is not None and not (folder and other == (name, True)):
+                raise ValueError(f"Private asset path {path} is in the way of {other[0]}")
+            taken[name.casefold()] = (name, folder)
+
+
+def private_content(root, catalogs):
+    """{catalog name: entries} of a content root that carries only animations, each catalog one the public content has.
+
+    Only models read for their clips, so that a build without them has every mesh and texture, and what is edited in
+    this repository is what is seen.
+    """
+    content = document(regular(root, CONTENT_JSON))
+    validate_content(content)
+    own = read_catalogs(content, lambda name: document(regular(root, name)))
+    for name, catalog in own.items():
+        if name not in catalogs:
+            raise ValueError(f"Private catalog {root / name}: the public content has no catalog {name}")
+        for entry in catalog["assets"]:
+            settings = entry.get("settings", {})
+            if entry["type"] != "model" or settings.get("meshes") is not False or settings.get("textures") is not False:
+                raise ValueError(f"Private catalog {root / name}: {entry['id']} ({entry['path']}) is not a model whose "
+                                 'settings are "meshes": false and "textures": false; only animations are private')
+    return {name: catalog["assets"] for name, catalog in own.items()}
+
+
+def private_code(entries, sources, digests):
+    """Tells one set of private animations from another: the same entries and files give the same code, on any machine
+    and in any order."""
+    rows = sorted(canonical([entry, digests.of(sources[entry["path"]])]) for entry in entries)
+    return hashlib.sha256("\n".join(rows).encode("utf-8")).hexdigest()[:8]
 
 
 def processing_jobs(product, catalogs, table, sources):
@@ -110,10 +162,10 @@ def report_entries(catalogs, jobs, results):
     return entries
 
 
-def content_files(product, assets, table, cache, entries=None):
-    """[(deployed relative path, Path or bytes)] in writing order: files, then catalogs, then content.json.
+def content_files(product, assets, table, cache, entries=None, private=None):
+    """[(deployed relative path, Path or bytes)] in writing order: files, then catalogs, PRIVATE_JSON, then content.json.
 
-    entries, when given, receives report_entries.
+    entries, when given, receives report_entries. private: the content root of the private animations.
 
     Every source is validated and processed first; a processed result is read
     from the cache, which must outlive the deployment.
@@ -124,8 +176,20 @@ def content_files(product, assets, table, cache, entries=None):
     catalogs = read_catalogs(content, lambda name: document(regular(assets, name)))
     sources = {entry["path"]: regular(assets, entry["path"])
                for catalog in catalogs.values() for entry in catalog["assets"]}
-    jobs = processing_jobs(product, catalogs, table, sources)
+    if any(name.casefold() == PRIVATE_JSON for name in (*catalogs, *sources)):
+        raise ValueError(f"Product {product}: {PRIVATE_JSON} is the assembly's to write")
     digests = Digests()
+    own, code = {}, None
+    if private is not None:
+        own = private_content(private, catalogs)
+        added = [entry for listed in own.values() for entry in listed]
+        check_private_paths([CONTENT_JSON, PRIVATE_JSON, *catalogs, *sources], [entry["path"] for entry in added])
+        catalogs = {name: {**catalog, "assets": catalog["assets"] + own.get(name, [])} for name, catalog in catalogs.items()}
+        # Again, together: an id is one asset's in both.
+        read_catalogs(content, catalogs.get)
+        sources.update({entry["path"]: regular(private, entry["path"]) for entry in added})
+        code = private_code(added, sources, digests)
+    jobs = processing_jobs(product, catalogs, table, sources)
     results = {path: process(job, cache, digests) for path, job in jobs.items()}
     for result in results.values():
         if result.log:
@@ -133,8 +197,10 @@ def content_files(product, assets, table, cache, entries=None):
     converted = {path: result.output for path, result in results.items() if not result.kept}
     files = [(path, converted.get(path, source)) for path, source in sources.items() if path not in catalogs]
     for name, catalog in catalogs.items():
-        touched = any(entry["path"] in converted for entry in catalog["assets"])
+        touched = bool(own.get(name)) or any(entry["path"] in converted for entry in catalog["assets"])
         files.append((name, deployed_catalog(catalog, jobs, results) if touched else regular(assets, name)))
+    if code is not None:
+        files.append((PRIVATE_JSON, (json.dumps({"version": 1, "code": code}) + "\n").encode("utf-8")))
     files.append((CONTENT_JSON, descriptor))
     if entries is not None:
         entries.extend(report_entries(catalogs, jobs, results))
@@ -171,11 +237,12 @@ def deploy(destination, files):
             path.rmdir()
 
 
-def assemble(product, stage, assets=None, executable=None, processors=None, cache=None, entries=None):
+def assemble(product, stage, assets=None, executable=None, processors=None, cache=None, entries=None,
+             private=None):
     if not re.fullmatch(r"[a-z][a-z0-9_]*", product):
         raise ValueError("Invalid product identity")
-    if assets is None and (processors is not None or cache is not None):
-        raise ValueError("A processor table or a cache requires a content descriptor")
+    if assets is None and any(given is not None for given in (processors, cache, private)):
+        raise ValueError("A processor table, a cache or private assets require a content descriptor")
     stage = stage.resolve()
     destination = stage / "bin" / "assets" / product
     if destination.is_symlink() or not destination.resolve().is_relative_to(stage):
@@ -187,7 +254,8 @@ def assemble(product, stage, assets=None, executable=None, processors=None, cach
             if cache is None:
                 cache = Path(scope.enter_context(TemporaryDirectory(prefix="gyo-content-cache-")))
             # Validate and process the complete source set before touching an earlier successful stage.
-            files = content_files(product, assets.resolve(strict=True), table, cache.resolve(), entries)
+            files = content_files(product, assets.resolve(strict=True), table, cache.resolve(), entries,
+                                  private and private.resolve(strict=True))
         if executable is not None:
             executable = executable.resolve(strict=True)
             (stage / "bin").mkdir(parents=True, exist_ok=True)
@@ -220,6 +288,7 @@ def main():
     parser.add_argument("--product", required=True)
     parser.add_argument("--stage", type=Path, required=True)
     parser.add_argument("--assets", type=Path)
+    parser.add_argument("--private", type=Path, help="content root of the private animations")
     parser.add_argument("--processors", type=Path)
     parser.add_argument("--cache", type=Path)
     parser.add_argument("--executable", type=Path)
@@ -233,7 +302,8 @@ def main():
             parser.exit(1, f"Runtime assembly could not remove the earlier report {args.report}: {error}\n")
     entries, failed = [], None
     try:
-        assemble(args.product, args.stage, args.assets, args.executable, args.processors, args.cache, entries)
+        assemble(args.product, args.stage, args.assets, args.executable, args.processors, args.cache, entries,
+                 args.private)
     except (ValueError, OSError) as error:
         failed = error
     if args.report is not None:

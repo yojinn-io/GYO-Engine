@@ -5,6 +5,12 @@ include_guard(GLOBAL)
 # targets are made by gyo_finalize_content once the Plugins are configured,
 # since a selected Plugin registers the processors of the formats it owns.
 
+# Animations that may not be in this repository (their licence allows them in a build, not as files of their own): a folder
+# with a content root for each product, <it>/<product>/content.json (assemble_runtime.py, private_content). Only the
+# product's own assembly gets them, never a test's stage or an installed package. A string, not a PATH: CMake would make a
+# relative one absolute.
+set(GYO_PRIVATE_ASSETS "" CACHE STRING "Absolute path of the private animations this build carries; empty: none")
+
 # A unit that owns a format registers the host program that turns sources of
 # that (TYPE, FROM) into what is deployed, of format TO. Only units a build
 # configures can register (Design Invariant SDL-2), and only the products
@@ -205,10 +211,57 @@ function(_gyo_content_bake_file product path report)
     file(GENERATE OUTPUT "${path}" CONTENT "${document}\n" ${only})
 endfunction()
 
+# The private content root of each of the products that has one (GYO_CONTENT_<product>_PRIVATE). What is wrong stops the
+# configuration: a build without the animations that were asked for would look like one with them until it is played.
+function(_gyo_find_private_content products)
+    if(GYO_PRIVATE_ASSETS STREQUAL "")
+        return()
+    endif()
+    set(asked "GYO_PRIVATE_ASSETS=${GYO_PRIVATE_ASSETS}")
+    if(NOT IS_ABSOLUTE "${GYO_PRIVATE_ASSETS}")
+        message(FATAL_ERROR "${asked} is not an absolute path")
+    endif()
+    if(NOT IS_DIRECTORY "${GYO_PRIVATE_ASSETS}")
+        message(FATAL_ERROR "${asked} is not a folder")
+    endif()
+    foreach(option BUILD_TESTING GYO_ENABLE_PACKAGING)
+        if(${option})
+            message(FATAL_ERROR "${asked}: tests and packages are made without private animations; set ${option}=OFF (the preset 'private')")
+        endif()
+    endforeach()
+    # Every build writes its products to GYO_OUTPUT_ROOT: in the common one, the next build without them would take them away.
+    set(common "${GYO_REPOSITORY_ROOT}/build/target")
+    foreach(path IN ITEMS GYO_OUTPUT_ROOT common)
+        # With the separator, so that one written with it and one without are the same.
+        cmake_path(ABSOLUTE_PATH ${path} NORMALIZE OUTPUT_VARIABLE ${path}_folder)
+        cmake_path(APPEND ${path}_folder "")
+    endforeach()
+    if(GYO_OUTPUT_ROOT_folder STREQUAL common_folder)
+        message(FATAL_ERROR "${asked} needs an output of its own; set GYO_OUTPUT_ROOT to another folder than ${common} (the preset 'private')")
+    endif()
+    set(found FALSE)
+    foreach(product IN LISTS products)
+        set(own "${GYO_PRIVATE_ASSETS}/${product}")
+        get_property(root GLOBAL PROPERTY GYO_CONTENT_${product}_ROOT)
+        if(NOT root OR NOT IS_DIRECTORY "${own}")
+            continue()
+        endif()
+        if(NOT EXISTS "${own}/content.json")
+            message(FATAL_ERROR "${asked}: ${own} has no content.json")
+        endif()
+        set_property(GLOBAL PROPERTY GYO_CONTENT_${product}_PRIVATE "${own}")
+        set(found TRUE)
+    endforeach()
+    if(NOT found)
+        message(FATAL_ERROR "${asked} has no folder of a product this build makes: ${products}")
+    endif()
+endfunction()
+
 # Called once every product and Plugin is configured (build/cmake/GyoBuild.cmake).
 function(gyo_finalize_content)
     get_property(products GLOBAL PROPERTY GYO_CONTENT_PRODUCTS)
     get_property(python GLOBAL PROPERTY GYO_CONTENT_PYTHON)
+    _gyo_find_private_content("${products}")
     foreach(product IN LISTS products)
         get_property(target GLOBAL PROPERTY GYO_CONTENT_${product}_TARGET)
         get_property(root GLOBAL PROPERTY GYO_CONTENT_${product}_ROOT)
@@ -223,13 +276,17 @@ function(gyo_finalize_content)
             file(GENERATE OUTPUT "${work}/processors.json" CONTENT "${table}\n")
             set(content_args --assets "${root}" --processors "${work}/processors.json" --cache "${work}/cache")
             # The product's own assembly reports what it did; bake.json names the target that runs it.
-            set(report_args --report "${work}/report.json")
+            set(own_args --report "${work}/report.json")
+            get_property(private GLOBAL PROPERTY GYO_CONTENT_${product}_PRIVATE)
+            if(private)
+                list(APPEND own_args --private "${private}")
+            endif()
             _gyo_content_bake_file("${product}" "${work}/bake.json" "${work}/report.json")
         else()
-            set(report_args "")
+            set(own_args "")
         endif()
         _gyo_content_target(gyo_${product}--content "${python}"
-            "--product;${product};--stage;${GYO_OUTPUT_ROOT}/${product};${content_args};${report_args}" "${depends}")
+            "--product;${product};--stage;${GYO_OUTPUT_ROOT}/${product};${content_args};${own_args}" "${depends}")
         add_dependencies(${target} gyo_${product}--content)
         set(arguments "")
         foreach(argument IN LISTS content_args)

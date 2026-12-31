@@ -522,7 +522,7 @@ xvfb-run() {
                 values.update(cache(parent))
             values.update(preset.get("cacheVariables", {}))
             return values
-        for name, expected in (("dev", ("OFF", "OFF")), ("test", ("ON", "OFF")),
+        for name, expected in (("dev", ("OFF", "OFF")), ("private", ("OFF", "OFF")), ("test", ("ON", "OFF")),
                                ("core", ("ON", "OFF")), ("ci-windows", ("ON", "ON")),
                                ("ci-linux", ("ON", "ON")), ("ci-macos", ("ON", "ON")),
                                ("ci-macos-x64", ("ON", "ON"))):
