@@ -363,8 +363,8 @@ TEST_CASE("world: monster poses: the moment is the seen one's to a part of a ste
     stopped.now.stopped = 130;
     CHECK_MESSAGE(PW::PoseMomentOf(kind, stopped).act->step == 130.0, "[mp-own-step] its death ends it");
     // It has begun another since, which is the body's: the one with the landing is not played on in the body's time.
-    PW::SeenMonster next = seen(120.0, 130);
-    next.now.act = {.attack = 0, .since = 128};
+    PW::SeenMonster next = seen(175.0, 190);
+    next.now.act = {.attack = 0, .since = 185};
     CHECK_FALSE_MESSAGE(PW::PoseMomentOf(kind, next).act.has_value(), "[mp-own-step] it is over");
     PW::SeenMonster never = seen(120.0, 130);
     never.now.act = never.act = {};
@@ -374,8 +374,8 @@ TEST_CASE("world: monster poses: the moment is the seen one's to a part of a ste
 }
 
 namespace {
-// A crowd to shoot into: monsters on the model, of blocks, and of blocks with a hand away at its landing, each in a moment of
-// its own.
+// A crowd to shoot into: monsters on the model, of blocks, on the model with the shapes of blocks, and of blocks with a
+// hand away at its landing, each in a moment of its own.
 struct Crowd final {
     std::vector<const C::CharacterDefinition*> kinds;
     std::vector<PW::SeenMonster> bodies;
@@ -504,6 +504,10 @@ TEST_CASE("world: monster poses: one grazed at the very edge is met, two at one 
         const sim::ShotOutcome expected = All(wideOne, ray, std::nullopt);
         CHECK_MESSAGE((expected.kind == sim::ShotHitKind::Body) == (at < 1.7F), "[mp-graze] the premise");
         CHECK_MESSAGE(Same(expected, Nearest(wideOne, ray, std::nullopt, posed, poser)), "[mp-graze] as far out as any");
+    }
+    // What is around them all goes 0.02 m farther out than any, for what rounding takes off.
+    for (const float at : {1.7199F, 1.7201F}) {
+        CHECK_MESSAGE(PW::MetFrom(Kind(widely), swiping(7), {{at, 1.0F, 5.0F}, {0, 0, -1}}, 60.0F).has_value() == (at < 1.72F), "[mp-graze] around them all: " << at);
     }
     // From in it.
     const Math::Ray inside{{0.0F, 1.3F, 0.0F}, {0, 0, 1}};
