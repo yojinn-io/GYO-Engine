@@ -168,7 +168,7 @@ TEST_CASE("world: expeditions: the shipped ones are the safehouse's, the first, 
         if (id == "pvp_training_v1") return *training;
         return id == "safehouse_team" ? *safehouse : *field;
     };
-    REQUIRE_MESSAGE(content.expeditions.size() == content.arenas.size() + 1, "[pvp-exp-shipped]");
+    REQUIRE_MESSAGE(content.expeditions.size() == content.arenas.size(), "[pvp-exp-shipped]");
     // What a new player is offered, alone or making a room (pvp-extraction-loop declaration 2.4a).
     CHECK_MESSAGE(content.expeditions.front().id == "safehouse_team", "[pvp-default-map] " << content.expeditions.front().id);
     for (std::size_t i = 0; i < content.arenas.size(); ++i) {
@@ -179,8 +179,8 @@ TEST_CASE("world: expeditions: the shipped ones are the safehouse's, the first, 
         CHECK_MESSAGE(expedition.id == content.arenas[arena].id, "[pvp-exp-shipped] " << expedition.id);
         REQUIRE(!expedition.legs.empty());
         CHECK(expedition.legs[0].arena == arena);
-        // The training ground does not touch the save, nor does the safehouse (safehouse phase 1 declaration S1-b); every
-        // other map is a field (map-is-map declaration 4).
+        // The training ground does not touch the save; the safehouse is a stage of its own; every other map is a field
+        // (map-is-map declaration 4).
         CHECK_MESSAGE(expedition.legs[0].stage == stageOf(expedition.id), "[pvp-stage-shipped] " << expedition.id);
         CHECK(content.FindExpedition(expedition.id) == std::optional<std::size_t>{i});
         if (expedition.id == "safehouse_team") continue;
@@ -200,29 +200,6 @@ TEST_CASE("world: expeditions: the shipped ones are the safehouse's, the first, 
     CHECK_MESSAGE(legs.afterLast == PW::AfterLast::First, "[pvp-legs-shipped]");
     CHECK_MESSAGE(legs.afterFailure == std::optional<std::size_t>{0}, "[pvp-res-failure-shipped] back to the safehouse");
     CHECK_FALSE(content.FindExpedition("no_such_trip").has_value());
-}
-
-// The one that tests going on with what one carries (pvp-save-next-leg declaration 6): the shipped safehouse's map on a
-// stage of its own, data only, until the shipped safehouse carries too.
-TEST_CASE("world: expeditions: the carrying safehouse: the safehouse's map with the save's items on, no harm there, what one does with them as anywhere; then the raid") {
-    const PW::GameContent& content = *ShippedContent();
-    const auto stage = content.FindStage("safehouse_carry");
-    REQUIRE_MESSAGE(stage.has_value(), "[pvp-next-shipped]");
-    REQUIRE(content.expeditions.back().id == "safehouse_carry");
-    const PW::ExpeditionContent& trip = content.expeditions.back();
-    REQUIRE_MESSAGE(trip.legs.size() == 2, "[pvp-next-shipped]");
-    CHECK_MESSAGE((trip.legs[0].arena == content.FindArena("safehouse_team") && trip.legs[0].stage == *stage), "[pvp-next-shipped]");
-    CHECK_MESSAGE((trip.legs[1].arena == content.FindArena("kiriyu_extraction_250m") && trip.legs[1].stage == content.FindStage("raid")), "[pvp-next-shipped]");
-    CHECK_MESSAGE((trip.afterLast == PW::AfterLast::First && trip.afterFailure == std::optional<std::size_t>{0}), "[pvp-next-shipped]");
-    for (const PW::WorldEnd end : {PW::WorldEnd::Match, PW::WorldEnd::Local}) {
-        const PW::RuleTables tables = content.RulesOf(end, 0, *stage).tables;
-        const PW::RuleTables safehouse = content.RulesOf(end, 0, *content.FindStage("safehouse")).tables;
-        const PW::RuleTables raid = content.RulesOf(end, 0, *content.FindStage("raid")).tables;
-        CHECK_MESSAGE(tables.entry.Takes(), "[pvp-next-shipped]");
-        CHECK_MESSAGE((tables.harm == safehouse.harm && tables.death == safehouse.death), "[pvp-next-shipped] nobody is hurt");
-        CHECK_MESSAGE((!PW::CountsInRecord(tables) && PW::CountsInRecord(raid)), "[pvp-next-shipped] the raid alone is in the record");
-        CHECK_MESSAGE(tables.playerActions == raid.playerActions, "[pvp-next-shipped] guns fire, items are dropped and taken");
-    }
 }
 
 // ---- E2-a: the leg after each leg (safehouse-phase2 declaration).

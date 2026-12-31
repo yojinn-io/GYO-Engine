@@ -434,7 +434,7 @@ python3 -m unittest discover -s tests/common/ci -v
 ```sh
 gh release download tools-snapshot-20261002-1a2b3c4 -p 'gyo-toolchain-windows-x64.tar.gz*' -D snapshot
 gh release download object_fps_pvp-snapshot-20261002-1a2b3c4 -p 'gyo-object_fps_pvp-windows-x64.tar.gz*' -D snapshot
-(cd snapshot && shasum -a 256 -c *.sha256)
+(cd snapshot && cat *.sha256 | tr -d '\r' | shasum -a 256 -c -)   # Windows 那邊寫的 .sha256 是 CRLF 換行
 python3 tools/pack_editor.py --tools snapshot/gyo-toolchain-windows-x64.tar.gz \
   --game snapshot/gyo-object_fps_pvp-windows-x64.tar.gz --output packs
 ```
