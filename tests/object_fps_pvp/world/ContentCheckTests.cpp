@@ -380,6 +380,8 @@ TEST_CASE("world: check: an expedition is checked after all it names; two of one
     };
     twice(kTrips, kTrip, "expeditions/inn.json");
     twice("maps/arenas.json", "maps/pvp_arena.json", "maps/inn.json");
+    Same(Problems(content.Read({content.With(kTrips, "\"pvp_training_v1.json\"", "\"pvp_training_v1.json\", \"gone.json\"")})),
+         {std::string(kTrips) + " expeditions[1]"}, "one that is not there");
 
     // The rules are read before it, and are not all of one file.
     constexpr const char* kStage = "stages/training.json";
