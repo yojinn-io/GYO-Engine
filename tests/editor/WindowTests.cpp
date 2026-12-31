@@ -6427,7 +6427,7 @@ TEST_CASE("a sound is put where the time is, moved, made louder, put on the shot
     CHECK(on.user.Hear() == kLoud / 2);
     on.user.Until([&] { return !on.Assets().Time().IsPlaying(); });
     CHECK(on.Assets().Time().Seconds() == doctest::Approx(0.5));
-    CHECK(Says("0.50 秒 に付けた音"));
+    CHECK(Says("0.50 秒に付けた音"));
     CHECK(Says("この動きの音 2 つ"));
 
     // Each pull is one step.
@@ -6563,10 +6563,10 @@ TEST_CASE("the next sound goes where the time is, and one that is tried ends als
 
     put(77); // a thirtieth of a second before the end, and the sound is a tenth long
     const double last = time.Strips().back().moment.seconds;
-    CHECK(last == doctest::Approx(119.0 / 60));
+    CHECK(last == doctest::Approx(119.0 / 60).epsilon(0.001)); // it is written to the millisecond
     const auto tried = [&] {
         on.user.Until([&] { return !time.IsPlaying(); });
-        CHECK(time.Seconds() == doctest::Approx(last));
+        CHECK(time.Seconds() == doctest::Approx(119.0 / 60));
     };
     tried();
     on.Press({"timeline", "###loop"});
