@@ -140,8 +140,8 @@ private:
     void AskRemoveMap(const std::string& map);
     // Where it was asked for.
     [[nodiscard]] level::gui::ChangePanel& PanelOf(bool removes);
-    // One that is not in the game any more, and the first that can be opened in its place.
-    void LeaveGone(const std::string& map);
+    // Whether it was the one that is open. What is open is of files that are not there any more.
+    bool CloseGone(const std::string& map);
     // Once it is worked out, and nothing is held, typed or saved.
     void WriteChange(Background<level::MapPlan>::Clock::time_point now);
 

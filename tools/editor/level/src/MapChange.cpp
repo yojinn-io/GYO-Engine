@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <cstddef>
 #include <iterator>
+#include <string_view>
 #include <utility>
 
 namespace editor::level {
@@ -55,11 +56,19 @@ Result<Problems> WrongWith(const MapChange& change, const PendingSave::Ask& ask)
     } else {
         const auto isElsewhere = [&](const Problem& problem) { return std::ranges::find(candidates, problem.path, &Candidate::path) == candidates.end(); };
         if (std::ranges::none_of(wrong, isElsewhere)) return wrong;
+        // The game stops at the first of a folder that is wrong: nobody knows what is wrong after it, with a list of that
+        // folder changed.
+        const auto folderOf = [](const std::string_view path) { return path.substr(0, path.rfind('/') + 1); };
+        const auto hidesMore = [&](const Problem& problem) {
+            return std::ranges::any_of(change.unlisted, [&](const SavePlan::Write& list) { return folderOf(list.path) == folderOf(problem.path); });
+        };
         const auto before = ask({});
         if (!before) return Base::Err(before.error());
         std::erase_if(wrong, [&](const Problem& problem) {
-            const auto isIt = [&](const Problem& one) { return one.severity == Severity::Error && one.path == problem.path && one.object == problem.object; };
-            return isElsewhere(problem) && std::ranges::any_of(before->problems, isIt);
+            const auto isIt = [&](const Problem& one) {
+                return one.severity == Severity::Error && one.path == problem.path && one.object == problem.object && one.member == problem.member && one.detail == problem.detail;
+            };
+            return isElsewhere(problem) && !hidesMore(problem) && std::ranges::any_of(before->problems, isIt);
         });
     }
     return wrong;

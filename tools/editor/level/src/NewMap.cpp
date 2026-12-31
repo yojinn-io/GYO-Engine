@@ -237,6 +237,7 @@ public:
         if (!blocks) return Base::Err(blocks.error());
         if (!*blocks) return No({{.message = Phrase{"remove_map.not_from_here", {{"map", asked_.id}}}}});
         if (const auto drafts = DraftsOf(workspace_, ListsOfMaps(how_)); !drafts.empty()) return No({SaveFirst(drafts)});
+        std::vector<std::string> stays;
         for (const NewMap::File& file : how_.files) {
             if (!file.index.empty()) {
                 if (auto read = See(file.index); !read) return Base::Err(std::move(read).error());
@@ -245,7 +246,10 @@ public:
                 if (list->names && file.index != project_.description.maps) {
                     const auto goes = GoesAlong(file, open);
                     if (!goes) return Base::Err(goes.error());
-                    if (!*goes) continue;
+                    if (!*goes) {
+                        stays.push_back(PathOf(file));
+                        continue;
+                    }
                 }
                 // The other way round than it came: what leads to the map goes before it.
                 if (list->names) change_.unlisted.insert(change_.unlisted.begin(), {file.index, std::move(list->otherwise)});
@@ -253,7 +257,7 @@ public:
             going_.push_back(&file);
         }
         if (auto set = SetAside(FilesUnder(project_.PathOf(source_))); !set) return Base::Err(std::move(set).error());
-        change_.done = {"remove_map.done", {{"map", asked_.id}, {"folder", change_.removed}}};
+        change_.done = {stays.empty() ? "remove_map.done" : "remove_map.done_but", {{"map", asked_.id}, {"folder", change_.removed}, {"files", Listed(stays)}}};
         return Asked(ask);
     }
 
@@ -327,10 +331,13 @@ private:
         }
         // How its surfaces to walk on are baked; the next map of the id would be baked by it.
         if (auto moved = move(source_ + ".nav.json"); !moved) return moved;
-        // Last: they say that there is something left.
+        // Last: they say that there is something left, the one a map is removed by longest.
+        const std::string blocks = SourceOf(how_.terrain, asked_.id);
         for (const std::string& file : sources) {
+            if (source_ + "/" + file == blocks) continue;
             if (auto moved = move(source_ + "/" + file); !moved) return moved;
         }
+        if (auto moved = move(blocks); !moved) return moved;
         auto catalogs = Asset::ReadContent(project_.content);
         if (!catalogs) return Base::Err(detail::Invalid("the asset catalog cannot be read", Base::Describe(catalogs.error())));
         for (const Asset::Catalog& catalog : catalogs->catalogs) {
