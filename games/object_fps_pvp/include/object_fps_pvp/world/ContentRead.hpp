@@ -30,6 +30,13 @@ struct ContentUnread final {
     std::string because;
 };
 
+// What is not known of a file though nothing wrong was found in it. Its words are for who makes the content.
+struct ContentNotice final {
+    std::string path;
+    data::Words message;
+    std::string detail;
+};
+
 struct ContentRead final {
     // None with a problem.
     std::optional<GameContent> content;
@@ -38,6 +45,7 @@ struct ContentRead final {
     // whatever the others are.
     std::vector<ContentProblem> problems;
     std::vector<ContentUnread> unread;
+    std::vector<ContentNotice> notices;
     // Each replaced file is in one of these, or in unread: read to its end, whether or not it is right;
     std::vector<std::string> checked;
     // one that no list and no map names;
@@ -53,6 +61,9 @@ struct ReplacedFile final {
 };
 
 // Reads the content as LoadGameContent does, and what only a Client reads: the sounds, the controls, the merchants and the quests.
-[[nodiscard]] ContentRead CheckGameContent(const std::string& root, const std::vector<SceneKind>& kinds, const std::vector<ReplacedFile>& replaced);
+// privateAssets: the content root of the private animations (this one has none in it: they are put there by a build). Without
+// it a model that plays them is read as far as it is public, and a notice says that its clips were not looked at.
+[[nodiscard]] ContentRead CheckGameContent(const std::string& root, const std::vector<SceneKind>& kinds, const std::vector<ReplacedFile>& replaced,
+                                           const std::optional<std::string>& privateAssets = {});
 
 } // namespace object_fps_pvp::world

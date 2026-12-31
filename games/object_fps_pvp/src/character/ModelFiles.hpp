@@ -19,9 +19,11 @@ namespace object_fps_pvp::character {
 
 // The files under a content root, by path and by the ids of its asset_catalog.json (the game's Data Contract with the asset
 // Module). Each reader throws std::runtime_error naming the file.
+// pack: the content root of the private animations, when they are not put in the content yet (a deployment has them there):
+// the ids of its catalog too, their files under it. An id both have is refused.
 class ModelFiles final {
 public:
-    explicit ModelFiles(std::string root);
+    explicit ModelFiles(std::string root, const std::optional<std::string>& pack = {});
 
     // From the root.
     [[nodiscard]] std::string TextAt(const std::string& path);
@@ -32,10 +34,13 @@ public:
 
 private:
     struct Entry final {
+        std::string root;
         std::string path;
         bool meshes = true;
     };
     [[nodiscard]] const Entry& EntryOf(const std::string& id) const;
+    void AddCatalog(const std::string& root);
+    [[nodiscard]] std::string TextUnder(const std::string& root, const std::string& path);
 
     std::string root_;
     GYO::Engine::IO::FS::NativeFileSystem fs_;

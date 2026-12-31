@@ -100,7 +100,7 @@ gyo_<product>-inspect describe <寫到哪個檔>
 gyo_<product>-inspect check <問的檔> <答的檔>
 ```
 
-**問** `gyo.check_request`：`content` 是內容根；`replace` 是一串 `{"path", "file"}`：讀 `path` 時，改讀 `file`。收哪些檔、沒有人提到的檔怎麼辦，見 `data-contract` 第 4 節。
+**問** `gyo.check_request`：`content` 是內容根；`replace` 是一串 `{"path", "file"}`：讀 `path` 時，改讀 `file`。收哪些檔、沒有人提到的檔怎麼辦，見 `data-contract` 第 4 節。`private_assets`（選填）是私人素材包裡這個遊戲的內容根：被問的建置帶了包時，工具照 `bake.json` 的同名成員寫。`content` 是來源資料夾，裡面沒有包裡的檔，所以要另外說。
 
 **答** `gyo.check_answer`：
 
@@ -109,6 +109,7 @@ gyo_<product>-inspect check <問的檔> <答的檔>
 | `checked` | `replace` 裡真的讀到底、檢查過的 `path`。前面的檔壞了、輪不到的不在裡面 |
 | `unread` | 選填：因為別的檔壞了，沒有查完的檔或物件（`data-contract` 第 4 節） |
 | `unlisted` | 選填：`replace` 裡種類認得、但沒有任何總清單或地圖提到的 `path`。沒有查，也不在 `checked` 裡 |
+| `notices` | 選填：沒有看出錯、但有一部分沒查的檔，例如問的時候沒給私人素材包，用私人動作的模型。每條寫 `path`、`message`、`detail`，意思同 `problems`；`message` 必填。不是錯，不擋存檔 |
 | `problems[].path` | 選填：哪個檔。場景的錯一定寫；其他檔的錯，認得出是哪個檔才寫，只認得出資料夾時寫資料夾。沒有時工具直接顯示 `detail` |
 | `problems[].object` | 選填：場景裡那個東西的編號 |
 | `problems[].member` | 選填：哪一欄。`group` 裡面用 `.`，例 `respawn.seconds`。可以是說明檔沒有的名字：遊戲說「不收這個成員」時，指的就是它 |
@@ -153,3 +154,5 @@ gyo_<product> --play <要求的檔>
 ```
 
 名字是遊戲登記執行檔時的 role。工具用 `inspect` 跑第 2、3 節，用 `main` 跑第 4 節，用 `command` 在試玩前更新內容。沒有 `programs` 的 `bake.json` 當成那個遊戲還沒建置。
+
+`private_assets`（選填）是這個建置帶的私人素材包裡，這個遊戲的內容根（絕對路徑）；沒帶的建置沒有這個成員。工具問第 3 節時照樣轉給遊戲，並在畫面上顯示現在用的建置有沒有帶。

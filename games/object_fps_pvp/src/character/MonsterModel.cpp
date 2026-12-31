@@ -57,6 +57,14 @@ std::vector<std::uint32_t> ReadFeet(const std::vector<std::string>& names, const
     return feet;
 }
 
+std::shared_ptr<const Model::ModelData> ReadBody(ModelFiles& files, const MonsterModelFile& file) {
+    return Of("model", [&] {
+        auto body = std::make_shared<const Model::ModelData>(files.Fbx(file.model));
+        if (std::ranges::none_of(BonesOf(*body), std::identity{})) throw std::runtime_error("no bone moves a vertex of it");
+        return body;
+    });
+}
+
 // The second of the clip an attack strikes at. events: the file's id, marks its text.
 std::optional<float> ReadStrike(const std::string& events, const std::string& marks, const MonsterModelFile::Attack& attack, const float duration) {
     const std::vector<float> hits = Of("events", [&] { return data::EventSeconds(marks, events, attack.model, attack.clip, "hit"); });
@@ -119,17 +127,23 @@ float Share(const double part, const double whole) { return whole > 0.0 ? static
 
 } // namespace
 
-std::optional<MonsterModel> LoadMonsterModel(const std::string& root, const MonsterModelFile& file, data::Refusal& refusal) {
+std::shared_ptr<const Model::ModelData> LoadMonsterBody(const std::string& root, const MonsterModelFile& file, data::Refusal& refusal) {
     return data::ReadOrRefuse(refusal, [&] {
         ModelFiles files(root);
+        auto body = ReadBody(files, file);
+        if (file.walk && file.feet) static_cast<void>(Of("feet", [&] { return ReadFeet(*file.feet, *body); }));
+        return body;
+    }).value_or(nullptr);
+}
+
+std::optional<MonsterModel> LoadMonsterModel(const std::string& root, const std::optional<std::string>& pack, const MonsterModelFile& file,
+                                             data::Refusal& refusal) {
+    return data::ReadOrRefuse(refusal, [&] {
+        ModelFiles files(root, pack);
         MonsterModel model;
         model.fadeSeconds = file.fadeSeconds;
         model.bodyAssetId = file.model;
-        const auto body = Of("model", [&] {
-            auto read = std::make_shared<const Model::ModelData>(files.Fbx(file.model));
-            if (std::ranges::none_of(BonesOf(*read), std::identity{})) throw std::runtime_error("no bone moves a vertex of it");
-            return read;
-        });
+        const auto body = ReadBody(files, file);
         model.body = body;
         ClipPool pool(files, *body, model.clips, ClipPool::Size::Same);
         const auto put = [&pool](const std::string& member, const std::optional<sim::ClipRef>& clip) {

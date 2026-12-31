@@ -17,6 +17,8 @@
     {"file": "bad/description_content_absolute.json", "format": "gyo.game_description", "reads": false, "why": "content is not relative to the project folder"},
     {"file": "bad/description_initial_out_of_range.json", "format": "gyo.game_description", "reads": false, "why": "an initial value outside the field's own range"},
     {"file": "check_request.json", "format": "gyo.check_request", "reads": true, "why": "one scene replaced"},
+    {"file": "check_request_private.json", "format": "gyo.check_request", "reads": true, "why": "asked by a build that carries the private animations"},
+    {"file": "bad/check_request_private.json", "format": "gyo.check_request", "reads": false, "why": "does not say where the private animations are"},
     {"file": "bad/check_request_version.json", "format": "gyo.check_request", "reads": false, "why": "a version this reader does not know"},
     {"file": "bad/check_request_path_up.json", "format": "gyo.check_request", "reads": false, "why": "a path that leaves the content root"},
     {"file": "check_answer_clean.json", "format": "gyo.check_answer", "reads": true, "why": "checked, nothing wrong"},

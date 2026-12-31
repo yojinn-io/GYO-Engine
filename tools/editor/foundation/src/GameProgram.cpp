@@ -47,7 +47,7 @@ std::optional<std::string> ProgramOf(const GameBuild& build, const std::string_v
     return program != build.programs.end() ? std::optional(program->second) : std::nullopt;
 }
 
-// Both lists are there only when the game has something to say in them, and an older game does not know them.
+// These lists are there only when the game has something to say in them, and an older game does not know them.
 Result<void> ReadUnread(const Json::ObjectView& root, std::vector<CheckAnswer::Unread>& unread) {
     if (!root.Find("unread")) return {};
     const auto all = detail::RequireArray(root, "unread", "");
@@ -61,6 +61,49 @@ Result<void> ReadUnread(const Json::ObjectView& root, std::vector<CheckAnswer::U
             return Base::Err(detail::Invalid("does not say which file, or because of which", "unread"));
         }
         unread.push_back(std::move(one));
+    }
+    return {};
+}
+
+// One of problems, or of notices: list is which.
+Result<Problem> ReadProblem(const Json::Value& value, const std::string& list) {
+    const auto object = value.AsObject();
+    if (!object) return Base::Err(detail::Invalid("not an object", list));
+    Problem problem;
+    auto said = detail::RequireString(*object, "detail", list);
+    if (!said) return Base::Err(std::move(said).error());
+    problem.detail = std::move(*said);
+    std::optional<std::string> path;
+    std::optional<std::string> member;
+    if (auto read = detail::Optional(*object, "path", list, path); !read) return Base::Err(std::move(read).error());
+    if (auto read = detail::Optional(*object, "member", list, member); !read) return Base::Err(std::move(read).error());
+    if (auto read = detail::Optional(*object, "object", list, problem.object); !read) return Base::Err(std::move(read).error());
+    // An object's problem without its file, or a file spelled another way, would hold no save back.
+    const bool named = path ? Asset::IsRelativeContentPath(*path) : !problem.object;
+    if (!named) return Base::Err(detail::Invalid("not a content path", list + ".path"));
+    problem.path = path.value_or("");
+    problem.member = member.value_or("");
+    if (const auto message = object->Find("message")) {
+        LocalText sentence = detail::LocalTextOf(*message);
+        if (sentence.Empty()) return Base::Err(detail::Invalid("not a sentence", list + ".message"));
+        problem.message = std::move(sentence);
+    } else {
+        problem.message = Phrase{problem.object ? "check.game" : "check.file", {}};
+    }
+    return problem;
+}
+
+Result<void> ReadNotices(const Json::ObjectView& root, Problems& problems) {
+    if (!root.Find("notices")) return {};
+    const auto all = detail::RequireArray(root, "notices", "");
+    if (!all) return Base::Err(all.error());
+    for (const Json::Value value : *all) {
+        auto notice = ReadProblem(value, "notices");
+        if (!notice) return Base::Err(std::move(notice).error());
+        // The editor's own words for a problem say that the game cannot read it, which is not so here.
+        if (std::holds_alternative<Phrase>(notice->message)) return Base::Err(detail::Invalid("without a sentence", "notices"));
+        notice->severity = Severity::Warning;
+        problems.push_back(std::move(*notice));
     }
     return {};
 }
@@ -150,6 +193,11 @@ Result<GameBuild> ReadBuild(const std::string& buildDirectory, const std::string
             build.programs.emplace(program.key, *file);
         }
     }
+    if (const auto pack = root->Find("private_assets")) {
+        const auto folder = pack->AsString();
+        if (!folder || folder->empty()) return Base::Err(detail::Invalid("private_assets is not a path", path));
+        build.privateAssets.emplace(*folder);
+    }
     if (root->Find("command")) {
         const auto command = detail::RequireArray(*root, "command", path);
         if (!command) return Base::Err(command.error());
@@ -217,6 +265,10 @@ std::string WriteCheckRequest(const CheckRequest& request) {
         writer.EndObject();
     }
     writer.EndArray();
+    if (request.privateAssets) {
+        writer.Key("private_assets");
+        writer.String(*request.privateAssets);
+    }
     writer.EndObject();
     // Paths come from the OS layer and from parsed JSON: UTF-8 both.
     const auto finished = writer.Finish();
@@ -239,31 +291,11 @@ Result<CheckAnswer> ParseCheckAnswer(const std::string_view text) {
         answer.checked.emplace_back(*path);
     }
     for (const Json::Value value : *problems) {
-        const auto object = value.AsObject();
-        if (!object) return Base::Err(detail::Invalid("not an object", "problems"));
-        Problem problem;
-        auto said = detail::RequireString(*object, "detail", "problems");
-        if (!said) return Base::Err(std::move(said).error());
-        problem.detail = std::move(*said);
-        std::optional<std::string> path;
-        std::optional<std::string> member;
-        if (auto read = detail::Optional(*object, "path", "problems", path); !read) return Base::Err(std::move(read).error());
-        if (auto read = detail::Optional(*object, "member", "problems", member); !read) return Base::Err(std::move(read).error());
-        if (auto read = detail::Optional(*object, "object", "problems", problem.object); !read) return Base::Err(std::move(read).error());
-        // An object's problem without its file, or a file spelled another way, would hold no save back.
-        const bool named = path ? Asset::IsRelativeContentPath(*path) : !problem.object;
-        if (!named) return Base::Err(detail::Invalid("not a content path", "problems.path"));
-        problem.path = path.value_or("");
-        problem.member = member.value_or("");
-        if (const auto message = object->Find("message")) {
-            LocalText sentence = detail::LocalTextOf(*message);
-            if (sentence.Empty()) return Base::Err(detail::Invalid("not a sentence", "problems.message"));
-            problem.message = std::move(sentence);
-        } else {
-            problem.message = Phrase{problem.object ? "check.game" : "check.file", {}};
-        }
-        answer.problems.push_back(std::move(problem));
+        auto problem = ReadProblem(value, "problems");
+        if (!problem) return Base::Err(std::move(problem).error());
+        answer.problems.push_back(std::move(*problem));
     }
+    if (auto read = ReadNotices(root, answer.problems); !read) return Base::Err(std::move(read).error());
     if (auto read = ReadUnread(root, answer.unread); !read) return Base::Err(std::move(read).error());
     if (auto read = ReadUnlisted(root, answer.unlisted); !read) return Base::Err(std::move(read).error());
     return answer;
@@ -275,7 +307,7 @@ Result<CheckAnswer> CheckGame(const GameBuild& build, const std::string& content
     const std::string files = workFolder + "/" + UniqueName() + "-";
     const std::string question = files + "check.json";
     const std::string answer = files + "answer.json";
-    CheckRequest request{content, {}};
+    CheckRequest request{content, {}, build.privateAssets};
     std::vector<std::string> made{question, answer};
     for (const Candidate& candidate : candidates) {
         made.push_back(files + "candidate-" + std::to_string(request.replace.size()) + ".json");

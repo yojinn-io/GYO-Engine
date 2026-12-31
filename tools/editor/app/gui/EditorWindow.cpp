@@ -852,6 +852,9 @@ void EditorWindow::DrawBuild(const gui::Speech& speech, Frame& frame) {
     if (ImGui::MenuItem((speech("build.newest") + "###newest").c_str(), nullptr, !chosenBuild_)) ChooseBuild(std::nullopt);
     if (ImGui::MenuItem((speech("build.choose") + "###choose").c_str(), nullptr, chosenBuild_.has_value())) AskFolder(frame, Purpose::BuildFolder);
     gui::Colored(color::kMuted, build_ ? speech("build.in_use", {{"folder", build_->directory}}) : speech("build.none"));
+    if (!build_) return;
+    gui::Colored(color::kMuted, speech(build_->privateAssets ? "build.with_private" : "build.without_private"));
+    ImGui::SetItemTooltip("%s", speech("build.private_what").c_str());
 }
 
 void EditorWindow::DrawBuildGone(const gui::Speech& speech, Frame& frame) {

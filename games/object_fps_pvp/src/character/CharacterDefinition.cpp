@@ -150,20 +150,32 @@ HealthBar ReadHealthBar(const Json::ObjectView& character) {
     return bar == "screen" ? HealthBar::Screen : HealthBar::Overhead;
 }
 
-// By the model's id; nullptr: its clips are private, and this build has none.
-using LoadedModels = std::map<std::string, std::shared_ptr<const MonsterModel>>;
+// By the model's id. Without its clips (MonsterModels::Private) whole is nullptr, and body when that was not read either.
+struct LoadedModel final {
+    std::shared_ptr<const Model::ModelData> body;
+    std::shared_ptr<const MonsterModel> whole;
+};
+using LoadedModels = std::map<std::string, LoadedModel>;
 
 LoadedModels LoadModels(const std::string& root, const MonsterModels& models, data::FileRefusal& refusal) {
     LoadedModels loaded;
     for (const MonsterModelFile& file : models.files) {
         refusal.path = file.path;
-        const auto [place, added] = loaded.emplace(file.id, nullptr);
+        const auto [place, added] = loaded.emplace(file.id, LoadedModel{});
         if (!added) throw data::FieldRefused("id", "another monster model has the id '" + file.id + "'");
-        if (file.isPrivate.value_or(false) && !models.withPrivate) continue;
+        const bool isPrivate = file.isPrivate.value_or(false);
+        if (isPrivate && models.asPrivate == MonsterModels::Private::Blocks) continue;
         data::Refusal wrong;
-        auto model = LoadMonsterModel(root, file, wrong);
+        if (isPrivate && models.asPrivate == MonsterModels::Private::Bodies) {
+            place->second.body = LoadMonsterBody(root, file, wrong);
+            if (!place->second.body) throw data::FieldRefused(wrong.member, wrong.detail);
+            continue;
+        }
+        // One that does not say it is private is not to be right by the pack: a build without it would not have its clips.
+        auto model = LoadMonsterModel(root, isPrivate ? models.pack : std::nullopt, file, wrong);
         if (!model) throw data::FieldRefused(wrong.member, wrong.detail);
-        place->second = std::make_shared<const MonsterModel>(std::move(*model));
+        place->second.whole = std::make_shared<const MonsterModel>(std::move(*model));
+        place->second.body = place->second.whole->body;
     }
     return loaded;
 }
@@ -214,7 +226,7 @@ CharacterDefinition LoadCharacter(IO::FS::NativeFileSystem& fs, const std::strin
         if (!rig) throw data::FieldRefused(refusal.what.member, refusal.what.detail);
         kind->rig = std::make_shared<const CharacterRig>(std::move(*rig));
     }
-    std::shared_ptr<const MonsterModel> monster;
+    LoadedModel monster;
     if (kind->model) {
         const auto found = models.find(*kind->model);
         if (found == models.end()) {
@@ -225,7 +237,7 @@ CharacterDefinition LoadCharacter(IO::FS::NativeFileSystem& fs, const std::strin
     const auto node = [&](const std::string_view bone) -> std::optional<std::uint32_t> {
         if (kind->rig) return kind->rig->body->FindNode(bone);
         // Without the model there is none to look in: its shapes are read, and not used.
-        return monster ? monster->body->FindNode(bone) : std::optional<std::uint32_t>(0U);
+        return monster.body ? monster.body->FindNode(bone) : std::optional<std::uint32_t>(0U);
     };
     auto hits = ParseHitShapes(ReadText(fs, dir + "hitbox.json"), kind->parts, node, error);
     if (!hits) throw std::runtime_error("hitbox.json: " + error);
@@ -241,7 +253,7 @@ CharacterDefinition LoadCharacter(IO::FS::NativeFileSystem& fs, const std::strin
     }
     if (model && hits->modelShapes) throw std::runtime_error("hitbox.json: model_shapes of the players' character: its shapes are its model's");
     if (!model) kind->enclosing = EnclosingCapsule(kind->hitShapes);
-    if (monster) kind->monster = std::make_shared<const MonsterRig>(RigOf(*kind, std::move(monster), std::move(hits->modelShapes)));
+    if (monster.whole) kind->monster = std::make_shared<const MonsterRig>(RigOf(*kind, std::move(monster.whole), std::move(hits->modelShapes)));
     return std::move(*kind);
 }
 

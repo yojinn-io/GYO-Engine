@@ -187,10 +187,17 @@ struct CharacterTable final {
     [[nodiscard]] const CharacterDefinition& Player() const { return Of(player); }
 };
 
-// The models a monster's file may name, read (ParseMonsterModel), and whether this build has the private animations.
+// The models a monster's file may name, read (ParseMonsterModel), and what becomes of those whose clips are private.
 struct MonsterModels final {
+    enum class Private : std::uint8_t {
+        Blocks, // this build has none of their clips: they are not read, and their kinds are blocks
+        Bodies, // as well, but what is public of them is read: for who asks whether the content is right
+        Whole,  // read as the others
+    };
     std::span<const MonsterModelFile> files{};
-    bool withPrivate = false;
+    Private asPrivate = Private::Blocks;
+    // With Whole: the private animations' own content root, where they are not put in the content.
+    std::optional<std::string> pack{};
 };
 // Reads every kind of the list under root (the game's asset directory), with how a kind with a model holds each of the
 // weapons (LoadCharacterRig), and every model of monsters, whether or not one has it (LoadMonsterModel). nullopt with refusal, of a model (two of one id, or an attack that no kind with it has, when any has it), of the list, a weapon or a kind's folder: a character.json

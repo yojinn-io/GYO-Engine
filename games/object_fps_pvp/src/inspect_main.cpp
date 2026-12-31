@@ -80,7 +80,7 @@ int Check(const std::string& ask, const std::string& answer) {
         }
         replaced.push_back({.path = path, .text = std::move(*text)});
     }
-    const PW::ContentRead read = PW::CheckGameContent(request->content, PW::SceneKinds(), replaced);
+    const PW::ContentRead read = PW::CheckGameContent(request->content, PW::SceneKinds(), replaced, request->privateAssets);
     if (!read.unknown.empty()) {
         for (const std::string& path : read.unknown) std::cerr << ask << ": '" << path << "' is of no kind the game checks\n";
         return 2;

@@ -476,7 +476,7 @@ bool Batch::Judge(const CheckAnswer& disk, const CheckAnswer& going) {
         const auto unread = std::ranges::find(going.unread, path, &CheckAnswer::Unread::path);
         if (unread == going.unread.end() && going.Checked(path)) continue;
         // A game that does not say because of which file: the first with something wrong.
-        const auto other = std::ranges::find_if(going.problems, [](const Problem& problem) { return !problem.path.empty(); });
+        const auto other = std::ranges::find_if(going.problems, [](const Problem& problem) { return problem.severity == Severity::Error && !problem.path.empty(); });
         Phrase why{"save.draft_not_reached_unknown", {}};
         if (unread != going.unread.end()) why = {"save.draft_not_reached", {{"path", unread->because}}};
         else if (Has(going.unlisted, path)) why = {"save.draft_unlisted", {}};

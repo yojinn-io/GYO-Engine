@@ -321,6 +321,7 @@ TEST_CASE("world: monster models: private clips are not asked for where they are
     SmallMonster hidden;
     hidden.model.insert(hidden.model.find(R"("fade_seconds")"), R"("private": true, )");
     hidden.clips = "not a model";
+    const std::string body = std::exchange(hidden.body, "not a model either"); // to be played it is not read
     std::string error;
     const auto without = Load(hidden, error);
     REQUIRE_MESSAGE(without.has_value(), "[mm-private-none] " << error);
@@ -331,12 +332,84 @@ TEST_CASE("world: monster models: private clips are not asked for where they are
     blocks.character = SmallMonster::Character("");
     CHECK_MESSAGE(without->characterDigest == Loaded(blocks).characterDigest, "[mm-private-digest] as one that names no model");
     const auto pack = [](const ContentFolder& folder) { folder.Write("private_assets.json", R"({"version": 1, "code": "3f9a1c27"})"); };
+    hidden.body = body;
     CHECK_FALSE_MESSAGE(Load(hidden, error, pack).has_value(), "[mm-private-read]");
     hidden.clips = SmallMonster{}.clips;
     const auto with = Load(hidden, error, pack);
     REQUIRE_MESSAGE(with.has_value(), error);
     CHECK_MESSAGE(Walker(*with).monster != nullptr, "[mm-private-with]");
     CHECK_MESSAGE(with->characterDigest != without->characterDigest, "[mm-private-digest]");
+}
+
+TEST_CASE("world: monster models: the check without playing looks for private clips where it is told, and says so when it is not") {
+    const ContentFolder folder;
+    SmallMonster hidden;
+    hidden.model.insert(hidden.model.find(R"("fade_seconds")"), R"("private": true, )");
+    hidden.Write(folder);
+    // The clips are in the pack alone: a content root of its own, with a catalog of the same name.
+    const std::string clips = R"({"id": "test.walker.clips", "type": "model", "path": "monsters/clips.fbx", "settings": {"meshes": false, "textures": false}})";
+    std::string catalog = ContentFolder::ReadText(folder.root / "asset_catalog.json");
+    const std::size_t entry = catalog.find(clips);
+    REQUIRE(entry != std::string::npos);
+    const std::string both = catalog;
+    folder.Write("asset_catalog.json", catalog.erase(entry, clips.size() + 1));
+    std::filesystem::remove(folder.root / "monsters/clips.fbx");
+    const std::filesystem::path pack = folder.root / "pack";
+    std::filesystem::create_directories(pack / "monsters");
+    folder.Write("pack/asset_catalog.json", R"({"version": 1, "assets": [)" + clips + "]}");
+    folder.Write("pack/monsters/clips.fbx", hidden.clips);
+
+    const std::string path = "monster_models/walker.json";
+    const auto check = [&](const std::string& text, const bool withPack) {
+        return PW::CheckGameContent(folder.root.string(), PW::SceneKinds(), {{path, text}}, withPack ? std::optional(pack.string()) : std::nullopt);
+    };
+    const auto with = [&hidden](const std::string& from, const std::string& to) {
+        std::string text = hidden.model;
+        return text.replace(text.find(from), from.size(), to);
+    };
+    const auto wrongIn = [](const PW::ContentRead& read) {
+        return read.problems.size() == 1 ? read.problems[0].path + " " + read.problems[0].what.member : std::to_string(read.problems.size()) + " problems";
+    };
+
+    const PW::ContentRead without = check(hidden.model, false);
+    CHECK_MESSAGE(without.problems.empty(), "[mm-pack-none] " << wrongIn(without));
+    CHECK_MESSAGE(without.checked == std::vector<std::string>{path}, "[mm-pack-none]");
+    REQUIRE_MESSAGE(without.notices.size() == 1, "[mm-pack-notice]");
+    CHECK_MESSAGE(without.notices[0].path == path, "[mm-pack-notice]");
+    CHECK_MESSAGE((!without.notices[0].message.ja.empty() && !without.notices[0].message.en.empty()), "[mm-pack-notice]");
+    REQUIRE(without.content.has_value());
+    CHECK_MESSAGE(Walker(*without.content).monster == nullptr, "[mm-pack-none] as it is played there");
+    CHECK_MESSAGE(check(with(R"("clip": "hurt")", R"("clip": "ouch")"), false).problems.empty(), "[mm-pack-none] a clip's name is not known to be wrong");
+
+    const PW::ContentRead carried = check(hidden.model, true);
+    CHECK_MESSAGE(carried.problems.empty(), "[mm-pack] " << wrongIn(carried));
+    CHECK_MESSAGE(carried.notices.empty(), "[mm-pack-notice] nothing was left out");
+    REQUIRE(carried.content.has_value());
+    CHECK_MESSAGE(Walker(*carried.content).monster != nullptr, "[mm-pack]");
+    CHECK_MESSAGE(wrongIn(check(with(R"("clip": "hurt")", R"("clip": "ouch")"), true)) == path + " hurt", "[mm-pack-clip]");
+
+    // What is public of it is held against the model either way.
+    for (const bool withPack : {false, true}) {
+        CAPTURE(withPack);
+        CHECK_MESSAGE(wrongIn(check(with("FootL", "Paw"), withPack)) == path + " feet", "[mm-pack-bones]");
+        CHECK_MESSAGE(wrongIn(check(with(R"("test.walker")", R"("test.gone")"), withPack)) == path + " model", "[mm-pack-bones]");
+        folder.Write("characters/walker/hitbox.json", SmallMonster::Hits(R"("model_shapes": [
+            {"part": "body", "kind": "sphere", "bone": "Hips", "radius": 0.2}, {"part": "hand", "kind": "sphere", "bone": "Claw", "radius": 0.1}], )"));
+        const PW::ContentRead struck = check(hidden.model, withPack);
+        REQUIRE_MESSAGE(struck.problems.size() == 1, "[mm-pack-bones]");
+        CHECK_MESSAGE(struck.problems[0].path == "characters/walker", "[mm-pack-bones] " << struck.problems[0].path);
+        CHECK_MESSAGE(struck.problems[0].what.detail.find("Claw") != std::string::npos, "[mm-pack-bones] " << struck.problems[0].what.detail);
+        folder.Write("characters/walker/hitbox.json", hidden.hits);
+        // One that does not say that its clips are private is as wrong with the pack as without: its clips are not in the content.
+        const PW::ContentRead open = check(SmallMonster{}.model, withPack);
+        CHECK_MESSAGE(wrongIn(open) == path + " stand", "[mm-pack-unsaid]");
+        CHECK_MESSAGE(open.notices.empty(), "[mm-pack-notice]");
+    }
+    // Which of two of one id is meant is not known.
+    folder.Write("asset_catalog.json", both);
+    const PW::ContentRead twice = check(hidden.model, true);
+    REQUIRE_MESSAGE(twice.problems.size() == 1, "[mm-pack-twice]");
+    CHECK_MESSAGE(twice.problems[0].what.detail.find("'test.walker.clips'") != std::string::npos, "[mm-pack-twice] " << twice.problems[0].what.detail);
 }
 
 TEST_CASE("world: monster models: an attack's clip strikes as the attack does, whatever the attack's times") {

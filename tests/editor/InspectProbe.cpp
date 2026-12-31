@@ -1,7 +1,7 @@
 // The game's inspect program in the editor's tests: gyo_editor_inspect_probe check <question> <answer>
 // Beside the question's folder: given_answer.json is copied to <answer> (no file: none is written), given_status holds
 // the exit status (no file: 0). While given_wait is there, it does not answer, for 30 seconds at most. It keeps the text the question names in asked_about, a file for
-// each question: two may be asked at once, and on Windows one cannot write a file the other is writing.
+// each question, and the question itself in asked: two may be asked at once, and on Windows one cannot write a file the other is writing.
 //   gyo_editor_inspect_probe describe <answer>    copies given_description.json, from beside the answer's folder; it waits
 // as well, and adds to described that it was asked.
 //   gyo_editor_inspect_probe --play <question>    the game: copies given_play_answer.json, from beside the question's
@@ -111,6 +111,8 @@ int main(const int argc, char** argv) {
     std::ifstream question(argv[2]);
     const std::string asked{std::istreambuf_iterator<char>(question), {}};
     if (!KeepAll(asked, given, std::filesystem::path(argv[2]).filename())) return 101;
+    std::filesystem::create_directories(given / "asked", error);
+    std::ofstream(given / "asked" / std::filesystem::path(argv[2]).filename(), std::ios::binary) << asked;
     Wait(given);
     const bool answers = std::filesystem::exists(given / "given_answer.json", error);
     if (answers) std::filesystem::copy_file(given / "given_answer.json", argv[3], error);

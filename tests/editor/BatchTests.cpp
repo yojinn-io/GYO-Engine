@@ -222,6 +222,17 @@ TEST_CASE("one the game says something of, or did not read, stays") {
     const CheckAnswer before{{}, {ErrorIn("", "member"), ErrorIn(kNailer, "rules.shot_damage")}};
     CHECK(unsaid.Judge(before, before));
     CHECK(Held(unsaid) == Said{kKit + " save.draft_not_reached " + kNailer});
+    // What it only could not look at has nothing wrong: it is not the file, and holds back none that was read.
+    Batch noticed = given.Of({given.But(kKit, "[5, 50]", "[5, 40]")});
+    CheckAnswer told{{}, {ErrorIn(kCrate, "pools"), ErrorIn(kNailer, "rules.shot_damage")}};
+    told.problems[0].severity = Severity::Warning;
+    CHECK(noticed.Judge(before, told));
+    CHECK(Held(noticed) == Said{kKit + " save.draft_not_reached " + kNailer});
+    Batch read = given.Of({given.But(kKit, "[5, 50]", "[5, 40]")});
+    CheckAnswer clean{{kKit}, {ErrorIn(kKit, "pools")}};
+    clean.problems[0].severity = Severity::Warning;
+    CHECK_FALSE(read.Judge({}, clean));
+    CHECK(Going(read) == Said{kKit});
     Batch unasked = given.Of(parts);
     unasked.HoldAll({"save.draft_not_built", {}});
     CHECK(unasked.Held().size() == 3);

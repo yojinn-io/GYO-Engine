@@ -30,8 +30,13 @@ std::vector<std::byte> ReadBytes(IO::FS::NativeFileSystem& fs, const std::string
 
 } // namespace
 
-ModelFiles::ModelFiles(std::string root) : root_(std::move(root)) {
-    const std::string text = TextAt("asset_catalog.json");
+ModelFiles::ModelFiles(std::string root, const std::optional<std::string>& pack) : root_(std::move(root)) {
+    AddCatalog(root_);
+    if (pack) AddCatalog(*pack);
+}
+
+void ModelFiles::AddCatalog(const std::string& root) {
+    const std::string text = TextUnder(root, "asset_catalog.json");
     const auto document = data::ParseDocument(text);
     const auto catalog = data::AsObject(document.Root(), "asset_catalog.json");
     const auto assets = data::Member(catalog, "assets").AsArray();
@@ -39,6 +44,7 @@ ModelFiles::ModelFiles(std::string root) : root_(std::move(root)) {
     for (const auto item : assets.value()) {
         const auto asset = data::AsObject(item, "a catalog entry");
         Entry entry;
+        entry.root = root;
         entry.path = data::String(data::Member(asset, "path"), "path");
         if (data::HasMember(asset, "settings")) {
             const auto settings = data::AsObject(data::Member(asset, "settings"), "settings");
@@ -47,7 +53,12 @@ ModelFiles::ModelFiles(std::string root) : root_(std::move(root)) {
                 entry.meshes = meshes ? *meshes : true;
             }
         }
-        entries_[data::String(data::Member(asset, "id"), "id")] = entry;
+        const std::string id = data::String(data::Member(asset, "id"), "id");
+        // Which of the two would be read is not known. What else a pack may not have, the build says.
+        if (const auto known = entries_.find(id); known != entries_.end() && known->second.root != root) {
+            throw std::runtime_error(root + "/asset_catalog.json: the content has an asset '" + id + "' too");
+        }
+        entries_[id] = entry;
     }
 }
 
@@ -57,16 +68,21 @@ const ModelFiles::Entry& ModelFiles::EntryOf(const std::string& id) const {
     return found->second;
 }
 
-std::string ModelFiles::TextAt(const std::string& path) {
-    const std::vector<std::byte> bytes = ReadBytes(fs_, root_ + "/" + path);
+std::string ModelFiles::TextAt(const std::string& path) { return TextUnder(root_, path); }
+
+std::string ModelFiles::TextUnder(const std::string& root, const std::string& path) {
+    const std::vector<std::byte> bytes = ReadBytes(fs_, root + "/" + path);
     return std::string(reinterpret_cast<const char*>(bytes.data()), bytes.size());
 }
 
-std::string ModelFiles::Text(const std::string& id) { return TextAt(EntryOf(id).path); }
+std::string ModelFiles::Text(const std::string& id) {
+    const Entry& entry = EntryOf(id);
+    return TextUnder(entry.root, entry.path);
+}
 
 Model::ModelData ModelFiles::Fbx(const std::string& id) {
     const Entry& entry = EntryOf(id);
-    const std::string path = root_ + "/" + entry.path;
+    const std::string path = entry.root + "/" + entry.path;
     const std::vector<std::byte> bytes = ReadBytes(fs_, path);
     Model::FbxLoader loader;
     Model::FbxSettings settings;

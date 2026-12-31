@@ -30,6 +30,14 @@ void WriteText(Json::Writer& writer, const std::string_view key, const std::stri
     writer.String(text);
 }
 
+void WriteMessage(Json::Writer& writer, const data::Words& message) {
+    writer.Key("message");
+    writer.BeginObject();
+    WriteText(writer, "ja", message.ja);
+    WriteText(writer, "en", message.en);
+    writer.EndObject();
+}
+
 } // namespace
 
 std::optional<CheckRequest> ParseCheckRequest(const std::string_view text, std::string& error) {
@@ -53,6 +61,7 @@ std::optional<CheckRequest> ParseCheckRequest(const std::string_view text, std::
             }
             request.replace.push_back({.path = std::move(path), .file = FileName(one, "file")});
         }
+        if (data::HasMember(json, "private_assets")) request.privateAssets = FileName(json, "private_assets");
         return request;
     } catch (const std::runtime_error& failure) {
         error = failure.what();
@@ -81,13 +90,7 @@ std::string CheckAnswerText(const ContentRead& read) {
             writer.Uint(*problem.what.object);
         }
         if (!problem.what.member.empty()) WriteText(writer, "member", problem.what.member);
-        if (problem.what.message) {
-            writer.Key("message");
-            writer.BeginObject();
-            WriteText(writer, "ja", problem.what.message->ja);
-            WriteText(writer, "en", problem.what.message->en);
-            writer.EndObject();
-        }
+        if (problem.what.message) WriteMessage(writer, *problem.what.message);
         WriteText(writer, "detail", problem.what.detail);
         writer.EndObject();
     }
@@ -111,6 +114,18 @@ std::string CheckAnswerText(const ContentRead& read) {
         writer.Key("unlisted");
         writer.BeginArray();
         for (const std::string& path : read.unlisted) writer.String(path);
+        writer.EndArray();
+    }
+    if (!read.notices.empty()) {
+        writer.Key("notices");
+        writer.BeginArray();
+        for (const ContentNotice& notice : read.notices) {
+            writer.BeginObject();
+            WriteText(writer, "path", notice.path);
+            WriteMessage(writer, notice.message);
+            WriteText(writer, "detail", notice.detail);
+            writer.EndObject();
+        }
         writer.EndArray();
     }
     writer.EndObject();

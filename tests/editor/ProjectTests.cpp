@@ -66,6 +66,48 @@ TEST_CASE("a build says by which command its content is brought up to date") {
     CHECK_FALSE(commandOf(R"(["cmake", 1])").has_value());
 }
 
+TEST_CASE("a build says where the private animations it carries are, and the game is told") {
+    const auto folder = WorkFolder("project-private");
+    const auto told = [&](const std::string& member) {
+        WriteFile(folder / "content/object_fps_pvp/bake.json", R"({"version": 1)" + member + "}");
+        return ReadBuild(Utf8(folder), "object_fps_pvp");
+    };
+    CHECK_FALSE(Need(told("")).privateAssets.has_value());
+    CHECK(Need(told(R"(, "private_assets": "/a pack/object_fps_pvp")")).privateAssets == "/a pack/object_fps_pvp");
+    CHECK_FALSE(told(R"(, "private_assets": true)").has_value());
+    CHECK_FALSE(told(R"(, "private_assets": "")").has_value());
+
+    // As the contract's example, to the byte.
+    const CheckRequest request{kContent, {{kCandidate.path, "/work/candidate.json"}}, "/repo/assets/private/object_fps_pvp"};
+    CHECK(WriteCheckRequest(request) == ReadFile(kContract / "check_request_private.json"));
+    WriteFile(folder / "given_answer.json", ReadFile(kContract / "check_answer_clean.json"));
+    GameBuild build = ProbeBuild();
+    const auto asked = [&] {
+        REQUIRE(CheckGame(build, kContent, {}, Utf8(folder / "work")).has_value());
+        std::string question;
+        for (const auto& one : fs::directory_iterator(folder / "asked")) question = ReadFile(one.path());
+        fs::remove_all(folder / "asked");
+        return question;
+    };
+    CHECK(asked().find("private_assets") == std::string::npos);
+    build.privateAssets = "/a pack/object_fps_pvp";
+    CHECK(asked().find(R"("private_assets": "/a pack/object_fps_pvp")") != std::string::npos);
+}
+
+TEST_CASE("what the game could not look at is a warning, which holds nothing back") {
+    const auto answered = [](const std::string& notice) {
+        return ParseCheckAnswer(R"({"schema": "gyo.check_answer", "version": 1, "checked": ["a.json"], "problems": [], "notices": )" + notice + "}");
+    };
+    const CheckAnswer answer = Need(answered(R"([{"path": "a.json", "message": {"en": "Not looked at"}, "detail": "no clips"}])"));
+    REQUIRE(answer.problems.size() == 1);
+    CHECK(answer.problems[0].severity == Severity::Warning);
+    CHECK(answer.problems[0].path == "a.json");
+    CHECK(answer.problems[0].Message(Words::Foundation(), Language::English) == "Not looked at");
+    CHECK_FALSE(HasErrorIn(answer.problems, "a.json"));
+    CHECK_FALSE(answered("5").has_value());
+    CHECK_FALSE(answered(R"([{"path": "../a.json", "message": {"en": "Not looked at"}, "detail": "no clips"}])").has_value());
+}
+
 TEST_CASE("a game opens from its content files: maps, lists, the player's size") {
     const auto root = MakeProject("project-open");
     const Project project = Need(OpenProject(ProjectFolder(root)));

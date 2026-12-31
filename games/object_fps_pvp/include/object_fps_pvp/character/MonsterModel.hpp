@@ -39,7 +39,11 @@ struct MonsterModel final : BodyModel {
 // Reads what the file names under root. nullopt with refusal (its member the file's): a model or a clip that is not there or
 // scaled; a clip whose skeleton lacks a bone of the model's or is of another size; a walk that does not end where it began;
 // feet that are no two bones of the model or do not tread; two hits in a clip, or one not between its ends.
-[[nodiscard]] std::optional<MonsterModel> LoadMonsterModel(const std::string& root, const MonsterModelFile& file, data::Refusal& refusal);
+// pack: where the clips of a private one are, when they are not under root (MonsterModels).
+[[nodiscard]] std::optional<MonsterModel> LoadMonsterModel(const std::string& root, const std::optional<std::string>& pack,
+                                                           const MonsterModelFile& file, data::Refusal& refusal);
+// Its model alone, without a clip read: nullptr with refusal, as above, for the model and for feet that are no bones of it.
+[[nodiscard]] std::shared_ptr<const Model::ModelData> LoadMonsterBody(const std::string& root, const MonsterModelFile& file, data::Refusal& refusal);
 
 // A kind of monster on its model.
 struct MonsterRig final {

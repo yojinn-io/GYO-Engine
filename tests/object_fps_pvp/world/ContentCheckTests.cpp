@@ -813,6 +813,10 @@ TEST_CASE("world: check: the contract's requests are read as it says, and an ans
     REQUIRE(request.has_value());
     CHECK(request->content == "/repo/assets/object_fps_pvp");
     CHECK(request->replace == std::vector<PW::CheckRequest::Replaced>{{"scenes/kiriyu_extraction_250m.json", "/work/candidate.json"}});
+    CHECK_FALSE(request->privateAssets.has_value());
+    const auto withPack = PW::ParseCheckRequest(ContentFolder::ReadText(contract / "check_request_private.json"), error);
+    REQUIRE(withPack.has_value());
+    CHECK_MESSAGE(withPack->privateAssets == "/repo/assets/private/object_fps_pvp", "[pvp-check-request]");
 
     // The example's members and values: what the editor reads.
     const auto same = [&](const PW::ContentRead& read, const std::string& file) {
@@ -897,12 +901,20 @@ TEST_CASE("world: check: each answer the data contract gives as one that reads i
                 read.unread.push_back({.path = text(file, "path"), .object = number(file), .because = text(file, "because")});
             }
         }
+        if (const auto notices = answer.Find("notices")) {
+            const auto said = notices->AsArray();
+            for (const auto each : said.value()) {
+                const auto notice = each.AsObject().value();
+                const auto message = notice.Find("message")->AsObject().value();
+                read.notices.push_back({.path = text(notice, "path"), .message = {text(message, "ja"), text(message, "en")}, .detail = text(notice, "detail")});
+            }
+        }
         const auto game = Json::Parse(PW::CheckAnswerText(read));
         REQUIRE(game.has_value());
         CHECK_MESSAGE(written(game.value().Root()) == written(*one.Find("text")), "[pvp-check-answer] " << text(one, "why"));
         ++tried;
     }
-    CHECK(tried >= 7);
+    CHECK(tried >= 8);
 }
 
 #endif
