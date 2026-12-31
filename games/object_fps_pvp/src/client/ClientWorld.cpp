@@ -73,6 +73,7 @@
 #include "object_fps_pvp/character/CharacterRig.hpp"
 #include "engine/model/FbxLoader.hpp"
 #include "engine/model/Animation.hpp"
+#include "data/AnimEvents.hpp"
 #include "data/JsonFields.hpp"
 #include "sim/RoleClipsJson.hpp"
 #include "engine/json/Document.hpp"
@@ -3260,8 +3261,6 @@ private:
     std::map<std::string, std::shared_ptr<const GYO::Engine::Model::ModelData>> models_;
 };
 
-// The gyo.anim_events version read: the events of each clip of a clip file.
-constexpr std::int64_t kAnimEventsVersion = 2;
 // The viewmodel.animset.json version read: the clips by event, each row optional, a clip or several; each event's
 // playing time optional.
 constexpr std::int64_t kAnimSetVersion = 2;
@@ -3394,35 +3393,15 @@ ViewmodelDefinition LoadViewmodel(ContentFiles& files, const std::string& weapon
     viewmodel.verticalFov = static_cast<float>(data::Number(data::Member(definition, "vertical_fov_degrees"), "vertical_fov_degrees")) * k;
     viewmodel.nearClip = static_cast<float>(data::Number(data::Member(definition, "near_clip"), "near_clip"));
     viewmodel.farClip = static_cast<float>(data::Number(data::Member(definition, "far_clip"), "far_clip"));
-    // The reload's sound, on its clip's magazine_in event (gyo.anim_events version 2: the events of each clip of a clip
-    // file). No Reload row, no events file, no such event on the clip or no sounds file: no reload sound (the reload
-    // itself is the rules').
+    // The reload's sound, on its clip's magazine_in event. No Reload row, no events file, no such event on the clip or no
+    // sounds file: no reload sound (the reload itself is the rules').
     const std::vector<ViewmodelClip>* reloads = viewmodel.ClipsOf(kViewmodelReload);
     std::optional<float> magazineIn;
     if (reloads != nullptr && data::HasMember(definition, "animation_events_asset_id")) {
         const ViewmodelClip& reload = reloads->front();
         const std::string eventsId = data::String(data::Member(definition, "animation_events_asset_id"), "animation_events_asset_id");
-        const auto eventsDocument = data::ParseDocument(files.TextOf(eventsId));
-        const auto events = data::AsObject(eventsDocument.Root(), eventsId);
-        if (data::Integer(data::Member(events, "version"), "version") != kAnimEventsVersion) throw std::runtime_error(eventsId + ": unsupported version");
-        const auto eventClips = data::Member(events, "clips").AsArray();
-        if (!eventClips) throw std::runtime_error(eventsId + ": clips is not an array");
-        const std::string& reloadName = reload.source->clips[reload.clip].name;
-        for (const auto item : *eventClips) {
-            const auto entry = data::AsObject(item, "a clip's events");
-            if (data::String(data::Member(entry, "model_asset_id"), "model_asset_id") != reload.asset ||
-                data::String(data::Member(entry, "clip"), "clip") != reloadName) {
-                continue;
-            }
-            const auto list = data::Member(entry, "events").AsArray();
-            if (!list) throw std::runtime_error(eventsId + ": the reload clip's events are not an array");
-            for (const auto event : *list) {
-                const auto fields = data::AsObject(event, "an event");
-                if (data::String(data::Member(fields, "event"), "event") == "magazine_in") {
-                    magazineIn = static_cast<float>(data::Number(data::Member(fields, "seconds"), "seconds"));
-                }
-            }
-        }
+        const auto seconds = data::EventSeconds(files.TextOf(eventsId), eventsId, reload.asset, reload.source->clips[reload.clip].name, "magazine_in");
+        if (!seconds.empty()) magazineIn = seconds.back();
     }
     if (data::HasMember(definition, "event_sounds_asset_id")) {
         const std::string soundsId = data::String(data::Member(definition, "event_sounds_asset_id"), "event_sounds_asset_id");

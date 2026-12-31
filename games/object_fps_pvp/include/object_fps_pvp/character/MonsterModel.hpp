@@ -1,0 +1,119 @@
+#pragma once
+
+// The model of a monster (pvp-monster-model declaration 3, 4.1): its file (monster_models/<id>.json), which clip each thing
+// a monster does plays, and its pose at a moment. Both ends make the pose, each from what the monster's components say, and
+// have the same one: nothing of a pose before is kept.
+
+#include "object_fps_pvp/character/BodyModel.hpp"
+#include "object_fps_pvp/character/CharacterDefinition.hpp"
+#include "object_fps_pvp/data/Refusal.hpp"
+#include "object_fps_pvp/sim/PlayerAnimation.hpp"
+
+#include <cstddef>
+#include <cstdint>
+#include <memory>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <vector>
+
+namespace object_fps_pvp::character {
+
+// The file, as it is written; its models, clips and events by their catalog ids and names.
+struct MonsterModelFile final {
+    struct Attack final {
+        // The attack's name in the character.json of the monsters.
+        std::string attack;
+        std::string model;
+        std::string clip;
+    };
+    std::string id;
+    std::string model;
+    // A gyo.anim_events file: the "hit" of an attack's clip is when it strikes.
+    std::optional<std::string> events;
+    // Whether its clips are private animations: a build without those has none of this model (its monsters are blocks).
+    std::optional<bool> isPrivate;
+    // The two bones that touch the ground. nullopt: it has no feet, and walks at its clip's own speed.
+    std::optional<std::vector<std::string>> feet;
+    // How long one of its moves turns into another.
+    float fadeSeconds = 0.0F;
+    sim::ClipRef stand;
+    std::optional<sim::ClipRef> walk;
+    std::optional<sim::ClipRef> hurt;
+    std::optional<sim::ClipRef> fall;
+    std::optional<std::vector<Attack>> attacks;
+    // Where it is, from the content's root (its reader's to say).
+    std::string path;
+};
+[[nodiscard]] std::optional<MonsterModelFile> ParseMonsterModel(std::string_view text, data::Refusal& refusal);
+
+// The moves of the file, put onto its model. A clip by its place in clips.
+struct MonsterModel final : BodyModel {
+    struct Attack final {
+        std::string name;
+        std::uint32_t clip = 0;
+        // The second of the clip it strikes at. nullopt: it plays from its beginning at its own speed.
+        std::optional<float> strike;
+    };
+    float fadeSeconds = 0.0F;
+    std::uint32_t stand = 0;
+    std::optional<std::uint32_t> walk;
+    std::optional<std::uint32_t> hurt;
+    std::optional<std::uint32_t> fall;
+    std::vector<Attack> attacks;
+    // With a walk: the nodes of its feet (none: it has none), and how far a round of it goes (StrideMetres).
+    std::vector<std::uint32_t> feet;
+    std::optional<float> stride;
+};
+// Reads what the file names under root. nullopt with refusal (its member the file's): a model or a clip that is not there or
+// scaled; a clip whose skeleton lacks a bone of the model's or is of another size; a walk that does not end where it began;
+// feet that are no two bones of the model or do not tread; two hits in a clip, or one not between its ends.
+[[nodiscard]] std::optional<MonsterModel> LoadMonsterModel(const std::string& root, const MonsterModelFile& file, data::Refusal& refusal);
+
+// A kind of monster on its model.
+struct MonsterRig final {
+    std::shared_ptr<const MonsterModel> model;
+    // By the kind's attacks: which of the model's plays it. nullopt: none, and it strikes standing.
+    std::vector<std::optional<std::size_t>> attacks;
+    // hitbox.json's model_shapes, or without them its shapes: those hang on the entity, whatever the pose.
+    std::vector<HitShapeDefinition> shapes;
+    // Around them in every pose of the model.
+    UprightCapsule enclosing;
+};
+
+// One around the shapes (balls and capsules), wherever the clips and any mix of them put the bones they hang from: a ray
+// that misses it meets none of them in any pose, so that a monster nobody aims near is never posed.
+[[nodiscard]] UprightCapsule EnclosingCapsule(const BodyModel& model, const std::vector<HitShapeDefinition>& shapes);
+
+// What a monster does at a moment, as its components say it. What began after the moment has not begun.
+struct MonsterMoment final {
+    struct Act final {
+        // The place in the kind's attacks, and the step it began.
+        std::size_t attack = 0;
+        std::uint64_t since = 0;
+    };
+    // In the World's steps; between two of them for who sees it there.
+    double step = 0.0;
+    std::uint64_t stepNanoseconds = 0;
+    // Which monster it is: those that stand side by side do not breathe as one.
+    std::uint64_t number = 0;
+    // Where in a round of its walk it is, and how much it walks: each from 0 (it stands) to 1.
+    float round = 0.0F;
+    float walking = 0.0F;
+    std::optional<Act> act;
+    // The steps it was last hurt and died at.
+    std::optional<std::uint64_t> hurt;
+    std::optional<std::uint64_t> died;
+};
+// Kept from one pose to the next, so that posing allocates nothing after the first.
+struct MonsterPoser final {
+    std::vector<Model::LocalTransform> local;
+    std::vector<Model::LocalTransform> layer;
+};
+// The pose of a kind with a model, each node in its parent's space (ModelSpace makes the matrices). From below, each over
+// what is under it: it stands or walks; it is hurt; it attacks, its clip's strike at the attack's own; it is dead, and falls
+// from where it was at its death. Each begins and, but for the fall, ends mixed with what is under it for fade_seconds, or for
+// half of what it has when that is shorter: a strike is always the attack's own pose.
+const std::vector<Model::LocalTransform>& PoseMonster(const CharacterDefinition& kind, const MonsterMoment& moment, MonsterPoser& poser);
+
+} // namespace object_fps_pvp::character

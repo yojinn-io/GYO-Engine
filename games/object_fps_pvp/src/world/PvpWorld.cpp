@@ -1,4 +1,5 @@
 #include "object_fps_pvp/world/PvpWorld.hpp"
+#include "object_fps_pvp/character/MonsterModel.hpp"
 #include "object_fps_pvp/world/Bindings.hpp"
 #include "object_fps_pvp/world/BodyHistory.hpp"
 #include "object_fps_pvp/world/BodyHits.hpp"
@@ -26,6 +27,7 @@
 #include "object_fps_pvp/world/WalkableGround.hpp"
 #include "object_fps_pvp/world/WearItems.hpp"
 #include "object_fps_pvp/world/ContentRead.hpp"
+#include "character/Records.hpp"
 #include "sim/Records.hpp"
 #include "world/ContentReading.hpp"
 #include "world/ContentText.hpp"
@@ -2697,6 +2699,34 @@ bool ReadArenas(ContentReading& reading, std::vector<std::string>& list, GameCon
     return true;
 }
 
+// monster_models/monster_models.json and the files it lists. nullopt: one of them does not read.
+std::optional<std::vector<character::MonsterModelFile>> ReadMonsterModels(ContentReading& reading) {
+    const auto list = [](const std::string_view text, std::string& error) {
+        data::Refusal refusal;
+        // None is a game whose monsters are all blocks.
+        auto files = data::ReadOrRefuse(refusal, [&] {
+            return data::ParseFileList(text, "monster_models", "monster model", "a monster model file", data::EmptyList::Taken);
+        });
+        error = std::move(refusal.detail);
+        return files;
+    };
+    const auto files = reading.List(character::MonsterModelList(), list);
+    if (!files || reading.Wrong()) return std::nullopt;
+    std::vector<character::MonsterModelFile> models;
+    for (const ContentReading::File& file : *files) {
+        data::Refusal refusal;
+        auto model = character::ParseMonsterModel(*file.text, refusal);
+        if (!model) {
+            reading.Refuse(file.path, std::move(refusal));
+            return std::nullopt;
+        }
+        reading.Read(file.path);
+        model->path = file.path;
+        models.push_back(std::move(*model));
+    }
+    return models;
+}
+
 // The characters, and what the arenas and the weapons owe them. False: the reading stopped.
 bool ReadCharacters(ContentReading& reading, const std::vector<std::string>& list, GameContent& content, sim::LineTexts& lines) {
     const std::string& root = reading.Root();
@@ -2705,7 +2735,9 @@ bool ReadCharacters(ContentReading& reading, const std::vector<std::string>& lis
         reading.Refuse(refusal.path, std::move(refusal.what));
         return reading.Stop();
     }
-    auto characters = character::LoadCharacters(root, content.weapons, refusal);
+    const std::optional<std::vector<character::MonsterModelFile>> models = ReadMonsterModels(reading);
+    if (!models) return reading.Stop();
+    auto characters = character::LoadCharacters(root, content.weapons, {*models, content.privateAssets.has_value()}, refusal);
     if (!characters) {
         reading.Refuse(refusal.path, std::move(refusal.what));
         return reading.Stop();

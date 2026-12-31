@@ -1,0 +1,140 @@
+#include "object_fps_pvp/character/BodyModel.hpp"
+
+#include "character/ModelFiles.hpp"
+
+#include "engine/animation_model/Binding.hpp"
+#include "engine/animation_model/BoneMasks.hpp"
+#include "engine/base/Error.hpp"
+#include "engine/model/Animation.hpp"
+
+#include <algorithm>
+#include <cmath>
+#include <string>
+#include <utility>
+
+namespace object_fps_pvp::character {
+
+namespace AnimationModel = GYO::Engine::AnimationModel;
+namespace Base = GYO::Engine::Base;
+
+namespace {
+
+// How much larger the body is than the skeleton its clips were made on. 1 when the bones both have stand at the same
+// places at rest; else the ratio of the heights of the first such bone, in the body's order, that is off the ground in both.
+// No bone is known by its name: skeletons call their hips differently. nullopt: no such bone.
+std::optional<float> LibraryScale(const Model::ModelData& library, const Model::ModelData& body) {
+    // The same pose, but for what an exporter rounds off.
+    constexpr float kSamePlace = 1e-4F;
+    // Lower, a root on the ground: how much larger one is does not show in it.
+    constexpr float kOffGround = 0.01F;
+    const std::vector<bool> bones = BonesOf(body);
+    const std::vector<Math::Matrix4> from = RestNodes(library), to = RestNodes(body);
+    const auto at = [](const Math::Matrix4& m) { return Math::Vec3{m.values[12], m.values[13], m.values[14]}; };
+    bool shared = false, same = true;
+    std::optional<float> scale;
+    for (std::size_t i = 0; i < body.nodes.size(); ++i) {
+        if (!bones[i]) continue;
+        const std::optional<std::uint32_t> source = library.FindNode(body.nodes[i].name);
+        if (!source) continue;
+        shared = true;
+        const Math::Vec3 a = at(from[*source]), b = at(to[i]);
+        same = same && Math::Length(b - a) <= kSamePlace;
+        if (!scale && a.y > kOffGround && b.y > kOffGround) scale = b.y / a.y;
+    }
+    return shared && same ? 1.0F : scale;
+}
+
+} // namespace
+
+// The bones of the model, by node: the nodes a skin moves, and those between two of them (one with no vertex of its own
+// still carries what hangs from it).
+std::vector<bool> BonesOf(const Model::ModelData& model) {
+    std::vector<bool> joints(model.nodes.size(), false);
+    for (const Model::Skin& skin : model.skins) {
+        for (const std::uint32_t joint : skin.joints) joints[joint] = true;
+    }
+    std::vector<bool> bones = joints;
+    for (std::uint32_t joint = 0; joint < joints.size(); ++joint) {
+        if (!joints[joint]) continue;
+        std::uint32_t above = model.nodes[joint].parent;
+        while (above != Model::kNoParent && !joints[above]) above = model.nodes[above].parent;
+        if (above == Model::kNoParent) continue;
+        for (std::uint32_t between = model.nodes[joint].parent; between != above; between = model.nodes[between].parent) bones[between] = true;
+    }
+    return bones;
+}
+
+std::vector<Math::Matrix4> RestNodes(const Model::ModelData& model) {
+    std::vector<Model::LocalTransform> rest(model.nodes.size());
+    Model::RestPose(model.nodes, rest);
+    std::vector<Math::Matrix4> nodes(model.nodes.size());
+    Model::ComputeModelSpace(model.nodes, rest, nodes);
+    return nodes;
+}
+
+std::optional<std::string> ScaleRefusal(const Model::ModelData& model) {
+    // What an exporter rounds off.
+    constexpr float kTolerance = 1e-4F;
+    // The factor of a scale farthest from 1; nullopt: they are all 1.
+    const auto offOne = [](const Math::Vec3& scale) -> std::optional<float> {
+        const auto [low, high] = std::minmax({scale.x, scale.y, scale.z});
+        const float farthest = 1.0F - low > high - 1.0F ? low : high;
+        return std::fabs(farthest - 1.0F) > kTolerance ? std::optional<float>{farthest} : std::nullopt;
+    };
+    std::string first;
+    std::size_t scaled = 0;
+    for (const Model::Node& node : model.nodes) {
+        const auto off = offOne(node.rest.scale);
+        if (off && scaled++ == 0) first = "node \"" + node.name + "\" has scale " + Written(*off);
+    }
+    if (scaled > 0) {
+        return first + ", it must be 1" + (scaled > 1 ? " (" + std::to_string(scaled) + " nodes are scaled)" : "") +
+               ": in Blender, select the object, apply its scale (Ctrl+A, Scale), then export the FBX with Scale 1.0 and Apply Scalings \"FBX All\"";
+    }
+    for (const Model::AnimationClip& clip : model.clips) {
+        for (const Model::Track& track : clip.tracks) {
+            for (const Math::Vec3& key : track.scale.values) {
+                if (const auto off = offOne(key)) {
+                    return "the clip \"" + clip.name + "\" scales the node \"" + model.nodes[track.node].name + "\" to " + Written(*off) +
+                           ", it must stay 1: take the scale keys out of the animation";
+                }
+            }
+        }
+    }
+    return std::nullopt;
+}
+
+std::optional<LibraryBinding> BindLibrary(const Model::ModelData& library, const Model::ModelData& body, std::string& error) {
+    error.clear();
+    auto bound = Model::BindByName(library.nodes, body.nodes);
+    if (!bound) {
+        error = "binding the nodes: " + Base::Describe(bound.error());
+        return std::nullopt;
+    }
+    const std::vector<bool> bones = BonesOf(body);
+    std::vector<std::string> still;
+    for (std::size_t i = 0; i < bones.size(); ++i) {
+        if (!bones[i]) still.push_back(body.nodes[i].name);
+    }
+    // Every body node the library animates, or one that may stay still (a library of another skeleton stops here instead
+    // of leaving the body still).
+    if (auto covered = AnimationModel::CheckCoverage(*bound, body.nodes, still); !covered) {
+        error = "the nodes: " + Base::Describe(covered.error());
+        return std::nullopt;
+    }
+    const std::optional<float> scale = LibraryScale(library, body);
+    if (!scale) {
+        error = "it and the body share no bone off the ground: how much larger one is cannot be told";
+        return std::nullopt;
+    }
+    LibraryBinding binding{std::move(bound->bindings), {}};
+    binding.settings.translationScale = *scale;
+    return binding;
+}
+
+void ModelSpace(const BodyModel& model, const std::vector<Model::LocalTransform>& local, std::vector<Math::Matrix4>& out) {
+    out.resize(model.body->nodes.size());
+    Model::ComputeModelSpace(model.body->nodes, local, out);
+}
+
+} // namespace object_fps_pvp::character

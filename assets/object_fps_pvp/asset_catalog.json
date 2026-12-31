@@ -187,6 +187,7 @@
     {"id": "object_fps_pvp.hooded_spirit.hitbox", "type": "text", "path": "characters/hooded_spirit/hitbox.json"},
     {"id": "object_fps_pvp.inn_keeper.character", "type": "text", "path": "characters/inn_keeper/character.json"},
     {"id": "object_fps_pvp.inn_keeper.hitbox", "type": "text", "path": "characters/inn_keeper/hitbox.json"},
+    {"id": "object_fps_pvp.monster_models", "type": "text", "path": "monster_models/monster_models.json"},
     {"id": "object_fps_pvp.brains", "type": "text", "path": "brains/brains.json"},
     {"id": "object_fps_pvp.brain.stalker", "type": "text", "path": "brains/stalker.json"},
     {"id": "object_fps_pvp.brain.inn_keeper", "type": "text", "path": "brains/inn_keeper.json"},

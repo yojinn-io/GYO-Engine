@@ -7,6 +7,7 @@
 #include "SceneFieldSupport.hpp"
 #include "WorldTestSupport.hpp"
 
+#include "object_fps_pvp/character/MonsterModel.hpp"
 #include "object_fps_pvp/sim/Arena.hpp"
 #include "object_fps_pvp/sim/EffectDefinition.hpp"
 #include "object_fps_pvp/sim/ItemDefinition.hpp"
@@ -608,6 +609,12 @@ TEST_CASE("world: description: what it says a file of the content may be is what
         {"monster_spawns", {3, {{"character", "\"monster\""}}, {}, [&](const std::string& text, std::string& error) {
              return PW::ParseMonsterSpawn(text, characters, brains, tables.loot, error).has_value();
          }}},
+        {"monster_models", {1, {}, {}, [](const std::string& text, std::string& error) {
+             object_fps_pvp::data::Refusal refusal;
+             const bool model = object_fps_pvp::character::ParseMonsterModel(text, refusal).has_value();
+             error = refusal.detail;
+             return model;
+         }, "' twice"}},
     };
     for (const Json::ObjectView& record : Records()) {
         const std::string name = Text(record, "name");
