@@ -55,7 +55,12 @@ struct AssetKind final {
     std::optional<Sounds> sounds{};
 };
 
+// The kind of the models a scene's props are drawn as.
+inline constexpr std::string_view kPropModel = "prop";
+
 [[nodiscard]] const std::vector<AssetKind>& AssetKinds();
+// Whether an asset is written as one of a kind without an owner is, its id and its path both.
+[[nodiscard]] bool IsOfKind(std::string_view kind, std::string_view id, std::string_view path);
 // A file that is written as one of a kind is, or one of those that go with it.
 [[nodiscard]] bool IsAssetFile(std::string_view path);
 

@@ -183,6 +183,13 @@ void WriteFields(Json::Writer& writer, const std::vector<FieldNote>& fields) {
     writer.EndArray();
 }
 
+void WriteNames(Json::Writer& writer, const std::string_view key, const std::vector<std::string>& names) {
+    writer.Key(key);
+    writer.BeginArray();
+    for (const std::string& name : names) writer.String(name);
+    writer.EndArray();
+}
+
 using NamedLists = std::map<std::string, ContentList>;
 
 // The lists the fields name something of, by their names. inner: also what a case, or each of a list, names.
@@ -220,7 +227,10 @@ void WriteLists(Json::Writer& writer) {
                                   WriteText(writer, "member", files.member);
                               },
                               [](const data::OneFile&) { GYO_ASSERT(false && "no field names a file that is all of its kind"); },
-                              [&](const CatalogAssets& assets) { WriteText(writer, "catalog_type", assets.type); }},
+                              [&](const CatalogAssets& assets) {
+                                  WriteText(writer, "catalog_type", assets.type);
+                                  if (!assets.kinds.empty()) WriteNames(writer, "asset_kind", assets.kinds);
+                              }},
                    list.source);
         writer.EndObject();
     }
@@ -314,13 +324,6 @@ void WriteRecord(Json::Writer& writer, const RecordNote& record) {
 void WritePlace(Json::Writer& writer, const AssetPlace& place) {
     WriteText(writer, "path", place.path);
     WriteText(writer, "id", place.id);
-}
-
-void WriteNames(Json::Writer& writer, const std::string_view key, const std::vector<std::string>& names) {
-    writer.Key(key);
-    writer.BeginArray();
-    for (const std::string& name : names) writer.String(name);
-    writer.EndArray();
 }
 
 void WriteEvents(Json::Writer& writer, const std::vector<AssetEvent>& events) {

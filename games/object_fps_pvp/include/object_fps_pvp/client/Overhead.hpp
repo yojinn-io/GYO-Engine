@@ -2,6 +2,7 @@
 
 #include "object_fps_pvp/character/CharacterRig.hpp"
 #include "object_fps_pvp/present/Overhead.hpp"
+#include "object_fps_pvp/world/PropGroup.hpp"
 
 #include "engine/camera/Camera.hpp"
 #include "engine/kernel/Kernel.hpp"
@@ -43,7 +44,7 @@ struct OverheadPart final {
     OverheadPiece piece = OverheadPiece::Name;
 };
 
-// What the Frame World draws that stands between the eye and a thing: the map's walls and the boxes of the scene's
+// What the Frame World draws that stands between the eye and a thing: the map's walls, the scene's props and the boxes of its other
 // objects as they are drawn (a door swung part of the way stands part of the way; a target as it stands). The labels
 // over the heads and the sounds of the other things ask the same (overhead-ui declaration 4.3, O9 (a)): what hides a
 // thing from the eye also muffles it. Bodies do not stand between.
@@ -55,10 +56,11 @@ struct OccluderBox final {
 struct Occluders final {
     const GYO::Engine::Physics3d::BoxSet* walls = nullptr;  // none: not built yet
     std::span<const OccluderBox> boxes;
+    std::span<const world::PropGroup> props{};  // no one's
 };
 
 // Whether something drawn stands between `from` and `to`. The box of `except` does not (a thing does not hide its own
-// label), nor a box `from` or `to` is inside (a sound from a door's leaf is not behind the leaf; an eye in a leaf
+// label), nor a box `from` or `to` is inside, one of a prop's alone (a sound from a door's leaf is not behind the leaf; an eye in a leaf
 // swinging past does not see through it), nor one the segment only touches at `to` (a thing against a wall).
 [[nodiscard]] bool Occluded(const Occluders& occluders, GYO::Engine::Math::Vec3 from, GYO::Engine::Math::Vec3 to,
                             GYO::Kernel::EntityId except = 0);
@@ -75,8 +77,8 @@ struct AimShape final {
 [[nodiscard]] std::optional<GYO::Engine::Math::Ray> CrosshairRay(const GYO::Engine::Camera::ComputedCamera& world,
                                                                  const GYO::Engine::Transform::GlobalTransform& worldView);
 
-// What the crosshair rests on: the nearest of the map's walls (no one: 0), the boxes of the scene's objects (their
-// owner) and the bodies (their owner) along the ray within range; at one distance a wall, then a box, then a body
+// What the crosshair rests on: the nearest of the map's walls and the props (no one: 0), the boxes of the scene's objects (their
+// owner) and the bodies (their owner) along the ray within range; at one distance a wall, then a prop, then a box, then a body
 // (what stands in front hides). 0 when nothing is met. The ray's direction is a unit vector.
 [[nodiscard]] GYO::Kernel::EntityId AimedAt(const GYO::Engine::Math::Ray& ray, float range, const Occluders& occluders,
                                             std::span<const AimShape> bodies);

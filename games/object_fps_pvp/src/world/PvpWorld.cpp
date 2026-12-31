@@ -2669,6 +2669,7 @@ GameRules GameRulesOf(const GameContent& content, const RuleTables& tables, cons
     rules.arenaDigest = ArenaDigest(content.arenas[arena]);
     rules.sceneDigest = SceneDigest(content.scenes[arena]);
     rules.portalRooms = content.scenes[arena].portalRooms;
+    rules.propGroups = content.scenes[arena].propGroups;
     return rules;
 }
 
@@ -2740,7 +2741,8 @@ bool ReadCharacters(ContentReading& reading, const std::vector<std::string>& lis
 void ReadScenes(ContentReading& reading, const std::vector<std::string>& list, const std::vector<UnreadRecord>& unreadLoot,
                 const std::vector<UnreadRecord>& unreadSpawns, GameContent& content) {
     ContentRead& read = reading.Result();
-    const SceneTables tables{ItemTables{content.weapons, content.items}, content.loot, content.monsterSpawns, unreadLoot, unreadSpawns, content.characters.kinds};
+    const SceneTables tables{ItemTables{content.weapons, content.items}, content.loot, content.monsterSpawns, unreadLoot, unreadSpawns, content.characters.kinds,
+                             PropModelsUnder(reading.Root())};
     std::set<std::string> met;
     for (std::size_t a = 0; a < content.arenas.size(); ++a) {
         SceneContent& scene = content.scenes.emplace_back();

@@ -6,12 +6,12 @@ namespace object_fps_pvp::world {
 
 namespace {
 
-// Whether the path is written this way: {owner} is a whole folder where it is first and the same after, {file} is the rest.
+// Whether the path is written this way: {owner} is a whole folder where it is first and the same after, {file} or {name} is the rest.
 bool IsWrittenAs(std::string_view way, std::string_view path) {
     constexpr std::string_view kOwner = "{owner}";
     std::string_view owner;
     while (!way.empty()) {
-        if (way == "{file}") return !path.empty() && path.find('/') == std::string_view::npos;
+        if (way == "{file}" || way == "{name}") return !path.empty() && path.find('/') == std::string_view::npos;
         const bool isOwner = way.starts_with(kOwner);
         if (isOwner && owner.empty()) owner = path.substr(0, path.find('/'));
         const std::string_view next = isOwner ? owner : way.substr(0, 1);
@@ -61,9 +61,18 @@ const std::vector<AssetKind>& AssetKinds() {
                            .soundsMember = "event_sounds_asset_id"}});
         all.push_back({.name = "sound", .label = {"音", "Sound"}, .holds = "sound", .place = {"audio/{file}", "object_fps_pvp.audio.{name}"}});
         all.push_back({.name = "music", .label = {"BGM", "Music"}, .holds = "sound", .place = {"audio/{file}", "object_fps_pvp.bgm.{name}"}});
+        // What stands in a map and is only there: no person and no weapon (world/Props.hpp).
+        all.push_back({.name = std::string(kPropModel), .label = {"小道具のモデル", "Prop model"}, .holds = "model",
+                       .place = {"props/models/{file}", "object_fps_pvp.model.prop.{name}"},
+                       .pictures = AssetPlace{"props/textures/{file}", "object_fps_pvp.texture.prop.{name}"}});
         return all;
     }();
     return kinds;
+}
+
+bool IsOfKind(const std::string_view kind, const std::string_view id, const std::string_view path) {
+    const auto found = std::ranges::find(AssetKinds(), kind, &AssetKind::name);
+    return found != AssetKinds().end() && IsWrittenAs(found->place.path, path) && IsWrittenAs(found->place.id, id);
 }
 
 bool IsAssetFile(const std::string_view path) {

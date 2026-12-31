@@ -4,6 +4,9 @@
 // (tools-level-objects declaration 3.3).
 
 #include "data/ContentList.hpp"
+#include "world/AssetKinds.hpp"
+
+#include <string>
 
 namespace object_fps_pvp::world {
 
@@ -19,5 +22,8 @@ using data::ListedFiles;
 [[nodiscard]] inline ContentList MonsterSpawnList() { return {"monster_spawns", {"モンスター", "Monsters"}, ListedFiles{"spawns/spawns.json", "spawns"}}; }
 [[nodiscard]] inline ContentList BrainList() { return {"brains", {"行動", "Behaviours"}, ListedFiles{"brains/brains.json", "brains"}}; }
 [[nodiscard]] inline ContentList TimelineList() { return {"timelines", {"カットシーン", "Cutscenes"}, CatalogAssets{"timeline"}}; }
+[[nodiscard]] inline ContentList PropModelList() {
+    return {"prop_models", {"小道具のモデル", "Prop models"}, CatalogAssets{"model", {std::string(kPropModel)}}};
+}
 
 } // namespace object_fps_pvp::world
