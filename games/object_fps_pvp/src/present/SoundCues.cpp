@@ -8,8 +8,11 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <initializer_list>
 #include <numbers>
+#include <span>
 #include <stdexcept>
+#include <vector>
 
 namespace object_fps_pvp::present {
 
@@ -50,8 +53,12 @@ SoundSettings::Cue ReadLoudness(const Json::ObjectView& entry) {
 }
 
 // A cue with its clip (none: read whole, then left out, for without the groups no grouped sound is played).
-std::optional<SoundSettings::Cue> ReadClipCue(const Json::ObjectView& entry, const std::string_view what, const SoundSettings& settings) {
-    data::OnlyMembers(entry, {"clip", "volume", "maximum_distance", "group"}, what);
+// more: the members beside a cue's, which the caller reads.
+std::optional<SoundSettings::Cue> ReadClipCue(const Json::ObjectView& entry, const std::string_view what, const SoundSettings& settings,
+                                              const std::initializer_list<std::string_view> more = {}) {
+    std::vector<std::string_view> members{"clip", "volume", "maximum_distance", "group"};
+    members.insert(members.end(), more);
+    data::OnlyMembers(entry, std::span<const std::string_view>(members), what);
     SoundSettings::Cue cue = ReadLoudness(entry);
     cue.clip = data::String(data::Member(entry, "clip"), "clip");
     if (cue.clip.empty()) throw std::runtime_error("a cue names its clip");
@@ -61,6 +68,40 @@ std::optional<SoundSettings::Cue> ReadClipCue(const Json::ObjectView& entry, con
     }
     cue.group = GroupNamed(entry, settings);
     return cue;
+}
+
+// What one cue's reader makes of a member of it; what is wrong with it is told with its place.
+template <class Read>
+auto ReadAt(const Json::ObjectView& of, const char* member, const std::string& place, const Read& read) {
+    try {
+        return read(data::AsObject(data::Member(of, member), "the cue"));
+    } catch (const std::exception& wrong) {
+        throw std::runtime_error(place + "." + member + ": " + wrong.what());
+    }
+}
+
+MonsterCues::Mood ReadMoodCues(const Json::ObjectView& mood, const std::string& what, const SoundSettings& settings) {
+    data::OnlyMembers(mood, {"enter", "again"}, what);
+    MonsterCues::Mood read;
+    if (data::HasMember(mood, "enter")) {
+        read.enter = ReadAt(mood, "enter", what, [&](const Json::ObjectView& entry) -> std::optional<MonsterCues::Enter> {
+            const auto cue = ReadClipCue(entry, "the cue", settings, {"quiet_seconds"});
+            const double quiet = data::HasMember(entry, "quiet_seconds") ? data::PositiveSeconds(data::Member(entry, "quiet_seconds"), "quiet_seconds") : 0.0;
+            if (!cue) return std::nullopt;
+            return MonsterCues::Enter{*cue, quiet};
+        });
+    }
+    if (data::HasMember(mood, "again")) {
+        read.again = ReadAt(mood, "again", what, [&](const Json::ObjectView& entry) -> std::optional<MonsterCues::Again> {
+            const auto cue = ReadClipCue(entry, "the cue", settings, {"seconds", "to_seconds"});
+            const double from = data::PositiveSeconds(data::Member(entry, "seconds"), "seconds");
+            const double to = data::HasMember(entry, "to_seconds") ? data::PositiveSeconds(data::Member(entry, "to_seconds"), "to_seconds") : from;
+            if (to < from) throw std::runtime_error("to_seconds is under its seconds");
+            if (!cue) return std::nullopt;
+            return MonsterCues::Again{*cue, from, to};
+        });
+    }
+    return read;
 }
 
 // An attack of the character's file, by its name.
@@ -76,20 +117,41 @@ Json::ObjectView AttackNamed(const Json::ObjectView& character, const std::strin
     throw std::runtime_error(what + " is of no attack the character has");
 }
 
+bool HasMood(const Json::ObjectView& character, const std::string_view name) {
+    if (!data::HasMember(character, "moods")) return false;
+    const auto moods = data::Member(character, "moods").AsArray();
+    if (!moods) throw std::runtime_error("moods is no array");
+    for (const auto mood : *moods) {
+        if (data::String(mood, "a mood") == name) return true;
+    }
+    return false;
+}
+
 MonsterCues ReadMonsterCues(const Json::ObjectView& character, const SoundSettings& settings) {
     const std::string what = "sounds";
     const auto monster = data::AsObject(data::Member(character, "sounds"), what);
-    data::OnlyMembers(monster, {"attacks", "falls"}, what);
+    data::OnlyMembers(monster, {"attacks", "falls", "moods", "footsteps"}, what);
     const auto cueOf = [&](const Json::ObjectView& of, const char* member, const std::string& at) -> std::optional<SoundSettings::Cue> {
         if (!data::HasMember(of, member)) return std::nullopt;
-        try {
-            return ReadClipCue(data::AsObject(data::Member(of, member), "the cue"), "the cue", settings);
-        } catch (const std::exception& wrong) {
-            throw std::runtime_error(at + "." + member + ": " + wrong.what());
-        }
+        return ReadAt(of, member, at, [&](const Json::ObjectView& entry) { return ReadClipCue(entry, "the cue", settings); });
     };
     MonsterCues read;
     read.falls = cueOf(monster, "falls", what);
+    if (data::HasMember(monster, "moods")) {
+        for (const auto entry : data::AsObject(data::Member(monster, "moods"), what + ".moods")) {
+            const std::string at = what + ".moods." + std::string(entry.key);
+            if (!HasMood(character, entry.key)) throw std::runtime_error(at + " is of no mood the character has");
+            read.moods[std::string(entry.key)] = ReadMoodCues(data::AsObject(entry.value, at), at, settings);
+        }
+    }
+    if (data::HasMember(monster, "footsteps")) {
+        read.footsteps = ReadAt(monster, "footsteps", what, [&](const Json::ObjectView& entry) -> std::optional<MonsterCues::Footsteps> {
+            const auto cue = ReadClipCue(entry, "the cue", settings, {"stride_metres"});
+            const float stride = data::Positive(data::Member(entry, "stride_metres"), "stride_metres");
+            if (!cue) return std::nullopt;
+            return MonsterCues::Footsteps{*cue, stride};
+        });
+    }
     if (!data::HasMember(monster, "attacks")) return read;
     for (const auto entry : data::AsObject(data::Member(monster, "attacks"), what + ".attacks")) {
         const std::string at = what + ".attacks." + std::string(entry.key);
@@ -189,6 +251,25 @@ std::optional<MonsterCues> ParseMonsterCues(const std::string& text, const Sound
         error = failure.what();
         return std::nullopt;
     }
+}
+
+std::vector<std::string> ClipsOf(const MonsterCues& cues) {
+    std::vector<std::string> clips;
+    const auto add = [&clips](const std::optional<SoundSettings::Cue>& cue) {
+        if (cue) clips.push_back(cue->clip);
+    };
+    for (const auto& [name, attack] : cues.attacks) {
+        add(attack.begins);
+        add(attack.strikes);
+        add(attack.covers);
+    }
+    add(cues.falls);
+    for (const auto& [name, mood] : cues.moods) {
+        if (mood.enter) add(mood.enter->cue);
+        if (mood.again) add(mood.again->cue);
+    }
+    if (cues.footsteps) add(cues.footsteps->cue);
+    return clips;
 }
 
 std::optional<EventSound> ParseEventSound(const std::string& text, const std::string_view event, const SoundSettings& settings,
@@ -299,36 +380,44 @@ std::optional<StereoGains> HeardGains(const SoundSettings::Cue& cue, const Math:
     return gains;
 }
 
+bool StrideTracker::Jumps(const Math::Vec3 position, const float teleportDistance) const noexcept {
+    return !last_ || PlanarDistance(*last_, position) > teleportDistance;
+}
+
+void StrideTracker::Restart(const Math::Vec3 position) noexcept {
+    last_ = position;
+    travelled_ = 0;
+}
+
+bool StrideTracker::Walk(const Math::Vec3 position, const float strideDistance, const float teleportDistance) noexcept {
+    if (Jumps(position, teleportDistance)) {
+        Restart(position);
+        return false;
+    }
+    travelled_ += PlanarDistance(*last_, position);
+    last_ = position;
+    if (travelled_ < strideDistance) return false;
+    travelled_ = std::fmod(travelled_, strideDistance);
+    return true;
+}
+
 FootstepTracker::Step FootstepTracker::Observe(const Math::Vec3 position, const bool grounded, const bool crouched,
                                                const std::uint64_t lifeGeneration,
-                                               const SoundSettings& settings) noexcept {
-    if (!settings.footsteps) return Step::None;
-    const SoundSettings::Footsteps& tuning = *settings.footsteps;
-    if (!started_ || life_ != lifeGeneration || PlanarDistance(last_, position) > tuning.teleportDistance) {
-        started_ = true;
-        life_ = lifeGeneration;
-        last_ = position;
-        grounded_ = grounded;
-        travelled_ = 0;
-        return Step::None;
-    }
-    const float moved = PlanarDistance(last_, position);
-    last_ = position;
+                                               const std::optional<SoundSettings::Footsteps>& tuning) noexcept {
+    if (!tuning) return Step::None;
+    const bool begins = life_ != lifeGeneration || strides_.Jumps(position, tuning->teleportDistance);
     const bool landed = grounded && !grounded_;
+    life_ = lifeGeneration;
     grounded_ = grounded;
-    if (landed) {
-        travelled_ = 0;
-        return Step::Landing;
+    if (begins || landed || (grounded && crouched)) {
+        strides_.Restart(position);
+        return landed && !begins ? Step::Landing : Step::None;
     }
-    if (!grounded) return Step::None;
-    if (crouched) {
-        travelled_ = 0;
+    if (!grounded) {
+        strides_.Carry(position);
         return Step::None;
     }
-    travelled_ += moved;
-    if (travelled_ < tuning.strideDistance) return Step::None;
-    travelled_ = std::fmod(travelled_, tuning.strideDistance);
-    return Step::Footstep;
+    return strides_.Walk(position, tuning->strideDistance, tuning->teleportDistance) ? Step::Footstep : Step::None;
 }
 
 bool RecordWatch::Observe(const std::uint64_t tick) noexcept {

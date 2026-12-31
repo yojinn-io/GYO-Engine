@@ -110,7 +110,8 @@ K::SystemResult RemoveMonsters(K::Query<K::Read<MonsterHealth>, K::Read<Characte
 K::SystemResult SpawnMonsters(K::Query<K::Read<MonsterPoint>, K::Write<MonsterSlot>> points, K::Query<K::Read<MonsterHealth>> monsters,
                               K::Res<GameRules> rules, K::Res<WT::Tick> tick, K::Res<WT::ActiveTime> time,
                               K::Spawn<K::Bundle<CharacterKindId, MonsterBody, MonsterHealth>> spawn,
-                              K::CommandsFor<K::Inserts<PartHealth, MonsterBrain, MonsterIntent, MonsterFooting, MonsterRoute, MonsterAct, MonsterDrop>, K::Removes<>> commands) {
+                              K::CommandsFor<K::Inserts<PartHealth, MonsterBrain, MonsterIntent, MonsterFooting, MonsterRoute, MonsterAct, MonsterMood, MonsterDrop>,
+                                              K::Removes<>> commands) {
     for (const K::EntityId id : points.Entities()) {
         const MonsterPoint& point = *points.Get<MonsterPoint>(id);
         const MonsterSlot was = *points.Get<MonsterSlot>(id);
@@ -137,6 +138,8 @@ K::SystemResult SpawnMonsters(K::Query<K::Read<MonsterPoint>, K::Write<MonsterSl
                 commands.Insert(*monster, MonsterFooting{.progressAt = point.at, .progressTick = tick->value});
                 commands.Insert(*monster, MonsterRoute{});
                 commands.Insert(*monster, MonsterAct{});
+                // From the start, not from its first thought: what it comes to by that thought is a change, as any other.
+                commands.Insert(*monster, MonsterMood{sim::MoodNumber(KindOf(*rules, kind).moods, sim::FirstMood(rules->brains.at(*brain)))});
             }
             if (comes.loot) commands.Insert(*monster, MonsterDrop{.spawn = point.spawn, .point = id, .turn = slot.turns});
             slot.monster = *monster;
@@ -205,8 +208,8 @@ const FieldTable<PointFields>& PointTable() {
                                                      .Reference("spawn", &PointFields::spawn, {"モンスターの種類", "Monster"}, MonsterSpawnList(), &ReadSpawn)
                                                      .Group("respawn", &PointFields::respawn, {"再出現", "Respawn"}, RespawnTable())
                                                      .Rule("respawn",
-                                                           {"このモンスターのドロップには消えるまでの時間がないので、再出現できません",
-                                                            "This monster's loot has no time to go, so it cannot come again"},
+                                                           {"このモンスターのドロップは消えないので、再出現できません。データの「モンスター」で「消えるまでの時間」を入れるか、この「再出現」をなくしてください",
+                                                            "What this monster leaves never goes, so it cannot come again: give its monster in the data a time to go, or take this respawn out"},
                                                            &LootThatStays)
                                                      .Rule("respawn",
                                                            {"このモンスターは道をふさぐので、再出現できません",

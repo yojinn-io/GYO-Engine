@@ -37,13 +37,13 @@ constexpr PW::CharacterKindId kBlock{1}, kTotem{2};
 
 // A block with a weak core on its front, and a taller, thinner totem of three parts: a base, a mask with HP of its own
 // whose end is the totem's, and a crown nothing hurts.
-const std::string kBlockCharacter = R"({"version": 16, "body": {"height": 1.5, "radius": 0.5, "eye_height": 1.1},
+const std::string kBlockCharacter = CharacterHead() + R"("body": {"height": 1.5, "radius": 0.5, "eye_height": 1.1},
     "health": {"maximum_hp": 100, "parts": [{"name": "body", "permille": 1000}, {"name": "core", "permille": 2000, "critical": true}]},
     "remains_seconds": 1, "blocks": {"body": [0.2, 0.2, 0.3], "core": [1, 0.4, 0]}})";
 const std::string kBlockHits = R"({"version": 2, "shapes": [
     {"part": "body", "kind": "box", "offset": [0, 0.75, 0], "half": [0.5, 0.75, 0.5]},
     {"part": "core", "kind": "box", "offset": [0, 1.1, 0.5], "half": [0.15, 0.15, 0.1]}]})";
-const std::string kTotemCharacter = R"({"version": 16, "body": {"height": 2.4, "radius": 0.3, "eye_height": 1.5},
+const std::string kTotemCharacter = CharacterHead() + R"("body": {"height": 2.4, "radius": 0.3, "eye_height": 1.5},
     "health": {"maximum_hp": 90, "parts": [{"name": "base", "permille": 500},
         {"name": "mask", "permille": 1500, "maximum_hp": 50, "lethal": true}, {"name": "crown", "permille": 0}]},
     "remains_seconds": 0.5, "blocks": {"base": [0, 1, 0], "mask": [1, 1, 1], "crown": [1, 1, 0]}})";
@@ -492,7 +492,7 @@ TEST_CASE("world: monsters: a spawn that does not read stops the content, naming
     leaves(R"("gun_kit")", "loot");
     leaves(R"({"to": "ground"})", "missing member table");
     leaves(R"({"table": "ghost"})", "loot.table 'ghost' is not in loot/loot.json");
-    leaves(R"({"table": "gun_kit", "to": "sky"})", "loot.to 'sky' is neither corpse nor ground");
+    leaves(R"({"table": "gun_kit", "to": "sky"})", "loot.to is not 'corpse' or 'ground'");
     leaves(R"({"table": "gun_kit", "to": "ground", "seconds": 0})", "loot.seconds");
     leaves(R"({"table": "gun_kit", "to": "ground", "chance": 1})", "loot takes no 'chance'");
     leaves(R"({"table": "gun_kit"})", "loot goes to a corpse, and character 'block' has no corpse_slots");
@@ -520,8 +520,9 @@ TEST_CASE("world: monsters: a spawn that does not read stops the content, naming
         CHECK_MESSAGE((loaded->loot.at(loot->table).id == "gun_kit" && loot->to == PW::LootPlace::Corpse && loot->seconds == 2.5), "[ml-spawn] left out: a corpse");
         CHECK_MESSAGE(!loaded->monsterSpawns.back().loot, "[ml-spawn] none written");
     }
-    block(SpawnText("", "block"), "id is not of 1 to 64 bytes");
-    block(SpawnText(std::string(65, 'a'), "block"), "id is not of 1 to 64 bytes");
+    block(SpawnText("", "block"), "id is 1 to 64 bytes");
+    block(SpawnText(std::string(65, 'a'), "block"), "id is 1 to 64 bytes");
+    block(SpawnText("Beast", "block"), "id 'Beast' is not only a to z, 0 to 9 and _");
     block(SpawnText("a", "ghost"), "character 'ghost' is not in characters/characters.json");
     block(SpawnText("a", "player"), "character 'player' is the players'");
     refused([](const ContentFolder& f) { f.Write("spawns/totem.json", SpawnText("a_block", "totem")); },

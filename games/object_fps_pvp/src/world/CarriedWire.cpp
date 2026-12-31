@@ -117,6 +117,9 @@ bool ReadReport(N::NetReader& r, RoundReport& report) {
 
 } // namespace
 
+void WriteCarried(N::NetWriter& writer, const std::vector<CarriedItem>& items) { WriteItems(writer, items); }
+bool ReadCarried(N::NetReader& reader, std::vector<CarriedItem>& items) { return ReadItems(reader, items); }
+
 N::Codec<HandInCarried> HandInCarriedCodec() {
     return {[](N::NetWriter& w, const HandInCarried& v) {
                 w.Value(v.request);

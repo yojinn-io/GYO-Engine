@@ -2806,10 +2806,9 @@ bool ReadAll(ContentReading& reading, const bool withClientContent, std::vector<
     auto brains = LoadBrains(root, error);
     if (!brains) return reading.Stop(error);
     content.brains = std::move(*brains);
-    auto spawns = ReadMonsterSpawns(reading, content.characters, content.brains, content.loot, loot.unread, error);
-    if (!spawns) return reading.Stop(error);
-    content.monsterSpawns = std::move(spawns->spawns);
-    ReadScenes(reading, list, loot.unread, spawns->unread, content);
+    MonsterSpawnsRead spawns = ReadMonsterSpawns(reading, content.characters, content.brains, content.loot, loot.unread);
+    content.monsterSpawns = std::move(spawns.spawns);
+    ReadScenes(reading, list, loot.unread, spawns.unread, content);
     auto rules = LoadRules(root, error);
     if (!rules) return reading.Stop(error);
     content.rules = std::move(*rules);
@@ -3248,8 +3247,10 @@ void BuildWorld(O::WorldSetup& setup, const WorldOptions& options, const WorldEn
     // A stack used up (written by the authority's RemoveEmptyStacks, read by its MoveItems), after the use of items: every
     // authority number before it stays.
     A::AuthorityEntry(setup).Message<StackUsedUp>("StackUsedUp");
-    // The monsters' ways, last: every authority number before them stays.
+    // The monsters' ways, after all of the above: every authority number before them stays.
     RegisterMonsterRoutes(setup);
+    // Their moods, last: every authority number and wire id before them stays.
+    RegisterMonsterMoods(setup);
 
     setup.Prepare([options, end](K::World& world) -> Base::Result<void, O::OrchestrationError> {
         const sim::ArenaContent& arena = options.content->arenas[options.arena];
@@ -3276,6 +3277,7 @@ void BuildWorld(O::WorldSetup& setup, const WorldOptions& options, const WorldEn
             seated.cameCarrying = options.expedition->cameCarrying;
         }
         world.SetResource(std::move(seated));
+        if (options.expedition) world.SetResource(options.expedition->requests);
         world.SetResource(MapLoad{});
         const bool authority = end != WorldEnd::Client;
         world.SetResource(ArenaLoading{.map = arena.map,
@@ -3419,6 +3421,7 @@ Base::Result<bool, O::OrchestrationError> MoveOnToNextLeg(O::Product& product, E
     }
     progress.carriedOn.clear();
     progress.cameCarrying = seated.waitForHandIn;
+    progress.requests = *world.Resource<ItemRequestRecord>();
     if (next->carries) {
         // Every player still there: one whose round is over, or that left, is gone.
         for (const auto& [user, entry] : seated.entries) {

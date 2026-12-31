@@ -34,6 +34,7 @@ enum class PlayerAction : std::uint8_t {
     Fire,    // the weapon in hand, the fists too; an empty magazine's click
     Reload,  // begin to
     Use,     // begin to use an item it carries
+    Stash,   // an item between what it carries and what is kept outside the World
 };
 
 // One asking. The same facts whoever asks.
