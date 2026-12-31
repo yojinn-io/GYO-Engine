@@ -39,7 +39,7 @@ std::string KindText(const std::string& body, const std::string& movement) {
 }
 constexpr const char* kWideBody = R"({"height": 1.5, "radius": 0.5, "eye_height": 1.1})";
 constexpr const char* kThinBody = R"({"height": 1.8, "radius": 0.25, "eye_height": 1.6, "crouch_height": 1.2, "crouch_eye_height": 1})";
-constexpr const char* kHits = R"({"version": 2, "shapes": [{"part": "body", "kind": "box", "offset": [0, 0.7, 0], "half": [0.2, 0.7, 0.2]}]})";
+const std::string kHits = HitboxHead() + R"("shapes": [{"part": "body", "kind": "box", "offset": [0, 0.7, 0], "half": [0.2, 0.7, 0.2]}]})";
 
 std::shared_ptr<const PW::GameContent> Walkers() {
     static const std::shared_ptr<const PW::GameContent> content = [] {

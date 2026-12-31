@@ -197,9 +197,6 @@ struct ClientAssets final {
     // By weapon (PresentationContent::viewmodels' order): its third-person model (an empty handle: none), and its
     // first-person models (per model of its ViewmodelDefinition::models).
     std::vector<A::Handle<GYO::Engine::Model::ModelData>> heldWeapons;
-    // By weapon: the body node its third-person grip hangs from (the character's socket it names; none: no third-person
-    // model), found once with the requests.
-    std::vector<std::optional<std::uint32_t>> heldSockets;
     std::vector<std::vector<A::Handle<GYO::Engine::Model::ModelData>>> viewmodels;
     A::Handle<TX::FontData> font;
     std::map<std::string, A::Handle<AU::Clip>> clips;  // by asset id
@@ -506,23 +503,18 @@ K::SystemResult RequestAssets(K::Res<WA::AssetRequests> requests, K::Res<ClientS
     ClientAssets& a = assets.Get();
     a.requested = true;
     const std::shared_ptr<const character::CharacterRig>& rig = rules->characters.Player().rig;
-    if (rig) a.body = requests->Load<GYO::Engine::Model::ModelData>(A::AssetId(rig->bodyAssetId));
-    for (const ViewmodelDefinition& viewmodel : screen->presentation->viewmodels) {
-        // The socket its grip names, in the character the rules play. A grip on a socket the character lacks: that
-        // weapon is not drawn in another player's hand (only the picture: the hit shapes do not use it), its model not
-        // asked for, told here, once, not while a hand draws it.
-        std::optional<std::uint32_t> socket;
-        if (viewmodel.held && rig) {
-            socket = character::SocketNode(*rig, viewmodel.held->socket);
-            if (!socket) {
-                Base::Log(Base::LogLevel::Warning, GYO_GAME_ID,
-                          "the grip of " + viewmodel.held->model + " names a socket the character does not have ('" +
-                              viewmodel.held->socket + "'): it is not drawn in another player's hand");
-            }
+    if (rig) {
+        a.body = requests->Load<GYO::Engine::Model::ModelData>(A::AssetId(rig->bodyAssetId));
+        // Without it no weapon is drawn in another player's hand (only the picture: the hit shapes do not use it) nor its
+        // model asked for; told here, once, not while a hand draws it.
+        if (!rig->weaponNode) {
+            Base::Log(Base::LogLevel::Warning, GYO_GAME_ID,
+                      rig->bodyAssetId + " has no node '" + std::string(sim::kWeaponNode) + "': no weapon is drawn in another player's hand");
         }
-        a.heldWeapons.push_back(socket ? requests->Load<GYO::Engine::Model::ModelData>(A::AssetId(viewmodel.held->model))
-                                       : A::Handle<GYO::Engine::Model::ModelData>{});
-        a.heldSockets.push_back(socket);
+    }
+    for (const ViewmodelDefinition& viewmodel : screen->presentation->viewmodels) {
+        a.heldWeapons.push_back(viewmodel.held && rig && rig->weaponNode ? requests->Load<GYO::Engine::Model::ModelData>(A::AssetId(viewmodel.held->model))
+                                                               : A::Handle<GYO::Engine::Model::ModelData>{});
         auto& models = a.viewmodels.emplace_back();
         for (const ViewmodelModel& model : viewmodel.models) models.push_back(requests->Load<GYO::Engine::Model::ModelData>(A::AssetId(model.asset)));
         for (const present::EventSound* event : {&viewmodel.reloadSound, viewmodel.shotSound ? &*viewmodel.shotSound : nullptr}) {
@@ -894,7 +886,7 @@ K::SystemResult PoseCharacters(K::Res<PW::GameRules> rules, K::Res<PW::LocalUser
                                K::Query<K::Read<PW::Owner>, K::Read<PW::CharacterKindId>, K::Read<PW::PlayerBody>, K::Read<PW::PlayerCombat>, K::Read<PW::HitLog>> players,
                                K::Query<K::Read<PW::Corpse>> corpses,
                                K::Query<K::Read<HeldView>> helds, K::Query<K::Read<CharacterPart>> parts, K::Query<K::Write<T::Transform>> transforms,
-                               K::Query<K::Write<R::SkinPose>> poses, K::Res<ClientScreen> screen, K::Res<ClientAssets> assets,
+                               K::Query<K::Write<R::SkinPose>> poses, K::Res<ClientScreen> screen,
                                K::ResMut<ClientCharacters> characters, K::Despawn despawn) {
     const std::uint64_t step = sim->stepNanoseconds;
     // The other players are timed on the interpolation timeline (their copies are their states at its tick), not on
@@ -980,16 +972,14 @@ K::SystemResult PoseCharacters(K::Res<PW::GameRules> rules, K::Res<PW::LocalUser
             continue;
         }
         const Placed& body = shown->second;
-        const character::CharacterRig& rig = *body.kind->rig;
         const std::vector<Math::Matrix4>& nodes = modelSpace[which.of];
-        T::Transform t = FromSimilarity(character::BodyToWorld(rig, body.feet, body.yaw));
+        T::Transform t = FromSimilarity(character::BodyToWorld(body.feet, body.yaw));
         if (which.mesh == kHeld) {
-            // The weapon hangs from the character's socket its grip names (weapon-switch declaration 3.2 H1; the socket
-            // found with the requests). A held part is made only for a weapon with a third-person model.
+            // A held part is made only for a weapon with a third-person model.
             const auto& definitions = screen->presentation->viewmodels;
-            const std::optional<std::uint32_t> socket = which.weapon < assets->heldSockets.size() ? assets->heldSockets[which.weapon] : std::nullopt;
-            if (!socket || which.weapon >= definitions.size() || !definitions[which.weapon].held) continue;
-            t = FromSimilarity(character::WeaponToWorld(rig, nodes, body.feet, body.yaw, *socket, definitions[which.weapon].held->grip));
+            const std::optional<std::uint32_t>& node = body.kind->rig->weaponNode;
+            if (!node || which.weapon >= definitions.size() || !definitions[which.weapon].held) continue;
+            t = FromSimilarity(character::WeaponToWorld(nodes, body.feet, body.yaw, *node, definitions[which.weapon].held->grip));
         }
         if (auto transform = transforms.GetMut<T::Transform>(part)) transform.Get() = t;
         if (which.mesh != kHeld) {
@@ -3257,6 +3247,7 @@ public:
         A::LoadContext context(entry.id, entry.path, bytes.size());
         auto model = loader.Load(bytes, *settings, context);
         if (!model) throw std::runtime_error(path + ": " + Base::Describe(model.error()));
+        if (const auto scaled = character::ScaleRefusal(*model)) throw std::runtime_error(path + ": " + *scaled);
         auto shared = std::make_shared<const GYO::Engine::Model::ModelData>(std::move(*model));
         models_.emplace(id, shared);
         return shared;
@@ -3269,13 +3260,60 @@ private:
     std::map<std::string, std::shared_ptr<const GYO::Engine::Model::ModelData>> models_;
 };
 
-// How far two exports' rest scales of one node may differ (relative): what an exporter's rounding leaves (0.999999).
-constexpr float kRestScaleTolerance = 1e-4F;
 // The gyo.anim_events version read: the events of each clip of a clip file.
 constexpr std::int64_t kAnimEventsVersion = 2;
 // The viewmodel.animset.json version read: the clips by event, each row optional, a clip or several; each event's
 // playing time optional.
 constexpr std::int64_t kAnimSetVersion = 2;
+// The first-person definition's version read: placed by the models themselves.
+constexpr std::int64_t kViewmodelVersion = 2;
+
+Math::Vec3 PlaceOf(const Math::Matrix4& node) { return {node.values[12], node.values[13], node.values[14]}; }
+
+// The Idle's first clip (null: no Idle).
+const ViewmodelClip* IdleOf(const ViewmodelDefinition& viewmodel) {
+    const std::vector<ViewmodelClip>* idle = viewmodel.ClipsOf(kViewmodelIdle);
+    return idle != nullptr ? &idle->front() : nullptr;
+}
+
+// A clip file's own nodes, posed at its clip's start.
+std::vector<GYO::Engine::Model::LocalTransform> StartOf(const ViewmodelClip& clip) {
+    const GYO::Engine::Model::ModelData& source = *clip.source;
+    std::vector<GYO::Engine::Model::LocalTransform> local(source.nodes.size());
+    GYO::Engine::Model::SampleClip(source.nodes, source.clips[clip.clip], 0.0F, GYO::Engine::Model::Wrap::Clamp, local);
+    return local;
+}
+
+// Where the weapon is held (its model's own grip node) at the Idle's start (no Idle: at rest).
+// No such node: the origin, told when a kick would turn about it.
+Math::Vec3 GripAtIdle(const ViewmodelDefinition& viewmodel) {
+    if (viewmodel.models.empty()) return {};
+    const ViewmodelModel& weapon = viewmodel.models.front();
+    const auto grip = weapon.model->FindNode(sim::kGripNode);
+    if (!grip) {
+        if (viewmodel.recoilKickRadians != 0.0F) {
+            Base::Log(Base::LogLevel::Warning, GYO_GAME_ID, weapon.asset + " has no node '" + std::string(sim::kGripNode) + "': its kick turns it about the eye");
+        }
+        return {};
+    }
+    const ViewmodelClip* const idle = IdleOf(viewmodel);
+    if (idle == nullptr) return PlaceOf(character::RestNodes(*weapon.model)[*grip]);
+    std::vector<Math::Matrix4> nodes;
+    PoseViewmodelModel(*weapon.model, idle->bindings.front(), StartOf(*idle), nodes);
+    return PlaceOf(nodes[*grip]);
+}
+
+// What puts a third-person weapon's grip node where its origin would be. No such node: nothing, told.
+Math::Matrix4 FromGripNode(const GYO::Engine::Model::ModelData& weapon, const std::string& asset) {
+    const auto grip = weapon.FindNode(sim::kGripNode);
+    if (!grip) {
+        Base::Log(Base::LogLevel::Warning, GYO_GAME_ID, asset + " has no node '" + std::string(sim::kGripNode) + "': it is held at its origin");
+        return Math::MakeScale({1.0F, 1.0F, 1.0F});
+    }
+    const std::optional<Math::Matrix4> from = Math::Inverse(character::RestNodes(weapon)[*grip]);
+    if (!from) throw std::runtime_error(asset + ": the node '" + std::string(sim::kGripNode) + "' has no size");
+    return *from;
+}
 
 // A weapon's first-person definition (its catalog id) and its third-person model, read from its third-person definition
 // (its catalog id; none: nothing in the hand).
@@ -3284,6 +3322,7 @@ ViewmodelDefinition LoadViewmodel(ContentFiles& files, const std::string& weapon
     ViewmodelDefinition viewmodel;
     const auto definitionDocument = data::ParseDocument(files.TextOf(weaponId));
     const auto definition = data::AsObject(definitionDocument.Root(), weaponId);
+    if (data::Integer(data::Member(definition, "version"), "version") != kViewmodelVersion) throw std::runtime_error(weaponId + ": unsupported version");
     // The models the clips drive: their nodes and skins, to pose.
     for (const char* member : {"model_asset_id", "arms_model_asset_id"}) {
         if (!data::HasMember(definition, member)) continue;
@@ -3336,43 +3375,25 @@ ViewmodelDefinition LoadViewmodel(ContentFiles& files, const std::string& weapon
     if (auto idle = viewmodel.clips.find(kViewmodelIdle); idle != viewmodel.clips.end()) {
         for (ViewmodelClip& clip : idle->second) clip.wrap = GYO::Engine::Model::Wrap::Loop;
     }
-    // Where it sits: the anchor node of the idle pose's start (in the Idle clip file's own nodes; no Idle: the first
-    // model's node at rest) at the offset, turned (master's ComposeEulerXYZ: X, then Y, then Z). Without a model
-    // nothing is drawn and nothing is anchored.
-    if (!viewmodel.models.empty()) {
-        const std::string anchorName = data::String(data::Member(definition, "anchor_node"), "anchor_node");
-        const ViewmodelClip* idleClip = viewmodel.ClipsOf(kViewmodelIdle) != nullptr ? &viewmodel.ClipsOf(kViewmodelIdle)->front() : nullptr;
-        const GYO::Engine::Model::ModelData& posed = idleClip != nullptr ? *idleClip->source : *viewmodel.models.front().model;
-        const std::string& posedAsset = idleClip != nullptr ? idleClip->asset : viewmodel.models.front().asset;
-        const auto anchor = posed.FindNode(anchorName);
-        if (!anchor) throw std::runtime_error(posedAsset + ": no node '" + anchorName + "'");
-        std::vector<GYO::Engine::Model::LocalTransform> local(posed.nodes.size());
-        if (idleClip != nullptr) {
-            // It places the weapon: the weapon's node of that name must be the one the clip drives.
-            const auto& toWeapon = idleClip->bindings.front();
-            if (std::none_of(toWeapon.begin(), toWeapon.end(), [&](const GYO::Engine::Model::JointBinding& b) { return b.source == *anchor; })) {
-                throw std::runtime_error(viewmodel.models.front().asset + ": no node '" + anchorName + "' bound to the Idle clip");
-            }
-            GYO::Engine::Model::SampleClip(posed.nodes, posed.clips[idleClip->clip], 0.0F, GYO::Engine::Model::Wrap::Clamp, local);
-        } else {
-            GYO::Engine::Model::RestPose(posed.nodes, local);
-        }
-        std::vector<Math::Matrix4> nodes(local.size());
-        GYO::Engine::Model::ComputeModelSpace(posed.nodes, local, nodes);
-        viewmodel.anchor = {nodes[*anchor].values[12], nodes[*anchor].values[13], nodes[*anchor].values[14]};
-    }
-    viewmodel.offset = VectorOf(data::Member(definition, "offset_meters"), "offset_meters");
-    const Math::Vec3 degrees = VectorOf(data::Member(definition, "rotation_degrees"), "rotation_degrees");
+    // The turn the definition writes (master's ComposeEulerXYZ: X, then Y, then Z).
     const float k = Math::Pi / 180.0F;
+    const auto written = [&](const char* member) {
+        return data::HasMember(definition, member) ? VectorOf(data::Member(definition, member), member) : Math::Vec3{};
+    };
+    const Math::Vec3 degrees = written("rotation_degrees");
     viewmodel.rotation = Math::Multiply(Math::MakeQuaternionFromAxisAngle({0, 0, 1}, degrees.z * k),
                                         Math::Multiply(Math::MakeQuaternionFromAxisAngle({0, 1, 0}, degrees.y * k),
                                                        Math::MakeQuaternionFromAxisAngle({1, 0, 0}, degrees.x * k)));
-    viewmodel.verticalFov = static_cast<float>(data::Number(data::Member(definition, "vertical_fov_degrees"), "vertical_fov_degrees")) * k;
-    viewmodel.nearClip = static_cast<float>(data::Number(data::Member(definition, "near_clip"), "near_clip"));
-    viewmodel.farClip = static_cast<float>(data::Number(data::Member(definition, "far_clip"), "far_clip"));
+    const Math::Vec3 moved = written("offset_meters");
     const auto recoil = data::AsObject(data::Member(definition, "recoil"), "recoil");
     viewmodel.recoilKickRadians = static_cast<float>(data::Number(data::Member(recoil, "kick_degrees"), "recoil kick_degrees")) * k;
     viewmodel.recoilRecoveryPerSecond = static_cast<float>(data::Number(data::Member(recoil, "recovery_per_second"), "recoil recovery_per_second"));
+    // The models' origin is the eye: the definition only moves the whole. What a kick turns about stays where it is.
+    viewmodel.anchor = GripAtIdle(viewmodel);
+    viewmodel.offset = moved + Math::Rotate(viewmodel.rotation, viewmodel.anchor);
+    viewmodel.verticalFov = static_cast<float>(data::Number(data::Member(definition, "vertical_fov_degrees"), "vertical_fov_degrees")) * k;
+    viewmodel.nearClip = static_cast<float>(data::Number(data::Member(definition, "near_clip"), "near_clip"));
+    viewmodel.farClip = static_cast<float>(data::Number(data::Member(definition, "far_clip"), "far_clip"));
     // The reload's sound, on its clip's magazine_in event (gyo.anim_events version 2: the events of each clip of a clip
     // file). No Reload row, no events file, no such event on the clip or no sounds file: no reload sound (the reload
     // itself is the rules').
@@ -3432,7 +3453,8 @@ ViewmodelDefinition LoadViewmodel(ContentFiles& files, const std::string& weapon
         std::string error;
         const auto held = sim::ParseHeldWeapon(files.TextOf(*heldId), error);
         if (!held) throw std::runtime_error(*heldId + ": " + error);
-        viewmodel.held = ViewmodelDefinition::Held{held->model, held->grip.socket, character::GripMatrix(held->grip)};
+        viewmodel.held = ViewmodelDefinition::Held{
+            held->model, Math::Multiply(character::GripMatrix(held->grip), FromGripNode(*files.Model(held->model), held->model))};
     }
     return viewmodel;
 }
@@ -3518,16 +3540,6 @@ std::optional<std::vector<GYO::Engine::Model::JointBinding>> BindViewmodelNodes(
                                                  : sourceOf[parent] != kUnbound && sourceOf[parent] == source[b.source].parent;
         if (!same) {
             error = "node '" + target.nodes[b.target].name + "' is under another parent than in the clip's nodes";
-            return std::nullopt;
-        }
-        // The clip's local values are copied as they are, so they must mean the same in the model: a rest scale that
-        // differs (one file exported with its root scaled by 100, the other not) makes the model 100 times off.
-        const Math::Vec3& from = source[b.source].rest.scale;
-        const Math::Vec3& to = target.nodes[b.target].rest.scale;
-        const auto close = [](const float x, const float y) { return std::abs(x - y) <= kRestScaleTolerance * std::max(std::abs(x), std::abs(y)); };
-        if (!close(from.x, to.x) || !close(from.y, to.y) || !close(from.z, to.z)) {
-            error = "node '" + target.nodes[b.target].name + "' has another rest scale than in the clip's nodes (" + std::to_string(to.x) +
-                    " against " + std::to_string(from.x) + ")";
             return std::nullopt;
         }
     }

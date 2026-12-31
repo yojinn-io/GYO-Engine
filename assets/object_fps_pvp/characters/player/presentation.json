@@ -1,5 +1,5 @@
 {
-  "version": 2,
+  "version": 3,
   "character_asset_id": "object_fps_pvp.player.character",
   "reference_speed": 3.0,
   "locomotion": {
@@ -17,8 +17,5 @@
   "aim": {
     "up_pitch_radians": 1.4849,
     "down_pitch_radians": 1.5236
-  },
-  "sockets": {
-    "hand_r": "hand_r"
   }
 }
