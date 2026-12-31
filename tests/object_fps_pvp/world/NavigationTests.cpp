@@ -209,11 +209,16 @@ Standings Standing(K::World& world, const PW::SceneContent& scene) {
     for (const PW::SceneObject& object : scene.objects) {
         if (object.kind == PW::kPortalRoomsKind) rooms.insert(PW::SceneEntity(object.id));
     }
+    // What a point brings out stands for the point.
+    std::map<K::EntityId, K::EntityId> pointOf;
+    for (const K::EntityId id : world.Entities()) {
+        if (const auto* slot = world.Get<PW::MonsterSlot>(id); slot != nullptr && slot->monster != 0) pointOf[slot->monster] = id;
+    }
     for (const K::EntityId id : world.Entities()) {
         const auto* collider = world.Get<P::Collider>(id);
         const auto* at = world.Get<GYO::Engine::Transform::Transform>(id);
         if (id == PW::kArenaEntity || rooms.contains(id) || collider == nullptr || at == nullptr || world.Get<PW::Sensor>(id) != nullptr) continue;
-        for (const Math::Aabb& box : BoxesAround(*collider, *at)) boxes.emplace_back(id, box);
+        for (const Math::Aabb& box : BoxesAround(*collider, *at)) boxes.emplace_back(pointOf.contains(id) ? pointOf[id] : id, box);
     }
     return boxes;
 }
@@ -357,15 +362,6 @@ TEST_CASE("world: navigation: the bake's settings say the arena's floor and ever
             const Math::Aabb& box = settings.solids[solid];
             CHECK_MESSAGE((isFloor(box) || used[solid]), "[mp-nav-solids-used] nothing of the scene is in solid " << solid << " of " << settings.file << ": " << again);
         }
-        // What the game gathers is that, neither more nor less, and the file is what it writes.
-        for (const PW::NavSolid& one : PW::NavSolidsOf(*arena, ContentAsShipped()->scenes.at(IndexOf(arena->id)))) {
-            if (!one.object) continue;
-            for (const Math::Aabb& box : BoxesAround(one.solid)) {
-                const auto there = std::erase_if(poses[PW::SceneEntity(*one.object)], [&](const Math::Aabb& stood) { return Alike(stood, box); });
-                CHECK_MESSAGE(there > 0U, "[nr-gather] scene object " << *one.object << " is not there");
-            }
-        }
-        for (const auto& [id, left] : poses) CHECK_MESSAGE(left.empty(), "[nr-gather] scene object " << id - PW::kSceneEntityBase << " is left out");
         const auto answer = PW::AskNavSettings(PVP_SHIPPED_ROOT, PW::SceneKinds(), ArenaFile(IndexOf(arena->id)));
         REQUIRE(answer.has_value());
         CHECK_MESSAGE(answer->settings == FileText(PVP_MAPS_SOURCE "/" + settings.file), "[nr-shipped] " << settings.file << ": " << again);
@@ -373,6 +369,31 @@ TEST_CASE("world: navigation: the bake's settings say the arena's floor and ever
     for (const PW::ContentProblem& one : PW::CheckGameContent(PVP_SHIPPED_ROOT, PW::SceneKinds(), {}).warnings) {
         CHECK_MESSAGE(one.what.member != "nav", "[nr-shipped] " << one.error);
     }
+}
+
+TEST_CASE("world: navigation: what the game gathers of a scene is what stops a body in its World, neither more nor less") {
+    std::set<std::string> kinds;
+    for (std::size_t arena = 0; arena < ContentAsShipped()->arenas.size(); ++arena) {
+        if (!ContentAsShipped()->arenas[arena].scene) continue;
+        CAPTURE(ContentAsShipped()->arenas[arena].id);
+        const PW::SceneContent& scene = ContentAsShipped()->scenes.at(arena);
+        PlayedMatch match(ContentAsShipped(), 0, arena);
+        std::map<K::EntityId, std::vector<Math::Aabb>> left;
+        for (const Standings& way : BothWays(match, scene)) {
+            for (const auto& standing : way) left[standing.first].push_back(standing.second);
+        }
+        for (const PW::NavSolid& one : PW::NavSolidsOf(ContentAsShipped()->arenas[arena], scene)) {
+            if (!one.object) continue;
+            for (const Math::Aabb& box : BoxesAround(one.solid)) {
+                const auto there = std::erase_if(left[PW::SceneEntity(*one.object)], [&](const Math::Aabb& stood) { return Alike(stood, box); });
+                CHECK_MESSAGE(there > 0U, "[nr-gather] scene object " << *one.object << " is not there");
+            }
+            kinds.insert(std::ranges::find(scene.objects, *one.object, &PW::SceneObject::id)->kind);
+        }
+        for (const auto& [id, boxes] : left) CHECK_MESSAGE(boxes.empty(), "[nr-gather] scene object " << id - PW::kSceneEntityBase << " is left out");
+    }
+    // The boss's is on an entity of its own; a portal's is of more than one box.
+    CHECK_MESSAGE((kinds.contains(PW::kMonstersKind) && kinds.contains(PW::kPortalShellsKind)), "[nr-gather] they ship");
 }
 
 // The map tool's test reads the same example: what it takes of these settings holds these boxes.

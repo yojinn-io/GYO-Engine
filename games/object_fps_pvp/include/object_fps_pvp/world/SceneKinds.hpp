@@ -56,7 +56,8 @@ struct SceneData final {
     std::optional<bool> startsOn{};
     // What the kind's link reads again (empty: it has none, or needs nothing of this object). Only the kind knows its type.
     std::any read{};
-    // What it stops bodies with (none: they pass). It follows from what the digest has already.
+    // What it stops bodies with (none: they pass). Of what the digest has, but for a monster that never moves: its box is in
+    // its character's file.
     std::optional<SceneSolid> solid{};
 };
 
