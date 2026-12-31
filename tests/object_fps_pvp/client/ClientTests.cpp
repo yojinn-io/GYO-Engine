@@ -3666,11 +3666,12 @@ TEST_CASE("client: a gun held by its own grip node: in the hand, before the eye,
     const auto write = [&copy](const std::string& path, const std::string& text) {
         std::ofstream(copy.path / "weapons" / path, std::ios::binary | std::ios::trunc) << text;
     };
-    const auto first = [&](const std::string& version, const std::string& moved) {
+    const auto first = [&](const std::string& version, const std::string& moved, const std::string& model = "object_fps_pvp.model.nailer_v2",
+                           const std::string& kick = "4.0") {
         write("nailer_v2/viewmodel/nailer_v2_viewmodel.json",
-              R"({"version": )" + version + R"(, "model_asset_id": "object_fps_pvp.model.nailer_v2", "arms_model_asset_id": "object_fps_pvp.model.player.arms",)"
+              R"({"version": )" + version + R"(, "model_asset_id": ")" + model + R"(", "arms_model_asset_id": "object_fps_pvp.model.player.arms",)"
               R"( "animation_set_asset_id": "object_fps_pvp.animset.nailer_v2.viewmodel", "vertical_fov_degrees": 55.0, "near_clip": 0.01, "far_clip": 5.0,)"
-              R"( "recoil": {"kick_degrees": 4.0, "recovery_per_second": 18.0})" + moved + "}");
+              R"( "recoil": {"kick_degrees": )" + kick + R"(, "recovery_per_second": 18.0})" + moved + "}");
     };
     const auto load = [&copy] {
         std::string error;
@@ -3756,21 +3757,32 @@ TEST_CASE("client: a gun held by its own grip node: in the hand, before the eye,
         CHECK_MESSAGE(Math::Length(PC::ViewmodelPlacement(drawn.viewmodels[0]).translation) < 1e-6F, "[rs-kick-idle] still before the eye as it was made");
     }
 
-    // An adjustment: in the hand's space, before the grip is taken off; and the whole before the eye.
+    // An adjustment: in the hand's space, before the grip is taken off; and the whole before the eye. Turned about no axis
+    // alone: each of the four numbers is its own.
     write("nailer_v2/world/character.json", R"({"version": 2, "model_asset_id": "object_fps_pvp.model.weapon.nailer_v2.world",)"
-                                            R"( "grip": {"translation": [0.1, 0.2, 0.3], "rotation_xyzw": [0, 0, 0.70710678, 0.70710678]}})");
+                                            R"( "grip": {"translation": [0.1, 0.2, 0.3], "rotation_xyzw": [0.1, 0.3, 0.5, 0.80622577]}})");
     first("2", R"(, "offset_meters": [0.01, 0.02, 0.03], "rotation_degrees": [0, 90, 0])");
     // A model without the node: held at its origin.
     write("patchwood_ak/world/character.json", R"({"version": 2, "model_asset_id": "object_fps_pvp.model.character.player_v20"})");
     const LogNotes notes("object_fps_pvp.model.character.");
     const auto moved = load();
     CHECK_MESSAGE(notes.Lines() == std::vector<std::string>{"player_v20 has no node 'grip': it is held at its origin"}, "[rs-grip-none] told");
-    const Math::Matrix4 adjusted = Math::ComposeTRS({0.1F, 0.2F, 0.3F}, Math::Quaternion{0, 0, 0.70710678F, 0.70710678F}, {1, 1, 1});
+    const Math::Matrix4 adjusted = Math::ComposeTRS({0.1F, 0.2F, 0.3F}, Math::Quaternion{0.1F, 0.3F, 0.5F, 0.80622577F}, {1, 1, 1});
     CHECK_MESSAGE(apart(Math::Multiply(moved.viewmodels[0].held->grip, grip), adjusted) < 1e-5F, "[rs-grip-moved]");
     const T::Transform turned = PC::ViewmodelPlacement(moved.viewmodels[0]);
     CHECK_MESSAGE(Math::Length(turned.translation - Math::Vec3{0.01F, 0.02F, 0.03F}) < 1e-6F, "[rs-eye-moved]");
     CHECK_MESSAGE(Math::Length(Math::Rotate(turned.rotation, Math::Vec3{0, 0, 1}) - Math::Vec3{1, 0, 0}) < 1e-5F, "[rs-eye-moved] turned about the eye");
     CHECK_MESSAGE(apart(moved.viewmodels[1].held->grip, Math::MakeScale({1, 1, 1})) == 0.0F, "[rs-grip-none]");
+    // Nor before the eye: told when it kicks, for then it turns about the origin.
+    using Lines = std::vector<std::string>;
+    for (const auto& [kick, told] : {std::pair{"4.0", Lines{"arms has no node 'grip': its kick turns it about the eye"}}, std::pair{"0.0", Lines{}}}) {
+        CAPTURE(kick);
+        first("2", "", "object_fps_pvp.model.player.arms", kick);
+        const LogNotes eye("object_fps_pvp.model.player.");
+        const auto without = load();
+        CHECK_MESSAGE(eye.Lines() == told, "[rs-eye-none] told");
+        CHECK_MESSAGE(Math::Length(without.viewmodels[0].anchor) == 0.0F, "[rs-eye-none] about the origin");
+    }
 
     // The version before, and one nobody made.
     for (const char* version : {"1", "3"}) {
