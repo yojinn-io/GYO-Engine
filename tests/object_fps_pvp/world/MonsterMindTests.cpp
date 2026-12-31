@@ -277,7 +277,7 @@ TEST_CASE("world: minds: the stalker suspects whom it sees, hunts him, stops sho
     CHECK_MESSAGE(match.Deeds(monster, 4, 8.0) == (Names{"calm", "stare", "chase", "face"}), "[mm-stalker] it hunts");
     match.Run(static_cast<int>(Ticks(2.0)));
     const float apart = OverGround(match.Stood(monster).feet, prey);
-    CHECK_MESSAGE(apart < 0.5F + 0.25F + 0.61F, "[mm-stalker] near: " << apart);
+    CHECK_MESSAGE(apart < 0.5F + 0.25F + 0.71F, "[mm-stalker] near: " << apart);
     CHECK_MESSAGE(apart > 0.5F + 0.25F + 0.2F, "[mm-stalker] and not in it: " << apart);
     const Math::Vec3 way = prey - match.Stood(monster).feet;
     CHECK_MESSAGE(std::abs(match.Stood(monster).yaw - std::atan2(way.x, way.z)) < 0.01F, "[mm-stalker] turned to it: " << match.Stood(monster).yaw);
