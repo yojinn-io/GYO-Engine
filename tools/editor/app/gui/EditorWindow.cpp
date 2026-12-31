@@ -11,6 +11,7 @@
 #include "engine/audio/WavLoader.hpp"
 #include "engine/base/Assert.hpp"
 #include "engine/base/Error.hpp"
+#include "engine/base/Log.hpp"
 #include "engine/orchestration/Orchestration.hpp"
 #include "engine/time/MonotonicClock.hpp"
 #include "plugins/imgui_tool_window/DialogWidgets.hpp"
@@ -146,7 +147,31 @@ void EditorWindow::Remember() {
 }
 
 void EditorWindow::Closed() {
-    if (map_) map_->GiveUp();
+    if (map_ && !leavesBackup_) map_->GiveUp();
+}
+
+void EditorWindow::ShutDown() {
+    save_.reset(); // its answer would come to what is written here
+    wantsSave_ = false;
+    // There is no window to say it on any more.
+    const auto isDone = [](const Result<void>& done) {
+        if (!done) Base::Log(Base::LogLevel::Error, "editor", "not kept: " + Base::Describe(done.error()));
+        return done.has_value();
+    };
+    const auto keep = [&](Savable& part) { return isDone(KeepDrafts(part, WorkspaceOf(*GameOfOpen()))); };
+    if (map_) {
+        map_->LookAway(); // what is typed so far is kept as well
+        Savable& part = map_->SaveBegins();
+        // Another's draft may be there, or the content's folder be read only: the backup is in neither's way.
+        if (map_->Document().WhereKept() == KeptIn::Nowhere && !keep(part)) {
+            leavesBackup_ = true; // the one of before as well, should this one not be written
+            static_cast<void>(isDone(map_->BackUpNow()));
+        }
+    }
+    if (data_) {
+        Savable& part = data_->SaveBegins();
+        if (!data_->Document().Unkept().empty()) static_cast<void>(keep(part));
+    }
 }
 
 void EditorWindow::CloseMap() {
@@ -164,7 +189,7 @@ void EditorWindow::CloseMap() {
     std::ranges::move(std::exchange(plays_, {}), std::back_inserter(otherPlays_));
 }
 
-Workspace EditorWindow::WorkspaceOf(const Project& project) const { return {paths_.userFolder, project.description.product, project.folder}; }
+Workspace EditorWindow::WorkspaceOf(const Project& project) const { return {paths_.userFolder, project.description.product, project.folder, project.content}; }
 
 void EditorWindow::ReadData() {
     const std::string place = data_ ? data_->Place() : std::string();
@@ -967,11 +992,17 @@ void EditorWindow::DrawSideButtons(const gui::Speech& speech) {
 namespace {
 
 K::SystemResult DrawWindow(K::ResMut<EditorState> state, K::ResMut<level::gui::Picture> picture, K::MessageReader<W::FileDialogResult> answers,
+                           K::MessageReader<W::WindowCloseRequested> closes,
                            K::MessageWriter<W::ShowFileDialog> dialogs, K::ResMut<TW::DialogTags> tags, K::ResMut<TW::CloseGuard> guard) {
     EditorWindow& window = *state.Get().window;
     for (const W::FileDialogResult* answer : answers.Read()) window.Answer(*answer);
     EditorWindow::Frame frame{dialogs, tags.Get(), picture.Get(), guard.Get()};
     window.Draw(frame);
+    // Windows gives a program whose console was closed a few seconds: no time for a question.
+    if (std::ranges::any_of(closes.Read(), [](const auto* close) { return close->source == W::CloseSource::Shutdown; })) {
+        window.ShutDown();
+        guard.Get().SetUnsaved(false);
+    }
     return {};
 }
 

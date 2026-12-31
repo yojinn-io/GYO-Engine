@@ -2458,6 +2458,9 @@ WorldSnapshot SnapshotOf(K::World& world) {
         copy(player.body);
         copy(player.combat);
         player.held = HeldViewOf(world, id);
+        // A living player's hand is never on an empty slot for long (world::SwitchWeapons): the weapon is on its way here.
+        const PW::ActiveItem* active = world.Get<PW::ActiveItem>(id);
+        player.heldComing = !player.held && active != nullptr && active->slot != 0 && player.combat && player.combat->life == sim::LifeState::Alive;
         copy(player.hits);
         copy(player.shot);
         copy(player.pickup);
@@ -2615,7 +2618,7 @@ void ApplySnapshot(ClientExchange& exchange, K::World& world) {
         // The name does not change in a match: every player's as it is (none until the Match's NamePlayers gave it).
         putOptional(player.id, player.name);
         if (player.owner.userId == localUser) {
-            putOptional(player.id, player.held);
+            if (!player.heldComing) putOptional(player.id, player.held);
             putOptional(player.id, player.body);
             putOptional(player.id, player.combat);
             putOptional(player.id, player.hits);
@@ -2629,7 +2632,8 @@ void ApplySnapshot(ClientExchange& exchange, K::World& world) {
         RemoteHistory<RemoteSample>& history = remote.players[player.id];
         history.goneAt.reset();
         if (confirmed && (history.samples.empty() || history.samples.back().tick < *confirmed)) {
-            history.samples.push_back(RemoteSample{*confirmed, player.held, player.body, player.combat, player.hits, player.shot, player.pickup, player.use});
+            const std::optional<HeldView>& held = player.heldComing && !history.samples.empty() ? history.samples.back().held : player.held;
+            history.samples.push_back(RemoteSample{*confirmed, held, player.body, player.combat, player.hits, player.shot, player.pickup, player.use});
         }
     }
     for (const K::EntityId gone : mirror.players) {
