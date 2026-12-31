@@ -1,3 +1,5 @@
+// SmoothBetween is ported from Godot (core/math/math_funcs.h, cubic_interpolate_in_time; 94fc09c62), modified. MIT
+// License: licenses/Godot-LICENSE.txt.
 #include "engine/timeline/Sample.hpp"
 
 #include <cstddef>

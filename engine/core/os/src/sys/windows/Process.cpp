@@ -129,6 +129,7 @@ bool IsBatchFile(const std::string_view program) {
 // that is empty or holds white space is quoted; a run of backslashes is doubled where a quote follows it (one inside
 // the argument, which is escaped too, or the closing one). Rust's std (sys/args/windows.rs, append_arg) and libuv's
 // quote_cmd_arg do the same; SDL3's join_arguments doubles only the last backslash of such a run.
+// Taken as ported from Rust's std (append_arg, 1.80.0), modified. MIT License: licenses/Rust-LICENSE-MIT.txt.
 std::string CommandLine(const std::span<const std::string> command) {
     std::string line;
     for (const std::string& argument : command) {

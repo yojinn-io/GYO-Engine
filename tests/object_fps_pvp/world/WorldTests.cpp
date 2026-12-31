@@ -673,6 +673,19 @@ TEST_CASE("world: the Match says its team rule and rules digest; a Client of the
         const PW::ContentMismatch& mismatch = *session.Client(0).Resource<PW::ContentMismatch>();
         CHECK_MESSAGE(mismatch.kind == PW::MismatchKind::Character, "[pvp-character-mismatch] " << mismatch.reason);
         CHECK_MESSAGE(mismatch.reason.find("character digest") != std::string::npos, "[pvp-character-reason] " << mismatch.reason);
+        CHECK_MESSAGE(mismatch.reason.ends_with("this end has no private animations"), "[pvp-private-reason] " << mismatch.reason);
+    }
+    // A Client that carries private animations: not a reason by itself, and named when the characters differ.
+    for (const bool differs : {false, true}) {
+        CAPTURE(differs);
+        auto other = std::make_shared<PW::GameContent>(*ShippedContent());
+        other->privateAssets = object_fps_pvp::character::PrivateAssets{"3f9a1c27"};
+        if (differs) other->characterDigest ^= 1;
+        Session session(1, 4, 0, other);
+        session.Frames(90);
+        const PW::ContentMismatch& mismatch = *session.Client(0).Resource<PW::ContentMismatch>();
+        CHECK_MESSAGE((mismatch.kind == PW::MismatchKind::None) == !differs, "[pvp-private-alone] " << mismatch.reason);
+        CHECK_MESSAGE(mismatch.reason.ends_with("this end has private animations 3f9a1c27") == differs, "[pvp-private-reason] " << mismatch.reason);
     }
     {
         // A Client whose character walks faster than the Match's: the character's digest, not the rules' (movement-split
