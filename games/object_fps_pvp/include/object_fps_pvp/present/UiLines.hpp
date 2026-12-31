@@ -55,6 +55,7 @@ enum class UiLine : std::uint8_t {
     Extract,         // prompt.extract
     ItemCount,       // item.count: {name}, {count}
     ItemRounds,      // item.rounds: {name}, {rounds}
+    ItemCounted,     // item.counted: {count}, {counter}
     ItemLeft,        // item.left: {count} (what of a stack stayed where it was)
     ItemMissed,      // item.missed (a drag released on no slot)
     ItemDrop,        // item.drop: what X does with the item selected (to the ground)
@@ -333,5 +334,9 @@ struct Filled final {
 // The name an item of the table reads as (its name's text); an id not in the table, the id itself (a save's item the
 // game no longer has).
 [[nodiscard]] std::string ItemName(const std::vector<sim::ItemDefinition>& items, std::string_view id);
+
+// So many of an item, in the word it is counted in (item.counted: 3 冊). The number alone for an id not in the table, or
+// where the file does not write that line.
+[[nodiscard]] std::string ItemCounted(const UiLines& lines, const std::vector<sim::ItemDefinition>& items, std::string_view id, std::uint64_t count);
 
 } // namespace object_fps_pvp::present

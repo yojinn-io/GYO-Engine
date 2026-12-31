@@ -508,6 +508,7 @@
       "fields": [
         {"name": "id", "type": "id", "label": {"ja": "ID", "en": "Id"}, "max_bytes": 64},
         {"name": "name", "type": "line", "label": {"ja": "名前", "en": "Name"}, "line": "item.{id}.name", "max_bytes": 128, "line_max_bytes": 96},
+        {"name": "counter", "type": "line", "label": {"ja": "数え方", "en": "Counted in"}, "line": "item.{id}.counter", "max_bytes": 32, "line_max_bytes": 96},
         {"name": "description", "type": "line", "label": {"ja": "説明", "en": "Description"}, "optional": true, "line": "item.{id}.description", "max_bytes": 1024, "line_max_bytes": 96},
         {"name": "slots", "type": "list", "label": {"ja": "入る場所", "en": "Slots it goes in"}, "min": 1, "of": {"type": "text", "label": {"ja": "場所の種類", "en": "Kind of slot"}, "min_bytes": 1, "max_bytes": 32, "initial": "pocket"}},
         {"name": "weapon", "type": "reference", "label": {"ja": "武器", "en": "Weapon"}, "optional": true, "list": "weapons", "written": "file"},

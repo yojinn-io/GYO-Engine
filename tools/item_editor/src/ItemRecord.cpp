@@ -11,8 +11,9 @@ namespace {
 namespace Base = GYO::Engine::Base;
 namespace Json = GYO::Engine::Json;
 
-constexpr std::array<FieldInfo, 9> kFields{{
+constexpr std::array<FieldInfo, 10> kFields{{
     {Field::Name, "name", "the name the player reads", false},
+    {Field::Counter, "counter", "the word a number of them is said with", true},
     {Field::Description, "description", "a few words on it", true},
     {Field::Slots, "slots", "the kinds of slot it goes in", false},
     {Field::Weapon, "weapon", "the weapon file it is", true},
@@ -133,6 +134,8 @@ Result<void> Apply(ItemFields& fields, const Field field, const Json::Value valu
         fields.name = std::move(text).value();
         return {};
     }
+    case Field::Counter:
+        return SetOptional(fields.counter, value, [&](const Json::Value v) { return StringOf(v, name); });
     case Field::Description:
         return SetOptional(fields.description, value, [&](const Json::Value v) { return StringOf(v, name); });
     case Field::Slots: {
@@ -238,6 +241,7 @@ Result<void> CheckField(const ItemFields& fields, const Field field) {
         }
         return {};
     case Field::Name:
+    case Field::Counter:
     case Field::Description:
     case Field::Slots:
     case Field::Stack:
@@ -278,6 +282,7 @@ Result<void> MoveElement(ItemFields& fields, const Field field, const std::size_
 void WriteField(Json::Writer& writer, const ItemFields& fields, const Field field) {
     switch (field) {
     case Field::Name: writer.String(fields.name); return;
+    case Field::Counter: WriteOptionalString(writer, fields.counter); return;
     case Field::Description: WriteOptionalString(writer, fields.description); return;
     case Field::Slots:
         writer.BeginArray();
@@ -322,6 +327,7 @@ void WriteField(Json::Writer& writer, const ItemFields& fields, const Field fiel
 
 bool HasField(const ItemFields& fields, const Field field) noexcept {
     switch (field) {
+    case Field::Counter: return fields.counter.has_value();
     case Field::Description: return fields.description.has_value();
     case Field::Weapon: return fields.weapon.has_value();
     case Field::Stack: return fields.stack.has_value();

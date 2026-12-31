@@ -1,4 +1,5 @@
-{ "version": 5, "id": "pack_basic", "name": { "line": "item.pack_basic.name", "text": "バックパック" },
+{ "version": 6, "id": "pack_basic", "name": { "line": "item.pack_basic.name", "text": "バックパック" },
+  "counter": { "line": "item.pack_basic.counter", "text": "個" },
   "slots": ["backpack", "pocket"],
   "container": [
     { "name": "pack_1", "kind": "pack" },

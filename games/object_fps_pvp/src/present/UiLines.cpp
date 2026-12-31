@@ -46,6 +46,7 @@ constexpr std::array<LineKind, kUiLines> kKinds{{
     {UiLine::Extract, "prompt.extract"},
     {UiLine::ItemCount, "item.count", {"name", "count"}},
     {UiLine::ItemRounds, "item.rounds", {"name", "rounds"}},
+    {UiLine::ItemCounted, "item.counted", {"count", "counter"}},
     {UiLine::ItemLeft, "item.left", {"count"}},
     {UiLine::ItemMissed, "item.missed"},
     {UiLine::ItemDrop, "item.drop"},
@@ -417,8 +418,15 @@ std::string ItemLabel(const UiLines& lines, const std::string_view name, const s
 }
 
 std::string ItemName(const std::vector<sim::ItemDefinition>& items, const std::string_view id) {
-    const auto found = std::find_if(items.begin(), items.end(), [&](const sim::ItemDefinition& item) { return item.id == id; });
+    const auto found = std::ranges::find(items, id, &sim::ItemDefinition::id);
     return found != items.end() ? found->name.text : std::string(id);
+}
+
+std::string ItemCounted(const UiLines& lines, const std::vector<sim::ItemDefinition>& items, const std::string_view id, const std::uint64_t count) {
+    const std::string number = std::to_string(count);
+    const auto found = std::ranges::find(items, id, &sim::ItemDefinition::id);
+    if (found == items.end()) return number;
+    return Say(lines, UiLine::ItemCounted, {{"count", number}, {"counter", found->counter.text}}).value_or(number);
 }
 
 } // namespace object_fps_pvp::present
