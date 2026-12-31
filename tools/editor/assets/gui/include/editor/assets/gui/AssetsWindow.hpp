@@ -86,11 +86,9 @@ public:
     [[nodiscard]] bool CanRedo() const { return !replacing_ && !importing_ && (place_ ? soundings_.CanRedo(place_->files.from) : assets_.CanRedo()); }
 
     // What sounds at the clips is saved with everything else.
-    [[nodiscard]] Savable& SaveBegins() {
-        LetGo();
-        return soundings_;
-    }
     [[nodiscard]] Savable& Part() { return soundings_; }
+    // The game is not read again meanwhile.
+    [[nodiscard]] bool IsBusy() const { return timeline_.IsHeld(); }
     void Saved();
     [[nodiscard]] KeptIn WhereKept() const { return soundings_.WhereKept(); }
     [[nodiscard]] std::vector<Candidate> Changed() const { return soundings_.Changed(); }
@@ -149,7 +147,8 @@ private:
     void DrawClip(const editor::gui::Speech& speech);
     // Changes the texts from: of the moment they are of.
     void Edit(SoundingTexts from, const std::function<void(SoundingEdit&)>& change);
-    void Pulled(const Timeline::Pull& pull);
+    // One that was changed by the mouse is changed in the file.
+    void Put(const Timeline::Hand& hand);
     // In the place of what sounds at that moment; empty: at a new one where the time is.
     void Attach(const std::string& sound, const std::string& event);
     void TakeOut();
@@ -168,9 +167,9 @@ private:
     void FindProblems();
     // What there is may be another by now.
     void ReadAgain();
+    // After a step back or on again.
+    void Stepped();
     void Step(Result<void> (Assets::*step)(std::span<const Candidate>));
-    // What is pulled stays where it is by now.
-    void LetGo();
     // Says why it was not done; whether it was.
     bool Done(const Result<void>& result);
 
@@ -217,11 +216,6 @@ private:
     Soundings soundings_;
     std::optional<ClipPlace> place_; // of the clip that is looked at, when sounds can be at it
     SoundingTexts texts_;            // of its set
-    struct Pulling final {
-        SoundingTexts from;
-        Moment moment;
-    };
-    std::optional<Pulling> pulling_;
     std::string soundFilter_;
 
     std::optional<Replacing> replacing_;

@@ -20,15 +20,21 @@
 namespace editor::assets::gui {
 
 struct Strip final {
-    // What is held while it is pulled past others: not which of them it is.
     [[nodiscard]] const char* Id() const { return (moment.place.empty() ? moment.event : moment.place).c_str(); }
 
     Moment moment;
     std::string name{};               // of the sound; empty: none is there
     GYO::Engine::Audio::Clip sound{}; // null: there is none, or it cannot be read
-    float gain = 1;                   // as the game plays it
+    float volume = 1;                 // of the sound's group
     std::vector<WavePart> wave{};     // of the part that was seen last
     std::pair<double, double> seen{}; // which that is, from 0 to 1
+};
+
+// One that was sent to be played.
+struct Heard final {
+    std::string event;
+    GYO::Engine::Audio::SoundHandle sound;
+    float gain = 1;
 };
 
 class Timeline final {
@@ -37,7 +43,6 @@ public:
 
     // isSame: of the same clip as before, which goes on from where it is.
     void Show(std::string name, double seconds, bool isSame);
-    // The one that is chosen stays so, wherever it is among them now.
     void Set(std::vector<Strip> strips);
     [[nodiscard]] const std::vector<Strip>& Strips() const noexcept { return strips_; }
 
@@ -51,23 +56,24 @@ public:
     // Plays the clip once around the one that is chosen, until its sound has ended, and is where it was again.
     void Try();
 
-    // The one that was clicked, for what is done to it; none after a click beside them.
-    [[nodiscard]] const Strip* Chosen() const { return chosen_ && *chosen_ < strips_.size() ? &strips_[*chosen_] : nullptr; }
-    void Choose(std::optional<std::size_t> strip) { chosen_ = strip; }
-    // While one is pulled to the side, each frame; the last has the end.
-    struct Pull final {
-        bool isBegin = false;
-        bool isEnd = false;
-        bool isMarker = false; // or the sound
-        double seconds = 0;    // from where it was
+    // The one that was clicked, for what is done to it; none after a click beside them, or when it is there no more.
+    [[nodiscard]] const Strip* Chosen() const;
+    void Choose(std::optional<Which> moment) { chosen_ = std::move(moment); }
+
+    // One that is changed by the mouse, where it is held: the document has it once it is put down, as one step.
+    struct Hand final {
+        Moment was;
+        Moment now;
+        bool isHeld = true; // in this frame
     };
-    [[nodiscard]] std::optional<Pull> TakePull() { return std::exchange(pull_, std::nullopt); }
-    // Before its end; it is not taken up again until it is pressed anew.
-    void LetGo() {
-        isPulled_ = false;
-        isHeld_ = false;
-        pull_.reset();
-    }
+    // With each frame in which it is held.
+    void Hold(const Moment& was, Moment now);
+    [[nodiscard]] bool IsHeld() const noexcept { return hand_.has_value(); }
+    // Once a frame, before they are drawn: the one that was not held in the last, whatever became of what it was held by.
+    [[nodiscard]] std::optional<Hand> PutDown();
+    // As it is while one is held; a sound is the same at each moment of that name.
+    [[nodiscard]] Moment Now(Moment moment) const;
+
     // One that has no sound was clicked for one.
     [[nodiscard]] bool TakeAsk() { return std::exchange(asks_, false); }
 
@@ -90,8 +96,9 @@ private:
     void DrawRuler(const editor::gui::Speech& speech, const Scale& scale, ImVec2 low, ImVec2 high) const;
     void DrawMarkers(const editor::gui::Speech& speech, const Scale& scale, float top, float foot);
     void DrawStrip(const editor::gui::Speech& speech, const Scale& scale, std::size_t at, float top, float right);
+    [[nodiscard]] bool IsChosen(const Strip& strip) const { return chosen_ == strip.moment.Is(); }
     // Of the item before: a click chooses it, and it can be pulled.
-    void Hold(const Scale& scale, std::size_t at, bool isMarker);
+    void Pull(const Scale& scale, const Strip& strip, bool isMarker);
 
     std::string name_;
     std::vector<Strip> strips_;
@@ -107,11 +114,11 @@ private:
     bool loops_ = true;
     bool sounds_ = false;   // something may be heard, also past the clip's end
     bool silences_ = false; // with the next Update
-    std::optional<std::size_t> chosen_;
-    bool isHeld_ = false; // one that was pressed and not let go of
-    bool isPulled_ = false;
+    // What was sent last, to be made louder while it is heard.
+    std::vector<Heard> heard_;
+    std::optional<Which> chosen_;
+    std::optional<Hand> hand_;
     bool asks_ = false;
-    std::optional<Pull> pull_;
 };
 
 // What a moment is called: as the game's description has it, else as the file does.

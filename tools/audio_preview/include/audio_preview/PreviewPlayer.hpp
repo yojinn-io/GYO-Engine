@@ -30,8 +30,10 @@ public:
     // Stops what plays, then plays the clip at `at` from that frame of it on, both sides at gain (0 to Audio::kMaxGain; 1:
     // as it is).
     void Play(GYO::Engine::Audio::Clip clip, float gain, GYO::Engine::Time::TimePoint at, std::uint32_t from = 0);
-    // As well as what plays; Current stays the other. False when there is no mixer or its queue is full: it is not heard.
-    [[nodiscard]] bool PlayBeside(GYO::Engine::Audio::Clip clip, float gain, GYO::Engine::Time::TimePoint at, std::uint32_t from = 0);
+    // As well as what plays; Current stays the other. Invalid when there is no mixer or its queue is full: it is not heard.
+    [[nodiscard]] GYO::Engine::Audio::SoundHandle PlayBeside(GYO::Engine::Audio::Clip clip, float gain, GYO::Engine::Time::TimePoint at, std::uint32_t from = 0);
+    // How loud one of these is from now on, or once it starts. False when the queue is full: it is as it was.
+    [[nodiscard]] bool SetGain(GYO::Engine::Audio::SoundHandle sound, float gain, GYO::Engine::Time::TimePoint at);
     // Stops all that plays.
     void Stop(GYO::Engine::Time::TimePoint at);
     // Once per frame of the tool: sends a Stop a full queue held back (the sound playing is left alone otherwise).

@@ -419,7 +419,6 @@ std::vector<Candidate> Soundings::Changed() const {
 Result<std::vector<SaveRequest>> Soundings::BeginSave() {
     std::vector<SaveRequest> requests;
     for (auto& [from, set] : sets_) {
-        set.history.EndTransaction(); // what is written is of a step
         const auto changed = Differences(set);
         for (const std::string& path : {set.files.markers.path, set.files.sounds.path, set.files.from}) {
             const auto mine = std::ranges::find(changed, path, &SavePlan::Write::path);

@@ -5,6 +5,8 @@
 #include "engine/audio/AudioFormat.hpp"
 #include "engine/model/FbxLoader.hpp"
 
+#include <imgui_internal.h>
+
 #include <algorithm>
 #include <array>
 #include <charconv>
@@ -41,18 +43,29 @@ const Viewer::SoundTiming kTiming{.horizon = std::chrono::milliseconds(250), .la
 
 class Sink final : public Viewer::SoundSink {
 public:
-    Sink(audio_preview::PreviewPlayer& preview, const std::vector<Strip>& strips) : preview_(preview), strips_(strips) {}
+    Sink(audio_preview::PreviewPlayer& preview, const std::vector<Strip>& strips, std::vector<Heard>& heard) : preview_(preview), strips_(strips), heard_(heard) {}
     void Play(const Viewer::ScheduledSound& sound, const Viewer::SoundStart start) override {
-        static_cast<void>(preview_.PlayBeside(strips_[sound.event].sound, sound.gain, start.at, start.clipOffset)); // one that is not heard changes nothing else
+        const Strip& strip = strips_[sound.event];
+        const auto sent = preview_.PlayBeside(strip.sound, sound.gain, start.at, start.clipOffset);
+        if (!sent.Valid()) return; // one that is not heard changes nothing else
+        if (heard_.size() == audio_preview::PreviewMixerConfig().maxVoices) heard_.erase(heard_.begin()); // no more are heard
+        heard_.push_back({strip.moment.event, sent, sound.gain});
     }
-    void StopAll(const Time::TimePoint now) override { preview_.Stop(now); }
+    void StopAll(const Time::TimePoint now) override {
+        preview_.Stop(now);
+        heard_.clear();
+    }
 
 private:
     audio_preview::PreviewPlayer& preview_;
     const std::vector<Strip>& strips_;
+    std::vector<Heard>& heard_;
 };
 
 double LengthOf(const Audio::Clip& sound) { return static_cast<double>(sound.View().frames) / Audio::kSampleRate; }
+
+// As the game plays it.
+float GainOf(const SoundAt& sound, const float volume) { return static_cast<float>(std::clamp(sound.gain * volume, 0.0, static_cast<double>(Audio::kMaxGain))); }
 
 } // namespace
 
@@ -70,18 +83,38 @@ void Timeline::Show(std::string name, const double seconds, const bool isSame) {
     if (!isSame) {
         Stop();
         chosen_.reset();
-        isPulled_ = false;
+        hand_.reset();
     }
     clock_.Seek(isSame ? clock_.seconds : 0);
 }
 
-void Timeline::Set(std::vector<Strip> strips) {
-    if (const Strip* const chosen = Chosen()) {
-        const auto now = std::ranges::find_if(strips, [&](const Strip& one) { return one.moment.place == chosen->moment.place && one.moment.event == chosen->moment.event; });
-        chosen_ = now == strips.end() ? std::nullopt : std::optional(static_cast<std::size_t>(now - strips.begin()));
+void Timeline::Set(std::vector<Strip> strips) { strips_ = std::move(strips); }
+
+const Strip* Timeline::Chosen() const {
+    const auto strip = std::ranges::find_if(strips_, [&](const Strip& one) { return IsChosen(one); });
+    return strip != strips_.end() ? &*strip : nullptr;
+}
+
+void Timeline::Hold(const Moment& was, Moment now) {
+    if (!hand_) hand_ = Hand{.was = was, .now = {}};
+    hand_->now = std::move(now);
+    hand_->isHeld = true;
+}
+
+std::optional<Timeline::Hand> Timeline::PutDown() {
+    if (hand_ && ImGui::IsKeyPressed(ImGuiKey_Escape, false)) {
+        hand_.reset();
+        ImGui::ClearActiveID(); // the button still is down: it would go on from there
     }
-    strips_ = std::move(strips);
-    ++schedule_.version;
+    if (!hand_ || std::exchange(hand_->isHeld, false)) return std::nullopt;
+    return std::exchange(hand_, std::nullopt);
+}
+
+Moment Timeline::Now(Moment moment) const {
+    if (!hand_) return moment;
+    if (moment.Is() == hand_->was.Is()) moment.seconds = hand_->now.seconds;
+    if (moment.event == hand_->was.event) moment.sound = hand_->now.sound;
+    return moment;
 }
 
 void Timeline::Stop() {
@@ -116,16 +149,24 @@ void Timeline::Update(audio_preview::PreviewPlayer& preview, const Time::TimePoi
     static_cast<void>(clock_.Advance(passed));
     if (tried_ && (tried_->left -= passed) <= 0) Stop();
     sounds_ |= clock_.playing;
-    schedule_.sounds.clear();
+    const auto before = std::exchange(schedule_.sounds, {});
     for (std::size_t at = 0; at < strips_.size() && clock_.durationSeconds > 0; ++at) {
         const Strip& strip = strips_[at];
         if (!strip.sound) continue;
-        schedule_.sounds.push_back({.event = at, .gain = strip.gain, .offsetSeconds = Viewer::StartsAfter(strip.moment.seconds, strip.moment.sound->sync, clock_.durationSeconds, clock_.speed)});
+        const Moment moment = Now(strip.moment);
+        const float gain = GainOf(*moment.sound, strip.volume);
+        schedule_.sounds.push_back({.event = at, .sound = moment.sound->id, .gain = gain, .offsetSeconds = Viewer::StartsAfter(moment.seconds, moment.sound->sync, clock_.durationSeconds, clock_.speed)});
+        for (Heard& heard : heard_) {
+            if (heard.event == moment.event && heard.gain != gain && preview.SetGain(heard.sound, gain, now)) heard.gain = gain;
+        }
     }
-    Sink sink(preview, strips_);
+    // One that only is louder goes on.
+    const auto isSame = [](const Viewer::ScheduledSound& one, const Viewer::ScheduledSound& other) { return one.event == other.event && one.sound == other.sound && one.offsetSeconds == other.offsetSeconds; };
+    if (!std::ranges::equal(before, schedule_.sounds, isSame)) ++schedule_.version;
+    Sink sink(preview, strips_, heard_);
     if (std::exchange(silences_, false)) {
         playback_.Stop(sink, now); // what is sent next starts anew
-        preview.Stop(now);         // also what the clip's end had left to ring out
+        sink.StopAll(now);         // also what the clip's end had left to ring out
     }
     playback_.Update(sink, schedule_, clock_, now, kTiming);
 }
@@ -215,34 +256,36 @@ void Timeline::DrawRuler(const Gui::Speech& speech, const Scale& scale, const Im
     }
 }
 
-void Timeline::Hold(const Scale& scale, const std::size_t at, const bool isMarker) {
+void Timeline::Pull(const Scale& scale, const Strip& strip, const bool isMarker) {
     if (ImGui::IsItemHovered() || ImGui::IsItemActive()) ImGui::SetMouseCursor(ImGuiMouseCursor_ResizeEW);
     if (ImGui::IsItemActivated()) {
         Stop();
-        chosen_ = at;
-        isHeld_ = true;
+        chosen_ = strip.moment.Is();
     }
-    const auto pull = [&](const bool isBegin, const bool isEnd) {
-        pull_ = Pull{isBegin, isEnd, isMarker, static_cast<double>(ImGui::GetMouseDragDelta(ImGuiMouseButton_Left, 0).x / scale.perSecond)};
-    };
-    if (isHeld_ && ImGui::IsItemActive() && ImGui::IsMouseDragging(ImGuiMouseButton_Left)) pull(!std::exchange(isPulled_, true), false);
-    else if (ImGui::IsItemDeactivated() && std::exchange(isPulled_, false)) pull(false, true);
+    if (!ImGui::IsItemActive() || !ImGui::IsMouseDragging(ImGuiMouseButton_Left)) return;
+    const double by = static_cast<double>(ImGui::GetMouseDragDelta(ImGuiMouseButton_Left, 0).x / scale.perSecond);
+    const Moment was = hand_ ? hand_->was : strip.moment;
+    Moment now = was;
+    // A sound at a moment the game does something at moves under it; one that has the moment for itself moves with it.
+    if (!isMarker && (was.known != nullptr || was.place.empty())) now.sound->sync = std::clamp(was.sound->sync - by, 0.0, LengthOf(strip.sound));
+    else now.seconds = std::clamp(was.seconds + by, 0.0, clock_.durationSeconds);
+    Hold(was, std::move(now));
 }
 
 void Timeline::DrawMarkers(const Gui::Speech& speech, const Scale& scale, const float top, const float foot) {
     ImDrawList& list = *ImGui::GetWindowDrawList();
     const float middle = top + kRow / 2;
     for (std::size_t at = 0; at < strips_.size(); ++at) {
-        const Moment& moment = strips_[at].moment;
+        const Moment moment = Now(strips_[at].moment);
         // One that was named for a sound is seen at the sound.
         if (moment.place.empty() || (moment.known == nullptr && moment.sound)) continue;
         const double since = clock_.seconds - moment.seconds;
         ImGui::PushID(strips_[at].Id());
         ImGui::SetCursorScreenPos({scale.At(moment.seconds) - kDiamond, middle - kDiamond});
         ImGui::InvisibleButton("marker", {2 * kDiamond, 2 * kDiamond});
-        Hold(scale, at, true);
+        Pull(scale, strips_[at], true);
         ImGui::PopID();
-        const ImU32 shade = chosen_ == at || (clock_.playing && since >= 0 && since < kLit * clock_.speed) ? color::kChosen : color::kMuted;
+        const ImU32 shade = IsChosen(strips_[at]) || (clock_.playing && since >= 0 && since < kLit * clock_.speed) ? color::kChosen : color::kMuted;
         const float x = scale.At(moment.seconds);
         for (float y = middle + kDiamond; y < foot; y += 8) list.AddLine({x, y}, {x, std::min(y + 4, foot)}, color::kMuted);
         list.AddQuadFilled({x, middle - kDiamond}, {x + kDiamond, middle}, {x, middle + kDiamond}, {x - kDiamond, middle}, shade);
@@ -256,24 +299,25 @@ void Timeline::DrawMarkers(const Gui::Speech& speech, const Scale& scale, const 
 void Timeline::DrawStrip(const Gui::Speech& speech, const Scale& scale, const std::size_t at, const float top, const float right) {
     ImDrawList& list = *ImGui::GetWindowDrawList();
     Strip& strip = strips_[at];
-    const bool isChosen = chosen_ == at;
-    if (!strip.moment.sound) {
+    const Moment moment = Now(strip.moment);
+    const bool isChosen = IsChosen(strip);
+    if (!moment.sound) {
         ImGui::SetCursorScreenPos({scale.left, top});
         if (ImGui::Button(("+ " + speech("asset.add_sound_at", {{"name", NameOf(speech, strip.moment)}}) + "###sound").c_str())) {
             Stop();
-            chosen_ = at;
+            chosen_ = moment.Is();
             asks_ = true;
         }
         return;
     }
-    const SoundAt& sound = *strip.moment.sound;
+    const SoundAt& sound = *moment.sound;
     const float foot = top + kStripRow - kApart;
-    const double from = strip.moment.seconds - sound.sync;
-    const std::string name = strip.moment.place.empty() ? NameOf(speech, strip.moment) + "  " + strip.name : strip.name;
+    const double from = moment.seconds - sound.sync;
+    const std::string name = moment.place.empty() ? NameOf(speech, strip.moment) + "  " + strip.name : strip.name;
     if (!strip.sound) {
         ImGui::SetCursorScreenPos({scale.left, top});
         ImGui::PushStyleColor(ImGuiCol_Text, color::kError);
-        if (ImGui::Selectable((speech("asset.sound_unread", {{"name", name}}) + "###sound").c_str(), isChosen, 0, {right - scale.left, ImGui::GetTextLineHeight()})) chosen_ = at;
+        if (ImGui::Selectable((speech("asset.sound_unread", {{"name", name}}) + "###sound").c_str(), isChosen, 0, {right - scale.left, ImGui::GetTextLineHeight()})) chosen_ = moment.Is();
         ImGui::PopStyleColor();
         return;
     }
@@ -285,7 +329,7 @@ void Timeline::DrawStrip(const Gui::Speech& speech, const Scale& scale, const st
     const float wide = ImGui::CalcTextSize(name.c_str()).x;
     ImGui::SetCursorScreenPos({left, top});
     ImGui::InvisibleButton("sound", {std::max(std::min(std::max(high.x, left + wide), right) - left, 1.0F), foot - top});
-    Hold(scale, at, false);
+    Pull(scale, strip, false);
     list.PushClipRect({scale.left, top}, {right, foot + 1}, true);
     list.AddText({left, top}, isChosen ? color::kOrange : color::kInk, name.c_str());
     list.AddRectFilled(low, high, isChosen ? color::kSoft : color::kBlueSoft, 4);
@@ -304,8 +348,8 @@ void Timeline::DrawStrip(const Gui::Speech& speech, const Scale& scale, const st
     }
     list.AddRect(low, high, isChosen ? color::kOrange : color::kMuted, 4, 0, isChosen ? 3.0F : 1.0F);
     // What is at the moment.
-    const float moment = scale.At(strip.moment.seconds);
-    list.AddLine({moment, low.y}, {moment, foot}, color::kInk, 2);
+    const float there = scale.At(moment.seconds);
+    list.AddLine({there, low.y}, {there, foot}, color::kInk, 2);
     list.PopClipRect();
 }
 

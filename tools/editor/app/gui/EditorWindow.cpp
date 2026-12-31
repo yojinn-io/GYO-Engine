@@ -180,7 +180,7 @@ void EditorWindow::ShutDown() {
         if (!data_->Document().Unkept().empty()) static_cast<void>(keep(part));
     }
     if (assets_) {
-        Savable& part = assets_->SaveBegins();
+        Savable& part = assets_->Part();
         if (assets_->WhereKept() == KeptIn::Nowhere) static_cast<void>(keep(part));
     }
 }
@@ -325,7 +325,7 @@ void EditorWindow::LookOutside(const Watch::Clock::time_point now) {
     }
     rereads_ |= sources_->Look(now);
     if (map_ && !wanted_ && map_->IsToReopen()) wanted_ = Wanted{.map = map_->Document().Map().id, .byItself = true};
-    if (!rereads_ || Saving() || (map_ && map_->IsBusy())) return;
+    if (!rereads_ || Saving() || (map_ && map_->IsBusy()) || (assets_ && assets_->IsBusy())) return;
     rereads_ = false;
     notReread_.reset();
     std::vector<SeenFile> sources;
@@ -473,7 +473,7 @@ void EditorWindow::BeginSave(const SharedSave::Clock::time_point now) {
     std::vector<Savable*> parts;
     if (map_) parts.push_back(&map_->SaveBegins());
     if (data_) parts.push_back(&data_->SaveBegins());
-    if (assets_) parts.push_back(&assets_->SaveBegins());
+    if (assets_) parts.push_back(&assets_->Part());
     save_.emplace(project, workspace, &PlanChecked);
     const auto begun = save_->Begin(parts, editor::AskGame(project, workspace), now);
     if (begun) return;

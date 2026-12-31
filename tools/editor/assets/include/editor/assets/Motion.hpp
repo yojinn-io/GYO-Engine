@@ -66,9 +66,20 @@ struct SoundAt final {
     double sync = 0; // seconds into the sound that are heard at the moment
     double gain = 1;
     std::string group;
+    bool operator==(const SoundAt&) const = default;
+};
+
+// Which moment it is, whatever is done to it or put beside it. Files give them no name of their own: once one is taken out,
+// another may be at its place.
+struct Which final {
+    std::string place;
+    std::string event;
+    bool operator==(const Which&) const = default;
 };
 
 struct Moment final {
+    [[nodiscard]] Which Is() const { return {place, event}; }
+
     std::string event;
     double seconds = 0; // of the clip; of one that is of no clip 0
     // Its place in the markers' file; empty: it is of no clip.

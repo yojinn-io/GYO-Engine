@@ -80,10 +80,8 @@ public:
 
     // The set's texts as they are now: a draft of them is taken up again.
     [[nodiscard]] Result<SoundingTexts> Read(const SoundingFiles& files);
-    // The next step of a set that was read; in a drag, its new state.
+    // The next step of a set that was read.
     void Change(const SoundingFiles& files, SoundingTexts texts);
-    void BeginDrag(const SoundingFiles& files) { sets_.at(files.from).history.BeginTransaction(); }
-    void EndDrag(const SoundingFiles& files) { sets_.at(files.from).history.EndTransaction(); }
 
     [[nodiscard]] bool CanUndo(const std::string& from) const;
     [[nodiscard]] bool CanRedo(const std::string& from) const;

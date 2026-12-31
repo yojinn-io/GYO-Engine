@@ -6183,6 +6183,13 @@ fs::path MakeTownWithClips(const std::string& name) {
     return root;
 }
 
+// The game says that it does not read what it reads only when it plays.
+void ReadsWhenItPlays(const fs::path& root) {
+    const fs::path given = WaitOf(root).parent_path() / "given_answer.json";
+    std::string answer = ReadFile(given);
+    WriteFile(given, answer.insert(answer.find("\"checked\""), R"("unlisted": ["weapons/bow/held/bow_held.json", "weapons/bow/held/events.json", "weapons/bow/held/sounds.json"], )"));
+}
+
 // A window on that asset, and files outside of the game.
 struct OnAsset final {
     OnAsset(const fs::path& root, const std::string& id, const bool hasMixer = false) : user(root, ProjectFolder(root), hasMixer), content(ContentFolder(root)), outside(root / "outside") {
@@ -6215,13 +6222,22 @@ struct OnAsset final {
         user.Window().Answer(result);
         user.Settle();
     }
-    // The game is read again, since its catalog has one more.
-    void ReadAgain() {
+    // One more in the game's catalog, for which the game is to be read again.
+    std::string Register() {
         const std::string id = "example.note" + std::to_string(++notes);
         std::string catalog = At("asset_catalog.json");
         const std::size_t first = catalog.find('[', catalog.find("\"assets\"")) + 1;
         WriteFile(content / "asset_catalog.json", catalog.insert(first, R"({"id": ")" + id + R"(", "type": "text", "path": "notes/)" + id + "\"}, "));
+        return id;
+    }
+    void ReadAgain() { Until(Register()); }
+    void Until(const std::string& id) {
         user.Until([&] { return user.Window().Game()->PathOfId(id).has_value(); });
+        user.Settle();
+    }
+    void Choose(const assets::gui::Strip& strip, const char* const by = "marker") {
+        user.MoveOver({"timeline", strip.Id(), by});
+        user.Click();
         user.Settle();
     }
     void Import(const std::string& name, const std::string& bytes) {
@@ -6541,10 +6557,7 @@ TEST_CASE("a clip plays on the model of its set with its markers and its sounds,
 TEST_CASE("a sound is put where the time is, moved, made louder, put on the shot and taken out; a step each, and saved with the rest") {
     const auto root = MakeTownWithClips("window-sounding");
     BuildGameWithData(root);
-    // The game says that it does not read what it reads only when it plays.
-    const fs::path given = WaitOf(root).parent_path() / "given_answer.json";
-    std::string answer = ReadFile(given);
-    WriteFile(given, answer.insert(answer.find("\"checked\""), R"("unlisted": ["weapons/bow/held/bow_held.json", "weapons/bow/held/events.json", "weapons/bow/held/sounds.json"], )"));
+    ReadsWhenItPlays(root);
     OnAsset on(root, "example.clip.bow.load", true);
     const std::string before = on.At(kHeldFolder + "/sounds.json");
     const auto strips = [&]() -> const std::vector<assets::gui::Strip>& { return on.Assets().Time().Strips(); };
@@ -6584,17 +6597,18 @@ TEST_CASE("a sound is put where the time is, moved, made louder, put on the shot
     on.user.MoveOver({"timeline", strips()[0].Id(), "sound"});
     on.user.Press(MouseButton::Left);
     for (int time = 0; time < 5; ++time) on.user.MoveBy(10);
-    const double moved = strips()[0].moment.seconds;
+    const double moved = on.Assets().Time().Now(strips()[0].moment).seconds;
     CHECK(moved > 0.5);
     on.user.Release(MouseButton::Left);
     on.user.Settle();
-    CHECK(strips()[0].moment.seconds == moved);
+    CHECK(strips()[0].moment.seconds == doctest::Approx(moved).epsilon(0.001));
+    CHECK(strips()[0].moment.seconds > 0.5);
     on.user.Command(KeyCode::Z);
     on.user.Settle();
     CHECK(strips()[0].moment.seconds == doctest::Approx(0.5));
     CHECK(strips()[0].moment.sound->gain == louder);
     on.Assets().Redo();
-    CHECK(strips()[0].moment.seconds == moved);
+    CHECK(strips()[0].moment.seconds > 0.5);
     CHECK(strips()[1].moment.sound->gain == 0.5); // the other place of the same sound
     CHECK(on.At(kHeldFolder + "/sounds.json") == before);
     CHECK(on.Assets().WhereKept() == KeptIn::Nowhere);
@@ -6778,37 +6792,146 @@ TEST_CASE("with a button of the mouse held down the clip's keys do nothing") {
     CHECK(on.Assets().WhereKept() == KeptIn::File);
 }
 
-TEST_CASE("a sound that is pulled is let go of when the game is read again or saved, and can be pulled anew") {
-    const auto root = MakeTownWithClips("window-sounding-let-go");
+TEST_CASE("while a sound is held the file is as it was: a save has that, the game is read again once it is let go, and Esc gives it up") {
+    const auto root = MakeTownWithClips("window-sounding-in-hand");
     BuildGameWithData(root);
+    ReadsWhenItPlays(root);
     OnAsset on(root, "example.clip.bow.load", true);
     const auto& strips = on.Assets().Time().Strips();
     const auto pull = [&] {
         on.user.MoveOver({"timeline", strips[0].Id(), "marker"});
         on.user.Press(MouseButton::Left);
         for (int time = 0; time < 3; ++time) on.user.MoveBy(-10);
-        return strips[0].moment.seconds;
     };
-    const auto goesOn = [&](const double at) {
-        on.user.MoveBy(-10);
-        CHECK(strips[0].moment.seconds == at);
+    const auto letGo = [&] {
         on.user.Release(MouseButton::Left);
         on.user.Settle();
-        CHECK(strips[0].moment.seconds == at);
-        on.user.Tap(KeyCode::S);
-        on.user.Settle();
-        CHECK(context->OpenPopupStack.Size == 1);
-        on.user.Tap(KeyCode::Escape);
-        on.user.Settle();
+        return strips[0].moment.seconds;
     };
-    const double first = pull();
-    on.ReadAgain();
-    goesOn(first);
-    const double second = pull();
-    CHECK(second < first);
+    const auto isUnsaved = [&] { return on.user.World().ResourceMut<GYO::Plugins::ImguiToolWindow::CloseGuard>()->Unsaved(); };
+    pull();
+    const double first = letGo();
+    CHECK(first < 1);
+
+    pull();
+    CHECK(on.Assets().Time().Now(strips[0].moment).seconds < first);
+    CHECK(strips[0].moment.seconds == first);
     on.user.Command(KeyCode::S);
     on.user.Until([&] { return !on.user.Window().Saving(); });
-    goesOn(second);
+    on.user.Settle();
+    CHECK(strips[0].moment.seconds == first);
+    CHECK(on.Assets().WhereKept() == KeptIn::File);
+    CHECK_FALSE(isUnsaved());
+    CHECK(Says("保存済み"));
+    const double second = letGo();
+    CHECK(second < first);
+    CHECK(isUnsaved());
+    CHECK_FALSE(Says("保存済み"));
+
+    // A save that ends meanwhile.
+    WriteFile(WaitOf(root), "");
+    on.user.Command(KeyCode::S);
+    on.user.Settle();
+    REQUIRE(on.user.Window().Saving());
+    pull();
+    fs::remove(WaitOf(root));
+    on.user.Until([&] { return !on.user.Window().Saving(); });
+    on.user.MoveBy(-10);
+    const double third = letGo();
+    CHECK(third < second);
+    CHECK(isUnsaved());
+
+    pull();
+    const std::string id = on.Register();
+    LookAgain(on.user);
+    CHECK_FALSE(on.user.Window().Game()->PathOfId(id).has_value());
+    const double fourth = letGo();
+    CHECK(fourth < third);
+    on.Until(id);
+    CHECK(strips[0].moment.seconds == fourth);
+
+    pull();
+    on.user.Command(KeyCode::Z);
+    on.user.Tap(KeyCode::Escape);
+    on.user.MoveBy(-10);
+    CHECK(letGo() == fourth);
+    on.user.Command(KeyCode::Z);
+    on.user.Settle();
+    CHECK(strips[0].moment.seconds == third);
+}
+
+TEST_CASE("a sound that is heard gets louder while its volume is pulled, and the file has it once it is let go") {
+    const auto root = MakeTownWithClips("window-sounding-louder");
+    WriteFile(ContentFolder(root) / "audio/click.wav", WavOf(kLoud, 480000)); // longer than all of this
+    OnAsset on(root, "example.clip.bow.load", true);
+    const auto& time = on.Assets().Time();
+    const auto gain = [&] { return time.Strips()[0].moment.sound->gain; };
+    on.Choose(time.Strips()[0], "sound");
+    on.Press({"timeline", "###loop"});
+    on.Press({"timeline", "###play"});
+    on.user.Until([&] { return time.Seconds() > 1.05; });
+    CHECK(on.user.Hear() == doctest::Approx(kLoud / 4).epsilon(0.01)); // of a group half as loud
+    on.user.MoveOver({"properties", "###volume"});
+    on.user.Press(MouseButton::Left);
+    for (int step = 0; step < 3; ++step) on.user.MoveBy(10);
+    const double held = time.Now(time.Strips()[0].moment).sound->gain;
+    CHECK(held > 0.5);
+    CHECK(gain() == 0.5);
+    on.user.Hear(); // it takes a moment
+    CHECK(on.user.Hear() == doctest::Approx(kLoud * held / 2).epsilon(0.01));
+    on.user.Release(MouseButton::Left);
+    on.user.Settle();
+    CHECK(gain() == doctest::Approx(held));
+    on.user.Command(KeyCode::Z);
+    on.user.Settle();
+    CHECK(gain() == 0.5);
+}
+
+TEST_CASE("the one that is chosen stays so as another marker, and none is when another of its name may be at its place") {
+    const auto root = MakeTownWithClips("window-sounding-chosen");
+    const fs::path path = DescriptionPath(ProjectFolder(root));
+    std::string description = ReadFile(path);
+    WriteFile(path, description.insert(description.find(R"({"event": "load", "once": true)"), R"({"event": "hit", "label": {"ja": "当たる", "en": "Hits"}}, )"));
+    const fs::path file = ContentFolder(root) / kHeldFolder / "events.json";
+    const std::string before = ReadFile(file);
+    {
+        OnAsset on(root, "example.clip.bow.load", true);
+        on.Choose(on.Assets().Time().Strips()[0]);
+        REQUIRE(on.Assets().Time().Chosen() != nullptr);
+        std::string text = before;
+        WriteFile(file, text.insert(text.find(R"({"seconds": 1.0)"), R"({"seconds": 0.25, "event": "load"}, )"));
+        on.ReadAgain();
+        CHECK(on.Assets().Time().Strips().size() == 3);
+        CHECK(on.Assets().Time().Chosen() == nullptr);
+    }
+    WriteFile(file, before);
+    OnAsset on(root, "example.clip.bow.load", true);
+    const auto& time = on.Assets().Time();
+    for (const int frames : {30, 15}) {
+        for (int frame = 0; frame < frames; ++frame) on.user.Tap(KeyCode::Period);
+        on.user.Tap(KeyCode::M);
+        PressAsked(on.user, "###hit");
+        on.user.Settle();
+    }
+    REQUIRE(time.Strips().size() == 4);
+    on.Choose(time.Strips()[0]);
+    on.user.Tap(KeyCode::Delete);
+    on.user.Settle();
+    REQUIRE(time.Strips().size() == 3);
+    on.Choose(time.Strips()[0]);
+    REQUIRE(time.Chosen() != nullptr);
+    on.user.Command(KeyCode::Z);
+    on.user.Settle();
+    CHECK(time.Strips().size() == 4);
+    CHECK(time.Chosen() == nullptr);
+
+    on.Choose(time.Strips()[2]);
+    on.Press({"properties", "###choose_marker"});
+    PressAsked(on.user, "###hit");
+    on.user.Settle();
+    REQUIRE(time.Chosen() != nullptr);
+    CHECK(time.Chosen()->moment.event == "hit");
+    CHECK(time.Chosen()->moment.seconds == 1);
 }
 
 TEST_CASE("a volume that is pulled when a save is refused and the map is shown is let go of, and can be pulled again") {

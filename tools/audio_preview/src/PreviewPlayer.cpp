@@ -1,6 +1,7 @@
 #include "audio_preview/PreviewPlayer.hpp"
 
 #include <algorithm>
+#include <chrono>
 #include <utility>
 
 namespace audio_preview {
@@ -42,10 +43,15 @@ void PreviewPlayer::Play(Audio::Clip clip, const float gain, const Time::TimePoi
     problem_.reset();
 }
 
-bool PreviewPlayer::PlayBeside(Audio::Clip clip, const float gain, const Time::TimePoint at, const std::uint32_t from) {
-    if (!submitter_ || !submitter_->Play({.clip = std::move(clip), .at = at, .gainLeft = gain, .gainRight = gain, .clipOffset = from}).Valid()) return false;
-    hasBeside_ = true;
-    return true;
+Audio::SoundHandle PreviewPlayer::PlayBeside(Audio::Clip clip, const float gain, const Time::TimePoint at, const std::uint32_t from) {
+    if (!submitter_) return {};
+    const Audio::SoundHandle sound = submitter_->Play({.clip = std::move(clip), .at = at, .gainLeft = gain, .gainRight = gain, .clipOffset = from});
+    hasBeside_ |= sound.Valid();
+    return sound;
+}
+
+bool PreviewPlayer::SetGain(const Audio::SoundHandle sound, const float gain, const Time::TimePoint at) {
+    return !submitter_ || submitter_->SetGain(sound, gain, gain, at, std::chrono::milliseconds(10)); // at once it would click
 }
 
 void PreviewPlayer::Stop(const Time::TimePoint at) { stopPending_ = !Release(at); }
