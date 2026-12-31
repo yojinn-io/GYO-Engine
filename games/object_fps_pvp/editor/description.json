@@ -799,5 +799,33 @@
   "sound_groups": {
     "record": "sound_settings",
     "field": "groups"
+  },
+  "new_map": {
+    "files": [
+      {
+        "path": "scenes/{id}.json",
+        "register": {"type": "text", "id": "object_fps_pvp.scene.{id}"},
+        "content": {"version": 1, "id": "{id}", "objects": []}
+      },
+      {
+        "path": "maps/{id}.json",
+        "register": {"type": "text", "id": "object_fps_pvp.arena.{id}"},
+        "index": {"file": "maps/arenas.json", "member": "arenas"},
+        "content": {"version": 5, "id": "{id}", "width": "{width}", "depth": "{depth}", "map": "object_fps_pvp.map.{id}", "scene": "scenes/{id}.json", "kill_height": -10, "spawns": "{spawns}"}
+      },
+      {
+        "path": "expeditions/{id}.json",
+        "register": {"type": "text", "id": "object_fps_pvp.expedition.{id}"},
+        "index": {"file": "expeditions/expeditions.json", "member": "expeditions"},
+        "content": {"version": 4, "id": "{id}", "name": "{name}", "legs": [{"arena": "{id}", "stage": "field"}], "after_last": "leave", "after_failure": "leave"}
+      }
+    ],
+    "terrain": {
+      "map": "object_fps_pvp.map.{id}",
+      "region": "object_fps_pvp.map.{id}.{file}",
+      "folder": "maps/{id}",
+      "source": "maps-src/{id}",
+      "cell": 0.5
+    }
   }
 }

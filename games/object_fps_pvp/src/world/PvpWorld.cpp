@@ -2698,6 +2698,12 @@ bool ReadArenas(ContentReading& reading, std::vector<std::string>& list, GameCon
     for (const ContentReading::File& file : *files) {
         data::Refusal refusal;
         auto arena = sim::ParseArena(*file.text, refusal);
+        if (arena && content.FindArena(arena->id)) {
+            refusal = {.member = "id",
+                       .message = data::Words{"同じIDのマップがあります", "Another map has this id"},
+                       .detail = "another installed arena has the id '" + arena->id + "'"};
+            arena.reset();
+        }
         if (!arena) {
             reading.Refuse(file.path, std::move(refusal));
             return reading.Stop();
@@ -2832,10 +2838,7 @@ bool ReadAll(ContentReading& reading, const bool withClientContent, std::vector<
     auto rules = LoadRules(root, error);
     if (!rules) return reading.Stop(error);
     content.rules = std::move(*rules);
-    auto expeditions = LoadExpeditions(root, content.arenas, content.rules.stages, error);
-    if (!expeditions) return reading.Stop(error);
-    content.expeditions = std::move(*expeditions);
-    return true;
+    return ReadExpeditions(reading, content.arenas, content.rules.stages, content.expeditions);
 }
 
 ContentRead ReadContent(ContentReading&& reading, const std::vector<SceneKind>& kinds, const bool withClientContent) {

@@ -267,7 +267,7 @@ TEST_CASE("world: check: the shipped files are right, the merchants, the quests 
     const Checked content;
     Paths all;
     std::vector<PW::ReplacedFile> given;
-    for (const char* kind : {"maps", "weapons", "effects", "items", "loot", "merchants", "quests", "brains", "spawns", "audio", "controls"}) {
+    for (const char* kind : {"maps", "weapons", "effects", "items", "loot", "merchants", "quests", "brains", "spawns", "expeditions", "audio", "controls"}) {
         for (const auto& file : std::filesystem::recursive_directory_iterator(content.folder.root / kind)) {
             const std::string name = file.path().filename().string();
             if (name != "weapon.json" && name != "item.json" && name != "merchant.json" && name != "quest.json" && file.path().parent_path().filename() != kind) continue;
@@ -345,6 +345,41 @@ TEST_CASE("world: check: a map is checked as the data is, once the players' size
 
     const PW::ContentRead gone = content.Read({{"maps/arenas.json", R"({"version": 1, "arenas": ["pvp_arena.json", "inn.json"]})"}});
     Same(Problems(gone), {"maps/arenas.json arenas[1]"}, "a map that is not there");
+}
+
+TEST_CASE("world: check: an expedition is checked after all it names; two of one id are said, of the maps too") {
+    const Checked content;
+    constexpr const char* kTrip = "expeditions/pvp_training_v1.json";
+    constexpr const char* kTrips = "expeditions/expeditions.json";
+    const PW::ReplacedFile again = content.With(kTrip, "\"leave\"", "\"first\"");
+
+    const PW::ContentRead good = content.Read({again});
+    Same(Problems(good), {}, "an expedition");
+    Same(good.checked, {kTrip}, "an expedition");
+    REQUIRE(good.content.has_value());
+    CHECK_MESSAGE(good.content->expeditions[0].afterLast == PW::AfterLast::First, "[pvp-check-expedition] the one on the disk was read");
+
+    const PW::ContentRead nowhere = content.Read({content.With(kTrip, "\"training\"", "\"no_stage\"")});
+    Same(Problems(nowhere), {std::string(kTrip) + " "}, "a stage that is not there");
+    CHECK(nowhere.problems[0].what.detail == "leg 0: no installed stage has the id 'no_stage'");
+    Same(nowhere.checked, {kTrip}, "a stage that is not there");
+
+    // A scene that is wrong stops nothing; a weapon does.
+    const PW::ContentRead beside = content.Read({again, {kScene, SceneOf(Extract(601, "0"))}});
+    Same(Problems(beside), {std::string(kScene) + " 601 size"}, "beside a scene");
+    Same(beside.checked, {kScene, kTrip}, "beside a scene");
+    const PW::ReplacedFile weapon = content.With("weapons/patchwood_ak/weapon.json", "\"version\": 3", "\"version\": 1");
+    Same(Unread(content.Read({again, weapon})), {std::string(kTrip) + " < " + weapon.path}, "behind a weapon");
+    CHECK_MESSAGE(content.Read({{"expeditions/inn.json", "{"}}).unlisted == Paths{"expeditions/inn.json"}, "[pvp-check-unlisted]");
+
+    const auto twice = [&](const std::string& index, const std::string& one, const std::string& other) {
+        const PW::ContentRead read = content.Read({content.With(index, "\"" + one.substr(one.rfind('/') + 1) + "\"", "\"" + one.substr(one.rfind('/') + 1) + "\", \"inn.json\""),
+                                                   {other, ContentFolder::ReadText(content.folder.root / one)}});
+        Same(Problems(read), {other + " id"}, "two of one id");
+        CHECK(read.problems[0].what.message.has_value());
+    };
+    twice(kTrips, kTrip, "expeditions/inn.json");
+    twice("maps/arenas.json", "maps/pvp_arena.json", "maps/inn.json");
 }
 
 TEST_CASE("world: check: what is wrong with the sounds or the controls is said at its field, in words; it stops no other file, and none stops it") {

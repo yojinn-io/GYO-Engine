@@ -13,6 +13,7 @@
 #include "object_fps_pvp/sim/EffectDefinition.hpp"
 #include "object_fps_pvp/sim/ItemDefinition.hpp"
 #include "object_fps_pvp/sim/WeaponRules.hpp"
+#include "object_fps_pvp/world/ContentCheck.hpp"
 #include "object_fps_pvp/world/Loot.hpp"
 #include "object_fps_pvp/world/Merchants.hpp"
 #include "object_fps_pvp/world/Quests.hpp"
@@ -1066,6 +1067,41 @@ TEST_CASE("world: description: each sound that is chosen can be heard: as loud a
     };
     for (const Json::ObjectView& record : Records()) each(Fields(record), Text(record, "name"));
     CHECK_MESSAGE(sounds == object_fps_pvp::present::SoundCueCount - 2U, "[pvp-description-listen] " << sounds); // the two shots' sounds are their weapons'
+}
+
+TEST_CASE("world: description: what a new map is made of reads, once its places are filled in") {
+    const auto filled = [](std::string text) {
+        for (const auto& [place, value] : std::vector<std::pair<std::string, std::string>>{
+                 {"\"{width}\"", "40"}, {"\"{depth}\"", "30"}, {"\"{spawns}\"", R"([{"position": [19, 0, 14], "yaw": 0}, {"position": [21, 0, 16], "yaw": 0}])"},
+                 {"{id}", "inn"}, {"{name}", "宿"}}) {
+            for (std::size_t at = text.find(place); at != std::string::npos; at = text.find(place, at + value.size())) text.replace(at, place.size(), value);
+        }
+        return text;
+    };
+    const ContentFolder folder;
+    std::vector<PW::ReplacedFile> made;
+    for (const Json::ObjectView& file : Objects(The(Object(The(Object(Description().Root()), "new_map")), "files"))) {
+        std::string content;
+        Json::Writer writer(content);
+        Json::WriteValue(writer, The(file, "content"));
+        REQUIRE(writer.Finish());
+        made.push_back({.path = filled(Text(file, "path")), .text = filled(content)});
+        const auto index = file.Find("index");
+        if (!index) continue;
+        const std::string path = Text(Object(*index), "file");
+        std::string list = ContentFolder::ReadText(folder.root / path);
+        const std::string name = std::filesystem::path(made.back().path).filename().string();
+        made.push_back({.path = path, .text = list.insert(list.rfind(']'), ", \"" + name + "\"")});
+    }
+    const PW::ContentRead read = PW::CheckGameContent(folder.root.string(), PW::SceneKinds(), made);
+    REQUIRE_MESSAGE(read.problems.empty(), "[pvp-description-new-map] " << read.problems.front().path << ": " << read.problems.front().what.detail);
+    CHECK_MESSAGE(read.checked.size() == made.size(), "[pvp-description-new-map] a file was not read");
+    const auto trip = read.content->FindExpedition("inn");
+    REQUIRE_MESSAGE(trip.has_value(), "[pvp-description-new-map] a room does not offer it");
+    const PW::ExpeditionContent& expedition = read.content->expeditions[*trip];
+    CHECK(expedition.name == "宿");
+    CHECK(expedition.legs[0].stage == read.content->FindStage("field"));
+    CHECK(read.content->arenas[expedition.legs[0].arena].width == 40.0F);
 }
 
 TEST_CASE("world: description: every word is in both languages") {
