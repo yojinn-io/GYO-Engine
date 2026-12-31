@@ -12,7 +12,7 @@
 ```
 
 出處：[tools-level-objects-declaration.zh-Hant.md](../../../docs/architecture/target/v2/tools-level-objects-declaration.zh-Hant.md) 第 3～6 節。
-範例檔：`tests/editor/contract/`。`cases.json` 列出每一份讀不讀得進、為什麼；工具與遊戲的測試用同一組。
+範例檔：`tests/editor/contract/`。`cases.json` 列出每一份讀不讀得進、為什麼；工具與遊戲的測試用同一組。`links.json` 是工具接出來的線（場景檔的 `state` 與 `on`）：工具的測試查它接得出這些，遊戲的測試查遊戲都收。
 
 ## 1. 每一種檔都一樣的規則
 
@@ -64,7 +64,7 @@ gyo_<product>-inspect describe <寫到哪個檔>
 | `box` | 3D 裡的盒子。`size`：一個 `size` 欄位的名字、三個 `number` 欄位的名字（寬、高、深），或固定的三個大於 0 的數。`pivot`：位置落在盒子的哪裡，三個 0～1。`color`：一個欄位的名字，或固定的顏色 |
 | `against_wall` | 靠近牆時，背面（−Z）轉向牆 |
 | `fields` | `data` 的每一個成員，照屬性欄要顯示的順序。沒有列出的成員，遊戲不收 |
-| `events` | 選填：這一種會發生的事，每一筆有 `name`（場景檔 `on` 的鍵）與 `label`。沒寫＝沒有 |
+| `events` | 選填：這一種會發生的事，每一筆有 `name`（場景檔 `on` 的鍵；不含 `.`、`[`、`]`，同一種裡不重複，`actions` 也一樣）與 `label`。沒寫＝沒有 |
 | `actions` | 選填：這一種會做的動作，每一筆有 `name`（`on` 裡的 `action`）與 `label`；`used_only` 是 `true` 時，只能接在 `used` 上，而且一個 `used` 至多一個。沒寫＝沒有。第一個是 `on` 沒寫 `used` 時做的 |
 | `state` | 選填，只寫 `true`：這一種有「開和關」，場景檔的物件可以用 `state` 和另一個有開和關的物件共用同一個狀態。`events` 的頭兩個（不算 `used`）是變開、變關；`actions` 的頭三個是切換、開、關，順序固定。沒寫＝沒有 |
 
