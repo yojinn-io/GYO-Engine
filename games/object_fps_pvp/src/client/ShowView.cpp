@@ -27,7 +27,6 @@
 namespace object_fps_pvp::client {
 
 namespace A = GYO::Engine::Asset;
-namespace AU = GYO::Engine::Audio;
 namespace Base = GYO::Engine::Base;
 namespace K = GYO::Kernel;
 namespace Math = GYO::Engine::Math;
@@ -296,15 +295,12 @@ template <class... Kinds> void AddWriters(O::WorldSetup& setup) {
     (WTL::AddTrackWriter<typename Kinds::Keys, &WriteShow<Kinds>>(setup, Kinds::kName), ...);
 }
 
-K::SystemResult SoundShow(K::MessageReader<WTL::TimelineSegment> entered, K::Query<K::Read<WTL::TimelinePlayer>> players, K::Res<ClientSky> sky,
-                          K::Res<WA::AssetView> view, K::Res<SkyShow> show, K::Res<WT::RealTime> real) {
-    const std::vector<const WTL::TimelineSegment*> moves = entered.Read();
-    const WTL::TimelinePlayer* player = players.Get<WTL::TimelinePlayer>(kShow);
-    if (player == nullptr || show->sounds == nullptr) return {};
-    const SoundMoment at{.player = kShow, .name = sky->timeUpShow.Id().Text(), .timeline = WTL::TimelineOf(*player, *view),
-                         .time = player->playhead.time, .real = static_cast<double>(real->elapsed) / 1e9, .now = TM::MonotonicClock::now()};
-    show->sounds->Follow(moves, at, show->presentation->sound,
-                         [&view](const std::string& asset) { return view->Get(A::AssetRef<AU::Clip>(A::AssetId(asset))); });
+K::SystemResult SoundShow(K::Query<K::Read<WTL::TimelinePlayer>, K::Read<WTL::TimelineStatus>> players, K::Res<ClientSky> sky,
+                          K::Res<WA::AssetView> view, K::Res<SkyShow> show, K::Res<WT::ActiveTime> active, K::Res<WT::RealTime> real) {
+    const auto* player = players.Get<WTL::TimelinePlayer>(kShow);
+    const auto* status = players.Get<WTL::TimelineStatus>(kShow);
+    if (player == nullptr || status == nullptr || show->sounds == nullptr) return {};
+    FollowPlayer(*show->sounds, sky->timeUpShow.Id().Text(), *player, *status, *view, *active, *real, show->presentation->sound);
     return {};
 }
 
@@ -346,7 +342,7 @@ void BuildShowView(O::WorldSetup& setup) {
     setup.Registrar().AddSystem<&FollowShow>(InUpdate(std::string(FollowShowSystem::kName)));
     AddWriters<ShowWeight, LightScale, FogDensity, FogColor, CameraShake, SkyNumber, SkyColor>(setup);
     WTL::RegisterTrackReader<TL::Segments>(setup, kTimelineSoundTrack);
-    // After the timelines advance (their segments' messages).
+    // After the timelines advance.
     setup.Registrar().AddSystem<&SoundShow>(InFrame("object_fps_pvp.SoundShow", O::DefaultSchedules::postUpdate, {WTL::TimelineSet{}}));
 }
 

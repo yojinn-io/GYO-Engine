@@ -6,12 +6,10 @@
 #include "client/TimelineSounds.hpp"
 #include "gyo/GameConfig.hpp"
 
-#include "engine/audio/Clip.hpp"
 #include "engine/base/Log.hpp"
 #include "engine/camera/CameraModule.hpp"
 #include "engine/state_machine/Conditions.hpp"
 #include "engine/state_machine/RegisterStateMachine.hpp"
-#include "engine/time/MonotonicClock.hpp"
 #include "engine/transform/Transform.hpp"
 #include "engine/world_asset/AssetRequests.hpp"
 #include "engine/world_time/TimeTypes.hpp"
@@ -25,14 +23,12 @@
 namespace object_fps_pvp::client {
 
 namespace A = GYO::Engine::Asset;
-namespace AU = GYO::Engine::Audio;
 namespace Base = GYO::Engine::Base;
 namespace C = GYO::Engine::Camera;
 namespace R = GYO::Engine::Render;
 namespace SM = GYO::Engine::StateMachine;
 namespace T = GYO::Engine::Transform;
 namespace TL = GYO::Engine::Timeline;
-namespace TM = GYO::Engine::Time;
 namespace Ui = GYO::Engine::Ui;
 namespace WA = GYO::Engine::WorldAsset;
 namespace WT = GYO::Engine::WorldTime;
@@ -189,16 +185,13 @@ K::SystemResult CloseSkip(K::ResMut<CutsceneSkip> skip) {
     return {};
 }
 
-// The sounds of the cutscene (J12), as its segments are entered and left.
-K::SystemResult SoundCutscene(K::MessageReader<WTL::TimelineSegment> entered, K::Query<K::Read<WTL::TimelinePlayer>> players,
-                              K::Res<WA::AssetView> view, K::Res<CutscenePlayback> playback, K::Res<WT::RealTime> real, K::ResMut<CutsceneRun> run) {
-    const std::vector<const WTL::TimelineSegment*> moves = entered.Read();
-    const WTL::TimelinePlayer* player = players.Get<WTL::TimelinePlayer>(kCutscenePlayer);
-    if (player == nullptr) return {};
-    const SoundMoment at{.player = kCutscenePlayer, .name = run.Read().timeline.Id().Text(), .timeline = WTL::TimelineOf(*player, *view),
-                         .time = player->playhead.time, .real = static_cast<double>(real->elapsed) / 1e9, .now = TM::MonotonicClock::now()};
-    run->sounds.Follow(moves, at, playback->presentation->sound,
-                       [&view](const std::string& asset) { return view->Get(A::AssetRef<AU::Clip>(A::AssetId(asset))); });
+// The sounds of the cutscene (J12).
+K::SystemResult SoundCutscene(K::Query<K::Read<WTL::TimelinePlayer>, K::Read<WTL::TimelineStatus>> players, K::Res<WA::AssetView> view,
+                              K::Res<CutscenePlayback> playback, K::Res<WT::ActiveTime> active, K::Res<WT::RealTime> real, K::ResMut<CutsceneRun> run) {
+    const auto* player = players.Get<WTL::TimelinePlayer>(kCutscenePlayer);
+    const auto* status = players.Get<WTL::TimelineStatus>(kCutscenePlayer);
+    if (player == nullptr || status == nullptr) return {};
+    FollowPlayer(run->sounds, run.Read().timeline.Id().Text(), *player, *status, *view, *active, *real, playback->presentation->sound);
     return {};
 }
 

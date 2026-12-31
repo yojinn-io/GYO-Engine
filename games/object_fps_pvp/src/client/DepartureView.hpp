@@ -15,7 +15,7 @@
 //                                       the skip is offered (CutsceneSkip, J7); at its end, AfterCutscene
 //                    TrackDeparture     over: the game's page is the loading screen (the default progress bar);
 //                                       DepartureLoad: how far what comes next has loaded, and once it has, ready to go on
-//   Main/PostUpdate  SoundCutscene      the sounds of its segments as the timeline enters and leaves them (J12)
+//   Main/PostUpdate  SoundCutscene      the sounds of its segments (TimelineSounds, J12)
 //   Exit Staying     SetOff             its gate's timeline and the document of the screen the game goes back to are asked
 //                                       for (U1 A; the scene's timeline already was)
 //   Enter InCutscene BeginCutscene      the timeline starts on the cutscene's player from its start, for every Client the
