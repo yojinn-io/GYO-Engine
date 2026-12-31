@@ -11,6 +11,7 @@
 #include "object_fps_pvp/sim/CombatRules.hpp"
 #include "object_fps_pvp/sim/ItemDefinition.hpp"
 #include "object_fps_pvp/sim/MeleeAttack.hpp"
+#include "object_fps_pvp/sim/Moods.hpp"
 #include "object_fps_pvp/sim/MovementAbility.hpp"
 #include "object_fps_pvp/sim/WeaponRules.hpp"
 
@@ -84,6 +85,14 @@ struct HitShapes final {
                                                       const std::function<std::optional<std::uint32_t>(std::string_view)>& node,
                                                       std::string& error);
 
+// Where the health of a monster of a kind shows (character.json's health_bar).
+enum class HealthBar : std::uint8_t {
+    // Over its head, while somebody is engaged with it.
+    Overhead,
+    // On the screen, with its name, to those in its area (world::Area).
+    Screen,
+};
+
 struct CharacterDefinition final {
     // Its folder under characters/.
     std::string name;
@@ -99,6 +108,8 @@ struct CharacterDefinition final {
     std::vector<sim::EquipmentSlot> equipmentSlots;
     // The blows it deals with its own body (character.json's attacks; none: it deals none).
     std::vector<sim::MeleeAttack> attacks;
+    // The moods its brain may say it is in, by name (character.json's moods; sim/Moods.hpp).
+    std::vector<std::string> moods;
     // The weapon it fights with when its hand holds no item (character.json's default_weapon: a weapon file, relative
     // to weapons/ as the weapon table names it; the table resolves it, world::LoadGameContent; empty: none). It is no
     // item: no entity, no slot.
@@ -106,6 +117,12 @@ struct CharacterDefinition final {
     // How long its body stays once it is dead (character.json's remains_seconds; nullopt: the players' kind, whose dead
     // wait for their respawn).
     std::optional<double> remainsSeconds;
+    // The part whose box stands in the way of bodies and of hands that reach, not of shots (character.json's solid_part;
+    // None: it stops nobody). It has one shape, and the kind does not move.
+    sim::HitPart solidPart = sim::HitPart::None;
+    HealthBar healthBar = HealthBar::Overhead;
+    // What it is called where its health shows on the screen (character.json's name; nullopt: none written). The picture's.
+    std::optional<sim::ItemLine> shownName;
     // How many numbered slots its corpse has (character.json's corpse_slots; 0: none, its corpse's are its equipment
     // slots). Of the kind, not of what a monster drops: a Client is told the kind of a corpse and nothing more of it.
     std::uint32_t corpseSlots = 0;
@@ -122,19 +139,27 @@ struct CharacterDefinition final {
     std::shared_ptr<const CharacterRig> rig;
 };
 
+// The lines its file says, to those of the content. What is wrong: one has another text already.
+[[nodiscard]] std::optional<data::Refusal> AddLines(sim::LineTexts& lines, const CharacterDefinition& kind);
+
+// The shape of its solid part (nullptr: none).
+[[nodiscard]] const HitShapeDefinition* SolidShape(const CharacterDefinition& kind) noexcept;
+
 // How soon a dead body may be gone: a Client marks a kill by the dead one's state, which it must have seen
 // (monster-body declaration 4.4).
 inline constexpr double kLeastRemainsSeconds = 0.5;
 
-// Reads a character.json (version 15) but for its model: all of a CharacterDefinition save its name, its hit shapes and
-// its rig. player: whether it is the kind the players play. nullopt with refusal: another version; the body, the movement
+// Reads a character.json (version 17) but for its model and its sounds (present::ParseMonsterCues'): all of a
+// CharacterDefinition save its name, its hit shapes and its rig. player: whether it is the kind the players play. nullopt with refusal: another version; the body, the movement
 // (absent: it does not move), the attacks (absent: it has none) or the health not read (sim::ParseBodySize,
-// ParseMovementAbility, ParseAttacks, ParseHealth); some of the members of a model (model_asset_id,
+// ParseMovementAbility, ParseAttacks, ParseHealth), nor its moods (sim::ParseMoods); some of the members of a model (model_asset_id,
 // animation_profile_asset_id, bone_masks_asset_id, animation_binding) without the others; blocks with a model, or neither
-// (sim::ParseBlockColors); for the players' kind, blocks, remains_seconds or attacks, no equipment slots or no default
+// (sim::ParseBlockColors); for the players' kind, blocks, remains_seconds, attacks or moods, no equipment slots or no default
 // weapon; for another, no remains_seconds or one under kLeastRemainsSeconds; corpse_slots not of 1 to
 // sim::kMaxNumberedSlots, or of a kind with equipment slots (which are its corpse's); a corpse_name that is no line and
-// text (as an item's name), or none for a kind whose corpse has slots.
+// text (as an item's name), or none for a kind whose corpse has slots; a solid_part of a kind that moves or has a model,
+// that is none of its parts, or that an attack moves; a health_bar of the players' kind, or neither overhead nor screen;
+// a name that is no line and text, or none for a kind whose health shows on the screen; sounds of the players' kind.
 [[nodiscard]] std::optional<CharacterDefinition> ParseCharacter(std::string_view text, bool player, data::Refusal& refusal);
 // ... with error: the refusal's detail.
 [[nodiscard]] std::optional<CharacterDefinition> ParseCharacter(std::string_view text, bool player, std::string& error);
@@ -153,8 +178,8 @@ struct CharacterTable final {
 
 // Reads every kind of the list under root (the game's asset directory), with how a kind with a model holds each of the
 // weapons (LoadCharacterRig). nullopt with refusal, of the list, a weapon or a kind's folder: a character.json
-// (ParseCharacter), a rig or a hitbox.json not read, or a kind without a model with a shape that is not a box (only
-// boxes are drawn).
+// (ParseCharacter), a rig or a hitbox.json not read, a kind without a model with a shape that is not a box (only boxes are
+// drawn), or a solid_part that is not one shape.
 [[nodiscard]] std::optional<CharacterTable> LoadCharacters(const std::string& root, const std::vector<sim::WeaponDefinition>& weapons,
                                                            data::FileRefusal& refusal);
 // ... with error: the refusal's path under root, and its detail.

@@ -41,6 +41,14 @@ struct ShippedMatch : MonsterMatch {
         World().GetMut<PW::MonsterBrain>(monster)->lastKnown = place;
         World().GetMut<PW::MonsterBrain>(monster)->heard = true;
     }
+    // The player shot it from place just now, and it is certain of him: it goes there at once, and hunts him as soon as it sees him.
+    void Rouse(const K::EntityId monster, const Math::Vec3& place) {
+        const std::uint64_t now = TickOf(World());
+        PW::MonsterBrain& mind = *World().GetMut<PW::MonsterBrain>(monster);
+        mind.lastKnown = place;
+        mind.hurt = true;
+        mind.notices = {{shooter, {.share = 1.0F, .certain = true, .seenTick = now, .struckTick = now}}};
+    }
     // The longest it goes without coming forward until it is at place, or for so long.
     std::uint64_t LongestHeld(const K::EntityId monster, const Math::Vec3& place, const double seconds) {
         std::uint64_t longest = 0;
@@ -57,16 +65,17 @@ constexpr Math::Vec3 kFarCorner{19.5F, 0.0F, 0.5F};
 // ---- Between the tests' own boxes
 
 // Thinks so seldom that it does what the test says (Send).
-const std::string kPuppetBrain = R"({"version": 1, "id": "puppet", "think_seconds": 1000, "sight": {"metres": 0.1, "degrees": 1}, "hearing": 0, "states": [
+const std::string kPuppetBrain = R"({"version": 3, "id": "puppet", "think_seconds": 1000, "sight": {"zones": [{"degrees": 1, "from_metres": 0, "to_metres": 0.1}]}, "hearing": 0, "states": [
     {"name": "go", "do": {"action": "go", "to": "last_known"}}]})";
 
 const PW::GameContent& Walkers() {
     static const PW::GameContent content = [] {
         const ContentFolder folder;
-        folder.Kind("walker", R"({"version": 15, "body": {"height": 1.5, "radius": 0.5, "eye_height": 1.1},
+        folder.Kind("walker", CharacterHead() + R"("body": {"height": 1.5, "radius": 0.5, "eye_height": 1.1},
             "movement": {"mode": "walk", "movement_speed": 2.5, "step_height": 0.5, "turn_degrees_per_second": 720},
             "attacks": [{"name": "slam", "damage": 25, "reach_metres": 1, "arc_degrees": 60, "windup_seconds": 0.8, "recovery_seconds": 0.6, "cooldown_seconds": 2}],
-            "health": {"maximum_hp": 100, "parts": [{"name": "body", "permille": 1000}]}, "remains_seconds": 5, "blocks": {"body": [1, 1, 1]}})",
+            "health": {"maximum_hp": 100, "parts": [{"name": "body", "permille": 1000}]}, "remains_seconds": 5, "blocks": {"body": [1, 1, 1]},
+            "moods": ["calm", "wary", "search", "hunt"]})",
                     R"({"version": 2, "shapes": [{"part": "body", "kind": "box", "offset": [0, 0.75, 0], "half": [0.4, 0.75, 0.4]}]})");
         folder.Write("characters/characters.json", R"({"version": 1, "player": "player", "characters": ["player", "walker"]})");
         folder.Write("brains/puppet.json", kPuppetBrain);
@@ -179,7 +188,7 @@ TEST_CASE("world: ways: on the training arena it goes round the block to a shot 
     match.Fire({10.0F, 5.0F, 0.0F});
     match.Release(match.shooter);
     match.Put(kFarCorner);
-    const std::uint64_t held = match.LongestHeld(monster, behind, 8.0);
+    const std::uint64_t held = match.LongestHeld(monster, behind, 16.0);
     CHECK_MESSAGE(OverGround(match.Feet(monster), behind) <= sim::kArriveMetres, "[mp-shipped-block] it is there");
     CHECK_MESSAGE(held < Ticks(1.0), "[mp-shipped-block] held for " << held);
 }
@@ -192,7 +201,7 @@ TEST_CASE("world: ways: whoever runs round the block has it after him, and is st
     match.World().GetMut<PW::MonsterBody>(monster)->feet = {10.0F, 0.0F, 12.0F};
     const auto ready = match.World().Get<PW::MonsterBrain>(monster)->attackReady;
     for (std::uint64_t& tick : match.World().GetMut<PW::MonsterBrain>(monster)->attackReady) tick = ~std::uint64_t{0};
-    match.Tell(monster, at(0.0F));
+    match.Rouse(monster, at(0.0F));
     // Once round at 2 m/s, 2 m from its middle.
     const int steps = static_cast<int>(Ticks(2.0 * kHalfTurn));
     std::uint64_t held = 0;
@@ -226,7 +235,7 @@ TEST_CASE("world: ways: it goes round a door, shut or open") {
         match.Tell(monster, through);
         std::uint64_t held = 0;
         bool inFrame = false;
-        for (std::uint64_t step = 0; step < Ticks(6.0) && OverGround(match.Feet(monster), through) > sim::kArriveMetres; ++step) {
+        for (std::uint64_t step = 0; step < Ticks(14.0) && OverGround(match.Feet(monster), through) > sim::kArriveMetres; ++step) {
             held = std::max(held, match.LongestHeld(monster, through, 1.0 / 64.0));
             const Math::Vec3& feet = match.Feet(monster);
             inFrame = inFrame || (std::abs(feet.z - 4.0F) < 0.1F && feet.x > 13.5F && feet.x < 15.5F);
@@ -243,7 +252,7 @@ TEST_CASE("world: ways: below a place it cannot get up to it stands as near as i
     const K::EntityId monster = match.Out();
     match.Disarm(monster);
     match.Put(match.shooter, {9.2F, 1.5F, 10.0F});
-    match.Run(static_cast<int>(Ticks(6.0)));
+    match.Run(static_cast<int>(Ticks(8.0)));
     REQUIRE_MESSAGE(match.Mind(monster).seesTarget, "it sees him up there");
     REQUIRE(match.Doing(monster) == "chase");
     CHECK_MESSAGE(match.Route(monster).kind == PW::RouteKind::Nearest, "[mp-below-seen]");
@@ -274,7 +283,7 @@ TEST_CASE("world: ways: two below a place they cannot get up to stand beside one
     const std::vector<K::EntityId> monsters{match.Out(701), match.Out(702)};
     for (const K::EntityId monster : monsters) match.Disarm(monster);
     match.Put(match.shooter, {9.2F, 1.5F, 10.0F});
-    match.Run(static_cast<int>(Ticks(7.0)));
+    match.Run(static_cast<int>(Ticks(9.0)));
     for (const K::EntityId monster : monsters) {
         const PW::MonsterBody before = match.Stood(monster);
         REQUIRE(match.Doing(monster) == "chase");
@@ -391,7 +400,7 @@ TEST_CASE("world: ways: who comes after another does not push him into whom he s
     const Math::Vec3 prey{5.0F, 0.0F, 9.0F};
     match.Put(match.shooter, prey);
     float nearest = 10.0F;
-    for (std::uint64_t step = 0; step < Ticks(8.0); ++step) {
+    for (std::uint64_t step = 0; step < Ticks(10.0); ++step) {
         match.Run(1);
         for (const K::EntityId monster : monsters) nearest = std::min(nearest, OverGround(match.Stood(monster).feet, prey));
     }
@@ -420,17 +429,18 @@ TEST_CASE("world: ways: a shot from a place it cannot get up to: it goes near, g
     const K::EntityId monster = match.Out();
     match.Shoot({10.0F, 9.0F, 11.0F});
     match.Put(match.shooter, kAway);
-    CHECK_MESSAGE(match.Deeds(monster, 2, 1.0) == (std::vector<std::string>{"calm", "walk"}), "[mp-below-heard]");
+    CHECK_MESSAGE(match.Deeds(monster, 3, 2.5) == (std::vector<std::string>{"calm", "stare", "check"}), "[mp-below-heard]");
     std::uint64_t came = 0;
-    for (std::uint64_t step = 0; step < Ticks(10.0) && match.Doing(monster) == "walk"; ++step) {
+    for (std::uint64_t step = 0; step < Ticks(12.0) && match.Doing(monster) == "check"; ++step) {
         const Math::Vec3 before = match.Stood(monster).feet;
         match.Run(1);
         if (OverGround(before, match.Stood(monster).feet) > 0.01F) came = TickOf(match.World());
     }
     CHECK_MESSAGE(OverGround(match.Stood(monster).feet, {10.0F, 0.0F, 10.0F}) < 2.9F, "[mp-below-heard] at the ledge");
     const std::uint64_t stood = TickOf(match.World()) - came;
-    CHECK_MESSAGE((stood >= Ticks(1.0) && stood <= Ticks(1.3)), "[mp-below-heard] a second: " << stood);
-    CHECK_MESSAGE(match.Deeds(monster, 2, 5.0) == (std::vector<std::string>{"look", "calm"}), "[mp-below-heard]");
+    // (At half its pace its legs count as come forward every third step: its second may begin two before it last moved.)
+    CHECK_MESSAGE((stood >= Ticks(1.0) - 2U && stood <= Ticks(1.3)), "[mp-below-heard] a second: " << stood);
+    CHECK_MESSAGE(match.Deeds(monster, 4, 12.0) == (std::vector<std::string>{"peer", "walk_off", "look_back", "calm"}), "[mp-below-heard]");
     match.Run(static_cast<int>(Ticks(5.0)));
     CHECK_MESSAGE(OverGround(match.Stood(monster).feet, kHome) <= sim::kArriveMetres, "[mp-below-heard] home");
 }
@@ -726,7 +736,7 @@ TEST_CASE("world: ways: two that go to one place do not stand in one another, no
     match.Disarm(second);
     match.Put(match.shooter, {5.5F, 0.0F, 9.0F});
     float nearest = 10.0F;
-    for (std::uint64_t step = 0; step < Ticks(5.0); ++step) {
+    for (std::uint64_t step = 0; step < Ticks(7.0); ++step) {
         match.Run(1);
         nearest = std::min(nearest, OverGround(match.Stood(first).feet, match.Stood(second).feet));
     }
@@ -816,7 +826,7 @@ TEST_CASE("world: ways: two Clients see it go round the door where the Match has
     match.GetMut<PW::MonsterBrain>(monster)->heard = true;
     const auto away = [&] { return OverGround(match.Get<PW::MonsterBody>(monster)->feet, behind); };
     float behindBy = 0.0F;
-    for (int frame = 0; frame < 700 && away() > sim::kArriveMetres; ++frame) {
+    for (int frame = 0; frame < 1600 && away() > sim::kArriveMetres; ++frame) {
         session.Frames(1);
         for (std::size_t client = 0; client < 2; ++client) {
             behindBy = std::max(behindBy, OverGround(session.Client(client).Get<PW::MonsterBody>(monster)->feet, match.Get<PW::MonsterBody>(monster)->feet));
@@ -824,7 +834,7 @@ TEST_CASE("world: ways: two Clients see it go round the door where the Match has
     }
     CHECK_MESSAGE(away() <= sim::kArriveMetres, "[mp-clients] it went there: " << away());
     CHECK_MESSAGE(behindBy < 0.5F, "[mp-clients] on its way it is nearly where the Match has it: " << behindBy);
-    // There it looks about for 3 s: only its yaw turns.
+    // There it looks about for 3.5 s at least: only its yaw turns.
     session.Frames(90);
     for (std::size_t client = 0; client < 2; ++client) {
         K::World& seen = session.Client(client);

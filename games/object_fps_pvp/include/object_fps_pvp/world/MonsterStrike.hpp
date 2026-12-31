@@ -78,7 +78,7 @@ struct Quarry final {
 // the attack goes to (sim::AttackAim), where it may be aimed (sim::Aimed), and, of one that goes out from the body, behind
 // no wall. ready: from which tick each of its kind's attacks may begin again (MonsterBrain::attackReady).
 [[nodiscard]] GYO::Engine::Base::Result<std::vector<std::string_view>, GYO::Engine::Physics3d::Physics3dError> ReadyAttacks(
-    const Walls& walls, const Attacker& attacker, const std::vector<std::uint64_t>& ready, const Quarry& quarry, std::uint64_t now);
+    const Sightlines& walls, const Attacker& attacker, const std::vector<std::uint64_t>& ready, const Quarry& quarry, std::uint64_t now);
 
 // What a monster keeps from one attack to the next (MonsterBrain).
 struct AttackMemory final {
@@ -88,7 +88,7 @@ struct AttackMemory final {
 };
 // Begins the attack of a name if it may begin now (ReadyAttacks says when); else the monster stands and waits.
 [[nodiscard]] GYO::Engine::Base::Result<void, GYO::Engine::Physics3d::Physics3dError> BeginAttack(
-    const Walls& walls, const GameRules& rules, const Attacker& attacker, std::string_view name, const Quarry& quarry, std::uint64_t now,
+    const Sightlines& walls, const GameRules& rules, const Attacker& attacker, std::string_view name, const Quarry& quarry, std::uint64_t now,
     std::uint64_t stepNanoseconds, const AttackMemory& memory, K::Mut<MonsterAct>& act);
 
 struct StrikePlayersSystem final {

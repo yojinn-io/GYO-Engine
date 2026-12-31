@@ -217,7 +217,7 @@ TEST_CASE("world: the character's body is read from its file into the rig: the b
     REQUIRE_MESSAGE(shipped.has_value(), error);
     CHECK(shipped->characters.Player().bodySize == ShippedContent()->characters.Player().bodySize);
     CHECK(shipped->characters.Player().rig->scale == ShippedContent()->characters.Player().rig->scale);
-    folder.Character("15", R"({"height": 2.7, "radius": 0.3, "eye_height": 2.4, "crouch_height": 1.5, "crouch_eye_height": 1.3})");
+    folder.Character(CharacterVersion(), R"({"height": 2.7, "radius": 0.3, "eye_height": 2.4, "crouch_height": 1.5, "crouch_eye_height": 1.3})");
     const auto tall = PW::LoadGameContent(folder.root.string(), error);
     REQUIRE_MESSAGE(tall.has_value(), error);
     const object_fps_pvp::sim::BodySize& body = tall->characters.Player().bodySize;
@@ -230,7 +230,7 @@ TEST_CASE("world: the character's body is read from its file into the rig: the b
     CHECK_MESSAGE(tall->characters.Player().rig->scale == doctest::Approx(ShippedContent()->characters.Player().rig->scale * 1.5F), "[pvp-character-scale] " << tall->characters.Player().rig->scale);
     CHECK(tall->characterDigest != ShippedContent()->characterDigest);
     // A body the reader refuses, and a character file of version 1 (no body), do not load.
-    folder.Character("15", R"({"height": 1.8, "radius": 0.25, "eye_height": 2})");
+    folder.Character(CharacterVersion(), R"({"height": 1.8, "radius": 0.25, "eye_height": 2})");
     CHECK_FALSE(PW::LoadGameContent(folder.root.string(), error).has_value());
     CHECK_MESSAGE(error.find("an eye is above the top of its body") != std::string::npos, error);
     folder.Character("1", R"({})");
@@ -284,6 +284,14 @@ TEST_CASE("world: the character's body is read from its file into the rig: the b
     folder.Character("14", R"({"height": 1.8, "radius": 0.25, "eye_height": 1.6, "crouch_height": 1.2, "crouch_eye_height": 1.0})");
     CHECK_FALSE_MESSAGE(PW::LoadGameContent(folder.root.string(), error).has_value(), "[pvp-character-version] version 14 loaded");
     CHECK_MESSAGE(error.find("character.json: unsupported version") != std::string::npos, "[pvp-character-version] " << error);
+    // Version 15 had no solid_part and no health_bar: not read as version 16.
+    folder.Character("15", R"({"height": 1.8, "radius": 0.25, "eye_height": 1.6, "crouch_height": 1.2, "crouch_eye_height": 1.0})");
+    CHECK_FALSE_MESSAGE(PW::LoadGameContent(folder.root.string(), error).has_value(), "[pvp-character-version] version 15 loaded");
+    CHECK_MESSAGE(error.find("character.json: unsupported version") != std::string::npos, "[pvp-character-version] " << error);
+    // Version 16 had no moods: not read as version 17.
+    folder.Character("16", R"({"height": 1.8, "radius": 0.25, "eye_height": 1.6, "crouch_height": 1.2, "crouch_eye_height": 1.0})");
+    CHECK_FALSE_MESSAGE(PW::LoadGameContent(folder.root.string(), error).has_value(), "[pvp-character-version] version 16 loaded");
+    CHECK_MESSAGE(error.find("character.json: unsupported version") != std::string::npos, "[pvp-character-version] " << error);
 }
 
 TEST_CASE("world: the character's movement is read from its file into the rig and the rules; it is the character's digest, not the rules'") {
@@ -292,11 +300,12 @@ TEST_CASE("world: the character's movement is read from its file into the rig an
     const auto shipped = PW::LoadGameContent(folder.root.string(), error);
     REQUIRE_MESSAGE(shipped.has_value(), error);
     CHECK(shipped->characters.Player().movementAbility == ShippedContent()->characters.Player().movementAbility);
-    folder.CharacterMovement(R"({"mode": "walk", "movement_speed": 4.5, "crouch_speed_scale": 0.25, "jump_speed": 6, "sprint_speed_scale": 2})");
+    // Every value here differs from the shipped one: read from this file, not from the shipped content.
+    folder.CharacterMovement(R"({"mode": "walk", "movement_speed": 5.5, "crouch_speed_scale": 0.25, "jump_speed": 6, "sprint_speed_scale": 2})");
     const auto fast = PW::LoadGameContent(folder.root.string(), error);
     REQUIRE_MESSAGE(fast.has_value(), error);
     const object_fps_pvp::sim::MovementAbility& ability = *fast->characters.Player().movementAbility;
-    CHECK_MESSAGE(ability.movementSpeed == 4.5F, "[pvp-character-movement-read] " << ability.movementSpeed);
+    CHECK_MESSAGE(ability.movementSpeed == 5.5F, "[pvp-character-movement-read] " << ability.movementSpeed);
     CHECK(ability.crouchSpeedScale == 0.25F);
     CHECK(ability.jumpSpeed == 6.0F);
     CHECK(ability.sprintSpeedScale == 2.0F);

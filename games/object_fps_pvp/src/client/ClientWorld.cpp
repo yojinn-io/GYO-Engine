@@ -22,9 +22,12 @@
 #include "client/ListRows.hpp"
 #include "client/MerchantVisit.hpp"
 #include "client/ModelDraw.hpp"
+#include "client/MonsterMarks.hpp"
+#include "client/MonsterSounds.hpp"
 #include "client/MonsterView.hpp"
 #include "client/Overlay.hpp"
 #include "client/OwnHurt.hpp"
+#include "client/OwnStash.hpp"
 #include "client/PortalRoomsView.hpp"
 #include "client/TargetView.hpp"
 #include "object_fps_pvp/client/DeveloperMode.hpp"
@@ -56,6 +59,7 @@
 #include "object_fps_pvp/present/Interpolation.hpp"
 #include "object_fps_pvp/present/RoundTexts.hpp"
 #include "object_fps_pvp/present/SkyCourse.hpp"
+#include "object_fps_pvp/sim/CharacterList.hpp"
 #include "object_fps_pvp/sim/CombatRules.hpp"
 #include "object_fps_pvp/world/BodyHits.hpp"
 #include "object_fps_pvp/world/FinalStats.hpp"
@@ -223,7 +227,7 @@ const R::ClearColorConfig kSky{R::ClearColorConfig::Mode::Custom, R::Color8{120,
 struct SimControls final {
     static constexpr bool kInSummary = false;
     present::StepInput pending;
-    std::optional<double> viewTick;              // the time the frame showed (ViewTime); none: the confirmed tick
+    std::optional<double> viewTick;              // the time the player saw (ViewTime); none: the confirmed tick
     std::optional<WT::Nanoseconds> lastArrival;  // when controls last came (none yet: stale)
     std::vector<WT::Nanoseconds> recent;         // the recent intervals between two arrivals, oldest first
     bool stale = true;
@@ -532,6 +536,11 @@ K::SystemResult RequestAssets(K::Res<WA::AssetRequests> requests, K::Res<ClientS
         // A shot cue has no clip of its own (its weapon's shot sound is requested above).
         if (cue && !cue->clip.empty() && a.clips.count(cue->clip) == 0) a.clips[cue->clip] = requests->Load<AU::Clip>(A::AssetId(cue->clip));
     }
+    for (const auto& [name, cues] : screen->presentation->monsterCues) {
+        for (const std::string& clip : present::ClipsOf(cues)) {
+            if (a.clips.count(clip) == 0) a.clips[clip] = requests->Load<AU::Clip>(A::AssetId(clip));
+        }
+    }
     return {};
 }
 
@@ -734,8 +743,8 @@ K::SystemResult WriteStepInput(K::Res<WT::Tick> tick, K::Res<N::NetWorldLink> li
                                K::ResMut<SimControls> state, K::ResMut<ClientItemRequests> requests) {
     if (link->clientPeer == 0 || !inputs.Contains(link->clientPeer)) return {};
     const PW::PlayerInput input = StepInputOf(*state, rules->tables.movement, requests.Get(), tick->value);
-    // The time the player saw (net F2): the other players' timeline of the frame the controls came from (a tick and
-    // its fraction in a byte), or the confirmed point before it is timed.
+    // The time the player saw (net F2): the one the others were shown at as it gave the controls (a tick and its fraction
+    // in a byte), or the confirmed point before that is timed. The Match judges its shots there (world/BodyHistory.hpp).
     N::ViewTime seen{replica->latestConfirmed.value_or(0), 0};
     if (const auto view = state.Read().viewTick; view && *view >= 0.0) {
         const double whole = std::floor(*view);
@@ -1308,7 +1317,7 @@ K::SystemResult PlaySounds(K::Res<PW::LocalUser> user, K::Res<ClientAssets> asse
                                     K::Read<PW::ShotRecord>, K::Read<PW::HitLog>> players,
                            K::Query<K::Read<PW::CharacterKindId>, K::Read<PW::MonsterBody>> monsters,
                            K::Query<K::Read<HeldView>> helds, K::Query<K::Read<PW::PickupRecord>> pickups, K::Res<WT::ActiveTime> time,
-                           K::Res<ClientOccluders> occluders, K::ResMut<ClientSound> sound) {
+                           K::Res<ClientOccluders> occluders, K::Res<MonsterSounds> monsterSounds, K::ResMut<ClientSound> sound) {
     ClientSound& s = sound.Get();
     // The placed cues are this frame's whether or not they can be played.
     const std::vector<PlacedCue> placedCues = std::exchange(s.cues, {});
@@ -1346,7 +1355,8 @@ K::SystemResult PlaySounds(K::Res<PW::LocalUser> user, K::Res<ClientAssets> asse
     });
     // The other players' cues are heard at the own player's ear, from the middle of their body; what is drawn between
     // them lowers them (Occluded: the same as hides a label).
-    const auto heardGains = [&](const present::SoundCue cue, const Math::Vec3 source) -> std::optional<present::StereoGains> {
+    // cue: a SoundCue, or one of the settings' that is none (a monster's).
+    const auto heardGains = [&](const auto& cue, const Math::Vec3 source) -> std::optional<present::StereoGains> {
         if (own.body == nullptr) return std::nullopt;
         const Math::Vec3 ear = own.body->feet + Math::Vec3{0.0F, sim::EyeHeight(*own.size, own.body->crouched != 0), 0.0F};
         const bool occluded = Occluded(occluders->View(), ear, source);
@@ -1377,6 +1387,9 @@ K::SystemResult PlaySounds(K::Res<PW::LocalUser> user, K::Res<ClientAssets> asse
     };
     // A door is heard from its leaf (its own leaf does not stand between: the cue is inside it).
     for (const auto& [cue, leaf] : placedCues) heardAt(cue, leaf);
+    for (const PlacedSound& one : monsterSounds->now) {
+        if (const auto gains = heardGains(one.cue, one.at)) play(one.cue, *gains);
+    }
     const double now = static_cast<double>(time->elapsed) / 1e9;
     std::set<K::EntityId> seen;
     players.ForEach([&](const K::EntityId id, const PW::Owner& owner, const PW::CharacterKindId&, const PW::PlayerBody& body,
@@ -1401,7 +1414,7 @@ K::SystemResult PlaySounds(K::Res<PW::LocalUser> user, K::Res<ClientAssets> asse
             }
         };
         // Every player's steps.
-        const auto step = s.steps[id].Observe(body.feet, body.grounded != 0, body.crouched != 0, combat.lives, settings);
+        const auto step = s.steps[id].Observe(body.feet, body.grounded != 0, body.crouched != 0, combat.lives, settings.footsteps);
         if (step != present::FootstepTracker::Step::None) {
             sounded(step == present::FootstepTracker::Step::Footstep ? present::SoundCue::Footstep : present::SoundCue::Landing);
         }
@@ -1565,6 +1578,7 @@ K::SystemResult GatherOccluders(K::Res<ClientDoors> doors, K::Query<K::Read<PW::
 // bodies, the nearest). Resting on a thing with a label holds its name; anything else lets the name linger and fade.
 K::SystemResult AimNames(K::Res<WT::ActiveTime> time, K::Res<ClientOccluders> occluders, K::Res<ClientCharacters> characters,
                          K::Res<PW::GameRules> rules, K::Query<K::Read<PW::CharacterKindId>, K::Read<PW::MonsterBody>, K::Read<PW::MonsterHealth>> monsters,
+                         K::Res<RemoteView> remote, K::Res<ClientView> sim,
                          K::Query<K::Read<C::ComputedCamera>> cameras, K::Query<K::Read<T::GlobalTransform>> views,
                          K::Query<K::Read<Overhead>> labels, K::ResMut<AimedName> aimed) {
     const C::ComputedCamera* world = cameras.Get<C::ComputedCamera>(kCamera);
@@ -1576,7 +1590,9 @@ K::SystemResult AimNames(K::Res<WT::ActiveTime> time, K::Res<ClientOccluders> oc
     std::vector<AimShape> bodies = characters->shapes;
     monsters.ForEach([&](const K::EntityId id, const PW::CharacterKindId& kind, const PW::MonsterBody& body, const PW::MonsterHealth& health) {
         if (!health.Alive()) return;
-        for (const character::HitShape& shape : MonsterShapes(PW::KindOf(*rules, kind), body)) bodies.push_back(AimShape{shape, id});
+        for (const PW::PlacedPart& part : MonsterPartsNow(PW::KindOf(*rules, kind), body, MomentNow(*remote, *sim, id))) {
+            if (!part.covered) bodies.push_back(AimShape{part.shape, id});
+        }
     });
     const K::EntityId on = AimedAt(*ray, kFar, occluders->View(), bodies);
     const Overhead* label = on != 0 ? labels.Get<Overhead>(on) : nullptr;
@@ -2179,9 +2195,9 @@ K::SystemResult EnterTalk(K::Res<OverlayDocument> overlay, K::Res<MerchantShop> 
     return {};
 }
 
-// Talk: 取引する opens the shop; さようなら and Esc go back to the game.
-K::SystemResult TalkActions(K::MessageReader<Ui::UiAction> actions, K::Res<ClientControls> controls, K::ResMut<GamePageRequest> page) {
-    if (controls->escapePressed) {
+// Talk: 取引する opens the shop; さようなら and Esc go back to the game, and so does the own player hurt (as the inventory).
+K::SystemResult TalkActions(K::MessageReader<Ui::UiAction> actions, K::Res<ClientControls> controls, K::Res<OwnHurt> hurt, K::ResMut<GamePageRequest> page) {
+    if (controls->escapePressed || hurt->now) {
         page->Request(GamePage::Playing);
         return {};
     }
@@ -2198,6 +2214,7 @@ K::SystemResult EnterShop(K::Res<OverlayDocument> overlay, K::Res<MerchantShop> 
     visit->picked = 0;
     visit->focusedRow.reset();
     visit->result.clear();
+    visit->asked = 0;  // the answer to one asked before the shop was closed is not this visit's to say
     const Merchant* merchant = VisitedMerchant(*shop, *visit);
     Ui::UiBindings bindings;
     bindings.Set("title", merchant != nullptr ? merchant->name : visit.Read().merchant);
@@ -2216,15 +2233,32 @@ std::string OfferText(const PW::GameRules& rules, const present::UiLines& lines,
     return GivenText(rules, lines, offer, *given);
 }
 
+// The offer asked into the World: what of the player's it goes to is judged on the last picture (where each item goes is
+// said once it is there), and not asked for when it does not fit.
+void AskOffer(const PW::GameRules& rules, const present::UiLines& lines, const Merchant& merchant, const MerchantOffer& offer, const ClientView& view,
+              OwnStash& own, MerchantVisit& visit) {
+    if (own.requests->Waiting(visit.asked)) return;
+    const GiveResult fits = GiveOffer(rules, view.carried, offer);
+    if (fits.refused) {
+        visit.result = merchant.noRoom.text;
+        return;
+    }
+    std::vector<PW::CarriedItem> items;
+    for (const PW::PickupContent& item : offer.items) items.push_back({rules.items[item.definition].id, {}, item.rounds, item.count});
+    visit.asked = AskGive(own, view, std::move(items));
+    visit.givenText = GivenText(rules, lines, offer, fits);
+}
+
 // Shop: a row clicked or focused (the arrows) picks its offer, ◀ / ▶ the first of another page, as in the lobby; 受け取る,
-// and Enter on a row, gives the picked one to the save (GiveOfferToSave: all of it or none); 戻る goes back to the talk;
-// Esc to the game. A game whose stage takes the carried items writes them back when it ends (GameOrigin::
-// takesCarried): there a merchant gives nothing and says so (a merchant there is RC-MC2's, through the Match).
+// and Enter on a row, gives the picked one, all of it or none: where the player wears the save's items, to the save
+// (GiveOfferToSave); else to the player in the World (AskOffer), one at a time; 戻る goes back to the talk; Esc, and the own
+// player hurt, to the game.
 K::SystemResult ShopActions(K::MessageReader<Ui::UiAction> actions, K::Res<MerchantShop> shop, K::Res<GameOrigin> origin,
-                            K::Res<PW::GameRules> rules, K::Res<InterfaceLines> lines, K::ResMut<MerchantVisit> visit, K::Res<ClientControls> controls,
+                            K::Res<PW::GameRules> rules, K::Res<InterfaceLines> lines, K::Res<ClientView> view, K::ResMut<OwnStash> own, K::ResMut<MerchantVisit> visit,
+                            K::Res<ClientControls> controls, K::Res<OwnHurt> hurt,
                             K::ResMut<GamePageRequest> page, K::ResMut<WornSave> worn,
                             K::Query<K::Write<Ui::UiBindings>, K::Read<Ui::UiRootState>> roots) {
-    if (controls->escapePressed) {
+    if (controls->escapePressed || hurt->now) {
         page->Request(GamePage::Playing);
         return {};
     }
@@ -2237,6 +2271,14 @@ K::SystemResult ShopActions(K::MessageReader<Ui::UiAction> actions, K::Res<Merch
         MerchantVisit& v = visit.Get();
         v.focusedRow = focusedRow;
         if (focusedRow) v.picked = v.picked / kOfferRows.size() * kOfferRows.size() + *focusedRow;
+        changed = true;
+    }
+    for (const StashAnswer& answer : own.Read().answers) {
+        if (merchant == nullptr || answer.asked.request.request != visit.Read().asked) continue;
+        const std::optional<PW::ItemRefusal>& refused = answer.result.refused;
+        visit->result = !refused                                  ? visit.Read().givenText
+                        : *refused == PW::ItemRefusal::SlotTaken ? merchant->noRoom.text
+                                                                 : ResultText(answer.result, lines->lines);
         changed = true;
     }
     for (const Ui::UiAction* action : actions.Read()) {
@@ -2252,8 +2294,8 @@ K::SystemResult ShopActions(K::MessageReader<Ui::UiAction> actions, K::Res<Merch
         if (id == "pvp.offer_prev" || id == "pvp.offer_next") {
             const std::size_t pages = PageCount(merchant->offers.size(), kOfferRows.size());
             v.picked = Turned(v.picked / kOfferRows.size(), pages, id == "pvp.offer_next") * kOfferRows.size();
-        } else if (take && origin->takesCarried) {
-            v.result = Tell(lines->lines, UiLine::MerchantNotHere);
+        } else if (take && !origin->wearsCarried) {
+            AskOffer(*rules, lines->lines, *merchant, merchant->offers[v.picked], *view, own.Get(), v);
         } else if (take) {
             const MerchantOffer& offer = merchant->offers[v.picked];
             const auto given = GiveOfferToSave(origin->savePath, *rules, offer);
@@ -2621,6 +2663,8 @@ K::SystemResult InterpolateRemotes(K::Res<ClientView> sim, K::Res<WT::RealTime> 
         view.timeline = {};
     }
     view.lastFrameAt = real->elapsed;
+    view.shownBefore = view.shownAt;
+    view.shownAt = TimeShown(view.timeline, sim->latestConfirmed);
     const auto write = [&](const K::EntityId id, auto& query, const auto& value) {
         using T = typename std::remove_cvref_t<decltype(value)>::value_type;
         auto now = query.template GetMut<T>(id);
@@ -2693,6 +2737,7 @@ void BuildSim(O::WorldSetup& setup) {
     setup.ExchangeIn([exchange](K::World& world) -> Base::Result<void, O::OrchestrationError> {
         TakeControls(*exchange, world);
         TakeItemOps(*exchange, world);
+        TakeStashRequests(*exchange, world, true);
         WantInteractables(*exchange, world);
         TakeWornSave(*exchange, world);
         const SimHandIn& now = *world.Resource<SimHandIn>();
@@ -2706,6 +2751,7 @@ void BuildSim(O::WorldSetup& setup) {
     });
     setup.ExchangeOut([exchange](K::World& world) -> Base::Result<void, O::OrchestrationError> {
         exchange->PutSnapshot(SnapshotOf(world));
+        PutStashAnswers(*exchange, world);
         return {};
     });
 }
@@ -2739,6 +2785,7 @@ void BuildSolo(O::WorldSetup& setup, const ScreenChange& screen) {
     setup.ExchangeIn([exchange](K::World& world) -> Base::Result<void, O::OrchestrationError> {
         TakeControls(*exchange, world);
         TakeItemOps(*exchange, world);
+        TakeStashRequests(*exchange, world, false);
         WantInteractables(*exchange, world);
         TakeWornSave(*exchange, world);
         // The pause: virtual time stops (world_time's TimeControl), so do the steps.
@@ -2749,6 +2796,7 @@ void BuildSolo(O::WorldSetup& setup, const ScreenChange& screen) {
     });
     setup.ExchangeOut([exchange](K::World& world) -> Base::Result<void, O::OrchestrationError> {
         exchange->PutSnapshot(SnapshotOf(world));
+        PutStashAnswers(*exchange, world);
         return {};
     });
 }
@@ -2792,6 +2840,8 @@ void RegisterFrameTypes(O::WorldSetup& setup) {
     RegisterGroundViewTypes(setup);
     RegisterFixtureViewTypes(setup);
     RegisterMonsterViewTypes(setup);
+    RegisterMonsterMarkTypes(setup);
+    RegisterMonsterSoundTypes(setup);
     RegisterPortalRoomsViewTypes(setup);
     r.Resource<ClientSound>({.name = "object_fps_pvp.ClientSound"});
     r.Resource<ClientOccluders>({.name = "object_fps_pvp.ClientOccluders"});
@@ -2863,12 +2913,14 @@ void BuildGame(O::WorldSetup& setup, const ClientOptions& options, const ScreenC
     BuildDoorView(setup);
     BuildFocusPrompt(setup);
     BuildMonsterView(setup);
+    BuildMonsterMarks(setup);
+    BuildMonsterSounds(setup);
     BuildPortalRoomsView(setup);
     BuildDepartureView(setup, K::Condition<&GameShowsNow>("object_fps_pvp.GameShows"));
     r.AddSystem<&ShowOwnHits>(InUpdate(std::string(ShowOwnHitsSystem::kName), {DecideHudSystem{}}));
     r.AddSystem<&ShowHitMarker>(InUpdate("object_fps_pvp.ShowHitMarker", {ShowOwnHitsSystem{}}));
     r.AddSystem<&GatherOccluders>(InUpdate(std::string(GatherOccludersSystem::kName), {ShowDoorsSystem{}}));
-    r.AddSystem<&PlaySounds>(InUpdate("object_fps_pvp.PlaySounds", {GatherOccludersSystem{}}));
+    r.AddSystem<&PlaySounds>(InUpdate("object_fps_pvp.PlaySounds", {GatherOccludersSystem{}, HearMonstersSystem{}}));
     r.AddSystem<&NoteOwnHits>(InUpdate("object_fps_pvp.NoteOwnHits"));
     r.AddSystem<&TagPlayerOverheads>(InUpdate("object_fps_pvp.TagPlayerOverheads", {PoseCharactersSystem{}, AddCharactersSystem{}}));
     r.AddSystem<&TagTargetOverheads>(InUpdate("object_fps_pvp.TagTargetOverheads"));
@@ -2937,6 +2989,7 @@ void BuildGame(O::WorldSetup& setup, const ClientOptions& options, const ScreenC
     SoundPort* port = setup.ProductBuffer().Find<SoundPort>();
     ClientExchange* exchange = setup.ProductBuffer().Find<ClientExchange>();
     GYO_ASSERT(exchange != nullptr && "the Client's Worlds need ConfigureClient (it makes their ClientExchange)");
+    BuildOwnStash(setup, exchange->Stash(), SavePath(dataDirectory), change.screen == Screen::SoloGame);
     const PW::RuleTables tables = options.content->game->RulesOf(PlayingEndOf(change), RoomTeamRulesOf(change, options), StageOf(change, options)).tables;
     const auto* start = setup.ProductBuffer().Find<ClientStart>();
     GYO_ASSERT(start != nullptr && "the Client's Worlds need ConfigureClient (it keeps their ClientStart)");
@@ -3096,6 +3149,7 @@ void BuildGame(O::WorldSetup& setup, const ClientOptions& options, const ScreenC
         return {};
     });
     setup.ExchangeIn([exchange](K::World& world) -> Base::Result<void, O::OrchestrationError> {
+        TakeStashAnswers(world);
         ApplySnapshot(*exchange, world);
         return {};
     });
@@ -3117,12 +3171,13 @@ void BuildGame(O::WorldSetup& setup, const ClientOptions& options, const ScreenC
         step.locked = world.Resource<DeparturePhase>()->setOff || OnlyLooks(page);
         step.readyToGo = world.Resource<DepartureLoad>()->readyToGo;
         const RemoteView& remote = *world.Resource<RemoteView>();
-        exchange->AddControls(step, remote.timeline.synced ? std::optional<double>(remote.timeline.tick) : std::nullopt);
+        exchange->AddControls(step, remote.shownBefore);
         exchange->AskItemOps(TakeInventoryOps(world));
         AskWornSave(*exchange, world);
         // Single player's pause: the Solo World stops on the pause page and the settings opened from it (a Match does not wait; the loading neither:
-        // the start waits for the player's readiness in the steps).
-        exchange->SetPaused(solo && HoldsSoloGame(page));
+        // the start waits for the player's readiness in the steps). Once what was asked for the stash is answered: a World that
+        // stands still answers nothing, and the file could not be written (AskOwnSave).
+        exchange->SetPaused(solo && HoldsSoloGame(page) && !exchange->Stash().Waiting());
         exchange->SetShowsInteractables(ShowsCheck(*world.Resource<ClientSettings>(), *world.Resource<DeveloperRights>(), &ClientSettings::showInteractables));
         // Multiplayer: the hand-in's sends asked so far (HandIn), and the leave's (LeaveByMenu), for the Sim World to send.
         // Not one asked in the frame a new entry took the old one's place (WriteOutcome): what that carries is not read yet.
@@ -3585,6 +3640,15 @@ std::optional<PresentationContent> LoadPresentation(const std::string& root, std
             auto look = sim::ParseItemLook(files.TextAt("items/" + path), error);
             if (!look) throw std::runtime_error(root + "/items/" + path + ": " + error);
             content.itemLooks.push_back(std::move(*look));
+        }
+        // Every character's sounds (the picture's part of its file too).
+        const auto characters = sim::ParseCharacterList(files.TextAt("characters/characters.json"), error);
+        if (!characters) throw std::runtime_error(root + "/characters/characters.json: " + error);
+        for (const std::string& name : characters->names) {
+            const std::string path = "characters/" + name + "/character.json";
+            auto cues = present::ParseMonsterCues(files.TextAt(path), content.sound, error);
+            if (!cues) throw std::runtime_error(root + "/" + path + ": " + error);
+            content.monsterCues[name] = std::move(*cues);
         }
     } catch (const std::exception& exception) {
         error = exception.what();

@@ -209,8 +209,8 @@ const FieldTable<ChestFields>& ChestTable() {
             .Part(&ChestFields::fixture, FixtureTable({1.0, 0.6, 0.6}, {0.45, 0.32, 0.18}))
             .Integer("slots", &ChestFields::slots, {"枠の数", "Slots"}, 12, {.min = 1, .max = kMaxNumberedSlots},
                      "is not 1 to " + std::to_string(kMaxNumberedSlots))
-            .Reference("table", &ChestFields::table, {"ドロップ表", "Loot table"}, LootTableList(), &ReadLootTable,
-                       Words{"箱の中身を決める表", "What the chest holds"})
+            .Reference("table", &ChestFields::table, {"ドロップ表", "Loot table"}, LootTableList(), &ReadLootTable)
+            .Help({"箱の中身を決める表", "What the chest holds"})
             .Id("name", &ChestFields::name, {"名前の ID", "Name Id"}, kMaxDisplayNameBytes)
             .Rule("slots", {"枠が足りません。ドロップ表から出る数が入りません", "Too few slots for what the loot table can give"}, &MoreThanItsSlots);
     return table;
@@ -433,7 +433,8 @@ SceneKind SwitchesKind() {
                      .turnedOff = {"turned_off", {"オフになった", "Turned off"}},
                      .toggle = {"toggle", {"切り替える", "Toggle"}},
                      .turnOn = {"turn_on", {"オンにする", "Turn on"}},
-                     .turnOff = {"turn_off", {"オフにする", "Turn off"}}});
+                     .turnOff = {"turn_off", {"オフにする", "Turn off"}},
+                     .starts = "starts_on"});
     // How it is and what turns it are those of all that is on or off (RegisterOnOff).
     kind.build = [](O::WorldSetup& setup) { setup.Registrar().Component<SwitchLight>({.name = "SwitchLight"}); };
     kind.readScene = &ReadSwitch;

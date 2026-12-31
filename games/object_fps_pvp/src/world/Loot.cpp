@@ -3,6 +3,7 @@
 #include "data/FieldTable.hpp"
 #include "data/JsonFields.hpp"
 #include "object_fps_pvp/sim/Arena.hpp"
+#include "object_fps_pvp/sim/SplitMix64.hpp"
 #include "object_fps_pvp/world/ContentHash.hpp"
 #include "world/ContentLists.hpp"
 #include "world/ContentReading.hpp"
@@ -89,27 +90,17 @@ const Table<LootTable>& LootFields() {
     return table;
 }
 
-// SplitMix64 (Steele, Lea and Flood 2014): the next number of the sequence that begins at state. Whole numbers only, and
-// not the standard library's distributions, whose results are each library's own.
-std::uint64_t NextRandom(std::uint64_t& state) {
-    state += 0x9E3779B97F4A7C15ULL;
-    std::uint64_t mixed = state;
-    mixed = (mixed ^ (mixed >> 30U)) * 0xBF58476D1CE4E5B9ULL;
-    mixed = (mixed ^ (mixed >> 27U)) * 0x94D049BB133111EBULL;
-    return mixed ^ (mixed >> 31U);
-}
-
 // One of a range's numbers. (The remainder favours the low ones by less than one part in 2^32: a range has at most 2^32
 // numbers, a pool's weights add up to far less than 2^64.)
 std::uint32_t PickIn(const LootRange& range, std::uint64_t& state) {
     const std::uint64_t numbers = std::uint64_t{range.most} - range.least + 1;
-    return range.least + static_cast<std::uint32_t>(NextRandom(state) % numbers);
+    return range.least + static_cast<std::uint32_t>(sim::NextRandom(state) % numbers);
 }
 
 const LootEntry& PickEntry(const LootPool& pool, std::uint64_t& state) {
     std::uint64_t total = 0;
     for (const LootEntry& entry : pool.entries) total += entry.weight;
-    std::uint64_t left = NextRandom(state) % total;
+    std::uint64_t left = sim::NextRandom(state) % total;
     for (const LootEntry& entry : pool.entries) {
         if (left < entry.weight) return entry;
         left -= entry.weight;
@@ -194,26 +185,8 @@ std::optional<LootTable> ParseLootTable(const std::string_view text, const ItemT
 
 LootTablesRead ReadLootTables(ContentReading& reading, const ItemTables& items) {
     LootTablesRead read;
-    const std::string index = IndexOf(LootTableList());
-    const auto files = reading.List(LootTableList(), ParseLootList);
-    if (!files) {
-        read.unread.push_back({.id = {}, .because = index});
-        return read;
-    }
-    for (const ContentReading::File& file : *files) {
-        if (!file.text) {
-            read.unread.push_back({.id = {}, .because = index});
-            continue;
-        }
-        data::Refusal refusal;
-        if (auto table = ParseTable(*file.text, {items, read.tables, read.unread}, refusal)) {
-            read.tables.push_back(std::move(*table));
-            reading.Read(file.path);
-        } else {
-            read.unread.push_back({.id = IdOf(*file.text), .because = refusal.because.value_or(file.path)});
-            reading.Refuse(file.path, std::move(refusal));
-        }
-    }
+    const auto parse = [&](const std::string_view text, data::Refusal& refusal) { return ParseTable(text, {items, read.tables, read.unread}, refusal); };
+    ReadEach(reading, LootTableList(), ParseLootList, parse, read.tables, read.unread);
     return read;
 }
 

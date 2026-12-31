@@ -29,25 +29,25 @@ std::string Attack(const std::string& name, const std::string& damage, const std
 }
 // (Its crouched height is never its own: a monster does not crouch.)
 std::string KindText(const std::string& attacks) {
-    return R"({"version": 15, "body": {"height": 1.5, "radius": 0.5, "eye_height": 1.1, "crouch_height": 1.2, "crouch_eye_height": 1.0},
+    return CharacterHead() + R"("body": {"height": 1.5, "radius": 0.5, "eye_height": 1.1, "crouch_height": 1.2, "crouch_eye_height": 1.0},
         "movement": {"mode": "walk", "movement_speed": 2.5, "step_height": 0.5, "turn_degrees_per_second": 240}, "attacks": [)" +
            attacks + R"(], "health": {"maximum_hp": 100, "parts": [{"name": "body", "permille": 1000}]},
-        "remains_seconds": 0.5, "blocks": {"body": [1, 1, 1]}})";
+        "remains_seconds": 0.5, "blocks": {"body": [1, 1, 1]}, "moods": ["calm", "wary", "search", "hunt"]})";
 }
 constexpr double kWindup = 0.8, kRecovery = 0.6, kCooldown = 2.0;
 constexpr std::uint32_t kDamage = 25'000;
 
 // Stands, and strikes whoever is near enough; it sees all round, but its attack goes only where it is turned.
-const std::string kPost = R"({"version": 1, "id": "post", "think_seconds": 0.1, "sight": {"metres": 8, "degrees": 360}, "hearing": 1, "states": [
+const std::string kPost = R"({"version": 3, "id": "post", "think_seconds": 0.1, "sight": {"zones": [{"degrees": 360, "from_metres": 0, "to_metres": 8}]}, "hearing": 1, "states": [
     {"name": "guard", "choices": [
         {"name": "strike", "score": 1, "when": [{"is": "target_within", "metres": 1.5}, {"is": "attack_ready", "attack": "slam"}],
          "do": {"action": "attack", "attack": "slam"}},
         {"name": "wait", "score": 0, "do": {"action": "stand"}}]}]})";
 // Strikes on without asking whether it may.
-const std::string kEager = R"({"version": 1, "id": "eager", "think_seconds": 0.1, "sight": {"metres": 8, "degrees": 360}, "hearing": 0, "states": [
+const std::string kEager = R"({"version": 3, "id": "eager", "think_seconds": 0.1, "sight": {"zones": [{"degrees": 360, "from_metres": 0, "to_metres": 8}]}, "hearing": 0, "states": [
     {"name": "strike", "do": {"action": "attack", "attack": "slam"}}]})";
 // Of two attacks it takes the quick one before it, and the wide one when what it sees is not there.
-const std::string kTwofold = R"({"version": 1, "id": "twofold", "think_seconds": 0.1, "sight": {"metres": 8, "degrees": 360}, "hearing": 0, "states": [
+const std::string kTwofold = R"({"version": 3, "id": "twofold", "think_seconds": 0.1, "sight": {"zones": [{"degrees": 360, "from_metres": 0, "to_metres": 8}]}, "hearing": 0, "states": [
     {"name": "guard", "choices": [
         {"name": "jab", "score": 2, "when": [{"is": "attack_ready", "attack": "jab"}], "do": {"action": "attack", "attack": "jab"}},
         {"name": "sweep", "score": 1, "when": [{"is": "attack_ready", "attack": "sweep"}], "do": {"action": "attack", "attack": "sweep"}},
@@ -475,6 +475,9 @@ TEST_CASE("world: strikes: two Clients, and a third that comes in the middle, se
     session.clients[2] = std::move(late);
     // Compared where nothing it does is still on its way: it stands in an attack, its last value sent a while ago.
     std::size_t compared = 0;
+    const PW::MonsterMood hunts{sim::MoodNumber(content->characters.kinds.at(1).moods, "hunt")};
+    REQUIRE(hunts.mood != 0U);
+    REQUIRE(*match.Get<PW::MonsterMood>(monster) == hunts);
     for (int frame = 0; frame < 1200 && compared < 2; ++frame) {
         session.Frame();
         if (PlayerOf(match, 3) == 0 || TickOf(match) != acts() + Ticks(kWindup) - 2 || session.Client(2).Get<PW::MonsterAct>(monster) == nullptr) continue;
@@ -485,13 +488,15 @@ TEST_CASE("world: strikes: two Clients, and a third that comes in the middle, se
             REQUIRE_MESSAGE(seen.Get<PW::MonsterAct>(monster) != nullptr, "[ms-clients]");
             CHECK_MESSAGE(*seen.Get<PW::MonsterAct>(monster) == *match.Get<PW::MonsterAct>(monster), "[ms-clients] what it does");
             CHECK_MESSAGE(*seen.Get<PW::MonsterBody>(monster) == *match.Get<PW::MonsterBody>(monster), "[ms-clients] where");
+            REQUIRE_MESSAGE(seen.Get<PW::MonsterMood>(monster) != nullptr, "[mv-clients]");
+            CHECK_MESSAGE(*seen.Get<PW::MonsterMood>(monster) == hunts, "[mv-clients] that it hunts, also who came after it began to");
             CHECK_MESSAGE(seen.Get<PW::MonsterBrain>(monster) == nullptr, "[ms-clients] its mind is the Match's alone");
         }
     }
     CHECK_MESSAGE(compared == 2U, "[ms-clients] two blows with all three there");
 }
 
-TEST_CASE("world: strikes: on the shipped training ground nobody who stands at a spawn is hunted; one who walks up to it is") {
+TEST_CASE("world: strikes: on the shipped training ground nobody who stands at a spawn is noticed; one who walks up to it is") {
     const auto content = ContentAsShipped();
     const auto spawns = content->arenas.front().spawns;
     REQUIRE(spawns.size() == 4U);
@@ -501,8 +506,13 @@ TEST_CASE("world: strikes: on the shipped training ground nobody who stands at a
         const K::EntityId monster = match.Out();
         REQUIRE_MESSAGE(match.World().Get<PW::MonsterBrain>(monster) != nullptr, "the shipped one has a brain");
         const PW::MonsterBody stood = *match.World().Get<PW::MonsterBody>(monster);
-        match.Run(static_cast<int>(Ticks(10.0)));
-        CHECK_MESSAGE(match.World().Get<PW::MonsterBrain>(monster)->target == 0U, "[ms-shipped-calm]");
+        const PW::MonsterMood calm = *match.World().Get<PW::MonsterMood>(monster);
+        bool noticed = false;
+        for (std::uint64_t step = 0; step < Ticks(60.0) && !noticed; ++step) {
+            match.Run(1);
+            noticed = !match.World().Get<PW::MonsterBrain>(monster)->notices.empty() || !(*match.World().Get<PW::MonsterMood>(monster) == calm);
+        }
+        CHECK_MESSAGE(!noticed, "[ms-shipped-calm]");
         CHECK_MESSAGE(OverGround(match.World().Get<PW::MonsterBody>(monster)->feet, stood.feet) < 0.01F, "[ms-shipped-calm]");
         CHECK_MESSAGE(match.Combat(match.shooter).hp == 100'000U, "[ms-shipped-calm]");
     }

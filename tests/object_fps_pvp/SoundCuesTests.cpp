@@ -1,17 +1,22 @@
 #include <doctest/doctest.h>
 
+#include "object_fps_pvp/present/MonsterVoice.hpp"
 #include "object_fps_pvp/present/SoundCues.hpp"
+#include "object_fps_pvp/sim/Brain.hpp"
+#include "object_fps_pvp/sim/CharacterList.hpp"
 
 #include "engine/asset/LoadContext.hpp"
 #include "engine/audio/AudioFormat.hpp"
 #include "engine/audio/WavLoader.hpp"
 #include "engine/json/Document.hpp"
 
+#include <algorithm>
 #include <cmath>
 #include <fstream>
 #include <initializer_list>
 #include <limits>
 #include <map>
+#include <optional>
 #include <set>
 #include <span>
 #include <sstream>
@@ -120,6 +125,7 @@ TEST_CASE("PvP sound settings parse the product content and reject bad values") 
              {"a cue's group not among the groups", Changed("\"volume\": 0.9, \"group\": \"effects\"", "\"volume\": 0.9, \"group\": \"music\"")},
              {"a shot cue with a clip", Changed("\"local_shot\": { \"volume\": 0.8 }",
                                                 "\"local_shot\": { \"clip\": \"object_fps_pvp.audio.gun_shoot\", \"volume\": 0.8 }")},
+             {"a shot cue with a member no cue has", Changed("\"local_shot\": { \"volume\": 0.8 }", "\"local_shot\": { \"volume\": 0.8, \"maximum_distanse\": 9 }")},
              {"a shot cue with a group", Changed("\"remote_shot\": { \"volume\": 1.0,", "\"remote_shot\": { \"group\": \"effects\", \"volume\": 1.0,")},
              {"a volume above 4", Changed("\"volume\": 0.8", "\"volume\": 9.0")},
              {"a cue with an empty clip", Changed("\"hit_taken\": { \"clip\": \"object_fps_pvp.audio.hit_flesh\"", "\"hit_taken\": { \"clip\": \"\"")},
@@ -189,7 +195,7 @@ TEST_CASE("PvP sound settings leave out a cue or a section the file does not wri
         FootstepTracker steps;
         bool stepped = false;
         const auto observe = [&](const Vec3 at, const bool grounded) {
-            stepped |= steps.Observe(at, grounded, false, 1, *parsed) != FootstepTracker::Step::None;
+            stepped |= steps.Observe(at, grounded, false, 1, parsed->footsteps) != FootstepTracker::Step::None;
         };
         for (int i = 0; i <= 20; ++i) observe({0.5F * static_cast<float>(i), 0, 0}, true);
         observe({11, 1, 0}, false);
@@ -204,7 +210,7 @@ TEST_CASE("PvP sound settings leave out a cue or a section the file does not wri
         FootstepTracker absent;
         bool absentStepped = false;
         for (int i = 0; i < 20; ++i)
-            absentStepped |= absent.Observe({0, 0, 0}, true, false, 1, SoundSettings{}) != FootstepTracker::Step::None;
+            absentStepped |= absent.Observe({0, 0, 0}, true, false, 1, SoundSettings{}.footsteps) != FootstepTracker::Step::None;
         CHECK_MESSAGE(!absentStepped, "[sound-unwritten-footsteps-standing] default settings make no step standing");
     }
     SUBCASE("the groups") {
@@ -229,6 +235,59 @@ TEST_CASE("PvP sound settings leave out a cue or a section the file does not wri
         CHECK(parsed->spatial);
         CHECK(parsed->footsteps);
     }
+}
+
+TEST_CASE("PvP sound settings: a character's file says what its monsters sound like, each cue by its place, and what is misspelt is refused") {
+    std::string error;
+    const auto settings = ParseSoundSettings(R"({"version": 7, "groups": {"effects": 1}})", error);
+    REQUIRE_MESSAGE(settings, error);
+    // (Of its other members this reader takes its attacks' names, and whether they expose.)
+    const auto text = [](const std::string& sounds) {
+        return R"({"version": 1, "attacks": [{"name": "slam", "exposes": {}}, {"name": "kick"}], "sounds": {)" + sounds + "}}";
+    };
+    const std::string cue = R"({"clip": "a.clip", "volume": 2, "maximum_distance": 45, "group": "effects"})";
+    const std::string whole = text(R"("attacks": {"slam": {"begins": )" + cue + R"(, "covers": )" + cue + R"(}, "kick": {"strikes": )" + cue + R"(}}, "falls": )" + cue);
+    const auto read = ParseMonsterCues(whole, *settings, error);
+    REQUIRE_MESSAGE(read, error);
+    REQUIRE_MESSAGE(read->attacks.size() == 2U, "[boss-sound-read]");
+    const MonsterCues::Attack &slam = read->attacks.at("slam"), &kick = read->attacks.at("kick");
+    CHECK_MESSAGE((slam.begins && !slam.strikes && slam.covers), "[boss-sound-read]");
+    CHECK_MESSAGE((!kick.begins && kick.strikes && !kick.covers), "[boss-sound-read]");
+    REQUIRE_MESSAGE(read->falls, "[boss-sound-read]");
+    CHECK_MESSAGE((read->falls->clip == "a.clip" && read->falls->volume == 2.0F && read->falls->maximumDistance == 45.0F), "[boss-sound-read]");
+    for (const std::string& none : {text(""), std::string(R"({"version": 1})")}) {
+        const auto silent = ParseMonsterCues(none, *settings, error);
+        REQUIRE_MESSAGE(silent, error);
+        CHECK_MESSAGE((silent->attacks.empty() && !silent->falls), "[boss-sound-read] none written");
+    }
+    // Without the groups none is played, as any other cue.
+    const auto silent = ParseMonsterCues(whole, SoundSettings{}, error);
+    REQUIRE_MESSAGE(silent, error);
+    CHECK_MESSAGE((!silent->falls && !silent->attacks.at("slam").begins), "[boss-sound-read] no groups");
+    for (const std::string& wrong : {R"("fall": )" + cue, R"("attacks": {"slam": {"begin": )" + cue + "}}",
+                                     std::string(R"("falls": {"clip": "", "volume": 1, "group": "effects"})"),
+                                     std::string(R"("falls": {"clip": "a", "volume": 9, "group": "effects"})"),
+                                     std::string(R"("falls": {"clip": "a", "volume": 1, "group": "music"})"),
+                                     std::string(R"("falls": {"clip": "a", "volume": 1, "group": "effects", "pan": 1})")}) {
+        CAPTURE(wrong);
+        CHECK_FALSE_MESSAGE(ParseMonsterCues(text(wrong), *settings, error), "[boss-sound-refused]");
+        CHECK_MESSAGE(!error.empty(), "[boss-sound-refused]");
+    }
+    // Which one is said; what could never sound is refused.
+    const auto refused = [&](const std::string& character) { return ParseMonsterCues(character, *settings, error) ? std::string() : error; };
+    CHECK_MESSAGE(refused(text(R"("attacks": {"slam": {"strikes": {"clip": "a", "volume": 9, "group": "effects"}}})")) == "sounds.attacks.slam.strikes: volumes are in [0, 4]",
+                  "[boss-sound-which]");
+    CHECK_MESSAGE(refused(text(R"("attacks": {"salm": {"begins": )" + cue + "}}")) == "sounds.attacks.salm is of no attack the character has", "[boss-sound-names]");
+    CHECK_MESSAGE(refused(R"({"sounds": {"attacks": {"slam": {}}}})") == "sounds.attacks.slam is of no attack the character has", "[boss-sound-names] it has none");
+    CHECK_MESSAGE(refused(text(R"("attacks": {"kick": {"covers": )" + cue + "}}")) == "sounds.attacks.kick.covers is of an attack that exposes nothing", "[boss-sound-names]");
+}
+
+TEST_CASE("PvP sound settings: a character whose attacks are no array has no sounds of them") {
+    std::string error;
+    const auto settings = ParseSoundSettings(R"({"version": 7, "groups": {"effects": 1}})", error);
+    REQUIRE_MESSAGE(settings, error);
+    CHECK_FALSE_MESSAGE(ParseMonsterCues(R"({"attacks": {"name": "slam"}, "sounds": {"attacks": {"slam": {}}}})", *settings, error), "[boss-sound-attacks]");
+    CHECK_MESSAGE(error == "attacks is no array", "[boss-sound-attacks] " << error);
 }
 
 TEST_CASE("PvP spatial gains pan by bearing with constant power and fall off with distance") {
@@ -285,27 +344,106 @@ TEST_CASE("PvP spatial gains are ones the mixer takes, from whichever side a sou
     CHECK_MESSAGE(refused == 0U, "[pvp-sound-side] " << refused << " refused, the last " << worst.left << " " << worst.right);
 }
 
+TEST_CASE("PvP sound settings: a character's file says what its moods and its steps sound like, and what is misspelt or out of range is refused") {
+    std::string error;
+    const auto settings = ParseSoundSettings(R"({"version": 7, "groups": {"effects": 1}})", error);
+    REQUIRE_MESSAGE(settings, error);
+    const auto text = [](const std::string& sounds) { return R"({"version": 1, "moods": ["calm", "hunt", "wary", "dull"], "sounds": {)" + sounds + "}}"; };
+    const std::string cue = R"("clip": "a.clip", "volume": 2, "maximum_distance": 45, "group": "effects")";
+    const std::string whole = text(R"("moods": {"calm": {"again": {)" + cue + R"(, "seconds": 2, "to_seconds": 3}}, "hunt": {"enter": {)" + cue +
+                                   R"(, "quiet_seconds": 10}, "again": {)" + cue + R"(, "seconds": 0.7}}, "wary": {"enter": {)" + cue +
+                                   R"(}}, "dull": {}}, "footsteps": {)" + cue + R"(, "stride_metres": 1.25})");
+    const auto read = ParseMonsterCues(whole, *settings, error);
+    REQUIRE_MESSAGE(read, error);
+    REQUIRE_MESSAGE(read->moods.size() == 4U, "[mv-read]");
+    const MonsterCues::Mood &calm = read->moods.at("calm"), &hunt = read->moods.at("hunt"), &wary = read->moods.at("wary"), &dull = read->moods.at("dull");
+    REQUIRE_MESSAGE((!calm.enter && calm.again && hunt.enter && hunt.again && wary.enter && !wary.again && !dull.enter && !dull.again), "[mv-read]");
+    CHECK_MESSAGE((calm.again->seconds == 2.0 && calm.again->toSeconds == 3.0), "[mv-read]");
+    CHECK_MESSAGE((hunt.again->seconds == 0.7 && hunt.again->toSeconds == 0.7), "[mv-read] no to_seconds: always as long");
+    CHECK_MESSAGE((hunt.enter->quietSeconds == 10.0 && wary.enter->quietSeconds == 0.0), "[mv-read] no quiet_seconds: each time");
+    CHECK_MESSAGE((hunt.enter->cue.clip == "a.clip" && hunt.enter->cue.volume == 2.0F && hunt.enter->cue.maximumDistance == 45.0F), "[mv-read]");
+    REQUIRE_MESSAGE(read->footsteps, "[mv-read]");
+    CHECK_MESSAGE((read->footsteps->strideMetres == 1.25F && read->footsteps->cue.clip == "a.clip"), "[mv-read]");
+    CHECK_MESSAGE(ClipsOf(*read).size() == 5U, "[mv-clips] every one is loaded");
+    const auto silent = ParseMonsterCues(whole, SoundSettings{}, error);
+    REQUIRE_MESSAGE(silent, error);
+    CHECK_MESSAGE((!silent->moods.at("hunt").enter && !silent->moods.at("hunt").again && !silent->footsteps), "[mv-read] no groups");
+    const auto mood = [&](const std::string& more) { return text(R"("moods": {"calm": {)" + more + "}}"); };
+    const std::vector<std::pair<std::string, std::string>> refused{
+        {text(R"("moods": [])"), "sounds.moods"},
+        {text(R"("moods": {"clam": {}})"), "sounds.moods.clam is of no mood the character has"},
+        {R"({"sounds": {"moods": {"calm": {}}}})", "sounds.moods.calm is of no mood the character has"},
+        {mood(R"("enter": {"clip": "a", "volume": 9, "group": "effects"})"), "sounds.moods.calm.enter: volumes are in [0, 4]"},
+        {mood(R"("leave": {})"), "sounds.moods.calm takes no 'leave'"},
+        {mood(R"("enter": {"volume": 1, "group": "effects"})"), "missing member clip"},
+        {mood(R"("enter": {)" + cue + R"(, "seconds": 1})"), "sounds.moods.calm.enter: the cue takes no 'seconds'"},
+        {mood(R"("enter": {)" + cue + R"(, "quiet_seconds": 0})"), "sounds.moods.calm.enter: quiet_seconds"},
+        {mood(R"("again": {)" + cue + "}"), "missing member seconds"},
+        {mood(R"("again": {)" + cue + R"(, "seconds": 0})"), "sounds.moods.calm.again: seconds"},
+        {mood(R"("again": {)" + cue + R"(, "seconds": 2, "to_seconds": 1.9})"), "sounds.moods.calm.again: to_seconds is under its seconds"},
+        {mood(R"("again": {)" + cue + R"(, "seconds": 2, "quiet_seconds": 1})"), "sounds.moods.calm.again: the cue takes no 'quiet_seconds'"},
+        {text(R"("footsteps": {)" + cue + "}"), "missing member stride_metres"},
+        {text(R"("footsteps": {)" + cue + R"(, "stride_metres": 0})"), "sounds.footsteps: stride_metres"},
+        {text(R"("footsteps": {)" + cue + R"(, "stride_metres": 1, "seconds": 1})"), "sounds.footsteps: the cue takes no 'seconds'"},
+    };
+    for (const auto& [wrong, why] : refused) {
+        CAPTURE(wrong);
+        CHECK_FALSE_MESSAGE(ParseMonsterCues(wrong, *settings, error), "[mv-refused]");
+        CHECK_MESSAGE(error.find(why) != std::string::npos, "[mv-refused] expected '" << why << "', read: " << error);
+    }
+}
+
+// (pvp-monster-notice declaration 6.1: N5. Behind a block the player hears only by this that it goes, before it looks back.)
+TEST_CASE("PvP sound settings: the shipped stalker breathes once at least between leaving and looking back, and is heard so through a wall") {
+    const std::string root = PVP_CONTENT_ROOT;
+    std::string error;
+    const auto brain = object_fps_pvp::sim::ParseBrain(FileText(root + "/brains/stalker.json"), error);
+    REQUIRE_MESSAGE(brain, error);
+    const auto leaves = std::find_if(brain->states.begin(), brain->states.end(), [](const auto& state) { return state.name == "walk_off"; });
+    REQUIRE(leaves != brain->states.end());
+    REQUIRE((leaves->to.size() == 1U && leaves->to[0].when.size() == 1U && leaves->to[0].when[0].is == object_fps_pvp::sim::BrainConditionKind::InState));
+    const SoundSettings settings = ProductSettings();
+    const auto cues = ParseMonsterCues(FileText(root + "/characters/hooded_spirit/character.json"), settings, error);
+    REQUIRE_MESSAGE(cues, error);
+    const auto mood = cues->moods.find(leaves->mood);
+    REQUIRE((mood != cues->moods.end() && mood->second.again));
+    const double leaving = leaves->to[0].when[0].value;
+    CHECK_MESSAGE(mood->second.again->toSeconds < leaving, "[mn-breath]");
+    for (std::uint64_t monster = 1; monster <= 20; ++monster) {
+        MonsterVoiceWatch voice(monster);
+        static_cast<void>(voice.Observe(*cues, {.mood = "wary"}, 0.0, std::nullopt));
+        std::size_t breaths = 0;
+        for (int frame = 0; frame < static_cast<int>(leaving * 60.0); ++frame) {
+            breaths += voice.Observe(*cues, {.mood = leaves->mood}, 0.1 + static_cast<double>(frame) / 60.0, std::nullopt).size();
+        }
+        CHECK_MESSAGE(breaths >= 1U, "[mn-breath] of " << monster);
+    }
+    const auto gains = HeardGains(mood->second.again->cue, {0, 0, 0}, 0, {0, 0, 6}, true, settings);
+    REQUIRE_MESSAGE(gains, "[mn-breath] 6 m away");
+    CHECK_MESSAGE((gains->left > 0.0F && gains->right > 0.0F), "[mn-breath]");
+}
+
 TEST_CASE("PvP footstep tracker steps every stride on the ground and lands once") {
     SoundSettings settings = ProductSettings();
     settings.footsteps = SoundSettings::Footsteps{.strideDistance = 1, .teleportDistance = 2};
     FootstepTracker steps;
     using Step = FootstepTracker::Step;
-    CHECK(steps.Observe({0, 0, 0}, true, false, 1, settings) == Step::None); // the first sample only starts
-    CHECK(steps.Observe({0.6F, 0, 0}, true, false, 1, settings) == Step::None);
-    CHECK(steps.Observe({1.2F, 0, 0}, true, false, 1, settings) == Step::Footstep);
-    CHECK(steps.Observe({1.8F, 0, 0}, true, false, 1, settings) == Step::None);
-    CHECK(steps.Observe({2.4F, 0, 0}, true, false, 1, settings) == Step::Footstep);
+    CHECK(steps.Observe({0, 0, 0}, true, false, 1, settings.footsteps) == Step::None); // the first sample only starts
+    CHECK(steps.Observe({0.6F, 0, 0}, true, false, 1, settings.footsteps) == Step::None);
+    CHECK(steps.Observe({1.2F, 0, 0}, true, false, 1, settings.footsteps) == Step::Footstep);
+    CHECK(steps.Observe({1.8F, 0, 0}, true, false, 1, settings.footsteps) == Step::None);
+    CHECK(steps.Observe({2.4F, 0, 0}, true, false, 1, settings.footsteps) == Step::Footstep);
     // In the air no steps, however far; touching down is one landing.
-    CHECK(steps.Observe({3.4F, 1, 0}, false, false, 1, settings) == Step::None);
-    CHECK(steps.Observe({4.4F, 1, 0}, false, false, 1, settings) == Step::None);
-    CHECK(steps.Observe({4.5F, 0, 0}, true, false, 1, settings) == Step::Landing);
-    CHECK(steps.Observe({4.6F, 0, 0}, true, false, 1, settings) == Step::None);
+    CHECK(steps.Observe({3.4F, 1, 0}, false, false, 1, settings.footsteps) == Step::None);
+    CHECK(steps.Observe({4.4F, 1, 0}, false, false, 1, settings.footsteps) == Step::None);
+    CHECK(steps.Observe({4.5F, 0, 0}, true, false, 1, settings.footsteps) == Step::Landing);
+    CHECK(steps.Observe({4.6F, 0, 0}, true, false, 1, settings.footsteps) == Step::None);
     // Standing still never steps.
-    CHECK(steps.Observe({4.6F, 0, 0}, true, false, 1, settings) == Step::None);
+    CHECK(steps.Observe({4.6F, 0, 0}, true, false, 1, settings.footsteps) == Step::None);
     // A teleport or a new life restarts silently.
-    CHECK(steps.Observe({20, 0, 0}, true, false, 1, settings) == Step::None);
-    CHECK(steps.Observe({20.9F, 0, 0}, false, false, 1, settings) == Step::None);
-    CHECK(steps.Observe({20.9F, 0, 0}, true, false, 2, settings) == Step::None); // new life: no landing replay
+    CHECK(steps.Observe({20, 0, 0}, true, false, 1, settings.footsteps) == Step::None);
+    CHECK(steps.Observe({20.9F, 0, 0}, false, false, 1, settings.footsteps) == Step::None);
+    CHECK(steps.Observe({20.9F, 0, 0}, true, false, 2, settings.footsteps) == Step::None); // new life: no landing replay
 }
 
 TEST_CASE("PvP footsteps: a crouched walk is silent and does not count toward the next step; a crouched landing sounds") {
@@ -313,17 +451,17 @@ TEST_CASE("PvP footsteps: a crouched walk is silent and does not count toward th
     settings.footsteps = SoundSettings::Footsteps{.strideDistance = 1, .teleportDistance = 2};
     FootstepTracker steps;
     using Step = FootstepTracker::Step;
-    CHECK(steps.Observe({0, 0, 0}, true, false, 1, settings) == Step::None);
-    CHECK(steps.Observe({0.9F, 0, 0}, true, false, 1, settings) == Step::None);
+    CHECK(steps.Observe({0, 0, 0}, true, false, 1, settings.footsteps) == Step::None);
+    CHECK(steps.Observe({0.9F, 0, 0}, true, false, 1, settings.footsteps) == Step::None);
     // Crouched, a whole stride and more passes without a step.
-    CHECK(steps.Observe({1.8F, 0, 0}, true, true, 1, settings) == Step::None);
-    CHECK(steps.Observe({2.7F, 0, 0}, true, true, 1, settings) == Step::None);
+    CHECK(steps.Observe({1.8F, 0, 0}, true, true, 1, settings.footsteps) == Step::None);
+    CHECK(steps.Observe({2.7F, 0, 0}, true, true, 1, settings.footsteps) == Step::None);
     // Standing again: the stride starts over (the crouched distance and the 0.9 before it are not counted).
-    CHECK(steps.Observe({3.6F, 0, 0}, true, false, 1, settings) == Step::None);
-    CHECK(steps.Observe({4.5F, 0, 0}, true, false, 1, settings) == Step::Footstep);
+    CHECK(steps.Observe({3.6F, 0, 0}, true, false, 1, settings.footsteps) == Step::None);
+    CHECK(steps.Observe({4.5F, 0, 0}, true, false, 1, settings.footsteps) == Step::Footstep);
     // Falling off a ledge crouched still lands.
-    CHECK(steps.Observe({5.0F, 1, 0}, false, true, 1, settings) == Step::None);
-    CHECK(steps.Observe({5.5F, 0, 0}, true, true, 1, settings) == Step::Landing);
+    CHECK(steps.Observe({5.0F, 1, 0}, false, true, 1, settings.footsteps) == Step::None);
+    CHECK(steps.Observe({5.5F, 0, 0}, true, true, 1, settings.footsteps) == Step::Landing);
 }
 
 TEST_CASE("PvP heard gains: a cue beyond its maximum distance is not played; the map between lowers it by the occluded gain") {
@@ -645,6 +783,19 @@ TEST_CASE("sound: every sound in the catalog loads with the Engine's WavLoader a
             named.insert(sound->clip);
         }
     }
+    // And what each character's file says it sounds like.
+    std::string error;
+    const auto characters = object_fps_pvp::sim::ParseCharacterList(FileText(root + "/characters/characters.json"), error);
+    REQUIRE_MESSAGE(characters, error);
+    std::size_t sounding = 0;
+    for (const std::string& name : characters->names) {
+        const auto cues = ParseMonsterCues(FileText(root + "/characters/" + name + "/character.json"), ProductSettings(), error);
+        REQUIRE_MESSAGE(cues, error);
+        const std::vector<std::string> clips = object_fps_pvp::present::ClipsOf(*cues);
+        named.insert(clips.begin(), clips.end());
+        sounding += clips.empty() ? 0U : 1U;
+    }
+    CHECK_MESSAGE(sounding > 0U, "[sound-assets-load] some character sounds");
     for (const std::string& clip : named) CHECK_MESSAGE(sounds.contains(clip), "[sound-assets-load] " << clip << " is not a sound of the catalog");
     for (const char* placeholder : {"weapon_holster", "weapon_draw", "dry_fire", "player_death", "item_pickup"}) {
         CHECK_MESSAGE(sounds.contains(std::string("object_fps_pvp.audio.") + placeholder), "[sound-assets-load] " << placeholder);

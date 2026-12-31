@@ -576,6 +576,13 @@ TEST_CASE("world: description: what it says a file of the content may be is what
         std::string between = {};
     };
     const OwnTables tables = ListedTables();
+    // Whom any brain and any table suits: what does not is a rule's to say (ContentCheckTests).
+    object_fps_pvp::character::CharacterTable characters;
+    characters.kinds.resize(2);
+    characters.kinds[1].name = "monster";
+    characters.kinds[1].corpseSlots = 1;
+    std::vector<PS::Brain> brains;
+    for (const std::string& id : ReadList("brains")) brains.emplace_back().id = id;
     const std::map<std::string, File> files{
         {"weapons", {3, {{"viewmodel", R"("viewmodel/a.json")"}}, {"weapons", "rules", "magazine"}, [](const std::string& text, std::string& error) { return PS::ParseWeapon(text, error).has_value(); }}},
         // Two of what a use does, so that either may be left out: one that does nothing is refused (InventoryRulesTests),
@@ -598,6 +605,9 @@ TEST_CASE("world: description: what it says a file of the content may be is what
         {"quests", {1, {}, {}, [&](const std::string& text, std::string& error) {
              return PW::ParseQuest(text, tables.Named().items, error).has_value();
          }, "' twice"}},
+        {"monster_spawns", {3, {{"character", "\"monster\""}}, {}, [&](const std::string& text, std::string& error) {
+             return PW::ParseMonsterSpawn(text, characters, brains, tables.loot, error).has_value();
+         }}},
     };
     for (const Json::ObjectView& record : Records()) {
         const std::string name = Text(record, "name");
@@ -699,8 +709,9 @@ TEST_CASE("world: description: every kind of the game the editor places is in it
     }
 }
 
-TEST_CASE("world: description: the box a monster point is drawn as holds every monster one can bring out") {
-    // The editor tells by it whether there is room.
+TEST_CASE("world: description: the box a monster point is drawn as holds every monster that walks one can bring out") {
+    // The editor tells by it whether there is room. (It has one size for them all: with one as large as what stands in its
+    // own hall, no room would do for the others. One that does not walk is told of by MonsterAreaTests.cpp if it is in a wall.)
     const PW::GameContent& content = *ShippedContent();
     REQUIRE_FALSE(content.monsterSpawns.empty());
     for (const Json::ObjectView& kind : Kinds()) {
@@ -709,11 +720,16 @@ TEST_CASE("world: description: the box a monster point is drawn as holds every m
         const auto along = The(Object(The(kind, "box")), "size").AsArray();
         for (const auto axis : along.value()) size.push_back(axis.AsDouble().value());
         REQUIRE(size.size() == 3);
+        std::size_t walk = 0;
         for (const PW::MonsterSpawn& spawn : content.monsterSpawns) {
-            const auto& body = content.characters.Of(spawn.character).bodySize;
+            const auto& comes = content.characters.Of(spawn.character);
+            if (!comes.movementAbility) continue;
+            ++walk;
+            const auto& body = comes.bodySize;
             const bool holds = size[0] >= 2.0F * body.radius && size[1] >= body.height && size[2] >= 2.0F * body.radius;
             CHECK_MESSAGE(holds, "[pvp-description-monster-box] '" << spawn.id << "' is larger than the box of Monsters.cpp's PlaceableMonster");
         }
+        REQUIRE_MESSAGE(walk > 0U, "[pvp-description-monster-box] none that walks is shipped: this tells nothing");
         return;
     }
     FAIL("no kind 'monsters'");
@@ -726,6 +742,9 @@ TEST_CASE("world: description: a list has what the shipped scenes name of it") {
     std::vector<std::string> spawns;
     for (const PW::MonsterSpawn& spawn : ShippedContent()->monsterSpawns) spawns.push_back(spawn.id);
     CHECK_MESSAGE(ReadList("monster_spawns") == spawns, "[pvp-description-list] the monsters' spawns are not the game's");
+    std::vector<std::string> brains;
+    for (const object_fps_pvp::sim::Brain& brain : ShippedContent()->brains) brains.push_back(brain.id);
+    CHECK_MESSAGE(ReadList("brains") == brains, "[pvp-description-list] the monsters' brains are not the game's");
 
     // By kind, the fields that name something of a list.
     std::map<std::string, std::vector<std::pair<std::string, std::string>>> references;
@@ -768,6 +787,7 @@ TEST_CASE("world: description: the fields a kind is placed and drawn by are ther
         };
         names("at", The(kind, "at"), "position");
         names("yaw", The(kind, "yaw"), "angle");
+        if (const auto starts = kind.Find("starts")) names("starts", *starts, "boolean");
         const Json::ObjectView box = Object(The(kind, "box"));
         const Json::Value size = The(box, "size");
         if (size.AsString()) names("box.size", size, "size");
@@ -802,6 +822,8 @@ TEST_CASE("world: description: what a kind sends and what it can be asked are th
         CHECK_MESSAGE(told("events") == events, "[pvp-description-connections] the events of " << played.name);
         CHECK_MESSAGE(told("actions") == actions, "[pvp-description-connections] the actions of " << played.name);
         CHECK_MESSAGE(Says(kind, "state") == played.onOff, "[pvp-description-connections] whether it is on or off: " << played.name);
+        // One that is on or off says which of its fields that begins with.
+        CHECK_MESSAGE(kind.Find("starts").has_value() == played.onOff, "[pvp-description-connections] how it starts: " << played.name);
     }
 }
 

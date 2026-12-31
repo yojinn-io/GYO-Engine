@@ -16,7 +16,8 @@ using GYO::Engine::Math::Vec3;
 
 constexpr Vec3 kColor{0.2F, 0.4F, 0.8F};
 const BlockBodySettings kSettings{BlockBodySettings::Faces{1.5F, 1.0F, 0.5F, 0.25F}, BlockBodySettings::Hit{0.5F, 0.1},
-                                  BlockBodySettings::Windup{{1.0F, 0.0F, 0.0F}, 0.75F}, BlockBodySettings::Dead{0.25F}};
+                                  BlockBodySettings::Windup{{1.0F, 0.0F, 0.0F}, 0.75F}, BlockBodySettings::Covered{0.5F},
+                                  std::nullopt, BlockBodySettings::Dead{0.25F}};
 } // namespace
 
 TEST_CASE("PvP block bodies: the shipped settings read and write every part; what is out of its range or unknown does not") {
@@ -32,26 +33,38 @@ TEST_CASE("PvP block bodies: the shipped settings read and write every part; wha
         CHECK_FALSE_MESSAGE(ParseBlockBodySettings(json, error).has_value(), "[mb-look-refused] " << json);
         CHECK_MESSAGE(error.find(why) != std::string::npos, "[mb-look-refused] " << error);
     };
-    refused(R"({"version": 2})", "unsupported version");
-    refused(R"({"version": 1, "glow": 1})", "glow");
-    refused(R"({"version": 1, "faces": {"top": 1, "side": 1, "front": 1}})", "bottom");
-    refused(R"({"version": 1, "faces": {"top": -1, "side": 1, "front": 1, "bottom": 1}})", "top");
-    refused(R"({"version": 1, "hit": {"lighten": 1.5, "seconds": 0.1}})", "lighten");
-    refused(R"({"version": 1, "hit": {"lighten": 0.5, "seconds": -1}})", "seconds");
-    refused(R"({"version": 1, "hit": {"lighten": 0.5, "seconds": 0}})", "seconds is positive");
-    refused(R"({"version": 1, "windup": {"color": [1, 0, 0]}})", "share");
-    refused(R"({"version": 1, "windup": {"color": [1, 0, 0], "share": 1.5}})", "share");
-    refused(R"({"version": 1, "windup": {"color": [1, 2, 0], "share": 0.5}})", "windup.color");
-    refused(R"({"version": 1, "windup": {"color": [1, 0, 0], "share": 0.5, "seconds": 1}})", "seconds");
-    refused(R"({"version": 1, "dead": {"shade": 2}})", "shade");
+    refused(R"({"version": 1})", "unsupported version");
+    refused(R"({"version": 2, "glow": 1})", "glow");
+    refused(R"({"version": 2, "faces": {"top": 1, "side": 1, "front": 1}})", "bottom");
+    refused(R"({"version": 2, "faces": {"top": -1, "side": 1, "front": 1, "bottom": 1}})", "top");
+    refused(R"({"version": 2, "hit": {"lighten": 1.5, "seconds": 0.1}})", "lighten");
+    refused(R"({"version": 2, "hit": {"lighten": 0.5, "seconds": -1}})", "seconds");
+    refused(R"({"version": 2, "hit": {"lighten": 0.5, "seconds": 0}})", "seconds is positive");
+    refused(R"({"version": 2, "windup": {"color": [1, 0, 0]}})", "share");
+    refused(R"({"version": 2, "windup": {"color": [1, 0, 0], "share": 1.5}})", "share");
+    refused(R"({"version": 2, "windup": {"color": [1, 2, 0], "share": 0.5}})", "windup.color");
+    refused(R"({"version": 2, "windup": {"color": [1, 0, 0], "share": 0.5, "seconds": 1}})", "seconds");
+    refused(R"({"version": 2, "dead": {"shade": 2}})", "shade");
+    refused(R"({"version": 2, "covered": {"shade": -1}})", "shade");
+    refused(R"({"version": 2, "covered": {"shade": 0.5, "color": [1, 0, 0]}})", "color");
+    const std::string paint = R"({"color": [1, 0, 0], "opacity": 0.5})";
+    const auto marks = [](const std::string& whole, const std::string& filling, const std::string& lift) {
+        return R"({"version": 2, "marks": {"whole": )" + whole + R"(, "filling": )" + filling + R"(, "lift_metres": )" + lift + "}}";
+    };
+    CHECK_MESSAGE(ParseBlockBodySettings(marks(paint, paint, "0.02"), error).has_value(), error);
+    refused(marks(R"({"color": [1, 0, 0]})", paint, "0.02"), "opacity");
+    refused(marks(paint, R"({"color": [1, 0, 0], "opacity": 1.5})", "0.02"), "opacity");
+    refused(marks(paint, R"({"color": [1, 0, 2], "opacity": 1})", "0.02"), "marks.filling.color");
+    refused(marks(paint, paint, "0"), "marks.lift_metres");
+    refused(R"({"version": 2, "marks": {"whole": {"color": [1, 0, 0], "opacity": 1}, "lift_metres": 0.02}})", "filling");
 }
 
 TEST_CASE("PvP block bodies: a part the file does not write is told and does not show") {
     std::string error;
-    const auto settings = ParseBlockBodySettings(R"({"version": 1})", error);
+    const auto settings = ParseBlockBodySettings(R"({"version": 2})", error);
     REQUIRE_MESSAGE(settings.has_value(), error);
-    CHECK_MESSAGE(LeftOut(*settings).size() == 4, "[mb-look-omitted]");
-    CHECK(BlockLookAt(true, true, 1.0, 1.0, *settings) == BlockLook::Whole);
+    CHECK_MESSAGE(LeftOut(*settings).size() == 6, "[mb-look-omitted]");
+    CHECK(BlockLookAt({.covered = true, .windup = true, .lastHurt = 1.0}, 1.0, *settings) == BlockLook::Whole);
     for (const BlockLook look : kBlockLooks) {
         for (const Vec3& face : BlockFaceColors(kColor, look, *settings)) CHECK_MESSAGE(face.x == doctest::Approx(kColor.x), "[mb-look-omitted]");
     }
@@ -67,14 +80,17 @@ TEST_CASE("PvP block bodies: each face has its shade; a hit lightens all of them
     CHECK_MESSAGE((windup.x == doctest::Approx(0.8F) && windup.y == doctest::Approx(0.1F) && windup.z == doctest::Approx(0.2F)),
                   "[ms-look-windup] three quarters of the way to red");
     CHECK_MESSAGE(BlockFaceColors(kColor, BlockLook::Dead, kSettings)[0].y == doctest::Approx(0.1F), "[mb-look-dead]");
+    CHECK_MESSAGE(BlockFaceColors(kColor, BlockLook::Covered, kSettings)[0].y == doctest::Approx(0.2F), "[boss-look-covered]");
 }
 
 TEST_CASE("PvP block bodies: a body looks hit for its seconds after it lost health; a dead one looks dead") {
-    CHECK(BlockLookAt(true, false, std::nullopt, 5.0, kSettings) == BlockLook::Whole);
-    CHECK_MESSAGE(BlockLookAt(true, false, 5.0, 5.05, kSettings) == BlockLook::Hit, "[mb-look-hit-seconds]");
-    CHECK_MESSAGE(BlockLookAt(true, false, 5.0, 5.2, kSettings) == BlockLook::Whole, "[mb-look-hit-seconds] over");
-    CHECK_MESSAGE(BlockLookAt(false, false, 5.0, 5.05, kSettings) == BlockLook::Dead, "[mb-look-dead-over-hit]");
-    CHECK_MESSAGE(BlockLookAt(true, true, std::nullopt, 5.0, kSettings) == BlockLook::Windup, "[ms-look-windup]");
-    CHECK_MESSAGE(BlockLookAt(true, true, 5.0, 5.05, kSettings) == BlockLook::Windup, "[ms-look-windup-over-hit]");
-    CHECK_MESSAGE(BlockLookAt(false, true, 5.0, 5.05, kSettings) == BlockLook::Dead, "[ms-look-dead-over-windup]");
+    CHECK(BlockLookAt({}, 5.0, kSettings) == BlockLook::Whole);
+    CHECK_MESSAGE(BlockLookAt({.lastHurt = 5.0}, 5.05, kSettings) == BlockLook::Hit, "[mb-look-hit-seconds]");
+    CHECK_MESSAGE(BlockLookAt({.lastHurt = 5.0}, 5.2, kSettings) == BlockLook::Whole, "[mb-look-hit-seconds] over");
+    CHECK_MESSAGE(BlockLookAt({.alive = false, .lastHurt = 5.0}, 5.05, kSettings) == BlockLook::Dead, "[mb-look-dead-over-hit]");
+    CHECK_MESSAGE(BlockLookAt({.windup = true}, 5.0, kSettings) == BlockLook::Windup, "[ms-look-windup]");
+    CHECK_MESSAGE(BlockLookAt({.windup = true, .lastHurt = 5.0}, 5.05, kSettings) == BlockLook::Windup, "[ms-look-windup-over-hit]");
+    CHECK_MESSAGE(BlockLookAt({.alive = false, .windup = true, .lastHurt = 5.0}, 5.05, kSettings) == BlockLook::Dead, "[ms-look-dead-over-windup]");
+    CHECK_MESSAGE(BlockLookAt({.covered = true, .windup = true, .lastHurt = 5.0}, 5.05, kSettings) == BlockLook::Covered, "[boss-look-covered]");
+    CHECK_MESSAGE(BlockLookAt({.alive = false, .covered = true}, 5.05, kSettings) == BlockLook::Dead, "[boss-look-dead-over-covered]");
 }

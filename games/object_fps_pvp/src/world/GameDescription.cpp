@@ -175,20 +175,32 @@ void WriteFields(Json::Writer& writer, const std::vector<FieldNote>& fields) {
     writer.EndArray();
 }
 
-// The lists the fields name something of, by their names. What a case, or each of a list, names is of a kind of file: only
-// an editor that knows records reads those (data-contract 1).
-void CollectLists(const std::vector<FieldNote>& fields, std::map<std::string, ContentList>& lists) {
+using NamedLists = std::map<std::string, ContentList>;
+
+// The lists the fields name something of, by their names. inner: also what a case, or each of a list, names.
+void CollectLists(const std::vector<FieldNote>& fields, const bool inner, NamedLists& lists) {
     for (const FieldNote& field : fields) {
         if (field.list) lists.emplace(field.list->name, *field.list);
-        CollectLists(field.fields, lists);
+        CollectLists(field.fields, inner, lists);
+        if (!inner) continue;
+        CollectLists(field.of, inner, lists);
+        for (const FieldNote::Case& each : field.cases) CollectLists(each.fields, inner, lists);
     }
 }
 
 void WriteLists(Json::Writer& writer) {
-    std::map<std::string, ContentList> lists;
+    NamedLists lists;
+    // What a case, or each of a list, of these names is of a kind of file: only an editor that knows records reads those
+    // (data-contract 1).
     for (const GameKind& kind : GameKinds()) {
-        if (kind.editor) CollectLists(kind.editor->fields, lists);
+        if (kind.editor) CollectLists(kind.editor->fields, false, lists);
     }
+    // What a file names and is of no kind of file itself is nowhere else.
+    NamedLists ofFiles;
+    const auto records = ContentRecords();
+    for (const RecordNote& record : records) CollectLists(record.fields, true, ofFiles);
+    for (const RecordNote& record : records) ofFiles.erase(record.files.name);
+    lists.merge(ofFiles);
     writer.Key("lists");
     writer.BeginObject();
     for (const auto& [name, list] : lists) {
@@ -328,6 +340,7 @@ std::string DescribeGame() {
         WriteConnections(writer, kind.scene);
         // One of it may have another's state (scene-format 3.2).
         WriteTrue(writer, "state", kind.scene.onOff);
+        if (!kind.scene.starts.empty()) WriteText(writer, "starts", kind.scene.starts);
         writer.EndObject();
     }
     writer.EndArray();

@@ -7,6 +7,7 @@
 #include <cmath>
 #include <doctest/doctest.h>
 
+#include "CharacterFileSupport.hpp"
 #include "object_fps_pvp/character/CharacterRig.hpp"
 #include "object_fps_pvp/world/FinalStats.hpp"
 #include "object_fps_pvp/world/ItemRequests.hpp"
@@ -680,6 +681,15 @@ inline std::shared_ptr<const PW::GameContent> HoldContent(const std::optional<do
     return content;
 }
 
+// A content whose multiplayer end judges a shot at most so many milliseconds back (nullopt: without the lag compensation
+// rules).
+inline std::shared_ptr<PW::GameContent> Rewinding(const std::optional<std::uint32_t> milliseconds,
+                                                  const std::shared_ptr<const PW::GameContent>& content = ShippedContent()) {
+    auto copy = std::make_shared<PW::GameContent>(*content);
+    copy->rules.ends[static_cast<std::size_t>(PW::PlayEnd::Multi)].tables.lagCompensation.maxRewindMs = milliseconds;
+    return copy;
+}
+
 // The items of a World that nobody holds and that do not lie on the ground (disconnect-keep-seat declaration 4.9): a
 // path that removes a holder leaves none.
 inline std::vector<K::EntityId> OrphanItems(K::World& world) {
@@ -1097,6 +1107,8 @@ struct PlayedMatch {
     std::unique_ptr<O::Product> product;
     K::EntityId next = 5'000'001;
     K::EntityId nextItem = 6'000'001;
+    // The connections SteerSeeing made, by player.
+    std::map<K::EntityId, K::EntityId> peers;
 
     // wrap: the test's own registrations around the Match's World; stage: the stage it plays (an index into the
     // content's stages).
@@ -1122,6 +1134,31 @@ struct PlayedMatch {
         return id;
     }
     void Steer(const K::EntityId id, const PW::PlayerInput& input) { *World().GetMut<PW::PlayerInput>(id) = input; }
+    // The player's input of the next step as a connection's, with the time (a Match tick and its fraction) its player saw
+    // as it gave it. From then on the player is the connection's: a step without an input of its own holds the last one
+    // (its presses dropped), and Steer is written over.
+    void SteerSeeing(const K::EntityId id, const PW::PlayerInput& input, const double seen) {
+        if (!peers.contains(id)) {
+            const K::EntityId peer = 7'000'001 + peers.size();
+            World().Insert(peer, N::PeerControls{id});
+            World().Insert(peer, N::PeerInput<PW::PlayerInput>{});
+            peers[id] = peer;
+        }
+        const double whole = std::floor(seen);
+        const N::ViewTime view{static_cast<std::uint32_t>(whole), static_cast<std::uint8_t>((seen - whole) * 256.0)};
+        World().GetMut<N::PeerInput<PW::PlayerInput>>(peers.at(id))->Set(static_cast<std::uint32_t>(TickOf(World()) + 1), input, view);
+    }
+    // One shot in the next step at a point, by a player who saw that time; its weapon is ready for it.
+    PW::ShotRecord FireSeeing(const K::EntityId id, const Math::Vec3& at, const double seen) {
+        const Math::Vec3 eye = Body(id).feet + Math::Vec3{0.0F, World().Resource<PW::GameRules>()->characters.Player().bodySize.eyeHeight, 0.0F};
+        PW::PlayerInput fire = LookFrom(eye, at);
+        fire.Press(PW::kPressFire, true);
+        SteerSeeing(id, fire, seen);
+        Run(1);
+        const PW::ShotRecord shot = *World().Get<PW::ShotRecord>(id);
+        REQUIRE_MESSAGE(shot.tick == TickOf(World()), "the premise: it fired in that step");
+        return shot;
+    }
     void Press(const K::EntityId id, const PW::PressKey key, const float yaw = 0.0F) {
         PW::PlayerInput input;
         input.present = 1;

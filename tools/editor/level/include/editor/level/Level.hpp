@@ -3,6 +3,7 @@
 #include "editor/foundation/History.hpp"
 #include "editor/foundation/Project.hpp"
 #include "editor/foundation/Saving.hpp"
+#include "editor/level/Links.hpp"
 #include "editor/level/Placing.hpp"
 #include "editor/level/Scene.hpp"
 
@@ -13,6 +14,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace editor::level {
@@ -67,14 +69,20 @@ public:
 
     // CannotPlace when it would be in a wall or in the ground, for these three. The id of the new one.
     [[nodiscard]] Result<std::uint64_t> Add(std::string_view kind, const Placement& place);
+    // With its own links; those to others are LinkCopies'.
     [[nodiscard]] Result<std::uint64_t> Copy(std::uint64_t id, const Placement& place);
     // Without a yaw it keeps its own.
     [[nodiscard]] Result<void> Move(std::uint64_t id, const Placement& place);
     // field: '.' into a group; value: JSON, null to take the member out. Any value is taken, and Check says what is
     // wrong with it: what an author types is not lost. Unknown for a field the editor only shows as written.
     [[nodiscard]] Result<void> Set(std::uint64_t id, std::string_view field, std::string_view value);
-    // Also a thing of a kind the description does not have.
-    [[nodiscard]] Result<void> Remove(std::uint64_t id);
+    // Also a thing of a kind the description does not have. The links of it go too.
+    [[nodiscard]] Result<LinkNote> Remove(std::uint64_t id);
+    // act: none for the same state (Links.hpp: Connected, Disconnected).
+    [[nodiscard]] Result<LinkNote> Connect(std::uint64_t from, std::uint64_t to, const std::optional<LinkAct>& act, const Link* instead = nullptr);
+    [[nodiscard]] Result<LinkNote> Disconnect(std::uint64_t from, std::string_view at);
+    // Of things copied together (original, copy): the copies are connected as the originals are to each other.
+    void LinkCopies(std::span<const std::pair<std::uint64_t, std::uint64_t>> copies);
 
     // What the editor itself finds: values the description does not allow (errors), things in walls, over nothing or off the map
     // (warnings).
@@ -168,6 +176,7 @@ private:
     // Another's draft where this map's would go.
     [[nodiscard]] std::optional<Kept> TheirDraft() const;
     void Replace(std::uint64_t id, std::shared_ptr<const SceneObject> object);
+    LinkNote Take(Linked linked);
 
     std::shared_ptr<const Project> project_;
     Workspace workspace_;

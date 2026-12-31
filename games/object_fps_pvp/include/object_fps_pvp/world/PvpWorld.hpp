@@ -12,8 +12,11 @@
 //                       ApplyEffects             both ends: the effects on the bodies (world/Effects.hpp)
 //                       RemoveEmptyStacks        Match only: a stack a reload or a use emptied is removed (MoveItems fills
 //                                                the quick slot again)
-//   FixedUpdate/PostUpdate JudgeShots            Match only: the shot's ray, the hit, the damage, death, of a player or a
-//                                                monster (world/Monsters.hpp)
+//   FixedUpdate/PostUpdate RecordBodies          Match only, with the lag compensation rules: the step's bodies
+//                                                (world/BodyHistory.hpp)
+//                       JudgeShots               Match only: the shot's ray, the hit, the damage, death, of a player or a
+//                                                monster (world/Monsters.hpp), where the shooter saw them with the lag
+//                                                compensation rules
 //                       RespawnPlayers           Match only: the farthest free spawn after the respawn time, where the
 //                                                death rules respawn the dead
 //                       JudgeRounds              Match only: whose round is over (world/RoundEnd.hpp: extracted, or
@@ -80,6 +83,7 @@
 #include "object_fps_pvp/world/Components.hpp"
 #include "object_fps_pvp/world/Expeditions.hpp"
 #include "object_fps_pvp/world/FinalStats.hpp"
+#include "object_fps_pvp/world/ItemRequests.hpp"
 #include "object_fps_pvp/world/Rules.hpp"
 #include "object_fps_pvp/world/Scene.hpp"
 
@@ -381,6 +385,9 @@ struct ExpeditionProgress final {
     std::map<std::uint64_t, CarriedOn> carriedOn{};
     // Whether the leg before took the carried items (whichever leg it leads to: a failure's may be another than the next).
     bool cameCarrying = false;
+    // The item requests carried out in the earlier Worlds of the match, of every user: one whose answer was lost is asked
+    // again in the next World, and must not be carried out twice.
+    ItemRequestRecord requests{};
 };
 
 struct WorldOptions final {
