@@ -3,6 +3,25 @@
 # the port's own (port declaration, section 3).
 # Headless: no window, GPU, audio device or network socket.
 gyo_get_game_target(object_fps_pvp logic object_fps_pvp_logic)
+# object_fps_pvp.<name>.<n>: the cases "<name>:*" of a test executable, an entry for each range "<first>:<last>" of them in
+# doctest's order (--first/--last). The last range is to be open, so a case added at the end is run.
+function(gyo_object_fps_pvp_parts name executable)
+    set(part 0)
+    foreach(range IN LISTS ARGN)
+        math(EXPR part "${part} + 1")
+        string(REPLACE ":" ";" bounds "${range}")
+        list(GET bounds 0 first)
+        list(GET bounds 1 last)
+        set(arguments "--test-case=${name}:*" "--first=${first}")
+        if(NOT last STREQUAL "")
+            list(APPEND arguments "--last=${last}")
+        endif()
+        add_test(NAME object_fps_pvp.${name}.${part} COMMAND ${executable} ${arguments})
+        set_tests_properties(object_fps_pvp.${name}.${part} PROPERTIES LABELS "cpu" TIMEOUT 300
+            FAIL_REGULAR_EXPRESSION "test cases: +0 [|]")
+    endforeach()
+endfunction()
+
 # The arena's map reader (data/ArenaMap) is in the world library, with the voxel_map Module it reads through.
 gyo_get_game_target(object_fps_pvp world object_fps_pvp_world)
 add_executable(gyo_object_fps_pvp_logic_tests
@@ -77,7 +96,7 @@ gyo_get_game_target(object_fps_pvp world object_fps_pvp_world)
 add_executable(gyo_object_fps_pvp_world_tests world/TestMain.cpp world/WorldTests.cpp world/AdmissionTests.cpp
     world/ReplaceTests.cpp world/LocalTests.cpp world/MapLoadTests.cpp world/RuleLayerTests.cpp world/ContentTests.cpp world/ExpeditionTests.cpp
     world/NameTests.cpp world/InteractionTests.cpp world/SceneTests.cpp world/DoorTests.cpp world/SafehouseTests.cpp
-    world/TargetTests.cpp world/InventoryTests.cpp world/PickupTests.cpp world/PlayerActionTests.cpp world/LootTests.cpp world/ItemRequestTests.cpp world/WearTests.cpp world/ItemPlanTests.cpp world/ItemStepTests.cpp world/ItemTreeTests.cpp world/SearchTests.cpp world/HandInTests.cpp world/SwitchTests.cpp world/HoldingTests.cpp world/DryFireTests.cpp world/EffectTests.cpp world/UseItemTests.cpp world/LegSwitchTests.cpp
+    world/TargetTests.cpp world/InventoryTests.cpp world/PickupTests.cpp world/PlayerActionTests.cpp world/LootTests.cpp world/ItemRequestTests.cpp world/OutsideRequestTests.cpp world/WearTests.cpp world/ItemPlanTests.cpp world/ItemStepTests.cpp world/ItemTreeTests.cpp world/SearchTests.cpp world/HandInTests.cpp world/SwitchTests.cpp world/HoldingTests.cpp world/DryFireTests.cpp world/EffectTests.cpp world/UseItemTests.cpp world/LegSwitchTests.cpp
     world/AnimationBaselineTests.cpp world/AnimationProfileTests.cpp world/CorpseTests.cpp world/BodyHistoryTests.cpp world/LagCompensationTests.cpp world/BodyHitTests.cpp world/WalkTests.cpp
     world/CharacterKindTests.cpp world/MonsterTests.cpp world/MonsterLootTests.cpp world/MonsterGivesTests.cpp world/MonsterMindTests.cpp world/MonsterNoticeTests.cpp world/MonsterRouteTests.cpp world/MonsterPatrolTests.cpp world/MonsterStrikeTests.cpp world/MonsterLandingTests.cpp world/MonsterAreaTests.cpp world/ExtractionTests.cpp world/NavigationTests.cpp world/LootChestTests.cpp world/PortalRoomTests.cpp world/SceneFieldTests.cpp world/SceneBindingTests.cpp world/DescriptionTests.cpp world/ContentCheckTests.cpp
     hitbox/ViewGrid.cpp hitbox/HitboxCoverage.cpp hitbox/HitboxCoverageTests.cpp hitbox/HitboxFit.cpp hitbox/HitboxFitTests.cpp)
@@ -105,9 +124,10 @@ if(EXISTS "${object_fps_pvp_editor_contract}")
 else()
     message(STATUS "object_fps_pvp: no tests/editor/contract, the tests of the editor's examples are not built")
 endif()
-add_test(NAME object_fps_pvp.world COMMAND gyo_object_fps_pvp_world_tests "--test-case=world:*")
-set_tests_properties(object_fps_pvp.world PROPERTIES LABELS "cpu" TIMEOUT 300
-    FAIL_REGULAR_EXPRESSION "test cases: +0 [|]")
+# In three entries, cut as the Client's below: as one it took 290 s of its 300 on the Windows runner (802 cases, #739,
+# 2026-12-30). By the cases' time on a macOS machine (813 cases, 74, 78 and 73 s) each is about a third, so under 105 s
+# there. Each starts with a file's first case. A case marked skip is not counted by --first and --last.
+gyo_object_fps_pvp_parts(world gyo_object_fps_pvp_world_tests "1:136" "137:478" "479:")
 
 # The description the level editor reads is the one the game's program writes (tools-level-objects declaration 3.4).
 gyo_get_game_target(object_fps_pvp inspect object_fps_pvp_inspect)
@@ -195,28 +215,15 @@ endif()
 # ranges are cut by the cases' time on the Windows runner, the slowest: it is estimated from each case's time on another
 # machine and the time each earlier range took on that runner (615 cases, 2026-12-30, by the times of a Linux host and
 # that runner's of #720: at most 115 s, the last 80 s; the eight of a monster in its area are cut out on their own since,
-# 195:206, not timed there yet; the three of the lag compensation are in 1:18). One run of that runner can take about 1.5 times another: a range
-# is to stay under 200 s in such a run too, so under 133 s by the estimate. The order is by file and line; look at it
-# before cutting (doctest -ltc -r=xml): a build that names some files by a relative path has another. The last range is
-# the shortest, for the cases to come; cut them again when one entry takes about twice another (doctest --duration=true
-# gives each case's time).
-set(object_fps_pvp_client_ranges "1:18" "19:21" "22:74" "75:102" "103:166" "167:194" "195:206" "207:237" "238:272"
-    "273:284" "285:291" "292:316" "317:335" "336:363" "364:376" "377:390" "391:395" "396:401"
-    "402:417" "418:443" "444:467" "468:")
-set(object_fps_pvp_client_part 0)
-foreach(range IN LISTS object_fps_pvp_client_ranges)
-    math(EXPR object_fps_pvp_client_part "${object_fps_pvp_client_part} + 1")
-    string(REPLACE ":" ";" bounds "${range}")
-    list(GET bounds 0 first)
-    list(GET bounds 1 last)
-    set(arguments "--test-case=client:*" "--first=${first}")
-    if(NOT last STREQUAL "")
-        list(APPEND arguments "--last=${last}")
-    endif()
-    add_test(NAME object_fps_pvp.client.${object_fps_pvp_client_part} COMMAND gyo_object_fps_pvp_client_tests ${arguments})
-    set_tests_properties(object_fps_pvp.client.${object_fps_pvp_client_part} PROPERTIES LABELS "cpu" TIMEOUT 300
-        FAIL_REGULAR_EXPRESSION "test cases: +0 [|]")
-endforeach()
+# 195:208 with the two of its voice, not timed there yet; the three of the lag compensation are in 1:18, one of an
+# item request in 393:398). One run of that runner can take about 1.5 times another: a range is to stay under 200 s in
+# such a run too, so under 133 s by the estimate. The order is by file and line; look at it before cutting (doctest
+# -ltc -r=xml): a build that names some files by a relative path has another. The last range is the shortest, for the
+# cases to come; cut them again when one entry takes about twice another (doctest --duration=true gives each case's
+# time).
+gyo_object_fps_pvp_parts(client gyo_object_fps_pvp_client_tests "1:18" "19:21" "22:74" "75:102" "103:166" "167:194" "195:208" "209:239" "240:274"
+    "275:286" "287:293" "294:318" "319:337" "338:365" "366:378" "379:392" "393:398" "399:404"
+    "405:420" "421:446" "447:470" "471:")
 
 # The Client program: the window and the GPU device open, the content loads, 30 frames are drawn and shown, and it
 # closes its window and exits with 0 -- the lobby (main), and the Client with --connect (no Match: it shows that it

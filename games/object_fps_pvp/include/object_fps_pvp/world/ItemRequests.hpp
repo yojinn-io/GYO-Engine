@@ -15,6 +15,7 @@
 // A request is carried out once: the ItemRequestRecord keeps each user's latest kItemRequestsKept numbers with their
 // results, and a number asked again is answered with the result it kept.
 
+#include "object_fps_pvp/world/Carried.hpp"
 #include "object_fps_pvp/world/ItemOps.hpp"
 
 #include "engine/kernel/Kernel.hpp"
@@ -33,32 +34,52 @@ namespace object_fps_pvp::world {
 
 namespace K = GYO::Kernel;
 
+// What a PutAway names: an item of the player's own tree, and how many of a stack (0: the item whole, with what is in it).
+struct ItemPart final {
+    K::EntityId item = 0;
+    std::uint32_t count = 0;
+    friend bool operator==(const ItemPart&, const ItemPart&) = default;
+};
+inline constexpr std::size_t kMaxItemParts = 255;
+
 // Client -> Match: the Client's number for the request (its own: unique for the user, in no order) and the operation.
+// world: the Match World it was first sent to (net's generation; a Local World's own: 0) -- the ids in it are of that
+// World's items, so one sent again keeps it. parts: a PutAway's; brought: what a TakeOut (one item) or a Give brings in.
 struct ItemRequest final {
     // This and the messages below: not decision data, not in the World summary (nor is net's FromPeer<M> of them).
     static constexpr bool kInSummary = false;
     std::uint64_t request = 0;
     ItemOp op;
+    std::uint32_t world = 0;
+    std::vector<ItemPart> parts{};
+    std::vector<CarriedItem> brought{};
     friend bool operator==(const ItemRequest&, const ItemRequest&) = default;
 };
 
 // Match -> the Client that asked (peer, not on the wire: 0 at a Local World and at the Client). refused: none, it was
-// done; left: what of a stack stayed where it was (it went onto a stack that took only part of it).
+// done; left: what of a stack stayed where it was (it went onto a stack that took only part of it). back: what is outside
+// the World now by this request, whole: what a PutAway put away; of a TakeOut the item whose place was taken, what of the
+// stack did not go in, and refused, what it brought. Whoever asked keeps that, and need not know what it asked.
 struct ItemRequestResult final {
     static constexpr bool kInSummary = false;
     K::EntityId peer = 0;
     std::uint64_t request = 0;
     std::optional<ItemRefusal> refused;
     std::uint32_t left = 0;
+    std::vector<CarriedItem> back{};
     friend bool operator==(const ItemRequestResult&, const ItemRequestResult&) = default;
 };
 
-// The authority: a request of user, from the connection peer (0: a Local World's own).
+// The authority: a request of user, from the connection peer (0: a Local World's own). otherLeg: it was asked in another
+// World than this.
 struct ItemAsked final {
     std::uint64_t user = 0;
     K::EntityId peer = 0;
     std::uint64_t request = 0;
     ItemOp op;
+    bool otherLeg = false;
+    std::vector<ItemPart> parts{};
+    std::vector<CarriedItem> brought{};
 };
 
 // What one side of the frame and the fixed step leaves for the other, in the order it was put: all of it is taken at
@@ -78,7 +99,8 @@ private:
 
 // The authority's record of the requests it carried out (MoveItems finds and keeps them): each user's latest
 // kItemRequestsKept numbers and their results, the oldest dropped first. A number dropped and asked again is carried out
-// again (only after that many newer ones). As a Resource, never decision data.
+// again (only after that many newer ones). It goes along to the match's next World (ExpeditionProgress::requests): a
+// request whose answer was lost is asked again there. As a Resource, never decision data.
 inline constexpr std::size_t kItemRequestsKept = 256;
 class ItemRequestRecord final {
 public:
@@ -88,6 +110,7 @@ public:
         std::uint64_t request = 0;
         std::optional<ItemRefusal> refused;
         std::uint32_t left = 0;
+        std::vector<CarriedItem> back{};
     };
 
     // The result kept for the user's request (nullptr: none).

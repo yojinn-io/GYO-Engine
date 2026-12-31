@@ -21,14 +21,25 @@ namespace K = GYO::Kernel;
 //          onto its stacks of the same item, then into its first free slot (slot: 0). A Client cannot choose: a slot it
 //          sees as empty may hold an item not revealed to it;
 //   Use    the item: the player begins to use one of the stack (world/UseItems.hpp).
-enum class ItemOpKind : std::uint8_t { Move = 0, Split = 1, Drop = 2, Stow = 3, Use = 4 };
-inline constexpr std::uint8_t kItemOpKinds = static_cast<std::uint8_t>(ItemOpKind::Use) + 1;
+// And between the World and what its asker keeps outside it, which the authority knows nothing of (a stash, a shelf). What
+// leaves the World goes back with the answer; what comes in is in the request (world/ItemRequests.hpp):
+//   PutAway  the request's parts leave the World, all of them or none;
+//   TakeOut  the item the request brings into the holder's slot, onto the stack of the same item there or in the place of
+//            the item there, which leaves the World; slot 0: into the container holder as a Stow; holder 0 too: where a
+//            pickup puts it. What of a stack does not go in goes back;
+//   Give     the items the request brings, each where a pickup puts it, all of them whole or none.
+enum class ItemOpKind : std::uint8_t { Move = 0, Split = 1, Drop = 2, Stow = 3, Use = 4, PutAway = 5, TakeOut = 6, Give = 7 };
+inline constexpr std::uint8_t kItemOpKinds = static_cast<std::uint8_t>(ItemOpKind::Give) + 1;
+// Whether an operation moves items between the World and outside it.
+[[nodiscard]] constexpr bool CrossesTheWorld(const ItemOpKind kind) noexcept {
+    return kind == ItemOpKind::PutAway || kind == ItemOpKind::TakeOut || kind == ItemOpKind::Give;
+}
 
 struct ItemOp final {
     ItemOpKind kind = ItemOpKind::Move;
     K::EntityId item = 0;
-    K::EntityId holder = 0;   // Move, Split, Stow
-    std::uint32_t slot = 0;   // Move, Split
+    K::EntityId holder = 0;   // Move, Split, Stow, TakeOut
+    std::uint32_t slot = 0;   // Move, Split, TakeOut
     std::uint32_t count = 0;  // Split, Stow
     friend bool operator==(const ItemOp&, const ItemOp&) = default;
 };
@@ -46,8 +57,8 @@ struct ItemOp final {
 //                not been revealed to it (inventory-i4-search declaration 4.5)
 //   NoSuchSlot   the holder has no such slot (a Stow: it is no container carried in a tree reached)
 //   WrongKind    the slot's kind is none the item goes in
-//   NotEmpty     the item, or the one it would change places with, has others in it, and goes only empty where it would go
-//                (no request is refused so any more; the stash's words still: client/Stash.hpp)
+//   NotEmpty     the item, or the one it would change places with, has others in it, and leaves the World only empty
+//                (CanPutAway)
 //   Cycle        the holder is the item, or inside it
 //   TooDeep      the item's tree would go deeper than kMaxCarriedDepth
 //   SlotTaken    another item is in the slot, nothing of the item goes onto it, and the two do not change places (that
@@ -58,6 +69,11 @@ struct ItemOp final {
 // And of a Use alone, after OutOfReach and Gone (JudgeUse):
 //   HandsBusy    the player uses an item already, or puts a weapon away or takes one out
 //   UseDoesNothing the item is not one that is used, or it would do nothing now
+// And before all of them:
+//   OtherLeg     it was asked in another World of the match (the leg before), whose items these are not, and was not
+//                carried out there
+// And of what a request brings, before where it goes:
+//   BadItem      the rules know no such item, or its state is none of its own (PlanBrought)
 enum class ItemRefusal : std::uint8_t {
     NoPlayer = 0,
     NotPlaying = 1,
@@ -77,7 +93,9 @@ enum class ItemRefusal : std::uint8_t {
     NotAllowedHere = 14,
     HandsBusy = 15,
     UseDoesNothing = 16,
+    OtherLeg = 17,
+    BadItem = 18,
 };
-inline constexpr std::uint8_t kItemRefusals = static_cast<std::uint8_t>(ItemRefusal::UseDoesNothing) + 1;
+inline constexpr std::uint8_t kItemRefusals = static_cast<std::uint8_t>(ItemRefusal::BadItem) + 1;
 
 } // namespace object_fps_pvp::world
