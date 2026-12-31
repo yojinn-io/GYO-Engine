@@ -13181,6 +13181,13 @@ TEST_CASE("client: merchant: where the player does not wear the save's items the
     REQUIRE(FramesUntil(setup, [&] { return CanvasShown(setup, "shop"); }, 400));
     // Pressed again in the next frame (in one frame the two are one press), the first not answered yet: nothing more is asked.
     const auto asked = [&] { return setup.client->Buffer().Find<PC::ClientExchange>()->Stash().All(); };
+    // What was asked elsewhere, answered (refused: no such item) while the shop is open.
+    const PC::ClientView& view = *setup.Client().Resource<PC::ClientView>();
+    (void)setup.client->Buffer().Find<PC::ClientExchange>()->Stash().Ask(
+        {.request = {.op = {.kind = PW::ItemOpKind::PutAway}, .world = view.generation.value_or(0), .parts = {{9'999'999, 0}}}, .match = view.matchId});
+    REQUIRE(FramesUntil(setup, [&] { return asked().empty(); }, 60));
+    setup.Frames(3);
+    CHECK_MESSAGE(setup.Binding("result").empty(), "[pvp-shop-world] not the shop's to say: " << setup.Binding("result"));
     setup.Press(I::KeyCode::Enter);
     REQUIRE_MESSAGE(asked().size() == 1, "[pvp-shop-world] asked");
     const std::uint64_t first = asked().front().request.request;
@@ -15109,6 +15116,24 @@ TEST_CASE("client: stash: where the stage takes the carried items the page moves
         after.record = PackedStart().record;
         CHECK_MESSAGE(after == PackedStart(), "[pvp-stash-solo-close] failed: " << FileText(stage.path));
     }
+}
+
+TEST_CASE("client: stash: an item gone from its slot while it is dragged to the stash: nothing is asked for it") {
+    StashPageStage stage(PackedStart(), SafehouseEntered(sim::CarriedEntry::Taken));
+    Setup& setup = *stage.setup;
+    K::World& solo = setup.Solo();
+    const GYO::Engine::Math::Vec2 to = RowCentre(setup, "inv_opened_cell", 1);
+    BeginDrag(setup, RowCentre(setup, "inv_pack_cell", 1), to);
+    REQUIRE(PageBinding<bool>(setup, "inv_dragging") == true);
+    const K::EntityId pack = PW::ItemInSlot(solo, PW::OwnPlayer(solo), kBackpackSlot);
+    solo.Despawn(PW::ItemInSlot(solo, pack, 2));
+    REQUIRE(FramesUntil(setup, [&] { return RowsOf(setup, "inv_pack") == PackRows("ネイラー（12）", ""); }, 60));
+    REQUIRE_MESSAGE(PageBinding<bool>(setup, "inv_dragging") == true, "the premise: still dragged");
+    ReleaseAt(setup, to);
+    CHECK_MESSAGE(setup.client->Buffer().Find<PC::ClientExchange>()->Stash().All().empty(), "[st-page-carried-stage] nothing asked");
+    setup.Frames(20);
+    CHECK_MESSAGE(PageBinding<std::string>(setup, "inv_refused") == "", "[st-page-carried-stage] " << *PageBinding<std::string>(setup, "inv_refused"));
+    CHECK_MESSAGE(RowsOf(setup, "inv_opened") == "[|釘 ×30]", "[st-page-carried-stage] " << RowsOf(setup, "inv_opened"));
 }
 
 TEST_CASE("client: stash: in a multiplayer safehouse the page moves the own save's items; the Match's player then wears them") {
@@ -22354,6 +22379,11 @@ TEST_CASE("client: stash: in a Match, left with one put away: the change of the 
     SUBCASE("by the menu, no answer") { menu = cut = true; }
     // Shorter than the connection takes to end.
     setup.Client().ResourceMut<PC::GameOrigin>()->reconnect.leaveWait = 0.5;
+    // One asked and answered while nobody leaves, longer ago than that: the wait is not counted from it.
+    AskOut(setup, 1, "nailer_v2", stage.Own(), 2);
+    REQUIRE(FramesUntil(setup, [&] { return !StashWaits(setup); }, 60));
+    setup.Frames(60);
+    REQUIRE(ReadBack(stage.directory).stash.size() == stashed - 1);
     if (menu) {
         setup.Press(I::KeyCode::Escape);
         REQUIRE(FramesUntil(setup, [&] { return CanvasShown(setup, "pause"); }, 60));
@@ -22379,7 +22409,7 @@ TEST_CASE("client: stash: in a Match, left with one put away: the change of the 
     // By the menu, a game without a room is left for the menu.
     REQUIRE_MESSAGE(setup.Screen().screen == (menu ? PC::Screen::Menu : PC::Screen::Lobby), "[pvp-stash-outcome] not for ever");
     CHECK_MESSAGE(last - asked < 800'000'000, "[pvp-stash-outcome] the wait of the leave, once: " << (last - asked) << " ns");
-    CHECK_MESSAGE(ReadBack(stage.directory).stash.size() == stashed + (cut ? 0 : 1), "[pvp-stash-outcome] " << FileText(PC::SavePath(stage.directory.Utf8())));
+    CHECK_MESSAGE(ReadBack(stage.directory).stash.size() == stashed - (cut ? 1 : 0), "[pvp-stash-outcome] " << FileText(PC::SavePath(stage.directory.Utf8())));
 }
 
 TEST_CASE("client: stash: in a Match, the screen changed before what was asked is sent: it is back in the file") {
