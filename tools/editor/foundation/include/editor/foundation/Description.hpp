@@ -218,6 +218,8 @@ enum class AssetHolds : std::uint8_t {
     Clips, // of a skeleton: played on a model of another kind
     Sound,
 };
+// The type a catalog registers a file of it as.
+[[nodiscard]] std::string_view CatalogTypeOf(AssetHolds holds) noexcept;
 
 // Where a file is, from the content's root, and what it is registered as. {owner} is the folder that a set of files
 // shares, the same wherever it is written; {file} is a file's name, {name} what tells its id from the others'.

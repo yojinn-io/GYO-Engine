@@ -1,3 +1,4 @@
+<!-- batch: old-architecture-plans-kernel -->
 # Spike 報告：C++ 的契約可靠性（`v8-arch-kernel-spike`）
 
 更新：2026-11-11（對抗檢查 v8-arch-kernel-spike-adversary 的處置已併入）。Owner：架構（架構師會話）；執行：架構師會話開的子代理（Opus 5.5）。**性質：偵察，不是 Architecture Delta；不改現有程式與契約。**

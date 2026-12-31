@@ -1,3 +1,4 @@
+<!-- batch: old-architecture-target-v2 -->
 # 事前宣告：net 的通道登記機制（`v8-arch-gyo2-net-channels`）
 
 2026-12-13 新建（修訂 1：敵對式檢查的意見；修訂 2：Q3 的先後依賴調查；核准後補記：純淨 Code Review 12-13 改 Opus、12-16 改回 Fable）。Owner：net Module（GYO2 主會話開出的「任務卡」net 通道登記機制）。**狀態：待動工前核准；核准後先不動工（見下）。** 作者 Opus 5.5／high。上段：改 wire、協議 hash、net 的公開介面。
