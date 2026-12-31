@@ -1,0 +1,63 @@
+#pragma once
+
+// The raw material of the game's content as the editor is told of it (tools-assets declaration 6.2): of each kind where its
+// files are, what they are registered as, and what goes with them.
+
+#include "object_fps_pvp/data/Words.hpp"
+
+#include <optional>
+#include <string>
+#include <string_view>
+#include <vector>
+
+namespace object_fps_pvp::world {
+
+// {owner}: the folder a set shares; {file}: a file's name; {name}: what tells its id from the others'.
+struct AssetPlace final {
+    std::string path;
+    std::string id;
+};
+
+struct AssetEvent final {
+    std::string event;
+    data::Words label;
+    std::optional<data::Words> help;
+    bool once = false;
+};
+
+struct AssetKind final {
+    // Where the clips' moments are, and which there are.
+    struct Markers final {
+        AssetPlace place;
+        std::vector<AssetEvent> events;
+    };
+    struct Sounds final {
+        AssetPlace place;
+        std::vector<std::string> groups;
+        // Those no clip has: the game says when.
+        std::vector<AssetEvent> events;
+        // The file whose members name the markers and the sounds.
+        std::string from;
+        std::string markersMember;
+        std::string soundsMember;
+    };
+
+    std::string name;
+    data::Words label;
+    std::optional<data::Words> help{}; // said of each of the kind
+    std::string holds; // "model", "clips", "sound"
+    std::optional<data::Words> owner{};
+    AssetPlace place;
+    bool canAdd = true;
+    std::optional<AssetPlace> pictures{};
+    // The kinds its clips are played on, all at once.
+    std::vector<std::string> moves{};
+    std::optional<Markers> markers{};
+    std::optional<Sounds> sounds{};
+};
+
+[[nodiscard]] const std::vector<AssetKind>& AssetKinds();
+// A file that is written as one of a kind is, or one of those that go with it.
+[[nodiscard]] bool IsAssetFile(std::string_view path);
+
+} // namespace object_fps_pvp::world

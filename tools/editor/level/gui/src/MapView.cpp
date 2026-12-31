@@ -20,12 +20,7 @@ namespace R = GYO::Engine::Render;
 namespace T = GYO::Engine::Transform;
 namespace color = editor::gui::color;
 
-constexpr float kTurnPerPixel = 0.005F;
-constexpr float kFlySpeed = 12.0F; // metres a second
-constexpr float kFlyFaster = 4.0F; // times, with Shift
-// The wheel, as in the voxel map editor: what is left of the way to the point after a notch nearer, and from two cells to
-// all of the map. A notch back is the inverse, so that as many of them end where they began.
-constexpr float kZoomPerNotch = 0.9F;
+// The wheel, as in the voxel map editor: from two cells to all of the map.
 constexpr float kNearestCells = 2.0F;
 constexpr float kAroundThing = 1.5F; // metres that are seen beside a thing gone to
 constexpr float kAheadOfNothing = 10.0F; // how far what is ahead is taken to be when there is nothing
@@ -179,37 +174,10 @@ void MapView::ShowPerson(Picture& picture) const {
 // ---- the view
 
 void MapView::Navigate(const Solid& walls, const std::optional<ObjectBox>& around) {
+    const Hold hold = hand_.Move(eye_, size_.y, [&] { return around ? around->center : LookedAt(walls); });
+    if (hold != Hold::None) zooming_.reset();
+    if (hold == Hold::Look) away_.reset(); // something else is in the middle now
     const ImGuiIO& io = ImGui::GetIO();
-    if (ImGui::IsItemActivated()) {
-        const bool middle = ImGui::IsMouseDown(ImGuiMouseButton_Middle);
-        const bool left = ImGui::IsMouseDown(ImGuiMouseButton_Left);
-        hold_ = ImGui::IsMouseDown(ImGuiMouseButton_Right) ? Hold::Look
-                : middle && io.KeyShift                    ? Hold::Pan
-                : middle || (left && io.KeyAlt)            ? Hold::Orbit
-                                                           : Hold::None;
-        around_ = around ? around->center : LookedAt(walls);
-    }
-    if (!ImGui::IsItemActive()) hold_ = Hold::None;
-    if (hold_ != Hold::None) zooming_.reset();
-    const ImVec2 moved = io.MouseDelta;
-    switch (hold_) {
-    case Hold::None: break;
-    case Hold::Look: {
-        Gui::Turn(eye_, moved.x * kTurnPerPixel, moved.y * kTurnPerPixel);
-        const auto held = [](const ImGuiKey key) { return ImGui::IsKeyDown(key) ? 1.0F : 0.0F; };
-        const Math::Vec3 way{held(ImGuiKey_D) - held(ImGuiKey_A), held(ImGuiKey_E) - held(ImGuiKey_Q), held(ImGuiKey_W) - held(ImGuiKey_S)};
-        Gui::Fly(eye_, way * (kFlySpeed * (io.KeyShift ? kFlyFaster : 1.0F) * io.DeltaTime));
-        away_.reset(); // something else is in the middle now
-        break;
-    }
-    case Hold::Orbit: Gui::Orbit(eye_, around_, moved.x * kTurnPerPixel, moved.y * kTurnPerPixel); break;
-    case Hold::Pan: {
-        // What was under the mouse stays under it.
-        const float metres = 2 * std::tan(Gui::Projection().verticalFov / 2) * Math::Length(around_ - eye_.eye) / size_.y;
-        Gui::Fly(eye_, {-moved.x * metres, moved.y * metres, 0});
-        break;
-    }
-    }
     if (ImGui::IsItemHovered() && io.MouseWheel != 0) Zoom(walls, around, io.MouseWheel);
 }
 
@@ -223,7 +191,7 @@ void MapView::Zoom(const Solid& walls, const std::optional<ObjectBox>& around, c
     const float away = Math::Length(eye_.eye - about);
     const float nearest = Nearest() + (isAboutIt ? Math::Length(around->half) : 0);
     // An eye that flew past an end is not thrown back to it.
-    const float next = std::clamp(away * std::pow(kZoomPerNotch, notches), std::min(away, nearest), std::max(away, Gui::AwayToSee(Whole().second, Aspect())));
+    const float next = std::clamp(away * std::pow(Gui::kZoomPerNotch, notches), std::min(away, nearest), std::max(away, Gui::AwayToSee(Whole().second, Aspect())));
     Gui::Zoom(eye_, about, next / away);
     away_ = std::max(*away_ * next / away, Nearest());
 }
