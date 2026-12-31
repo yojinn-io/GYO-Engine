@@ -1,3 +1,4 @@
+<!-- batch: old-architecture-target-v2 -->
 # I4-ui 背包畫面：事前宣告（`v8-arch-gyo2-inventory-i4-ui`）
 
 任務卡 2026-12-09（主會話開卡，使用者說「全部開」）。範圍照 [I4 統合宣告](inventory-i4-integration-declaration.zh-Hant.md)（以下稱「I4 統合」）第 3.2 節 I4-ui 一列，加上研究 #471（[遊戲內的情境資訊顯示](research/ingame-info-display-research.zh-Hant.md)，draft，以下稱「研究」）Q4 A 的一層 hover tooltip。形狀（S4′、S6′、S11、S12、S13）由 I4 統合定，本份不改，要改就照 I4 統合第 4.2 節回去改。

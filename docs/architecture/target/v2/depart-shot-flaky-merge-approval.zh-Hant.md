@@ -1,3 +1,4 @@
+<!-- batch: old-architecture-target-v2 -->
 # 合併前核准頁：離場過場偶發（`v8-arch-gyo2-depart-shot-flaky`）
 
 更新：2026-12-17（驗證完成；再合 gyo2 後翻找兩案的 L1 回歸；合併 gyo2 後的 L1 回歸、Linux 完整重跑；2026-12-16 L1 回歸與方向 1；2026-12-14 新頁）。

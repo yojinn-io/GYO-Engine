@@ -1,3 +1,4 @@
+<!-- batch: old-checkup-documentation -->
 # 文件健檢（2026-11-12）
 
 基準：master `74e0eb07`（PR #185 合併後）。上一份報告的基準是 `5ee499a`（2026-10-21），中間約 1300 個 first-parent commit。

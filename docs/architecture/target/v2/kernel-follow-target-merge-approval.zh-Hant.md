@@ -1,3 +1,4 @@
+<!-- batch: old-architecture-target-v2 -->
 # Kernel 子實體跟著關係目標消失（跟隨＋`TargetDespawned<R>`）合併前核准材料
 
 - PR：https://github.com/yojinn-io/GYO-Engine/pull/505（base gyo2，draft）

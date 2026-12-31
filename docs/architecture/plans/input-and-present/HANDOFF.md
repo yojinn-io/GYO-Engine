@@ -1,3 +1,4 @@
+<!-- batch: old-architecture-plans-input-and-present -->
 # 輸入與呈現：交接
 
 更新：2026-10-22（ip3c 判定變更核准，D35）；2026-10-08。**狀態：IP-3 進行中（ip3b）；（2026-11-12 圖書管理員補註：後續：IP-3、IP-4 已完成，隨 PR #85 合併，`054b08f2`）IP-2 完成（縮小交付），PR [#53](https://github.com/yojinn-io/GYO-Engine/pull/53) 已合併（`db1815c`）；IP-1 完成，PR [#50](https://github.com/yojinn-io/GYO-Engine/pull/50) 已合併（`56e0033`）。** 2026-10-04 由提出需求的消費端在其規劃批次中建立。
