@@ -64,7 +64,7 @@ int Command(const std::string_view operation, const std::span<const std::string>
     auto arguments = GYO::Engine::Shell::ArgumentsFromCommandLine(*info, words);
     if (!arguments) return Usage(Base::Describe(arguments.error()));
     // The commands read and write files only: the editor they are given is never shown.
-    Editor editor(PreviewPlayer(std::nullopt, nullptr));
+    Editor editor(audio_preview::PreviewPlayer(std::nullopt, nullptr));
     auto called = table.CallText(editor, operation, *arguments);
     if (!called) return Usage(Base::Describe(called.error()));
     if (!*called) return Fail(called->error());

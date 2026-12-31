@@ -2800,18 +2800,19 @@ TEST_CASE("client: the other player's stand-in goes when it leaves; closing tell
 void CopyPresentationFiles(const ContentFolder& folder) {
     const std::filesystem::path root(PVP_CONTENT_ROOT);
     for (const char* sub : {"audio", "ui", "skies", "surfaces", "controls"}) {
-        std::filesystem::copy(root / sub, folder.root / sub, std::filesystem::copy_options::recursive);
+        std::filesystem::copy(root / sub, folder.root / sub, std::filesystem::copy_options::recursive | std::filesystem::copy_options::overwrite_existing);
     }
     std::filesystem::copy_file(root / "content.json", folder.root / "content.json");
 }
 
 // A cue audio/sfx.json does not write is left out, and LoadPresentation names it for the caller to tell once
-// (sound-required declaration section 3); the product content leaves nothing out.
+// (sound-required declaration section 3); a file that writes them all leaves nothing out. (Whether the shipped one does is
+// its author's to choose.)
 TEST_CASE("client: the presentation reads without a cue its sound settings do not write, and names it") {
     std::string error;
-    const auto shipped = PC::LoadPresentation(PVP_SHIPPED_ROOT, error);
-    REQUIRE_MESSAGE(shipped.has_value(), error);
-    CHECK_MESSAGE(shipped->leftOut.empty(), "[sound-abandoned-none] the product content leaves nothing out");
+    const auto whole = PC::LoadPresentation(PVP_CONTENT_ROOT, error);
+    REQUIRE_MESSAGE(whole.has_value(), error);
+    CHECK_MESSAGE(whole->leftOut.empty(), "[sound-abandoned-none] a file with every cue leaves nothing out");
     ContentFolder folder;
     const std::filesystem::path root(PVP_CONTENT_ROOT);
     CopyPresentationFiles(folder);

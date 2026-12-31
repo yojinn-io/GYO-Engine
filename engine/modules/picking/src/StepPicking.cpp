@@ -1,3 +1,5 @@
+// Ported from Bevy (bevy_picking/src/hover.rs, events.rs; 6a911653f), modified. MIT License:
+// licenses/Bevy-LICENSE-MIT.txt.
 #include "engine/picking/StepPicking.hpp"
 
 #include <algorithm>
