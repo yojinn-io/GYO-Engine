@@ -102,6 +102,13 @@ TEST_CASE("PvP brains: the shipped stalker reads: calm, wary in three steps, a l
     const auto blind = ParseBrain(BrainText(Standing("a"), R"("think_seconds": 0.1, "hearing": 1)"), error);
     REQUIRE_MESSAGE(blind.has_value(), error);
     CHECK_MESSAGE(blind->sight == Sight{}, "[mn-read] without a sight it sees nobody");
+    // The ends of what may be written: crouching changes nothing, it is wary only as it is certain, a time that is not drawn.
+    const auto ends = ParseBrain(BrainText(Standing("a", To("a", Is("in_state", R"("seconds": 2, "to_seconds": 2)"))),
+                                           R"("think_seconds": 0.1, "hearing": 1, "sight": {"zones": [{"degrees": 360, "from_metres": 0, "to_metres": 8, "near_seconds": 1,
+                                              "far_seconds": 1}], "crouch_scale": 1, "wary_at": 1, "forget_seconds": 5, "lose_seconds": 1})"),
+                                 error);
+    REQUIRE_MESSAGE(ends.has_value(), "[mn-read-ends] " << error);
+    CHECK_MESSAGE((ends->sight.crouchScale == 1.0F && ends->sight.waryAt == 1.0F), "[mn-read-ends]");
     const Brain rooted = Read(R"({"name": "a", "do": {"action": "attack", "attack": "bite"}, "to": [)" + To("b", Is("attack_ready", R"("attack": "spit")")) +
                               "]}, " + Standing("b"));
     CHECK_MESSAGE(!Moves(rooted), "[ms-brain-legs] an attack takes none");

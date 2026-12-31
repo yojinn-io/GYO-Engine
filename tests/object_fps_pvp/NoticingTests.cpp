@@ -120,4 +120,9 @@ TEST_CASE("PvP noticing: who struck it lately it is certain of once it has them 
     CHECK_MESSAGE(Forgotten(later.notice, later.sight, later.time), "[mn-struck-over]");
     later.Looks(1, 6.0);
     CHECK_MESSAGE(!later.notice.certain, "[mn-struck-over] as anybody");
+    // In the first seconds of a World too: never is not lately.
+    Eyeing first;
+    first.time.tick = 1;
+    first.Looks(1, 6.0);
+    CHECK_MESSAGE(!first.notice.certain, "[mn-never-struck]");
 }
