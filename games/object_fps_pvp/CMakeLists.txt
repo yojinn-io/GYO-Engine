@@ -207,6 +207,7 @@ gyo_game_add_library(client OUT_TARGET object_fps_pvp_client
     src/client/MonsterMarks.cpp
     src/client/MonsterSounds.cpp
     src/client/OwnHurt.cpp
+    src/client/OwnQuests.cpp
     src/client/OwnStash.cpp
     src/client/PortalRoomsView.cpp
     src/client/RemoteView.cpp
@@ -216,6 +217,7 @@ gyo_game_add_library(client OUT_TARGET object_fps_pvp_client
     src/client/ModelDraw.cpp
     src/client/CarriedPlacer.cpp
     src/client/Merchants.cpp
+    src/client/TakeOrder.cpp
     src/client/Overhead.cpp
     src/client/OverlayLines.cpp
     src/client/PlayRequest.cpp

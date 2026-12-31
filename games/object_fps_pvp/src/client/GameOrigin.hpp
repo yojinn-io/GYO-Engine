@@ -5,6 +5,7 @@
 
 #include "object_fps_pvp/client/Screens.hpp"
 #include "object_fps_pvp/world/Config.hpp"
+#include "object_fps_pvp/world/ItemTables.hpp"
 #include "object_fps_pvp/world/PvpWorld.hpp"
 
 #include "engine/net/NetService.hpp"
@@ -49,6 +50,9 @@ struct GameOrigin final {
     std::optional<ResumeState> resume;
     ScreenChange afterStart;
 };
+
+// The items as this Client's content has them: what the save is changed by, also once the game's World is gone.
+[[nodiscard]] inline world::ItemTables ItemTablesOf(const GameOrigin& origin) { return {origin.game->weapons, origin.game->items}; }
 
 // Where the game was entered from, and a single player's way out leads: the lobby (a multiplayer game, or a single player's
 // after one), or the single player's room.
