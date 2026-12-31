@@ -465,11 +465,24 @@ Engine 機制
 | 用新編輯器的「素材」看怪物的模型與動作（使用者 2027-01-01：「我還以為你用的是新版的工具，結果還是老的。」「不急，如果沒做完就沒必要開」）。在那之前不再用舊的 `gyo_model_viewer` 開給他看；由測試卡排 | 測試卡 `local_e56ffaa1` 轉原話 | 素材 PR 6、7（匯入模型、匯入動作）合併後 |
 | `docs/` 裡有 16 份還在用的突變清單（`target/v2/scripts` 12 份、`plans/*/scripts` 4 份），該放 `tests/`。台帳記的是路徑，搬的時候要一起處理對應；不放進搬文件的 PR | 圖書管理員 2027-01-01（`build/evidence/v8-docs-retire-audit/`） | 圖書管理員搬文件的 PR 合併後 |
 | 從 `tests/editor/mutations.json` 拿掉 `editor-draft-with-content`：同一行的自動突變讓同一個斷言失敗，不符合長期清單的條件 | #765 核准頁 | `#765` 合併後（場景編輯器卡的下一個 PR） |
+| `gyo_expect_links` 會丟掉名字是 CMake 假值的連結項目（以 `if(entry AND …)` 過濾，`tests/common/support/ExpectLinks.cmake:21`）；`GYO::Base` 也沒有設定期的連結檢查，一起補 | 圖書管理員 2027-01-01 退役檢查（`docs/architecture/plans/os-subsystem/HANDOFF.md:1023、1031`） | 下次改連結檢查 |
+| os 規格寫明 `PathForMessage` 的例外（`docs/architecture/os.md` 的 Invariant 5、7）；改條文要使用者同意 | 圖書管理員 2027-01-01 退役檢查（同檔 :986） | 下次改 `docs/architecture/os.md` |
+| `scheduleDelay` 在 Windows、Linux 的量測 | 圖書管理員 2027-01-01 退役檢查（`docs/architecture/target/v2/sdl.zh-Hant.md:180`） | Windows 實機走第一包時 |
+| 編輯器顯示怪物走得到的面；存檔時自動重烘（現在用黃字提醒＋「重算」按鈕，自動重烘要不要留由那份宣告定） | 圖書管理員 2027-01-01 退役檢查（`navigation-declaration.zh-Hant.md:325、446`） | 觸發已到：併進 `v8-arch-gyo2-tools-nav-bake-button` 的宣告 |
+| 素材盤點腳本照引擎改過的讀檔方向：`FRONT_AHEAD` 改成預設、比對的方向一起改（`docs/architecture/target/v2/scripts/asset_audit_dump.c:36`） | 圖書管理員 2027-01-01 退役檢查（`research/asset-number-audit.zh-Hant.md` 第 8 節） | 下次用這支腳本盤點素材（#755 已合併） |
+| 改名那批一起決定：`OrchestrationError` 要不要拆成兩型 | 圖書管理員 2027-01-01 退役檢查（`error-levels-declaration.zh-Hant.md:1028`） | 錯誤型別改名的批次開卡 |
+| 通用 Relationship 的結構整理（約 9 項，只抽查過，開工時逐項核對還在不在） | 圖書管理員 2027-01-01 退役檢查（`kernel-relationship-general-declaration.zh-Hant.md` 第 17 節） | 下次改 Relationship |
+| 問使用者兩件：CI 要不要加 TSan 的 job（`docs/checkup/architecture/2026_11_04_architecture.zh-Hant.md:112、168`）；決定性那條線 DET-0～DET-3 正式結掉（問的 `sweep_fraction`、`authority_digest` 已不在程式裡；`docs/architecture/plans/determinism/HANDOFF.md`） | 圖書管理員 2027-01-01 退役檢查 | 退役的搬移 PR 開之前，一次一題問 |
 
 ### 觀察中（發生了才做，`leftovers` 讀不到）
 
 | 項目 | 來源 | 什麼時候做 |
 |---|---|---|
+| **水方塊的工具側** | 圖書管理員 2027-01-01 退役檢查（`docs/tools/plans/v8/voxel-map-editor-HANDOFF.md:40`） | 第一張需要水的地圖 |
+| **尋路的跳躍、跳下、梯子；斜放的盒子** | 圖書管理員 2027-01-01 退役檢查（`navigation-3-declaration.zh-Hant.md` 第 9 節） | 有地圖或怪物需要；有地圖要斜裝門 |
+| **編輯器的 `against_wall`、對齊的手感、觸控板手勢** | 圖書管理員 2027-01-01 退役檢查（`tools-level-objects-declaration.zh-Hant.md:822`） | 試用的人反映擺放不順手 |
+| **接線圖「把整張圖的線都畫出來」的開關** | 圖書管理員 2027-01-01 退役檢查（`tools-wiring-declaration.zh-Hant.md:362`） | 線多到要一個一個點才找得到 |
+| **把按下那一瞬間的視角與時刻送出去**（補最後約 2 cm，要改輸入格式） | 圖書管理員 2027-01-01 退役檢查（`pvp-lag-compensation-declaration.zh-Hant.md:521`） | 多人試玩反映常打不中，而且探針證明剩的是這一段 |
 | **`client: departure cutscene: multiplayer: seen late` 偶發失敗**：超載下按 E 沒被 Match 收下（推測輸入晚於 Match 的步而被丟，未確認；放寬到 600 幀仍 5／24 失敗，不是窗口問題）。過場卡 dev_log `2026_12_03_gyo2_cutscene` 第 280～284 行記過、沒登記；2026-12-11 I4-search #475 的 L1 linux-x64 又出現一次（`ClientTests.cpp:7588`，120 幀內過場沒出現） | I4-search 卡回報（2026-12-11）；主會話對照過場卡 dev_log 補登 | 再出現一次：先看輸入有沒有在 Match 端被丟（延遲 8 的案例） |
 | **上線前的資安與防作弊**：(1) Client↔Gateway 加 TLS、網路宣告 Q7 的加密與認證、PV19 的 rate limit 與防偽造；(2) Gateway 的 UDP 中繼：先直連，要藏 Match 位址、在入口擋攻擊時再加（Q2 留了路）；(3) Match 不信任 Client 輸入：已知一個洞——同一步把手上的槍移走、再放進另一把同型槍，會跳過拔槍時間（重現測試 `[sw-swap-same-step]`，未提交）（#483 B4；只有改過的 Client 做得到；修法候選：`HeldItemLeft` 決定訊息，或 `ActiveItem` 記件〔改 wire〕） | 使用者 2026-11-25（(1)「現在不用考慮資安」、上線前再議；(2)「先直連」）；(3) 使用者 2026-12-12 不修（`-1212-483-swap-same-step-known`） | 第一次對外開放連線之前 |
 | **素材授權不進包**：`assets/<遊戲>/LICENSES/`（字型以外的美術、音效素材授權）不在 T1b 的授權告示機制內，遊戲包裡沒有素材的授權告示。同時做：ProggyClean 的 MIT 全文（上游樹裡沒有，告示只收了上游的三行）、專案授權頁「沒有未登記的第三方庫」的人工確認（T1b）。做法可沿用 T1b 的告示格式，由 asset 登記帶授權檔 | 工具移植卡 T1b 宣告第 7.5 節第 5 點（2026-12-11） | 第一次發遊戲包之前 |
