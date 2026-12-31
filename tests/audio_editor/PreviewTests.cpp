@@ -4,12 +4,13 @@
 
 #include "audio_editor/Conversion.hpp"
 #include "audio_editor/Edit.hpp"
-#include "audio_editor/PreviewPlayer.hpp"
 #include "audio_editor/SoundExport.hpp"
 #include "audio_editor/Wav.hpp"
 #include "audio_editor/Waveform.hpp"
+#include "audio_preview/PreviewPlayer.hpp"
 
 #include "engine/audio/AudioFormat.hpp"
+#include "engine/audio/Clip.hpp"
 #include "engine/audio/Mixer.hpp"
 #include "engine/base/Span.hpp"
 
@@ -24,6 +25,8 @@
 
 using namespace audio_editor;
 using namespace audio_editor_tests;
+using audio_preview::PreviewMixerConfig;
+using audio_preview::PreviewPlayer;
 
 namespace {
 
@@ -66,8 +69,14 @@ std::vector<std::int16_t> RenderBlock(Audio::Mixer& mixer, const std::uint32_t f
     return out;
 }
 
-ConvertedClip Constant(const std::size_t frames, const std::int16_t value) {
-    return {Audio::kSampleRate, 1, std::vector<std::int16_t>(frames, value), 0};
+Audio::Clip Played(ConvertedClip clip) {
+    auto made = Audio::Clip::Make(std::move(clip.samples), clip.channels, clip.sampleRate);
+    REQUIRE(made.has_value());
+    return std::move(made).value();
+}
+
+Audio::Clip Constant(const std::size_t frames, const std::int16_t value) {
+    return Played({Audio::kSampleRate, 1, std::vector<std::int16_t>(frames, value), 0});
 }
 
 } // namespace
@@ -90,7 +99,7 @@ TEST_CASE("The preview plays the bytes export writes") {
         PreviewRig rig = MakePreviewRig();
         const std::size_t frames = clip->Frames();
         const std::uint16_t channels = clip->channels;
-        rig.player->Play(std::move(clip).value(), kAnchor);
+        rig.player->Play(Played(std::move(clip).value()), 1, kAnchor);
         REQUIRE_FALSE(rig.player->Problem().has_value());
         const std::vector<std::int16_t> out = RenderBlock(*rig.mixer, static_cast<std::uint32_t>(frames), kAnchor);
         std::vector<std::int16_t> heard;
@@ -109,15 +118,26 @@ TEST_CASE("The preview plays the bytes export writes") {
 TEST_CASE("The preview volume changes what is heard, not the clip") {
     PreviewRig rig = MakePreviewRig();
     rig.player->SetVolume(0.5F);
-    rig.player->Play(Constant(480, 1000), kAnchor);
+    rig.player->Play(Constant(480, 1000), 1, kAnchor);
     const auto out = RenderBlock(*rig.mixer, 480, kAnchor);
     CHECK(out[0] == 500);
     CHECK(out[958] == 500);
 }
 
+TEST_CASE("A sound is heard as loud as it is asked for, over 1 too") {
+    PreviewRig rig = MakePreviewRig();
+    for (const auto& [gain, heard] : {std::pair{0.25F, 250}, std::pair{1.0F, 1000}, std::pair{2.0F, 2000}, std::pair{4.0F, 4000}}) {
+        CAPTURE(gain);
+        rig.player->Play(Constant(480, 1000), gain, kAnchor);
+        const auto out = RenderBlock(*rig.mixer, 480, kAnchor);
+        CHECK(out[0] == heard);
+        CHECK(out[959] == heard);
+    }
+}
+
 TEST_CASE("The preview player plays and stops sounds, and a new play stops the one before") {
     PreviewRig rig = MakePreviewRig();
-    rig.player->Play(Constant(4800, 100), kAnchor);
+    rig.player->Play(Constant(4800, 100), 1, kAnchor);
     CHECK(rig.player->Position().status == Audio::Playhead::Status::NotPlaying); // not taken yet
     (void)RenderBlock(*rig.mixer, 480, kAnchor);
     CHECK(rig.player->Position().status == Audio::Playhead::Status::Playing);
@@ -133,7 +153,7 @@ TEST_CASE("The preview player plays and stops sounds, and a new play stops the o
     // Ten plays in one frame: only the last is heard, every earlier one is stopped.
     std::vector<Audio::SoundHandle> started{rig.player->Current()};
     for (int swap = 0; swap < 10; ++swap) {
-        rig.player->Play(Constant(4800, static_cast<std::int16_t>(swap + 1)), kAnchor);
+        rig.player->Play(Constant(4800, static_cast<std::int16_t>(swap + 1)), 1, kAnchor);
         REQUIRE_FALSE(rig.player->Problem().has_value());
         started.push_back(rig.player->Current());
     }
@@ -161,10 +181,10 @@ TEST_CASE("A play the full queue refuses still stops the sound before it once th
     REQUIRE(submitter.has_value());
     PreviewPlayer player(std::move(submitter).value(), &mixer);
 
-    player.Play(Constant(48000, 1), kAnchor);
-    player.Play(Constant(48000, 2), kAnchor);
+    player.Play(Constant(48000, 1), 1, kAnchor);
+    player.Play(Constant(48000, 2), 1, kAnchor);
     const Audio::SoundHandle second = player.Current();
-    player.Play(Constant(48000, 3), kAnchor);
+    player.Play(Constant(48000, 3), 1, kAnchor);
     REQUIRE(player.Problem().has_value());
     (void)RenderBlock(mixer, 480, kAnchor);
     REQUIRE(mixer.PlayheadOf(second).status == Audio::Playhead::Status::Playing);
@@ -177,7 +197,7 @@ TEST_CASE("A play the full queue refuses still stops the sound before it once th
 
 TEST_CASE("Without a mixer the preview says so and plays nothing") {
     PreviewPlayer silent(std::nullopt, nullptr);
-    silent.Play(Constant(480, 100), kAnchor);
+    silent.Play(Constant(480, 100), 1, kAnchor);
     REQUIRE(silent.Problem().has_value());
     CHECK_FALSE(silent.Current().Valid());
     CHECK(silent.Position().status == Audio::Playhead::Status::NotPlaying);

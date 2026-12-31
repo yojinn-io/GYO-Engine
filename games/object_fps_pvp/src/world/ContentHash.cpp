@@ -342,8 +342,6 @@ void HashRig(K::Hasher& h, const character::CharacterRig& rig) {
     HashValue(h, rig.slots.equipment.values);
     HashValue(h, rig.slots.weapon.values);
     HashValue(h, rig.rules);
-    HashValue(h, rig.scale);
-    HashVec3(h, rig.anchor);
 }
 
 // One kind: what the play reads of it. Its blocks' colors (as a door's), its names and where its health shows are the

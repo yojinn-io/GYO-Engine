@@ -1,3 +1,8 @@
+// Ported from Bevy (bevy_pbr/src/light_probe/environment_filter.wesl; bevy_pbr/src/render/utils.wesl,
+// pbr_lighting.wesl; bevy_render/src/maths.wesl; 6a911653f), modified. MIT License: licenses/Bevy-LICENSE-MIT.txt.
+// In it, the random numbers are PCG's (MIT: licenses/PCG-LICENSE-MIT.txt) and D_GGX is after Google's Filament (Apache
+// License 2.0: licenses/Filament-LICENSE.txt), modified. CosineHemisphere is, through Bevy, after Ray Tracing Gems,
+// chapter 28, the bounded VNDF sampling after AMD's paper, and Orthonormalize Duff et al. 2017 (JCGT).
 // render.ibl's baking (IblBake.hpp): Bevy's environment_filter.wesl and its helpers (bevy_pbr/src/render/utils.wesl,
 // pbr_lighting.wesl, bevy_render/src/maths.wesl) on the CPU, texel by texel as its compute shaders run, the texels shared
 // among threads (each written by one, so the bytes do not depend on how many).

@@ -38,7 +38,7 @@ constexpr const char* kShapesPath = PVP_CONTENT_ROOT "/characters/player/hitbox.
 // The body in a case at the origin, its triangles by the node they hang on.
 FitPose PoseFor(const C::CharacterRig& rig, const std::string& name) {
     const std::vector<Math::Matrix4> modelSpace = PoseOf(rig, CasesNamed(std::array{name.c_str()}).front());
-    const Math::Matrix4 toWorld = C::BodyToWorld(rig, {0, 0, 0}, 0.0F);
+    const Math::Matrix4 toWorld = C::BodyToWorld({0, 0, 0}, 0.0F);
     std::vector<std::size_t> itself(rig.body->nodes.size());
     std::iota(itself.begin(), itself.end(), std::size_t{0});
     FitPose pose{SkinSurface(*rig.body, modelSpace, toWorld, itself), {}};
@@ -108,13 +108,13 @@ FitRules RulesOf(const J::ObjectView& file) {
     return rules;
 }
 
-// To a tenth of a millimetre of a radius, and a third of one of an end (the body's unit is about three metres).
-std::string Four(const double value) {
+// To so many decimals of a metre.
+std::string Decimals(const double value, const int places) {
     char text[32];
-    std::snprintf(text, sizeof text, "%.4f", value);
-    return std::string(text) == "-0.0000" ? "0.0000" : text;
+    std::snprintf(text, sizeof text, "%.*f", places, value);
+    return std::stod(text) == 0.0 && text[0] == '-' ? text + 1 : text;
 }
-std::string Vector(const std::array<double, 3>& v) { return "[" + Four(v[0]) + ", " + Four(v[1]) + ", " + Four(v[2]) + "]"; }
+std::string Vector(const std::array<double, 3>& v) { return "[" + Decimals(v[0], 5) + ", " + Decimals(v[1], 5) + ", " + Decimals(v[2], 5) + "]"; }
 
 } // namespace
 
@@ -140,15 +140,15 @@ TEST_CASE("world: write the players' hit shapes" * doctest::skip()) {
             tasks.push_back(TaskOf(rig, AsObject(shape), start));
             parts.push_back(AsText(Field(AsObject(shape), "part")));
         }
-        const std::vector<FitCapsule> fitted = FitCapsules(poses, tasks, rules, static_cast<double>(rig.scale));
+        const std::vector<FitCapsule> fitted = FitCapsules(poses, tasks, rules);
         for (std::size_t i = 0; i < fitted.size(); ++i) {
             const std::string bone = "\"" + rig.body->nodes[fitted[i].node].name + "\"";
             shapes << (shapes.tellp() > 0 ? ",\n" : "") << "    {\"part\": \"" << parts[i] << "\", \"kind\": \"capsule\", \"from\": " << bone << ", \"to\": " << bone
-                   << ", \"offset\": " << Vector(fitted[i].from) << ", \"offset_to\": " << Vector(fitted[i].to) << ", \"radius\": " << Four(fitted[i].radius) << "}";
+                   << ", \"offset\": " << Vector(fitted[i].from) << ", \"offset_to\": " << Vector(fitted[i].to) << ", \"radius\": " << Decimals(fitted[i].radius, 4) << "}";
         }
     }
     std::ofstream written(kShapesPath, std::ios::binary);
-    written << "{\n  \"version\": 2,\n  \"character_asset_id\": \"object_fps_pvp.player.character\",\n  \"label_part\": \""
+    written << "{\n  \"version\": 3,\n  \"character_asset_id\": \"object_fps_pvp.player.character\",\n  \"label_part\": \""
                                                  << AsText(Field(file, "label_part")) << "\",\n  \"shapes\": [\n"
                                                  << shapes.str() << "\n  ]\n}\n";
     written.close();
@@ -163,7 +163,7 @@ TEST_CASE("world: a capsule fitted to a known surface fills it and stays inside 
     task.capsule = {0, {0.0, -0.1, 0.0}, {0.0, 0.15, 0.0}, 0.04};
     task.surface = {0};
     const FitRules rules{{{0.0F, 0.0F}, {45.0F, 0.0F}, {90.0F, 0.0F}, {0.0F, 20.0F}}, 0.01F, 10.0, {0.04, 0.02, 0.01}, 0.0012, 0.015};
-    const FitCapsule fitted = FitCapsules(std::array{pose}, std::array{task}, rules, 1.0).front();
+    const FitCapsule fitted = FitCapsules(std::array{pose}, std::array{task}, rules).front();
 
     C::HitShape shape;
     shape.a = {static_cast<float>(fitted.from[0]), static_cast<float>(fitted.from[1]), static_cast<float>(fitted.from[2])};
@@ -177,7 +177,7 @@ TEST_CASE("world: a capsule fitted to a known surface fills it and stays inside 
     // An end that may not go lower than where it starts, and starts a rounding below: it stays there, and the rest grows.
     task.leastAlong = -0.1;
     task.capsule.from[1] = -0.1 - 1e-7;
-    const FitCapsule held = FitCapsules(std::array{pose}, std::array{task}, rules, 1.0).front();
+    const FitCapsule held = FitCapsules(std::array{pose}, std::array{task}, rules).front();
     CHECK_MESSAGE(std::min(held.from[1], held.to[1]) >= -0.1, "[pvp-hitbox-fit-least] " << held.from[1]);
     CHECK_MESSAGE(held.radius > 0.08, "[pvp-hitbox-fit-least] radius " << held.radius);
 }
