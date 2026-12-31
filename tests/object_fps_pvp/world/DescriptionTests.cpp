@@ -740,6 +740,22 @@ TEST_CASE("world: description: every shipped model, clip and sound is of one kin
     CHECK(named == 4);
 }
 
+TEST_CASE("world: description: sounds and music can be added, a weapon's files not, and a clip says what it moves") {
+    std::map<std::string, std::vector<std::string>> moves;
+    std::set<std::string> added;
+    for (const Json::ObjectView& kind : Objects(The(Object(The(Object(Description().Root()), "assets")), "kinds"))) {
+        const auto isNew = kind.Find("new");
+        if (!isNew || isNew->AsBool().value()) added.insert(Text(kind, "name"));
+        const auto of = kind.Find("moves");
+        CHECK_MESSAGE(of.has_value() == (Text(kind, "holds") == "clips"), "[pvp-description-assets] what " << Text(kind, "name") << " moves");
+        if (!of) continue;
+        const auto names = of->AsArray();
+        for (const Json::Value& one : names.value()) moves[Text(kind, "name")].emplace_back(one.AsString().value());
+    }
+    CHECK(added == std::set<std::string>{"sound", "music"});
+    CHECK(moves["viewmodel_clip"] == std::vector<std::string>{"viewmodel", "arms_model"});
+}
+
 TEST_CASE("world: description: where it says the content, the maps and the player's size are is where the game reads them") {
     // The way is from the game's folder, where the description is in editor/.
     const Json::ObjectView root = Object(Description().Root());
