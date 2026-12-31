@@ -28,7 +28,6 @@
 
 #include <algorithm>
 #include <array>
-#include <set>
 #include <span>
 #include <string>
 #include <string_view>
@@ -59,6 +58,8 @@ constexpr std::array<std::string_view, kBasketRows> kEntriesNext{"row_0_next", "
 constexpr std::string_view kBasketPanel = "basket_panel";
 // The keys of the tabs, as the settings': there are two, so either goes to the other.
 constexpr std::array kTabKeys{I::KeyCode::Q, I::KeyCode::E};
+// How often the file is read again while it waits for the Match's receipt (real seconds).
+constexpr double kReadAgainSeconds = 0.5;
 
 // The basket's gestures, as the inventory page's (InventoryGesture). pointer: in the window's logical pixels (none: not known
 // yet). released: a drag let go, not yet taken by the page. clicked: the first of a double click, and when (real seconds).
@@ -94,6 +95,7 @@ struct QuestScreen final {
     QuestPage shown{};
     std::optional<std::size_t> focusedRow{};
     std::string unread{};
+    double readAt = 0.0;  // of the last read for the receipt
     bool changed = false;
     std::optional<InventorySnapshot> held{};
     std::optional<BasketState> basket{};
@@ -120,18 +122,7 @@ InventorySnapshot OwnInventory(const ShownInventory& shown, const std::vector<St
     HideSearched(inventory);
     inventory.window = 0;
     inventory.stash = false;
-    std::set<K::EntityId> waiting;
-    for (const StashAsked& each : asked) {
-        for (const PW::ItemPart& part : each.request.parts) waiting.insert(part.item);
-    }
-    const auto mark = [&](InventoryRegionSnapshot& region) {
-        for (InventorySlotSnapshot& slot : region.slots) {
-            if (slot.item && waiting.contains(slot.item->id)) slot.item->waiting = true;
-        }
-    };
-    if (inventory.own) mark(*inventory.own);
-    std::ranges::for_each(inventory.worn, mark);
-    for (InventoryShutSnapshot& shut : inventory.shut) mark(shut.region);
+    MarkWaiting(inventory, asked);
     return inventory;
 }
 
@@ -236,6 +227,8 @@ void Press(QuestScreen& screen, const Around& around, OwnStash& own) {
         return;
     }
     std::string refused = AcceptOwnQuest(own, around.lines, *quest);
+    // The file, changed behind the page, may not have it to accept any more: the page as it is by now says how it stands.
+    if (refused.empty() && std::ranges::find(own.save.quests, SaveQuest{quest->id, false}) == own.save.quests.end()) return;
     screen.changed = screen.changed || refused.empty();
     screen.state.result = refused.empty() ? QuestResult{.quest = quest->id, .text = Tell(around.lines, UiLine::QuestTaken), .good = true, .accepted = true}
                                           : QuestResult{.quest = quest->id, .text = std::move(refused)};
@@ -246,14 +239,16 @@ void Deliver(QuestScreen& screen, const Around& around, const ClientView& view, 
     if (!screen.basketShown.ready) return;
     screen.basketShown.ready = false;
     BasketState& basket = *screen.basket;
-    basket.said.clear();
     const world::ItemTables tables = ItemTablesOf(around.origin);
     DeliveryAsked asked = AskDelivery(own, view, around.lines, tables, quest, basket.basket, CarriedPiecesOf(OwnInventory(around.inventory, {}), tables));
     switch (asked.step) {
-    case DeliveryStep::Nothing: return;
+    case DeliveryStep::Nothing: return;  // what was said before stays: that something went out of the basket, it may be
     case DeliveryStep::Refused: basket.said = std::move(asked.why); return;
     case DeliveryStep::Changed: basket.said = Tell(around.lines, UiLine::BasketChanged); return;
-    case DeliveryStep::Asked: screen.held = OwnInventory(around.inventory, own.requests->All()); break;
+    case DeliveryStep::Asked:
+        basket.said.clear();
+        screen.held = OwnInventory(around.inventory, own.requests->All());
+        break;
     case DeliveryStep::Delivered:
         SayDelivered(screen, around.lines, quest.id);
         CloseBasket(screen);
@@ -376,7 +371,11 @@ K::SystemResult DragBasket(K::MessageReader<P::PickingMessage> messages, UiNodes
                 g.pointer = event.location.position;
                 if constexpr (std::is_same_v<Event, P::DragStarted> || std::is_same_v<Event, P::PointerClicked>) {
                     const BasketHit hit = HitOf(event.target, event.path, nodes, s.basketShown);
-                    if (event.button != P::PointerButton::Primary || s.basket->asking || hit.spot == nullptr) return;
+                    if (event.button != P::PointerButton::Primary || s.basket->asking) return;
+                    if (hit.spot == nullptr) {
+                        g.clicked.reset();
+                        return;
+                    }
                     if constexpr (std::is_same_v<Event, P::PointerClicked>) {
                         click(*hit.spot);
                     } else if (Drags(*hit.spot)) {
@@ -422,8 +421,10 @@ bool UseList(QuestScreen& s, const UiActions& actions, const bool tabKey, const 
         if (id == "pvp.pack_prev" || id == "pvp.pack_next") {
             s.state.packPage = static_cast<std::uint32_t>(Turned(std::min(s.state.packPage, s.shown.packPages - 1), s.shown.packPages, id == "pvp.pack_next"));
         }
-        // A row clicked has taken the focus, which selected its quest above.
-        const bool entered = id == "pvp.quest_row" && root.activated && root.activated == action->node;
+        // The row's own quest, also where the focus was on the row before (the list put back has it on the first).
+        const std::optional<std::size_t> row = id == "pvp.quest_row" ? RowOf(root, kRowIds, action->node) : std::nullopt;
+        if (row) Select(s, s.shown.first + *row);
+        const bool entered = row && root.activated && root.activated == action->node;
         if (id == "pvp.quest_act" || entered) Press(s, around, own);
     }
     if (s.basket || !turned || !own.quests || own.quests->quests.empty()) return false;
@@ -499,7 +500,7 @@ void UseBasket(QuestScreen& s, const UiActions& actions, const bool tabKey, cons
 
 // Quests, once the frame's picking is taken.
 K::SystemResult UseQuests(K::MessageReader<Ui::UiAction> actions, K::Res<I::ButtonInput<I::KeyCode>> keys, K::Res<ClientControls> controls,
-                          K::Res<GameOrigin> origin, K::Res<InterfaceLines> lines, K::Res<ShownInventory> inventory, K::Res<ClientView> view,
+                          K::Res<GameOrigin> origin, K::Res<InterfaceLines> lines, K::Res<ShownInventory> inventory, K::Res<ClientView> view, K::Res<WT::RealTime> real,
                           K::ResMut<OwnStash> own, K::ResMut<QuestScreen> screen, QuestRoots pages, OverlayRoots roots, K::ResMut<GamePageRequest> page) {
     const Ui::UiRootState* root = pages.Get<Ui::UiRootState>(kOverlay);
     if (root == nullptr) return {};
@@ -510,7 +511,9 @@ K::SystemResult UseQuests(K::MessageReader<Ui::UiAction> actions, K::Res<I::Butt
         return {};
     }
     // The Match's receipt is written while the page may be open, by the hand-in; until then nothing here changes the file.
-    if (!own.Read().inMemory && s.unread.empty() && Unsettled(own.Read().save)) {
+    const double seconds = static_cast<double>(real->elapsed) * 1e-9;
+    if (!own.Read().inMemory && s.unread.empty() && Unsettled(own.Read().save) && seconds - s.readAt >= kReadAgainSeconds) {
+        s.readAt = seconds;
         if (const auto now = ReadOwn(own.Get()); !now) s.unread = SaveText(lines->lines, now.error());
     }
     const Around around{own.Read(), *origin, lines->lines, *inventory};
@@ -518,7 +521,8 @@ K::SystemResult UseQuests(K::MessageReader<Ui::UiAction> actions, K::Res<I::Butt
     if (s.held && !WaitingDelivery(own.Read())) s.held.reset();
     if (s.basket && !s.unread.empty()) CloseBasket(s);
 
-    const bool tabKey = std::ranges::any_of(kTabKeys, [&](const I::KeyCode key) { return keys->JustPressed(key); });
+    // Not with the Esc that has just closed the basket: the key was the basket's.
+    const bool tabKey = !controls->escapePressed && std::ranges::any_of(kTabKeys, [&](const I::KeyCode key) { return keys->JustPressed(key); });
     bool anew = false;
     if (s.basket) UseBasket(s, read, tabKey, controls->discardPressed, *root, around, *view, own.Get(), refused);
     else anew = UseList(s, read, tabKey, *root, around, own.Get());

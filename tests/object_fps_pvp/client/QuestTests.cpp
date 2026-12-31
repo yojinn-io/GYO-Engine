@@ -1373,5 +1373,5 @@ TEST_CASE("client: quest page: its settings read; one that is wrong is refused, 
     refused("\"weapon\"", "\"wepon\"", "list");
     refused("\"columns\": 6", "\"columns\": 0", "columns");
     refused("\"places\"", "\"placed\"", "place");
-    refused("\"opened\"", "\"openned\"", "opened");
+    refused("\"opened\"", "\"openned\"", "openned");
 }

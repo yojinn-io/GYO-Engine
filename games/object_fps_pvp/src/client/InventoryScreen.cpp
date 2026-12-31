@@ -575,18 +575,7 @@ void ForgetGone(K::ResMut<Opened>& opened, const InventorySnapshot& inventory, c
 InventorySnapshot OnStashPage(const PW::GameRules& rules, const ShownInventory& shown, const OwnStash& own, const Opened& opened) {
     InventorySnapshot page = shown.inventory;
     HideSearched(page);
-    std::set<K::EntityId> waiting;
-    for (const StashAsked& asked : own.requests->All()) {
-        for (const PW::ItemPart& part : asked.request.parts) waiting.insert(part.item);
-    }
-    const auto mark = [&](InventoryRegionSnapshot& region) {
-        for (InventorySlotSnapshot& slot : region.slots) {
-            if (slot.item && waiting.contains(slot.item->id)) slot.item->waiting = true;
-        }
-    };
-    if (page.own) mark(*page.own);
-    std::ranges::for_each(page.worn, mark);
-    for (InventoryShutSnapshot& shut : page.shut) mark(shut.region);
+    MarkWaiting(page, own.requests->All());
     InventoryRegionSnapshot stash{kStashHolder, std::nullopt, {}};
     for (const StashRow& row : RowsOf(own)) AddStashRow(rules, stash, row.item, !row.place);
     page.searched.push_back(std::move(stash));
@@ -886,6 +875,21 @@ K::SystemResult WriteAsStashCloses(K::ResMut<OwnStash> own) {
 }
 
 } // namespace
+
+void MarkWaiting(InventorySnapshot& inventory, const std::vector<StashAsked>& asked) {
+    std::set<K::EntityId> waiting;
+    for (const StashAsked& each : asked) {
+        for (const PW::ItemPart& part : each.request.parts) waiting.insert(part.item);
+    }
+    const auto mark = [&](InventoryRegionSnapshot& region) {
+        for (InventorySlotSnapshot& slot : region.slots) {
+            if (slot.item && waiting.contains(slot.item->id)) slot.item->waiting = true;
+        }
+    };
+    if (inventory.own) mark(*inventory.own);
+    std::ranges::for_each(inventory.worn, mark);
+    for (InventoryShutSnapshot& shut : inventory.shut) mark(shut.region);
+}
 
 void RegisterInventoryTypes(O::WorldSetup& setup) {
     setup.Registrar().Resource<ShownInventory>({.name = "object_fps_pvp.ShownInventory"});

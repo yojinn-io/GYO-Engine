@@ -23575,7 +23575,7 @@ struct BoardStage final : HeldStage {
         Setup& s = *setup;
         World().GetMut<PW::PlayerBody>(own)->feet = kAtBoard;
         if (multi) REQUIRE(TurnTo(s, World(), own, std::numbers::pi_v<float> / 2));
-        s.Next().motions.push_back(I::MouseMotion{{0.0F, -0.7F / 0.0025F}, {}});
+        s.Next().motions.push_back(I::MouseMotion{{0.0F, -0.7F / 0.0025F}, {}});  // up again from the chest
         REQUIRE_MESSAGE(FramesUntil(s, [&] { return Prompt(s) == kBoardPrompt; }), "[qb-prompt] " << Prompt(s));
     }
     void OpenBoard() {
@@ -23736,6 +23736,8 @@ TEST_CASE("client: quest board: the shipped quest accepted and delivered on its 
         const PC::PlayerSave file = ReadBack(stage.directory);
         return file.quests == std::vector<PC::SaveQuest>{{"lost_papers", true}} && file.stash == now.stash;
     }, 60), "[qb-page-saved] " << FileText(stage.path));
+    stage.OpenBoard();
+    CHECK_MESSAGE(ColumnOf(setup, "rows", "name").empty(), "[qb-page-stays] opened again it is with those done");
 }
 
 TEST_CASE("client: quest board: one delivered opens the next on the same page; the arrows select, and what was said of one is not said of another") {
@@ -23771,55 +23773,90 @@ TEST_CASE("client: quest board: one delivered opens the next on the same page; t
     CHECK_MESSAGE(Said(setup).empty(), "[qb-page-said] " << Said(setup));
 }
 
-TEST_CASE("client: quest board: a delivery refused, or no longer possible when it is answered, is said on the page") {
-    bool overNet = false;
-    SUBCASE("single player") {}
-    SUBCASE("a Match") { overNet = true; }
-    BoardStage stage(overNet, QuestStart());
-    Setup& setup = *stage.setup;
-    std::uint32_t asks = 0;
-    std::string expected;
-    SUBCASE("refused") {
-        asks = 80;
-        expected = Line(setup, UiLine::RefusalBadCount);
-    }
-    SUBCASE("put away") {
-        asks = 100;
-        expected = Line(setup, UiLine::QuestPutAway);
-    }
-    OnlyQuest(setup, {{"nails", "nail_ammo", asks}});
-    Accept(setup);
-    stage.GoToBoard();
-    stage.OpenBoard();
-    if (asks == 80) stage.World().GetMut<PW::Stack>(PW::ItemInSlot(stage.World(), stage.own, kPocket1))->count = 5;
-    AskQuestAway(setup);
-    if (asks == 100) AskOut(setup, 1, "nail_ammo", stage.own, kPocket1 + 3);
-    CHECK_MESSAGE(FramesUntil(setup, [&] { return Said(setup) == expected; }, 400), "[qb-page-refused] " << Said(setup));
-    CHECK_MESSAGE(PageBinding<std::string>(setup, "said_tone") == "bad", "[qb-page-refused]");
+TEST_CASE("client: quest board: a delivery refused, no longer possible, or not written as it is answered, is said on the page") {
+    enum class End { Refused, PutAway, Unwritten };
+    const auto run = [](const bool overNet, const End end) {
+        BoardStage stage(overNet, QuestStart());
+        Setup& setup = *stage.setup;
+        OnlyQuest(setup, {{"nails", "nail_ammo", end == End::PutAway ? 100U : 80U}});
+        Accept(setup);
+        stage.GoToBoard();
+        stage.OpenBoard();
+        if (end == End::Refused) stage.World().GetMut<PW::Stack>(PW::ItemInSlot(stage.World(), stage.own, kPocket1))->count = 5;
+        AskQuestAway(setup);
+        if (end == End::PutAway) AskOut(setup, 1, "nail_ammo", stage.own, kPocket1 + 3);
+        if (end == End::Unwritten) std::ofstream(stage.path, std::ios::binary) << "{ not a save";
+        REQUIRE(FramesUntil(setup, [&] { return !PC::WaitingDelivery(OwnStashOf(setup)); }, 400));
+        setup.Frames(2);
+        const std::string said = Said(setup);
+        CHECK_MESSAGE((!said.empty() && PageBinding<std::string>(setup, "said_tone") == "bad"), "[qb-page-refused] " << said);
+        if (end == End::Refused) CHECK_MESSAGE(said == Line(setup, UiLine::RefusalBadCount), "[qb-page-refused] " << said);
+        if (end == End::PutAway) CHECK_MESSAGE(said == Line(setup, UiLine::QuestPutAway), "[qb-page-refused] " << said);
+        if (end == End::Unwritten) CHECK_MESSAGE(said.find("渡しています") == std::string::npos, "[qb-page-unwritten] " << said);
+    };
+    SUBCASE("single player, refused") { run(false, End::Refused); }
+    SUBCASE("single player, put away") { run(false, End::PutAway); }
+    SUBCASE("a Match, refused") { run(true, End::Refused); }
+    SUBCASE("a Match, put away") { run(true, End::PutAway); }
+    SUBCASE("a Match, not written") { run(true, End::Unwritten); }
 }
 
-TEST_CASE("client: quest board: what is in the basket changed under it goes out of it and that is said; the basket stays open, and nothing was delivered") {
+TEST_CASE("client: quest board: what is in the basket changed under it goes out of it and that is said; the rest stays, and nothing was delivered") {
     const auto run = [](const bool overNet) {
         BoardStage stage(overNet, QuestStart());
         Setup& setup = *stage.setup;
-        OnlyQuest(setup, {{"nails", "nail_ammo", 20}});
+        OnlyQuest(setup, {{"nails", "nail_ammo", 40}});
         Accept(setup);
         stage.GoToBoard();
         stage.OpenBoard();
         OpenBasket(setup);
         DragIn(setup, "pocket_cell", 0);
-        REQUIRE_MESSAGE(Full(setup), "[qb-basket-drag] " << Said(setup));
+        DragIn(setup, "pack_cell", 1);
+        REQUIRE_MESSAGE((Full(setup) && InRow(setup, "row_0_entries") == 2U), "[qb-basket-drag] " << Said(setup));
         stage.World().GetMut<PW::Stack>(PW::ItemInSlot(stage.World(), stage.own, kPocket1))->count = 5;
         TapKey(setup, I::KeyCode::Enter);
         CHECK_MESSAGE(FramesUntil(setup, [&] { return Said(setup) == Line(setup, UiLine::BasketChanged) && !PC::WaitingDelivery(OwnStashOf(setup)); }, 400),
                       "[qb-basket-changed] " << Said(setup));
-        CHECK_MESSAGE((CanvasShown(setup, "basket") && InRow(setup, "row_0_entries") == 0U && RewardsIn(stage.Now()) == 0U), "[qb-basket-changed]");
+        CHECK_MESSAGE((CanvasShown(setup, "basket") && InRow(setup, "row_0_entries") == 1U && RewardsIn(stage.Now()) == 0U), "[qb-basket-changed] that one alone");
         // The next thing put in, that is over.
         DragIn(setup, "pack_cell", 1);
         CHECK_MESSAGE((Full(setup) && Said(setup) == Line(setup, UiLine::BasketGives)), "[qb-basket-changed] " << Said(setup));
     };
     SUBCASE("single player") { run(false); }
     SUBCASE("a Match") { run(true); }
+}
+
+TEST_CASE("client: quest board: another request on its way holds the basket up, and says so; once it is over the basket can be delivered") {
+    BoardStage stage(true, QuestStart());
+    Setup& setup = *stage.setup;
+    OnlyQuest(setup, {{"nails", "nail_ammo", 20}});
+    Accept(setup);
+    stage.GoToBoard();
+    stage.OpenBoard();
+    OpenBasket(setup);
+    DragIn(setup, "pocket_cell", 0);
+    REQUIRE(Full(setup));
+    N::MemoryLinkImpairment lost;
+    lost.lossPer10000 = 10000;
+    setup.first.second.SetOutgoingImpairment(lost);
+    AskOut(setup, 0, "nailer_v2", stage.own, kPocket1 + 3);
+    setup.Frames(2);
+    CHECK_MESSAGE((!Full(setup) && Said(setup) == Line(setup, UiLine::StashUnsettled) && InRow(setup, "row_0_entries") == 1U), "[qb-basket-held-up] " << Said(setup));
+    setup.first.second.SetOutgoingImpairment({});
+    CHECK_MESSAGE(FramesUntil(setup, [&] { return Full(setup); }, 1000), "[qb-basket-held-up] " << Said(setup));
+}
+
+TEST_CASE("client: departure cutscene: the quests' page open as the own player sets off closes") {
+    TestCutscene cutscene({.together = true});
+    TempDirectory directory;
+    auto setup = SetOffWithPageOpen(directory, cutscene, [](Setup& at, K::World& match, const K::EntityId own) {
+        match.GetMut<PW::PlayerBody>(own)->feet = kAtBoard;
+        REQUIRE(TurnTo(at, match, own, std::numbers::pi_v<float> / 2));
+        REQUIRE_MESSAGE(FramesUntil(at, [&] { return Prompt(at) == kBoardPrompt; }), "[qb-prompt] " << Prompt(at));
+        TapE(at);
+        REQUIRE(FramesUntil(at, [&] { return CanvasShown(at, "quests"); }, 400));
+    });
+    CHECK_MESSAGE(FramesUntil(*setup, [&] { return Canvas(*setup).empty(); }, 5), "[qb-page-closes] as it sets off: " << Canvas(*setup));
 }
 
 TEST_CASE("client: quest board: refused with all of it still there, the basket is as it was and says why; pressed again, it is delivered") {

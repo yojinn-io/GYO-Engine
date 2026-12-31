@@ -7,6 +7,7 @@
 #include <array>
 #include <fstream>
 #include <sstream>
+#include <span>
 #include <string>
 #include <utility>
 #include <vector>
