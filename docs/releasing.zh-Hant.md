@@ -456,8 +456,8 @@ python3 tools/pack_editor.py --tools snapshot/gyo-toolchain-windows-x64.tar.gz \
    - 地形換過。
    - 開了新地圖，或在沒有面的地圖放了會走的怪物。
 
-   已經有面的地圖，照 [assets.zh-Hant.md](object_fps_pvp/assets.zh-Hant.md) 第 3.0 節的三步：`inspect nav-settings … --write` 產生 `<地圖>.nav.json`、`bake-nav`、重新登記。還沒有面的也一樣，烘好登記後，在地圖檔加上 `nav`。
-   不確定有沒有漏時，跑遊戲的檢查（`inspect check`）：`warnings` 說「マップが変わりました…」的是改過沒重烘，說「まだ計算していません…」的是有會走的怪物但還沒有面。`world: navigation` 的測試也會擋下出貨的地圖。
+   已經有面的地圖，照 [assets.zh-Hant.md](object_fps_pvp/assets.zh-Hant.md) 第 3.0 節的四步：`inspect nav-settings … --write` 產生 `<地圖>.nav.json`、`bake-nav`、重新登記，`bodies` 變了時再對上地圖檔的 `nav.surfaces`。還沒有面的也一樣，烘好登記後，在地圖檔加上 `nav`。
+   不確定有沒有漏時，跑遊戲的檢查（`inspect check`；要先寫一個「問」的檔，寫法在 [game-contract.zh-Hant.md](../tools/editor/docs/game-contract.zh-Hant.md) 第 3 節）：`warnings` 說「マップが変わりました…」的是改過沒重烘，說「まだ計算していません…」的是有會走的怪物但還沒有面。`world: navigation` 的測試也會擋下出貨的地圖。
 8. 跑遊戲的檢查與測試，照第 10.1 節開 PR。
 
 ## 11. 產品組裝與驗收（細節）
