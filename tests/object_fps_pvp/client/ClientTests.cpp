@@ -7,6 +7,7 @@
 #include "../world/BindingSupport.hpp"
 #include "../world/ChestTestSupport.hpp"
 #include "../world/PortalRoomSupport.hpp"
+#include "../world/SmallModel.hpp"
 #include "../world/WorldTestSupport.hpp"
 #include "client/FrameEntities.hpp"
 #include "client/GameEnd.hpp"
@@ -41,6 +42,7 @@
 #include "object_fps_pvp/client/OverlayLines.hpp"
 #include "object_fps_pvp/client/Overhead.hpp"
 #include "object_fps_pvp/client/Save.hpp"
+#include "object_fps_pvp/client/WireShapes.hpp"
 #include "object_fps_pvp/world/BodyHistory.hpp"
 #include "object_fps_pvp/world/CarriedWire.hpp"
 #include "object_fps_pvp/world/Containers.hpp"
@@ -49,6 +51,7 @@
 #include "object_fps_pvp/world/Interaction.hpp"
 #include "object_fps_pvp/world/ItemTree.hpp"
 #include "object_fps_pvp/world/LootChests.hpp"
+#include "object_fps_pvp/world/MonsterPose.hpp"
 #include "object_fps_pvp/world/MonsterStrike.hpp"
 #include "object_fps_pvp/world/Monsters.hpp"
 #include "object_fps_pvp/world/NetChannels.hpp"
@@ -9810,6 +9813,21 @@ namespace {
 
 constexpr GYO::Engine::Math::Vec3 kMonsterAt{2.5F, 0.0F, 12.0F};
 
+// The shipped content with the folder's characters and spawns, and these objects in its first scene.
+std::shared_ptr<PW::GameContent> RoomOf(const ContentFolder& folder, const std::string& objects) {
+    std::string error;
+    auto loaded = PW::LoadGameContent(folder.root.string(), error);
+    REQUIRE_MESSAGE(loaded.has_value(), error);
+    auto copy = std::make_shared<PW::GameContent>(*ShippedContent());
+    copy->characters = std::move(loaded->characters);
+    copy->characterDigest = loaded->characterDigest;
+    copy->monsterSpawns = std::move(loaded->monsterSpawns);
+    auto scene = PW::ParseScene(R"({"version": 1, "id": "room", "objects": [)" + objects + "]}",
+                                copy->kinds, PW::SceneTables{PW::ItemTables{copy->weapons, copy->items}, copy->loot, copy->monsterSpawns, {}, {}, copy->characters.kinds, copy->brains}, error);
+    REQUIRE_MESSAGE(scene.has_value(), error);
+    copy->scenes.at(0) = std::move(*scene);
+    return copy;
+}
 // beside: another spawn, five metres to its side (empty: none).
 std::shared_ptr<const PW::GameContent> MonsterContent(const std::string& spawn, const std::string& beside = {}) {
     const ContentFolder folder;
@@ -9833,21 +9851,10 @@ std::shared_ptr<const PW::GameContent> MonsterContent(const std::string& spawn, 
     folder.Write("characters/characters.json", R"({"version": 1, "player": "player", "characters": ["player", "hooded_spirit", "totem"]})");
     folder.Write("spawns/totem.json", R"({"version": 3, "id": "totem", "character": "totem"})");
     folder.Write("spawns/spawns.json", R"({"version": 1, "spawns": ["hooded_spirit.json", "totem.json"]})");
-    std::string error;
-    auto loaded = PW::LoadGameContent(folder.root.string(), error);
-    REQUIRE_MESSAGE(loaded.has_value(), error);
-    auto copy = std::make_shared<PW::GameContent>(*ShippedContent());
-    copy->characters = std::move(loaded->characters);
-    copy->characterDigest = loaded->characterDigest;
-    copy->monsterSpawns = std::move(loaded->monsterSpawns);
     std::string objects = R"({"id": 701, "set": "monsters", "data": {
         "at": [2.5, 0, 12], "yaw": 3.14159265, "spawn": ")" + spawn + R"(", "respawn": {"seconds": 2}}})";
     if (!beside.empty()) objects += R"(, {"id": 702, "set": "monsters", "data": {"at": [7.5, 0, 12], "yaw": 3.14159265, "spawn": ")" + beside + R"("}})";
-    auto scene = PW::ParseScene(R"({"version": 1, "id": "room", "objects": [)" + objects + "]}",
-                                copy->kinds, PW::SceneTables{PW::ItemTables{copy->weapons, copy->items}, copy->loot, copy->monsterSpawns, {}, {}, copy->characters.kinds, copy->brains}, error);
-    REQUIRE_MESSAGE(scene.has_value(), error);
-    copy->scenes.at(0) = std::move(*scene);
-    return copy;
+    return RoomOf(folder, objects);
 }
 std::shared_ptr<const PW::GameContent> WithMonster() {
     static const std::shared_ptr<const PW::GameContent> content = MonsterContent("hooded_spirit");
@@ -13942,9 +13949,9 @@ TEST_CASE("client: a chest whose data names it a fridge is searched under that t
 // What a monster leaves, at the Client (pvp-monster-loot declaration L14, L15).
 namespace {
 // WithMonster's, which leaves a corpse of four slots with a gun kit in it, for so long.
-std::shared_ptr<const PW::GameContent> MonsterThatLeaves(const double seconds) {
-    auto content = std::make_shared<PW::GameContent>(*WithMonster());
-    const auto kind = std::ranges::find(content->characters.kinds, "hooded_spirit", &object_fps_pvp::character::CharacterDefinition::name);
+std::shared_ptr<const PW::GameContent> MonsterThatLeaves(const double seconds, const PW::GameContent& of = *WithMonster(), const std::string_view name = "hooded_spirit") {
+    auto content = std::make_shared<PW::GameContent>(of);
+    const auto kind = std::ranges::find(content->characters.kinds, name, &object_fps_pvp::character::CharacterDefinition::name);
     REQUIRE(kind != content->characters.kinds.end());
     kind->corpseSlots = 4;
     kind->corpseName = sim::ItemLine{"character.hooded_spirit.corpse_name", "霊の亡骸"};
@@ -23165,4 +23172,366 @@ TEST_CASE("client: safehouse carried: the gun in hand goes, or stays, as another
         return;
     }
     if (seen() != nullptr) CHECK_MESSAGE(WatchHand(setup, 120).weapons == 0, "[pvp-stash-hand-gone] and so it stays");
+}
+
+// Monsters on models, at the Client (pvp-monster-model declaration 8.2: K8, K12, and what is drawn).
+namespace {
+namespace CH = object_fps_pvp::character;
+constexpr std::uint8_t kStamp = 0, kSwipe = 1;  // the small monster's attacks: its model has a clip of the second
+
+// The small monster where the monster stands; beside it, five metres off, one of the same shapes drawn as blocks.
+std::shared_ptr<PW::GameContent> WalkerContent(const SmallMonster& monster) {
+    const ContentFolder folder;
+    monster.Write(folder);
+    folder.Kind("blocks", SmallMonster::Character(""), SmallMonster::Hits(""));
+    folder.Write("characters/characters.json", R"({"version": 1, "player": "player", "characters": ["player", "walker", "blocks"]})");
+    folder.Write("spawns/walker.json", R"({"version": 3, "id": "walker", "character": "walker"})");
+    folder.Write("spawns/blocks.json", R"({"version": 3, "id": "blocks", "character": "blocks"})");
+    folder.Write("spawns/spawns.json", R"({"version": 1, "spawns": ["walker.json", "blocks.json"]})");
+    return RoomOf(folder, R"({"id": 701, "set": "monsters", "data": {"at": [2.5, 0, 12], "yaw": 3.14159265, "spawn": "walker"}},
+                             {"id": 702, "set": "monsters", "data": {"at": [7.5, 0, 12], "yaw": 3.14159265, "spawn": "blocks"}})");
+}
+// Its model where the Client's assets are read from.
+void PutWalker(const TestContentRoot& root, const SmallMonster& monster) {
+    root.Write("monsters/walker.fbx", monster.body);
+    root.Catalog(R"({"id": "test.walker", "type": "model", "path": "monsters/walker.fbx", "settings": {"textures": false}})");
+}
+SmallMonster WithoutFall() {
+    const std::string fall = R"("fall": {"model": "test.walker.clips", "clip": "fall"},)";
+    SmallMonster monster;
+    const std::size_t at = monster.model.find(fall);
+    REQUIRE(at != std::string::npos);
+    monster.model.erase(at, fall.size());
+    return monster;
+}
+struct WalkerGame final {
+    TestContentRoot root;
+    std::unique_ptr<MonsterSetup> game;
+    // corpseSeconds: how long it leaves a corpse (0: it leaves none).
+    explicit WalkerGame(const SmallMonster& monster = {}, const double corpseSeconds = 0.0) {
+        PutWalker(root, monster);
+        std::shared_ptr<const PW::GameContent> content = WalkerContent(monster);
+        if (corpseSeconds > 0.0) content = MonsterThatLeaves(corpseSeconds, *content, "walker");
+        game = std::make_unique<MonsterSetup>(std::move(content));
+    }
+};
+
+const CH::CharacterDefinition& WalkerOf(K::World& client) {
+    const auto& kinds = client.Resource<PW::GameRules>()->characters.kinds;
+    const auto found = std::ranges::find(kinds, "walker", &CH::CharacterDefinition::name);
+    REQUIRE(found != kinds.end());
+    return *found;
+}
+// The meshes of its model that are drawn: it has one.
+std::vector<K::EntityId> ModelsOf(K::World& client) {
+    std::vector<K::EntityId> found;
+    for (const K::EntityId id : client.Keys<R::Mesh3d>()) {
+        const auto* model = std::get_if<GYO::Engine::Asset::Handle<GYO::Engine::Model::ModelData>>(&client.Get<R::Mesh3d>(id)->model);
+        if (model != nullptr && model->Id().Text() == "test.walker") found.push_back(id);
+    }
+    return found;
+}
+// Where the only one's bones are drawn, and one of them.
+std::vector<Math::Vec3> BonesOf(K::World& client) {
+    const std::vector<K::EntityId> drawn = ModelsOf(client);
+    REQUIRE_MESSAGE(drawn.size() == 1U, "[mm-drawn] " << drawn.size());
+    const Math::Matrix4 at = T::ToMatrix(*client.Get<T::Transform>(drawn[0]));
+    std::vector<Math::Vec3> bones;
+    for (const Math::Matrix4& node : client.Get<R::SkinPose>(drawn[0])->nodes) bones.push_back(Math::TransformPoint(at, Math::TransformPoint(node, Math::Vec3{})));
+    return bones;
+}
+Math::Vec3 BoneOf(K::World& client, const std::string_view name) {
+    const auto& nodes = WalkerOf(client).monster->model->body->nodes;
+    const auto found = std::ranges::find(nodes, name, &GYO::Engine::Model::Node::name);
+    REQUIRE(found != nodes.end());
+    return BonesOf(client).at(static_cast<std::size_t>(found - nodes.begin()));
+}
+double ShownAt(K::World& client) { return PC::ShownTick(*client.Resource<PC::RemoteView>(), *client.Resource<PC::ClientView>()); }
+// A monster as the Match judges a shot at it of one who sees what the Client shows now.
+PW::SeenMonster JudgedNow(K::World& match, K::World& client, const K::EntityId monster) {
+    const auto* history = match.Resource<PW::BodyHistory>();
+    REQUIRE(history != nullptr);
+    const double time = ShownAt(client);
+    const std::optional<PW::BodySample> was = history->At(monster, time);
+    REQUIRE_MESSAGE(was.has_value(), "[mm-judged] the Match keeps what the Client shows: " << time);
+    const PW::MonsterAct* act = match.Get<PW::MonsterAct>(monster);
+    return {.id = monster, .time = time, .body = PW::MonsterBody{was->feet, was->yaw, was->gait}, .act = was->act, .hurtTick = was->hurtTick,
+            .now = PW::MomentOf(act != nullptr ? *act : PW::MonsterAct{}, *match.Get<PW::MonsterHealth>(monster), TickOf(match), static_cast<std::uint64_t>(kStep))};
+}
+// It begins an attack in the Match's next step.
+void Attacks(MonsterSetup& game, const std::uint8_t attack) { game.Match().Insert(game.monster, PW::MonsterAct{attack, TickOf(game.Match()) + 1}); }
+
+// How the only one is drawn: as a mesh of its model is in this look.
+bool Looks(Setup& setup, const object_fps_pvp::present::BlockLook look) {
+    K::World& client = setup.Client();
+    const std::vector<K::EntityId> drawn = ModelsOf(client);
+    REQUIRE_MESSAGE(drawn.size() == 1U, "[mm-drawn] " << drawn.size());
+    const R::Mesh3d& mesh = *client.Get<R::Mesh3d>(drawn[0]);
+    const auto* model = client.Resource<WA::AssetView>()->Get(std::get<GYO::Engine::Asset::Handle<GYO::Engine::Model::ModelData>>(mesh.model));
+    REQUIRE(model != nullptr);
+    const R::MeshMaterial3d wanted = PC::MaterialOf(*client.Resource<PC::SceneLight>(), mesh, *model, object_fps_pvp::present::TintOf(look, setup.presentation->blockBodies));
+    const R::MeshMaterial3d& has = *client.Get<R::MeshMaterial3d>(drawn[0]);
+    if (has.material == nullptr || wanted.material == nullptr) return has.material == wanted.material;
+    return std::get<std::vector<std::uint8_t>>(has.material->parameters) == std::get<std::vector<std::uint8_t>>(wanted.material->parameters);
+}
+} // namespace
+
+TEST_CASE("client: monster models: every bone is drawn where the Match judges it: walking, struck and striking, between two steps too, for one who came later") {
+    const SmallMonster monster;
+    const TestContentRoot root;
+    PutWalker(root, monster);
+    Setup setup(3, 4, 0, std::nullopt, {}, std::nullopt, {}, 0, {}, nullptr, WalkerContent(monster));
+    K::World& match = GameWorld(*setup.match);
+    K::World& client = setup.Client();
+    // All it can do, over and over, from before the Client is there.
+    setup.afterMatchFrame = [&match] {
+        const K::EntityId id = MonsterOf(match);
+        if (id == 0) return;
+        const std::uint64_t tick = TickOf(match);
+        auto body = match.GetMut<PW::MonsterBody>(id);
+        body->feet.x = kMonsterAt.x + 0.4F * std::sin(static_cast<float>(tick % 1000) * 0.1F);
+        body->yaw += 0.02F;
+        body->gait = {static_cast<std::uint16_t>(body->gait.round + 9000), 255};
+        if (tick % 160 == 20) match.Insert(id, PW::MonsterAct{kSwipe, tick + 1});
+        if (tick % 160 == 130) match.GetMut<PW::MonsterHealth>(id)->hurtTick = tick + 1;
+    };
+    setup.Shown();
+    const K::EntityId id = MonsterOf(match);
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return !ModelsOf(client).empty(); }), "[mm-drawn]");
+    const CH::CharacterDefinition& kind = WalkerOf(client);
+    CH::MonsterPoser poser;
+    std::vector<Math::Matrix4> nodes;
+    float apart = 0.0F;
+    int around = 0, striking = 0, struck = 0;
+    for (int frame = 0; frame < 3 * 340; ++frame) {
+        setup.Frame();
+        const PW::SeenMonster judged = JudgedNow(match, client, id);
+        const CH::PoseMoment moment = PW::PoseMomentOf(kind, judged);
+        CH::ModelSpace(*kind.monster->model, CH::PoseMonster(kind, moment, poser), nodes);
+        const Math::Matrix4 at = CH::BodyToWorld(judged.body.feet, judged.body.yaw);
+        const std::vector<Math::Vec3> drawn = BonesOf(client);
+        REQUIRE(drawn.size() == nodes.size());
+        for (std::size_t i = 0; i < nodes.size(); ++i) apart = std::max(apart, Math::Distance(drawn[i], Math::TransformPoint(at, Math::TransformPoint(nodes[i], Math::Vec3{}))));
+        // What it was in, where the frame is between two steps.
+        const double whole = std::floor(judged.time);
+        if (judged.time == whole) continue;
+        const auto* history = match.Resource<PW::BodyHistory>();
+        const auto before = history->At(id, whole), after = history->At(id, whole + 1.0);
+        if (before && after && after->gait.round < before->gait.round) ++around;
+        if (moment.act && judged.time < static_cast<double>(moment.act->since) + 80.0) ++striking;
+        if (moment.hurt && judged.time > static_cast<double>(*moment.hurt) && judged.time < static_cast<double>(*moment.hurt) + 25.0) ++struck;
+    }
+    CHECK_MESSAGE(apart < 0.001F, "[mm-same] metres apart: " << apart);
+    CHECK_MESSAGE((around > 10 && striking > 50 && struck > 20), "[mm-same] the premise: " << around << ", " << striking << ", " << struck);
+}
+
+TEST_CASE("client: monster models: between two states a monster is in the attack the later one has once that has begun") {
+    PC::MonsterSample a, b;
+    a.tick = 10;
+    a.act = {kStamp, 5};
+    b.tick = 14;
+    b.act = {kSwipe, 12};
+    CHECK_MESSAGE(PC::Blend(a, b, 0.25).act.attack == kStamp, "[mm-blend] not begun yet");
+    CHECK_MESSAGE(PC::Blend(a, b, 0.5).act.attack == kSwipe, "[mm-blend] begun");
+}
+
+TEST_CASE("client: monster models: the hit shapes outlined are those a shot is judged by, of monsters on models and of blocks, and not of the dead") {
+    WalkerGame walker;
+    MonsterSetup& game = *walker.game;
+    Setup& setup = game.setup;
+    K::World& client = setup.Client();
+    {
+        auto settings = client.ResourceMut<PC::ClientSettings>();
+        settings->developerMode = true;
+        settings->showHitShapes = true;
+    }
+    const auto linesOf = [&](const K::EntityId id) {
+        const PW::SeenMonster judged = JudgedNow(game.Match(), client, id);
+        CH::MonsterPoser poser;
+        std::vector<PC::WorldLine> lines;
+        for (const CH::HitShape& shape : PW::StruckShapes(PW::KindOf(*client.Resource<PW::GameRules>(), *client.Get<PW::CharacterKindId>(id)), judged, poser)) PC::AddOutline(lines, shape);
+        return lines;
+    };
+    const auto monsters = game.Match().Keys<PW::MonsterHealth>();
+    REQUIRE(monsters.size() == 2U);
+    // Standing, and with its arm out.
+    for (const int frames : {10, 45}) {
+        CAPTURE(frames);
+        if (frames == 45) Attacks(game, kSwipe);
+        setup.Frames(frames);
+        const auto* world = client.Get<GYO::Engine::Camera::CameraView>(PC::kCamera);
+        const auto* flat = client.Get<GYO::Engine::Camera::CameraView>(PC::kHudCamera);
+        REQUIRE((world != nullptr && flat != nullptr));
+        const auto hudFromClip = Math::Inverse(flat->clipFromWorld);
+        REQUIRE(hudFromClip.has_value());
+        const std::vector<R::Vertex2D>& vertices = client.Get<R::Shape2d>(PC::kOutlines)->vertices;
+        for (const K::EntityId id : monsters) {
+            CAPTURE(id);
+            std::size_t ends = 0;
+            float farthest = 0.0F;
+            for (const PC::WorldLine& line : linesOf(id)) {
+                const auto placed = PC::PlaceLine(world->clipFromWorld, *hudFromClip, line);
+                if (!placed) continue;
+                for (const Math::Vec2 end : {placed->first, placed->second}) {
+                    float nearest = 1.0e9F;
+                    for (const R::Vertex2D& vertex : vertices) nearest = std::min(nearest, std::hypot(vertex.position.x - end.x, vertex.position.y - end.y));
+                    farthest = std::max(farthest, nearest);
+                    ++ends;
+                }
+            }
+            CHECK_MESSAGE(ends >= 2U * 24U, "[mm-outline] two boxes or more: " << ends);
+            // Half as far as a line is thick.
+            CHECK_MESSAGE(farthest < 1.2F, "[mm-outline] " << farthest);
+        }
+    }
+    setup.Frames(60);
+    const std::size_t all = Outlines(setup).hit, its = linesOf(game.monster).size() * 4;
+    SlayNext(game.Match(), game.monster);
+    REQUIRE(FramesUntil(setup, [&] { return !client.Get<PW::MonsterHealth>(game.monster)->Alive(); }));
+    CHECK_MESSAGE(Outlines(setup).hit == all - its, "[mm-outline-dead] " << all << " less " << its << ": " << Outlines(setup).hit);
+}
+
+TEST_CASE("client: monster models: the crosshair is on a monster where a shot would strike its model, not where its blocks would be") {
+    WalkerGame walker;
+    Setup& setup = walker.game->setup;
+    const K::EntityId rival = RivalBeyond(setup, kMonsterAt, 2.0F);
+    REQUIRE(setup.Client().Get<PC::Overhead>(rival) != nullptr);
+    const LabelParts parts = PartsOf(setup.Client(), rival);
+    REQUIRE(parts.name != 0);
+    CHECK_MESSAGE(!NameShows(setup.Client(), parts.name), "[mm-aim] it is before the player");
+    // Its body is 0.2 m to the side, its blocks' 0.3.
+    walker.game->Match().GetMut<PW::MonsterBody>(walker.game->monster)->feet.x += 0.25F;
+    setup.Frames(30);
+    CHECK_MESSAGE(NameShows(setup.Client(), parts.name), "[mm-aim] past it");
+}
+
+TEST_CASE("client: monster models: one lights up as it is hit, and is told by its colour only for an attack its model has no clip of, where the arena is lit and where not") {
+    using object_fps_pvp::present::BlockLook;
+    for (const bool lit : {false, true}) {
+        CAPTURE(lit);
+        const TestSkies root;
+        const SmallMonster monster;
+        PutWalker(root, monster);
+        const auto content = WalkerContent(monster);
+        content->arenas.at(0).sky = lit ? std::optional<std::string>("lit") : std::nullopt;
+        MonsterSetup game(content);
+        Setup& setup = game.setup;
+        REQUIRE(setup.Client().Resource<PC::SceneLight>()->looks.empty() == !lit);
+        REQUIRE(ModelsOf(setup.Client()).size() == 1U);
+        CHECK_MESSAGE(Looks(setup, BlockLook::Whole), "[mm-look]");
+        REQUIRE_MESSAGE((!Looks(setup, BlockLook::Hit) && !Looks(setup, BlockLook::Windup) && !Looks(setup, BlockLook::Dead)), "each looks another way");
+        game.Match().GetMut<PW::MonsterHealth>(game.monster)->hp -= 1'000;
+        CHECK_MESSAGE(FramesUntil(setup, [&] { return Looks(setup, BlockLook::Hit); }, 40), "[mm-look-hit]");
+        setup.Frames(12);
+        CHECK_MESSAGE(Looks(setup, BlockLook::Whole), "[mm-look-hit] only a moment");
+        const auto told = [&](const std::uint8_t attack) {
+            Attacks(game, attack);
+            int frames = 0;
+            for (int i = 0; i < 90; ++i) {
+                setup.Frame();
+                frames += Looks(setup, BlockLook::Windup) ? 1 : 0;
+            }
+            return frames;
+        };
+        CHECK_MESSAGE(told(kSwipe) == 0, "[mm-look-windup] its arm tells it");
+        CHECK_MESSAGE(told(kStamp) > 20, "[mm-look-windup] nothing else does");
+    }
+}
+
+TEST_CASE("client: monster models: a tint is light a lit surface gives off, and where nothing is lit it multiplies the picture") {
+    namespace MD = GYO::Engine::Model;
+    R::Mesh3d mesh;
+    mesh.model = std::make_shared<const MD::ModelData>();
+    const MD::ModelData model;
+    const object_fps_pvp::present::LookTint tint{.toward = {1.0F, 0.0F, 0.5F}, .share = 0.25F, .shade = 0.5F};
+    const auto parametersOf = [](const R::MeshMaterial3d& on) {
+        REQUIRE(on.material != nullptr);
+        const auto& bytes = std::get<std::vector<std::uint8_t>>(on.material->parameters);
+        R::ShaderAbi::StandardMaterialParameters parameters;
+        REQUIRE(bytes.size() == sizeof(parameters));
+        std::memcpy(&parameters, bytes.data(), sizeof(parameters));
+        return parameters;
+    };
+    // Of 0.5 as it is written, in linear light.
+    constexpr float kMiddle = 0.21404F;
+    PC::SceneLight light;
+    const auto unlit = parametersOf(PC::MaterialOf(light, mesh, model, tint));
+    CHECK(PC::MaterialOf(light, mesh, model, {}).material == nullptr);
+    light.looks.emplace_back();
+    const auto lit = parametersOf(PC::MaterialOf(light, mesh, model, tint));
+    const std::array<float, 3> gives{0.125F, 0.0F, 0.125F * kMiddle};
+    for (std::size_t i = 0; i < gives.size(); ++i) {
+        CAPTURE(i);
+        CHECK_MESSAGE(lit.baseColor[i] == doctest::Approx(0.375F), "[mm-tint-lit]");
+        CHECK_MESSAGE(lit.emissive[i] == doctest::Approx(gives[i]).epsilon(0.001), "[mm-tint-lit]");
+        CHECK_MESSAGE(unlit.baseColor[i] == doctest::Approx(0.375F + gives[i] / kMiddle).epsilon(0.001), "[mm-tint-unlit]");
+    }
+    CHECK_MESSAGE((lit.baseColor[3] == 1.0F && unlit.baseColor[3] == 1.0F), "[mm-tint] as opaque as it was");
+}
+
+TEST_CASE("client: monster models: the dead one falls as its model does and lies so, its corpse in its place; one with no fall is dark, standing or on its back") {
+    using object_fps_pvp::present::BlockLook;
+    for (const bool falls : {true, false}) {
+        for (const double corpse : {0.0, 60.0}) {
+            CAPTURE(falls);
+            CAPTURE(corpse);
+            WalkerGame walker(falls ? SmallMonster{} : WithoutFall(), corpse);
+            MonsterSetup& game = *walker.game;
+            K::World& client = game.setup.Client();
+            SlayNext(game.Match(), game.monster);
+            REQUIRE(FramesUntil(game.setup, [&] { return !client.Get<PW::MonsterHealth>(game.monster)->Alive(); }));
+            // As it falls no bone jumps (BoneOf: one is drawn in every frame).
+            Math::Vec3 last = BoneOf(client, "Hips");
+            float jump = 0.0F;
+            for (int i = 0; i < 90; ++i) {
+                game.setup.Frame();
+                const Math::Vec3 now = BoneOf(client, "Hips");
+                jump = std::max(jump, Math::Distance(now, last));
+                last = now;
+            }
+            CHECK_MESSAGE(jump < 0.1F, "[mm-dead-jump] " << jump);
+            CHECK_MESSAGE(Looks(game.setup, falls ? BlockLook::Whole : BlockLook::Dead), "[mm-dead-look]");
+            const Math::Vec3 hips = last - kMonsterAt, head = BoneOf(client, "Head") - kMonsterAt;
+            // It faced -Z: fallen backwards its head is to +Z of its hips.
+            if (falls) {
+                CHECK_MESSAGE(Math::Distance(hips, {0.0F, 0.2F, 0.8F}) < 0.01F, "[mm-dead-fall] " << hips.y << ", " << hips.z);
+                CHECK_MESSAGE(Math::Distance(head, {0.0F, 0.2F, 1.6F}) < 0.01F, "[mm-dead-fall] " << head.y << ", " << head.z);
+            } else if (corpse > 0.0) {
+                CHECK_MESSAGE(std::abs(hips.y - 0.3F) < 0.001F, "[mm-dead-lies] on its back: " << hips.y);
+                CHECK_MESSAGE((std::abs(head.y - 0.3F) < 0.001F && head.z > hips.z + 0.79F), "[mm-dead-lies] " << head.y << ", " << head.z);
+            } else {
+                CHECK_MESSAGE((hips.y > 0.9F && head.y > hips.y + 0.79F), "[mm-dead-stands] " << hips.y);
+            }
+            // Its body goes; the corpse stays as it lay, and is all there is of it.
+            int notOne = 0;
+            const auto gone = [&] {
+                if (ModelsOf(client).size() != 1U) ++notOne;
+                return !client.Alive(game.monster);
+            };
+            REQUIRE(FramesUntil(game.setup, gone, 400));
+            game.setup.Frames(3);
+            if (corpse > 0.0) {
+                CHECK_MESSAGE(notOne == 0, "[mm-dead-corpse] frames without it, or with both: " << notOne);
+                CHECK_MESSAGE(Math::Distance(BoneOf(client, "Hips"), last) < 0.001F, "[mm-dead-corpse]");
+            } else {
+                CHECK_MESSAGE(ModelsOf(client).empty(), "[mm-dead-gone]");
+            }
+        }
+    }
+}
+
+TEST_CASE("client: monster models: a monster's bar is over the higher of its body and its model as it stands") {
+    WalkerGame walker;
+    K::World& client = walker.game->setup.Client();
+    const float clearance = walker.game->setup.presentation->overhead.label->headClearanceMetres;
+    // Its head is at 1.8 m and goes 0.1 up from there; the one of blocks is 1.8 high.
+    for (const auto& [name, top] : {std::pair{"walker", 1.9F}, std::pair{"blocks", 1.8F}}) {
+        CAPTURE(name);
+        const auto monsters = client.Keys<PW::MonsterHealth>();
+        const auto found = std::ranges::find_if(monsters, [&](const K::EntityId id) { return PW::KindOf(*client.Resource<PW::GameRules>(), *client.Get<PW::CharacterKindId>(id)).name == name; });
+        REQUIRE(found != monsters.end());
+        const auto* label = client.Get<PC::Overhead>(*found);
+        REQUIRE(label != nullptr);
+        CHECK_MESSAGE(label->anchor.y == doctest::Approx(top + clearance).epsilon(0.001), "[mm-bar] " << label->anchor.y);
+    }
 }

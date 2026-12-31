@@ -237,7 +237,8 @@ MonsterFigure FigureOf(const character::CharacterDefinition& kind, const PW::Cor
         figure.seen.deathTick = corpse.tick;
         figure.at = FromSimilarity(character::BodyToWorld(corpse.at, corpse.yaw));
     } else {
-        figure.seen = {.id = corpse.of, .time = shown.time, .now = {.stepNanoseconds = shown.now.stepNanoseconds}};
+        // Of the step it died in: it does not breathe on.
+        figure.seen = {.id = corpse.of, .time = static_cast<double>(corpse.tick), .now = {.stepNanoseconds = shown.now.stepNanoseconds}};
         figure.at = PW::CorpsePose(PW::CorpseShape{RaisedOnItsBack(kind), {}}, corpse);
         figure.at.rotation = Math::Multiply(figure.at.rotation, OntoItsBack());
     }
