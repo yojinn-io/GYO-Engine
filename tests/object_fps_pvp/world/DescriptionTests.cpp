@@ -1020,24 +1020,31 @@ TEST_CASE("world: description: a kind of one file says which, where the game rea
     CHECK_MESSAGE(files == settings, "[pvp-description-one-file]");
 }
 
-// (The other kinds' words are the next change's.)
-TEST_CASE("world: description: each value of the sounds and the controls says what it does, and a number what it is counted in") {
+// An id is the exception: it is a code, whose label says so. A whole number is a count, or its label says what of. (What
+// is placed in a level is not among the files, and a kind without a page is shown to nobody.)
+TEST_CASE("world: description: each value of the files says what it does, and a number what it is counted in") {
     std::size_t values = 0;
-    const std::function<void(const FieldList&, const std::string&)> each = [&](const FieldList& fields, const std::string& at) {
-        for (const Json::ObjectView& field : fields) {
-            const std::string where = at + "." + Text(field, "name");
-            const std::string type = Text(field, "type");
-            CHECK_MESSAGE(field.Find("help"), "[pvp-description-help] " << where);
-            if (type == "group") {
-                each(Fields(field), where);
-                continue;
-            }
-            ++values;
-            if (type == "number") CHECK_MESSAGE((field.Find("unit") && !Text(field, "unit").empty()), "[pvp-description-unit] " << where);
+    const std::function<void(const Json::ObjectView&, const std::string&)> each = [&](const Json::ObjectView& field, const std::string& at) {
+        const std::string type = Text(field, "type");
+        const bool isNamed = field.Find("name").has_value();
+        const std::string where = isNamed ? at + "." + Text(field, "name") : at + "[]";
+        if (isNamed && type != "id") CHECK_MESSAGE(field.Find("help"), "[pvp-description-help] " << where);
+        if (type == "number") CHECK_MESSAGE((field.Find("unit") && !Text(field, "unit").empty()), "[pvp-description-unit] " << where);
+        ++values;
+        if (field.Find("fields")) {
+            for (const Json::ObjectView& inner : Fields(field)) each(inner, where);
         }
+        if (field.Find("cases")) {
+            for (const Json::ObjectView& one : Objects(The(field, "cases"))) {
+                for (const Json::ObjectView& inner : Fields(one)) each(inner, where);
+            }
+        }
+        if (field.Find("of")) each(Object(The(field, "of")), where);
     };
-    each(FieldsOfRecord("sound_settings"), "sound_settings");
-    each(FieldsOfRecord("controls"), "controls");
+    for (const Json::ObjectView& record : Records()) {
+        if (const auto page = record.Find("page"); page && !page->AsBool().value()) continue;
+        for (const Json::ObjectView& field : Fields(record)) each(field, Text(record, "name"));
+    }
     CHECK(values > 0U);
 }
 
