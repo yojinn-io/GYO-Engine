@@ -25,7 +25,8 @@ using Object = std::shared_ptr<const SceneObject>;
 constexpr double kQuarter = std::numbers::pi / 2;
 const std::string kTrip = R"("trip": {"stops": [{"where": [3, 1, 3]}, {"where": [3, 1, 6]}], "turns": "back"})";
 
-Object Read(const std::string& text) { return Need(SceneObject::Read(text, "")); }
+// As a scene has it that is open.
+Object Read(const std::string& text) { return Need(SceneObject::Read(detail::TextOf(Need(Json::Parse(text)).Root()), "")); }
 
 Session Harbor(const std::string& name, const std::vector<std::string>& ferries) {
     const auto root = MakeHarbor(name, ferries);
@@ -55,7 +56,7 @@ TEST_CASE("the routes the editor makes are those of the contract's examples, whi
     };
     const auto after = [&](Object object, const std::vector<RouteEdit>& edits, const Scene& scene = {}) {
         for (const RouteEdit& edit : edits) object = Need(WithRoute(project, scene, *object, edit));
-        return object->Text();
+        return Plain(object->Text());
     };
     const Three a{17, 0, 8};
     const Three b{16, 0, 6};
@@ -75,8 +76,7 @@ TEST_CASE("the routes the editor makes are those of the contract's examples, whi
     CHECK(after(placed, {AddPoint{0, c}, AddPoint{0, a}, AddPoint{1, b}}) == back->Text());
     CHECK(after(begun, {AddPoint{1, b}, AddPoint{2, a}, MovePoint{2, c}}) == back->Text());
     CHECK(after(off, {MovePoint{1, a}, MovePoint{1, b}}) == off->Text()); // it stays off
-    CHECK(after(back, {EndRoute{true}}) == round->Text());
-    CHECK(after(round, {EndRoute{false}}) == back->Text());
+    CHECK(after(back, {GoRound{}}) == round->Text());
     CHECK(after(back, {TakePoint{2}, TakePoint{1}}) == begun->Text());
     CHECK(after(back, {TakePoint{1}, AddPoint{1, b}}) == back->Text());
     CHECK(after(begun, {TakePoint{0}}) == placed->Text());
@@ -116,14 +116,13 @@ TEST_CASE("a route is what the description says it is, in another game's words, 
     CHECK_FALSE(change(MovePoint{0, {1e7, 1, 5}}));
     // What changes nothing is no step.
     const std::uint64_t step = level.StepNumber();
-    CHECK(change(EndRoute{false}));
     CHECK(change(MovePoint{0, {3, 1, 3}}));
     CHECK(level.StepNumber() == step);
-    CHECK(change(EndRoute{true}));
+    CHECK(change(GoRound{}));
     CHECK(MoreOf(level).find(R"("turns":"round")") != std::string::npos);
     for (int i = 0; i < 4; ++i) CHECK(change(TakePoint{0}));
     CHECK(MoreOf(level) == R"("sails":true)");
-    CHECK_FALSE(change(EndRoute{true}));
+    CHECK_FALSE(change(GoRound{}));
 
     // Another's, though that one is off.
     CHECK_FALSE(change(LikeRoute{702}));
@@ -223,8 +222,8 @@ TEST_CASE("a route whose points are in the thing itself has beside them what the
     CHECK_FALSE(RouteOf(project, *bare)->isOn); // it does not say what it is unwritten
     CHECK(RouteOf(project, *bare)->radius == 4.0);
     const Object begun = Need(WithRoute(project, {}, *bare, AddPoint{0, {2, 1, 3}}));
-    CHECK(begun->Text() == cart(R"(, "goes": true, "stops": [{"at": [2, 1, 3]}])")->Text());
-    const Object round = Need(WithRoute(project, {}, *begun, EndRoute{true}));
+    CHECK(Plain(begun->Text()) == cart(R"(, "goes": true, "stops": [{"at": [2, 1, 3]}])")->Text());
+    const Object round = Need(WithRoute(project, {}, *begun, GoRound{}));
     CHECK(RouteOf(project, *round)->loops);
     CHECK(Need(WithRoute(project, {}, *begun, TakePoint{0}))->Text() == cart(R"(, "goes": true)")->Text());
     const Scene scene{{round}};

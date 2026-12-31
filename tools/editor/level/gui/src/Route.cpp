@@ -64,6 +64,7 @@ std::vector<Math::Vec3> GroundAround(const Level& level, const Math::Vec3 start,
 
 void RouteLines::Follow(const Level& level, const Objects& things, const bool canChange, const Problems& ways, const Problems& points) {
     const std::optional<std::uint64_t> before = shown_.size() == 1 ? std::optional(shown_.front().id) : std::nullopt;
+    const std::size_t had = before ? shown_.front().route.points.size() : 0;
     shown_.clear();
     most_.reset();
     for (const auto& thing : things) {
@@ -89,7 +90,7 @@ void RouteLines::Follow(const Level& level, const Objects& things, const bool ca
     canChange_ = canChange && things.size() == 1 && shown_.size() == 1;
     const bool isSame = canChange_ && before == shown_.front().id;
     const std::size_t count = canChange_ ? shown_.front().route.points.size() : 0;
-    if (chosen_ && (!isSame || count == 0 || *chosen_ > count)) chosen_.reset();
+    if (!isSame || count != had) chosen_.reset(); // its index is another point's now, or all of the route's
     if (!pull_) return;
     if (!isSame || (pull_->isNew && IsFull())) pull_.reset();
     else if (!pull_->isHeld) pull_->index = count;
@@ -127,12 +128,11 @@ void RouteLines::Over(const Level& level, const std::vector<std::uint64_t>& thin
     const Shown& one = shown_.front();
     if (!pull_->isNew || pull_->index != one.route.points.size()) return;
     for (const std::uint64_t id : things) {
+        if (one.route.points.empty() == (id == one.id)) continue; // round to itself with a route, another's only without
         if (id == one.id) {
-            if (!one.route.points.empty() && !one.route.loops) pull_->over = id;
-            if (pull_->over) return;
-            continue;
+            pull_->over = id;
+            return;
         }
-        if (!one.route.points.empty()) continue; // it has a route: another's is not taken over it
         const auto mine = level.Objects().Find(one.id);
         const auto other = level.Objects().Find(id);
         if (!mine || other->Kind() != mine->Kind()) continue;
@@ -148,7 +148,7 @@ void RouteLines::Over(const Level& level, const std::vector<std::uint64_t>& thin
 std::optional<RouteEdit> RouteLines::LetGo() {
     const Pull pull = *pull_;
     if (pull.isHeld || pull.over) pull_.reset();
-    if (pull.over) return *pull.over == shown_.front().id ? RouteEdit(EndRoute{true}) : RouteEdit(LikeRoute{*pull.over});
+    if (pull.over) return *pull.over == shown_.front().id ? RouteEdit(GoRound{}) : RouteEdit(LikeRoute{*pull.over});
     if (!pull.ground) return std::nullopt;
     if (pull.isNew) return AddPoint{pull.index, *pull.ground};
     return MovePoint{pull.index, *pull.ground};

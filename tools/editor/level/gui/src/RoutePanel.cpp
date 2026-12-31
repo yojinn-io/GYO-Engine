@@ -41,7 +41,7 @@ std::optional<RouteWish> DrawRoute(const Gui::Speech& speech, const Level& level
         ImGui::SameLine(right - Gui::ButtonWidth(add));
         if (ImGui::Button((add + "###route.add").c_str())) wish = RouteWish{};
         for (const Problem& problem : problems) Gui::ColoredWrapped(Gui::ColorOf(problem.severity), problem.Message(speech.words, speech.language));
-        if (route.isOn && route.radius) Gui::ColoredWrapped(color::kMuted, speech("route.none"));
+        if (route.isOn && route.radius && *route.radius > 0) Gui::ColoredWrapped(color::kMuted, speech("route.none"));
         return wish;
     }
     Gui::FieldEdits own = Gui::DrawFields(speech, {.fields = kind.fields, .things = {thing}, .problems = problems, .lists = level.Game().lists, .reveal = reveal,

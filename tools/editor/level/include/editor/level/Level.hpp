@@ -79,7 +79,8 @@ public:
     // Without a yaw it keeps its own.
     [[nodiscard]] Result<void> Move(std::uint64_t id, const Placement& place, double turn = 0);
     // field: '.' into a group; value: JSON, null to take the member out. Any value is taken, and Check says what is
-    // wrong with it: what an author types is not lost. Unknown for a field the editor only shows as written.
+    // wrong with it: what an author types is not lost. CannotPlace when its route would go along farther than any map is.
+    // Unknown for a field the editor only shows as written.
     [[nodiscard]] Result<void> Set(std::uint64_t id, std::string_view field, std::string_view value);
     [[nodiscard]] Result<void> ChangeRoute(std::uint64_t id, const RouteEdit& edit);
     // Also a thing of a kind the description does not have. The links of it go too.

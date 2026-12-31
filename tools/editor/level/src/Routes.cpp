@@ -182,10 +182,8 @@ Result<Object> WithRoute(const Project& project, const Scene& scene, const Scene
         else change.WritePoints(points);
     } else if (std::holds_alternative<TakeRoute>(edit)) {
         change.TakeOut(whole);
-    } else if (const auto* const end = std::get_if<EndRoute>(&edit); end != nullptr && isThere(0, points.size()) && end->loops != now->loops) {
-        const Field& loop = FieldOf(*kind, object, fields.loop);
-        const auto other = std::ranges::find_if(loop.choices, [&](const Choice& choice) { return choice.value != fields.loopValue; });
-        change.Write(fields.loop, detail::Quoted(end->loops ? fields.loopValue : other->value));
+    } else if (std::holds_alternative<GoRound>(edit) && isThere(0, points.size()) && !now->loops) {
+        change.Write(fields.loop, detail::Quoted(fields.loopValue));
     } else if (const auto* const like = std::get_if<LikeRoute>(&edit)) {
         const Object of = scene.Find(like->of);
         const auto route = of && of->Kind() == object.Kind() ? RouteOf(project, *of) : std::nullopt;

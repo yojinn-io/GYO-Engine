@@ -98,6 +98,7 @@ void LevelWindow::Follow(std::shared_ptr<const Project> project) {
         return;
     }
     session_.level.Use(std::move(project));
+    mouse_.GiveUpPress(); // what it is on may be there no more
     whyNoNew_.clear();
     for (const Kind& kind : Document().Game().description.kinds) whyNoNew_.push_back(WhyNoNew(kind, Document().Game().lists, Document().Game().recordAt));
     checked_ = false;

@@ -2,6 +2,7 @@
 
 #include "TownMap.hpp"
 
+#include <regex>
 #include <string>
 #include <vector>
 
@@ -34,8 +35,12 @@ inline std::string Ferry(const int id, const std::string& at, const std::string&
     return R"({"id": )" + std::to_string(id) + R"(, "set": "ferries", "data": {"at": )" + at + R"(, "yaw": 0, "boat": ")" + boat + "\"" + (more.empty() ? "" : ", " + more) + "}}";
 }
 
+// The editor writes a whole coordinate with .0, and an author does not: it is the same number.
+inline std::string Plain(const std::string& text) { return std::regex_replace(text, std::regex(R"(\.0(?=[,\]}]))"), ""); }
+
 // What such a thing's data has after what every one has.
-inline std::string MoreOf(const std::string& text) {
+inline std::string MoreOf(const std::string& written) {
+    const std::string text = Plain(written);
     const std::size_t from = text.find(',', text.find("\"boat\":"));
     return from == std::string::npos ? "" : text.substr(from + 1, text.size() - from - 3);
 }

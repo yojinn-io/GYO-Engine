@@ -2923,7 +2923,7 @@ TEST_CASE("a route is drawn on the map, each part of it one step") {
     LookDown(user);
     const std::string other = Data(user, 702);
     // What the last step was, and that it was one.
-    const auto isStep = [&, was = SceneText(user)](const std::string& trip) mutable {
+    auto isStep = [&, was = SceneText(user)](const std::string& trip) mutable {
         user.Settle();
         CHECK(TripOf(user) == trip);
         const std::string now = SceneText(user);
@@ -3027,6 +3027,14 @@ TEST_CASE("a chosen point is what is taken out, while its thing stays chosen; Es
     user.Key(KeyCode::ShiftLeft, ButtonState::Pressed);
     ClickAt(user, OnScreen(user, {4, 1, 3}));
     user.Key(KeyCode::ShiftLeft, ButtonState::Released);
+    CHECK_FALSE(user.Map().Routes().Chosen().has_value());
+    // Without the chosen last one its index would be all of the route's.
+    Pull(user, BesideStop(user, {4, 1, 6}), {4, 1, 8});
+    user.Settle();
+    ClickAt(user, OnScreen(user, {4, 1, 8}));
+    CHECK(user.Map().Routes().IsPointChosen());
+    user.Command(KeyCode::Z);
+    user.Settle();
     CHECK_FALSE(user.Map().Routes().Chosen().has_value());
     // The last one takes the route along.
     ChooseOne(user, 701);

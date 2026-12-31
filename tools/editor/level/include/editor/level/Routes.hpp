@@ -42,14 +42,13 @@ struct TakePoint final {
     std::size_t index = 0;
 };
 struct TakeRoute final {};
-struct EndRoute final {
-    bool loops = false;
-};
+// From the last one to the start.
+struct GoRound final {};
 // The points and all that is written with them, from another thing of the kind.
 struct LikeRoute final {
     std::uint64_t of = 0;
 };
-using RouteEdit = std::variant<AddPoint, MovePoint, TakePoint, TakeRoute, EndRoute, LikeRoute>;
+using RouteEdit = std::variant<AddPoint, MovePoint, TakePoint, TakeRoute, GoRound, LikeRoute>;
 
 // The thing with its route changed; what the edit does not say stays as it is written.
 [[nodiscard]] Result<std::shared_ptr<const SceneObject>> WithRoute(const Project& project, const Scene& scene, const SceneObject& object,
