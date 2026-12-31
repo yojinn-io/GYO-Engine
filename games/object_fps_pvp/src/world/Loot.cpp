@@ -56,7 +56,7 @@ const Table<LootTable>& LootFields() {
             [](const std::string& id, const std::string& at, const LootFileTables& tables) {
                 return LootTableNamed(tables.before, tables.unread, id, at + " '" + id + "' is not listed before this one in loot/loot.json");
             })
-            .Help({"引く表。一覧でこの表より上にあるものだけ選べます", "The table that is rolled: one listed before this one"});
+            .Help({"代わりに引く表。この表自身や、この表に戻ってくる表は使えません", "The table that is rolled instead: not this one, nor one that leads back to it"});
         const auto entry = Table<LootEntry>()
                                .Integer("weight", &LootEntry::weight, {"重み", "Weight"}, 1, {.min = 1.0, .max = kMaxLootWeight})
                                .Help({"出やすさ。2 なら、1 のものの 2 倍出やすくなります", "How likely it is: one with 2 comes twice as often as one with 1"})

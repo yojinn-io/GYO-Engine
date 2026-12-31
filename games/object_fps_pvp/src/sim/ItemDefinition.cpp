@@ -66,7 +66,7 @@ Table<UseFields> UseTable() {
             .Help({"使い終わったときに回復する体力。いちばん多くても、最大体力まで", "The HP that is back once it is used, up to the most there can be"});
     AddGives(take, &TakeFields::gives);
     take.List("cures", &TakeFields::cures, {"治す効果", "Cures"}, data::ReferenceElement<data::NoTables>({"効果", "Effect"}, EffectFiles(), anId), {.min = 1})
-            .Help({"使い終わったときに消える効果", "The effects that are gone once it is used"})
+        .Help({"使い終わったときに消える効果", "The effects that are gone once it is used"})
         .Rule("hp", {"「戻る体力」「与える効果」「治す効果」のどれかが必要です", "It does nothing: no HP, no effect given, none cured"},
               [](const TakeFields& read, const data::NoTables&) {
                   return !read.hp && !read.gives && !read.cures ? std::optional<std::string>("none of hp, gives and cures: it does nothing") : std::nullopt;
@@ -97,7 +97,7 @@ const Table<ItemFields>& ItemTable() {
         };
         const auto slot = Table<EquipmentSlot>()
                               .Id("name", &EquipmentSlot::name, {"名前", "Name"}, kMaxSlotBytes, "slot_1")
-                              .Help({"この中で重ならない名前。英数字で書きます", "A name no other slot in here has, in letters and numbers"})
+                              .Help({"この中で重ならない名前。使えるのは a～z、0～9、_ だけです", "A name no other slot in here has: only a to z, 0 to 9 and _"})
                               .Text("kind", &EquipmentSlot::kind, {"種類", "Kind"}, kindFrom("pack"))
                               .Help({"入れられる物の種類。「入る場所」に同じ文字があるアイテムが入ります。バッグの中なら pack", "What goes in: the items whose slots have the same letters. Inside a bag it is pack"})
                               .Others(neither);
@@ -113,16 +113,18 @@ const Table<ItemFields>& ItemTable() {
             .Help({"持ち物の画面で、名前の下に出る文", "The words under its name on the inventory page"})
             .List("slots", &ItemFields::slots, {"入る場所", "Slots it goes in"}, data::TextElement<data::NoTables>({"場所の種類", "Kind of slot"}, kindFrom("pocket")),
                   {.min = 1, .refusal = "names no kind"})
-            .Help({"入れられる場所の種類。weapon＝武器の枠、pocket＝ポケット、backpack＝背中、pack＝バッグの中", "The kinds of slot it goes in: weapon (a weapon's), pocket, backpack (on the back), pack (inside a bag)"})
+            .Help({"入れられる場所の種類。例：weapon＝武器の枠、pocket＝ポケット、backpack＝背中、pack＝バッグの中", "The kinds of slot it goes in. For example weapon (a weapon's), pocket, backpack (on the back), pack (inside a bag)"})
             .FileReference("weapon", &ItemFields::weapon, {"武器", "Weapon"}, WeaponFiles())
-            .Help({"これを手に持つと、この武器になります。武器でないなら空のままにします", "What it is in hand. Empty for what is no weapon"})
+            .Help({"これを手に持つと、この武器になります。武器でないなら空のままにします", "The weapon it is when held. Leave it empty if it is not a weapon"})
             .Integer("stack", &ItemFields::stack, {"重ねられる数", "Stack"}, 1, {.min = 1.0, .max = data::kMostUnsigned32})
             .Help({"1 つの枠に入る数。未入力なら重ねられません。弾薬と「使う」アイテムには必要です", "How many go in one slot. If empty, only one. Ammunition and what is used need it"})
             .Group("ammo", &ItemFields::ammo, {"弾薬", "Ammunition"},
                    Table<AmmoFields>().Text("caliber", &AmmoFields::caliber, {"口径", "Caliber"},
                                             {.notEmpty = true, .maxBytes = kMaxCaliberBytes, .initial = "nail"})
+                       .Help({"弾の種類。武器の「弾倉」の「口径」と同じ文字にすると、その武器のリロードで使われます。例：nail、rifle",
+                              "Which rounds these are: a weapon whose magazine has the same caliber reloads with them. For example nail, rifle"})
                        .Others(&data::AnyOther))
-                       .Help({"リロードで使う弾にします", "Makes it what a reload uses"})
+            .Help({"リロードで使う弾にします", "Makes it what a reload uses"})
             .When("stack", [](const ItemFields& read, const data::NoTables&) { return read.stack.has_value(); }, "ammo without stack")
             .List("container", &ItemFields::container, {"中の枠", "Slots inside"}, data::GroupElement({"枠", "Slot"}, slot),
                   {.min = 1, .refusal = "names no slot", .unique = "name"})
@@ -131,14 +133,15 @@ const Table<ItemFields>& ItemTable() {
             .Help({"使えるアイテムにします。薬や包帯など", "Makes it something to use, as medicine or a bandage"})
             .When("stack", [](const ItemFields& read, const data::NoTables&) { return read.stack.has_value(); }, "use without stack")
             .Group("ground", &ItemFields::ground, {"地面での形", "On the ground"},
-                   Table<GroundShape>().Size("size", &GroundShape::size, {"大きさ", "Size"}, {0.2, 0.12, 0.15}))
-                       .Help({"地面に落ちているときの形", "What it is like as it lies on the ground"})
+                   Table<GroundShape>().Size("size", &GroundShape::size, {"大きさ", "Size"}, {0.2, 0.12, 0.15})
+                       .Help({"箱の幅、高さ、奥行き。拾うときは、この箱を狙います", "How wide, high and deep the box is, which is what one aims at to pick it up"}))
+            .Help({"地面に落ちているときの箱の大きさ", "The box it is as it lies on the ground"})
             .Group("look", &ItemFields::look, {"見た目", "Look"},
                    Table<LookFields>()
                        .Color("color", &LookFields::color, {"色", "Color"}, {0.5, 0.5, 0.5})
-                       .Help({"地面に落ちているときの色と、持ち物の画面の色", "Its color on the ground and on the inventory page"})
+                       .Help({"地面に落ちているときの色。未入力なら灰色です", "Its color as it lies on the ground. If empty, gray"})
                        .Text("icon", &LookFields::icon, {"アイコン", "Icon"}, {.notEmpty = true})
-                       .Help({"今のゲームでは、まだ使っていません。空のままでかまいません", "Nothing in the game shows it yet: leave it empty"}))
+                       .Help({"アイコンにする画像の素材 ID。画像がなければ、空のままにします", "The asset id of the picture that is its icon. Leave it empty if there is none"}))
             .Rule("use", {"弾薬は使えません", "Ammunition is not used"},
                   [](const ItemFields& read, const data::NoTables&) {
                       return read.ammo && read.use ? std::optional<std::string>("use with ammo: a reload uses it") : std::nullopt;

@@ -51,17 +51,24 @@ template <typename Content, typename Tables>
                          return *definition;
                      })
         .Help({"どのアイテムか", "Which item"});
-    const auto number = [&](const char* name, auto member, data::Words label, const std::int64_t least, const std::string& refusal) {
+    const auto number = [&](const char* name, auto member, data::Words label, data::Words help, const std::int64_t least, const std::string& refusal) {
         const data::FieldRange range{.min = static_cast<double>(least), .max = data::kMostUnsigned32};
         if constexpr (spans) {
             fields.Span(name, member, std::move(label), {.range = range, .initial = {least, least}, .refusal = refusal});
         } else {
             fields.Integer(name, member, std::move(label), least, range, refusal);
         }
+        fields.Help(std::move(help));
     };
-    number("rounds", &Content::rounds, {"弾", "Rounds"}, 0, "is not a whole number of 32 bits");
+    number("rounds", &Content::rounds, {"弾", "Rounds"},
+           spans ? data::Words{"弾倉に入っている弾の数。2 つの数が違えば、その間のどれかになります", "The rounds in its magazine: with two numbers, any from the one to the other"}
+                 : data::Words{"弾倉に入っている弾の数。0 なら空です", "The rounds in its magazine. 0: it is empty"},
+           0, "is not a whole number of 32 bits");
     fields.When("item.weapon.rules.magazine", magazine, "rounds for an item without a magazine");
-    number("count", &Content::count, {"個数", "Count"}, 1, "is not from 1 to the item's stack");
+    number("count", &Content::count, {"個数", "Count"},
+           spans ? data::Words{"一度に出る数。2 つの数が違えば、その間のどれかになります。アイテムの「重ねられる数」まで", "How many come out at once: with two numbers, any from the one to the other. At most the item's Stack"}
+                 : data::Words{"いくつか。アイテムの「重ねられる数」まで", "How many, up to the item's Stack"},
+           1, "is not from 1 to the item's stack");
     fields.When("item.stack", stacks, "count for an item that does not stack");
     fields.Rule("rounds", {"弾倉に入る数を超えています", "More rounds than the magazine holds"}, [=](const Content& read, const Tables& tables) {
         return magazine(read, tables) ? refused(read, tables) : std::nullopt;

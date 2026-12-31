@@ -853,9 +853,9 @@ TEST_CASE("world: description: a kind of one file says which, where the game rea
     CHECK_MESSAGE(files == settings, "[pvp-description-one-file]");
 }
 
-// An id is the exception: it is the file's name, which the editor says itself. A whole number is a count, or its label
-// says what of.
-TEST_CASE("world: description: each value says what it does, and a number what it is counted in") {
+// An id is the exception: it is a code, whose label says so. A whole number is a count, or its label says what of. (What
+// is placed in a level is not among the files.)
+TEST_CASE("world: description: each value of the files says what it does, and a number what it is counted in") {
     std::size_t values = 0;
     const std::function<void(const Json::ObjectView&, const std::string&)> each = [&](const Json::ObjectView& field, const std::string& at) {
         const std::string type = Text(field, "type");

@@ -64,7 +64,7 @@ const Table<QuestFields>& FileFields() {
         const auto reward = Table<RewardFields>()
                                 .List("items", &RewardFields::items, {"アイテム", "Items"},
                                       data::GroupElement({"アイテム", "Item"}, ItemContentFields<PickupContent, QuestFileTables>()), {.min = 1})
-                                .Help({"全部いっしょに受け取ります", "All of these are given"});
+                                .Help({"全部いっしょに、倉庫に入ります", "All of these go to the stash"});
         // Whether there is such a quest is said once all of them are read: it may be listed later.
         const auto before = data::ReferenceElement<QuestFileTables>({"依頼", "Quest"}, QuestList(),
                                                                     [](const std::string& id, const std::string&, const QuestFileTables&) { return id; });
@@ -72,9 +72,9 @@ const Table<QuestFields>& FileFields() {
             .Version(1)
             .Id("id", &QuestFields::id, {"ID", "Id"}, sim::kMaxContentIdBytes)
             .Line("name", &QuestFields::name, {"名前", "Name"}, {.line = "quest.{id}.name"})
-            .Help({"依頼の一覧に出る名前", "Its name on the list of quests"})
+            .Help({"依頼の名前。遊ぶ人に見せる言葉で書きます", "The name of the quest, in words for players"})
             .Line("text", &QuestFields::text, {"説明", "Description"}, {.line = "quest.{id}.text"})
-            .Help({"依頼を選んだときに出る文", "The words under it once it is chosen"})
+            .Help({"何をする依頼かを、遊ぶ人に伝える文", "What players are told the quest is about"})
             .List("after", &QuestFields::after, {"先に終える依頼", "Quests to finish first"}, before, {})
             .Help({"これを全部終えると、この依頼を受けられます。空なら、はじめから受けられます", "It can be accepted once all of these are finished. Empty: from the start"})
             .List("objectives", &QuestFields::objectives, {"必要な物", "What it asks for"}, data::GroupElement({"必要な物", "Objective"}, objective),

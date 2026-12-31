@@ -29,7 +29,7 @@ const Table<EffectDefinition>& EffectTable() {
                 .Help({"1 回で変わる体力。プラスで回復、マイナスで減ります", "How much HP changes each time: above 0 it heals, below 0 it takes"})
                 .Integer("stops_at", &EffectBeat::stopsAt, {"ここで止まる", "Stops at"}, 1,
                          {.min = 0.0, .max = static_cast<double>(kMostEffectPoints)})
-                .Help({"体力を減らすとき、残りがこの数になったら、それより減らしません。未入力なら、倒れるまで減ります", "One that takes HP takes no more once this much is left. If empty, it takes all"})
+                .Help({"体力を減らすとき、残りがこの数になったら、それより減らしません。未入力なら、倒れるまで減ります", "For an effect that takes HP: it stops once this much is left. If empty, it goes on until they die"})
                 .Rule("stops_at", {"体力を減らすときだけ書けます", "Only for one that takes HP"}, [](const EffectBeat& read, const data::NoTables&) {
                     return read.stopsAt && read.hp > 0 ? std::optional<std::string>("stops_at with hp above 0: it takes nothing") : std::nullopt;
                 });
@@ -41,9 +41,9 @@ const Table<EffectDefinition>& EffectTable() {
             .Version(1)
             .Id("id", &EffectDefinition::id, {"ID", "Id"}, kMaxContentIdBytes)
             .Line("name", &EffectDefinition::name, {"名前", "Name"}, {.line = "effect.{id}.name", .maxBytes = kMaxItemNameBytes, .lineMaxBytes = kMaxLineBytes})
-            .Help({"画面に出る名前", "The name players see"})
+            .Help({"効果の名前。遊ぶ人に見せる言葉で書きます", "The name of the effect, in words for players"})
             .Boolean("good", &EffectDefinition::good, {"良い効果", "Good for who has it"}, false)
-            .Help({"付いた人に良い効果なら入れます。今のゲームでは、まだ何も変わりません", "On when it is good for whoever has it. Nothing in the game goes by it yet"})
+            .Help({"付いた人に良い効果なら入れ、悪い効果なら切ります", "On when it is good for whoever has it, off when it is bad"})
             .Group("every", &EffectDefinition::every, {"くり返し", "Time and again"}, beat)
             .Help({"付いている間、決まった時間ごとに体力を変えます", "Changes the HP time and again while it lasts"})
             .Group("changes", &EffectDefinition::changes, {"数値の変化", "Changes"}, changes)
