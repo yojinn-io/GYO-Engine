@@ -8,8 +8,6 @@
 #include "world/ContentReading.hpp"
 #include "world/Records.hpp"
 
-#include "engine/base/Assert.hpp"
-
 #include <algorithm>
 #include <stdexcept>
 #include <utility>
@@ -49,9 +47,9 @@ const Table<ExpeditionFields>& FileFields() {
                              .Help({"このステージで遊ぶマップ", "The map this stage is played on"})
                              // The first of the list takes no save's items and keeps none: rarely what a new stage is for.
                              .Reference("stage", &ExpeditionFile::Leg::stage, {"ルール", "Rules"}, StageList(), named, "field")
-                             .Help({"safehouse：傷つかず、撃てない。raid：死ぬか時間切れで失敗し、持ち物を失う。field：死んでも復活し、持ち物は残る。"
+                             .Help({"safehouse：傷つかず、撃てない。raid：死ぬか時間切れで失敗し、みんなで遊ぶときは持ち物を全部、一人のときはその回に拾った物を失う。field：死んでも復活し、持ち物は残る。"
                                     "training：持ち物を使わず、残さない",
-                                    "safehouse: no harm, no shooting. raid: a death or the time running out fails it, and what is carried is lost. "
+                                    "safehouse: no harm, no shooting. raid: a death or the time running out fails it; with others all that is carried is lost, alone what was picked up this time. "
                                     "field: the dead come back with everything. training: nothing is brought in or kept"});
         const auto afterFailure =
             Table<AfterFailureFields>()
@@ -70,15 +68,18 @@ const Table<ExpeditionFields>& FileFields() {
             .Help({"遊ぶ人がマップを選ぶときに見る名前", "What players see when they choose a map"})
             .List("legs", &ExpeditionFields::legs, {"ステージ", "Stages"}, data::GroupElement({"ステージ", "Stage"}, leg), {.min = 1})
             .Help({"上から順に遊びます。次へ進むには、マップに撤離地点か出発口が要ります。途中のステージが撤離地点だけだと、"
-                   "チームのルールが「生存」のときは次へ進めません",
+                   "みんなで遊んでチームのルールが「生存」のときは次へ進めません",
                    "Played from the top. To go on, a map needs an extraction point or a departure point. From a stage in the middle with only "
-                   "an extraction point, a team on the survival rules does not go on"})
+                   "an extraction point, players together on the survival rules do not go on"})
             .Choice("after_last", &ExpeditionFields::afterLast, {"最後のステージのあと", "After the last stage"},
                     {{"first", AfterLast::First, {"最初のステージへ戻る", "Back to the first stage"}}, {"leave", AfterLast::Leave, {"抜ける", "Leave"}}})
-            .Help({"最後のステージから無事に出たあと", "Once the last stage is left alive"})
+            .Help({"最後のステージから無事に出たあと。「抜ける」：一人ならマップを選ぶ画面へ、みんなで遊ぶときはロビーへ戻ります",
+                   "Once the last stage is left alive. Leave: back to choosing a map when alone, to the lobby with others"})
             .Group("after_failure", &ExpeditionFields::afterFailure, {"失敗のあと", "After a failure"}, afterFailure)
-            .Help({"死ぬか時間切れで終わったとき、または一人のときに途中でやめたとき",
-                   "When a stage ends by death or by time, or a single player gives up on the way"});
+            .Help({"死ぬか時間切れで終わったとき、または一人のときに途中でやめたとき。「抜ける」：一人ならマップを選ぶ画面へ、"
+                   "みんなで遊ぶときはロビーへ戻ります",
+                   "When a stage ends by death or by time, or a single player gives up on the way. Leave: back to choosing a map when "
+                   "alone, to the lobby with others"});
     }();
     return table;
 }
@@ -166,15 +167,15 @@ std::optional<std::size_t> LegAfter(const ExpeditionContent& expedition, const s
     return std::nullopt;
 }
 
-std::vector<ExpeditionContent> ReadExpeditions(ContentReading& reading, const std::vector<sim::ArenaContent>& arenas,
-                                               const std::vector<StageContent>& stages) {
-    std::vector<ExpeditionContent> expeditions;
+ExpeditionsRead ReadExpeditions(ContentReading& reading, const std::vector<sim::ArenaContent>& arenas, const std::vector<StageContent>& stages) {
+    ExpeditionsRead read;
+    std::vector<ExpeditionContent>& expeditions = read.expeditions;
     const auto files = reading.List(ExpeditionList(), ParseExpeditionList);
     for (const ContentReading::File& file : files.value_or(std::vector<ContentReading::File>{})) {
         if (!file.text) continue;  // said of the list
         data::Refusal refusal;
-        const auto read = ReadExpeditionFile(*file.text, refusal);
-        auto expedition = read ? Resolve(*read, arenas, stages, refusal) : std::nullopt;
+        const auto parsed = ReadExpeditionFile(*file.text, refusal);
+        auto expedition = parsed ? Resolve(*parsed, arenas, stages, refusal) : std::nullopt;
         if (expedition && std::ranges::find(expeditions, expedition->id, &ExpeditionContent::id) != expeditions.end()) {
             refusal = {.member = "id",
                        .message = data::Words{"同じIDの遠征があります", "Another expedition has this id"},
@@ -186,12 +187,13 @@ std::vector<ExpeditionContent> ReadExpeditions(ContentReading& reading, const st
             continue;
         }
         expeditions.push_back(std::move(*expedition));
+        read.paths.push_back(file.path);
         reading.Read(file.path);
     }
-    return expeditions;
+    return read;
 }
 
-std::vector<ContentProblem> ExpeditionWarnings(ContentReading reading, const GameContent& content) {
+std::vector<ContentProblem> ExpeditionWarnings(const std::string& root, const std::vector<std::string>& paths, const GameContent& content) {
     std::vector<ContentProblem> warnings;
     const auto hasWayOut = [&](const std::size_t arena) {
         return std::ranges::any_of(content.scenes[arena].objects,
@@ -202,9 +204,6 @@ std::vector<ContentProblem> ExpeditionWarnings(ContentReading reading, const Gam
         const RuleTables rules = ComposeRules(content.rules, PlayEnd::Solo, content.rules.solo, stage);
         return rules.death.after == sim::AfterDeath::End || rules.timeLimit.seconds.has_value();
     };
-    // The content has them in the list's order, all of them: it read.
-    const auto files = reading.List(ExpeditionList(), ParseExpeditionList);
-    GYO_ASSERT(files && files->size() == content.expeditions.size() && "the content was read from these files");
     for (std::size_t e = 0; e < content.expeditions.size(); ++e) {
         const ExpeditionContent& expedition = content.expeditions[e];
         for (std::size_t i = 0; i < expedition.legs.size(); ++i) {
@@ -212,14 +211,14 @@ std::vector<ContentProblem> ExpeditionWarnings(ContentReading reading, const Gam
             const bool failing = fails(stage);
             if (hasWayOut(arena) || (!failing && !LegAfter(expedition, i))) continue;
             SceneProblem what{.member = "legs[" + std::to_string(i) + "].arena",
-                              .message = failing ? Words{"このマップには撤離地点も出発口もありません。必ず失敗します",
-                                                         "This map has no extraction point and no departure point: it always ends in failure"}
+                              .message = failing ? Words{"このマップには撤離地点も出発口もありません。失敗でしか終われません",
+                                                         "This map has no extraction point and no departure point: it can only end in failure"}
                                                  : Words{"このマップには撤離地点も出発口もありません。先へ進めません",
                                                          "This map has no extraction point and no departure point: nobody can go on"},
-                              .detail = "the map has neither an extraction point nor a departure point"};
-            const std::string& path = (*files)[e].path;
-            std::string said = reading.Root() + "/" + path + ": " + what.detail;
-            warnings.push_back({.path = path, .what = std::move(what), .error = std::move(said)});
+                              .detail = std::string("the map has neither an extraction point nor a departure point: ") +
+                                        (failing ? "it can only end in failure" : "nobody can go on")};
+            std::string said = root + "/" + paths[e] + ": " + what.detail;
+            warnings.push_back({.path = paths[e], .what = std::move(what), .error = std::move(said)});
         }
     }
     return warnings;

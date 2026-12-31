@@ -149,13 +149,19 @@ struct MonsterSpawnsRead final {
 // does not read waits for it.
 [[nodiscard]] QuestContent ReadQuests(ContentReading& reading, const ItemTables& tables, sim::LineTexts& lines);
 
+struct ExpeditionsRead final {
+    std::vector<ExpeditionContent> expeditions;
+    // Of each of them, its file from the content's root.
+    std::vector<std::string> paths;
+};
 // expeditions/expeditions.json and the expeditions it lists, each resolved (ResolveExpedition): each of them, whatever the
 // others are.
-[[nodiscard]] std::vector<ExpeditionContent> ReadExpeditions(ContentReading& reading, const std::vector<sim::ArenaContent>& arenas,
-                                                             const std::vector<StageContent>& stages);
+[[nodiscard]] ExpeditionsRead ReadExpeditions(ContentReading& reading, const std::vector<sim::ArenaContent>& arenas,
+                                              const std::vector<StageContent>& stages);
 // Of every expedition of the content, in order: each leg that its players cannot finish, as its map has neither an
 // extraction point nor a departure point. Only those with something to lose by it: a leg follows, or its rules fail those
-// who stay. reading: what the expeditions' files are found through.
-[[nodiscard]] std::vector<ContentProblem> ExpeditionWarnings(ContentReading reading, const GameContent& content);
+// who stay. root: the content's; paths: as ExpeditionsRead has them.
+[[nodiscard]] std::vector<ContentProblem> ExpeditionWarnings(const std::string& root, const std::vector<std::string>& paths,
+                                                             const GameContent& content);
 
 } // namespace object_fps_pvp::world

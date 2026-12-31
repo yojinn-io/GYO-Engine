@@ -413,8 +413,9 @@ TEST_CASE("world: check: a leg nobody can finish is a warning at its map, and th
         Paths said;
         for (const PW::ContentProblem& one : read.warnings) {
             CHECK_MESSAGE((one.path == kTrip && !one.what.object), "[pvp-exp-warning] of the expedition");
-            const std::string& words = one.what.message.value().ja;
-            said.push_back(one.what.member + (words.ends_with("必ず失敗します") ? " fails" : words.ends_with("先へ進めません") ? " stays" : words));
+            CHECK_MESSAGE(one.what.message.has_value(), "[pvp-exp-warning] in words");
+            const std::string& why = one.what.detail;
+            said.push_back(one.what.member + (why.ends_with("it can only end in failure") ? " fails" : why.ends_with("nobody can go on") ? " stays" : why));
         }
         return said;
     };
@@ -439,10 +440,13 @@ TEST_CASE("world: check: a leg nobody can finish is a warning at its map, and th
     REQUIRE(scene != std::string::npos);
     content.folder.Write("maps/pvp_arena.json", bare.erase(scene, bare.find(',', scene) + 1 - scene));
     const PW::ContentRead sceneless = content.Read({content.With(kTrip, "\"leave\"", "\"first\"")});
-    CHECK_MESSAGE(sceneless.warnings.size() == 1U, "[pvp-exp-warning] a map without a scene");
+    REQUIRE_MESSAGE(sceneless.warnings.size() == 1U, "[pvp-exp-warning] a map without a scene: " << Joined(Problems(sceneless)));
+    CHECK_MESSAGE((sceneless.warnings[0].path == kTrip && sceneless.warnings[0].what.member == "legs[0].arena"), "[pvp-exp-warning] " << sceneless.warnings[0].error);
 
     // Those the tests play are all right.
-    for (const PW::ContentProblem& one : PW::CheckGameContent(PVP_CONTENT_ROOT, PW::SceneKinds(), {}).warnings) {
+    const PW::ContentRead played = PW::CheckGameContent(PVP_CONTENT_ROOT, PW::SceneKinds(), {});
+    REQUIRE_MESSAGE(played.content.has_value(), "[pvp-exp-warning] " << Joined(Problems(played)));
+    for (const PW::ContentProblem& one : played.warnings) {
         CHECK_FALSE_MESSAGE(one.path.starts_with("expeditions/"), "[pvp-exp-warning] " << one.error);
     }
 }
