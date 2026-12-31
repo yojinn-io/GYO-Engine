@@ -583,6 +583,7 @@ TEST_CASE("PvP brains: target_beyond holds for whom it sees farther off than tha
     };
     CHECK_MESSAGE(beyond(0.51F, true), "[mb-beyond]");
     CHECK_MESSAGE(!beyond(0.5F, true), "[mb-beyond] just so far");
+    CHECK_MESSAGE(!beyond(0.49F, true), "[mb-beyond] nearer");
     CHECK_MESSAGE(!beyond(3.0F, false), "[mb-beyond] it does not see it");
     CHECK_MESSAGE(!beyond(std::numeric_limits<float>::infinity(), false, false), "[mb-beyond] nobody, who is as far as can be");
 }
@@ -604,14 +605,13 @@ std::string Picks(const std::string& name, const std::string& next, const std::s
 
 TEST_CASE("PvP brains: the places it picks about another are read; a name that is none, or is taken, and a ring inside out are refused") {
     std::string error;
-    const std::string stand = Standing("a"), turns = Goes("a", "nearby", To("b", Is("arrived"))) + ", " + Picks("b", "nearby", To("a", Is("rested")));
+    const std::string stand = Standing("a"), turns = Goes("a", "nearby", To("b", Is("arrived"))) + ", " + Picks("b", "far_off", To("a", Is("rested")));
     // Without a wander: it rests at no post.
     const auto brain = ParseBrain(Patrolling(Rings(Ring() + ", " + Ring("far_off")), turns), error);
     REQUIRE_MESSAGE(brain.has_value(), error);
     CHECK_MESSAGE(brain->places.at(0) == (RingPlace{"nearby", RingCentre::LastKnown, 5.0F, 9.0F, 3.0F, 16.0F}), "[mb-read]");
-    CHECK_MESSAGE((PlaceNamed(*brain, "nearby") == 0U && PlaceNamed(*brain, "far_off") == 1U), "[mb-read]");
-    CHECK_MESSAGE((brain->states.at(0).action == BrainAction{GoTo{BrainPlace::Picked, 1.0F, "nearby"}}), "[mb-read]");
-    CHECK_MESSAGE((brain->states.at(1).action == BrainAction{Rest{{{0.0F, -70.0F, 70.0F}, 0.4}, 1.5, 2.5, "nearby"}}), "[mb-read]");
+    CHECK_MESSAGE((brain->states.at(0).action == BrainAction{GoTo{BrainPlace::Picked, 1.0F, 0U}}), "[mb-read]");
+    CHECK_MESSAGE((brain->states.at(1).action == BrainAction{Rest{{{0.0F, -70.0F, 70.0F}, 0.4}, 1.5, 2.5, 1U}}), "[mb-read]");
     const auto refused = [](const std::string& more, const std::string& states, const std::string& why, const std::string& member) {
         CAPTURE(more);
         CAPTURE(states);
@@ -624,7 +624,7 @@ TEST_CASE("PvP brains: the places it picks about another are read; a name that i
     refused(Rings(Ring("nearly")), turns, "state 'a': to 'nearby' is not known", "states");
     refused(Rings(Ring()), Picks("a", "nearly", To("a", Is("rested"))), "state 'a': next 'nearly' is not known", "states");
     refused(Rings(Ring()), Picks("a", "home", To("a", Is("rested"))), "state 'a': next 'home' is not known", "states");
-    refused(Rings(Ring() + ", " + Ring()), stand, "nearby", "places");
+    refused(Rings(Ring() + ", " + Ring()), stand, "two are named 'nearby'", "places[1].name");
     for (const std::string taken : {"last_known", "home", "post"}) {
         refused(Rings(Ring() + ", " + Ring(taken)), stand, "name '" + taken + "' is of a place every brain has", "places[1].name");
     }
@@ -634,7 +634,7 @@ TEST_CASE("PvP brains: the places it picks about another are read; a name that i
     refused(numbers("9", "5"), stand, "to_metres is not over from_metres", "places[0].to_metres");
     refused(numbers("5", "5"), stand, "to_metres is not over from_metres", "places[0].to_metres");
     refused(numbers("-1", "5"), stand, "from_metres is below 0", "places[0].from_metres");
-    refused(Rings(Ring("nearby", R"("from_metres": 0, "to_metres": 6, "least_metres": 2, "way_metres": 12)", "home")), stand, "home", "places[0].about");
+    refused(Rings(Ring("nearby", R"("from_metres": 0, "to_metres": 6, "least_metres": 2, "way_metres": 12)", "home")), stand, "about is not 'last_known'", "places[0].about");
     CHECK_MESSAGE(ParseBrain(Patrolling(numbers("0", "5"), stand), error).has_value(), "[mb-refused] all of it: " << error);
 }
 

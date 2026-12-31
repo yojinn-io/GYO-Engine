@@ -29,8 +29,9 @@ using namespace object_fps_pvp::test;
 namespace sim = object_fps_pvp::sim;
 namespace Nav = GYO::Engine::Navigation;
 
+constexpr double kOneStep = static_cast<double>(kStep) / 1e9;
 // How much later than its time is over it may turn to something else: at its next thought.
-constexpr double kThought = 0.1 + 2.0 / 64.0;
+constexpr double kThought = 0.1 + 2.0 * kOneStep;
 // The longest it looks about.
 constexpr double kLongest = 1.5;
 
@@ -208,7 +209,7 @@ TEST_CASE("world: places: where it finds none it looks about once more where it 
         PlacesMatch goes(Puppet(701, at), Searcher(ring, kGoFirst));
         begin(goes);
         REQUIRE(goes.Until([&] { return goes.Does() == "go"; }, 0.3));
-        CHECK_MESSAGE(goes.Until([&] { return goes.Does() == "look"; }, 8.0 / 64.0 + 2.0 * kThought), "[mb-none] it does not wait for one");
+        CHECK_MESSAGE(goes.Until([&] { return goes.Does() == "look"; }, 8.0 * kOneStep + 2.0 * kThought), "[mb-none] it does not wait for one");
     }
 }
 
