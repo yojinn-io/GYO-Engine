@@ -55,9 +55,8 @@ using sim::OverGround;
 // How near a corner it turns to the next, and its way's end is the end: more than a step of it, less than its arrival.
 constexpr float kCornerMetres = 0.1F;
 // How far the place may move over the ground before its way is looked for again: a runner has gone that far in a sixth of
-// a second. And how far up or down it is still on the same floor: a player's jump, a step half climbed.
+// a second.
 constexpr float kGoalMoved = 0.5F;
-constexpr float kSameFloor = 0.625F;
 // How far it may be from its way: others push it a little all the time.
 constexpr float kOffWay = 1.0F;
 // Held for so long it does not come forward. It looks for another way then, not more often than so, and only from another
@@ -65,8 +64,6 @@ constexpr float kOffWay = 1.0F;
 constexpr double kHeldSeconds = 0.25;
 constexpr double kLeastAgeSeconds = 1.0;
 constexpr float kElsewhere = 0.25F;
-// How far from a place off the surface it is still worth going near.
-constexpr float kNearPlace = 2.0F;
 // One stopped by the search's limit is looked for again at its end, and gone on only if the new end is this much nearer.
 constexpr float kNearer = 0.5F;
 // What the shortest search counts as, in polygons: finding the surface at both ends costs something too.
@@ -162,9 +159,7 @@ bool NeedsWay(const MonsterRoute& route, const Walks& walks) {
 // Finds route anew. Gives how many polygons that looked at.
 Nav::NavigationResult<std::uint32_t> FindWay(const Nav::NavMesh& surface, Nav::PathSearch& search, const std::uint32_t mostPolygons,
                                              const Walks& walks, MonsterRoute& route) {
-    // Who stands at a wall is nearer to it than the monster can be, by no more than its radius. Half over a step feet are a
-    // step off the floor under them.
-    const Nav::SearchReach at{surface.Body().radius, std::max(surface.Body().maxStep, kSameFloor)};
+    const Nav::SearchReach at = ReachOfEnds(surface);
     const Nav::PathOptions options{.maxPolygons = mostPolygons};
     bool beside = false;
     auto found = Nav::FindPath(surface, search, walks.feet, walks.place, at, options);
