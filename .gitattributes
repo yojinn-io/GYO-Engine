@@ -4,6 +4,7 @@ tests/common/mutation/history/*.jsonl linguist-generated=true
 
 # The editor rewrites these byte for byte: no CRLF in a Windows checkout (v8-arch-gyo2-tools-level-objects 8.1).
 /assets/object_fps_pvp/scenes/*.json text eol=lf
+/assets/object_fps_pvp/maps/*.json text eol=lf
 /assets/*/asset_catalog.json text eol=lf
 /games/*/editor/description.json text eol=lf
 /tests/editor/contract/**/*.json text eol=lf

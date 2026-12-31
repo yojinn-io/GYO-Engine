@@ -1,5 +1,6 @@
 #include "editor/data/gui/DataWindow.hpp"
 
+#include "editor/foundation/JsonRead.hpp"
 #include "editor/foundation/gui/Icons.hpp"
 
 #include "engine/base/Assert.hpp"
@@ -34,6 +35,24 @@ std::pair<std::string, std::size_t> ListAndRow(const std::string& member) {
 
 bool HasChances(const std::vector<Field>& fields) {
     return std::ranges::any_of(fields, [](const Field& field) { return !field.chances.empty() || HasChances(field.fields); });
+}
+
+// Whether one of the fields, at any depth, can name a record of that kind.
+bool Names(const std::vector<Field>& fields, const std::string& kind) {
+    return std::ranges::any_of(fields, [&](const Field& field) {
+        return field.list == kind || Names(field.fields, kind) || std::ranges::any_of(field.cases, [&](const Case& one) { return Names(one.fields, kind); });
+    });
+}
+
+// A value where it is only shown.
+std::string Said(const Gui::Speech& speech, const Field& field, const std::optional<Json::Value>& value) {
+    if (!value) return speech("field.none");
+    if (const auto is = value->AsBool()) return speech(*is ? "field.yes" : "field.no");
+    if (const auto text = value->AsString()) {
+        const auto choice = std::ranges::find(field.choices, *text, &Choice::value);
+        return choice != field.choices.end() ? speech(choice->label) : std::string(*text);
+    }
+    return detail::TextOf(*value) + (field.unit.empty() ? "" : " " + field.unit);
 }
 
 // Of the button that was just drawn, which stays in sight; where there is no room it is moved.
@@ -528,9 +547,41 @@ std::optional<Use> DataWindow::DrawRecord(const Gui::Speech& speech, const Entry
     return use;
 }
 
+std::optional<Use> DataWindow::DrawFieldsOf(const Gui::Speech& speech, const std::string_view path) const {
+    const Entry* const entry = Document().All().EntryAt(path);
+    if (entry == nullptr || !entry->content) return std::nullopt;
+    std::optional<Use> clicked;
+    const auto draw = [&](const auto& self, const std::vector<Field>& fields, const Json::Value& of, const std::string& name, const std::string& under) -> void {
+        const auto object = of.AsObject();
+        for (const Field& field : fields) {
+            const std::string member = under + field.name;
+            if (member == entry->kind->id) continue;
+            const std::string label = name + speech(field.label);
+            const auto value = object->Find(field.name);
+            if (field.type == FieldType::Group && value && value->AsObject()) {
+                self(self, field.fields, *value, label + " ", member + ".");
+                continue;
+            }
+            const float side = ImGui::GetFrameHeight();
+            const float right = ImGui::GetCursorPosX() + ImGui::GetContentRegionAvail().x;
+            Gui::Colored(color::kMuted, label);
+            ImGui::AlignTextToFramePadding();
+            ImGui::PushTextWrapPos(right - side - ImGui::GetStyle().ItemInnerSpacing.x);
+            ImGui::TextUnformatted(Said(speech, field, value).c_str());
+            ImGui::PopTextWrapPos();
+            ImGui::SameLine(right - side);
+            if (Gui::IconButton("forward", speech("field.go"), "###go " + member)) clicked = Use{.path = entry->path, .object = {}, .member = member};
+        }
+    };
+    draw(draw, entry->kind->fields, entry->content->Root(), "", "");
+    return clicked;
+}
+
 std::optional<Use> DataWindow::DrawUses(const Gui::Speech& speech, const Entry& entry) const {
-    if (entry.kind->IsOneFile()) return std::nullopt; // nothing can refer to it
     const Records& all = Document().All();
+    // Of one that nothing can refer to there is nothing to say: what plays a map is no kind of data.
+    const auto canName = [&](const auto& kind) { return Names(kind.fields, entry.kind->name); };
+    if (std::ranges::none_of(all.Kinds().records, canName) && std::ranges::none_of(all.Kinds().kinds, canName)) return std::nullopt;
     const std::vector<Use> uses = all.UsesOf(entry);
     Gui::Colored(color::kMuted, speech(uses.empty() ? "data.no_uses" : "data.uses", {{"count", std::to_string(uses.size())}}));
     std::optional<Use> clicked;

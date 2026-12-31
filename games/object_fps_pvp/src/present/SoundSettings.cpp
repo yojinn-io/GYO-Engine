@@ -204,7 +204,7 @@ const Table<FileFields>& FileTable() {
             .Group("footsteps", &FileFields::footsteps, {"足音の間隔", "Footsteps"}, footsteps)
             .Help({"クリアすると、足音と着地の音は鳴らなくなります", "Cleared, no footstep and no landing is played"})
             .Group("ambience", &FileFields::ambience, {"環境音", "Ambience"}, ambience)
-            .Help({"タイトル画面の環境音と、環境音全体の設定", "The title screen's ambience, and settings for all ambience"});
+            .Help({"タイトル画面の環境音と、環境音全体の設定。マップの環境音は「マップの設定」で選びます", "The title screen's ambience, and settings for all ambience. Each map's is picked in Map settings"});
     }();
     return table;
 }

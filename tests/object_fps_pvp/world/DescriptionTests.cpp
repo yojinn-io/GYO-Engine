@@ -626,6 +626,11 @@ TEST_CASE("world: description: what it says a file of the content may be is what
     std::vector<PS::Brain> brains;
     for (const std::string& id : ReadList("brains")) brains.emplace_back().id = id;
     const std::map<std::string, File> files{
+        // The rest of a map is its own to read: a whole one, but for what the description says.
+        {"maps", {5, {}, {"maps"}, [](std::string text, std::string& error) {
+             if (text.front() == '{') text.insert(1, R"("width": 9, "depth": 9, "map": "a", "kill_height": -1, "spawns": [{"position": [1, 0, 1], "yaw": 0}, {"position": [8, 0, 8], "yaw": 0}], )");
+             return PS::ParseArena(text, error).has_value();
+         }}},
         {"weapons", {3, {{"viewmodel", R"("viewmodel/a.json")"}}, {"weapons", "rules", "magazine"}, [](const std::string& text, std::string& error) { return PS::ParseWeapon(text, error).has_value(); }}},
         // Two of what a use does, so that either may be left out: one that does nothing is refused (InventoryRulesTests),
         // as is an effect given twice.

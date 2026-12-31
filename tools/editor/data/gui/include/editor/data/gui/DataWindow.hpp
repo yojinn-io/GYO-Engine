@@ -42,6 +42,9 @@ public:
     void DrawList(const editor::gui::Speech& speech);
     // Where the author clicked to go, if it is a map's: that is not this workspace's to show.
     [[nodiscard]] std::optional<Use> DrawPage(const editor::gui::Speech& speech);
+    // What the record of that file says, a line for each field but its id, beside what another workspace shows; it is
+    // changed on its page. Where the author clicked to go; nothing is drawn for a file that is no record.
+    [[nodiscard]] std::optional<Use> DrawFieldsOf(const editor::gui::Speech& speech, std::string_view path) const;
     // A sound the author asked for: which one of the catalogs, and how loud the game plays it.
     struct Sound final {
         std::string id;

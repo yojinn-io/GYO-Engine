@@ -2689,21 +2689,19 @@ GameRules GameRulesOf(const GameContent& content, const RuleTables& tables, cons
 
 namespace {
 
-// The arenas (list: their files). False: the reading stopped.
+// The arenas (list: their files), but for what they owe the characters: they are read to their end there. False: the
+// reading stopped.
 bool ReadArenas(ContentReading& reading, std::vector<std::string>& list, GameContent& content) {
-    GYO::Engine::IO::FS::NativeFileSystem fs;
-    std::string error;
-    const std::string maps = reading.Root() + "/maps/";
-    auto listText = ReadContentText(fs, maps + "arenas.json", error);
-    if (!listText) return reading.Stop(error);
-    auto files = sim::ParseArenaList(*listText, error);
-    if (!files) return reading.Stop(maps + "arenas.json: " + error);
-    list = std::move(*files);
-    for (const std::string& name : list) {
-        auto arenaText = ReadContentText(fs, maps + name, error);
-        if (!arenaText) return reading.Stop(error);
-        auto arena = sim::ParseArena(*arenaText, error);
-        if (!arena) return reading.Stop(maps + name + ": " + error);
+    const auto files = reading.List(sim::ArenaFiles(), sim::ParseArenaList);
+    if (reading.Wrong()) return reading.Stop();
+    for (const ContentReading::File& file : *files) list.push_back(file.name);
+    for (const ContentReading::File& file : *files) {
+        data::Refusal refusal;
+        auto arena = sim::ParseArena(*file.text, refusal);
+        if (!arena) {
+            reading.Refuse(file.path, std::move(refusal));
+            return reading.Stop();
+        }
         content.arenas.push_back(std::move(*arena));
     }
     return true;
@@ -2734,11 +2732,14 @@ bool ReadCharacters(ContentReading& reading, const std::vector<std::string>& lis
         const sim::ArenaContent& arena = content.arenas[a];
         for (std::size_t s = 0; s < arena.spawns.size(); ++s) {
             if (!sim::SpawnInBounds(arena, arena.spawns[s], content.characters.Player().bodySize.radius)) {
-                return reading.Stop(root + "/maps/" + list[a] + ": spawn " + std::to_string(s) + " of arena '" + arena.id +
-                                    "' is outside the bounds for the character's radius");
+                reading.Refuse("maps/" + list[a], {.member = "spawns[" + std::to_string(s) + "]",
+                                                   .detail = "spawn " + std::to_string(s) + " of arena '" + arena.id +
+                                                             "' is outside the bounds for the character's radius"});
+                return reading.Stop();
             }
         }
     }
+    for (const std::string& name : list) reading.Read("maps/" + name);
     // Each default weapon: a weapon of the table without a magazine (it is no item: nothing keeps its rounds).
     for (std::size_t kind = 0; kind < content.characters.kinds.size(); ++kind) {
         const character::CharacterDefinition& character = content.characters.kinds[kind];

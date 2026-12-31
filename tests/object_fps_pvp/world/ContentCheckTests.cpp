@@ -250,7 +250,7 @@ TEST_CASE("world: check: the text given is read, not the file; a file that is no
     CHECK_MESSAGE(good.content->scenes[0].objects.size() == 1, "[pvp-check-replaced] the scene is not the one given");
     CHECK(good.checked == std::vector<std::string>{kScene});
 
-    for (const std::string path : {"rules/base.json", "maps/arenas.json", "scenes.json", "scenes/more/inn.json", "scenes/inn.txt", "loot/inn.txt"}) {
+    for (const std::string path : {"rules/base.json", "scenes.json", "scenes/more/inn.json", "scenes/inn.txt", "loot/inn.txt"}) {
         const PW::ContentRead other = content.Read({{path, SceneOf("")}});
         CHECK_MESSAGE(other.unknown == Paths{path}, "[pvp-check-not-scene] " << path);
     }
@@ -267,7 +267,7 @@ TEST_CASE("world: check: the shipped files are right, the merchants, the quests 
     const Checked content;
     Paths all;
     std::vector<PW::ReplacedFile> given;
-    for (const char* kind : {"weapons", "effects", "items", "loot", "merchants", "quests", "brains", "spawns", "audio", "controls"}) {
+    for (const char* kind : {"maps", "weapons", "effects", "items", "loot", "merchants", "quests", "brains", "spawns", "audio", "controls"}) {
         for (const auto& file : std::filesystem::recursive_directory_iterator(content.folder.root / kind)) {
             const std::string name = file.path().filename().string();
             if (name != "weapon.json" && name != "item.json" && name != "merchant.json" && name != "quest.json" && file.path().parent_path().filename() != kind) continue;
@@ -307,6 +307,44 @@ TEST_CASE("world: check: the shipped files are right, the merchants, the quests 
     CHECK_MESSAGE(gone.problems[0].what.detail.starts_with("loot/crate_inn.json: "), "[pvp-check-data] " << gone.problems[0].what.detail);
     CHECK_FALSE_MESSAGE(gone.problems[0].what.detail.starts_with("loot/crate_inn.json: " + content.folder.root.string()), "[pvp-check-data] its path twice");
     Same(gone.checked, {kLootIndex}, "the list was checked");
+}
+
+TEST_CASE("world: check: a map is checked as the data is, once the players' size is known; what is wrong with it is said at its member") {
+    const Checked content;
+    constexpr const char* kMap = "maps/pvp_arena.json";
+    const auto map = [&](const std::string& from, const std::string& to) { return content.With(kMap, from, to); };
+    const auto sounding = [&](const std::string& ambience) { return map("\"version\": 5,", R"("version": 5, "ambience": )" + ambience + ","); };
+
+    const PW::ContentRead good = content.Read({sounding(R"({"clip": "wind", "volume": 0.5})")});
+    Same(Problems(good), {}, "a map that sounds");
+    Same(good.checked, {kMap}, "a map that sounds");
+    REQUIRE(good.content.has_value());
+    REQUIRE_MESSAGE(good.content->arenas[0].ambience.has_value(), "[pvp-check-map] the map on the disk was read");
+    CHECK(good.content->arenas[0].ambience->clip == "wind");
+
+    struct Wrong final {
+        PW::ReplacedFile file;
+        std::string member;
+    };
+    const std::vector<Wrong> wrongs{{sounding(R"({"clip": "wind", "volume": 5})"), "ambience.volume"},
+                                    {map("\"width\": 20", "\"width\": 0"), "width"},
+                                    {map("[5, 0, 12]", "[5, 0, 21]"), "spawns[1]"},
+                                    {map("[5, 0, 12]", "[0.1, 0, 12]"), "spawns[1]"}}; // too near for the players' body
+    for (const auto& [file, member] : wrongs) {
+        const PW::ContentRead read = content.Read({file, {kScene, SceneOf("")}});
+        Same(Problems(read), {std::string(kMap) + " " + member}, member);
+        Same(read.checked, {kMap}, member);
+        Same(Unread(read), {std::string(kScene) + " < " + kMap}, member);
+    }
+
+    // It is not right yet when what comes before the players' size is wrong.
+    const PW::ReplacedFile weapon = content.With("weapons/patchwood_ak/weapon.json", "\"version\": 3", "\"version\": 1");
+    const PW::ContentRead behind = content.Read({map("\"width\": 20", "\"width\": 21"), weapon});
+    Same(behind.checked, {weapon.path}, "a map behind a weapon");
+    Same(Unread(behind), {std::string(kMap) + " < " + weapon.path}, "a map behind a weapon");
+
+    const PW::ContentRead gone = content.Read({{"maps/arenas.json", R"({"version": 1, "arenas": ["pvp_arena.json", "inn.json"]})"}});
+    Same(Problems(gone), {"maps/arenas.json arenas[1]"}, "a map that is not there");
 }
 
 TEST_CASE("world: check: what is wrong with the sounds or the controls is said at its field, in words; it stops no other file, and none stops it") {
