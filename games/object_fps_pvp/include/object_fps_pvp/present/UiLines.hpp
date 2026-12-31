@@ -92,7 +92,7 @@ enum class UiLine : std::uint8_t {
     StashBadState,      // refusal.stash.bad_state: {item}, {reason}
     StashNoSlot,        // refusal.stash.no_slot
     StashNoRoom,        // refusal.stash.no_room
-    StashCarriedStage,  // refusal.stash.carried_stage (a stage that takes the carried items)
+    StashCarriedStage,  // refusal.stash.carried_stage (a stage the player carries nothing of the save's on)
     StashUnsettled,     // refusal.stash.unsettled (the carried items are in a Match still open)
     // stash.*: what a move of the stash page says, and how many items the stash has.
     StashPutAway,  // stash.put_away: {item}
@@ -150,7 +150,6 @@ enum class UiLine : std::uint8_t {
     RoundFailedRecorded,
     RoundFailedNotRecorded,
     RoundFailedRecordFailed,  // {why}
-    RoundRefusedNotStashed,  // {why}
     RoundItemsLost,
     StatusNote,  // {status}, {note}
     // save.*: why the save was not read or written (SaveText; refusal.stash.unsettled is one of them).
@@ -231,7 +230,6 @@ enum class UiLine : std::uint8_t {
     PlayerUnnamed,  // {id}
     // merchant.*: a merchant, and where what it gave went.
     MerchantUnknown,  // {merchant}
-    MerchantNotHere,
     MerchantGiven,  // {item}, {slots}
     MerchantGivenAnd,  // {before}, {given}
     MerchantGivenSlot,  // {before}, {slot}
