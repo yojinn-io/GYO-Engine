@@ -2,6 +2,7 @@
 
 #include "editor/assets/Checks.hpp"
 #include "editor/assets/Credits.hpp"
+#include "editor/assets/Motion.hpp"
 #include "editor/foundation/GameProgram.hpp"
 #include "editor/foundation/Project.hpp"
 #include "editor/foundation/Saving.hpp"
@@ -129,6 +130,7 @@ private:
     std::vector<Asset> all_;
     std::vector<Step> steps_;
     std::size_t done_ = 0; // of steps_; the rest can be done again
+    mutable ClipLengths lengths_; // only remembers what is read
 };
 
 } // namespace editor::assets

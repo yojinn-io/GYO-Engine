@@ -67,7 +67,7 @@ private:
 // Everything the game would refuse in what sounds at a set's clips, or play as nothing: a clip that is not there, a moment
 // beyond it, a sound that is none, how loud it is. Of the files as they are with the candidates in their places.
 [[nodiscard]] Problems CheckSounding(const Project& project, const GYO::Engine::Asset::Content& content, const SoundingFiles& files,
-                                     const std::vector<Candidate>& candidates = {});
+                                     const std::vector<Candidate>& candidates, ClipLengths& lengths);
 // The game's answer with that added to it: it says nothing itself of what it reads only when it plays.
 [[nodiscard]] PendingSave::Ask Checking(std::shared_ptr<const Project> project, PendingSave::Ask ask);
 

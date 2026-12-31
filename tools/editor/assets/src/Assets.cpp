@@ -203,7 +203,7 @@ Problems Assets::CheckSoundings(const std::vector<Candidate>& candidates) const 
     std::set<std::string> checked;
     for (const Asset& asset : all_) {
         const auto files = SoundingOf(*project_, asset);
-        if (files && checked.insert(files->from).second) std::ranges::move(CheckSounding(*project_, content_, *files, candidates), std::back_inserter(problems));
+        if (files && checked.insert(files->from).second) std::ranges::move(CheckSounding(*project_, content_, *files, candidates, lengths_), std::back_inserter(problems));
     }
     return problems;
 }

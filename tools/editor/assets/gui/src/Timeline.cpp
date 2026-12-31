@@ -272,7 +272,7 @@ void Timeline::DrawStrip(const Gui::Speech& speech, const Scale& scale, const st
         ImGui::PopStyleColor();
         return;
     }
-    const float line = ImGui::GetTextLineHeight();
+    const float line = ImGui::GetTextLineHeight() + 2; // the name's underscores
     const ImVec2 low(scale.At(from), top + line);
     const ImVec2 high(std::max(scale.At(from + LengthOf(strip.sound)), low.x + 2), foot);
     // Never left of the rows. The name is hit as well: a short sound is hard to.

@@ -6,7 +6,6 @@
 #include "editor/foundation/JsonRead.hpp"
 
 #include "engine/audio/WavLoader.hpp"
-#include "engine/model/FbxLoader.hpp"
 #include "engine/base/Error.hpp"
 
 #include <algorithm>
@@ -198,7 +197,7 @@ std::size_t MarkersOf(const SoundingTexts& texts, const std::string_view event) 
 namespace {
 
 // wrong: a member, a word, its values.
-void CheckMarkers(const Project& project, const Catalogs::Content& content, const Json::ArrayView& clips, const auto& wrong) {
+void CheckMarkers(const Project& project, const Catalogs::Content& content, const Json::ArrayView& clips, ClipLengths& lengths, const auto& wrong) {
     std::size_t index = 0;
     for (const Json::Value value : clips) {
         const std::string place = detail::JoinPlace("clips", index++);
@@ -210,15 +209,13 @@ void CheckMarkers(const Project& project, const Catalogs::Content& content, cons
         }
         const std::string name = detail::StringOr(*entry, "clip");
         const auto* const file = EntryOf(content, detail::StringOr(*entry, "model_asset_id"));
-        const auto bytes = file != nullptr ? ReadTextIfPresent(project.PathOf(file->path), GYO::Engine::Model::FbxLoader::kDefaultMaxBytes) : Result<std::optional<std::string>>(std::nullopt);
-        const auto read = bytes && *bytes ? std::optional(ReadClips(**bytes)) : std::nullopt;
-        const auto source = read && *read ? **read : nullptr;
-        const auto clip = source ? source->FindClip(name) : std::nullopt;
-        if (!clip) {
+        const auto* const known = file != nullptr ? &lengths.Of(project.PathOf(file->path)) : nullptr;
+        const auto clip = known != nullptr && *known ? (*known)->find(name) : ClipLengths::Lengths::const_iterator();
+        if (known == nullptr || !*known || clip == (*known)->end()) {
             wrong(place, "sounding.no_clip", Values{{"clip", name}});
             continue;
         }
-        const double length = source->clips[*clip].duration;
+        const double length = clip->second;
         std::size_t at = 0;
         for (const Json::Value one : *events) {
             const std::string where = detail::JoinPlace(detail::Join(place, "events"), at++);
@@ -251,7 +248,8 @@ void CheckSounds(const Catalogs::Content& content, const AssetSounds& kind, cons
 
 } // namespace
 
-Problems CheckSounding(const Project& project, const Catalogs::Content& content, const SoundingFiles& files, const std::vector<Candidate>& candidates) {
+Problems CheckSounding(const Project& project, const Catalogs::Content& content, const SoundingFiles& files, const std::vector<Candidate>& candidates,
+                       ClipLengths& lengths) {
     Problems problems;
     const auto textOf = [&](const std::string& path) -> std::optional<std::string> {
         const auto mine = std::ranges::find(candidates, path, &Candidate::path);
@@ -276,7 +274,7 @@ Problems CheckSounding(const Project& project, const Catalogs::Content& content,
         const std::string& path = files.markers.path;
         const auto clips = ListIn(ObjectIn(document->Root()), "clips");
         if (!clips) wrong(path, "clips", "sounding.unread");
-        else CheckMarkers(project, content, *clips, [&](auto&&... said) { wrong(path, std::forward<decltype(said)>(said)...); });
+        else CheckMarkers(project, content, *clips, lengths, [&](auto&&... said) { wrong(path, std::forward<decltype(said)>(said)...); });
     }
     if (const auto document = read(files.sounds.path)) {
         const std::string& path = files.sounds.path;
@@ -294,9 +292,10 @@ PendingSave::Ask Checking(std::shared_ptr<const Project> project, PendingSave::A
         const auto content = Catalogs::ReadContent(project->content);
         if (!answer || !content) return answer;
         std::set<std::string> done;
+        ClipLengths lengths; // its own: this is asked beside the window
         for (const Candidate& one : candidates) {
             const auto files = project->description.SoundingWith(one.path);
-            if (files && done.insert(files->from).second) std::ranges::move(CheckSounding(*project, *content, *files, candidates), std::back_inserter(answer->problems));
+            if (files && done.insert(files->from).second) std::ranges::move(CheckSounding(*project, *content, *files, candidates, lengths), std::back_inserter(answer->problems));
         }
         return answer;
     };

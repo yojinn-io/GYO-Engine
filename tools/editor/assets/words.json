@@ -108,7 +108,7 @@
     {"word": "asset.sound_unread", "ja": "「{name}」は読めません", "en": "\"{name}\" cannot be read"},
     {"word": "asset.seen_on", "ja": "どのモデルで見る", "en": "Seen on"},
     {"word": "asset.clip_unused", "ja": "このゲームでは使っていません", "en": "This game does not use it"},
-    {"word": "asset.speed_of_file", "ja": "ここでは動きのファイルの速さで再生します。ゲームでは、動きの長さをゲームが決めることがあります", "en": "This plays at the speed of the file. The game may set how long an animation takes"},
+    {"word": "asset.speed_of_file", "ja": "ここではファイルの速さで再生します。ゲームでは長さが変わることがあります", "en": "This plays at the speed of the file. In the game it may take longer or shorter"},
     {"word": "asset.clip_long", "ja": "長さ {now} 秒", "en": "{now} s long"},
     {"word": "asset.fits_none", "ja": "骨の合うモデルがないので、骨だけを表示します", "en": "No model has these bones, so they are shown alone"},
     {"word": "asset.clip_sounds", "ja": "この動きの音 {count} つ", "en": "Sounds on it: {count}"},

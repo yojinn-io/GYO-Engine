@@ -617,7 +617,13 @@ TEST_CASE("[assets] the first sound of a set brings its files, their registratio
         CHECK(axe.content.At(kAxe + "axe_held.json").find('"' + id + '"') != std::string::npos);
     }
     const auto content = Need(Asset::ReadContent(axe.project->content));
-    CHECK(assets::CheckSounding(*axe.project, content, *axe.files).empty());
+    assets::ClipLengths lengths;
+    CHECK(assets::CheckSounding(*axe.project, content, *axe.files, {}, lengths).empty());
+    // A clip that has become shorter is read again.
+    const std::string swing = axe.content.At(kAxe + "clips/Swing.fbx");
+    axe.content.example.Write(kAxe + "clips/Swing.fbx", FbxClip("Swing", "Face", 1));
+    CHECK(WordsOf(assets::CheckSounding(*axe.project, content, *axe.files, {}, lengths)) == Said{"sounding.beyond"});
+    axe.content.example.Write(kAxe + "clips/Swing.fbx", swing);
 
     REQUIRE(all.CanUndo(axe.files->from));
     all.Undo(axe.files->from);
@@ -655,14 +661,15 @@ TEST_CASE("[assets] what the game would stop at stays a draft, all three files o
 
     const auto content = Need(Asset::ReadContent(axe.project->content));
     const std::string clip = R"({"model_asset_id": "example.clip.axe.swing", "clip": )";
+    assets::ClipLengths lengths;
     const std::vector<Candidate> both{
         {kAxe + "events.json", R"({"version": 2, "clips": [)" + clip + R"("Other", "events": []}, )" + clip + R"("Swing", "events": [{"seconds": -1, "event": "a"}, {"seconds": 2, "event": "b"}, {"seconds": 1}]}]})"},
         {kAxe + "sounds.json", R"({"version": 2, "events": {
             "a": {"sound_asset_id": "example.held.axe", "gain": 1, "group": "effects"}, "b": {"sound_asset_id": "example.audio.click", "gain": 4.5, "group": "effects"},
             "c": {"sound_asset_id": "example.audio.click", "gain": 4, "group": "music"}, "d": {"sound_asset_id": "example.audio.click", "sync_seconds": -0.1, "gain": 0, "group": "effects"}, "e": 1}})"}};
-    CHECK(WordsOf(assets::CheckSounding(*axe.project, content, *axe.files, both)) ==
+    CHECK(WordsOf(assets::CheckSounding(*axe.project, content, *axe.files, both, lengths)) ==
           Said{"sounding.no_clip", "sounding.beyond", "sounding.unread", "sounding.no_sound", "sounding.bad_gain", "sounding.no_group", "sounding.bad_sync", "sounding.unread"});
-    CHECK(WordsOf(assets::CheckSounding(*axe.project, content, *axe.files, {{kAxe + "events.json", R"({"version": 1})"}, {kAxe + "sounds.json", "{"}})) ==
+    CHECK(WordsOf(assets::CheckSounding(*axe.project, content, *axe.files, {{kAxe + "events.json", R"({"version": 1})"}, {kAxe + "sounds.json", "{"}}, lengths)) ==
           Said{"sounding.unread", "sounding.unread"});
 }
 

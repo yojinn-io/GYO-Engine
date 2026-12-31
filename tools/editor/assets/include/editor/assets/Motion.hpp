@@ -8,6 +8,9 @@
 #include "engine/model/Animation.hpp"
 #include "engine/model/ModelData.hpp"
 
+#include <chrono>
+#include <cstdint>
+#include <map>
 #include <memory>
 #include <optional>
 #include <string>
@@ -21,6 +24,22 @@ using Pose = std::vector<GYO::Engine::Math::Matrix4>; // of each node, in the mo
 
 // A file of clips, read as the game reads one. An error is InvalidFormat, also for one without a clip.
 [[nodiscard]] Result<std::shared_ptr<const GYO::Engine::Model::ModelData>> ReadClips(std::string_view bytes);
+// How long each clip of a file takes, by its name. A file is read again only when it has changed: reading one takes a
+// frame or two.
+class ClipLengths final {
+public:
+    using Lengths = std::map<std::string, double, std::less<>>;
+    // None for a file that is not there or cannot be read.
+    [[nodiscard]] const std::optional<Lengths>& Of(const std::string& file);
+
+private:
+    struct Known final {
+        std::uint64_t size = 0;
+        std::chrono::nanoseconds modified{};
+        std::optional<Lengths> lengths;
+    };
+    std::map<std::string, Known> known_;
+};
 // The clip on a model, node by node of the same name; none when the clip's file has not every joint of the model, or
 // nothing of it, as the game has it. One moved alone keeps its own proportions. Those moved together are where the clip's
 // file has them, or a gun would not be in its hands.

@@ -1,12 +1,14 @@
 #include "editor/assets/Motion.hpp"
 
 #include "JsonIn.hpp"
+#include "editor/foundation/Files.hpp"
 #include "editor/foundation/JsonRead.hpp"
 
 #include "engine/asset/LoadContext.hpp"
 #include "engine/base/Error.hpp"
 #include "engine/model/FbxLoader.hpp"
 #include "engine/model/Retarget.hpp"
+#include "engine/os/Files.hpp"
 
 #include <algorithm>
 #include <span>
@@ -83,6 +85,24 @@ Result<std::shared_ptr<const Model::ModelData>> ReadClips(const std::string_view
     if (!loaded) return Base::Err(Error::Make(ErrorCode::InvalidFormat, "the game cannot read it", std::string(ToString(loaded.error().code)) + " " + loaded.error().detail));
     if (loaded->clips.empty()) return Base::Err(Error::Make(ErrorCode::InvalidFormat, "there is no clip in it"));
     return std::make_shared<const Model::ModelData>(std::move(*loaded));
+}
+
+const std::optional<ClipLengths::Lengths>& ClipLengths::Of(const std::string& file) {
+    const auto status = GYO::Engine::OS::Files::Stat(file);
+    Known now;
+    if (status) {
+        now.size = status->sizeBytes;
+        now.modified = status->modifiedSinceUnixEpoch;
+    }
+    const auto known = known_.find(file);
+    if (status && known != known_.end() && known->second.size == now.size && known->second.modified == now.modified) return known->second.lengths;
+    const auto bytes = ReadTextIfPresent(file, Model::FbxLoader::kDefaultMaxBytes);
+    const auto clips = bytes && *bytes ? std::optional(ReadClips(**bytes)) : std::nullopt;
+    if (clips && *clips) {
+        now.lengths.emplace();
+        for (const auto& clip : (**clips)->clips) now.lengths->emplace(clip.name, clip.duration); // the first of a name, as FindClip
+    }
+    return known_.insert_or_assign(file, std::move(now)).first->second.lengths;
 }
 
 std::optional<Model::AnimationClip> ClipOn(const Model::ModelData& source, const Model::AnimationClip& clip, const Model::ModelData& target,
