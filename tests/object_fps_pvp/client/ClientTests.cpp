@@ -21786,10 +21786,14 @@ TEST_CASE("client: show: one that cannot be played is told of once, and the sky'
 
 TEST_CASE("client: show: the shipped sky's plays, and goes on after the limit for as long as the sky says") {
     const LogNotes notes("the show ");
-    const auto setup = SkyGame(RoundUnder("kiriyu_black_hole", 8.0));
+    const auto setup = SkyGame(RoundUnder("kiriyu_black_hole", 100.0));
     setup->Shown();
+    const std::uint64_t before = SentOf(*setup).submitted;
+    TimeUpIn({&setup->Sim()}, StepsOf(8.0));
     REQUIRE_MESSAGE(FramesUntil(*setup, [&] { return ShowPlaying(*setup) != nullptr; }, 100), "[show-shipped] " << notes.Last());
+    setup->Frames(3);
     CHECK_MESSAGE(notes.Lines().empty(), "[show-shipped] " << notes.Last());
+    CHECK_MESSAGE(SentOf(*setup).submitted == before + 1, "[show-shipped] its sound");
 }
 
 TEST_CASE("client: round sky: on to a leg under another sky, nothing of it is left") {

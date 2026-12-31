@@ -7,6 +7,7 @@
 | 檔 | 來源 | 授權 |
 |---|---|---|
 | `audio/gun_shoot.wav`、`audio/gun_reload.wav`、`audio/hit_flesh.wav`、`audio/player_footstep.wav` | 使用者自己的混音（2026-10-30，master `assets/object_fps_pvp/audio/`） | 使用者本人製作 |
+| `audio/black_hole_end.wav` | 使用者自己製作（交付檔名 `MindRift-Frenzy.wav`，內容未改，SHA-256 `5241d5f06e4b0d059c4e9bf2e3d6ea2e70d6eeac983547b35519bef5acc64c82`；2027-01-01 `v8-arch-gyo2-show-mechanism`） | 作者 yojinn-io，保留權利（不是 MIT） |
 | `audio/door_open.wav`、`audio/door_close.wav` | 程式合成（`games/object_fps_pvp/sounds-src/door_sounds.py`，固定 seed，每次產出相同的位元組；2026-11-28 門線 `v8-arch-gyo2-interact-door`） | 產品自己製作 |
 | `audio/weapon_holster.wav`、`audio/weapon_draw.wav`、`audio/dry_fire.wav`、`audio/player_death.wav`、`audio/item_pickup.wav` | 程式合成的佔位（`games/object_fps_pvp/sounds-src/placeholder_sounds.py`，固定 seed，每次產出相同的位元組；2026-12-04 音效補齊 `v8-arch-gyo2-sound-fill`）；使用者之後換正式檔 | 產品自己製作 |
 | `audio/monster_breath.wav`、`audio/monster_growl.wav`、`audio/monster_scream.wav`、`audio/monster_pant.wav`、`audio/monster_sniff.wav`、`audio/monster_step.wav` | 程式合成的佔位（`games/object_fps_pvp/sounds-src/placeholder_monster_sounds.py`，固定 seed，每次產出相同的位元組；2026-12-30 怪物的聲音 `v8-product-pvp-monster-voice`）；使用者之後換正式檔 | 產品自己製作 |
