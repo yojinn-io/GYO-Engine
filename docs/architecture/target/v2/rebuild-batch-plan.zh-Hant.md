@@ -457,6 +457,7 @@ Engine 機制
 | 分段調色（`engine/modules/render/shaders/Tonemapping.hlsli` 的 `SectionalColorGrading`）在陰影與中間調的過渡區混到高光的設定，應該混陰影的；Bevy 同樣寫法，測試參考 `tests/common/render/ColorGradingReference.hpp` 也照抄。遊戲目前沒有用到分段調色。修之前先寫會失敗的測試 | 授權卡 2026-12-31（`shader-licence-upstreams.md` 第 1 項） | 第一個產品使用分段調色時 |
 | 編輯器加「重算怪物的路」按鈕：工具自己產生烘的設定（擋路的東西不用手寫）、烘、登記；先前估的 260 行沒算產生設定，動工前重估 | `v8-arch-gyo2-nav-bake-by-architect`（使用者 2026-12-31：「先由你那邊重算，按鈕之後再做」） | 收件時由主會話烘到第三張地圖，或 `v8-product-pvp-props` 的 `-nav` 合併後（擋路的盒子已能自動產生） |
 | 戰場的環境音（風聲、樹林、遠處的聲響）：使用者要的，「聲音也在說故事」。作者在編輯器裡選整張圖的底聲，也能在某個位置放一個會循環的聲音；跟「効果音」的音量走，不跟 BGM（玩家關掉就更容易聽到腳步聲）；不能蓋掉腳步聲。先由工具設計卡設計，再給使用者核准 | `v8-product-pvp-bgm-where`（使用者 2026-12-31 21:42，BGM 卡） | BGM 的 PR 合併後 |
+| **Boss 大廳的測試綁著出貨的 Boss**：`tests/object_fps_pvp/world/MonsterAreaTests.cpp` 三例（`the shipped hall: …`，斷言 `[boss-hall-begins]`、`[boss-hall-weak]`、`[boss-hall-door]`）讀出貨的 `inn_keeper`，作者大改它的數值會紅。改用測試自己的 Boss，同時加兩個黃色提醒，不擋存檔：(1) 招式寫了 `exposes`，但打下去那一刻從哪個站位都打不到那個部位，用 `PlaceParts`、`StrikeStanding`、`GroundCovered` 算，約 180 行；(2) 眼睛高過牠所在範圍（`areas`）的頂，看不到玩家、不出招，約 40 行，原因是推測，先查證。必做的例子：出貨數值乘 0.6 的 Boss 要出現 (1)。在門口打不到人，兩個提醒都接不住 | 角色卡 `v8-arch-gyo2-tools-data-characters` 的 C-11 試跑（2026-12-31；主 checkout `build/evidence/v8-arch-gyo2-tools-data-characters/c11-*.log`）；主會話裁定這一輪不做 | 大雛御前的攻擊那個 PR（開卡時補批次代號） |
 
 ### 觀察中（發生了才做，`leftovers` 讀不到）
 
