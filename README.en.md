@@ -4,33 +4,33 @@
 
 [日本語](README.md) · **English** · [繁體中文](README.zh-Hant.md)
 
-**GYO is a C++20 game engine built around an ECS.** This repository holds the engine, two games made with it, and the design tools that make the games' content.
+**GYO is a C++20 game engine built around an entity component system (ECS).** This repository contains the engine, two games made with it, and the tools used to create their content.
 
 [![Cross-platform CI](https://github.com/yojinn-io/GYO-Engine/actions/workflows/cross-platform.yml/badge.svg?branch=master)](https://github.com/yojinn-io/GYO-Engine/actions/workflows/cross-platform.yml)
 ![Platform: Windows x64 | Linux x64](https://img.shields.io/badge/platform-Windows%20x64%20%7C%20Linux%20x64-blue)
 ![C++20](https://img.shields.io/badge/C%2B%2B-20-blue)
 [![Code: MIT](https://img.shields.io/badge/code-MIT-blue)](LICENSE)
 
-| ![Holding a gun in first person in a town with a black hole in the sky](docs/images/readme/object_fps_pvp.jpg) | ![GYO Editor with a map of the game open and a chest selected](docs/images/readme/editor.png) |
+| ![First-person view of a gun held in a town, with a black hole in the sky](docs/images/readme/object_fps_pvp.jpg) | ![GYO Editor with a game map open and a treasure chest selected](docs/images/readme/editor.png) |
 |---|---|
-| **Object_FPS_PVP**: a first-person extraction shooter made with GYO | **GYO Editor**: places things in a game's maps and changes their numbers |
+| **Object_FPS_PVP**: a first-person extraction shooter made with GYO | **GYO Editor**: for placing objects in a game's maps and editing their values |
 
 > [!NOTE]
-> **In development.** The API and the data formats still change, and compatibility is not promised. There is no separate SDK: a game lives in this repository and is built with it.
+> **In development.** The API and data formats are still changing, and backward compatibility is not guaranteed. There is no standalone SDK: games live in this repository and are built together with the engine.
 
 ## Try it
 
 ### Download and play
 
-On the [Releases](https://github.com/yojinn-io/GYO-Engine/releases) page, open one whose name starts with `object_connect-snapshot-` or `object_fps_pvp-snapshot-`, extract `gyo-<game>-windows-x64.tar.gz` or `gyo-<game>-linux-x64.tar.gz`, and run `gyo_<game>` in its `bin/` folder.
+On the [Releases](https://github.com/yojinn-io/GYO-Engine/releases) page, open a release whose name starts with `object_connect-snapshot-` or `object_fps_pvp-snapshot-`. Download and extract `gyo-<game>-windows-x64.tar.gz` (on Linux, `gyo-<game>-linux-x64.tar.gz`), then run `gyo_<game>` in its `bin/` folder.
 
-- Snapshots are test builds, made automatically each time master passes CI. They are not code-signed.
+- Snapshots are test builds, made automatically each time the `master` branch passes CI. They are not code-signed.
 - `object_fps_pvp-v1.2.0`, marked "Latest", is an old version from before the engine was rewritten.
-- `object_fps_pvp` can be played alone right away. Multiplayer needs a server that you run separately.
+- `object_fps_pvp` can be played solo right away. Multiplayer requires a separately run server.
 
 ### Build from source
 
-You need Git, CMake 3.30 or later, Ninja, Python 3 and a C++20 compiler (CI uses MSVC and GCC 14). On Windows, open the x64 MSVC developer environment first. The packages Linux needs are listed [here](docs/architecture.md#linux-packages).
+You need Git, CMake 3.30 or later, Ninja, Python 3 and a C++20 compiler (CI uses MSVC and GCC 14). On Windows, run the commands from an x64 MSVC developer prompt. The packages Linux needs are listed [here](docs/architecture.md#linux-packages).
 
 ```sh
 git clone https://github.com/yojinn-io/GYO-Engine.git
@@ -40,40 +40,43 @@ cmake --build --preset dev --target gyo_object_connect
 ./build/target/object_connect/bin/gyo_object_connect
 ```
 
-The first build takes longer, because it downloads third-party sources and builds the shader compiler.
+The first build takes a while because it downloads third-party source code and builds the shader compiler.
 
-## What the engine has
+## Features
 
-- **ECS (the Kernel)**: all game state lives in Worlds. A System is a plain function whose parameter types say what it reads and writes; from them the Kernel works out conflicts and order between Systems.
-- **Modules and Plugins to choose from**: a product carries only the features it selects. Third-party software such as SDL3 and Dear ImGui stays inside Plugins, and is neither downloaded nor built unless selected.
+- **ECS (the Kernel)**: all game state lives in Worlds. A System is a plain function whose parameter types say what it reads and writes; the Kernel uses them to detect access conflicts between Systems and determine their order.
+- **Optional Modules and Plugins**: a game or tool includes only the features it selects. Third-party software such as SDL3 and Dear ImGui is confined to Plugins, and is neither downloaded nor built unless selected.
 - **Rendering**: 2D and 3D on SDL_GPU, with PBR materials, shadows, SSAO, bloom, depth of field, motion blur, TAA/FXAA and particles.
-- **Multiplayer**: UDP, server authority and rollback.
+- **Multiplayer**: UDP, server-authoritative simulation and rollback.
 - **Also**: skeletal animation, timelines, UI, text layout, audio mixing, voxel maps, pathfinding and 3D collision queries.
 
-**Not there today**: rigid-body physics, a scripting language, and support for mobile, consoles or the web.
+**Not currently available**: rigid-body physics, a scripting language, or support for mobile, consoles or the web.
 
 ## Games made with GYO
 
-| ![Object_Connect: organs joined by blood vessels](docs/images/readme/object_connect.png) | ![Holding another gun and facing another player](docs/images/readme/object_fps_pvp-2.jpg) |
+| ![Object_Connect gameplay: organs connected by blood vessels](docs/images/readme/object_connect.png) | ![First-person view of a gun, facing another player](docs/images/readme/object_fps_pvp-2.jpg) |
 |---|---|
-| **Object_Connect**: a 2D puzzle about joining organs with blood vessels | **Object_FPS_PVP**: a first-person extraction shooter, alone or with others |
+| **Object_Connect**: a 2D puzzle game about connecting organs with blood vessels | **Object_FPS_PVP**: a first-person extraction shooter for solo or multiplayer play |
 
 The two games are independent. Delete either one, and the engine and the other game still build.
 
-## Design tools
+## Content tools
 
 | Tool | What it does |
 |---|---|
-| GYO Editor (`editor`) | Places things in a game's maps, links them together and changes the game's data. Still being made, so it is not in the downloads; build it from source |
+| GYO Editor (`editor`) | Places objects in a game's maps, links them together and edits the game's data. Still in development, so it is not included in the downloads; build it from source |
 | `voxel_map_editor` | Edits voxel maps |
-| `ui_editor`, `item_editor`, `audio_editor` | Edit a game's screens, its item data and WAV files |
-| `model_viewer`, `asset_builder` | Show models and their animation events; import assets and build game data |
+| `ui_editor` | Edits a game's UI screens |
+| `item_editor` | Edits item data |
+| `audio_editor` | Edits WAV files |
+| `model_viewer` | Shows models and edits their animation events |
+| `asset_builder` | Imports assets and builds game data |
 
-Tools only write data, so a game runs without any of them. How to build them is in [Registering and building design tools](docs/tool_projects.md).
+The tools only produce data, so games run without them. How to build them is in [Registering and building design tools](docs/tool_projects.md).
 
 ## Make your own game
 
-A System is one function (from [examples/ecs_basics](examples/ecs_basics/main.cpp)):
+A System is one function (excerpt from [examples/ecs_basics](examples/ecs_basics/main.cpp); `K` is `GYO::Kernel`):
 
 ```cpp
 struct Position {
@@ -90,7 +93,7 @@ K::SystemResult MoveBalls(K::Query<K::Write<Position>, K::Read<Velocity>, K::Wit
 }
 ```
 
-Start with the [developer handbook](docs/handbook/README.ja.md) (Japanese). The files a new game needs are in [Creating and copying games](docs/creating_games.md).
+Start with the [developer handbook](docs/handbook/README.ja.md) (Japanese). [Creating and copying games](docs/creating_games.md) describes the files a new game needs.
 
 ## Documentation
 
@@ -104,16 +107,16 @@ Start with the [developer handbook](docs/handbook/README.ja.md) (Japanese). The 
 
 ## Platforms
 
-Every change must pass CI on Windows x64 and Linux x64 before it is merged. macOS (Apple Silicon) is checked separately after the merge; a failure there blocks nothing, and there are no macOS downloads. CI has no physical GPU.
+Every code change must pass CI on Windows x64 and Linux x64 before it is merged. macOS (Apple Silicon) is checked separately after merging; failures there do not block anything, and no macOS downloads are provided. CI runs without a physical GPU.
 
-## Taking part
+## Feedback
 
-Bug reports and questions are welcome in [Issues](https://github.com/yojinn-io/GYO-Engine/issues). Pull requests are not accepted for now, because the architecture is still changing a lot.
+Bug reports and questions are welcome in [Issues](https://github.com/yojinn-io/GYO-Engine/issues). Pull requests are not accepted for now, because the architecture is still undergoing major changes.
 
 ## License
 
 - **Source code**: [MIT License](LICENSE).
-- **Assets** (models, images, audio, maps and other game data): not covered by the MIT License. Assets made for this project are all rights reserved: you may use them to build and run the games in this repository, and any other use needs permission. Assets from elsewhere stay under their own licenses. Details are in [assets/README.md](assets/README.md).
-- **Third-party code, and files marked with another license**: under their own terms.
+- **Assets** (models, images, audio, maps and other game data): not covered by the MIT License. Assets made for this project are Copyright (c) 2026 yojinn-io, all rights reserved, except that you may use them to build and run the games in this repository; any other use requires permission. Third-party assets remain under their own licenses. See [assets/README.md](assets/README.md) for details.
+- **Third-party code and files marked with a different license**: covered by their own licenses.
 
-Parts of the shaders and the C++ code are ported from open-source projects, mainly [Bevy](https://github.com/bevyengine/bevy), and also Godot, avian, Intel XeGTAO, Google Filament and others. The full license texts are in each Module's `licenses/` folder, and in `THIRD_PARTY_NOTICES.txt` in the downloads.
+Parts of the shaders and the C++ code are ported from open-source projects, mainly [Bevy](https://github.com/bevyengine/bevy), but also Godot, avian, Intel XeGTAO, Google Filament and others. The full license texts are in `licenses/` folders next to the code, and in `THIRD_PARTY_NOTICES.txt` in the downloads.

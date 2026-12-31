@@ -83,8 +83,8 @@ Tools have more to declare (variants, required games): [tool registration](tool_
 
 ### Linux packages
 
-SDL is built from source and needs the development files of the systems it talks to. CI installs these on Ubuntu 24.04
-(`.github/actions/native-setup/action.yml`) and compiles with GCC 14; other distributions and compilers are not checked:
+SDL is built from source and needs the development packages of the system libraries it uses. CI installs these on Ubuntu 24.04
+(`.github/actions/native-setup/action.yml`) and compiles with GCC 14; other distributions and compilers are not tested:
 
 ```sh
 sudo apt-get install -y git python3 gcc-14 g++-14 ninja-build pkg-config \
@@ -95,7 +95,7 @@ sudo apt-get install -y git python3 gcc-14 g++-14 ninja-build pkg-config \
 export CC=gcc-14 CXX=g++-14
 ```
 
-CMake must be 3.30 or later, which is newer than the package of Ubuntu 24.04. Running a game also needs a Vulkan driver.
+CMake must be 3.30 or later, which is newer than the version packaged with Ubuntu 24.04. Running a game also needs a Vulkan driver.
 
 ## Content assembly
 
