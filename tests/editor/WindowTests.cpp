@@ -463,13 +463,13 @@ fs::path GivenOf(const fs::path& root) {
 }
 
 // The game's program answers every question with these problems.
-void BuildGame(const fs::path& root, const std::string& problems = "[]") {
+void BuildGame(const fs::path& root, const std::string& problems = "[]", const std::string& warnings = "[]") {
     WriteFile(root / "build/target/_build/core/content/object_fps_pvp/bake.json",
               std::string(R"({"version": 1, "programs": {"inspect": ")") + GYO_EDITOR_INSPECT_PROBE + R"(", "main": ")" + GYO_EDITOR_INSPECT_PROBE +
                   R"("}, "command": [")" + GYO_EDITOR_INSPECT_PROBE + R"(", "update", ")" + Utf8(GivenOf(root)) + "\"]}");
     WriteFile(GivenOf(root) / "given_play_answer.json", ReadFile(kContract / "play_answer.json"));
     WriteFile(GivenOf(root) / "given_answer.json",
-              R"({"schema": "gyo.check_answer", "version": 1, "checked": ["scenes/town.json"], "problems": )" + problems + "}");
+              R"({"schema": "gyo.check_answer", "version": 1, "checked": ["scenes/town.json"], "problems": )" + problems + R"(, "warnings": )" + warnings + "}");
     WriteFile(GivenOf(root) / "given_description.json", ReadFile(DescriptionPath(ProjectFolder(root))));
 }
 
@@ -3489,6 +3489,41 @@ TEST_CASE("what the author should only know is not red") {
     }
 }
 
+TEST_CASE("what the game only warns of is yellow, leads to its thing, holds no save back, and is not said of what was changed since") {
+    const auto root = MakeTown("window-warned");
+    BuildGame(root, "[]", R"([{"path": "scenes/town.json", "object": 803, "member": "table", "message": {"ja": "ここへは歩いて行けません", "en": "It cannot walk there"}, "detail": "why"},
+        {"path": "scenes/other.json", "object": 5, "detail": "elsewhere"}])");
+    User user(root, ProjectFolder(root));
+    user.Settle();
+    user.Until([&] { return !user.Map().Wrong().empty(); });
+    user.Activate({"bar", "###problems"});
+    user.Settle();
+    CHECK(user.Map().Wrong().size() == 2);
+    CHECK(Says("宝箱 803  ドロップ表  ここへは歩いて行けません"));
+    CHECK(Says("読み込めますが"));
+    CHECK(Has(editor::gui::color::kWarning));
+    CHECK_FALSE(Has(editor::gui::color::kError));
+    user.Activate({"problems", "###0"});
+    user.Settle();
+    CHECK(user.Map().Chosen() == Ids{803});
+    CHECK(HowOften("ここへは歩いて行けません") == 2); // at the field as well
+
+    // Another map's things are as they were.
+    WriteFile(WaitOf(root), "");
+    user.Enter({"properties", "803", "slots", "##value"}, "7");
+    user.Tap(KeyCode::Enter);
+    user.Settle();
+    CHECK(user.Map().Wrong().size() == 1);
+    CHECK_FALSE(Says("ここへは歩いて行けません"));
+    user.Command(KeyCode::S);
+    fs::remove(WaitOf(root));
+    user.Until([&] { return !user.Map().Saving(); });
+    user.Settle();
+    CHECK(Says("保存済み"));
+    CHECK(ReadFile(ContentFolder(root) / kPath).find("\"slots\": 7") != std::string::npos);
+    CHECK(user.Map().Wrong().size() == 2);
+}
+
 TEST_CASE("a save with nothing to write leaves what the game said; one asked for while another goes on comes after it") {
     const auto root = MakeTown("window-save-again");
     BuildGame(root, R"([{"path": "scenes/town.json", "object": 803, "member": "table", "detail": "why"}])");
@@ -4617,6 +4652,125 @@ TEST_CASE("one goes back to what was looked at and on again; a new way leaves th
     CHECK_FALSE(data.CanGoOn());
 }
 
+namespace {
+
+// The weapons are read, and have no page.
+void PutWeaponsAway(const fs::path& root) {
+    const fs::path description = DescriptionPath(ProjectFolder(root));
+    std::string text = ReadFile(description);
+    const std::string name = R"("name": "weapons",)";
+    REQUIRE(text.find(name) != std::string::npos);
+    WriteFile(description, text.insert(text.find(name) + name.size(), R"( "page": false,)"));
+}
+
+// Chests with a gun, one that says whether it rests and one that does not: only one with a magazine may.
+fs::path MakeTownWithGuns(const std::string& name) {
+    const auto root = MakeTownWithData(name);
+    PutWeaponsAway(root);
+    const fs::path description = DescriptionPath(ProjectFolder(root));
+    std::string text = ReadFile(description);
+    const std::string fields = "\"fields\": [";
+    text.insert(text.find(fields, text.find(R"("kind": "chests")")) + fields.size(), R"(
+        {"name": "gun", "type": "reference", "label": {"ja": "銃", "en": "Gun"}, "list": "weapons", "written": "file", "optional": true},
+        {"name": "rests", "type": "boolean", "label": {"ja": "音を聞きつける", "en": "Investigates sounds"}, "optional": true, "unwritten": true, "when": "gun.rules.magazine", "initial": true},
+        {"name": "marked", "type": "boolean", "label": {"ja": "印あり", "en": "Marked"}, "optional": true},)");
+    WriteFile(description, text);
+    std::string scene = ReadFile(ContentFolder(root) / kPath);
+    const auto give = [&](const std::string& table, const std::string& more) {
+        const std::string written = "\"table\": \"" + table + "\"";
+        REQUIRE(scene.find(written) != std::string::npos);
+        scene.insert(scene.find(written) + written.size(), R"(, "gun": "nailer/weapon.json")" + more);
+    };
+    give("crate", "");
+    give("kit", R"(, "rests": true)");
+    WriteFile(ContentFolder(root) / kPath, scene);
+    return root;
+}
+
+} // namespace
+
+TEST_CASE("a yes or no that says what it is unwritten is a box all the same, written with a click and taken out again") {
+    const auto root = MakeTownWithGuns("window-unwritten");
+    User user(root, ProjectFolder(root));
+    user.Settle();
+    const auto choose = [&](const Ids& ids) {
+        user.Map().Choose(ids);
+        user.Settle();
+    };
+    const auto press = [&](const std::string& field, const std::string& what) {
+        user.Activate({"properties", "801", field, what});
+        user.Settle();
+    };
+    const auto holds = [&](const std::uint64_t id, const std::string& text) { return Data(user, id).find(text) != std::string::npos; };
+    const auto rests = [] { return SaidFrom("音を聞きつける", "印あり"); };
+    const std::string one = Data(user, 801);
+    const std::string other = Data(user, 803);
+    choose({801});
+    CHECK(rests().find("はい") != std::string_view::npos);
+    CHECK(rests().find("標準") != std::string_view::npos);
+    press("rests", "###value"); // as it is a yes, the first click is a no
+    CHECK(holds(801, "\"rests\":false"));
+    CHECK(rests().find("いいえ") != std::string_view::npos);
+    CHECK(rests().find("標準") == std::string_view::npos);
+    press("rests", "###field.take_out");
+    CHECK(Data(user, 801) == one);
+    CHECK(rests().find("標準") != std::string_view::npos);
+
+    // One that does not say it starts as any other.
+    press("marked", "###value");
+    CHECK(Data(user, 801) == one);
+    press("marked", "###field.fill");
+    CHECK(holds(801, "\"marked\":false"));
+    press("marked", "###field.take_out");
+    CHECK(Data(user, 801) == one);
+
+    // One that has it written the same is no other.
+    choose({801, 803});
+    CHECK(rests().find("複数の値") == std::string_view::npos);
+    CHECK(rests().find("標準") == std::string_view::npos);
+    press("rests", "###value");
+    for (const std::uint64_t id : {801, 803}) CHECK(holds(id, "\"rests\":false"));
+    user.Command(KeyCode::Z);
+    CHECK(Data(user, 801) == one);
+    CHECK(Data(user, 803) == other);
+
+    // Both the longest it is: not written, with the file's to go back to.
+    choose({803});
+    user.Activate({"properties", "803", "rests", "###field.take_out"});
+    for (const Language language : {Language::Japanese, Language::English}) {
+        user.Window().Speak(language);
+        user.Settle();
+        CHECK(Says(language == Language::Japanese ? "標準" : "Default"));
+        CHECK(PartOf({"properties"}).ScrollMax.x == 0);
+        CHECK(IsTextApart(PartOf({"properties"})));
+    }
+}
+
+TEST_CASE("what depends on a record without a page comes and goes with the record that is named, in one step") {
+    const auto root = MakeTownWithGuns("window-when-no-page");
+    User user(root, ProjectFolder(root));
+    user.Settle();
+    const auto pick = [&](const std::string& gun) {
+        user.Activate({"properties", "803", "gun", "##value"});
+        user.Activate({"##Combo_00", "###" + gun});
+        user.Settle();
+    };
+    user.Map().Choose({803});
+    user.Settle();
+    const std::string before = Data(user, 803);
+    CHECK(Says("音を聞きつける"));
+    pick("hands/weapon.json");
+    CHECK_FALSE(Says("音を聞きつける"));
+    CHECK(Data(user, 803).find("rests") == std::string::npos);
+    user.Command(KeyCode::Z);
+    user.Settle();
+    CHECK(Data(user, 803) == before);
+    CHECK(Says("音を聞きつける"));
+    pick("hands/weapon.json");
+    pick("nailer/weapon.json");
+    CHECK(Says("音を聞きつける"));
+}
+
 TEST_CASE("a copy is looked at at once and can be named on the map; it is taken back where it is, and brought again from its kind") {
     const auto root = MakeTownWithData("window-data-copy");
     BuildGameWithData(root);
@@ -5120,6 +5274,30 @@ struct OnRecord final {
 };
 
 } // namespace
+
+TEST_CASE("a kind of data without a page is not listed, not opened, and nothing leads to it") {
+    for (const bool hasPage : {true, false}) {
+        CAPTURE(hasPage);
+        const auto root = MakeTownWithData(hasPage ? "window-data-page" : "window-data-no-page");
+        if (!hasPage) PutWeaponsAway(root);
+        OnRecord on(root, "items/nailer/item.json");
+        data::gui::DataWindow& data = DataOf(on.user);
+        on.Press({"weapon", "###field.go"});
+        CHECK(data.Place() == (hasPage ? "weapons/nailer/weapon.json" : "items/nailer/item.json"));
+        CHECK(data.GoTo("weapons/hands/weapon.json") == hasPage);
+        CHECK(data.GoTo("weapons/weapons.json") == hasPage);
+        CHECK(data.Has("weapons/hands/weapon.json")); // what is wrong there is the data's
+        on.Go("loot/crate.json");
+        on.Press({"pools", "0", "entries", "0", "###field.go"});
+        CHECK(data.Place().starts_with("items/"));
+    }
+    // It opens at the first there is to see.
+    const auto root = MakeTownWithData("window-data-first");
+    PutWeaponsAway(root);
+    User user(root, ProjectFolder(root));
+    user.Settle();
+    CHECK(DataOf(user).Place() == "items/items.json");
+}
 
 TEST_CASE("a record's rows change it: a range, a row more and one less, another case, and what goes with a reference") {
     const auto root = MakeTownWithData("window-record-rows");

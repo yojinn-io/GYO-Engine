@@ -334,6 +334,25 @@ TEST_CASE("an answer whose problem names its file wrongly is not taken for one w
         "problems": [{"object": 802, "detail": "width is not positive"}]})").has_value());
 }
 
+TEST_CASE("what the game only warns of is no problem of the file, and is said in its words or the editor's") {
+    const CheckAnswer answer = Need(ParseCheckAnswer(ReadFile(kContract / "check_answer_warnings.json")));
+    CHECK(answer.problems.empty());
+    REQUIRE(answer.warnings.size() == 1);
+    CHECK(answer.warnings[0].severity == Severity::Warning);
+    CHECK(answer.warnings[0].object == 703);
+    CHECK(answer.warnings[0].member == "route.points[1].at");
+    CHECK(answer.warnings[0].Message(Words::Foundation(), Language::English) == "It cannot walk from point 1 to 2");
+    CHECK(Need(ParseCheckAnswer(ReadFile(kContract / "check_answer_clean.json"))).warnings.empty());
+
+    const auto warned = [](const std::string& warnings) {
+        return ParseCheckAnswer(R"({"schema": "gyo.check_answer", "version": 1, "checked": [], "problems": [], "warnings": )" + warnings + "}");
+    };
+    const CheckAnswer silent = Need(warned(R"([{"path": "scenes/town.json", "object": 5, "detail": "x"}])"));
+    CHECK(silent.warnings.at(0).Message(Words::Foundation(), Language::English) == "The game reads this, but it may not do what you meant");
+    CHECK_FALSE(warned("5").has_value());
+    CHECK_FALSE(warned(R"([{"path": "../town.json", "detail": "x"}])").has_value());
+}
+
 TEST_CASE("what the game did not read to its end, or had no reason to read, is in its answer") {
     const auto answered = [](const std::string& more) {
         return ParseCheckAnswer(R"({"schema": "gyo.check_answer", "version": 1, "checked": [], "problems": [])" + more + "}");

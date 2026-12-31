@@ -300,7 +300,7 @@ void LevelWindow::WarnsOfNow() {
     const auto& now = Document().Objects().objects;
     if (warnedOf_ == now) return; // until there is another answer it is still said
     warnedOf_ = now;
-    warnings_.clear();
+    std::erase_if(warnings_, [&](const Problem& one) { return one.path == *Document().Map().scene; });
 }
 
 std::optional<Candidate> LevelWindow::Asked() {
