@@ -92,10 +92,9 @@ T Taken(std::optional<T> read, const std::string& error) {
 
 // Whether the file names a model: every one of the members of a model, or none.
 bool NamesModel(const sim::CharacterFile& file) {
-    const std::array<std::pair<const char*, bool>, 4> members{{{"model_asset_id", file.model.has_value()},
+    const std::array<std::pair<const char*, bool>, 3> members{{{"model_asset_id", file.model.has_value()},
                                                                {"animation_profile_asset_id", file.animationProfile.has_value()},
-                                                               {"bone_masks_asset_id", file.boneMasks.has_value()},
-                                                               {"animation_binding", file.animationBinding.has_value()}}};
+                                                               {"bone_masks_asset_id", file.boneMasks.has_value()}}};
     const auto written = [](const auto& member) { return member.second; };
     if (std::none_of(members.begin(), members.end(), written)) return false;
     const auto missing = std::find_if_not(members.begin(), members.end(), written);
@@ -271,7 +270,7 @@ std::optional<HitShapes> ParseHitShapes(const std::string_view text, const sim::
         const auto document = data::ParseDocument(text);
         const auto json = data::AsObject(document.Root(), "the hit shapes");
         data::OnlyMembers(json, {"version", "character_asset_id", "shapes", "label_part"}, "the file");
-        if (data::Integer(data::Member(json, "version"), "version") != 2) throw std::runtime_error("unsupported version");
+        if (data::Integer(data::Member(json, "version"), "version") != 3) throw std::runtime_error("unsupported version");
         const auto list = data::Member(json, "shapes").AsArray();
         if (!list) throw std::runtime_error("shapes is not an array");
         HitShapes hits;

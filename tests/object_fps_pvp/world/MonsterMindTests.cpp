@@ -27,7 +27,7 @@ namespace {
 using namespace object_fps_pvp::test;
 namespace sim = object_fps_pvp::sim;
 
-const std::string kHits = R"({"version": 2, "shapes": [{"part": "body", "kind": "box", "offset": [0, 0.75, 0], "half": [0.4, 0.75, 0.4]}]})";
+const std::string kHits = HitboxHead() + R"("shapes": [{"part": "body", "kind": "box", "offset": [0, 0.75, 0], "half": [0.4, 0.75, 0.4]}]})";
 std::string KindText(const std::string& speed) {
     return CharacterHead() + R"("body": {"height": 1.5, "radius": 0.5, "eye_height": 1.1},
         "movement": {"mode": "walk", "movement_speed": )" + speed + R"(, "step_height": 0.5, "turn_degrees_per_second": 240},

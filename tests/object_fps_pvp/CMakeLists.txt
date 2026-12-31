@@ -202,7 +202,8 @@ gyo_product_units(gyo_object_fps_pvp_client_tests MODULES physics_3d render_worl
 add_dependencies(gyo_object_fps_pvp_client_tests gyo_object_fps_pvp_tested_content)
 target_compile_definitions(gyo_object_fps_pvp_client_tests PRIVATE
     PVP_CONTENT_ROOT="${object_fps_pvp_tested}"
-    PVP_SHIPPED_ROOT="${object_fps_pvp_shipped}")
+    PVP_SHIPPED_ROOT="${object_fps_pvp_shipped}"
+    PVP_TEST_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/data")
 if(MSVC)
     target_compile_options(gyo_object_fps_pvp_client_tests PRIVATE /W4 /permissive- /utf-8 /bigobj)
     # The tests call the C library's getenv, which MSVC deprecates (C4996) for its own *_s functions.

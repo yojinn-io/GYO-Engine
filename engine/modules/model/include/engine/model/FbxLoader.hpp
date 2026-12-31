@@ -11,7 +11,7 @@
 #include "engine/asset/LoadContext.hpp"
 #include "engine/model/ModelData.hpp"
 
-// The model loader: type "model", format "fbx" (version 2: the tangents), the Data Contract
+// The model loader: type "model", format "fbx" (version 3: the file's front is +Z), the Data Contract
 // in docs/architecture/target/v2/model.zh-Hant.md section 3. Binary and ASCII
 // FBX come out as one ModelData in model space (metres, +Y up, +Z forward,
 // left-handed); animations are baked to keys. Each material's base colour

@@ -31,7 +31,7 @@ constexpr std::uint32_t kSlots = 5;
 const std::string kBeast = CharacterHead() + R"("body": {"height": 1.5, "radius": 0.5, "eye_height": 1.1},
     "health": {"maximum_hp": 25, "parts": [{"name": "body", "permille": 1000, "color": [0.2, 0.2, 0.3]}]},
     "remains_seconds": 0.5, "corpse_slots": 5, "corpse_name": {"line": "character.beast.corpse_name", "text": "獣の死体"}})";
-const std::string kBeastHits = R"({"version": 2, "shapes": [{"part": "body", "kind": "box", "offset": [0, 0.75, 0], "half": [0.5, 0.75, 0.5]}]})";
+const std::string kBeastHits = HitboxHead() + R"("shapes": [{"part": "body", "kind": "box", "offset": [0, 0.75, 0], "half": [0.5, 0.75, 0.5]}]})";
 // Always nails, a pack and a gun with 7 rounds, in this order.
 const std::string kKnown = R"({"version": 1, "id": "known", "pools": [
     {"rolls": [1, 1], "entries": [{"weight": 1, "item": "nail_ammo", "count": [25, 25]}]},

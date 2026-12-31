@@ -45,7 +45,7 @@ std::string PounderText(const std::string& attack) {
             {"name": "right", "permille": 500, "color": [1, 1, 1]}, {"name": "eye", "permille": 2000, "critical": true, "color": [1, 0, 0]}]},
         "remains_seconds": 3})";
 }
-const std::string kPounderHits = R"({"version": 2, "shapes": [
+const std::string kPounderHits = HitboxHead() + R"("shapes": [
     {"part": "trunk", "kind": "box", "offset": [0, 1.5, 0], "half": [1, 1.5, 1]}, {"part": "left", "kind": "box", "offset": [1.5, 1, 0], "half": [0.3, 0.3, 0.3]},
     {"part": "right", "kind": "box", "offset": [-1.5, 1, 0], "half": [0.3, 0.3, 0.3]}, {"part": "eye", "kind": "box", "offset": [0, 2, 1], "half": [0.3, 0.3, 0.2]}]})";
 
@@ -59,7 +59,7 @@ const std::string kCrawler = CharacterHead() + R"("body": {"height": 1, "radius"
          "exposes": {"part": "tail", "seconds": 1}}],
     "health": {"maximum_hp": 30, "parts": [{"name": "shell", "permille": 100, "color": [1, 1, 1]}, {"name": "tail", "permille": 1000, "color": [1, 1, 1]}]},
     "remains_seconds": 1})";
-const std::string kCrawlerHits = R"({"version": 2, "shapes": [{"part": "shell", "kind": "box", "offset": [0, 0.5, 0], "half": [0.5, 0.5, 0.5]},
+const std::string kCrawlerHits = HitboxHead() + R"("shapes": [{"part": "shell", "kind": "box", "offset": [0, 0.5, 0], "half": [0.5, 0.5, 0.5]},
     {"part": "tail", "kind": "box", "offset": [0, 1.2, 0], "half": [0.2, 0.2, 0.2]}]})";
 const std::string kCrawl = R"({"version": 3, "id": "crawler", "think_seconds": 0.1, "sight": {"zones": [{"degrees": 360, "from_metres": 0, "to_metres": 12}]}, "hearing": 0, "states": [
     {"name": "hunt", "choices": [
