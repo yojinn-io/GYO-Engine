@@ -39,6 +39,8 @@ MonsterSample Blend(const MonsterSample& a, const MonsterSample& b, const double
     out.body.gait = PW::BlendGaits(a.body.gait, b.body.gait, static_cast<float>(fraction));
     const double time = static_cast<double>(a.tick) + fraction * static_cast<double>(b.tick - a.tick);
     out.health.hurtTick = PW::HurtAt(a.health.hurtTick, b.health.hurtTick, time);
+    // An attack begun by then too: a picture that did not come leaves steps between the two.
+    if (static_cast<double>(b.act.since) <= time) out.act = b.act;
     return out;
 }
 

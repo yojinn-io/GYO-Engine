@@ -4,8 +4,8 @@
 // while playing opens a command line over the game (Console.hpp has its names and their running); the same key or Esc
 // closes it. What is turned on stays on in the game:
 //
-//   show_hitboxes   every other living player's hit shapes in the pose this Client draws it in, and the scene's targets'
-//                   boxes. The Match judges a shot on its own poses at the time the shooter saw, so a hit near an edge
+//   show_hitboxes   every other living player's and every living monster's hit shapes in the pose this Client draws it in,
+//                   and the scene's targets' boxes. The Match judges a shot on its own poses at the time the shooter saw, so a hit near an edge
 //                   may be judged otherwise than the outline says
 //   show_usables    the collider of every thing the interaction key can use, as the view's ray meets it
 //                   (world::FindInteraction), and the one it would use now in another color

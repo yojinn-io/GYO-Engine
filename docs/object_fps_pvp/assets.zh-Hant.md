@@ -435,7 +435,9 @@ JSON 不能寫註解（嚴格 RFC 8259），所以換算寫在這裡，不寫在
 
 `hitbox.json` 可以多一段 `model_shapes`：有模型時子彈打的形狀，掛在骨頭上的球或膠囊（不收盒子），每個部位都要有；沒寫骨頭的掛在怪物身上，不跟著動作。沒寫就用 `shapes`。
 
-有 `model` 的角色不能有 `solid_part`，招式不能有 `moves` 或 `exposes`。現在還不能放進 `spawns/`：命中和畫面還沒接上。
+有 `model` 的角色不能有 `solid_part`，招式不能有 `moves` 或 `exposes`。
+
+`ui/block_bodies.json` 的顏色對它也有用：被打中整隻亮一下；沒有動作的招式在預告時變色；沒有 `fall` 的死後往後躺平、變暗。有動作的就看動作，不變色。血條在 `body.height` 和站著的動作第一格最高點之中較高的上方。主控台的 `show_hitboxes 1` 會畫出子彈打的形狀。
 
 ## 4. 命名
 

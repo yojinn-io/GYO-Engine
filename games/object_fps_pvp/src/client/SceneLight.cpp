@@ -8,12 +8,14 @@
 
 #include "engine/asset/AssetId.hpp"
 #include "engine/base/Log.hpp"
+#include "engine/math/scalar/ColorSpace.hpp"
 #include "engine/render/Lights.hpp"
 #include "engine/render/StandardMaterial.hpp"
 #include "engine/world_asset/AssetRequests.hpp"
 #include "engine/world_asset/AssetView.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <cstdlib>
@@ -219,8 +221,8 @@ K::SystemResult LightCameras(K::Res<WA::AssetView> view, K::Res<SceneLight> ligh
     return {};
 }
 
-R::MeshMaterial3d LitMaterial(const SceneLight& light, const R::Mesh3d& mesh, const present::Surface& surface) {
-    if (light.looks.empty()) return {};
+// The mesh's own picture and how it is drawn.
+R::StandardMaterial PicturedAs(const R::Mesh3d& mesh) {
     R::StandardMaterial material;
     material.baseColorTexture = mesh.image;
     material.blend = mesh.blend;
@@ -228,9 +230,29 @@ R::MeshMaterial3d LitMaterial(const SceneLight& light, const R::Mesh3d& mesh, co
     material.depthWrite = mesh.depthWrite;
     material.cull = mesh.cull;
     material.filter = mesh.filter;
+    return material;
+}
+
+R::MeshMaterial3d Made(const R::StandardMaterial& material) {
+    return R::MeshMaterial3d{.material = std::make_shared<const R::Material3d>(R::StandardMaterialOf(material))};
+}
+
+R::StandardMaterial LitAs(const R::Mesh3d& mesh, const present::Surface& surface) {
+    R::StandardMaterial material = PicturedAs(mesh);
     material.perceptualRoughness = surface.roughness;
     material.metallic = surface.metallic;
-    return R::MeshMaterial3d{.material = std::make_shared<const R::Material3d>(R::StandardMaterialOf(material))};
+    return material;
+}
+
+R::MeshMaterial3d LitMaterial(const SceneLight& light, const R::Mesh3d& mesh, const present::Surface& surface) {
+    return light.looks.empty() ? R::MeshMaterial3d{} : Made(LitAs(mesh, surface));
+}
+
+present::Surface SurfaceOfMesh(const SceneLight& light, const R::Mesh3d& mesh, const MD::ModelData& model) {
+    const auto* handle = std::get_if<A::Handle<MD::ModelData>>(&mesh.model);
+    const std::uint32_t material = mesh.mesh < model.meshes.size() ? model.meshes[mesh.mesh].material : MD::kNoMaterial;
+    if (handle == nullptr || material >= model.materials.size()) return light.surfaces.other;
+    return present::SurfaceOf(light.surfaces, handle->Id().Text(), model.materials[material].name);
 }
 
 } // namespace
@@ -264,10 +286,26 @@ bool PrepareSceneLight(K::World& world, const sim::ArenaContent& arena, const pr
 R::MeshMaterial3d MaterialOf(const SceneLight& light, const R::Mesh3d& mesh) { return LitMaterial(light, mesh, light.surfaces.other); }
 
 R::MeshMaterial3d MaterialOf(const SceneLight& light, const R::Mesh3d& mesh, const MD::ModelData& model) {
-    const auto* handle = std::get_if<A::Handle<MD::ModelData>>(&mesh.model);
-    const std::uint32_t material = mesh.mesh < model.meshes.size() ? model.meshes[mesh.mesh].material : MD::kNoMaterial;
-    if (handle == nullptr || material >= model.materials.size()) return MaterialOf(light, mesh);
-    return LitMaterial(light, mesh, present::SurfaceOf(light.surfaces, handle->Id().Text(), model.materials[material].name));
+    return LitMaterial(light, mesh, SurfaceOfMesh(light, mesh, model));
+}
+
+R::MeshMaterial3d MaterialOf(const SceneLight& light, const R::Mesh3d& mesh, const MD::ModelData& model, const present::LookTint& tint) {
+    if (tint.share == 0.0F && tint.shade == 1.0F) return MaterialOf(light, mesh, model);
+    const std::array<float, 3> toward{Math::DecodeSrgb(tint.toward.x), Math::DecodeSrgb(tint.toward.y), Math::DecodeSrgb(tint.toward.z)};
+    const bool lit = !light.looks.empty();
+    R::StandardMaterial material = lit ? LitAs(mesh, SurfaceOfMesh(light, mesh, model)) : PicturedAs(mesh);
+    const float middle = Math::DecodeSrgb(0.5F);
+    for (std::size_t i = 0; i < toward.size(); ++i) {
+        const float own = (1.0F - tint.share) * tint.shade, given = toward[i] * tint.share * tint.shade;
+        material.baseColor[i] = lit ? own : own + given / middle;
+        if (lit) material.emissive[i] = given;
+    }
+    if (!lit) {
+        // As the mesh's own material, which no fog is mixed into.
+        material.unlit = true;
+        material.fogEnabled = false;
+    }
+    return Made(material);
 }
 
 void TakeOutPaintedShade(VM::VoxelPaletteImage& palette) {

@@ -95,22 +95,26 @@ BlockLook BlockLookAt(const BlockState& state, const double nowSeconds, const Bl
     return settings.hit && state.lastHurt && nowSeconds - *state.lastHurt < settings.hit->seconds ? BlockLook::Hit : BlockLook::Whole;
 }
 
+LookTint TintOf(const BlockLook look, const BlockBodySettings& settings) noexcept {
+    LookTint tint;
+    if (look == BlockLook::Hit && settings.hit) tint.share = settings.hit->lighten;
+    if (look == BlockLook::Windup && settings.windup) {
+        tint.toward = settings.windup->color;
+        tint.share = settings.windup->share;
+    }
+    if (look == BlockLook::Dead && settings.dead) tint.shade = settings.dead->shade;
+    if (look == BlockLook::Covered && settings.covered) tint.shade = settings.covered->shade;
+    return tint;
+}
+
 BoxFaceColors BlockFaceColors(const Math::Vec3 color, const BlockLook look, const BlockBodySettings& settings) noexcept {
     const BlockBodySettings::Faces faces = settings.faces.value_or(BlockBodySettings::Faces{1.0F, 1.0F, 1.0F, 1.0F});
-    // What the look mixes in, and how much of it.
-    Math::Vec3 toward{1.0F, 1.0F, 1.0F};
-    float share = 0.0F;
-    if (look == BlockLook::Hit && settings.hit) share = settings.hit->lighten;
-    if (look == BlockLook::Windup && settings.windup) {
-        toward = settings.windup->color;
-        share = settings.windup->share;
-    }
-    float dark = 1.0F;
-    if (look == BlockLook::Dead && settings.dead) dark = settings.dead->shade;
-    if (look == BlockLook::Covered && settings.covered) dark = settings.covered->shade;
+    const LookTint tint = TintOf(look, settings);
     const auto face = [&](const float shade) {
-        const auto component = [&](const float value, const float to) { return std::clamp((value + (to - value) * share) * shade * dark, 0.0F, 1.0F); };
-        return Math::Vec3{component(color.x, toward.x), component(color.y, toward.y), component(color.z, toward.z)};
+        const auto component = [&](const float value, const float to) {
+            return std::clamp((value + (to - value) * tint.share) * shade * tint.shade, 0.0F, 1.0F);
+        };
+        return Math::Vec3{component(color.x, tint.toward.x), component(color.y, tint.toward.y), component(color.z, tint.toward.z)};
     };
     BoxFaceColors colors;
     const auto set = [&colors](const BoxFace which, const Math::Vec3& value) { colors[static_cast<std::size_t>(which)] = value; };

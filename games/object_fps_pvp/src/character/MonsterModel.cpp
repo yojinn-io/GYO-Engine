@@ -136,6 +136,13 @@ std::optional<MonsterModel> LoadMonsterModel(const std::string& root, const Mons
             return clip ? std::optional(Of(member, [&] { return pool.Index(*clip); })) : std::nullopt;
         };
         model.stand = *put("stand", file.stand);
+        {
+            std::vector<Model::LocalTransform> local(body->nodes.size());
+            std::vector<Math::Matrix4> nodes;
+            Model::SampleClip(body->nodes, model.clips[model.stand], 0.0F, Model::Wrap::Clamp, local);
+            ModelSpace(model, local, nodes);
+            model.standsTo = UprightOf(*body, nodes).highest;
+        }
         model.walk = put("walk", file.walk);
         model.hurt = put("hurt", file.hurt);
         model.fall = put("fall", file.fall);

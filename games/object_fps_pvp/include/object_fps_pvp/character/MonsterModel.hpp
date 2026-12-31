@@ -36,6 +36,9 @@ struct MonsterModel final : BodyModel {
     // With a walk: the nodes of its feet (none: it has none), and how far a round of it goes (StrideMetres).
     std::vector<std::uint32_t> feet;
     std::optional<float> stride;
+    // How high it reaches as it begins to stand: what is over its head hangs over that. (Not over its rest, in which a body
+    // that stands bent may be far taller.)
+    float standsTo = 0.0F;
 };
 // Reads what the file names under root. nullopt with refusal (its member the file's): a model or a clip that is not there or
 // scaled; a clip whose skeleton lacks a bone of the model's or is of another size; a walk that does not end where it began;

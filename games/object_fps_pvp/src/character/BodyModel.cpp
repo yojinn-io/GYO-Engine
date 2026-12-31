@@ -77,8 +77,7 @@ std::vector<Math::Matrix4> RestNodes(const Model::ModelData& model) {
     return nodes;
 }
 
-float RestHeight(const Model::ModelData& model) {
-    const std::vector<Math::Matrix4> nodes = RestNodes(model);
+Upright UprightOf(const Model::ModelData& model, const std::vector<Math::Matrix4>& nodes) {
     float minimum = std::numeric_limits<float>::max(), maximum = -minimum;
     for (const Model::Mesh& mesh : model.meshes) {
         for (std::size_t v = 0; v < mesh.positions.size(); ++v) {
@@ -99,7 +98,12 @@ float RestHeight(const Model::ModelData& model) {
             maximum = std::max(maximum, p.y);
         }
     }
-    return maximum - minimum;
+    return {minimum, maximum};
+}
+
+float RestHeight(const Model::ModelData& model) {
+    const Upright rest = UprightOf(model, RestNodes(model));
+    return rest.highest - rest.lowest;
 }
 
 std::optional<std::string> ScaleRefusal(const Model::ModelData& model) {

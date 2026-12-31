@@ -1,8 +1,9 @@
 #pragma once
 
-// How the Client shows a body drawn as blocks (a character kind without a model; monster-body declaration 4.6):
+// How the Client shows a monster's body, one drawn as blocks (a character kind without a model; monster-body declaration 4.6):
 // nothing lights a block, so what tells its sides apart, that it was hit, that it is about to strike and that it is dead is
-// in its colours; where its blow lands is marked on the ground (pvp-boss declaration 6.1).
+// in its colours; where its blow lands is marked on the ground (pvp-boss declaration 6.1). One on a model has the same looks
+// for what its clips do not tell (pvp-monster-model declaration 3.2).
 // Content, so it is edited without code: ui/block_bodies.json. Presentation only: no rule reads it.
 
 #include "engine/math/linear/Vec3.hpp"
@@ -79,6 +80,14 @@ struct BlockState final {
     std::optional<double> lastHurt{};
 };
 [[nodiscard]] BlockLook BlockLookAt(const BlockState& state, double nowSeconds, const BlockBodySettings& settings) noexcept;
+
+// What a look does to a body's own colour: it goes so much of the way to another (0: none, 1: all), and is then multiplied.
+struct LookTint final {
+    GYO::Engine::Math::Vec3 toward{1.0F, 1.0F, 1.0F};
+    float share = 0.0F;
+    float shade = 1.0F;
+};
+[[nodiscard]] LookTint TintOf(BlockLook look, const BlockBodySettings& settings) noexcept;
 
 // A box's faces, in its own space (+Z is a body's front). The order the colours are given in, and the pixels of a box's
 // picture (client/BoxModel).

@@ -104,7 +104,7 @@ ConsoleCommand SwitchCommand(const std::string_view name, const std::string_view
 
 ConsoleRegistry DeveloperRegistry() {
     ConsoleRegistry registry;
-    registry.Add(SwitchCommand("show_hitboxes", "ほかのプレイヤーと的の、弾が当たる形を赤い枠で見せる。自分には出ない（0/1）", &ClientSettings::showHitShapes,
+    registry.Add(SwitchCommand("show_hitboxes", "ほかのプレイヤー、怪物、的の、弾が当たる形を赤い枠で見せる。自分には出ない（0/1）", &ClientSettings::showHitShapes,
                                ConsoleAccess::WhenAllowed, ConsoleCheck{&CheckTargets::hitShapes, present::UiLine::ConsoleNoHitShapes}));
     registry.Add(SwitchCommand("show_usables", "操作できる物を黄の枠、いま E で使える物を緑の枠で見せる（0/1）", &ClientSettings::showInteractables,
                                ConsoleAccess::WhenAllowed, ConsoleCheck{&CheckTargets::interactables, present::UiLine::ConsoleNoUsables}));
