@@ -352,6 +352,8 @@ pictures "props/textures/{file}"、"object_fps_pvp.texture.prop.{name}"、canAdd
 
 **設計第 4.4 節寫「門框的洞至少 1 × 2.2 m」，那是給玩家的；1 公尺的門，現在烘的中型怪物全部進不去。大型怪物的高度超過一層樓（3 公尺），門再寬也進不去。** 工具設計卡已經照這張表改設計文件。
 
+**給做模型的人一張尺寸圖**（主會話 2026-12-31）：門寬與門高、門檻、樓梯、地板高度畫在同一張，數字用 N4、N5 定案後的。放在給做模型的人看的 `docs/object_fps_pvp/assets.zh-Hant.md`，因為他們不會去看烘的訊息。PR 3。
+
 ### 6.5 忘了重烘會怎樣
 
 遊戲開得起來，不會壞。怪物會朝新木箱的位置走過去、被擋住、停在那裡重新找路，也會繞開已經搬走的木箱。所以要有人重烘，也要有人提醒：
@@ -397,7 +399,7 @@ pictures "props/textures/{file}"、"object_fps_pvp.texture.prop.{name}"、canAdd
 
 | | PR 1 `claude/pvp-props-boxes` | PR 2 `claude/pvp-props-scene` | PR 3 `claude/pvp-props-nav` | PR 4 `claude/pvp-props-box-size` |
 |---|---|---|---|---|
-| 內容 | `physics_3d` 多一個 `BoxesOfMesh`（頂點與三角形進、盒子出） | `Props.{hpp,cpp}`：欄位表、讀模型、併組、digest；`AssetKinds` 一筆；清單的 `asset_kind`（遊戲與編輯器；BGM 卡先合併的話就不用做）；`PropView`；名牌與聲音的遮擋；兩個模型；兩份格式文件 | `inspect solids`；`bake-nav`、`verify-nav` 的 `--solids`；轉成格子；`navigation.zh-Hant.md` | `size_from`：遊戲寫、編輯器讀；讀模型外框；約定與範例檔 |
+| 內容 | `physics_3d` 多一個 `BoxesOfMesh`（頂點與三角形進、盒子出） | `Props.{hpp,cpp}`：欄位表、讀模型、併組、digest；`AssetKinds` 一筆；清單的 `asset_kind`（遊戲與編輯器；BGM 卡先合併的話就不用做）；`PropView`；名牌與聲音的遮擋；兩個模型；兩份格式文件 | `inspect solids`；`bake-nav`、`verify-nav` 的 `--solids`；轉成格子；`navigation.zh-Hant.md`；給做模型的人的尺寸圖；收件步驟 | `size_from`：遊戲寫、編輯器讀；讀模型外框；約定與範例檔 |
 | 行數拆解 | 產品 560、測試 370、文件 5（不含這份宣告） | 場景與併組 240、讀模型 60、畫面 110、遮擋 80、說明檔與清單 90、測試 390、文件 80（FBX、PNG 不算行） | 指令 60、格子與能不能站 180、讀檔 60、測試 320、文件 60 | 遊戲 25、編輯器 40、測試 55、文件 20 |
 | 段 | 上段（Engine 公開介面） | 上段（格式） | 上段（烘焙的輸入格式） | 上段（約定） |
 | 實作 | Opus／high | Opus／high | Opus／high | Opus／high |
