@@ -447,6 +447,18 @@ TEST_CASE("world: patrol: without a route, called away on its way it goes there 
     CHECK_MESSAGE(Same(match.Patrol().post, at), "[mp2-wander-away] it goes back to where it was going");
 }
 
+TEST_CASE("world: patrol: without a route, one that finds nowhere to go next goes home") {
+    const Math::Vec3 home{8.0F, 0.0F, 8.0F};
+    PatrolMatch match(Point(701, "stalker", home, 0.0F));
+    REQUIRE(match.Until([&] { return match.Does() == "stroll" && OverGround(match.Patrol().post, home) > 1.0F; }, 20.0));
+    // From here on every way is too long.
+    match.World().ResourceMut<PW::GameRules>()->brains[match.Mind(match.monster).brain].wander->way = 0.1F;
+    const auto stops = match.Stops(2, 40.0);
+    REQUIRE(stops.size() == 2U);
+    CHECK_MESSAGE(OverGround(stops[0].feet, home) > 1.0F, "[mp2-gives-up] where it was going");
+    CHECK_MESSAGE(OverGround(stops[1].feet, home) <= sim::kArriveMetres + 0.01F, "[mp2-gives-up] and home");
+}
+
 TEST_CASE("world: patrol: one whose point is over the floor it drops to goes about as any other") {
     PatrolMatch match(Point(701, "stalker", {8.0F, 0.75F, 8.0F}, 0.0F));
     const auto stops = match.Stops(4, 60.0);
