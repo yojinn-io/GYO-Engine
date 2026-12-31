@@ -3,9 +3,7 @@
 #include "editor/level/gui/LinkPanels.hpp"
 
 #include <algorithm>
-#include <cmath>
 #include <iterator>
-#include <limits>
 #include <utility>
 
 namespace editor::level::gui {
@@ -19,44 +17,17 @@ constexpr float kDot = 8;
 constexpr float kNearDot = 12;
 constexpr float kEnd = 6;
 constexpr float kNearLine = 6;
-constexpr float kThick = 4;
-constexpr float kEdge = 4; // around a line, so that it is seen on every ground
 constexpr float kRise = 46;
 constexpr float kRiseMore = 30; // for each more between the same two
-constexpr float kDash = 11;
-constexpr float kDashApart = 6;
-constexpr float kTip = 13;
+constexpr float kPlateOver = 4;
 constexpr float kSign = 11; // half of the "=" plate
 constexpr ImVec2 kBroken{46, -26}; // where a link to nothing ends
-constexpr int kParts = 32;
 constexpr ImU32 kSame = color::kBlue;
 constexpr ImU32 kAct = color::kGreen;
-
-float Apart(const ImVec2 a, const ImVec2 b) { return std::hypot(a.x - b.x, a.y - b.y); }
 
 bool AreSameTwo(const Link& a, const Link& b) { return std::minmax(a.from, a.to) == std::minmax(b.from, b.to); }
 
 } // namespace
-
-ImVec2 Wires::Bow::At(const float t) const {
-    const float a = (1 - t) * (1 - t);
-    const float b = 2 * t * (1 - t);
-    const float c = t * t;
-    return {a * from.x + b * over.x + c * to.x, a * from.y + b * over.y + c * to.y};
-}
-
-float Wires::Bow::DistanceTo(const ImVec2 point) const {
-    float least = std::numeric_limits<float>::max();
-    for (int i = 1; i <= kParts; ++i) {
-        const ImVec2 a = At(static_cast<float>(i - 1) / kParts);
-        const ImVec2 b = At(static_cast<float>(i) / kParts);
-        const ImVec2 way{b.x - a.x, b.y - a.y};
-        const float length = way.x * way.x + way.y * way.y;
-        const float t = length > 0 ? std::clamp(((point.x - a.x) * way.x + (point.y - a.y) * way.y) / length, 0.0F, 1.0F) : 0;
-        least = std::min(least, Apart(point, {a.x + way.x * t, a.y + way.y * t}));
-    }
-    return least;
-}
 
 void Wires::Follow(const Level& level, const std::vector<std::uint64_t>& chosen) {
     const Scene& scene = level.Objects();
@@ -164,8 +135,8 @@ void Wires::Draw(const Gui::Speech& speech, const Level& level, const Ends& ends
     const auto from = !pull_->instead && dot ? dot : ends(pull_->end);
     if (!from) return;
     const Bow bow = bowOf(*from, mouse, kRise);
-    list.AddBezierQuadratic(bow.from, bow.over, bow.to, IM_COL32_WHITE, kThick + kEdge);
-    list.AddBezierQuadratic(bow.from, bow.over, bow.to, kSame, kThick);
+    DrawEdge(bow, false);
+    DrawWhole(bow, kSame);
     list.AddCircleFilled(*from, kDot, kSame);
 }
 
@@ -174,30 +145,18 @@ void Wires::DrawOne(const Gui::Speech& speech, const Level& level, const Drawn& 
     const Bow& bow = one.bow;
     const bool isChosen = one.link == chosen_;
     const ImU32 rgba = one.isBroken ? color::kError : one.link.act ? kAct : kSame;
-    list.AddBezierQuadratic(bow.from, bow.over, bow.to, isChosen ? color::kChosen : IM_COL32_WHITE, kThick + kEdge * (isChosen ? 1.5F : 1));
+    DrawEdge(bow, isChosen);
     if (!one.link.act || one.isBroken) {
-        list.AddBezierQuadratic(bow.from, bow.over, bow.to, rgba, kThick);
+        DrawWhole(bow, rgba);
     } else {
-        // Dashes, as even as short pieces of the bow are.
-        float along = 0;
-        ImVec2 last = bow.from;
-        for (int i = 1; i <= kParts * 4; ++i) {
-            const ImVec2 next = bow.At(static_cast<float>(i) / (kParts * 4));
-            if (std::fmod(along, kDash + kDashApart) < kDash) list.AddLine(last, next, rgba, kThick);
-            along += Apart(last, next);
-            last = next;
-        }
-        const ImVec2 way{bow.to.x - bow.over.x, bow.to.y - bow.over.y};
-        const float length = std::max(std::hypot(way.x, way.y), 1.0F);
-        const ImVec2 ahead{way.x / length * kTip, way.y / length * kTip};
-        const ImVec2 foot{bow.to.x - ahead.x, bow.to.y - ahead.y};
-        list.AddTriangleFilled(bow.to, {foot.x - ahead.y / 2, foot.y + ahead.x / 2}, {foot.x + ahead.y / 2, foot.y - ahead.x / 2}, rgba);
+        DrawDashes(bow, rgba);
+        DrawTip(bow.to, {bow.to.x - bow.over.x, bow.to.y - bow.over.y}, rgba);
     }
     const ImVec2 middle = bow.At(0.5F);
     if (one.isBroken) {
         Gui::Plate({bow.to.x, bow.to.y}, "?").Draw(rgba);
     } else if (one.link.act) {
-        Gui::Plate({middle.x, middle.y - kEdge}, TextOf(speech, level, one.link)).Draw(rgba);
+        Gui::Plate({middle.x, middle.y - kPlateOver}, TextOf(speech, level, one.link)).Draw(rgba);
     } else {
         list.AddRectFilled({middle.x - kSign - 2, middle.y - kSign - 2}, {middle.x + kSign + 2, middle.y + kSign + 2}, IM_COL32_WHITE, 5);
         list.AddRectFilled({middle.x - kSign, middle.y - kSign}, {middle.x + kSign, middle.y + kSign}, rgba, 4);

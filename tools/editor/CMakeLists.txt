@@ -96,6 +96,7 @@ if(GYO_TOOL_VARIANT STREQUAL "gui")
     add_library(gyo_editor_level_gui STATIC
         level/gui/src/Hand.cpp
         level/gui/src/LevelWindow.cpp
+        level/gui/src/Lines.cpp
         level/gui/src/LinkPanels.cpp
         level/gui/src/MapView.cpp
         level/gui/src/Models.cpp
