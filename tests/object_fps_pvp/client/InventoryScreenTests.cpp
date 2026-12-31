@@ -245,7 +245,10 @@ TEST_CASE("client: inventory: the shipped page: every slot of the character and 
         }
         if (element.id != "inv_carried") continue;
         for (const Ui::UiElement& child : element.children) {
-            if (child.id == "inv_wear_label" || child.id == "inv_detail_edge" || child.id == "inv_pack_rule" || child.id == "inv_pack_label") still.push_back(boxOf(child));
+            if (child.id == "inv_wear_label" || child.id == "inv_detail_edge" || child.id == "inv_pack_rule" || child.id == "inv_pack_label" ||
+                child.id == "inv_quick_title") {
+                still.push_back(boxOf(child));
+            }
             if (child.type == Ui::UiElementType::FixedStepList) carried.push_back(&child);
         }
     }
@@ -254,7 +257,7 @@ TEST_CASE("client: inventory: the shipped page: every slot of the character and 
                   "[pvp-invui-canvas] no list of cells off the stage");
     // The window's list stands in the window (its own case, below).
     REQUIRE((panels.size() == 2U && lists.size() == PC::kInventoryLists - 1));
-    REQUIRE((still.size() == 4U && titles.size() == 6U));
+    REQUIRE((still.size() == 5U && titles.size() == 7U));
     PC::InventorySnapshot inventory;
     inventory.own = ShippedOwn();
     inventory.worn = {Filled(12, 18)};
@@ -277,9 +280,11 @@ TEST_CASE("client: inventory: the shipped page: every slot of the character and 
             CAPTURE(list->id);
             const auto which = PC::InventoryListOf(list->binding);
             REQUIRE(which.has_value());
-            // Something opened, the page shows neither the weapons' nor the worn pack's (the user's 2026-12-23).
+            // Something opened, the page shows neither the weapons' nor the worn pack's (the user's 2026-12-23), nor the quick
+            // slot's own.
             const bool equipment = list->visible && list->visible->id == "inv_worn_shown";
-            CHECK_MESSAGE(equipment == (*which == PC::InventoryList::Weapon || *which == PC::InventoryList::Gear), "[pvp-pack-stash-page]");
+            CHECK_MESSAGE(equipment == (*which == PC::InventoryList::Weapon || *which == PC::InventoryList::Gear || *which == PC::InventoryList::Quick),
+                          "[pvp-pack-stash-page]");
             if (equipment && opened) continue;
             REQUIRE(list->itemTemplate.size() == 1U);
             CHECK_MESSAGE(cells.Of(*which).rows.size() <= list->maxItems, "[pvp-invui-canvas] the canvas shows them all");
@@ -314,7 +319,13 @@ TEST_CASE("client: inventory: the shipped page: every slot of the character and 
         CHECK_MESSAGE(all.size() == inventory.own->slots.size() - hidden + 18U + (!opened ? 0U : corpse ? 28U : 30U), "[pvp-wear-cell] " << all.size());
         CHECK_MESSAGE(cells.wear == (on == On::Ground || on == On::Corpse), "[pvp-wear-cell]");
         if (cells.wear) {
-            const GYO::Engine::Ui::UiListItem& cell = cells.Of(PC::InventoryList::Pocket).list.items.back();
+            // (The quick slot's is among them too: the worn pack's by its slot.)
+            const PC::InventoryCells::List& among = cells.Of(PC::InventoryList::Pocket);
+            const auto worn = std::ranges::find(inventory.own->slots, "backpack", &PC::InventorySlotSnapshot::name);
+            REQUIRE(worn != inventory.own->slots.end());
+            const auto row = std::ranges::find(among.rows, worn->slot, &PC::InventoryRow::slot);
+            REQUIRE_MESSAGE(row != among.rows.end(), "[pvp-pack-still] the worn pack's cell");
+            const GYO::Engine::Ui::UiListItem& cell = among.list.items[static_cast<std::size_t>(row - among.rows.begin())];
             const std::array<double, 2> at{Number(cell, "x"), Number(cell, "y")};
             CHECK_MESSAGE(wearAt.value_or(at) == at, "[pvp-pack-still] the worn pack's cell");
             wearAt = at;

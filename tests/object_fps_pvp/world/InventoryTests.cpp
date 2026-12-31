@@ -192,6 +192,17 @@ TEST_CASE("world: the shipped content: the weapons and items as their files say,
             CHECK_MESSAGE(content.weapons.at(*content.items[i].weapon).path == *file->weaponPath, "[pvp-shipped-item-weapon] resolved to the table's index");
         }
         file->weapon = content.items[i].weapon;
+        // An effect it names is resolved to that effect's place in the table, by which it is given and cured.
+        const auto resolve = [&](sim::NamedEffect& named) {
+            CAPTURE(named.id);
+            const auto found = std::ranges::find(content.effects, named.id, &sim::EffectDefinition::id);
+            REQUIRE_MESSAGE(found != content.effects.end(), "[pvp-shipped-item-effect] of the table");
+            named.effect = static_cast<std::uint16_t>(found - content.effects.begin());
+        };
+        if (file->take) {
+            for (sim::GivenEffect& given : file->take->gives) resolve(given.effect);
+            for (sim::NamedEffect& cured : file->take->cures) resolve(cured);
+        }
         CHECK_MESSAGE(content.items[i] == *file, "[pvp-shipped-item]");
     }
     // No item gives the character's default weapon; an empty hand fires it.

@@ -22,7 +22,7 @@ TEST_CASE("world: content: each weapon, item, loot table and monster of the test
     const std::filesystem::path own = std::filesystem::path(PVP_TEST_DATA_DIR) / "content";
     const PW::GameContent& content = *ShippedContent();
     std::string error;
-    std::size_t weapons = 0, items = 0, tables = 0, spawns = 0;
+    std::size_t weapons = 0, items = 0, tables = 0, spawns = 0, characters = 0;
     const auto itemFiles = sim::ParseItemList(ContentFolder::ReadText(std::filesystem::path(PVP_CONTENT_ROOT) / "items" / "items.json"), error);
     REQUIRE_MESSAGE(itemFiles.has_value(), error);
     const std::string lootList = ContentFolder::ReadText(std::filesystem::path(PVP_CONTENT_ROOT) / "loot" / "loot.json");
@@ -57,6 +57,16 @@ TEST_CASE("world: content: each weapon, item, loot table and monster of the test
             REQUIRE_MESSAGE(played != content.monsterSpawns.end(), "[pvp-own-content-played] no monster has its file's name");
             CHECK_MESSAGE(*played == *spawn, "[pvp-own-content-played]");
             ++spawns;
+        } else if (path.starts_with("characters/")) {
+            REQUIRE_MESSAGE(file.path().filename() == "character.json", "[pvp-own-content-played] a file of no kind the tests have");
+            const auto kind = object_fps_pvp::character::ParseCharacter(text, false, error);
+            REQUIRE_MESSAGE(kind.has_value(), "[pvp-own-content-read] " << error);
+            const std::string name = file.path().parent_path().filename().string();
+            const auto played = std::ranges::find(content.characters.kinds, name, &object_fps_pvp::character::CharacterDefinition::name);
+            REQUIRE_MESSAGE(played != content.characters.kinds.end(), "[pvp-own-content-played] characters.json does not list it");
+            CHECK_MESSAGE((played->stats == kind->stats && played->parts == kind->parts), "[pvp-own-content-played] its health and parts");
+            CHECK_MESSAGE(played->attacks == kind->attacks, "[pvp-own-content-played] its attacks");
+            ++characters;
         } else {
             REQUIRE_MESSAGE(path.starts_with("loot/"), "[pvp-own-content-played] a file of no kind the tests have");
             REQUIRE_MESSAGE(lootList.find('"' + path.substr(std::string("loot/").size()) + '"') != std::string::npos, "[pvp-own-content-played] loot.json does not list it");
@@ -69,8 +79,8 @@ TEST_CASE("world: content: each weapon, item, loot table and monster of the test
             ++tables;
         }
     }
-    CHECK_MESSAGE((weapons > 0 && items > 0 && tables > 0 && spawns > 0),
-                  "[pvp-own-content-played] " << weapons << " weapons, " << items << " items, " << tables << " tables, " << spawns << " monsters");
+    CHECK_MESSAGE((weapons > 0 && items > 0 && tables > 0 && spawns > 0 && characters > 0),
+                  "[pvp-own-content-played] " << weapons << " weapons, " << items << " items, " << tables << " tables, " << spawns << " monsters, " << characters << " characters");
 }
 
 TEST_CASE("world: the character digest follows the body model's id, the body, the movement, the skeleton, the clips, the profile, the masks, the animation rules and the hit shapes") {

@@ -712,7 +712,7 @@ TEST_CASE("world: description: every kind of the game the editor places is in it
 TEST_CASE("world: description: the box a monster point is drawn as holds every monster that walks one can bring out") {
     // The editor tells by it whether there is room. (It has one size for them all: with one as large as what stands in its
     // own hall, no room would do for the others. One that does not walk is told of by MonsterAreaTests.cpp if it is in a wall.)
-    const PW::GameContent& content = *ShippedContent();
+    const PW::GameContent& content = *ContentAsShipped();
     REQUIRE_FALSE(content.monsterSpawns.empty());
     for (const Json::ObjectView& kind : Kinds()) {
         if (Text(kind, "kind") != "monsters") continue;
