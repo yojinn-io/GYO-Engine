@@ -15094,6 +15094,19 @@ TEST_CASE("client: stash: where the stage takes the carried items the page moves
         REQUIRE(setup.Screen().screen == PC::Screen::SoloRoom);
         CHECK_MESSAGE(written(), "[pvp-stash-solo-close] " << FileText(stage.path));
     }
+    SUBCASE("refused once the inventory's page is open: the stash's to say, not that page's") {
+        TapEscape(setup);
+        REQUIRE(FramesUntil(setup, [&] { return Canvas(setup).empty(); }, 60));
+        TapTab(setup);
+        REQUIRE(FramesUntil(setup, [&] { return CanvasShown(setup, "inventory"); }, 400));
+        // The player is no item: refused.
+        REQUIRE(PC::AskPutAway(*setup.Client().ResourceMut<PC::OwnStash>(), *setup.Client().Resource<PC::ClientView>(), setup.Client().Resource<PC::InterfaceLines>()->lines, own).empty());
+        const auto answers = [&]() -> const auto& { return setup.Client().Resource<PC::OwnStash>()->answers; };
+        REQUIRE(FramesUntil(setup, [&] { return !answers().empty(); }, 60));
+        REQUIRE(answers().front().result.refused);
+        setup.Frames(3);
+        CHECK_MESSAGE(PageBinding<std::string>(setup, "inv_refused") == "", "[st-page-carried-stage] " << PageBinding<std::string>(setup, "inv_refused").value_or("no binding"));
+    }
     SUBCASE("hurt: closed, written") {
         solo.GetMut<PW::PlayerCombat>(own)->hurtTick = TickOf(solo);
         CHECK_MESSAGE(FramesUntil(setup, [&] { return Canvas(setup).empty(); }, 60), "[pvp-stash-solo-close] hurt closes it: " << Canvas(setup));
@@ -22415,9 +22428,35 @@ TEST_CASE("client: stash: in a Match, left with one put away: the change of the 
 TEST_CASE("client: stash: in a Match, the screen changed before what was asked is sent: it is back in the file") {
     StashGame stage;
     Setup& setup = stage.setup;
+    const std::string path = PC::SavePath(stage.directory.Utf8());
+    const auto linesOf = [&]() -> const auto& { return setup.Client().Resource<PC::InterfaceLines>()->lines; };
+    // One more at the end: what is asked out is between two.
+    PC::PlayerSave save = ReadBack(stage.directory);
+    save.stash.push_back({"nail_ammo", 0, 3});
+    REQUIRE(save.stash.size() == 3);
+    // The Match's receipt not in the save yet: the save has what the player carries as well, so nothing goes either way.
+    REQUIRE(save.body.match.has_value());
+    save.body.match->received = false;
+    REQUIRE(PC::WriteSave(path, save).has_value());
+    const std::string unsettled = stage.game.File();
+    const std::string away = PC::AskPutAway(OwnStashOf(setup), ViewOf(setup), linesOf(), PW::ItemInSlot(stage.game.Match(), stage.Own(), 1));
+    const std::string taken = PC::AskTakeOut(OwnStashOf(setup), ViewOf(setup), linesOf(), 1, "nailer_v2", stage.Own(), 2);
+    CHECK_MESSAGE((away.starts_with("前の対戦の持ち物がまだ確定していません") && taken == away), "[pvp-stash-unsettled] " << away << " / " << taken);
+    CHECK_MESSAGE((!StashWaits(setup) && stage.game.File() == unsettled), "[pvp-stash-unsettled] nothing asked, nothing written");
+    save.body.match->received = true;
+    REQUIRE(PC::WriteSave(path, save).has_value());
     const std::string before = stage.game.File();
+    // Another item at the place by now, or none: nothing is taken, and nothing asked.
+    for (const std::size_t place : {std::size_t{0}, std::size_t{9}}) {
+        const std::string refused = PC::AskTakeOut(OwnStashOf(setup), ViewOf(setup), setup.Client().Resource<PC::InterfaceLines>()->lines, place, "nailer_v2", stage.Own(), 2);
+        CHECK_MESSAGE((refused == "選んだ物がありません" && !StashWaits(setup) && stage.game.File() == before), "[pvp-stash-gone-said] place " << place << ": " << refused);
+    }
     AskOut(setup, 1, "nailer_v2", stage.Own(), 2);
     CHECK_MESSAGE(stage.game.File() != before, "the premise: out of the file");
+    const std::vector<PC::StashRow> rows = PC::RowsOf(OwnStashOf(setup));
+    REQUIRE(rows.size() == 3);
+    CHECK_MESSAGE((rows[0].item.item == save.stash[0].item && rows[0].place == 0u && rows[1].item.item == "nailer_v2" && !rows[1].place && rows[2].item.item == "nail_ammo" && rows[2].place == 1u),
+                  "[pvp-stash-waits-shown] what waits is shown where it was");
     setup.Client().ResourceMut<PC::ScreenRequest>()->next = PC::ScreenChange{.screen = PC::Screen::Lobby};
     REQUIRE(PC::ChangeScreen(*setup.client).has_value());
     CHECK_MESSAGE(stage.game.File() == before, "[pvp-stash-reconnect] " << stage.game.File());
@@ -22454,6 +22493,20 @@ TEST_CASE("client: stash: a single player's game goes on, by the gate and by the
     setup.Solo().Insert(PW::OwnPlayer(setup.Solo()), PW::RoundOver{PW::RoundResult::Extracted, TickOf(setup.Solo())});
     askingUntil([&] { return OnSafehouse(setup); });
     CHECK_MESSAGE(saved() == total, "[pvp-stash-solo-leg] taken out: " << FileText(path));
+    // Left with one asked for and not sent: the file, which never had it out, is as it was, and the next game has nothing of it.
+    REQUIRE(FramesUntil(setup, [&] { return PC::StatusOf(setup.Client()).playing; }, 20'000));
+    REQUIRE(FramesUntil(setup, [&] { return !StashWaits(setup); }, 60));
+    if (const K::EntityId held = PW::ItemInSlot(setup.Solo(), PW::OwnPlayer(setup.Solo()), kPocket1); held != 0) {
+        AskAway(setup, held);
+        REQUIRE(FramesUntil(setup, [&] { return !StashWaits(setup); }, 60));
+    }
+    REQUIRE(!OwnStashOf(setup).save.stash.empty());
+    const std::string before = FileText(path);
+    AskOut(setup, 0, OwnStashOf(setup).save.stash.front().item, PW::OwnPlayer(setup.Solo()), kPocket1);
+    setup.Client().ResourceMut<PC::ScreenRequest>()->next = PC::ScreenChange{.screen = PC::Screen::Menu};
+    REQUIRE(PC::ChangeScreen(*setup.client).has_value());
+    CHECK_MESSAGE(FileText(path) == before, "[pvp-stash-solo-left] " << FileText(path));
+    CHECK_MESSAGE(!StashWaits(setup), "[pvp-stash-solo-left] nothing of it is left");
 }
 
 TEST_CASE("client: stash: a single player sets off right after the stash: the next leg and the file have each item once, whatever the stage's other rules") {
