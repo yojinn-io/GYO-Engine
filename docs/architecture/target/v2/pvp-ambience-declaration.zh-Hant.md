@@ -577,7 +577,7 @@
 
 ## 15. 寫好後，和計畫不同的地方
 
-- **多碰到一條既有斷言，還沒改**：`tests/object_fps_pvp/world/DescriptionTests.cpp` 的案例「sounds and music can be added…」完整比對能匯入的聲音種類是 `{"sound", "music"}`。多了 `ambience` 之後會紅。第 8.2 節漏列，等使用者同意才改成 `{"sound", "music", "ambience"}`。
+- **多碰到一條既有斷言，使用者同意後改了**：`tests/object_fps_pvp/world/DescriptionTests.cpp` 的案例「sounds and music can be added…」完整比對能匯入的聲音種類是 `{"sound", "music"}`。多了 `ambience` 之後會紅。第 8.2 節漏列。改成 `{"sound", "music", "ambience"}`，其他檢查不變（使用者 2027-01-01，主會話轉達，原話「同意，清單加上環境音」）。
 - **沒有環境音的地圖，右欄只有一行**「環境音　なし」，不是第 4.3 節寫的「流す音」「音量」各一行：檔裡沒有那一塊時，沒有裡面的值可以顯示。
 - **「どこからも使われていません」不對所有種類都說**：沒有任何欄位指得到的種類（地圖）不顯示這一句，因為遠征用到哪張圖，工具看不出來。
 - **編輯器測試的樣本不加地圖這一種**：`RecordDescriptionTests.cpp` 有既有斷言說樣本裡沒有名為 `maps` 的種類。M-17、M-18 的案例自己把它加進說明檔。

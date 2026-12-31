@@ -799,7 +799,7 @@ TEST_CASE("world: description: sounds and music can be added, a weapon's files n
         if (const auto isNew = kind.Find("new"); !isNew || isNew->AsBool().value()) added.insert(Text(kind, "name"));
         if (const auto moves = kind.Find("moves"); moves && Written(*moves) != "[]") moving.insert(Text(kind, "name"));
     }
-    CHECK(added == std::set<std::string>{"sound", "music"});
+    CHECK(added == std::set<std::string>{"sound", "music", "ambience"});
     CHECK(moving == std::set<std::string>{"body_clip", "player_clip", "viewmodel_clip"});
 }
 
