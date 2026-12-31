@@ -126,7 +126,7 @@ private:
 // How loud the game plays the sound that a field with listen names; member: where the field is in the entry.
 struct Listened final {
     double gain = 0;
-    std::string silent; // the word that says why it is not played; empty: it is
+    std::string silent{}; // the word that says why it is not played; empty: it is
 };
 [[nodiscard]] Listened ListenTo(const Records& records, const Entry& entry, const Field& field, std::string_view member);
 
