@@ -1,3 +1,4 @@
+<!-- batch: old-architecture-target-v2 -->
 # 子宣告：AB-items（`v8-arch-gyo2-asset-builder`）
 
 總宣告：[asset-builder-declaration.zh-Hant.md](asset-builder-declaration.zh-Hant.md) 第 4.4、4.8、4.11 節（使用者 12-12 核准）。這份只寫 AssetBuilder 讀物品編輯器的中間文件 `gyo.item_db`，產生遊戲的 `items/items.json` 與每個物品的 `item.json`，以及中間文件拿掉的紀錄怎麼從遊戲資料與 catalog 拿掉。

@@ -1,3 +1,4 @@
+<!-- batch: old-architecture-target-v2 -->
 # 合併前核准：net 的通道登記機制（`v8-arch-gyo2-net-channels`）
 
 更新：2026-12-17。**狀態：已合併（PR #530，merge `e9f223ef1`，使用者「照建議核准」，`-1217-merge-530`）。**

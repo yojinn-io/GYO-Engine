@@ -1,3 +1,4 @@
+<!-- batch: old-architecture-target-v2 -->
 # Engine 啟動 Logo 的事前宣告（`v8-arch-gyo2-boot-logo`）
 
 日期：2026-11-28。Engine 任務卡（GYO2 主會話開的卡）。作者 Opus 5.5／high。

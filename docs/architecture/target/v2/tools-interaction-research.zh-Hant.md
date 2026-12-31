@@ -1,3 +1,4 @@
+<!-- batch: old-architecture-target-v2 -->
 # 工具與 Engine 的交互模式：研究（`v8-arch-gyo2-1213-tools-interaction-research`）
 
 - **狀態**：研究。只讀加調查，不改程式。提案（第 6 節）交使用者定。

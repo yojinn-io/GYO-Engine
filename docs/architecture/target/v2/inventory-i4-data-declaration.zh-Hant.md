@@ -1,3 +1,4 @@
+<!-- batch: old-architecture-target-v2 -->
 # I4-data 容器與穿戴格、「身上」的樹：事前宣告（`v8-arch-gyo2-inventory-i4-data`）
 
 任務卡 2026-12-04（I4 統合卡接著做）。I4 統合宣告（[I4 統合](inventory-i4-integration-declaration.zh-Hant.md)，修訂 3 head `4467a3950`；使用者核准 HANDOFF `v8-arch-gyo2-1204-merge-410-approve-413-425`，原話「#413 核准」）第 3.2 節的 I4-data 一批。#404 已合併（gyo2 `78d5eb7b0`；主會話轉告使用者原話「合併#430、#417、#425、#404」）。
