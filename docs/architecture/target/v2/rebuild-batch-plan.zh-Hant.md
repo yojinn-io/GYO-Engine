@@ -473,6 +473,8 @@ Engine 機制
 | 改名那批一起決定：`OrchestrationError` 要不要拆成兩型 | 圖書管理員 2027-01-01 退役檢查（`error-levels-declaration.zh-Hant.md:1028`） | 錯誤型別改名的批次開卡 |
 | 通用 Relationship 的結構整理（約 9 項，只抽查過，開工時逐項核對還在不在） | 圖書管理員 2027-01-01 退役檢查（`kernel-relationship-general-declaration.zh-Hant.md` 第 17 節） | 下次改 Relationship |
 | 問使用者兩件：CI 要不要加 TSan 的 job（`docs/checkup/architecture/2026_11_04_architecture.zh-Hant.md:112、168`）；決定性那條線 DET-0～DET-3 正式結掉（問的 `sweep_fraction`、`authority_digest` 已不在程式裡；`docs/architecture/plans/determinism/HANDOFF.md`） | 圖書管理員 2027-01-01 退役檢查 | 退役的搬移 PR 開之前，一次一題問 |
+| 多人遊戲：交出身上的東西之前，先比對整條遠征每一關的內容。現在一關一關比，走到第二關才發現對方沒有那張圖，回大廳、這一場作廢，身上的東西沒有還回來（倉庫與單人不受影響）。讀程式推得，還沒實跑；動工第一步先重現 | 遠征宣告第 4 版第 4.2 節（`tools-expeditions-declaration-draft.zh-Hant.md`），主會話 2027-01-01 同意要修 | `v8-arch-gyo2-tools-expeditions` 合併後 |
+| 過場演到一半換畫面時，過場的聲音沒有人停。讀程式看到的，演出 PR 1 之前就有 | 演出機制卡 `422703c88` 的審查 | 演出 PR 2 合併後 |
 
 ### 觀察中（發生了才做，`leftovers` 讀不到）
 
