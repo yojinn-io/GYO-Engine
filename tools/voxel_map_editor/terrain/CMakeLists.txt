@@ -1,6 +1,6 @@
-# A grid, what of Goxel's is read into one, and the chunked map it is baked into, alone: what a tool that makes maps of its own links, without the bake of
-# where a body can walk and its Plugin. Such a tool adds this directory itself, as the builds that leave the voxel map
-# editor out have no other way to it; whoever comes second finds it there.
+# A grid, what of Goxel's is read into one, and the chunked map it is baked into, alone: what a tool that makes maps of
+# its own links, without the bake of where a body can walk and its Plugin. Such a tool adds this directory itself, as the
+# builds that leave the voxel map editor out have no other way to it; whoever comes second finds it there.
 if(TARGET gyo_voxel_map_terrain)
     return()
 endif()

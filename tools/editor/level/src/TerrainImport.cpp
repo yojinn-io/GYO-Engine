@@ -368,4 +368,8 @@ Result<TerrainLayers> ReadLayers(const Project& project, const std::string_view 
     return layers;
 }
 
+Result<MapPlan> PlanTerrain(const Project& project, const Workspace& workspace, const TerrainRequest& asked, const PendingSave::Ask& ask) {
+    return Importer(project, workspace, asked).Plan(ask);
+}
+
 } // namespace editor::level
