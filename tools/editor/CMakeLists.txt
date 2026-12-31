@@ -100,6 +100,7 @@ if(GYO_TOOL_VARIANT STREQUAL "gui")
         level/gui/src/LinkPanels.cpp
         level/gui/src/MapView.cpp
         level/gui/src/Models.cpp
+        level/gui/src/Mouse.cpp
         level/gui/src/Picture.cpp
         level/gui/src/Wires.cpp)
     target_include_directories(gyo_editor_level_gui

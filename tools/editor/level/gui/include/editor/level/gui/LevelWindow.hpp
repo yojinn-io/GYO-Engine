@@ -9,6 +9,7 @@
 #include "editor/level/gui/Hand.hpp"
 #include "editor/level/gui/LinkPanels.hpp"
 #include "editor/level/gui/MapView.hpp"
+#include "editor/level/gui/Mouse.hpp"
 #include "editor/level/gui/Picture.hpp"
 #include "editor/level/gui/Wires.hpp"
 
@@ -47,7 +48,7 @@ public:
     // What the map is by itself has changed since it was opened, and nothing here would be lost by opening it again.
     [[nodiscard]] bool IsToReopen() const { return mapChanged_ && !notReopened_ && !IsBusy() && Document().WhereKept() != KeptIn::Nowhere; }
     // Something is held, typed or saved: not to be changed under the hand.
-    [[nodiscard]] bool IsBusy() const { return hand_ || wires_.Pulled() || asked_ || editing_ || Saving(); }
+    [[nodiscard]] bool IsBusy() const { return mouse_.Held() || wires_.Pulled() || asked_ || editing_ || Saving(); }
     // The game is to be asked again: another program answers.
     void AskAgain() { session_.checked = session_.saving = 0; } // nor is what a save hears now the newest
     // Nothing changed for a while, and the game was not asked about this since.
@@ -113,20 +114,6 @@ public:
     [[nodiscard]] const editor::gui::FlyView& View() const noexcept { return view_.Eye(); }
 
 private:
-    struct Picked final {
-        ImVec2 at;
-        std::vector<std::uint64_t> things;
-    };
-    // The left button went down in the view.
-    struct Pressed final {
-        ImVec2 at;
-        GYO::Engine::Math::Ray ray;
-        std::vector<std::uint64_t> things;
-        std::optional<editor::gui::Handle> handle; // it is over the things
-        std::optional<Wires::Grip> wire;           // as is this; not both
-        bool isShift = false;
-        bool draws = false; // a frame around things to choose
-    };
     // Said over the view until the next change.
     struct Notice final {
         Phrase words;
@@ -181,9 +168,8 @@ private:
     void UseKeys();
     void UseMouse(const MapView::Seen& seen);
     void TakeHold();
-    void LetGo();
-    void PickAt(const Pressed& pressed);
-    void ChooseIn(const MapView::Seen& seen, ImVec2 from, ImVec2 mouse, bool more);
+    // Where it was let go.
+    void PutDown(const Hand& hand);
     // Chooses it as well, or no more.
     void ChooseMore(std::uint64_t id);
     // A value that is dragged or typed is one step: it ends when no field goes on being used.
@@ -211,12 +197,9 @@ private:
     [[nodiscard]] const Link* LinkOf(const Problem& problem) const;
     // In either language, or by its number.
     [[nodiscard]] bool IsFound(const editor::gui::Speech& speech, const SceneObject& object) const;
-    [[nodiscard]] std::optional<ObjectBox> BoxOf(const SceneObject& object) const;
     [[nodiscard]] bool IsChosen(std::uint64_t id) const;
     // Around all that are chosen, or the two of the chosen link.
     [[nodiscard]] std::optional<ObjectBox> ChosenBox() const;
-    // Those of the chosen that can be moved, as they are.
-    [[nodiscard]] std::vector<Hand::Thing> ChosenThings() const;
     // In the middle of what is chosen, or held.
     [[nodiscard]] std::optional<Three> HandlesAt() const;
     [[nodiscard]] std::optional<editor::gui::Handles> HandlesIn(const MapView::Seen& seen) const;
@@ -249,9 +232,7 @@ private:
     bool reveal_ = false; // the last of them, in the list
     std::string revealField_;
     std::string filter_;
-    std::optional<Picked> picked_;
-    std::optional<Pressed> pressed_;
-    std::optional<Hand> hand_;
+    Mouse mouse_;
     Wires wires_;
     std::optional<Question> asked_;
     bool revealLinks_ = false; // in the properties

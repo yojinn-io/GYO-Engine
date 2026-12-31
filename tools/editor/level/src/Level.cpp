@@ -166,9 +166,13 @@ Result<Object> Level::PutAt(const SceneObject& object, const Placement& place) c
     return SceneObject::Read(std::move(text), std::to_string(object.Id()));
 }
 
-bool Level::Fits(const SceneObject& object) const {
+std::optional<ObjectBox> Level::BoxOf(const SceneObject& object) const {
     const Kind* kind = project_->description.FindKind(object.Kind());
-    const auto box = kind != nullptr ? BoxOf(*kind, object.Data()) : std::nullopt;
+    return kind != nullptr ? level::BoxOf(*kind, object.Data()) : std::nullopt;
+}
+
+bool Level::Fits(const SceneObject& object) const {
+    const auto box = BoxOf(object);
     return !box || solid_.Fits(*box);
 }
 
@@ -324,8 +328,7 @@ std::optional<Math::Vec3> Level::StandingBy(const Math::Vec3 point) const {
     constexpr float kApart = 0.002F;
     std::vector<ObjectBox> things;
     for (const Object& object : Objects().objects) {
-        const Kind* kind = project_->description.FindKind(object->Kind());
-        if (const auto box = kind != nullptr ? BoxOf(*kind, object->Data()) : std::nullopt) things.push_back(*box);
+        if (const auto box = BoxOf(*object)) things.push_back(*box);
     }
     std::vector<Math::Vec3> aside;
     for (int x = -kSteps; x <= kSteps; ++x) {
@@ -359,7 +362,7 @@ Problems Level::Check(const Scene& scene) const {
         const Kind* kind = project_->description.FindKind(object->Kind());
         if (kind == nullptr) continue; // the description may be older than the game, which will say
         Problems found = CheckValues(kind->fields, object->Data(), project_->lists, project_->recordAt);
-        if (const auto box = BoxOf(*kind, object->Data())) {
+        if (const auto box = BoxOf(*object)) {
             const auto warn = [&](const char* word) {
                 found.push_back({.severity = Severity::Warning, .member = kind->at, .message = Phrase{word, {}}});
             };

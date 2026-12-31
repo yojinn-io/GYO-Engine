@@ -66,4 +66,7 @@ private:
     bool atWall_ = false;
 };
 
+// Those of these that can be moved, as they are.
+[[nodiscard]] std::vector<Hand::Thing> ThingsOf(const Level& level, const std::vector<std::uint64_t>& ids);
+
 } // namespace editor::level::gui

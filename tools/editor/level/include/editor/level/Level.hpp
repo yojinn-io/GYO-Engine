@@ -39,6 +39,8 @@ public:
     [[nodiscard]] const MapEntry& Map() const noexcept { return map_; }
     [[nodiscard]] const Scene& Objects() const noexcept { return history_.Current(); }
     [[nodiscard]] const Solid& Walls() const noexcept { return solid_; }
+    // None also for a thing of a kind the description does not have.
+    [[nodiscard]] std::optional<ObjectBox> BoxOf(const SceneObject& object) const;
     // Where a person can stand that is nearest to a point: on the ground under it, or under one up to 2 m to its side; in
     // the map, in no wall and in no thing. None where there is no such place.
     [[nodiscard]] std::optional<GYO::Engine::Math::Vec3> StandingBy(GYO::Engine::Math::Vec3 point) const;
