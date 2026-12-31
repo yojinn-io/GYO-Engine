@@ -83,7 +83,7 @@ assets/object_fps_pvp/
 │                                           房間選的就是它；一個規則種類只在一層（共通、端、隊伍規則）
 ├── maps/                                   地圖一組平放：arenas.json、pvp_<name>.json，以及 arena 以相鄰檔名
 │                                           引用的烘焙地圖 pvp_<name>.voxel_mesh.json（gyo.voxel_mesh）
-├── maps-src/                               地形的原始檔（<地圖>.voxel_grid.json）與走路面的設定（<地圖>.nav.json、nav_bodies.json）；
+├── maps-src/                               地形的原始檔（<地圖>.voxel_grid.json）、走路面的設定（<地圖>.nav.json，由遊戲產生）與身體表（nav_bodies.json）；
 │                                           只有工具讀，不登記，所以不進遊戲
 ├── _editor/                                編輯器的草稿 drafts/ 與沒選的那一份 set_aside/；git 不追蹤，不進遊戲
 └── textures/<group>/                       兩個以上對象共用時才建（目前沒有）
@@ -116,7 +116,7 @@ assets/object_fps_pvp/
 | 操作設定 | `controls/controls.json`。編輯器的「データ」→「操作」可以改 | |
 | Match 規則資料 | `rules/<topic>.json`，列進同一份 catalog | 主題名，小寫 snake_case |
 | 地圖 | `maps/`，arena 和它引用的烘焙地圖放在一起 | `pvp_<name>.json`、`pvp_<name>.voxel_mesh.json` |
-| 怪物走的面 | `maps/<地圖>/nav/<身體>/`：`nav.json` 與 `tiles/`，由 `voxel_map_editor bake-nav` 烘出，不手改。作者寫的設定在 `maps-src/`：`<地圖>.nav.json`、`nav_bodies.json`（第 3.0 節） | `<身體>` 是 `nav_bodies.json` 裡的名字；id 是 `object_fps_pvp.nav.<地圖>.<身體>`；塊的 id 由 `asset_builder` 取（接 `.tiles.` 與檔名），沒有人用它指名 |
+| 怪物走的面 | `maps/<地圖>/nav/<身體>/`：`nav.json` 與 `tiles/`，由 `voxel_map_editor bake-nav` 烘出，不手改。輸入在 `maps-src/`：遊戲從場景產生的 `<地圖>.nav.json`，與作者寫的 `nav_bodies.json`（第 3.0 節） | `<身體>` 是 `nav_bodies.json` 裡的名字；id 是 `object_fps_pvp.nav.<地圖>.<身體>`；塊的 id 由 `asset_builder` 取（接 `.tiles.` 與檔名），沒有人用它指名 |
 | 只有測試用的素材 | `tests/object_fps_pvp/fixtures/`，不出貨（第 7 節） | |
 | 原始檔、交付包、原始錄音 | repo 外（第 8 節） | 依交付版本 |
 | 生成腳本（例如程序生成的音效） | `apps/object_fps_pvp/<子目錄>/` | 腳本裡不寫 AssetId |
@@ -149,9 +149,9 @@ arena 檔用選填的 `nav` 指名自己的面：
 - `search_polygons` 是找一次路最多看幾片，`step_polygons` 是一步看滿幾片後不再開始找新的路。都可以不寫，預設如上。隨意走的怪物找下一站（第 3.11 節）不算在內：全部怪物合起來每步最多找一次，另外最多看 256 片。
 - 只有權威端（Match、單機）讀面。面不是從這張地圖烘的，或讀不到，World 就停在生成中並說原因。
 
-移動了門、靶子、箱子等會擋人的東西，或改了地圖以後，做三步。忘了哪一步，測試都會失敗並說出要做什麼：
+移動了門、靶子、箱子等會擋人的東西，或改了地圖以後，做三步。忘了哪一步，遊戲的檢查會提醒（黃字），測試也會失敗並說出要做什麼：
 
-1. 在 `<地圖>.nav.json` 的 `solids` 改成同樣的盒子（門要有關著與打開兩個）；東西移走了，舊的盒子也要刪。
+1. 讓遊戲產生設定，不手改：`gyo_object_fps_pvp-inspect nav-settings <內容資料夾> maps/<地圖檔>.json --write <內容資料夾>/maps-src/<地圖>.nav.json`。`<地圖>` 是地形的資料夾名。它說不用算時不寫檔，結束碼 0；做不到或內容有錯時也不寫，說出原因，結束碼不是 0。
 2. 重烘：`voxel_map_editor bake-nav <地圖資料夾> <地圖>.nav.json nav_bodies.json <地圖資料夾>/nav`。改 `nav_bodies.json` 會讓所有地圖的面都過期，要一起重烘。
 3. 重新登記：塊的檔名帶內容的 hash，內容變了就換名字。用 `asset_builder import` 再匯入一次索引，它會連新的塊一起登記；再把 `asset_catalog.json` 裡舊的塊那幾行刪掉。
 
