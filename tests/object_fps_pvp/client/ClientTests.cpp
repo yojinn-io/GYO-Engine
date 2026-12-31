@@ -23401,13 +23401,18 @@ TEST_CASE("client: ambience: what the mixer has no room for is sent again once i
     REQUIRE(ComesToPlay(*setup, 1));
     (void)Listen(*setup, 1.0);
     // The mixer takes nothing in while nobody listens: one change a frame fills what it holds of them.
+    std::uint32_t changes = GYO::Engine::Audio::MixerConfig{}.queueCapacity;
+    bool isLeaving = false;
+    SUBCASE("the one that goes") { isLeaving = true; }
+    SUBCASE("the one that comes") { changes -= 2; } // what lets go of the last one still has room
     auto* const ambience = setup->client->Buffer().Find<PC::Ambience>();
-    for (std::uint32_t change = 0; change <= GYO::Engine::Audio::MixerConfig{}.queueCapacity; ++change) {
+    for (std::uint32_t change = 0; change < changes; ++change) {
         ambience->ChangeVolume(change % 2 == 0 ? 0.25F : 0.5F, 0.1);
         setup->Frames(1);
     }
     Enter(*setup, SoloIn(kCorners));
-    setup->Frames(5);
+    const auto stats = [&] { return MixerOf(*setup).Stats(); };
+    REQUIRE_MESSAGE(FramesUntil(*setup, [&] { return isLeaving ? stats().gainsDroppedQueueFull > 0 : stats().droppedQueueFull > 0; }), "the premise: there was no room");
     REQUIRE_MESSAGE(ComesToPlay(*setup, 2), "[pvp-ambience-full]");
     CHECK_MESSAGE(Listen(*setup, 1.5).back() == doctest::Approx(kHumLevel).epsilon(0.01), "[pvp-ambience-full]");
     CHECK_MESSAGE(AmbiencePlaying(*setup) == Plays{2}, "[pvp-ambience-full] the last one went all the same");
