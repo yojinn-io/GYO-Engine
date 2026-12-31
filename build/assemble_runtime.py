@@ -163,7 +163,7 @@ def report_entries(catalogs, jobs, results):
 
 
 def content_files(product, assets, table, cache, entries=None, private=None):
-    """[(deployed relative path, Path or bytes)] in writing order: files, then catalogs, PRIVATE_JSON, then content.json.
+    """[(deployed relative path, Path or bytes)] in writing order: PRIVATE_JSON, files, catalogs, then content.json.
 
     entries, when given, receives report_entries. private: the content root of the private animations.
 
@@ -202,7 +202,8 @@ def content_files(product, assets, table, cache, entries=None, private=None):
         touched = bool(own.get(name)) or any(entry["path"] in converted for entry in catalog["assets"])
         files.append((name, deployed_catalog(catalog, jobs, results) if touched else regular(assets, name)))
     if code is not None:
-        files.append((PRIVATE_JSON, (json.dumps({"version": 1, "code": code}) + "\n").encode("utf-8")))
+        # First: a deployment that is cut short has no private animation without the mark that packaging refuses.
+        files.insert(0, (PRIVATE_JSON, (json.dumps({"version": 1, "code": code}) + "\n").encode("utf-8")))
     files.append((CONTENT_JSON, descriptor))
     if entries is not None:
         entries.extend(report_entries(catalogs, jobs, results))

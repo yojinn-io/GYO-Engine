@@ -516,10 +516,12 @@ xvfb-run() {
                                       encoding="utf-8", timeout=60, check=True).stdout.splitlines()
             git("init", "--quiet")
             shutil.copy2(ROOT / ".gitignore", folder)
-            for name in ("assets/private/sample/walk.fbx", "assets/sample/walk.fbx", "assets/sample/private/walk.fbx"):
+            for name in ("assets/private/sample/walk.fbx", "assets/sample/walk.fbx", "assets/sample/private/walk.fbx",
+                         "build/target-private/sample/bin/assets/sample/walk.fbx"):
                 path = Path(folder, name)
                 path.parent.mkdir(parents=True)
                 path.write_text("walk", encoding="utf-8")
+            self.assertEqual(git("status", "--porcelain", "--untracked-files=all", "build"), [])
             public = ["assets/sample/private/walk.fbx", "assets/sample/walk.fbx"]
             for kind in ("a folder", "a clone", "a link"):
                 with self.subTest(kind):
@@ -557,14 +559,16 @@ xvfb-run() {
         # Only what is played on the author's machine has the private animations, in an output no other build writes to.
         self.assertEqual([name for name in presets if "GYO_PRIVATE_ASSETS" in cache(name)], ["private"])
         self.assertEqual([name for name in presets if "GYO_OUTPUT_ROOT" in cache(name)], ["private"])
-        # The folder that .gitignore has.
+        # The folders that .gitignore has.
         self.assertEqual(cache("private")["GYO_PRIVATE_ASSETS"], "${sourceDir}/assets/private")
+        self.assertEqual(cache("private")["GYO_OUTPUT_ROOT"], "${sourceDir}/build/target-private")
         for folder in (".github", "build/ci", "tests/common/mutation"):
             for path in (ROOT / folder).rglob("*"):
                 if path.suffix in (".yml", ".yaml", ".py", ".sh", ".ps1", ".cmake", ".json"):
                     text = path.read_text(encoding="utf-8")
-                    self.assertNotIn("GYO_PRIVATE_ASSETS", text, path)
-                    self.assertNotRegex(text, r"""preset['"]?[\s:=,]+['"]?private\b""", path)
+                    for name in ("GYO_PRIVATE_ASSETS", "target-private"):
+                        self.assertNotIn(name, text, path)
+                    self.assertNotRegex(text, r"""(?i)preset['"]?[\s:=,]+['"]?private\b""", path)
         # File watching (render-pipeline declaration 20, Q-B3-2): built for development (dev and what inherits it),
         # not in the core preset, which L1's OFF build uses.
         for name, expected in (("dev", "ON"), ("test", "ON"), ("ci-windows", "ON"), ("ci-linux", "ON"),
