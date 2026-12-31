@@ -278,9 +278,9 @@ TEST_CASE("PvP sound settings: a character's file says what its monsters sound l
         CHECK_MESSAGE(!wrong.empty(), "[boss-sound-refused]");
     }
     CHECK_MESSAGE(falls(R"("clip": "a", "volume": 1, "group": "music")") == "sounds.falls.group 'music' is not one of the sound settings' groups", "[boss-sound-refused] " << error);
-    CHECK_MESSAGE(refused(text(R"(, "strikes": {"clip": "a", "volume": 9, "group": "effects"})", "")) == "attacks[0].strikes.volume is not in [0, 4]",
+    CHECK_MESSAGE(refused(text(R"(, "strikes": {"clip": "a", "volume": 9, "group": "effects"})", "")) == "attacks[0].strikes.volume is not from 0 to 4",
                   "[boss-sound-which] " << error);
-    CHECK_MESSAGE(refused(text("", R"(, "covers": )" + cue)) == "attacks[1].covers is of an attack that exposes nothing", "[boss-sound-names] " << error);
+    CHECK_MESSAGE(refused(text("", R"(, "covers": )" + cue)) == "attacks[1]: covers is of an attack that exposes nothing", "[boss-sound-names] " << error);
     // They were beside the attacks, by their names (version 17).
     CHECK_MESSAGE(refused(text("", "", R"(, "sounds": {"attacks": {"slam": {"begins": )" + cue + "}}}")) == "sounds takes no 'attacks'", "[boss-sound-names] " << error);
 }
@@ -370,7 +370,7 @@ TEST_CASE("PvP sound settings: a character's file says what its moods and its st
     const std::vector<std::pair<std::string, std::string>> refused{
         // They were in sounds, by the moods' names (version 17).
         {text(R"({"name": "calm"})", R"("moods": {"calm": {}})"), "sounds takes no 'moods'"},
-        {mood(R"("enter": {"clip": "a", "volume": 9, "group": "effects"})"), "moods[0].enter.volume is not in [0, 4]"},
+        {mood(R"("enter": {"clip": "a", "volume": 9, "group": "effects"})"), "moods[0].enter.volume is not from 0 to 4"},
         {mood(R"("leave": {})"), "moods[0] takes no 'leave'"},
         {mood(R"("enter": {"volume": 1, "group": "effects"})"), "missing member clip"},
         {mood(R"("enter": {)" + cue + R"(, "seconds": 1})"), "moods[0].enter takes no 'seconds'"},

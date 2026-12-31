@@ -424,6 +424,10 @@ TEST_CASE("world: solid part: a part that cannot stand in the way is refused, an
     const std::size_t movement = model.find("\"movement\"");
     REQUIRE(movement != std::string::npos);
     model.replace(movement, model.find('}', movement) + 1 - movement, R"("remains_seconds": 1, "solid_part": "body")");
+    // (Kind writes its names.)
+    const std::size_t names = model.find("\"id\""), hitbox = model.find("\"hitbox\"");
+    REQUIRE((names != std::string::npos && hitbox != std::string::npos));
+    model.erase(names, model.find('\n', hitbox) - names);
     refused(model, kTrunkHits, "with a model");
 
     std::string error;
