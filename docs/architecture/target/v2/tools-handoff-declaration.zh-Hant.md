@@ -232,7 +232,7 @@ Engine 的公開介面、`build/ci/`、`.github/`、`build/acceptance/common/`�
 
 - 兩個 PR 可以同時寫，程式檔不重疊；**先合併 assets PR**，打包的腳本就直接從新位置拿地形原始檔。
 - 第一包等聲音 PR、素材 PR 1～3、打包兩個 PR 都進 master 之後才做（主會話 2026-12-31）。
-- **發第一包之前排演一次**：用真的那一包，「データ」每一頁各改一格、地圖搬一個箱子、匯入一個聲音，交回，照第 3.3 節收件，跑完整測試，把紅的列給主會話。機器由主會話排。不在這兩個 PR 的合併條件裡。
+- **發第一包之前排演一次**：用真的那一包，「データ」每一頁各改一格、地圖搬一個箱子、匯入一個聲音（擺設 PR 2 已進 master 時，再在撤離圖放一個擺設），交回，照第 3.3 節收件，跑完整測試，把紅的列給主會話。機器由主會話排。不在這兩個 PR 的合併條件裡。
 - 實作 Opus／high；設計審查 Opus／high；純淨 Code Review Opus／high（工具，不是機構）。
 - 自動突變照每個 PR 上限 70 條；`tools/pack_editor.py` 是一次性的腳本，不做突變，靠 H-4～H-6。
 - 會撞到的卡：資料卡（`local_43233af9`）、素材卡（`local_f55e01f6`）、聲音頁與說明文字卡（`local_c6253eeb`）（`EditorWindow.cpp`、`words.json`，各幾行；動工前通知）；怪物模型的 `-private`（`games/object_fps_pvp/CMakeLists.txt`）與 `-private-editor`（也在 `bake.json` 加一個路徑，和打包的 (c) 是同一塊）。動工前通知。
