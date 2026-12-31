@@ -2,6 +2,7 @@
 
 #include "editor/assets/Assets.hpp"
 #include "editor/assets/gui/Preview.hpp"
+#include "editor/assets/gui/Timeline.hpp"
 #include "editor/foundation/gui/Look.hpp"
 
 #include <imgui.h>
@@ -9,6 +10,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <functional>
+#include <map>
 #include <memory>
 #include <optional>
 #include <string>
@@ -28,6 +30,8 @@ public:
         std::function<std::vector<Candidate>()> open;
         // What people call a place; empty for one nobody there knows.
         std::function<std::string(const editor::gui::Speech& speech, const Use& use)> nameOf;
+        // How loud a group of sounds is; none: the game has none of that name.
+        std::function<std::optional<double>(const std::string& group)> volumeOf;
     };
     // author: who brought something in last.
     [[nodiscard]] static Result<AssetsWindow> Open(std::shared_ptr<const Project> project, Workspace workspace, Elsewhere elsewhere, std::string author);
@@ -50,6 +54,11 @@ public:
     void DrawList(const editor::gui::Speech& speech);
     void DrawView(const editor::gui::Speech& speech, Tools& tools);
     void DrawProperties(const editor::gui::Speech& speech, Pictures& pictures);
+    // Below all three, as wide as the window: a clip over its time. 0: there is none to be seen.
+    [[nodiscard]] float TimelineHeight() const { return preview_.Now().clips ? Timeline::kHeight : 0; }
+    void DrawTimeline(const editor::gui::Speech& speech);
+    // Once a frame: what is not looked at is not heard.
+    void Update(audio_preview::PreviewPlayer& preview, bool isShown);
     // The one the author clicked; none otherwise. Good until the next change.
     [[nodiscard]] const Problem* DrawProblems(const editor::gui::Speech& speech) const;
     [[nodiscard]] std::vector<editor::gui::Hint> Hints(const editor::gui::Speech& speech) const;
@@ -69,10 +78,11 @@ public:
     [[nodiscard]] bool CanRedo() const noexcept { return !replacing_ && !importing_ && assets_.CanRedo(); }
 
     [[nodiscard]] const Problems& Wrong() const noexcept { return problems_; }
+    [[nodiscard]] const Timeline& Time() const noexcept { return timeline_; }
     [[nodiscard]] const std::string& Author() const noexcept { return author_; }
 
 private:
-    enum class Holds : std::uint8_t { Model = 1, Picture, Sound };
+    enum class Holds : std::uint8_t { Model = 1, Clips, Picture, Sound };
     // Who made it, as it is filled in.
     struct Maker final {
         enum class Who : std::uint8_t { AsBefore, Mine, Another } who = Who::Mine;
@@ -104,9 +114,20 @@ private:
 
     AssetsWindow(Assets assets, std::shared_ptr<const Project> project, Elsewhere elsewhere, std::string author);
 
-    [[nodiscard]] static std::optional<Holds> HeldBy(const Asset& asset);
-    [[nodiscard]] Subject Read(const Asset& asset) const;
+    // What a clip can be played on, of one of the kinds it moves.
+    struct On final {
+        std::vector<std::string> models; // their ids
+        std::string shown;               // empty: it fits none
+    };
+
+    [[nodiscard]] static Holds HeldBy(const Asset& asset);
+    [[nodiscard]] Subject Read(const Asset& asset);
+    [[nodiscard]] Subject ReadClip(const Asset& asset);
     void Look(const std::string& id);
+    // What happens at the moments of the clip, as the files have it.
+    void HearMoments();
+    [[nodiscard]] const GYO::Engine::Model::AnimationClip& Clip() const { return preview_.Now().clips->clips[preview_.Now().clip]; }
+    void DrawClip(const editor::gui::Speech& speech);
     void FindUses(); // of the one that is looked at
     // What there is may be another by now.
     void Changed();
@@ -148,6 +169,12 @@ private:
     std::vector<Use> uses_;
     std::vector<Asset> models_; // that have the picture which is shown
     Preview preview_;
+    Timeline timeline_;
+    std::uint32_t clip_ = 0;                  // of the file's
+    std::vector<On> on_;                      // of each kind the clip moves
+    std::map<std::string, std::string> onto_; // the model that was chosen, by its kind and set
+    std::string wanted_;                      // to be looked at with the next frame
+    std::map<std::string, Subject> read_;     // models, by their ids, until something changes
 
     std::optional<Replacing> replacing_;
     float replacingHeight_ = 0; // of the question about it

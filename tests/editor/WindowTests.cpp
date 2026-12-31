@@ -5993,6 +5993,7 @@ TEST_CASE("in the table a name and what is under it are whole, a column's name e
 
 namespace {
 
+const std::string kHeldFolder = "weapons/bow/held";
 const std::string kSheet = "weapons/bow/held/pictures/Sheet.png";
 const std::string kSheetOfAxe = "weapons/axe/held/pictures/Sheet.png";
 
@@ -6016,6 +6017,29 @@ fs::path MakeTownWithAssets(const std::string& name) {
         {"id": "example.model.axe", "type": "model", "path": "weapons/axe/held/models/Held.fbx"},
         {"id": "example.picture.bow.sheet", "type": "image", "path": "weapons/bow/held/pictures/Sheet.png"},
         {"id": "example.picture.axe.sheet", "type": "image", "path": "weapons/axe/held/pictures/Sheet.png"}, )"));
+    return root;
+}
+
+// The bow has two clips of two seconds, one that the game fires with, and a sound a second after the other's start.
+fs::path MakeTownWithClips(const std::string& name) {
+    const auto root = MakeTownWithAssets(name);
+    const auto content = ContentFolder(root);
+    WriteFile(content / kHeldFolder / "clips/Load.fbx", FbxClip("Load", "Face", 2));
+    WriteFile(content / kHeldFolder / "clips/Fire.fbx", FbxClip("Fire", "Face", 2));
+    WriteFile(content / kHeldFolder / "bow_held.json", R"({"events": "example.events.bow", "event_sounds": "example.sounds.bow", "clips": {"Shoot": "example.clip.bow.fire"}})");
+    WriteFile(content / kHeldFolder / "events.json", R"({"schema": "gyo.anim_events", "version": 2, "clips": [
+        {"model_asset_id": "example.clip.bow.load", "clip": "Load", "events": [{"seconds": 1.0, "event": "load"}, {"seconds": 1.5, "event": "of_the_file"}]}]})");
+    WriteFile(content / kHeldFolder / "sounds.json", R"({"schema": "gyo.event_sounds", "version": 2, "animation_events_asset_id": "example.events.bow", "events": {
+        "load": {"sound_asset_id": "example.audio.click", "sync_seconds": 0.0, "gain": 0.5, "group": "effects"},
+        "fire": {"sound_asset_id": "example.audio.click", "sync_seconds": 0.0, "gain": 1.0, "group": "effects"}}})");
+    std::string catalog = ReadFile(content / "asset_catalog.json");
+    const std::string first = "\"assets\": [";
+    WriteFile(content / "asset_catalog.json", catalog.insert(catalog.find(first) + first.size(), R"(
+        {"id": "example.clip.bow.load", "type": "model", "path": "weapons/bow/held/clips/Load.fbx"},
+        {"id": "example.clip.bow.fire", "type": "model", "path": "weapons/bow/held/clips/Fire.fbx"},
+        {"id": "example.held.bow", "type": "text", "path": "weapons/bow/held/bow_held.json"},
+        {"id": "example.events.bow", "type": "text", "path": "weapons/bow/held/events.json"},
+        {"id": "example.sounds.bow", "type": "text", "path": "weapons/bow/held/sounds.json"}, )"));
     return root;
 }
 
@@ -6329,8 +6353,47 @@ TEST_CASE("a file that is there and not registered is a problem that leads to it
     CHECK(on.Assets().Wrong().size() == count - 1);
 }
 
+TEST_CASE("a clip plays on the model of its set with its markers and its sounds, the shot's with the clip that is fired with") {
+    const auto root = MakeTownWithClips("window-clip");
+    OnAsset on(root, "example.clip.bow.load", true);
+    for (const char* const word : {"0.00 秒", "長さ 2.00 秒", "この動きの音 1 つ", "入る", "of_the_file", "このゲームでは使っていません"}) CHECK_MESSAGE(Says(word), word);
+    CHECK_FALSE(Says("撃った時"));
+    CHECK(piecesDrawn == 1);
+    on.Press({"view", "###asset.bones_alone"});
+    CHECK(piecesDrawn == 0);
+    on.Press({"view", "###asset.model_alone"});
+    // A frame on is a sixtieth of a second.
+    for (int time = 0; time < 3; ++time) on.user.Tap(KeyCode::Period);
+    on.user.Settle();
+    CHECK(Says("0.05 秒"));
+    on.user.Tap(KeyCode::Comma);
+    on.user.Settle();
+    CHECK(Says("0.03 秒"));
+
+    CHECK(on.user.Hear() == 0);
+    on.user.Tap(KeyCode::Space);
+    int heard = 0;
+    on.user.Until([&] { return (heard = on.user.Hear()) != 0; });
+    CHECK(heard == kLoud / 2);
+    const double at = on.Assets().Time().Seconds();
+    CHECK_MESSAGE((at > 0.85 && at < 1.3), at);
+    on.user.Tap(KeyCode::Space);
+    CHECK_FALSE(on.Assets().Time().IsPlaying());
+
+    on.Go("example.clip.bow.fire");
+    CHECK(Says("撃った時"));
+    CHECK_FALSE(Says("入る"));
+    CHECK_FALSE(Says("このゲームでは使っていません"));
+    on.user.Tap(KeyCode::Space);
+    on.user.Until([&] { return on.user.Hear() == kLoud; });
+    // What is not looked at is not heard, nor goes on.
+    on.user.Window().Show(app::EditorWindow::Part::Maps);
+    on.user.Settle();
+    CHECK_FALSE(on.Assets().Time().IsPlaying());
+}
+
 TEST_CASE("in both languages what is said of assets has its room") {
-    const auto root = MakeTownWithAssets("window-assets-room");
+    const auto root = MakeTownWithClips("window-assets-room");
     OnAsset on(root, "example.model.bow");
     const auto fits = [&](const std::string& part) {
         CAPTURE(part);
@@ -6341,9 +6404,13 @@ TEST_CASE("in both languages what is said of assets has its room") {
     };
     for (const Language language : {Language::Japanese, Language::English}) {
         on.user.Window().Speak(language);
-        for (const std::string id : {"example.model.bow", "example.picture.bow.sheet", "example.audio.click"}) {
+        for (const std::string id : {"example.model.bow", "example.clip.bow.load", "example.picture.bow.sheet", "example.audio.click"}) {
             CAPTURE(id);
             on.Go(id);
+            if (id == "example.clip.bow.load") {
+                for (const std::string part : {"list", "timeline", "properties"}) fits(part);
+                continue;
+            }
             for (const std::string part : {"editor", "bar", "list", "names", "view", "properties"}) fits(part);
             if (id == "example.model.bow") continue;
             on.Press({"properties", "###replace"});

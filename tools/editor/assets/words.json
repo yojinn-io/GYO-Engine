@@ -92,6 +92,26 @@
     {"word": "hint.asset_nearer", "ja": "近づく・離れる", "en": "Nearer, farther"},
     {"word": "hint.asset_whole", "ja": "全体を見る", "en": "See all of it"},
     {"word": "hint.asset_wave", "ja": "波形をクリック", "en": "Click the wave"},
-    {"word": "hint.asset_from_there", "ja": "そこから聞く", "en": "Listen from there"}
+    {"word": "hint.asset_from_there", "ja": "そこから聞く", "en": "Listen from there"},
+    {"word": "asset.clips", "ja": "動き", "en": "Animations"},
+    {"word": "asset.model_alone", "ja": "モデル", "en": "Model"},
+    {"word": "asset.bones_over", "ja": "骨も重ねる", "en": "Bones over it"},
+    {"word": "asset.bones_alone", "ja": "骨だけ", "en": "Bones alone"},
+    {"word": "asset.play_clip", "ja": "再生", "en": "Play"},
+    {"word": "asset.speed_one", "ja": "1 倍", "en": "1x"},
+    {"word": "asset.loop", "ja": "くり返す", "en": "Repeat"},
+    {"word": "asset.seconds", "ja": "{now} 秒", "en": "{now} s"},
+    {"word": "asset.clip_row", "ja": "動き", "en": "Animation"},
+    {"word": "asset.marker_row", "ja": "マーカー", "en": "Markers"},
+    {"word": "asset.sound_row", "ja": "音", "en": "Sounds"},
+    {"word": "asset.no_sounds", "ja": "この動きに音は付いていません", "en": "No sound is on this animation"},
+    {"word": "asset.sound_unread", "ja": "「{name}」は読めません", "en": "\"{name}\" cannot be read"},
+    {"word": "asset.seen_on", "ja": "どのモデルで見る", "en": "Seen on"},
+    {"word": "asset.clip_unused", "ja": "このゲームでは使っていません", "en": "This game does not use it"},
+    {"word": "asset.clip_long", "ja": "長さ {now} 秒", "en": "{now} s long"},
+    {"word": "asset.fits_none", "ja": "骨の合うモデルがないので、骨だけを表示します", "en": "No model has these bones, so they are shown alone"},
+    {"word": "asset.clip_sounds", "ja": "この動きの音 {count} つ", "en": "Sounds on it: {count}"},
+    {"word": "hint.asset_plays", "ja": "再生・停止", "en": "Play, stop"},
+    {"word": "hint.asset_frame", "ja": "前後の 1 コマ", "en": "One frame back, on"}
   ]
 }

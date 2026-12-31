@@ -201,6 +201,7 @@ void EditorWindow::ReadAssets() {
             const auto map = std::ranges::find(project_->maps, std::optional(use.path), &MapEntry::scene);
             return map != project_->maps.end() ? map->id : data_ ? data_->NameAt(speech, use.path) : std::string();
         };
+        elsewhere.volumeOf = [this](const std::string& group) { return data_ ? data::GroupVolume(data_->Document().All(), group) : std::optional(1.0); };
         auto assets = assets::gui::AssetsWindow::Open(project_, *workspace_, std::move(elsewhere), settings_.author);
         if (assets) assets_.emplace(std::move(*assets));
         else noAssets_ = Base::Describe(assets.error());
@@ -656,6 +657,7 @@ void EditorWindow::Draw(Frame& frame) {
     if (map_) map_->Update(now);
     if (data_) data_->Update(ImGui::GetIO().DeltaTime);
     if (data_) data_->CanListen(preview_.CanPlay());
+    if (assets_) assets_->Update(preview_, ShowsAssets() && !refused_);
     preview_.Update(GYO::Engine::Time::Now());
     ShareRecords();
     AskGame(now);
@@ -952,7 +954,8 @@ void EditorWindow::DrawPlaces(const gui::Speech& speech, Frame& frame) {
     const float width = ImGui::GetContentRegionAvail().x;
     const std::size_t lines = ShowsData() ? gui::HintLines(data_->Hints(speech), width) : ShowsAssets() ? gui::HintLines(assets_->Hints(speech), width) : map_ ? level::gui::LevelWindow::HintLines(speech, width) : 1;
     const float hints = kHintsHeight + static_cast<float>(lines - 1) * ImGui::GetTextLineHeightWithSpacing();
-    const float height = ImGui::GetContentRegionAvail().y - hints -
+    const float timeline = ShowsAssets() ? assets_->TimelineHeight() : 0;
+    const float height = ImGui::GetContentRegionAvail().y - hints - timeline -
                          (showsProblems_ ? kProblemsHeight + ImGui::GetStyle().ItemSpacing.y : 0);
     constexpr ImGuiTableFlags kFlags = ImGuiTableFlags_Resizable | ImGuiTableFlags_Hideable | ImGuiTableFlags_BordersInnerV |
                                        ImGuiTableFlags_BordersOuterH;
@@ -1013,6 +1016,13 @@ void EditorWindow::DrawPlaces(const gui::Speech& speech, Frame& frame) {
             ImGui::EndChild();
         }
         ImGui::EndTable();
+    }
+    if (timeline > 0) {
+        ImGui::BeginChild("timeline", {0, timeline}, ImGuiChildFlags_AlwaysUseWindowPadding);
+        ImGui::BeginDisabled(Saving());
+        assets_->DrawTimeline(speech);
+        ImGui::EndDisabled();
+        ImGui::EndChild();
     }
     if (assets_) {
         if (auto wish = assets_->TakeWish()) AskFile(speech, frame, std::move(*wish));

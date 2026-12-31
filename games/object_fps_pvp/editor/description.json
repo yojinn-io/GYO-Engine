@@ -714,7 +714,7 @@
         "new": false,
         "moves": ["viewmodel", "arms_model"],
         "markers": {"path": "weapons/{owner}/viewmodel/viewmodel.anim_events.json", "id": "object_fps_pvp.anim_events.{owner}.viewmodel", "events": [{"event": "magazine_in", "once": true, "label": {"ja": "弾倉が入る", "en": "Magazine goes in"}, "help": {"ja": "リロードの音を、この時刻に合わせます", "en": "The reload's sound is timed to it"}}]},
-        "sounds": {"path": "weapons/{owner}/viewmodel/viewmodel.event_sounds.json", "id": "object_fps_pvp.event_sounds.{owner}.viewmodel", "groups": ["effects"], "events": [{"event": "shoot", "label": {"ja": "撃った時", "en": "When it is fired"}}], "from": {"path": "weapons/{owner}/viewmodel/{owner}_viewmodel.json", "markers": "animation_events_asset_id", "sounds": "event_sounds_asset_id"}}
+        "sounds": {"path": "weapons/{owner}/viewmodel/viewmodel.event_sounds.json", "id": "object_fps_pvp.event_sounds.{owner}.viewmodel", "groups": ["effects"], "events": [{"event": "shoot", "at": "Shoot", "label": {"ja": "撃った時", "en": "When it is fired"}}], "from": {"path": "weapons/{owner}/viewmodel/{owner}_viewmodel.json", "markers": "animation_events_asset_id", "sounds": "event_sounds_asset_id"}}
       },
       {
         "name": "sound",
