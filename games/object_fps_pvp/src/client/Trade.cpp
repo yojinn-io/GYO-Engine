@@ -1,5 +1,6 @@
 #include "object_fps_pvp/client/Trade.hpp"
 
+#include "object_fps_pvp/client/TakeOrder.hpp"
 #include "object_fps_pvp/world/ContentHash.hpp"
 #include "world/Random.hpp"
 
@@ -78,15 +79,14 @@ std::uint64_t HeldOf(const PW::ItemTree& own, const std::uint32_t definition) {
 }
 
 std::vector<PaidPart> PaidWith(const PW::ItemTree& own, const PW::ItemPrice& price, const GYO::Kernel::EntityId inHand) {
-    std::vector<const PW::HeldEntry*> payable = PayableOf(own, price.definition);
-    std::ranges::reverse(payable);
-    std::ranges::stable_sort(payable, {}, [&](const PW::HeldEntry* entry) { return std::pair(entry->count.value_or(1), entry->id == inHand); });
+    const std::vector<const PW::HeldEntry*> payable = PayableOf(own, price.definition);
+    std::vector<TakePlace> places;
+    for (const PW::HeldEntry* entry : payable) places.push_back({entry->count.value_or(1), entry->id == inHand});
     std::vector<PaidPart> paid;
     std::uint32_t left = price.count;
-    for (const PW::HeldEntry* entry : payable) {
-        if (left == 0) break;
-        paid.push_back({entry, std::min(left, entry->count.value_or(1))});
-        left -= paid.back().count;
+    for (const TakenFrom& taken : TakeInOrder(places, price.count)) {
+        paid.push_back({payable[taken.place], taken.pieces});
+        left -= taken.pieces;
     }
     GYO_ASSERT(left == 0 && "a price is paid once enough is held: WhyNotTaken says so first");
     return paid;

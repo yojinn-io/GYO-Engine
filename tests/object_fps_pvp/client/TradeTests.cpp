@@ -1,9 +1,11 @@
 // What a merchant has, asks and pays (client/Trade.hpp; pvp-merchant-rules declaration 3.2, 3.6). The numbers are the
-// tests' own merchant's and items': the shipped ones are their authors' to change.
+// tests' own merchant's and items': the shipped ones are their authors' to change. And the order it is paid in
+// (client/TakeOrder.hpp), which others take items by too.
 #include <doctest/doctest.h>
 
 #include "WorldTestSupport.hpp"
 
+#include "object_fps_pvp/client/TakeOrder.hpp"
 #include "object_fps_pvp/client/Trade.hpp"
 
 #include <algorithm>
@@ -158,6 +160,15 @@ TEST_CASE("client: trade: what a price is paid from: the smallest stacks first; 
     CHECK_MESSAGE((paid(same, {items.nails, 200}) == Paid{{14, 60}, {13, 60}, {12, 60}, {11, 20}}), "[pvp-merchant-pay-order] as large: the pack's first, the last place first");
     CHECK_MESSAGE((paid(same, {items.gun, 3}) == Paid{{17, 1}, {16, 1}, {15, 1}}), "[pvp-merchant-pay-order] what does not stack");
     CHECK_MESSAGE((paid(same, {items.gun, 3}, 16) == Paid{{17, 1}, {15, 1}, {16, 1}}), "[pvp-merchant-pay-order] the one in hand last");
+}
+
+TEST_CASE("client: take order: the smallest first, of those as large the last place first, the one in hand after them; fewer than wanted: all there are") {
+    using Taken = std::vector<PC::TakenFrom>;
+    const std::vector<PC::TakePlace> places{{60}, {0}, {45}, {60, true}, {60}};
+    CHECK_MESSAGE((PC::TakeInOrder(places, 60) == Taken{{2, 45}, {4, 15}}), "[pvp-take-order]");
+    CHECK_MESSAGE((PC::TakeInOrder(places, 225) == Taken{{2, 45}, {4, 60}, {0, 60}, {3, 60}}), "[pvp-take-order] all of them, nothing of the empty place");
+    CHECK_MESSAGE((PC::TakeInOrder(places, 1000) == Taken{{2, 45}, {4, 60}, {0, 60}, {3, 60}}), "[pvp-take-order] fewer than wanted: the caller sees by the sum");
+    CHECK_MESSAGE((PC::TakeInOrder(places, 0).empty() && PC::TakeInOrder({}, 5).empty()), "[pvp-take-order] nothing");
 }
 
 TEST_CASE("client: trade: what a merchant pays: the value at its rate, all together rounded down once; what it does not buy") {

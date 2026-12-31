@@ -216,6 +216,7 @@ gyo_game_add_library(client OUT_TARGET object_fps_pvp_client
     src/client/ModelDraw.cpp
     src/client/CarriedPlacer.cpp
     src/client/Merchants.cpp
+    src/client/TakeOrder.cpp
     src/client/Trade.cpp
     src/client/Overhead.cpp
     src/client/OverlayLines.cpp

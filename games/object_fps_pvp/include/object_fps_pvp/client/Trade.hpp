@@ -40,9 +40,8 @@ struct PaidPart final {
     const world::HeldEntry* from = nullptr;
     std::uint32_t count = 0;
 };
-// What a part of a price takes, of enough held (WhyNotTaken): the smallest stacks first, as a slot freed is room for what is
-// bought (the user's Q1 A). Of those as large, the last place first, so what is in the pack before what is on the player;
-// the item in hand (0: none) after the others.
+// What a part of a price takes, of enough held (WhyNotTaken), in TakeInOrder's order: of stacks as large, what is in the pack
+// goes before what is on the player. inHand: the item in hand (0: none).
 [[nodiscard]] std::vector<PaidPart> PaidWith(const world::ItemTree& own, const world::ItemPrice& price, GYO::Kernel::EntityId inHand);
 
 // Why an offer cannot be taken, before whether it fits is asked: it was taken as often as it may be, or a part of its price
