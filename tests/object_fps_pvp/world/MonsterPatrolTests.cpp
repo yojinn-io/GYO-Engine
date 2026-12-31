@@ -478,8 +478,7 @@ TEST_CASE("world: patrol: without a route, one that finds nowhere to go next goe
     CHECK_MESSAGE(there.Patrol().postState == PW::PostState::Looking, "[mp2-eight-draws]");
     there.Run(1);
     CHECK_MESSAGE(there.Patrol().postState == PW::PostState::Nowhere, "[mp2-eight-draws]");
-    there.Run(static_cast<int>(Ticks(0.5)));
-    CHECK_MESSAGE(there.Patrol().postState == PW::PostState::Nowhere, "[mp2-eight-draws] it rests on");
+    CHECK_FALSE_MESSAGE(there.Until([&] { return there.Patrol().postState != PW::PostState::Nowhere; }, 0.5), "[mp2-eight-draws] it rests on");
     // Where it can stand beside each place it draws is farther from home than it may go.
     wander = {.radius = 0.5F, .least = 0.1F, .way = 10.0F};
     there.World().ResourceMut<PW::WalkableGround>()->surfaces = {DrawnOver({{{7.7F, 0.0F, 7.7F}, {8.3F, 2.0F, 8.3F}}})};
