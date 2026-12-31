@@ -403,8 +403,7 @@ TEST_CASE("world: use: each reason it does not begin; then no use, and the reloa
 }
 
 TEST_CASE("world: use: where the players wear a copy of the save nothing is used, whatever the stage's rule says") {
-    auto content = Content();
-    UseMatch match(Kit(), content, Stage("safehouse"));
+    UseMatch match(Kit(), SafehouseEntering(sim::CarriedEntry::Worn, Content()), Stage("safehouse"));
     CHECK_MESSAGE(match.Ask(match.player, UseOf(match.bandage)).refused == ItemRefusal::WornFromSave, "[pvp-use-worn]");
     match.World().ResourceMut<PW::GameRules>()->tables.playerActions.useItems = true;
     CHECK_MESSAGE(match.Ask(match.player, UseOf(match.bandage)).refused == ItemRefusal::WornFromSave, "[pvp-use-worn]");

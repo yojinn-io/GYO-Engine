@@ -228,7 +228,7 @@
     { "line": "loading.others", "text": "ほかのプレイヤーを待っています…" },
     { "line": "loading.departing", "text": "出発しています…" },
     { "line": "pause.goes_on", "text": "対戦は続いています" },
-    { "line": "leave.items_lost", "text": "持ち物は全部失います。対戦は続きます。" },
+    { "line": "leave.items_lost", "text": "持ち物は全部失います。倉庫に入れた物は残ります。対戦は続きます。" },
     { "line": "leave.goes_on", "text": "対戦は続きます。" },
     { "line": "slot.primary", "text": "武器 1" },
     { "line": "slot.secondary", "text": "武器 2" },
