@@ -65,7 +65,9 @@ Result<Settings> ReadSettings(const std::string& userFolder) {
     for (const Json::Value folder : *recent) {
         if (const auto name = folder.AsString()) settings.recent.emplace_back(*name);
     }
-    if (const auto author = root.Find("author")) settings.author = author->AsString().value_or("");
+    if (const auto author = root.Find("author")) {
+        if (const auto name = author->AsString()) settings.author = std::string(*name);
+    }
     return settings;
 }
 

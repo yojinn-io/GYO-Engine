@@ -9,6 +9,7 @@
 #include "engine/transform/Transform.hpp"
 
 #include <cstdint>
+#include <optional>
 #include <utility>
 #include <vector>
 
@@ -49,7 +50,7 @@ private:
     std::vector<Standing> standing_;
     bool isNew_ = false;
     std::vector<GYO::Kernel::EntityId> entities_;
-    bool hasLight_ = false;
+    std::optional<GYO::Kernel::EntityId> light_;
 };
 
 // The Resource and its Systems, which run after the window's.

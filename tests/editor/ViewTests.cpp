@@ -239,9 +239,11 @@ TEST_CASE("the language, the games opened and where one was looked at are rememb
     settings.language = Language::English;
     for (int folder = 0; folder < 12; ++folder) settings.Opened("/games/" + std::to_string(folder));
     settings.Opened("/games/5");
+    settings.author = "Mika";
     REQUIRE(WriteSettings(user, settings).has_value());
     const Settings read = Need(ReadSettings(user));
     CHECK(read.language == Language::English);
+    CHECK(read.author == "Mika");
     REQUIRE(read.recent.size() == Settings::kMostRecent);
     CHECK(read.recent[0] == OneSpelling("/games/5"));
     CHECK(read.recent[1] == OneSpelling("/games/11"));

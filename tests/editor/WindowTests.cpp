@@ -2,6 +2,7 @@
 // them; what is drawn is read from the render World's commands.
 #include "EditorWindow.hpp"
 
+#include "AssetsExample.hpp"
 #include "SoundsExample.hpp"
 #include "TownMap.hpp"
 
@@ -5986,4 +5987,291 @@ TEST_CASE("in the table a name and what is under it are whole, a column's name e
     }
     CHECK(head.GetHeight() > context->FontSize); // two lines
     CHECK(std::abs(head.Max.x - numbers.Max.x) < 3);
+}
+
+// ---- the assets' workspace
+
+namespace {
+
+const std::string kSheet = "weapons/bow/held/pictures/Sheet.png";
+const std::string kSheetOfAxe = "weapons/axe/held/pictures/Sheet.png";
+
+// The town and its data with two models, whose pictures are the same, and a sound that a record names.
+fs::path MakeTownWithAssets(const std::string& name) {
+    const auto root = MakeTownWithData(name);
+    const auto content = ContentFolder(root);
+    AddSounds(DescriptionPath(ProjectFolder(root)), content);
+    WriteFile(content / kSounds, PlayedText(R"({"clip": "example.audio.click", "volume": 1.0, "group": "effects"})"));
+    WriteFile(content / "audio/click.wav", WavOf(kLoud));
+    for (const std::string owner : {"bow", "axe"}) {
+        WriteFile(content / ("weapons/" + owner + "/held/models/Held.fbx"), Fbx("../pictures/Sheet.png"));
+        WriteFile(content / ("weapons/" + owner + "/held/pictures/Sheet.png"), Png(4, 2, 'a'));
+    }
+    std::string catalog = ReadFile(content / "asset_catalog.json");
+    const std::string first = "\"assets\": [";
+    WriteFile(content / "asset_catalog.json", catalog.insert(catalog.find(first) + first.size(), R"(
+        {"id": "example.audio.click", "type": "sound", "path": "audio/click.wav"},
+        {"id": "example.model.bow", "type": "model", "path": "weapons/bow/held/models/Held.fbx"},
+        {"id": "example.model.axe", "type": "model", "path": "weapons/axe/held/models/Held.fbx"},
+        {"id": "example.picture.bow.sheet", "type": "image", "path": "weapons/bow/held/pictures/Sheet.png"},
+        {"id": "example.picture.axe.sheet", "type": "image", "path": "weapons/axe/held/pictures/Sheet.png"}, )"));
+    return root;
+}
+
+// A window on that asset, and files outside of the game.
+struct OnAsset final {
+    OnAsset(const fs::path& root, const std::string& id, const bool hasMixer = false) : user(root, ProjectFolder(root), hasMixer), content(ContentFolder(root)), outside(root / "outside") {
+        user.Settle();
+        user.Window().Show(app::EditorWindow::Part::Assets);
+        Go(id);
+    }
+    [[nodiscard]] assets::gui::AssetsWindow& Assets() {
+        REQUIRE(user.Window().Assets() != nullptr);
+        return *user.Window().Assets();
+    }
+    void Go(const std::string& id) {
+        REQUIRE(Assets().GoTo(id));
+        user.Settle();
+    }
+    void Press(const Widget& widget) {
+        user.Activate(widget);
+        user.Settle();
+    }
+    // What a system's window for files answers to the button before.
+    void Choose(const std::string& name, const std::string& bytes) {
+        WriteFile(outside / name, bytes);
+        Answer(name);
+    }
+    void Answer(const std::string& name) {
+        W::FileDialogResult result;
+        result.tag = ++asked;
+        result.outcome = W::FileDialogOutcome::Chosen;
+        result.path = Utf8(outside / name);
+        user.Window().Answer(result);
+        user.Settle();
+    }
+    void Import(const std::string& name, const std::string& bytes) {
+        Press({"list", "###import"});
+        Press({"##Combo_00", "###noise"});
+        Choose(name, bytes);
+    }
+    [[nodiscard]] std::string At(const std::string& path) const { return ReadFile(content / path); }
+    [[nodiscard]] bool Has(const std::string& path) const { return fs::exists(content / path); }
+
+    User user;
+    fs::path content;
+    fs::path outside;
+    std::uint64_t asked = 0;
+};
+
+// The pictures on the models that stand there, as the first byte of each.
+std::vector<char> PicturesShown() {
+    std::vector<char> shown;
+    for (const R::Mesh3d& mesh : meshes) {
+        const auto* const model = std::get_if<std::shared_ptr<const GYO::Engine::Model::ModelData>>(&mesh.model);
+        const auto* const image = std::get_if<std::shared_ptr<const GYO::Engine::Image::ImageData>>(&mesh.image);
+        if (model == nullptr || *model == nullptr || (*model)->meshes.front().positions.size() != 3 || image == nullptr || *image == nullptr) continue;
+        shown.push_back(static_cast<char>((*image)->Pixels()[0]));
+    }
+    std::ranges::sort(shown);
+    return shown;
+}
+
+} // namespace
+
+TEST_CASE("a game with kinds of assets has their workspace: a model stands beside the player with what it is of, and one goes from it to its picture") {
+    const auto root = MakeTownWithAssets("window-assets");
+    {
+        OnAsset on(root, "example.model.bow");
+        CHECK(on.user.Window().ShowsAssets());
+        CHECK(showsPicture);
+        for (const char* const word : {"Held", "手に持つモデル", "高さ 2 m", "幅 1 m", "三角形 1", "画像 1", "プレイヤー 1.8 m", "使っている所はありません"}) CHECK(Says(word));
+        CHECK(PicturesShown() == std::vector<char>{'a'});
+        const std::size_t all = piecesDrawn;
+        on.Press({"view", "###asset.player"});
+        CHECK(piecesDrawn == all - 2);
+        on.Press({"view", "###asset.lines"});
+        CHECK(piecesDrawn == 3); // the model, its height and its front
+        // Another thing in the map's picture is not in this one, nor this one in the map's.
+        on.user.Window().Show(app::EditorWindow::Part::Maps);
+        on.user.Settle();
+        CHECK(piecesDrawn == kAll);
+        on.user.Window().Show(app::EditorWindow::Part::Assets);
+        on.Press({"properties", kSheet, "###picture"});
+        CHECK(on.Assets().Place() == "example.picture.bow.sheet");
+        CHECK(Says("4 × 2"));
+        CHECK(Says("使っている所 1"));
+        on.Press({"properties", "###example.model.bow"});
+        CHECK(on.Assets().Place() == "example.model.bow");
+        on.Press({"list", "###asset.sounds"});
+        on.Press({"names", "###group_音", "###example.audio.click"});
+        CHECK(on.Assets().Place() == "example.audio.click");
+        CHECK(Says("効果音"));
+    }
+    User user(root);
+    user.Settle();
+    CHECK(user.Window().ShowsAssets());
+    CHECK(user.Window().Assets()->Place() == "example.audio.click");
+}
+
+TEST_CASE("a picture is exchanged after a look at the model with both, the same one of another model with it, and one step brings both back") {
+    const auto root = MakeTownWithAssets("window-assets-picture");
+    OnAsset on(root, "example.model.bow");
+    on.Press({"properties", kSheet, "###replace"});
+    on.Choose("new.png", Png(8, 4, 'b'));
+    CHECK(PicturesShown() == std::vector<char>{'a', 'b'});
+    for (const char* const word : {"「Sheet」を入れ替える", "大きさが変わります：4 × 2 → 8 × 4", "同じ中身のものがあります", "入れ替えた後"}) CHECK(Says(word));
+    CHECK(on.At(kSheet) == Png(4, 2, 'a')); // only looked at
+    // Who made it is not said yet.
+    on.Press({"replacing", "###replace_now"});
+    CHECK(on.At(kSheet) == Png(4, 2, 'a'));
+    on.user.Enter({"replacing", "###asset.maker_name"}, "Mika");
+    on.Press({"replacing", "###replace_now"});
+    CHECK(FindPart("replacing") == nullptr);
+    CHECK(on.At(kSheet) == Png(8, 4, 'b'));
+    CHECK(on.At(kSheetOfAxe) == Png(8, 4, 'b'));
+    CHECK(PicturesShown() == std::vector<char>{'b'});
+    CHECK(on.Assets().Place() == "example.model.bow");
+    on.user.Command(KeyCode::Z);
+    on.user.Settle();
+    CHECK(on.At(kSheet) == Png(4, 2, 'a'));
+    CHECK(on.At(kSheetOfAxe) == Png(4, 2, 'a'));
+    CHECK(PicturesShown() == std::vector<char>{'a'});
+
+    // The other one is left as it is. Whose it is is remembered.
+    on.Press({"properties", kSheet, "###replace"});
+    on.Choose("other.png", Png(4, 2, 'c'));
+    on.Press({"replacing", "###also"});
+    on.Press({"replacing", "###replace_now"});
+    CHECK(on.At(kSheet) == Png(4, 2, 'c'));
+    CHECK(on.At(kSheetOfAxe) == Png(4, 2, 'a'));
+    // One that is no picture says so and does not go in; one stops there.
+    on.Press({"properties", kSheet, "###replace"});
+    on.Choose("bad.png", "GIF89a");
+    CHECK(Says("PNG として読めません"));
+    on.Press({"replacing", "###replace_now"});
+    CHECK(on.At(kSheet) == Png(4, 2, 'c'));
+    CHECK_FALSE(on.Assets().CanUndo()); // not what is behind the question
+    on.Press({"replacing", "###stop"});
+    CHECK(FindPart("replacing") == nullptr);
+    CHECK(on.Assets().CanUndo());
+    User again(root);
+    again.Settle();
+    CHECK(again.Window().Assets()->Author() == "Mika");
+}
+
+TEST_CASE("a sound is heard before and after it is exchanged, and whatever names it goes on naming it") {
+    const auto root = MakeTownWithAssets("window-assets-sound");
+    OnAsset on(root, "example.audio.click", true);
+    const std::string played = on.At(kSounds);
+    CHECK(on.user.Hear() == 0);
+    on.Press({"view", "now", "###play"});
+    CHECK(on.user.Hear() == kLoud);
+    on.Press({"properties", "###replace"});
+    on.Choose("louder.wav", WavOf(3 * kLoud));
+    CHECK(on.user.Hear() == 0);
+    on.Press({"view", "then", "###play"});
+    CHECK(on.user.Hear() == 3 * kLoud);
+    on.Press({"view", "now", "###play"});
+    CHECK(on.user.Hear() == kLoud);
+    on.user.Enter({"replacing", "###asset.maker_name"}, "Mika");
+    on.Press({"replacing", "###replace_now"});
+    CHECK(on.At("audio/click.wav") == WavOf(3 * kLoud));
+    CHECK(on.At(kSounds) == played);
+    on.Press({"view", "now", "###play"});
+    CHECK(on.user.Hear() == 3 * kLoud);
+    // What is in use is not removed, and one is told where it is.
+    CHECK(Says("使っている所があるので削除できません"));
+    on.Press({"properties", "###remove"});
+    CHECK(on.Has("audio/click.wav"));
+    CHECK(context->OpenPopupStack.Size == 0);
+}
+
+TEST_CASE("sounds come in together, two of one name are said by both files, and one that nothing uses can be removed again") {
+    const auto root = MakeTownWithAssets("window-assets-import");
+    OnAsset on(root, "example.audio.click");
+    on.Import("Growl.wav", WavOf(kLoud));
+    CHECK(Says("取り込めます"));
+    CHECK(Says("audio/Growl.wav"));
+    on.Press({"list", "###more"});
+    on.Choose("more/growl.wav", WavOf(2 * kLoud));
+    CHECK(Says("「growl.wav」と「Growl.wav」が、同じ「growl」という名前になります"));
+    CHECK(HowOften("このままでは取り込めません") == 2);
+    on.user.Enter({"properties", "###asset.maker_name"}, "Mika");
+    on.Press({"list", "###import_now"});
+    CHECK_FALSE(on.Has("audio/Growl.wav"));
+    on.user.Enter({"properties", "###name"}, "growl_far");
+    on.user.Tap(KeyCode::Enter);
+    on.user.Settle();
+    CHECK(Says("audio/growl_far.wav"));
+    on.Press({"list", "###import_now"});
+    CHECK(on.At("audio/Growl.wav") == WavOf(kLoud));
+    CHECK(on.At("audio/growl_far.wav") == WavOf(2 * kLoud));
+    CHECK(on.Assets().Place() == "example.audio.growl");
+    CHECK(on.At("asset_catalog.json").find("example.audio.growl_far") != std::string::npos);
+    CHECK(Says("Mika"));
+    // The data knows it as well, once the game's files are read again.
+    on.user.Until([&] { return on.user.Window().Game()->PathOfId("example.audio.growl_far").has_value(); });
+
+    on.Press({"properties", "###remove"});
+    REQUIRE(context->OpenPopupStack.Size == 1);
+    CHECK(on.Has("audio/Growl.wav"));
+    on.Press({context->OpenPopupStack[0].Window->Name, "###remove_now"});
+    CHECK_FALSE(on.Has("audio/Growl.wav"));
+    CHECK(on.Assets().Place().empty());
+    on.user.Command(KeyCode::Z);
+    on.user.Settle();
+    CHECK(on.At("audio/Growl.wav") == WavOf(kLoud));
+    // A copy goes out, and never over a file.
+    on.Go("example.audio.growl");
+    on.Press({"properties", "###export"});
+    on.Answer("copy.wav");
+    CHECK(ReadFile(on.outside / "copy.wav") == WavOf(kLoud));
+    on.Press({"properties", "###export"});
+    on.Choose("there.wav", "mine");
+    CHECK(ReadFile(on.outside / "there.wav") == "mine");
+    CHECK(Says("できませんでした"));
+}
+
+TEST_CASE("a file that is there and not registered is a problem that leads to its registration") {
+    const auto root = MakeTownWithAssets("window-assets-unregistered");
+    WriteFile(ContentFolder(root) / "audio/left.wav", WavOf(kLoud));
+    OnAsset on(root, "example.model.bow");
+    on.Press({"bar", "###problems"});
+    CHECK(Says("audio/left.wav  ファイルはありますが、登録されていません"));
+    const std::size_t count = on.Assets().Wrong().size();
+    const auto one = std::ranges::find(on.Assets().Wrong(), "audio/left.wav", &Problem::path);
+    REQUIRE(one != on.Assets().Wrong().end());
+    on.Press({"problems", "###asset" + std::to_string(one - on.Assets().Wrong().begin())});
+    on.user.Enter({"properties", "###asset.maker_name"}, "Mika");
+    on.Press({"list", "###import_now"});
+    CHECK(on.Assets().Place() == "example.audio.left");
+    CHECK(on.At("audio/left.wav") == WavOf(kLoud));
+    CHECK(on.Assets().Wrong().size() == count - 1);
+}
+
+TEST_CASE("in both languages what is said of assets has its room") {
+    const auto root = MakeTownWithAssets("window-assets-room");
+    OnAsset on(root, "example.model.bow");
+    const auto fits = [&](const std::string& part) {
+        CAPTURE(part);
+        CHECK(PartOf({part}).ScrollMax.x == 0);
+        CHECK(IsTextApart(PartOf({part})));
+    };
+    for (const Language language : {Language::Japanese, Language::English}) {
+        on.user.Window().Speak(language);
+        for (const std::string id : {"example.model.bow", "example.picture.bow.sheet", "example.audio.click"}) {
+            CAPTURE(id);
+            on.Go(id);
+            for (const std::string part : {"editor", "bar", "list", "names", "view", "properties"}) fits(part);
+            if (id == "example.model.bow") continue;
+            on.Press({"properties", "###replace"});
+            on.Choose("a_file_with_quite_a_long_name.png", id == "example.audio.click" ? WavOf(kLoud) : Png(8, 4, 'b'));
+            for (const std::string part : {"editor", "view", "properties", "replacing"}) fits(part);
+            on.Press({"replacing", "###stop"});
+        }
+        on.Import("a_file_with_quite_a_long_name.wav", WavOf(kLoud));
+        for (const std::string part : {"editor", "list", "view", "properties"}) fits(part);
+        on.Press({"list", "###stop"});
+    }
 }

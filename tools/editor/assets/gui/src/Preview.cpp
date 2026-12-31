@@ -151,7 +151,7 @@ void Preview::Draw(const Gui::Speech& speech, Tools& tools) {
     }
     for (std::size_t which = 0; which < count; ++which) {
         Side& side = sides_[which];
-        ImGui::PushID(static_cast<int>(which));
+        ImGui::PushID(which == 0 ? "now" : "then");
         const auto at = static_cast<float>(which);
         const ImVec2 low = isSound ? ImVec2(corner.x, corner.y + at * (size.y + kBetween)) : ImVec2(corner.x + at * (size.x + kBetween), corner.y);
         ImGui::SetCursorScreenPos(low);
@@ -183,7 +183,7 @@ void Preview::DrawChoices(const Gui::Speech& speech) {
     const auto toggle = [&](const char* word, const bool isOn, const bool isFirst) {
         const std::string text = speech(word);
         if (!isFirst) Gui::BesideIfRoom(text);
-        ImGui::PushStyleColor(ImGuiCol_Text, isOn ? color::kGreen : color::kMuted);
+        ImGui::PushStyleColor(ImGuiCol_Text, isOn ? color::kOrange : color::kMuted);
         const bool pressed = ImGui::Button((text + "###" + word).c_str());
         ImGui::PopStyleColor();
         return pressed;
@@ -299,7 +299,7 @@ void Preview::DrawSound(const Gui::Speech& speech, Side& side, Tools& tools, con
     for (std::size_t at = 0; at < side.wave.size(); ++at) {
         const float x = low.x + static_cast<float>(at);
         const auto& [least, most] = side.wave[at];
-        list.AddRectFilled({x, middle - most * height / 2}, {x + 1, std::max(middle - least * height / 2, middle - most * height / 2 + 1)}, color::kBlue);
+        list.AddRectFilled({x, middle - most * height / 2}, {x + 1, std::max(middle - least * height / 2, middle - most * height / 2 + 1)}, color::kOrange);
     }
     const Audio::Playhead playhead = tools.preview.Position();
     const bool plays = side.played.Valid() && tools.preview.Current() == side.played && playhead.status != Audio::Playhead::Status::NotPlaying;

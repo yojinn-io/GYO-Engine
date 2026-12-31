@@ -801,7 +801,7 @@ void EditorWindow::DrawWorkspaces(const gui::Speech& speech) {
     };
     workspace("window.map", color::kGreen, Part::Maps);
     if (data_) workspace("window.data", color::kBlue, Part::Data);
-    if (assets_) workspace("window.assets", color::kWarning, Part::Assets);
+    if (assets_) workspace("window.assets", color::kOrange, Part::Assets);
     if (!ShowsData()) return;
     const auto arrow = [&](const char* icon, const char* word, const bool can) {
         ImGui::SameLine();

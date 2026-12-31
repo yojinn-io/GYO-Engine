@@ -24,6 +24,7 @@ inline constexpr ImU32 kGreen = IM_COL32(47, 125, 87, 255);
 inline constexpr ImU32 kGreenSoft = IM_COL32(225, 236, 230, 255);
 inline constexpr ImU32 kBlue = IM_COL32(41, 98, 184, 255);
 inline constexpr ImU32 kBlueSoft = IM_COL32(231, 238, 249, 255);
+inline constexpr ImU32 kOrange = IM_COL32(178, 84, 6, 255);
 inline constexpr ImU32 kChosen = IM_COL32(255, 138, 31, 255);
 inline constexpr ImU32 kError = IM_COL32(198, 40, 40, 255);
 inline constexpr ImU32 kWarning = IM_COL32(166, 98, 14, 255);

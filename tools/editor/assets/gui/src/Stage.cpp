@@ -1,7 +1,5 @@
 #include "editor/assets/gui/Stage.hpp"
 
-#include "editor/foundation/gui/FlyView.hpp"
-
 #include "engine/orchestration/Orchestration.hpp"
 #include "engine/render/Drawables.hpp"
 #include "engine/render/Lights.hpp"
@@ -9,7 +7,6 @@
 #include "engine/render/StandardMaterial.hpp"
 
 #include <memory>
-#include <numbers>
 #include <string>
 
 namespace editor::assets::gui {
@@ -26,8 +23,6 @@ namespace {
 // The first is everything's that says none.
 constexpr std::uint32_t kBefore = 1U << 1U;
 constexpr std::uint32_t kAfter = 1U << 2U;
-// From above, over the shoulder of one who looks at the front.
-constexpr editor::gui::FlyView kSun{.eye = {}, .yaw = std::numbers::pi_v<float> + 0.6F, .pitch = 0.7F};
 
 R::Mesh3d MeshOf(const Standing& one) {
     R::Mesh3d mesh;
@@ -52,12 +47,17 @@ R::MeshMaterial3d MaterialOf(const Standing& one) {
 struct StageSystems final {
     static K::SystemResult ShowStanding(K::ResMut<Stage> resource,
                                         K::Spawn<K::Bundle<T::Transform, R::Mesh3d, R::MeshMaterial3d, R::RenderLayers, R::NoFrustumCulling>> spawn,
-                                        K::Spawn<K::Bundle<T::Transform, R::DirectionalLight, R::RenderLayers>> light, K::Despawn despawn) {
+                                        K::Spawn<K::Bundle<T::Transform, R::DirectionalLight, R::RenderLayers>> light,
+                                        K::Query<K::Write<T::Transform>, K::With<R::DirectionalLight>> lights, K::Despawn despawn) {
         Stage& stage = resource.Get();
-        if (!std::exchange(stage.hasLight_, true)) {
-            if (auto id = light.New(editor::gui::TransformOf(kSun), R::DirectionalLight{}, R::RenderLayers{kBefore | kAfter}); !id) {
-                return Base::Err(std::move(id).error());
-            }
+        // It goes with the eye: no side that is looked at is dark.
+        const T::Transform from = stage.before.eye ? stage.before.eye->at : T::Transform{};
+        if (!stage.light_) {
+            auto id = light.New(from, R::DirectionalLight{}, R::RenderLayers{kBefore | kAfter});
+            if (!id) return Base::Err(std::move(id).error());
+            stage.light_ = *id;
+        } else if (stage.before.eye && lights.Contains(*stage.light_)) {
+            *lights.GetMut<T::Transform>(*stage.light_) = from;
         }
         if (!std::exchange(stage.isNew_, false)) return {};
         for (const K::EntityId entity : std::exchange(stage.entities_, {})) despawn.Entity(entity);

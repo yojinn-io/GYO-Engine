@@ -329,7 +329,7 @@ void AssetsWindow::DrawKinds(const Gui::Speech& speech) {
         if (!isAny) continue;
         const std::string text = speech(word);
         if (!std::exchange(isFirst, false)) Gui::BesideIfRoom(text);
-        ImGui::PushStyleColor(ImGuiCol_Text, holds_ == holds ? color::kGreen : color::kMuted);
+        ImGui::PushStyleColor(ImGuiCol_Text, holds_ == holds ? color::kOrange : color::kMuted);
         if (ImGui::Button((text + "###" + word).c_str())) holds_ = holds;
         ImGui::PopStyleColor();
     }

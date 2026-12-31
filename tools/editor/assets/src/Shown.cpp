@@ -58,7 +58,7 @@ void EachCorner(const Model::ModelData& model, const std::vector<Math::Matrix4>&
 } // namespace
 
 Result<ShownModel> ReadModel(const std::string_view bytes, const std::string& path) {
-    auto model = Load<Model::FbxLoader>(bytes, {.tangents = false});
+    auto model = Load<Model::FbxLoader>(bytes, {.textures = false, .tangents = false});
     if (!model) return Base::Err(std::move(model).error());
     ShownModel shown;
     std::vector<Model::LocalTransform> local(model->nodes.size());

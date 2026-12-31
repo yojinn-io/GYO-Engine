@@ -1,14 +1,15 @@
+#include "AssetsExample.hpp"
 #include "RecordsExample.hpp"
 
 #include "editor/assets/Assets.hpp"
 #include "editor/assets/Operations.hpp"
+#include "editor/assets/Shown.hpp"
 
 #include "engine/asset/LoadContext.hpp"
 #include "engine/audio/WavLoader.hpp"
 #include "engine/image/PngLoader.hpp"
 
 #include <cstdint>
-#include <cstring>
 #include <memory>
 #include <optional>
 #include <sstream>
@@ -34,84 +35,6 @@ const Credit kMine{"Mika", {}, {}};
 // None of one that was done.
 std::optional<ErrorCode> CodeOf(const auto& result) {
     return result ? std::nullopt : std::optional(result.error().code);
-}
-
-void Put(std::string& text, const std::uint32_t value, const int bytes) {
-    for (int index = 0; index < bytes; ++index) text += static_cast<char>((value >> (8 * index)) & 0xFFU);
-}
-
-// A WAV of frames of a sound that goes up and down; tag 1: whole numbers, 3: float.
-std::string Wav(const std::uint32_t rate, const std::uint16_t channels, const std::uint16_t bits, const std::uint32_t frames, const std::uint16_t tag = 1) {
-    std::string data;
-    for (std::uint32_t at = 0; at < frames * channels; ++at) {
-        const double value = static_cast<double>(at % 64) / 64.0 - 0.5;
-        if (tag == 3) {
-            const auto single = static_cast<float>(value);
-            std::uint32_t written = 0;
-            std::memcpy(&written, &single, sizeof written);
-            Put(data, written, 4);
-        } else if (bits == 8) {
-            Put(data, static_cast<std::uint32_t>(128 + static_cast<int>(value * 127)), 1);
-        } else {
-            Put(data, static_cast<std::uint32_t>(static_cast<std::int32_t>(value * static_cast<double>((std::int64_t{1} << (bits - 1)) - 1))), bits / 8);
-        }
-    }
-    std::string wav = "RIFF";
-    Put(wav, static_cast<std::uint32_t>(36 + data.size()), 4);
-    wav += "WAVEfmt ";
-    Put(wav, 16, 4);
-    Put(wav, tag, 2);
-    Put(wav, channels, 2);
-    Put(wav, rate, 4);
-    Put(wav, rate * channels * bits / 8, 4);
-    Put(wav, static_cast<std::uint32_t>(channels * bits / 8), 2);
-    Put(wav, bits, 2);
-    wav += "data";
-    Put(wav, static_cast<std::uint32_t>(data.size()), 4);
-    return wav + data;
-}
-
-std::uint32_t Crc(const std::string_view text) {
-    std::uint32_t crc = 0xFFFFFFFFU;
-    for (const char one : text) {
-        crc ^= static_cast<unsigned char>(one);
-        for (int bit = 0; bit < 8; ++bit) crc = (crc >> 1U) ^ ((crc & 1U) != 0 ? 0xEDB88320U : 0U);
-    }
-    return ~crc;
-}
-
-void PutBig(std::string& text, const std::uint32_t value) {
-    for (int index = 3; index >= 0; --index) text += static_cast<char>((value >> (8 * index)) & 0xFFU);
-}
-
-std::string Chunk(const std::string& name, const std::string& data) {
-    std::string chunk;
-    PutBig(chunk, static_cast<std::uint32_t>(data.size()));
-    chunk += name + data;
-    PutBig(chunk, Crc(name + data));
-    return chunk;
-}
-
-// A grey picture of one shade; extra: chunks before its end.
-std::string Png(const std::uint32_t width, const std::uint32_t height, const char shade, const std::string& extra = {}) {
-    std::string rows;
-    for (std::uint32_t row = 0; row < height; ++row) rows += '\0' + std::string(width, shade);
-    std::uint32_t low = 1;
-    std::uint32_t high = 0;
-    for (const char one : rows) {
-        low = (low + static_cast<unsigned char>(one)) % 65521U;
-        high = (high + low) % 65521U;
-    }
-    std::string stream = "\x78\x01\x01"; // one block, not compressed
-    Put(stream, static_cast<std::uint32_t>(rows.size()), 2);
-    Put(stream, ~static_cast<std::uint32_t>(rows.size()), 2);
-    stream += rows;
-    PutBig(stream, high << 16U | low);
-    std::string header;
-    PutBig(header, width);
-    PutBig(header, height);
-    header += std::string("\x08\x00\x00\x00\x00", 5);
-    return "\x89PNG\r\n\x1A\n" + Chunk("IHDR", header) + extra + Chunk("IDAT", stream) + Chunk("IEND", {});
 }
 
 std::vector<std::string> WordsOf(const Problems& problems) {
@@ -498,4 +421,28 @@ TEST_CASE("[assets] the command line does each, and its exit status says how it 
     CHECK(run({"assets.replace", "example.picture.bow", content.Outside("b.png", Png(4, 2, 'b')), "--same"}).first == 0);
     CHECK(content.At("weapons/axe/held/pictures/Sheet.png") == Png(4, 2, 'b'));
     CHECK(run({"assets.check", "--base", Utf8(content.example.root / "content")}).first == 0);
+}
+
+TEST_CASE("[assets] a model is measured as it stands, and its pictures are found from its place") {
+    const auto model = Need(assets::ReadModel(Fbx("../pictures/Sheet.png"), "weapons/bow/held/models/Bow.fbx"));
+    CHECK(model.bounds.maximum.y - model.bounds.minimum.y == doctest::Approx(2));
+    CHECK(model.bounds.maximum.x - model.bounds.minimum.x == doctest::Approx(1));
+    CHECK(model.triangles == 1);
+    CHECK(model.bones == 0);
+    CHECK(model.pictures == Said{"weapons/bow/held/pictures/Sheet.png"});
+    CHECK(CodeOf(assets::ReadModel("no model", "a.fbx")) == ErrorCode::InvalidFormat);
+    CHECK(Need(assets::ReadPicture(Png(3, 2, 'z')))->Width() == 3);
+    CHECK(CodeOf(assets::ReadPicture("GIF89a")) == ErrorCode::InvalidFormat);
+}
+
+TEST_CASE("[assets] the wave of a sound has the least and the most of each part, also of one shorter than the parts") {
+    const auto wave = assets::WaveOf(Need(assets::ReadSound(Wav(48000, 1, 16, 128))), 2); // twice from -0.5 to nearly 0.5
+    REQUIRE(wave.size() == 2);
+    for (const assets::WavePart& part : wave) {
+        CHECK(part.low == doctest::Approx(-0.5).epsilon(0.01));
+        CHECK(part.high == doctest::Approx(0.484).epsilon(0.01));
+    }
+    const auto brief = assets::WaveOf(Need(assets::ReadSound(Wav(48000, 1, 16, 2))), 5);
+    REQUIRE(brief.size() == 5);
+    CHECK(brief.front().low == brief.front().high);
 }
