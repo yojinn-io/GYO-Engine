@@ -23,6 +23,8 @@ struct Settings final {
     Language language = Language::Japanese;
     // Project folders, the last opened first, each once however it was spelled.
     std::vector<std::string> recent;
+    // Whom what is brought in is by, as last written.
+    std::string author{};
 
     void Opened(const std::string& projectFolder);
 };
@@ -44,6 +46,8 @@ struct LastView final {
     std::optional<std::string> build;
     // The file that was shown in the data's workspace; none when another workspace was.
     std::optional<std::string> data{};
+    // The asset that was shown in theirs, as data.
+    std::optional<std::string> asset{};
 };
 
 // None when there is none, or it is not one: opening a project does not fail for it.

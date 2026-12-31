@@ -116,6 +116,7 @@ gyo_game_add_library(world OUT_TARGET object_fps_pvp_world
     SOURCES
     src/data/ArenaMap.cpp
     src/world/ArenaLoad.cpp
+    src/world/AssetKinds.cpp
     src/world/Bindings.cpp
     src/world/BodyHistory.cpp
     src/world/BodyHits.cpp
