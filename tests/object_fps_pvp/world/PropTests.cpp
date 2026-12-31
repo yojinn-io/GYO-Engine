@@ -240,49 +240,65 @@ TEST_CASE("world: props: what does not touch moves no other, and a thin one keep
     }
 }
 
-// The floor of a building of parts: each part's place is written rounded, so two that meet do not meet to the last bit.
-TEST_CASE("world: props: over the seam of two floors a body goes on at its pace, square to the map or not") {
-    const PW::PropModels models = Boxed({{"floor", {{{-1.0F, -0.1F, -1.0F}, {1.0F, 0.0F, 1.0F}}}}});
+// The floors and the walls of a building of parts: a part's place is written to a tenth of a millimetre, as the editor
+// writes it, so two that meet do not meet to the last bit. On a floor that slows no one; along a wall it does.
+TEST_CASE("world: props: over the seam of two floors, and along two walls, a body goes on at its pace, square to the map or not") {
+    const PW::PropModels models = Boxed({{"floor", {{{-1.0F, -0.1F, -1.0F}, {1.0F, 0.0F, 1.0F}}}}, {"wall", {{{0.0F, 0.0F, -1.0F}, {0.2F, 2.4F, 1.0F}}}}});
     // Twelve on a level of the arena, which no body leaves; the levels over its walls.
     constexpr int kPairs = 204;
-    for (const float yaw : {0.0F, 15.0F * std::numbers::pi_v<float> / 180.0F}) {
-        CAPTURE(yaw);
-        const Math::Quaternion turn = Math::MakeQuaternionFromAxisAngle({0.0F, 1.0F, 0.0F}, yaw);
-        const Math::Vec3 on = Math::Rotate(turn, {0.0F, 0.0F, 1.0F});
-        Numbers numbers;
-        std::vector<Math::Vec3> firsts;
-        std::string objects;
-        for (int i = 0; i < kPairs; ++i) {
-            const auto across = static_cast<float>(i % 4), along = static_cast<float>(i / 4 % 3), level = static_cast<float>(i / 12);
-            const Math::Vec3 at{2.5F + 4.0F * across + numbers.Between(0.0F, 0.5F), 6.0F + 3.0F * level, 2.5F + 5.0F * along + numbers.Between(0.0F, 0.5F)};
-            firsts.push_back(at);
-            const auto first = static_cast<std::uint32_t>(2001 + 2 * i);
-            objects += (objects.empty() ? "" : ", ") + PropObject(first, "floor", at, yaw) + ", " + PropObject(first + 1, "floor", at + on * 2.0F, yaw);
-        }
-        PropMatch match(objects, models);
-        const K::EntityId id = match.AddPlayer({5.0F, 0.0F, 5.0F}, yaw);
-        const PW::PlayerInput input{.forward = 1.0F, .yaw = yaw, .present = 1};
-        int caught = 0;
-        for (const Math::Vec3& at : firsts) {
-            // 0.7 m before the seam.
-            {
-                auto body = match.World().GetMut<PW::PlayerBody>(id);
-                body->feet = at + on * 0.3F;
-                body->verticalVelocity = 0.0F;
-                body->grounded = 1;
+    for (const bool alongWall : {false, true}) {
+        for (const float yaw : {0.0F, 15.0F * std::numbers::pi_v<float> / 180.0F}) {
+            CAPTURE(alongWall);
+            CAPTURE(yaw);
+            const Math::Quaternion turn = Math::MakeQuaternionFromAxisAngle({0.0F, 1.0F, 0.0F}, yaw);
+            const Math::Vec3 on = Math::Rotate(turn, {0.0F, 0.0F, 1.0F}), aside = Math::Rotate(turn, {1.0F, 0.0F, 0.0F});
+            Numbers numbers;
+            std::vector<Math::Vec3> firsts;
+            std::string objects;
+            std::uint32_t next = 2001;
+            const auto put = [&](const std::string& model, const Math::Vec3& at) {
+                const auto written = [](const float value) { return std::round(value * 1e4F) / 1e4F; };
+                objects += (objects.empty() ? "" : ", ") + PropObject(next++, model, {written(at.x), written(at.y), written(at.z)}, yaw);
+            };
+            for (int i = 0; i < kPairs; ++i) {
+                const auto across = static_cast<float>(i % 4), along = static_cast<float>(i / 4 % 3), level = static_cast<float>(i / 12);
+                const Math::Vec3 at{2.5F + 4.0F * across + numbers.Between(0.0F, 0.5F), 6.0F + 3.0F * level, 2.5F + 5.0F * along + numbers.Between(0.0F, 0.5F)};
+                firsts.push_back(at);
+                for (const Math::Vec3& part : {at, at + on * 2.0F}) {
+                    put("floor", part);
+                    if (alongWall) put("wall", part);
+                }
             }
-            const std::vector<PW::PlayerBody> steps = match.Walk(id, input, 20);
-            const float pace = Math::Dot(steps[1].feet - steps[0].feet, on);
-            REQUIRE_MESSAGE(pace > 0.03F, "the premise: it walks");
-            bool even = true;
-            for (std::size_t i = 1; i < steps.size(); ++i) {
-                even = even && std::abs(Math::Dot(steps[i].feet - steps[i - 1].feet, on) - pace) < 1e-3F && std::abs(steps[i].feet.y - steps[0].feet.y) < 1e-3F &&
-                       steps[i].grounded == 1;
+            PropMatch match(objects, models);
+            // Along a wall it holds halfway into it, and is not a skin's width from it.
+            const float heading = yaw + (alongWall ? kQuarter / 2.0F : 0.0F);
+            const Math::Vec3 start = on * 0.3F - aside * (alongWall ? 0.262F : 0.0F);
+            const K::EntityId id = match.AddPlayer({5.0F, 0.0F, 5.0F}, heading);
+            const PW::PlayerInput input{.forward = 1.0F, .yaw = heading, .present = 1};
+            int caught = 0;
+            for (const Math::Vec3& at : firsts) {
+                // 0.7 m before the seam.
+                {
+                    auto body = match.World().GetMut<PW::PlayerBody>(id);
+                    body->feet = at + start;
+                    body->verticalVelocity = 0.0F;
+                    body->grounded = 1;
+                }
+                // The first steps bring it to the wall.
+                constexpr std::size_t kSettled = 3;
+                const std::vector<PW::PlayerBody> steps = match.Walk(id, input, alongWall ? 28 : 20);
+                const float pace = Math::Dot(steps[kSettled + 1].feet - steps[kSettled].feet, on);
+                REQUIRE_MESSAGE(pace > 0.02F, "the premise: it walks");
+                bool even = true;
+                for (std::size_t i = kSettled + 1; i < steps.size(); ++i) {
+                    even = even && std::abs(Math::Dot(steps[i].feet - steps[i - 1].feet, on) - pace) < 1e-3F && std::abs(steps[i].feet.y - steps[0].feet.y) < 1e-3F &&
+                           steps[i].grounded == 1;
+                }
+                REQUIRE_MESSAGE(Math::Dot(steps.back().feet - at, on) > 1.1F, "the premise: past the seam");
+                caught += even ? 0 : 1;
             }
-            REQUIRE_MESSAGE(Math::Dot(steps.back().feet - at, on) > 1.1F, "the premise: past the seam");
-            caught += even ? 0 : 1;
+            CHECK_MESSAGE(caught == 0, "[pvp-prop-seam] of " << kPairs << ": " << caught);
         }
-        CHECK_MESSAGE(caught == 0, "[pvp-prop-seam] of " << kPairs << ": " << caught);
     }
 }
 
