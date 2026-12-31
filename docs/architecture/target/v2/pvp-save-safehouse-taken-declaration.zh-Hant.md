@@ -3,7 +3,7 @@
 
 2026-12-30，存檔卡，作者 Opus 5.6。上層：主會話（架構師）。設計在 `pvp-save-flow-design.zh-Hant.md`，這是第 5.1 節的第 5 個 PR，也是最後一個。
 
-**狀態：使用者 2026-12-30 核准動工（`v8-product-pvp-save-4-5-start`）；主會話同日同意拆成 5(a)、5(b)。第 8 節的一題使用者 2026-12-31 選 A。做過一次敵對式檢查（第 11 節）。還沒有寫程式。**
+**狀態：使用者 2026-12-30 核准動工（`v8-product-pvp-save-4-5-start`）；主會話同日同意拆成 5(a)、5(b)。第 8 節的一題使用者 2026-12-31 選 A。做過一次敵對式檢查（第 11 節）。5(a) 寫好、審查過，等使用者對背包頁與按鍵的答覆，還沒推；5(b) 只列了清單。**
 
 種類：功能（遊戲層），上段（存檔、連線內容）。不改 `engine/**` 與服務，不改存檔的格式與版本號。
 
@@ -80,7 +80,7 @@
 5(a)：
 
 - **確認的文字**：有這場進場記錄時，一律多一句「倉庫に入れた物は残ります。」這句在每張圖都是真的，所以不用判斷是哪張圖、有沒有倉庫。文字搬家第 2 批把這句移到 `ui/lines.json`（`leave.items_lost`），它先合併，所以改在資料裡；`ui/pvp_game.json` 的預覽文字一起改。
-- **單人從安全屋離開的那行字**：不改的話會從「記録しません」變成「記録しました」，其實身上沒有寫。不計戰績的圖沒撤離就離開時，維持「記録しません」（`EndSoloGame`，一兩行）。
+- **單人從安全屋離開的那行字**：不改的話會從「記録しません」變成「記録しました」，其實身上沒有寫。不計戰績的圖沒撤離就離開時，維持「記録しません」（`EndSoloGame`，一兩行）。只換這句話：失去什麼、存檔還有沒有東西照舊算，作者做的「死了就結束、不計戰績」的圖，結算框才不會少說。
 
 - **撤離後等人時斷線，回來時隊伍已經從安全屋再出發**（動工後加的，主會話 2026-12-31 同意）：他接著玩隊伍那一場（使用者 2026-12-29，Q3-A）。只換資料的話他會被擋掉：收身上的安全屋，出發時不在線上、也沒坐進來的人，一律算離開（`MoveOnTogether` 的 `Seats::LeaveAllBut`）。改成：上一張已經結算、這一張還沒回來的人不算離開。**自己走的人仍算離開**：按「離開」、在等待的畫面自己關掉連線（對局收到的是對方關閉，不是逾時）、戰場裡斷線滿 30 秒。
 - **從倉庫拿槍和手上的對調時，手閃一格拳頭、拔槍聲放兩次**（動工後發現，主會話 2026-12-31 同意修法；只有聯機會發生）。根因在 net：對 Client 沒見過的東西，它分兩次寫，會回滾的欄位（彈匣、武器的時間）先寫，不回滾的（是什麼、在哪一格）晚一個 frame 才寫（`Replication.cpp` 的 `waitingDirect`）。中間那個 frame，Client 重算時以為那一格空了，自己換成拳頭。改成：有新武器還沒到齊的那個 frame，畫面沿用上一格的手（`ClientWorld.cpp` 的 `WeaponArriving`、`ApplySnapshot`）；到齊就照實顯示，槍真的沒了也一樣。Client 的 Sim World 裡那一格仍然是空的，只有畫面與聲音不受影響；要連那裡也不空，得改 net 或 rollback，不在這一批。
@@ -99,7 +99,7 @@
 | Client | `WornSave.*`、`wearsCarried`、`ClientExchange` 的 `AskWear`／`TakeWear`、`WriteOutcome` 裡的 `WearWritten` 分支、`SoloScreen` 與 `RoomChoices` 看 `Wears()` 的地方、存檔專用的背包頁與倉庫頁（`ShownStash`、`EnterSavePage`、`MoveInSavePage`、`ShowSavePage`、`MoveShown`） |
 | 直接改存檔的路 | `Stash.*` 整個、`GiveOfferToSave`、`SaveFailureCode::Unsettled`、`OfferText`、`CarriedPlacer::Move` 與 `PlaceIn`、`Followed` 與 `SlotPathOf` |
 | 文字 | `refusal.item.worn_from_save`、`refusal.stash.` 的 `unknown_item`、`bad_state`、`no_slot`、`no_room` |
-| 建置、清單、文件 | `CMakeLists.txt` 三處；`docs/mutations.json` 指向 `Stash.cpp`、`WornSave.cpp` 的條目（指向 `CarriedPlacer.cpp` 的逐條看）；`docs/game-flow.zh-Hant.md` 第 24 行、`docs/game-flow-declaration.zh-Hant.md` 第 304 行、`docs/object_fps_pvp/assets.zh-Hant.md` 第 78 行、`LICENSES/SOURCES.zh-Hant.md` 第 30 行 |
+| 建置、清單、文件 | `CMakeLists.txt` 三處（`docs/mutations.json` 對不上的條目不在這裡刪，照 `card-flow.zh-Hant.md` 留到發 release 前）；`docs/game-flow.zh-Hant.md` 第 24 行（5(a) 已改）、`docs/game-flow-declaration.zh-Hant.md` 第 304 行、`docs/object_fps_pvp/assets.zh-Hant.md` 第 78 行、`LICENSES/SOURCES.zh-Hant.md` 第 30 行 |
 
 - **不能刪的文字**：`refusal.stash.no_entry`、`.unsettled`、`.carried_stage` 與 `stash.put_away`、`stash.moved`，新頁面還在用。
 - `GiveOffer` 與 `CarriedPlacer` 的其餘部分留著，商人頁用來算放在哪一格。
@@ -216,6 +216,18 @@
 | `RuleLayerTests` 讀得出 `worn` | 資料寫得出這一種 | 反過來：由 L8 驗它被拒絕 |
 | `WearTests`（`WearMatch`、兩個 Client 的那一組） | 副本永遠等於存檔 | 照上表那一列：先把 `[pvp-wear-hidden]` 與下面兩條和副本無關的留下 |
 
+**審查與檢證補的**（2026-12-31）
+
+| 測試 | 守的性質 | 改了什麼 |
+|---|---|---|
+| `[pvp-next-shipped]`（舊 `ExpeditionTests.cpp:204`） | 測試遠征的內容 | 上表寫「改用出貨的」不對：遠征刪了，整條刪掉。出貨遠征的段落由 `ExpeditionTests.cpp:197`、安全屋的規則由 `SafehouseTests.cpp:334`、戰績與補彈由 `RuleLayerTests.cpp:690` 驗 |
+| `[pvp-next-solo-writes]` | 安全屋裡丟、撿、花掉的子彈，出發時寫檔並帶到下一張 | 上表寫放寬「無」不對：原本真的開一槍，出貨的安全屋不准開槍，改成裝彈。「子彈少了照樣帶走」由 L3、`[pvp-extract-solo-lap]` 驗，那裡是直接改彈數 |
+| `[pvp-wear-unknown]` | 規則不認得的東西留在存檔，不會一直重說 | 出貨的安全屋不再送清單，那句斷言會永遠成立，所以放回副本的安全屋；5(b) 刪，由 `ClientTests.cpp:4373` 接手 |
+| `[pvp-next-gone-by-itself]` | 第 3.2 節「自己走的人仍算離開」 | 新的一條，多驗「自己走、又回來、之後才斷線」的人可以回來 |
+| `[pvp-extract-survival-carried]`、`[pvp-stash-hand-other]`、`[pvp-res-record-solo-box]` | 生存撤離後東西在角色身上；別人換槍時手不閃；不計戰績的圖死了，結算框照樣說存檔還有東西 | 新的 |
+
+**5(b) 沒有人接手、要另外處理的**：作者只用資料寫的安全屋（`AddHideout`，資料寫著 `worn`）改成 `taken` 留下；`[pvp-wear-hidden]` 留下，換進場的方式；「帶數量的槍拿不出來」在 `OutsideRequestTests` 加一列；`[pvp-extract-coop-while-played]` 換成 `none` 時留著「結算框照樣出現」。聯機玩到一半存檔壞掉時的倉庫頁沒有人守：使用者 2026-12-29 決定不考慮存檔讀寫失敗，不補。
+
 **不能跟著檔案一起刪的**：
 
 - `WearTests.cpp:304`、`:336`：場地規則「不准丟撿」「不准開槍」，和副本無關，新的安全屋正靠它。
@@ -257,13 +269,14 @@
 - 等 4(a)（[yojinn-io/GYO-Engine#736](https://github.com/yojinn-io/GYO-Engine/pull/736)）、4(b) 合併；寫可以先在本機疊在 4(b) 上。
 - 文字搬家第 2 批：動同一句確認文字，它先。
 - 商人第 1 步「錢」：`pvp-currency-declaration.zh-Hant.md` 第 3.3 節列的舊路，5(b) 之後就沒有了，合併時通知。它的 M8 用 `[pvp-wear-conserved]`，標籤名字留著。
-- `pvp-stage-item-rules-declaration.zh-Hant.md` 第 614 行（不帶東西的場地寫著 `none`、`worn`）與 `pvp-save-flow-design.zh-Hant.md` 第 0 節「不能丟」那一句，在 5(a) 一起改。
+- `pvp-stage-item-rules-declaration.zh-Hant.md` 第 614 行（不帶東西的場地寫著 `none`、`worn`）與 `pvp-save-flow-design.zh-Hant.md` 第 0 節「不能丟」那一句，在 5(a) 一起改（`worn` 這個字到 5(b) 才拿掉，那時它才真的沒有）。
 
 ## 11. 沒有查清楚的
 
 2026-12-30 做過一次敵對式檢查（Opus／high，只讀；只給這份、設計稿、前兩份宣告、程式和原始要求）。結論：主要的走法只改資料走得通，沒有當掉、沒有斷線時找不到會少或變兩份的路。2 個會做錯（刪資料檔的時機、漏了 `LegSwitchTests`）、11 個該補、4 個小的，都已照改。改完沒有再檢查第二次。
 
-- 還沒有寫程式、沒有建置、沒有跑測試，全部是讀來的。
-- 出貨安全屋換過去後，`ClientTests` 會有幾條變紅沒有數過。
+- 2026-12-31 對寫好的 5(a) 做過三個只讀的審查：敵對式設計審查、第 7.1 節檢證（都是 Opus／high）、純粹的 Code Review（Fable／high）。沒有找到「沒當掉、沒斷線時變兩份或少掉」的順序，也沒有人會永遠佔位或擋住出發。
+- **沒離開的人在隊伍下一場戰場中途才連回來**，會重新進場，已經撤離的隊友要等他也結束，最久到戰場的時限。這是「還沒回來的不算離開」帶來的代價。
+- **收據還沒到的那一小段**，按離開會說「持ち物は全部失います」，其實東西還在存檔裡。說得比事實重，不會少東西；戰場本來就這樣。
 - 第 3.3 節「只有舊頁用的文字」是用搜尋對的，刪的時候再對一次。
 - 任務頁第 1 個、文字搬家、怪物的效果合併後的程式還沒讀。
