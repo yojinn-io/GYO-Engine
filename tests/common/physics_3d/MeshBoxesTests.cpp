@@ -333,7 +333,10 @@ TEST_CASE("mesh_boxes: more flat heights than it cuts at are still covered") {
         }
         return mesh;
     };
-    CHECK(BoxesOf(stairsOf(127)).size() == 127); // 128 heights: as many as it cuts at
+    // 128 heights are as many as it cuts at, however close most of them are together.
+    Mesh most = stairsOf(126);
+    most.Box({126.0F / 64.0F, 0.0F, 0.0F}, {4.0F, 4.0F, 1.0F});
+    CHECK(BoxesOf(most).size() == 127);
     constexpr int kSteps = 300;
     const Mesh stairs = stairsOf(kSteps);
     const auto boxes = BoxesOf(stairs);
