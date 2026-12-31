@@ -32,6 +32,7 @@ using GivesList = std::optional<std::vector<GivenFields>>;
 template <typename Fields>
 void AddGives(data::FieldTable<Fields, data::NoTables>& table, GivesList Fields::* const gives) {
     table.List("gives", gives, {"与える効果", "Gives"}, GivenElement(), {.min = 1})
+        .Help({"未入力なら、何も与えません", "If empty, it gives none"})
         .Rule("gives", {"同じ効果が二つあります", "One effect twice"},
               [gives](const Fields& read, const data::NoTables&) { return WrongWithGives(read.*gives); });
 }

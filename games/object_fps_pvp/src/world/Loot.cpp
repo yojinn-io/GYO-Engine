@@ -55,23 +55,30 @@ const Table<LootTable>& LootFields() {
             "table", &LootTableRef::table, {"ドロップ表", "Loot table"}, LootTableList(),
             [](const std::string& id, const std::string& at, const LootFileTables& tables) {
                 return LootTableNamed(tables.before, tables.unread, id, at + " '" + id + "' is not listed before this one in loot/loot.json");
-            });
+            })
+            .Help({"引く表。一覧でこの表より上にあるものだけ選べます", "The table that is rolled: one listed before this one"});
         const auto entry = Table<LootEntry>()
                                .Integer("weight", &LootEntry::weight, {"重み", "Weight"}, 1, {.min = 1.0, .max = kMaxLootWeight})
+                               .Help({"出やすさ。2 なら、1 のものの 2 倍出やすくなります", "How likely it is: one with 2 comes twice as often as one with 1"})
                                .Case("item", &LootEntry::gives, {"アイテム", "An item"}, ItemContentFields<LootItem, LootFileTables>())
                                .Case("table", &LootEntry::gives, {"別のドロップ表", "Another table"}, other)
                                .Case("nothing", &LootEntry::gives, {"何も出ない", "Nothing"},
-                                     Table<LootNothing>().Mark("nothing", {"何も出ない", "Nothing"}));
+                                     Table<LootNothing>()
+                                         .Mark("nothing", {"何も出ない", "Nothing"})
+                                         .Help({"はずれ。何も出ません", "Nothing comes out"}));
         const auto pool = Table<LootPool>()
                               // Also for a pool that gives nothing: the rolls are work all the same.
                               .Span("rolls", &LootPool::rolls, {"引く回数", "Rolls"},
                                     {.range = {.min = 0.0, .max = kMaxLootRolls}, .initial = {1, 1}, .refusal = "is not 0 to " + std::to_string(kMaxLootRolls)})
+                              .Help({"「出るもの」からこの回数だけ選びます。2 つの数が違えば、その間のどれかの回数です", "How many times one of the entries is picked: with two numbers, any from the one to the other"})
                               .List("entries", &LootPool::entries, {"出るもの", "Entries"}, data::GroupElement({"出るもの", "Entry"}, entry),
-                                    {.min = 1, .chances = "weight"});
+                                    {.min = 1, .chances = "weight"})
+                              .Help({"1 回引くごとに、この中のどれか 1 つが出ます", "Each roll gives one of these"});
         return Table<LootTable>()
             .Version(1)
             .Id("id", &LootTable::id, {"ID", "Id"}, sim::kMaxContentIdBytes)
             .List("pools", &LootTable::pools, {"くじ", "Pools"}, data::GroupElement({"くじ", "Pool"}, pool), {.min = 1})
+            .Help({"上から順に、全部のくじを引きます", "Every pool is rolled, one after the other"})
             .Rule("id", {"同じIDのドロップ表があります", "Another loot table has this id"},
                   [](const LootTable& read, const LootFileTables& tables) {
                       return FindLootTable(tables.before, read.id) ? std::optional("another loot table has the id '" + read.id + "'") : std::nullopt;

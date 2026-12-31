@@ -49,7 +49,8 @@ template <typename Content, typename Tables>
                          const std::optional<std::uint32_t> definition = FindItem(tables.items, id);
                          if (!definition) throw std::runtime_error(at + " '" + id + "' is no item's id");
                          return *definition;
-                     });
+                     })
+        .Help({"どのアイテムか", "Which item"});
     const auto number = [&](const char* name, auto member, data::Words label, const std::int64_t least, const std::string& refusal) {
         const data::FieldRange range{.min = static_cast<double>(least), .max = data::kMostUnsigned32};
         if constexpr (spans) {

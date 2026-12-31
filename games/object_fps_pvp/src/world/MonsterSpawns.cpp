@@ -70,6 +70,7 @@ const Table<SpawnFields>& FileFields() {
                                          [](const std::string& id, const std::string& at, const SpawnFileTables& tables) {
                                              return LootTableNamed(tables.loot, tables.unreadLoot, id, at + " '" + id + "' is not in loot/loot.json");
                                          })
+                              .Help({"倒したとき、この表を引いて、出る物を決めます", "Rolled as it dies, for what it leaves"})
                               .Choice("to", &LootFields::to, {"落とす場所", "Where"},
                                       {{"corpse", LootPlace::Corpse, {"死体", "Its corpse"}}, {"ground", LootPlace::Ground, {"足もとの地面", "The ground"}}})
                               .Help({"未入力なら、死体に残します", "If empty, in its corpse"})
