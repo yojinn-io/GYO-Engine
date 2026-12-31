@@ -652,8 +652,12 @@ void Fire(WeaponTiming& timing, PlayerCombat& combat, const sim::WeaponRules& we
 //     begins (nothing to put away: it ends at once, over the default weapon's draw);
 //   - (b) the weapon put away and the slot it goes to holds no weapon: the change ends where it began; when that slot
 //     holds none either, it goes to the default weapon from now.
+// At a Client a weapon new to it may be here with its timing alone: net writes what rolls back of an entity before the
+// rest, and the steps are run again in between (arriving). A slot without a weapon may be that one's then: neither
+// (a) nor (b) is concluded until it is known.
 K::SystemResult SwitchWeapons(K::Query<K::Read<PlayerInput>, K::Read<PlayerCombat>, K::Write<ActiveItem>, K::Write<ItemUse>> players, HeldQuery held,
-                              ItemQuery items, K::Query<K::Write<WeaponTiming>> timings, K::MessageReader<WeaponTaken> taken,
+                              ItemQuery items, K::Query<K::Write<WeaponTiming>> timings,
+                              K::Query<K::With<WeaponTiming>, K::Without<Item>, K::Without<ActiveItem>> arriving, K::MessageReader<WeaponTaken> taken,
                               K::Res<GameRules> rules, K::Res<MatchInfo> info, K::Res<WT::Tick> tick, K::Res<WT::ActiveTime> time) {
     const std::uint64_t now = tick->value;
     const std::uint64_t step = StepNanos(*time);
@@ -683,7 +687,7 @@ K::SystemResult SwitchWeapons(K::Query<K::Read<PlayerInput>, K::Read<PlayerComba
             }
         }
         const std::optional<Wielded> inHand = WeaponInSlot(*rules, held, items, id, active.slot);
-        if (!active.Changing() && active.slot != 0 && !inHand) change(0, now, 0);
+        if (!active.Changing() && active.slot != 0 && !inHand && arriving.Count() == 0) change(0, now, 0);
         const std::uint32_t wanted = input.select == kSelectDefaultWeapon ? 0U : input.select;
         if (!active.Changing() && input.present != 0 && input.select != 0 && wanted != active.slot &&
             WeaponInSlot(*rules, held, items, id, wanted)) {
@@ -694,6 +698,8 @@ K::SystemResult SwitchWeapons(K::Query<K::Read<PlayerInput>, K::Read<PlayerComba
             if (now >= PutAwayTick(active.since, hide, step)) {
                 if (const std::optional<Wielded> next = WeaponInSlot(*rules, held, items, id, active.target)) {
                     TakeOut(active, active.target, *next, now, step);
+                } else if (arriving.Count() != 0) {
+                    // It may be the slot's: the change waits for it.
                 } else if (active.slot == 0 || inHand) {
                     // The slot it goes to no longer holds a weapon: the change ends where it began.
                     active.target = active.slot;
@@ -1591,6 +1597,7 @@ K::SystemResult SeatPlayers(K::MessageReader<N::PeerConnected> connected, K::Mes
         state.pending.erase(gone->peer);
         // Also a connection that ended before its Peer was made (peer 0): its admission took a seat too.
         if (seats->seats) seats->seats->Release(gone->userId);
+        if (seats->seats && gone->reason == N::DisconnectReason::ClosedByRemote) seats->seats->Quit(gone->userId);
     }
     std::vector<sim::UprightBody> living = LivingBodies(*rules, around.monsters, players);
     for (const N::PeerConnected* joined : connected.Read()) {
@@ -1875,7 +1882,12 @@ K::SystemResult MoveOnTogether(K::Res<GameRules> rules, K::Res<WT::Tick> tick, K
                 std::vector<std::uint64_t> along = next.Read().expect;
                 for (const auto& [user, seat] : seated->vacant) along.push_back(user);
                 std::set<std::uint64_t> out;
-                for (const auto& [user, settlement] : seated->settledBefore) out.insert(user);
+                // Settled in the leg before and not back yet: the team went on without waiting for it, and it still may come,
+                // unless it went by itself.
+                for (const auto& [user, settlement] : seated->settledBefore) {
+                    out.insert(user);
+                    if (!seats->seats->HasQuit(user)) along.push_back(user);
+                }
                 for (const auto& [user, settlements] : seated->settled) out.insert(user);
                 seats->seats->LeaveAllBut(along, std::move(out));
             }
@@ -2888,7 +2900,18 @@ std::optional<match::AdmissionRefusal> Seats::Take(const std::uint64_t userId) {
     const bool seated = connections_.contains(userId) || held_.contains(userId);
     if (!seated && Count() >= capacity_) return match::AdmissionRefusal::MatchFull;
     ++connections_[userId];
+    quit_.erase(userId);
     return std::nullopt;
+}
+
+void Seats::Quit(const std::uint64_t userId) {
+    const std::lock_guard lock(mutex_);
+    if (!connections_.contains(userId)) quit_.insert(userId);
+}
+
+bool Seats::HasQuit(const std::uint64_t userId) const {
+    const std::lock_guard lock(mutex_);
+    return quit_.contains(userId);
 }
 
 void Seats::Release(const std::uint64_t userId) {

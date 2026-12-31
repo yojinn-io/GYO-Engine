@@ -532,6 +532,10 @@ Result<void> Level::BackUp(const PendingSave::Clock::time_point now) {
         const auto there = VersionOfFile(workspace_.PathOf(KeptKind::Backup, backup_));
         if (there && *there) return {};
     }
+    return BackUpNow();
+}
+
+Result<void> Level::BackUpNow() {
     auto text = Written();
     if (!text) return Base::Err(std::move(text).error());
     return KeepBackup({std::move(text->text), base_});

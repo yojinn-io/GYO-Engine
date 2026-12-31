@@ -1,6 +1,6 @@
 # 3D 物理（`engine/modules/physics_3d`）
 
-更新：2026-12-16（World 查詢加 `RayHits`，`v8-arch-gyo2-picking-p5-p6`）；2026-11-23（新頁，`v8-arch-gyo2-physics-3d`）。由來：[事前宣告](physics-3d-declaration.zh-Hant.md)（GYO2 主會話開的任務卡「3D 物理」，薄起步）。**Design Invariants 是草稿，合併前核准定稿。**
+更新：2026-12-31（從網格算方塊 `BoxesOfMesh`，`v8-product-pvp-props`）；2026-12-16（World 查詢加 `RayHits`，`v8-arch-gyo2-picking-p5-p6`）；2026-11-23（新頁，`v8-arch-gyo2-physics-3d`）。由來：[事前宣告](physics-3d-declaration.zh-Hant.md)（GYO2 主會話開的任務卡「3D 物理」，薄起步）。**Design Invariants 是草稿，合併前核准定稿。**
 
 Owner：架構。程式：`engine/modules/physics_3d/`（`GYO::Engine::Physics3d`，target `GYO::Physics3d`，登記單位 `Physics3dModule`）。行為測試：`tests/common/physics_3d/`。
 
@@ -20,12 +20,13 @@ GYO::Base、GYO::Math ◄── GYO::Kernel ◄── GYO::Orchestration ◄─�
 ```
 
 - 登記檔一列：`library_only=no`、`default=no`、`depends=transform`。
-- 標頭：`Shapes.hpp`（`Ball`、`Capsule`、`CapsuleY`、`Cuboid`、`BoxSet`、`Shape`、`Pose`、`IsValid`）、`Queries.hpp`（純查詢）、`Collider.hpp`、`SpatialQuery.hpp`（接作者 Query 的函式）、`MoveAndSlide.hpp`（運動學角色的機制）、`Physics3dModule.hpp`、`Physics3dError.hpp`。
+- 標頭：`Shapes.hpp`（`Ball`、`Capsule`、`CapsuleY`、`Cuboid`、`BoxSet`、`Shape`、`Pose`、`IsValid`）、`Queries.hpp`（純查詢）、`Collider.hpp`、`SpatialQuery.hpp`（接作者 Query 的函式）、`MoveAndSlide.hpp`（運動學角色的機制）、`MeshBoxes.hpp`（從網格算方塊）、`Physics3dModule.hpp`、`Physics3dError.hpp`。
 - 純查詢不需要 World，工具與測試也能用。
 
 ## 2. 用法與後果
 
 - **形狀**：`Ball{radius}`（照 parry 的名字，和 `Math::Sphere` 分開）、`Capsule{a, b, radius}`（局部線段＋半徑，照 parry；任意方向；兩端重合是球；`CapsuleY(halfHeight, radius)` 建沿局部 Y 的那顆）、`Cuboid{halfExtents}`（≥ 0，厚度 0 可以）、`BoxSet`（`Build(span<const Aabb>)` 回 `Result`；不可變、共用；建立時算內容摘要；階層的佈局在 Module 內部的 `src/BoxSetData.hpp`，不在介面）。
+- **從網格算方塊** `BoxesOfMesh(vertices, triangles, MeshBoxesConfig)`：給只有網格、要做靜態碰撞的人；回傳的方塊互不重疊，直接交給 `BoxSet::Build`。正對軸的面照原樣，斜面與曲面變成最高 `cell` 的階梯，封閉的內部填滿，有破口的補 `shell` 厚。頂點先對齊 1/4096 公尺、之後全用整數，三平台同一份結果。規則與限制在標頭；做法的比較在[宣告](pvp-props-declaration.zh-Hant.md)第 4.1 節。
 - **姿態** `Pose{translation, rotation}`：`Transform` 去掉縮放。
 - **純查詢**：`CastRay`、`FindContact`、`FindDeepestBoxContact`、`FindBoxContacts`、`CastShape`。結果型別照 parry：`RayHit{t, normal}`、`Contact{point1, point2, normal1, normal2, distance}`、`ShapeHit{time, witness1, witness2, normal1, normal2, status}`；**點與法線都是世界座標**（parry 是各形狀的局部座標）。`t` 以 |direction| 為單位（同 `Math::Intersect`）。碰到就算（touching counts）。
 - **支援的組合**：
@@ -66,10 +67,10 @@ GYO::Base、GYO::Math ◄── GYO::Kernel ◄── GYO::Orchestration ◄─�
 
 ## Design Invariants（草稿）
 
-守衛欄：行為測試（ctest `physics_3d.queries`、`physics_3d.box_set`、`physics_3d.golden`、`physics_3d.world`、`physics_3d.move_and_slide`）與突變（`docs/architecture/target/v2/scripts/physics_3d_mutations.json`，`p3-`）。
+守衛欄：行為測試（ctest `physics_3d.queries`、`physics_3d.box_set`、`physics_3d.golden`、`physics_3d.world`、`physics_3d.move_and_slide`、`physics_3d.mesh_boxes`）與突變（`docs/architecture/target/v2/scripts/physics_3d_mutations.json`，`p3-`）。
 
 <a id="p3-1"></a>
-**P3-1 職責。** 形狀、純查詢、`BoxSet`、`Collider`、空間查詢函式與運動學角色的機制（`MoveAndSlide`、`CastMove`、`Depenetrate`、`ProjectVelocity`）。不做：模擬步與剛體、回滾／權威的登記、角色移動規則（站地、坡度、台階、貼地、重力是作者的）、畫面。`Physics3dModule` 只登記 `Collider`。
+**P3-1 職責。** 形狀、純查詢、`BoxSet`、從網格算方塊（`BoxesOfMesh`）、`Collider`、空間查詢函式與運動學角色的機制（`MoveAndSlide`、`CastMove`、`Depenetrate`、`ProjectVelocity`）。不做：模擬步與剛體、回滾／權威的登記、角色移動規則（站地、坡度、台階、貼地、重力是作者的）、畫面。`Physics3dModule` 只登記 `Collider`。
 
 <a id="p3-2"></a>
 **P3-2 判定只讀 `Transform`。** World 查詢的姿態只從 `Transform` 來、不讀 `GlobalTransform`（CCR-12）；縮放不是 (1,1,1) 回錯、不默默忽略。守衛：`physics_3d.world`；突變 `p3-scale-not-checked`；審查。
@@ -81,7 +82,7 @@ GYO::Base、GYO::Math ◄── GYO::Kernel ◄── GYO::Orchestration ◄─�
 **P3-4 不支援就說不支援。** 沒實作的組合回 `Unsupported`，不回近似值。守衛：`physics_3d.queries`、`physics_3d.world`。
 
 <a id="p3-5"></a>
-**P3-5 數值。** 第 2 節的數值政策；三平台（linux-x64、windows-x64、macos-arm64）同一份 golden（字面 binary32）。守衛：`physics_3d.golden`。golden 在某平台失敗時停下回報，不在物理裡繞過。
+**P3-5 數值。** 第 2 節的數值政策；三平台（linux-x64、windows-x64、macos-arm64）同一份 golden（字面 binary32）。守衛：`physics_3d.golden`、`physics_3d.mesh_boxes`（`BoxesOfMesh` 的 digest）。golden 在某平台失敗時停下回報，不在物理裡繞過。
 
 <a id="p3-7"></a>
 **P3-7 內部邊只改法線。** `FixInternalEdges` 打開時，對 `BoxSet` 的接觸與掃掠，被鄰居延續的面上的法線分量去掉（第 3 節的規則）；距離、點、時間不重算（和 parry 不同，衝突點 (b)）：在邊附近，距離是到邊的距離、法線是面的法線。守衛：`physics_3d.queries`（`[p3-ie-clamp]` 等）、`physics_3d.move_and_slide`（第 12 節判定 1～3）、`physics_3d.box_set`（旗標打開的等價）；突變 `p3-ie-`。
