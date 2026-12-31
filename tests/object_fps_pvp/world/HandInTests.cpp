@@ -1759,6 +1759,16 @@ TEST_CASE("world: next leg: cooperation: one that is not back as the others go f
         session.Extract(1, 2);
         session.Close(1);
     }
+    SUBCASE("out of the raid, gone by itself, back, and then cut off") {
+        session.Extract(1, 2);
+        session.Close(1);
+        session.Frames(5);
+        REQUIRE_MESSAGE(session.seats->HasQuit(2), "the premise: gone by itself");
+        session.Connect(1, 2);
+        REQUIRE(session.FramesUntil([&] { return session.Connected(1); }));
+        session.clients[1].reset();
+        stays = true;
+    }
     SUBCASE("it left the raid") {
         Leave(session.Match(), 2);
         session.Frames(5);

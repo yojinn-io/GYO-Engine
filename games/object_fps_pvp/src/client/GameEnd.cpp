@@ -182,9 +182,8 @@ RoundSummary EndSoloGame(const present::UiLines& lines, const GameOrigin& origin
         round.seconds = sim.report->seconds;
         round.playersKilled = sim.report->playersKilled;
     }
-    // A game that took nothing from the save writes nothing into it; nor does one left on a stage whose games are not in the
-    // record: what the player did there since the last write is not kept, so it is not said to be recorded.
-    if (!origin.takesCarried || (result == PW::RoundResult::Failed && !origin.counts)) return round;
+    // A game that took nothing from the save writes nothing into it.
+    if (!origin.takesCarried) return round;
     const PlayerRecord game = GameInRecord(origin.counts, sim.deaths);
     const auto settled = RewriteSave(origin.savePath, [&](PlayerSave& save) {
         if (result == PW::RoundResult::Failed) {
@@ -194,7 +193,9 @@ RoundSummary EndSoloGame(const present::UiLines& lines, const GameOrigin& origin
         PutOwnInto(own, save);
         SettleSoloGame(save, sim.carried, game);
     });
-    round.record = settled ? Tell(lines, UiLine::RoundRecorded) : Tell(lines, UiLine::RoundRecordFailed, {{"why", SaveText(lines, settled.error())}});
+    // Failed on a stage whose games are not in the record, the save is what it was: nothing the player did is said to be recorded.
+    const UiLine written = result == PW::RoundResult::Failed && !origin.counts ? UiLine::RoundNotRecorded : UiLine::RoundRecorded;
+    round.record = settled ? Tell(lines, written) : Tell(lines, UiLine::RoundRecordFailed, {{"why", SaveText(lines, settled.error())}});
     round.recorded = settled.has_value();
     if (settled && result == PW::RoundResult::Extracted) round.items = ItemsOf(settled->body.items);
     if (settled && result == PW::RoundResult::Failed && sim.report) round.items = Without(ItemsOf(sim.report->lost), ItemsOf(settled->body.items));
