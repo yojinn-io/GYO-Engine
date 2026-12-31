@@ -3152,7 +3152,7 @@ TEST_CASE("a route goes with its thing: with a number that is typed, dragged and
 }
 
 TEST_CASE("how far one goes about that has no route is a ring on the ground, only while it goes at all") {
-    const auto root = MakeHarbor("window-route-ring", {Ferry(701, "[3, 1, 5]"), Ferry(702, "[3, 1, 8]", R"("sails": false)"), Ferry(703, "[3, 1, 11]", {}, "raft.json"),
+    const auto root = MakeHarbor("window-route-ring", {Ferry(701, "[3, 1, 5]"), Ferry(702, "[3, 1, 8]", R"("sails": false)"), Ferry(703, "[3, 1, 11]", {}, "raft"),
                                                        Ferry(704, "[1, 1, 8]", R"("trip": {"stops": [{"where": [4, 1, 8]}], "turns": "back"})")});
     User user(root, ProjectFolder(root));
     user.Settle();
@@ -5006,8 +5006,23 @@ fs::path MakeTownWithGuns(const std::string& name) {
     const fs::path description = DescriptionPath(ProjectFolder(root));
     std::string text = ReadFile(description);
     const std::string fields = "\"fields\": [";
+    // A map refers to what a list has, by its id: these weapons have one.
+    const auto put = [&](const std::string& after, const std::string& what, const std::size_t from) {
+        const std::size_t at = text.find(after, from);
+        REQUIRE(at != std::string::npos);
+        text.insert(at + after.size(), what);
+    };
+    const std::size_t weapons = text.find(R"("name": "weapons",)");
+    put(fields, R"({"name": "id", "type": "id", "label": {"ja": "ID", "en": "Id"}}, )", weapons);
+    put(R"("member": "weapons"},)", R"( "id": "id",)", weapons);
+    put("\"lists\": {", R"("weapons": {"label": {"ja": "武器", "en": "Weapons"}, "index": "weapons/weapons.json", "member": "weapons"}, )", 0);
+    for (const std::string id : {"nailer", "hands"}) {
+        const fs::path file = ContentFolder(root) / "weapons" / id / "weapon.json";
+        std::string weapon = ReadFile(file);
+        WriteFile(file, weapon.insert(weapon.find('{') + 1, "\"id\": \"" + id + "\", "));
+    }
     text.insert(text.find(fields, text.find(R"("kind": "chests")")) + fields.size(), R"(
-        {"name": "gun", "type": "reference", "label": {"ja": "銃", "en": "Gun"}, "list": "weapons", "written": "file", "optional": true},
+        {"name": "gun", "type": "reference", "label": {"ja": "銃", "en": "Gun"}, "list": "weapons", "optional": true},
         {"name": "rests", "type": "boolean", "label": {"ja": "音を聞きつける", "en": "Investigates sounds"}, "optional": true, "unwritten": true, "when": "gun.rules.magazine", "initial": true},
         {"name": "marked", "type": "boolean", "label": {"ja": "印あり", "en": "Marked"}, "optional": true},)");
     WriteFile(description, text);
@@ -5015,7 +5030,7 @@ fs::path MakeTownWithGuns(const std::string& name) {
     const auto give = [&](const std::string& table, const std::string& more) {
         const std::string written = "\"table\": \"" + table + "\"";
         REQUIRE(scene.find(written) != std::string::npos);
-        scene.insert(scene.find(written) + written.size(), R"(, "gun": "nailer/weapon.json")" + more);
+        scene.insert(scene.find(written) + written.size(), R"(, "gun": "nailer")" + more);
     };
     give("crate", "");
     give("kit", R"(, "rests": true)");
@@ -5095,15 +5110,15 @@ TEST_CASE("what depends on a record without a page comes and goes with the recor
     user.Settle();
     const std::string before = Data(user, 803);
     CHECK(Says("音を聞きつける"));
-    pick("hands/weapon.json");
+    pick("hands");
     CHECK_FALSE(Says("音を聞きつける"));
     CHECK(Data(user, 803).find("rests") == std::string::npos);
     user.Command(KeyCode::Z);
     user.Settle();
     CHECK(Data(user, 803) == before);
     CHECK(Says("音を聞きつける"));
-    pick("hands/weapon.json");
-    pick("nailer/weapon.json");
+    pick("hands");
+    pick("nailer");
     CHECK(Says("音を聞きつける"));
 }
 
@@ -6813,6 +6828,7 @@ TEST_CASE("a picture is exchanged after a look at the model with both, the same 
     CHECK(on.At(kSheetOfAxe) == Png(8, 4, 'b'));
     CHECK(PicturesShown() == std::vector<char>{'b'});
     CHECK(on.Assets().Place() == "example.model.bow");
+    CHECK_FALSE(on.Assets().CanRedo());
     on.user.Command(KeyCode::Z);
     on.user.Settle();
     CHECK(on.At(kSheet) == Png(4, 2, 'a'));
@@ -6880,6 +6896,7 @@ TEST_CASE("sounds come in together, two of one name are said by both files, and 
     OnAsset on(root, "example.audio.click");
     on.Import("Growl.wav", WavOf(kLoud));
     CHECK(Says("取り込めます"));
+    on.ReadAgain(); // which leaves what is to come in
     CHECK(Says("audio/Growl.wav"));
     on.Press({"list", "###more"});
     on.Choose("more/growl.wav", WavOf(2 * kLoud));
@@ -6891,6 +6908,8 @@ TEST_CASE("sounds come in together, two of one name are said by both files, and 
     // A good one goes in without them.
     on.Press({"list", "###more"});
     on.Choose("roar.wav", WavOf(kLoud));
+    on.Press({"list", "###row0"});
+    CHECK((Says("audio/Growl.wav") && !Says("作者を入力すると取り込めます")));
     on.Press({"list", "###import_now"});
     CHECK(on.Has("audio/roar.wav"));
     CHECK_FALSE(on.Has("audio/Growl.wav"));
@@ -7280,6 +7299,104 @@ TEST_CASE("a sound that a map is given and not saved is in use there") {
     on.user.Settle();
     CHECK(Says("使っている所があるので削除できません"));
     CHECK(Says("マップの設定  town"));
+}
+
+TEST_CASE("a game with kinds of data and none of assets keeps the choice between its maps and its data") {
+    const auto root = MakeTownWithData("window-assets-none");
+    const fs::path path = DescriptionPath(ProjectFolder(root));
+    const std::string description = ReadFile(path);
+    WriteFile(path, description.substr(0, description.rfind(',', description.find("\"assets\": {"))) + "}");
+    User user(root, ProjectFolder(root));
+    user.Settle();
+    CHECK(user.Window().Assets() == nullptr);
+    user.Activate({"bar", "###window.data"});
+    user.Settle();
+    CHECK(user.Window().ShowsData());
+}
+
+TEST_CASE("while everything is saved, nothing is taken back or done again in the assets, nor in the map behind them") {
+    const auto root = MakeTownWithAssets("window-assets-saving");
+    BuildGameWithData(root);
+    OnAsset on(root, "example.audio.click");
+    for (const std::string name : {"growl", "roar"}) {
+        on.Import(name + ".wav", WavOf(kLoud));
+        on.user.Enter({"properties", "###asset.maker_name"}, "Mika");
+        on.Press({"list", "###import_now"});
+    }
+    on.user.Command(KeyCode::Z);
+    on.user.Settle();
+    const auto click = [&](const char* const button) {
+        on.user.MoveOver({"bar", button});
+        on.user.Click();
+        on.user.Settle();
+    };
+    const auto isAsBefore = [&] { return on.Has("audio/growl.wav") && !on.Has("audio/roar.wav"); };
+    REQUIRE((isAsBefore() && on.Assets().CanUndo() && on.Assets().CanRedo()));
+    on.user.Window().Show(app::EditorWindow::Part::Maps);
+    on.user.Settle();
+    on.user.Map().Choose({804});
+    on.user.Tap(KeyCode::Delete);
+    on.user.Window().Show(app::EditorWindow::Part::Assets);
+    WriteFile(WaitOf(root), "");
+    on.user.Command(KeyCode::S);
+    on.user.Settle();
+    REQUIRE(on.user.Window().Saving());
+    on.user.Command(KeyCode::Z);
+    CHECK(on.user.Map().Document().Objects().Find(804) == nullptr);
+    for (const char* const button : {"###window.undo", "###window.redo"}) {
+        click(button);
+        CHECK(isAsBefore());
+    }
+    fs::remove(WaitOf(root));
+    on.user.Until([&] { return !on.user.Window().Saving(); });
+    on.user.Settle();
+    click("###window.redo");
+    CHECK(on.Has("audio/roar.wav"));
+}
+
+TEST_CASE("of assets only what can be done is offered: sounds come in, another's work with its license, and a model has the pictures it names") {
+    const auto root = MakeTownWithAssets("window-assets-offered");
+    const fs::path content = ContentFolder(root);
+    WriteFile(content / "weapons/bow/held/models/Held.fbx", Fbx("../pictures/Gone.png"));
+    WriteFile(content / "weapons/bow/held/pictures/left.png", Png(4, 2, 'a'));
+    OnAsset on(root, "example.model.bow");
+    CHECK(Says("Gone.png"));
+    CHECK_FALSE(Says("click")); // a sound is not among the models
+    on.Go("example.picture.bow.sheet");
+    CHECK(Says("使っている所はありません"));
+    CHECK_FALSE(on.Assets().GoTo("weapons/bow/held/pictures/left.png")); // it is a problem, and pictures do not come in yet
+    on.Press({"properties", "###replace"});
+    on.Choose("tall.png", Png(4, 2000, 'b')); // seen beside the other, which leaves half of its part empty
+    CHECK(std::ranges::any_of(context->Windows, [](const ImGuiWindow* one) { return one->WasActive && std::string_view(one->Name).find("/picture_") != std::string_view::npos && one->ContentSize.y > one->Size.y * 0.75F; }));
+    on.Go("example.audio.click");
+    on.Press({"properties", "###replace"});
+    on.Choose("louder.wav", WavOf(3 * kLoud));
+    on.Press({"replacing", "###who"});
+    on.Press({"##Combo_00", "###who2"});
+    on.user.Enter({"replacing", "###asset.maker_author"}, "Kai");
+    on.Press({"replacing", "###replace_now"});
+    CHECK(on.At("audio/click.wav") == WavOf(kLoud));
+    on.user.Enter({"replacing", "###asset.maker_license"}, "CC0");
+    on.user.Enter({"replacing", "###asset.maker_from"}, "https://example.com");
+    on.Press({"replacing", "###replace_now"});
+    CHECK(on.At("audio/click.wav") == WavOf(3 * kLoud));
+    on.Press({"list", "###import"});
+    CHECK_FALSE(Says("手に持つ動き"));
+}
+
+TEST_CASE("of a model's two pictures only the one that is exchanged is seen as the new one") {
+    const auto root = MakeTownWithAssets("window-assets-two-pictures");
+    const fs::path content = ContentFolder(root);
+    WriteFile(content / "weapons/bow/held/models/Held.fbx", FbxOfTwo("../pictures/Sheet.png", "../pictures/Strap.png"));
+    WriteFile(content / "weapons/bow/held/pictures/Strap.png", Png(4, 2, 's'));
+    std::string catalog = ReadFile(content / "asset_catalog.json");
+    const std::string one = R"({"id": "example.picture.bow.sheet")";
+    WriteFile(content / "asset_catalog.json", catalog.insert(catalog.find(one), R"({"id": "example.picture.bow.strap", "type": "image", "path": "weapons/bow/held/pictures/Strap.png"}, )"));
+    OnAsset on(root, "example.model.bow");
+    CHECK(PicturesShown() == std::vector<char>{'a', 's'});
+    on.Press({"properties", kSheet, "###replace"});
+    on.Choose("new.png", Png(4, 2, 'b'));
+    CHECK(PicturesShown() == std::vector<char>{'a', 'b', 's', 's'});
 }
 
 TEST_CASE("in both languages what is said of assets has its room") {

@@ -1,3 +1,4 @@
+<!-- batch: old-architecture-target -->
 # 命名規範（目標架構）
 
 > Status: target, not implemented

@@ -1,3 +1,4 @@
+<!-- batch: old-architecture-target-v2 -->
 # 事前宣言：D3D12 繪圖管線建立失敗（v8-arch-gyo2-d3d12-pipeline）修訂 4
 
 - 日期：2026-12-08（修訂 3 是 2026-12-07，修訂 2 是 2026-12-06）

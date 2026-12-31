@@ -1,3 +1,4 @@
+<!-- batch: old-object_fps_pvp-plans-v4 -->
 # PvP v4 交接
 
 後續開發入口：[v5 交接](../v5/HANDOFF.md)、[五批進度](../v5/README.md)。

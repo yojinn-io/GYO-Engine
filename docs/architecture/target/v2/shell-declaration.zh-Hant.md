@@ -1,3 +1,4 @@
+<!-- batch: old-architecture-target-v2 -->
 # 事前宣告：命令層 `shell` Module 與兩個工具的操作表（`v8-arch-gyo2-shell`）
 
 更新：2026-12-12（修訂 3：第 8 步兩種審查後的修正，見第 15 節；修訂 2：第 5～7 步，第 14 節）。Owner：架構（GYO2 重建主會話 local_cb825af5 開的任務卡，HANDOFF `v8-arch-gyo2-1211-open-shell-and-sync-diff-cards`）。**狀態：動工前已核准**（使用者「shell Q1 選 A，核准動工」，HANDOFF `v8-arch-gyo2-1211-shell-q1a-start`；第 11 節 12 條未被推翻）。第 1～4 步已推（`5b25a6cf2`）；#490 合併（`4ca33b1f6`）後接著做第 5～8 步。 屬上段（新 Module 的公開介面），所以先交宣告，核准後才寫程式。

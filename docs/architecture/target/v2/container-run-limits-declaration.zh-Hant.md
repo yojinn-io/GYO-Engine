@@ -1,3 +1,4 @@
+<!-- batch: old-architecture-target-v2 -->
 # 事前宣告：`container_run.py` 的資源上限與命名（`v8-arch-gyo2-container-run-limits`）
 
 更新：2026-12-13。Owner：GYO2 主會話開的任務卡。**狀態：宣告交主會話後直接動工（工具改動，下段）**。

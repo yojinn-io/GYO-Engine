@@ -1,3 +1,4 @@
+<!-- batch: old-architecture-target-v2 -->
 # #450 重構卡：物品漏斗的整理——事前宣告（`v8-arch-gyo2-item-funnel-refactor`）
 
 任務卡 2026-12-10（主會話開；決定 HANDOFF `v8-arch-gyo2-1209-approve-450-merge`，使用者原話「#450 照建議，合併，轉給主會話」）。範圍＝#450（背包 I4-move，已合併）純淨 Code Review 的建議 #1、#3～#6、#8、#11，加 #2「`ActiveItem` 改由 `SwitchWeapons` 單獨寫」（動已核准的 I4-move 宣告 4.5 的 S6′，使用者同意），加「記下、不改」裡說要和 #1 一起拿掉的 #7。各項原文的摘要在 [I4-move dev_log](../../../dev_logs/2026_12_08_gyo2_inventory_i4_move.zh-Hant.md)「純粹 Code Review」一節；審查者的原始輸出沒有留存，本份的逐項對照是照 gyo2 現在的程式重新找的（第 1 節）。

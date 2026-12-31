@@ -1,3 +1,4 @@
+<!-- batch: old-architecture-target-v2-research -->
 # 怪物、AI 與怪物掉落：研究（`v8-research-monster-ai`）
 
 2026-12-02 新建。Owner：研究卡（GYO2 重建主會話開出；使用者原話「對了，開一個研究卡，處理怪物和AI，還有怪物的掉落」）。作者 Opus 5.5／high。**只研究、不實作**；之後怎麼排實作批由使用者決定。
