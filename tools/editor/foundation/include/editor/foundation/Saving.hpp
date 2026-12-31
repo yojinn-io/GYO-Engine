@@ -67,7 +67,7 @@ public:
 
 private:
     std::string folder_;
-    std::string beside_; // in the content folder
+    std::string inContent_; // the folder there
 };
 
 enum class SaveState : std::uint8_t {
