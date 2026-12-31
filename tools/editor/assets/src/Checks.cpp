@@ -145,7 +145,7 @@ Checked CheckPicture(const std::string_view png) {
     if (!before) {
         if (before.error().code != Image::PngLoaderCode::TooLarge) return Wrong({"asset.not_png", {}}, Base::Describe(before.error()));
         // They are the first two of the header, which has been read by then.
-        return Wrong({"asset.too_wide", {{"size", std::to_string(NumberAt(png, 16)) + "×" + std::to_string(NumberAt(png, 20))},
+        return Wrong({"asset.too_wide", {{"size", std::to_string(NumberAt(png, 16)) + " × " + std::to_string(NumberAt(png, 20))},
                                          {"most", std::to_string(Image::PngLoader::kMaxDimension)}}});
     }
     auto alone = PictureAlone(png);

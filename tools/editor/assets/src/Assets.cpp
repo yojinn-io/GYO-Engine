@@ -78,7 +78,7 @@ std::string FileNameOf(const std::string_view path) {
 }
 
 std::string SizeOf(const PictureFacts& facts) {
-    return std::to_string(facts.width) + "×" + std::to_string(facts.height);
+    return std::to_string(facts.width) + " × " + std::to_string(facts.height);
 }
 
 } // namespace

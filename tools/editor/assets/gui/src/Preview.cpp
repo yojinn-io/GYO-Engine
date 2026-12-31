@@ -74,13 +74,14 @@ std::string Seconds(const double seconds) {
 void Preview::Show(Subject now, const bool isSame) {
     sides_[0] = {.subject = std::move(now)};
     sides_[1] = {};
+    looksAtAll_ |= !isSame || compares_;
     compares_ = false;
     isNew_ = true;
     stops_ = true;
-    if (!isSame) looksAtAll_ = true;
 }
 
 void Preview::Compare(std::optional<Subject> after) {
+    looksAtAll_ |= compares_ != after.has_value(); // each has another room
     compares_ = after.has_value();
     sides_[1] = {.subject = after ? std::move(*after) : Subject{}};
     isNew_ = true;
@@ -130,11 +131,10 @@ std::vector<Standing> Preview::OnStage() const {
 
 // ---- the window
 
-void Preview::Draw(const Gui::Speech& speech, Tools& tools) {
+void Preview::Draw(const Gui::Speech& speech, Tools& tools, const ImVec2 space) {
     if (std::exchange(isNew_, false)) tools.stage.Show(OnStage());
     if (std::exchange(stops_, false)) tools.preview.Stop(Time::Now());
     const ImVec2 corner = ImGui::GetCursorScreenPos();
-    const ImVec2 space = ImGui::GetContentRegionAvail();
     const std::size_t count = compares_ ? 2 : 1;
     const bool isSound = static_cast<bool>(Now().sound);
     // A sound is as wide as there is room for: the two are one under the other.
@@ -143,7 +143,12 @@ void Preview::Draw(const Gui::Speech& speech, Tools& tools) {
                                    : ImVec2((space.x - kBetween) / 2, space.y);
     if (looksAtAll_ && Now().model && size.x > 0 && size.y > 0) {
         looksAtAll_ = false;
-        const Math::Aabb& box = Now().model->bounds;
+        Math::Aabb box = Now().model->bounds;
+        if (showsPlayer_ && player_ && !compares_) { // both are seen
+            box.maximum.x = BesideOf(box, *player_).x + static_cast<float>(player_->radius);
+            box.minimum.y = std::min(box.minimum.y, 0.0F);
+            box.maximum.y = std::max(box.maximum.y, static_cast<float>(player_->height));
+        }
         eye_ = {};
         // From the front, a little to the side and from above.
         Gui::Turn(eye_, std::numbers::pi_v<float> - 0.4F, 0.15F);
@@ -192,6 +197,7 @@ void Preview::DrawChoices(const Gui::Speech& speech) {
         if (player_ && toggle("asset.player", showsPlayer_, true)) {
             showsPlayer_ = !showsPlayer_;
             isNew_ = true;
+            looksAtAll_ = true;
         }
         if (toggle("asset.lines", showsLines_, !player_)) {
             showsLines_ = !showsLines_;
@@ -246,16 +252,20 @@ void Preview::DrawMeasures(const Gui::Speech& speech, const Side& side, const Gu
     plate({foot.x, static_cast<float>(player_->height) + 0.05F, 0}, speech("asset.player_is", {{"height", Gui::Metres(player_->height)}}), color::kLabel);
 }
 
-void Preview::DrawPicture(const Side& side, Tools& tools, const ImVec2 size) const {
+void Preview::DrawPicture(const Side& side, Tools& tools, ImVec2 size) const {
+    // Under what is said and chosen above it, which it would cover.
+    const float above = ImGui::GetFrameHeight() + 2 * kMargin;
+    ImGui::SetCursorPosY(ImGui::GetCursorPosY() + above);
+    size.y -= above;
+    if (size.x < 1 || size.y < 1) return;
     const auto& image = side.subject.picture;
     const ImVec2 whole(static_cast<float>(image->Width()), static_cast<float>(image->Height()));
     // Not a picture larger than it is, unless it is a few pixels: those are told apart then.
-    const float room = std::max(ImGui::GetFrameHeight() + 2 * kMargin, 0.0F);
-    const float fits = std::max(std::min((size.x - 2 * kMargin) / whole.x, (size.y - room - kMargin) / whole.y), 0.01F);
+    const float fits = std::max(std::min((size.x - 2 * kMargin) / whole.x, (size.y - kMargin) / whole.y), 0.01F);
     const float scale = isWhole_ || compares_ ? (fits > 8 ? 8 : fits > 1 ? 1 : fits) : 1;
     const ImVec2 shown(whole.x * scale, whole.y * scale);
     ImGui::BeginChild("picture", size, ImGuiChildFlags_None, ImGuiWindowFlags_HorizontalScrollbar);
-    ImGui::SetCursorPos({std::max((size.x - shown.x) / 2, kMargin), std::max((size.y - shown.y) / 2, room)});
+    ImGui::SetCursorPos({std::max((size.x - shown.x) / 2, kMargin), std::max((size.y - shown.y) / 2, 0.0F)});
     const ImVec2 low = ImGui::GetCursorScreenPos();
     const ImVec2 high(low.x + shown.x, low.y + shown.y);
     ImDrawList& list = *ImGui::GetWindowDrawList();

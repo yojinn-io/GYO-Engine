@@ -44,11 +44,9 @@ public:
     void Show(Subject now, bool isSame = false);
     // What there would be instead; none: it is looked at alone.
     void Compare(std::optional<Subject> after);
-    // As all of it is seen.
-    void LookAtAll() noexcept { looksAtAll_ = true; }
 
-    // In the space there is.
-    void Draw(const editor::gui::Speech& speech, Tools& tools);
+    // In that much space from the cursor on.
+    void Draw(const editor::gui::Speech& speech, Tools& tools, ImVec2 space);
     [[nodiscard]] std::vector<editor::gui::Hint> Hints(const editor::gui::Speech& speech) const;
     [[nodiscard]] const Subject& Now() const noexcept { return sides_[0].subject; }
 

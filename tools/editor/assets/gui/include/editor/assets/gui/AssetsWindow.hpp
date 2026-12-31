@@ -151,6 +151,7 @@ private:
     Preview preview_;
 
     std::optional<Replacing> replacing_;
+    float replacingHeight_ = 0; // of the question about it
     std::optional<Importing> importing_;
     std::optional<Wish> wish_;
     std::optional<Use> use_;

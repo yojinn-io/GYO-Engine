@@ -388,7 +388,8 @@ void AssetsWindow::DrawImported(const Gui::Speech& speech) {
 void AssetsWindow::DrawView(const Gui::Speech& speech, Tools& tools) {
     const ImVec2 low = ImGui::GetCursorScreenPos();
     const ImVec2 space = ImGui::GetContentRegionAvail();
-    preview_.Draw(speech, tools);
+    // Above the question, as high as that was in the last frame.
+    preview_.Draw(speech, tools, {space.x, std::max(space.y - (replacing_ ? replacingHeight_ + kAboveFoot : 0), 0.0F)});
     if (replacing_) DrawReplacing(speech, low, {low.x + space.x, low.y + space.y});
 }
 
@@ -420,6 +421,7 @@ void AssetsWindow::DrawReplacing(const Gui::Speech& speech, const ImVec2 low, co
     if (ImGui::Button((another + "###another").c_str())) wish_ = Wish{Wish::To::Replace, replacing.asset.id, replacing.asset.isPicture ? "png" : "wav", {}};
     Gui::BesideIfRoom(speech("asset.stop_it"));
     const bool stops = ImGui::Button((speech("asset.stop_it") + "###stop").c_str());
+    replacingHeight_ = ImGui::GetWindowHeight();
     ImGui::End();
     if (replaces) {
         const std::vector<Asset> also = replacing.alsoSame ? replacing.same : std::vector<Asset>();
