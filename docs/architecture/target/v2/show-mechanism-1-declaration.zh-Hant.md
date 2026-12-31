@@ -87,3 +87,8 @@ Q1：這個 PR 把演出登記進素材目錄後，編輯器「出発のカッ�
 
 - A（建議）：先這樣，PR 3a 做「演出」那一頁時把兩份清單分開。代價：3a 合併前，下拉多一個不該選的。
 - B：這個 PR 就分開。要改編輯器讀說明檔的地方，和環境音卡正在改的 `ContentList.hpp`、`Description.cpp` 是同幾行。
+
+## 7. 和其他分支試併（2027-01-01，`9ef717351`）
+
+- `claude/pvp-bgm-9b4486`（`2b45bb2e8`）：一處衝突，`ClientWorld.cpp` 的 `ConfigureClient` 結尾，兩邊各建一個 Product 的 buffer。解法：兩個都留，`SoundPort`、`ShowSounds`、`Ambience` 依序建。
+- `claude/gyo2-show-play-near-end`（`7c5a31d74`）：沒有衝突。
