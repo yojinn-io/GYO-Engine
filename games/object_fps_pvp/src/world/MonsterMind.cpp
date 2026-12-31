@@ -21,6 +21,8 @@
 #include "engine/base/Assert.hpp"
 #include "engine/base/Result.hpp"
 #include "engine/math/scalar/Angle.hpp"
+#include "engine/net/NetModule.hpp"
+#include "engine/net/Replication.hpp"
 #include "engine/rollback/Registrations.hpp"
 #include "engine/world_time/TimeTypes.hpp"
 
@@ -38,6 +40,7 @@ namespace object_fps_pvp::world {
 
 namespace A = GYO::Engine::Authority;
 namespace Base = GYO::Engine::Base;
+namespace N = GYO::Engine::Net;
 namespace P = GYO::Engine::Physics3d;
 namespace RB = GYO::Engine::Rollback;
 namespace WT = GYO::Engine::WorldTime;
@@ -88,6 +91,8 @@ void HashValue(K::Hasher& h, const MonsterFooting& v) {
     HashPlace(h, v.progressAt);
     HashValue(h, v.progressTick);
 }
+
+void HashValue(K::Hasher& h, const MonsterMood& v) { HashValue(h, v.mood); }
 
 namespace {
 
@@ -233,7 +238,7 @@ MonsterIntent IntentOf(const sim::BrainDecision& decision, const MonsterBrain& m
                       decision.action);
 }
 
-using Thinkers = K::Query<K::Write<MonsterBrain>, K::Write<MonsterIntent>, K::Write<MonsterAct>, K::Read<MonsterFooting>, K::Read<MonsterRoute>, K::Read<MonsterBody>,
+using Thinkers = K::Query<K::Write<MonsterBrain>, K::Write<MonsterIntent>, K::Write<MonsterAct>, K::Write<MonsterMood>, K::Read<MonsterFooting>, K::Read<MonsterRoute>, K::Read<MonsterBody>,
                           K::Read<MonsterHealth>, K::Read<CharacterKindId>>;
 
 K::SystemResult ThinkMonsters(Thinkers thinkers, Seen players, Areas areas, Sightlines walls, K::Res<GameRules> rules, K::Res<MatchInfo> info, K::Res<WT::Tick> tick,
@@ -242,8 +247,8 @@ K::SystemResult ThinkMonsters(Thinkers thinkers, Seen players, Areas areas, Sigh
     const auto nanos = static_cast<std::uint64_t>(time->delta);
     if (nanos == 0 || !IsPlaying(*info, now)) return {};
     std::optional<P::Physics3dError> failure;
-    thinkers.ForEach([&](const K::EntityId id, K::Mut<MonsterBrain> cell, K::Mut<MonsterIntent> intent, K::Mut<MonsterAct> act, const MonsterFooting& footing,
-                         const MonsterRoute& route, const MonsterBody& body, const MonsterHealth& health, const CharacterKindId& kindId) {
+    thinkers.ForEach([&](const K::EntityId id, K::Mut<MonsterBrain> cell, K::Mut<MonsterIntent> intent, K::Mut<MonsterAct> act, K::Mut<MonsterMood> mood,
+                         const MonsterFooting& footing, const MonsterRoute& route, const MonsterBody& body, const MonsterHealth& health, const CharacterKindId& kindId) {
         const sim::Brain& brain = rules->brains[cell.Read().brain];
         if (failure || !health.Alive() || (now + id) % sim::TicksFor(brain.thinkSeconds, nanos) != 0) return;
         MonsterBrain& mind = cell.Get();
@@ -284,6 +289,9 @@ K::SystemResult ThinkMonsters(Thinkers thinkers, Seen players, Areas areas, Sigh
         const sim::BrainDecision decision = sim::Decide(brain, mind.standing, facts);
         mind.standing = decision.standing;
         *intent = IntentOf(decision, mind, intent.Read());
+        const MonsterMood said{sim::MoodNumber(kind.moods, decision.mood)};
+        GYO_ASSERT((said.mood != 0 || decision.mood.empty()) && "a spawn's character has every mood its brain names (ParseMonsterSpawn)");
+        if (!(mood.Read() == said)) *mood = said;
         if (const auto* attack = std::get_if<sim::Attack>(&decision.action)) {
             auto begun = BeginAttack(walls, *rules, attacker, attack->name, quarry, now, nanos, {mind.attackReady, mind.lastAimed}, act);
             if (!begun) failure = std::move(begun).error();
@@ -446,6 +454,13 @@ void RegisterMonsterMinds(O::WorldSetup& setup) {
     sense.mounts.front().before = {RespawnPlayersSystem{}, ItemMoveSet{}};
     RB::RollbackEntry(setup).SkipDuringResimulation(sense);
     r.AddSystem<&SenseMonsters>(std::move(sense));
+}
+
+void RegisterMonsterMoods(O::WorldSetup& setup) {
+    A::AuthorityEntry(setup).Component<MonsterMood>("MonsterMood", {.rollback = A::RollbackChoice::NoRollback});
+    if (!Networked(setup)) return;
+    N::NetEntry(setup).Replicate<MonsterMood>("MonsterMood", N::Codec<MonsterMood>{[](N::NetWriter& w, const MonsterMood& v) { w.Value(v.mood); },
+                                                                                   [](N::NetReader& r, MonsterMood& v) { return r.Value(v.mood); }, 1});
 }
 
 } // namespace object_fps_pvp::world

@@ -1,5 +1,5 @@
 {
-  "version": 16,
+  "version": 17,
   "body": {"height": 6.0, "radius": 1.5, "eye_height": 4.5},
   "attacks": [
     { "name": "slam_left", "shape": "circle", "aim": "target", "damage": 30, "reach_metres": 14.0, "radius_metres": 2.0, "height_metres": 2.0,

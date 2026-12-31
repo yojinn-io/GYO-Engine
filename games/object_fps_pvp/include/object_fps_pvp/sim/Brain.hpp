@@ -3,14 +3,16 @@
 // How a monster decides (monster-brain declaration 4.1): its brain is data, a tree of states, and Decide is the one
 // place that reads it. Nothing here knows the World: the caller says what is so (BrainFacts) and does what is decided.
 //
-//   brains/<id>.json   version 1:
-//   { "version": 1, "id": "stalker", "think_seconds": 0.1, "sight": { "metres": 8, "degrees": 120 }, "hearing": 1,
-//     "states": [ { "name": "calm", "do": { "action": "go", "to": "home" },
+//   brains/<id>.json   version 2:
+//   { "version": 2, "id": "stalker", "think_seconds": 0.1, "sight": { "metres": 8, "degrees": 120 }, "hearing": 1,
+//     "states": [ { "name": "calm", "mood": "calm", "do": { "action": "go", "to": "home" },
 //                   "to": [ { "state": "hunt", "when": [ { "is": "sees_target" } ] } ] }, ... ] }
 //
 // A state does one of three things: do, one action; steps, the states inside it one after another (it is entered at the
 // first, and only their to changes them); choices, the options inside it, picked again every time it thinks (those whose
-// when holds, the highest score, the first written of equals). The first state is where it begins.
+// when holds, the highest score, the first written of equals). The first state is where it begins. mood (optional, of any
+// state and option): what whoever is near is told of it, by a name of its character's moods (sim/Moods.hpp); one that says
+// none has that of the state it is in.
 
 #include <array>
 #include <cstddef>
@@ -123,6 +125,8 @@ struct BrainState final {
     // How deep it is (the outermost: 0), and the state it is in.
     std::uint32_t level = 0;
     std::optional<std::uint32_t> parent;
+    // Its own, or that of the state it is in (empty: none).
+    std::string mood;
     // Do: what it does. Steps, Choices: the states in it, in the file's order.
     BrainAction action;
     std::vector<std::uint32_t> inner;
@@ -150,11 +154,15 @@ struct Brain final {
 [[nodiscard]] bool Moves(const Brain& brain) noexcept;
 // The attacks it names, in what it does and in what it asks.
 [[nodiscard]] std::vector<std::string> AttacksOf(const Brain& brain);
+// The moods it names.
+[[nodiscard]] std::vector<std::string> MoodsOf(const Brain& brain);
+// The mood it begins in, before its first thought (empty: none).
+[[nodiscard]] std::string_view FirstMood(const Brain& brain) noexcept;
 
-// Reads a brain's file. nullopt with error, naming the state: not version 1; a member, a condition or an action it does
+// Reads a brain's file. nullopt with error, naming the state: not version 2; a member, a condition or an action it does
 // not know; one missing; an id not of 1 to kMaxContentIdBytes bytes; a number that is not finite and positive (hearing
 // may be 0, a score is any finite number); a line whose two ends measure the same; a state with none or several of do,
-// steps and choices, or with an empty one; two states of one name; a to that names no state, or one that is neither
+// steps and choices, or with an empty one, or with an empty mood; two states of one name; a to that names no state, or one that is neither
 // beside it nor beside a state it is in; a state nothing leads to; a condition where it cannot be asked (heard, hurt,
 // arrived, stuck and in_state only in a to; arrived and stuck only of a state that goes); an option with a to or with
 // states in it; choices each of which has a when (none might be left to pick); more than kMaxBrainLevels levels or
@@ -196,6 +204,8 @@ struct BrainFacts final {
 struct BrainDecision final {
     BrainStanding standing;
     BrainAction action;
+    // Of what it does (empty: none). It lives in the brain.
+    std::string_view mood;
     // Whether the action begins now: it did another before, or came to its state again.
     bool begins = false;
 };

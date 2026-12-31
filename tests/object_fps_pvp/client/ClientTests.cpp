@@ -9699,15 +9699,16 @@ constexpr GYO::Engine::Math::Vec3 kMonsterAt{2.5F, 0.0F, 12.0F};
 // beside: another spawn, five metres to its side (empty: none).
 std::shared_ptr<const PW::GameContent> MonsterContent(const std::string& spawn, const std::string& beside = {}) {
     const ContentFolder folder;
-    folder.Kind("hooded_spirit", R"({"version": 16, "body": {"height": 2.4, "radius": 0.5, "eye_height": 1.6},
+    folder.Kind("hooded_spirit", CharacterHead() + R"("body": {"height": 2.4, "radius": 0.5, "eye_height": 1.6},
         "health": {"maximum_hp": 150, "parts": [{"name": "body", "permille": 1000}, {"name": "core", "permille": 2000, "critical": true}]},
         "remains_seconds": 1, "blocks": {"body": [0.2, 0.2, 0.3], "core": [1, 0.4, 0]},
+        "moods": ["calm", "hunt"],
         "attacks": [{"name": "slam", "damage": 25, "reach_metres": 1, "arc_degrees": 60, "windup_seconds": 0.8, "recovery_seconds": 0.6,
                      "cooldown_seconds": 2}]})",
                 R"({"version": 2, "shapes": [
         {"part": "body", "kind": "box", "offset": [0, 1.2, 0], "half": [0.5, 1.2, 0.5]},
         {"part": "core", "kind": "box", "offset": [0, 1.6, 0.5], "half": [0.15, 0.15, 0.1]}]})");
-    folder.Kind("totem", R"({"version": 16, "body": {"height": 2.6, "radius": 0.3, "eye_height": 1.6},
+    folder.Kind("totem", CharacterHead() + R"("body": {"height": 2.6, "radius": 0.3, "eye_height": 1.6},
         "health": {"maximum_hp": 400, "parts": [{"name": "base", "permille": 500}, {"name": "mask", "permille": 1000, "critical": true},
             {"name": "crown", "permille": 0}]},
         "remains_seconds": 1, "blocks": {"base": [0, 0.5, 0], "mask": [0.5, 0.5, 0.5], "crown": [0.5, 0.5, 0]}})",
@@ -10164,7 +10165,7 @@ std::shared_ptr<const PW::GameContent> WithKeeper(const bool two = false) {
     auto& content = made[two ? 1 : 0];
     if (!content) content = [two]() -> std::shared_ptr<const PW::GameContent> {
         const ContentFolder folder;
-        folder.Kind("inn_keeper", R"({"version": 16, "body": {"height": 2.4, "radius": 0.5, "eye_height": 1.6}, "remains_seconds": 2,
+        folder.Kind("inn_keeper", CharacterHead() + R"("body": {"height": 2.4, "radius": 0.5, "eye_height": 1.6}, "remains_seconds": 2,
             "health": {"maximum_hp": 1000, "parts": [{"name": "body", "permille": 250}, {"name": "left", "permille": 500}, {"name": "core", "permille": 2000, "critical": true}]},
             "blocks": {"body": [0.2, 0.2, 0.3], "left": [0.4, 0.3, 0.2], "core": [1, 0.4, 0]}, "solid_part": "body", "health_bar": "screen", "name": {"line": "character.inn_keeper.name", "text": "Keeper"}, "attacks": [
             {"name": "slam_left", "damage": 5, "shape": "circle", "radius_metres": 1.5, "height_metres": 2, "reach_metres": 8,
@@ -10511,6 +10512,69 @@ TEST_CASE("client: monsters: an attack that its body tells sounds in the frame i
     }
     REQUIRE(told > 0);
     CHECK_MESSAGE(heard == told, "[boss-sound-seen] heard in frame " << heard << ", seen in " << told);
+}
+
+TEST_CASE("client: monsters: the mood the Match says one is in sounds as it comes to it, once, and its steps as it walks") {
+    setupPresentation = [](PC::PresentationContent& presentation) {
+        presentation.sound.cues = {};
+        object_fps_pvp::present::MonsterCues cues;
+        const object_fps_pvp::present::SoundSettings::Cue cue{.clip = "object_fps_pvp.audio.monster_step", .volume = 1.0F};
+        cues.moods["hunt"].enter = object_fps_pvp::present::MonsterCues::Enter{cue, 0.0};
+        cues.footsteps = object_fps_pvp::present::MonsterCues::Footsteps{cue, 1.0F};
+        presentation.monsterCues["hooded_spirit"] = cues;
+    };
+    MonsterSetup game;
+    setupPresentation = nullptr;
+    Setup& setup = game.setup;
+    const std::uint64_t before = SoundsSubmitted(*setup.client);
+    game.Match().Insert(game.monster, PW::MonsterMood{1});
+    setup.Frames(30);
+    CHECK_MESSAGE(SoundsSubmitted(*setup.client) == before, "[mv-client] calm, which has no sound here");
+    game.Match().Insert(game.monster, PW::MonsterMood{2});
+    setup.Frames(30);
+    REQUIRE(setup.Client().Get<PW::MonsterMood>(game.monster) != nullptr);
+    CHECK_MESSAGE(*setup.Client().Get<PW::MonsterMood>(game.monster) == PW::MonsterMood{2}, "[mv-client]");
+    CHECK_MESSAGE(SoundsSubmitted(*setup.client) == before + 1U, "[mv-client] once");
+    // Two and a half metres in steps of a tenth, and as long again for it to be shown there.
+    for (int step = 0; step < 25; ++step) {
+        game.Match().GetMut<PW::MonsterBody>(game.monster)->feet.x += 0.1F;
+        setup.Frames(2);
+    }
+    setup.Frames(40);
+    CHECK_MESSAGE(SoundsSubmitted(*setup.client) == before + 3U, "[mv-client-steps] a stride of a metre");
+}
+
+TEST_CASE("client: monsters: a mood sounds again and again while it lasts, not beyond its reach, and never once the monster fell") {
+    setupPresentation = [](PC::PresentationContent& presentation) {
+        presentation.sound.cues = {};
+        object_fps_pvp::present::MonsterCues cues;
+        // The own player stands 3 m from it.
+        const object_fps_pvp::present::SoundSettings::Cue close{.clip = "object_fps_pvp.audio.monster_step", .volume = 1.0F, .maximumDistance = 1.5F},
+            wide{.clip = "object_fps_pvp.audio.monster_step", .volume = 1.0F, .maximumDistance = 20.0F};
+        cues.moods["calm"].again = object_fps_pvp::present::MonsterCues::Again{close, 0.5, 0.5};
+        cues.moods["hunt"].again = object_fps_pvp::present::MonsterCues::Again{wide, 0.5, 0.5};
+        presentation.monsterCues["hooded_spirit"] = cues;
+    };
+    MonsterSetup game;
+    setupPresentation = nullptr;
+    Setup& setup = game.setup;
+    const auto sounded = [&](const int frames) {
+        const std::uint64_t before = SoundsSubmitted(*setup.client);
+        setup.Frames(frames);
+        return SoundsSubmitted(*setup.client) - before;
+    };
+    game.Match().Insert(game.monster, PW::MonsterMood{1});
+    setup.Frames(20);
+    CHECK_MESSAGE(sounded(128) == 0U, "[mv-client-reach] too far to be heard");
+    game.Match().Insert(game.monster, PW::MonsterMood{2});
+    setup.Frames(20);
+    const std::uint64_t heard = sounded(128);
+    CHECK_MESSAGE((heard >= 3U && heard <= 4U), "[mv-client-again] two seconds of every half a second: " << heard);
+    game.Match().GetMut<PW::MonsterHealth>(game.monster)->hp = 0;
+    game.Match().GetMut<PW::MonsterHealth>(game.monster)->deathTick = TickOf(game.Match());
+    setup.Frames(20);
+    REQUIRE(setup.Client().Get<PW::MonsterHealth>(game.monster) != nullptr);
+    CHECK_MESSAGE(sounded(64) == 0U, "[mv-client-fell]");
 }
 
 TEST_CASE("client: monsters: walked against over latency, one that stands in the way stops the own player as the Match does, without a pull back") {
