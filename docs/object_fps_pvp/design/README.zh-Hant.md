@@ -1,0 +1,17 @@
+# Object_PvP 的設計稿
+
+遊戲的設計 PDF 放在這裡，檔名標明語言（`.ja`、`.zh-Hant`）。只放現行的定稿；換新版時取代舊檔，舊版看 git 歷史。
+
+| 檔案 | 內容 | 頁數 | 語言 | 日期 |
+|---|---|---|---|---|
+| [GYO-Game-Design-v1.ja.pdf](GYO-Game-Design-v1.ja.pdf) | 遊戲的整體設計：流程、玩法、戰鬥、怪物、物品、撤離、存檔 | 28 | 日文 | 2026-12-31 |
+| [GYO-Menu-v5.3.zh-Hant.pdf](GYO-Menu-v5.3.zh-Hant.pdf) | 主選單、大廳、房間、載入、暫停、結算、設定 | 19 | 正體中文 | 2026-12-24 |
+| [GYO-HUD-v15.zh-Hant.pdf](GYO-HUD-v15.zh-Hant.pdf) | 局內畫面（HUD） | 14 | 正體中文 | 2026-12-28 |
+| [GYO-Merchant-final.zh-Hant.pdf](GYO-Merchant-final.zh-Hant.pdf) | 商人的介面與工具裡的編輯頁 | 25 | 正體中文 | 2026-12-30 |
+| [GYO-Quest-final.zh-Hant.pdf](GYO-Quest-final.zh-Hant.pdf) | 任務頁、白板與工具裡的編輯頁 | 19 | 正體中文 | 2026-12-30 |
+
+## 讀的時候要知道
+
+- 總設計每一頁標明「已在遊戲裡」「已決定、製作中」「還沒決定」。標記是 2026-12-31 的狀況。
+- 選單 v5.3 只採用畫面，不採用它寫的規則（使用者 2026-12-24：「照建議，採用畫面，規則維持現在的」）。例如時間是 15 分鐘，不是稿子上的 5 分鐘。
+- 設計稿說的是要做成什麼樣子。現在的行為看程式與 `assets/object_fps_pvp/` 的資料。
