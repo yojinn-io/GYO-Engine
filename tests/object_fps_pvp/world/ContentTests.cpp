@@ -206,6 +206,8 @@ TEST_CASE("world: the arena digest follows the arena's own values -- map, bounds
     CHECK(changed([](auto& a) { a.scene = "scenes/other.json"; }) == base);
     // Its sky is the picture's: another one is still the same arena to play on.
     CHECK_MESSAGE(changed([](auto& a) { a.sky = "other"; }) == base, "[pvp-sky-digest]");
+    // So is its ambience the sound's.
+    CHECK_MESSAGE(changed([](auto& a) { a.ambience = object_fps_pvp::data::Ambience{"other", 1.0F}; }) == base, "[pvp-ambience-digest]");
     // Its surfaces are the authority's: a Client without them plays on it.
     CHECK_MESSAGE(changed([](auto& a) { a.nav.reset(); }) == base, "[mp-nav-digest]");
 }

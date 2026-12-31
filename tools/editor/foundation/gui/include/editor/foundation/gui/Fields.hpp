@@ -128,6 +128,8 @@ struct CellShown final {
 [[nodiscard]] FieldEdits DrawCell(const Speech& speech, const CellShown& shown);
 // A place as the rows name it, "Pools 1 / Entries 3 / Weight"; what the fields do not have is as it is written.
 [[nodiscard]] std::string NameOfPlace(const Speech& speech, const std::vector<Field>& fields, const GYO::Engine::Json::Value& data, std::string_view member);
+// A value where it is only shown, on a line of its own.
+[[nodiscard]] std::string ValueText(const Speech& speech, const Field& field, const std::optional<GYO::Engine::Json::Value>& value);
 // A member the editor does not know, which it keeps.
 void DrawUnknown(const Speech& speech, std::string_view name, const std::string& value);
 

@@ -1037,6 +1037,10 @@ void EditorWindow::DrawPlaces(const gui::Speech& speech, Frame& frame) {
                 ImGui::EndDisabled();
             } else if (map_) {
                 map_->DrawProperties(speech, data_ ? data_->Referred() : gui::Referred{});
+                if (data_ && map_->Chosen().empty() && !map_->ChosenLink()) {
+                    // Of the map itself.
+                    if (const auto use = data_->DrawFieldsOf(speech, map_->Document().Map().file)) GoTo({.path = use->path, .member = use->member});
+                }
             }
             ImGui::EndChild();
         }

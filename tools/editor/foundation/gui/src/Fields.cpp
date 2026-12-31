@@ -71,6 +71,8 @@ std::string Short(const double number) {
     return number != 0 && std::abs(number) < 0.0005 ? Digits(number, "%.1g") : Decimals(number, 3);
 }
 
+double ScaleOf(const Field& field) { return field.type == FieldType::Angle ? 180 / std::numbers::pi : 1; }
+
 // Of a chance, without its sign: to a tenth of a hundredth, and one near 0 or 100 to two digits more than that is away.
 std::string Percent(const double chance) {
     const double away = std::min(chance, 1 - chance) * 100;
@@ -1076,8 +1078,6 @@ private:
         if (int& typing = TypingOf(id); typing == kTyped) typing = kGiven;
     }
 
-    static double ScaleOf(const Field& field) { return field.type == FieldType::Angle ? 180 / std::numbers::pi : 1; }
-
     // Without a frame, and as wide as what it says, until it is used: then it has all of its column.
     void EditInCell(const Field& field, const Json::Value& value, const std::string& member, const std::string& text, const float right) {
         constexpr const char* kId = "##value";
@@ -1326,6 +1326,17 @@ private:
 };
 
 } // namespace
+
+std::string ValueText(const Speech& speech, const Field& field, const std::optional<Json::Value>& value) {
+    if (!value) return speech("field.none");
+    if (const auto is = value->AsBool()) return speech(*is ? "field.yes" : "field.no");
+    if (const auto text = value->AsString()) {
+        const auto choice = std::ranges::find(field.choices, *text, &Choice::value);
+        return choice != field.choices.end() ? speech(choice->label) : std::string(*text);
+    }
+    if (const auto number = value->AsDouble(); number && field.type == FieldType::Angle) return Digits(*number * ScaleOf(field), kDegrees) + "°";
+    return detail::TextOf(*value) + (field.unit.empty() ? "" : kKeptTogether + field.unit);
+}
 
 FieldEdits DrawFields(const Speech& speech, const FieldsShown& shown) {
     Fields fields(speech, shown);

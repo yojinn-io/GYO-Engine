@@ -44,14 +44,14 @@ gyo_<product>-inspect describe <寫到哪個檔>
 | `placeable` | 能擺進地圖的每一種（第 2.2 節），名字不能重複 |
 | `assets` | 選填：有哪幾種原始素材（第 2.4 節）。沒有時，工具不能匯入素材 |
 
-`maps` 那個檔有一個陣列 `arenas`，每一筆是一個檔名（相對於 `maps` 所在的資料夾）。那個檔是一張圖，工具讀它的 `id`、`map`（catalog 裡 `voxel_map` 的 id）、`width` 與 `depth`（公尺）、`spawns`（出生點，每一筆有 `position` 與 `yaw`），還有選填的 `scene`（場景檔的 `path`）、`floor`（地面的高度；沒有時，地面是地圖自己的方塊）。這是遊戲本來的內容格式，工具只讀不寫。
+`maps` 那個檔有一個陣列 `arenas`，每一筆是一個檔名（相對於 `maps` 所在的資料夾）。那個檔是一張圖，工具讀它的 `id`、`map`（catalog 裡 `voxel_map` 的 id）、`width` 與 `depth`（公尺）、`spawns`（出生點，每一筆有 `position` 與 `yaw`），還有選填的 `scene`（場景檔的 `path`）、`floor`（地面的高度；沒有時，地面是地圖自己的方塊）。這是遊戲本來的內容格式。工具只寫說明檔列出來的成員：地圖是一種資料時（`records` 裡 `files.index` 就是 `maps` 那個檔的那一種，見 [data-contract.zh-Hant.md](data-contract.zh-Hant.md) 第 1 節），作者改得了它的 `fields`；其他成員照原樣留著。沒有那一種時，工具只讀不寫。
 
 ### 2.1 清單
 
 每一張都有 `label`。東西從哪裡來，二選一，不能兩個都寫：
 
 - **一份清單檔**：`index` 是檔，`member` 是裡面的陣列，陣列的每一筆是一個檔名（相對於 `index` 所在的資料夾），那個檔的 `id` 成員是代號。
-- **catalog 的一種**：`catalog_type`，catalog 裡這個 `type` 的每一筆的 `id`。
+- **catalog 的一種**：`catalog_type`，catalog 裡這個 `type` 的每一筆的 `id`。選填的 `asset_kind` 再縮小：一個以上原始素材的種類（第 2.4 節的 `name`），只列路徑與 `id` 都照其中一種寫的。它是附加的條件，單獨寫、沒有 `catalog_type` 是錯；名字不在 `assets.kinds` 裡也是錯。不認得 `asset_kind` 的舊工具會略過它，列出全部。
 
 ### 2.2 能擺的一種
 

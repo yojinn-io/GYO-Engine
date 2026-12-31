@@ -6998,6 +6998,97 @@ TEST_CASE("a file that is there and not registered is a problem that leads to it
     CHECK(on.Assets().Wrong().size() == count - 1);
 }
 
+namespace {
+
+// The town's map as data too: its file has more than the description says of it.
+void AddMapSettings(const fs::path& root, const std::string& ambience) {
+    const fs::path file = DescriptionPath(ProjectFolder(root));
+    std::string description = ReadFile(file);
+    const std::string first = "\"records\": [";
+    REQUIRE(description.find(first) != std::string::npos);
+    WriteFile(file, description.insert(description.find(first) + first.size(), R"({"name": "map_settings", "label": {"ja": "マップの設定", "en": "Map settings"},
+        "files": {"index": "maps/arenas.json", "member": "arenas"}, "id": "id", "fields": [
+            {"name": "id", "type": "id", "label": {"ja": "ID", "en": "Id"}},
+            {"name": "lit", "type": "boolean", "label": {"ja": "照明", "en": "Lit"}, "optional": true},
+            {"name": "ambience", "type": "group", "label": {"ja": "環境音", "en": "Ambience"}, "optional": true, "fields": [
+                {"name": "clip", "type": "reference", "label": {"ja": "流す音", "en": "Sound"}, "list": "sounds"},
+                {"name": "volume", "type": "number", "label": {"ja": "音量", "en": "Volume"}, "unit": "m", "min": 0, "max": 4, "initial": 1}
+            ]}
+        ]}, )"));
+    WriteFile(ContentFolder(root) / "maps/town.json", R"({"version": 5, "id": "town", "map": "sample.map.town", "scene": "scenes/town.json", "width": 16, "depth": 16, "lit": false,)" +
+                                                          ambience + R"("nav": {"surfaces": ["a"]}, "spawns": [{"position": [1, 0, 2.50], "yaw": 0}]})");
+}
+
+} // namespace
+
+TEST_CASE("beside a map stands what its data says, saved or not, and one goes from there to the field; the rest of its file stays") {
+    const auto root = MakeTownWithAssets("window-map-settings");
+    AddMapSettings(root, "");
+    {
+        User user(root, ProjectFolder(root));
+        user.Settle();
+        CHECK(Says("照明"));
+        CHECK(Says("いいえ"));
+        CHECK(Says("なし"));
+        CHECK_FALSE(Says("流す音"));
+        user.Activate({"properties", "###go ambience"});
+        user.Settle();
+        CHECK(user.Window().ShowsData());
+        CHECK(DataOf(user).Place() == "maps/town.json");
+        CHECK_FALSE(Says("どこからも使われていません")); // no data says who plays a map
+    }
+    WriteFile(ContentFolder(root) / "maps/town.json", ReadFile(ContentFolder(root) / "maps/town.json").replace(1, 0, R"("ambience": {"clip": "sample.step", "volume": 1.5}, )"));
+    BuildGame(root);
+    WriteFile(WaitOf(root).parent_path() / "given_answer.json", R"({"schema": "gyo.check_answer", "version": 1, "checked": ["maps/town.json"], "problems": []})");
+    User user(root, ProjectFolder(root));
+    user.Settle();
+    user.Window().Show(app::EditorWindow::Part::Maps);
+    user.Settle();
+    CHECK(Says("環境音 流す音"));
+    CHECK(Says("sample.step"));
+    CHECK(Says("1.5\xC2\xA0m"));
+    user.Activate({"properties", "###go ambience.volume"});
+    user.Settle();
+    CHECK(user.Window().ShowsData());
+    CHECK(DataOf(user).Place() == "maps/town.json");
+    user.Enter({"page", "maps/town.json", "ambience", "volume", "##value"}, "2.25");
+    user.Tap(KeyCode::Enter);
+    user.Window().Show(app::EditorWindow::Part::Maps);
+    user.Settle();
+    CHECK(Says("2.25\xC2\xA0m"));
+    user.Map().Choose({801});
+    user.Settle();
+    CHECK_FALSE(Says("環境音 流す音")); // of the thing, not of the map
+
+    user.Window().Show(app::EditorWindow::Part::Data);
+    user.Settle();
+    user.Command(KeyCode::S);
+    user.Until([&] { return !user.Window().Saving(); });
+    user.Settle();
+    const std::string saved = ReadFile(ContentFolder(root) / "maps/town.json");
+    CHECK(saved.find("\"volume\": 2.25") != std::string::npos);
+    CHECK(saved.find(R"("nav": {"surfaces": ["a"]})") != std::string::npos);
+    CHECK(saved.find(R"({"position": [1, 0, 2.50], "yaw": 0})") != std::string::npos);
+}
+
+TEST_CASE("a sound that a map is given and not saved is in use there") {
+    const auto root = MakeTownWithAssets("window-map-sound");
+    AddMapSettings(root, R"("ambience": {"clip": "sample.step", "volume": 1}, )");
+    WriteFile(ContentFolder(root) / kSounds, PlayedText(R"({"clip": "sample.door", "volume": 1.0, "group": "effects"})"));
+    OnAsset on(root, "example.audio.click");
+    CHECK_FALSE(Says("使っている所があるので削除できません"));
+    on.user.Window().Show(app::EditorWindow::Part::Data);
+    REQUIRE(DataOf(on.user).GoTo("maps/town.json"));
+    on.user.Settle();
+    on.Press({"page", "maps/town.json", "ambience", "clip", "##value"});
+    on.Press({"##Combo_00", "###example.audio.click"});
+    CHECK(on.At("maps/town.json").find("click") == std::string::npos);
+    on.user.Window().Show(app::EditorWindow::Part::Assets);
+    on.user.Settle();
+    CHECK(Says("使っている所があるので削除できません"));
+    CHECK(Says("マップの設定  town"));
+}
+
 TEST_CASE("in both languages what is said of assets has its room") {
     const auto root = MakeTownWithAssets("window-assets-room");
     OnAsset on(root, "example.model.bow");
