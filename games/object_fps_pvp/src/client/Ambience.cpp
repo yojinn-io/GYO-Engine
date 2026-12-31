@@ -71,6 +71,7 @@ void Ambience::MoveTo(const std::optional<std::uint32_t> area, const std::option
 }
 
 void Ambience::ScaleTo(const float scale, const double seconds, const TM::TimePoint begins) {
+    GYO_ASSERT(scale >= 0.0F && scale <= 1.0F && "a part of the volume");
     const float from = scale_.At(begins);
     if (scale_.to == scale && from == scale) return;
     scale_ = {.from = from, .to = scale, .begins = begins, .lasts = DurationOf(seconds)};
@@ -143,7 +144,7 @@ struct AmbienceHere final {
     std::vector<world::SoundArea> areas;
     bool isAgain = false;
     bool isThere = false;
-    // The areas' sounds, asked for with the map: into a house one hears it at once.
+    // The areas' sounds and the map's own, kept as long as the map: going in or out is heard at once.
     std::vector<A::Handle<AU::Clip>> kept;
 
     void Go() {
@@ -168,12 +169,15 @@ struct MoveAmongSoundAreasSystem final {
 };
 
 K::SystemResult MoveAmongSoundAreas(K::Res<WA::AssetRequests> requests, K::Res<OwnEar> ear, K::ResMut<AmbienceHere> here) {
-    if (here.Read().kept.empty()) {
-        for (const world::SoundArea& area : here.Read().areas) here->kept.push_back(requests->Load<AU::Clip>(A::AssetId(area.ambience.clip)));
-    }
     const AmbienceHere& mine = here.Read();
+    if (!mine.isThere) return {};
+    if (mine.kept.empty()) {
+        const auto keep = [&](const data::Ambience& one) { here->kept.push_back(requests->Load<AU::Clip>(A::AssetId(one.clip))); };
+        if (mine.place) keep(*mine.place);
+        for (const world::SoundArea& area : mine.areas) keep(area.ambience);
+    }
     // An ear not known yet is not one outside: joined again, the player may be in the area it left.
-    if (!mine.isThere || !ear->at) return {};
+    if (!ear->at) return {};
     const std::optional<std::uint32_t> last = mine.ambience->Area();
     const world::SoundArea* const area = world::SoundAreaAt(mine.areas, *ear->at, last);
     const std::optional<std::uint32_t> heard = area != nullptr ? std::optional(area->id) : std::nullopt;

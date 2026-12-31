@@ -2948,7 +2948,7 @@ const PW::SceneContent* SceneOf(const PW::GameContent& game, const std::size_t a
 
 // Without a mixer, the settings of all ambience or those of what comes from a place, none is heard, and none is loaded.
 ClientPlacedSounds PlacedSoundsOf(PlacedSounds* const sounds, const Ambience* const ambience, const present::SoundSettings& settings, const PW::SceneContent* const scene) {
-    if (sounds == nullptr || !settings.ambience || !settings.spatial) return {};
+    if (sounds == nullptr || ambience == nullptr || !settings.ambience || !settings.spatial) return {};
     ClientPlacedSounds here{.sounds = sounds,
                             .ambience = ambience,
                             .settings = {settings.ambience->volume, settings.spatial->occludedGain,
