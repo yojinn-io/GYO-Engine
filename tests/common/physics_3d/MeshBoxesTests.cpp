@@ -13,6 +13,8 @@
 #include <utility>
 #include <vector>
 
+#include "AssertTestSupport.hpp"
+#include "engine/math/scalar/Constants.hpp"
 #include "engine/physics_3d/MeshBoxes.hpp"
 #include "engine/physics_3d/Queries.hpp"
 #include "engine/physics_3d/Shapes.hpp"
@@ -124,7 +126,7 @@ Mesh DoorFrame() {
 // Upright and round, with its two lids.
 void AddRound(Mesh& mesh, const M::Vec3 foot, const float radius, const float height, const int sides) {
     const auto at = [&](const int side, const float y) {
-        const float angle = 6.2831853F * static_cast<float>(side % sides) / static_cast<float>(sides);
+        const float angle = 2.0F * M::Pi * static_cast<float>(side % sides) / static_cast<float>(sides);
         return foot + M::Vec3{radius * std::cos(angle), y * height, radius * std::sin(angle)};
     };
     for (int side = 0; side < sides; ++side) {
@@ -228,13 +230,13 @@ TEST_CASE("mesh_boxes: slopes and curves are covered, and by less than a cell mo
     const auto barrel = BoxesOf(Barrel());
     CHECK(Covers(barrel, {0.0F, 0.5F, 0.0F}));
     for (int i = 0; i < 32; ++i) {
-        const float angle = 0.19634954F * static_cast<float>(i);
+        const float angle = M::Pi / 16.0F * static_cast<float>(i);
         CHECK_FALSE(Covers(barrel, {0.69F * std::cos(angle), 0.5F, 0.69F * std::sin(angle)}));
     }
     // Smaller cells are nearer to it.
     const auto finer = BoxesOf(Barrel(), {.cell = 0.03125F});
     for (int i = 0; i < 32; ++i) {
-        const float angle = 0.19634954F * static_cast<float>(i);
+        const float angle = M::Pi / 16.0F * static_cast<float>(i);
         CHECK_FALSE(Covers(finer, {0.55F * std::cos(angle), 0.5F, 0.55F * std::sin(angle)}));
     }
 }
@@ -253,6 +255,14 @@ TEST_CASE("mesh_boxes: a mesh that is open somewhere gets a shell that does not 
         CHECK(FreeAlong(boxes, middle - way * 2.0F, way) == 1.5F);          // from outside, its face
         CHECK(std::abs(FreeAlong(boxes, middle, way * -1.0F) - 0.48F) < 0.0003F); // from inside, 2 cm before it
     }
+
+    // Open upwards, and so thin that a shell on one side would be out of the other.
+    Mesh upturned = crate;
+    for (M::Vec3& at : upturned.vertices) at.y = 1.0F - at.y;
+    CHECK_FALSE(Covers(BoxesOf(upturned), middle));
+    Mesh panel;
+    panel.Box({-0.5F, 0.0F, 0.0F}, {0.5F, 1.0F, 0.0078125F}, false);
+    CHECK(IsSame(Around(BoxesOf(panel)), {{-0.5F, 0.0F, 0.0F}, {0.5F, 1.0F, 0.0078125F}}));
 
     // A leg without its bottom stops what comes from any side, and is over its faces by less than a shell more.
     Mesh table;
@@ -289,8 +299,8 @@ TEST_CASE("mesh_boxes: the winding, triangles without an area and parts that go 
     CHECK(same(BoxesOf(turned), table));
     Mesh more = Table();
     more.vertices.push_back({9.0F, 9.0F, 9.0F});
-    const auto far = static_cast<std::uint32_t>(more.vertices.size() - 1);
-    more.triangles.insert(more.triangles.end(), {0, 0, 1, far, far, far});
+    const auto lonely = static_cast<std::uint32_t>(more.vertices.size() - 1);
+    more.triangles.insert(more.triangles.end(), {0, 0, 1, lonely, lonely, lonely});
     CHECK(same(BoxesOf(more), table));
 
     // The legs go up through the top.
@@ -319,6 +329,17 @@ TEST_CASE("mesh_boxes: more flat heights than it cuts at are still covered") {
     }
     // And by no more than two of the coarser cells, which are under 0.06.
     for (float x = 0.1F; x < 4.0F; x += 0.1F) CHECK_FALSE(Covers(boxes, {x, x + 0.14F, 0.5F}));
+
+    // Two faces close together at the end of many, with a long way to the next: the far one is the side of the hole.
+    Mesh door = DoorFrame();
+    door.Box({-1.0F, 0.0F, -0.015625F}, {-0.63671875F, 2.5F, 0.0F});
+    for (int i = 1; i <= 70; ++i) {
+        const float x = -1.0F + static_cast<float>(i) / 256.0F;
+        door.Box({x, 1.0F, -0.03125F}, {x + 1.0F / 512.0F, 1.25F, -0.015625F});
+    }
+    const auto carved = BoxesOf(door);
+    CHECK(FreeAlong(carved, {-0.6F, 1.1F, -1.0F}, {0.0F, 0.0F, 1.0F}) < 0.0F);
+    CHECK(FreeAlong(carved, {-0.63F, 1.1F, -1.0F}, {0.0F, 0.0F, 1.0F}) > 0.0F);
 }
 
 TEST_CASE("mesh_boxes: what is not a mesh is refused") {
@@ -337,6 +358,10 @@ TEST_CASE("mesh_boxes: what is not a mesh is refused") {
     broken[1].y = 2049.0F;
     CHECK(refusal(broken, {0, 1, 2}) == "vertex 1");
     refusal({{0.0F, 0.0F, 0.0F}, {257.0F, 0.0F, 0.0F}, {0.0F, 1.0F, 0.0F}}, {0, 1, 2});
+
+    const std::vector<std::uint32_t> one{0, 1, 2};
+    GYO_CHECK_ASSERTS(P3::BoxesOfMesh(corners, one, {.cell = 0.0F}));
+    GYO_CHECK_ASSERTS(P3::BoxesOfMesh(corners, one, {.shell = std::numeric_limits<float>::infinity()}));
 }
 
 TEST_CASE("mesh_boxes: the largest mesh it takes is cut without a number running over") {
@@ -350,7 +375,8 @@ TEST_CASE("mesh_boxes: the largest mesh it takes is cut without a number running
     for (const M::Vec3 point : OnSurface(hill)) CHECK(Outside(boxes, point) < 0.0003F);
 }
 
-// The numbers are from linux-x64, and windows-x64 has to give the same ones; the last bit of a position, which readers of a file differ in, changes none.
+// The numbers are from linux-x64, and windows-x64 has to give the same ones. The last bit of a position changes none here;
+// it does only where the position is half way between two units.
 TEST_CASE("mesh_boxes: the boxes are the same bits everywhere") {
     const auto digest = [](const std::vector<M::Aabb>& boxes) {
         const auto set = P3::BoxSet::Build(boxes);
