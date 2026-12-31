@@ -121,9 +121,9 @@ Without `--processors` it converts nothing, so an entry that needs a processor i
 
 ### Private animations
 
-Some animations may be in a build but not in this repository as files of their own. They stay in a folder outside it, with
-a content root for each game: `<folder>/my_game/content.json`, a catalog of the same name as one of the game's, and the
-files. To play with them (left out, `GYO_PRIVATE_ASSETS` is `build/private-assets` of the checkout):
+Some animations may be in a build but not in this repository as files of their own. They stay in a folder that is not
+part of it, with a content root for each game: `<folder>/my_game/content.json`, a catalog of the same name as one of the
+game's, and the files. To play with them:
 
 ```sh
 cmake --preset private -DGYO_PRIVATE_ASSETS=/absolute/path/of/the/folder
@@ -133,9 +133,12 @@ cmake --preset private -DGYO_PRIVATE_ASSETS=/absolute/path/of/the/folder
 cmake --build --preset private
 ```
 
+- Left out, `GYO_PRIVATE_ASSETS` is `assets/private` of the checkout, which Git ignores: clone their repository there. In
+  another place, give it at every configuration with the preset.
 - The products are in `build/target-private/`, so that the other builds do not take the animations away.
 - Every entry is a `model` with `"meshes": false` and `"textures": false`. No id or path may be one of the game's.
-- Tests and packages never have them: the configuration stops when they are asked for together.
+- Tests and packages never have them: the configuration stops when they are asked for together, `cmake --install` leaves
+  them out of a build that has them, and a package with `private_assets.json` is refused.
 - `private_assets.json`, written beside the game's `content.json` only then, has a code that tells one set from another.
 
 ## Go services

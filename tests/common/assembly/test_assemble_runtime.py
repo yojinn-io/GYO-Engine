@@ -140,9 +140,9 @@ class AssemblyTests(unittest.TestCase):
         self.assertNotEqual(code(changed), first)
 
     def test_private_content_that_is_not_animations_of_its_own_is_refused_by_name(self):
-        self.catalog["assets"].append({"id": "body", "type": "text", "path": "characters/body.txt"})
+        self.catalog["assets"].append({"id": "body", "type": "text", "path": "characters/Body.txt"})
         (self.assets / "characters").mkdir()
-        (self.assets / "characters/body.txt").write_text("body")
+        (self.assets / "characters/Body.txt").write_text("body")
         before = self.deployed()
         clip = self.clip
         cases = {
@@ -152,6 +152,7 @@ class AssemblyTests(unittest.TestCase):
             "a public id": ([clip(id="fixture")], {}, "fixture"),
             "a public path": ([clip(path="data.txt")], {}, "data.txt"),
             "a public path in another case": ([clip(path="Data.txt")], {}, "Data.txt"),
+            "a public path in capitals in another case": ([clip(path="characters/body.txt")], {}, "characters/body.txt"),
             "a public folder in another case": ([clip(path="Characters/idle.fbx")], {}, "Characters/idle.fbx"),
             "a file where a folder is": ([clip(path="characters")], {}, "characters"),
             "a folder where a file is": ([clip(path="data.txt/idle.fbx")], {}, "data.txt/idle.fbx"),
@@ -167,6 +168,8 @@ class AssemblyTests(unittest.TestCase):
             with self.subTest(what), self.assertRaisesRegex(ValueError, re.escape(named)):
                 self.deployed(self.pack(*entries, **options))
         self.assertEqual(self.deployed(), before)
+        with self.assertRaisesRegex(ValueError, "private assets require a content descriptor"):
+            assemble("sample", self.stage, None, private=self.pack(clip()))
 
     def test_the_marker_of_private_animations_is_no_public_file(self):
         for path in ("private_assets.json/data.txt", "Private_assets.json"):
@@ -178,7 +181,7 @@ class AssemblyTests(unittest.TestCase):
             shutil.rmtree(self.assets / "private_assets.json", ignore_errors=True)
 
     def test_a_file_whose_name_changes_only_its_case_is_deployed_by_its_new_name(self):
-        for names in (["clips/walk.fbx", "clips/Walk.fbx"], ["clips/Walk.fbx", "Clips/Walk.fbx"]):
+        for names in (["clips/walk.fbx", "clips/Walk.fbx"], ["clips/Walk.fbx", "Clips/Walk.fbx"], ["clips/old.fbx", "Clips/new.fbx"]):
             for path in names:
                 files = self.deployed(self.pack(self.clip(path=path)))
                 with self.subTest(names=names, path=path):

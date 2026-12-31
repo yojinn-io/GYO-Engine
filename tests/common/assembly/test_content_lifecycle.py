@@ -93,7 +93,8 @@ class ContentLifecycleTests(unittest.TestCase):
 
     def test_private_animations_are_in_the_products_own_stage_alone_and_leave_with_the_option(self):
         self.prepare_assets()
-        clips = self.root / "private/sample"
+        # Where the preset 'private' looks for them: beside the content of the products.
+        clips = self.source / "assets/private/sample"
         clips.mkdir(parents=True)
         (clips / "content.json").write_text(json.dumps({"version": 1, "catalogs": ["catalog.json"]}))
         (clips / "catalog.json").write_text(json.dumps({"version": 1, "assets": [
