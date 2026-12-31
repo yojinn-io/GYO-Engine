@@ -23,6 +23,8 @@ inline constexpr std::string_view kSet = "level.set";
 inline constexpr std::string_view kMove = "level.move";
 inline constexpr std::string_view kRemove = "level.remove";
 inline constexpr std::string_view kCopy = "level.copy";
+inline constexpr std::string_view kConnect = "level.connect";
+inline constexpr std::string_view kDisconnect = "level.disconnect";
 inline constexpr std::string_view kCheck = "project.check";
 inline constexpr std::string_view kSave = "project.save";
 } // namespace op
@@ -34,6 +36,10 @@ inline constexpr std::string_view kKind = "kind";
 inline constexpr std::string_view kField = "field";
 inline constexpr std::string_view kValue = "value";
 inline constexpr std::string_view kYaw = "yaw";
+inline constexpr std::string_view kTo = "to";
+inline constexpr std::string_view kEvent = "event";
+inline constexpr std::string_view kAction = "action";
+inline constexpr std::string_view kLink = "link";
 inline constexpr std::array<std::string_view, 3> kAt{"x", "y", "z"};
 } // namespace arg
 
