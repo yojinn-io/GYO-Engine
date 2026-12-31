@@ -149,7 +149,7 @@ std::vector<Moment> MomentsOf(const AssetKind& kind, const SoundingTexts& texts,
         const auto entry = ObjectIn(value);
         if (!entry || detail::StringOr(*entry, "model_asset_id") != model || detail::StringOr(*entry, "clip") != clip) continue;
         const auto events = ListIn(entry, "events");
-        if (!events) break;
+        if (!events) continue;
         std::size_t at = 0;
         for (const Json::Value one : *events) {
             const std::string place = detail::JoinPlace(detail::Join(in, "events"), at++);
@@ -159,7 +159,6 @@ std::vector<Moment> MomentsOf(const AssetKind& kind, const SoundingTexts& texts,
             Moment moment{.event = event, .seconds = NumberOr(*object, "seconds", 0), .place = place, .known = KnownAs(kind.markers->events, event), .sound = soundOf(event)};
             moments.push_back(std::move(moment));
         }
-        break; // the game takes the first
     }
     std::stable_sort(moments.begin() + first, moments.end(), [](const Moment& one, const Moment& other) { return one.seconds < other.seconds; });
     return moments;

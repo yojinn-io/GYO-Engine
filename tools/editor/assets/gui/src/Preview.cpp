@@ -1,5 +1,6 @@
 #include "editor/assets/gui/Preview.hpp"
 
+#include "editor/assets/gui/Timeline.hpp"
 #include "editor/foundation/gui/Icons.hpp"
 
 #include "engine/audio/AudioFormat.hpp"
@@ -67,12 +68,6 @@ std::optional<ImVec2> PixelOf(const Gui::CameraPicture::Eye& eye, const ImVec2 c
     const auto camera = C::Compute(C::Camera{}, C::Projection{Gui::Projection()}, &eye.size);
     const auto pixel = C::WorldToViewport(camera, T::GlobalTransform{T::ToMatrix(eye.at)}, point);
     return pixel ? std::optional(ImVec2(corner.x + pixel->x / scale, corner.y + pixel->y / scale)) : std::nullopt;
-}
-
-std::string Seconds(const double seconds) {
-    std::array<char, 32> text{};
-    std::snprintf(text.data(), text.size(), "%.2f", seconds);
-    return text.data();
 }
 
 } // namespace
@@ -400,7 +395,7 @@ void Preview::DrawSound(const Gui::Speech& speech, Side& side, Tools& tools, con
     ImGui::SameLine();
     ImGui::AlignTextToFramePadding();
     if (!tools.preview.CanPlay()) return Gui::Colored(color::kMuted, speech("asset.no_device"));
-    const auto seconds = [](const std::uint32_t frame) { return Seconds(static_cast<double>(frame) / Audio::kSampleRate); };
+    const auto seconds = [](const std::uint32_t frame) { return SecondsText(static_cast<double>(frame) / Audio::kSampleRate); };
     ImGui::TextUnformatted(speech("asset.of_seconds", {{"now", seconds(at)}, {"all", seconds(frames)}}).c_str());
 }
 

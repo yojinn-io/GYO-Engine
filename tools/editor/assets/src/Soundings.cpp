@@ -172,6 +172,27 @@ Result<SoundingTexts> SoundingEdit::Done() && {
     return std::move(texts_);
 }
 
+std::optional<SoundingFiles> SoundingOf(const Project& project, const Asset& clip) {
+    if (clip.isPicture || !clip.kind->sounds) return std::nullopt;
+    return project.description.SoundingWith(PlaceOf(clip.kind->markers->place, clip.owner, {}, {}).path);
+}
+
+std::size_t MarkersOf(const SoundingTexts& texts, const std::string_view event) {
+    std::size_t count = 0;
+    const auto markers = Json::Parse(texts.markers.value_or("{}"));
+    const auto clips = markers ? ListIn(ObjectIn(markers->Root()), "clips") : std::nullopt;
+    if (!clips) return count;
+    for (const Json::Value clip : *clips) {
+        const auto events = ListIn(ObjectIn(clip), "events");
+        if (!events) continue;
+        for (const Json::Value one : *events) {
+            const auto object = ObjectIn(one);
+            if (object && detail::StringOr(*object, "event") == event) ++count;
+        }
+    }
+    return count;
+}
+
 // ---- what is wrong with them
 
 namespace {

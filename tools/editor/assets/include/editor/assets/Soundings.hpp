@@ -1,5 +1,6 @@
 #pragma once
 
+#include "editor/assets/Assets.hpp"
 #include "editor/assets/Motion.hpp"
 #include "editor/foundation/History.hpp"
 #include "editor/foundation/Saving.hpp"
@@ -57,6 +58,11 @@ private:
     SoundingTexts texts_;
     std::optional<Error> error_;
 };
+
+// The files of the set a clip is in; none: nothing can sound at it.
+[[nodiscard]] std::optional<SoundingFiles> SoundingOf(const Project& project, const Asset& clip);
+// How many markers of the set have that name: they all have one sound.
+[[nodiscard]] std::size_t MarkersOf(const SoundingTexts& texts, std::string_view event);
 
 // Everything the game would refuse in what sounds at a set's clips, or play as nothing: a clip that is not there, a moment
 // beyond it, a sound that is none, how loud it is. Of the files as they are with the candidates in their places.

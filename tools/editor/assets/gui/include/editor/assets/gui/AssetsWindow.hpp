@@ -44,10 +44,16 @@ public:
 
     // A file it wants: one to bring in of a kind or in place of an asset, or where a copy of one goes.
     struct Wish final {
+        // A sound that is brought in for a clip: at which moment; empty: a new one where the time is.
+        struct Onto final {
+            std::string clip;
+            std::string event;
+        };
         enum class To : std::uint8_t { Import = 1, Replace, Export } to;
         std::string of; // the kind or the asset
         std::string extension;
         std::string name; // what a copy is called at first
+        std::optional<Onto> onto{};
     };
     [[nodiscard]] std::optional<Wish> TakeWish() { return std::exchange(wish_, std::nullopt); }
     void Give(const Wish& wish, const std::string& file);
@@ -122,6 +128,7 @@ private:
         std::vector<Row> rows;
         std::size_t shown = 0;
         Maker maker;
+        std::optional<Wish::Onto> onto{};
     };
 
     AssetsWindow(Assets assets, std::shared_ptr<const Project> project, const Workspace& workspace, Elsewhere elsewhere, std::string author);
@@ -143,14 +150,14 @@ private:
     // Changes the texts from: of the moment they are of.
     void Edit(SoundingTexts from, const std::function<void(SoundingEdit&)>& change);
     void Pulled(const Timeline::Pull& pull);
-    // A sound at the moment that is chosen, or where the time is.
-    void Attach(const std::string& sound);
-    void PlayChosen();
+    // In the place of what sounds at that moment; empty: at a new one where the time is.
+    void Attach(const std::string& sound, const std::string& event);
     void TakeOut();
     void DrawChosen(const editor::gui::Speech& speech, const Strip& strip);
-    // The sounds there are and one from outside, in a popup of that name; the one that was clicked.
-    [[nodiscard]] std::string DrawSounds(const editor::gui::Speech& speech, const char* popup);
-    void DrawMarkerChoice(const editor::gui::Speech& speech);
+    // The sounds there are and one from outside, in a popup of that name; the one that is clicked is attached.
+    void DrawSounds(const editor::gui::Speech& speech, const char* popup, const std::string& event);
+    // Of a new one where the time is, or what the chosen one is to be instead.
+    void DrawMarkerChoice(const editor::gui::Speech& speech, bool isRenamed);
     void UseClipKeys();
     void DrawClipSounds(const editor::gui::Speech& speech);
     // Another clip of the set is of that moment too.
@@ -165,7 +172,7 @@ private:
     // Says why it was not done; whether it was.
     bool Done(const Result<void>& result);
 
-    void Add(const std::string& kind, const std::string& file);
+    void Add(const std::string& kind, const std::string& file, const std::optional<Wish::Onto>& onto = std::nullopt);
     // Its name or the kind is another.
     void LookAgainAt(Row& row);
     void ShowRow();
@@ -214,7 +221,6 @@ private:
     };
     std::optional<Pulling> pulling_;
     std::string soundFilter_;
-    std::string attachesTo_; // the clip that a sound is brought in for
 
     std::optional<Replacing> replacing_;
     float replacingHeight_ = 0; // of the question about it

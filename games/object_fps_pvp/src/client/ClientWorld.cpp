@@ -1154,7 +1154,8 @@ K::SystemResult PoseViewmodel(K::Res<PW::LocalUser> user, K::Res<ClientView> sim
             SendSound(*sound->submitter, *clip, present::CentredGains(event.gain), event.group, screen->presentation->sound,
                       TM::MonotonicClock::now() + std::chrono::duration_cast<TM::Duration>(std::chrono::duration<double>(start.delaySeconds)), start.clipFrame);
         };
-        for (const ClipSounds::Due& due : characters->clipSounds.At(pick, input.seconds, stepSeconds, AU::kSampleRate)) send(*due.sound, due.start);
+        // (What a dead player does not see is not heard either.)
+        for (const ClipSounds::Due& due : characters->clipSounds.At(mask != 0U ? pick : ViewmodelPick{}, input.seconds, stepSeconds, AU::kSampleRate)) send(*due.sound, due.start);
         // The reload's sound: its sync point at the clip's magazine_in, once per reload (none without the event's sound).
         // It starts its sync before the event: sent ahead when that is within the next step (the frames see the
         // simulation a step at a time), or, when that has passed (a reload that begins later, a late frame), that far

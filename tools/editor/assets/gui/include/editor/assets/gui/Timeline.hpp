@@ -24,7 +24,8 @@ struct Strip final {
     std::string name{};               // of the sound; empty: none is there
     GYO::Engine::Audio::Clip sound{}; // null: there is none, or it cannot be read
     float gain = 1;                   // as the game plays it
-    std::vector<WavePart> wave{};     // as wide as it was drawn last
+    std::vector<WavePart> wave{};     // of the part that was seen last
+    std::pair<double, double> seen{}; // which that is, from 0 to 1
 };
 
 class Timeline final {
@@ -37,16 +38,14 @@ public:
     [[nodiscard]] const std::vector<Strip>& Strips() const noexcept { return strips_; }
 
     [[nodiscard]] double Seconds() const noexcept { return clock_.seconds; }
-    [[nodiscard]] bool IsPlaying() const noexcept { return clock_.playing; }
+    [[nodiscard]] bool IsPlaying() const noexcept { return clock_.playing || tried_; }
     void MoveTo(double seconds) { clock_.Seek(seconds); }
     void Play();
-    void Stop() {
-        clock_.playing = false;
-        around_.reset();
-    }
+    // One that is tried goes back to where the time was.
+    void Stop();
 
-    // Plays the clip around that time and stops again where it was.
-    void PlayAround(double from, double to);
+    // Plays the clip once around the one that is chosen, until its sound has ended, and is where it was again.
+    void Try();
 
     // The one that was clicked, for what is done to it; none after a click beside them.
     [[nodiscard]] const Strip* Chosen() const { return chosen_ && *chosen_ < strips_.size() ? &strips_[*chosen_] : nullptr; }
@@ -60,6 +59,8 @@ public:
     };
     [[nodiscard]] std::optional<Pull> TakePull() { return std::exchange(pull_, std::nullopt); }
     void LetGo() { isPulled_ = false; }
+    // One that has no sound was clicked for one.
+    [[nodiscard]] bool TakeAsk() { return std::exchange(asks_, false); }
 
     // Once a frame, also with no clip to be seen: what it plays is heard no more then.
     void Update(audio_preview::PreviewPlayer& preview, GYO::Engine::Time::TimePoint now);
@@ -89,13 +90,17 @@ private:
     model_viewer::SoundSchedule schedule_;
     model_viewer::SoundPlayback playback_;
     std::optional<GYO::Engine::Time::TimePoint> last_; // Update
-    struct Around final {
-        double to = 0;
+    struct Tried final {
+        double left = 0; // of the time it takes
         double back = 0;
     };
-    std::optional<Around> around_;
+    std::optional<Tried> tried_;
+    bool loops_ = true;
+    bool sounds_ = false;   // something may be heard, also past the clip's end
+    bool silences_ = false; // with the next Update
     std::optional<std::size_t> chosen_;
     bool isPulled_ = false;
+    bool asks_ = false;
     std::optional<Pull> pull_;
 };
 

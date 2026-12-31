@@ -24,14 +24,16 @@ namespace color = editor::gui::color;
 constexpr float kNames = 110; // the rows' names, left of them
 constexpr float kBeyond = 1.06F; // more is seen than the clip, for a sound that goes on
 constexpr float kRow = 28;
-constexpr float kStripRow = 40;
+constexpr float kStripRow = 48; // the name, and the sound under it
 constexpr float kApart = 6;
 constexpr float kDiamond = 7;
 constexpr float kLeastTick = 64;
+constexpr double kBefore = 0.3; // seconds that are played ahead of a sound that is tried
 constexpr double kLit = 0.15; // seconds a marker is lit for
 // The clip's keys are that far apart once it is read.
 constexpr double kFrame = 1.0 / GYO::Engine::Model::FbxLoader::kBakeRate;
 
+constexpr std::array<double, 6> kTicks{0.1, 0.2, 0.5, 1, 2, 5};
 constexpr std::array<std::pair<double, const char*>, 5> kSpeeds{{{0.25, "1/4"}, {0.5, "1/2"}, {1, "1"}, {1.5, "1.5"}, {2, "2"}}};
 
 // A little more than a frame ahead; one that is due longer before a jump than this is not heard after it.
@@ -78,27 +80,38 @@ void Timeline::Set(std::vector<Strip> strips) {
     ++schedule_.version;
 }
 
-void Timeline::PlayAround(const double from, const double to) {
-    around_ = Around{std::min(to, clock_.durationSeconds), around_ ? around_->back : clock_.seconds};
-    clock_.Seek(from);
+void Timeline::Stop() {
+    clock_.playing = false;
+    if (tried_) clock_.Seek(tried_->back);
+    tried_.reset();
+    silences_ |= std::exchange(sounds_, false);
+}
+
+void Timeline::Try() {
+    const Strip* const strip = Chosen();
+    if (strip == nullptr || !strip->sound) return;
+    Stop();
+    const double back = clock_.seconds;
+    // The sound takes its own time, however fast the clip goes.
+    const double ahead = strip->moment.sound->sync + kBefore;
+    clock_.Seek(strip->moment.seconds - ahead * clock_.speed);
+    tried_ = Tried{(strip->moment.seconds - clock_.seconds) / clock_.speed - strip->moment.sound->sync + LengthOf(strip->sound), back};
     clock_.playing = true;
 }
 
 void Timeline::Play() {
-    around_.reset();
-    if (!clock_.loop && clock_.seconds >= clock_.durationSeconds) clock_.Seek(0);
+    Stop();
+    if (!loops_ && clock_.seconds >= clock_.durationSeconds) clock_.Seek(0);
     clock_.playing = true;
 }
 
 void Timeline::Update(audio_preview::PreviewPlayer& preview, const Time::TimePoint now) {
     const double passed = last_ ? std::chrono::duration<double>(now - *last_).count() : 0;
     last_ = now;
+    clock_.loop = loops_ && !tried_;
     static_cast<void>(clock_.Advance(passed));
-    if (around_ && clock_.playing && clock_.seconds >= around_->to) {
-        const double back = around_->back;
-        Stop();
-        clock_.Seek(back);
-    }
+    if (tried_ && (tried_->left -= passed) <= 0) Stop();
+    sounds_ |= clock_.playing;
     schedule_.sounds.clear();
     for (std::size_t at = 0; at < strips_.size() && clock_.durationSeconds > 0; ++at) {
         const Strip& strip = strips_[at];
@@ -106,13 +119,17 @@ void Timeline::Update(audio_preview::PreviewPlayer& preview, const Time::TimePoi
         schedule_.sounds.push_back({.event = at, .gain = strip.gain, .offsetSeconds = Viewer::StartsAfter(strip.moment.seconds, strip.moment.sound->sync, clock_.durationSeconds, clock_.speed)});
     }
     Sink sink(preview, strips_);
+    if (std::exchange(silences_, false)) {
+        playback_.Stop(sink, now); // what is sent next starts anew
+        preview.Stop(now);         // also what the clip's end had left to ring out
+    }
     playback_.Update(sink, schedule_, clock_, now, kTiming);
 }
 
 void Timeline::UseKeys() {
     const ImGuiIO& io = ImGui::GetIO();
-    if (io.WantTextInput || io.KeyCtrl || io.KeySuper || ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopup)) return;
-    if (ImGui::IsKeyPressed(ImGuiKey_Space, false)) clock_.playing ? Stop() : Play();
+    if (io.WantTextInput || io.KeyCtrl || io.KeySuper || ImGui::IsAnyMouseDown() || ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopup)) return;
+    if (ImGui::IsKeyPressed(ImGuiKey_Space, false)) IsPlaying() ? Stop() : Play();
     const auto step = [&](const double by) {
         Stop();
         clock_.Seek((std::round(clock_.seconds / kFrame) + by) * kFrame);
@@ -123,14 +140,15 @@ void Timeline::UseKeys() {
 
 void Timeline::DrawControls(const Gui::Speech& speech) {
     UseKeys();
-    if (Gui::IconTextButton(clock_.playing ? "stop" : "play", speech(clock_.playing ? "asset.stop" : "asset.play_clip") + "###play")) clock_.playing ? Stop() : Play();
+    const bool plays = IsPlaying();
+    if (Gui::IconTextButton(plays ? "stop" : "play", speech(plays ? "asset.stop" : "asset.play_clip") + "###play")) plays ? Stop() : Play();
     for (const auto& [speed, text] : kSpeeds) {
         ImGui::SameLine();
         const std::string label = speed == 1 ? speech("asset.speed_one") : std::string(text);
         if (Gui::ChoiceButton(label + "###speed" + text, clock_.speed == speed, color::kOrange)) clock_.speed = speed;
     }
     ImGui::SameLine();
-    ImGui::Checkbox((speech("asset.loop") + "###loop").c_str(), &clock_.loop);
+    ImGui::Checkbox((speech("asset.loop") + "###loop").c_str(), &loops_);
 }
 
 void Timeline::DrawRows(const Gui::Speech& speech) {
@@ -182,7 +200,8 @@ void Timeline::DrawRows(const Gui::Speech& speech) {
 
 void Timeline::DrawRuler(const Gui::Speech& speech, const Scale& scale, const ImVec2 low, const ImVec2 high) const {
     ImDrawList& list = *ImGui::GetWindowDrawList();
-    double tick = 0.5;
+    const auto fits = std::ranges::find_if(kTicks, [&](const double one) { return static_cast<float>(one) * scale.perSecond >= kLeastTick; });
+    double tick = fits == kTicks.end() ? kTicks.back() : *fits;
     while (static_cast<float>(tick) * scale.perSecond < kLeastTick) tick *= 2;
     for (int at = 0; scale.At(at * tick) < high.x; ++at) {
         const float x = scale.At(at * tick);
@@ -235,7 +254,11 @@ void Timeline::DrawStrip(const Gui::Speech& speech, const Scale& scale, const st
     const bool isChosen = chosen_ == at;
     if (!strip.moment.sound) {
         ImGui::SetCursorScreenPos({scale.left, top});
-        if (ImGui::Selectable((speech("asset.no_sound_at", {{"name", NameOf(speech, strip.moment)}}) + "###sound").c_str(), isChosen, 0, {right - scale.left, ImGui::GetTextLineHeight()})) chosen_ = at;
+        if (ImGui::Button(("+ " + speech("asset.add_sound_at", {{"name", NameOf(speech, strip.moment)}}) + "###sound").c_str())) {
+            Stop();
+            chosen_ = at;
+            asks_ = true;
+        }
         return;
     }
     const SoundAt& sound = *strip.moment.sound;
@@ -249,30 +272,35 @@ void Timeline::DrawStrip(const Gui::Speech& speech, const Scale& scale, const st
         ImGui::PopStyleColor();
         return;
     }
-    const ImVec2 low(scale.At(from), top);
+    const float line = ImGui::GetTextLineHeight();
+    const ImVec2 low(scale.At(from), top + line);
     const ImVec2 high(std::max(scale.At(from + LengthOf(strip.sound)), low.x + 2), foot);
-    // Beside a sound that is shorter than its name, and never left of the rows.
+    // Never left of the rows. The name is hit as well: a short sound is hard to.
+    const float left = std::clamp(low.x, scale.left, right - 1);
     const float wide = ImGui::CalcTextSize(name.c_str()).x;
-    const float inside = std::max(low.x, scale.left) + 4;
-    const float left = inside + wide < high.x ? inside : high.x + 4;
-    const float seen = std::clamp(low.x, scale.left, right - 1);
-    ImGui::SetCursorScreenPos({seen, top});
-    ImGui::InvisibleButton("sound", {std::max(std::min(std::max(high.x, left + wide), right) - seen, 1.0F), foot - top}); // a short one is hard to hit
+    ImGui::SetCursorScreenPos({left, top});
+    ImGui::InvisibleButton("sound", {std::max(std::min(std::max(high.x, left + wide), right) - left, 1.0F), foot - top});
     Hold(scale, at, false);
     list.PushClipRect({scale.left, top}, {right, foot + 1}, true);
+    list.AddText({left, top}, isChosen ? color::kOrange : color::kInk, name.c_str());
     list.AddRectFilled(low, high, isChosen ? color::kSoft : color::kBlueSoft, 4);
-    const auto parts = static_cast<std::size_t>(high.x - low.x) / 2;
-    if (strip.wave.size() != parts) strip.wave = WaveOf(strip.sound, parts);
-    const float middle = (top + foot) / 2;
-    const float half = (foot - top) / 2 - 2;
-    float x = low.x;
+    // A long one goes on far beyond the clip.
+    const float end = std::min(high.x, right);
+    const auto parts = static_cast<std::size_t>(std::max(end - left, 0.0F)) / 2;
+    const std::pair<double, double> seen((left - low.x) / (high.x - low.x), (end - low.x) / (high.x - low.x));
+    if (strip.wave.size() != parts || strip.seen != seen) strip.wave = WaveOf(strip.sound, parts, seen.first, seen.second);
+    strip.seen = seen;
+    const float middle = (low.y + foot) / 2;
+    const float half = (foot - low.y) / 2 - 2;
+    float x = left;
     for (const WavePart& part : strip.wave) {
         list.AddRectFilled({x, middle - part.high * half}, {x + 1, std::max(middle - part.low * half, middle - part.high * half + 1)}, isChosen ? color::kOrange : color::kMuted);
         x += 2;
     }
     list.AddRect(low, high, isChosen ? color::kOrange : color::kMuted, 4, 0, isChosen ? 3.0F : 1.0F);
-    list.AddRectFilled({left - 2, top + 2}, {left + wide + 2, top + 2 + ImGui::GetTextLineHeight()}, color::kPanel, 3);
-    list.AddText({left, top + 2}, color::kInk, name.c_str());
+    // What is at the moment.
+    const float moment = scale.At(strip.moment.seconds);
+    list.AddLine({moment, low.y}, {moment, foot}, color::kInk, 2);
     list.PopClipRect();
 }
 

@@ -6472,11 +6472,8 @@ TEST_CASE("a sound is put where the time is, moved, made louder, put on the shot
     on.user.Tap(KeyCode::Delete);
     on.user.Settle();
     CHECK_FALSE(strips()[0].moment.sound);
-    CHECK(Says("「撃った時」に音は付いていません"));
-    on.user.MoveOver({"timeline", "strip0", "###sound"});
-    on.user.Click();
-    on.user.Settle();
-    on.Press({"properties", "###choose_sound"});
+    CHECK(Says("「撃った時」に音を付ける"));
+    on.Press({"timeline", "strip0", "###sound"});
     choose("###example.audio.click");
     REQUIRE(strips()[0].moment.sound);
     CHECK(strips()[0].moment.event == "fire");
@@ -6516,15 +6513,126 @@ TEST_CASE("a sound is put where the time is, moved, made louder, put on the shot
 TEST_CASE("a sound from outside comes in and is put on the clip that is looked at") {
     const auto root = MakeTownWithClips("window-sounding-import");
     OnAsset on(root, "example.clip.bow.load", true);
-    on.Press({"timeline", "###add_sound"});
-    PressAsked(on.user, "###import");
+    const auto ask = [&] {
+        on.Press({"timeline", "###add_sound"});
+        PressAsked(on.user, "###import");
+        on.user.Settle();
+    };
+    // One that was not chosen after all: what is brought in next is not for the clip.
+    ask();
+    W::FileDialogResult none;
+    none.tag = ++on.asked;
+    none.outcome = W::FileDialogOutcome::Cancelled;
+    on.user.Window().Answer(none);
     on.user.Settle();
+    on.Import("growl.wav", WavOf(kLoud));
+    on.user.Enter({"properties", "###asset.maker_name"}, "Mika");
+    on.Press({"list", "###import_now"});
+    CHECK(on.Assets().Place() == "example.audio.growl");
+    on.Go("example.clip.bow.load");
+    CHECK(on.Assets().Time().Strips().size() == 2);
+
+    for (int time = 0; time < 30; ++time) on.user.Tap(KeyCode::Period);
+    ask();
     on.Choose("rack.wav", WavOf(kLoud));
     on.user.Enter({"properties", "###asset.maker_name"}, "Mika");
     on.Press({"list", "###import_now"});
     CHECK(on.Assets().Place() == "example.clip.bow.load");
     REQUIRE(on.Assets().Time().Strips().size() == 3);
     CHECK(on.Assets().Time().Strips()[0].moment.sound->id == "example.audio.rack");
+    CHECK(on.Assets().Time().Strips()[0].moment.seconds == doctest::Approx(0.5));
+}
+
+TEST_CASE("the next sound goes where the time is, and one that is tried ends also beyond the clip's end") {
+    const auto root = MakeTownWithClips("window-sounding-next");
+    OnAsset on(root, "example.clip.bow.load", true);
+    const auto& time = on.Assets().Time();
+    const auto put = [&](const int frames) {
+        for (int frame = 0; frame < frames; ++frame) on.user.Tap(KeyCode::Period);
+        on.user.Tap(KeyCode::S);
+        PressAsked(on.user, "###example.audio.click");
+        on.user.Settle();
+    };
+    put(30);
+    REQUIRE(time.IsPlaying());
+    put(12); // from where the first was put, though that is still tried
+    REQUIRE(time.Strips().size() == 4);
+    CHECK(time.Strips()[0].moment.seconds == doctest::Approx(0.5));
+    CHECK(time.Strips()[1].moment.seconds == doctest::Approx(0.7));
+    CHECK(time.Chosen() == &time.Strips()[1]);
+
+    put(77); // a thirtieth of a second before the end, and the sound is a tenth long
+    const double last = time.Strips().back().moment.seconds;
+    CHECK(last == doctest::Approx(119.0 / 60));
+    const auto tried = [&] {
+        on.user.Until([&] { return !time.IsPlaying(); });
+        CHECK(time.Seconds() == doctest::Approx(last));
+    };
+    tried();
+    on.Press({"timeline", "###loop"});
+    on.Press({"properties", "###realign"});
+    CHECK(time.IsPlaying());
+    tried();
+}
+
+TEST_CASE("with a button of the mouse held down the clip's keys do nothing") {
+    const auto root = MakeTownWithClips("window-sounding-held");
+    OnAsset on(root, "example.clip.bow.load", true);
+    on.user.MoveOver({"timeline", "strip0", "sound"});
+    on.user.Press(MouseButton::Right); // S flies back
+    on.user.Tap(KeyCode::S);
+    on.user.Settle();
+    CHECK(context->OpenPopupStack.Size == 0);
+    on.user.Release(MouseButton::Right);
+    on.user.Press(MouseButton::Left);
+    for (int time = 0; time < 3; ++time) on.user.MoveBy(10);
+    on.user.Tap(KeyCode::Delete);
+    CHECK(on.Assets().Time().Strips().size() == 2);
+    on.user.Release(MouseButton::Left);
+    on.user.Settle();
+    CHECK(on.Assets().Time().Strips()[0].moment.sound.has_value());
+    on.user.Command(KeyCode::Z); // the pull is one step that is over
+    on.user.Settle();
+    CHECK(on.Assets().WhereKept() == KeptIn::File);
+}
+
+TEST_CASE("a marker that two clips have has one sound, which is said, and taking it from one leaves the other's") {
+    const auto root = MakeTownWithClips("window-sounding-shared");
+    OnAsset on(root, "example.clip.bow.fire", true);
+    const char* const shared = "「入る」のマーカーがある所では、どこでもこの音が鳴ります";
+    on.user.Tap(KeyCode::M);
+    PressAsked(on.user, "###load");
+    on.user.Settle();
+    const auto& strips = on.Assets().Time().Strips();
+    REQUIRE(strips.size() == 2);
+    CHECK(strips[1].moment.sound.has_value());
+    on.user.MoveOver({"timeline", "strip1", "marker"});
+    on.user.Click();
+    on.user.Settle();
+    CHECK(Says(shared));
+    on.user.Tap(KeyCode::Delete);
+    on.user.Settle();
+    CHECK(strips.size() == 1);
+    on.Go("example.clip.bow.load");
+    CHECK(strips[0].moment.event == "load");
+    CHECK(strips[0].moment.sound.has_value());
+    on.user.MoveOver({"timeline", "strip0", "marker"});
+    on.user.Click();
+    on.user.Settle();
+    CHECK_FALSE(Says(shared));
+}
+
+TEST_CASE("what is wrong with what sounds at a clip is a problem from the start, and leads to the clip") {
+    const auto root = MakeTownWithClips("window-sounding-problem");
+    const fs::path file = ContentFolder(root) / kHeldFolder / "events.json";
+    std::string text = ReadFile(file);
+    WriteFile(file, text.replace(text.find("1.5"), 3, "2.5"));
+    OnAsset on(root, "example.model.bow");
+    const auto one = std::ranges::find(on.Assets().Wrong(), kHeldFolder + "/events.json", &Problem::path);
+    REQUIRE(one != on.Assets().Wrong().end());
+    CHECK(std::get<Phrase>(one->message).word == "sounding.beyond");
+    on.Go(one->path);
+    CHECK(on.Assets().Place().starts_with("example.clip.bow."));
 }
 
 TEST_CASE("in both languages what is said of assets has its room") {

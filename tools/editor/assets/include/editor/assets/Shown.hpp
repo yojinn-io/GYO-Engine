@@ -38,6 +38,6 @@ struct WavePart final {
 };
 // The seconds into it at which it is loudest; the first of several.
 [[nodiscard]] double LoudestOf(const GYO::Engine::Audio::Clip& clip);
-[[nodiscard]] std::vector<WavePart> WaveOf(const GYO::Engine::Audio::Clip& clip, std::size_t parts);
+[[nodiscard]] std::vector<WavePart> WaveOf(const GYO::Engine::Audio::Clip& clip, std::size_t parts, double from = 0, double to = 1);
 
 } // namespace editor::assets

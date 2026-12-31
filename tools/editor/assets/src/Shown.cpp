@@ -74,10 +74,13 @@ double LoudestOf(const Audio::Clip& clip) {
     return samples.empty() ? 0 : static_cast<double>(loudest * view.frames / samples.size()) / Audio::kSampleRate;
 }
 
-std::vector<WavePart> WaveOf(const Audio::Clip& clip, const std::size_t parts) {
-    const auto samples = clip.View().samples;
+std::vector<WavePart> WaveOf(const Audio::Clip& clip, const std::size_t parts, const double from, const double to) {
+    const auto all = clip.View().samples;
     std::vector<WavePart> wave;
-    if (samples.empty() || parts == 0) return wave;
+    if (all.empty() || parts == 0) return wave;
+    const auto at = [&](const double share) { return std::min(static_cast<std::size_t>(std::clamp(share, 0.0, 1.0) * static_cast<double>(all.size())), all.size()); };
+    const std::size_t begin = std::min(at(from), all.size() - 1);
+    const auto samples = all.subspan(begin, std::max(at(to), begin + 1) - begin);
     wave.reserve(parts);
     for (std::size_t part = 0; part < parts; ++part) {
         // One at least, of a sound that is shorter than the parts.

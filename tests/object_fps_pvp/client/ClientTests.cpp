@@ -3137,7 +3137,7 @@ TEST_CASE("client: every texture a shipped model names is an image of the catalo
     }
 }
 
-// ---- What sounds at the first person's clips (tools-assets declaration 7.3, K13)
+// ---- What sounds at the first person's clips (tools-assets declaration 7.5, K13)
 
 namespace {
 
@@ -12078,6 +12078,38 @@ TEST_CASE("client: a reload's sound that starts after its time starts that far i
     CAPTURE(starts.size());
     for (const std::uint32_t at : starts) CAPTURE(at);
     CHECK_MESSAGE(intoClip, "[pvp-reload-sound-late] a play starts between " << lowest << " and " << highest << " frames into its clip");
+}
+
+// tools-assets declaration 7.5: a dead player's view has no weapon, and so nothing of its clips is heard.
+TEST_CASE("client: the sounds of a first-person clip are heard while the player lives, and not once it is dead") {
+    setupPresentation = [](PC::PresentationContent& presentation) {
+        for (PC::ViewmodelDefinition& viewmodel : presentation.viewmodels) {
+            const auto idle = viewmodel.clips.find(PC::kViewmodelIdle);
+            if (idle == viewmodel.clips.end()) continue;
+            for (PC::ViewmodelClip& clip : idle->second) clip.sounds = {{0.0F, {.clip = "object_fps_pvp.audio.gun_reload"}}};
+        }
+    };
+    Setup setup;
+    setupPresentation = nullptr;
+    setup.Shown();
+    const K::EntityId own = PW::OwnPlayer(setup.Sim());
+    REQUIRE(own != 0);
+    setup.Frames(120);
+    const float turn = ClipOf(setup.presentation->viewmodels[0], PC::kViewmodelIdle).Duration();
+    const int frames = 2 * static_cast<int>(std::ceil(turn * 60.0F));
+    const std::uint64_t before = SoundsSubmitted(*setup.client);
+    setup.Frames(frames);
+    CHECK_MESSAGE(SoundsSubmitted(*setup.client) > before, "[pvp-clip-sounds-dead] the premise: Idle sounds each turn");
+    K::World& match = GameWorld(*setup.match);
+    PW::PlayerCombat& combat = *match.GetMut<PW::PlayerCombat>(own);
+    combat.hp = 0;
+    combat.life = sim::LifeState::Dead;
+    combat.respawnTick = TickOf(match) + 100'000;
+    setup.Frames(30);
+    REQUIRE(setup.Sim().Get<PW::PlayerCombat>(own)->life == sim::LifeState::Dead);
+    const std::uint64_t dead = SoundsSubmitted(*setup.client);
+    setup.Frames(frames);
+    CHECK_MESSAGE(SoundsSubmitted(*setup.client) == dead, "[pvp-clip-sounds-dead]");
 }
 
 // A shot sounds its weapon's shot sound (unarmed-punch declaration 4.8): the fists have none, so a punch, the own or

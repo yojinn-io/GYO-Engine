@@ -450,6 +450,13 @@ TEST_CASE("[assets] the wave of a sound has the least and the most of each part,
         CHECK(part.low == doctest::Approx(-0.5).epsilon(0.01));
         CHECK(part.high == doctest::Approx(0.484).epsilon(0.01));
     }
+    // A part of it alone.
+    const auto sound = Need(assets::ReadSound(Wav(48000, 1, 16, 128)));
+    const auto low = assets::WaveOf(sound, 1, 0, 0.25);
+    const auto high = assets::WaveOf(sound, 1, 0.25, 0.5);
+    REQUIRE((low.size() == 1 && high.size() == 1));
+    CHECK((low[0].low == doctest::Approx(-0.5).epsilon(0.01) && low[0].high < 0.01));
+    CHECK((high[0].low > -0.01 && high[0].high == doctest::Approx(0.484).epsilon(0.01)));
     const auto brief = assets::WaveOf(Need(assets::ReadSound(Wav(48000, 1, 16, 2))), 5);
     REQUIRE(brief.size() == 5);
     CHECK(brief.front().low == brief.front().high);

@@ -70,6 +70,8 @@ public:
 
     // What is wrong with what is there: a file that is gone, one that is not registered.
     [[nodiscard]] Problems Check() const;
+    // What is wrong with what sounds at the clips, with the candidates in their files' places.
+    [[nodiscard]] Problems CheckSoundings(const std::vector<Candidate>& candidates) const;
     // Everything about each file of the content; not of one that the content in the folder base has as it is.
     [[nodiscard]] Problems CheckAll(const std::string& base) const;
 
