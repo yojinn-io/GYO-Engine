@@ -403,6 +403,8 @@ Base::Result<void, BindFailure> CheckCoverage(const Model::NameBinding&, std::sp
 
 ## 5. 骨架不相容要能明確檢測
 
+> 2026-12-31 已被[真實大小的宣告](asset-real-size-declaration.zh-Hant.md)取代：`animation_binding` 整段刪掉，哪些節點可以不動改由皮膚決定，倍率由兩副骨架算出。下面是當時的紀錄。
+
 今天的漏洞：`ClipPool::LibraryOf`（`CharacterRig.cpp:143-150`）用 `BindByName` 綁節點，只濾掉 `ignored_source_nodes`，**不看 `unmatchedTarget`**：片段庫少了身體的某些節點、甚至整個換成別的骨架，都只會得到靜止的姿勢，不報錯。
 
 做法：

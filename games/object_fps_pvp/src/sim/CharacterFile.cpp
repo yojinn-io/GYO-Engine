@@ -167,7 +167,7 @@ const Table<CharacterFile>& FileTable() {
                 .Group("falls", &SoundFields::falls, {"倒れたときの声", "As it is dead"}, CueTable())
                 .Help({"未入力なら、鳴りません", "If empty, none"});
         return Table<CharacterFile>()
-            .Version(18)
+            .Version(19)
             .Id("id", &CharacterFile::id, {"ID", "Id"}, kMaxItemIdBytes)
             .Help({"モンスターの設定が、これでキャラクターを指します", "Monsters name the character by it"})
             .Line("name", &CharacterFile::name, {"名前", "Name"}, line("character.{id}.name"))
@@ -179,8 +179,6 @@ const Table<CharacterFile>& FileTable() {
             .Raw("animation_profile_asset_id", &CharacterFile::animationProfile, {"アニメーションの設定", "Animation profile"}, rigs)
             .Help({"まだここでは変えられません", "Not changed here yet"})
             .Raw("bone_masks_asset_id", &CharacterFile::boneMasks, {"ボーンの範囲", "Bone masks"}, rigs)
-            .Help({"まだここでは変えられません", "Not changed here yet"})
-            .Raw("animation_binding", &CharacterFile::animationBinding, {"アニメーションの合わせ方", "Animation binding"}, rigs)
             .Help({"まだここでは変えられません", "Not changed here yet"})
             .Group("body", &CharacterFile::body, {"体の大きさ", "Body"}, BodyTable())
             .Help({"歩くときの大きさと、目の高さです", "How large it is where it walks, and where its eyes are"})

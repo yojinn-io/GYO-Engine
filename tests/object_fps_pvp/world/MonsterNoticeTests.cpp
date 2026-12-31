@@ -39,7 +39,7 @@ const PW::GameContent& Noticing() {
             "attacks": [{"name": "slam", "damage": 25, "reach_metres": 1, "arc_degrees": 60, "windup_seconds": 0.8, "recovery_seconds": 0.6, "cooldown_seconds": 2}],
             "health": {"maximum_hp": 100, "parts": [{"name": "body", "permille": 1000, "color": [1, 1, 1]}]}, "remains_seconds": 0.5,
             "moods": [{"name": "calm"}, {"name": "wary"}, {"name": "search"}, {"name": "hunt"}]})",
-                    R"({"version": 2, "shapes": [{"part": "body", "kind": "box", "offset": [0, 0.75, 0], "half": [0.4, 0.75, 0.4]}]})");
+                    HitboxHead() + R"("shapes": [{"part": "body", "kind": "box", "offset": [0, 0.75, 0], "half": [0.4, 0.75, 0.4]}]})");
         folder.Characters({"player", "walker"});
         folder.Write("brains/blind.json", kBlind);
         folder.Write("brains/quick.json", kQuick);

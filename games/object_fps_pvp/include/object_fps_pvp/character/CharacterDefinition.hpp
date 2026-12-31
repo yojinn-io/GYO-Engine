@@ -74,7 +74,7 @@ struct HitShapes final {
     std::optional<std::size_t> label;
 };
 
-// Reads a hitbox.json (version 2) for a kind of these parts: { shapes: [...], label_part? }. A shape: { part, kind } and
+// Reads a hitbox.json (version 3) for a kind of these parts: { shapes: [...], label_part? }. A shape: { part, kind } and
 // for a "sphere" { offset, radius, bone? }, for a "capsule" { from, to, offset?, offset_to?, radius } on bones (an offset
 // in its bone's space; left out: at the bone) or { offset, offset_to, radius } on the entity, for a "box" { offset, half }
 // on the entity. label_part: the part whose first shape the name hangs from. node: the node of a bone's name (nullopt:
@@ -150,10 +150,10 @@ struct CharacterDefinition final {
 // The folder of its file, under the content's root ("characters/hooded_spirit/"): what else it has is there.
 [[nodiscard]] std::string FolderOf(const CharacterDefinition& kind);
 
-// Reads a character.json (version 18): all of a CharacterDefinition save its file, its hit shapes and its rig. Its fields are
+// Reads a character.json (version 19): all of a CharacterDefinition save its file, its hit shapes and its rig. Its fields are
 // in one table (sim/CharacterFile.cpp), which says what each may be. player: whether it is the kind the players play.
 // nullopt with refusal: what the table does not take, and besides: some of the members of a model (model_asset_id,
-// animation_profile_asset_id, bone_masks_asset_id, animation_binding) without the others; a part's color with a model, or a
+// animation_profile_asset_id, bone_masks_asset_id) without the others; a part's color with a model, or a
 // part without one and no model; for the players' kind, no model, movement, equipment slots or default weapon, a step height
 // or a turn, attacks, moods, sounds, remains_seconds or a health_bar; for another, no remains_seconds, or a movement without
 // its turn; corpse_slots of a kind with equipment slots (which are its corpse's); no corpse_name for a kind whose corpse has

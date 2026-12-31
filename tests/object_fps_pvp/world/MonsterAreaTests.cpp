@@ -43,7 +43,7 @@ std::string TrunkText(const std::string& more) {
         "parts": [{"name": "trunk", "permille": 1000, "color": [1, 1, 1]}, {"name": "arm", "permille": 500, "color": [1, 1, 1]}]}, "remains_seconds": 2, "corpse_slots": 4,
         "corpse_name": {"line": "character.trunk.corpse_name", "text": "幹の残骸"})" + more + "}";
 }
-const std::string kTrunkHits = R"({"version": 2, "shapes": [{"part": "trunk", "kind": "box", "offset": [0, 1.5, 0], "half": [0.75, 1.5, 0.75]},
+const std::string kTrunkHits = HitboxHead() + R"("shapes": [{"part": "trunk", "kind": "box", "offset": [0, 1.5, 0], "half": [0.75, 1.5, 0.75]},
     {"part": "arm", "kind": "box", "offset": [1.2, 1.5, 0], "half": [0.2, 0.2, 0.2]}]})";
 // Deals its one attack whenever it may.
 const std::string kDeals = R"({"version": 3, "id": "deals", "think_seconds": 0.1, "sight": {"zones": [{"degrees": 360, "from_metres": 0, "to_metres": 20}]}, "hearing": 1, "states": [
@@ -416,7 +416,7 @@ TEST_CASE("world: solid part: a part that cannot stand in the way is refused, an
     refused(TrunkText(R"(, "solid_part": "arm")"), kTrunkHits, "is moved by the attack 'tap'");
     refused(TrunkText(R"(, "solid_part": "tail")"), kTrunkHits, "no part 'tail'");
     refused(TrunkText(R"(, "health_bar": "beside")"), kTrunkHits, "health_bar is not 'overhead' or 'screen'");
-    refused(TrunkText(kSolid), R"({"version": 2, "shapes": [{"part": "trunk", "kind": "box", "offset": [0, 1, 0], "half": [0.75, 1, 0.75]},
+    refused(TrunkText(kSolid), HitboxHead() + R"("shapes": [{"part": "trunk", "kind": "box", "offset": [0, 1, 0], "half": [0.75, 1, 0.75]},
         {"part": "trunk", "kind": "box", "offset": [0, 2.5, 0], "half": [0.5, 0.5, 0.5]}, {"part": "arm", "kind": "box", "offset": [1.2, 1.5, 0], "half": [0.2, 0.2, 0.2]}]})",
             "more than one shape");
     // One with a model: the players' files, without their movement.

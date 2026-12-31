@@ -309,11 +309,9 @@ inline std::vector<object_fps_pvp::character::HitShape> PosedShapes(const object
     C::PoseBody(rig, poser, modelSpace);
     return C::PlaceHitShapes(kind, modelSpace, feet, yaw);
 }
-// The shipped character's hit shapes on a pose of a rig of its skeleton, standing at the origin.
-inline std::vector<object_fps_pvp::character::HitShape> ShapesOn(const object_fps_pvp::character::CharacterRig& rig,
-                                                                const std::vector<Math::Matrix4>& modelSpace) {
-    const object_fps_pvp::character::PosedBody posed{rig, modelSpace};
-    return object_fps_pvp::character::PlaceHitShapes(ShippedContent()->characters.Player().hitShapes, &posed, {}, 0.0F);
+// The shipped character's hit shapes on a pose of its skeleton, standing at the origin.
+inline std::vector<object_fps_pvp::character::HitShape> ShapesOn(const std::vector<Math::Matrix4>& modelSpace) {
+    return object_fps_pvp::character::PlaceHitShapes(ShippedContent()->characters.Player().hitShapes, &modelSpace, {}, 0.0F);
 }
 
 // The hit shapes on a player at a tick, posed as both ends pose it (PosedShapes) on its state in world, with a clip

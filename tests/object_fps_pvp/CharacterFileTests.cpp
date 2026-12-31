@@ -84,7 +84,7 @@ const std::string kHealth = R"({"maximum_hp": 100, "parts": [{"name": "body", "p
 // The players' kind, with a model; and one without, that does not move.
 const Members kPlayers{{"version", CharacterVersion()}, {"id", R"("player")"}, {"hitbox", R"("player/hitbox.json")"}, {"body", kBody}, {"movement", R"({"mode": "walk", "movement_speed": 3})"}, {"health", kHealth},
                        {"equipment_slots", "[]"}, {"default_weapon", R"("fists/weapon.json")"}, {"model_asset_id", R"("m")"},
-                       {"animation_profile_asset_id", R"("p")"}, {"bone_masks_asset_id", R"("b")"}, {"animation_binding", "{}"}};
+                       {"animation_profile_asset_id", R"("p")"}, {"bone_masks_asset_id", R"("b")"}};
 const std::string kColored = R"({"maximum_hp": 100, "parts": [{"name": "body", "permille": 1000, "color": [1, 1, 1]}]})";
 const Members kBlocks{{"version", CharacterVersion()}, {"id", R"("beast")"}, {"hitbox", R"("beast/hitbox.json")"}, {"body", kBody}, {"health", kColored},
                       {"remains_seconds", "0.5"}};
@@ -164,8 +164,8 @@ TEST_CASE("PvP characters: what a character file of the players' kind and of ano
         std::string why;
     };
     const std::vector<Refused> refused{
-        {true, {{"version", "17"}}, "unsupported version"},
-        {true, {{"version", "19"}}, "unsupported version"},
+        {true, {{"version", "18"}}, "unsupported version"},
+        {true, {{"version", "20"}}, "unsupported version"},
         {true, {{"id", ""}}, "missing member id"},
         {true, {{"id", R"("Player 1")"}}, "id 'Player 1' is not only a to z, 0 to 9 and _"},
         {true, {{"hitbox", ""}}, "missing member hitbox"},
@@ -184,11 +184,11 @@ TEST_CASE("PvP characters: what a character file of the players' kind and of ano
         {true, {{"model_asset_id", ""}}, "a model without its model_asset_id"},
         {true, {{"animation_profile_asset_id", ""}}, "a model without its animation_profile_asset_id"},
         {true, {{"bone_masks_asset_id", ""}}, "a model without its bone_masks_asset_id"},
-        {true, {{"animation_binding", ""}}, "a model without its animation_binding"},
+        {true, {{"animation_binding", "{}"}}, "the character takes no 'animation_binding'"},
         {true, {{"health", kColored}}, "health.parts[0].color with a model"},
-        // Its colors had a member of their own (version 17).
+        // Its colors had a member of their own (version 18).
         {false, {{"blocks", R"({"body": [1, 1, 1]})"}}, "the character takes no 'blocks'"},
-        {true, {{"model_asset_id", ""}, {"animation_profile_asset_id", ""}, {"bone_masks_asset_id", ""}, {"animation_binding", ""}},
+        {true, {{"model_asset_id", ""}, {"animation_profile_asset_id", ""}, {"bone_masks_asset_id", ""}},
          "the players' character without a model"},
         {true, {{"remains_seconds", "3"}}, "remains_seconds of the players' character"},
         // Its hand is the players' weapon; what a kind's own attacks may not say is in MeleeAttackTests.
