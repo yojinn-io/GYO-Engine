@@ -205,8 +205,10 @@ public:
             const auto ran = product_->RunFrame();
             REQUIRE_MESSAGE(ran.has_value(), (ran ? std::string() : GYO::Engine::Base::Describe(ran.error())));
             REQUIRE(isDrawable);
+            std::this_thread::sleep_for(rest);
         }
     }
+    std::chrono::milliseconds rest{0}; // after each frame: what goes on beside is done by the next one
     // Until what was asked is drawn.
     void Settle() { Frames(5); }
     // The game answers in its own time.
@@ -7380,7 +7382,9 @@ TEST_CASE("the ground of a map that was made here is one of Goxel's: a file, its
         return count;
     };
     const std::size_t others = notChosen();
+    user.rest = std::chrono::milliseconds(50); // it is refused before a frame has shown that it was asked
     user.Activate({OpenPopup(), "###now"});
+    user.rest = {};
     user.Until([&] { return Says("ファイルが変更されています") && notChosen() > others; });
     user.Settle();
     user.Activate({"layers", "###layer1"});

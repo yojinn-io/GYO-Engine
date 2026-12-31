@@ -64,8 +64,12 @@ TerrainPanel::Wish TerrainPanel::Draw(const Gui::Speech& speech, const std::shar
         DrawLayers(speech);
         Gui::ColoredWrapped(color::kWarning, speech("terrain.no_steps"));
         if (End(speech, "terrain.now", isAsking)) {
-            if (layers_ && *layers_) wish.request = TerrainRequest{map_, file_, (*layers_)->Used(), (*layers_)->version};
-            else Refused({{.message = Phrase{file_.empty() ? "terrain.no_file" : reading_ ? "terrain.reading" : "terrain.not_read", {}}}});
+            if (layers_ && *layers_) {
+                wish.request = TerrainRequest{map_, file_, (*layers_)->Used(), (*layers_)->version};
+                wasAsking_ = true; // it may be refused before the next frame
+            } else {
+                    Refused({{.message = Phrase{file_.empty() ? "terrain.no_file" : reading_ ? "terrain.reading" : "terrain.not_read", {}}}});
+            }
         }
     }
     ImGui::EndDisabled();
