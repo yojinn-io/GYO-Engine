@@ -482,6 +482,7 @@ Engine 機制
 
 | 項目 | 來源 | 什麼時候做 |
 |---|---|---|
+| **matches 服務在對局中重啟，斷線的人連不回去**：執行中的 Match 只記在 matches 的記憶體，重啟後一律回 410 `match_ended`；重連的 Client 會清掉那一局的進場紀錄，帶進去的東西拿不回來，舊 port 也可能再被挑到（`services/matches/matches.go:176-191`；Client 那一半是圖書管理員讀程式得到的，沒有重現） | 圖書管理員 2027-01-01（#774 的唯讀檢查） | 服務放到常駐的主機、給別人連之前 |
 | **水方塊的工具側** | 圖書管理員 2027-01-01 退役檢查（`docs/tools/plans/v8/voxel-map-editor-HANDOFF.md:40`） | 第一張需要水的地圖 |
 | **尋路的跳躍、跳下、梯子；斜放的盒子** | 圖書管理員 2027-01-01 退役檢查（`navigation-3-declaration.zh-Hant.md` 第 9 節） | 有地圖或怪物需要；有地圖要斜裝門 |
 | **編輯器的 `against_wall`、對齊的手感、觸控板手勢** | 圖書管理員 2027-01-01 退役檢查（`tools-level-objects-declaration.zh-Hant.md:822`） | 試用的人反映擺放不順手 |
