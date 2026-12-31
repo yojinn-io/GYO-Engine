@@ -83,9 +83,11 @@ if(GYO_TOOL_VARIANT STREQUAL "gui")
     add_library(gyo_editor_level_gui STATIC
         level/gui/src/Hand.cpp
         level/gui/src/LevelWindow.cpp
+        level/gui/src/LinkPanels.cpp
         level/gui/src/MapView.cpp
         level/gui/src/Models.cpp
-        level/gui/src/Picture.cpp)
+        level/gui/src/Picture.cpp
+        level/gui/src/Wires.cpp)
     target_include_directories(gyo_editor_level_gui
         PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/level/gui/include"
         PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/level/gui/src")

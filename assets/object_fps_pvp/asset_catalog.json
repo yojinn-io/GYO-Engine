@@ -302,6 +302,23 @@
     {"id": "object_fps_pvp.texture.weapon.patchwood_ak.world.sapwood", "type": "image", "path": "weapons/patchwood_ak/world/textures/Sapwood.png"},
     {"id": "object_fps_pvp.texture.weapon.patchwood_ak.world.sheet", "type": "image", "path": "weapons/patchwood_ak/world/textures/Sheet.png"},
     {"id": "object_fps_pvp.texture.weapon.patchwood_ak.world.tantape", "type": "image", "path": "weapons/patchwood_ak/world/textures/TanTape.png"},
-    {"id": "object_fps_pvp.texture.weapon.patchwood_ak.world.tube", "type": "image", "path": "weapons/patchwood_ak/world/textures/Tube.png"}
+    {"id": "object_fps_pvp.texture.weapon.patchwood_ak.world.tube", "type": "image", "path": "weapons/patchwood_ak/world/textures/Tube.png"},
+    {"id": "object_fps_pvp.nav.kiriyu_extraction_250m.medium", "type": "nav_mesh", "path": "maps/kiriyu_extraction_250m/nav/medium/nav.json"},
+    {"id": "object_fps_pvp.nav.kiriyu_extraction_250m.medium.tiles.t_0_0_cecbb759d0e36819", "type": "nav_tile", "path": "maps/kiriyu_extraction_250m/nav/medium/tiles/t_0_0_cecbb759d0e36819.json"},
+    {"id": "object_fps_pvp.nav.kiriyu_extraction_250m.medium.tiles.t_1_0_2755eafd41f39c8c", "type": "nav_tile", "path": "maps/kiriyu_extraction_250m/nav/medium/tiles/t_1_0_2755eafd41f39c8c.json"},
+    {"id": "object_fps_pvp.nav.kiriyu_extraction_250m.medium.tiles.t_2_0_d4da9b46d0cbf54c", "type": "nav_tile", "path": "maps/kiriyu_extraction_250m/nav/medium/tiles/t_2_0_d4da9b46d0cbf54c.json"},
+    {"id": "object_fps_pvp.nav.kiriyu_extraction_250m.medium.tiles.t_2_1_4138999a6acaba69", "type": "nav_tile", "path": "maps/kiriyu_extraction_250m/nav/medium/tiles/t_2_1_4138999a6acaba69.json"},
+    {"id": "object_fps_pvp.nav.kiriyu_extraction_250m.medium.tiles.t_3_1_e30a69523bc2cdae", "type": "nav_tile", "path": "maps/kiriyu_extraction_250m/nav/medium/tiles/t_3_1_e30a69523bc2cdae.json"},
+    {"id": "object_fps_pvp.nav.kiriyu_extraction_250m.medium.tiles.t_3_2_90f4da1165eeea00", "type": "nav_tile", "path": "maps/kiriyu_extraction_250m/nav/medium/tiles/t_3_2_90f4da1165eeea00.json"},
+    {"id": "object_fps_pvp.nav.kiriyu_extraction_250m.medium.tiles.t_3_3_c7154715651869ed", "type": "nav_tile", "path": "maps/kiriyu_extraction_250m/nav/medium/tiles/t_3_3_c7154715651869ed.json"},
+    {"id": "object_fps_pvp.nav.kiriyu_extraction_250m.medium.tiles.t_0_1_54972bc13374860e", "type": "nav_tile", "path": "maps/kiriyu_extraction_250m/nav/medium/tiles/t_0_1_54972bc13374860e.json"},
+    {"id": "object_fps_pvp.nav.kiriyu_extraction_250m.medium.tiles.t_0_2_4091fc1588fa3348", "type": "nav_tile", "path": "maps/kiriyu_extraction_250m/nav/medium/tiles/t_0_2_4091fc1588fa3348.json"},
+    {"id": "object_fps_pvp.nav.kiriyu_extraction_250m.medium.tiles.t_0_3_8a67f8fb14614bce", "type": "nav_tile", "path": "maps/kiriyu_extraction_250m/nav/medium/tiles/t_0_3_8a67f8fb14614bce.json"},
+    {"id": "object_fps_pvp.nav.kiriyu_extraction_250m.medium.tiles.t_1_1_fea915ed44ac7817", "type": "nav_tile", "path": "maps/kiriyu_extraction_250m/nav/medium/tiles/t_1_1_fea915ed44ac7817.json"},
+    {"id": "object_fps_pvp.nav.kiriyu_extraction_250m.medium.tiles.t_1_2_71421ad96a5f40e7", "type": "nav_tile", "path": "maps/kiriyu_extraction_250m/nav/medium/tiles/t_1_2_71421ad96a5f40e7.json"},
+    {"id": "object_fps_pvp.nav.kiriyu_extraction_250m.medium.tiles.t_1_3_c5dc1f052b53f956", "type": "nav_tile", "path": "maps/kiriyu_extraction_250m/nav/medium/tiles/t_1_3_c5dc1f052b53f956.json"},
+    {"id": "object_fps_pvp.nav.kiriyu_extraction_250m.medium.tiles.t_2_2_cd9f6d4e72d77a7b", "type": "nav_tile", "path": "maps/kiriyu_extraction_250m/nav/medium/tiles/t_2_2_cd9f6d4e72d77a7b.json"},
+    {"id": "object_fps_pvp.nav.kiriyu_extraction_250m.medium.tiles.t_2_3_e97030825e5b784a", "type": "nav_tile", "path": "maps/kiriyu_extraction_250m/nav/medium/tiles/t_2_3_e97030825e5b784a.json"},
+    {"id": "object_fps_pvp.nav.kiriyu_extraction_250m.medium.tiles.t_3_0_4cfbff022d37aec7", "type": "nav_tile", "path": "maps/kiriyu_extraction_250m/nav/medium/tiles/t_3_0_4cfbff022d37aec7.json"}
   ]
 }
