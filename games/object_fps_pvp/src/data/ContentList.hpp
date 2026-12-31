@@ -16,6 +16,10 @@ struct ListedFiles final {
     std::string index;
     std::string member;
 };
+// One file of the content that is all there is of its kind (a RecordNote's; no field names one).
+struct OneFile final {
+    std::string file;
+};
 // Every asset of the type in the content's catalog.
 struct CatalogAssets final {
     std::string type;
@@ -25,7 +29,7 @@ struct ContentList final {
     // Its name in the description.
     std::string name;
     Words label;
-    std::variant<ListedFiles, CatalogAssets> source;
+    std::variant<ListedFiles, OneFile, CatalogAssets> source;
 };
 
 } // namespace object_fps_pvp::data
