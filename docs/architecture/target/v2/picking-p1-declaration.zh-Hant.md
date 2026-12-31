@@ -1,3 +1,4 @@
+<!-- batch: old-architecture-target-v2 -->
 # 事前宣告：picking P1——`picking` 函式庫（型別與 `StepPicking` 純函式）（`v8-arch-gyo2-picking-p1`）
 
 更新：2026-12-10（新頁）。Owner：架構（GYO2 主會話開的任務卡，HANDOFF `v8-arch-gyo2-1210-open-picking-p1`，使用者原話「開卡」）。**狀態：實作完成、待合併前核准（修訂 2 照兩份審查改了實作與本頁，改動見修訂紀錄與第 4.7 節 D9～D12）。動工前核准：2026-12-10 使用者核准修訂 0，Q1＝A；原話「核准 #485，Q1 選 A；#482 選 B」，主會話轉交，HANDOFF `v8-arch-gyo2-1210-approve-485-start-q1-a`）**。

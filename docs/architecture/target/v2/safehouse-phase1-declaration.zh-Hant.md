@@ -1,3 +1,4 @@
+<!-- batch: old-architecture-target-v2 -->
 # 事前宣告：安全屋第一期——E1 遠征、T 訓練圖不存檔、S1 安全屋基礎、S4 倉庫頁（`v8-product-expedition` 等）
 
 任務卡（安全屋第一期）2026-12-03。作者 Opus 5.5／high。一條功能線、一個 PR（基底 `gyo2`）。

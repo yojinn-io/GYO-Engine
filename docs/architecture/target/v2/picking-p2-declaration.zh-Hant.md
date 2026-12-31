@@ -1,3 +1,4 @@
+<!-- batch: old-architecture-target-v2 -->
 # 事前宣告：picking P2——World 端 `world_picking`（`v8-arch-gyo2-picking-p2`）
 
 更新：2026-12-11（修訂 1：Q1 使用者定「B＋事件共用欄位改繼承」，HANDOFF `v8-arch-gyo2-1211-picking-p2-q1-inherit`；第 4.5 節、PK-4、W7、第 12 節改成已定，P1 `Events.hpp` 改繼承算進本卡）；2026-12-12（修訂 2：實作中審查提出的 Q2～Q5，使用者定四件都選 B，HANDOFF `v8-arch-gyo2-1212-496-p2-q2-q5-b`；第 12 節加 Q2～Q5，第 4.3、4.4 節的開關、對應、取消鍵、離開由第 12 節取代）。Owner：架構（GYO2 主會話開的任務卡，使用者 2026-12-11 在主會話說「picking P2 開卡」）。**狀態：使用者 2026-12-11 動工前核准（HANDOFF `v8-arch-gyo2-1211-picking-p2-start`，原話「核准動工，轉給主會話，下一件」），實作中。**
