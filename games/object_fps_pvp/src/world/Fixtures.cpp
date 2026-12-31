@@ -133,7 +133,7 @@ auto PutFixture(const FixtureFields& read, Own... own) {
 template <typename... Own>
 SceneData FixtureObject(const std::string& tag, const FixtureFields& read, Own... own) {
     const std::uint64_t digest = FixtureDigest(tag, read, own...);
-    return SceneData{digest, PutFixture(read, std::move(own)...)};
+    return SceneData{.digest = digest, .put = PutFixture(read, std::move(own)...), .solid = FixtureSolid(ShapeOf(read))};
 }
 
 // merchant: its id, 1 to kMaxMerchantIdBytes bytes. Whether the content has it is its Client's to say.
@@ -285,6 +285,7 @@ std::optional<SceneData> ReadSwitch(const Json::ObjectView& data, const SceneTab
         scene.digest = FixtureDigest("gyo.object_fps_pvp.switch/1", read.fixture, read.startsOn.value_or(false));
         scene.startsOn = read.startsOn;
         scene.put = PutFixture(read.fixture, SwitchLight{read.colorOn});
+        scene.solid = FixtureSolid(ShapeOf(read.fixture));
         return scene;
     });
 }
