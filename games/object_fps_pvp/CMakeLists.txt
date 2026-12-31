@@ -222,6 +222,8 @@ gyo_game_add_library(client OUT_TARGET object_fps_pvp_client
     src/client/OverlayLines.cpp
     src/client/PlayRequest.cpp
     src/client/Quests.cpp
+    src/client/QuestScreen.cpp
+    src/client/QuestView.cpp
     src/client/ResumeScreen.cpp
     src/client/RoomScreen.cpp
     src/client/RoomChoices.cpp

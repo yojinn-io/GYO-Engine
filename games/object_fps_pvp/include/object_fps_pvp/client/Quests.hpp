@@ -58,11 +58,11 @@ struct QuestCount final {
 };
 struct QuestStatus final {
     QuestState state = QuestState::Locked;
-    std::vector<QuestCount> have;  // by the objectives' order
+    std::vector<QuestCount> have{};  // by the objectives' order
     // Ready: what a delivery takes, by the objectives' order. What is carried first, then the stash's, each in the order all
     // takings have (TakeOrder.hpp). A part of a stack says how many (never the stack whole: it may have grown by then).
-    std::vector<world::ItemPart> takesCarried;
-    std::vector<StashedItem> takesStashed;
+    std::vector<world::ItemPart> takesCarried{};
+    std::vector<StashedItem> takesStashed{};
 };
 // save: its quests and its stash (what it carries is not asked). The stash's items count as the carried do, inside a
 // container too.

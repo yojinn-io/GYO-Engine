@@ -46,12 +46,13 @@ struct StashAsked final {
 enum class DeliveryEnd : std::uint8_t {
     Delivered = 1,
     PutAway,     // it could not be delivered any more: the items are in the stash
-    NotWritten,  // the save did not take the change
+    NotWritten,  // the save did not take the change (StashAnswer::unwritten)
 };
 struct StashAnswer final {
     StashAsked asked;
     world::ItemRequestResult result;
     std::optional<DeliveryEnd> end{};
+    std::optional<SaveFailure> unwritten{};
 };
 
 // The first number of one who asks, drawn at random: a Client run again does not reuse its numbers, nor any World those of

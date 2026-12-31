@@ -30,8 +30,7 @@ enum class MenuPage : std::uint8_t { Main, Settings };
 enum class GamePage : std::uint8_t { Loading, Playing, Paused, Leaving, Talk, Shop, Stash, Quests, Inventory, Round, Waiting, WaitingLeave, Console, Settings, TimeUp };
 
 // The pages the own player's departure closes (a visit opened from the game: the merchant's talk and shop, the stash, the
-// quests;
-// cutscene product-deploy-shot; the inventory and the console): the game goes back to Playing (DeparturePhase::pageToClose).
+// quests; cutscene product-deploy-shot; the inventory and the console): the game goes back to Playing (DeparturePhase::pageToClose).
 [[nodiscard]] constexpr bool ClosesOnDeparture(const GamePage page) noexcept {
     return page == GamePage::Talk || page == GamePage::Shop || page == GamePage::Stash || page == GamePage::Quests ||
            page == GamePage::Inventory || page == GamePage::Console;

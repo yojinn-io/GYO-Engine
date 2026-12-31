@@ -823,6 +823,11 @@ int main(int argc, char** argv) {
                 Log(GYO::Engine::Base::LogLevel::Warning, root + "/ui/inventory.json " + left);
             }
         }
+        if (presentation->questPage.layout) {
+            for (const std::string& left : PC::SlotPlaceProblems(*game, *presentation->questPage.layout, false)) {
+                Log(GYO::Engine::Base::LogLevel::Warning, root + "/ui/quests.json " + left);
+            }
+        }
         for (const std::string& left : object_fps_pvp::present::SkyProblems(game->arenas, presentation->skies)) {
             Log(GYO::Engine::Base::LogLevel::Warning, root + "/skies/skies.json " + left);
         }

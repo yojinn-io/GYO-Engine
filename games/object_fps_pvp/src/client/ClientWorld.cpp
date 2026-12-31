@@ -29,6 +29,7 @@
 #include "client/OwnHurt.hpp"
 #include "client/OwnStash.hpp"
 #include "client/PortalRoomsView.hpp"
+#include "client/QuestScreen.hpp"
 #include "client/TargetView.hpp"
 #include "object_fps_pvp/client/DeveloperMode.hpp"
 #include "object_fps_pvp/client/Gateway.hpp"
@@ -2949,6 +2950,7 @@ void BuildGame(O::WorldSetup& setup, const ClientOptions& options, const ScreenC
     BuildSceneLight(setup);
     BuildOwnHurt(setup);
     BuildInventoryScreen(setup, options.content->presentation);
+    BuildQuestScreen(setup, options.content->presentation);
     BuildGameEnd(setup);
     if (change.play) BuildPlayAnswer(setup, *change.play);
     BuildRoundPage(setup);
@@ -3602,6 +3604,7 @@ std::optional<PresentationContent> LoadPresentation(const std::string& root, std
         load("ui/focus_card.json", "the focus card's settings", present::ParseFocusCardSettings, leftOut, content.focusCard);
         load("ui/inventory.json", "the inventory page's settings", present::ParseInventorySettings, leftOut, content.inventory);
         const auto whole = [](const auto&) { return std::vector<std::string>{}; };
+        load("ui/quests.json", "the player's slots on the quests' page", present::ParseQuestPageSettings, whole, content.questPage);
         load("skies/skies.json", "the skies", present::ParseSkySettings, whole, content.skies);
         load("surfaces/surfaces.json", "the models' metals", present::ParseSurfaceSettings, whole, content.surfaces);
         {

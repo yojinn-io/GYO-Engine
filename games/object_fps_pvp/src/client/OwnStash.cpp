@@ -194,7 +194,9 @@ void TakeStashAnswers(K::World& world) {
         if (!put) {
             LogSaveFailure("what came back into the stash", put.error());
             for (StashAnswer& answer : answers) {
-                if (answer.end) answer.end = DeliveryEnd::NotWritten;
+                if (!answer.end) continue;
+                answer.end = DeliveryEnd::NotWritten;
+                answer.unwritten = put.error();
             }
         }
     }

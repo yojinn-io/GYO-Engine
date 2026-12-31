@@ -230,6 +230,40 @@ enum class UiLine : std::uint8_t {
     MerchantGivenAnd,  // {before}, {given}
     MerchantGivenSlot,  // {before}, {slot}
     MerchantNothing,
+    // quest.*: the quests' page (client/QuestView.hpp): how each quest stands, what it asks for and gives, what a delivery
+    // takes, and what came of the last press.
+    QuestTally,  // {going}, {ready}
+    QuestOpen,
+    QuestAccepted,
+    QuestReady,
+    QuestLocked,
+    QuestDone,
+    QuestTimes,  // {item}, {count}
+    QuestAndMore,  // {first}, {count}
+    QuestHave,  // {have}, {count}
+    QuestParts,  // {all}, {met}
+    QuestWhere,  // {carried}, {stashed}
+    QuestAsked,  // {count}
+    QuestWornFull,
+    QuestHandedOver,
+    QuestGiven,
+    QuestRounds,  // {item}, {rounds}
+    QuestMore,  // {count}
+    QuestRewardGoes,
+    QuestRewardWent,
+    QuestTaken,
+    QuestDelivered,
+    QuestPutAway,
+    QuestAfter,  // {quest}
+    QuestShort,  // {count}
+    QuestNotHere,
+    QuestGivesCarried,  // {carried}
+    QuestGivesStashed,  // {stashed}
+    QuestGivesBoth,  // {carried}, {stashed}
+    QuestLeft,  // {count}
+    QuestNone,
+    QuestAllDone,
+    QuestNoneDone,
     // settings.*: the settings page's rows, their values, and what applying them came to.
     SettingsPick,
     SettingsOn,
