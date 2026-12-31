@@ -4551,7 +4551,7 @@ TEST_CASE("client: single player: no game that uses the save is entered with a m
     const std::string path = PC::SavePath(directory.Utf8());
     PC::PlayerSave save = EnteringSave();
     save.body.match = PC::SaveEntry{7, 9, 1, PC::EntryAddress{"127.0.0.1:40000"}, std::nullopt, false};
-    // The field takes the carried list; as shipped, the training ground reads nothing of it and the safehouse shows a copy.
+    // The field takes the carried list; as shipped, the training ground reads nothing of it.
     bool takes = true;
     bool uses = true;
     std::string map = "pvp_training_v1";
@@ -13543,8 +13543,7 @@ std::unique_ptr<Setup> SetOffWithPageOpen(TempDirectory& directory, const TestCu
 TEST_CASE("client: inventory: single player: the search's column shows only what the search revealed") {
     TempDirectory directory;
     REQUIRE(PC::WriteSave(PC::SavePath(directory.Utf8()), StashStart()).has_value());
-    // A safehouse whose players do not wear the save's items (where they do, the page is the save's and searches nothing)
-    // and may search.
+    // A safehouse whose players take nothing of the save in, and may search.
     auto content = std::make_shared<PW::GameContent>(*ShippedContent());
     PW::RuleTables& rulesThere = std::ranges::find(content->rules.stages, "safehouse", &PW::StageContent::id)->layer.tables;
     rulesThere.entry.carried = sim::CarriedEntry::None;
@@ -13673,7 +13672,7 @@ void PutMore(K::World& match, const K::EntityId pack, const K::EntityId id = 7'4
 
 } // namespace
 
-// A stage that lets nothing be dropped or taken, none of the save's worn there (pvp-stage-item-rules declaration 4, J8):
+// A stage that lets nothing be dropped or taken, none of the save's taken there (pvp-stage-item-rules declaration 4, J8):
 // the screen offers neither, and a drag to the ground is refused in the rule's words.
 namespace {
 
@@ -13791,7 +13790,7 @@ TEST_CASE("client: a chest whose data names it a fridge is searched under that t
     TempDirectory directory;
     REQUIRE(PC::WriteSave(PC::SavePath(directory.Utf8()), StashStart()).has_value());
     auto content = std::make_shared<PW::GameContent>(*ChestContent(ChestObject(601, {0.0F, 0.0F, 0.0F}, "known_crate", 12, "fridge")));
-    // A safehouse whose players do not wear the save's items, and may search: in the shipped one E searches nothing.
+    // A safehouse whose players take nothing of the save in, and may search: in the shipped one E searches nothing.
     PW::StageContent& safehouse = *std::ranges::find(content->rules.stages, "safehouse", &PW::StageContent::id);
     safehouse.layer.tables.entry.carried = sim::CarriedEntry::None;
     safehouse.layer.tables.playerActions.dropAndTakeItems = true;
@@ -14845,7 +14844,7 @@ TEST_CASE("client: stash: a single player opens it at the stash chest, puts away
     K::World& solo = setup.Solo();
     const ItemNotes notes;
     const auto refused = [&] { return PageBinding<std::string>(setup, "inv_refused").value_or("(none)"); };
-    // The page: the inventory's screen over the save, the pockets and the worn pack on the left (no weapon slot), the stash
+    // The page: the inventory's screen, the pockets and the worn pack on the left (no weapon slot), the stash
     // on the right; the world goes on.
     CHECK_MESSAGE(RowsOf(setup, "inv_gear") == "[バックパック|バックパック]", "[st-page-open] " << RowsOf(setup, "inv_gear"));
     CHECK_MESSAGE(RowsOf(setup, "inv_pack") == PackRows("ネイラー（12）", "釘 ×40"), "[st-page-open] " << RowsOf(setup, "inv_pack"));
@@ -15267,6 +15266,7 @@ TEST_CASE("client: stash: any order of moves, put-aways, take-outs and gifts, as
     std::size_t done = 0;
     std::size_t refused = 0;
     std::size_t parted = 0;
+    std::size_t offered = 0;
     std::size_t gifts = 0;
     while (asked < 200) {
         CAPTURE(asked);
@@ -15284,9 +15284,9 @@ TEST_CASE("client: stash: any order of moves, put-aways, take-outs and gifts, as
             const PC::ClientView& view = *setup.Client().Resource<PC::ClientView>();
             PC::OwnStash& stash = OwnStashOf(setup);
             const std::size_t kind = below(10);
-            if (kind == 0 && gifts < 5) {
+            if (kind == 0 && offered < 5) {
                 static_cast<void>(PC::AskGive(stash, view, {{"nail_ammo", "", 0, 20}}));
-                ++gifts;
+                ++offered;
             } else if (kind <= 3 && !items.empty()) {
                 static_cast<void>(PC::AskPutAway(stash, view, lines, items[below(items.size())]));
             } else if (kind <= 6 && !stash.save.stash.empty()) {
@@ -15303,7 +15303,10 @@ TEST_CASE("client: stash: any order of moves, put-aways, take-outs and gifts, as
         REQUIRE(FramesUntil(setup, [&] {
             for (const PC::StashAnswer& answer : OwnStashOf(setup).answers) {
                 if (!answered.insert(answer.result.request).second) continue;
-                if (answer.asked.request.op.kind == PW::ItemOpKind::Give && !answer.result.refused) stage.began["nail_ammo"][1] += 20;
+                if (answer.asked.request.op.kind == PW::ItemOpKind::Give && !answer.result.refused) {
+                    stage.began["nail_ammo"][1] += 20;
+                    ++gifts;
+                }
                 refused += answer.result.refused ? 1U : 0U;
                 parted += !answer.result.refused && answer.result.left != 0 ? 1U : 0U;
             }
@@ -15312,6 +15315,7 @@ TEST_CASE("client: stash: any order of moves, put-aways, take-outs and gifts, as
         setup.Frames(4);
         const PC::PlayerSave now = stage.Now();
         REQUIRE_MESSAGE(CountsOf(now) == stage.began, "[pvp-wear-conserved]");
+        REQUIRE_MESSAGE(PW::PlanCarried(*stage.World().Resource<PW::GameRules>(), 1, now.body.items).refused.empty(), "[pvp-wear-conserved] the next stage takes it all");
         done += now != before ? 1U : 0U;
     }
     stage.CheckHeld("200 asked");
@@ -15482,7 +15486,7 @@ TEST_CASE("client: stash: in a multiplayer safehouse the page moves items betwee
     CHECK_MESSAGE(setup->Screen().screen == PC::Screen::MultiGame, "[st-page-multi] the game goes on");
 }
 
-TEST_CASE("client: worn save: a gun from the stash into the pack, 装備 in Tab, the gun in hand; back into the pack, the fists; and into the stash again") {
+TEST_CASE("client: stash: a gun from the stash into the pack, 装備 in Tab, the gun in hand; back into the pack, the fists; and into the stash again") {
     bool overNet = false;
     SUBCASE("single player") {}
     SUBCASE("a Match") { overNet = true; }
@@ -17865,10 +17869,10 @@ void UseHideout(Setup& setup, K::World& authority, const K::EntityId own) {
     DragFromTo(setup, RowCentre(setup, "inv_pocket_cell", 1), OffPage(setup));
     CHECK_MESSAGE(FramesUntil(setup, [&] { return PageBinding<std::string>(setup, "inv_refused") == "ここでは捨てられない"; }, 60), "[pvp-act-hideout-page]");
     ClickAt(setup, RowCentre(setup, "inv_pocket_cell", 1));
-    setup.Frames(3);
+    CHECK_MESSAGE(FramesUntil(setup, [&] { return PageBinding<std::string>(setup, "inv_refused")->empty(); }, 60), "[pvp-act-hideout-page] what was said goes as one is chosen");
     CHECK_MESSAGE(PageBinding<bool>(setup, "inv_drop_shown") == false, "[pvp-act-hideout-page] X is not offered");
     TapKey(setup, I::KeyCode::X);
-    setup.Frames(20);
+    CHECK_MESSAGE(FramesUntil(setup, [&] { return PageBinding<std::string>(setup, "inv_refused") == "ここでは捨てられない"; }, 60), "[pvp-act-hideout-page] X");
     CHECK_MESSAGE(PW::CarriedOf(authority, own) == held, "[pvp-act-hideout-page] nothing dropped");
     TapEscape(setup);
     REQUIRE(Canvas(setup).empty());
@@ -20689,7 +20693,7 @@ TEST_CASE("client: play: a game that cannot begin closes the window with why, an
 
 namespace {
 
-// A safehouse whose players do not wear the save's items, and may search: in the shipped one E searches nothing.
+// A safehouse whose players take nothing of the save in, and may search: in the shipped one E searches nothing.
 std::shared_ptr<const PW::GameContent> SearchedSafehouse() {
     auto content = std::make_shared<PW::GameContent>(*ShippedContent());
     PW::RuleTables& rulesThere = std::ranges::find(content->rules.stages, "safehouse", &PW::StageContent::id)->layer.tables;

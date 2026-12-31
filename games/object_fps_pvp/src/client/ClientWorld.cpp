@@ -2287,7 +2287,7 @@ K::SystemResult ShopActions(K::MessageReader<Ui::UiAction> actions, K::Res<Merch
 }
 
 // ---- The stash page (safehouse phase 1 declaration section 4; inventory-i4-ui declaration 4.7): E at a stash chest
-// opens it; the page is the inventory's screen over the save (client/InventoryScreen.hpp).
+// opens it; the page is the inventory's screen with the stash beside it (client/InventoryScreen.hpp).
 
 // The client World's Systems that others order against.
 struct ShowOwnHitsSystem final {

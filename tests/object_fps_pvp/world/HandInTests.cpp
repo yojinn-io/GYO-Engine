@@ -1627,7 +1627,7 @@ TEST_CASE("world: cooperation: what a settled user's request did is known on the
     session.Match().ResourceMut<EndRounds>()->failed.push_back(2);
     REQUIRE(session.MovedTo(1));
     const auto* kept = session.Match().Resource<PW::ItemRequestRecord>()->Find(1, 9001);
-    REQUIRE_MESSAGE(kept != nullptr, "[pvp-stash-next-leg] settled, to a leg that wears the save's");
+    REQUIRE_MESSAGE(kept != nullptr, "[pvp-stash-next-leg] settled, to a leg that takes nothing");
     CHECK(kept->left == 4U);
 }
 

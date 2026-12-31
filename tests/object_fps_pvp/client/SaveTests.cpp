@@ -193,6 +193,11 @@ TEST_CASE("client: save: a save that does not read is not written over; a change
     expected.record.deaths += 2;
     CHECK_MESSAGE(PC::ReadSave(directory.Save()).value() == expected, "[sv-rewrite-keeps]");
     CHECK(*changed == expected);
+    // Written again it would lose the spaces at its end, which reads the same.
+    directory.Write(directory.Text() + "\n  \n");
+    const std::string spaced = directory.Text();
+    CHECK(PC::RewriteSaveIf(directory.Save(), [](PC::PlayerSave&) { return false; }).has_value());
+    CHECK_MESSAGE(directory.Text() == spaced, "[st-save] what changes nothing is not written");
 }
 
 TEST_CASE("client: save: the single player's refused entries go to the stash once; the settled game writes back what the player has") {
@@ -701,4 +706,7 @@ TEST_CASE("client: save: a save of the slots there were before reads, and each i
     PC::StashRefused(nested, entered, PW::PlanCarried(rules, 1, entered).refused);
     CHECK_MESSAGE(nested.body.items == (std::vector<PW::CarriedItem>{Entry("pack_basic", "backpack", 0, 0, {Entry("nail_ammo", "pack_1", 0, 10)})}), "[pvp-pack-nested-old] the rest entered with");
     CHECK_MESSAGE(nested.stash == (std::vector<PC::StashedItem>{{"pack_basic", 0, 0, {Entry("nail_ammo", "pack_2", 0, 20)}}}), "[pvp-pack-nested-old] in the stash");
+    const std::vector<PC::StashedItem> stash = nested.stash;
+    PC::SettleSoloGame(nested, std::vector<PW::CarriedItem>(nested.body.items), {1, 0});
+    CHECK_MESSAGE((nested.stash == stash && nested.body.items.size() == 1U && nested.body.items[0].contents.size() == 1U), "[pvp-pack-nested-old] once after the game");
 }

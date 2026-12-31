@@ -58,7 +58,7 @@ std::vector<PW::CarriedItem>& CarriedPlacer::ContentsOf(const GYO::Kernel::Entit
     return holder == kRoot ? carried_ : At(static_cast<std::size_t>(holder)).contents;
 }
 
-std::vector<std::string> CarriedPlacer::Put(const PW::PickupContent& item, const std::span<const PW::CarriedItem> contents, const std::span<const PW::MoveEffect> effects) {
+std::vector<std::string> CarriedPlacer::Put(const PW::PickupContent& item, const std::span<const PW::MoveEffect> effects) {
     const bool stacks = rules_.items[item.definition].stack.has_value();
     std::vector<std::string> slots;
     // The effects in their order: the stacks added to, then the place the item goes into whole (what is left of it).
@@ -72,8 +72,7 @@ std::vector<std::string> CarriedPlacer::Put(const PW::PickupContent& item, const
                                   },
                                   [&](const PW::PlaceItem& whole) {
                                       slots.push_back(NameOf(whole.holder, whole.slot));
-                                      ContentsOf(whole.holder).push_back(PW::CarriedItem{rules_.items[item.definition].id, slots.back(), item.rounds, stacks ? item.count - merged : 0,
-                                                                                            std::vector<PW::CarriedItem>(contents.begin(), contents.end())});
+                                      ContentsOf(whole.holder).push_back(PW::CarriedItem{rules_.items[item.definition].id, slots.back(), item.rounds, stacks ? item.count - merged : 0});
                                   },
                                   // An item given makes no other effect.
                                   [](const PW::SplitNew&) {}, [](const PW::SwapItems&) {}, [](const PW::DetachItem&) {}},
@@ -83,13 +82,12 @@ std::vector<std::string> CarriedPlacer::Put(const PW::PickupContent& item, const
     return slots;
 }
 
-PlacedItem CarriedPlacer::Place(const PW::PickupContent& item, const std::span<const PW::CarriedItem> contents) {
+PlacedItem CarriedPlacer::Place(const PW::PickupContent& item) {
     const bool stacks = rules_.items[item.definition].stack.has_value();
-    const auto height = static_cast<std::uint32_t>(1 + PW::CarriedHeight(contents));
     const PW::PickupPlan plan =
-        PW::PlanPickup(tree_, Given(), PW::Item{item.definition}, stacks ? std::optional<std::uint32_t>(item.count) : std::nullopt, height);
+        PW::PlanPickup(tree_, Given(), PW::Item{item.definition}, stacks ? std::optional<std::uint32_t>(item.count) : std::nullopt, 1);
     if (plan.refused) return PlacedItem{plan.refused, {}, 0};
-    return PlacedItem{std::nullopt, Put(item, contents, plan.effects), plan.left};
+    return PlacedItem{std::nullopt, Put(item, plan.effects), plan.left};
 }
 
 } // namespace object_fps_pvp::client

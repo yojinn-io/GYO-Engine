@@ -509,7 +509,7 @@ TEST_CASE("world: entry: an entry table read strictly names its file and key") {
     refused(R"({"version": 2})", {"rules/entry.json", "carried"});
     refused(R"({"version": 2, "carried": true})", {"rules/entry.json", "carried"});
     refused(R"({"version": 2, "carried": "kept"})", {"rules/entry.json", "carried", "kept"});
-    // What was a copy of the save's items (pvp-save-safehouse-taken declaration 5): [pvp-entry-kinds].
+    // What was a copy of the save's items.
     refused(R"({"version": 2, "carried": "worn"})", {"rules/entry.json", "carried", "worn"});
     refused(R"({"version": 2, "carried": "taken", "write_back": true})", {"rules/entry.json", "write_back"});
     const std::pair<const char*, sim::CarriedEntry> values[] = {{"none", sim::CarriedEntry::None}, {"taken", sim::CarriedEntry::Taken}};

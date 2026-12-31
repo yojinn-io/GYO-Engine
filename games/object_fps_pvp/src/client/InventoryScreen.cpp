@@ -770,7 +770,7 @@ K::SystemResult AskItemOps(K::MessageReader<Ui::UiAction> actions, K::Res<Client
         const InventoryGesture::Release released = *std::exchange(g.released, std::nullopt);
         const StashDrop across = withStash ? StashDropOf(*rules, released.from, released.to, released.list, kStashHolder) : StashDrop{};
         const InventoryDrop drop = DropOf(*rules, released.from, released.to, released.onPage || withStash, released.split);
-        if (across.kind == StashDropKind::PutAway || across.kind == StashDropKind::TakeOut) {
+        if (across.kind != StashDropKind::Nothing) {
             AskAcross(across, origin->takesCarried, *view, lines->lines, own.Get(), g);
         } else if (released.from.holder == kStashHolder) {
             if (!released.to && released.list != InventoryList::Opened) Miss(g, released.from, lines->lines);

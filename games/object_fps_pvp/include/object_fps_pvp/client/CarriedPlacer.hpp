@@ -38,9 +38,9 @@ class CarriedPlacer final {
 public:
     CarriedPlacer(const world::GameRules& rules, std::span<const world::CarriedItem> carried);
 
-    // Places what of the item fits (its definition is one of the rules' items, its state one PlanInstance makes), what
-    // is inside it (a container's) going with it into the slot it takes. Refused: the list is as it was.
-    PlacedItem Place(const world::PickupContent& item, std::span<const world::CarriedItem> contents = {});
+    // Places what of the item fits (its definition is one of the rules' items, its state one PlanInstance makes).
+    // Refused: the list is as it was.
+    PlacedItem Place(const world::PickupContent& item);
 
     [[nodiscard]] const std::vector<world::CarriedItem>& Carried() const noexcept { return carried_; }
 
@@ -49,7 +49,7 @@ private:
     static constexpr GYO::Kernel::EntityId kRoot = std::numeric_limits<GYO::Kernel::EntityId>::max();
 
     // An item given (in no list yet) put into the tree by a plan's effects: the slots it went to.
-    std::vector<std::string> Put(const world::PickupContent& item, std::span<const world::CarriedItem> contents, std::span<const world::MoveEffect> effects);
+    std::vector<std::string> Put(const world::PickupContent& item, std::span<const world::MoveEffect> effects);
     // The number a plan names an item given by: one none of the tree's items has.
     [[nodiscard]] GYO::Kernel::EntityId Given() const noexcept { return static_cast<GYO::Kernel::EntityId>(paths_.size() + 1); }
     // The tree read again (after a change).
