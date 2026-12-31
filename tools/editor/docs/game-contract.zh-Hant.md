@@ -117,7 +117,23 @@ gyo_<product>-inspect describe <寫到哪個檔>
 - `moves`、`markers`、`sounds` 只有 `clips` 能寫。
 - `events` 的一筆：`event`（檔裡寫的字，不能重複）、`label`、選填的 `help`，和選填的 `once`（一個片段裡最多一次）。
 - `from`：遊戲從哪個檔找到記號與配的聲音。`path` 是那個檔，`markers`、`sounds` 是它的哪兩個成員寫著代號。三個檔要一起寫進遊戲（`data-contract` 第 4 節）。
-- 記號與配的聲音登記成 `text`。
+- 登記的 `type`：模型與動作 `model`，貼圖 `image`，聲音 `sound`，記號與配的聲音 `text`。`type` 不對的不算那一種。
+
+**誰做的**：內容資料夾的 `LICENSES/sources.json`，由工具寫。不登記，遊戲不讀，沒有也可以。
+
+```json
+{
+  "schema": "gyo.asset_credits",
+  "version": 1,
+  "assets": [
+    { "id": "example.audio.step", "made_by": "Mika" },
+    { "id": "example.audio.rain", "made_by": "Aki", "license": "CC0", "from": "https://example.com/rain" }
+  ]
+}
+```
+
+- `id` 是素材的代號，照代號排，不能重複；`made_by` 一定要寫。
+- `license`（授權）與 `from`（網址）要嘛都寫，要嘛都不寫。都不寫：`made_by` 那個人自己做的。
 
 ## 3. 只檢查
 
