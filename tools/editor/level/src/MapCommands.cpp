@@ -76,7 +76,7 @@ Reply Layers(Maps& maps, const Arguments& arguments) {
         return text;
     };
     std::string text = "All of these are in the file, also those that are not used.\n";
-    if (layers->isOther) text += AllWords().Text({"terrain.other_layers", {}}, Language::English) + "\n";
+    if (layers->isOther) text += AllWords().Text("terrain.other_layers", Language::English) + "\n";
     for (std::size_t at = 0; at < layers->all.size(); ++at) {
         const TerrainLayer& layer = layers->all[at];
         text += std::to_string(at + 1) + (layer.isUsed ? "  used      " : "  not used  ") + "\"" + layer.name + "\"  ";
