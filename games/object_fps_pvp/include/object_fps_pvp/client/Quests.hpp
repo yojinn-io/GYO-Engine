@@ -73,7 +73,7 @@ struct QuestCount final {
 };
 struct QuestStatus final {
     QuestState state = QuestState::Locked;
-    std::vector<QuestCount> have;  // by the objectives' order
+    std::vector<QuestCount> have{};  // by the objectives' order
 };
 // save: its quests and its stash (what it carries is not asked).
 [[nodiscard]] QuestStatus StatusOf(const Quest& quest, const PlayerSave& save, std::span<const QuestPiece> carried, const world::ItemTables& tables);

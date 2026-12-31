@@ -191,14 +191,9 @@ std::vector<PW::CarriedItem> PutAway(std::vector<PW::CarriedItem>& items, const 
 // The basket delivered as the Client does it: its carried items out of them, then the save. Refused: the save as it was.
 std::optional<PC::QuestRefusal> Deliver(PC::PlayerSave& save, const PC::Quest& quest, const PC::Basket& basket) {
     PC::PlayerSave after = save;
-    std::vector<PW::ItemPart> parts;
-    std::vector<PC::QuestPiece> stashed;
-    for (const PC::QuestPiece& piece : basket) {
-        if (piece.from == kCarried) parts.push_back({piece.at, piece.stacks ? piece.pieces : 0});
-        else stashed.push_back(piece);
-    }
-    const std::vector<PW::CarriedItem> brought = PutAway(after.body.items, parts);
-    const auto refused = PC::DeliverQuest(after, ShippedTables(), quest, brought, stashed);
+    const PC::BasketParts parts = PC::PartsOf(basket);
+    const std::vector<PW::CarriedItem> brought = PutAway(after.body.items, parts.carried);
+    const auto refused = PC::DeliverQuest(after, ShippedTables(), quest, brought, parts.stashed);
     if (!refused) save = std::move(after);
     return refused;
 }

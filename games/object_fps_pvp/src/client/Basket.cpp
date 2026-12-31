@@ -53,4 +53,13 @@ std::vector<std::uint32_t> Missing(const Quest& quest, const Basket& basket) {
     return missing;
 }
 
+BasketParts PartsOf(const Basket& basket) {
+    BasketParts parts;
+    for (const QuestPiece& piece : basket) {
+        if (piece.from == PieceFrom::Carried) parts.carried.push_back({piece.at, piece.stacks ? piece.pieces : 0});
+        else parts.stashed.push_back(piece);
+    }
+    return parts;
+}
+
 } // namespace object_fps_pvp::client

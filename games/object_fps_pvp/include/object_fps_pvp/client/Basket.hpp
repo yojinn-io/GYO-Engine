@@ -5,6 +5,7 @@
 // time it is shown or used (Refresh).
 
 #include "object_fps_pvp/client/Quests.hpp"
+#include "object_fps_pvp/world/ItemRequests.hpp"
 
 #include <cstdint>
 #include <span>
@@ -25,5 +26,12 @@ std::uint32_t PutIn(Basket& basket, const Quest& quest, std::span<const QuestPie
 [[nodiscard]] bool Refresh(Basket& basket, std::span<const QuestPiece> there);
 // How many more the quest asks for, by its objectives' order.
 [[nodiscard]] std::vector<std::uint32_t> Missing(const Quest& quest, const Basket& basket);
+
+// What is asked of the World, and what is taken out of the stash, for the basket given.
+struct BasketParts final {
+    std::vector<world::ItemPart> carried;  // a part of a stack says how many, never the stack whole: it may have grown by then
+    std::vector<QuestPiece> stashed;
+};
+[[nodiscard]] BasketParts PartsOf(const Basket& basket);
 
 } // namespace object_fps_pvp::client
