@@ -1,3 +1,4 @@
+<!-- batch: old-architecture-target-v2 -->
 # 效能 HUD 照 Metal HUD 重排樣式的事前宣告（`v8-arch-gyo2-performance-overlay-restyle`）
 
 日期：2026-12-05。「任務卡」效能 HUD 照 Metal HUD 重排樣式（架構師開的卡）。作者 Opus 5.5／high。
