@@ -3,7 +3,7 @@
 
 2026-12-30，存檔卡，作者 Opus 5.6。上層：主會話（架構師）。設計在 `pvp-save-flow-design.zh-Hant.md`，這是第 5.1 節的第 5 個 PR，也是最後一個。
 
-**狀態：使用者 2026-12-30 核准動工（`v8-product-pvp-save-4-5-start`）；主會話同日同意拆成 5(a)、5(b)。第 8 節的一題使用者 2026-12-31 選 A。做過一次敵對式檢查（第 11 節）。5(a) 寫好、審查過；背包頁的 X 與按鍵使用者 2026-12-31 選 A（第 8 節），測試的期待已照改，還沒推。5(b) 只列了清單。**
+**狀態：使用者 2026-12-30 核准動工（`v8-product-pvp-save-4-5-start`）；主會話同日同意拆成 5(a)、5(b)。第 8 節的一題使用者 2026-12-31 選 A。做過一次敵對式檢查（第 11 節）。5(a) 寫好、審查過；背包頁的 X 與按鍵使用者 2026-12-31 選 A（第 8 節），測試的期待已照改，PR 是 yojinn-io/GYO-Engine#771，已合併。5(b) 寫好、審查過，分支 `claude/pvp-save-worn-removed`，PR 等合併。**
 
 種類：功能（遊戲層），上段（存檔、連線內容）。不改 `engine/**` 與服務，不改存檔的格式與版本號。
 
@@ -36,6 +36,13 @@
 9. 協力按下出發門後，會等還在讀圖的隊友，可能多等一下。測試遠征現在就是這樣。
 10. **存檔讀不到時，單人進不了安全屋**：停在房間頁，寫出原因，檔案不動，和現在進戰場相同。現在是空手進去。
 11. 測試遠征「セーフハウス（持ち物テスト）」從清單拿掉。它和出貨的變成同一種玩法，只差能不能開槍。
+
+**不帶身上、卻有倉庫箱的圖**（5(b)；出貨的圖沒有這種，只有作者自己做才會出現），倉庫頁有兩點不同：
+
+- 左邊顯示這一局身上的東西。現在顯示的是存檔裡的身上。
+- 身上自己的格子之間可以搬，照那張圖的規則。現在整頁都不能搬。
+
+其餘不變：看得到倉庫的內容；倉庫與身上之間搬不動，說「ここでは使えません」；存檔不動。
 
 **聯機離開時，現在和以後**（第 5、6 點）：
 
@@ -101,7 +108,7 @@
 |---|---|
 | 對局 | `WearItems.*`、`WearCarried` 訊息、`TakeWornLists`、開槍不扣彈的例外、`RefuseWorn`、`CarriedEntry::Worn` 與 `EntryRules::Wears`、「worn 要配哪些規則」的兩個檢查 |
 | Client | `WornSave.*`、`wearsCarried`、`ClientExchange` 的 `AskWear`／`TakeWear`、`WriteOutcome` 裡的 `WearWritten` 分支、`SoloScreen` 與 `RoomChoices` 看 `Wears()` 的地方、存檔專用的背包頁與倉庫頁（`ShownStash`、`EnterSavePage`、`MoveInSavePage`、`ShowSavePage`、`MoveShown`） |
-| 直接改存檔的路 | `Stash.*` 整個、`GiveOfferToSave`、`SaveFailureCode::Unsettled`、`OfferText`、`CarriedPlacer::Move` 與 `PlaceIn`、`Followed` 與 `SlotPathOf` |
+| 直接改存檔的路 | `Stash.*` 整個、`GiveOfferToSave`、`SaveFailureCode::Unsettled`、`OfferText`、`CarriedPlacer::Move` 與 `PlaceIn`、`Followed` 與 `SlotPathOf`、`StashDropKind::Move`（倉庫頁裡身上自己的搬動改由 `DropOf` 答） |
 | 文字 | `refusal.item.worn_from_save`、`refusal.stash.` 的 `unknown_item`、`bad_state`、`no_slot`、`no_room` |
 | 建置、清單、文件 | `CMakeLists.txt` 三處（`docs/mutations.json` 對不上的條目不在這裡刪，照 `card-flow.zh-Hant.md` 留到發 release 前）；`docs/game-flow.zh-Hant.md` 第 24 行（5(a) 已改）、`docs/game-flow-declaration.zh-Hant.md` 第 304 行、`docs/object_fps_pvp/assets.zh-Hant.md` 第 78 行、`LICENSES/SOURCES.zh-Hant.md` 第 30 行 |
 
@@ -221,7 +228,7 @@
 | `[pvp-wear-resume]` | 斷線後從大廳回來，東西不少也不多 | 刪。由 L6 接手 |
 | `[pvp-wear-behind]` | 檔案在外面改過，搬動被拒絕 | 刪。聯機由 `[pvp-stash-gone-said]`、`[st-page-behind]` 接手 |
 | `[pvp-extract-coop-while-played]` | 在安全屋玩的時候結算才到：寫好、結算框照樣出現 | 換成 `none` 的安全屋留著；「穿上」那一句刪 |
-| `[pvp-hud-card-safehouse]` | 不能裝彈的地方不提示裝彈 | 刪掉副本後，活著、開打後都能裝彈，沒有「不能裝彈的圖」了。動工時再查一次，真的沒有才刪 |
+| `[pvp-hud-card-safehouse]` | 不能裝彈的地方不提示裝彈 | 刪。查過了：沒有一張圖不准裝彈，剩下會擋的只有「還沒開打」與「死了」。提示照著變的規則由 `FocusCardTests` 的 `[pvp-hud-card-stage]` 守；從對局接到畫面、開打前的那一段沒有人守 |
 | `[pvp-stash-rules]`、`[pvp-act-table]`、`[pvp-act-always*]` 的副本那一列 | 副本的東西不准搬、裝、用、放倉庫 | 刪那一列，其他列留著 |
 | `[pvp-use-worn]` | 副本不能使用物品 | 刪。出貨的安全屋不准使用，由 `[pvp-act-table]` 的那一列與 L1 接手 |
 | `RuleLayerTests` 讀得出 `worn` | 資料寫得出這一種 | 反過來：由 L8 驗它被拒絕 |
@@ -233,11 +240,27 @@
 |---|---|---|
 | `[pvp-next-shipped]`（舊 `ExpeditionTests.cpp:204`） | 測試遠征的內容 | 上表寫「改用出貨的」不對：遠征刪了，整條刪掉。出貨遠征的段落由 `ExpeditionTests.cpp:197`、安全屋的規則由 `SafehouseTests.cpp:334`、戰績與補彈由 `RuleLayerTests.cpp:690` 驗 |
 | `[pvp-next-solo-writes]` | 安全屋裡丟、撿、花掉的子彈，出發時寫檔並帶到下一張 | 上表寫放寬「無」不對：原本真的開一槍，出貨的安全屋不准開槍，改成裝彈。「子彈少了照樣帶走」由 L3、`[pvp-extract-solo-lap]` 驗，那裡是直接改彈數 |
-| `[pvp-wear-unknown]` | 規則不認得的東西留在存檔，不會一直重說 | 出貨的安全屋不再送清單，那句斷言會永遠成立，所以放回副本的安全屋；5(b) 刪，由 `ClientTests.cpp:4373` 接手 |
+| `[pvp-wear-unknown]` | 規則不認得的東西留在存檔，不會一直重說 | 出貨的安全屋不再送清單，那句斷言會永遠成立，所以放回副本的安全屋；5(b) 刪，由 `[sv-solo-refused-moved]` 接手 |
 | `[pvp-next-gone-by-itself]` | 第 3.2 節「自己走的人仍算離開」 | 新的一條，多驗「自己走、又回來、之後才斷線」的人可以回來 |
 | `[pvp-extract-survival-carried]`、`[pvp-stash-hand-other]`、`[pvp-res-record-solo-box]` | 生存撤離後東西在角色身上；別人換槍時手不閃；不計戰績的圖死了，結算框照樣說存檔還有東西 | 新的 |
 
-**5(b) 沒有人接手、要另外處理的**：作者只用資料寫的安全屋（`AddHideout`，資料寫著 `worn`）改成 `taken` 留下；`[pvp-wear-hidden]` 留下，換進場的方式；「帶數量的槍拿不出來」在 `OutsideRequestTests` 加一列；`[pvp-extract-coop-while-played]` 換成 `none` 時留著「結算框照樣出現」。聯機玩到一半存檔壞掉時的倉庫頁沒有人守：使用者 2026-12-29 決定不考慮存檔讀寫失敗，不補。
+**5(b) 沒有人接手、要另外處理的**：作者只用資料寫的安全屋（`AddHideout`，資料寫著 `worn`）改成 `taken` 留下；`[pvp-wear-hidden]` 留下，換進場的方式；「帶數量的槍拿不出來」在 `OutsideRequestTests` 加一列；`[pvp-extract-coop-while-played]` 換成 `none` 時留著「結算框照樣出現」。聯機玩到一半存檔壞掉時的倉庫頁沒有人守：使用者 2026-12-29 決定不考慮存檔讀寫失敗，不補。同一個決定也包含：不帶身上的圖、單人、存檔讀不到時，倉庫頁是空的，不說原因（原本會說）；出貨的圖沒有這一種。
+
+**5(b) 檢證補的**（2027-01-01）：上面幾張表漏列的，都是仍留著、但前提或期待跟著舊路改的。
+
+| 測試 | 守的性質 | 改了什麼 |
+|---|---|---|
+| `[pvp-act-hideout-*]` | 作者自己寫的安全屋能開槍、不能丟 | 期待改：開槍從不花子彈變成花一發；X 從放進倉庫變成被拒絕，頁面說「ここでは捨てられない」 |
+| `HeldStage`（輔助） | 進場完成才開始 | 不帶身上的圖沒有收據，改等自己的人物出現；帶身上的圖條件不變 |
+| `[qc-unsettled-stash]` | 收據沒寫成時倉庫不能搬 | 兩個 SUBCASE 刪。單人的東西在場上，沒有這個狀態；聯機由 `[pvp-stash-unsettled]` 接手 |
+| `[pvp-mark-match-after]` | 對局結束後存檔解鎖 | 原本真的用商人與倉庫各一次，現在只驗沒有擋著的記錄；擋的就是那筆記錄，由 `[pvp-stash-unsettled]` 守 |
+| `[pvp-stow-drop]`、`[pvp-i4u-stash-drop]` | 倉庫頁上拖放的意思 | 身上自己之間不再由倉庫的規則答，改由同一條測試裡的 `DropOf` 驗 |
+| `[pvp-i4u-refusal-line]`、`[pvp-stash-wire]` | 每個拒絕理由有一句話、過線路不變 | 少了副本的那一個理由 |
+| `[pvp-invui-through]` | 商人的東西帶得進戰場 | 輸入不再經過寫存檔的函式，清單相同 |
+| `[pvp-act-always]` | 不看圖的拒絕 | 前提從副本的安全屋換成訓練場；`-worn`、`-match` 是副本才有的拒絕，刪 |
+| `[st-save]` 的「沒改到東西不重寫檔案」 | 同左 | 原本在 `StashTests`，沒有人接手，搬到 `SaveTests` |
+
+L7 每一輪等全部回答到了才比總數，路上的請求沒有單獨比；它是單人，聯機由 L3、`[pvp-stash-two-players]`、`[pvp-stash-outcome]` 守。
 
 **不能跟著檔案一起刪的**：
 
@@ -270,7 +293,7 @@
 
 停止條件：
 
-1. 5(a) 超過 **1,600 行**（主會話 2026-12-31 照重估放寬，原本 1,200），或 5(b) **新增**超過 400 行（主會話 2026-12-31 從 360 放寬，多的是補測試；產品程式超過原本的估計就先回報）（各自上限的 1.2 倍；5(a) 重估後跟著改）。刪除不設上限，但只能刪第 3.3 節列的與只有它們用到的。
+1. 5(a) 超過 **1,600 行**（主會話 2026-12-31 照重估放寬，原本 1,200），或 5(b) **新增**超過 450 行（主會話 2026-12-31 從 360 放寬到 400，2027-01-01 再到 450，並接受產品程式與資料約 100 行；多的只用來修編譯與測試的錯）（各自上限的 1.2 倍；5(a) 重估後跟著改）。刪除不設上限，但只能刪第 3.3 節列的與只有它們用到的。
 2. 沒有當掉、沒有斷線，卻變兩份或少掉；或任何情況下變兩份（設計第 4.5 節那一種除外）。
 3. 存檔的程式要知道是哪張圖、或讀場地檔（「有沒有帶身上進來」除外）。
 4. 換過去之後，需要新的機制才走得通。那表示第 3、4 個 PR 有漏，先回報。
