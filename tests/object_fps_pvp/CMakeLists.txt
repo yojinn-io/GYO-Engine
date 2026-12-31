@@ -151,6 +151,13 @@ add_test(NAME object_fps_pvp.check
         "-DWORK=${CMAKE_CURRENT_BINARY_DIR}/check"
         -P "${CMAKE_CURRENT_SOURCE_DIR}/inspect/CheckProgramTests.cmake")
 set_tests_properties(object_fps_pvp.check PROPERTIES LABELS "cpu" TIMEOUT 60)
+# How it writes what a map is baked with, and how it ends (pvp-nav-recalculate declaration 3).
+add_test(NAME object_fps_pvp.nav_settings
+    COMMAND "${CMAKE_COMMAND}" "-DINSPECT=$<TARGET_FILE:${object_fps_pvp_inspect}>"
+        "-DCONTENT=${GYO_REPOSITORY_ROOT}/assets/object_fps_pvp"
+        "-DWORK=${CMAKE_CURRENT_BINARY_DIR}/nav_settings"
+        -P "${CMAKE_CURRENT_SOURCE_DIR}/inspect/NavSettingsTests.cmake")
+set_tests_properties(object_fps_pvp.nav_settings PROPERTIES LABELS "cpu" TIMEOUT 60)
 
 # The search's measurement (inventory-i4-search declaration 6): run by hand, not a ctest.
 add_executable(gyo_object_fps_pvp_search_budget SearchBudget.cpp)

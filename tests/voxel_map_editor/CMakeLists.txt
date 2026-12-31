@@ -19,7 +19,8 @@ if(IS_DIRECTORY "${GYO_REPOSITORY_ROOT}/games/${_gyo_nav_product}")
     target_compile_definitions(gyo_voxel_map_editor_tests PRIVATE
         GYO_SHIPPED_MAPS="${GYO_REPOSITORY_ROOT}/assets/${_gyo_nav_product}/maps"
         GYO_SHIPPED_MAP_SETTINGS="${_gyo_nav_source}"
-        GYO_SHIPPED_MAP_BODIES="${_gyo_nav_source}/nav_bodies.json")
+        GYO_SHIPPED_MAP_BODIES="${_gyo_nav_source}/nav_bodies.json"
+        GYO_TURNED_SOLIDS="${GYO_REPOSITORY_ROOT}/tests/${_gyo_nav_product}/data/nav_solids.json")
     # The baked data each map ships with is what this tool would bake now. By hand when it is not: bake-nav with the same
     # four arguments.
     file(GLOB _gyo_nav_shipped CONFIGURE_DEPENDS "${GYO_REPOSITORY_ROOT}/assets/${_gyo_nav_product}/maps/*/nav")
