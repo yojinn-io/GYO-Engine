@@ -202,6 +202,15 @@ TEST_CASE("mesh_boxes: the hole of a door frame and the gaps of a fence stay ope
         CHECK(FreeAlong(pickets, {gap - 0.05F, 0.5F, -1.0F}, {0.0F, 0.0F, 1.0F}) == 1.0F);
     }
 
+    // Upright sheets, which have no surface at their sides either.
+    Mesh sheets;
+    sheets.Box({0.0F, -0.1F, 0.0F}, {1.0F, 0.0F, 2.05F});
+    sheets.Quad({0.5F, 0.0F, 0.0F}, {0.5F, 1.0F, 0.0F}, {0.5F, 1.0F, 1.0F}, {0.5F, 0.0F, 1.0F});
+    sheets.Quad({0.5F, 0.0F, 1.05F}, {0.5F, 1.0F, 1.05F}, {0.5F, 1.0F, 2.05F}, {0.5F, 0.0F, 2.05F});
+    const auto panes = BoxesOf(sheets);
+    CHECK(FreeAlong(panes, {-1.0F, 0.5F, 1.025F}, {1.0F, 0.0F, 0.0F}) < 0.0F);
+    CHECK(FreeAlong(panes, {-1.0F, 0.5F, 0.98F}, {1.0F, 0.0F, 0.0F}) > 0.0F);
+
     // Round bars have no surface to cut at, and the gaps are narrower than a cell.
     Mesh railing;
     railing.Box({0.0F, 0.9F, -0.03F}, {2.0F, 1.0F, 0.03F});
@@ -316,12 +325,17 @@ TEST_CASE("mesh_boxes: the winding, triangles without an area and parts that go 
 }
 
 TEST_CASE("mesh_boxes: more flat heights than it cuts at are still covered") {
-    Mesh stairs;
+    const auto stairsOf = [](const int steps) {
+        Mesh mesh;
+        for (int i = 0; i < steps; ++i) {
+            const float at = static_cast<float>(i) / 64.0F;
+            mesh.Box({at, 0.0F, 0.0F}, {at + 1.0F / 64.0F, at + 1.0F / 64.0F, 1.0F});
+        }
+        return mesh;
+    };
+    CHECK(BoxesOf(stairsOf(127)).size() == 127); // 128 heights: as many as it cuts at
     constexpr int kSteps = 300;
-    for (int i = 0; i < kSteps; ++i) {
-        const float at = static_cast<float>(i) / 64.0F;
-        stairs.Box({at, 0.0F, 0.0F}, {at + 1.0F / 64.0F, at + 1.0F / 64.0F, 1.0F});
-    }
+    const Mesh stairs = stairsOf(kSteps);
     const auto boxes = BoxesOf(stairs);
     CHECK(IsSame(Around(boxes), {{0.0F, 0.0F, 0.0F}, {kSteps / 64.0F, kSteps / 64.0F, 1.0F}}));
     CHECK(boxes.size() < 200); // not one for each step
@@ -360,6 +374,9 @@ TEST_CASE("mesh_boxes: what is not a mesh is refused") {
     CHECK(refusal(broken, {0, 1, 2}) == "vertex 1");
     broken[1].y = 2049.0F;
     CHECK(refusal(broken, {0, 1, 2}) == "vertex 1");
+    CHECK(P3::BoxesOfMesh(std::vector<M::Vec3>{{2047.0F, 0.0F, 0.0F}, {2048.0F, 0.0F, 0.0F}, {2047.0F, 1.0F, 0.0F}},
+                          std::vector<std::uint32_t>{0, 1, 2})
+              .has_value());
     refusal({{0.0F, 0.0F, 0.0F}, {257.0F, 0.0F, 0.0F}, {0.0F, 1.0F, 0.0F}}, {0, 1, 2});
 
     const std::vector<std::uint32_t> one{0, 1, 2};
